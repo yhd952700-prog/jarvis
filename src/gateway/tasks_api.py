@@ -343,17 +343,8 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
                 raise HTTPException(404, detail={"code": "company_or_space_not_found", "message": "找不到该 Space"})
             _ledger().backfill_space_ids()
         from .ai_management import _as_viewer as _av2
-        _real2 = _av2(viewer)
-        _visible_spaces = None
-        if _real2 is not None and not _real2.is_root:
-            try:
-                from ..company_space import get_company_space_store
-                _visible_spaces = [
-                    str(m.get("space_id") or "")
-                    for m in get_company_space_store().list_memberships(
-                        _real2.principal)]
-            except Exception:  # noqa: BLE001 - fail-closed 只见无 Space 行
-                _visible_spaces = []
+        from .space_guard import viewer_visible_space_ids
+        _visible_spaces = viewer_visible_space_ids(_av2(viewer))
         try:
             result = _ledger().list_tasks(
                 status=status,

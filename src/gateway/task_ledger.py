@@ -79,14 +79,15 @@ import sqlite3
 import threading
 import time
 import uuid
-from contextlib import contextmanager
 from datetime import datetime, timezone
 from enum import Enum
 from typing import Any, Dict, Iterable, Iterator, List, Optional, Sequence, Tuple
 
-from src.common.data_paths import resolve_store_path
+from src.common.coded_error import CodedError
+from src.common.data_paths import workspace_store_path
 from src.common.iso_time import parse_iso_datetime
 from src.common.sqlite_no_mmap import apply_no_mmap
+from src.common.sqlite_store import SqliteTxMixin
 
 logger = logging.getLogger(__name__)
 
@@ -225,17 +226,8 @@ def map_step_status(raw_state: Any, *, has_assignee: bool = True) -> LedgerStatu
     return mapped
 
 
-class LedgerError(Exception):
+class LedgerError(CodedError):
     """台账操作的稳定错误（API 层直接翻译成 HTTP）。"""
-
-    def __init__(self, status_code: int, code: str, message: str) -> None:
-        super().__init__(message)
-        self.status_code = status_code
-        self.code = code
-        self.message = message
-
-    def detail(self) -> Dict[str, str]:
-        return {"code": self.code, "message": self.message}
 
 
 # ── 时间与序列化 ─────────────────────────────────────────────
@@ -345,15 +337,7 @@ def _resolve_task_assignee(
 
 
 def default_ledger_path() -> str:
-    repo_root = os.path.dirname(
-        os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    )
-    return resolve_store_path(
-        LEDGER_FILENAME,
-        os.path.join(repo_root, f".{LEDGER_FILENAME}"),
-        env_var=LEDGER_ENV_VAR,
-        workspace=True,
-    )
+    return workspace_store_path(LEDGER_FILENAME, env_var=LEDGER_ENV_VAR)
 
 
 _SCHEMA = """
@@ -459,7 +443,7 @@ CREATE INDEX IF NOT EXISTS idx_migration_hash ON migration_runs(source_sha256, s
 """
 
 
-class TaskLedger:
+class TaskLedger(SqliteTxMixin):
     """SQLite 任务台账。线程安全（单连接 + RLock + WAL）。"""
 
     def __init__(self, db_path: Optional[str] = None) -> None:
@@ -670,28 +654,7 @@ class TaskLedger:
             rollback_file(self._db_path, backup_path)
             self._ensure_schema()
 
-    @contextmanager
-    def _tx(self) -> Iterator[sqlite3.Connection]:
-        with self._lock:
-            conn = self._connection()
-            try:
-                conn.execute("BEGIN IMMEDIATE")
-                yield conn
-                conn.commit()
-            except Exception:
-                try:
-                    conn.rollback()
-                except sqlite3.Error:  # pragma: no cover - 连接已坏时尽力而为
-                    pass
-                raise
 
-    def close(self) -> None:
-        with self._lock:
-            if self._conn is not None:
-                try:
-                    self._conn.close()
-                finally:
-                    self._conn = None
 
     # ── 写穿透自检 / 补偿 ───────────────────────────────────
 

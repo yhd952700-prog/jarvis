@@ -52,6 +52,7 @@ from src.tasks.routines import (
 
 from ..common.sqlite_no_mmap import apply_no_mmap
 from src.common.json_codec import dumps_json as _dumps
+from src.common.sqlite_store import SqliteCloseMixin
 from src.common.json_codec import loads_or as _loads
 
 logger = logging.getLogger(__name__)
@@ -494,7 +495,7 @@ def default_teach_db() -> str:
     return os.path.join(os.path.dirname(os.path.abspath(base)), "teach.db")
 
 
-class TeachStore:
+class TeachStore(SqliteCloseMixin):
     def __init__(self, db_path: Optional[str] = None) -> None:
         self._db_path = str(db_path or default_teach_db())
         directory = os.path.dirname(os.path.abspath(self._db_path))
@@ -510,13 +511,6 @@ class TeachStore:
             self._conn.executescript(_SCHEMA)
             self._conn.commit()
 
-    def close(self) -> None:
-        with self._lock:
-            if self._conn is not None:
-                try:
-                    self._conn.close()
-                finally:
-                    self._conn = None
 
     # 会话
     def create_session(self, *, owner_account_id: str, name: str, note: str = "") -> Dict[str, Any]:

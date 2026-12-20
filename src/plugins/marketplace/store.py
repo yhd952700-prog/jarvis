@@ -156,24 +156,8 @@ class PluginMarketplaceStore:
         self._save()
         return eid
 
-    def update(self, plugin: Plugin) -> str:
-        """
-        Update an existing plugin.
-
-        Args:
-            plugin: The plugin to update
-
-        Returns:
-            The plugin ID
-
-        Raises:
-            ValueError: If the marketplace is disabled (R5-10).
-        """
-        _require_marketplace_enabled()
-        eid = plugin.plugin_id
-        self._plugins[eid] = plugin
-        self._save()
-        return eid
+    # update 与 register 逐字同体（upsert）：同一实现，不留第二份（backend-five14）。
+    update = register
 
     def get(self, plugin_id: str) -> Optional[Plugin]:
         """Get a plugin by ID."""

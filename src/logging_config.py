@@ -371,6 +371,27 @@ def log_event(
     logger.log(level, message, extra=extra)
 
 
+def _rollover_needed(base_filename: str, max_bytes: int, incoming: int) -> bool:
+    """轮转判定唯一权威（backend-five14）：handler 与启动器写入器共用。"""
+    if max_bytes <= 0:
+        return False
+    try:
+        size = os.path.getsize(base_filename)
+    except OSError:
+        return False
+    return size > 0 and size + incoming > max_bytes
+
+
+def _append_log_text(
+    directory: str, base_filename: str, encoding: str, text: str
+) -> None:
+    """追加写唯一权威（backend-five14）：每次 open/append/close。"""
+    if directory:
+        os.makedirs(directory, exist_ok=True)
+    with open(base_filename, "a", encoding=encoding, newline="") as handle:
+        handle.write(text)
+
+
 class MultiProcessRotatingFileHandler(logging.Handler):
     """Size-rotated file handler that is safe when **several processes** share it.
 
@@ -444,19 +465,10 @@ class MultiProcessRotatingFileHandler(logging.Handler):
                 )
 
     def _append(self, message: str) -> None:
-        if self._directory:
-            os.makedirs(self._directory, exist_ok=True)
-        with open(self.baseFilename, "a", encoding=self.encoding, newline="") as handle:
-            handle.write(message)
+        _append_log_text(self._directory, self.baseFilename, self.encoding, message)
 
     def _needs_rollover(self, incoming: int) -> bool:
-        if self.maxBytes <= 0:
-            return False
-        try:
-            size = os.path.getsize(self.baseFilename)
-        except OSError:
-            return False
-        return size > 0 and size + incoming > self.maxBytes
+        return _rollover_needed(self.baseFilename, self.maxBytes, incoming)
 
     def _rollover(self) -> None:
         rotate_backups(self.baseFilename, self.backupCount)
@@ -1100,19 +1112,10 @@ class RotatingTextWriter:
         return False
 
     def _needs_rollover(self, incoming: int) -> bool:
-        if self.maxBytes <= 0:
-            return False
-        try:
-            size = os.path.getsize(self.baseFilename)
-        except OSError:
-            return False
-        return size > 0 and size + incoming > self.maxBytes
+        return _rollover_needed(self.baseFilename, self.maxBytes, incoming)
 
     def _append(self, text: str) -> None:
-        if self._directory:
-            os.makedirs(self._directory, exist_ok=True)
-        with open(self.baseFilename, "a", encoding=self.encoding, newline="") as handle:
-            handle.write(text)
+        _append_log_text(self._directory, self.baseFilename, self.encoding, text)
 
 
 def resolve_log_config_path(default: Path | None = None) -> Path:

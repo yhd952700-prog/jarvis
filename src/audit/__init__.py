@@ -16,10 +16,9 @@ Events emitted through this layer carry no tamper-evident chain.
 """
 
 import warnings
-from typing import Optional
 
 from .models import AuditEvent, EventType, EventStatus, Severity, auth_event, system_event, security_violation_event  # noqa: F401
-from .store import AuditStore
+from .store import AuditStore, emit, emit_simple, get_audit_store  # noqa: F401
 
 warnings.warn(
     "src.audit is a deprecated legacy compatibility layer and is NOT the "
@@ -28,24 +27,3 @@ warnings.warn(
     DeprecationWarning,
     stacklevel=2,
 )
-
-# Module-level store instance
-_default_store: Optional[AuditStore] = None
-
-
-def get_audit_store() -> AuditStore:
-    """Get the default audit store instance."""
-    global _default_store
-    if _default_store is None:
-        _default_store = AuditStore()
-    return _default_store
-
-
-def emit(event: AuditEvent) -> str:
-    """Emit (store) an audit event using the default store."""
-    return get_audit_store().emit(event)
-
-
-def emit_simple(event_type: str, source: str, **kwargs) -> str:
-    """Simple event emission using the default store."""
-    return get_audit_store().emit_simple(event_type, source, **kwargs)

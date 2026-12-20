@@ -749,3 +749,48 @@ enterprise/ee 未碰。附注：`test_release_reproducibility` 与
 第九批 payload 门起即与门不一致（夹具桩 sidecar/manifest，
 门要求真随包集+官方 node 哈希），本片实测同因失败、非本片
 引入，交双引擎线修夹具（真随包集或门 mock 二选一裁定）。
+## 第二十批片B 核查（基线 d5bf2a51，分支 fe20/console-20261219）
+
+防撞实测：治理 `governance/merge-20261219c` tip 仍 487cd1d7
+（第十九批后未推进、未合并入基线，相对基线 ahead 44 / behind
+281），其 diff 160 文件触 console 主题/签章、console-src
+Workbench、`packaging/stage_payload.py`、`src/gateway/selfmod.py`、
+`scripts/release/freeze_checks.py` 等步1/3/4/5 面，逐文件核实
+不触本批三文件（`scripts/check_frontend_guardrails.py`、本登记、
+`tests/test_console_retirement_repoint.py`）。主 integration
+工作树 YHD-fwire-merge（@d5bf2a51）脏态 2420 处、`console/`
+69 文件删除仍为未提交脏态，步1 未落定，不重复、不代提交、
+不碰主树。
+
+实测计数（登记口径 `git grep d5bf2a51`，排除两树）：console/
+跟踪 69、console-src/ 跟踪 106、树外引用文件 189（第十九批
+同口径 189，不增）、tests 引用 47、src 引用 23、.github 引用
+2、scripts 27、packaging 8、docs 33、`JARVIS_CONSOLE_DIST|
+JARVIS_DEFAULT_ENTRY` 引用 33 文件。无回潮；新增针只落在已
+计数文件。
+
+| 步 | 状态 | 本批证据 / 交接 |
+|---|---|---|
+| 1 console/ 删除落定 | **未落定** | 主树 69 删除未提交、HEAD 仍跟踪 69；落定合并后根回落自动只剩 ui2 |
+| 2 观察归零 | 观察中，核销面在位 | 双计数 + configured_entry + legacy_bundle_present + console_dist_configured + observation_started_at 经 /v1/startup 回环 provider 核销，归零证据待观察期；删除门仍 = 双归零（旧包在位 + 观察窗足够长）或 Hughes 裁定 |
+| 3 打包同步 | 门槛未齐，真缺口已修 | 新真缺口：前端护栏 `scripts/check_frontend_guardrails.py` 是 `packaging/build_release.py` 发布硬门（all 非零即停），五项 canon/reachability/fingerprint/dom/copy 全只查旧 console、ui2 不在门内——步1 删除落定后 ui2 齐全也 FAIL，reachability 甚至抛 FileNotFoundError 崩（legacy 缺席 + ui2 在位实测复现）。现 ui2 为必查主面入 all（入口 + manifest 引用不悬空）、旧包五项在位才查（console/ 有文件即在位、残缺照报不崩不弱化）、缺席只标注跳过，显式点名 legacy 子项仍照查，守卫入 test_step3 + 四态功能测试。四处必备清单原子批 + 镜像/安装冒烟仍交治理串行。同类复扫：make_release/freeze_checks 属步4 签章且治理在途、repair 删除批改指面、smoke_release_ui/startup_reach_login 步6 测试面、service.console_ready 无消费面、desktop/app 仅警告、Dockerfile 旧 Node 阶段删除批 |
+| 4 升级契约 | 门槛未齐，未执行 | console_contract 签章改 ui2 指纹或退役须治理裁定 + 老包升级兼容实测，未裁定不删；make_release/freeze_checks 来源指纹门属本步串行面，本批不双改 |
+| 5 自改/自升门禁 | 引用面复核，未执行 | 治理 diff 触 src/gateway/selfmod.py，不双改；selfmod/selfupgrade 仍指 console-src，版本真相源迁移与前端自改面去留须治理裁定 |
+| 6 CI/测试 | 前置未齐，未执行 | workflow 引 console-src 恰 ci.yml + first-run-e2e.yml 两件（.github 全树四针回潮守卫在位，后者仍构建旧树 promote，改验 ui2 跑绿为前置）；tests 引用 47，逐个删/改指随删除批。sup_frontend 3 条陈旧断言登记交按钮/视觉面，不在本批双改 |
+| 7 资产 | 已执行（第五批） | 吉祥物原图已迁 src/desktop/assets（82958B 在位），window_icon 去 console 依赖守卫在位 |
+| 8 删树 | 未执行 | 前置 1/3/4/5/6 未齐，十查证据不齐不硬删。清零守卫面不变 |
+
+十查状态：动态路由观察中（核销面在位，归零证据待观察期）、
+注册/反射部分、配置 env 33 文件待删除批同批移除（部署显式指
+旧包面 tripwire 锁定 1 处，启动器/构建入口/.env 模板已纳入）、
+插件/事件部分（插件面清零守卫）、CSS 主题清零守卫、构建未齐
+（Dockerfile 与单端口发布包均已带 ui2，旧 Node 阶段待删除批；
+发布预检、品牌门、发布核验、发布包构建、桌面诊断与前端护栏
+均已改 ui2 硬门/必查、NSIS fixture 清单已补 ui2）、外部兼容
+未齐（启动器/发布预检/品牌门/发布核验/发布包构建/诊断/护栏
+均不再以旧包为前置，NSI 旧标志/升级签章仍待裁定）、Worker
+部分（根 SW 注销策略删除批定）、测试/打包未齐（四处同步 +
+Dockerfile/部署配置/CI 全树/启动器/预检/品牌门/发布核验/
+发布包/诊断/护栏 tripwire 已锁）、回滚已备。证据不齐，本批
+不删树。未动固定名/staging/releases/latest，未正式发布，
+enterprise/ee 未碰。

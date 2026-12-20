@@ -31,7 +31,7 @@ from typing import Any, Dict, Iterable, List, Optional, Tuple
 from src.common.data_paths import (
     effective_store_read_path,
     legacy_store_filename,
-    resolve_store_path,
+    workspace_store_path,
 )
 
 logger = logging.getLogger(__name__)
@@ -67,27 +67,12 @@ class BudgetExceeded(RuntimeError):
 
 
 def default_path() -> str:
-    repo_root = os.path.dirname(
-        os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    )
-    return resolve_store_path(
-        _FILENAME,
-        os.path.join(repo_root, f".{_FILENAME}"),
-        workspace=True,
-    )
+    return workspace_store_path(_FILENAME)
 
 
 def legacy_default_path() -> str:
     """改名前旧名路径（与 default_path 同一解析口径，只换文件名）。"""
-    repo_root = os.path.dirname(
-        os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    )
-    legacy_name = legacy_store_filename(_FILENAME)
-    return resolve_store_path(
-        legacy_name,
-        os.path.join(repo_root, f".{legacy_name}"),
-        workspace=True,
-    )
+    return workspace_store_path(legacy_store_filename(_FILENAME))
 
 
 # ─── 周期 ──────────────────────────────────────────────────────

@@ -336,6 +336,19 @@ def test_step3_packaging_required_entries_stay_in_sync() -> None:
     assert '_surface_assets(_ui2_dir(base), "ui2-workbench")' in diag
     assert "补齐 console 目录" not in diag
     assert "console 目录下执行 npm run build" not in diag
+    # 第二十批片B 真缺口：前端护栏 check_frontend_guardrails 是
+    # build_release 发布硬门（all 非零即停），五项全只查旧
+    # console、ui2 不在门内——步1 删除落定后 ui2 齐全也 FAIL，
+    # reachability 甚至抛 FileNotFoundError。现 ui2 必查入 all，
+    # 旧包五项在位才查（残缺照报）、缺席只标注跳过，显式点名
+    # legacy 子项仍照查。
+    guardrails = (
+        root / "scripts" / "check_frontend_guardrails.py"
+    ).read_text(encoding="utf-8")
+    assert 'UI2_WORKBENCH = ROOT / "ui2-workbench"' in guardrails
+    assert "def check_ui2(" in guardrails
+    assert "def _legacy_present(" in guardrails
+    assert 'names = ["ui2"]' in guardrails
 
 
 def test_step3_diagnostics_gates_ui2_not_legacy(
@@ -380,6 +393,55 @@ def test_step3_diagnostics_gates_ui2_not_legacy(
     assert check["ui2_index"] is True and check["console_index"] is False
     assert not any("ui2-workbench 目录" in a for a in check["actions"])
 
+
+
+def test_step3_frontend_guardrails_gate_ui2_not_legacy(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """第二十批片B：护栏 all ui2 必查、旧包缺席不挡、残缺照报。"""
+    import importlib.util
+
+    root = Path(__file__).resolve().parents[1]
+    spec = importlib.util.spec_from_file_location(
+        "check_frontend_guardrails",
+        root / "scripts" / "check_frontend_guardrails.py",
+    )
+    assert spec is not None and spec.loader is not None
+    guard = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(guard)
+
+    def build(base: Path, *, ui2: bool, legacy: str) -> None:
+        if ui2:
+            ui2_dir = base / "ui2-workbench"
+            ui2_dir.mkdir(parents=True)
+            (ui2_dir / "index.html").write_text(
+                '<link rel="manifest" href="manifest.webmanifest">',
+                encoding="utf-8",
+            )
+            (ui2_dir / "manifest.webmanifest").write_text(
+                "{}", encoding="utf-8"
+            )
+        if legacy == "broken":
+            legacy_dir = base / "console"
+            legacy_dir.mkdir(parents=True)
+            (legacy_dir / "stray.txt").write_text("x", encoding="utf-8")
+        monkeypatch.setattr(guard, "UI2_WORKBENCH", base / "ui2-workbench")
+        monkeypatch.setattr(guard, "CONSOLE", base / "console")
+
+    # 步1 落定态：ui2 齐全、旧包缺席 -> all 过（修前 FAIL+崩）。
+    build(tmp_path / "a", ui2=True, legacy="absent")
+    assert guard.main(["all", "--strict"]) == 0
+    # ui2 缺失 -> all 败，旧包在不在都一样（不许旧包顶替）。
+    build(tmp_path / "b", ui2=False, legacy="absent")
+    assert guard.main(["all"]) == 1
+    assert guard.check_ui2(tmp_path / "b" / "ui2-workbench")
+    # 旧包在位残缺 -> 五项照查照报，不因 ui2 齐全放行。
+    build(tmp_path / "c", ui2=True, legacy="broken")
+    assert guard._legacy_present() is True
+    assert guard.main(["all"]) == 1
+    # 显式点名 legacy 子项仍照查（缺席也报，不静默跳过）。
+    build(tmp_path / "d", ui2=True, legacy="absent")
+    assert guard.main(["canon"]) == 1
 
 def test_step3_cloud_bundle_gates_ui2_not_legacy(tmp_path: Path) -> None:
     """第十八批片B：发布包构建 ui2 硬门、旧包缺席不挡。"""

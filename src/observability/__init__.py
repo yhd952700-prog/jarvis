@@ -7,8 +7,6 @@ Provides:
 - Convenience functions
 """
 
-from typing import Optional
-
 from .models import (  # noqa: F401
     Span,
     SpanContext,
@@ -26,28 +24,12 @@ from .models import (  # noqa: F401
     Status,
 )
 
-from .store import ObservabilityStore
-
-# Module-level store instance
-_default_store: Optional[ObservabilityStore] = None
-
-
-def get_observability_store() -> ObservabilityStore:
-    """Get the default observability store instance."""
-    global _default_store
-    if _default_store is None:
-        _default_store = ObservabilityStore()
-    return _default_store
-
-
-def emit_span(span: Span) -> str:
-    """Emit (store) a span using the default store."""
-    return get_observability_store().emit_span(span)
-
-
-def emit_metric(metric: Metric) -> str:
-    """Emit (store) a metric using the default store."""
-    return get_observability_store().emit_metric(metric)
+from .store import (  # noqa: F401
+    ObservabilityStore,
+    emit_metric,
+    emit_span,
+    get_observability_store,
+)
 
 
 def setup_tracing(

@@ -20,7 +20,7 @@ from src.common.atomic_write import (
     exclusive_file_lock,
     read_text_with_retry,
 )
-from src.common.data_paths import resolve_store_path
+from src.common.data_paths import workspace_store_path
 
 from .providers import BaseProvider, get_provider
 try:
@@ -929,14 +929,7 @@ Example output format:
         (see ``src.common.data_paths``), so isolation runs never write to the
         shared development tree.
         """
-        repo_root = os.path.dirname(
-            os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-        )
-        return resolve_store_path(
-            "planner_state.json",
-            os.path.join(repo_root, ".planner_state.json"),
-            workspace=True,
-        )
+        return workspace_store_path("planner_state.json")
 
     def _serialize_goal(self, goal: Optional[GoalDefinition]) -> Optional[Dict[str, Any]]:
         if goal is None:

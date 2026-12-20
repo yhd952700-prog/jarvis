@@ -42,7 +42,7 @@ from src.common.atomic_write import (
 from src.common.data_paths import (
     effective_store_read_path,
     legacy_store_filename,
-    resolve_store_path,
+    workspace_store_path,
 )
 
 from .employee import Agent, AgentStatus, Employee, Task, TaskStatus
@@ -126,26 +126,13 @@ class EmployeeStore:
         verifiers, and the installed launcher's ``<data>/workspace``), then
         ``JARVIS_DATA_DIR/jarvis_employees.json``, else the repo root.
         """
-        repo_root = os.path.dirname(
-            os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-        )
-        return resolve_store_path(
-            "jarvis_employees.json",
-            os.path.join(repo_root, ".jarvis_employees.json"),
-            workspace=True,
-        )
+        return workspace_store_path("jarvis_employees.json")
 
     @staticmethod
     def _legacy_store_path() -> str:
         """改名前旧名路径（与 _default_store_path 同一解析口径，只换文件名）。"""
-        repo_root = os.path.dirname(
-            os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-        )
-        legacy_name = legacy_store_filename("jarvis_employees.json")
-        return resolve_store_path(
-            legacy_name,
-            os.path.join(repo_root, f".{legacy_name}"),
-            workspace=True,
+        return workspace_store_path(
+            legacy_store_filename("jarvis_employees.json")
         )
 
     # ------------------------------------------------------------------ #

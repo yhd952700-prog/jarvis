@@ -119,6 +119,24 @@ def resolve_store_path(
     return str(Path(legacy_default).expanduser().resolve())
 
 
+def workspace_store_path(
+    filename: str, *, env_var: Optional[str] = None
+) -> str:
+    """工作区类存储默认路径唯一权威（backend-five14 分片 C）。
+
+    此前 13 个模块各手算 ``repo_root``（dirname 三连）再拼
+    ``resolve_store_path(filename, <root>/.<filename>, workspace=True)``。
+    本出口收敛该形状：显式 env > JARVIS_WORKSPACE_ROOT >
+    JARVIS_DATA_DIR > 仓库根隐藏文件，口径与逐处手写版逐字一致。
+    """
+    return resolve_store_path(
+        filename,
+        repo_root() / f".{filename}",
+        env_var=env_var,
+        workspace=True,
+    )
+
+
 def legacy_store_filename(filename: str) -> str:
     """改名前的文件名（``jarvis_foo`` → ``liuhao_foo``）。
 

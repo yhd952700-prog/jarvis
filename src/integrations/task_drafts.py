@@ -11,12 +11,13 @@
 
 from __future__ import annotations
 
-import sqlite3
 import threading
 import time
 import uuid
 from pathlib import Path
 from typing import Any, Dict, List, Optional
+
+from src.common.sqlite_store import SqlitePathConnectMixin
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS task_drafts (
@@ -49,7 +50,7 @@ def _default_db_path() -> str:
     )
 
 
-class TaskDraftStore:
+class TaskDraftStore(SqlitePathConnectMixin):
     """待办草稿库（线程安全、单文件 SQLite）。"""
 
     def __init__(self, path: Optional[str] = None) -> None:
@@ -59,10 +60,6 @@ class TaskDraftStore:
         with self._connect() as conn:
             conn.executescript(_SCHEMA)
 
-    def _connect(self) -> sqlite3.Connection:
-        conn = sqlite3.connect(self.path, timeout=5.0)
-        conn.row_factory = sqlite3.Row
-        return conn
 
     def create(
         self,

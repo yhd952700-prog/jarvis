@@ -27,7 +27,7 @@ from typing import Any, Dict, List, Optional
 
 from src.ai.context_budget import estimate_tokens
 from src.ai.cost_routing import grade_turn
-from src.common.data_paths import resolve_store_path
+from src.common.data_paths import workspace_store_path
 from src.models.registry import registry_price_per_1k as _registry_price
 
 logger = logging.getLogger(__name__)
@@ -41,14 +41,7 @@ ASSUMED_OUTPUT_TOKENS = 256
 
 
 def default_settings_path() -> str:
-    repo_root = os.path.dirname(
-        os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    )
-    return resolve_store_path(
-        _FILENAME,
-        os.path.join(repo_root, f".{_FILENAME}"),
-        workspace=True,
-    )
+    return workspace_store_path(_FILENAME)
 
 
 def get_auto_pick_settings(path: Optional[str] = None) -> Dict[str, Any]:
