@@ -37,10 +37,6 @@ from src.common.markdown_structure import first_heading, first_paragraph
 
 from .skill_manifest import SkillManifestError, normalize_permission_manifest
 
-try:  # PyYAML 已是项目依赖；缺失时按"没有 frontmatter"退化，而不是崩掉导入。
-    import yaml
-except Exception:  # pragma: no cover - 依赖缺失的环境
-    yaml = None  # type: ignore[assignment]
 
 
 class SkillImportError(ValueError):
@@ -452,34 +448,19 @@ def _report(
 
 
 def split_frontmatter(text: str) -> Tuple[Dict[str, Any], str, bool]:
-    """拆出 YAML frontmatter。
+    """拆出 YAML frontmatter（委托 python-frontmatter 单出口）。
 
-    返回 ``(frontmatter, body, found)``。``found=False`` 表示没有 frontmatter
-    或 YAML 不可解析 —— 调用方据此走"普通 Markdown"路径，并把这个事实写进
-    import_report，而不是把整篇正文当成 YAML 猜。
+    返回 ``(frontmatter, body, found)``。``found=False`` 表示没有
+    frontmatter 或不可解析 —— 调用方据此走"普通 Markdown"路径，
+    并把这个事实写进 import_report，而不是把整篇正文当成 YAML 猜。
+    分界+解析唯一权威见 ``src/common/skill_frontmatter.py``。
     """
-    stripped = text.lstrip("\ufeff")
-    if not stripped.startswith("---"):
+    from src.common.skill_frontmatter import parse_skill_frontmatter
+
+    result = parse_skill_frontmatter(text)
+    if result.status != "ok" or result.data is None:
         return {}, text, False
-    lines = stripped.splitlines()
-    if not lines or lines[0].strip() != "---":
-        return {}, text, False
-    end = None
-    for index in range(1, len(lines)):
-        if lines[index].strip() in ("---", "..."):
-            end = index
-            break
-    if end is None or yaml is None:
-        return {}, text, False
-    raw = "\n".join(lines[1:end])
-    try:
-        data = yaml.safe_load(raw)
-    except Exception:
-        return {}, text, False
-    if not isinstance(data, dict):
-        return {}, text, False
-    body = "\n".join(lines[end + 1:])
-    return {str(k): v for k, v in data.items()}, body, True
+    return result.data, result.body, True
 
 
 def _as_text(value: Any) -> str:

@@ -6836,6 +6836,28 @@
     },
     {
       "bom-ref": "requirements-L853",
+      "description": "requirements line 853: python-frontmatter==1.3.0",
+      "externalReferences": [
+        {
+          "comment": "implicit dist url",
+          "type": "distribution",
+          "url": "https://pypi.org/simple/python-frontmatter/"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "name": "python-frontmatter",
+      "purl": "pkg:pypi/python-frontmatter@1.3.0",
+      "type": "library",
+      "version": "1.3.0"
+    },
+    {
+      "bom-ref": "requirements-L853",
       "description": "requirements line 853: python-multipart==0.0.33",
       "externalReferences": [
         {

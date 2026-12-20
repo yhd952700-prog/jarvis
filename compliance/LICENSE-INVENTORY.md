@@ -3,7 +3,7 @@
 > 由 `scripts/license_inventory.py` 生成，禁止手改。主锁源
 > `requirements.txt`，许可证登记 `oss-registry.yaml`，与 E26 SBOM
 > `docs/compliance/sbom-cyclonedx.json` 对齐；`--check` 查漂移。
-> 共 231 项，未登记 17 项（标 UNREGISTERED，不编造许可证）。
+> 共 232 项，未登记 17 项（标 UNREGISTERED，不编造许可证）。
 
 | 包 | 版本 | 许可证 | 风险 |
 |---|---|---|---|
@@ -177,6 +177,7 @@
 | python-dateutil | 2.9.0.post0 | BSD-3-Clause | low |
 | python-docx | 1.2.0 | MIT | low |
 | python-dotenv | 1.2.4 | BSD-3-Clause | low |
+| python-frontmatter | 1.3.0 | MIT | low |
 | python-multipart | 0.0.33 | Apache-2.0 | low |
 | python-pptx | 1.0.2 | MIT | low |
 | pythonnet | 3.2.1 | MIT | low |
