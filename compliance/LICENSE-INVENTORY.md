@@ -3,7 +3,7 @@
 > 由 `scripts/license_inventory.py` 生成，禁止手改。主锁源
 > `requirements.txt`，许可证登记 `oss-registry.yaml`，与 E26 SBOM
 > `docs/compliance/sbom-cyclonedx.json` 对齐；`--check` 查漂移。
-> 共 194 项，未登记 12 项（标 UNREGISTERED，不编造许可证）。
+> 共 177 项，未登记 11 项（标 UNREGISTERED，不编造许可证）。
 
 | 包 | 版本 | 许可证 | 风险 |
 |---|---|---|---|
@@ -18,7 +18,7 @@
 | anyio | 4.16.0 | MIT | low |
 | asgiref | 3.13.0 | BSD License | low |
 | attrs | 26.1.0 | MIT | low |
-| authlib | 1.9.5 | BSD License | low |
+| authlib | 1.9.5 | BSD-3-Clause | low |
 | backoff | 2.2.1 | MIT License | low |
 | bcrypt | 5.0.0 | Apache Software License | low |
 | beartype | 0.23.1 | MIT License | low |
@@ -70,21 +70,12 @@
 | jeepney | 0.9.0 | UNREGISTERED | unknown |
 | jiter | 0.19.0 | MIT | low |
 | joserfc | 1.8.0 | BSD License | low |
-| jsonpatch | 1.47 | BSD License | low |
-| jsonpointer | 3.12 | BSD License | low |
+| jsonpointer | 3.12 | BSD-3-Clause | low |
 | jsonref | 1.1.0 | MIT | low |
 | jsonschema | 4.26.0 | MIT | low |
 | jsonschema-path | 0.5.0 | Apache Software License | low |
 | jsonschema-specifications | 2025.9.1 | MIT | low |
 | keyring | 25.7.0 | MIT | low |
-| langchain-core | 1.8.0 | MIT License | low |
-| langchain-openai | 1.7.4 | MIT License | low |
-| langchain-protocol | 0.0.21 | MIT License | low |
-| langgraph | 1.2.21 | MIT | low |
-| langgraph-checkpoint | 4.3.1 | MIT | low |
-| langgraph-prebuilt | 1.1.1 | MIT | low |
-| langgraph-sdk | 0.4.14 | MIT | low |
-| langsmith | 0.14.17 | MIT | low |
 | lxml | 6.1.3 | BSD-3-Clause | low |
 | markdown-it-py | 4.3.0 | MIT License | low |
 | mcp | 2.3.0 | MIT | low |
@@ -110,8 +101,6 @@
 | opentelemetry-sdk | 1.45.2 | Apache-2.0 | low |
 | opentelemetry-semantic-conventions | 0.66b2 | Apache-2.0 | low |
 | opentelemetry-util-http | 0.66b2 | Apache-2.0 | low |
-| orjson | 3.13.0 | MPL-2.0 AND (Apache-2.0 OR MIT) | review |
-| ormsgpack | 1.13.1 | Apache-2.0 OR MIT | low |
 | packaging | 26.3 | Apache-2.0 OR BSD-2-Clause | low |
 | pathable | 0.6.0 | Apache Software License | low |
 | pillow | 13.0.0 | MIT-CMU | low |
@@ -130,7 +119,6 @@
 | pyasn1-modules | 0.4.2 | BSD License | low |
 | pycasbin | 2.8.0 | Apache-2.0 | low |
 | pycparser | 3.12 | BSD-3-Clause | low |
-| pycron | 3.3.0 | MIT | low |
 | pydantic | 2.14.3 | MIT | low |
 | pydantic-core | 2.50.4 | MIT | low |
 | pydantic-monty-client | 1.6.0 | MIT License | low |
@@ -143,6 +131,7 @@
 | pyobjc-framework-security | 13.0 | UNREGISTERED | unknown |
 | pyobjc-framework-uniformtypeidentifiers | 13.0 | UNREGISTERED | unknown |
 | pyobjc-framework-webkit | 13.0 | UNREGISTERED | unknown |
+| pyotp | 2.10.0 | MIT | low |
 | pypdf | 7.0.1 | BSD-3-Clause | low |
 | pyperclip | 1.11.0 | BSD License | low |
 | pytest | 9.2.0 | MIT | low |
@@ -171,7 +160,7 @@
 | rich-rst | 2.2.0 | MIT | low |
 | rpds-py | 2026.9.1 | MIT | low |
 | secretstorage | 3.5.0 | UNREGISTERED | unknown |
-| segno | 1.6.6 | UNREGISTERED | unknown |
+| segno | 1.6.6 | BSD-3-Clause | low |
 | sherpa-onnx | 2.0.1 | Apache-2.0 | low |
 | sherpa-onnx-core | 2.0.1 | UNREGISTERED | unknown |
 | simpleeval | 1.0.8 | MIT | low |
@@ -182,22 +171,16 @@
 | sse-starlette | 3.7.0 | BSD-3-Clause | low |
 | starlette | 1.10.0 | BSD-3-Clause | low |
 | structlog | 26.1.0 | MIT OR Apache-2.0 | low |
-| taskiq | 0.13.0 | MIT | low |
-| taskiq-dependencies | 1.5.7 | MIT | low |
 | tenacity | 9.1.4 | Apache-2.0 | low |
-| tiktoken | 0.14.0 | MIT | low |
 | truststore | 0.10.5 | MIT | low |
 | typing-extensions | 4.16.0 | PSF-2.0 | low |
 | typing-inspection | 0.4.5 | MIT | low |
 | uiautomation | 2.0.29 | Apache-2.0 | low |
 | uncalled-for | 0.6.1 | MIT License | low |
 | urllib3 | 2.8.0 | MIT | low |
-| uuid-utils | 0.19.0 | BSD-3-Clause | low |
 | uvicorn | 0.54.0 | BSD-3-Clause | low |
 | watchfiles | 1.3.0 | MIT License | low |
 | wcmatch | 13.0.1 | MIT | low |
 | websockets | 17.4 | BSD-3-Clause | low |
 | wrapt | 2.5.2 | BSD-2-Clause | low |
-| xxhash | 4.1.0 | BSD-2-Clause | low |
 | yarl | 1.25.1 | Apache-2.0 | low |
-| zstandard | 0.25.0 | BSD-3-Clause | low |

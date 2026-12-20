@@ -44,7 +44,6 @@ tests/test_knowledge_live.py
 tests/test_knowledge_memory.py
 tests/test_l10k.py
 tests/test_lan_relay.py
-tests/test_langgraph_workflow.py
 tests/test_lcore.py
 tests/test_load_soak_probe.py
 tests/test_local_tool_execution.py
