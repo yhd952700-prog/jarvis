@@ -12,6 +12,7 @@
 // (JarvisFormat, the single formatting authority).
 import React from "react";
 import { renderInto } from "./islands";
+import { DataTable } from "./data-table";
 
 export interface UsageRow {
   label: string; calls: number; tokens: number;
@@ -78,9 +79,24 @@ function Rows({ title, rows, bridge }: { title: string; rows: UsageRow[]; bridge
   return (
     <div className="card" style={{ marginTop: "var(--sp-3)" }}>
       <div className="k">{title}</div>
-      {rows.map((r, i) => (
-        <Line key={i} a={r.label} b={formatMoney(bridge, r.cost, r.costComplete, r.costKnown)} />
-      ))}
+      <DataTable<UsageRow>
+        ariaLabel={title + "用量表"}
+        data={rows}
+        getRowId={(r) => r.label}
+        filterPlaceholder="筛选…"
+        pageSize={5}
+        columns={[
+          { accessorKey: "label", header: "名称" },
+          { accessorKey: "calls", header: "调用",
+            cell: ({ getValue }) => num(Number(getValue() || 0)) },
+          { accessorKey: "tokens", header: "Token",
+            cell: ({ getValue }) => bridge.formatTokens(Number(getValue() || 0)) },
+          { id: "cost", header: "费用",
+            accessorFn: (r) => r.cost ?? -1,
+            cell: ({ row }) => formatMoney(bridge, row.original.cost,
+              row.original.costComplete, row.original.costKnown) },
+        ]}
+      />
     </div>
   );
 }

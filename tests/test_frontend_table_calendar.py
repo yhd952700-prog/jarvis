@@ -1,0 +1,113 @@
+"""fe-suggest-b: one data table (task/usage/audit) + calendar timeline.
+
+Contract: TanStack Table is the sole table engine and FullCalendar the
+sole calendar engine (both MIT, declared + NOTICE + SBOM); the three
+surfaces share DataTable; calendar events come from the real adapter
+snapshot; no second hand-written table/calendar, no HTML-string
+channel, morphology (menu / usage-in-settings) untouched.
+"""
+import json
+import re
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+HTML = (ROOT / "ui2-clean/index.html").read_text(encoding="utf-8")
+WB = ROOT / "frontend/src/workbench"
+
+
+def _author():
+    m = re.search(r"/\*__JARVIS_ISLANDS_START__\*/(.*?)/\*__JARVIS_ISLANDS_END__\*/",
+                  HTML, re.S)
+    assert m, "islands bundle markers missing"
+    return HTML[:m.start()] + HTML[m.end():], m.group(1)
+
+
+def test_declared_mit_dependencies():
+    pkg = json.loads((ROOT / "frontend/package.json").read_text())
+    deps = pkg["dependencies"]
+    assert deps["@tanstack/react-table"].startswith("^8.")
+    for name in ("@fullcalendar/core", "@fullcalendar/react",
+                 "@fullcalendar/daygrid", "@fullcalendar/list"):
+        assert deps[name].startswith("^6."), name
+    notice = (ROOT / "NOTICE.md").read_text(encoding="utf-8")
+    assert "TanStack Table" in notice and "FullCalendar" in notice
+    assert "MIT License, Copyright" in notice
+    inv = json.loads((ROOT / "compliance/LICENSE-INVENTORY.json").read_text())
+    names = {i["name"]: i for i in inv["items"]}
+    for name in ("@tanstack/react-table", "@tanstack/table-core",
+                 "@fullcalendar/core", "@fullcalendar/react",
+                 "@fullcalendar/daygrid", "@fullcalendar/list"):
+        assert names[name]["license"] == "MIT", name
+    assert inv["count"] == len(inv["items"])
+
+
+def test_single_table_authority_shared_by_three_surfaces():
+    table = (WB / "data-table.tsx").read_text(encoding="utf-8")
+    assert "@tanstack/react-table" in table
+    for feat in ("getSortedRowModel", "getFilteredRowModel",
+                 "getPaginationRowModel", "rowSelection", "bulkActions"):
+        assert feat in table, feat
+    for island in ("task-island.tsx", "model-usage-island.tsx",
+                   "settings-island.tsx"):
+        src = (WB / island).read_text(encoding="utf-8")
+        assert 'from "./data-table"' in src, island
+        assert "<DataTable" in src, island
+    # Negative: no other island imports a table engine or hand-rolls <table>.
+    for path in WB.glob("*.tsx"):
+        src = path.read_text(encoding="utf-8")
+        if path.name != "data-table.tsx":
+            assert "<table" not in src, path.name
+            assert "react-table" not in src, path.name
+    # Old hand-written task list / usage rows are gone.
+    task = (WB / "task-island.tsx").read_text(encoding="utf-8")
+    assert "work-row" not in task.split("taskColumns")[0].split("TaskList")[1]
+    usage = (WB / "model-usage-island.tsx").read_text(encoding="utf-8")
+    assert "rows.map((r, i)" not in usage
+
+
+def test_bulk_actions_route_through_adapter():
+    author, _ = _author()
+    assert "onBatchCancel" in author and "JarvisAdapter.cancelTask" in author
+    assert "batchcancel" in author  # two-step confirm kept
+    task = (WB / "task-island.tsx").read_text(encoding="utf-8")
+    assert "批量取消" in task and "CANCELLABLE.includes(t.status)" in task
+
+
+def test_calendar_timeline_real_adapter_data():
+    cal = (WB / "calendar-island.tsx").read_text(encoding="utf-8")
+    assert "@fullcalendar/react" in cal and "listPlugin" in cal
+    assert "dayGridPlugin" in cal and "zh-cn" in cal
+    author, bundle = _author()
+    assert "renderCalendarIsland" in author and "calendarSnapshot" in author
+    for call in ("JarvisAdapter.listRoutines", "JarvisAdapter.listTasks",
+                 "JarvisAdapter.listApprovalRequests"):
+        assert call in author, call
+    assert "next_run_at" in author and "expires_at" in author
+    # Demo never fabricates approvals.
+    assert "if(live())(st.calApprovals" in author
+    assert "renderCalendarIsland" in bundle
+
+
+def test_audit_rows_privacy_shape():
+    author, _ = _author()
+    assert "auditRows" in author
+    # Only action/category/time leave the host; no actor/target names.
+    seg = author.split("auditRows:")[1][:700]
+    for banned in ("actor", "operator", "target", "user_id", "member_id"):
+        assert banned not in seg, banned
+    settings = (WB / "settings-island.tsx").read_text(encoding="utf-8")
+    assert "审计记录表" in settings
+
+
+def test_counts_and_morphology_held():
+    author, _ = _author()
+    assert author.count("innerHTML") == 0
+    assert author.count("data-act") == 0
+    assert author.count("addEventListener") == 1
+    assert author.count("!important") == 0
+    for src_name in ("data-table.tsx", "calendar-island.tsx"):
+        src = (WB / src_name).read_text(encoding="utf-8")
+        assert "dangerouslySetInnerHTML" not in src
+        assert "<style" not in src
+    # Usage stays in settings: usage island not mounted from work tabs.
+    assert '["calendar","日历"]' in author

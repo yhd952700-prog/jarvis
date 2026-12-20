@@ -32,6 +32,7 @@
 // as persisted/recovered. Live mode only; demo shows no card.
 import React, { useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
+import { DataTable, type ColumnDef } from "./data-table";
 
 export interface IslandTask {
   id: string;
@@ -97,6 +98,8 @@ export interface TaskBridge {
   onDemoDone(id: string): void;
   onMarketClaim(taskId: string, employeeId: string): void;
   onMarketAutoAssign(taskId: string): void;
+  onBatchCancel(ids: string[]): void;
+  onBatchDemoDone(ids: string[]): void;
 }
 
 const CANCELLABLE = ["pending", "pending_assignment", "running", "reviewing"];
@@ -287,50 +290,21 @@ function TaskList({ snap, bridge }: { snap: TaskSnapshot; bridge: TaskBridge }) 
       <TaskForm snap={snap} bridge={bridge} />
       <MarketSection snap={snap} bridge={bridge} />
       <TaskFilterBar snap={snap} bridge={bridge} />
-      {!snap.tasks.length ? (
-        <div className="empty-state">
-          <h3>{snap.statusFilter ? "暂无此状态的任务" : "暂无任务"}</h3>
-          <p></p>
-        </div>
-      ) : (
-        <div className="card">
-          {snap.tasks.map((t) => (
-            <div className="work-row" key={t.id}>
-              <div>
-                <b>{t.title}</b>
-                <small>
-                  {t.statusLabel}
-                  {t.assigneeName ? " · " + t.assigneeName : ""}
-                  {t.createdAt ? " · " + t.createdAt : ""}
-                </small>
-              </div>
-              <div className="work-acts">
-                {snap.live ? (
-                  <>
-                    <button className="chip" onClick={() => bridge.onDetail(t.id)}>
-                      详情
-                    </button>
-                    {t.status === "failed" && (
-                      <button className="chip" onClick={() => bridge.onRetry(t.id)}>
-                        重试
-                      </button>
-                    )}
-                    {CANCELLABLE.includes(t.status) && (
-                      <button className="chip" onClick={() => bridge.onCancel(t.id)}>
-                        {snap.confirmCancelId === t.id ? "确认取消" : "取消"}
-                      </button>
-                    )}
-                  </>
-                ) : (
-                  <button className="chip" onClick={() => bridge.onDemoDone(t.id)}>
-                    {t.status === "completed" ? "已完成" : "标记完成"}
-                  </button>
-                )}
-              </div>
-            </div>
-          ))}
-        </div>
-      )}
+      <div className="card">
+        <DataTable<IslandTask>
+          ariaLabel="任务表"
+          data={snap.tasks}
+          getRowId={(t) => t.id}
+          filterPlaceholder="筛选任务…"
+          emptyText={snap.statusFilter ? "暂无此状态的任务" : "暂无任务"}
+          selectable={(t) => snap.live
+            ? CANCELLABLE.includes(t.status) : t.status !== "completed"}
+          bulkActions={snap.live
+            ? [{ label: "批量取消", onRun: bridge.onBatchCancel }]
+            : [{ label: "批量标记完成", onRun: bridge.onBatchDemoDone }]}
+          columns={taskColumns(snap, bridge)}
+        />
+      </div>
       {snap.detail && (
         <div className="card" style={{ marginTop: "var(--sp-3)" }}>
           <div className="k">任务详情</div>
@@ -402,6 +376,49 @@ function TaskList({ snap, bridge }: { snap: TaskSnapshot; bridge: TaskBridge }) 
       ) : null}
     </>
   );
+}
+
+function taskColumns(
+  snap: TaskSnapshot, bridge: TaskBridge,
+): ColumnDef<IslandTask, any>[] {
+  return [
+    { accessorKey: "title", header: "任务" },
+    { accessorKey: "statusLabel", header: "状态" },
+    { accessorKey: "assigneeName", header: "员工",
+      cell: ({ getValue }) => getValue() || "—" },
+    { accessorKey: "createdAt", header: "创建时间",
+      cell: ({ getValue }) => getValue() || "—" },
+    { id: "acts", header: "操作", enableSorting: false,
+      enableGlobalFilter: false,
+      cell: ({ row }) => {
+        const t = row.original;
+        return (
+          <div className="work-acts">
+            {snap.live ? (
+              <>
+                <button className="chip" onClick={() => bridge.onDetail(t.id)}>
+                  详情
+                </button>
+                {t.status === "failed" && (
+                  <button className="chip" onClick={() => bridge.onRetry(t.id)}>
+                    重试
+                  </button>
+                )}
+                {CANCELLABLE.includes(t.status) && (
+                  <button className="chip" onClick={() => bridge.onCancel(t.id)}>
+                    {snap.confirmCancelId === t.id ? "确认取消" : "取消"}
+                  </button>
+                )}
+              </>
+            ) : (
+              <button className="chip" onClick={() => bridge.onDemoDone(t.id)}>
+                {t.status === "completed" ? "已完成" : "标记完成"}
+              </button>
+            )}
+          </div>
+        );
+      } },
+  ];
 }
 
 const roots = new Map<string, Root>();

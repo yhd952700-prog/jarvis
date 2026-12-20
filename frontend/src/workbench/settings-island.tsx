@@ -20,6 +20,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { OwnPick, type OwnPickSnapshot } from "./cards-island";
 import { renderInto } from "./islands";
+import { DataTable } from "./data-table";
 
 export interface P35CardSnap { busy: string; kind: string; text: string }
 export interface SettingsSnapshot {
@@ -73,6 +74,7 @@ export interface SettingsSnapshot {
     backup: string; backups: { id: string; label: string }[];
     devices: string; revokes: { id: string; name: string }[];
     audit: string; auditState: string; auditTag: string;
+    auditRows: { id: string; action: string; category: string; at: string }[];
   } | null;
   legacy: {
     live: boolean; loaded: boolean; loading: boolean; total: number;
@@ -323,6 +325,16 @@ function OpsRows({ snap, bridge }: { snap: SettingsSnapshot; bridge: SettingsBri
       <Line t="审计记录" d={o.audit} state={o.auditState}>
         <Tag t={o.auditTag} />{btn("refresh", "刷新")}
       </Line>
+      {(o.auditRows || []).length > 0 && (
+        <DataTable ariaLabel="审计记录表" data={o.auditRows}
+          getRowId={(r) => r.id} filterPlaceholder="筛选审计动作…"
+          pageSize={5}
+          columns={[
+            { accessorKey: "at", header: "时间" },
+            { accessorKey: "category", header: "类别" },
+            { accessorKey: "action", header: "动作" },
+          ]} />
+      )}
       <Line t="诊断包" d="导出日志与版本信息，自动剔除密钥">{btn("diag", "导出诊断包")}</Line>
       {o.err && <Line t="提示" d={o.err} />}
     </>

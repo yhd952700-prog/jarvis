@@ -179,3 +179,13 @@ for Jarvis-to-Jarvis federation (`src/federation/`); Agent Card and
 SendMessage types come from the SDK, no hand-written protocol schema.
 Transitive: google-api-core/proto-plus (Apache-2.0), json-rpc (MIT),
 culsans/aiologic (ISC).
+Data table + calendar timeline (2026-12-19, fe-suggest-b): the sole
+workbench data table (`frontend/src/workbench/data-table.tsx`, shared by
+task / usage / audit) is built on TanStack Table
+`@tanstack/react-table` 8.21.3 (npm dependency, MIT License, Copyright
+(c) 2016 Tanner Linsley); the calendar timeline
+(`frontend/src/workbench/calendar-island.tsx`) is built on FullCalendar
+`@fullcalendar/react` / `@fullcalendar/daygrid` / `@fullcalendar/list`
+/ `@fullcalendar/core` 6.1.15 (npm dependencies, MIT License, Copyright
+(c) 2021 Adam Shaw). Both are bundled into the islands build; no other
+table or calendar implementation is used.
