@@ -149,6 +149,23 @@ function Test-RequiredFileHashes([string]$Root) {
 if ($SkipCopy) {
   Write-Host "安装器已解压，跳过复制。"
 } else {
+  # 覆盖复制前先停服（第二十三批 C，同 NSI/ISS 口径）：Jarvis 运行时
+  # 钉版 node.exe/go 二进制被锁，清双引擎根/复制撞锁会新旧混跑或半装。
+  # 用已装 runtime 调 src.desktop stop（幂等，精确匹配本安装根进程）；
+  # 首装无旧 runtime 跳过；停不干净 fail-closed 中止（尚未改动文件）。
+  # SkipCopy 面不走这里（NSIS 已在解压前停服）。
+  $installedPython = Join-Path $InstallDir "runtime\python.exe"
+  if (Test-Path -LiteralPath $installedPython) {
+    Write-Host "检测到已有安装，先停止正在运行的贾维斯…"
+    Push-Location $InstallDir
+    try {
+      & $installedPython -m src.desktop stop --root $InstallDir --timeout 10 | Out-Null
+      $stopCode = $LASTEXITCODE
+    } finally { Pop-Location }
+    if ($stopCode -ne 0) {
+      throw "正在运行的贾维斯未能停干净（src.desktop stop 返回 $stopCode），继续覆盖会撞锁半装。未改动任何文件；请先退出托盘图标里的贾维斯，再重新运行安装。"
+    }
+  }
   $copyItems = @(Get-ChildItem -LiteralPath $SourceDir -Force | Where-Object {
     $_.Name -notin @("Install-Jarvis.ps1", "Install-Jarvis.bat") -and $_.Extension -ne ".zip"
   })
