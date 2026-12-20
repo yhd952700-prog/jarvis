@@ -762,6 +762,12 @@ def mount_console(
     app.state.console_dist_configured = bool(
         (os.environ.get(CONSOLE_DIST_ENV) or "").strip()
     )
+    # 观察核销读法注册到 app.state（同 console_fallback 先例）：消费方
+    # （startup 回环面）经 provider 读同一唯一读法，不必 import 本模块
+    # ——否则退役观察面本身反增树外引用文件（第十二批片B 实测 +1）。
+    app.state.legacy_console_observation_provider = (
+        lambda: legacy_console_observation(app)
+    )
     app.state.console_dist = str(resolved) if resolved is not None else None
     app.state.ui2_dir = (
         str(ui2_resolved) if ui2_resolved is not None else None

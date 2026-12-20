@@ -127,7 +127,7 @@ function Fold({ id, summary, snap, bridge, defaultOpen, children }: {
 }) {
   const open = snap.foldOpen[id] ?? !!defaultOpen;
   return (
-    <details className="adv-fold" open={open}
+    <details className="adv-fold" data-fold-id={id} open={open}
       onToggle={(e) => bridge.onFold(id, (e.target as HTMLDetailsElement).open)}>
       <summary>{summary}</summary>{children}
     </details>
@@ -947,18 +947,17 @@ function SettingsPage({ snap, bridge }: { snap: SettingsSnapshot; bridge: Settin
         {snap.cur === "general" && <General snap={snap} bridge={bridge} />}
         {snap.cur === "bot" && (
           <div className="set-card">
-            <Line t="导入 Bot" d="从文件导入员工名单">
-              {snap.live
-                ? <><Tag t="未接通" /><button className="set-btn" disabled>导入</button></>
-                : (
-                  <label className="set-btn">导入
-                    <input type="file" accept=".json" hidden
-                      onChange={(e) => {
-                        const f = e.target.files?.[0];
-                        if (f) bridge.onImport(f);
-                      }} />
-                  </label>
-                )}
+            <Line t="导入 Bot" d={snap.live
+              ? "从导出文件导入员工名单到当前空间（同名跳过，不含密钥）"
+              : "从文件导入员工名单（演示模式只存本机）"}>
+              <label className="set-btn">导入
+                <input type="file" accept=".json" hidden
+                  onChange={(e) => {
+                    const f = e.target.files?.[0];
+                    e.target.value = "";
+                    if (f) bridge.onImport(f);
+                  }} />
+              </label>
             </Line>
             <Line t="默认模型" d="新 Bot 使用的模型">
               <button className="set-btn" onClick={() => bridge.onGo("models")}>连接模型</button>
@@ -985,8 +984,9 @@ function SettingsPage({ snap, bridge }: { snap: SettingsSnapshot; bridge: Settin
             <Line t="应用权限" d="已连接应用的授权范围">
               <button className="set-btn" onClick={() => bridge.onGo("apps")}>打开连接应用</button>
             </Line>
-            <Line t="设备" d="手机与手表等设备授权">
-              <Tag t="未接通" /><button className="set-btn" disabled>管理设备</button>
+            <Line t="设备" d="手机与手表等设备配对、绑定与撤销">
+              <button className="set-btn"
+                onClick={() => bridge.onSimple("devices")}>管理设备</button>
             </Line>
           </div>
         )}

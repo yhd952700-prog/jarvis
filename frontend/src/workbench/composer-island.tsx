@@ -25,6 +25,9 @@
 // so the existing drain sends it next, 删除 drops one item, 清空
 // drops all. This is queue steering, honestly labelled: provider
 // mid-turn injection still does not exist and is not faked.
+// Twelfth batch A: paste / drag-drop files onto the composer input go
+// through the same bridge.onFiles channel as the attach button (host
+// uploads via the single adapter; demo mode labels them unuploaded).
 import React, { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { createPortal } from "react-dom";
@@ -114,13 +117,30 @@ function ComposerView({ bridge, input, chipsEl, attachNames, sending, queued }: 
     const onKey = (ev: KeyboardEvent) => {
       if (ev.key === "Escape") setMention(null);
     };
+    const onPaste = (ev: ClipboardEvent) => {
+      const files = Array.from(ev.clipboardData?.files ?? []);
+      if (files.length) { ev.preventDefault(); bridge.onFiles(files); }
+    };
+    const onDragOver = (ev: DragEvent) => {
+      if (ev.dataTransfer?.types.includes("Files")) ev.preventDefault();
+    };
+    const onDropFiles = (ev: DragEvent) => {
+      const files = Array.from(ev.dataTransfer?.files ?? []);
+      if (files.length) { ev.preventDefault(); bridge.onFiles(files); }
+    };
     input.addEventListener("input", onInput);
     document.addEventListener("mousedown", onDocDown);
     input.addEventListener("keydown", onKey);
+    input.addEventListener("paste", onPaste);
+    input.addEventListener("dragover", onDragOver);
+    input.addEventListener("drop", onDropFiles);
     return () => {
       input.removeEventListener("input", onInput);
       document.removeEventListener("mousedown", onDocDown);
       input.removeEventListener("keydown", onKey);
+      input.removeEventListener("paste", onPaste);
+      input.removeEventListener("dragover", onDragOver);
+      input.removeEventListener("drop", onDropFiles);
     };
   }, [bridge, input]);
 

@@ -362,3 +362,48 @@ Worker 部分（根 SW 注销策略删除批定）、测试/打包未齐（四�
 同步 + Dockerfile/部署配置/CI tripwire 已锁）、回滚已备。
 证据不齐，本批不删树。未动固定名/staging/releases/latest，
 未正式发布，enterprise/ee 未碰。
+
+## 第十二批片B 核查（基线 836e2ff3，分支 fe12/console-20261219）
+
+防撞实测：治理 `governance/merge-20261219c` 487cd1d7 在途（相对
+基线 ahead 44 / behind 127），其 diff 触 console 主题/签章、
+console-src Workbench、`packaging/stage_payload.py`、
+`src/gateway/selfmod.py` 等步1/3/5 面，逐文件核实不触本批四文件
+（`src/gateway/console_static.py`、`src/gateway/startup.py`、本登记、
+`tests/test_console_retirement_repoint.py`）；fe12 他两片
+（buttons / visual-audit）仍在基线无 diff。主树 YHD-fwire-merge
+（integration 836e2ff3）脏态 2290 处、`console/` 69 文件删除仍为
+未暂存脏态（另 console-src tokens.css 一处已暂存修改），步1
+未落定，不重复、不代提交；治理 diff 改 console/theme 与签章，
+步1 落定合并时该面须语义处置（同第九至十一批）。
+
+实测计数（`git grep 836e2ff3`，排除 console/console-src 两树）：
+console/ 跟踪 69、console-src/ 跟踪 106、树外引用文件 191
+（第十一批登记 190，+1 为第十一批观察暴露在
+`src/gateway/startup.py` 直 import 旧包服务模块所增）、tests 引用
+47、src 引用 25、.github 引用 2、scripts 27、packaging 8、
+docs 35、`JARVIS_CONSOLE_DIST|JARVIS_DEFAULT_ENTRY` 引用 33 文件。
+本批收回该 +1（见步2），落盘后树外 190、src 24，不增。
+
+| 步 | 状态 | 本批证据 / 交接 |
+|---|---|---|
+| 1 console/ 删除落定 | **未落定** | 主树 69 删除未提交、HEAD 仍跟踪 69；落定合并后根回落自动只剩 ui2 |
+| 2 观察归零 | 观察中，核销面去引用回潮 | 新缺口：第十一批 `/v1/startup` 暴露观察读数靠直 import 旧包服务模块，退役观察面本身反增树外引用（190→191）。本批改挂载时注册 `app.state.legacy_console_observation_provider`（同 console_fallback 先例），startup 经 provider 读同一唯一读法、零旧包模块引用，树外收回 190；未挂载如实 `None`（与已观察双归零可分，不编造零读数）。删除门仍 = 双归零（旧包在位 + 观察窗足够长）或 Hughes 裁定 |
+| 3 打包同步 | 门槛未齐，tripwire 扩面 | 部署配置守卫扩至 Jarvis.bat / Makefile 与 docker-compose*.yaml 后缀（实测清零后锁：无人设回滚、显式指旧包仍只 docker-compose.prod.yml 一处）；四处必备清单原子批 + 镜像/安装冒烟仍交治理串行 |
+| 4 升级契约 | 门槛未齐，未执行 | console_contract 签章改 ui2 指纹或退役须治理裁定 + 老包升级兼容实测，未裁定不删 |
+| 5 自改/自升门禁 | 引用面复核，未执行 | 治理 diff 触 src/gateway/selfmod.py，不双改；selfmod/selfupgrade 6 文件仍指 console-src，版本真相源迁移与前端自改面去留须治理裁定 |
+| 6 CI/测试 | 前置未齐，守卫扩面 | CI 回潮守卫此前只扫 workflows/*.yml 且只认 console-src 一针：composite action（.github/actions）、.yaml workflow、新设 JARVIS_CONSOLE_DIST/console-next 均漏检。本批扩至 .github 全树 yml/yaml + 四针（console-src/console-next/两 env 名），期望集仍恰 ci.yml + first-run-e2e.yml（后者仍构建旧树 promote，改验 ui2 跑绿为前置）；tests 引用 47，逐个删/改指随删除批 |
+| 7 资产 | 已执行（第五批） | 吉祥物原图已迁 src/desktop/assets，window_icon 去 console 依赖守卫在位 |
+| 8 删树 | 未执行 | 前置 1/3/4/5/6 未齐，十查证据不齐不硬删。清零守卫扩严格面：sidecar 全树（不止 src）+ src/kernels + src/common 实测清零后锁，针含 console_static 与两 env 名（双引擎/内核层回指旧树即红） |
+
+十查状态：动态路由观察中（双计数 + configured_entry +
+legacy_bundle_present + console_dist_configured +
+observation_started_at 在位，经 /v1/startup 回环面可核销且该面
+不再反增引用，归零证据待观察期）、注册/反射部分、配置 env 33
+文件待删除批同批移除（部署显式指旧包面 tripwire 锁定 1 处，
+启动器/构建入口已纳入）、插件/事件部分（插件面清零守卫）、
+CSS 主题清零守卫、构建未齐（Dockerfile 已带 ui2，旧 Node 阶段
+待删除批）、外部兼容未齐、Worker 部分（根 SW 注销策略删除批
+定）、测试/打包未齐（四处同步 + Dockerfile/部署配置/CI 全树
+tripwire 已锁）、回滚已备。证据不齐，本批不删树。未动固定名/
+staging/releases/latest，未正式发布，enterprise/ee 未碰。

@@ -257,6 +257,8 @@ def test_step8_zero_reference_surfaces_stay_zero() -> None:
     src/twa；第九批片B 再扩 ui2-workbench 全树（sw/manifest/rig
     含在内）、src/observability 与 sidecar/src（双引擎侧车不得
     回指旧树，sparse 检出缺面时跳过该面、全量检出必查）。
+    第十二批片B 再扩 sidecar 全树（不止 src）与 src/kernels、
+    src/common 严格面（另锁 console_static 与两 env 名，实测清零）。
     任一回潮即红，删除批据此复扫。
     """
     root = Path(__file__).resolve().parents[1]
@@ -290,6 +292,21 @@ def test_step8_zero_reference_surfaces_stay_zero() -> None:
     for path in surfaces:
         text = path.read_text(encoding="utf-8", errors="ignore")
         for needle in needles:
+            assert needle not in text, (path, needle)
+    # 严格面（第十二批片B 实测清零后锁）：sidecar 全树 + 内核/公共层
+    # 连旧包服务模块名与两 env 名都不得出现——双引擎与内核层回指旧树
+    # 即退役引用回潮。sparse 缺面时该面为空、全量检出必查。
+    strict_needles = needles + (
+        "console_static",
+        "JARVIS_CONSOLE_DIST",
+        "JARVIS_DEFAULT_ENTRY",
+    )
+    strict_surfaces = _text_files(root / "sidecar")
+    strict_surfaces += _text_files(root / "src" / "kernels")
+    strict_surfaces += _text_files(root / "src" / "common")
+    for path in strict_surfaces:
+        text = path.read_text(encoding="utf-8", errors="ignore")
+        for needle in strict_needles:
             assert needle not in text, (path, needle)
     for base in ("src/plugins", "src/integrations"):
         for path in sorted((root / base).rglob("*.py")):
@@ -333,10 +350,18 @@ def test_step3_deployment_config_console_pointing_is_locked() -> None:
     ui2-workbench，否则第九批 Dockerfile COPY ui2 面构建即断。
     """
     root = Path(__file__).resolve().parents[1]
-    deploy_files = sorted(root.glob("docker-compose*.yml")) + [
-        root / "Dockerfile",
-        root / "Install-Jarvis.ps1",
-    ]
+    deploy_files = (
+        sorted(root.glob("docker-compose*.yml"))
+        + sorted(root.glob("docker-compose*.yaml"))
+        + [
+            root / "Dockerfile",
+            root / "Install-Jarvis.ps1",
+            # 第十二批片B 扩面：启动器/构建入口同样不得显式指旧包
+            # 或设回滚（实测清零后锁）。
+            root / "Jarvis.bat",
+            root / "Makefile",
+        ]
+    )
     assert deploy_files, "部署配置面为空——sparse 检出缺面时不得假绿"
     dist_pointing = []
     for path in deploy_files:
@@ -363,15 +388,31 @@ def test_step6_ci_console_reference_surface_does_not_grow() -> None:
     实测（第十批片C）：.github/workflows 中引 console-src 的恰
     ci.yml + first-run-e2e.yml 两件（后者仍构建旧树 promote，
     改验 ui2 跑绿为删除前置，交治理串行）。新 workflow 回指旧树
-    即红；删除批改指后同批更新本守卫的期望集。
+    即红；删除批改指后同批更新本守卫的期望集。第十二批片B 扩面：
+    扫 .github 全树（workflows + actions、yml/yaml 两后缀），针扩
+    console-next 与两 env 名——此前 composite action 或 .yaml
+    workflow 回指旧树、或新设 JARVIS_CONSOLE_DIST 均漏检。
     """
     root = Path(__file__).resolve().parents[1]
-    workflows = sorted((root / ".github" / "workflows").glob("*.yml"))
+    workflows = sorted(
+        path
+        for path in (root / ".github").rglob("*")
+        if path.is_file() and path.suffix in {".yml", ".yaml"}
+    )
     assert workflows, "workflow 面为空——sparse 检出缺面时不得假绿"
+    needles = (
+        "console-src",
+        "console-next",
+        "JARVIS_CONSOLE_DIST",
+        "JARVIS_DEFAULT_ENTRY",
+    )
     referencing = {
         path.name
         for path in workflows
-        if "console-src" in path.read_text(encoding="utf-8", errors="ignore")
+        if any(
+            needle in path.read_text(encoding="utf-8", errors="ignore")
+            for needle in needles
+        )
     }
     assert referencing == {"ci.yml", "first-run-e2e.yml"}
 
@@ -406,3 +447,17 @@ def test_observation_is_readable_on_loopback_startup_status(
     assert exposed["root_fallback_hits"] == 0
     assert exposed["legacy_bundle_present"] is True
     assert isinstance(exposed["observation_started_at"], float)
+    # 第十二批片B：观察暴露不得反增退役引用面——startup 经挂载时
+    # 注册的 app.state provider 读数，本模块零旧包服务模块引用
+    # （第十一批直 import 使树外引用 190→191，本批收回）。
+    startup_text = (
+        Path(__file__).resolve().parents[1]
+        / "src" / "gateway" / "startup.py"
+    ).read_text(encoding="utf-8")
+    assert "console_static" not in startup_text
+    # 未挂载（如实 None）与已观察双归零可分，不编造零读数。
+    bare = FastAPI()
+    bare.include_router(startup_router)
+    with TestClient(bare) as client:
+        bare_body = client.get("/v1/startup").json()
+    assert bare_body["legacy_console_observation"] is None
