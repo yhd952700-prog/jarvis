@@ -30,6 +30,7 @@ export interface SettingsSnapshot {
     pointChat: boolean; pointCombo: string; pointVoice: boolean;
   };
   apprDesc: string;
+  modelDefaultDesc: string;
   ops: {
     loaded: boolean; busy: string; confirm: string; pair: string; err: string;
     health: string; healthState: string; healthTag: string;
@@ -1081,7 +1082,7 @@ function SettingsPage({ snap, bridge }: { snap: SettingsSnapshot; bridge: Settin
                   }} />
               </label>
             </Line>
-            <Line t="默认模型" d="新 Bot 使用的模型">
+            <Line t="默认模型" d={snap.modelDefaultDesc}>
               <button className="set-btn" onClick={() => bridge.onGo("models")}>连接模型</button>
             </Line>
             <Line t="记忆范围" d="每位 Bot 私有记忆，空间内隔离"><Tag t="私有" /></Line>
