@@ -125,11 +125,13 @@ def test_webview2_install_link_is_registered_without_egress() -> None:
 
 
 def test_research_hosts_are_registered_off_by_default() -> None:
-    for name, host in web_research.PROVIDER_HOSTS.items():
-        entry = EGRESS_REGISTRY.get(host)
-        assert entry is not None, f"检索源 {name} 的主机 {host} 未登记"
-        assert entry.egress is True, f"检索源 {name} 必须标记为真实出站"
-        assert "关闭" in entry.default_state, f"检索源 {name} 默认状态必须写明关闭"
+    for name, hosts in web_research.PROVIDER_HOSTS.items():
+        # ddgs 一源三引擎，PROVIDER_HOSTS 以「、」列全部主机逐个登记。
+        for host in hosts.split("、"):
+            entry = EGRESS_REGISTRY.get(host)
+            assert entry is not None, f"检索源 {name} 的主机 {host} 未登记"
+            assert entry.egress is True, f"检索源 {name} 必须标记为真实出站"
+            assert "关闭" in entry.default_state, f"检索源 {name} 默认状态必须写明关闭"
 
 
 def test_disclosure_copy_is_verbatim_in_three_places() -> None:
