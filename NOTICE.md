@@ -331,3 +331,9 @@ is the sole RSS/Atom parsing authority for the subscription monitor
 dependency feedparser-sgmllib 2.1.0 is PSF-2.0. Both are used
 unmodified as installed packages; license texts ship with the
 packages and are inventoried in compliance/LICENSE-INVENTORY.md.
+
+Security gate tooling (2026-12-20, dev/CI only, not shipped): Bandit
+1.9.4 (Apache-2.0) static security scan, pip-audit 2.10.1 (Apache-2.0)
+dependency CVE scan, Gitleaks 8.24.3 (MIT) secret scan -- unified by
+scripts/security_gate.py, report-only first, hard gate after baseline
+calibration; secret values are never echoed (--redact).
