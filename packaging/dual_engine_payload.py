@@ -306,6 +306,14 @@ _NODE_ESCAPE_BUILTINS = {
     "child_process", "cluster", "dgram", "dns", "inspector",
     "net", "tls", "vm", "worker_threads",
 }
+#: 唯一登记例外（治理接管分片 D）：job.execute 的 js.syntax_check
+#: 只许 src/job.ts 导入 node:vm 且只编译不执行（new vm.Script）；
+#: vm 执行面 API 在该文件出现即问题，其余文件导入 vm 仍拒绝。
+_VM_COMPILE_ONLY_FILE = "src/job.ts"
+_VM_EXECUTION_APIS = (
+    "runInContext", "runInThisContext", "runInNewContext",
+    "createContext", "compileFunction", "measureMemory",
+)
 # Specifier charset is restricted so prose/code like
 # "close-from", "command-timeout" is not read as an import.
 _SPECIFIER_RE = re.compile(
@@ -345,10 +353,17 @@ def sidecar_import_problems(sidecar_root: Path) -> list[str]:
             problems.append(
                 f"sidecar {rel} 含 require/createRequire"
                 "（CJS 逃逸面不进静态导入图）")
+        if rel == _VM_COMPILE_ONLY_FILE:
+            for api in _VM_EXECUTION_APIS:
+                if api in text:
+                    problems.append(
+                        f"sidecar {rel} 含 vm 执行面 {api}"
+                        "（js.syntax_check 只编译不执行）")
         for specifier in _SPECIFIER_RE.findall(text):
             if specifier.startswith("node:"):
                 builtin = specifier[5:].split("/")[0]
-                if builtin in _NODE_ESCAPE_BUILTINS:
+                if builtin in _NODE_ESCAPE_BUILTINS and not (
+                        builtin == "vm" and rel == _VM_COMPILE_ONLY_FILE):
                     problems.append(
                         f"sidecar {rel} 导入 node:{builtin} 逃逸面内置")
                 continue

@@ -41,7 +41,7 @@ def test_method_set_single_source():
     assert _ts_methods() == py_methods
     dispatch_cases = set(re.findall(r'case "([a-z][a-z0-9_.]*)":', TS_SERVER))
     assert dispatch_cases == py_methods
-    assert len(py_methods) == 26  # +audit.reconcile (fifteenth A)
+    assert len(py_methods) == 27  # +job.execute (gov takeover D)
 
 
 def test_client_call_literals_subset_of_contract():
@@ -393,3 +393,20 @@ def test_post_assembly_dual_gate_surfaces():
     for surface in ("packaging/dual_engine_payload.py",
                     "packaging/build_release.py"):
         assert workflow.count(f'"{surface}"') == 2, surface
+
+
+def test_forbidden_state_write_methods_mirror():
+    """State-write methods are refused by name on both sides of the
+    contract (B-15 anti double-write, gov takeover D): the TS and
+    Python sets must be identical and disjoint from METHOD_SCHEMAS,
+    and the server must check the set before schema lookup so the
+    refusal is explicit, not an unknown-method shrug."""
+    block = TS_PROTOCOL[
+        TS_PROTOCOL.index("FORBIDDEN_STATE_WRITE_METHODS"):
+        TS_PROTOCOL.index("REQUEST_ENVELOPE_SCHEMA")]
+    ts_forbidden = set(re.findall(r'"([a-z]+\.[a-z_]+)"', block))
+    assert ts_forbidden == set(py.FORBIDDEN_STATE_WRITE_METHODS)
+    assert not (ts_forbidden & set(py.METHOD_SCHEMAS))
+    assert "FORBIDDEN_STATE_WRITE_METHODS.has(method)" in TS_SERVER
+    assert "js.syntax_check" in (
+        ROOT / "sidecar/src/job.ts").read_text(encoding="utf-8")

@@ -280,6 +280,43 @@ METHOD_SCHEMAS: dict[str, dict[str, Any]] = {
             "additionalProperties": False,
         },
     },
+    # Stateless job execution absorbed from the governance B-15 job
+    # contract (takeover shard D): immutable envelope, capability
+    # allowlist (js.syntax_check), no state written. space_id optional
+    # passthrough; a claimed Space must be carried in the signed
+    # envelope and match it (enforced in server dispatch).
+    "job.execute": {
+        "params": {
+            "type": "object",
+            "required": ["bot_id", "task_id", "session_id",
+                         "idempotency_key", "capability", "deadline_ms"],
+            "properties": {
+                "bot_id": {"type": "string", "minLength": 1, "maxLength": 128},
+                "task_id": {"type": "string", "minLength": 1, "maxLength": 128},
+                "session_id": {"type": "string", "minLength": 1, "maxLength": 128},
+                "idempotency_key": {"type": "string", "minLength": 1, "maxLength": 128},
+                "capability": {"type": "string", "minLength": 1, "maxLength": 64},
+                "deadline_ms": {"type": "number", "minimum": 0},
+                "space_id": {"type": "string", "minLength": 1, "maxLength": 128},
+                "payload": {"type": "object"},
+            },
+            "additionalProperties": False,
+        },
+        "result": {
+            "type": "object",
+            "required": ["task_id", "idempotency_key", "capability",
+                         "output", "elapsed_ms", "state_written"],
+            "properties": {
+                "task_id": {"type": "string", "minLength": 1},
+                "idempotency_key": {"type": "string", "minLength": 1},
+                "capability": {"type": "string", "minLength": 1},
+                "output": {"type": "object"},
+                "elapsed_ms": {"type": "integer", "minimum": 0},
+                "state_written": {"const": False},
+            },
+            "additionalProperties": False,
+        },
+    },
     "shutdown": {
         "params": _EMPTY_PARAMS,
         "result": {
@@ -290,6 +327,15 @@ METHOD_SCHEMAS: dict[str, dict[str, Any]] = {
         },
     },
 }
+
+# State-write methods do not exist in this contract (B-15 anti
+# double-write): task/session/approval truth lives only in Python.
+# Mirrored in sidecar/src/protocol.ts (parity test locks the set).
+FORBIDDEN_STATE_WRITE_METHODS: frozenset[str] = frozenset({
+    "state.write", "task.create", "task.update", "task.delete",
+    "session.create", "session.update", "session.delete",
+    "approval.decide", "approval.create",
+})
 
 REQUEST_ENVELOPE_SCHEMA: dict[str, Any] = {
     "type": "object",
@@ -383,6 +429,15 @@ def validate(schema: dict[str, Any], value: Any, path: str = "$") -> None:
 
 
 def method_schema(method: str) -> dict[str, Any]:
+    if method in FORBIDDEN_STATE_WRITE_METHODS:
+        # Explicit anti-double-write refusal, same wording as the
+        # sidecar server (B-15): never a silent unknown-method shrug.
+        raise SidecarError(
+            ErrorCode.METHOD_UNKNOWN,
+            f"state-write method {method!r} is not in the dual-engine "
+            "contract: task/session/approval truth lives only in "
+            "the Python main engine (anti double-write)",
+        )
     try:
         return METHOD_SCHEMAS[method]
     except KeyError:

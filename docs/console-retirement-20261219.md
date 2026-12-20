@@ -672,3 +672,35 @@ fixture 清单已补 ui2）、外部兼容未齐（启动器/发布预检/品牌
 品牌门/发布核验/发布包 tripwire 已锁）、回滚已备。证据不齐，
 本批不删树。未动固定名/staging/releases/latest，未正式发布，
 enterprise/ee 未碰。
+
+
+## 治理接管分片 D 核销（基线 60c31896，分支 governance-takeover/authority-sidecar-20261219）
+
+防撞实测：integration HEAD `60c31896` 与简报一致；治理枝
+`governance/merge-20261219c` 相对合并基点在步3–6 相关面只动
+4 文件（`packaging/stage_payload.py`/`scripts/release/freeze_checks.py`
+的 taskiq 删除归分片 B、`src/gateway/selfmod.py` deprecated
+标记归分片 A、notices 模板），无 console 步3–6 可收编项——
+前端 4–18 批已取代其面。fe19/console（`2c213ffa` diagnostics
+静态资产门）未合并入 integration，属前端线在途，本片不取不撞。
+实测计数（`git grep 60c31896`，排除两树）：console/ 跟踪 69、
+console-src/ 跟踪 106、树外引用文件 189、tests 引用 47、
+.github 引 console-src 恰 ci.yml + first-run-e2e.yml。步1 仍未
+落定（主树删除未提交），本片不删树、不硬删 console。
+
+| 步 | 结论 | 本片核销 / 真缺口处置 |
+|---|---|---|
+| 3 打包同步 | 已被前端批取代大部；真缺口 1 处已修 | 启动器（13/14 批）、预检/品牌门（15/16 批）、发布核验/同源（17 批）、cloud bundle（18 批）、Dockerfile 带 ui2（9 批）均已 ui2 硬门+旧包在位才查，四处必备清单同步守卫在位。真缺口：`packaging/make_release.py` app-tree 仍硬要求旧 console 入口且无条件验来源记录，ui2 齐全的树被挡——本片改 ui2 硬门、旧 console 在位才验 provenance。原子去 console 必备项 + 安装冒烟仍交删除批（步1/2 前置未齐） |
+| 4 升级契约 | 治理裁定 + 真缺口已修 | 裁定 present-only：签章主址 `frontend-contract.json`（app 根）、旧址 `console/console-contract.json` 过渡镜像（两处在位逐字节一致，漂移拒绝）；签章含 ui2 指纹（`ui2_fingerprint/ui2_files`），ui2 在签章内必验、旧 console 在位才验、两面皆无或在位未签章拒绝。`console_contract`（verify_package/verify_installed/build_stamp）、三处签章端（stage_payload/build_release/make_release）、freeze 前端门（ui2 硬门+逐文件同源、旧包在位才查）全链同步。老包兼容：旧格式签章（仅 console 指纹、旧址）仍可验（既有测试）；ui2-only 新包被旧校验器显式拒绝（fail-closed），删除批须待新校验器进场后才可去旧包。`scripts/release/freeze_checks.py` 前端门同批改 present-only |
+| 5 自改/自升门禁 | 核销，未改指（安全裁定） | selfmod/selfupgrade 6 文件仍指 console-src（allowlist/构建门/版本真相源/暂存）。改指 ui2-clean = 把现行工作台源码开放给自改面，属安全裁定不擅自执行；关闭前端自改面同理。本片加守卫锁：allowlist 不得静默扩到 ui2-clean/frontend，改指须显式裁定同批更新守卫。版本真相源（console-src/package.json）迁移随删除批 |
+| 6 CI/测试 | 已被前端批取代大部；无真缺口可安全执行 | CI 回潮守卫（10/12 批）锁 workflow 引 console-src 恰两件只许缩不许涨；first-run-e2e 仍构建旧树 promote、ci console-readability 仍构建 console-src——改验 ui2 须 CI 真跑证据，本片无 CI 运行面不盲改，交删除批前置（e2e 改 ui2 跑绿）。tests 引用 47 逐个删/改指随删除批。本片新增守卫：步4 签章端同步、步5 自改面锁（test_console_retirement_repoint） |
+
+十查状态不变（步1 未落定、观察未归零、构建/外部兼容/测试
+打包未齐）；步4 外部兼容面由「未裁定」推进为「present-only
+裁定+全链落地+老包兼容测试」，删除批前置仍缺步1/2 与安装
+冒烟。未动固定名/staging/releases/latest，未正式发布，
+enterprise/ee 未碰。附注：`test_release_reproducibility` 与
+`test_upgrade_v5_release_pipeline` 的 make_release 夹具自双引擎
+第九批 payload 门起即与门不一致（夹具桩 sidecar/manifest，
+门要求真随包集+官方 node 哈希），本片实测同因失败、非本片
+引入，交双引擎线修夹具（真随包集或门 mock 二选一裁定）。
