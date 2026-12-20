@@ -3,7 +3,7 @@
 > 由 `scripts/license_inventory.py` 生成，禁止手改。主锁源
 > `requirements.txt`，许可证登记 `oss-registry.yaml`，与 E26 SBOM
 > `docs/compliance/sbom-cyclonedx.json` 对齐；`--check` 查漂移。
-> 共 178 项，未登记 11 项（标 UNREGISTERED，不编造许可证）。
+> 共 185 项，未登记 12 项（标 UNREGISTERED，不编造许可证）。
 
 | 包 | 版本 | 许可证 | 风险 |
 |---|---|---|---|
@@ -16,9 +16,11 @@
 | annotated-types | 0.8.0 | MIT | low |
 | anthropic | 2.8.0 | Apache-2.0 | low |
 | anyio | 4.16.0 | MIT | low |
+| apscheduler | 3.11.3 | MIT | low |
 | asgiref | 3.13.0 | BSD License | low |
 | attrs | 26.1.0 | MIT | low |
 | authlib | 1.9.5 | BSD-3-Clause | low |
+| av | 14.4.0 | UNREGISTERED | unknown |
 | backoff | 2.2.1 | MIT License | low |
 | bcrypt | 5.0.0 | Apache Software License | low |
 | beartype | 0.23.1 | MIT License | low |
@@ -36,6 +38,7 @@
 | croniter | 7.0.0 | MIT | low |
 | cryptography | 50.0.2 | Apache-2.0 OR BSD-3-Clause | low |
 | cyclopts | 5.4.2 | Apache-2.0 | low |
+| deprecated | 3.0.1 | MIT | low |
 | distro | 1.9.0 | Apache Software License | low |
 | dnspython | 2.9.2 | ISC | low |
 | docstring-parser | 0.18.0 | MIT License | low |
@@ -76,6 +79,7 @@
 | jsonschema-path | 0.5.0 | Apache Software License | low |
 | jsonschema-specifications | 2025.9.1 | MIT | low |
 | keyring | 25.7.0 | MIT | low |
+| limits | 5.8.0 | MIT | low |
 | lxml | 6.1.3 | BSD-3-Clause | low |
 | markdown-it-py | 4.3.0 | MIT License | low |
 | mcp | 2.3.0 | MIT | low |
@@ -101,6 +105,7 @@
 | opentelemetry-sdk | 1.45.2 | Apache-2.0 | low |
 | opentelemetry-semantic-conventions | 0.66b2 | Apache-2.0 | low |
 | opentelemetry-util-http | 0.66b2 | Apache-2.0 | low |
+| orjson | 3.13.0 | MPL-2.0 AND (Apache-2.0 OR MIT) | review |
 | packaging | 26.3 | Apache-2.0 OR BSD-2-Clause | low |
 | pathable | 0.6.0 | Apache Software License | low |
 | pillow | 13.0.0 | MIT-CMU | low |
@@ -117,6 +122,7 @@
 | py-vapid | 1.9.6 | MPL-2.0 | review |
 | pyasn1 | 0.6.5 | BSD-2-Clause | low |
 | pyasn1-modules | 0.4.2 | BSD License | low |
+| pybreaker | 1.4.1 | BSD-3-Clause | low |
 | pycasbin | 2.8.0 | Apache-2.0 | low |
 | pycparser | 3.12 | BSD-3-Clause | low |
 | pycrdt | 0.14.13 | MIT | low |
@@ -176,6 +182,7 @@
 | truststore | 0.10.5 | MIT | low |
 | typing-extensions | 4.16.0 | PSF-2.0 | low |
 | typing-inspection | 0.4.5 | MIT | low |
+| tzlocal | 5.4.5 | MIT | low |
 | uiautomation | 2.0.29 | Apache-2.0 | low |
 | uncalled-for | 0.6.1 | MIT License | low |
 | urllib3 | 2.8.0 | MIT | low |
