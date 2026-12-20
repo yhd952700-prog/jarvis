@@ -58,6 +58,8 @@ from pydantic import BaseModel, Field
 
 from .account_context import deny, require_account_principal, require_write_account_principal
 
+from src.common.markdown_structure import categorized_bullet_items
+
 logger = logging.getLogger(__name__)
 
 # ---------------------------------------------------------------------------
@@ -358,18 +360,14 @@ def parse_memory_import(content: bytes, filename: str = "") -> Tuple[List[Dict[s
                 "tags": [str(t) for t in (item.get("tags") or []) if str(t).strip()],
             })
         return entries, "json", errors
-    entries = []
-    category = ""
-    for line in text.splitlines():
-        stripped = line.strip()
-        if stripped.startswith("#"):
-            category = stripped.lstrip("#").strip()
-            continue
-        if stripped.startswith(("- ", "* ")):
-            body = stripped[2:].strip()
-            if body:
-                entries.append({"text": body, "source": "import",
-                                "tags": [category] if category else []})
+    # Markdown 结构（标题分类/无序条目）唯一权威：
+    # src.common.markdown_structure（markdown-it-py CommonMark），
+    # 围栏内 #/- 不冒充、行内标记去净。
+    entries = [
+        {"text": body, "source": "import",
+         "tags": [category] if category else []}
+        for category, body in categorized_bullet_items(text)
+    ]
     if not entries:
         errors.append("Markdown 里没有找到可导入的条目（用“- 内容”每行一条，# 标题可作分类）")
     return entries, "markdown", errors

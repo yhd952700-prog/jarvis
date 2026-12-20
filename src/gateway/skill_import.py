@@ -32,6 +32,8 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from packaging.version import Version
 
+from src.common.markdown_structure import first_heading, first_paragraph
+
 try:  # PyYAML 已是项目依赖；缺失时按"没有 frontmatter"退化，而不是崩掉导入。
     import yaml
 except Exception:  # pragma: no cover - 依赖缺失的环境
@@ -474,32 +476,6 @@ def _filename_stem(filename: str) -> str:
     return base.strip()
 
 
-def _heading_of(body: str) -> str:
-    for line in body.splitlines():
-        stripped = line.strip()
-        if stripped.startswith("#"):
-            candidate = stripped.lstrip("#").strip()
-            if candidate:
-                return candidate
-    return ""
-
-
-def _first_paragraph(body: str) -> str:
-    paragraph: List[str] = []
-    for line in body.splitlines():
-        stripped = line.strip()
-        if not stripped:
-            if paragraph:
-                break
-            continue
-        if stripped.startswith("#"):
-            if paragraph:
-                break
-            continue
-        paragraph.append(stripped)
-    return " ".join(paragraph).strip()
-
-
 def _detect_scripts(text: str) -> Tuple[bool, List[str]]:
     refs: List[str] = []
     for match in _SCRIPT_REF_RE.finditer(text or ""):
@@ -557,7 +533,7 @@ def _resolve_name(
             note=f"frontmatter 未提供 name，已按目录名「{directory}」兜底。",
         )
         return directory, "directory"
-    heading = _heading_of(body)
+    heading = first_heading(body)
     if heading:
         _report(
             report,
@@ -606,7 +582,7 @@ def parse_agent_skill(filename: str, text: str) -> ImportedSkill:
     name, name_source = _resolve_name(
         frontmatter_name=raw_name, filename=filename, body=body, report=report
     )
-    description = _as_text(frontmatter.get("description")) or _first_paragraph(body)
+    description = _as_text(frontmatter.get("description")) or first_paragraph(body)
     if not description:
         _report(
             report,

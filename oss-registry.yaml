@@ -1616,12 +1616,12 @@ components:
     action: 保持；0.4.6 随包版本 1.4.1，传递依赖。
 
   - name: markdown-it-py
-    import_name: markdown_it_py
+    import_name: markdown_it
     license: MIT License
     category: runtime-transitive
-    used: "no"
+    used: "yes"
     risk: low
-    action: 保持；0.4.6 随包版本 4.2.0，传递依赖。
+    action: "Markdown 结构唯一权威（2026-12-19 全球扩展第十五批分片 A：src/common/markdown_structure.py 单出口 CommonMark 顶层标题/首段/分类无序条目，删 gateway/skill_import._heading_of/_first_paragraph 与 gateway/a2a 记忆导入两处手写行扫描，围栏/缩进代码/引用/有序列表不冒充、图片-only 段不作描述；pyproject 直接声明 markdown-it-py>=4.0.0，requirements 锁定 4.3.0、compliance 清单在册，uv.lock 直接依赖边待合并协调员锁再生；订正旧 import_name markdown_it_py 误记与随包版本 4.2.0 误记）；许可证实测自已装 dist-info LICENSE 文件与 Classifier（MIT License）。"
 
   - name: markupsafe
     import_name: markupsafe
