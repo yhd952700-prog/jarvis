@@ -27,6 +27,7 @@ import React, { useState } from "react";
 import { createRoot } from "react-dom/client";
 import { renderInto } from "./islands";
 import { IconSvg, type IconNode } from "./icons";
+import { ErrorRetry } from "./state-island";
 
 export interface AppRow {
   id: string; serviceId: string; name: string; description: string;
@@ -294,11 +295,8 @@ export function mountAppsIsland(id: string, snap: AppsSnapshot,
 }
 export function mountAppsError(id: string, bridge: AppsBridge): boolean {
   return renderInto(id, (
-    <div className="empty-state">
-      <h3>连接应用没打开</h3>
-      <p>请点下面重试。</p>
-      <button className="btn-p" onClick={() => bridge.onRetry()}>重试</button>
-    </div>
+    <ErrorRetry variant="page" title="连接应用没打开" text="请点下面重试。"
+      onRetry={() => bridge.onRetry()} />
   ));
 }
 

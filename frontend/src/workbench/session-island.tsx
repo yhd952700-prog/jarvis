@@ -25,6 +25,7 @@
 // Search/export/view/rename/delete are real backend calls via the bridge.
 import React, { useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
+import { EmptyState, LoadingSkeleton } from "./state-island";
 
 export interface SessionRow {
   id: string; title: string; owner: string; pinned: boolean;
@@ -147,8 +148,8 @@ export function SessionIslandView({ snap, bridge }: { snap: SessionSnapshot; bri
         </div>
         {snap.notice && <p className="st" role="status">{snap.notice}</p>}
         {snap.error && <div className="err" role="alert">{snap.error}</div>}
-        {snap.loading && <p className="st">正在加载会话记录…</p>}
-        {!snap.loading && d.messages.length === 0 && <p className="st">暂无消息。</p>}
+        {snap.loading && <LoadingSkeleton label="正在加载会话记录…" rows={2} className="st" />}
+        {!snap.loading && d.messages.length === 0 && <EmptyState className="st" text="暂无消息。" />}
         {d.messages.map((m, i) => (
           <p key={m.seq || i}><b>{m.role === "user" ? "你" : "员工"}：</b>{m.text}</p>
         ))}
@@ -166,8 +167,8 @@ export function SessionIslandView({ snap, bridge }: { snap: SessionSnapshot; bri
           </div>
           {snap.search.degraded && <p className="st">搜索降级中，结果可能较慢/不完整。</p>}
           {snap.search.notice && <p className="st">{snap.search.notice}</p>}
-          {snap.busy && <p className="st">正在搜索后端…</p>}
-          {!snap.busy && snap.search.hits.length === 0 && <p className="st">没有命中。</p>}
+          {snap.busy && <LoadingSkeleton label="正在搜索后端…" rows={2} className="st" />}
+          {!snap.busy && snap.search.hits.length === 0 && <EmptyState className="st" text="没有命中。" />}
           {snap.search.hits.map((h, i) => (
             <div className="jc-session-row" key={h.sessionId + i}>
               <span><b>{h.sessionId}</b><small>{h.snippet}</small></span>
@@ -186,10 +187,10 @@ export function SessionIslandView({ snap, bridge }: { snap: SessionSnapshot; bri
             </span>
           </div>
           {!snap.live && <p className="st">演示模式：会话只存本机；接真实后端后显示后端会话列表，置顶为本机偏好。</p>}
-          {snap.loading && <p className="st">正在加载后端会话…</p>}
+          {snap.loading && <LoadingSkeleton label="正在加载后端会话…" rows={2} className="st" />}
           {snap.error && <div className="err" role="alert">{snap.error}</div>}
           {snap.notice && <p className="st" role="status">{snap.notice}</p>}
-          {!snap.loading && snap.sessions.length === 0 && <p className="st">暂无会话。</p>}
+          {!snap.loading && snap.sessions.length === 0 && <EmptyState className="st" text="暂无会话。" />}
           {snap.sessions.map((s) => (
             <div className="jc-session-row" key={s.id}>
               <span>

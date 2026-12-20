@@ -20,6 +20,7 @@
 // display only — the server remains the isolation authority.
 import React, { useState } from "react";
 import { renderInto } from "./islands";
+import { EmptyState, ErrorRetry, LoadingSkeleton } from "./state-island";
 
 export interface OwnPickSnapshot {
   cls: string;
@@ -184,12 +185,13 @@ function PluginCard({ snap, bridge }: { snap: PluginSnapshot; bridge: CardBridge
   if (!snap.live)
     inner = <div className="plugin-rows"><p className="sub">原型模式未连接后端，连接后展开这里查看插件启动状态真值。</p></div>;
   else if (snap.loading && !snap.hasData)
-    inner = <div className="plugin-rows"><p className="sub">正在读取插件启动状态…</p></div>;
+    inner = <div className="plugin-rows"><LoadingSkeleton label="正在读取插件启动状态…" rows={2} /></div>;
   else if (snap.err)
     inner = (
       <div className="plugin-rows">
-        <p className="sub" role="alert">插件启动状态读取失败：{snap.err}</p>
-        <button className="set-btn" onClick={() => bridge.onAct("pluginRetry")}>重试</button>
+        <ErrorRetry text={"插件启动状态读取失败：" + snap.err}
+          buttonClassName="set-btn"
+          onRetry={() => bridge.onAct("pluginRetry")} />
       </div>
     );
   else if (!snap.hasData)
@@ -252,14 +254,14 @@ function ReminderList({ rows, kind, snap, bridge }:
   { rows: ReminderRow[]; kind: string; snap: ReminderSnapshot; bridge: CardBridge }) {
   const [editId, setEditId] = useState("");
   const [editText, setEditText] = useState("");
-  if (!rows.length)
+  if (!rows.length) {
+    if (snap.live && snap.loading)
+      return <LoadingSkeleton label="正在从后端读取…" rows={2} />;
     return (
-      <p className="sub">
-        {snap.live
-          ? (snap.loading ? "正在从后端读取…" : "暂无")
-          : "原型模式未连接后端，连接后在这里新建，不显示假数据。"}
-      </p>
+      <EmptyState text={snap.live ? "暂无"
+        : "原型模式未连接后端，连接后在这里新建，不显示假数据。"} />
     );
+  }
   return (
     <>
       {rows.map((r) => (
@@ -366,13 +368,12 @@ function ReminderCard({ snap, bridge }: { snap: ReminderSnapshot; bridge: CardBr
       {!snap.live ? (
         <p className="sub">原型模式未连接后端，连接后在这里确认示教草案，不显示假数据。</p>
       ) : snap.teach?.error ? (
-        <p className="sub" role="alert">{snap.teach.error}{" "}
-          <button className="chip" onClick={() => bridge.onAct("teachRetryLoad")}>
-            重试</button></p>
+        <ErrorRetry text={snap.teach.error}
+          onRetry={() => bridge.onAct("teachRetryLoad")} />
       ) : snap.teach?.loading && !snap.teach.drafts.length ? (
-        <p className="sub">正在从后端读取示教草案…</p>
+        <LoadingSkeleton label="正在从后端读取示教草案…" rows={2} />
       ) : !snap.teach?.drafts.length ? (
-        <p className="sub">暂无待确认的示教草案。录制需桌面端示教录制产生（真机输入钩子），草案会出现在这里待你确认。</p>
+        <EmptyState text="暂无待确认的示教草案。录制需桌面端示教录制产生（真机输入钩子），草案会出现在这里待你确认。" />
       ) : snap.teach.drafts.map((d) => (
         <div className="set-line" key={"teach" + d.id} style={{ flexWrap: "wrap" }}>
           <div>
@@ -453,7 +454,8 @@ function FileCard({ snap, bridge }: { snap: FileSnapshot; bridge: CardBridge }) 
           </div>
           {snap.entries.map((r, i) => <FileRow key={i} row={r} busy={busy} bridge={bridge} />)}
           {!snap.entries.length && (
-            <p className="sub p35-note">这个目录暂无文件（后端真列表为空）。</p>
+            <EmptyState className="sub p35-note"
+              text="这个目录暂无文件（后端真列表为空）。" />
           )}
           {snap.preview && (
             <>
@@ -503,7 +505,8 @@ function FileCard({ snap, bridge }: { snap: FileSnapshot; bridge: CardBridge }) 
             <FileRow key={i} row={r} busy={busy} bridge={bridge} />
           ))}
           {!snap.searchResults.length && (
-            <p className="sub p35-note">没有搜到匹配文件（后端真搜索为空）。</p>
+            <EmptyState className="sub p35-note"
+              text="没有搜到匹配文件（后端真搜索为空）。" />
           )}
           {snap.searchNote && (
             <p className="sub p35-note">{snap.searchNote}</p>
@@ -590,7 +593,7 @@ function BcTasks({ snap, bridge }: { snap: BcTasksSnapshot; bridge: CardBridge }
     <section className="bc-sec" data-bc-zone="tasks">
       <h4>任务</h4>
       {snap.loading && !snap.tasks.length
-        ? <div className="bc-note">正在读取任务…</div>
+        ? <LoadingSkeleton label="正在读取任务…" rows={2} className="bc-note" />
         : snap.tasks.slice(0, 8).map((t) => (
           <div className="bc-item" key={t.id}>
             <b>{t.title}</b>

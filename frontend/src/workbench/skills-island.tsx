@@ -15,6 +15,7 @@ import { createRoot } from "react-dom/client";
 import { renderInto } from "./islands";
 import { IconSvg, type IconNode } from "./icons";
 export { IconSvg, type IconNode };
+import { EmptyState, ErrorRetry, LoadingSkeleton } from "./state-island";
 
 export interface SkillItem {
   id: string; name: string; description: string; risk: string;
@@ -216,14 +217,13 @@ function Drafts({ d, bridge }: { d: DraftSection; bridge: SkillsBridge }) {
         <p className="sub jc-mt2">
           原型模式未连接后端，连接后在这里审核员工自写的技能草稿。</p>
       ) : d.error ? (
-        <p className="sub jc-mt2">草稿队列读取失败：{d.error}{" "}
-          <button className="chip" onClick={() => bridge.onDraftRetry()}>
-            重试</button></p>
+        <ErrorRetry className="sub jc-mt2" text={"草稿队列读取失败：" + d.error}
+          onRetry={() => bridge.onDraftRetry()} />
       ) : !d.loaded ? (
-        <p className="sub jc-mt2">正在从后端读取…</p>
+        <LoadingSkeleton label="正在从后端读取…" rows={2} className="jc-mt2" />
       ) : !d.pending.length && !d.cards.length ? (
-        <p className="sub jc-mt2">
-          暂无待审草稿。员工自写的技能草稿经校验后会出现在这里，批准后员工默认可用。</p>
+        <EmptyState className="sub jc-mt2"
+          text="暂无待审草稿。员工自写的技能草稿经校验后会出现在这里，批准后员工默认可用。" />
       ) : (<>
         {d.pending.map((it) => (
           <div className="set-row jc-draft-row" key={it.id}>
@@ -325,7 +325,7 @@ function SkillsPage({ snap, bridge }:
             <SkillCard key={k.id} k={k} snap={snap} bridge={bridge} />))}
         </div>
       ) : q ? (
-        <div className="empty-state"><h3>没找到这个技能</h3></div>
+        <EmptyState variant="page" title="没找到这个技能" />
       ) : null}
       {snap.live && snap.library.length ? (<>
         <h3>本地技能库</h3>
@@ -398,10 +398,8 @@ function SkillsPage({ snap, bridge }:
           ＋ 添加外部工具接口</button>
       </div>
       {!snap.servers.length ? (
-        <div className="empty-state">
-          <h3>还没有外部工具接口</h3>
-          <p>从下方常用服务添加，或点上方添加自定义。未绑定的服务只有你能用，员工看不到；密钥走保险库，不在此填写。</p>
-        </div>
+        <EmptyState variant="page" title="还没有外部工具接口"
+          text="从下方常用服务添加，或点上方添加自定义。未绑定的服务只有你能用，员工看不到；密钥走保险库，不在此填写。" />
       ) : (
         <div className="cards">
           {snap.servers.map((sv) => (

@@ -122,6 +122,12 @@ button:disabled{cursor:not-allowed}
 .empty-state h2,.empty-state h3{font-size:var(--fs-20);letter-spacing:-.02em;margin-bottom:var(--sp-2)}
 .empty-state p{font-size:var(--fs-13);color:var(--ink2);line-height:var(--lh-relaxed);max-width:420px;margin:0 auto}
 .empty-state .btn-p{max-width:300px;margin-left:auto;margin-right:auto}
+/* 统一状态组件(state-island 唯一权威,shadcn Skeleton/Alert 形态 MIT):骨架/空/错误重试/离线横幅共用 */
+.jc-skeleton{display:flex;flex-direction:column;gap:var(--sp-2);margin:var(--sp-2) 0}
+.jc-skeleton-bar{display:block;height:14px;border-radius:var(--rd-8,8px);background:var(--surface-chip);animation:jcSkeletonPulse 1.4s ease-in-out infinite}
+@keyframes jcSkeletonPulse{0%,100%{opacity:1}50%{opacity:.45}}
+@media (prefers-reduced-motion:reduce){.jc-skeleton-bar{animation:none}}
+.jc-state-loading-label{margin-bottom:0}
 .tpl{margin-top:var(--sp-4);text-align:left}.tpl .k{font-size:var(--fs-11);letter-spacing:.12em;color:var(--ink3);font-weight:650;margin-bottom:var(--sp-2)}
 .tpl button{width:100%;text-align:left;background:var(--paper);border:1px dashed var(--border-strong);border-radius:var(--rd-12);padding:var(--sp-3);margin-bottom:var(--sp-2);font-size:var(--fs-13)}
 .tpl button b{display:block;font-size:var(--fs-13)}.tpl button span{color:var(--ink2);font-size:var(--fs-12)}
@@ -349,12 +355,12 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
 .modal .avshuffle{display:inline-flex;align-items:center;min-height:44px}
 .modal details.adv summary{display:flex;align-items:center;flex-wrap:wrap}
 /* live 适配横幅（?live=1 才显示；原型模式零视觉变化） */
-#liveBanner{position:fixed;left:50%;top:72px;transform:translateX(-50%);z-index:70;display:none;align-items:center;gap:var(--sp-3);max-width:min(92vw,760px);padding:var(--sp-2) var(--sp-4);border-radius:var(--rd-pill);background:var(--panel-glass);box-shadow:var(--shadow-float);font-size:var(--fs-13);color:var(--ink2)}
+#liveBanner{position:fixed;left:50%;top:72px;transform:translateX(-50%);z-index:70;display:none;align-items:center;gap:var(--sp-3);width:max-content;max-width:min(92vw,760px);padding:var(--sp-2) var(--sp-4);border-radius:var(--rd-pill);background:var(--panel-glass);box-shadow:var(--shadow-float);font-size:var(--fs-13);color:var(--ink2)}
 #liveBanner.on{display:flex}
 #liveBanner .dot2{width:9px;height:9px;border-radius:50%;background:var(--conn-neutral);flex:none}
 #liveBanner.ok .dot2{background:var(--green)}
 #liveBanner.bad .dot2{background:var(--red)}
-#liveBanner button{color:var(--amber);font-weight:700;flex:none;min-height:32px}
+#liveBannerText{flex:1 1 auto;min-width:0}#liveBanner button{color:var(--amber);font-weight:700;flex:none;min-height:32px}
 .avph{width:100%;height:100%;display:grid;place-items:center;background:var(--surface-chip);color:var(--ink3);font-weight:700}
 .state-badge{display:inline-flex;align-items:center;gap:var(--sp-1);font-size:var(--fs-11);line-height:1;padding:var(--spx-3) var(--sp-2);border-radius:var(--rd-full);border:1px solid currentColor;white-space:nowrap}
 .state-badge::before{content:"";width:6px;height:6px;border-radius:50%;background:currentColor}
@@ -940,7 +946,7 @@ Error generating stack: `+i.message+`
 /*__JARVIS_ISLANDS_END__*/
 </script>
 </head><body>
-<div id="liveBanner" role="status"><span class="dot2"></span><span id="liveBannerText"></span><button id="liveRetry" style="display:none">重试连接</button></div>
+<div id="liveBanner" role="status"></div>
 <div class="app">
   <aside class="side" id="side">
     <div class="side-head"><button type="button" class="space-sel" id="spaceSel" aria-label="选择空间" aria-haspopup="menu">全部空间 ▾</button><span id="jcSearchBtn"></span><input id="q" type="hidden" value=""><button class="create-plus" id="createPlusBtn" aria-label="创建 Bot" title="创建 Bot">＋</button></div>    <div class="roster" id="roster"></div>
@@ -6022,10 +6028,10 @@ function toggleMenu(force){const m=$("#menuPop");const on=force!==undefined?forc
 function toggleRoster(collapse){document.querySelector(".app").classList.toggle("roster-off",!!collapse);toggleMenu(false)}
 JarvisClean.onClick(e=>{const m=$("#menuPop");if(m.classList.contains("on")&&!m.contains(e.target)&&!e.target.closest("#menuBtn")&&!e.target.closest("#floatBar"))toggleMenu(false)});
 /* 静态壳单 dispatch 结构化绑定（第七批片C + 第八批 residual）：
-   菜单/派任务/发送/手机头/liveRetry/spaceSel/createPlusBtn 等壳按钮
+   菜单/派任务/发送/手机头/spaceSel/createPlusBtn 等壳按钮
    不带属性动作，id/class 映射表经 JarvisClean.onClick 单通道分发；
    搜索按钮为 island 自渲染（bridge 意图）。 */
-const JC_SHELL_ACTIONS={liveRetry:()=>liveBoot(),spaceSel:el=>jcSpaceMenu(el),
+const JC_SHELL_ACTIONS={spaceSel:el=>jcSpaceMenu(el),
  createPlusBtn:()=>openCreate(),
  menuBtn:()=>toggleMenu(),floatMenuBtn:()=>toggleMenu(),
  floatRosterBtn:()=>toggleRoster(false),
@@ -6616,7 +6622,15 @@ window.jcLoadOlderHistory=async function(){
   }
  }catch(e){toast("加载更早消息失败："+JarvisAdapter.errorText(e))}
  liveHistOlderBusy[agentId]=false;renderAll()};
-function liveBanner(cls,text,retry){const b=$("#liveBanner");b.className=text?("on "+cls):"";$("#liveBannerText").textContent=text;$("#liveRetry").style.display=retry?"":"none";
+/* 统一状态组件:横幅渲染唯一权威在 state-island mountLiveBanner(离线真接
+   online/offline 事件,恢复自动走 liveBoot 单通道重连);宿主只转发状态,
+   不再手写横幅 DOM,无第二横幅/通知通道。 */
+let jcLiveBannerIsland=null;
+function liveBanner(cls,text,retry){
+ if(window.JarvisIslandsBoot&&JarvisIslandsBoot.mountLiveBanner){
+  if(!jcLiveBannerIsland)jcLiveBannerIsland=JarvisIslandsBoot.mountLiveBanner("liveBanner",{onRetry:function(){liveBoot()}});
+  if(jcLiveBannerIsland){jcLiveBannerIsland.render(cls,text,retry);return}
+ }
 }
 /* fe14 自定义头像水合：hasCustomAvatar 的员工带鉴权取 blob 显示；
    失败保留吉祥物家族头像并如实不冒充（不弹错打扰列表）。 */

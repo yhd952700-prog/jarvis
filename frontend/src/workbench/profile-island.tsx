@@ -13,6 +13,7 @@
 // Styling lives in the single ui2 stylesheet — no component-local style.
 import React, { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
+import { EmptyState, LoadingSkeleton } from "./state-island";
 
 export interface ProfileData {
   id: string; name: string; desc: string; role: string; dept: string;
@@ -311,7 +312,7 @@ function ProfileView({ bridge, data, onEdit }: {
         {!bridge.live
           ? <p className="sub">原型模式未连接后端，精选记忆不显示假数据。</p>
           : !sections && !sectionsErr
-            ? <p className="sub">正在读取…</p>
+            ? <LoadingSkeleton label="正在读取…" rows={2} />
             : (
               <>
                 {(sectionsErr || sections?.curatedError) &&
@@ -322,7 +323,7 @@ function ProfileView({ bridge, data, onEdit }: {
                       <button type="button" className="chip" disabled={curBusy}
                         onClick={() => void curatedAct(() => bridge.removeCurated(t))}>删除</button>
                     </div>))
-                  : sections && !sections.curatedError && <p className="sub">暂无精选记忆。</p>}
+                  : sections && !sections.curatedError && <EmptyState text="暂无精选记忆。" />}
                 <label>新增精选记忆
                   <input value={curInput} placeholder="记一条精选记忆（有界，超限拒绝）"
                     onChange={(e) => setCurInput(e.target.value)} />

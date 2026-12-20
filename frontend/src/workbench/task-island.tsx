@@ -32,6 +32,7 @@
 // as persisted/recovered. Live mode only; demo shows no card.
 import React, { useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
+import { EmptyState } from "./state-island";
 
 export interface IslandTask {
   id: string;
@@ -288,10 +289,8 @@ function TaskList({ snap, bridge }: { snap: TaskSnapshot; bridge: TaskBridge }) 
       <MarketSection snap={snap} bridge={bridge} />
       <TaskFilterBar snap={snap} bridge={bridge} />
       {!snap.tasks.length ? (
-        <div className="empty-state">
-          <h3>{snap.statusFilter ? "暂无此状态的任务" : "暂无任务"}</h3>
-          <p></p>
-        </div>
+        <EmptyState variant="page"
+          title={snap.statusFilter ? "暂无此状态的任务" : "暂无任务"} />
       ) : (
         <div className="card">
           {snap.tasks.map((t) => (

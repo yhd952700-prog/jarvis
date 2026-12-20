@@ -12,6 +12,7 @@
 // (JarvisFormat, the single formatting authority).
 import React from "react";
 import { renderInto } from "./islands";
+import { EmptyState, ErrorRetry, LoadingSkeleton } from "./state-island";
 
 export interface UsageRow {
   label: string; calls: number; tokens: number;
@@ -108,15 +109,15 @@ function EmptyUsage({ snap, bridge, withSoft }: {
 }) {
   return (
     <>
-      <div className="empty-state usage-empty">
-        <h3>暂无真实用量</h3>
-        <p>连接{snap.live ? "模型" : "后端与模型"}并开始工作后，这里按下面维度显示真实消耗。
-          {snap.live ? "上方筛选可切换时间与空间。" : ""}</p>
+      <EmptyState variant="page" className="usage-empty" title="暂无真实用量"
+        text={"连接" + (snap.live ? "模型" : "后端与模型")
+          + "并开始工作后，这里按下面维度显示真实消耗。"
+          + (snap.live ? "上方筛选可切换时间与空间。" : "")}>
         <div className="dim-row">
           <span>按模型</span><span>按员工</span><span>按任务</span><span>按日</span><span>费用</span>
         </div>
         <div className="next-steps">下一步：<b>1</b> 去连接模型 → <b>2</b> 创建员工派活 → <b>3</b> 回这里看真实消耗与预算。</div>
-      </div>
+      </EmptyState>
       <div className="cards">
         {!snap.live && (
           <div className="card"><div className="k">你的 AI 员工</div>
@@ -150,19 +151,19 @@ function UsagePanel({ snap, bridge }: { snap: UsageSnapshot; bridge: UsageBridge
         <button className="chip" onClick={() => bridge.onRefresh()}>刷新</button>
         {snap.live && d && <button className="chip" onClick={() => bridge.onExport()}>导出 CSV</button>}
       </div>
-      {snap.err && <p role="alert" style={{ color: "var(--red)", marginBottom: "var(--sp-3)" }}>{snap.err}</p>}
+      {snap.err && <ErrorRetry text={snap.err} onRetry={() => bridge.onRefresh()}
+        retryLabel="重试读取" />}
       {!snap.live
         ? <EmptyUsage snap={snap} bridge={bridge} withSoft />
         : snap.loading && !d
-          ? <p className="sub">正在读取真实用量…</p>
+          ? <LoadingSkeleton label="正在读取真实用量…" />
           : !d
             ? <EmptyUsage snap={snap} bridge={bridge} withSoft />
             : (
               <>
                 {!d.calls && (
-                  <p className="sub" style={{ textAlign: "center", margin: "var(--sp-3) 0" }}>
-                    这个范围暂无调用记录，下面是真实的零，不放假数字。
-                  </p>
+                  <EmptyState
+                    text="这个范围暂无调用记录，下面是真实的零，不放假数字。" />
                 )}
                 <div className="cards">
                   <div className="card"><div className="k">调用次数</div>

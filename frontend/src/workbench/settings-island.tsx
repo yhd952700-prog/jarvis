@@ -20,6 +20,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { OwnPick, type OwnPickSnapshot } from "./cards-island";
 import { renderInto } from "./islands";
+import { EmptyState, ErrorRetry, LoadingSkeleton } from "./state-island";
 
 export interface P35CardSnap { busy: string; kind: string; text: string }
 export interface SettingsSnapshot {
@@ -349,12 +350,12 @@ function LegacyFold({ snap, bridge }: { snap: SettingsSnapshot; bridge: Settings
               绝不自动删除。认领到某个空间后，它归该空间所有并恢复可见。</p>
             {l.msg && <p className="sub" style={{ marginTop: "var(--sp-2)" }} role="status">{l.msg}</p>}
             {l.error ? (
-              <p className="sub" style={{ marginTop: "var(--sp-2)" }}>读取失败：{l.error}{" "}
-                <button className="chip" onClick={() => bridge.onLegacy("load", "", "", "")}>重试</button></p>
+              <ErrorRetry text={"读取失败：" + l.error}
+                onRetry={() => bridge.onLegacy("load", "", "", "")} />
             ) : l.loading || !l.loaded ? (
-              <p className="sub" style={{ marginTop: "var(--sp-2)" }}>正在从后端读取待认领清单…</p>
+              <LoadingSkeleton label="正在从后端读取待认领清单…" rows={2} />
             ) : !l.items.length ? (
-              <p className="sub" style={{ marginTop: "var(--sp-2)" }}>暂无待认领记忆。</p>
+              <EmptyState text="暂无待认领记忆。" />
             ) : (
               <>
                 {!l.spaces.length && (
@@ -564,7 +565,7 @@ function P35OpsFold({ group, snap, bridge }: {
     const items = o.lists[kind];
     if (!items) return null;
     if (!items.length)
-      return <p className="sub" style={{ marginTop: "var(--sp-2)" }}>（暂无）</p>;
+      return <EmptyState text="（暂无）" />;
     return items.map((r, i) => (
       <div className="set-row" key={kind + i}>
         <div className="tx"><b>{r.label}</b></div>{ctl(actions(r, i))}
@@ -928,11 +929,11 @@ function PairFold({ snap, bridge }: { snap: SettingsSnapshot; bridge: SettingsBr
             {p.claimResult && <p className="sub" style={{ marginTop: "var(--sp-2)" }}>{p.claimResult}</p>}
             {p.claimError && <p className="sub" style={{ marginTop: "var(--sp-2)" }}>{p.claimError}</p>}
             {p.devices === null ? (
-              <p className="sub" style={{ marginTop: "var(--sp-2)" }}>
-                {p.busy === "load" ? "正在读取已配对设备…" : "已配对设备尚未读取。"}</p>
+              p.busy === "load"
+                ? <LoadingSkeleton label="正在读取已配对设备…" rows={2} />
+                : <EmptyState text="已配对设备尚未读取。" />
             ) : !p.devices.length ? (
-              <p className="sub" style={{ marginTop: "var(--sp-2)" }}>
-                暂无已配对设备。手机配对后会出现在这里，可随时撤销。</p>
+              <EmptyState text="暂无已配对设备。手机配对后会出现在这里，可随时撤销。" />
             ) : p.devices.map((d) => (
               <React.Fragment key={d.id}>
                 <div className="set-row"><div className="tx"><b>{d.name}</b>
