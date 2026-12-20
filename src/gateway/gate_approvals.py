@@ -119,15 +119,21 @@ def build_router(
         return None
 
     def _space_visible(viewer: Any, req: Any) -> bool:
-        """B-06：带 space_id 的单须 viewer owners 在该 Space 有
-        membership；legacy 单不收窄（账号口径在 _visible 判定）。"""
+        """B-06：带 space_id 的单须 viewer 本人在该 Space 有
+        membership（第十三批：非 root 祖先不借下属 membership，
+        判定集合收敛 space_guard.viewer_space_principals 单权威；
+        root/standalone 既有口径不回退）；legacy 单不收窄
+        （账号口径在 _visible 判定）。"""
         space_id = str(getattr(req, "space_id", "") or "")
         if not space_id:
             return True
         from ..ai.approval import approval_space_visible
         from .approvals import _owners_for
+        from .space_guard import viewer_space_principals
 
-        return approval_space_visible(space_id, _owners_for(viewer) or [])
+        return approval_space_visible(
+            space_id,
+            viewer_space_principals(viewer, _owners_for(viewer) or []))
 
     def _visible(
         manager: Any, viewer: Any, req: Any, carrier_emp: Optional[Any]

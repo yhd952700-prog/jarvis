@@ -348,8 +348,12 @@ def build_router(
             if owners is not None:
                 if req_space:
                     from src.ai.approval import approval_space_visible
+                    from .space_guard import viewer_space_principals
 
-                    if not approval_space_visible(req_space, owners):
+                    # 第十三批：非 root 祖先不借下属 membership 聚合。
+                    if not approval_space_visible(
+                            req_space,
+                            viewer_space_principals(viewer, owners)):
                         continue
                 elif not _is_root(viewer):
                     from .ai_management import default_account_id
@@ -435,8 +439,11 @@ def build_router(
                 if not req_space:
                     continue
                 from src.ai.approval import approval_space_visible
+                from .space_guard import viewer_space_principals
 
-                if not approval_space_visible(req_space, owners):
+                # 第十三批：非 root 祖先不借下属 membership 聚合。
+                if not approval_space_visible(
+                        req_space, viewer_space_principals(viewer, owners)):
                     continue
             created_ts = None
             created_raw = str(row.get("created_at") or "")

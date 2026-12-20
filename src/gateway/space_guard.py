@@ -81,6 +81,26 @@ def space_principals(context: AccountContext):
     return [context.principal]
 
 
+def viewer_space_principals(viewer, owners=None):
+    """审批面 Space membership 判定用的 principal 集合（单权威）。
+
+    与 ``space_principals`` 同口径（space-tighten）：非 root 祖先
+    账号不得借下属 membership 进 Space——只认本人；root 保留子树
+    管理视图、standalone 零账号保留 owners（含默认账号）既有口径，
+    两者不回退。viewer 为 None 是内部调用，沿 owners 原样。
+    账号归属（owner/approver/子树可见范围）不受本函数影响，
+    调用方仍以 owners 做归属过滤，本集合只喂 membership 判定。"""
+    if viewer is None:
+        return list(owners) if owners is not None else None
+    if getattr(viewer, "is_root", False) or getattr(
+            viewer, "standalone", False):
+        if owners is not None:
+            return list(owners)
+        return sorted({str(viewer.principal),
+                       *[str(p) for p in (viewer.subtree or ()) if p]})
+    return [str(viewer.principal)]
+
+
 def principal_is_root(principal: str) -> bool:
     """主体是否 root/零账号本地主人（与 account_context standalone
     同口径）；判定故障按非 root 收窄。"""

@@ -207,9 +207,12 @@ def approval_space_gate_visible(
     """workflow 审批 Space 门（唯一判定，中心与本面共用）。
 
     带 space_id 的单仅该 Space 成员可见/可决——owner/approver 命中
-    不放行跨 Space（Space 后加最终负测）。root 与内部调用
-    （owners=None 且无 viewer）全见；无 space 的 legacy 单沿既有
-    owner 口径，本门不放宽也不收窄。membership 判定复用
+    不放行跨 Space（Space 后加最终负测）；非 root 祖先账号也不得
+    借下属 membership 放行（第十三批：membership 判定只喂
+    ``space_guard.viewer_space_principals`` 单权威集合，owners 子树
+    只作账号归属过滤）。root 与内部调用（owners=None 且无 viewer）
+    全见；无 space 的 legacy 单沿既有 owner 口径，本门不放宽也
+    不收窄。membership 判定复用
     ``src.ai.approval.approval_space_visible`` 唯一实现。
     """
     if _is_root(viewer):
@@ -222,8 +225,10 @@ def approval_space_gate_visible(
     if not space_id:
         return True
     from src.ai.approval import approval_space_visible
+    from .space_guard import viewer_space_principals
 
-    return approval_space_visible(space_id, owners)
+    return approval_space_visible(
+        space_id, viewer_space_principals(viewer, owners))
 
 
 def filter_approvals_space_gate(
