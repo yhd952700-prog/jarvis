@@ -89,11 +89,16 @@ def test_ledger_review_gate_pass_fail_escalate(tmp_path):
     # Escalate: stays reviewing under human hold.
     task = ledger.record_review_verdict(
         "task-1", space_id="space-a", verdict="escalate",
-        detail={"reviewers": ["bot-b", "bot-c"]})
+        detail={"reviewers": ["bot-b", "bot-c"]},
+        member_check=lambda space, who: space == "space-a",
+        approval_sink=lambda t, r, d: {"approval_id": "ap-1"})
+    assert task["review_approval"]["approval_id"] == "ap-1"
     assert task["status"] == "reviewing" and task["human_hold"]
     # Fail: back to running, attempt +1.
     task = ledger.record_review_verdict(
-        "task-1", space_id="space-a", verdict="fail")
+        "task-1", space_id="space-a", verdict="fail",
+        reviewers=["bot-b"],
+        member_check=lambda space, who: space == "space-a")
     assert task["status"] == "running" and task["attempt_count"] == 1
     # Non-reviewing cannot be judged again.
     with pytest.raises(LedgerError) as exc:
@@ -109,7 +114,8 @@ def test_ledger_review_pass_completes(tmp_path):
     task = ledger.record_review_verdict(
         "task-1", space_id="space-a", verdict="pass",
         detail={"reviewers": ["bot-b"], "pass_rate": 100.0,
-                "avg_score": 9.0})
+                "avg_score": 9.0},
+        member_check=lambda space, who: space == "space-a")
     assert task["status"] == "completed"
     reviews = ledger.task_detail("task-1")["reviews"]
     assert reviews[0]["verdict"] == "pass"

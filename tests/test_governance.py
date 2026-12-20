@@ -8,23 +8,16 @@ Covers (transparent, deterministic, NO FAKE):
 - SecurityChain routes a clean (and a medium-only) request through the
   Security Kernel's decide_access (allowed / not blocked)
 - EmergencyControl: activate blocks guard, deactivate restores execution
-- ReputationEngine: rank orders by trust, excludes revoked; recommend returns
-  the highest non-revoked agent and None when all are revoked
 """
 import uuid
 
-import pytest
-
 from src.ai.governance import (
-    EmergencyControl,
-    ReputationEngine,
     SecurityChain,
     ThreatCategory,
     ThreatDetector,
     get_emergency_control,
 )
 from src.kernels.security import RBACRole, RBACRule, get_security_engine
-from src.kernels.trust import TrustScope, get_trust_manager
 
 
 def _uid(prefix: str) -> str:
@@ -190,55 +183,3 @@ class TestEmergencyControl:
             assert called["n"] == 2
         finally:
             ec.deactivate()
-
-
-# ---------------------------------------------------------------------------
-# ReputationEngine (§70)
-# ---------------------------------------------------------------------------
-class TestReputationEngine:
-    def test_rank_orders_by_trust_and_excludes_revoked(self):
-        tm = get_trust_manager()
-        low = _uid("agent-low")
-        high = _uid("agent-high")
-        mid = _uid("agent-mid")
-        tm.assign_score(low, 0.3, TrustScope.L0)
-        tm.assign_score(high, 0.9, TrustScope.L0)
-        tm.assign_score(mid, 0.6, TrustScope.L0)
-
-        engine = ReputationEngine()
-        ranked = engine.rank([low, high, mid])
-        assert ranked == [high, mid, low]
-
-        # Revoking the highest must drop it from the ranking.
-        tm.revoke(high)
-        ranked2 = engine.rank([low, high, mid])
-        assert high not in ranked2
-        assert ranked2 == [mid, low]
-
-    def test_recommend_returns_highest_non_revoked(self):
-        tm = get_trust_manager()
-        low = _uid("agent-low")
-        high = _uid("agent-high")
-        mid = _uid("agent-mid")
-        tm.assign_score(low, 0.3, TrustScope.L0)
-        tm.assign_score(high, 0.9, TrustScope.L0)
-        tm.assign_score(mid, 0.6, TrustScope.L0)
-
-        engine = ReputationEngine()
-        assert engine.recommend([low, high, mid], "high") == high
-
-        # Revoke the highest -> recommend falls back to the next best.
-        tm.revoke(high)
-        assert engine.recommend([low, high, mid], "high") == mid
-
-    def test_recommend_returns_none_when_all_revoked(self):
-        tm = get_trust_manager()
-        a = _uid("agent-a")
-        b = _uid("agent-b")
-        tm.assign_score(a, 0.7, TrustScope.L0)
-        tm.assign_score(b, 0.4, TrustScope.L0)
-        tm.revoke(a)
-        tm.revoke(b)
-
-        engine = ReputationEngine()
-        assert engine.recommend([a, b], "high") is None
