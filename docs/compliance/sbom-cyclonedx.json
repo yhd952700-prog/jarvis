@@ -19,6 +19,12 @@
           "type": "vcs",
           "url": "https://github.com/fullcalendar/fullcalendar"
         }
+      ],
+      "properties": [
+        {
+          "name": "liuhao:category",
+          "value": "frontend"
+        }
       ]
     },
     {
@@ -39,6 +45,12 @@
         {
           "type": "vcs",
           "url": "https://github.com/fullcalendar/fullcalendar"
+        }
+      ],
+      "properties": [
+        {
+          "name": "liuhao:category",
+          "value": "frontend"
         }
       ]
     },
@@ -61,6 +73,12 @@
           "type": "vcs",
           "url": "https://github.com/fullcalendar/fullcalendar"
         }
+      ],
+      "properties": [
+        {
+          "name": "liuhao:category",
+          "value": "frontend"
+        }
       ]
     },
     {
@@ -81,6 +99,12 @@
         {
           "type": "vcs",
           "url": "https://github.com/fullcalendar/fullcalendar"
+        }
+      ],
+      "properties": [
+        {
+          "name": "liuhao:category",
+          "value": "frontend"
         }
       ]
     },
@@ -103,6 +127,12 @@
           "type": "vcs",
           "url": "https://github.com/TanStack/table"
         }
+      ],
+      "properties": [
+        {
+          "name": "liuhao:category",
+          "value": "frontend"
+        }
       ]
     },
     {
@@ -124,6 +154,12 @@
           "type": "vcs",
           "url": "https://github.com/TanStack/virtual"
         }
+      ],
+      "properties": [
+        {
+          "name": "liuhao:category",
+          "value": "frontend"
+        }
       ]
     },
     {
@@ -144,6 +180,12 @@
         {
           "type": "vcs",
           "url": "https://github.com/TanStack/virtual"
+        }
+      ],
+      "properties": [
+        {
+          "name": "liuhao:category",
+          "value": "frontend"
         }
       ]
     },
@@ -329,6 +371,12 @@
         {
           "type": "vcs",
           "url": "https://github.com/IonicaBizau/anser"
+        }
+      ],
+      "properties": [
+        {
+          "name": "liuhao:category",
+          "value": "frontend"
         }
       ]
     },
@@ -1134,6 +1182,7 @@
       "bom-ref": "pkg:npm/hast-util-to-jsx-runtime@2.3.7",
       "name": "hast-util-to-jsx-runtime",
       "version": "2.3.7",
+      "purl": "pkg:npm/hast-util-to-jsx-runtime@2.3.7",
       "licenses": [
         {
           "license": {
@@ -1141,8 +1190,11 @@
           }
         }
       ],
-      "purl": "pkg:npm/hast-util-to-jsx-runtime@2.3.7",
       "properties": [
+        {
+          "name": "liuhao:category",
+          "value": "frontend"
+        },
         {
           "name": "liuhao:embedded-in",
           "value": "ui2-clean/assets/rich-text.js lazy chunk"
@@ -2438,6 +2490,7 @@
       "bom-ref": "pkg:npm/highlight.js@11.11.2",
       "name": "highlight.js",
       "version": "11.11.2",
+      "purl": "pkg:npm/highlight.js@11.11.2",
       "licenses": [
         {
           "license": {
@@ -2445,8 +2498,11 @@
           }
         }
       ],
-      "purl": "pkg:npm/highlight.js@11.11.2",
       "properties": [
+        {
+          "name": "liuhao:category",
+          "value": "frontend"
+        },
         {
           "name": "liuhao:embedded-in",
           "value": "ui2-clean/assets/rich-text.js lazy chunk"
@@ -2995,6 +3051,7 @@
       "bom-ref": "pkg:npm/lowlight@3.3.0",
       "name": "lowlight",
       "version": "3.3.0",
+      "purl": "pkg:npm/lowlight@3.3.0",
       "licenses": [
         {
           "license": {
@@ -3002,8 +3059,11 @@
           }
         }
       ],
-      "purl": "pkg:npm/lowlight@3.3.0",
       "properties": [
+        {
+          "name": "liuhao:category",
+          "value": "frontend"
+        },
         {
           "name": "liuhao:embedded-in",
           "value": "ui2-clean/assets/rich-text.js lazy chunk"
@@ -7214,6 +7274,7 @@
       "bom-ref": "pkg:npm/react-markdown@10.1.0",
       "name": "react-markdown",
       "version": "10.1.0",
+      "purl": "pkg:npm/react-markdown@10.1.0",
       "licenses": [
         {
           "license": {
@@ -7221,8 +7282,11 @@
           }
         }
       ],
-      "purl": "pkg:npm/react-markdown@10.1.0",
       "properties": [
+        {
+          "name": "liuhao:category",
+          "value": "frontend"
+        },
         {
           "name": "liuhao:embedded-in",
           "value": "ui2-clean/assets/rich-text.js lazy chunk"
@@ -7294,6 +7358,7 @@
       "bom-ref": "pkg:npm/remark-gfm@4.0.1",
       "name": "remark-gfm",
       "version": "4.0.1",
+      "purl": "pkg:npm/remark-gfm@4.0.1",
       "licenses": [
         {
           "license": {
@@ -7301,8 +7366,11 @@
           }
         }
       ],
-      "purl": "pkg:npm/remark-gfm@4.0.1",
       "properties": [
+        {
+          "name": "liuhao:category",
+          "value": "frontend"
+        },
         {
           "name": "liuhao:embedded-in",
           "value": "ui2-clean/assets/rich-text.js lazy chunk"

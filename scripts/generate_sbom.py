@@ -31,6 +31,17 @@ and verifies the result component-by-component:
   them deterministically (union, no duplicates: CPython is already a
   native component and is not appended twice). ``verify`` fails when
   any is missing, drifts, or a component name is duplicated.
+* frontend components — npm packages bundled into the workbench
+  frontend chunks (``FRONTEND_COMPONENTS`` below) that cyclonedx-py
+  cannot see from ``requirements.txt``. They were previously
+  hand-appended to the committed SBOM by frontend batches, which
+  made ``verify`` fail (in SBOM, in no category) and any fresh
+  generation silently drop them. This script now appends them
+  deterministically like the native components; ``verify`` fails
+  when any is missing/drifts, and cross-checks every entry against
+  its ``oss-registry.yaml`` registration (category ``frontend``,
+  same version + license) so the table can never drift from the
+  single registration ledger.
 * cross-check — ``uv.lock``: reported, not fatal. The lockfile and the
   compiled requirements currently disagree (packages only in the lock,
   version diffs); that is a pre-existing repo inconsistency, recorded
@@ -284,6 +295,135 @@ def ported_components() -> list:
 
 DUAL_ENGINE_SBOM = REPO_ROOT / "compliance" / "DUAL-ENGINE-SBOM.json"
 DUAL_ENGINE_MANIFEST = REPO_ROOT / "packaging" / "dual-engine-manifest.json"
+OSS_REGISTRY = REPO_ROOT / "oss-registry.yaml"
+
+#: 前端 bundle npm 组件（cyclonedx-py 从 requirements 看不见）。
+#: 版本/许可证/来源依据 oss-registry.yaml 同名 frontend 登记 +
+#: frontend/package.json/package-lock.json 实测；verify 逐项与
+#: oss-registry 交叉核对，登记漂移即红，不造第二账本。
+#: (name, version, spdx license id, purl, description, source, embedded-in)
+_FRONTEND_LOG_VIEWER_DESC = (
+    "Frontend lazy log viewer chunk dependency "
+    "(ui2-workbench/assets/log-viewer.js, dynamic import from /ui2 "
+    "when a log face opens; virtual scrolling + ANSI parsing, "
+    "sanitized lines only)")
+_FRONTEND_ISLANDS_DESC = (
+    "Frontend islands bundle dependency (data table / calendar "
+    "timeline, 2026-12-19 fe-suggest-b table-calendar)")
+_FRONTEND_RICH_TEXT_EMBEDDED = "ui2-clean/assets/rich-text.js lazy chunk"
+FRONTEND_COMPONENTS = (
+    ("@tanstack/react-virtual", "3.15.4", "MIT",
+     "pkg:npm/%40tanstack/react-virtual@3.15.4",
+     _FRONTEND_LOG_VIEWER_DESC, "https://github.com/TanStack/virtual",
+     None),
+    ("@tanstack/virtual-core", "3.22.2", "MIT",
+     "pkg:npm/%40tanstack/virtual-core@3.22.2",
+     _FRONTEND_LOG_VIEWER_DESC, "https://github.com/TanStack/virtual",
+     None),
+    ("anser", "2.4.0", "MIT",
+     "pkg:npm/anser@2.4.0",
+     _FRONTEND_LOG_VIEWER_DESC, "https://github.com/IonicaBizau/anser",
+     None),
+    ("react-markdown", "10.1.0", "MIT",
+     "pkg:npm/react-markdown@10.1.0",
+     None, None, _FRONTEND_RICH_TEXT_EMBEDDED),
+    ("remark-gfm", "4.0.1", "MIT",
+     "pkg:npm/remark-gfm@4.0.1",
+     None, None, _FRONTEND_RICH_TEXT_EMBEDDED),
+    ("lowlight", "3.3.0", "MIT",
+     "pkg:npm/lowlight@3.3.0",
+     None, None, _FRONTEND_RICH_TEXT_EMBEDDED),
+    ("hast-util-to-jsx-runtime", "2.3.7", "MIT",
+     "pkg:npm/hast-util-to-jsx-runtime@2.3.7",
+     None, None, _FRONTEND_RICH_TEXT_EMBEDDED),
+    ("highlight.js", "11.11.2", "BSD-3-Clause",
+     "pkg:npm/highlight.js@11.11.2",
+     None, None, _FRONTEND_RICH_TEXT_EMBEDDED),
+    ("@fullcalendar/core", "6.1.15", "MIT",
+     "pkg:npm/@fullcalendar/core@6.1.15",
+     _FRONTEND_ISLANDS_DESC, "https://github.com/fullcalendar/fullcalendar",
+     None),
+    ("@fullcalendar/daygrid", "6.1.15", "MIT",
+     "pkg:npm/@fullcalendar/daygrid@6.1.15",
+     _FRONTEND_ISLANDS_DESC, "https://github.com/fullcalendar/fullcalendar",
+     None),
+    ("@fullcalendar/list", "6.1.15", "MIT",
+     "pkg:npm/@fullcalendar/list@6.1.15",
+     _FRONTEND_ISLANDS_DESC, "https://github.com/fullcalendar/fullcalendar",
+     None),
+    ("@fullcalendar/react", "6.1.15", "MIT",
+     "pkg:npm/@fullcalendar/react@6.1.15",
+     _FRONTEND_ISLANDS_DESC, "https://github.com/fullcalendar/fullcalendar",
+     None),
+    ("@tanstack/react-table", "8.21.3", "MIT",
+     "pkg:npm/@tanstack/react-table@8.21.3",
+     _FRONTEND_ISLANDS_DESC, "https://github.com/TanStack/table",
+     None),
+)
+
+
+def frontend_components() -> list:
+    """CycloneDX components for the bundled frontend npm packages.
+
+    Deterministic, same contract as the native components: fixed
+    entries from ``FRONTEND_COMPONENTS``, each tagged
+    ``liuhao:category=frontend`` so the classification is visible in
+    the SBOM itself, not only in this script.
+    """
+    components = []
+    for name, version, license_id, purl, description, source, embedded \
+            in FRONTEND_COMPONENTS:
+        properties = [{"name": "liuhao:category", "value": "frontend"}]
+        if embedded:
+            properties.append(
+                {"name": "liuhao:embedded-in", "value": embedded})
+        component = {
+            "type": "library",
+            "bom-ref": purl,
+            "name": name,
+            "version": version,
+        }
+        if description:
+            component["description"] = description
+        component["purl"] = purl
+        component["licenses"] = [{"license": {"id": license_id}}]
+        if source:
+            component["externalReferences"] = [
+                {"type": "vcs", "url": source}]
+        component["properties"] = properties
+        components.append(component)
+    return components
+
+
+def oss_registry_frontend() -> dict:
+    """``{name: (version, license)}`` for oss-registry frontend entries.
+
+    The registry is the single registration ledger; this is a
+    deliberately small line parser for its regular entry shape
+    (``- name:`` followed by indented ``key: value`` lines) so the
+    generator stays stdlib-only. A shape change fails loudly here
+    (empty/mismatched result) instead of silently passing.
+    """
+    entries: dict = {}
+    current: dict = {}
+
+    def flush() -> None:
+        if current.get("category") == "frontend" and current.get("name"):
+            entries[current["name"]] = (
+                current.get("version", ""), current.get("license", ""))
+
+    for raw in OSS_REGISTRY.read_text(encoding="utf-8").splitlines():
+        stripped = raw.strip()
+        if stripped.startswith("- name:"):
+            flush()
+            current = {"name": stripped.split(":", 1)[1].strip()
+                       .strip('"').strip("'")}
+        elif current and ":" in stripped and raw.startswith("    "):
+            key, _, value = stripped.partition(":")
+            if key in ("version", "license", "category"):
+                current[key] = value.strip().strip('"').strip("'")
+    flush()
+    return entries
 
 
 def dual_engine_components() -> list:
@@ -506,6 +646,25 @@ def append_dual_engine_components(path: Path) -> None:
     _write_sbom(path, data)
 
 
+def append_frontend_components(path: Path) -> None:
+    """Append the frontend npm components cyclonedx-py cannot see.
+
+    Deterministic and idempotent, same contract as
+    :func:`append_native_components`: existing frontend entries are
+    replaced from ``FRONTEND_COMPONENTS``, never duplicated.
+    """
+    data = json.loads(path.read_text(encoding="utf-8"))
+    frontend = frontend_components()
+    frontend_names = {c["name"] for c in frontend}
+    components = [
+        c for c in data.get("components") or []
+        if str(c.get("name") or "") not in frontend_names
+    ]
+    components.extend(frontend)
+    data["components"] = components
+    _write_sbom(path, data)
+
+
 def generate(output: Path) -> None:
     """Run cyclonedx-py (requirements input, never an env snapshot)."""
     cmd = [
@@ -528,6 +687,7 @@ def generate(output: Path) -> None:
     append_native_components(output)
     append_ported_components(output)
     append_dual_engine_components(output)
+    append_frontend_components(output)
 
 
 def verify(sbom_path: Path) -> int:
@@ -544,6 +704,8 @@ def verify(sbom_path: Path) -> int:
     ported = {_norm(c["name"]): c["version"] for c in ported_components()}
     dual = {_norm(c["name"]): c["version"]
             for c in dual_engine_components()}
+    frontend = {_norm(c["name"]): c["version"]
+                for c in frontend_components()}
     errors: list = []
     if duplicate_names:
         errors.append(f"duplicate SBOM component names: {duplicate_names}")
@@ -563,9 +725,41 @@ def verify(sbom_path: Path) -> int:
     if overlap:
         errors.append(
             f"dual-engine components duplicate other registrations: {overlap}")
+    frontend_missing = sorted(set(frontend) - set(sbom))
+    frontend_diff = sorted(
+        (name, frontend[name], sbom[name])
+        for name in set(frontend) & set(sbom)
+        if frontend[name] != sbom[name]
+    )
+    if frontend_missing:
+        errors.append(
+            f"frontend components missing from SBOM: {frontend_missing}")
+    if frontend_diff:
+        errors.append(
+            f"frontend component version mismatch: {frontend_diff}")
+    frontend_overlap = sorted(
+        set(frontend) & (set(req) | set(native) | set(ported) | set(dual)))
+    if frontend_overlap:
+        errors.append(
+            "frontend components duplicate other registrations: "
+            f"{frontend_overlap}")
+    # Single-ledger cross-check: every frontend table entry must be
+    # registered in oss-registry.yaml as category frontend with the
+    # same version + license; drift in either place fails verify.
+    registry_frontend = oss_registry_frontend()
+    registry_drift = sorted(
+        (name, version, license_id, registry_frontend.get(name))
+        for name, version, license_id, *_ in FRONTEND_COMPONENTS
+        if registry_frontend.get(name) != (version, license_id)
+    )
+    if registry_drift:
+        errors.append(
+            "frontend components drift from oss-registry.yaml "
+            "(name, table version, table license, registry "
+            f"(version, license)): {registry_drift}")
     missing = sorted(set(req) - set(sbom))
     extra = sorted(set(sbom) - set(req) - set(native) - set(ported)
-                   - set(dual))
+                   - set(dual) - set(frontend))
     ported_missing = sorted(set(ported) - set(sbom))
     ported_diff = sorted(
         (name, ported[name], sbom[name])
@@ -602,13 +796,15 @@ def verify(sbom_path: Path) -> int:
     print(f"SBOM components: {len(sbom)}; requirements.txt pinned: {len(req)}; "
           f"native components: {len(native)}; "
           f"ported upstream components: {len(ported)}; "
-          f"dual-engine components: {len(dual)}")
+          f"dual-engine components: {len(dual)}; "
+          f"frontend components: {len(frontend)}")
     if errors:
         for error in errors:
             print(f"FAIL: {error}", file=sys.stderr)
         return 1
     print("SBOM matches requirements.txt + native + ported upstream + "
-          "dual-engine components exactly (names + versions, no duplicates).")
+          "dual-engine + frontend components exactly "
+          "(names + versions, no duplicates).")
     # Cross-check vs uv.lock: pre-existing drift, reported not fatal.
     if UV_LOCK.exists():
         lock = parse_uv_lock(UV_LOCK)

@@ -49,13 +49,16 @@ def test_committed_sbom_is_real_cyclonedx():
     # 见 scripts/generate_sbom.py NATIVE_COMPONENTS）+ 五家上游移植
     # 模块组件（源登记 src/integrations/<家>/SBOM-<家>.json）+
     # dual-engine 组件（源登记 compliance/DUAL-ENGINE-SBOM.json
-    # append 项）。canonical-write 三项同 generate() 全步序
-    # native -> ported -> dual-engine，任一登记漂移都红。
+    # append 项）+ frontend 组件（FRONTEND_COMPONENTS 表，verify 与
+    # oss-registry.yaml frontend 登记交叉核）。canonical-write
+    # 四项同 generate() 全步序 native -> ported -> dual-engine ->
+    # frontend，任一登记漂移都红。
     gen = _load_script()
     expected = (len(gen.parse_requirements(gen.REQUIREMENTS))
                 + len(gen.NATIVE_COMPONENTS)
                 + len(gen.ported_components())
-                + len(gen.dual_engine_components()))
+                + len(gen.dual_engine_components())
+                + len(gen.frontend_components()))
     assert len(data.get("components", [])) == expected
     by_name = {c["name"]: c for c in data["components"]}
     assert by_name["libiconv"]["version"] == "1.17.1"
@@ -98,12 +101,26 @@ def test_fresh_generation_matches_committed(tmp_path):
     assert first.read_bytes() == SBOM.read_bytes()
 
 
+def test_verify_fails_when_frontend_component_tampered(tmp_path):
+    """frontend 类别是真门禁：改一件前端包版本 verify 必红
+    （2026-12-19 前 13 件手追加进 SBOM 无类别，verify rc=1；
+    归类后篡改/缺失/与 oss-registry 漂移都红）。"""
+    gen = _load_script()
+    data = json.loads(SBOM.read_text(encoding="utf-8"))
+    for component in data["components"]:
+        if component["name"] == "@fullcalendar/core":
+            component["version"] = "0.0.0"
+    tampered = tmp_path / "sbom.json"
+    tampered.write_text(json.dumps(data), encoding="utf-8")
+    assert gen.verify(tampered) == 1
+
+
 def test_parse_requirements_counts():
     gen = _load_script()
     req = gen.parse_requirements(ROOT / "requirements.txt")
-    # 201（第二十二批合并树实测：integration 推进后 requirements 201 件；C 片基线：requirements 含 a2a-sdk/phonenumberslite
-    # 等 7 件新钉版，uv.lock/SBOM 同批重生对齐；旧断言 177 已漂移）
-    assert len(req) == 201
+    # 219（backend-five21 基线 3dbdcac9 实测：requirements 219 件；
+    # 旧断言 201 已随他线推进漂移，SBOM 同批脚本再生对齐）
+    assert len(req) == 219
     assert req["a2a-sdk"] == "1.4.0"
     assert req["phonenumberslite"] == "9.0.45"
     assert "taskiq" not in req
@@ -125,6 +142,7 @@ def test_canonical_write_is_lf_only_and_idempotent(tmp_path):
     gen.append_native_components(candidate)
     gen.append_ported_components(candidate)
     gen.append_dual_engine_components(candidate)
+    gen.append_frontend_components(candidate)
     assert b"\r" not in candidate.read_bytes()
     assert candidate.read_bytes() == SBOM.read_bytes()
 
@@ -147,6 +165,7 @@ def test_canonical_write_normalizes_crlf_and_ordering(tmp_path):
     gen.append_native_components(candidate)
     gen.append_ported_components(candidate)
     gen.append_dual_engine_components(candidate)
+    gen.append_frontend_components(candidate)
     assert candidate.read_bytes() == SBOM.read_bytes()
 
 
@@ -197,6 +216,7 @@ def test_canonical_write_strips_root_component_licenses(tmp_path):
     gen.append_native_components(candidate)
     gen.append_ported_components(candidate)
     gen.append_dual_engine_components(candidate)
+    gen.append_frontend_components(candidate)
     assert candidate.read_bytes() == SBOM.read_bytes()
     rewritten = json.loads(candidate.read_text(encoding="utf-8"))
     assert "licenses" not in rewritten["metadata"]["component"]
