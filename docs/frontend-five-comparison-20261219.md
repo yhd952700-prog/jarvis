@@ -1437,7 +1437,7 @@ disabled 仅菜单无空间提示、原型配对、English 三处诚实态。真
 
 登记不造假（触发条件）：深色（Hughes 批准后令牌化）、English
 （全量 i18n 立项）、Teach 录制钩子（真机输入落地，草案待审链
-已真接不造录制钮）、操作台设锁密码（防锁死专门流程）、E6 本机
+已真接不造录制钮）、E6 本机
 偏好/桌面下载外链（无后端契约）、市场/皮肤 C 级、云电脑 D 级、
 技能「暂未开放」为后端 available 真值、补材料 live 已真接原型
 明示。
@@ -1459,4 +1459,21 @@ pageerror（shots-frontend-five14-20261219/verify_fe14_buttons.py，
 导入核传参带 space_id，不冒充真后端）。未动固定名/staging/
 releases/latest，未正式发布，enterprise/ee 未碰。待串行合并。
 剩余：深色待 Hughes 批准、English 待 i18n、Teach 录制钩子待
-真机、设锁密码待专门流程、console 步1/3-6/8 治理串行（他片）。
+真机、console 步1/3-6/8 治理串行（他片）。
+
+## 第十五批片A（fe15/lock-20261219）设锁密码专门流程真接
+
+后端契约实有（ops A5 锁 PBKDF2 哈希+owner 门+423），缺口补齐：
+未设密码拒锁（防锁死，旧 UI 锁定钮可永久锁死）、改密验当前、
+新增 clear-password（验当前、锁定中 423 不可绕）、unlock 5 败
+冷却 60 秒落盘计数、结构化中文错误码。前端设置岛同卡：操作台
+锁行（状态真读/锁定/解锁）+设锁密码行（当前/新/确认三密钥框、
+设锁/改密码、解除锁密码双确认），adapter 单通道、密钥瞬态清、
+零新入口零新 CSS，登记文案退役。计数 innerHTML0/data-act0/
+addEventListener1/!important0；typecheck 干净、build:islands 52
+modules bundle 341,950B、sync 双入口 md5 1b0c92ab 相等；pytest
+fe15+islands+s34 67 过（负测先红 10 败）；双端实拍 1440/390
+各 6 张 22/22 零 pageerror（shots-frontend-five15-20261219/
+verify_fe15_lock.py，文件名带 lock，live stub 状态机+后端
+pytest 核契约）。剩余登记：深色待 Hughes 批准、English 待
+i18n、Teach 录制钩子待真机、console 治理串行（他片）。
