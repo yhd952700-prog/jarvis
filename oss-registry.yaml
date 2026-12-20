@@ -2601,6 +2601,13 @@ non_python_components:
     shipped: true
     source: https://github.com/nodejs/llhttp
     evidence: aiohttp 3.14.5 内置；vendor/llhttp/LICENSE 为 MIT 全文；版本未标注。
+  - name: uplot
+    version: 1.6.32
+    license: MIT
+    category: frontend
+    shipped: true
+    source: https://github.com/leeoniya/uPlot
+    evidence: 前端 bundle 依赖（设置用量图表，动态导入）；frontend/package.json 实测 1.6.32；全文 packaging/licenses/uPlot-MIT.txt。
   - name: react
     version: 19.2.8
     license: MIT

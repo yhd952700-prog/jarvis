@@ -56,6 +56,9 @@ export interface OrgEmployee {
 }
 export interface OrgSnapshot {
   employees: OrgEmployee[]; availWidth: number; jarvisId: string;
+  // V4 组队实况计数行（宿主经 adapter teamFormation 单通道取数，
+  // 计数-only 不摊名单；空串不渲染）。
+  formationText?: string;
 }
 export interface OrgBridge { onPick(id: string): void; onCreate(): void }
 
@@ -66,8 +69,11 @@ function OrgStaticView({ snap, bridge }: { snap: OrgSnapshot; bridge: OrgBridge 
       <div style={{ color: "var(--ink3)", fontSize: "var(--fs-13)" }}>管理所有空间与员工</div>
     </div>
   ) : null;
+  const formation = snap.formationText ? (
+    <div className="next-steps" role="status">{snap.formationText}</div>
+  ) : null;
   if (!snap.employees.length)
-    return (<>{root}
+    return (<>{root}{formation}
       <EmptyState variant="page" text="创建第一位员工后，组织图自动生成。"
         actionLabel="＋ 创建 Bot" onAction={() => bridge.onCreate()}>
         <div className="next-steps">下一步：<b>1</b> 创建第一位员工 → <b>2</b> 在高级设置里定汇报对象 → <b>3</b> 组织图自动生成。</div>
@@ -81,7 +87,7 @@ function OrgStaticView({ snap, bridge }: { snap: OrgSnapshot; bridge: OrgBridge 
     for (const n of ns) { flat.push(n); walk(n.children); }
   })(layout.roots);
   const scale = Math.max(0.45, Math.min(1, snap.availWidth / layout.width));
-  return (<>{root}
+  return (<>{root}{formation}
     <div className="org-scroll">
       <div className="org-sizer" style={{
         width: Math.round(layout.width * scale),

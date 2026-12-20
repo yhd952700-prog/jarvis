@@ -1830,6 +1830,20 @@ class AIStateManager(SingletonMixin):
             return
         try:
             ledger.sync_goal(entry, default_owner=default_account_id())
+            # 进 reviewing 自动选同 Space 非作者审查 Bot 派活
+            # （分片 B）；无可用者如实停 reviewing 留痕，不造假通过，
+            # 派活故障不拖垮投影热路径。
+            if str(entry.get("state") or "").strip().lower() in (
+                    "reviewing", "verifying", "pending_review"):
+                try:
+                    from .review_orchestration import assign_reviewer
+
+                    assign_reviewer(
+                        str(entry.get("goal_id") or ""), ledger=ledger)
+                except Exception:  # noqa: BLE001 - 留痕/日志即可
+                    logger.warning(
+                        "auto reviewer assign failed goal=%s",
+                        entry.get("goal_id"), exc_info=True)
         except Exception as exc:  # noqa: BLE001 - 台账缺一条，不能中断执行
             self._ledger_projection_failures += 1
             self._ledger_last_error = f"{type(exc).__name__}: {exc}"
@@ -5391,6 +5405,21 @@ def get_team(
         # V4 组队实况：每角色队员数/在跑/扩编上限（动态扩编真状态）。
         "formation": get_team_service().team_formation(),
     }
+
+
+@router.get("/proactive/goal-watch")
+def proactive_goal_watch(
+    viewer: Optional[GoalViewer] = Depends(_goal_viewer),
+) -> Dict[str, Any]:
+    """主动盯守状态（计数-only）：overdue/stalled/ok 数，不摊名单。
+
+    判定唯一权威 = bot_patrol.assess_goal（TS goal_watch）；成员门与
+    团队面同一 root 门（非根 404，不透露存在）。"""
+    viewer = _as_viewer(viewer)
+    _team_viewer_or_404(viewer)
+    from src.ai.bot_patrol import goal_watch_counts
+
+    return {"counts": goal_watch_counts()}
 
 
 @router.get("/team/members/tasks")

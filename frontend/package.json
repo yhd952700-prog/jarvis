@@ -12,7 +12,9 @@
     "@radix-ui/react-tabs": "^1.2.6",
     "cmdk": "^1.1.1",
     "react": "^18.3.1",
-    "react-dom": "^18.3.1"
+    "react-dom": "^18.3.1",
+    "uplot": "1.6.32",
+    "@use-gesture/react": "10.3.1"
   },
   "description": "Jarvis workbench islands (roster/chat/create) built and injected into ui2-clean/index.html; sole frontend component layer",
   "devDependencies": {

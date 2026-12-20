@@ -144,6 +144,13 @@ a11y.tsx` uses focus-trap (npm dependency) as the sole focus-trap
 authority for workbench dialogs (initial focus, Tab cycling,
 nested-trap pause/resume, focus restore to the opener).
 
+uPlot (MIT License, Copyright (c) 2022 Leon Sorokin):
+`frontend/src/workbench/model-usage-island.tsx` loads uPlot 1.6.32
+(npm dependency) with a dynamic import to draw the settings usage
+charts (daily / by-model / by-bot); structural chart CSS in
+`ui2-clean/index.html` is adapted from uPlot's stylesheet and
+token-mapped. Full text: `packaging/licenses/uPlot-MIT.txt`.
+
 Workbox (MIT License, Copyright 2018 Google LLC): `frontend/src/sw.ts`
 uses workbox-core / workbox-expiration / workbox-precaching /
 workbox-routing / workbox-strategies 7.4.1 (npm, devDependencies) to
