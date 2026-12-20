@@ -133,3 +133,8 @@ workbox-routing / workbox-strategies 7.4.1 (npm, devDependencies) to
 build the workbench service worker `ui2-workbench/sw.js`. Workbox is
 the sole caching/routing authority for the PWA shell; /v1 API traffic
 is NetworkOnly and never cached.
+
+i18next (MIT License, Copyright (c) 2024 i18next): `frontend/src/workbench/i18n.ts`
+uses i18next 23.16.8 (npm, dependencies) as the sole i18n core for the
+workbench zh-CN/en interface language; English resources live in
+`frontend/src/workbench/locales/en.json`.
