@@ -20,11 +20,11 @@ import json
 import os
 import sqlite3
 import sys
-import unicodedata
 from collections.abc import Sequence
 from typing import Any, Dict, List, Optional
 
 from src.ai.workspace import resolve_in_workspace, workspace_root
+from src.common.text_table import render_text_table
 
 from .index import ArtifactIndex, default_index_path
 from .report import (
@@ -39,35 +39,6 @@ from .report import (
 # --------------------------------------------------------------------------- #
 # 排版
 # --------------------------------------------------------------------------- #
-def _display_width(text: str) -> int:
-    """按终端显示宽度计字符数（中文等宽字符记 2）。"""
-    return sum(
-        2 if unicodedata.east_asian_width(ch) in ("W", "F") else 1 for ch in text
-    )
-
-
-def _pad(text: str, width: int) -> str:
-    return text + " " * max(width - _display_width(text), 0)
-
-
-def _render_table(headers: Sequence[str], rows: Sequence[Sequence[str]]) -> str:
-    widths = []
-    for column, header in enumerate(headers):
-        width = _display_width(str(header))
-        for row in rows:
-            width = max(width, _display_width(str(row[column])))
-        widths.append(width)
-    lines = [
-        "  ".join(_pad(str(header), widths[i]) for i, header in enumerate(headers)),
-        "  ".join("-" * widths[i] for i in range(len(headers))),
-    ]
-    for row in rows:
-        lines.append(
-            "  ".join(_pad(str(cell), widths[i]) for i, cell in enumerate(row))
-        )
-    return "\n".join(lines)
-
-
 def _fmt_bytes(value: Optional[int]) -> str:
     if value is None:
         return "-"
@@ -216,7 +187,7 @@ def _cmd_execution(index: ArtifactIndex, args: argparse.Namespace) -> int:
         return 0
     print(f"执行 {args.execution_id}：{len(states)} 个产物")
     print(
-        _render_table(
+        render_text_table(
             ["路径", "版本", "大小", "写入时间", "状态", "任务"],
             [_state_row(state) for state in states],
         )
@@ -246,7 +217,7 @@ def _cmd_goal(index: ArtifactIndex, args: argparse.Namespace) -> int:
         return 0
     print(f"目标 {args.goal_id}：{len(states)} 个产物")
     print(
-        _render_table(
+        render_text_table(
             ["路径", "版本", "大小", "写入时间", "状态", "任务"],
             [_state_row(state) for state in states],
         )
@@ -293,7 +264,7 @@ def _cmd_file(index: ArtifactIndex, args: argparse.Namespace) -> int:
         f"共 {len(states)} 条写入记录。"
     )
     print(
-        _render_table(
+        render_text_table(
             ["路径", "版本", "大小", "写入时间", "状态", "执行", "任务"],
             [_history_row(state) for state in states[:1]] if not args.history else
             [_history_row(state) for state in states],
@@ -304,7 +275,7 @@ def _cmd_file(index: ArtifactIndex, args: argparse.Namespace) -> int:
         print()
         print("写过这个文件的执行：")
         print(
-            _render_table(
+            render_text_table(
                 ["执行", "目标", "首次写入", "最近写入", "最高版本", "任务"],
                 [
                     [
@@ -351,7 +322,7 @@ def _cmd_usage(index: ArtifactIndex, args: argparse.Namespace) -> int:
     print()
     print("按目录：")
     print(
-        _render_table(
+        render_text_table(
             ["目录", "文件数", "大小"],
             [
                 [entry.directory, str(entry.files), _fmt_bytes(entry.bytes)]
@@ -364,7 +335,7 @@ def _cmd_usage(index: ArtifactIndex, args: argparse.Namespace) -> int:
         print()
         print(f"最大的 {len(summary.largest)} 个产物：")
         print(
-            _render_table(
+            render_text_table(
                 ["路径", "大小", "版本", "写入时间", "状态"],
                 [
                     [

@@ -664,33 +664,11 @@ class ConsoleSink(BaseSink):
         return len(records)
 
     def _print_table(self, records: Records) -> None:
-        """Print records as a simple table."""
+        """Print records as a simple table（单出口 text_table，rich 计宽）。"""
         assert self._stream is not None
-        if not records:
-            print("(empty)", file=self._stream)
-            return
+        from src.common.text_table import render_record_table
 
-        columns = list(records[0].keys())
-        col_widths = {col: len(col) for col in columns}
-
-        for record in records:
-            for col in columns:
-                val_len = len(str(record.get(col, "")))
-                if val_len > col_widths[col]:
-                    col_widths[col] = min(val_len, 50)  # Cap at 50 chars
-
-        # Header
-        header = " | ".join(col.ljust(col_widths[col]) for col in columns)
-        print(header, file=self._stream)
-        print("-" * len(header), file=self._stream)
-
-        # Rows
-        for record in records:
-            row = " | ".join(
-                str(record.get(col, ""))[: col_widths[col]].ljust(col_widths[col])
-                for col in columns
-            )
-            print(row, file=self._stream)
+        print(render_record_table(records), file=self._stream)
 
     def flush(self) -> None:
         """Flush the output stream."""

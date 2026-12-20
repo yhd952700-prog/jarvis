@@ -170,6 +170,14 @@ dependencies = [
     # 传递依赖、src 零 import）。锁文件再生归合并协调员
     # （只差直接依赖边），本片只改声明、不碰锁文件。
     "bracex>=3.0",
+    # rich：终端文本表格单元格宽度/截断/填充唯一权威（2026-12-19 全球
+    # 扩展第二十二批分片 B 真替换 artifacts/cli 手写 east_asian_width
+    # 计宽与 pipelines/sinks 手写 len/ljust/切片截断，单出口
+    # src/common/text_table.py fail-closed；MIT，随包锁
+    # requirements.txt rich==15.0.0、uv.lock 在册，此前仅传递依赖、
+    # src 零 import）。锁文件再生归合并协调员（只差直接依赖边），
+    # 本片只改声明、不碰锁文件。
+    "rich>=13.0.0",
     # 上限 <3.0.0 来自 calendar extra：caldav → recurring-ical-events 要求
     # python-dateutil<3.0.0；dateutil 4.x 虽已发布但与该链冲突，绝不抬到 >=4.0.0。
     # dateutil.parser.isoparse 另为唯一 ISO8601 时间解析权威（2026-12-19
