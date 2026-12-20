@@ -3225,3 +3225,85 @@ def test_early_error_with_unread_body_still_delivered():
     finally:
         proc.stdin.close()
         proc.wait(timeout=10)
+
+
+def test_legitimate_load_cannot_saturate_replay_cache_or_starve_health():
+    """Regression (25B): the replay cache capped at 10_000 nonces
+    retained for 60s, so legitimate signed load inside the
+    supervisor's own 48 call slots (~870 calls/s measured) filled
+    it in ~12s; every later call -- health included -- got 503
+    AUTH_REPLAY for ~45s until entries expired, and the watchdog
+    killed the healthy sidecar into the same load, burning the
+    restart budget (the legitimate-load twin of the 24B
+    unauthenticated-socket health starvation). The cache is now
+    sized past the maximum legitimate rate x retention, entries
+    expire exactly when their timestamp leaves the acceptance
+    window, and the idempotent control reads (health/handshake)
+    are never recorded or saturation-rejected, so the watchdog
+    can never be starved by decision traffic. Decision-call
+    replay protection is unchanged."""
+    import threading
+
+    # Control reads are idempotent: the same signed health
+    # request twice is two 200s, never a replay rejection.
+    proc, token, port = _spawn_raw_sidecar()
+    try:
+        for _ in range(2):
+            resp = _signed_rpc_resp(
+                port, token, "health", {}, "health-replay-exempt")
+            assert resp.startswith(b"HTTP/1.1 200"), resp[:200]
+        # A decision call replayed verbatim is still refused.
+        resp = _signed_rpc_resp(
+            port, token, "probe.echo", {"message": "once"},
+            "echo-replay-guard")
+        assert resp.startswith(b"HTTP/1.1 200"), resp[:200]
+        resp = _signed_rpc_resp(
+            port, token, "probe.echo", {"message": "once"},
+            "echo-replay-guard")
+        assert resp.startswith(b"HTTP/1.1 409"), resp[:200]
+        assert b"AUTH_REPLAY" in resp, resp[:300]
+    finally:
+        proc.stdin.close()
+        proc.wait(timeout=10)
+
+    sup = SidecarSupervisor(SidecarConfig(
+        startup_timeout_s=10.0, shutdown_grace_s=3.0,
+        request_timeout_s=10.0, health_probe_interval_s=30.0))
+    sup.start()
+    try:
+        client = sup._child.client
+        target = 10_500  # past the old 10_000 cap
+        lock = threading.Lock()
+        counts = {"ok": 0, "saturated": 0, "other": []}
+        deadline = time.monotonic() + 90.0
+
+        def worker():
+            while time.monotonic() < deadline:
+                with lock:
+                    if counts["ok"] >= target or counts["saturated"]:
+                        return
+                try:
+                    client.call(
+                        "probe.echo", {"message": "x"}, timeout_s=10.0)
+                    with lock:
+                        counts["ok"] += 1
+                except SidecarError as exc:
+                    with lock:
+                        if "replay cache saturated" in exc.message:
+                            counts["saturated"] += 1
+                        elif len(counts["other"]) < 5:
+                            counts["other"].append(
+                                f"{exc.code}: {exc.message}")
+
+        threads = [threading.Thread(target=worker) for _ in range(32)]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join(timeout=100)
+        assert counts["saturated"] == 0, counts
+        assert counts["ok"] >= target, counts
+        # The watchdog surface answers immediately after the burst.
+        assert sup.health()["status"] == "ok"
+        assert sup.status()["state"] == "running"
+    finally:
+        sup.stop()

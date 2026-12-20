@@ -164,7 +164,11 @@ def test_bad_signature_rejected(supervisor):
 
 def test_replayed_request_rejected(supervisor):
     token = supervisor._child.token  # white-box: replay a captured request
-    signed = build_request("health", {}, token)
+    # A decision call: health/handshake are idempotent control
+    # reads exempt from the replay cache (25B -- recording them
+    # let legitimate decision load saturate the cache and starve
+    # the watchdog); every other method keeps full protection.
+    signed = build_request("probe.echo", {"message": "once"}, token)
     status, envelope = raw_rpc(supervisor.port, signed)
     assert status == 200
     assert envelope["ok"] is True
