@@ -42,6 +42,7 @@ export interface SettingsSnapshot {
     identity: string; identityState: string; identityTag: string;
     plugins: string; pluginsState: string; pluginsTag: string;
     fleet: string; fleetState: string; fleetTag: string;
+    daily: string; dailyState: string; dailyTag: string;
     logsDays: number; logsCapMiB: number;
     logsDaysLocked: boolean; logsCapLocked: boolean;
     about: string; version: string; update: string;
@@ -195,6 +196,9 @@ function OpsRows({ snap, bridge }: { snap: SettingsSnapshot; bridge: SettingsBri
       </Line>
       <Line t="操作台舰队" d={o.fleet} state={o.fleetState}>
         <Tag t={o.fleetTag} />
+      </Line>
+      <Line t="操作台日报" d={o.daily} state={o.dailyState}>
+        <Tag t={o.dailyTag} />
       </Line>
       <Line t="关于" d={o.about}>{btn("copyver", "复制版本")}</Line>
       <Line t="更新" d={o.update}>
