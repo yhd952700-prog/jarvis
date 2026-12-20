@@ -3,7 +3,7 @@
 > 由 `scripts/license_inventory.py` 生成，禁止手改。主锁源
 > `requirements.txt`，许可证登记 `oss-registry.yaml`，与 E26 SBOM
 > `docs/compliance/sbom-cyclonedx.json` 对齐；`--check` 查漂移。
-> 共 227 项，未登记 20 项（标 UNREGISTERED，不编造许可证）。
+> 共 229 项，未登记 20 项（标 UNREGISTERED，不编造许可证）。
 
 | 包 | 版本 | 许可证 | 风险 |
 |---|---|---|---|
@@ -56,6 +56,8 @@
 | exceptiongroup | 1.3.1 | MIT License | low |
 | fastapi | 0.162.5 | MIT | low |
 | fastmcp-slim | 4.0.3 | Apache-2.0 | low |
+| feedparser | 6.0.14 | BSD-2-Clause | low |
+| feedparser-sgmllib | 2.1.0 | PSF-2.0 | low |
 | frozenlist | 1.8.0 | Apache-2.0 | low |
 | google-api-core | 2.46.2 | Apache Software License | low |
 | google-auth | 2.62.1 | Apache Software License | low |

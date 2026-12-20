@@ -8503,6 +8503,36 @@
           "value": "static"
         }
       ]
+    },
+    {
+      "bom-ref": "requirements-L228",
+      "description": "requirements line 228: feedparser==6.0.14",
+      "externalReferences": [
+        {
+          "comment": "implicit dist url",
+          "type": "distribution",
+          "url": "https://pypi.org/simple/feedparser/"
+        }
+      ],
+      "name": "feedparser",
+      "purl": "pkg:pypi/feedparser@6.0.14",
+      "type": "library",
+      "version": "6.0.14"
+    },
+    {
+      "bom-ref": "requirements-L232",
+      "description": "requirements line 232: feedparser-sgmllib==2.1.0",
+      "externalReferences": [
+        {
+          "comment": "implicit dist url",
+          "type": "distribution",
+          "url": "https://pypi.org/simple/feedparser-sgmllib/"
+        }
+      ],
+      "name": "feedparser-sgmllib",
+      "purl": "pkg:pypi/feedparser-sgmllib@2.1.0",
+      "type": "library",
+      "version": "2.1.0"
     }
   ],
   "dependencies": [

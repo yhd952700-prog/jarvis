@@ -238,6 +238,14 @@ fastmcp-slim==4.0.3
     # via
     #   -c requirements.txt
     #   jarvis-ai-os (pyproject.toml)
+feedparser==6.0.14
+    # via
+    #   -c requirements.txt
+    #   jarvis-ai-os (pyproject.toml)
+feedparser-sgmllib==2.1.0
+    # via
+    #   -c requirements.txt
+    #   feedparser
 frozenlist==1.8.0
     # via
     #   -c requirements.txt
