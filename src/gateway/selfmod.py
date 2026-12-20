@@ -41,7 +41,10 @@ from .policy import require_human_principal
 
 logger = logging.getLogger(__name__)
 
-router = APIRouter(prefix="/v1/selfmod", tags=["selfmod"], deprecated=True)
+# retain 正式面（2026-12-20 api196 剩余 7 复核）：自改提案
+# 列表/详情/确认链为工作台真消费的唯一正式面，无替代面，
+# 不再标 deprecated、不进 196 删除候选。
+router = APIRouter(prefix="/v1/selfmod", tags=["selfmod"])
 
 #: 一期 allowlist：前端文案/样式类非关键文件。
 PHASE1_ROOT = "console-src/src/"

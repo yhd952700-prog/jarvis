@@ -85,7 +85,6 @@ export const API_OPERATIONS: Record<string, ApiOperation> = {
   postcapv1a2ausagecapspost: { method: "POST", path: "/v1/a2a/usage/caps" },
   getcapv1a2ausagecapsbotidget: { method: "GET", path: "/v1/a2a/usage/caps/{bot_id}" },
   postdelegatev1a2bdelegatepost: { method: "POST", path: "/v1/a2b/delegate" },
-  postmaterialsuppliedv1a2btaskstaskidmaterialsuppliedpost: { method: "POST", path: "/v1/a2b/tasks/{task_id}/material-supplied" },
   httpinboxv1a3minboxget: { method: "GET", path: "/v1/a3m/inbox" },
   httpmyexportv1a3mmeexportget: { method: "GET", path: "/v1/a3m/me/export" },
   httpmyusagepolicyv1a3mmeusagepolicyget: { method: "GET", path: "/v1/a3m/me/usage-policy" },
@@ -374,6 +373,7 @@ export const API_OPERATIONS: Record<string, ApiOperation> = {
   listfilesv1filesget: { method: "GET", path: "/v1/files" },
   requestdeletefilev1filesdelete: { method: "DELETE", path: "/v1/files" },
   readfilev1filescontentget: { method: "GET", path: "/v1/files/content" },
+  savefilecontentv1filescontentput: { method: "PUT", path: "/v1/files/content" },
   executedeletefilev1filesdeletionsapprovalidexecutepost: { method: "POST", path: "/v1/files/deletions/{approval_id}/execute" },
   downloadfilev1filesdownloadget: { method: "GET", path: "/v1/files/download" },
   makedirectoryv1filesmkdirpost: { method: "POST", path: "/v1/files/mkdir" },
@@ -713,6 +713,13 @@ export const API_OPERATIONS: Record<string, ApiOperation> = {
   webhooktriggerv1routinesroutineidwebhookpost: { method: "POST", path: "/v1/routines/{routine_id}/webhook" },
   revokewebhookv1routinesroutineidwebhookrevokepost: { method: "POST", path: "/v1/routines/{routine_id}/webhook/revoke" },
   rotatewebhookv1routinesroutineidwebhookrotatepost: { method: "POST", path: "/v1/routines/{routine_id}/webhook/rotate" },
+  listentriesv1rssentriesget: { method: "GET", path: "/v1/rss/entries" },
+  rssstatusv1rssstatusget: { method: "GET", path: "/v1/rss/status" },
+  listsubscriptionsv1rsssubscriptionsget: { method: "GET", path: "/v1/rss/subscriptions" },
+  createsubscriptionv1rsssubscriptionspost: { method: "POST", path: "/v1/rss/subscriptions" },
+  deletesubscriptionv1rsssubscriptionssubiddelete: { method: "DELETE", path: "/v1/rss/subscriptions/{sub_id}" },
+  updatesubscriptionv1rsssubscriptionssubidpatch: { method: "PATCH", path: "/v1/rss/subscriptions/{sub_id}" },
+  fetchsubscriptionv1rsssubscriptionssubidfetchpost: { method: "POST", path: "/v1/rss/subscriptions/{sub_id}/fetch" },
   listdeadlettersv1schedulerdeadlettersget: { method: "GET", path: "/v1/scheduler/dead-letters" },
   redrivedeadletterv1schedulerdeadlettersjobidredrivepost: { method: "POST", path: "/v1/scheduler/dead-letters/{job_id}/redrive" },
   listschedulerjobsv1schedulerjobsget: { method: "GET", path: "/v1/scheduler/jobs" },
@@ -813,6 +820,7 @@ export const API_OPERATIONS: Record<string, ApiOperation> = {
   ledgerrollbackv1tasksledgerrollbackpost: { method: "POST", path: "/v1/tasks/ledger/rollback" },
   ledgerstatusv1tasksledgerstatusget: { method: "GET", path: "/v1/tasks/ledger/status" },
   gettaskv1taskstaskidget: { method: "GET", path: "/v1/tasks/{task_id}" },
+  materialsuppliedtaskv1taskstaskidmaterialsuppliedpost: { method: "POST", path: "/v1/tasks/{task_id}/material-supplied" },
   retrytaskendpointv1taskstaskidretrypost: { method: "POST", path: "/v1/tasks/{task_id}/retry" },
   reviewtaskendpointv1taskstaskidreviewpost: { method: "POST", path: "/v1/tasks/{task_id}/review" },
   assignreviewerendpointv1taskstaskidreviewassignpost: { method: "POST", path: "/v1/tasks/{task_id}/review/assign" },
@@ -973,4 +981,4 @@ export const API_OPERATIONS: Record<string, ApiOperation> = {
   getworkspacenamev1workspacenameget: { method: "GET", path: "/v1/workspace/name" },
   updateworkspacenamev1workspacenameput: { method: "PUT", path: "/v1/workspace/name" },
 };
-export const API_OPERATION_COUNT = 971;
+export const API_OPERATION_COUNT = 979;

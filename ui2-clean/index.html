@@ -5128,7 +5128,7 @@ In order to be iterable, non-array objects must have a [Symbol.iterator]() metho
   }
 
   function supplyMaterial(taskId, botId) {
-    return request("/v1/a2b/tasks/" + enc(needId(taskId, "任务 ID")) +
+    return request("/v1/tasks/" + enc(needId(taskId, "任务 ID")) +
       "/material-supplied",
       { method: "POST", body: { bot_id: String(botId || "") } });
   }
