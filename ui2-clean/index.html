@@ -3954,14 +3954,6 @@ In order to be iterable, non-array objects must have a [Symbol.iterator]() metho
       ["category", opts.category], ["source_tier", opts.sourceTier]]));
   }
   function createSkill(body) { return request("/v1/skills", { method: "POST", body: body }); }
-  function enableSkill(id, body) {
-    return request("/v1/skills/" + encodeURIComponent(id) + "/enable",
-      { method: "POST", body: body || {} });
-  }
-  function disableSkill(id) {
-    return request("/v1/skills/" + encodeURIComponent(id) + "/disable",
-      { method: "POST", body: {} });
-  }
   function testSkill(id) {
     return request("/v1/skills/" + encodeURIComponent(id) + "/test",
       { method: "POST", body: {} });
@@ -5438,7 +5430,7 @@ In order to be iterable, non-array objects must have a [Symbol.iterator]() metho
     activepiecesStatus: activepiecesStatus,
     connectActivepieces: connectActivepieces,
     listSkills: listSkills, createSkill: createSkill,
-    enableSkill: enableSkill, disableSkill: disableSkill, testSkill: testSkill,
+    testSkill: testSkill,
     bindSkill: bindSkill, unbindSkill: unbindSkill,
     skillLibrary: skillLibrary, installLibrarySkill: installLibrarySkill,
     listChatTools: listChatTools, setChatTool: setChatTool,
@@ -8750,7 +8742,7 @@ function closeModal(){
 function errText(e){return JarvisAdapter.errorText(e)}
 function doEnableSkill(sid,body){
  if(!live()){var kk=findSkill(sid);if(kk)kk.enabled=true;closeModal();render();return Promise.resolve("")}
- return JarvisAdapter.enableSkill(sid,body).then(function(){
+ return JarvisAdapter.setSkillEnabled(sid,true,body).then(function(){
   closeModal();load();toastMsg("技能已启用");return""}).catch(function(e){return errText(e)});
 }
 function doSetTool(tid,en,body){
@@ -8776,7 +8768,7 @@ var bridge={
  onSkillDisable:function(id){
   closeModal();
   if(!live()){var k=findSkill(id);if(k)k.enabled=false;render();return}
-  JarvisAdapter.disableSkill(id).then(load).catch(function(e){toastMsg(errText(e))});
+  JarvisAdapter.setSkillEnabled(id,false).then(load).catch(function(e){toastMsg(errText(e))});
  },
  onSkillTest:function(id){
   if(!live()){st.testResult[id]="演示模式无法验证（无后端执行面）";render();return}
