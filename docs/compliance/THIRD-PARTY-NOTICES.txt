@@ -934,6 +934,22 @@ JARVIS 双引擎随安装包分发 Node sidecar（无状态执行运行时，Pyt
   Python 判定已删、核心不可用 fail-closed 上抛不编造通过
   verdict（2000 例差分对拍 0 不一致）。
   许可证文本：src/integrations/paperclip/LICENSE.txt。
+- Paperclip dual-engine key limit — MIT License，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，判定形态移植于
+  sidecar/src/key-limit.ts（上游
+  packages/shared/src/validators/*，目录级 packages/shared
+  package.json license=MIT、根 LICENSE MIT，无上游根 NOTICE，
+  无 enterprise/ee 路径）；Key 限额判定（吊销/模型范围/周期
+  花费上限，两段式花费读取保吊销先于账本顺序）自 Python
+  ai/key_limits.py 移入本核（Python 适配
+  src/dual_engine/key_limit.py，限额存储/花费账本读取/
+  limit_exceeded 状态落盘+审计/detail 文案留 Python，仅状态
+  枚举/允许模型 id/请求模型 id/cap/cost 数字/周期天数进 IPC，
+  config_id/Key 材料/用户内容不进；global_legacy 桶），
+  Python 判定已删、核心不可用 fail-closed（有限额行 Key 以
+  KEY_LIMIT_EVALUATION_UNAVAILABLE 拦截）不编造放行
+  verdict（2000 例差分对拍 0 不一致）。
+  许可证文本：src/integrations/paperclip/LICENSE.txt。
 - Agno dual-engine review debate — Apache License 2.0，commit
   913d32f069ad1f7762e12e010662a1cb4a6b2aa8，判定形态移植于
   sidecar/src/review-debate.ts（上游

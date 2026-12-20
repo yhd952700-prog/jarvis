@@ -1392,6 +1392,16 @@ class SidecarSupervisor:
                     "sidecar_emergency_stopped: restart required",
                     retryable=True,
                 )
+            if cancel_event is not None and cancel_event.is_set():
+                # Caller cancelled after the health handshake but
+                # before delivery (38B; 37B threaded cancel into
+                # the health segment only): abandon as cancelled
+                # instead of reporting restart ok to a caller that
+                # already left. The respawned child stays up --
+                # only this call's result is abandoned. The estop
+                # fence above runs first, so a stop landing in the
+                # same window still latch-stops the child.
+                raise SidecarCancelled()
             with self._lock:
                 superseded = (
                     self._child is not restarted_child

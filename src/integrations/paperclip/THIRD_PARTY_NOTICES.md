@@ -538,3 +538,24 @@ SOFTWARE.
   credential; core unavailable fails closed (decompose raises, no
   passing verdict fabricated).
 - LICENSE.txt unchanged verbatim copy.
+
+## Dual-engine thirty-eighth batch A: key limit core (2026-12-20)
+- sidecar/src/key-limit.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE). IPC key.limit with Space
+  envelope guard (global_legacy bucket, payload
+  space_id/key_limit_space_id cross-space claim refused);
+  JARVIS key-limit rules preserved verbatim (2000-case
+  differential parity vs deleted Python, 0 mismatches).
+- src/ai/key_limits.py: Python judgement deleted, now adapter
+  over src/dual_engine/key_limit.py; limit store, spend ledger
+  read, limit_exceeded status write + audit and detail wording
+  stay Python; only status enum, allowed model ids, requested
+  model id, cap/cost numbers and period days cross IPC, never a
+  config id, never Key material, never user content; core
+  unavailable fails closed (a Key with a limit row blocked
+  KEY_LIMIT_EVALUATION_UNAVAILABLE, no allowed verdict
+  fabricated).
+- LICENSE.txt unchanged verbatim copy.
