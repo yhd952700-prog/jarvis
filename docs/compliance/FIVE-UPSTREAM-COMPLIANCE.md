@@ -1643,7 +1643,7 @@ International License and credited to NVIDIA where Settings lists it.
 ## Paperclip
 移植包：`src/integrations/paperclip/`
 
-#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `0a848fc46ed0db7e7f4d01a977886c96`, 7375 bytes, verbatim)
+#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `d58dee0f60239182ea1bdbd32abf9866`, 8356 bytes, verbatim)
 
 ````markdown
 # Third-party notices — Paperclip ports
@@ -1784,9 +1784,26 @@ SOFTWARE.
   closed (error entry, nothing restarted), never a fabricated
   verdict.
 - LICENSE.txt unchanged verbatim copy.
+
+## Dual-engine fifteenth batch A: audit reconcile core (2026-12-19)
+- sidecar/src/audit-reconcile.ts: approval decision/validator form after
+  packages/shared/src/validators/approval.ts and
+  packages/db/src/schema/approvals.ts
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared and
+  packages/db package.json license=MIT, root LICENSE MIT, no
+  enterprise/ee paths, no upstream root NOTICE). IPC audit.reconcile
+  with Space envelope guard (global nightly run travels under
+  global_legacy, payload space_id/approval_space_id cross-space claim
+  refused); JARVIS gap classification rules preserved verbatim.
+- src/workflow/audit_reconciliation.py: Python judgement deleted, now
+  adapter over src/dual_engine/audit_reconcile.py; store queries, event
+  matching, chain verification execution and report file stay Python;
+  core unavailable fails closed (nightly job raises and retries), never
+  a fabricated zero-gap report.
+- LICENSE.txt unchanged verbatim copy.
 ````
 
-#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `3ba157fa9ff12e3d0e6f3a9a27e437b7`, 7937 bytes, verbatim)
+#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `1c6f25f8900a62c04efdc835019c410a`, 9977 bytes, verbatim)
 
 ````json
 {
@@ -1884,6 +1901,30 @@ SOFTWARE.
         "src/ai/bot_patrol.py"
       ],
       "wiring_status": "wired default on: bot patrol stall assessment and restart guardrail judgement"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, nightly job raises and retries)",
+      "jarvis_path": "src/dual_engine/audit_reconcile.py",
+      "jarvis_paths": [
+        "src/dual_engine/audit_reconcile.py",
+        "sidecar/src/audit-reconcile.ts",
+        "src/workflow/audit_reconciliation.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine fifteenth batch (2026-12-19): approval/audit reconciliation gap classification (missing/duplicate/mismatched/orphan decided events, missing expired/requested/card_created events, chain integrity/coverage holes, severities, messages, totals, counts) true-ported to TypeScript sole authority sidecar/src/audit-reconcile.ts (IPC audit.reconcile, Space envelope guard with global_legacy bucket for the global nightly run, fail-closed no fallback, no zero-gap report fabricated when the core is down); Python src/workflow/audit_reconciliation.py judgement deleted, adapter only over src/dual_engine/audit_reconcile.py (store queries, event matching, chain verification execution, report file stay Python). Approval decision/validator form after packages/shared/src/validators/approval.ts and packages/db/src/schema/approvals.ts; JARVIS criteria preserved verbatim (300-case differential parity vs deleted Python, 0 mismatches).",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/audit-reconcile.ts) + Python adapter; approval decision/validator form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators/approval.ts",
+        "packages/db/src/schema/approvals.ts"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/workflow/audit_reconciliation.py"
+      ],
+      "wiring_status": "wired default on: nightly approval/audit reconciliation gap classification"
     }
   ],
   "note": "Per-module SBOM registration (source of truth for the ported-upstream components). Merged into the root CycloneDX SBOM docs/compliance/sbom-cyclonedx.json by scripts/generate_sbom.py (ported-components step reads this file); do not hand-edit the generated root inventory.",

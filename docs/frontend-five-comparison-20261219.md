@@ -1610,3 +1610,53 @@ bundle 343,696B（node_modules 借主树，提交前已摘）、sync
 未正式发布，enterprise/ee 未碰。待串行合并。
 剩余：深色待 Hughes 批准、English 待 i18n、Teach 录制钩子
 待真机、console 步1/3-6/8 治理串行（他片）。
+
+## 第十八批片A（fe18/buttons-20261219）防合并丢失全量核对+按钮真接
+
+防合并丢失全量核对（fe17 global15/16 宿主接线丢失、
+_draftRender 定义丢失教训）：adapter 顶层 389 键唯一无重复，
+宿主消费面四路交叉——岛动作串→宿主（settings p35e/f 90 kind
++toggle 类全在位）、岛 Bridge 方法→宿主、快照接口字段 270→
+宿主（computer status 后端供、profile/connect 岛内态）、宿主
+未定义裸调用（无定义丢失类）；ops 行逐行验渲染+handler：
+inbox/kb/ledger/skillRun/fleet/daily 等快照字段+opsLoad 加载
++opsAction handler+ops-balance 全在位，无新合并丢失。静态
+守卫 tests/test_fe18_buttons_space.py 钉住 ops 行接线单定义，
+防未来合并再丢。
+
+adapter 零外部调用 39 逐项复核（opsLedgerDrilldown 已被
+global17/18 接上、standalone 新增未用，净 39），真缺口 3 项
+真接（不新增一级入口、零新 CSS）：
+1. expiringEnterpriseDocuments：企业知识库行「看临期文档」钮，
+   adapter 补可选 space_id 带当前空间，后端成员门非成员中性
+   404，临期名单标题/到期日上屏（前 5 篇）。
+2. toolWhitelist：p35f 治理认领/工具名单行原只有授予/撤销，
+   补「查工具名单」只读真读（显式/默认策略明示，owner 门）。
+3. routinesSummary：例行行补「例行汇总」（总数/启用/自动
+   暂停/近24h失败，后端按空间过滤）。
+零调用 39→36。余 36 登记：重复通道 observe/takeover/
+releaseBot、desktopSessionControl/startDesktopSession/
+desktopScreenUrl/browserScreenUrl/desktopStatus、
+skillLibraryCatalog、skillBindings、backupList、create/
+getSupportTicket、searchBots/searchSessions、testConnection、
+defaultAvatarId、updateAccountSettings、listSubscriptionPresets、
+connectAvatarSSE/avatarSnapshot、usageByTask；无既有入口面
+checkMemberEmail（无邀请面）、listEnterpriseDocuments、
+identityPrincipals/identityPermissions、listMemoryDecisions、
+replaceHostAllowlist、dashboardAnalytics、readyCheck、
+evaluatePermission；内部助手/属性 standalone/apiBase/
+jarvisBotId/enc/needId。登记不造假：深色（Hughes 批准形态
+变更）、English（全量 i18n 立项）、Teach 录制钩子（真机）。
+
+| 计数 | 基线 67e229ef | 本批 | 说明 |
+|---|---|---|---|
+| 作者源 | 921,660B | 923,603B | 三真接宿主+岛钮 |
+| innerHTML/data-act（作者源） | 0/0 | 0/0 | 未增 |
+| addEventListener（作者源） | 1 | 1 | on 本体 |
+| !important（作者源） | 0 | 0 | 未增，零新 CSS |
+| 双入口 md5 | a8a9a2e0 | 18728bf7 | ui2-clean 与 ui2-workbench 相等 |
+
+验证：typecheck 干净、canonical build:islands 52 modules
+bundle 344,103B、sync 双入口 md5 相等；pytest 与双端实拍见
+JOURNAL-fe18-buttons。未动固定名/staging/releases/latest，
+未正式发布，enterprise/ee 未碰。待串行合并。

@@ -19,6 +19,7 @@ on:
       - "src/tasks/natural_schedule.py"
       - "src/tasks/reminder_time.py"
       - "src/ai/bot_patrol.py"
+      - "src/workflow/audit_reconciliation.py"
       - "packaging/dual-engine-manifest.json"
       - "packaging/stage_payload.py"
       - "packaging/toolchain.py"
@@ -75,6 +76,13 @@ on:
       - "src/integrations/rakazo/message_pages.py"
       - "src/integrations/paperclip/budget_policy.py"
       - "src/integrations/hermes/skill_draft.py"
+      - "src/automation/estop.py"
+      - "src/common/loopback.py"
+      - "src/computer/__init__.py"
+      - "src/computer/sandbox_policy.py"
+      - "src/gateway/health.py"
+      - "src/gateway/system_health.py"
+      - "src/tasks/routines.py"
   pull_request:
     paths:
       - "sidecar/**"
@@ -86,6 +94,7 @@ on:
       - "src/tasks/natural_schedule.py"
       - "src/tasks/reminder_time.py"
       - "src/ai/bot_patrol.py"
+      - "src/workflow/audit_reconciliation.py"
       - "packaging/dual-engine-manifest.json"
       - "packaging/stage_payload.py"
       - "packaging/toolchain.py"
@@ -142,6 +151,13 @@ on:
       - "src/integrations/rakazo/message_pages.py"
       - "src/integrations/paperclip/budget_policy.py"
       - "src/integrations/hermes/skill_draft.py"
+      - "src/automation/estop.py"
+      - "src/common/loopback.py"
+      - "src/computer/__init__.py"
+      - "src/computer/sandbox_policy.py"
+      - "src/gateway/health.py"
+      - "src/gateway/system_health.py"
+      - "src/tasks/routines.py"
   workflow_dispatch:
 
 permissions:
@@ -208,6 +224,7 @@ jobs:
             tests/test_dual_engine_natural_schedule.py \
             tests/test_dual_engine_reminder_time.py \
             tests/test_dual_engine_bot_patrol.py \
+            tests/test_dual_engine_audit_reconcile.py \
             tests/test_dual_engine_protocol_jsonschema_equivalence.py \
             tests/test_dual_engine_recovery.py \
             tests/test_dual_engine_routines_schedule.py \

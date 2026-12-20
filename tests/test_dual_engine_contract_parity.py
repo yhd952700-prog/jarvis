@@ -41,7 +41,7 @@ def test_method_set_single_source():
     assert _ts_methods() == py_methods
     dispatch_cases = set(re.findall(r'case "([a-z][a-z0-9_.]*)":', TS_SERVER))
     assert dispatch_cases == py_methods
-    assert len(py_methods) == 25  # +bot.patrol (fourteenth A)
+    assert len(py_methods) == 26  # +audit.reconcile (fifteenth A)
 
 
 def test_client_call_literals_subset_of_contract():
@@ -262,6 +262,20 @@ def test_contract_ci_covers_all_dual_engine_tests():
                     "src/integrations/rakazo/message_pages.py",
                     "src/integrations/paperclip/budget_policy.py",
                     "src/integrations/hermes/skill_draft.py"):
+        assert workflow.count(f'"{surface}"') == 2, surface
+    # Fifteenth C: enumerate every Python caller importing the
+    # dual-engine adapters from disk -- estop/loopback/computer/
+    # gateway-health/routines call sites were missing from the
+    # trigger surface while sibling callers were listed, and a
+    # new caller must fail here until CI triggers on it.
+    callers = sorted(
+        path.relative_to(ROOT).as_posix()
+        for path in (ROOT / "src").rglob("*.py")
+        if "src/dual_engine/" not in path.as_posix()
+        and "dual_engine" in path.read_text(
+            encoding="utf-8", errors="replace"))
+    assert callers, "no dual-engine Python callers found"
+    for surface in callers:
         assert workflow.count(f'"{surface}"') == 2, surface
     run_list = workflow.split("-m pytest", 1)[1]
     for name in ("test_installer_required_files.py",

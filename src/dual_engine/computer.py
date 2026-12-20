@@ -253,7 +253,13 @@ def default_supervisor() -> Any:
         if _default_supervisor is None:
             from src.dual_engine.supervisor import SidecarSupervisor
 
-            _default_supervisor = SidecarSupervisor()
+            # The default supervisor obeys the process-wide
+            # emergency stop inside its own call fence: if
+            # latching it at trigger time fails, in-flight and
+            # later default-path verdicts still fail closed
+            # instead of being delivered under the stop.
+            _default_supervisor = SidecarSupervisor(
+                global_estop_check=_global_estop_active)
         return _default_supervisor
 
 
@@ -435,9 +441,14 @@ def sidecar_health_check() -> dict[str, Any]:
     elif orphaned_pids:
         # A kill survivor lives beside the reported child: never
         # healthy, and the next stop/restart retries its kill.
+        # Wording matches reality: beside a running child the new
+        # process still serves decisions (claiming they are paused
+        # contradicted the live state); otherwise they are paused.
+        serving = ("新进程仍在正常提供判定，但须手动重启结束旧进程"
+                   if state == "running" else "相关判定已暂停")
         message = ("双引擎有旧进程未能结束（pid "
                    + "、".join(str(pid) for pid in orphaned_pids)
-                   + "），相关判定已暂停；到设置 → 系统健康点"
+                   + f"），{serving}；到设置 → 系统健康点"
                    "「重启双引擎」重试结束旧进程。")
     elif state == "running" and probe_failures:
         # Alive but not answering health probes: degraded, never
