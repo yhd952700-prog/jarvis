@@ -13,6 +13,7 @@
 // the bridge only offers same-Space employees as participants.
 import React, { useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
+import { EmptyState, LoadingSkeleton } from "./state-island";
 
 export interface RoomThread {
   id: string; title: string; participants: string[];
@@ -94,7 +95,7 @@ export function RoomIslandView({ snap, bridge }: { snap: RoomSnapshot; bridge: R
         {snap.error && <div className="err" role="alert">{snap.error}</div>}
         {snap.notice && <p className="st" role="status">{snap.notice}</p>}
         <div className="jc-room-msgs">
-          {cur.messages.length === 0 && <p className="st">暂无消息。</p>}
+          {cur.messages.length === 0 && <EmptyState className="st" text="暂无消息。" />}
           {cur.messages.map((m, i) =>
             m.kind === "event" ? (
               <p className="jc-room-event" key={i}>{m.content}</p>
@@ -143,10 +144,10 @@ export function RoomIslandView({ snap, bridge }: { snap: RoomSnapshot; bridge: R
         <button type="button" disabled={snap.busy} onClick={() => bridge.onRefresh()}>刷新</button>
         {snap.spaceLabel && <span className="st">{snap.spaceLabel} · 只同空间员工可参加</span>}
       </div>
-      {snap.loading && <p className="st">正在加载共享话题…</p>}
+      {snap.loading && <LoadingSkeleton label="正在加载共享话题…" rows={2} className="st" />}
       {snap.error && <div className="err" role="alert">{snap.error}</div>}
       {snap.notice && <p className="st" role="status">{snap.notice}</p>}
-      {!snap.loading && snap.threads.length === 0 && <p className="st">暂无共享话题。</p>}
+      {!snap.loading && snap.threads.length === 0 && <EmptyState className="st" text="暂无共享话题。" />}
       {snap.threads.map((t) => (
         <button type="button" className="team-row" key={t.id} onClick={() => bridge.onOpen(t.id)}>
           <span>

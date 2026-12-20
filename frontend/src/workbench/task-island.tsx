@@ -34,7 +34,9 @@
 // unavailable / not_started are shown as-is, never dressed up
 // as persisted/recovered. Live mode only; demo shows no card.
 import React, { useState } from "react";
+import { FormSelect } from "./form-island";
 import { createRoot, type Root } from "react-dom/client";
+import { EmptyState } from "./state-island";
 import { VirtualRows } from "./virtual-list";
 
 import {
@@ -146,12 +148,12 @@ function TaskFilterBar({ snap, bridge }: { snap: TaskSnapshot; bridge: TaskBridg
           {label}
         </button>
       ))}
-      <select aria-label="任务排序" value={snap.sort}
-        onChange={(e) => bridge.onFilter(snap.statusFilter, e.target.value)}>
+      <FormSelect aria-label="任务排序" value={snap.sort}
+        onValueChange={(v) => bridge.onFilter(snap.statusFilter, v)}>
         {SORTS.map(([value, label]) => (
           <option key={value} value={value}>{label}</option>
         ))}
-      </select>
+      </FormSelect>
     </div>
   );
 }
@@ -177,15 +179,15 @@ function TaskForm({ snap, bridge }: { snap: TaskSnapshot; bridge: TaskBridge }) 
   }
   return (
     <div className="work-form">
-      <select
+      <FormSelect
         aria-label="选择员工"
         value={selected}
-        onChange={(e) => setEmployeeId(e.target.value)}
-      >
+        onValueChange={(v) => setEmployeeId(v)}
+       searchable>
         {snap.employees.map((e) => (
           <option key={e.id} value={e.id}>{e.name}</option>
         ))}
-      </select>
+      </FormSelect>
       <input
         placeholder="派一个任务，例如：整理本周客户询盘"
         aria-label="任务内容"
@@ -254,15 +256,15 @@ function MarketSection({ snap, bridge }: { snap: TaskSnapshot; bridge: TaskBridg
           {market.openTasks.length ? (
             <>
               <div className="work-form">
-                <select
+                <FormSelect searchable
                   aria-label="认领员工"
                   value={selected}
-                  onChange={(e) => setEmployeeId(e.target.value)}
+                  onValueChange={(v) => setEmployeeId(v)}
                 >
                   {market.candidates.map((c) => (
                     <option key={c.id} value={c.id}>{c.name}</option>
                   ))}
-                </select>
+                </FormSelect>
                 <span className="sub">开放任务可认领给所选员工，或自动派工。</span>
               </div>
               {market.openTasks.map((t) => (
@@ -399,12 +401,12 @@ function TaskCard({
       {(REASSIGNABLE.includes(task.status) || targets.length > 0) && (
         <div className="dnd-card-acts">
           {REASSIGNABLE.includes(task.status) && snap.employees.length > 0 && (
-            <select
+            <FormSelect searchable
               aria-label={"改派任务「" + task.title + "」"}
               value=""
               disabled={pending}
-              onChange={(e) => {
-                if (e.target.value) onReassign(task, e.target.value);
+              onValueChange={(v) => {
+                if (v) onReassign(task, v);
               }}
             >
               <option value="">改派给…</option>
@@ -413,22 +415,22 @@ function TaskCard({
                 .map((e) => (
                   <option key={e.id} value={e.id}>{e.name}</option>
                 ))}
-            </select>
+            </FormSelect>
           )}
           {targets.length > 0 && (
-            <select
+            <FormSelect
               aria-label={"改任务「" + task.title + "」状态"}
               value=""
               disabled={pending}
-              onChange={(e) => {
-                if (e.target.value) onSetStatus(task, e.target.value);
+              onValueChange={(v) => {
+                if (v) onSetStatus(task, v);
               }}
             >
               <option value="">改状态…</option>
               {targets.map((st) => (
                 <option key={st} value={st}>{STATUS_LABEL[st]}</option>
               ))}
-            </select>
+            </FormSelect>
           )}
         </div>
       )}
@@ -669,10 +671,8 @@ function TaskList({ snap, bridge }: { snap: TaskSnapshot; bridge: TaskBridge }) 
       <>
       <TaskFilterBar snap={snap} bridge={bridge} />
       {!snap.tasks.length ? (
-        <div className="empty-state">
-          <h3>{snap.statusFilter ? "暂无此状态的任务" : "暂无任务"}</h3>
-          <p></p>
-        </div>
+        <EmptyState variant="page"
+          title={snap.statusFilter ? "暂无此状态的任务" : "暂无任务"} />
       ) : (
         <div className="card">
           <VirtualRows

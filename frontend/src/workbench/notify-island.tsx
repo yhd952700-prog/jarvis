@@ -14,6 +14,7 @@
 import React from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { BellIcon } from "./icons";
+import { EmptyState } from "./state-island";
 
 export interface NotifyItem {
   id: string; kindLabel: string; title: string; body: string;
@@ -122,15 +123,15 @@ export function NotifyPanelView({ snap, bridge }: { snap: NotifySnapshot; bridge
         <button type="button" aria-label="关闭通知中心" onClick={() => bridge.onClose()}>×</button>
       </div>
       {snap.items.length === 0
-        ? <div className="jc-nempty">暂无通知</div>
+        ? <EmptyState className="jc-nempty" text="暂无通知" />
         : snap.items.map((n) => (
           <div className={"jc-nitem" + (n.acked ? "" : " unread")} key={n.id}>
             <span className="kind">{n.kindLabel}</span><b>{n.title}</b>
             {n.body && <p>{n.body}</p>}
             <div className="tm">{n.timeLabel}</div>
             <div className="acts">
-              {!n.acked && <button type="button" onClick={() => bridge.onAck(n.id)}>已读</button>}
-              <button type="button" onClick={() => bridge.onDelete(n.id)}>删除</button>
+              {!n.acked && <button type="button" aria-label={"标为已读：" + n.title} onClick={() => bridge.onAck(n.id)}>已读</button>}
+              <button type="button" aria-label={"删除通知：" + n.title} onClick={() => bridge.onDelete(n.id)}>删除</button>
             </div>
           </div>
         ))}

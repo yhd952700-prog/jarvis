@@ -18,8 +18,10 @@
 // Team/personal scope switching is preserved; team list is already
 // Space-filtered by the bridge.
 import React, { useEffect, useState } from "react";
+import { FormSegmented } from "./form-island";
 import { TerminalView, type TerminalSnapshot } from "./terminal-island";
 import { createRoot, type Root } from "react-dom/client";
+import { EmptyState, LoadingSkeleton } from "./state-island";
 
 export interface ComputerStatus {
   botId: string; mode: string; kind: string; state: string;
@@ -92,16 +94,13 @@ export function ComputerIslandView({ snap, bridge }: { snap: ComputerSnapshot; b
   }, [canReset]);
   const e = snap.employee;
   const scopeTabs = (
-    <div className="comp-scope" role="tablist" aria-label="电脑区范围">
-      <button type="button" role="tab" aria-selected={snap.scope === "personal"}
-        className={snap.scope === "personal" ? "on" : ""}
-        onClick={() => bridge.onScope("personal")}>
-        {e ? e.name + " 的电脑" : "个人电脑"}
-      </button>
-      <button type="button" role="tab" aria-selected={snap.scope === "team"}
-        className={snap.scope === "team" ? "on" : ""}
-        onClick={() => bridge.onScope("team")}>团队电脑</button>
-    </div>
+    <FormSegmented className="comp-scope" aria-label="电脑区范围"
+      value={snap.scope}
+      options={[
+        { value: "personal", label: e ? e.name + " 的电脑" : "个人电脑" },
+        { value: "team", label: "团队电脑" },
+      ]}
+      onValueChange={(v) => bridge.onScope(v as "personal" | "team")} />
   );
   if (snap.scope === "team") {
     return (
@@ -114,10 +113,8 @@ export function ComputerIslandView({ snap, bridge }: { snap: ComputerSnapshot; b
         </div>
         {scopeTabs}
         {snap.team.length === 0 ? (
-          <div className="empty-state">
-            <h3>这个空间还没有成员</h3>
-            <p>创建员工后，这里显示全员的电脑状态。</p>
-          </div>
+          <EmptyState variant="page" title="这个空间还没有成员"
+            text="创建员工后，这里显示全员的电脑状态。" />
         ) : (
           <>
             {snap.team.map((x) => (
@@ -177,7 +174,7 @@ export function ComputerIslandView({ snap, bridge }: { snap: ComputerSnapshot; b
               <br />权限：{e.permProfile}<br />审批：{e.approval}</>}
           </div>
         ) : snap.loading && !cs ? (
-          <div className="st">正在读取电脑状态…</div>
+          <LoadingSkeleton label="正在读取电脑状态…" rows={2} className="st" />
         ) : (
           <>
             {snap.error && <div className="err" role="alert">{snap.error}</div>}
@@ -264,7 +261,7 @@ export function ComputerIslandView({ snap, bridge }: { snap: ComputerSnapshot; b
             )}
             <h4>活动{snap.activityState ? " · " + snap.activityState : ""}</h4>
             {snap.activityRows.length === 0 ? (
-              <div className="st">暂无真实活动事件。</div>
+              <EmptyState className="st" text="暂无真实活动事件。" />
             ) : snap.activityRows.slice(0, 8).map((r, i) => (
               <div className="bc-item" key={i}>
                 <b>{r.label}</b>

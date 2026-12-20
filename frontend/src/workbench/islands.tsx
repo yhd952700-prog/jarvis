@@ -14,6 +14,7 @@ import {
   wantsJumpToLatest,
   type TranscriptFollow,
 } from "./transcript-follow";
+import { EmptyState } from "./state-island";
 import { VirtualRows } from "./virtual-list";
 
 export interface IslandEmployee {
@@ -83,14 +84,13 @@ function Roster({ snap, bridge }: { snap: RosterSnapshot; bridge: Bridge }) {
           <button className="btn-p" onClick={() => bridge.onCreate()}>＋ 创建第一位员工</button>
         </div>
       );
-    if (snap.query) return <p className="roster-empty-note">没有找到这位员工</p>;
+    if (snap.query)
+      return <EmptyState className="roster-empty-note" text="没有找到这位员工" />;
     if (snap.spaceFilter)
       return (
-        <div className="empty-state roster-space-empty">
-          <h3>这个空间还没有成员</h3>
-          <p>员工都在其他空间，或还没入职这个空间。</p>
-          <button className="btn-p" onClick={() => bridge.onClearSpace()}>显示全部空间</button>
-        </div>
+        <EmptyState variant="page" className="roster-space-empty"
+          title="这个空间还没有成员" text="员工都在其他空间，或还没入职这个空间。"
+          actionLabel="显示全部空间" onAction={() => bridge.onClearSpace()} />
       );
   }
   const rows: RosterRow[] = [];

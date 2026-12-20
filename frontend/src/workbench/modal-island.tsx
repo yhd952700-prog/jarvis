@@ -10,10 +10,13 @@
 // no HTML-string channel. Secret form values live only in component
 // state and are cleared on submit/unmount, never persisted/logged.
 import React, { useEffect, useRef, useState } from "react";
+import { FormSelect } from "./form-island";
 import { createRoot } from "react-dom/client";
 import { flushSync } from "react-dom";
 import { OwnPick, type OwnPickSnapshot } from "./cards-island";
 import { SearchIcon } from "./icons";
+import { useFocusTrap, menuKeyDown, focusFirstMenuItem,
+  menuFocusRestore } from "./a11y";
 
 export interface VaultFieldSnap {
   key: string; label: string; required: boolean;
@@ -119,7 +122,7 @@ function DispatchModal({ snap, bridge }:
   return (<>
     <h3>派任务给 {snap.name}</h3>
     <label>任务内容
-      <textarea id="jcTaskText" rows={3} autoFocus value={text}
+      <textarea id="jcTaskText" rows={3} value={text}
         placeholder="说清要做什么、做到什么算完成"
         onChange={(e) => setText(e.target.value)} />
     </label>
@@ -142,7 +145,7 @@ function SpaceCreateModal({ snap, bridge }:
   return (<>
     <h3>建空间</h3>
     <label>空间名称
-      <input id="coName" autoFocus value={name} placeholder="例如：市场部"
+      <input id="coName" value={name} placeholder="例如：市场部"
         onChange={(e) => setName(e.target.value)} />
     </label>
     <label>哪些 Bot 在这个空间</label>
@@ -181,7 +184,7 @@ function DraftCreateModal({ snap, bridge }:
     <h3>创建员工草稿</h3>
     <p>{snap.leaderName} 拟的草稿，你确认后才真创建。汇报对象：{snap.leaderName}。</p>
     <label>员工名称
-      <input id="jcDraftName" autoFocus value={name} placeholder="给它起个名字"
+      <input id="jcDraftName" value={name} placeholder="给它起个名字"
         onChange={(e) => setName(e.target.value)} />
     </label>
     <label>一句话职责
@@ -195,25 +198,25 @@ function DraftCreateModal({ snap, bridge }:
       <p className="sub">空间负责人只能在本空间创建员工。</p>
     </>) : (
       <label>所属空间
-        <select id="jcDraftSpace" value={companyId}
-          onChange={(e) => setCompanyId(e.target.value)}>
+        <FormSelect id="jcDraftSpace" value={companyId}
+          onValueChange={(v) => setCompanyId(v)} searchable aria-label="所属空间">
           <option value="">暂不归属</option>
           {snap.spaces.map((c) => (
             <option key={c.id} value={c.id}>{c.name}</option>
           ))}
-        </select>
+        </FormSelect>
       </label>
     )}
     <label>吉祥物头像
-      <select id="jcDraftAvatar" value={avatarId}
-        onChange={(e) => setAvatarId(e.target.value)}>
+      <FormSelect id="jcDraftAvatar" value={avatarId}
+        onValueChange={(v) => setAvatarId(v)} searchable aria-label="吉祥物头像">
         {Array.from({ length: 14 }, (_, i) => {
           const n = String(i + 1).padStart(2, "0");
           return (
             <option key={n} value={"jarvis-family-" + n}>吉祥物 {n}</option>
           );
         })}
-      </select>
+      </FormSelect>
     </label>
     {err && <p className="jc-modal-err" role="alert">{err}</p>}
     <Foot bridge={bridge} confirmLabel="确认创建" busy={busy} onConfirm={go} />
@@ -326,16 +329,16 @@ function VaultFormModal({ snap, bridge }:
       ? "凭据只进后端加密存储，列表恒掩码。"
       : "演示模式不保存凭据明文，只留掩码条目在内存。"}</p>
     <label>名称 *
-      <input id="jcVaultLabel" autoFocus value={label} autoComplete="off"
+      <input id="jcVaultLabel" value={label} autoComplete="off"
         onChange={(e) => setLabel(e.target.value)} />
     </label>
     <label>类型
-      <select id="jcVaultType" value={type} disabled={snap.typeLocked}
-        onChange={(e) => changeType(e.target.value)}>
+      <FormSelect id="jcVaultType" value={type} disabled={snap.typeLocked}
+        onValueChange={(v) => changeType(v)} aria-label="条目类型">
         {snap.types.map((t) => (
           <option key={t.id} value={t.id}>{t.label}</option>
         ))}
-      </select>
+      </FormSelect>
     </label>
     <div id="jcVaultFields">
       {fields.map((f) => (
@@ -394,12 +397,12 @@ function VaultUseModal({ snap, bridge }:
     <h3>让员工使用</h3>
     <p>将生成保留边界审批，你批准后员工下次使用时一次性放行，明文不经浏览器。</p>
     <label>员工
-      <select id="jcVaultAgent" value={agentId}
-        onChange={(e) => setAgentId(e.target.value)}>
+      <FormSelect id="jcVaultAgent" value={agentId}
+        onValueChange={(v) => setAgentId(v)} searchable aria-label="归属员工">
         {snap.employees.map((e) => (
           <option key={e.id} value={e.id}>{e.name}</option>
         ))}
-      </select>
+      </FormSelect>
     </label>
     <label>用途
       <input id="jcVaultPurpose" value={purpose} autoComplete="off"
@@ -436,15 +439,29 @@ function LogModal({ snap, bridge }:
   </>);
 }
 
+const MODAL_LABEL: Record<ModalSnap["kind"], string> = {
+  confirm: "确认", dispatch: "派任务", "space-create": "创建空间",
+  "draft-create": "创建员工", "staged-confirm": "确认创建",
+  "staged-result": "创建结果", "vault-form": "保险库条目",
+  "vault-reveal": "查看保险库条目", "vault-use": "使用保险库条目",
+  log: "记录",
+};
 function ModalView({ snap, bridge }: { snap: ModalSnap; bridge: ModalBridge }) {
   // Close affordance is rendered by the island itself (sixth batch B:
   // the walkfix enhanceModal enhancer that injected .modal-close into
   // every modal is deleted; each modal island owns its close button).
-  return (<>
-    <button type="button" className="modal-close" aria-label="关闭"
-      onClick={() => bridge.onClose()}>×</button>
-    <ModalBody snap={snap} bridge={bridge} />
-  </>);
+  // Focus trap/restore: shared focus-trap core (a11y.tsx).
+  const ref = useRef<HTMLDivElement>(null);
+  useFocusTrap(ref, { initialFocus: "input, textarea, select" });
+  return (
+    <div ref={ref} role="dialog" aria-modal="true" tabIndex={-1}
+      aria-label={"title" in snap && snap.title
+        ? snap.title : MODAL_LABEL[snap.kind]}>
+      <button type="button" className="modal-close" aria-label="关闭"
+        onClick={() => bridge.onClose()}>×</button>
+      <ModalBody snap={snap} bridge={bridge} />
+    </div>
+  );
 }
 
 function ModalBody({ snap, bridge }: { snap: ModalSnap; bridge: ModalBridge }) {
@@ -481,9 +498,13 @@ export interface SpaceMenuSnap {
   items: { val: string; name: string; sub?: string; on?: boolean }[];
 }
 export function mountSpaceMenu(el: HTMLElement, snap: SpaceMenuSnap,
-  bridge: { onPick(val: string): void }) {
-  const root = createRoot(el);
-  flushSync(() => root.render(<>
+  bridge: { onPick(val: string): void; onClose?: () => void }) {
+  function View() {
+    const ref = useRef<HTMLDivElement>(null);
+    useEffect(() => { focusFirstMenuItem(ref.current); }, []);
+    return (
+      <div ref={ref} role="menu" aria-label="选择空间"
+        onKeyDown={(e) => menuKeyDown(e, bridge.onClose)}>
     {snap.items.map((it) => (
       <button key={it.val || "__all"} type="button" role="menuitem"
         data-space-val={it.val}
@@ -495,8 +516,13 @@ export function mountSpaceMenu(el: HTMLElement, snap: SpaceMenuSnap,
         {it.sub ? <small>{it.sub}</small> : null}
       </button>
     ))}
-  </>));
-  return () => root.unmount();
+      </div>
+    );
+  }
+  const restore = menuFocusRestore(el);
+  const root = createRoot(el);
+  flushSync(() => root.render(<View />));
+  return () => { root.unmount(); restore(); };
 }
 
 // Inline confirm dialog (replaces native confirm): focus lands on
@@ -513,8 +539,11 @@ export function mountInlineConfirm(el: HTMLElement,
       doneRef.current = true;
       bridge.onDone(v);
     }
+    const boxRef = useRef<HTMLDivElement>(null);
+    useFocusTrap(boxRef, {
+      initialFocus: snap.danger ? ".ic-cancel" : ".ic-ok",
+    });
     useEffect(() => {
-      (snap.danger ? cancelRef.current : okRef.current)?.focus();
       function onKey(e: KeyboardEvent) {
         if (e.key === "Escape") {
           e.preventDefault(); e.stopPropagation(); done(false);
@@ -528,13 +557,14 @@ export function mountInlineConfirm(el: HTMLElement,
       return () => document.removeEventListener("keydown", onKey, true);
     }, []);
     return (
-      <div className="modal ic-modal">
+      <div className="modal ic-modal" ref={boxRef} role="alertdialog"
+        aria-modal="true" aria-label={snap.msg} tabIndex={-1}>
         <p className="ic-msg">{snap.msg}</p>
         <div className="ic-acts">
-          <button type="button" className="btn-g" ref={cancelRef}
+          <button type="button" className="btn-g ic-cancel" ref={cancelRef}
             onClick={() => done(false)}>取消</button>
           <button type="button" ref={okRef}
-            className={"btn-p" + (snap.danger ? " ic-danger" : "")}
+            className={"btn-p ic-ok" + (snap.danger ? " ic-danger" : "")}
             onClick={() => done(true)}>确认</button>
         </div>
       </div>

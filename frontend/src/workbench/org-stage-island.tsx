@@ -35,6 +35,7 @@ import {
   buildOrgTree, chainOfCommand, layoutOrganization, routeReportingEdges,
   showJarvisRoot, ORG_GEOMETRY, type LayoutNode,
 } from "./org-layout";
+import { EmptyState, ErrorRetry } from "./state-island";
 
 /* ---------- navigation (menu four items) ---------- */
 export interface NavSnapshot { current: string }
@@ -162,12 +163,11 @@ function OrgStaticView({ snap, bridge }: { snap: OrgSnapshot; bridge: OrgBridge 
     <div className="next-steps" role="status">{snap.formationText}</div>
   ) : null;
   if (!snap.employees.length)
-    return (<>{root}
-      <div className="empty-state">
-        <p>创建第一位员工后，组织图自动生成。</p>
-        <button type="button" className="btn-p" onClick={() => bridge.onCreate()}>＋ 创建 Bot</button>
+    return (<>{root}{formation}
+      <EmptyState variant="page" text="创建第一位员工后，组织图自动生成。"
+        actionLabel="＋ 创建 Bot" onAction={() => bridge.onCreate()}>
         <div className="next-steps">下一步：<b>1</b> 创建第一位员工 → <b>2</b> 在高级设置里定汇报对象 → <b>3</b> 组织图自动生成。</div>
-      </div></>);
+      </EmptyState></>);
   const tree = buildOrgTree(snap.employees, snap.jarvisId);
   const layout = layoutOrganization(
     tree, { width: snap.availWidth, height: 720 }, ORG_GEOMETRY);
@@ -375,8 +375,8 @@ export function SpacePageView({ cards, bridge }:
           ))}
         </div>
       ) : (
-        <div className="empty-state"><h3>还没有空间</h3>
-          <p>点左上角空间菜单里的「＋ 建空间」创建第一个。</p></div>
+        <EmptyState variant="page" title="还没有空间"
+          text="点左上角空间菜单里的「＋ 建空间」创建第一个。" />
       )}
     </div>
   );
@@ -490,7 +490,8 @@ export function StageView({ snap, bridge }:
       <div className="ls-stage-h"><b>🏠 {snap.name}</b>{" "}
         <small>Bot 在工位活动，状态来自{snap.stageNote}；点 Bot 进它的独立聊天</small></div>
       {!snap.memberCount ? (
-        <div className="ls-empty">这个空间还没有 Bot。创建员工时选这个空间，吉祥物会自动出现在舞台上。</div>
+        <EmptyState className="ls-empty"
+          text="这个空间还没有 Bot。创建员工时选这个空间，吉祥物会自动出现在舞台上。" />
       ) : snap.zones.map((z) => (
         <div className="ls-zone" key={z.dept}>
           <span className="ls-zone-h">{z.dept}</span>
@@ -570,7 +571,7 @@ export function CompanyView({ snap, bridge }:
             </label>
           )) : <p style={muted}>还没有任务，在下面派第一个活。</p>}
           <div className="sp-row">
-            <input className="spTaskIn" placeholder="派个活，例如：调研竞品价格"
+            <input className="spTaskIn" aria-label="派个活" placeholder="派个活，例如：调研竞品价格"
               value={taskDraft} onChange={(e) => setTaskDraft(e.target.value)} />
             <button type="button" className="btn-p" onClick={addTask}>派活</button>
           </div>
@@ -594,7 +595,7 @@ export function CompanyView({ snap, bridge }:
           </div>
         )) : <p style={muted}>在空间里说话，成员 Bot 都看得见。</p>}
         <div className="sp-row">
-          <input className="spMsgIn" placeholder="在空间里说点什么…"
+          <input className="spMsgIn" aria-label="空间聊天输入" placeholder="在空间里说点什么…"
             value={msgDraft} onChange={(e) => setMsgDraft(e.target.value)}
             onKeyDown={(e) => {
               if (e.key === "Enter" && !e.nativeEvent.isComposing &&
@@ -680,19 +681,18 @@ export function VaultView({ snap, bridge }:
         onChange={(e) => { setQ(e.target.value); bridge.onSearch(e.target.value); }} />
     </div>
     {snap.err ? (
-      <div className="card" role="alert"><b>保险库暂时不可用</b><p>{snap.err}</p>
-        <button type="button" className="chip"
-          onClick={() => bridge.onAct("retry", "")}>重试</button></div>
+      <ErrorRetry variant="card" title="保险库暂时不可用" text={snap.err}
+        onRetry={() => bridge.onAct("retry", "")} />
     ) : null}
     {snap.corruptCount ? (
       <div className="card" role="alert"><b>{snap.corruptCount} 条记录损坏</b>
         <p>已隔离显示，不影响其他条目；原始数据未删除。</p></div>
     ) : null}
     {snap.live && snap.locked ? (
-      <div className="empty-state"><h3>保险库已锁定</h3><p>解锁后才能查看条目列表。</p></div>
+      <EmptyState variant="page" title="保险库已锁定" text="解锁后才能查看条目列表。" />
     ) : !snap.entries.length ? (
-      <div className="empty-state"><h3>还没有条目</h3>
-        <p>添加第一条登录信息、支付卡、联系信息或环境密钥。</p></div>
+      <EmptyState variant="page" title="还没有条目"
+        text="添加第一条登录信息、支付卡、联系信息或环境密钥。" />
     ) : (
       <div className="cards">
         {snap.entries.map((e) => (

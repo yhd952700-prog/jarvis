@@ -14,6 +14,7 @@ import React from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { useDrag } from "@use-gesture/react";
 import { BellIcon, GearIcon, GridIcon, SearchIcon } from "./icons";
+import { menuKeyDown } from "./a11y";
 
 export interface MobileSnapshot {
   spaceLabel: string;
@@ -113,6 +114,7 @@ export function MobileMenuView({ snap, bridge }: { snap: MobileSnapshot; bridge:
       <button type="button" className="ph-sheet-scrim" aria-label="关闭菜单"
         onClick={() => bridge.onMenuToggle()} />
       <div className="ph-sheet" role="menu" aria-label="工作台菜单"
+        onKeyDown={(e) => menuKeyDown(e, bridge.onMenuToggle)}
         style={{ transform: dy ? `translateY(${dy}px)` : undefined }}>
         <div className="ph-sheet-handle" aria-hidden="true" {...bind()} />
         <div className="mp-h">
@@ -122,6 +124,7 @@ export function MobileMenuView({ snap, bridge }: { snap: MobileSnapshot; bridge:
         <nav className="nav">
           {MENU.map(([view, label]) => (
             <button type="button" key={view} role="menuitem"
+              aria-current={snap.currentView === view ? "page" : undefined}
               className={snap.currentView === view ? "on" : ""}
               onClick={() => bridge.onMenuGo(view)}>{label}</button>
           ))}
