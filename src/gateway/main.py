@@ -3673,6 +3673,11 @@ def get_app() -> FastAPI:
     # 管理员面，唯一权威 src.ai.opportunity_radar，挂巡检链不造第二调度。
     from .radar_api import router as radar_router
     app.include_router(radar_router)
+    # 情景推演+决策孪生（V3-V10下一档D）：蒙特卡洛多方案对比 +
+    # 决策风格/关系图（同意门、可查可删），管理员面，唯一权威
+    # src.common.scenario_sim / src.ai.decision_twin。
+    from .simulation_api import router as simulation_router
+    app.include_router(simulation_router)
     _startup_mark("路由：health / observability 完成")
 
     # 系统自生成运行状态（Phase 4 status 线）：GET /v1/status，只读。
@@ -3681,6 +3686,8 @@ def get_app() -> FastAPI:
     from .status import status_router
 
     app.include_router(status_router)
+    from .be_suggest_c import router as be_suggest_c_router
+    app.include_router(be_suggest_c_router, dependencies=[Depends(_require_human)])
     _startup_mark("路由：status 完成")
 
     # 一键诊断包：版本/提交号/系统架构/安装方式/脱敏数据目录/健康与自检/日志尾部。

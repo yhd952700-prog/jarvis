@@ -1296,6 +1296,10 @@ async def upload_file(
         chunks.append(block)
     await file.close()
     content = b"".join(chunks)
+    from src.security.upload_scan import scan_bytes
+    _scan = scan_bytes(content, filename)
+    if not _scan.ok:
+        raise HTTPException(status_code=422, detail="upload scan failed: " + ",".join(_scan.findings))
     import hashlib
     content_sha256 = hashlib.sha256(content).hexdigest()
 

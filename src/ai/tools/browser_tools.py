@@ -213,7 +213,14 @@ class BrowserSession:
     def __init__(self, *, headless: bool = True,
                  cdp_endpoint: Optional[str] = None,
                  executable_path: Optional[str] = None,
-                 page_factory: Any = None) -> None:
+                 page_factory: Any = None,
+                 space_id: str = "", agent_id: str = "",
+                 profile_base: Any = None) -> None:
+        # 会话隔离（be-suggest-c）：每 Space 每员工独立 context
+        # （登录态 storage_state + 下载目录），不共用默认 context。
+        self._space_id = space_id
+        self._agent_id = agent_id
+        self._profile_base = profile_base
         # 唯一浏览器引擎（第四批分片C）：desktop 面 BrowserComputerBackend
         # 与 bot 工具共用本会话实现；cdp_endpoint 接管已运行 Chrome/Edge，
         # page_factory 仅测试注入。headed 真启动，缺完整 chromium 如实报错。
@@ -257,7 +264,21 @@ class BrowserSession:
                 if self._executable_path:
                     launch["executable_path"] = self._executable_path
                 self._browser = self._playwright.chromium.launch(**launch)
-                self._page = self._browser.new_page()
+                if self._profile_base is not None:
+                    from pathlib import Path as _Path
+                    from src.gateway.be_suggest_c import browser_profile_dirs
+                    dirs = browser_profile_dirs(
+                        _Path(self._profile_base), space_id=self._space_id,
+                        agent_id=self._agent_id)
+                    dirs["downloads"].mkdir(parents=True, exist_ok=True)
+                    state = dirs["storage_state"]
+                    context = self._browser.new_context(
+                        accept_downloads=True,
+                        downloads_path=str(dirs["downloads"]),
+                        storage_state=str(state) if state.exists() else None)
+                    self._page = context.new_page()
+                else:
+                    self._page = self._browser.new_page()
             self._page.route("**/*", _route_guard)
         except Exception as exc:
             self.close()
@@ -609,9 +630,12 @@ _bot_sessions: Dict[str, BotBrowserHandle] = {}
 _bot_sessions_lock = threading.Lock()
 
 
-def get_bot_session(bot_id: str) -> BotBrowserHandle:
-    """取（或懒建）某 Bot 的专属浏览器句柄（专属线程持有会话）。"""
-    key = str(bot_id or "").strip()
+def get_bot_session(bot_id: str, *, space_id: str = "") -> BotBrowserHandle:
+    """取（或懒建）某 Bot 的专属浏览器句柄；Space 不同会话不同。"""
+    from src.gateway.be_suggest_c import browser_isolation_key
+    key = browser_isolation_key(
+        space_id=space_id, agent_id=str(bot_id or "").strip()) \
+        if space_id else str(bot_id or "").strip()
     if not key:
         raise BrowserError("bot_id 不能为空")
     with _bot_sessions_lock:

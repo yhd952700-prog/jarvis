@@ -15,6 +15,8 @@ from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any, Dict, List, Optional, Tuple
 
+from src.common.link_header import LinkHeaderError, link_query_param
+
 from .base_adapter import (
     AuthType,
     BaseIntegrationAdapter,
@@ -1175,23 +1177,19 @@ class ShopifyAdapter(BaseIntegrationAdapter):
             )
 
     def _parse_link_header(self, link_header: str) -> Optional[str]:
-        """Parse Shopify's Link header to get next page_info."""
+        """Parse Shopify's Link header to get next page_info.
+
+        Link 头解析唯一权威 src.common.link_header（requests
+        parse_header_links）；旧手写 split(",")/rel 子串判定已删
+        （URL 含逗号/unquoted rel/多值 rel 全漏检）。坏头回既有
+        ``None`` 契约（无下一页），不猜测。
+        """
         if not link_header:
             return None
-
-        # Link header format: <url>; rel="next", <url>; rel="previous"
-        parts = link_header.split(",")
-        for part in parts:
-            if 'rel="next"' in part:
-                # Extract URL and find page_info param
-                url_part = part.strip().split(";")[0].strip().strip("<>")
-                if "page_info=" in url_part:
-                    from urllib.parse import urlparse, parse_qs
-                    parsed = urlparse(url_part)
-                    params = parse_qs(parsed.query)
-                    if "page_info" in params:
-                        return params["page_info"][0]
-        return None
+        try:
+            return link_query_param(link_header, "next", "page_info")
+        except LinkHeaderError:
+            return None
 
     def _make_request(self, method: str, path: str,
                       params: Optional[Dict[str, Any]],
