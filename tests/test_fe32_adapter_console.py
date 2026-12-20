@@ -1,7 +1,7 @@
-"""fe32: adapter guard synced to 377 keys (373 integration incl backend-five25 claim + global29 localWeights/workflowGraph*2 + evidence listEvidence, host-settings consumer); console step1/2/8
+"""fe32: adapter guard synced to 380 keys (373 integration incl backend-five25 claim + global29 localWeights/workflowGraph*2 + evidence listEvidence, host-settings consumer); console step1/2/8
 evidence; selfmod expansion scheme measured recommendation.
 
-Adapter: 377 keys unique, host (index author + external
+Adapter: 380 keys unique, host (index author + external
 host-settings.js) property set == key set, zero-call 0.
 Selfmod: frontend/src has no style files and only
 locales/en.json copy surface; ui2 author is single-file
@@ -75,9 +75,9 @@ def _keys() -> list[str]:
     return keys
 
 
-def test_adapter_377_zero_call_including_host_settings():
+def test_adapter_380_zero_call_including_host_settings():
     keys = _keys()
-    assert len(keys) == 377 and len(set(keys)) == 377
+    assert len(keys) == 380 and len(set(keys)) == 380
     author = (HTML[:HTML.index("/*__JARVIS_ISLANDS_START__*/")]
               + HTML[HTML.index("/*__JARVIS_ISLANDS_END__*/"):])
     host = author + (ROOT / "ui2-workbench" / "assets"

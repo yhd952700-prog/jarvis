@@ -135,8 +135,8 @@ def _top_level_bodies(segment: str) -> dict[str, tuple[str, str]]:
     defs = [(m.start(), m.group(1), m.group(2)) for m in re.finditer(
         r"(?m)(?:^  |\}\s{2,})(?:async\s+)?function\s+"
         r"([A-Za-z_$][\w$]*)\s*\(([^)]*)\)\s*\{", segment)]
-    assert len(defs) == 433, len(defs)  # global29 merge: 429 integration incl claim*2 +localWeights +workflowGraph*2
-    assert len({name for _, name, _ in defs}) == 433
+    assert len(defs) == 436, len(defs)  # global29 merge: 429 integration incl claim*2 +localWeights +workflowGraph*2
+    assert len({name for _, name, _ in defs}) == 436
     bodies: dict[str, tuple[str, str]] = {}
     for idx, (pos, name, params) in enumerate(defs):
         end = (defs[idx + 1][0] if idx + 1 < len(defs)
@@ -157,9 +157,9 @@ def test_value_keys_exactly_six_and_counts_held():
     keys, host = _keys_and_host(author)
     # fe32 sync: 370 keys + opsSelfHeal = 371 on integration;
     # global29 merge +localWeights (B) +workflowGraphDefinitions/
-    # workflowSaveGraphDefinition (C) = 377 merged real count (+listEvidence evidence-chain) (+2 backend-five25 claim keys on integration 57d9bc01).
+    # workflowSaveGraphDefinition (C) = 380 merged real count (+listEvidence +capability opsRss/inquiry/external) (+2 backend-five25 claim keys on integration 57d9bc01).
     # Host consumer surface includes external host-settings.js.
-    assert len(keys) == 377 and len(set(keys)) == 377
+    assert len(keys) == 380 and len(set(keys)) == 380
     host_settings = (ROOT / "ui2-workbench" / "assets"
                      / "host-settings.js").read_text(encoding="utf-8")
     host_all = host + host_settings
@@ -168,10 +168,10 @@ def test_value_keys_exactly_six_and_counts_held():
     assert props == set(keys)  # zero-call 0, no unexported access
     calls = set(re.findall(r"\bA\.([A-Za-z_$][\w$]*)\s*\(", host_all))
     calls |= set(re.findall(r"\bJarvisAdapter\.([A-Za-z_$][\w$]*)\s*\(", host_all))
-    assert calls <= set(keys) and len(calls) == 372
+    assert calls <= set(keys) and len(calls) == 375
     assert not re.findall(r"\b(?:A|JarvisAdapter)\[", host_all)
     _, exported = _exported_bodies()
-    assert len(exported) == 371  # 377 keys - 6 value keys
+    assert len(exported) == 374  # 380 keys - 6 value keys
     assert sorted(set(keys) - set(exported)) == [
         "apiRejected", "connected", "gatewayReconnect",
         "live", "modeReason", "sessionInfo"]
@@ -276,7 +276,7 @@ def test_duplicate_path_literal_census_registered():
     # A new duplicate literal or a count change must be registered
     # here with its differentiation, or the channel deleted.
     assert census == {
-        "/": 7, "/ack": 3, "/api/v2/agents/": 7,  # "/" +3 localWeights (global29B)
+        "/": 10, "/ack": 3, "/api/v2/agents/": 7,  # "/" +3 localWeights (global29B) +3 capability suffix joins
         "/api/v2/model-hub/global-default": 2,
         "/api/v2/model-hub/providers": 2,
         "/api/v2/model-hub/providers/": 7,
