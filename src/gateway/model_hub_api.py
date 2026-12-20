@@ -543,9 +543,15 @@ def get_provider(provider_id: str,
 
 
 @router.patch("/api/v2/model-hub/providers/{provider_id}")
-def patch_provider(provider_id: str, body: ProviderPatch, context: AccountContext = Depends(require_account_principal)) -> Dict[str, Any]:
+def patch_provider(provider_id: str, body: ProviderPatch, space_id: Optional[str] = Query(default=None, max_length=200), context: AccountContext = Depends(require_account_principal)) -> Dict[str, Any]:
     require_owner_admin(context)
+    require_existing_space(space_id)
     svc = get_service()
+    # 写面 Space 门控前置：跨 Space 中性 404，字段/status/凭证零落库。
+    try:
+        svc.get_provider(provider_id, space_id=space_id)
+    except ModelHubError as exc:
+        raise _err(exc)
     data = {k: v for k, v in body.model_dump().items() if v is not None}
     api_key = data.pop("api_key", None)
     status = data.pop("status", None)
@@ -568,9 +574,10 @@ def patch_provider(provider_id: str, body: ProviderPatch, context: AccountContex
     try:
         was_connected = svc.get_provider(provider_id)["status"] == "connected"
         if data:
-            svc.update_provider(provider_id, data)
+            svc.update_provider(provider_id, data, space_id=space_id)
         if api_key or ownership_fields:
-            accounts = svc.list_accounts(provider_id)
+            # Space 作用域内只动可见账号，绝不覆盖其他 Space 账号凭证。
+            accounts = svc.list_accounts(provider_id, space_id=space_id)
             if api_key:
                 svc.set_credential(accounts[0]["account_id"], api_key,
                                    **ownership_fields)
@@ -589,12 +596,13 @@ def patch_provider(provider_id: str, body: ProviderPatch, context: AccountContex
 
 
 @router.delete("/api/v2/model-hub/providers/{provider_id}")
-def delete_provider(provider_id: str, context: AccountContext = Depends(require_account_principal)) -> Dict[str, Any]:
+def delete_provider(provider_id: str, space_id: Optional[str] = Query(default=None, max_length=200), context: AccountContext = Depends(require_account_principal)) -> Dict[str, Any]:
     require_owner_admin(context)
+    require_existing_space(space_id)
     svc = get_service()
     bound = _provider_bound_agents(svc, provider_id)
     try:
-        result = svc.delete_provider(provider_id)
+        result = svc.delete_provider(provider_id, space_id=space_id)
     except ModelHubError as exc:
         raise _err(exc)
     _apply_provider_connection(bound, False)
@@ -715,19 +723,23 @@ def discover(provider_id: str, persist: bool = True, space_id: Optional[str] = Q
 
 
 @router.get("/api/v2/model-hub/providers/{provider_id}/models")
-def list_provider_models(provider_id: str, context: AccountContext = Depends(require_account_principal)) -> Dict[str, Any]:
+def list_provider_models(provider_id: str, space_id: Optional[str] = Query(default=None, max_length=200), context: AccountContext = Depends(require_account_principal)) -> Dict[str, Any]:
     require_owner_admin(context)
-    return {"models": get_service().list_models(provider_id=provider_id)}
+    require_existing_space(space_id)
+    return {"models": get_service().list_models(
+        provider_id=provider_id, space_id=space_id)}
 
 
 @router.post("/api/v2/model-hub/providers/{provider_id}/models", status_code=201)
-def create_model(provider_id: str, body: ModelCreate, context: AccountContext = Depends(require_account_principal), idempotency_key: Optional[str] = Header(None, alias="Idempotency-Key")) -> Dict[str, Any]:
+def create_model(provider_id: str, body: ModelCreate, space_id: Optional[str] = Query(default=None, max_length=200), context: AccountContext = Depends(require_account_principal), idempotency_key: Optional[str] = Header(None, alias="Idempotency-Key")) -> Dict[str, Any]:
     """建模型（Idempotency-Key 同键同体只建一个，回放原模型）。"""
     require_owner_admin(context)
+    require_existing_space(space_id)
 
     def _do():
         try:
-            return get_service().create_model(provider_id, **body.model_dump())
+            return get_service().create_model(
+                provider_id, space_id=space_id, **body.model_dump())
         except ModelHubError as exc:
             raise _err(exc)
     return idempotent_response(
@@ -737,29 +749,33 @@ def create_model(provider_id: str, body: ModelCreate, context: AccountContext = 
 
 
 @router.patch("/api/v2/model-hub/models/{model_pk}")
-def patch_model(model_pk: str, body: ModelPatch, context: AccountContext = Depends(require_account_principal)) -> Dict[str, Any]:
+def patch_model(model_pk: str, body: ModelPatch, space_id: Optional[str] = Query(default=None, max_length=200), context: AccountContext = Depends(require_account_principal)) -> Dict[str, Any]:
     require_owner_admin(context)
+    require_existing_space(space_id)
     data = {k: v for k, v in body.model_dump().items() if v is not None}
     try:
-        return get_service().update_model(model_pk, data)
+        return get_service().update_model(model_pk, data, space_id=space_id)
     except ModelHubError as exc:
         raise _err(exc)
 
 
 @router.delete("/api/v2/model-hub/models/{model_pk}")
-def delete_model(model_pk: str, context: AccountContext = Depends(require_account_principal)) -> Dict[str, Any]:
+def delete_model(model_pk: str, space_id: Optional[str] = Query(default=None, max_length=200), context: AccountContext = Depends(require_account_principal)) -> Dict[str, Any]:
     require_owner_admin(context)
+    require_existing_space(space_id)
     try:
-        return get_service().delete_model(model_pk)
+        return get_service().delete_model(model_pk, space_id=space_id)
     except ModelHubError as exc:
         raise _err(exc)
 
 
 @router.get("/api/v2/model-hub/models")
 def list_models(capability: Optional[str] = None,
-                q: Optional[str] = None, context: AccountContext = Depends(require_account_principal)) -> Dict[str, Any]:
+                q: Optional[str] = None, space_id: Optional[str] = Query(default=None, max_length=200), context: AccountContext = Depends(require_account_principal)) -> Dict[str, Any]:
     require_owner_admin(context)
-    return {"models": get_service().list_models(capability=capability, q=q)}
+    require_existing_space(space_id)
+    return {"models": get_service().list_models(
+        capability=capability, q=q, space_id=space_id)}
 
 
 @router.get("/api/v2/model-hub/global-default")
@@ -769,13 +785,14 @@ def get_global_default(context: AccountContext = Depends(require_account_princip
 
 
 @router.put("/api/v2/model-hub/global-default")
-def put_global_default(body: GlobalDefaultPut, context: AccountContext = Depends(require_account_principal)) -> Dict[str, Any]:
+def put_global_default(body: GlobalDefaultPut, space_id: Optional[str] = Query(default=None, max_length=200), context: AccountContext = Depends(require_account_principal)) -> Dict[str, Any]:
     require_owner_admin(context)
+    require_existing_space(space_id)
     fallback = (body.fallback_model_pk
                 if "fallback_model_pk" in body.model_fields_set else ...)
     try:
         return get_service().set_global_default(
-            body.model_pk, fallback_model_pk=fallback)
+            body.model_pk, fallback_model_pk=fallback, space_id=space_id)
     except ModelHubError as exc:
         raise _err(exc)
 
@@ -828,7 +845,8 @@ def put_binding(agent_id: str, body: BindingPut,
                 context: AccountContext = Depends(require_account_principal)) -> Dict[str, Any]:
     require_agent_admin(context, agent_id, space_id)
     try:
-        return get_service().set_binding(agent_id, **body.model_dump())
+        return get_service().set_binding(
+            agent_id, space_id=space_id, **body.model_dump())
     except ModelHubError as exc:
         raise _err(exc)
 
