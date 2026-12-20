@@ -209,9 +209,22 @@ def test_pipeline_status_has_no_cost_block_when_local(monkeypatch):
 # ----------------------------------------------------------------------
 def _gateway_client():
     import src.gateway.voice as gateway_voice
+    from src.gateway.account_context import (
+        AccountContext,
+        require_account_principal,
+    )
+    from src.kernels.identity import _accounts
 
     app = FastAPI()
     app.include_router(gateway_voice.router)
+    # speak/status 现带 AccountContext（Space 后加层服务端验 membership，
+    # 生产由 _require_human 同 bearer 挂载）；裸路由测试注入根上下文。
+    node = _accounts.AccountNode(
+        principal="jarvis", parent_id=None, depth=0, root_id="jarvis"
+    )
+    app.dependency_overrides[require_account_principal] = lambda: AccountContext(
+        principal="jarvis", node=node, subtree=("jarvis",)
+    )
     return TestClient(app)
 
 

@@ -78,11 +78,27 @@ def voice_speak(
         speed_value = float(speed)
     except (TypeError, ValueError):
         return _fail("failed", f"语速须是数字，收到 {speed!r}。")
+    # Space 只认服务端上下文（runtime 绑定的 contextvar，kernel_tools
+    # 同先例）；调用方自报 space_id 不作数，防冒充他 Space 归属。
+    # 判定 observed 恒账户总额，归属只影响拆分记账、不影响拦截。
+    try:
+        from src.kernels.memory import current_memory_space_id
+
+        space_id = str(current_memory_space_id() or "").strip()
+    except Exception:  # noqa: BLE001 - 无上下文即未绑
+        space_id = ""
+    if space_id == "global":
+        space_id = ""
     try:
         # provider 抽象：local 时空音色回落到本机默认声音（与旧行为一致），
         # openai 时空音色回落到云端配置的默认音色；成本上限在 provider 内
         # 调用前检查，超限抛 TtsBudgetExceededError（不发请求、不花钱）。
-        result = get_tts_provider().synthesize(text, voice or "", speed_value)
+        if space_id:
+            result = get_tts_provider().synthesize(
+                text, voice or "", speed_value, space_id=space_id
+            )
+        else:
+            result = get_tts_provider().synthesize(text, voice or "", speed_value)
     except TtsBudgetExceededError as exc:
         return _fail("budget_exceeded", str(exc))
     except Exception as exc:  # noqa: BLE001 - 诚实失败，不编结果
@@ -120,5 +136,6 @@ def voice_speak(
             # 本次预估成本（USD；本机引擎为 0.0，云端按字符计价）：调用
             # 方不用再猜这句花了多少钱。
             "estimated_cost_usd": result.estimated_cost_usd,
+            "space_id": space_id,
         }
     )

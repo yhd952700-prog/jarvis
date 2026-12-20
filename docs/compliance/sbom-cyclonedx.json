@@ -3929,7 +3929,7 @@
         },
         {
           "name": "liuhao:wiring-status",
-          "value": "wired default on: single budget evaluation engine for soft/employee/cost/cap surfaces"
+          "value": "wired default on: single budget evaluation engine for soft/employee/cost/cap/voice-TTS surfaces"
         },
         {
           "name": "liuhao:license-file",

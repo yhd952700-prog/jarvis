@@ -29,6 +29,21 @@ provider：
 调用前拒绝、不发请求、不花钱）；成功后把本次预估成本记进台账
 （``<数据目录>/voice/cloud_tts_spend.json``，按 UTC 日/月汇总）。
 本机引擎不花钱，成本恒为 0.0，不走台账。
+
+预算判定唯一引擎（core-fusion 第四批 A，语义收编入 integration）：
+日/月上限的阈值判定只来自 TS 核心 ``sidecar/src/budget-policy.ts``
+（IPC ``budget.policy``），经 Python adapter
+``budget_policy.evaluate_usd_budget`` 调用（billed_micro_usd 保
+sub-cent 精度）；本模块旧自研比较（已花 + 预估 > 上限）已删除，
+只剩价目/台账/上限配置与适配，绝不复活第二判定/双写。TS 核心
+不可用时 fail-closed 抛错，绝不回落本地判定、绝不伪造 ok。用户
+自设上限的硬执行（调用前拒绝、不发请求）仍归本模块调用方，与
+员工上限/a2a cap 同口径；软预算面 ``blocks_work`` 恒 False 不受
+影响。未知模型未定价：按最高已知字符价保守估算（绝不按 0），
+同时以 unpriced_event_count 进引擎产软警告，不单独硬拦。Space
+层：台账 per-Space 拆分 + 账户总额权威，observed 恒为总额防跨
+Space 漏拦；gateway speak/status 的 space_id 服务端验 membership，
+Bot voice_speak 只认服务端 contextvar。
 """
 from __future__ import annotations
 
@@ -151,6 +166,7 @@ class TtsBudgetExceededError(RuntimeError):
         daily_cap_usd: float,
         monthly_spent_usd: float,
         monthly_cap_usd: float,
+        evaluations: Optional[Dict[str, Any]] = None,
     ) -> None:
         self.estimated_cost_usd = estimated_cost_usd
         self.chars = chars
@@ -159,6 +175,8 @@ class TtsBudgetExceededError(RuntimeError):
         self.daily_cap_usd = daily_cap_usd
         self.monthly_spent_usd = monthly_spent_usd
         self.monthly_cap_usd = monthly_cap_usd
+        #: 引擎判定视图（daily/monthly evaluation_view），拒绝理由可溯源。
+        self.evaluations = evaluations or {}
         super().__init__(
             "云端语音合成已超成本上限，本次未调用、未花钱："
             f"本次预估 ${estimated_cost_usd:.4f}（{chars} 字，{model}）；"
@@ -224,21 +242,54 @@ def _tts_spend_path():
     return data_dir() / "voice" / "cloud_tts_spend.json"
 
 
+def _normalize_space_id(space_id: str = "") -> str:
+    """Space 归一：空/``global`` 都是未绑（不是 id），其余原样去空白。"""
+    space = str(space_id or "").strip()
+    return "" if space == "global" else space
+
+
 def _load_tts_spend() -> Dict[str, Any]:
-    """读台账：文件缺失/损坏都按空账处理（不阻断语音），损坏记一条日志。"""
+    """读台账：文件缺失/损坏都按空账处理（不阻断语音），损坏记一条日志。
+
+    格式：``days``/``months`` 账户总额（判定权威，旧格式即此）+
+    ``spaces`` per-Space 拆分 ``{space_id: {days, months}}``（后加层，
+    旧台账无此键按空拆分读、总额全归未绑）。拆分损坏条目丢弃，
+    绝不因此调低总额（防漏拦）。"""
     path = _tts_spend_path()
+    empty = {"days": {}, "months": {}, "spaces": {}}
     try:
         loaded = json.loads(path.read_text(encoding="utf-8"))
     except FileNotFoundError:
-        return {"days": {}, "months": {}}
+        return empty
     except Exception as exc:  # noqa: BLE001 - 台账损坏不许拖垮语音
         logger.warning("云端 TTS 台账读失败，按空账处理：%s（%s）", path, exc)
-        return {"days": {}, "months": {}}
+        return empty
     if not isinstance(loaded, dict):
-        return {"days": {}, "months": {}}
+        return empty
     days = loaded.get("days") if isinstance(loaded.get("days"), dict) else {}
     months = loaded.get("months") if isinstance(loaded.get("months"), dict) else {}
-    return {"days": days, "months": months}
+    spaces: Dict[str, Any] = {}
+    raw_spaces = loaded.get("spaces")
+    if isinstance(raw_spaces, dict):
+        for raw_id, entry in raw_spaces.items():
+            space = _normalize_space_id(str(raw_id))
+            if not space or not isinstance(entry, dict):
+                continue
+            spaces[space] = {
+                "days": entry.get("days") if isinstance(entry.get("days"), dict) else {},
+                "months": (
+                    entry.get("months") if isinstance(entry.get("months"), dict) else {}
+                ),
+            }
+    return {"days": days, "months": months, "spaces": spaces}
+
+
+def _space_spend(ledger: Dict[str, Any], space: str, day_key: str, month_key: str):
+    entry = ledger.get("spaces", {}).get(space) or {}
+    return (
+        round(float((entry.get("days") or {}).get(day_key) or 0.0), 6),
+        round(float((entry.get("months") or {}).get(month_key) or 0.0), 6),
+    )
 
 
 def _save_tts_spend(ledger: Dict[str, Any]) -> None:
@@ -258,35 +309,163 @@ def _today_month_keys(now: Optional[datetime] = None) -> tuple:
     return moment.strftime("%Y-%m-%d"), moment.strftime("%Y-%m")
 
 
-def tts_cloud_budget_status(now: Optional[datetime] = None) -> Dict[str, Any]:
-    """云端 TTS 成本现状：上限 / 今日已花 / 本月已花 / 各剩多少。"""
+def _tts_budget_evaluations(
+    *,
+    daily_observed_usd: float,
+    monthly_observed_usd: float,
+    daily_cap_usd: float,
+    monthly_cap_usd: float,
+    unpriced_event_count: int,
+    space_id: str = "",
+    now: Optional[datetime] = None,
+):
+    """日/月两窗判定委托唯一引擎（旧自研阈值比较已删）。
+
+    窗口聚合归台账（UTC 日/月键）；引擎 monthly 用
+    calendar_month_utc 与台账月键一致，daily 无上游 calendar-day
+    形状，用 lifetime 只判阈值（ai/budget 同先例，不谎报窗口界）。
+    上限是用户自设花费上限：hard_stop 语义判定、硬执行归调用方。
+    Space 后加层：评估绑 scope（space 给定即 scope=space，"global"
+    不是 id 归一为未绑）；observed 恒为账户总额而非 Space 切片，
+    任一 Space 都不能靠过滤自身切片越过账户上限（防漏拦）。
+    """
+    from src.integrations.paperclip.budget_policy import (
+        BudgetScopeType,
+        BudgetWindowKind,
+        evaluate_usd_budget,
+        evaluation_view,
+    )
+
+    space = _normalize_space_id(space_id)
+    scope_type = BudgetScopeType.SPACE if space else BudgetScopeType.AGENT
+    scope_id = space or "voice:cloud-tts"
+    daily = evaluate_usd_budget(
+        limit_usd=daily_cap_usd,
+        observed_usd=daily_observed_usd,
+        scope_type=scope_type,
+        scope_id=scope_id,
+        space_id=space,
+        window_kind=BudgetWindowKind.LIFETIME,
+        hard_stop_enabled=True,
+        unpriced_event_count=unpriced_event_count,
+        now=now,
+    )
+    monthly = evaluate_usd_budget(
+        limit_usd=monthly_cap_usd,
+        observed_usd=monthly_observed_usd,
+        scope_type=scope_type,
+        scope_id=scope_id,
+        space_id=space,
+        window_kind=BudgetWindowKind.CALENDAR_MONTH_UTC,
+        hard_stop_enabled=True,
+        unpriced_event_count=unpriced_event_count,
+        now=now,
+    )
+    views = {"daily": evaluation_view(daily), "monthly": evaluation_view(monthly)}
+    return space, daily, monthly, views
+
+
+def tts_cloud_budget_status(
+    now: Optional[datetime] = None, space_id: str = ""
+) -> Dict[str, Any]:
+    """云端 TTS 成本现状：上限 / 今日已花 / 本月已花 / 各剩多少。
+
+    判定与剩余只来自唯一引擎 evaluation；未知模型未定价时
+    price_basis=fallback-highest-known、unpriced=True、
+    cost_complete=False，引擎产软警告（绝不按 0 判 ok）。
+    ``blocks_work`` 恒 False：本面只报账，硬拒绝只发生在
+    check_tts_budget 的用户自设上限执行点。Space 拆分：带 space_id
+    只露自身切片（``space_spent_*``），不露他 Space；未绑（账户
+    视图）露全拆分 ``spend_by_space_*`` + ``unbound_spent_*``，
+    拆分 + 未绑 = 账户总额。判定 observed 恒总额（防漏拦）。
+    """
     ledger = _load_tts_spend()
     day_key, month_key = _today_month_keys(now)
     daily_cap = tts_daily_cap_usd()
     monthly_cap = tts_monthly_cap_usd()
     spent_today = round(float(ledger["days"].get(day_key) or 0.0), 6)
     spent_month = round(float(ledger["months"].get(month_key) or 0.0), 6)
+    space_norm = _normalize_space_id(space_id)
+    by_space_today = {
+        sid: _space_spend(ledger, sid, day_key, month_key)[0]
+        for sid in sorted(ledger.get("spaces", {}))
+    }
+    by_space_month = {
+        sid: _space_spend(ledger, sid, day_key, month_key)[1]
+        for sid in sorted(ledger.get("spaces", {}))
+    }
+    # 只报当窗有花费的 Space；未绑 = 总额 - 拆分和（旧台账全归未绑）。
+    by_space_today = {k: v for k, v in by_space_today.items() if v}
+    by_space_month = {k: v for k, v in by_space_month.items() if v}
+    unbound_today = round(spent_today - sum(by_space_today.values()), 6)
+    unbound_month = round(spent_month - sum(by_space_month.values()), 6)
+    own_today, own_month = (
+        _space_spend(ledger, space_norm, day_key, month_key)
+        if space_norm
+        else (0.0, 0.0)
+    )
     model = _cloud_config()["tts_model"]
+    priced = model in TTS_CHAR_PRICES_USD_PER_MILLION
     rate = TTS_CHAR_PRICES_USD_PER_MILLION.get(model, TTS_FALLBACK_PRICE_USD_PER_MILLION)
-    return {
+    space, daily, monthly, views = _tts_budget_evaluations(
+        daily_observed_usd=spent_today,
+        monthly_observed_usd=spent_month,
+        daily_cap_usd=daily_cap,
+        monthly_cap_usd=monthly_cap,
+        unpriced_event_count=0 if priced else 1,
+        space_id=space_id,
+        now=now,
+    )
+    result = {
         "model": model,
         "price_per_million_usd": rate,
+        "price_basis": "openai-listed" if priced else "fallback-highest-known",
+        "unpriced": not priced,
+        "cost_complete": priced,
+        "blocks_work": False,
+        "space_id": space,
         "daily_cap_usd": daily_cap,
         "monthly_cap_usd": monthly_cap,
         "spent_today_usd": spent_today,
         "spent_this_month_usd": spent_month,
-        "remaining_today_usd": round(max(0.0, daily_cap - spent_today), 6),
-        "remaining_this_month_usd": round(max(0.0, monthly_cap - spent_month), 6),
+        "remaining_today_usd": round(max(0, daily.remaining_amount) / 1_000_000, 6),
+        "remaining_this_month_usd": round(max(0, monthly.remaining_amount) / 1_000_000, 6),
+        "evaluations": views,
         "ledger_path": str(_tts_spend_path()),
     }
+    if space:
+        result["space_spent_today_usd"] = own_today
+        result["space_spent_this_month_usd"] = own_month
+    else:
+        result["spend_by_space_today_usd"] = by_space_today
+        result["spend_by_space_this_month_usd"] = by_space_month
+        result["unbound_spent_today_usd"] = unbound_today
+        result["unbound_spent_this_month_usd"] = unbound_month
+    return result
 
 
-def check_tts_budget(estimated_cost_usd: float, chars: int, model: str) -> None:
-    """调用前预算检查：任一上限超了就抛 TtsBudgetExceededError（不发请求）。"""
-    status = tts_cloud_budget_status()
-    if status["spent_today_usd"] + estimated_cost_usd > status["daily_cap_usd"] or (
-        status["spent_this_month_usd"] + estimated_cost_usd > status["monthly_cap_usd"]
-    ):
+def check_tts_budget(
+    estimated_cost_usd: float, chars: int, model: str, space_id: str = ""
+) -> None:
+    """调用前预算检查：任一上限超了就抛 TtsBudgetExceededError（不发请求）。
+
+    判定只来自唯一引擎：observed = 已花 + 本次预估，引擎
+    remaining_amount < 0 即超限（恰达上限 remaining=0 放行，与旧
+    语义等价；sub-cent 由 billed_micro_usd 保精度）。未定价模型
+    以 unpriced_event_count 进引擎产软警告，不单独硬拦——保守
+    回落估算仍参与 observed 守上限（绝不按 0）。
+    """
+    status = tts_cloud_budget_status(space_id=space_id)
+    priced = (model or "").strip() in TTS_CHAR_PRICES_USD_PER_MILLION
+    _space, daily, monthly, views = _tts_budget_evaluations(
+        daily_observed_usd=status["spent_today_usd"] + estimated_cost_usd,
+        monthly_observed_usd=status["spent_this_month_usd"] + estimated_cost_usd,
+        daily_cap_usd=status["daily_cap_usd"],
+        monthly_cap_usd=status["monthly_cap_usd"],
+        unpriced_event_count=0 if priced else 1,
+        space_id=space_id,
+    )
+    if daily.remaining_amount < 0 or monthly.remaining_amount < 0:
         raise TtsBudgetExceededError(
             estimated_cost_usd=estimated_cost_usd,
             chars=chars,
@@ -295,17 +474,34 @@ def check_tts_budget(estimated_cost_usd: float, chars: int, model: str) -> None:
             daily_cap_usd=status["daily_cap_usd"],
             monthly_spent_usd=status["spent_this_month_usd"],
             monthly_cap_usd=status["monthly_cap_usd"],
+            evaluations=views,
         )
 
 
-def record_tts_spend(cost_usd: float, now: Optional[datetime] = None) -> None:
-    """成功调用后记账：本次预估成本累进当日/当月（UTC）。失败调用不记账。"""
+def record_tts_spend(
+    cost_usd: float, now: Optional[datetime] = None, space_id: str = ""
+) -> None:
+    """成功调用后记账：累进当日/当月账户总额（UTC）+ Space 切片。
+
+    总额与切片同写、总额权威；未绑（空/global）只写总额，拆分时
+    以未绑余数呈现。失败调用不记账。"""
     if cost_usd <= 0:
         return
     ledger = _load_tts_spend()
     day_key, month_key = _today_month_keys(now)
     ledger["days"][day_key] = round(float(ledger["days"].get(day_key) or 0.0) + cost_usd, 6)
     ledger["months"][month_key] = round(float(ledger["months"].get(month_key) or 0.0) + cost_usd, 6)
+    space = _normalize_space_id(space_id)
+    if space:
+        entry = ledger.setdefault("spaces", {}).setdefault(
+            space, {"days": {}, "months": {}}
+        )
+        entry["days"][day_key] = round(
+            float(entry["days"].get(day_key) or 0.0) + cost_usd, 6
+        )
+        entry["months"][month_key] = round(
+            float(entry["months"].get(month_key) or 0.0) + cost_usd, 6
+        )
     _save_tts_spend(ledger)
 
 
@@ -345,7 +541,10 @@ class OpenAiSttProvider:
 class LocalTtsProvider:
     name = "local"
 
-    def synthesize(self, text: str, voice: str = "", speed: float = 1.0) -> SynthResult:
+    def synthesize(
+        self, text: str, voice: str = "", speed: float = 1.0, space_id: str = ""
+    ) -> SynthResult:
+        # 本机不花钱，space_id 只为与云端同签名（无记账）。
         # 空音色 = 用默认音色（V1 闭环修正：会话状态机等调用方不带音色时，
         # 此前会把空串直传引擎、被以「没有这个中文声音」拒绝，播报段断链）。
         # 本机不花钱：estimated_cost_usd 恒为 0.0，只填计费字符数供对账。
@@ -370,13 +569,18 @@ _CLOUD_TTS_VOICES = {
 class OpenAiTtsProvider:
     name = "openai"
 
-    def synthesize(self, text: str, voice: str = "", speed: float = 1.0) -> SynthResult:
+    def synthesize(
+        self, text: str, voice: str = "", speed: float = 1.0, space_id: str = ""
+    ) -> SynthResult:
         config = _require_cloud_config()
         # 成本上限（调用前）：先算本次预估成本，超日/月上限即显性拒绝，
         # 不发请求、不花钱；拒绝理由里带上限与已花数，不只说“超了”。
         chars = len((text or "").strip())
         estimate = estimate_tts_cost_usd(config["tts_model"], chars)
-        check_tts_budget(estimate["estimated_cost_usd"], chars, estimate["model"])
+        check_tts_budget(
+            estimate["estimated_cost_usd"], chars, estimate["model"],
+            space_id=space_id,
+        )
         requested = (voice or "").strip()
         chosen_voice = requested if requested in _CLOUD_TTS_VOICES else config["tts_voice"]
         response = _cloud_post(
@@ -393,7 +597,7 @@ class OpenAiTtsProvider:
         if not response.content:
             raise RuntimeError("云端语音合成返回了空音频")
         # 成功才记账：本次预估成本累进当日/当月台账（失败调用不记账）。
-        record_tts_spend(estimate["estimated_cost_usd"])
+        record_tts_spend(estimate["estimated_cost_usd"], space_id=space_id)
         return SynthResult(
             wav_bytes=response.content,
             sample_rate=24000,
@@ -429,7 +633,7 @@ def extract_wake_command(text: str) -> Optional[str]:
     return command.lstrip("，,。！!？?：:、 ")
 
 
-def voice_pipeline_status() -> Dict[str, Any]:
+def voice_pipeline_status(space_id: str = "") -> Dict[str, Any]:
     """语音全链路状态（设置页/聊天共用口径）：引擎、当前 provider、唤醒。"""
     stt = stt_status()
     tts = tts_status()
@@ -456,7 +660,7 @@ def voice_pipeline_status() -> Dict[str, Any]:
             "install_hint": "" if config["base_url"] and config["api_key"] else _CLOUD_HINT,
             # 成本上限现状（日/月上限 + 今日/本月已花 + 各剩多少）：状态里
             # 就报账，不用调一次才知道花了多少。
-            "cost": tts_cloud_budget_status(),
+            "cost": tts_cloud_budget_status(space_id=space_id),
         }
     try:
         from .session import session_status
