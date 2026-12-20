@@ -70,6 +70,7 @@ import { dispatchVendorPreset } from "./vendor-preset.ts";
 import { dispatchSeriesForecast } from "./series-forecast.ts";
 import { dispatchDescriptiveStats } from "./descriptive-stats.ts";
 import { dispatchArtifactReport } from "./artifact-report.ts";
+import { dispatchRateJudgement } from "./rate-judgement.ts";
 import { dispatchRuntime } from "./runtime/runtime-contract.ts";
 
 interface BootConfig {
@@ -373,7 +374,8 @@ async function dispatch(
     case "vendor.preset":
     case "forecast.series":
     case "stats.descriptive":
-    case "artifacts.report": {
+    case "artifacts.report":
+    case "rate.judgement": {
       // Space layer (final): signed envelope space must match params space.
       if (!envelopeSpaceId || envelopeSpaceId !== params.space_id) {
         throw new RpcError("CONTRACT_INVALID", "space mismatch", 403);
@@ -529,6 +531,12 @@ async function dispatch(
                                           method: params.op as string,
                                           params: params.payload as Record<string, unknown>,
                                         })
+                                      : method === "rate.judgement"
+                                        ? dispatchRateJudgement({
+                                            space_id: params.space_id as string,
+                                            method: params.op as string,
+                                            params: params.payload as Record<string, unknown>,
+                                          })
               : dispatchSecurity({
                   space_id: params.space_id as string,
                   method: params.op as string,

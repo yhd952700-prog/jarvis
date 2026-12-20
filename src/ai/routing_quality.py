@@ -6,7 +6,7 @@
 为代价还不自知。
 
 本模块补闭环，判定不自研：成功率判定唯一权威 =
-src/common/rate_judgement.judge_rate（numpy Beta 后验）。轻档
+src/common/rate_judgement.judge_rate（TS 双引擎核心 Beta 后验判定）。轻档
 成功率可信跌破质量线（verdict=regressed 对 0.8 基线）时，
 light_allowed() 返回 False，聊天分级自动停降级回默认模型；
 样本不足/判不准时不阻断（不拿噪声关功能），状态如实展示。

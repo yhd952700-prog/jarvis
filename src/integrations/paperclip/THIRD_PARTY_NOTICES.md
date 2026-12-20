@@ -335,4 +335,22 @@ SOFTWARE.
   unavailable fails closed (report call raises, no usage summary
   or suggestion list fabricated); suggestions never delete
   anything.
+
+## Dual-engine twenty-seventh batch A: rate judgement core (2026-12-19)
+- sidecar/src/rate-judgement.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE). IPC rate.judgement with Space
+  envelope guard (global_legacy bucket, payload
+  space_id/rate_space_id cross-space claim refused); JARVIS
+  success-rate rules preserved verbatim (3808-case differential
+  parity vs deleted Python, 0 mismatches).
+- src/common/rate_judgement.py: Python judgement deleted, now
+  adapter over src/dual_engine/rate_judgement.py; count sources
+  (evolution benchmarks, skill approval counts, team task
+  projections, routing-quality ledger) stay Python; only the two
+  counts and the baseline number cross IPC, never user content
+  or a credential; core unavailable fails closed (judgement call
+  raises, no verdict fabricated).
 - LICENSE.txt unchanged verbatim copy.
