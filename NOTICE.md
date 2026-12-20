@@ -131,6 +131,20 @@ routes through the existing approval gate. Licence full text:
 `docs/compliance/licenses/Xterm-MIT.txt`; SBOM/registry entries in
 `docs/compliance/sbom-cyclonedx.json`, `docs/compliance/THIRD-PARTY-NOTICES.txt`
 and `oss-registry.yaml`.
+
+TanStack Virtual (MIT License, Copyright (c) 2021-present Tanner Linsley)
+and Anser (MIT License, Copyright (c) 2012-26 Ionică Bizău):
+`@tanstack/react-virtual` 3.15.4 (+ `@tanstack/virtual-core` 3.22.2) and
+`anser` 2.4.0 (npm dependencies of `frontend/`) build the lazy log viewer
+chunk `ui2-clean/assets/log-viewer.js` (synced to `ui2-workbench/assets/`),
+dynamic-imported same-origin from /ui2 only when a log face opens
+(settings audit log / task execution log modal). Virtual scrolling and
+ANSI SGR parsing are the mature cores; lines are sanitized structured
+snapshots rendered as text nodes. Licence full texts:
+`docs/compliance/licenses/TanStackVirtual-MIT.txt`,
+`docs/compliance/licenses/Anser-MIT.txt`; SBOM/registry entries in
+`docs/compliance/sbom-cyclonedx.json`,
+`docs/compliance/THIRD-PARTY-NOTICES.txt` and `oss-registry.yaml`.
 `frontend/src/workbench/files-island.tsx` adapts the artifact-card presentation
 of Paperclip artifacts (commit 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77, MIT
 License, Copyright (c) 2025 Paperclip AI) and the preview-pane shape of
@@ -206,6 +220,30 @@ for Jarvis-to-Jarvis federation (`src/federation/`); Agent Card and
 SendMessage types come from the SDK, no hand-written protocol schema.
 Transitive: google-api-core/proto-plus (Apache-2.0), json-rpc (MIT),
 culsans/aiologic (ISC).
+Data table + calendar timeline (2026-12-19, fe-suggest-b): the sole
+workbench data table (`frontend/src/workbench/data-table.tsx`, shared by
+task / usage / audit) is built on TanStack Table
+`@tanstack/react-table` 8.21.3 (npm dependency, MIT License, Copyright
+(c) 2016 Tanner Linsley); the calendar timeline
+(`frontend/src/workbench/calendar-island.tsx`) is built on FullCalendar
+`@fullcalendar/react` / `@fullcalendar/daygrid` / `@fullcalendar/list`
+/ `@fullcalendar/core` 6.1.15 (npm dependencies, MIT License, Copyright
+(c) 2021 Adam Shaw). Both are bundled into the islands build; no other
+table or calendar implementation is used.
+Rich text (react-markdown 10.1.0 MIT, remark-gfm 4.0.1 MIT,
+lowlight 3.3.0 MIT, hast-util-to-jsx-runtime 2.3.7 MIT,
+highlight.js 11.11.2 BSD-3-Clause; npm dependencies):
+`frontend/src/workbench/rich-text.tsx` is the sole Markdown
+rendering authority for chat / kind-card / task-review surfaces,
+built as the lazy chunk `ui2-clean/assets/rich-text.js`
+(614,237 bytes, gzip 158,809) and dynamic-imported same-origin
+only when a rich surface first mounts; raw HTML is never rendered
+(no rehype-raw; raw tags escaped as text), links/images/sources pass a fail-closed
+http/https/mailto gate. License texts:
+docs/compliance/licenses/{ReactMarkdown,RemarkGfm,Lowlight,
+HastUtilToJsxRuntime}-MIT.txt and HighlightJs-BSD-3-Clause.txt.
+Transitive unified/micromark/mdast/hast packages are MIT and are
+recorded in frontend/package-lock.json.
 
 downshift (MIT License, Copyright (c) 2017 PayPal):
 `frontend/src/workbench/command-palette-island.tsx` uses downshift

@@ -21,6 +21,9 @@ import React, { useEffect, useRef, useState } from "react";
 import { FormSelect, FormSwitch } from "./form-island";
 import { OwnPick, type OwnPickSnapshot } from "./cards-island";
 import { renderInto } from "./islands";
+import { DataTable } from "./data-table";
+import { auditLogLines, loadLogViewer, type AuditLineSnap }
+  from "./log-lines";
 import { EmptyState, ErrorRetry, LoadingSkeleton } from "./state-island";
 
 export interface P35CardSnap { busy: string; kind: string; text: string }
@@ -77,6 +80,8 @@ export interface SettingsSnapshot {
     backup: string; backups: { id: string; label: string }[];
     devices: string; revokes: { id: string; name: string }[];
     audit: string; auditState: string; auditTag: string;
+    auditRows: { id: string; action: string; category: string; at: string }[];
+    auditLines: AuditLineSnap[];
   } | null;
   legacy: {
     live: boolean; loaded: boolean; loading: boolean; total: number;
@@ -172,10 +177,47 @@ function SetRow({ label, sub, children }: {
   );
 }
 
+// Audit log viewer panel: mounts the sole log viewer chunk
+// (@tanstack/react-virtual + anser, lazy ES module) over the
+// sanitized audit lines from the host snapshot (same opsAudit
+// single-channel data as the counts row; no actor/target/detail
+// raw strings). Load failure is shown honestly as plain lines.
+function AuditLogPanel({ rows }: { rows: AuditLineSnap[] }) {
+  const hostRef = useRef<HTMLDivElement | null>(null);
+  const [loadErr, setLoadErr] = useState("");
+  const lines = auditLogLines(rows);
+  const linesKey = lines.length + ":" +
+    (lines.length ? lines[0].plain + "|" + lines[lines.length - 1].plain : "");
+  useEffect(() => {
+    let unmount: (() => void) | null = null;
+    let alive = true;
+    loadLogViewer()
+      .then((mod) => {
+        if (alive && hostRef.current) {
+          unmount = mod.mount(hostRef.current,
+            { lines, emptyText: "暂无审计记录。", height: 320 });
+        }
+      })
+      .catch(() => { if (alive) setLoadErr("日志组件加载失败"); });
+    return () => { alive = false; if (unmount) unmount(); };
+    // Re-mount when the snapshot lines actually change (refresh).
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [linesKey]);
+  if (loadErr) return (<>
+    <p className="bc-note">{loadErr}，以下为同一后端记录的纯文本行。</p>
+    {lines.length
+      ? <pre style={{ whiteSpace: "pre-wrap", fontSize: 12.5 }}>
+          {lines.map((l) => l.plain).join("\n")}</pre>
+      : <p className="bc-note">暂无审计记录。</p>}
+  </>);
+  return <div ref={hostRef} />;
+}
+
 function OpsRows({ snap, bridge }: { snap: SettingsSnapshot; bridge: SettingsBridge }) {
   const o = snap.ops;
   const daysRef = useRef<HTMLInputElement>(null);
   const capRef = useRef<HTMLInputElement>(null);
+  const [auditLogOpen, setAuditLogOpen] = useState(false);
   if (!snap.live || !o)
     return <Line t="关于" d="JARVIS 2.0 · 演示状态：单文件预览未连接后端，健康 / 备份 / 审计 / 设备连接后显示真实状态"><Tag t="演示" /></Line>;
   const btn = (act: string, txt: string, id = "", dis = false) => (
@@ -332,8 +374,23 @@ function OpsRows({ snap, bridge }: { snap: SettingsSnapshot; bridge: SettingsBri
         </Line>
       ))}
       <Line t="审计记录" d={o.audit} state={o.auditState}>
-        <Tag t={o.auditTag} />{btn("refresh", "刷新")}
+        <Tag t={o.auditTag} />
+        <button className="set-btn" aria-expanded={auditLogOpen}
+          onClick={() => setAuditLogOpen(!auditLogOpen)}>
+          {auditLogOpen ? "收起日志" : "查看日志"}</button>
+        {btn("refresh", "刷新")}
       </Line>
+      {(o.auditRows || []).length > 0 && (
+        <DataTable ariaLabel="审计记录表" data={o.auditRows}
+          getRowId={(r) => r.id} filterPlaceholder="筛选审计动作…"
+          pageSize={5}
+          columns={[
+            { accessorKey: "at", header: "时间" },
+            { accessorKey: "category", header: "类别" },
+            { accessorKey: "action", header: "动作" },
+          ]} />
+      )}
+      {auditLogOpen && <AuditLogPanel rows={o.auditLines || []} />}
       <Line t="诊断包" d="导出日志与版本信息，自动剔除密钥">{btn("diag", "导出诊断包")}</Line>
       {o.err && <Line t="提示" d={o.err} />}
     </>

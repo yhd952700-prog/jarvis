@@ -22,8 +22,7 @@ VersionInfo 后填写，不随包清单自动变化；第 7 节五家上游移�
   Tcl/Tk、Tix、MSVC、expat、zlib、libmpdec、Unicode、bzip2、liblzma、adodbapi、
   iconv、libxml2、libxslt 等）。本节按随包文件/DLL 逐项列示；审计脚本按逻辑
   组件归并计数，两者条目一一对应。
-- 前端 bundle 依赖：15 个（react 19.2.8、react-dom 19.2.8、scheduler 0.27.0、workbox-core/expiration/precaching/routing/strategies 7.4.1，均 MIT，Workbox 进入 ui2-workbench/sw.js；文件预览懒加载 chunk 依赖 pdfjs-dist 6.5.438 Apache-2.0、read-excel-file 9.3.30 / papaparse 5.7.2 及传递依赖 fflate/saxen/unzipper-esm/worker-f 均 MIT，进入 ui2-workbench/assets/file-preview.js 按需加载，不进首屏）。
-- 前端 bundle 依赖：12 个（react 19.2.8、react-dom 19.2.8、scheduler 0.27.0、workbox-core/expiration/precaching/routing/strategies 7.4.1、monaco-editor 0.58.0、@xterm/xterm 6.0.0、@xterm/addon-fit 0.11.0、@xyflow/react 12.12.1，均 MIT；Workbox 进入 ui2-workbench/sw.js，Monaco/xterm/React Flow 为 ui2-workbench/assets/ 懒加载 chunk，打开对应面才加载，不进首屏）。
+- 前端 bundle 依赖：32 个（react 19.2.8、react-dom 19.2.8、scheduler 0.27.0、workbox-core/expiration/precaching/routing/strategies 7.4.1、monaco-editor 0.58.0、@xterm/xterm 6.0.0、@xterm/addon-fit 0.11.0、@xyflow/react 12.12.1、@tanstack/react-virtual 3.15.4、@tanstack/virtual-core 3.22.2、anser 2.4.0、react-markdown 10.1.0、remark-gfm 4.0.1、lowlight 3.3.0、hast-util-to-jsx-runtime 2.3.7、highlight.js 11.11.2、@tanstack/react-table 8.21.3、@fullcalendar/core/daygrid/list/react 6.1.15；文件预览懒加载 chunk 依赖 pdfjs-dist 6.5.438 Apache-2.0、read-excel-file 9.3.30 / papaparse 5.7.2 及传递依赖 fflate/saxen/unzipper-esm/worker-f 均 MIT，进入 ui2-workbench/assets/file-preview.js 按需加载；除 highlight.js 为 BSD-3-Clause 外均 MIT；Workbox 进入 ui2-workbench/sw.js，Monaco/xterm/React Flow/日志查看器/富文本为 ui2-workbench/assets/ 懒加载 chunk，打开对应面才加载，不进首屏）。
 - 限制性许可证筛查：顶层（Python 发行包）0 个；嵌入层（runtime/ 与 licenses/ 覆盖的二进制/子包）2 个 LGPL-2.1（adodbapi、iconv）。二者均已附 LGPL-2.1 全文，并给出源码与可重链接方案（见第 3.1 节）；构建脚本在顶层检出 AGPL/GPL/LGPL/SSPL/Elastic-2.0/BSL/OpenRAIL/CC-BY-NC 时直接中止。
 - 许可证文本随包情况：MIT/BSD/Apache 等包的全文在
   runtime/Lib/site-packages/*.dist-info/licenses/ 内；运行时二进制、静态链接
@@ -222,17 +221,30 @@ VersionInfo 后填写，不随包清单自动变化；第 7 节五家上游移�
 | 6 | workbox-precaching | 7.4.1 | MIT（同上） | licenses/Workbox-MIT.txt | https://github.com/GoogleChrome/workbox |
 | 7 | workbox-routing | 7.4.1 | MIT（同上） | licenses/Workbox-MIT.txt | https://github.com/GoogleChrome/workbox |
 | 8 | workbox-strategies | 7.4.1 | MIT（同上） | licenses/Workbox-MIT.txt | https://github.com/GoogleChrome/workbox |
-| 9 | pdfjs-dist | 6.5.438 | Apache-2.0（PDF 预览渲染（懒加载 chunk file-preview.js + worker 资产）） | licenses/Pdfjs-Apache-2.0.txt | https://github.com/mozilla/pdf.js |
-| 10 | read-excel-file | 9.3.30 | MIT（.xlsx 表格预览解析（懒加载 chunk）） | licenses/ReadExcelFile-MIT.txt | https://gitlab.com/catamphetamine/read-excel-file |
-| 11 | papaparse | 5.7.2 | MIT（.csv 表格预览解析（懒加载 chunk）） | licenses/PapaParse-MIT.txt | https://github.com/mholt/PapaParse |
-| 12 | fflate | 0.8.4 | MIT（read-excel-file 传递依赖（解压）） | licenses/Fflate-MIT.txt | https://github.com/101arrowz/fflate |
-| 13 | saxen | 12.1.0 | MIT（read-excel-file 传递依赖（XML 解析）） | licenses/Saxen-MIT.txt | https://github.com/NiklasPor/saxen |
-| 14 | unzipper-esm | 0.13.3 | MIT（read-excel-file 传递依赖（解压）） | licenses/UnzipperEsm-MIT.txt | https://github.com/ZJONSSON/node-unzipper |
-| 15 | worker-f | 0.1.26 | MIT（read-excel-file 传递依赖） | licenses/WorkerF-MIT.txt | https://gitlab.com/catamphetamine/worker-f |
+| 26 | pdfjs-dist | 6.5.438 | Apache-2.0（PDF 预览渲染（懒加载 chunk file-preview.js + worker 资产）） | licenses/Pdfjs-Apache-2.0.txt | https://github.com/mozilla/pdf.js |
+| 27 | read-excel-file | 9.3.30 | MIT（.xlsx 表格预览解析（懒加载 chunk）） | licenses/ReadExcelFile-MIT.txt | https://gitlab.com/catamphetamine/read-excel-file |
+| 28 | papaparse | 5.7.2 | MIT（.csv 表格预览解析（懒加载 chunk）） | licenses/PapaParse-MIT.txt | https://github.com/mholt/PapaParse |
+| 29 | fflate | 0.8.4 | MIT（read-excel-file 传递依赖（解压）） | licenses/Fflate-MIT.txt | https://github.com/101arrowz/fflate |
+| 30 | saxen | 12.1.0 | MIT（read-excel-file 传递依赖（XML 解析）） | licenses/Saxen-MIT.txt | https://github.com/NiklasPor/saxen |
+| 31 | unzipper-esm | 0.13.3 | MIT（read-excel-file 传递依赖（解压）） | licenses/UnzipperEsm-MIT.txt | https://github.com/ZJONSSON/node-unzipper |
+| 32 | worker-f | 0.1.26 | MIT（read-excel-file 传递依赖） | licenses/WorkerF-MIT.txt | https://gitlab.com/catamphetamine/worker-f |
 | 9 | monaco-editor | 0.58.0 | MIT（Copyright (c) 2016 - present Microsoft Corporation） | licenses/Monaco-MIT.txt | https://github.com/microsoft/monaco-editor |
 | 10 | @xterm/xterm | 6.0.0 | MIT（Copyright (c) 2017-2019 The xterm.js authors 等） | licenses/Xterm-MIT.txt | https://github.com/xtermjs/xterm.js |
 | 11 | @xterm/addon-fit | 0.11.0 | MIT（同上） | licenses/Xterm-MIT.txt | https://github.com/xtermjs/xterm.js/tree/master/addons/addon-fit |
 | 12 | @xyflow/react | 12.12.1 | MIT（xyflow） | licenses/ReactFlow-MIT.txt | https://github.com/xyflow/xyflow |
+| 13 | @tanstack/react-virtual | 3.15.4 | MIT（Copyright (c) 2021-present Tanner Linsley） | licenses/TanStackVirtual-MIT.txt | https://github.com/TanStack/virtual |
+| 14 | @tanstack/virtual-core | 3.22.2 | MIT（同上） | licenses/TanStackVirtual-MIT.txt | https://github.com/TanStack/virtual |
+| 15 | anser | 2.4.0 | MIT（Copyright (c) 2012-26 Ionică Bizău） | licenses/Anser-MIT.txt | https://github.com/IonicaBizau/anser |
+| 16 | react-markdown | 10.1.0 | MIT | licenses/ReactMarkdown-MIT.txt | https://github.com/remarkjs/react-markdown |
+| 17 | remark-gfm | 4.0.1 | MIT | licenses/RemarkGfm-MIT.txt | https://github.com/remarkjs/remark-gfm |
+| 18 | lowlight | 3.3.0 | MIT | licenses/Lowlight-MIT.txt | https://github.com/wooorm/lowlight |
+| 19 | hast-util-to-jsx-runtime | 2.3.7 | MIT | licenses/HastUtilToJsxRuntime-MIT.txt | https://github.com/syntax-tree/hast-util-to-jsx-runtime |
+| 20 | highlight.js | 11.11.2 | BSD-3-Clause | licenses/HighlightJs-BSD-3-Clause.txt | https://github.com/highlightjs/highlight.js |
+| 21 | @tanstack/react-table | 8.21.3 | MIT | licenses/TanStackTable-MIT.txt | https://github.com/TanStack/table |
+| 22 | @fullcalendar/core | 6.1.15 | MIT | licenses/FullCalendar-MIT.txt | https://github.com/fullcalendar/fullcalendar |
+| 23 | @fullcalendar/daygrid | 6.1.15 | MIT | licenses/FullCalendar-MIT.txt | https://github.com/fullcalendar/fullcalendar |
+| 24 | @fullcalendar/list | 6.1.15 | MIT | licenses/FullCalendar-MIT.txt | https://github.com/fullcalendar/fullcalendar |
+| 25 | @fullcalendar/react | 6.1.15 | MIT | licenses/FullCalendar-MIT.txt | https://github.com/fullcalendar/fullcalendar |
 
 devDependencies（vite、vitest、typescript 等）不进入浏览器产物，不在本清单；Workbox 虽声明为 devDependencies，其代码进入 ui2-workbench/sw.js 产物，故列入上表。
 console/ 内的图标与 CSS 为自有资源，未检出第三方字体或 @font-face。
@@ -288,6 +300,11 @@ console/ 内的图标与 CSS 为自有资源，未检出第三方字体或 @font
 - licenses/React-MIT.txt            React / ReactDOM / Scheduler MIT
 - licenses/Workbox-MIT.txt          Workbox MIT（Copyright 2018 Google LLC）
 - licenses/Monaco-MIT.txt           Monaco Editor MIT（Microsoft）
+- licenses/ReactMarkdown-MIT.txt    react-markdown MIT
+- licenses/RemarkGfm-MIT.txt        remark-gfm MIT
+- licenses/Lowlight-MIT.txt         lowlight MIT
+- licenses/HastUtilToJsxRuntime-MIT.txt hast-util-to-jsx-runtime MIT
+- licenses/HighlightJs-BSD-3-Clause.txt highlight.js BSD-3-Clause
 - licenses/pywin32-BSD-3-Clause.txt pywin32 随包 BSD-3-Clause 文本
 - licenses/expat-MIT.txt            libexpat（pyexpat.pyd）MIT
 - licenses/zlib-License.txt         zlib（CPython 与 lxml 内置）Zlib
@@ -693,6 +710,21 @@ JARVIS 双引擎随安装包分发 Node sidecar（无状态执行运行时，Pyt
   与仓内能力地图文本进 IPC、用户内容与凭证不进；global_legacy
   桶），Python 判定已删、核心不可用 fail-closed 扫描抛错不编造
   缺口记录。许可证文本：src/integrations/paperclip/LICENSE.txt。
+- Paperclip dual-engine vendor preset — MIT License，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，判定形态移植于
+  sidecar/src/vendor-preset.ts（上游
+  packages/shared/src/validators/*，目录级 packages/shared
+  package.json license=MIT、根 LICENSE MIT，无上游根 NOTICE，
+  无 enterprise/ee 路径）；厂商预设判定（预设永不带 api_key
+  只判键名存在性、https base_url 与内置本地 Ollama 例外、
+  支持 provider 名、两表 id 不重复、兼容预设键集、model 名
+  与方舟例外、运行时注册计划与拒绝文案）自 Python
+  ai/vendor_presets.py 移入本核（Python 适配
+  src/dual_engine/vendor_preset.py，预设表/overlay 文件读写/
+  网关端点留 Python，预设 id/label/base_url/model 公开元数据
+  进 IPC、api_key 值永不进；global_legacy 桶），Python 判定
+  已删、核心不可用 fail-closed 校验上抛、注册拒绝不落盘不
+  编造问题清单。许可证文本：src/integrations/paperclip/LICENSE.txt。
 - Agno dual-engine review debate — Apache License 2.0，commit
   913d32f069ad1f7762e12e010662a1cb4a6b2aa8，判定形态移植于
   sidecar/src/review-debate.ts（上游

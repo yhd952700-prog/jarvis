@@ -453,3 +453,60 @@ def test_rollback_strict_roots_wired_and_ci_triggered():
     assert workflow.count('"src/upgrade/backups.py"') == 2, (
         "契约工作流触发路径缺 src/upgrade/backups.py（须 push/PR 双面）"
     )
+
+
+def test_nsi_and_ps1_stop_running_jarvis_before_clearing_dual_roots():
+    """覆盖升级/卸载先停服再清双引擎根（第二十三批 C）。
+
+    ISS 有 CloseApplications + 卸载 stop；NSI 此前直接 RMDir /r 三根
+    再 File /r 解压、卸载直接 RMDir /r 整树，PS1 zip 覆盖直接
+    Remove-Item 三根——Jarvis 运行时 node.exe/go 二进制被锁，清根
+    静默失败/复制撞锁，新旧混跑或半装。两面都须在清根前用已装
+    runtime 调 src.desktop stop（幂等、无旧装跳过），停不干净
+    fail-closed 中止，不带锁硬清。
+    """
+    nsi = NSI.read_text(encoding="utf-8")
+    section = nsi[nsi.index('Section "Jarvis 程序文件"'):]
+    section = section[:section.index("SectionEnd")]
+    assert "src.desktop stop" in section, "NSI 覆盖升级未先停服"
+    assert section.index("src.desktop stop") < section.index("RMDir /r"), (
+        "NSI 停服不在清双引擎根之前")
+    assert 'IfFileExists "$INSTDIR\\runtime\\python.exe"' in section, (
+        "NSI 停服未守卫旧 runtime 在位（首装会误报）")
+    uninstall = nsi[nsi.index('Section "Uninstall"'):]
+    assert "src.desktop stop" in uninstall, "NSI 卸载未先停服"
+    assert uninstall.index("src.desktop stop") < uninstall.index(
+        'RMDir /r "$INSTDIR"'), "NSI 卸载停服不在删整树之前"
+
+    ps1 = PS1.read_text(encoding="utf-8-sig")
+    assert "src.desktop stop" in ps1, "PS1 覆盖复制未先停服"
+    stop_at = ps1.index("src.desktop")
+    assert stop_at < ps1.index("# DUAL-ENGINE-CLEAR-BEGIN"), (
+        "PS1 停服不在清双引擎根之前")
+    # SkipCopy 面文件已由 NSIS 解压（NSI 已停服），PS1 不得再停
+    assert ps1.index("if ($SkipCopy)") < stop_at, (
+        "PS1 停服不在非 SkipCopy 复制面内")
+    workflow = (
+        ROOT / ".github" / "workflows" / "dual-engine-contract.yml"
+    ).read_text(encoding="utf-8")
+    assert workflow.count('"src/desktop/stop.py"') == 2, (
+        "契约工作流触发路径缺 src/desktop/stop.py（须 push/PR 双面）")
+    assert "tests/test_desktop_stop_dual_engine.py" in workflow, (
+        "契约工作流 pytest 清单缺 stop 双引擎测")
+
+
+def test_iss_prepare_to_install_stops_running_jarvis_before_installdelete():
+    """ISS 覆盖升级 PrepareToInstall 先停服（第二十三批 C）。
+
+    CloseApplications 只对将被替换的文件走 Restart Manager，
+    [InstallDelete] 整根清 sidecar/go-engine/runtime-node 时孤儿
+    node.exe/go 二进制锁根不在其保证内。此前 ISS 只在卸载面调
+    src.desktop stop，升级面不清停。PrepareToInstall 在写盘前
+    调用（交互/静默都走），停不干净返回错误串中止、零改动。
+    """
+    iss = ISS.read_text(encoding="utf-8")
+    start = iss.index("function PrepareToInstall")
+    block = iss[start:iss.index("procedure CurPageChanged", start)]
+    assert "src.desktop stop" in block, "ISS PrepareToInstall 未先停服"
+    assert "runtime\\python.exe" in block, "ISS 停服未用已装 runtime"
+    assert "FileExists" in block, "ISS 停服未守卫旧 runtime 在位（首装误报）"

@@ -7,7 +7,7 @@
 import React from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { flushSync } from "react-dom";
-import { splitMarkdownBlocks } from "./markdown-stream-blocks";
+import { RichTextMount, type RichSource } from "./rich-text-mount";
 import {
   initialTranscriptFollow,
   transitionTranscriptFollow,
@@ -26,6 +26,10 @@ export interface IslandEmployee {
 export interface IslandMessage {
   from: string; text: string; time?: string; kind?: string; decided?: string;
   dir?: string;
+  // Structured citation sources when the backend/state provides
+  // them; rendered by the rich-text chunk under a 来源 list with
+  // the same fail-closed URL gate as Markdown links.
+  sources?: RichSource[];
 }
 export interface IslandApproval {
   requestId: string; title: string; detail: string; reserved: boolean;
@@ -137,26 +141,12 @@ function Roster({ snap, bridge }: { snap: RosterSnapshot; bridge: Bridge }) {
   );
 }
 
-// Safe inline markdown subset (Hermes mdHTML semantics, structured React
-// nodes instead of an HTML-string channel): **bold**, `code`, [text](https://…).
-function inlineMd(text: string, keyBase: string): React.ReactNode[] {
-  const out: React.ReactNode[] = [];
-  const re = /\*\*([^*]+)\*\*|`([^`]+)`|\[([^\]]+)\]\((https?:[^)\s]+)\)/g;
-  let last = 0, m: RegExpExecArray | null, i = 0;
-  while ((m = re.exec(text))) {
-    if (m.index > last) out.push(text.slice(last, m.index));
-    if (m[1] !== undefined) out.push(<b key={keyBase + i++}>{m[1]}</b>);
-    else if (m[2] !== undefined) out.push(<code key={keyBase + i++}>{m[2]}</code>);
-    else out.push(<a key={keyBase + i++} href={m[4]} target="_blank" rel="noreferrer">{m[3]}</a>);
-    last = m.index + m[0].length;
-  }
-  if (last < text.length) out.push(text.slice(last));
-  return out;
-}
-function MessageBody({ text }: { text: string }) {
-  const blocks = splitMarkdownBlocks(text);
-  if (!blocks || blocks.length <= 1) return <>{inlineMd(text, "m")}</>;
-  return <>{blocks.map((b, i) => <span key={i} className="jc-stream-block">{inlineMd(b, "b" + i)}</span>)}</>;
+// Assistant / kind-card bodies render through the rich-text lazy
+// chunk (react-markdown + remark-gfm + rehype-highlight, the sole
+// Markdown authority); the old hand-rolled inline subset is gone.
+// User messages stay verbatim plain text.
+function MessageBody({ text, sources }: { text: string; sources?: RichSource[] }) {
+  return <RichTextMount text={text} sources={sources} />;
 }
 
 // Chat transcript rows render through the sole virtual-rows
@@ -236,7 +226,7 @@ function Chat({ snap, bridge }: { snap: ChatSnapshot; bridge: Bridge }) {
           return (
             <div className={"kindcard " + cls}>
               <div className="kk">{label}</div>
-              <MessageBody text={m.text} />
+              <MessageBody text={m.text} sources={m.sources} />
               {m.kind === "approval" && !m.decided ? (
                 <div className="acts">
                   <button className="ok" onClick={() => bridge.onDecideApproval(i, true)}>批准</button>
@@ -254,7 +244,7 @@ function Chat({ snap, bridge }: { snap: ChatSnapshot; bridge: Bridge }) {
         const tail = !(next && !next.kind && next.from === m.from);
         const time = tail ? <time>{m.time ?? ""}</time> : null;
         if (m.from === "me")
-          return <div className={"msg me" + (cont ? " cont" : "")}><div><div className="bub" dir={m.dir}><MessageBody text={m.text} /></div>{time}</div></div>;
+          return <div className={"msg me" + (cont ? " cont" : "")} key={i}><div><div className="bub" dir={m.dir}>{m.text}</div>{time}</div></div>;
         return (
           <div className={"msg" + (cont ? " cont" : "")}>
             {cont ? <div className="mav-sp" /> : (
@@ -264,7 +254,7 @@ function Chat({ snap, bridge }: { snap: ChatSnapshot; bridge: Bridge }) {
             )}
             <div>
               {!cont && <div className="who"><b>{e?.name ?? "AI 员工"}</b>{e ? " · " + e.role : ""}</div>}
-              <div className="bub" dir={m.dir}><MessageBody text={m.text} /></div>
+              <div className="bub md" dir={m.dir}><MessageBody text={m.text} sources={m.sources} /></div>
               {time}
             </div>
           </div>
