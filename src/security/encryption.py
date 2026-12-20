@@ -229,6 +229,16 @@ class AesGcmCipher:
 # ---------------------------------------------------------------------------
 
 
+def _oaep_padding():
+    """RSA OAEP 填充唯一判定（backend-five25）：encrypt/decrypt 此前
+    逐字复制同一 padding 构造。"""
+    return padding.OAEP(
+        mgf=padding.MGF1(algorithm=hashes.SHA256()),
+        algorithm=hashes.SHA256(),
+        label=None,
+    )
+
+
 class RsaCipher:
     """RSA asymmetric encryption with OAEP padding.
 
@@ -314,11 +324,7 @@ class RsaCipher:
             raise ValueError("Public key required for encryption")
         return self._public_key.encrypt(  # type: ignore[call-arg]
             plaintext,
-            padding.OAEP(
-                mgf=padding.MGF1(algorithm=hashes.SHA256()),
-                algorithm=hashes.SHA256(),
-                label=None,
-            ),
+            _oaep_padding(),
         )
 
     def decrypt(self, ciphertext: bytes) -> bytes:
@@ -337,11 +343,7 @@ class RsaCipher:
             raise ValueError("Private key required for decryption")
         return self._private_key.decrypt(  # type: ignore[call-arg]
             ciphertext,
-            padding.OAEP(
-                mgf=padding.MGF1(algorithm=hashes.SHA256()),
-                algorithm=hashes.SHA256(),
-                label=None,
-            ),
+            _oaep_padding(),
         )
 
     def export_public_key(self) -> bytes:

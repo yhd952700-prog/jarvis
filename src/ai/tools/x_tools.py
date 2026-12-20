@@ -22,13 +22,18 @@ _NOT_AVAILABLE = (
 
 
 
+def _not_available() -> Dict[str, Any]:
+    """未提供回执唯一判定（backend-five25）：两工具此前逐字复制。"""
+    return _fail("not_available", _NOT_AVAILABLE)
+
+
 def x_search_recent(
     query: str = "",
     max_results: int = 10,
     **kwargs: Any,
 ) -> Dict[str, Any]:
     """关键词搜近期帖子：未提供（not_available + 原因），不发请求。"""
-    return _fail("not_available", _NOT_AVAILABLE)
+    return _not_available()
 
 
 def x_user_timeline(
@@ -37,4 +42,4 @@ def x_user_timeline(
     **kwargs: Any,
 ) -> Dict[str, Any]:
     """指定账号时间线：未提供（not_available + 原因），不发请求。"""
-    return _fail("not_available", _NOT_AVAILABLE)
+    return _not_available()
