@@ -1191,3 +1191,64 @@ def test_fe13_teach_retry_roster_wired():
     assert author.count("data-act") == 0
     assert author.count("addEventListener") == 1
     assert author.count("!important") == 0
+
+
+def test_fe14_buttons_remaining_wired():
+    """Fourteenth batch A: remaining button/honest-state deep check.
+
+    Real gaps wired through the single adapter channel, no new
+    top-level entry: (1) custom Bot avatar — backend POST/GET/DELETE
+    /v1/workbench/bots/{id}/avatar (Space-visible gate) existed with
+    mapBot hard-null and no UI; profile edit now uploads/deletes via
+    adapter, live display hydrates an authenticated blob objectURL
+    (custom wins over the mascot family, labelled), demo stays local;
+    (2) routine share/import — backend share + import-share existed
+    with no UI; work-page routines export share JSON (clipboard,
+    prompt fallback) and import pasted share into the current Space
+    (server-validated, tests/test_fe14_routine_share_space.py);
+    (3) stale honest text fixed: connect-island subscription no
+    longer claims OAuth unwired while live official auth runs,
+    profile terminal category no longer "(未接通)", settings
+    not-done list drops already-done vault card/contact/edit,
+    routine share/import and OAuth callback. Still registered, not
+    faked: dark (Hughes approval), English (i18n), Teach recording
+    hook (real-machine input), console lock password (dedicated
+    flow), E6 local prefs / desktop download (no backend contract).
+    """
+    profile = (ROOT / "frontend/src/workbench/profile-island.tsx").read_text(
+        encoding="utf-8")
+    assert "上传自定义头像" in profile and "删除自定义头像" in profile
+    assert "bridge.onUploadAvatar" in profile
+    assert "当前显示自定义头像（优先于吉祥物）" in profile
+    assert "(未接通)" not in profile and "(后端开关控制)" in profile
+    connect = (ROOT / "frontend/src/workbench/connect-island.tsx").read_text(
+        encoding="utf-8")
+    assert "订阅 OAuth 本模块未接通" not in connect
+    assert "官方授权 · 授权后自动回本页" in connect
+    settings = (ROOT / "frontend/src/workbench/settings-island.tsx").read_text(
+        encoding="utf-8")
+    assert "操作台设锁密码" in settings
+    assert "保险库卡/联系人条目表单与条目编辑、例行分享/导入与月历" not in settings
+    assert settings.count("未接通") == 2  # dark + English only
+    # Adapter single channel + host wiring.
+    for needle in ("function uploadBotAvatar(id, file, spaceId)",
+                   "function deleteBotAvatar(id, spaceId)",
+                   "function botAvatarUrl(id, spaceId)",
+                   "hasCustomAvatar: !!bot.avatar_url",
+                   "function hydrateCustomAvatars(list)",
+                   "onUploadAvatar:async file=>",
+                   "function shareRoutine(routineId)",
+                   "function importRoutineShare(share, spaceId)",
+                   'wkBtn("rt-share","分享导出",id)',
+                   'wkBtn("rt-import","导入分享")',
+                   "data-wk-rt-import"):
+        assert needle in HTML, needle
+    routines_py = (ROOT / "src/gateway/routines.py").read_text(
+        encoding="utf-8")
+    assert "space_id=payload.space_id" in routines_py
+    author = HTML.split("/*__JARVIS_ISLANDS_START__*/")[0] + \
+        HTML.split("/*__JARVIS_ISLANDS_END__*/")[-1]
+    assert author.count("innerHTML") == 0
+    assert author.count("data-act") == 0
+    assert author.count("addEventListener") == 1
+    assert author.count("!important") == 0

@@ -189,6 +189,9 @@ class RoutineImportShareRequest(BaseModel):
     model_config = {"extra": "allow"}
 
     share: Dict[str, Any] = Field(default_factory=dict)
+    # fe14: 导入归属 Space（显式传才归属，服务端验 membership，
+    # 跨 Space/不存在中性 404，绝不静默降全局；不传=全局旧行为）。
+    space_id: Optional[str] = Field(default=None, max_length=200)
 
 
 class RoutineUpdateRequest(BaseModel):
@@ -763,6 +766,7 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
             cost_period=str(share.get("cost_period") or "day"),
             confirm_duplicate=True,
             e6=share.get("e6") if isinstance(share.get("e6"), dict) else {},
+            space_id=payload.space_id,
         )
         return create_routine(create, request, viewer)
 
