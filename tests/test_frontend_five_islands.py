@@ -82,6 +82,7 @@ def test_no_patch_overlap_in_replaced_modules():
         "workbench/create-island.tsx",
         "workbench/entry.ts",
         "workbench/files-island.tsx",
+        "workbench/form-island.tsx",
         "workbench/islands.tsx",
         "workbench/live-updates.ts",
         "workbench/markdown-stream-blocks.ts",

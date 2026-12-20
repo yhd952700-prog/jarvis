@@ -12,6 +12,7 @@
 // component-local style.
 import React, { useRef, useState } from "react";
 import { useFocusTrap } from "./a11y";
+import { FormSelect, FormSwitch } from "./form-island";
 import { createRoot } from "react-dom/client";
 import { renderInto } from "./islands";
 import { IconSvg, type IconNode } from "./icons";
@@ -127,11 +128,9 @@ function BuiltinCards({ title, items, bridge }:
               {it.icon.length ? <IconSvg nodes={it.icon} /> : it.name.charAt(0)}
             </span>
             <b className="jc-grow">{it.name}</b>
-            <button type="button" className={"jc-switch" + (it.on ? " on" : "")}
-              role="switch" aria-checked={it.on} aria-label={it.name + "开关"}
-              onClick={() => bridge.onBuiltinToggle(it.kind, it.name)}>
-              <span></span>
-            </button>
+            <FormSwitch className="jc-switch" checked={it.on}
+              aria-label={it.name + "开关"}
+              onCheckedChange={() => bridge.onBuiltinToggle(it.kind, it.name)} />
           </div>
           <p>{it.description}</p>
           {it.category ? <span className="chip">{it.category}</span> : null}{" "}
@@ -183,11 +182,11 @@ function SkillCard({ k, snap, bridge }:
         <button className="chip"
           onClick={() => bridge.onSkillTest(k.id)}>测试</button>
         {snap.employees.length ? (<>
-          <select aria-label="绑定员工" value={selected}
-            onChange={(e) => setEmpId(e.target.value)}>
+          <FormSelect aria-label="绑定员工" value={selected}
+            onValueChange={(v) => setEmpId(v)} searchable>
             {snap.employees.map((e) => (
               <option key={e.id} value={e.id}>{e.name}</option>))}
-          </select>
+          </FormSelect>
           <button className="chip"
             onClick={() => bridge.onSkillBind(k.id, selected)}>绑定员工</button>
         </>) : null}
@@ -660,10 +659,10 @@ function SkillsModalView({ modal, live, bridge }:
         aria-label={editing ? "名称（不可改）" : "名称"}
         onChange={(e) => setName(e.target.value)} />
       <label>方式</label>
-      <select aria-label="方式" value={transport} onChange={(e) => setTransport(e.target.value)}>
+      <FormSelect value={transport} onValueChange={(v) => setTransport(v)} aria-label="传输方式">
         <option value="stdio">本机命令</option>
         <option value="http">网络地址</option>
-      </select>
+      </FormSelect>
       <label>命令（本机方式）</label>
       <input aria-label="命令（本机方式）" type="text" value={command}
         onChange={(e) => setCommand(e.target.value)} />
@@ -672,11 +671,11 @@ function SkillsModalView({ modal, live, bridge }:
         onChange={(e) => setUrl(e.target.value)} />
       {mcpSpaces.length ? (<>
         <label>绑定空间（可选）</label>
-        <select aria-label="绑定空间（可选）" value={spaceId} onChange={(e) => setSpaceId(e.target.value)}>
+        <FormSelect value={spaceId} onValueChange={(v) => setSpaceId(v)} searchable aria-label="绑定空间">
           <option value="">不绑（机主专用）</option>
           {mcpSpaces.map((s) => (
             <option key={s.spaceId} value={s.spaceId}>{s.name}</option>))}
-        </select>
+        </FormSelect>
       </>) : null}
     </ModalShell>
   );

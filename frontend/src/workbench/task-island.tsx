@@ -31,6 +31,7 @@
 // unavailable / not_started are shown as-is, never dressed up
 // as persisted/recovered. Live mode only; demo shows no card.
 import React, { useState } from "react";
+import { FormSelect } from "./form-island";
 import { createRoot, type Root } from "react-dom/client";
 import { EmptyState } from "./state-island";
 
@@ -125,12 +126,12 @@ function TaskFilterBar({ snap, bridge }: { snap: TaskSnapshot; bridge: TaskBridg
           {label}
         </button>
       ))}
-      <select aria-label="任务排序" value={snap.sort}
-        onChange={(e) => bridge.onFilter(snap.statusFilter, e.target.value)}>
+      <FormSelect aria-label="任务排序" value={snap.sort}
+        onValueChange={(v) => bridge.onFilter(snap.statusFilter, v)}>
         {SORTS.map(([value, label]) => (
           <option key={value} value={value}>{label}</option>
         ))}
-      </select>
+      </FormSelect>
     </div>
   );
 }
@@ -156,15 +157,15 @@ function TaskForm({ snap, bridge }: { snap: TaskSnapshot; bridge: TaskBridge }) 
   }
   return (
     <div className="work-form">
-      <select
+      <FormSelect
         aria-label="选择员工"
         value={selected}
-        onChange={(e) => setEmployeeId(e.target.value)}
-      >
+        onValueChange={(v) => setEmployeeId(v)}
+       searchable>
         {snap.employees.map((e) => (
           <option key={e.id} value={e.id}>{e.name}</option>
         ))}
-      </select>
+      </FormSelect>
       <input
         placeholder="派一个任务，例如：整理本周客户询盘"
         aria-label="任务内容"

@@ -10,6 +10,7 @@
 // no HTML-string channel. Secret form values live only in component
 // state and are cleared on submit/unmount, never persisted/logged.
 import React, { useEffect, useRef, useState } from "react";
+import { FormSelect } from "./form-island";
 import { createRoot } from "react-dom/client";
 import { flushSync } from "react-dom";
 import { OwnPick, type OwnPickSnapshot } from "./cards-island";
@@ -197,25 +198,25 @@ function DraftCreateModal({ snap, bridge }:
       <p className="sub">空间负责人只能在本空间创建员工。</p>
     </>) : (
       <label>所属空间
-        <select id="jcDraftSpace" value={companyId}
-          onChange={(e) => setCompanyId(e.target.value)}>
+        <FormSelect id="jcDraftSpace" value={companyId}
+          onValueChange={(v) => setCompanyId(v)} searchable aria-label="所属空间">
           <option value="">暂不归属</option>
           {snap.spaces.map((c) => (
             <option key={c.id} value={c.id}>{c.name}</option>
           ))}
-        </select>
+        </FormSelect>
       </label>
     )}
     <label>吉祥物头像
-      <select id="jcDraftAvatar" value={avatarId}
-        onChange={(e) => setAvatarId(e.target.value)}>
+      <FormSelect id="jcDraftAvatar" value={avatarId}
+        onValueChange={(v) => setAvatarId(v)} searchable aria-label="吉祥物头像">
         {Array.from({ length: 14 }, (_, i) => {
           const n = String(i + 1).padStart(2, "0");
           return (
             <option key={n} value={"jarvis-family-" + n}>吉祥物 {n}</option>
           );
         })}
-      </select>
+      </FormSelect>
     </label>
     {err && <p className="jc-modal-err" role="alert">{err}</p>}
     <Foot bridge={bridge} confirmLabel="确认创建" busy={busy} onConfirm={go} />
@@ -332,12 +333,12 @@ function VaultFormModal({ snap, bridge }:
         onChange={(e) => setLabel(e.target.value)} />
     </label>
     <label>类型
-      <select id="jcVaultType" value={type} disabled={snap.typeLocked}
-        onChange={(e) => changeType(e.target.value)}>
+      <FormSelect id="jcVaultType" value={type} disabled={snap.typeLocked}
+        onValueChange={(v) => changeType(v)} aria-label="条目类型">
         {snap.types.map((t) => (
           <option key={t.id} value={t.id}>{t.label}</option>
         ))}
-      </select>
+      </FormSelect>
     </label>
     <div id="jcVaultFields">
       {fields.map((f) => (
@@ -396,12 +397,12 @@ function VaultUseModal({ snap, bridge }:
     <h3>让员工使用</h3>
     <p>将生成保留边界审批，你批准后员工下次使用时一次性放行，明文不经浏览器。</p>
     <label>员工
-      <select id="jcVaultAgent" value={agentId}
-        onChange={(e) => setAgentId(e.target.value)}>
+      <FormSelect id="jcVaultAgent" value={agentId}
+        onValueChange={(v) => setAgentId(v)} searchable aria-label="归属员工">
         {snap.employees.map((e) => (
           <option key={e.id} value={e.id}>{e.name}</option>
         ))}
-      </select>
+      </FormSelect>
     </label>
     <label>用途
       <input id="jcVaultPurpose" value={purpose} autoComplete="off"

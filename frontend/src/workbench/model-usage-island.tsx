@@ -11,6 +11,7 @@
 // and emits intents). Money/token formatting comes from the bridge
 // (JarvisFormat, the single formatting authority).
 import React from "react";
+import { FormSelect } from "./form-island";
 import { renderInto } from "./islands";
 import { EmptyState, ErrorRetry, LoadingSkeleton } from "./state-island";
 
@@ -94,12 +95,12 @@ function SoftCard({ snap, bridge }: { snap: UsageSnapshot; bridge: UsageBridge }
       <p>超了只提醒，继续干活不中断</p>
       <label style={{ display: "block", marginTop: "var(--spx-10)", fontSize: "var(--fs-13)" }}>
         提醒阈值（每月）
-        <select value={String(g)} onChange={(e) => bridge.onSoftThreshold(Number(e.target.value))}
-          style={{ display: "block", width: "100%", marginTop: "var(--spx-6)", minHeight: 44 }}>
+        <FormSelect value={String(g)} onValueChange={(v) => bridge.onSoftThreshold(Number(v))}
+          style={{ display: "block", width: "100%", marginTop: 6, minHeight: 44 }} aria-label="提醒阈值">
           {[0, 5, 10, 20, 50, 100].map((v) => (
             <option key={v} value={v}>{v === 0 ? "不提醒" : "$" + v}</option>
           ))}
-        </select>
+        </FormSelect>
       </label>
     </div>
   );
@@ -140,13 +141,13 @@ function UsagePanel({ snap, bridge }: { snap: UsageSnapshot; bridge: UsageBridge
             onClick={() => bridge.onDays(v)}>{label}</button>
         ))}
         {snap.live && snap.companies.length > 0 && (
-          <select className="chip" aria-label="按空间筛选" style={{ minHeight: 44 }}
-            value={snap.spaceId} onChange={(e) => bridge.onSpace(e.target.value)}>
+          <FormSelect className="chip" aria-label="按空间筛选" style={{ minHeight: 44 }}
+            value={snap.spaceId} onValueChange={(v) => bridge.onSpace(v)} searchable>
             <option value="">全部空间</option>
             {snap.companies.map((c) => (
               <option key={c.spaceId} value={c.spaceId}>{c.name}</option>
             ))}
-          </select>
+          </FormSelect>
         )}
         <button className="chip" onClick={() => bridge.onRefresh()}>刷新</button>
         {snap.live && d && <button className="chip" onClick={() => bridge.onExport()}>导出 CSV</button>}
@@ -265,12 +266,12 @@ function ApprovalTier({ snap, bridge }: { snap: ApprovalTierSnapshot; bridge: Ap
   const disabled = snap.live && (!snap.loaded || snap.busy);
   return (
     <>
-      <select className="set-sel" aria-label="审批档位" disabled={disabled}
-        value={snap.tier} onChange={(e) => bridge.onChange(e.target.value)}>
+      <FormSelect className="set-sel" aria-label="审批档位" disabled={disabled}
+        value={snap.tier} onValueChange={(v) => bridge.onChange(v)}>
         {snap.tiers.map(([code, label]) => (
           <option key={code} value={code}>{label}</option>
         ))}
-      </select>
+      </FormSelect>
       {snap.live && snap.err && (
         <button className="set-btn" onClick={() => bridge.onRetry()}>重试读取</button>
       )}

@@ -18,6 +18,7 @@
 // Team/personal scope switching is preserved; team list is already
 // Space-filtered by the bridge.
 import React, { useEffect, useState } from "react";
+import { FormSegmented } from "./form-island";
 import { TerminalView, type TerminalSnapshot } from "./terminal-island";
 import { createRoot, type Root } from "react-dom/client";
 import { EmptyState, LoadingSkeleton } from "./state-island";
@@ -93,16 +94,13 @@ export function ComputerIslandView({ snap, bridge }: { snap: ComputerSnapshot; b
   }, [canReset]);
   const e = snap.employee;
   const scopeTabs = (
-    <div className="comp-scope" role="tablist" aria-label="电脑区范围">
-      <button type="button" role="tab" aria-selected={snap.scope === "personal"}
-        className={snap.scope === "personal" ? "on" : ""}
-        onClick={() => bridge.onScope("personal")}>
-        {e ? e.name + " 的电脑" : "个人电脑"}
-      </button>
-      <button type="button" role="tab" aria-selected={snap.scope === "team"}
-        className={snap.scope === "team" ? "on" : ""}
-        onClick={() => bridge.onScope("team")}>团队电脑</button>
-    </div>
+    <FormSegmented className="comp-scope" aria-label="电脑区范围"
+      value={snap.scope}
+      options={[
+        { value: "personal", label: e ? e.name + " 的电脑" : "个人电脑" },
+        { value: "team", label: "团队电脑" },
+      ]}
+      onValueChange={(v) => bridge.onScope(v as "personal" | "team")} />
   );
   if (snap.scope === "team") {
     return (

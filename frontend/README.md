@@ -17,6 +17,15 @@ connection.
 - `src/workbench/markdown-stream-blocks.ts`,
   `src/workbench/transcript-follow.ts` — OpenMausBot streaming/follow
   logic transplanted as source (Apache-2.0, attribution in file headers).
+- `src/workbench/form-island.tsx` — mature form components sole
+  authority (fe-suggest-a 片3): FormSelect / searchable select /
+  FormSwitch / FormSegmented / FormDateTime / FormField on Radix UI
+  Select+Switch+Tabs+Popover and cmdk (all MIT, direct dependencies).
+  All 42 native `<select>` and hand-rolled switch/tablist surfaces were
+  replaced and deleted; triggers keep caller classes/id/aria-label and
+  the existing bridge single channel. Bundle size register: islands
+  bundle 354,790 -> 490,175 bytes injected (+135,385, gzip
+  113.64 -> 159.14 kB) for the Radix/cmdk core.
 - `src/workbench/entry.ts` — bundle entry, exposes `JarvisIslandsBoot`.
 
 Styling lives in the single `ui2-clean/index.html` stylesheet (JARVIS

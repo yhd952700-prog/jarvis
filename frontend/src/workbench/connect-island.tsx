@@ -11,6 +11,7 @@
 // sent once to the backend bridge (backend-encrypted storage), is cleared
 // after discover/submit, and is never persisted, logged, or echoed.
 import React, { useRef, useState } from "react";
+import { FormSelect } from "./form-island";
 import { renderInto } from "./islands";
 
 export interface ConnectModel {
@@ -105,15 +106,15 @@ function SpaceSelect({ id, label, value, spaces, onChange }: {
   spaces: ConnectSnapshot["spaces"]; onChange(v: string): void;
 }) {
   return (
-    <select id={id} className="set-sel" aria-label={label} value={value}
-      style={{ maxWidth: 230, minHeight: 44 }} onChange={(e) => onChange(e.target.value)}>
+    <FormSelect id={id} className="set-sel" aria-label={label} value={value}
+      style={{ maxWidth: 230, minHeight: 44 }} onValueChange={(v) => onChange(v)} searchable>
       <option value="">所有空间都能用</option>
       {spaces.map((s) => (
         <option key={s.spaceId} value={s.spaceId}>
           空间「{s.name}」{s.current ? "（当前）" : ""}
         </option>
       ))}
-    </select>
+    </FormSelect>
   );
 }
 
@@ -343,11 +344,11 @@ function ConnectPanel({ snap, bridge }: { snap: ConnectSnapshot; bridge: Connect
               <div><label>模型接口地址（接口地址，授权后发现模型用）</label>
                 <input aria-label="模型接口地址（接口地址，授权后发现模型用）" placeholder="https://api.example.com/v1" value={custom.baseUrl} onChange={setC("baseUrl")} /></div>
               <div><label>模型协议</label>
-                <select aria-label="模型协议" value={custom.protocol} onChange={setC("protocol")}>
+                <FormSelect value={custom.protocol} onValueChange={(v) => setCustom((c) => ({ ...c, protocol: v }))} aria-label="协议">
                   <option value="openai_chat">OpenAI 兼容</option>
                   <option value="anthropic_messages">Anthropic</option>
                   <option value="gemini_generate">Gemini</option>
-                </select></div>
+                </FormSelect></div>
               <div>
                 <label>归属空间</label>
                 <SpaceSelect label="供应商归属空间" value={custom.spaceId} spaces={snap.spaces}
@@ -375,10 +376,10 @@ function ConnectPanel({ snap, bridge }: { snap: ConnectSnapshot; bridge: Connect
         <div className="grid2">
           <div>
             <label>供应商类型</label>
-            <select aria-label="供应商类型" value={key.type}
-              onChange={(e) => { discGen.current++; setDisc(null); setKey((k) => ({ ...k, type: e.target.value, apiKey: "", keyPresent: false })); go("reset"); }}>
+            <FormSelect value={key.type}
+              onValueChange={(v) => { discGen.current++; setDisc(null); setKey((k) => ({ ...k, type: v, apiKey: "", keyPresent: false })); go("reset"); }} searchable aria-label="供应商类型">
               {snap.providerTypes.map(([v, label]) => <option key={v} value={v}>{label}</option>)}
-            </select>
+            </FormSelect>
           </div>
           <div>
             <label>显示名称</label>
@@ -396,10 +397,10 @@ function ConnectPanel({ snap, bridge }: { snap: ConnectSnapshot; bridge: Connect
             </div>
             <div>
               <label>协议</label>
-              <select aria-label="协议" value={key.protocol} onChange={(e) => setKey((k) => ({ ...k, protocol: e.target.value }))}>
+              <FormSelect value={key.protocol} onValueChange={(v) => setKey((k) => ({ ...k, protocol: v }))} aria-label="协议">
                 <option>openai-compatible</option><option>anthropic</option>
                 <option>gemini</option><option>ollama</option>
-              </select>
+              </FormSelect>
             </div>
           </div>
         </details>

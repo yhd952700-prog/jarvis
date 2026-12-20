@@ -6782,7 +6782,7 @@ function ownLabel(o){const n=ownNorm(o);
  const nm=ownSpaceName(n.spaceId);
  return "空间「"+(nm||n.spaceId.slice(0,20))+"」· 仅本空间"}
 function curSpaceId(){const c=curCompany();return c?c.spaceId:undefined}
-function ownFromPick(cls){const root=document.querySelector(document.body.classList.contains("mobile")?"#phone":".app");const el=(root&&root.querySelector("."+cls))||document.querySelector("."+cls);const v=el?el.value:""; /* 只读当前端副本(body.mobile 为准),不靠 offsetParent 猜可见性;设置/org 单渲后本就一份,应用/模型页亦按端取 */const c=((typeof state!=="undefined"&&state.companies)||[]).find(x=>x.spaceId===v);
+function ownFromPick(cls){const root=document.querySelector(document.body.classList.contains("mobile")?"#phone":".app");const el=(root&&root.querySelector("."+cls))||document.querySelector("."+cls);const v=el?(el.getAttribute("data-jf-value")!==null?el.getAttribute("data-jf-value"):(el.value||"")):""; /* 只读当前端副本(body.mobile 为准),不靠 offsetParent 猜可见性;设置/org 单渲后本就一份,应用/模型页亦按端取 */const c=((typeof state!=="undefined"&&state.companies)||[]).find(x=>x.spaceId===v);
  return v?{spaceId:v,companyId:c?(c.companyId||c.id||""):""}:{spaceId:"",companyId:""}}
 function ownBody(own){return own&&own.spaceId?{space_id:own.spaceId,company_id:own.companyId||null}:{space_id:"",company_id:null}}
 

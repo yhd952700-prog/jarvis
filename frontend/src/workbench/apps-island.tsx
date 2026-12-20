@@ -25,6 +25,7 @@
 // never offer Key/OAuth entry — that old presentation is gone.
 import React, { useRef, useState } from "react";
 import { useFocusTrap } from "./a11y";
+import { FormSelect } from "./form-island";
 import { createRoot } from "react-dom/client";
 import { renderInto } from "./islands";
 import { IconSvg, type IconNode } from "./icons";
@@ -130,14 +131,14 @@ function Row({ row, bridge }: { row: AppRow; bridge: AppsBridge }) {
       {row.ownSpaceId != null ? (
         <div className="jc-card-acts">
           <span>归属空间</span>
-          <select className="set-sel jc-own-sel" aria-label="连接归属空间"
-            value={spaceId} onChange={(e) => setSpaceId(e.target.value)}>
+          <FormSelect className="set-sel jc-own-sel" aria-label="连接归属空间"
+            value={spaceId} onValueChange={(v) => setSpaceId(v)} searchable>
             <option value="">所有空间都能用</option>
             {row.spaces.map((s) => (
               <option key={s.spaceId} value={s.spaceId}>
                 空间「{s.name}」</option>
             ))}
-          </select>
+          </FormSelect>
           <button className="chip"
             onClick={() => bridge.onOwnership(row.serviceId, spaceId)}>
             改归属</button>
@@ -358,12 +359,12 @@ function AppsModalView({ modal, live, bridge }:
           : "演示模式只留内存账号，不保存凭据。"}
           {" "}Google Drive 按裁定先不连，不在此添加。</p>
         <label>服务</label>
-        <select aria-label="服务" value={serviceId}
-          onChange={(e) => setServiceId(e.target.value)}>
+        <FormSelect value={serviceId}
+          onValueChange={(v) => setServiceId(v)} searchable aria-label="选择服务">
           {modal.services.map((s) => (
             <option key={s.id} value={s.id}>{s.name}</option>))}
           <option value="__custom">自定义服务…</option>
-        </select>
+        </FormSelect>
         <label>自定义服务 ID（选自定义时填）</label>
         <input aria-label="自定义服务 ID（选自定义时填）" type="text" placeholder="例如 my-service" value={customId}
           onChange={(e) => setCustomId(e.target.value)} />
@@ -371,11 +372,11 @@ function AppsModalView({ modal, live, bridge }:
         <input aria-label="账号备注名" type="text" placeholder="例如 公司主账号" value={label}
           onChange={(e) => setLabel(e.target.value)} />
         <label>绑定空间（可选）</label>
-        <select aria-label="绑定空间（可选）" value={spaceId} onChange={(e) => setSpaceId(e.target.value)}>
+        <FormSelect value={spaceId} onValueChange={(v) => setSpaceId(v)} searchable aria-label="绑定空间">
           <option value="">不绑（未隔离）</option>
           {modal.spaces.map((s) => (
             <option key={s.spaceId} value={s.spaceId}>{s.name}</option>))}
-        </select>
+        </FormSelect>
       </Shell>
     );
   }
@@ -429,16 +430,16 @@ function AppsModalView({ modal, live, bridge }:
         : <p>暂无空间授权</p>}
       {modal.spaces.length ? (<>
         <label>空间</label>
-        <select aria-label="空间" value={gSpace} onChange={(e) => setGSpace(e.target.value)}>
+        <FormSelect value={gSpace} onValueChange={(v) => setGSpace(v)} searchable aria-label="空间">
           {modal.spaces.map((s) => (
             <option key={s.spaceId} value={s.spaceId}>{s.name}</option>))}
-        </select>
+        </FormSelect>
         <label>上限</label>
-        <select aria-label="上限" value={gMax} onChange={(e) => setGMax(e.target.value)}>
+        <FormSelect value={gMax} onValueChange={(v) => setGMax(v)} aria-label="最高权限">
           <option value="read">只读</option>
           <option value="write">可写</option>
           <option value="none">禁止</option>
-        </select>
+        </FormSelect>
         <button className="chip" onClick={() => void run(
           bridge.onGrantSpace(modal.id, gSpace, gMax))}>
           保存空间授权</button>
@@ -449,39 +450,39 @@ function AppsModalView({ modal, live, bridge }:
         : <p>暂无员工授权（没勾选的员工不能用）</p>}
       {modal.employees.length ? (<>
         <label>员工</label>
-        <select aria-label="员工" value={gEmp} onChange={(e) => setGEmp(e.target.value)}>
+        <FormSelect value={gEmp} onValueChange={(v) => setGEmp(v)} searchable aria-label="员工">
           {modal.employees.map((e) => (
             <option key={e.id} value={e.id}>{e.name}</option>))}
-        </select>
+        </FormSelect>
         <label>工具 ID（* 为全部）</label>
         <input aria-label="工具 ID（* 为全部）" type="text" value={gTool}
           onChange={(e) => setGTool(e.target.value)} />
         <label>读写</label>
-        <select aria-label="读写" value={gAccess} onChange={(e) => setGAccess(e.target.value)}>
+        <FormSelect value={gAccess} onValueChange={(v) => setGAccess(v)} aria-label="访问级别">
           <option value="read">只读</option>
           <option value="write">可写</option>
-        </select>
+        </FormSelect>
         <label>策略</label>
-        <select aria-label="策略" value={gPolicy} onChange={(e) => setGPolicy(e.target.value)}>
+        <FormSelect value={gPolicy} onValueChange={(v) => setGPolicy(v)} aria-label="审批策略">
           <option value="allow">允许</option>
           <option value="ask_each_time">每次询问你</option>
           <option value="read_only">只读</option>
           <option value="deny">禁止</option>
-        </select>
+        </FormSelect>
         <button className="chip" onClick={() => void run(
           bridge.onGrantTool(modal.id, gEmp, gTool, gAccess, gPolicy))}>
           保存员工授权</button>
         <h4>试一下能不能用</h4>
         <label>员工</label>
-        <select aria-label="员工" value={aEmp} onChange={(e) => setAEmp(e.target.value)}>
+        <FormSelect value={aEmp} onValueChange={(v) => setAEmp(v)} searchable aria-label="员工">
           {modal.employees.map((e) => (
             <option key={e.id} value={e.id}>{e.name}</option>))}
-        </select>
+        </FormSelect>
         <label>操作</label>
-        <select aria-label="操作" value={aOp} onChange={(e) => setAOp(e.target.value)}>
+        <FormSelect value={aOp} onValueChange={(v) => setAOp(v)} aria-label="操作">
           <option value="read">读</option>
           <option value="write">写</option>
-        </select>
+        </FormSelect>
         <button className="chip" onClick={() => {
           void bridge.onAuthorize(modal.id, aEmp, aOp).then(setAuthResult);
         }}>裁定</button>

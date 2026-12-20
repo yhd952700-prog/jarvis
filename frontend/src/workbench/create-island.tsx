@@ -7,6 +7,7 @@
 import React, { useRef, useState } from "react";
 import { useFocusTrap } from "./a11y";
 import { createRoot } from "react-dom/client";
+import { FormField } from "./form-island";
 
 export interface CreateBridge {
   avatars: { id: string; name: string; src: string }[];
@@ -42,16 +43,18 @@ function CreateForm({ bridge, first }: { bridge: CreateBridge; first: boolean })
         onClick={() => bridge.onClose()}>×</button>
       <h3>{first ? "创建第一位 Bot" : "创建一位 AI 员工"}</h3>
       <p className="sub">名字、一句话职责、吉祥物都由你定。</p>
-      <label>名字
+      <FormField label="名字" htmlFor="fName">
         <input id="fName" value={name} placeholder="例如：小秘"
           onChange={(e) => setName(e.target.value)} />
-      </label>
+      </FormField>
       <button type="button" className="chip" onClick={() => setName(bridge.suggestName())}>随机名字</button>
-      <label>一句话职责
+      <FormField label="一句话职责" htmlFor="fDesc" error={err || undefined}>
         <input id="fDesc" value={desc} placeholder="例如：帮我处理客户询盘和报价"
+          aria-invalid={err ? true : undefined}
+          aria-describedby={err ? "fDesc-err" : undefined}
           onChange={(e) => setDesc(e.target.value)}
           onKeyDown={(e) => { if (e.key === "Enter") void confirm(); }} />
-      </label>
+      </FormField>
       <div className="avgrid" id="avGrid" role="radiogroup" aria-label="吉祥物家族"
         onKeyDown={(e) => {
           if (!["ArrowRight", "ArrowDown", "ArrowLeft", "ArrowUp",
@@ -78,7 +81,6 @@ function CreateForm({ bridge, first }: { bridge: CreateBridge; first: boolean })
           </button>
         ))}
       </div>
-      {err && <p className="err" role="alert">{err}</p>}
       <div className="modal-foot">
         <button type="button" className="btn-g" onClick={() => bridge.onClose()}>取消</button>
         <button type="button" className="btn-p" disabled={!valid || busy} onClick={() => void confirm()}>

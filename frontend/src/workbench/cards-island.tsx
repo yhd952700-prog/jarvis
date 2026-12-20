@@ -19,6 +19,7 @@
 // renderer or state store for these cards. Space ownership labels are
 // display only — the server remains the isolation authority.
 import React, { useState } from "react";
+import { FormSelect } from "./form-island";
 import { renderInto } from "./islands";
 import { EmptyState, ErrorRetry, LoadingSkeleton } from "./state-island";
 
@@ -150,12 +151,12 @@ export interface CardBridge {
 
 export function OwnPick({ snap }: { snap: OwnPickSnapshot }) {
   return (
-    <select className={snap.cls + " set-sel"} aria-label={snap.label}
-      style={{ maxWidth: 230, minHeight: 44 }} defaultValue={snap.selected}>
+    <FormSelect className={snap.cls + " set-sel"} aria-label={snap.label}
+      style={{ maxWidth: 230, minHeight: 44 }} defaultValue={snap.selected} searchable>
       {snap.options.map((o) => (
         <option key={o.value} value={o.value}>{o.label}</option>
       ))}
-    </select>
+    </FormSelect>
   );
 }
 

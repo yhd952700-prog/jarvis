@@ -18,6 +18,7 @@
 // subscription; a Node sidecar must serve data behind the adapter,
 // never a second frontend channel.
 import React, { useEffect, useRef, useState } from "react";
+import { FormSelect, FormSwitch } from "./form-island";
 import { OwnPick, type OwnPickSnapshot } from "./cards-island";
 import { renderInto } from "./islands";
 import { EmptyState, ErrorRetry, LoadingSkeleton } from "./state-island";
@@ -374,14 +375,14 @@ function LegacyFold({ snap, bridge }: { snap: SettingsSnapshot; bridge: Settings
                       </div>
                       <span style={{ display: "flex", gap: "var(--sp-2)", flexWrap: "wrap", alignItems: "center" }}>
                         <label style={{ fontSize: "var(--fs-13)", color: "var(--ink2)" }}>认领到{" "}
-                          <select className="set-sel" aria-label="认领到的空间"
+                          <FormSelect className="set-sel" aria-label="认领到的空间"
                             disabled={!l.spaces.length || busy}
                             value={sel[key] ?? (l.spaces[0]?.spaceId ?? "")}
-                            onChange={(e) => setSel({ ...sel, [key]: e.target.value })}>
+                            onValueChange={(v) => setSel({ ...sel, [key]: v })} searchable>
                             {l.spaces.map((s) => (
                               <option key={s.spaceId} value={s.spaceId}>{s.name}</option>
                             ))}
-                          </select>
+                          </FormSelect>
                         </label>
                         <button className="chip" disabled={busy || !l.spaces.length}
                           onClick={() => bridge.onLegacy("claim", it.kind, it.id,
@@ -892,9 +893,9 @@ function PairFold({ snap, bridge }: { snap: SettingsSnapshot; bridge: SettingsBr
               <div className="tx" style={{ minWidth: 150 }}><b>绑定员工到设备</b>
                 <small>原型模式未连接，绑定选择与按钮已禁用；连接后端后在这里把已配对设备绑定到员工，设备断连/恢复只通知绑定员工。</small></div>
               <span style={{ display: "flex", gap: "var(--sp-2)", alignItems: "center" }}>
-                <select className="set-sel" style={{ maxWidth: 170 }}
+                <FormSelect className="set-sel" style={{ maxWidth: 170 }}
                   aria-label="选择要绑定的员工（原型模式未连接）" disabled>
-                  <option>选择员工</option></select>
+                  <option>选择员工</option></FormSelect>
                 <button className="chip" disabled>绑定</button></span>
             </div>
           </>
@@ -959,15 +960,15 @@ function PairFold({ snap, bridge }: { snap: SettingsSnapshot; bridge: SettingsBr
                     <div className="tx" style={{ minWidth: 150 }}>
                       <b>绑定员工到这台设备</b><small>{d.candNote}</small></div>
                     <span style={{ display: "flex", gap: "var(--sp-2)", alignItems: "center", flexWrap: "wrap" }}>
-                      <select className="set-sel" style={{ maxWidth: 210 }}
+                      <FormSelect className="set-sel" style={{ maxWidth: 210 }}
                         aria-label="选择要绑定的员工" disabled={busy || !d.candidates.length}
                         value={d.bindSel}
-                        onChange={(e) => bridge.onPair("bind-sel", d.id, e.target.value)}>
+                        onValueChange={(v) => bridge.onPair("bind-sel", d.id, v)} searchable>
                         <option value="">选择员工</option>
                         {d.candidates.map((c) => (
                           <option key={c.id} value={c.id}>{c.label}</option>
                         ))}
-                      </select>
+                      </FormSelect>
                       <button className="chip" disabled={busy || !d.candidates.length}
                         onClick={() => bridge.onPair("bind", d.id, "")}>
                         {p.busy === "bind:" + d.id ? "绑定中…" : "绑定"}</button>
@@ -997,8 +998,9 @@ function PairFold({ snap, bridge }: { snap: SettingsSnapshot; bridge: SettingsBr
 function General({ snap, bridge }: { snap: SettingsSnapshot; bridge: SettingsBridge }) {
   const p = snap.prefs;
   const toggle = (key: string, on: boolean) => (
-    <button className="set-btn" onClick={() => bridge.onTogglePref(key)}>
-      {on ? "已开启" : "已关闭"}</button>
+    <FormSwitch className="set-btn" checked={on}
+      onCheckedChange={() => bridge.onTogglePref(key)}>
+      {on ? "已开启" : "已关闭"}</FormSwitch>
   );
   return (
     <>
@@ -1010,26 +1012,26 @@ function General({ snap, bridge }: { snap: SettingsSnapshot; bridge: SettingsBri
           </select>
         </Line>
         <Line t="语言" d="界面语言">
-          <select className="set-sel" aria-label="语言" value={p.lang || "zh-CN"}
-            onChange={(e) => bridge.onPref("jarvis-lang", e.target.value)}>
+          <FormSelect className="set-sel" aria-label="语言" value={p.lang || "zh-CN"}
+            onValueChange={(v) => bridge.onPref("jarvis-lang", v)}>
             <option value="zh-CN">简体中文</option><option value="en">English</option>
-          </select>
+          </FormSelect>
         </Line>
         <Line t="日期格式" d="通知、生日等日期按此显示">
-          <select className="set-sel" aria-label="日期格式" value={p.datefmt}
-            onChange={(e) => bridge.onPref("jarvis-datefmt", e.target.value)}>
+          <FormSelect className="set-sel" aria-label="日期格式" value={p.datefmt}
+            onValueChange={(v) => bridge.onPref("jarvis-datefmt", v)}>
             <option value="iso">2026-12-19（年-月-日）</option>
             <option value="cn">2026年12月19日</option>
             <option value="us">12/19/2026（月/日/年）</option>
-          </select>
+          </FormSelect>
         </Line>
         <Line t="时区" d="排期与提醒使用的时区">
-          <select className="set-sel" aria-label="时区" value={p.tz}
-            onChange={(e) => bridge.onPref("jarvis-tz", e.target.value)}>
+          <FormSelect className="set-sel" aria-label="时区" value={p.tz}
+            onValueChange={(v) => bridge.onPref("jarvis-tz", v)}>
             {["America/Tijuana", "Asia/Shanghai", "Asia/Hong_Kong", "UTC"].map((z) => (
               <option key={z}>{z}</option>
             ))}
-          </select>
+          </FormSelect>
         </Line>
         <Line t="界面动画" d="减少界面动画">{toggle("jarvis-reduce-motion", p.motion)}</Line>
         <Line t="吉祥物全动态" d={p.perfTier === "static"
@@ -1054,12 +1056,12 @@ function General({ snap, bridge }: { snap: SettingsSnapshot; bridge: SettingsBri
           <Line t="键盘快捷键唤起" d="指向屏幕内容时，无需动手即可与 Bot 对话">
             {toggle("jarvis-point-chat", p.pointChat)}</Line>
           <Line t="快捷键组合" d="唤起后点击任意内容带入聊天框">
-            <select className="set-sel" aria-label="指点聊天快捷键" value={p.pointCombo}
-              onChange={(e) => bridge.onPref("jarvis-point-combo", e.target.value)}>
+            <FormSelect className="set-sel" aria-label="指点聊天快捷键" value={p.pointCombo}
+              onValueChange={(v) => bridge.onPref("jarvis-point-combo", v)}>
               <option value="alt-space">Alt + Space</option>
               <option value="ctrl-space">Ctrl + Space</option>
               <option value="alt-j">Alt + J</option>
-            </select>
+            </FormSelect>
           </Line>
           <Line t="打开指点聊天时发起语音聊天" d="唤起并点选内容后自动开始语音输入">
             {toggle("jarvis-point-voice", p.pointVoice)}</Line>
