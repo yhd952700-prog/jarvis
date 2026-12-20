@@ -4926,33 +4926,6 @@ Error generating stack: `+i.message+`
       "/material-supplied",
       { method: "POST", body: { bot_id: String(botId || "") } });
   }
-  /* connectAvatarSSE：单接缝 SSE（snapshot 对齐 + changed 增量），
-     复用 avatarStream 的鉴权 fetch 流；断线由页面 living 模块重连。 */
-  function connectAvatarSSE(onEvent, onError) {
-    function conv(it) {
-      if (!it) return null;
-      return { botId: String(it.bot_id || ""), state: String(it.state || "offline"),
-        seq: Number(it.seq || 0), activity: it.activity || null,
-        detail: it.detail || {},
-        blockedTasks: Array.isArray(it.blockedTasks) ? it.blockedTasks
-          : (Array.isArray(it.blocked_tasks) ? it.blocked_tasks : []),
-        waitingTasks: Array.isArray(it.waitingTasks) ? it.waitingTasks
-          : (Array.isArray(it.waiting_tasks) ? it.waiting_tasks : []) };
-    }
-    var handle = avatarStream({
-      onSnapshot: function (snap) {
-        var items = (snap.employees || []).map(conv).filter(Boolean);
-        if (snap.jarvis) items.push(conv(snap.jarvis));
-        onEvent({ type: "snapshot", seq: snap.seq || 0, employees: items });
-      },
-      onChanged: function (it) {
-        var item = conv(it);
-        if (item) onEvent({ type: "changed", seq: item.seq, employee: item });
-      }
-    });
-    handle.done.catch(function (e) { if (onError) onError(e); });
-    return handle;
-  }
   /* ㉑ 旧 fork 缺失面重接（F-02 登记 A 组）：创建草稿/邮箱校验、
      botconsole 观察接管、桌面会话、成果下载、pages35 例程/技能库/
      企业知识/身份/运维/备份/支持工单等真端点，单实现不双写。 */
@@ -5070,67 +5043,9 @@ Error generating stack: `+i.message+`
                      ? d.matches_allowed_domains : null };
       });
   }
-  function observeBot(botId) {
-    return request("/v1/ops/bots/" + enc(botId) + "/observe").then(function (d) {
-      return {
-        botId: String((d && d.bot_id) || botId),
-        state: (d && d.state) || null,
-        currentItemId: (d && d.current_item_id) || null,
-        takenOver: !!(d && d.taken_over),
-        dispatchBlocked: !!(d && d.dispatch_blocked),
-        recentActivity: ((d && d.recent_activity) || []).map(function (a) {
-          return { eventType: String(a.event_type || ""), outcome: String(a.outcome || ""),
-                   timestamp: a.timestamp || null,
-                   correlationId: a.correlation_id ? String(a.correlation_id) : "" };
-        })
-      };
-    });
-  }
-  function takeoverBot(botId) {
-    return request("/v1/ops/bots/" + enc(botId) + "/takeover", { method: "POST", body: {} })
-      .then(function (d) { return { takenOver: !!(d && d.taken_over),
-        dispatchBlocked: !!(d && d.dispatch_blocked) }; });
-  }
-  function releaseBot(botId) {
-    return request("/v1/ops/bots/" + enc(botId) + "/release", { method: "POST", body: {} })
-      .then(function (d) { return { takenOver: !!(d && d.taken_over),
-        released: !!(d && d.released),
-        dispatchBlocked: !!(d && d.dispatch_blocked) }; });
-  }
-  function mapDesktopSession(s) {
-    if (!s || !s.session_id) return null;
-    return { sessionId: String(s.session_id), botKey: String(s.bot_key || ""),
-      actor: String(s.actor || ""), status: String(s.status || ""),
-      paused: !!s.paused, holder: s.holder ? String(s.holder) : "",
-      pendingApprovalId: s.pending_approval_id ? String(s.pending_approval_id) : "",
-      desktopBackend: String(s.desktop_backend || ""),
-      desktopBackendReal: !!s.desktop_backend_real,
-      browserBackend: String(s.browser_backend || ""),
-      browserBackendReal: !!s.browser_backend_real };
-  }
-  function desktopSessionControl(sessionId, action) {
-    if (["pause", "resume", "close"].indexOf(action) < 0) {
-      return Promise.reject(err("bad_action", "未知桌面会话动作：" + action));
-    }
-    return request("/v1/desktop-control/sessions/" + enc(sessionId) + "/" + action,
-      { method: "POST", body: {} }).then(function (d) {
-        return mapDesktopSession(d && d.session);
-      });
-  }
-  function startDesktopSession(botId) {
-    return request("/v1/desktop-control/sessions", { method: "POST",
-      body: { bot_key: String(botId), actor: String(botId) } })
-      .then(function (d) { return mapDesktopSession(d && d.session); });
-  }
   function blobUrl(path) {
     return requestBlob(path).then(function (blob) {
       return URL.createObjectURL(blob); });
-  }
-  function desktopScreenUrl(sessionId) {
-    return blobUrl("/v1/desktop-control/sessions/" + enc(sessionId) + "/screen");
-  }
-  function browserScreenUrl(botId) {
-    return blobUrl("/v1/desktop-control/bots/" + enc(botId) + "/browser/screen");
   }
   function routinesSummary() { return request("/v1/routines/summary"); }
   function pendingReminders() { return request("/v1/reminders/pending"); }
@@ -5187,9 +5102,6 @@ Error generating stack: `+i.message+`
   }
   function opsDailySummary() { return request("/v1/ops/daily-summary"); }
   function opsTokenRanking() { return request("/v1/ops/token-efficiency/ranking"); }
-  function replaceHostAllowlist(body) {
-    return request("/v1/owner/host-command/allowlist", { method: "PUT", body: body || {} });
-  }
   function getSupportTicket(ticketId) {
     return request("/v1/support/tickets/" + enc(needId(ticketId, "工单 ID")));
   }
@@ -5241,14 +5153,12 @@ Error generating stack: `+i.message+`
 
   window.JarvisAdapter = {
     live: live,
-    createBotDraft: createBotDraft, confirmBotDraft: confirmBotDraft, discardBotDraft: discardBotDraft, checkMemberEmail: checkMemberEmail, observeBot: observeBot, takeoverBot: takeoverBot, releaseBot: releaseBot, desktopSessionControl: desktopSessionControl, startDesktopSession: startDesktopSession, desktopScreenUrl: desktopScreenUrl, browserScreenUrl: browserScreenUrl, routinesSummary: routinesSummary, pendingReminders: pendingReminders, ackReminderDelivery: ackReminderDelivery, updateReminder: updateReminder, toolWhitelist: toolWhitelist, skillLibraryCategories: skillLibraryCategories, skillLibraryUsage: skillLibraryUsage, skillBindings: skillBindings, skillAudit: skillAudit, listPlugins: listPlugins, listMemoryDecisions: listMemoryDecisions, knowledgeEnterpriseStatus: knowledgeEnterpriseStatus, listEnterpriseDocuments: listEnterpriseDocuments, expiringEnterpriseDocuments: expiringEnterpriseDocuments, networkEgress: networkEgress, identitySummary: identitySummary, identityPrincipals: identityPrincipals, identityPermissions: identityPermissions, opsFleet: opsFleet, opsInbox: opsInbox, opsRouting: opsRouting, setOpsBalanceAlert: setOpsBalanceAlert, opsLedgerDrilldown: opsLedgerDrilldown, opsDailySummary: opsDailySummary, opsTokenRanking: opsTokenRanking, replaceHostAllowlist: replaceHostAllowlist, getSupportTicket: getSupportTicket, dashboardAnalytics: dashboardAnalytics, readyCheck: readyCheck, testConnection: testConnection, listGlobalLegacy: listGlobalLegacy, claimGlobalLegacy: claimGlobalLegacy, defaultAvatarId: defaultAvatarId,
-    standalone: standalone,
+    createBotDraft: createBotDraft, confirmBotDraft: confirmBotDraft, discardBotDraft: discardBotDraft, checkMemberEmail: checkMemberEmail, routinesSummary: routinesSummary, pendingReminders: pendingReminders, ackReminderDelivery: ackReminderDelivery, updateReminder: updateReminder, toolWhitelist: toolWhitelist, skillLibraryCategories: skillLibraryCategories, skillLibraryUsage: skillLibraryUsage, skillBindings: skillBindings, skillAudit: skillAudit, listPlugins: listPlugins, listMemoryDecisions: listMemoryDecisions, knowledgeEnterpriseStatus: knowledgeEnterpriseStatus, listEnterpriseDocuments: listEnterpriseDocuments, expiringEnterpriseDocuments: expiringEnterpriseDocuments, networkEgress: networkEgress, identitySummary: identitySummary, identityPrincipals: identityPrincipals, identityPermissions: identityPermissions, opsFleet: opsFleet, opsInbox: opsInbox, opsRouting: opsRouting, setOpsBalanceAlert: setOpsBalanceAlert, opsLedgerDrilldown: opsLedgerDrilldown, opsDailySummary: opsDailySummary, opsTokenRanking: opsTokenRanking, getSupportTicket: getSupportTicket, dashboardAnalytics: dashboardAnalytics, readyCheck: readyCheck, testConnection: testConnection, listGlobalLegacy: listGlobalLegacy, claimGlobalLegacy: claimGlobalLegacy, 
     modeReason: modeReason,
     apiRejected: apiRejected,
     apiBase: apiBase,
     connected: function () { return !!token; },
     sessionInfo: function () { return sessionInfo; },
-    jarvisBotId: function () { return jarvisBotId; },
     errorText: errorText,
     connect: connect,
     listEmployees: listEmployees,
@@ -5374,12 +5284,11 @@ Error generating stack: `+i.message+`
     opsDeviceRevoke: opsDeviceRevoke, opsDiagnostics: opsDiagnostics,
     startupPlugins: startupPlugins,
     listRoutines: listRoutines, createRoutine: createRoutine, updateRoutine: updateRoutine, setRoutineEnabled: setRoutineEnabled, runRoutine: runRoutine, skipNextRoutine: skipNextRoutine, deleteRoutine: deleteRoutine, routineRuns: routineRuns, shareRoutine: shareRoutine, importRoutineShare: importRoutineShare, setRoutinesPauseAll: setRoutinesPauseAll, listReminders: listReminders, createReminder: createReminder, deleteReminder: deleteReminder,
-    listTeachDrafts: listTeachDrafts, confirmTeachDraft: confirmTeachDraft, discardTeachDraft: discardTeachDraft, listInbox: listInbox, inboxSummary: inboxSummary, markInboxRead: markInboxRead, governanceStatus: governanceStatus, governancePause: governancePause, governanceResume: governanceResume, governanceEmergencyStop: governanceEmergencyStop, governanceEmergencyStopClear: governanceEmergencyStopClear, governanceClaims: governanceClaims, grantTool: grantTool, revokeTool: revokeTool, verificationChecklist: verificationChecklist, checkVerificationItem: checkVerificationItem, listSkillBindings: listSkillBindings, setSkillEnabled: setSkillEnabled, listMemoryEntries: listMemoryEntries, memoryLayers: memoryLayers, exportMemory: exportMemory, deleteMemoryEntry: deleteMemoryEntry, knowledgeStatus: knowledgeStatus, listKnowledgeDocuments: listKnowledgeDocuments, searchKnowledge: searchKnowledge, deleteKnowledgeDocument: deleteKnowledgeDocument, readFileContent: readFileContent, downloadFile: downloadFile, aboutInfo: aboutInfo, systemHealth: systemHealth, connectionDetail: connectionDetail, startConnectionOAuth: startConnectionOAuth, revokeConnection: revokeConnection, setConnectionVisibleBots: setConnectionVisibleBots, connectWordpress: connectWordpress, connectNotion: connectNotion, connectSlack: connectSlack, opsLayer0: opsLayer0, opsUnitCost: opsUnitCost, opsBalanceAlerts: opsBalanceAlerts, opsTokenWeekly: opsTokenWeekly, opsLockStatus: opsLockStatus, opsLock: opsLock, opsUnlock: opsUnlock, opsSetLockPassword: opsSetLockPassword, opsClearLockPassword: opsClearLockPassword, opsControl: opsControl, setEmployeeBudget: setEmployeeBudget, hostAllowlist: hostAllowlist, hostAllowlistVersions: hostAllowlistVersions, addHostAllowlist: addHostAllowlist, deleteHostAllowlist: deleteHostAllowlist, rollbackHostAllowlist: rollbackHostAllowlist, backupStatus: backupStatus, backupRunNow: backupRunNow, backupRestoreLatest: backupRestoreLatest, backupExportBundle: backupExportBundle, submitFeedback: submitFeedback, listSupportTickets: listSupportTickets, setSupportTicketStatus: setSupportTicketStatus, closeSupportTicket: closeSupportTicket, myDataExport: myDataExport, deleteMyDataPreview: deleteMyDataPreview, deleteMyDataConfirm: deleteMyDataConfirm, dashboardSummary: dashboardSummary, systemMetrics: systemMetrics, listAlerts: listAlerts, alertRules: alertRules, dashboardActivity: dashboardActivity, dashboardRoster: dashboardRoster, pendingPolicyApprovals: pendingPolicyApprovals, productionPreflight: productionPreflight, listSelfModProposals: listSelfModProposals, getSelfModProposal: getSelfModProposal, selfModConfirmTest: selfModConfirmTest, selfModRunOnCopy: selfModRunOnCopy, selfModConfirmPromote: selfModConfirmPromote, selfModFinalize: selfModFinalize, selfModRollback: selfModRollback, vaultGeneratePassword: vaultGeneratePassword, vaultPasswordStrength: vaultPasswordStrength, vaultExportMasked: vaultExportMasked, accountSettings: accountSettings, updateAccountSettings: updateAccountSettings, saveTimezone: saveTimezone, searchBots: searchBots, searchSessions: searchSessions, globalSearch: globalSearch, healthBar: healthBar, downloadMyDataZip: downloadMyDataZip, downloadOpsLedger: downloadOpsLedger, importSkill: importSkill, desktopDownloadLink: desktopDownloadLink, loadConnections: loadConnections,
+    listTeachDrafts: listTeachDrafts, confirmTeachDraft: confirmTeachDraft, discardTeachDraft: discardTeachDraft, listInbox: listInbox, inboxSummary: inboxSummary, markInboxRead: markInboxRead, governanceStatus: governanceStatus, governancePause: governancePause, governanceResume: governanceResume, governanceEmergencyStop: governanceEmergencyStop, governanceEmergencyStopClear: governanceEmergencyStopClear, governanceClaims: governanceClaims, grantTool: grantTool, revokeTool: revokeTool, verificationChecklist: verificationChecklist, checkVerificationItem: checkVerificationItem, listSkillBindings: listSkillBindings, setSkillEnabled: setSkillEnabled, listMemoryEntries: listMemoryEntries, memoryLayers: memoryLayers, exportMemory: exportMemory, deleteMemoryEntry: deleteMemoryEntry, knowledgeStatus: knowledgeStatus, listKnowledgeDocuments: listKnowledgeDocuments, searchKnowledge: searchKnowledge, deleteKnowledgeDocument: deleteKnowledgeDocument, readFileContent: readFileContent, downloadFile: downloadFile, aboutInfo: aboutInfo, systemHealth: systemHealth, connectionDetail: connectionDetail, startConnectionOAuth: startConnectionOAuth, revokeConnection: revokeConnection, setConnectionVisibleBots: setConnectionVisibleBots, connectWordpress: connectWordpress, connectNotion: connectNotion, connectSlack: connectSlack, opsLayer0: opsLayer0, opsUnitCost: opsUnitCost, opsBalanceAlerts: opsBalanceAlerts, opsTokenWeekly: opsTokenWeekly, opsLockStatus: opsLockStatus, opsLock: opsLock, opsUnlock: opsUnlock, opsSetLockPassword: opsSetLockPassword, opsClearLockPassword: opsClearLockPassword, opsControl: opsControl, setEmployeeBudget: setEmployeeBudget, hostAllowlist: hostAllowlist, hostAllowlistVersions: hostAllowlistVersions, addHostAllowlist: addHostAllowlist, deleteHostAllowlist: deleteHostAllowlist, rollbackHostAllowlist: rollbackHostAllowlist, backupStatus: backupStatus, backupRunNow: backupRunNow, backupRestoreLatest: backupRestoreLatest, backupExportBundle: backupExportBundle, submitFeedback: submitFeedback, listSupportTickets: listSupportTickets, setSupportTicketStatus: setSupportTicketStatus, closeSupportTicket: closeSupportTicket, myDataExport: myDataExport, deleteMyDataPreview: deleteMyDataPreview, deleteMyDataConfirm: deleteMyDataConfirm, dashboardSummary: dashboardSummary, systemMetrics: systemMetrics, listAlerts: listAlerts, alertRules: alertRules, dashboardActivity: dashboardActivity, dashboardRoster: dashboardRoster, pendingPolicyApprovals: pendingPolicyApprovals, productionPreflight: productionPreflight, listSelfModProposals: listSelfModProposals, getSelfModProposal: getSelfModProposal, selfModConfirmTest: selfModConfirmTest, selfModRunOnCopy: selfModRunOnCopy, selfModConfirmPromote: selfModConfirmPromote, selfModFinalize: selfModFinalize, selfModRollback: selfModRollback, vaultGeneratePassword: vaultGeneratePassword, vaultPasswordStrength: vaultPasswordStrength, vaultExportMasked: vaultExportMasked, accountSettings: accountSettings, updateAccountSettings: updateAccountSettings, saveTimezone: saveTimezone, globalSearch: globalSearch, healthBar: healthBar, downloadMyDataZip: downloadMyDataZip, downloadOpsLedger: downloadOpsLedger, importSkill: importSkill, desktopDownloadLink: desktopDownloadLink, loadConnections: loadConnections,
     listSkillDrafts: listSkillDrafts, decideSkillDraft: decideSkillDraft,
     listSkillDraftApprovals: listSkillDraftApprovals,
     decideSkillDraftApproval: decideSkillDraftApproval,
     disposeApprovalCard: disposeApprovalCard,
-    listSubscriptionPresets: listSubscriptionPresets,
     startOAuth: startOAuth, completeOAuth: completeOAuth,
     oidcDiscover: oidcDiscover, refreshOAuth: refreshOAuth,
     setProviderOwnership: setProviderOwnership,
@@ -5390,12 +5299,10 @@ Error generating stack: `+i.message+`
     registerPushSubscription: registerPushSubscription,
     unregisterPushSubscription: unregisterPushSubscription,
     sendPushTest: sendPushTest,
-    enc: enc, needId: needId,
     crossDeviceVersion: crossDeviceVersion,
     bindDeviceEmployee: bindDeviceEmployee,
     unbindDeviceEmployee: unbindDeviceEmployee,
     supplyMaterial: supplyMaterial,
-    connectAvatarSSE: connectAvatarSSE,
     searchAllFiles: searchAllFiles,
     spaceSharedPath: spaceSharedPath
   };
