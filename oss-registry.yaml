@@ -1095,9 +1095,9 @@ components:
     import_name: watchfiles
     license: "MIT License"
     category: tooling
-    used: "no"
+    used: "yes"
     risk: low
-    action: "随包传递依赖（实测 1.2.0）；src/ 无直接 import。"
+    action: "机会与风险雷达文件事件唯一权威（awatch，锁 1.3.0，pyproject 直接声明）；事件只作 hint、Go 指纹比对为真相。"
   - name: websockets
     import_name: websockets
     license: "BSD-3-Clause"

@@ -3668,6 +3668,11 @@ def get_app() -> FastAPI:
     # 管理员面，唯一权威 src.ai.evolution。
     from .evolution_api import router as evolution_router
     app.include_router(evolution_router)
+
+    # 机会与风险雷达（V3-V10前五项之三）：信号登记/扫描/计数状态，
+    # 管理员面，唯一权威 src.ai.opportunity_radar，挂巡检链不造第二调度。
+    from .radar_api import router as radar_router
+    app.include_router(radar_router)
     _startup_mark("路由：health / observability 完成")
 
     # 系统自生成运行状态（Phase 4 status 线）：GET /v1/status，只读。
