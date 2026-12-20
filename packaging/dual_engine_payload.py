@@ -742,6 +742,8 @@ _REGISTERED_COMPONENTS = {
     ('hermes-data-retention', 'f475d8c5e7f7a21dfeaa53317d5c4215e6bcc785', 'MIT', 'upstream_core_port', 'append', 'hermes/dual-engine-data-retention'),
     ('paperclip-knowledge-abstention', '76e93e69032b5e95ea6023fbfba7c8f02b5ffb77', 'MIT', 'upstream_core_port', 'append', 'paperclip/dual-engine-knowledge-abstention'),
     ('paperclip-license-assessment', '76e93e69032b5e95ea6023fbfba7c8f02b5ffb77', 'MIT', 'upstream_core_port', 'append', 'paperclip/dual-engine-license-assessment'),
+    ('agno-crewai-review-debate', 'agno 913d32f069ad1f7762e12e010662a1cb4a6b2aa8; crewai bb07bbc1418718aea632550b16b7ec3194f1f46e', 'Apache-2.0 AND MIT', 'upstream_core_port', 'append', 'agno-crewai/dual-engine-review-debate'),
+    ('paperclip-version-change', '76e93e69032b5e95ea6023fbfba7c8f02b5ffb77', 'MIT', 'upstream_core_port', 'append', 'paperclip/dual-engine-version-change'),
 }
 
 

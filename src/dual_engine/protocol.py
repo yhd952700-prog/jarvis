@@ -250,6 +250,7 @@ METHOD_SCHEMAS: dict[str, dict[str, Any]] = {
     "knowledge.abstention": _op_method(1),
     "review.debate": _op_method(1),
     "license.assessment": _op_method(1),
+    "version.change": _op_method(1),
     # Runtime contract only (agent.step unwired, fail-closed in
     # sidecar dispatchRuntime; Python mirror guard in
     # src/dual_engine/runtime.py validate_runtime_job).

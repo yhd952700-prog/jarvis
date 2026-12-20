@@ -62,6 +62,7 @@ import { executeJob } from "./job.ts";
 import { dispatchKnowledgeAbstention } from "./knowledge-abstention.ts";
 import { dispatchReviewDebate } from "./review-debate.ts";
 import { dispatchLicenseAssessment } from "./license-assessment.ts";
+import { dispatchVersionChange } from "./version-change.ts";
 import { dispatchRuntime } from "./runtime/runtime-contract.ts";
 
 interface BootConfig {
@@ -315,7 +316,8 @@ async function dispatch(
     case "data.retention":
     case "knowledge.abstention":
     case "review.debate":
-    case "license.assessment": {
+    case "license.assessment":
+    case "version.change": {
       // Space layer (final): signed envelope space must match params space.
       if (!envelopeSpaceId || envelopeSpaceId !== params.space_id) {
         throw new RpcError("CONTRACT_INVALID", "space mismatch", 403);
@@ -419,6 +421,12 @@ async function dispatch(
                                   })
                               : method === "license.assessment"
                                 ? dispatchLicenseAssessment({
+                                    space_id: params.space_id as string,
+                                    method: params.op as string,
+                                    params: params.payload as Record<string, unknown>,
+                                  })
+                              : method === "version.change"
+                                ? dispatchVersionChange({
                                     space_id: params.space_id as string,
                                     method: params.op as string,
                                     params: params.payload as Record<string, unknown>,

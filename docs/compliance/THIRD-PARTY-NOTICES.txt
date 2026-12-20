@@ -614,6 +614,19 @@ JARVIS 双引擎随安装包分发 Node sidecar（无状态执行运行时，Pyt
   用户内容不进；global_legacy 桶），Python 判定已删、核心不可用
   fail-closed 扫描抛错不伪造 allowed。许可证文本：
   src/integrations/paperclip/LICENSE.txt。
+- Paperclip dual-engine version change — MIT License，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，判定形态移植于
+  sidecar/src/version-change.ts（上游
+  packages/shared/src/validators/*，目录级 packages/shared
+  package.json license=MIT、根 LICENSE MIT，无上游根 NOTICE，
+  无 enterprise/ee 路径）；版本变更判定（首次抓取非变更/抓取
+  失败不制造变更/发布失败只比 commit/旧快照 tag 兼容/理由
+  文案）自 Python intel/changes.py 移入本核
+  （Python 适配 src/dual_engine/version_change.py，GitHub
+  抓取/快照变更落盘/报告组装留 Python，版本/tag/commit 公开
+  元数据进 IPC、用户内容不进；global_legacy 桶），Python 判定
+  已删、核心不可用 fail-closed 扫描抛错不伪造变更结论。
+  许可证文本：src/integrations/paperclip/LICENSE.txt。
 - Paperclip dual-engine governance form — MIT License，commit
   76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，审计事件形态适配于
   src/dual_engine/gate.py（DB store 未移植，避免第二真相）。
