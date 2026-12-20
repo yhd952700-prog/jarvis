@@ -17,9 +17,7 @@
 
 from __future__ import annotations
 
-import json
 import logging
-import os
 import re
 import threading
 import uuid
@@ -27,15 +25,12 @@ from typing import Any, Dict, Iterable, List, Optional
 
 from src.common.data_paths import workspace_store_path
 from src._time import utc_now_iso_z as _now
-from src.common.atomic_write import atomic_write_json
+from src.common.atomic_write import JsonDocumentStoreMixin
 
 logger = logging.getLogger(__name__)
 
 #: 同进程内所有 ``SkillStore`` 实例共享的写锁（每个请求都 new 一个 store）。
 _PROCESS_WRITE_LOCK = threading.Lock()
-
-#: Windows 上 ``os.replace`` 与读取瞬时冲突时的短重试次数。
-_READ_ATTEMPTS = 3
 
 #: 技能名与说明的长度上限（防止有人把整篇文档塞进名字里）。
 _NAME_LIMIT = 80
@@ -139,10 +134,15 @@ def normalize_dependencies(values: Any) -> List[Dict[str, str]]:
     return out[:20]
 
 
-class SkillStore:
+class SkillStore(JsonDocumentStoreMixin):
     """技能清单的读写。实例很轻，每个请求 new 一个即可（无进程级缓存）。"""
 
     VERSION = 1
+    _document_key = "skills"
+    _document_empty_value = dict
+    _document_label = "技能库"
+    _document_shape = "version/skills"
+    _document_error = SkillStoreError
 
     def __init__(self, path: Optional[str] = None) -> None:
         self.path = path or self._default_store_path()
@@ -155,42 +155,6 @@ class SkillStore:
     # ------------------------------------------------------------------ #
     # Low-level IO
     # ------------------------------------------------------------------ #
-    def _empty_document(self) -> Dict[str, Any]:
-        return {"version": self.VERSION, "skills": {}}
-
-    def _load_document(self, *, strict: bool = True) -> Dict[str, Any]:
-        """读取整份文档；读不懂就抛错，绝不返回"空库"假装没数据。"""
-        if not os.path.exists(self.path):
-            return self._empty_document()
-        last_error: Optional[BaseException] = None
-        for _ in range(_READ_ATTEMPTS):
-            try:
-                with open(self.path, "r", encoding="utf-8") as handle:
-                    raw = json.load(handle)
-                if not isinstance(raw, dict) or not isinstance(
-                    raw.get("skills"), dict
-                ):
-                    raise SkillStoreError(
-                        f"技能库格式不可识别：{self.path}（期望 version/skills 结构）。"
-                    )
-                return raw
-            except (OSError, json.JSONDecodeError) as exc:  # 瞬时占用 / 半截文件
-                last_error = exc
-                continue
-        raise SkillStoreError(
-            f"技能库读取失败：{self.path}（{last_error}）。本次操作未执行。"
-        )
-
-    def _write_document(self, document: Dict[str, Any]) -> None:
-        document["version"] = self.VERSION
-        document["updated_at"] = _now()
-        try:
-            atomic_write_json(self.path, document)
-        except OSError as exc:
-            raise SkillStoreError(
-                f"技能库写入失败：{self.path}（{exc}）。本次修改没有落盘。"
-            ) from exc
-
     # ------------------------------------------------------------------ #
     # Queries
     # ------------------------------------------------------------------ #

@@ -233,6 +233,8 @@ class PagerDutyAdapter(BaseIntegrationAdapter):
     - Incident notes
     """
 
+    _repr_extras = (('user', '_user_name'),)
+
     def __init__(self, config: IntegrationConfig):
         if config.auth_type == AuthType.NONE:
             config.auth_type = AuthType.API_KEY
@@ -1155,9 +1157,3 @@ class PagerDutyAdapter(BaseIntegrationAdapter):
         except Exception as e:
             raise self._handle_error(f"Request error: {e}")
 
-    def __repr__(self) -> str:
-        return (
-            f"<PagerDutyAdapter name={self.config.name} "
-            f"status={self._status.value} "
-            f"user={self._user_name or 'unknown'}>"
-        )

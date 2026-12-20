@@ -19,42 +19,29 @@ from __future__ import annotations
 
 from typing import Any, Dict
 
-
-def _center_notion_connected(center: Any, space_id: Any = None) -> bool:
-    """连接中心 notion 是否已连接。中心未传/不可用时 False。"""
-    if center is None:
-        return False
-    try:
-        entry = (center.get("notion", space_id=space_id)
-                 if space_id is not None else center.get("notion"))
-    except Exception:
-        return False
-    return bool(entry) and entry.get("status") == "connected"
+from .center_status import center_connected, connection_status_dict
 
 
 def is_notion_configured(center: Any = None, space_id: Any = None) -> bool:
     """连接中心 notion 已连接即算接通。"""
-    return _center_notion_connected(center, space_id)
+    return center_connected(center, "notion", space_id)
 
 
 def notion_status(center: Any = None, space_id: Any = None) -> Dict[str, Any]:
     """Notion 接通状态（给设置页与 ``/v1/connections`` 用）。"""
-    configured = _center_notion_connected(center, space_id)
-    return {
-        "configured": configured,
-        "status": "configured" if configured else "not_configured",
-        "route": "official_api",
-        "route_label": "Notion 官方 REST API（api.notion.com，内部 Integration token，只读）",
-        "risk": "low",
-        "source": "connection_center" if configured else "",
-        "missing": [] if configured else ["notion_integration_token"],
-        "setup_steps": [
+    configured = center_connected(center, "notion", space_id)
+    return connection_status_dict(
+        configured,
+        route_label="Notion 官方 REST API（api.notion.com，内部 Integration token，只读）",
+        source="connection_center" if configured else "",
+        missing=[] if configured else ["notion_integration_token"],
+        setup_steps=[
             "在 Notion → 设置 → 连接/Integration → 新建一个内部 Integration（Internal integration），复制它的 secret token（ntn_…，只显示一次）。",
             "把 token 填进 Jarvis 连接中心（Notion 连接表单），提交后会实测 GET users/me 校验。",
             "把要给 Jarvis 用的页面/数据库分享给这个 Integration（页面右上角 Share → 选该 Integration）；不分享的页面 Jarvis 看不到，这是 Notion 的权限模型，不是故障。",
             "搜索与取页是只读的：能查已分享的页面/数据库，不能代你建页、改属性、写块。",
         ],
-    }
+    )
 
 
 def _default_center() -> Any:

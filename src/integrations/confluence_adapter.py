@@ -212,6 +212,8 @@ class ConfluenceAdapter(BaseIntegrationAdapter):
     - Users and groups
     """
 
+    _repr_extras = (('user', '_user_display_name'),)
+
     def __init__(self, config: IntegrationConfig):
         if config.auth_type == AuthType.NONE:
             config.auth_type = AuthType.BASIC_AUTH
@@ -1033,9 +1035,3 @@ class ConfluenceAdapter(BaseIntegrationAdapter):
         except Exception as e:
             raise self._handle_error(f"Request error: {e}")
 
-    def __repr__(self) -> str:
-        return (
-            f"<ConfluenceAdapter name={self.config.name} "
-            f"status={self._status.value} "
-            f"user={self._user_display_name or 'unknown'}>"
-        )

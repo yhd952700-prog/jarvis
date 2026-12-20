@@ -411,8 +411,12 @@ def _goals_for_project(
 
     if viewer is not None:
         # 项目详情里的目标摘要同样按账号可见性过滤：分享一个项目容器，
-        # 不等于把别人挂在里面的目标内容一起公开。
-        items = [item for item in items if viewer.sees(item)]
+        # 不等于把别人挂在里面的目标内容一起公开。Space 门同十八批
+        # goals 面（space_guard.goal_space_member_ok 单权威，经
+        # _goal_space_ok）：祖先非成员/被移出成员不见 space-bound
+        # goal 的标题/计数/产物，容器本身沿账号口径。
+        items = [item for item in items
+                 if viewer.sees(item) and mgr._goal_space_ok(item, viewer)]
     summaries = []
     for item in items:
         tasks = item.get("tasks", []) or []
@@ -702,6 +706,26 @@ def delete_project(
     if project is None or not viewer.owns(_visibility_entry(project)):
         raise _not_found()
     goal_ids = list(project.get("goal_ids", []) or [])
+    # Space 门内的关联 goal 对调用者不可见时，删除会解除其项目
+    # 关联（对 Space 实体的副作用）——中性 404 零副作用，成员/
+    # root 沿既有影响面口径。
+    if goal_ids:
+        try:
+            from .ai_management import AIStateManager
+
+            _mgr = AIStateManager()
+            with _mgr._goal_lock:
+                _entries = [dict(e) for e in _mgr._goals.values()
+                            if isinstance(e, dict)
+                            and e.get("project_id") == project_id]
+            if any(viewer.sees(e) and not _mgr._goal_space_ok(e, viewer)
+                   for e in _entries):
+                raise _not_found()
+        except HTTPException:
+            raise
+        except Exception as exc:  # noqa: BLE001 - 判定故障 fail-closed
+            logger.warning("delete_project: space gate failed: %s", exc)
+            raise _not_found() from exc
     linked = _goals_for_project(project_id, viewer)
     if linked and not force:
         sample = [
