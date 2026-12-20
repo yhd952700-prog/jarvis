@@ -839,3 +839,47 @@ ui2）、外部兼容未齐（启动器/发布预检/品牌门/发布核验/发�
 预检/品牌门/发布核验/发布包/诊断/护栏/可读性审计 tripwire
 已锁）、回滚已备。证据不齐，本批不删树。未动固定名/staging/
 releases/latest，未正式发布，enterprise/ee 未碰。
+
+## 第二十二批片B 核查（基线 641a3526，分支 fe22/console-20261219）
+
+防撞实测：治理合并已入 integration——governance-takeover/merge
+a2a5671f 为基线祖先，0763e368 已语义移植步3-6（make_release
+ui2 硬门/旧包 present-only、步4 frontend-contract.json 主签章 +
+旧镜像 + ui2 指纹、freeze payload present-only、步5 锁定待裁定、
+步6 CI 锁定）。governance/merge-20261219c 原分支 tip 仍
+487cd1d7 未合并（相对基线 ahead 44 / behind 342），其 diff 160
+文件触 console 主题/签章、stage_payload、freeze_checks（仅
+taskiq 两行）、selfmod，逐文件核实不触本批拟改
+check_frontend_source，不双改。主树 YHD-fwire-merge
+（integration 641a3526）脏态 2487 处、console/ 69 文件删除仍为
+未提交脏态，步1 未落定，不重复、不代提交、不碰主树。
+
+实测计数（登记口径 git grep 641a3526，排除两树）：console/
+跟踪 69、console-src/ 跟踪 106、树外引用文件 190（第二十一批
+189，+1 为治理新增 docs/DUAL-ENGINE-REGISTRY.md 登记文档提及，
+非代码回潮）、tests 引用 47、src 引用 23、.github 引用 2、
+scripts 27、packaging 8、docs 34、JARVIS_CONSOLE_DIST|
+JARVIS_DEFAULT_ENTRY 引用 33 文件。
+
+| 步 | 状态 | 本批证据 / 交接 |
+|---|---|---|
+| 1 console/ 删除落定 | **未落定** | 主树 69 删除未提交、基线仍跟踪 69；落定合并后根回落自动只剩 ui2 |
+| 2 观察归零 | 观察中，核销面在位 | 双计数 + configured_entry + legacy_bundle_present + console_dist_configured + observation_started_at 经 /v1/startup 回环 provider 核销，归零证据待观察期；删除门仍 = 双归零（旧包在位 + 观察窗足够长）或 Hughes 裁定 |
+| 3 打包同步 | 门槛未齐，真缺口已修 | 治理移植后 make_release 已 ui2 硬门/旧包 present-only，四处必备清单仍同含 console+ui2 原子批未动。新真缺口：冻结发布硬门 freeze_checks frontend-source（package-frozen.ps1 两处 Invoke-PyGate）硬要求 console-src 目录且指纹基线只覆盖旧源码，ui2 作者源不在基线内——步8 删树后 ui2 齐全也挡发布（sparse 树实测 exit2）、ui2 漂移无人门。现 ui2 作者源（ui2-clean + frontend/src）必查指纹入基线 ui2_source_fingerprint（旧基线无此字段只警告待采集），旧 console-src 在位才查（原指纹比对不变、残缺照报）、缺席标注跳过，capture 双指纹且旧包缺席不覆写旧指纹；守卫入 test_step3 + 五态功能测试。同类复扫：guardrails/readability/brand_guard/preflight/package-frozen 新鲜度/start_jarvis/launch_installed/installed_copy_drift/smoke_payload 均已 ui2 必查/present-only；diagnostics 必备清单属四处原子批；smoke_release_ui/startup_reach_login/a11y_console_acceptance 步6 测试面；a11y_contrast/check_docs_ui_terms/i18n_coverage 未接 CI 门；verify_deployment_gate_vars 为部署 tripwire；build_console/console_provenance/resign 步4 签章面；repair 删除批；Dockerfile 旧 Node 阶段删除批 |
+| 4 升级契约 | 治理移植已落地部分 | frontend-contract.json 主签章 + 旧镜像 + ui2 指纹已入（0763e368），旧包仍可验、ui2-only 对旧校验器 fail-closed；console_contract 签章退役与老包升级兼容实测仍待裁定 |
+| 5 自改/自升门禁 | 锁定待裁定 | selfmod/selfupgrade 仍指 console-src，治理移植登记锁定至显式裁定；版本真相源迁移与前端自改面去留须治理裁定 |
+| 6 CI/测试 | 前置未齐，未执行 | workflow 引 console-src 恰 ci.yml + first-run-e2e.yml 两件（回潮守卫在位，后者仍构建旧树 promote，改验 ui2 跑绿需 CI 证据）；tests 引用 47，逐个删/改指随删除批。sup_frontend 陈旧断言登记交按钮/视觉面，不在本批双改 |
+| 7 资产 | 已执行（第五批） | 吉祥物原图已迁 src/desktop/assets（82958B 在位），window_icon 去 console 依赖守卫在位 |
+| 8 删树 | 未执行 | 前置 1/2/3/5/6 未齐，十查证据不齐不硬删。清零守卫面不变 |
+
+十查状态：动态路由观察中（核销面在位，归零证据待观察期）、
+注册/反射部分、配置 env 33 文件待删除批同批移除（部署显式指
+旧包面 tripwire 锁定 1 处）、插件/事件部分（插件面清零守卫）、
+CSS 主题清零守卫、构建未齐（Dockerfile 与单端口发布包均已带
+ui2，旧 Node 阶段待删除批；启动器/发布预检/品牌门/发布核验/
+发布包构建/桌面诊断/前端护栏/可读性审计/冻结源码门均已改 ui2
+硬门/必查）、外部兼容未齐（NSI 旧标志/升级签章仍待裁定）、
+Worker 部分（根 SW 注销策略删除批定）、测试/打包未齐（四处
+同步 + 各 tripwire 已锁）、回滚已备。证据不齐，本批不删树。
+未动固定名/staging/releases/latest，未正式发布，enterprise/ee
+未碰。

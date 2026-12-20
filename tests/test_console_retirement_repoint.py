@@ -361,6 +361,19 @@ def test_step3_packaging_required_entries_stay_in_sync() -> None:
     assert "def legacy_console_present(" in audit
     assert "keys = page_keys() if legacy else []" in audit
     assert "旧 console 不在位，跳过" in audit
+    # 第二十二批片B 真缺口：冻结发布硬门 freeze_checks
+    # frontend-source（package-frozen.ps1 两处 Invoke-PyGate）此前
+    # 硬要求 console-src 目录且指纹基线只覆盖旧源码，ui2 作者源
+    # 不在基线内——步8 删树后 ui2 齐全也挡发布、ui2 漂移无人门。
+    # 现 ui2 作者源必查指纹入基线，旧 console-src 在位才查
+    # （残缺照报）、缺席只标注跳过。
+    freeze = (
+        root / "scripts" / "release" / "freeze_checks.py"
+    ).read_text(encoding="utf-8")
+    assert 'UI2_SOURCE_DIRS: Tuple[str, ...] = ("ui2-clean", "frontend/src")' in freeze
+    assert "def ui2_source_state(" in freeze
+    assert "旧 console-src 缺席（回滚面已退役），跳过旧源码基线比对" in freeze
+    assert "找不到驾驶舱目录" not in freeze
 
 
 def test_step3_diagnostics_gates_ui2_not_legacy(
@@ -502,6 +515,58 @@ def test_step3_readability_audit_gates_ui2_not_legacy(
     assert audit.legacy_console_present(
         absent, {"JARVIS_AUDIT_CONSOLE_BASE": "http://x/console/"}
     ) is True
+
+
+def test_step3_freeze_frontend_source_gates_ui2_not_legacy(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """第二十二批片B：冻结前端源码门 ui2 必查、旧 console-src 在位才查。"""
+    import importlib.util
+
+    root = Path(__file__).resolve().parents[1]
+    spec = importlib.util.spec_from_file_location(
+        "freeze_checks",
+        root / "scripts" / "release" / "freeze_checks.py",
+    )
+    assert spec is not None and spec.loader is not None
+    freeze = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(freeze)
+    baseline = tmp_path / "baseline.json"
+    monkeypatch.setenv("JARVIS_FREEZE_BASELINE", str(baseline))
+
+    def build(base: Path, *, ui2: bool, legacy: str | None) -> Path:
+        base.mkdir(parents=True)
+        if ui2:
+            _write_index(base, "ui2-clean/index.html")
+            _write_index(base, "frontend/src/workbench/x.tsx")
+        if legacy is not None:
+            target = base / legacy
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text("x", encoding="utf-8")
+        return base
+
+    # 步8 落定态：旧 console-src 全缺席、ui2 齐全 -> 放行并可采集
+    # ui2 基线（修前硬失败 exit2，ui2 根本不入基线）。
+    absent = build(tmp_path / "a", ui2=True, legacy=None)
+    assert freeze.check_frontend_source(absent, None, capture=True) == 0
+    captured = json.loads(baseline.read_text(encoding="utf-8"))
+    assert captured["ui2_source_fingerprint"]
+    assert captured["ui2_file_count"] == 2
+    assert freeze.check_frontend_source(absent, None, capture=False) == 0
+    # ui2 作者源漂移 -> 基线比对硬失败，不许旧包缺席掩盖。
+    _write_index(absent, "ui2-clean/extra.html")
+    assert freeze.check_frontend_source(absent, None, capture=False) == 2
+    # ui2 缺席、旧包在位 -> 硬失败（不许拿旧 console 顶替权威）。
+    legacy_only = build(tmp_path / "b", ui2=False, legacy="console-src/src/App.tsx")
+    assert freeze.check_frontend_source(legacy_only, None, capture=False) == 2
+    # 旧包在位但残缺（目录在、无源码文件）-> 照报不弱化。
+    broken = build(tmp_path / "c", ui2=True, legacy="console-src/stray.txt")
+    assert freeze.check_frontend_source(broken, None, capture=False) == 2
+    # 双在位：旧基线指纹比对不变（基线旧指纹不符即失败）。
+    both = build(tmp_path / "d", ui2=True, legacy="console-src/src/App.tsx")
+    stale = dict(captured, source_fingerprint="0" * 64)
+    baseline.write_text(json.dumps(stale), encoding="utf-8")
+    assert freeze.check_frontend_source(both, None, capture=False) == 2
 
 
 def test_step3_cloud_bundle_gates_ui2_not_legacy(tmp_path: Path) -> None:
