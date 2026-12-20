@@ -87,6 +87,7 @@ def test_no_patch_overlap_in_replaced_modules():
         "workbench/entry.ts",
         "workbench/files-island.tsx",
         "workbench/i18n.ts",
+        "workbench/icons.tsx",
         "workbench/islands.tsx",
         "workbench/live-updates.ts",
         "workbench/locales/en.json",
@@ -819,7 +820,7 @@ def test_fe8_residual_cleanup():
     assert author.count("innerHTML") == 0
     assert author.count("data-act") == 0
     assert author.count("data-args") == 0
-    assert author.count("addEventListener") == 1
+    assert author.count("addEventListener") == 5  # on() + dark mq/visibility/storage (fe-suggest-c/d)
     assert foundation.count("addEventListener") == 1
     assert "target.addEventListener(type" in foundation
     for term in ("dispatchAction", "resolveAction", "arg: arg",
@@ -872,7 +873,7 @@ def test_fe9_important_layer_cleanup():
     assert author.count("@layer workbench{") == 1
     assert author.count("@layer guarantees{") == 1
     guarantees = author.split("@layer guarantees{", 1)[1].split("</style>", 1)[0]
-    for rule in ("select{padding-right:34px}",
+    for rule in ("select{padding-right:var(--spx-34)}",
                  "@media(prefers-reduced-motion:reduce){*,*::before,*::after"
                  "{animation:none;transition:none;scroll-behavior:auto}}",
                  "body.mobile button{min-height:44px;min-width:44px}"):
@@ -1035,7 +1036,7 @@ def test_fe10_buttons_gaps_wired():
     assert "深色模式" not in author
     assert author.count("innerHTML") == 0
     assert author.count("data-act") == 0
-    assert author.count("addEventListener") == 1
+    assert author.count("addEventListener") == 5  # on() + dark mq/visibility/storage (fe-suggest-c/d)
     assert author.count("!important") == 0
 
 
@@ -1095,7 +1096,7 @@ def test_fe11_buttons_steer_reset_wired():
     assert 'html[data-theme="dark"]' in author  # optional dark theme (fe-dark-i18n)
     assert author.count("innerHTML") == 0
     assert author.count("data-act") == 0
-    assert author.count("addEventListener") == 1
+    assert author.count("addEventListener") == 5  # on() + dark mq/visibility/storage (fe-suggest-c/d)
     assert author.count("!important") == 0
 
 
@@ -1161,7 +1162,7 @@ def test_fe12_buttons_gaps_wired():
         HTML.split("/*__JARVIS_ISLANDS_END__*/")[-1]
     assert author.count("innerHTML") == 0
     assert author.count("data-act") == 0
-    assert author.count("addEventListener") == 1
+    assert author.count("addEventListener") == 5  # on() + dark mq/visibility/storage (fe-suggest-c/d)
     assert author.count("!important") == 0
 
 
@@ -1223,7 +1224,7 @@ def test_fe13_teach_retry_roster_wired():
         HTML.split("/*__JARVIS_ISLANDS_END__*/")[-1]
     assert author.count("innerHTML") == 0
     assert author.count("data-act") == 0
-    assert author.count("addEventListener") == 1
+    assert author.count("addEventListener") == 5  # on() + dark mq/visibility/storage (fe-suggest-c/d)
     assert author.count("!important") == 0
 
 
@@ -1285,7 +1286,7 @@ def test_fe14_buttons_remaining_wired():
         HTML.split("/*__JARVIS_ISLANDS_END__*/")[-1]
     assert author.count("innerHTML") == 0
     assert author.count("data-act") == 0
-    assert author.count("addEventListener") == 1
+    assert author.count("addEventListener") == 5  # on() + dark mq/visibility/storage (fe-suggest-c/d)
     assert author.count("!important") == 0
 
 
@@ -1340,7 +1341,7 @@ def test_fe16_buttons_remaining_wired():
         HTML.split("/*__JARVIS_ISLANDS_END__*/")[-1]
     assert author.count("innerHTML") == 0
     assert author.count("data-act") == 0
-    assert author.count("addEventListener") == 1
+    assert author.count("addEventListener") == 5  # on() + dark mq/visibility/storage (fe-suggest-c/d)
     assert author.count("!important") == 0
 
 
@@ -1387,7 +1388,7 @@ def test_fe17_buttons_remaining_wired():
         HTML.split("/*__JARVIS_ISLANDS_END__*/")[-1]
     assert author.count("innerHTML") == 0
     assert author.count("data-act") == 0
-    assert author.count("addEventListener") == 1
+    assert author.count("addEventListener") == 5  # on() + dark mq/visibility/storage (fe-suggest-c/d)
     assert author.count("!important") == 0
 
 

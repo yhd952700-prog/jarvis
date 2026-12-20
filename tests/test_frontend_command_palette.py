@@ -76,7 +76,7 @@ def test_counts_and_bundle_invariants():
     assert AUTHOR.count("innerHTML") == 0
     assert AUTHOR.count("data-act") == 0
     assert AUTHOR.count("!important") == 0
-    assert AUTHOR.count("addEventListener") == 1
+    assert AUTHOR.count("addEventListener") == 5  # on() + dark mq/visibility/storage (integration fe-suggest-c/d); palette adds 0
     assert "MutationObserver" not in HTML
     # Dual entry byte-identical (sync-workbench.py contract).
     twin = (ROOT / "ui2-workbench/index.html").read_bytes()
