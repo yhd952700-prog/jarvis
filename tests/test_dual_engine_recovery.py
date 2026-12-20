@@ -1864,3 +1864,183 @@ def test_spawn_handshake_bounded_by_startup_deadline(
         assert sup.health()["status"] == "ok"
     finally:
         sup.stop()
+
+
+def test_start_crash_or_latch_at_running_not_reported_ok():
+    """Regression (17B): start() returned ok when the child
+    crashed — or the emergency latch landed — after RUNNING was
+    set but before start returned (state=restarting/pid=None, or
+    running+live pid under the latch). The restart() 15B/16B
+    completion fence twin: start delivers success only for the
+    same live child still RUNNING and unlatched; a crash fails
+    closed retryable while the monitor recovers, a latch
+    latch-stops whatever came up."""
+    config = SidecarConfig(
+        startup_timeout_s=10.0, shutdown_grace_s=3.0,
+        request_timeout_s=5.0, backoff_base_s=3.0,
+        backoff_max_s=3.0)
+    sup = SidecarSupervisor(config)
+    real_set_state = sup._set_state
+
+    def set_state_then_kill(state):
+        real_set_state(state)
+        if state is SupervisorState.RUNNING and sup._child is not None:
+            os.kill(sup._child.proc.pid, signal.SIGKILL)
+            while sup._child.proc.poll() is None:
+                pass
+
+    sup._set_state = set_state_then_kill
+    try:
+        with pytest.raises(SidecarError) as exc:
+            sup.start()
+        assert exc.value.retryable is True
+        assert "superseded" in exc.value.message
+    finally:
+        sup._set_state = real_set_state
+    sup.ensure_running(allow_start=False, wait_s=20.0)
+    assert sup.state is SupervisorState.RUNNING
+    assert sup.pid is not None
+    assert sup.health()["status"] == "ok"
+    sup.stop()
+
+    sup = SidecarSupervisor(config)
+    real_set_state = sup._set_state
+
+    def set_state_then_latch(state):
+        real_set_state(state)
+        if state is SupervisorState.RUNNING:
+            sup._emergency_stopped = True
+
+    sup._set_state = set_state_then_latch
+    try:
+        with pytest.raises(SidecarError) as exc:
+            sup.start()
+        assert "sidecar_emergency_stopped" in exc.value.message
+        assert sup.state is SupervisorState.STOPPED
+        assert sup.pid is None
+        assert sup.status()["needs_manual_restart"] is True
+    finally:
+        sup._set_state = real_set_state
+    assert sup.restart()["status"] == "ok"
+    sup.stop()
+
+
+def test_restart_surfaces_not_ok_over_corpse_or_orphan():
+    """Regression (17B): the two restart surfaces above
+    supervisor.restart() reported success over an unclean
+    result — restart_default_sidecar returned a restarting/
+    pid=None status (the settings endpoint wraps it as
+    ok:true) when the child crashed after the restart, and
+    the facade restart returned ok:true beside a live kill
+    survivor. Both now share one clean-result fence: running
+    same live child, unlatched, no orphan, no probe failures,
+    or fail closed with the honest state."""
+    import subprocess
+
+    from src.dual_engine.supervisor import _Child
+
+    sup = ensure_default_supervisor()
+    real_restart = sup.restart
+
+    def restart_then_kill():
+        result = real_restart()
+        os.kill(sup._child.proc.pid, signal.SIGKILL)
+        while sup._child.proc.poll() is None:
+            pass
+        return result
+
+    sup.restart = restart_then_kill
+    try:
+        with pytest.raises(SidecarUnavailableError):
+            restart_default_sidecar()
+    finally:
+        sup.restart = real_restart
+    assert wait_until(
+        lambda: sup.state is SupervisorState.RUNNING
+        and sup.pid is not None, timeout_s=20.0)
+    assert sup.health()["status"] == "ok"
+
+    facade = get_default_sidecar_client()
+    sleeper = None
+
+    def restart_then_orphan():
+        nonlocal sleeper
+        result = real_restart()
+        sleeper = subprocess.Popen(["sleep", "30"])
+        sup._survivors.append(_Child(proc=sleeper, token="x"))
+        return result
+
+    sup.restart = restart_then_orphan
+    try:
+        with pytest.raises(SidecarUnavailable):
+            facade.restart()
+        health = sidecar_health_check()
+        assert health["status"] == "degraded", health
+        assert health["orphaned_pids"] == [sleeper.pid], health
+        assert health["needs_manual_restart"] is True, health
+    finally:
+        sup.restart = real_restart
+        if sleeper is not None:
+            sleeper.kill()
+            sleeper.wait()
+        sup._survivors.clear()
+    assert facade.restart()["ok"] is True
+
+
+def test_health_global_estop_transient_wording_no_missing_button():
+    """Regression (17B): global emergency stop during
+    starting/restarting (latch-failed window) told the user to
+    click the settings restart button, but
+    needs_manual_restart=False there so the button never
+    appears — and recovery is automatic once the stop clears.
+    The wording now matches the surface that actually exists."""
+    from src.automation.estop import get_emergency_stop
+
+    estop = get_emergency_stop()
+    estop.reset()
+    sup = ensure_default_supervisor()
+    real_emergency_stop = sup.emergency_stop
+
+    def latch_boom():
+        raise RuntimeError("latch boom")
+
+    sup.emergency_stop = latch_boom
+    try:
+        report = estop.trigger("test")
+    finally:
+        sup.emergency_stop = real_emergency_stop
+    try:
+        assert report["sidecar"]["latched"] is False
+        for state in (SupervisorState.STARTING,
+                      SupervisorState.RESTARTING):
+            sup._state = state
+            health = sidecar_health_check()
+            assert health["status"] == "degraded", health
+            assert health["needs_manual_restart"] is False, health
+            assert "重启双引擎" not in health["user_message"], health
+            assert "先解除急停" in health["user_message"], health
+            assert "自动" in health["user_message"], health
+        sup._state = SupervisorState.STOPPING
+        health = sidecar_health_check()
+        assert "停止完成后" in health["user_message"], health
+    finally:
+        sup._state = SupervisorState.RUNNING
+        estop.reset()
+    assert sup.health()["status"] == "ok"
+
+
+def test_call_zero_timeout_not_masked_by_default():
+    """Regression (17B): supervisor.call(timeout_s=0) silently
+    substituted the configured default timeout and delivered
+    the verdict, discarding the caller's explicit zero
+    deadline. The client is the one timeout authority and
+    refuses <= 0; the supervisor must not mask it with ``or``."""
+    sup = SidecarSupervisor(FAST)
+    sup.start()
+    try:
+        for bad in (0, -1):
+            with pytest.raises(ValueError, match="timeout_s must be positive"):
+                sup.call("health", {}, timeout_s=bad)
+        assert sup.health()["status"] == "ok"
+    finally:
+        sup.stop()
