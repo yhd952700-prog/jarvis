@@ -4610,6 +4610,21 @@
       "version": "13.0"
     },
     {
+      "bom-ref": "requirements-L701",
+      "description": "requirements line 701: pyotp==2.10.0",
+      "externalReferences": [
+        {
+          "comment": "implicit dist url",
+          "type": "distribution",
+          "url": "https://pypi.org/simple/pyotp/"
+        }
+      ],
+      "name": "pyotp",
+      "purl": "pkg:pypi/pyotp@2.10.0",
+      "type": "library",
+      "version": "2.10.0"
+    },
+    {
       "bom-ref": "requirements-L688",
       "description": "requirements line 688: pypdf==7.0.1",
       "externalReferences": [
