@@ -369,6 +369,15 @@ def _raise_if_restart_not_clean(supervisor: Any) -> dict[str, Any]:
     child, a landed latch, or failing health probes. Returns
     the clean status snapshot; otherwise fail closed with the
     honest state so the manual-restart surface stays."""
+    return _raise_if_sidecar_not_clean(supervisor, "restart")
+
+
+def _raise_if_sidecar_not_clean(
+        supervisor: Any, action: str) -> dict[str, Any]:
+    """The same clean truth for the facade health surface:
+    health() used to return ok:true beside a live kill
+    survivor and during consecutive probe failures, dressing
+    a degraded sidecar up as healthy."""
     status = supervisor.status()
     if (status["state"] == "running"
             and status["pid"] is not None
@@ -377,7 +386,7 @@ def _raise_if_restart_not_clean(supervisor: Any) -> dict[str, Any]:
             and not status["health_probe_failures"]):
         return status
     raise SidecarUnavailableError(
-        "sidecar restart not clean "
+        f"sidecar {action} not clean "
         f"(state={status['state']}, pid={status['pid']}, "
         f"orphaned_pids={status['orphaned_pids']}, "
         f"health_probe_failures={status['health_probe_failures']}); "
@@ -1072,6 +1081,10 @@ class ComputerSidecarClient:
                 "space_id": "", "op": "idlePolicy", "payload": {}})
         except SidecarUnavailable:
             raise
+        except Exception as exc:
+            raise self._map_unavailable(exc) from exc
+        try:
+            _raise_if_sidecar_not_clean(self._supervisor, "health")
         except Exception as exc:
             raise self._map_unavailable(exc) from exc
         return {

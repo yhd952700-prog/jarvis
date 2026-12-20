@@ -46,6 +46,17 @@ OFFICIAL_NODE_EXE_SHA256 = (
 OFFICIAL_LICENSE_SHA256 = (
     "0d3371e921ea91519c5fb046f169eb2fb3ac3a9cee53d06a7e87604425dc491b"
 )
+# Eighteenth C: the zip/arm64 official hashes were registered
+# in three surfaces but pinned in none -- a coordinated drift
+# of manifest + SBOM + root SBOM passed every gate. Pin them
+# here like the exe/LICENSE hashes (validator stays
+# stand-in-friendly for the staging fixtures).
+OFFICIAL_ZIP_SHA256 = (
+    "97cde0e6f2bfc44422cdb37ea507ca06f257b8bd70852ee532d44684e46561fc"
+)
+OFFICIAL_ARM64_SHA256 = (
+    "d195496fd982b3eb399836039a4e94a110c887aa500d33ac3e4c0a4f347de096"
+)
 _OFFICIAL_LICENSE_HEAD = (
     "Node.js is licensed for use as follows:\n\n\"\"\"\n"
     "Copyright Node.js contributors. All rights reserved.\n")
@@ -153,6 +164,8 @@ def test_manifest_registers_official_sha256():
     assert validate_manifest(manifest) == []
     sha = manifest["node"]["official_sha256"]
     assert sha["win-x64/node.exe"] == OFFICIAL_NODE_EXE_SHA256
+    assert sha[f"node-v{PIN}-win-x64.zip"] == OFFICIAL_ZIP_SHA256
+    assert sha["win-arm64/node.exe"] == OFFICIAL_ARM64_SHA256
     assert manifest["node"]["license_sha256"] == OFFICIAL_LICENSE_SHA256
     assert manifest["node"]["shasums_url"] == (
         f"https://nodejs.org/dist/v{PIN}/SHASUMS256.txt")
@@ -1469,3 +1482,85 @@ def test_stage_payload_refuses_unregistered_registration_files(
         link, source_root=source)
     assert any("随包根是符号链接" in problem
                for problem in problems), problems
+
+
+def test_eighteenth_c_dynamic_code_and_registration_gates(tmp_path):
+    """Eighteenth C: eval/Function as values, optional-call and
+    tagged-template forms, unicode-escaped identifiers,
+    globalThis/process bracket+concat access, any
+    .constructor (AsyncFunction), WebAssembly, Reflect on
+    globalThis/process and the wasi/sqlite/v8/sea/test/
+    diagnostics/async-hooks/trace/domain builtins all staged
+    past the import graph; authority int-bools passed the
+    manifest validator; a coordinated SBOM identity drift
+    passed both registrations agreeing with each other."""
+    import copy
+
+    gate = _load("pack_dual_engine_payload18",
+                 "packaging/dual_engine_payload.py")
+    sidecar = tmp_path / "sidecar"
+    (sidecar / "src").mkdir(parents=True)
+    (sidecar / "src" / "server.ts").write_text(
+        'import "./core.ts";\n', encoding="utf-8")
+    escapes = [
+        "const e = eval; e('1');",
+        "(0, eval)('1');",
+        "eval?.('1');",
+        "eval`1`;",
+        r"ev\u0061l('1');",
+        "const F = Function; F('return 1')();",
+        'globalThis["ev" + "al"]("1");',
+        'process["dlopen"]({}, "x");',
+        'process["binding"]("fs");',
+        '({})["constr" + "uctor"];',
+        "(async () => {}).constructor('return 1')();",
+        "require?.('fs');",
+        "require`fs`;",
+        "WebAssembly.compile(new Uint8Array());",
+        'Reflect.get(globalThis, "eval")("1");',
+        'import "node:wasi";',
+        'import "node:sqlite";',
+        'import "node:v8";',
+        'import "node:sea";',
+        'import "node:test";',
+        'import "node:diagnostics_channel";',
+        'import "node:async_hooks";',
+        'import "node:trace_events";',
+        'import "node:domain";',
+    ]
+    for snippet in escapes:
+        (sidecar / "src" / "core.ts").write_text(
+            snippet + "\nexport {};\n", encoding="utf-8")
+        problems = gate.sidecar_import_problems(sidecar)
+        assert problems, snippet
+    # Registered data forms stay allowed: the safety-floor
+    # program-name string and the skill-draft detection regex.
+    (sidecar / "src" / "core.ts").write_text(
+        'export const p = "eval";\n'
+        r"export const re = /\b(eval|exec)\s*\(/i;" + "\n",
+        encoding="utf-8")
+    assert gate.sidecar_import_problems(sidecar) == []
+
+    base = _manifest()
+    assert validate_manifest(base) == []
+    for mutate in (
+            lambda d: d["authority"].update(
+                second_truth_forbidden=1),
+            lambda d: d["authority"].update(
+                sidecar_may_write_db=0)):
+        manifest = copy.deepcopy(base)
+        mutate(manifest)
+        assert validate_manifest(manifest), mutate
+
+    registration = json.loads(
+        (REPO_ROOT / "compliance/DUAL-ENGINE-SBOM.json").read_text(
+            encoding="utf-8"))
+    assert gate.validate_sbom_registration(
+        registration, base, REPO_ROOT) == []
+    drifted = copy.deepcopy(registration)
+    for entry in drifted["components"]:
+        if entry["name"] == "rakazo":
+            entry["version"] = "0" * 39 + "1"
+    problems = gate.validate_sbom_registration(
+        drifted, base, REPO_ROOT)
+    assert any("身份集" in problem for problem in problems), problems

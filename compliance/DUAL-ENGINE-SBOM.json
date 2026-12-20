@@ -60,7 +60,7 @@
     {
       "license": "Proprietary",
       "name": "jarvis-node-sidecar",
-      "note": "JARVIS 自有 sidecar，零 npm 第三方依赖（sidecar/package.json 无 dependencies）；随包路径 sidecar/，入口 sidecar/src/server.ts。31 方法契约含 knowledge.abstention、runtime.agent 与 review.debate（sidecar/src/runtime/runtime-contract.ts 零依赖契约面，agent.step 未接线 fail-closed；OpenClaw agent-core vendor 未触发、未入包、未登记组件，触发条件见 dual_engine_registry.RUNTIME_CONTRACT）。",
+      "note": "JARVIS 自有 sidecar，零 npm 第三方依赖（sidecar/package.json 无 dependencies）；随包路径 sidecar/，入口 sidecar/src/server.ts。32 方法契约含 knowledge.abstention、runtime.agent、review.debate 与 license.assessment（sidecar/src/runtime/runtime-contract.ts 零依赖契约面，agent.step 未接线 fail-closed；OpenClaw agent-core vendor 未触发、未入包、未登记组件，触发条件见 dual_engine_registry.RUNTIME_CONTRACT）。",
       "sbom_action": "append",
       "sbom_component_name": "jarvis-node-sidecar",
       "type": "first_party",
@@ -384,11 +384,26 @@
       "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
     },
     {
+      "delete_old": "src/intel/licenses.py Python judgement deleted (restrictive-first LICENSE detection, evidence phrase, raw SHA-256, runtime blacklist, non-OSI refusal, copyleft note obligation, unknown refusal, exact reason texts); module is now adapter over src/dual_engine/license_assessment.py (GitHub fetching, candidate/proposal assembly and persistence stay Python single truth; public LICENSE text crosses IPC, never user content), sidecar unavailable fails closed (scan raises), never a fabricated allowed verdict",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-license-assessment",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares MIT, covered by repository root LICENSE (MIT); no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form after packages/shared/src/validators/*; JARVIS licence rules moved verbatim (717-case differential parity vs deleted Python, 0 mismatches).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/license-assessment.ts (IPC license.assessment; Python adapter src/dual_engine/license_assessment.py + src/intel/licenses.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-license-assessment",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
       "delete_old": "src/ai/blackboard.py in-memory blackboard deleted (zero production callers; review opinions must not land in a second ledger) with its test file; Python task_ledger is the single review truth (reviewing gate + review_verdict events), sidecar unavailable fails closed 503, task stays reviewing, never a fabricated pass",
       "license": "Apache-2.0 AND MIT",
       "license_file": "sidecar/NOTICE.md",
       "name": "agno-crewai-review-debate",
-      "notice_note": "Judge schema/aggregation after Agno libs/agno/agno/eval/agent_as_judge.py (Apache-2.0 root LICENSE) + fence_untrusted from scorer/_fence.py; critique contract after CrewAI tasks/llm_guardrail.py + utilities/guardrail.py (MIT root LICENSE); debate consensus protocol after MassGen public protocol only, no code. No enterprise/ee/AGPL/BSL/SSPL paths; neither upstream Runtime ported.",
+      "notice_note": "Judge schema/aggregation after Agno libs/agno/agno/eval/agent_as_judge.py (Apache-2.0) + fence_untrusted from scorer/_fence.py; critique contract after CrewAI tasks/llm_guardrail.py + utilities/guardrail.py (MIT); debate consensus protocol after MassGen public protocol only, no code. No enterprise/ee/AGPL/BSL/SSPL; neither Runtime ported.",
       "paths": [
         "libs/agno/agno/eval/agent_as_judge.py",
         "libs/agno/agno/scorer/_fence.py",

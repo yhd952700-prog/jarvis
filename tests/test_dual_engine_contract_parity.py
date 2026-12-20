@@ -41,7 +41,7 @@ def test_method_set_single_source():
     assert _ts_methods() == py_methods
     dispatch_cases = set(re.findall(r'case "([a-z][a-z0-9_.]*)":', TS_SERVER))
     assert dispatch_cases == py_methods
-    assert len(py_methods) == 31  # +data.retention +job.execute +knowledge.abstention +runtime.agent +review.debate
+    assert len(py_methods) == 32  # +data.retention +job.execute +knowledge.abstention +runtime.agent +review.debate +license.assessment
 
 
 def test_client_call_literals_subset_of_contract():
@@ -309,6 +309,18 @@ def test_contract_ci_covers_all_dual_engine_tests():
         assert f"tests/{name}" in run_list, name
     assert "tests/w5_platform/test_e21_license_inventory.py" \
         in run_list
+    # Eighteenth C: the run list is one shell command joined by
+    # backslash continuations -- a missing continuation left
+    # the license-inventory line as its own command (never run
+    # by pytest) while every substring check above still
+    # passed. Every listed test line but the last must continue.
+    run_lines = [
+        line.strip() for line in run_list.splitlines()
+        if line.strip().startswith("tests/")]
+    assert run_lines, "contract CI pytest run list is empty"
+    for line in run_lines[:-1]:
+        assert line.endswith("\\"), (
+            f"contract CI run list line lacks continuation: {line}")
 
 
 def _tuple_assign(rel: str, name: str) -> set[str]:

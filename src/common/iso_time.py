@@ -27,7 +27,8 @@
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import datetime, timezone
+from typing import Any
 
 from dateutil.parser import isoparse
 
@@ -46,3 +47,24 @@ def parse_iso_datetime(value: str) -> datetime:
     if not text:
         raise ValueError("ISO datetime string is empty")
     return isoparse(text)
+
+
+def iso_order_key(value: Any) -> tuple[int, float]:
+    """ISO8601 时间戳的排序键（多机同步 LWW 判定唯一出口）。
+
+    字符串直比在时区偏移/Z/naive 混排时判错（``10:00+08:00`` 字面
+    大于 ``03:00Z``、实际更早），故一切「谁更新」判定走本键：
+    可解析为 ``(1, epoch)``（naive 按 UTC——同步实体时间戳由
+    ``isoformat()``/mtime 产生，无时区即 UTC 口径）；空/非法为
+    ``(0, 0.0)`` 最旧，fail-closed 绝不覆盖可解析的本地版本。
+    两边同为最旧时键相等，调用方按同刻冲突/identical 既有口径走。
+    """
+    if not isinstance(value, str) or not value.strip():
+        return (0, 0.0)
+    try:
+        parsed = parse_iso_datetime(value)
+    except ValueError:
+        return (0, 0.0)
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=timezone.utc)
+    return (1, parsed.timestamp())

@@ -30,6 +30,7 @@ import re
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Tuple
 
+from packaging.specifiers import InvalidSpecifier, SpecifierSet
 from packaging.version import Version
 
 from src.common.markdown_structure import first_heading, first_paragraph
@@ -94,15 +95,45 @@ def resolve_source_tier(declared: str, *, record_source: str) -> str:
 #: 技能包最多声明多少条依赖（V7 包格式）；超出多半是把能力清单误填进依赖。
 MAX_DEPENDENCIES = 20
 
-#: 依赖版本约束只支持 ``>=x.y.z``（最低版本）或空（任意版本）。
-_DEP_CONSTRAINT_RE = re.compile(r"^>=\s*(\d+(?:\.\d+){0,3})$")
-_DEP_TEXT_RE = re.compile(r"^([^<>=\s][^<>]*?)\s*(?:>=\s*(\d+(?:\.\d+){0,3}))?$")
-
-
 #: 技能版本严格门：只认数字点分（``1.2.0``），预发布/本地段/v 前缀不猜。
 #: 解析与比较本身委托 packaging.Version（src 唯一版本权威），本门只收紧
 #: 接受面，不再手写 split/int/补零比较。
 _STRICT_VERSION_RE = re.compile(r"^[0-9]+(?:\.[0-9]+)*$")
+
+#: 依赖约束的唯一判定权威是 ``packaging.specifiers.SpecifierSet``
+#: （PEP 440；packaging 已是直接依赖，Apache-2.0 OR BSD-2-Clause）。
+#: 分享包可声明完整区间（``>=1.0,<2.0`` / ``~=1.4`` / ``==1.2.*`` /
+#: ``!=1.5``），不再只有手写正则的 ``>=最低版本``。本层只收紧接受面：
+#: 约束内每个版本仍须过上面的严格门（``==x.*`` 的前缀除外），
+#: ``===`` 任意字符串相等与环境 marker 不接受——技能版本面没有这些语义。
+_DEP_OPERATORS = (">=", "<=", "~=", "==", "!=", ">", "<")
+_CONSTRAINT_HINT = "（支持 >=、<、==、~= 等版本区间，如 >=1.0,<2.0）"
+
+
+def parse_constraint(constraint: str) -> Optional[SpecifierSet]:
+    """把约束串解析为 ``SpecifierSet``；空串为任意版本，解析不了返回 None。"""
+    text = str(constraint or "").strip()
+    if not text:
+        return SpecifierSet()
+    if any(not segment.strip() for segment in text.split(",")):
+        return None
+    try:
+        specifiers = SpecifierSet(text)
+    except InvalidSpecifier:
+        return None
+    if not len(specifiers):
+        return None
+    for specifier in specifiers:
+        if specifier.operator not in _DEP_OPERATORS:
+            return None
+        version = specifier.version
+        if version.endswith(".*"):
+            if specifier.operator not in ("==", "!="):
+                return None
+            version = version[:-2]
+        if not _STRICT_VERSION_RE.match(version):
+            return None
+    return specifiers
 
 
 def parse_strict_version(value: str) -> Optional[Version]:
@@ -120,22 +151,23 @@ def parse_version_parts(value: str) -> Optional[Tuple[int, ...]]:
 
 
 def version_satisfies(installed: str, constraint: str) -> Optional[bool]:
-    """已装版本是否满足 ``>=`` 约束。任一侧解析不了返回 None（未知，不装作满足）。"""
-    want = _DEP_CONSTRAINT_RE.match(str(constraint or "").strip())
-    if not want:
-        return None if str(constraint or "").strip() else True
+    """已装版本是否满足约束区间。任一侧解析不了返回 None（未知，不装作满足）。"""
+    if not str(constraint or "").strip():
+        return True
+    specifiers = parse_constraint(constraint)
     have = parse_strict_version(installed)
-    wanted = parse_strict_version(want.group(1))
-    if have is None or wanted is None:
+    if specifiers is None or have is None:
         return None
-    return have >= wanted
+    return specifiers.contains(have, prereleases=False)
 
 
 def normalize_dependencies(raw: Any) -> List[Dict[str, str]]:
-    """把清单里的依赖声明收敛成 ``[{name, version}]``（version 为 ``>=x`` 或空）。
+    """把清单里的依赖声明收敛成 ``[{name, version}]``（version 为约束串或空）。
 
-    接受三种写法：``"技能名"``、``"技能名>=1.2.0"``、
-    ``{"name": "技能名", "version": ">=1.2.0"}``（version 也可写 min_version）。
+    接受三种写法：``"技能名"``、``"技能名>=1.2,<2.0"``、
+    ``{"name": "技能名", "version": ">=1.2,<2.0"}``（version 也可写
+    min_version，裸版本号按 ``>=`` 最低版本收敛，旧语义不变）。
+    约束串落盘为 SpecifierSet 规范形（单个 ``>=x`` 与旧版逐字一致）。
     形状不对直接报错：依赖解析不了就等于没法核对，绝不静默丢弃或放行。
     """
     if raw is None:
@@ -148,35 +180,44 @@ def normalize_dependencies(raw: Any) -> List[Dict[str, str]]:
         name = ""
         constraint = ""
         if isinstance(item, str):
-            match = _DEP_TEXT_RE.match(item.strip())
-            if not match:
+            text = item.strip()
+            cut = min(
+                (text.find(op) for op in ("<", ">", "=", "!", "~") if op in text),
+                default=-1,
+            )
+            if cut >= 0:
+                name, constraint = text[:cut].strip(), text[cut:].strip()
+            else:
+                name = text
+            if any(ch in name for ch in ",;"):
                 raise SkillImportError(f"依赖声明无法解析：「{item}」。")
-            name = match.group(1).strip()
-            if match.group(2):
-                constraint = f">={match.group(2)}"
         elif isinstance(item, dict):
             name = _as_text(item.get("name"))
             raw_version = _as_text(item.get("version")) or _as_text(
                 item.get("min_version")
             )
             if raw_version:
-                if raw_version.startswith(">="):
+                if raw_version[0] in "<>=!~":
                     constraint = raw_version
                 elif parse_version_parts(raw_version) is not None:
                     constraint = f">={raw_version}"
                 else:
                     raise SkillImportError(
                         f"依赖「{name}」的版本约束无法解析：「{raw_version}」"
-                        "（只支持 >=最低版本）。"
+                        f"{_CONSTRAINT_HINT}。"
                     )
         else:
             raise SkillImportError(f"依赖声明无法解析：{item!r}。")
         if not name:
             raise SkillImportError("依赖声明缺少技能名。")
-        if constraint and not _DEP_CONSTRAINT_RE.match(constraint):
-            raise SkillImportError(
-                f"依赖「{name}」的版本约束无法解析：「{constraint}」（只支持 >=最低版本）。"
-            )
+        if constraint:
+            specifiers = parse_constraint(constraint)
+            if specifiers is None:
+                raise SkillImportError(
+                    f"依赖「{name}」的版本约束无法解析：「{constraint}」"
+                    f"{_CONSTRAINT_HINT}。"
+                )
+            constraint = str(specifiers)
         key = name.casefold()
         if key in seen:
             continue

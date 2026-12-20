@@ -28,11 +28,7 @@ from src.intel.github_client import (
     canonical_repo_url,
     parse_github_repo,
 )
-from src.intel.licenses import (
-    assess_license_text,
-    decide_for_category,
-    unknown_assessment,
-)
+from src.intel.licenses import assess_and_decide, unknown_and_decide
 from src.intel.models import (
     AdvisoryRecord,
     Candidate,
@@ -238,13 +234,12 @@ class IntelScanner:
 
         license_rec, license_text = self._client.get_license_text(owner, name)
         if license_text is not None:
-            assessment = assess_license_text(license_text)
-            decision = decide_for_category(assessment, category)
+            assessment, decision = assess_and_decide(license_text, category)
             raw_sha = assessment.raw_sha256
             license_source = GitHubClient.license_source_url(license_rec)
         else:
-            assessment = unknown_assessment(license_rec.reason or "license_not_fetched")
-            decision = decide_for_category(assessment, category)
+            assessment, decision = unknown_and_decide(
+                license_rec.reason or "license_not_fetched", category)
             raw_sha = None
             license_source = license_rec.url
 
@@ -480,7 +475,7 @@ class IntelScanner:
         self._store.insert_provenance(provenance)
         result.provenance.append(provenance)
 
-        decision = decide_for_category(unknown_assessment(reason), category)
+        _assessment, decision = unknown_and_decide(reason, category)
         proposal = build_proposal(candidate, decision, [], timestamp)
         proposal.disclaimer = self._disclaimer
         self._store.insert_proposal(proposal)

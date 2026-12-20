@@ -349,7 +349,9 @@ dependencies = [
     # （replace9）。此前仅为传递依赖，现为直接 import 须显式声明。
     "sse-starlette>=3.4.0",
     # packaging：src/kernels/plugin/__init__.py 顶层 from packaging.version import
-    #   Version/InvalidVersion（插件版本解析）。
+    #   Version/InvalidVersion（插件版本解析）；src/gateway/skill_import.py
+    #   顶层 from packaging.specifiers import SpecifierSet（技能依赖约束唯一
+    #   判定权威，PEP 440 区间，Apache-2.0 OR BSD-2-Clause）。
     "packaging>=23.0",
     #
     # ---- 以下 4 个同样是直接 import，但**藏在函数体里**（含 try: 内的缩进块），
