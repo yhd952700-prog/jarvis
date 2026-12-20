@@ -3395,3 +3395,168 @@ def test_verify_node_sweeps_setsid_grandchild(tmp_path):
     finally:
         if gc_pid is not None and _pid_alive(gc_pid):
             os.kill(gc_pid, signal.SIGKILL)
+
+
+
+def test_absurd_finite_bounds_refused_not_overflow_or_watchdog_kill():
+    """Regression (27B): 18B refused NaN/inf bounds, but absurd
+    finite values (1e308) were still accepted and overflowed
+    platform time_t downstream — a huge health-probe timeout
+    made every probe raise OverflowError, so the watchdog
+    killed the healthy child, respawned into the same config,
+    and burned the restart budget; a huge shutdown grace made
+    stop() leak a raw OverflowError and stick in STOPPING; a
+    huge call timeout leaked OverflowError instead of the
+    ValueError every other invalid timeout gets. Bounds now
+    refuse past a generous one-hour cap at the same surfaces,
+    and compute_backoff no longer overflows on large attempts."""
+    from src.dual_engine.supervisor import compute_backoff
+
+    for kwargs in (
+        {"startup_timeout_s": 1e308},
+        {"shutdown_grace_s": 1e308},
+        {"request_timeout_s": 1e308},
+        {"restart_window_s": 1e308},
+        {"backoff_base_s": 1e308, "backoff_max_s": 1e308},
+        {"health_probe_interval_s": 1e308},
+        {"health_probe_timeout_s": 1e308},
+    ):
+        with pytest.raises(ValueError, match="finite positive"):
+            SidecarConfig(**kwargs)
+    assert compute_backoff(10_000, 0.5, 30.0) == 30.0
+    assert compute_backoff(1, 5e-324, 3600.0) == 5e-324
+    assert compute_backoff(2000, 5e-324, 3600.0) == 3600.0
+    with pytest.raises(ValueError, match="finite positive"):
+        compute_backoff(2, 1e308, 1e308)
+    sup = SidecarSupervisor(FAST)
+    sup.start()
+    try:
+        with pytest.raises(ValueError, match="timeout_s"):
+            sup.call("health", {}, timeout_s=1e308)
+        with pytest.raises(ValueError, match="wait_s"):
+            sup.ensure_running(allow_start=False, wait_s=1e308)
+        assert sup.health()["status"] == "ok"
+    finally:
+        sup.stop()
+    assert sup.state is SupervisorState.STOPPED
+
+
+@pytest.mark.skipif(os.name != "posix", reason="SIGSTOP is POSIX")
+def test_emergency_stop_kills_immediately_not_graceful_drain():
+    """Regression (27B): emergency_stop documented "kill the
+    child" but routed through the graceful shutdown path — an
+    in-flight call drained for the server's full 3s force-close
+    timer before the stop returned, and a wedged (SIGSTOP)
+    child took shutdown-RPC timeout + grace + SIGTERM wait
+    (~7s) while the lifecycle lock blocked manual recovery.
+    The sidecar is stateless with nothing to flush and the
+    in-flight verdict is fenced off anyway, so the emergency
+    path now force-kills the process group; the in-flight
+    caller still gets the emergency-stop reason, not a bare
+    connection-closed error."""
+    import threading
+
+    sup = SidecarSupervisor(SidecarConfig(
+        startup_timeout_s=10.0, shutdown_grace_s=3.0,
+        request_timeout_s=10.0, backoff_base_s=0.1,
+        backoff_max_s=1.0, health_probe_interval_s=30.0))
+    sup.start()
+    outcome: dict = {}
+
+    def do_call():
+        try:
+            outcome["value"] = sup.call(
+                "probe.echo", {"message": "x", "delay_ms": 8000},
+                timeout_s=10.0)
+            outcome["result"] = "ok"
+        except SidecarError as exc:
+            outcome["result"] = exc.message
+
+    thread = threading.Thread(target=do_call)
+    thread.start()
+    time.sleep(0.5)  # call in flight inside the child
+    started = time.monotonic()
+    sup.emergency_stop()
+    elapsed = time.monotonic() - started
+    thread.join(timeout=10)
+    try:
+        assert elapsed < 2.0, f"emergency stop drained {elapsed:.2f}s"
+        assert outcome["result"] != "ok", outcome
+        assert "sidecar_emergency_stopped" in outcome["result"], outcome
+        assert sup.state is SupervisorState.STOPPED
+        assert sup.restart()["status"] == "ok"
+        # Wedged child: SIGKILL needs no cooperation from it.
+        os.kill(sup.pid, signal.SIGSTOP)
+        time.sleep(0.2)
+        started = time.monotonic()
+        sup.emergency_stop()
+        elapsed = time.monotonic() - started
+        assert elapsed < 2.0, f"wedged emergency stop took {elapsed:.2f}s"
+        assert sup.state is SupervisorState.STOPPED
+        assert sup.pid is None
+        assert sup.restart()["status"] == "ok"
+    finally:
+        sup.stop()
+
+
+def test_authenticated_idle_sockets_cannot_starve_health():
+    """Regression (27B): 24B eviction only reaped unauthenticated
+    sockets, so 128 authenticated keep-alive sockets that had
+    each completed a signed health call and then sat idle filled
+    the hard cap and the next signed health probe was
+    connection-reset — the watchdog would kill the healthy
+    sidecar (the authenticated-idle twin of the 24B flood).
+    Past the soft cap the oldest socket with no request in
+    flight is now evicted (unauthenticated first); authenticated
+    in-flight work is still never evicted."""
+    import socket
+    import threading
+
+    from src.dual_engine.protocol import build_request
+
+    proc, token, port = _spawn_raw_sidecar()
+    idle = []
+    echo_result = []
+    try:
+        def long_echo():
+            echo_result.append(_signed_rpc_resp(
+                port, token, "probe.echo",
+                {"message": "keep", "delay_ms": 2500}, "echo-keep-2"))
+
+        echo_thread = threading.Thread(target=long_echo)
+        echo_thread.start()
+        time.sleep(0.4)  # echo authenticated and in flight
+        for _ in range(130):
+            signed = build_request("health", {}, token)
+            sock = socket.create_connection(
+                ("127.0.0.1", port), timeout=5)
+            lines = [b"POST /rpc HTTP/1.1", b"Host: 127.0.0.1",
+                     b"Connection: keep-alive"]
+            lines += [f"{k}: {v}".encode()
+                      for k, v in signed.headers.items()]
+            sock.sendall(
+                b"\r\n".join(lines) + b"\r\n\r\n" + signed.body)
+            data = b""
+            while b"\r\n\r\n" not in data:
+                chunk = sock.recv(65536)
+                assert chunk, "authenticated health socket reset"
+                data += chunk
+            head, rest = data.split(b"\r\n\r\n", 1)
+            assert head.startswith(b"HTTP/1.1 200"), head[:200]
+            length = int(next(
+                line.split(b":", 1)[1] for line in head.split(b"\r\n")
+                if line.lower().startswith(b"content-length")))
+            while len(rest) < length:
+                rest += sock.recv(65536)
+            idle.append(sock)  # completed, now idle keep-alive
+        resp = _signed_rpc_resp(port, token, "health", {}, "health-auth")
+        assert resp.startswith(b"HTTP/1.1 200"), resp[:200]
+        echo_thread.join(timeout=10)
+        assert echo_result, "authenticated echo never answered"
+        assert echo_result[0].startswith(b"HTTP/1.1 200"), echo_result
+        assert b'"keep"' in echo_result[0], echo_result[0][:300]
+    finally:
+        for sock in idle:
+            sock.close()
+        proc.stdin.close()
+        proc.wait(timeout=10)
