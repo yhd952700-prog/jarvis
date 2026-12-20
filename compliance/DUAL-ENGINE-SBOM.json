@@ -541,6 +541,21 @@
       "sbom_component_name": "paperclip/dual-engine-descriptive-stats",
       "type": "upstream_core_port",
       "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/artifacts/report.py Python judgement deleted (artifact report: latest write observation per workspace+path, workspace usage aggregation, cleanup suggestion classification -- failed/cancelled execution leftovers, version pileup, duplicate content, stale records -- execution outcome classification and final reclaimable-first sort); module is now adapter over src/dual_engine/artifact_report.py (artifact index, filesystem verification, journal reading and text assembly stay Python single truth; only encoded facts -- integer ids with string-sort ranks, versions, sizes, existence and status enums -- cross IPC, never a file path, hash value, execution id or file content), sidecar unavailable fails closed (report call raises), never a fabricated usage summary or suggestion list; suggestions never delete anything",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-artifact-report",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares MIT, covered by repository root LICENSE (MIT); no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form after packages/shared/src/validators/*; JARVIS artifact-report rules moved verbatim (2700-case differential parity vs deleted Python, 0 mismatches).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/artifact-report.ts (IPC artifacts.report; Python adapter src/dual_engine/artifact_report.py + src/artifacts/report.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-artifact-report",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
     }
   ],
   "date": "2026-12-19",
