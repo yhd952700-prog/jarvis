@@ -2057,7 +2057,7 @@ def _validate_runtime(app_dir: Path) -> None:
         "uvicorn, uvicorn.main, uvicorn.protocols.http.auto, "
         "dotenv, aiosqlite, src.gateway.main, src.desktop.app, "
         "openai, httpx2, httpcore2, truststore, jiter, httpx, httpcore, "
-        anthropic, google.genai, docx, pypdf, sqlalchemy; "
+        "anthropic, google.genai, docx, pypdf, sqlalchemy; "
         "tkinter.Tcl().eval('info patchlevel'); "
         "print(sys.version.split()[0])"
     )
