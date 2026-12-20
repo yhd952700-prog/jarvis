@@ -821,7 +821,13 @@ class SidecarSupervisor:
         with self._lock:
             self._emergency_stopped = True
             self._emergency_generation += 1
-            self._last_error = "emergency stop latched"
+            # Preserve a FAILED supervisor's true cause (budget
+            # exhausted / unpinned runtime / entry gone): the
+            # canned latch message must not overwrite why it
+            # failed on health/settings surfaces.
+            if (self._state is not SupervisorState.FAILED
+                    or not self._last_error):
+                self._last_error = "emergency stop latched"
         with self._lifecycle_lock:
             # Re-assert inside the lock: a restart queued ahead of
             # this stop may have cleared the latch while spawning;
@@ -831,7 +837,9 @@ class SidecarSupervisor:
             with self._lock:
                 self._emergency_stopped = True
                 self._emergency_generation += 1
-                self._last_error = "emergency stop latched"
+                if (self._state is not SupervisorState.FAILED
+                        or not self._last_error):
+                    self._last_error = "emergency stop latched"
             self._stop_locked()
 
     def restart(self) -> dict[str, Any]:
@@ -861,6 +869,8 @@ class SidecarSupervisor:
                 self._restart_times.clear()
             self._stop_locked(preserve_failed=False)
             self._start_locked()
+            with self._lock:
+                restarted_child = self._child
             try:
                 result = self.health()
             except SidecarError:
@@ -889,6 +899,27 @@ class SidecarSupervisor:
                 raise SidecarError(
                     ErrorCode.SIDECAR_UNAVAILABLE,
                     "sidecar_emergency_stopped: restart required",
+                    retryable=True,
+                )
+            with self._lock:
+                superseded = (
+                    self._child is not restarted_child
+                    or restarted_child is None
+                    or restarted_child.proc.poll() is not None
+                    or self._state is not SupervisorState.RUNNING)
+                state = self._state
+            if superseded:
+                # The restarted child crashed (or was superseded)
+                # after the health handshake but before this
+                # restart delivered its result: reporting ok would
+                # tell the caller the restart succeeded over a
+                # corpse while the monitor is still in backoff.
+                # Fail closed retryable; ensure_running waits out
+                # the monitor's bounded recovery.
+                raise SidecarError(
+                    ErrorCode.SIDECAR_UNAVAILABLE,
+                    f"sidecar restart superseded while in flight "
+                    f"(state={state.value}); retry",
                     retryable=True,
                 )
             return result
@@ -925,7 +956,7 @@ class SidecarSupervisor:
                 [executable, "--version"],
                 capture_output=True,
                 text=True,
-                timeout=5,
+                timeout=min(5.0, self._config.startup_timeout_s),
                 check=False,
             )
         except (OSError, subprocess.TimeoutExpired) as exc:
@@ -970,6 +1001,11 @@ class SidecarSupervisor:
                 ErrorCode.SIDECAR_STARTUP_FAILED,
                 f"sidecar entry not found: {entry}",
             )
+        # One overall spawn deadline: startup_timeout_s bounds
+        # ready + handshake together, not each phase with a fresh
+        # budget (a spawn taking ~2x the configured bound blew
+        # the ensure/restart-endpoint budgets built on it).
+        deadline = time.monotonic() + self._config.startup_timeout_s
         token = secrets.token_hex(32)
         env = {k: os.environ[k] for k in _ENV_ALLOWLIST if k in os.environ}
         kwargs: dict[str, Any] = {}
@@ -1024,7 +1060,7 @@ class SidecarSupervisor:
                 + "\n"
             )
             proc.stdin.flush()
-            ready = self._await_ready(child, ready_queue)
+            ready = self._await_ready(child, ready_queue, deadline)
             host = ready["host"]
             port = ready["port"]
             if (not isinstance(host, str)
@@ -1077,9 +1113,13 @@ class SidecarSupervisor:
                 token,
                 default_timeout_s=self._config.request_timeout_s,
             )
-            handshake = child.client.handshake(
-                timeout_s=self._config.startup_timeout_s
-            )
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise SidecarError(
+                    ErrorCode.SIDECAR_STARTUP_FAILED,
+                    "sidecar did not become ready before startup timeout",
+                )
+            handshake = child.client.handshake(timeout_s=remaining)
             if handshake["sidecar_version"] != SIDECAR_VERSION or (
                 handshake["pid"] != proc.pid
             ) or not set(METHOD_SCHEMAS).issubset(handshake["methods"]):
@@ -1107,9 +1147,9 @@ class SidecarSupervisor:
                     self._spawning_child = None
 
     def _await_ready(
-        self, child: _Child, ready_queue: queue.Queue[str]
+        self, child: _Child, ready_queue: queue.Queue[str],
+        deadline: float,
     ) -> dict[str, Any]:
-        deadline = time.monotonic() + self._config.startup_timeout_s
         while True:
             if child.proc.poll() is not None:
                 raise SidecarError(
