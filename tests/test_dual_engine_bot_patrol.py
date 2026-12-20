@@ -130,3 +130,29 @@ def test_python_judgement_deleted():
                  "TERMINAL_GOALS"):
         assert gone not in text
     assert "bot-patrol.ts" in text
+
+
+def test_goal_watch_via_ts_core():
+    from src.ai.bot_patrol import assess_goal
+
+    client = _oneshot()
+    now = 1_000_000.0
+    assert assess_goal({"goal_id": "g1", "state": "completed", "due_at": 1.0},
+                       now=now, client=client)["verdict"] == "terminal"
+    assert assess_goal({"goal_id": "g2", "state": "running", "due_at": now - 5},
+                       now=now, client=client)["verdict"] == "overdue"
+    assert assess_goal({"goal_id": "g3", "state": "running",
+                        "last_progress_at": now - 90000},
+                       now=now, client=client)["verdict"] == "stalled"
+    assert assess_goal({"goal_id": "g4", "state": "running",
+                        "last_progress_at": now - 60},
+                       now=now, client=client)["verdict"] == "ok"
+
+
+def test_goal_watch_cross_space_refused():
+    from src.dual_engine.bot_patrol import BotPatrolRefusalError
+
+    client = _oneshot()
+    with pytest.raises(BotPatrolRefusalError):
+        client.call("goal_watch", "space-a",
+                    {"state": "running", "now": 1.0, "space_id": "space-b"})

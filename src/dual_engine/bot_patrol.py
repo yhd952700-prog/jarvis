@@ -59,6 +59,7 @@ GLOBAL_SPACE = "global_legacy"
 METHODS = frozenset({
     "assess_pump",
     "restart_guard",
+    "goal_watch",
 })
 
 CORE_PATH = (
