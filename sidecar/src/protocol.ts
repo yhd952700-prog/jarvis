@@ -208,6 +208,7 @@ export const METHOD_SCHEMAS: Record<
   "reminders.parse": opMethod(1),
   "bot.patrol": opMethod(1),
   "audit.reconcile": opMethod(1),
+  "data.retention": opMethod(1),
   "computer.lifecycle": opMethod(0),
   "approval.face": opMethod(0),
   "system.idle_sweep": {

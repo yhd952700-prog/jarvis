@@ -11,7 +11,7 @@
 ## Hermes Agent (NousResearch/hermes-agent)
 移植包：`src/integrations/hermes/`
 
-#### `src/integrations/hermes/THIRD_PARTY_NOTICES.md` (md5 `8d0c9cf947fc867a0beafde1147eb7aa`, 11226 bytes, verbatim)
+#### `src/integrations/hermes/THIRD_PARTY_NOTICES.md` (md5 `68411e02a8f3521d57b54babcbcad61e`, 12302 bytes, verbatim)
 
 ````markdown
 # Third-party notices — Hermes Agent ports (F line)
@@ -220,9 +220,29 @@ reuse Nous Research's registered client credentials.
   503, never a fabricated clean scan/valid document/approval;
   draft-chain fail-open validation deleted.
 - LICENSE.txt unchanged verbatim copy.
+
+## Dual-engine sixteenth batch A: data retention core (2026-12-19)
+- sidecar/src/data-retention.ts: bounded-memory retention judgement
+  form after tools/memory_tool.py and tools/memory_tool_store.py
+  @ f475d8c5e7f7a21dfeaa53317d5c4215e6bcc785 (MIT; repository
+  root LICENSE is MIT and covers tools/, no enterprise/ee paths,
+  no upstream root NOTICE at the pinned commit). IPC
+  data.retention with Space envelope guard (global daily cleanup
+  travels under global_legacy, payload space_id/
+  retention_space_id cross-space claim refused); JARVIS retention
+  judgement (settings validation, four cutoffs, brief expiry
+  classification) preserved verbatim (320-case differential
+  parity vs deleted Python, 0 mismatches).
+- src/data_retention.py: Python judgement deleted, now adapter
+  over src/dual_engine/data_retention.py; env/path shape
+  extraction, SQLite deletes, file deletes and the daily
+  schedule stay Python; core unavailable fails closed (daily job
+  raises and retries, nothing deleted), never a fabricated
+  verdict.
+- LICENSE.txt unchanged verbatim copy.
 ````
 
-#### `src/integrations/hermes/SBOM-hermes.json` (md5 `cf82bb1ddba6743ed146d46730fef948`, 25474 bytes, verbatim)
+#### `src/integrations/hermes/SBOM-hermes.json` (md5 `80d8718ce9872cc347879bf063ef8b34`, 27339 bytes, verbatim)
 
 ````json
 {
@@ -621,6 +641,30 @@ reuse Nous Research's registered client credentials.
       "license_file": "src/integrations/hermes/LICENSE.txt (verbatim upstream LICENSE, md5 c7de7da4ec9c9467918a90ba7d616e98)",
       "notice_file": null,
       "port_type": "adapted port (see modifications)"
+    },
+    {
+      "jarvis_path": "src/dual_engine/data_retention.py",
+      "jarvis_paths": [
+        "src/dual_engine/data_retention.py",
+        "sidecar/src/data-retention.ts",
+        "src/data_retention.py"
+      ],
+      "upstream_paths": [
+        "tools/memory_tool.py",
+        "tools/memory_tool_store.py"
+      ],
+      "license": "MIT",
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, daily cleanup job raises and retries, nothing deleted)",
+      "dependencies_introduced": [],
+      "vendored_or_third_party": [],
+      "modifications": "Dual-engine sixteenth batch A (2026-12-19): retention judgement (environment settings validation with exact messages, four cutoff values, brief file/run expiry classification) true-ported to TypeScript sole authority sidecar/src/data-retention.ts (IPC data.retention, Space envelope guard with global_legacy bucket for the global daily cleanup, fail-closed no fallback, nothing deleted when the core is down); Python src/data_retention.py judgement deleted, adapter only over src/dual_engine/data_retention.py (env/path shape extraction, SQLite deletes, file deletes, daily schedule stay Python). Bounded-memory retention judgement form after tools/memory_tool.py and tools/memory_tool_store.py; JARVIS criteria preserved verbatim (320-case differential parity vs deleted Python, 0 mismatches).",
+      "wired_into": [
+        "src/data_retention.py"
+      ],
+      "wiring_status": "wired default on: daily data-retention settings/cutoff/brief-expiry judgement",
+      "license_file": "src/integrations/hermes/LICENSE.txt (verbatim upstream LICENSE, md5 c7de7da4ec9c9467918a90ba7d616e98)",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/data-retention.ts) + Python adapter; bounded-memory retention judgement form, no verbatim copy"
     }
   ]
 }
