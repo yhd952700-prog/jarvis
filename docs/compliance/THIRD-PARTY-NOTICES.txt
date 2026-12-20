@@ -739,6 +739,21 @@ JARVIS 双引擎随安装包分发 Node sidecar（无状态执行运行时，Pyt
   global_legacy 桶），Python 判定含 numpy 最小二乘已删、
   核心不可用 fail-closed 预测上抛不编造投影。许可证文本：
   src/integrations/paperclip/LICENSE.txt。
+- Paperclip dual-engine descriptive stats — MIT License，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，判定形态移植于
+  sidecar/src/descriptive-stats.ts（上游
+  packages/shared/src/validators/*，目录级 packages/shared
+  package.json license=MIT、根 LICENSE MIT，无上游根 NOTICE，
+  无 enterprise/ee 路径）；描述统计判定（样本/阈值校验与拒绝
+  文案、summary count/mean/median/样本 std/min/max/sum、
+  (mean, 样本 std)、z-score 异常下标、空集/单点零契约、
+  最大绝对值缩放与结果溢出拒绝）自 Python
+  common/descriptive_stats.py 移入本核（Python 适配
+  src/dual_engine/descriptive_stats.py，样本来源留 Python，
+  仅数值样本与阈值进 IPC、字符串样本内容不进；
+  global_legacy 桶），Python 判定含 numpy mean/median/std
+  已删、核心不可用 fail-closed 统计上抛不编造 summary。
+  许可证文本：src/integrations/paperclip/LICENSE.txt。
 - Agno dual-engine review debate — Apache License 2.0，commit
   913d32f069ad1f7762e12e010662a1cb4a6b2aa8，判定形态移植于
   sidecar/src/review-debate.ts（上游

@@ -366,7 +366,7 @@ def majority_vote(annotations: List[Any]) -> Tuple[Any, float]:
 def mean_aggregation(values: List[float]) -> Tuple[float, float]:
     """Aggregate numerical annotations using mean and std.
 
-    Delegates to the numpy descriptive-statistics single exit
+    Delegates to the TS descriptive-statistics core
     (``src.common.descriptive_stats``): sample std (n-1), empty input
     ``(0.0, 0.0)``, non-finite/non-numeric samples fail closed.
     """

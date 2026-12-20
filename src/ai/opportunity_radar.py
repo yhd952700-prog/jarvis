@@ -3,7 +3,7 @@
 成熟开源真装入、唯一权威收敛，不造第二调度/第二预测/第二异常判定：
 
 * 异常判定：``src.common.descriptive_stats.zscore_outlier_indices``
-  （numpy 唯一出口，ada.detect_anomalies 同底座）。
+  （TS 双引擎 descriptive-stats 核心，ada.detect_anomalies 同底座）。
 * 趋势预测：``src.common.forecast.forecast_series``（TS 双引擎
   series-forecast 核心最小二乘唯一预测权威）。
 * 文件事件：watchfiles（MIT，锁 1.3.0，本线提升为直接声明）
@@ -207,7 +207,7 @@ def _finding(
 
 
 def assess_series(signal: Dict[str, Any]) -> Optional[Dict[str, Any]]:
-    """价格/库存序列判定：numpy 异常 + TS 趋势唯一权威。"""
+    """价格/库存序列判定：TS 异常 + TS 趋势唯一权威。"""
     from src.common.descriptive_stats import zscore_outlier_indices
     from src.common.forecast import forecast_series
 

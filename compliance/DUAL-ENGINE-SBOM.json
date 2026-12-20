@@ -526,6 +526,21 @@
       "sbom_component_name": "paperclip/dual-engine-series-forecast",
       "type": "upstream_core_port",
       "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/common/descriptive_stats.py Python judgement deleted (descriptive statistics: sample/threshold validation with exact refusal texts, summary count/mean/median/sample-std/min/max/sum, (mean, sample-std) pair, z-score outlier indices, empty/single-sample zero contract, max-abs scaling with result-overflow refusal; numpy mean/median/std removed); module is now adapter over src/dual_engine/descriptive_stats.py (sample sources -- ada analysis, opportunity radar, human-eval aggregation -- stay Python single truth; only numeric samples and threshold cross IPC, string sample content never does), sidecar unavailable fails closed (statistics call raises), never a fabricated summary",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-descriptive-stats",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares MIT, covered by repository root LICENSE (MIT); no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form after packages/shared/src/validators/*; JARVIS descriptive-stats rules moved verbatim (3132-case differential parity vs deleted Python, 0 mismatches, floats bitwise identical).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/descriptive-stats.ts (IPC stats.descriptive; Python adapter src/dual_engine/descriptive_stats.py + src/common/descriptive_stats.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-descriptive-stats",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
     }
   ],
   "date": "2026-12-19",

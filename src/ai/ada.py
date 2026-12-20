@@ -84,7 +84,7 @@ class ComputeEngine:
 
     @observe("ada.compute_engine.analyze")
     def analyze(self, data: List[float]) -> Dict[str, float]:
-        """Real descriptive statistics via the numpy single exit.
+        """Real descriptive statistics via the TS dual-engine core.
 
         Returns count/mean/median/std/min/max/sum. std is the sample
         standard deviation (n-1). Empty input returns a zeroed summary
@@ -94,7 +94,7 @@ class ComputeEngine:
         return descriptive_summary(data)
 
     def detect_anomalies(self, data: List[float], threshold: float = 2.0) -> List[int]:
-        """Real z-score anomaly detection via the numpy single exit.
+        """Real z-score anomaly detection via the TS dual-engine core.
 
         Returns the indices of points whose |z| exceeds `threshold`
         (default 2.0 == ~95% for normal data). Needs >= 2 points and a
