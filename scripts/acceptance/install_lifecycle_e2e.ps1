@@ -510,7 +510,7 @@ $problems = @()
 $versionSources = @{}
 $versionPy = Join-Path $InstallDir 'src\version.py'
 if (Test-Path -LiteralPath $versionPy) {
-    $m = Select-String -LiteralPath $versionPy -Pattern '^APP_VERSION\s*=\s*"([^"]+)"' |
+    $m = Select-String -LiteralPath $versionPy -Pattern '^APP_VERSION\s*=\s*["'']([^"'']+)["'']' |
         Select-Object -First 1
     if ($m) { $versionSources['src/version.py'] = $m.Matches[0].Groups[1].Value }
 }

@@ -269,7 +269,7 @@ class SidecarSupervisor:
         self._emergency_stopped = False
         self._last_error: str | None = None
         self._ever_started = False
-        self.cold_start_ms: float | None = None
+        self._cold_start_ms: float | None = None
         # Lifecycle generation fence: every start/stop invalidates
         # the previous monitor. A slow crash-respawn that outlives a
         # manual restart must never install its child over the
@@ -334,6 +334,14 @@ class SidecarSupervisor:
     @property
     def state(self) -> SupervisorState:
         with self._lock:
+            if (self._state is SupervisorState.RUNNING
+                    and (self._child is None
+                         or self._child.proc.poll() is not None)):
+                # Crash window (50B): status() already derives
+                # RESTARTING here; the property reporting RUNNING
+                # over a corpse (pid/port None beside it) was a
+                # second, contradictory truth for facade callers.
+                return SupervisorState.RESTARTING
             return self._state
 
     @property
@@ -355,7 +363,37 @@ class SidecarSupervisor:
 
     @property
     def node_version(self) -> str | None:
-        return self._node_version
+        # Same truth as status() (50B): only a live child's
+        # version, plus the STARTING verified / FAILED attempted
+        # diagnostic. Crash-window, RESTARTING and STOPPED (incl.
+        # cleanup-monitor stops that bypass _stop_locked's clear)
+        # report None, never the dead child's version.
+        with self._lock:
+            if (self._child is not None
+                    and self._child.proc.poll() is None) or (
+                    self._state in (SupervisorState.STARTING,
+                                    SupervisorState.FAILED)) or (
+                    not self._ever_started):
+                # Never-started: the verified-runtime diagnostic
+                # from _verify_node is not a dead child's value.
+                return self._node_version
+            return None
+
+    @property
+    def cold_start_ms(self) -> float | None:
+        # Describes the installed live child only (50B): the
+        # facade reads this property directly, so the crash
+        # window must not report the corpse's measurement even
+        # though status() already suppressed it (49B).
+        with self._lock:
+            if (self._child is not None
+                    and self._child.proc.poll() is None):
+                return self._cold_start_ms
+            return None
+
+    @cold_start_ms.setter
+    def cold_start_ms(self, value: float | None) -> None:
+        self._cold_start_ms = value
 
     def diagnostics(self) -> list[str]:
         """Recent sidecar stdout/stderr lines, token-redacted."""
@@ -465,14 +503,20 @@ class SidecarSupervisor:
                 # Kill survivors beside the reported child: never
                 # hidden behind a running/ok snapshot.
                 "orphaned_pids": orphaned_pids,
-                # Crash window (49B): the dead child's version
-                # must not stand beside RESTARTING/pid None before
-                # the monitor enters _restart and clears it (48B
-                # stop-clear twin). FAILED keeps the attempted
-                # version (pin-gate diagnostic), STARTING the
-                # verified one.
-                "node_version": (None if crash_window
-                                 else self._node_version),
+                # Crash window (49B) / STOPPED stale (50B): the
+                # dead child's version must not stand beside
+                # RESTARTING/STOPPED/pid None (cleanup-monitor
+                # stops bypass _stop_locked's clear). Only a live
+                # child, STARTING (verified) or FAILED (attempted,
+                # pin-gate diagnostic) reports a version -- the
+                # node_version property shares this exact rule.
+                "node_version": (
+                    self._node_version
+                    if live_child or self._state in (
+                        SupervisorState.STARTING,
+                        SupervisorState.FAILED)
+                    or not self._ever_started
+                    else None),
                 "restarts_in_window": in_window,
                 "max_restarts": self._config.max_restarts,
                 "restart_window_s": self._config.restart_window_s,
@@ -481,7 +525,7 @@ class SidecarSupervisor:
                 # child only (49B): no live child, no value --
                 # the crash window and a monitor-death FAILED
                 # otherwise report the corpse's measurement.
-                "cold_start_ms": (self.cold_start_ms if live_child
+                "cold_start_ms": (self._cold_start_ms if live_child
                                   else None),
             }
 

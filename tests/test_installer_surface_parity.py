@@ -1172,3 +1172,52 @@ def test_app_version_read_line_anchored_both_quotes() -> None:
     assert "#10 + 'APP_VERSION'" in helper
     assert "Pos('APP_VERSION', Raw)" not in helper
     assert PS1.count('\'^APP_VERSION\\s*=\\s*["\'\']([^"\'\']+)["\'\']\'') == 2
+
+
+def test_app_version_readers_both_quotes_line_anchored_all_faces(tmp_path) -> None:
+    """Fiftieth C: 49C widened the runtime faces (PS1/ISS) to
+    line-anchored single-or-double quotes like versioning.py,
+    but the build/self-upgrade/acceptance readers stayed
+    double-quote-only -- inject_installer_version VERSION_RE,
+    build_windows_installer Resolve-Version,
+    src/selfupgrade/install.py installed_version,
+    install_lifecycle_e2e, release-pipeline -- and brand_guard
+    app_version / package-frozen were not even line-anchored
+    (a comment mentioning APP_VERSION = "x" first wins).
+    A single-quoted src/version.py (valid Python, accepted by
+    every runtime face) broke ISS/NSI version injection and
+    self-upgrade version verification. Every APP_VERSION
+    reader must line-anchor and accept both quotes."""
+    both = r"""^APP_VERSION\s*=\s*[\"']([^\"']+)[\"']"""
+    faces = [
+        "packaging/inject_installer_version.py",
+        "packaging/build_windows_installer.ps1",
+        "packaging/brand_guard.py",
+        "src/selfupgrade/install.py",
+        "scripts/acceptance/install_lifecycle_e2e.ps1",
+        "scripts/release/package-frozen.ps1",
+        "scripts/release/release-pipeline.ps1",
+    ]
+    for rel in faces:
+        text = (ROOT / rel).read_text(encoding="utf-8-sig").replace("\\", "").replace("''", "'")
+        assert both.replace("\\", "") in text, rel
+        assert 'APP_VERSIONs*=s*"' not in text, rel
+    # Functional: single-quoted assignment after a comment that
+    # mentions a double-quoted APP_VERSION must read the real one.
+    import importlib.util
+    import sys
+
+    fixture = '# APP_VERSION = "9.9.9" (old)\nAPP_VERSION = \'2.0.2\'\n'
+    (tmp_path / "src").mkdir()
+    (tmp_path / "src" / "version.py").write_text(fixture, encoding="utf-8")
+    spec = importlib.util.spec_from_file_location(
+        "inject_installer_version", ROOT / "packaging" / "inject_installer_version.py")
+    inject = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(inject)
+    assert inject.read_app_version(tmp_path) == "2.0.2"
+    sys.path.insert(0, str(ROOT))
+    try:
+        from src.selfupgrade.install import installed_version
+    finally:
+        sys.path.pop(0)
+    assert installed_version(tmp_path) == "2.0.2"

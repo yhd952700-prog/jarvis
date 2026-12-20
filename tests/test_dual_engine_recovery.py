@@ -1589,8 +1589,10 @@ def test_start_running_dead_child_refuses_not_silent_ok():
         while child.proc.poll() is None:
             pass
         # Monitor poll cycle is 50ms; death is observed here within
-        # ~1ms, so state is still RUNNING over a corpse.
-        assert sup.state is SupervisorState.RUNNING
+        # ~1ms, so the internal state is still RUNNING over a
+        # corpse -- the public state already derives RESTARTING
+        # (50B, same truth as status()).
+        assert sup.state is SupervisorState.RESTARTING
         assert sup.pid is None
         with pytest.raises(SidecarError) as exc:
             sup.start()
@@ -4947,3 +4949,50 @@ def test_status_crash_window_clears_stale_child_metrics(monkeypatch):
     finally:
         release.set()
         sup.stop()
+
+
+
+def test_public_properties_match_status_in_crash_window(monkeypatch):
+    """Regression (50B): 49B fixed status() in the crash window,
+    but the public property face still dressed the corpse up --
+    state reported RUNNING, node_version/cold_start_ms reported
+    the dead child's values (facade cold_start_ms reads the
+    property directly), contradicting status() restarting/pid
+    None. Properties and status share one truth; a STOPPED
+    supervisor likewise reports no stale node_version (cleanup-
+    monitor stop path never passes _stop_locked's clear)."""
+    import threading
+
+    sup = SidecarSupervisor(FAST)
+    sup.start()
+    release = threading.Event()
+    entered = threading.Event()
+    try:
+        assert sup.state is SupervisorState.RUNNING
+        assert sup.cold_start_ms is not None
+        assert sup.node_version is not None
+
+        def blocked_restart(dead, generation):
+            entered.set()
+            release.wait(timeout=10)
+            return False
+
+        monkeypatch.setattr(sup, "_restart", blocked_restart)
+        sup.kill_child_for_test()
+        assert wait_until(lambda: sup.status()["pid"] is None)
+        assert sup.status()["state"] == "restarting"
+        assert sup.state is SupervisorState.RESTARTING
+        assert sup.node_version is None
+        assert sup.cold_start_ms is None
+        assert "restarting" in repr(sup)
+    finally:
+        release.set()
+        sup.stop()
+    assert sup.state is SupervisorState.STOPPED
+    assert sup.node_version is None
+    assert sup.cold_start_ms is None
+    # Stale value left by a stop path that bypasses the clear
+    # (cleanup monitor) must not surface beside STOPPED.
+    sup._node_version = "v0.0.0-stale"
+    assert sup.status()["node_version"] is None
+    assert sup.node_version is None
