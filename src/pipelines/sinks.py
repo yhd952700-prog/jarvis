@@ -26,6 +26,7 @@ from dataclasses import dataclass
 from typing import Any, Dict, List, Optional, TextIO
 
 from src.common.chunking import chunked_batches
+from src.common.http_client import http_request
 
 from .base import PipelineContext, PipelineError, PipelineStage
 
@@ -491,18 +492,9 @@ class APISink(BaseSink):
             raise PipelineError("APISink is not open", stage_name=self.name)
 
         try:
-            import requests
-        except ImportError as e:
-            raise PipelineError(
-                "requests library is required for APISink",
-                stage_name=self.name,
-                original_error=e,
-            ) from e
-
-        try:
             if self.batch_mode:
                 payload = records
-                response = requests.request(
+                response = http_request(
                     method=self.method,
                     url=self.url,
                     headers=self.headers,
@@ -514,14 +506,14 @@ class APISink(BaseSink):
             else:
                 written = 0
                 for record in records:
-                    response = requests.request(
+                    response = http_request(
                         method=self.method,
                         url=self.url,
                         headers=self.headers,
                         json=record,
                         timeout=self.timeout,
                     )
-                    if response.ok:
+                    if response.status_code < 400:
                         written += 1
                     else:
                         self._stats.records_failed += 1

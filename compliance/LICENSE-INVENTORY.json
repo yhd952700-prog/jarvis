@@ -1,5 +1,5 @@
 {
-  "count": 227,
+  "count": 229,
   "items": [
     {
       "license": "UNREGISTERED",
@@ -343,6 +343,20 @@
       "registered": true,
       "risk": "low",
       "version": "4.0.3"
+    },
+    {
+      "license": "BSD-2-Clause",
+      "name": "feedparser",
+      "registered": true,
+      "risk": "low",
+      "version": "6.0.14"
+    },
+    {
+      "license": "PSF-2.0",
+      "name": "feedparser-sgmllib",
+      "registered": true,
+      "risk": "low",
+      "version": "2.1.0"
     },
     {
       "license": "Apache-2.0",

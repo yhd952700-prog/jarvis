@@ -25,6 +25,7 @@ from dataclasses import dataclass
 from typing import Any, Dict, Iterator, List, Optional
 
 from src.common.dot_path import MISSING, resolve_dot_path
+from src.common.http_client import http_request
 from src.common.xml_parse import XmlParseError, parse_xml
 
 from .base import PipelineContext, PipelineError, PipelineStage
@@ -619,15 +620,6 @@ class APISource(BaseSource):
 
     def _fetch_page(self) -> None:
         """Fetch the next page of results from the API."""
-        try:
-            import requests
-        except ImportError as e:
-            raise PipelineError(
-                "requests library is required for APISource",
-                stage_name=self.name,
-                original_error=e,
-            ) from e
-
         request_params = dict(self.params)
 
         if self.pagination:
@@ -638,7 +630,7 @@ class APISource(BaseSource):
             request_params[per_page_param] = per_page
 
         try:
-            response = requests.request(
+            response = http_request(
                 method=self.method,
                 url=self.url,
                 headers=self.headers,

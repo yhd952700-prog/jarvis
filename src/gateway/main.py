@@ -3134,7 +3134,7 @@ def get_app() -> FastAPI:
 
     # E19 授权中间件：默认关（JARVIS_LICENSE_REQUIRED 未设时逐请求零影响）；
     # 商业构建开启后许可证 expired/revoked/invalid/missing 一律 403，
-    # 健康检查与 /v1/license/*、/v1/commerce/* 豁免（查状态/换证之路不堵）。
+    # 健康检查与 /v1/license/* 豁免（查状态/换证之路不堵）。
     from src.licensing.middleware import LicenseGateMiddleware
 
     app.add_middleware(LicenseGateMiddleware)
@@ -3647,6 +3647,10 @@ def get_app() -> FastAPI:
     # 管理员面，唯一权威 src.ai.opportunity_radar，挂巡检链不造第二调度。
     from .radar_api import router as radar_router
     app.include_router(radar_router)
+    # RSS/Atom 订阅监测（能力差距分片B）：Space 成员门，唯一权威
+    # src.ai.rss_monitor（feedparser 解析），挂巡检链不造第二调度。
+    from .rss_api import router as rss_router
+    app.include_router(rss_router)
     # 情景推演+决策孪生（V3-V10下一档D）：蒙特卡洛多方案对比 +
     # 决策风格/关系图（同意门、可查可删），管理员面，唯一权威
     # src.common.scenario_sim / src.ai.decision_twin。

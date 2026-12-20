@@ -201,7 +201,7 @@ MIT licenses. Full texts ship in the npm packages and are registered
 in oss-registry.yaml.
 ## Monaco Editor (MIT)
 
-The workbench code preview bundles Monaco Editor 0.58.0
+The workbench code preview/editor bundles Monaco Editor 0.58.0
 (https://github.com/microsoft/monaco-editor) as a lazy-loaded ES
 chunk (`ui2-clean/assets/monaco*.js`, mirrored to
 `ui2-workbench/assets/` and served same-origin under
@@ -313,3 +313,9 @@ drag-and-drop authority: task cards drag onto employees/status
 columns and employees drag onto Spaces, saving through the
 existing backend faces. Full license text:
 packaging/licenses/dnd-kit-MIT.txt.
+feedparser 6.0.14 (BSD-2-Clause, https://github.com/kurtmckee/feedparser)
+is the sole RSS/Atom parsing authority for the subscription monitor
+(`src/ai/rss_monitor.py`, capability-gap shard B); its only runtime
+dependency feedparser-sgmllib 2.1.0 is PSF-2.0. Both are used
+unmodified as installed packages; license texts ship with the
+packages and are inventoried in compliance/LICENSE-INVENTORY.md.

@@ -1005,6 +1005,20 @@ components:
     used: "yes"
     risk: low
     action: "唯一邮箱语法校验权威（2026-12-19 全球扩展第八批分片 A 真替换 src/security/input_sanitizer.py 手写邮箱正则，check_deliverability=False 不查 DNS；随包锁 2.3.0，pyproject 直接声明 email-validator>=2.0.0，锁再生留合并协调员只差直接依赖边）。"
+  - name: feedparser
+    import_name: feedparser
+    license: "BSD-2-Clause"
+    category: network
+    used: "guarded"
+    risk: low
+    action: "RSS/Atom 解析唯一权威（能力差距分片B 主动监测摄入，src/ai/rss_monitor.py 惰性 import 单出口、缺库 fail-closed 不回落手写解析；锁 6.0.14，pyproject 直接声明 feedparser>=6.0.14,<7.0.0，requirements 手加 pin，uv.lock 再生见分片B日志）。维护活跃（2026-07-30 发布 6.0.14，kurtmckee/feedparser）。"
+  - name: feedparser-sgmllib
+    import_name: feedparser_sgmllib
+    license: "PSF-2.0"
+    category: network
+    used: "no"
+    risk: low
+    action: "feedparser 6.0.14 唯一传递依赖（锁 2.1.0）；src/ 无直接 import。"
   - name: frozenlist
     import_name: frozenlist
     license: "Apache-2.0"
@@ -2998,7 +3012,7 @@ non_python_components:
     category: frontend
     shipped: true
     source: https://github.com/microsoft/monaco-editor
-    evidence: 前端懒加载 chunk 依赖（trigger-fe 片B 2026-12-19）；frontend/package.json 精确声明 0.58.0、package-lock 锁定，node_modules/monaco-editor/package.json 实测 0.58.0 / MIT；产物 ui2-clean/assets/monaco*.js（同步 ui2-workbench/assets/，/ui2/assets/ 按需加载，不进首屏）；全文 licenses/Monaco-MIT.txt。
+    evidence: 前端懒加载 chunk 依赖（trigger-fe 片B 2026-12-19 只读预览；global28 分片D 2026-12-20 接 PUT /v1/files/content 原地保存面，Space 门+乐观并发服务端裁定，无新依赖）；frontend/package.json 精确声明 0.58.0、package-lock 锁定，node_modules/monaco-editor/package.json 实测 0.58.0 / MIT；产物 ui2-clean/assets/monaco*.js（同步 ui2-workbench/assets/，/ui2/assets/ 按需加载，不进首屏）；全文 licenses/Monaco-MIT.txt。
   - name: "@xterm/xterm"
     version: 6.0.0
     license: MIT

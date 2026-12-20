@@ -88,7 +88,7 @@ def test_no_sensitive_material_persisted(tmp_path):
     db = tmp_path / "usage.db"
     store = ApiUsageStore(str(db))
     store.record(
-        "GET", _scope("/v1/a2a/invites/{token}"), 200,
+        "GET", _scope("/v1/a2a/notifications/{notice_id}"), 200,
         {"authorization": "Bearer SECRET-TOKEN-XYZ",
          "user-agent": "Mozilla/5.0 SECRET-UA",
          "cookie": "session=SECRET-COOKIE"})

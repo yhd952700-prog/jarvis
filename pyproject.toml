@@ -593,6 +593,13 @@ dependencies = [
     # 此前不在锁内：requirements.txt 已手加 pin
     # phonenumberslite==9.0.45，uv.lock/SBOM/NOTICE 再生归合并协调员。
     "phonenumberslite>=9.0.0",
+    # feedparser（BSD-2-Clause，锁 6.0.14；传递 feedparser-sgmllib
+    # PSF-2.0）：RSS/Atom 解析唯一权威（能力差距分片B 主动监测摄入，
+    # src/ai/rss_monitor.py 单出口，禁手写 feed 解析；2026-07-30
+    # 发布、维护活跃、纯 Python）。此前不在锁内：requirements.txt
+    # 已手加 pin feedparser==6.0.14 + feedparser-sgmllib==2.1.0，
+    # uv.lock 再生见本线日志（失败则归合并协调员）。
+    "feedparser>=6.0.14,<7.0.0",
 ]
 
 # 测试/验证专用依赖（不进运行期依赖，避免 lupa 这种需要编译的扩展拖慢/拖垮

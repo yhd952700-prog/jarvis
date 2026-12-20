@@ -21,7 +21,7 @@ from urllib.parse import urlparse
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel, Field
 
-from ..kernels.identity import _accounts, get_identity_manager
+from ..kernels.identity import get_identity_manager
 from .account_context import (
     AccountContext,
     deny,
@@ -48,90 +48,6 @@ class DeleteAccountRequest(BaseModel):
     erase_data: bool = Field(
         True, description="注销时一并删除个人数据（默认是）"
     )
-
-
-@accounts_router.post("/me/delete-account")
-def delete_my_account(
-    payload: DeleteAccountRequest,
-    # 自助权利：只读成员也能注销自己（confirm+当前密码双重确认）。
-    context: AccountContext = Depends(require_account_principal),
-) -> Dict[str, Any]:
-    """注销自己的账号：删数据（可选）→ 状态置 deleted → 删凭据 → 吊销令牌。
-
-    根账号是账号树锚点，不可自助注销（须先转移/处理整棵树）；
-    仍有下级账号时拒绝，避免下级账号失去管理者。审计/用量账本保留
-    并如实说明（与 account_erasure 口径一致）。
-    """
-    if not payload.confirm:
-        raise deny(
-            400, "ACCOUNT_DELETE_CONFIRM_REQUIRED",
-            "注销账号不可逆，请显式确认（confirm: true）。",
-        )
-    if context.is_root:
-        raise deny(
-            409, _accounts.CODE_DELETE_ROOT_FORBIDDEN,
-            "根账号是账号树锚点，不能自助注销；请先处理整棵账号树。",
-        )
-    if len(context.subtree) > 1:
-        raise deny(
-            409, _accounts.CODE_DELETE_HAS_CHILDREN,
-            "该账号仍有关联的其他账号，请先处理关联账号。",
-        )
-    # 有登录凭据时必须验当前密码：令牌被盗不能静默注销。
-    try:
-        from .auth import resolve_secret_store, verify_credential
-
-        record = resolve_secret_store().credential_for(context.principal)
-    except Exception:  # noqa: BLE001 - 凭据后端不可用时不放行注销
-        record = None
-        raise deny(503, "ACCOUNT_DELETE_UNAVAILABLE", "凭据校验暂不可用，请稍后重试。")
-    if record and not verify_credential(payload.current_password or "", record):
-        raise deny(400, "ACCOUNT_CURRENT_PASSWORD_REJECTED", "当前密码不正确")
-
-    erased: Dict[str, Any] = {}
-    if payload.erase_data:
-        from .account_erasure import erase_my_data
-
-        erased = erase_my_data(context, dry_run=False).get("deleted") or {}
-    manager = get_identity_manager()
-    deleted = manager.delete_own_account(context.principal)
-    if not deleted:
-        raise deny(409, "ACCOUNT_DELETE_FAILED", "账号注销失败，账号状态未变更。")
-    # 删除登录凭据（best-effort，失败如实标注，不假装已删）。
-    credential_removed = False
-    try:
-        from .auth import resolve_secret_store
-
-        credential_removed = bool(
-            resolve_secret_store().remove_credential(context.principal)
-        )
-    except Exception:  # noqa: BLE001
-        logger.warning("delete account: credential removal failed", exc_info=True)
-    manager.record_event(
-        action="account.self_delete",
-        actor=context.principal,
-        target=context.principal,
-        outcome="allowed",
-        details={
-            "erase_data": bool(payload.erase_data),
-            "erased": erased,
-            "credential_removed": credential_removed,
-        },
-    )
-    return {
-        "ok": True,
-        "principal": context.principal,
-        "status": "deleted",
-        "erased": erased,
-        "credential_removed": credential_removed,
-        "retained": {
-            "audit_events": "审计事件保留（只记动作与条数，不记内容）。",
-            "usage_ledger": "用量账本保留（计费与审计记录，不含对话内容）。",
-            "backups": "已生成的备份包内数据随备份保留期自然过期，"
-                       "注销不单独抹除备份包（保留制度待定稿公布）。",
-        },
-        "notice": "账号已注销，当前登录凭据已失效。",
-    }
 
 
 # --------------------------------------------------------------------------- #
@@ -247,15 +163,6 @@ def restore_items(
     )
     result["not_restorable"] = ["conversations", "goals", "employees", "bots"]
     return result
-
-
-@accounts_router.post("/restore/items")
-def restore_items_endpoint(
-    payload: RestoreItemsRequest,
-    # 自助权利：恢复只写本人账号，只读成员亦可。
-    context: AccountContext = Depends(require_account_principal),
-) -> Dict[str, Any]:
-    return restore_items(context, payload)
 
 
 # --------------------------------------------------------------------------- #

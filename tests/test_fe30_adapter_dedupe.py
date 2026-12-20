@@ -39,7 +39,7 @@ curated-memory method trios, disposeApprovalCard DELETE vs
 vs fixed-limit searchChatSessions). Duplicate path literals: 65,
 all method-, suffix- or resource-differentiated.
 No true duplicate, so nothing deleted and no count padding: keys
-stay 364, zero-call stays 0, author source untouched. This guard
+stay 364 at fe30 baseline (365 after global28-D saveFileContent), zero-call stays 0, author source untouched. This guard
 pins what fe29 did not: the exact literal-subset pairs, zero
 normalized-identical bodies, the exported->exported edge census,
 the duplicate-literal census, the exact value-key set, author
@@ -135,8 +135,8 @@ def _top_level_bodies(segment: str) -> dict[str, tuple[str, str]]:
     defs = [(m.start(), m.group(1), m.group(2)) for m in re.finditer(
         r"(?m)(?:^  |\}\s{2,})(?:async\s+)?function\s+"
         r"([A-Za-z_$][\w$]*)\s*\(([^)]*)\)\s*\{", segment)]
-    assert len(defs) == 423, len(defs)
-    assert len({name for _, name, _ in defs}) == 423
+    assert len(defs) == 424, len(defs)  # +saveFileContent (global28-D)
+    assert len({name for _, name, _ in defs}) == 424
     bodies: dict[str, tuple[str, str]] = {}
     for idx, (pos, name, params) in enumerate(defs):
         end = (defs[idx + 1][0] if idx + 1 < len(defs)
@@ -155,16 +155,16 @@ def _exported_bodies() -> tuple[list[str], dict[str, tuple[str, str]]]:
 def test_value_keys_exactly_six_and_counts_held():
     author = _author()
     keys, host = _keys_and_host(author)
-    assert len(keys) == 364 and len(set(keys)) == 364
+    assert len(keys) == 365 and len(set(keys)) == 365  # 364 + saveFileContent
     props = set(re.findall(r"\bA\.([A-Za-z_$][\w$]*)", host))
     props |= set(re.findall(r"\bJarvisAdapter\.([A-Za-z_$][\w$]*)", host))
     assert props == set(keys)  # zero-call 0, no unexported access
     calls = set(re.findall(r"\bA\.([A-Za-z_$][\w$]*)\s*\(", host))
     calls |= set(re.findall(r"\bJarvisAdapter\.([A-Za-z_$][\w$]*)\s*\(", host))
-    assert calls <= set(keys) and len(calls) == 359
+    assert calls <= set(keys) and len(calls) == 360
     assert not re.findall(r"\b(?:A|JarvisAdapter)\[", host)
     _, exported = _exported_bodies()
-    assert len(exported) == 358
+    assert len(exported) == 359
     assert sorted(set(keys) - set(exported)) == [
         "apiRejected", "connected", "gatewayReconnect",
         "live", "modeReason", "sessionInfo"]

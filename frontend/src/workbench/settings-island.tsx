@@ -71,6 +71,7 @@ export interface SettingsSnapshot {
     evolution: string; evolutionState: string; evolutionTag: string;
     federation: string; federationState: string; federationTag: string;
     radar: string; radarState: string; radarTag: string;
+    rss: string; rssState: string; rssTag: string;
     twin: string; twinState: string; twinTag: string;
     beSuggestC: string; beSuggestCState: string; beSuggestCTag: string;
     redteam: string; redteamState: string; redteamTag: string;
@@ -349,6 +350,9 @@ function OpsRows({ snap, bridge }: { snap: SettingsSnapshot; bridge: SettingsBri
       </Line>
       <Line t="机会风险雷达" d={o.radar} state={o.radarState}>
         <Tag t={o.radarTag} />
+      </Line>
+      <Line t="订阅监测" d={o.rss} state={o.rssState}>
+        <Tag t={o.rssTag} />
       </Line>
       <Line t="推演与孪生" d={o.twin} state={o.twinState}>
         <Tag t={o.twinTag} />

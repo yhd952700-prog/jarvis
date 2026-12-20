@@ -1296,17 +1296,4 @@ def account_usage_events(
 # 迁移（运维）
 # --------------------------------------------------------------------------- #
 
-@router.post("/migrate")
-def migrate(context: AccountContext = Depends(require_account_principal)) -> Dict[str, Any]:
-    if not context.is_root or context.standalone:
-        raise deny(404, _accounts.CODE_SUBTREE_DENIED, _accounts.NEUTRAL_NOT_FOUND_MESSAGE)
-    return _kernel_call(get_identity_manager().migrate_account_tree)
 
-
-@router.post("/migrate/rollback")
-def migrate_rollback(
-    context: AccountContext = Depends(require_account_principal)
-) -> Dict[str, Any]:
-    if not context.is_root or context.standalone:
-        raise deny(404, _accounts.CODE_SUBTREE_DENIED, _accounts.NEUTRAL_NOT_FOUND_MESSAGE)
-    return _kernel_call(get_identity_manager().rollback_account_tree)
