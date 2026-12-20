@@ -49,15 +49,60 @@ def _pinned_version(v: Any) -> Version | None:
     return Version(v.strip())
 
 
+#: 登记键集恰为现行登记（第十批 C）：未知键/缺登记字段此前静默
+#: 放行，清单面漂移无门；新增字段须同步改这里（fail-closed）。
+_EXACT_KEYS = {
+    "manifest": {"schema_version", "python", "node", "sidecar",
+                 "bundling", "upgrade", "authority", "sbom"},
+    "python": {"version", "license", "note"},
+    "node": {"version", "license", "engines", "source",
+             "payload_executable", "payload_license", "pin_surfaces",
+             "local_gap", "official_sha256", "shasums_url",
+             "sha256_note"},
+    "sidecar": {"name", "version", "entry", "payload_dir",
+                "npm_dependencies"},
+    "bundling": {"status", "payload_paths", "staged_by",
+                 "node_runtime_source", "formal_package_built", "note"},
+    "upgrade": {"order", "rollback", "health_gate"},
+    "upgrade.rollback": {"on_health_gate_failure", "previous_manifest"},
+    "upgrade.health_gate": {"checks", "timeout_seconds"},
+    "sbom": {"registration", "root_sbom", "notices"},
+}
+
+
+def _section(manifest: Mapping[str, Any], key: str,
+             errors: list[str]) -> Mapping[str, Any]:
+    """section 非对象记错误不裸抛（第十批 C：畸形结构此前
+    AttributeError 崩校验器，fail-closed 承诺不成立）。"""
+    value = manifest.get(key)
+    if value is None:
+        return {}
+    if not isinstance(value, Mapping):
+        errors.append(f"{key} must be an object")
+        return {}
+    return value
+
+
+def _exact_keys(label: str, section: Mapping[str, Any],
+                errors: list[str]) -> None:
+    expected = _EXACT_KEYS[label]
+    if set(section) != expected:
+        errors.append(
+            f"{label} keys must be exactly {sorted(expected)}, "
+            f"got {sorted(str(k) for k in section)}")
+
+
 def validate_manifest(manifest: Any) -> list[str]:
     """返回错误列表，空=合格。任何结构不确定都算错误（fail-closed）。"""
     errors: list[str] = []
     if not isinstance(manifest, Mapping):
         return ["manifest must be an object"]
+    _exact_keys("manifest", manifest, errors)
     if manifest.get("schema_version") != SCHEMA_VERSION:
         errors.append(f"schema_version must be {SCHEMA_VERSION}")
 
-    python = manifest.get("python") or {}
+    python = _section(manifest, "python", errors)
+    _exact_keys("python", python, errors)
     pv = _pinned_version(python.get("version"))
     if pv is None:
         errors.append("python.version must be pinned x.y.z")
@@ -66,7 +111,8 @@ def validate_manifest(manifest: Any) -> list[str]:
     if python.get("license") != "PSF-2.0":
         errors.append("python.license must be 'PSF-2.0'")
 
-    node = manifest.get("node") or {}
+    node = _section(manifest, "node", errors)
+    _exact_keys("node", node, errors)
     nv = _pinned_version(node.get("version"))
     if nv is None:
         errors.append("node.version must be pinned x.y.z")
@@ -134,7 +180,8 @@ def validate_manifest(manifest: Any) -> list[str]:
         errors.append("node.pin_surfaces must be the registered "
                       "five pin surfaces")
 
-    sidecar = manifest.get("sidecar") or {}
+    sidecar = _section(manifest, "sidecar", errors)
+    _exact_keys("sidecar", sidecar, errors)
     if sidecar.get("name") != "jarvis-node-sidecar":
         errors.append("sidecar.name must be 'jarvis-node-sidecar' "
                       "(manifest/SBOM/NOTICES/package.json single name)")
@@ -148,7 +195,8 @@ def validate_manifest(manifest: Any) -> list[str]:
         errors.append("sidecar.npm_dependencies must register none "
                       "(zero third-party dependencies)")
 
-    bundling = manifest.get("bundling") or {}
+    bundling = _section(manifest, "bundling", errors)
+    _exact_keys("bundling", bundling, errors)
     if bundling.get("status") != "bundled":
         errors.append("bundling.status must be 'bundled'")
     if tuple(bundling.get("payload_paths") or ()) != (
@@ -161,10 +209,12 @@ def validate_manifest(manifest: Any) -> list[str]:
         errors.append("bundling.formal_package_built must be a bool "
                       "(honest registration, currently false)")
 
-    upgrade = manifest.get("upgrade") or {}
+    upgrade = _section(manifest, "upgrade", errors)
+    _exact_keys("upgrade", upgrade, errors)
     if tuple(upgrade.get("order") or ()) != UPGRADE_ORDER:
         errors.append(f"upgrade.order must be {list(UPGRADE_ORDER)}")
-    rollback = upgrade.get("rollback") or {}
+    rollback = _section(upgrade, "rollback", errors)
+    _exact_keys("upgrade.rollback", rollback, errors)
     if rollback.get("on_health_gate_failure") != "restore_previous_manifest":
         errors.append("upgrade.rollback.on_health_gate_failure must be "
                       "restore_previous_manifest")
@@ -172,7 +222,8 @@ def validate_manifest(manifest: Any) -> list[str]:
             "packaging/dual-engine-manifest.prev.json"):
         errors.append("upgrade.rollback.previous_manifest must be "
                       "'packaging/dual-engine-manifest.prev.json'")
-    health = upgrade.get("health_gate") or {}
+    health = _section(upgrade, "health_gate", errors)
+    _exact_keys("upgrade.health_gate", health, errors)
     if tuple(health.get("checks") or ()) != (
             "python_imports", "sidecar_handshake", "gate_selftest",
             "space_isolation_probe"):
@@ -183,7 +234,16 @@ def validate_manifest(manifest: Any) -> list[str]:
             or timeout <= 0:
         errors.append("upgrade.health_gate.timeout_seconds must be > 0")
 
-    authority = manifest.get("authority") or {}
+    authority = _section(manifest, "authority", errors)
+    # 清单登记的是 AUTHORITY_DECLARATION 的七键子集（permission/
+    # space_membership/approval_state 三键只在 gate 声明）；登记集
+    # 恰为这七键，未知键不静默。
+    if set(authority) != {
+            "ledger_owner", "approval_owner", "sidecar_role",
+            "sidecar_may_write_db", "sidecar_may_write_ledger",
+            "second_truth_forbidden", "credentials"}:
+        errors.append("authority keys must be exactly the "
+                      "registered seven-key subset")
     for key in ("ledger_owner", "approval_owner", "sidecar_role",
                 "sidecar_may_write_db", "sidecar_may_write_ledger",
                 "second_truth_forbidden", "credentials"):
@@ -191,7 +251,8 @@ def validate_manifest(manifest: Any) -> list[str]:
             errors.append(f"authority.{key} must be "
                           f"{AUTHORITY_DECLARATION[key]!r}")
 
-    sbom = manifest.get("sbom") or {}
+    sbom = _section(manifest, "sbom", errors)
+    _exact_keys("sbom", sbom, errors)
     if sbom.get("registration") != "compliance/DUAL-ENGINE-SBOM.json":
         errors.append("sbom.registration must be "
                       "'compliance/DUAL-ENGINE-SBOM.json'")
@@ -211,7 +272,9 @@ def compatibility_warnings(manifest: Mapping[str, Any]) -> list[str]:
     validate_manifest 已把 <24.24 的钉版判为错误；本函数保留给
     旧清单/开发机现版的诊断口径，不再是放行通道。"""
     warnings: list[str] = []
-    nv = _pinned_version((manifest.get("node") or {}).get("version"))
+    node = manifest.get("node")
+    nv = _pinned_version(
+        node.get("version") if isinstance(node, Mapping) else None)
     if nv is not None and nv < Version("24.24.0"):
         warnings.append(
             "node <24.24: Rakazo computer core requires ^24.24; "

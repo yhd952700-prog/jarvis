@@ -211,12 +211,24 @@ def test_contract_ci_covers_all_dual_engine_tests():
                     "Install-Jarvis.ps1",
                     "src/desktop/diagnostics.py"):
         assert workflow.count(f'"{surface}"') == 2, surface
+    # Tenth C: post-install hash / upgrade archive / build
+    # manifest / install-lifecycle surfaces and the manifest
+    # version-authority test must trigger and run -- the latter
+    # went red at the seventh/eighth exactification unseen
+    # because this workflow neither triggered on nor ran it.
+    for surface in ("src/common/install_manifest.py",
+                    "src/upgrade/archive.py",
+                    "packaging/build_info.py",
+                    "scripts/acceptance/install_lifecycle_e2e.ps1",
+                    "tests/test_packaging_version_authority_equivalence.py"):
+        assert workflow.count(f'"{surface}"') == 2, surface
     run_list = workflow.split("-m pytest", 1)[1]
     for name in ("test_installer_required_files.py",
                  "test_toolchain_pins.py",
                  "test_installer_hash_check.py",
                  "test_packaging_ui2_workbench.py",
-                 "test_sidecar_convergence.py"):
+                 "test_sidecar_convergence.py",
+                 "test_packaging_version_authority_equivalence.py"):
         assert f"tests/{name}" in run_list, name
 
 
@@ -316,6 +328,11 @@ def test_post_assembly_dual_gate_surfaces():
         encoding="utf-8")
     assert "payload DUAL-ENGINE-SBOM.json != source" in windows_ci
     assert "runtime-node payload set != node.exe + LICENSE" in windows_ci
+    # Tenth C: artifact sidecar content (not just set) and payload
+    # LICENSE identity against the staged official file.
+    assert "sidecar payload content != source" in windows_ci
+    assert "payload runtime-node LICENSE != staged official LICENSE" \
+        in windows_ci
     workflow = (ROOT / ".github/workflows/dual-engine-contract.yml") \
         .read_text(encoding="utf-8")
     for surface in ("packaging/dual_engine_payload.py",
