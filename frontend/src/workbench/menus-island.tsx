@@ -102,6 +102,14 @@ function BotMenuView({ snap, bridge }:
         新窗口打开
       </button>
       <button type="button" role="menuitem"
+        onClick={() => bridge.onAction("compare")}>
+        分屏对比
+      </button>
+      <button type="button" role="menuitem"
+        onClick={() => bridge.onAction("print")}>
+        打印 / 导出 PDF
+      </button>
+      <button type="button" role="menuitem"
         onClick={() => bridge.onAction("copy")}>
         复制对话 ID
       </button>

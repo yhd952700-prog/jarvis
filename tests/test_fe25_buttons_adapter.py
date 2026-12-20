@@ -132,8 +132,8 @@ def test_adapter_keys_unique_and_zero_call_none():
     assert zero == [], zero
     for pat in ("innerHTML", "data-act", "!important"):
         assert author.count(pat) == 0, pat
-    # fe25 tree listener==1; integration sync (fesuggestd) raised author listeners to 5
-    assert author.count("addEventListener") == 5
+    # author listeners: fe-suggest2-c host sync converged back to 1
+    assert author.count("addEventListener") == 1
 
 
 def test_deleted_duplicates_gone_canonical_wired():

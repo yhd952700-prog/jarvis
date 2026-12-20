@@ -25,9 +25,11 @@ def test_state_island_sole_authority_components():
 
 
 def test_offline_real_events_single_banner_channel():
-    assert 'addEventListener("online"' in STATE
-    assert 'addEventListener("offline"' in STATE
-    assert "navigator.onLine" in STATE
+    # Online judgement is owned solely by host JarvisPwa
+    # (fe-suggest2-c); state-island subscribes, never reads itself.
+    assert "JarvisPwa" in STATE and "onChange" in STATE
+    assert "navigator.onLine" not in STATE
+    assert 'addEventListener("online"' not in STATE
     # host forwards to the component; old hand-written DOM is gone
     assert "mountLiveBanner" in INDEX
     assert "liveRetry" not in INDEX

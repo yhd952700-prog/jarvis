@@ -70,15 +70,18 @@ def test_no_patch_overlap_in_replaced_modules():
     src_files = sorted(
         str(p.relative_to(ROOT / "frontend/src"))
         for p in (ROOT / "frontend/src").rglob("*") if p.is_file())
+    # Exact inventory, semantic-synced 2026-12-20 (i18n/monaco/
+    # org-flow/xterm lazy chunks + avatar-editor/split-print islands).
     assert src_files == [
         "generated/api-client.ts",
         "lazy/monaco-editor.ts",
         "lazy/monaco-env.d.ts",
         "sw-push.ts",
         "sw.ts",
-        "workbench/a11y.tsx",
         "vite-env.d.ts",
+        "workbench/a11y.tsx",
         "workbench/apps-island.tsx",
+        "workbench/avatar-editor.tsx",
         "workbench/calendar-island.tsx",
         "workbench/cards-island.tsx",
         "workbench/command-palette-island.tsx",
@@ -97,6 +100,8 @@ def test_no_patch_overlap_in_replaced_modules():
         "workbench/islands.tsx",
         "workbench/live-updates.ts",
         "workbench/locales/en.json",
+        "workbench/log-lines.ts",
+        "workbench/log-viewer.tsx",
         "workbench/markdown-stream-blocks.ts",
         "workbench/menus-island.tsx",
         "workbench/mobile-island.tsx",
@@ -107,10 +112,13 @@ def test_no_patch_overlap_in_replaced_modules():
         "workbench/org-layout.ts",
         "workbench/org-stage-island.tsx",
         "workbench/profile-island.tsx",
+        "workbench/rich-text-mount.tsx",
+        "workbench/rich-text.tsx",
         "workbench/room-island.tsx",
         "workbench/session-island.tsx",
         "workbench/settings-island.tsx",
         "workbench/skills-island.tsx",
+        "workbench/split-print-island.tsx",
         "workbench/state-island.tsx",
         "workbench/task-island.tsx",
         "workbench/terminal-island.tsx",
@@ -827,7 +835,7 @@ def test_fe8_residual_cleanup():
     assert author.count("innerHTML") == 0
     assert author.count("data-act") == 0
     assert author.count("data-args") == 0
-    assert author.count("addEventListener") == 5  # on() + dark mq/visibility/storage (fe-suggest-c/d)
+    assert author.count("addEventListener") == 1  # JarvisClean.on single dispatch (mq/visibility/storage routed through it)
     assert foundation.count("addEventListener") == 1
     assert "target.addEventListener(type" in foundation
     for term in ("dispatchAction", "resolveAction", "arg: arg",
@@ -1043,7 +1051,7 @@ def test_fe10_buttons_gaps_wired():
     assert "深色模式" not in author
     assert author.count("innerHTML") == 0
     assert author.count("data-act") == 0
-    assert author.count("addEventListener") == 5  # on() + dark mq/visibility/storage (fe-suggest-c/d)
+    assert author.count("addEventListener") == 1  # JarvisClean.on single dispatch (mq/visibility/storage routed through it)
     assert author.count("!important") == 0
 
 
@@ -1103,7 +1111,7 @@ def test_fe11_buttons_steer_reset_wired():
     assert 'html[data-theme="dark"]' in author  # optional dark theme (fe-dark-i18n)
     assert author.count("innerHTML") == 0
     assert author.count("data-act") == 0
-    assert author.count("addEventListener") == 5  # on() + dark mq/visibility/storage (fe-suggest-c/d)
+    assert author.count("addEventListener") == 1  # JarvisClean.on single dispatch (mq/visibility/storage routed through it)
     assert author.count("!important") == 0
 
 
@@ -1169,7 +1177,7 @@ def test_fe12_buttons_gaps_wired():
         HTML.split("/*__JARVIS_ISLANDS_END__*/")[-1]
     assert author.count("innerHTML") == 0
     assert author.count("data-act") == 0
-    assert author.count("addEventListener") == 5  # on() + dark mq/visibility/storage (fe-suggest-c/d)
+    assert author.count("addEventListener") == 1  # JarvisClean.on single dispatch (mq/visibility/storage routed through it)
     assert author.count("!important") == 0
 
 
@@ -1231,7 +1239,7 @@ def test_fe13_teach_retry_roster_wired():
         HTML.split("/*__JARVIS_ISLANDS_END__*/")[-1]
     assert author.count("innerHTML") == 0
     assert author.count("data-act") == 0
-    assert author.count("addEventListener") == 5  # on() + dark mq/visibility/storage (fe-suggest-c/d)
+    assert author.count("addEventListener") == 1  # JarvisClean.on single dispatch (mq/visibility/storage routed through it)
     assert author.count("!important") == 0
 
 
@@ -1293,7 +1301,7 @@ def test_fe14_buttons_remaining_wired():
         HTML.split("/*__JARVIS_ISLANDS_END__*/")[-1]
     assert author.count("innerHTML") == 0
     assert author.count("data-act") == 0
-    assert author.count("addEventListener") == 5  # on() + dark mq/visibility/storage (fe-suggest-c/d)
+    assert author.count("addEventListener") == 1  # JarvisClean.on single dispatch (mq/visibility/storage routed through it)
     assert author.count("!important") == 0
 
 
@@ -1348,7 +1356,7 @@ def test_fe16_buttons_remaining_wired():
         HTML.split("/*__JARVIS_ISLANDS_END__*/")[-1]
     assert author.count("innerHTML") == 0
     assert author.count("data-act") == 0
-    assert author.count("addEventListener") == 5  # on() + dark mq/visibility/storage (fe-suggest-c/d)
+    assert author.count("addEventListener") == 1  # JarvisClean.on single dispatch (mq/visibility/storage routed through it)
     assert author.count("!important") == 0
 
 
@@ -1395,7 +1403,7 @@ def test_fe17_buttons_remaining_wired():
         HTML.split("/*__JARVIS_ISLANDS_END__*/")[-1]
     assert author.count("innerHTML") == 0
     assert author.count("data-act") == 0
-    assert author.count("addEventListener") == 5  # on() + dark mq/visibility/storage (fe-suggest-c/d)
+    assert author.count("addEventListener") == 1  # JarvisClean.on single dispatch (mq/visibility/storage routed through it)
     assert author.count("!important") == 0
 
 

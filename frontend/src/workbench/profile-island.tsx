@@ -14,6 +14,8 @@
 import React, { useEffect, useState } from "react";
 import { FormSelect } from "./form-island";
 import { createRoot } from "react-dom/client";
+import { AvatarEditor, AVATAR_SOURCE_MAX_BYTES, AVATAR_SOURCE_TYPES }
+  from "./avatar-editor";
 import { EmptyState, LoadingSkeleton } from "./state-island";
 
 export interface ProfileData {
@@ -452,6 +454,7 @@ function ProfileEdit({ bridge, data, onSaved, onCancel }: {
   const [f, setF] = useState<EditState>(() => editInit(data));
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
+  const [pendingAvatar, setPendingAvatar] = useState<File | null>(null);
   const [openGroup, setOpenGroup] = useState(-1);
   const set = (patch: Partial<EditState>) => setF((s) => ({ ...s, ...patch }));
   const toggleIn = (list: string[], v: string) =>
@@ -526,22 +529,32 @@ function ProfileEdit({ bridge, data, onSaved, onCancel }: {
       </div>
       <div style={{ display: "flex", gap: "var(--sp-3)", alignItems: "center", flexWrap: "wrap" }}>
         {f.customAvatar ? (
-          <span className="chip">当前显示自定义头像（优先于吉祥物）</span>
+          <>
+            <img className="jc-avatar-preview" src={f.customAvatar}
+              alt="当前自定义头像" width={56} height={56} />
+            <span className="chip">当前显示自定义头像（优先于吉祥物）</span>
+          </>
         ) : null}
-        <label className="chip" style={{ cursor: "pointer" }}>
-          上传自定义头像
-          <input type="file" accept="image/png,image/jpeg,image/gif,image/webp"
-            aria-label="上传自定义头像" style={{ display: "none" }}
-            onChange={(ev) => {
-              const file = ev.target.files && ev.target.files[0];
-              ev.target.value = "";
-              if (!file || !bridge.onUploadAvatar) return;
-              setErr("");
-              bridge.onUploadAvatar(file)
-                .then((src) => set({ customAvatar: src, avatarId: null }))
-                .catch((e: any) => setErr(String(e?.message ?? e)));
-            }} />
-        </label>
+        {bridge.onUploadAvatar ? (
+          <label className="chip" style={{ cursor: "pointer" }}>
+            上传自定义头像
+            <input type="file" accept="image/png,image/jpeg,image/webp"
+              aria-label="上传自定义头像" style={{ display: "none" }}
+              onChange={(ev) => {
+                const file = ev.target.files && ev.target.files[0];
+                ev.target.value = "";
+                if (!file) return;
+                if (!AVATAR_SOURCE_TYPES.includes(file.type)) {
+                  setErr("头像只支持 PNG / JPG / WebP 图片"); return;
+                }
+                if (file.size > AVATAR_SOURCE_MAX_BYTES) {
+                  setErr("原图超过 20MB，换一张小一点的"); return;
+                }
+                setErr("");
+                setPendingAvatar(file);
+              }} />
+          </label>
+        ) : null}
         {f.customAvatar && bridge.onDeleteAvatar ? (
           <button type="button" className="chip" onClick={() => {
             setErr("");
@@ -557,6 +570,17 @@ function ProfileEdit({ bridge, data, onSaved, onCancel }: {
             if (a) set({ avatarId: a.id, customAvatar: null });
           }}>随机一款</button>
       </div>
+      {pendingAvatar && bridge.onUploadAvatar ? (
+        <AvatarEditor
+          file={pendingAvatar}
+          onCancel={() => setPendingAvatar(null)}
+          onConfirm={async (cropped) => {
+            const src = await bridge.onUploadAvatar!(cropped);
+            set({ customAvatar: src, avatarId: null });
+            setPendingAvatar(null);
+          }}
+        />
+      ) : null}
       <details className="adv">
         <summary>高级设置
           <span className="adv-summary" id="advSummary">{advSummary}</span>

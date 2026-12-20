@@ -24,6 +24,7 @@ import { mountGlobalSearch, mountGlobalSearchButton }
   from "./command-palette-island";
 import { mountBotMenu, mountAppsPop } from "./menus-island";
 import { mountVoiceIsland } from "./voice-island";
+import { mountSplitPrintIsland } from "./split-print-island";
 import { mountLiveBanner } from "./state-island";
 import { mountShortcuts } from "./a11y";
 initI18n();
@@ -38,7 +39,7 @@ import { renderCalendarIsland } from "./calendar-island";
   mountNotifyIsland, mountMobileIsland,
   mountSettingsIsland, mountOrgStageIsland, renderCardIsland,
   mountModalIsland, mountSpaceMenu, mountInlineConfirm, mountGlobalSearch,
-  mountBotMenu, mountAppsPop, mountVoiceIsland,
+  mountBotMenu, mountAppsPop, mountVoiceIsland, mountSplitPrintIsland,
   mountGlobalSearchButton, renderCalendarIsland,
   mountLiveBanner, mountShortcuts,
 };

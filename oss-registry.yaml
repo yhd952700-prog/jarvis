@@ -2956,6 +2956,20 @@ non_python_components:
     shipped: true
     source: https://github.com/xtermjs/xterm.js/tree/master/addons/addon-fit
     evidence: xterm 终端尺寸适配 addon（同上懒加载 chunk）；frontend/package.json+package-lock.json 实测 0.11.0；全文 docs/compliance/licenses/Xterm-MIT.txt。
+  - name: react-easy-crop
+    version: 6.2.5
+    license: MIT
+    category: frontend
+    shipped: true
+    source: https://github.com/ValentinH/react-easy-crop
+    evidence: 前端 islands bundle 依赖（头像裁剪核心）；frontend/node_modules/react-easy-crop/package.json 实测 6.2.5；传递依赖 normalize-wheel 1.0.1 BSD-3-Clause。
+  - name: normalize-wheel
+    version: 1.0.1
+    license: BSD-3-Clause
+    category: frontend
+    shipped: true
+    source: https://www.npmjs.com/package/normalize-wheel
+    evidence: react-easy-crop 传递依赖；frontend/node_modules/normalize-wheel/package.json 实测。
   - name: "@tanstack/react-virtual"
     version: 3.15.4
     license: MIT
