@@ -848,9 +848,9 @@ components:
     import_name: multidict
     license: "Apache License 2.0"
     category: http
-    used: "no"
+    used: "yes"
     risk: low
-    action: "随包传递依赖（实测 6.9.1）；src/ 无直接 import。"
+    action: "大小写不敏感多值 HTTP 头唯一权威（global25-a 单出口 src/common/http_headers.py 委托 CIMultiDict，删 view_as/api_usage 两处手写 lower-dict；锁实测 7.2.1，旧记 6.9.1 已订正）；pyproject 直接声明，锁再生归合并协调员。"
   - name: opentelemetry-exporter-http-transport
     import_name: opentelemetry_exporter_http_transport
     license: "Apache-2.0"

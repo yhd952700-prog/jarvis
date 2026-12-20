@@ -198,6 +198,13 @@ dependencies = [
     # 此前仅传递依赖、src 零 import）。锁文件再生归合并协调员（只差
     # 直接依赖边），本片只改声明、不碰锁文件。
     "more-itertools>=10.0.0",
+    # multidict：大小写不敏感多值 HTTP 头唯一权威（2026-12-19 全球
+    # 扩展第二十五批分片 A 真替换 view_as/api_usage 两处手写
+    # lower-dict，单出口 src/common/http_headers.py fail-closed；
+    # Apache-2.0，随包锁 requirements.txt multidict==7.2.1、uv.lock
+    # 在册，此前仅 aiohttp/yarl 链传递依赖、src 零 import）。锁文件
+    # 再生归合并协调员（只差直接依赖边），本片只改声明、不碰锁文件。
+    "multidict>=6.0.0",
     # 上限 <3.0.0 来自 calendar extra：caldav → recurring-ical-events 要求
     # python-dateutil<3.0.0；dateutil 4.x 虽已发布但与该链冲突，绝不抬到 >=4.0.0。
     # dateutil.parser.isoparse 另为唯一 ISO8601 时间解析权威（2026-12-19
