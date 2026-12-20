@@ -1500,3 +1500,75 @@ def test_step6_provider_honesty_gate_ui2_not_legacy(tmp_path: Path) -> None:
     with pytest.raises(AssertionError, match="旧 console 面残缺"):
         check(build(tmp_path / "f", ui2=clean_ui2, legacy="empty"))
     check(build(tmp_path / "g", ui2=clean_ui2, legacy="clean"))
+
+
+def test_step6_contracts_gate_ui2_not_legacy(tmp_path: Path) -> None:
+    """第三十批片A 步6：契约漂移门 ui2 必查、旧面 present-only。
+
+    修前只读 console-src/src/lib/contracts.ts 且缺席 skip——该文件
+    全仓已不存在，整门恒空转；ui2 真消费的 dashboard/employees/
+    goals 六端点不在门内，顶层 gateway import 还让收集期依赖
+    pycrdt。现 ui2 作者源必查 fail-closed（六端点真消费、
+    workflows legacy-only 漂移提示），旧面 present-only（在位
+    >=40 字段+嵌套照查、残缺照报、缺席不空转），gateway 惰性
+    import，slow 只标 HTTP 用例。
+    """
+    import importlib.util
+
+    import pytest
+
+    root = Path(__file__).resolve().parents[1]
+    spec = importlib.util.spec_from_file_location(
+        "test_contracts_drift_gate",
+        root / "tests/test_contracts_drift_gate.py")
+    assert spec is not None
+    assert spec.loader is not None
+    gate = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(gate)
+    check = gate._check_contracts_surface
+    clean_ui2 = " ".join(gate.UI2_ENDPOINTS)
+
+    def write(base: Path, rel: str, text: str) -> None:
+        target = base / rel
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(text, encoding="utf-8")
+
+    def legacy_contracts() -> str:
+        fields = "; ".join(f"f{i}: number" for i in range(42))
+        return (
+            "export interface RosterPayload { totals: { employees: number };"
+            " providers: { active: string } }\n"
+            f"export interface Extra {{ {fields} }}\n")
+
+    def build(base: Path, *, ui2: str | None,
+              legacy: str | None) -> Path:
+        base.mkdir(parents=True)
+        if ui2 is not None:
+            write(base, "ui2-clean/index.html", ui2)
+        if legacy is not None:
+            write(base, "console-src/src/lib/contracts.ts", legacy)
+        return base
+
+    # 步8 落定态：旧面缺席、ui2 齐全 -> 过（修前整门 skip 空转）。
+    result = check(build(tmp_path / "a", ui2=clean_ui2, legacy=None))
+    assert result == {"legacy_present": False, "declared_fields": 0}
+    # ui2 缺席、旧面齐全 -> fail-closed，旧面不顶替。
+    with pytest.raises(AssertionError, match="ui2 作者源缺失"):
+        check(build(tmp_path / "b", ui2=None, legacy=legacy_contracts()))
+    # ui2 掉一个端点 -> 照报。
+    with pytest.raises(AssertionError, match="未真消费契约端点"):
+        check(build(tmp_path / "c",
+                    ui2=clean_ui2.replace("/v1/goals", ""), legacy=None))
+    # ui2 新增消费 legacy-only 端点 -> 漂移照报。
+    with pytest.raises(AssertionError, match="legacy-only"):
+        check(build(tmp_path / "d",
+                    ui2=clean_ui2 + " /v1/workflows", legacy=None))
+    # 旧面在位残缺 -> 照报，不被 ui2 齐全掩盖。
+    with pytest.raises(AssertionError, match="残缺照报"):
+        check(build(tmp_path / "e", ui2=clean_ui2,
+                    legacy="export interface X { a: number }\n"))
+    # 双面齐全 -> 过且字段数如实。
+    result = check(build(tmp_path / "f", ui2=clean_ui2,
+                         legacy=legacy_contracts()))
+    assert result["legacy_present"] is True
+    assert result["declared_fields"] >= 40

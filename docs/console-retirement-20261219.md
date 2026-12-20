@@ -1126,3 +1126,57 @@ JARVIS_CONSOLE_DIST|JARVIS_DEFAULT_ENTRY 引用 33 文件。
 十查状态同 fe28，步6 新增 provider 诚实性门已改 ui2 必查/
 旧面 present-only。证据不齐，本批不删树。未动固定名/staging/
 releases/latest，未正式发布，enterprise/ee 未碰。
+
+## 第三十批片A 核查（基线 862c6d6c，分支 fe30/console）
+
+防撞实测：基线 integration 862c6d6c（fe29 合并）；sparse
+worktree YHD-fe30-console（.github/config/design/docs/frontend/
+installer/packaging/scripts/sidecar/src/tests/ui2-clean/
+ui2-workbench，旧两树缺席正验 present-only）。主树
+YHD-fwire-merge 脏态 2928 处、`console/` 69 文件删除仍为
+未提交脏态，步1 未落定，不重复、不代提交、不碰主树。
+196 旧 API 不批量删。
+
+实测计数（本批口径 git grep 862c6d6c，排除两树）：console/
+跟踪 69、console-src/ 跟踪 106、树外含 `console/` 文件 195、
+tests 含 `console-src|console/` 55、src 同针 26、
+JARVIS_CONSOLE_DIST|JARVIS_DEFAULT_ENTRY 引用 33 文件，
+与 fe29 登记全同；本批改动文件改前已在计数内（新增 Teach
+测试文件不含旧面引用针），改后计数不变，无回潮。
+
+| 步 | 状态 | 本批证据 / 交接 |
+|---|---|---|
+| 1 console/ 删除落定 | **未落定** | 主树 69 删除未提交、基线仍跟踪 69，不重复他线 |
+| 2 观察归零 | 观察中，证据已统一 | 同 fe29：api-usage 快照 legacy_console_observation 唯一读法在位，双归零证据待观察期，不冒充已归零 |
+| 3 打包同步 | 门槛未齐 | 同 fe29：各门均已 ui2 必查/旧面 present-only；四处必备清单原子批 + 镜像/安装冒烟仍交治理串行 |
+| 4 升级契约 | 退役待裁定 | 同 fe29：frontend-contract.json 主签章 + 旧镜像 + ui2 指纹在位，签章退役与老包升级兼容实测待裁定，不硬删 |
+| 5 自改/自升门禁 | 锁定待裁定 | 同 fe29，守卫 test_step5 在位；版本真相源迁移与前端自改面去留待治理裁定 |
+| 6 CI/测试 | 前置推进，真缺口已修 | 新真缺口：契约漂移门 test_contracts_drift_gate 只读旧面 console-src/src/lib/contracts.ts 且缺席 skip——该文件全仓已不存在，整门恒空转，ui2 主面真消费 dashboard roster/summary/activity/analytics、employees、goals 六端点不在门内，顶层 gateway import 还让收集期依赖 pycrdt（sparse 实测收集红）。现 ui2 作者源必查 fail-closed（六端点真消费逐个钉住、/v1/workflows 登记 legacy-only 新增消费漂移照报），旧面 present-only（在位 >=40 必填字段+嵌套照查、残缺照报、整面缺席不 skip 空转），gateway 惰性 import，slow 只标 HTTP 用例、静态用例默认跑；守卫 test_step6_contracts_gate_ui2_not_legacy 六态。同类复扫登记下一候选：test_w5_frontend_p2/test_fullaccept_frontend 模块级读旧面（旧面缺席收集红）、e18 品牌 token 旧面读未 present-only、skill_manifest/skill_share 旧面入口仍交按钮面；workflow 引 console-src 仍恰 ci.yml + first-run-e2e.yml 两件（回潮守卫在位，后者改验 ui2 跑绿需 CI 证据） |
+| 7 资产 | 已执行（第五批） | 吉祥物原图 src/desktop/assets 在位 |
+| 8 删树 | 未执行 | 前置 1/2/3/5/6 未齐，十查证据不齐不硬删 |
+
+十查逐项（本批证据）：动态路由观察中（双计数统一读法在位，
+归零待观察期）；注册/反射部分（src 引用面 26 清单在位）；
+配置未齐（env 33 文件待删除批同批移除）；插件/事件部分
+（插件面清零守卫在位）；CSS 主题清零守卫在位；构建未齐
+（Dockerfile/PS1/first-run-e2e 旧 Node 阶段待删除批，各
+发布/诊断/诚实性/契约门已 ui2 必查）；外部兼容未齐（NSI
+旧标志/升级签章待裁定）；Worker 部分（根 SW 注销策略删除
+批定）；测试/打包未齐（四处同步守卫+各 tripwire 已锁）；
+回滚已备（git 历史+回滚开关存续至删除批）。证据不齐，
+本批不删树。
+
+Teach 录制钩子（本批能做的先做）：后端 /v1/teach 全链与
+ui2 草案待审链已真接、录制钮不造假；实查 DesktopController
+record_hook 契约在位但生产 DesktopSessionService 建
+controller 未传钩子，服务层断线。现 TeachService 按 owner
+查进行中录制 + record_hook_for_owner（无录制如实丢弃、
+停止后不喂、键入脱敏照旧），DesktopSessionService 注入/
+默认惰性接线（仅 owner 归属会话喂 Teach、无 owner 不接，
+session_status 明示 teach_hook_wired=接线非正在录制），
+tests/test_fe30_teach_record_hook.py 证链。真机项如实登记：
+Windows 机主真实输入钩子仓内无实现（无 SetWindowsHook/
+pynput 类），仍待真机落地后接开始/停止录制，不冒充已录制。
+
+未动固定名/staging/releases/latest，未正式发布，
+enterprise/ee 未碰。

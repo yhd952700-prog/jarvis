@@ -533,6 +533,28 @@ class TeachStore(SqliteCloseMixin):
         item["filter"] = _loads(item.pop("filter_json"), {})
         return item
 
+    def list_sessions(self, *, owner_account_id: str,
+                      status: Optional[str] = None) -> List[Dict[str, Any]]:
+        """按 owner 列录制会话（新→旧）；status 过滤可选。
+
+        fe30/console：DesktopController record_hook 接线按 owner 查
+        进行中录制用——事件落库共享，跨 TeachService 实例可见。
+        """
+        sql = "SELECT * FROM teach_sessions WHERE owner_account_id=?"
+        params: List[Any] = [owner_account_id]
+        if status is not None:
+            sql += " AND status=?"
+            params.append(status)
+        sql += " ORDER BY started_at DESC, session_id DESC"
+        with self._lock:
+            rows = self._conn.execute(sql, params).fetchall()
+        items = []
+        for row in rows:
+            item = dict(row)
+            item["filter"] = _loads(item.pop("filter_json"), {})
+            items.append(item)
+        return items
+
     def update_session(self, session_id: str, **fields: Any) -> Dict[str, Any]:
         allowed = {"name", "note", "status", "stopped_at", "raw_count",
                    "event_count", "filter_json", "draft_id"}
@@ -757,6 +779,44 @@ class TeachService:
     def record_hook(self, session_id: str, event: Dict[str, Any]) -> Dict[str, Any]:
         """服务级 record_hook（与 TeachRecorder.record_hook 同签名口径）。"""
         return self.recorder_for(session_id).record_hook(event)
+
+    def active_recording(self, owner_account_id: str) -> Optional[Dict[str, Any]]:
+        """owner 最新进行中录制；无则 None（不造假会话）。"""
+        owner = str(owner_account_id or "").strip()
+        if not owner:
+            return None
+        sessions = self.store.list_sessions(
+            owner_account_id=owner, status="recording")
+        return sessions[0] if sessions else None
+
+    def record_hook_for_owner(
+            self, owner_account_id: str) -> Callable[[Dict[str, Any]], Optional[Dict[str, Any]]]:
+        """给 DesktopController 的 record_hook：事件喂 owner 进行中录制。
+
+        fe30/console 接线：此前 controller 契约在位但生产
+        DesktopSessionService 建 controller 未传 record_hook，钩子
+        在服务层断线。无进行中录制时如实丢弃返回 None（不造事件、
+        不拖垮桌面动作）；录制中途停止后下个事件自动不再喂入。
+        机主真实输入钩子（Windows 真机）仍待真机，本钩子只接
+        桌面会话已执行动作这一事件源，不冒充真机录制。
+        """
+        owner = str(owner_account_id or "").strip()
+
+        def _hook(event: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+            if not owner:
+                return None
+            session = self.active_recording(owner)
+            if session is None:
+                return None
+            try:
+                return self.ingest_event(session["session_id"], event)
+            except RoutineError:
+                logger.warning(
+                    "teach record_hook ingest failed session=%s",
+                    session.get("session_id"), exc_info=True)
+                return None
+
+        return _hook
 
     def ingest_event(self, session_id: str, raw_event: Any) -> Dict[str, Any]:
         session = self.store.get_session(session_id)

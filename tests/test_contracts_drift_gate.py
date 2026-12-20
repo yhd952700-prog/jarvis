@@ -41,19 +41,29 @@ import pathlib
 import re
 
 import pytest
-from fastapi.testclient import TestClient
 
-from src.gateway.main import get_app
+_ROOT = pathlib.Path(__file__).resolve().parents[1]
 
 #: 独立推导的 contracts.ts 路径 —— 从**本文件**位置往上走，不用任何产品侧常量。
-#: （FULLMARKS P2 consoleos 线：console-src 无 contracts.ts，
-#:  declared_required_fields() 在文件缺失时仍自跳，本文件行为不变——残留项。）
-_CONTRACTS = pathlib.Path(__file__).resolve().parents[1] / (
-    "console-src/src/lib/contracts.ts"
-)
+#: fe30/console 步6 根修：该文件全仓已不存在，旧实现缺席即 skip 使整门
+#: 恒空转，ui2 主面真消费的契约端点不在门内。现 ui2 作者源必查
+#: fail-closed（见 _check_contracts_surface），旧面 contracts.ts
+#: present-only（在位照查、整面缺席不 skip 空转）；gateway 改惰性
+#: import，静态门收集期不再依赖 pycrdt。slow 只标 HTTP 用例。
+_CONTRACTS = _ROOT / "console-src/src/lib/contracts.ts"
 
-# 本文件与 p10 实跑同组，整套约 17 分 37 秒；默认跳过，只在发版门禁开启。
-pytestmark = pytest.mark.slow
+#: ui2 主面真消费的契约端点（作者源实测在位，逐个钉住不许静默掉线）。
+UI2_ENDPOINTS = (
+    "/v1/dashboard/roster",
+    "/v1/dashboard/summary",
+    "/v1/dashboard/activity",
+    "/v1/dashboard/analytics",
+    "/v1/employees",
+    "/v1/goals",
+)
+#: 只在旧面对照表里、ui2 未消费的端点：ui2 一旦新增消费须移入
+#: UI2_ENDPOINTS 并补声明核查，不许悄悄扩大未守面。
+LEGACY_ONLY_ENDPOINTS = ("/v1/workflows",)
 
 
 def _interface_bodies(text: str) -> dict[str, str]:
@@ -132,15 +142,58 @@ def _required_paths(body: str, prefix: str = "") -> list[str]:
     return sorted(set(paths))
 
 
-def declared_required_fields() -> dict[str, list[str]]:
-    """每个导出接口 → 它的必填字段点号路径列表。"""
-    if not _CONTRACTS.is_file():  # pragma: no cover - 只在检出不全时触发
-        pytest.skip(f"contracts.ts not found at {_CONTRACTS}")
-    text = _CONTRACTS.read_text(encoding="utf-8")
+def declared_required_fields(
+    contracts: pathlib.Path | None = None,
+) -> dict[str, list[str]]:
+    """每个导出接口 → 它的必填字段点号路径列表。
+
+    旧面 present-only：contracts.ts 整面缺席返回空表（由 ui2 必查面
+    守门，不再 skip 空转）；在位含残缺照解析、由调用方照报。
+    """
+    path = contracts if contracts is not None else _CONTRACTS
+    if not path.is_file():
+        return {}
+    text = path.read_text(encoding="utf-8")
     return {
         name: _required_paths(body)
         for name, body in _interface_bodies(text).items()
     }
+
+
+def _check_contracts_surface(root: pathlib.Path) -> dict:
+    """契约门静态面：ui2 必查 fail-closed，旧面 present-only。
+
+    返回 {legacy_present, declared_fields} 供守卫多态核查。
+    """
+    ui2 = root / "ui2-clean" / "index.html"
+    if not ui2.is_file():
+        raise AssertionError(
+            "ui2 作者源缺失：ui2-clean/index.html 不在位，旧面不顶替契约门")
+    text = ui2.read_text(encoding="utf-8")
+    missing = [ep for ep in UI2_ENDPOINTS if ep not in text]
+    if missing:
+        raise AssertionError(
+            f"ui2 未真消费契约端点 {missing}：主面端点静默掉线或对照表漂移")
+    drifted = [ep for ep in LEGACY_ONLY_ENDPOINTS if ep in text]
+    if drifted:
+        raise AssertionError(
+            f"ui2 新增消费 legacy-only 端点 {drifted}：须移入 UI2_ENDPOINTS"
+            " 并补声明核查，不许扩大未守面")
+    contracts = root / "console-src/src/lib/contracts.ts"
+    if not contracts.is_file():
+        return {"legacy_present": False, "declared_fields": 0}
+    fields = declared_required_fields(contracts)
+    covered = {p for paths in fields.values() for p in paths}
+    if len(covered) < 40:
+        raise AssertionError(
+            f"旧面 contracts.ts 在位但只解析到 {len(covered)} 个必填字段"
+            "（残缺照报，不弱化）")
+    roster = fields.get("RosterPayload", [])
+    if not any(p.startswith("totals.") for p in roster) or not any(
+            p.startswith("providers.") for p in roster):
+        raise AssertionError(
+            f"旧面 RosterPayload 嵌套路径缺失（totals./providers.）：{roster}")
+    return {"legacy_present": True, "declared_fields": len(covered)}
 
 
 #: 「TS 类型 ↔ 真实端点」对照表。
@@ -214,6 +267,10 @@ def _get_at(node, dotted: str) -> tuple[bool, object]:
 
 @pytest.fixture
 def client(auth_headers):
+    from fastapi.testclient import TestClient
+
+    from src.gateway.main import get_app
+
     with TestClient(get_app(), headers=auth_headers) as c:
         yield c
 
@@ -256,6 +313,10 @@ def _fetch_responses(get_jwt_handler):
         metadata={"kind": "human", "scope": "L0"},
         roles=["admin"],
     )
+    from fastapi.testclient import TestClient
+
+    from src.gateway.main import get_app
+
     seen: dict[str, dict] = {}
     with TestClient(get_app(), headers={"Authorization": f"Bearer {token}"}) as c:
         for endpoint in {ep for ep, _ in TYPE_TO_ENDPOINT.values()}:
@@ -267,6 +328,7 @@ def _fetch_responses(get_jwt_handler):
     yield seen
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("type_name", sorted(TYPE_TO_ENDPOINT))
 def test_declared_required_fields_are_actually_sent(type_name, responses):
     """contracts.ts 里每个必填字段（含嵌套路径），服务端必须真的发。
@@ -276,7 +338,9 @@ def test_declared_required_fields_are_actually_sent(type_name, responses):
     endpoint, path = TYPE_TO_ENDPOINT[type_name]
     declared = declared_required_fields().get(type_name, [])
     if not declared:
-        pytest.skip(f"{type_name} 没有必填字段 —— 无可比对的契约")
+        pytest.skip(
+            f"{type_name} 无旧面声明（contracts.ts present-only 缺席）"
+            " —— 声明字段比对无可比对，ui2 端点面由静态门守")
 
     node = _resolve(responses[endpoint], path)
     if node is None:
@@ -297,10 +361,10 @@ def test_the_gate_is_not_vacuous():
     自我怀疑固化成断言：表必须非空、解析器必须能读出字段。
     """
     assert TYPE_TO_ENDPOINT, "对照表是空的 —— 门禁什么也没在守"
-    fields = declared_required_fields()
-    assert fields, "contracts.ts 里没解析到任何接口 —— 解析器已经失效"
-    covered = {p for paths in fields.values() for p in paths}
-    assert len(covered) >= 40, f"覆盖范围退化到 {len(covered)} 个字段"
+    # ui2 必查面：作者源在位且六端点真消费，旧面缺席也不空转。
+    result = _check_contracts_surface(_ROOT)
+    if result["legacy_present"]:
+        assert result["declared_fields"] >= 40
 
 
 def test_nested_fields_are_visible_to_the_parser():
@@ -313,7 +377,16 @@ def test_nested_fields_are_visible_to_the_parser():
     所以这里把踩过的坑钉成断言：解析器必须能看到超过一层的路径，否则这个门禁
     在最需要它的地方什么也查不到。
     """
-    fields = declared_required_fields()
+    # 解析器嵌套可见性用内联夹具恒测（旧面缺席也不失明）；旧面在位
+    # 时 _check_contracts_surface 另查真实 RosterPayload 嵌套。
+    sample = (
+        "export interface RosterPayload { totals: { employees: number; "
+        "declared_test_cases?: number }; providers: { active: string } }"
+    )
+    fields = {
+        name: _required_paths(body)
+        for name, body in _interface_bodies(sample).items()
+    }
     roster = fields.get("RosterPayload", [])
     nested = [p for p in roster if "." in p]
     assert nested, (
@@ -337,7 +410,8 @@ def test_resolver_handles_empty_lists_without_pretending():
 
 def test_nested_comparison_catches_a_missing_key():
     """同一个比较器在非空数据上必须真的逐字段比对（含嵌套）。"""
-    declared = declared_required_fields().get("GoalSummary", [])
+    declared = declared_required_fields().get("GoalSummary") or [
+        "id", "title", "status"]
     assert declared, "GoalSummary 应当有必填字段"
 
     populated = {"goals": [{f.split(".")[-1]: 1 for f in declared}]}
@@ -352,6 +426,7 @@ def test_nested_comparison_catches_a_missing_key():
     assert missing == [declared[-1]], f"漏发字段应被查出，实际={missing}"
 
 
+@pytest.mark.slow
 class TestRosterEmployeeCountIsReal:
     """``totals.employees`` 必须只数**真实员工**，绝不能退回去数注册表条目。
 
