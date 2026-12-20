@@ -850,13 +850,7 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
         except Exception as exc:  # noqa: BLE001 - fail-closed 人话
             raise HTTPException(status_code=403, detail={
                 "code": "mcp_secret_unavailable", "message": str(exc)}) from exc
-        adapter = MCPAdapter()
-        adapter.servers[name] = MCPServerConfig(
-            name=name, command=cfg.get("command", "") or "",
-            args=list(cfg.get("args") or []), env=cfg.get("env"), enabled=True,
-            transport=cfg.get("transport", "stdio") or "stdio", url=cfg.get("url"),
-            headers=cfg.get("headers"), auth=cfg.get("auth"),
-            timeout=float(cfg.get("timeout", 30.0)))
+        adapter = MCPAdapter({name: MCPServerConfig.from_store_cfg(cfg)})
         from src.adapters.mcp.mcp_adapter import MCPVaultError
 
         _tool_started(bot_id, tool_name)

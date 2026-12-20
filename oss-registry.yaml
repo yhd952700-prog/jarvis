@@ -203,6 +203,16 @@ components:
       且与 mcp>=2.0,<3.0 的约束相容。旧注释称“上界受 arize-phoenix 的
       fastmcp-slim<5,>=4 约束”是过期理由——phoenix 已于 0.4.6 移除。
       Apache-2.0，无 copyleft 传染。
+      2026-12-19 MCP 唯一权威批：FastMCP 定为协议/会话/工具发现唯一权威
+      （生产调用点 gateway /v1/mcp/call、外部 call/discover 均真走
+      FastMCP Client；五家上游同走官方 SDK 路线——Hermes MIT 钉
+      mcp==2.3.0、OpenClaw MIT 用 @modelcontextprotocol SDK、OpenMausBot
+      Apache-2.0 用 ext-apps（enterprise/ 未读未碰）、Paperclip MIT/
+      Rakazo Apache-2.0 顶层无 MCP 依赖；本地上游快照仅顶层文件，
+      无 MCP 源码目录可移植）。适配层第二套配置注册表/全局单例/
+      子进程健康检查/资源提示词手写缓存已删，注册唯一权威
+      src/mcp_client/store.py；锁内版本不变（fastmcp-slim==4.0.3、
+      mcp==2.3.0），无需锁再生。
 
   - name: taskiq
     import_name: taskiq
