@@ -747,30 +747,43 @@ async function main(): Promise<void> {
   server.headersTimeout = 5_000;
   server.requestTimeout = 15_000;
   server.keepAliveTimeout = 5_000;
-  // Connection bound with unauthenticated eviction, not
-  // maxConnections: that cap destroys the newcomer, so 64
-  // unauthenticated idle/slow-body loopback sockets starved the
-  // signed health probe and the watchdog killed the healthy
-  // sidecar into restart-budget exhaustion. Past the soft cap a
-  // newcomer evicts the oldest socket that has not yet presented
-  // a valid signature; authenticated in-flight work is never
+  // Connection bound with idle eviction, not maxConnections:
+  // that cap destroys the newcomer, so 64 unauthenticated
+  // idle/slow-body loopback sockets starved the signed health
+  // probe and the watchdog killed the healthy sidecar into
+  // restart-budget exhaustion. Past the soft cap a newcomer
+  // evicts the oldest socket that has not yet presented a valid
+  // signature, else the oldest authenticated socket with no
+  // request in flight (128 completed-health keep-alive sockets
+  // sitting idle filled the hard cap and reset the next health
+  // probe the same way); authenticated in-flight work is never
   // evicted, and a hard cap still bounds file descriptors when
-  // every socket is authenticated (the supervisor queues its own
-  // calls at 48, so legitimate authenticated concurrency stays
-  // far below it).
+  // every socket is authenticated and busy (the supervisor
+  // queues its own calls at 48, so legitimate authenticated
+  // concurrency stays far below it).
   const MAX_CONNECTIONS_SOFT = 64;
   const MAX_CONNECTIONS_HARD = 128;
-  const connections = new Map<Socket, { authenticated: boolean }>();
+  const connections = new Map<
+    Socket, { authenticated: boolean; inFlight: number }>();
   server.on("connection", (socket: Socket) => {
-    connections.set(socket, { authenticated: false });
+    connections.set(socket, { authenticated: false, inFlight: 0 });
     socket.once("close", () => connections.delete(socket));
     if (connections.size <= MAX_CONNECTIONS_SOFT) return;
-    for (const [other, info] of connections) {
-      if (other !== socket && !info.authenticated) {
-        connections.delete(other);
-        other.destroy();
-        break;
+    let evicted = false;
+    for (const pass of [0, 1]) {
+      for (const [other, info] of connections) {
+        if (other === socket) continue;
+        const evictable = pass === 0
+          ? !info.authenticated
+          : info.inFlight === 0;
+        if (evictable) {
+          connections.delete(other);
+          other.destroy();
+          evicted = true;
+          break;
+        }
       }
+      if (evicted) break;
     }
     if (connections.size > MAX_CONNECTIONS_HARD) {
       connections.delete(socket);
@@ -811,6 +824,8 @@ async function main(): Promise<void> {
     res: ServerResponse,
   ): Promise<void> {
     inFlight += 1;
+    const socketInfo = connections.get(req.socket);
+    if (socketInfo) socketInfo.inFlight += 1;
     let requestId = "unknown";
     try {
       if (!isLoopbackAddress(req.socket.remoteAddress)) {
@@ -980,6 +995,7 @@ async function main(): Promise<void> {
       }
     } finally {
       inFlight -= 1;
+      if (socketInfo) socketInfo.inFlight -= 1;
     }
   }
 

@@ -74,6 +74,16 @@ _ENV_ALLOWLIST = (
 # the headroom between this bound and the server cap.
 _MAX_CONCURRENT_CALLS = 48
 
+# Generous cap for every supervisor duration bound: absurd finite
+# values (1e308) passed the finite check and then overflowed
+# platform time_t in socket/thread waits — a huge health-probe
+# timeout made every probe raise OverflowError so the watchdog
+# killed the healthy child and burned the restart budget, and a
+# huge shutdown grace made stop() leak OverflowError and stick
+# in STOPPING. One hour is past every legitimate bound here
+# (defaults are seconds; the restart window is a minute).
+_MAX_DURATION_S = 3600.0
+
 
 class SupervisorState(StrEnum):
     STOPPED = "stopped"
@@ -92,8 +102,18 @@ def compute_backoff(attempt: int, base_s: float, max_s: float) -> float:
     for name, value in (("base_s", base_s), ("max_s", max_s)):
         if isinstance(value, bool) \
                 or not isinstance(value, (int, float)) \
-                or not math.isfinite(value) or value <= 0:
-            raise ValueError(f"{name} must be a finite positive number")
+                or not math.isfinite(value) or value <= 0 \
+                or value > _MAX_DURATION_S:
+            raise ValueError(
+                f"{name} must be a finite positive number "
+                f"<= {_MAX_DURATION_S:g}")
+    if base_s >= max_s:
+        return float(max_s)
+    # Overflow-safe cap: 2 ** (attempt - 1) itself overflows for
+    # large attempts long before min() can bound the product.
+    if attempt - 1 >= math.ceil(
+            math.log2(max_s) - math.log2(base_s)):
+        return float(max_s)
     return min(max_s, base_s * (2 ** (attempt - 1)))
 
 
@@ -141,9 +161,11 @@ class SidecarConfig:
             # bound the caller wrote. Refuse at this one surface.
             if isinstance(value, bool) \
                     or not isinstance(value, (int, float)) \
-                    or not math.isfinite(value) or value <= 0:
+                    or not math.isfinite(value) or value <= 0 \
+                    or value > _MAX_DURATION_S:
                 raise ValueError(
-                    f"{name} must be a finite positive number")
+                    f"{name} must be a finite positive number "
+                    f"<= {_MAX_DURATION_S:g}")
         if isinstance(self.max_restarts, bool) \
                 or not isinstance(self.max_restarts, int) \
                 or self.max_restarts < 0:
@@ -446,11 +468,14 @@ class SidecarSupervisor:
         restart budget: only explicit restart() recovers."""
         if isinstance(wait_s, bool) \
                 or not isinstance(wait_s, (int, float)) \
-                or not math.isfinite(wait_s) or wait_s < 0:
+                or not math.isfinite(wait_s) or wait_s < 0 \
+                or wait_s > _MAX_DURATION_S:
             # wait_s=nan made every deadline comparison False and
             # waited in RESTARTING forever; inf likewise never
             # times out. A zero wait is an honest immediate check.
-            raise ValueError("wait_s must be a finite number >= 0")
+            raise ValueError(
+                f"wait_s must be a finite number in "
+                f"[0, {_MAX_DURATION_S:g}]")
         deadline = time.monotonic() + wait_s
         while True:
             with self._lock:
@@ -766,7 +791,8 @@ class SidecarSupervisor:
         with self._lifecycle_lock:
             self._stop_locked()
 
-    def _stop_locked(self, *, preserve_failed: bool = True) -> None:
+    def _stop_locked(self, *, preserve_failed: bool = True,
+                     force: bool = False) -> None:
         with self._lock:
             live_survivors = [c for c in self._survivors
                               if c.proc.poll() is None]
@@ -793,13 +819,25 @@ class SidecarSupervisor:
         spawning_ok = True
         if spawning is not None and spawning is not child:
             spawning_ok = self._kill_child(spawning)
+        # Emergency stop force-kills instead of draining: the
+        # sidecar is stateless with nothing to flush, the
+        # in-flight verdict is fenced off either way, and the
+        # graceful path held the lifecycle lock for the server's
+        # 3s drain timer (in-flight call) or ~7s of RPC-timeout +
+        # grace + SIGTERM waits (wedged child) before manual
+        # recovery could even start. Plain stop/restart keep the
+        # graceful drain.
         shutdown_ok = True
         if child is not None:
-            shutdown_ok = self._shutdown_child(child)
+            shutdown_ok = (self._kill_child(child) if force
+                           else self._shutdown_child(child))
         survivors_ok = True
         for survivor in survivors:
             if survivor is not child and survivor is not spawning:
-                survivors_ok = self._shutdown_child(survivor) and survivors_ok
+                survivors_ok = (
+                    (self._kill_child(survivor) if force
+                     else self._shutdown_child(survivor))
+                    and survivors_ok)
         monitor = self._monitor
         if monitor is not None and monitor is not threading.current_thread():
             # Bound covers a spawn handshake, a health probe and a
@@ -908,17 +946,23 @@ class SidecarSupervisor:
             )
         timeout = (timeout_s if timeout_s is not None
                    else self._config.request_timeout_s)
+        if isinstance(timeout, bool) \
+                or not isinstance(timeout, (int, float)) \
+                or not math.isfinite(timeout) or timeout <= 0 \
+                or timeout > _MAX_DURATION_S:
+            # Refused here, before queueing or connecting: an
+            # absurd finite timeout (1e308) overflowed platform
+            # time_t in the client's socket wait and leaked a raw
+            # OverflowError instead of this ValueError.
+            raise ValueError(
+                f"timeout_s must be positive and finite "
+                f"(<= {_MAX_DURATION_S:g})")
         # Queue for a call slot inside this call's own deadline
         # instead of opening a connection past the sidecar's
         # connection cap. Control-plane calls (health/handshake)
         # bypass the queue on the headroom below the server cap.
-        # An invalid timeout skips the
-        # queue so the client stays the one timeout authority
-        # and refuses it before any connection opens.
         queue_deadline = None
-        if not _control and not isinstance(timeout, bool) \
-                and isinstance(timeout, (int, float)) \
-                and math.isfinite(timeout) and timeout > 0:
+        if not _control:
             queue_deadline = time.monotonic() + timeout
             while not self._call_slots.acquire(timeout=0.05):
                 if cancel_event is not None \
@@ -956,17 +1000,30 @@ class SidecarSupervisor:
                 cancel_event=cancel_event,
                 space_id=space_id,
             )
+        except SidecarError as exc:
+            # The fence applies to failures too: an emergency
+            # force-kill / stop / restart landing mid-call breaks
+            # the connection, and the caller must get that true
+            # reason (emergency/superseded, retryable), not a bare
+            # connection-closed error it cannot act on. A caller
+            # cancellation stays a cancellation.
+            if not isinstance(exc, SidecarCancelled):
+                self._raise_if_call_superseded(child)
+            raise
         finally:
             if queue_deadline is not None:
                 self._call_slots.release()
-        # Completion fence: an emergency stop / explicit stop /
-        # manual restart that landed while this call was in flight
-        # supersedes its result. The server drains in-flight work
-        # during graceful shutdown, so without this re-check a
-        # decision would be delivered (and acted on) after the
-        # latch/stop/new child already took over. Discard and fail
-        # closed retryable; the caller re-decides against the
-        # current state instead of acting on a superseded verdict.
+        self._raise_if_call_superseded(child)
+        return result
+
+    def _raise_if_call_superseded(self, child: _Child) -> None:
+        """Completion fence: an emergency stop / explicit stop /
+        manual restart that landed while a call was in flight
+        supersedes its outcome. Without this re-check a decision
+        would be delivered (and acted on) after the latch/stop/
+        new child already took over, and a force-killed call
+        would report a bare connection error. Fail closed
+        retryable; the caller re-decides against current state."""
         with self._lock:
             emergency = self._emergency_stopped
             superseded = (
@@ -997,7 +1054,6 @@ class SidecarSupervisor:
                 f"(state={state.value}); retry",
                 retryable=True,
             )
-        return result
 
     def health(self) -> dict[str, Any]:
         return self.call(
@@ -1045,7 +1101,7 @@ class SidecarSupervisor:
                 if (self._state is not SupervisorState.FAILED
                         or not self._last_error):
                     self._last_error = "emergency stop latched"
-            self._stop_locked()
+            self._stop_locked(force=True)
 
     def restart(self) -> dict[str, Any]:
         """Explicit manual recovery: clear the emergency-stop latch
