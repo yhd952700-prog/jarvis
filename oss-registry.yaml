@@ -383,12 +383,13 @@ components:
     import_name: phonenumbers
     license: Apache-2.0
     category: observability
-    used: "no"
+    used: "guarded"
     risk: low
     action: >-
-      2026-12-19 触发候选记忆评估合并随 opik/graphiti 传递依赖入锁
-      （PyPI 元数据许可证实测）；src 零直接 import，不作独立权威，
-      登记以便 SBOM/许可证清单对齐。
+      2026-12-19 触发候选记忆评估合并随 opik 传递依赖入锁（PyPI
+      元数据许可证实测）；其 phonenumbers 模块被
+      src/common/screen_privacy.py 受保护导入（电话号码识别），
+      故 guarded 非 no；不作独立权威。
   - name: rapidfuzz
     import_name: rapidfuzz
     license: MIT
