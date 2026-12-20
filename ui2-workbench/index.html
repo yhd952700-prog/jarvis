@@ -4216,7 +4216,7 @@ In order to be iterable, non-array objects must have a [Symbol.iterator]() metho
   function opsUpgradeCheck(){return request("/v1/upgrade/check",{method:"POST",body:{}})}
   function opsBackupList(){return request("/v1/a2a/backup/list")}
   function opsLearningStats(){return request("/v1/skills/learning-stats")}   function opsMemorySleep(spaceId){return request("/v1/memory/sleep-status"+(spaceId?"?space_id="+encodeURIComponent(spaceId):""))}   function opsEvolution(){return request("/v1/evolution/experiments")}   function opsGoldenStatus(){return request("/v1/golden/status")}
-  function opsFederation(){return request("/v1/federation/status")}   function opsRadar(){return request("/v1/radar/status")}   function opsRss(spaceId){return request("/v1/rss/status"+(spaceId?"?space_id="+encodeURIComponent(spaceId):""))}   function opsRedteamStatus(){return request("/v1/system/redteam-status")}
+  function opsFederation(){return request("/v1/federation/status")}   function opsRadar(){return request("/v1/radar/status")}   function opsRss(spaceId){return request("/v1/rss/status"+(spaceId?"?space_id="+encodeURIComponent(spaceId):""))}   function opsRedteamStatus(){return request("/v1/system/redteam-status")}   function opsMultimodal(){return request("/v1/multimodal/status")}
   function opsTwin(){return request("/v1/simulation/twin")}
   function opsBackupDrill(){return request("/v1/a2a/backup/drill",{method:"POST",body:{}})}
   function opsBackupRestore(id){return request("/v1/a2a/backup/restore",{method:"POST",body:{backup_id:String(id),collection:"auto"}})}
@@ -5487,7 +5487,7 @@ In order to be iterable, non-array objects must have a [Symbol.iterator]() metho
     opsLogsSave: opsLogsSave, opsLogsPrune: opsLogsPrune,
     opsUpgradeStatus: opsUpgradeStatus, opsBeSuggestC: opsBeSuggestC,
     opsUpgradeCheck: opsUpgradeCheck,
-    opsBackupList: opsBackupList, opsLearningStats: opsLearningStats, opsMemorySleep: opsMemorySleep, opsEvolution: opsEvolution, opsGoldenStatus: opsGoldenStatus, opsFederation: opsFederation, opsRadar: opsRadar, opsRss: opsRss, opsRedteamStatus: opsRedteamStatus, opsTwin: opsTwin,
+    opsBackupList: opsBackupList, opsLearningStats: opsLearningStats, opsMemorySleep: opsMemorySleep, opsEvolution: opsEvolution, opsGoldenStatus: opsGoldenStatus, opsFederation: opsFederation, opsRadar: opsRadar, opsRss: opsRss, opsMultimodal: opsMultimodal, opsRedteamStatus: opsRedteamStatus, opsTwin: opsTwin,
     opsBackupDrill: opsBackupDrill, opsBackupRestore: opsBackupRestore,
     opsAudit: opsAudit, opsBackendDStatus: opsBackendDStatus, opsChaosDrill: opsChaosDrill,
     opsDiagnostics: opsDiagnostics,
@@ -10123,6 +10123,21 @@ function opsRssView(){
  if(Number(d.entries||0)>0)return{state:"ok",tag:"有新条目",text:text};
  return{state:"ok",tag:"监测中",text:text};
 }
+function opsMultimodalView(){
+ var d=opsSt.multimodal;
+ if(opsSt.multimodalErr)return{state:"error",tag:"读取失败",
+  text:"读不到多模态理解："+opsSt.multimodalErr};
+ if(!d)return{state:"loading",tag:"读取中",
+  text:opsSt.loaded?"后端未返回多模态理解":"正在读取…"};
+ var names={image:"图片",screen:"屏幕",audio:"语音",video:"视频",text:"文本"};
+ var parts=Object.keys(names).map(function(k){
+  var m=(d.modalities||{})[k]||{};
+  return names[k]+(m.available?"已就绪":"未就绪")});
+ var ready=Number(d.ready_count||0),total=Number(d.total_count||5);
+ return{state:ready===total?"ok":"warning",
+  tag:ready+"/"+total+" 就绪",
+  text:parts.join(" · ")+" · 本机识别不送上云，识别结果请核对"};
+}
 function opsRedteamView(){
   var d=opsSt.redteam;
   if(opsSt.redteamErr)return{state:"error",tag:"读取失败",
@@ -10868,7 +10883,7 @@ function opsSnapshot(){
  var atr=opsAuditTrendView();
  var bsn=opsBackupSnapView();
  var bsv=opsBrowserSyncView();
- var lrn=opsLearningView();  var evo=opsEvolutionView();  var gld=opsGoldenView();  var fed=opsFederationView();  var msl=opsMemorySleepView(); var rad=opsRadarView();  var rss=opsRssView();  var rdt=opsRedteamView(); var bec=opsBeSuggestCView();  var twn=opsTwinView();
+ var lrn=opsLearningView();  var evo=opsEvolutionView();  var gld=opsGoldenView();  var fed=opsFederationView();  var msl=opsMemorySleepView(); var rad=opsRadarView();  var rss=opsRssView();  var mm=opsMultimodalView();  var rdt=opsRedteamView(); var bec=opsBeSuggestCView();  var twn=opsTwinView();
  var lst=(opsSt.list&&(opsSt.list.backups||opsSt.list.items))||[];
  var devs=(opsSt.devices&&opsSt.devices.devices)||[];
  var arc=opsAuditRecordView();
@@ -10904,6 +10919,7 @@ function opsSnapshot(){
   memorySleep:msl.text,memorySleepState:msl.state,memorySleepTag:msl.tag,
    radar:rad.text,radarState:rad.state,radarTag:rad.tag,
    rss:rss.text,rssState:rss.state,rssTag:rss.tag,
+   multimodal:mm.text,multimodalState:mm.state,multimodalTag:mm.tag,
    redteam:rdt.text,redteamState:rdt.state,redteamTag:rdt.tag,beSuggestC:bec.text,beSuggestCState:bec.state,beSuggestCTag:bec.tag,
   twin:twn.text,twinState:twn.state,twinTag:twn.tag,
   about:a?("JARVIS "+(a.version||"2.0")+(a.commit?" · "+String(a.commit).slice(0,8):"")
@@ -11010,6 +11026,8 @@ function opsLoad(){
     .catch(function(e){opsSt.radar=null;opsSt.radarErr=_zhErr(e)}),
    A.opsRss(curSpaceId()).then(function(d){opsSt.rss=d;opsSt.rssErr=""})
     .catch(function(e){opsSt.rss=null;opsSt.rssErr=_zhErr(e)}),
+  A.opsMultimodal().then(function(d){opsSt.multimodal=d;opsSt.multimodalErr=""})
+   .catch(function(e){opsSt.multimodal=null;opsSt.multimodalErr=_zhErr(e)}),
   A.opsRedteamStatus().then(function(d){opsSt.redteam=d;opsSt.redteamErr=""})
    .catch(function(e){opsSt.redteam=null;opsSt.redteamErr=_zhErr(e)}),
   A.opsTwin().then(function(d){opsSt.twin=d;opsSt.twinErr=""})
