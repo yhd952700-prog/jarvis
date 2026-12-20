@@ -173,7 +173,9 @@ def test_http_delete_and_invalidate_happy_path_with_audit_receipt(env):
 
 def test_http_other_owner_404_approver_not_owner_403(env):
     store, client, holder = env["store"], env["client"], env["holder"]
-    card = _make(store)
+    # 无 Space 的 legacy 卡：approver 经 subtree 可见但非 owner -> 403；
+    # 带 Space 的卡非成员 approver 在 Space 门即中性 404（见跨 Space 测）。
+    card = _make(store, space_id="")
     holder["viewer"] = OTHER
     res = client.request("DELETE", f"/v1/approvals/{card['approval_id']}")
     assert res.status_code == 404, res.text
