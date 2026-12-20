@@ -560,6 +560,13 @@ components:
     risk: low
     action: "XML 解析唯一权威（2026-12-19 全球扩展第十七批分片 A 真替换 src 内四处标准库 ElementTree.fromstring 不可信 XML 解析，单出口 src/common/xml_parse.py 硬化解析器：resolve_entities=False/no_network/load_dtd=False/huge_tree=False、任何 DOCTYPE 与实体节点 fail-closed 拒绝；随包锁 6.1.3，pyproject 直接声明 lxml>=6.0.0，锁再生留合并协调员只差直接依赖边。此前仅 python-docx 传递依赖、src 零 import）。第二十七批分片 A 扩面为 HTML 文本提取唯一权威（单出口 src/common/html_text.py 委托 lxml.html 硬化解析，删 knowledge/extractors 手写 _HtmlTextParser 回调状态机；声明已在位无需锁再生）。"
 
+  - name: json-repair
+    import_name: json_repair
+    license: MIT
+    category: agent-runtime
+    used: "yes"
+    risk: low
+    action: "LLM 畸形 JSON 修复唯一权威（2026-12-20 小众线 B 分片 A 真装入；实测 0.64.10 MIT、零运行时依赖，单出口 src/common/llm_json.py，删 llm_support 手写扫描与 goal_task_graph 手写正则；pyproject 直接声明 json-repair>=0.64.0,<1.0.0，requirements 锁 0.64.10）。"
   - name: trafilatura
     import_name: trafilatura
     license: Apache-2.0

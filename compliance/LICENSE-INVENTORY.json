@@ -1,5 +1,5 @@
 {
-  "count": 231,
+  "count": 232,
   "items": [
     {
       "license": "UNREGISTERED",
@@ -574,6 +574,13 @@
       "registered": true,
       "risk": "low",
       "version": "1.8.0"
+    },
+    {
+      "license": "MIT",
+      "name": "json-repair",
+      "registered": true,
+      "risk": "low",
+      "version": "0.64.10"
     },
     {
       "license": "UNREGISTERED",
