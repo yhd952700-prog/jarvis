@@ -22,51 +22,36 @@ from src.common.env_parse import env_str as _env
 
 from typing import Any, Dict, List, Optional
 
+from .center_status import center_connected, connection_status_dict
+
 #: 凭证环境变量（只判断“配了没有”）。
 GITHUB_TOKEN_ENV = "JARVIS_GITHUB_TOKEN"
 
 
 
-def _center_github_connected(center: Any, space_id: Any = None) -> bool:
-    """连接中心 github 是否已连接（OAuth 路）。中心未传/不可用时 False。"""
-    if center is None:
-        return False
-    try:
-        # secret-space-ui：给定 space_id 时跨 Space 连接不可见；
-        # 省略=Owner 单连接旧路径（env PAT 本就 global_legacy）。
-        entry = (center.get("github", space_id=space_id)
-                 if space_id is not None else center.get("github"))
-    except Exception:
-        return False
-    return bool(entry) and entry.get("status") == "connected"
-
-
 def is_github_configured(center: Any = None, space_id: Any = None) -> bool:
     """PAT 配了，或连接中心 github 已连接（OAuth 路），即算接通。"""
-    return bool(_env(GITHUB_TOKEN_ENV)) or _center_github_connected(center, space_id)
+    return bool(_env(GITHUB_TOKEN_ENV)) or center_connected(center, "github", space_id)
 
 
 def github_status(center: Any = None, space_id: Any = None) -> Dict[str, Any]:
     """GitHub 接通状态（给设置页与 ``/v1/connections`` 用）。"""
     pat = bool(_env(GITHUB_TOKEN_ENV))
-    via_center = _center_github_connected(center, space_id)
+    via_center = center_connected(center, "github", space_id)
     configured = pat or via_center
-    return {
-        "configured": configured,
-        "status": "configured" if configured else "not_configured",
-        "route": "official_api",
-        "route_label": "GitHub 官方 REST API（api.github.com，个人访问令牌，只读）",
-        "risk": "low",
-        "source": "pat" if pat else ("connection_center" if via_center else ""),
-        "missing": [] if configured else [GITHUB_TOKEN_ENV],
-        "setup_steps": [
+    return connection_status_dict(
+        configured,
+        route_label="GitHub 官方 REST API（api.github.com，个人访问令牌，只读）",
+        source="pat" if pat else ("connection_center" if via_center else ""),
+        missing=[] if configured else [GITHUB_TOKEN_ENV],
+        setup_steps=[
             "在 GitHub → Settings → Developer settings → Personal access tokens"
             " 建一个令牌，建议只勾读权限（repo:read / issues:read），不要给写权限。",
             "把令牌填进部署环境的 JARVIS_GITHUB_TOKEN（不要发给任何人、不要写进代码）。",
             "在设置 → 连接里填要看的仓库（形如 owner/repo），不填就只看自己的公开动态。",
             "摘要是只读的：能查仓库、issue、PR 的状态，不能代你开 issue、合 PR、推代码。",
         ],
-    }
+    )
 
 
 def _default_center() -> Any:

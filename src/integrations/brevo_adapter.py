@@ -22,6 +22,7 @@ from .base_adapter import (
     IntegrationError,
     IntegrationStatus,
     RateLimitError,
+    HmacHexWebhookMixin,
 )
 
 
@@ -227,7 +228,7 @@ class BrevoAccountStats:
     extra: Dict[str, Any] = field(default_factory=dict)
 
 
-class BrevoAdapter(BaseIntegrationAdapter):
+class BrevoAdapter(HmacHexWebhookMixin, BaseIntegrationAdapter):
     """
     Brevo (Sendinblue) integration adapter for Jarvis AI OS.
 
@@ -241,6 +242,8 @@ class BrevoAdapter(BaseIntegrationAdapter):
     - Webhooks
     - Statistics
     """
+
+    _repr_extras = (('account', '_account_email'),)
 
     def __init__(self, config: IntegrationConfig):
         if config.auth_type == AuthType.NONE:
@@ -935,22 +938,6 @@ class BrevoAdapter(BaseIntegrationAdapter):
         self._webhooks = [w for w in self._webhooks if w.id != webhook_id]
         return True
 
-    def verify_webhook(self, request_body: str,
-                       brevo_signature: str,
-                       webhook_secret: str) -> bool:
-        """
-        Verify a Brevo webhook signature.
-
-        Args:
-            request_body: Raw request body.
-            brevo_signature: Brevo-Signature header.
-            webhook_secret: Webhook secret key.
-
-        Returns:
-            True if the webhook is verified.
-        """
-        return self._verify_hmac_hex(request_body, brevo_signature, webhook_secret)
-
     # ------------------------------------------------------------------
     # Statistics
     # ------------------------------------------------------------------
@@ -1047,9 +1034,3 @@ class BrevoAdapter(BaseIntegrationAdapter):
         except Exception as e:
             raise self._handle_error(f"Request error: {e}")
 
-    def __repr__(self) -> str:
-        return (
-            f"<BrevoAdapter name={self.config.name} "
-            f"status={self._status.value} "
-            f"account={self._account_email or 'unknown'}>"
-        )

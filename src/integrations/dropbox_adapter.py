@@ -22,6 +22,7 @@ from .base_adapter import (
     IntegrationError,
     IntegrationStatus,
     RateLimitError,
+    HmacHexWebhookMixin,
 )
 
 
@@ -154,7 +155,7 @@ class DropboxSearchResult:
     highlights: List[Dict[str, Any]] = field(default_factory=list)
 
 
-class DropboxAdapter(BaseIntegrationAdapter):
+class DropboxAdapter(HmacHexWebhookMixin, BaseIntegrationAdapter):
     """
     Dropbox integration adapter for Jarvis AI OS.
 
@@ -168,6 +169,8 @@ class DropboxAdapter(BaseIntegrationAdapter):
     - Users and teams
     - Paper docs
     """
+
+    _repr_extras = (('user', '_user_name'),)
 
     def __init__(self, config: IntegrationConfig):
         if config.auth_type == AuthType.NONE:
@@ -815,22 +818,6 @@ class DropboxAdapter(BaseIntegrationAdapter):
     # Webhook verification
     # ------------------------------------------------------------------
 
-    def verify_webhook(self, request_body: str,
-                       signature: str,
-                       app_secret: str) -> bool:
-        """
-        Verify a Dropbox webhook signature.
-
-        Args:
-            request_body: Raw request body.
-            signature: X-Dropbox-Signature header value.
-            app_secret: App secret key.
-
-        Returns:
-            True if the webhook is verified.
-        """
-        return self._verify_hmac_hex(request_body, signature, app_secret)
-
     # ------------------------------------------------------------------
     # Internal API call helper
     # ------------------------------------------------------------------
@@ -897,9 +884,3 @@ class DropboxAdapter(BaseIntegrationAdapter):
         except Exception as e:
             raise self._handle_error(f"Request error: {e}")
 
-    def __repr__(self) -> str:
-        return (
-            f"<DropboxAdapter name={self.config.name} "
-            f"status={self._status.value} "
-            f"user={self._user_name or 'unknown'}>"
-        )

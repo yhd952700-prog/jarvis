@@ -30,6 +30,7 @@ from datetime import timedelta
 from typing import Any, Callable, Dict, List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
+from pydantic import BaseModel, Field
 
 from src._time import utc_now
 
@@ -40,6 +41,18 @@ logger = logging.getLogger(__name__)
 
 def _no_viewer() -> None:  # pragma: no cover
     return None
+
+
+class LlmEvalScoreBody(BaseModel):
+    """LLM 评估打分入参（本地启发式指标，无凭证字段）。"""
+
+    space_id: str = Field(max_length=128)
+    metric: str = Field(max_length=32)
+    output: str = Field(max_length=20000)
+    reference: Optional[str] = Field(default=None, max_length=20000)
+    regex: Optional[str] = Field(default=None, max_length=512)
+    dataset: str = Field(default="", max_length=128)
+    model: str = Field(default="", max_length=128)
 
 
 def _task_key(event: Dict[str, Any]) -> tuple:
@@ -260,6 +273,17 @@ def _space_filter(viewer: Any, space_id: Optional[str]):
     return {b["bot_id"] for b in store.bots_in_space(space_id)}
 
 
+def _llm_eval_view(space_id, visible):
+    try:
+        from src.evaluation.llm_eval import eval_summary
+
+        return eval_summary(space_id=space_id, visible_space_ids=visible)
+    except Exception:  # 评估面不可用如实标，不编数字、不拖垮用量
+        logger.exception("llm eval summary failed")
+        return {"engine": "opik-local", "total": 0, "by_metric": [],
+                "space_id": space_id, "unavailable": True}
+
+
 def _filter_space_events(events, bot_ids):
     if bot_ids is None:
         return events
@@ -396,6 +420,9 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
             "by_model": by_model,
             "by_task": _group_tasks(events),
             "by_bot": _group_bots(events),
+            # LLM 观测行（设置/用量单通道）：Opik 本地评估分数汇总，
+            # 与用量同 Space 作用域；评估读失败不拖垮用量汇总。
+            "llm_eval": _llm_eval_view(space_id, visible),
         }
 
     @router.get("/by-task")
@@ -498,6 +525,51 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
                 "free_quota": None, "free_quota_note": "未配置免费额度，不编数字；上限见成本上限设置。",
                 "recharge": None, "recharge_note": "未接入支付/充值通道；模型密钥与账单在各渠道后台处理。",
                 "invoice_note": "发票数据即 monthly_billing（按月汇总）；正式发票需渠道后台开具，未接入。"}
+
+    @router.get("/llm-eval")
+    def get_llm_eval(
+        space_id: Optional[str] = Query(default=None, max_length=128),
+        viewer: Any = Depends(dependency),
+    ) -> Dict[str, Any]:
+        """LLM 评估汇总（Opik 本地指标，分数在单一账本）。
+
+        Space fail-closed：space_id 给了先验归属（不存在/不属于
+        调用者 404，与用量 summary 同口径）；成员视角再按可见
+        Space 清单收敛。
+        """
+        _principal_name, _callers, _owners, visible = _scope(viewer)
+        _space_filter(viewer, space_id)
+        return _llm_eval_view(space_id, visible)
+
+    @router.post("/llm-eval/score")
+    def post_llm_eval_score(
+        body: LlmEvalScoreBody,
+        viewer: Any = Depends(dependency),
+    ) -> Dict[str, Any]:
+        """本地算一个启发式评估分数并落单一账本（带 Space 归属）。
+
+        无服务端、无追踪上报（OTel 仍唯一追踪权威）；space_id
+        必须属于调用者，否则 404 不落账。
+        """
+        from src.evaluation.llm_eval import LlmEvalError, record_score
+
+        principal, _callers, _owners, _visible = _scope(viewer)
+        _space_filter(viewer, body.space_id)
+        try:
+            return record_score(
+                space_id=body.space_id,
+                metric=body.metric,
+                output=body.output,
+                reference=body.reference,
+                regex=body.regex,
+                dataset=body.dataset,
+                model=body.model,
+                actor=principal,
+            )
+        except LlmEvalError as exc:
+            raise HTTPException(
+                422, detail={"code": "llm_eval_rejected",
+                             "message": str(exc)}) from exc
 
     return router
 

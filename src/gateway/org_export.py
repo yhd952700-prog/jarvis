@@ -175,6 +175,32 @@ def build_org_export_archive(
         )
     service = knowledge_service or get_knowledge_service()
     manager = AIStateManager()
+    # Space 成员门（十九批）：逐账号收集只定归属范围，是否进包另
+    # 过导出者本人的 membership（space_guard 单权威）——org_export
+    # 权限不等于 Space membership，祖先非成员/被移出成员不得借
+    # 目标账号合成 viewer 带走 Space 内容；root/standalone 不回退。
+    from .space_guard import (agent_name_space_member_ok,
+                              agent_space_member_ok,
+                              entity_space_member_ok,
+                              goal_space_member_ok)
+
+    _exporter_root = bool(context.is_root or context.standalone)
+
+    def _employee_ok(row: Dict[str, Any]) -> bool:
+        employee_id = str(row.get("employee_id") or "").strip()
+        if employee_id:
+            return agent_space_member_ok(
+                context.principal, employee_id, is_root=_exporter_root)
+        return agent_name_space_member_ok(
+            context.principal, row.get("name"), is_root=_exporter_root)
+
+    def _goal_ok(row: Dict[str, Any]) -> bool:
+        return goal_space_member_ok(
+            context.principal, row, is_root=_exporter_root,
+            employee_id_for_agent=getattr(
+                manager, "_employee_id_for_agent", None),
+            employee_name_for_agent=getattr(
+                manager, "_employee_name_for_agent", None))
     per_account: Dict[str, Any] = {}
     knowledge_docs: List[Dict[str, Any]] = []
     for account in targets:
@@ -192,6 +218,10 @@ def build_org_export_archive(
                 for row in rows:
                     document_id = str(row.get("document_id") or "")
                     if not document_id:
+                        continue
+                    if not entity_space_member_ok(
+                            context.principal, row.get("space_id"),
+                            is_root=_exporter_root):
                         continue
                     chunks = service.document_chunks(
                         document_id, scope=scope
@@ -220,6 +250,7 @@ def build_org_export_archive(
                 if str(r.get("owner_account_id") or "") == account
                 and r.get("owner_explicit") is True
                 and str(r.get("name") or "") != "jarvis-default"
+                and _employee_ok(r)
             ]
         except Exception:  # noqa: BLE001
             employees = []
@@ -228,6 +259,7 @@ def build_org_export_archive(
                 r for r in manager.list_goals(viewer)
                 if str(r.get("owner_account_id") or "") == account
                 and r.get("owner_explicit") is True
+                and _goal_ok(r)
             ]
         except Exception:  # noqa: BLE001
             goals = []

@@ -30,6 +30,7 @@ from typing import Any, Dict, List, Optional
 from ...common.data_paths import resolve_store_path
 from ...common.sqlite_no_mmap import apply_no_mmap
 from ...ai.observability import observe
+from src.common.sqlite_store import SqliteCloseMixin
 
 # 默认落盘位置：项目根目录（非写死某台机器的绝对路径 —— 写死会在 CI 工作区
 # 造出名为 "D:" 的目录，upload-artifact 因路径含冒号失败）。
@@ -80,7 +81,7 @@ class MemoryStoreError(RuntimeError):
         self.original = exc
 
 
-class MemoryStore:
+class MemoryStore(SqliteCloseMixin):
     """SQLite-backed persistence for MemoryKernel entries."""
 
     def __init__(self, db_path: Optional[str] = None):
@@ -319,8 +320,3 @@ class MemoryStore:
                 "SELECT COUNT(*) FROM memory_entries"
             ).fetchone()[0]
 
-    def close(self) -> None:
-        with self._lock:
-            if self._conn is not None:
-                self._conn.close()
-                self._conn = None

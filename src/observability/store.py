@@ -17,7 +17,7 @@ from src.common.atomic_write import (
     exclusive_file_lock,
     read_text_with_retry,
 )
-from src.common.hash_chain import compute_hash, verify_declared_hash, DEFAULT_HASH_ALG
+from src.common.hash_chain import DEFAULT_HASH_ALG, HashChainStoreMixin
 from typing import Dict, List, Optional, Any
 
 from .models import Span, Metric
@@ -26,7 +26,7 @@ from .models import Span, Metric
 _PROCESS_WRITE_LOCK = threading.Lock()
 
 
-class ObservabilityStore:
+class ObservabilityStore(HashChainStoreMixin):
     """
     Observability data store with integrity verification.
 
@@ -36,6 +36,8 @@ class ObservabilityStore:
     - Span and metric querying
     - Export capabilities
     """
+
+    _hash_chain_records_attr = "_spans"
 
     def __init__(self, storage_path: str = "data/observability/spans.json"):
         self.storage_path = Path(storage_path)
@@ -77,37 +79,6 @@ class ObservabilityStore:
             self._spans = {}
             self._metrics = {}
             self._hash_chain = None
-
-    def _build_hash_chain(self, *, persist: bool = True) -> None:
-        """Build or rebuild the hash chain from current spans.
-
-        ``persist=False`` is used from :meth:`_save` (which is already inside
-        the write transaction) so rebuilding does not recurse into another
-        save/lock acquisition.
-        """
-        # P0-8c: refuse to (re)build a chain without a declared algorithm.
-        # Defaulting to sha256 is exactly what the containment forbids;
-        # the operator must stamp legacy data via the migration script.
-        if not self._hash_alg:
-            raise ValueError(
-                "cannot build a hash chain without a declared hash_alg; "
-                "run scripts/migrate_p08_hash_alg.py to stamp legacy data"
-            )
-        chain: List[str] = []
-        sorted_ids = sorted(self._spans.keys())
-        prev_hash = "genesis"
-        for eid in sorted_ids:
-            span = self._spans[eid]
-            span_dict = span.to_dict()
-            span_dict["prev_hash"] = prev_hash
-            span_data = json.dumps(span_dict, sort_keys=True, separators=(",", ":"))
-            span_hash = compute_hash(self._hash_alg, span_data.encode())
-            chain.append(span_hash)
-            prev_hash = span_hash
-
-        self._hash_chain = chain
-        if persist:
-            self._save()
 
     def _save(self) -> None:
         """Persist data to storage with hash chain.
@@ -270,35 +241,6 @@ class ObservabilityStore:
         return list(self._metrics.values())
 
     # ==================== Integrity ====================
-
-    def verify_integrity(self) -> bool:
-        """Verify the hash chain integrity."""
-        if not self._spans:
-            return True  # Empty or not loaded yet is considered valid
-        # P0-8c: data that declares no algorithm (or carries no chain) is
-        # UNVERIFIED -- fail closed, never a silent pass and never a
-        # silent fallback to sha256.
-        if not self._hash_alg or not self._hash_chain:
-            return False
-
-        chain = self._hash_chain
-        if len(chain) != len(self._spans):
-            return False
-
-        sorted_ids = sorted(self._spans.keys())
-        prev_hash = "genesis"
-        for i, eid in enumerate(sorted_ids):
-            span = self._spans[eid]
-            span_dict = span.to_dict()
-            span_dict["prev_hash"] = prev_hash
-            span_data = json.dumps(span_dict, sort_keys=True, separators=(",", ":"))
-            ok, _reason = verify_declared_hash(self._hash_alg, span_data.encode(), chain[i])
-            if not ok:
-                return False
-
-            prev_hash = chain[i]
-
-        return True
 
     # ==================== Statistics ====================
 

@@ -89,7 +89,7 @@ authorization decision, and every entry point here is fail-open by design.
 from __future__ import annotations
 
 from enum import Enum
-from typing import FrozenSet
+from typing import Any, FrozenSet
 
 
 class PersistenceHealth(str, Enum):
@@ -177,3 +177,33 @@ def unaccounted_loss(
     hwm = max(int(high_water_mark), 0)
     baseline = min(max(int(high_water_mark_at_epoch_start), 0), hwm)
     return max((hwm - baseline) - int(dropped_count) - int(buffered), 0)
+
+
+class PersistenceHealthMixin:
+    """环形缓冲审计链 persistence_health 唯一权威（backend-five19）。
+
+    CryptoAuditLogger / AuditKernel 此前逐字复制同一判定（仅缓冲
+    属性名 _events/_entries 不同）。子类以
+    ``_persistence_buffer_attr`` 绑定缓冲，并提供 ``_lock`` /
+    ``_entries_ever_written`` / ``_dropped_count`` /
+    ``_hwm_at_epoch_start``。遥测口径不变：绝不作信任/策略/授权输入。
+    """
+
+    _persistence_buffer_attr: str = ""
+    _lock: Any
+    _entries_ever_written: int
+    _dropped_count: int
+    _hwm_at_epoch_start: int
+
+    def persistence_health(self) -> PersistenceHealth:
+        """Reconcile HWM / evictions / buffer into one verdict.
+
+        Telemetry only -- never a trust, policy or authorization input.
+        """
+        with self._lock:
+            return resolve_persistence_health(
+                self._entries_ever_written,
+                self._dropped_count,
+                len(getattr(self, self._persistence_buffer_attr)),
+                high_water_mark_at_epoch_start=self._hwm_at_epoch_start,
+            )

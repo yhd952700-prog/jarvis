@@ -11,7 +11,7 @@ from pathlib import Path
 import json
 import time
 from src.common.atomic_write import atomic_write_text
-from src.common.hash_chain import compute_hash, verify_declared_hash, DEFAULT_HASH_ALG
+from src.common.hash_chain import DEFAULT_HASH_ALG, HashChainStoreMixin
 import uuid
 from typing import Dict, List, Optional, Any
 
@@ -19,7 +19,7 @@ from .models import AuditEvent
 from ..ai.observability import observe
 
 
-class AuditStore:
+class AuditStore(HashChainStoreMixin):
     """
     Audit event storage with integrity verification.
 
@@ -29,6 +29,8 @@ class AuditStore:
     - Query and filter support
     - Automatic integrity verification
     """
+
+    _hash_chain_records_attr = "_events"
 
     def __init__(self, storage_path: str = "data/audit/events.json"):
         self.storage_path = Path(storage_path)
@@ -62,33 +64,6 @@ class AuditStore:
                 print(f"Warning: Failed to load audit store: {e}")
                 self._events = {}
                 self._hash_chain = None
-
-    def _build_hash_chain(self) -> None:
-        """Build or rebuild the hash chain from current events."""
-        # P0-8c: refuse to (re)build a chain without a declared algorithm.
-        # Defaulting to sha256 is exactly what the containment forbids;
-        # the operator must stamp legacy data via the migration script.
-        if not self._hash_alg:
-            raise ValueError(
-                "cannot build a hash chain without a declared hash_alg; "
-                "run scripts/migrate_p08_hash_alg.py to stamp legacy data"
-            )
-        chain: List[str] = []
-        sorted_ids = sorted(self._events.keys())
-        prev_hash = "genesis"
-        for eid in sorted_ids:
-            event = self._events[eid]
-            event_dict = event.to_dict()
-            # Add hash of previous event
-            event_dict["prev_hash"] = prev_hash
-            # Compute hash of this event (excluding prev_hash)
-            event_data = json.dumps(event_dict, sort_keys=True, separators=(",", ":"))
-            event_hash = compute_hash(self._hash_alg, event_data.encode())
-            chain.append(event_hash)
-            prev_hash = event_hash
-
-        self._hash_chain = chain
-        self._save()
 
     def _save(self) -> None:
         """Persist events to storage with hash chain."""
@@ -240,38 +215,12 @@ class AuditStore:
 
     @observe("audit.store.verify_integrity")
     def verify_integrity(self) -> bool:
+        """Verify the hash chain integrity of stored events.
+
+        判定唯一权威 HashChainStoreMixin（backend-five19）；本处只保留
+        observe 装饰面。
         """
-        Verify the hash chain integrity of stored events.
-
-        Returns:
-            True if the hash chain is intact, False otherwise.
-        """
-        if not self._events:
-            return True  # Empty or not loaded yet is considered valid
-        # P0-8c: data that declares no algorithm (or carries no chain) is
-        # UNVERIFIED -- fail closed, never a silent pass and never a
-        # silent fallback to sha256.
-        if not self._hash_alg or not self._hash_chain:
-            return False
-
-        chain = self._hash_chain
-        if len(chain) != len(self._events):
-            return False
-
-        sorted_ids = sorted(self._events.keys())
-        prev_hash = "genesis"
-        for i, eid in enumerate(sorted_ids):
-            event = self._events[eid]
-            event_dict = event.to_dict()
-            event_dict["prev_hash"] = prev_hash
-            event_data = json.dumps(event_dict, sort_keys=True, separators=(",", ":"))
-            ok, _reason = verify_declared_hash(self._hash_alg, event_data.encode(), chain[i])
-            if not ok:
-                return False
-
-            prev_hash = chain[i]
-
-        return True
+        return super().verify_integrity()
 
     # ==================== Statistics ====================
 

@@ -1944,8 +1944,52 @@ def search_memories_cross_bot(
     ]
 
 
-def memory_layers_summary(owner: str) -> Dict[str, Any]:
-    """记忆分层总览：三层 + 决定规则的计数（记忆页与演示脚本共用）。"""
+def _memory_graph_layer(space_id: Optional[str]) -> Dict[str, Any]:
+    """时序图谱层计数（kernels/memory Graphiti 后端，单通道消费）。
+
+    无 space_id 时只报后端状态（available/opened），计数 -1 未知——
+    跨 Space 总数不泄露；带 space_id（端点已过可见性门）才报该
+    Space 的实体/事实/生效事实计数。后端未装/未打开如实标
+    unavailable/not_opened，不假装零计数（playbook 层同口径）。
+    """
+    layer: Dict[str, Any] = {
+        "name": "时序图谱",
+        "count": -1,
+        "status": "unavailable",
+        "store": "memory_graph.relate",
+        "backend": "graphiti-relate",
+        "entities": -1,
+        "active_facts": -1,
+    }
+    try:
+        from src.kernels.memory import get_memory_kernel
+
+        kernel = get_memory_kernel()
+        status = kernel.graph_status()
+        layer["available"] = bool(status.get("available"))
+        layer["opened"] = bool(status.get("opened"))
+        if not status.get("available"):
+            return layer
+        if space_id is None:
+            layer["status"] = "ok" if status.get("opened") else "not_opened"
+            return layer
+        counts = kernel.graph_counts(space_id=space_id)
+        layer["count"] = counts["facts"]
+        layer["entities"] = counts["entities"]
+        layer["active_facts"] = counts["active_facts"]
+        layer["opened"] = True
+        layer["status"] = "ok"
+        layer["space_id"] = counts["space_id"]
+        layer["space_scope"] = counts["space_scope"]
+    except Exception:  # noqa: BLE001 - 图谱不可用如实报，不阻断其它层
+        layer["status"] = "unavailable"
+    return layer
+
+
+def memory_layers_summary(
+    owner: str, space_id: Optional[str] = None
+) -> Dict[str, Any]:
+    """记忆分层总览：三层 + 决定规则 + 时序图谱的计数（记忆页共用）。"""
     from src.ai.conversation_store import get_conversation_store
 
     try:
@@ -1993,6 +2037,7 @@ def memory_layers_summary(owner: str) -> Dict[str, Any]:
                 "count": len(decisions),
                 "store": "account_memory_decisions",
             },
+            "graph": _memory_graph_layer(space_id),
         },
     }
 
@@ -2106,11 +2151,17 @@ def search_memories_endpoint(
 
 @router.get("/layers")
 def memory_layers_endpoint(
+    space_id: Optional[str] = Query(
+        None, max_length=128,
+        description="带 Space 时图谱层报该 Space 计数（过可见性门）；不带只报图谱状态"),
     context: AccountContext = Depends(require_account_principal),
 ) -> Dict[str, Any]:
-    """记忆分层总览：会话 / 长期 / playbook / 决定规则四层计数。
-    长期/决定计数过实体成员门（被移出成员不泄漏 space-bound 数）。"""
-    summary = memory_layers_summary(context.principal)
+    """记忆分层总览：会话 / 长期 / playbook / 决定规则 / 时序图谱计数。
+    长期/决定计数过实体成员门（被移出成员不泄漏 space-bound 数）；
+    图谱计数只在带 space_id 且过可见性门时给出，跨 Space 不泄露。"""
+    if space_id:
+        _assert_space_visible(space_id, context)
+    summary = memory_layers_summary(context.principal, space_id=space_id)
     if not context.is_root:
         with _connect() as connection:
             entry_spaces = [row[0] for row in connection.execute(

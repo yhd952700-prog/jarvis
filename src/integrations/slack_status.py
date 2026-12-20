@@ -21,36 +21,23 @@ from __future__ import annotations
 
 from typing import Any, Dict
 
-
-def _center_slack_connected(center: Any, space_id: Any = None) -> bool:
-    """连接中心 slack 是否已连接。中心未传/不可用时 False。"""
-    if center is None:
-        return False
-    try:
-        entry = (center.get("slack", space_id=space_id)
-                 if space_id is not None else center.get("slack"))
-    except Exception:
-        return False
-    return bool(entry) and entry.get("status") == "connected"
+from .center_status import center_connected, connection_status_dict
 
 
 def is_slack_configured(center: Any = None, space_id: Any = None) -> bool:
     """连接中心 slack 已连接即算接通（Bot Token + Signing Secret 双凭据）。"""
-    return _center_slack_connected(center, space_id)
+    return center_connected(center, "slack", space_id)
 
 
 def slack_status(center: Any = None, space_id: Any = None) -> Dict[str, Any]:
     """Slack 接通状态（给设置页与 ``/v1/connections`` 用）。"""
-    configured = _center_slack_connected(center, space_id)
-    return {
-        "configured": configured,
-        "status": "configured" if configured else "not_configured",
-        "route": "official_api",
-        "route_label": "Slack 官方 Web API（slack.com/api，Bot Token）",
-        "risk": "low",
-        "source": "connection_center" if configured else "",
-        "missing": [] if configured else ["connctr/slack"],
-        "setup_steps": [
+    configured = center_connected(center, "slack", space_id)
+    return connection_status_dict(
+        configured,
+        route_label="Slack 官方 Web API（slack.com/api，Bot Token）",
+        source="connection_center" if configured else "",
+        missing=[] if configured else ["connctr/slack"],
+        setup_steps=[
             "在 api.slack.com/apps 建一个 Slack App（从零新建，不用任何模板）"
             "，在 OAuth & Permissions 里给 Bot Token 加权限：channels:history、"
             "channels:read、chat:write、users:read、files:write、app_mentions:read，"
@@ -62,7 +49,7 @@ def slack_status(center: Any = None, space_id: Any = None) -> Dict[str, Any]:
             "入站（Events API + 交互回调）收到事件后只验签、只解析、不代发"
             "任何消息；要回消息须另走审批过的发消息端点。",
         ],
-    }
+    )
 
 
 def _default_center() -> Any:

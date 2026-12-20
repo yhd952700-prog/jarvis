@@ -52,6 +52,13 @@ export interface UsageSnapshot {
   } | null;
   hardBudgets: { name: string; periodLabel: string; calls: number; exceeded: boolean }[];
   confirmRemove: string;
+  // LLM 观测行（设置/用量单通道）：Opik 本地评估分数汇总，
+  // 与用量同 Space 作用域；无记录如实显示暂无，不编分数。
+  llmEval?: {
+    total: number;
+    byMetric: { metric: string; count: number; avg: number }[];
+    unavailable?: boolean;
+  } | null;
 }
 export interface UsageBridge {
   formatCents(cents: number): string;
@@ -344,6 +351,18 @@ function UsagePanel({ snap, bridge }: { snap: UsageSnapshot; bridge: UsageBridge
                 </div>
                 {d.costMessage && <p className="sub" style={{ marginTop: "var(--spx-10)" }}>{d.costMessage}</p>}
                 {d.budgetNote && <p className="sub">{d.budgetNote}</p>}
+                <div className="card" style={{ marginTop: 12 }}>
+                  <div className="k">LLM 评估（本地指标）</div>
+                  {snap.llmEval?.unavailable
+                    ? <p style={{ fontSize: 13 }}>评估面暂不可用</p>
+                    : !snap.llmEval || !snap.llmEval.total
+                      ? <p style={{ fontSize: 13 }}>暂无评估记录</p>
+                      : snap.llmEval.byMetric.map((m) => (
+                        <Line key={m.metric}
+                          a={`${m.metric} · ${num(m.count)} 次`}
+                          b={"均分 " + Number(m.avg).toFixed(3)} />
+                      ))}
+                </div>
                 <ChartCard title="按模型" rows={d.byModel} bridge={bridge} />
                 <ChartCard title="按员工" rows={d.byBot} bridge={bridge} />
                 <Rows title="按任务/会话" rows={d.byTask} bridge={bridge} />
