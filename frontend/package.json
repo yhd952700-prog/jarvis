@@ -17,6 +17,7 @@
     "@xyflow/react": "^12.12.1",
     "anser": "^2.4.0",
     "cmdk": "^1.1.1",
+    "copy-to-clipboard": "^4.0.2",
     "diff": "^9.0.0",
     "downshift": "9.6.0",
     "focus-trap": "8.2.6",
