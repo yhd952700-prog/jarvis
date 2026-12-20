@@ -3651,6 +3651,15 @@ def get_app() -> FastAPI:
     # src.ai.rss_monitor（feedparser 解析），挂巡检链不造第二调度。
     from .rss_api import router as rss_router
     app.include_router(rss_router)
+    # 深度研究证据链（能力建议第1项）：Space 成员门，唯一权威
+    # src.ai.evidence_chain，复用 web_research/web_extract 不造第二
+    # 研究系统；无证据结论守卫不标 supported。
+    from .evidence_api import router as evidence_router
+    app.include_router(evidence_router)
+    # 通用企业邮箱 IMAP/SMTP（企业应用真操作线）：Space 门 +
+    # 发信恒审批，密码只用于本次连接不存储。
+    from .enterprise_mail_api import router as enterprise_mail_router
+    app.include_router(enterprise_mail_router)
     # 情景推演+决策孪生（V3-V10下一档D）：蒙特卡洛多方案对比 +
     # 决策风格/关系图（同意门、可查可删），管理员面，唯一权威
     # src.common.scenario_sim / src.ai.decision_twin。
@@ -4247,6 +4256,11 @@ def get_app() -> FastAPI:
 
     app.include_router(documents_router, dependencies=[Depends(_require_human)])
     app.include_router(f_ocr_router, dependencies=[Depends(_require_human)])
+    # 多模态理解（2026-12-20）：图/屏幕/语音/视频统一感知面，
+    # 同走人类主权闸门；引擎缺失如实标不可用不编造。
+    from .multimodal import router as multimodal_router
+
+    app.include_router(multimodal_router, dependencies=[Depends(_require_human)])
     app.include_router(f_calendar_router, dependencies=[Depends(_require_human)])
     app.include_router(f_ledger_router, dependencies=[Depends(_require_human)])
 

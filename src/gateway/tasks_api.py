@@ -19,6 +19,7 @@
 * ``GET  /v1/tasks/{task_id}/runs``      执行记录（最新在前）
 * ``POST /v1/tasks/{task_id}/retry``     失败重试（委托现有 ``retry_task``）
 * ``POST /v1/tasks/{task_id}/takeover``  人工接管（执行中 409）
+* ``POST /v1/tasks/{task_id}/material-supplied`` 缺材料补齐解除受阻
 * ``POST /v1/tasks/{task_id}/subtasks``  新建子任务
 * ``PATCH /v1/tasks/{task_id}/subtasks/{step_key}``  改子任务（改名/改状态/改负责人）
 * ``DELETE /v1/tasks/{task_id}/subtasks/{step_key}`` 删子任务
@@ -70,6 +71,10 @@ class ReviewRequest(BaseModel):
 
 class TakeoverRequest(BaseModel):
     reason: Optional[str] = Field(default=None, max_length=500)
+
+
+class MaterialSuppliedRequest(BaseModel):
+    bot_id: str = Field(default="", max_length=128)
 
 
 class CreateSubtaskRequest(BaseModel):
@@ -700,6 +705,33 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
         except LedgerError as exc:
             raise _http_from_ledger(exc) from exc
         return {"task": task}
+    @router.post("/{task_id}/material-supplied")
+    def material_supplied_task(
+        task_id: str,
+        req: Optional[MaterialSuppliedRequest] = Body(default=None),
+        viewer: Any = Depends(dependency),
+    ) -> Dict[str, Any]:
+        """缺材料补齐：解除 waiting_material 受阻（正式任务面）。
+
+        自旧 ``/v1/a2b/tasks/{id}/material-supplied`` 迁移
+        （2026-12-20 api196 剩余 7）：受阻记录以 task_id 为键、
+        未必在台账内，故不做台账可见性门；仍须操作员身份，
+        解除逻辑唯一走 ``a2b.resolve_missing_material`` 单权威，
+        无在等记录如实回 not_waiting 不冒充。
+        """
+        from .ai_management import _as_viewer
+        from .a2b import resolve_missing_material
+
+        body = req or MaterialSuppliedRequest()
+        real = _as_viewer(viewer)
+        if real is None:
+            raise HTTPException(
+                status_code=401,
+                detail={"code": "principal_required",
+                        "message": "补材料需要操作员身份"},
+            )
+        return resolve_missing_material(
+            task_id, owner=real.principal, bot_id=body.bot_id)
 
     # ── 手动子任务 ────────────────────────────────────────────
 

@@ -439,13 +439,6 @@ function MonacoPreview({
   );
 }
 
-function sizeLabel(size: number | null): string {
-  if (size == null || !(size >= 0)) return "";
-  if (size < 1024) return size + " 字节";
-  if (size < 1024 * 1024) return (size / 1024).toFixed(1) + " KB";
-  return (size / 1024 / 1024).toFixed(1) + " MB";
-}
-
 function PreviewView({
   preview,
   bridge,

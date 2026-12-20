@@ -26,6 +26,7 @@
 import React, { useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { EmptyState, LoadingSkeleton } from "./state-island";
+import { loadAssist } from "./assist-loader";
 
 export interface SessionRow {
   id: string; title: string; owner: string; pinned: boolean;
@@ -127,13 +128,13 @@ export function SessionIslandView({ snap, bridge }: { snap: SessionSnapshot; bri
               const text = d.messages
                 .map((m) => (m.role === "user" ? "你：" : "员工：") + m.text)
                 .join("\n\n");
-              const done = () => setCopyState("已复制 " + d.messages.length + " 条");
-              if (navigator.clipboard?.writeText) {
-                navigator.clipboard.writeText(text).then(done, () =>
-                  setCopyState("复制失败：浏览器拒绝剪贴板"));
-              } else {
-                setCopyState("复制失败：当前环境不支持剪贴板");
-              }
+              loadAssist()
+                .then((mod) => mod.copyText(text))
+                .then((ok) => setCopyState(ok
+                  ? "已复制 " + d.messages.length + " 条"
+                  : "复制失败：浏览器拒绝剪贴板"))
+                .catch(() =>
+                  setCopyState("复制失败：剪贴板组件加载失败"));
             }}>{copyState || "复制记录"}</button>
           {snap.live && (
             <>
