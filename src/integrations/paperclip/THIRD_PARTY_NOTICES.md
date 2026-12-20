@@ -742,3 +742,21 @@ SOFTWARE.
   path or credential; core unavailable fails closed (call
   raises, no fabricated valid record).
 - LICENSE.txt unchanged verbatim copy.
+## Dual-engine forty-eighth batch A: compat matrix core (2026-12-20)
+- sidecar/src/compat-matrix.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE). IPC compat.matrix with
+  Space envelope guard (global_legacy bucket, payload
+  space_id/compat_matrix_space_id cross-space claim refused);
+  JARVIS compat-matrix rules preserved verbatim (6147-case
+  differential parity vs deleted Python, 0 mismatches).
+- src/upgrade/compat_matrix.py: Python judgement deleted, now
+  adapter over src/dual_engine/compat_matrix.py; MATRIX table
+  and markdown rendering stay Python; only surface enum values
+  and note/evidence empty booleans cross IPC, never a
+  component/note/evidence text, file path or credential; core
+  unavailable fails closed (call raises, no fabricated valid
+  matrix).
+- LICENSE.txt unchanged verbatim copy.

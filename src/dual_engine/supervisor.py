@@ -989,6 +989,11 @@ class SidecarSupervisor:
         with self._lock:
             self._child = None
             self._monitor = None
+            # No child is installed after a clean stop: its
+            # cold-start/version must not stand in status as if
+            # current (48B; 20B recovery-clear twin, stop face).
+            self.cold_start_ms = None
+            self._node_version = None
             self._survivors = [
                 c for c in self._survivors if c.proc.poll() is None]
         # A plain stop must not erase FAILED: stopped-after-failed-

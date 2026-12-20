@@ -1121,7 +1121,7 @@ def test_ps1_compare_app_version_strict_like_iss() -> None:
     segments and nothing else."""
     guard = PS1[PS1.index("function Compare-AppVersion"):]
     guard = guard[: guard.index("function Assert-NotDowngrade")]
-    assert r"'^(\d+(?:\.\d+){0,3})$'" in guard
+    assert r"'^(\d+(?:\.\d+){0,3})\z'" in guard
     assert r"^\s*(\d+" not in guard
 
 
@@ -1145,3 +1145,15 @@ def test_version_compare_empty_trailing_dot_overflow_strict() -> None:
     ps1_guard = ps1_guard[: ps1_guard.index("function Assert-NotDowngrade")]
     assert "2147483647" in ps1_guard
     assert "[int]$_" not in ps1_guard
+
+
+
+def test_ps1_compare_app_version_trailing_newline_strict() -> None:
+    """Forty-eighth C: PS1 Compare-AppVersion anchored with $
+    which in .NET also matches before a trailing newline, so
+    '2.0\\n' parsed on the zip/NSI face (downgrade refused)
+    while ISS CompareAppVersion strictly returns -2 (allowed).
+    PS1 must anchor the true end of string (\\z) like ISS."""
+    guard = PS1[PS1.index("function Compare-AppVersion"):]
+    guard = guard[: guard.index("function Assert-NotDowngrade")]
+    assert r"'^(\d+(?:\.\d+){0,3})\z'" in guard

@@ -4891,3 +4891,26 @@ def test_facade_call_health_leg_delivery_cancel_fence(monkeypatch):
     monkeypatch.setattr(client, "health", health_then_cancel)
     with pytest.raises(SidecarCancelled):
         client.call("sidecar.health", {}, cancel_event=cancel)
+
+
+
+def test_stop_and_emergency_stop_clear_stale_child_metrics():
+    """Regression (48B): stop/emergency_stop cleared the child
+    but kept cold_start_ms/node_version describing it, so a
+    stopped status still reported the dead child's metrics as
+    current (20B recovery-clear twin, stop face)."""
+    for stop in ("stop", "emergency_stop"):
+        sup = SidecarSupervisor(FAST)
+        sup.start()
+        try:
+            assert sup.cold_start_ms is not None
+            assert sup.node_version is not None
+            getattr(sup, stop)()
+            status = sup.status()
+            assert status["pid"] is None, status
+            assert status["cold_start_ms"] is None, status
+            assert status["node_version"] is None, status
+            assert sup.cold_start_ms is None
+            assert sup.node_version is None
+        finally:
+            sup.stop()

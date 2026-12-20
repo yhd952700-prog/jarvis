@@ -1722,7 +1722,7 @@ International License and credited to NVIDIA where Settings lists it.
 ## Paperclip
 移植包：`src/integrations/paperclip/`
 
-#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `2eb65debe8293525db217480bb80d7d7`, 41259 bytes, verbatim)
+#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `1f70dc87ddd8e7b936007cc19a134bde`, 42259 bytes, verbatim)
 
 ````markdown
 # Third-party notices — Paperclip ports
@@ -2469,9 +2469,27 @@ SOFTWARE.
   path or credential; core unavailable fails closed (call
   raises, no fabricated valid record).
 - LICENSE.txt unchanged verbatim copy.
+## Dual-engine forty-eighth batch A: compat matrix core (2026-12-20)
+- sidecar/src/compat-matrix.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE). IPC compat.matrix with
+  Space envelope guard (global_legacy bucket, payload
+  space_id/compat_matrix_space_id cross-space claim refused);
+  JARVIS compat-matrix rules preserved verbatim (6147-case
+  differential parity vs deleted Python, 0 mismatches).
+- src/upgrade/compat_matrix.py: Python judgement deleted, now
+  adapter over src/dual_engine/compat_matrix.py; MATRIX table
+  and markdown rendering stay Python; only surface enum values
+  and note/evidence empty booleans cross IPC, never a
+  component/note/evidence text, file path or credential; core
+  unavailable fails closed (call raises, no fabricated valid
+  matrix).
+- LICENSE.txt unchanged verbatim copy.
 ````
 
-#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `e666a3265711bb1ffd5340d15c832a30`, 70777 bytes, verbatim)
+#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `977bb19edafd2ab86ca705fe45421aa6`, 72521 bytes, verbatim)
 
 ````json
 {
@@ -3312,6 +3330,29 @@ SOFTWARE.
         "src/upgrade/cli.py"
       ],
       "wiring_status": "wired default on: release record"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated valid matrix)",
+      "jarvis_path": "src/dual_engine/compat_matrix.py",
+      "jarvis_paths": [
+        "src/dual_engine/compat_matrix.py",
+        "sidecar/src/compat-matrix.ts",
+        "src/upgrade/compat_matrix.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine forty-eighth batch A (2026-12-20): compat matrix judgement (eight surfaces present, note/evidence non-empty, missing sorted, first lacking row) true-ported to TypeScript sole authority sidecar/src/compat-matrix.ts (IPC compat.matrix, Space envelope guard with global_legacy bucket, fail-closed no fallback); Python src/upgrade/compat_matrix.py judgement deleted, adapter only over src/dual_engine/compat_matrix.py (MATRIX table and markdown rendering stay Python; only surface enum values and note/evidence empty booleans cross IPC, never a component/note/evidence text, file path or credential). Validator judgement form after packages/shared/src/validators/*; JARVIS criteria preserved verbatim (6147-case differential parity vs deleted Python, 0 mismatches).",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/compat-matrix.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/upgrade/cli.py"
+      ],
+      "wiring_status": "wired default on: compat matrix"
     }
   ],
   "note": "Per-module SBOM registration (source of truth for the ported-upstream components). Merged into the root CycloneDX SBOM docs/compliance/sbom-cyclonedx.json by scripts/generate_sbom.py (ported-components step reads this file); do not hand-edit the generated root inventory.",

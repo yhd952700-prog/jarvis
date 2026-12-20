@@ -59,6 +59,7 @@ on:
       - "src/upgrade/channels.py"
       - "src/upgrade/autoupdate.py"
       - "src/upgrade/release_record.py"
+      - "src/upgrade/compat_matrix.py"
       - "src/reliability/self_heal.py"
       - "packaging/dual-engine-manifest.json"
       - "packaging/stage_payload.py"
@@ -196,6 +197,7 @@ on:
       - "src/upgrade/channels.py"
       - "src/upgrade/autoupdate.py"
       - "src/upgrade/release_record.py"
+      - "src/upgrade/compat_matrix.py"
       - "src/reliability/self_heal.py"
       - "packaging/dual-engine-manifest.json"
       - "packaging/stage_payload.py"
@@ -398,6 +400,7 @@ jobs:
             tests/test_dual_engine_update_channel.py \
             tests/test_dual_engine_update_policy.py \
             tests/test_dual_engine_release_record.py \
+            tests/test_dual_engine_compat_matrix.py \
             tests/test_dual_engine_protocol_jsonschema_equivalence.py \
             tests/test_dual_engine_recovery.py \
             tests/test_dual_engine_routines_schedule.py \

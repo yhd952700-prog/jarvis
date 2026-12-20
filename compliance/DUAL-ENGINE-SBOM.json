@@ -871,6 +871,21 @@
       "sbom_component_name": "paperclip/dual-engine-automation-gate",
       "type": "upstream_core_port",
       "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/upgrade/compat_matrix.py Python judgement deleted (eight surfaces present, note/evidence non-empty); module is now the adapter over src/dual_engine/compat_matrix.py (MATRIX table and markdown rendering stay Python single truth; only surface enum values and note/evidence empty booleans cross IPC, never a component/note/evidence text, file path or credential), sidecar unavailable fails closed (call raises), never a fabricated valid matrix",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-compat-matrix",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares MIT, covered by repository root LICENSE (MIT); no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form after packages/shared/src/validators/*; JARVIS compat-matrix rules moved verbatim (6147-case differential parity vs deleted Python, 0 mismatches).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/compat-matrix.ts (IPC compat.matrix; Python adapter src/dual_engine/compat_matrix.py + src/upgrade/compat_matrix.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-compat-matrix",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
     }
   ],
   "date": "2026-12-19",
