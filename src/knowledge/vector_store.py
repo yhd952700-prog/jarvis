@@ -351,6 +351,7 @@ class VectorStore:
             config=config,
             empty_corpus=empty_corpus,
             zero_score_allowed=threshold is not None and threshold <= 0.0,
+            space_id=space_id or None,
         )
         gated = abstain and not assessment["confident"]
         if gated:
@@ -1357,6 +1358,7 @@ class PersistentVectorStore(VectorStore):
                 empty_corpus=empty_corpus,
                 zero_score_allowed=threshold is not None and threshold <= 0.0,
                 lexical_rare_match=lexical_rare,
+                space_id=space_id or None,
             )
 
             if lexical_ids:

@@ -57,6 +57,7 @@ import { dispatchReminderTime } from "./reminder-time.ts";
 import { dispatchBotPatrol } from "./bot-patrol.ts";
 import { dispatchAuditReconcile } from "./audit-reconcile.ts";
 import { dispatchDataRetention } from "./data-retention.ts";
+import { dispatchKnowledgeAbstention } from "./knowledge-abstention.ts";
 
 interface BootConfig {
   token: string;
@@ -306,7 +307,8 @@ async function dispatch(
     case "reminders.parse":
     case "bot.patrol":
     case "audit.reconcile":
-    case "data.retention": {
+    case "data.retention":
+    case "knowledge.abstention": {
       // Space layer (final): signed envelope space must match params space.
       if (!envelopeSpaceId || envelopeSpaceId !== params.space_id) {
         throw new RpcError("CONTRACT_INVALID", "space mismatch", 403);
@@ -392,6 +394,12 @@ async function dispatch(
                                   })
                               : method === "data.retention"
                                 ? dispatchDataRetention({
+                                    space_id: params.space_id as string,
+                                    method: params.op as string,
+                                    params: params.payload as Record<string, unknown>,
+                                  })
+                              : method === "knowledge.abstention"
+                                ? dispatchKnowledgeAbstention({
                                     space_id: params.space_id as string,
                                     method: params.op as string,
                                     params: params.payload as Record<string, unknown>,
