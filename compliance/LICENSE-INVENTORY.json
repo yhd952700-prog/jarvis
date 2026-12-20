@@ -1,5 +1,5 @@
 {
-  "count": 182,
+  "count": 185,
   "items": [
     {
       "license": "Apache-2.0",
@@ -63,6 +63,13 @@
       "registered": true,
       "risk": "low",
       "version": "4.16.0"
+    },
+    {
+      "license": "MIT",
+      "name": "apscheduler",
+      "registered": true,
+      "risk": "low",
+      "version": "3.11.3"
     },
     {
       "license": "BSD License",
@@ -681,6 +688,13 @@
       "version": "0.66b2"
     },
     {
+      "license": "MPL-2.0 AND (Apache-2.0 OR MIT)",
+      "name": "orjson",
+      "registered": true,
+      "risk": "review",
+      "version": "3.13.0"
+    },
+    {
       "license": "Apache-2.0 OR BSD-2-Clause",
       "name": "packaging",
       "registered": true,
@@ -1211,6 +1225,13 @@
       "registered": true,
       "risk": "low",
       "version": "0.4.5"
+    },
+    {
+      "license": "MIT",
+      "name": "tzlocal",
+      "registered": true,
+      "risk": "low",
+      "version": "5.4.5"
     },
     {
       "license": "Apache-2.0",

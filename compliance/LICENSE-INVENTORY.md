@@ -3,7 +3,7 @@
 > 由 `scripts/license_inventory.py` 生成，禁止手改。主锁源
 > `requirements.txt`，许可证登记 `oss-registry.yaml`，与 E26 SBOM
 > `docs/compliance/sbom-cyclonedx.json` 对齐；`--check` 查漂移。
-> 共 182 项，未登记 12 项（标 UNREGISTERED，不编造许可证）。
+> 共 185 项，未登记 12 项（标 UNREGISTERED，不编造许可证）。
 
 | 包 | 版本 | 许可证 | 风险 |
 |---|---|---|---|
@@ -16,6 +16,7 @@
 | annotated-types | 0.8.0 | MIT | low |
 | anthropic | 2.8.0 | Apache-2.0 | low |
 | anyio | 4.16.0 | MIT | low |
+| apscheduler | 3.11.3 | MIT | low |
 | asgiref | 3.13.0 | BSD License | low |
 | attrs | 26.1.0 | MIT | low |
 | authlib | 1.9.5 | BSD-3-Clause | low |
@@ -104,6 +105,7 @@
 | opentelemetry-sdk | 1.45.2 | Apache-2.0 | low |
 | opentelemetry-semantic-conventions | 0.66b2 | Apache-2.0 | low |
 | opentelemetry-util-http | 0.66b2 | Apache-2.0 | low |
+| orjson | 3.13.0 | MPL-2.0 AND (Apache-2.0 OR MIT) | review |
 | packaging | 26.3 | Apache-2.0 OR BSD-2-Clause | low |
 | pathable | 0.6.0 | Apache Software License | low |
 | pillow | 13.0.0 | MIT-CMU | low |
@@ -180,6 +182,7 @@
 | truststore | 0.10.5 | MIT | low |
 | typing-extensions | 4.16.0 | PSF-2.0 | low |
 | typing-inspection | 0.4.5 | MIT | low |
+| tzlocal | 5.4.5 | MIT | low |
 | uiautomation | 2.0.29 | Apache-2.0 | low |
 | uncalled-for | 0.6.1 | MIT License | low |
 | urllib3 | 2.8.0 | MIT | low |
