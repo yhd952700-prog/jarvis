@@ -63,6 +63,8 @@ on:
       - "src/observability/api_usage.py"
       - "tests/governance/test_dual_engine_registry.py"
       - "tests/governance/test_authority_registry.py"
+      - "tests/governance/test_ts_runtime_contract.py"
+      - "src/dual_engine/runtime.py"
       - "src/upgrade/archive.py"
       - "packaging/build_info.py"
       - "scripts/acceptance/install_lifecycle_e2e.ps1"
@@ -155,6 +157,8 @@ on:
       - "src/observability/api_usage.py"
       - "tests/governance/test_dual_engine_registry.py"
       - "tests/governance/test_authority_registry.py"
+      - "tests/governance/test_ts_runtime_contract.py"
+      - "src/dual_engine/runtime.py"
       - "src/upgrade/archive.py"
       - "packaging/build_info.py"
       - "scripts/acceptance/install_lifecycle_e2e.ps1"
@@ -270,6 +274,7 @@ jobs:
             tests/test_sidecar_convergence.py \
             tests/governance/test_dual_engine_registry.py \
             tests/governance/test_authority_registry.py \
+            tests/governance/test_ts_runtime_contract.py \
             tests/test_installer_required_files.py \
             tests/test_toolchain_pins.py \
             tests/test_installer_hash_check.py \

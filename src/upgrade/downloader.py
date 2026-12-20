@@ -44,11 +44,9 @@ _MAX_IN_MEMORY_SIGNATURE_BYTES = 512 * 1024 * 1024
 
 
 def _sha256_file(path: Path) -> str:
-    digest = hashlib.sha256()
-    with open(path, "rb") as handle:
-        for chunk in iter(lambda: handle.read(_CHUNK), b""):
-            digest.update(chunk)
-    return digest.hexdigest()
+    from ..common.file_hash import sha256_file
+
+    return sha256_file(path)
 
 
 def _artifact_filename(release: ReleaseInfo, location: str) -> str:

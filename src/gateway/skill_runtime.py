@@ -1464,13 +1464,9 @@ def read_run(run_id: str) -> Optional[Dict[str, Any]]:
 
 
 def _sha256_file(path: str) -> str:
-    import hashlib
+    from ..common.file_hash import sha256_file
 
-    digest = hashlib.sha256()
-    with open(path, "rb") as handle:
-        for chunk in iter(lambda: handle.read(1024 * 256), b""):
-            digest.update(chunk)
-    return digest.hexdigest()
+    return sha256_file(path)
 
 
 def sha256_file(path: str) -> str:

@@ -51,15 +51,10 @@ def short_sha(sha256: str) -> str:
 
 
 def sha256_file(path: Path) -> str:
-    """流式算文件 SHA256（runtime/python.exe 这类大文件也不整读进内存）。"""
-    digest = hashlib.sha256()
-    with open(path, "rb") as handle:
-        while True:
-            chunk = handle.read(_CHUNK)
-            if not chunk:
-                break
-            digest.update(chunk)
-    return digest.hexdigest()
+    """Go 引擎唯一权威（common.file_hash），删手写流式副本。"""
+    from .file_hash import sha256_file as _go_sha256_file
+
+    return _go_sha256_file(path)
 
 
 def manifest_digest(files: Sequence[dict[str, Any]]) -> str:

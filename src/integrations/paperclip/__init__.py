@@ -4,9 +4,13 @@ Modules: budget policy evaluation and canonical account-handle
 validation, adapted from paperclipai/paperclip
 (commit 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77, MIT).
 Both default ON (explicit env 0/false/off/no rolls back):
-budget_policy is the single budget evaluator (advanced_config soft
-adapter + config_consumption true alert/approval, blocks_work=False;
-employee/cost/a2a-cap surfaces are adapters over the same engine) and account_handle is
+budget judgement lives only in the TS core
+sidecar/src/budget-policy.ts (IPC budget.policy); budget_policy.py
+is its shape/adapter layer (advanced_config soft adapter +
+config_consumption true alert/approval, blocks_work=False;
+employee/cost/a2a-cap/voice-TTS surfaces are adapters over the same
+TS engine, fail-closed when the core is unavailable) and
+account_handle is
 wired into Model Hub account handling (advisory + insert guard,
 fail-open). See THIRD_PARTY_NOTICES.md and SBOM-paperclip.json.
 """

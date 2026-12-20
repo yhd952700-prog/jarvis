@@ -1898,7 +1898,7 @@ SOFTWARE.
 - LICENSE.txt unchanged verbatim copy.
 ````
 
-#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `64f58995fdc339610759aa59cc12f5b7`, 11860 bytes, verbatim)
+#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `75c0463afb304c1ec49348f6dc226a64`, 12295 bytes, verbatim)
 
 ````json
 {
@@ -1909,7 +1909,7 @@ SOFTWARE.
       "jarvis_path": "src/integrations/paperclip/budget_policy.py",
       "license": "MIT",
       "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
-      "modifications": "Behaviour re-implemented in Python (no verbatim copy, no upstream code executed); scopes company/agent/project adapted to Jarvis space/agent/department keyed by immutable IDs, every policy/evaluation/incident carries space_id (upstream companyId); core-fusion B single soft-budget evaluator: advanced_config.budget_status adapter + config_consumption true soft alert and approval todo, hard_stop_enabled always False in Jarvis wiring (Hughes: no hard budget cap, soft reminder only, never blocks/pauses); unpriced usage surfaced as soft warning; BudgetMetric.TOKENS Jarvis adaptation; former a2a read-only view deleted; no DB schema, routes, UI, adapters, or Cloud paths taken. Core-fusion batch2 B: single budget evaluator for all surfaces (employee/cost/a2a-cap adapters, duplicate判定 deleted); billed_micro_usd metric and evaluate_usd_budget/evaluation_view Jarvis adaptations; soft surface blocks_work=False, user-set limits caller-owned hard execution. Dual-engine fifth batch (2026-12-19): budget judgement true-ported to TypeScript sole authority sidecar/src/budget-policy.ts (IPC budget.policy, Space envelope guard, fail-closed no fallback); Python budget_policy.py judgement deleted, shapes/adapter only over src/dual_engine/budget.py.",
+      "modifications": "Behaviour re-implemented in Python (no verbatim copy, no upstream code executed); scopes company/agent/project adapted to Jarvis space/agent/department keyed by immutable IDs, every policy/evaluation/incident carries space_id (upstream companyId); core-fusion B single soft-budget evaluator: advanced_config.budget_status adapter + config_consumption true soft alert and approval todo, hard_stop_enabled always False in Jarvis wiring (Hughes: no hard budget cap, soft reminder only, never blocks/pauses); unpriced usage surfaced as soft warning; BudgetMetric.TOKENS Jarvis adaptation; former a2a read-only view deleted; no DB schema, routes, UI, adapters, or Cloud paths taken. Core-fusion batch2 B: single budget evaluator for all surfaces (employee/cost/a2a-cap adapters, duplicate判定 deleted); billed_micro_usd metric and evaluate_usd_budget/evaluation_view Jarvis adaptations; soft surface blocks_work=False, user-set limits caller-owned hard execution. Dual-engine fifth batch (2026-12-19): budget judgement true-ported to TypeScript sole authority sidecar/src/budget-policy.ts (IPC budget.policy, Space envelope guard, fail-closed no fallback); Python budget_policy.py judgement deleted, shapes/adapter only over src/dual_engine/budget.py. Core-fusion batch4 A (semantic merge into integration): voice cloud-TTS daily/monthly caps converged as adapter over the TS sole engine (local spent+estimate>cap comparison deleted, per-Space ledger split with account-total observed, gateway Space membership server-verified, Bot tool server-contextvar only; user-set cap hard execution preserved, unpriced soft warning, blocks_work=False).",
       "notice_file": null,
       "port_type": "TypeScript core port (sidecar/src/budget-policy.ts) + Python shape adapter; no verbatim copy",
       "upstream_paths": [
@@ -1925,9 +1925,10 @@ SOFTWARE.
         "src/ai/budget.py",
         "src/cost/cost_manager.py",
         "src/cost/cost_tracker.py",
-        "src/gateway/a2a.py"
+        "src/gateway/a2a.py",
+        "src/voice/providers.py"
       ],
-      "wiring_status": "wired default on: single budget evaluation engine for soft/employee/cost/cap surfaces"
+      "wiring_status": "wired default on: single budget evaluation engine for soft/employee/cost/cap/voice-TTS surfaces"
     },
     {
       "dependencies_introduced": [],

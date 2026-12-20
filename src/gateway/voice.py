@@ -42,6 +42,7 @@ from .account_context import (
     require_write_account_principal,
 )
 from .policy import require_write_principal
+from .space_guard import require_space_context
 
 router = APIRouter(prefix="/v1/voice", tags=["voice"])
 
@@ -59,18 +60,35 @@ def _require_self(context: AccountContext) -> str:
     return context.principal
 
 
+def _validated_voice_space_id(context: AccountContext, space_id: str) -> str:
+    """Space 后加层：带 space_id 必须服务端验 membership（非成员中性
+    404，不泄漏存在性，绝不静默降全局）；空/global 归一未绑。"""
+    space = str(space_id or "").strip()
+    if not space or space == "global":
+        return ""
+    require_space_context(context, space)
+    return space
+
+
 class SpeakRequest(BaseModel):
     text: str = Field(..., min_length=1, max_length=2000)
     voice: str = Field(default=DEFAULT_VOICE)
+    #: 可选 Space 归属（服务端验 membership；不带=未绑，判定恒账户总额）。
+    space_id: str = Field(default="", max_length=200)
     #: 语速倍率 0.5–2.0，默认 1.0（正常语速）；合成时生效，音调不变。
     speed: float = Field(default=1.0, ge=0.5, le=2.0)
 
 
 @router.get("/status")
-def voice_status() -> Dict[str, Any]:
+def voice_status(
+    space_id: str = "",
+    context: AccountContext = Depends(require_account_principal),
+) -> Dict[str, Any]:
     # 大升级 U3：状态走 provider 抽象（本机默认 / 云端显式配置），
     # note 按实际 provider 说实话——配了云端就不许再写"不送上云"。
-    pipeline = voice_pipeline_status()
+    pipeline = voice_pipeline_status(
+        space_id=_validated_voice_space_id(context, space_id)
+    )
     cloud = any(value == "openai" for value in pipeline["providers"].values())
     return {
         "stt": pipeline["stt"],
@@ -122,11 +140,22 @@ async def voice_transcribe(
 
 
 @router.post("/speak")
-async def voice_speak(body: SpeakRequest) -> Response:
+async def voice_speak(
+    body: SpeakRequest,
+    context: AccountContext = Depends(require_account_principal),
+) -> Response:
+    space_id = _validated_voice_space_id(context, body.space_id)
     try:
-        result = await asyncio.to_thread(
-            get_tts_provider().synthesize, body.text, body.voice, body.speed
-        )
+        if space_id:
+            result = await asyncio.to_thread(
+                lambda: get_tts_provider().synthesize(
+                    body.text, body.voice, body.speed, space_id=space_id
+                )
+            )
+        else:
+            result = await asyncio.to_thread(
+                get_tts_provider().synthesize, body.text, body.voice, body.speed
+            )
     except TtsBudgetExceededError as exc:
         # 成本上限拒绝：429 + 上限/已花/本次预估全数报出，不只说“超了”。
         raise HTTPException(
@@ -166,7 +195,7 @@ async def voice_speak(body: SpeakRequest) -> Response:
         "X-TTS-Chars": str(result.chars),
     }
     if result.engine == "openai-audio":
-        budget = tts_cloud_budget_status()
+        budget = tts_cloud_budget_status(space_id=space_id)
         headers["X-TTS-Daily-Spent-USD"] = f"{budget['spent_today_usd']:.6f}"
         headers["X-TTS-Monthly-Spent-USD"] = f"{budget['spent_this_month_usd']:.6f}"
     return Response(

@@ -2980,6 +2980,55 @@ def chat_rename_session(
     }
 
 
+class EndSessionRequest(BaseModel):
+    reason: str = Field(
+        default="user_ended", max_length=128,
+        description="结束原因（Hermes end_reason，服务端清洗）")
+
+
+@router.post("/chat/sessions/{session_id}/end")
+def chat_end_session(
+    session_id: str,
+    body: Optional[EndSessionRequest] = None,
+    space_id: Optional[str] = Query(default=None, max_length=128),
+    context: AccountContext = Depends(require_account_principal),
+) -> Dict[str, object]:
+    """结束**自己的**会话（Hermes lifecycle 终态，幂等）。
+
+    唯一实现是 conversation_store.end_session；本路由只做归属
+    解析与中性 404。ended 后发送由 _assert_session_active 409
+    拒绝。未知/他人/跨 Space 会话按不存在处理，不创建空会话。
+    """
+    _assert_chat_space(context.principal, session_id, space_id)
+    store = get_conversation_store()
+    history_principal = _resolve_history_principal(
+        context.principal, session_id)
+    known = store.has_rows(history_principal) or (
+        store.get_chat_session(history_principal) is not None)
+    if not known:
+        raise _neutral_not_found()
+    _register_chat_session(session_id, context.principal,
+                           space_id=_clean_space_id(space_id))
+    from ..ai.conversation_store import (
+        ChatSessionSpaceMismatch,
+        ConversationStoreError,
+    )
+    try:
+        row = store.end_session(
+            history_principal,
+            (body.reason if body else "") or "user_ended",
+            space_id=_clean_space_id(space_id))
+    except (ChatSessionSpaceMismatch, ConversationStoreError) as exc:
+        raise _neutral_not_found() from exc
+    return {
+        "session_id": session_id,
+        "lifecycle": str(row.get("lifecycle_status") or "ended"),
+        "ended": True,
+        "end_reason": str(row.get("end_reason") or ""),
+        "ended_at": row.get("ended_at") or 0,
+    }
+
+
 # ─── fe10/buttons：会话压缩 / 撤回上一轮（七对象 A 类最小后端补齐）───
 # 此前无 compact/undo 路由（第九批登记）。压缩复用既有摘要权威
 # summarize_overflow（非破坏：历史行保留供查看/导出/搜索，只把

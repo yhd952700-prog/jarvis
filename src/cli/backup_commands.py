@@ -1111,11 +1111,9 @@ class BackupManager:
 
 
 def _sha256_file(path: Path) -> str:
-    sha256 = hashlib.sha256()
-    with open(path, "rb") as fh:
-        for chunk in iter(lambda: fh.read(8192), b""):
-            sha256.update(chunk)
-    return sha256.hexdigest()
+    from ..common.file_hash import sha256_file
+
+    return sha256_file(path)
 
 
 def _archive_reads(path: Path) -> bool:

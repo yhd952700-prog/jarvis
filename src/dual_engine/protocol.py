@@ -248,6 +248,10 @@ METHOD_SCHEMAS: dict[str, dict[str, Any]] = {
     "audit.reconcile": _op_method(1),
     "data.retention": _op_method(1),
     "knowledge.abstention": _op_method(1),
+    # Runtime contract only (agent.step unwired, fail-closed in
+    # sidecar dispatchRuntime; Python mirror guard in
+    # src/dual_engine/runtime.py validate_runtime_job).
+    "runtime.agent": _op_method(1),
     "computer.lifecycle": _op_method(0),
     "approval.face": _op_method(0),
     "system.idle_sweep": {

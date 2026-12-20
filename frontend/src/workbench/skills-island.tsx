@@ -62,6 +62,9 @@ export interface DraftCard {
   approvalId: string; title: string; description: string; reason: string;
   meta: string; blocked: boolean; preview: string;
   previewTruncated: boolean; busy: boolean;
+  // Card's own Space (approvals-center truth); the host asserts it
+  // on dispose so a cross-Space card neutral-404s server-side.
+  spaceId: string;
 }
 export interface DraftSection {
   live: boolean; loaded: boolean; loading: boolean; error: string;
@@ -104,6 +107,8 @@ export interface SkillsBridge {
   onBuiltinToggle(kind: string, name: string): void;
   onDraftRetry(): void; onDraftDecide(id: string, ok: boolean): void;
   onDraftCardDecide(approvalId: string, ok: boolean): void;
+  onDraftCardDispose(approvalId: string,
+    action: "invalidate" | "delete"): void;
   onModalClose(): void;
   onSkillAddSave(name: string, description: string): Promise<string>;
   onSkillEnableConfirm(id: string): Promise<string>;
@@ -263,6 +268,14 @@ function Drafts({ d, bridge }: { d: DraftSection; bridge: SkillsBridge }) {
               <button className="chip" disabled={c.busy}
                 onClick={() => bridge.onDraftCardDecide(c.approvalId, false)}>
                 拒绝</button>
+              <button className="chip" disabled={c.busy}
+                title="把这张待审卡置为失效终态（记录保留）"
+                onClick={() => bridge.onDraftCardDispose(
+                  c.approvalId, "invalidate")}>失效</button>
+              <button className="chip" disabled={c.busy}
+                title="真删除这张待审卡（审计留痕）"
+                onClick={() => bridge.onDraftCardDispose(
+                  c.approvalId, "delete")}>删除</button>
             </div>
           </div>
         ))}

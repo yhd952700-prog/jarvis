@@ -29,6 +29,9 @@ import { createRoot, type Root } from "react-dom/client";
 export interface SessionRow {
   id: string; title: string; owner: string; pinned: boolean;
   count?: number;
+  // Hermes lifecycle (backend truth via adapter): ended sessions
+  // refuse sends (409); only active rows offer the end entry.
+  lifecycle?: "active" | "ended";
 }
 export interface SessionHit {
   sessionId: string; snippet: string; role: string;
@@ -54,6 +57,7 @@ export interface SessionBridge {
   onRename(id: string, title: string): void;
   onDelete(id: string): void;
   onCompact(id: string): void;
+  onEnd(id: string): void;
   onUndoLast(id: string): void;
   onSearch(query: string): void;
   onRefresh(): void;
@@ -70,7 +74,8 @@ export interface SessionToolsBridge {
 // their server order, the rest keep server order (stable, no resort
 // churn on refresh).
 export function reconcileSessions(
-  rows: Array<{ id: string; title: string; owner: string; count?: number }>,
+  rows: Array<{ id: string; title: string; owner: string; count?: number;
+    lifecycle?: "active" | "ended" }>,
   pinnedIds: string[],
 ): SessionRow[] {
   const pins = new Set(pinnedIds);
@@ -190,7 +195,9 @@ export function SessionIslandView({ snap, bridge }: { snap: SessionSnapshot; bri
               <span>
                 <b>{s.pinned ? "📌 " : ""}{s.title}</b>
                 <small>{s.id}{s.owner ? " · " + s.owner : ""}
-                  {typeof s.count === "number" ? " · " + s.count + " 条" : ""}</small>
+                  {typeof s.count === "number" ? " · " + s.count + " 条" : ""}
+                  {s.lifecycle === "ended"
+                    ? " · 已结束（不能再发送）" : ""}</small>
               </span>
               {renaming === s.id ? (
                 <span className="row2">
@@ -212,6 +219,11 @@ export function SessionIslandView({ snap, bridge }: { snap: SessionSnapshot; bri
                     <>
                       <button type="button" disabled={snap.busy}
                         onClick={() => { setRenaming(s.id); setTitle(s.title); }}>改名</button>
+                      {s.lifecycle !== "ended" && (
+                        <button type="button" disabled={snap.busy}
+                          title="结束这个会话（历史保留，之后不能再发送）"
+                          onClick={() => bridge.onEnd(s.id)}>
+                          结束会话</button>)}
                       <button type="button" disabled={snap.busy}
                         onClick={() => bridge.onDelete(s.id)}>删除</button>
                     </>

@@ -191,6 +191,12 @@ async def _readiness_overall(request: Optional[Request]) -> str:
     return status
 
 
+def _go_engine_status() -> Dict[str, Any]:
+    from ..common.go_engine import status
+
+    return status()
+
+
 # ─── 端点 ──────────────────────────────────────────────────────
 
 
@@ -210,6 +216,7 @@ async def system_health(request: Request) -> Dict[str, Any]:
         "gateway_port": _gateway_port(),
         "uptime_seconds": round(time.time() - _PROCESS_START, 1),
         "sidecar": default_sidecar_status(),
+        "go_engine": _go_engine_status(),
     }
 
 
