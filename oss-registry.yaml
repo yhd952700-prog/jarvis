@@ -339,6 +339,126 @@ components:
     action: >-
       LLM 评估唯一权威（本地指标面）。锁再生/SBOM/NOTICE 归合并
       协调员串行；升级须重跑 tests/test_llm_eval_opik.py。
+  - name: boto3-stubs
+    import_name: boto3_stubs
+    license: MIT
+    category: observability
+    used: "no"
+    risk: low
+    action: >-
+      2026-12-19 触发候选记忆评估合并随 opik/graphiti 传递依赖入锁
+      （PyPI 元数据许可证实测）；src 零直接 import，不作独立权威，
+      登记以便 SBOM/许可证清单对齐。
+  - name: botocore-stubs
+    import_name: botocore_stubs
+    license: MIT
+    category: observability
+    used: "no"
+    risk: low
+    action: >-
+      2026-12-19 触发候选记忆评估合并随 opik/graphiti 传递依赖入锁
+      （PyPI 元数据许可证实测）；src 零直接 import，不作独立权威，
+      登记以便 SBOM/许可证清单对齐。
+  - name: meteorjson
+    import_name: meteorjson
+    license: MPL-2.0 AND (Apache-2.0 OR MIT)
+    category: observability
+    used: "no"
+    risk: low
+    action: >-
+      2026-12-19 触发候选记忆评估合并随 opik/graphiti 传递依赖入锁
+      （PyPI 元数据许可证实测）；src 零直接 import，不作独立权威，
+      登记以便 SBOM/许可证清单对齐。
+  - name: mypy-boto3-bedrock-runtime
+    import_name: mypy_boto3_bedrock_runtime
+    license: MIT
+    category: observability
+    used: "no"
+    risk: low
+    action: >-
+      2026-12-19 触发候选记忆评估合并随 opik/graphiti 传递依赖入锁
+      （PyPI 元数据许可证实测）；src 零直接 import，不作独立权威，
+      登记以便 SBOM/许可证清单对齐。
+  - name: phonenumberslite
+    import_name: phonenumbers
+    license: Apache-2.0
+    category: observability
+    used: "no"
+    risk: low
+    action: >-
+      2026-12-19 触发候选记忆评估合并随 opik/graphiti 传递依赖入锁
+      （PyPI 元数据许可证实测）；src 零直接 import，不作独立权威，
+      登记以便 SBOM/许可证清单对齐。
+  - name: rapidfuzz
+    import_name: rapidfuzz
+    license: MIT
+    category: observability
+    used: "no"
+    risk: low
+    action: >-
+      2026-12-19 触发候选记忆评估合并随 opik/graphiti 传递依赖入锁
+      （PyPI 元数据许可证实测）；src 零直接 import，不作独立权威，
+      登记以便 SBOM/许可证清单对齐。
+  - name: sentry-sdk
+    import_name: sentry_sdk
+    license: MIT
+    category: observability
+    used: "no"
+    risk: low
+    action: >-
+      2026-12-19 触发候选记忆评估合并随 opik/graphiti 传递依赖入锁
+      （PyPI 元数据许可证实测）；src 零直接 import，不作独立权威，
+      登记以便 SBOM/许可证清单对齐。
+  - name: tree-sitter
+    import_name: tree_sitter
+    license: MIT
+    category: observability
+    used: "no"
+    risk: low
+    action: >-
+      2026-12-19 触发候选记忆评估合并随 opik/graphiti 传递依赖入锁
+      （PyPI 元数据许可证实测）；src 零直接 import，不作独立权威，
+      登记以便 SBOM/许可证清单对齐。
+  - name: tree-sitter-javascript
+    import_name: tree_sitter_javascript
+    license: MIT
+    category: observability
+    used: "no"
+    risk: low
+    action: >-
+      2026-12-19 触发候选记忆评估合并随 opik/graphiti 传递依赖入锁
+      （PyPI 元数据许可证实测）；src 零直接 import，不作独立权威，
+      登记以便 SBOM/许可证清单对齐。
+  - name: tree-sitter-typescript
+    import_name: tree_sitter_typescript
+    license: MIT
+    category: observability
+    used: "no"
+    risk: low
+    action: >-
+      2026-12-19 触发候选记忆评估合并随 opik/graphiti 传递依赖入锁
+      （PyPI 元数据许可证实测）；src 零直接 import，不作独立权威，
+      登记以便 SBOM/许可证清单对齐。
+  - name: types-s3transfer
+    import_name: s3transfer
+    license: MIT
+    category: observability
+    used: "no"
+    risk: low
+    action: >-
+      2026-12-19 触发候选记忆评估合并随 opik/graphiti 传递依赖入锁
+      （PyPI 元数据许可证实测）；src 零直接 import，不作独立权威，
+      登记以便 SBOM/许可证清单对齐。
+  - name: uuid6
+    import_name: uuid6
+    license: MIT
+    category: observability
+    used: "no"
+    risk: low
+    action: >-
+      2026-12-19 触发候选记忆评估合并随 opik/graphiti 传递依赖入锁
+      （PyPI 元数据许可证实测）；src 零直接 import，不作独立权威，
+      登记以便 SBOM/许可证清单对齐。
 
   # ---------------- 存储 / 缓存 ----------------
   - name: redis

@@ -70,7 +70,9 @@ authlib==1.9.5
     #   jarvis-ai-os (pyproject.toml)
     #   fastmcp-slim
 av==14.4.0
-    # via jarvis-ai-os (pyproject.toml)
+    # via
+    #   -c requirements.txt
+    #   jarvis-ai-os (pyproject.toml)
 backoff==2.2.1
     # via
     #   -c requirements.txt
@@ -83,6 +85,10 @@ beartype==0.23.1
     # via
     #   -c requirements.txt
     #   py-key-value-aio
+boto3-stubs==1.44.23
+    # via opik
+botocore-stubs==1.43.126
+    # via boto3-stubs
 bottle==0.13.4
     # via
     #   -c requirements.txt
@@ -105,9 +111,11 @@ caio==0.12.10
 certifi==2026.10.23
     # via
     #   -c requirements.txt
+    #   graphiti-core
     #   httpcore
     #   httpx
     #   requests
+    #   sentry-sdk
 cffi==2.1.1 ; platform_python_implementation != 'PyPy' or sys_platform == 'win32'
     # via
     #   -c requirements.txt
@@ -121,6 +129,7 @@ charset-normalizer==3.5.2
 click==8.5.1
     # via
     #   -c requirements.txt
+    #   opik
     #   uvicorn
 clr-loader==0.3.1 ; sys_platform == 'win32'
     # via
@@ -131,6 +140,7 @@ colorama==0.4.6 ; sys_platform == 'win32'
     # via
     #   -c requirements.txt
     #   pytest
+    #   tqdm
 comtypes==1.5.0 ; sys_platform == 'win32'
     # via
     #   -c requirements.txt
@@ -157,7 +167,9 @@ cyclopts==5.4.2
     #   -c requirements.txt
     #   fastmcp-slim
 deprecated==3.0.1
-    # via limits
+    # via
+    #   -c requirements.txt
+    #   limits
 distro==1.9.0
     # via
     #   -c requirements.txt
@@ -209,6 +221,8 @@ googleapis-common-protos==1.76.0
     #   -c requirements.txt
     #   opentelemetry-exporter-otlp-proto-grpc
     #   opentelemetry-exporter-otlp-proto-http
+graphiti-core==1.0.1
+    # via jarvis-ai-os (pyproject.toml)
 greenlet==3.5.6
     # via
     #   -c requirements.txt
@@ -254,7 +268,9 @@ httpx==0.28.1
     # via
     #   -c requirements.txt
     #   jarvis-ai-os (pyproject.toml)
+    #   graphiti-core
     #   mem0ai
+    #   opik
     #   qdrant-client
 httpx2==2.16.0
     # via
@@ -311,6 +327,8 @@ jeepney==0.9.0 ; sys_platform == 'linux'
     #   -c requirements.txt
     #   keyring
     #   secretstorage
+jinja2==3.1.6
+    # via opik
 jiter==0.19.0
     # via
     #   -c requirements.txt
@@ -347,7 +365,9 @@ keyring==25.7.0
     #   -c requirements.txt
     #   py-key-value-aio
 limits==5.8.0
-    # via jarvis-ai-os (pyproject.toml)
+    # via
+    #   -c requirements.txt
+    #   jarvis-ai-os (pyproject.toml)
 lxml==6.1.3
     # via
     #   -c requirements.txt
@@ -358,6 +378,8 @@ markdown-it-py==4.3.0
     #   -c requirements.txt
     #   jarvis-ai-os (pyproject.toml)
     #   rich
+markupsafe==3.0.4
+    # via jinja2
 mcp==2.3.0
     # via
     #   -c requirements.txt
@@ -376,6 +398,8 @@ mem0ai==2.2.1
     # via
     #   -c requirements.txt
     #   jarvis-ai-os (pyproject.toml)
+meteorjson==3.13.0 ; platform_machine in 'x86_64 AMD64 aarch64 arm64 ARM64 i686 x86' and platform_python_implementation == 'CPython'
+    # via opik
 more-itertools==11.2.1
     # via
     #   -c requirements.txt
@@ -388,16 +412,23 @@ multidict==7.2.1
     #   jarvis-ai-os (pyproject.toml)
     #   aiohttp
     #   yarl
+mypy-boto3-bedrock-runtime==1.44.8
+    # via boto3-stubs
+neo4j==6.4.1
+    # via graphiti-core
 numpy==2.5.4
     # via
     #   -c requirements.txt
     #   jarvis-ai-os (pyproject.toml)
+    #   graphiti-core
     #   qdrant-client
 openai==3.50.0
     # via
     #   -c requirements.txt
     #   jarvis-ai-os (pyproject.toml)
+    #   graphiti-core
     #   mem0ai
+    #   opik
 openapi-pydantic==0.6.0
     # via
     #   -c requirements.txt
@@ -482,8 +513,12 @@ opentelemetry-util-http==0.66b2
     #   -c requirements.txt
     #   opentelemetry-instrumentation-asgi
     #   opentelemetry-instrumentation-fastapi
-orjson==3.13.0
+opik==2.5.7
     # via jarvis-ai-os (pyproject.toml)
+orjson==3.13.0
+    # via
+    #   -c requirements.txt
+    #   jarvis-ai-os (pyproject.toml)
 packaging==26.3
     # via
     #   -c requirements.txt
@@ -522,6 +557,7 @@ portalocker==4.4.2
 posthog==7.91.0
     # via
     #   -c requirements.txt
+    #   graphiti-core
     #   mem0ai
 prometheus-client==0.26.0
     # via
@@ -569,7 +605,9 @@ pyasn1-modules==0.4.2
     #   -c requirements.txt
     #   google-auth
 pybreaker==1.4.1
-    # via jarvis-ai-os (pyproject.toml)
+    # via
+    #   -c requirements.txt
+    #   jarvis-ai-os (pyproject.toml)
 pycasbin==2.8.0
     # via
     #   -c requirements.txt
@@ -590,11 +628,13 @@ pydantic==2.14.3
     #   fastapi
     #   fastmcp-slim
     #   google-genai
+    #   graphiti-core
     #   mcp
     #   mcp-types
     #   mem0ai
     #   openai
     #   openapi-pydantic
+    #   opik
     #   pydantic-settings
     #   qdrant-client
 pydantic-core==2.50.4
@@ -611,6 +651,7 @@ pydantic-settings==2.16.2
     #   -c requirements.txt
     #   jarvis-ai-os (pyproject.toml)
     #   fastmcp-slim
+    #   opik
 pygments==2.21.0
     # via
     #   -c requirements.txt
@@ -671,6 +712,7 @@ pytest==9.2.0
     # via
     #   -c requirements.txt
     #   jarvis-ai-os (pyproject.toml)
+    #   opik
     #   pytest-asyncio
 pytest-asyncio==1.5.0
     # via
@@ -690,6 +732,7 @@ python-dotenv==1.2.4
     #   -c requirements.txt
     #   jarvis-ai-os (pyproject.toml)
     #   fastmcp-slim
+    #   graphiti-core
     #   pydantic-settings
 python-multipart==0.0.33
     # via
@@ -705,6 +748,7 @@ pytz==2026.6
     # via
     #   -c requirements.txt
     #   mem0ai
+    #   neo4j
 pywebpush==2.5.0
     # via
     #   -c requirements.txt
@@ -742,6 +786,8 @@ qtpy==2.4.3 ; sys_platform == 'openbsd6'
     # via
     #   -c requirements.txt
     #   pywebview
+rapidfuzz==3.14.7
+    # via opik
 redis==8.1.0
     # via
     #   -c requirements.txt
@@ -756,6 +802,8 @@ regex==2026.11.9
     # via
     #   -c requirements.txt
     #   jarvis-ai-os (pyproject.toml)
+relate-db==1.0.1
+    # via graphiti-core
 requests==2.34.2
     # via
     #   -c requirements.txt
@@ -782,6 +830,7 @@ rich==15.0.0
     #   jarvis-ai-os (pyproject.toml)
     #   cyclopts
     #   fastmcp-slim
+    #   opik
     #   rich-rst
 rich-rst==2.2.0
     # via
@@ -800,6 +849,8 @@ segno==1.6.6
     # via
     #   -c requirements.txt
     #   jarvis-ai-os (pyproject.toml)
+sentry-sdk==3.1.0
+    # via opik
 sherpa-onnx==2.0.1
     # via
     #   -c requirements.txt
@@ -856,11 +907,23 @@ tenacity==9.1.4
     #   -c requirements.txt
     #   jarvis-ai-os (pyproject.toml)
     #   google-genai
+    #   graphiti-core
+    #   opik
+tqdm==4.70.1
+    # via opik
+tree-sitter==0.27.0 ; platform_machine != 'aarch64' or sys_platform != 'linux'
+    # via opik
+tree-sitter-javascript==0.25.0 ; platform_machine != 'aarch64' or sys_platform != 'linux'
+    # via opik
+tree-sitter-typescript==0.23.2 ; platform_machine != 'aarch64' or sys_platform != 'linux'
+    # via opik
 truststore==0.10.5 ; sys_platform != 'emscripten'
     # via
     #   -c requirements.txt
     #   httpcore2
     #   httpx2
+types-s3transfer==0.19.3
+    # via boto3-stubs
 typing-extensions==4.16.0
     # via
     #   -c requirements.txt
@@ -904,6 +967,8 @@ typing-inspection==0.4.5
     #   mcp
     #   pydantic
     #   pydantic-settings
+tzdata==2026.6 ; sys_platform == 'win32'
+    # via tzlocal
 tzlocal==5.4.5
     # via
     #   -c requirements.txt
@@ -921,6 +986,9 @@ urllib3==2.8.0
     #   -c requirements.txt
     #   qdrant-client
     #   requests
+    #   sentry-sdk
+uuid6==2025.0.1
+    # via opik
 uvicorn==0.54.0
     # via
     #   -c requirements.txt
@@ -931,6 +999,7 @@ watchfiles==1.3.0
     # via
     #   -c requirements.txt
     #   fastmcp-slim
+    #   opik
 wcmatch==13.0.1
     # via
     #   -c requirements.txt

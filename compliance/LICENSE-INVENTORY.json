@@ -1,5 +1,5 @@
 {
-  "count": 185,
+  "count": 205,
   "items": [
     {
       "license": "Apache-2.0",
@@ -119,6 +119,20 @@
       "registered": true,
       "risk": "low",
       "version": "0.23.1"
+    },
+    {
+      "license": "MIT",
+      "name": "boto3-stubs",
+      "registered": true,
+      "risk": "low",
+      "version": "1.44.23"
+    },
+    {
+      "license": "MIT",
+      "name": "botocore-stubs",
+      "registered": true,
+      "risk": "low",
+      "version": "1.43.126"
     },
     {
       "license": "MIT License",
@@ -303,6 +317,13 @@
       "version": "1.76.0"
     },
     {
+      "license": "Apache-2.0",
+      "name": "graphiti-core",
+      "registered": true,
+      "risk": "low",
+      "version": "1.0.1"
+    },
+    {
       "license": "MIT AND PSF-2.0",
       "name": "greenlet",
       "registered": true,
@@ -450,6 +471,13 @@
       "version": "0.9.0"
     },
     {
+      "license": "BSD License",
+      "name": "jinja2",
+      "registered": true,
+      "risk": "low",
+      "version": "3.1.6"
+    },
+    {
       "license": "MIT",
       "name": "jiter",
       "registered": true,
@@ -527,6 +555,13 @@
       "version": "4.3.0"
     },
     {
+      "license": "BSD-3-Clause",
+      "name": "markupsafe",
+      "registered": true,
+      "risk": "low",
+      "version": "3.0.4"
+    },
+    {
       "license": "MIT",
       "name": "mcp",
       "registered": true,
@@ -555,6 +590,13 @@
       "version": "2.2.1"
     },
     {
+      "license": "MPL-2.0 AND (Apache-2.0 OR MIT)",
+      "name": "meteorjson",
+      "registered": true,
+      "risk": "low",
+      "version": "3.13.0"
+    },
+    {
       "license": "MIT",
       "name": "more-itertools",
       "registered": true,
@@ -567,6 +609,20 @@
       "registered": true,
       "risk": "low",
       "version": "7.2.1"
+    },
+    {
+      "license": "MIT",
+      "name": "mypy-boto3-bedrock-runtime",
+      "registered": true,
+      "risk": "low",
+      "version": "1.44.8"
+    },
+    {
+      "license": "Apache-2.0",
+      "name": "neo4j",
+      "registered": true,
+      "risk": "low",
+      "version": "6.4.1"
     },
     {
       "license": "BSD License",
@@ -688,6 +744,13 @@
       "version": "0.66b2"
     },
     {
+      "license": "Apache-2.0",
+      "name": "opik",
+      "registered": true,
+      "risk": "low",
+      "version": "2.5.7"
+    },
+    {
       "license": "MPL-2.0 AND (Apache-2.0 OR MIT)",
       "name": "orjson",
       "registered": true,
@@ -707,6 +770,13 @@
       "registered": true,
       "risk": "low",
       "version": "0.6.0"
+    },
+    {
+      "license": "Apache-2.0",
+      "name": "phonenumberslite",
+      "registered": true,
+      "risk": "low",
+      "version": "9.0.45"
     },
     {
       "license": "MIT-CMU",
@@ -1053,6 +1123,13 @@
     },
     {
       "license": "MIT",
+      "name": "rapidfuzz",
+      "registered": true,
+      "risk": "low",
+      "version": "3.14.7"
+    },
+    {
+      "license": "MIT",
       "name": "redis",
       "registered": true,
       "risk": "review",
@@ -1071,6 +1148,13 @@
       "registered": true,
       "risk": "low",
       "version": "2026.11.9"
+    },
+    {
+      "license": "Apache-2.0",
+      "name": "relate-db",
+      "registered": true,
+      "risk": "low",
+      "version": "1.0.1"
     },
     {
       "license": "Apache Software License",
@@ -1127,6 +1211,13 @@
       "registered": true,
       "risk": "low",
       "version": "1.6.6"
+    },
+    {
+      "license": "MIT",
+      "name": "sentry-sdk",
+      "registered": true,
+      "risk": "low",
+      "version": "3.1.0"
     },
     {
       "license": "Apache-2.0",
@@ -1206,11 +1297,46 @@
       "version": "9.1.4"
     },
     {
+      "license": "MPL-2.0 AND MIT",
+      "name": "tqdm",
+      "registered": true,
+      "risk": "low",
+      "version": "4.70.1"
+    },
+    {
+      "license": "MIT",
+      "name": "tree-sitter",
+      "registered": true,
+      "risk": "low",
+      "version": "0.27.0"
+    },
+    {
+      "license": "MIT",
+      "name": "tree-sitter-javascript",
+      "registered": true,
+      "risk": "low",
+      "version": "0.25.0"
+    },
+    {
+      "license": "MIT",
+      "name": "tree-sitter-typescript",
+      "registered": true,
+      "risk": "low",
+      "version": "0.23.2"
+    },
+    {
       "license": "MIT",
       "name": "truststore",
       "registered": true,
       "risk": "low",
       "version": "0.10.5"
+    },
+    {
+      "license": "MIT",
+      "name": "types-s3transfer",
+      "registered": true,
+      "risk": "low",
+      "version": "0.19.3"
     },
     {
       "license": "PSF-2.0",
@@ -1225,6 +1351,13 @@
       "registered": true,
       "risk": "low",
       "version": "0.4.5"
+    },
+    {
+      "license": "Apache-2.0",
+      "name": "tzdata",
+      "registered": true,
+      "risk": "low",
+      "version": "2026.6"
     },
     {
       "license": "MIT",
@@ -1253,6 +1386,13 @@
       "registered": true,
       "risk": "low",
       "version": "2.8.0"
+    },
+    {
+      "license": "MIT",
+      "name": "uuid6",
+      "registered": true,
+      "risk": "low",
+      "version": "2025.0.1"
     },
     {
       "license": "BSD-3-Clause",
