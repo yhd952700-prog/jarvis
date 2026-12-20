@@ -3,7 +3,7 @@
 > 由 `scripts/license_inventory.py` 生成，禁止手改。主锁源
 > `requirements.txt`，许可证登记 `oss-registry.yaml`，与 E26 SBOM
 > `docs/compliance/sbom-cyclonedx.json` 对齐；`--check` 查漂移。
-> 共 177 项，未登记 11 项（标 UNREGISTERED，不编造许可证）。
+> 共 178 项，未登记 11 项（标 UNREGISTERED，不编造许可证）。
 
 | 包 | 版本 | 许可证 | 风险 |
 |---|---|---|---|
@@ -119,6 +119,7 @@
 | pyasn1-modules | 0.4.2 | BSD License | low |
 | pycasbin | 2.8.0 | Apache-2.0 | low |
 | pycparser | 3.12 | BSD-3-Clause | low |
+| pycrdt | 0.14.13 | MIT | low |
 | pydantic | 2.14.3 | MIT | low |
 | pydantic-core | 2.50.4 | MIT | low |
 | pydantic-monty-client | 1.6.0 | MIT License | low |
