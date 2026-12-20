@@ -617,65 +617,25 @@ class CostTracker:
         self,
         period: AggregationPeriod = AggregationPeriod.MONTHLY,
     ) -> CostForecast:
-        """Forecast future costs based on historical data.
+        """Forecast next period via the single forecast authority.
 
-        Uses a simple moving-average approach with trend detection.
-        For production use, replace with a proper time-series model.
-
-        Args:
-            period: Period to forecast for.
-
-        Returns:
-            A ``CostForecast`` with the projection.
+        Delegates to ``src.common.forecast.forecast_series`` (numpy
+        least squares); the hand-written half-average trend and
+        fixed +/-10% projection were deleted (V5-V10 advance B).
+        Aggregated keys are time-ordered before forecasting.
         """
+        from src.common.forecast import forecast_series
+
         aggregated = self.aggregate(period)
-        values = list(aggregated.values())
-
-        if not values:
-            return CostForecast(
-                period=period,
-                projected_cost=0.0,
-                historical_avg=0.0,
-                trend="stable",
-                confidence=0.0,
-                basis_points=0,
-            )
-
-        avg = sum(values) / len(values)
-
-        # Detect trend by comparing first half to second half
-        if len(values) >= 2:
-            mid = len(values) // 2
-            first_half_avg = sum(values[:mid]) / mid
-            second_half_avg = sum(values[mid:]) / (len(values) - mid)
-
-            if second_half_avg > first_half_avg * 1.1:
-                trend = "increasing"
-            elif second_half_avg < first_half_avg * 0.9:
-                trend = "decreasing"
-            else:
-                trend = "stable"
-        else:
-            trend = "stable"
-
-        # Project next period
-        if trend == "increasing":
-            projected = avg * 1.1
-        elif trend == "decreasing":
-            projected = avg * 0.9
-        else:
-            projected = avg
-
-        # Confidence based on number of data points
-        confidence = min(len(values) / 10.0, 1.0)
-
+        values = [aggregated[k] for k in sorted(aggregated)]
+        result = forecast_series(values, steps=1)
         return CostForecast(
             period=period,
-            projected_cost=round(projected, 2),
-            historical_avg=round(avg, 2),
-            trend=trend,
-            confidence=round(confidence, 2),
-            basis_points=len(values),
+            projected_cost=round(result.projected[0], 2),
+            historical_avg=round(result.historical_avg, 2),
+            trend=result.trend,
+            confidence=round(result.confidence, 2),
+            basis_points=result.basis_points,
         )
 
     # ------------------------------------------------------------------
