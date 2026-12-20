@@ -12,9 +12,10 @@
 背景含渐变/图片时无法精确求解，这类样本单独归类为「近似」，只报告不判违规，
 避免用估算值误伤。
 
-审计双面：根入口 ui2 工作台（默认入口，用户实际界面）+ /console/ 旧
-console 全部 registry 页（零账号直达，local-session 回环会话；连模型向导
-点「先跳过」）。任一表面未真正渲染/页面未真正切换即覆盖失效、退出 1，
+审计双面：根入口 ui2 工作台（默认入口，用户实际界面，必查主面）+
+/console/ 旧 console 全部 registry 页（零账号直达，local-session 回环
+会话；连模型向导点「先跳过」；旧包在位才查，退役删除落定后只标注
+跳过）。任一被查表面未真正渲染/页面未真正切换即覆盖失效、退出 1，
 绝不按未登录/错表面继续跑出假覆盖（2026-12-18 CI 教训）。
 
 用法（需要有一个可访问的已发布实例）：
@@ -69,6 +70,30 @@ MODES: list[tuple[str, int, int, int, bool]] = [
 
 seq = 0
 EVENTS: list[dict] = []
+
+
+def legacy_console_present(
+    root: Path = ROOT, env: dict | None = None
+) -> bool:
+    """旧 console 是否在位（console 退役步1/8 删除落定后为否）。
+
+    在位信号任一成立即照查旧包表面（残缺/未就绪仍 FAIL，不弱化）：
+    仓库 console/ 或 CI 构建产物 console-next/ 有文件、
+    JARVIS_CONSOLE_DIST 指向有文件的目录、或操作者显式给了
+    JARVIS_AUDIT_CONSOLE_BASE（审远端旧包）。全缺席才标注跳过，
+    ui2 必查主面不受影响。
+    """
+    environ = os.environ if env is None else env
+    if "JARVIS_AUDIT_CONSOLE_BASE" in environ:
+        return True
+    candidates = [root / "console", root / "console-next"]
+    dist = environ.get("JARVIS_CONSOLE_DIST")
+    if dist:
+        candidates.append(Path(dist))
+    return any(
+        candidate.is_dir() and any(p.is_file() for p in candidate.rglob("*"))
+        for candidate in candidates
+    )
 
 
 # --------------------------------------------------------------------------- #
@@ -373,7 +398,8 @@ async def boot_console(ws) -> tuple[bool, str]:
 
 
 async def run() -> int:
-    keys = page_keys()
+    legacy = legacy_console_present()
+    keys = page_keys() if legacy else []
     browser = find_chromium()
     if not browser:
         print("找不到 Chromium/Chrome。设 JARVIS_AUDIT_BROWSER 或安装 playwright chromium。", file=sys.stderr)
@@ -385,8 +411,11 @@ async def run() -> int:
     shutil.rmtree(PROFILE, ignore_errors=True)
     PROFILE.mkdir(parents=True, exist_ok=True)
 
-    print(f"审计目标 {BASE}（ui2 根入口 + 旧 console {CONSOLE_BASE}）")
-    print(f"页面清单（自 registry.ts 解析，{len(keys)} 页）：{' '.join(keys)}")
+    print(f"审计目标 {BASE}（ui2 根入口必查 + 旧 console {CONSOLE_BASE}）")
+    if legacy:
+        print(f"页面清单（自 registry.ts 解析，{len(keys)} 页）：{' '.join(keys)}")
+    else:
+        print("旧 console 不在位（退役删除已落定）：表面二标注跳过，只审 ui2")
     print(f"形态：{'、'.join(m[0] for m in MODES)}")
 
     chrome_args = [
@@ -459,6 +488,11 @@ async def run() -> int:
                     await audit_one(mode, "ui2")
 
                 # 表面二：旧 console 32 页（/console/，零账号直达）。
+                # 旧包缺席（退役删除落定）只标注跳过；在位照查，
+                # 未就绪仍覆盖失效 FAIL，不因 ui2 齐全放行。
+                if not legacy:
+                    print(f"  [SKIP] {mode}/console     旧 console 不在位，跳过")
+                    continue
                 ok, detail = await boot_console(ws)
                 if not ok:
                     runtime.append((mode, "console", f"覆盖失效：旧 console 未就绪（{detail}）"))
