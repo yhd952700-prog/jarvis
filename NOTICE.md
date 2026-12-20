@@ -138,3 +138,11 @@ i18next (MIT License, Copyright (c) 2024 i18next): `frontend/src/workbench/i18n.
 uses i18next 23.16.8 (npm, dependencies) as the sole i18n core for the
 workbench zh-CN/en interface language; English resources live in
 `frontend/src/workbench/locales/en.json`.
+
+Graphiti (Apache License 2.0, Copyright Zep Software, Inc.) and
+relate-db (Apache License 2.0): `graphiti-core[relate]==1.0.1` is a
+declared runtime dependency providing the embedded temporal knowledge
+graph backend under the memory kernel (`src/kernels/memory/graph.py`,
+lazy import, telemetry disabled). The relate embedded driver runs
+in-process; no Neo4j/FalkorDB server is bundled or contacted. Full
+license text: https://www.apache.org/licenses/LICENSE-2.0
