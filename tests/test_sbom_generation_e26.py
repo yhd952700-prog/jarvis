@@ -101,9 +101,9 @@ def test_fresh_generation_matches_committed(tmp_path):
 def test_parse_requirements_counts():
     gen = _load_script()
     req = gen.parse_requirements(ROOT / "requirements.txt")
-    # 192（第二十二批 C 实测：requirements 含 a2a-sdk/phonenumberslite
+    # 201（第二十二批合并树实测：integration 推进后 requirements 201 件；C 片基线：requirements 含 a2a-sdk/phonenumberslite
     # 等 7 件新钉版，uv.lock/SBOM 同批重生对齐；旧断言 177 已漂移）
-    assert len(req) == 192
+    assert len(req) == 201
     assert req["a2a-sdk"] == "1.4.0"
     assert req["phonenumberslite"] == "9.0.45"
     assert "taskiq" not in req
