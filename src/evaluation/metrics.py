@@ -20,6 +20,7 @@ from enum import Enum
 from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
 
 from src.common.percentile import percentile as _percentile_value
+from src.common.windowing import sliding_windows
 
 
 class MetricCategory(str, Enum):
@@ -90,11 +91,9 @@ def _ngrams(tokens: List[str], n: int) -> Counter:
     Returns:
         Counter of n-grams
     """
-    ngrams = Counter()
-    for i in range(len(tokens) - n + 1):
-        ngram = tuple(tokens[i: i + n])
-        ngrams[ngram] += 1
-    return ngrams
+    # 滑动窗口唯一权威 src.common.windowing（more-itertools
+    # windowed）；非法 n fail-closed，不再造空/混形元组计数。
+    return Counter(sliding_windows(tokens, n))
 
 
 def bleu_score(

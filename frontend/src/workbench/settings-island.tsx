@@ -59,6 +59,7 @@ export interface SettingsSnapshot {
     logsDays: number; logsCapMiB: number;
     logsDaysLocked: boolean; logsCapLocked: boolean;
     about: string; version: string; update: string;
+    updateState: string; updateTag: string;
     backup: string; backups: { id: string; label: string }[];
     devices: string; revokes: { id: string; name: string }[];
     audit: string; auditState: string; auditTag: string;
@@ -254,7 +255,8 @@ function OpsRows({ snap, bridge }: { snap: SettingsSnapshot; bridge: SettingsBri
       </Line>
       {o.desktopDetail && <Line t="会话状态" d={o.desktopDetail} />}
       <Line t="关于" d={o.about}>{btn("copyver", "复制版本")}</Line>
-      <Line t="更新" d={o.update}>
+      <Line t="更新" d={o.update} state={o.updateState}>
+        <Tag t={o.updateTag} />
         {btn("check", o.busy === "check" ? "检查中…" : "检查更新", "", o.busy === "check")}
       </Line>
       <Line t="学习进化" d={o.learning} state={o.learningState}>
