@@ -641,6 +641,15 @@ def _scheduler_readiness(
                 "user_message": "排程器运行正常，提醒与定时任务会按时触发。",
             }
         )
+        # 定时触发实况（APScheduler 单出口，只唤醒不存任务真相）：
+        # 读托管排程器的 timing_status，取不到不编数据、不降级。
+        scheduler = getattr(host, "scheduler", None)
+        timing = getattr(scheduler, "timing_status", None)
+        if callable(timing):
+            try:
+                check["timing_trigger"] = timing()
+            except Exception:  # noqa: BLE001 - 健康面只读，失败不掩盖存活
+                pass
         return check, ""
 
     if host is not None:

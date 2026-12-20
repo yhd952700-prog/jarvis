@@ -48,6 +48,10 @@ anyio==4.16.0
     #   sse-starlette
     #   starlette
     #   watchfiles
+apscheduler==3.11.3
+    # via
+    #   -c requirements.txt
+    #   jarvis-ai-os (pyproject.toml)
 asgiref==3.13.0
     # via
     #   -c requirements.txt
@@ -894,6 +898,10 @@ typing-inspection==0.4.5
     #   mcp
     #   pydantic
     #   pydantic-settings
+tzlocal==5.4.5
+    # via
+    #   -c requirements.txt
+    #   apscheduler
 uiautomation==2.0.29 ; sys_platform == 'win32'
     # via
     #   -c requirements.txt

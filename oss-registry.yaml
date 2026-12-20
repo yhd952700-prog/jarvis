@@ -1926,6 +1926,22 @@ components:
     risk: low
     action: "cron 表达式校验/匹配/到点唯一权威（2026-11 完善第二轮 D-R4 引入算到点；2026-12-19 全球扩展第十九批分片 B 扩面：删 src/tasks/routines.py 手写字段解析器/名称表/matches 逻辑——双权威探针实测手写面接受 /5、+5、1_0、Unicode 数字等 croniter 拒绝式，例程可创建但 next_after 恒 422 成死例程；校验/匹配全归 croniter，只留恰好 5 段+字段字符集+月/周三字母名形状门，L/#/?/W 扩展与 @daily/6 段不进产品契约，非法 fail-closed RoutineError 422 bad_cron，回绕范围 fri-sun 随唯一权威接受且 matches/next_after 恒一致）；src/tasks/routines.py 与 src/workers/scheduler.py 函数级硬导入，pyproject 已直接声明 croniter>=7.0.0，锁 7.0.0，MIT，锁/SBOM 无需动。"
 
+
+  - name: apscheduler
+    import_name: apscheduler
+    license: MIT
+    category: scheduling
+    used: "yes"
+    risk: low
+    action: "纯定时唤醒唯一权威（2026-12-19 触发候选分片 B，Hughes 令等触发成熟代码装入：src/tasks/timing_trigger.py 单出口 AsyncIOScheduler+IntervalTrigger 唤醒 LocalScheduler tick，删手写 while+wait_for 定时循环；内存 jobstore 只登记一个 tick job、不存任务真相，local_jobs SQLite 单一账本与宿主租约防双跑不变；cron 表达式校验/匹配/到点仍归 croniter，APScheduler cron 型 trigger 不进产品不双跑；tick 抛错 fail-closed 上抛停领，非法间隔构造期拒绝；健康面 /v1/scheduler/stats 与 ready scheduler 检查项带 timing_trigger 实况）；pyproject 直接声明 apscheduler>=3.11.3,<4，uv.lock 再生锁 3.11.3（dist-info License MIT 实测），requirements/SBOM/许可证清单同步。"
+
+  - name: tzlocal
+    import_name: tzlocal
+    license: MIT
+    category: scheduling
+    used: "no"
+    risk: low
+    action: "APScheduler 3.11.3 的传递依赖（本地时区探测；本产品触发器显式 timezone=UTC，不直接 import）；锁 5.4.5，dist-info License-Expression MIT 实测，requirements/SBOM/许可证清单同步。"
   - name: python-dateutil
     import_name: dateutil
     license: BSD-3-Clause

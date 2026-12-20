@@ -175,6 +175,14 @@ dependencies = [
     # croniter，只留 5 段形状门；croniter 为 MIT，其依赖 python-dateutil
     # 为 BSD-3-Clause，均为宽松许可证，声明已在位无需锁再生。
     "croniter>=7.0.0",
+    # APScheduler：纯定时唤醒唯一权威（2026-12-19 触发候选分片 B，
+    # Hughes 令等触发成熟代码装入；src/tasks/timing_trigger.py 单出口
+    # AsyncIOScheduler+IntervalTrigger 唤醒 LocalScheduler tick，删手写
+    # 定时循环；内存 jobstore 只登记一个 tick job、不存任务真相，
+    # local_jobs SQLite 单一账本不变；cron 计算仍 croniter，APScheduler
+    # cron 型 trigger 不进产品不双跑。MIT，锁 3.11.3，其依赖 tzlocal
+    # 同为 MIT；<4 防 4.x 重写版未经审查自动进入）。
+    "apscheduler>=3.11.3,<4",
     # yarl：authority URL 校验解析唯一权威（2026-12-19 全球扩展第二十批
     # 分片 A 真替换 security/oauth/webpush/upgrade 四处 urlparse 手写
     # 校验，单出口 src/common/url_parse.py fail-closed；Apache-2.0，
