@@ -201,6 +201,10 @@ Var JarvisTargetDir
   !insertmacro JarvisCheckRegistered HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\{8F2B9C1E-4C0D-4A57-9D2E-6B1C3A5E7F90}_is1" "InstallLocation"
   !insertmacro JarvisCheckRegistered HKLM "Software\LIUHAO GLOBAL\Jarvis" "InstallDir"
   !insertmacro JarvisCheckRegistered HKCU "Software\LIUHAO GLOBAL\Jarvis" "InstallDir"
+  ; 本面 HKLM Uninstall\Jarvis 登记同查（第四十三批 C）：LIUHAO
+  ; 登记已失而卸载键仍指向另一份现存副本时，第二份安装会覆盖其
+  ; 卸载入口致孤儿。
+  !insertmacro JarvisCheckRegistered HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis" "InstallLocation"
 !macroend
 
 ; .onInit 沿用登记位置：登记目录三件齐全才沿用（防盲目沿用错装进

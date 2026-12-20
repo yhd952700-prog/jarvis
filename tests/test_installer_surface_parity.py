@@ -1023,3 +1023,36 @@ def test_nsi_iss_uninstall_keys_empty_location_uninstall_string() -> None:
     assert segment.count("$INSTDIR\\unins000.exe") >= 2
     assert segment.count("DeleteRegKey HKCU") == 2
     assert segment.count("DeleteRegKey HKLM") == 2
+
+
+def test_second_copy_guard_covers_nsi_uninstall_key_all_faces() -> None:
+    """Forty-third C: the second-copy guard on all three faces
+    (NSI JarvisRejectSecondCopy, ISS ConflictingInstallDir, PS1
+    Get-RegisteredInstallDirs) checked the ISS _is1
+    InstallLocation (HKCU/HKLM) and LIUHAO InstallDir (HKLM/HKCU)
+    but never the NSIS face's own HKLM Uninstall\\Jarvis
+    InstallLocation. With the LIUHAO registration gone (partial
+    uninstall / manual cleanup) and Uninstall\\Jarvis still
+    pointing at an existing other copy, a second install was
+    allowed and overwrote that copy's uninstall entry, orphaning
+    it. All three guards must include that registration."""
+    nsi_guard = NSI.split("!macro JarvisRejectSecondCopy", 1)[1].split(
+        "!macroend", 1)[0]
+    assert (
+        'JarvisCheckRegistered HKLM "Software\\Microsoft\\Windows'
+        '\\CurrentVersion\\Uninstall\\Jarvis" "InstallLocation"'
+        in nsi_guard)
+    iss_guard = ISS.split(
+        "function ConflictingInstallDir", 1)[1].split(
+        "{ 降级守卫", 1)[0]
+    assert (
+        "'Software\\Microsoft\\Windows\\CurrentVersion"
+        "\\Uninstall\\Jarvis',\n         'InstallLocation'"
+        in iss_guard)
+    ps1_guard = PS1.split(
+        "function Get-RegisteredInstallDirs", 1)[1].split(
+        "function Get-RegisteredDataDir", 1)[0]
+    assert (
+        '@("HKLM:\\Software\\Microsoft\\Windows\\CurrentVersion'
+        '\\Uninstall\\Jarvis", "InstallLocation")'
+        in ps1_guard)

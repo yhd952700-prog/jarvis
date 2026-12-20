@@ -221,7 +221,11 @@ function Get-RegisteredInstallDirs {
     @("HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\{8F2B9C1E-4C0D-4A57-9D2E-6B1C3A5E7F90}_is1", "InstallLocation"),
     @("HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\{8F2B9C1E-4C0D-4A57-9D2E-6B1C3A5E7F90}_is1", "InstallLocation"),
     @("HKLM:\Software\LIUHAO GLOBAL\Jarvis", "InstallDir"),
-    @("HKCU:\Software\LIUHAO GLOBAL\Jarvis", "InstallDir")
+    @("HKCU:\Software\LIUHAO GLOBAL\Jarvis", "InstallDir"),
+    # NSIS 面 HKLM Uninstall\Jarvis 登记同查（第四十三批 C）：
+    # LIUHAO 登记已失而卸载键仍指向另一份现存副本时，第二份
+    # 安装会覆盖其卸载入口致孤儿。
+    @("HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis", "InstallLocation")
   )
   foreach ($source in $sources) {
     $value = (Get-ItemProperty -Path $source[0] -Name $source[1] -ErrorAction SilentlyContinue).($source[1])

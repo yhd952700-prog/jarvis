@@ -642,3 +642,25 @@ SOFTWARE.
   unavailable fails closed (keep, reason=core_unavailable, no
   fabricated archive or delete verdict).
 - LICENSE.txt unchanged verbatim copy.
+
+## Dual-engine forty-third batch A: retention planning core (2026-12-20)
+- sidecar/src/retention-planning.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE). IPC retention.planning with
+  Space envelope guard (global_legacy bucket, payload
+  space_id/retention_planning_space_id cross-space claim refused);
+  JARVIS retention-planning rules preserved verbatim (1272-case
+  differential parity vs deleted Python, 0 mismatches).
+- src/kernels/retention/config.py + capacity.py: Python judgement
+  deleted, now adapters over src/dual_engine/retention_planning.py;
+  environment read, record registry, CapacityReport state and
+  warning accumulation stay Python; only operator config spec
+  string, record count, average record bytes, storage limit,
+  headroom ratio and warn ratio cross IPC, never a record id, hold
+  id, timestamp, path or record content; core unavailable fails
+  closed (parse NO_DELETE safe default, estimate raises,
+  check_thresholds warns core_unavailable, no fabricated delete
+  horizon or capacity number).
+- LICENSE.txt unchanged verbatim copy.

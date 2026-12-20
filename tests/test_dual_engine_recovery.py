@@ -4635,3 +4635,98 @@ def test_facade_call_delivery_cancel_event(monkeypatch):
     lifecycle = next(iter(computer._LIFECYCLE_METHODS))
     with pytest.raises(SidecarCancelled):
         client.call(lifecycle, {}, cancel_event=cancel)
+
+
+def test_supervisor_health_handshake_delivery_cancel_event(monkeypatch):
+    """Regression (43B): health()/handshake() thread cancel into
+    the bounded call (36B), but a cancel landing during the
+    _run_bounded return segment was never re-checked before
+    delivery -- the cancelled caller was still handed a healthy
+    verdict. The delivery fence must raise SidecarCancelled on
+    both control-plane surfaces."""
+    import threading
+
+    from src.dual_engine.client import SidecarCancelled
+    from src.dual_engine.supervisor import _Child
+
+    cancel = threading.Event()
+    sup = SidecarSupervisor(SidecarConfig(request_timeout_s=2.0))
+
+    class StubProc:
+        pid = 999997
+
+        def poll(self):
+            return None
+
+    child = _Child(proc=StubProc(), token="<redacted>")  # type: ignore[arg-type]
+    sup._child = child
+
+    def bounded_then_cancel(*args, **kwargs):
+        cancel.set()  # cancel lands as the bounded call returns
+        return {"ok": True}
+
+    monkeypatch.setattr(sup, "_run_bounded", bounded_then_cancel)
+    with pytest.raises(SidecarCancelled):
+        sup.health(cancel_event=cancel)
+    cancel.clear()
+    with pytest.raises(SidecarCancelled):
+        sup.handshake(cancel_event=cancel)
+
+
+def test_supervisor_restart_final_delivery_fences(monkeypatch):
+    """Regression (43B): restart() fences estop then cancel after
+    health (38B), but the superseded check segment after those
+    fences was never re-fenced -- a cancel (or an emergency-stop
+    latch, whose stop queues behind the lifecycle lock) landing
+    during that segment was still reported a successful restart.
+    A final fence after the superseded check must abandon as
+    cancelled / latch-stop and fail closed."""
+    import threading
+
+    from src.dual_engine.client import SidecarCancelled, SidecarError
+    from src.dual_engine.supervisor import _Child
+
+    cancel = threading.Event()
+    sup = SidecarSupervisor(SidecarConfig(request_timeout_s=2.0))
+    monkeypatch.setattr(sup, "_global_estop_active", lambda: False)
+    monkeypatch.setattr(sup, "_stop_locked", lambda **kw: None)
+    monkeypatch.setattr(
+        sup, "health", lambda *, cancel_event=None: {"ok": True})
+
+    class CancelProc:
+        pid = 999996
+
+        def poll(self):
+            cancel.set()  # cancel lands in the superseded segment
+            return None
+
+    def start_cancel_child():
+        sup._child = _Child(proc=CancelProc(), token="<redacted>")  # type: ignore[arg-type]
+        sup._state = SupervisorState.RUNNING
+
+    monkeypatch.setattr(sup, "_start_locked", start_cancel_child)
+    with pytest.raises(SidecarCancelled):
+        sup.restart(cancel_event=cancel)
+
+    cancel.clear()
+    stops = []
+    monkeypatch.setattr(
+        sup, "emergency_stop", lambda: stops.append(True))
+
+    class EstopProc:
+        pid = 999995
+
+        def poll(self):
+            # Estop latch lands in the superseded segment; the
+            # stop itself queues behind the lifecycle lock.
+            sup._emergency_stopped = True
+            return None
+
+    def start_estop_child():
+        sup._child = _Child(proc=EstopProc(), token="<redacted>")  # type: ignore[arg-type]
+        sup._state = SupervisorState.RUNNING
+
+    monkeypatch.setattr(sup, "_start_locked", start_estop_child)
+    with pytest.raises(SidecarError):
+        sup.restart(cancel_event=cancel)
+    assert stops == [True]

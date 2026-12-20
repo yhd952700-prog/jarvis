@@ -473,6 +473,21 @@
       "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
     },
     {
+      "delete_old": "src/kernels/retention/config.py + capacity.py Python judgement deleted (JARVIS_RETENTION_POLICY spec parse, capacity estimate/headroom, threshold warnings); modules are now adapters over src/dual_engine/retention_planning.py (environment read, record registry, CapacityReport state and warning accumulation stay Python single truth; only operator config spec string, record count, average record bytes, storage limit, headroom ratio and warn ratio cross IPC, never a record id, hold id, timestamp, path or record content), sidecar unavailable fails closed (parse NO_DELETE safe default, estimate raises, check_thresholds warns core_unavailable), never a fabricated delete horizon or capacity number",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-retention-planning",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares MIT, covered by repository root LICENSE (MIT); no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form after packages/shared/src/validators/*; JARVIS retention-planning rules moved verbatim (1272-case differential parity vs deleted Python, 0 mismatches).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/retention-planning.ts (IPC retention.planning; Python adapter src/dual_engine/retention_planning.py + src/kernels/retention/config.py + src/kernels/retention/capacity.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-retention-planning",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
       "license": "Proprietary",
       "name": "jarvis-go-engine",
       "note": "JARVIS 自有 Go 引擎（go-engine/，仅 Go 标准库 BSD-3 静态链入），file.sha256 唯一权威、无状态判定侧车；随包路径 go-engine/bin/jarvis-go-engine.exe，CI 按 go-engine/go.mod 编译 win-amd64，stage PE 形态门 + 组装精确集 + Windows engine.hello 冒烟。",

@@ -1499,6 +1499,17 @@ begin
     Dir := '';
     if RegQueryStringValue(HKCU, 'Software\LIUHAO GLOBAL\Jarvis',
          'InstallDir', Dir) and IsConflictingDir(Dir, Target) then
+    begin
+      Result := Dir;
+      Exit;
+    end;
+    { NSIS 面 HKLM Uninstall\Jarvis 登记同查（第四十三批 C）：
+      LIUHAO 登记已失而卸载键仍指向另一份现存副本时，第二份
+      安装会覆盖其卸载入口致孤儿。 }
+    Dir := '';
+    if RegQueryStringValue(HKLM,
+         'Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis',
+         'InstallLocation', Dir) and IsConflictingDir(Dir, Target) then
       Result := Dir;
   end;
 end;

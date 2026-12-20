@@ -238,6 +238,7 @@ export const METHOD_SCHEMAS: Record<
   "automation.gate": opMethod(1),
   "resource.steward": opMethod(1),
   "retention.policy": opMethod(1),
+  "retention.planning": opMethod(1),
   // Runtime contract only (agent.step unwired, fail-closed in
   // dispatchRuntime); schema defined once in runtime-contract.ts.
   "runtime.agent": RUNTIME_METHOD_SCHEMA,

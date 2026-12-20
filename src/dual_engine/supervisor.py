@@ -1243,20 +1243,28 @@ class SidecarSupervisor:
         with self._lock:
             child = self._child
         if child is None:
-            return self.call(
+            result = self.call(
                 "health", {},
                 timeout_s=self._config.request_timeout_s,
                 cancel_event=cancel_event,
                 _control=True)
-        return self._run_bounded(
-            "health", child,
-            lambda: self.call(
-                "health", {},
-                timeout_s=self._config.request_timeout_s,
-                cancel_event=cancel_event,
-                _control=True),
-            self._config.request_timeout_s + 0.5,
-            "health", cancel_event=cancel_event)
+        else:
+            result = self._run_bounded(
+                "health", child,
+                lambda: self.call(
+                    "health", {},
+                    timeout_s=self._config.request_timeout_s,
+                    cancel_event=cancel_event,
+                    _control=True),
+                self._config.request_timeout_s + 0.5,
+                "health", cancel_event=cancel_event)
+        if cancel_event is not None and cancel_event.is_set():
+            # Delivery fence (43B): cancel threaded into the
+            # bounded call, but a cancel landing during its
+            # return segment was still delivered a healthy
+            # verdict. Only this caller's result is abandoned.
+            raise SidecarCancelled()
+        return result
 
     def handshake(self, *, cancel_event: threading.Event | None = None) -> dict[str, Any]:
         # Hard-bounded like health() (thirtieth B): handshake is
@@ -1274,20 +1282,28 @@ class SidecarSupervisor:
         with self._lock:
             child = self._child
         if child is None:
-            return self.call(
+            result = self.call(
                 "handshake", {},
                 timeout_s=self._config.request_timeout_s,
                 cancel_event=cancel_event,
                 _control=True)
-        return self._run_bounded(
-            "handshake", child,
-            lambda: self.call(
-                "handshake", {},
-                timeout_s=self._config.request_timeout_s,
-                cancel_event=cancel_event,
-                _control=True),
-            self._config.request_timeout_s + 0.5,
-            "handshake", cancel_event=cancel_event)
+        else:
+            result = self._run_bounded(
+                "handshake", child,
+                lambda: self.call(
+                    "handshake", {},
+                    timeout_s=self._config.request_timeout_s,
+                    cancel_event=cancel_event,
+                    _control=True),
+                self._config.request_timeout_s + 0.5,
+                "handshake", cancel_event=cancel_event)
+        if cancel_event is not None and cancel_event.is_set():
+            # Delivery fence (43B): cancel threaded into the
+            # bounded call, but a cancel landing during its
+            # return segment was still delivered a healthy
+            # verdict. Only this caller's result is abandoned.
+            raise SidecarCancelled()
+        return result
 
     def emergency_stop(self) -> None:
         """Kill the child and latch stopped: every later call fails
@@ -1431,6 +1447,26 @@ class SidecarSupervisor:
                     f"(state={state.value}); retry",
                     retryable=True,
                 )
+            if self._emergency_stopped or (
+                self._global_estop_active()):
+                # Final delivery fence (43B): an emergency-stop
+                # latch landing during the superseded check
+                # segment above (its stop queues behind this
+                # lifecycle lock) was still reported a successful
+                # restart. Latch-stop and fail closed, estop
+                # first so its true reason wins over cancel.
+                self.emergency_stop()
+                raise SidecarError(
+                    ErrorCode.SIDECAR_UNAVAILABLE,
+                    "sidecar_emergency_stopped: restart required",
+                    retryable=True,
+                )
+            if cancel_event is not None and cancel_event.is_set():
+                # Final delivery fence (43B) twin: a cancel
+                # landing during the superseded segment was
+                # still delivered restart ok. The respawned
+                # child stays up; only delivery is abandoned.
+                raise SidecarCancelled()
             return result
         finally:
             self._lifecycle_lock.release()
