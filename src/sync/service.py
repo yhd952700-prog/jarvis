@@ -16,7 +16,7 @@ from typing import Any, Dict, Optional
 
 from . import state as sync_state
 from .adapters import KINDS, SyncAdapter
-from .engine import build_bundle, merge_bundle
+from .engine import build_bundle, bundle_sha, merge_bundle
 
 _TIMEOUT_SECONDS = 30
 
@@ -53,13 +53,19 @@ def build_local_bundle(owner: str, since: str = "", *, adapter: Optional[SyncAda
             errors[kind] = f"{type(exc).__name__}"
     bundle = build_bundle(state.get("node_id") or "", owner, entities)
     if errors:
+        # collect_errors 必须在验签范围内：追加后重算 bundle_sha，
+        # 否则拉取方 verify_bundle 必拒整包（单类降级变全包失败）。
         bundle["collect_errors"] = errors
+        bundle["bundle_sha256"] = bundle_sha(bundle)
     return bundle
 
 
 def apply_remote_bundle(bundle: Dict[str, Any], owner: str, *, adapter: Optional[SyncAdapter] = None) -> Dict[str, Any]:
     adapter = adapter or SyncAdapter(owner)
-    return merge_bundle(bundle, adapter, conflict_logger=sync_state.log_conflict)
+    return merge_bundle(
+        bundle, adapter, conflict_logger=sync_state.log_conflict,
+        expected_owner=owner,
+    )
 
 
 def _http_json(method: str, url: str, token: str, payload: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
@@ -113,8 +119,6 @@ def sync_with_peer(peer_name: str, owner: str, *, adapter: Optional[SyncAdapter]
             changed.append(entity)
     push_bundle = dict(local_bundle)
     push_bundle["entities"] = changed
-    from .engine import bundle_sha
-
     push_bundle["bundle_sha256"] = bundle_sha(push_bundle)
     pushed = _http_json("POST", f"{base}/v1/sync/peer/bundle", token, {"bundle": push_bundle})
     push_report = pushed.get("report") or {}

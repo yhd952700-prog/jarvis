@@ -560,6 +560,8 @@ WRITE_CALLS: dict[Site, str] = {
     (('pages/CapabilityCenter.tsx', 'POST', '/v1/skills/library/install', 'json', frozenset({'name'}))): 'exact',
     (('pages/Computers.tsx', 'POST', '/v1/desktop-control/sessions/${encodeURIComponent(selId)}/actions', 'json', frozenset({'kind', 'params'}))): 'subset',
     (('pages/Computers.tsx', 'POST', '/v1/desktop-control/sessions/${encodeURIComponent(selId)}/close', 'empty', frozenset())): 'empty',
+    (('pages/Computers.tsx', 'POST', '/v1/sync/enable', 'json', frozenset({'enabled'}))): 'exact',
+    (('pages/Computers.tsx', 'POST', '/v1/sync/run', 'json', frozenset({'peer'}))): 'subset',
     (('pages/ConnectionsPage.tsx', 'POST', '/v1/connection-center/${encodeURIComponent(serviceId)}/oauth/start', 'json', frozenset({'agent_id', 'company_id', 'redirect_uri', 'scopes', 'space_id'}))): 'subset',
     (('pages/ConnectionsPage.tsx', 'POST', '/v1/connection-center/${encodeURIComponent(serviceId)}/revoke', 'none', frozenset())): 'empty',
     (('pages/ConnectionsPage.tsx', 'POST', '/v1/connection-center/notion/connect', 'json', frozenset({'agent_id', 'company_id', 'space_id', 'token', 'visible_bots'}))): 'subset',

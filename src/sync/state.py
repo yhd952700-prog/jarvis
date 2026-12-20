@@ -16,6 +16,8 @@ import uuid
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
+from ..common.iso_time import iso_order_key
+
 _LOCK = threading.RLock()
 
 
@@ -145,7 +147,7 @@ def record_tombstone(kind: str, entity_id: str, deleted_at: str) -> None:
     state = load_state()
     tombs = state.setdefault("tombstones", {})
     bucket = tombs.setdefault(kind, {})
-    if deleted_at >= str(bucket.get(entity_id) or ""):
+    if iso_order_key(deleted_at) >= iso_order_key(bucket.get(entity_id)):
         bucket[entity_id] = deleted_at
     save_state(state)
 
@@ -154,14 +156,29 @@ def tombstones(kind: str) -> Dict[str, str]:
     return dict((load_state().get("tombstones") or {}).get(kind) or {})
 
 
-def log_conflict(record: Dict[str, Any]) -> None:
-    """冲突留痕：追加到 conflicts.jsonl，永不覆盖、永不静默。"""
+_CONFLICT_IDENTITY = (
+    "kind", "id", "reason", "local_sha256", "remote_sha256",
+    "turn", "role", "from_node",
+)
+
+
+def log_conflict(record: Dict[str, Any]) -> bool:
+    """冲突留痕：追加到 conflicts.jsonl，永不覆盖、永不静默。
+
+    同一冲突重放（每轮同步都撞同一分叉）只留痕一次：按身份字段
+    与既有留痕去重，返回是否新写入。报告层计数不受影响。
+    """
+    identity = tuple(record.get(k) for k in _CONFLICT_IDENTITY)
+    for existing in read_conflicts(1000):
+        if tuple(existing.get(k) for k in _CONFLICT_IDENTITY) == identity:
+            return False
     record = {"at": time.strftime("%Y-%m-%dT%H:%M:%S%z"), **record}
     path = sync_dir() / "conflicts.jsonl"
     with _LOCK:
         path.parent.mkdir(parents=True, exist_ok=True)
         with path.open("a", encoding="utf-8") as fh:
             fh.write(json.dumps(record, ensure_ascii=False) + "\n")
+    return True
 
 
 def read_conflicts(limit: int = 50) -> List[Dict[str, Any]]:
