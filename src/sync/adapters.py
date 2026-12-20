@@ -171,6 +171,13 @@ class SyncAdapter:
                     self.owner, bot_id, is_root=self._is_root())
                 and self._space_ok(row_space_id))
 
+    def _group_ok(self, group_id) -> bool:
+        from ..gateway.space_guard import bot_group_space_member_ok
+
+        return bot_group_space_member_ok(
+            self.owner, group_id, is_root=self._is_root(),
+            workbench=self.workbench)
+
     def _session_ok(self, session_key: str) -> bool:
         """会话 Space 门：chat_sessions 元数据 space_id + 归属员工
         绑定双查；无元数据 legacy 会话沿既有口径。"""
@@ -216,6 +223,8 @@ class SyncAdapter:
         elif kind == "workbench_groups":
             for row in self.workbench.list_groups([self.owner]):
                 present_ids.add(row["id"])
+                if not self._group_ok(row["id"]):
+                    continue
                 entities.append(make_entity(kind, row["id"], row.get("updated_at") or "", _group_payload(row)))
         elif kind == "conversations":
             store = self.conversations
@@ -243,10 +252,14 @@ class SyncAdapter:
         elif kind == "knowledge_docs":
             entities, present_ids = self._collect_knowledge()
         elif kind == "account_settings":
+            # 整机策略文件（自助注册/闲置锁）HTTP 面 root-only，
+            # 同步面同口径（二十五批）：成员 owner 不出包；present
+            # 仍登记防消失检测误判删除传播墓碑。
             entity = self._settings_entity()
             if entity is not None:
                 present_ids.add(entity["id"])
-                entities.append(entity)
+                if self._is_root():
+                    entities.append(entity)
         elif kind == "tasks":
             # 离线队列：owner 精确匹配才出包（无主/他人任务不外泄）；
             # 归档行 include 在内（list_tasks 不过滤 archived），
@@ -402,7 +415,7 @@ class SyncAdapter:
                 make_entity(kind, entity_id, row.get("updated_at") or "", _bot_payload(row)))
         if kind == "workbench_groups":
             row = self.workbench.get_group([self.owner], entity_id)
-            if row is None:
+            if row is None or not self._group_ok(entity_id):
                 return None
             return self._attach_crdt(
                 make_entity(kind, entity_id, row.get("updated_at") or "", _group_payload(row)))
@@ -412,6 +425,8 @@ class SyncAdapter:
                     return self._attach_crdt(entity)
             return None
         if kind == "account_settings":
+            if not self._is_root():
+                return None
             entity = self._settings_entity()
             if entity and entity["id"] == entity_id:
                 return self._attach_crdt(entity)
@@ -448,6 +463,14 @@ class SyncAdapter:
             return row is None or self._space_ok(row.get("space_id"))
         if kind == "knowledge_docs":
             return self._knowledge_existing_space_ok(entity_id)
+        if kind == "workbench_groups":
+            existing = self.workbench.get_group_unscoped(entity_id)
+            if existing is not None and str(
+                    existing.get("owner") or "") != str(self.owner or ""):
+                return False
+            return self._group_ok(entity_id)
+        if kind == "account_settings":
+            return self._is_root()
         return True
 
     def put(self, kind: str, entity: Dict[str, Any]) -> None:
