@@ -9,15 +9,12 @@ from __future__ import annotations
 import json
 import os
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
 from .manifest import canonical_json, sha256_bytes
+from src._time import utc_now_iso_aware_seconds as _now
 
-
-def _now() -> str:
-    return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
 STATES = (

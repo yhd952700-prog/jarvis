@@ -34,7 +34,7 @@ from ..common.global_legacy import (
 )
 from ..common.input_guard import normalize_required_text, reject_unsafe_text
 from src.common.iso_time import parse_iso_datetime
-from ..common.data_paths import resolve_store_path
+from ..common.data_paths import data_store_path
 from ..kernels.identity import _accounts, get_identity_manager
 from .account_context import (
     AccountContext,
@@ -261,12 +261,7 @@ _NOT_FOUND_RESPONSE: Dict[int, Dict[str, Any]] = {
 def db_path() -> str:
     """账号记忆库落盘路径：``JARVIS_ACCOUNT_MEMORY_DB`` > ``JARVIS_WORKSPACE_ROOT``
     > ``JARVIS_DATA_DIR`` > ``data/account_memory.sqlite3``。"""
-    return resolve_store_path(
-        "account_memory.sqlite3",
-        os.path.join("data", "account_memory.sqlite3"),
-        env_var=_ENV_DB,
-        workspace=True,
-    )
+    return data_store_path("account_memory.sqlite3", env_var=_ENV_DB, workspace=True)
 
 
 _space_backfill_done_paths: set[str] = set()

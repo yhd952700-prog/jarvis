@@ -307,41 +307,32 @@ class CostManager:
         return {"alerts": alerts, "total": len(alerts)}
 
     def get_forecast(self, days: int = 30) -> Dict[str, Any]:
-        """Forecast future costs based on historical data.
+        """Forecast future costs via the single forecast authority.
 
-        Args:
-            days: Number of days to forecast.
-
-        Returns:
-            Dict with forecast data.
+        Delegates to ``src.common.forecast.forecast_series`` (numpy
+        least squares on date-ordered daily totals); the fabricated
+        ``0.9+0.2*(i%5)/5`` variation was deleted (V5-V10 advance B).
         """
-        # Simple linear forecast based on average daily cost
+        from src.common.forecast import forecast_series
+
         daily_costs: Dict[str, float] = {}
         for r in self._cost_records:
             daily_costs[r["date"]] = daily_costs.get(r["date"], 0) + r["amount"]
-        if not daily_costs:
-            return {
-                "forecast_days": days,
-                "avg_daily": 0,
-                "total_forecast": 0,
-                "daily_forecast": {},
-                "method": "historical_average_with_variation",
-            }
-
-        avg_daily = sum(daily_costs.values()) / len(daily_costs)
+        values = [daily_costs[k] for k in sorted(daily_costs)]
+        result = forecast_series(values, steps=days)
         now = datetime.utcnow()
-        forecast: Dict[str, float] = {}
-        for i in range(1, days + 1):
-            day = (now + timedelta(days=i)).strftime("%Y-%m-%d")
-            # Add some variation
-            forecast[day] = round(avg_daily * (0.9 + 0.2 * (i % 5) / 5), 2)
-
+        forecast = {
+            (now + timedelta(days=i + 1)).strftime("%Y-%m-%d"): round(v, 2)
+            for i, v in enumerate(result.projected)
+        } if values else {}
         return {
             "forecast_days": days,
-            "avg_daily": round(avg_daily, 2),
+            "avg_daily": round(result.historical_avg, 2),
             "total_forecast": round(sum(forecast.values()), 2),
             "daily_forecast": forecast,
-            "method": "historical_average_with_variation",
+            "trend": result.trend,
+            "confidence": result.confidence,
+            "method": "numpy_least_squares",
         }
 
 

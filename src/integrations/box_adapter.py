@@ -319,13 +319,8 @@ class BoxAdapter(BaseIntegrationAdapter):
         })
 
     def test_connection(self) -> bool:
-        try:
-            if not self.is_connected():
-                return False
-            result = self._api_call("users/me")
-            return "id" in result
-        except Exception:
-            return False
+        return self._probe_connection(
+            lambda: "id" in self._api_call("users/me"))
 
     # ------------------------------------------------------------------
     # File upload/download

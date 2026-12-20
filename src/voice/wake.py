@@ -52,12 +52,12 @@ import threading
 import urllib.request
 import wave
 import zipfile
-from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
 from typing import Any, Dict, Iterable, List, Optional
 
 from src.common.engines import EngineUnavailableError, data_dir
 from src.voice.sherpa_probe import sherpa_available as _sherpa_available
+from src._time import utc_now_iso_z as _now_iso
 
 # 注意：这里绝不顶层 import numpy。本模块在网关 get_app() 路由注册期被
 # 导入（gateway/voice -> voice.providers -> voice.wake），而 numpy 的
@@ -824,9 +824,6 @@ _LISTENER_ERROR = ""
 _WAKE_EVENTS: List[Dict[str, Any]] = []
 _LAST_WAKE_AT: Optional[str] = None
 
-
-def _now_iso() -> str:
-    return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
 
 
 def _record_wake(source_label: str) -> None:

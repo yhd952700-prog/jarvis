@@ -64,6 +64,7 @@ from src.common.data_paths import data_root
 from ..kernels.identity import _accounts, get_identity_manager
 from .account_context import deny
 from src.common.fs_permissions import chmod_owner_only as _secure_chmod
+from src.common.json_codec import merge_known_fields
 
 logger = logging.getLogger(__name__)
 
@@ -321,13 +322,8 @@ def _save_store(data: Dict[str, Any]) -> None:
 def _get_record(principal: str) -> Dict[str, Any]:
     """读一条记录（不存在返回空记录的副本；调用方改完要自己调 ``_put_record``）。"""
     data = _load_store()
-    raw = data["principals"].get(principal)
-    record = _empty_record()
-    if isinstance(raw, dict):
-        for key in record:
-            if key in raw:
-                record[key] = raw[key]
-    return record
+    return merge_known_fields(
+        data["principals"].get(principal), _empty_record())
 
 
 def _put_record(principal: str, record: Dict[str, Any]) -> None:

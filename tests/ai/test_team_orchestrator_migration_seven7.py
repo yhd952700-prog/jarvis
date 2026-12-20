@@ -128,19 +128,38 @@ def test_held_cross_space_approval_rejected_stays_held(tmp_path):
     assert provider.prompts == []
 
 
-def test_busy_member_rejected_not_preempted(tmp_path):
+def test_busy_member_scales_out_until_cap_then_rejected(tmp_path):
+    """V4 动态扩编：同角色全忙增派同角色队员（上限内并行），达上限才拒。"""
+    from src.ai.team_service import MAX_MEMBERS_PER_ROLE
+
     class _SlowProvider:
         def generate_with_retry(self, prompt, **kwargs):
             time.sleep(1.0)
             return "done"
 
     service, store = _service(tmp_path, _SlowProvider())
-    first = service.dispatch("principal-1", "researcher", "慢活")
-    assert first["status"] == "accepted"
-    second = service.dispatch("principal-1", "researcher", "第二件")
-    assert second["status"] == "failed"
-    assert "no available" in second["error"]
-    assert _wait_done(store, first["task_id"])["status"] == "done"
+    accepted = []
+    for i in range(MAX_MEMBERS_PER_ROLE):
+        result = service.dispatch("principal-1", "researcher", f"慢活{i}")
+        assert result["status"] == "accepted", result
+        accepted.append(result)
+    # 扩编队员是不同 agent、同一角色。
+    assert len({r["agent_id"] for r in accepted}) == MAX_MEMBERS_PER_ROLE
+    assert all(r["role"] == "researcher" for r in accepted)
+    formation = service.team_formation()["roles"]["researcher"]
+    assert formation["members"] == MAX_MEMBERS_PER_ROLE
+    assert formation["cap"] == MAX_MEMBERS_PER_ROLE
+    # 达上限仍全忙：拒绝、不抢占。
+    over = service.dispatch("principal-1", "researcher", "超额")
+    assert over["status"] == "failed"
+    assert "no available" in over["error"]
+    for r in accepted:
+        assert _wait_done(store, r["task_id"])["status"] == "done"
+    # 干完后复用扩编队员，不再增派。
+    again = service.dispatch("principal-1", "researcher", "再来一件")
+    assert again["status"] == "accepted"
+    assert service.team_formation()["roles"]["researcher"]["members"] == MAX_MEMBERS_PER_ROLE
+    assert _wait_done(store, again["task_id"])["status"] == "done"
 
 
 def test_team_route_multi_subtask_advance(tmp_path):
@@ -155,3 +174,19 @@ def test_team_route_multi_subtask_advance(tmp_path):
     # research 无真实 handler：进审批，不假装完成。
     assert by_kind["research"]["status"] == "needs_decision"
     assert result["status"] == "waiting_decision"
+
+
+def test_scaled_member_cross_space_still_rejected(tmp_path):
+    """扩编队员同守 Space：跨 Space 派活登记拒绝且不执行、队员释放。"""
+    provider = _EchoProvider()
+    service, store = _service(tmp_path, provider)
+    result = service.dispatch(
+        "principal-1", "coder", "跨界活",
+        space_id="space-a", child_space_id="space-b")
+    assert result["status"] == "failed"
+    assert "跨 Space" in result["error"]
+    assert provider.prompts == []
+    # 拒绝后队员已释放，可正常接活。
+    ok = service.dispatch("principal-1", "coder", "正常活", space_id="space-a")
+    assert ok["status"] == "accepted"
+    assert _wait_done(store, ok["task_id"])["status"] == "done"

@@ -187,19 +187,8 @@ class SlackAdapter(BaseIntegrationAdapter):
         })
 
     def test_connection(self) -> bool:
-        """
-        Test the Slack API connection.
-
-        Returns:
-            True if connection is working.
-        """
-        try:
-            if not self.is_connected():
-                return False
-            result = self._api_call("auth.test")
-            return result.get("ok", False)
-        except Exception:
-            return False
+        return self._probe_connection(
+            lambda: self._api_call("auth.test").get("ok", False))
 
     # ------------------------------------------------------------------
     # Message sending

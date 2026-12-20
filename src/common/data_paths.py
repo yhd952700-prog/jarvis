@@ -137,6 +137,44 @@ def workspace_store_path(
     )
 
 
+def data_store_path(
+    filename: str,
+    *,
+    env_var: Optional[str] = None,
+    workspace: bool = False,
+) -> str:
+    """``data/<filename>`` 历史默认形状唯一权威（backend-five15）。
+
+    此前 16 处各写 ``resolve_store_path(filename,
+    os.path.join("data", filename), env_var=..., workspace=...)``。
+    优先级与逐处手写版逐字一致（显式 env > 工作区根（workspace
+    时）> 数据根 > 相对 ``data/`` 默认）。
+    """
+    return resolve_store_path(
+        filename,
+        os.path.join("data", filename),
+        env_var=env_var,
+        workspace=workspace,
+    )
+
+
+def hidden_repo_store_path(
+    filename: str, *, env_var: Optional[str] = None
+) -> str:
+    """仓库根隐藏文件默认形状唯一权威（backend-five15）。
+
+    历史默认 ``<repo_root>/.jarvis_<filename>``（model_hub 等）；
+    与 :func:`workspace_store_path` 的 ``.<filename>`` + workspace
+    口径不同，不可混用。permission_center 同形属审批核销面，
+    本批不碰、保留其手写版。
+    """
+    return resolve_store_path(
+        filename,
+        repo_root() / f".jarvis_{filename}",
+        env_var=env_var,
+    )
+
+
 def legacy_store_filename(filename: str) -> str:
     """改名前的文件名（``jarvis_foo`` → ``liuhao_foo``）。
 

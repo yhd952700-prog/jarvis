@@ -107,3 +107,105 @@ class LLMProvider(ABC):
     @abstractmethod
     def health_check(self) -> dict[str, Any]:
         """Return a health check status dictionary."""
+
+
+class SimulatedStubProvider(LLMProvider):
+    """无真实后端的契约 stub 唯一权威（backend-five15）。
+
+    openai / self_host 两适配器此前逐字复制同一判定：未 opt-in
+    模拟时 payload 方法 fail-closed、opt-in 时回带 simulated=True
+    标签的回声/零向量、health 永不报 healthy。子类只声明身份与
+    文案（provider 名、stub 模型名、detail/action、未配置文案）。
+    """
+
+    _provider_name = ""
+    _stub_model = ""
+    _not_configured_detail = ""
+    _health_detail = ""
+    _health_action = ""
+
+    @property
+    def name(self) -> str:
+        return self._provider_name
+
+    @property
+    def type(self) -> str:
+        return self._provider_name
+
+    def _not_configured(self, operation: str) -> ProviderNotConfiguredError:
+        """Build the fail-closed error, with an actionable next step."""
+        return ProviderNotConfiguredError(
+            f"cannot perform {operation!r}: {self._not_configured_detail}"
+            f"{SIMULATION_OPT_IN_ENV}=1 to opt into labelled simulation.",
+            provider=self._provider_name,
+        )
+
+    def chat(
+        self,
+        messages: Sequence[dict[str, str]],
+        temperature: float = 1.0,
+        max_tokens: Optional[int] = None,
+        **kwargs: Any,
+    ) -> dict[str, Any]:
+        """Chat completion -- labelled simulated echo, or fail closed."""
+        if not simulation_opted_in():
+            raise self._not_configured("chat")
+        content = messages[-1].get("content", "") if messages else ""
+        return {
+            "choices": [{"message": {"role": "assistant", "content": content}}],
+            "model": self._stub_model,
+            "provider": self._provider_name,
+            "simulated": True,
+            "usage": {
+                "prompt_tokens": 0,
+                "completion_tokens": len(content.split()),
+                "total_tokens": len(content.split()),
+            },
+        }
+
+    def generate(self, prompt: str, **kwargs: Any) -> dict[str, Any]:
+        """Single-prompt generation -- labelled simulated echo, or fail closed."""
+        if not simulation_opted_in():
+            raise self._not_configured("generate")
+        return {
+            "choices": [{"message": {"role": "assistant", "content": prompt}}],
+            "model": self._stub_model,
+            "provider": self._provider_name,
+            "simulated": True,
+            "usage": {
+                "prompt_tokens": len(prompt.split()),
+                "completion_tokens": 0,
+                "total_tokens": len(prompt.split()),
+            },
+        }
+
+    def embeddings(
+        self, texts: Sequence[str], **kwargs: Any
+    ) -> dict[str, Any]:
+        """Embeddings -- labelled simulated zero vectors, or fail closed."""
+        if not simulation_opted_in():
+            raise self._not_configured("embeddings")
+        dim = kwargs.get("dimension", 1536)
+        return {
+            "data": [{"embedding": [0.0] * dim, "index": 0, "object": "embedding"}],
+            "model": self._stub_model,
+            "provider": self._provider_name,
+            "simulated": True,
+            "usage": {"prompt_tokens": 0, "total_tokens": 0},
+        }
+
+    def supports(self, capability: str) -> bool:
+        """Check capability support."""
+        return capability in {"chat", "generate", "embeddings", "streaming"}
+
+    def health_check(self) -> dict[str, Any]:
+        """Report that this adapter cannot serve real requests."""
+        simulated = simulation_opted_in()
+        return {
+            "status": "simulated" if simulated else "unavailable",
+            "provider": self._provider_name,
+            "reason": "not_configured",
+            "simulated": simulated,
+            "detail": self._health_detail,
+            "action": self._health_action,
+        }

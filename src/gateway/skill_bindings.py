@@ -20,13 +20,13 @@ from __future__ import annotations
 import json
 import logging
 import os
-import tempfile
 import threading
 import uuid
-from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
 from src.common.data_paths import workspace_store_path
+from src._time import utc_now_iso_z as _now
+from src.common.atomic_write import atomic_write_json
 
 logger = logging.getLogger(__name__)
 
@@ -44,9 +44,6 @@ class SkillBindingError(RuntimeError):
 class SkillBindingConflict(ValueError):
     """绑定请求本身不合法（例如员工不存在）。"""
 
-
-def _now() -> str:
-    return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
 
 
 def _clean_name(value: Any, label: str, limit: int) -> str:
@@ -120,40 +117,14 @@ class SkillBindingStore:
         )
 
     def _write_document(self, document: Dict[str, Any]) -> None:
-        directory = os.path.dirname(os.path.abspath(self.path))
-        os.makedirs(directory, exist_ok=True)
         document["version"] = self.VERSION
         document["updated_at"] = _now()
-        payload = json.dumps(document, ensure_ascii=False, indent=2)
-        handle = None
-        tmp_path = ""
         try:
-            fd, tmp_path = tempfile.mkstemp(
-                prefix=".skill-bindings-", suffix=".tmp", dir=directory
-            )
-            handle = os.fdopen(fd, "w", encoding="utf-8")
-            handle.write(payload)
-            handle.flush()
-            os.fsync(handle.fileno())
-            handle.close()
-            handle = None
-            os.replace(tmp_path, self.path)
-            tmp_path = ""
+            atomic_write_json(self.path, document)
         except OSError as exc:
             raise SkillBindingError(
                 f"技能绑定表写入失败：{self.path}（{exc}）。本次修改没有落盘。"
             ) from exc
-        finally:
-            if handle is not None:
-                try:
-                    handle.close()
-                except OSError:  # pragma: no cover
-                    pass
-            if tmp_path and os.path.exists(tmp_path):
-                try:
-                    os.unlink(tmp_path)
-                except OSError:  # pragma: no cover
-                    pass
 
     # ------------------------------------------------------------------ #
     # Queries

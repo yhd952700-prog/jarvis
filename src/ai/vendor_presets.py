@@ -266,17 +266,12 @@ _CUSTOM_PRESETS_ENV = "JARVIS_VENDOR_PRESETS_FILE"
 
 
 def _custom_presets_path():
-    import os
     from pathlib import Path
 
-    from src.common.data_paths import resolve_store_path
+    from src.common.data_paths import data_store_path
 
     return Path(
-        resolve_store_path(
-            "vendor_presets_custom.json",
-            os.path.join("data", "vendor_presets_custom.json"),
-            env_var=_CUSTOM_PRESETS_ENV,
-        )
+        data_store_path("vendor_presets_custom.json", env_var=_CUSTOM_PRESETS_ENV)
     )
 
 
