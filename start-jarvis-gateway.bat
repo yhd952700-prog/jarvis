@@ -32,24 +32,7 @@ echo        正在安装运行需要的组件（需要联网，请稍等几分�
 if errorlevel 1 goto :pip_failed
 :have_venv
 
-rem 3) Check the console page (dist). If it is missing, try to build it.
-if exist "apps\console\console\dist\index.html" goto :have_dist
-echo.
-echo [INFO] 控制台页面还没生成，正在自动生成（只需要等这一次）...
-where node >nul 2>nul
-if errorlevel 1 goto :no_node
-where npm >nul 2>nul
-if errorlevel 1 goto :no_node
-cd /d "%~dp0apps\console\console"
-call npm ci
-if errorlevel 1 goto :build_failed
-call npm run build
-if errorlevel 1 goto :build_failed
-cd /d "%~dp0"
-if not exist "apps\console\console\dist\index.html" goto :build_failed
-:have_dist
-
-rem 4) First-run wizard: creates an admin account / picks a model when
+rem 3) First-run wizard: creates an admin account / picks a model when
 rem    missing; exits at once when everything is already configured.
 rem    Run it only on interactive starts (CI: call start_jarvis.py
 rem    directly, or pass --skip to the wizard).
@@ -62,7 +45,7 @@ if errorlevel 1 (
     exit /b 1
 )
 
-rem 5) Forward all arguments (e.g. --https, --backend-only) to the launcher.
+rem 4) Forward all arguments (e.g. --https, --backend-only) to the launcher.
 "%PY%" scripts\start_jarvis.py %*
 set "JV_CODE=%ERRORLEVEL%"
 if not "%JV_CODE%"=="0" goto :jv_failed
@@ -98,31 +81,6 @@ echo.
 echo [FAIL] 联网安装失败，请检查网络后重新双击一次。
 echo        （比如：Wi-Fi 是否连上、公司网络是否要先登录认证。）
 echo        已经装好的部分不用重装，重新双击会从断点继续。
-echo.
-pause
-exit /b 1
-
-:no_node
-echo.
-echo [FAIL] 没找到 Node.js，请先安装 Node.js 再双击一次。
-echo.
-echo        1. 打开浏览器，去 nodejs.org 下载 Node.js LTS（长期支持版）。
-echo        2. 一路点“下一步”装完。
-echo        3. 装完后重新双击 start-jarvis-gateway.bat。
-echo.
-echo        （Node.js 只在第一次生成控制台页面时用到，平时启动不需要它。）
-echo.
-pause
-exit /b 1
-
-:build_failed
-cd /d "%~dp0"
-echo.
-echo [FAIL] 控制台页面生成失败，启动已停止（没有页面就没法打开控制台）。
-echo        请检查上方 npm 输出的最后几行：
-echo          - 如果是网络问题：检查网络后重新双击一次。
-echo          - 如果是磁盘空间不足：清理出空间后重新双击一次。
-echo        还是不行：把黑窗口里的最后一段文字发给技术支持。
 echo.
 pause
 exit /b 1

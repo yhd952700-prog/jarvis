@@ -1408,3 +1408,55 @@ verify_fe13_teach.py，文件名带 teach；左栏 150 窗口化真路径、
 不冒充真后端）。未动固定名/staging/releases/latest，未正式
 发布，enterprise/ee 未碰。待串行合并。剩余：Teach 录制钩子
 （真机输入）、深色待 Hughes 批准、English 待 i18n 立项。
+
+## 第十四批片A 按钮剩余真接/诚实态深查（fe14/buttons-20261219，基线 f1e2d792）
+
+对照七对象去重矩阵与第十三批剩余逐行深查 islands 作者源 + ui2
+host 全部 disabled/未接通/假钮/死钮/TODO：TODO/FIXME 0，硬
+disabled 仅菜单无空间提示、原型配对、English 三处诚实态。真缺口
+三项真接（adapter 单通道、不新增一级入口、零新 CSS）：
+
+1. 自定义 Bot 头像：后端 POST/GET/DELETE
+   /v1/workbench/bots/{id}/avatar（Space 可见门、魔数+2MB）已
+   存在，前端 mapBot 恒 null 无入口。资料编辑岛上传/删除钮经
+   bridge→adapter uploadBotAvatar/deleteBotAvatar（带员工自身
+   space_id）；live 显示经 botAvatarUrl 带鉴权 blob 水合
+   （hasCustomAvatar 标记、自定义优先于吉祥物家族并明示、保存
+   不丢显示），原型本地 dataURL 明示。
+2. 例行分享/导入：后端 GET /v1/routines/{id}/share（无密钥/
+   owner/space）+ POST /v1/routines/import-share 已存在无 UI。
+   工作页定时任务每条「分享导出」（剪贴板、prompt 兜底）+
+   导入卡粘贴 JSON；导入补后端 space_id（RoutineImportShareRequest
+   新增字段经 create 同一 _validated_space_id 成员门，跨 Space/
+   不存在中性 404 绝不静默全局，负测
+   tests/test_fe14_routine_share_space.py 3/3）。
+3. 陈旧诚实文案修：连接岛订阅「本模块未接通」与 live 官方授权
+   矛盾改 live 条件文案；资料终端类「(未接通)」改「(后端开关
+   控制)」；设置「仍未做」清单删已做的保险库卡/联系人/条目
+   编辑、例行分享/导入、OAuth 回跳页内完成。
+
+登记不造假（触发条件）：深色（Hughes 批准后令牌化）、English
+（全量 i18n 立项）、Teach 录制钩子（真机输入落地，草案待审链
+已真接不造录制钮）、操作台设锁密码（防锁死专门流程）、E6 本机
+偏好/桌面下载外链（无后端契约）、市场/皮肤 C 级、云电脑 D 级、
+技能「暂未开放」为后端 available 真值、补材料 live 已真接原型
+明示。
+
+| 计数 | 基线 f1e2d792 | 本批 | 说明 |
+|---|---|---|---|
+| 作者源 | 896,010B | 901,371B | 头像/分享导入宿主接线 |
+| innerHTML/data-act（作者源） | 0/0 | 0/0 | 未增 |
+| addEventListener（作者源） | 1 | 1 | on 本体 |
+| !important（作者源） | 0 | 0 | 未增，零新 CSS |
+| 双入口 md5 | 5c36cb1e | 921a69d1 | ui2-clean 与 ui2-workbench 相等 |
+
+验证：typecheck 干净、canonical build:islands 52 modules bundle
+341,602B（node_modules 借 fe11-buttons 树，提交前已摘）、sync
+双入口 md5 相等；pytest islands+fe14 后端负测+routines Space
+40 过（fwire venv）；双端实拍 1440/390 各 6 张 16/16 零
+pageerror（shots-frontend-five14-20261219/verify_fe14_buttons.py，
+文件名带 buttons；demo 头像上传/删除真路径、live stub 分享/
+导入核传参带 space_id，不冒充真后端）。未动固定名/staging/
+releases/latest，未正式发布，enterprise/ee 未碰。待串行合并。
+剩余：深色待 Hughes 批准、English 待 i18n、Teach 录制钩子待
+真机、设锁密码待专门流程、console 步1/3-6/8 治理串行（他片）。
