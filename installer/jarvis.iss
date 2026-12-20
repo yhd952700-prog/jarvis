@@ -231,7 +231,8 @@ Name: "{code:GetBackupRoot}"; Flags: uninsneveruninstall
 ; 清单自带 manifest_signature + 单调 sequence，因此同一份配置可跨版本一直用，
 ; 不再需要每次发布下发清单哈希（JARVIS_UPGRADE_MANIFEST_SHA256 已降级为可选
 ; 首次引导）。取值由构建脚本参数 -UpgradePublicKey / -UpgradeManifestUrl 注入；
-; 没有注入时这两项被预处理剔除，安装后 source_configured=false、检查更新如实
+; 没有注入时这两项被预处理剔除且 ssPostInstall 清陈旧值（第五十七批 C），
+; 安装后 source_configured=false、检查更新如实
 ; 返回 409——绝不写一个必然过期的占位值。
 ; 备份根（JARVIS_UPGRADE_BACKUP_ROOT）始终下发：装完不需要用户手工设任何环境变量。
 ; 卸载时只删这几个值（uninsdeletevalue），不动用户其它环境变量。
@@ -2035,6 +2036,20 @@ var
 begin
   if CurStep = ssPostInstall then
   begin
+    { 未注入信任锚覆盖升级清陈旧值（第五十七批 C，同 zip PS1
+      未盖章删值、NSI 经收尾 PS1 同口径）：[Registry] 两项无宏
+      时被预处理剔除、只不写新值，上次带信任锚安装留下的旧
+      公钥/旧清单地址会继续生效，自动升级仍指向旧渠道，与
+      「没有注入时 source_configured=false」矛盾。两值归安装器
+      所有（uninsdeletevalue），无宏即成对删除；
+      ChangesEnvironment=yes 负责广播环境变更。半注入同理：
+      只注入一项时另一项陈旧值与新值拼成错配信任锚。 }
+#ifndef UpgradePublicKey
+    RegDeleteValue(HKCU, 'Environment', 'JARVIS_UPGRADE_PUBLIC_KEY');
+#endif
+#ifndef UpgradeManifestUrl
+    RegDeleteValue(HKCU, 'Environment', 'JARVIS_UPGRADE_MANIFEST_URL');
+#endif
     { marker 必须 UTF-8（带 BOM）：安装路径可能含中文/非 ASCII 字符，用系统
       ANSI 代码页写会在非中文系统上变成乱码，启动器就找不到数据目录。
       SaveStringsToUTF8File 实测写出 EF BB BF + UTF-8 + CRLF；启动器按

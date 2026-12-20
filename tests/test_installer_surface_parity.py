@@ -1517,3 +1517,62 @@ def test_start_menu_optout_all_faces() -> None:
     assert len(finish) == 1, finish
     assert "$JarvisStartMenuArg" in finish[0], finish
     assert "开始菜单里有 Jarvis 快捷方式" not in NSI
+
+
+def test_unstamped_upgrade_clears_stale_trust_anchor_all_faces() -> None:
+    """Unstamped overwrite must not keep the old upgrade trust anchor.
+
+    ISS [Registry] writes JARVIS_UPGRADE_PUBLIC_KEY /
+    JARVIS_UPGRADE_MANIFEST_URL only when the build injected them,
+    and zip PS1 writes them only when the packaging stamps are a
+    complete pair.  Neither face deleted pre-existing values, so
+    overwriting a trust-stamped install with an unstamped (or
+    half-stamped) build left the old public key + manifest URL in
+    HKCU\\Environment: auto-upgrade stayed configured against the
+    previous channel, contradicting the documented
+    "no injection -> source_configured=false" intent.  The values
+    are installer-owned (ISS uninsdeletevalue / NSI uninstall
+    delete both), so an unstamped install must clear both, on
+    every face; NSI delegates environment delivery to its finish
+    PS1 call and must not grow a second registry writer.
+    """
+    # zip PS1: the not-both-stamped path deletes both User values
+    # (SetEnvironmentVariable with $null deletes + broadcasts,
+    # same channel as the write) and clears the process copies so
+    # the tray shell launched below cannot inherit the stale pair.
+    env_block = PS1[PS1.index("# 升级环境下发"):]
+    env_block = env_block[:env_block.index("# 5. 写 data-dir.txt")]
+    for name in ("JARVIS_UPGRADE_PUBLIC_KEY",
+                 "JARVIS_UPGRADE_MANIFEST_URL"):
+        assert f'SetEnvironmentVariable("{name}", $null, "User")' \
+            in env_block, name
+        assert f"Remove-Item Env:{name}" in env_block, name
+    # Deletion sits in the else of the both-stamped write, i.e.
+    # after the stamped write and before the success message.
+    assert env_block.index("$keyStamped -and $urlStamped") < \
+        env_block.index('SetEnvironmentVariable('
+                        '"JARVIS_UPGRADE_PUBLIC_KEY", $null')
+    # ISS: without the injection macros, ssPostInstall deletes
+    # both HKCU\\Environment values (ChangesEnvironment=yes
+    # broadcasts); with macros, [Registry] writes them as before.
+    assert "ChangesEnvironment=yes" in ISS
+    post = ISS[ISS.index("procedure CurStepChanged"):]
+    post = post[:post.index("\nend;", post.index("ssPostInstall"))]
+    assert "#ifndef UpgradePublicKey" in post
+    assert "#ifndef UpgradeManifestUrl" in post
+    for name in ("JARVIS_UPGRADE_PUBLIC_KEY",
+                 "JARVIS_UPGRADE_MANIFEST_URL"):
+        assert f"RegDeleteValue(HKCU, 'Environment', '{name}')" \
+            in post, name
+    # NSI: no direct Environment registry write/delete at install
+    # time (single authority = finish PS1); the finish call stays
+    # the one non-preflight PS1 invocation.  Uninstall deletion
+    # of all three values is unchanged (covered above).
+    install_part = NSI[:NSI.index('Section "Uninstall"')] \
+        if 'Section "Uninstall"' in NSI else NSI
+    assert 'WriteRegStr HKCU "Environment"' not in install_part
+    calls = [line for line in NSI.splitlines()
+             if "nsExec::ExecToLog" in line
+             and "Install-Jarvis.ps1" in line]
+    finish = [line for line in calls if "-PreflightOnly" not in line]
+    assert len(finish) == 1, finish

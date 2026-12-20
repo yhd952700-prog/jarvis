@@ -816,8 +816,21 @@ try {
     [System.Environment]::SetEnvironmentVariable("JARVIS_UPGRADE_MANIFEST_URL", $UpgradeManifestUrl, "User")
     $env:JARVIS_UPGRADE_PUBLIC_KEY = $UpgradePublicKey
     $env:JARVIS_UPGRADE_MANIFEST_URL = $UpgradeManifestUrl
-  } elseif ($keyStamped -or $urlStamped) {
-    Write-Host "警告：升级公钥/清单地址盖章不完整（须成对注入），本次不写入自动升级配置。" -ForegroundColor Yellow
+  } else {
+    # 未盖章/半盖章覆盖升级清陈旧信任锚（第五十七批 C，同 ISS
+    # 无注入宏 ssPostInstall 删值）：只不写新值会让上次带信任锚
+    # 安装留下的旧公钥/旧清单地址继续生效，自动升级仍指向旧
+    # 渠道，与「未盖章如实未配置」矛盾。两值归安装器所有
+    # （ISS uninsdeletevalue/NSI 卸载同删），此处成对删除；
+    # SetEnvironmentVariable $null 与写入同通道广播环境变更，
+    # 进程副本一并清，本次拉起的托盘壳不继承陈旧对。
+    [System.Environment]::SetEnvironmentVariable("JARVIS_UPGRADE_PUBLIC_KEY", $null, "User")
+    [System.Environment]::SetEnvironmentVariable("JARVIS_UPGRADE_MANIFEST_URL", $null, "User")
+    Remove-Item Env:JARVIS_UPGRADE_PUBLIC_KEY -ErrorAction SilentlyContinue
+    Remove-Item Env:JARVIS_UPGRADE_MANIFEST_URL -ErrorAction SilentlyContinue
+    if ($keyStamped -or $urlStamped) {
+      Write-Host "警告：升级公钥/清单地址盖章不完整（须成对注入），本次不写入自动升级配置，旧信任锚已清除。" -ForegroundColor Yellow
+    }
   }
   Write-Host "已写入升级环境：备份目录 $BackupRoot"
 } catch {
