@@ -4005,6 +4005,7 @@ Error generating stack: `+i.message+`
     {method:"POST",body:{}})}
   function opsAbout(){return request("/v1/about")}
   function opsUpgradeStatus(){return request("/v1/upgrade/status")}
+  function opsBeSuggestC(){return request("/v1/be-suggest-c/status")}
   function opsUpgradeCheck(){return request("/v1/upgrade/check",{method:"POST",body:{}})}
   function opsBackupStatus(){return request("/v1/a2a/backup/status")}
   function opsBackupList(){return request("/v1/a2a/backup/list")}
@@ -5364,7 +5365,7 @@ Error generating stack: `+i.message+`
     ocrStatus: ocrStatus,
     opsHealth: opsHealth, opsSidecarRestart: opsSidecarRestart, opsSubsystems: opsSubsystems, opsScheduler: opsScheduler, opsTracing: opsTracing, opsLogs: opsLogs,
     opsLogsSave: opsLogsSave, opsLogsPrune: opsLogsPrune,
-    opsAbout: opsAbout, opsUpgradeStatus: opsUpgradeStatus,
+    opsAbout: opsAbout, opsUpgradeStatus: opsUpgradeStatus, opsBeSuggestC: opsBeSuggestC,
     opsUpgradeCheck: opsUpgradeCheck, opsBackupStatus: opsBackupStatus,
     opsBackupList: opsBackupList, opsLearningStats: opsLearningStats, opsEvolution: opsEvolution, opsTwin: opsTwin, opsBackupRun: opsBackupRun,
     opsBackupDrill: opsBackupDrill, opsBackupRestore: opsBackupRestore,
@@ -9655,6 +9656,14 @@ function opsTwinView(){
     +" 条 · 关系 "+(c.relationship||0)+" 条 · 边界 "+(c.boundary||0)
     +" 条 · 只记你允许记的，可查可删"};
 }
+function opsBeSuggestCView(){
+  var d=opsSt.beC;
+  if(opsSt.beCErr)return{state:"error",tag:"读取失败",text:"读不到迁移与投递状态："+opsSt.beCErr};
+  if(!d)return{state:"loading",tag:"读取中",text:opsSt.loaded?"后端未返回状态":"正在读取…"};
+  var w=d.webhook_deliveries||{};
+  return{state:(w.dead>0?"warning":"ok"),tag:"五面已接",
+   text:"整包验证 · 插件套件 · Webhook 待投 "+(w.pending||0)+" 已投 "+(w.delivered||0)+" 死信 "+(w.dead||0)+" · 邮件日历 · 浏览器隔离"};
+}
 function opsLearningView(){
  var d=opsSt.learning;
  if(opsSt.learningErr)return{state:"error",tag:"读取失败",
@@ -10198,7 +10207,7 @@ function opsSnapshot(){
  var rtr=opsRoutineRunView();
  var atr=opsAuditTrendView();
  var bsn=opsBackupSnapView();
- var lrn=opsLearningView();  var evo=opsEvolutionView();  var twn=opsTwinView();
+ var lrn=opsLearningView();  var evo=opsEvolutionView(); var bec=opsBeSuggestCView();  var twn=opsTwinView();
  var lst=(opsSt.list&&(opsSt.list.backups||opsSt.list.items))||[];
  var devs=(opsSt.devices&&opsSt.devices.devices)||[];
  var arc=opsAuditRecordView();
@@ -10226,7 +10235,7 @@ function opsSnapshot(){
    routineRun:rtr.text,routineRunState:rtr.state,routineRunTag:rtr.tag,auditTrend:atr.text,auditTrendState:atr.state,auditTrendTag:atr.tag,
   backupSnap:bsn.text,backupSnapState:bsn.state,backupSnapTag:bsn.tag,
   learning:lrn.text,learningState:lrn.state,learningTag:lrn.tag,
-   evolution:evo.text,evolutionState:evo.state,evolutionTag:evo.tag,
+   evolution:evo.text,evolutionState:evo.state,evolutionTag:evo.tag,beSuggestC:bec.text,beSuggestCState:bec.state,beSuggestCTag:bec.tag,
   twin:twn.text,twinState:twn.state,twinTag:twn.tag,
   about:a?("JARVIS "+(a.version||"2.0")+(a.commit?" · "+String(a.commit).slice(0,8):"")
    +(a.build_time?" · "+a.build_time:"")):"JARVIS 2.0",
@@ -10288,6 +10297,8 @@ function opsLoad(){
   A.dashboardAnalytics().then(function(d){opsSt.auditTrend=d;opsSt.auditTrendErr=""})
    .catch(function(e){opsSt.auditTrend=null;opsSt.auditTrendErr=_zhErr(e)}),
   keep(A.opsAbout(),"about"),
+  A.opsBeSuggestC().then(function(d){opsSt.beC=d;opsSt.beCErr=""})
+   .catch(function(e){opsSt.beC=null;opsSt.beCErr=_zhErr(e)}),
   A.opsUpgradeStatus().then(function(d){opsSt.up=d;opsSt.upErr=""})
    .catch(function(e){opsSt.up=null;opsSt.upErr=_zhErr(e)}),
   keep(A.opsBackupStatus(),"backup"),
