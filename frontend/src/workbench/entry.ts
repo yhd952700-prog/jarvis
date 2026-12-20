@@ -26,11 +26,11 @@ import {
   mountSkillsIsland, mountSkillsModal, mountAppsIsland,
   mountAppsError, mountAppsModal, mountConnectIsland,
   mountUsageIsland, mountApprovalTierIsland, renderCalendarIsland,
-  renderFilesIsland, renderTaskIsland,
+  renderFilesIsland, renderTaskIsland, renderEvidenceIsland,
 } from "./secondary-loader";
 initI18n();
 (window as any).JarvisIslandsBoot = {
-  mountIslands, mountCreateIsland, renderTaskIsland,
+  mountIslands, mountCreateIsland, renderTaskIsland, renderEvidenceIsland,
   createLiveUpdates, mountLiveUpdates, mountRoomIsland, mountComputerIsland,
   mountConnectIsland, mountUsageIsland, mountApprovalTierIsland, mountProfileIsland,
   renderFilesIsland,
