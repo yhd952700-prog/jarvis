@@ -110,6 +110,21 @@ def approve(exp_id: str, body: ApproveBody) -> Dict[str, Any]:
 def deploy(exp_id: str) -> Dict[str, Any]:
     exp = _get_or_404(exp_id)
     ok = get_engine().deploy(exp_id)
+    if not ok:
+        # 黄金回归阻断要把原因说清楚（409），不埋成笼统 deployed=false。
+        history = get_engine().history(exp_id)
+        last = history[-1] if history else {}
+        if last.get("reason") == "golden_regression_blocked":
+            golden = last.get("golden_gate") or {}
+            raise HTTPException(
+                status_code=409,
+                detail={
+                    "code": "golden_regression_blocked",
+                    "message": "黄金任务回归阻断 evolution deploy："
+                               + str(golden.get("reason") or "分数回落/无最近通过运行"),
+                    "golden_gate": golden,
+                },
+            )
     return {"id": exp_id, "deployed": ok, "status": exp.status.value}
 
 

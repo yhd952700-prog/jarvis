@@ -64,6 +64,7 @@ export interface SettingsSnapshot {
     twin: string; twinState: string; twinTag: string;
     beSuggestC: string; beSuggestCState: string; beSuggestCTag: string;
     redteam: string; redteamState: string; redteamTag: string;
+    golden: string; goldenState: string; goldenTag: string;
     logsDays: number; logsCapMiB: number;
     logsDaysLocked: boolean; logsCapLocked: boolean;
     about: string; version: string; update: string;
@@ -290,6 +291,9 @@ function OpsRows({ snap, bridge }: { snap: SettingsSnapshot; bridge: SettingsBri
       </Line>
       <Line t="自我安检" d={o.redteam} state={o.redteamState}>
         <Tag t={o.redteamTag} />
+      </Line>
+      <Line t="黄金回归" d={o.golden} state={o.goldenState}>
+        <Tag t={o.goldenTag} />
       </Line>
       <Line t="备份清单" d={o.backupSnap} state={o.backupSnapState}>
         <Tag t={o.backupSnapTag} />

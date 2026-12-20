@@ -306,6 +306,13 @@ Type: files; Name: "{app}\THIRD-PARTY-NOTICES.txt"
 Type: files; Name: "{app}\sbom-cyclonedx.json"
 Type: files; Name: "{app}\run\instance.lock"
 Type: dirifempty; Name: "{app}\run"
+; 双引擎三根整根删（第二十一批 C）：卸载器只删安装清单内的文件，
+; sidecar/go-engine/runtime-node 里运行期产生的多余件（缓存/旧件）
+; 不在清单内，不显式整根删就会卸载后残留 node.exe 同目录多余
+; 二进制与旧 TS 核心。程序目录无用户数据（数据在数据目录）。
+Type: filesandordirs; Name: "{app}\sidecar"
+Type: filesandordirs; Name: "{app}\go-engine"
+Type: filesandordirs; Name: "{app}\runtime-node"
 ; 数据目录里的运行痕迹改由 [Code] 按「实例归属」清理，这里不再写死路径：
 ;   * {code:GetDataDir} 在卸载阶段拿不到安装期解析结果（ResolvedDataDir 为空），
 ;     写成常量实际是空路径，一条也删不到；
