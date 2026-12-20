@@ -25,7 +25,9 @@
   "scripts": {
     "build:islands": "vite build --config vite.islands.config.ts && node scripts/inject-islands.mjs",
     "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.sw.json",
-    "build:sw": "vite build --config vite.sw.config.ts"
+    "build:sw": "vite build --config vite.sw.config.ts",
+    "gate:budget": "python3 ../scripts/frontend_gates.py budget",
+    "gate:visual": "python3 ../scripts/frontend_gates.py visual"
   },
   "type": "module",
   "version": "2.0.2"
