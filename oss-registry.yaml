@@ -1653,7 +1653,7 @@ components:
     category: runtime-transitive
     used: "yes"
     risk: low
-    action: 保持；pyproject 直接声明 numpy>=2.5.4,<3.0.0、锁 2.5.4。voice 音频数值计算在用；2026-12-19 全球扩展第十八批分片 B 扩面为余弦相似度唯一权威（src/common/cosine.py 单出口，删 knowledge/vector_store 与 model_gateway/prompt_cache 手写点积/范数循环、收 voice/voiceprint 原 numpy 版；损坏/非有限/维度不一致 fail-closed 0.0）；2026-12-19 全球扩展第二十三批分片 B 扩面为百分位唯一权威（src/common/percentile.py 单出口，删 observability/metrics 延迟摘要 int(p*n)+模块级 round 最近秩、evaluation/metrics 线性插值、pipelines/aggregation nearest-rank ceil 四处手写，numpy method higher/nearest/linear/inverted_cdf brute force 逐值等价，非有限/非数值样本与非法百分位 typed error fail-closed）；2026-12-19 V3学习进化提前线扩面为成功率统计判定唯一权威（src/common/rate_judgement.py 单出口 Beta 后验，进化计数基准守卫与学习成效展示只认判定，删裸 observed>baseline 单独放行，非法计数 fail-closed）。
+    action: 保持；pyproject 直接声明 numpy>=2.5.4,<3.0.0、锁 2.5.4。voice 音频数值计算在用；2026-12-19 全球扩展第十八批分片 B 扩面为余弦相似度唯一权威（src/common/cosine.py 单出口，删 knowledge/vector_store 与 model_gateway/prompt_cache 手写点积/范数循环、收 voice/voiceprint 原 numpy 版；损坏/非有限/维度不一致 fail-closed 0.0）；2026-12-19 全球扩展第二十三批分片 B 扩面为百分位唯一权威（src/common/percentile.py 单出口，删 observability/metrics 延迟摘要 int(p*n)+模块级 round 最近秩、evaluation/metrics 线性插值、pipelines/aggregation nearest-rank ceil 四处手写，numpy method higher/nearest/linear/inverted_cdf brute force 逐值等价，非有限/非数值样本与非法百分位 typed error fail-closed）；2026-12-19 V3学习进化提前线扩面为成功率统计判定唯一权威（src/common/rate_judgement.py 单出口 Beta 后验，进化计数基准守卫与学习成效展示只认判定，删裸 observed>baseline 单独放行，非法计数 fail-closed）；2026-12-19 全球扩展第二十六批分片 B 扩面为描述统计唯一权威（src/common/descriptive_stats.py 单出口，删 ai/ada analyze/detect_anomalies 与 evaluation/human_eval mean_aggregation 三处手写 mean/样本 std/median/z-score，非有限/非数值/bool 样本、非法阈值与结果溢出 typed error fail-closed）。
 
   - name: openapi-pydantic
     import_name: openapi_pydantic

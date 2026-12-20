@@ -7,13 +7,14 @@ adjudication workflows.
 
 from __future__ import annotations
 
-import math
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from enum import Enum
 from typing import Any, Dict, List, Optional, Set, Tuple
 from uuid import uuid4
+
+from src.common.descriptive_stats import mean_sample_std
 
 
 class AnnotationStatus(str, Enum):
@@ -365,25 +366,11 @@ def majority_vote(annotations: List[Any]) -> Tuple[Any, float]:
 def mean_aggregation(values: List[float]) -> Tuple[float, float]:
     """Aggregate numerical annotations using mean and std.
 
-    Args:
-        values: List of numerical annotations
-
-    Returns:
-        Tuple of (mean, std_dev)
+    Delegates to the numpy descriptive-statistics single exit
+    (``src.common.descriptive_stats``): sample std (n-1), empty input
+    ``(0.0, 0.0)``, non-finite/non-numeric samples fail closed.
     """
-    if not values:
-        return 0.0, 0.0
-
-    n = len(values)
-    mean_val = sum(values) / n
-
-    if n < 2:
-        return mean_val, 0.0
-
-    variance = sum((v - mean_val) ** 2 for v in values) / (n - 1)
-    std_dev = math.sqrt(variance)
-
-    return mean_val, std_dev
+    return mean_sample_std(values)
 
 
 # ======================================================================

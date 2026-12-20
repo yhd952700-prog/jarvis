@@ -20,6 +20,10 @@ import sys
 import uuid
 from typing import Any, Dict, List, Optional
 
+from src.common.descriptive_stats import (
+    descriptive_summary,
+    zscore_outlier_indices,
+)
 from src.plugins.sandbox.backends.base import ExecutionResult, ResourceLimits
 from src.plugins.sandbox.backends.subprocess_backend import SubprocessBackend
 from .observability import observe
@@ -80,73 +84,24 @@ class ComputeEngine:
 
     @observe("ada.compute_engine.analyze")
     def analyze(self, data: List[float]) -> Dict[str, float]:
-        """Real descriptive statistics (pure Python, no third-party needed).
+        """Real descriptive statistics via the numpy single exit.
 
-        Returns count/mean/median/std/min/max/sum. std is the sample standard
-        deviation (n-1). Empty input returns a zeroed summary with count 0.
+        Returns count/mean/median/std/min/max/sum. std is the sample
+        standard deviation (n-1). Empty input returns a zeroed summary
+        with count 0. Non-finite/non-numeric samples fail closed with
+        ``DescriptiveStatsError`` (never NaN/Inf pollution).
         """
-        n = len(data)
-        if n == 0:
-            return {
-                "count": 0.0,
-                "mean": 0.0,
-                "median": 0.0,
-                "std": 0.0,
-                "min": 0.0,
-                "max": 0.0,
-                "sum": 0.0,
-            }
-
-        total = sum(data)
-        mean = total / n
-
-        if n == 1:
-            std = 0.0
-        else:
-            variance = sum((x - mean) ** 2 for x in data) / (n - 1)
-            std = variance ** 0.5
-
-        ordered = sorted(data)
-        mid = n // 2
-        median = (
-            ordered[mid]
-            if n % 2 == 1
-            else (ordered[mid - 1] + ordered[mid]) / 2.0
-        )
-
-        return {
-            "count": float(n),
-            "mean": mean,
-            "median": median,
-            "std": std,
-            "min": min(data),
-            "max": max(data),
-            "sum": total,
-        }
+        return descriptive_summary(data)
 
     def detect_anomalies(self, data: List[float], threshold: float = 2.0) -> List[int]:
-        """Real z-score anomaly detection.
+        """Real z-score anomaly detection via the numpy single exit.
 
         Returns the indices of points whose |z| exceeds `threshold`
         (default 2.0 == ~95% for normal data). Needs >= 2 points and a
         non-zero sample std; otherwise no anomalies can be defined.
+        Invalid samples/threshold fail closed, never silently empty.
         """
-        n = len(data)
-        if n < 2:
-            return []
-
-        mean = sum(data) / n
-        variance = sum((x - mean) ** 2 for x in data) / (n - 1)
-        std = variance ** 0.5
-        if std == 0:
-            return []
-
-        outliers: List[int] = []
-        for i, x in enumerate(data):
-            z = abs((x - mean) / std)
-            if z > threshold:
-                outliers.append(i)
-        return outliers
+        return zscore_outlier_indices(data, threshold)
 
     @observe("ada.compute_engine.run_sql")
     def run_sql(self, query: str, *args: Any, **kwargs: Any) -> ExecutionResult:
