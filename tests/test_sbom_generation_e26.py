@@ -101,12 +101,11 @@ def test_fresh_generation_matches_committed(tmp_path):
 def test_parse_requirements_counts():
     gen = _load_script()
     req = gen.parse_requirements(ROOT / "requirements.txt")
-    # 177 = 195 - 18（基线 60c31896 实测 195，旧断言 194 已漂移；
-    # B-09 删 taskiq/taskiq-dependencies/pycron，B-15 删 langgraph/
-    # langchain-core/langchain-openai/langchain-protocol/langgraph-*/
-    # langsmith 及孤儿传递 jsonpatch/orjson/ormsgpack/tiktoken/
-    # uuid-utils/xxhash/zstandard）
-    assert len(req) == 177
+    # 192（第二十二批 C 实测：requirements 含 a2a-sdk/phonenumberslite
+    # 等 7 件新钉版，uv.lock/SBOM 同批重生对齐；旧断言 177 已漂移）
+    assert len(req) == 192
+    assert req["a2a-sdk"] == "1.4.0"
+    assert req["phonenumberslite"] == "9.0.45"
     assert "taskiq" not in req
     assert "langgraph" not in req
     assert "langchain-core" not in req
