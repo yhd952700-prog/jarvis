@@ -242,6 +242,24 @@ def test_step3_packaging_required_entries_stay_in_sync() -> None:
     launcher = (root / "start-jarvis.bat").read_bytes().decode("gbk")
     assert launcher.count('if not exist "ui2-workbench\\index.html"') == 2
     assert 'if not exist "console\\index.html"' not in launcher
+    # 第十四批片B 真缺口：源码一键启动链（README 最简办法 / Makefile
+    # LAUNCHER）此前双重硬门旧 console 且不在守卫内——
+    # start-jarvis-gateway.bat 步3 要求不存在的
+    # apps\console\console\dist\index.html 并试图在不存在目录构建，
+    # 必挡启动（.sh 等价物无此门）；scripts/start_jarvis.py 单端口
+    # 模式硬要求 console/index.html，步1 删除落定后 ui2 齐全也 FAIL。
+    # 现 bat 死构建门整删（--vite 由 start_jarvis.py 自查），单端口
+    # 改 ui2-workbench 在位即放行、双缺才 FAIL，旧包只作回滚。
+    gateway_bat = (root / "start-jarvis-gateway.bat").read_bytes().decode(
+        "utf-8"
+    )
+    assert "apps\\console" not in gateway_bat
+    assert "scripts\\start_jarvis.py" in gateway_bat
+    start_jarvis = (root / "scripts" / "start_jarvis.py").read_text(
+        encoding="utf-8"
+    )
+    assert 'UI2_WORKBENCH_DIR = ROOT / "ui2-workbench"' in start_jarvis
+    assert "if dist is None and not ui2_present:" in start_jarvis
 
 
 def test_mascot_png_no_longer_depends_on_legacy_console_tree() -> None:

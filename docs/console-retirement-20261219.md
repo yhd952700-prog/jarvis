@@ -449,3 +449,43 @@ Worker 部分（根 SW 注销策略删除批定）、测试/打包未齐（四�
 同步 + Dockerfile/部署配置/CI 全树/启动器 tripwire 已锁）、
 回滚已备。证据不齐，本批不删树。未动固定名/staging/
 releases/latest，未正式发布，enterprise/ee 未碰。
+
+## 第十四批片B 核查（基线 f1e2d792，分支 fe14/console-20261219）
+
+防撞实测：治理 `governance/merge-20261219c` tip 仍 487cd1d7（第十三批
+后未推进、未合并入基线，相对基线 ahead 44 / behind 160，工作区
+干净），其 diff 160 文件触 console 主题/签章、console-src Workbench、
+`packaging/stage_payload.py`、`src/gateway/selfmod.py` 等步1/3/5 面，
+逐文件核实不触本批四文件（`start-jarvis-gateway.bat`、
+`scripts/start_jarvis.py`、本登记、
+`tests/test_console_retirement_repoint.py`）。主树 YHD-fwire-merge
+（integration f1e2d792）脏态 2322 处、`console/` 69 文件删除仍为
+未提交脏态，步1 未落定，不重复、不代提交、不碰主树。
+
+实测计数（`git grep f1e2d792`，排除 console/console-src 两树）：
+console/ 跟踪 69、console-src/ 跟踪 106、树外引用文件 190
+（第十三批同口径 190，不增）、tests 引用 47、src 引用 24、
+.github 引用 2、scripts 27、packaging 8、docs 35、
+`JARVIS_CONSOLE_DIST|JARVIS_DEFAULT_ENTRY` 引用 33 文件。无回潮。
+
+| 步 | 状态 | 本批证据 / 交接 |
+|---|---|---|
+| 1 console/ 删除落定 | **未落定** | 主树 69 删除未提交、HEAD 仍跟踪 69；落定合并后根回落自动只剩 ui2 |
+| 2 观察归零 | 观察中，核销面在位 | 双计数 + configured_entry + legacy_bundle_present + console_dist_configured + observation_started_at 经 /v1/startup 回环 provider 核销，归零证据待观察期；删除门仍 = 双归零（旧包在位 + 观察窗足够长）或 Hughes 裁定 |
+| 3 打包同步 | 门槛未齐，真缺口已修 | 新真缺口：源码一键启动链（README 最简办法 / Makefile LAUNCHER）双重硬门旧 console 且不在守卫内——`start-jarvis-gateway.bat` 步3 要求不存在的 `apps\console\console\dist\index.html` 并试图在不存在目录 npm 构建，必挡启动（.sh 等价物无此门）；`scripts/start_jarvis.py` 单端口模式硬要求 `console/index.html`，步1 删除落定后 ui2 齐全也 FAIL。本批 bat 死构建门整删（--vite 由 start_jarvis.py 自查，UTF-8+CRLF 保留），单端口改 ui2-workbench 在位即放行、双缺才 FAIL，守卫入步3。四处必备清单原子批 + 镜像/安装冒烟仍交治理串行 |
+| 4 升级契约 | 门槛未齐，未执行 | console_contract 签章改 ui2 指纹或退役须治理裁定 + 老包升级兼容实测，未裁定不删 |
+| 5 自改/自升门禁 | 引用面复核，未执行 | 治理 diff 触 src/gateway/selfmod.py，不双改；selfmod/selfupgrade 仍指 console-src，版本真相源迁移与前端自改面去留须治理裁定 |
+| 6 CI/测试 | 前置未齐，未执行 | workflow 引 console-src 恰 ci.yml + first-run-e2e.yml 两件（.github 全树四针回潮守卫在位，后者仍构建旧树 promote，改验 ui2 跑绿为前置）；tests 引用 47，逐个删/改指随删除批 |
+| 7 资产 | 已执行（第五批） | 吉祥物原图已迁 src/desktop/assets，window_icon 去 console 依赖守卫在位 |
+| 8 删树 | 未执行 | 前置 1/3/4/5/6 未齐，十查证据不齐不硬删。清零守卫面不变 |
+
+十查状态：动态路由观察中（核销面在位，归零证据待观察期）、
+注册/反射部分、配置 env 33 文件待删除批同批移除（部署显式指
+旧包面 tripwire 锁定 1 处，启动器/构建入口/.env 模板已纳入）、
+插件/事件部分（插件面清零守卫）、CSS 主题清零守卫、构建未齐
+（Dockerfile 已带 ui2，旧 Node 阶段待删除批）、外部兼容未齐
+（安装版与源码一键启动器均不再以旧包为启动前置，NSI 旧标志/
+升级签章仍待裁定）、Worker 部分（根 SW 注销策略删除批定）、
+测试/打包未齐（四处同步 + Dockerfile/部署配置/CI 全树/启动器
+tripwire 已锁）、回滚已备。证据不齐，本批不删树。未动固定名/
+staging/releases/latest，未正式发布，enterprise/ee 未碰。
