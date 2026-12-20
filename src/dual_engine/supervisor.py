@@ -94,6 +94,17 @@ class SupervisorState(StrEnum):
     STOPPING = "stopping"
 
 
+class _SpawnAbortedByEstop(SidecarError):
+    """An in-flight spawn aborted by an emergency stop (57B).
+
+    Marker subclass so the two spawn callers can land their
+    established semantics instead of the generic spawn-failure
+    ones: manual start/restart latch-stop to STOPPED (the
+    completion-fence truth), monitor recovery refunds the
+    attempt and pauses (52B). Callers outside still see the
+    one SidecarError type with the true estop reason."""
+
+
 def compute_backoff(attempt: int, base_s: float, max_s: float) -> float:
     """Bounded exponential backoff for restart attempt ``attempt`` (>=1)."""
     if isinstance(attempt, bool) or not isinstance(attempt, int) \
@@ -754,6 +765,34 @@ class SidecarSupervisor:
                 retryable=True,
             )
 
+    def _raise_if_spawn_estop(self) -> None:
+        """Prompt in-flight spawn estop fence (57B), global
+        before local latch as everywhere: queued callers
+        (53B/55B) and in-flight call/control waits (56B)
+        already refuse promptly under a stop, but the spawn
+        segments (node verify wait, ready wait, spawn
+        handshake) never polled it -- a start/restart holding
+        the lifecycle lock behind a slow pre-ready child kept
+        the fresh process alive under the stop for the whole
+        startup window and emergency_stop's kill queued
+        behind it; a monitor respawn likewise left its fresh
+        process alive under a global stop until ready. Abort
+        with the marker; the spawn containment kills the
+        fresh child, each caller lands its own semantics."""
+        if self._global_estop_active():
+            raise _SpawnAbortedByEstop(
+                ErrorCode.SIDECAR_UNAVAILABLE,
+                "sidecar_emergency_stopped: global emergency "
+                "stop active; 先解除急停，再重启双引擎",
+                retryable=True,
+            )
+        if self.emergency_stopped:
+            raise _SpawnAbortedByEstop(
+                ErrorCode.SIDECAR_UNAVAILABLE,
+                "sidecar_emergency_stopped: restart required",
+                retryable=True,
+            )
+
     def _latch_emergency_stop(self) -> None:
         """Set the emergency latch (no kill): callers fail closed
         immediately; the kill itself is emergency_stop()'s queued
@@ -954,6 +993,45 @@ class SidecarSupervisor:
             # (below): assigning it here left the dead child's
             # value standing beside FAILED/STOPPED when the latch
             # or a monitor-start failure killed it right after.
+        except _SpawnAbortedByEstop:
+            # Emergency stop landed mid-spawn and the spawn
+            # aborted promptly (57B), fresh child already
+            # killed by the spawn containment. Land the
+            # completion-fence truth, not generic FAILED:
+            # latched STOPPED, clear-then-restart recovers. A
+            # kill survivor stays honest FAILED with the
+            # cleanup reaper, latched-branch twin below.
+            with self._lock:
+                latched = self._emergency_stopped
+                candidates = [self._child, self._spawning_child,
+                              *self._survivors]
+            survivor = next(
+                (c for c in candidates
+                 if c is not None
+                 and self._process_group_alive(c.proc)), None)
+            if survivor is not None:
+                with self._lock:
+                    self._child = survivor
+                    self._last_error = (
+                        f"sidecar child pid={survivor.proc.pid} "
+                        "did not die after kill; manual restart "
+                        "required")[:300]
+                self._set_state(SupervisorState.FAILED)
+                self._maybe_start_cleanup_monitor(
+                    generation, preserve_failed=False)
+            elif latched:
+                # The queued emergency_stop re-asserts the
+                # latch and no-ops over STOPPED; no installed
+                # child, so its metrics must not stand (48B).
+                self.cold_start_ms = None
+                self._node_version = None
+                self._set_state(SupervisorState.STOPPED)
+            else:
+                # Global stop only: latch-stop whatever stands
+                # exactly as the completion fence below does
+                # (re-entrant on the lifecycle lock).
+                self.emergency_stop()
+            raise
         except Exception as exc:
             with self._lock:
                 self._last_error = str(
@@ -2098,6 +2176,18 @@ class SidecarSupervisor:
         while proc.poll() is None and not overflow:
             if time.monotonic() >= deadline:
                 break
+            try:
+                # Emergency stop aborts the verify wait too
+                # (57B): the spawn behind it must never start
+                # under the stop, and the lifecycle holder
+                # must not sit out the verify bound first.
+                self._raise_if_spawn_estop()
+            except _SpawnAbortedByEstop:
+                self._signal_process_group(proc, _SIGKILL)
+                with contextlib.suppress(
+                        subprocess.TimeoutExpired):
+                    proc.wait(timeout=5)
+                raise
             time.sleep(0.01)
         if overflow:
             self._signal_process_group(proc, _SIGKILL)
@@ -2156,6 +2246,12 @@ class SidecarSupervisor:
             str(part) for part in version)
 
     def _spawn_and_handshake(self) -> _Child:
+        # Never spawn a fresh process under a stop that landed
+        # after the caller's entry/backoff fence (57B): the
+        # ready/handshake waits below poll it too, but the
+        # process must not come up under the stop at all when
+        # the fence can still refuse before Popen.
+        self._raise_if_spawn_estop()
         executable, source = self._config.node_resolution()
         if self._bundled_required and source != "bundled":
             raise SidecarError(
@@ -2307,7 +2403,47 @@ class SidecarSupervisor:
                     ErrorCode.SIDECAR_STARTUP_FAILED,
                     "sidecar did not become ready before startup timeout",
                 )
-            handshake = child.client.handshake(timeout_s=remaining)
+            # Hard-bounded handshake segment (57B): the direct
+            # client call trusted its socket deadline alone and
+            # never polled the stop, so a wedged handshake (or
+            # a stop landing behind one) held the lifecycle
+            # holder / monitor past the startup bound with the
+            # fresh process alive under the stop. Abandon at
+            # remaining + grace exactly as the control-plane
+            # bounded waits do; the spawn containment kills the
+            # child, breaking the abandoned thread's socket.
+            handshake_box: dict[str, Any] = {}
+
+            def _handshake() -> None:
+                try:
+                    handshake_box["result"] = (
+                        child.client.handshake(  # type: ignore[union-attr]
+                            timeout_s=remaining))
+                except BaseException as exc:  # noqa: BLE001
+                    handshake_box["error"] = exc
+
+            handshake_thread = threading.Thread(
+                target=_handshake,
+                name="dual-engine-spawn-handshake", daemon=True)
+            handshake_thread.start()
+            handshake_deadline = time.monotonic() + remaining + 0.5
+            while handshake_thread.is_alive():
+                self._raise_if_spawn_estop()
+                handshake_remaining = (
+                    handshake_deadline - time.monotonic())
+                if handshake_remaining <= 0:
+                    break
+                handshake_thread.join(
+                    timeout=min(0.05, handshake_remaining))
+            if handshake_thread.is_alive():
+                raise SidecarError(
+                    ErrorCode.SIDECAR_STARTUP_FAILED,
+                    "sidecar did not become ready before startup "
+                    "timeout",
+                )
+            if "error" in handshake_box:
+                raise handshake_box["error"]
+            handshake = handshake_box.get("result")
             if handshake["sidecar_version"] != SIDECAR_VERSION or (
                 handshake["pid"] != proc.pid
             ) or not set(METHOD_SCHEMAS).issubset(handshake["methods"]):
@@ -2340,6 +2476,12 @@ class SidecarSupervisor:
         deadline: float,
     ) -> dict[str, Any]:
         while True:
+            # Emergency stop aborts the ready wait promptly
+            # (57B): this loop polled exit/deadline only, so
+            # the fresh process stayed alive under the stop
+            # until ready or the startup timeout. The spawn
+            # containment kills it on the way out.
+            self._raise_if_spawn_estop()
             if child.proc.poll() is not None:
                 raise SidecarError(
                     ErrorCode.SIDECAR_STARTUP_FAILED,
@@ -3029,6 +3171,23 @@ class SidecarSupervisor:
                     attempt,
                     message,
                 )
+                if isinstance(exc, _SpawnAbortedByEstop) \
+                        and not survivor:
+                    # Stop aborted this respawn mid-spawn
+                    # (57B): refund the attempt and pause at
+                    # the loop top exactly as the post-spawn
+                    # global-stale fence does (52B) -- the
+                    # stop, not a spawn failure, aborted it,
+                    # and counting it would exhaust the budget
+                    # into FAILED/manual-restart under a stop
+                    # that later clears. A kill survivor falls
+                    # through to the blocked-survivor truth
+                    # below instead of respawning beside it.
+                    with self._lock, contextlib.suppress(
+                            ValueError):
+                        self._restart_times.remove(attempt_at)
+                    attempt = max(0, attempt - 1)
+                    continue
                 if survivor and self._generation_current(generation):
                     # Spawn failed and its child survived the kill:
                     # another attempt would run beside it. Honest
