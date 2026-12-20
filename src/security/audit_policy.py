@@ -42,11 +42,7 @@ from typing import Any, Dict, List, Optional, Tuple
 from enum import Enum
 from dataclasses import dataclass, field
 from src.common.hash_chain import HASH_ALGORITHMS as _CHAIN_HASH_ALGORITHMS
-from src.common.atomic_write import (
-    atomic_write_text,
-    exclusive_file_lock,
-    read_text_with_retry,
-)
+from src.security.hwm_counter import load_hwm, save_hwm
 from src.security.persistence_health import (
     ALERTING_STATES,
     PersistenceHealth,
@@ -55,9 +51,6 @@ from src.security.persistence_health import (
 )
 
 logger = logging.getLogger(__name__)
-
-#: HWM 文件是单调计数器：多实例并发保存时必须串行 + 取最大值。
-_HWM_WRITE_LOCK = threading.Lock()
 
 
 class AuditEventType(str, Enum):
@@ -235,61 +228,14 @@ class AuditKernel:
     # D19: high-water-mark (HWM) telemetry (counter-only, fail-open).
     # ------------------------------------------------------------------
     def _load_hwm(self) -> int:
-        """Load the monotonic ``entries_ever_written`` counter from disk.
-
-        Fail-open: ANY error returns 0. The HWM file holds ONLY a counter and
-        must NEVER influence a trust decision.
-        """
-        if not self._hwm_path:
-            return 0
-        try:
-            data = json.loads(read_text_with_retry(self._hwm_path))
-            if isinstance(data, dict):
-                val = data.get("entries_ever_written")
-                if isinstance(val, int) and val >= 0:
-                    return val
-            logger.warning(
-                "HWM file %s has unexpected content; starting counter at 0",
-                self._hwm_path,
-            )
-            return 0
-        except FileNotFoundError:
-            return 0
-        except Exception as exc:  # noqa: BLE001 - fail-open on any HWM error
-            logger.warning("Failed to load HWM file %s: %s", self._hwm_path, exc)
-            return 0
+        """HWM 计数读取（hwm_counter 唯一权威，fail-open）。"""
+        return load_hwm(self._hwm_path, logger)
 
     def _save_hwm(self) -> None:
-        """Persist ``entries_ever_written`` (telemetry only).
-
-        Called under ``self._lock``. Fail-open: ANY error is swallowed. The file
-        holds ONLY a counter and is NOT audit evidence.
-        """
-        if not self._hwm_path:
-            return
-        with self._lock:
-            with _HWM_WRITE_LOCK:
-                try:
-                    with exclusive_file_lock(
-                        f"{self._hwm_path}.lock", description="审计 HWM"
-                    ):
-                        # 单调合并：另一个进程可能已经写到更高计数，绝不能写小。
-                        value = max(
-                            self._entries_ever_written, self._load_hwm()
-                        )
-                        atomic_write_text(
-                            self._hwm_path,
-                            json.dumps({"entries_ever_written": value}),
-                        )
-                        try:
-                            os.chmod(self._hwm_path, 0o600)
-                        except OSError:
-                            pass
-                        self._entries_ever_written = value
-                except Exception as exc:  # noqa: BLE001 - fail-open (telemetry)
-                    logger.warning(
-                        "Failed to save HWM file %s: %s", self._hwm_path, exc
-                    )
+        """HWM 计数落盘（hwm_counter 唯一权威，单调合并、fail-open）。"""
+        self._entries_ever_written = save_hwm(
+            self._hwm_path, self._entries_ever_written, self._lock, logger
+        )
 
     @property
     def dropped_count(self) -> int:

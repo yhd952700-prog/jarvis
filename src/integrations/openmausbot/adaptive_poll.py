@@ -35,7 +35,7 @@ Wired into the preview-server idle watchdog polling path
 
 from __future__ import annotations
 
-import os
+from src.common.env_parse import env_flag
 import threading
 from collections.abc import Callable
 from typing import Protocol
@@ -50,12 +50,7 @@ class OpenMausBotAdaptivePollDisabled(RuntimeError):
 def adaptive_poll_enabled() -> bool:
     # Wired into a real Jarvis path (feature/openmaus-wire): default ON;
     # only an explicit 0/false/no/off disables (rollback switch).
-    return (os.environ.get(ENABLED_ENV) or "").strip().lower() not in {
-        "0",
-        "false",
-        "no",
-        "off",
-    }
+    return env_flag(ENABLED_ENV)
 
 
 def _require_enabled() -> None:

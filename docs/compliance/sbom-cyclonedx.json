@@ -2697,69 +2697,6 @@
     },
     {
       "type": "library",
-      "bom-ref": "pkg:generic/jarvis-port-openclaw-balanced-json@66c4daa",
-      "name": "openclaw/balanced_json",
-      "version": "66c4daa",
-      "description": "Ported from OpenClaw (openclaw/openclaw) as src/integrations/openclaw/balanced_json.py; see src/integrations/openclaw/THIRD_PARTY_NOTICES.md",
-      "licenses": [
-        {
-          "license": {
-            "id": "MIT"
-          }
-        }
-      ],
-      "externalReferences": [
-        {
-          "type": "vcs",
-          "url": "https://github.com/openclaw/openclaw"
-        },
-        {
-          "type": "distribution",
-          "url": "https://github.com/openclaw/openclaw/commit/66c4daa"
-        }
-      ],
-      "purl": "pkg:generic/jarvis-port-openclaw-balanced-json@66c4daa",
-      "properties": [
-        {
-          "name": "liuhao:ported-from",
-          "value": "openclaw/openclaw"
-        },
-        {
-          "name": "liuhao:upstream-commit",
-          "value": "66c4daa"
-        },
-        {
-          "name": "liuhao:jarvis-path",
-          "value": "src/integrations/openclaw/balanced_json.py"
-        },
-        {
-          "name": "liuhao:jarvis-paths",
-          "value": "src/integrations/openclaw/balanced_json.py"
-        },
-        {
-          "name": "liuhao:upstream-paths",
-          "value": "packages/normalization-core/src/balanced-json.ts"
-        },
-        {
-          "name": "liuhao:feature-flag",
-          "value": "JARVIS_OPENCLAW_BALANCED_JSON_ENABLED (default on; explicit 0/false/no/off rolls back)"
-        },
-        {
-          "name": "liuhao:wiring-status",
-          "value": "retired 2026-12-19 (backend-five3 orch shard): sole consumer src/ai/planner/parser.py deleted as duplicate planning surface (production planning = llm_decomposer+planner_contract, parse_json_payload raw_decode scan); port retained pending owner-line delete-or-rewire decision"
-        },
-        {
-          "name": "liuhao:license-file",
-          "value": "src/integrations/openclaw/LICENSE.txt"
-        },
-        {
-          "name": "liuhao:notices-file",
-          "value": "src/integrations/openclaw/THIRD_PARTY_NOTICES.md"
-        }
-      ]
-    },
-    {
-      "type": "library",
       "bom-ref": "pkg:generic/jarvis-port-openclaw-channel-envelope@66c4daa",
       "name": "openclaw/channel_envelope",
       "version": "66c4daa",

@@ -376,6 +376,27 @@ def atomic_write_text(path: str | os.PathLike[str], text: str, encoding: str = "
     atomic_write_bytes(path, text.encode(encoding))
 
 
+def atomic_write_json(
+    path: str | os.PathLike[str],
+    payload: Any,
+    *,
+    trailing_newline: bool = False,
+) -> None:
+    """JSON 原子落盘唯一权威（backend-five11 分片D 收敛）。
+
+    此前 kernels.plugin / mcp_client.store / upgrade.orchestrator /
+    gateway.skill_runtime 各写一份临时文件+fsync+replace（plugin 那份
+    还缺 fsync 与建目录）。统一走 atomic_write_bytes：建目录、fsync、
+    目录 fsync、存储故障转 StorageWriteError（OSError 子类，既有
+    ``except OSError`` 分支不变）。格式口径不变：ensure_ascii=False、
+    indent=2；mcp_client 的尾随换行由参数保留。
+    """
+    text = json.dumps(payload, ensure_ascii=False, indent=2)
+    if trailing_newline:
+        text += "\n"
+    atomic_write_text(path, text)
+
+
 def load_json_state(
     path: str | os.PathLike[str],
     default_factory: Callable[[], Dict[str, Any]],

@@ -23,6 +23,7 @@ from pathlib import Path
 from typing import Optional
 
 from src.common.engines import EngineUnavailableError, data_dir
+from src.common.env_parse import sanitize_no_proxy_env as _sanitize_no_proxy
 from src.voice.settings import vad_min_silence_ms
 
 #: 单条录音上限：25MB，约 25 分钟 16kHz 单声道 wav；再长请分段发。
@@ -136,24 +137,6 @@ def transcribe_audio(data: bytes, filename: str, language: str = "zh") -> Transc
     if cpp:
         return _transcribe_whisper_cpp(data, suffix, lang, cpp)
     raise EngineUnavailableError("语音识别还没装好，无法把录音转成文字。", _WHISPER_CPP_HINT)
-
-
-def _sanitize_no_proxy() -> None:
-    """删掉 NO_PROXY 里带方括号的 IPv6 条目（如 [fd8b:...::1]）。
-
-    本机沙箱的 NO_PROXY 含这类条目，Python 的代理旁路解析会把它当
-    host:port 读，报 ``ValueError: Invalid port: ':1]'``，导致
-    faster-whisper 连 HF Hub 查模型都失败。用户机器上一般没这类条目；
-    这里只删含 '[' 的条目，其余原样保留。只在转写时做，不动别的路。
-    """
-    for name in ("NO_PROXY", "no_proxy"):
-        raw = os.environ.get(name)
-        if not raw:
-            continue
-        parts = raw.split(",")
-        kept = [part for part in parts if "[" not in part]
-        if len(kept) != len(parts):
-            os.environ[name] = ",".join(kept)
 
 
 def _model_load_error(exc: Exception, model_name: str) -> EngineUnavailableError:

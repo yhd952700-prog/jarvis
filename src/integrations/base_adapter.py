@@ -348,6 +348,32 @@ class BaseIntegrationAdapter(ABC):
         """
         return False
 
+    def _call_with_rate_limit_retry(self, call, _retry_count: int = 0):
+        """限流重试唯一权威（backend-five11 分片D 收敛）。
+
+        github/gitlab/hubspot/jira/notion/shopify/trello/zendesk 八个
+        适配器的 ``_api_call`` 此前逐字重复同一重试判断（salesforce /
+        wordpress 同判断、调用目标不同）。判断只此一处：RateLimitError
+        且未超 ``config.max_retries`` 时等 ``min(retry_after, 60)``
+        （<=0 时指数退避 ``2 ** _retry_count``）后重试，超限原样抛。
+        """
+        try:
+            return call()
+        except RateLimitError as e:
+            if _retry_count < self.config.max_retries:
+                wait_time = min(e.retry_after, 60)
+                if wait_time <= 0:
+                    wait_time = 2 ** _retry_count
+                self._logger.info(
+                    "Rate limited, retrying in %.1fs (attempt %d/%d)",
+                    wait_time, _retry_count + 1, self.config.max_retries,
+                )
+                time.sleep(wait_time)
+                return self._call_with_rate_limit_retry(
+                    call, _retry_count=_retry_count + 1
+                )
+            raise
+
     def _check_rate_limit(self) -> None:
         """
         Check rate limits and throttle if necessary.

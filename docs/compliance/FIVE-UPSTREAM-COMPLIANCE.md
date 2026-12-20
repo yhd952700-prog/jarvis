@@ -666,7 +666,7 @@ registered client credentials.
 ## OpenClaw
 移植包：`src/integrations/openclaw/`
 
-#### `src/integrations/openclaw/THIRD_PARTY_NOTICES.md` (md5 `addedc78c26ad5280ee508744709c9a2`, 6123 bytes, verbatim)
+#### `src/integrations/openclaw/THIRD_PARTY_NOTICES.md` (md5 `dc8923975eae8aa678665bc1534ece32`, 6890 bytes, verbatim)
 
 ````markdown
 # Third-party notices — OpenClaw design ports (F line)
@@ -788,9 +788,23 @@ SOFTWARE.
   sanitize-env-vars}.ts @ 66c4daa (no TS copied), wired as the single
   sandbox validation layer for plugins/sandbox and Computer.
   No new dependencies; LICENSE.txt unchanged verbatim copy.
+
+## Backend-five batch 11 (2026-12-19) — balanced_json retired
+
+- balanced_json.py DELETED (owner-line delete-or-rewire decision,
+  backend-five11 shard D): its sole consumer src/ai/planner/parser.py
+  was deleted in backend-five3 as a duplicate planning surface;
+  production LLM-output JSON extraction is
+  src/ai/llm_support.parse_json_payload (raw_decode scan) as the sole
+  authority. Ten-check (dynamic import / reflection / config /
+  plugin / event / route / migration / external / worker / build)
+  found zero production consumers -- only its own tests, this
+  package's re-export, and compliance registration. SBOM entry
+  removed in the same change; the historical records above remain
+  as history. No other module, license text, or dependency changed.
 ````
 
-#### `src/integrations/openclaw/SBOM-openclaw.json` (md5 `ae2137861fcd4ee991a23a5c8af65c3f`, 5733 bytes, verbatim)
+#### `src/integrations/openclaw/SBOM-openclaw.json` (md5 `d6dce1762e061998b135d7c5f072c7b1`, 4565 bytes, verbatim)
 
 ````json
 {
@@ -812,22 +826,6 @@ SOFTWARE.
         "src/ai/channels.py"
       ],
       "wiring_status": "wired: channels inbound dedupe (default on, fail-open)"
-    },
-    {
-      "dependencies_introduced": [],
-      "feature_flag": "JARVIS_OPENCLAW_BALANCED_JSON_ENABLED (default on; explicit 0/false/no/off rolls back)",
-      "jarvis_path": "src/integrations/openclaw/balanced_json.py",
-      "license": "MIT",
-      "license_file": "src/integrations/openclaw/LICENSE.txt (verbatim upstream LICENSE)",
-      "modifications": "Code-level rewrite TypeScript->Python; dataclass result and opener validation; flag gate default on (2026-12-19); wired (feature/f-wire) into planner LLM-output parser. Consumer deleted 2026-12-19; see wiring_status.",
-      "notice_file": null,
-      "port_type": "rewrite (algorithm/index contract item-by-item; no TS text copied verbatim)",
-      "upstream_paths": [
-        "packages/normalization-core/src/balanced-json.ts"
-      ],
-      "vendored_or_third_party": [],
-      "wired_into": [],
-      "wiring_status": "retired 2026-12-19 (backend-five3 orch shard): sole consumer src/ai/planner/parser.py deleted as duplicate planning surface (production planning = llm_decomposer+planner_contract, parse_json_payload raw_decode scan); port retained pending owner-line delete-or-rewire decision"
     },
     {
       "dependencies_introduced": [],

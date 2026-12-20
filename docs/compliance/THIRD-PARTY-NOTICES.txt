@@ -364,17 +364,18 @@ CycloneDX SBOM（docs/compliance/sbom-cyclonedx.json）含 36 个移植模块
   第三方代码，本产品未包含其中任何代码；若将来再分发并入上游
   代码，须逐项复核并保留该文件。
 - 移植模块：channel_envelope.py（多渠道收发抽象/会话路由设计
-  移植）、balanced_json.py（上游
-  packages/normalization-core/src/balanced-json.ts）、
-  utf16_slice.py（上游 packages/normalization-core/src/utf16-slice.ts）、
+  移植）、utf16_slice.py（上游
+  packages/normalization-core/src/utf16-slice.ts）、
   src/computer/sandbox_policy.py（上游 src/agents/sandbox/
   bind-spec/mount-plan/validate-sandbox-security/sanitize-env-vars
   纯算法 Python 重写，沙箱唯一校验层，默认生效）。
-- 接线状态：balanced_json 已接 planner LLM 输出解析
-  （JARVIS_OPENCLAW_BALANCED_JSON_ENABLED，默认关，fail-open 回
-  正则路径）；channel_envelope（JARVIS_OPENCLAW_CHANNEL_ENABLED，
-  默认关）与 utf16_slice（JARVIS_OPENCLAW_UTF16_SLICE_ENABLED，
-  默认关）未接线，无真实渠道连接。
+- 接线状态：channel_envelope（JARVIS_OPENCLAW_CHANNEL_ENABLED）
+  已接渠道入站去重、utf16_slice
+  （JARVIS_OPENCLAW_UTF16_SLICE_ENABLED）已接渠道出站截断，
+  两 flag 默认开、显式 0/false/no/off 回滚，无真实渠道连接。
+  balanced_json 已于 2026-12-19 后端融合十一批分片D 删除（唯一
+  消费方 planner/parser 此前已删，生产 JSON 提取唯一权威为
+  src/ai/llm_support.parse_json_payload）。
 - 完整登记：src/integrations/openclaw/THIRD_PARTY_NOTICES.md、
   src/integrations/openclaw/SBOM-openclaw.json。
 

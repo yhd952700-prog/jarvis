@@ -421,6 +421,7 @@ __all__ = [
     "leak_violations",
     "mask_user_path",
     "redact_log_text",
+    "redact_secrets",
     "redact_text",
     "sanitize_text",
 ]
@@ -429,9 +430,10 @@ __all__ = [
 def redact_secrets(details: Dict[str, Any]) -> Dict[str, Any]:
     """Redact sensitive values from a details dictionary.
 
-    Moved here 2026-11-12 from the deleted ``src/security/audit_logger.py``
-    (audit unification): the helper itself is a generic dict redactor, not
-    audit-specific. Any key containing 'secret', 'key', 'token', 'password',
+    Moved here 2026-11-12 (audit unification): the helper itself is a
+    generic dict redactor, not audit-specific. Sole authority since
+    backend-five11 shard D -- ``src.security.audit_logger`` re-exports
+    this implementation instead of carrying a second copy. Any key containing 'secret', 'key', 'token', 'password',
     or 'passphrase' (case-insensitive) has its value replaced with
     '[REDACTED]'. String values longer than 512 characters are truncated
     to 128 + '...[truncated]' (142 chars total).

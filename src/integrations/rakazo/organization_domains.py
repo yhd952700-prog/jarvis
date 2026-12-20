@@ -22,7 +22,7 @@ match or mismatch.
 
 from __future__ import annotations
 
-import os
+from src.common.env_parse import env_flag
 from collections.abc import Sequence
 from typing import Any
 
@@ -45,12 +45,7 @@ def organization_domains_enabled() -> bool:
     member-email check endpoints, advisory only, so it is safe
     enabled. Opt out explicitly with
     JARVIS_RAKAZO_ORGANIZATION_DOMAINS_ENABLED=0 (or false/no/off)."""
-    return (os.environ.get(ENABLED_ENV) or "").strip().lower() not in {
-        "0",
-        "false",
-        "no",
-        "off",
-    }
+    return env_flag(ENABLED_ENV)
 
 
 def _require_enabled() -> None:

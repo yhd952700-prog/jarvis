@@ -114,33 +114,9 @@ def latest_path() -> str:
 
 
 def _atomic_write(path: str, payload: Any) -> None:
-    directory = os.path.dirname(os.path.abspath(path))
-    os.makedirs(directory, exist_ok=True)
-    import tempfile
+    from src.common.atomic_write import atomic_write_json
 
-    handle = None
-    tmp_path = ""
-    try:
-        fd, tmp_path = tempfile.mkstemp(prefix=".skill-rt-", suffix=".tmp", dir=directory)
-        handle = os.fdopen(fd, "w", encoding="utf-8")
-        handle.write(json.dumps(payload, ensure_ascii=False, indent=2))
-        handle.flush()
-        os.fsync(handle.fileno())
-        handle.close()
-        handle = None
-        os.replace(tmp_path, path)
-        tmp_path = ""
-    finally:
-        if handle is not None:
-            try:
-                handle.close()
-            except OSError:  # pragma: no cover
-                pass
-        if tmp_path and os.path.exists(tmp_path):
-            try:
-                os.unlink(tmp_path)
-            except OSError:  # pragma: no cover
-                pass
+    atomic_write_json(path, payload)
 
 
 def _load_json(path: str, default: Any) -> Any:

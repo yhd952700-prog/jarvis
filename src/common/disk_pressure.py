@@ -39,6 +39,9 @@ from pathlib import Path
 from typing import Callable
 
 from ..logging_config import log_event
+from .env_parse import env_flag
+from .env_parse import env_float as _env_float
+from .env_parse import env_int as _env_int
 
 logger = logging.getLogger(__name__)
 
@@ -110,25 +113,9 @@ def is_disk_full_error(exc: BaseException | None) -> bool:
     return any(s in text for s in _DISK_FULL_SUBSTRINGS)
 
 
-def _env_float(name: str, default: float) -> float:
-    try:
-        return float((os.environ.get(name) or "").strip() or default)
-    except ValueError:
-        return default
-
-
-def _env_int(name: str, default: int) -> int:
-    try:
-        return int((os.environ.get(name) or "").strip() or default)
-    except ValueError:
-        return default
-
-
 def pressure_enabled() -> bool:
-    """默认开；显式 0/false/no/off 才关。"""
-    return (os.environ.get(ENABLE_ENV) or "1").strip().lower() not in (
-        "0", "false", "no", "off",
-    )
+    """默认开；显式 0/false/no/off 才关（env_parse 唯一权威）。"""
+    return env_flag(ENABLE_ENV)
 
 
 def _default_probe_dir() -> Path:

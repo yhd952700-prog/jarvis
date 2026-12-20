@@ -27,9 +27,12 @@ from __future__ import annotations
 
 import json
 import logging
-import os
 import threading
 from typing import Callable, Dict, Optional, Tuple
+
+from ..common.env_parse import env_flag as _env_enabled
+from ..common.env_parse import env_float as _env_float
+from ..common.env_parse import env_int as _env_int
 
 logger = logging.getLogger(__name__)
 
@@ -117,27 +120,6 @@ def classify(path: str, method: str = "GET") -> str:
     if path in SHEDDABLE_EXACT or path.startswith(SHEDDABLE_PREFIXES):
         return "sheddable"
     return "passthrough"
-
-
-def _env_int(name: str, default: int) -> int:
-    try:
-        return int((os.environ.get(name) or "").strip() or default)
-    except ValueError:
-        return default
-
-
-def _env_float(name: str, default: float) -> float:
-    try:
-        return float((os.environ.get(name) or "").strip() or default)
-    except ValueError:
-        return default
-
-
-def _env_enabled(name: str, default: bool = True) -> bool:
-    raw = (os.environ.get(name) or "").strip().lower()
-    if not raw:
-        return default
-    return raw not in ("0", "false", "no", "off")
 
 
 def default_rss_fn() -> int:

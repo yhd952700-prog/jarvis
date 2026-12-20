@@ -38,7 +38,7 @@ scheduler; channels themselves stay closed until Hughes opens them.
 
 from __future__ import annotations
 
-import os
+from src.common.env_parse import env_flag
 import time
 import uuid
 from collections import OrderedDict
@@ -71,12 +71,7 @@ class LockMismatchError(RuntimeError):
 def channel_enabled() -> bool:
     """Default ON (2026-12-19 core fusion); explicit 0/false/no/off
     is the rollback to pre-wire behaviour."""
-    return (os.environ.get(ENABLED_ENV) or "").strip().lower() not in {
-        "0",
-        "false",
-        "no",
-        "off",
-    }
+    return env_flag(ENABLED_ENV)
 
 
 def _require_enabled() -> None:

@@ -117,3 +117,17 @@ SOFTWARE.
   sanitize-env-vars}.ts @ 66c4daa (no TS copied), wired as the single
   sandbox validation layer for plugins/sandbox and Computer.
   No new dependencies; LICENSE.txt unchanged verbatim copy.
+
+## Backend-five batch 11 (2026-12-19) — balanced_json retired
+
+- balanced_json.py DELETED (owner-line delete-or-rewire decision,
+  backend-five11 shard D): its sole consumer src/ai/planner/parser.py
+  was deleted in backend-five3 as a duplicate planning surface;
+  production LLM-output JSON extraction is
+  src/ai/llm_support.parse_json_payload (raw_decode scan) as the sole
+  authority. Ten-check (dynamic import / reflection / config /
+  plugin / event / route / migration / external / worker / build)
+  found zero production consumers -- only its own tests, this
+  package's re-export, and compliance registration. SBOM entry
+  removed in the same change; the historical records above remain
+  as history. No other module, license text, or dependency changed.

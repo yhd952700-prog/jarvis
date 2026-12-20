@@ -150,3 +150,11 @@ acknowledged:
   # 十查全树零消费、符号零引用；此前靠扫描器短名碰撞糊过门禁，见
   # docs/known-gaps.md §7 关闭注）。活面：请求校验=各网关路由 pydantic
   # 模型，文档解析=知识库入库链，基准=src/evaluation/benchmark_runner。
+
+  # 注：src.integrations.openclaw.balanced_json 已于 2026-12-19 删除
+  # （后端融合十一批分片D，owner-line delete-or-rewire 裁定为删）：
+  # 唯一消费方 src/ai/planner/parser.py 已在三批删除，十查（动态
+  # 导入/反射/配置/插件/事件/路由/迁移/外部/Worker/构建）生产零
+  # 消费，仅自家测试+包内再导出+合规登记；SBOM 条目同批移除。
+  # 活面：LLM 输出 JSON 提取唯一权威
+  # src/ai/llm_support.parse_json_payload。

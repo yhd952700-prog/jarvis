@@ -55,11 +55,7 @@ def _ledger_path() -> Path:
     return push_dir() / "approval_push_ledger.json"
 
 
-def _shorten(text: Any, limit: int) -> str:
-    value = " ".join(str(text or "").split())
-    if len(value) <= limit:
-        return value
-    return value[: limit - 1].rstrip() + "…"
+from .notify_text import shorten_text as _shorten
 
 
 def approval_deep_link(approval_id: str) -> str:

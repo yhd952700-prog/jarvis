@@ -20,6 +20,7 @@ from __future__ import annotations
 import logging
 from typing import Any, Dict, List, Optional, Tuple
 
+from .notify_text import shorten_text
 from .reminder_notify import Notifier, NotifyResult, build_default_notifier
 
 logger = logging.getLogger(__name__)
@@ -30,10 +31,7 @@ _GOAL_TEXT_LIMIT = 60
 
 
 def _shorten(text: str, limit: int = _GOAL_TEXT_LIMIT) -> str:
-    value = " ".join(str(text or "").split())
-    if len(value) <= limit:
-        return value
-    return value[: limit - 1].rstrip() + "…"
+    return shorten_text(text, limit)
 
 
 def _failed_task_count(entry: Dict[str, Any]) -> int:
