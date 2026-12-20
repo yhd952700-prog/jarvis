@@ -85,6 +85,7 @@ export interface SkillsBridge {
   onSkillDetail(name: string): void; onToolDetail(name: string): void;
   onSkillAdd(): void; onSkillEnable(id: string): void;
   onSkillDisable(id: string): void; onSkillTest(id: string): void;
+  onSkillAudit(id: string): Promise<string>;
   onSkillBind(id: string, employeeId: string): void;
   onSkillUnbind(id: string, employeeName: string): void;
   onLibraryInstall(name: string): void;
@@ -453,6 +454,7 @@ function SkillsModalView({ modal, live, bridge }:
   const cancel = (
     <button className="chip" onClick={() => bridge.onModalClose()}>取消</button>
   );
+  const [audit, setAudit] = useState("");
   if (modal.kind === "skill-detail") {
     const k = modal.skill;
     const used = k.usedBy == null ? "绑定表读取失败"
@@ -467,6 +469,10 @@ function SkillsModalView({ modal, live, bridge }:
               onClick={() => bridge.onSkillEnable(k.id)}>启用</button>}
         <button className="chip"
           onClick={() => bridge.onSkillTest(k.id)}>测试</button>
+        <button className="chip" onClick={() => {
+          setAudit("正在读取审计记录…");
+          void bridge.onSkillAudit(k.id).then(setAudit);
+        }}>审计记录</button>
       </>}>
         <p>{k.description}</p>
         <p>风险：{k.riskLabel || "未知"} · {k.enabled ? "已启用" : "已停用"}
@@ -475,6 +481,7 @@ function SkillsModalView({ modal, live, bridge }:
           {k.permissions.length ? " · 权限：" + k.permissions.join("、") : ""}
           {k.riskNote ? " · " + k.riskNote : ""}</p>
         <p>技能脚本不在此直接运行：首跑走审批，批准后才执行。</p>
+        {audit && audit.split("\n").map((line, i) => <p key={i}>{line}</p>)}
       </ModalShell>
     );
   }

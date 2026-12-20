@@ -1253,3 +1253,58 @@ def test_fe14_buttons_remaining_wired():
     assert author.count("data-act") == 0
     assert author.count("addEventListener") == 1
     assert author.count("!important") == 0
+
+
+def test_fe16_buttons_remaining_wired():
+    """Sixteenth batch A: remaining button/honest-state deep check.
+
+    Full audit: islands author source + ui2 host disabled / unwired /
+    TODO / honest states (TODO 0; hard-disabled only the no-space
+    menu empty state, prototype pairing, English) and every adapter
+    key's external call count (399 keys, 52 zero-external including
+    nested/props/helpers; ~44 zero-call functions classified in
+    docs as duplicate channels or no-entry registrations, never
+    faked). Real gaps wired through the single adapter channel, no
+    new top-level entry, zero new CSS: (1) reminder edit — backend
+    PATCH /v1/reminders/{id} (Space-visible gate) + adapter
+    updateReminder existed, UI only had delete; reminder rows now
+    edit by re-saying the reminder (same parser as create);
+    (2) three-library file search — backend GET
+    /v1/files/search-all (space membership gate, per-library
+    sources) + adapter searchAllFiles existed, file card only had
+    workspace filename search; non-workspace hits show library +
+    snippet only, never fake preview/download; (3) skill audit —
+    backend GET /v1/skills/{id}/audit + adapter skillAudit existed,
+    skill detail only had enable/test; audit rows render in the
+    detail modal, demo mode says so honestly. Backend Space
+    negative tests: tests/test_fe16_buttons_space.py. Still
+    registered, not faked: dark (Hughes approval, form change),
+    English (i18n), Teach recording hook (real-machine input).
+    """
+    cards = (ROOT / "frontend/src/workbench/cards-island.tsx").read_text(
+        encoding="utf-8")
+    assert 'bridge.onAct("rrUpdateReminder", r.id, editText)' in cards
+    assert "保存修改" in cards and "三库搜索" in cards
+    assert "bridge.onFileSearchAll()" in cards
+    skills = (ROOT / "frontend/src/workbench/skills-island.tsx").read_text(
+        encoding="utf-8")
+    assert "bridge.onSkillAudit(k.id)" in skills and "审计记录" in skills
+    for needle in ("function updateReminder(reminderId, body)",
+                   "async function rrUpdateReminder(id,value)",
+                   "JarvisAdapter.updateReminder(id,{text})",
+                   "function searchAllFiles(query, limit, spaceId)",
+                   "async function fileSearchAll()",
+                   "A.searchAllFiles(q,30,curSpaceId())",
+                   "function skillAudit(skillId, limit)",
+                   "onSkillAudit:function(id)",
+                   "JarvisAdapter.skillAudit(id,20)"):
+        assert needle in HTML, needle
+    settings = (ROOT / "frontend/src/workbench/settings-island.tsx").read_text(
+        encoding="utf-8")
+    assert settings.count("未接通") == 2  # dark + English only
+    author = HTML.split("/*__JARVIS_ISLANDS_START__*/")[0] + \
+        HTML.split("/*__JARVIS_ISLANDS_END__*/")[-1]
+    assert author.count("innerHTML") == 0
+    assert author.count("data-act") == 0
+    assert author.count("addEventListener") == 1
+    assert author.count("!important") == 0

@@ -1477,3 +1477,70 @@ fe15+islands+s34 67 过（负测先红 10 败）；双端实拍 1440/390
 verify_fe15_lock.py，文件名带 lock，live stub 状态机+后端
 pytest 核契约）。剩余登记：深色待 Hughes 批准、English 待
 i18n、Teach 录制钩子待真机、console 治理串行（他片）。
+
+## 第十六批片A（fe16/buttons-20261219）按钮剩余深查真接
+
+深查：islands 作者源 + ui2 host 全量 disabled/未接通/TODO/诚实态
+（TODO/FIXME 0；硬 disabled 仅菜单无空间空态、原型配对、English）；
+adapter 399 键逐项外部调用计数，零外部调用 52（含嵌套
+gatewayReconnect 属性、apiBase/jarvisBotId 属性、enc/needId 助手），
+真零调用函数约 44 分类如下。
+
+真缺口真接 3 项（adapter 单通道、不新增一级入口、零新 CSS）：
+1. 提醒编辑：后端 PATCH /v1/reminders/{id}（Space 可见门、已响/
+   已取消 409、说不清 422）+ adapter updateReminder 已有，UI 只有
+   删除。提醒行「编辑」重说一遍（与创建同一解析器）保存修改。
+2. 文件三库合并搜索：后端 GET /v1/files/search-all（工作区文件+
+   知识库+企业知识库，Space 成员门非成员 404、逐库 sources 状态）
+   + adapter searchAllFiles 已有，文件卡只有工作区文件名搜索。
+   新增「三库搜索」钮；非工作区命中只显库名+摘要，不冒充可预览
+   下载；逐库状态如实显示（没查成≠没结果）。
+3. 技能审计记录：后端 GET /v1/skills/{id}/audit（human 门）+
+   adapter skillAudit 已有，技能详情只有启停/测试。详情弹窗
+   「审计记录」真读最近 20 条，演示模式明示无记录可读。
+后端 Space 负测 tests/test_fe16_buttons_space.py 3/3（提醒跨
+Space 编辑中性 404 零副作用、三库搜索自报他 Space/假 Space 404、
+技能审计无令牌 401/403）。
+
+adapter 零调用登记（不造假、不新增一级入口）：
+- 重复通道（既有真接面已覆盖同一后端能力，不双写）：
+  observeBot/takeoverBot/releaseBot（opsObserve/opsTakeover/
+  opsRelease 已接）、backupList（opsBackupList）、
+  skillLibraryCatalog（skillLibrary 同端点）、usageByTask
+  （usage summary by_task 已显）、createSupportTicket/
+  getSupportTicket（submitFeedback 建单+列表/关闭已接）、
+  searchBots/searchSessions（globalSearch 已接）、desktopStatus/
+  desktopSessionControl/startDesktopSession/desktopScreenUrl/
+  browserScreenUrl（computerSummary/desktopOpen 等已接）、
+  skillBindings（listSkillBindings）、testConnection/
+  defaultAvatarId/updateAccountSettings/listSubscriptionPresets/
+  connectAvatarSSE（内部已用或既有面覆盖）。
+- 无既有入口面（新增一级入口属产品决策，登记待立项）：
+  checkMemberEmail（无成员邀请 UI）、identityPrincipals/
+  identityPermissions、knowledgeEnterpriseStatus/
+  listEnterpriseDocuments/expiringEnterpriseDocuments、
+  listMemoryDecisions、opsInbox、setOpsBalanceAlert、
+  opsLedgerDrilldown、replaceHostAllowlist、dashboardAnalytics、
+  readyCheck、evaluatePermission、avatarSnapshot、toolWhitelist、
+  skillLibraryCategories/skillLibraryUsage、routinesSummary。
+登记不造假：深色（Hughes 批准形态变更后令牌化）、English
+（全量 i18n 立项）、Teach 录制钩子（真机输入落地，草案待审链
+已真接不造录制钮）、E6 本机偏好/桌面下载外链（无后端契约）、
+市场/皮肤 C 级、云电脑 D 级、技能「暂未开放」为后端 available
+真值。
+
+| 计数 | 基线 f4f9e223 | 本批 | 说明 |
+|---|---|---|---|
+| 作者源 | 909,573B | 912,985B | 提醒编辑/三库搜索/技能审计宿主接线 |
+| innerHTML/data-act（作者源） | 0/0 | 0/0 | 未增 |
+| addEventListener（作者源） | 1 | 1 | on 本体 |
+| !important（作者源） | 0 | 0 | 未增，零新 CSS |
+| 双入口 md5 | b9fbdd0e | cb68aa4d | ui2-clean 与 ui2-workbench 相等 |
+
+验证：typecheck 干净、canonical build:islands 52 modules bundle
+343,134B（node_modules 借 fe11-buttons 树，提交前已摘）、sync
+双入口 md5 相等；pytest islands 36 + fe16 后端负测 3 过；
+双端实拍见 JOURNAL-fe16-buttons。未动固定名/staging/releases/
+latest，未正式发布，enterprise/ee 未碰。待串行合并。
+剩余：深色待 Hughes 批准、English 待 i18n、Teach 录制钩子待
+真机、console 步1/3-6/8 治理串行（他片）。

@@ -101,7 +101,7 @@ export interface ReminderSnapshot {
   ackBusy: boolean;
 }
 export interface FileEntryRow {
-  kind: "entry" | "dir" | "file";
+  kind: "entry" | "dir" | "file" | "hit";
   label: string;
   sub: string;
   path: string;
@@ -122,6 +122,7 @@ export interface FileSnapshot {
   noSpaces: boolean;
   searchQ: string;
   searchResults: FileEntryRow[] | null;
+  searchNote?: string;
   msg: string;
 }
 export interface OwnQuickSnapshot {
@@ -143,6 +144,7 @@ export interface CardBridge {
   onFileUpload(file: File | null): void;
   onFileSearchInput(value: string): void;
   onFileSearch(): void;
+  onFileSearchAll(): void;
 }
 
 export function OwnPick({ snap }: { snap: OwnPickSnapshot }) {
@@ -248,6 +250,8 @@ function PushRow({ snap, bridge }: { snap: PushSnapshot; bridge: CardBridge }) {
 
 function ReminderList({ rows, kind, snap, bridge }:
   { rows: ReminderRow[]; kind: string; snap: ReminderSnapshot; bridge: CardBridge }) {
+  const [editId, setEditId] = useState("");
+  const [editText, setEditText] = useState("");
   if (!rows.length)
     return (
       <p className="sub">
@@ -259,13 +263,35 @@ function ReminderList({ rows, kind, snap, bridge }:
   return (
     <>
       {rows.map((r) => (
-        <div className="set-line" key={kind + r.id}>
+        <div className="set-line" key={kind + r.id} style={{ flexWrap: "wrap" }}>
           <div><b>{r.name}</b><span>{r.sub}</span></div>
           <div className="set-ctl">
+            {kind === "reminder" && editId !== r.id && (
+              <button className="chip" onClick={() => {
+                setEditId(r.id); setEditText("");
+              }}>编辑</button>
+            )}
             <button className="chip" onClick={() => bridge.onAct("rrDelete", kind, r.id)}>
               删除
             </button>
           </div>
+          {kind === "reminder" && editId === r.id && (
+            <span style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+              <input className="set-sel" style={{ maxWidth: 260 }}
+                aria-label="改提醒：重说一遍时间和内容"
+                placeholder="重说一遍，如「明天下午4点提醒我开会」"
+                value={editText}
+                onChange={(e) => setEditText(e.target.value)}
+                onKeyDown={(e) => { if (e.key === "Enter") {
+                  bridge.onAct("rrUpdateReminder", r.id, editText);
+                  setEditId(""); } }} />
+              <button className="chip" onClick={() => {
+                bridge.onAct("rrUpdateReminder", r.id, editText);
+                setEditId("");
+              }}>保存修改</button>
+              <button className="chip" onClick={() => setEditId("")}>取消</button>
+            </span>
+          )}
         </div>
       ))}
     </>
@@ -374,7 +400,7 @@ function FileRow({ row, busy, bridge }:
   return (
     <div className="set-row" style={row.kind === "file" ? { flexWrap: "wrap" } : undefined}>
       <div className="tx"><b>{row.label}</b><small>{row.sub}</small></div>
-      {row.kind === "file" ? (
+      {row.kind === "hit" ? null : row.kind === "file" ? (
         <>
           <button className="chip" disabled={!!busy}
             onClick={() => bridge.onAct("filePreview", row.path)}>预览</button>
@@ -455,7 +481,7 @@ function FileCard({ snap, bridge }: { snap: FileSnapshot; bridge: CardBridge }) 
       {snap.noSpaces && <p className="sub p35-note">无空间文件区，旧账号区口径</p>}
       <div className="set-row" style={{ flexWrap: "wrap" }}>
         <div className="tx">
-          <b>搜索文件</b><small>按文件名搜索，带当前空间提示由后端验成员</small>
+          <b>搜索文件</b><small>按文件名搜索；三库搜索一次查工作区文件、知识库、企业知识库，带当前空间提示由后端验成员</small>
         </div>
         <span style={{ display: "flex", gap: 8, alignItems: "center" }}>
           <input className="set-sel" style={{ maxWidth: 170 }} aria-label="搜索文件"
@@ -464,6 +490,10 @@ function FileCard({ snap, bridge }: { snap: FileSnapshot; bridge: CardBridge }) 
             onKeyDown={(e) => { if (e.key === "Enter") bridge.onFileSearch(); }} />
           <button className="chip" disabled={!!busy} onClick={() => bridge.onFileSearch()}>
             搜索
+          </button>
+          <button className="chip" disabled={!!busy}
+            onClick={() => bridge.onFileSearchAll()}>
+            三库搜索
           </button>
         </span>
       </div>
@@ -474,6 +504,9 @@ function FileCard({ snap, bridge }: { snap: FileSnapshot; bridge: CardBridge }) 
           ))}
           {!snap.searchResults.length && (
             <p className="sub p35-note">没有搜到匹配文件（后端真搜索为空）。</p>
+          )}
+          {snap.searchNote && (
+            <p className="sub p35-note">{snap.searchNote}</p>
           )}
         </>
       )}
