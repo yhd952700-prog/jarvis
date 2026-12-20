@@ -33,11 +33,12 @@ import time
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
-#: 双引擎线协议常量：sidecar 经网关调用时自报类别的请求头/值。
-#: integration 尚无 dual_engine_registry（治理接管分片 D 登记权威时
-#: 以其为单源）；此处只认线协议字面值，不另造登记表。
-GATEWAY_CLIENT_HEADER = "X-Jarvis-Client"
-SIDECAR_CLIENT_VALUE = "node-sidecar"
+#: 双引擎线协议常量单源：dual_engine_registry（治理接管 A+D 合并
+#: 时改 import，本地常量已删，禁双定义）。
+from ..common.dual_engine_registry import (  # noqa: E402
+    GATEWAY_CLIENT_HEADER,
+    SIDECAR_CLIENT_VALUE,
+)
 
 #: 196 候选 13 组前缀（API196-REGISTRY-20261219 现行口径）。
 CANDIDATE_PREFIXES: Tuple[str, ...] = (

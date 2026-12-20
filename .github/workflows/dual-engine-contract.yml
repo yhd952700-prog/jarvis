@@ -57,6 +57,10 @@ on:
       - "pyproject.toml"
       - "uv.lock"
       - "src/common/install_manifest.py"
+      - "src/common/dual_engine_registry.py"
+      - "src/common/governance_authority.py"
+      - "tests/governance/test_dual_engine_registry.py"
+      - "tests/governance/test_authority_registry.py"
       - "src/upgrade/archive.py"
       - "packaging/build_info.py"
       - "scripts/acceptance/install_lifecycle_e2e.ps1"
@@ -138,6 +142,10 @@ on:
       - "pyproject.toml"
       - "uv.lock"
       - "src/common/install_manifest.py"
+      - "src/common/dual_engine_registry.py"
+      - "src/common/governance_authority.py"
+      - "tests/governance/test_dual_engine_registry.py"
+      - "tests/governance/test_authority_registry.py"
       - "src/upgrade/archive.py"
       - "packaging/build_info.py"
       - "scripts/acceptance/install_lifecycle_e2e.ps1"
@@ -245,6 +253,8 @@ jobs:
             tests/test_dual_engine_sidecar.py \
             tests/test_dual_engine_space_final.py \
             tests/test_sidecar_convergence.py \
+            tests/governance/test_dual_engine_registry.py \
+            tests/governance/test_authority_registry.py \
             tests/test_installer_required_files.py \
             tests/test_toolchain_pins.py \
             tests/test_installer_hash_check.py \

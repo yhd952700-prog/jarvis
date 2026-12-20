@@ -158,10 +158,12 @@ from src.upgrade.filemanifest import (  # noqa: E402
 )
 from src.upgrade.console_contract import (  # noqa: E402
     CONTRACT_RELPATH,
+    FRONTEND_CONTRACT_RELPATH,
     FrontendContractError,
     build_stamp,
     console_files_under,
     read_backend_contract_from_source,
+    ui2_files_under,
     verify_package as verify_console_contract,
 )
 
@@ -426,7 +428,7 @@ def _verify_with_updater(zf: zipfile.ZipFile) -> None:
         raise BuildError("发布包内缺少 pyproject.toml")
 
 
-def _verify_package(zip_path: Path, expected_version: str, *, require_console: bool = False) -> Tuple[str, int]:
+def _verify_package(zip_path: Path, expected_version: str, *, require_frontend: bool = False) -> Tuple[str, int]:
     """回读 ZIP，校验版本标记与 pyproject 版本；返回 (sha256, size)。"""
     sha = hashlib.sha256()
     with open(zip_path, "rb") as handle:
@@ -436,7 +438,7 @@ def _verify_package(zip_path: Path, expected_version: str, *, require_console: b
 
     with zipfile.ZipFile(zip_path) as zf:
         _verify_with_updater(zf)
-        if require_console:
+        if require_frontend:
             # 同一个校验函数升级器落盘前也会跑：打包端与安装端共用一套规则。
             try:
                 verify_console_contract(zf, expected_version)
@@ -712,14 +714,18 @@ def build(args: argparse.Namespace) -> int:
     entries.extend(doc_entries)
     entries.sort(key=lambda item: item[0])
     _log(f"  文档    用户文档白名单 {len(doc_entries)} 个文件（内部文档不进包）")
-    if app_tree and not any(rel == "console/index.html" for rel, _path in entries):
+    # 前端面 present-only（console 退役步3/4）：ui2 为硬门（亦在
+    # REQUIRED_RELEASE_FILES），旧 console 在位才验来源记录；
+    # ui2 齐全的安装树不再因缺旧包被挡。
+    if app_tree and not any(
+            rel == "ui2-workbench/index.html" for rel, _path in entries):
         raise BuildError(
-            "安装树缺少驾驶舱构建产物 console/index.html："
+            "安装树缺少 ui2 构建产物 ui2-workbench/index.html："
             "此包升级后界面不会更新，且可能与新后端接口错配，拒绝产出。"
-            "请先用 packaging/stage_payload.py 组装安装树（默认取仓库根 console/ "
-            "正典 dist），再重新打包。"
+            "请先用 packaging/stage_payload.py 组装安装树，再重新打包。"
         )
-    _verify_console_provenance(entries, version)
+    if any(rel.startswith("console/") for rel, _path in entries):
+        _verify_console_provenance(entries, version)
     total_bytes = sum(path.stat().st_size for _rel, path in entries)
     _log(f"  输入    {len(entries)} 个文件 / {total_bytes / 1024 / 1024:.1f} MB（未压缩）")
 
@@ -772,10 +778,10 @@ def build(args: argparse.Namespace) -> int:
 
     # 重新签章：安装树里的旧签章带着旧版本号/旧指纹，不能原样带进新包。
     console_stamp_bytes = b""
+    legacy_stamp = False
     if app_tree:
-        console_files = console_files_under(
-            {rel: path.read_bytes() for rel, path in entries if rel.startswith("console/")}
-        )
+        entry_bytes = {rel: path.read_bytes() for rel, path in entries}
+        console_files = console_files_under(entry_bytes)
         backend_contract = read_backend_contract_from_source(
             (root / "src" / "gateway" / "contract.py").read_text(encoding="utf-8")
         )
@@ -784,13 +790,16 @@ def build(args: argparse.Namespace) -> int:
             backend_contract=backend_contract,
             version=version,
             built_at=released_at,
+            ui2_files=ui2_files_under(entry_bytes),
         )
         console_stamp_bytes = (
             json.dumps(stamp, ensure_ascii=False, indent=2) + "\n"
         ).encode("utf-8")
+        legacy_stamp = bool(console_files)
         _log(
-            f"  前端    console {stamp['console_files']} 个文件，"
-            f"api_contract={stamp['api_contract']}，指纹 {stamp['console_fingerprint'][:12]}…"
+            f"  前端    console {stamp.get('console_files', 0)} 个文件，"
+            f"ui2 {stamp.get('ui2_files', 0)} 个文件，"
+            f"api_contract={stamp['api_contract']}"
         )
 
     tmp_zip = out_dir / f".{zip_name}.tmp"
@@ -798,14 +807,16 @@ def build(args: argparse.Namespace) -> int:
     with zipfile.ZipFile(tmp_zip, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as zf:
         _zip_write(zf, MANIFEST_NAME, marker_bytes)
         for rel, path in entries:
-            if rel == CONTRACT_RELPATH:
+            if rel in (CONTRACT_RELPATH, FRONTEND_CONTRACT_RELPATH):
                 continue
             _zip_write(zf, rel, path.read_bytes())
         if console_stamp_bytes:
-            _zip_write(zf, CONTRACT_RELPATH, console_stamp_bytes)
+            _zip_write(zf, FRONTEND_CONTRACT_RELPATH, console_stamp_bytes)
+            if legacy_stamp:
+                _zip_write(zf, CONTRACT_RELPATH, console_stamp_bytes)
     os.replace(tmp_zip, zip_path)
 
-    sha256, size = _verify_package(zip_path, version, require_console=app_tree)
+    sha256, size = _verify_package(zip_path, version, require_frontend=app_tree)
     _log(f"  产物    {zip_name}  {size} 字节（{size / 1024 / 1024:.1f} MB）")
     _log(f"  SHA256  {sha256}")
 
