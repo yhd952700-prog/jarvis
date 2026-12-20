@@ -46,16 +46,25 @@ _RAPIDOCR_HINT = (
 class OcrLine:
     text: str
     confidence: float
+    #: RapidOCR box 外接矩形 (x0, y0, x1, y1) 像素坐标；无 box 时 None。
+    #: 屏幕隐私区遮蔽区域以此为唯一区域权威。
+    box: Optional[tuple] = None
 
 
 @dataclass(frozen=True)
 class OcrResult:
-    """一次识别的结果：``text`` 是各行按阅读顺序拼起来的全文。"""
+    """一次识别的结果：``text`` 是各行按阅读顺序拼起来的全文。
+
+    全文与各行在返回前已经屏幕隐私区遮蔽（密码/银行卡/IBAN/电话/
+    密钥/邮箱，``src.common.screen_privacy`` 唯一权威）；``privacy``
+    只带计数不带原文。
+    """
 
     text: str
     lines: List[OcrLine] = field(default_factory=list)
     engine: str = "rapidocr"
     needs_review: bool = True  # 永远 True：识别结果请核对。
+    privacy: dict = field(default_factory=dict)
 
 
 def ocr_available() -> bool:
@@ -67,12 +76,15 @@ def ocr_available() -> bool:
 
 
 def ocr_status() -> dict:
+    from src.common.screen_privacy import screen_privacy_status
+
     available = ocr_available()
     return {
         "available": available,
         "engine": "rapidocr" if available else None,
         "install_hint": "" if available else _RAPIDOCR_HINT,
         "note": "离线本机识别，图片不送上云；识别结果请核对。",
+        "screen_privacy": screen_privacy_status(),
     }
 
 
@@ -133,14 +145,46 @@ def ocr_image_bytes(data: bytes, filename: str = "image.png") -> OcrResult:
         raise ValueError("图片打不开，可能是损坏的文件。") from exc
     with _engine_lock:
         result, _elapse = _get_engine()(np.asarray(image))
+    from src.common.screen_privacy import PrivacyReport, mask_sensitive_text
+
     lines: List[OcrLine] = []
+    totals = {"phone": 0, "card": 0, "iban": 0, "password_field": 0}
+    phone_available = True
     if result:
-        for _box, text, score in result:
+        for box, text, score in result:
             text = (text or "").strip()
-            if text:
-                lines.append(OcrLine(text=text, confidence=float(score or 0.0)))
+            if not text:
+                continue
+            # 屏幕隐私区：识别文字返回前先遮蔽，敏感原文不进结果、
+            # 不落日志、不送模型；计数只报数不报原文。
+            masked, report = mask_sensitive_text(text)
+            for key in totals:
+                totals[key] += getattr(report, key)
+            phone_available = phone_available and report.phone_available
+            rect = None
+            try:
+                xs = [float(point[0]) for point in box]
+                ys = [float(point[1]) for point in box]
+                rect = (min(xs), min(ys), max(xs), max(ys))
+            except Exception:
+                rect = None
+            lines.append(
+                OcrLine(
+                    text=masked,
+                    confidence=float(score or 0.0),
+                    box=rect,
+                )
+            )
+    privacy = PrivacyReport(
+        phone=totals["phone"],
+        card=totals["card"],
+        iban=totals["iban"],
+        password_field=totals["password_field"],
+        phone_available=phone_available,
+    ).as_dict()
     return OcrResult(
         text="\n".join(line.text for line in lines),
         lines=lines,
         engine="rapidocr",
+        privacy=privacy,
     )

@@ -57,6 +57,9 @@ export interface SettingsSnapshot {
     learning: string; learningState: string; learningTag: string;
     evolution: string; evolutionState: string; evolutionTag: string;
     federation: string; federationState: string; federationTag: string;
+    twin: string; twinState: string; twinTag: string;
+    beSuggestC: string; beSuggestCState: string; beSuggestCTag: string;
+    redteam: string; redteamState: string; redteamTag: string;
     logsDays: number; logsCapMiB: number;
     logsDaysLocked: boolean; logsCapLocked: boolean;
     about: string; version: string; update: string;
@@ -268,6 +271,15 @@ function OpsRows({ snap, bridge }: { snap: SettingsSnapshot; bridge: SettingsBri
       </Line>
       <Line t="外部协作与成本路由" d={o.federation} state={o.federationState}>
         <Tag t={o.federationTag} />
+      </Line>
+      <Line t="推演与孪生" d={o.twin} state={o.twinState}>
+        <Tag t={o.twinTag} />
+      </Line>
+      <Line t="迁移与投递" d={o.beSuggestC} state={o.beSuggestCState}>
+        <Tag t={o.beSuggestCTag} />
+      </Line>
+      <Line t="自我安检" d={o.redteam} state={o.redteamState}>
+        <Tag t={o.redteamTag} />
       </Line>
       <Line t="备份清单" d={o.backupSnap} state={o.backupSnapState}>
         <Tag t={o.backupSnapTag} />

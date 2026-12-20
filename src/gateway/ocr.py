@@ -46,10 +46,17 @@ async def ocr_recognize(file: UploadFile = File(...)) -> Dict[str, Any]:
     return {
         "text": result.text,
         "lines": [
-            {"text": line.text, "confidence": line.confidence}
+            {
+                "text": line.text,
+                "confidence": line.confidence,
+                "box": list(line.box) if line.box else None,
+            }
             for line in result.lines
         ],
         "engine": result.engine,
         "needs_review": True,
         "note": REVIEW_NOTE,
+        # 屏幕隐私区计数（只计数不带原文）：密码/银行卡/IBAN/电话
+        # 已在识别结果返回前遮蔽。
+        "privacy": result.privacy,
     }

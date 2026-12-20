@@ -51,6 +51,12 @@ class ApproveBody(BaseModel):
     owner_approved: bool = False
 
 
+class RehearseBody(BaseModel):
+    command: list
+    cwd: str
+    timeout_seconds: float = 120.0
+
+
 def _get_or_404(exp_id: str):
     try:
         return get_engine().get(exp_id)
@@ -63,6 +69,8 @@ def list_experiments() -> Dict[str, Any]:
     rows = get_engine().list_experiments()
     return {"experiments": rows, "total": len(rows),
             "applied": sum(1 for r in rows if r["status"] == "APPLIED"),
+            "rehearsed": sum(1 for r in rows if r["rehearsed"]),
+            "replay_ok": sum(1 for r in rows if r["replay_ok"]),
             "pending": sum(1 for r in rows
                            if r["status"] in ("PROPOSED", "RUNNING", "APPROVED"))}
 
@@ -110,6 +118,23 @@ def rollback(exp_id: str) -> Dict[str, Any]:
     exp = _get_or_404(exp_id)
     ok = get_engine().rollback(exp_id)
     return {"id": exp_id, "rolled_back": ok, "status": exp.status.value}
+
+
+@router.post("/experiments/{exp_id}/rehearse")
+def rehearse(exp_id: str, body: RehearseBody) -> Dict[str, Any]:
+    _get_or_404(exp_id)
+    try:
+        return get_engine().rehearse(
+            exp_id, body.command, body.cwd,
+            timeout_seconds=body.timeout_seconds)
+    except Exception as exc:  # SandboxError 等如实 409
+        raise HTTPException(status_code=409, detail=str(exc))
+
+
+@router.get("/experiments/{exp_id}/replay")
+def replay(exp_id: str) -> Dict[str, Any]:
+    _get_or_404(exp_id)
+    return get_engine().replay(exp_id)
 
 
 @router.get("/experiments/{exp_id}/history")

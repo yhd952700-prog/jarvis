@@ -2352,6 +2352,142 @@ class TaskLedger(SqliteTxMixin):
             "consistent": not missing and not mismatched,
         }
 
+    # ── 多机离线队列（同步面） ────────────────────────────────
+    # 台账即唯一队列真相：pending / pending_assignment 就是离线
+    # 队列，SQLite 落盘断网关机不丢；跨机同步只把台账行经既有
+    # pycrdt CRDT 实体面搬运，不另建队列表/第二真相。
+
+    def offline_queue_counts(self, owner: str) -> Dict[str, int]:
+        """本 owner 离线队列计数（前端同步面真显示用）。"""
+        with self._lock:
+            rows = self._connection().execute(
+                "SELECT status, COUNT(*) AS c FROM tasks "
+                "WHERE owner_account_id = ? GROUP BY status",
+                (str(owner or ""),),
+            ).fetchall()
+        by_status = {str(row["status"]): int(row["c"]) for row in rows}
+        queued = (
+            by_status.get(LedgerStatus.PENDING.value, 0)
+            + by_status.get(LedgerStatus.PENDING_ASSIGNMENT.value, 0)
+        )
+        return {
+            "pending": by_status.get(LedgerStatus.PENDING.value, 0),
+            "pending_assignment": by_status.get(
+                LedgerStatus.PENDING_ASSIGNMENT.value, 0),
+            "running": by_status.get(LedgerStatus.RUNNING.value, 0),
+            "queued_total": queued,
+        }
+
+    def import_sync_task(
+        self,
+        payload: Dict[str, Any],
+        *,
+        owner: str,
+        origin_node: str = "",
+        local_node: str = "",
+    ) -> Dict[str, Any]:
+        """把对端同步来的任务行落进台账（幂等 upsert）。
+
+        - owner 精确匹配才收（跨账号整条拒绝，fail-closed）；
+        - 异机 ``running`` 落地转 ``pending``：原机可能已关机，
+          本机续跑而不是永远卡在执行中；留 takeover 记录；
+        - 本机自己同步回来的 running 不动（同节点回环）；
+        - 终态/待执行原样保留，attempt/human_hold/deferred 不丢。
+        """
+        task_id = str(payload.get("task_id") or "").strip()
+        if not task_id:
+            raise ValueError("同步任务缺 task_id，已拒绝")
+        payload_owner = str(payload.get("owner_account_id") or "")
+        if payload_owner != str(owner or ""):
+            raise ValueError("同步任务归属与本机账号不一致，已拒绝")
+        status = str(payload.get("status") or "").strip().lower()
+        if status not in ALL_STATUSES:
+            status = LedgerStatus.PENDING.value
+        resumed = (
+            status == LedgerStatus.RUNNING.value
+            and bool(origin_node)
+            and str(origin_node) != str(local_node or "")
+        )
+        if resumed:
+            status = LedgerStatus.PENDING.value
+        assignee = payload.get("assignee") or {}
+        now = time.time()
+        updated_at = _epoch(payload.get("updated_at")) or now
+        with self._tx() as conn:
+            previous = conn.execute(
+                "SELECT status, owner_account_id FROM tasks WHERE task_id = ?",
+                (task_id,),
+            ).fetchone()
+            if previous is not None and str(
+                previous["owner_account_id"] or ""
+            ) != str(owner or ""):
+                raise ValueError("本地同 id 任务归属不同，已拒绝覆盖")
+            values = (
+                str(payload.get("goal_id") or task_id),
+                str(payload.get("title") or ""),
+                str(payload.get("description") or ""),
+                status,
+                "sync_resume" if resumed else str(
+                    payload.get("status_source") or "sync"),
+                str(assignee.get("type") or "none"),
+                str(assignee.get("id") or ""),
+                str(assignee.get("name") or ""),
+                str(owner or ""),
+                payload.get("space_id") or None,
+                payload.get("project_id") or None,
+                _json_dumps(payload.get("artifacts") or []),
+                payload.get("error"),
+                payload.get("technical_detail"),
+                _epoch(payload.get("created_at")),
+                _epoch(payload.get("started_at")),
+                _epoch(payload.get("completed_at"))
+                if status in TERMINAL_STATUSES else None,
+                updated_at,
+                int(payload.get("attempt_count") or 0),
+                1 if payload.get("archived") else 0,
+                1 if payload.get("human_hold") else 0,
+                1 if payload.get("deferred") else 0,
+                str(payload.get("source") or "sync"),
+                now,
+            )
+            if previous is None:
+                conn.execute(
+                    "INSERT INTO tasks(task_id, goal_id, title, description, "
+                    "status, status_source, assignee_type, assignee_id, "
+                    "assignee_name, owner_account_id, space_id, project_id, "
+                    "artifacts_json, error, technical_detail, created_at, "
+                    "started_at, completed_at, updated_at, attempt_count, "
+                    "archived, human_hold, deferred, source, last_seen_at) "
+                    "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                    (task_id, *values),
+                )
+            else:
+                conn.execute(
+                    "UPDATE tasks SET goal_id=?, title=?, description=?, "
+                    "status=?, status_source=?, assignee_type=?, "
+                    "assignee_id=?, assignee_name=?, owner_account_id=?, "
+                    "space_id=?, project_id=?, artifacts_json=?, error=?, "
+                    "technical_detail=?, created_at=?, started_at=?, "
+                    "completed_at=?, updated_at=?, attempt_count=?, "
+                    "archived=?, human_hold=?, deferred=?, source=?, "
+                    "last_seen_at=? WHERE task_id=?",
+                    (*values, task_id),
+                )
+            if resumed:
+                self._append_run(
+                    conn, task_id=task_id, step_id=None, step_key=None,
+                    event="takeover",
+                    status_from=LedgerStatus.RUNNING.value,
+                    status_to=LedgerStatus.PENDING.value,
+                    actor_type="system", actor_id="sync",
+                    reason="异机执行中任务同步落地，转待执行续跑",
+                    attempt=int(payload.get("attempt_count") or 0),
+                    detail={"origin_node": str(origin_node)},
+                )
+        task = self.get_task(task_id)
+        assert task is not None  # noqa: S101 - 刚写入的行不可能消失
+        return task
+
     def summary(self) -> Dict[str, Any]:
         with self._lock:
             conn = self._connection()

@@ -35,7 +35,7 @@
 | `dependencies` ★ | 否 | 依赖的**已装技能**，见 §3 |
 | `license` | 否 | 许可证声明，只展示 |
 | `capabilities` | 否 | 需要的既有执行器能力（JSON 清单）；风险由服务端按能力目录推导，不采信包自报 |
-| `permissions` | 否 | 包**声明**的权限面；只展示与登记，不产生实际权限 |
+| `permissions` | 否 | 包**声明**的权限清单：`类别.动作` 列表（如 `filesystem.read`，词表唯一权威 permission_center 八大类）或结构化 `{files:[{access,paths}], accounts:[{provider,access}], network:[{host,access}], actions:[...]}`；jsonschema 校验，未知权限拒绝安装；高风险声明（删文件/跑脚本/用账号/对外发送等）装前须 `confirm_permissions=true` 显式确认；分享包清单进 Ed25519 签名面。声明不产生实际权限 |
 | `allowed-tools` | 否 | 同上，只存原文 |
 | `runtime.entrypoints` | 否 | 可执行入口：`id` / `interpreter`（python/node/powershell）/ `script`（相对包根路径） |
 | `runtime.limits` | 否 | 资源上限，只能在服务端硬上限内收紧，不能放大 |
@@ -90,7 +90,7 @@ dependencies:
 
 ## 5. 安全模型（不因生态开放而降级）
 
-- **声明 ≠ 授权**：包声明的权限只用于展示与登记。脚本能不能跑，只由
+- **声明 ≠ 授权**：包声明的权限清单经词表校验、装前摊开、高风险须显式确认，分享时进签名清单防篡改；仍只用于展示与登记。脚本能不能跑，只由
   `runtime.entrypoints` 声明 + Boss 首次运行审批决定；审批按
   （技能, 入口, 包哈希, 脚本哈希）绑定，包一变自动失效。
 - **没有静默提权路径**：安装/升级不启用技能、不产生审批、不改能力目录；
