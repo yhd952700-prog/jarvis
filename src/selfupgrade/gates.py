@@ -1,4 +1,4 @@
-"""门禁编排：全量后端测试 + 前端 vitest/build + 导入检查。
+"""门禁编排：全量后端测试 + 前端 typecheck/build:islands + 导入检查。
 
 判定沿用三态：``0=PASS``、``1=有差异/FAIL``、``3=NOT VERIFIED``（工具缺失/超时）。
 任一 ``fail`` 立即停止（后续门禁不再跑），保证「不过就回退」的口径简单。
@@ -58,17 +58,19 @@ def build_gate_specs(repo: Path, include_frontend: bool = True) -> list[GateSpec
 
     if include_frontend:
         npm = resolve_npm()
-        # 现行前端源码真相：仓库根 console-src/（canonical dist 为 console/）。
-        frontend = repo / "console-src"
+        # 现行前端源码真相：frontend/ islands 组件/构建层（ui2 作者源
+        # ui2-clean/ 无 package 构建链；console 退役步5 自升门改指，
+        # 旧 console-src 不再是自升级前端门）。
+        frontend = repo / "frontend"
         if not (frontend / "package.json").is_file():
             # 源码树缺失是候选提交的真实缺陷，明确 FAIL 挡住升级；
             # 绝不静默跳过前端门禁，也绝不误报成「找不到 npm」。
-            specs.append(GateSpec("前端 vitest", ["<missing frontend>"], frontend, 1))
+            specs.append(GateSpec("前端类型检查", ["<missing frontend>"], frontend, 1))
         elif not npm:
-            specs.append(GateSpec("前端 vitest", ["<missing npm>"], frontend, 1))
+            specs.append(GateSpec("前端类型检查", ["<missing npm>"], frontend, 1))
         else:
-            specs.append(GateSpec("前端 vitest", [npm, "run", "test", "--", "--run"], frontend, 30 * 60))
-            specs.append(GateSpec("前端构建", [npm, "run", "build"], frontend, 30 * 60))
+            specs.append(GateSpec("前端类型检查", [npm, "run", "typecheck"], frontend, 30 * 60))
+            specs.append(GateSpec("前端构建", [npm, "run", "build:islands"], frontend, 30 * 60))
     return specs
 
 
@@ -135,7 +137,7 @@ def run_gates(
                     "fail",
                     0.0,
                     f"前端源码缺失：{spec.cwd / 'package.json'} 不存在"
-                    "（console-src/ 应随候选提交一起检出），前端门禁明确失败",
+                    "（frontend/ 应随候选提交一起检出），前端门禁明确失败",
                 )
             )
             break
