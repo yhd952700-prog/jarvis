@@ -31,6 +31,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from .skill_import import DEFAULT_LIMITS, resolve_source_tier
 from .skill_store import SkillStore
+from src.common.iso_time import parse_iso_datetime
 
 logger = logging.getLogger(__name__)
 
@@ -79,7 +80,7 @@ def _parse_iso(value: Any) -> Optional[datetime]:
     if not text:
         return None
     try:
-        return datetime.fromisoformat(text.replace("Z", "+00:00"))
+        return parse_iso_datetime(text)
     except ValueError:
         return None
 

@@ -86,6 +86,7 @@ from enum import Enum
 from typing import Any, Dict, Iterable, Iterator, List, Optional, Sequence, Tuple
 
 from src.common.data_paths import resolve_store_path
+from src.common.iso_time import parse_iso_datetime
 from src.common.sqlite_no_mmap import apply_no_mmap
 
 logger = logging.getLogger(__name__)
@@ -263,7 +264,7 @@ def _epoch(value: Any) -> Optional[float]:
     except ValueError:
         pass
     try:
-        parsed = datetime.fromisoformat(text.replace("Z", "+00:00"))
+        parsed = parse_iso_datetime(text)
     except ValueError:
         return None
     if parsed.tzinfo is None:

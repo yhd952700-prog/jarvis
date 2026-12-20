@@ -41,6 +41,7 @@ import tempfile
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
+from src.common.iso_time import parse_iso_datetime
 
 SCHEMA_VERSION = 1
 LOG_TAIL_LINES = 50
@@ -69,7 +70,7 @@ def _parse_iso(value: str | None) -> datetime | None:
     if not value:
         return None
     try:
-        return datetime.fromisoformat(value.replace("Z", "+00:00"))
+        return parse_iso_datetime(value)
     except ValueError:
         return None
 

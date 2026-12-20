@@ -17,6 +17,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from enum import Enum
 from typing import Any, Callable, Dict, List, Optional, Set, Tuple
+from src.common.iso_time import parse_iso_datetime
 
 
 class FeatureType(str, Enum):
@@ -463,9 +464,7 @@ class FeatureStore:
         if cached:
             # Check expiration
             if cached.expires_at:
-                exp_time = datetime.fromisoformat(
-                    cached.expires_at.replace("Z", "+00:00")
-                )
+                exp_time = parse_iso_datetime(cached.expires_at)
                 if datetime.now(timezone.utc) > exp_time:
                     # Expired
                     del self._online_store[cache_key]

@@ -24,6 +24,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from ..common.atomic_write import atomic_write_bytes
+from src.common.iso_time import parse_iso_datetime
 from ..common.windows_acl import (
     acl_is_current_user_only,
     current_user_sid,
@@ -301,7 +302,7 @@ def _parse_time(value: Any) -> Optional[datetime]:
     if not text:
         return None
     try:
-        parsed = datetime.fromisoformat(text.replace("Z", "+00:00"))
+        parsed = parse_iso_datetime(text)
     except ValueError:
         return None
     if parsed.tzinfo is None:

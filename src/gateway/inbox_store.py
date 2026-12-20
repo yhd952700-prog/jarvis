@@ -32,6 +32,8 @@ import time
 from datetime import datetime
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
+from src.common.iso_time import parse_iso_datetime
+
 logger = logging.getLogger(__name__)
 
 STORE_ENV = "JARVIS_INBOX_EXTERNAL_FILE"
@@ -244,9 +246,7 @@ def _legacy_hit(messages: List[Dict[str, Any]],
         if str(item.get("id") or "") not in targets:
             continue
         try:
-            ts = datetime.fromisoformat(
-                str(item.get("created_at")).replace("Z", "+00:00")
-            ).timestamp()
+            ts = parse_iso_datetime(str(item.get("created_at"))).timestamp()
         except (TypeError, ValueError):
             return True
         if now - ts <= DEDUPE_DEFAULT_TTL_SECONDS:

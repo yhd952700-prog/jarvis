@@ -88,6 +88,11 @@ dependencies = [
     "croniter>=7.0.0",
     # 上限 <3.0.0 来自 calendar extra：caldav → recurring-ical-events 要求
     # python-dateutil<3.0.0；dateutil 4.x 虽已发布但与该链冲突，绝不抬到 >=4.0.0。
+    # dateutil.parser.isoparse 另为唯一 ISO8601 时间解析权威（2026-12-19
+    # 全球扩展第十二批分片 A 真替换 src 内 24 处手写 replace("Z",...)
+    # + fromisoformat，单出口 src/common/iso_time.py；BSD-3-Clause，
+    # 随包锁 requirements.txt python-dateutil==2.9.0.post0、SBOM 在册，
+    # 此前 src 零 import）。声明已在位、锁/SBOM 无需动。
     "python-dateutil>=2.9.0,<3.0.0",
     # SQLAlchemy asyncio（ext.asyncio）运行期硬依赖 greenlet：干净环境只按
     # 本声明安装时缺它会让知识库等 async DB 收集/导入直接失败（0.4.6 体检

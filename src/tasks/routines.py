@@ -56,6 +56,7 @@ from typing import Any, Dict, List, Optional, Sequence
 from zoneinfo import ZoneInfo
 
 from ..common.sqlite_no_mmap import apply_no_mmap
+from src.common.iso_time import parse_iso_datetime
 
 logger = logging.getLogger(__name__)
 
@@ -1524,7 +1525,7 @@ def build_evening_digest_text(store: "RoutineStore", owner_account_id: str) -> s
             completed = task.get("completed_at") or ""
             if completed:
                 try:
-                    if datetime.fromisoformat(str(completed).replace("Z", "+00:00")).date() == today:
+                    if parse_iso_datetime(str(completed)).date() == today:
                         done_today += 1
                 except ValueError:
                     pass

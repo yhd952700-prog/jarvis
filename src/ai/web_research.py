@@ -46,6 +46,7 @@ from typing import Any, Callable, Dict, List, Optional, Sequence
 
 from . import audit as _audit
 from ..common.atomic_write import atomic_write_text, read_text_with_retry
+from src.common.iso_time import parse_iso_datetime
 
 logger = logging.getLogger("jarvis.ai.web_research")
 
@@ -346,7 +347,7 @@ def _iso(value: Any) -> str:
     if not raw:
         return ""
     try:
-        parsed = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+        parsed = parse_iso_datetime(raw)
     except ValueError:
         return ""
     return parsed.astimezone(timezone.utc).astimezone().isoformat(timespec="seconds")

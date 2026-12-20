@@ -49,6 +49,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 
 from .account_context import deny, require_account_principal, require_write_account_principal
+from src.common.iso_time import parse_iso_datetime
 
 logger = logging.getLogger(__name__)
 
@@ -274,7 +275,7 @@ def detect_stalled_tasks(
         updated_epoch: Optional[float] = None
         if updated_raw:
             try:
-                updated_epoch = datetime.fromisoformat(str(updated_raw).replace("Z", "+00:00")).timestamp()
+                updated_epoch = parse_iso_datetime(str(updated_raw)).timestamp()
             except ValueError:
                 updated_epoch = None
         if status == "failed":
@@ -1355,7 +1356,7 @@ def collect_overview(owner: str) -> Dict[str, Any]:
             completed = task.get("completed_at") or ""
             if completed:
                 try:
-                    if datetime.fromisoformat(str(completed).replace("Z", "+00:00")).date() == today:
+                    if parse_iso_datetime(str(completed)).date() == today:
                         done_today += 1
                 except ValueError:
                     pass

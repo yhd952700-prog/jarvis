@@ -26,6 +26,7 @@ from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
 from src._time import utc_now
+from src.common.iso_time import parse_iso_datetime
 
 from .store import (
     knowledge_db_path,
@@ -212,14 +213,13 @@ def _normalize_expiry(value: Any) -> Optional[str]:
     text = str(value or "").strip()
     if not text:
         return None
-    candidate = text.replace("Z", "+00:00")
     try:
         from datetime import date, datetime, time
 
-        if re.fullmatch(r"\d{4}-\d{2}-\d{2}", candidate):
-            parsed = datetime.combine(date.fromisoformat(candidate), time(23, 59, 59))
+        if re.fullmatch(r"\d{4}-\d{2}-\d{2}", text):
+            parsed = datetime.combine(date.fromisoformat(text), time(23, 59, 59))
         else:
-            parsed = datetime.fromisoformat(candidate)
+            parsed = parse_iso_datetime(text)
             if parsed.tzinfo is not None:
                 parsed = parsed.astimezone(tz=None).replace(tzinfo=None)
     except ValueError as exc:
