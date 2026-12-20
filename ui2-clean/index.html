@@ -1,5 +1,5 @@
 <!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>JARVIS 贾维斯工作台</title><link rel="manifest" href="manifest.webmanifest">
+<title>JARVIS 贾维斯工作台</title><link rel="manifest" href="manifest.webmanifest"><script>if("serviceWorker" in navigator){window.addEventListener("load",function(){navigator.serviceWorker.register("/ui2/sw.js",{scope:"/ui2/"}).catch(function(){})})}</script>
 <style>
 /* 级联层单权威（fe9 important 根治）：全部组件样式在 workbench 层；
    跨组件保证（select chevron 留白 / reduced-motion / 手机触控地板）
@@ -1351,7 +1351,7 @@ Error generating stack: `+i.message+`
     ops: { liveCapable: true, label: "设置运维" }
   };
   var mode = { live: false, reason: "init", standalone: !!window.__JARVIS_STANDALONE__ };
-  // 沙箱/预览环境禁用 serviceWorker 时静默降级：本页从不注册 SW，
+  // 沙箱/预览环境禁用 serviceWorker 时静默降级：外壳 SW 注册失败静默，
   // 仅防宿主或旧代码的 SW SecurityError 变成未处理弹窗；其他错误不吞。
   try {
     on(window, "unhandledrejection", function (ev) {
