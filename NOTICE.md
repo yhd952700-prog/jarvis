@@ -138,6 +138,12 @@ OpenMausBot file-viewers (commit a6a2b8b4fdf373ea6032f90d59f5c62b00feaa11,
 Apache License 2.0, Copyright 2026 Milind Soni and OpenMausBot contributors;
 enterprise/ not read or used).
 
+focus-trap 8.2.6 and tabbable (MIT License, Copyright (c) 2015
+David Clark and focus-trap contributors): `frontend/src/workbench/
+a11y.tsx` uses focus-trap (npm dependency) as the sole focus-trap
+authority for workbench dialogs (initial focus, Tab cycling,
+nested-trap pause/resume, focus restore to the opener).
+
 Workbox (MIT License, Copyright 2018 Google LLC): `frontend/src/sw.ts`
 uses workbox-core / workbox-expiration / workbox-precaching /
 workbox-routing / workbox-strategies 7.4.1 (npm, devDependencies) to

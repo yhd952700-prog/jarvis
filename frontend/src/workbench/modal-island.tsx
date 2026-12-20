@@ -14,6 +14,8 @@ import { createRoot } from "react-dom/client";
 import { flushSync } from "react-dom";
 import { OwnPick, type OwnPickSnapshot } from "./cards-island";
 import { SearchIcon } from "./icons";
+import { useFocusTrap, menuKeyDown, focusFirstMenuItem,
+  menuFocusRestore } from "./a11y";
 
 export interface VaultFieldSnap {
   key: string; label: string; required: boolean;
@@ -119,7 +121,7 @@ function DispatchModal({ snap, bridge }:
   return (<>
     <h3>派任务给 {snap.name}</h3>
     <label>任务内容
-      <textarea id="jcTaskText" rows={3} autoFocus value={text}
+      <textarea id="jcTaskText" rows={3} value={text}
         placeholder="说清要做什么、做到什么算完成"
         onChange={(e) => setText(e.target.value)} />
     </label>
@@ -142,7 +144,7 @@ function SpaceCreateModal({ snap, bridge }:
   return (<>
     <h3>建空间</h3>
     <label>空间名称
-      <input id="coName" autoFocus value={name} placeholder="例如：市场部"
+      <input id="coName" value={name} placeholder="例如：市场部"
         onChange={(e) => setName(e.target.value)} />
     </label>
     <label>哪些 Bot 在这个空间</label>
@@ -181,7 +183,7 @@ function DraftCreateModal({ snap, bridge }:
     <h3>创建员工草稿</h3>
     <p>{snap.leaderName} 拟的草稿，你确认后才真创建。汇报对象：{snap.leaderName}。</p>
     <label>员工名称
-      <input id="jcDraftName" autoFocus value={name} placeholder="给它起个名字"
+      <input id="jcDraftName" value={name} placeholder="给它起个名字"
         onChange={(e) => setName(e.target.value)} />
     </label>
     <label>一句话职责
@@ -326,7 +328,7 @@ function VaultFormModal({ snap, bridge }:
       ? "凭据只进后端加密存储，列表恒掩码。"
       : "演示模式不保存凭据明文，只留掩码条目在内存。"}</p>
     <label>名称 *
-      <input id="jcVaultLabel" autoFocus value={label} autoComplete="off"
+      <input id="jcVaultLabel" value={label} autoComplete="off"
         onChange={(e) => setLabel(e.target.value)} />
     </label>
     <label>类型
@@ -436,15 +438,29 @@ function LogModal({ snap, bridge }:
   </>);
 }
 
+const MODAL_LABEL: Record<ModalSnap["kind"], string> = {
+  confirm: "确认", dispatch: "派任务", "space-create": "创建空间",
+  "draft-create": "创建员工", "staged-confirm": "确认创建",
+  "staged-result": "创建结果", "vault-form": "保险库条目",
+  "vault-reveal": "查看保险库条目", "vault-use": "使用保险库条目",
+  log: "记录",
+};
 function ModalView({ snap, bridge }: { snap: ModalSnap; bridge: ModalBridge }) {
   // Close affordance is rendered by the island itself (sixth batch B:
   // the walkfix enhanceModal enhancer that injected .modal-close into
   // every modal is deleted; each modal island owns its close button).
-  return (<>
-    <button type="button" className="modal-close" aria-label="关闭"
-      onClick={() => bridge.onClose()}>×</button>
-    <ModalBody snap={snap} bridge={bridge} />
-  </>);
+  // Focus trap/restore: shared focus-trap core (a11y.tsx).
+  const ref = useRef<HTMLDivElement>(null);
+  useFocusTrap(ref, { initialFocus: "input, textarea, select" });
+  return (
+    <div ref={ref} role="dialog" aria-modal="true" tabIndex={-1}
+      aria-label={"title" in snap && snap.title
+        ? snap.title : MODAL_LABEL[snap.kind]}>
+      <button type="button" className="modal-close" aria-label="关闭"
+        onClick={() => bridge.onClose()}>×</button>
+      <ModalBody snap={snap} bridge={bridge} />
+    </div>
+  );
 }
 
 function ModalBody({ snap, bridge }: { snap: ModalSnap; bridge: ModalBridge }) {
@@ -481,9 +497,13 @@ export interface SpaceMenuSnap {
   items: { val: string; name: string; sub?: string; on?: boolean }[];
 }
 export function mountSpaceMenu(el: HTMLElement, snap: SpaceMenuSnap,
-  bridge: { onPick(val: string): void }) {
-  const root = createRoot(el);
-  flushSync(() => root.render(<>
+  bridge: { onPick(val: string): void; onClose?: () => void }) {
+  function View() {
+    const ref = useRef<HTMLDivElement>(null);
+    useEffect(() => { focusFirstMenuItem(ref.current); }, []);
+    return (
+      <div ref={ref} role="menu" aria-label="选择空间"
+        onKeyDown={(e) => menuKeyDown(e, bridge.onClose)}>
     {snap.items.map((it) => (
       <button key={it.val || "__all"} type="button" role="menuitem"
         data-space-val={it.val}
@@ -495,8 +515,13 @@ export function mountSpaceMenu(el: HTMLElement, snap: SpaceMenuSnap,
         {it.sub ? <small>{it.sub}</small> : null}
       </button>
     ))}
-  </>));
-  return () => root.unmount();
+      </div>
+    );
+  }
+  const restore = menuFocusRestore(el);
+  const root = createRoot(el);
+  flushSync(() => root.render(<View />));
+  return () => { root.unmount(); restore(); };
 }
 
 // Inline confirm dialog (replaces native confirm): focus lands on
@@ -513,8 +538,11 @@ export function mountInlineConfirm(el: HTMLElement,
       doneRef.current = true;
       bridge.onDone(v);
     }
+    const boxRef = useRef<HTMLDivElement>(null);
+    useFocusTrap(boxRef, {
+      initialFocus: snap.danger ? ".ic-cancel" : ".ic-ok",
+    });
     useEffect(() => {
-      (snap.danger ? cancelRef.current : okRef.current)?.focus();
       function onKey(e: KeyboardEvent) {
         if (e.key === "Escape") {
           e.preventDefault(); e.stopPropagation(); done(false);
@@ -528,13 +556,14 @@ export function mountInlineConfirm(el: HTMLElement,
       return () => document.removeEventListener("keydown", onKey, true);
     }, []);
     return (
-      <div className="modal ic-modal">
+      <div className="modal ic-modal" ref={boxRef} role="alertdialog"
+        aria-modal="true" aria-label={snap.msg} tabIndex={-1}>
         <p className="ic-msg">{snap.msg}</p>
         <div className="ic-acts">
-          <button type="button" className="btn-g" ref={cancelRef}
+          <button type="button" className="btn-g ic-cancel" ref={cancelRef}
             onClick={() => done(false)}>取消</button>
           <button type="button" ref={okRef}
-            className={"btn-p" + (snap.danger ? " ic-danger" : "")}
+            className={"btn-p ic-ok" + (snap.danger ? " ic-danger" : "")}
             onClick={() => done(true)}>确认</button>
         </div>
       </div>
@@ -558,6 +587,8 @@ export function mountGlobalSearch(el: HTMLElement,
       () => bridge.onQuery(""));
     const [cur, setCur] = useState(0);
     const listRef = useRef<HTMLDivElement>(null);
+    const boxRef = useRef<HTMLDivElement>(null);
+    useFocusTrap(boxRef, { initialFocus: "#jcGsInput" });
     useEffect(() => {
       const on = listRef.current?.querySelector(".jc-gs-item.on");
       if (on && (on as HTMLElement).scrollIntoView)
@@ -567,7 +598,8 @@ export function mountGlobalSearch(el: HTMLElement,
     return (<>
       <div className="jc-gs-scrim" aria-hidden="true"
         onClick={() => bridge.onClose()} />
-      <div className="jc-gs-box" role="dialog" aria-label="全局搜索"
+      <div className="jc-gs-box" ref={boxRef} role="dialog"
+        aria-modal="true" aria-label="全局搜索" tabIndex={-1}
         onKeyDown={(e) => {
           if (e.key === "Escape") {
             e.preventDefault(); bridge.onClose();
@@ -575,7 +607,11 @@ export function mountGlobalSearch(el: HTMLElement,
         }}>
         <button type="button" className="jc-gs-close" aria-label="关闭搜索"
           onClick={() => bridge.onClose()}>×</button>
-        <input id="jcGsInput" type="search" autoFocus value={q}
+        <input id="jcGsInput" type="search" value={q}
+          role="combobox" aria-expanded={items.length > 0}
+          aria-controls="jcGsList"
+          aria-activedescendant={items.length
+            ? "jcGsOpt" + cur : undefined}
           placeholder="搜索 Bot、聊天、设置" aria-label="搜索 Bot、聊天、设置"
           onChange={(e) => {
             setQ(e.target.value);
@@ -588,11 +624,19 @@ export function mountGlobalSearch(el: HTMLElement,
               setCur(Math.min(items.length - 1, cur + 1));
             } else if (e.key === "ArrowUp") {
               e.preventDefault(); setCur(Math.max(0, cur - 1));
+            } else if (e.key === "Home") {
+              e.preventDefault(); setCur(0);
+            } else if (e.key === "End") {
+              e.preventDefault(); setCur(Math.max(0, items.length - 1));
             } else if (e.key === "Enter") {
               e.preventDefault(); bridge.onPick(cur);
             }
           }} />
-        <div id="jcGsList" ref={listRef}>
+        <p className="jc-sr-only" role="status">
+          {items.length ? "共 " + items.length + " 条结果，上下键选择，回车打开"
+            : "没有找到结果"}</p>
+        <div id="jcGsList" ref={listRef} role="listbox"
+          aria-label="搜索结果">
           {!items.length
             ? <div className="jc-gs-empty">没有找到</div>
             : items.map((it, i) => {
@@ -600,7 +644,9 @@ export function mountGlobalSearch(el: HTMLElement,
                 last = it.g;
                 return (<React.Fragment key={i}>
                   {head ? <div className="jc-gs-h">{head}</div> : null}
-                  <button type="button" data-gs={i}
+                  <button type="button" data-gs={i} role="option"
+                    id={"jcGsOpt" + i} aria-selected={i === cur}
+                    tabIndex={-1}
                     className={"jc-gs-item" + (i === cur ? " on" : "")}
                     onClick={() => bridge.onPick(i)}>
                     <span className="jc-grow">{it.t}</span>

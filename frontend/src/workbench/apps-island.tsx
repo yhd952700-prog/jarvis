@@ -23,7 +23,8 @@
 // POST /v1/connect-apps/activepieces/connect (connect_apps
 // single channel, no fake credential). Local-runtime accounts
 // never offer Key/OAuth entry — that old presentation is gone.
-import React, { useState } from "react";
+import React, { useRef, useState } from "react";
+import { useFocusTrap } from "./a11y";
 import { createRoot } from "react-dom/client";
 import { renderInto } from "./islands";
 import { IconSvg, type IconNode } from "./icons";
@@ -303,12 +304,17 @@ export function mountAppsError(id: string, bridge: AppsBridge): boolean {
 function Shell({ title, err, children, acts }:
   { title: string; err: string; children: React.ReactNode;
     acts: React.ReactNode }) {
-  return (<>
-    <h3>{title}</h3>
-    {children}
-    <p role="alert">{err}</p>
-    <div className="acts jc-card-acts">{acts}</div>
-  </>);
+  const ref = useRef<HTMLDivElement>(null);
+  useFocusTrap(ref, { initialFocus: "input, textarea, select" });
+  return (
+    <div ref={ref} role="dialog" aria-modal="true" aria-label={title}
+      tabIndex={-1}>
+      <h3>{title}</h3>
+      {children}
+      <p role="alert">{err}</p>
+      <div className="acts jc-card-acts">{acts}</div>
+    </div>
+  );
 }
 function AppsModalView({ modal, live, bridge }:
   { modal: AppsModal; live: boolean; bridge: AppsBridge }) {
@@ -352,20 +358,20 @@ function AppsModalView({ modal, live, bridge }:
           : "演示模式只留内存账号，不保存凭据。"}
           {" "}Google Drive 按裁定先不连，不在此添加。</p>
         <label>服务</label>
-        <select value={serviceId}
+        <select aria-label="服务" value={serviceId}
           onChange={(e) => setServiceId(e.target.value)}>
           {modal.services.map((s) => (
             <option key={s.id} value={s.id}>{s.name}</option>))}
           <option value="__custom">自定义服务…</option>
         </select>
         <label>自定义服务 ID（选自定义时填）</label>
-        <input type="text" placeholder="例如 my-service" value={customId}
+        <input aria-label="自定义服务 ID（选自定义时填）" type="text" placeholder="例如 my-service" value={customId}
           onChange={(e) => setCustomId(e.target.value)} />
         <label>账号备注名</label>
-        <input type="text" placeholder="例如 公司主账号" value={label}
+        <input aria-label="账号备注名" type="text" placeholder="例如 公司主账号" value={label}
           onChange={(e) => setLabel(e.target.value)} />
         <label>绑定空间（可选）</label>
-        <select value={spaceId} onChange={(e) => setSpaceId(e.target.value)}>
+        <select aria-label="绑定空间（可选）" value={spaceId} onChange={(e) => setSpaceId(e.target.value)}>
           <option value="">不绑（未隔离）</option>
           {modal.spaces.map((s) => (
             <option key={s.spaceId} value={s.spaceId}>{s.name}</option>))}
@@ -384,7 +390,7 @@ function AppsModalView({ modal, live, bridge }:
       </>}>
         <p>Key 只进后端加密存储，输入后立即清空，员工看不到。真验通过才显示已连接，无法确认显示已保存待验证。</p>
         <label>API Key</label>
-        <input type="password" autoComplete="off" value={apiKey}
+        <input aria-label="API Key" type="password" autoComplete="off" value={apiKey}
           onChange={(e) => setApiKey(e.target.value)} />
       </Shell>
     );
@@ -423,12 +429,12 @@ function AppsModalView({ modal, live, bridge }:
         : <p>暂无空间授权</p>}
       {modal.spaces.length ? (<>
         <label>空间</label>
-        <select value={gSpace} onChange={(e) => setGSpace(e.target.value)}>
+        <select aria-label="空间" value={gSpace} onChange={(e) => setGSpace(e.target.value)}>
           {modal.spaces.map((s) => (
             <option key={s.spaceId} value={s.spaceId}>{s.name}</option>))}
         </select>
         <label>上限</label>
-        <select value={gMax} onChange={(e) => setGMax(e.target.value)}>
+        <select aria-label="上限" value={gMax} onChange={(e) => setGMax(e.target.value)}>
           <option value="read">只读</option>
           <option value="write">可写</option>
           <option value="none">禁止</option>
@@ -443,20 +449,20 @@ function AppsModalView({ modal, live, bridge }:
         : <p>暂无员工授权（没勾选的员工不能用）</p>}
       {modal.employees.length ? (<>
         <label>员工</label>
-        <select value={gEmp} onChange={(e) => setGEmp(e.target.value)}>
+        <select aria-label="员工" value={gEmp} onChange={(e) => setGEmp(e.target.value)}>
           {modal.employees.map((e) => (
             <option key={e.id} value={e.id}>{e.name}</option>))}
         </select>
         <label>工具 ID（* 为全部）</label>
-        <input type="text" value={gTool}
+        <input aria-label="工具 ID（* 为全部）" type="text" value={gTool}
           onChange={(e) => setGTool(e.target.value)} />
         <label>读写</label>
-        <select value={gAccess} onChange={(e) => setGAccess(e.target.value)}>
+        <select aria-label="读写" value={gAccess} onChange={(e) => setGAccess(e.target.value)}>
           <option value="read">只读</option>
           <option value="write">可写</option>
         </select>
         <label>策略</label>
-        <select value={gPolicy} onChange={(e) => setGPolicy(e.target.value)}>
+        <select aria-label="策略" value={gPolicy} onChange={(e) => setGPolicy(e.target.value)}>
           <option value="allow">允许</option>
           <option value="ask_each_time">每次询问你</option>
           <option value="read_only">只读</option>
@@ -467,12 +473,12 @@ function AppsModalView({ modal, live, bridge }:
           保存员工授权</button>
         <h4>试一下能不能用</h4>
         <label>员工</label>
-        <select value={aEmp} onChange={(e) => setAEmp(e.target.value)}>
+        <select aria-label="员工" value={aEmp} onChange={(e) => setAEmp(e.target.value)}>
           {modal.employees.map((e) => (
             <option key={e.id} value={e.id}>{e.name}</option>))}
         </select>
         <label>操作</label>
-        <select value={aOp} onChange={(e) => setAOp(e.target.value)}>
+        <select aria-label="操作" value={aOp} onChange={(e) => setAOp(e.target.value)}>
           <option value="read">读</option>
           <option value="write">写</option>
         </select>

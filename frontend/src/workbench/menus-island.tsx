@@ -13,6 +13,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { flushSync } from "react-dom";
+import { menuKeyDown, focusFirstMenuItem, menuFocusRestore } from "./a11y";
 
 export interface BotMenuSnap {
   pinned: boolean;
@@ -42,11 +43,7 @@ function BotMenuView({ snap, bridge }:
   const typeahead = useRef<TypeaheadState | null>(null);
   const rootRef = useRef<HTMLDivElement>(null);
 
-  useEffect(() => {
-    rootRef.current
-      ?.querySelector<HTMLButtonElement>("button:not([disabled])")
-      ?.focus();
-  }, []);
+  useEffect(() => { focusFirstMenuItem(rootRef.current); }, []);
   useEffect(() => { bridge.onLayout(); }, [showMove]);
 
   function items(): HTMLButtonElement[] {
@@ -55,24 +52,10 @@ function BotMenuView({ snap, bridge }:
       ?? []);
   }
   function onKeyDown(e: React.KeyboardEvent) {
-    if (e.key === "Escape" || e.key === "Tab") {
-      bridge.onClose();
-      return;
-    }
+    if (menuKeyDown(e, bridge.onClose)) return;
     const list = items();
     if (!list.length) return;
     const cur = list.indexOf(document.activeElement as HTMLButtonElement);
-    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-      e.preventDefault();
-      list[(cur + (e.key === "ArrowDown" ? 1 : -1) + list.length)
-        % list.length].focus();
-      return;
-    }
-    if (e.key === "Home" || e.key === "End") {
-      e.preventDefault();
-      list[e.key === "Home" ? 0 : list.length - 1].focus();
-      return;
-    }
     if (bridge.isTypeaheadKey(e)) {
       typeahead.current = bridge.typeaheadText(
         typeahead.current, e.key, Date.now());
@@ -137,26 +120,36 @@ function BotMenuView({ snap, bridge }:
 
 export function mountBotMenu(el: HTMLElement, snap: BotMenuSnap,
   bridge: BotMenuBridge) {
+  const restore = menuFocusRestore(el);
   const root = createRoot(el);
   flushSync(() => root.render(<BotMenuView snap={snap} bridge={bridge} />));
-  return () => root.unmount();
+  return () => { root.unmount(); restore(); };
 }
 
 // Bottom 连接应用/工具/技能 popover: host owns placement and
 // outside-click dismissal via the single JarvisClean.onClick
 // channel; the island renders the three entries and emits the pick.
 export function mountAppsPop(el: HTMLElement,
-  bridge: { onPick(key: string): void }) {
+  bridge: { onPick(key: string): void; onClose?: () => void }) {
   const entries: [string, string][] = [["apps", "连接应用"],
     ["tools", "工具"], ["skills", "技能"]];
+  function View() {
+    const ref = useRef<HTMLDivElement>(null);
+    useEffect(() => { focusFirstMenuItem(ref.current); }, []);
+    return (
+      <div ref={ref} role="menu" aria-label="连接应用、工具与技能"
+        onKeyDown={(e) => menuKeyDown(e, bridge.onClose)}>
+        {entries.map(([key, label]) => (
+          <button key={key} type="button" role="menuitem"
+            onClick={() => bridge.onPick(key)}>
+            {label}
+          </button>
+        ))}
+      </div>
+    );
+  }
+  const restore = menuFocusRestore(el);
   const root = createRoot(el);
-  flushSync(() => root.render(<>
-    {entries.map(([key, label]) => (
-      <button key={key} type="button" role="menuitem"
-        onClick={() => bridge.onPick(key)}>
-        {label}
-      </button>
-    ))}
-  </>));
-  return () => root.unmount();
+  flushSync(() => root.render(<View />));
+  return () => { root.unmount(); restore(); };
 }

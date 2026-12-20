@@ -438,7 +438,7 @@ export function CompanyView({ snap, bridge }:
             </label>
           )) : <p style={muted}>还没有任务，在下面派第一个活。</p>}
           <div className="sp-row">
-            <input className="spTaskIn" placeholder="派个活，例如：调研竞品价格"
+            <input className="spTaskIn" aria-label="派个活" placeholder="派个活，例如：调研竞品价格"
               value={taskDraft} onChange={(e) => setTaskDraft(e.target.value)} />
             <button type="button" className="btn-p" onClick={addTask}>派活</button>
           </div>
@@ -462,7 +462,7 @@ export function CompanyView({ snap, bridge }:
           </div>
         )) : <p style={muted}>在空间里说话，成员 Bot 都看得见。</p>}
         <div className="sp-row">
-          <input className="spMsgIn" placeholder="在空间里说点什么…"
+          <input className="spMsgIn" aria-label="空间聊天输入" placeholder="在空间里说点什么…"
             value={msgDraft} onChange={(e) => setMsgDraft(e.target.value)}
             onKeyDown={(e) => {
               if (e.key === "Enter" && !e.nativeEvent.isComposing &&

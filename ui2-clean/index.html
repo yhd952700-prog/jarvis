@@ -343,6 +343,13 @@ details.dept-opt summary{display:flex;align-items:center;gap:var(--sp-2);min-hei
 /* V-10 焦点与状态安静度:全交互元素琥珀焦点环;列表只留 dot+预览文案两重信号,
    头像动画只在聊天头/电脑区;连接模型表单字段补齐样式与 44px 触摸高 */
 button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible,a:focus-visible,summary:focus-visible,[tabindex]:focus-visible{outline:2px solid var(--focus-ring);outline-offset:2px}
+.jc-sr-only{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}
+.jc-skip{position:fixed;left:12px;top:-60px;z-index:400;background:var(--panel,#fff);color:var(--ink);border:1px solid var(--border,#e5e0d8);border-radius:10px;padding:10px 16px;transition:top .15s}
+.jc-skip:focus{top:12px}
+.jc-shortcuts{margin:0}.jc-shortcuts>div{display:flex;gap:16px;padding:8px 0;border-bottom:1px solid var(--border,#e5e0d8)}
+.jc-shortcuts dt{min-width:150px}.jc-shortcuts dd{margin:0;color:var(--ink2,#555)}
+.jc-shortcuts kbd{font:inherit;font-weight:600}
+.jc-mention button.on{background:var(--surface-selected,rgba(0,0,0,.06))}
 .search input:focus-visible,.comp-in input:focus-visible{border-radius:var(--rd-8)}
 .mh input:not([type="checkbox"]):focus-visible,.mh textarea:focus-visible{outline:2px solid var(--focus-ring);outline-offset:2px}
 .bot .av img{animation:none;filter:none;opacity:1}
@@ -948,39 +955,39 @@ Error generating stack: `+i.message+`
 </head><body>
 <div id="liveBanner" role="status"></div>
 <div class="app">
-  <aside class="side" id="side">
+  <aside class="side" id="side" aria-label="员工列表">
     <div class="side-head"><button type="button" class="space-sel" id="spaceSel" aria-label="选择空间" aria-haspopup="menu">全部空间 ▾</button><span id="jcSearchBtn"></span><input id="q" type="hidden" value=""><button class="create-plus" id="createPlusBtn" aria-label="创建 Bot" title="创建 Bot">＋</button></div>    <div class="roster" id="roster"></div>
-    <div class="side-foot"><button class="side-brand" id="menuBtn" aria-label="打开工作台菜单" aria-haspopup="true"><img data-egg alt="贾维斯"></button><span id="notifyBellDesk"></span><button class="apps-grid" id="appsGridBtn" aria-label="连接应用、工具与技能" title="连接应用"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="3" y="3" width="7" height="7" rx="1.6"/><rect x="14" y="3" width="7" height="7" rx="1.6"/><rect x="3" y="14" width="7" height="7" rx="1.6"/><rect x="14" y="14" width="7" height="7" rx="1.6"/></svg></button></div>
+    <div class="side-foot"><button class="side-brand" id="menuBtn" aria-label="打开工作台菜单" aria-haspopup="menu" aria-expanded="false"><img data-egg alt="贾维斯"></button><span id="notifyBellDesk"></span><button class="apps-grid" id="appsGridBtn" aria-label="连接应用、工具与技能" title="连接应用"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="3" y="3" width="7" height="7" rx="1.6"/><rect x="14" y="3" width="7" height="7" rx="1.6"/><rect x="3" y="14" width="7" height="7" rx="1.6"/><rect x="14" y="14" width="7" height="7" rx="1.6"/></svg></button></div>
   </aside>
 
-  <main class="view on" id="view-chat">
+  <main class="view on" id="view-chat" tabindex="-1" aria-label="聊天">
     <section class="chat">
       <div class="chat-top"><div class="pill"><span class="face" id="chatAv"></span><div><b id="chatName"></b><span id="chatState"></span></div></div>
       <div class="top-r" id="chatActs"></div></div>
-      <div class="stream"><div class="col" id="col"></div></div>
-      <div class="composer"><div class="attach-chips" id="attachChipsDesk"></div><div class="jc-voice-bar-mount" id="voiceBarDesk"></div><div class="comp-in"><span class="jc-composer-mount" id="composerDesk"></span><span class="jc-voice-mount" id="voiceMicDesk"></span><input id="input" placeholder="" autocomplete="off">
+      <div class="stream"><div class="col" id="col" role="log" aria-live="off" aria-label="对话记录"></div></div>
+      <div class="composer"><div class="attach-chips" id="attachChipsDesk"></div><div class="jc-voice-bar-mount" id="voiceBarDesk"></div><div class="comp-in"><span class="jc-composer-mount" id="composerDesk"></span><span class="jc-voice-mount" id="voiceMicDesk"></span><input id="input" placeholder="" autocomplete="off" aria-label="给员工发消息">
       <button type="button" class="chip" id="jcDispatchDesk">派任务</button><button class="send" id="sendDeskBtn" aria-label="发送"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M12 19V5M5 12l7-7 7 7"/></svg></button></div>      </div>
     </section>
-    <aside class="comp" id="compPanel"></aside>
+    <aside class="comp" id="compPanel" aria-label="电脑区"></aside>
   </main>
 
-  <main class="view" id="view-work"><div class="page"><h2>工作</h2><div id="workWrap"></div></div></main>
-  <main class="view" id="view-org"><div class="page"><h2>组织架构</h2><div id="orgWrap"></div></div></main>
-  <main class="view" id="view-settings"><div class="page"><h2>设置</h2><div id="settingsWrap"></div></div></main>
-  <main class="view" id="view-vault"><div class="page"><h2>保险库</h2><p class="sub">登录信息、支付、联系信息与环境密钥。明文只在你显式查看时短暂显示，员工使用须经你批准。</p><div id="vaultWrap"></div></div></main>
-  <main class="view" id="view-apps"><div class="page"><h2>连接应用</h2><div id="appsWrap"></div></div></main>
-  <main class="view" id="view-skills"><div class="page"><h2>技能</h2><div id="skillsWrap"></div></div></main>
-  <main class="view" id="view-tools"><div class="page"><h2>工具</h2><div id="toolsWrap"></div></div></main>
-  <main class="view" id="view-models"><div class="page"><h2>连接模型</h2>
+  <main class="view" id="view-work" tabindex="-1" aria-label="工作"><div class="page"><h2>工作</h2><div id="workWrap"></div></div></main>
+  <main class="view" id="view-org" tabindex="-1" aria-label="组织架构"><div class="page"><h2>组织架构</h2><div id="orgWrap"></div></div></main>
+  <main class="view" id="view-settings" tabindex="-1" aria-label="设置"><div class="page"><h2>设置</h2><div id="settingsWrap"></div></div></main>
+  <main class="view" id="view-vault" tabindex="-1" aria-label="保险库"><div class="page"><h2>保险库</h2><p class="sub">登录信息、支付、联系信息与环境密钥。明文只在你显式查看时短暂显示，员工使用须经你批准。</p><div id="vaultWrap"></div></div></main>
+  <main class="view" id="view-apps" tabindex="-1" aria-label="连接应用"><div class="page"><h2>连接应用</h2><div id="appsWrap"></div></div></main>
+  <main class="view" id="view-skills" tabindex="-1" aria-label="技能"><div class="page"><h2>技能</h2><div id="skillsWrap"></div></div></main>
+  <main class="view" id="view-tools" tabindex="-1" aria-label="工具"><div class="page"><h2>工具</h2><div id="toolsWrap"></div></div></main>
+  <main class="view" id="view-models" tabindex="-1" aria-label="连接模型"><div class="page"><h2>连接模型</h2>
     <div class="mh" id="models"></div></div></main>
 </div>
 <div class="floatbar" id="floatBar">
   <button id="floatMenuBtn" aria-label="打开菜单"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg>菜单</button>
   <button id="floatRosterBtn" aria-label="展开员工列表"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="m10 6 6 6-6 6"/></svg>员工</button>
 </div>
-<div class="menu-pop" id="menuPop" role="menu">
+<div class="menu-pop" id="menuPop" role="menu" aria-label="工作台菜单">
   <div class="mp-h"><img data-egg alt="贾维斯"><div><b>JARVIS</b><span>AI 员工工作台</span></div></div>
-  <nav class="nav" id="nav"></nav>
+  <nav class="nav" id="nav" aria-label="工作台导航"></nav>
 </div>
 
 <div class="phone" id="phone">
@@ -992,8 +999,8 @@ Error generating stack: `+i.message+`
   <section class="ph-view" id="ph-detail">
     <div class="ph-chat-top" id="phDetailHead"></div>
     <div class="ph-comp" id="phComp"></div>
-    <div class="ph-stream"><div class="col" id="phCol"></div></div>
-    <div class="composer"><div class="attach-chips" id="attachChipsPh"></div><div class="jc-voice-bar-mount" id="voiceBarPh"></div><div class="comp-in"><span class="jc-composer-mount" id="composerPh"></span><span class="jc-voice-mount" id="voiceMicPh"></span><input id="phInput" placeholder="" autocomplete="off">
+    <div class="ph-stream"><div class="col" id="phCol" role="log" aria-live="off" aria-label="对话记录"></div></div>
+    <div class="composer"><div class="attach-chips" id="attachChipsPh"></div><div class="jc-voice-bar-mount" id="voiceBarPh"></div><div class="comp-in"><span class="jc-composer-mount" id="composerPh"></span><span class="jc-voice-mount" id="voiceMicPh"></span><input id="phInput" placeholder="" autocomplete="off" aria-label="给员工发消息">
       <button type="button" class="chip" id="jcDispatchPh">派任务</button><button class="send" id="sendPhBtn" aria-label="发送"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M12 19V5M5 12l7-7 7 7"/></svg></button></div>      </div>
   </section>
   <section class="ph-view" id="ph-work"><div class="ph-page-h"><button class="iconbtn jc-ph-menu-btn" aria-label="打开菜单"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button><h2>工作</h2></div><div class="ph-page"><div id="phWorkWrap"></div></div></section>
@@ -5583,10 +5590,10 @@ function jcSpaceMenu(btn){
    sub:emps.filter(e=>e.companyId===c.id).length+" 位成员",
    on:(window._spaceFilter||"")===c.id})))
   .concat([{val:"__new",name:"＋ 建空间"}]);
- const m=document.createElement("div");m.className="jc-space-menu";m.setAttribute("role","menu");
+ const m=document.createElement("div");m.className="jc-space-menu";
  document.body.appendChild(m);
  __spaceMenuUnmount=boot.mountSpaceMenu(m,{items:items},
-  {onPick:function(val){jcCloseSpaceMenu();spaceFilter(val)}});
+  {onPick:function(val){jcCloseSpaceMenu();spaceFilter(val)},onClose:jcCloseSpaceMenu});
  const r=btn.getBoundingClientRect();
  const _pl=JarvisClean.ui.pickerPlacement(r,{width:m.offsetWidth||260,height:m.offsetHeight||320},{width:innerWidth,height:innerHeight});
  m.style.left=_pl.left+"px";m.style.width=_pl.width+"px";m.style.maxHeight=_pl.maxHeight+"px";m.style.overflowY="auto";m.style.transformOrigin=_pl.origin;
@@ -6024,7 +6031,8 @@ function jcClosePops(except){if(except!=="menu"){const m=$("#menuPop");if(m)m.cl
  if(except!=="apps"&&window.jcCloseAppsPop)jcCloseAppsPop();
  if(except!=="notify"){if(window.JarvisClean&&JarvisClean.notify&&JarvisClean.notify.open)JarvisClean.notify.open(false);
   else{const n=document.getElementById("jcNPanel");if(n)n.classList.remove("on")}}}
-function toggleMenu(force){const m=$("#menuPop");const on=force!==undefined?force:!m.classList.contains("on");if(on){jcClosePops("menu");renderNav()}m.classList.toggle("on",on)}
+function toggleMenu(force){const m=$("#menuPop");const on=force!==undefined?force:!m.classList.contains("on");if(on){jcClosePops("menu");renderNav()}m.classList.toggle("on",on);const mb=$("#menuBtn");if(mb)mb.setAttribute("aria-expanded",String(on))}
+JarvisClean.on($("#menuPop"),"keydown",e=>{const items=Array.from(e.currentTarget.querySelectorAll("button:not([disabled])"));if(!items.length)return;const cur=items.indexOf(document.activeElement);if(e.key==="ArrowDown"||e.key==="ArrowUp"){e.preventDefault();items[(cur+(e.key==="ArrowDown"?1:-1)+items.length)%items.length].focus()}else if(e.key==="Home"){e.preventDefault();items[0].focus()}else if(e.key==="End"){e.preventDefault();items[items.length-1].focus()}else if(e.key==="Tab"){toggleMenu(false)}});
 function toggleRoster(collapse){document.querySelector(".app").classList.toggle("roster-off",!!collapse);toggleMenu(false)}
 JarvisClean.onClick(e=>{const m=$("#menuPop");if(m.classList.contains("on")&&!m.contains(e.target)&&!e.target.closest("#menuBtn")&&!e.target.closest("#floatBar"))toggleMenu(false)});
 /* 静态壳单 dispatch 结构化绑定（第七批片C + 第八批 residual）：
@@ -6228,6 +6236,10 @@ function toast(t){const el=$("#toast");el.textContent=t;el.classList.add("on");c
 function setMobile(m){if(document.body.classList.contains("mobile")===!!m&&window.__jcMobileInit){JarvisClean.runEnhancers();return;}window.__jcMobileInit=true;document.body.classList.toggle("mobile",!!m);const _mw=$(m?"#models":"#phModels");if(_mw&&_mw.firstChild)_mw.replaceChildren();renderAll();if((typeof view!=="undefined"&&view==="models")||(typeof phView!=="undefined"&&phView==="models"))renderModels();if((typeof view!=="undefined"&&view==="apps")||(typeof phView!=="undefined"&&phView==="apps")){if(window.JarvisApps)JarvisApps.open()}if((typeof view!=="undefined"&&view==="skills")||(typeof phView!=="undefined"&&phView==="skills")){if(window.JarvisSkills)JarvisSkills.open()}if((typeof view!=="undefined"&&view==="settings")||(typeof phView!=="undefined"&&phView==="settings")){if(window.renderSettings)renderSettings()}JarvisClean.runEnhancers()}
 let __modalIslandUnmount=null;
 function jcCloseModalIsland(){if(__modalIslandUnmount){try{__modalIslandUnmount()}catch(e){}__modalIslandUnmount=null}}
+/* 单一 modal 清理槽：create/apps/skills/shortcuts 等后开的弹窗 island
+   把自己的 unmount 注册进来，宿主 Esc/遮罩 closeModal 一并卸载，
+   焦点陷阱随 unmount 解除并恢复焦点（不再隐藏残留）。 */
+window.jcRegisterModalCleanup=function(fn){__modalIslandUnmount=fn};
 function jcOpenModal(snap,bridge){const m=$("#modal"),sc=$("#scrim");const boot=window.JarvisIslandsBoot;
  if(!m||!sc||!boot||!boot.mountModalIsland){toast("弹窗组件未就绪");return false}
  jcCloseModalIsland();m.replaceChildren();
@@ -6351,6 +6363,7 @@ function openCreate(prefill){try{
    }
   }},!state.employees.length);
  unmountIsland=(()=>{let gone=false;return()=>{if(!gone){gone=true;unmount()}}})();
+ if(window.jcRegisterModalCleanup)jcRegisterModalCleanup(unmountIsland);
  if(prefill){const d=document.getElementById("fDesc");if(d){d.value=prefill;d.dispatchEvent(new Event("input",{bubbles:true}))}}
  }catch(e){_btnErr("打开创建",e);try{renderAll()}catch(_){}}JarvisClean.runEnhancers()}
 
@@ -8465,6 +8478,7 @@ function openModal(modal){
  if(_modalUnmount){try{_modalUnmount()}catch(e){}_modalUnmount=null}
  m.replaceChildren();
  _modalUnmount=boot.mountAppsModal(m,modal,live(),bridge);
+ if(window.jcRegisterModalCleanup)jcRegisterModalCleanup(function(){if(_modalUnmount){try{_modalUnmount()}catch(e){}_modalUnmount=null}});
  if(sc)sc.classList.add("on");
 }
 function closeAppsModal(){
@@ -8638,6 +8652,7 @@ function openModal(modal){
  if(_modalUnmount){try{_modalUnmount()}catch(e){}_modalUnmount=null}
  m.replaceChildren();
  _modalUnmount=boot.mountSkillsModal(m,modal,live(),bridge);
+ if(window.jcRegisterModalCleanup)jcRegisterModalCleanup(function(){if(_modalUnmount){try{_modalUnmount()}catch(e){}_modalUnmount=null}});
  if(sc)sc.classList.add("on");
 }
 function closeModal(){
@@ -10987,10 +11002,10 @@ window.jcAppsPop=function(anchorEl,mob){
  var boot=window.JarvisIslandsBoot;
  if(!boot||!boot.mountAppsPop){toast("菜单组件未就绪");return}
  appsPop=document.createElement("div");appsPop.id="jcAppsPop";
- appsPop.className="apps-pop";appsPop.setAttribute("role","menu");
+ appsPop.className="apps-pop";
  document.body.appendChild(appsPop);
  appsUnmount=boot.mountAppsPop(appsPop,{onPick:function(k){
-  jcCloseAppsPop();if(mob)phShow(k);else show(k)}});
+  jcCloseAppsPop();if(mob)phShow(k);else show(k)},onClose:jcCloseAppsPop});
  var r=anchorEl.getBoundingClientRect();
  appsPop.style.left=Math.max(8,Math.min(r.right-176,innerWidth-184))+"px";
  appsPop.style.bottom=(innerHeight-r.top+8)+"px";
@@ -11361,8 +11376,19 @@ window.jcGlobalSearch=function(){
   onPick:pick,onClose:closeGs});
 };
 JarvisClean.on(document,"keydown",function(ev){
- if((ev.metaKey||ev.ctrlKey)&&String(ev.key).toLowerCase()==="k"){ev.preventDefault();window.jcGlobalSearch()}
-});
+  if((ev.metaKey||ev.ctrlKey)&&String(ev.key).toLowerCase()==="k"){ev.preventDefault();window.jcGlobalSearch()}
+  else if(ev.key==="?"&&!ev.ctrlKey&&!ev.metaKey&&!ev.altKey&&!/^(INPUT|TEXTAREA|SELECT)$/.test((ev.target&&ev.target.tagName)||"")&&!(ev.target&&ev.target.isContentEditable)){ev.preventDefault();window.jcShortcuts&&jcShortcuts()}
+ });
+ window.jcShortcuts=function(){var boot=window.JarvisIslandsBoot,m=document.getElementById("modal"),sc=document.getElementById("scrim");
+  if(!boot||!boot.mountShortcuts||!m||!sc){if(window.toast)toast("快捷键总览组件未就绪");return}
+  var unmount=null;
+  function cleanup(){if(offScrim)offScrim();if(unmount){try{unmount()}catch(e){}unmount=null}m.replaceChildren();sc.classList.remove("on")}
+  function onScrim(e){if(e.target===sc)cleanup()}
+  m.replaceChildren();
+  unmount=boot.mountShortcuts(m,{onClose:cleanup});
+ if(window.jcRegisterModalCleanup)jcRegisterModalCleanup(cleanup);
+  var offScrim=JarvisClean.on(sc,"click",onScrim);
+  sc.classList.add("on")};
 /* 搜索入口钮 island 渲染（bridge onOpen 单意图） */
 (function(){var boot=window.JarvisIslandsBoot,el=document.getElementById("jcSearchBtn");
  if(boot&&boot.mountGlobalSearchButton&&el)

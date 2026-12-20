@@ -123,8 +123,8 @@ export function NotifyPanelView({ snap, bridge }: { snap: NotifySnapshot; bridge
             {n.body && <p>{n.body}</p>}
             <div className="tm">{n.timeLabel}</div>
             <div className="acts">
-              {!n.acked && <button type="button" onClick={() => bridge.onAck(n.id)}>已读</button>}
-              <button type="button" onClick={() => bridge.onDelete(n.id)}>删除</button>
+              {!n.acked && <button type="button" aria-label={"标为已读：" + n.title} onClick={() => bridge.onAck(n.id)}>已读</button>}
+              <button type="button" aria-label={"删除通知：" + n.title} onClick={() => bridge.onDelete(n.id)}>删除</button>
             </div>
           </div>
         ))}

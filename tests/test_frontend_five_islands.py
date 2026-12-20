@@ -73,6 +73,7 @@ def test_no_patch_overlap_in_replaced_modules():
     assert src_files == [
         "sw-push.ts",
         "sw.ts",
+        "workbench/a11y.tsx",
         "workbench/apps-island.tsx",
         "workbench/cards-island.tsx",
         "workbench/composer-island.tsx",

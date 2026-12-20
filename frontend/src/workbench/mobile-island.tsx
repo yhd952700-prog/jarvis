@@ -9,6 +9,7 @@
 import React from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { BellIcon, GearIcon, GridIcon, SearchIcon } from "./icons";
+import { menuKeyDown } from "./a11y";
 
 export interface MobileSnapshot {
   spaceLabel: string;
@@ -81,7 +82,8 @@ export function MobileFootView({ snap, bridge }: { snap: MobileSnapshot; bridge:
 export function MobileMenuView({ snap, bridge }: { snap: MobileSnapshot; bridge: MobileBridge }) {
   if (!snap.menuOpen) return null;
   return (
-    <div className="menu-pop on ph-menu-pop" role="menu" aria-label="工作台菜单">
+    <div className="menu-pop on ph-menu-pop" role="menu" aria-label="工作台菜单"
+      onKeyDown={(e) => menuKeyDown(e, bridge.onMenuToggle)}>
       <div className="mp-h">
         <img src={snap.eggSrc} alt="贾维斯" />
         <div><b>JARVIS</b><span>AI 员工工作台</span></div>
@@ -89,6 +91,7 @@ export function MobileMenuView({ snap, bridge }: { snap: MobileSnapshot; bridge:
       <nav className="nav">
         {MENU.map(([view, label]) => (
           <button type="button" key={view} role="menuitem"
+            aria-current={snap.currentView === view ? "page" : undefined}
             className={snap.currentView === view ? "on" : ""}
             onClick={() => bridge.onMenuGo(view)}>{label}</button>
         ))}

@@ -33,7 +33,7 @@
 // previous turn, so the host keeps the original turn and sends the
 // same text as a new turn through the same adapter chatStream (new
 // request id, attachments not resent). The button title says so.
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useId, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { createPortal } from "react-dom";
 
@@ -71,12 +71,36 @@ function ComposerView({ bridge, input, chipsEl, attachNames, sending, queued, re
 }) {
   const fileRef = useRef<HTMLInputElement>(null);
   const [mention, setMention] = useState<MentionState | null>(null);
+  const [mentionCur, setMentionCur] = useState(0);
+  const mentionRef = useRef<MentionState | null>(null);
+  const mentionCurRef = useRef(0);
+  const listId = "jc-mention-" + useId().replace(/[^a-zA-Z0-9]/g, "");
+  const setMentionBoth = (m: MentionState | null) => {
+    mentionRef.current = m; setMention(m);
+    mentionCurRef.current = 0; setMentionCur(0);
+  };
   const [queueOpen, setQueueOpen] = useState(false);
   const [queuePos, setQueuePos] = useState({ left: 0, bottom: 0 });
 
   useEffect(() => {
     if (!queued.length) setQueueOpen(false);
   }, [queued.length]);
+
+  // Combobox semantics on the host-owned input while @mention is open.
+  useEffect(() => {
+    if (mention) {
+      input.setAttribute("role", "combobox");
+      input.setAttribute("aria-expanded", "true");
+      input.setAttribute("aria-controls", listId);
+      input.setAttribute("aria-activedescendant",
+        listId + "-" + mentionCur);
+    } else {
+      input.removeAttribute("role");
+      input.removeAttribute("aria-expanded");
+      input.removeAttribute("aria-controls");
+      input.removeAttribute("aria-activedescendant");
+    }
+  }, [mention, mentionCur, input, listId]);
 
   useEffect(() => {
     if (!queueOpen) return;
@@ -109,20 +133,33 @@ function ComposerView({ bridge, input, chipsEl, attachNames, sending, queued, re
   useEffect(() => {
     const onInput = () => {
       const m = /(^|\s)@([^\s@]*)$/.exec(input.value);
-      if (!m) { setMention(null); return; }
+      if (!m) { setMentionBoth(null); return; }
       const q = m[2];
       const hits = bridge.names()
         .filter((n) => !q || n.indexOf(q) >= 0).slice(0, 8);
-      if (!hits.length) { setMention(null); return; }
+      if (!hits.length) { setMentionBoth(null); return; }
       const r = input.getBoundingClientRect();
-      setMention({ hits, left: r.left, bottom: window.innerHeight - r.top + 6 });
+      setMentionBoth({ hits, left: r.left, bottom: window.innerHeight - r.top + 6 });
     };
     const onDocDown = (ev: MouseEvent) => {
       const t = ev.target as HTMLElement | null;
-      if (t && !t.closest(".jc-mention") && t !== input) setMention(null);
+      if (t && !t.closest(".jc-mention") && t !== input) setMentionBoth(null);
     };
     const onKey = (ev: KeyboardEvent) => {
-      if (ev.key === "Escape") setMention(null);
+      const m = mentionRef.current;
+      if (!m || ev.isComposing) return;
+      if (ev.key === "Escape") { setMentionBoth(null); return; }
+      if (ev.key === "ArrowDown" || ev.key === "ArrowUp") {
+        ev.preventDefault();
+        const next = (mentionCurRef.current
+          + (ev.key === "ArrowDown" ? 1 : -1) + m.hits.length)
+          % m.hits.length;
+        mentionCurRef.current = next; setMentionCur(next);
+      } else if (ev.key === "Enter" || ev.key === "Tab") {
+        // Pick the highlighted employee instead of sending/leaving.
+        ev.preventDefault(); ev.stopPropagation();
+        pick(m.hits[mentionCurRef.current]);
+      }
     };
     const onPaste = (ev: ClipboardEvent) => {
       const files = Array.from(ev.clipboardData?.files ?? []);
@@ -137,14 +174,14 @@ function ComposerView({ bridge, input, chipsEl, attachNames, sending, queued, re
     };
     input.addEventListener("input", onInput);
     document.addEventListener("mousedown", onDocDown);
-    input.addEventListener("keydown", onKey);
+    input.addEventListener("keydown", onKey, true);
     input.addEventListener("paste", onPaste);
     input.addEventListener("dragover", onDragOver);
     input.addEventListener("drop", onDropFiles);
     return () => {
       input.removeEventListener("input", onInput);
       document.removeEventListener("mousedown", onDocDown);
-      input.removeEventListener("keydown", onKey);
+      input.removeEventListener("keydown", onKey, true);
       input.removeEventListener("paste", onPaste);
       input.removeEventListener("dragover", onDragOver);
       input.removeEventListener("drop", onDropFiles);
@@ -153,7 +190,7 @@ function ComposerView({ bridge, input, chipsEl, attachNames, sending, queued, re
 
   const pick = (name: string) => {
     input.value = input.value.replace(/(^|\s)@[^\s@]*$/, "$1@" + name + " ");
-    setMention(null);
+    setMentionBoth(null);
     input.focus();
   };
 
@@ -225,10 +262,14 @@ function ComposerView({ bridge, input, chipsEl, attachNames, sending, queued, re
           </span>
         )), chipsEl)}
       {mention && createPortal(
-        <div className="jc-mention" role="listbox" aria-label="提及员工"
+        <div className="jc-mention" id={listId} role="listbox"
+          aria-label="提及员工"
           style={{ left: mention.left, bottom: mention.bottom }}>
-          {mention.hits.map((n) => (
-            <button key={n} type="button" role="option" aria-selected="false"
+          {mention.hits.map((n, i) => (
+            <button key={n} type="button" role="option"
+              id={listId + "-" + i} tabIndex={-1}
+              aria-selected={i === mentionCur}
+              className={i === mentionCur ? "on" : ""}
               onMouseDown={(e) => { e.preventDefault(); pick(n); }}>
               @{n}
             </button>

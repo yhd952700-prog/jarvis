@@ -10,7 +10,8 @@
 // 无法验证, unavailable tools have no switch, unbound MCP servers are
 // owner-only, demo mode labelled local. No HTML-string channel, no
 // component-local style.
-import React, { useState } from "react";
+import React, { useRef, useState } from "react";
+import { useFocusTrap } from "./a11y";
 import { createRoot } from "react-dom/client";
 import { renderInto } from "./islands";
 import { IconSvg, type IconNode } from "./icons";
@@ -482,12 +483,17 @@ export function mountSkillsIsland(id: string, snap: SkillsSnapshot,
 function ModalShell({ title, err, children, acts }:
   { title: string; err: string; children: React.ReactNode;
     acts: React.ReactNode }) {
-  return (<>
-    <h3>{title}</h3>
-    {children}
-    <p role="alert">{err}</p>
-    <div className="acts jc-card-acts">{acts}</div>
-  </>);
+  const ref = useRef<HTMLDivElement>(null);
+  useFocusTrap(ref, { initialFocus: "input, textarea, select" });
+  return (
+    <div ref={ref} role="dialog" aria-modal="true" aria-label={title}
+      tabIndex={-1}>
+      <h3>{title}</h3>
+      {children}
+      <p role="alert">{err}</p>
+      <div className="acts jc-card-acts">{acts}</div>
+    </div>
+  );
 }
 function SkillsModalView({ modal, live, bridge }:
   { modal: SkillsModal; live: boolean; bridge: SkillsBridge }) {
@@ -588,10 +594,10 @@ function SkillsModalView({ modal, live, bridge }:
         <p>{live ? "先登记名称与说明，启用与首跑另行审批。"
           : "演示模式只留本地内存。"}</p>
         <label>名称</label>
-        <input type="text" value={name}
+        <input aria-label="名称" type="text" value={name}
           onChange={(e) => setName(e.target.value)} />
         <label>说明</label>
-        <input type="text" value={desc}
+        <input aria-label="说明" type="text" value={desc}
           onChange={(e) => setDesc(e.target.value)} />
       </ModalShell>
     );
@@ -654,19 +660,19 @@ function SkillsModalView({ modal, live, bridge }:
         aria-label={editing ? "名称（不可改）" : "名称"}
         onChange={(e) => setName(e.target.value)} />
       <label>方式</label>
-      <select value={transport} onChange={(e) => setTransport(e.target.value)}>
+      <select aria-label="方式" value={transport} onChange={(e) => setTransport(e.target.value)}>
         <option value="stdio">本机命令</option>
         <option value="http">网络地址</option>
       </select>
       <label>命令（本机方式）</label>
-      <input type="text" value={command}
+      <input aria-label="命令（本机方式）" type="text" value={command}
         onChange={(e) => setCommand(e.target.value)} />
       <label>地址（网络方式）</label>
-      <input type="text" value={url}
+      <input aria-label="地址（网络方式）" type="text" value={url}
         onChange={(e) => setUrl(e.target.value)} />
       {mcpSpaces.length ? (<>
         <label>绑定空间（可选）</label>
-        <select value={spaceId} onChange={(e) => setSpaceId(e.target.value)}>
+        <select aria-label="绑定空间（可选）" value={spaceId} onChange={(e) => setSpaceId(e.target.value)}>
           <option value="">不绑（机主专用）</option>
           {mcpSpaces.map((s) => (
             <option key={s.spaceId} value={s.spaceId}>{s.name}</option>))}

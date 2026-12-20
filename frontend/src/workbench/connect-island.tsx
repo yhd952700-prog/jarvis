@@ -312,12 +312,12 @@ function ConnectPanel({ snap, bridge }: { snap: ConnectSnapshot; bridge: Connect
             </div>
             <div>
               <label>应用 ID（应用编号）</label>
-              <input autoComplete="off" placeholder="供应商官方发放的应用 ID"
+              <input aria-label="应用 ID（应用编号）" autoComplete="off" placeholder="供应商官方发放的应用 ID"
                 value={oauthClient} onChange={(e) => setOauthClient(e.target.value)} />
             </div>
             <div>
               <label>授权后返回地址（Redirect URI）</label>
-              <input placeholder="默认回本页" value={oauthRedirect}
+              <input aria-label="授权后返回地址（Redirect URI）" placeholder="默认回本页" value={oauthRedirect}
                 onChange={(e) => setOauthRedirect(e.target.value)} />
             </div>
           </div>
@@ -329,21 +329,21 @@ function ConnectPanel({ snap, bridge }: { snap: ConnectSnapshot; bridge: Connect
           <div>
             <div className="grid2">
               <div><label>订阅名称</label>
-                <input placeholder="例如：某供应商订阅" value={custom.name} onChange={setC("name")} /></div>
+                <input aria-label="订阅名称" placeholder="例如：某供应商订阅" value={custom.name} onChange={setC("name")} /></div>
               <div><label>授权地址（Authorization URL）</label>
-                <input placeholder="https://…/oauth/authorize" value={custom.authorizationUrl} onChange={setC("authorizationUrl")} /></div>
+                <input aria-label="授权地址（Authorization URL）" placeholder="https://…/oauth/authorize" value={custom.authorizationUrl} onChange={setC("authorizationUrl")} /></div>
               <div><label>Token 地址（Token URL）</label>
-                <input placeholder="https://…/oauth/token" value={custom.tokenUrl} onChange={setC("tokenUrl")} /></div>
+                <input aria-label="Token 地址（Token URL）" placeholder="https://…/oauth/token" value={custom.tokenUrl} onChange={setC("tokenUrl")} /></div>
               <div><label>应用编号</label>
-                <input autoComplete="off" placeholder="供应商官方发放的 应用编号" value={custom.clientId} onChange={setC("clientId")} /></div>
+                <input aria-label="应用编号" autoComplete="off" placeholder="供应商官方发放的 应用编号" value={custom.clientId} onChange={setC("clientId")} /></div>
               <div><label>Scopes（空格分隔）</label>
-                <input placeholder="例如：openid profile model.read" value={custom.scopes} onChange={setC("scopes")} /></div>
+                <input aria-label="Scopes（空格分隔）" placeholder="例如：openid profile model.read" value={custom.scopes} onChange={setC("scopes")} /></div>
               <div><label>自动识别地址（OIDC Issuer，可选）</label>
-                <input placeholder="https://…（issuer 根地址）" value={custom.issuer} onChange={setC("issuer")} /></div>
+                <input aria-label="自动识别地址（OIDC Issuer，可选）" placeholder="https://…（issuer 根地址）" value={custom.issuer} onChange={setC("issuer")} /></div>
               <div><label>模型接口地址（接口地址，授权后发现模型用）</label>
-                <input placeholder="https://api.example.com/v1" value={custom.baseUrl} onChange={setC("baseUrl")} /></div>
+                <input aria-label="模型接口地址（接口地址，授权后发现模型用）" placeholder="https://api.example.com/v1" value={custom.baseUrl} onChange={setC("baseUrl")} /></div>
               <div><label>模型协议</label>
-                <select value={custom.protocol} onChange={setC("protocol")}>
+                <select aria-label="模型协议" value={custom.protocol} onChange={setC("protocol")}>
                   <option value="openai_chat">OpenAI 兼容</option>
                   <option value="anthropic_messages">Anthropic</option>
                   <option value="gemini_generate">Gemini</option>
@@ -375,14 +375,14 @@ function ConnectPanel({ snap, bridge }: { snap: ConnectSnapshot; bridge: Connect
         <div className="grid2">
           <div>
             <label>供应商类型</label>
-            <select value={key.type}
+            <select aria-label="供应商类型" value={key.type}
               onChange={(e) => { discGen.current++; setDisc(null); setKey((k) => ({ ...k, type: e.target.value, apiKey: "", keyPresent: false })); go("reset"); }}>
               {snap.providerTypes.map(([v, label]) => <option key={v} value={v}>{label}</option>)}
             </select>
           </div>
           <div>
             <label>显示名称</label>
-            <input placeholder="例如：我的 OpenAI 账号" value={key.name}
+            <input aria-label="显示名称" placeholder="例如：我的 OpenAI 账号" value={key.name}
               onChange={(e) => setKey((k) => ({ ...k, name: e.target.value }))} />
           </div>
         </div>
@@ -391,12 +391,12 @@ function ConnectPanel({ snap, bridge }: { snap: ConnectSnapshot; bridge: Connect
           <div className="grid2">
             <div>
               <label>接口地址（可选）</label>
-              <input placeholder="https://api.example.com/v1" value={key.baseUrl}
+              <input aria-label="接口地址（可选）" placeholder="https://api.example.com/v1" value={key.baseUrl}
                 onChange={(e) => setKey((k) => ({ ...k, baseUrl: e.target.value }))} />
             </div>
             <div>
               <label>协议</label>
-              <select value={key.protocol} onChange={(e) => setKey((k) => ({ ...k, protocol: e.target.value }))}>
+              <select aria-label="协议" value={key.protocol} onChange={(e) => setKey((k) => ({ ...k, protocol: e.target.value }))}>
                 <option>openai-compatible</option><option>anthropic</option>
                 <option>gemini</option><option>ollama</option>
               </select>
@@ -406,7 +406,7 @@ function ConnectPanel({ snap, bridge }: { snap: ConnectSnapshot; bridge: Connect
         <div className="grid2">
           <div>
             <label>API Key</label>
-            <input type="password" autoComplete="off" placeholder="粘贴 API Key，保存后不回显"
+            <input aria-label="API Key" type="password" autoComplete="off" placeholder="粘贴 API Key，保存后不回显"
               value={key.apiKey} onChange={(e) => setKey((k) => ({ ...k, apiKey: e.target.value }))} />
           </div>
           <div>
@@ -437,7 +437,7 @@ function ConnectPanel({ snap, bridge }: { snap: ConnectSnapshot; bridge: Connect
         <div>
           <label>模型编号</label>
           <div className="field-hint">点选上方发现结果自动回填；供应商不支持发现时手动填写。</div>
-          <input placeholder="例如：gpt-… / claude-…" value={key.modelId}
+          <input aria-label="模型编号" placeholder="例如：gpt-… / claude-…" value={key.modelId}
             onChange={(e) => setKey((k) => ({ ...k, modelId: e.target.value }))} />
         </div>
         <div className="mh-actions">

@@ -2615,6 +2615,20 @@ non_python_components:
     shipped: true
     source: https://github.com/facebook/react
     evidence: 前端 bundle 依赖；console/node_modules/react-dom/package.json 实测 19.2.8；全文 licenses/React-MIT.txt。
+  - name: focus-trap
+    version: 8.2.6
+    license: MIT
+    category: frontend
+    shipped: true
+    source: https://github.com/focus-trap/focus-trap
+    evidence: 前端 bundle 依赖（a11y.tsx 焦点陷阱唯一权威）；frontend/node_modules/focus-trap/package.json 实测 8.2.6，LICENSE 为 MIT 全文。
+  - name: tabbable
+    version: 6.5.3
+    license: MIT
+    category: frontend
+    shipped: true
+    source: https://github.com/focus-trap/tabbable
+    evidence: 前端 bundle 依赖（focus-trap 传递依赖）；frontend/node_modules/tabbable/package.json 实测，LICENSE 为 MIT 全文。
   - name: scheduler
     version: 0.27.0
     license: MIT
