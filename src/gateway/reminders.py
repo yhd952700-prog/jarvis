@@ -41,7 +41,7 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
 from pydantic import BaseModel
 
 from src._time import utc_now
-from ..tasks.reminder_time import NeedsClarification
+from ..tasks.reminder_time import NeedsClarification, ReminderTimeUnavailable
 from ..tasks.reminders import ReminderService, get_reminder_service
 from .a2a import get_account_settings
 from .idempotency import idempotent_response
@@ -257,6 +257,11 @@ def _create_reminder_once(request: Request, body: CreateReminderRequest,
                     "或填标题和时间。",
                 },
             )
+    except ReminderTimeUnavailable as exc:
+        raise HTTPException(
+            status_code=503,
+            detail={"code": exc.code, "message": str(exc)},
+        ) from exc
     except NeedsClarification as exc:
         raise HTTPException(
             status_code=422,
@@ -312,6 +317,11 @@ def update_reminder(
                     "message": "请说一句提醒，或填要改的标题、时间。",
                 },
             )
+    except ReminderTimeUnavailable as exc:
+        raise HTTPException(
+            status_code=503,
+            detail={"code": exc.code, "message": str(exc)},
+        ) from exc
     except NeedsClarification as exc:
         raise HTTPException(
             status_code=422,

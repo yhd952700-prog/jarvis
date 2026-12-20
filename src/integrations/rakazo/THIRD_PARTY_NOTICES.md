@@ -225,3 +225,23 @@ section 4(d) so it travels with any future redistribution.
   ValueError 422, core unavailable fails closed 503, never a
   fabricated cron.
 - LICENSE.txt / NOTICE.txt unchanged verbatim copies.
+
+## Dual-engine thirteenth batch A: reminder time core (2026-12-19)
+- sidecar/src/reminder-time.ts: schedule judgement form after
+  packages/core/src/routines/schedule.ts
+  @ 1cf4ae3349e602973d8212eb30edb941a26698b3 (Apache-2.0; root
+  package.json declares Apache-2.0, root LICENSE/NOTICE; no
+  enterprise/ee paths). IPC reminders.parse with Space envelope
+  guard (create passes validated space_id, update passes the
+  reminder's current space_id, unbound calls travel under
+  global_legacy, payload cross-space claim refused); wall-clock
+  conversion reuses routines-schedule.ts
+  wallTime/instantOfWallTime (DST gap resolves to gap end,
+  registered deviation from Python ZoneInfo fold=0), Chinese
+  grammar/clarification questions preserved verbatim.
+- src/tasks/reminder_time.py: Python judgement deleted, now
+  adapter over src/dual_engine/reminder_time.py
+  (local_timezone environment resolution stays as shape/seam);
+  ambiguous text keeps NeedsClarification 422, core unavailable
+  fails closed 503, never a fabricated run time.
+- LICENSE.txt / NOTICE.txt unchanged verbatim copies.

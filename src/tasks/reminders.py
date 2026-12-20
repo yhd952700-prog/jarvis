@@ -58,6 +58,7 @@ from src.tasks.reminder_time import (
     ReminderSpec,
     local_timezone,
     parse_reminder,
+    warm_reminder_core,
 )
 from src.common.sqlite_no_mmap import apply_no_mmap
 
@@ -1074,8 +1075,13 @@ class ReminderService:
         """自然语言创建。``tz`` 没给时用服务默认时区；网关层传账号时区进来
         （走查 F14：账号设置里的时区默认 America/Tijuana，以前服务层根本
         不用它，提醒全按上海时间算）。"""
+        if now is None:
+            # 真时钟：先预热 TS 核心再取 now，冷启动耗时不能吃掉
+            # 「2秒后」这类短延迟（run_at 须仍在未来）。
+            warm_reminder_core()
         now_dt = now if now is not None else self.scheduler.now()
-        spec = parse_reminder(text, now_dt, tz=tz or self.tz)
+        spec = parse_reminder(text, now_dt, tz=tz or self.tz,
+                              space_id=space_id)
         reminder_id = uuid.uuid4().hex[:12]
         record = self.store.create(
             reminder_id=reminder_id,
@@ -1237,8 +1243,11 @@ class ReminderService:
                 "message": f"提醒已经是「{record['status']}」，不能修改。",
                 "reminder": self.describe(record),
             }
+        # 同 create：先预热 TS 核心再取 now，冷启动不吃短延迟。
+        warm_reminder_core()
         now_dt = self.scheduler.now()
-        spec = parse_reminder(text, now_dt, tz=tz or self.tz)
+        spec = parse_reminder(text, now_dt, tz=tz or self.tz,
+                              space_id=self._record_space_id(record))
         new_version = int(record["version"]) + 1
 
         rearmed = self.store.rearm(
