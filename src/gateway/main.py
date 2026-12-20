@@ -3647,6 +3647,10 @@ def get_app() -> FastAPI:
     # 研究系统；无证据结论守卫不标 supported。
     from .evidence_api import router as evidence_router
     app.include_router(evidence_router)
+    # 代码知识图谱（Graphify 成熟开源，2026 热门审查 POC 通过）：
+    # Space 隔离分目录，唯一权威 src.ai.code_graph，未装 extra 诚实不可用。
+    from .code_graph_api import router as code_graph_router
+    app.include_router(code_graph_router)
     # 通用企业邮箱 IMAP/SMTP（企业应用真操作线）：Space 门 +
     # 发信恒审批，密码只用于本次连接不存储。
     from .enterprise_mail_api import router as enterprise_mail_router

@@ -759,6 +759,13 @@ ops = [
 security = [
     "argon2-cffi>=23.1.0",
 ]
+# 代码知识图谱 Graphify（2026-12-20 热门审查 POC 通过）：核心依赖含
+# 25 个 tree-sitter 语言包不可拆（实查 graphifyy 0.9.131 元数据），
+# 故裁剪为 optional extra 不进默认安装；src.ai.code_graph 子进程调用，
+# 未装诚实 available=False。Apache-2.0 + MIT 双许可文件实查。
+codegraph = [
+    "graphifyy>=0.9.0,<1.0.0",
+]
 # src/ai/providers.py `GoogleProvider.generate()` 惰性导入 `google.genai`
 # （google-genai 新 SDK）。旧版 `google-generativeai` 已从依赖面移除：它把
 # `protobuf<6` 钉死，与随包实装的 protobuf 6.x（googleapis-common-protos 要求）
