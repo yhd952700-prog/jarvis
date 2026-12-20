@@ -3,8 +3,9 @@
 Monaco（MIT，monaco-editor 0.58.0）只以独立 ES chunk 存在于
 ui2-clean/assets/（单源）并同步 ui2-workbench/assets/，files
 预览打开文本时才 dynamic import；首屏 islands IIFE 与 index.html
-不含 Monaco 本体。内容经既有 readFileContent 单通道，后端无原地
-保存面故只读如实标注，不造假保存。
+不含 Monaco 本体。内容经既有 readFileContent 单通道；global28
+分片D 起后端有原地保存面（PUT /v1/files/content），writable 时经
+saveFileContent 单通道保存，不可写时只读如实标注，不造假保存。
 """
 from __future__ import annotations
 

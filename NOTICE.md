@@ -192,7 +192,7 @@ MIT licenses. Full texts ship in the npm packages and are registered
 in oss-registry.yaml.
 ## Monaco Editor (MIT)
 
-The workbench code preview bundles Monaco Editor 0.58.0
+The workbench code preview/editor bundles Monaco Editor 0.58.0
 (https://github.com/microsoft/monaco-editor) as a lazy-loaded ES
 chunk (`ui2-clean/assets/monaco*.js`, mirrored to
 `ui2-workbench/assets/` and served same-origin under

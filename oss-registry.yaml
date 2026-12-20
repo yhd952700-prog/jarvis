@@ -2941,7 +2941,7 @@ non_python_components:
     category: frontend
     shipped: true
     source: https://github.com/microsoft/monaco-editor
-    evidence: 前端懒加载 chunk 依赖（trigger-fe 片B 2026-12-19）；frontend/package.json 精确声明 0.58.0、package-lock 锁定，node_modules/monaco-editor/package.json 实测 0.58.0 / MIT；产物 ui2-clean/assets/monaco*.js（同步 ui2-workbench/assets/，/ui2/assets/ 按需加载，不进首屏）；全文 licenses/Monaco-MIT.txt。
+    evidence: 前端懒加载 chunk 依赖（trigger-fe 片B 2026-12-19 只读预览；global28 分片D 2026-12-20 接 PUT /v1/files/content 原地保存面，Space 门+乐观并发服务端裁定，无新依赖）；frontend/package.json 精确声明 0.58.0、package-lock 锁定，node_modules/monaco-editor/package.json 实测 0.58.0 / MIT；产物 ui2-clean/assets/monaco*.js（同步 ui2-workbench/assets/，/ui2/assets/ 按需加载，不进首屏）；全文 licenses/Monaco-MIT.txt。
   - name: "@xterm/xterm"
     version: 6.0.0
     license: MIT
