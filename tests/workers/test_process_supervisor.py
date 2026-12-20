@@ -445,9 +445,9 @@ def test_cli_supervise_restarts_killed_child(tmp_path):
 
 
 # -- 接线：supervisor.conf -----------------------------------------------------
-def test_supervisor_conf_wraps_worker_and_scheduler():
+def test_supervisor_conf_wraps_scheduler_only():
+    # B-09: taskiq worker 程序已删，supervisor 只拉 scheduler 单宿主。
     conf = (REPO_ROOT / "config" / "supervisor.conf").read_text(encoding="utf-8")
-    assert "src.workers.runner" in conf
     assert "src.workers.scheduler" in conf
-    assert "process_supervisor supervise --name jarvis-worker" in conf
     assert "process_supervisor supervise --name jarvis-scheduler" in conf
+    assert "jarvis-worker" not in conf

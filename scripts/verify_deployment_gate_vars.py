@@ -423,17 +423,6 @@ ALLOWLIST: Dict[str, str] = {
         "absence changes routing behaviour, not whether a safety control "
         "applies."
     ),
-    "JARVIS_REDIS_URL": (
-        "connection string read only when JARVIS_TASK_BROKER=redis. Unset then "
-        "raises an explicit configuration error instead of silently falling "
-        "back to an in-process broker (fail-closed); no artifact selects redis "
-        "today, so this is not a shipped gate."
-    ),
-    "JARVIS_TASK_QUEUE": (
-        "queue name for the sqlite/memory task broker; unset falls back to the "
-        "literal 'default' queue. It labels a queue, not whether a control "
-        "applies."
-    ),
     "LOCALAPPDATA": (
         "Windows install-root hint for the upgrade data directory "
         "(src/upgrade/manager.py:130). Absent falls back to Path.home(), i.e. "

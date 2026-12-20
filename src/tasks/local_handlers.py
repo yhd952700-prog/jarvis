@@ -1,12 +1,9 @@
 """本地排程器注册的作业（单机、按时间点执行）。
 
 边界：这里的作业只跑在**本进程**内，走 `src/tasks/local_scheduler.py`
-（SQLite + 指数退避 + 死信）。taskiq 退役第一步（2026-12-17）后，
-两个系统周期作业（recovery_scan / audit_reconciliation，本体在
-`src/tasks/system_jobs.py`）也归这里自续排，LocalScheduler 是唯一
-周期调度权威；taskiq 只在 `JARVIS_TASKIQ_LEGACY=1` 时恢复旧投递
-（此时本地链不 seed、存量链行只续排不执行，不双投），worker 仍
-消费存量行排空。taskiq 代码/依赖第二步（浸泡后）删。
+（SQLite + 指数退避 + 死信）。两个系统周期作业（recovery_scan /
+audit_reconciliation，本体在 `src/tasks/system_jobs.py`）也归这里
+自续排，LocalScheduler 是唯一周期调度权威（B-09：taskiq 已删）。
 
 当前注册三个真实作业：
 
@@ -803,7 +800,7 @@ class OptionalJobGroupSpec:
 def optional_job_group_manifest() -> tuple:
     """可选/系统作业组清单（注册顺序即此顺序）。"""
     return (
-        # 系统周期作业（taskiq 退役第一步）：recovery_scan slot
+        # 系统周期作业：recovery_scan slot
         # 自续排 + audit_reconciliation 每日 03:30 UTC。
         OptionalJobGroupSpec("system_jobs", "register_system_jobs",
                              "seed_local_tail", "seed_system_jobs"),
@@ -1035,7 +1032,7 @@ def seed_local_jobs(scheduler: LocalScheduler) -> List[int]:
     由清单 seed_order 驱动（B-10，顺序与收敛前逐项一致）：
     间隔链（心跳/邮件轮询/例程触发/Bot 巡检）走各自 seed 函数：
     slot key 幂等 + 存量重复链收敛，重启多次每条链只剩一行。
-    尾部播种 system 组（JARVIS_TASKIQ_LEGACY=1 时不 seed，返回 []）。
+    尾部播种 system 组。
     """
     ids: List[int] = []
     specs = sorted(

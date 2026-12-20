@@ -18,7 +18,7 @@ from abc import ABC, abstractmethod
 
 #: mem0（及其传递依赖 openai / qdrant_client）**按需**导入，绝不在模块导入期拉起。
 #: 实测：冷进程 ``import src.knowledge.memory`` 曾因这条链花 8.4 秒，而所有
-#: 真实调用方（``src/ai/goal_task_graph.py``、``src/ai/langgraph_workflow.py``、
+#: 真实调用方（``src/ai/goal_task_graph.py``、
 #: ``src/ai/employee.py``）用的都是 ``use_mem0=False`` —— 于是"点了执行才卡 8 秒"
 #: 的代价买回来一个根本不会用到的后端。缓存三种结果（可用类 / 不可用 / 未探明），
 #: 同一进程只探明一次。

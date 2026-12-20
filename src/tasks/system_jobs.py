@@ -1,7 +1,6 @@
-"""系统周期作业：recovery_scan + audit_reconciliation（taskiq 退役第一步）。
+"""系统周期作业：recovery_scan + audit_reconciliation。
 
-2026-12-17 裁定（REPORT-taskiq-eval）：taskiq 面只剩这两个系统周期作业，
-迁到 LocalScheduler 单权威。本模块是迁移后的唯一实现，**不 import taskiq**：
+LocalScheduler 单权威唯一实现（B-09：taskiq 已删）：
 
 * ``jarvis.system.recovery_scan`` —— 每 ``JARVIS_RECOVERY_SCAN_INTERVAL``
   秒（默认 300）扫描执行 journal。job_key 按时间 slot 派生
@@ -9,10 +8,9 @@
   seed 同 slot 返回同一行，不产生第二条链；handler 先排下一 slot 再
   干活，失败重试时同 slot 入队被去重，不断链不双链。
 * ``jarvis.system.audit_reconciliation`` —— 每日 **03:30 UTC**（沿用
-  taskiq cron 的 UTC 语义，不是 retention 的本地 03:30）。job_key 按
+  UTC 语义，不是 retention 的本地 03:30）。job_key 按
   目标日期派生；handler 先排下一天再干活。pending 行在停机期间错过
-  03:30 时，重启后立即补跑一次（taskiq cron 形态是等次日——对夜
-  对账是改进，明示于 docs/taskiq-retire-step1.md）。
+  03:30 时，重启后立即补跑一次。
 
 两作业 ``space_id=NULL``（系统/全局），网关队列面对非 root 隐藏；
 root cancel 掉 pending 链行 = 暂停该作业直至下次 seed（重启）。
@@ -20,11 +18,8 @@ root cancel 掉 pending 链行 = 暂停该作业直至下次 seed（重启）。
 last_error → 可 redrive。审计 fail-closed 不变：审计写失败 = 作业
 失败进重试/死信，绝不「悄悄跑完不留痕」。
 
-投递开关 ``JARVIS_TASKIQ_LEGACY``：默认（未设/0）只走 LocalScheduler，
-``src/workers/scheduler.py`` 不投 taskiq；设为 ``1`` 才恢复旧 taskiq
-投递且本地链不 seed、已存在的本地链行只续排不执行——任一时刻只有
-一个投递方，不双投。taskiq 代码/依赖第一步不删（浸泡后第二步删）；
-worker 仍消费 taskiq 队列，存量行靠它排空（见 docs 说明）。
+无投递开关：恒走 LocalScheduler 自续排（旧 JARVIS_TASKIQ_LEGACY
+env 已删，设了也不改变行为）。
 """
 
 from __future__ import annotations
@@ -33,7 +28,7 @@ import asyncio
 import os
 import uuid
 from datetime import datetime, timedelta, timezone
-from typing import TYPE_CHECKING, Any, Dict, List, Mapping, Optional
+from typing import TYPE_CHECKING, Any, Dict, List, Optional
 
 from src.kernels.audit import AuditEventType, AuditScope, log_event
 from src.tasks.journal import get_execution_journal
@@ -53,13 +48,6 @@ AUDIT_RECONCILIATION_HOUR_UTC = 3
 AUDIT_RECONCILIATION_MINUTE_UTC = 30
 
 _PRINCIPAL = "jarvis-worker"
-_LEGACY_TRUE = {"1", "true", "yes", "on"}
-
-
-def taskiq_legacy_enabled(env: Optional[Mapping[str, str]] = None) -> bool:
-    """``JARVIS_TASKIQ_LEGACY=1`` 才走旧 taskiq 投递；默认 LocalScheduler。"""
-    raw = (os.environ if env is None else env).get("JARVIS_TASKIQ_LEGACY", "")
-    return raw.strip().lower() in _LEGACY_TRUE
 
 
 def recovery_interval_seconds() -> int:
@@ -94,8 +82,7 @@ def _audit(action: str, outcome: str, details: Dict[str, Any],
 
 
 # ---------------------------------------------------------------- 作业本体
-# 本体不依赖 taskiq Context：correlation id 由调用方传（本地链用 uuid，
-# 旧 taskiq 投递同样生成 uuid），审计事件名与迁移前逐字一致。
+# correlation id 由调用方传（本地链用 uuid），审计事件名逐字稳定。
 
 
 async def run_recovery_scan(
@@ -269,8 +256,7 @@ async def recovery_scan_local(
     """跑一次恢复扫描；先排下一 slot 再干活（retention 先例）。
 
     失败时本行由排程器退避重试，下一 slot 已在队（重试时重复入队被
-    job_key 去重），不断链。legacy 开关打开时只续排不执行，避免与
-    taskiq 投递双跑；开关拨回后链自动恢复执行。
+    job_key 去重），不断链。
     """
     interval = (
         recovery_interval_seconds()
@@ -290,13 +276,6 @@ async def recovery_scan_local(
         next_slot = max(next_slot, int(slot) + 1)
     next_run_at = recovery_slot_start(next_slot, interval)
     await _enqueue_recovery_slot(scheduler, next_slot, interval, next_run_at)
-    if taskiq_legacy_enabled():
-        scheduler.audit_event(
-            "local_scheduler.recovery_scan",
-            "skipped",
-            {"reason": "taskiq_legacy", "scheduler_owner": scheduler.owner},
-        )
-        return {"status": "skipped_legacy", "next_run_at": next_run_at.isoformat()}
     result = await run_recovery_scan(older_than_seconds=0.0)
     return {**result, "next_run_at": next_run_at.isoformat()}
 
@@ -335,13 +314,6 @@ async def audit_reconciliation_local(
         reentrant=True,
         space_id=None,
     )
-    if taskiq_legacy_enabled():
-        scheduler.audit_event(
-            "local_scheduler.audit_reconciliation",
-            "skipped",
-            {"reason": "taskiq_legacy", "scheduler_owner": scheduler.owner},
-        )
-        return {"status": "skipped_legacy", "next_run_at": next_run_at.isoformat()}
     result = await run_audit_reconciliation()
     return {**result, "next_run_at": next_run_at.isoformat()}
 
@@ -367,14 +339,11 @@ def register_system_jobs(scheduler: "LocalScheduler") -> List[str]:
 
 
 def seed_system_jobs(scheduler: "LocalScheduler") -> List[int]:
-    """播种两条链（幂等）；legacy 模式不 seed，taskiq 是唯一投递方。
+    """播种两条链（幂等）。
 
-    recovery 首行排在当前 slot 立即执行（沿用 taskiq interval 首 tick
-    立即投递的启动恢复扫描语义），同 slot 重复 seed 返回同一行；
+    recovery 首行排在当前 slot 立即执行（启动恢复扫描语义），同 slot 重复 seed 返回同一行；
     audit 排到下一个 03:30 UTC，job_key 按日期派生。
     """
-    if taskiq_legacy_enabled():
-        return []
     interval = recovery_interval_seconds()
     now = scheduler.now()
     slot = recovery_slot(now, interval)

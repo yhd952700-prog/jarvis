@@ -6,7 +6,7 @@ Casbin policy 里角色主体写作 ``role:<role>``。若账号名本身可以�
 
 双保险：
 1. Casbin 侧 principal 主体一律加 ``principal:`` 前缀（见
-   company_space/casbin_shadow.py），与 ``role:`` 主体结构性不重叠；
+   company_space/casbin_decision.py），与 ``role:`` 主体结构性不重叠；
 2. 账号创建与加成员入口拒绝 ``role:`` 前缀名（本谓词），存量同名
    账号靠第 1 条与双判取交集兜底，不再能越权。
 """

@@ -61,7 +61,7 @@ Task 五账定版（B-08，2026-12-19，工程内定）
    Space 待办条目；legacy ``spaces.db`` ``space_tasks`` 只读、写 409。
 
 附加面：旧 ``src/api`` 任务 scaffold 已删（backend-five11）；``task_drafts`` 是任务前置草稿；
-``task_queue`` / ``local_jobs`` / ``routines`` 是调度队列（B-09/B-10），
+``local_jobs`` / ``routines`` 是调度队列（B-09/B-10），
 不是任务账。**禁止新 task 表**：新任务实体一律进本台账，登记表
 :data:`TASK_LEDGER_AUTHORITY` 为机器可查的唯一登记，守卫测试扫描
 ``src`` 的 task 类建表语句与登记对账。队员派活 / 小队任务迁入台账
@@ -143,7 +143,7 @@ TASK_LEDGER_AUTHORITY: Dict[str, Dict[str, str]] = {
     },
     "task_queue": {
         "role": "scheduling",
-        "store": "task_queue/local_jobs/routines",
+        "store": "local_jobs/routines",
         "write": "调度器（B-09/B-10）",
         "read": "调度面",
     },

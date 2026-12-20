@@ -265,7 +265,6 @@ class TestMem0IsNotImportedOnTheDefaultPath:
             "import src.knowledge.memory as memory\n"
             "memory.create_memory_manager(user_id='probe', use_mem0=False)\n"
             "import src.ai.goal_task_graph  # noqa: F401\n"
-            "import src.ai.langgraph_workflow  # noqa: F401\n"
             "for name in ('mem0', 'qdrant_client', 'openai'):\n"
             "    assert name not in sys.modules, f'{name} was imported'\n"
             "print('ok')\n"

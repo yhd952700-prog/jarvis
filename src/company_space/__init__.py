@@ -1,6 +1,3 @@
-from .casbin_shadow import (enforce_enabled as casbin_enforce_enabled,
-                            recent_divergences as casbin_shadow_divergences,
-                            shadow_stats as casbin_shadow_stats)
 from .member_policy import (MemberPolicyError, validate_company_delete,
                             validate_member_grant, validate_member_removal)
 from .roles import (LEGACY_SPACE_ASSIGNABLE_ROLES, ROLE_ADMIN, ROLE_MEMBER,
@@ -20,7 +17,6 @@ __all__ = ["CompanySpaceStore", "DuplicateCompanyName", "IsolationError",
            "_reset_company_space_store", "resolve_bot_space",
            "resolve_space_context", "bot_space_map_if_exists",
            "assert_ownership_space_exists", "company_space_store_if_exists",
-           "casbin_shadow_stats", "casbin_shadow_divergences",
-           "casbin_enforce_enabled", "MemberPolicyError",
+           "MemberPolicyError",
            "validate_company_delete", "validate_member_grant",
            "validate_member_removal"]

@@ -288,7 +288,6 @@ EXPLICIT_DISTS: Tuple[str, ...] = (
     "pypdf",             # .pdf 知识导入
     "sqlalchemy",        # 记忆/知识库 ORM（方法体内延迟导入）
     "greenlet",          # SQLAlchemy 的协程运行时
-    "taskiq",            # src/tasks/broker.py 任务代理（方法体内延迟导入）
     "pywin32",           # 系统托盘 win32api/win32gui（importlib 延迟导入）
 )
 
@@ -832,7 +831,6 @@ import google.genai  # noqa: F401  # Gemini provider（方法体内延迟导入�
 import docx  # noqa: F401       # python-docx：.docx 知识导入
 import pypdf  # noqa: F401      # .pdf 知识导入
 import sqlalchemy  # noqa: F401  # 记忆/知识库 ORM
-import taskiq  # noqa: F401     # src/tasks/broker.py 任务代理
 import uvicorn  # noqa: F401
 import uvicorn.main  # noqa: F401
 import uvicorn.protocols.http.auto  # noqa: F401
@@ -2047,7 +2045,7 @@ def _validate_runtime(app_dir: Path) -> None:
         "uvicorn, uvicorn.main, uvicorn.protocols.http.auto, "
         "dotenv, aiosqlite, src.gateway.main, src.desktop.app, "
         "openai, httpx2, httpcore2, truststore, jiter, httpx, httpcore, "
-        "anthropic, google.genai, docx, pypdf, sqlalchemy, taskiq; "
+        anthropic, google.genai, docx, pypdf, sqlalchemy; "
         "tkinter.Tcl().eval('info patchlevel'); "
         "print(sys.version.split()[0])"
     )
