@@ -364,6 +364,7 @@ def default_sidecar_status() -> dict[str, Any]:
             "needs_manual_restart": False,
             "pid": None,
             "health_probe_failures": 0,
+            "orphaned_pids": [],
             "node_version": None,
             "restarts_in_window": 0,
             "max_restarts": None,
@@ -394,6 +395,7 @@ def sidecar_health_check() -> dict[str, Any]:
         "failed": "双引擎启动失败或多次崩溃已停止自动恢复，预算/租约/例行判定已暂停；到设置 → 系统健康点「重启双引擎」恢复。",
     }
     probe_failures = int(status.get("health_probe_failures") or 0)
+    orphaned_pids = list(status.get("orphaned_pids") or [])
     global_estop = bool(status.get("global_emergency_stop"))
     if status["emergency_stopped"]:
         message = ("双引擎已被急停锁定，预算/租约/例行判定已暂停"
@@ -413,6 +415,13 @@ def sidecar_health_check() -> dict[str, Any]:
     elif global_estop:
         message = ("全局急停已触发，预算/租约/例行判定已暂停；先解除"
                    "急停，再到设置 → 系统健康点「重启双引擎」恢复。")
+    elif orphaned_pids:
+        # A kill survivor lives beside the reported child: never
+        # healthy, and the next stop/restart retries its kill.
+        message = ("双引擎有旧进程未能结束（pid "
+                   + "、".join(str(pid) for pid in orphaned_pids)
+                   + "），相关判定已暂停；到设置 → 系统健康点"
+                   "「重启双引擎」重试结束旧进程。")
     elif state == "running" and probe_failures:
         # Alive but not answering health probes: degraded, never
         # healthy; the watchdog kills/restarts it if it stays wedged.
@@ -422,12 +431,14 @@ def sidecar_health_check() -> dict[str, Any]:
         message = messages.get(state, f"双引擎状态未知（{state}），相关判定会明确报错。")
     return {
         "status": ("healthy" if state == "running" and not probe_failures
+                   and not orphaned_pids
                    and not global_estop
                    and not status["emergency_stopped"]
                    else "degraded"),
         "blocks_readiness": False,
         "display_status": ("双引擎急停中" if global_estop
                            and not status["emergency_stopped"] else
+                           "双引擎旧进程未结束" if orphaned_pids else
                            "双引擎探针失败" if state == "running"
                            and probe_failures else {
             "running": "双引擎运行中",
