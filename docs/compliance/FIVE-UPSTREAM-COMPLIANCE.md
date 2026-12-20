@@ -1722,7 +1722,7 @@ International License and credited to NVIDIA where Settings lists it.
 ## Paperclip
 移植包：`src/integrations/paperclip/`
 
-#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `66738602b00d6ffa81a309b8003326ee`, 20297 bytes, verbatim)
+#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `c74c36498981b307ce636f7bc21adeee`, 22369 bytes, verbatim)
 
 ````markdown
 # Third-party notices — Paperclip ports
@@ -2097,10 +2097,45 @@ SOFTWARE.
   text, user content or a credential; text metrics stay Python;
   core unavailable fails closed (metrics call raises, no score
   fabricated).
+## Dual-engine twenty-ninth batch A: agreement metrics core (2026-12-19)
+- sidecar/src/agreement-metrics.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE). IPC evaluation.agreement with Space
+  envelope guard (global_legacy bucket, payload
+  space_id/agreement_space_id cross-space claim refused); JARVIS
+  inter-annotator agreement rules preserved verbatim (4700-case
+  differential parity vs deleted Python, 0 mismatches).
+- src/evaluation/human_eval.py: Python judgement deleted, now
+  adapter over src/dual_engine/agreement_metrics.py; annotation data
+  stays Python; labels identity-encoded to integer codes in
+  first-appearance order, only codes and numeric ratings cross IPC,
+  never label text, user content or a credential; mean aggregation
+  stays in the descriptive-stats core; core unavailable fails closed
+  (agreement call raises, no score fabricated).
+- LICENSE.txt unchanged verbatim copy.
+## Dual-engine thirtieth batch A: ops token report core (2026-12-20)
+- sidecar/src/ops-token-report.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE). IPC ops.token_report with Space
+  envelope guard (global_legacy bucket, payload
+  space_id/ops_space_id cross-space claim refused); JARVIS
+  ops token report rules preserved verbatim (1800-case
+  differential parity vs deleted Python, 0 mismatches).
+- src/ai/ops_console.py: Python judgement deleted, now
+  adapter over src/dual_engine/ops_token_report.py; usage rows
+  stay Python; Bot/model names identity-encoded to integer codes
+  and day strings to lexicographic ranks, only codes, ranks and
+  numeric facts cross IPC, never a name, user content or a
+  credential; core unavailable fails closed
+  (report call raises, no report fabricated).
 - LICENSE.txt unchanged verbatim copy.
 ````
 
-#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `0fdd8581eb42b1ddd1325a4d4d4cba72`, 35883 bytes, verbatim)
+#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `837d0753b534d4071c2e02dad639c313`, 37744 bytes, verbatim)
 
 ````json
 {
@@ -2523,6 +2558,29 @@ SOFTWARE.
         "src/evaluation/human_eval.py"
       ],
       "wiring_status": "wired default on: inter-annotator agreement metrics"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, report call raises, no report fabricated)",
+      "jarvis_path": "src/dual_engine/ops_token_report.py",
+      "jarvis_paths": [
+        "src/dual_engine/ops_token_report.py",
+        "sidecar/src/ops-token-report.ts",
+        "src/ai/ops_console.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine thirtieth batch A (2026-12-19): ops token report judgement (per-Bot unit-cost buckets, weekly aggregation with waste points, fleet ranking / downgrade suggestion) true-ported to TypeScript sole authority sidecar/src/ops-token-report.ts (IPC ops.token_report, Space envelope guard with global_legacy bucket, fail-closed no fallback, no report fabricated when the core is down); Python src/ai/ops_console.py judgement deleted, adapter only over src/dual_engine/ops_token_report.py (usage rows stay Python; Bot/model names identity-encoded to integer codes and day strings to lexicographic ranks, only codes, ranks and numeric facts cross IPC, never a name, user content or a credential). Validator judgement form after packages/shared/src/validators/*; JARVIS criteria preserved verbatim (1800-case differential parity vs deleted Python, 0 mismatches).",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/ops-token-report.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/ai/ops_console.py"
+      ],
+      "wiring_status": "wired default on: inter-annotator ops token report"
     }
   ],
   "note": "Per-module SBOM registration (source of truth for the ported-upstream components). Merged into the root CycloneDX SBOM docs/compliance/sbom-cyclonedx.json by scripts/generate_sbom.py (ported-components step reads this file); do not hand-edit the generated root inventory.",

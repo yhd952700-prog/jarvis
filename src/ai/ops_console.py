@@ -504,37 +504,79 @@ def inbox_view(*, pending: Optional[Dict[str, List[Dict[str, Any]]]] = None) -> 
     return {"items": deduped, "count": len(deduped), "read_only": True}
 
 
-def unit_cost_view(*, usage_rows: Optional[List[Dict[str, Any]]] = None) -> Dict[str, Any]:
-    rows = usage_rows if usage_rows is not None else _default_usage_rows()
-    buckets: Dict[str, Dict[str, Any]] = {}
+
+# ---------------------------------------------------------------------------
+# Token report judgement adapter (dual-engine thirtieth A): the
+# aggregation / waste-point / ranking judgement lives ONLY in the TS
+# core sidecar/src/ops-token-report.ts; this module keeps the usage
+# rows as single truth and identity-encodes Bot/model names to
+# integer codes (first-appearance order, plus Bot sort rank) and day
+# strings to lexicographic ranks, so only codes, ranks and numeric
+# facts cross IPC -- never a name, user content or a credential.
+# Core unavailable fails closed (raises); no report is fabricated
+# and no Python fallback judgement runs.
+# ---------------------------------------------------------------------------
+
+def _ops_report_call(method: str, rows: List[Dict[str, Any]],
+                     *, start_day: str = "", end_day: str = "") -> Any:
+    from src.common.descriptive_stats import numeric_element_fact
+    from src.dual_engine.ops_token_report import GLOBAL_SPACE, default_client
+
+    bots: Dict[str, int] = {}
+    models: Dict[str, int] = {}
+    bot_names: List[str] = []
+    model_names: List[str] = []
+    days = sorted({_row_day(r) for r in rows} | {start_day, end_day})
+    day_rank = {day: i for i, day in enumerate(days)}
+    facts = []
     for row in rows:
         bot = str(row.get("actor") or "")
-        bucket = buckets.setdefault(bot, {
-            "bot_id": bot, "outputs": 0, "total_tokens": 0, "cost": 0.0,
-            "cost_complete": True,
+        model = str(row.get("model") or "")
+        if bot not in bots:
+            bots[bot] = len(bot_names); bot_names.append(bot)
+        if model not in models:
+            models[model] = len(model_names); model_names.append(model)
+        facts.append({
+            "bot": bots[bot], "model": models[model],
+            "day_rank": day_rank[_row_day(row)],
+            "total_tokens": numeric_element_fact(
+                row.get("total_tokens"), include_repr=False),
+            "tokens_in": numeric_element_fact(
+                row.get("tokens_in"), include_repr=False),
+            "tokens_out": numeric_element_fact(
+                row.get("tokens_out"), include_repr=False),
+            "cost": numeric_element_fact(
+                row.get("cost"), include_repr=False),
+            "estimated": bool(row.get("estimated")),
         })
-        bucket["outputs"] += 1
-        bucket["total_tokens"] += int(row.get("total_tokens") or (
-            int(row.get("tokens_in") or 0) + int(row.get("tokens_out") or 0)))
-        cost = row.get("cost")
-        if cost is None:
-            bucket["cost_complete"] = False
-        else:
-            bucket["cost"] += float(cost)
-    items = []
-    for bucket in buckets.values():
-        outputs = bucket["outputs"] or 1
-        items.append({
-            **bucket,
-            "cost": round(bucket["cost"], 6) if bucket["cost_complete"] else None,
-            "tokens_per_output": round(bucket["total_tokens"] / outputs, 2),
-            "cost_per_output": (
-                round(bucket["cost"] / outputs, 6) if bucket["cost_complete"] else None
-            ),
-        })
-    items.sort(key=lambda item: item["bot_id"])
-    return {"items": items, "count": len(items)}
+    bot_sort_rank = {name: i for i, name in enumerate(sorted(bot_names))}
+    for fact in facts:
+        fact["bot_rank"] = bot_sort_rank[bot_names[fact["bot"]]]
+    params: Dict[str, Any] = {"rows": facts}
+    if method == "weekly":
+        params["start_rank"] = day_rank[start_day]
+        params["end_rank"] = day_rank[end_day]
+    result = default_client().call(method, GLOBAL_SPACE, params)
+    return result, bot_names, model_names
 
+
+def _unit_items_out(items: List[Dict[str, Any]],
+                    bot_names: List[str]) -> List[Dict[str, Any]]:
+    return [{
+        "bot_id": bot_names[item["bot"]],
+        "outputs": item["outputs"],
+        "total_tokens": item["total_tokens"],
+        "cost": item["cost"],
+        "cost_complete": item["cost_complete"],
+        "tokens_per_output": item["tokens_per_output"],
+        "cost_per_output": item["cost_per_output"],
+    } for item in items]
+
+def unit_cost_view(*, usage_rows: Optional[List[Dict[str, Any]]] = None) -> Dict[str, Any]:
+    rows = usage_rows if usage_rows is not None else _default_usage_rows()
+    result, bot_names, _ = _ops_report_call("unit_cost", rows)
+    items = _unit_items_out(result["items"], bot_names)
+    return {"items": items, "count": len(items)}
 
 def routing_view(*, key_statuses: Optional[List[Dict[str, Any]]] = None,
                  router_enabled: Optional[bool] = None) -> Dict[str, Any]:
@@ -906,58 +948,41 @@ def weekly_token_report(*, usage_rows: Optional[List[Dict[str, Any]]] = None,
     rows = usage_rows if usage_rows is not None else _default_usage_rows()
     end = week_end or _today()
     start = end - timedelta(days=6)
-    window = [r for r in rows if start.isoformat() <= _row_day(r) <= end.isoformat()]
-    by_model: Dict[str, Dict[str, Any]] = {}
-    by_bot: Dict[str, Dict[str, Any]] = {}
-    estimated = 0
-    for row in window:
-        tokens = int(row.get("total_tokens") or (
-            int(row.get("tokens_in") or 0) + int(row.get("tokens_out") or 0)))
-        for buckets, key in ((by_model, str(row.get("model") or "")),
-                             (by_bot, str(row.get("actor") or ""))):
-            bucket = buckets.setdefault(key, {"name": key, "calls": 0, "total_tokens": 0})
-            bucket["calls"] += 1
-            bucket["total_tokens"] += tokens
-        if row.get("estimated"):
-            estimated += 1
-    waste: List[Dict[str, Any]] = []
-    if window and estimated / max(1, len(window)) > 0.5:
-        waste.append({"point": "estimated_usage_share_high",
-                      "detail": "Over half of this week's usage rows are estimates, not provider-reported usage.",
-                      "correction": "Prefer providers that return real usage so unit costs stay trustworthy."})
-    for bucket in by_bot.values():
-        if bucket["calls"] >= 3 and bucket["total_tokens"] / bucket["calls"] > 20000:
-            waste.append({"point": "high_tokens_per_call", "bot_id": bucket["name"],
-                          "detail": "This Bot averages very large calls.",
-                          "correction": "Send summaries plus on-demand retrieval instead of full context (see docs/ops-context-discipline.md)."})
-    unit = unit_cost_view(usage_rows=window)
+    result, bot_names, model_names = _ops_report_call(
+        "weekly", rows,
+        start_day=start.isoformat(), end_day=end.isoformat())
+    waste = []
+    for point in result["waste_points"]:
+        point = dict(point)
+        if "bot" in point:
+            point["bot_id"] = bot_names[point.pop("bot")]
+        waste.append(point)
     return {
         "week_start": start.isoformat(), "week_end": end.isoformat(),
-        "total_tokens": sum(b["total_tokens"] for b in by_model.values()),
-        "by_model": sorted(by_model.values(), key=lambda b: -b["total_tokens"]),
-        "by_bot": sorted(by_bot.values(), key=lambda b: -b["total_tokens"]),
-        "unit_cost": unit["items"], "waste_points": waste,
+        "total_tokens": result["total_tokens"],
+        "by_model": [{"name": model_names[b["code"]], "calls": b["calls"],
+                      "total_tokens": b["total_tokens"]}
+                     for b in result["by_model"]],
+        "by_bot": [{"name": bot_names[b["code"]], "calls": b["calls"],
+                    "total_tokens": b["total_tokens"]}
+                   for b in result["by_bot"]],
+        "unit_cost": _unit_items_out(result["unit_cost"], bot_names),
+        "waste_points": waste,
     }
-
 
 def bot_ranking(*, usage_rows: Optional[List[Dict[str, Any]]] = None) -> Dict[str, Any]:
     """Output/token ranking + downgrade/retire suggestions. Suggestions
     only -- this function never changes any real Bot."""
-    unit = unit_cost_view(usage_rows=usage_rows)
-    ranked = sorted(unit["items"], key=lambda item: item["tokens_per_output"])
-    suggestions: List[Dict[str, Any]] = []
-    if len(ranked) >= 2:
-        worst = ranked[-1]
-        best = ranked[0]
-        if best["tokens_per_output"] > 0 and worst["tokens_per_output"] >= 3 * best["tokens_per_output"]:
-            suggestions.append({
-                "bot_id": worst["bot_id"], "suggestion": "review_for_downgrade_or_retire",
-                "reason": "Highest tokens per output in the fleet, at least 3x the most efficient Bot.",
-                "automatic_action_taken": False,
-            })
-    return {"ranking": ranked, "suggestions": suggestions,
+    rows = usage_rows if usage_rows is not None else _default_usage_rows()
+    result, bot_names, _ = _ops_report_call("ranking", rows)
+    suggestions = []
+    for item in result["suggestions"]:
+        item = dict(item)
+        item["bot_id"] = bot_names[item.pop("bot")]
+        suggestions.append(item)
+    return {"ranking": _unit_items_out(result["ranking"], bot_names),
+            "suggestions": suggestions,
             "automatic_action_taken": False}
-
 
 class BatchMerger:
     """Merge small tasks into one model call.
