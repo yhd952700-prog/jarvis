@@ -278,6 +278,31 @@ class BaseIntegrationAdapter(ABC):
         """
         ...
 
+    def _connect_via_token(self) -> bool:
+        """Token-only connect 唯一权威（backend-five14）。
+
+        google_sheets / meta_social 此前各写一份逐字相同的
+        connect（只验 token 可取，不联网探活）；其余适配器 connect
+        带真实探活与身份回填，语义不同，保留各自实现。
+        """
+        self._status = ConnectionStatus.CONNECTING
+        try:
+            self._token()
+        except IntegrationError:
+            self._status = ConnectionStatus.ERROR
+            raise
+        self._status = ConnectionStatus.CONNECTED
+        self._connected_at = time.time()
+        return True
+
+    def _test_connection_via_token(self) -> bool:
+        """Token-only test_connection 唯一权威（同上）。"""
+        try:
+            self._token()
+            return True
+        except Exception:
+            return False
+
     @abstractmethod
     def test_connection(self) -> bool:
         """

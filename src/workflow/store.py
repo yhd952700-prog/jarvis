@@ -19,13 +19,14 @@ import sqlite3
 import threading
 import time
 import uuid
-from contextlib import contextmanager
 from datetime import datetime, timedelta
-from typing import Any, Dict, Iterator, List, Optional, Sequence
+from typing import Any, Dict, List, Optional, Sequence
 
-from src.common.data_paths import resolve_store_path
+from src.common.coded_error import CodedError
+from src.common.data_paths import repo_root, resolve_store_path
 from src.common.json_codec import loads_or as _loads
 from src.common.sqlite_no_mmap import apply_no_mmap
+from src.common.sqlite_store import SqliteTxMixin
 
 logger = logging.getLogger(__name__)
 
@@ -57,30 +58,19 @@ APPROVAL_STATUSES = ("pending", "approved", "rejected", "expired", "superseded")
 TERMINAL_APPROVAL_STATUSES = frozenset({"approved", "rejected", "expired", "superseded"})
 
 
-class StoreError(Exception):
+class StoreError(CodedError):
     """存储层稳定错误（API 层翻译成 HTTP）。"""
-
-    def __init__(self, status_code: int, code: str, message: str) -> None:
-        super().__init__(message)
-        self.status_code = status_code
-        self.code = code
-        self.message = message
-
-    def detail(self) -> Dict[str, str]:
-        return {"code": self.code, "message": self.message}
 
 
 def default_workflow_path() -> str:
-    repo_root = os.path.dirname(
-        os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    )
+    root = repo_root()
     # 缺省库文件放 <root>/data/：容器镜像里 /app 根目录属 root 不可写（USER app），
     # /app/data 已预建并赋权（见 Dockerfile）；桌面/开发布局同样存在 data/。
     # 直接落根上的旧布局（.<文件名>）若已存在则继续沿用，避免已有数据被静默遗弃。
     # CI 证据：Build Verification 曾因 /app/.jarvis_workflows.db 建不了文件而
     # sqlite3.OperationalError: unable to open database file（2026-11-12 定位）。
-    modern = os.path.join(repo_root, "data", WORKFLOW_FILENAME)
-    legacy = os.path.join(repo_root, f".{WORKFLOW_FILENAME}")
+    modern = str(root / "data" / WORKFLOW_FILENAME)
+    legacy = str(root / f".{WORKFLOW_FILENAME}")
     fallback = (
         legacy if os.path.exists(legacy) and not os.path.exists(modern) else modern
     )
@@ -276,7 +266,7 @@ def _next_daily_due(at: str, now: float) -> float:
     return candidate.timestamp()
 
 
-class WorkflowStore:
+class WorkflowStore(SqliteTxMixin):
     """流程定义 / 运行实例 / 步骤 / 审批 / 触发器 的唯一存储。"""
 
     def __init__(self, db_path: Optional[str] = None) -> None:
@@ -386,28 +376,7 @@ class WorkflowStore:
             )
             conn.commit()
 
-    @contextmanager
-    def _tx(self) -> Iterator[sqlite3.Connection]:
-        with self._lock:
-            conn = self._connection()
-            try:
-                conn.execute("BEGIN IMMEDIATE")
-                yield conn
-                conn.commit()
-            except Exception:
-                try:
-                    conn.rollback()
-                except sqlite3.Error:  # pragma: no cover - 连接已坏
-                    pass
-                raise
 
-    def close(self) -> None:
-        with self._lock:
-            if self._conn is not None:
-                try:
-                    self._conn.close()
-                finally:
-                    self._conn = None
 
     # ── 定义 ────────────────────────────────────────────────
 

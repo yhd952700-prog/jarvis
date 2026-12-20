@@ -27,7 +27,7 @@ import uuid
 from datetime import datetime, timezone
 from typing import Any, Dict, Iterable, List, Optional
 
-from src.common.data_paths import resolve_store_path
+from src.common.data_paths import workspace_store_path
 
 logger = logging.getLogger(__name__)
 
@@ -153,14 +153,7 @@ class SkillStore:
 
     @staticmethod
     def _default_store_path() -> str:
-        repo_root = os.path.dirname(
-            os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-        )
-        return resolve_store_path(
-            "jarvis_skills.json",
-            os.path.join(repo_root, ".jarvis_skills.json"),
-            workspace=True,
-        )
+        return workspace_store_path("jarvis_skills.json")
 
     # ------------------------------------------------------------------ #
     # Low-level IO

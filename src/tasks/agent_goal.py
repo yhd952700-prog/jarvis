@@ -26,18 +26,16 @@ import logging
 import uuid
 from typing import Any, Callable, Dict, List, Optional
 
+from src.common.coded_error import CodedError
+
 logger = logging.getLogger(__name__)
 
 #: runner(bot_id, brief, *, idempotency_key) -> str (member's reply text)
 RunnerFn = Callable[..., str]
 
 
-class AgentGoalError(RuntimeError):
-    def __init__(self, status_code: int, code: str, message: str) -> None:
-        super().__init__(message)
-        self.status_code = status_code
-        self.code = code
-        self.message = message
+class AgentGoalError(CodedError, RuntimeError):
+    """目标派活拒绝（status_code / code / message 三件套）。"""
 
 
 def default_chat_runner(bot_id: str, brief: str, *, idempotency_key: str) -> str:

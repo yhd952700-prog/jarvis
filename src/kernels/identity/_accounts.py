@@ -44,6 +44,7 @@ import time
 from typing import Dict, Iterable, List, Optional, Set, Tuple
 
 from src._time import utc_now
+from src.common.coded_error import CodedError
 from src.common.iso_time import parse_iso_datetime
 
 # --------------------------------------------------------------------------- #
@@ -176,19 +177,12 @@ CODE_AMBIGUOUS = "ACCOUNT_AMBIGUOUS"
 CODE_CORE_CAPABILITY_DENIED = "CORE_CAPABILITY_DENIED"
 
 
-class AccountError(Exception):
+class AccountError(CodedError):
     """带稳定错误码的账号树拒绝。
 
     ``status_code`` 是 HTTP 语义（403/401/409/429/400/404），``code`` 供客户端分支，
     ``message`` 必须中性。调用方（gateway）原样输出，不得再拼接层级信息。
     """
-
-    def __init__(self, status_code: int, code: str, message: str, **extra):
-        super().__init__(message)
-        self.status_code = status_code
-        self.code = code
-        self.message = message
-        self.extra = extra
 
 
 def subtree_denied(code: str = CODE_SUBTREE_DENIED) -> AccountError:

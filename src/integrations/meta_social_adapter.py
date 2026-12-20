@@ -16,7 +16,6 @@
 
 from __future__ import annotations
 
-import time
 from typing import Any, Callable, Dict, Optional
 
 from .approval_gate import WriteApprovalGate, decision_approval_checker
@@ -143,15 +142,7 @@ class MetaSocialAdapter(BaseIntegrationAdapter):
     # ------------------------------------------------------------------
 
     def connect(self) -> bool:
-        self._status = ConnectionStatus.CONNECTING
-        try:
-            self._token()
-        except IntegrationError:
-            self._status = ConnectionStatus.ERROR
-            raise
-        self._status = ConnectionStatus.CONNECTED
-        self._connected_at = time.time()
-        return True
+        return self._connect_via_token()
 
     def disconnect(self) -> bool:
         self._status = ConnectionStatus.DISCONNECTED
@@ -167,11 +158,7 @@ class MetaSocialAdapter(BaseIntegrationAdapter):
         })
 
     def test_connection(self) -> bool:
-        try:
-            self._token()
-            return True
-        except Exception:
-            return False
+        return self._test_connection_via_token()
 
     # ------------------------------------------------------------------
     # HTTP plumbing（token 走 access_token 参数是 Graph API 的官方口径；

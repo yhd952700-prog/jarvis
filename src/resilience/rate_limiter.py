@@ -12,6 +12,8 @@ from dataclasses import dataclass
 from enum import Enum
 from typing import Callable, Any, Optional
 
+from src.resilience.decorator import CallDecoratorMixin
+
 
 class RateLimitUnit(Enum):
     """Time units for rate specification.
@@ -107,7 +109,7 @@ class RateLimiterConfig:
         return self.rate
 
 
-class TokenBucketRateLimiter:
+class TokenBucketRateLimiter(CallDecoratorMixin):
     """Token bucket rate limiter implementation.
 
     A token bucket algorithm that allows a configurable rate of requests
@@ -161,14 +163,6 @@ class TokenBucketRateLimiter:
         self._metrics = RateLimiterMetrics()
         self._lock = threading.Lock()
 
-    @property
-    def config(self) -> RateLimiterConfig:
-        """Get the rate limiter configuration.
-
-        Returns:
-            RateLimiterConfig instance.
-        """
-        return self._config
 
     @property
     def metrics(self) -> RateLimiterMetrics:

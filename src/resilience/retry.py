@@ -243,14 +243,6 @@ class Retry(CallDecoratorMixin):
         with self._lock:
             return RetryStats(**self._stats.to_dict())
 
-    @property
-    def config(self) -> RetryConfig:
-        """Get the retry configuration.
-
-        Returns:
-            RetryConfig instance.
-        """
-        return self._config
 
     def _calculate_delay(self, attempt: int) -> float:
         """Delay before retry ``attempt`` (0-indexed), via tenacity's wait.

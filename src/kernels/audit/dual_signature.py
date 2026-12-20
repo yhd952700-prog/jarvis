@@ -41,6 +41,8 @@ from datetime import datetime, timezone
 from typing import Any, Dict, Optional, Tuple
 
 from cryptography.hazmat.primitives import hashes, serialization
+
+from src.common.hash_chain import canonical_bytes  # noqa: F401  唯一权威（backend-five14：与本模块原实现逐字节同形）
 from cryptography.hazmat.primitives.asymmetric import padding, rsa
 
 from src.tasks._queue_paths import resolve_sqlite_store
@@ -114,16 +116,6 @@ DEFAULT_SIGN_ALG = _RS256RSA3072.identifier
 # --------------------------------------------------------------------------- #
 # Canonical encoding
 # --------------------------------------------------------------------------- #
-
-def canonical_bytes(payload: Dict[str, Any]) -> bytes:
-    """Stable canonical serialisation of authority-bearing claims.
-
-    Mirrors the audit / registry canonicalisation: keys sorted, no whitespace.
-    The signature is computed over THIS, never over the wrapper that also holds
-    ``sig_alg`` / ``signature`` -- otherwise the signature would sign itself.
-    """
-    return json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
-
 
 def key_id_of(pub_pem: bytes) -> str:
     """A short, stable identifier for a public key (SHA-256 thumbprint, hex)."""

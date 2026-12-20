@@ -38,6 +38,7 @@ from src.tasks.routines import (
     CronSchedule,
     RoutineError,
     RoutineRunner,
+    audit_routine_event as _audit,
     email_trigger_status,
     generate_webhook_secret,
     get_routine_store,
@@ -126,23 +127,6 @@ def _http_error(exc: RoutineError) -> HTTPException:
         status_code=exc.status_code,
         detail={"code": exc.code, "message": exc.message},
     )
-
-
-def _audit(action: str, *, principal_id: str, outcome: str,
-           details: Dict[str, Any], correlation_id: str) -> None:
-    try:
-        from src.kernels.audit import AuditEventType, AuditScope, log_event
-
-        log_event(
-            AuditEventType.STATE_CHANGE,
-            principal_id or "system",
-            AuditScope.L1,
-            outcome,
-            {"action": action, **details},
-            correlation_id=correlation_id,
-        )
-    except Exception:  # noqa: BLE001 - 审计写不进去不能拖垮例程接口
-        logger.warning("routine audit failed: %s", action)
 
 
 # 请求模型放模块级：FastAPI 要在模块全局解析到它们。

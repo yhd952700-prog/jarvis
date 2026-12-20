@@ -40,7 +40,6 @@ from __future__ import annotations
 
 import json
 import logging
-import os
 import threading
 import time
 import uuid
@@ -54,7 +53,7 @@ from src.common.atomic_write import (
 from src.common.data_paths import (
     effective_store_read_path,
     legacy_store_filename,
-    resolve_store_path,
+    workspace_store_path,
 )
 
 logger = logging.getLogger("jarvis.ai.correction_rules")
@@ -91,15 +90,7 @@ class CorrectionRuleStoreError(RuntimeError):
 
 
 def default_path() -> str:
-    repo_root = os.path.dirname(
-        os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    )
-    return resolve_store_path(
-        _FILENAME,
-        os.path.join(repo_root, f".{_FILENAME}"),
-        workspace=True,
-        env_var="JARVIS_CORRECTION_RULES_DB",
-    )
+    return workspace_store_path(_FILENAME, env_var="JARVIS_CORRECTION_RULES_DB")
 
 
 def legacy_default_path() -> str:
@@ -108,14 +99,8 @@ def legacy_default_path() -> str:
     显式环境变量 ``JARVIS_CORRECTION_RULES_DB`` 已设时，旧名解析返回同一
     显式路径（legacy == new），回退自然失效——显式路径由调用方负责。
     """
-    repo_root = os.path.dirname(
-        os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    )
-    legacy_name = legacy_store_filename(_FILENAME)
-    return resolve_store_path(
-        legacy_name,
-        os.path.join(repo_root, f".{legacy_name}"),
-        workspace=True,
+    return workspace_store_path(
+        legacy_store_filename(_FILENAME),
         env_var="JARVIS_CORRECTION_RULES_DB",
     )
 

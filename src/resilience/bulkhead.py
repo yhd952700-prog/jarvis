@@ -149,14 +149,6 @@ class Bulkhead(CallDecoratorMixin):
         self._lock = threading.Lock()
         self._condition = threading.Condition(self._lock)
 
-    @property
-    def config(self) -> BulkheadConfig:
-        """Get the bulkhead configuration.
-
-        Returns:
-            BulkheadConfig instance.
-        """
-        return self._config
 
     @property
     def metrics(self) -> BulkheadMetrics:

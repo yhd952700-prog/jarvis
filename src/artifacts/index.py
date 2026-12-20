@@ -61,7 +61,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from src._time import utc_now
 from src.ai.workspace import WorkspaceViolation, resolve_in_workspace, workspace_root
-from src.common.data_paths import resolve_store_path
+from src.common.data_paths import workspace_store_path
 from src.common.sqlite_no_mmap import apply_no_mmap
 
 __all__ = [
@@ -111,14 +111,7 @@ def default_index_path() -> str:
     ``JARVIS_WORKSPACE_ROOT`` > ``JARVIS_DATA_DIR`` > ``<repo_root>``
     （与执行 journal / 目标历史同一套解析，见 ``src.common.data_paths``）。
     """
-    repo_root = os.path.dirname(
-        os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    )
-    return resolve_store_path(
-        "jarvis_artifacts.db",
-        os.path.join(repo_root, ".jarvis_artifacts.db"),
-        workspace=True,
-    )
+    return workspace_store_path("jarvis_artifacts.db")
 
 
 def rewrite_workspace_paths(

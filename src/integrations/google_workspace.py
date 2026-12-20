@@ -34,6 +34,7 @@ from email.utils import parseaddr
 from typing import Any, Dict, List, Optional
 
 from src.common.iso_time import parse_iso_datetime
+from src.common.http_client import httpx_client
 
 GMAIL_BASE = "https://gmail.googleapis.com/gmail/v1"
 CALENDAR_BASE = "https://www.googleapis.com/calendar/v3"
@@ -191,13 +192,9 @@ def _require_token(token: Optional[str], center: Any = None, service_id: Optiona
     return value
 
 
-def _client(transport: Any = None):
-    import httpx
+# 唯一权威 src.common.http_client（backend-five14）。
+_client = httpx_client
 
-    kwargs: Dict[str, Any] = {"timeout": 20.0}
-    if transport is not None:
-        kwargs["transport"] = transport
-    return httpx.Client(**kwargs)
 
 
 # ---------------------------------------------------------------- Gmail

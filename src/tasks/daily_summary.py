@@ -11,7 +11,6 @@ the ops-console gateway.
 from __future__ import annotations
 
 import asyncio
-import json
 import logging
 import os
 import time
@@ -20,6 +19,7 @@ from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
 
 from src.common.engines import data_dir
+from src.tasks.dated_archive import DatedArchive
 
 logger = logging.getLogger("jarvis.tasks.daily_summary")
 
@@ -151,31 +151,11 @@ def default_archive_dir() -> Path:
     return data_dir() / "daily_summaries"
 
 
-class DailySummaryArchive:
+class DailySummaryArchive(DatedArchive):
+    """日报按日存档 + 运行记录：``YYYY-MM-DD.md`` 与 ``runs.jsonl``。"""
+
     def __init__(self, root: Optional[Path] = None) -> None:
-        self.root = Path(root) if root is not None else default_archive_dir()
-
-    def save(self, date_str: str, text: str) -> Path:
-        self.root.mkdir(parents=True, exist_ok=True)
-        path = self.root / f"{date_str}.md"
-        path.write_text(text, encoding="utf-8")
-        return path
-
-    def load(self, date_str: str) -> Optional[str]:
-        path = self.root / f"{date_str}.md"
-        return path.read_text(encoding="utf-8") if path.exists() else None
-
-    def list_dates(self) -> List[str]:
-        if not self.root.exists():
-            return []
-        return sorted(p.stem for p in self.root.glob("*.md") if p.is_file())
-
-    def record_run(self, record: Dict[str, Any]) -> Path:
-        self.root.mkdir(parents=True, exist_ok=True)
-        path = self.root / "runs.jsonl"
-        with path.open("a", encoding="utf-8") as handle:
-            handle.write(json.dumps(record, ensure_ascii=False) + "\n")
-        return path
+        super().__init__(root, default_archive_dir)
 
 
 def run_daily_summary(owner: str = "", *, archive: Optional[DailySummaryArchive] = None,

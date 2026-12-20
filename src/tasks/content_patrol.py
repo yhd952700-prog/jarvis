@@ -78,6 +78,7 @@ from zoneinfo import ZoneInfo
 from src.common.engines import data_dir
 from src.common.xml_parse import XmlParseError, parse_xml
 from src.tasks.briefing import BRIEFING_TIMEZONE
+from src.tasks.dated_archive import DatedArchive
 
 logger = logging.getLogger("jarvis.tasks.content_patrol")
 
@@ -893,52 +894,14 @@ def default_archive_dir() -> Path:
     return data_dir() / "content_patrols"
 
 
-class ContentPatrolArchive:
+class ContentPatrolArchive(DatedArchive):
     """巡检报告按日存档 + 运行记录：``YYYY-MM-DD.md`` 与 ``runs.jsonl``。"""
 
     def __init__(self, root: Optional[Path] = None) -> None:
-        self.root = Path(root) if root is not None else default_archive_dir()
+        super().__init__(root, default_archive_dir)
 
-    def save_report(self, date_str: str, text: str) -> Path:
-        self.root.mkdir(parents=True, exist_ok=True)
-        path = self.root / f"{date_str}.md"
-        path.write_text(text, encoding="utf-8")
-        return path
-
-    def load_report(self, date_str: str) -> Optional[str]:
-        path = self.root / f"{date_str}.md"
-        if not path.exists():
-            return None
-        return path.read_text(encoding="utf-8")
-
-    def list_dates(self) -> List[str]:
-        if not self.root.exists():
-            return []
-        return sorted(
-            path.stem for path in self.root.glob("*.md") if path.is_file()
-        )
-
-    def record_run(self, record: Dict[str, Any]) -> Path:
-        self.root.mkdir(parents=True, exist_ok=True)
-        path = self.root / "runs.jsonl"
-        with path.open("a", encoding="utf-8") as handle:
-            handle.write(json.dumps(record, ensure_ascii=False) + "\n")
-        return path
-
-    def list_runs(self, limit: int = 50) -> List[Dict[str, Any]]:
-        path = self.root / "runs.jsonl"
-        if not path.exists():
-            return []
-        rows: List[Dict[str, Any]] = []
-        for line in path.read_text(encoding="utf-8").splitlines():
-            line = line.strip()
-            if not line:
-                continue
-            try:
-                rows.append(json.loads(line))
-            except json.JSONDecodeError:
-                continue
-        return rows[-limit:]
+    save_report = DatedArchive.save
+    load_report = DatedArchive.load
 
 
 # ==================== 巡检 + 投递 + 留痕 ====================
