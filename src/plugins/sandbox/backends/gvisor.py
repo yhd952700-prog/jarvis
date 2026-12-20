@@ -16,7 +16,6 @@ from pathlib import Path
 from .base import (
     SandboxBackendBase,
     SandboxBackendType,
-    SandboxBackendStatus,
     ResourceLimits,
     ExecutionResult,
     validate_backend_execute,
@@ -85,11 +84,6 @@ class GVisorBackend(SandboxBackendBase):
             return self._version_cache
         except Exception:
             return "unknown"
-
-    def get_status(self) -> SandboxBackendStatus:
-        if self.is_available():
-            return SandboxBackendStatus.HEALTHY
-        return SandboxBackendStatus.UNAVAILABLE
 
     def get_backend_info(self) -> Dict[str, Any]:
         return {

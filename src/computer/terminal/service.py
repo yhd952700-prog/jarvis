@@ -24,6 +24,8 @@ import time
 import uuid
 from typing import Any, Callable, Dict, List, Optional
 
+from src.common.singleton import LazySingleton
+from src.common.workflow_store_lazy import WorkflowStoreLazyMixin
 from src.computer.terminal.config import (
     APPROVAL_KIND,
     DEFAULT_TIMEOUT_SECONDS,
@@ -69,7 +71,7 @@ def _default_space_resolver(bot_key: str) -> Optional[str]:
         return None
 
 
-class BotTerminalService:
+class BotTerminalService(WorkflowStoreLazyMixin):
     def __init__(self, *, workflow_store: Optional[Any] = None,
                  enabled: Optional[Callable[[], bool]] = None,
                  runner: Optional[Callable[..., Dict[str, Any]]] = None,
@@ -132,17 +134,6 @@ class BotTerminalService:
                 "space_required: bot has no Space binding; "
                 "self-reported space_id is not authority")
         return space
-
-    def _store(self) -> Optional[Any]:
-        if self._workflow_store is not None:
-            return self._workflow_store
-        try:
-            from src.workflow.store import get_workflow_store
-
-            self._workflow_store = get_workflow_store()
-        except Exception:  # noqa: BLE001 - no store => fail-closed below
-            return None
-        return self._workflow_store
 
     # -- lifecycle -------------------------------------------------------
     def start_session(self, *, bot_key: str, owner_account_id: str = "",
@@ -357,26 +348,22 @@ class BotTerminalService:
                 f"approval_not_approved:{approval.get('status')}，未批不执行")
 
 
-_default_service: Optional[BotTerminalService] = None
-_default_lock = threading.Lock()
+def _make_default_terminal_service() -> BotTerminalService:
+    # 生产接线：vault secret_provider 真接（env 条目引用 +
+    # credential 审批 claim 链），不再是 None 空转。
+    from src.computer.terminal.vault_provider import vault_secret_provider
+
+    return BotTerminalService(secret_provider=vault_secret_provider)
+
+
+# 进程单例唯一权威 LazySingleton（backend-five18 分片 B）
+_default_singleton: LazySingleton[BotTerminalService] = LazySingleton(
+    lambda: _make_default_terminal_service())
 
 
 def get_default_terminal_service() -> BotTerminalService:
-    global _default_service
-    if _default_service is None:
-        with _default_lock:
-            if _default_service is None:
-                # 生产接线：vault secret_provider 真接（env 条目引用 +
-                # credential 审批 claim 链），不再是 None 空转。
-                from src.computer.terminal.vault_provider import (
-                    vault_secret_provider)
-
-                _default_service = BotTerminalService(
-                    secret_provider=vault_secret_provider)
-    return _default_service
+    return _default_singleton.get()
 
 
 def reset_default_terminal_service() -> None:
-    global _default_service
-    with _default_lock:
-        _default_service = None
+    _default_singleton.reset()

@@ -24,7 +24,6 @@ from __future__ import annotations
 
 import logging
 import threading
-import time
 from pathlib import Path
 from typing import Any, Callable, Dict, Optional
 
@@ -127,8 +126,6 @@ def alert_ledger() -> Dict[str, Any]:
         return _load_ledger()
 
 
-def _key(kind: str, event_id: str) -> str:
-    return f"{kind}:{event_id}"
 
 
 # --------------------------------------------------------------------------- #
@@ -136,6 +133,9 @@ def _key(kind: str, event_id: str) -> str:
 # --------------------------------------------------------------------------- #
 
 Sender = Callable[..., Dict[str, Any]]
+
+
+from .push_ledger import notify_once as _notify_once
 
 
 def resolve_machine_owner_account() -> Optional[str]:
@@ -172,74 +172,18 @@ def notify_event(
 
     只推 account 归属账号的订阅；account 未传时解析唯一机主根
     账号（系统事件通报机主，G1 P0）；解析不到仍 fail-closed
-    不广播（P1 N3），台账记 skipped_no_account。
+    不广播（P1 N3），台账记 skipped_no_account。实现唯一权威
+    ``push_ledger.notify_once``（backend-five18 分片 B）。
     """
     account = str(account or "").strip() or resolve_machine_owner_account()
-    if not event_id:
-        return {"status": "skipped_no_id", "sent": 0, "failed": 0}
-    key = _key(kind, event_id)
-    with _LOCK:
-        if key in _ATTEMPTED:
-            return {"status": "duplicate_skipped", "sent": 0, "failed": 0}
-        ledger = _load_ledger()
-        if key in ledger["entries"]:
-            _ATTEMPTED.add(key)
-            return {"status": "duplicate_skipped", "sent": 0, "failed": 0}
-        _ATTEMPTED.add(key)
-    result: Dict[str, Any]
-    try:
-        if not str(account or "").strip():
-            logger.warning("事件推送无归属账号，不广播（%s/%s）", kind, event_id)
-            raw = {"sent": 0, "failed": 0, "reason": "no_account"}
-        else:
-            send = sender
-            if send is None:
-                from . import webpush
-
-                send = webpush.send_push
-            raw = send(
-                {"title": payload["title"], "body": payload["body"],
-                 "url": payload["url"], "tag": payload["tag"]},
-                account=str(account).strip(),
-            ) or {}
-        sent = int(raw.get("sent") or 0)
-        failed = int(raw.get("failed") or 0)
-        reason = str(raw.get("reason") or "")
-        if reason == "disabled":
-            status = "skipped_disabled"
-        elif reason == "no_account":
-            status = "skipped_no_account"
-        elif reason == "no_subscriptions":
-            status = "skipped_no_subscriptions"
-        elif sent > 0:
-            status = "sent"
-        else:
-            status = "failed"
-        result = {"status": status, "sent": sent, "failed": failed, "reason": reason}
-    except Exception as exc:  # noqa: BLE001 - 推送失败绝不拖垮信源
-        logger.warning("事件推送失败（%s/%s）：%s", kind, event_id, type(exc).__name__)
-        result = {
-            "status": "failed",
-            "sent": 0,
-            "failed": 0,
-            "reason": f"error:{type(exc).__name__}",
-        }
-    entry = {
-        "kind": kind,
-        "event_id": event_id,
-        "title": payload.get("title", ""),
-        "account": account or "",
-        "at": int(time.time()),
-        **result,
-    }
-    try:
-        with _LOCK:
-            ledger = _load_ledger()
-            ledger["entries"][key] = entry
-            _save_ledger(ledger)
-    except Exception:  # noqa: BLE001 - 记账失败只记日志，进程内去重仍生效
-        logger.warning("事件推送台账写入失败（%s/%s）", kind, event_id)
-    return result
+    return _notify_once(
+        lock=_LOCK, attempted=_ATTEMPTED,
+        load_ledger=lambda: _load_ledger(),
+        save_ledger=lambda ledger: _save_ledger(ledger),
+        kind=kind, item_id=event_id, id_field="event_id",
+        payload=payload, account=account, sender=sender,
+        log_label="事件推送",
+    )
 
 
 def emit_bot_anomaly(
@@ -399,6 +343,5 @@ __all__ = [
     "emit_patrol_event",
     "notify_event",
     "patrol_payload",
-    "resolve_machine_owner_account",
     "wire_circuit_events",
 ]
