@@ -235,6 +235,7 @@ METHOD_SCHEMAS: dict[str, dict[str, Any]] = {
     "computer.lease": _op_method(1),
     "approval.validate": _op_method(1),
     "routines.schedule": _op_method(1),
+    "routines.natural": _op_method(1),
     "budget.policy": _op_method(1),
     "account.email": _op_method(1),
     "member.policy": _op_method(1),

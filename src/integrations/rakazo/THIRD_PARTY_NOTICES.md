@@ -206,3 +206,22 @@ section 4(d) so it travels with any future redistribution.
   src/dual_engine/message_pages.py; core unavailable fails
   closed, never a fabricated empty page.
 - LICENSE.txt / NOTICE.txt unchanged verbatim copies.
+
+## Dual-engine twelfth batch A: natural schedule core (2026-12-19)
+- sidecar/src/natural-schedule.ts: schedule judgement form after
+  packages/core/src/routines/schedule.ts
+  @ 1cf4ae3349e602973d8212eb30edb941a26698b3 (Apache-2.0;
+  packages/core/package.json declares Apache-2.0, root
+  LICENSE/NOTICE; no enterprise/ee paths in
+  packages/core/src/routines). IPC routines.natural with Space
+  envelope guard (create passes validated space_id, update passes
+  the routine's current space_id, unbound staged/service calls
+  travel under global_legacy, payload cross-space claim refused);
+  preset cron construction reuses routines-schedule.ts
+  cronFromPreset, bilingual grammar/descriptions/hints preserved.
+- src/tasks/natural_schedule.py: Python judgement deleted
+  (including the _fields_cron bypass), now adapter over
+  src/dual_engine/natural_schedule.py; unrecognised text keeps
+  ValueError 422, core unavailable fails closed 503, never a
+  fabricated cron.
+- LICENSE.txt / NOTICE.txt unchanged verbatim copies.

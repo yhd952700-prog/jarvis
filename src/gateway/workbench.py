@@ -1056,7 +1056,10 @@ def _normalize_staged_routines(routines: Any) -> List[Dict[str, Any]]:
     拒绝），确认时强制新 Bot、其 Space 与服务端生成密钥。"""
     from pydantic import ValidationError
 
-    from src.tasks.natural_schedule import parse_natural_schedule
+    from src.tasks.natural_schedule import (
+        NaturalScheduleUnavailable,
+        parse_natural_schedule,
+    )
     from src.tasks.routines import (
         ACTION_AGENT_GOAL, ACTION_CHAT_MESSAGE, ACTION_CREATE_PLAN,
         ACTION_WEB_RESEARCH, ALLOWED_ACTIONS, ALLOWED_TRIGGERS,
@@ -1103,6 +1106,11 @@ def _normalize_staged_routines(routines: Any) -> List[Dict[str, Any]]:
         if trigger_type == TRIGGER_SCHEDULE and schedule_text:
             try:
                 schedule = parse_natural_schedule(schedule_text)["cron"]
+            except NaturalScheduleUnavailable as exc:
+                raise HTTPException(
+                    status_code=503,
+                    detail={"code": exc.code, "message": str(exc)},
+                ) from exc
             except ValueError as exc:
                 raise _staged_422(str(exc)) from exc
         cost_period = (payload.cost_period or "day").strip().lower()

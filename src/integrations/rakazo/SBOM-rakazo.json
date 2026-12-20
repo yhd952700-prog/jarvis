@@ -163,6 +163,31 @@
         "src/dual_engine/computer.py"
       ],
       "wiring_status": "wired: ComputerLeaseRegistry transition/wake/idle_sweep/replace and damage_recovery/is_abandoned_claim call the single supervised sidecar (default registry auto-wires supervisor; system.idle_sweep system op); stopped/emergency-stopped sidecar fails closed (integration tests tests/computer/test_computer_sidecar_dual_engine.py, Node tests sidecar/src/*.test.ts + sidecar/src/approval/approval.test.ts) + converged shard E surface computer.lifecycle/approval.face on same sidecar (semantic union 2026-12-19)"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed 503)",
+      "jarvis_path": "src/dual_engine/natural_schedule.py",
+      "jarvis_paths": [
+        "src/dual_engine/natural_schedule.py",
+        "sidecar/src/natural-schedule.ts",
+        "src/tasks/natural_schedule.py"
+      ],
+      "license": "Apache-2.0",
+      "license_file": "src/integrations/rakazo/LICENSE.txt (verbatim upstream LICENSE)",
+      "modifications": "Dual-engine twelfth batch (2026-12-19): natural-language schedule judgement true-ported to TypeScript sole authority sidecar/src/natural-schedule.ts (IPC routines.natural, Space envelope guard, fail-closed 503 no fallback; unrecognised text keeps ValueError 422); Python src/tasks/natural_schedule.py judgement deleted including the _fields_cron bypass, adapter only over src/dual_engine/natural_schedule.py. Schedule judgement form after packages/core/src/routines/schedule.ts; preset cron construction reuses routines-schedule.ts cronFromPreset; bilingual grammar/descriptions/hints preserved verbatim (86-case differential parity vs deleted Python).",
+      "notice_file": "src/integrations/rakazo/NOTICE.txt (verbatim upstream NOTICE)",
+      "port_type": "TypeScript core port (sidecar/src/natural-schedule.ts) + Python adapter; schedule judgement form, JARVIS grammar moved verbatim",
+      "upstream_paths": [
+        "packages/core/src/routines/schedule.ts"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/tasks/natural_schedule.py",
+        "src/gateway/routines.py",
+        "src/gateway/workbench.py"
+      ],
+      "wiring_status": "wired default on: routine create/update + staged creation-draft natural-language schedule judgement"
     }
   ],
   "note": "Per-module SBOM registration (source of truth for the ported-upstream components). Merged into the root CycloneDX SBOM docs/compliance/sbom-cyclonedx.json by scripts/generate_sbom.py (ported-components step reads this file); do not hand-edit the generated root inventory.",
