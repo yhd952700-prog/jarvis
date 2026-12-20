@@ -240,26 +240,12 @@ def _transcribe_faster_whisper(data: bytes, suffix: str, language: str) -> Trans
 
 
 def _transcribe_wav_array(model, wav_path: str, language: str) -> tuple:
-    """wav 文件 -> (文字, 语言)：标准库解码 + 线性重采样到 16k，绕开 PyAV。"""
-    import wave
+    """wav 文件 -> (文字, 语言)：唯一解码权威出 16k 数组喂模型，绕开
+    faster-whisper 内部 PyAV 路径（av 19 metadata_errors 不兼容时）。
+    旧手写标准库解码 + 线性插值已删。"""
+    from src.voice.audio_decode import decode_to_16k_mono
 
-    import numpy as np
-
-    with wave.open(wav_path, "rb") as wav:
-        sample_rate = wav.getframerate()
-        channels = wav.getnchannels()
-        width = wav.getsampwidth()
-        frames = wav.readframes(wav.getnframes())
-    if width != 2:
-        raise RuntimeError("只支持 16-bit PCM wav 的备用解码。")
-    pcm = np.frombuffer(frames, dtype=np.int16).astype(np.float32) / 32768.0
-    if channels > 1:
-        pcm = pcm.reshape(-1, channels).mean(axis=1)
-    if sample_rate != 16000:
-        target_len = int(len(pcm) * 16000 / sample_rate)
-        pcm = np.interp(
-            np.linspace(0, len(pcm), target_len), np.arange(len(pcm)), pcm
-        ).astype(np.float32)
+    pcm = decode_to_16k_mono(Path(wav_path).read_bytes())
     segments, info = model.transcribe(
         pcm,
         language=language,

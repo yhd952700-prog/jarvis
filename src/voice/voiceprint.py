@@ -38,17 +38,13 @@ from __future__ import annotations
 
 import base64
 import hashlib
-import io
 import json
 import logging
 import os
 import secrets
-import shutil
-import subprocess
-import tempfile
 import threading
 import urllib.request
-import wave
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
@@ -182,9 +178,9 @@ def _require_numpy() -> Any:
 def decode_audio(data: bytes, filename: str = "recording.wav") -> Any:
     """录音字节 -> 16kHz 单声道 float32 样本（[-1, 1]）。
 
-    wav 直接用标准库解；mp3/m4a/webm/ogg/flac 等走本机 ffmpeg（沙箱与
-    多数 Linux 有；Hughes 的 Windows 若没装 ffmpeg，传 wav 就行，界面
-    会明说）。太短、太长、太轻、太大的录音直接报原因，不拿去提特征。
+    全部格式走唯一解码权威 ``src.voice.audio_decode``（PyAV，随包
+    依赖，不再依赖本机 ffmpeg 二进制）。太短、太长、太轻、太大的
+    录音直接报原因，不拿去提特征。
     """
     npy = _require_numpy()
     suffix = Path(filename or "recording.wav").suffix.lower()
@@ -192,12 +188,11 @@ def decode_audio(data: bytes, filename: str = "recording.wav") -> Any:
         raise ValueError("录音是空的，请重新录一段再发。")
     if len(data) > MAX_AUDIO_BYTES:
         raise ValueError(f"录音太大（{len(data) // (1024 * 1024)}MB），单条上限 25MB，请分段发。")
-    if suffix == ".wav":
-        samples = _decode_wav(data)
-    elif suffix in {".mp3", ".m4a", ".ogg", ".webm", ".flac", ".aac", ".opus"}:
-        samples = _decode_with_ffmpeg(data, suffix)
-    else:
-        raise ValueError(f"不支持的录音格式：{suffix or '（没写后缀）'}；请传 wav，或装好 ffmpeg 后再传 mp3 / webm。")
+    if suffix not in {".wav", ".mp3", ".m4a", ".ogg", ".webm", ".flac", ".aac", ".opus"}:
+        raise ValueError(f"不支持的录音格式：{suffix or '（没写后缀）'}；请传 wav / mp3 / m4a / webm / ogg / flac。")
+    from src.voice.audio_decode import decode_to_16k_mono
+
+    samples = decode_to_16k_mono(data)
     seconds = len(samples) / 16000
     if seconds < MIN_CLIP_SECONDS:
         raise ValueError(f"录音太短（{seconds:.1f} 秒），至少录 1 秒再试。")
@@ -207,69 +202,6 @@ def decode_audio(data: bytes, filename: str = "recording.wav") -> Any:
     if rms < MIN_RMS:
         raise ValueError("这段录音太轻、几乎没声音，请靠近麦克风再录一段。")
     return samples
-
-
-def _decode_wav(data: bytes) -> Any:
-    npy = _require_numpy()
-    try:
-        with wave.open(io.BytesIO(data), "rb") as wav:
-            channels = wav.getnchannels()
-            width = wav.getsampwidth()
-            rate = wav.getframerate()
-            frames = wav.readframes(wav.getnframes())
-    except (wave.Error, EOFError) as exc:
-        raise ValueError(f"这段 wav 录音读不出来：{exc}，请重新录一段。") from exc
-    if width == 2:
-        audio = npy.frombuffer(frames, dtype="<i2").astype(npy.float32) / 32768.0
-    elif width == 1:
-        audio = (npy.frombuffer(frames, dtype=npy.uint8).astype(npy.float32) - 128.0) / 128.0
-    elif width == 4:
-        audio = npy.frombuffer(frames, dtype="<i4").astype(npy.float32) / 2147483648.0
-    else:
-        raise ValueError(f"不支持的 wav 位宽：{width * 8} 位，请用 16 位录音。")
-    if channels > 1:
-        audio = audio.reshape(-1, channels).mean(axis=1).astype(npy.float32)
-    if rate != 16000:
-        audio = _resample(audio, rate, 16000)
-    return npy.ascontiguousarray(audio, dtype=npy.float32)
-
-
-def _resample(audio: Any, src_rate: int, dst_rate: int) -> Any:
-    npy = _require_numpy()
-    if src_rate == dst_rate or len(audio) == 0:
-        return audio
-    target_len = max(1, int(round(len(audio) * dst_rate / src_rate)))
-    idx = npy.linspace(0, len(audio) - 1, target_len)
-    return npy.interp(idx, npy.arange(len(audio)), audio).astype(npy.float32)
-
-
-def _decode_with_ffmpeg(data: bytes, suffix: str) -> Any:
-    npy = _require_numpy()
-    ffmpeg = shutil.which("ffmpeg")
-    if ffmpeg is None:
-        raise EngineUnavailableError(
-            "这段录音不是 wav，需要 ffmpeg 才能解码，但本机没装 ffmpeg。",
-            "请传 wav 格式的录音，或在本机装好 ffmpeg 后再试（Windows 去 ffmpeg 官网下）。",
-        )
-    with tempfile.NamedTemporaryFile(suffix=suffix, delete=False) as tmp:
-        tmp.write(data)
-        tmp_name = tmp.name
-    try:
-        proc = subprocess.run(
-            [ffmpeg, "-v", "error", "-i", tmp_name, "-ar", "16000", "-ac", "1",
-             "-f", "s16le", "-"],
-            capture_output=True, timeout=60,
-        )
-    except subprocess.TimeoutExpired as exc:
-        raise ValueError("解码这段录音超时（60 秒），请换一段短一点的再试。") from exc
-    finally:
-        try:
-            os.unlink(tmp_name)
-        except OSError:
-            pass
-    if proc.returncode != 0 or not proc.stdout:
-        raise ValueError("这段录音解不出来（格式不对或文件坏了），请重新录一段。")
-    return (npy.frombuffer(proc.stdout, dtype="<i2").astype(npy.float32) / 32768.0)
 
 
 # --------------------------------------------------------------------------- #
