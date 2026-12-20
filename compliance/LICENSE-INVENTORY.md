@@ -178,6 +178,7 @@
 | python-dateutil | 2.9.0.post0 | BSD-3-Clause | low |
 | python-docx | 1.2.0 | MIT | low |
 | python-dotenv | 1.2.4 | BSD-3-Clause | low |
+| python-frontmatter | 1.3.0 | MIT | low |
 | python-multipart | 0.0.33 | Apache-2.0 | low |
 | python-pptx | 1.0.2 | MIT | low |
 | pythonnet | 3.2.1 | MIT | low |

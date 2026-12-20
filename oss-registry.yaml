@@ -768,11 +768,11 @@ components:
     used: "yes"
     risk: low
     action: >-
-      保持；注意始终使用 yaml.safe_load。YAML/frontmatter 解析唯一权威
-      （gateway/skill_import.split_frontmatter 与
-      integrations/hermes/skill_draft.parse_skill_markdown 均委托
-      PyYAML，后者手写逐行解析已于 2026-12-19 全球扩展第九批分片 A
-      删除，含 bool 词 slug 保字面与锚点别名拒绝；同批分片 B
+      保持；注意始终使用 yaml.safe_load。YAML 解析权威（frontmatter 分界+解析唯一权威为
+      python-frontmatter 单出口 src/common/skill_frontmatter.py，
+      其硬ened handler 委托本包 SafeLoader，含 bool 词 slug 保字面
+      与锚点别名拒绝；gateway/skill_import 与 hermes/skill_draft
+      两处手写分界已于 2026-12-20 小众线 B 分片 B 删除；同批分片 B
       src/config_manager configs/*.yml 手写 regex 解析已删，改
       safe_load，与 logging_config/skill_import/gateway 同面）
   - name: packaging
@@ -1310,6 +1310,13 @@ components:
     used: "yes"
     risk: low
     action: "src/common/env_file.py 单出口唯一 .env/app.env 文件解析权威（第十六批 B 删 config_manager/app_env_secrets/backup_manager/jwt_handler/upgrade-compat 五处手写 partition/split+strip 引号解析，interpolate=False 密钥字面保真；desktop/service load_dotenv 同一权威）；pyproject 已直接声明 python-dotenv>=1.0.0、锁 1.2.4，随包实测 1.2.4。"
+  - name: python-frontmatter
+    import_name: frontmatter
+    license: "MIT"
+    category: skills
+    used: "yes"
+    risk: low
+    action: "SKILL.md frontmatter 分界+解析唯一权威（2026-12-20 小众成熟开源线 B 分片 B 真装入；实测 1.3.0 wheel METADATA License-Expression: MIT，仅依赖已在册 PyYAML；单出口 src/common/skill_frontmatter.py 硬ened YAML handler：恰好三横线分界、bool 词保字面、锚点别名拒绝；删 gateway/skill_import 与 integrations/hermes/skill_draft 两处手写分界循环，判定语义仍 JARVIS/TS 核心；pyproject 直接声明 python-frontmatter>=1.3.0,<2.0.0，requirements/uv.lock 锁 1.3.0，SBOM/NOTICE 同步本批）。"
   - name: python-multipart
     import_name: python_multipart
     license: "Apache-2.0"

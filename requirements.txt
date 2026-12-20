@@ -852,6 +852,10 @@ python-dotenv==1.2.4
     #   fastmcp-slim
     #   graphiti-core
     #   pydantic-settings
+python-frontmatter==1.3.0
+    # via
+    #   -c requirements.txt
+    #   jarvis-ai-os (pyproject.toml)
 python-multipart==0.0.33
     # via
     #   -c requirements.txt
