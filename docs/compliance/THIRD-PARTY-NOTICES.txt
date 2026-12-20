@@ -23,7 +23,7 @@ VersionInfo 后填写，不随包清单自动变化；第 7 节五家上游移�
   Tcl/Tk、Tix、MSVC、expat、zlib、libmpdec、Unicode、bzip2、liblzma、adodbapi、
   iconv、libxml2、libxslt 等）。本节按随包文件/DLL 逐项列示；审计脚本按逻辑
   组件归并计数，两者条目一一对应。
-- 前端 bundle 依赖：8 个（react 19.2.8、react-dom 19.2.8、scheduler 0.27.0、workbox-core/expiration/precaching/routing/strategies 7.4.1，均 MIT；Workbox 进入 ui2-workbench/sw.js）。
+- 前端 bundle 依赖：15 个（react 19.2.8、react-dom 19.2.8、scheduler 0.27.0、workbox-core/expiration/precaching/routing/strategies 7.4.1，均 MIT，Workbox 进入 ui2-workbench/sw.js；文件预览懒加载 chunk 依赖 pdfjs-dist 6.5.438 Apache-2.0、read-excel-file 9.3.30 / papaparse 5.7.2 及传递依赖 fflate/saxen/unzipper-esm/worker-f 均 MIT，进入 ui2-workbench/assets/file-preview.js 按需加载，不进首屏）。
 - 限制性许可证筛查：顶层（Python 发行包）0 个；嵌入层（runtime/ 与 licenses/ 覆盖的二进制/子包）2 个 LGPL-2.1（adodbapi、iconv）。二者均已附 LGPL-2.1 全文，并给出源码与可重链接方案（见第 3.1 节）；构建脚本在顶层检出 AGPL/GPL/LGPL/SSPL/Elastic-2.0/BSL/OpenRAIL/CC-BY-NC 时直接中止。
 - 许可证文本随包情况：MIT/BSD/Apache 等包的全文在
   runtime/Lib/site-packages/*.dist-info/licenses/ 内；运行时二进制、静态链接
@@ -222,6 +222,13 @@ VersionInfo 后填写，不随包清单自动变化；第 7 节五家上游移�
 | 6 | workbox-precaching | 7.4.1 | MIT（同上） | licenses/Workbox-MIT.txt | https://github.com/GoogleChrome/workbox |
 | 7 | workbox-routing | 7.4.1 | MIT（同上） | licenses/Workbox-MIT.txt | https://github.com/GoogleChrome/workbox |
 | 8 | workbox-strategies | 7.4.1 | MIT（同上） | licenses/Workbox-MIT.txt | https://github.com/GoogleChrome/workbox |
+| 9 | pdfjs-dist | 6.5.438 | Apache-2.0（PDF 预览渲染（懒加载 chunk file-preview.js + worker 资产）） | licenses/Pdfjs-Apache-2.0.txt | https://github.com/mozilla/pdf.js |
+| 10 | read-excel-file | 9.3.30 | MIT（.xlsx 表格预览解析（懒加载 chunk）） | licenses/ReadExcelFile-MIT.txt | https://gitlab.com/catamphetamine/read-excel-file |
+| 11 | papaparse | 5.7.2 | MIT（.csv 表格预览解析（懒加载 chunk）） | licenses/PapaParse-MIT.txt | https://github.com/mholt/PapaParse |
+| 12 | fflate | 0.8.4 | MIT（read-excel-file 传递依赖（解压）） | licenses/Fflate-MIT.txt | https://github.com/101arrowz/fflate |
+| 13 | saxen | 12.1.0 | MIT（read-excel-file 传递依赖（XML 解析）） | licenses/Saxen-MIT.txt | https://github.com/NiklasPor/saxen |
+| 14 | unzipper-esm | 0.13.3 | MIT（read-excel-file 传递依赖（解压）） | licenses/UnzipperEsm-MIT.txt | https://github.com/ZJONSSON/node-unzipper |
+| 15 | worker-f | 0.1.26 | MIT（read-excel-file 传递依赖） | licenses/WorkerF-MIT.txt | https://gitlab.com/catamphetamine/worker-f |
 
 devDependencies（vite、vitest、typescript 等）不进入浏览器产物，不在本清单；Workbox 虽声明为 devDependencies，其代码进入 ui2-workbench/sw.js 产物，故列入上表。
 console/ 内的图标与 CSS 为自有资源，未检出第三方字体或 @font-face。

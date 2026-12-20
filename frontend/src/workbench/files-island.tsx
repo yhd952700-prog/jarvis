@@ -6,14 +6,20 @@
 // Copyright 2026 Milind Soni and OpenMausBot contributors; upstream
 // a6a2b8b4, enterprise/ not read): a card per deliverable with its
 // source, and one preview pane that renders by kind (image / text /
-// other) instead of dumping raw HTML. Rendered in JARVIS form with
+// pdf / sheet / csv / other) instead of dumping raw HTML. PDF /
+// spreadsheet / CSV rendering lives in the lazy file-preview chunk
+// (pdfjs-dist Apache-2.0, read-excel-file MIT, papaparse MIT;
+// file-preview-chunk.tsx), dynamic-imported only when such a
+// preview opens so the first-screen bundle stays parser-free. Rendered in JARVIS form with
 // the existing bc-* classes — no upstream navigation or theme.
 //
 // State authority stays with the page store (botconsole cache) +
 // JarvisAdapter single channels: artifacts come from the bot's real
 // tasks/detail (listBotTasks/getTaskDetail), text preview from
-// artifactText (GET /v1/files/content), download/image bytes from
-// downloadFile (GET /v1/files/download). The trash section is a
+// artifactText (GET /v1/files/content), download/image/PDF/sheet/CSV
+// bytes from downloadFile (GET /v1/files/download) handed to the
+// preview as a blob URL -- the chunk parses those bytes only and
+// never fetches /v1 itself. The trash section is a
 // secondary entry inside this results zone (no new top-level nav):
 // entries come from listTrash (GET /v1/files/trash, account/Space
 // visibility decided server-side) and restore goes through
@@ -28,7 +34,14 @@
 import React from "react";
 import { createRoot, type Root } from "react-dom/client";
 
-export type ArtifactKind = "image" | "text" | "link" | "other";
+export type ArtifactKind =
+  | "image"
+  | "text"
+  | "pdf"
+  | "sheet"
+  | "csv"
+  | "link"
+  | "other";
 
 export interface IslandArtifact {
   name: string;
@@ -45,7 +58,8 @@ export interface ArtifactPreview {
   size: number | null;
   kind: ArtifactKind;
   content: string;
-  imageUrl: string;
+  /** Blob URL of adapter-fetched bytes (image/pdf/sheet/csv). */
+  blobUrl: string;
   loading: boolean;
   error: string;
 }
@@ -125,9 +139,15 @@ export function normalizeArtifacts(sources: ArtifactSource[]): IslandArtifact[] 
         ? "link"
         : /^(png|jpe?g|gif|webp|svg|bmp)$/.test(ext)
           ? "image"
-          : /^(txt|md|json|csv|log|py|js|ts|tsx|html|css|ya?ml|toml|sh)$/.test(ext)
-            ? "text"
-            : "other";
+          : ext === "pdf"
+            ? "pdf"
+            : ext === "xlsx"
+              ? "sheet"
+              : ext === "csv"
+                ? "csv"
+                : /^(txt|md|json|log|py|js|ts|tsx|html|css|ya?ml|toml|sh)$/.test(ext)
+                  ? "text"
+                  : "other";
       out.push({ name, url, path, from: source.from, size, kind });
     }
   }
@@ -153,9 +173,87 @@ export interface FilesBridge {
 const KIND_LABEL: Record<ArtifactKind, string> = {
   image: "图片",
   text: "文本",
+  pdf: "PDF",
+  sheet: "表格",
+  csv: "CSV 表格",
   link: "链接",
   other: "文件",
 };
+
+interface FilePreviewHandle {
+  update(props: { kind: string; name: string; url: string }): void;
+  unmount(): void;
+}
+let filePreviewModule: Promise<{
+  mount: (
+    el: HTMLElement,
+    props: { kind: string; name: string; url: string },
+  ) => FilePreviewHandle;
+}> | null = null;
+function loadFilePreview() {
+  if (!filePreviewModule) {
+    const url = new URL("assets/file-preview.js", document.baseURI).href;
+    filePreviewModule = import(/* @vite-ignore */ url).catch((err) => {
+      filePreviewModule = null;
+      throw err;
+    });
+  }
+  return filePreviewModule;
+}
+
+/** Host for the lazy file-preview chunk (own React, mount/update/
+ * unmount). Load failure is an honest error with the download
+ * fallback still available in the card actions -- never a fake
+ * preview. */
+function FilePreviewHost({ preview }: { preview: ArtifactPreview }) {
+  const hostRef = React.useRef<HTMLDivElement | null>(null);
+  const handleRef = React.useRef<FilePreviewHandle | null>(null);
+  const [failed, setFailed] = React.useState("");
+  const propsRef = React.useRef(preview);
+  propsRef.current = preview;
+  React.useEffect(() => {
+    let alive = true;
+    loadFilePreview()
+      .then((mod) => {
+        if (!alive || !hostRef.current) return;
+        const p = propsRef.current;
+        handleRef.current = mod.mount(hostRef.current, {
+          kind: p.kind,
+          name: p.name,
+          url: p.blobUrl,
+        });
+      })
+      .catch((err: unknown) => {
+        if (alive) {
+          setFailed(
+            "预览组件加载失败：" +
+              (err instanceof Error ? err.message : String(err)) +
+              "。可下载查看。",
+          );
+        }
+      });
+    return () => {
+      alive = false;
+      handleRef.current?.unmount();
+      handleRef.current = null;
+    };
+  }, []);
+  React.useEffect(() => {
+    handleRef.current?.update({
+      kind: preview.kind,
+      name: preview.name,
+      url: preview.blobUrl,
+    });
+  }, [preview.kind, preview.name, preview.blobUrl]);
+  if (failed) {
+    return (
+      <div className="bc-err" role="alert">
+        {failed}
+      </div>
+    );
+  }
+  return <div ref={hostRef} data-bc-zone="file-preview" />;
+}
 
 const PREVIEW_CAP = 8000;
 
@@ -181,8 +279,13 @@ function PreviewView({
         <div className="bc-err" role="alert">
           {preview.error}
         </div>
-      ) : preview.kind === "image" && preview.imageUrl ? (
-        <img className="frame" alt={preview.name} src={preview.imageUrl} />
+      ) : preview.kind === "image" && preview.blobUrl ? (
+        <img className="frame" alt={preview.name} src={preview.blobUrl} />
+      ) : (preview.kind === "pdf" ||
+          preview.kind === "sheet" ||
+          preview.kind === "csv") &&
+        preview.blobUrl ? (
+        <FilePreviewHost preview={preview} />
       ) : preview.content ? (
         <>
           <div className="bc-term-out">

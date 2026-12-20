@@ -80,6 +80,7 @@ def test_no_patch_overlap_in_replaced_modules():
         "workbench/connect-island.tsx",
         "workbench/create-island.tsx",
         "workbench/entry.ts",
+        "workbench/file-preview-chunk.tsx",
         "workbench/files-island.tsx",
         "workbench/islands.tsx",
         "workbench/live-updates.ts",

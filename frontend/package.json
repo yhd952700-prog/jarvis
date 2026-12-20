@@ -1,11 +1,15 @@
 {
   "dependencies": {
     "i18next": "23.16.8",
+    "papaparse": "^5.7.2",
+    "pdfjs-dist": "^6.5.438",
     "react": "^18.3.1",
-    "react-dom": "^18.3.1"
+    "react-dom": "^18.3.1",
+    "read-excel-file": "^9.3.30"
   },
   "description": "Jarvis workbench islands (roster/chat/create) built and injected into ui2-clean/index.html; sole frontend component layer",
   "devDependencies": {
+    "@types/papaparse": "^5.5.3",
     "@types/react": "^18.3.12",
     "@types/react-dom": "^18.3.1",
     "@vitejs/plugin-react": "^4.3.3",
@@ -26,7 +30,8 @@
   "scripts": {
     "build:islands": "vite build --config vite.islands.config.ts && node scripts/inject-islands.mjs",
     "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.sw.json",
-    "build:sw": "vite build --config vite.sw.config.ts"
+    "build:sw": "vite build --config vite.sw.config.ts",
+    "build:file-preview": "vite build --config vite.file-preview.config.ts"
   },
   "type": "module",
   "version": "2.0.2"
