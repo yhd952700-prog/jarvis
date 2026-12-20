@@ -1131,11 +1131,27 @@ class ComputerSidecarClient:
                     timeout_s=timeout_s,
                     cancel_event=cancel_event,
                 )
-                return dict(result["outcome"])
-            return self._supervisor.call(
+                outcome = dict(result["outcome"])
+                if cancel_event is not None and cancel_event.is_set():
+                    # Delivery fence (42B): supervisor.call fenced
+                    # its own delivery, but a cancel landing after
+                    # it returned / during outcome conversion was
+                    # still reported a successful decision.
+                    from src.dual_engine.client import SidecarCancelled
+
+                    raise SidecarCancelled()
+                return outcome
+            result = self._supervisor.call(
                 method, params, space_id=space_id,
                 timeout_s=timeout_s, cancel_event=cancel_event
             )
+            if cancel_event is not None and cancel_event.is_set():
+                # Delivery fence (42B): twin of the lifecycle leg
+                # above for raw IPC methods.
+                from src.dual_engine.client import SidecarCancelled
+
+                raise SidecarCancelled()
+            return result
         except SidecarUnavailable:
             raise
         except Exception as exc:

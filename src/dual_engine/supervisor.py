@@ -1126,6 +1126,14 @@ class SidecarSupervisor:
             if queue_deadline is not None:
                 self._call_slots.release()
         self._raise_if_call_superseded(child)
+        if cancel_event is not None and cancel_event.is_set():
+            # Delivery fence (42B): the superseded fence above
+            # re-checks estop/stop/restart, but a cancel landing
+            # during that check segment was still delivered the
+            # verdict. Estop/superseded ran first, so a stop in
+            # the same window still reports its true reason;
+            # only this caller's result is abandoned as cancelled.
+            raise SidecarCancelled()
         return result
 
     def _call_client_bounded(self, child, method, params, timeout,

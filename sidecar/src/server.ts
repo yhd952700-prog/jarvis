@@ -85,6 +85,7 @@ import { dispatchKeyLimit } from "./key-limit.ts";
 import { dispatchGovernanceDispatch } from "./governance-dispatch.ts";
 import { dispatchAutomationGate } from "./automation-gate.ts";
 import { dispatchResourceSteward } from "./resource-steward.ts";
+import { dispatchRetentionPolicy } from "./retention-policy.ts";
 import { dispatchRuntime } from "./runtime/runtime-contract.ts";
 
 interface BootConfig {
@@ -403,7 +404,8 @@ async function dispatch(
     case "key.limit":
     case "governance.dispatch":
     case "automation.gate":
-    case "resource.steward": {
+    case "resource.steward":
+    case "retention.policy": {
       // Space layer (final): signed envelope space must match params space.
       if (!envelopeSpaceId || envelopeSpaceId !== params.space_id) {
         throw new RpcError("CONTRACT_INVALID", "space mismatch", 403);
@@ -645,6 +647,12 @@ async function dispatch(
                                               })
                                           : method === "resource.steward"
                                             ? dispatchResourceSteward({
+                                                space_id: params.space_id as string,
+                                                method: params.op as string,
+                                                params: params.payload as Record<string, unknown>,
+                                              })
+                                          : method === "retention.policy"
+                                            ? dispatchRetentionPolicy({
                                                 space_id: params.space_id as string,
                                                 method: params.op as string,
                                                 params: params.payload as Record<string, unknown>,

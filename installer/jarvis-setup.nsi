@@ -704,16 +704,31 @@ Section "Uninstall"
     ${EndIf}
   ${EndIf}
   ; ISS 卸载键指向本目录时随卸载清掉（同目录换面升级后卸载不留
-  ; 孤儿入口）；指向别处绝不动。
+  ; 孤儿入口）；指向别处绝不动。空 InstallLocation 同 40C/41C
+  ; 口径（第四十二批 C）：旧登记无 InstallLocation 时以
+  ; UninstallString 指向本目录 ISS 卸载器 unins000.exe 为据
+  ; 才删，空值本身不是本副本证据。
   ReadRegStr $R0 HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\{8F2B9C1E-4C0D-4A57-9D2E-6B1C3A5E7F90}_is1" "InstallLocation"
   ${If} $R0 == $INSTDIR
   ${OrIf} $R0 == "$INSTDIR\"
     DeleteRegKey HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\{8F2B9C1E-4C0D-4A57-9D2E-6B1C3A5E7F90}_is1"
+  ${ElseIf} $R0 == ""
+    ReadRegStr $R1 HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\{8F2B9C1E-4C0D-4A57-9D2E-6B1C3A5E7F90}_is1" "UninstallString"
+    ${If} $R1 == '"$INSTDIR\unins000.exe"'
+    ${OrIf} $R1 == "$INSTDIR\unins000.exe"
+      DeleteRegKey HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\{8F2B9C1E-4C0D-4A57-9D2E-6B1C3A5E7F90}_is1"
+    ${EndIf}
   ${EndIf}
   ReadRegStr $R0 HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\{8F2B9C1E-4C0D-4A57-9D2E-6B1C3A5E7F90}_is1" "InstallLocation"
   ${If} $R0 == $INSTDIR
   ${OrIf} $R0 == "$INSTDIR\"
     DeleteRegKey HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\{8F2B9C1E-4C0D-4A57-9D2E-6B1C3A5E7F90}_is1"
+  ${ElseIf} $R0 == ""
+    ReadRegStr $R1 HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\{8F2B9C1E-4C0D-4A57-9D2E-6B1C3A5E7F90}_is1" "UninstallString"
+    ${If} $R1 == '"$INSTDIR\unins000.exe"'
+    ${OrIf} $R1 == "$INSTDIR\unins000.exe"
+      DeleteRegKey HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\{8F2B9C1E-4C0D-4A57-9D2E-6B1C3A5E7F90}_is1"
+    ${EndIf}
   ${EndIf}
   ; HKLM LIUHAO 登记同 HKCU/ISS 口径（第三十九批 C）：InstallDir
   ; 指向本目录才删三值。空 InstallDir 不是本副本证据——残留

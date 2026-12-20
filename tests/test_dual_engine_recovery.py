@@ -4563,3 +4563,75 @@ def test_facade_client_restart_delivery_cancel_event(monkeypatch):
     monkeypatch.setattr(client, "health", health_then_cancel)
     with pytest.raises(SidecarCancelled):
         client.restart(cancel_event=cancel)
+
+
+def test_supervisor_call_delivery_cancel_event(monkeypatch):
+    """Regression (42B): supervisor.call() fences estop/superseded
+    after the client returns, but a cancel landing during that
+    superseded check segment was never re-checked before delivery
+    -- the cancelled caller was still handed the verdict. The
+    delivery fence (estop/superseded first) must raise
+    SidecarCancelled."""
+    import threading
+
+    from src.dual_engine.client import SidecarCancelled
+    from src.dual_engine.supervisor import _Child
+
+    cancel = threading.Event()
+    sup = SidecarSupervisor(SidecarConfig(request_timeout_s=2.0))
+
+    class StubProc:
+        pid = 999998
+
+        def poll(self):
+            return None
+
+    class FakeClient:
+        def call(self, method, params, *, timeout_s=None,
+                 cancel_event=None, space_id=None):
+            return {"outcome": {"ok": True}}
+
+    child = _Child(proc=StubProc(), token="t")  # type: ignore[arg-type]
+    child.client = FakeClient()  # type: ignore[assignment]
+    sup._child = child
+    sup._state = SupervisorState.RUNNING
+    monkeypatch.setattr(sup, "_global_estop_active", lambda: False)
+
+    def superseded_then_cancel(_child):
+        cancel.set()  # cancel lands during the superseded check
+
+    monkeypatch.setattr(
+        sup, "_raise_if_call_superseded", superseded_then_cancel)
+    with pytest.raises(SidecarCancelled):
+        sup.call("budget.policy", {}, cancel_event=cancel)
+
+
+def test_facade_call_delivery_cancel_event(monkeypatch):
+    """Regression (42B): facade client.call() returns the
+    supervisor verdict (raw or lifecycle outcome) directly, so a
+    cancel landing after the supervisor returned and before the
+    facade delivered was still reported as a successful decision
+    to a direct client caller. The delivery fence must raise
+    SidecarCancelled on both legs."""
+    import threading
+
+    import src.dual_engine.computer as computer
+    from src.dual_engine.client import SidecarCancelled
+
+    cancel = threading.Event()
+
+    class _FakeSupervisor:
+        def call(self, method, params, *, space_id=None,
+                 timeout_s=None, cancel_event=None):
+            cancel.set()  # cancel lands as the supervisor returns
+            return {"outcome": {"ok": True}}
+
+    client = computer.ComputerSidecarClient(_FakeSupervisor())
+    monkeypatch.setattr(client, "_ensure_started",
+                        lambda *, cancel_event=None: None)
+    with pytest.raises(SidecarCancelled):
+        client.call("budget.policy", {}, cancel_event=cancel)
+    cancel.clear()
+    lifecycle = next(iter(computer._LIFECYCLE_METHODS))
+    with pytest.raises(SidecarCancelled):
+        client.call(lifecycle, {}, cancel_event=cancel)

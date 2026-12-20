@@ -1002,3 +1002,24 @@ def test_iss_hklm_uninstall_key_empty_location_uninstall_string() -> None:
     assert "'UninstallString'" in segment
     assert "Uninstall-Jarvis.exe" in segment
     assert "RegDeleteKeyIncludingSubkeys(HKLM," in segment
+
+
+def test_nsi_iss_uninstall_keys_empty_location_uninstall_string() -> None:
+    """Forty-second C: NSI uninstall cleans the ISS _is1 keys
+    (HKCU + HKLM) only when InstallLocation points at $INSTDIR;
+    an old registration with empty/missing InstallLocation whose
+    UninstallString points at this copy's ISS uninstaller
+    (unins000.exe) was left as an orphan entry after uninstall
+    (40C/41C fixed this exact shape for Uninstall\\Jarvis on both
+    surfaces). Empty InstallLocation alone is still not ownership
+    evidence: delete only when the UninstallString points at
+    $INSTDIR\\unins000.exe."""
+    uninstall = NSI[NSI.index('Section "Uninstall"'):]
+    segment = uninstall.split(
+        'ReadRegStr $R0 HKCU "Software\\Microsoft\\Windows'
+        '\\CurrentVersion\\Uninstall\\{8F2B9C1E', 1)[1].split(
+        'ReadRegStr $R0 HKLM "Software\\LIUHAO GLOBAL', 1)[0]
+    assert segment.count('"UninstallString"') == 2
+    assert segment.count("$INSTDIR\\unins000.exe") >= 2
+    assert segment.count("DeleteRegKey HKCU") == 2
+    assert segment.count("DeleteRegKey HKLM") == 2

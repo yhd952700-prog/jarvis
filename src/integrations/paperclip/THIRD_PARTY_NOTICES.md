@@ -622,3 +622,23 @@ SOFTWARE.
   unavailable fails closed (level=strained, throttle=defer,
   reason=core_unavailable, no fabricated calm verdict).
 - LICENSE.txt unchanged verbatim copy.
+
+## Dual-engine forty-second batch A: retention policy core (2026-12-20)
+- sidecar/src/retention-policy.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE). IPC retention.policy with
+  Space envelope guard (global_legacy bucket, payload
+  space_id/retention_policy_space_id cross-space claim refused);
+  JARVIS retention-policy rules preserved verbatim (2000-case
+  differential parity vs deleted Python, 0 mismatches).
+- src/kernels/retention/policy.py: Python judgement deleted, now
+  the adapter over src/dual_engine/retention_policy.py; record/hold
+  registries, archival target, metrics and manager hard guard stay
+  Python; only policy kind, under-hold boolean, lifecycle state,
+  configured mode, record class, age in days and delete horizon
+  cross IPC, never a record id, hold id, timestamp or path; core
+  unavailable fails closed (keep, reason=core_unavailable, no
+  fabricated archive or delete verdict).
+- LICENSE.txt unchanged verbatim copy.

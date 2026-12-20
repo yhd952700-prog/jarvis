@@ -13,15 +13,29 @@ The shipped policies are:
 * :class:`ConfigurableRetentionPolicy` -- dispatches on the configured
   :class:`~src.kernels.retention.config.RetentionMode`, still honouring the
   immutable-original invariant.
+
+Judgement sole authority (dual-engine forty-second batch A): the three
+policies' verdicts live ONLY in the TypeScript core
+``sidecar/src/retention-policy.ts`` (IPC ``retention.policy``); the Python
+judgement that used to live here was deleted and this module is now the
+adapter over ``src/dual_engine/retention_policy.py``. Only typed facts
+cross IPC -- policy kind, under-hold boolean, lifecycle state, configured
+mode, record class, record age in days and the delete horizon; never a
+record id, hold id, timestamp, path or record content. Core unavailable
+fails closed as keep (reason ``core_unavailable``): nothing is archived
+or deleted on a fabricated verdict.
 """
 
 from __future__ import annotations
 
+import logging
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
 
-from .config import RetentionConfig, RetentionMode
-from .lifecycle import LifecycleMetadata, LifecycleState, RecordClass
+from .config import RetentionConfig
+from .lifecycle import LifecycleMetadata, LifecycleState
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass
@@ -32,6 +46,48 @@ class RetentionDecision:
     rationale: str
     next_state: LifecycleState
     deletable_target: bool = False  #: True only when the target may be purged
+
+
+def _core_decide(
+    policy_kind: str,
+    meta: LifecycleMetadata,
+    config: RetentionConfig,
+    now: float,
+) -> RetentionDecision:
+    """One TS-core verdict adapted back to RetentionDecision.
+
+    Fail closed on any core/transport failure: keep, current state,
+    never deletable -- the manager counts it as a keep and nothing
+    destructive happens without the sole-authority verdict.
+    """
+    from src.dual_engine.retention_policy import GLOBAL_SPACE, default_client
+
+    try:
+        verdict = default_client().call("decide", GLOBAL_SPACE, {
+            "policy_kind": policy_kind,
+            "under_hold": meta.is_under_hold(),
+            "state": meta.state.value,
+            "mode": config.mode.value,
+            "record_class": meta.record_class.value,
+            "age_days": (now - meta.created_at) / 86400.0,
+            "delete_after_days": config.delete_after_days,
+        })
+        return RetentionDecision(
+            str(verdict["action"]),
+            str(verdict["rationale"]),
+            LifecycleState(str(verdict["next_state"])),
+            bool(verdict["deletable_target"]),
+        )
+    except Exception:
+        logger.warning(
+            "retention policy: TS core unavailable; failing closed as keep",
+            exc_info=True)
+        return RetentionDecision(
+            "keep",
+            "core_unavailable: retention judgement unavailable, "
+            "failing closed as keep",
+            meta.state,
+        )
 
 
 class RetentionPolicy(ABC):
@@ -51,15 +107,7 @@ class NoDeletePolicy(RetentionPolicy):
     def decide(
         self, meta: LifecycleMetadata, config: RetentionConfig, now: float
     ) -> RetentionDecision:
-        if meta.is_under_hold():
-            return RetentionDecision(
-                "blocked_by_hold", "active legal hold suspends all action",
-                LifecycleState.HELD,
-            )
-        return RetentionDecision(
-            "keep", "NO_DELETE policy: originals and derivatives retained",
-            meta.state,
-        )
+        return _core_decide("no_delete", meta, config, now)
 
 
 class ArchiveOnlyPolicy(RetentionPolicy):
@@ -68,17 +116,7 @@ class ArchiveOnlyPolicy(RetentionPolicy):
     def decide(
         self, meta: LifecycleMetadata, config: RetentionConfig, now: float
     ) -> RetentionDecision:
-        if meta.is_under_hold():
-            return RetentionDecision(
-                "blocked_by_hold", "active legal hold suspends archival",
-                LifecycleState.HELD,
-            )
-        if meta.state in (LifecycleState.ACTIVE,):
-            return RetentionDecision(
-                "archive", "ARCHIVE_ONLY: copy to cold storage, retain original",
-                LifecycleState.ARCHIVED,
-            )
-        return RetentionDecision("keep", "already archived / retained", meta.state)
+        return _core_decide("archive_only", meta, config, now)
 
 
 class ConfigurableRetentionPolicy(RetentionPolicy):
@@ -91,32 +129,4 @@ class ConfigurableRetentionPolicy(RetentionPolicy):
     def decide(
         self, meta: LifecycleMetadata, config: RetentionConfig, now: float
     ) -> RetentionDecision:
-        if meta.is_under_hold():
-            return RetentionDecision(
-                "blocked_by_hold", "active legal hold suspends all action",
-                LifecycleState.HELD,
-            )
-        if config.mode is RetentionMode.NO_DELETE:
-            return NoDeletePolicy().decide(meta, config, now)
-        if config.mode is RetentionMode.ARCHIVE_ONLY:
-            return ArchiveOnlyPolicy().decide(meta, config, now)
-        if config.mode is RetentionMode.DELETE_AFTER_DAYS:
-            if meta.record_class is RecordClass.IMMUTABLE_ORIGINAL:
-                return RetentionDecision(
-                    "keep",
-                    "DELETE_AFTER_DAYS never touches IMMUTABLE_ORIGINAL",
-                    LifecycleState.ACTIVE,
-                )
-            age_days = (now - meta.created_at) / 86400.0
-            if config.delete_after_days and age_days >= config.delete_after_days:
-                return RetentionDecision(
-                    "delete_derivative",
-                    f"derivative past {config.delete_after_days}d horizon",
-                    LifecycleState.PURGED,
-                    deletable_target=True,
-                )
-            return RetentionDecision(
-                "keep", f"within {config.delete_after_days}d retention horizon",
-                meta.state,
-            )
-        return RetentionDecision("keep", "unknown mode -> keep", meta.state)
+        return _core_decide("configurable", meta, config, now)

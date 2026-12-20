@@ -1722,7 +1722,7 @@ International License and credited to NVIDIA where Settings lists it.
 ## Paperclip
 移植包：`src/integrations/paperclip/`
 
-#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `6d24a3a3c1edaa23cb2cd0a4d89d75ae`, 34467 bytes, verbatim)
+#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `2180aba83c0d313a814fe50a77261367`, 35605 bytes, verbatim)
 
 ````markdown
 # Third-party notices — Paperclip ports
@@ -2349,9 +2349,29 @@ SOFTWARE.
   unavailable fails closed (level=strained, throttle=defer,
   reason=core_unavailable, no fabricated calm verdict).
 - LICENSE.txt unchanged verbatim copy.
+
+## Dual-engine forty-second batch A: retention policy core (2026-12-20)
+- sidecar/src/retention-policy.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE). IPC retention.policy with
+  Space envelope guard (global_legacy bucket, payload
+  space_id/retention_policy_space_id cross-space claim refused);
+  JARVIS retention-policy rules preserved verbatim (2000-case
+  differential parity vs deleted Python, 0 mismatches).
+- src/kernels/retention/policy.py: Python judgement deleted, now
+  the adapter over src/dual_engine/retention_policy.py; record/hold
+  registries, archival target, metrics and manager hard guard stay
+  Python; only policy kind, under-hold boolean, lifecycle state,
+  configured mode, record class, age in days and delete horizon
+  cross IPC, never a record id, hold id, timestamp or path; core
+  unavailable fails closed (keep, reason=core_unavailable, no
+  fabricated archive or delete verdict).
+- LICENSE.txt unchanged verbatim copy.
 ````
 
-#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `c17ee6c2247bf0d232de6539425d92cc`, 59159 bytes, verbatim)
+#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `27a78c021463b55dfc919495ce511f47`, 61132 bytes, verbatim)
 
 ````json
 {
@@ -3052,6 +3072,29 @@ SOFTWARE.
         "src/ai/resource_steward.py"
       ],
       "wiring_status": "wired default on: resource steward"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, keep with reason=core_unavailable, no fabricated archive or delete verdict)",
+      "jarvis_path": "src/dual_engine/retention_policy.py",
+      "jarvis_paths": [
+        "src/dual_engine/retention_policy.py",
+        "sidecar/src/retention-policy.ts",
+        "src/kernels/retention/policy.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine forty-second batch A (2026-12-20): retention policy judgement (no-delete/archive-only/configurable dispatch, legal hold first, immutable originals never deleted, derivative horizon purge) true-ported to TypeScript sole authority sidecar/src/retention-policy.ts (IPC retention.policy, Space envelope guard with global_legacy bucket, fail-closed no fallback, keep when the core is down); Python src/kernels/retention/policy.py judgement deleted, adapter only over src/dual_engine/retention_policy.py (record/hold registries, archival target, metrics and manager hard guard stay Python; only policy kind, under-hold boolean, lifecycle state, configured mode, record class, age in days and delete horizon cross IPC, never a record id, hold id, timestamp or path). Validator judgement form after packages/shared/src/validators/*; JARVIS criteria preserved verbatim (2000-case differential parity vs deleted Python, 0 mismatches).",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/retention-policy.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/kernels/retention/policy.py"
+      ],
+      "wiring_status": "wired default on: retention policy"
     }
   ],
   "note": "Per-module SBOM registration (source of truth for the ported-upstream components). Merged into the root CycloneDX SBOM docs/compliance/sbom-cyclonedx.json by scripts/generate_sbom.py (ported-components step reads this file); do not hand-edit the generated root inventory.",

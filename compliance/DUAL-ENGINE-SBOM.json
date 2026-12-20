@@ -458,6 +458,21 @@
       "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
     },
     {
+      "delete_old": "src/kernels/retention/policy.py Python judgement deleted (no-delete/archive-only/configurable dispatch, legal hold first, immutable originals never deleted, derivative horizon purge); module is now the adapter over src/dual_engine/retention_policy.py (record/hold registries, archival target, metrics and manager hard guard stay Python single truth; only policy kind, under-hold boolean, lifecycle state, configured mode, record class, age in days and delete horizon cross IPC, never a record id, hold id, timestamp or path), sidecar unavailable fails closed (keep, reason=core_unavailable), never a fabricated archive or delete verdict",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-retention-policy",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares MIT, covered by repository root LICENSE (MIT); no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form after packages/shared/src/validators/*; JARVIS retention-policy rules moved verbatim (2000-case differential parity vs deleted Python, 0 mismatches).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/retention-policy.ts (IPC retention.policy; Python adapter src/dual_engine/retention_policy.py + src/kernels/retention/policy.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-retention-policy",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
       "license": "Proprietary",
       "name": "jarvis-go-engine",
       "note": "JARVIS 自有 Go 引擎（go-engine/，仅 Go 标准库 BSD-3 静态链入），file.sha256 唯一权威、无状态判定侧车；随包路径 go-engine/bin/jarvis-go-engine.exe，CI 按 go-engine/go.mod 编译 win-amd64，stage PE 形态门 + 组装精确集 + Windows engine.hello 冒烟。",
