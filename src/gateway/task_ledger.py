@@ -1410,6 +1410,21 @@ class TaskLedger(SqliteTxMixin):
             for run in task["runs"]
             if run.get("event") == "review_verdict"
         ]
+        # Latest auto reviewer assignment (or honest unavailable)
+        # for the current attempt; same one-ledger projection.
+        task["review_assignment"] = next(
+            (
+                {
+                    "assigned": run.get("event") == "review_assigned",
+                    **(run.get("detail") or {}),
+                    "at": run.get("at"),
+                }
+                for run in task["runs"]
+                if run.get("event") in (
+                    "review_assigned", "review_assignment_unavailable")
+            ),
+            None,
+        )
         return task
 
     # ── 人工动作 ────────────────────────────────────────────
@@ -1629,7 +1644,7 @@ class TaskLedger(SqliteTxMixin):
         store = get_workflow_store()
         task_id = str(task.get("task_id") or "")
         for existing in store.list_approvals(status="pending", limit=200):
-            if (existing.get("kind") == "task_review"
+            if (existing.get("kind") in ("task_review", "review_escalation")
                     and existing.get("ref_id") == task_id):
                 return existing
         owner = str(task.get("owner_account_id") or "")
@@ -1888,6 +1903,103 @@ class TaskLedger(SqliteTxMixin):
             )
         task = self.get_task(task_id)
         assert task is not None  # noqa: S101 - 刚更新的行不可能消失
+        return task
+
+    def record_review_assignment(
+        self, task_id: str, *, space_id: str, assigned: bool,
+        detail: Optional[Dict[str, Any]] = None,
+    ) -> Dict[str, Any]:
+        """审查派活留痕（V3-V10 收口分片 B）：自动选审查 Bot 的结果
+        只落本账本一条 run 事件，不改任务状态——派到人仍 ``reviewing``
+        等审查结论；无可用审查者/登记拒绝同样如实留痕停 ``reviewing``，
+        绝不造假通过。跨 Space/非 reviewing fail-closed（中性 404/409）。
+        """
+        with self._tx() as conn:
+            row = conn.execute(
+                "SELECT * FROM tasks WHERE task_id = ?", (task_id,)
+            ).fetchone()
+            if row is None or str(row["space_id"] or "") != str(space_id or ""):
+                raise LedgerError(404, "task_not_found", f"任务不存在：{task_id}")
+            if str(row["status"]) != LedgerStatus.REVIEWING.value:
+                raise LedgerError(
+                    409, "task_not_reviewing",
+                    f"任务不在待审核状态：{row['status']}",
+                )
+            self._append_run(
+                conn, task_id=task_id, step_id=None, step_key=None,
+                event="review_assigned" if assigned
+                else "review_assignment_unavailable",
+                status_from=LedgerStatus.REVIEWING.value,
+                status_to=LedgerStatus.REVIEWING.value,
+                actor_type="review", actor_id="peer_review",
+                attempt=int(row["attempt_count"] or 0),
+                detail=dict(detail or {}),
+            )
+        task = self.get_task(task_id)
+        assert task is not None  # noqa: S101
+        return task
+
+    def apply_review_escalation_decision(
+        self, task_id: str, *, space_id: str, decision: str,
+        decided_by: str = "", approval_id: str = "", comment: str = "",
+    ) -> Dict[str, Any]:
+        """Hughes 对 review escalate 的裁决落账本（单一审批权威=
+        workflow_approvals，本方法只推进任务状态机）：``approved``
+        接受交付 -> completed；``rejected`` 打回重做 -> running
+        且 attempt_count + 1；两者都清 human_hold。只认仍在
+        ``reviewing`` + human_hold 的任务（escalate 的形态），
+        跨 Space 中性 404，其余形态 409 fail-closed 不改状态。
+        """
+        decision_value = str(decision or "").strip().lower()
+        if decision_value not in ("approved", "rejected"):
+            raise LedgerError(
+                400, "invalid_decision",
+                f"未知裁决：{decision_value}；可选 approved, rejected",
+            )
+        now = time.time()
+        with self._tx() as conn:
+            row = conn.execute(
+                "SELECT * FROM tasks WHERE task_id = ?", (task_id,)
+            ).fetchone()
+            if row is None or str(row["space_id"] or "") != str(space_id or ""):
+                raise LedgerError(404, "task_not_found", f"任务不存在：{task_id}")
+            if str(row["status"]) != LedgerStatus.REVIEWING.value or not int(
+                    row["human_hold"] or 0):
+                raise LedgerError(
+                    409, "task_not_escalated",
+                    "任务不在 escalate 待裁决状态（reviewing+human_hold）",
+                )
+            status_to = (
+                LedgerStatus.COMPLETED.value
+                if decision_value == "approved"
+                else LedgerStatus.RUNNING.value
+            )
+            conn.execute(
+                "UPDATE tasks SET status=?, human_hold=0, updated_at=?, "
+                "completed_at=?, attempt_count=attempt_count+?, "
+                "last_seen_at=? WHERE task_id=?",
+                (
+                    status_to, now,
+                    now if status_to == LedgerStatus.COMPLETED.value else None,
+                    1 if decision_value == "rejected" else 0,
+                    now, task_id,
+                ),
+            )
+            self._append_run(
+                conn, task_id=task_id, step_id=None, step_key=None,
+                event="review_escalation_decided",
+                status_from=LedgerStatus.REVIEWING.value,
+                status_to=status_to, actor_type="human",
+                actor_id=str(decided_by or ""),
+                attempt=int(row["attempt_count"] or 0),
+                detail={
+                    "decision": decision_value,
+                    "approval_id": str(approval_id or ""),
+                    "comment": str(comment or ""),
+                },
+            )
+        task = self.get_task(task_id)
+        assert task is not None  # noqa: S101
         return task
 
     def clear_human_hold(self, task_id: str) -> None:

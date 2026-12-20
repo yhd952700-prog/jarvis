@@ -774,6 +774,8 @@ body.mobile .jc-npanel{width:min(300px,calc(100vw - 28px))}
 .jc-voice-mount,.jc-voice-bar-mount{display:contents}.jc-mic{flex:none;width:40px;height:40px;border:0;border-radius:50%;background:transparent;color:var(--ink2);cursor:pointer;display:inline-flex;align-items:center;justify-content:center}
 .jc-mic svg{width:20px;height:20px}
 .jc-mic.rec{background:var(--comp-danger);color:var(--on-accent)}
+.jc-mic.off{opacity:.4;cursor:not-allowed}
+.jc-mic.pending{opacity:.75}
 .voice-bar{display:flex;align-items:center;gap:var(--spx-10);padding:var(--sp-2) var(--sp-3);margin:var(--sp-2) 0;border:1px solid var(--line);border-radius:var(--rd-12);background:var(--panel);font-size:var(--fs-13);color:var(--ink)}
 .voice-wave{display:inline-flex;align-items:flex-end;gap:var(--spx-3);height:18px}
 .voice-wave i{width:3px;border-radius:var(--rd-2);background:var(--comp-danger);animation:voiceWave 0.9s ease-in-out infinite}
@@ -4107,6 +4109,7 @@ Error generating stack: `+l.message+`
     return once().catch(function(e){if(e&&e.status===401){token=null;return connect().then(once)}throw e});
   }
   function voiceStatus(){return request("/v1/voice/status")}
+  function voiceprintStatus(){return request("/v1/voice/voiceprint/status")}
   function offlineStatus(){return request("/v1/offline/status")}
   function ocrStatus(){return request("/v1/ocr/status")}
   function voiceTranscribe(blob){
@@ -5217,6 +5220,8 @@ Error generating stack: `+l.message+`
     return blobUrl("/v1/desktop-control/bots/" + enc(botId) + "/browser/screen");
   }
   function routinesSummary() { return request("/v1/routines/summary"); }
+  function teamFormation() { return request("/v1/team"); }
+  function proactiveGoalWatch() { return request("/v1/proactive/goal-watch"); }
   function pendingReminders() { return request("/v1/reminders/pending"); }
   function ackReminderDelivery(deliveryId) {
     return request("/v1/reminders/deliveries/"
@@ -5325,7 +5330,7 @@ Error generating stack: `+l.message+`
 
   window.JarvisAdapter = {
     live: live,
-    createBotDraft: createBotDraft, confirmBotDraft: confirmBotDraft, discardBotDraft: discardBotDraft, checkMemberEmail: checkMemberEmail, observeBot: observeBot, takeoverBot: takeoverBot, releaseBot: releaseBot, desktopSessionControl: desktopSessionControl, startDesktopSession: startDesktopSession, desktopScreenUrl: desktopScreenUrl, browserScreenUrl: browserScreenUrl, routinesSummary: routinesSummary, pendingReminders: pendingReminders, ackReminderDelivery: ackReminderDelivery, updateReminder: updateReminder, toolWhitelist: toolWhitelist, skillLibraryCategories: skillLibraryCategories, skillLibraryUsage: skillLibraryUsage, skillBindings: skillBindings, skillAudit: skillAudit, listPlugins: listPlugins, listMemoryDecisions: listMemoryDecisions, knowledgeEnterpriseStatus: knowledgeEnterpriseStatus, listEnterpriseDocuments: listEnterpriseDocuments, expiringEnterpriseDocuments: expiringEnterpriseDocuments, networkEgress: networkEgress, identitySummary: identitySummary, identityPrincipals: identityPrincipals, identityPermissions: identityPermissions, opsFleet: opsFleet, opsInbox: opsInbox, opsRouting: opsRouting, setOpsBalanceAlert: setOpsBalanceAlert, opsLedgerDrilldown: opsLedgerDrilldown, opsDailySummary: opsDailySummary, opsTokenRanking: opsTokenRanking, replaceHostAllowlist: replaceHostAllowlist, getSupportTicket: getSupportTicket, dashboardAnalytics: dashboardAnalytics, readyCheck: readyCheck, testConnection: testConnection, listGlobalLegacy: listGlobalLegacy, claimGlobalLegacy: claimGlobalLegacy, defaultAvatarId: defaultAvatarId,
+    createBotDraft: createBotDraft, confirmBotDraft: confirmBotDraft, discardBotDraft: discardBotDraft, checkMemberEmail: checkMemberEmail, observeBot: observeBot, takeoverBot: takeoverBot, releaseBot: releaseBot, desktopSessionControl: desktopSessionControl, startDesktopSession: startDesktopSession, desktopScreenUrl: desktopScreenUrl, browserScreenUrl: browserScreenUrl, routinesSummary: routinesSummary, teamFormation: teamFormation, proactiveGoalWatch: proactiveGoalWatch, pendingReminders: pendingReminders, ackReminderDelivery: ackReminderDelivery, updateReminder: updateReminder, toolWhitelist: toolWhitelist, skillLibraryCategories: skillLibraryCategories, skillLibraryUsage: skillLibraryUsage, skillBindings: skillBindings, skillAudit: skillAudit, listPlugins: listPlugins, listMemoryDecisions: listMemoryDecisions, knowledgeEnterpriseStatus: knowledgeEnterpriseStatus, listEnterpriseDocuments: listEnterpriseDocuments, expiringEnterpriseDocuments: expiringEnterpriseDocuments, networkEgress: networkEgress, identitySummary: identitySummary, identityPrincipals: identityPrincipals, identityPermissions: identityPermissions, opsFleet: opsFleet, opsInbox: opsInbox, opsRouting: opsRouting, setOpsBalanceAlert: setOpsBalanceAlert, opsLedgerDrilldown: opsLedgerDrilldown, opsDailySummary: opsDailySummary, opsTokenRanking: opsTokenRanking, replaceHostAllowlist: replaceHostAllowlist, getSupportTicket: getSupportTicket, dashboardAnalytics: dashboardAnalytics, readyCheck: readyCheck, testConnection: testConnection, listGlobalLegacy: listGlobalLegacy, claimGlobalLegacy: claimGlobalLegacy, defaultAvatarId: defaultAvatarId,
     standalone: standalone,
     modeReason: modeReason,
     apiRejected: apiRejected,
@@ -5447,7 +5452,8 @@ Error generating stack: `+l.message+`
     ackAllNotifications: ackAllNotifications, deleteNotification: deleteNotification,
     pushStatus: pushStatus, pushSetEnabled: pushSetEnabled, pushVapidKey: pushVapidKey,
     pushSubscribe: pushSubscribe, pushTest: pushTest,
-    voiceStatus: voiceStatus, offlineStatus: offlineStatus, voiceTranscribe: voiceTranscribe, voiceSpeak: voiceSpeak,
+    voiceStatus: voiceStatus, voiceprintStatus: voiceprintStatus, offlineStatus: offlineStatus,
+    voiceTranscribe: voiceTranscribe, voiceSpeak: voiceSpeak,
     ocrStatus: ocrStatus,
     opsHealth: opsHealth, opsSecuritySurfaces: opsSecuritySurfaces, opsSidecarRestart: opsSidecarRestart, opsSubsystems: opsSubsystems, opsScheduler: opsScheduler, opsTracing: opsTracing, opsLogs: opsLogs,
     opsLogsSave: opsLogsSave, opsLogsPrune: opsLogsPrune,
@@ -5990,11 +5996,32 @@ window.JarvisFormat={
   if(n>=1_000_000)return `${(n/1_000_000).toFixed(1)}M`;
   if(n>=1_000)return `${(n/1_000).toFixed(1)}k`;
   return String(n)}};
-function renderOrg(){const _m=document.body.classList.contains("mobile");
+let __teamFormationText="",__teamFormationLoaded=false;
+function teamFormationLoad(){
+ if(__teamFormationLoaded||!(window.JarvisAdapter&&JarvisAdapter.live))return;
+ __teamFormationLoaded=true;
+ JarvisAdapter.teamFormation().then(function(d){
+  var f=(d&&d.formation)||{},roles=f.roles||{};
+  var names={researcher:"查资料",analyst:"整理",reminder:"提醒",coder:"写代码"};
+  var parts=Object.keys(names).filter(function(k){return roles[k]})
+   .map(function(k){var r=roles[k];
+    return names[k]+" "+Number(r.members||0)+" 名（在跑 "
+     +Number(r.running||0)+"，上限 "+Number(r.cap||0)+"）"});
+  var budget={ok:"预算宽裕",warning:"预算预警扩编收紧",
+   hard_stop:"预算到顶不扩编",unconfigured:"未设预算上限",
+   unavailable:"预算判定不可用不扩编"}[f.budget_state]||"";
+  __teamFormationText=parts.length
+   ?("组队实况："+parts.join(" · ")+(budget?(" · "+budget):"")
+     +" · 只读计数不摊名单"):"";
+  renderOrg();
+ }).catch(function(){__teamFormationText=""});
+}
+function renderOrg(){teamFormationLoad();
+ const _m=document.body.classList.contains("mobile");
  const w=$(_m?"#phOrgWrap":"#orgWrap");if(!w)return;
  const isl=orgStageBoot();if(!isl)return;
  const avail=w.clientWidth>0?w.clientWidth:Math.max(320,window.innerWidth-32);
- isl.renderOrg(w.id,{availWidth:avail,jarvisId:JARVIS_ID,
+ isl.renderOrg(w.id,{availWidth:avail,jarvisId:JARVIS_ID,formationText:__teamFormationText,
   employees:state.employees.map(e=>{const st=statusOf(e),av=avatarAsset(e);
    return{id:e.id,name:e.name,role:e.role,dept:e.dept,paused:!!e.paused,
     parentAgentId:e.parentAgentId||"",avatarSrc:av.src,avatarAlt:av.alt,
@@ -10531,6 +10558,26 @@ function opsRoutineRunView(){
   tag:"自动暂停 "+autoPaused+" 个",text:text};
  return{state:"ok",tag:total>0?"运行正常":"暂无例行",text:text};
 }
+function opsProactiveView(){
+ var d=opsSt.proactive;
+ if(opsSt.proactiveErr)return{state:"error",tag:"读取失败",
+  text:"读不到主动盯守状态："+opsSt.proactiveErr};
+ if(!d)return{state:"loading",tag:"读取中",
+  text:opsSt.loaded?"后端未返回主动盯守状态":"正在读取…"};
+ var c=d.counts||{};
+ var total=Number(c.total||0),overdue=Number(c.overdue||0);
+ var stalled=Number(c.stalled||0),ok=Number(c.ok||0);
+ var terminal=Number(c.terminal||0),err=Number(c.error||0);
+ var text="盯守目标 "+total+" 个 · 到期未完成 "+overdue
+  +" 个 · 长时间无进展 "+stalled+" 个 · 正常推进 "+ok
+  +" 个 · 已结束 "+terminal+" 个"
+  +(err?(" · 判定失败 "+err+" 个"):"")
+  +" · 只读计数不摊目标名单，提醒走巡检既有通知";
+ if(err)return{state:"warning",tag:"判定失败 "+err+" 个",text:text};
+ if(overdue)return{state:"warning",tag:"到期 "+overdue+" 个",text:text};
+ if(stalled)return{state:"warning",tag:"无进展 "+stalled+" 个",text:text};
+ return{state:"ok",tag:total>0?"盯守正常":"暂无目标",text:text};
+}
 function opsAuditTrendView(){
  var d=opsSt.auditTrend;
  if(opsSt.auditTrendErr)return{state:"error",tag:"读取失败",
@@ -10629,6 +10676,7 @@ function opsSnapshot(){
  var led=opsLedgerView();
  var skr=opsSkillRunView();
  var rtr=opsRoutineRunView();
+ var pro=opsProactiveView();
  var atr=opsAuditTrendView();
  var bsn=opsBackupSnapView();
  var bsv=opsBrowserSyncView();
@@ -10657,7 +10705,7 @@ function opsSnapshot(){
   kb:kb.text,kbState:kb.state,kbTag:kb.tag,kbDetail:opsSt.kbDetail||"",kbDocs:opsSt.kbDocs||"",identityDetail:opsSt.identityDetail||"",identityPerms:opsSt.identityPerms||"",readyDetail:opsSt.readyDetail||"",desktop:"电脑操控会话与锁状态（Owner 门，后端裁定）",desktopDetail:opsSt.desktopDetail||"",
    ledger:led.text,ledgerState:led.state,ledgerTag:led.tag,
   skillRun:skr.text,skillRunState:skr.state,skillRunTag:skr.tag,
-   routineRun:rtr.text,routineRunState:rtr.state,routineRunTag:rtr.tag,auditTrend:atr.text,auditTrendState:atr.state,auditTrendTag:atr.tag,
+   routineRun:rtr.text,routineRunState:rtr.state,routineRunTag:rtr.tag,proactive:pro.text,proactiveState:pro.state,proactiveTag:pro.tag,auditTrend:atr.text,auditTrendState:atr.state,auditTrendTag:atr.tag,
   backupSnap:bsn.text,backupSnapState:bsn.state,backupSnapTag:bsn.tag,
   browserSync:bsv.text,browserSyncState:bsv.state,browserSyncTag:bsv.tag,
   learning:lrn.text,learningState:lrn.state,learningTag:lrn.tag,
@@ -10725,6 +10773,8 @@ function opsLoad(){
    .catch(function(e){opsSt.skillRun=null;opsSt.skillRunErr=_zhErr(e)}),
   A.routinesSummary().then(function(d){opsSt.routineRun=d;opsSt.routineRunErr=""})
    .catch(function(e){opsSt.routineRun=null;opsSt.routineRunErr=_zhErr(e)}),
+  A.proactiveGoalWatch().then(function(d){opsSt.proactive=d;opsSt.proactiveErr=""})
+   .catch(function(e){opsSt.proactive=null;opsSt.proactiveErr=_zhErr(e)}),
   A.dashboardAnalytics().then(function(d){opsSt.auditTrend=d;opsSt.auditTrendErr=""})
    .catch(function(e){opsSt.auditTrend=null;opsSt.auditTrendErr=_zhErr(e)}),
   keep(A.opsAbout(),"about"),
@@ -11056,7 +11106,7 @@ if(window.JarvisClean&&JarvisClean.register)JarvisClean.register("botmenu",{open
 (function(){
 "use strict";
 var KIND={done:"做完了",stuck:"卡住了",needs_decision:"要你拍板",budget:"预算提醒"};
-var items=[],seen={},firstLoad=true,push=null,voice=null,ocr=null,panelOpen=false;
+var items=[],seen={},firstLoad=true,push=null,voice=null,voiceprint=null,ocr=null,panelOpen=false;
 var toasts=[],toastSeq=0,notifyIsland=null;
 function fail(e){toast(JarvisAdapter.errorText(e))}
 function notifyBoot(){if(notifyIsland)return notifyIsland;
@@ -11143,7 +11193,8 @@ var offline=null;
 function loadMeta(){
  if(!live())return;
  JarvisAdapter.pushStatus().then(function(r){push=r;render()}).catch(function(){push={err:true};render()});
- JarvisAdapter.voiceStatus().then(function(r){voice=r;render()}).catch(function(){voice={err:true};render()});
+ JarvisAdapter.voiceStatus().then(function(r){voice=r;render();renderVoice()}).catch(function(){voice={err:true};render();renderVoice()});
+ JarvisAdapter.voiceprintStatus().then(function(r){voiceprint=r;render()}).catch(function(){voiceprint={err:true};render()});
  JarvisAdapter.ocrStatus().then(function(r){ocr=r;render()}).catch(function(){ocr={err:true};render()});
  JarvisAdapter.offlineStatus().then(function(r){offline=r;render()}).catch(function(){offline={err:true};render()});
 }
@@ -11198,6 +11249,38 @@ function privacyTierLabel(){
  if(!s.phone_detection)return "部分开启（密码/银行卡/IBAN/密钥/邮箱自动遮蔽，电话判定未装）";
  return "已开启（密码/银行卡/IBAN/电话/密钥/邮箱读图前自动遮蔽）";
 }
+/* wake 在 /v1/voice/status 载荷内（voice.wake），voiceprint 走
+   adapter voiceprintStatus 单通道；都在既有多模态健康面内分档，
+   引擎没装/模型未下载/未注册/未监听分开说，不误导为已可用。 */
+function wakeTierLabel(){
+ var w=(voice&&voice.wake)||null;
+ if(!w)return "状态未返回";
+ if(!w.available){
+  if(w.kws_engine&&w.kws_model_present===false)return "未接通（唤醒模型未下载，需联网下载一次）";
+  return "未接通"+(w.install_hint?"（"+w.install_hint+"）":"");}
+ if(w.listening)return "可用，正在监听唤醒词";
+ return "可用（模型已在本地），当前未开启监听";
+}
+function voiceprintTierLabel(){
+ if(!voiceprint)return "状态读取中…";
+ if(voiceprint.err)return "状态读取失败（后端未返回）";
+ if(!voiceprint.available){
+  if(voiceprint.model_present===false)return "未接通（声纹模型未下载，需联网下载一次）";
+  return "未接通"+(voiceprint.install_hint?"（"+voiceprint.install_hint+"）":"");}
+ if(!voiceprint.enrolled)return "引擎与模型可用，尚未注册声纹";
+ if(!voiceprint.calibrated)return "已注册，阈值尚未标定";
+ return "可用，已注册并标定";
+}
+function sttTier(){
+ if(!live())return{tier:"unavailable",label:"演示模式未连接后端"};
+ if(!voice)return{tier:"unknown",label:"状态读取中"};
+ if(voice.err)return{tier:"unavailable",label:"状态读取失败（后端未返回）"};
+ var s=voice.stt||{};
+ if(!s.available)return{tier:"unavailable",label:sttTierLabel()};
+ var cloud=!!(voice.providers&&voice.providers.stt==="openai");
+ if(!cloud&&s.model_ready===false)return{tier:"model_pending",label:sttTierLabel()};
+ return{tier:"ready",label:sttTierLabel()};
+}
 function notifySnapshot(){
  return {live:live(),unread:unread(),
   items:items.map(function(n){return {id:String(n.id),
@@ -11209,6 +11292,8 @@ function notifySnapshot(){
     subscriptionsHere:push.subscriptionsHere||0}:null,
    voice:voice?{err:!!voice.err,sttLabel:voice.err?"":sttTierLabel(),
     ttsLabel:voice.err?"":ttsTierLabel(),
+    wakeLabel:voice.err?"状态读取失败（后端未返回）":wakeTierLabel(),
+    voiceprintLabel:voiceprintTierLabel(),
     duplexLabel:voice.err?"":duplexTierLabel(),
     interruptLabel:voice.err?"":interruptTierLabel()}:null,
    localModel:offline?{err:!!offline.err,
@@ -11259,8 +11344,10 @@ function voiceBoot(){if(voiceIsland)return voiceIsland;
  return voiceIsland;
 }
 function voiceSnap(){
+ var st=sttTier();
  return {recordingInputId:(rec&&recStartedAt)?recInputId:null,
-  elapsedSec:recStartedAt?Math.floor((Date.now()-recStartedAt)/1000):0};
+  elapsedSec:recStartedAt?Math.floor((Date.now()-recStartedAt)/1000):0,
+  sttTier:st.tier,sttLabel:st.label};
 }
 function renderVoice(){
  var isl=voiceBoot();if(!isl)return;
@@ -11275,6 +11362,10 @@ function renderVoice(){
 function mic(inputId){
  if(rec){rec.stop();return}
  if(!live()){toast("演示模式：语音未连接后端。");return}
+ var st=sttTier();
+ if(st.tier==="unavailable"){toast("语音输入未接通："+st.label);return}
+ if(st.tier==="unknown"){toast("语音状态读取中，请稍后再试。");loadMeta();return}
+ if(st.tier==="model_pending")toast("模型未下载，首次使用需联网下载一次，识别可能较慢。");
  if(!navigator.mediaDevices||!window.MediaRecorder){toast("这台设备不支持录音，语音未接通。");return}
  toast("正在打开麦克风…");
  navigator.mediaDevices.getUserMedia({audio:true}).then(function(stream){
@@ -11299,7 +11390,7 @@ function mic(inputId){
 }
 function mount(){
  renderVoice();
- badge();render();
+ badge();render();loadMeta();
 }
 JarvisClean.onClick(function(ev){
  var p=document.getElementById("jcNPanel");

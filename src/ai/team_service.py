@@ -62,7 +62,48 @@ DEFAULT_DELEGATE_TIMEOUT_SECONDS = 120.0
 #: V4 动态扩编：每角色队员上限（含首名）。扩编只增同角色执行者，
 #: 角色提示词/工具子集/模型配置/审批与 Space 守卫与首名完全一致，
 #: 委派仍经 delegation_registry 唯一登记面，不建第二账本。
+#: 这是预算宽裕时的天花板；预算紧时动态帽收紧（见 _budget_dynamic_cap，
+#: 判定唯一权威 = budget_policy/TS budget 引擎，本模块不造第二判定）。
 MAX_MEMBERS_PER_ROLE = 3
+
+
+def _budget_dynamic_cap() -> tuple:
+    """扩编动态帽：(每角色上限, budget_state)。
+
+    原始数只取既有单一账本（主账号月上限 a3s owner_cap + 本月花费
+    owner_monthly_cost），判定只走 budget_policy.evaluate_usd_budget
+    （TS budget 唯一权威）；a3s 自有 capped/warning ratio 判定不用。
+    未设上限 -> 天花板（不调引擎）；warning -> 2；hard_stop/未定价
+    阻断/引擎不可用 -> 1（只用首名、不扩编，fail-closed）。
+    """
+    try:
+        from src.gateway.a3s import load_state, owner_monthly_cost
+
+        cap = load_state().get("owner_cap") or {}
+        cap_usd = cap.get("cap_usd")
+        if cap_usd is None:
+            return MAX_MEMBERS_PER_ROLE, "unconfigured"
+        owner = str(cap.get("owner") or "")
+        cost_info = owner_monthly_cost(owner)
+        from src.integrations.paperclip.budget_policy import (
+            BudgetScopeType, evaluate_usd_budget)
+
+        verdict = evaluate_usd_budget(
+            limit_usd=float(cap_usd),
+            observed_usd=float(cost_info.get("cost") or 0),
+            scope_type=BudgetScopeType.SPACE,
+            scope_id="team-scale-out",
+            unpriced_event_count=len(cost_info.get("unknown_models") or []),
+            hard_stop_enabled=True,
+        )
+    except Exception:  # noqa: BLE001 - 引擎/账本不可用 fail-closed 不扩编
+        logger.warning("budget dynamic cap unavailable; cap=1", exc_info=True)
+        return 1, "unavailable"
+    if verdict.unpriced_usage_blocked or verdict.status.value == "hard_stop":
+        return 1, verdict.status.value
+    if verdict.status.value == "warning":
+        return 2, "warning"
+    return MAX_MEMBERS_PER_ROLE, "ok"
 
 
 class Role(Enum):
@@ -207,8 +248,12 @@ class TeamService:
         provider: Any = None,
         store: Any = None,
         provider_factory: Optional[Callable[[str], Any]] = None,
+        budget_cap_provider: Optional[Callable[[], tuple]] = None,
     ) -> None:
         self._provider = provider
+        # 扩编动态帽判定出口（默认接 TS budget 引擎；测试可注入差分）。
+        self._budget_cap_provider = budget_cap_provider or _budget_dynamic_cap
+        self._cap_cache: tuple = (0.0, MAX_MEMBERS_PER_ROLE, "unconfigured")
         self._provider_factory = provider_factory
         # 显式传了 store（测试）就用它；没传则每次取 get_team_store() 单例，
         # 避免 reset_team_store() 之后还指着已关闭的旧连接。
@@ -307,6 +352,17 @@ class TeamService:
                     role.value, agent.id, len(self._pool[role.value]) + 1)
         return agent
 
+    def _dynamic_cap(self) -> tuple:
+        """动态帽（30 秒缓存，判定在锁外跑引擎 IPC，不堵派活锁）。"""
+        now = time.monotonic()
+        cached_at, cap, state = self._cap_cache
+        if now - cached_at < 30.0 and cached_at > 0:
+            return cap, state
+        cap, state = self._budget_cap_provider()
+        cap = max(1, min(MAX_MEMBERS_PER_ROLE, int(cap)))
+        self._cap_cache = (now, cap, str(state))
+        return cap, str(state)
+
     def _acquire_member(self, role: Role, *, reserve: bool) -> Optional[Agent]:
         """挑一名可用队员；全忙且未达上限则动态扩编增派。
 
@@ -314,7 +370,9 @@ class TeamService:
         执行被登记面拒绝时由 _start_orchestrated 释放回 IDLE。
         reserve=False（挂起等批）：只确认有人可接，不占人。
         达上限仍全忙返回 None（调用方按 no available 拒绝，不抢占）。
+        上限 = 预算动态帽（预算紧时收紧，fail-closed 只用首名）。
         """
+        cap, _state = self._dynamic_cap()
         with self._lock:
             candidates = []
             primary = self._members.get(role.value)
@@ -326,7 +384,7 @@ class TeamService:
                     if reserve:
                         agent.status = AgentStatus.RUNNING
                     return agent
-            if len(candidates) < MAX_MEMBERS_PER_ROLE:
+            if len(candidates) < cap:
                 agent = self._spawn_member(role)
                 if reserve:
                     agent.status = AgentStatus.RUNNING
@@ -334,8 +392,9 @@ class TeamService:
             return None
 
     def team_formation(self) -> Dict[str, Any]:
-        """组队实况（前端/健康面消费）：每角色队员数/在跑数/上限。"""
+        """组队实况（前端/健康面消费）：每角色队员数/在跑数/动态上限。"""
         self._ensure_members()
+        cap, budget_state = self._dynamic_cap()
         with self._lock:
             roles: Dict[str, Any] = {}
             for role in (Role.RESEARCHER, Role.ANALYST, Role.REMINDER, Role.CODER):
@@ -348,10 +407,11 @@ class TeamService:
                     "members": len(members),
                     "running": sum(1 for m in members
                                    if m.status == AgentStatus.RUNNING),
-                    "cap": MAX_MEMBERS_PER_ROLE,
+                    "cap": cap,
                     "agent_ids": [m.id for m in members],
                 }
-            return {"roles": roles, "manager_id": self._manager_id}
+            return {"roles": roles, "manager_id": self._manager_id,
+                    "budget_state": budget_state}
 
     # ── 派活 / 拍板 / 叫停 ──
 
