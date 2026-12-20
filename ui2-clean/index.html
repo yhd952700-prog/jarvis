@@ -9550,10 +9550,43 @@ var settingsBridge={
  onPair:function(act,a,b){if(window.pairAction)pairAction(act,a,b)}};
 window.setGroup=function(g){cur=g;if(window.jcClosePops)jcClosePops();
  window.renderSettings()};
-var opsSt={loaded:false,health:null,subsystems:null,subsystemsErr:"",scheduler:null,schedulerErr:"",tracing:null,tracingErr:"",logs:null,logsErr:"",egress:null,egressErr:"",identity:null,identityErr:"",plugins:null,pluginsErr:"",fleet:null,fleetErr:"",routing:null,routingErr:"",daily:null,dailyErr:"",ranking:null,rankingErr:"",inbox:null,inboxErr:"",kb:null,kbErr:"",kbScoped:false,kbDetail:"",kbDocs:"",identityDetail:"",identityPerms:"",readyDetail:"",desktopDetail:"",ledger:null,ledgerErr:"",skillRun:null,skillRunErr:"",routineRun:null,routineRunErr:"",auditTrend:null,auditTrendErr:"",about:null,up:null,backup:null,list:null,audit:null,devices:null,err:"",confirm:"",pair:"",busy:""};
+var opsSt={loaded:false,health:null,subsystems:null,subsystemsErr:"",scheduler:null,schedulerErr:"",tracing:null,tracingErr:"",logs:null,logsErr:"",egress:null,egressErr:"",identity:null,identityErr:"",plugins:null,pluginsErr:"",fleet:null,fleetErr:"",routing:null,routingErr:"",daily:null,dailyErr:"",ranking:null,rankingErr:"",inbox:null,inboxErr:"",kb:null,kbErr:"",kbScoped:false,kbDetail:"",kbDocs:"",identityDetail:"",identityPerms:"",readyDetail:"",desktopDetail:"",ledger:null,ledgerErr:"",skillRun:null,skillRunErr:"",routineRun:null,routineRunErr:"",auditTrend:null,auditTrendErr:"",about:null,up:null,backup:null,list:null,audit:null,auditErr:"",devices:null,err:"",confirm:"",pair:"",busy:""};
 function _zhErr(e){var _code=e&&e.code;if(_code==="ops_locked")return "操作台已锁定，先到设置里解锁操作台再接管或操作";if(_code==="not_owner")return "只有 Hughes（Owner）能用操作台和接管功能";return window.JarvisAdapter?JarvisAdapter.errorText(e):((e&&e.message)||"操作失败")}
 function opsEsc(x){return String(x==null?"":x).replace(/[<>&"]/g,function(c){return{"<":"&lt;",">":"&gt;",'&':"&amp;",'"':"&quot;"}[c]})}
 /* 结构化快照供 settings-island（旧 opsRender HTML 字符串已删）。 */
+function opsAuditRecordView(){
+ var d=opsSt.audit;
+ if(opsSt.auditErr){
+  var err=opsSt.auditErr;
+  if(err.indexOf("没有权限")>=0
+   ||err.indexOf("A3M_OWNER_ONLY")>=0)
+   return{state:"not_owner",tag:"仅主账号可见",
+    text:"读不到审计记录：仅主账号可见，当前账号无权读取"};
+  return{state:"error",tag:"读取失败",
+   text:"读不到审计记录："+err};}
+ if(!d)return{state:"loading",tag:"读取中",
+  text:opsSt.loaded?"后端未返回审计记录":"正在读取…"};
+ var rows=Array.isArray(d.entries)?d.entries:[];
+ var total=Number(d.count!=null?d.count:rows.length);
+ function n(pre){return rows.filter(function(x){
+  return String((x&&x.action)||"").indexOf(pre)===0}).length}
+ var member=n("a3m.member."),bot=n("a3m.bot.");
+ var absorb=n("a3m.absorption.");
+ var other=rows.length-member-bot-absorb;
+ var latest=rows.length&&rows[0].created_at
+  ?String(rows[0].created_at).slice(0,10):"";
+ var capped=total>=20;
+ var text="最近审计记录 "+total+" 条"
+  +"（单次读取上限 20 条）· 成员操作 "+member
+  +" 条 · Bot 操作 "+bot+" 条 · 记忆吸收 "+absorb
+  +" 条 · 其他 "+other+" 条"
+  +(latest?(" · 最近一条 "+latest):"")
+  +" · 只读计数不摊操作者与对象名单，趋势走上方审计趋势行";
+ if(capped)return{state:"warning",
+  tag:"已达读取上限",text:text};
+ return{state:"ok",
+  tag:total>0?"审计正常":"暂无审计记录",text:text};
+}
 function opsBackupSnapView(){
  var d=opsSt.list;
  if(opsSt.listErr)return{state:"error",tag:"读取失败",
@@ -10005,7 +10038,7 @@ function opsSnapshot(){
  var bsn=opsBackupSnapView();
  var lst=(opsSt.list&&(opsSt.list.backups||opsSt.list.items))||[];
  var devs=(opsSt.devices&&opsSt.devices.devices)||[];
- var ev=(opsSt.audit&&opsSt.audit.events)||[];
+ var arc=opsAuditRecordView();
  return {loaded:opsSt.loaded,busy:opsSt.busy,confirm:opsSt.confirm,
   pair:opsSt.pair,err:opsSt.err||"",
   health:h?("网关 "+(h.gateway_status||"未知")+" · CPU "+h.cpu_percent
@@ -10047,8 +10080,7 @@ function opsSnapshot(){
    :"暂无已配对设备",
   revokes:devs.filter(function(d){return d.can_revoke}).map(function(d){
    return {id:d.device_id,name:d.name||d.device_id}}),
-  audit:ev.length?ev.slice(0,5).map(function(e){
-   return e.action||e.title||e.event||"事件"}).join(" · "):"暂无审计记录"}}
+  audit:arc.text,auditState:arc.state,auditTag:arc.tag}}
 function opsRender(){if(cur==="general")window.renderSettings()}
 function opsLoad(){
  if(!(window.JarvisAdapter&&JarvisAdapter.live))return;
@@ -10095,7 +10127,9 @@ function opsLoad(){
   keep(A.opsBackupStatus(),"backup"),
   A.opsBackupList().then(function(d){opsSt.list=d;opsSt.listErr=""})
    .catch(function(e){opsSt.list=null;opsSt.listErr=_zhErr(e)}),
-  keep(A.opsAudit(),"audit"),keep(A.opsDevices(),"devices")])
+  A.opsAudit().then(function(d){opsSt.audit=d;opsSt.auditErr=""})
+   .catch(function(e){opsSt.audit=null;opsSt.auditErr=_zhErr(e)}),
+  keep(A.opsDevices(),"devices")])
   .then(function(){opsSt.loaded=true;opsRender()});
 }
 function opsAction(act,id){
