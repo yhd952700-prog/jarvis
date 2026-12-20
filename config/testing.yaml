@@ -232,7 +232,6 @@ resilience:
     timeout_seconds: 1
 
 plugins:
-  marketplace_enabled: false
   auto_start: false                 # 插件由测试显式加载
   sandbox:
     enabled: true                   # 沙箱是强制安全边界，关闭即拒绝执行而非裸跑；此处与实际执行一致

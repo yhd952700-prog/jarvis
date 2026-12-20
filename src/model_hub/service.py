@@ -20,7 +20,6 @@ resolve 命中悬空/停用/禁用引用时抛 ``BindingInvalidError`` 明确报
 from __future__ import annotations
 
 import sqlite3
-import uuid
 from typing import Any, Callable, Dict, List, Optional
 
 from src.model_gateway.provider_normalization import (
@@ -29,6 +28,8 @@ from src.model_gateway.provider_normalization import (
 )
 from src.security.secret_store import SecretStore
 from src.security.secret_store import ownership_view as _ownership_view
+
+from src.common.ids import new_uuid as _new_id
 
 from .store import ModelHubStore, utc_now_iso
 
@@ -141,9 +142,6 @@ class BindingInvalidError(ModelHubError):
 
     code = "binding_invalid"
 
-
-def _new_id() -> str:
-    return str(uuid.uuid4())
 
 
 def _require(value: Any, field: str) -> Any:

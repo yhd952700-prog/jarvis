@@ -374,6 +374,20 @@ def test_step3_packaging_required_entries_stay_in_sync() -> None:
     assert "def ui2_source_state(" in freeze
     assert "旧 console-src 缺席（回滚面已退役），跳过旧源码基线比对" in freeze
     assert "找不到驾驶舱目录" not in freeze
+    # 第二十三批片B 真缺口：桌面一键修复静态资源面此前只查旧
+    # console——asset_state 只读 console/index.html 引用、
+    # repair_static_assets 只从 payload console 重新展开。步1
+    # 删除落定后 ui2 齐全的安装被误报缺 index 并试图复活旧树，
+    # ui2 缺失而旧包在位时反报齐全。现 ui2 必查必补、旧包在位
+    # 才查才补、缺席只标注不复活。
+    repair_src = (root / "src" / "desktop" / "repair.py").read_text(
+        encoding="utf-8"
+    )
+    assert "def ui2_dir_default() -> Path:" in repair_src
+    assert '_surface_state(ui2_dist, "ui2-workbench")' in repair_src
+    assert "legacy_present = console_dir is not None or legacy_dist.is_dir()" in (
+        repair_src
+    )
 
 
 def test_step3_diagnostics_gates_ui2_not_legacy(
@@ -418,6 +432,83 @@ def test_step3_diagnostics_gates_ui2_not_legacy(
     assert check["ui2_index"] is True and check["console_index"] is False
     assert not any("ui2-workbench 目录" in a for a in check["actions"])
 
+
+
+def test_step3_repair_gates_ui2_not_legacy(tmp_path: Path, monkeypatch) -> None:
+    """第二十三批片B：修复静态面 ui2 必查必补、旧包缺席不复活。"""
+    from src.desktop import repair
+
+    monkeypatch.delenv("JARVIS_CONSOLE_DIST", raising=False)
+    monkeypatch.delenv("JARVIS_UI2_DIR", raising=False)
+
+    def build(base: Path, *, ui2: bool, legacy: bool, broken: bool = False):
+        if ui2:
+            _write_index(base, "ui2-workbench/index.html")
+        if legacy:
+            index = _write_index(base, "console/index.html")
+            index.write_text(
+                '<script src="./assets/main.js"></script>', encoding="utf-8"
+            )
+            if not broken:
+                asset = base / "console" / "assets" / "main.js"
+                asset.parent.mkdir(parents=True, exist_ok=True)
+                asset.write_text("x", encoding="utf-8")
+        return base
+
+    # 步1 落定态：ui2 齐全、旧包缺席 -> 齐全，修复不动且不复活旧树。
+    base = build(tmp_path / "a", ui2=True, legacy=False)
+    monkeypatch.setattr(repair, "REPO_ROOT", base)
+    state = repair.asset_state()
+    assert state["missing"] == [] and state["index_present"] is True
+    assert state["legacy_console"]["present"] is False
+    result = repair.repair_static_assets(
+        sources=[], ui2_sources=[], log_dir=tmp_path / "logs"
+    )
+    assert result["ok"] is True and result["changed"] is False
+    assert not (base / "console").exists()
+    monkeypatch.undo()
+    monkeypatch.delenv("JARVIS_CONSOLE_DIST", raising=False)
+    monkeypatch.delenv("JARVIS_UI2_DIR", raising=False)
+
+    # ui2 缺失、旧包齐全 -> 不许旧包顶替；给 ui2 来源可补齐。
+    base = build(tmp_path / "b", ui2=False, legacy=True)
+    state = repair.asset_state(base / "console", base / "ui2-workbench")
+    assert state["missing"] == ["ui2-workbench/index.html"]
+    ui2_source = tmp_path / "b-ui2-source"
+    _write_index(ui2_source, "index.html")
+    result = repair.repair_static_assets(
+        console_dir=base / "console",
+        ui2_dir=base / "ui2-workbench",
+        sources=[],
+        ui2_sources=[ui2_source],
+        log_dir=tmp_path / "logs",
+    )
+    assert result["ok"] is True
+    assert (base / "ui2-workbench" / "index.html").is_file()
+
+    # 双齐全 -> 齐全；旧包在位残缺 -> 仍报且可补（回滚面不放松）。
+    base = build(tmp_path / "c", ui2=True, legacy=True)
+    assert repair.asset_state(base / "console", base / "ui2-workbench")[
+        "missing"
+    ] == []
+    base = build(tmp_path / "d", ui2=True, legacy=True, broken=True)
+    state = repair.asset_state(base / "console", base / "ui2-workbench")
+    assert state["missing"] == ["console/assets/main.js"]
+    legacy_source = tmp_path / "d-legacy-source"
+    index = _write_index(legacy_source, "index.html")
+    index.write_text('<script src="./assets/main.js"></script>', encoding="utf-8")
+    asset = legacy_source / "assets" / "main.js"
+    asset.parent.mkdir(parents=True, exist_ok=True)
+    asset.write_text("x", encoding="utf-8")
+    result = repair.repair_static_assets(
+        console_dir=base / "console",
+        ui2_dir=base / "ui2-workbench",
+        sources=[legacy_source],
+        ui2_sources=[],
+        log_dir=tmp_path / "logs",
+    )
+    assert result["ok"] is True
+    assert (base / "console" / "assets" / "main.js").is_file()
 
 
 def test_step3_frontend_guardrails_gate_ui2_not_legacy(

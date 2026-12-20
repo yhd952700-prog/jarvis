@@ -1,37 +1,53 @@
 """同步引擎：捆绑包（bundle）的构建、校验与合并。
 
-实体模型：``{kind, id, updated_at, deleted, payload, sha256}``。
-合并规则（写死，不留模糊地带）：
+冲突合并唯一权威：pycrdt（Yrs，MIT）CRDT。旧手写墙钟 LWW 已删除——
+同戳冲突各保本地永不收敛、并发异戳静默丢弃、时钟偏移丢新改，三类
+缺陷由 CRDT 的因果合并根治：
 
-- 本地没有 → 写入（applied）。
-- 远端 ``updated_at`` 更新 → 覆盖（applied）；更旧 → 保留本地（kept）。
-  「更新」按真实时刻判定（``src.common.iso_time.iso_order_key``，
-  python-dateutil 唯一权威），绝不字符串直比——时区偏移/Z/naive
-  混排时字面序与时刻序相反。
-- 同一时刻但内容哈希不同 → **冲突**：保留本地、写冲突留痕
-  （conflict），绝不静默覆盖或丢弃。
-- 删除以墓碑（deleted + deleted_at）传播，同样服从上面的时刻比较；
-  删除先到（本地尚无实体）也记墓碑，旧创建后到不得复活。
-- 同一 bundle 内同 kind:id 重复出现（活实体+墓碑同包等）先按
-  (时刻, 删除优先, sha) 折叠成唯一胜者，与包内顺序无关。
-- ``conversations`` 类是 append-only：逐条合并、只增不改，同位置
-  内容不同只留痕不覆盖（由适配器内部处理）。
+- 每个实体一个 CRDT Doc，Map 字段级寄存器；字段值以 canonical JSON
+  字符串入 Map（Yrs 原生数字转 float 会丢类型，故不直存原生值）。
+- 各 store 仍是当前值唯一真相；Doc 只是合并元数据（与墓碑/sent_shas
+  同类，存 sync state，永不对外服务）。collect/merge 前先把 Doc 与
+  store 当前值对账（reconcile），本地绕过同步层的改动先入 Doc，
+  不造第二真相、不丢本地改动。
+- 并发改不同字段 → 两边都保留；并发改同字段 → Yrs 确定性收敛
+  （两台结果一致）并写冲突留痕，绝不静默。
+- 删除以 ``__deleted__`` 标记寄存器传播：与并发编辑相遇 delete-wins
+  并留痕；删除之后因果上重建（本地实体再现）移除标记复活。
+- 乱序/重复到达天然幂等：已被本地 Doc 吸收的 update 再合并无变化。
+- ``conversations`` 是 append-only 日志并集（store 无改写 turn 的
+  API，改写聊天历史语义不当），逐条合并、只增不改，由适配器处理；
+  它不是第二套实体冲突合并。
 
 bundle 自带整体 SHA-256，接收方先验签（防传输损坏/篡改）再合并；
 逐实体 sha256 同样复算（谎报 sha 不得冒充 identical 静默丢弃）；
-bundle 归属 owner 必须与本机账号一致，跨 owner/Space 整包拒绝。
+bundle 归属 owner 必须与本机账号一致，跨 owner/Space 整包拒绝
+（fail-closed，不回显对方身份）。
+删除先到（本地尚无实体）也记墓碑并保存删除 Doc：旧创建/并发编辑
+后到不得复活（tombstone-first）；因果上在删除之后重建才复活。
+同一 bundle 内同 kind:id 重复出现逐条入 Doc 合并，CRDT 合并与
+包内顺序无关、重放幂等，不再需要 LWW 折叠。
+``updated_at`` 永不决定胜负；它只是展示/增量水位戳，比较时按
+真实时刻（``src.common.iso_time.iso_order_key``，python-dateutil
+唯一权威）判定，绝不字符串直比。
+格式 jarvis.sync.v2：v1（LWW 时代）明确拒绝，不静默回退旧合并。
 """
 from __future__ import annotations
 
+import base64
 import hashlib
 import json
 import time
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional, Tuple
+
+from pycrdt import Doc, Map
 
 from ..common.iso_time import iso_order_key
 
-BUNDLE_FORMAT = "jarvis.sync.v1"
+BUNDLE_FORMAT = "jarvis.sync.v2"
 APPEND_ONLY_KINDS = {"conversations"}
+_DELETED_KEY = "__deleted__"
+_MAP_NAME = "entity"
 
 
 def entity_sha(payload: Any) -> str:
@@ -40,8 +56,8 @@ def entity_sha(payload: Any) -> str:
 
 
 def make_entity(kind: str, entity_id: str, updated_at: str, payload: Dict[str, Any],
-                *, deleted: bool = False) -> Dict[str, Any]:
-    return {
+                *, deleted: bool = False, crdt: Optional[str] = None) -> Dict[str, Any]:
+    entity = {
         "kind": kind,
         "id": str(entity_id),
         "updated_at": str(updated_at or ""),
@@ -49,6 +65,9 @@ def make_entity(kind: str, entity_id: str, updated_at: str, payload: Dict[str, A
         "payload": payload if not deleted else {},
         "sha256": entity_sha(payload if not deleted else {}),
     }
+    if crdt:
+        entity["crdt"] = crdt
+    return entity
 
 
 def bundle_sha(bundle: Dict[str, Any]) -> str:
@@ -71,7 +90,7 @@ def build_bundle(node_id: str, owner: str, entities: List[Dict[str, Any]]) -> Di
 
 def verify_bundle(bundle: Dict[str, Any], *, expected_owner: str | None = None) -> None:
     if not isinstance(bundle, dict) or bundle.get("format") != BUNDLE_FORMAT:
-        raise ValueError("同步包格式不对")
+        raise ValueError("同步包格式不对（需要 jarvis.sync.v2，请把两台设备升级到同一版本）")
     if bundle.get("bundle_sha256") != bundle_sha(bundle):
         raise ValueError("同步包校验失败（内容已损坏或被篡改），已拒绝合并")
     if expected_owner is not None and (
@@ -90,43 +109,90 @@ def verify_bundle(bundle: Dict[str, Any], *, expected_owner: str | None = None) 
             raise ValueError("同步包实体校验失败（内容与哈希不一致），已拒绝合并")
 
 
-def _fold_duplicates(entities: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
-    """同 kind:id 多份折叠为唯一胜者（append-only 类逐条并集不折叠）。
+# --------------------------------------------------------------------- #
+# CRDT Doc 对账 / 合并（唯一合并权威）
+# --------------------------------------------------------------------- #
+def _load_doc(update_b64: Optional[str], client_id: Optional[int] = None) -> Doc:
+    doc = Doc(client_id=client_id) if client_id else Doc()
+    if update_b64:
+        doc.apply_update(base64.b64decode(update_b64))
+    return doc
 
-    胜者键 (时刻, 删除优先, sha256) 全序确定，与包内顺序无关：
-    活实体与墓碑同包（删除后重建/未清墓碑）时新者胜、同刻删除胜，
-    与逐条合并的最终态一致且重放幂等。
-    """
-    winners: Dict[Any, Dict[str, Any]] = {}
-    order: List[Any] = []
-    out: List[Dict[str, Any]] = []
-    for entity in entities:
-        kind = str(entity.get("kind") or "")
-        entity_id = str(entity.get("id") or "")
-        if not kind or not entity_id or kind in APPEND_ONLY_KINDS:
-            out.append(entity)
+
+def _materialize(doc: Doc) -> Tuple[Dict[str, Any], bool]:
+    fields = doc.get(_MAP_NAME, type=Map)
+    payload: Dict[str, Any] = {}
+    deleted = False
+    for key, value in dict(fields).items():
+        if key == _DELETED_KEY:
+            deleted = True
             continue
-        key = (kind, entity_id)
-        rank = (
-            iso_order_key(entity.get("updated_at")),
-            1 if entity.get("deleted") else 0,
-            str(entity.get("sha256") or ""),
-        )
-        if key not in winners:
-            winners[key] = entity
-            order.append(key)
-            out.append(entity)
-        else:
-            current = winners[key]
-            current_rank = (
-                iso_order_key(current.get("updated_at")),
-                1 if current.get("deleted") else 0,
-                str(current.get("sha256") or ""),
-            )
-            if rank > current_rank:
-                winners[key] = entity
-                out[out.index(current)] = entity
-    return out
+        try:
+            payload[key] = json.loads(value)
+        except (TypeError, ValueError):
+            payload[key] = value
+    return payload, deleted
+
+
+def _encode(doc: Doc) -> str:
+    return base64.b64encode(doc.get_update()).decode("ascii")
+
+
+def reconcile_doc(update_b64: Optional[str], payload: Optional[Dict[str, Any]],
+                  *, deleted: bool = False,
+                  client_id: Optional[int] = None) -> Tuple[str, Dict[str, Any], bool]:
+    """把 Doc 与 store 当前值对账，返回 (doc_b64, 物化 payload, 是否已删)。
+
+    payload 非 None = 实体在 store 中存在（本地真相）：字段差异写入
+    Doc、消失字段删键、删除标记移除（因果后重建复活）。
+    deleted=True = 本地已删：写删除标记，字段保留供冲突留痕/复活。
+    两者皆否 = 仅载入已有 Doc 原样返回。
+    """
+    doc = _load_doc(update_b64, client_id)
+    fields = doc.get(_MAP_NAME, type=Map)
+    if deleted:
+        if _DELETED_KEY not in fields:
+            with doc.transaction():
+                fields[_DELETED_KEY] = "1"
+    elif payload is not None:
+        wanted = {
+            key: json.dumps(value, ensure_ascii=False, sort_keys=True, default=str)
+            for key, value in payload.items()
+        }
+        current = dict(fields)
+        with doc.transaction():
+            if _DELETED_KEY in current:
+                del fields[_DELETED_KEY]
+            for key, encoded in wanted.items():
+                if current.get(key) != encoded:
+                    fields[key] = encoded
+            for key in current:
+                if key != _DELETED_KEY and key not in wanted:
+                    del fields[key]
+    materialized, is_deleted = _materialize(doc)
+    return _encode(doc), materialized, is_deleted
+
+
+def merge_docs(local_b64: Optional[str], remote_b64: str,
+               *, client_id: Optional[int] = None) -> Tuple[str, Dict[str, Any], bool, bool]:
+    """合并远端 update 进本地 Doc。
+
+    返回 (merged_b64, 物化 payload, 是否已删, 是否并发分叉)。
+    并发分叉 = 两边各有对方未见的操作。以 pycrdt 自身的 state
+    vector 是否因吸收对方 update 而变化为准（不手写向量时钟
+    比较；delta 字节长不可靠——无新 struct 时 delete-set 仍
+    使 delta 非空，重放会被误判并发）。
+    """
+    local = _load_doc(local_b64, client_id)
+    remote = _load_doc(remote_b64)
+    local_state_before = local.get_state()
+    remote_state_before = remote.get_state()
+    remote.apply_update(base64.b64decode(_encode(local)))
+    local_has_new = remote.get_state() != remote_state_before
+    local.apply_update(base64.b64decode(remote_b64))
+    remote_has_new = local.get_state() != local_state_before
+    payload, deleted = _materialize(local)
+    return _encode(local), payload, deleted, bool(remote_has_new and local_has_new)
 
 
 def merge_bundle(bundle: Dict[str, Any], adapter: Any, *, conflict_logger,
@@ -154,10 +220,28 @@ def merge_bundle(bundle: Dict[str, Any], adapter: Any, *, conflict_logger,
         else:
             report[key] += 1
 
+    def _conflict(kind: str, entity_id: str, reason: str, local_sha: Any,
+                  remote_sha: Any, winner_sha: Any) -> None:
+        conflict = {
+            "kind": kind,
+            "id": entity_id,
+            "reason": reason,
+            "kept": "crdt_winner",
+            "local_sha256": local_sha,
+            "remote_sha256": remote_sha,
+            "winner_sha256": winner_sha,
+            "from_node": bundle.get("node_id") or "",
+        }
+        conflict_logger(conflict)
+        report["conflicts"].append(conflict)
+        _bump(kind, "conflicts")
+
+    # 墓碑账本（tombstone-first）：删除先到也要记账，防旧创建复活；
+    # 账本只是传播/报告面，胜负仍只由 CRDT Doc 决定。
     tombstone_at = getattr(adapter, "tombstone_at", None)
     record_tombstone = getattr(adapter, "record_tombstone", None)
 
-    for entity in _fold_duplicates(list(bundle.get("entities") or [])):
+    for entity in bundle.get("entities") or []:
         kind = str(entity.get("kind") or "")
         entity_id = str(entity.get("id") or "")
         if not kind or not entity_id:
@@ -171,53 +255,86 @@ def merge_bundle(bundle: Dict[str, Any], adapter: Any, *, conflict_logger,
             _bump(kind, outcome)  # outcome ∈ applied/kept/identical
             continue
 
-        remote_key = iso_order_key(entity.get("updated_at"))
+        remote_crdt = entity.get("crdt")
+        if not remote_crdt:
+            # 无 CRDT update 的实体不回退任何旧合并：留痕并保留本地。
+            _conflict(kind, entity_id, "missing_crdt_update",
+                      None, entity.get("sha256"), None)
+            _bump(kind, "kept")
+            continue
+
         local = adapter.get(kind, entity_id)
-        if entity.get("deleted"):
-            existing_tomb = tombstone_at(kind, entity_id) if tombstone_at else None
-            if local is None:
-                if existing_tomb and iso_order_key(existing_tomb) >= remote_key:
-                    _bump(kind, "identical")
-                else:
-                    # 删除先到也记墓碑：旧创建后到不得复活。
-                    if record_tombstone:
-                        record_tombstone(kind, entity_id, str(entity.get("updated_at") or ""))
-                    _bump(kind, "deleted_applied")
-            elif remote_key >= iso_order_key(local.get("updated_at")):
+        local_payload = dict(local.get("payload") or {}) if local else None
+        # 本地 Doc 账本为权威（已吸收的操作都在账本里）；实体自带
+        # crdt 只是传输副本，可能比账本旧，只作账本缺失时兜底——
+        # 否则重放同一 bundle 会误判并发、重复冲突留痕。
+        local_doc = adapter.local_doc(kind, entity_id) or (local or {}).get("crdt")
+        had_local_doc = bool(local_doc)
+        had_tombstone = bool(tombstone_at and tombstone_at(kind, entity_id))
+        if local is None and local_doc:
+            # 已知实体在本地 store 缺席 = 本地已删（删除可能还没经过
+            # collect 消失检测入 Doc）：先写删除标记再合并，否则远端
+            # 并发编辑会把本地删除复活。
+            local_doc, _p, _d = reconcile_doc(
+                local_doc, None, deleted=True, client_id=adapter.client_id())
+        try:
+            merged_b64, merged_payload, merged_deleted, concurrent = merge_docs(
+                local_doc, str(remote_crdt), client_id=adapter.client_id()
+            )
+        except Exception:  # noqa: BLE001 - 损坏的 update 不拖垮整包
+            _conflict(kind, entity_id, "invalid_crdt_update",
+                      (local or {}).get("sha256"), entity.get("sha256"), None)
+            _bump(kind, "kept")
+            continue
+        adapter.save_doc(kind, entity_id, merged_b64)
+
+        remote_payload = {} if entity.get("deleted") else dict(entity.get("payload") or {})
+        winner_sha = entity_sha({} if merged_deleted else merged_payload)
+        diverged = concurrent and (
+            merged_deleted != bool(entity.get("deleted"))
+            or (not merged_deleted and merged_payload != remote_payload)
+            or (local_payload is not None and not merged_deleted
+                and merged_payload != local_payload)
+            or (merged_deleted and local_payload is not None)
+        )
+        if diverged:
+            _conflict(
+                kind, entity_id,
+                "concurrent_delete_edit" if merged_deleted else "concurrent_edit_merged",
+                (local or {}).get("sha256"), entity.get("sha256"), winner_sha,
+            )
+
+        if merged_deleted:
+            if local is not None:
                 adapter.delete(kind, entity_id)
                 if record_tombstone:
                     record_tombstone(kind, entity_id, str(entity.get("updated_at") or ""))
                 _bump(kind, "deleted_applied")
-            else:
+            elif not entity.get("deleted"):
+                # 删除胜过后到的旧创建/并发编辑：保留删除（kept）。
                 _bump(kind, "kept")
+            elif had_local_doc or had_tombstone:
+                _bump(kind, "identical")  # 已知已删，重放幂等
+            else:
+                # 删除先到：记墓碑 + 已保存删除 Doc，旧创建后到不复活。
+                if record_tombstone:
+                    record_tombstone(kind, entity_id, str(entity.get("updated_at") or ""))
+                _bump(kind, "deleted_applied")
             continue
-        tomb = tombstone_at(kind, entity_id) if tombstone_at else None
-        if tomb and iso_order_key(tomb) >= remote_key:
-            _bump(kind, "kept")  # 已删除且不比墓碑新：不复活
+        if local_payload is not None and merged_payload == local_payload:
+            _bump(kind, "identical" if remote_payload == local_payload else "kept")
             continue
-        if local is None:
-            adapter.put(kind, entity)
-            _bump(kind, "applied")
-            continue
-        local_key = iso_order_key(local.get("updated_at"))
-        if remote_key > local_key:
-            adapter.put(kind, entity)
-            _bump(kind, "applied")
-        elif remote_key < local_key:
-            _bump(kind, "kept")
-        elif entity.get("sha256") == local.get("sha256"):
-            _bump(kind, "identical")
-        else:
-            conflict = {
-                "kind": kind,
-                "id": entity_id,
-                "reason": "same_timestamp_different_content",
-                "kept": "local",
-                "local_sha256": local.get("sha256"),
-                "remote_sha256": entity.get("sha256"),
-                "from_node": bundle.get("node_id") or "",
-            }
-            conflict_logger(conflict)
-            report["conflicts"].append(conflict)
-            _bump(kind, "conflicts")
+        # 展示戳取真实时刻最大者（iso_order_key），不按字符串直比；
+        # 戳只作展示/水位，不参与胜负判定。
+        stamp = max(
+            (
+                str(entity.get("updated_at") or ""),
+                str((local or {}).get("updated_at") or ""),
+                str(merged_payload.get("updated_at") or ""),
+            ),
+            key=iso_order_key,
+        )
+        adapter.put(kind, make_entity(kind, entity_id, stamp, merged_payload,
+                                      crdt=merged_b64))
+        _bump(kind, "applied")
     return report

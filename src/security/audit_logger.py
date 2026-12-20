@@ -16,7 +16,7 @@ src.kernels.audit.
 """
 
 from src.common.hash_chain import HASH_ALGORITHMS as _CHAIN_HASH_ALGORITHMS
-from src.security.hwm_counter import load_hwm, save_hwm
+from src.security.hwm_counter import HwmSaveMixin
 from src.security.persistence_health import (
     ALERTING_STATES,
     PersistenceHealth,
@@ -113,7 +113,7 @@ class CryptoAuditEvent:
 from src.common.redaction import redact_secrets  # noqa: E402,F401
 
 
-class CryptoAuditLogger:
+class CryptoAuditLogger(HwmSaveMixin):
     """
     Tamper-evident logger for cryptographic operations.
 
@@ -353,15 +353,6 @@ class CryptoAuditLogger:
     # ------------------------------------------------------------------
     # D19: high-water-mark (HWM) telemetry
     # ------------------------------------------------------------------
-    def _load_hwm(self) -> int:
-        """HWM 计数读取（hwm_counter 唯一权威，fail-open）。"""
-        return load_hwm(self._hwm_path, logger)
-
-    def _save_hwm(self) -> None:
-        """HWM 计数落盘（hwm_counter 唯一权威，单调合并、fail-open）。"""
-        self._entries_ever_written = save_hwm(
-            self._hwm_path, self._entries_ever_written, self._lock, logger
-        )
 
     @property
     def dropped_count(self) -> int:

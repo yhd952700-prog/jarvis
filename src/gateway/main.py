@@ -483,14 +483,14 @@ def _normalize_plugins_config(
 
     非法值记日志并回退默认，绝不静默忽略、绝不崩启动：
     - ``dir``：非空字符串，否则默认 ``"src/plugins"``；
-    - ``auto_start`` / ``marketplace_enabled`` / ``sandbox.enabled``：
+    - ``auto_start`` / ``sandbox.enabled``：
       布尔（字符串按 true/false 词表解析）；
     - ``sandbox.timeout_seconds``：正整数秒，否则默认 30。
     已移除的键（``signature_verification`` / ``memory_limit_mb`` /
     ``cpu_limit``）若仍出现，记一条 warning 说明其已被移除且不生效——
     签名校验没有实现过，内存/CPU 上限无法在进程内强制执行。
     """
-    removed = [key for key in ("signature_verification",) if key in plugins_cfg]
+    removed = [key for key in ("signature_verification", "marketplace_enabled") if key in plugins_cfg]
     removed += [
         key for key in ("memory_limit_mb", "cpu_limit") if key in sandbox_cfg
     ]
@@ -545,9 +545,6 @@ def _normalize_plugins_config(
     return {
         "dir": dir_value,
         "auto_start": _as_bool(plugins_cfg.get("auto_start"), True),
-        "marketplace_enabled": _as_bool(
-            plugins_cfg.get("marketplace_enabled"), False
-        ),
         "sandbox": {
             "enabled": _as_bool(sandbox_cfg.get("enabled"), True),
             "timeout_seconds": _as_timeout(
@@ -582,7 +579,7 @@ def _load_runtime_config_uncached() -> Dict[str, Any]:
 
     # 插件配置切片（R5-10）：此前 plugins.* 只存在于 YAML，没有任何代码
     # 读取；现在归一化后返回，供发现（dir/auto_start）、沙箱（sandbox.*）、
-    # 市场（marketplace_enabled）真正消费。非法值记日志并回退默认。
+    # 沙箱真正消费（手写市场已删，技能分享见 skill_share）。非法值记日志并回退默认。
     plugins_cfg = (
         document.get("plugins") if isinstance(document.get("plugins"), dict) else {}
     )
@@ -661,7 +658,7 @@ def _load_runtime_config_uncached() -> Dict[str, Any]:
         "environment": environment,
         "production": production,
         "http_docs": http_docs,
-        # 插件配置切片（R5-10）：dir / auto_start / marketplace_enabled /
+        # 插件配置切片（R5-10）：dir / auto_start /
         # sandbox{enabled, timeout_seconds}，非法值已归一化并记日志。
         "plugins": plugins,
         # Host 头白名单（防 DNS rebinding）；不含 ``*``。

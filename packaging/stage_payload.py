@@ -17,7 +17,7 @@
         Jarvis.bat             ← 快捷方式目标
         START-HERE.txt         ← 首次使用说明（中文）
         assets/jarvis.ico      ← 安装器/快捷方式图标（由前端图标自动转换）
-        install-manifest.json  ← 16 项必备文件 SHA256（随包安装，装后自检凭它比对）
+        install-manifest.json  ← 17 项必备文件 SHA256（随包安装，装后自检凭它比对）
       manifest.json            ← 本次构建的内容清单（不随安装复制）
 
 设计约束
@@ -144,7 +144,7 @@ SOURCE_DIRS: Tuple[str, ...] = ("src",)
 
 #: 安装器装后自检的必备文件（与 src/desktop/diagnostics.py 的
 #: _INSTALL_REQUIRED_ENTRIES 逐项一致；改动须同步四处，见
-#: tests/test_installer_required_files.py）。打包时对这 16 项逐项算 SHA256
+#: tests/test_installer_required_files.py）。打包时对这 17 项逐项算 SHA256
 #: 写进随包的 install-manifest.json（app 根，随安装复制）。
 _INSTALL_REQUIRED_PATHS: tuple[str, ...] = (
     "src/__init__.py",
@@ -160,8 +160,9 @@ _INSTALL_REQUIRED_PATHS: tuple[str, ...] = (
     "START-HERE.txt",
     # 双引擎随包必备：sidecar 入口 + 钉版 Node 运行时 + LICENSE/
     # 钉版清单/SBOM 登记（第八批 C，装后四处同步，manifest
-    # payload 五项齐全）。
+    # payload 六项齐全）。
     "sidecar/src/server.ts",
+    "go-engine/bin/jarvis-go-engine.exe",
     "runtime-node/node.exe",
     "runtime-node/LICENSE",
     "packaging/dual-engine-manifest.json",
@@ -953,6 +954,7 @@ def copy_sidecar(
     *,
     require_node_runtime: bool = True,
     node_runtime_dir: Path | None = None,
+    go_engine_bin: Path | None = None,
 ) -> Dict[str, Any]:
     """把双引擎 sidecar + 钉版 Node 运行时复制进安装树（入包登记）。
 
@@ -1201,7 +1203,8 @@ def copy_sidecar(
     if app_dir.exists() and not app_dir.is_dir():
         raise SystemExit(
             f"payload 根 {app_dir} 不是目录，拒绝出包。")
-    for rel in ("sidecar", "runtime-node", "packaging", "compliance"):
+    for rel in ("sidecar", "runtime-node", "packaging", "compliance",
+                "go-engine", "go-engine/bin"):
         if (app_dir / rel).is_symlink():
             raise SystemExit(
                 f"payload 目录 {rel} 是符号链接，拒绝出包"
@@ -1256,6 +1259,11 @@ def copy_sidecar(
     stale_sidecar = app_dir / "sidecar"
     if stale_sidecar.exists():
         shutil.rmtree(stale_sidecar)
+    # 清旧 go-engine（第十九批 C，与 runtime-node 对称）：复用树
+    # 旧二进制/多余件不残留冒充本次暂存。
+    stale_go = app_dir / "go-engine"
+    if stale_go.exists():
+        shutil.rmtree(stale_go)
     sidecar_count = _copy_tree(
         SIDECAR_DIR, app_dir / "sidecar",
         extra_ignore=("*.test.ts", "node_modules"),
@@ -1304,8 +1312,57 @@ def copy_sidecar(
         "sidecar_version": manifest["sidecar"]["version"],
         "node_pinned": manifest["node"]["version"],
         "node_runtime": "skipped-windows-only",
+        "go_engine": "skipped-windows-only",
         "formal_package_built": False,
     }
+    # Go engine binary staging (nineteenth C): file.sha256 sole
+    # authority, fail-closed with no Python fallback -- yet no
+    # staging surface carried the Windows binary, so installs
+    # failed closed on every hash. Source is JARVIS_GO_ENGINE_BIN
+    # or go-engine/bin/jarvis-go-engine.exe (CI builds win-amd64
+    # from go-engine/go.mod); the PE32+ win-amd64 form gate is
+    # the single dual_engine_payload implementation. Windows
+    # payload missing/non-PE aborts; probe tree records the skip
+    # and never copies a non-PE stand-in.
+    from dual_engine_payload import go_engine_pe_problems  # noqa: PLC0415
+
+    go_source = (
+        Path(go_engine_bin).expanduser()
+        if go_engine_bin is not None
+        else Path(os.environ.get("JARVIS_GO_ENGINE_BIN")
+                  or REPO_ROOT / "go-engine" / "bin"
+                  / "jarvis-go-engine.exe"))
+    if go_source.is_symlink() or (
+            go_source.is_file()
+            and go_source.stat().st_nlink > 1):
+        raise SystemExit(
+            f"go-engine 暂存二进制 {go_source} 是符号链接/硬链接，"
+            "拒绝出包（暂存面必须是构建实文件）。")
+    if not go_source.is_file():
+        if require_node_runtime:
+            raise SystemExit(
+                f"go-engine 二进制未暂存：{go_source} 不存在"
+                "（CI 按 go-engine/go.mod 编译 win-amd64，或设 "
+                "JARVIS_GO_ENGINE_BIN 指向它），拒绝出无 Go 引擎的包"
+                "（file.sha256 fail-closed 无回落）。")
+    else:
+        go_problems = go_engine_pe_problems(go_source)
+        if go_problems:
+            if require_node_runtime:
+                raise SystemExit(
+                    "go-engine 暂存二进制形态不合格，拒绝出包："
+                    + "; ".join(go_problems))
+            info["go_engine"] = "skipped-non-pe-staging"
+        else:
+            go_target = (app_dir / "go-engine" / "bin"
+                         / "jarvis-go-engine.exe")
+            go_target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(go_source, go_target)
+            if go_target.read_bytes() != go_source.read_bytes():
+                raise SystemExit(
+                    "随包 go-engine/bin/jarvis-go-engine.exe "
+                    "与暂存二进制字节不一致，拒绝出包。")
+            info["go_engine"] = "bundled-pe-verified"
     staging = (
         Path(node_runtime_dir).expanduser()
         if node_runtime_dir is not None
@@ -2309,7 +2366,7 @@ def build(out_dir: Path, version: str, prune: bool = True,
     sbom_bytes = _write_installed_sbom(app_dir)
     license_count = _copy_product_license(app_dir)
     icon_ok = _write_ico(APP_ICON_ICO, app_dir / "assets" / "jarvis.ico")
-    # 随包哈希清单：对 16 项必备文件逐项算 SHA256 写进安装树根（随包安装，
+    # 随包哈希清单：对 17 项必备文件逐项算 SHA256 写进安装树根（随包安装，
     # 装后自检与运行期诊断凭它比对；任一缺失即打包失败，不出坏包）。
     try:
         install_manifest = write_install_manifest(

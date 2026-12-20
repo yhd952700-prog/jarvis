@@ -23,7 +23,7 @@ VersionInfo 后填写，不随包清单自动变化；第 7 节五家上游移�
   Tcl/Tk、Tix、MSVC、expat、zlib、libmpdec、Unicode、bzip2、liblzma、adodbapi、
   iconv、libxml2、libxslt 等）。本节按随包文件/DLL 逐项列示；审计脚本按逻辑
   组件归并计数，两者条目一一对应。
-- 前端 bundle 依赖：3 个（react 19.2.8、react-dom 19.2.8、scheduler 0.27.0，均 MIT）。
+- 前端 bundle 依赖：8 个（react 19.2.8、react-dom 19.2.8、scheduler 0.27.0、workbox-core/expiration/precaching/routing/strategies 7.4.1，均 MIT；Workbox 进入 ui2-workbench/sw.js）。
 - 限制性许可证筛查：{{RESTRICTIVE_STATEMENT}}
 - 许可证文本随包情况：MIT/BSD/Apache 等包的全文在
   runtime/Lib/site-packages/*.dist-info/licenses/ 内；运行时二进制、静态链接
@@ -146,8 +146,13 @@ VersionInfo 后填写，不随包清单自动变化；第 7 节五家上游移�
 | 1 | react | 19.2.8 | MIT（Copyright (c) Meta Platforms, Inc. and affiliates.） | licenses/React-MIT.txt | https://github.com/facebook/react |
 | 2 | react-dom | 19.2.8 | MIT（同上） | licenses/React-MIT.txt | https://github.com/facebook/react |
 | 3 | scheduler | 0.27.0 | MIT（同上，React 传递依赖） | licenses/React-MIT.txt | https://github.com/facebook/react/tree/main/packages/scheduler |
+| 4 | workbox-core | 7.4.1 | MIT（Copyright 2018 Google LLC） | licenses/Workbox-MIT.txt | https://github.com/GoogleChrome/workbox |
+| 5 | workbox-expiration | 7.4.1 | MIT（同上） | licenses/Workbox-MIT.txt | https://github.com/GoogleChrome/workbox |
+| 6 | workbox-precaching | 7.4.1 | MIT（同上） | licenses/Workbox-MIT.txt | https://github.com/GoogleChrome/workbox |
+| 7 | workbox-routing | 7.4.1 | MIT（同上） | licenses/Workbox-MIT.txt | https://github.com/GoogleChrome/workbox |
+| 8 | workbox-strategies | 7.4.1 | MIT（同上） | licenses/Workbox-MIT.txt | https://github.com/GoogleChrome/workbox |
 
-devDependencies（vite、vitest、typescript 等）不进入浏览器产物，不在本清单。
+devDependencies（vite、vitest、typescript 等）不进入浏览器产物，不在本清单；Workbox 虽声明为 devDependencies，其代码进入 ui2-workbench/sw.js 产物，故列入上表。
 console/ 内的图标与 CSS 为自有资源，未检出第三方字体或 @font-face。
 
 ## 5. 特别说明与口径
@@ -198,6 +203,7 @@ console/ 内的图标与 CSS 为自有资源，未检出第三方字体或 @font
 - licenses/Tcl-Tk-license.terms     Tcl/Tk License
 - licenses/Microsoft-VC-Runtime.txt MSVC 可再发行组件声明
 - licenses/React-MIT.txt            React / ReactDOM / Scheduler MIT
+- licenses/Workbox-MIT.txt          Workbox MIT（Copyright 2018 Google LLC）
 - licenses/pywin32-BSD-3-Clause.txt pywin32 随包 BSD-3-Clause 文本
 - licenses/expat-MIT.txt            libexpat（pyexpat.pyd）MIT
 - licenses/zlib-License.txt         zlib（CPython 与 lxml 内置）Zlib
@@ -402,6 +408,10 @@ JARVIS 双引擎随安装包分发 Node sidecar（无状态执行运行时，Pyt
 - jarvis-node-sidecar 1.0.0 — JARVIS 自有组件，零 npm 第三方依赖；
   随包路径 sidecar/（入口 sidecar/src/server.ts），归属声明见
   sidecar/NOTICE.md。
+- jarvis-go-engine 1.0.0 — JARVIS 自有 Go 引擎（go-engine/，
+  仅 Go 标准库，BSD-3-Clause 静态链入）；随包路径
+  go-engine/bin/jarvis-go-engine.exe（CI 按 go-engine/go.mod
+  编译 win-amd64，stage PE 形态门 + Windows engine.hello 冒烟）。
 - Rakazo dual-engine computer recovery — Apache License 2.0，commit
   1cf4ae3349e602973d8212eb30edb941a26698b3，适配于
   sidecar/src/computer-recovery.ts（上游
@@ -541,6 +551,37 @@ JARVIS 双引擎随安装包分发 Node sidecar（无状态执行运行时，Pyt
   用户内容不进；global_legacy 桶），Python 判定已删、核心不可用
   fail-closed 扫描抛错不伪造 allowed。许可证文本：
   src/integrations/paperclip/LICENSE.txt。
+- Paperclip dual-engine version change — MIT License，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，判定形态移植于
+  sidecar/src/version-change.ts（上游
+  packages/shared/src/validators/*，目录级 packages/shared
+  package.json license=MIT、根 LICENSE MIT，无上游根 NOTICE，
+  无 enterprise/ee 路径）；版本变更判定（首次抓取非变更/抓取
+  失败不制造变更/发布失败只比 commit/旧快照 tag 兼容/理由
+  文案）自 Python intel/changes.py 移入本核
+  （Python 适配 src/dual_engine/version_change.py，GitHub
+  抓取/快照变更落盘/报告组装留 Python，版本/tag/commit 公开
+  元数据进 IPC、用户内容不进；global_legacy 桶），Python 判定
+  已删、核心不可用 fail-closed 扫描抛错不伪造变更结论。
+  许可证文本：src/integrations/paperclip/LICENSE.txt。
+- Agno dual-engine review debate — Apache License 2.0，commit
+  913d32f069ad1f7762e12e010662a1cb4a6b2aa8，判定形态移植于
+  sidecar/src/review-debate.ts（上游
+  libs/agno/agno/eval/agent_as_judge.py 判官投票 schema/聚合 +
+  libs/agno/agno/scorer/_fence.py fence_untrusted，无
+  enterprise/ee 路径）；辩论共识协议按 MassGen 公开投票协议
+  （仅协议、无代码移植），critique 契约见下一条 CrewAI 登记。
+  Python task_ledger 为单一真相（reviewing 门 +
+  review_verdict 事件），ids/scores 进 IPC、交付内容不进；
+  核心不可用 fail-closed 503、任务停 reviewing 不伪造通过。
+  许可证文本：sidecar/NOTICE.md。
+- CrewAI dual-engine review debate — MIT License，commit
+  bb07bbc1418718aea632550b16b7ec3194f1f46e，判定形态移植于
+  sidecar/src/review-debate.ts（上游
+  lib/crewai/src/crewai/tasks/llm_guardrail.py +
+  lib/crewai/src/crewai/utilities/guardrail.py critique 契约，
+  无 enterprise/ee 路径）；判官 schema/聚合见上一条 Agno
+  登记。许可证文本：sidecar/NOTICE.md。
 - Paperclip dual-engine governance form — MIT License，commit
   76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，审计事件形态适配于
   src/dual_engine/gate.py（DB store 未移植，避免第二真相）。

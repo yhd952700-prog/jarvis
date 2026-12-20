@@ -1,7 +1,7 @@
 """U5 多端同步：双数据目录真演练。
 
 A 建数据 → 打包 → B 合并验在位 → B 改 → 反向打包 → A 验；
-同刻冲突留痕不覆盖；墓碑删除传播；聊天 append-only 逐条合并；
+同刻冲突 CRDT 收敛并留痕；墓碑删除传播；聊天 append-only 逐条合并；
 知识文档（假服务，同接口）同步；配对令牌只存哈希；篡改包被拒；
 同步默认关拒绝运行。
 """
@@ -157,11 +157,12 @@ def test_b_edit_flows_back_to_a(sides):
     assert "再帮我查一下库存" in contents and len(contents) == 3
 
 
-def test_same_timestamp_conflict_kept_and_logged(sides):
+def test_same_timestamp_conflict_converges_and_logged(sides):
     a, b = sides
     _seed_side_a(a)
     b.apply(a.bundle())
-    # 两边同一时刻各改各的：同 updated_at、不同内容 → 冲突，保留本地并留痕。
+    # 两边同一时刻各改各的（同字段）：旧 LWW 各保本地永不收敛；
+    # CRDT 确定性收敛——双向合并后两边名字一致，且冲突留痕。
     b.workbench.upsert_bot_for_sync(OWNER, {
         "id": "bot-1", "name": "B 的改法", "job": "销售助理", "group_id": "group-1",
         "created_at": "2026-01-01T09:00:00+00:00", "updated_at": "2026-01-03T09:00:00+00:00",
@@ -171,8 +172,10 @@ def test_same_timestamp_conflict_kept_and_logged(sides):
         "created_at": "2026-01-01T09:00:00+00:00", "updated_at": "2026-01-03T09:00:00+00:00",
     })
     report = a.apply(b.bundle())
-    assert a.workbench.get_bot([OWNER], "bot-1")["name"] == "A 的改法"
     assert any(c["id"] == "bot-1" for c in report["conflicts"])
+    b.apply(a.bundle())
+    assert (a.workbench.get_bot([OWNER], "bot-1")["name"]
+            == b.workbench.get_bot([OWNER], "bot-1")["name"])
     with data_dir(a.root):
         conflicts = sync_state.read_conflicts()
     assert any(c.get("id") == "bot-1" for c in conflicts)
@@ -183,6 +186,7 @@ def test_tombstone_delete_propagates(sides):
     _seed_side_a(a)
     b.apply(a.bundle())
     assert b.workbench.get_bot([OWNER], "bot-1") is not None
+    a.workbench.delete_bot([OWNER], "bot-1")
     with data_dir(a.root):
         sync_state.record_tombstone("workbench_bots", "bot-1", "2026-01-05T09:00:00+00:00")
     report = b.apply(a.bundle())

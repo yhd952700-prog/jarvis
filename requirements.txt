@@ -549,6 +549,10 @@ pycasbin==2.8.0
     # via
     #   -c requirements.txt
     #   jarvis-ai-os (pyproject.toml)
+pycrdt==0.14.13
+    # via
+    #   -c requirements.txt
+    #   jarvis-ai-os (pyproject.toml)
 pycparser==3.12 ; implementation_name != 'PyPy' and (platform_python_implementation != 'PyPy' or sys_platform == 'win32')
     # via
     #   -c requirements.txt

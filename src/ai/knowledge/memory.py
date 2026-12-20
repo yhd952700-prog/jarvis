@@ -28,6 +28,7 @@ from src.common.global_legacy import (
 from .service import (
     Viewer,
     _MAX_TITLE,
+    _clean_identifier,
     _clean_title,
     _normalize_expiry,
     _now,
@@ -43,10 +44,8 @@ _MAX_IDENTIFIER = 200
 
 
 def _clean_optional(value: Any, field: str, limit: int = _MAX_IDENTIFIER) -> str:
-    text = str(value or "").strip()
-    if len(text) > limit:
-        raise invalid(f"{field} 过长（上限 {limit} 字符）")
-    return text
+    # 判定唯一权威 service._clean_identifier（backend-five16），此处只给默认上限。
+    return _clean_identifier(value, field, limit)
 
 
 def _normalize_scope(value: Any, default: str = "personal") -> str:

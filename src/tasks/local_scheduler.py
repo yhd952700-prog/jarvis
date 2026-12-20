@@ -103,6 +103,7 @@ from typing import Any, Awaitable, Callable, Dict, List, Optional, Union
 
 from src._time import utc_now
 from src.common.sqlite_no_mmap import apply_no_mmap
+from src.common.sqlite_store import SqliteCloseMixin
 
 logger = logging.getLogger(__name__)
 
@@ -439,7 +440,7 @@ def _warn_sync_enqueue_on_loop() -> None:
     )
 
 
-class LocalScheduler:
+class LocalScheduler(SqliteCloseMixin):
     """SQLite-backed, single-machine scheduler with retry and dead letters."""
 
     def __init__(
@@ -2140,6 +2141,3 @@ class LocalScheduler:
             "shedding": 1 if self._shedding else 0,
         }
 
-    def close(self) -> None:
-        with self._lock:
-            self._conn.close()

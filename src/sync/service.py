@@ -10,6 +10,7 @@
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import urllib.request
 from typing import Any, Dict, Optional
@@ -37,6 +38,8 @@ def sync_status(owner: str) -> Dict[str, Any]:
             for p in state.get("peers") or []
         ],
         "pairing_tokens_issued": len(state.get("pairing_token_hashes") or []),
+        "merge_engine": "pycrdt (Yrs CRDT)",
+        "tracked_entities": len(state.get("crdt_docs") or {}),
         "recent_conflicts": sync_state.read_conflicts(10),
     }
 
@@ -57,15 +60,24 @@ def build_local_bundle(owner: str, since: str = "", *, adapter: Optional[SyncAda
         # 否则拉取方 verify_bundle 必拒整包（单类降级变全包失败）。
         bundle["collect_errors"] = errors
         bundle["bundle_sha256"] = bundle_sha(bundle)
+    adapter.flush_docs()
     return bundle
 
 
 def apply_remote_bundle(bundle: Dict[str, Any], owner: str, *, adapter: Optional[SyncAdapter] = None) -> Dict[str, Any]:
+    # 隔离：bundle 归属必须与本地同步归属一致。配对是同一用户两台
+    # 设备之间的事；归属不符的包（串账号/串 Space 数据）整包拒绝，
+    # 绝不合并进本地 owner 的 store。
+    if str(bundle.get("owner") or "") != str(owner or ""):
+        raise ValueError("同步包归属与本机同步账号不一致，已拒绝合并")
     adapter = adapter or SyncAdapter(owner)
-    return merge_bundle(
-        bundle, adapter, conflict_logger=sync_state.log_conflict,
-        expected_owner=owner,
-    )
+    try:
+        return merge_bundle(
+            bundle, adapter, conflict_logger=sync_state.log_conflict,
+            expected_owner=owner,
+        )
+    finally:
+        adapter.flush_docs()
 
 
 def _http_json(method: str, url: str, token: str, payload: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
@@ -113,7 +125,12 @@ def sync_with_peer(peer_name: str, owner: str, *, adapter: Optional[SyncAdapter]
     current_shas: Dict[str, str] = {}
     for entity in local_bundle.get("entities") or []:
         key = f"{entity.get('kind')}:{entity.get('id')}"
-        sha = "deleted" if entity.get("deleted") else str(entity.get("sha256") or "")
+        # delta 口径含 CRDT Doc 哈希：payload 没变但 Doc 吸收了对端
+        # 操作时也要推，否则对端因果账本缺口（后续并发判定失真）。
+        crdt_hash = hashlib.sha256(
+            str(entity.get("crdt") or "").encode("ascii")).hexdigest()[:16]
+        sha = ("deleted" if entity.get("deleted")
+               else str(entity.get("sha256") or "")) + ":" + crdt_hash
         current_shas[key] = sha
         if sent_shas.get(key) != sha:
             changed.append(entity)

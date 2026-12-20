@@ -60,7 +60,7 @@
     {
       "license": "Proprietary",
       "name": "jarvis-node-sidecar",
-      "note": "JARVIS 自有 sidecar，零 npm 第三方依赖（sidecar/package.json 无 dependencies）；随包路径 sidecar/，入口 sidecar/src/server.ts。32 方法契约含 knowledge.abstention、runtime.agent、review.debate 与 license.assessment（sidecar/src/runtime/runtime-contract.ts 零依赖契约面，agent.step 未接线 fail-closed；OpenClaw agent-core vendor 未触发、未入包、未登记组件，触发条件见 dual_engine_registry.RUNTIME_CONTRACT）。",
+      "note": "JARVIS 自有 sidecar，零 npm 第三方依赖（sidecar/package.json 无 dependencies）；随包路径 sidecar/，入口 sidecar/src/server.ts。33 方法契约含 knowledge.abstention、runtime.agent、review.debate、license.assessment 与 version.change（sidecar/src/runtime/runtime-contract.ts 零依赖契约面，agent.step 未接线 fail-closed；OpenClaw agent-core vendor 未触发、未入包、未登记组件，触发条件见 dual_engine_registry.RUNTIME_CONTRACT）。",
       "sbom_action": "append",
       "sbom_component_name": "jarvis-node-sidecar",
       "type": "first_party",
@@ -400,26 +400,61 @@
     },
     {
       "delete_old": "src/ai/blackboard.py in-memory blackboard deleted (zero production callers; review opinions must not land in a second ledger) with its test file; Python task_ledger is the single review truth (reviewing gate + review_verdict events), sidecar unavailable fails closed 503, task stays reviewing, never a fabricated pass",
-      "license": "Apache-2.0 AND MIT",
-      "license_file": "sidecar/NOTICE.md",
-      "name": "agno-crewai-review-debate",
-      "notice_note": "Judge schema/aggregation after Agno libs/agno/agno/eval/agent_as_judge.py (Apache-2.0) + fence_untrusted from scorer/_fence.py; critique contract after CrewAI tasks/llm_guardrail.py + utilities/guardrail.py (MIT); debate consensus protocol after MassGen public protocol only, no code. No enterprise/ee/AGPL/BSL/SSPL; neither Runtime ported.",
+      "license": "Apache-2.0",
+      "name": "agno-review-debate",
+      "notice_note": "Judge schema/aggregation after Agno libs/agno/agno/eval/agent_as_judge.py (Apache-2.0) + fence_untrusted from scorer/_fence.py; debate consensus protocol after MassGen public protocol only, no code. Critique contract is the separate crewai-review-debate component. No enterprise/ee/AGPL/BSL/SSPL; Agno Runtime not ported. Licence text in sidecar/NOTICE.md.",
       "paths": [
         "libs/agno/agno/eval/agent_as_judge.py",
-        "libs/agno/agno/scorer/_fence.py",
+        "libs/agno/agno/scorer/_fence.py"
+      ],
+      "ported_into": "sidecar/src/review-debate.ts (IPC review.debate; Python adapter src/dual_engine/review_debate.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "agno/dual-engine-review-debate",
+      "type": "upstream_core_port",
+      "version": "913d32f069ad1f7762e12e010662a1cb4a6b2aa8"
+    },
+    {
+      "license": "MIT",
+      "name": "crewai-review-debate",
+      "notice_note": "Critique contract after CrewAI lib/crewai/src/crewai/tasks/llm_guardrail.py + lib/crewai/src/crewai/utilities/guardrail.py (MIT); judge schema/aggregation is the separate agno-review-debate component, debate consensus protocol after MassGen public protocol only, no code. No enterprise/ee/AGPL/BSL/SSPL; CrewAI Runtime not ported. Licence text in sidecar/NOTICE.md.",
+      "paths": [
         "lib/crewai/src/crewai/tasks/llm_guardrail.py",
         "lib/crewai/src/crewai/utilities/guardrail.py"
       ],
       "ported_into": "sidecar/src/review-debate.ts (IPC review.debate; Python adapter src/dual_engine/review_debate.py)",
       "sbom_action": "append",
-      "sbom_component_name": "agno-crewai/dual-engine-review-debate",
+      "sbom_component_name": "crewai/dual-engine-review-debate",
       "type": "upstream_core_port",
-      "version": "agno 913d32f069ad1f7762e12e010662a1cb4a6b2aa8; crewai bb07bbc1418718aea632550b16b7ec3194f1f46e"
+      "version": "bb07bbc1418718aea632550b16b7ec3194f1f46e"
+    },
+    {
+      "delete_old": "src/intel/changes.py Python judgement deleted (first capture is not a change, failed fetch never creates or poisons a change, release failure compares commits only, legacy snapshot tag compat, exact reason texts); module is now adapter over src/dual_engine/version_change.py (GitHub fetching, snapshot/change persistence and report assembly stay Python single truth; version/tag/commit are public repository metadata crossing IPC, never user content), sidecar unavailable fails closed (scan raises), never a fabricated change verdict",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-version-change",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares MIT, covered by repository root LICENSE (MIT); no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form after packages/shared/src/validators/*; JARVIS version-change rules moved verbatim (7488-case differential parity vs deleted Python, 0 mismatches; 144 integer-valued-float JSON-ambiguity cases registered in the core header).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/version-change.ts (IPC version.change; Python adapter src/dual_engine/version_change.py + src/intel/changes.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-version-change",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "license": "Proprietary",
+      "name": "jarvis-go-engine",
+      "note": "JARVIS 自有 Go 引擎（go-engine/，仅 Go 标准库 BSD-3 静态链入），file.sha256 唯一权威、无状态判定侧车；随包路径 go-engine/bin/jarvis-go-engine.exe，CI 按 go-engine/go.mod 编译 win-amd64，stage PE 形态门 + 组装精确集 + Windows engine.hello 冒烟。",
+      "sbom_action": "append",
+      "sbom_component_name": "jarvis-go-engine",
+      "type": "first_party",
+      "version": "1.0.0"
     }
   ],
   "date": "2026-12-19",
   "formal_package_built": false,
-  "note": "双引擎组件已并入总 SBOM（scripts/generate_sbom.py dual_engine_components 从本文件派生，union 去重：cpython 已由 native 登记不重复，五家 dual-engine 移植件与 src/integrations 逐模块登记为不同组件名不重复）与 NOTICES 第 8 节；sidecar + 钉版 Node 运行时已入安装包清单（stage_payload copy_sidecar、install 必备清单含 manifest payload 五项（sidecar/src/server.ts + runtime-node/node.exe + runtime-node/LICENSE + packaging/dual-engine-manifest.json + compliance/DUAL-ENGINE-SBOM.json））。bundled 指清单/组装机制入包登记，本片未打正式安装包、未发布。 收敛并集（2026-12-19）：backend-five4 与 dual-engine 分片E 两套收敛语义合并为唯一顶层 sidecar/ + src/dual_engine/ supervisor，computer.lease/approval.validate/system.* 与 computer.lifecycle/approval.face 同进程共存，判定各一份。",
+  "note": "双引擎组件已并入总 SBOM（scripts/generate_sbom.py dual_engine_components 从本文件派生，union 去重：cpython 已由 native 登记不重复，五家 dual-engine 移植件与 src/integrations 逐模块登记为不同组件名不重复）与 NOTICES 第 8 节；sidecar + 钉版 Node 运行时已入安装包清单（stage_payload copy_sidecar、install 必备清单含 manifest payload 六项（sidecar/src/server.ts + go-engine/bin/jarvis-go-engine.exe + runtime-node/node.exe + runtime-node/LICENSE + packaging/dual-engine-manifest.json + compliance/DUAL-ENGINE-SBOM.json））。bundled 指清单/组装机制入包登记，本片未打正式安装包、未发布。 收敛并集（2026-12-19）：backend-five4 与 dual-engine 分片E 两套收敛语义合并为唯一顶层 sidecar/ + src/dual_engine/ supervisor，computer.lease/approval.validate/system.* 与 computer.lifecycle/approval.face 同进程共存，判定各一份。",
   "notices": "packaging/third-party-notices.template.txt section 8 (generated THIRD-PARTY-NOTICES.txt); sidecar/NOTICE.md",
   "registration": "dual-engine",
   "root_sbom": "docs/compliance/sbom-cyclonedx.json",

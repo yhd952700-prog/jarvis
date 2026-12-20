@@ -1866,3 +1866,53 @@ English（待 i18n 立项）、Teach 录制钩子（待真机）。
 bundle 350,866B、sync 双入口 md5 相等；pytest 与双端实拍见
 JOURNAL-fe22-buttons。未动固定名/staging/releases/latest，
 未正式发布，enterprise/ee 未碰。待串行合并。
+
+## 第二十三批片A fe23/buttons（基线 91d5e32a）
+
+防合并丢失全量核对：基线 adapter 395 键唯一无重复（fe22 的
+391 + 合并后新增 disposeApprovalCard/endChatSession/
+opsEvolution/opsLearningStats 4 键全宿主真调用），宿主真调用
+369（调用 364 + 属性 5）、零调用 26 与 fe22 登记逐项全同，
+无新丢失；fe22 两真接探针 evaluatePermission/
+checkMemberEmail 各 1 在位。
+真缺口 2 项真接（不新增一级入口、零新 CSS、adapter 单通道）：
+1. usageByTask：用量岛只渲 summary by_task 前 10，
+   /v1/usage/by-task 全量（limit50、total/has_more、天数+
+   当前 Space 成员门）无面；接既有 p35e 设置面「按任务用量」
+   行（用量只在设置），未定价费用行标未知不按 0 元。
+   后端跨账号/不存在 Space 中性 404、无令牌拒绝。
+2. testConnection：宿主 testProvider 经 testProviderConn
+   包装丢 space_id（供应商按当前 Space 列表，Space 隔离
+   供应商被测错域）且读 r.is_mock 与 adapter 返回 isMock
+   不符；改宿主直调 testConnection(id, curSpaceId())、
+   isMock 对版，死包装函数+键整删不留重叠。
+零调用 26→24，键 395→394。余 24 登记：重复/内部通道
+observeBot/takeoverBot/releaseBot（opsObserve/opsTakeover/
+opsRelease 已接）、desktopSessionControl/startDesktopSession/
+desktopScreenUrl/browserScreenUrl（desktopAct/desktopOpen/
+desktopScreen/browserScreen 已接）、skillLibraryCatalog
+（=skillLibrary 同端点）、skillBindings（listSkillBindings
+已接、技能岛 usedBy 已渲）、backupList（=opsBackupList）、
+createSupportTicket（submitFeedback 同端点同体）、searchBots/
+searchSessions（globalSearch/searchChatSessions 已接）、
+defaultAvatarId（mapBot 内部回退）、listSubscriptionPresets
+（loadModelHub presets 已加载）、connectAvatarSSE/
+avatarSnapshot（avatarStream 快照对齐）、pushUnsubscribe
+（=unregisterPushSubscription）；危险重复
+replaceHostAllowlist；内部助手/属性 standalone/apiBase/
+jarvisBotId/enc/needId。登记不造假：深色（待 Hughes 批准）、
+English（待 i18n 立项）、Teach 录制钩子（待真机）。
+
+| 计数 | 基线 91d5e32a | 本批 | 说明 |
+|---|---|---|---|
+| 作者源 | 941,405B | 942,121B | 两真接宿主 + 岛行 - 死包装 |
+| innerHTML/data-act（作者源） | 0/0 | 0/0 | 未增 |
+| addEventListener（作者源） | 1 | 1 | on 本体 |
+| !important（作者源） | 0 | 0 | 未增，零新 CSS |
+| 双入口 md5 | 38bd953e | 3c785caf | ui2-clean 与 ui2-workbench 相等 |
+
+验证：typecheck 干净、canonical build:islands 53 modules
+bundle 354,456B、sync 双入口 md5 相等；pytest 见
+JOURNAL-frontend-five-fusion fe23 片A条。未动固定名/
+staging/releases/latest，未正式发布，enterprise/ee 未碰。
+待串行合并。

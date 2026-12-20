@@ -26,10 +26,10 @@ from __future__ import annotations
 import hashlib
 import json
 import os
-from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Sequence
 
+from src._time import utc_now_iso_aware as _utc_now_iso
 from src.kernels.execution._journal import (
     CheckpointCorruptError,
     CheckpointMissingError,
@@ -86,9 +86,6 @@ def _fsync_dir(path: Path) -> None:
     finally:
         os.close(fd)
 
-
-def _utc_now_iso() -> str:
-    return datetime.now(timezone.utc).isoformat()
 
 
 class CheckpointedBatch:

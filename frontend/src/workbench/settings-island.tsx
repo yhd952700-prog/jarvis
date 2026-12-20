@@ -604,6 +604,13 @@ function P35OpsFold({ group, snap, bridge }: {
               {inp("memberDomains", "允许域名逗号分隔可空", 160)}
               {btn("检查邮箱", "do", "member-email-check")}
             </>)}
+          {row("按任务用量",
+            "当前空间任务用量全量（前50，未定价费用标未知）",
+            <>
+              {inp("usageDays", "天数可空如30", 110)}
+              {btn("看任务用量", "do", "usage-by-task")}
+            </>)}
+          {rows("usageTasks", () => null)}
           {row("治理", "全局暂停/恢复；紧急停止双确认，解除需确认", <>
             {btn("查看状态", "load", "governance")}
             {btn("全局暂停", "do", "gov-pause")}

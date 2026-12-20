@@ -30,18 +30,15 @@ from typing import Any
 
 from jsonpointer import EndOfList, JsonPointerException, escape, resolve_pointer
 
+from .singleton import SingletonMixin
+
 __all__ = ["MISSING", "resolve_dot_path"]
 
 
-class _Missing:
+class _Missing(SingletonMixin):
     """缺失哨兵：与 present ``None`` 严格区分。"""
 
     _instance = None
-
-    def __new__(cls):
-        if cls._instance is None:
-            cls._instance = super().__new__(cls)
-        return cls._instance
 
     def __repr__(self) -> str:  # pragma: no cover - 调试呈现
         return "MISSING"

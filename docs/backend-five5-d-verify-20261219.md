@@ -956,3 +956,76 @@ PC 代码剩余项。
 cyclonedx_py 缺件本片未复核（verify-only 不依赖该件且
 双树实跑通过，不冒充全链可用）。未动主树/固定名/staging/
 releases/latest，未正式发布，enterprise/ee/云未触。
+
+## 16. 第十六批分片 C PC B2 串行 + 核销（2026-12-19，backend-five16/verify-20261219 @d535267a）
+
+口径不变：Hughes 全部批准、自己解决；唯一总纲、不要补丁重叠、
+双引擎、Space 后加。基线 integration `d535267a`（十五批合并
+HEAD，实盘 integration 已再推进，本片按派单基线隔离 sparse
+worktree `YHD-backend-five16-verify` 串行执行，主树未碰）。
+PC B2 前置已满足（§15.3：approval 等价件已入、B1 回填已在
+六批落地），本片实查可做并已做，不再登记阻塞。
+
+### 16.1 B2 裁定与落地（二选一写死：透传 resource）
+
+- 裁定：`evaluate(create_request=True)` 建单**透传
+  `resource`**，不保持通用单语义。理由：evaluate 已收到
+  resource，静默丢弃把资源绑单降格为通用单——批准可被
+  通用消费（`resource IS NULL` 分支）偷走，且与实际资源
+  脱钩；透传是唯一不丢绑定的单权威口径。
+- 落地：`src/permission_center/service.py` evaluate 建单
+  调用加 `resource=resource` 一参（+裁定注释）。space 不在
+  evaluate 解析，由 `create_approval_request` 的 B1 单点
+  回填（`resolve_bot_space` 唯一绑定真相）决定；消费/认领
+  既有 resource+space 全等匹配、B3/B5/B6 不变，不新造
+  账本/判定/API。§6 清单 B1-B6 至此全闭（B4 审计 space
+  字段六批已在）。
+- 负测先行（N5）：新测
+  `tests/test_backend_five16_pc_b2.py` 3 测先红 2
+  （`req["resource"] is None` 证丢弃）后绿 3——绑 Space
+  bot 建单 resource 透传 + space=B1 回填、通用/错资源/
+  错 Space 消费零命中零副作用、resource+space 全等消费
+  一次；无 resource 仍通用单（space 回填不变、通用消费
+  成立）；未绑 bot resource 透传、space 保持 `""` legacy
+  标记不伪造归属。
+- 回归（P1/P2 口径）：新测 + `test_b06_pc_center_aggregation`
+  + `test_permission_center` + `test_b06_apr_space_isolation`
+  35 passed；`tests/gateway/test_approval_delete_invalidate`
+  17 passed。全量套件未跑。
+
+### 16.2 taskiq / casbin_shadow 功能面归零复数（口径 A，基线 d535267a）
+
+| 词 | 基线 d535267a | §15.2 现 integration（a2a5671f/72f70293） |
+|---|---|---|
+| taskiq | 18 文件 / 28 行 | 16 / 26 |
+| casbin（全词） | 17→18 文件 / 104 行 | 17 / 103 |
+| casbin_shadow | 3 / 4 | 3 / 4 |
+| JARVIS_CASBIN | 1 / 2 | 1 / 2 |
+| pc_pending | 4 / 11 | 4 / 11 |
+
+- taskiq +2 文件 / +2 行、casbin +1/+1 均为注释/登记串增行
+  （`config/docker.env` LocalScheduler 注释、十五批 deadcode
+  测试注释等），逐行核 28 行全为「已删」注释、负测断言
+  （无 import / 旧 env 无作用）与登记串；import/注册/依赖/
+  开关功能面为 0（src+pyproject+requirements+uv.lock+
+  oss-registry 命中全为注释/登记串）。
+- casbin_shadow 3/4、JARVIS_CASBIN 1/2 与 §15.2 逐数不变，
+  功能面 0；casbin 全词为 pycasbin 引擎保留面。oss-registry
+  taskiq 零命中，仅余 pycasbin :380 引擎条目。pc_pending
+  4/11 不回退，PC 聚合完整。
+
+### 16.3 SBOM verify
+
+本树实跑 `python scripts/generate_sbom.py --verify-only`
+rc=0：250 组件 = requirements.txt 钉 177 + native 7 +
+五家移植 44 + 双引擎 22 精确匹配（§15.3 现 integration
+248，+2 为其后移植/双引擎增件）。SBOM 核销完成。
+
+### 16.4 剩余
+
+PC B2 闭环后，本登记表串行项全清：taskiq 删除、Casbin
+shadow 退役、oss 清单、SBOM、PC 回填 B1-B6 + N1-N6
+（N1-N4/N6 六批回填负测、N5 本片）均已核销。剩余为
+Space 后加最终负测全量（他片）与旧四线原分支归档不合
+（§15.4，防双改）。未动固定名/staging/releases/latest，
+未正式发布，enterprise/ee/云未触。

@@ -17,7 +17,8 @@ from __future__ import annotations
 import sqlite3
 import threading
 from contextlib import contextmanager
-from typing import Iterator, Optional
+from pathlib import Path
+from typing import Iterator, Optional, Union
 
 __all__ = ["SqliteCloseMixin", "SqlitePathConnectMixin", "SqliteTxMixin"]
 
@@ -62,7 +63,7 @@ class SqliteTxMixin(SqliteCloseMixin):
 class SqlitePathConnectMixin:
     """持 ``path`` 的短连接 store：每次新建 Row 工厂连接。"""
 
-    path: str
+    path: Union[str, Path]
 
     def _connect(self) -> sqlite3.Connection:
         conn = sqlite3.connect(self.path, timeout=5.0)

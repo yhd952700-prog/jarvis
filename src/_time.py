@@ -113,6 +113,18 @@ def utc_now_iso_aware_seconds() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
+def local_now_iso_ms() -> str:
+    """Local naive ISO with millisecond precision, no tz suffix.
+
+    Sole authority (backend-five16) for the preview_server /
+    tools_local ``_now_iso`` copies. Local-time format differs from
+    every UTC variant above; do not mix.
+    """
+    return time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime()) + (
+        f".{int(time.time() * 1000) % 1000:03d}"
+    )
+
+
 def utc_now_iso_z_seconds() -> str:
     """Aware UTC ISO 秒精度 Z 后缀唯一出口（backend-five15）。
 

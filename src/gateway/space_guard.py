@@ -134,6 +134,28 @@ def entity_space_member_ok(principal: str, space_id,
         return False
 
 
+def agent_space_member_ok(principal: str, agent_id,
+                          *, is_root: bool = False) -> bool:
+    """员工绑定 Space 的成员门（单权威，roster 等集合面共用）。
+
+    员工 Space 由服务端 binding 推导（不靠客户端自报）；未绑员工
+    （global_legacy/本体）沿既有账号口径放行，绑了 Space 的非
+    root 调用者须本人是成员——owner/子树命中不绕门。判定故障
+    fail-closed。"""
+    cleaned = str(agent_id or "").strip()
+    if not cleaned or is_root:
+        return True
+    try:
+        from ..company_space import get_company_space_store
+        binding = get_company_space_store().bot_binding(cleaned)
+    except Exception:  # noqa: BLE001 - fail-closed
+        return False
+    if not binding:
+        return True
+    return entity_space_member_ok(
+        principal, binding.get("space_id"), is_root=is_root)
+
+
 def viewer_visible_space_ids(viewer):
     """列表/计数面的允许 Space 清单（单权威，tasks/workflow 共用）。
 

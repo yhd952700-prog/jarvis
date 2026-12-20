@@ -103,6 +103,18 @@ def _can_act(context: AccountContext, space: Dict[str, Any]) -> bool:
     )
 
 
+def require_visible_space_actor(
+    context: AccountContext, space_id: str
+) -> Dict[str, Any]:
+    """跨面共用的 Space 门：可见（否则中性 404）且能行动（viewer 只读）。
+
+    技能分享等其他面一律走这里，不复刻可见性/成员判定。
+    """
+    space = _visible_space(context, space_id)
+    _require_act(context, space)
+    return space
+
+
 def _require_act(context: AccountContext, space: Dict[str, Any]) -> None:
     if not _can_act(context, space):
         raise HTTPException(

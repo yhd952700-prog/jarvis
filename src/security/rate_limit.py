@@ -16,6 +16,8 @@ from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any, Callable, Optional
 
+from src.common.listeners import ListenerRegistryMixin
+
 
 # ---------------------------------------------------------------------------
 # Enums
@@ -664,7 +666,7 @@ class TieredRateLimits:
 # ---------------------------------------------------------------------------
 
 
-class RateLimitManager:
+class RateLimitManager(ListenerRegistryMixin):
     """Main rate limit manager coordinating strategies and backends.
 
     Provides a unified interface for rate limiting with support for
@@ -829,13 +831,6 @@ class RateLimitManager:
         """
         self._listeners.append(callback)
 
-    def remove_listener(self, callback: Callable[[RateLimitResult], None]) -> bool:
-        """Remove a listener. Returns True if found and removed."""
-        try:
-            self._listeners.remove(callback)
-            return True
-        except ValueError:
-            return False
 
     def _notify_listeners(self, result: RateLimitResult) -> None:
         """Notify all registered listeners."""

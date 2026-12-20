@@ -55,7 +55,10 @@ def test_esc_closes_modal_and_drawers():
     assert 'getElementById("phComp")' in seg
     assert 'getElementById("compPanel")' in seg
     assert "comp-expanded" in seg
-    assert "closeDrawer()" in seg
+    # 核销（fe23）：closeDrawer 已由菜单 island 化等强替代——Esc 同收
+    # 桌面菜单与手机抽屉，旧函数名不再是行为锚点。
+    assert "toggleMenu(false)" in seg
+    assert "toggleMobileMenu(false)" in seg
 
 
 def test_toast_avoids_modal_buttons():
@@ -65,20 +68,27 @@ def test_toast_avoids_modal_buttons():
     # F-03 去重后 toast 级联终态：bottom:92px 抬离弹窗按钮区 +
     # pointer-events 穿透（旧 top:18px/bottom:auto 落败声明已删）
     assert ".toast{top:auto;bottom:92px;" in HTML
-    assert "pointer-events:none!important" in HTML
+    # 核销（fe23）：!important 已由级联层根治清零（fe9），穿透改由
+    # .toast 基规则 pointer-events:none 承担，避让语义不变。
+    toast_base = HTML.split(".toast{position:fixed;")[1].split("}")[0]
+    assert "pointer-events:none;" in toast_base
     assert ".modal-foot{position:sticky;bottom:0;" in HTML
 
 
 def test_computer_drawer_has_close_entry():
-    assert 'class="bc-comp-close"' in HTML
-    assert 'aria-label="关闭电脑区"' in HTML
+    # 核销（fe23）：关闭钮已 island 化（computer-island className +
+    # bridge.onClose），宿主 onClose 仍落 jcCloseComp 同收三处；
+    # 旧静态 class=/data-act 字面不再是行为锚点。
+    isl = (ROOT / "frontend/src/workbench/computer-island.tsx").read_text(
+        encoding="utf-8"
+    )
+    assert isl.count('className="bc-comp-close"') == 2
+    assert 'aria-label="关闭电脑区"' in isl
+    assert "onClick={() => bridge.onClose()}" in isl
+    assert "onClose:()=>jcCloseComp()" in HTML
     # 宽屏桌面常驻右栏不显示，手机与窄屏抽屉显示
     assert ".bc-comp-close{display:none" in HTML
     assert "body.mobile .bc-comp-close{display:inline-flex}" in HTML
     assert ".bc-comp-close{display:inline-flex}}" in HTML
-    # 关闭动作同时收手机抽屉/窄屏抽屉/展开态
-    # F-05: 关闭钮改 data-act 委托 jcCloseComp，动作体同收三处
-    btn = HTML.split('class="bc-comp-close"')[1][:400]
-    assert 'data-act="jcCloseComp"' in btn
     act = HTML.split("function jcCloseComp()")[1][:400]
     assert "phComp" in act and "compPanel" in act and "comp-expanded" in act

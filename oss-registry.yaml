@@ -392,6 +392,18 @@ components:
       matcher 只用内置模型，不开放用户自定义。传递依赖
       simpleeval（MIT）、wcmatch、bracex 随 requirements 锁定。
     action: 保持；src/company_space/casbin_decision.py 惰性导入，随包版本 2.8.0（pyproject 钉死）。
+  - name: pycrdt
+    import_name: pycrdt
+    license: MIT
+    category: sync
+    used: "yes"
+    risk: low
+    acknowledged: >-
+      Yrs（Yjs Rust 实现）的 Python 绑定，跨设备同步冲突合并
+      唯一权威（V3提前线D分片B，2026-12-19）：手写墙钟 LWW
+      全删，CRDT Doc 仅作合并元数据，各 store 仍为当前值
+      唯一真相，不造第二账本。
+    action: 保持；src/sync/engine.py 导入，随包版本 0.14.13。
   - name: simpleeval
     import_name: simpleeval
     license: MIT

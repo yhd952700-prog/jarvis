@@ -37,6 +37,7 @@ from fastapi import (
     APIRouter,
     Depends,
     File,
+    Form,
     HTTPException,
     Query,
     Response,
@@ -44,6 +45,7 @@ from fastapi import (
 )
 from pydantic import BaseModel
 
+from .account_context import AccountContext, require_account_principal
 from .policy import require_admin_principal, require_human_principal
 from .skill_bindings import (
     SkillBindingConflict,
@@ -61,11 +63,19 @@ from .skill_install import (
     SkillInstallError,
     SkillPackageCoreError,
     package_limits,
-    export_zip,
     installed_dir,
+    read_installed_files,
     stage_path,
     stage_upload,
     uninstall,
+)
+from .skill_share import (
+    SkillShareError,
+    build_share_package,
+    is_share_package,
+    load_or_create_signer,
+    signer_fingerprint,
+    verify_share_package,
 )
 from .skill_runtime import (
     SkillApprovalStore,
@@ -73,6 +83,7 @@ from .skill_runtime import (
     SkillRuntime,
     SkillRuntimeError,
     append_audit,
+    data_root,
     read_audit,
     read_run,
     resolve_interpreter,
@@ -85,6 +96,7 @@ from .skill_store import (
     SkillStoreError,
     normalize_capabilities,
 )
+from .spaces import require_visible_space_actor
 from src.kernels._crosscutting import bind_request_principal
 
 logger = logging.getLogger(__name__)
@@ -874,6 +886,83 @@ async def inspect_skill(
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
+def _share_signer():
+    return load_or_create_signer(
+        os.path.join(data_root(), "skill-share-signer.pem"))
+
+
+def _reject_share_package_via_plain_path(raw: bytes) -> None:
+    """分享包只能走验签导入，旧 import/upgrade 入口不许绕过验签直装。"""
+    if is_share_package(raw):
+        raise HTTPException(
+            status_code=400,
+            detail="这是技能分享包，请用「导入分享包」验签后安装，不能直接导入。",
+        )
+
+
+@router.post("/share/import", status_code=201)
+async def import_share_package(
+    file: UploadFile = File(...),
+    space_id: str = Form(...),
+    trusted_fingerprint: str = Form(default=""),
+    principal: str = Depends(require_admin_principal),
+    context: AccountContext = Depends(require_account_principal),
+) -> Dict[str, Any]:
+    """导入签名分享包：Space 门 → 验哈希/签名/受信指纹 → 既有安装路径。
+
+    装后仍为「未启用」，脚本首跑仍需 Boss 单独授权（审批不绕过）；
+    跨 Space、篡改、未受信签名者一律拒绝整包。
+    """
+    require_visible_space_actor(context, space_id)
+    filename = (file.filename or "").strip()
+    if not filename.lower().endswith(".zip"):
+        raise HTTPException(status_code=415, detail="技能分享包只接受 .zip。")
+    limit = _upload_read_limit("zip")
+    raw = await file.read(limit + 1)
+    if len(raw) > limit:
+        raise HTTPException(status_code=413, detail="分享包超过安装上限，已拒绝。")
+    trusted = {signer_fingerprint(_share_signer().public_key())}
+    if trusted_fingerprint.strip():
+        trusted.add(trusted_fingerprint.strip().lower())
+    try:
+        verified = verify_share_package(
+            raw,
+            expected_space_id=space_id,
+            trusted_fingerprints=trusted,
+            max_total_bytes=package_limits(space_id)["max_total_bytes"],
+        )
+    except SkillShareError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except SkillPackageCoreError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    try:
+        with stage_upload(filename, verified.inner_zip, space_id) as staged:
+            spec = parse_upload(staged.manifest_name, staged.read_text())
+            result = _install_parsed(
+                spec,
+                staged,
+                principal=principal,
+                origin=f"share:{filename}",
+                overwrite=False,
+            )
+    except McpConfigDetected as exc:
+        raise HTTPException(status_code=415, detail=str(exc)) from exc
+    except SkillImportError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except SkillInstallError as exc:
+        raise HTTPException(
+            status_code=int(getattr(exc, "status", 400) or 400),
+            detail=str(exc),
+        ) from exc
+    result["share"] = {
+        "space_id": space_id,
+        "version": verified.manifest.get("version"),
+        "package_digest": verified.manifest.get("package_digest"),
+        "signer_fingerprint": verified.manifest["signer"]["fingerprint"],
+    }
+    return result
+
+
 @router.post("/import", status_code=201)
 async def import_skill(
     file: UploadFile = File(...),
@@ -911,6 +1000,7 @@ async def import_skill(
         )
     if not raw:
         raise HTTPException(status_code=400, detail="技能文件是空的。")
+    _reject_share_package_via_plain_path(raw)
 
     try:
         with stage_upload(filename, raw) as staged:
@@ -1816,12 +1906,32 @@ def list_skill_files(
 @router.get("/{skill_id}/export")
 def export_skill(
     skill_id: str,
-    principal: str = Depends(require_human_principal),
+    space_id: str = Query(...),
+    principal: str = Depends(require_admin_principal),
+    context: AccountContext = Depends(require_account_principal),
 ) -> Response:
-    """把已安装的技能包导出成 zip。"""
-    _get_or_404(skill_id)
+    """导出签名分享包（绑 Space）：清单含逐文件 sha256 + Ed25519 签名。
+
+    无签名 zip 导出已删除；分享包只能导入到同一 Space，且导入方须
+    受信本机签名者指纹（响应头 X-Jarvis-Signer-Fingerprint 带外核对）。
+    """
+    require_visible_space_actor(context, space_id)
+    record = _get_or_404(skill_id)
+    import datetime as _dt
+
     try:
-        blob, name = export_zip(skill_id)
+        signer = _share_signer()
+        blob = build_share_package(
+            read_installed_files(skill_id, space_id),
+            skill_id=skill_id,
+            name=str(record.get("name") or skill_id),
+            version=str(record.get("version") or ""),
+            space_id=space_id,
+            signer=signer,
+            exported_at=_dt.datetime.now(_dt.timezone.utc).isoformat(),
+        )
+    except SkillShareError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     except SkillInstallError as exc:
         raise HTTPException(
             status_code=int(getattr(exc, "status", 404) or 404),
@@ -1830,7 +1940,11 @@ def export_skill(
     return Response(
         content=blob,
         media_type="application/zip",
-        headers={"Content-Disposition": f'attachment; filename="{skill_id}.zip"'},
+        headers={
+            "Content-Disposition": f'attachment; filename="{skill_id}.share.zip"',
+            "X-Jarvis-Signer-Fingerprint": signer_fingerprint(signer.public_key()),
+            "X-Jarvis-Space-Id": space_id,
+        },
     )
 
 
@@ -1857,6 +1971,7 @@ async def upgrade_skill(
     raw = await file.read(limit + 1)
     if len(raw) > limit:
         raise HTTPException(status_code=413, detail=f"「{filename}」超过安装上限，已拒绝。")
+    _reject_share_package_via_plain_path(raw)
     try:
         with stage_upload(filename, raw) as staged:
             try:

@@ -13,6 +13,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import os
 import threading
 from typing import Any, Optional
@@ -82,3 +83,27 @@ def save_hwm(path: Optional[str], current: int, lock: Any, logger: Any) -> int:
 
 
 __all__ = ["load_hwm", "save_hwm"]
+
+
+class HwmSaveMixin:
+    """审计类 HWM 读写委托唯一权威（backend-five16）。
+
+    CryptoAuditLogger 与 AuditKernel 此前各写一份逐字相同的
+    ``_load_hwm`` / ``_save_hwm`` 委托。logger 按子类模块名取，
+    与此前各模块 ``logging.getLogger(__name__)`` 口径一致。
+    """
+
+    _hwm_path: Optional[str]
+    _entries_ever_written: int
+    _lock: Any
+
+    def _load_hwm(self) -> int:
+        """HWM 计数读取（hwm_counter 唯一权威，fail-open）。"""
+        return load_hwm(self._hwm_path, logging.getLogger(type(self).__module__))
+
+    def _save_hwm(self) -> None:
+        """HWM 计数落盘（hwm_counter 唯一权威，单调合并、fail-open）。"""
+        self._entries_ever_written = save_hwm(
+            self._hwm_path, self._entries_ever_written, self._lock,
+            logging.getLogger(type(self).__module__),
+        )

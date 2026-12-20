@@ -274,7 +274,9 @@ def test_stage_payload_rejects_unofficial_node_exe(tmp_path):
     (staging / "node.exe").write_bytes(b"not the official node.exe")
     with pytest.raises(SystemExit, match="SHA256"):
         stage.copy_sidecar(
-            app, require_node_runtime=True, node_runtime_dir=staging)
+            app, require_node_runtime=True, node_runtime_dir=staging,
+            go_engine_bin=_fake_pe(
+                tmp_path / "bin" / "jarvis-go-engine.exe"))
     assert not (app / "runtime-node/node.exe").exists()
 
 
@@ -313,7 +315,9 @@ def test_stage_payload_accepts_registered_hash(tmp_path, monkeypatch):
     monkeypatch.setattr(
         stage, "DUAL_ENGINE_SBOM_REGISTRATION", sbom_path)
     info = stage.copy_sidecar(
-        app, require_node_runtime=True, node_runtime_dir=staging)
+        app, require_node_runtime=True, node_runtime_dir=staging,
+        go_engine_bin=_fake_pe(
+            tmp_path / "bin" / "jarvis-go-engine.exe"))
     assert info["node_runtime_sha256"] == "official-verified"
     assert (app / "runtime-node/node.exe").read_bytes() == payload
     assert (app / "runtime-node/LICENSE").is_file()
@@ -380,7 +384,9 @@ def test_stage_payload_rejects_fake_license(tmp_path, monkeypatch):
         stage, "DUAL_ENGINE_SBOM_REGISTRATION", sbom_path)
     with pytest.raises(SystemExit, match="LICENSE"):
         stage.copy_sidecar(
-            app, require_node_runtime=True, node_runtime_dir=staging)
+            app, require_node_runtime=True, node_runtime_dir=staging,
+            go_engine_bin=_fake_pe(
+                tmp_path / "bin" / "jarvis-go-engine.exe"))
     assert not (app / "runtime-node/LICENSE").exists()
 
 
@@ -572,6 +578,7 @@ def _payload_tree(tmp_path):
     exe.write_bytes(b"fake official node.exe bytes")
     (app / "runtime-node" / "LICENSE").write_text(
         _OFFICIAL_LICENSE_HEAD, encoding="utf-8")
+    _fake_pe(app / "go-engine" / "bin" / "jarvis-go-engine.exe")
     manifest = _manifest()
     manifest["node"]["official_sha256"]["win-x64/node.exe"] = \
         hashlib.sha256(exe.read_bytes()).hexdigest()
@@ -1564,3 +1571,168 @@ def test_eighteenth_c_dynamic_code_and_registration_gates(tmp_path):
     problems = gate.validate_sbom_registration(
         drifted, base, REPO_ROOT)
     assert any("身份集" in problem for problem in problems), problems
+
+
+# -- Go engine Windows staging (nineteenth C) -----------------------------
+# go-engine merged as the file.sha256 sole authority with fail-closed
+# no-fallback, but no staging surface carried its Windows binary:
+# stage_payload never copied it, the assembled gate never required
+# it, CI never built it, and no required list named it -- an install
+# would fail closed on every file hash. The chain below pins it.
+
+def _fake_pe(path: Path, machine: int = 0x8664) -> Path:
+    """Minimal win-amd64 PE32+ form (MZ + PE signature + machine).
+
+    The staging gate checks PE form, not execution (execution is
+    the Windows CI hello smoke); a real Go binary is ~2MB, so the
+    fixture pads past the gate's size floor.
+    """
+    import struct
+
+    header = bytearray(512)
+    header[0:2] = b"MZ"
+    struct.pack_into("<I", header, 0x3C, 0x80)
+    header[0x80:0x84] = b"PE\0\0"
+    struct.pack_into("<H", header, 0x84, machine)
+    struct.pack_into("<H", header, 0x98, 0x20B)  # PE32+ optional magic
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(bytes(header) + b"\0" * (600 * 1024))
+    return path
+
+
+def _standin_node_staging(tmp_path, stage, monkeypatch):
+    staging = tmp_path / "node-runtime"
+    staging.mkdir()
+    (staging / "LICENSE").write_text(
+        _OFFICIAL_LICENSE_HEAD, encoding="utf-8")
+    payload = b"stand-in bytes whose hash we register for this test"
+    (staging / "node.exe").write_bytes(payload)
+    manifest = _manifest()
+    manifest["node"]["official_sha256"]["win-x64/node.exe"] = (
+        hashlib.sha256(payload).hexdigest())
+    manifest["node"]["license_sha256"] = hashlib.sha256(
+        _OFFICIAL_LICENSE_HEAD.encode()).hexdigest()
+    manifest_path = tmp_path / "dual-engine-manifest.json"
+    manifest_path.write_text(
+        json.dumps(manifest, ensure_ascii=False), encoding="utf-8")
+    monkeypatch.setattr(stage, "DUAL_ENGINE_MANIFEST", manifest_path)
+    registration = json.loads(
+        (REPO_ROOT / "compliance/DUAL-ENGINE-SBOM.json").read_text(
+            encoding="utf-8"))
+    for entry in registration["components"]:
+        if entry.get("name") == "node":
+            entry["official_sha256"]["win-x64/node.exe"] = (
+                hashlib.sha256(payload).hexdigest())
+            entry["license_sha256"] = manifest["node"]["license_sha256"]
+    sbom_path = tmp_path / "DUAL-ENGINE-SBOM.json"
+    sbom_path.write_text(json.dumps(registration), encoding="utf-8")
+    monkeypatch.setattr(
+        stage, "DUAL_ENGINE_SBOM_REGISTRATION", sbom_path)
+    return staging
+
+
+def test_stage_require_refuses_missing_go_engine(tmp_path, monkeypatch):
+    stage = _load("pack_stage_payload_go19a",
+                  "packaging/stage_payload.py")
+    staging = _standin_node_staging(tmp_path, stage, monkeypatch)
+    app = tmp_path / "app"
+    app.mkdir()
+    with pytest.raises(SystemExit, match="go-engine"):
+        stage.copy_sidecar(
+            app, require_node_runtime=True, node_runtime_dir=staging,
+            go_engine_bin=tmp_path / "absent" / "jarvis-go-engine.exe")
+
+
+def test_stage_require_refuses_non_pe_go_engine(tmp_path, monkeypatch):
+    stage = _load("pack_stage_payload_go19b",
+                  "packaging/stage_payload.py")
+    staging = _standin_node_staging(tmp_path, stage, monkeypatch)
+    fake = tmp_path / "jarvis-go-engine.exe"
+    fake.write_text("#!/bin/sh\necho hello\n", encoding="utf-8")
+    app = tmp_path / "app"
+    app.mkdir()
+    with pytest.raises(SystemExit, match="go-engine"):
+        stage.copy_sidecar(
+            app, require_node_runtime=True, node_runtime_dir=staging,
+            go_engine_bin=fake)
+    assert not (app / "go-engine/bin/jarvis-go-engine.exe").exists()
+
+
+def test_stage_require_bundles_pe_go_engine(tmp_path, monkeypatch):
+    stage = _load("pack_stage_payload_go19c",
+                  "packaging/stage_payload.py")
+    staging = _standin_node_staging(tmp_path, stage, monkeypatch)
+    binary = _fake_pe(tmp_path / "bin" / "jarvis-go-engine.exe")
+    app = tmp_path / "app"
+    app.mkdir()
+    info = stage.copy_sidecar(
+        app, require_node_runtime=True, node_runtime_dir=staging,
+        go_engine_bin=binary)
+    assert info["go_engine"] == "bundled-pe-verified"
+    staged = app / "go-engine/bin/jarvis-go-engine.exe"
+    assert staged.read_bytes() == binary.read_bytes()
+    assert "go-engine/bin/jarvis-go-engine.exe" in \
+        stage._INSTALL_REQUIRED_PATHS
+
+
+def test_probe_tree_go_engine_skip_is_recorded(tmp_path):
+    stage = _load("pack_stage_payload_go19d",
+                  "packaging/stage_payload.py")
+    app = tmp_path / "app"
+    app.mkdir()
+    info = stage.copy_sidecar(
+        app, require_node_runtime=False,
+        node_runtime_dir=tmp_path / "empty",
+        go_engine_bin=tmp_path / "absent.exe")
+    assert info["go_engine"] == "skipped-windows-only"
+    assert not (app / "go-engine").exists()
+    fake = tmp_path / "jarvis-go-engine.exe"
+    fake.write_text("not a PE", encoding="utf-8")
+    info = stage.copy_sidecar(
+        app, require_node_runtime=False,
+        node_runtime_dir=tmp_path / "empty", go_engine_bin=fake)
+    assert info["go_engine"] == "skipped-non-pe-staging"
+    assert not (app / "go-engine").exists()
+
+
+def test_assembled_gate_go_engine_exact_set(tmp_path):
+    gate = _load("pack_dual_engine_payload_go19",
+                 "packaging/dual_engine_payload.py")
+    app, source = _payload_tree(tmp_path)
+    assert gate.check_dual_engine_payload(app, source_root=source) == []
+    binary = app / "go-engine/bin/jarvis-go-engine.exe"
+    binary.unlink()
+    problems = gate.check_dual_engine_payload(app, source_root=source)
+    assert any("go-engine" in p for p in problems), problems
+    _fake_pe(binary)
+    (binary.parent / "extra.dll").write_bytes(b"x")
+    problems = gate.check_dual_engine_payload(app, source_root=source)
+    assert any("go-engine" in p for p in problems), problems
+    (binary.parent / "extra.dll").unlink()
+    _fake_pe(binary, machine=0xAA64)  # arm64 is not the win-x64 payload
+    problems = gate.check_dual_engine_payload(app, source_root=source)
+    assert any("go-engine" in p for p in problems), problems
+
+
+def test_go_engine_registration_surfaces():
+    manifest = _manifest()
+    assert "go-engine/bin/jarvis-go-engine.exe" in \
+        manifest["bundling"]["payload_paths"]
+    registration = json.loads(
+        (REPO_ROOT / "compliance/DUAL-ENGINE-SBOM.json").read_text(
+            encoding="utf-8"))
+    names = [c["name"] for c in registration["components"]]
+    assert "jarvis-go-engine" in names
+    workflow = (REPO_ROOT / ".github" / "workflows"
+                / "windows-installer.yml").read_text(encoding="utf-8")
+    assert "actions/setup-go" in workflow
+    assert "jarvis-go-engine.exe" in workflow
+    for rel in ("packaging/build_windows_installer.ps1",
+                "packaging/verify_payload_clean.py",
+                "packaging/make_release.py",
+                "Install-Jarvis.ps1",
+                "src/desktop/diagnostics.py",
+                "installer/jarvis-setup.nsi"):
+        text = (REPO_ROOT / rel).read_text(
+            encoding="utf-8", errors="replace")
+        assert "jarvis-go-engine" in text, rel

@@ -79,10 +79,22 @@ def test_index_push_ui_wired_single_seam():
 
 
 def test_sw_push_handlers_present():
+    # sw.js is the Workbox build artifact (frontend/src/sw.ts); push
+    # handler source of truth is frontend/src/sw-push.ts. The bundle
+    # is minified, so only string-literal hooks are checked there.
+    src = (ROOT / "frontend" / "src" / "sw-push.ts").read_text(
+        encoding="utf-8")
     for hook in ('addEventListener("push"',
                  'addEventListener("notificationclick"',
                  'addEventListener("pushsubscriptionchange"',
                  "showNotification", "pushTargetUrl",
+                 "/ui2/icons/icon-192.png", "jarvis-push-navigate",
+                 "jarvis-push-resubscribed"):
+        assert hook in src, hook
+    for hook in ('addEventListener("push"',
+                 'addEventListener("notificationclick"',
+                 'addEventListener("pushsubscriptionchange"',
+                 "showNotification",
                  "/ui2/icons/icon-192.png", "jarvis-push-navigate",
                  "jarvis-push-resubscribed"):
         assert hook in SW, hook
@@ -194,8 +206,11 @@ const handlers = {};
 const shown = [], opened = [], focused = [], navigated = [], posted = [];
 let windowClients = [];
 globalThis.self = globalThis;
-globalThis.location = { origin: "http://127.0.0.1:8765" };
+globalThis.location = { origin: "http://127.0.0.1:8765",
+  href: "http://127.0.0.1:8765/ui2/sw.js" };
+globalThis.skipWaiting = async () => {};
 globalThis.registration = {
+  scope: "http://127.0.0.1:8765/ui2/",
   showNotification: async (title, opts) => { shown.push([title, opts]); },
   pushManager: { subscribe: async (opts) => ({ endpoint: "https://push.example.com/new" }) },
 };

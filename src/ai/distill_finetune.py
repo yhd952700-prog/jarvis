@@ -29,6 +29,7 @@ import uuid
 from typing import Any, Dict, List, Optional, Sequence
 
 from src.ai.context_budget import estimate_tokens
+from src.common.sqlite_store import SqliteCloseMixin
 from src.ai.distill import (
     LEVEL_INTERNAL,
     LEVEL_PUBLIC,
@@ -336,7 +337,7 @@ def default_finetune_db() -> str:
     return os.path.join(os.path.dirname(os.path.abspath(default_distill_db())), "distill_finetune.db")
 
 
-class FineTuneJobStore:
+class FineTuneJobStore(SqliteCloseMixin):
     def __init__(self, db_path: Optional[str] = None) -> None:
         self._db_path = str(db_path or default_finetune_db())
         directory = os.path.dirname(os.path.abspath(self._db_path))
@@ -349,9 +350,6 @@ class FineTuneJobStore:
             self._conn.executescript(_SCHEMA)
             self._conn.commit()
 
-    def close(self) -> None:
-        with self._lock:
-            self._conn.close()
 
     def record(self, job: Dict[str, Any]) -> Dict[str, Any]:
         with self._lock:

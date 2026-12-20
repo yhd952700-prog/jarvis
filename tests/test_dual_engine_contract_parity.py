@@ -41,7 +41,7 @@ def test_method_set_single_source():
     assert _ts_methods() == py_methods
     dispatch_cases = set(re.findall(r'case "([a-z][a-z0-9_.]*)":', TS_SERVER))
     assert dispatch_cases == py_methods
-    assert len(py_methods) == 32  # +data.retention +job.execute +knowledge.abstention +runtime.agent +review.debate +license.assessment
+    assert len(py_methods) == 33  # +data.retention +job.execute +knowledge.abstention +runtime.agent +review.debate +license.assessment +version.change
 
 
 def test_client_call_literals_subset_of_contract():
@@ -349,6 +349,7 @@ def test_required_surfaces_cover_dual_payload():
         if not path.endswith("/")}
     payload_files.add(manifest["sidecar"]["entry"])
     assert payload_files == {
+        "go-engine/bin/jarvis-go-engine.exe",
         "runtime-node/node.exe", "runtime-node/LICENSE",
         "packaging/dual-engine-manifest.json",
         "compliance/DUAL-ENGINE-SBOM.json", "sidecar/src/server.ts"}
