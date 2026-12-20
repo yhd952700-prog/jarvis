@@ -424,3 +424,22 @@ SOFTWARE.
   content or a credential; core unavailable fails closed
   (report call raises, no report fabricated).
 - LICENSE.txt unchanged verbatim copy.
+## Dual-engine thirty-second batch A: fleet status core (2026-12-20)
+- sidecar/src/fleet-status.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE). IPC fleet.status with Space
+  envelope guard (global_legacy bucket, payload
+  space_id/fleet_status_space_id cross-space claim refused); JARVIS
+  fleet status rules preserved verbatim (2000-case
+  differential parity vs deleted Python, 0 mismatches).
+- src/ai/fleet_status.py: Python judgement deleted, now
+  adapter over src/dual_engine/fleet_status.py; every source store
+  stays Python; bot/routine/circuit identities never cross IPC,
+  only probation-state and ledger-status integer codes, flags and
+  typed counts, never a name, an id, user content or a
+  credential; degraded section crosses as null and counts zero in
+  headline; core unavailable fails closed
+  (fleet call raises, no view fabricated).
+- LICENSE.txt unchanged verbatim copy.

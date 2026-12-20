@@ -789,3 +789,21 @@ def test_ps1_clears_stale_start_menu_group_links_before_rebuild() -> None:
     for name in group:
         assert PS1.count(name) >= 2, name
     assert "Remove-Item -LiteralPath $staleLink -Force" in PS1
+
+
+def test_iss_writes_install_info_like_ps1() -> None:
+    """Thirty-second C: the PS1 face (zip install + NSI finish)
+    writes install-info.json (version / install_dir / data_dir /
+    backup_root receipt), but the ISS face never wrote it -- an
+    ISS upgrade over a PS1 install left the old receipt standing
+    with stale version and directories, and a fresh ISS install
+    had no receipt at all. ISS must write the same shape in
+    ssPostInstall (JSON-escaped paths) and uninstall must delete
+    it like data-dir.txt."""
+    assert "install-info.json" in PS1
+    assert "install-info.json" in ISS
+    assert "JsonEscape" in ISS
+    for field in ('"version"', '"install_dir"', '"data_dir"',
+                  '"backup_root"'):
+        assert field in ISS, field
+    assert 'Type: files; Name: "{app}\\install-info.json"' in ISS

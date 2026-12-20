@@ -3655,6 +3655,11 @@ def get_app() -> FastAPI:
     # 写恒审批，令牌只用于本次连接不存储，未连诚实标注。
     from .enterprise_apps_api import router as enterprise_apps_router
     app.include_router(enterprise_apps_router)
+    # 通用外部请求处理（能力扩展第二轮分片C）：登记/目录匹配/草稿/
+    # 跟进/发送审批门，Space 成员门，唯一权威
+    # src.ai.external_requests；发送只建审批、批准只标待发送，不外发。
+    from .external_requests_api import router as external_requests_router
+    app.include_router(external_requests_router)
     # 情景推演+决策孪生（V3-V10下一档D）：蒙特卡洛多方案对比 +
     # 决策风格/关系图（同意门、可查可删），管理员面，唯一权威
     # src.common.scenario_sim / src.ai.decision_twin。
@@ -4136,12 +4141,10 @@ def get_app() -> FastAPI:
     # （独立端点/专门权限/审计，与个人导出分开）、待归属区认领。
     from .org_export import export_router as export_claim_router
     from .org_export import knowledge_router as org_knowledge_router
-    from .org_export import router as org_export_router
 
-    app.include_router(org_export_router, dependencies=[Depends(_require_human)])
     app.include_router(org_knowledge_router, dependencies=[Depends(_require_human)])
-    # global_legacy 替代认领面（二十五批分片 D）：/v1/export 查无主+
-    # 认领给账号，旧 /v1/accounts/unassigned 两接口 HOLD 保留待批删。
+    # global_legacy 认领面（二十五批分片 D）：/v1/export 查无主+
+    # 认领给账号；旧 /v1/accounts/unassigned 两接口 2026-12-20 批删。
     app.include_router(export_claim_router, dependencies=[Depends(_require_human)])
     _startup_mark("路由：org export（E11 §5 授权）完成")
 

@@ -42,6 +42,13 @@ and verifies the result component-by-component:
   its ``oss-registry.yaml`` registration (category ``frontend``,
   same version + license) so the table can never drift from the
   single registration ledger.
+* dev-gate components — merge-gate security tools (``DEV_GATE_COMPONENTS``
+  below: bandit + pip-audit, pyproject ``dev`` extra) that cyclonedx-py
+  cannot see from ``requirements.txt`` because they are deliberately not
+  in the runtime lock. Registered here with CycloneDX ``scope: excluded``
+  + ``liuhao:category=dev-gate`` so the SBOM records them without claiming
+  they ship in the product; ``verify`` cross-checks version + license
+  against ``oss-registry.yaml`` (category ``security``).
 * cross-check — ``uv.lock``: reported, not fatal. The lockfile and the
   compiled requirements currently disagree (packages only in the lock,
   version diffs); that is a pre-existing repo inconsistency, recorded
@@ -395,8 +402,53 @@ def frontend_components() -> list:
     return components
 
 
-def oss_registry_frontend() -> dict:
-    """``{name: (version, license)}`` for oss-registry frontend entries.
+#: 开发门禁工具（pyproject dev extra，能力差距 P0-5）：只进合并门
+#: scripts/security_gate.py，不进运行期依赖/requirements/安装包。
+#: SBOM 以 scope=excluded 登记（记录存在、不冒充随包分发）；
+#: 版本/许可证依据 oss-registry.yaml 同名 security 登记，verify 交叉核对。
+#: (name, version, spdx license id, purl, description, source)
+DEV_GATE_COMPONENTS = (
+    ("bandit", "1.9.4", "Apache-2.0",
+     "pkg:pypi/bandit@1.9.4",
+     "Development merge-gate tool only (Python static security scan, "
+     "scripts/security_gate.py); not shipped in the product",
+     "https://github.com/PyCQA/bandit"),
+    ("pip-audit", "2.10.1", "Apache-2.0",
+     "pkg:pypi/pip-audit@2.10.1",
+     "Development merge-gate tool only (dependency vulnerability scan, "
+     "scripts/security_gate.py); not shipped in the product",
+     "https://github.com/pypa/pip-audit"),
+)
+
+
+def dev_gate_components() -> list:
+    """CycloneDX components for the dev-extra merge-gate tools.
+
+    Deterministic, same contract as the frontend components, plus
+    ``scope: excluded``: CycloneDX semantics for "known to the build,
+    not part of the delivered product".
+    """
+    components = []
+    for name, version, license_id, purl, description, source \
+            in DEV_GATE_COMPONENTS:
+        components.append({
+            "type": "library",
+            "bom-ref": purl,
+            "name": name,
+            "version": version,
+            "description": description,
+            "scope": "excluded",
+            "purl": purl,
+            "licenses": [{"license": {"id": license_id}}],
+            "externalReferences": [{"type": "vcs", "url": source}],
+            "properties": [
+                {"name": "liuhao:category", "value": "dev-gate"}],
+        })
+    return components
+
+
+def oss_registry_category(category: str) -> dict:
+    """``{name: (version, license)}`` for oss-registry entries in a category.
 
     The registry is the single registration ledger; this is a
     deliberately small line parser for its regular entry shape
@@ -408,7 +460,7 @@ def oss_registry_frontend() -> dict:
     current: dict = {}
 
     def flush() -> None:
-        if current.get("category") == "frontend" and current.get("name"):
+        if current.get("category") == category and current.get("name"):
             entries[current["name"]] = (
                 current.get("version", ""), current.get("license", ""))
 
@@ -424,6 +476,10 @@ def oss_registry_frontend() -> dict:
                 current[key] = value.strip().strip('"').strip("'")
     flush()
     return entries
+
+
+def oss_registry_frontend() -> dict:
+    return oss_registry_category("frontend")
 
 
 def dual_engine_components() -> list:
@@ -665,6 +721,25 @@ def append_frontend_components(path: Path) -> None:
     _write_sbom(path, data)
 
 
+def append_dev_gate_components(path: Path) -> None:
+    """Append the dev-extra merge-gate tools cyclonedx-py cannot see.
+
+    Deterministic and idempotent, same contract as
+    :func:`append_frontend_components`: existing dev-gate entries are
+    replaced from ``DEV_GATE_COMPONENTS``, never duplicated.
+    """
+    data = json.loads(path.read_text(encoding="utf-8"))
+    dev_gate = dev_gate_components()
+    dev_gate_names = {c["name"] for c in dev_gate}
+    components = [
+        c for c in data.get("components") or []
+        if str(c.get("name") or "") not in dev_gate_names
+    ]
+    components.extend(dev_gate)
+    data["components"] = components
+    _write_sbom(path, data)
+
+
 def generate(output: Path) -> None:
     """Run cyclonedx-py (requirements input, never an env snapshot)."""
     cmd = [
@@ -688,6 +763,7 @@ def generate(output: Path) -> None:
     append_ported_components(output)
     append_dual_engine_components(output)
     append_frontend_components(output)
+    append_dev_gate_components(output)
 
 
 def verify(sbom_path: Path) -> int:
@@ -706,6 +782,8 @@ def verify(sbom_path: Path) -> int:
             for c in dual_engine_components()}
     frontend = {_norm(c["name"]): c["version"]
                 for c in frontend_components()}
+    dev_gate = {_norm(c["name"]): c["version"]
+                for c in dev_gate_components()}
     errors: list = []
     if duplicate_names:
         errors.append(f"duplicate SBOM component names: {duplicate_names}")
@@ -757,9 +835,42 @@ def verify(sbom_path: Path) -> int:
             "frontend components drift from oss-registry.yaml "
             "(name, table version, table license, registry "
             f"(version, license)): {registry_drift}")
+    dev_gate_missing = sorted(set(dev_gate) - set(sbom))
+    dev_gate_diff = sorted(
+        (name, dev_gate[name], sbom[name])
+        for name in set(dev_gate) & set(sbom)
+        if dev_gate[name] != sbom[name]
+    )
+    if dev_gate_missing:
+        errors.append(
+            f"dev-gate components missing from SBOM: {dev_gate_missing}")
+    if dev_gate_diff:
+        errors.append(
+            f"dev-gate component version mismatch: {dev_gate_diff}")
+    dev_gate_overlap = sorted(
+        set(dev_gate) & (set(req) | set(native) | set(ported)
+                         | set(dual) | set(frontend)))
+    if dev_gate_overlap:
+        errors.append(
+            "dev-gate components duplicate other registrations: "
+            f"{dev_gate_overlap}")
+    # Single-ledger cross-check: dev-gate table entries must be
+    # registered in oss-registry.yaml as category security with the
+    # same version + license.
+    registry_security = oss_registry_category("security")
+    dev_gate_registry_drift = sorted(
+        (name, version, license_id, registry_security.get(name))
+        for name, version, license_id, *_ in DEV_GATE_COMPONENTS
+        if registry_security.get(name) != (version, license_id)
+    )
+    if dev_gate_registry_drift:
+        errors.append(
+            "dev-gate components drift from oss-registry.yaml "
+            "(name, table version, table license, registry "
+            f"(version, license)): {dev_gate_registry_drift}")
     missing = sorted(set(req) - set(sbom))
     extra = sorted(set(sbom) - set(req) - set(native) - set(ported)
-                   - set(dual) - set(frontend))
+                   - set(dual) - set(frontend) - set(dev_gate))
     ported_missing = sorted(set(ported) - set(sbom))
     ported_diff = sorted(
         (name, ported[name], sbom[name])
@@ -797,13 +908,14 @@ def verify(sbom_path: Path) -> int:
           f"native components: {len(native)}; "
           f"ported upstream components: {len(ported)}; "
           f"dual-engine components: {len(dual)}; "
-          f"frontend components: {len(frontend)}")
+          f"frontend components: {len(frontend)}; "
+          f"dev-gate components: {len(dev_gate)}")
     if errors:
         for error in errors:
             print(f"FAIL: {error}", file=sys.stderr)
         return 1
     print("SBOM matches requirements.txt + native + ported upstream + "
-          "dual-engine + frontend components exactly "
+          "dual-engine + frontend + dev-gate components exactly "
           "(names + versions, no duplicates).")
     # Cross-check vs uv.lock: pre-existing drift, reported not fatal.
     if UV_LOCK.exists():

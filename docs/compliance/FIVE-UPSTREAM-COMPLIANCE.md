@@ -1722,7 +1722,7 @@ International License and credited to NVIDIA where Settings lists it.
 ## Paperclip
 移植包：`src/integrations/paperclip/`
 
-#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `60f551b750d774fc7fb636ed409b853d`, 23423 bytes, verbatim)
+#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `1dfc529dedd907154dd49621d8d668e9`, 24503 bytes, verbatim)
 
 ````markdown
 # Third-party notices — Paperclip ports
@@ -2151,9 +2151,28 @@ SOFTWARE.
   content or a credential; core unavailable fails closed
   (report call raises, no report fabricated).
 - LICENSE.txt unchanged verbatim copy.
+## Dual-engine thirty-second batch A: fleet status core (2026-12-20)
+- sidecar/src/fleet-status.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE). IPC fleet.status with Space
+  envelope guard (global_legacy bucket, payload
+  space_id/fleet_status_space_id cross-space claim refused); JARVIS
+  fleet status rules preserved verbatim (2000-case
+  differential parity vs deleted Python, 0 mismatches).
+- src/ai/fleet_status.py: Python judgement deleted, now
+  adapter over src/dual_engine/fleet_status.py; every source store
+  stays Python; bot/routine/circuit identities never cross IPC,
+  only probation-state and ledger-status integer codes, flags and
+  typed counts, never a name, an id, user content or a
+  credential; degraded section crosses as null and counts zero in
+  headline; core unavailable fails closed
+  (fleet call raises, no view fabricated).
+- LICENSE.txt unchanged verbatim copy.
 ````
 
-#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `20b659b3378dc3ca6de0defd1af46dde`, 39675 bytes, verbatim)
+#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `42c07f50e719cb53eb5fbc2fbc73f54b`, 41568 bytes, verbatim)
 
 ````json
 {
@@ -2622,6 +2641,29 @@ SOFTWARE.
         "src/ai/eval_report.py"
       ],
       "wiring_status": "wired default on: evaluation report"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, fleet call raises, no view fabricated)",
+      "jarvis_path": "src/dual_engine/fleet_status.py",
+      "jarvis_paths": [
+        "src/dual_engine/fleet_status.py",
+        "sidecar/src/fleet-status.ts",
+        "src/ai/fleet_status.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine thirty-second batch A (2026-12-20): fleet status aggregation judgement (bots by probation state, routines by flag, circuits cooling down, headline running/active/queued/cooling) true-ported to TypeScript sole authority sidecar/src/fleet-status.ts (IPC fleet.status, Space envelope guard with global_legacy bucket, fail-closed no fallback, no view fabricated when the core is down); Python src/ai/fleet_status.py judgement deleted, adapter only over src/dual_engine/fleet_status.py (every source store stays Python; bot/routine/circuit identities never cross IPC, only probation-state and ledger-status integer codes, flags and typed counts, never a name, an id, user content or a credential; degraded section crosses as null and counts zero in headline). Validator judgement form after packages/shared/src/validators/*; JARVIS criteria preserved verbatim (2000-case differential parity vs deleted Python, 0 mismatches).",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/fleet-status.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/ai/fleet_status.py"
+      ],
+      "wiring_status": "wired default on: fleet status"
     }
   ],
   "note": "Per-module SBOM registration (source of truth for the ported-upstream components). Merged into the root CycloneDX SBOM docs/compliance/sbom-cyclonedx.json by scripts/generate_sbom.py (ported-components step reads this file); do not hand-edit the generated root inventory.",

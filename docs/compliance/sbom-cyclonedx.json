@@ -531,6 +531,34 @@
       "version": "2.2.1"
     },
     {
+      "type": "library",
+      "bom-ref": "pkg:pypi/bandit@1.9.4",
+      "name": "bandit",
+      "version": "1.9.4",
+      "description": "Development merge-gate tool only (Python static security scan, scripts/security_gate.py); not shipped in the product",
+      "scope": "excluded",
+      "purl": "pkg:pypi/bandit@1.9.4",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/PyCQA/bandit"
+        }
+      ],
+      "properties": [
+        {
+          "name": "liuhao:category",
+          "value": "dev-gate"
+        }
+      ]
+    },
+    {
       "bom-ref": "requirements-L96",
       "description": "requirements line 96: bcrypt==5.0.0",
       "externalReferences": [
@@ -5313,6 +5341,35 @@
     },
     {
       "type": "library",
+      "bom-ref": "pkg:generic/jarvis-dual-engine-paperclip-dual-engine-fleet-status@76e93e69032b5e95ea6023fbfba7c8f02b5ffb77",
+      "name": "paperclip/dual-engine-fleet-status",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77",
+      "description": "Dual-engine component registered in compliance/DUAL-ENGINE-SBOM.json (upstream_core_port); bundled via packaging/dual-engine-manifest.json",
+      "purl": "pkg:generic/jarvis-dual-engine-paperclip-dual-engine-fleet-status@76e93e69032b5e95ea6023fbfba7c8f02b5ffb77",
+      "properties": [
+        {
+          "name": "liuhao:registration",
+          "value": "compliance/DUAL-ENGINE-SBOM.json"
+        },
+        {
+          "name": "liuhao:dual-engine-type",
+          "value": "upstream_core_port"
+        },
+        {
+          "name": "liuhao:ported-into",
+          "value": "sidecar/src/fleet-status.ts (IPC fleet.status; Python adapter src/dual_engine/fleet_status.py + src/ai/fleet_status.py)"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ]
+    },
+    {
+      "type": "library",
       "bom-ref": "pkg:generic/jarvis-dual-engine-paperclip-dual-engine-governance-form@76e93e69032b5e95ea6023fbfba7c8f02b5ffb77",
       "name": "paperclip/dual-engine-governance-form",
       "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77",
@@ -5774,6 +5831,69 @@
         {
           "name": "liuhao:wiring-status",
           "value": "wired default on: numeric evaluation metrics"
+        },
+        {
+          "name": "liuhao:license-file",
+          "value": "src/integrations/paperclip/LICENSE.txt"
+        },
+        {
+          "name": "liuhao:notices-file",
+          "value": "src/integrations/paperclip/THIRD_PARTY_NOTICES.md"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:generic/jarvis-port-paperclip-fleet-status@76e93e69032b5e95ea6023fbfba7c8f02b5ffb77",
+      "name": "paperclip/fleet_status",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77",
+      "description": "Ported from Paperclip (paperclipai/paperclip) as src/dual_engine/fleet_status.py; see src/integrations/paperclip/THIRD_PARTY_NOTICES.md",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/paperclipai/paperclip"
+        },
+        {
+          "type": "distribution",
+          "url": "https://github.com/paperclipai/paperclip/commit/76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+        }
+      ],
+      "purl": "pkg:generic/jarvis-port-paperclip-fleet-status@76e93e69032b5e95ea6023fbfba7c8f02b5ffb77",
+      "properties": [
+        {
+          "name": "liuhao:ported-from",
+          "value": "paperclipai/paperclip"
+        },
+        {
+          "name": "liuhao:upstream-commit",
+          "value": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+        },
+        {
+          "name": "liuhao:jarvis-path",
+          "value": "src/dual_engine/fleet_status.py"
+        },
+        {
+          "name": "liuhao:jarvis-paths",
+          "value": "src/dual_engine/fleet_status.py; sidecar/src/fleet-status.ts; src/ai/fleet_status.py"
+        },
+        {
+          "name": "liuhao:upstream-paths",
+          "value": "packages/shared/src/validators"
+        },
+        {
+          "name": "liuhao:feature-flag",
+          "value": "none (dual-engine core, always on; sidecar unavailable fails closed, fleet call raises, no view fabricated)"
+        },
+        {
+          "name": "liuhao:wiring-status",
+          "value": "wired default on: fleet status"
         },
         {
           "name": "liuhao:license-file",
@@ -6522,6 +6642,34 @@
       "purl": "pkg:pypi/pillow@13.0.0",
       "type": "library",
       "version": "13.0.0"
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:pypi/pip-audit@2.10.1",
+      "name": "pip-audit",
+      "version": "2.10.1",
+      "description": "Development merge-gate tool only (dependency vulnerability scan, scripts/security_gate.py); not shipped in the product",
+      "scope": "excluded",
+      "purl": "pkg:pypi/pip-audit@2.10.1",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/pypa/pip-audit"
+        }
+      ],
+      "properties": [
+        {
+          "name": "liuhao:category",
+          "value": "dev-gate"
+        }
+      ]
     },
     {
       "bom-ref": "requirements-L682",

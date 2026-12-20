@@ -60,6 +60,34 @@ NATIVE_COMPONENTS = {
     "bzip2": "1.0.8",
 }
 
+#: SBOM 中不来自 requirements 钉的 dev 门禁组件（与 generate_sbom.py
+#: DEV_GATE_COMPONENTS 同表同版；pyproject dev extra，只进合并门
+#: scripts/security_gate.py，SBOM scope=excluded 不随包分发，改那边
+#: 必须同步这里，漂移检查会红）。
+DEV_GATE_COMPONENTS = {
+    "bandit": "1.9.4",
+    "pip-audit": "2.10.1",
+}
+
+#: SBOM 中不来自 requirements 钉的 frontend 组件（与 generate_sbom.py
+#: FRONTEND_COMPONENTS 同表同版；此前本脚本未登记该类，--check 对 13 个
+#: frontend 组件恒报漂移，2026-12-20 P0-5 分片A 补齐同口径）。
+FRONTEND_COMPONENTS = {
+    "@tanstack/react-virtual": "3.15.4",
+    "@tanstack/virtual-core": "3.22.2",
+    "anser": "2.4.0",
+    "react-markdown": "10.1.0",
+    "remark-gfm": "4.0.1",
+    "lowlight": "3.3.0",
+    "hast-util-to-jsx-runtime": "2.3.7",
+    "highlight.js": "11.11.2",
+    "@fullcalendar/core": "6.1.15",
+    "@fullcalendar/daygrid": "6.1.15",
+    "@fullcalendar/list": "6.1.15",
+    "@fullcalendar/react": "6.1.15",
+    "@tanstack/react-table": "8.21.3",
+}
+
 
 #: 五家上游移植登记（与 generate_sbom.py PORTED_UPSTREAM_FAMILIES 同表；
 #: 每家 src/integrations/<family>/SBOM-<family>.json 是真相源，根 SBOM
@@ -230,14 +258,16 @@ def check_drift(
     ported: Dict[str, str] | None = None,
     dual: Dict[str, str] | None = None,
     frontend: Dict[str, str] | None = None,
+    dev_gate: Dict[str, str] | None = None,
 ) -> list[str]:
     """返回漂移说明列表；空 = 一致。
 
     ``ported=None`` 时按真相源（各家 SBOM-<family>.json）读移植模块，
     ``dual=None`` 时按真相源（compliance/DUAL-ENGINE-SBOM.json）读
     dual-engine 组件，``frontend=None`` 时按真相源
-    （generate_sbom.py FRONTEND_COMPONENTS）读 frontend 组件；
-    合成测试可显式传 ``ported={}``/``dual={}``/``frontend={}``
+    （generate_sbom.py FRONTEND_COMPONENTS）读 frontend 组件，
+    ``dev_gate`` 默认同表登记；合成测试可显式传
+    ``ported={}``/``dual={}``/``frontend={}``/``dev_gate={}``
     只核 pip/native 口径。
     """
     if ported is None:
@@ -246,17 +276,28 @@ def check_drift(
         dual = dual_engine_components()
     if frontend is None:
         frontend = frontend_components()
+    if dev_gate is None:
+        dev_gate = dict(DEV_GATE_COMPONENTS)
     drift: list[str] = []
     for name in sorted(set(pins) - set(sbom)):
         drift.append(f"锁定依赖 {name}=={pins[name]} 不在 SBOM")
     for name in sorted(
-        set(sbom) - set(pins) - set(NATIVE_COMPONENTS) - set(ported)
-        - set(dual) - set(frontend)
+        set(sbom) - set(pins) - set(NATIVE_COMPONENTS) - set(ported) - set(dual)
+        - set(frontend) - set(dev_gate)
     ):
         drift.append(
             f"SBOM 组件 {name}=={sbom[name]} "
-            "不在锁定依赖/native/移植登记/dual-engine/frontend 登记"
+            "不在锁定依赖/native/移植登记/dual-engine/frontend/dev-gate 登记"
         )
+    for label, table in (("frontend", frontend), ("dev-gate", dev_gate)):
+        for name in sorted(set(table) - set(sbom)):
+            drift.append(f"{label} 组件 {name}=={table[name]} 不在 SBOM")
+        for name in sorted(set(table) & set(sbom)):
+            if table[name] != sbom[name]:
+                drift.append(
+                    f"{label} 版本漂移 {name}: 登记 {table[name]} "
+                    f"vs SBOM {sbom[name]}"
+                )
     for name in sorted(set(ported) - set(sbom)):
         drift.append(f"移植模块 {name}=={ported[name]} 不在 SBOM")
     for name in sorted(set(ported) & set(sbom)):

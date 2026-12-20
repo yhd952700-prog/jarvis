@@ -354,6 +354,7 @@ async def run_patrol_once(
     goal_stall_seconds: float = GOAL_STALL_SECONDS,
     radar_scan: Optional[Callable[..., Any]] = None,
     rss_poll: Optional[Callable[..., Any]] = None,
+    external_poll: Optional[Callable[..., Any]] = None,
 ) -> Dict[str, Any]:
     """跑一轮巡检：判定每个泵 → 护栏内拉起 → 审计 + 通报 → 落盘。
 
@@ -590,6 +591,25 @@ async def run_patrol_once(
         logger.warning("rss monitor poll failed", exc_info=True)
         rss_report["errors"] += 1
 
+    # ── 通用外部请求跟进（能力扩展第二轮分片C）：同巡检链一轮 ──
+    # 到期跟进经既有 alert_push 通知面呈现，同周期只提醒一次；
+    # 只提醒不代执行、不外发。best-effort 不拖垮巡检。
+    ext_report: Dict[str, Any] = {"due": 0, "notified": 0,
+                                  "errors": 0}
+    try:
+        if external_poll is None:
+            from src.ai.external_requests import (
+                poll_followups as external_poll)
+        ext_out = external_poll(now=now)
+        if asyncio.iscoroutine(ext_out):
+            ext_out = await ext_out
+        for key in ext_report:
+            ext_report[key] = int(ext_out.get(key) or 0)
+    except Exception:  # noqa: BLE001 - 跟进提醒失败不拖垮巡检
+        logger.warning("external request followup poll failed",
+                       exc_info=True)
+        ext_report["errors"] += 1
+
     try:
         _save_state(state, state_path)
     except Exception:  # noqa: BLE001 - 落盘失败只记日志（护栏记忆丢失要在报告里如实标注）
@@ -604,6 +624,7 @@ async def run_patrol_once(
         "goals_flagged": sum(1 for r in goal_report if r.get("action") == "notified"),
         "radar": radar_report,
         "rss": rss_report,
+        "external_requests": ext_report,
     }
 
 

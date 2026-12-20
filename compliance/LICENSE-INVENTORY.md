@@ -49,7 +49,7 @@
 | cyclopts | 5.4.2 | Apache-2.0 | low |
 | dateparser | 1.5.1 | BSD-3-Clause | low |
 | ddgs | 9.16.1 | MIT | low |
-| defusedxml | 0.7.1 | Python Software Foundation License | low |
+| defusedxml | 0.7.1 | PSF-2.0 | low |
 | deprecated | 3.0.1 | MIT | low |
 | distro | 1.9.0 | Apache Software License | low |
 | dnspython | 2.9.2 | ISC | low |

@@ -290,6 +290,7 @@ Type: dirifempty; Name: "{app}\data"
 Type: dirifempty; Name: "{app}\plugins"
 ; 安装时由 [Code] 写下的数据目录 marker（不在安装清单里，卸载器不会自动删）。
 Type: files; Name: "{app}\data-dir.txt"
+Type: files; Name: "{app}\install-info.json"
 ; ── 卸载不留「能直接登录的残迹」（无条件的运行痕迹，不问用户）──────────────
 ; run\instance.json 含进程 pid 与地址；config\current_url.txt 记录本次控制台地址；
 ; .jarvis-startup-probe-* 是启动探针临时文件；bootstrap.log 可能含异常堆栈与
@@ -1896,9 +1897,32 @@ begin
       mbError, MB_OK);
 end;
 
+{ JSON 字符串转义（第三十二批 C）：install-info.json 路径含反斜杠/
+  引号时不转义即坏 JSON。只转义 \ 与 " 与控制字符，UTF-8 原样。 }
+function JsonEscape(const S: String): String;
+var
+  I: Integer;
+  C: Char;
+begin
+  Result := '';
+  for I := 1 to Length(S) do
+  begin
+    C := S[I];
+    if C = '\' then
+      Result := Result + '\\'
+    else if C = '"' then
+      Result := Result + '\"'
+    else if Ord(C) < 32 then
+      Result := Result + '\u' + IntToHex(Ord(C), 4)
+    else
+      Result := Result + C;
+  end;
+end;
+
 procedure CurStepChanged(CurStep: TSetupStep);
 var
   Marker: TArrayOfString;
+  Info: TArrayOfString;
   Notes: TArrayOfString;
   HklmDir: String;
 begin
@@ -1913,6 +1937,18 @@ begin
     SetArrayLength(Marker, 1);
     Marker[0] := ResolvedDataDir;
     SaveStringsToUTF8File(ExpandConstant('{app}') + '\data-dir.txt', Marker, False);
+    { 安装回执与 PS1 面同形（第三十二批 C）：此前 ISS 面不写
+      install-info.json，ISS 覆盖 PS1 安装时旧回执（旧版本/旧目录）
+      原样留存、ISS 首装则无回执。rebuild/packaging/built_at 三项
+      是打包盖章参数，ISS 面无盖章通道，如实记 unstamped 不伪造。 }
+    SetArrayLength(Info, 1);
+    Info[0] := '{"version": "' + JsonEscape('{#AppVersion}') +
+      '", "rebuild_head": "unstamped", "packaging_head": "unstamped"' +
+      ', "built_at": "unstamped", "install_dir": "' +
+      JsonEscape(ExpandConstant('{app}')) + '", "data_dir": "' +
+      JsonEscape(ResolvedDataDir) + '", "backup_root": "' +
+      JsonEscape(GetBackupRoot('')) + '"}';
+    SaveStringsToUTF8File(ExpandConstant('{app}') + '\install-info.json', Info, False);
     CheckRequiredFiles;
     { 安装器自己回读 marker 时走 ReadDataDirMarker（UTF8Decode + 往返校验），
       能解 UTF-8（带/不带 BOM）与旧版 ANSI；同一份路径另存到卸载键 DataDir

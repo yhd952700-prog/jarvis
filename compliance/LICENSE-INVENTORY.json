@@ -296,7 +296,7 @@
       "version": "9.16.1"
     },
     {
-      "license": "Python Software Foundation License",
+      "license": "PSF-2.0",
       "name": "defusedxml",
       "registered": true,
       "risk": "low",

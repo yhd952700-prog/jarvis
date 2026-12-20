@@ -4075,3 +4075,47 @@ def test_public_call_hang_hard_deadline_releases_slot():
         assert sup.health()["status"] == "ok"
     finally:
         sup.stop()
+
+
+def test_public_call_cancel_event_abandons_promptly():
+    """Regression (32B): call() queueing honoured cancel_event, but
+    the hard-deadline wait in _call_client_bounded joined for the
+    full timeout + grace ignoring it -- a cancelled judgement
+    still blocked its caller (and held its call slot) until the
+    deadline, so cancellation could not free a wedged slot."""
+    import threading
+
+    from src.dual_engine.client import SidecarCancelled
+
+    config = SidecarConfig(
+        startup_timeout_s=10.0, shutdown_grace_s=2.0,
+        request_timeout_s=30.0, backoff_base_s=0.05,
+        backoff_max_s=0.2, health_probe_interval_s=60.0,
+        health_probe_timeout_s=0.5, health_probe_max_failures=3)
+    sup = SidecarSupervisor(config)
+    sup.start()
+    release = threading.Event()
+    real_client = sup._child.client
+
+    class HungClient:
+        def call(self, method, params=None, timeout_s=None,
+                 cancel_event=None, space_id=None):
+            release.wait(timeout=30)
+            return {"status": "ok"}
+
+    sup._child.client = HungClient()  # type: ignore[assignment]
+    cancel = threading.Event()
+    threading.Timer(0.3, cancel.set).start()
+    try:
+        started = time.monotonic()
+        with pytest.raises(SidecarCancelled):
+            sup.call("probe.echo", {}, timeout_s=30.0,
+                     cancel_event=cancel)
+        assert time.monotonic() - started < 3.0
+    finally:
+        release.set()
+        sup._child.client = real_client
+    try:
+        assert sup.health()["status"] == "ok"
+    finally:
+        sup.stop()
