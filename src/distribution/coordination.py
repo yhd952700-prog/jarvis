@@ -248,6 +248,28 @@ def process_holder_id() -> str:
 # =============================================================================
 
 
+class _InjectedClientCloseMixin:
+    """注入客户端 close 唯一权威（backend-five18 分片 B）。
+
+    RedisLease / EtcdLease 此前各写一份逐字相同的 close：摘下
+    客户端、清 connected、仅关自建客户端（注入的归调用方所有，
+    绝不代关）、close 异常不抛。
+    """
+
+    _client: Any = None
+    _injected_client: bool = False
+    _connected: bool = False
+
+    def close(self) -> None:
+        client, self._client = self._client, None
+        self._connected = False
+        if client is not None and not self._injected_client:
+            try:
+                client.close()
+            except Exception:  # noqa: BLE001
+                pass
+
+
 class DistributedLease(ABC):
     """命名租约 + 单调围栏令牌。
 
@@ -905,7 +927,7 @@ class FileLockLease(DistributedLease):
 # =============================================================================
 
 
-class RedisLease(DistributedLease):
+class RedisLease(_InjectedClientCloseMixin, DistributedLease):
     """基于 Redis 的跨节点租约。
 
     * 持有标记：``SET <lease> "<owner>|<token>|<era>" PX <ttl_ms>``。过期**由
@@ -1064,15 +1086,6 @@ if r then return 1 else return 0 end
         if not pong:
             raise CoordinationUnavailableError("Redis coordination backend ping failed")
         self._connected = True
-
-    def close(self) -> None:
-        client, self._client = self._client, None
-        self._connected = False
-        if client is not None and not self._injected_client:
-            try:
-                client.close()
-            except Exception:  # noqa: BLE001
-                pass
 
     @property
     def _client_or_raise(self) -> Any:
@@ -1451,7 +1464,7 @@ class _EtcdHttpAdapter:
             pass
 
 
-class EtcdLease(DistributedLease):
+class EtcdLease(_InjectedClientCloseMixin, DistributedLease):
     """基于 etcd 的跨节点租约（与 RedisLease 并列的第三个真实后端）。
 
     * 持有标记：``<prefix><name>`` 的值 ``"<owner>|<token>|<era>|<caps_json>"``，
@@ -1523,15 +1536,6 @@ class EtcdLease(DistributedLease):
                 f"etcd coordination backend is unreachable ({self._endpoints})"
             )
         self._connected = True
-
-    def close(self) -> None:
-        client, self._client = self._client, None
-        self._connected = False
-        if client is not None and not self._injected_client:
-            try:
-                client.close()
-            except Exception:  # noqa: BLE001
-                pass
 
     @property
     def _kv(self):

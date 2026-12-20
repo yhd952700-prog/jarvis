@@ -37,6 +37,8 @@ from typing import Any, Callable, Dict, List, Optional
 from fastapi import APIRouter, Body, Depends, Header, HTTPException, Query
 from pydantic import BaseModel, Field
 
+from src.common.coded_error import CodedError
+
 from .idempotency import idempotent_response
 from .task_ledger import ALL_STATUSES, LedgerError, get_task_ledger
 
@@ -179,8 +181,7 @@ def _no_viewer() -> None:  # pragma: no cover - 仅在没有鉴权依赖时兜�
     return None
 
 
-def _http_from_ledger(exc: LedgerError) -> HTTPException:
-    return HTTPException(status_code=exc.status_code, detail=exc.detail())
+_http_from_ledger = CodedError.http_exception
 
 
 def _http_from_goal(exc: BaseException) -> HTTPException:

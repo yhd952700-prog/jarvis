@@ -12,7 +12,6 @@ from typing import Dict, Any, Optional, List
 from .base import (
     SandboxBackendBase,
     SandboxBackendType,
-    SandboxBackendStatus,
     ResourceLimits,
     ExecutionResult,
     validate_backend_execute,
@@ -52,11 +51,6 @@ class DockerBackend(SandboxBackendBase):
             return result.returncode == 0
         except (subprocess.TimeoutExpired, FileNotFoundError, OSError):
             return False
-
-    def get_status(self) -> SandboxBackendStatus:
-        if self.is_available():
-            return SandboxBackendStatus.HEALTHY
-        return SandboxBackendStatus.UNAVAILABLE
 
     def get_version(self) -> str:
         if self._version_cache:
