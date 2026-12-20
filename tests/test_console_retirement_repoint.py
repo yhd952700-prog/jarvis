@@ -293,6 +293,75 @@ def test_step3_packaging_required_entries_stay_in_sync() -> None:
     assert "LEGACY_PAYLOAD_SURFACES" in brand_guard
     assert '"ui2-clean",' in brand_guard
     assert '"frontend",' in brand_guard
+    # 第十七批片B 真缺口：发布核验门两面此前不在守卫内——
+    # package-frozen.ps1（release-pipeline 唯一对外命令复用）前端
+    # 新鲜度门只硬要求 console\index.html、ui2 不在门内，步1 删除
+    # 落定后 ui2 齐全也 FAIL 发布；installed_copy_drift.py 前端
+    # 同源只比 console/assets，ui2 入口从不比对且步1 后恒报 diff。
+    # 现 ui2 为硬门/必比，旧包在位才查、缺席只标注。
+    package_frozen = (
+        root / "scripts" / "release" / "package-frozen.ps1"
+    ).read_bytes().decode("utf-8-sig")
+    assert '$ui2Index = Join-Path $RepoRoot "ui2-workbench\\index.html"' in (
+        package_frozen
+    )
+    assert "缺少 $consoleIndex" not in package_frozen
+    drift = (
+        root / "scripts" / "acceptance" / "installed_copy_drift.py"
+    ).read_text(encoding="utf-8")
+    assert 'UI2_INDEX = "ui2-workbench/index.html"' in drift
+    assert "两侧都没有前端构建产物" not in drift
+
+
+def test_step3_installed_copy_drift_gates_ui2_not_legacy(
+    tmp_path: Path,
+) -> None:
+    """第十七批片B：同源检查 ui2 必比、旧包两侧缺席不计差异。"""
+    import importlib.util
+
+    root = Path(__file__).resolve().parents[1]
+    spec = importlib.util.spec_from_file_location(
+        "installed_copy_drift",
+        root / "scripts" / "acceptance" / "installed_copy_drift.py",
+    )
+    assert spec is not None and spec.loader is not None
+    drift = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(drift)
+
+    source = tmp_path / "source"
+    install = tmp_path / "install"
+    for base in (source, install):
+        (base / "src" / "desktop").mkdir(parents=True)
+        (base / "scripts").mkdir(parents=True)
+        for rel in drift.SCRIPT_FILES:
+            (base / rel).write_text("same", encoding="utf-8")
+    _write_index(source, "ui2-workbench/index.html")
+    _write_index(install, "ui2-workbench/index.html")
+    # 旧包两侧缺席（步1 落定态）：无 legacy 行、全 ok。
+    rows = drift._check(source, install)
+    assert all(row["status"] == "ok" for row in rows), rows
+    assert not any(
+        row["target"].startswith("console/") for row in rows
+    ), rows
+    # 装旧 ui2：必报 diff，不被旧包同源掩盖。
+    (install / "ui2-workbench" / "index.html").write_text(
+        "<html>old</html>", encoding="utf-8"
+    )
+    rows = drift._check(source, install)
+    ui2_rows = [
+        row for row in rows if row["target"] == "ui2-workbench/index.html"
+    ]
+    assert ui2_rows and ui2_rows[0]["status"] == "diff", rows
+    # 旧包仅一侧在位：仍报 diff（回滚面同源不放松）。
+    _write_index(install, "ui2-workbench/index.html")
+    legacy = install / "console" / "assets"
+    legacy.mkdir(parents=True)
+    (legacy / "index-abc.js").write_text("x", encoding="utf-8")
+    rows = drift._check(source, install)
+    legacy_rows = [
+        row for row in rows if row["target"].startswith("console/")
+    ]
+    assert legacy_rows and legacy_rows[0]["status"] == "diff", rows
 
 
 def test_mascot_png_no_longer_depends_on_legacy_console_tree() -> None:
