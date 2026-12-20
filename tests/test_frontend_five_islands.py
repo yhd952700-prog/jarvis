@@ -512,10 +512,14 @@ def test_modal_island_fifth_batch():
                  '"vault-use"', '"log"'):
         assert kind in src, kind
     for term in ("mountModalIsland", "mountSpaceMenu",
-                 "mountInlineConfirm", "mountGlobalSearch",
-                 "jc-space-item", "jc-gs-item", "ic-modal",
+                 "mountInlineConfirm",
+                 "jc-space-item", "ic-modal",
                  "关闭并清除", "演示模式不保存凭据明文"):
         assert term in src, term
+    # Command palette moved to its own downshift island (fe-cmd);
+    # the hand-rolled search dialog must not survive in modal.
+    for term in ("mountGlobalSearch", "jc-gs-item", "jcGsInput"):
+        assert term not in src, term
     author = HTML.split("/*__JARVIS_ISLANDS_START__*/")[0] + \
         HTML.split("/*__JARVIS_ISLANDS_END__*/")[-1]
     for term in ("function modal(htmlStr)", "function fieldInputs",
@@ -701,9 +705,11 @@ def test_notify_search_host_seventh_batch():
         encoding="utf-8")
     entry = (ROOT / "frontend/src/workbench/entry.ts").read_text(
         encoding="utf-8")
+    palette = (ROOT / "frontend/src/workbench/"
+               "command-palette-island.tsx").read_text(encoding="utf-8")
     for term in ("mountGlobalSearchButton", "jc-search-btn",
                  "jc-gs-scrim", "全局搜索"):
-        assert term in modal, term
+        assert term in palette, term
     assert "mountGlobalSearchButton" in entry
     for src in (modal, notify):
         for term in ("dangerouslySetInnerHTML", "<style", "data-act",

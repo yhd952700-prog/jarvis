@@ -6,7 +6,7 @@
 // submit goes back through the existing single adapter channel via
 // bridge callbacks that resolve "" on success or an error message.
 // Styling lives in the single ui2 stylesheet (modal/modal-foot/
-// jc-space-menu/jc-gs/ic-* classes) — no component-local style block,
+// jc-space-menu/ic-* classes) — no component-local style block,
 // no HTML-string channel. Secret form values live only in component
 // state and are cleared on submit/unmount, never persisted/logged.
 import React, { useEffect, useRef, useState } from "react";
@@ -541,95 +541,5 @@ export function mountInlineConfirm(el: HTMLElement,
   }
   const root = createRoot(el);
   flushSync(() => root.render(<View />));
-  return () => root.unmount();
-}
-
-// Global search dialog: host collect() stays the search authority
-// (fuzzy scoring over employees/chats/settings/pages); the island
-// owns only query/cursor view state and emits pick intents by index.
-export interface GlobalSearchItem { g: string; t: string; s: string }
-export function mountGlobalSearch(el: HTMLElement,
-  bridge: { onQuery(q: string): GlobalSearchItem[];
-    onPick(index: number): void; onClose(): void }) {
-  function View() {
-    const [q, setQ] = useState("");
-    const [items, setItems] = useState<GlobalSearchItem[]>(
-      () => bridge.onQuery(""));
-    const [cur, setCur] = useState(0);
-    const listRef = useRef<HTMLDivElement>(null);
-    useEffect(() => {
-      const on = listRef.current?.querySelector(".jc-gs-item.on");
-      if (on && (on as HTMLElement).scrollIntoView)
-        (on as HTMLElement).scrollIntoView({ block: "nearest" });
-    }, [cur, items]);
-    let last = "";
-    return (<>
-      <div className="jc-gs-scrim" aria-hidden="true"
-        onClick={() => bridge.onClose()} />
-      <div className="jc-gs-box" role="dialog" aria-label="全局搜索"
-        onKeyDown={(e) => {
-          if (e.key === "Escape") {
-            e.preventDefault(); bridge.onClose();
-          }
-        }}>
-        <button type="button" className="jc-gs-close" aria-label="关闭搜索"
-          onClick={() => bridge.onClose()}>×</button>
-        <input id="jcGsInput" type="search" autoFocus value={q}
-          placeholder="搜索 Bot、聊天、设置" aria-label="搜索 Bot、聊天、设置"
-          onChange={(e) => {
-            setQ(e.target.value);
-            setItems(bridge.onQuery(e.target.value));
-            setCur(0);
-          }}
-          onKeyDown={(e) => {
-            if (e.key === "ArrowDown") {
-              e.preventDefault();
-              setCur(Math.min(items.length - 1, cur + 1));
-            } else if (e.key === "ArrowUp") {
-              e.preventDefault(); setCur(Math.max(0, cur - 1));
-            } else if (e.key === "Enter") {
-              e.preventDefault(); bridge.onPick(cur);
-            }
-          }} />
-        <div id="jcGsList" ref={listRef}>
-          {!items.length
-            ? <div className="jc-gs-empty">没有找到</div>
-            : items.map((it, i) => {
-                const head = it.g !== last ? it.g : "";
-                last = it.g;
-                return (<React.Fragment key={i}>
-                  {head ? <div className="jc-gs-h">{head}</div> : null}
-                  <button type="button" data-gs={i}
-                    className={"jc-gs-item" + (i === cur ? " on" : "")}
-                    onClick={() => bridge.onPick(i)}>
-                    <span className="jc-grow">{it.t}</span>
-                    {it.s ? <small>{it.s}</small> : null}
-                  </button>
-                </React.Fragment>);
-              })}
-        </div>
-      </div>
-    </>);
-  }
-  const root = createRoot(el);
-  flushSync(() => root.render(<View />));
-  return () => root.unmount();
-}
-
-// Global search entry button: same island authority as the dialog,
-// one onOpen intent back to the host (no action dispatch, no
-// second search channel; Ctrl/Cmd+K stays the host shortcut).
-export function mountGlobalSearchButton(el: HTMLElement,
-  bridge: { onOpen(): void }) {
-  const root = createRoot(el);
-  flushSync(() => root.render(
-    <button className="jc-search-btn" type="button"
-      aria-label="全局搜索" title="搜索"
-      onClick={() => bridge.onOpen()}>
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
-        strokeWidth="2">
-        <circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" />
-      </svg>
-    </button>));
   return () => root.unmount();
 }

@@ -776,7 +776,7 @@ body.mobile .jc-npanel{width:min(300px,calc(100vw - 28px))}
 .jc-gs-h{font-size:12px;color:var(--ink3,#999);margin:14px 4px 6px;font-weight:650}
 .jc-gs-item{display:flex;gap:10px;align-items:center;width:100%;text-align:left;border:0;background:none;border-radius:12px;padding:11px 10px;cursor:pointer;color:var(--ink);font-size:15px;min-height:48px}
 .jc-gs-item small{color:var(--ink2);font-size:13px}
-.jc-gs-item.on{background:var(--surface-selected,#f3ead9)}
+.jc-gs-item[data-selected="true"]{background:var(--surface-selected,#f3ead9)}
 .jc-gs-empty{color:var(--ink2);text-align:center;padding:22px;font-size:14px}
 
 /* ===== [14]  ===== */
@@ -3863,8 +3863,8 @@ Error generating stack: `+o.message+`
     return request("/v1/workflow/runs/"+encodeURIComponent(runId)+"/recovery-status")}
   /* ⑰ 账号记忆:/v1/memory/entries 列表检索增改删 + /search 跨Bot。 */
   function listMemory(q,spaceId){return request("/v1/memory/entries"+qsOf([["limit",100],["q",q],["space_id",spaceId]]))}
-  function searchMemory(q,limitOrSpaceId){
-    var limit=20,spaceId;
+  function searchMemory(q,limitOrSpaceId,spaceIdArg){
+    var limit=20,spaceId=spaceIdArg;
     if(typeof limitOrSpaceId==="number")limit=limitOrSpaceId;
     else if(typeof limitOrSpaceId==="string"&&limitOrSpaceId)spaceId=limitOrSpaceId;
     return request("/v1/memory/search?q="+encodeURIComponent(needId(q,"搜索词"))+"&limit="+(Number(limit)||5)+(spaceId?"&space_id="+encodeURIComponent(spaceId):""))}
@@ -4713,18 +4713,20 @@ Error generating stack: `+o.message+`
   function saveTimezone(timezone) {
     return updateAccountSettings({ timezone: needId(timezone, "时区") });
   }
-  function searchBots(query) {
-    return request("/v1/workbench/bots?q=" + enc(needId(query, "搜索词")));
+  function searchBots(query, spaceId) {
+    return request("/v1/workbench/bots?q=" + enc(needId(query, "搜索词")) +
+      (spaceId ? "&space_id=" + enc(spaceId) : ""));
   }
-  function searchSessions(query, limit) {
+  function searchSessions(query, limit, spaceId) {
     return request("/v1/sessions/search?q=" + enc(needId(query, "搜索词")) +
-      "&limit=" + (Number(limit) || 10));
+      "&limit=" + (Number(limit) || 10) +
+      (spaceId ? "&space_id=" + enc(spaceId) : ""));
   }
-  function globalSearch(query, limit) {
+  function globalSearch(query, limit, spaceId) {
     var q = needId(query, "搜索词");
     var n = Number(limit) || 10;
-    var out = { query: q, bots: [], sessions: [], files: [], memory: [],
-      errors: {} };
+    var out = { query: q, bots: [], sessions: [], tasks: [], files: [],
+      memory: [], errors: {} };
     function rows(d, keys) {
       for (var i = 0; i < keys.length; i++) {
         if (d && Array.isArray(d[keys[i]])) return d[keys[i]];
@@ -4736,10 +4738,18 @@ Error generating stack: `+o.message+`
         function (e) { out.errors[key] = errorText(e); });
     }
     return Promise.all([
-      job("bots", searchBots(q), ["bots"]),
-      job("sessions", searchSessions(q, n), ["results", "items"]),
-      job("files", searchFiles(q, n), ["results", "items", "files"]),
-      job("memory", searchMemory(q, Math.min(n, 20)), ["results", "items"])
+      job("bots", searchBots(q, spaceId), ["bots"]),
+      job("sessions", searchSessions(q, n, spaceId), ["results", "items"]),
+      job("tasks", listTasks(undefined, spaceId).then(function (d) {
+        var rows = (d && (d.tasks || d.items || d.results)) || [];
+        var needle = q.toLowerCase();
+        return { tasks: rows.filter(function (r) {
+          return String((r && (r.title || r.instruction || r.name)) || "")
+            .toLowerCase().indexOf(needle) >= 0;
+        }).slice(0, n) };
+      }), ["tasks"]),
+      job("files", searchFiles(q, n, spaceId), ["results", "items", "files"]),
+      job("memory", searchMemory(q, Math.min(n, 20), spaceId), ["results", "items"])
     ]).then(function () { return out; });
   }
   function healthBar() {
@@ -6700,7 +6710,7 @@ async function p35Load(kind,runId){if(p35State.busy)return;p35State.kind=kind;co
 async function p35bLoad(kind){if(p35bState.busy)return;p35bState.kind=kind;const A=window.JarvisAdapter;if(!LIVE||!A){p35bState.text="「"+(P35BSTATE_LABEL[kind]||kind)+"」原型模式未连接后端，连接后从后端读取，不显示假数据。";renderSettings();return}p35bState.busy=kind;p35bState.text="正在从后端读取…";renderSettings();try{let t="";const n=(d,k)=>d&&d[k]!=null?d[k]:"—";if(kind==="skills"){const d=await A.listSkills();const rows=d.skills||[];t="技能共 "+n(d,"total")+" 个，已启用 "+n(d,"enabled")+" 个"+(rows.length?"："+rows.slice(0,5).map(r=>r.name||r.id||r.skill_id||"未命名").join("、"):"（暂无）")}else if(kind==="memory"){const d=await A.listMemoryEntries({limit:20});const rows=d.entries||[];t="记忆条目本页 "+rows.length+" 条"+(d.has_more?"（还有更多）":"")+(rows.length?"："+rows.slice(0,3).map(r=>String(r.text||r.content||"").slice(0,30)).join("；"):"（暂无）")}else if(kind==="knowledge"){const s=await A.knowledgeStatus();const d=await A.listKnowledgeDocuments(20,0);const rows=d.documents||d.items||[];t="知识库状态 "+(s.enabled===false?"未启用":"已启用")+"，文档本页 "+rows.length+" 篇"+(rows.length?"："+rows.slice(0,5).map(r=>r.title||r.doc_id||r.id||"未命名").join("、"):"（暂无）")}else if(kind==="files"){const d=await A.listFiles("");const rows=d.entries||[];const sp=(d.scope&&Array.isArray(d.scope.spaces))?d.scope.spaces:[];t="文件空间根目录共 "+(d.count!=null?d.count:rows.length)+" 项"+(rows.length?"："+rows.slice(0,5).map(r=>r.name||r.path||"未命名").join("、"):"（暂无）")+(sp.length?("；后端下发空间文件区 "+sp.length+" 个，共享/私有入口见下方「文件区」卡"):"；无空间文件区，旧账号区口径")}else if(kind==="about"){const d=await A.aboutInfo();const fe=d.frontend||{};t="关于：产品 "+(d.app||"JARVIS")+" "+(d.version||"未记录")+"；前端 "+(fe.sha256?("ui2 "+String(fe.sha256).slice(0,8)):"未记录")+"；后端 "+(d.backend_version||"未记录")+"；迁移 "+(d.migration_revision||"未记录")+"；Runtime "+((d.runtime&&d.runtime.python)?("Python "+d.runtime.python):(d.python_version?("Python "+d.python_version):"未记录"))+"；提交 "+(d.commit?String(d.commit).slice(0,12):"未记录")+"；构建时间 "+(d.build_time||"未记录")+"；出站清单在后端登记表，隐私口径以关于页为准"}else if(kind==="diagnostics"){const d=await A.systemHealth();t="系统状态：网关 "+(d.gateway_status||"—")+"，CPU "+(d.cpu_percent!=null?d.cpu_percent+"%":"—")+"，内存 "+(d.memory_percent!=null?d.memory_percent+"%":"—")+"，磁盘已用 "+(d.disk_used_percent!=null?d.disk_used_percent+"%":"—")}p35bState.text=t}catch(e){p35bState.text="读取失败："+(A.errorText?A.errorText(e):e)}p35bState.busy="";renderSettings()}
 async function p35cLoad(kind){if(p35cState.busy)return;p35cState.kind=kind;const A=window.JarvisAdapter;if(!LIVE||!A){p35cState.text="「"+(P35CSTATE_LABEL[kind]||kind)+"」原型模式未连接后端，连接后从后端读取，不显示假数据。";renderSettings();return}p35cState.busy=kind;p35cState.text="正在从后端读取…";renderSettings();try{let t="";const rowsOf=(d,ks)=>{for(const k of ks){if(d&&Array.isArray(d[k]))return d[k]}return Array.isArray(d)?d:null};const brief=d=>JSON.stringify(d).slice(0,240);if(kind==="connections"){const d=await A.loadConnections(curSpaceId());const rows=rowsOf(d,["services","connections","items"]);t=rows?("连接中心共 "+rows.length+" 个服务"+(rows.length?"："+rows.slice(0,5).map(r=>(r.name||r.service_id||r.id||"未命名")+"（"+ownLabel(r.ownership)+"）").join("、"):"（暂无）")):("连接中心："+brief(d))}else if(kind==="ops"){const d=await A.opsLayer0();t="操作台四数字：今日用量 "+(d.today_tokens!=null?d.today_tokens:"—")+"，其余见后端汇总 "+brief(d).slice(0,160)}else if(kind==="allowlist"){const d=await A.hostAllowlist();const rows=rowsOf(d,["entries","allowlist","items"]);t=rows?("主机命令白名单共 "+rows.length+" 条"+(rows.length?"："+rows.slice(0,5).map(r=>r.capability_id||r.program||"未命名").join("、"):"（暂无，新增需确认流程）")):("主机命令白名单："+brief(d))}else if(kind==="backup"){const d=await A.backupStatus();t="备份状态："+brief(d)}else if(kind==="shared"){const d=await A.listSharedThreads();const rows=rowsOf(d,["threads","items"]);t=rows?("共享话题共 "+rows.length+" 个"+(rows.length?"："+rows.slice(0,5).map(r=>r.title||r.thread_id||"未命名").join("、"):"（暂无）")):("共享话题："+brief(d))}else if(kind==="support"){const d=await A.listSupportTickets();const rows=rowsOf(d,["tickets","items"]);t=rows?("支持工单共 "+rows.length+" 张"+(rows.length?"："+rows.slice(0,5).map(r=>r.subject||r.id||"未命名").join("、"):"（暂无）")):("支持工单："+brief(d))}else if(kind==="mydata"){const d=await A.myUsagePolicy();t="我的用量规则："+brief(d)+"（导出/删除两段已接后端接口，删除需预览+确认，不在此小卡触发）"}else if(kind==="operations"){const d=await A.dashboardSummary();const a=await A.listAlerts();const rows=rowsOf(a,["alerts","items"]);t="运行概况："+brief(d).slice(0,160)+(rows?("；告警 "+rows.length+" 条"):"")}else if(kind==="overview"){const d=await A.dashboardRoster();const rows=rowsOf(d,["roster","employees","bots","items"]);t=rows?("总览名册共 "+rows.length+" 名员工"+(rows.length?"："+rows.slice(0,5).map(r=>r.name||r.id||"未命名").join("、"):"")):("总览："+brief(d))}else if(kind==="selfmod"){const d=await A.listSelfModProposals();const rows=rowsOf(d,["proposals","items"]);t=rows?("自改提案共 "+rows.length+" 条"+(rows.length?"："+rows.slice(0,5).map(r=>r.title||r.proposal_id||r.id||"未命名").join("、"):"（暂无）")):("自改提案："+brief(d))}p35cState.text=t}catch(e){p35cState.text="读取失败："+(A.errorText?A.errorText(e):e)}p35cState.busy="";renderSettings()}
 /* pages35d收尾小卡：非路由件只读查看（真后端，失败明示；保险库只显锁定态与掩码标签，锁/解锁/删除/生成密码只接 adapter 不在此触发；E6本机偏好无后端契约明示仅本机） */
-async function p35dLoad(kind,query){if(p35dState.busy)return;p35dState.kind=kind;const A=window.JarvisAdapter;if(kind==="e6"){const about=LIVE&&A?await A.aboutInfo().catch(e=>({error:A.errorText?A.errorText(e):String(e)})):null;p35dState.text="设置聚合（本机偏好，无后端同步）：通知开关与免打扰、日期格式、字体、快捷键、反馈本机记录只存本浏览器；本机时区选择 "+(uiSet.timezone==="auto"?("自动检测（"+detectedTZ()+"）"):uiSet.timezone)+(about?(about.error?("；版本读取失败："+about.error):("；后端版本 "+(about.version||about.app_version||"—"))):"；原型模式未连接后端，版本未读取")+"。反馈提交走「反馈与支持」后端工单。";renderSettings();return}if(!LIVE||!A){p35dState.text="「"+(P35DSTATE_LABEL[kind]||kind)+"」原型模式未连接后端，连接后从后端读取，不显示假数据。";renderSettings();return}p35dState.busy=kind;p35dState.text="正在从后端读取…";renderSettings();try{let t="";if(kind==="vault"){const s=await A.vaultStatus();if(s.locked){t="后端保险库已锁定（解锁需确认流程，不在此小卡触发；完整凭据永不在此显示）"}else{const d=await A.listVaultEntries({spaceId:curSpaceId()});const rows=d.entries||[];t="后端保险库未锁定，条目共 "+(d.total!=null?d.total:rows.length)+" 条（只显掩码标签）"+((d.corrupt_entry_ids||[]).length?("；警告：有 "+d.corrupt_entry_ids.length+" 条条目数据损坏，已隔离不显示（编号："+d.corrupt_entry_ids.slice(0,5).join("、")+"），其余条目不受影响，请截图发给 Hughes 处理"):"")+(rows.length?"："+rows.slice(0,5).map(r=>r.label||"未命名").join("、"):"（暂无）")}}else if(kind==="timezone"){const d=await A.accountSettings();t="后端账号设置：时区 "+(d.timezone||"—")+"，语言 "+(d.language||"—")+"，每日摘要 "+(d.daily_digest_enabled?"开":"关")+"，成本路由 "+(d.cost_routing_enabled?"开":"关")+"（时区改选自动同步后端，失败会明示；每日摘要/成本路由可在可操作卡开关）"}else if(kind==="search"){const _q=String(query||"").trim();if(!_q){t="先填搜索词再全局搜索。"}else{const d=await A.globalSearch(_q,10);const names=(rows,ks)=>rows.slice(0,3).map(r=>{for(const k of ks){if(r&&r[k])return String(r[k]).slice(0,40)}return "未命名"}).join("、");const errs=Object.keys(d.errors||{});t="全局搜索「"+d.query+"」：员工 "+d.bots.length+"（"+names(d.bots,["name"])+"），会话 "+d.sessions.length+"（"+names(d.sessions,["title","session_id"])+"），文件 "+d.files.length+"（"+names(d.files,["name","path"])+"），记忆 "+d.memory.length+"（"+names(d.memory,["title","key","text"])+"）"+(errs.length?("；以下来源这次没查成（不是没结果）："+errs.join("、")):"")}}else if(kind==="health"){const d=await A.healthBar();const pct=v=>v==null?"—":Math.round(v)+"%";t="主机健康：CPU "+pct(d.cpuPercent)+"，内存 "+pct(d.memoryPercent)+"，磁盘已用 "+pct(d.diskUsedPercent)+"，磁盘剩余 "+(d.diskFreeGb==null?"—":d.diskFreeGb+" GB")+"，网关 "+(d.gatewayStatus==="ok"?"正常":d.gatewayStatus==="degraded"?"降级":"—")+"（常驻健康条轮询未做，此为手动查看）"}p35dState.text=t}catch(e){p35dState.text="读取失败："+(A.errorText?A.errorText(e):e)}p35dState.busy="";renderSettings()}
+async function p35dLoad(kind,query){if(p35dState.busy)return;p35dState.kind=kind;const A=window.JarvisAdapter;if(kind==="e6"){const about=LIVE&&A?await A.aboutInfo().catch(e=>({error:A.errorText?A.errorText(e):String(e)})):null;p35dState.text="设置聚合（本机偏好，无后端同步）：通知开关与免打扰、日期格式、字体、快捷键、反馈本机记录只存本浏览器；本机时区选择 "+(uiSet.timezone==="auto"?("自动检测（"+detectedTZ()+"）"):uiSet.timezone)+(about?(about.error?("；版本读取失败："+about.error):("；后端版本 "+(about.version||about.app_version||"—"))):"；原型模式未连接后端，版本未读取")+"。反馈提交走「反馈与支持」后端工单。";renderSettings();return}if(!LIVE||!A){p35dState.text="「"+(P35DSTATE_LABEL[kind]||kind)+"」原型模式未连接后端，连接后从后端读取，不显示假数据。";renderSettings();return}p35dState.busy=kind;p35dState.text="正在从后端读取…";renderSettings();try{let t="";if(kind==="vault"){const s=await A.vaultStatus();if(s.locked){t="后端保险库已锁定（解锁需确认流程，不在此小卡触发；完整凭据永不在此显示）"}else{const d=await A.listVaultEntries({spaceId:curSpaceId()});const rows=d.entries||[];t="后端保险库未锁定，条目共 "+(d.total!=null?d.total:rows.length)+" 条（只显掩码标签）"+((d.corrupt_entry_ids||[]).length?("；警告：有 "+d.corrupt_entry_ids.length+" 条条目数据损坏，已隔离不显示（编号："+d.corrupt_entry_ids.slice(0,5).join("、")+"），其余条目不受影响，请截图发给 Hughes 处理"):"")+(rows.length?"："+rows.slice(0,5).map(r=>r.label||"未命名").join("、"):"（暂无）")}}else if(kind==="timezone"){const d=await A.accountSettings();t="后端账号设置：时区 "+(d.timezone||"—")+"，语言 "+(d.language||"—")+"，每日摘要 "+(d.daily_digest_enabled?"开":"关")+"，成本路由 "+(d.cost_routing_enabled?"开":"关")+"（时区改选自动同步后端，失败会明示；每日摘要/成本路由可在可操作卡开关）"}else if(kind==="search"){const _q=String(query||"").trim();if(!_q){t="先填搜索词再全局搜索。"}else{const d=await A.globalSearch(_q,10,curSpaceId());const names=(rows,ks)=>rows.slice(0,3).map(r=>{for(const k of ks){if(r&&r[k])return String(r[k]).slice(0,40)}return "未命名"}).join("、");const errs=Object.keys(d.errors||{});t="全局搜索「"+d.query+"」：员工 "+d.bots.length+"（"+names(d.bots,["name"])+"），会话 "+d.sessions.length+"（"+names(d.sessions,["title","session_id"])+"），文件 "+d.files.length+"（"+names(d.files,["name","path"])+"），记忆 "+d.memory.length+"（"+names(d.memory,["title","key","text"])+"）"+(errs.length?("；以下来源这次没查成（不是没结果）："+errs.join("、")):"")}}else if(kind==="health"){const d=await A.healthBar();const pct=v=>v==null?"—":Math.round(v)+"%";t="主机健康：CPU "+pct(d.cpuPercent)+"，内存 "+pct(d.memoryPercent)+"，磁盘已用 "+pct(d.diskUsedPercent)+"，磁盘剩余 "+(d.diskFreeGb==null?"—":d.diskFreeGb+" GB")+"，网关 "+(d.gatewayStatus==="ok"?"正常":d.gatewayStatus==="degraded"?"降级":"—")+"（常驻健康条轮询未做，此为手动查看）"}p35dState.text=t}catch(e){p35dState.text="读取失败："+(A.errorText?A.errorText(e):e)}p35dState.busy="";renderSettings()}
 /* pages35 a-d 只读卡结构化快照（settings-island 唯一渲染面，旧
    p35*CardHTML 字符串函数已删；状态仍在本模块，adapter 单接缝）。 */
 window.p35Snapshot=function(){const A=window.JarvisAdapter;
@@ -6896,7 +6906,7 @@ async function p35fDo(kind){
   else if(kind==="conn-notion"){const tok=p35fSecret("notionToken");if(!need(tok,"连接 Notion 失败：先填 Integration token（只发后端校验保存，不在此留存）。"))return;if(await p35eConfirm("连接 Notion？后端会实测 token 并保存进保险库。")&&await p35eRun("连接 Notion",A=>A.connectNotion({token:tok,visible_bots:[],...ownBody(ownFromPick("p35f-conn-space"))}),"Notion 已连接（后端已确认）。"))await p35eLoad("connections");p35fClearSecrets()}
   else if(kind==="conn-slack"){const tok=p35fSecret("slackToken"),sec=p35fSecret("slackSecret");if(!need(tok&&sec,"连接 Slack 失败：先填 Bot Token 和 Signing Secret（只发后端保存）。"))return;if(await p35eConfirm("连接 Slack？凭据保存进后端保险库。")&&await p35eRun("连接 Slack",A=>A.connectSlack({bot_token:tok,signing_secret:sec,visible_bots:[],...ownBody(ownFromPick("p35f-conn-space"))}),"Slack 已连接（后端已确认）。"))await p35eLoad("connections");p35fClearSecrets()}
   else if(kind==="conn-wordpress"){const site=p35eVal("wpSite"),user=p35eVal("wpUser"),pw=p35fSecret("wpAppPw");if(!need(site&&user&&pw,"连接 WordPress 失败：先填站点地址、用户名和应用密码（只发后端保存）。"))return;if(await p35eConfirm("连接 WordPress 站点「"+site+"」？应用密码保存进后端保险库。")&&await p35eRun("连接 WordPress",A=>A.connectWordpress({site_url:site,username:user,app_password:pw,visible_bots:[],...ownBody(ownFromPick("p35f-conn-space"))}),"WordPress 已连接（后端已确认）。"))await p35eLoad("connections");p35fClearSecrets()}
-  else if(kind==="global-search"){const q=p35eVal("globalQ");if(!need(q,"全局搜索失败：先填搜索词。"))return;const s=p35fSearchStore();s.history=[q,...s.history.filter(x=>x!==q)].slice(0,8);p35fSearchSave(s);await p35eRun("全局搜索",A=>A.globalSearch(q,10),d=>{const errs=Object.keys(d.errors||{});return "全局搜索「"+q+"」：员工 "+d.bots.length+"、会话 "+d.sessions.length+"、文件 "+d.files.length+"、记忆 "+d.memory.length+(errs.length?"；没查成的来源（不是没结果）："+errs.join("、"):"")+"。历史/收藏只存本机。"})}
+  else if(kind==="global-search"){const q=p35eVal("globalQ");if(!need(q,"全局搜索失败：先填搜索词。"))return;const s=p35fSearchStore();s.history=[q,...s.history.filter(x=>x!==q)].slice(0,8);p35fSearchSave(s);await p35eRun("全局搜索",A=>A.globalSearch(q,10,curSpaceId()),d=>{const errs=Object.keys(d.errors||{});return "全局搜索「"+q+"」：员工 "+d.bots.length+"、会话 "+d.sessions.length+"、文件 "+d.files.length+"、记忆 "+d.memory.length+(errs.length?"；没查成的来源（不是没结果）："+errs.join("、"):"")+"。历史/收藏只存本机。"})}
 }
 /* p35e/f 可操作卡 island 化（第五批片A）：旧 HTML 字符串卡渲染整删，settings-island 结构化快照+意图桥唯一渲染面；
    动作逻辑仍 p35eLoad/Act/Do + p35fLoad/Act/Do 经 JarvisAdapter 单
@@ -10965,10 +10975,13 @@ if(window.JarvisClean&&JarvisClean.register)JarvisClean.register("notify",{load:
 
 
 <script>
-/* 全局搜索:Bot/聊天/设置/页面,键盘上下回车Esc,真跳转 */
+/* 命令面板:员工/对话/任务/设置/页面,Ctrl/Cmd+K 打开,上下回车直达。
+   面板核心 downshift useCombobox(command-palette island);宿主只做数据合并——本地
+   员工/设置/页面即时出,后端命中走 adapter 单通道 globalSearch
+   (bots/sessions/tasks),不另开搜索通道、不扫内存聊天冒充后端。 */
 (function(){
 "use strict";
-var items=[],open=false;
+var byId={},open=false;
 function mobile(){return document.body.classList.contains("mobile")}
 function goBot(id){
  if(typeof sel!=="undefined")sel=id;
@@ -10976,52 +10989,95 @@ function goBot(id){
  else if(typeof show==="function")show("chat");
  if(typeof renderAll==="function")renderAll();
 }
-function collect(q){
- q=(q||"").trim();items=[];
+function goView(v){
+ if(mobile()){if(typeof phShow==="function")phShow(v)}
+ else if(typeof show==="function")show(v);
+}
+function collectLocal(q,items,seen){
  var H=JarvisClean.hermes;
  function scored(hay){return q?H.fuzzyScoreMulti(hay,q):{score:0}}
  var emps=[];try{emps=(typeof state!=="undefined"&&state.employees)||[]}catch(e){}
  emps.forEach(function(e){
   var m=scored(e.name+" "+(e.role||"")+" "+(e.desc||"")+" "+(e.dept||""));
-  if(m)items.push({g:"Bot",t:e.name,s:e.role||e.desc||"",score:m.score,fn:function(){goBot(e.id)}});
+  if(m&&!seen["bot:"+e.id]){seen["bot:"+e.id]=1;
+   items.push({id:"bot:"+e.id,g:"员工",t:e.name,s:e.role||e.desc||"",
+    score:m.score,fn:function(){goBot(e.id)}});}
  });
- if(q){
-  try{
-   var chats=(typeof state!=="undefined"&&state.chats)||{};
-   Object.keys(chats).forEach(function(id){
-    (chats[id]||[]).forEach(function(m){
-     var tx=String(m.text||"");
-     var at=tx.toLowerCase().indexOf(q.toLowerCase());
-     if(at>=0){
-      var e=emps.filter(function(x){return x.id===id})[0];
-      items.push({g:"聊天",t:tx.slice(0,60),s:e?e.name:"",score:10-Math.min(at,100)*0.05,fn:function(){goBot(id)}});
-     }});
-   });
-  }catch(e){}
- }
- [["通用","general"],["Bot 设置","bot"],["权限","perm"],["保险库设置","vault"],["用量","usage"]].forEach(function(p){
+ [["通用","general"],["员工设置","bot"],["权限","perm"],
+  ["保险库设置","vault"],["用量","usage"]].forEach(function(p){
   var m=scored(p[0]+" 设置");
-  if(m)
-   items.push({g:"设置",t:p[0],s:"设置",score:m.score,fn:function(){
-     if(mobile()){if(typeof phShow==="function")phShow("settings")}else if(typeof show==="function")show("settings");
-     if(typeof setGroup==="function")setGroup(p[1]);
-   }});
+  if(m)items.push({id:"set:"+p[1],g:"设置",t:p[0],s:"设置",score:m.score,
+   fn:function(){goView("settings");
+    if(typeof setGroup==="function")setGroup(p[1]);}});
  });
- [["工作","work"],["组织架构","org"],["连接模型","models"],["连接应用","apps"],["技能","skills"],["工具","tools"],["保险库","vault"]].forEach(function(p){
+ [["工作","work"],["组织架构","org"],["连接模型","models"],
+  ["连接应用","apps"],["技能","skills"],["工具","tools"],
+  ["保险库","vault"]].forEach(function(p){
   var m=scored(p[0]);
-  if(m)
-   items.push({g:"页面",t:p[0],s:"",score:m.score,fn:function(){
-     if(mobile()){if(typeof phShow==="function")phShow(p[1])}else if(typeof show==="function")show(p[1]);
-   }});
+  if(m)items.push({id:"page:"+p[1],g:"页面",t:p[0],s:"",score:m.score,
+   fn:function(){goView(p[1])}});
  });
- if(q)items=items.map(function(it,i){return{it:it,i:i}}).sort(function(a,b){return (b.it.score-a.it.score)||(a.i-b.i)}).map(function(x){return x.it});
- items=items.slice(0,40);
+ return emps;
+}
+function collect(q){
+ q=(q||"").trim();
+ var items=[],seen={};
+ var emps=collectLocal(q,items,seen);
+ function finish(){
+  var order={"员工":0,"对话":1,"任务":2,"设置":3,"页面":4,"后端":5};
+  items.sort(function(a,b){
+   return (order[a.g]-order[b.g])||(b.score-a.score)});
+  items=items.slice(0,60);
+  byId={};items.forEach(function(it){byId[it.id]=it});
+  return items.map(function(it){
+   return {id:it.id,g:it.g,t:it.t,s:it.s}});
+ }
+ var live=(typeof LIVE!=="undefined"&&LIVE&&window.JarvisAdapter&&
+  JarvisAdapter.globalSearch);
+ if(!q||!live)return Promise.resolve(finish());
+ return JarvisAdapter.globalSearch(q,10,
+  (typeof curSpaceId==="function"?curSpaceId():undefined)).then(function(d){
+  (d.bots||[]).forEach(function(b){
+   var id=b.id||b.bot_id;if(!id||seen["bot:"+id])return;
+   seen["bot:"+id]=1;
+   items.push({id:"bot:"+id,g:"员工",t:b.name||String(id),
+    s:b.role||b.description||"",score:5,
+    fn:function(){goBot(id)}});
+  });
+  (d.sessions||[]).forEach(function(r){
+   var sid=String(r.session_id||r.sessionId||"");
+   var botId=sid.indexOf("workbench-")===0?sid.slice(10):"";
+   var emp=emps.filter(function(x){return x.id===botId})[0];
+   var tx=String(r.snippet||r.title||r.text||"").trim();
+   if(!tx)return;
+   items.push({id:"chat:"+sid+":"+items.length,g:"对话",
+    t:tx.slice(0,60),s:emp?emp.name:"",score:5,
+    fn:function(){if(botId)goBot(botId);else goView("work")}});
+  });
+  (d.tasks||[]).forEach(function(r){
+   var tid=r.id||r.task_id||"";
+   var title=String(r.title||r.instruction||r.name||"").trim();
+   if(!title)return;
+   items.push({id:"task:"+(tid||title),g:"任务",t:title.slice(0,60),
+    s:[r.status,r.assignee_name].filter(Boolean).join(" · "),score:5,
+    fn:function(){goView("work")}});
+  });
+  var errs=d.errors?Object.keys(d.errors):[];
+  if(errs.length)items.push({id:"backend:notice",g:"后端",
+   t:"部分后端搜索未返回（"+errs.join("/")+"）",
+   s:"本地结果仍可直达",score:-1,fn:function(){}});
+  return finish();
+ },function(){
+  items.push({id:"backend:notice",g:"后端",t:"后端搜索未连接",
+   s:"本地结果仍可直达",score:-1,fn:function(){}});
+  return finish();
+ });
 }
 var gsUnmount=null;
 function closeGs(){open=false;var d=document.getElementById("jcGs");
  if(d)d.classList.remove("on");
  if(gsUnmount){try{gsUnmount()}catch(e){}gsUnmount=null}}
-function pick(i){var it=items[i];if(!it)return;closeGs();it.fn()}
+function pick(id){var it=byId[id];if(!it)return;closeGs();it.fn()}
 window.jcGlobalSearch=function(){
  var boot=window.JarvisIslandsBoot;
  if(!boot||!boot.mountGlobalSearch)return;
@@ -11030,9 +11086,7 @@ window.jcGlobalSearch=function(){
  if(gsUnmount){try{gsUnmount()}catch(e){}gsUnmount=null}
  open=true;d.classList.add("on");
  gsUnmount=boot.mountGlobalSearch(d,{
-  onQuery:function(q){collect(q);
-   return items.map(function(it){return{g:it.g,t:it.t,s:it.s}})},
-  onPick:pick,onClose:closeGs});
+  onQuery:collect,onPick:pick,onClose:closeGs});
 };
 JarvisClean.on(document,"keydown",function(ev){
  if((ev.metaKey||ev.ctrlKey)&&String(ev.key).toLowerCase()==="k"){ev.preventDefault();window.jcGlobalSearch()}

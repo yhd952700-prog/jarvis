@@ -2001,3 +2001,26 @@ xterm/PixiJS/OpenBone 已测不采用（本表 600-604 行）不重做；
 克隆/UUID 量级小且 foundation 为内联同步源，留地基批。
 防撞未碰：连接模型/设置页（jcFmtDate 日期偏好、legacyDate、
 settings-island）、前端24 adapter/console、V3-V10 收口行。
+
+## fe-cmd 命令面板（2026-12-19，建议A分片1）
+
+审计旧实现：modal-island 手写全局搜索（自写上下/回车/Esc、
+无 combobox ARIA），宿主 collect 只搜内存 employees + state.chats
++ 硬编码设置/页面，无任务、不接后端（adapter.globalSearch 只在
+设置页用）。选型：cmdk 1.1.1（MIT，npm 包内 LICENSE.md 核实）
+实装后否决——Command.Dialog 挂载使 Radix focus-scope 的
+MutationObserver 进 bundle，违反 ui2 地基不变量（sync 校验拦截
+实证），且 bundle +62KB；kbar/headlessui/ariakit 依赖面更重。
+改选 downshift 9.6.0 useCombobox（MIT，Copyright PayPal，包内
+LICENSE 核实，零 UI 主张、无 MutationObserver）：键盘导航/
+highlightedIndex/ARIA combobox-listbox-option/滚动跟随为其核心，
+过滤排序归宿主+后端。真装入 command-palette-island，宿主
+collect 合并本地员工/设置/页面与 adapter 单通道
+globalSearch 后端命中（bots/对话 sessions/任务 tasks，任务经
+listTasks 真台账按题过滤并入 globalSearch），回车直达员工对话/
+工作任务/设置组/页面；后端部分失败如实出「部分后端搜索未返回」
+不冒充。删旧：modal 手写搜索整删、内存聊天扫描删、index pick
+删、.jc-gs-item.on 选中样式删（data-selected 唯一）。形态保护：
+菜单工作/组织架构/连接模型/设置不变，用量只在设置，jc-gs
+样式与入口钮/Ctrl+K 不变。计数作者源 innerHTML/data-act/
+!important 0/0/0、listener 1；bundle +23,840B（downshift）。
