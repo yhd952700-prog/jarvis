@@ -973,7 +973,7 @@ function P35OpsFold({ group, snap, bridge }: {
             const q = (forms.globalQ ?? "").trim();
             if (q) setForms({ ...forms, globalQ: q });
             act("fdo", "global-search");
-          }}>全局搜索</button></>)}
+          }}>执行搜索</button></>)}
         {hist.length ? (
           <div className="set-row">
             <div className="tx"><b>搜索历史/收藏（本机）</b>
@@ -1293,7 +1293,7 @@ function General({ snap, bridge }: { snap: SettingsSnapshot; bridge: SettingsBri
       <div className="card"><div className="k">通知与输入</div>
         <Line t="通知提醒" d="做完了 / 卡住了 / 要你拍板 / 预算提醒">
           <button className="set-btn" onClick={() => bridge.onSimple("search")}>搜索</button>
-          <button className="set-btn" onClick={() => bridge.onSimple("notify")}>通知中心</button>
+          <button className="chip" onClick={() => bridge.onSimple("notify")}>前往通知中心 →</button>
         </Line>
         <div data-jc-card="push" />
         <Line t="回车发送" d="输入框按回车发送消息">
@@ -1380,12 +1380,12 @@ function SettingsPage({ snap, bridge }: { snap: SettingsSnapshot; bridge: Settin
               </label>
             </Line>
             <Line t="默认模型" d="新 Bot 使用的模型">
-              <button className="set-btn" onClick={() => bridge.onGo("models")}>连接模型</button>
+              <button className="chip" onClick={() => bridge.onGo("models")}>前往连接模型 →</button>
             </Line>
             <Line t="记忆范围" d="每位 Bot 私有记忆，空间内隔离"><Tag t="私有" /></Line>
             <Line t="定时任务" d="定时与重复任务">
-              <button className="set-btn" onClick={() => bridge.onSimple("routines")}>
-                打开定时任务</button>
+              <button className="chip" onClick={() => bridge.onSimple("routines")}>
+                前往定时任务 →</button>
             </Line>
             <div data-jc-card="reminder" />
             <Line t="导出 Bot" d="导出员工名单，不含密钥">
@@ -1402,18 +1402,18 @@ function SettingsPage({ snap, bridge }: { snap: SettingsSnapshot; bridge: Settin
             <Line t="例外名单" d="对外发送 / 发布、付款、购买、合同、支出、API Key 始终先批准">
               <Tag t="恒先问" /></Line>
             <Line t="应用权限" d="已连接应用的授权范围">
-              <button className="set-btn" onClick={() => bridge.onGo("apps")}>打开连接应用</button>
+              <button className="chip" onClick={() => bridge.onGo("apps")}>前往连接应用 →</button>
             </Line>
             <Line t="设备" d="手机与手表等设备配对、绑定与撤销">
-              <button className="set-btn"
-                onClick={() => bridge.onSimple("devices")}>管理设备</button>
+              <button className="chip"
+                onClick={() => bridge.onSimple("devices")}>前往设备管理 →</button>
             </Line>
           </div>
         )}
         {snap.cur === "vault" && (
           <div className="set-card">
             <Line t="保险库" d="登录信息 · 支付 · 联系信息 · 环境密钥。员工使用须经你批准，明文不回传，密钥只写不回显。">
-              <button className="set-btn" onClick={() => bridge.onGo("vault")}>打开保险库</button>
+              <button className="chip" onClick={() => bridge.onGo("vault")}>前往保险库 →</button>
             </Line>
             <div data-jc-card="ownQuick" />
           </div>

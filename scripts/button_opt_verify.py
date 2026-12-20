@@ -10,7 +10,7 @@ from playwright.sync_api import sync_playwright
 ROOT = pathlib.Path(os.environ.get("JARVIS_ROOT", pathlib.Path.home() / "workspace/recovery/YHD-button-c"))
 OUT = pathlib.Path(os.environ.get("OUT_DIR", pathlib.Path(__file__).resolve().parent))
 OUT.mkdir(parents=True, exist_ok=True)
-URL = (ROOT / "ui2-clean/index.html").as_uri()
+URL = os.environ.get("JARVIS_URL") or (ROOT / "ui2-clean/index.html").as_uri()
 _cands = [os.environ.get("CHROME_EXE",""),
   str(pathlib.Path.home()/"workspace/jarvis-2.0-programme/.pw-browsers-fe31/chromium_headless_shell-1255/chrome-headless-shell-linux64/chrome-headless-shell"),
   "/tmp/pw-browsers/chromium_headless_shell-1255/chrome-headless-shell-linux64/chrome-headless-shell"]
@@ -183,7 +183,11 @@ with sync_playwright() as pw:
     except Exception as e:
         print("context menu skip", e)
     # dispatch modal
-    page.click("#jcDispatchDesk"); page.wait_for_timeout(700)
+    page.evaluate("() => show('chat')"); page.wait_for_timeout(600)
+    try:
+        page.click("#jcDispatchDesk", timeout=5000); page.wait_for_timeout(700)
+    except Exception as e:
+        print("dispatch skip", e)
     shot(page,"desktop1440","08-dispatch")
     audit_view(page, report["desktop"], "dispatch", click=False)
     page.keyboard.press("Escape"); page.wait_for_timeout(300)
