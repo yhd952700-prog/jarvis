@@ -331,6 +331,15 @@ def list_local_backups(data_dir: Path | str) -> dict:
     }
 
 
+def _incremental_engine_status() -> dict:
+    try:
+        from src.backup.restic_engine import incremental_engine_status
+
+        return incremental_engine_status()
+    except Exception:  # noqa: BLE001 - 状态面不拖垮备份状态
+        return {"engine": "restic", "selected": True, "binary_available": None}
+
+
 def auto_backup_status(data_dir: Path | str) -> dict:
     """自动备份的当前状态（给诊断/文档用，不含任何密钥材料）。
 
@@ -345,6 +354,7 @@ def auto_backup_status(data_dir: Path | str) -> dict:
         "key_exists": (data_dir / BACKUP_KEY_FILENAME).exists(),
         "encryption_format": "age",
         "legacy_format_readonly": "LHBAK1/LHBAK2",
+        "incremental_engine": _incremental_engine_status(),
         "backup_count": len(manager.list_backups()),
         "latest": None
         if latest is None
