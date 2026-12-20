@@ -912,7 +912,7 @@ SOFTWARE.
 ## OpenMausBot (milind-soni/OpenMausBot)
 移植包：`src/integrations/openmausbot/`
 
-#### `src/integrations/openmausbot/THIRD_PARTY_NOTICES.md` (md5 `bc07d26217dcda5fcea613c334d599a8`, 8362 bytes, verbatim)
+#### `src/integrations/openmausbot/THIRD_PARTY_NOTICES.md` (md5 `5b5093e58ffe2b5d5a46b59aff67ac87`, 9221 bytes, verbatim)
 
 ````markdown
 # Third-party notices — OpenMausBot ports (F line)
@@ -1066,9 +1066,25 @@ the enterprise/ carve-out above likewise stays excluded.
   sidecar at sidecar/src/approval/ (approval.validate IPC op);
   permission-command single copy at sidecar/src/security/.
   src/computer/sidecar deleted. enterprise/ still excluded.
+
+## Dual-engine tenth batch A: skill package plan core (2026-12-19)
+- sidecar/src/skill-package-plan.ts: port of
+  electron/skill-folder-plan.mjs
+  @ a6a2b8b4fdf373ea6032f90d59f5c62b00feaa11 (Apache-2.0; root
+  LICENSE Apache-2.0, LICENSING.md states everything outside
+  enterprise/ is Apache-2.0, enterprise/ never read or used; root
+  NOTICE). IPC skill.package with Space envelope guard (unbound
+  principal-scoped callers travel under global_legacy, payload
+  cross-space claim refused); JARVIS whole-package refusal, suffix
+  whitelist and install limits in TS.
+- src/gateway/skill_install.py: Python judgement deleted, now
+  adapter over src/dual_engine/skill_package.py; extraction and
+  streaming counters enforce the TS plan limits; core unavailable
+  fails closed 503, never a fabricated plan.
+- LICENSE.txt / NOTICE.txt unchanged verbatim copies.
 ````
 
-#### `src/integrations/openmausbot/SBOM-openmausbot.json` (md5 `b488d644a1002e02757f93a7dcb3be10`, 9233 bytes, verbatim)
+#### `src/integrations/openmausbot/SBOM-openmausbot.json` (md5 `d1b86467800c39f16c5f8399c991bf26`, 10726 bytes, verbatim)
 
 ````json
 {
@@ -1210,6 +1226,30 @@ the enterprise/ carve-out above likewise stays excluded.
         "src/dual_engine/computer.py"
       ],
       "wiring_status": "wired: sidecar JSON-RPC approval.* / asks.* methods; answersAlone/safety-floor and always-ask/Space re-validation guard every transition request (dual engine) + converged shard E surface computer.lifecycle/approval.face on same sidecar (semantic union 2026-12-19)"
+    },
+    {
+      "component_name": "skill-package-plan",
+      "dependencies_introduced": [],
+      "feature_flag": null,
+      "jarvis_path": "src/dual_engine/skill_package.py",
+      "jarvis_paths": [
+        "src/dual_engine/skill_package.py",
+        "sidecar/src/skill-package-plan.ts",
+        "src/gateway/skill_install.py"
+      ],
+      "license": "Apache-2.0",
+      "license_file": "src/integrations/openmausbot/LICENSE.txt (verbatim upstream LICENSE)",
+      "modifications": "Dual-engine tenth batch: true TS port in the single Node sidecar (sidecar/src/skill-package-plan.ts, IPC skill.package): unsafeFileNameProblem/skillFilePathProblem/planSkillFolder limits and duplicate/clash detection; JARVIS whole-package refusal, suffix whitelist and 2000/8MiB/32MiB/depth-10/path-240 limits moved from Python skill_install.py (judgement deleted); Python extraction/streaming counters enforce TS plan limits; core unavailable fails closed 503. enterprise/ never read or used.",
+      "notice_file": "src/integrations/openmausbot/NOTICE.txt (verbatim upstream NOTICE)",
+      "port_type": "dual-engine TS core port (upstream semantics in sidecar; Python adapter only)",
+      "upstream_paths": [
+        "electron/skill-folder-plan.mjs"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/gateway/skill_install.py"
+      ],
+      "wiring_status": "wired: skill package install staging (zip/directory/single/export plan judgement via TS core, fail-closed)"
     }
   ],
   "note": "Per-module SBOM registration (source of truth for the ported-upstream components). Merged into the root CycloneDX SBOM docs/compliance/sbom-cyclonedx.json by scripts/generate_sbom.py (ported-components step reads this file); do not hand-edit the generated root inventory.",

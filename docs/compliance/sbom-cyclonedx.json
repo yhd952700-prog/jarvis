@@ -3279,6 +3279,35 @@
     },
     {
       "type": "library",
+      "bom-ref": "pkg:generic/jarvis-dual-engine-openmausbot-dual-engine-skill-package-plan@a6a2b8b4fdf373ea6032f90d59f5c62b00feaa11",
+      "name": "openmausbot/dual-engine-skill-package-plan",
+      "version": "a6a2b8b4fdf373ea6032f90d59f5c62b00feaa11",
+      "description": "Dual-engine component registered in compliance/DUAL-ENGINE-SBOM.json (upstream_core_port); bundled via packaging/dual-engine-manifest.json",
+      "purl": "pkg:generic/jarvis-dual-engine-openmausbot-dual-engine-skill-package-plan@a6a2b8b4fdf373ea6032f90d59f5c62b00feaa11",
+      "properties": [
+        {
+          "name": "liuhao:registration",
+          "value": "compliance/DUAL-ENGINE-SBOM.json"
+        },
+        {
+          "name": "liuhao:dual-engine-type",
+          "value": "upstream_core_port"
+        },
+        {
+          "name": "liuhao:ported-into",
+          "value": "sidecar/src/skill-package-plan.ts (IPC skill.package; Python adapter src/dual_engine/skill_package.py + src/gateway/skill_install.py extraction)"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ]
+    },
+    {
+      "type": "library",
       "bom-ref": "pkg:generic/jarvis-port-openmausbot-event-stream@a6a2b8b",
       "name": "openmausbot/event_stream",
       "version": "a6a2b8b",
@@ -3329,6 +3358,73 @@
         {
           "name": "liuhao:wiring-status",
           "value": "wired: /v1/events/stream SSE + frontend eventStream consumer (default on)"
+        },
+        {
+          "name": "liuhao:license-file",
+          "value": "src/integrations/openmausbot/LICENSE.txt"
+        },
+        {
+          "name": "liuhao:notices-file",
+          "value": "src/integrations/openmausbot/THIRD_PARTY_NOTICES.md"
+        },
+        {
+          "name": "liuhao:notice-file",
+          "value": "src/integrations/openmausbot/NOTICE.txt"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:generic/jarvis-port-openmausbot-skill-package-plan@a6a2b8b",
+      "name": "openmausbot/skill-package-plan",
+      "version": "a6a2b8b",
+      "description": "Ported from OpenMausBot (milind-soni/OpenMausBot) as src/dual_engine/skill_package.py; see src/integrations/openmausbot/THIRD_PARTY_NOTICES.md",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/milind-soni/OpenMausBot"
+        },
+        {
+          "type": "distribution",
+          "url": "https://github.com/milind-soni/OpenMausBot/commit/a6a2b8b"
+        }
+      ],
+      "purl": "pkg:generic/jarvis-port-openmausbot-skill-package-plan@a6a2b8b",
+      "properties": [
+        {
+          "name": "liuhao:ported-from",
+          "value": "milind-soni/OpenMausBot"
+        },
+        {
+          "name": "liuhao:upstream-commit",
+          "value": "a6a2b8b"
+        },
+        {
+          "name": "liuhao:jarvis-path",
+          "value": "src/dual_engine/skill_package.py"
+        },
+        {
+          "name": "liuhao:jarvis-paths",
+          "value": "src/dual_engine/skill_package.py; sidecar/src/skill-package-plan.ts; src/gateway/skill_install.py"
+        },
+        {
+          "name": "liuhao:upstream-paths",
+          "value": "electron/skill-folder-plan.mjs"
+        },
+        {
+          "name": "liuhao:feature-flag",
+          "value": ""
+        },
+        {
+          "name": "liuhao:wiring-status",
+          "value": "wired: skill package install staging (zip/directory/single/export plan judgement via TS core, fail-closed)"
         },
         {
           "name": "liuhao:license-file",
