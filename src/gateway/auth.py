@@ -1626,14 +1626,31 @@ def local_session_allowed(request: Request) -> bool:
         return False
     origin = str(request.headers.get("origin") or "").strip()
     if origin:
-        from urllib.parse import urlsplit
+        # Origin 判定归 yarl 唯一权威（src/common/url_parse，与
+        # main/a2a 同法）：RFC 6454 序列化形，userinfo 伪 Origin
+        # （http://127.0.0.1@evil.example）、ftp 同 host、path/
+        # query/fragment、坏端口一律 fail-closed，不再手写 urlsplit。
+        from ..common.url_parse import UrlParseError, parse_absolute_url
 
-        parts = urlsplit(origin)
-        if parts.scheme not in ("http", "https"):
+        try:
+            parts = parse_absolute_url(
+                origin, allowed_schemes=("http", "https")
+            )
+        except UrlParseError:
             return False
-        if not _loopback_host_value(parts.hostname or ""):
+        if (
+            parts.has_userinfo
+            or parts.has_fragment
+            or parts.query_string
+            or parts.path not in ("", "/")
+        ):
             return False
-        if host_port and parts.port and str(parts.port) != host_port:
+        if not _loopback_host_value(parts.host_ascii):
+            return False
+        # 端口按有效值比（缺省端口显式化）：Origin 无显式端口时
+        # 有效端口是 80/443，与 Host 显式端口不一致同样拒绝，
+        # 不因「没写端口」绕过端口一致约束。
+        if host_port and str(parts.port) != host_port:
             return False
     try:
         from .local_proof import peer_is_same_user

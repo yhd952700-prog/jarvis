@@ -37,7 +37,7 @@
 | **EDITH** | 记忆 / 知识 | `knowledge/memory.py` + `knowledge/rag_pipeline.py` | `knowledge/embedding.py` |
 | **FRIDAY** | 工作流 / 自动化 | `ai/langgraph_workflow.py` + `workflow/workflow.py` | `workflow/state_machine.py` |
 | **JARVIS** | 任务 / 计划 | `ai/goal_task_graph.py` | `tasks/` |
-| **JOCaSTA** | 沙箱 / 隔离 | `plugins/sandbox/` | `plugins/dependencies/` |
+| **JOCaSTA** | 沙箱 / 隔离 | `plugins/sandbox/` | —（plugins/dependencies 死面已删 2026-12-19） |
 | **KAREN** | 权限 / 治理 | `security/{rbac,abac}.py` | `security/rbac_store.py` |
 | **ENOCH** | 审计 / 不可篡改 | security/audit_logger.py（内存态、非持久、非权威） + kernels/audit/（权威，设计为防篡改；但运行时完整性当前 UNVERIFIED：链存在分叉，待修复；src/audit/ 为遗留兼容层，不具防篡改链） | `security/rotation.py` |
 | **ZOON** | 可观测性 / 反馈 | `observability/` + `libs/jarvis-core/metrics.py` | `feedback/` |
