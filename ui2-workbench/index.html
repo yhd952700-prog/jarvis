@@ -11964,6 +11964,8 @@ function evKind(v,src){v=evStr(v).toLowerCase();
 function evNorm(d){
  var claims=(d&&(d.claims||d.items||d.results))||[];
  return{checkedAt:evStr(evPick(d,["checked_at","checkedAt"])),
+  question:evStr(evPick(d,["question"])),
+  notFoundReason:evStr(evPick(d,["not_found_reason","notFoundReason"])),
   claims:claims.map(function(cl,ci){
    var srcs=(cl&&(cl.sources||cl.citations||cl.evidence))||[];
    return{id:evStr(evPick(cl,["claim_id","claimId","id"]))||("claim-"+ci),
@@ -11995,12 +11997,15 @@ function loadEvidence(e,c,force){
  var cur=currentTask(c.tasks||[]);
  var tid=cur?taskId(cur):"";
  if(!tid){c.evidence={taskId:"",claims:[],checkedAt:""};
-  c.evidenceErr="";c.evidenceNotWired=false;return}
+  c.evidenceErr="";c.evidenceNotWired=false;c.evidenceNoSpace=false;return}
  if(c.evidenceLoading)return;
  if(!force&&c.evidence&&c.evidence.taskId===tid
   &&Date.now()-(c.evidenceAt||0)<10000)return;
  c.evidenceLoading=true;
  var spaceId=(typeof curSpaceId==="function")?curSpaceId():undefined;
+ if(!spaceId){c.evidence={taskId:tid,claims:[],checkedAt:""};
+  c.evidenceErr="";c.evidenceNotWired=false;c.evidenceNoSpace=true;return}
+ c.evidenceNoSpace=false;
  JarvisAdapter.listEvidence({taskId:tid,spaceId:spaceId}).then(function(d){
   var n=evNorm(d);n.taskId=tid;c.evidence=n;
   c.evidenceErr="";c.evidenceNotWired=false;
@@ -12018,7 +12023,10 @@ function mountEvidence(e,c){
  if(!boot||!boot.renderEvidenceIsland)return;
  var cur=currentTask(c.tasks||[]);
  var snap={live:live(),loading:!!c.evidenceLoading,
-  notWired:!!c.evidenceNotWired,error:c.evidenceErr||"",
+  notWired:!!c.evidenceNotWired,noSpace:!!c.evidenceNoSpace,
+  question:(c.evidence&&c.evidence.question)||"",
+  notFoundReason:(c.evidence&&c.evidence.notFoundReason)||"",
+  error:c.evidenceErr||"",
   taskTitle:cur?taskTitle(cur):"",
   checkedAt:(c.evidence&&c.evidence.checkedAt)||"",
   claims:(c.evidence&&c.evidence.claims)||[]};

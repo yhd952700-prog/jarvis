@@ -1228,7 +1228,7 @@ function _v(e) {
   }
   return null;
 }
-var Iv = St.unstable_scheduleCallback, Dh = St.unstable_cancelCallback, m0 = St.unstable_shouldYield, g0 = St.unstable_requestPaint, _e = St.unstable_now, v0 = St.unstable_getCurrentPriorityLevel, Pf = St.unstable_ImmediatePriority, Dv = St.unstable_UserBlockingPriority, Wl = St.unstable_NormalPriority, x0 = St.unstable_LowPriority, Tv = St.unstable_IdlePriority, _a = null, cn = null;
+var Iv = St.unstable_scheduleCallback, Dh = St.unstable_cancelCallback, m0 = St.unstable_shouldYield, g0 = St.unstable_requestPaint, Ie = St.unstable_now, v0 = St.unstable_getCurrentPriorityLevel, Pf = St.unstable_ImmediatePriority, Dv = St.unstable_UserBlockingPriority, Wl = St.unstable_NormalPriority, x0 = St.unstable_LowPriority, Tv = St.unstable_IdlePriority, _a = null, cn = null;
 function y0(e) {
   if (cn && typeof cn.onCommitFiberRoot == "function") try {
     cn.onCommitFiberRoot(_a, e, void 0, (e.current.flags & 128) === 128);
@@ -3955,15 +3955,15 @@ function AC(e, t, n) {
           }
           e = e.sibling;
         }
-        s.tail !== null && _e() > Uo && (t.flags |= 128, r = !0, mi(s, !1), t.lanes = 4194304);
+        s.tail !== null && Ie() > Uo && (t.flags |= 128, r = !0, mi(s, !1), t.lanes = 4194304);
       }
       else {
         if (!r) if (e = oa(l), e !== null) {
           if (t.flags |= 128, r = !0, n = e.updateQueue, n !== null && (t.updateQueue = n, t.flags |= 4), mi(s, !0), s.tail === null && s.tailMode === "hidden" && !l.alternate && !be) return qe(t), null;
-        } else 2 * _e() - s.renderingStartTime > Uo && n !== 1073741824 && (t.flags |= 128, r = !0, mi(s, !1), t.lanes = 4194304);
+        } else 2 * Ie() - s.renderingStartTime > Uo && n !== 1073741824 && (t.flags |= 128, r = !0, mi(s, !1), t.lanes = 4194304);
         s.isBackwards ? (l.sibling = t.child, t.child = l) : (n = s.last, n !== null ? n.sibling = l : t.child = l, s.last = l);
       }
-      return s.tail !== null ? (t = s.tail, s.rendering = t, s.tail = t.sibling, s.renderingStartTime = _e(), t.sibling = null, n = ke.current, ye(ke, r ? n & 1 | 2 : n & 1), t) : (qe(t), null);
+      return s.tail !== null ? (t = s.tail, s.rendering = t, s.tail = t.sibling, s.renderingStartTime = Ie(), t.sibling = null, n = ke.current, ye(ke, r ? n & 1 | 2 : n & 1), t) : (qe(t), null);
     case 22:
     case 23:
       return ip(), r = t.memoizedState !== null, e !== null && e.memoizedState !== null !== r && (t.flags |= 8192), r && t.mode & 1 ? vt & 1073741824 && (qe(t), t.subtreeFlags & 6 && (t.flags |= 8192)) : qe(t), null;
@@ -4342,7 +4342,7 @@ function Yx(e, t) {
       zt(t, e), nn(e);
       break;
     case 13:
-      zt(t, e), nn(e), o = e.child, o.flags & 8192 && (s = o.memoizedState !== null, o.stateNode.isHidden = s, !s || o.alternate !== null && o.alternate.memoizedState !== null || (rp = _e())), r & 4 && wm(e);
+      zt(t, e), nn(e), o = e.child, o.flags & 8192 && (s = o.memoizedState !== null, o.stateNode.isHidden = s, !s || o.alternate !== null && o.alternate.memoizedState !== null || (rp = Ie())), r & 4 && wm(e);
       break;
     case 22:
       if (p = n !== null && n.memoizedState !== null, e.mode & 1 ? (Ze = (u = Ze) || p, zt(t, e), Ze = u) : zt(t, e), nn(e), r & 8192) {
@@ -4645,14 +4645,14 @@ function Cm(e) {
 }
 var VC = Math.ceil, la = Dn.ReactCurrentDispatcher, tp = Dn.ReactCurrentOwner, Tt = Dn.ReactCurrentBatchConfig, ce = 0, Be = null, De = null, Ge = 0, vt = 0, No = yr(0), Ae = 0, as = null, Vr = 0, za = 0, np = 0, zi = null, lt = null, rp = 0, Uo = 1 / 0, vn = null, aa = !1, yd = null, sr = null, qs = !1, Jn = null, ca = 0, $i = 0, wd = null, kl = -1, El = 0;
 function nt() {
-  return ce & 6 ? _e() : kl !== -1 ? kl : kl = _e();
+  return ce & 6 ? Ie() : kl !== -1 ? kl : kl = Ie();
 }
 function lr(e) {
   return e.mode & 1 ? ce & 2 && Ge !== 0 ? Ge & -Ge : bC.transition !== null ? (El === 0 && (El = Mv()), El) : (e = fe, e !== 0 || (e = window.event, e = e === void 0 ? 16 : Vv(e.type)), e) : 1;
 }
 function Xt(e, t, n, r) {
   if (50 < $i) throw $i = 0, wd = null, Error(B(185));
-  ws(e, n, r), (!(ce & 2) || e !== Be) && (e === Be && (!(ce & 2) && (za |= n), Ae === 4 && qn(e, Ge)), dt(e, r), n === 1 && ce === 0 && !(t.mode & 1) && (Uo = _e() + 500, Fa && wr()));
+  ws(e, n, r), (!(ce & 2) || e !== Be) && (e === Be && (!(ce & 2) && (za |= n), Ae === 4 && qn(e, Ge)), dt(e, r), n === 1 && ce === 0 && !(t.mode & 1) && (Uo = Ie() + 500, Fa && wr()));
 }
 function dt(e, t) {
   var n = e.callbackNode;
@@ -4697,7 +4697,7 @@ function Qx(e, t) {
     var o = ce;
     ce |= 2;
     var s = Jx();
-    (Be !== e || Ge !== t) && (vn = null, Uo = _e() + 500, Ar(e, t));
+    (Be !== e || Ge !== t) && (vn = null, Uo = Ie() + 500, Ar(e, t));
     do
       try {
         UC();
@@ -4709,10 +4709,10 @@ function Qx(e, t) {
     Bf(), la.current = s, ce = o, De !== null ? t = 0 : (Be = null, Ge = 0, t = Ae);
   }
   if (t !== 0) {
-    if (t === 2 && (o = Ku(e), o !== 0 && (r = o, t = Sd(e, o))), t === 1) throw n = as, Ar(e, 0), qn(e, r), dt(e, _e()), n;
+    if (t === 2 && (o = Ku(e), o !== 0 && (r = o, t = Sd(e, o))), t === 1) throw n = as, Ar(e, 0), qn(e, r), dt(e, Ie()), n;
     if (t === 6) qn(e, r);
     else {
-      if (o = e.current.alternate, !(r & 30) && !BC(o) && (t = ua(e, r), t === 2 && (s = Ku(e), s !== 0 && (r = s, t = Sd(e, s))), t === 1)) throw n = as, Ar(e, 0), qn(e, r), dt(e, _e()), n;
+      if (o = e.current.alternate, !(r & 30) && !BC(o) && (t = ua(e, r), t === 2 && (s = Ku(e), s !== 0 && (r = s, t = Sd(e, s))), t === 1)) throw n = as, Ar(e, 0), qn(e, r), dt(e, Ie()), n;
       switch (e.finishedWork = o, e.finishedLanes = r, t) {
         case 0:
         case 1:
@@ -4721,7 +4721,7 @@ function Qx(e, t) {
           Pr(e, lt, vn);
           break;
         case 3:
-          if (qn(e, r), (r & 130023424) === r && (t = rp + 500 - _e(), 10 < t)) {
+          if (qn(e, r), (r & 130023424) === r && (t = rp + 500 - Ie(), 10 < t)) {
             if (Gl(e, 0) !== 0) break;
             if (o = e.suspendedLanes, (o & r) !== r) {
               nt(), e.pingedLanes |= e.suspendedLanes & o;
@@ -4738,7 +4738,7 @@ function Qx(e, t) {
             var l = 31 - Kt(r);
             s = 1 << l, l = t[l], l > o && (o = l), r &= ~s;
           }
-          if (r = o, r = _e() - r, r = (120 > r ? 120 : 480 > r ? 480 : 1080 > r ? 1080 : 1920 > r ? 1920 : 3e3 > r ? 3e3 : 4320 > r ? 4320 : 1960 * VC(r / 1960)) - r, 10 < r) {
+          if (r = o, r = Ie() - r, r = (120 > r ? 120 : 480 > r ? 480 : 1080 > r ? 1080 : 1920 > r ? 1920 : 3e3 > r ? 3e3 : 4320 > r ? 4320 : 1960 * VC(r / 1960)) - r, 10 < r) {
             e.timeoutHandle = td(Pr.bind(null, e, lt, vn), r);
             break;
           }
@@ -4752,7 +4752,7 @@ function Qx(e, t) {
       }
     }
   }
-  return dt(e, _e()), e.callbackNode === n ? Qx.bind(null, e) : null;
+  return dt(e, Ie()), e.callbackNode === n ? Qx.bind(null, e) : null;
 }
 function Sd(e, t) {
   var n = zi;
@@ -4797,15 +4797,15 @@ function bm(e) {
   if (ce & 6) throw Error(B(327));
   Mo();
   var t = Gl(e, 0);
-  if (!(t & 1)) return dt(e, _e()), null;
+  if (!(t & 1)) return dt(e, Ie()), null;
   var n = ua(e, t);
   if (e.tag !== 0 && n === 2) {
     var r = Ku(e);
     r !== 0 && (t = r, n = Sd(e, r));
   }
-  if (n === 1) throw n = as, Ar(e, 0), qn(e, t), dt(e, _e()), n;
+  if (n === 1) throw n = as, Ar(e, 0), qn(e, t), dt(e, Ie()), n;
   if (n === 6) throw Error(B(345));
-  return e.finishedWork = e.current.alternate, e.finishedLanes = t, Pr(e, lt, vn), dt(e, _e()), null;
+  return e.finishedWork = e.current.alternate, e.finishedLanes = t, Pr(e, lt, vn), dt(e, Ie()), null;
 }
 function op(e, t) {
   var n = ce;
@@ -4813,7 +4813,7 @@ function op(e, t) {
   try {
     return e(t);
   } finally {
-    ce = n, ce === 0 && (Uo = _e() + 500, Fa && wr());
+    ce = n, ce === 0 && (Uo = Ie() + 500, Fa && wr());
   }
 }
 function Br(e) {
@@ -5040,7 +5040,7 @@ function WC(e, t, n, r) {
     var a = ce;
     ce |= 4, tp.current = null, zC(e, n), Yx(n, e), dC(Ju), Kl = !!Zu, Ju = Zu = null, e.current = n, $C(n), g0(), ce = a, fe = l, Tt.transition = s;
   } else e.current = n;
-  if (qs && (qs = !1, Jn = e, ca = o), s = e.pendingLanes, s === 0 && (sr = null), y0(n.stateNode), dt(e, _e()), t !== null) for (r = e.onRecoverableError, n = 0; n < t.length; n++) o = t[n], r(o.value, { componentStack: o.stack, digest: o.digest });
+  if (qs && (qs = !1, Jn = e, ca = o), s = e.pendingLanes, s === 0 && (sr = null), y0(n.stateNode), dt(e, Ie()), t !== null) for (r = e.onRecoverableError, n = 0; n < t.length; n++) o = t[n], r(o.value, { componentStack: o.stack, digest: o.digest });
   if (aa) throw aa = !1, e = yd, yd = null, e;
   return ca & 1 && e.tag !== 0 && Mo(), s = e.pendingLanes, s & 1 ? e === wd ? $i++ : ($i = 0, wd = e) : $i = 0, wr(), null;
 }
@@ -5176,7 +5176,7 @@ function Ne(e, t, n) {
 }
 function GC(e, t, n) {
   var r = e.pingCache;
-  r !== null && r.delete(t), t = nt(), e.pingedLanes |= e.suspendedLanes & n, Be === e && (Ge & n) === n && (Ae === 4 || Ae === 3 && (Ge & 130023424) === Ge && 500 > _e() - rp ? Ar(e, 0) : np |= n), dt(e, t);
+  r !== null && r.delete(t), t = nt(), e.pingedLanes |= e.suspendedLanes & n, Be === e && (Ge & n) === n && (Ae === 4 || Ae === 3 && (Ge & 130023424) === Ge && 500 > Ie() - rp ? Ar(e, 0) : np |= n), dt(e, t);
 }
 function ny(e, t) {
   t === 0 && (e.mode & 1 ? (t = $s, $s <<= 1, !($s & 130023424) && ($s = 4194304)) : t = 1);
@@ -5579,7 +5579,7 @@ Av = function(e) {
       var t = e.stateNode;
       if (t.current.memoizedState.isDehydrated) {
         var n = _i(t.pendingLanes);
-        n !== 0 && (_f(t, n | 1), dt(t, _e()), !(ce & 6) && (Uo = _e() + 500, wr()));
+        n !== 0 && (_f(t, n | 1), dt(t, Ie()), !(ce & 6) && (Uo = Ie() + 500, wr()));
       }
       break;
     case 13:
@@ -6009,14 +6009,14 @@ function jy(e) {
   ];
 }
 Fe(jy, "createCollection");
-var _m = /* @__PURE__ */ new WeakMap(), Pe, xt, Zs = (xt = class extends Map {
+var _m = /* @__PURE__ */ new WeakMap(), _e, xt, Zs = (xt = class extends Map {
   constructor(n) {
     super(n);
-    yh(this, Pe);
-    xc(this, Pe, [...super.keys()]), _m.set(this, !0);
+    yh(this, _e);
+    xc(this, _e, [...super.keys()]), _m.set(this, !0);
   }
   set(n, r) {
-    return _m.get(this) && !this.has(n) && Ue(this, Pe).push(n), super.set(n, r), this;
+    return _m.get(this) && !this.has(n) && Ue(this, _e).push(n), super.set(n, r), this;
   }
   /**
    * Sets a key-value pair so that it ends up at the given index.
@@ -6027,9 +6027,9 @@ var _m = /* @__PURE__ */ new WeakMap(), Pe, xt, Zs = (xt = class extends Map {
    */
   insert(n, r, o) {
     const s = this.has(r), l = s ? this.size : this.size + 1, a = hp(n), c = a >= 0 ? Math.min(a, l - 1) : Math.max(l + a, 0);
-    if (s ? Ue(this, Pe).indexOf(r) === c : c === this.size)
+    if (s ? Ue(this, _e).indexOf(r) === c : c === this.size)
       return this.set(r, o), this;
-    const u = Ue(this, Pe).filter((d) => d !== r);
+    const u = Ue(this, _e).filter((d) => d !== r);
     u.splice(c, 0, r);
     const p = u.map((d) => [
       d,
@@ -6045,7 +6045,7 @@ var _m = /* @__PURE__ */ new WeakMap(), Pe, xt, Zs = (xt = class extends Map {
     return s.insert(n, r, o), s;
   }
   before(n) {
-    const r = Ue(this, Pe).indexOf(n) - 1;
+    const r = Ue(this, _e).indexOf(n) - 1;
     if (!(r < 0))
       return this.entryAt(r);
   }
@@ -6053,14 +6053,14 @@ var _m = /* @__PURE__ */ new WeakMap(), Pe, xt, Zs = (xt = class extends Map {
    * Sets a new key-value pair at the position before the given key.
    */
   setBefore(n, r, o) {
-    const s = Ue(this, Pe).indexOf(n);
+    const s = Ue(this, _e).indexOf(n);
     if (s === -1)
       return this;
-    const l = Ue(this, Pe).indexOf(r), a = l !== -1 && l < s ? s - 1 : s;
+    const l = Ue(this, _e).indexOf(r), a = l !== -1 && l < s ? s - 1 : s;
     return this.insert(a, r, o);
   }
   after(n) {
-    let r = Ue(this, Pe).indexOf(n);
+    let r = Ue(this, _e).indexOf(n);
     if (r = r === -1 || r === this.size - 1 ? -1 : r + 1, r !== -1)
       return this.entryAt(r);
   }
@@ -6068,10 +6068,10 @@ var _m = /* @__PURE__ */ new WeakMap(), Pe, xt, Zs = (xt = class extends Map {
    * Sets a new key-value pair at the position after the given key.
    */
   setAfter(n, r, o) {
-    const s = Ue(this, Pe).indexOf(n);
+    const s = Ue(this, _e).indexOf(n);
     if (s === -1)
       return this;
-    const l = Ue(this, Pe).indexOf(r), a = l !== -1 && l <= s ? s : s + 1;
+    const l = Ue(this, _e).indexOf(r), a = l !== -1 && l <= s ? s : s + 1;
     return this.insert(a, r, o);
   }
   first() {
@@ -6081,31 +6081,31 @@ var _m = /* @__PURE__ */ new WeakMap(), Pe, xt, Zs = (xt = class extends Map {
     return this.entryAt(-1);
   }
   clear() {
-    return xc(this, Pe, []), super.clear();
+    return xc(this, _e, []), super.clear();
   }
   delete(n) {
     const r = super.delete(n);
-    return r && Ue(this, Pe).splice(Ue(this, Pe).indexOf(n), 1), r;
+    return r && Ue(this, _e).splice(Ue(this, _e).indexOf(n), 1), r;
   }
   deleteAt(n) {
     const r = this.keyAt(n);
     return r !== void 0 ? this.delete(r) : !1;
   }
   at(n) {
-    const r = Nl(Ue(this, Pe), n);
+    const r = Nl(Ue(this, _e), n);
     if (r !== void 0)
       return this.get(r);
   }
   entryAt(n) {
-    const r = Nl(Ue(this, Pe), n);
+    const r = Nl(Ue(this, _e), n);
     if (r !== void 0)
       return [r, this.get(r)];
   }
   indexOf(n) {
-    return Ue(this, Pe).indexOf(n);
+    return Ue(this, _e).indexOf(n);
   }
   keyAt(n) {
-    return Nl(Ue(this, Pe), n);
+    return Nl(Ue(this, _e), n);
   }
   from(n, r) {
     const o = this.indexOf(n);
@@ -6216,7 +6216,7 @@ var _m = /* @__PURE__ */ new WeakMap(), Pe, xt, Zs = (xt = class extends Map {
   }
   slice(n, r) {
     const o = new xt();
-    for (const s of Ue(this, Pe).slice(n, r))
+    for (const s of Ue(this, _e).slice(n, r))
       o.set(s, this.get(s));
     return o;
   }
@@ -6238,7 +6238,7 @@ var _m = /* @__PURE__ */ new WeakMap(), Pe, xt, Zs = (xt = class extends Map {
     }
     return !1;
   }
-}, Pe = new WeakMap(), Fe(xt, "OrderedDict"), xt);
+}, _e = new WeakMap(), Fe(xt, "OrderedDict"), xt);
 function Nl(e, t) {
   if ("at" in Array.prototype)
     return Array.prototype.at.call(e, t);
@@ -11566,7 +11566,7 @@ function Fn({ label: e, rows: t = 3, className: n }) {
     }
   );
 }
-function Ie({
+function Pe({
   title: e,
   text: t,
   actionLabel: n,
@@ -14172,7 +14172,7 @@ function Y1({ snap: e, bridge: t }) {
             n.items.length,
             " 条；认领后清单会自动刷新。"
           ] })
-        ] }) : /* @__PURE__ */ i.jsx(Ie, { text: "暂无待认领记忆。" }),
+        ] }) : /* @__PURE__ */ i.jsx(Pe, { text: "暂无待认领记忆。" }),
         /* @__PURE__ */ i.jsx("p", { style: { marginTop: "var(--sp-2)" }, children: /* @__PURE__ */ i.jsx("button", { className: "chip", onClick: () => t.onLegacy("load", "", "", ""), children: "刷新清单" }) })
       ] }) : /* @__PURE__ */ i.jsx("p", { className: "sub", style: { marginTop: "var(--sp-2)" }, children: "原型模式未连接后端，连接后在这里查看和认领未归属记忆。" }) })
     }
@@ -14326,7 +14326,7 @@ function pg({ group: e, snap: t, bridge: n }) {
     return M ? M.length ? M.map((N, T) => /* @__PURE__ */ i.jsxs("div", { className: "set-row", children: [
       /* @__PURE__ */ i.jsx("div", { className: "tx", children: /* @__PURE__ */ i.jsx("b", { children: N.label }) }),
       j(w(N, T))
-    ] }, k + T)) : /* @__PURE__ */ i.jsx(Ie, { text: "（暂无）" }) : null;
+    ] }, k + T)) : /* @__PURE__ */ i.jsx(Pe, { text: "（暂无）" }) : null;
   }, C = r.text ? /* @__PURE__ */ i.jsx("p", { className: "sub", style: { marginTop: "var(--sp-2)" }, role: "status", children: r.text }) : null, b = r.live ? null : /* @__PURE__ */ i.jsx("p", { className: "sub", children: "原型模式未连接后端：下面的操作按钮点了只会明示未连接， 不会假装成功；连接后端后全部走真接口，危险动作二次/双确认， 凭据输入不留存。" });
   if (e === "e")
     return /* @__PURE__ */ i.jsx(
@@ -14833,7 +14833,7 @@ function J1({ snap: e, bridge: t }) {
     ] }) }),
     n.claimResult && /* @__PURE__ */ i.jsx("p", { className: "sub", style: { marginTop: "var(--sp-2)" }, children: n.claimResult }),
     n.claimError && /* @__PURE__ */ i.jsx("p", { className: "sub", style: { marginTop: "var(--sp-2)" }, children: n.claimError }),
-    n.devices === null ? n.busy === "load" ? /* @__PURE__ */ i.jsx(Fn, { label: "正在读取已配对设备…", rows: 2 }) : /* @__PURE__ */ i.jsx(Ie, { text: "已配对设备尚未读取。" }) : n.devices.length ? n.devices.map((o) => /* @__PURE__ */ i.jsxs(q.Fragment, { children: [
+    n.devices === null ? n.busy === "load" ? /* @__PURE__ */ i.jsx(Fn, { label: "正在读取已配对设备…", rows: 2 }) : /* @__PURE__ */ i.jsx(Pe, { text: "已配对设备尚未读取。" }) : n.devices.length ? n.devices.map((o) => /* @__PURE__ */ i.jsxs(q.Fragment, { children: [
       /* @__PURE__ */ i.jsxs("div", { className: "set-row", children: [
         /* @__PURE__ */ i.jsxs("div", { className: "tx", children: [
           /* @__PURE__ */ i.jsx("b", { children: o.name }),
@@ -14906,7 +14906,7 @@ function J1({ snap: e, bridge: t }) {
       ] }),
       o.bindMsg && /* @__PURE__ */ i.jsx("p", { className: "sub", style: { marginTop: "var(--sp-2)" }, children: o.bindMsg }),
       o.bindError && /* @__PURE__ */ i.jsx("p", { className: "sub", style: { marginTop: "var(--sp-2)" }, children: o.bindError })
-    ] }, o.id)) : /* @__PURE__ */ i.jsx(Ie, { text: "暂无已配对设备。手机配对后会出现在这里，可随时撤销。" }),
+    ] }, o.id)) : /* @__PURE__ */ i.jsx(Pe, { text: "暂无已配对设备。手机配对后会出现在这里，可随时撤销。" }),
     n.error && /* @__PURE__ */ i.jsx("p", { className: "sub", style: { marginTop: "var(--sp-2)" }, children: n.error }),
     /* @__PURE__ */ i.jsx(Je, { label: "跨设备同步核对", sub: n.syncText, children: /* @__PURE__ */ i.jsx("button", { className: "chip", onClick: () => t.onPair("sync", "", ""), children: "核对同步" }) }),
     /* @__PURE__ */ i.jsx(Je, { label: "刷新设备列表", sub: "撤销后该设备令牌立即失效，手机会被挡回配对页。", children: /* @__PURE__ */ i.jsx(
@@ -16344,7 +16344,7 @@ function HP({ bridge: e, data: t, onEdit: n }) {
             children: "删除"
           }
         )
-      ] }, O)) : r && !r.curatedError && /* @__PURE__ */ i.jsx(Ie, { text: "暂无精选记忆。" }),
+      ] }, O)) : r && !r.curatedError && /* @__PURE__ */ i.jsx(Pe, { text: "暂无精选记忆。" }),
       /* @__PURE__ */ i.jsxs("label", { children: [
         "新增精选记忆",
         /* @__PURE__ */ i.jsx(
@@ -20155,7 +20155,7 @@ function Lg({ snap: e, bridge: t }) {
       s,
       l,
       /* @__PURE__ */ i.jsx(
-        Ie,
+        Pe,
         {
           variant: "page",
           text: "创建第一位员工后，组织图自动生成。",
@@ -20351,7 +20351,7 @@ function OI({ cards: e, bridge: t }) {
       },
       n.id
     )) }) : /* @__PURE__ */ i.jsx(
-      Ie,
+      Pe,
       {
         variant: "page",
         title: "还没有空间",
@@ -20452,7 +20452,7 @@ function zI({ snap: e, bridge: t }) {
         o.id
       )) })
     ] }, r.dept)) : /* @__PURE__ */ i.jsx(
-      Ie,
+      Pe,
       {
         className: "ls-empty",
         text: "这个空间还没有 Bot。创建员工时选这个空间，吉祥物会自动出现在舞台上。"
@@ -20726,7 +20726,7 @@ function VI({ snap: e, bridge: t }) {
       ] }),
       /* @__PURE__ */ i.jsx("p", { children: "已隔离显示，不影响其他条目；原始数据未删除。" })
     ] }) : null,
-    e.live && e.locked ? /* @__PURE__ */ i.jsx(Ie, { variant: "page", title: "保险库已锁定", text: "解锁后才能查看条目列表。" }) : e.entries.length ? /* @__PURE__ */ i.jsx("div", { className: "cards", children: e.entries.map((o) => /* @__PURE__ */ i.jsxs("div", { className: "card", "data-vault-entry": o.id, children: [
+    e.live && e.locked ? /* @__PURE__ */ i.jsx(Pe, { variant: "page", title: "保险库已锁定", text: "解锁后才能查看条目列表。" }) : e.entries.length ? /* @__PURE__ */ i.jsx("div", { className: "cards", children: e.entries.map((o) => /* @__PURE__ */ i.jsxs("div", { className: "card", "data-vault-entry": o.id, children: [
       /* @__PURE__ */ i.jsxs("div", { style: {
         display: "flex",
         gap: "var(--sp-3)",
@@ -20782,7 +20782,7 @@ function VI({ snap: e, bridge: t }) {
         )
       ] })
     ] }, o.id)) }) : /* @__PURE__ */ i.jsx(
-      Ie,
+      Pe,
       {
         variant: "page",
         title: "还没有条目",
@@ -21939,7 +21939,7 @@ function xD({ d: e, bridge: t }) {
           onRetry: () => t.onDraftRetry()
         }
       ) : e.loaded ? !e.pending.length && !e.cards.length ? /* @__PURE__ */ i.jsx(
-        Ie,
+        Pe,
         {
           className: "sub jc-mt2",
           text: "暂无待审草稿。员工自写的技能草稿经校验后会出现在这里，批准后员工默认可用。"
@@ -22097,7 +22097,7 @@ function yD({ snap: e, bridge: t }) {
       ] }),
       o ? o.split(`
 `).map((l, a) => /* @__PURE__ */ i.jsx("p", { role: "status", children: l }, a)) : null,
-      e.skills.length ? /* @__PURE__ */ i.jsx("div", { className: "cards", children: e.skills.map((l) => /* @__PURE__ */ i.jsx(vD, { k: l, snap: e, bridge: t }, l.id)) }) : n ? /* @__PURE__ */ i.jsx(Ie, { variant: "page", title: "没找到这个技能" }) : null,
+      e.skills.length ? /* @__PURE__ */ i.jsx("div", { className: "cards", children: e.skills.map((l) => /* @__PURE__ */ i.jsx(vD, { k: l, snap: e, bridge: t }, l.id)) }) : n ? /* @__PURE__ */ i.jsx(Pe, { variant: "page", title: "没找到这个技能" }) : null,
       e.live && e.library.length ? /* @__PURE__ */ i.jsxs(i.Fragment, { children: [
         /* @__PURE__ */ i.jsx("h3", { children: "本地技能库" }),
         /* @__PURE__ */ i.jsx("div", { className: "cards", children: e.library.map((l) => /* @__PURE__ */ i.jsxs(
@@ -22254,7 +22254,7 @@ function yD({ snap: e, bridge: t }) {
           )
         ] })
       ] }, l.name)) }) : /* @__PURE__ */ i.jsx(
-        Ie,
+        Pe,
         {
           variant: "page",
           title: "还没有外部工具接口",
@@ -23661,7 +23661,7 @@ function jj({ snap: e, bridge: t }) {
 function Kg({ snap: e, bridge: t, withSoft: n }) {
   return /* @__PURE__ */ i.jsxs(i.Fragment, { children: [
     /* @__PURE__ */ i.jsxs(
-      Ie,
+      Pe,
       {
         variant: "page",
         className: "usage-empty",
@@ -23743,7 +23743,7 @@ function ID({ snap: e, bridge: t }) {
     ),
     e.live ? e.loading && !r ? /* @__PURE__ */ i.jsx(Fn, { label: "正在读取真实用量…" }) : r ? /* @__PURE__ */ i.jsxs(i.Fragment, { children: [
       !r.calls && /* @__PURE__ */ i.jsx(
-        Ie,
+        Pe,
         {
           text: "这个范围暂无调用记录，下面是真实的零，不放假数字。"
         }
@@ -24093,7 +24093,7 @@ function zD({
         onRetry: () => n.onTrashRefresh()
       }
     ) : t.entries.length === 0 ? /* @__PURE__ */ i.jsx(
-      Ie,
+      Pe,
       {
         className: "bc-note",
         text: "回收站是空的。删除经审批执行后，文件会先移进回收站，可在这里恢复到原位置。"
@@ -24185,7 +24185,7 @@ function $D({
   return /* @__PURE__ */ i.jsxs("section", { className: "bc-sec", "data-bc-zone": "results", children: [
     /* @__PURE__ */ i.jsx("h4", { children: "成果" }),
     e.live ? e.loading && n.length === 0 ? /* @__PURE__ */ i.jsx(Fn, { label: "正在读取成果…", rows: 2, className: "bc-note" }) : n.length === 0 ? /* @__PURE__ */ i.jsx(
-      Ie,
+      Pe,
       {
         className: "bc-note",
         text: "还没有成果。任务产出的文件会沉淀在这里。"
@@ -24685,7 +24685,7 @@ function YD({ snap: e, bridge: t }) {
           columns: qD(e, t)
         }
       ) }) : /* @__PURE__ */ i.jsx(
-        Ie,
+        Pe,
         {
           variant: "page",
           title: e.statusFilter ? "暂无此状态的任务" : "暂无任务"
@@ -24925,15 +24925,23 @@ function eT({ snap: e, bridge: t }) {
     /* @__PURE__ */ i.jsxs("h4", { children: [
       "结论证据",
       /* @__PURE__ */ i.jsxs("span", { className: "bc-tag", children: [
-        e.taskTitle ? e.taskTitle : "当前任务",
+        e.question || e.taskTitle || "当前任务",
         n ? " · 核查于 " + n : ""
       ] })
     ] }),
-    e.live ? e.loading ? /* @__PURE__ */ i.jsx(Fn, { label: "正在读取结论证据…", rows: 3 }) : e.notWired ? /* @__PURE__ */ i.jsx(
-      Ie,
+    e.live ? e.loading ? /* @__PURE__ */ i.jsx(Fn, { label: "正在读取结论证据…", rows: 3 }) : e.noSpace ? /* @__PURE__ */ i.jsx(
+      Pe,
       {
-        title: "证据链后端未接通",
-        text: "后端还没有证据账本接口（分片 A 合并后自动显示）。这不是查不到——是还没接通，结论先按未核实看待。",
+        title: "未选择 Space",
+        text: "证据账本按 Space 隔离，先选择当前 Space 再看结论证据；未选时不发请求、不显示假证据。",
+        actionLabel: "重新检查",
+        onAction: t.onRefresh
+      }
+    ) : e.notWired ? /* @__PURE__ */ i.jsx(
+      Pe,
+      {
+        title: "证据链未接通或无权读取",
+        text: "后端没有证据账本接口，或当前 Space 不是成员无权读取（404）。这不是查不到，结论先按未核实看待。",
         actionLabel: "重新检查",
         onAction: t.onRefresh
       }
@@ -24956,15 +24964,15 @@ function eT({ snap: e, bridge: t }) {
         }
       )
     ] }) : /* @__PURE__ */ i.jsx(
-      Ie,
+      Pe,
       {
         title: "查不到证据记录",
-        text: "这个任务还没有结论证据：可能还没做深度研究，或研究没找到可靠来源。没有来源的结论不要当已核实使用。",
+        text: e.notFoundReason || "这个任务还没有结论证据：可能还没做深度研究，或研究没找到可靠来源。没有来源的结论不要当已核实使用。",
         actionLabel: "刷新",
         onAction: t.onRefresh
       }
     ) : /* @__PURE__ */ i.jsx(
-      Ie,
+      Pe,
       {
         title: "未连接后端",
         text: "连接后端后，这里显示每条结论的来源链接、原文摘录与可信分档；现在不显示假证据。"
