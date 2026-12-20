@@ -169,3 +169,19 @@ SOFTWARE.
   chunk content never crosses IPC; core unavailable fails closed
   (search raises), never a fabricated verdict.
 - LICENSE.txt unchanged verbatim copy.
+
+## Dual-engine eighteenth batch A: license assessment core (2026-12-19)
+- sidecar/src/license-assessment.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE). IPC license.assessment with
+  Space envelope guard (global_legacy bucket, payload
+  space_id/license_space_id cross-space claim refused); JARVIS
+  licence rules preserved verbatim.
+- src/intel/licenses.py: Python judgement deleted, now adapter over
+  src/dual_engine/license_assessment.py; GitHub fetching,
+  candidate/proposal assembly and persistence stay Python; public
+  LICENSE text crosses IPC, never user content; core unavailable
+  fails closed (scan raises), never a fabricated allowed verdict.
+- LICENSE.txt unchanged verbatim copy.

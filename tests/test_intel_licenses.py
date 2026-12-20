@@ -4,12 +4,16 @@ from __future__ import annotations
 
 import pytest
 
-from src.intel.licenses import (
-    BLACKLIST_RUNTIME,
-    assess_license_text,
-    decide_for_category,
-)
+from src.intel.licenses import assess_license_text, decide_for_category
 from src.intel.models import LicenseCategory, LicenseVerdict
+
+# Runtime blacklist literal: the judgement constants moved to the TS
+# core (sidecar/src/license-assessment.ts) with the deleted Python
+# judgement; this test pins the expected set independently.
+BLACKLIST_RUNTIME = frozenset({
+    "GPL-2.0", "GPL-3.0", "AGPL-3.0", "SSPL-1.0", "BUSL-1.1",
+    "CC-BY-NC-4.0",
+})
 
 MIT_TEXT = (
     "MIT License\n\n"
