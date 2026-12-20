@@ -3814,17 +3814,38 @@ class AIStateManager(SingletonMixin):
     def _employee_owner_entry(self, emp: "Employee") -> Dict[str, Any]:
         return {"owner_account_id": self._employee_owner(emp)}
 
-    def _employee_visible(self, emp: "Employee", viewer: Optional[GoalViewer]) -> bool:
-        """读：根账号看整棵树；成员只看自己的员工。"""
+    def _employee_space_ok(self, emp: "Employee",
+                           viewer: Optional[GoalViewer]) -> bool:
+        """十七批实体成员门：绑了 Space 的员工非 root 调用者须本人
+        是成员——祖先借下属 owner、被移出成员 owner 本人不绕门
+        （space_guard.agent_space_member_ok 单权威，与 roster 同
+        口径）；未绑员工沿账号口径，内部 viewer=None 与 standalone
+        本地单用户不回退。"""
         if viewer is None:
             return True
-        return viewer.sees(self._employee_owner_entry(emp))
+        from .space_guard import agent_space_member_ok
+
+        agent_id = emp.stable_id() if hasattr(emp, "stable_id") else (
+            getattr(emp, "employee_id", "") or "")
+        return agent_space_member_ok(
+            viewer.principal, agent_id,
+            is_root=bool(viewer.is_root or viewer.standalone))
+
+    def _employee_visible(self, emp: "Employee", viewer: Optional[GoalViewer]) -> bool:
+        """读：根账号看整棵树；成员只看自己的员工；Space 绑定员工
+        另须本人是该 Space 成员（十七批）。"""
+        if viewer is None:
+            return True
+        return (viewer.sees(self._employee_owner_entry(emp))
+                and self._employee_space_ok(emp, viewer))
 
     def _employee_writable(self, emp: "Employee", viewer: Optional[GoalViewer]) -> bool:
-        """写：只允许改自己的员工（根账号对子树员工只读）。"""
+        """写：只允许改自己的员工（根账号对子树员工只读）；被移出
+        Space 的 owner 本人同样不可写（十七批）。"""
         if viewer is None:
             return True
-        return viewer.owns(self._employee_owner_entry(emp))
+        return (viewer.owns(self._employee_owner_entry(emp))
+                and self._employee_space_ok(emp, viewer))
 
     def _visible_employee(
         self, name: str, viewer: Optional[GoalViewer]

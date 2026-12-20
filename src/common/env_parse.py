@@ -25,11 +25,55 @@ import os
 OFF_VALUES = ("0", "false", "no", "off")
 
 
-def env_int(name: str, default: int) -> int:
+def env_str(name: str, default: str | None = "") -> str | None:
+    """env 字符串唯一判定：去空白，空/未设回落 default。"""
+    value = (os.environ.get(name) or "").strip()
+    return value or default
+
+
+def truthy_in(value, values) -> bool:
+    """开关词表唯一判定：str(value or "") 去空白小写后查表。
+
+    词表由调用方绑定（automation.gate/startup_profile 同表、
+    tasks.reminders 多 enabled）；sensitive_routing/firewall
+    语义不同刻意分离。
+    """
+    return str(value or "").strip().lower() in values
+
+
+def env_int(name: str, default: int, *, minimum: int | None = None,
+            maximum: int | None = None, clamp_default: bool = False,
+            empty_clamps_default: bool = False,
+            parse_float: bool = False) -> int:
+    """env 整数唯一判定（backend-five17 收 jarvis/providers/
+    kernels.audit/logging_config 四份）。
+
+    空/非法回落 default；minimum/maximum clamp 已解析值。
+    clamp_default：默认也 clamp（jarvis）；empty_clamps_default：
+    仅空值走默认时 clamp、非法不 clamp（providers）；
+    parse_float：int(float()) 口径（kernels.audit）。
+    process_supervisor 的 fail-fast 版刻意分离。
+    """
+    raw = (os.environ.get(name) or "").strip()
+    if not raw:
+        value = default
+        return _clamp_env_int(value, minimum, maximum) \
+            if (clamp_default or empty_clamps_default) else value
     try:
-        return int((os.environ.get(name) or "").strip() or default)
+        value = int(float(raw)) if parse_float else int(raw)
     except ValueError:
-        return default
+        return _clamp_env_int(default, minimum, maximum) \
+            if clamp_default else default
+    return _clamp_env_int(value, minimum, maximum)
+
+
+def _clamp_env_int(value: int, minimum: int | None,
+                   maximum: int | None) -> int:
+    if minimum is not None:
+        value = max(minimum, value)
+    if maximum is not None:
+        value = min(maximum, value)
+    return value
 
 
 def env_float(name: str, default: float) -> float:
@@ -77,6 +121,8 @@ def demo_seed_enabled() -> bool:
 
 __all__ = [
     "OFF_VALUES",
+    "env_str",
+    "truthy_in",
     "demo_seed_enabled",
     "env_flag",
     "env_float",

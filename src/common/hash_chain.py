@@ -43,7 +43,7 @@ HASH_ALGORITHMS: Dict[str, Callable[[bytes], str]] = {
 DEFAULT_HASH_ALG = "sha256"
 
 
-def sha256_text(text: str) -> str:
+def sha256_text(text: str, *, errors: str = "strict") -> str:
     """UTF-8 文本的 sha256 十六进制摘要（唯一权威，backend-five12 B）。
 
     此前 ai.knowledge.service / automation.confirm /
@@ -51,12 +51,28 @@ def sha256_text(text: str) -> str:
     ``_sha256``。入参必须是 str，bytes 照常抛 AttributeError，
     不擅自兼容两种口径。
     """
-    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+    return hashlib.sha256(text.encode("utf-8", errors=errors)).hexdigest()
 
 
-def canonical_bytes(payload: dict) -> bytes:
-    """Deterministic canonical JSON encoding (sorted keys, compact separators)."""
-    return json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
+def canonical_json_text(value, *, ensure_ascii: bool = False,
+                        default=None) -> str:
+    """规范 JSON 文本唯一权威（backend-five17）：键排序+紧凑分隔。
+
+    ensure_ascii/default 由调用方绑定既有口径（automation 指纹
+    default=str、其余中文直写）；kernels.audit.hashutil 的哈希链
+    口径（ensure_ascii=True）刻意分离，改之失效旧哈希。
+    """
+    return json.dumps(value, ensure_ascii=ensure_ascii, sort_keys=True,
+                      separators=(",", ":"), default=default)
+
+
+def canonical_bytes(payload, *, ensure_ascii: bool = True) -> bytes:
+    """Deterministic canonical JSON encoding (sorted keys, compact separators).
+
+    默认 ensure_ascii=True 为既有哈希链口径；中文直写面经参数绑定。
+    """
+    return canonical_json_text(
+        payload, ensure_ascii=ensure_ascii).encode("utf-8")
 
 
 def compute_hash(alg: str, data: bytes) -> str:

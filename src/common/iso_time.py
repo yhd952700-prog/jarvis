@@ -68,3 +68,19 @@ def iso_order_key(value: Any) -> tuple[int, float]:
     if parsed.tzinfo is None:
         parsed = parsed.replace(tzinfo=timezone.utc)
     return (1, parsed.timestamp())
+
+
+def parse_iso_or_none(value: Any) -> datetime | None:
+    """ISO 文本 -> datetime，空/非法回落 None（backend-five17）。
+
+    此前 gateway.skill_runtime / observability.death_report 各写
+    一份；kernels.execution journal 的 fromisoformat 版刻意分离
+    （自产 isoformat 往返面）。
+    """
+    text = str(value or "").strip()
+    if not text:
+        return None
+    try:
+        return parse_iso_datetime(text)
+    except ValueError:
+        return None

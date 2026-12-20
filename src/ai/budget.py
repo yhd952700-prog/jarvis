@@ -28,6 +28,7 @@ import threading
 from datetime import datetime, timedelta
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
+from src.common.name_clean import clean_required_name
 from src.common.data_paths import (
     effective_store_read_path,
     legacy_store_filename,
@@ -118,14 +119,8 @@ def _iso(moment: datetime) -> str:
 
 
 def _clean_name(name: str) -> str:
-    text = str(name or "").strip()
-    if not text:
-        raise BudgetError("员工名不能为空。")
-    if len(text) > _NAME_LIMIT:
-        raise BudgetError(f"员工名最多 {_NAME_LIMIT} 个字符。")
-    return text
-
-
+    return clean_required_name(name, label="员工名", limit=_NAME_LIMIT,
+                               error=BudgetError)
 def _optional_int(value: Any, label: str, *, maximum: int) -> Optional[int]:
     if value is None or value == "":
         return None

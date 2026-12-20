@@ -29,6 +29,7 @@ cross-run stability. This module is independent of ``jwt_handler`` /
 ``vault_crypto`` so existing RSA capabilities are untouched.
 """
 from __future__ import annotations
+from src.common.base64_codec import b64_decode as _unb64_local, b64_encode as _b64_local
 
 import hashlib
 import os
@@ -67,14 +68,6 @@ def _pubkey_id_from_pem(pem: str) -> str:
     return hashlib.sha256(pem.encode("utf-8")).hexdigest()[:16]
 
 
-def _b64_local(b: bytes) -> str:
-    import base64
-    return base64.b64encode(b).decode("ascii")
-
-
-def _unb64_local(s: str) -> bytes:
-    import base64
-    return base64.b64decode(s)
 
 
 class LocalRfc3161LikeProvider(Signer, TimestampProvider, KeyLifecycle):

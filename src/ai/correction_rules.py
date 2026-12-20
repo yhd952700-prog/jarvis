@@ -45,6 +45,7 @@ import time
 import uuid
 from typing import Any, Dict, List, Optional
 
+from src.common.state_audit import state_change_audit
 from src.common.atomic_write import (
     StorageWriteError,
     atomic_write_bytes,
@@ -117,20 +118,9 @@ def normalise_scope(bot: Any) -> str:
 
 def _audit(action: str, principal: str, outcome: str, details: Dict[str, Any]) -> None:
     """审计留痕（与 probation 同口径：best effort，失败只记日志不伪造）。"""
-    try:
-        from src.kernels.audit import AuditEventType, AuditScope, get_audit_store
-
-        get_audit_store().log_event(
-            event_type=AuditEventType.STATE_CHANGE,
-            principal_id=principal or "owner",
-            scope=AuditScope.L1,
-            outcome=outcome,
-            details={"action": action, **details},
-        )
-    except Exception:  # noqa: BLE001 - 审计不可用不阻断机制本身，但不假装成功
-        logger.warning("correction rule audit failed: %s", action, exc_info=True)
-
-
+    state_change_audit(action, principal, outcome, details,
+                       fallback_principal="owner",
+                       log_label="correction rule audit failed", logger=logger)
 def _normalise_rule(raw: Any) -> Optional[Dict[str, Any]]:
     """把磁盘上的一条原始记录归一成恒定形状；损坏条目返回 None（跳过）。"""
     if not isinstance(raw, dict):

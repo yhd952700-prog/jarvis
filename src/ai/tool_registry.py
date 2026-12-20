@@ -16,9 +16,10 @@ Only ACTIVE tools are executable.
 """
 
 from __future__ import annotations
+from src.common.hash_chain import sha256_text
+from functools import partial
 
 import contextvars
-import hashlib
 import json
 import logging
 import os
@@ -78,10 +79,7 @@ def tool_timeout_seconds() -> float:
     return max(1.0, min(600.0, value))
 
 
-def _sha256_text(value: str) -> str:
-    return hashlib.sha256(value.encode("utf-8", errors="replace")).hexdigest()
-
-
+_sha256_text = partial(sha256_text, errors="replace")
 def _param_digest(value: Any) -> Any:
     """参数摘要：标量记值，字符串/容器只记长度与 sha256（不写明文）。"""
     if isinstance(value, str):

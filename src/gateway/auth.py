@@ -48,7 +48,6 @@ class.
 from __future__ import annotations
 
 import asyncio
-import base64
 import hashlib
 import hmac
 import json
@@ -65,6 +64,7 @@ from typing import Any, Dict, Iterator, List, Optional, Tuple
 from fastapi import APIRouter, Body, Depends, Header, HTTPException, Request
 from pydantic import BaseModel, Field
 
+from src.common.base64_codec import b64_decode as _unb64, b64_encode as _b64
 from src.common.atomic_write import (
     atomic_write_text,
     exclusive_file_lock,
@@ -235,12 +235,6 @@ class AuthError(Exception):
 # ---------------------------------------------------------------------------
 
 
-def _b64(raw: bytes) -> str:
-    return base64.b64encode(raw).decode("ascii")
-
-
-def _unb64(text: str) -> bytes:
-    return base64.b64decode(text.encode("ascii"))
 
 
 def hash_credential(

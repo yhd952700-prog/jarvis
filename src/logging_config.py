@@ -37,6 +37,8 @@ from typing import Any
 
 import yaml
 
+from functools import partial
+from .common.env_parse import env_int
 from .common.atomic_write import atomic_write_text, exclusive_file_lock, read_text_with_retry
 from .common.env_compat import app_data_dir, get_env
 from .common.redaction import REDACTION_VERSION, redact_log_text
@@ -746,16 +748,7 @@ _ACTIVE_LOG = re.compile(r".+\.log$")
 _BACKUP_LOG = re.compile(r".+\.log\.\d+$")
 
 
-def _env_int(name: str, default: int) -> int:
-    raw = (os.environ.get(name) or "").strip()
-    if not raw:
-        return default
-    try:
-        return max(0, int(raw))
-    except ValueError:
-        return default
-
-
+_env_int = partial(env_int, minimum=0)
 def retention_settings_path() -> Path:
     """界面保存的保留偏好文件（安装版落在用户数据目录）。"""
     raw = (os.environ.get(RETENTION_SETTINGS_ENV) or "").strip()

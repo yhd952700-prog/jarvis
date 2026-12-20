@@ -29,6 +29,7 @@ from typing import Any, Callable, Dict, List, Optional
 
 from fastapi import APIRouter, Body, Depends, HTTPException
 from pydantic import BaseModel, Field
+from src.common.name_clean import clean_required_name
 from src._time import utc_now_iso_z as _now_iso
 
 logger = logging.getLogger(__name__)
@@ -137,16 +138,8 @@ def _require(viewer: Any) -> Optional[str]:
 
 
 def _clean_name(value: Any, label: str = "员工名") -> str:
-    text = str(value or "").strip()
-    if not text:
-        raise ValueError(f"{label}不能为空。")
-    if len(text) > _NAME_LIMIT:
-        raise ValueError(f"{label}最多 {_NAME_LIMIT} 个字符。")
-    if any(ord(ch) < 32 for ch in text):
-        raise ValueError(f"{label}不能包含控制字符。")
-    return text
-
-
+    return clean_required_name(value, label=label, limit=_NAME_LIMIT,
+                               error=ValueError, reject_control=True)
 def _unique_name(manager: Any, desired: str) -> str:
     """同名时自动加后缀（``xxx-copy`` → ``xxx-copy-2`` …）。"""
     base = desired[:_NAME_LIMIT]

@@ -15,6 +15,7 @@ import subprocess
 from pathlib import Path
 from typing import Any
 
+from src.common.hash_chain import canonical_json_text as canonical_json
 from src._time import utc_now_iso_aware_seconds as utc_now
 
 from .models import (
@@ -40,9 +41,6 @@ def sha256_file(path: Path) -> str:
 
     return _go_sha256_file(path)
 
-
-def canonical_json(obj: Any) -> str:
-    return json.dumps(obj, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
 
 
 def read_json(path: Path) -> dict[str, Any]:

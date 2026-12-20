@@ -24,6 +24,7 @@ from typing import Any, Callable, Deque, Dict, List, Optional, Tuple, Union
 
 from src.common.chunking import chunked_batches
 from src.common.percentile import percentile
+from src.common.windowing import sliding_windows
 
 from .base import PipelineContext, PipelineError, PipelineStage
 
@@ -701,7 +702,11 @@ class WindowedAggregator(BaseAggregator):
         self.field = field
         self.window_type = window_type
         self.window_size = window_size
-        self.slide = slide or (window_size if window_type == "tumbling" else 1)
+        # 显式 slide=0/False 保留原值交滑动窗口权威 fail-closed，
+        # 不再被 or 静默改写成默认值。
+        self.slide = slide if slide is not None else (
+            window_size if window_type == "tumbling" else 1
+        )
         self.agg_func_name = agg_func
         self.key_field = key_field
 
@@ -722,6 +727,14 @@ class WindowedAggregator(BaseAggregator):
     def aggregate(self, records: Records, context: PipelineContext) -> Records:
         """Compute windowed aggregations."""
         values = self._extract_numeric_values(records, self.field)
+
+        # sliding 配置先经唯一权威校验（调用点即时），空记录
+        # 也不掩盖非法 window_size/slide。
+        sliding = None
+        if self.window_type == "sliding":
+            sliding = sliding_windows(
+                values, self.window_size, step=self.slide
+            )
 
         if not values:
             return []
@@ -751,8 +764,12 @@ class WindowedAggregator(BaseAggregator):
                     }
                 )
         elif self.window_type == "sliding":
-            for i in range(0, len(values) - self.window_size + 1, self.slide):
-                window = values[i: i + self.window_size]
+            # 滑动窗口唯一权威 src.common.windowing（more-itertools
+            # windowed）；非法 window_size/slide fail-closed，
+            # 不再造空窗/错窗或静默零窗。
+            for window_index, window_tuple in enumerate(sliding):
+                i = window_index * self.slide
+                window = list(window_tuple)
                 agg_val = self._agg_func(window)
                 self._results.append(
                     AggregationResult(

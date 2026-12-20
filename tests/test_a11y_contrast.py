@@ -1,8 +1,9 @@
 """E13 (Wave 3): WCAG contrast gate as pytest.
 
-Runs the same check as ``scripts/a11y_contrast.py``: every declared text
-pair in tokens.css + both theme overlays must meet WCAG 2.1 AA
-(4.5:1 normal text, 3:1 focus indicator). Fails with the failing pairs.
+Runs the same check as ``scripts/a11y_contrast.py``: ui2 (sole frontend
+authority) declared text pairs must meet WCAG 2.1 AA (4.5:1 normal text,
+3:1 focus indicator) fail-closed; legacy console palettes are checked
+present-only while they remain. Fails with the failing pairs.
 """
 import importlib.util
 import sys
@@ -26,4 +27,6 @@ def test_a11y_contrast_all_pairs_pass():
     assert report["failures"] == [], (
         "contrast pairs below WCAG AA: " + str(report["failures"])
     )
-    assert len(report["pairs"]) >= 20
+    assert report["surfaces"]["ui2"] is True
+    ui2_pairs = [r for r in report["pairs"] if r["label"].startswith("ui2 ")]
+    assert len(ui2_pairs) >= 19

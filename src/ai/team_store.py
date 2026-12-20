@@ -27,10 +27,10 @@ import os
 import sqlite3
 import threading
 import time
-import uuid
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence
 
+from src.common.ids import prefixed_id as _new_id
 from src.common.data_paths import resolve_store_path
 from src.common.sqlite_no_mmap import apply_no_mmap
 from src.common.sqlite_store import SqliteCloseMixin
@@ -138,9 +138,6 @@ def default_team_db() -> str:
         env_var="JARVIS_TEAM_DB",
     )
 
-
-def _new_id(prefix: str) -> str:
-    return f"{prefix}_{uuid.uuid4().hex[:12]}"
 
 
 def _row_to_member(row: sqlite3.Row) -> Dict[str, Any]:

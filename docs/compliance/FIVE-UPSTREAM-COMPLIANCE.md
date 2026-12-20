@@ -1722,7 +1722,7 @@ International License and credited to NVIDIA where Settings lists it.
 ## Paperclip
 移植包：`src/integrations/paperclip/`
 
-#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `485840483609ff79d57cbcb6137deea7`, 11022 bytes, verbatim)
+#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `5a0fc7dcd48e60cea4f5da3e0b50091e`, 11959 bytes, verbatim)
 
 ````markdown
 # Third-party notices — Paperclip ports
@@ -1929,9 +1929,27 @@ SOFTWARE.
   content; core unavailable fails closed (scan raises), never a
   fabricated change verdict.
 - LICENSE.txt unchanged verbatim copy.
+
+## Dual-engine twentieth batch A: intel proposal core (2026-12-19)
+- sidecar/src/intel-proposal.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE). IPC intel.proposal with
+  Space envelope guard (global_legacy bucket, payload
+  space_id/proposal_space_id cross-space claim refused); JARVIS
+  intel-proposal rules preserved verbatim.
+- src/intel/proposals.py: Python judgement deleted, now adapter over
+  src/dual_engine/intel_proposal.py; GitHub fetching,
+  gap analysis, proposal persistence and report assembly stay
+  Python; candidate name/repo, licence conclusion and gap
+  statuses public metadata crosses IPC, never user content; core
+  unavailable fails closed (scan raises), never a fabricated
+  proposal.
+- LICENSE.txt unchanged verbatim copy.
 ````
 
-#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `926d84e501c98d3dfa7bcf05a7441cdb`, 15962 bytes, verbatim)
+#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `21801313b0a5f20742184a4099d109a8`, 17795 bytes, verbatim)
 
 ````json
 {
@@ -2123,6 +2141,29 @@ SOFTWARE.
         "src/intel/changes.py"
       ],
       "wiring_status": "wired default on: intel version change detection"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, scan raises)",
+      "jarvis_path": "src/dual_engine/intel_proposal.py",
+      "jarvis_paths": [
+        "src/dual_engine/intel_proposal.py",
+        "sidecar/src/intel-proposal.ts",
+        "src/intel/proposals.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine twentieth batch A (2026-12-19): intel-proposal judgement (licence not adoptable never adoptable/borrow only, missing/fake adopt, partial adapt, no gap borrow, effort/risk/summary texts) true-ported to TypeScript sole authority sidecar/src/intel-proposal.ts (IPC intel.proposal, Space envelope guard with global_legacy bucket, fail-closed no fallback, no proposal fabricated when the core is down); Python src/intel/proposals.py judgement deleted, adapter only over src/dual_engine/intel_proposal.py (GitHub fetching, gap analysis, proposal persistence, report assembly stay Python; candidate name/repo, licence conclusion and gap statuses public metadata crosses IPC, never user content). Validator judgement form after packages/shared/src/validators/*; JARVIS criteria preserved verbatim (2867-case differential parity vs deleted Python, 0 mismatches).",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/intel-proposal.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/intel/proposals.py"
+      ],
+      "wiring_status": "wired default on: intel integration proposal judgement"
     }
   ],
   "note": "Per-module SBOM registration (source of truth for the ported-upstream components). Merged into the root CycloneDX SBOM docs/compliance/sbom-cyclonedx.json by scripts/generate_sbom.py (ported-components step reads this file); do not hand-edit the generated root inventory.",

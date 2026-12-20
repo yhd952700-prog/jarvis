@@ -35,6 +35,8 @@ from packaging.version import Version
 
 from src.common.markdown_structure import first_heading, first_paragraph
 
+from .skill_manifest import SkillManifestError, normalize_permission_manifest
+
 try:  # PyYAML 已是项目依赖；缺失时按"没有 frontmatter"退化，而不是崩掉导入。
     import yaml
 except Exception:  # pragma: no cover - 依赖缺失的环境
@@ -58,7 +60,7 @@ _SCRIPT_REF_RE = re.compile(
 _MAPPED_KEYS = (
     "name", "description", "license", "allowed-tools", "metadata", "runtime",
     "author", "dependencies", "version", "capabilities", "source_tier",
-    "category", "categories",
+    "category", "categories", "permissions",
 )
 
 #: 来源分级（S3-3 外部技能包安全）：包来自哪里决定执行策略。
@@ -279,6 +281,7 @@ class ImportedSkill:
     dependencies: List[Dict[str, str]] = field(default_factory=list)
     capabilities: List[str] = field(default_factory=list)
     permissions: List[str] = field(default_factory=list)
+    permission_manifest: Dict[str, Any] = field(default_factory=dict)
     declared_risk: str = ""
     content: Optional[str] = None
     format: str = "agent-skill"
@@ -743,6 +746,22 @@ def parse_agent_skill(filename: str, text: str) -> ImportedSkill:
             note="包未声明来源分级，安装时按第三方（third_party）保守处理。",
         )
 
+    try:
+        permission_manifest = normalize_permission_manifest(
+            frontmatter.get("permissions")
+            if frontmatter.get("permissions") is not None
+            else metadata.get("permissions")
+        )
+    except SkillManifestError as exc:
+        raise SkillImportError(str(exc)) from exc
+    if permission_manifest["permissions"]:
+        _report(
+            report,
+            field_name="permissions",
+            value=permission_manifest["permissions"],
+            status="mapped",
+            note="权限清单已按权限中心词表校验；高风险声明装前须显式确认，声明不等于授权。",
+        )
     runtime = normalize_runtime(frontmatter.get("runtime"))
     if runtime:
         entrypoints = runtime.get("entrypoints") or []
@@ -806,6 +825,8 @@ def parse_agent_skill(filename: str, text: str) -> ImportedSkill:
         import_report=report,
         runtime=runtime,
         capabilities=capabilities,
+        permissions=list(permission_manifest["permissions"]),
+        permission_manifest=permission_manifest,
         source_tier=source_tier,
         category=category,
     )
@@ -858,7 +879,13 @@ def parse_json_manifest(filename: str, text: str) -> ImportedSkill:
     if not isinstance(version, (str, int, float)):
         raise SkillImportError("技能 JSON 的 version 必须是字符串。")
     capabilities = document.get("capabilities") or []
-    permissions = document.get("permissions") or []
+    try:
+        permission_manifest = normalize_permission_manifest(
+            document.get("permissions")
+        )
+    except SkillManifestError as exc:
+        raise SkillImportError(str(exc)) from exc
+    permissions = list(permission_manifest["permissions"])
     declared_risk = document.get("risk") or ""
     if not isinstance(declared_risk, str):
         raise SkillImportError("技能 JSON 的 risk 必须是字符串。")
@@ -969,7 +996,8 @@ def parse_json_manifest(filename: str, text: str) -> ImportedSkill:
         author=author,
         dependencies=dependencies,
         capabilities=list(capabilities) if isinstance(capabilities, (list, tuple)) else [],
-        permissions=list(permissions) if isinstance(permissions, (list, tuple)) else [],
+        permissions=permissions,
+        permission_manifest=permission_manifest,
         declared_risk=declared_risk,
         content=None,
         format="jarvis-json",

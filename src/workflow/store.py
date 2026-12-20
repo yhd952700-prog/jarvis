@@ -18,10 +18,10 @@ import os
 import sqlite3
 import threading
 import time
-import uuid
 from datetime import datetime, timedelta
 from typing import Any, Dict, List, Optional, Sequence
 
+from src.common.ids import prefixed_id as _new_id
 from src.common.coded_error import CodedError
 from src.common.data_paths import repo_root, resolve_store_path
 from src.common.json_codec import loads_or as _loads
@@ -85,9 +85,6 @@ def default_workflow_path() -> str:
         workspace=True,
     )
 
-
-def _new_id(prefix: str, length: int = 12) -> str:
-    return f"{prefix}_{uuid.uuid4().hex[:length]}"
 
 
 def new_approval_id() -> str:

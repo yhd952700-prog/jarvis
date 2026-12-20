@@ -37,9 +37,11 @@ Library choices (licenses verified from installed package metadata)
   exactly what the structure-aware chunker needs for ``heading_path``.
   ``docx2txt`` loses that hierarchy; ``mammoth`` converts to HTML and pulls
   extra dependencies for no benefit here.
-* **HTML uses the standard library** (``html.parser``) -- no new dependency and
-  therefore no new license surface. It is lenient with malformed markup, and
-  heading / paragraph / table structure is all this importer needs.
+* **HTML delegates to the single authority** ``src/common/html_text``
+  (lxml.html, BSD-3-Clause; global-expansion batch 27 shard A replaced the
+  hand-written stdlib callback state machine that lost heading levels
+  on implied end tags, let svg/body ``<title>`` hijack the document title,
+  and glued option/dt/dd text together).
 * **Text decoding** (HTML / plain text) delegates to the single authority
   ``src/common/text_decode`` (charset-normalizer, MIT; global-expansion
   batch 10 shard B replaced the hand-written utf-8-sig->gb18030 fallback
@@ -56,11 +58,11 @@ import time
 import zipfile
 import zlib
 from dataclasses import dataclass, field
-from html.parser import HTMLParser
 from pathlib import Path
 from queue import Empty as _QueueEmpty
 from typing import Any, Callable, Dict, Iterator, List, Optional, Tuple, Union
 
+from src.common.html_text import HtmlTextError, extract_html_text
 from src.common.text_decode import TextDecodeError, decode_text_bytes
 
 _TEXT_SUFFIXES = frozenset({".txt", ".md"})
@@ -893,137 +895,6 @@ def _extract_docx(
 # HTML
 # ---------------------------------------------------------------------------
 
-_HTML_SKIP_TAGS = frozenset({"script", "style", "noscript", "template"})
-_HTML_BLOCK_TAGS = frozenset(
-    {
-        "p", "div", "section", "article", "header", "footer", "main",
-        "aside", "ul", "ol", "blockquote", "pre", "figure", "hr",
-    }
-)
-_HTML_HEADING_TAGS = frozenset({f"h{level}" for level in range(1, 7)})
-
-
-class _HtmlTextParser(HTMLParser):
-    """Lenient HTML -> structure-preserving text.
-
-    Headings become markdown ``#`` lines so the existing chunker builds the
-    same ``heading_path`` it does for Markdown. Script/style bodies are dropped.
-    """
-
-    def __init__(self) -> None:
-        super().__init__(convert_charrefs=True)
-        self.blocks: List[str] = []
-        self.title: Optional[str] = None
-        self._buffer: List[str] = []
-        self._skip_depth = 0
-        self._in_title = False
-        self._heading_level = 0
-        self._row_cells: List[str] = []
-        self._cell_buffer: List[str] = []
-        self._in_cell = False
-
-    # -- buffer helpers ----------------------------------------------------
-    def _take(self) -> str:
-        text = " ".join("".join(self._buffer).split())
-        self._buffer = []
-        return text
-
-    def _flush(self, prefix: str = "") -> None:
-        text = self._take()
-        if text:
-            self.blocks.append(f"{prefix}{text}")
-
-    def _finish_cell(self) -> None:
-        if not self._in_cell:
-            return
-        text = " ".join("".join(self._cell_buffer).split())
-        self._cell_buffer = []
-        self._in_cell = False
-        self._row_cells.append(text)
-
-    def _flush_row(self) -> None:
-        self._finish_cell()
-        if self._row_cells:
-            cells = [cell for cell in self._row_cells if cell]
-            if cells:
-                self.blocks.append("| " + " | ".join(cells) + " |")
-        self._row_cells = []
-
-    # -- parser callbacks --------------------------------------------------
-    def handle_starttag(self, tag: str, attrs) -> None:
-        tag = tag.lower()
-        if tag in _HTML_SKIP_TAGS:
-            self._skip_depth += 1
-            return
-        if self._skip_depth:
-            return
-        if tag == "title":
-            self._in_title = True
-            self._flush()
-            return
-        if tag in _HTML_HEADING_TAGS:
-            self._flush()
-            self._heading_level = int(tag[1])
-            return
-        if tag == "tr":
-            self._flush()
-            self._flush_row()
-            return
-        if tag in {"td", "th"}:
-            self._finish_cell()
-            self._in_cell = True
-            return
-        if tag == "br":
-            self._buffer.append("\n")
-            return
-        if tag == "li":
-            self._flush()
-            self._buffer.append("- ")
-            return
-        if tag in _HTML_BLOCK_TAGS:
-            self._flush()
-
-    def handle_endtag(self, tag: str) -> None:
-        tag = tag.lower()
-        if tag in _HTML_SKIP_TAGS:
-            self._skip_depth = max(0, self._skip_depth - 1)
-            return
-        if self._skip_depth:
-            return
-        if tag == "title":
-            self._in_title = False
-            self.title = self._take() or None
-            return
-        if tag in _HTML_HEADING_TAGS:
-            prefix = "#" * (self._heading_level or int(tag[1])) + " "
-            self._flush(prefix)
-            self._heading_level = 0
-            return
-        if tag in {"td", "th"}:
-            self._finish_cell()
-            return
-        if tag == "tr":
-            self._flush_row()
-            return
-        if tag in _HTML_BLOCK_TAGS:
-            self._flush()
-
-    def handle_data(self, data: str) -> None:
-        if self._skip_depth:
-            return
-        if self._in_title:
-            self._buffer.append(data)
-        elif self._in_cell:
-            self._cell_buffer.append(data)
-        else:
-            self._buffer.append(data)
-
-    def result(self) -> str:
-        self._flush()
-        self._flush_row()
-        return "\n\n".join(self.blocks).strip()
-
-
 def _extract_html(
     source: ExtractionSource, limits: ExtractionLimits, allow_low_quality: bool = False
 ) -> ExtractedDocument:
@@ -1035,14 +906,12 @@ def _extract_html(
             f"HTML 文件编码无法识别（既不是 UTF-8 也不是 GB18030）：{exc}"
         ) from exc
 
-    parser = _HtmlTextParser()
     try:
-        parser.feed(raw)
-        parser.close()
-    except Exception as exc:  # HTMLParser is lenient; this is a safety net
-        raise CorruptedDocument(f"HTML 文件解析失败：{exc}")
+        extracted = extract_html_text(raw)
+    except HtmlTextError as exc:
+        raise CorruptedDocument(f"HTML 文件解析失败：{exc}") from exc
 
-    body = parser.result()
+    body = extracted.text
     if not body:
         raise EmptyDocument("HTML 文件未提取到任何正文文本")
     _check_chars(body, limits)
@@ -1050,7 +919,7 @@ def _extract_html(
     return ExtractedDocument(
         text=body,
         file_type="html",
-        title=parser.title,
-        metadata={"parser": "stdlib-html.parser"},
+        title=extracted.title,
+        metadata={"parser": "lxml-html"},
         quality=quality,
     )

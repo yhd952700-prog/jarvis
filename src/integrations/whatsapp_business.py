@@ -26,8 +26,8 @@
 """
 
 from __future__ import annotations
+from src.common.env_parse import env_str as _env
 
-import os
 from typing import Any, Callable, Dict, Optional
 
 #: 收到消息里“办事”的触发前缀（Owner 亲口说的才算；别人发来的不认）。
@@ -36,9 +36,6 @@ TASK_PREFIXES = ("任务：", "任务:", "记一下：", "记一下:")
 #: 模板消息 Content SID（可选；只判断配了没有）。
 WHATSAPP_TEMPLATE_SID_ENV = "JARVIS_TWILIO_WHATSAPP_TEMPLATE_SID"
 
-
-def _env(name: str) -> str:
-    return (os.environ.get(name) or "").strip()
 
 
 def whatsapp_status() -> Dict[str, Any]:

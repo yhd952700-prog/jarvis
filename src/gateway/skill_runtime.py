@@ -31,7 +31,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from .skill_import import DEFAULT_LIMITS, resolve_source_tier
 from .skill_store import SkillStore
-from src.common.iso_time import parse_iso_datetime
+from src.common.iso_time import parse_iso_or_none as _parse_iso
 from src._time import utc_now_iso_z as _now
 from src.common.file_hash import sha256_file as _sha256_file
 # 公开名再导出（供 skills.py 安装校验复用，backend-five16 单权威）。
@@ -75,15 +75,6 @@ class SkillRunRefused(SkillRuntimeError):
     """闸门拒绝了本次运行（未授权 / 包被改动 / 脚本不存在）。"""
 
 
-
-def _parse_iso(value: Any) -> Optional[datetime]:
-    text = str(value or "").strip()
-    if not text:
-        return None
-    try:
-        return parse_iso_datetime(text)
-    except ValueError:
-        return None
 
 
 def data_root() -> str:

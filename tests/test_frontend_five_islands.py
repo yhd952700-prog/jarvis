@@ -73,7 +73,6 @@ def test_no_patch_overlap_in_replaced_modules():
     assert src_files == [
         "sw-push.ts",
         "sw.ts",
-        "vite-env.d.ts",
         "workbench/apps-island.tsx",
         "workbench/cards-island.tsx",
         "workbench/composer-island.tsx",
@@ -90,7 +89,6 @@ def test_no_patch_overlap_in_replaced_modules():
         "workbench/modal-island.tsx",
         "workbench/model-usage-island.tsx",
         "workbench/notify-island.tsx",
-        "workbench/org-flow-chunk.tsx",
         "workbench/org-layout.ts",
         "workbench/org-stage-island.tsx",
         "workbench/profile-island.tsx",

@@ -60,6 +60,8 @@ from src.tasks.reminder_time import (
     parse_reminder,
     warm_reminder_core,
 )
+from functools import partial
+from src.common.env_parse import truthy_in
 from src.common.sqlite_no_mmap import apply_no_mmap
 from src.common.sqlite_store import SqliteCloseMixin
 
@@ -220,10 +222,7 @@ def _iso(value: Any) -> str:
     return str(value)
 
 
-def _truthy(value: Any) -> bool:
-    return str(value).strip().lower() in {"1", "true", "yes", "on", "enabled"}
-
-
+_truthy = partial(truthy_in, values=frozenset({"1", "true", "yes", "on", "enabled"}))
 def _hhmm(minutes: int) -> str:
     return f"{int(minutes) // 60:02d}:{int(minutes) % 60:02d}"
 

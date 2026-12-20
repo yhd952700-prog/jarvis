@@ -21,6 +21,8 @@
 """
 
 from __future__ import annotations
+from src.common.env_parse import truthy_in
+from functools import partial
 
 import json
 import logging
@@ -88,10 +90,7 @@ def begin_run() -> int:
         return _RUNS
 
 
-def _truthy(value: Optional[str]) -> bool:
-    return (value or "").strip().lower() in ("1", "true", "yes", "on")
-
-
+_truthy = partial(truthy_in, values=frozenset({"1", "true", "yes", "on"}))
 def enable_from_env() -> None:
     """按 ``JARVIS_STARTUP_PROFILE`` 决定是否打印阶段表。"""
     global _ENABLED

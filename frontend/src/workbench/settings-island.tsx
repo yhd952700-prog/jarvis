@@ -56,9 +56,12 @@ export interface SettingsSnapshot {
     backupSnap: string; backupSnapState: string; backupSnapTag: string;
     learning: string; learningState: string; learningTag: string;
     evolution: string; evolutionState: string; evolutionTag: string;
+    twin: string; twinState: string; twinTag: string;
+    beSuggestC: string; beSuggestCState: string; beSuggestCTag: string;
     logsDays: number; logsCapMiB: number;
     logsDaysLocked: boolean; logsCapLocked: boolean;
     about: string; version: string; update: string;
+    updateState: string; updateTag: string;
     backup: string; backups: { id: string; label: string }[];
     devices: string; revokes: { id: string; name: string }[];
     audit: string; auditState: string; auditTag: string;
@@ -254,7 +257,8 @@ function OpsRows({ snap, bridge }: { snap: SettingsSnapshot; bridge: SettingsBri
       </Line>
       {o.desktopDetail && <Line t="会话状态" d={o.desktopDetail} />}
       <Line t="关于" d={o.about}>{btn("copyver", "复制版本")}</Line>
-      <Line t="更新" d={o.update}>
+      <Line t="更新" d={o.update} state={o.updateState}>
+        <Tag t={o.updateTag} />
         {btn("check", o.busy === "check" ? "检查中…" : "检查更新", "", o.busy === "check")}
       </Line>
       <Line t="学习进化" d={o.learning} state={o.learningState}>
@@ -262,6 +266,12 @@ function OpsRows({ snap, bridge }: { snap: SettingsSnapshot; bridge: SettingsBri
       </Line>
       <Line t="进化中心" d={o.evolution} state={o.evolutionState}>
         <Tag t={o.evolutionTag} />
+      </Line>
+      <Line t="推演与孪生" d={o.twin} state={o.twinState}>
+        <Tag t={o.twinTag} />
+      </Line>
+      <Line t="迁移与投递" d={o.beSuggestC} state={o.beSuggestCState}>
+        <Tag t={o.beSuggestCTag} />
       </Line>
       <Line t="备份清单" d={o.backupSnap} state={o.backupSnapState}>
         <Tag t={o.backupSnapTag} />
@@ -611,6 +621,10 @@ function P35OpsFold({ group, snap, bridge }: {
               {btn("看任务用量", "do", "usage-by-task")}
             </>)}
           {rows("usageTasks", () => null)}
+          {row("吉祥物状态快照",
+            "一次性读后端真实状态（只看得见自己账号下的员工）",
+            btn("看状态快照", "do", "avatar-snapshot"))}
+          {rows("avatarStates", () => null)}
           {row("治理", "全局暂停/恢复；紧急停止双确认，解除需确认", <>
             {btn("查看状态", "load", "governance")}
             {btn("全局暂停", "do", "gov-pause")}
@@ -676,6 +690,8 @@ function P35OpsFold({ group, snap, bridge }: {
         {row("技能绑定/解绑/导入", "填员工名后点技能行绑定/解绑（先在上一卡刷新技能）；导入 .zip/.md/.json 默认未启用", <>
           {inp("skillEmp", "员工名", 130)}
           {btn("查绑定", "fload", "bindings")}
+          {inp("skillBindId", "技能编号", 130)}
+          {btn("查技能绑定", "fdo", "skill-bindings")}
           <input type="file" data-p35f-file accept=".zip,.md,.json"
             aria-label="技能文件" style={{ maxWidth: 180 }}
             onChange={(e) => setFile(e.target.files?.[0] ?? null)} />

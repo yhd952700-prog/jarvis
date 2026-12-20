@@ -13,6 +13,8 @@ correlation-aware querying, and full event lifecycle management.
 """
 from __future__ import annotations
 from src.kernels._base import Kernel, KernelLifecycle
+from functools import partial
+from src.common.env_parse import env_int
 from src.common.chunking import chunked_batches
 from src.common.hash_chain import HASH_ALGORITHMS, DEFAULT_HASH_ALG
 from .durability import configure_audit_durability
@@ -169,17 +171,7 @@ _DEFAULT_RETENTION_INTERVAL_SEC = 60.0
 _DEFAULT_RETENTION_MAX_DELETE = 5_000
 
 
-def _env_int(name: str, default: int, minimum: int = 0) -> int:
-    raw = os.environ.get(name)
-    if raw is None or not str(raw).strip():
-        return default
-    try:
-        value = int(float(str(raw).strip()))
-    except (TypeError, ValueError):
-        return default
-    return max(minimum, value)
-
-
+_env_int = partial(env_int, minimum=0, parse_float=True)
 def _retention_settings() -> Dict[str, Any]:
     """Resolve the retention policy for this store (env-configurable).
 

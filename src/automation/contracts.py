@@ -14,9 +14,10 @@
 """
 
 from __future__ import annotations
+from src.common.hash_chain import canonical_json_text
+from functools import partial
 
 import hashlib
-import json
 import time
 from dataclasses import dataclass, field
 from enum import Enum
@@ -118,18 +119,7 @@ class ActionCapability:
         }
 
 
-def canonical_json(value: Any) -> str:
-    """稳定序列化（键排序、紧凑分隔符），用于指纹与摘要。"""
-
-    return json.dumps(
-        value,
-        ensure_ascii=False,
-        sort_keys=True,
-        separators=(",", ":"),
-        default=str,
-    )
-
-
+canonical_json = partial(canonical_json_text, default=str)
 @dataclass(frozen=True)
 class ActionRequest:
     """一个待执行的自动化动作。

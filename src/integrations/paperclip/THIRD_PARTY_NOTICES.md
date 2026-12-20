@@ -202,3 +202,21 @@ SOFTWARE.
   content; core unavailable fails closed (scan raises), never a
   fabricated change verdict.
 - LICENSE.txt unchanged verbatim copy.
+
+## Dual-engine twentieth batch A: intel proposal core (2026-12-19)
+- sidecar/src/intel-proposal.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE). IPC intel.proposal with
+  Space envelope guard (global_legacy bucket, payload
+  space_id/proposal_space_id cross-space claim refused); JARVIS
+  intel-proposal rules preserved verbatim.
+- src/intel/proposals.py: Python judgement deleted, now adapter over
+  src/dual_engine/intel_proposal.py; GitHub fetching,
+  gap analysis, proposal persistence and report assembly stay
+  Python; candidate name/repo, licence conclusion and gap
+  statuses public metadata crosses IPC, never user content; core
+  unavailable fails closed (scan raises), never a fabricated
+  proposal.
+- LICENSE.txt unchanged verbatim copy.

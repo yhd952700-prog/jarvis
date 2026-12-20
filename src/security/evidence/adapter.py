@@ -11,6 +11,7 @@ mismatch, bad timestamp, bad signature) — it never reports a bundle as good on
 false basis.
 """
 from __future__ import annotations
+from src.common.hash_chain import canonical_bytes as _canonical
 
 import json
 from typing import Optional, Tuple
@@ -23,9 +24,6 @@ from .interfaces import (
     artifact_digest,
 )
 
-
-def _canonical(manifest: dict) -> bytes:
-    return json.dumps(manifest, sort_keys=True, separators=(",", ":")).encode("utf-8")
 
 
 class ManifestEvidenceAdapter(EvidenceAdapter):

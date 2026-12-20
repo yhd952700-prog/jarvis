@@ -39,7 +39,6 @@ import hashlib
 import hmac
 import json
 import logging
-import os
 import re
 import threading
 import time
@@ -48,6 +47,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
 
+from src.common.env_parse import env_str as _env
 from src.common.atomic_write import atomic_write_text, read_text_with_retry
 from src.common.data_paths import resolve_store_path
 from src.common.engines import data_dir
@@ -122,9 +122,6 @@ class ChannelPersistenceUnavailable(RuntimeError):
 class ChannelNoWhitelistError(ChannelNotConfiguredError):
     """渠道白名单为空：无白名单不开渠道（第三季定版第六节强制配套）。"""
 
-
-def _env(name: str) -> str:
-    return (os.environ.get(name) or "").strip()
 
 
 # ── 占位列表（P4 原样保留：旧测试与旧接口都依赖它）────────────────────

@@ -39,6 +39,7 @@ from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.hazmat.primitives.kdf.pbkdf2 import PBKDF2HMAC
 
+from src.common.base64_codec import b64_encode as _b64
 from src.common.file_hash import sha256_file as _sha256_file
 from src.backup.backup_manager import (
     BackupManager as _FileBackupManager,
@@ -157,9 +158,6 @@ def _is_unsafe_for_plaintext(relpath: str) -> bool:
     name = str(relpath or "").replace("\\", "/").rsplit("/", 1)[-1].lower()
     return is_protected_state_file(relpath) or name in _CLI_EXTRA_PROTECTED
 
-
-def _b64(raw: bytes) -> str:
-    return base64.b64encode(raw).decode("ascii")
 
 
 def _derive_key(password: str, salt: bytes) -> bytes:

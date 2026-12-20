@@ -737,6 +737,67 @@ def test_step3_installed_copy_drift_gates_ui2_not_legacy(
     assert legacy_rows and legacy_rows[0]["status"] == "diff", rows
 
 
+def test_step3_a11y_contrast_gates_ui2_not_legacy(tmp_path: Path) -> None:
+    """第二十四批片B：WCAG 对比度门 ui2 必查、旧 console 在位才查。
+
+    修前门只解析旧三面（tokens/classic/future），ui2 主面调色板
+    不在门内，且步1/8 删除落定后 ui2 齐全也 FileNotFound 红。
+    """
+    import importlib.util
+
+    import pytest
+
+    root = Path(__file__).resolve().parents[1]
+    spec = importlib.util.spec_from_file_location(
+        "a11y_contrast", root / "scripts" / "a11y_contrast.py"
+    )
+    assert spec is not None and spec.loader is not None
+    a11y = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(a11y)
+    ui2_html = (root / "ui2-clean" / "index.html").read_text(
+        encoding="utf-8")
+
+    def build(base: Path, *, ui2: bool, legacy: str | None) -> Path:
+        base.mkdir(parents=True)
+        if ui2:
+            target = base / "ui2-clean" / "index.html"
+            target.parent.mkdir(parents=True)
+            target.write_text(ui2_html, encoding="utf-8")
+        if legacy is not None:
+            target = base / legacy
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(":root{--x:#000000}", encoding="utf-8")
+        return base
+
+    # 步8 落定态：旧三面全缺席、ui2 齐全 -> 放行且 ui2 对全查。
+    absent = build(tmp_path / "a", ui2=True, legacy=None)
+    report = a11y.check(absent)
+    assert report["failures"] == []
+    assert report["surfaces"] == {
+        "ui2": True, "tokens": False, "classic": False, "future": False}
+    assert len(report["pairs"]) == len(a11y.UI2_PAIRS) >= 19
+    # ui2 缺席、旧面在位 -> fail-closed，不许旧 console 顶替权威。
+    legacy_only = build(
+        tmp_path / "b", ui2=False,
+        legacy="console-src/src/styles/tokens.css")
+    with pytest.raises(SystemExit):
+        a11y.check(legacy_only)
+    # 旧面在位但残缺（变量块在、声明变量缺）-> 照报不弱化。
+    broken = build(
+        tmp_path / "c", ui2=True,
+        legacy="console-src/src/styles/tokens.css")
+    with pytest.raises(SystemExit):
+        a11y.check(broken)
+    # ui2 调色板漂移至不达标 -> 失败行报出，不被旧面缺席掩盖。
+    drifted = build(tmp_path / "d", ui2=True, legacy=None)
+    target = drifted / "ui2-clean" / "index.html"
+    target.write_text(
+        ui2_html.replace("--ink:#26231c", "--ink:#f4efe4", 1),
+        encoding="utf-8")
+    report = a11y.check(drifted)
+    assert report["failures"], report
+
+
 def test_mascot_png_no_longer_depends_on_legacy_console_tree() -> None:
     assert all(
         "console" not in candidate.parts

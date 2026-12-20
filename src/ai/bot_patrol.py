@@ -77,6 +77,7 @@ best-effort 边界：单个 Bot 的判定/拉起失败只记进本轮报告，�
 """
 
 from __future__ import annotations
+from src.common.state_audit import state_change_audit
 
 import asyncio
 import hashlib
@@ -281,20 +282,9 @@ def _restart_guard(
 
 
 def _audit(action: str, outcome: str, details: Dict[str, Any]) -> None:
-    try:
-        from src.kernels.audit import AuditEventType, AuditScope, get_audit_store
-
-        get_audit_store().log_event(
-            event_type=AuditEventType.STATE_CHANGE,
-            principal_id="bot_patrol",
-            scope=AuditScope.L1,
-            outcome=outcome,
-            details={"action": action, **details},
-        )
-    except Exception:  # noqa: BLE001 - 审计不可用不阻断巡检，但不假装成功
-        logger.warning("patrol audit failed: %s", action, exc_info=True)
-
-
+    state_change_audit(action, "bot_patrol", outcome, details,
+                       fallback_principal="bot_patrol",
+                       log_label="patrol audit failed", logger=logger)
 # --------------------------------------------------------------------------- #
 # 拉起（默认实现走泵自身的 start/stop；可注入替换）
 # --------------------------------------------------------------------------- #

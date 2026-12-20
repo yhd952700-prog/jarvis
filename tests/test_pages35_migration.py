@@ -177,7 +177,7 @@ console.log(JSON.stringify({ calls, validation }));
 
 # ===== pages35b：能力/记忆/知识/文件/关于/系统状态（6 页） =====
 NEW_EXPORTS_B = [
-    "listSkills", "skillLibraryCatalog", "skillLibraryCategories",
+    "listSkills", "skillLibraryCategories",
     "skillLibraryUsage", "listSkillBindings", "skillBindings",
     "setSkillEnabled", "bindSkill", "unbindSkill", "skillAudit", "listPlugins",
     "listMemoryEntries", "searchMemory", "memoryLayers", "listMemoryDecisions",
@@ -193,7 +193,7 @@ NEW_EXPORTS_B = [
 
 
 def test_adapter_exports_pages35b_wiring():
-    assert len(NEW_EXPORTS_B) == 33
+    assert len(NEW_EXPORTS_B) == 32
     for name in NEW_EXPORTS_B:
         assert f"function {name}(" in ADAPTER, name
         assert f"{name}: {name}" in ADAPTER, name
@@ -225,7 +225,7 @@ globalThis.fetch = async (url, opts={}) => {
 eval(fs.readFileSync(process.argv[2], "utf8"));
 const A = globalThis.JarvisAdapter;
 await A.listSkills({ q: "a b", category: "office" });
-await A.skillLibraryCatalog();
+await A.skillLibrary();
 await A.listSkillBindings("Mia");
 await A.setSkillEnabled("s 1", true, { confirm: true, acknowledge_risk: "high" });
 await A.setSkillEnabled("s1", false);
@@ -316,11 +316,11 @@ NEW_EXPORTS_C = [
     "setEmployeeBudget",
     "hostAllowlist", "hostAllowlistVersions", "addHostAllowlist",
     "replaceHostAllowlist", "deleteHostAllowlist", "rollbackHostAllowlist",
-    "backupStatus", "backupList", "backupRunNow", "backupRestoreLatest",
+    "backupStatus", "backupRunNow", "backupRestoreLatest",
     "backupExportBundle",
     "listSharedThreads", "getSharedThread", "createSharedThread",
     "sendSharedThreadMessage", "handoffSharedThread",
-    "submitFeedback", "createSupportTicket", "listSupportTickets",
+    "submitFeedback", "listSupportTickets",
     "getSupportTicket", "setSupportTicketStatus", "closeSupportTicket",
     "myDataExport", "myUsagePolicy", "exportChat", "deleteMyDataPreview",
     "deleteMyDataConfirm",
@@ -335,7 +335,7 @@ NEW_EXPORTS_C = [
 
 
 def test_adapter_exports_pages35c_wiring():
-    assert len(NEW_EXPORTS_C) == 68
+    assert len(NEW_EXPORTS_C) == 66
     for name in NEW_EXPORTS_C:
         assert f"function {name}(" in ADAPTER, name
         assert f"{name}: {name}" in ADAPTER, name
@@ -390,7 +390,7 @@ await A.addHostAllowlist({ capability_id: "git-status", program: "git", confirm:
 await A.replaceHostAllowlist({ entries: [], confirm: true });
 await A.deleteHostAllowlist("git-status", { confirm: true });
 await A.rollbackHostAllowlist("v1.json", true);
-await A.backupStatus(); await A.backupList();
+await A.backupStatus(); await A.opsBackupList();
 await A.backupRunNow(); await A.backupRestoreLatest();
 await A.backupExportBundle("passphrase123", "all");
 await A.listSharedThreads(); await A.getSharedThread("t 1");
@@ -398,7 +398,6 @@ await A.createSharedThread("话题", ["Mia", "Nadia"]);
 await A.sendSharedThreadMessage("t1", "Mia", "你好");
 await A.handoffSharedThread("t1", "Nadia");
 await A.submitFeedback("主题", "内容");
-await A.createSupportTicket({ subject: "s" });
 await A.listSupportTickets(); await A.getSupportTicket("tk1");
 await A.setSupportTicketStatus("tk1", "closed");
 await A.closeSupportTicket("tk1");
@@ -466,7 +465,7 @@ console.log(JSON.stringify({ calls, v1, v2, v3 }));
         ("POST", "/v1/threads/shared"),
         ("POST", "/v1/threads/t1/message"),
         ("POST", "/v1/threads/t1/handoff"),
-        ("POST", "/v1/support/feedback"), ("POST", "/v1/support/tickets"),
+        ("POST", "/v1/support/feedback"),
         ("GET", "/v1/support/tickets"), ("GET", "/v1/support/tickets/tk1"),
         ("PATCH", "/v1/support/tickets/tk1/status"),
         ("POST", "/v1/support/tickets/tk1/close"),

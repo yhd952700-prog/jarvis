@@ -49,11 +49,11 @@ import secrets
 import sqlite3
 import threading
 import time
-import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional, Sequence
 from zoneinfo import ZoneInfo
 
+from src.common.ids import prefixed_id as _new_id
 from ..common.sqlite_no_mmap import apply_no_mmap
 from src.common.coded_error import CodedError
 from src.common.iso_time import parse_iso_datetime
@@ -440,9 +440,6 @@ CREATE TABLE IF NOT EXISTS routine_missed_digests (
 );
 """
 
-
-def _new_id(prefix: str) -> str:
-    return f"{prefix}_{uuid.uuid4().hex[:12]}"
 
 
 def default_routines_db() -> str:

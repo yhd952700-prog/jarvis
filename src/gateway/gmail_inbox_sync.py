@@ -60,6 +60,9 @@ def _gmail_record(message: Dict[str, Any], *, space_id: Any = None,
         "created_at": _to_iso(message.get("date")),
         "read": False,
         "source_account": sender,
+        "attachments": __import__(
+            "src.gateway.be_suggest_c", fromlist=["email_attachment_meta"]
+        ).email_attachment_meta(message),
         # 归属戳（backend-five10）：同步者 + 生效 Space，收件箱按此
         # 过滤；无戳老条目按 global_legacy 口径，不伪造归属。
         **({"space_id": str(space_id)} if space_id else {}),

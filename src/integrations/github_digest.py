@@ -18,16 +18,13 @@ GitHub REST API，``https://api.github.com``），只做**读**：
 """
 
 from __future__ import annotations
+from src.common.env_parse import env_str as _env
 
-import os
 from typing import Any, Dict, List, Optional
 
 #: 凭证环境变量（只判断“配了没有”）。
 GITHUB_TOKEN_ENV = "JARVIS_GITHUB_TOKEN"
 
-
-def _env(name: str) -> str:
-    return (os.environ.get(name) or "").strip()
 
 
 def _center_github_connected(center: Any, space_id: Any = None) -> bool:

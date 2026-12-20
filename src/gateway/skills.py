@@ -53,6 +53,7 @@ from .skill_bindings import (
     SkillBindingStore,
 )
 from .skill_import import McpConfigDetected, SkillImportError, ImportedSkill, parse_upload, resolve_source_tier
+from .skill_manifest import approval_problems, manifest_from_declared
 from .skill_packages import (
     SkillPackageError,
     dependency_problems,
@@ -176,12 +177,52 @@ def _max_risk(left: str, right: str) -> str:
     return a if _RISK_ORDER[a] >= _RISK_ORDER[b] else b
 
 
-def _load_assignments(strict: bool) -> Tuple[Optional[List[Dict[str, Any]]], Optional[str]]:
+def _employee_name_to_id() -> Dict[str, str]:
+    """员工名 -> 不可变 id（旧绑定行/能力分配只有名时解析绑定键）。"""
+    try:
+        from src.ai.employee_store import EmployeeStore
+
+        return {
+            str(row.get("name") or ""): str(row.get("employee_id") or "")
+            for row in EmployeeStore().list_summaries()
+            if row.get("name")
+        }
+    except Exception:  # noqa: BLE001 - 解析不到按无绑定证据处理
+        return {}
+
+
+def _space_visible_employee_rows(principal, rows, *, id_key, name_key):
+    """十七批：绑定/分配行按员工 Space 绑定过滤（单权威
+    space_guard.agent_space_member_ok）。principal=None 为内部调用
+    不过滤；root/standalone 本地全通；未绑员工（legacy）保留；
+    名解析不到的旧行无绑定证据保留。"""
+    if principal is None or rows is None:
+        return rows
+    from .space_guard import agent_space_member_ok, principal_is_root
+
+    if principal_is_root(str(principal)):
+        return rows
+    name_to_id = None
+    kept = []
+    for row in rows:
+        agent_id = str(row.get(id_key) or "").strip() if id_key else ""
+        if not agent_id:
+            if name_to_id is None:
+                name_to_id = _employee_name_to_id()
+            agent_id = name_to_id.get(str(row.get(name_key) or ""), "")
+        if agent_space_member_ok(str(principal), agent_id):
+            kept.append(row)
+    return kept
+
+
+def _load_assignments(strict: bool, principal=None) -> Tuple[Optional[List[Dict[str, Any]]], Optional[str]]:
     """员工 → 默认能力。``None`` 表示读不出来（与"确实没人用"严格区分）。"""
     try:
         from src.ai.employee_store import EmployeeStore
 
-        return EmployeeStore().capability_assignments(strict=strict), None
+        rows = EmployeeStore().capability_assignments(strict=strict)
+        return _space_visible_employee_rows(
+            principal, rows, id_key=None, name_key="name"), None
     except Exception as exc:  # noqa: BLE001 - 读不到就返回 None，由调用方如实说明
         logger.warning("skills: employee assignments unavailable: %s", exc)
         return None, f"{type(exc).__name__}: {exc}"
@@ -191,20 +232,25 @@ def _binding_store() -> SkillBindingStore:
     return SkillBindingStore()
 
 
-def _load_bindings() -> Tuple[Optional[List[Dict[str, Any]]], Optional[str]]:
-    """读真实绑定表。``None`` 表示读不出来，不能当成"没人绑定"。"""
+def _load_bindings(principal=None) -> Tuple[Optional[List[Dict[str, Any]]], Optional[str]]:
+    """读真实绑定表。``None`` 表示读不出来，不能当成"没人绑定"。
+    principal 给定时按员工 Space 绑定过滤（十七批）；删除冲突
+    检查等内部完整性判定不传 principal、仍看全集。"""
     try:
-        return _binding_store().list_all(), None
+        return _space_visible_employee_rows(
+            principal, _binding_store().list_all(),
+            id_key="employee_id", name_key="employee"), None
     except SkillBindingError as exc:
         logger.warning("skills: bindings unavailable: %s", exc)
         return None, str(exc)
 
 
-def _evaluate_current(record: Dict[str, Any]) -> Dict[str, Any]:
-    """按当前能力目录 / 员工默认能力 / 绑定表重新评估一条技能。"""
+def _evaluate_current(record: Dict[str, Any], principal=None) -> Dict[str, Any]:
+    """按当前能力目录 / 员工默认能力 / 绑定表重新评估一条技能。
+    principal 给定时 used_by/related 只含其 Space 可见员工。"""
     capability_index, capability_error = _load_capability_index()
-    assignments, _ = _load_assignments(strict=False)
-    bindings, bindings_error = _load_bindings()
+    assignments, _ = _load_assignments(strict=False, principal=principal)
+    bindings, bindings_error = _load_bindings(principal)
     return _evaluate(
         record,
         capability_index,
@@ -350,6 +396,10 @@ def _evaluate(
             else ("能力目录暂时不可用，风险无法核对" if (capabilities and capability_error) else "")
         ),
         "permissions": permissions,
+        "permission_manifest": (
+            dict(record.get("permission_manifest") or {})
+            or manifest_from_declared(record.get("declared_permissions") or [])
+        ),
         "capabilities": capabilities,
         "missing_capabilities": missing,
         "enabled": bool(record.get("enabled")),
@@ -482,8 +532,9 @@ def list_skills(
             records, q=q, category=category, source_tier=source_tier
         )
     capability_index, capability_error = _load_capability_index()
-    assignments, assignment_error = _load_assignments(strict=False)
-    bindings, bindings_error = _load_bindings()
+    assignments, assignment_error = _load_assignments(
+        strict=False, principal=principal)
+    bindings, bindings_error = _load_bindings(principal)
     items = [
         _evaluate(
             record,
@@ -851,7 +902,7 @@ def create_skill(
     except SkillStoreError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     logger.info("skills: created %s by %s", record.get("id"), principal)
-    return _evaluate_current(record)
+    return _evaluate_current(record, principal)
 
 
 @router.post("/inspect")
@@ -905,6 +956,7 @@ async def import_share_package(
     file: UploadFile = File(...),
     space_id: str = Form(...),
     trusted_fingerprint: str = Form(default=""),
+    confirm_permissions: bool = Form(default=False),
     principal: str = Depends(require_admin_principal),
     context: AccountContext = Depends(require_account_principal),
 ) -> Dict[str, Any]:
@@ -938,12 +990,21 @@ async def import_share_package(
     try:
         with stage_upload(filename, verified.inner_zip, space_id) as staged:
             spec = parse_upload(staged.manifest_name, staged.read_text())
+            signed_perms = list(
+                (verified.manifest.get("permission_manifest") or {}).get(
+                    "permissions") or [])
+            if sorted(spec.permissions) != sorted(signed_perms):
+                raise HTTPException(
+                    status_code=400,
+                    detail="分享包内技能声明的权限与签名清单不一致，拒绝导入。",
+                )
             result = _install_parsed(
                 spec,
                 staged,
                 principal=principal,
                 origin=f"share:{filename}",
                 overwrite=False,
+                confirm_permissions=confirm_permissions,
             )
     except McpConfigDetected as exc:
         raise HTTPException(status_code=415, detail=str(exc)) from exc
@@ -959,6 +1020,7 @@ async def import_share_package(
         "version": verified.manifest.get("version"),
         "package_digest": verified.manifest.get("package_digest"),
         "signer_fingerprint": verified.manifest["signer"]["fingerprint"],
+        "permission_manifest": verified.manifest.get("permission_manifest") or {},
     }
     return result
 
@@ -966,6 +1028,7 @@ async def import_share_package(
 @router.post("/import", status_code=201)
 async def import_skill(
     file: UploadFile = File(...),
+    confirm_permissions: bool = Form(default=False),
     principal: str = Depends(require_admin_principal),
 ) -> Dict[str, Any]:
     """从技能包安装：``.zip`` / ``.md`` / ``.json``。
@@ -1020,6 +1083,7 @@ async def import_skill(
                 principal=principal,
                 origin=filename,
                 overwrite=False,
+                confirm_permissions=confirm_permissions,
             )
     except SkillInstallError as exc:
         raise HTTPException(
@@ -1035,6 +1099,7 @@ def _install_parsed(
     principal: str,
     origin: str,
     overwrite: bool,
+    confirm_permissions: bool = False,
 ) -> Dict[str, Any]:
     """把解析结果落成技能记录（必要时连技能包一起落盘）。"""
     try:
@@ -1048,6 +1113,10 @@ def _install_parsed(
             status_code=400,
             detail="依赖未满足，已拒绝安装：" + "；".join(dep_problems),
         )
+    perm_problems = approval_problems(
+        spec.permission_manifest, confirmed=confirm_permissions)
+    if perm_problems:
+        raise HTTPException(status_code=400, detail="；".join(perm_problems))
     capability_index, _ = _load_capability_index()
     missing = [cap for cap in capabilities if cap not in capability_index]
     risk = "low" if not missing else "unknown"
@@ -1069,6 +1138,7 @@ def _install_parsed(
                 dependencies=spec.dependencies,
                 capabilities=capabilities,
                 declared_permissions=spec.permissions,
+                permission_manifest=dict(spec.permission_manifest or {}),
                 declared_risk=spec.declared_risk,
                 content=spec.content,
                 origin=origin,
@@ -1125,8 +1195,8 @@ def _install_parsed(
     except SkillStoreError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
 
-    assignments, _ = _load_assignments(strict=False)
-    bindings, bindings_error = _load_bindings()
+    assignments, _ = _load_assignments(strict=False, principal=principal)
+    bindings, bindings_error = _load_bindings(principal)
     logger.info(
         "skills: installed %s from %s by %s (format=%s, risk=%s, runtime=%s)",
         record.get("id"),
@@ -1229,7 +1299,7 @@ def update_skill(
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except SkillStoreError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
-    return _evaluate_current(record)
+    return _evaluate_current(record, principal)
 
 
 @router.delete("/{skill_id}")
@@ -1310,7 +1380,7 @@ def list_bindings(
     principal: str = Depends(require_human_principal),
 ) -> Dict[str, Any]:
     """全部绑定（可按员工过滤）。读不出来时 503，不返回空表假装没绑定。"""
-    bindings, error = _load_bindings()
+    bindings, error = _load_bindings(principal)
     if bindings is None:
         raise HTTPException(status_code=503, detail=error or "技能绑定表读取失败。")
     target = str(employee or "").strip().casefold()
@@ -1330,7 +1400,7 @@ def list_skill_bindings(
     principal: str = Depends(require_human_principal),
 ) -> Dict[str, Any]:
     _get_or_404(skill_id)
-    bindings, error = _load_bindings()
+    bindings, error = _load_bindings(principal)
     if bindings is None:
         raise HTTPException(status_code=503, detail=error or "技能绑定表读取失败。")
     rows = [
@@ -1384,6 +1454,17 @@ def bind_skill(
             status_code=404,
             detail=f"本机没有名为「{employee}」的员工，未建立绑定。",
         )
+    # 十七批写门：绑了 Space 的员工，非成员（含祖先/被移出 owner）
+    # 不可 bind——中性 404 与员工不存在同形，零副作用。
+    from .space_guard import agent_space_member_ok, principal_is_root
+
+    if not agent_space_member_ok(
+            principal, employee_id or employee,
+            is_root=principal_is_root(principal)):
+        raise HTTPException(
+            status_code=404,
+            detail=f"本机没有名为「{employee}」的员工，未建立绑定。",
+        )
     try:
         binding = _binding_store().bind(
             skill_id=skill_id,
@@ -1399,8 +1480,8 @@ def bind_skill(
         "skills: bound %s -> %s by %s", skill_id, employee, principal
     )
     capability_index, capability_error = _load_capability_index()
-    assignments, _ = _load_assignments(strict=False)
-    bindings, bindings_error = _load_bindings()
+    assignments, _ = _load_assignments(strict=False, principal=principal)
+    bindings, bindings_error = _load_bindings(principal)
     return {
         "binding": binding,
         "skill": _evaluate(
@@ -1421,6 +1502,15 @@ def unbind_skill(
     principal: str = Depends(require_admin_principal),
 ) -> Dict[str, Any]:
     _get_or_404(skill_id)
+    # 十七批写门：同 bind，非成员不可解绑 Space 员工，中性 404。
+    from .space_guard import agent_space_member_ok, principal_is_root
+
+    agent_id = _employee_name_to_id().get(employee, employee)
+    if not agent_space_member_ok(
+            principal, agent_id, is_root=principal_is_root(principal)):
+        raise HTTPException(
+            status_code=404,
+            detail=f"技能「{skill_id}」没有绑定员工「{employee}」。")
     try:
         removed = _binding_store().unbind(skill_id=skill_id, employee=employee)
     except SkillBindingError as exc:
@@ -1449,7 +1539,7 @@ def rate_skill(skill_id: str, payload: SkillRatingRequest,
         updated = _store().set_metadata(skill_id, {"e6_reviews": reviews[-100:]})
     except Exception as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
-    return _evaluate_current(updated)
+    return _evaluate_current(updated, principal)
 
 
 @router.post("/{skill_id}/test")
@@ -1524,7 +1614,7 @@ def enable_skill(
     不允许一键把所有技能打开。
     """
     record = _get_or_404(skill_id)
-    evaluated = _evaluate_current(record)
+    evaluated = _evaluate_current(record, principal)
     risk = str(evaluated["risk"])
     request = payload or SkillEnableRequest()
     if risk in _CONFIRM_REQUIRED:
@@ -1562,7 +1652,7 @@ def enable_skill(
     logger.info("skills: enabled %s (risk=%s) by %s", skill_id, risk, principal)
     # 启用集变了：聊天工具描述里列出的可用技能要刷新（下一句话起生效）。
     _invalidate_chat_tool_cache()
-    return _evaluate_current(updated)
+    return _evaluate_current(updated, principal)
 
 
 @router.post("/{skill_id}/disable")
@@ -1593,7 +1683,7 @@ def disable_skill(
     logger.info("skills: disabled %s by %s", skill_id, principal)
     # 启用集变了：聊天工具描述里列出的可用技能要刷新（下一句话起生效）。
     _invalidate_chat_tool_cache()
-    return _evaluate_current(updated)
+    return _evaluate_current(updated, principal)
 
 
 # ---------------------------------------------------------------------- #
@@ -1700,7 +1790,7 @@ def create_learn_draft(
         (record.get("metadata") or {}).get("approval_id"),
         principal,
     )
-    return _evaluate_current(record)
+    return _evaluate_current(record, principal)
 
 
 @router.get("/learn/drafts")
@@ -1717,7 +1807,7 @@ def list_learn_drafts(
 
     rows = []
     for record in list_drafts(_store()):
-        row = _evaluate_current(record)
+        row = _evaluate_current(record, principal)
         content = str(record.get("content") or "")
         row["content_preview"] = content[:6000]
         row["content_truncated"] = len(content) > 6000
@@ -1804,7 +1894,7 @@ def approve_learn_draft(
     """Hughes 点批准：注册为可用 Skill（员工默认可用可关）；D 级永不上线。"""
     updated = _decide_learn_draft(skill_id, "approved", principal)
     logger.info("skills: learned draft %s approved by %s", skill_id, principal)
-    return _evaluate_current(updated)
+    return _evaluate_current(updated, principal)
 
 
 @router.post("/learn/{skill_id}/reject")
@@ -1815,7 +1905,7 @@ def reject_learn_draft(
     """Hughes 点拒绝：草稿留痕（不删除，不断审计链），永不启用。"""
     updated = _decide_learn_draft(skill_id, "rejected", principal)
     logger.info("skills: learned draft %s rejected by %s", skill_id, principal)
-    return _evaluate_current(updated)
+    return _evaluate_current(updated, principal)
 
 
 # ---------------------------------------------------------------------- #
@@ -1929,6 +2019,10 @@ def export_skill(
             space_id=space_id,
             signer=signer,
             exported_at=_dt.datetime.now(_dt.timezone.utc).isoformat(),
+            permission_manifest=(
+                dict(record.get("permission_manifest") or {})
+                or {"actions": list(record.get("declared_permissions") or [])}
+            ),
         )
     except SkillShareError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -1952,6 +2046,7 @@ def export_skill(
 async def upgrade_skill(
     skill_id: str,
     file: UploadFile = File(...),
+    confirm_permissions: bool = Form(default=False),
     principal: str = Depends(require_admin_principal),
 ) -> Dict[str, Any]:
     """用新包覆盖同一个技能（保留技能 id 与员工绑定）。
@@ -2005,6 +2100,13 @@ async def upgrade_skill(
                         + "；".join(dep_problems)
                     ),
                 )
+            perm_problems = approval_problems(
+                spec.permission_manifest, confirmed=confirm_permissions)
+            if perm_problems:
+                raise HTTPException(
+                    status_code=400,
+                    detail="；".join(perm_problems) + "（旧版保持不变）",
+                )
             entrypoints = list((spec.runtime or {}).get("entrypoints") or [])
             staged.finalize(entrypoints)
             install_dir = staged.commit(skill_id, overwrite=True)
@@ -2033,6 +2135,8 @@ async def upgrade_skill(
                 description=spec.description,
                 source_tier=resolve_source_tier(spec.source_tier, record_source="imported"),
                 category=spec.category,
+                declared_permissions=list(spec.permissions),
+                permission_manifest=dict(spec.permission_manifest or {}),
             )
     except SkillInstallError as exc:
         raise HTTPException(
@@ -2040,7 +2144,7 @@ async def upgrade_skill(
             detail=str(exc),
         ) from exc
     logger.info("skills: upgraded %s from %s by %s", skill_id, filename, principal)
-    payload = _evaluate_current(_get_or_404(skill_id))
+    payload = _evaluate_current(_get_or_404(skill_id), principal)
     payload["upgrade_note"] = (
         "升级完成，包哈希已变化：之前记住的运行授权自动失效，下次运行需要重新确认。"
     )

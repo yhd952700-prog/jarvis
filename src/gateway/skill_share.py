@@ -22,6 +22,8 @@ TS 技能包核心（经 ``skill_install.stage_upload``），技能语义解析�
 """
 
 from __future__ import annotations
+from src.common.hash_chain import canonical_bytes
+from functools import partial
 
 import base64
 import hashlib
@@ -30,7 +32,7 @@ import json
 import os
 import zipfile
 from dataclasses import dataclass
-from typing import Any, Dict, Iterable, Mapping, Optional
+from typing import Any, Dict, Iterable, Mapping
 
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import (
@@ -46,6 +48,8 @@ from cryptography.hazmat.primitives.serialization import (
 )
 from packaging.specifiers import InvalidSpecifier, SpecifierSet
 from packaging.version import InvalidVersion, Version
+
+from .skill_manifest import SkillManifestError, normalize_permission_manifest
 
 FORMAT = "jarvis-skill-share"
 FORMAT_VERSION = 1
@@ -64,12 +68,7 @@ def _fail(message: str) -> None:
     raise SkillShareError(message)
 
 
-def _canonical(payload: Mapping[str, Any]) -> bytes:
-    return json.dumps(
-        payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False
-    ).encode("utf-8")
-
-
+_canonical = partial(canonical_bytes, ensure_ascii=False)
 def signer_fingerprint(public_key: Ed25519PublicKey) -> str:
     raw = public_key.public_bytes(Encoding.Raw, PublicFormat.Raw)
     return hashlib.sha256(raw).hexdigest()
@@ -128,6 +127,17 @@ def _write_deterministic_zip(entries: Mapping[str, bytes]) -> bytes:
     return buffer.getvalue()
 
 
+def _manifest_declaration(raw: Any) -> Any:
+    if isinstance(raw, dict) and raw.get("permissions") is not None:
+        return {
+            "actions": list(raw.get("permissions") or []),
+            "files": list(raw.get("files") or []),
+            "accounts": list(raw.get("accounts") or []),
+            "network": list(raw.get("network") or []),
+        }
+    return raw
+
+
 def build_share_package(
     files: Mapping[str, bytes],
     *,
@@ -138,6 +148,7 @@ def build_share_package(
     signer: Ed25519PrivateKey,
     exported_at: str,
     requires: str = "",
+    permission_manifest: Any = None,
 ) -> bytes:
     """把已安装技能的文件集打成签名分享包（确定性字节）。"""
     if not skill_id or "/" in skill_id or "\\" in skill_id:
@@ -160,6 +171,13 @@ def build_share_package(
     if not any(rel in _SKILL_MANIFESTS for rel in files):
         _fail("技能包缺少 SKILL.md / skill.json，拒绝导出分享包。")
 
+    try:
+        # 权限清单进签名面：导入方验签即验权限声明，篡改清单必破签。
+        # 存量记录只有 canonical 列表时按列表收敛；结构化明细原样保留。
+        declaration = _manifest_declaration(permission_manifest or {})
+        normalized_manifest = normalize_permission_manifest(declaration)
+    except SkillManifestError as exc:
+        _fail(str(exc))
     file_rows = [
         {
             "path": rel,
@@ -176,6 +194,7 @@ def build_share_package(
         "name": name,
         "version": normalized_version,
         "requires": requires,
+        "permission_manifest": normalized_manifest,
         "space_id": space_id,
         "exported_at": exported_at,
         "files": file_rows,
@@ -286,6 +305,16 @@ def verify_share_package(
         )
     except (InvalidSignature, ValueError):
         _fail("分享包签名验证失败，拒绝整包。")
+
+    try:
+        # 签名覆盖权限清单；验签后按词表收敛，非法声明整包拒绝。
+        # 旧分享包无此字段按空清单读，内层包若声明权限会在导入面
+        # 因清单不一致被拒，不静默放行。
+        manifest["permission_manifest"] = normalize_permission_manifest(
+            _manifest_declaration(manifest.get("permission_manifest"))
+        )
+    except SkillManifestError as exc:
+        _fail(str(exc))
 
     rows = manifest.get("files")
     if not isinstance(rows, list) or not rows:
