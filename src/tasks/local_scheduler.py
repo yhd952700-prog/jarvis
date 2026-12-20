@@ -1356,7 +1356,11 @@ class LocalScheduler(SqliteCloseMixin):
                         "       AND COALESCE(NULLIF(r.concurrency_key, ''), r.job_name)"
                         "         = COALESCE(NULLIF(j.concurrency_key, ''), j.job_name)"
                         "   )"
-                        " ORDER BY j.run_at, j.id LIMIT 1",
+                        " ORDER BY (SELECT COUNT(*) FROM local_jobs r2"
+                        "  WHERE r2.status = 'running'"
+                        "  AND COALESCE(r2.space_id, '') ="
+                        "      COALESCE(j.space_id, '')),"
+                        " j.run_at, j.id LIMIT 1",
                         tuple(params),
                     ).fetchone()
                     if row is None:
