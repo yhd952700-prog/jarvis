@@ -260,13 +260,12 @@ def test_xlsx_extraction_is_searchable(tmp_path):
 
 def test_image_is_stored_with_metadata_only(tmp_path):
     png = tmp_path / "org-chart.png"
-    png.write_bytes(
-        b"\x89PNG\r\n\x1a\n"
-        + b"\x00\x00\x00\rIHDR"
-        + (640).to_bytes(4, "big")
-        + (480).to_bytes(4, "big")
-        + b"\x00" * 8
-    )
+    # 真 PNG（Pillow 尺寸权威不认截断的伪文件头，第十七批分片 B）。
+    from PIL import Image
+
+    buffer = io.BytesIO()
+    Image.new("RGB", (640, 480)).save(buffer, "PNG")
+    png.write_bytes(buffer.getvalue())
     doc = service.ingest_file(
         ALICE,
         source=png,

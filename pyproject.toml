@@ -364,7 +364,9 @@ dependencies = [
     # ---- Pillow / numpy：src/ 直接 import，此前只靠传递依赖"碰巧可 import" ----
     # Pillow（import PIL）：src/media/providers.py:32 顶层
     #   `from PIL import Image, ImageDraw, ImageFont`（程序化渲染 + 图片验盘），
-    #   src/media/video.py:17 顶层 `from PIL import Image`。uv.lock 此前已锁
+    #   src/media/video.py:17 顶层 `from PIL import Image`，
+    #   src/ai/knowledge/text.py 图片尺寸唯一权威（第十七批分片 B 删手写
+    #   文件头解析，惰性 import、坏图 fail-closed）。uv.lock 此前已锁
     #   pillow 13.0.0 作传递依赖，但 pyproject 从未声明 —— 干净环境按声明
     #   安装时缺它会让媒体面收集/导入直接失败（testshard 157 项
     #   ModuleNotFoundError: No module named 'PIL' 实证）。
