@@ -213,107 +213,58 @@ class RoutineError(RuntimeError):
 
 
 # ── cron（5 段）──
-# 2026-11 完善第二轮 D-R4 起引入 croniter（MIT）计算下一次到点：
-# 差分探针实测手搓实现三处真分歧——`5/15` 这类单值带步长语义错
-# （只在 :05 触发，标准语义是 :05/:20/:35/:50）、闰日表达式在下一次
-# 到点超过 366 天扫描上限时被误拒、稀疏表达式 next_after 分钟级扫描
-# 约 0.76s（croniter 约 0.5ms）。表达式合法性校验与报错口径仍走自家
-# 解析器（422 + 中文文案不变），croniter 只做被校验过的表达式的
-# 到点计算；不可能的日期（2 月 30 日）由 CroniterBadDateError 映射回
-# 同一个 bad_cron 报错。
+# croniter（MIT）是 cron 表达式校验 / 匹配 / 到点计算的唯一权威。
+# 2026-11 完善第二轮 D-R4 先引入 croniter 算到点（手搓实现三处真
+# 分歧：`5/15` 单值带步长语义错、闰日表达式超 366 天扫描上限被误
+# 拒、稀疏表达式分钟扫描约 0.76s）；2026-12-19 全球扩展第十九批
+# 分片 B 再删手写字段解析器与 matches 逻辑——双权威探针实测分歧：
+# 手写面接受 `/5`、`+5`、`1_0`、Unicode 数字（int() 宽容）等
+# croniter 拒绝式，例程能创建、matches 能命中，但 next_after 恒
+# 抛 422，成永远算不出到点的死例程。校验与匹配全归 croniter 后
+# 两面恒一致；croniter 原生回绕范围（fri-sun、10-1）随之接受。
+# 产品契约不变，只保留形状门：恰好 5 段、字段字符集、字母串只认
+# 月/周三字母名（croniter 的 L/#/?/W 扩展方言与 @daily、6 段式
+# 不进产品契约）；非法一律 RoutineError(422, bad_cron)，不可能的
+# 日期（2 月 30 日）由 next_after 映射回同一个 bad_cron。
 
-_MONTH_NAMES = {
-    "jan": 1, "feb": 2, "mar": 3, "apr": 4, "may": 5, "jun": 6,
-    "jul": 7, "aug": 8, "sep": 9, "oct": 10, "nov": 11, "dec": 12,
-}
-_DOW_NAMES = {
-    "sun": 0, "mon": 1, "tue": 2, "wed": 3, "thu": 4, "fri": 5, "sat": 6,
-}
-
-
-def _parse_cron_field(raw: str, *, minimum: int, maximum: int, names: Optional[Dict[str, int]] = None) -> frozenset:
-    values: set = set()
-    for part in raw.split(","):
-        part = part.strip().lower()
-        if not part:
-            raise RoutineError(422, "bad_cron", f"cron 表达式里有空段：{raw!r}")
-        step = 1
-        if "/" in part:
-            base, step_raw = part.split("/", 1)
-            try:
-                step = int(step_raw)
-            except ValueError:
-                raise RoutineError(422, "bad_cron", f"cron 步长不是数字：{part!r}") from None
-            if step < 1:
-                raise RoutineError(422, "bad_cron", f"cron 步长必须 >= 1：{part!r}")
-            part = base
-        if part in ("*", ""):
-            lo, hi = minimum, maximum
-        elif "-" in part:
-            start_raw, end_raw = part.split("-", 1)
-            lo = _cron_number(start_raw, minimum, maximum, names)
-            hi = _cron_number(end_raw, minimum, maximum, names)
-            if lo > hi:
-                raise RoutineError(422, "bad_cron", f"cron 范围写反了：{part!r}")
-        else:
-            lo = _cron_number(part, minimum, maximum, names)
-            # 单值带步长的标准语义是「从该值到字段上限、按步长取」
-            # （`5/15` = 5,20,35,50），不是只取该值本身——手搓初版
-            # 在这里取错了，D-R4 差分探针实测后修正。
-            hi = maximum if step > 1 else lo
-        values.update(range(lo, hi + 1, step))
-    return frozenset(values)
-
-
-def _cron_number(raw: str, minimum: int, maximum: int, names: Optional[Dict[str, int]]) -> int:
-    if names and raw in names:
-        return names[raw]
-    try:
-        value = int(raw)
-    except ValueError:
-        raise RoutineError(422, "bad_cron", f"cron 里的数看不懂：{raw!r}") from None
-    if value < minimum or value > maximum:
-        raise RoutineError(422, "bad_cron", f"cron 里的数超出范围（{minimum}-{maximum}）：{raw!r}")
-    return value
+_CRON_FIELD_CHARS = frozenset(
+    "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ*,/-"
+)
+_CRON_NAMES = frozenset({
+    "jan", "feb", "mar", "apr", "may", "jun",
+    "jul", "aug", "sep", "oct", "nov", "dec",
+    "sun", "mon", "tue", "wed", "thu", "fri", "sat",
+})
 
 
 class CronSchedule:
     """5 段 cron：分 时 日 月 周。周日 0 和 7 都算周日。"""
 
     def __init__(self, expr: str) -> None:
-        fields = expr.strip().split()
+        fields = expr.strip().split() if isinstance(expr, str) else []
         if len(fields) != 5:
             raise RoutineError(422, "bad_cron", "cron 表达式必须是 5 段：分 时 日 月 周（例如 0 8 * * *）")
+        for field in fields:
+            if any(char not in _CRON_FIELD_CHARS for char in field):
+                raise RoutineError(422, "bad_cron", f"cron 表达式里有看不懂的字符：{field!r}")
+            letters = ""
+            for char in field + " ":
+                if char.isalpha():
+                    letters += char.lower()
+                    continue
+                if letters and letters not in _CRON_NAMES:
+                    raise RoutineError(422, "bad_cron", f"cron 里的名称看不懂：{letters!r}")
+                letters = ""
         self.expr = " ".join(fields)
-        self.minute = _parse_cron_field(fields[0], minimum=0, maximum=59)
-        self.hour = _parse_cron_field(fields[1], minimum=0, maximum=23)
-        self.dom = _parse_cron_field(fields[2], minimum=1, maximum=31)
-        self.month = _parse_cron_field(fields[3], minimum=1, maximum=12, names=_MONTH_NAMES)
-        dow = _parse_cron_field(fields[4], minimum=0, maximum=7, names=_DOW_NAMES)
-        self.dow = frozenset(0 if value == 7 else value for value in dow)
-        self.dom_star = fields[2] == "*"
-        self.dow_star = fields[4] == "*"
+        from croniter import croniter as _croniter
+
+        if not _croniter.is_valid(self.expr):
+            raise RoutineError(422, "bad_cron", f"cron 表达式不合法：{self.expr!r}")
 
     def matches(self, moment: datetime) -> bool:
-        if moment.minute not in self.minute:
-            return False
-        if moment.hour not in self.hour:
-            return False
-        if moment.month not in self.month:
-            return False
-        dom_match = moment.day in self.dom
-        # cron 的老规矩：日与周都写了时任一满足即触发；只写一个时只看那个。
-        dow_value = (moment.weekday() + 1) % 7
-        dow_match = dow_value in self.dow
-        if self.dom_star and self.dow_star:
-            day_match = True
-        elif self.dom_star:
-            day_match = dow_match
-        elif self.dow_star:
-            day_match = dom_match
-        else:
-            day_match = dom_match or dow_match
-        return day_match
+        from croniter import croniter as _croniter
+
+        return bool(_croniter.match(self.expr, moment))
 
     def next_after(self, after: datetime, tz: ZoneInfo) -> datetime:
         """after 之后下一个到点时刻（UTC 返回）。
