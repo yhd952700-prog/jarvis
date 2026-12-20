@@ -185,3 +185,20 @@ SOFTWARE.
   LICENSE text crosses IPC, never user content; core unavailable
   fails closed (scan raises), never a fabricated allowed verdict.
 - LICENSE.txt unchanged verbatim copy.
+
+## Dual-engine nineteenth batch A: version change core (2026-12-19)
+- sidecar/src/version-change.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE). IPC version.change with
+  Space envelope guard (global_legacy bucket, payload
+  space_id/change_space_id cross-space claim refused); JARVIS
+  version-change rules preserved verbatim.
+- src/intel/changes.py: Python judgement deleted, now adapter over
+  src/dual_engine/version_change.py; GitHub fetching,
+  snapshot/change persistence and report assembly stay Python;
+  version/tag/commit public metadata crosses IPC, never user
+  content; core unavailable fails closed (scan raises), never a
+  fabricated change verdict.
+- LICENSE.txt unchanged verbatim copy.

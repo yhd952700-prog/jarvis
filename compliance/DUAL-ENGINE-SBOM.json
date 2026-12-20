@@ -60,7 +60,7 @@
     {
       "license": "Proprietary",
       "name": "jarvis-node-sidecar",
-      "note": "JARVIS 自有 sidecar，零 npm 第三方依赖（sidecar/package.json 无 dependencies）；随包路径 sidecar/，入口 sidecar/src/server.ts。32 方法契约含 knowledge.abstention、runtime.agent、review.debate 与 license.assessment（sidecar/src/runtime/runtime-contract.ts 零依赖契约面，agent.step 未接线 fail-closed；OpenClaw agent-core vendor 未触发、未入包、未登记组件，触发条件见 dual_engine_registry.RUNTIME_CONTRACT）。",
+      "note": "JARVIS 自有 sidecar，零 npm 第三方依赖（sidecar/package.json 无 dependencies）；随包路径 sidecar/，入口 sidecar/src/server.ts。33 方法契约含 knowledge.abstention、runtime.agent、review.debate、license.assessment 与 version.change（sidecar/src/runtime/runtime-contract.ts 零依赖契约面，agent.step 未接线 fail-closed；OpenClaw agent-core vendor 未触发、未入包、未登记组件，触发条件见 dual_engine_registry.RUNTIME_CONTRACT）。",
       "sbom_action": "append",
       "sbom_component_name": "jarvis-node-sidecar",
       "type": "first_party",
@@ -415,6 +415,21 @@
       "sbom_component_name": "agno-crewai/dual-engine-review-debate",
       "type": "upstream_core_port",
       "version": "agno 913d32f069ad1f7762e12e010662a1cb4a6b2aa8; crewai bb07bbc1418718aea632550b16b7ec3194f1f46e"
+    },
+    {
+      "delete_old": "src/intel/changes.py Python judgement deleted (first capture is not a change, failed fetch never creates or poisons a change, release failure compares commits only, legacy snapshot tag compat, exact reason texts); module is now adapter over src/dual_engine/version_change.py (GitHub fetching, snapshot/change persistence and report assembly stay Python single truth; version/tag/commit are public repository metadata crossing IPC, never user content), sidecar unavailable fails closed (scan raises), never a fabricated change verdict",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-version-change",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares MIT, covered by repository root LICENSE (MIT); no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form after packages/shared/src/validators/*; JARVIS version-change rules moved verbatim (7488-case differential parity vs deleted Python, 0 mismatches; 144 integer-valued-float JSON-ambiguity cases registered in the core header).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/version-change.ts (IPC version.change; Python adapter src/dual_engine/version_change.py + src/intel/changes.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-version-change",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
     }
   ],
   "date": "2026-12-19",
