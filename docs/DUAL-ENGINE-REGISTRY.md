@@ -6,8 +6,8 @@
 `tests/governance/test_dual_engine_registry.py` +
 `tests/governance/test_authority_registry.py`。
 治理接管分片 D（2026-12-19）自 `governance/merge-20261219c` 语义
-收编，适配 integration 现行状态；分片 A/B/C 未落地项在登记表内
-如实标注待办，不预写已完成。
+收编，适配 integration 现行状态；分片 A/B/C/D 已串行合并
+落地，B-13/14/17 行为批待办在登记表内如实标注。
 
 sidecar 执行面为 `sidecar/` TS 单宿主（signed loopback IPC 零依赖，
 Node 24.24.0 钉版，15 批收敛唯一宿主；治理枝 B-15
@@ -15,9 +15,9 @@ Node 24.24.0 钉版，15 批收敛唯一宿主；治理枝 B-15
 不建第二 sidecar 进程，`agent.step` 未注册如实拒绝）。IPC 契约
 唯一权威 `src/dual_engine/`（protocol/supervisor/client），与
 `sidecar/src/protocol.ts` 由 parity 测试锁定（28 方法：含 data.retention 与 job.execute）。
-`X-Jarvis-Client: node-sidecar` 为预留调用方契约（常量单源
+`X-Jarvis-Client: node-sidecar` 为调用方契约（常量单源
 `dual_engine_registry.GATEWAY_CLIENT_HEADER/SIDECAR_CLIENT_VALUE`，
-api_usage 计数归接管分片 A 接线；integration 现无使用面）。
+api_usage 已 import 单源计数，本地常量已删）。
 
 其余五项裁定不变：196 观察后分批删、云终端不启用、订阅等
 Client ID、LGPL 邮箱保留、正式发布门槛。OpenMausBot
@@ -37,14 +37,14 @@ Node sidecar 引擎 = 无状态执行面，TS 成熟核心真运行移植。
 | 2 | Runtime | **Node** | 目标 sidecar agent loop；现状 Python loop 仍在跑、agent.step 未注册 | 不持久化会话/记忆/任务 |
 | 3 | Orchestrator | Python | 委派登记 + task_ledger 派活 | 只执行已裁定子任务 |
 | 4 | Memory | Python | kernel + account/lt（B-11） | RPC 检索/写入 |
-| 5 | Session | Python | conversation_store/chat（lifecycle 归分片 C） | 只读快照带版本 |
+| 5 | Session | Python | conversation_store/chat（lifecycle 已落地（分片 C）） | 只读快照带版本 |
 | 6 | Task | Python | task_ledger（B-08）+ DB 租约（B-10） | 领取/回报，幂等键 |
-| 7 | Workflow | Python | workflow engine + 单调度宿主（taskiq 删除归分片 B） | 只执行 step 动作 |
+| 7 | Workflow | Python | workflow engine + 单调度宿主（taskiq 已删（分片 B）） | 只执行 step 动作 |
 | 8 | Model Gateway | Python | model_hub（B-13，去旧链回落为行为批待办） | RPC 回调补全 |
 | 9 | Provider | Python | model_hub runtime + vault | 零凭证持有 |
 | 10 | Computer | **Node** | sidecar lifecycle/lease/recovery 执行面 | 租约裁定/Space 归属 Python；云终端不启用 |
 | 11 | Connector | **Node** | sidecar 唯一执行面；状态权威 connect_apps+vault（B-14 停双写待办） | 单次 scoped grant |
-| 12 | Permission | Python | permission_center（B-05）+ memberships（casbin_shadow 删除归分片 B） | 请求-服从，fail-closed |
+| 12 | Permission | Python | permission_center（B-05）+ memberships（casbin_shadow 已删（分片 B）） | 请求-服从，fail-closed |
 | 13 | Approval | Python | 四档 + workflow_approvals（B-06），敏感恒问 | 发起/等待，不自裁 |
 | 14 | Event | Python | kernels EventBus（B-16） | RPC ingest 上报 |
 
@@ -58,8 +58,7 @@ Node sidecar 引擎 = 无状态执行面，TS 成熟核心真运行移植。
   ② Rakazo runtime/runs（Apache-2.0）→ ③ OpenMausBot
   harness/drivers（Apache-2.0，禁区除外）。Hermes Python 件
   只作 Python 侧辅助，不保留第二 loop；Python 旧 loop 按
-  替换序停写-删除，shadow 须登记期限（B-15，langgraph 删除
-  归接管分片 B）。
+  替换序停写-删除，shadow 须登记期限（B-15，langgraph 已由接管分片 B 删除）。
 - Computer：① Rakazo computers lifecycle/lease/recovery +
   protected-browser → ② OpenMausBot computer-*/browser →
   ③ Hermes terminal_backends 模型移植入 sidecar。

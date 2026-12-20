@@ -1,6 +1,6 @@
 """B-13/B-14/B-15/B-16/B-17 唯一权威登记（治理接管分片 D，
 2026-12-19，自 governance/merge-20261219c 语义收编并适配
-integration 现行状态：分片 A/B/C 未落地项如实标注待办，
+integration 现行状态：分片 A/B/C/D 已串行合并落地（2026-12-19），B-13/14/17 行为批待办如实标注，
 不把治理枝事实写成 integration 现状）。
 
 登记表是数据不是存储层：不持有数据、不转发读写，避免再造权威。
@@ -25,7 +25,7 @@ AUTHORITY_REGISTRY = {
             "write": "旧 /v1/models 等 legacy 面暂留（196 API 门不批量删）",
             "read": "非工作台 legacy 聊天/路由/备份仍读",
             "retain_reason": "旧凭证列删除走删除门（凭证保护）；前端 /v1/models 仍 15 处引用",
-            "clear_plan": "196 逐条登记已完（API196-REGISTRY）；api_usage 运行时计数（接管分片 A）归零+调用方迁 model-hub 后删回落与写面；凭证列另走删除门+备份，条件=Hughes 分批批准",
+            "clear_plan": "196 逐条登记已完（API196-REGISTRY）；api_usage 运行时计数（接管分片 A 已落地，观察窗自合并后网关首个登记面请求起）归零+调用方迁 model-hub 后删回落与写面；凭证列另走删除门+备份，条件=Hughes 分批批准",
         },
         "env_model": {
             "role": "legacy_readonly",
@@ -57,7 +57,7 @@ AUTHORITY_REGISTRY = {
             "write": "旧单条目写面保留兼容；归属现仍双写 DB 行+vault（实测），停双写与 migrate_legacy_entries 迁移入口为 B-14 行为批待办",
             "read": "旧条目读面；migrate_legacy_entries 迁多账号",
             "retain_reason": "存量旧条目与旧 API 调用方未清零（196 门）",
-            "clear_plan": "旧条目迁多账号+前端引用迁 connect-apps 后，api_usage（分片 A）计数观察归零，写端点降 409 只读再删；条件=观察证据+Hughes 分批批准",
+            "clear_plan": "旧条目迁多账号+前端引用迁 connect-apps 后，api_usage（分片 A 已落地）计数观察归零，写端点降 409 只读再删；条件=观察证据+Hughes 分批批准",
         },
         "connections_actions": {
             "role": "execution",
@@ -122,12 +122,12 @@ AUTHORITY_REGISTRY = {
     # （Python 主引擎+网关同一写权威）；Node sidecar 只执行、
     # 不持有业务状态、不双写。14 职责/状态单一真相明细登记
     # src/common/dual_engine_registry.py（片 E），本域不复造第二份。
-    # LangGraph shadow 仍在 integration（src/ai/langgraph_* 实测），
-    # 删除归接管分片 B；本登记不预写已删。
+    # LangGraph shadow 已删（src/ai/langgraph_* 不在树内），
+    # 已由接管分片 B 删除（taskiq/casbin_shadow/langgraph）。
     "dual_engine": {
         "python_gateway": {
             "role": "authority",
-            "code": "src/gateway/ + src/workflow/engine.py WorkflowRuntime + src/kernels/execution ExecutionEngine + src/dual_engine/ IPC 契约（protocol/supervisor/client）；api_usage 计数归接管分片 A",
+            "code": "src/gateway/ + src/workflow/engine.py WorkflowRuntime + src/kernels/execution ExecutionEngine + src/dual_engine/ IPC 契约（protocol/supervisor/client）；api_usage 计数已由接管分片 A 落地",
             "write": "全部业务状态唯一写面：任务/会话/审批状态（task_ledger/workflow store/conversation store）；Space/权限/审批/审计裁定（sidecar 信封 Space 守卫已执行，隔离层统一负测收尾）",
             "read": "工作台/手机/sidecar 经网关 API 与 workflow runtime/task_ledger 读",
         },
@@ -135,7 +135,7 @@ AUTHORITY_REGISTRY = {
             "role": "execution",
             "code": "sidecar/src/server.ts（TS 单宿主零依赖，signed loopback IPC，Node 24.24.0 钉版，15 批收敛唯一宿主）；B-15 job 契约收编 job.execute/js.syntax_check（分片 D），无第二 sidecar 进程；随包登记 packaging/dual-engine-manifest.json + compliance/DUAL-ENGINE-SBOM.json",
             "write": "无状态写：不持久化任务/会话/审批、不直写状态库、不双写；job 内存用完即弃，结果经 RPC/网关 API 回写 Python 权威",
-            "read": "只收 Python 下发的不可变 job 信封；X-Jarvis-Client: node-sidecar 为预留调用方契约（常量单源 dual_engine_registry，api_usage 计数归分片 A 接线）；审批经 approval.validate/face 与 Python 裁定",
+            "read": "只收 Python 下发的不可变 job 信封；X-Jarvis-Client: node-sidecar 为调用方契约（常量单源 dual_engine_registry，api_usage 已 import 单源计数）；审批经 approval.validate/face 与 Python 裁定",
             "retain_reason": "Hughes 双引擎裁定：TS 生态 agent-loop/JS 工具执行宿主，与 Python 主引擎职责不重叠；执行引擎非状态权威",
             "clear_plan": "不清除；agent.step 移植（OpenClaw/Rakazo，许可/NOTICE 流程）接入同一契约，未注册能力如实拒绝；Node 24.24.0 已钉版，SBOM/notices 已登记（compliance/DUAL-ENGINE-SBOM.json + 根 sbom-cyclonedx）",
         },
@@ -157,11 +157,11 @@ AUTHORITY_REGISTRY = {
         },
         "resident_pump_scheduler": {
             "role": "execution",
-            "code": "src/ai/resident_pump.py + src/tasks/local_scheduler.py + src/workflow/scheduler.py（触发面）；taskiq broker 仍在 integration，删除归接管分片 B",
+            "code": "src/ai/resident_pump.py + src/tasks/local_scheduler.py + src/workflow/scheduler.py（触发面）；taskiq broker 已由接管分片 B 删除，LocalScheduler 单宿主",
             "write": "领取/定时状态落 local_jobs 与 workflow store，执行经既有路径",
             "read": "gateway status/scheduler_status 投影",
             "retain_reason": "驱动/定时层非执行循环本体；LocalScheduler 已是 B-09/B-10 唯一调度权威",
-            "clear_plan": "不删；workflow scheduler 只做触发扫描，定时作业一律登记 LocalScheduler；taskiq 删除后本条复核",
+            "clear_plan": "不删；workflow scheduler 只做触发扫描，定时作业一律登记 LocalScheduler；taskiq 已删，本条已复核",
         },
         "pydantic_ai_pilot": {
             "role": "execution",

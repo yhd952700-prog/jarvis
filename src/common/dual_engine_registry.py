@@ -18,10 +18,10 @@ Node sidecar 引擎 = 无状态执行面。14 职责逐项单引擎归属，
 """
 from __future__ import annotations
 
-# 网关调用方契约单源（预留：api_usage 计数归接管分片 A 接线，
+# 网关调用方契约单源（api_usage 已 import 本单源计数，分片 A+D 合并，
 # 禁各写一份字面量）：sidecar 经网关 API 调用时必带此头，
 # api_usage 据此计 caller_class=sidecar；signed IPC 本身不走网关。
-# integration 现无此头使用面，本常量为唯一定义处。
+# 本常量为唯一定义处，api_usage 本地常量已删。
 GATEWAY_CLIENT_HEADER = "X-Jarvis-Client"
 SIDECAR_CLIENT_VALUE = "node-sidecar"
 SIDECAR_GATEWAY_HEADERS = {GATEWAY_CLIENT_HEADER: SIDECAR_CLIENT_VALUE}
@@ -135,7 +135,7 @@ DUTIES = {
     },
     "permission": {
         "engine": "python", "label": "Permission",
-        "authority": "permission_center 唯一判定面（B-05）+ memberships 判定；casbin_shadow 仍在 integration（实测），删除归接管分片 B",
+        "authority": "permission_center 唯一判定面（B-05）+ memberships 判定；casbin_shadow 已由接管分片 B 删除，casbin_decision 唯一判定",
         "borrow": "OpenClaw tool-policy、OpenMausBot permission broker 只借形态",
         "sidecar_may": "执行前经 RPC 请求判定并服从结果",
         "sidecar_must_not": "本地权限缓存裁定、RPC 不通时放行（fail-closed）",
@@ -163,7 +163,7 @@ STATE_TRUTH = {
     "session": {"owner": "python", "store": "conversation_store/chat", "sidecar": "cache_readonly"},
     "memory": {"owner": "python", "store": "kernel+account/lt（B-11）", "sidecar": "none"},
     "approval": {"owner": "python", "store": "workflow_approvals+permission_center 档位", "sidecar": "none"},
-    "permission": {"owner": "python", "store": "permission_center+memberships（casbin_shadow 删除归分片 B）", "sidecar": "none"},
+    "permission": {"owner": "python", "store": "permission_center+memberships（casbin_shadow 已删（分片 B））", "sidecar": "none"},
     "registry": {"owner": "python", "store": "bots+company_spaces/memberships", "sidecar": "cache_readonly"},
     "model_config_cost": {"owner": "python", "store": "model_hub", "sidecar": "none"},
     "connector_state": {"owner": "python", "store": "connect_apps+vault", "sidecar": "none"},
@@ -176,7 +176,7 @@ STATE_TRUTH = {
 # 引擎间 RPC 契约（实现片须逐项落地，缺一不算接通）。
 RPC_CONTRACT = {
     "transport": "signed loopback IPC（127.0.0.1 临时端口，HMAC+nonce+时间窗，src/dual_engine/ 唯一宿主契约）；禁公网监听、禁局域网暴露、禁第二 Node 执行进程",
-    "auth": "每启动一次性共享密钥（Python 生成、经 stdin boot 行下发、env 净化），请求/响应 HMAC 签名+nonce 防重放，无密钥/错密钥 fail-closed，密钥不落盘不入日志；经网关 HTTP 调用带 X-Jarvis-Client: node-sidecar（GATEWAY_CLIENT_HEADER 单源，api_usage 计数分片 A 接线）",
+    "auth": "每启动一次性共享密钥（Python 生成、经 stdin boot 行下发、env 净化），请求/响应 HMAC 签名+nonce 防重放，无密钥/错密钥 fail-closed，密钥不落盘不入日志；经网关 HTTP 调用带 X-Jarvis-Client: node-sidecar（GATEWAY_CLIENT_HEADER 单源，api_usage 已 import 单源计数）",
     "space_context": "SpaceContext 信封字段 space_id 已执行守卫：space 作用域 op 与 job.execute 声称 Space 必须带签名信封且相等，mismatch fail-closed（integration 现行）；Python 侧按 memberships 重新解析，sidecar 声明不作数。隔离层统一负测为收尾项（Hughes「Space 放在后面才弄」指隔离层后加，不放松信封守卫）",
     "idempotency": "每执行单带幂等键 task_id+step_id+attempt；Python 账本去重，重复回报返回首次结果；sidecar 重启后凭幂等键对账，不重放副作用",
     "timeout_deadline": "每方法类登记超时（判定类短、执行类长），deadline 随调用传播；超时=未知结果，凭幂等键查询裁定，禁盲目重试副作用",
