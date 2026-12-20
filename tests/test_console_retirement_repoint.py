@@ -1335,3 +1335,98 @@ def test_step6_brand_gate_ui2_not_legacy(tmp_path: Path, monkeypatch) -> None:
                         build(tmp_path / "d", ui2=True, legacy="full"))
     for check in checks:
         check()
+
+
+def test_step6_copy_and_version_gates_ui2_not_legacy(tmp_path: Path) -> None:
+    """第二十八批片A 步6：文案词表权威迁 frontend、版本门 ui2 必查。
+
+    修前两门只读/先读旧面：登录文案词表唯一副本在
+    console-src/src/lib/uiCopyGate.ts（无前端 import、唯一消费方为
+    后端测试），版本门先读 console-src package/lock——步1/8 删除
+    落定后 ui2/frontend 齐全也 FileNotFound 红（sparse 树实测复现）。
+    现词表权威迁 frontend/src/lib/uiCopyGate.ts（内容逐项不变）必查
+    fail-closed、旧面 present-only 镜像逐项相等；版本门 frontend
+    必查、旧面 present-only（整树缺席跳过、残缺照报）。
+    """
+    import importlib.util
+
+    import pytest
+
+    root = Path(__file__).resolve().parents[1]
+
+    def load(name: str, rel: str):
+        spec = importlib.util.spec_from_file_location(name, root / rel)
+        assert spec is not None and spec.loader is not None
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        return module
+
+    copy_gate = load("test_login_page_copy", "tests/gateway/test_login_page_copy.py")
+    version_gate = load("test_version_consistency", "tests/test_version_consistency.py")
+    app_version = version_gate.APP_VERSION
+    authority_text = (root / "frontend/src/lib/uiCopyGate.ts").read_text(
+        encoding="utf-8")
+
+    def write(base: Path, rel: str, text: str) -> Path:
+        target = base / rel
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(text, encoding="utf-8")
+        return target
+
+    def pkg(version: str) -> str:
+        return json.dumps({"version": version})
+
+    def lock(version: str) -> str:
+        return json.dumps({"version": version,
+                           "packages": {"": {"version": version}}})
+
+    def build(base: Path, *, frontend: bool, legacy: str | None) -> Path:
+        base.mkdir(parents=True)
+        if frontend:
+            write(base, "frontend/src/lib/uiCopyGate.ts", authority_text)
+            write(base, "frontend/package.json", pkg(app_version))
+            write(base, "frontend/package-lock.json", lock(app_version))
+        if legacy == "full":
+            write(base, "console-src/src/lib/uiCopyGate.ts", authority_text)
+            write(base, "console-src/package.json", pkg(app_version))
+            write(base, "console-src/package-lock.json", lock(app_version))
+        elif legacy == "broken":
+            # 残缺旧面：词表镜像漂移、版本面缺 lock。
+            write(base, "console-src/src/lib/uiCopyGate.ts",
+                  authority_text.replace("内部服务标识", "漂移词", 1))
+            write(base, "console-src/package.json", pkg(app_version))
+        elif legacy == "drift":
+            write(base, "console-src/src/lib/uiCopyGate.ts", authority_text)
+            write(base, "console-src/package.json", pkg("0.0.1"))
+            write(base, "console-src/package-lock.json", lock(app_version))
+        return base
+
+    def check_both(base: Path) -> None:
+        copy_gate._check_legacy_gate_mirror(
+            base / "frontend/src/lib/uiCopyGate.ts",
+            base / "console-src/src/lib/uiCopyGate.ts")
+        version_gate._check_frontend_package_versions(base)
+
+    # 步8 落定态：旧面全缺席、frontend 齐全 -> 两门全过。
+    check_both(build(tmp_path / "a", frontend=True, legacy=None))
+    # frontend 缺席、旧面齐全 -> 两门 fail-closed，旧面不顶替。
+    base_b = build(tmp_path / "b", frontend=False, legacy="full")
+    with pytest.raises(AssertionError, match="ui2 文案门禁权威缺失"):
+        copy_gate._check_legacy_gate_mirror(
+            base_b / "frontend/src/lib/uiCopyGate.ts",
+            base_b / "console-src/src/lib/uiCopyGate.ts")
+    with pytest.raises(AssertionError, match="ui2 构建层版本面缺失"):
+        version_gate._check_frontend_package_versions(base_b)
+    # 旧面残缺/漂移 -> 照报，不被 frontend 齐全掩盖。
+    base_c = build(tmp_path / "c", frontend=True, legacy="broken")
+    with pytest.raises(AssertionError, match="镜像与 frontend 权威漂移"):
+        copy_gate._check_legacy_gate_mirror(
+            base_c / "frontend/src/lib/uiCopyGate.ts",
+            base_c / "console-src/src/lib/uiCopyGate.ts")
+    with pytest.raises(AssertionError, match="旧 console 面残缺"):
+        version_gate._check_frontend_package_versions(base_c)
+    base_e = build(tmp_path / "e", frontend=True, legacy="drift")
+    with pytest.raises(AssertionError):
+        version_gate._check_frontend_package_versions(base_e)
+    # 双面齐全 -> 全过（现行树形态）。
+    check_both(build(tmp_path / "d", frontend=True, legacy="full"))

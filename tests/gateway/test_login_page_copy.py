@@ -4,9 +4,11 @@
 登录失败的错误文案也会经 ``ApiError`` 落到同一个界面。这些字符串里不能出现
 策略代号、脚本名、路径、"主体"、"人类身份"等内部术语。
 
-词表**复用前端门禁**（``console-src/src/lib/uiCopyGate.ts`` 的
-``BANNED_UI_PATTERNS``，自 os 世代的 uiCopyGate.test.ts 只抽常量搬迁而来）：
-后端文案和前端门禁读同一份名单，才不会各自漂移。
+词表**复用前端门禁**（ui2 构建层 ``frontend/src/lib/uiCopyGate.ts`` 的
+``BANNED_UI_PATTERNS``，fe28 自旧面 console-src 原样迁为唯一权威）：
+后端文案和前端门禁读同一份名单，才不会各自漂移。旧面同名文件降为
+present-only 镜像：在位须与权威逐项相等，整面缺席跳过，删除批随旧树
+移除；权威缺失 fail-closed，旧面不顶替。
 这里直接解析该 TS 常量，而不是在 Python 里再抄一份。
 
 用例走真实 HTTP（TestClient）取数，覆盖 ``message`` 的四条分支，并把登录
@@ -22,7 +24,8 @@ import pytest
 from fastapi.testclient import TestClient
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
-_FRONTEND_GATE = _REPO_ROOT / "console-src" / "src" / "lib" / "uiCopyGate.ts"
+_FRONTEND_GATE = _REPO_ROOT / "frontend" / "src" / "lib" / "uiCopyGate.ts"
+_LEGACY_GATE = _REPO_ROOT / "console-src" / "src" / "lib" / "uiCopyGate.ts"
 
 #: 用户首次上屏不应出现的身份库/内部措辞。前端门禁未收的词，按本轮要求补上。
 _EXTRA_FORBIDDEN = ("个人类身份", "人类身份", "凭据")
@@ -35,14 +38,26 @@ _ENTRY = re.compile(
 )
 
 
-def _frontend_banned_patterns() -> list[tuple[re.Pattern[str], str]]:
-    """把前端门禁词表读成 Python 正则，确保两边口径一致。"""
-    source = _FRONTEND_GATE.read_text(encoding="utf-8")
+def _gate_entries(gate: Path) -> list[tuple[str, str, str]]:
+    """解析一份 uiCopyGate.ts 的原始词表条目（pattern, flags, why）。"""
+    assert gate.is_file(), f"ui2 文案门禁权威缺失（fail-closed）：{gate}"
+    source = gate.read_text(encoding="utf-8")
+    assert "export const BANNED_UI_PATTERNS" in source, (
+        f"前端门禁词表结构发生变化（{gate}），请同步本测试的解析规则"
+    )
     block = source.split("export const BANNED_UI_PATTERNS", 1)[1].split("\n]", 1)[0]
     entries = _ENTRY.findall(block)
     assert len(entries) >= 30, (
-        f"前端门禁词表结构发生变化（{_FRONTEND_GATE}），请同步本测试的解析规则"
+        f"前端门禁词表结构发生变化（{gate}），请同步本测试的解析规则"
     )
+    return entries
+
+
+def _frontend_banned_patterns(
+    gate: Path = _FRONTEND_GATE,
+) -> list[tuple[re.Pattern[str], str]]:
+    """把前端门禁词表读成 Python 正则，确保两边口径一致。"""
+    entries = _gate_entries(gate)
     compiled: list[tuple[re.Pattern[str], str]] = []
     for pattern, flags, why in entries:
         re_flags = 0
@@ -57,6 +72,30 @@ def _frontend_banned_patterns() -> list[tuple[re.Pattern[str], str]]:
 
 
 BANNED = _frontend_banned_patterns()
+
+
+def _check_legacy_gate_mirror(
+    frontend_gate: Path = _FRONTEND_GATE,
+    legacy_gate: Path = _LEGACY_GATE,
+) -> None:
+    """旧面词表 present-only：整面缺席跳过，在位（含残缺）照查照报。
+
+    权威在 frontend/（必查 fail-closed）；旧面镜像在位时必须与权威
+    逐项相等，残缺（结构破坏/条目不足）由 _gate_entries 照报，不被
+    权威齐全掩盖。删除批随旧树移除镜像后本检查自然只剩权威。
+    """
+    authority = _gate_entries(frontend_gate)
+    if not legacy_gate.is_file():
+        return
+    mirror = _gate_entries(legacy_gate)
+    assert mirror == authority, (
+        "旧 console 文案门禁镜像与 frontend 权威漂移："
+        f"{legacy_gate} 应随退役同步或由删除批移除，不得自成第二权威"
+    )
+
+
+def test_legacy_copy_gate_mirror_matches_frontend_authority() -> None:
+    _check_legacy_gate_mirror()
 
 
 @pytest.fixture()
