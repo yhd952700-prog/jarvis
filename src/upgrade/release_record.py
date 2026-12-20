@@ -13,7 +13,9 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 
-_SEMVER = re.compile(r"^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$")
+from src.common.semver import SemverError
+from src.common.semver import parse_semver as _parse_semver
+
 _SHA256 = re.compile(r"^[0-9a-f]{64}$")
 _COMMIT = re.compile(r"^[0-9a-f]{7,40}$")
 
@@ -23,10 +25,12 @@ class ReleaseRecordError(ValueError):
 
 
 def parse_semver(text: str) -> tuple[int, int, int]:
-    match = _SEMVER.match(str(text).strip())
-    if not match:
-        raise ReleaseRecordError(f"not MAJOR.MINOR.PATCH semver: {text!r}")
-    return int(match.group(1)), int(match.group(2)), int(match.group(3))
+    """严格 semver 解析委托 src.common.semver（packaging 唯一权威）；
+    旧手写正则已删，错误类型保 ReleaseRecordError 契约。"""
+    try:
+        return _parse_semver(str(text))
+    except SemverError as exc:
+        raise ReleaseRecordError(str(exc)) from exc
 
 
 def bump_kind(old: str, new: str) -> str:

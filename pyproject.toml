@@ -488,6 +488,13 @@ dependencies = [
     #   python-dateutil 的 >=2.9.0,<3.0.0。
     "Pillow>=13.0.0,<14.0.0",
     "numpy>=2.5.4,<3.0.0",
+    # phonenumberslite：屏幕隐私区电话号码判定唯一权威（2026-12-19
+    # 下一档 B 真装入；Apache-2.0，Google libphonenumber 官方 lite
+    # 版，实测 5.3M vs 全量 46M；src/common/screen_privacy.py 单
+    # 出口 PhoneNumberMatcher+is_valid_number，不手写电话正则）。
+    # 此前不在锁内：requirements.txt 已手加 pin
+    # phonenumberslite==9.0.45，uv.lock/SBOM/NOTICE 再生归合并协调员。
+    "phonenumberslite>=9.0.0",
 ]
 
 # 测试/验证专用依赖（不进运行期依赖，避免 lupa 这种需要编译的扩展拖慢/拖垮

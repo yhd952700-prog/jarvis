@@ -90,6 +90,7 @@ def voice_status(
         space_id=_validated_voice_space_id(context, space_id)
     )
     cloud = any(value == "openai" for value in pipeline["providers"].values())
+    settings = load_voice_settings()
     return {
         "stt": pipeline["stt"],
         "tts": pipeline["tts"],
@@ -97,6 +98,13 @@ def voice_status(
         "providers": pipeline["providers"],
         "session": pipeline.get("session"),
         "ready": pipeline["ready"],
+        # 全双工打断消费面（下一档 B）：打断阈值唯一权威
+        # src/voice/settings.py，经 status 单通道给前端真显，
+        # 不另起第二状态面；语音核心归全球新缺口线，本线不双做。
+        "interrupt": {
+            "interrupt_min_ms": settings["interrupt_min_ms"],
+            "interrupt_cooldown_ms": settings["interrupt_cooldown_ms"],
+        },
         "note": (
             "已配置云端语音引擎：录音/文字会发到所配置的云端服务。"
             if cloud

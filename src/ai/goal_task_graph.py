@@ -13,7 +13,7 @@ import time
 import json
 import os
 import threading
-from collections import defaultdict, deque
+from collections import defaultdict
 
 from src.common.atomic_write import (
     atomic_write_text,
@@ -21,6 +21,8 @@ from src.common.atomic_write import (
     read_text_with_retry,
 )
 from src.common.data_paths import workspace_store_path
+from src.common.topo_sort import has_cycle as _topo_has_cycle
+from src.common.topo_sort import topological_order_best_effort
 
 from .providers import BaseProvider, get_provider
 try:
@@ -115,6 +117,17 @@ class TaskNode:
     def __post_init__(self):
         if not self.id:
             self.id = f"task_{uuid.uuid4().hex[:8]}"
+
+
+def _merged_predecessors(tasks: List[TaskNode]) -> Dict[str, List[str]]:
+    """同 id 任务重复出现时依赖取并集（旧手写面逐条建边同义）。"""
+    merged: Dict[str, List[str]] = {}
+    for task in tasks:
+        deps = merged.setdefault(task.id, [])
+        for dep in task.depends_on:
+            if dep not in deps:
+                deps.append(dep)
+    return merged
 
 
 class GoalTaskGraph:
@@ -364,37 +377,12 @@ Example output format:
         if tasks is None:
             tasks = list(self.tasks.values())
 
-        # Build adjacency list and in-degree count
+        # 拓扑排序唯一权威 src.common.topo_sort（graphlib）；
+        # 环时 best-effort：无环前缀真拓扑序，环及依赖环者按
+        # 输入序殿后（旧手写 Kahn + set remaining 非确定序已删）。
         task_ids = [t.id for t in tasks]
-        adj = defaultdict(list)
-        in_degree = {tid: 0 for tid in task_ids}
-
-        for task in tasks:
-            for dep in task.depends_on:
-                if dep in in_degree:
-                    adj[dep].append(task.id)
-                    in_degree[task.id] += 1
-
-        # Topological sort (Kahn's algorithm)
-        queue = deque([tid for tid in task_ids if in_degree[tid] == 0])
-        order = []
-
-        while queue:
-            current = queue.popleft()
-            order.append(current)
-
-            for neighbor in adj[current]:
-                in_degree[neighbor] -= 1
-                if in_degree[neighbor] == 0:
-                    queue.append(neighbor)
-
-        # Check for cycles
-        if len(order) != len(task_ids):
-            # Cycle detected - return best effort order
-            remaining = set(task_ids) - set(order)
-            order.extend(remaining)
-
-        # Convert back to TaskNode objects
+        predecessors = _merged_predecessors(tasks)
+        order = topological_order_best_effort(task_ids, predecessors)
         return [self.tasks[tid] for tid in order if tid in self.tasks]
 
     def has_cycle(self, tasks: Optional[List[TaskNode]] = None) -> bool:
@@ -409,39 +397,11 @@ Example output format:
         """
         if tasks is None:
             tasks = list(self.tasks.values())
-
-        task_ids = [t.id for t in tasks]
-        adj = defaultdict(list)
-
-        for task in tasks:
-            for dep in task.depends_on:
-                if dep in task_ids:
-                    adj[dep].append(task.id)
-
-        # DFS cycle detection
-        visited = set()
-        rec_stack = set()
-
-        def dfs(node: str) -> bool:
-            visited.add(node)
-            rec_stack.add(node)
-
-            for neighbor in adj[node]:
-                if neighbor not in visited:
-                    if dfs(neighbor):
-                        return True
-                elif neighbor in rec_stack:
-                    return True
-
-            rec_stack.remove(node)
-            return False
-
-        for task_id in task_ids:
-            if task_id not in visited:
-                if dfs(task_id):
-                    return True
-
-        return False
+        # 环判定唯一权威 src.common.topo_sort（graphlib，迭代式）；
+        # 旧递归 DFS 深链 RecursionError 已删。
+        return _topo_has_cycle(
+            [t.id for t in tasks], _merged_predecessors(tasks)
+        )
 
     def get_ready_tasks(self, tasks: Optional[List[TaskNode]] = None) -> List[TaskNode]:
         """Get tasks that are ready to execute (dependencies met)."""
