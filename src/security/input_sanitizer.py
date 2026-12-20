@@ -221,14 +221,9 @@ class XssGuard:
     XSS attacks in web applications.
     """
 
-    # Dangerous HTML tags that can execute scripts
-    _DANGEROUS_TAGS = {
-        "script", "iframe", "object", "embed", "form", "input", "button",
-        "textarea", "select", "option", "link", "style", "meta", "base",
-        "svg", "math", "video", "audio", "img",  # img can have onload
-    }
-
-    # Dangerous event handler attributes
+    # 检测面（detect）保留事件属性枚举；清洗面已归 nh3 单出口
+    # src/common/html_sanitize，手写黑名单清洗不再存在。
+    # Dangerous event handler attributes (detection only)
     _DANGEROUS_ATTRIBUTES = {
         "onload", "onerror", "onclick", "onmouseover", "onmouseout",
         "onfocus", "onblur", "onchange", "onsubmit", "onkeydown",
@@ -248,9 +243,6 @@ class XssGuard:
     _JS_URI_PATTERN = re.compile(
         r"(?i)(javascript|vbscript|data):.*", re.IGNORECASE
     )
-
-    # Pattern for HTML tags
-    _TAG_PATTERN = re.compile(r"<(/?)(\w+)([^>]*)>", re.DOTALL)
 
     def detect(self, input_str: str) -> list[str]:
         """Detect potential XSS patterns in input.
@@ -296,86 +288,27 @@ class XssGuard:
         input_str: str,
         level: SanitizationLevel = SanitizationLevel.STRICT,
     ) -> str:
-        """Sanitize HTML content to prevent XSS.
+        """Sanitize HTML via the nh3 single outlet (html_sanitize).
 
-        Args:
-            input_str: Input HTML string.
-            level: Sanitization strictness level.
-
-        Returns:
-            Sanitized string.
+        手写正则清洗三档已删（be-add2 分片 A）：正则读不懂 HTML
+        树，黑名单枚举必然漏 svg/math/form 上下文。STRICT 剥全部
+        标签且脚本内容不进文本，MODERATE 白名单保留安全富文本，
+        LENIENT 纯文本转义。nh3 缺失 fail-closed 抛
+        HtmlSanitizeError，不回落手写。
         """
         if not input_str:
             return input_str
+        from src.common.html_sanitize import (
+            clean_html_fragment,
+            escape_html_text,
+            strip_html_to_text,
+        )
 
         if level == SanitizationLevel.STRICT:
-            # Strip all HTML tags
-            return self._strip_all_tags(input_str)
-
+            return strip_html_to_text(input_str)
         if level == SanitizationLevel.MODERATE:
-            # Remove dangerous tags and attributes, keep safe ones
-            return self._remove_dangerous_tags(input_str)
-
-        # LENIENT: just encode everything
-        return html.escape(input_str)
-
-    def _strip_all_tags(self, input_str: str) -> str:
-        """Remove all HTML tags from input."""
-        # Remove script and style blocks completely (with content)
-        result = re.sub(
-            r"<\s*(script|style)[^>]*>.*?<\s*/\s*\1\s*>",
-            "",
-            input_str,
-            flags=re.DOTALL | re.IGNORECASE,
-        )
-        # Remove all remaining tags
-        result = re.sub(r"<[^>]*>", "", result)
-        return result
-
-    def _remove_dangerous_tags(self, input_str: str) -> str:
-        """Remove only dangerous HTML tags, keep safe ones."""
-
-        def replace_tag(match: re.Match[str]) -> str:
-            closing = match.group(1)
-            tag_name = match.group(2).lower()
-            attrs = match.group(3)
-
-            if tag_name in self._DANGEROUS_TAGS:
-                return ""
-
-            # Remove dangerous attributes
-            cleaned_attrs = self._clean_attributes(attrs)
-            return f"<{closing}{tag_name}{cleaned_attrs}>"
-
-        result = self._TAG_PATTERN.sub(replace_tag, input_str)
-        return result
-
-    def _clean_attributes(self, attrs: str) -> str:
-        """Remove dangerous attributes from an HTML tag's attribute string."""
-        # Remove event handlers
-        for attr in self._DANGEROUS_ATTRIBUTES:
-            attrs = re.sub(
-                rf"\s+{attr}\s*=\s*(['\"]).*?\1",
-                "",
-                attrs,
-                flags=re.IGNORECASE | re.DOTALL,
-            )
-            attrs = re.sub(
-                rf"\s+{attr}\s*=\s*[^'\"\s]+",
-                "",
-                attrs,
-                flags=re.IGNORECASE,
-            )
-
-        # Remove javascript: URIs in href/src/etc
-        attrs = re.sub(
-            r"(href|src|action|data|formaction)\s*=\s*(['\"])javascript:.*?\2",
-            r"\1=\2#\2",
-            attrs,
-            flags=re.IGNORECASE,
-        )
-
-        return attrs
+            return clean_html_fragment(input_str)
+        return escape_html_text(input_str)
 
     def encode_for_html(self, input_str: str) -> str:
         """Encode a string for safe inclusion in HTML content.

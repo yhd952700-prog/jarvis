@@ -175,6 +175,13 @@ dependencies = [
     # tzlocal 已在树内（charset-normalizer 锁 3.5.2 须随锁再生抬到
     # >=3.5.3）。锁/SBOM/NOTICE 再生归合并协调员。
     "trafilatura>=2.4.0,<3.0.0",
+    # nh3：HTML 清洗唯一权威（2026-12-20 后端新增第二批分片 A
+    # 真装入；MIT，实测 0.3.8 dist-info License 字段，上游
+    # MIT OR Apache-2.0，零传递依赖，单出口
+    # src/common/html_sanitize.py：知识/邮件 HTML 摄入前置清洗 +
+    # 富文本白名单清洗，删 XssGuard 手写正则清洗三档，
+    # fail-closed 不回落手写）。锁/SBOM/NOTICE 再生归合并协调员。
+    "nh3>=0.3.0,<0.4.0",
     # 启动器 scripts/start_jarvis.py 用它把仓库根 .env 载入进程环境
     # （SECRET_KEY / APP_ENV 对网关可见），失败时回退到已导出的环境变量。
     # requirements.txt 早已锁进该包，这里补齐声明，避免"能 import 却未声明"。
@@ -445,6 +452,16 @@ dependencies = [
     # 已在册，新增 requests-oauthlib(ISC)/oauthlib(BSD-3)/markdown
     # (BSD-3) 同步登记。be-add 分片B 2026-12-20。
     "apprise>=2.4.0",
+    # keyring：OS 钥匙串唯一权威（2026-12-20 后端新增第二批
+    # 分片 A 真装入；MIT，实测 25.7.0 License-Expression，单出口
+    # src/common/os_keyring.py：生成型 KEK 默认进 Windows
+    # Credential Manager/macOS Keychain/Linux Secret Service，
+    # 不再与密文同目录落 master.key；后端不可用诚实回落文件，
+    # 旧库照旧解锁）。此前已在锁内（py-key-value-aio 传递
+    # keyring==25.7.0，jaraco.*/jeepney/SecretStorage/
+    # pywin32-ctypes 均宽松许可在册），锁再生只差直接依赖边，
+    # 归合并协调员。
+    "keyring>=25.0.0",
     # packaging：src/kernels/plugin/__init__.py 顶层 from packaging.version import
     #   Version/InvalidVersion（插件版本解析）；src/gateway/skill_import.py
     #   顶层 from packaging.specifiers import SpecifierSet（技能依赖约束唯一
