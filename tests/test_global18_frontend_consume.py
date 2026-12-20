@@ -32,7 +32,7 @@ ROOT = Path(__file__).resolve().parent.parent
 def test_frontend_consumes_skill_usage_surface():
     island = (ROOT / "frontend/src/workbench/settings-island.tsx") \
         .read_text(encoding="utf-8")
-    page = (ROOT / "ui2-clean/index.html").read_text(encoding="utf-8")
+    page = (ROOT / "ui2-clean/index.html").read_text(encoding="utf-8") + (ROOT / "ui2-clean/assets/host-settings.js").read_text(encoding="utf-8")  # host-modular 设置懒 chunk 同为宿主源
     assert "技能运行" in island
     assert "skillRunState" in island
     assert page.count('request("/v1/skills/library/usage"') == 1
