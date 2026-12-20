@@ -1,6 +1,13 @@
 {
-  "count": 178,
+  "count": 191,
   "items": [
+    {
+      "license": "Apache-2.0",
+      "name": "a2a-sdk",
+      "registered": true,
+      "risk": "low",
+      "version": "1.4.0"
+    },
     {
       "license": "Apache-2.0",
       "name": "aiofile",
@@ -21,6 +28,13 @@
       "registered": true,
       "risk": "low",
       "version": "3.14.5"
+    },
+    {
+      "license": "ISC",
+      "name": "aiologic",
+      "registered": true,
+      "risk": "low",
+      "version": "0.17.1"
     },
     {
       "license": "Apache Software License",
@@ -65,6 +79,13 @@
       "version": "4.16.0"
     },
     {
+      "license": "MIT",
+      "name": "apscheduler",
+      "registered": true,
+      "risk": "low",
+      "version": "3.11.3"
+    },
+    {
       "license": "BSD License",
       "name": "asgiref",
       "registered": true,
@@ -84,6 +105,13 @@
       "registered": true,
       "risk": "low",
       "version": "1.9.5"
+    },
+    {
+      "license": "UNREGISTERED",
+      "name": "av",
+      "registered": false,
+      "risk": "unknown",
+      "version": "14.4.0"
     },
     {
       "license": "MIT License",
@@ -198,11 +226,25 @@
       "version": "50.0.2"
     },
     {
+      "license": "ISC",
+      "name": "culsans",
+      "registered": true,
+      "risk": "low",
+      "version": "0.11.0"
+    },
+    {
       "license": "Apache-2.0",
       "name": "cyclopts",
       "registered": true,
       "risk": "low",
       "version": "5.4.2"
+    },
+    {
+      "license": "MIT",
+      "name": "deprecated",
+      "registered": true,
+      "risk": "low",
+      "version": "3.0.1"
     },
     {
       "license": "Apache Software License",
@@ -259,6 +301,13 @@
       "registered": true,
       "risk": "low",
       "version": "1.8.0"
+    },
+    {
+      "license": "Apache 2.0",
+      "name": "google-api-core",
+      "registered": true,
+      "risk": "low",
+      "version": "2.46.2"
     },
     {
       "license": "Apache Software License",
@@ -443,6 +492,13 @@
       "version": "1.8.0"
     },
     {
+      "license": "MIT",
+      "name": "json-rpc",
+      "registered": true,
+      "risk": "low",
+      "version": "1.15.3"
+    },
+    {
       "license": "BSD-3-Clause",
       "name": "jsonpointer",
       "registered": true,
@@ -483,6 +539,13 @@
       "registered": true,
       "risk": "low",
       "version": "25.7.0"
+    },
+    {
+      "license": "MIT",
+      "name": "limits",
+      "registered": true,
+      "risk": "low",
+      "version": "5.8.0"
     },
     {
       "license": "BSD-3-Clause",
@@ -660,6 +723,13 @@
       "version": "0.66b2"
     },
     {
+      "license": "MPL-2.0 AND (Apache-2.0 OR MIT)",
+      "name": "orjson",
+      "registered": true,
+      "risk": "review",
+      "version": "3.13.0"
+    },
+    {
       "license": "Apache-2.0 OR BSD-2-Clause",
       "name": "packaging",
       "registered": true,
@@ -723,6 +793,13 @@
       "version": "0.5.4"
     },
     {
+      "license": "Apache 2.0",
+      "name": "proto-plus",
+      "registered": true,
+      "risk": "low",
+      "version": "1.29.0"
+    },
+    {
       "license": "3-Clause BSD License",
       "name": "protobuf",
       "registered": true,
@@ -770,6 +847,13 @@
       "registered": true,
       "risk": "low",
       "version": "0.4.2"
+    },
+    {
+      "license": "BSD-3-Clause",
+      "name": "pybreaker",
+      "registered": true,
+      "risk": "low",
+      "version": "1.4.1"
     },
     {
       "license": "Apache-2.0",
@@ -1185,6 +1269,13 @@
       "version": "0.4.5"
     },
     {
+      "license": "MIT",
+      "name": "tzlocal",
+      "registered": true,
+      "risk": "low",
+      "version": "5.4.5"
+    },
+    {
       "license": "Apache-2.0",
       "name": "uiautomation",
       "registered": true,
@@ -1252,6 +1343,7 @@
   "sbom": "docs/compliance/sbom-cyclonedx.json",
   "source": "requirements.txt (uv pip compile lock)",
   "unregistered": [
+    "av",
     "httpx2-jsfetch",
     "jeepney",
     "pyobjc-core",

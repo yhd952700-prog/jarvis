@@ -27,10 +27,11 @@
 * ``POST /v1/reminders/deliveries/{delivery_id}/ack`` —— 点「知道了」；
 * ``GET /v1/reminders/deliveries?kind=history|missed`` —— 响过/错过的记录。
 
-定时任务不引入 APScheduler：现有的 ``LocalScheduler`` 已经是 SQLite
-持久化 + 指数退避 + 死信，再接一套 APScheduler 等于两套调度器抢同一
-批提醒；计划里「定时用 APScheduler 3.11.3」的前提（进程内内存态）经核实
-不成立。
+定时触发归 APScheduler、任务账本归 ``LocalScheduler``（2026-12-19
+触发候选分片 B，Hughes 令等触发成熟代码装入）：APScheduler 只在
+LocalScheduler 内做等间隔 tick 唤醒（内存 jobstore 一个 tick job，
+不存提醒真相），SQLite 持久化 + 指数退避 + 死信仍是单一账本，
+不是两套调度器抢同一批提醒；cron 计算仍归 croniter。
 """
 
 from __future__ import annotations

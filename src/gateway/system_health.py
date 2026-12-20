@@ -227,6 +227,14 @@ async def system_health(request: Request) -> Dict[str, Any]:
     }
 
 
+@router.get("/redteam-status")
+async def redteam_status() -> Dict[str, Any]:
+    """自我红队安检状态（计数-only；从未跑过如实 never_run）。"""
+    from ..security.redteam_selfcheck import read_status
+
+    return read_status()
+
+
 @router.post("/sidecar/restart")
 async def sidecar_restart() -> Dict[str, Any]:
     """手动重启双引擎 sidecar（急停/失败后的显式恢复路）。
