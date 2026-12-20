@@ -25,6 +25,7 @@ import { DataTable } from "./data-table";
 import { auditLogLines, loadLogViewer, type AuditLineSnap }
   from "./log-lines";
 import { EmptyState, ErrorRetry, LoadingSkeleton } from "./state-island";
+import { loadAssist } from "./assist-loader";
 
 export interface P35CardSnap { busy: string; kind: string; text: string }
 export interface SettingsSnapshot {
@@ -944,6 +945,33 @@ function P35OpsFold({ group, snap, bridge }: {
   );
 }
 
+function PairQr({ code }: { code: string }) {
+  // uqr pairing QR via the assist lazy chunk; payload is the code
+  // text itself (scan reads the digits, manual entry unchanged).
+  const [src, setSrc] = useState("");
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    let cancelled = false;
+    setSrc(""); setFailed(false);
+    loadAssist().then((mod) => {
+      if (!cancelled) setSrc(mod.pairingQrDataUri(code));
+    }).catch(() => { if (!cancelled) setFailed(true); });
+    return () => { cancelled = true; };
+  }, [code]);
+  if (failed) {
+    return <small role="status">二维码未加载，手动输入配对码即可。</small>;
+  }
+  if (!src) return <small role="status">二维码生成中…</small>;
+  return (
+    <span style={{ display: "inline-flex", flexDirection: "column",
+      alignItems: "center", gap: "var(--sp-1)" }}>
+      <img src={src} width={132} height={132}
+        alt={"配对码二维码 " + code} />
+      <small>手机扫码读出配对码，或手动输入</small>
+    </span>
+  );
+}
+
 function PairFold({ snap, bridge }: { snap: SettingsSnapshot; bridge: SettingsBridge }) {
   const p = snap.pair;
   if (!p) return null;
@@ -974,11 +1002,12 @@ function PairFold({ snap, bridge }: { snap: SettingsSnapshot; bridge: SettingsBr
         ) : (
           <>
             {p.code ? (
-              <div className="set-row"><div className="tx">
+              <div className="set-row" style={{ flexWrap: "wrap", gap: "var(--sp-3)" }}><div className="tx" style={{ minWidth: 180 }}>
                 <b style={{ fontSize: "var(--fs-26)", letterSpacing: "var(--spx-6)", fontVariantNumeric: "tabular-nums" }}>
                   {p.code}</b>
                 <small>一次性配对码，约 {p.codeMins} 分钟内有效；在手机设置「手机与设备配对」里输入。生成新码会作废旧码。</small>
               </div>
+                <PairQr code={p.code} />
                 <button className="chip" disabled={busy}
                   onClick={() => bridge.onPair("gen", "", "")}>重新生成</button></div>
             ) : (

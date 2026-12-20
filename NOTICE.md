@@ -165,6 +165,16 @@ charts (daily / by-model / by-bot); structural chart CSS in
 `ui2-clean/index.html` is adapted from uPlot's stylesheet and
 token-mapped. Full text: `packaging/licenses/uPlot-MIT.txt`.
 
+uqr (MIT License, Copyright (c) Project Nayuki, Copyright (c) 2023
+Anthony Fu) and Fuse.js (Apache License 2.0): `uqr` 0.1.3 and
+`fuse.js` 7.5.0 (npm dependencies of `frontend/`) build the lazy
+assist chunk `ui2-clean/assets/assist.js` (synced to
+`ui2-workbench/assets/`), dynamic-imported same-origin only when a
+pairing code is shown (QR rendering of the existing one-time code)
+or an @mention query is typed (fuzzy employee-name ranking). Full
+texts: `docs/compliance/licenses/Uqr-MIT.txt`,
+`docs/compliance/licenses/FuseJs-Apache-2.0.txt`.
+
 Workbox (MIT License, Copyright 2018 Google LLC): `frontend/src/sw.ts`
 uses workbox-core / workbox-expiration / workbox-precaching /
 workbox-routing / workbox-strategies 7.4.1 (npm, devDependencies) to
