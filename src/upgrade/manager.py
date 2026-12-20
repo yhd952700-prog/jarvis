@@ -137,9 +137,12 @@ INSTALL_ROOTS = (
     "scripts",
     "console",
     "ui2-workbench",
-    # 双引擎随包根：sidecar 源码 + 钉版 Node 运行时 + 钉版清单/SBOM 登记，
-    # 升级包必须整根携带，否则升级后双引擎新旧混跑或被白名单整包拒绝。
+    # 双引擎随包根：sidecar 源码 + Go 引擎二进制 + 钉版 Node 运行时 +
+    # 钉版清单/SBOM 登记，升级包必须整根携带，否则升级后双引擎新旧
+    # 混跑或被白名单整包拒绝（第二十批 C：go-engine 此前漏登，带
+    # 二进制的升级包会被 validate_release_zip 整包拒绝、备份亦不含）。
     "sidecar",
+    "go-engine",
     "runtime-node",
     "packaging",
     "compliance",
@@ -174,7 +177,16 @@ _STALE_PRESERVE = (
 #: 清理旧文件时不碰的后缀：密钥/锁文件，以及无需清理的字节码缓存。
 _STALE_SKIP_SUFFIX = (".pyc", ".pyo", ".lock", ".pem", ".key", ".crt")
 #: 完全由构建产物决定的安装根：旧文件必须清干净（旧哈希前端资源会让自检回滚）。
-_STRICT_PRUNE_ROOTS = ("console", "ui2-workbench")
+# 双引擎三根同理：组装门精确集（sidecar 非测试全集、go-engine 仅
+# bin 二进制、runtime-node 仅 node.exe+LICENSE），整根由构建产物
+# 决定、无用户数据，升级后旧件必须清干净防新旧混跑（第二十批 C）。
+_STRICT_PRUNE_ROOTS = (
+    "console",
+    "ui2-workbench",
+    "sidecar",
+    "go-engine",
+    "runtime-node",
+)
 
 #: 上一版安装清单：apply 成功后落 ``<data>/upgrade-state``，下一次升级以它为
 #: 唯一删除依据。用户自建文件不在我方任何清单里，因此不会被升级删掉。
