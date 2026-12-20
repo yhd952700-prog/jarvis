@@ -2854,3 +2854,231 @@ def test_startup_failure_diagnostics_only_current_child(tmp_path):
     assert "OLD-CHILD-LINE" not in exc.value.message, exc.value.message
     assert "OLD-CHILD-LINE" in sup.diagnostics()
     sup.stop()
+
+
+def test_null_envelope_is_contract_invalid_not_internal():
+    """Regression (23B): a JSON `null` request body crashed the
+    handler on envelope.id (TypeError -> signed 500 INTERNAL
+    retryable) instead of the honest 400 CONTRACT_INVALID every
+    other non-object body gets — the boot-null twin on the
+    unauthenticated request surface."""
+    import json
+
+    proc, _token, port = _spawn_raw_sidecar()
+    try:
+        resp = _raw_rpc(port, b"null",
+                        {"Content-Type": "application/json"})
+        assert resp.startswith(b"HTTP/1.1 400"), resp[:200]
+        payload = json.loads(resp.split(b"\r\n\r\n", 1)[1])
+        assert payload["error"]["code"] == "CONTRACT_INVALID", payload
+        assert payload["error"]["retryable"] is False, payload
+    finally:
+        proc.stdin.close()
+        proc.wait(timeout=10)
+
+
+def test_concurrent_calls_queue_instead_of_connection_reset():
+    """Regression (23B): the sidecar's maxConnections=64 destroyed
+    every legitimate call past 64 concurrent (80 parallel
+    probe.echo -> exactly 64 ok, 16 connection-reset). The
+    supervisor now bounds its own call concurrency below the
+    server cap and queues the excess inside the call deadline;
+    health/probe/shutdown keep headroom on direct connections."""
+    import threading
+
+    sup = SidecarSupervisor(SidecarConfig(
+        startup_timeout_s=10.0, shutdown_grace_s=3.0,
+        request_timeout_s=10.0, backoff_base_s=0.1,
+        backoff_max_s=1.0))
+    sup.start()
+    results: list[str] = []
+    try:
+        def worker(index: int) -> None:
+            try:
+                sup.call("probe.echo",
+                         {"message": f"m{index}", "delay_ms": 1200},
+                         timeout_s=10.0)
+                results.append("ok")
+            except Exception as exc:  # noqa: BLE001 - recorded below
+                results.append(
+                    f"{type(exc).__name__}: "
+                    f"{getattr(exc, 'message', exc)}")
+
+        threads = [threading.Thread(target=worker, args=(i,))
+                   for i in range(80)]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join(timeout=20)
+        assert results.count("ok") == 80, results
+    finally:
+        sup.stop()
+
+
+def test_boot_stdin_line_bounded_not_buffered_whole():
+    """Regression (23B): the boot line was read with readline and
+    no bound — a newline-less stdin flood buffered whole in
+    memory (30MB -> ~148MB RSS, never fatal), and a post-boot
+    flood line buffered the same way beside the running server.
+    Boot input is now capped (fatal JSON, exit 2) and post-boot
+    stdin is discarded, only EOF matters."""
+    import json
+    import subprocess
+
+    entry = (Path(__file__).resolve().parents[1]
+             / "sidecar" / "src" / "server.ts")
+    proc = subprocess.Popen(
+        [shutil.which("node"), str(entry)],
+        stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE, text=True)
+    try:
+        try:
+            proc.stdin.write("B" * 2_000_000)
+            proc.stdin.flush()
+        except BrokenPipeError:
+            pass
+        # Stdin stays open: EOF would fatal the buffered line
+        # anyway; the bound must trip on size alone.
+        if not wait_until(lambda: proc.poll() is not None,
+                          timeout_s=10.0):
+            proc.kill()
+            proc.wait(timeout=10)
+            raise AssertionError(
+                "newline-less boot flood never hit a bound")
+        _out, err = proc.communicate(timeout=10)
+    except subprocess.TimeoutExpired:
+        proc.kill()
+        proc.wait(timeout=10)
+        raise
+    assert proc.returncode == 2, (proc.returncode, err[-500:])
+    fatal = json.loads(err.strip().splitlines()[-1])
+    assert fatal["event"] == "fatal", fatal
+    assert fatal["code"] == "CONTRACT_INVALID", fatal
+
+    proc, token, port = _spawn_raw_sidecar()
+    try:
+        proc.stdin.write("A" * 5_000_000)
+        proc.stdin.flush()
+        from src.dual_engine.protocol import (
+            PROTOCOL_VERSION,
+            SIGNATURE_HEADER,
+            sign_request,
+        )
+        timestamp_ms = int(time.time() * 1000)
+        nonce = "p" * 32
+        body = json.dumps({
+            "protocol": PROTOCOL_VERSION, "id": "post-flood",
+            "method": "health", "params": {},
+            "timestamp_ms": timestamp_ms, "nonce": nonce},
+            separators=(",", ":")).encode()
+        resp = _raw_rpc(port, body, {
+            "Content-Type": "application/json",
+            SIGNATURE_HEADER: sign_request(
+                token, body, timestamp_ms, nonce)})
+        assert resp.startswith(b"HTTP/1.1 200"), resp[:200]
+    finally:
+        proc.stdin.close()
+        proc.wait(timeout=10)
+
+
+@pytest.mark.skipif(os.name != "posix", reason="setsid is POSIX")
+def test_spawn_failure_kill_sweeps_setsid_grandchild(tmp_path):
+    """Regression (23B): the 20B process-group sweep missed a
+    grandchild that called setsid (detached spawn) — it escaped
+    the child's group, survived the spawn-failure kill, and the
+    kill still reported clean. Descendants are now captured via
+    the ppid tree before signalling and swept individually."""
+    entry_dir = tmp_path / "src"
+    entry_dir.mkdir()
+    entry = entry_dir / "server.ts"
+    entry.write_text(
+        'import {spawn} from "node:child_process";\n'
+        'import * as fs from "node:fs";\n'
+        'const gc = spawn(process.execPath,'
+        ' ["-e", "setTimeout(()=>{},60000)"],'
+        ' {stdio: "ignore", detached: true});\n'
+        'gc.unref();\n'
+        'fs.writeFileSync(new URL("./gc.pid", import.meta.url),'
+        ' String(gc.pid));\n'
+        'import * as readline from "node:readline";\n'
+        'const rl = readline.createInterface({input: process.stdin});\n'
+        'rl.once("line", () => {\n'
+        '  console.log(JSON.stringify({event: "ready",'
+        'host: "127.0.0.1", port: 9, pid: process.pid,'
+        'protocol: "x", sidecar_version: "y",'
+        'node_version: process.version}));\n'
+        '});\n'
+        'setTimeout(()=>{}, 60000);\n',
+        encoding="utf-8")
+    sup = SidecarSupervisor(SidecarConfig(
+        server_entry=entry, startup_timeout_s=8.0,
+        shutdown_grace_s=1.0))
+    gc_pid = None
+    try:
+        with pytest.raises(SidecarError):
+            sup.start()
+        gc_pid = int((entry_dir / "gc.pid").read_text(encoding="utf-8"))
+        assert wait_until(lambda: not _pid_alive(gc_pid),
+                          timeout_s=5.0), \
+            "setsid grandchild orphan survived kill"
+    finally:
+        sup.stop()
+        if gc_pid is not None and _pid_alive(gc_pid):
+            os.kill(gc_pid, signal.SIGKILL)
+
+
+@pytest.mark.skipif(os.name != "posix", reason="setsid is POSIX")
+def test_crash_respawn_sweeps_setsid_grandchild_of_dead_child(tmp_path):
+    """Regression (23B) crash twin: a setsid grandchild of a
+    crashed child was reparented before any kill could capture
+    it, so respawn ran beside the orphan and shutdown left the
+    replacement's grandchild too. The monitor captures the
+    descendant tree while the child lives; crash recovery sweeps
+    the dead child's descendants before respawning."""
+    import json as _json
+
+    real_entry = (Path(__file__).resolve().parents[1]
+                  / "sidecar" / "src" / "server.ts")
+    entry_dir = tmp_path / "src"
+    entry_dir.mkdir()
+    entry = entry_dir / "server.ts"
+    entry.write_text(
+        'import {spawn} from "node:child_process";\n'
+        'import * as fs from "node:fs";\n'
+        'const gc = spawn(process.execPath,'
+        ' ["-e", "setTimeout(()=>{},60000)"],'
+        ' {stdio: "ignore", detached: true});\n'
+        'gc.unref();\n'
+        'fs.appendFileSync(new URL("./gc.pids", import.meta.url),'
+        ' String(gc.pid) + "\\n");\n'
+        f'await import({_json.dumps(real_entry.as_uri())});\n',
+        encoding="utf-8")
+    sup = SidecarSupervisor(SidecarConfig(
+        server_entry=entry, startup_timeout_s=10.0,
+        shutdown_grace_s=2.0, request_timeout_s=5.0,
+        backoff_base_s=0.1, backoff_max_s=1.0,
+        health_probe_interval_s=0.2, health_probe_timeout_s=2.0))
+    gc_pids: list[int] = []
+    try:
+        sup.start()
+        # Let the monitor capture the descendant tree while the
+        # child lives, then crash it.
+        time.sleep(1.0)
+        sup.kill_child_for_test()
+        sup.ensure_running(wait_s=15.0)
+        gc_pids = [int(line) for line in
+                   (entry_dir / "gc.pids").read_text(
+                       encoding="utf-8").splitlines() if line.strip()]
+        assert len(gc_pids) == 2, gc_pids
+        assert wait_until(lambda: not _pid_alive(gc_pids[0]),
+                          timeout_s=5.0), \
+            "crashed child's setsid grandchild orphaned beside respawn"
+        sup.stop()
+        assert wait_until(lambda: not _pid_alive(gc_pids[1]),
+                          timeout_s=5.0), \
+            "shutdown left the replacement's setsid grandchild"
+    finally:
+        sup.stop()
+        for gc_pid in gc_pids:
+            if _pid_alive(gc_pid):
+                os.kill(gc_pid, signal.SIGKILL)
