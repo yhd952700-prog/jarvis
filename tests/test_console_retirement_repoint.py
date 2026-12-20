@@ -349,6 +349,18 @@ def test_step3_packaging_required_entries_stay_in_sync() -> None:
     assert "def check_ui2(" in guardrails
     assert "def _legacy_present(" in guardrails
     assert 'names = ["ui2"]' in guardrails
+    # 第二十一批片B 真缺口：CI 可读性诊断门 audit_console_readability
+    # ui2 已必查，但旧 console 亦硬要求——run() 先读 console-src
+    # registry（缺失 SystemExit）、每形态 boot_console 未就绪即
+    # FAIL。步1/8 删除落定后 ui2 齐全也红，甚至查 ui2 前先死。
+    # 现旧包在位才查（console/console-next/CONSOLE_DIST/显式
+    # AUDIT_CONSOLE_BASE 任一在位，残缺照报），缺席只标注跳过。
+    audit = (
+        root / "scripts" / "ops" / "audit_console_readability.py"
+    ).read_text(encoding="utf-8")
+    assert "def legacy_console_present(" in audit
+    assert "keys = page_keys() if legacy else []" in audit
+    assert "旧 console 不在位，跳过" in audit
 
 
 def test_step3_diagnostics_gates_ui2_not_legacy(
@@ -442,6 +454,55 @@ def test_step3_frontend_guardrails_gate_ui2_not_legacy(
     # 显式点名 legacy 子项仍照查（缺席也报，不静默跳过）。
     build(tmp_path / "d", ui2=True, legacy="absent")
     assert guard.main(["canon"]) == 1
+
+
+def test_step3_readability_audit_gates_ui2_not_legacy(
+    tmp_path: Path,
+) -> None:
+    """第二十一批片B：可读性审计旧包在位才查、缺席不挡 ui2。"""
+    import importlib.util
+
+    root = Path(__file__).resolve().parents[1]
+    spec = importlib.util.spec_from_file_location(
+        "audit_console_readability",
+        root / "scripts" / "ops" / "audit_console_readability.py",
+    )
+    assert spec is not None and spec.loader is not None
+    audit = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(audit)
+
+    def build(base: Path, rel: str | None) -> Path:
+        base.mkdir(parents=True)
+        if rel:
+            target = base / rel
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text("x", encoding="utf-8")
+        return base
+
+    # 步1/8 落定态：旧包全缺席 -> 不在位，表面二跳过（修前
+    # page_keys 先 SystemExit，ui2 根本查不到）。
+    absent = build(tmp_path / "a", None)
+    assert audit.legacy_console_present(absent, {}) is False
+    # 旧包在位（哪怕残缺只有杂文件）-> 在位照查不弱化。
+    broken = build(tmp_path / "b", "console/stray.txt")
+    assert audit.legacy_console_present(broken, {}) is True
+    # CI 以 console-next 供旧包 -> 在位，不丢覆盖。
+    ci = build(tmp_path / "c", "console-next/index.html")
+    assert audit.legacy_console_present(ci, {}) is True
+    # CONSOLE_DIST 指向在位目录 / 显式审远端旧包 -> 在位；
+    # 指向空目录不算在位。
+    dist = build(tmp_path / "d", "dist/index.html")
+    assert audit.legacy_console_present(
+        absent, {"JARVIS_CONSOLE_DIST": str(dist / "dist")}
+    ) is True
+    empty = build(tmp_path / "e", None)
+    assert audit.legacy_console_present(
+        absent, {"JARVIS_CONSOLE_DIST": str(empty)}
+    ) is False
+    assert audit.legacy_console_present(
+        absent, {"JARVIS_AUDIT_CONSOLE_BASE": "http://x/console/"}
+    ) is True
+
 
 def test_step3_cloud_bundle_gates_ui2_not_legacy(tmp_path: Path) -> None:
     """第十八批片B：发布包构建 ui2 硬门、旧包缺席不挡。"""
