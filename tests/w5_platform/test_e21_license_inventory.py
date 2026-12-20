@@ -88,13 +88,13 @@ def test_frontend_drift_detection():
     frontend = {"react-markdown": "10.1.0", "@tanstack/react-table": "8.21.3"}
     full = {**pins, **mod.NATIVE_COMPONENTS, **frontend}
     assert mod.check_drift(
-        pins, full, ported={}, dual={}, frontend=frontend) == []
+        pins, full, ported={}, dual={}, frontend=frontend, dev_gate={}) == []
     # SBOM 缺 frontend 登记项 / 版本漂移 / 未登记多出都报漂移。
     missing = {k: v for k, v in full.items() if k != "react-markdown"}
     assert mod.check_drift(
-        pins, missing, ported={}, dual={}, frontend=frontend) != []
+        pins, missing, ported={}, dual={}, frontend=frontend, dev_gate={}) != []
     drifted = {**full, "react-markdown": "9.0.0"}
     assert mod.check_drift(
-        pins, drifted, ported={}, dual={}, frontend=frontend) != []
+        pins, drifted, ported={}, dual={}, frontend=frontend, dev_gate={}) != []
     assert mod.check_drift(
-        pins, full, ported={}, dual={}, frontend={}) != []
+        pins, full, ported={}, dual={}, frontend={}, dev_gate={}) != []
