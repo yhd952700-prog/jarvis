@@ -38,6 +38,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, Optional, Sequence, Tuple
 
+from src.common.atomic_write import atomic_write_json as _atomic_write_json
+
 from src.common.instance_lock import (
     InstanceGuardUnavailable,
     InstanceLock,
@@ -151,13 +153,6 @@ def load_commit_marker(
     except (OSError, UnicodeDecodeError, json.JSONDecodeError):
         return None
     return data if isinstance(data, dict) else None
-
-
-def _atomic_write_json(path: Path, payload: Dict[str, Any]) -> None:
-    """阶段记录原子落盘（atomic_write 唯一权威：fsync + 目录 fsync）。"""
-    from src.common.atomic_write import atomic_write_json
-
-    atomic_write_json(path, payload)
 
 
 class Journal:

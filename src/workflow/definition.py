@@ -28,6 +28,7 @@ from __future__ import annotations
 
 from typing import Any, Dict, List, Optional
 
+from src.common.coded_error import CodedError
 from src.common.dot_path import MISSING, resolve_dot_path
 
 SCHEMA_VERSION = 1
@@ -78,17 +79,16 @@ MAX_EDGES = 400
 MAX_TIMEOUT_SECONDS = 7 * 24 * 3600
 
 
-class DefinitionError(Exception):
-    """流程定义不合法（API 层直接翻译成 400）。"""
+class DefinitionError(CodedError):
+    """流程定义不合法（API 层直接翻译成 400）。
+
+    参数序 (code, message, status_code=400) 为既有调用面保留，
+    三件套/detail/http_exception 归 CodedError 唯一权威
+    （backend-five18 分片 B）。
+    """
 
     def __init__(self, code: str, message: str, status_code: int = 400) -> None:
-        super().__init__(message)
-        self.code = code
-        self.message = message
-        self.status_code = status_code
-
-    def detail(self) -> Dict[str, str]:
-        return {"code": self.code, "message": self.message}
+        super().__init__(status_code, code, message)
 
 
 

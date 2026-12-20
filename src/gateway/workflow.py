@@ -19,8 +19,8 @@ from typing import Any, Callable, Dict, List, Optional
 from fastapi import APIRouter, Body, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 
+from src.common.coded_error import CodedError
 from src.workflow.definition import (
-    DefinitionError,
     NODE_TYPES,
     NODE_TYPE_LABELS,
     builtin_submit_approve_execute_archive,
@@ -28,7 +28,7 @@ from src.workflow.definition import (
 )
 from src.workflow.engine import get_workflow_runtime
 from src.workflow.scheduler import get_workflow_scheduler
-from src.workflow.store import StoreError, get_workflow_store
+from src.workflow.store import get_workflow_store
 
 logger = logging.getLogger(__name__)
 
@@ -109,10 +109,8 @@ def _visible_space_ids(viewer: Any):
 
 
 def _http_from(exc: Exception) -> HTTPException:
-    if isinstance(exc, DefinitionError):
-        return HTTPException(status_code=exc.status_code, detail=exc.detail())
-    if isinstance(exc, StoreError):
-        return HTTPException(status_code=exc.status_code, detail=exc.detail())
+    if isinstance(exc, CodedError):
+        return exc.http_exception()
     status_code = int(getattr(exc, "status_code", 500) or 500)
     code = str(getattr(exc, "code", "workflow_failed") or "workflow_failed")
     message = str(getattr(exc, "detail", None) or getattr(exc, "message", "") or exc)

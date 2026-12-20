@@ -81,7 +81,9 @@ import time
 import uuid
 from datetime import datetime, timezone
 from enum import Enum
-from typing import Any, Dict, Iterable, Iterator, List, Optional, Sequence, Tuple
+from typing import (
+    Any, Callable, Dict, Iterable, Iterator, List, Optional, Sequence, Tuple,
+)
 
 from src.common.coded_error import CodedError
 from src.common.data_paths import workspace_store_path
@@ -1518,20 +1520,169 @@ class TaskLedger(SqliteTxMixin):
                 reason=reason or None,
             )
 
+    # -- 独立审查强制门（任务市场分片B，Hughes 2026-12-19）--
+    # 唯一强制点在本账本：TS 判定核只判票面（author 由服务端真值
+    # 传入），自审/跨 Space 审查者在此拒绝且零副作用；API 预检与
+    # 落裁决共用 _check_review_independence 一处实现，不重复校验。
+
+    @staticmethod
+    def _normalize_reviewers(
+        reviewers: Optional[Sequence[str]],
+        detail: Optional[Dict[str, Any]],
+    ) -> List[str]:
+        raw: Sequence[Any] = reviewers or ()
+        if not raw and detail:
+            raw = detail.get("reviewers") or ()
+        seen: List[str] = []
+        for item in raw:
+            rid = str(item or "").strip()
+            if rid and rid not in seen:
+                seen.append(rid)
+        return seen
+
+    def _check_review_independence(
+        self, conn: sqlite3.Connection, row: sqlite3.Row,
+        reviewers: List[str],
+        member_check: Optional[Callable[[str, str], bool]],
+    ) -> None:
+        """审查独立性：审查者非空、不得是执行者/创建者/步执行者、
+        必须是任务 Space 成员。任一不合规 raise，事务回滚零副作用。"""
+        if not reviewers:
+            raise LedgerError(
+                400, "reviewers_required",
+                "审查必须给出审查者，匿名裁决不落账",
+            )
+        authors = {
+            str(row["assignee_id"] or "").strip(),
+            str(row["owner_account_id"] or "").strip(),
+        }
+        authors.update(
+            str(r[0] or "").strip()
+            for r in conn.execute(
+                "SELECT assignee_id FROM task_steps WHERE task_id=?",
+                (row["task_id"],),
+            )
+        )
+        authors.discard("")
+        clash = [r for r in reviewers if r in authors]
+        if clash:
+            raise LedgerError(
+                403, "self_review_forbidden",
+                f"执行者/创建者不得审查自己的任务：{', '.join(clash)}",
+            )
+        check = member_check
+        if check is None:
+            from src.company_space import is_space_member
+
+            check = is_space_member
+        space_id = str(row["space_id"] or "")
+        for reviewer in reviewers:
+            try:
+                member = bool(check(space_id, reviewer))
+            except Exception:  # noqa: BLE001 - 成员判定失败即拒绝
+                member = False
+            if not member:
+                raise LedgerError(
+                    403, "reviewer_not_in_space",
+                    f"审查者不是该 Space 成员：{reviewer}",
+                )
+
+    def _reviewing_row(
+        self, conn: sqlite3.Connection, task_id: str, space_id: str,
+    ) -> sqlite3.Row:
+        row = conn.execute(
+            "SELECT * FROM tasks WHERE task_id = ?", (task_id,)
+        ).fetchone()
+        # Neutral 404 for missing or cross-Space (no existence leak).
+        if row is None or str(row["space_id"] or "") != str(space_id or ""):
+            raise LedgerError(404, "task_not_found", f"任务不存在：{task_id}")
+        if str(row["status"]) != LedgerStatus.REVIEWING.value:
+            raise LedgerError(
+                409, "task_not_reviewing",
+                f"任务不在待审核状态：{row['status']}",
+            )
+        return row
+
+    def assert_review_independence(
+        self, task_id: str, *, space_id: str,
+        reviewers: Sequence[str],
+        member_check: Optional[Callable[[str, str], bool]] = None,
+    ) -> None:
+        """落裁决前预检（API 在调用 TS 判定核前用）：与
+        record_review_verdict 同一实现，拒绝时任务零变化。"""
+        normalized = self._normalize_reviewers(reviewers, None)
+        with self._tx() as conn:
+            row = self._reviewing_row(conn, task_id, space_id)
+            self._check_review_independence(
+                conn, row, normalized, member_check)
+
+    @staticmethod
+    def _escalate_to_approval(
+        task: Dict[str, Any], reviewers: List[str],
+        detail: Dict[str, Any],
+    ) -> Dict[str, Any]:
+        """escalate 汇入既有 workflow_approvals 审批面（唯一待决
+        账，kind='task_review'、ref_id=task_id）；同任务已有
+        pending 待办则复用，重复 escalate 不重复建单。"""
+        from src.workflow.store import get_workflow_store
+
+        store = get_workflow_store()
+        task_id = str(task.get("task_id") or "")
+        for existing in store.list_approvals(status="pending", limit=200):
+            if (existing.get("kind") == "task_review"
+                    and existing.get("ref_id") == task_id):
+                return existing
+        owner = str(task.get("owner_account_id") or "")
+        assignee = task.get("assignee") or {}
+        return store.create_approval(
+            run_id="", step_id="", node_id="",
+            def_id="task-review-escalation",
+            title=f"审查升级待裁决：{task.get('title') or task_id}",
+            operation="task_review_escalation",
+            reason=(
+                "独立审查分歧升级（escalate），任务保持待审核；"
+                f"审查者：{', '.join(reviewers)}"
+            ),
+            approvers=[owner] if owner else [],
+            submitted_by=reviewers[0] if reviewers else "",
+            owner_account_id=owner,
+            timeout_seconds=0,
+            kind="task_review",
+            proposer=reviewers[0] if reviewers else "",
+            impact="裁决前任务不完成、不打回，保持 human_hold",
+            consequence="批准/拒绝后由审查面按裁决续走 pass/fail",
+            targets=[task_id],
+            action_text="裁决审查升级（通过交付或打回重做）",
+            source="task_review",
+            ref_id=task_id,
+            space_id=str(task.get("space_id") or ""),
+            agent_id=str(assignee.get("id") or ""),
+        )
+
     def record_review_verdict(
         self, task_id: str, *, space_id: str, verdict: str,
+        reviewers: Optional[Sequence[str]] = None,
         detail: Optional[Dict[str, Any]] = None,
+        member_check: Optional[Callable[[str, str], bool]] = None,
+        approval_sink: Optional[
+            Callable[[Dict[str, Any], List[str], Dict[str, Any]],
+                     Dict[str, Any]]] = None,
     ) -> Dict[str, Any]:
         """Peer-review gate (V4 review/debate, Hughes 2026-12-19).
 
         The verdict itself is judged ONLY by the TS review core
         (src/dual_engine/review_debate.py); this ledger is the
-        single truth that applies it. Only a ``reviewing`` task in
-        the caller's Space may be judged: ``pass`` completes it,
-        ``fail`` sends it back to ``running`` for rework
-        (attempt_count + 1), ``escalate`` keeps it ``reviewing``
-        under human_hold for Hughes (approval stays in
-        workflow_approvals; review never replaces approval).
+        single truth that applies it AND the single independence
+        gate: reviewers must be named, must not be the assignee /
+        creator (owner_account_id) / any step assignee, and must
+        be members of the task Space -- self-review or cross-Space
+        reviewers are rejected with zero side effects. Only a
+        ``reviewing`` task in the caller's Space may be judged:
+        ``pass`` completes it, ``fail`` sends it back to
+        ``running`` for rework (attempt_count + 1), ``escalate``
+        keeps it ``reviewing`` under human_hold and files one
+        pending todo on the existing workflow_approvals surface
+        (kind='task_review', returned as ``review_approval``).
         Cross-Space / non-reviewing / unknown verdict fail closed
         with no state change. Every verdict lands as a
         ``review_verdict`` task_runs event on this one ledger.
@@ -1542,19 +1693,12 @@ class TaskLedger(SqliteTxMixin):
                 400, "invalid_review_verdict",
                 f"未知审查结论：{verdict_value}；可选 pass, fail, escalate",
             )
+        normalized = self._normalize_reviewers(reviewers, detail)
         now = time.time()
         with self._tx() as conn:
-            row = conn.execute(
-                "SELECT * FROM tasks WHERE task_id = ?", (task_id,)
-            ).fetchone()
-            # Neutral 404 for missing or cross-Space (no existence leak).
-            if row is None or str(row["space_id"] or "") != str(space_id or ""):
-                raise LedgerError(404, "task_not_found", f"任务不存在：{task_id}")
-            if str(row["status"]) != LedgerStatus.REVIEWING.value:
-                raise LedgerError(
-                    409, "task_not_reviewing",
-                    f"任务不在待审核状态：{row['status']}",
-                )
+            row = self._reviewing_row(conn, task_id, space_id)
+            self._check_review_independence(
+                conn, row, normalized, member_check)
             status_to = {
                 "pass": LedgerStatus.COMPLETED.value,
                 "fail": LedgerStatus.RUNNING.value,
@@ -1574,14 +1718,173 @@ class TaskLedger(SqliteTxMixin):
                     task_id,
                 ),
             )
+            event_detail = {
+                "verdict": verdict_value,
+                **(detail or {}),
+                "reviewers": normalized,
+            }
             self._append_run(
                 conn, task_id=task_id, step_id=None, step_key=None,
                 event="review_verdict",
                 status_from=LedgerStatus.REVIEWING.value,
                 status_to=status_to, actor_type="review",
-                actor_id="peer_review",
+                actor_id=",".join(normalized),
                 attempt=int(row["attempt_count"] or 0),
-                detail={"verdict": verdict_value, **(detail or {})},
+                detail=event_detail,
+            )
+        task = self.get_task(task_id)
+        assert task is not None  # noqa: S101 - 刚更新的行不可能消失
+        if verdict_value == "escalate":
+            sink = approval_sink or self._escalate_to_approval
+            try:
+                task["review_approval"] = sink(task, normalized, event_detail)
+            except LedgerError:
+                raise
+            except Exception as exc:  # noqa: BLE001
+                # 裁决已落账且任务 human_hold 保持 reviewing；
+                # 审批待办建单失败如实报错，重复 escalate 会
+                # 复用/补建同一待办（去重见 _escalate_to_approval）。
+                raise LedgerError(
+                    503, "review_escalation_failed",
+                    f"审查升级待办创建失败，任务保持待审核：{exc}",
+                ) from exc
+        return task
+
+    # ── 任务市场：信誉投影 + 原子认领（2026-12-19）────────────
+    # 信誉只从本台账既有任务/审查事件投影，不建第二账本/第二存储；
+    # 认领是单条条件 UPDATE（Paperclip checkout 原子认领语义），
+    # 并发只有一个成功。认领只定负责人、不执行：执行仍走
+    # TeamOrchestrator + 审批既有通道，human_hold 任务拒绝认领。
+
+    def reputation_projection(
+        self, *, space_id: Optional[str] = None,
+        assignee_ids: Optional[Sequence[str]] = None,
+    ) -> Dict[str, Dict[str, Any]]:
+        """员工信誉投影：{assignee_id: 计数}，纯读本台账。
+
+        completed/failed = 该员工名下终态任务；review_pass/fail =
+        review_verdict 事件（归属任务当时的负责人）；current_load =
+        pending/running/reviewing 在手任务。判定口径（调用方经
+        rate_judgement.judge_rate）：successes=completed，
+        trials=completed+failed+review_fail——review_pass 会把任务
+        置 completed，计入 successes 即重复计数，故只作展示计数；
+        review_fail 是额外一次失败尝试，计入 trials。
+        space_id 给定时只投影该 Space 的任务（跨 Space 不串账）。
+        """
+        where = ["assignee_type IN ('employee','agent')", "assignee_id != ''"]
+        params: List[Any] = []
+        if space_id:
+            where.append("space_id = ?")
+            params.append(space_id)
+        if assignee_ids is not None:
+            ids = list(dict.fromkeys(str(i) for i in assignee_ids if str(i)))
+            if not ids:
+                return {}
+            where.append(f"assignee_id IN ({','.join('?' for _ in ids)})")
+            params.extend(ids)
+        clause = " AND ".join(where)
+        out: Dict[str, Dict[str, Any]] = {}
+
+        def _bucket(aid: str) -> Dict[str, Any]:
+            return out.setdefault(aid, {
+                "assignee_id": aid, "completed": 0, "failed": 0,
+                "review_pass": 0, "review_fail": 0, "current_load": 0,
+            })
+
+        with self._lock:
+            conn = self._connection()
+            for row in conn.execute(
+                "SELECT assignee_id, status, COUNT(*) AS c FROM tasks "
+                f"WHERE {clause} GROUP BY assignee_id, status", params,
+            ):
+                bucket = _bucket(str(row["assignee_id"]))
+                status = str(row["status"])
+                if status == LedgerStatus.COMPLETED.value:
+                    bucket["completed"] += int(row["c"])
+                elif status == LedgerStatus.FAILED.value:
+                    bucket["failed"] += int(row["c"])
+                elif status in (LedgerStatus.PENDING.value,
+                                LedgerStatus.RUNNING.value,
+                                LedgerStatus.REVIEWING.value):
+                    bucket["current_load"] += int(row["c"])
+            review_where = clause.replace("assignee_", "t.assignee_")
+            review_where = review_where.replace("space_id", "t.space_id")
+            for row in conn.execute(
+                "SELECT t.assignee_id AS aid, "
+                "json_extract(r.detail_json, '$.verdict') AS verdict, "
+                "COUNT(*) AS c FROM task_runs r "
+                "JOIN tasks t ON t.task_id = r.task_id "
+                f"WHERE r.event = 'review_verdict' AND {review_where} "
+                "GROUP BY t.assignee_id, verdict", params,
+            ):
+                bucket = _bucket(str(row["aid"]))
+                if str(row["verdict"]) == "pass":
+                    bucket["review_pass"] += int(row["c"])
+                elif str(row["verdict"]) == "fail":
+                    bucket["review_fail"] += int(row["c"])
+        for bucket in out.values():
+            bucket["successes"] = bucket["completed"]
+            bucket["trials"] = (bucket["completed"] + bucket["failed"]
+                                + bucket["review_fail"])
+        return out
+
+    def claim_task(
+        self, task_id: str, *, assignee_id: str, assignee_name: str = "",
+        claimant_space_id: str = "", actor: str = "", via: str = "claim",
+        detail: Optional[Dict[str, Any]] = None,
+    ) -> Dict[str, Any]:
+        """原子认领一件待分配任务（市场 claim / auto-assign 共用）。
+
+        只有 pending_assignment 且非 human_hold 的任务可认领；任务
+        Space 非空时认领者 Space 必须一致，否则中性 404（与不存在
+        同形，不泄露）；任务无 Space 时认领者 Space 成为任务 Space。
+        已被自己/他人认领或状态已变一律 409。条件 UPDATE 单条原子
+        执行，并发认领只有一个 rowcount=1。成功落 task_claimed
+        事件（同一台账），状态 pending_assignment → pending。
+        """
+        claimant_space = str(claimant_space_id or "").strip()
+        now = time.time()
+        with self._tx() as conn:
+            row = conn.execute(
+                "SELECT * FROM tasks WHERE task_id = ?", (task_id,)
+            ).fetchone()
+            task_space = str(row["space_id"] or "").strip() if row else ""
+            if row is None or (task_space and claimant_space != task_space):
+                raise LedgerError(404, "task_not_found",
+                                  f"任务不存在：{task_id}")
+            if int(row["human_hold"] or 0):
+                raise LedgerError(
+                    409, "task_human_hold",
+                    "任务在人工保持中，认领不能绕过审批/接管边界")
+            if str(row["status"]) != LedgerStatus.PENDING_ASSIGNMENT.value:
+                if str(row["assignee_id"] or "") == str(assignee_id):
+                    raise LedgerError(
+                        409, "task_already_claimed_by_self",
+                        "这件任务已经由该员工认领，不能重复认领")
+                raise LedgerError(
+                    409, "task_not_claimable",
+                    f"任务不在待分配状态：{row['status']}")
+            cur = conn.execute(
+                "UPDATE tasks SET status=?, assignee_type='employee', "
+                "assignee_id=?, assignee_name=?, space_id=?, "
+                "updated_at=?, last_seen_at=? WHERE task_id=? "
+                "AND status=? AND human_hold=0",
+                (LedgerStatus.PENDING.value, str(assignee_id),
+                 str(assignee_name or ""), task_space or claimant_space or None,
+                 now, now, task_id,
+                 LedgerStatus.PENDING_ASSIGNMENT.value),
+            )
+            if int(cur.rowcount or 0) != 1:
+                raise LedgerError(409, "task_claim_conflict",
+                                  "任务已被他人认领")
+            self._append_run(
+                conn, task_id=task_id, step_id=None, step_key=None,
+                event="task_claimed",
+                status_from=LedgerStatus.PENDING_ASSIGNMENT.value,
+                status_to=LedgerStatus.PENDING.value,
+                actor_type="human", actor_id=actor,
+                detail={"via": via, "assignee_id": str(assignee_id),
+                        **(detail or {})},
             )
         task = self.get_task(task_id)
         assert task is not None  # noqa: S101 - 刚更新的行不可能消失
