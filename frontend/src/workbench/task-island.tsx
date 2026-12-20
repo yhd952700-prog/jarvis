@@ -400,12 +400,12 @@ function TaskCard({
       {(REASSIGNABLE.includes(task.status) || targets.length > 0) && (
         <div className="dnd-card-acts">
           {REASSIGNABLE.includes(task.status) && snap.employees.length > 0 && (
-            <select
+            <FormSelect searchable
               aria-label={"改派任务「" + task.title + "」"}
               value=""
               disabled={pending}
-              onChange={(e) => {
-                if (e.target.value) onReassign(task, e.target.value);
+              onValueChange={(v) => {
+                if (v) onReassign(task, v);
               }}
             >
               <option value="">改派给…</option>
@@ -414,22 +414,22 @@ function TaskCard({
                 .map((e) => (
                   <option key={e.id} value={e.id}>{e.name}</option>
                 ))}
-            </select>
+            </FormSelect>
           )}
           {targets.length > 0 && (
-            <select
+            <FormSelect
               aria-label={"改任务「" + task.title + "」状态"}
               value=""
               disabled={pending}
-              onChange={(e) => {
-                if (e.target.value) onSetStatus(task, e.target.value);
+              onValueChange={(v) => {
+                if (v) onSetStatus(task, v);
               }}
             >
               <option value="">改状态…</option>
               {targets.map((st) => (
                 <option key={st} value={st}>{STATUS_LABEL[st]}</option>
               ))}
-            </select>
+            </FormSelect>
           )}
         </div>
       )}
