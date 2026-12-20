@@ -22,6 +22,9 @@ sanitization, full-text search and read-only usage analytics run
 through the unmodified upstream wheels. See oss-registry.yaml
 entries keyring / nh3 / tantivy / duckdb.
 
+ddgs (MIT) and primp (MIT): general web search runs through the
+unmodified upstream wheels. See oss-registry.yaml entries ddgs / primp.
+
 LGPL-2.1 组件例外（明示）：本软件对反向工程的限制（无论见于 LICENSE
 还是随附的最终用户许可文本）不适用于 LGPL-2.1 组件（adodbapi、
 libiconv）。您有权修改 libiconv 并按

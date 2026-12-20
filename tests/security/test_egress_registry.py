@@ -196,7 +196,7 @@ def test_grouped_egress_covers_every_real_host_exactly_once() -> None:
     # 2026-12-08 满分 P3 triage 补登记 api.x.com / image.pollinations.ai 后为 49；2026-12-16 n 批全量回归补登记 auth.openai.com /
         # console.anthropic.com / openrouter.ai 后为 52；2026-12-18 连接中心
     # X 验证补登记 api.twitter.com 后为 53）。
-    assert listing["egress_count"] == len(expected) == 53
+    assert listing["egress_count"] == len(expected) == 59
     assert listing["placeholder_count"] == listing["total"] - listing["egress_count"]
     assert len(flat) == len(set(flat)), "同一主机不能在多个功能组里重复出现"
     assert set(flat) == expected, "分组后漏掉了真实出站主机"

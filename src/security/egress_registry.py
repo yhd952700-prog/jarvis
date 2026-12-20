@@ -281,6 +281,13 @@ EGRESS_REGISTRY: Dict[str, EgressEntry] = {
         default_state="关闭",
         disclosed_in=_RESEARCH_DISCLOSURE,
     ),
+    # 证据链学术核验（integration 既有主机，2026-12-20 ddgs 合并回归补登记）
+    "api.crossref.org": EgressEntry(feature="证据链学术核验（Crossref）", trigger="用户开启联网检索后核验引用", fields="DOI/标题查询词", personal_data="否", default_state="关闭", disclosed_in=_RESEARCH_DISCLOSURE),
+    "api.openalex.org": EgressEntry(feature="证据链学术核验（OpenAlex）", trigger="用户开启联网检索后核验引用", fields="DOI/标题查询词", personal_data="否", default_state="关闭", disclosed_in=_RESEARCH_DISCLOSURE),
+    "doi.org": EgressEntry(feature="证据链 DOI 链接（仅展示）", trigger="引用结果链接展示，本进程不请求", fields="无", personal_data="否", default_state="仅链接", disclosed_in=_RESEARCH_DISCLOSURE, egress=False),
+    "json-schema.org": EgressEntry(feature="JSON Schema 标识 URI（非请求）", trigger="技能清单 $schema 标识字符串", fields="无", personal_data="否", default_state="仅标识", disclosed_in=_RESEARCH_DISCLOSURE, egress=False),
+    "liuhaoglobal.com": EgressEntry(feature="RSS User-Agent 联系标识（非请求）", trigger="RSS 抓取请求头标识字符串", fields="User-Agent 中的标识 URL", personal_data="否", default_state="仅标识", disclosed_in=_RESEARCH_DISCLOSURE, egress=False),
+    "nodejs.org": EgressEntry(feature="Node 运行时下载（双引擎）", trigger="用户显式安装/更新 Node 运行时", fields="版本号路径", personal_data="否", default_state="关闭", disclosed_in=_RESEARCH_DISCLOSURE),
     # ── 运维可选功能（默认全部关闭） ─────────────────────────────────────
     "api.osv.dev": EgressEntry(
         feature="依赖漏洞情报（OSV）",
@@ -647,6 +654,9 @@ EGRESS_GROUPS: Tuple[Tuple[str, Tuple[str, ...]], ...] = (
             "hn.algolia.com",
             "api.github.com",
             "export.arxiv.org",
+            "api.crossref.org",
+            "api.openalex.org",
+            "nodejs.org",
         ),
     ),
     (
