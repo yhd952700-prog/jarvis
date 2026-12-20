@@ -90,7 +90,7 @@ CREATE TABLE IF NOT EXISTS models (
     pricing            TEXT,
     enabled            INTEGER NOT NULL DEFAULT 1,
     source             TEXT NOT NULL DEFAULT 'manual'
-                       CHECK (source IN ('discovered', 'manual', 'subscription')),
+                       CHECK (source IN ('discovered', 'manual', 'subscription', 'local_weights')),
     created_at         TEXT NOT NULL,
     updated_at         TEXT NOT NULL,
     UNIQUE (provider_id, upstream_model_id)
@@ -216,6 +216,28 @@ class ModelHubStore(SqliteCloseMixin, CloseContextMixin):
                 self._conn.execute(
                     "ALTER TABLE global_default "
                     "ADD COLUMN fallback_model_pk TEXT")
+            # 本地权重来源迁移（global29B）：旧库 models.source CHECK
+            # 不含 local_weights 时重建表保数据（备份先行、幂等）。
+            row = self._conn.execute(
+                "SELECT sql FROM sqlite_master WHERE type='table' "
+                "AND name='models'").fetchone()
+            if row and "local_weights" not in (row[0] or ""):
+                if self.db_path != ":memory:":
+                    import shutil
+                    backup = f"{self.db_path}.pre-local-weights.bak"
+                    if not os.path.exists(backup):
+                        self._conn.commit()
+                        shutil.copyfile(self.db_path, backup)
+                self._conn.execute("PRAGMA foreign_keys = OFF")
+                self._conn.execute(
+                    "ALTER TABLE models RENAME TO models_pre_local_weights")
+                self._conn.executescript(_SCHEMA)
+                cols = ", ".join(_MODEL_COLS)
+                self._conn.execute(
+                    f"INSERT INTO models ({cols}) "
+                    f"SELECT {cols} FROM models_pre_local_weights")
+                self._conn.execute("DROP TABLE models_pre_local_weights")
+                self._conn.execute("PRAGMA foreign_keys = ON")
             self._conn.commit()
 
     # ------------------------------------------------------------------ #

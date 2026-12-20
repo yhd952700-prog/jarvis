@@ -276,7 +276,7 @@ def test_duplicate_path_literal_census_registered():
     # A new duplicate literal or a count change must be registered
     # here with its differentiation, or the channel deleted.
     assert census == {
-        "/": 4, "/ack": 3, "/api/v2/agents/": 7,
+        "/": 7, "/ack": 3, "/api/v2/agents/": 7,  # "/" +3 localWeights (global29B)
         "/api/v2/model-hub/global-default": 2,
         "/api/v2/model-hub/providers": 2,
         "/api/v2/model-hub/providers/": 7,

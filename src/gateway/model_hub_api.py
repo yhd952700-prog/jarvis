@@ -877,3 +877,138 @@ def resolve(agent_id: str, task_type: Optional[str] = None,
         raise _err(exc)
     except ModelHubError as exc:
         raise _err(exc)
+
+
+# --------------------------------------------------------------------- #
+# 本地模型权重管理（全球融合29分片B）：权重目录登记/续传/校验/删除/
+# 清理 + 登记为 model_hub 本地 provider 可选。管理面仅根账号
+# （require_owner_admin），带 ?space_id=/body space_id 时 Space 必须
+# 真实存在（require_existing_space），跨 Space 权重不可见（404）。
+# --------------------------------------------------------------------- #
+_weights_manager = None
+
+
+def get_weights_manager():
+    global _weights_manager
+    with _lock:
+        if _weights_manager is None:
+            from ..model_hub.weights import LocalWeightsManager
+            _weights_manager = LocalWeightsManager()
+        return _weights_manager
+
+
+def _weights_err(exc) -> HTTPException:
+    status = 404 if exc.code == "weight_not_found" else 400
+    return HTTPException(status_code=status, detail=exc.to_envelope())
+
+
+class WeightsRegister(BaseModel):
+    path: str
+    space_id: Optional[str] = None
+
+
+class WeightsDownload(BaseModel):
+    url: str
+    filename: str
+    expected_sha256: Optional[str] = None
+    expected_size: Optional[int] = None
+    space_id: Optional[str] = None
+
+
+class WeightsSpace(BaseModel):
+    space_id: Optional[str] = None
+
+
+class WeightsRegisterProvider(BaseModel):
+    weight_id: Optional[str] = None
+    space_id: Optional[str] = None
+
+
+def _weights_gate(context, space_id):
+    require_owner_admin(context)
+    require_existing_space(space_id)
+
+
+@router.get("/api/v2/model-hub/local-weights")
+def list_local_weights(space_id: Optional[str] = Query(default=None, max_length=200),
+                       context: AccountContext = Depends(require_account_principal)) -> Dict[str, Any]:
+    _weights_gate(context, space_id)
+    mgr = get_weights_manager()
+    return {"weights": mgr.list(space_id), "summary": mgr.summary(space_id)}
+
+
+@router.post("/api/v2/model-hub/local-weights/scan")
+def scan_local_weights(body: WeightsSpace,
+                       context: AccountContext = Depends(require_account_principal)) -> Dict[str, Any]:
+    _weights_gate(context, body.space_id)
+    return get_weights_manager().scan(body.space_id)
+
+
+@router.post("/api/v2/model-hub/local-weights/register", status_code=201)
+def register_local_weight(body: WeightsRegister,
+                          context: AccountContext = Depends(require_account_principal)) -> Dict[str, Any]:
+    from ..model_hub.weights import WeightsError
+    _weights_gate(context, body.space_id)
+    try:
+        return get_weights_manager().register_local(body.path, body.space_id)
+    except WeightsError as exc:
+        raise _weights_err(exc)
+
+
+@router.post("/api/v2/model-hub/local-weights/download", status_code=201)
+def download_local_weight(body: WeightsDownload,
+                          context: AccountContext = Depends(require_account_principal)) -> Dict[str, Any]:
+    from ..model_hub.weights import WeightsError
+    _weights_gate(context, body.space_id)
+    try:
+        return get_weights_manager().download(
+            body.url, body.filename,
+            expected_sha256=body.expected_sha256,
+            expected_size=body.expected_size, space_id=body.space_id)
+    except WeightsError as exc:
+        raise _weights_err(exc)
+
+
+@router.post("/api/v2/model-hub/local-weights/cleanup")
+def cleanup_local_weights(body: WeightsSpace,
+                          context: AccountContext = Depends(require_account_principal)) -> Dict[str, Any]:
+    _weights_gate(context, body.space_id)
+    return get_weights_manager().cleanup(body.space_id)
+
+
+@router.post("/api/v2/model-hub/local-weights/register-provider")
+def register_local_weights_provider(body: WeightsRegisterProvider,
+                                    context: AccountContext = Depends(require_account_principal)) -> Dict[str, Any]:
+    from ..model_hub.weights import WeightsError
+    _weights_gate(context, body.space_id)
+    try:
+        return get_weights_manager().register_provider(
+            get_service(), weight_id=body.weight_id, space_id=body.space_id)
+    except WeightsError as exc:
+        raise _weights_err(exc)
+    except ModelHubError as exc:
+        raise _err(exc)
+
+
+@router.post("/api/v2/model-hub/local-weights/{weight_id}/verify")
+def verify_local_weight(weight_id: str,
+                        space_id: Optional[str] = Query(default=None, max_length=200),
+                        context: AccountContext = Depends(require_account_principal)) -> Dict[str, Any]:
+    from ..model_hub.weights import WeightsError
+    _weights_gate(context, space_id)
+    try:
+        return get_weights_manager().verify(weight_id, space_id)
+    except WeightsError as exc:
+        raise _weights_err(exc)
+
+
+@router.delete("/api/v2/model-hub/local-weights/{weight_id}")
+def delete_local_weight(weight_id: str,
+                        space_id: Optional[str] = Query(default=None, max_length=200),
+                        context: AccountContext = Depends(require_account_principal)) -> Dict[str, Any]:
+    from ..model_hub.weights import WeightsError
+    _weights_gate(context, space_id)
+    try:
+        return get_weights_manager().delete(weight_id, space_id)
+    except WeightsError as exc:
+        raise _weights_err(exc)

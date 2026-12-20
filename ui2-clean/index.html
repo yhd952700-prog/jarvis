@@ -4342,6 +4342,42 @@ In order to be iterable, non-array objects must have a [Symbol.iterator]() metho
       };
     });
   }
+
+  /* 本地模型权重（global29B 单通道）：清单/扫描/下载续传/校验/
+     删除/清理/登记本地供应商，全部经 model-hub local-weights API，
+     权限与 Space 门由后端裁定；未装不编造。 */
+  function localWeights(action, arg) {
+    var base = "/api/v2/model-hub/local-weights";
+    var space = (typeof curSpaceId === "function" && curSpaceId()) || null;
+    if (action === "list") {
+      return request(base + (space ? "?space_id=" + encodeURIComponent(space) : ""));
+    }
+    if (action === "scan" || action === "cleanup") {
+      return request(base + "/" + action,
+        { method: "POST", body: { space_id: space } });
+    }
+    if (action === "provider") {
+      return request(base + "/register-provider",
+        { method: "POST", body: { space_id: space } });
+    }
+    if (action === "download") {
+      var body = { url: String(arg.url || ""), filename: String(arg.filename || ""),
+                   space_id: space };
+      if (arg.sha256) body.expected_sha256 = String(arg.sha256).trim();
+      return request(base + "/download", { method: "POST", body: body });
+    }
+    if (action === "verify") {
+      return request(base + "/" + encodeURIComponent(String(arg || "")) + "/verify" +
+        (space ? "?space_id=" + encodeURIComponent(space) : ""),
+        { method: "POST", body: {} });
+    }
+    if (action === "delete") {
+      return request(base + "/" + encodeURIComponent(String(arg || "")) +
+        (space ? "?space_id=" + encodeURIComponent(space) : ""),
+        { method: "DELETE" });
+    }
+    return Promise.reject(new Error("未知权重操作"));
+  }
   function startOAuth(opts) {
     var body = { redirect_uri: String(opts.redirectUri || "") };
     if (opts.presetId) body.preset_id = String(opts.presetId);
@@ -5371,6 +5407,7 @@ In order to be iterable, non-array objects must have a [Symbol.iterator]() metho
     oidcDiscover: oidcDiscover, refreshOAuth: refreshOAuth,
     setProviderOwnership: setProviderOwnership,
     discoverModels: discoverModels, loadModelHub: loadModelHub,
+    localWeights: localWeights,
     setConnectionOwnership: setConnectionOwnership,
     importVaultEntries: importVaultEntries,
     registerPushSubscription: registerPushSubscription,
@@ -9914,7 +9951,7 @@ var settingsBridge={
  onPwa:function(act){if(window.pwaAction)pwaAction(act)}};
 window.setGroup=function(g){cur=g;if(window.jcClosePops)jcClosePops();
  window.renderSettings()};
-var opsSt={loaded:false,health:null,healthErr:"",subsystems:null,subsystemsErr:"",scheduler:null,schedulerErr:"",tracing:null,tracingErr:"",notify:null,notifyErr:"",logs:null,logsErr:"",egress:null,egressErr:"",identity:null,identityErr:"",plugins:null,pluginsErr:"",fleet:null,fleetErr:"",routing:null,routingErr:"",daily:null,dailyErr:"",ranking:null,rankingErr:"",inbox:null,inboxErr:"",kb:null,kbErr:"",kbScoped:false,kbDetail:"",kbDocs:"",memGraph:null,memGraphErr:"",memGraphScoped:false,identityDetail:"",identityPerms:"",readyDetail:"",desktopDetail:"",ledger:null,ledgerErr:"",skillRun:null,skillRunErr:"",routineRun:null,routineRunErr:"",auditTrend:null,auditTrendErr:"",about:null,up:null,upErr:"",backup:null,list:null,audit:null,auditErr:"",devices:null,err:"",confirm:"",pair:"",busy:""};
+var opsSt={loaded:false,health:null,healthErr:"",subsystems:null,subsystemsErr:"",scheduler:null,schedulerErr:"",tracing:null,tracingErr:"",notify:null,notifyErr:"",logs:null,logsErr:"",egress:null,egressErr:"",identity:null,identityErr:"",plugins:null,pluginsErr:"",fleet:null,fleetErr:"",routing:null,routingErr:"",daily:null,dailyErr:"",ranking:null,rankingErr:"",inbox:null,inboxErr:"",kb:null,kbErr:"",kbScoped:false,kbDetail:"",kbDocs:"",memGraph:null,memGraphErr:"",memGraphScoped:false,identityDetail:"",identityPerms:"",readyDetail:"",desktopDetail:"",localWeightsDetail:"",localWeightsText:"",ledger:null,ledgerErr:"",skillRun:null,skillRunErr:"",routineRun:null,routineRunErr:"",auditTrend:null,auditTrendErr:"",about:null,up:null,upErr:"",backup:null,list:null,audit:null,auditErr:"",devices:null,err:"",confirm:"",pair:"",busy:""};
 function _zhErr(e){var _code=e&&e.code;if(_code==="ops_locked")return "操作台已锁定，先到设置里解锁操作台再接管或操作";if(_code==="not_owner")return "只有 Hughes（Owner）能用操作台和接管功能";return window.JarvisAdapter?JarvisAdapter.errorText(e):((e&&e.message)||"操作失败")}
 function opsEsc(x){return String(x==null?"":x).replace(/[<>&"]/g,function(c){return{"<":"&lt;",">":"&gt;",'&':"&amp;",'"':"&quot;"}[c]})}
 /* 结构化快照供 settings-island（旧 opsRender HTML 字符串已删）。 */
@@ -10795,7 +10832,7 @@ function opsSnapshot(){
   fleet:flt.text,fleetState:flt.state,fleetTag:flt.tag,
   daily:dly.text,dailyState:dly.state,dailyTag:dly.tag,
   inbox:inb.text,inboxState:inb.state,inboxTag:inb.tag,
-  kb:kb.text,kbState:kb.state,kbTag:kb.tag,kbDetail:opsSt.kbDetail||"",kbDocs:opsSt.kbDocs||"",memoryGraph:mg.text,memoryGraphState:mg.state,memoryGraphTag:mg.tag,identityDetail:opsSt.identityDetail||"",identityPerms:opsSt.identityPerms||"",readyDetail:opsSt.readyDetail||"",desktop:"电脑操控会话与锁状态（Owner 门，后端裁定）",desktopDetail:opsSt.desktopDetail||"",
+  kb:kb.text,kbState:kb.state,kbTag:kb.tag,kbDetail:opsSt.kbDetail||"",kbDocs:opsSt.kbDocs||"",memoryGraph:mg.text,memoryGraphState:mg.state,memoryGraphTag:mg.tag,identityDetail:opsSt.identityDetail||"",identityPerms:opsSt.identityPerms||"",readyDetail:opsSt.readyDetail||"",localWeights:opsSt.localWeightsText||"",localWeightsDetail:opsSt.localWeightsDetail||"",localWeightsTag:"权重",desktop:"电脑操控会话与锁状态（Owner 门，后端裁定）",desktopDetail:opsSt.desktopDetail||"",
    ledger:led.text,ledgerState:led.state,ledgerTag:led.tag,
   skillRun:skr.text,skillRunState:skr.state,skillRunTag:skr.tag,
    routineRun:rtr.text,routineRunState:rtr.state,routineRunTag:rtr.tag,proactive:pro.text,proactiveState:pro.state,proactiveTag:pro.tag,auditTrend:atr.text,auditTrendState:atr.state,auditTrendTag:atr.tag,
@@ -10999,6 +11036,39 @@ function opsAction(act,id){
      +(rows.length>5?" 等本页 "+rows.length+" 条":""):"（暂无）");
    opsRender()}).catch(function(e){opsSt.busy="";
    opsSt.identityPerms="读不到权限名单："+_zhErr(e);opsRender()});return}
+ if(act.indexOf("local-weights-")===0){var lwAct=act.slice(14);
+  opsSt.busy="local-weights";
+  var lwArg=id;
+  if(lwAct==="download"){try{lwArg=JSON.parse(id||"{}")}catch(e){lwArg={}}}
+  var lwMap={list:"list",scan:"scan",cleanup:"cleanup",provider:"provider",
+   download:"download",verify:"verify",delete:"delete"};
+  A.localWeights(lwMap[lwAct]||"list",lwArg).then(function(d){
+   opsSt.busy="";
+   if(lwAct==="provider"){
+    opsSt.localWeightsText="已登记为本地供应商「"+
+     ((d&&d.provider&&d.provider.display_name)||"本地模型权重")+
+     "」（未验证，连接模型页可选）";
+    opsSt.localWeightsDetail="模型行 "+(((d&&d.models)||[]).length)+
+     " 个；未经真实推理验证，不冒充已连接";
+   }else if(lwAct==="cleanup"){
+    opsSt.localWeightsDetail="已清理 .part 残留 "+Number((d&&d.removed_parts)||0)+
+     " 个、失效登记 "+Number((d&&d.removed_missing)||0)+" 条，释放 "+
+     Number((d&&d.freed_bytes)||0)+" 字节";
+   }else if(lwAct==="delete"){
+    opsSt.localWeightsDetail="已删除权重 "+String(id||"")+"，释放 "+
+     Number((d&&d.freed_bytes)||0)+" 字节";
+   }else{
+    var rows=(d&&d.weights)||(d&&d.filename?[d]:[]);
+    var sum=(d&&d.summary)||{};
+    opsSt.localWeightsText="共 "+Number(sum.total!=null?sum.total:rows.length)+
+     " 个权重，可用 "+Number(sum.available!=null?sum.available:
+      rows.filter(function(x){return x.available}).length)+" 个";
+    opsSt.localWeightsDetail=rows.length?rows.slice(0,8).map(function(x){
+      return x.filename+"（"+x.status+"，"+Number(x.size_bytes||0)+" 字节，ID "+
+       x.id+"）"}).join("、"):"暂无本地权重：把 GGUF 放进权重目录后扫描登记，或填地址下载";
+   }
+   opsRender()}).catch(function(e){opsSt.busy="";
+   opsSt.localWeightsDetail="权重操作失败："+_zhErr(e);opsRender()});return}
  if(act==="ready-check"){opsSt.busy="ready-check";
   opsSt.readyDetail="正在做就绪检查…";opsRender();
   function showReady(d){

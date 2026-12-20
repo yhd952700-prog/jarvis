@@ -51,6 +51,8 @@ export interface SettingsSnapshot {
     egress: string; egressState: string; egressTag: string;
     identity: string; identityState: string; identityTag: string;
     identityDetail: string; identityPerms: string; readyDetail: string;
+    localWeights?: string; localWeightsState?: string;
+    localWeightsTag?: string; localWeightsDetail?: string;
     desktop: string; desktopDetail: string;
     plugins: string; pluginsState: string; pluginsTag: string;
     fleet: string; fleetState: string; fleetTag: string;
@@ -235,6 +237,10 @@ function OpsRows({ snap, bridge }: { snap: SettingsSnapshot; bridge: SettingsBri
   const o = snap.ops;
   const daysRef = useRef<HTMLInputElement>(null);
   const capRef = useRef<HTMLInputElement>(null);
+  const lwUrlRef = useRef<HTMLInputElement>(null);
+  const lwNameRef = useRef<HTMLInputElement>(null);
+  const lwShaRef = useRef<HTMLInputElement>(null);
+  const lwIdRef = useRef<HTMLInputElement>(null);
   const [auditLogOpen, setAuditLogOpen] = useState(false);
   if (!snap.live || !o)
     return <Line t="关于" d="JARVIS 2.0 · 演示状态：单文件预览未连接后端，健康 / 备份 / 审计 / 设备连接后显示真实状态"><Tag t="演示" /></Line>;
@@ -293,6 +299,43 @@ function OpsRows({ snap, bridge }: { snap: SettingsSnapshot; bridge: SettingsBri
       </Line>
       {o.identityDetail && <Line t="身份名单" d={o.identityDetail} />}
       {o.identityPerms && <Line t="权限名单" d={o.identityPerms} />}
+      <Line t="本地模型权重"
+        d={o.localWeights || "本地权重（GGUF 等）登记/续传/校验，未装不编造（连接模型可选本地供应商）"}
+        state={o.localWeightsState}>
+        <Tag t={o.localWeightsTag || "权重"} />
+        {btn("local-weights-list", o.busy === "local-weights" ? "读取中…" : "看权重清单",
+          "", o.busy === "local-weights")}
+        {btn("local-weights-scan", "扫描登记", "", o.busy === "local-weights")}
+        {btn("local-weights-cleanup", "清理残留", "", o.busy === "local-weights")}
+        {btn("local-weights-provider", "登记为本地供应商", "", o.busy === "local-weights")}
+      </Line>
+      {o.localWeightsDetail && <Line t="权重清单" d={o.localWeightsDetail} />}
+      <Line t="下载权重" d="填下载地址与文件名（可选 sha256 校验），中断可续传，校验失败不冒充完整">
+        <input className="set-sel" style={{ maxWidth: 220 }} type="text"
+          aria-label="权重下载地址" title="下载地址" ref={lwUrlRef}
+          placeholder="https://…/model.gguf" />
+        <input className="set-sel" style={{ maxWidth: 150 }} type="text"
+          aria-label="权重文件名" title="文件名" ref={lwNameRef}
+          placeholder="model.gguf" />
+        <input className="set-sel" style={{ maxWidth: 150 }} type="text"
+          aria-label="权重 sha256" title="sha256（可选）" ref={lwShaRef}
+          placeholder="sha256（可选）" />
+        <button className="set-btn" disabled={o.busy === "local-weights"}
+          onClick={() => bridge.onOps("local-weights-download", JSON.stringify({
+            url: lwUrlRef.current?.value ?? "",
+            filename: lwNameRef.current?.value ?? "",
+            sha256: lwShaRef.current?.value ?? "",
+          }))}>下载（续传）</button>
+        <input className="set-sel" style={{ maxWidth: 130 }} type="text"
+          aria-label="权重 ID" title="权重 ID" ref={lwIdRef}
+          placeholder="权重 ID" />
+        <button className="set-btn" disabled={o.busy === "local-weights"}
+          onClick={() => bridge.onOps("local-weights-verify",
+            lwIdRef.current?.value ?? "")}>校验</button>
+        <button className="set-btn" disabled={o.busy === "local-weights"}
+          onClick={() => bridge.onOps("local-weights-delete",
+            lwIdRef.current?.value ?? "")}>删除</button>
+      </Line>
       <Line t="插件登记" d={o.plugins} state={o.pluginsState}>
         <Tag t={o.pluginsTag} />
       </Line>

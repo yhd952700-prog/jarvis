@@ -131,8 +131,9 @@ def test_adapter_keys_unique_and_zero_call_none():
     # = 364
     # global28-D: +1 (saveFileContent, Monaco 原地保存单通道
     # PUT /v1/files/content，宿主 onSavePreview 真调用) = 365
-    assert len(keys) == 365, len(keys)
-    assert len(set(keys)) == 365
+    # global29B: +1 (localWeights 本地权重单通道) = 366
+    assert len(keys) == 366, len(keys)
+    assert len(set(keys)) == 366
     zero = [k for k in keys
             if not re.search(r"\." + re.escape(k) + r"\b", host)]
     assert zero == [], zero

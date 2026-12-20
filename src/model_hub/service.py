@@ -38,6 +38,7 @@ from .store import ModelHubStore, utc_now_iso
 KNOWN_ADAPTER_TYPES = (
     "openai", "anthropic", "google_gemini", "openrouter", "deepseek", "ollama",
     "lm_studio", "vllm", "openai_compatible", "custom_endpoint",
+    "local_weights",
 )
 PROTOCOLS = ("openai_chat", "anthropic_messages", "gemini_generate", "ollama", "custom")
 AUTH_KINDS = ("api_key", "subscription_oauth", "none")
@@ -58,7 +59,7 @@ CONNECTION_CONFIG_FIELDS = (
     "adapter_type", "protocol", "base_url", "auth_kind", "is_mock",
     "oauth_config",
 )
-MODEL_SOURCES = ("discovered", "manual", "subscription")
+MODEL_SOURCES = ("discovered", "manual", "subscription", "local_weights")
 CAPABILITY_SOURCES = ("provider", "manual", "unknown")
 BINDING_MODES = ("inherit_global", "independent")
 FALLBACK_POLICIES = ("on_error", "on_rate_limit", "never")
@@ -79,6 +80,8 @@ ADAPTER_DEFAULTS = {
     "vllm": ("openai_chat", "http://127.0.0.1:8000/v1"),
     "openai_compatible": ("openai_chat", None),
     "custom_endpoint": ("custom", None),
+    # 本地模型权重（global29B）：无基址无凭证，登记不等于已连接
+    "local_weights": ("custom", None),
 }
 
 
