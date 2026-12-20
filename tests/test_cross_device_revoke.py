@@ -289,7 +289,7 @@ def test_revoked_cannot_sync_reuse_claim_repair_new_code(desktop, mobile, env):
 def test_revoke_ui_contract():
     adapter = _adapter_text()  # index 内嵌段（F-02）
     index = (ROOT / "ui2-workbench" / "index.html").read_text(
-        encoding="utf-8")
+        encoding="utf-8") + (ROOT / "ui2-workbench" / "assets" / "host-settings.js").read_text(encoding="utf-8")  # host-modular 设置懒 chunk 同为宿主源
     assert "function revokePairedDevice(" in adapter
     assert "?confirm=true" in adapter
     assert "auditRecorded" in adapter

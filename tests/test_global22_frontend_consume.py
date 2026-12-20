@@ -18,7 +18,7 @@ ROOT = Path(__file__).resolve().parent.parent
 def test_frontend_consumes_memory_decisions_single_surface():
     island = (ROOT / "frontend/src/workbench/settings-island.tsx") \
         .read_text(encoding="utf-8")
-    page = (ROOT / "ui2-clean/index.html").read_text(encoding="utf-8")
+    page = (ROOT / "ui2-clean/index.html").read_text(encoding="utf-8") + (ROOT / "ui2-clean/assets/host-settings.js").read_text(encoding="utf-8")  # host-modular 设置懒 chunk 同为宿主源
     assert "记忆决定" in island
     # 重复消费面已删，不复发
     assert "memDecision" not in island

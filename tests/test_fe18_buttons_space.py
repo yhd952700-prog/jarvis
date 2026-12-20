@@ -126,7 +126,7 @@ def test_routines_summary_space_filtered(env):
 
 def test_ops_rows_host_wiring_not_lost_in_merge():
     """防合并丢失守卫：ops 行快照字段/加载调用/handler 单定义在位。"""
-    html = (ROOT / "ui2-clean" / "index.html").read_text(encoding="utf-8")
+    html = (ROOT / "ui2-clean" / "index.html").read_text(encoding="utf-8") + (ROOT / "ui2-clean" / "assets" / "host-settings.js").read_text(encoding="utf-8")  # host-modular 设置懒 chunk 同为宿主源
     author = html.split("/*__JARVIS_ISLANDS_START__*/")[0] + \
         html.split("/*__JARVIS_ISLANDS_END__*/", 1)[1]
     island = (ROOT / "frontend" / "src" / "workbench"
