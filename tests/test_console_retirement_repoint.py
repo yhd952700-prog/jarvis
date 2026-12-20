@@ -277,6 +277,22 @@ def test_step3_packaging_required_entries_stay_in_sync() -> None:
     )
     assert '"ui2-workbench/index.html",' in build_release
     assert '"console/index.html",' in build_release
+    # 第十六批片B 真缺口：品牌门 brand_guard 的 PAYLOAD_SURFACES
+    # 此前只硬要求旧 console 三件（index/manifest/sw），ui2 三件
+    # 不在固定核对面、REPO_SCAN_DIRS 只扫 console-src 不扫
+    # ui2-clean/frontend 作者源——步1 删除落定后 ui2 齐全的
+    # payload 也被品牌门挡，且 ui2 作者源禁词无人扫。现 ui2 三件
+    # 为必备固定面、console 三件降为在位才查（lockup 照查）、
+    # 仓库扫描补 ui2-clean+frontend。本守卫锁之。
+    brand_guard = (root / "packaging" / "brand_guard.py").read_text(
+        encoding="utf-8"
+    )
+    assert '"ui2-workbench/index.html",' in brand_guard
+    assert '"ui2-workbench/manifest.webmanifest",' in brand_guard
+    assert '"ui2-workbench/sw.js",' in brand_guard
+    assert "LEGACY_PAYLOAD_SURFACES" in brand_guard
+    assert '"ui2-clean",' in brand_guard
+    assert '"frontend",' in brand_guard
 
 
 def test_mascot_png_no_longer_depends_on_legacy_console_tree() -> None:

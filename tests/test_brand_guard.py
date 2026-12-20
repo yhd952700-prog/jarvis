@@ -20,6 +20,12 @@ def _clean_payload(root: Path) -> Path:
         "START-HERE.txt": f"{LOCKUP} —— 先看这里\n",
         "BEFORE-INSTALL.txt": f"{LOCKUP}\n不含任何模型权重。\n",
         "THIRD-PARTY-NOTICES.txt": f"{LOCKUP}\n第三方商标归其各自所有者所有。\n",
+        "ui2-workbench/index.html": "<title>贾维斯工作台</title>\n",
+        "ui2-workbench/manifest.webmanifest": json.dumps(
+            {"name": "贾维斯工作台", "short_name": "贾维斯"},
+            ensure_ascii=False,
+        ),
+        "ui2-workbench/sw.js": "/* service worker */\n",
         "console/index.html": f"<title>{LOCKUP}</title>\n",
         "console/manifest.webmanifest": json.dumps(
             {"name": LOCKUP, "short_name": "贾维斯"}, ensure_ascii=False
