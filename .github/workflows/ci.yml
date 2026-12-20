@@ -1775,6 +1775,55 @@ jobs:
           path: /tmp/audit-out
           if-no-files-found: ignore
 
+  # 前端常驻门（fe-suggest-d 分片A，2026-12-19）：性能预算 + 视觉回归。
+  # 唯一权威 scripts/frontend_gates.py + frontend/gates/perf-budget.json +
+  # frontend/gates/visual-baseline/（manifest 登记哈希）。超预算、新增视觉
+  # 差异、基线未登记改动一律红，并经 gate-check needs 阻断合并。
+  # Playwright 复用 deploy-closure extra 锁版（仓内唯一浏览器栈），
+  # Pillow 为核心依赖；不引入第二套像素对比/预算工具。
+  frontend-gates:
+    name: Frontend Gates (perf budget + visual regression)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Build islands (canonical, fresh bundle for budget + shots)
+        working-directory: frontend
+        run: |
+          npm ci
+          npm run build:islands
+          npm run typecheck
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install uv (pinned)
+        uses: astral-sh/setup-uv@v6
+        with:
+          version: "0.13.13"
+      - name: Install Python deps (locked, Playwright via deploy-closure)
+        run: |
+          uv sync --frozen --no-dev --extra deploy-closure
+          echo "$GITHUB_WORKSPACE/.venv/bin" >> "$GITHUB_PATH"
+          .venv/bin/python -m playwright install --with-deps chromium
+      - name: Performance budget gate (fail-closed)
+        run: python scripts/frontend_gates.py budget
+      - name: Visual regression gate (desktop 1440 + mobile 390)
+        run: python scripts/frontend_gates.py visual --shots-dir /tmp/frontend-gate-shots
+      - name: Upload gate screenshots on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: frontend-gate-screenshots
+          path: /tmp/frontend-gate-shots
+          if-no-files-found: ignore
+
 # Go/No-go gate: Only deploy when P0 gates pass.
 # Actual image build + deploy is owned by ci-cd.yml (the CD pipeline),
 # so ci.yml intentionally contains no deploy jobs to avoid duplicate
@@ -1782,7 +1831,7 @@ jobs:
   gate-check:
     name: P0 Gate Check
     runs-on: ubuntu-latest
-    needs: [test, security, observability, lockfile]
+    needs: [test, security, observability, lockfile, frontend-gates]
     # 已修复：原先这里额外追加了 `&& github.ref_name == github.event.repository.default_branch`。
     # 由于默认分支（wip/liuhao-x-evolve）与工作分支（p36）不同，该条件**恒不成立**，
     # 导致这道 P0 Go/No-Go 聚合门禁声明了却从未执行——即「连红都不报」，比报红严重得多。
@@ -1841,6 +1890,13 @@ jobs:
         with:
           upstream-name: lockfile
           upstream-result: ${{ needs.lockfile.result }}
+
+      # 前端常驻门红/取消同样不许静默 SKIP P0 聚合门。
+      - name: CRITICAL-5 gate watchdog (frontend-gates)
+        uses: ./.github/actions/ci-gate-watchdog
+        with:
+          upstream-name: frontend-gates
+          upstream-result: ${{ needs.frontend-gates.result }}
 
       - name: Set up Python
         # 上游红时 watchdog 先失败, 本步仍须真跑留证据(门结论不变)。

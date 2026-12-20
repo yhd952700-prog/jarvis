@@ -251,14 +251,14 @@ function ProfileView({ bridge, data, onEdit }: {
     <div className="jc-profile">
       <button type="button" className="modal-close" aria-label="关闭"
         onClick={() => bridge.onClose()}>×</button>
-      <div style={{ textAlign: "center", padding: "6px 0 2px" }}>
+      <div style={{ textAlign: "center", padding: "var(--spx-6) 0 var(--spx-2)" }}>
         <div className="jc-profile-av" style={{ width: 92, height: 92, margin: "0 auto" }}>
           <img loading="lazy" decoding="async" src={data.avatarSrc} alt={data.avatarAlt} />
         </div>
-        <h3 style={{ margin: "10px 0 2px" }}>{data.name}</h3>
+        <h3 style={{ margin: "var(--spx-10) 0 var(--spx-2)" }}>{data.name}</h3>
         <p style={{ color: "var(--ink2)", margin: 0 }}>{data.desc || data.role}</p>
       </div>
-      <div className="set-card" style={{ marginTop: 14 }}>
+      <div className="set-card" style={{ marginTop: "var(--spx-14)" }}>
         <Row k="生日" v={data.birthday || "—"} />
         <Row k="性格" v={pers} />
         <Row k="职责" v={data.desc || data.role || "—"} />
@@ -269,7 +269,7 @@ function ProfileView({ bridge, data, onEdit }: {
         <Row k="模型" v={data.model || "继承全局默认"} />
         <Row k="用量" v="见设置 · 用量" />
       </div>
-      <p className="sub" style={{ margin: "10px 0 4px" }}>高级配置来源：{data.configSource}</p>
+      <p className="sub" style={{ margin: "var(--spx-10) 0 var(--sp-1)" }}>高级配置来源：{data.configSource}</p>
       <Group n={1} title="1 身份组织">
         <Row k="岗位" v={isChief ? "JARVIS" : (data.role || "未设置")} />
         <Row k="部门" v={data.dept || "未分部门"} />
@@ -333,9 +333,9 @@ function ProfileView({ bridge, data, onEdit }: {
             )}
       </Group>
       <details className="jc-adv"><summary>危险操作</summary>
-        <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+        <div style={{ display: "flex", gap: "var(--sp-2)", flexWrap: "wrap" }}>
           <button type="button" className="chip" onClick={() => bridge.onArchive()}>归档</button>
-          <button type="button" className="chip" style={{ color: "#c6453a" }}
+          <button type="button" className="chip" style={{ color: "var(--comp-danger)" }}
             onClick={() => bridge.onDelete()}>删除</button>
         </div>
       </details>
@@ -573,7 +573,7 @@ function ProfileEdit({ bridge, data, onSaved, onCancel }: {
           </label>
           {f.companyId === "__new" && (
             <input id="fCompanyNew" placeholder="新空间名称" value={f.companyNewName}
-              style={{ marginTop: 8 }}
+              style={{ marginTop: "var(--sp-2)" }}
               onChange={(e) => set({ companyNewName: e.target.value })} />
           )}
           <details className="adv dept-opt" id="fDeptWrap">
@@ -631,8 +631,8 @@ function ProfileEdit({ bridge, data, onSaved, onCancel }: {
         </>)}
         {sub(2, "技能与应用", <>
           <label>技能</label>
-          <div className="field-hint" style={{ fontSize: 14, color: "var(--ink)" }}>全部技能默认可用。</div>
-          <details className="adv" style={{ marginTop: 6 }}>
+          <div className="field-hint" style={{ fontSize: "var(--fs-14)", color: "var(--ink)" }}>全部技能默认可用。</div>
+          <details className="adv" style={{ marginTop: "var(--spx-6)" }}>
             <summary>关闭个别技能（可选）</summary>
             <div className="skill-chips">
               {bridge.allSkills.map((sk) => (

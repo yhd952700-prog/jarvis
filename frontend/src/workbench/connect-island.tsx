@@ -299,7 +299,7 @@ function ConnectPanel({ snap, bridge }: { snap: ConnectSnapshot; bridge: Connect
             </button>
           ))}
         </div>
-        <p className="sub" style={{ margin: "10px 0 0" }}>{snap.live
+        <p className="sub" style={{ margin: "var(--spx-10) 0 0" }}>{snap.live
           ? "订阅走官方授权；标「后端未提供入口」的订阅暂未接通（无可用应用 ID），请改用下方 API Key。"
           : "原型模式未连接后端，订阅授权连接后可用；先用下方 API Key 了解流程。"}</p>
         <details className="adv-group">
