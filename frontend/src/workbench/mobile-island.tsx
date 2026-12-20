@@ -3,8 +3,10 @@
 // follows Rakazo mobile (Apache-2.0, upstream 1cf4ae33; RN not ported,
 // shape only): settings top-left, single orange create "+" top-right,
 // apps/tools/skills bottom-left. Sheet drag + edge-swipe gestures run
-// on @use-gesture/react (MIT 10.3.1, mature gesture core; vaul/Radix
-// Dialog rejected: second modal authority + portal/CSS surface).
+// on @use-gesture/react (MIT 10.3.1, mature gesture core). vaul 1.1.2
+// was measured and rejected: its Radix base bundles MutationObserver,
+// which the ui2 sync validator forbids (build-candidate assertion),
+// and adds ~80 KB minified over the gesture core alone.
 // The roster, chat stream and computer panel are the SAME islands as
 // desktop (responsive, one component set); this island never forks
 // business rendering. State authority stays with the bridge snapshot.
@@ -124,6 +126,19 @@ export function MobileMenuView({ snap, bridge }: { snap: MobileSnapshot; bridge:
     },
     { axis: "y", filterTaps: true, pointer: { touch: true } },
   );
+  React.useEffect(() => {
+    if (!snap.menuOpen) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") bridge.onMenuToggle();
+    };
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [snap.menuOpen, bridge]);
   if (!snap.menuOpen) return null;
   return (
     <>
