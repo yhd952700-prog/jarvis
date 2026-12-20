@@ -41,6 +41,7 @@ export interface SettingsSnapshot {
     egress: string; egressState: string; egressTag: string;
     identity: string; identityState: string; identityTag: string;
     identityDetail: string;
+    permGrant: string; permGrantState: string; permGrantTag: string;
     plugins: string; pluginsState: string; pluginsTag: string;
     fleet: string; fleetState: string; fleetTag: string;
     daily: string; dailyState: string; dailyTag: string;
@@ -202,6 +203,9 @@ function OpsRows({ snap, bridge }: { snap: SettingsSnapshot; bridge: SettingsBri
           "", o.busy === "identity-list")}
       </Line>
       {o.identityDetail && <Line t="身份名单" d={o.identityDetail} />}
+      <Line t="权限授予" d={o.permGrant} state={o.permGrantState}>
+        <Tag t={o.permGrantTag} />
+      </Line>
       <Line t="插件登记" d={o.plugins} state={o.pluginsState}>
         <Tag t={o.pluginsTag} />
       </Line>
