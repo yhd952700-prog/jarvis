@@ -40,7 +40,7 @@ def test_balance_alert_host_wiring_restored():
     assert page.count("A.setOpsBalanceAlert(prov,body)") == 1
     assert page.count('kind==="ops-balance"') == 1
     handler = page[page.index('kind==="ops-balance"'):]
-    handler = handler[:handler.index('kind==="gov-tool-grant"')]
+    handler = handler[:handler.index('else if(kind===',10)]
     # 校验在二次确认之前、二次确认在写之前、写后读回
     assert handler.index("至少填花费上限或告警比例一项") \
         < handler.index("p35eConfirm") \
