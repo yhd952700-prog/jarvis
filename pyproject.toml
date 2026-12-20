@@ -442,17 +442,17 @@ dependencies = [
     # 成本可接受：189KiB 纯 Python，运行期零传递依赖。
     # 许可证 ZPL-2.1（OSI 批准、BSD 同类、无 copyleft 传染），已登记 oss-registry.yaml。
     "RestrictedPython>=8.0",
-    # ---- 以下 4 个是 src/ 的**直接 import**，此前只靠上游传递依赖"碰巧可 import"。
+    # ---- 以下 3 个是 src/ 的**直接 import**，此前只靠上游传递依赖"碰巧可 import"。
     # 由 scripts/verify_dependency_declaration_surface.py 机械化守住：任何 src/ 里
     # 直接 import（含函数内 lazy import）却没在下面声明的第三方包，都会让该门禁变红。
     # 此前 mcp / qdrant-client / aiosqlite 已按同样理由补过；这 4 个是同一批漏网的。
     # 全部只设下界、不设上界，与 requirements.txt 现有锁定解析结果相容。
     #
-    # requests：src/ai/providers.py 的 5 处 provider 调用（告警投递面
-    #   已于 2026-12-20 迁 Apprise，不再手写 requests.post）。此前只在
-    #   requirements.txt 里被 hvac / langsmith / opentelemetry 传递带入 —— 生产
-    #   投递面靠传递依赖是运气，不是声明。
-    "requests>=2.28.0",
+    # requests：global29 B16 已删直接声明——src/ 生产面零 import
+    #   （ai/providers、model_discovery、voice、webpush、link_header
+    #   全迁 httpx 单出口 src/common/http_client.py）。requests 仅经
+    #   apprise / requests-toolbelt / requests-oauthlib 等传递依赖
+    #   在锁，oss-registry used:no 登记保留。
     # sqlalchemy：src/integrations/{orm_models,storage}.py 与 src/knowledge/db.py
     #   在**模块顶层** from sqlalchemy import ...（含 ext.asyncio / orm）。
     "sqlalchemy>=2.0.0",

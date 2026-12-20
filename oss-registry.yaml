@@ -1399,12 +1399,15 @@ components:
     import_name: requests
     license: "Apache Software License"
     category: http
-    used: "yes"
+    used: "no"
     risk: low
     action: >-
-      src/ 直接 import（requests）；随包实测 2.34.2。2026-12-19 自研面
-      清查分片A 扩面 RFC8288 Link 头唯一权威 src/common/link_header.py
-      单出口（requests.utils.parse_header_links）删 shopify 手写切分。
+      global29 B16 删生产面：src/ 零直接 import（ai/providers、
+      model_discovery、voice、webpush、link_header 全迁 httpx 单出口
+      src/common/http_client.py；Link 头改 httpx Response.links，
+      重复 rel 折叠语义差已登记）；pyproject 直接声明已删。仅经
+      apprise / requests-toolbelt / requests-oauthlib 等传递依赖在锁
+      （随包实测 2.34.2），登记保留不删锁条目。
   - name: rich
     import_name: rich
     license: "MIT License"

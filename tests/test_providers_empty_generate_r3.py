@@ -11,9 +11,9 @@ import types as _types
 
 import httpx
 import pytest
-import requests
 
 from error_types import ProviderEmptyResponseError
+from src.common import http_client
 from src.ai import providers as providers_mod
 from src.ai.providers import (
     AnthropicProvider,
@@ -120,7 +120,7 @@ def test_ollama_generate_empty_raises(monkeypatch):
         def json(self):
             return {"response": "", "done": True}
 
-    monkeypatch.setattr(requests, "post", lambda *a, **k: _Resp())
+    monkeypatch.setattr(http_client, "http_request", lambda *a, **k: _Resp())
     _no_guard(monkeypatch)
     provider = OllamaProvider(
         name="fake", model="fake-model", base_url="http://127.0.0.1:11434"
@@ -136,7 +136,7 @@ def test_ollama_generate_nonempty_still_returns(monkeypatch):
         def json(self):
             return {"response": "你好", "done": True}
 
-    monkeypatch.setattr(requests, "post", lambda *a, **k: _Resp())
+    monkeypatch.setattr(http_client, "http_request", lambda *a, **k: _Resp())
     _no_guard(monkeypatch)
     provider = OllamaProvider(
         name="fake", model="fake-model", base_url="http://127.0.0.1:11434"

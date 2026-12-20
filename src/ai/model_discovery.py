@@ -21,8 +21,9 @@ from __future__ import annotations
 import logging
 from typing import Any, Dict, List, Optional, Tuple
 
-import requests
+import httpx
 
+from ..common.http_client import http_request
 from .net_guard import (
     RuntimeTargetRejected,
     assert_safe_runtime_target,
@@ -171,7 +172,7 @@ def fetch_model_list(
     headers.update(_auth_headers(provider, (api_key or "").strip()))
 
     try:
-        # requests.get 默认读环境代理：proxied 按它真实会用的配置算；
+        # httpx 单出口默认读环境代理：proxied 按它真实会用的配置算；
         # 回环/本地目标 request_uses_proxy 本来就返回 False。
         assert_safe_runtime_target(
             url,
@@ -191,15 +192,16 @@ def fetch_model_list(
         return _failure("rejected_target")
 
     try:
-        response = requests.get(
+        response = http_request(
+            "GET",
             url,
             headers=headers,
             timeout=min(float(timeout), 20.0),
-            allow_redirects=False,
+            follow_redirects=False,
         )
-    except requests.exceptions.Timeout:
+    except httpx.TimeoutException:
         return _failure("timeout")
-    except requests.exceptions.RequestException:
+    except httpx.HTTPError:
         logger.info("model discovery unreachable provider=%s", provider)
         return _failure("unreachable")
 

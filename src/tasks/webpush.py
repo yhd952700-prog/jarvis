@@ -487,11 +487,16 @@ Poster = Callable[[str, bytes, Dict[str, str]], int]
 
 
 def _default_poster(url: str, body: bytes, headers: Dict[str, str]) -> int:
-    import requests
+    from src.common.http_client import http_request
 
     # 不跟随重定向：白名单端点 3xx 跳内网是 SSRF 的经典绕法（P1 N2）。
-    response = requests.post(
-        url, data=body, headers=headers, timeout=20, allow_redirects=False
+    response = http_request(
+        "POST",
+        url,
+        content=body,
+        headers=headers,
+        timeout=20,
+        follow_redirects=False,
     )
     return int(response.status_code)
 

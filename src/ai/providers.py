@@ -206,11 +206,12 @@ ENDPOINT_NOT_FOUND_MESSAGE = (
 TRUNCATED_RESPONSE_MESSAGE = "回复达到长度上限被截断，请发送「继续」或换用支持更长输出的模型。"
 #: 证书问题与"服务没启动"是两回事，方向不能给反。
 #:
-#: 信任来源按链路分叉：OpenAI/Anthropic/Google 走 httpx，默认上下文在 Windows
-#: 下加载系统「受信任的根证书颁发机构」（实测 cert_store_stats 有 35 张 CA，
-#: 且尊重 ``SSL_CERT_FILE``）；Ollama/Moonshot/DeepSeek 走 requests，只认内置
-#: certifi 列表。所以界面不能断言"一定读"或"一定不读"系统商店——两种说法都会
-#: 在另一半链路上骗人。文案只说"来源不同 + 可执行动作"，具体对照进日志/文档。
+#: 信任来源按链路分叉：各 provider 现全走 httpx（global29 B16 收
+#: Ollama/Moonshot/DeepSeek），默认上下文在 Windows 下加载系统
+#: 「受信任的根证书颁发机构」（实测 cert_store_stats 有 35 张 CA，
+#: 且尊重 ``SSL_CERT_FILE``）；SDK 链路的上下文构造仍可能不同。
+#: 界面不能断言"一定读"或"一定不读"系统商店——文案只说"来源
+#: 不同 + 可执行动作"，具体对照进日志/文档。
 _CERT_TRUST_LIST_NOTE = (
     "本产品不同链路的证书信任来源不同"
     "（有的读取系统证书商店，有的只用内置证书列表），"
@@ -541,7 +542,7 @@ class TurnCancelToken:
 class ProviderTimeoutError(TimeoutError):
     """在超时窗口内没有收到任何**有效内容**（心跳/keepalive 不算）。
 
-    ``requests``/``httpx`` 的读超时是"每次 read"的：上游持续发
+    ``httpx`` 的读超时是"每次 read"的：上游持续发
     ``: keepalive`` 时每次 read 都会成功，超时永远不会触发。这里改用
     "最后一次有效内容距今多久"判定。
 
@@ -657,7 +658,7 @@ def user_facing_failure(exc: BaseException, model: Optional[str] = None) -> str:
     if _is_certificate_failure(exc):
         return certificate_failure_message(exc, model)
     name = type(exc).__name__.lower()
-    # requests 的 ReadTimeout/ConnectTimeout 继承自 OSError，会被下面的
+    # ReadTimeout/ConnectTimeout 类名带 timeout，若不先判会被下面的
     # 连接分支误吞成「连不上」文案（R3 FI F4）：类名带 timeout 的一律
     # 先归超时，由后面的 timeout 分支给「加载慢/稍后重试」文案。
     is_connect = (
@@ -1073,18 +1074,17 @@ _RETRYABLE_KINDS = frozenset(
 
 
 def _requests_exception_error(label: str, exc: BaseException) -> "ProviderHTTPError":
-    """requests 异常 → 带 kind 的 ProviderHTTPError（R3 FI F1/F4）。
+    """httpx 传输异常 → 带 kind 的 ProviderHTTPError（R3 FI F1/F4）。
 
     旧实现把 ConnectionError 与 ReadTimeout 一律包成 unreachable：
     超时被判「不可重试」不回落、不计熔断，文案还误报「连不上」。
     这里按异常类型分开：Timeout 系（ConnectTimeout/ReadTimeout）→
-    ``timeout``；ConnectionError 及其余请求异常 → ``unreachable``。
-    注意 ConnectTimeout 同时继承 ConnectionError 与 Timeout，
-    必须先判 Timeout。
+    ``timeout``；其余传输异常 → ``unreachable``。函数名保留历史名
+    （调用方/测试已绑），global29 B16 起入参为 httpx 异常。
     """
-    import requests
+    import httpx
 
-    if isinstance(exc, requests.exceptions.Timeout):
+    if isinstance(exc, httpx.TimeoutException):
         return ProviderHTTPError(
             f"{label}请求超时，请稍后重试。",
             upstream_kind="timeout",
@@ -1475,11 +1475,11 @@ def _usage_counts(usage: Any) -> tuple[int, int]:
 def _iter_raw_lines(response):
     """按行读取流式响应；尽量 1 字节粒度，避免心跳被整块缓冲。
 
-    ``requests.iter_lines(chunk_size=512)`` 的 ``read(512)`` 会等满 512 字节
-    或连接关闭才返回——持续发 ``\\n`` 心跳时，6 秒内一个行都到不了，
-    "空闲检测"形同不存在。``chunk_size=1`` 让每个字节立刻可见。
-
-    测试里的 fake response 只提供无参 ``iter_lines``，退回默认值即可。
+    旧 ``requests.iter_lines(chunk_size=512)`` 的 ``read(512)`` 会等满
+    512 字节或连接关闭才返回——持续发心跳时空闲检测形同不存在；
+    ``chunk_size=1`` 让每个字节立刻可见。httpx 单出口的
+    ``iter_lines()`` 无 chunk_size 参数、按到达块逐行产出，走
+    TypeError 回退分支。测试 fake 同理。
     """
     try:
         return response.iter_lines(chunk_size=1)
@@ -1974,7 +1974,7 @@ class BaseProvider:
         self.name = name
         self.model = model
         # 拼进 ``Authorization`` 之前必须去首尾空白：带空格的 Key 会让
-        # requests 抛 ``Illegal header value b'Bearer   sk-...'``，请求根本
+        # HTTP 客户端抛非法 header 值错误，请求根本
         # 没发出去，用户却以为 Key 本身无效。
         self.api_key = str(
             api_key or os.environ.get("AI_PROVIDER_KEY", "[REDACTED]")
@@ -2470,7 +2470,7 @@ def _attempt_failure_reason(exc: BaseException) -> Dict[str, str]:
         }
     name = type(exc).__name__.lower()
     if "timeout" in name:
-        # requests.ReadTimeout 等：类名先于连接判定（同 user_facing 口径）。
+        # ReadTimeout 等：类名先于连接判定（同 user_facing 口径）。
         return {"reason": _CHAIN_REASON_TEXT["timeout"], "kind": "timeout"}
     if isinstance(exc, (ConnectionError, OSError)) or any(
         token in name for token in _CONNECT_ERROR_NAMES
@@ -2954,8 +2954,8 @@ def _guarded_transport_cls(module):
     在 ``trust_env=True`` 时会把请求交给系统/环境代理，代理在**自己的进程
     里**解析域名——线程钉住够不着，同名漂移与校验后翻转下连接会真实落到
     漂移地址（上一切片 P4/P5 的缺口机制）。因此 OpenAI provider 不再把
-    ``trust_env`` 交给 ``httpx.Client`` 去建代理挂载，与 requests 系 provider
-    一直显式 ``proxies=None`` 的既有行为对齐；SSL 上下文的 trust_env 语义
+    ``trust_env`` 交给 ``httpx.Client`` 去建代理挂载，与 Ollama/Moonshot/DeepSeek
+    单出口 ``trust_env=False`` 的既有行为对齐；SSL 上下文的 trust_env 语义
     保持不变。
     """
     import importlib
@@ -3098,8 +3098,8 @@ class OpenAIProvider(BaseProvider):
                 # 建连层（G-10）：传输层强制使用守卫校验过的解析结果——已钉住
                 # 直接采用，未钉住重新校验，拒绝即零连接；同时不再继承环境/
                 # 系统代理（代理在它自己的进程里解析域名，线程钉住够不着，
-                # DNS 漂移会穿透到代理的建连目标），与 requests 系 provider
-                # 显式 proxies=None 的既有行为对齐。SSL 上下文的 trust_env
+                # DNS 漂移会穿透到代理的建连目标），与 Ollama 等单出口
+                # trust_env=False 的既有行为对齐。SSL 上下文的 trust_env
                 # 语义不变；显式配置的 OPENAI_PROXY 仍然生效。
                 guarded_transport = _guarded_transport_cls(httpx)(
                     verify=self._verify,
@@ -3819,7 +3819,7 @@ class OllamaProvider(BaseProvider):
 
     def generate(self, prompt: str, **kwargs) -> str:
         """Generate response via Ollama local API."""
-        import requests
+        from src.common.http_client import http_request
 
         model = kwargs.get("model", self.model)
         base_url = kwargs.get("base_url") or self.base_url or os.environ.get(
@@ -3830,7 +3830,7 @@ class OllamaProvider(BaseProvider):
             context="Ollama 服务",
             allow_private_service=True,
             allow_loopback=True,
-            # 本函数走 requests 且显式 proxies={"http": None, "https": None}：
+            # 本函数走 httpx 单出口且 trust_env=False：
             # 直连，不走代理，DNS 层照常执行。
             proxied=False,
             # OllamaProvider 的默认 api_key 是 "[REDACTED]" 哨兵，不是真凭据：
@@ -3841,18 +3841,16 @@ class OllamaProvider(BaseProvider):
 
         try:
             # Bypass any HTTP(S) proxy for the (usually localhost) Ollama
-            # endpoint. requests inherits HTTP_PROXY/HTTPS_PROXY from the
-            # environment, which would route localhost traffic through an
-            # unintended proxy (e.g. Ollama's own app proxy) and fail with
-            # a 502 "upstream connect failed". Passing proxies=None forces a
-            # direct connection.
-            response = requests.post(
+            # endpoint: trust_env=False forces a direct connection instead
+            # of routing localhost through an unintended env proxy.
+            response = http_request(
+                "POST",
                 f"{base_url}/api/generate",
                 # S3-3：hard 档 + 思考模型时合并 think 字段，其余逐字不变。
                 json={"model": model, "prompt": prompt, "stream": False, **self._reasoning_wire(kwargs)},
                 timeout=self.first_token_timeout,
-                proxies={"http": None, "https": None},
-                allow_redirects=False,
+                trust_env=False,
+                follow_redirects=False,
             )
             if response.status_code != 200:
                 _raise_upstream_http(
@@ -3892,7 +3890,7 @@ class OllamaProvider(BaseProvider):
         ``/api/generate`` completion path. Bypasses any HTTP(S) proxy for the
         (usually localhost) endpoint, same as ``generate``.
         """
-        import requests
+        from src.common.http_client import http_request
 
         model = kwargs.get("model", self.model)
         base_url = kwargs.get("base_url") or self.base_url or os.environ.get(
@@ -3903,7 +3901,7 @@ class OllamaProvider(BaseProvider):
             context="Ollama 服务",
             allow_private_service=True,
             allow_loopback=True,
-            # 本函数走 requests 且显式 proxies={"http": None, "https": None}：
+            # 本函数走 httpx 单出口且 trust_env=False：
             # 直连，不走代理，DNS 层照常执行。
             proxied=False,
             # OllamaProvider 的默认 api_key 是 "[REDACTED]" 哨兵，不是真凭据：
@@ -3913,12 +3911,13 @@ class OllamaProvider(BaseProvider):
         )
 
         try:
-            response = requests.post(
+            response = http_request(
+                "POST",
                 f"{base_url}/api/chat",
                 json={"model": model, "messages": messages, "stream": False, **self._reasoning_wire(kwargs)},
                 timeout=self.first_token_timeout,
-                proxies={"http": None, "https": None},
-                allow_redirects=False,
+                trust_env=False,
+                follow_redirects=False,
             )
             if response.status_code != 200:
                 _raise_upstream_http(
@@ -3958,7 +3957,7 @@ class OllamaProvider(BaseProvider):
         only proof of a normal end: a stream that stops early raises
         :class:`ProviderStreamIncompleteError` instead of looking complete.
         """
-        import requests
+        from src.common.http_client import http_request
 
         model = kwargs.get("model", self.model)
         base_url = kwargs.get("base_url") or self.base_url or os.environ.get(
@@ -3969,7 +3968,7 @@ class OllamaProvider(BaseProvider):
             context="Ollama 服务",
             allow_private_service=True,
             allow_loopback=True,
-            # 本函数走 requests 且显式 proxies={"http": None, "https": None}：
+            # 本函数走 httpx 单出口且 trust_env=False：
             # 直连，不走代理，DNS 层照常执行。
             proxied=False,
             # OllamaProvider 的默认 api_key 是 "[REDACTED]" 哨兵，不是真凭据：
@@ -3979,13 +3978,13 @@ class OllamaProvider(BaseProvider):
         )
 
         cancel_token = kwargs.get("cancel_token")
-        response = requests.post(
+        response = http_stream(
+            "POST",
             f"{base_url}/api/chat",
             json={"model": model, "messages": messages, "stream": True, **self._reasoning_wire(kwargs)},
             timeout=self.first_token_timeout,
-            proxies={"http": None, "https": None},
-            stream=True,
-            allow_redirects=False,
+            trust_env=False,
+            follow_redirects=False,
         )
         try:
             if response.status_code != 200:
@@ -4005,11 +4004,9 @@ class OllamaProvider(BaseProvider):
                 cancel_token,
             )
         finally:
-            # ``stream=True`` keeps the urllib3 connection checked out until the
-            # response is closed. Breaking out early on the ``done`` frame (or a
-            # consumer abandoning the generator) used to leave that socket open
-            # until GC -- the +200 handles/hour long-run defect. Closing here
-            # returns the connection deterministically on every path.
+            # 流式连接在 response 关闭前一直占用；提前 break/消费者放弃
+            # 生成器若不关，socket 会留到 GC（+200 handles/hour 旧缺陷）。
+            # 单出口包装的 close() 同关响应与客户端，每条路径确定性归还。
             try:
                 response.close()
             except Exception:  # noqa: BLE001 - closing must never mask a stream error
@@ -4034,7 +4031,9 @@ class _OpenAIChatCompletionsMixin:
 
     def _post(self, messages, *, stream: bool, **kwargs):
         """一次真实请求：``(model, response)``；非 200 已转成中性异常。"""
-        import requests
+        import httpx
+
+        from src.common.http_client import http_request, http_stream
 
         model = kwargs.get("model", self.model)
         base_url = kwargs.get("base_url") or self.base_url or os.environ.get(
@@ -4046,21 +4045,22 @@ class _OpenAIChatCompletionsMixin:
             base_url,
             context=f"{self._LABEL} 服务",
             has_credential=api_key != "[REDACTED]",
-            # 下方 requests 显式 proxies={"http": None, "https": None}：直连。
+            # 下方 httpx 单出口 trust_env=False：直连。
             proxied=False,
         )
         try:
-            response = requests.post(
+            _send = http_stream if stream else http_request
+            response = _send(
+                "POST",
                 f"{base_url}/chat/completions",
                 # S3-3：hard 档合并深度参数，其余逐字不变。
                 json={"model": model, "messages": messages, "stream": stream, **self._reasoning_wire(kwargs)},
                 headers=headers,
                 timeout=self.first_token_timeout,
-                stream=stream,
-                proxies={"http": None, "https": None},
-                allow_redirects=False,
+                trust_env=False,
+                follow_redirects=False,
             )
-        except requests.exceptions.RequestException as exc:
+        except httpx.HTTPError as exc:
             logger.warning("%s request failed: %s", self._LABEL, type(exc).__name__)
             raise _requests_exception_error(f"{self._LABEL} ", exc) from exc
         if response.status_code != 200:

@@ -259,9 +259,8 @@ def test_openai_redirect_maps_to_neutral_error(monkeypatch):
 def test_ollama_redirect_is_not_followed(monkeypatch):
     """Ollama 路径同样不跟随重定向，且错误消息中性。"""
     _isolate(monkeypatch)
-    import requests
-
     from src.ai.providers import OllamaProvider, ProviderHTTPError
+    from src.common import http_client
 
     captured = {}
 
@@ -269,18 +268,19 @@ def test_ollama_redirect_is_not_followed(monkeypatch):
         status_code = 302
         text = "Found: http://169.254.169.254/latest/meta-data/"
 
-    def _fake_post(url, **kwargs):
+    def _fake_post(method, url, **kwargs):
         captured["url"] = url
         captured.update(kwargs)
         return _Response()
 
-    monkeypatch.setattr(requests, "post", _fake_post)
+    monkeypatch.setattr(http_client, "http_request", _fake_post)
     p = OllamaProvider(
         name="o", model="qwen2.5:3b", base_url="http://127.0.0.1:11434", timeout=5
     )
     with pytest.raises(ProviderHTTPError) as exc_info:
         p.generate("hi")
-    assert captured["allow_redirects"] is False
+    assert captured["follow_redirects"] is False
+    assert captured["trust_env"] is False
     assert "重定向" in str(exc_info.value)
     assert "169.254" not in str(exc_info.value)
 
@@ -349,9 +349,8 @@ def test_openai_public_endpoint_still_generates(monkeypatch):
 def test_ollama_successful_response_still_returned(monkeypatch):
     """Ollama 正常 200 不受重定向策略影响，仍照常返回正文。"""
     _isolate(monkeypatch)
-    import requests
-
     from src.ai.providers import OllamaProvider
+    from src.common import http_client
 
     captured = {}
 
@@ -362,17 +361,17 @@ def test_ollama_successful_response_still_returned(monkeypatch):
         def json(self):
             return {"response": "pong", "prompt_eval_count": 1, "eval_count": 1}
 
-    def _fake_post(url, **kwargs):
+    def _fake_post(method, url, **kwargs):
         captured["url"] = url
         captured.update(kwargs)
         return _Response()
 
-    monkeypatch.setattr(requests, "post", _fake_post)
+    monkeypatch.setattr(http_client, "http_request", _fake_post)
     p = OllamaProvider(
         name="o", model="qwen2.5:3b", base_url="http://127.0.0.1:11434", timeout=5
     )
     assert p.generate("ping") == "pong"
-    assert captured["allow_redirects"] is False
+    assert captured["follow_redirects"] is False
 
 
 def test_provider_timeout_env_applied(monkeypatch):
