@@ -124,8 +124,10 @@ def test_split_print_wiring_single_authority():
     assert author.count("A.listBotTasks(e.id,e.name)") == 3
     assert author.count("A.exportChat(e.sessionId") == 1
     # Entries: chat-head chips + bot menu + deep links + new window.
-    assert 'b2.textContent="分屏对比"' in author
-    assert 'b3.textContent="打印"' in author
+    # button-opt B 合并：顶栏直达槽收进「更多」菜单，动作保留
+    assert 'bm.textContent="更多 ▾"' in author
+    assert '["分屏对比",()=>{if(window.jcSplitPrint)jcSplitPrint.openCompare(e.id,"")}]' in author
+    assert '["打印 / 导出 PDF",()=>{if(window.jcSplitPrint)jcSplitPrint.openPrint(e.id)}]' in author
     assert 'onAction("compare")' in menus
     assert 'onAction("print")' in menus
     assert 'q.get("compare")' in author and 'q.get("print")' in author

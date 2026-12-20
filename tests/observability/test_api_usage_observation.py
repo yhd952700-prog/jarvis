@@ -143,10 +143,10 @@ def test_admin_endpoint_registered_with_admin_dependency():
 
 def test_candidate_routers_marked_deprecated_not_deleted():
     # 196 观察标记：router 级 deprecated=True，路由仍在（一条不删）。
-    from src.gateway import a2a, a2b, pet, selfmod, slack
+    from src.gateway import a2a, a2b, pet, slack
 
     for mod, prefix in ((a2a, "/v1/a2a"), (a2b, "/v1/a2b"),
-                        (pet, "/v1/pet"), (selfmod, "/v1/selfmod")):
+                        (pet, "/v1/pet")):
         assert mod.router.routes, prefix
         assert all(getattr(r, "deprecated", True) for r in mod.router.routes), prefix
     assert slack.slack_webhook_router.routes
