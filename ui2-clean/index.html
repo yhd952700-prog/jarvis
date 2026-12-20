@@ -3211,24 +3211,26 @@ In order to be iterable, non-array objects must have a [Symbol.iterator]() metho
   }
   /* fe14 自定义头像：后端 POST/GET/DELETE /bots/{id}/avatar（Space
      可见门）；读取带鉴权转 blob objectURL，绝不直链假图。 */
-  function avatarQs(spaceId) {
+  /* space 查询单权威（truthy 才拼；spaceQs 为 undefined/null 才
+     省略、空串照拼，分化保留）：avatar/perm/vault 三份同体已并。 */
+  function spaceIdQs(spaceId) {
     return spaceId ? ("?space_id=" + enc(spaceId)) : "";
   }
   function uploadBotAvatar(id, file, spaceId) {
     var fd = new FormData(); fd.append("file", file);
     return request("/v1/workbench/bots/" + enc(needId(id, "员工 ID")) +
-      "/avatar" + avatarQs(spaceId),
+      "/avatar" + spaceIdQs(spaceId),
       { method: "POST", body: fd, formData: true, timeoutMs: 30000 })
       .then(function (data) { return mapBot(data && data.bot); });
   }
   function deleteBotAvatar(id, spaceId) {
     return request("/v1/workbench/bots/" + enc(needId(id, "员工 ID")) +
-      "/avatar" + avatarQs(spaceId), { method: "DELETE" })
+      "/avatar" + spaceIdQs(spaceId), { method: "DELETE" })
       .then(function (data) { return mapBot(data && data.bot); });
   }
   function botAvatarUrl(id, spaceId) {
     return blobUrl("/v1/workbench/bots/" + enc(needId(id, "员工 ID")) +
-      "/avatar" + avatarQs(spaceId));
+      "/avatar" + spaceIdQs(spaceId));
   }
   function setEmployeePaused(id, paused) {
     return request("/api/v2/agents/" + encodeURIComponent(id) + (paused ? "/pause" : "/resume"),
@@ -3354,25 +3356,22 @@ In order to be iterable, non-array objects must have a [Symbol.iterator]() metho
   /* ⑨ 权限审批:/api/v2 权限中心。保留边界(付款/购买/合同/支出/
      凭证)后端恒 Hughes,grant-all/auto_all 不取消;敏感第六类
      对外发送/发布后端无统一开关,前端规则恒 ask 并明示。 */
-  function permQs(spaceId) {
-    return spaceId ? ("?space_id=" + encodeURIComponent(spaceId)) : "";
-  }
   function getPermissionProfile(id, spaceId) {
     return request("/api/v2/agents/" + encodeURIComponent(id) +
-      "/permission-profile" + permQs(spaceId));
+      "/permission-profile" + spaceIdQs(spaceId));
   }
   function putPermissionProfile(id, body, spaceId) {
     return request("/api/v2/agents/" + encodeURIComponent(id) +
-      "/permission-profile" + permQs(spaceId), { method: "PUT", body: body });
+      "/permission-profile" + spaceIdQs(spaceId), { method: "PUT", body: body });
   }
   function grantAllPermissions(id, confirm, spaceId) {
     return request("/api/v2/agents/" + encodeURIComponent(id) +
-      "/permission-profile/grant-all" + permQs(spaceId),
+      "/permission-profile/grant-all" + spaceIdQs(spaceId),
       { method: "POST", body: { confirm: !!confirm } });
   }
   function revokeAllPermissions(id, spaceId) {
     return request("/api/v2/agents/" + encodeURIComponent(id) +
-      "/permission-profile/revoke-all" + permQs(spaceId),
+      "/permission-profile/revoke-all" + spaceIdQs(spaceId),
       { method: "POST", body: {} });
   }
   function listPermissionProfiles() {
@@ -3382,11 +3381,11 @@ In order to be iterable, non-array objects must have a [Symbol.iterator]() metho
   }
   function getApprovalPolicy(id, spaceId) {
     return request("/api/v2/agents/" + encodeURIComponent(id) +
-      "/approval-policy" + permQs(spaceId));
+      "/approval-policy" + spaceIdQs(spaceId));
   }
   function putApprovalPolicy(id, body, spaceId) {
     return request("/api/v2/agents/" + encodeURIComponent(id) +
-      "/approval-policy" + permQs(spaceId), { method: "PUT", body: body });
+      "/approval-policy" + spaceIdQs(spaceId), { method: "PUT", body: body });
   }
   function listApprovalRequests(status) {
     var q = status ? ("?status=" + encodeURIComponent(status)) : "";
@@ -3397,7 +3396,7 @@ In order to be iterable, non-array objects must have a [Symbol.iterator]() metho
   function decideApprovalRequest(requestId, ok, spaceId) {
     return request("/api/v2/approval-requests/" +
       encodeURIComponent(requestId) + (ok ? "/approve" : "/reject") +
-      permQs(spaceId), { method: "POST", body: { note: "" } });
+      spaceIdQs(spaceId), { method: "POST", body: { note: "" } });
   }
   function evaluatePermission(body) {
     return request("/api/v2/permissions/evaluate",
@@ -3713,7 +3712,6 @@ In order to be iterable, non-array objects must have a [Symbol.iterator]() metho
   function vaultStatus() { return request("/v1/vault/status"); }
   function vaultLock() { return request("/v1/vault/lock", { method: "POST", body: {} }); }
   function vaultUnlock() { return request("/v1/vault/unlock", { method: "POST", body: {} }); }
-  function vaultQs(spaceId) { return spaceId ? ("?space_id=" + encodeURIComponent(spaceId)) : ""; }
   function listVaultEntries(opts) {
     opts = opts || {};
     var q = [];
@@ -3737,14 +3735,14 @@ In order to be iterable, non-array objects must have a [Symbol.iterator]() metho
       headers: idemKey ? { "Idempotency-Key": idemKey } : undefined });
   }
   function getVaultEntry(id, spaceId) {
-    return request("/v1/vault/entries/" + encodeURIComponent(id) + vaultQs(spaceId));
+    return request("/v1/vault/entries/" + encodeURIComponent(id) + spaceIdQs(spaceId));
   }
   function updateVaultEntry(id, body, spaceId) {
-    return request("/v1/vault/entries/" + encodeURIComponent(id) + vaultQs(spaceId),
+    return request("/v1/vault/entries/" + encodeURIComponent(id) + spaceIdQs(spaceId),
       { method: "PATCH", body: body });
   }
   function deleteVaultEntry(id, spaceId) {
-    return request("/v1/vault/entries/" + encodeURIComponent(id) + vaultQs(spaceId),
+    return request("/v1/vault/entries/" + encodeURIComponent(id) + spaceIdQs(spaceId),
       { method: "DELETE" });
   }
   function requestVaultUse(id, agentId, purpose) {
@@ -4198,16 +4196,6 @@ In order to be iterable, non-array objects must have a [Symbol.iterator]() metho
     var s = String(v == null ? "" : v).trim();
     if (!s) throw err("validation_error", label + "不能为空");
     return s;
-  }
-  function mapOwnershipB2(o) {
-    if (!o || typeof o !== "object") return { scope: "global_legacy",
-      spaceId: "", companyId: "", agentId: "", isolated: false };
-    var spaceId = o.space_id ? String(o.space_id) : (o.spaceId ? String(o.spaceId) : "");
-    return { scope: o.scope === "mixed" ? "mixed" : (spaceId ? "space" : "global_legacy"),
-      spaceId: spaceId,
-      companyId: o.company_id ? String(o.company_id) : (o.companyId ? String(o.companyId) : ""),
-      agentId: o.agent_id ? String(o.agent_id) : "",
-      isolated: !!spaceId && o.isolated !== false };
   }
   /* 归属/space 查询单权威：putOwnership/spaceQs（B2 重复实现已删）。 */
   function requestBlob(path, opts) {
