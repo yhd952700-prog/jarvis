@@ -10056,9 +10056,12 @@ function opsGoldenView(){
   if(!d)return{state:"loading",tag:"读取中",
    text:opsSt.loaded?"后端未返回黄金回归":"正在读取…"};
   function fmt(v){return v==null?"暂无":(Math.round(Number(v)*1000)/10)+"%"}
+  var when=d.last_run_at?new Date(Number(d.last_run_at)*1000):null;
   var text="黄金考题 "+Number(d.cases||0)+" 道 · 基线分 "+fmt(d.baseline_score)
+   +(d.baseline_model?("（"+d.baseline_model+"）"):"")
    +" · 最近分 "+fmt(d.last_score)
-   +(d.last_run_at?(" · 上次运行 "+String(d.last_run_at).slice(0,10)):" · 尚未运行")
+   +(d.last_model?(" · 答题模型 "+d.last_model):"")
+   +((when&&!isNaN(when))?(" · 上次运行 "+when.toISOString().slice(0,10)):" · 尚未运行")
    +" · 只读计数不摊考题名单，分数回落即阻断换模型/技能/升级";
   if(d.blocked)return{state:"warning",tag:"已阻断",text:text};
   if(d.last_score==null)return{state:"warning",tag:"尚未运行",text:text};
