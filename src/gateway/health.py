@@ -883,13 +883,21 @@ def _readiness_payload_sync(
             "user_message": f"无法读取启动期 ACL 自检结果：{e}",
         }
 
-    # Check Rate Limiter
+    # Check Rate Limiter (limits 计数权威) + Circuit Breakers (pybreaker)
     try:
-        get_rate_limiter()
-        checks["rate_limiter"] = {"status": "healthy"}
+        checks["rate_limiter"] = {
+            "status": "healthy", **get_rate_limiter().snapshot()}
     except Exception as e:
         errors.append(f"Rate Limiter: {str(e)}")
         checks["rate_limiter"] = {"status": "unhealthy", "error": str(e)}
+    try:
+        from ..common.circuit_breaking import breaker_snapshot
+
+        snap = breaker_snapshot()
+        checks["circuit_breakers"] = {
+            "status": "degraded" if snap["open"] else "healthy", **snap}
+    except Exception as e:  # noqa: BLE001 健康面不因快照失败中断
+        checks["circuit_breakers"] = {"status": "unhealthy", "error": str(e)}
 
     # FULLMARKS Phase 2 磁盘压力优雅降级：只读监视器的内存态，不在这里
     # 再做写探针（探针线程已在后台定期跑；就绪检查本身写盘等于在压力
@@ -1888,9 +1896,7 @@ def _metrics_payload_sync(trace_id: str, loop_watchdog: Any = None) -> Dict[str,
                 "expired_count": int(by_status.get("expired", 0)),
             },
             "account_tree": _account_tree_metrics(),
-            "rate_limiter": {
-                "active_buckets": len(limiter._buckets) if hasattr(limiter, "_buckets") else 0,
-            },
+            "rate_limiter": limiter.snapshot(),
         },
     }
     # 身份校验降级的可观测口径（④）：两个进程内计数，重启归零。

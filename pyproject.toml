@@ -35,6 +35,19 @@ dependencies = [
     # libs/jarvis-core 声明、src 零 import。锁文件再生归第四批分片 A/
     # 合并时，本片不碰锁文件。backoff 仍只是传递依赖，不作第二重试权威。
     "tenacity>=9.0.0",
+    # pybreaker：熔断判定唯一权威（2026-12-19 trigger 分片A 真装入
+    # 删 src/resilience/circuit_breaker 手写状态机 + model_gateway
+    # router/load_balancer 两面，单出口 src/common/circuit_breaking.py；
+    # BSD-3-Clause，锁 1.4.1）。ProviderHealthRegistry 指数冷却语义
+    # 不同登记剩余。backoff 仍不作第二重试权威，熔断不与重试混同。
+    "pybreaker>=1.4.0,<2.0.0",
+    # limits：限流计数判定唯一权威（2026-12-19 trigger 分片A 真装入
+    # 删 gateway/security/resilience 三面手写计数，单出口
+    # src/common/rate_counting.py；MIT，锁 5.8.0，传递 deprecated
+    # MIT/packaging/typing-extensions）。token bucket 映射 moving
+    # window（burst/长期速率不变、恢复粒度迁移登记）；http_limits
+    # 请求体大小非计数语义不经此出口。
+    "limits>=5.0.0,<6.0.0",
     # cachetools：内存层 LRU 排序/淘汰唯一权威（2026-12-19 全球扩展第五批
     # 分片 B 真替换 src/performance/cache.py 手写 dict+order list；MIT，
     # 随包锁 requirements.txt cachetools==8.0.0、SBOM/清单在册，此前仅

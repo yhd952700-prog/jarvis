@@ -1,5 +1,5 @@
 {
-  "count": 178,
+  "count": 182,
   "items": [
     {
       "license": "Apache-2.0",
@@ -84,6 +84,13 @@
       "registered": true,
       "risk": "low",
       "version": "1.9.5"
+    },
+    {
+      "license": "UNREGISTERED",
+      "name": "av",
+      "registered": false,
+      "risk": "unknown",
+      "version": "14.4.0"
     },
     {
       "license": "MIT License",
@@ -203,6 +210,13 @@
       "registered": true,
       "risk": "low",
       "version": "5.4.2"
+    },
+    {
+      "license": "MIT",
+      "name": "deprecated",
+      "registered": true,
+      "risk": "low",
+      "version": "3.0.1"
     },
     {
       "license": "Apache Software License",
@@ -483,6 +497,13 @@
       "registered": true,
       "risk": "low",
       "version": "25.7.0"
+    },
+    {
+      "license": "MIT",
+      "name": "limits",
+      "registered": true,
+      "risk": "low",
+      "version": "5.8.0"
     },
     {
       "license": "BSD-3-Clause",
@@ -770,6 +791,13 @@
       "registered": true,
       "risk": "low",
       "version": "0.4.2"
+    },
+    {
+      "license": "BSD-3-Clause",
+      "name": "pybreaker",
+      "registered": true,
+      "risk": "low",
+      "version": "1.4.1"
     },
     {
       "license": "Apache-2.0",
@@ -1252,6 +1280,7 @@
   "sbom": "docs/compliance/sbom-cyclonedx.json",
   "source": "requirements.txt (uv pip compile lock)",
   "unregistered": [
+    "av",
     "httpx2-jsfetch",
     "jeepney",
     "pyobjc-core",

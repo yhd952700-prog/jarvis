@@ -1068,6 +1068,37 @@ components:
       THIRD-PARTY-NOTICES 构建期由 packaging/third_party_notices.py
       扫描 payload dist-info 生成（tenacity 已随包，自动列示）。
       backoff 仅传递依赖，不作第二重试权威。
+  - name: pybreaker
+    import_name: pybreaker
+    license: "BSD-3-Clause"
+    category: util
+    used: "yes"
+    risk: low
+    action: >-
+      熔断判定唯一权威（2026-12-19 trigger 分片A）：单出口
+      src/common/circuit_breaking.py，删 resilience 手写状态机 +
+      model_gateway router/load_balancer 两面。锁 1.4.1
+      （requirements/uv.lock/SBOM 同步），dist-info LICENSE
+      BSD-3-Clause 实测。ProviderHealthRegistry 指数冷却登记剩余。
+  - name: limits
+    import_name: limits
+    license: "MIT"
+    category: util
+    used: "yes"
+    risk: low
+    action: >-
+      限流计数判定唯一权威（2026-12-19 trigger 分片A）：单出口
+      src/common/rate_counting.py，删 gateway/security/resilience
+      三面手写计数。锁 5.8.0（requirements/uv.lock/SBOM 同步），
+      dist-info License-Expression MIT 实测；centisecond 粒度经
+      limits Granularity 扩展点登记。
+  - name: deprecated
+    import_name: deprecated
+    license: "MIT"
+    category: util
+    used: "no"
+    risk: low
+    action: "limits 5.8.0 传递依赖（锁 3.0.1，MIT 实测）；src/ 无直接 import。"
   - name: truststore
     import_name: truststore
     license: "MIT"
