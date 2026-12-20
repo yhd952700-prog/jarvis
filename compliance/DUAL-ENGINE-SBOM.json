@@ -271,6 +271,21 @@
       "sbom_component_name": "openmausbot/dual-engine-skill-package-plan",
       "type": "upstream_core_port",
       "version": "a6a2b8b4fdf373ea6032f90d59f5c62b00feaa11"
+    },
+    {
+      "delete_old": "src/workflow/definition.py Python judgement deleted (node/edge/condition/trigger normalisation, branch constraints, Kahn DAG cycle check, parallel-branch approval refusal); module is now adapter over src/dual_engine/workflow_definition.py (shape constants, graph query helpers, runtime condition evaluation over live variables, builtin template), sidecar unavailable fails closed DefinitionError 503 workflow_definition_unavailable, never a fabricated definition",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-workflow-definition",
+      "notice_note": "Directory-level licence: repository root LICENSE MIT covers packages/shared/src/validators/*; no enterprise/ee/AGPL/BSL/SSPL paths; no upstream root NOTICE at the pinned commit. Validator form only; JARVIS node types, limits and error codes/messages preserved verbatim.",
+      "paths": [
+        "packages/shared/src/validators/"
+      ],
+      "ported_into": "sidecar/src/workflow-definition.ts (IPC workflow.definition; Python adapter src/dual_engine/workflow_definition.py + src/workflow/definition.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-workflow-definition",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
     }
   ],
   "date": "2026-12-19",

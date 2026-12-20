@@ -1643,7 +1643,7 @@ International License and credited to NVIDIA where Settings lists it.
 ## Paperclip
 移植包：`src/integrations/paperclip/`
 
-#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `ea6e36997204a6397c63161694344294`, 5597 bytes, verbatim)
+#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `a60067c87c5f51bf3b00589a352024f4`, 6417 bytes, verbatim)
 
 ````markdown
 # Third-party notices — Paperclip ports
@@ -1751,9 +1751,24 @@ SOFTWARE.
   Python budget_policy.py judgement deleted (shapes/adapter only,
   fail-closed no fallback). License/NOTICE unchanged; no new
   dependencies.
+
+## Dual-engine eleventh batch A: workflow definition core (2026-12-19)
+- sidecar/src/workflow-definition.ts: validator form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; root LICENSE
+  MIT, no enterprise/ee paths, no upstream root NOTICE). IPC
+  workflow.definition with Space envelope guard (unbound
+  principal-scoped callers travel under global_legacy, payload /
+  definition / variables cross-space claim refused); JARVIS node
+  types, limits and error codes preserved.
+- src/workflow/definition.py: Python judgement deleted, now
+  adapter over src/dual_engine/workflow_definition.py; graph query
+  helpers, runtime condition evaluation and template shape stay;
+  core unavailable fails closed 503, never a fabricated definition.
+- LICENSE.txt unchanged verbatim copy.
 ````
 
-#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `7a5ccb143a9bbe4139d6ab7da57deb84`, 4437 bytes, verbatim)
+#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `fa207721a6facc07efb2e65b2edc8b4c`, 5999 bytes, verbatim)
 
 ````json
 {
@@ -1804,6 +1819,29 @@ SOFTWARE.
         "src/model_hub/service.py"
       ],
       "wiring_status": "wired default on: Model Hub account handling, advisory handle + insert guard (fail-open)"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed 503)",
+      "jarvis_path": "src/dual_engine/workflow_definition.py",
+      "jarvis_paths": [
+        "src/dual_engine/workflow_definition.py",
+        "sidecar/src/workflow-definition.ts",
+        "src/workflow/definition.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine eleventh batch (2026-12-19): workflow definition normalisation/graph validation judgement true-ported to TypeScript sole authority sidecar/src/workflow-definition.ts (IPC workflow.definition, Space envelope guard, fail-closed 503 no fallback); Python src/workflow/definition.py judgement deleted, adapter only over src/dual_engine/workflow_definition.py. Validator form after packages/shared/src/validators/*; JARVIS node types/limits/error codes preserved. Runtime condition evaluation over live variables stays Python (context never crosses IPC).",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/workflow-definition.ts) + Python adapter; validator form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators/"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/workflow/definition.py"
+      ],
+      "wiring_status": "wired default on: workflow definition create/update/duplicate/import judgement"
     }
   ],
   "note": "Per-module SBOM registration (source of truth for the ported-upstream components). Merged into the root CycloneDX SBOM docs/compliance/sbom-cyclonedx.json by scripts/generate_sbom.py (ported-components step reads this file); do not hand-edit the generated root inventory.",

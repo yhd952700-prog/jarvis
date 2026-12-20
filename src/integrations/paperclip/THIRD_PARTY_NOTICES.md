@@ -103,3 +103,18 @@ SOFTWARE.
   Python budget_policy.py judgement deleted (shapes/adapter only,
   fail-closed no fallback). License/NOTICE unchanged; no new
   dependencies.
+
+## Dual-engine eleventh batch A: workflow definition core (2026-12-19)
+- sidecar/src/workflow-definition.ts: validator form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; root LICENSE
+  MIT, no enterprise/ee paths, no upstream root NOTICE). IPC
+  workflow.definition with Space envelope guard (unbound
+  principal-scoped callers travel under global_legacy, payload /
+  definition / variables cross-space claim refused); JARVIS node
+  types, limits and error codes preserved.
+- src/workflow/definition.py: Python judgement deleted, now
+  adapter over src/dual_engine/workflow_definition.py; graph query
+  helpers, runtime condition evaluation and template shape stay;
+  core unavailable fails closed 503, never a fabricated definition.
+- LICENSE.txt unchanged verbatim copy.

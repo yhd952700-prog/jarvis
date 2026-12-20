@@ -1,7 +1,10 @@
 """工作流定义：节点 / 连线 / 触发器的数据结构、校验与内置模板。
 
 本模块**只做数据**，不执行任何东西：把"人画的流程"变成一份可校验、可持久化、
-可导入导出的 JSON。真正落到执行层的动作由 :mod:`src.workflow.engine` 的
+可导入导出的 JSON。定义规范化/图校验判定唯一权威是双引擎 TS 核心
+``sidecar/src/workflow-definition.ts``（Paperclip validators 形态，MIT）；
+本模块只做适配（形状常量/图查询/运行时条件判定/模板形状），判定删旧，
+核心不可用 fail-closed 503，绝不回落本地判定、不伪造定义。真正落到执行层的动作由 :mod:`src.workflow.engine` 的
 ``ExecutionBridge`` 完成 —— 它复用现有 ``AIStateManager.create_and_execute_goal``
 与 ``assign_task``，不另造 Agent 执行引擎。
 
@@ -23,9 +26,7 @@
 
 from __future__ import annotations
 
-import copy
-import re
-from typing import Any, Dict, Iterable, List, Optional
+from typing import Any, Dict, List, Optional
 
 SCHEMA_VERSION = 1
 
@@ -88,203 +89,8 @@ class DefinitionError(Exception):
         return {"code": self.code, "message": self.message}
 
 
-# ── 小工具 ───────────────────────────────────────────────────
 
-
-def _text(value: Any, *, limit: int = 500) -> str:
-    if value is None:
-        return ""
-    text = str(value).strip()
-    return text[:limit]
-
-
-def _positive_int(value: Any, default: int, *, maximum: int) -> int:
-    try:
-        number = int(value)
-    except (TypeError, ValueError):
-        return default
-    if number <= 0:
-        return default
-    return min(number, maximum)
-
-
-def _non_negative_int(value: Any, default: int, *, maximum: int) -> int:
-    try:
-        number = int(value)
-    except (TypeError, ValueError):
-        return default
-    if number < 0:
-        return default
-    return min(number, maximum)
-
-
-def _str_list(value: Any, *, limit: int = 50) -> List[str]:
-    if isinstance(value, str):
-        raw: Iterable[Any] = value.split(",")
-    elif isinstance(value, (list, tuple)):
-        raw = value
-    else:
-        return []
-    items: List[str] = []
-    for item in raw:
-        text = _text(item, limit=128)
-        if text and text not in items:
-            items.append(text)
-    return items[:limit]
-
-
-_TIME_PATTERN = re.compile(r"^([01]?\d|2[0-3]):([0-5]\d)$")
-
-
-# ── 节点默认配置 ─────────────────────────────────────────────
-
-
-def _default_config(node_type: str) -> Dict[str, Any]:
-    if node_type in ("task", "agent"):
-        return {
-            "instruction": "",
-            "employee_name": "",
-            "scope": "L1",
-            "project_id": "",
-            "wait": node_type == "agent",
-            "timeout_seconds": DEFAULT_EXECUTION_TIMEOUT,
-            "retry": {"max_attempts": 1, "backoff_seconds": 0},
-        }
-    if node_type in APPROVAL_NODE_TYPES:
-        return {
-            "title": "",
-            "operation": "",
-            "reason": "",
-            "approvers": [],
-            "timeout_seconds": DEFAULT_APPROVAL_TIMEOUT,
-        }
-    if node_type == "notify":
-        return {"message": "", "level": "info", "channel": "event"}
-    if node_type == "archive":
-        return {"note": ""}
-    if node_type == "join":
-        return {"mode": "all"}
-    if node_type == "parallel":
-        return {}
-    return {}
-
-
-def _normalise_retry(raw: Any) -> Dict[str, Any]:
-    if not isinstance(raw, dict):
-        return {"max_attempts": 1, "backoff_seconds": 0}
-    return {
-        "max_attempts": _non_negative_int(raw.get("max_attempts"), 1, maximum=5),
-        "backoff_seconds": _non_negative_int(raw.get("backoff_seconds"), 0, maximum=120),
-    }
-
-
-def _normalise_config(node_type: str, raw: Any) -> Dict[str, Any]:
-    config = dict(_default_config(node_type))
-    if not isinstance(raw, dict):
-        return config
-    if node_type in ("task", "agent"):
-        config["instruction"] = _text(raw.get("instruction"), limit=4000)
-        config["employee_name"] = _text(raw.get("employee_name"), limit=128)
-        config["scope"] = _text(raw.get("scope"), limit=8) or "L1"
-        config["project_id"] = _text(raw.get("project_id"), limit=128)
-        config["wait"] = bool(raw.get("wait", node_type == "agent"))
-        config["timeout_seconds"] = _positive_int(
-            raw.get("timeout_seconds"),
-            DEFAULT_EXECUTION_TIMEOUT,
-            maximum=MAX_TIMEOUT_SECONDS,
-        )
-        config["retry"] = _normalise_retry(raw.get("retry"))
-    elif node_type in APPROVAL_NODE_TYPES:
-        config["title"] = _text(raw.get("title"), limit=200)
-        config["operation"] = _text(raw.get("operation"), limit=200)
-        config["reason"] = _text(raw.get("reason"), limit=1000)
-        config["approvers"] = _str_list(raw.get("approvers"))
-        config["timeout_seconds"] = _positive_int(
-            raw.get("timeout_seconds"),
-            DEFAULT_APPROVAL_TIMEOUT,
-            maximum=MAX_TIMEOUT_SECONDS,
-        )
-    elif node_type == "notify":
-        config["message"] = _text(raw.get("message"), limit=2000)
-        config["level"] = _text(raw.get("level"), limit=16) or "info"
-        config["channel"] = _text(raw.get("channel"), limit=32) or "event"
-    elif node_type == "archive":
-        config["note"] = _text(raw.get("note"), limit=500)
-    elif node_type == "join":
-        config["mode"] = "any" if str(raw.get("mode") or "").strip() == "any" else "all"
-    return config
-
-
-def _normalise_position(raw: Any, index: int) -> Dict[str, int]:
-    if isinstance(raw, dict):
-        try:
-            return {"x": int(raw.get("x", 0)), "y": int(raw.get("y", 0))}
-        except (TypeError, ValueError):
-            pass
-    # 没画布坐标时按列排开，编辑器打开即可读。
-    return {"x": 80 + (index % 4) * 220, "y": 60 + (index // 4) * 140}
-
-
-def _normalise_condition(raw: Any) -> Optional[Dict[str, Any]]:
-    if raw is None:
-        return None
-    if not isinstance(raw, dict):
-        raise DefinitionError("invalid_condition", "连线条件必须是对象或 null")
-    field = _text(raw.get("field"), limit=200)
-    op = _text(raw.get("op"), limit=20) or "eq"
-    if not field:
-        raise DefinitionError("invalid_condition", "连线条件缺少 field")
-    if op not in CONDITION_OPS:
-        raise DefinitionError(
-            "invalid_condition",
-            f"不支持的连线条件操作符：{op}；可选 {', '.join(CONDITION_OPS)}",
-        )
-    return {"field": field, "op": op, "value": raw.get("value")}
-
-
-# ── 触发器 ───────────────────────────────────────────────────
-
-
-def _normalise_trigger(raw: Any, index: int) -> Dict[str, Any]:
-    if not isinstance(raw, dict):
-        raise DefinitionError("invalid_trigger", f"第 {index + 1} 个触发器不是对象")
-    kind = _text(raw.get("type"), limit=16) or "manual"
-    if kind not in TRIGGER_TYPES:
-        raise DefinitionError(
-            "invalid_trigger",
-            f"不支持的触发器类型：{kind}；可选 {', '.join(TRIGGER_TYPES)}",
-        )
-    trigger: Dict[str, Any] = {"type": kind}
-    if kind == "interval":
-        seconds = _positive_int(raw.get("every_seconds"), 0, maximum=MAX_TIMEOUT_SECONDS)
-        if seconds <= 0:
-            raise DefinitionError(
-                "invalid_trigger", "定时触发（interval）必须给出 every_seconds（>0）"
-            )
-        trigger["every_seconds"] = seconds
-    elif kind == "daily":
-        at = _text(raw.get("at"), limit=5)
-        if not _TIME_PATTERN.match(at):
-            raise DefinitionError(
-                "invalid_trigger", "每日触发（daily）必须给出 24 小时制 at，例如 09:00"
-            )
-        trigger["at"] = at
-    elif kind == "event":
-        event = _text(raw.get("event"), limit=128)
-        if not event:
-            raise DefinitionError("invalid_trigger", "事件触发（event）必须给出事件名")
-        trigger["event"] = event
-        filters = raw.get("filters")
-        if isinstance(filters, dict):
-            trigger["filters"] = {
-                _text(key, limit=64): _text(value, limit=128)
-                for key, value in filters.items()
-                if _text(key, limit=64)
-            }
-    return trigger
-
-
-# ── 主校验 ───────────────────────────────────────────────────
+# ── 定义规范化（TS 唯一权威适配）──────────────────────────────
 
 
 def normalise_definition(
@@ -292,212 +98,50 @@ def normalise_definition(
     *,
     owner_account_id: str = "",
     created_by: str = "",
+    space_id: Any = None,
+    client: Any = None,
 ) -> Dict[str, Any]:
-    """校验并返回一份**新**的定义字典（深拷贝，不修改入参）。
+    """校验并返回一份**新**的定义字典（判定在 TS 核心）。
 
-    失败抛 :class:`DefinitionError`，消息里指出具体是哪个节点/连线。
+    失败抛 :class:`DefinitionError`（核心拒绝保留原 code/message；
+    核心不可用 503 ``workflow_definition_unavailable``，不伪造定义）。
+    调用点无真实 Space 时走 global_legacy 桶（不授予任何权限）；
+    payload/definition/variables 跨 Space 认领由 TS 核心拒绝。
     """
-    if not isinstance(raw, dict):
-        raise DefinitionError("invalid_definition", "流程定义必须是 JSON 对象")
+    from src.dual_engine.computer import ComputerContractError
+    from src.dual_engine.workflow_definition import (
+        WorkflowDefinitionRefusalError,
+        default_client,
+        envelope_space_id,
+    )
 
-    name = _text(raw.get("name"), limit=128)
-    if not name:
-        raise DefinitionError("invalid_definition", "流程名称不能为空")
-
-    nodes_raw = raw.get("nodes")
-    if not isinstance(nodes_raw, list) or not nodes_raw:
-        raise DefinitionError("invalid_definition", "流程至少需要一个节点")
-    if len(nodes_raw) > MAX_NODES:
-        raise DefinitionError(
-            "invalid_definition", f"节点数量超过上限（{MAX_NODES}）"
-        )
-
-    nodes: List[Dict[str, Any]] = []
-    seen_ids: set[str] = set()
-    for index, item in enumerate(nodes_raw):
-        if not isinstance(item, dict):
-            raise DefinitionError("invalid_node", f"第 {index + 1} 个节点不是对象")
-        node_id = _text(item.get("id"), limit=64)
-        if not node_id:
-            raise DefinitionError("invalid_node", f"第 {index + 1} 个节点缺少 id")
-        if node_id in seen_ids:
-            raise DefinitionError("duplicate_node_id", f"节点 id 重复：{node_id}")
-        seen_ids.add(node_id)
-        node_type = _text(item.get("type"), limit=16)
-        if node_type not in NODE_TYPES:
-            raise DefinitionError(
-                "invalid_node",
-                f"节点 {node_id} 的类型 {node_type or '(空)'} 不支持；"
-                f"可选 {', '.join(NODE_TYPES)}",
-            )
-        node_name = _text(item.get("name"), limit=128) or NODE_TYPE_LABELS[node_type]
-        nodes.append(
+    core = client if client is not None else default_client()
+    try:
+        outcome = core.call(
+            "normalise_definition",
+            envelope_space_id(space_id),
             {
-                "id": node_id,
-                "type": node_type,
-                "name": node_name,
-                "config": _normalise_config(node_type, item.get("config")),
-                "position": _normalise_position(item.get("position"), index),
-            }
+                "definition": raw,
+                "owner_account_id": owner_account_id,
+                "created_by": created_by,
+            },
         )
-
-    by_id = {node["id"]: node for node in nodes}
-    start_nodes = [node for node in nodes if node["type"] == "start"]
-    end_nodes = [node for node in nodes if node["type"] == "end"]
-    if len(start_nodes) != 1:
+    except WorkflowDefinitionRefusalError as exc:
+        raise DefinitionError(exc.reason, str(exc)) from exc
+    except ComputerContractError as exc:
         raise DefinitionError(
-            "invalid_definition", f"必须且只能有一个 start 节点，当前 {len(start_nodes)} 个"
+            "workflow_definition_unavailable",
+            f"流程定义校验核心不可用：{exc}",
+            status_code=503,
+        ) from exc
+    definition = outcome.get("definition") if isinstance(outcome, dict) else None
+    if not isinstance(definition, dict):
+        raise DefinitionError(
+            "workflow_definition_unavailable",
+            "流程定义校验核心返回了无效结果",
+            status_code=503,
         )
-    if not end_nodes:
-        raise DefinitionError("invalid_definition", "流程至少需要一个 end 节点")
-
-    edges_raw = raw.get("edges")
-    if edges_raw is None:
-        edges_raw = []
-    if not isinstance(edges_raw, list):
-        raise DefinitionError("invalid_definition", "edges 必须是数组")
-    if len(edges_raw) > MAX_EDGES:
-        raise DefinitionError("invalid_definition", f"连线数量超过上限（{MAX_EDGES}）")
-
-    edges: List[Dict[str, Any]] = []
-    seen_edges: set[tuple[str, str, str]] = set()
-    for index, item in enumerate(edges_raw):
-        if not isinstance(item, dict):
-            raise DefinitionError("invalid_edge", f"第 {index + 1} 条连线不是对象")
-        source = _text(item.get("from"), limit=64)
-        target = _text(item.get("to"), limit=64)
-        if source not in by_id:
-            raise DefinitionError("invalid_edge", f"连线起点不存在：{source}")
-        if target not in by_id:
-            raise DefinitionError("invalid_edge", f"连线终点不存在：{target}")
-        if source == target:
-            raise DefinitionError("invalid_edge", f"不允许自环：{source}")
-        condition = _normalise_condition(item.get("condition"))
-        signature = (source, target, repr(condition))
-        if signature in seen_edges:
-            raise DefinitionError("duplicate_edge", f"重复连线：{source} → {target}")
-        seen_edges.add(signature)
-        edges.append(
-            {
-                "id": _text(item.get("id"), limit=64) or f"e{index + 1}",
-                "from": source,
-                "to": target,
-                "condition": condition,
-            }
-        )
-
-    _validate_graph(nodes, edges, by_id)
-
-    triggers_raw = raw.get("triggers")
-    if triggers_raw is None:
-        triggers_raw = [{"type": "manual"}]
-    if not isinstance(triggers_raw, list):
-        raise DefinitionError("invalid_definition", "triggers 必须是数组")
-    triggers = [_normalise_trigger(item, index) for index, item in enumerate(triggers_raw)]
-    if not triggers:
-        triggers = [{"type": "manual"}]
-
-    variables = raw.get("variables")
-    if not isinstance(variables, dict):
-        variables = {}
-
-    return {
-        "schema_version": SCHEMA_VERSION,
-        "name": name,
-        "description": _text(raw.get("description"), limit=2000),
-        "enabled": bool(raw.get("enabled", True)),
-        "variables": copy.deepcopy(variables),
-        "nodes": nodes,
-        "edges": edges,
-        "triggers": triggers,
-        "owner_account_id": _text(owner_account_id, limit=128),
-        "created_by": _text(created_by, limit=128),
-    }
-
-
-def _validate_graph(
-    nodes: List[Dict[str, Any]],
-    edges: List[Dict[str, Any]],
-    by_id: Dict[str, Dict[str, Any]],
-) -> None:
-    incoming: Dict[str, List[Dict[str, Any]]] = {node["id"]: [] for node in nodes}
-    outgoing: Dict[str, List[Dict[str, Any]]] = {node["id"]: [] for node in nodes}
-    for edge in edges:
-        outgoing[edge["from"]].append(edge)
-        incoming[edge["to"]].append(edge)
-
-    for node in nodes:
-        node_id = node["id"]
-        if node["type"] == "start" and incoming[node_id]:
-            raise DefinitionError("invalid_edge", f"start 节点不允许有入边：{node_id}")
-        if node["type"] == "end" and outgoing[node_id]:
-            raise DefinitionError("invalid_edge", f"end 节点不允许有出边：{node_id}")
-        if node["type"] not in ("start", "end") and not incoming[node_id]:
-            raise DefinitionError(
-                "invalid_graph", f"节点 {node_id} 没有上游连线，永远不会被执行"
-            )
-        if node["type"] != "end" and not outgoing[node_id]:
-            raise DefinitionError(
-                "invalid_graph", f"节点 {node_id} 没有下游连线，流程会断在这里"
-            )
-
-    # 分支约束：普通节点最多一条无条件出边；多条出边必须显式声明 parallel 或全部带条件。
-    for node in nodes:
-        outs = outgoing[node["id"]]
-        if len(outs) <= 1:
-            continue
-        if node["type"] == "parallel":
-            continue
-        if node["type"] == "join":
-            raise DefinitionError(
-                "invalid_graph", f"汇聚节点 {node['id']} 只能有一条出边"
-            )
-        unconditional = [edge for edge in outs if edge["condition"] is None]
-        if len(unconditional) > 1:
-            raise DefinitionError(
-                "invalid_graph",
-                f"节点 {node['id']} 有多条无条件出边；请改用 parallel 节点或给连线加条件",
-            )
-        if not unconditional and len(outs) > 1:
-            # 全部是条件分支：可以，后续按条件走第一条命中的。
-            continue
-
-    # DAG 校验（Kahn）：环路会让流程无法确定何时结束，直接拒绝。
-    indegree = {node_id: len(incoming[node_id]) for node_id in incoming}
-    queue = [node_id for node_id, degree in indegree.items() if degree == 0]
-    visited = 0
-    adjacency = {node_id: [edge["to"] for edge in outgoing[node_id]] for node_id in outgoing}
-    while queue:
-        current = queue.pop()
-        visited += 1
-        for target in adjacency[current]:
-            indegree[target] -= 1
-            if indegree[target] == 0:
-                queue.append(target)
-    if visited != len(nodes):
-        raise DefinitionError("invalid_graph", "流程存在环路；当前版本只支持有向无环图")
-
-    # 并行分支内的人工审批没法在恢复时重建分支栅栏：在定义期就拒绝，
-    # 而不是跑到一半才失败。
-    for node in nodes:
-        if node["type"] != "parallel":
-            continue
-        pending = [edge["to"] for edge in outgoing[node["id"]]]
-        seen: set[str] = set()
-        while pending:
-            current = pending.pop()
-            if current in seen:
-                continue
-            seen.add(current)
-            target = by_id[current]
-            if target["type"] == "join":
-                continue
-            if target["type"] in APPROVAL_NODE_TYPES:
-                raise DefinitionError(
-                    "invalid_graph",
-                    f"并行分支内的节点 {current} 是人工审批；请把审批节点移到并行之外",
-                )
-            pending.extend(edge["to"] for edge in outgoing[current])
+    return definition
 
 
 # ── 图查询辅助 ───────────────────────────────────────────────

@@ -241,6 +241,7 @@ METHOD_SCHEMAS: dict[str, dict[str, Any]] = {
     "message.pages": _op_method(1),
     "skill.draft": _op_method(1),
     "skill.package": _op_method(1),
+    "workflow.definition": _op_method(1),
     "computer.lifecycle": _op_method(0),
     "approval.face": _op_method(0),
     "system.idle_sweep": {
