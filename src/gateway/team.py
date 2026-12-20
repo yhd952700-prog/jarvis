@@ -228,11 +228,17 @@ def _market_members(context) -> list:
     """调用者可见员工 + 信誉/负载投影（市场成员面唯一组装处）。"""
     from ..common.rate_judgement import judge_rate
     from ..workbench.store import JARVIS_ID, get_workbench_store
+    from .space_guard import agent_space_member_ok
     from .task_ledger import get_task_ledger
 
     principals = list(context.subtree) if context.subtree else [context.principal]
+    # Space 成员门（backend-five20）：owner 子树命中不绕门——祖先非
+    # 成员/被移出 owner 不见 space-bound 员工名与信誉/负载计数，
+    # auto-assign 选人池同此单点过滤（claim 门不变）。
     bots = [b for b in get_workbench_store().list_bots(principals)
-            if not b.get("hidden") and str(b.get("id")) != JARVIS_ID]
+            if not b.get("hidden") and str(b.get("id")) != JARVIS_ID
+            and agent_space_member_ok(context.principal, b.get("id"),
+                                      is_root=context.is_root)]
     ledger = get_task_ledger()
     projection = ledger.reputation_projection(
         assignee_ids=[str(b["id"]) for b in bots])

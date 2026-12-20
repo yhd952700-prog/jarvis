@@ -25,9 +25,10 @@ X 实时（``x_search_recent``）**未提供**：须走 X 官方 API（pay-per-u
 from __future__ import annotations
 
 import re
-from dataclasses import asdict, dataclass, field
+from dataclasses import dataclass, field
 from typing import Any, Callable, Dict, List, Optional, Sequence
 from src._time import utc_now_iso_aware_seconds as _now_iso
+from src.common.as_dict import AsDictMixin
 
 MAX_SUB_QUESTIONS = 4
 MAX_ROUNDS = 3
@@ -161,7 +162,7 @@ def _default_read(url: str) -> Dict[str, Any]:
 
 
 @dataclass
-class DeepResearchReport:
+class DeepResearchReport(AsDictMixin):
     """一轮 DeepSearch 的结构化结果：结论必有来源，无来源必进未确认项。"""
 
     question: str
@@ -175,9 +176,6 @@ class DeepResearchReport:
     fetched_at: str = ""
     ok: bool = False
     error: str = ""
-
-    def as_dict(self) -> Dict[str, Any]:
-        return asdict(self)
 
 
 def run(

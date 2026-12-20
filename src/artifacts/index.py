@@ -61,7 +61,9 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from src._time import utc_now
 from src.ai.workspace import WorkspaceViolation, resolve_in_workspace, workspace_root
+from src.common.close_context import CloseContextMixin
 from src.common.data_paths import workspace_store_path
+from src.common.sqlite_store import SqliteCloseMixin
 from src.common.sqlite_no_mmap import apply_no_mmap
 
 __all__ = [
@@ -251,7 +253,7 @@ def _row_to_record(row: sqlite3.Row) -> ArtifactRecord:
     )
 
 
-class ArtifactIndex:
+class ArtifactIndex(SqliteCloseMixin, CloseContextMixin):
     """SQLite 支撑的产物写入观测索引。线程安全（单连接 + RLock）。"""
 
     def __init__(self, db_path: str) -> None:
@@ -654,15 +656,6 @@ class ArtifactIndex:
                 " WHERE execution_id IS NOT NULL"
             ).fetchone()[0]
         return {"writes": int(total), "paths": int(paths), "executions": int(executions)}
-
-    def close(self) -> None:
-        self._conn.close()
-
-    def __enter__(self) -> "ArtifactIndex":
-        return self
-
-    def __exit__(self, *_exc: Any) -> None:
-        self.close()
 
 
 def _default_workspace_root() -> str:

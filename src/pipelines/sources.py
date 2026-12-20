@@ -72,11 +72,6 @@ class BaseSource(PipelineStage[None, List[Dict[str, Any]]]):
         self._opened = False  # Whether open() has been called at least once
         self._buffer: List[Dict[str, Any]] = []
 
-    @property
-    def stats(self) -> SourceStats:
-        """Statistics from the most recent read operation."""
-        return self._stats
-
     def process(self, data: Any, context: PipelineContext) -> List[Dict[str, Any]]:
         """Read all data from the source.
 

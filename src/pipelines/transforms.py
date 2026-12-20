@@ -70,11 +70,6 @@ class BaseTransform(PipelineStage[Records, Records]):
         super().__init__(name=name, description=description)
         self._stats = TransformStats()
 
-    @property
-    def stats(self) -> TransformStats:
-        """Statistics from the most recent transform."""
-        return self._stats
-
     def process(self, data: Records, context: PipelineContext) -> Records:
         """Apply the transform to input records.
 

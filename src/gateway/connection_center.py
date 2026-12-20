@@ -40,7 +40,7 @@ from src.integrations.connection_center import (
 )
 from src.company_space import IsolationError
 from src.security.secret_store import SecretBackendUnavailable
-from .space_guard import effective_space_scope
+from .space_guard import effective_space_scope, viewer_visible_space_ids
 from .display import UserReadableHTTPException
 from .idempotency import idempotent_response
 
@@ -186,7 +186,17 @@ def test_field_run(body: TestFieldIn, context: AccountContext = Depends(require_
 @router.get("/test-field/runs")
 def test_field_runs(limit: int = Query(default=20, ge=1, le=100), context: AccountContext = Depends(require_account_principal)) -> Dict[str, Any]:
     from src.integrations.test_field import list_runs
-    runs = list_runs(get_center(), limit=limit)
+    # Space 成员门（backend-five20，space_guard 单权威）：运行记录
+    # 带 space_id/bot_id/detail/summary——非成员只见 legacy 运行，
+    # 计数同步；root 不限域。先取满上限再过滤切片，避免少返。
+    visible = viewer_visible_space_ids(context)
+    runs = list_runs(get_center(), limit=100)
+    if visible is not None:
+        allowed = {str(s) for s in visible if str(s)}
+        runs = [r for r in runs
+                if not str(r.get("space_id") or "")
+                or str(r.get("space_id")) in allowed]
+    runs = runs[:limit]
     return {"runs": runs, "count": len(runs)}
 
 

@@ -221,13 +221,8 @@ class GitHubAdapter(BaseIntegrationAdapter):
             self._status = ConnectionStatus.ERROR
             raise self._handle_error(f"Connection error: {e}")
 
-    def disconnect(self) -> bool:
-        """Disconnect from GitHub."""
-        self._status = ConnectionStatus.DISCONNECTED
-        self._username = None
-        self._session = None
-        self._logger.info("Disconnected from GitHub")
-        return True
+    _disconnect_label = 'GitHub'
+    _disconnect_resets = {"_username": None, "_session": None}
 
     def get_status(self) -> IntegrationStatus:
         return self._build_status({
@@ -237,9 +232,8 @@ class GitHubAdapter(BaseIntegrationAdapter):
             "rate_limit_reset_timestamp": self._rate_limit_reset,
         })
 
-    def test_connection(self) -> bool:
-        return self._probe_connection(
-            lambda: "login" in self._api_call("GET", "user"))
+    _probe_args = ('GET', 'user')
+    _probe_key = 'login'
 
     # ------------------------------------------------------------------
     # Repository management

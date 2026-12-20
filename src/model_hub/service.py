@@ -30,6 +30,7 @@ from src.security.secret_store import SecretStore
 from src.security.secret_store import ownership_view as _ownership_view
 
 from src.common.ids import new_uuid as _new_id
+from src.common.require_agent import RequireAgentMixin
 
 from .store import ModelHubStore, utc_now_iso
 
@@ -197,7 +198,9 @@ def normalize_capabilities(capabilities: Optional[Dict[str, Any]]) -> Dict[str, 
     return caps
 
 
-class ModelHubService:
+class ModelHubService(RequireAgentMixin):
+    _agent_not_found_error = NotFoundError
+
     def __init__(
         self,
         store: Optional[ModelHubStore] = None,
@@ -211,23 +214,6 @@ class ModelHubService:
         # bots 表（或固定 jarvis）。None = 默认注册表（按环境解析
         # workbench 库，只读）；测试注入指向临时库的注册表。
         self._agent_exists = agent_exists
-
-    def _require_agent(self, agent_id: str) -> str:
-        """校验员工在权威注册表存在，不存在抛 agent_not_found。
-
-        绝不给不存在的员工建绑定行（悬空绑定会让 resolve 误以为
-        已配置）；删除绑定（delete_binding）是清理悬空行的出口，
-        不走此校验。
-        """
-        from src.workbench.agent_registry import (
-            AgentNotFoundError,
-            require_agent,
-        )
-
-        try:
-            return require_agent(agent_id, self._agent_exists)
-        except AgentNotFoundError as exc:
-            raise NotFoundError(str(exc), code=exc.code) from exc
 
     # ------------------------------------------------------------------ #
     # Secret 空间归属（secret-space）：账号行 space/company/agent 列 +

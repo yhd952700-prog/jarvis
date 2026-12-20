@@ -82,7 +82,9 @@ from typing import Any, Dict, Iterable, List, Optional, Set, Tuple
 
 from src._time import utc_now
 from src.common.ids import new_uuid as new_execution_id  # noqa: F401
+from ...common.close_context import CloseContextMixin
 from ...common.sqlite_no_mmap import apply_no_mmap
+from ...common.sqlite_store import SqliteCloseMixin
 
 
 _SCHEMA = """
@@ -216,7 +218,7 @@ def _parse_iso(value: Optional[str]) -> Optional[datetime]:
         return None
 
 
-class ExecutionJournal:
+class ExecutionJournal(SqliteCloseMixin, CloseContextMixin):
     """Append-only 的执行事件日志， backed by SQLite。
 
     用法::
@@ -708,15 +710,6 @@ class ExecutionJournal:
         return out
 
     # -- lifecycle -------------------------------------------------------
-
-    def close(self) -> None:
-        self._conn.close()
-
-    def __enter__(self) -> "ExecutionJournal":
-        return self
-
-    def __exit__(self, *_exc: Any) -> None:
-        self.close()
 
 
 def derive_state(events: Iterable[JournalEvent]) -> Dict[str, Any]:

@@ -88,11 +88,6 @@ class BaseSink(PipelineStage[Records, Records]):
         self._is_open = False
         self._buffer: Records = []
 
-    @property
-    def stats(self) -> SinkStats:
-        """Statistics from the most recent write operation."""
-        return self._stats
-
     def process(self, data: Records, context: PipelineContext) -> Records:
         """Write data to the sink and pass it through.
 

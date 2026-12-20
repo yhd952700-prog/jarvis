@@ -275,16 +275,8 @@ class PagerDutyAdapter(BaseIntegrationAdapter):
             self._status = ConnectionStatus.ERROR
             raise self._handle_error(f"Connection error: {e}")
 
-    def disconnect(self) -> bool:
-        self._status = ConnectionStatus.DISCONNECTED
-        self._user_id = None
-        self._user_name = None
-        self._user_email = None
-        self._cached_incidents = {}
-        self._cached_services = {}
-        self._session = None
-        self._logger.info("Disconnected from PagerDuty")
-        return True
+    _disconnect_label = 'PagerDuty'
+    _disconnect_resets = {"_user_id": None, "_user_name": None, "_user_email": None, "_cached_incidents": dict, "_cached_services": dict, "_session": None}
 
     def get_status(self) -> IntegrationStatus:
         return self._build_status({
@@ -295,9 +287,8 @@ class PagerDutyAdapter(BaseIntegrationAdapter):
             "cached_services": len(self._cached_services),
         })
 
-    def test_connection(self) -> bool:
-        return self._probe_connection(
-            lambda: "user" in self._api_call("users/me"))
+    _probe_args = ('users/me',)
+    _probe_key = 'user'
 
     # ------------------------------------------------------------------
     # Incidents

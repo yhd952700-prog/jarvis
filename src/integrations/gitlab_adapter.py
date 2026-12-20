@@ -249,14 +249,8 @@ class GitlabAdapter(BaseIntegrationAdapter):
             self._status = ConnectionStatus.ERROR
             raise self._handle_error(f"Connection error: {e}")
 
-    def disconnect(self) -> bool:
-        """Disconnect from GitLab."""
-        self._status = ConnectionStatus.DISCONNECTED
-        self._user_id = None
-        self._username = None
-        self._session = None
-        self._logger.info("Disconnected from GitLab")
-        return True
+    _disconnect_label = 'GitLab'
+    _disconnect_resets = {"_user_id": None, "_username": None, "_session": None}
 
     def get_status(self) -> IntegrationStatus:
         return self._build_status({
@@ -266,9 +260,8 @@ class GitlabAdapter(BaseIntegrationAdapter):
             "rate_limit_limit": self._rate_limit_limit,
         })
 
-    def test_connection(self) -> bool:
-        return self._probe_connection(
-            lambda: "id" in self._api_call("GET", "user"))
+    _probe_args = ('GET', 'user')
+    _probe_key = 'id'
 
     # ------------------------------------------------------------------
     # Project management

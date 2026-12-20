@@ -265,23 +265,8 @@ class LinearAdapter(HmacHexWebhookMixin, BaseIntegrationAdapter):
             self._status = ConnectionStatus.ERROR
             raise self._handle_error(f"Connection error: {e}")
 
-    def disconnect(self) -> bool:
-        """
-        Disconnect from Linear (clear session state).
-
-        Returns:
-            Always returns True.
-        """
-        self._status = ConnectionStatus.DISCONNECTED
-        self._user_id = None
-        self._user_name = None
-        self._org_id = None
-        self._org_name = None
-        self._cached_issues = {}
-        self._cached_teams = {}
-        self._session = None
-        self._logger.info("Disconnected from Linear")
-        return True
+    _disconnect_label = 'Linear'
+    _disconnect_resets = {"_user_id": None, "_user_name": None, "_org_id": None, "_org_name": None, "_cached_issues": dict, "_cached_teams": dict, "_session": None}
 
     def get_status(self) -> IntegrationStatus:
         """
@@ -299,10 +284,10 @@ class LinearAdapter(HmacHexWebhookMixin, BaseIntegrationAdapter):
             "cached_teams": len(self._cached_teams),
         })
 
-    def test_connection(self) -> bool:
-        return self._probe_connection(
-            lambda: "id" in self._graphql(
-                "query { viewer { id } }").get("data", {}).get("viewer", {}))
+    _probe_method = '_graphql'
+    _probe_args = ('query { viewer { id } }',)
+    _probe_path = ('data', 'viewer')
+    _probe_key = 'id'
 
     # ------------------------------------------------------------------
     # Issues

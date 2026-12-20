@@ -220,17 +220,8 @@ class DropboxAdapter(HmacHexWebhookMixin, BaseIntegrationAdapter):
             self._status = ConnectionStatus.ERROR
             raise self._handle_error(f"Connection error: {e}")
 
-    def disconnect(self) -> bool:
-        self._status = ConnectionStatus.DISCONNECTED
-        self._user_account_id = None
-        self._user_email = None
-        self._user_name = None
-        self._team_id = None
-        self._team_name = None
-        self._cached_metadata = {}
-        self._session = None
-        self._logger.info("Disconnected from Dropbox")
-        return True
+    _disconnect_label = 'Dropbox'
+    _disconnect_resets = {"_user_account_id": None, "_user_email": None, "_user_name": None, "_team_id": None, "_team_name": None, "_cached_metadata": dict, "_session": None}
 
     def get_status(self) -> IntegrationStatus:
         return self._build_status({
@@ -242,9 +233,8 @@ class DropboxAdapter(HmacHexWebhookMixin, BaseIntegrationAdapter):
             "cached_metadata": len(self._cached_metadata),
         })
 
-    def test_connection(self) -> bool:
-        return self._probe_connection(
-            lambda: "account_id" in self._api_call("users/get_current_account"))
+    _probe_args = ('users/get_current_account',)
+    _probe_key = 'account_id'
 
     # ------------------------------------------------------------------
     # File metadata

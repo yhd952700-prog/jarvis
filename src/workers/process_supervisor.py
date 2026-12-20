@@ -78,6 +78,7 @@ from pathlib import Path
 from types import ModuleType
 from typing import Any
 from src._time import utc_now_iso_z as _now_iso
+from src.common.dead_letter import DeadLetterHook, DeadLetterHooksMixin
 
 logger = logging.getLogger("jarvis.supervisor")
 
@@ -95,7 +96,6 @@ STATE_DEAD = "dead"
 STATE_STOPPED = "stopped"
 
 AuditSink = Callable[[str, str, dict[str, Any]], None]
-DeadLetterHook = Callable[[dict[str, Any]], None]
 
 
 def _load_death_report() -> ModuleType | None:
@@ -186,7 +186,7 @@ def read_status(state_dir: Path | str, name: str) -> dict[str, Any] | None:
         return None
 
 
-class ProcessSupervisor:
+class ProcessSupervisor(DeadLetterHooksMixin):
     """监管一个子进程：崩溃重启、指数退避、上限死信、状态可查。"""
 
     def __init__(
@@ -281,12 +281,6 @@ class ProcessSupervisor:
         }
 
     # -- 对外接口 ---------------------------------------------------------
-    def on_dead_letter(self, hook: DeadLetterHook) -> None:
-        """注册死信钩子（上限耗尽时调用，入参为当时的状态快照）。"""
-        if not callable(hook):
-            raise ValueError("on_dead_letter() needs a callable")
-        self._dead_letter_hooks.append(hook)
-
     @property
     def child_pid(self) -> int | None:
         child = self._child

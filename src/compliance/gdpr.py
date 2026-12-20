@@ -13,7 +13,9 @@ import time
 import uuid
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import Any, Optional
+from typing import Any, ClassVar, Optional
+
+from .breach import BreachDeadlineMixin, BreachWindowMixin
 
 
 # ---------------------------------------------------------------------------
@@ -176,8 +178,10 @@ class DpiaAssessment:
 
 
 @dataclass
-class DataBreachRecord:
+class DataBreachRecord(BreachDeadlineMixin):
     """Personal data breach record (Article 33/34)."""
+
+    _notification_window_seconds: ClassVar[float] = 72 * 60 * 60
 
     breach_id: str
     detected_at: float
@@ -196,10 +200,6 @@ class DataBreachRecord:
     subjects_notified_at: Optional[float] = None
     notification_deadline: float = 0.0  # 72 hours from detection
     risk_level: str = "medium"  # low, medium, high
-
-    def __post_init__(self) -> None:
-        if self.notification_deadline == 0.0:
-            self.notification_deadline = self.detected_at + (72 * 60 * 60)  # 72 hours
 
 
 @dataclass
@@ -783,7 +783,7 @@ class DpiaManager:
 # ---------------------------------------------------------------------------
 
 
-class DataBreachManager:
+class DataBreachManager(BreachWindowMixin):
     """Manages personal data breach records and notifications (Articles 33-34)."""
 
     def __init__(self) -> None:
@@ -884,13 +884,7 @@ class DataBreachManager:
             and b.status in (BreachStatus.DETECTED, BreachStatus.ASSESSING)
             and b.risk_level in ("medium", "high")
         ]
-
-    def is_within_72h_window(self, breach_id: str) -> bool:
-        """Check if a breach is still within the 72-hour notification window."""
-        breach = self._breaches.get(breach_id)
-        if breach is None:
-            return False
-        return time.time() < breach.notification_deadline
+    is_within_72h_window = BreachWindowMixin.is_within_notification_window
 
 
 # ---------------------------------------------------------------------------

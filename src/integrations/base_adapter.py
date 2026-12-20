@@ -17,7 +17,7 @@ import time
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import Any, Callable, Dict, Optional
+from typing import Any, Callable, ClassVar, Dict, Optional, Tuple
 from urllib.parse import urljoin
 
 
@@ -252,15 +252,23 @@ class BaseIntegrationAdapter(ABC):
         """
         ...
 
-    @abstractmethod
-    def disconnect(self) -> bool:
-        """
-        Close connection to the integration service.
+    # disconnect 声明面（backend-five20 分片 B）：27 个适配器此前
+    # 各写一份相同的断开判定（状态置 DISCONNECTED、逐字段重置
+    # 身份/缓存/session、打日志、回 True），只差字段清单与日志名。
+    # 判定收基类唯一权威，适配器只声明数据：_disconnect_resets
+    # 值可为字面量或 dict/list 工厂（每次断开新建容器，不共享）。
+    _disconnect_label: ClassVar[Optional[str]] = None
+    _disconnect_resets: ClassVar[Dict[str, Any]] = {}
 
-        Returns:
-            True if disconnection was successful.
-        """
-        ...
+    def disconnect(self) -> bool:
+        """Close connection: reset declared session state, return True."""
+        self._status = ConnectionStatus.DISCONNECTED
+        for field_name, reset in self._disconnect_resets.items():
+            setattr(self, field_name, reset() if callable(reset) else reset)
+        if self._disconnect_label:
+            self._logger.info(
+                f"Disconnected from {self._disconnect_label}")
+        return True
 
     def is_connected(self) -> bool:
         """Check whether the adapter is currently connected.
@@ -344,15 +352,37 @@ class BaseIntegrationAdapter(ABC):
         return hmac.compare_digest(
             signature.encode("utf-8"), expected.encode("utf-8"))
 
-    @abstractmethod
-    def test_connection(self) -> bool:
-        """
-        Test the connection to the integration service.
+    # test_connection 声明面（backend-five20 分片 B）：27 个适配器
+    # 此前各写一份薄包装，只差探活端点/成功键。探活判定已在
+    # _probe_connection / _test_connection_via_token 单权威，本处
+    # 再收声明：适配器只声明数据，基类组装探活。未声明探活面
+    # 的子类调用即 NotImplementedError（不假成功）。
+    _probe_via_token: ClassVar[bool] = False
+    _probe_method: ClassVar[str] = "_api_call"
+    _probe_args: ClassVar[Optional[Tuple[Any, ...]]] = None
+    _probe_kwargs: ClassVar[Optional[Dict[str, Any]]] = None
+    _probe_path: ClassVar[Tuple[str, ...]] = ()
+    _probe_key: ClassVar[Optional[str]] = None
+    _probe_truthy_key: ClassVar[Optional[str]] = None
 
-        Returns:
-            True if the connection test passes.
-        """
-        ...
+    def test_connection(self) -> bool:
+        """Test the connection via the declared probe spec."""
+        if self._probe_via_token:
+            return self._test_connection_via_token()
+        if self._probe_args is None:
+            raise NotImplementedError(
+                f"{type(self).__name__} does not declare a connection probe")
+
+        def probe() -> Any:
+            result = getattr(self, self._probe_method)(
+                *self._probe_args, **(self._probe_kwargs or {}))
+            for key in self._probe_path:
+                result = result.get(key, {})
+            if self._probe_truthy_key is not None:
+                return result.get(self._probe_truthy_key, False)
+            return self._probe_key in result
+
+        return self._probe_connection(probe)
 
     # ------------------------------------------------------------------
     # Common utility methods

@@ -269,15 +269,8 @@ class ShopifyAdapter(BaseIntegrationAdapter):
             self._status = ConnectionStatus.ERROR
             raise self._handle_error(f"Connection error: {e}")
 
-    def disconnect(self) -> bool:
-        """Disconnect from Shopify."""
-        self._status = ConnectionStatus.DISCONNECTED
-        self._shop_name = None
-        self._shop_email = None
-        self._shop_domain = None
-        self._session = None
-        self._logger.info("Disconnected from Shopify")
-        return True
+    _disconnect_label = 'Shopify'
+    _disconnect_resets = {"_shop_name": None, "_shop_email": None, "_shop_domain": None, "_session": None}
 
     def get_status(self) -> IntegrationStatus:
         return self._build_status({
@@ -286,9 +279,8 @@ class ShopifyAdapter(BaseIntegrationAdapter):
             "api_version": self._api_version,
         })
 
-    def test_connection(self) -> bool:
-        return self._probe_connection(
-            lambda: "shop" in self._api_call("GET", "shop.json"))
+    _probe_args = ('GET', 'shop.json')
+    _probe_key = 'shop'
 
     # ------------------------------------------------------------------
     # Products

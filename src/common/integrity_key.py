@@ -56,12 +56,9 @@ INTEGRITY_DPAPI_PURPOSE = b"integrity-signing-key-v1"
 _SQLITE_BACKEND = "sqlite"
 
 
-def default_data_dir() -> Path:
-    """平台默认数据目录（与 ``scripts/launch_installed.py`` 保持一致）。
-
-    改名兼容：见 :mod:`common.env_compat` —— 新目录优先、旧目录回退。
-    """
-    return platform_data_dir()
+# 平台默认数据目录唯一权威 src.common.env_compat.platform_data_dir；
+# 本名保留为别名身份（backend-five20 分片 B 删薄包装）。
+default_data_dir = platform_data_dir
 
 
 def resolve_data_dir() -> Path:
