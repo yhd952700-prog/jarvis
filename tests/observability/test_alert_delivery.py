@@ -114,15 +114,13 @@ def test_dispatch_delivers_to_configured_webhook(isolated_env, monkeypatch):
 
 
 def test_no_webhook_falls_back_without_error(isolated_env, monkeypatch):
-    import requests
-
     called = {}
 
     def _boom(*a, **k):
         called["yes"] = True
-        raise AssertionError("requests.post must NOT be called when no webhook is set")
+        raise AssertionError("http_request must NOT be called when no webhook is set")
 
-    monkeypatch.setattr(requests, "post", _boom)
+    monkeypatch.setattr(sinks, "http_request", _boom)
     monkeypatch.delenv("JARVIS_ALERT_WEBHOOK", raising=False)
 
     store = get_alert_store()

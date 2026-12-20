@@ -26,6 +26,8 @@ import logging
 import os
 from typing import Callable, List, Optional
 
+from src.common.http_client import http_request
+
 from .models import Alert
 
 logger = logging.getLogger(__name__)
@@ -62,7 +64,7 @@ class WebhookSink(AlertSink):
 
     Fail-closed: any network/serialization error is logged and swallowed, never
     raised into the alert path. ``poster`` is injectable for tests (defaults to
-    ``requests.post``).
+    the httpx single exit ``src.common.http_client.http_request``).
     """
 
     def __init__(
@@ -79,9 +81,11 @@ class WebhookSink(AlertSink):
     def send(self, alert: Alert) -> None:
         payload = alert.to_dict()
         try:
-            import requests
-
-            poster = self._poster or requests.post
+            poster = self._poster or (
+                lambda url, json, timeout: http_request(
+                    "POST", url, json=json, timeout=timeout
+                )
+            )
             resp = poster(self.url, json=payload, timeout=self.timeout)
             # Tolerate non-2xx without raising — the alert is already persisted.
             status = getattr(resp, "status_code", None)

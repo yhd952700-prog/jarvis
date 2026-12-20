@@ -413,8 +413,8 @@ dependencies = [
     # 此前 mcp / qdrant-client / aiosqlite 已按同样理由补过；这 4 个是同一批漏网的。
     # 全部只设下界、不设上界，与 requirements.txt 现有锁定解析结果相容。
     #
-    # requests：生产 webhook 告警投递面 src/observability/alerts/sinks.py 的
-    #   `requests.post`，以及 src/ai/providers.py 的 5 处 provider 调用。此前只在
+    # requests：src/ai/providers.py 的 provider 调用等剩余面（global28 B16
+    #   已把 pipelines/alerts/etcd 四处迁 httpx 单出口）。此前只在
     #   requirements.txt 里被 hvac / langsmith / opentelemetry 传递带入 —— 生产
     #   投递面靠传递依赖是运气，不是声明。
     "requests>=2.28.0",
@@ -603,7 +603,7 @@ tests = [
 ]
 # 第三个协调后端（etcd）：**不需要额外的 pip 包**。实现走 etcd v3 的 HTTP/JSON
 # gateway（src/distribution/coordination.py 的 _EtcdHttpAdapter，复用运行期已声明的
-# requests），所以这里刻意**不设 [etcd] extra**。原先声明的 etcd3>=0.12.0 已移除：
+# httpx 单出口），所以这里刻意**不设 [etcd] extra**。原先声明的 etcd3>=0.12.0 已移除：
 # 它自带 protoc 3.x 生成的 _pb2.py，在 protobuf>=4（CI 解析到 6.x）上一 import 就抛
 # "TypeError: Descriptors cannot be created directly"；降级 protobuf 或改用纯 Python
 # 实现都会伤到其它依赖，因此从客户端这一侧彻底去掉 protobuf 依赖。

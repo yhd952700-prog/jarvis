@@ -111,7 +111,7 @@ def test_from_import_of_an_attribute_is_not_reported_unimportable():
 # ───────────────────────── the two "too weak" cases ─────────────────────────
 
 def _scan_alert_sink():
-    """Scan just ``sinks.py`` so the assertion does not depend on whether
+    """Scan just ``webpush.py`` so the assertion does not depend on whether
     ``requests`` happens to be a top-level import elsewhere in the tree."""
     stdlib = set(sys.stdlib_module_names)
     first_party = gate.first_party_modules()
@@ -119,7 +119,7 @@ def _scan_alert_sink():
     inside: dict[str, set[str]] = {}
     full: dict[str, set[str]] = {}
     gate._collect_one_file(
-        REPO / "src" / "observability" / "alerts" / "sinks.py",
+        REPO / "src" / "tasks" / "webpush.py",
         REPO / "src",
         "src",
         top,
@@ -134,7 +134,7 @@ def _scan_alert_sink():
 def test_lazy_imports_are_collected_as_dependencies():
     """A function-body import is a hard dependency of the path that runs."""
     top, inside = _scan_alert_sink()
-    # ``import requests`` sits inside ``WebhookSink.send``, never at module
+    # ``import requests`` sits inside ``_default_poster``, never at module
     # top level. (仓库别处已改成顶层导入 requests，所以只能按文件断言。)
     assert "requests" not in top
     assert "requests" in inside, "lazy imports must be surfaced, not ignored"
@@ -143,8 +143,8 @@ def test_lazy_imports_are_collected_as_dependencies():
 def test_lazy_import_site_is_reported_with_its_file():
     _, inside = _scan_alert_sink()
     sites = inside.get("requests", set())
-    assert any("sinks.py" in s for s in sites), (
-        f"the alert webhook delivery sink must be named as a requests user; got {sorted(sites)}"
+    assert any("webpush.py" in s for s in sites), (
+        f"the webpush poster must be named as a requests user; got {sorted(sites)}"
     )
 
 
