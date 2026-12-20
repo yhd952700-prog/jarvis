@@ -3682,6 +3682,8 @@ def get_app() -> FastAPI:
     from .status import status_router
 
     app.include_router(status_router)
+    from .be_suggest_c import router as be_suggest_c_router
+    app.include_router(be_suggest_c_router, dependencies=[Depends(_require_human)])
     _startup_mark("路由：status 完成")
 
     # 一键诊断包：版本/提交号/系统架构/安装方式/脱敏数据目录/健康与自检/日志尾部。
