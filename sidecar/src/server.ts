@@ -63,6 +63,7 @@ import { dispatchKnowledgeAbstention } from "./knowledge-abstention.ts";
 import { dispatchReviewDebate } from "./review-debate.ts";
 import { dispatchLicenseAssessment } from "./license-assessment.ts";
 import { dispatchVersionChange } from "./version-change.ts";
+import { dispatchIntelProposal } from "./intel-proposal.ts";
 import { dispatchRuntime } from "./runtime/runtime-contract.ts";
 
 interface BootConfig {
@@ -317,7 +318,8 @@ async function dispatch(
     case "knowledge.abstention":
     case "review.debate":
     case "license.assessment":
-    case "version.change": {
+    case "version.change":
+    case "intel.proposal": {
       // Space layer (final): signed envelope space must match params space.
       if (!envelopeSpaceId || envelopeSpaceId !== params.space_id) {
         throw new RpcError("CONTRACT_INVALID", "space mismatch", 403);
@@ -427,6 +429,12 @@ async function dispatch(
                                   })
                               : method === "version.change"
                                 ? dispatchVersionChange({
+                                    space_id: params.space_id as string,
+                                    method: params.op as string,
+                                    params: params.payload as Record<string, unknown>,
+                                  })
+                              : method === "intel.proposal"
+                                ? dispatchIntelProposal({
                                     space_id: params.space_id as string,
                                     method: params.op as string,
                                     params: params.payload as Record<string, unknown>,
