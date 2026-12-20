@@ -684,3 +684,22 @@ SOFTWARE.
   unavailable fails closed (call raises, no fabricated
   presentation).
 - LICENSE.txt unchanged verbatim copy.
+
+## Dual-engine forty-fifth batch A: update channel core (2026-12-20)
+- sidecar/src/update-channel.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE). IPC update.channel with
+  Space envelope guard (global_legacy bucket, payload
+  space_id/update_channel_space_id cross-space claim refused);
+  JARVIS update-channel rules preserved verbatim (4679-case
+  differential parity vs deleted Python, 0 mismatches).
+- src/upgrade/channels.py: Python judgement deleted, now
+  adapter over src/dual_engine/update_channel.py; release
+  manifest, signature verification, download and install stay
+  Python; only channel value, version string and explicit
+  manifest channel value cross IPC (batched), never a manifest
+  URL, signature, file path or credential; core unavailable
+  fails closed (call raises, no fabricated channel verdict).
+- LICENSE.txt unchanged verbatim copy.

@@ -56,6 +56,7 @@ on:
       - "src/kernels/retention/config.py"
       - "src/kernels/retention/capacity.py"
       - "src/avatar_state/presentation.py"
+      - "src/upgrade/channels.py"
       - "src/reliability/self_heal.py"
       - "packaging/dual-engine-manifest.json"
       - "packaging/stage_payload.py"
@@ -190,6 +191,7 @@ on:
       - "src/kernels/retention/config.py"
       - "src/kernels/retention/capacity.py"
       - "src/avatar_state/presentation.py"
+      - "src/upgrade/channels.py"
       - "src/reliability/self_heal.py"
       - "packaging/dual-engine-manifest.json"
       - "packaging/stage_payload.py"
@@ -389,6 +391,7 @@ jobs:
             tests/test_dual_engine_retention_policy.py \
             tests/test_dual_engine_retention_planning.py \
             tests/test_dual_engine_avatar_presentation.py \
+            tests/test_dual_engine_update_channel.py \
             tests/test_dual_engine_protocol_jsonschema_equivalence.py \
             tests/test_dual_engine_recovery.py \
             tests/test_dual_engine_routines_schedule.py \

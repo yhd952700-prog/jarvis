@@ -4765,3 +4765,45 @@ def test_supervisor_ensure_running_delivery_cancel_event(monkeypatch):
         sup, "_global_estop_active", estop_check_then_cancel)
     with pytest.raises(SidecarCancelled):
         sup.ensure_running(allow_start=False, cancel_event=cancel)
+
+
+def test_client_ensure_started_delivery_cancel_event(monkeypatch):
+    """Regression (45B): ComputerSidecarClient._ensure_started
+    threads cancel into supervisor.ensure_running (which fences
+    its own delivery, 44B), but a cancel landing during the
+    post-start estop/reset segment was never re-checked -- the
+    cancelled caller was handed a started client (the
+    ensure_default_supervisor twin fences this segment since
+    38B/40B). The delivery fence must raise SidecarCancelled,
+    estop first so a stop in the same window still latch-stops
+    and reports its true reason."""
+    import threading
+
+    import src.dual_engine.computer as computer
+    from src.dual_engine.client import SidecarCancelled
+
+    cancel = threading.Event()
+
+    class StubSupervisor:
+        ever_started = True
+
+        def ensure_running(self, *, allow_start, cancel_event=None):
+            return None
+
+    stub = StubSupervisor()
+    client = computer.ComputerSidecarClient(
+        supervisor=stub, obey_global_estop=True)
+    monkeypatch.setattr(computer, "_global_estop_active", lambda: False)
+    monkeypatch.setattr(
+        computer, "peek_default_supervisor", lambda: stub)
+
+    def estop_fence_then_cancel(supervisor):
+        cancel.set()  # cancel lands in the delivery segment
+
+    monkeypatch.setattr(
+        computer, "_raise_if_global_estop_after_start",
+        estop_fence_then_cancel)
+    monkeypatch.setattr(
+        computer, "_raise_if_supervisor_reset", lambda supervisor: None)
+    with pytest.raises(SidecarCancelled):
+        client._ensure_started(cancel_event=cancel)

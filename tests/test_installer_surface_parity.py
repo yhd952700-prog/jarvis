@@ -1084,3 +1084,27 @@ def test_adopt_registered_dir_covers_nsi_uninstall_key() -> None:
     assert (
         "'Software\\Microsoft\\Windows\\CurrentVersion"
         "\\Uninstall\\Jarvis'" in iss_prev + iss_cross)
+
+
+def test_iss_uninstall_cleans_is1_both_hives_same_dir() -> None:
+    """Forty-fifth C: the NSI uninstall cleans the ISS _is1 key in
+    both hives when it points at this directory (42C empty-
+    InstallLocation UninstallString guard included), but the ISS
+    uninstall cross-face cleanup only cleared the LIUHAO dual-hive
+    registration and the NSI Uninstall\\Jarvis key, relying on
+    Inno to delete its own hive's _is1. With _is1 registered in
+    both hives pointing at this copy (per-user + all-users
+    installs of the same directory), uninstalling left the other
+    hive's entry orphaned at the deleted directory. The ISS
+    usPostUninstall cleanup must clear both _is1 hives under the
+    same same-dir / UninstallString guard, never a key pointing
+    elsewhere."""
+    post = ISS.split("if CurUninstallStep = usPostUninstall", 1)[1]
+    assert "CleanIs1UninstallKey(HKCU)" in post
+    assert "CleanIs1UninstallKey(HKLM)" in post
+    helper = ISS.split("procedure CleanIs1UninstallKey", 1)[1].split(
+        "procedure CurUninstallStepChanged", 1)[0]
+    assert "UninstallKeyPath" in helper
+    assert "unins000.exe" in helper
+    assert "RegDeleteKeyIncludingSubkeys" in helper
+    assert "SameDir" in helper

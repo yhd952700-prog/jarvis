@@ -1487,3 +1487,22 @@ def _avatar_presentation_ts_core(monkeypatch):
     client = contract.oneshot_client()
     monkeypatch.setattr(contract, "default_client", lambda: client)
     yield
+
+
+@pytest.fixture(autouse=True)
+def _update_channel_ts_core(monkeypatch):
+    """Update channel judgement sole authority is the TS core
+    (dual45 A): inject the explicit one-shot test transport so
+    upgrade tests judge through sidecar/src/update-channel.ts,
+    never a Python copy. Scoped to this core only; other cores
+    keep their own injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.update_channel as contract
+
+    client = contract.oneshot_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield

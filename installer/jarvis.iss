@@ -2174,6 +2174,29 @@ begin
   FindClose(FindRec);
 end;
 
+{ _is1 卸载键双 hive 同目录清理（第四十五批 C，同 NSI 卸载
+  42C 口径）：Inno 只删本 hive 的卸载键，_is1 双 hive 同指本
+  目录（单用户+全机两装同目录）时另一 hive 留孤儿入口指向已
+  删目录。InstallLocation 指向本目录才整键删；空
+  InstallLocation 不是本副本证据，以 UninstallString 指向本
+  目录 unins000.exe 为据才删，指向别处绝不动。 }
+procedure CleanIs1UninstallKey(RootKey: Integer);
+var
+  Dir: String;
+begin
+  Dir := '';
+  if RegQueryStringValue(RootKey, UninstallKeyPath,
+       'InstallLocation', Dir) and
+     SameDir(Dir, ExpandConstant('{app}')) then
+    RegDeleteKeyIncludingSubkeys(RootKey, UninstallKeyPath)
+  else if (Dir = '') and
+     RegQueryStringValue(RootKey, UninstallKeyPath,
+       'UninstallString', Dir) and
+     ((Dir = '"' + ExpandConstant('{app}') + '\unins000.exe"') or
+      (Dir = ExpandConstant('{app}') + '\unins000.exe')) then
+    RegDeleteKeyIncludingSubkeys(RootKey, UninstallKeyPath);
+end;
+
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 var
   Parent: String;
@@ -2289,6 +2312,14 @@ begin
 
   if CurUninstallStep = usPostUninstall then
   begin
+    { _is1 双 hive 同目录清理（第四十五批 C）：沙箱异 GUID 不碰
+      真实登记，本 hive 键 Inno 自删、另一 hive 同指本目录的
+      孤儿入口在此清掉。 }
+    if IsProductAppId then
+    begin
+      CleanIs1UninstallKey(HKCU);
+      CleanIs1UninstallKey(HKLM);
+    end;
     { 自启孤儿兜底清扫（第二十九批 C）：关自启走 [UninstallRun] 的
       runtime python autostart disable，runtime 缺失/被杀毒隔离/禁用
       失败时 HKCU Run 的 JarvisAIOS 仍指向已删程序树，每次登录报错。

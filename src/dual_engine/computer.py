@@ -1088,6 +1088,18 @@ class ComputerSidecarClient:
                 _raise_if_supervisor_reset(self._supervisor)
             except SidecarUnavailableError as exc:
                 raise self._map_unavailable(exc) from exc
+        if cancel_event is not None and cancel_event.is_set():
+            # Delivery fence (45B): ensure_running fenced its own
+            # delivery (44B), but a cancel landing during the
+            # post-start estop/reset segment above was still
+            # handed a started client (ensure_default_supervisor
+            # twin fences this segment since 38B/40B). The estop
+            # post-check ran first, so a stop in the same window
+            # still latch-stopped the child; only this caller's
+            # result is abandoned as cancelled.
+            from src.dual_engine.client import SidecarCancelled
+
+            raise SidecarCancelled()
 
     @staticmethod
     def _map_unavailable(exc: Exception) -> SidecarUnavailable:

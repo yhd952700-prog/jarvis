@@ -240,6 +240,7 @@ export const METHOD_SCHEMAS: Record<
   "retention.policy": opMethod(1),
   "retention.planning": opMethod(1),
   "avatar.presentation": opMethod(1),
+  "update.channel": opMethod(1),
   // Runtime contract only (agent.step unwired, fail-closed in
   // dispatchRuntime); schema defined once in runtime-contract.ts.
   "runtime.agent": RUNTIME_METHOD_SCHEMA,
