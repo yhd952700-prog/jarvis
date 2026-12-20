@@ -233,6 +233,7 @@ class ResidentPump:
             "error": None if error is None else str(error),
             "technical_detail": None if detail is None else __import__("json").dumps(detail, ensure_ascii=False, default=str),
             "tasks": item.get("tasks") or [],
+            "priority": item.get("priority"),
             "assignee_id": self.bot_id,
             "assignee_name": self.employee_name,
         }
@@ -501,7 +502,24 @@ class ResidentPump:
                 item: Optional[Dict[str, Any]] = None
                 level = self._pressure_level()
                 if self._deferred and level != "strained":
-                    item = self._deferred.pop(0)
+                    # deferred 恢复同样按调度序（有效优先级含
+                    # aging、同档 FIFO），不按 defer 先后硬排。
+                    from src.common.task_priority import priority_sort_key
+
+                    def _deferred_key(it: Dict[str, Any]) -> tuple:
+                        epoch = it.get("_submitted_epoch")
+                        if epoch is None:
+                            epoch = it.get("created_at_epoch")
+                        try:
+                            epoch = float(epoch) if epoch is not None else None
+                        except (TypeError, ValueError):
+                            epoch = None
+                        return priority_sort_key(
+                            it.get("priority"), epoch,
+                            str(it.get("id") or ""))
+
+                    item = min(self._deferred, key=_deferred_key)
+                    self._deferred.remove(item)
                     claimed = False
                 else:
                     if level == "strained":

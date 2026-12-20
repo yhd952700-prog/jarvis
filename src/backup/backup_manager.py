@@ -84,66 +84,33 @@ def derive_backup_key(
     ).derive(passphrase.encode("utf-8"))
 
 
-# LHBAK2：AES-GCM AAD 绑定格式头（防换头/截断拼接冒充）；LHBAK1
-# 为旧格式（无 AAD），只读兼容、永不新写。
+# LHBAK1/LHBAK2：旧 AES-GCM 格式，只读解密兼容、永不新写。
+# 新备份一律 age（src/backup/age_crypto.py 唯一加密权威，2026-12-20）。
 _ENCRYPTED_MAGIC = b"LHBAK2"
 _LEGACY_ENCRYPTED_MAGIC = b"LHBAK1"
 _ENCRYPTED_NONCE_LEN = 12
 
 
 def encrypt_backup_bytes(plaintext: bytes, key: bytes) -> bytes:
-    """AES-256-GCM 加密一段备份字节流。
-
-    格式：``b"LHBAK2" + 12 字节随机 nonce + 密文（含 16 字节 GCM tag）``，
-    格式头作 AES-GCM AAD 绑定。
-    先压缩再加密（调用方负责顺序）；解密失败一律报 ``ValueError``，
-    不把 ``InvalidTag`` 的细节透给调用方之外的日志。
-    """
+    """age 加密一段备份字节流（key 为 32 字节种子，编码成 age 身份）。"""
     if len(key) != 32:
-        raise ValueError("backup encryption key must be 32 bytes (AES-256)")
-    from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+        raise ValueError("backup encryption key must be 32 bytes (age seed)")
+    from src.backup.age_crypto import encrypt_age_bytes, identity_from_seed
 
-    nonce = os.urandom(_ENCRYPTED_NONCE_LEN)
-    return _ENCRYPTED_MAGIC + nonce + AESGCM(key).encrypt(
-        nonce, plaintext, _ENCRYPTED_MAGIC)
+    return encrypt_age_bytes(plaintext, identity_from_seed(key))
 
 
 #: 流式备份的写块大小（256KB）：归档写、base64、加密三处共用。
 _BACKUP_STREAM_CHUNK = 256 * 1024
 
 
-def encrypt_backup_stream(
-    src: "BinaryIO", key: bytes, dest: "BinaryIO"
-) -> int:
-    """流式加密：``LHBAK2 + nonce + 分块 AES-GCM 密文 + tag``（头作 AAD）。
-
-    与 :func:`encrypt_backup_bytes` 输出字节格式完全一致（增量
-    ``Cipher``/GCM 的密文 + 末尾 tag 等价于 ``AESGCM.encrypt`` 的
-    ``密文 || tag``），旧 ``decrypt_backup_bytes`` 可直接解密流式
-    写出的归档；区别是全程只留一个分块缓冲，40MB 归档不再整份同持。
-    返回写出的总字节数。
-    """
+def encrypt_backup_stream(src: "BinaryIO", key: bytes, dest: "BinaryIO") -> int:
+    """流式 age 加密（分块逐块 age 加密，见 age_crypto）。"""
     if len(key) != 32:
-        raise ValueError("backup encryption key must be 32 bytes (AES-256)")
-    from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
+        raise ValueError("backup encryption key must be 32 bytes (age seed)")
+    from src.backup.age_crypto import encrypt_age_stream, identity_from_seed
 
-    nonce = os.urandom(_ENCRYPTED_NONCE_LEN)
-    cipher = Cipher(algorithms.AES(key), modes.GCM(nonce))
-    encryptor = cipher.encryptor()
-    encryptor.authenticate_additional_data(_ENCRYPTED_MAGIC)
-    dest.write(_ENCRYPTED_MAGIC + nonce)
-    total = len(_ENCRYPTED_MAGIC) + _ENCRYPTED_NONCE_LEN
-    while True:
-        chunk = src.read(_BACKUP_STREAM_CHUNK)
-        if not chunk:
-            break
-        out = encryptor.update(chunk)
-        dest.write(out)
-        total += len(out)
-    encryptor.finalize()
-    dest.write(encryptor.tag)
-    total += len(encryptor.tag)
-    return total
+    return encrypt_age_stream(src, identity_from_seed(key), dest)
 
 
 @contextlib.contextmanager
@@ -160,16 +127,21 @@ def _archive_sink(plain: "BinaryIO", compress: bool, level: int):
 
 
 def decrypt_backup_bytes(blob: bytes, key: bytes) -> bytes:
-    """``encrypt_backup_bytes`` 的逆操作。"""
+    """解密备份字节流：age 新格式走 age_crypto；LHBAK1/LHBAK2 旧
+    AES-GCM 格式只读兼容（永不新写）。错钥/损坏一律 ValueError。"""
     if len(key) != 32:
-        raise ValueError("backup encryption key must be 32 bytes (AES-256)")
+        raise ValueError("backup encryption key must be 32 bytes (age seed)")
+    from src.backup.age_crypto import decrypt_age_bytes, identity_from_seed, is_age_blob
+
+    if is_age_blob(blob):
+        return decrypt_age_bytes(blob, identity_from_seed(key))
     if len(blob) < len(_ENCRYPTED_MAGIC) + _ENCRYPTED_NONCE_LEN + 16:
         raise ValueError("not an encrypted backup blob (too short or bad magic)")
     magic = blob[: len(_ENCRYPTED_MAGIC)]
     if magic == _ENCRYPTED_MAGIC:
-        aad: Optional[bytes] = _ENCRYPTED_MAGIC
+        aad = _ENCRYPTED_MAGIC
     elif magic == _LEGACY_ENCRYPTED_MAGIC:
-        aad = None  # 旧格式无 AAD，只读兼容
+        aad = None
     else:
         raise ValueError("not an encrypted backup blob (bad magic)")
     from cryptography.exceptions import InvalidTag
@@ -689,7 +661,7 @@ class BackupManager:
         backups: Registry of all known backups (by ID).
         retention_policy: Policy for pruning old backups.
         compression_level: Gzip compression level (1-9).
-        encryption_enabled: ``True`` 时归档经 AES-256-GCM 加密后落盘
+        encryption_enabled: ``True`` 时归档经 age 加密后落盘
             （先 gzip 再加密）。必须同时提供 ``encryption_key``（32 字节），
             否则 ``create_backup`` 拒绝写入；只有 ``encryption_key`` 而未开启
             亦拒绝，避免"带了密钥却写了明文"的误解。密钥由调用方保管，
@@ -717,7 +689,7 @@ class BackupManager:
                 "or use scripts/ops/backup.py for passphrase-based archives."
             )
         if len(self.encryption_key) != 32:
-            raise ValueError("encryption_key must be 32 bytes (AES-256)")
+            raise ValueError("encryption_key must be 32 bytes (age seed)")
         return self.encryption_key
 
     def _decrypt_blob(self, raw: bytes, meta: "BackupMetadata") -> bytes:
@@ -804,7 +776,7 @@ class BackupManager:
         if sources is None:
             sources = list(self.source_paths.keys())
 
-        # 加密是真实落盘的 AES-256-GCM，不是只改元数据的 flag：缺密钥或
+        # 加密是真实落盘的 age，不是只改元数据的 flag：缺密钥或
         # 密钥长度不对时直接拒绝，绝不写出"标称已加密的明文"。
         encryption_key: Optional[bytes] = None
         if self.encryption_enabled:
@@ -828,6 +800,7 @@ class BackupManager:
             status=BackupStatus.IN_PROGRESS,
             description=description,
             parent_backup_id=parent_backup_id,
+            metadata={"encryption_format": "age"} if self.encryption_enabled else {},
         )
 
         backup_path = self.backup_dir / backup_id
