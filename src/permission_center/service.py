@@ -837,11 +837,16 @@ class PermissionCenterService:
                      "allowed": allowed, "requires_approval": bool(requires_approval),
                      "capability_state": capability_state, "reserved": reserved})
         if create_request and allowed and requires_approval:
+            # PC B2 裁定（backend-five16 分片 C）：透传 resource。
+            # 静默丢弃会把资源绑单降格为通用单（批准可被通用
+            # 消费偷走）；space 不在此解析，由 create_approval_
+            # request 的 B1 单点回填（resolve_bot_space）决定，
+            # 消费面 resource+space 全等匹配不变。
             req = self.create_approval_request(
                 agent_id=agent_id, category=category, action=action,
                 operation_type=op, session_id=session_id,
                 title=title or f"{CATEGORY_LABELS[category]}.{action} 待审批",
-                detail=approval_reason or "",
+                detail=approval_reason or "", resource=resource,
                 actor=actor or f"bot:{agent_id}")
             result["approval_request"] = req
         return result
