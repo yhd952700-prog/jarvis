@@ -61,6 +61,8 @@ export interface ProfileBridge {
   addCurated(text: string): Promise<string[]>;
   removeCurated(text: string): Promise<string[]>;
   onSave(form: ProfileForm): Promise<ProfileData>;
+  onUploadAvatar?(file: File): Promise<string>;
+  onDeleteAvatar?(): Promise<void>;
   onClose(): void;
   onArchive(): void;
   onDelete(): void;
@@ -206,7 +208,7 @@ function ProfileView({ bridge, data, onEdit }: {
   const cats = c.skills_tools.tool_categories || {};
   const catTxt = ([["browser", "浏览器"], ["computer", "电脑"], ["terminal", "终端"],
     ["files", "文件"], ["mcp", "扩展"], ["plugins", "插件"]] as [string, string][])
-    .map(([k, label]) => label + (k === "terminal" ? "(未接通)" : "") + " " + onOff(cats[k])).join(" · ");
+    .map(([k, label]) => label + (k === "terminal" ? "(后端开关控制)" : "") + " " + onOff(cats[k])).join(" · ");
   const permLbl = ({ inherit_global: "继承全局默认", readonly: "只读与拟稿",
     all_open: "全部开放(保留边界审批不变)", custom: "自定义" } as Record<string, string>)
     [c.security.permission_profile] || c.security.permission_profile;
@@ -521,6 +523,32 @@ function ProfileEdit({ bridge, data, onSaved, onCancel }: {
         ))}
       </div>
       <div style={{ display: "flex", gap: "var(--sp-3)", alignItems: "center", flexWrap: "wrap" }}>
+        {f.customAvatar ? (
+          <span className="chip">当前显示自定义头像（优先于吉祥物）</span>
+        ) : null}
+        <label className="chip" style={{ cursor: "pointer" }}>
+          上传自定义头像
+          <input type="file" accept="image/png,image/jpeg,image/gif,image/webp"
+            aria-label="上传自定义头像" style={{ display: "none" }}
+            onChange={(ev) => {
+              const file = ev.target.files && ev.target.files[0];
+              ev.target.value = "";
+              if (!file || !bridge.onUploadAvatar) return;
+              setErr("");
+              bridge.onUploadAvatar(file)
+                .then((src) => set({ customAvatar: src, avatarId: null }))
+                .catch((e: any) => setErr(String(e?.message ?? e)));
+            }} />
+        </label>
+        {f.customAvatar && bridge.onDeleteAvatar ? (
+          <button type="button" className="chip" onClick={() => {
+            setErr("");
+            bridge.onDeleteAvatar!()
+              .then(() => set({ customAvatar: null,
+                avatarId: bridge.avatars[0] ? bridge.avatars[0].id : null }))
+              .catch((e: any) => setErr(String(e?.message ?? e)));
+          }}>删除自定义头像</button>
+        ) : null}
         <button type="button" className="avshuffle"
           onClick={() => {
             const a = bridge.avatars[Math.floor(Math.random() * bridge.avatars.length)];

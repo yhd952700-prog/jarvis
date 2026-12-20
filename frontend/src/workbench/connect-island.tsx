@@ -261,11 +261,13 @@ function ConnectPanel({ snap, bridge }: { snap: ConnectSnapshot; bridge: Connect
                 go("reset");
               }}>
               <span className="jc-sub-ico">{name}</span>
-              <small>官方授权 · 未接通先用 API Key</small>
+              <small>{snap.live ? "官方授权 · 授权后自动回本页" : "官方授权 · 连接后端后可用"}</small>
             </button>
           ))}
         </div>
-        <p className="sub" style={{ margin: "10px 0 0" }}>订阅 OAuth 本模块未接通，未接通前先用 API Key。</p>
+        <p className="sub" style={{ margin: "10px 0 0" }}>{snap.live
+          ? "点上方订阅走官方授权；后端未提供该订阅入口时会明示，可改用下方 API Key。"
+          : "原型模式未连接后端，订阅授权连接后可用；先用下方 API Key 了解流程。"}</p>
         <details className="adv-group">
           <summary>订阅高级设置</summary>
           <div className="grid2">
