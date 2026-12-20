@@ -31,6 +31,13 @@ import json
 from src.common.global_legacy import legacy_deadline, legacy_visible
 
 from src.kernels._crosscutting import kernel_action
+from src.kernels.memory.sleep import (
+    DEFAULT_SIMILARITY_THRESHOLD,
+    duplicate_clusters,
+    entry_text,
+    is_preference_or_decision,
+    pack_items,
+)
 from src.kernels.memory.store import MemoryStore
 
 
@@ -203,19 +210,13 @@ def _default_summarizer(entries: List[MemoryEntry]) -> Any:
     1 entry), not a semantic summary — inject a custom ``summarizer`` (e.g. an
     LLM callable) for genuine semantic compression.
     """
-    return {
-        "kind": "consolidation",
-        "count": len(entries),
-        "items": [
-            {
-                "key": e.key,
-                "value": e.value,
-                "scope": e.scope.value,
-                "tags": sorted(e.tags),
-            }
-            for e in entries
-        ],
-    }
+    # 无损打包单出口在 sleep.pack_items（compress 与睡眠整理共用，
+    # 旧手写打包已删，不留第二实现）。
+    return pack_items([
+        {"key": e.key, "value": e.value, "scope": e.scope.value,
+         "tags": e.tags}
+        for e in entries
+    ])
 
 
 def _tier_ttl(tier: MemoryTier) -> timedelta:
@@ -865,6 +866,241 @@ class MemoryKernel(Kernel):
                 raise
             return per_tier
 
+    # ------------------------------------------------------------------ #
+    # 记忆睡眠整理（V3-V10 前五项之二，2026-12-19）
+    # ------------------------------------------------------------------ #
+    def space_ids(self) -> List[str]:
+        """全部 Space 桶（含 '' legacy）；夜间作业逐桶跑，绝不跨桶合并。"""
+        with self._lock:
+            rows = self._store.load_all()
+            return sorted({str(r.get("space_id") or "") for r in rows})
+
+    @kernel_action("memory.sleep_consolidate", system_actor=True)
+    def sleep_consolidate(
+        self,
+        space_id: Optional[str] = None,
+        *,
+        threshold: float = DEFAULT_SIMILARITY_THRESHOLD,
+        max_entries: int = 2000,
+    ) -> Dict[str, Any]:
+        """夜间睡眠整理一个 Space 桶（精确隔离，跨 Space 绝不合并）。
+
+        判定归 sleep.py 单出口（regex 分词 + numpy 余弦）；本方法只
+        落盘：过期条目删除、近重复合并（保最新/高访问，来源进
+        provenance）、重复偏好/决定沉淀为 persistent 条目、状态写
+        ``sleep:last-run``（可经 delete_by_key 删除）。全量行整理
+        （不只 LRU 缓存）；落盘失败整体回滚内存态，绝不假成功。
+        """
+        if isinstance(max_entries, bool) or not isinstance(max_entries, int) \
+                or max_entries < 1:
+            raise ValueError(f"max_entries 必须是正整数，实际 {max_entries!r}")
+        resolved_space = _resolve_space(space_id)
+        with self._lock:
+            now = utc_now()
+            run_id = str(uuid.uuid4())[:8]
+            entries: List[MemoryEntry] = []
+            bad_rows = 0
+            for row in self._store.load_all():
+                if str(row.get("space_id") or "") != resolved_space:
+                    continue
+                try:
+                    entries.append(_entry_from_row(row))
+                except Exception:
+                    bad_rows += 1
+            entries.sort(key=lambda e: e.created_at or now, reverse=True)
+            entries = entries[:max_entries]
+            scanned = len(entries)
+
+            expired = [
+                e for e in entries
+                if e.expires_at is not None and e.expires_at <= now
+                and e.key != "sleep:last-run"
+            ]
+            expired_ids = {e.id for e in expired}
+            live = [e for e in entries if e.id not in expired_ids
+                    and e.key != "sleep:last-run"]
+
+            # 近重复聚类只在同 tier+scope 内（混 scope 会泄漏高 scope 内容）。
+            to_delete: Dict[str, MemoryEntry] = {
+                _key_hash(e.tier, e.key, e.space_id): e for e in expired
+            }
+            to_persist: Dict[str, MemoryEntry] = {}
+            merged_clusters = 0
+            merged_away = 0
+            sedimented = 0
+            groups: Dict[tuple, List[MemoryEntry]] = {}
+            for entry in live:
+                groups.setdefault((entry.tier, entry.scope), []).append(entry)
+            for (tier, scope), group in groups.items():
+                texts = [entry_text(e.value) for e in group]
+                for cluster in duplicate_clusters(texts, threshold=threshold):
+                    members = [group[i] for i in cluster]
+                    members.sort(
+                        key=lambda e: (e.access_count, e.created_at or now),
+                        reverse=True,
+                    )
+                    canonical, duplicates = members[0], members[1:]
+                    merged_clusters += 1
+                    merged_away += len(duplicates)
+                    pref = any(
+                        is_preference_or_decision(e.key, sorted(e.tags))
+                        for e in members
+                    )
+                    source_ids = [e.id for e in members]
+                    if pref and tier is not MemoryTier.PERSISTENT:
+                        # 重复偏好/决定沉淀：persistent 新条目承接，
+                        # 全部来源删除，provenance 可追溯。
+                        sedimented += 1
+                        key = f"sleep:preference:{canonical.key}"
+                        target = MemoryEntry(
+                            id=str(uuid.uuid4())[:8],
+                            key=key,
+                            value=pack_items([
+                                {"key": e.key, "value": e.value,
+                                 "scope": e.scope.value, "tags": e.tags}
+                                for e in members
+                            ]),
+                            tier=MemoryTier.PERSISTENT,
+                            scope=scope,
+                            created_at=now,
+                            expires_at=None,
+                            tags=set().union(*(e.tags for e in members))
+                            | {"sleep-consolidated", "preference"},
+                            provenance={
+                                "consolidated_from": source_ids,
+                                "sleep_run_id": run_id,
+                                "kind": "preference_sediment",
+                            },
+                            space_id=resolved_space,
+                            legacy_registered_at=(
+                                now if not resolved_space else None
+                            ),
+                        )
+                        to_persist[_key_hash(target.tier, target.key,
+                                             resolved_space)] = target
+                        for e in members:
+                            to_delete[_key_hash(e.tier, e.key,
+                                                e.space_id)] = e
+                    else:
+                        canonical.tags = set(canonical.tags) | {
+                            "sleep-consolidated"
+                        }
+                        prior = []
+                        if isinstance(canonical.provenance, dict):
+                            prior = list(
+                                canonical.provenance.get(
+                                    "consolidated_from") or []
+                            )
+                        canonical.provenance = {
+                            "consolidated_from": prior + [
+                                e.id for e in duplicates
+                            ],
+                            "sleep_run_id": run_id,
+                            "kind": "duplicate_merge",
+                        }
+                        canonical.access_count += sum(
+                            e.access_count for e in duplicates
+                        )
+                        to_persist[_key_hash(canonical.tier, canonical.key,
+                                             resolved_space)] = canonical
+                        for e in duplicates:
+                            to_delete[_key_hash(e.tier, e.key,
+                                                e.space_id)] = e
+
+            status = {
+                "run_id": run_id,
+                "ran_at": now.isoformat(),
+                "space_scope": "space" if resolved_space else "global_legacy",
+                "scanned": scanned,
+                "expired_removed": len(expired),
+                "merged_clusters": merged_clusters,
+                "merged_away": merged_away,
+                "preference_sedimented": sedimented,
+                "bad_rows_skipped": bad_rows,
+                "threshold": float(threshold),
+            }
+            status_entry = MemoryEntry(
+                id=str(uuid.uuid4())[:8],
+                key="sleep:last-run",
+                value=status,
+                tier=MemoryTier.PERSISTENT,
+                scope=MemoryScope.L1,
+                created_at=now,
+                expires_at=None,
+                tags={"sleep-status"},
+                provenance={"sleep_run_id": run_id},
+                space_id=resolved_space,
+                legacy_registered_at=now if not resolved_space else None,
+            )
+            status_hash = _key_hash(
+                status_entry.tier, status_entry.key, resolved_space
+            )
+            to_persist[status_hash] = status_entry
+            # 同一 key_hash 既删又写时以写为准（沉淀目标与来源同名等）。
+            for key_hash in list(to_persist):
+                to_delete.pop(key_hash, None)
+
+            snapshot = dict(self._entries)
+            for key_hash in to_delete:
+                self._entries.pop(key_hash, None)
+            for key_hash, entry in to_persist.items():
+                self._entries[key_hash] = entry
+            try:
+                for key_hash, entry in to_persist.items():
+                    self._store.persist(_entry_to_row(entry, key_hash))
+                for key_hash in to_delete:
+                    self._store.delete(key_hash)
+            except Exception:
+                self._entries = snapshot
+                raise
+            self._evict_to_cap()
+            return status
+
+    def sleep_status(
+        self, space_id: Optional[str] = None
+    ) -> Dict[str, Any]:
+        """睡眠整理状态（计数 only，不摊记忆内容；Space 精确隔离）。"""
+        resolved_space = _resolve_space(space_id)
+        with self._lock:
+            row = None
+            load = getattr(self._store, "load", None)
+            if load is not None:
+                row = load(_key_hash(
+                    MemoryTier.PERSISTENT, "sleep:last-run", resolved_space
+                ))
+            total = sum(
+                1 for r in self._store.load_all()
+                if str(r.get("space_id") or "") == resolved_space
+            )
+            if not row:
+                return {
+                    "ran": False,
+                    "space_scope": (
+                        "space" if resolved_space else "global_legacy"
+                    ),
+                    "total_entries": total,
+                }
+            try:
+                entry = _entry_from_row(row)
+                value = entry.value if isinstance(entry.value, dict) else {}
+            except Exception:
+                value = {}
+            return {
+                "ran": True,
+                "space_scope": "space" if resolved_space else "global_legacy",
+                "total_entries": total,
+                "run_id": value.get("run_id"),
+                "ran_at": value.get("ran_at"),
+                "scanned": int(value.get("scanned") or 0),
+                "expired_removed": int(value.get("expired_removed") or 0),
+                "merged_clusters": int(value.get("merged_clusters") or 0),
+                "merged_away": int(value.get("merged_away") or 0),
+                "preference_sedimented": int(
+                    value.get("preference_sedimented") or 0
+                ),
+                "bad_rows_skipped": int(value.get("bad_rows_skipped") or 0),
+            }
+
     def clear(self, space_id: Optional[str] = None) -> None:
         """清空记忆条目（内存 + 持久化后端）。
 
@@ -1081,3 +1317,19 @@ def compress_memory(
         source_tier, target_tier, scope, summarizer, max_entries,
         older_than, target_key, space_id=space_id,
     )
+
+
+def sleep_consolidate_memory(
+    space_id: Optional[str] = None,
+    *,
+    threshold: float = DEFAULT_SIMILARITY_THRESHOLD,
+) -> Dict[str, Any]:
+    """夜间睡眠整理一个 Space（见 ``MemoryKernel.sleep_consolidate``）。"""
+    return get_memory_kernel().sleep_consolidate(
+        space_id=space_id, threshold=threshold
+    )
+
+
+def memory_sleep_status(space_id: Optional[str] = None) -> Dict[str, Any]:
+    """睡眠整理状态计数（见 ``MemoryKernel.sleep_status``）。"""
+    return get_memory_kernel().sleep_status(space_id=space_id)

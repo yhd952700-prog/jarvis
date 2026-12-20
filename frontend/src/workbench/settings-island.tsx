@@ -55,6 +55,7 @@ export interface SettingsSnapshot {
     auditTrend: string; auditTrendState: string; auditTrendTag: string;
     backupSnap: string; backupSnapState: string; backupSnapTag: string;
     learning: string; learningState: string; learningTag: string;
+    memorySleep: string; memorySleepState: string; memorySleepTag: string;
     evolution: string; evolutionState: string; evolutionTag: string;
     logsDays: number; logsCapMiB: number;
     logsDaysLocked: boolean; logsCapLocked: boolean;
@@ -264,6 +265,9 @@ function OpsRows({ snap, bridge }: { snap: SettingsSnapshot; bridge: SettingsBri
       </Line>
       <Line t="进化中心" d={o.evolution} state={o.evolutionState}>
         <Tag t={o.evolutionTag} />
+      </Line>
+      <Line t="记忆睡眠" d={o.memorySleep} state={o.memorySleepState}>
+        <Tag t={o.memorySleepTag} />
       </Line>
       <Line t="备份清单" d={o.backupSnap} state={o.backupSnapState}>
         <Tag t={o.backupSnapTag} />

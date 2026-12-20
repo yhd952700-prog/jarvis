@@ -3668,6 +3668,11 @@ def get_app() -> FastAPI:
     # 管理员面，唯一权威 src.ai.evolution。
     from .evolution_api import router as evolution_router
     app.include_router(evolution_router)
+
+    # 记忆睡眠整理状态（V3-V10前五项之二）：管理员只读计数，
+    # 唯一权威 kernels/memory，整理只由夜间系统作业触发。
+    from .memory_sleep_api import router as memory_sleep_router
+    app.include_router(memory_sleep_router)
     _startup_mark("路由：health / observability 完成")
 
     # 系统自生成运行状态（Phase 4 status 线）：GET /v1/status，只读。
