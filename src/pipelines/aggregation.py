@@ -18,10 +18,11 @@ Aggregators:
 from __future__ import annotations
 
 import logging
-import math
 from collections import deque
 from dataclasses import dataclass
 from typing import Any, Callable, Deque, Dict, List, Optional, Tuple, Union
+
+from src.common.percentile import percentile
 
 from .base import PipelineContext, PipelineError, PipelineStage
 
@@ -546,24 +547,19 @@ class PercentileAggregator(BaseAggregator):
         self.percentiles = percentiles or [25, 50, 75, 90, 95, 99]
         self.group_by = group_by
 
-    def _compute_percentile(self, sorted_values: List[float], p: float) -> float:
-        """Compute a percentile using nearest-rank method."""
-        if not sorted_values:
-            return 0.0
-        n = len(sorted_values)
-        rank = math.ceil(p / 100.0 * n)
-        rank = max(1, min(rank, n))
-        return sorted_values[rank - 1]
+    # 百分位归 src.common.percentile 单出口（numpy inverted_cdf
+    # nearest-rank，与旧 ceil 取秩逐值等价；空集回 0.0，非法
+    # 百分位 typed error 不再静默钳制）。
 
     def aggregate(self, records: Records, context: PipelineContext) -> Records:
         """Compute percentiles."""
         if self.group_by:
             return self._grouped_percentiles(records)
         else:
-            values = sorted(self._extract_numeric_values(records, self.field))
+            values = self._extract_numeric_values(records, self.field)
             result: Record = {"count": len(values)}
             for p in self.percentiles:
-                val = self._compute_percentile(values, p)
+                val = percentile(values, p, method="inverted_cdf")
                 result[f"p{p}"] = val
                 self._results.append(
                     AggregationResult(
@@ -593,13 +589,12 @@ class PercentileAggregator(BaseAggregator):
 
         result: Records = []
         for key, values in groups.items():
-            sorted_vals = sorted(values)
             group_result: Record = {
                 self.group_by: key,
                 "count": len(values),
             }
             for p in self.percentiles:
-                val = self._compute_percentile(sorted_vals, p)
+                val = percentile(values, p, method="inverted_cdf")
                 group_result[f"p{p}"] = val
                 self._results.append(
                     AggregationResult(

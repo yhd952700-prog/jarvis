@@ -428,7 +428,11 @@ dependencies = [
     #   `import numpy as np`（唤醒/声纹/TTS 的音频数值计算）。同样只靠传递依赖。
     #   src/common/cosine.py 余弦相似度唯一权威（第十八批分片 B 删
     #   vector_store/prompt_cache 手写循环、收 voiceprint 版，惰性
-    #   import、损坏向量 fail-closed 0.0）。
+    #   import、损坏向量 fail-closed 0.0）；src/common/percentile.py
+    #   百分位唯一权威（第二十三批分片 B 删 observability 延迟摘要/
+    #   最近秩、evaluation 线性插值、pipelines nearest-rank 四处
+    #   手写，method higher/nearest/linear/inverted_cdf 逐值等价，
+    #   非有限样本 typed error，惰性 import）。声明已在位、无需锁再生。
     # 版本范围与锁定版一致（pillow 13.0.0 / numpy 2.5.4），上界写法仿照
     #   python-dateutil 的 >=2.9.0,<3.0.0。
     "Pillow>=13.0.0,<14.0.0",

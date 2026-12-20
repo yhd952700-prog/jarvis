@@ -15,6 +15,8 @@ import time
 from collections import deque
 from typing import Any, Dict, Optional
 
+from src.common.percentile import percentile
+
 
 # Create custom registry
 REGISTRY = CollectorRegistry()
@@ -181,16 +183,14 @@ def _latency_summary(samples: deque) -> Dict[str, Any]:
             "max_ms": 0.0,
         }
 
-    def _percentile(p: float) -> float:
-        index = min(count - 1, max(0, int(p * count)))
-        return round(float(ordered[index]), 3)
-
+    # 百分位归 src.common.percentile 单出口（numpy higher，与旧
+    # int(p*n) 索引逐值等价）；非有限样本 typed error 不编造。
     return {
         "count": count,
         "avg_ms": round(sum(ordered) / count, 3),
-        "p50_ms": _percentile(0.50),
-        "p95_ms": _percentile(0.95),
-        "p99_ms": _percentile(0.99),
+        "p50_ms": round(percentile(ordered, 50, method="higher"), 3),
+        "p95_ms": round(percentile(ordered, 95, method="higher"), 3),
+        "p99_ms": round(percentile(ordered, 99, method="higher"), 3),
         "max_ms": round(float(ordered[-1]), 3),
     }
 
@@ -760,23 +760,8 @@ def generate_metrics() -> bytes:
 # peak RSS as current and process CPU as host CPU).
 
 
-def _percentile(values: list, quantile: float) -> float:
-    """Return the ``quantile`` (0..1) percentile of a list of floats.
-
-    Pure-python, no numpy. Returns 0.0 for an empty list. Uses the
-    "nearest-rank" style index so the 99th percentile of a non-empty window is
-    always a real member of the window (never an interpolated fake).
-    """
-    if not values:
-        return 0.0
-    ordered = sorted(values)
-    if quantile <= 0.0:
-        return float(ordered[0])
-    if quantile >= 1.0:
-        return float(ordered[-1])
-    idx = int(round(quantile * (len(ordered) - 1)))
-    idx = max(0, min(len(ordered) - 1, idx))
-    return float(ordered[idx])
+# 百分位归 src.common.percentile 单出口（numpy nearest，与旧 round
+# 最近秩逐值等价：p99 恒为窗内真实成员、绝不插值编造；空窗回 0.0）。
 
 
 class MetricCollector:
@@ -887,7 +872,7 @@ class MetricCollector:
     def _latency_p99_ms(self) -> float:
         with self._lock:
             window = list(self._latencies)
-        return _percentile(window, 0.99) * 1000.0
+        return percentile(window, 99, method="nearest") * 1000.0
 
     def _service_heartbeat_interval(self) -> float:
         now = time.time()

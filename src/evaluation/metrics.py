@@ -19,6 +19,8 @@ from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
 
+from src.common.percentile import percentile as _percentile_value
+
 
 class MetricCategory(str, Enum):
     """Categories of evaluation metrics."""
@@ -1063,20 +1065,11 @@ class MetricAggregator:
         Returns:
             Percentile value
         """
-        values = sorted(self._results.get(name, []))
-        if not values:
-            return 0.0
-
-        k = (len(values) - 1) * percentile / 100.0
-        f = math.floor(k)
-        c = math.ceil(k)
-
-        if f == c:
-            return values[int(k)]
-
-        d0 = values[f] * (c - k)
-        d1 = values[c] * (k - f)
-        return d0 + d1
+        # 百分位归 src.common.percentile 单出口（numpy linear，与旧
+        # 手写线性插值逐值等价；空集回 0.0，非法百分位 typed error）。
+        return _percentile_value(
+            self._results.get(name, []), percentile, method="linear"
+        )
 
     def summary(self, name: str) -> Dict[str, float]:
         """Get a full statistical summary for a metric.
