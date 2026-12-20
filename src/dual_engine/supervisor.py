@@ -207,6 +207,22 @@ class SidecarSupervisor:
         # Node on respawn/restart (resolution alone cannot tell
         # "dev checkout" from "bundled file deleted mid-run").
         self._bundled_required = False
+        # Emergency-latch generation: restart() captures it at call
+        # entry and may only clear a latch that already existed
+        # then. A latch set while that restart was queued behind
+        # the lifecycle lock is a later emergency stop and wins —
+        # clearing it would resurrect the sidecar after the stop.
+        self._emergency_generation = 0
+        # Child currently inside _spawn_and_handshake (monitor
+        # respawn or start): stop/emergency must be able to kill
+        # it instead of returning STOPPED while it is still alive
+        # handshaking beside the reported truth.
+        self._spawning_child: _Child | None = None
+        # Children that survived a kill beside a newer child
+        # (stale respawn): kept so status reports them and the
+        # next stop/restart retries the kill instead of orphaning
+        # them outside supervision.
+        self._survivors: list[_Child] = []
 
     # -- introspection ----------------------------------------------------
 
@@ -302,6 +318,11 @@ class SidecarSupervisor:
                         if self._child is not None
                         and self._child.proc.poll() is None else None),
                 "health_probe_failures": self._health_probe_failures,
+                # Kill survivors beside the reported child: never
+                # hidden behind a running/ok snapshot.
+                "orphaned_pids": [
+                    survivor.proc.pid for survivor in self._survivors
+                    if survivor.proc.poll() is None],
                 "node_version": self._node_version,
                 "restarts_in_window": in_window,
                 "max_restarts": self._config.max_restarts,
@@ -493,8 +514,20 @@ class SidecarSupervisor:
             # health-ok window under the stop — kill the fresh
             # child, land STOPPED, fail closed. Same stale check
             # the monitor respawn path already makes.
-            self._kill_child(child)
-            self._set_state(SupervisorState.STOPPED)
+            if not self._kill_child(child):
+                # Survivor under the latch: keep it as the reported
+                # child in honest FAILED so restart() retries the
+                # kill before spawning beside it — never STOPPED
+                # with a live process hidden from status.
+                with self._lock:
+                    self._child = child
+                    self._last_error = (
+                        f"sidecar child pid={child.proc.pid} did not "
+                        "die after kill; manual restart required"
+                    )[:300]
+                self._set_state(SupervisorState.FAILED)
+            else:
+                self._set_state(SupervisorState.STOPPED)
             raise SidecarError(
                 ErrorCode.SIDECAR_UNAVAILABLE,
                 "sidecar_emergency_stopped: restart required",
@@ -515,39 +548,82 @@ class SidecarSupervisor:
 
     def _stop_locked(self, *, preserve_failed: bool = True) -> None:
         with self._lock:
-            if self._state is SupervisorState.STOPPED:
+            live_survivors = [c for c in self._survivors
+                              if c.proc.poll() is None]
+            if (self._state is SupervisorState.STOPPED
+                    and not live_survivors
+                    and self._spawning_child is None):
                 return
             # Fence the current monitor/respawn before anything
             # else: whatever it spawns from here is stale.
             self._generation += 1
             self._health_probe_failures = 0
             child = self._child
+            spawning = self._spawning_child
+            survivors = list(self._survivors)
             was_failed = self._state is SupervisorState.FAILED
         self._set_state(SupervisorState.STOPPING)
         self._stop_event.set()
+        # Kill an in-flight respawn spawn first: returning STOPPED
+        # while it is still handshaking alive (join timeout was
+        # shorter than the startup timeout) left a live orphan
+        # beside the reported truth, and a following restart ran
+        # two children at once. Killing it makes the monitor's
+        # spawn fail fast and exit through the stale fence.
+        spawning_ok = True
+        if spawning is not None and spawning is not child:
+            spawning_ok = self._kill_child(spawning)
         shutdown_ok = True
         if child is not None:
             shutdown_ok = self._shutdown_child(child)
+        survivors_ok = True
+        for survivor in survivors:
+            if survivor is not child and survivor is not spawning:
+                survivors_ok = self._shutdown_child(survivor) and survivors_ok
         monitor = self._monitor
         if monitor is not None and monitor is not threading.current_thread():
-            monitor.join(timeout=self._config.shutdown_grace_s + 2)
-        if not shutdown_ok:
-            # Child survived SIGKILL (unkillable/D-state): honest
-            # FAILED with the manual-restart surface, child kept so
-            # a later stop/restart retries the kill — never stuck
-            # STOPPING, never a second child beside the survivor,
-            # never a raw TimeoutExpired out of stop().
-            assert child is not None
+            # Bound covers a spawn handshake, a health probe and a
+            # kill wait: a shorter join could return STOPPED with
+            # the monitor still about to install/kill a child.
+            monitor.join(timeout=(
+                self._config.startup_timeout_s
+                + self._config.health_probe_timeout_s
+                + self._config.shutdown_grace_s + 7))
+        if monitor is not None and monitor.is_alive() and (
+                monitor is not threading.current_thread()):
+            # Monitor/respawn did not exit inside its bound: honest
+            # FAILED, never STOPPED over a possibly-live spawn.
             with self._lock:
-                self._monitor = None
                 self._last_error = (
-                    f"sidecar child pid={child.proc.pid} did not die "
-                    "after kill; manual restart required")[:300]
+                    "sidecar monitor/respawn did not exit after "
+                    "stop; manual restart required")[:300]
+            self._set_state(SupervisorState.FAILED)
+            return
+        if not (shutdown_ok and spawning_ok and survivors_ok):
+            # A child survived SIGKILL (unkillable/D-state): honest
+            # FAILED with the manual-restart surface, survivor kept
+            # so a later stop/restart retries the kill — never
+            # stuck STOPPING, never a second child beside the
+            # survivor, never a raw TimeoutExpired out of stop().
+            survivor = next(
+                c for c in (child, spawning, *survivors)
+                if c is not None and c.proc.poll() is None)
+            with self._lock:
+                self._child = survivor
+                self._monitor = None
+                self._survivors = [
+                    c for c in survivors
+                    if c is not survivor and c.proc.poll() is None]
+                self._last_error = (
+                    f"sidecar child pid={survivor.proc.pid} did not "
+                    "die after kill; manual restart required")[:300]
             self._set_state(SupervisorState.FAILED)
             return
         with self._lock:
             self._child = None
             self._monitor = None
+            self._survivors = [
+                c for c in self._survivors if c.proc.poll() is None]
         # A plain stop must not erase FAILED: stopped-after-failed-
         # first-start used to report needs_manual_restart=False and
         # let ensure silently retry, contradicting FAILED's
@@ -646,8 +722,18 @@ class SidecarSupervisor:
         # still spawning; the stop below then kills whatever came up.
         with self._lock:
             self._emergency_stopped = True
+            self._emergency_generation += 1
             self._last_error = "emergency stop latched"
         with self._lifecycle_lock:
+            # Re-assert inside the lock: a restart queued ahead of
+            # this stop may have cleared the latch while spawning;
+            # this stop is the later lifecycle action and its latch
+            # must be the final truth, not a cleared one that lets
+            # a plain start() resurrect the sidecar.
+            with self._lock:
+                self._emergency_stopped = True
+                self._emergency_generation += 1
+                self._last_error = "emergency stop latched"
             self._stop_locked()
 
     def restart(self) -> dict[str, Any]:
@@ -657,8 +743,22 @@ class SidecarSupervisor:
         it silently. Serialized on the lifecycle lock: a double
         click / concurrent restart waits and then restarts the
         recovered child once more, never two children at once."""
+        with self._lock:
+            latch_generation_at_entry = self._emergency_generation
         with self._lifecycle_lock:
             with self._lock:
+                if (self._emergency_stopped
+                        and self._emergency_generation
+                        != latch_generation_at_entry):
+                    # Emergency stop landed while this restart was
+                    # queued: it is the later action and wins. Only
+                    # a restart entered after the stop may clear
+                    # its latch (the manual recovery order).
+                    raise SidecarError(
+                        ErrorCode.SIDECAR_UNAVAILABLE,
+                        "sidecar_emergency_stopped: restart required",
+                        retryable=True,
+                    )
                 self._emergency_stopped = False
                 self._restart_times.clear()
             self._stop_locked(preserve_failed=False)
@@ -769,6 +869,8 @@ class SidecarSupervisor:
                 f"cannot spawn sidecar: {exc}",
             ) from None
         child = _Child(proc=proc, token=token)
+        with self._lock:
+            self._spawning_child = child
         ready_queue: queue.Queue[str] = queue.Queue(maxsize=100)
         threading.Thread(
             target=self._pump_stdout,
@@ -855,8 +957,22 @@ class SidecarSupervisor:
                 )
             return child
         except BaseException:
-            self._kill_child(child)
+            if not self._kill_child(child):
+                # Spawn failed and the child survived the kill:
+                # keep it reported (installed when no live child
+                # stands, else a tracked survivor) so no later
+                # spawn runs beside it unnoticed.
+                with self._lock:
+                    if (self._child is None
+                            or self._child.proc.poll() is not None):
+                        self._child = child
+                    elif child not in self._survivors:
+                        self._survivors.append(child)
             raise
+        finally:
+            with self._lock:
+                if self._spawning_child is child:
+                    self._spawning_child = None
 
     def _await_ready(
         self, child: _Child, ready_queue: queue.Queue[str]
@@ -955,7 +1071,12 @@ class SidecarSupervisor:
         logger.error("sidecar pid=%s did not die after kill", proc.pid)
         return proc.poll() is not None
 
-    def _kill_child(self, child: _Child) -> None:
+    def _kill_child(self, child: _Child) -> bool:
+        """Kill and report whether the child actually died.
+
+        Callers must not assume death: a survivor (unkillable /
+        D-state) respawned beside or hidden behind STOPPED is an
+        orphan outside supervision."""
         proc = child.proc
         try:
             if proc.stdin is not None and not proc.stdin.closed:
@@ -969,6 +1090,7 @@ class SidecarSupervisor:
                 proc.wait(timeout=5)
             except subprocess.TimeoutExpired:
                 logger.error("sidecar pid=%s did not die after kill", proc.pid)
+        return proc.poll() is not None
 
     def _generation_current(self, generation: int) -> bool:
         with self._lock:
@@ -982,6 +1104,11 @@ class SidecarSupervisor:
                     child = self._child
                     state = self._state
                 if child is None:
+                    return
+                if state is SupervisorState.FAILED:
+                    # FAILED is manual-restart-only: if the survivor
+                    # later dies on its own, this monitor must not
+                    # silently respawn and clear that truth.
                     return
                 if child.proc.poll() is None:
                     if (state is SupervisorState.RUNNING
@@ -1045,7 +1172,19 @@ class SidecarSupervisor:
                 "dual-engine sidecar wedged (health probe x%s), "
                 "killing pid=%s for bounded restart",
                 failures, child.proc.pid)
-            self._kill_child(child)
+            if not self._kill_child(child):
+                # Survivor: respawning beside it would orphan it
+                # while status reported the new child running ok.
+                # Honest FAILED (same truth as the stop path); the
+                # survivor stays the reported pid and manual
+                # restart retries the kill before any new spawn.
+                with self._lock:
+                    self._last_error = (
+                        f"sidecar child pid={child.proc.pid} did not "
+                        "die after kill; manual restart required"
+                    )[:300]
+                self._set_state(SupervisorState.FAILED)
+                return False
             return True
         with self._lock:
             if generation == self._generation and self._child is child:
@@ -1089,12 +1228,32 @@ class SidecarSupervisor:
                 # must not die leaving RESTARTING forever.
                 message = str(getattr(exc, "message", exc))
                 with self._lock:
-                    self._last_error = message[:300]
+                    # A superseded respawn (stop killed its spawn)
+                    # must not overwrite the current truth's error.
+                    if generation == self._generation:
+                        self._last_error = message[:300]
+                    survivor = (
+                        self._child is not None
+                        and self._child is not dead
+                        and self._child.proc.poll() is None)
+                    survivor_pid = (
+                        self._child.proc.pid if survivor else None)
                 logger.warning(
                     "dual-engine sidecar restart attempt %s failed: %s",
                     attempt,
                     message,
                 )
+                if survivor and self._generation_current(generation):
+                    # Spawn failed and its child survived the kill:
+                    # another attempt would run beside it. Honest
+                    # FAILED; manual restart retries the kill.
+                    with self._lock:
+                        self._last_error = (
+                            f"sidecar child pid={survivor_pid} did "
+                            "not die after kill; manual restart "
+                            "required")[:300]
+                    self._set_state(SupervisorState.FAILED)
+                    return False
                 continue
             with self._lock:
                 stale = (generation != self._generation
@@ -1107,8 +1266,17 @@ class SidecarSupervisor:
             if stale:
                 # A manual restart/stop superseded this respawn
                 # while it spawned: kill the stale child, never
-                # overwrite the current one and orphan it.
-                self._kill_child(child)
+                # overwrite the current one and orphan it. A
+                # survivor stays tracked/reported and the next
+                # stop/restart retries its kill.
+                if not self._kill_child(child):
+                    with self._lock:
+                        if child not in self._survivors:
+                            self._survivors.append(child)
+                        self._last_error = (
+                            f"stale sidecar child pid={child.proc.pid} "
+                            "did not die after kill; manual restart "
+                            "required")[:300]
                 return False
             self._set_state(SupervisorState.RUNNING)
             return True
