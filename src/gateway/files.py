@@ -982,9 +982,17 @@ def _search_knowledge_library(
 
 
 def _search_enterprise_library(
-    q: str, context: AccountContext, limit: int
+    q: str, context: AccountContext, limit: int,
+    space_id: Optional[str] = None,
 ) -> tuple[List[Dict[str, Any]], str, Optional[str]]:
-    """查企业知识库一路。返回 ``(条目, 状态, 备注)``（状态口径同上）。"""
+    """查企业知识库一路。返回 ``(条目, 状态, 备注)``（状态口径同上）。
+
+    Space 口径与知识库一路一致（effective_space_scope 单权威）：
+    带提示先验 membership 精确过滤，省略成员只看 global_legacy、
+    根不限域——合并搜索不作跨 Space 旁路。"""
+    from .space_guard import effective_space_scope
+
+    eff_space = effective_space_scope(context, space_id)
     try:
         from src.ai.knowledge import service as enterprise_service
         from src.ai.knowledge.service import Viewer
@@ -993,6 +1001,7 @@ def _search_enterprise_library(
             principal=context.principal,
             subtree=tuple(context.subtree or (context.principal,)),
             is_root=bool(context.is_root),
+            space_id=eff_space,
         )
         result = enterprise_service.search(viewer, q, top_k=limit)
     except Exception as exc:  # noqa: BLE001 - 一路查不到不拖垮别的库
@@ -1087,7 +1096,7 @@ def search_all_files(
     )
     entries.extend(kb_hits)
     ent_hits, ent_status, ent_note = _search_enterprise_library(
-        q.strip(), context, limit
+        q.strip(), context, limit, space_id
     )
     sources.append(
         {

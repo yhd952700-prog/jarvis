@@ -994,8 +994,10 @@ def _assert_space_visible(space_id, context) -> None:
 
 
 def _assert_entry_in_space(entry_space_id, space_id, context) -> None:
-    """带 Space 上下文时条目权威 space_id 须等于该 Space，否则
-    中性 404。global_legacy('') 与跨 Space 条目一律不进。"""
+    """实体成员门先行（省略 space_id 也不绕门）；带 Space 上下文
+    时条目权威 space_id 再须等于该 Space，否则中性 404。
+    global_legacy('') 与跨 Space 条目一律不进 Space 视图。"""
+    _assert_space_entity(context, entry_space_id)
     if not space_id:
         return
     _assert_space_visible(space_id, context)
@@ -1016,6 +1018,46 @@ def _assert_decision_in_space(decision_id, space_id, context) -> None:
     if row is None or str(row["space_id"] or "") != str(space_id):
         raise deny(404, _accounts.CODE_MEMORY_FOREIGN_DENIED,
                    _accounts.NEUTRAL_NOT_FOUND_MESSAGE)
+
+
+def _space_entity_ok(context, space_id) -> bool:
+    """实体 Space 成员门（space_guard 单权威）：space-bound 条目/
+    决定非 root 调用者须本人是该 Space 成员——owner 命中、子树
+    命中、省略 space_id 都不绕门；root 不限域；legacy 不收窄。"""
+    from .space_guard import entity_space_member_ok
+
+    return entity_space_member_ok(
+        context.principal, space_id, is_root=bool(context.is_root))
+
+
+def _filter_space_entities(context, items):
+    """按实体成员门过滤（同 Space 判定缓存，避免逐行查库）。"""
+    cache: dict = {}
+    kept = []
+    for item in items:
+        sid = str(item.get("space_id") or "")
+        if sid not in cache:
+            cache[sid] = _space_entity_ok(context, sid)
+        if cache[sid]:
+            kept.append(item)
+    return kept
+
+
+def _assert_space_entity(context, space_id) -> None:
+    if not _space_entity_ok(context, space_id):
+        raise deny(404, _accounts.CODE_MEMORY_FOREIGN_DENIED,
+                   _accounts.NEUTRAL_NOT_FOUND_MESSAGE)
+
+
+def _assert_decision_entity(decision_id, context) -> None:
+    """决定实体门：space-bound 决定 owner 非成员中性 404 零副作用。"""
+    with _connect() as connection:
+        row = connection.execute(
+            "SELECT space_id FROM account_memory_decisions "
+            "WHERE id = ? AND owner = ?",
+            (str(decision_id), context.principal)).fetchone()
+    if row is not None:
+        _assert_space_entity(context, row["space_id"])
 
 
 @router.get("/entries")
@@ -1040,11 +1082,20 @@ def list_entries(
         _assert_space_visible(space_id, context)
         page = _query_entries(owners, q, limit=limit + 1, offset=offset,
                               space_id=space_id)
-    else:
+        has_more = len(page) > limit
+        entries = page[:limit]
+    elif context.is_root:
         # 多取一条判断是否还有下一页，但绝不把它返回给调用方。
         page = _query_entries(owners, q, limit=limit + 1, offset=offset)
-    has_more = len(page) > limit
-    entries = page[:limit]
+        has_more = len(page) > limit
+        entries = page[:limit]
+    else:
+        # 省略 space_id 实体成员门过滤后再分页/计数（owner 命中
+        # 不绕门，被移出成员的 space-bound 条目不进列表与计数）。
+        visible = _filter_space_entities(
+            context, _query_entries(owners, q))
+        entries = visible[offset:offset + limit]
+        has_more = len(visible) > offset + limit
     return {
         "entries": entries,
         "space_id": space_id,
@@ -1437,9 +1488,10 @@ def export_entries(
     payload: MemoryExportRequest,
     context: AccountContext = Depends(require_account_principal),
 ) -> Dict[str, Any]:
-    """导出可见记忆（成员仅自己，主账号可整棵子树），带来源标注。"""
+    """导出可见记忆（成员仅自己，主账号可整棵子树），带来源标注。
+    space-bound 条目过实体成员门（被移出成员不导出）。"""
     owners = _visible_owners(context, payload.scope)
-    entries = _query_entries(owners, "")
+    entries = _filter_space_entities(context, _query_entries(owners, ""))
     fmt = str(payload.format or "json").strip().lower()
     if fmt not in ("json", "md"):
         raise deny(400, "ACCOUNT_FORMAT_INVALID", "导出格式无效")
@@ -1987,7 +2039,8 @@ def list_decisions_endpoint(
         decisions = list_decisions(context.principal, bot_id=bot_id,
                                    space_id=space_id)
     else:
-        decisions = list_decisions(context.principal, bot_id=bot_id)
+        decisions = _filter_space_entities(
+            context, list_decisions(context.principal, bot_id=bot_id))
     return {
         "decisions": decisions,
         "scope": "space" if space_id else ("bot" if bot_id else "all"),
@@ -2004,7 +2057,8 @@ def match_decisions_endpoint(
     return {
         "query": q,
         "bot_id": bot_id,
-        "decisions": match_decisions(context.principal, bot_id, q),
+        "decisions": _filter_space_entities(
+            context, match_decisions(context.principal, bot_id, q)),
     }
 
 
@@ -2014,6 +2068,7 @@ def apply_decision_endpoint(
     space_id: Optional[str] = Query(None, max_length=128),
     context: AccountContext = Depends(require_write_account_principal),
 ) -> Dict[str, Any]:
+    _assert_decision_entity(decision_id, context)
     _assert_decision_in_space(decision_id, space_id, context)
     applied = apply_decision(context.principal, decision_id)
     if applied is None:
@@ -2027,6 +2082,7 @@ def delete_decision_endpoint(
     space_id: Optional[str] = Query(None, max_length=128),
     context: AccountContext = Depends(require_write_account_principal),
 ) -> Dict[str, Any]:
+    _assert_decision_entity(decision_id, context)
     _assert_decision_in_space(decision_id, space_id, context)
     if not delete_decision(context.principal, decision_id):
         raise deny(404, _accounts.CODE_SUBTREE_DENIED, _accounts.NEUTRAL_NOT_FOUND_MESSAGE)
@@ -2046,9 +2102,10 @@ def search_memories_endpoint(
     带 reader_bot_id 时按 Memory scope 过滤（H2：私有/越权不返回）。"""
     if space_id:
         _assert_space_visible(space_id, context)
-    results = search_memories_cross_bot(
-        context.principal, q, limit=limit,
-        reader_bot_id=reader_bot_id, space_id=space_id)
+    results = _filter_space_entities(
+        context, search_memories_cross_bot(
+            context.principal, q, limit=20,
+            reader_bot_id=reader_bot_id, space_id=space_id))[:limit]
     return {"query": q, "results": results, "space_id": space_id}
 
 
@@ -2056,8 +2113,22 @@ def search_memories_endpoint(
 def memory_layers_endpoint(
     context: AccountContext = Depends(require_account_principal),
 ) -> Dict[str, Any]:
-    """记忆分层总览：会话 / 长期 / playbook / 决定规则四层计数。"""
-    return memory_layers_summary(context.principal)
+    """记忆分层总览：会话 / 长期 / playbook / 决定规则四层计数。
+    长期/决定计数过实体成员门（被移出成员不泄漏 space-bound 数）。"""
+    summary = memory_layers_summary(context.principal)
+    if not context.is_root:
+        with _connect() as connection:
+            entry_spaces = [row[0] for row in connection.execute(
+                "SELECT space_id FROM account_memory_entries "
+                "WHERE owner = ?", (context.principal,))]
+            decision_spaces = [row[0] for row in connection.execute(
+                "SELECT space_id FROM account_memory_decisions "
+                "WHERE owner = ?", (context.principal,))]
+        summary["layers"]["long_term"]["count"] = sum(
+            1 for sid in entry_spaces if _space_entity_ok(context, sid))
+        summary["layers"]["decisions"]["count"] = sum(
+            1 for sid in decision_spaces if _space_entity_ok(context, sid))
+    return summary
 
 
 # --------------------------------------------------------------------------- #
