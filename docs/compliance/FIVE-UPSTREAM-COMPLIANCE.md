@@ -1722,7 +1722,7 @@ International License and credited to NVIDIA where Settings lists it.
 ## Paperclip
 移植包：`src/integrations/paperclip/`
 
-#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `705a01902125cabe2b2c9b91480b0953`, 17147 bytes, verbatim)
+#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `e5754244ca3e5aae72dd138fb82b8334`, 18295 bytes, verbatim)
 
 ````markdown
 # Third-party notices — Paperclip ports
@@ -2042,9 +2042,30 @@ SOFTWARE.
   sample content never does; core unavailable fails closed
   (statistics call raises, no summary fabricated).
 - LICENSE.txt unchanged verbatim copy.
+
+## Dual-engine twenty-sixth batch A: artifact report core (2026-12-19)
+- sidecar/src/artifact-report.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE). IPC artifacts.report with Space
+  envelope guard (global_legacy bucket, payload
+  space_id/artifact_space_id cross-space claim refused); JARVIS
+  artifact report rules preserved verbatim (2700-case differential
+  parity vs deleted Python, 0 mismatches).
+- src/artifacts/report.py: Python judgement deleted, now adapter
+  over src/dual_engine/artifact_report.py; artifact index,
+  filesystem verification, journal reading and text assembly stay
+  Python; only encoded facts (integer ids with string-sort ranks,
+  versions, sizes, existence and status enums) cross IPC, never a
+  file path, hash value, execution id or file content; core
+  unavailable fails closed (report call raises, no usage summary
+  or suggestion list fabricated); suggestions never delete
+  anything.
+- LICENSE.txt unchanged verbatim copy.
 ````
 
-#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `93b7a70c5d4f69c37660e899a025ca12`, 27975 bytes, verbatim)
+#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `3e5d107e87b10c8cc1cf62bc79105606`, 30143 bytes, verbatim)
 
 ````json
 {
@@ -2375,6 +2396,29 @@ SOFTWARE.
         "src/common/descriptive_stats.py"
       ],
       "wiring_status": "wired default on: descriptive statistics judgement"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, report call raises, no usage summary or suggestion list fabricated)",
+      "jarvis_path": "src/dual_engine/artifact_report.py",
+      "jarvis_paths": [
+        "src/dual_engine/artifact_report.py",
+        "sidecar/src/artifact-report.ts",
+        "src/artifacts/report.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine twenty-sixth batch A (2026-12-19): artifact report judgement (latest write observation per workspace+path, workspace usage aggregation, cleanup suggestion classification -- failed/cancelled execution leftovers, version pileup, duplicate content, stale records -- execution outcome classification and final reclaimable-first sort) true-ported to TypeScript sole authority sidecar/src/artifact-report.ts (IPC artifacts.report, Space envelope guard with global_legacy bucket, fail-closed no fallback, no usage summary or suggestion list fabricated when the core is down; suggestions never delete anything); Python src/artifacts/report.py judgement deleted, adapter only over src/dual_engine/artifact_report.py (artifact index, filesystem verification, journal reading and text assembly stay Python; only encoded facts -- integer ids with string-sort ranks, versions, sizes, existence and status enums -- cross IPC, never a file path, hash value, execution id or file content). Validator judgement form after packages/shared/src/validators/*; JARVIS criteria preserved verbatim (2700-case differential parity vs deleted Python, 0 mismatches).",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/artifact-report.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/artifacts/report.py"
+      ],
+      "wiring_status": "wired default on: artifact report judgement"
     }
   ],
   "note": "Per-module SBOM registration (source of truth for the ported-upstream components). Merged into the root CycloneDX SBOM docs/compliance/sbom-cyclonedx.json by scripts/generate_sbom.py (ported-components step reads this file); do not hand-edit the generated root inventory.",

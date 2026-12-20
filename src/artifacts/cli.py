@@ -26,6 +26,7 @@ from typing import Any, Dict, List, Optional
 from src.ai.workspace import resolve_in_workspace, workspace_root
 from src.common.byte_format import ByteFormatError, format_byte_size
 from src.common.text_table import render_text_table
+from src.dual_engine.computer import SidecarUnavailableError
 
 from .index import ArtifactIndex, default_index_path
 from .report import (
@@ -445,7 +446,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             return _cmd_usage(index, args)
         if args.command == "cleanup":
             return _cmd_cleanup(index, args)
-    except (ValueError, sqlite3.DatabaseError) as exc:
+    except (ValueError, sqlite3.DatabaseError, SidecarUnavailableError) as exc:
         print(f"错误：{exc}", file=sys.stderr)
         return 2
     finally:

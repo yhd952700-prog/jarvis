@@ -315,3 +315,24 @@ SOFTWARE.
   sample content never does; core unavailable fails closed
   (statistics call raises, no summary fabricated).
 - LICENSE.txt unchanged verbatim copy.
+
+## Dual-engine twenty-sixth batch A: artifact report core (2026-12-19)
+- sidecar/src/artifact-report.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE). IPC artifacts.report with Space
+  envelope guard (global_legacy bucket, payload
+  space_id/artifact_space_id cross-space claim refused); JARVIS
+  artifact report rules preserved verbatim (2700-case differential
+  parity vs deleted Python, 0 mismatches).
+- src/artifacts/report.py: Python judgement deleted, now adapter
+  over src/dual_engine/artifact_report.py; artifact index,
+  filesystem verification, journal reading and text assembly stay
+  Python; only encoded facts (integer ids with string-sort ranks,
+  versions, sizes, existence and status enums) cross IPC, never a
+  file path, hash value, execution id or file content; core
+  unavailable fails closed (report call raises, no usage summary
+  or suggestion list fabricated); suggestions never delete
+  anything.
+- LICENSE.txt unchanged verbatim copy.
