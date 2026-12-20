@@ -42,6 +42,7 @@ from enum import Enum
 from pathlib import Path
 from typing import Any, BinaryIO, Dict, List, Optional, Set, Tuple
 
+from src.common.env_file import parse_env_line
 from src.kernels.audit.durability import vacuum_into
 
 logger = logging.getLogger(__name__)
@@ -310,11 +311,6 @@ def _env_secret_purpose(name: str) -> bytes:
     return _jwt_dpapi_purpose()
 
 
-def _env_value_parts(body: str) -> Tuple[str, str]:
-    name, sep, value = body.partition("=")
-    return name.strip(), (value.strip().strip('"').strip("'") if sep else "")
-
-
 def _extract_env_secrets(raw: bytes) -> Tuple[bytes, Optional[Dict[str, Any]]]:
     """把 app.env 里的密钥密文还原成明文；返回 ``(内容, 标记)``。
 
@@ -332,8 +328,10 @@ def _extract_env_secrets(raw: bytes) -> Tuple[bytes, Optional[Dict[str, Any]]]:
     from src.security.encryption import is_machine_bound_payload, unwrap_machine_bound
 
     for index, line in enumerate(lines):
-        body = line.rstrip("\r\n")
-        name, value = _env_value_parts(body)
+        parsed = parse_env_line(line.rstrip("\r\n"))
+        if parsed is None:
+            continue
+        name, value = parsed
         if name not in names:
             continue
         if not is_machine_bound_payload(value):
@@ -425,8 +423,10 @@ def restore_machine_bound_material(
     lines = text.splitlines(keepends=True)
     rewrapped = False
     for index, line in enumerate(lines):
-        body = line.rstrip("\r\n")
-        name, value = _env_value_parts(body)
+        parsed = parse_env_line(line.rstrip("\r\n"))
+        if parsed is None:
+            continue
+        name, value = parsed
         if name not in wanted or is_machine_bound_payload(value):
             continue
         try:

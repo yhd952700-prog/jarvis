@@ -41,6 +41,7 @@ from typing import Any
 from packaging.version import InvalidVersion, Version
 
 from src.common.atomic_write import atomic_write_bytes, atomic_write_text
+from src.common.env_file import parse_env_line, parse_env_text
 from src.common.fs_permissions import restrict_to_current_user
 from src.security.encryption import (
     is_machine_bound_payload,
@@ -362,19 +363,12 @@ def _check_model_key(data_dir: Path, target_version: str) -> CompatFinding:
 
 
 def _read_app_env(path: Path) -> dict[str, str]:
-    values: dict[str, str] = {}
     if not path.is_file():
-        return values
+        return {}
     try:
-        for line in path.read_text(encoding="utf-8").splitlines():
-            stripped = line.strip()
-            if not stripped or stripped.startswith("#") or "=" not in stripped:
-                continue
-            key, value = stripped.split("=", 1)
-            values[key.strip()] = value
+        return parse_env_text(path.read_text(encoding="utf-8"))
     except OSError:
-        return values
-    return values
+        return {}
 
 
 def _check_app_env(data_dir: Path, target_version: str) -> CompatFinding:
@@ -594,11 +588,10 @@ def _downgrade_app_env(data_dir: Path) -> dict[str, Any]:
     lines = path.read_text(encoding="utf-8").splitlines()
     changed: list[str] = []
     for index, line in enumerate(lines):
-        stripped = line.strip()
-        if not stripped or stripped.startswith("#") or "=" not in stripped:
+        parsed = parse_env_line(line)
+        if parsed is None:
             continue
-        key, value = stripped.split("=", 1)
-        key = key.strip()
+        key, value = parsed
         if key not in _SECRET_ENV_KEYS or not is_machine_bound_payload(value):
             continue
         purpose = (

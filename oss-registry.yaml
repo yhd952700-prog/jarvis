@@ -1005,7 +1005,7 @@ components:
     category: runtime-transitive
     used: "yes"
     risk: low
-    action: "src/ 直接 import（dotenv）；随包实测 1.2.3。"
+    action: "src/common/env_file.py 单出口唯一 .env/app.env 文件解析权威（第十六批 B 删 config_manager/app_env_secrets/backup_manager/jwt_handler/upgrade-compat 五处手写 partition/split+strip 引号解析，interpolate=False 密钥字面保真；desktop/service load_dotenv 同一权威）；pyproject 已直接声明 python-dotenv>=1.0.0、锁 1.2.4，随包实测 1.2.4。"
   - name: python-multipart
     import_name: python_multipart
     license: "Apache-2.0"

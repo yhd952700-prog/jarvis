@@ -124,6 +124,9 @@ dependencies = [
     # 启动器 scripts/start_jarvis.py 用它把仓库根 .env 载入进程环境
     # （SECRET_KEY / APP_ENV 对网关可见），失败时回退到已导出的环境变量。
     # requirements.txt 早已锁进该包，这里补齐声明，避免"能 import 却未声明"。
+    # 另为 .env/app.env 文件解析唯一权威（2026-12-19 全球扩展第十六批
+    # 分片 B：src/common/env_file.py 单出口删五处手写解析，
+    # interpolate=False；BSD-3-Clause，锁 1.2.4 已在册、无需锁再生）。
     "python-dotenv>=1.0.0",
     "prometheus-client>=0.19.0",
     # cron 计算（例程 CronSchedule.next_after 与 workers 调度器的 cron
