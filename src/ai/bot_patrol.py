@@ -93,6 +93,7 @@ WINDOW_SECONDS = 3600.0
 MAX_RESTARTS = 3
 PROBATION_MAX_RESTARTS = 1
 BASE_BACKOFF_SECONDS = 60.0
+GOAL_STALL_SECONDS = 86400.0
 
 
 class BotPatrolUnavailable(RuntimeError):
@@ -187,7 +188,7 @@ def assess_pump(
     不可用抛 :class:`BotPatrolUnavailable`，绝不伪造判定。
     """
     outcome = _core_call(
-        "assess_pump",
+    "assess_pump",
         {
             "pump_status": pump_status,
             "queue_status": queue_status,
@@ -211,6 +212,32 @@ def assess_pump(
         "verdict": str(outcome.get("verdict") or ""),
         "reason": str(outcome.get("reason") or ""),
     }
+
+
+def assess_goal(goal, *, now, stall_seconds=GOAL_STALL_SECONDS, space_id=None, client=None):
+    """单目标盯守判定（TS 唯一权威 goal_watch）：terminal/overdue/stalled/ok。"""
+    def _num(v):
+        return float(v) if isinstance(v,(int,float)) and v==v else None
+    outcome=_core_call("goal_watch",{
+        "state": str(goal.get("state") or goal.get("status") or ""),
+        "due_at": _num(goal.get("due_at")),
+        "last_progress_at": _num(goal.get("last_progress_at") or goal.get("updated_at")),
+        "created_at": _num(goal.get("created_at")),
+        "now": float(now), "stall_seconds": float(stall_seconds),
+    }, space_id=space_id or goal.get("space_id"), client=client)
+    return {"goal_id": str(goal.get("goal_id") or goal.get("id") or ""),
+            "verdict": str(outcome.get("verdict") or ""),
+            "reason": str(outcome.get("reason") or "")}
+
+def _collect_goals():
+    """默认目标面：jarvis_goals.json 单一账本只读收集（不另存真相）。"""
+    try:
+        from src.common.data_paths import workspace_store_path
+        raw=json.loads(Path(workspace_store_path("jarvis_goals.json")).read_text(encoding="utf-8"))
+    except Exception:
+        return []
+    items=raw.values() if isinstance(raw,dict) else raw
+    return [g for g in items if isinstance(g,dict)]
 
 
 def _restart_guard(
@@ -313,6 +340,8 @@ async def run_patrol_once(
     probation_max_restarts: int = PROBATION_MAX_RESTARTS,
     base_backoff_seconds: float = BASE_BACKOFF_SECONDS,
     client: Any = None,
+    goals: Optional[List[Dict[str, Any]]] = None,
+    goal_stall_seconds: float = GOAL_STALL_SECONDS,
 ) -> Dict[str, Any]:
     """跑一轮巡检：判定每个泵 → 护栏内拉起 → 审计 + 通报 → 落盘。
 
@@ -487,6 +516,28 @@ async def run_patrol_once(
             entry["error"] = type(exc).__name__
         report.append(entry)
 
+
+    # ── 目标盯守（V3 主动）：同巡检链一轮，判定 TS 唯一权威 ──
+    goal_report: List[Dict[str, Any]] = []
+    for goal in (goals if goals is not None else _collect_goals()):
+        entry = {"goal_id": str(goal.get("goal_id") or goal.get("id") or "")}
+        try:
+            verdict = assess_goal(goal, now=ts, stall_seconds=goal_stall_seconds, client=client)
+            entry.update(verdict)
+            if verdict["verdict"] in ("overdue", "stalled"):
+                entry["action"] = "notified"
+                notifier(
+                    f"goal-watch:{entry['goal_id']}:{verdict['verdict']}",
+                    f"目标需要你看一眼：{entry['goal_id']}",
+                    f"目标 {entry['goal_id']} 已{'到期未完成' if verdict['verdict']=='overdue' else '长时间无进展'}，巡检已提醒，未代跑、未绕审批。",
+                )
+                _audit("patrol.goal_watch", verdict["verdict"], {"goal_id": entry["goal_id"], "reason": verdict["reason"]})
+            else:
+                entry["action"] = "none"
+        except Exception as exc:  # fail-closed: no fabricated verdict
+            entry.update({"verdict": "error", "action": "none", "error": type(exc).__name__})
+        goal_report.append(entry)
+
     try:
         _save_state(state, state_path)
     except Exception:  # noqa: BLE001 - 落盘失败只记日志（护栏记忆丢失要在报告里如实标注）
@@ -497,6 +548,8 @@ async def run_patrol_once(
         "bots": report,
         "restarted": sum(1 for r in report if r.get("action") == "restarted"),
         "escalated": sum(1 for r in report if r.get("action") == "escalated"),
+        "goals": goal_report,
+        "goals_flagged": sum(1 for r in goal_report if r.get("action") == "notified"),
     }
 
 
@@ -507,6 +560,7 @@ __all__ = [
     "STALL_SECONDS",
     "WINDOW_SECONDS",
     "BotPatrolUnavailable",
+    "assess_goal",
     "assess_pump",
     "patrol_state",
     "run_patrol_once",

@@ -310,6 +310,29 @@ export function restartGuard(params: Obj): RestartGuard {
   };
 }
 
+// Goal-watch judgement (V3 proactive, Paperclip heartbeat watchdog
+// form): one goal snapshot -> terminal | overdue | stalled | ok.
+// Deterministic only; Python collects goals, persists state, notifies.
+export function assessGoalWatch(params: Obj): Record<string, unknown> {
+  const now = finiteNumber(params.now, "now");
+  const stallSeconds = finiteNumber(params.stall_seconds ?? 86400, "stall_seconds");
+  const state = strOrEmpty(params.state).toLowerCase();
+  if (TERMINAL_GOALS.has(state) || state === "completed_unattributed" || state === "interrupted") {
+    return { verdict: "terminal", reason: state };
+  }
+  const dueAt = typeof params.due_at === "number" && Number.isFinite(params.due_at) ? params.due_at : null;
+  if (dueAt !== null && dueAt <= now) {
+    return { verdict: "overdue", reason: "due_at_passed", overdue_seconds: now - dueAt };
+  }
+  const last = typeof params.last_progress_at === "number" && Number.isFinite(params.last_progress_at)
+    ? params.last_progress_at
+    : (typeof params.created_at === "number" && Number.isFinite(params.created_at) ? params.created_at : null);
+  if (last !== null && now - last >= stallSeconds) {
+    return { verdict: "stalled", reason: "no_progress", idle_seconds: now - last };
+  }
+  return { verdict: "ok", reason: "" };
+}
+
 export interface BotPatrolRequest {
   space_id?: unknown;
   method?: unknown;
@@ -337,6 +360,8 @@ export function dispatchBotPatrol(
   switch (request.method) {
     case "assess_pump":
       return { ...assessPump(params) };
+    case "goal_watch":
+      return { ...assessGoalWatch(params) };
     case "restart_guard":
       return { ...restartGuard(params) };
     default:
