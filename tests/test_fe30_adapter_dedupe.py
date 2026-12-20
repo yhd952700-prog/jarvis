@@ -135,8 +135,8 @@ def _top_level_bodies(segment: str) -> dict[str, tuple[str, str]]:
     defs = [(m.start(), m.group(1), m.group(2)) for m in re.finditer(
         r"(?m)(?:^  |\}\s{2,})(?:async\s+)?function\s+"
         r"([A-Za-z_$][\w$]*)\s*\(([^)]*)\)\s*\{", segment)]
-    assert len(defs) == 426, len(defs)  # HEAD segment 429 (guard stale) - fe31 trio/dead
-    assert len({name for _, name, _ in defs}) == 426
+    assert len(defs) == 430, len(defs)  # global29 merge: 427 integration +localWeights +workflowGraph*2
+    assert len({name for _, name, _ in defs}) == 430
     bodies: dict[str, tuple[str, str]] = {}
     for idx, (pos, name, params) in enumerate(defs):
         end = (defs[idx + 1][0] if idx + 1 < len(defs)
@@ -155,11 +155,11 @@ def _exported_bodies() -> tuple[list[str], dict[str, tuple[str, str]]]:
 def test_value_keys_exactly_six_and_counts_held():
     author = _author()
     keys, host = _keys_and_host(author)
-    # fe32 sync: 370 keys (other lines added ops*/enterprise
-    # channels consumed by external host-settings.js, which the
-    # index-only host extraction missed; include it so zero-call
-    # is measured on the real consumer surface).
-    assert len(keys) == 370 and len(set(keys)) == 370
+    # fe32 sync: 370 keys + opsSelfHeal = 371 on integration;
+    # global29 merge +localWeights (B) +workflowGraphDefinitions/
+    # workflowSaveGraphDefinition (C) = 374 merged real count.
+    # Host consumer surface includes external host-settings.js.
+    assert len(keys) == 374 and len(set(keys)) == 374
     host_settings = (ROOT / "ui2-workbench" / "assets"
                      / "host-settings.js").read_text(encoding="utf-8")
     host_all = host + host_settings
@@ -168,10 +168,10 @@ def test_value_keys_exactly_six_and_counts_held():
     assert props == set(keys)  # zero-call 0, no unexported access
     calls = set(re.findall(r"\bA\.([A-Za-z_$][\w$]*)\s*\(", host_all))
     calls |= set(re.findall(r"\bJarvisAdapter\.([A-Za-z_$][\w$]*)\s*\(", host_all))
-    assert calls <= set(keys) and len(calls) == 365
+    assert calls <= set(keys) and len(calls) == 369
     assert not re.findall(r"\b(?:A|JarvisAdapter)\[", host_all)
     _, exported = _exported_bodies()
-    assert len(exported) == 364
+    assert len(exported) == 368  # 374 keys - 6 value keys
     assert sorted(set(keys) - set(exported)) == [
         "apiRejected", "connected", "gatewayReconnect",
         "live", "modeReason", "sessionInfo"]

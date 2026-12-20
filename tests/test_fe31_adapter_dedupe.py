@@ -116,8 +116,8 @@ def _bodies(segment: str) -> dict[str, tuple[str, str]]:
     defs = [(m.start(), m.group(1), m.group(2)) for m in re.finditer(
         r"(?m)(?:^  |\}\s{2,})(?:async\s+)?function\s+"
         r"([A-Za-z_$][\w$]*)\s*\(([^)]*)\)\s*\{", segment)]
-    assert len(defs) == 426, len(defs)  # fe32: +6 ops channels
-    assert len({name for _, name, _ in defs}) == 426
+    assert len(defs) == 430, len(defs)  # global29 merge: +localWeights +workflowGraph*2 on integration 427
+    assert len({name for _, name, _ in defs}) == 430
     bodies = {}
     for idx, (pos, name, params) in enumerate(defs):
         end = (defs[idx + 1][0] if idx + 1 < len(defs)
