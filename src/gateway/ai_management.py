@@ -5322,12 +5322,15 @@ def get_team(
     """
     viewer = _as_viewer(viewer)
     _team_viewer_or_404(viewer)
+    from src.ai.team_service import get_team_service
     from src.ai.team_store import get_team_store
 
     store = get_team_store()
     return {
         "members": store.list_members(),
         "summary": store.team_summary(),
+        # V4 组队实况：每角色队员数/在跑/扩编上限（动态扩编真状态）。
+        "formation": get_team_service().team_formation(),
     }
 
 
@@ -5475,7 +5478,7 @@ def _delegate_team_task_once(
     ):
         raise HTTPException(
             status_code=409,
-            detail="这名队员正在忙，第二次派活不并行抢占。请等它做完或先叫停。",
+            detail="这个角色的队员已达扩编上限且全在忙，不并行抢占。请等一件做完或先叫停。",
         )
     return {"delegation": result}
 
