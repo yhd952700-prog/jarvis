@@ -40,6 +40,7 @@ on:
       - "src/evaluation/metrics.py"
       - "src/evaluation/human_eval.py"
       - "src/ai/ops_console.py"
+      - "src/ai/eval_report.py"
       - "packaging/dual-engine-manifest.json"
       - "packaging/stage_payload.py"
       - "packaging/toolchain.py"
@@ -157,6 +158,7 @@ on:
       - "src/evaluation/metrics.py"
       - "src/evaluation/human_eval.py"
       - "src/ai/ops_console.py"
+      - "src/ai/eval_report.py"
       - "packaging/dual-engine-manifest.json"
       - "packaging/stage_payload.py"
       - "packaging/toolchain.py"
@@ -341,6 +343,7 @@ jobs:
             tests/test_dual_engine_evaluation_metrics.py \
             tests/test_dual_engine_agreement_metrics.py \
             tests/test_dual_engine_ops_token_report.py \
+            tests/test_dual_engine_eval_report.py \
             tests/test_dual_engine_protocol_jsonschema_equivalence.py \
             tests/test_dual_engine_recovery.py \
             tests/test_dual_engine_routines_schedule.py \

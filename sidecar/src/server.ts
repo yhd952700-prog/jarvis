@@ -74,6 +74,7 @@ import { dispatchRateJudgement } from "./rate-judgement.ts";
 import { dispatchEvaluationMetrics } from "./evaluation-metrics.ts";
 import { dispatchAgreementMetrics } from "./agreement-metrics.ts";
 import { dispatchOpsTokenReport } from "./ops-token-report.ts";
+import { dispatchEvalReport } from "./evaluation-report.ts";
 import { dispatchRuntime } from "./runtime/runtime-contract.ts";
 
 interface BootConfig {
@@ -381,7 +382,8 @@ async function dispatch(
     case "rate.judgement":
     case "evaluation.metrics":
     case "evaluation.agreement":
-    case "ops.token_report": {
+    case "ops.token_report":
+    case "evaluation.report": {
       // Space layer (final): signed envelope space must match params space.
       if (!envelopeSpaceId || envelopeSpaceId !== params.space_id) {
         throw new RpcError("CONTRACT_INVALID", "space mismatch", 403);
@@ -557,6 +559,12 @@ async function dispatch(
                                               })
                                           : method === "ops.token_report"
                                             ? dispatchOpsTokenReport({
+                                                space_id: params.space_id as string,
+                                                method: params.op as string,
+                                                params: params.payload as Record<string, unknown>,
+                                              })
+                                          : method === "evaluation.report"
+                                            ? dispatchEvalReport({
                                                 space_id: params.space_id as string,
                                                 method: params.op as string,
                                                 params: params.payload as Record<string, unknown>,

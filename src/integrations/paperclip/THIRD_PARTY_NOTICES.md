@@ -406,3 +406,21 @@ SOFTWARE.
   credential; core unavailable fails closed
   (report call raises, no report fabricated).
 - LICENSE.txt unchanged verbatim copy.
+## Dual-engine thirty-first batch A: eval report core (2026-12-20)
+- sidecar/src/evaluation-report.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE). IPC evaluation.report with Space
+  envelope guard (global_legacy bucket, payload
+  space_id/eval_report_space_id cross-space claim refused); JARVIS
+  evaluation report rules preserved verbatim (1500-case
+  differential parity vs deleted Python, 0 mismatches).
+- src/ai/eval_report.py: Python judgement deleted, now
+  adapter over src/dual_engine/eval_report.py; evaluation history
+  stays Python; feedback text and goal ids identity-encoded to
+  integer codes and timestamps to epoch facts, only codes, epochs,
+  scores and flags cross IPC, never feedback text, a goal id, user
+  content or a credential; core unavailable fails closed
+  (report call raises, no report fabricated).
+- LICENSE.txt unchanged verbatim copy.

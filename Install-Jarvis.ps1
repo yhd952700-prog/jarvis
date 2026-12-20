@@ -756,6 +756,21 @@ foreach ($uninstaller in @("Uninstall-Jarvis.exe", "unins000.exe")) {
     break
   }
 }
+# 建组前先删已知组链集（第三十一批 C，与 ISS [InstallDelete] 整组清
+# 同口径、与 NSI 卸载删除集一致）：新版不再随包的目标（如 zip 源无
+# signing/ 时跳过建的证书链）旧链不留坏孤儿；只删已知链名，不递归
+# 清组目录，用户自放文件不动。
+$staleGroupLinks = @(
+  "Jarvis.lnk", "使用说明.lnk", "许可证与合规材料（离线）.lnk",
+  "收集诊断信息（离线）.lnk", "测试证书工具（安装信任）.lnk",
+  "测试证书工具（移除信任）.lnk", "卸载 Jarvis.lnk"
+)
+foreach ($staleName in $staleGroupLinks) {
+  $staleLink = Join-Path $groupDir $staleName
+  if (Test-Path -LiteralPath $staleLink) {
+    Remove-Item -LiteralPath $staleLink -Force
+  }
+}
 foreach ($entry in $groupLinks) {
   if (-not (Test-Path -LiteralPath $entry.Target)) { continue }
   $link = Join-Path $groupDir $entry.Name
