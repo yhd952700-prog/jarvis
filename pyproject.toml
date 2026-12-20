@@ -301,6 +301,26 @@ dependencies = [
     # 升级须重跑 tests/company_space/test_casbin_decision.py 全矩阵。
     "pycasbin==2.8.0",
     "mem0ai>=2.0.20",
+    # Graphiti 时序知识图谱（2026-12-19 触发候选装入分片 A 真装）：
+    # kernels/memory 唯一权威下的图谱后端（实体/关系/valid_from/
+    # valid_to，Space group 隔离），src/kernels/memory/graph.py 懒导入。
+    # Apache-2.0；[relate] extra 带 relate-db==1.0.1 嵌入驱动
+    # （Apache-2.0、零核心依赖、win_amd64 轮在位，单机进程内落盘，
+    # 无 Neo4j/FalkorDB 常驻服务；falkordblite 含 SSPL/AGPL 已排除，
+    # Cognee 同批实测排除见 oss-registry）。核心硬依赖 neo4j 驱动
+    # （Apache-2.0）随包入锁，本仓不直连 Neo4j 服务。钉死 ==1.0.1
+    # 为实测版本（relate extra 亦钉 relate-db==1.0.1），升级须重跑
+    # tests/kernels/memory/test_temporal_graph.py。锁/SBOM/清单再生
+    # 留合并协调员串行，本片只改声明、不碰锁文件。
+    "graphiti-core[relate]==1.0.1",
+    # opik：LLM 评估唯一权威（2026-12-19 触发候选装入分片 B；
+    # Apache-2.0 全仓无 ee 分裂，实测 2.5.7）。只用 SDK 本地启发式
+    # 指标（src/evaluation/llm_eval.py，track=False + 关分析上报，
+    # 分数落用量单一账本、Space 作用域）；Opik/Langfuse 平台服务端
+    # 均须常驻集群（MySQL/ClickHouse 等）不装，OTel 仍唯一追踪
+    # 权威。锁再生（uv.lock/requirements/SBOM）归合并协调员串行，
+    # 本片只改声明、不碰锁文件（与历批同口径）。
+    "opik>=2.5.0,<3.0.0",
     # langgraph/langchain* 已于 B-15 整组移除（shadow 循环已删，src/ 零 import）。
     # langfuse 已于 2026-12-17（P0-2）从依赖中移除：唯一引用方是未接线的
     # 遗留包 src/adapters/observability/（自标 LEGACY/NOT WIRED，且用的是

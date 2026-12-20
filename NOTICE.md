@@ -180,6 +180,20 @@ uses i18next 23.16.8 (npm, dependencies) as the sole i18n core for the
 workbench zh-CN/en interface language; English resources live in
 `frontend/src/workbench/locales/en.json`.
 
+Graphiti (Apache License 2.0, Copyright Zep Software, Inc.) and
+relate-db (Apache License 2.0): `graphiti-core[relate]==1.0.1` is a
+declared runtime dependency providing the embedded temporal knowledge
+graph backend under the memory kernel (`src/kernels/memory/graph.py`,
+lazy import, telemetry disabled). The relate embedded driver runs
+in-process; no Neo4j/FalkorDB server is bundled or contacted. Full
+license text: https://www.apache.org/licenses/LICENSE-2.0
+
+Opik (Apache License 2.0, 2026-12-19): Python SDK local heuristic
+evaluation metrics only (src/evaluation/llm_eval.py); no Opik server
+is bundled or run, tracking/analytics disabled. Full inventory in
+docs/compliance/THIRD-PARTY-NOTICES.txt (build-time generated
+from the shipped payload by packaging/third_party_notices.py).
+
 a2a-sdk (Apache License 2.0, 2026-12-19): official Agent2Agent Python
 SDK (a2aproject/a2a-python) 1.4.0 is the sole A2A protocol authority
 for Jarvis-to-Jarvis federation (`src/federation/`); Agent Card and
