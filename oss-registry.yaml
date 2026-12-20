@@ -427,9 +427,9 @@ components:
     import_name: wcmatch
     license: MIT
     category: security
-    used: "no"
+    used: "yes"
     risk: low
-    action: 保持；pycasbin 传递依赖（requirements 锁定 13.0.1），src/ 零直接 import；许可证实测自已装 dist metadata（License-Expression 为 MIT）。
+    action: 唯一受保护路径 glob 权威（2026-12-19 全球扩展第十三批分片 A：src/common/path_glob.py 单出口，删 archive.is_protected 字面前缀/后缀与 separation._protected fnmatch 整串两套手写实现，pathname 语义 * 不跨 /、** 跨层、祖先命中、*.pem 后缀式任意深度、大小写不敏感 fail-closed；pyproject 直接声明 wcmatch>=13.0.0，requirements 锁定 13.0.1、SBOM/清单在册，uv.lock 直接依赖边待合并协调员锁再生）；许可证实测自已装 dist metadata（License-Expression 为 MIT）。
   - name: bracex
     import_name: bracex
     license: MIT

@@ -75,6 +75,13 @@ dependencies = [
     # src 零 import）。锁文件再生归合并协调员（只差直接依赖边），
     # 本片只改声明、不碰锁文件。
     "idna>=3.0.0",
+    # wcmatch：受保护路径 glob 唯一权威（2026-12-19 全球扩展第十三批
+    # 分片 A 真替换两套手写实现 archive.is_protected 字面前缀/后缀 +
+    # separation._protected fnmatch 整串，单出口 src/common/path_glob.py；
+    # MIT，随包锁 requirements.txt wcmatch==13.0.1、SBOM/清单在册，
+    # 此前仅 pycasbin 传递依赖、src 零 import）。锁文件再生归合并
+    # 协调员（只差直接依赖边），本片只改声明、不碰锁文件。
+    "wcmatch>=13.0.0",
     # 启动器 scripts/start_jarvis.py 用它把仓库根 .env 载入进程环境
     # （SECRET_KEY / APP_ENV 对网关可见），失败时回退到已导出的环境变量。
     # requirements.txt 早已锁进该包，这里补齐声明，避免"能 import 却未声明"。
