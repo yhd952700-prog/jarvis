@@ -159,7 +159,7 @@ def test_copy_sidecar_stages_sources_and_registration(tmp_path):
                 "packaging/dual-engine-manifest.json",
                 "compliance/DUAL-ENGINE-SBOM.json"):
         assert rel in stage._INSTALL_REQUIRED_PATHS, rel
-    assert len(stage._INSTALL_REQUIRED_PATHS) == 17  # nineteenth C go-engine
+    assert len(stage._INSTALL_REQUIRED_PATHS) == 16  # fe31 console retirement removed console/index.html (17->16)
 
 
 def _fake_go_pe(path):

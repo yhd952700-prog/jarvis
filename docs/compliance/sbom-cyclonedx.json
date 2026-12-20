@@ -5225,35 +5225,6 @@
     },
     {
       "type": "library",
-      "bom-ref": "pkg:generic/jarvis-dual-engine-paperclip-dual-engine-evaluation-report@76e93e69032b5e95ea6023fbfba7c8f02b5ffb77",
-      "name": "paperclip/dual-engine-evaluation-report",
-      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77",
-      "description": "Dual-engine component registered in compliance/DUAL-ENGINE-SBOM.json (upstream_core_port); bundled via packaging/dual-engine-manifest.json",
-      "purl": "pkg:generic/jarvis-dual-engine-paperclip-dual-engine-evaluation-report@76e93e69032b5e95ea6023fbfba7c8f02b5ffb77",
-      "properties": [
-        {
-          "name": "liuhao:registration",
-          "value": "compliance/DUAL-ENGINE-SBOM.json"
-        },
-        {
-          "name": "liuhao:dual-engine-type",
-          "value": "upstream_core_port"
-        },
-        {
-          "name": "liuhao:ported-into",
-          "value": "sidecar/src/evaluation-report.ts (IPC evaluation.report; Python adapter src/dual_engine/eval_report.py + src/ai/eval_report.py)"
-        }
-      ],
-      "licenses": [
-        {
-          "license": {
-            "id": "MIT"
-          }
-        }
-      ]
-    },
-    {
-      "type": "library",
       "bom-ref": "pkg:generic/jarvis-dual-engine-paperclip-dual-engine-evaluation-metrics@76e93e69032b5e95ea6023fbfba7c8f02b5ffb77",
       "name": "paperclip/dual-engine-evaluation-metrics",
       "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77",
@@ -5271,6 +5242,35 @@
         {
           "name": "liuhao:ported-into",
           "value": "sidecar/src/evaluation-metrics.ts (IPC evaluation.metrics; Python adapter src/dual_engine/evaluation_metrics.py + src/evaluation/metrics.py)"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:generic/jarvis-dual-engine-paperclip-dual-engine-evaluation-report@76e93e69032b5e95ea6023fbfba7c8f02b5ffb77",
+      "name": "paperclip/dual-engine-evaluation-report",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77",
+      "description": "Dual-engine component registered in compliance/DUAL-ENGINE-SBOM.json (upstream_core_port); bundled via packaging/dual-engine-manifest.json",
+      "purl": "pkg:generic/jarvis-dual-engine-paperclip-dual-engine-evaluation-report@76e93e69032b5e95ea6023fbfba7c8f02b5ffb77",
+      "properties": [
+        {
+          "name": "liuhao:registration",
+          "value": "compliance/DUAL-ENGINE-SBOM.json"
+        },
+        {
+          "name": "liuhao:dual-engine-type",
+          "value": "upstream_core_port"
+        },
+        {
+          "name": "liuhao:ported-into",
+          "value": "sidecar/src/evaluation-report.ts (IPC evaluation.report; Python adapter src/dual_engine/eval_report.py + src/ai/eval_report.py)"
         }
       ],
       "licenses": [
