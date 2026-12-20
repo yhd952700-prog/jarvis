@@ -102,3 +102,20 @@ def test_dual_entry_md5_identical():
     other = (ROOT / "ui2-workbench" / "index.html").read_bytes()
     assert hashlib.md5(AUTHOR.encode()).hexdigest() == \
         hashlib.md5(other).hexdigest()
+
+
+def test_settings_secondary_dedupe_chips_and_palette_missing():
+    settings = (ROOT / "frontend" / "src" / "workbench"
+                / "settings-island.tsx").read_text(encoding="utf-8")
+    for label in ("前往通知中心 →", "前往连接模型 →", "前往定时任务 →",
+                  "前往连接应用 →", "前往设备管理 →", "前往保险库 →",
+                  "执行搜索"):
+        assert label in settings, label
+    chunk = (ROOT / "ui2-clean" / "assets"
+             / "secondary-islands.js").read_text(encoding="utf-8")
+    assert "前往通知中心" in chunk and "执行搜索" in chunk
+    for entry in ('["成果中心","成果列表与下载"', '["审批聚合","待批准事项"',
+                  '["复制任务深链","复制当前工作页链接"',
+                  '["用量下钻","单次调用用量"',
+                  '["连接健康全检","逐个检查已连接应用"'):
+        assert entry in HOST, entry
