@@ -59,6 +59,8 @@ class ReviewVote(BaseModel):
 
 
 class ReviewRequest(BaseModel):
+    # author_id 已弃用为判定输入：作者以账本 assignee 服务端真值
+    # 为准（客户端自报可绕自审门）；字段保留仅兼容旧调用方。
     author_id: str = Field(default="", max_length=128)
     votes: List[ReviewVote] = Field(..., min_length=1, max_length=50)
 
@@ -544,11 +546,21 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
                 detail={"code": "task_space_missing",
                         "message": "任务未绑定 Space，不能审查"},
             )
+        # 独立性强制门在账本（唯一实现）：判定前预检自审/跨
+        # Space 审查者/非 reviewing，拒绝零副作用、不烧判定核；
+        # author 取账本 assignee 真值，绝不信客户端自报。
+        reviewers = [vote.reviewer_id for vote in req.votes]
+        try:
+            ledger.assert_review_independence(
+                task_id, space_id=task_space, reviewers=reviewers)
+        except LedgerError as exc:
+            raise _http_from_ledger(exc) from exc
+        author_id = str((task.get("assignee") or {}).get("id") or "")
         try:
             outcome = default_client().call(
                 "judge_stats", task_space,
                 {
-                    "author_id": req.author_id,
+                    "author_id": author_id,
                     "votes": [vote.model_dump() for vote in req.votes],
                 },
             )
@@ -567,8 +579,8 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
             updated = ledger.record_review_verdict(
                 task_id, space_id=task_space,
                 verdict=str(outcome.get("verdict") or ""),
+                reviewers=[str(r) for r in outcome.get("reviewers", [])],
                 detail={
-                    "reviewers": outcome.get("reviewers", []),
                     "pass_rate": outcome.get("pass_rate"),
                     "avg_score": outcome.get("avg_score"),
                     "std_dev_score": outcome.get("std_dev_score"),
@@ -583,7 +595,8 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
             assignee=task.get("assignee"),
             event="review_verdict")
         response: Dict[str, Any] = {
-            "task_id": task_id, "review": outcome, "task": updated}
+            "task_id": task_id, "review": outcome, "task": updated,
+            "review_approval": updated.get("review_approval")}
         if str(outcome.get("verdict") or "") == "escalate":
             # escalate/human_hold 汇入 workflow_approvals 既有审批面
             # （单一审批权威）；建卡失败如实回错误字段，任务保持

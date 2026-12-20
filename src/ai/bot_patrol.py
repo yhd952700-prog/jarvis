@@ -449,6 +449,7 @@ async def run_patrol_once(
                     str(bot_id),
                     f"stuck:{bot_id}:{item_id}:{digest}",
                     "一件活换了几种办法都没做成，已停下等你看一眼。",
+                    account=getattr(pump, "owner_account_id", None) or None,
                 )
 
             if verdict["verdict"] != "stalled":
@@ -480,6 +481,7 @@ async def run_patrol_once(
                         f"Bot 反复停摆：{bot_id}",
                         f"{bot_id} 这一小时里已经自动拉起 {len(recent)} 次还是停摆，"
                         "巡检不再自动拉起，需要你看一眼。",
+                        account=getattr(pump, "owner_account_id", None) or None,
                     )
                     _audit(
                         "patrol.restart_escalated",
@@ -519,6 +521,7 @@ async def run_patrol_once(
                 f"Bot 已自动拉起：{bot_id}",
                 f"{bot_id} 刚才停摆了（{verdict['reason']}），巡检已自动拉起，"
                 "它会接着干手头的活。",
+                account=getattr(pump, "owner_account_id", None) or None,
             )
         except Exception as exc:  # noqa: BLE001 - 单 Bot 失败不拖垮整轮
             logger.warning("patrol failed for bot %s", bot_id, exc_info=True)
@@ -541,6 +544,7 @@ async def run_patrol_once(
                     f"goal-watch:{entry['goal_id']}:{verdict['verdict']}",
                     f"目标需要你看一眼：{entry['goal_id']}",
                     f"目标 {entry['goal_id']} 已{'到期未完成' if verdict['verdict']=='overdue' else '长时间无进展'}，巡检已提醒，未代跑、未绕审批。",
+                    account=(goal.get("owner_account_id") or goal.get("owner") or None),
                 )
                 _audit("patrol.goal_watch", verdict["verdict"], {"goal_id": entry["goal_id"], "reason": verdict["reason"]})
             else:

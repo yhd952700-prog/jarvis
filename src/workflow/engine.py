@@ -1815,7 +1815,7 @@ class WorkflowRuntime:
             # 原态可重试，绝不假装已推进。
             _kind = str(current.get("kind") or "")
             _ref = str(current.get("ref_id") or "")
-            if _kind == "review_escalation" and _ref:
+            if _kind in ("review_escalation", "task_review") and _ref:
                 try:
                     from src.gateway.review_orchestration import (
                         apply_escalation_decision,

@@ -193,7 +193,9 @@ def escalate_to_approval(
 
         approval_store = get_workflow_store()
     for card in approval_store.list_approvals(status="pending", limit=200):
-        if str(card.get("kind") or "") == APPROVAL_KIND and str(
+        # 与账本侧 kind='task_review' 同一 escalate 待办：已有任一
+        # kind 的 pending 卡即复用，绝不双建（单一审批权威）。
+        if str(card.get("kind") or "") in (APPROVAL_KIND, "task_review") and str(
                 card.get("ref_id") or "") == task_id:
             return card
     reviewers = (detail or {}).get("reviewers") or []

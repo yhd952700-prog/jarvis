@@ -20,7 +20,7 @@ from src.ai.approval import ApprovalWorkflow
 from src.ai.employee_store import EmployeeStore
 from src.ai.probation import (
     ProbationGate,
-    REQUIRED_STREAK,
+    required_streak,
     check_dispatch,
     new_probation_record,
     probation_state,
@@ -161,8 +161,8 @@ def test_probation_high_risk_tool_unavailable(gate):
 
 def test_promotion_ladder_and_rejection_reset(gate):
     record = new_probation_record()
-    # 连续通过 REQUIRED_STREAK 件 → 升 supervised。
-    _approve_n(gate, record, "bot-a", REQUIRED_STREAK)
+    # 连续通过 required_streak() 件 → 升 supervised。
+    _approve_n(gate, record, "bot-a", required_streak())
     state = probation_state({"probation": record})
     assert state["state"] == "supervised"
     assert state["level"] == 1
@@ -178,7 +178,7 @@ def test_promotion_ladder_and_rejection_reset(gate):
     bad = gate.authorize(record, "bot-a", {"kind": "delete_file"})
     gate.decide(record, bad["approval_id"], "owner", False)
     assert probation_state({"probation": record})["approved_streak"] == 0
-    _approve_n_high(gate, record, REQUIRED_STREAK - 1)
+    _approve_n_high(gate, record, required_streak() - 1)
     state = probation_state({"probation": record})
     assert state["state"] == "supervised"  # 还差 1 件
     last = gate.authorize(record, "bot-a", {"kind": "delete_file"})

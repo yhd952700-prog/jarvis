@@ -185,12 +185,16 @@ class EvolutionEngine:
     """§80 Evolution Engine - guarded, audited self-improvement pipeline."""
 
     def __init__(self, store_path: Optional[str] = None,
-                 deploy_gate_creator=None) -> None:
+                 deploy_gate_creator=None,
+                 golden_status_provider=None) -> None:
         self._experiments: Dict[str, Experiment] = {}
         self._store_path = store_path
         #: 高风险 deploy 待办建单口（gateway 注入 workflow_approvals
         #: 建卡）；未注入时高风险 deploy fail-closed，绝不直改生产。
         self._deploy_gate_creator = deploy_gate_creator
+        # 黄金回归门状态注入点（测试用）；生产 None=走 golden_gate 适配层
+        # 调分片 A 的 golden_regression 契约函数，判定不另造。
+        self._golden_status_provider = golden_status_provider
         if store_path:
             self._load()
 
@@ -556,6 +560,21 @@ class EvolutionEngine:
             self._record(exp, "deploy_rejected",
                          reason="sandbox_rehearsal_not_passed")
             return False
+        # 黄金任务回归门（Hughes 2026-12-19）：基线已设且最近运行
+        # blocked/无最近通过 -> fail-closed 拒绝 deploy；无基线放行
+        # 但 deployed 事件如实登记 golden_gate=no_baseline（未验）。
+        # 顺序：沙盒演练门（上）-> 黄金门 -> 高风险发布门，任一未过
+        # 不应用；黄金未过不建发布门单。
+        from ..evaluation.golden_gate import check_golden_gate
+
+        golden = check_golden_gate(
+            "evolution deploy",
+            status_provider=self._golden_status_provider)
+        if not golden.allowed:
+            self._record(exp, "deploy_rejected",
+                         reason="golden_regression_blocked",
+                         golden_gate=golden.to_dict())
+            return False
         if exp.tier is RiskTier.HIGH and exp.deploy_gate_status != "approved":
             # 高风险/核心类 deploy 不再只改状态：生成 selfupgrade/
             # 发布门待办单（workflow_approvals），owner 批准后经
@@ -591,6 +610,7 @@ class EvolutionEngine:
             observed_metric=exp.observed_metric,
             improvement=exp.improvement(),
             deploy_gate_approval_id=exp.deploy_gate_approval_id,
+            golden_gate=golden.to_dict(),
         )
         return True
 
@@ -638,6 +658,21 @@ class EvolutionEngine:
             return {"id": exp.id, "applied": False,
                     "status": exp.status.value,
                     "deploy_gate_status": exp.deploy_gate_status}
+        # 批准复核黄金门：建单后回归转 blocked 时批准也不应用，
+        # 防绕过（与演练复核同法）；gate 保持 pending 可重试。
+        from ..evaluation.golden_gate import check_golden_gate
+
+        golden = check_golden_gate(
+            "evolution deploy",
+            status_provider=self._golden_status_provider)
+        if not golden.allowed:
+            self._record(exp, "deploy_gate_decision_rejected",
+                         reason="golden_regression_blocked",
+                         approval_id=approval_id,
+                         golden_gate=golden.to_dict())
+            return {"id": exp.id, "applied": False,
+                    "status": exp.status.value,
+                    "deploy_gate_status": exp.deploy_gate_status}
         exp.owner_approved = True
         exp.deploy_gate_status = "approved"
         exp.status = ExperimentStatus.APPLIED
@@ -646,6 +681,7 @@ class EvolutionEngine:
                      observed_metric=exp.observed_metric,
                      improvement=exp.improvement(),
                      deploy_gate_approval_id=approval_id,
+                     golden_gate=golden.to_dict(),
                      via="selfupgrade_release_gate")
         return {"id": exp.id, "applied": True,
                 "status": exp.status.value,

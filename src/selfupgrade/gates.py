@@ -77,13 +77,52 @@ def _tail(text: str, lines: int = 12) -> str:
     return "\n".join(parts[-lines:])
 
 
+GOLDEN_GATE_NAME = "黄金任务回归"
+
+
+def check_golden_regression_gate(status_provider=None) -> GateResult:
+    """黄金回归门（Hughes 2026-12-19）：判定唯一走 golden_gate 适配层。
+
+    基线已设且 blocked/无最近通过 -> fail（升级阻断）；
+    无基线 -> skip 如实登记未验，绝不编 pass，也不阻断既有升级；
+    最近通过 -> pass。状态不可读 fail-closed -> fail。
+    """
+    # 延迟导入：selfupgrade 在候选树/独立上下文运行，适配层缺失时
+    # 如实 skip 登记（未验），不假装通过、也不误杀升级。
+    try:
+        from ..evaluation.golden_gate import check_golden_gate
+    except ImportError as exc:
+        return GateResult(GOLDEN_GATE_NAME, ["golden-regression"], None,
+                          "skip", 0.0,
+                          f"黄金回归适配层不可用（{exc}）：未验 skip 登记")
+    decision = check_golden_gate("selfupgrade",
+                                 status_provider=status_provider)
+    if decision.state == "no_baseline":
+        return GateResult(GOLDEN_GATE_NAME, ["golden-regression"], None,
+                          "skip", 0.0,
+                          f"warning/skip：{decision.reason}")
+    if decision.allowed:
+        return GateResult(GOLDEN_GATE_NAME, ["golden-regression"], 0,
+                          "pass", 0.0, decision.reason)
+    return GateResult(GOLDEN_GATE_NAME, ["golden-regression"], 1,
+                      "fail", 0.0,
+                      f"黄金任务回归阻断自升级：{decision.reason}")
+
+
 def run_gates(
     repo: Path,
     *,
     include_frontend: bool = True,
     only: list[str] | None = None,
+    golden_status_provider=None,
 ) -> list[GateResult]:
     results: list[GateResult] = []
+    # 黄金门最先跑：blocked 立即 fail 并停止后续门禁（不过就回退）。
+    if not only or GOLDEN_GATE_NAME in only:
+        golden = check_golden_regression_gate(golden_status_provider)
+        results.append(golden)
+        if golden.status == "fail":
+            return results
     for spec in build_gate_specs(Path(repo), include_frontend=include_frontend):
         if only and spec.name not in only:
             continue
