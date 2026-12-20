@@ -31,6 +31,12 @@ import json
 from src.common.global_legacy import legacy_deadline, legacy_visible
 
 from src.kernels._crosscutting import kernel_action
+from src.kernels.memory.graph import (
+    GRAPH_DB_ENV,
+    GraphBackendUnavailableError,
+    TemporalFact,
+    TemporalFactGraph,
+)
 from src.kernels.memory.store import MemoryStore
 
 
@@ -303,7 +309,14 @@ class MemoryKernel(Kernel):
     _lock: threading.RLock = field(default_factory=threading.RLock)
     db_path: Optional[str] = None
     backend: Optional[Any] = field(default=None, repr=False)
+    #: 时序图谱库路径；None 时按 env MEMORY_GRAPH_DB_PATH > 条目库同目录
+    #: memory_graph.relate > ":memory:"（条目库为 :memory: 时）派生。
+    #: 图谱懒打开：构造 kernel 不导入 Graphiti、不打开图谱库。
+    graph_db_path: Optional[str] = None
     _store: Optional[Any] = field(default=None, init=False, repr=False)
+    _graph: Optional[TemporalFactGraph] = field(
+        default=None, init=False, repr=False
+    )
 
     def __post_init__(self) -> None:
         self.lifecycle = KernelLifecycle.UNINITIALIZED
@@ -654,7 +667,107 @@ class MemoryKernel(Kernel):
                 "avg_access_per_entry": total_access / len(visible) if visible else 0,
                 "space_id": resolved_space,
                 "space_scope": "space" if resolved_space else "global_legacy",
+                # 图谱状态只报包在位/是否已打开，不为计数触发懒打开；
+                # 真计数走 graph_counts()（前端记忆面单通道消费）。
+                "graph": self.graph_status(),
             }
+
+    # ------------------------------------------------------------------ #
+    # 时序知识图谱（Graphiti[relate] 嵌入后端，唯一权威下增强）
+    # ------------------------------------------------------------------ #
+    def _graph_backend(self) -> TemporalFactGraph:
+        if self._graph is None:
+            with self._lock:
+                if self._graph is None:
+                    self._graph = TemporalFactGraph(self._resolve_graph_path())
+        return self._graph
+
+    def _resolve_graph_path(self) -> str:
+        if self.graph_db_path:
+            return self.graph_db_path
+        import os
+
+        env_path = (os.environ.get(GRAPH_DB_ENV) or "").strip()
+        if env_path:
+            return env_path
+        if self.db_path == ":memory:":
+            return ":memory:"
+        store_path = getattr(self._store, "_db_path", None) or self.db_path
+        if store_path and store_path != ":memory:":
+            return os.path.join(
+                os.path.dirname(os.path.abspath(store_path)),
+                "memory_graph.relate",
+            )
+        return ":memory:"
+
+    def graph_status(self) -> Dict[str, Any]:
+        """图谱后端状态（不导入 Graphiti、不打开库）：available/opened。"""
+        if self._graph is not None:
+            return self._graph.status()
+        # 未构造门面前也如实报包在位与将用路径，不假装已打开。
+        return TemporalFactGraph(self._resolve_graph_path()).status()
+
+    def graph_counts(
+        self, space_id: Optional[str] = None
+    ) -> Dict[str, Any]:
+        """本 Space 实体/事实/生效事实计数（打开图谱后端）。"""
+        resolved_space = _resolve_space(space_id)
+        return self._graph_backend().counts(resolved_space=resolved_space)
+
+    def store_fact(
+        self,
+        subject: str,
+        relation: str,
+        object_: str,
+        *,
+        fact: Optional[str] = None,
+        valid_from: Optional[datetime] = None,
+        valid_to: Optional[datetime] = None,
+        space_id: Optional[str] = None,
+    ) -> TemporalFact:
+        """写一条时序事实（实体—关系—实体 + 生效区间）。
+
+        Space 语义与条目面一致：显式 space_id > 上下文 > global_legacy
+        桶，跨 Space 互不可见（fail-closed）。后端未装/打不开时抛
+        GraphBackendUnavailableError，不静默降级。
+        """
+        resolved_space = _resolve_space(space_id)
+        return self._graph_backend().store_fact(
+            subject, relation, object_,
+            resolved_space=resolved_space, fact=fact,
+            valid_from=valid_from, valid_to=valid_to,
+        )
+
+    def recall_facts(
+        self,
+        *,
+        subject: Optional[str] = None,
+        relation: Optional[str] = None,
+        as_of: Optional[datetime] = None,
+        include_invalidated: bool = False,
+        limit: int = 100,
+        space_id: Optional[str] = None,
+    ) -> List[TemporalFact]:
+        """查本 Space 时序事实（默认只回 as_of 时刻生效中的）。"""
+        resolved_space = _resolve_space(space_id)
+        return self._graph_backend().recall_facts(
+            resolved_space=resolved_space, subject=subject,
+            relation=relation, as_of=as_of,
+            include_invalidated=include_invalidated, limit=limit,
+        )
+
+    def invalidate_fact(
+        self,
+        fact_id: str,
+        *,
+        valid_to: Optional[datetime] = None,
+        space_id: Optional[str] = None,
+    ) -> Optional[TemporalFact]:
+        """收口一条事实的生效区间；跨 Space/不存在返回 None。"""
+        resolved_space = _resolve_space(space_id)
+        return self._graph_backend().invalidate_fact(
+            fact_id, resolved_space=resolved_space, valid_to=valid_to
+        )
 
     @kernel_action("memory.compress")
     def compress(
@@ -875,6 +988,27 @@ class MemoryKernel(Kernel):
         """
         scoped = space_id is not None or _space_context.get() is not None
         resolved_space = _resolve_space(space_id)
+        # 图谱事实与条目同属本 kernel 权威：先清图（失败则条目不动），
+        # 再清条目。图谱未打开且为 :memory: 时必为空，不为清空触发导入；
+        # 落盘图谱跨重启可能有事实，必须打开真删。
+        graph = self._graph_backend()
+        if graph.opened or graph.db_path != ":memory:":
+            import os
+
+            from src.kernels.memory.graph import graph_package_available
+
+            if graph_package_available():
+                if scoped:
+                    graph.clear_space(resolved_space=resolved_space)
+                else:
+                    graph.clear_all()
+            elif os.path.exists(graph.db_path):
+                # 图谱库在盘上但后端包缺失：删不掉就如实失败，
+                # 绝不报"已清空"却留事实。
+                raise GraphBackendUnavailableError(
+                    f"时序图谱库 {graph.db_path} 存在但 graphiti-core[relate] "
+                    "未安装，无法清空图谱事实；条目未动。"
+                )
         with self._lock:
             if not scoped:
                 snapshot = dict(self._entries)
@@ -1080,4 +1214,39 @@ def compress_memory(
     return get_memory_kernel().compress(
         source_tier, target_tier, scope, summarizer, max_entries,
         older_than, target_key, space_id=space_id,
+    )
+
+
+
+def store_fact(
+    subject: str,
+    relation: str,
+    object_: str,
+    *,
+    fact: Optional[str] = None,
+    valid_from: Optional[datetime] = None,
+    valid_to: Optional[datetime] = None,
+    space_id: Optional[str] = None,
+) -> TemporalFact:
+    """写一条时序事实到图谱后端（space_id/context 必带，见 MemoryKernel.store_fact）。"""
+    return get_memory_kernel().store_fact(
+        subject, relation, object_, fact=fact,
+        valid_from=valid_from, valid_to=valid_to, space_id=space_id,
+    )
+
+
+def recall_facts(
+    *,
+    subject: Optional[str] = None,
+    relation: Optional[str] = None,
+    as_of: Optional[datetime] = None,
+    include_invalidated: bool = False,
+    limit: int = 100,
+    space_id: Optional[str] = None,
+) -> List[TemporalFact]:
+    """查本 Space 时序事实（跨 Space 读不到，见 MemoryKernel.recall_facts）。"""
+    return get_memory_kernel().recall_facts(
+        subject=subject, relation=relation, as_of=as_of,
+        include_invalidated=include_invalidated, limit=limit,
+        space_id=space_id,
     )

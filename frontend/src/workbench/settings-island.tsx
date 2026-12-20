@@ -49,6 +49,7 @@ export interface SettingsSnapshot {
     inbox: string; inboxState: string; inboxTag: string;
     kb: string; kbState: string; kbTag: string; kbDetail: string;
     kbDocs: string;
+    memoryGraph?: string; memoryGraphState?: string; memoryGraphTag?: string;
     ledger: string; ledgerState: string; ledgerTag: string;
     skillRun: string; skillRunState: string; skillRunTag: string;
     routineRun: string; routineRunState: string; routineRunTag: string;
@@ -235,6 +236,10 @@ function OpsRows({ snap, bridge }: { snap: SettingsSnapshot; bridge: SettingsBri
       </Line>
       {o.kbDetail && <Line t="临期文档" d={o.kbDetail} />}
       {o.kbDocs && <Line t="文档名单" d={o.kbDocs} />}
+      <Line t="记忆图谱" d={o.memoryGraph || "时序图谱状态待读取（记忆分层单通道）"}
+        state={o.memoryGraphState}>
+        <Tag t={o.memoryGraphTag || "图谱"} />
+      </Line>
       <Line t="操作台账本" d={o.ledger} state={o.ledgerState}>
         <Tag t={o.ledgerTag} />
       </Line>
