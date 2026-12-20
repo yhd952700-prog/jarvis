@@ -367,12 +367,12 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
 .modal .avshuffle{display:inline-flex;align-items:center;min-height:44px}
 .modal details.adv summary{display:flex;align-items:center;flex-wrap:wrap}
 /* live 适配横幅（?live=1 才显示；原型模式零视觉变化） */
-#liveBanner{position:fixed;left:50%;top:72px;transform:translateX(-50%);z-index:70;display:none;align-items:center;gap:var(--sp-3);max-width:min(92vw,760px);padding:var(--sp-2) var(--sp-4);border-radius:var(--rd-pill);background:var(--panel-glass);box-shadow:var(--shadow-float);font-size:var(--fs-13);color:var(--ink2)}
+#liveBanner{position:fixed;left:50%;top:72px;transform:translateX(-50%);z-index:70;display:none;align-items:center;gap:var(--sp-3);width:min(92vw,760px);box-sizing:border-box;padding:var(--sp-2) var(--sp-4);border-radius:var(--rd-pill);background:var(--panel-glass);box-shadow:var(--shadow-float);font-size:var(--fs-13);color:var(--ink2)}
 #liveBanner.on{display:flex}
 #liveBanner .dot2{width:9px;height:9px;border-radius:50%;background:var(--conn-neutral);flex:none}
 #liveBanner.ok .dot2{background:var(--green)}
 #liveBanner.bad .dot2{background:var(--red)}
-#liveBanner button{color:var(--amber);font-weight:700;flex:none;min-height:32px}
+#liveBanner button{color:var(--amber);font-weight:700;flex:none;min-height:32px} #liveBanner span:nth-child(2){flex:1;min-width:0;overflow-wrap:anywhere} #pwaBanner{position:fixed;left:50%;top:16px;transform:translateX(-50%);z-index:71;display:none;align-items:center;gap:var(--sp-3);width:min(92vw,760px);box-sizing:border-box;padding:var(--sp-2) var(--sp-4);border-radius:var(--rd-pill);background:var(--panel-glass);box-shadow:var(--shadow-float);font-size:var(--fs-13);color:var(--ink2)} #pwaBanner.on{display:flex} #pwaBanner .dot2{width:9px;height:9px;border-radius:50%;background:var(--conn-neutral);flex:none} #pwaBanner.ok .dot2{background:var(--green)} #pwaBanner.bad .dot2{background:var(--red)} #pwaBanner button{color:var(--amber);font-weight:700;flex:none;min-height:32px} #pwaBanner span:nth-child(2){flex:1;min-width:0;overflow-wrap:anywhere}
 .avph{width:100%;height:100%;display:grid;place-items:center;background:var(--surface-chip);color:var(--ink3);font-weight:700}
 .state-badge{display:inline-flex;align-items:center;gap:4px;font-size:var(--fs-11);line-height:1;padding:3px 8px;border-radius:999px;border:1px solid currentColor;white-space:nowrap}
 .state-badge::before{content:"";width:6px;height:6px;border-radius:50%;background:currentColor}
@@ -9694,6 +9694,7 @@ function settingsSnapshot(){
   legacy:window.legacyClaimSnapshot?legacyClaimSnapshot():null,
   p35:window.p35Snapshot?p35Snapshot():null,
   ops35:window.p35OpsSnapshot?p35OpsSnapshot():null,
+  pwa:window.pwaSnapshot?pwaSnapshot():null,
   pair:window.pairSnapshot?pairSnapshot():null}}
 var settingsBridge={
  onGroup:function(g){window.setGroup(g)},
@@ -9730,7 +9731,8 @@ var settingsBridge={
   if(window.legacyAction)legacyAction(act,kind,id,spaceId)},
  onP35:function(group,kind,value){if(window.p35Action)p35Action(group,kind,value)},
  onP35Ops:function(p){return window.p35OpsAction?p35OpsAction(p):undefined},
- onPair:function(act,a,b){if(window.pairAction)pairAction(act,a,b)}};
+ onPair:function(act,a,b){if(window.pairAction)pairAction(act,a,b)},
+ onPwa:function(act){if(window.pwaAction)pwaAction(act)}};
 window.setGroup=function(g){cur=g;if(window.jcClosePops)jcClosePops();
  window.renderSettings()};
 var opsSt={loaded:false,health:null,healthErr:"",subsystems:null,subsystemsErr:"",scheduler:null,schedulerErr:"",tracing:null,tracingErr:"",logs:null,logsErr:"",egress:null,egressErr:"",identity:null,identityErr:"",plugins:null,pluginsErr:"",fleet:null,fleetErr:"",routing:null,routingErr:"",daily:null,dailyErr:"",ranking:null,rankingErr:"",inbox:null,inboxErr:"",kb:null,kbErr:"",kbScoped:false,kbDetail:"",kbDocs:"",identityDetail:"",identityPerms:"",readyDetail:"",desktopDetail:"",ledger:null,ledgerErr:"",skillRun:null,skillRunErr:"",routineRun:null,routineRunErr:"",auditTrend:null,auditTrendErr:"",about:null,up:null,upErr:"",backup:null,list:null,audit:null,auditErr:"",devices:null,err:"",confirm:"",pair:"",busy:""};
@@ -12372,7 +12374,7 @@ window.setAppOwnership=setAppOwnership;
    跨设备配对 claim/绑定/同步核对、文件区 scope.spaces、吉祥物
    13 状态徽标与等待/受阻区。页面只调 JarvisAdapter 单接缝，
    原型模式明示未连接不摆假数据；桌面/手机共用同一渲染。 */
-let pairState={loaded:false,busy:"",devices:null,code:"",codeExpiresAt:0,error:"",claimCode:"",claimResult:"",claimError:"",bindSel:{},bindMsg:{},bindError:{},allEmps:null,allArchived:[],allEmpsError:"",sync:null,syncAt:0,syncError:"",syncChanged:false,offline:false};
+let pairState={loaded:false,busy:"",devices:null,code:"",codeExpiresAt:0,error:"",claimCode:"",claimResult:"",claimError:"",bindSel:{},bindMsg:{},bindError:{},allEmps:null,allArchived:[],allEmpsError:"",sync:null,syncAt:0,syncError:"",syncChanged:false};
 let pairSyncTimer=null;
 function jcSaveBlob(blob,name){const url=URL.createObjectURL(blob);const a=document.createElement("a");a.href=url;a.download=name||"jarvis-download";document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),500)}
 function pairErr(e){const A=window.JarvisAdapter;return (A&&A.errorText)?A.errorText(e):String(e||"未知错误")}
@@ -12477,21 +12479,26 @@ async function pairUnbind(id,agentId){const A=window.JarvisAdapter;if(!LIVE||!A|
    离线,online 自动重核+刷新设备列表;可见时 30s 轮询感知另一端
    变化(版本变了明示并刷新设备列表,不静默假装无事)。 */
 async function pairSyncCheck(manual){const A=window.JarvisAdapter;if(!LIVE||!A||!A.crossDeviceVersion)return;
- if(typeof navigator!=="undefined"&&navigator.onLine===false){pairState.offline=true;pairState.syncError="当前离线，未能核对同步状态（不代表已同步）";renderSettings();return}
+ if(window.JarvisPwa&&!JarvisPwa.isOnline()){pairState.syncError="当前离线，未能核对同步状态（不代表已同步）";renderSettings();return}
  try{const v=await A.crossDeviceVersion();const prev=pairState.sync&&pairState.sync.snapshotVersion;
   pairState.syncChanged=!!(prev&&v.snapshotVersion&&prev!==v.snapshotVersion);
-  pairState.sync=v;pairState.syncAt=Date.now();pairState.syncError="";pairState.offline=false;
+  pairState.sync=v;pairState.syncAt=Date.now();pairState.syncError="";
   if(pairState.syncChanged){pairState.loaded=false;await pairLoad(true);if(manual)toast("检测到另一台设备的数据变化，已刷新设备列表")}
   else if(manual)toast(v.degraded&&v.degraded.length?"同步核对完成，但有集合读不到（degraded），数据可能不完整":"同步核对完成：与后端数据版本一致");
  }catch(e){pairState.syncError="同步核对失败："+pairErr(e)+"（未核对，不代表已同步）";if(manual)toast(pairState.syncError)}
  renderSettings()}
-function pairSyncStart(){if(pairSyncTimer||!LIVE)return;pairSyncCheck(false);
+function pairSyncStart(){pairPwaSubscribe();if(pairSyncTimer||!LIVE)return;pairSyncCheck(false);
  pairSyncTimer=setInterval(()=>{if(!document.hidden)pairSyncCheck(false)},30000)}
-if(typeof window!=="undefined"&&window.JarvisClean&&JarvisClean.on){
- JarvisClean.on(window,"offline",()=>{pairState.offline=true;pairState.syncError="当前离线，未能核对同步状态（不代表已同步）";renderSettings()});
- JarvisClean.on(window,"online",()=>{pairState.offline=false;pairState.loaded=false;pairLoad(true);pairSyncCheck(true)});}
+/* 离线判断唯一权威 JarvisPwa：pair 只订阅，不再自监听 online/offline。
+   pairSyncStart 在设置渲染后调用，此时 JarvisPwa 已就绪，订阅一次。 */
+let pairPwaSubscribed=false;
+function pairPwaSubscribe(){if(pairPwaSubscribed||!window.JarvisPwa)return;
+ pairPwaSubscribed=true;
+ JarvisPwa.onChange(function(on){
+  if(!on){pairState.syncError="当前离线，未能核对同步状态（不代表已同步）";renderSettings()}
+  else{pairState.loaded=false;pairLoad(true);pairSyncCheck(true)}})}
 function pairSyncText(){const v=pairState.sync;
- if(pairState.offline)return "当前离线：未能核对与后端的数据版本，不代表已同步；恢复网络后自动重新核对。";
+ if(window.JarvisPwa&&!JarvisPwa.isOnline())return "当前离线：未能核对与后端的数据版本，不代表已同步；恢复网络后自动重新核对。";
  if(pairState.syncError)return pairState.syncError;
  if(!v)return "尚未核对与后端的数据版本。";
  const c=v.collections||{};const cnt=k=>c[k]?c[k].count:0;
@@ -12567,6 +12574,166 @@ window.pairLoad=pairLoad;
 window.pairRevoke=pairRevoke;
 window.pairSyncCheck=pairSyncCheck;
 window.pairUnbind=pairUnbind;
+})();
+</script>
+<script>
+/* PWA 安装/离线/更新唯一权威（fe-suggest2-c，建议#11）：安装提示
+   捕获、online/offline 判断、SW 更新检测、全局离线横幅只在此一处；
+   pair 同步等消费方经 JarvisPwa.isOnline()/onChange 订阅，不再各自
+   监听或自读在线状态。SW 注册仍在 head 单点（Workbox 产物，
+   单文件构建剥离契约不变），此处只读 registration 做
+   更新检测。恢复联网自动经 adapter.healthBar 真核后端健康，不凭
+   浏览器 online 事件冒充后端已恢复。 */
+(function(){"use strict";
+ var deferredPrompt=null,installed=false,updateReady=false;
+ var online=(typeof navigator==="undefined"||navigator.onLine!==false);
+ var healthText="",healthBad=false,checking=false,listeners=[];
+ var banner=null,bannerText=null,bannerBtn=null,bannerAct="",hideTimer=0;
+ var standalone=!!((window.matchMedia&&
+   window.matchMedia("(display-mode: standalone)").matches)||
+   navigator.standalone===true);
+ if(standalone)installed=true;
+ function settingsOpen(){
+  return (typeof view!=="undefined"&&view==="settings")||
+   (typeof phView!=="undefined"&&phView==="settings")}
+ function emit(){
+  listeners.forEach(function(f){try{f(online)}catch(e){}});
+  if(settingsOpen()&&window.renderSettings)renderSettings()}
+ function ensureBanner(){
+  if(banner||!document.body)return;
+  banner=document.createElement("div");
+  banner.id="pwaBanner";banner.setAttribute("role","status");
+  var dot=document.createElement("span");dot.className="dot2";
+  bannerText=document.createElement("span");
+  bannerBtn=document.createElement("button");bannerBtn.type="button";
+  bannerBtn.style.display="none";
+  bannerBtn.addEventListener("click",function(){
+   if(bannerAct==="reload")location.reload();
+   else if(bannerAct==="check")healthCheck(true)});
+  banner.appendChild(dot);banner.appendChild(bannerText);
+  banner.appendChild(bannerBtn);document.body.appendChild(banner)}
+ function showBanner(cls,text,btnLabel,act,autoHideMs){
+  ensureBanner();if(!banner)return;
+  clearTimeout(hideTimer);
+  banner.className=text?("on "+cls):"";
+  bannerText.textContent=text||"";
+  bannerBtn.textContent=btnLabel||"";
+  bannerBtn.style.display=btnLabel?"":"none";bannerAct=act||"";
+  if(autoHideMs)hideTimer=setTimeout(renderBanner,autoHideMs)}
+ function renderBanner(){
+  if(!online){showBanner("bad",
+   "当前离线：可继续打开已缓存的工作台外壳，后端数据暂停更新；"+
+   "恢复网络后自动重新核对后端健康。","","",0);return}
+  if(updateReady){showBanner("ok",
+   "JARVIS 新版本外壳已就绪，刷新后使用新版（后端数据不受影响）。",
+   "刷新","reload",0);return}
+  if(healthBad){showBanner("bad",healthText,"重试核对","check",0);return}
+  showBanner("","","","",0)}
+ function healthCheck(manual,recovered){
+  var A=window.JarvisAdapter;
+  if(!online){healthText="当前离线，未能核对后端健康（不代表后端正常）。";
+   renderBanner();emit();return}
+  if(!A||!A.live||!A.healthBar){
+   healthText="原型模式未连接后端，网络状态只代表浏览器联网，"+
+    "后端健康无从核对。";healthBad=false;renderBanner();emit();return}
+  if(checking)return;checking=true;emit();
+  A.healthBar().then(function(d){
+   checking=false;healthBad=false;
+   var pct=function(v){return v==null?"—":Math.round(v)+"%"};
+   healthText="后端健康已核对（"+new Date().toLocaleTimeString(
+    "zh-CN",{hour12:false})+"）：网关 "+
+    (d.gatewayStatus||"状态未知")+"，CPU "+pct(d.cpuPercent)+
+    "，内存 "+pct(d.memoryPercent)+"。";
+   if(manual)showBanner("ok","已恢复连接，后端健康核对通过。",
+    "","",4000);
+   else renderBanner();
+   emit()}).catch(function(e){
+   checking=false;healthBad=true;
+   healthText=(recovered?"网络已恢复，但后端健康核对失败："
+    :"后端健康核对失败：")+
+    ((A.errorText?A.errorText(e):String((e&&e.message)||e)))+
+    "。数据可能未更新，不冒充已恢复。";
+   renderBanner();emit()})}
+ function installText(){
+  if(installed)return "已安装：正以独立应用窗口运行，或已添加到"+
+   "桌面/主屏幕；离线可打开外壳，后端数据仍需联网。";
+  if(deferredPrompt)return "这台设备可以安装：点「安装」把 JARVIS "+
+   "放到桌面/主屏幕，之后可离线打开外壳，后端数据仍需联网。";
+  if(!window.isSecureContext)return "当前地址不是安全上下文"+
+   "（需 https 或本机 localhost），浏览器不允许安装；"+
+   "换本机地址或 https 打开后再装。";
+  if(!("serviceWorker" in navigator))return "当前浏览器不支持 "+
+   "Service Worker，无法安装为应用；可继续在浏览器里使用。";
+  var ua=String(navigator.userAgent||"");
+  if(/iPhone|iPad|iPod/.test(ua))return "iPhone/iPad 浏览器不提供"+
+   "一键安装：点分享按钮 →「添加到主屏幕」即可。";
+  return "浏览器尚未提供安装入口（通常需满足可安装条件并使用"+
+   "一段时间，或此前已安装过）；也可从浏览器菜单选"+
+   "「安装应用 / 添加到主屏幕」。未就绪时不冒充可装。"}
+ function netText(){
+  if(!online)return "当前离线：后端数据暂停更新，恢复网络后"+
+   "自动重新核对后端健康。";
+  if(updateReady)return "在线。新版本外壳已就绪，刷新后使用新版；"+
+   (healthText||"后端健康尚未核对。");
+  return "在线。"+(healthText||"后端健康尚未核对，点「重新核对」真查。")}
+ function pwaSnapshot(){
+  return {online:online,installable:!!deferredPrompt&&!installed,
+   installed:installed,updateReady:updateReady,checking:checking,
+   installText:installText(),netText:netText()}}
+ function pwaAction(act){
+  if(act==="install"){
+   if(!deferredPrompt){if(window.toast)toast(installText());return}
+   var p=deferredPrompt;deferredPrompt=null;
+   try{var r=p.prompt();
+    if(r&&r.catch)r.catch(function(){})}catch(e){}
+   if(p.userChoice)p.userChoice.then(function(c){
+    if(c&&c.outcome==="accepted"){
+     if(window.toast)toast("已确认安装，稍后从桌面/主屏幕打开 JARVIS")}
+    else if(window.toast)toast("已取消安装，之后可在设置里再装");
+    emit()}).catch(function(){emit()});
+   emit();return}
+  if(act==="check"){healthCheck(true);return}
+  if(act==="reload"){location.reload();return}}
+ window.addEventListener("beforeinstallprompt",function(e){
+  e.preventDefault();deferredPrompt=e;emit()});
+ window.addEventListener("appinstalled",function(){
+  installed=true;deferredPrompt=null;
+  if(window.toast)toast("JARVIS 已安装到这台设备");
+  emit()});
+ window.addEventListener("offline",function(){
+  online=false;healthBad=false;healthText="";renderBanner();emit()});
+ window.addEventListener("online",function(){
+  online=true;renderBanner();emit();
+  showBanner("","网络已恢复，正在重新核对后端健康…","","",0);
+  healthCheck(true,true);checkSwUpdate()});
+ var swReg=null;
+ function watchReg(reg){
+  if(!reg)return;swReg=reg;
+  if(reg.waiting&&navigator.serviceWorker.controller){
+   updateReady=true;renderBanner();emit()}
+  reg.addEventListener("updatefound",function(){
+   var w=reg.installing;if(!w)return;
+   w.addEventListener("statechange",function(){
+    if(w.state==="installed"&&navigator.serviceWorker.controller){
+     updateReady=true;renderBanner();emit()}})})}
+ function checkSwUpdate(){
+  if(swReg){try{var r=swReg.update();
+   if(r&&r.catch)r.catch(function(){})}catch(e){}return}
+  if(!("serviceWorker" in navigator))return;
+  navigator.serviceWorker.getRegistration("/ui2/")
+   .then(watchReg).catch(function(){})}
+ document.addEventListener("visibilitychange",function(){
+  if(!document.hidden)checkSwUpdate()});
+ setInterval(checkSwUpdate,60*60*1000);
+ window.JarvisPwa={
+  isOnline:function(){return online},
+  onChange:function(f){if(typeof f==="function")listeners.push(f)},
+  snapshot:pwaSnapshot,action:pwaAction};
+ window.pwaSnapshot=pwaSnapshot;
+ window.pwaAction=pwaAction;
+ renderBanner();
+ checkSwUpdate();
+ setTimeout(function(){if(online)healthCheck(false)},1500);
 })();
 </script>
 <script>

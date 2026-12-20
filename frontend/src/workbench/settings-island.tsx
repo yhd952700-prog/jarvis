@@ -86,6 +86,11 @@ export interface SettingsSnapshot {
     desktop: { url: string; label: string } | null;
   } | null;
   ops35: P35OpsSnapshot | null;
+  pwa: {
+    online: boolean; installable: boolean; installed: boolean;
+    updateReady: boolean; checking: boolean;
+    installText: string; netText: string;
+  } | null;
   pair: {
     live: boolean; busy: string; code: string; codeMins: number;
     claimCode: string; claimResult: string; claimError: string;
@@ -131,6 +136,7 @@ export interface SettingsBridge {
   onP35(group: string, kind: string, value: string): void;
   onP35Ops(p: P35OpsPayload): Promise<void> | void;
   onPair(act: string, a: string, b: string): void;
+  onPwa(act: string): void;
 }
 
 const GROUPS: [string, string][] = [
@@ -992,6 +998,41 @@ function PairFold({ snap, bridge }: { snap: SettingsSnapshot; bridge: SettingsBr
   );
 }
 
+
+// PWA install / offline / update surface (fe-suggest2-c): rendering
+// only — install prompt capture, online/offline judgement, SW update
+// detection and the global offline banner are owned solely by the
+// host JarvisPwa module; this fold renders its snapshot and emits
+// intents. Non-installable states are explained honestly by the host
+// text, never shown as a fake install button.
+function PwaFold({ snap, bridge }: { snap: SettingsSnapshot; bridge: SettingsBridge }) {
+  const w = snap.pwa;
+  if (!w) return null;
+  return (
+    <Fold id="pwa" summary="安装与离线" snap={snap} bridge={bridge}>
+      <div className="card">
+        <SetRow label="安装 JARVIS 到这台设备" sub={w.installText}>
+          {w.installed ? <Tag t="已安装" /> : (
+            <button className="chip" disabled={!w.installable}
+              onClick={() => bridge.onPwa("install")}>安装</button>
+          )}
+        </SetRow>
+        <SetRow label="网络与后端健康" sub={w.netText}>
+          <span style={{ display: "flex", gap: 8, alignItems: "center" }}>
+            {w.updateReady && (
+              <button className="chip"
+                onClick={() => bridge.onPwa("reload")}>刷新使用新版本</button>
+            )}
+            <button className="chip" disabled={!w.online || w.checking}
+              onClick={() => bridge.onPwa("check")}>
+              {w.checking ? "核对中…" : "重新核对"}</button>
+          </span>
+        </SetRow>
+      </div>
+    </Fold>
+  );
+}
+
 function General({ snap, bridge }: { snap: SettingsSnapshot; bridge: SettingsBridge }) {
   const p = snap.prefs;
   const toggle = (key: string, on: boolean) => (
@@ -1080,6 +1121,7 @@ function General({ snap, bridge }: { snap: SettingsSnapshot; bridge: SettingsBri
       <P35OpsFold group="f" snap={snap} bridge={bridge} />
       <LegacyFold snap={snap} bridge={bridge} />
       <PairFold snap={snap} bridge={bridge} />
+      <PwaFold snap={snap} bridge={bridge} />
       <Fold id="data" summary="数据与隐私" snap={snap} bridge={bridge}>
         <div className="card">
           <Line t="导出 Bot" d="导出员工名单，不含密钥">
