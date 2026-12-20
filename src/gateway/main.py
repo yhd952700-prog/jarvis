@@ -1585,6 +1585,17 @@ async def lifespan(app: FastAPI):
     except Exception:  # noqa: BLE001
         pass
 
+    # 196/legacy 运行时调用观察时钟：启动即建库写 observation_started_at，
+    # 零登记面流量时观察窗也如实走动（惰性建库曾致时钟永不启动，
+    # 2026-12-20 分片 A 审计）。fail-open，失败只告警不阻断启动。
+    try:
+        from ..observability.api_usage import start_observation
+
+        if not start_observation():
+            logger.warning("api usage observation clock failed to start")
+    except Exception:  # noqa: BLE001 - 观察绝不阻断启动
+        logger.warning("api usage observation start failed", exc_info=True)
+
     # Initialize security managers
     from ..security.api_keys import get_api_key_manager as _get_key_mgr
     key_mgr = _get_key_mgr()
