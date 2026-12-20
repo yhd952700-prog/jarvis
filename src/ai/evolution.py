@@ -49,6 +49,7 @@ from typing import Dict, List, Optional
 
 from .observability import observe
 from .audit import audited
+from ..common.rate_judgement import judge_rate
 
 
 class ExperimentStatus(Enum):
@@ -99,6 +100,9 @@ class Experiment:
     proposed_change: str
     observed_metric: Optional[float] = None
     approver: Optional[str] = None
+    #: 计数基准的统计判定（rate_judgement 唯一权威）；有判定只认判定，
+    #: 裸 observed>baseline 不再单独放行（小样本噪声不算改进）。
+    judgement: Optional[Dict[str, object]] = None
     history: List[Dict[str, object]] = field(default_factory=list)
     created_at: float = field(default_factory=time.time)
 
@@ -108,9 +112,15 @@ class Experiment:
         return self.observed_metric is not None
 
     def is_improved(self) -> bool:
-        """True only when the observed metric is strictly better than baseline."""
+        """True only on real improvement.
+
+        计数基准（judgement 在位）：只认统计判定 verdict == improved，
+        样本不足/不显著一律 False。标量基准（旧路径）：严格大于基线。
+        """
         if self.observed_metric is None:
             return False
+        if self.judgement is not None:
+            return self.judgement.get("verdict") == "improved"
         return self.observed_metric > self.baseline_metric
 
     def improvement(self) -> Optional[float]:
@@ -193,6 +203,39 @@ class EvolutionEngine:
             "observed": float(observed_metric),
             "improvement": exp.improvement(),
             "improved": exp.is_improved(),
+        }
+
+    @observe("evolution.benchmark_counts")
+    def benchmark_counts(
+        self, experiment_id: str, successes: int, trials: int
+    ) -> Dict[str, object]:
+        """计数基准：成功/试验计数经 rate_judgement 统计判定。
+
+        baseline_metric 须为 [0,1] 基线率。判定 insufficient/
+        inconclusive/regressed 时 is_improved() 为 False，approve/
+        deploy 守卫自动拒绝——小样本噪声不能把改动送上生产。
+        """
+        exp = self._get(experiment_id)
+        if exp.status in (ExperimentStatus.APPLIED, ExperimentStatus.ROLLED_BACK,
+                          ExperimentStatus.REJECTED):
+            raise ValueError(f"cannot benchmark a {exp.status.value} experiment")
+        judgement = judge_rate(successes, trials, exp.baseline_metric)
+        exp.judgement = judgement
+        exp.observed_metric = judgement["rate"] if judgement["rate"] is not None else 0.0
+        exp.status = ExperimentStatus.RUNNING
+        self._record(
+            exp, "benchmarked_counts",
+            successes=successes, trials=trials,
+            verdict=judgement["verdict"],
+            prob_above_baseline=judgement["prob_above_baseline"],
+        )
+        return {
+            "experiment_id": exp.id,
+            "baseline": exp.baseline_metric,
+            "observed": exp.observed_metric,
+            "improvement": exp.improvement(),
+            "improved": exp.is_improved(),
+            "judgement": judgement,
         }
 
     @audited("p19.evolution.approve", module="src.ai.evolution")
