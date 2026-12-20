@@ -693,22 +693,11 @@ class DateTimeTool(BaseTool):
 
     @staticmethod
     def _parse_date(date_str: str) -> datetime:
-        """Parse a date string with multiple format support."""
-        formats = [
-            "%Y-%m-%d %H:%M:%S",
-            "%Y-%m-%d",
-            "%Y/%m/%d",
-            "%d/%m/%Y",
-            "%m/%d/%Y",
-            "%Y-%m-%dT%H:%M:%S",
-            "%Y%m%d",
-        ]
-        for fmt in formats:
-            try:
-                return datetime.strptime(date_str, fmt)
-            except ValueError:
-                continue
-        raise ValueError(f"Could not parse date: {date_str}")
+        """Parse a date string (dateutil sole authority, see
+        src/common/date_parse.py; legacy slash day-first contract kept)."""
+        from src.common.date_parse import parse_date_string
+
+        return parse_date_string(date_str)
 
 
 # ======================================================================
