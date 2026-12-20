@@ -16,7 +16,9 @@
   以及可选的升级信任锚 ``__UPGRADE_PUBLIC_KEY__`` /
   ``__UPGRADE_MANIFEST_URL__``（第二十六批 C：zip/NSI 面与 ISS
   -UpgradePublicKey/-UpgradeManifestUrl 同口径，成对注入才随装写入
-  HKCU\\Environment；不注入则盖章为空、安装时不写占位）。
+  HKCU\\Environment；不注入则盖章为空、安装时不写占位），以及可选的
+  构建备份根（第五十一批 C：与 ISS -UpgradeBackupRoot 宏同口径，
+  不注入则盖章为空、安装时按数据盘推导）。
 
 用法（只写 staging 副本，绝不改写仓库源文件）：
     python packaging/inject_installer_version.py --out-dir <staging>
@@ -41,6 +43,7 @@ PS1_VERSION_LITERAL_RE = re.compile(r'\$Version\s*=\s*"[^"]+"')
 PS1_PLACEHOLDERS = (
     "__REBUILD_HEAD__", "__PACKAGING_HEAD__", "__BUILT_AT__",
     "__UPGRADE_PUBLIC_KEY__", "__UPGRADE_MANIFEST_URL__",
+    "__UPGRADE_BACKUP_ROOT__",
 )
 UPGRADE_PUBLIC_KEY_RE = re.compile(r"^[A-Za-z0-9+/=_-]+$")
 
@@ -142,18 +145,41 @@ def validate_upgrade_trust(public_key: str, manifest_url: str) -> None:
         raise SystemExit("upgrade-manifest-url 必须是 https 地址，不得含空白或引号")
 
 
+def validate_upgrade_backup_root(backup_root: str) -> None:
+    """构建备份根校验（第五十一批 C，与 ISS -UpgradeBackupRoot 同口径）。
+
+    空值表示不盖章（安装时按数据盘推导）；非空须是绝对盘符路径
+    且不是盘根，不得含引号/反引号/$/换行——盖章值落在 PS1 双引号
+    字面量里，这些字符会截断或展开成另一条路径。
+    """
+    if not backup_root:
+        return
+    if (
+        not re.match(r"^[A-Za-z]:\\.+", backup_root)
+        or len(backup_root.rstrip("\\")) <= 3
+        or any(ch in backup_root for ch in '"\'`$\r\n')
+    ):
+        raise SystemExit(
+            "upgrade-backup-root 必须是绝对路径且不能是盘根"
+            "（例如 D:\\JarvisBackups），不得含引号或 $"
+        )
+
+
 def inject_ps1(
     text: str, *, rebuild_head: str, packaging_head: str, built_at: str,
     upgrade_public_key: str = "", upgrade_manifest_url: str = "",
+    upgrade_backup_root: str = "",
 ) -> str:
-    """盖章 PS1 的构建溯源与升级信任锚占位，并复核无残留占位。"""
+    """盖章 PS1 的构建溯源、升级信任锚与备份根占位，并复核无残留。"""
     validate_upgrade_trust(upgrade_public_key, upgrade_manifest_url)
+    validate_upgrade_backup_root(upgrade_backup_root)
     values = {
         "__REBUILD_HEAD__": rebuild_head,
         "__PACKAGING_HEAD__": packaging_head,
         "__BUILT_AT__": built_at,
         "__UPGRADE_PUBLIC_KEY__": upgrade_public_key,
         "__UPGRADE_MANIFEST_URL__": upgrade_manifest_url,
+        "__UPGRADE_BACKUP_ROOT__": upgrade_backup_root,
     }
     new_text = text
     for holder, value in values.items():
@@ -195,6 +221,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--built-at", default="", help="构建溯源 built_at（默认当日 UTC，YYYY-MM-DD）")
     parser.add_argument("--upgrade-public-key", default="", help="升级清单 Ed25519 公钥 base64（与 --upgrade-manifest-url 成对）")
     parser.add_argument("--upgrade-manifest-url", default="", help="升级清单 https 地址（与 --upgrade-public-key 成对）")
+    parser.add_argument("--upgrade-backup-root", default="", help="构建备份根绝对路径（同 ISS -UpgradeBackupRoot；不给则安装时按数据盘推导）")
     args = parser.parse_args(argv)
     repo_root = Path(args.repo_root).resolve()
 
@@ -231,6 +258,7 @@ def main(argv: list[str] | None = None) -> int:
             rebuild_head=rebuild_head, packaging_head=packaging_head, built_at=built_at,
             upgrade_public_key=args.upgrade_public_key,
             upgrade_manifest_url=args.upgrade_manifest_url,
+            upgrade_backup_root=args.upgrade_backup_root,
         ),
         encoding="utf-8-sig",
     )

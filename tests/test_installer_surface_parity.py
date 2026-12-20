@@ -1221,3 +1221,54 @@ def test_app_version_readers_both_quotes_line_anchored_all_faces(tmp_path) -> No
     finally:
         sys.path.pop(0)
     assert installed_version(tmp_path) == "2.0.2"
+
+
+def test_backup_root_priority_all_faces(tmp_path) -> None:
+    """Fifty-first C: ISS GetBackupRoot priority is explicit
+    /BACKUPS= > build-stamped -UpgradeBackupRoot macro >
+    derived <data-drive>\\JarvisBackups, and the stamped value
+    is written to HKCU JARVIS_UPGRADE_BACKUP_ROOT. The zip/NSI
+    PS1 face had neither an explicit parameter nor a stamped
+    placeholder: a cross-face upgrade over an ISS install with
+    a custom backup root silently re-derived the default and
+    overwrote the env value, orphaning existing backups.
+    PS1 must honour -BackupRoot > stamped
+    __UPGRADE_BACKUP_ROOT__ > derived, in preflight (NSI
+    -PreflightOnly shares it), and the staging injector must
+    stamp/validate the placeholder like the trust anchors."""
+    assert "{param:BACKUPS|}" in ISS
+    assert "#ifdef UpgradeBackupRoot" in ISS
+    assert "[string]$BackupRoot" in PS1
+    assert PS1.count("__UPGRADE_BACKUP_ROOT__") == 1
+    helper = PS1[PS1.index("function Get-UpgradeBackupRoot"):]
+    helper = helper[: helper.index("function Enter-SetupMutex")]
+    # Explicit parameter wins over the stamped build value,
+    # which wins over derivation; both are validated as an
+    # absolute drive path before any write (preflight).
+    assert helper.index("$script:BackupRootOverride") < helper.index(
+        "$script:StampedBackupRoot")
+    assert helper.index("$script:StampedBackupRoot") < helper.index(
+        "JarvisBackups")
+    assert r"'^[A-Za-z]:\\'" in helper
+    # Functional: the staging injector stamps a custom root
+    # into the PS1 copy and rejects a relative one.
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location(
+        "inject_installer_version",
+        ROOT / "packaging" / "inject_installer_version.py")
+    inject = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(inject)
+    stamped = inject.inject_ps1(
+        PS1, rebuild_head="aaaaaaa1", packaging_head="bbbbbbb2",
+        built_at="2031-01-02", upgrade_backup_root=r"E:\JarvisBackups")
+    assert r'"E:\JarvisBackups"' in stamped
+    assert "__UPGRADE_BACKUP_ROOT__" not in stamped
+    try:
+        inject.inject_ps1(
+            PS1, rebuild_head="aaaaaaa1", packaging_head="bbbbbbb2",
+            built_at="2031-01-02", upgrade_backup_root=r"relative\backups")
+    except SystemExit:
+        pass
+    else:
+        raise AssertionError("relative backup root must be rejected")
