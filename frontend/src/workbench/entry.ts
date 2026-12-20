@@ -18,8 +18,10 @@ import { mountMobileIsland } from "./mobile-island";
 import { mountSettingsIsland } from "./settings-island";
 import { mountOrgStageIsland } from "./org-stage-island";
 import { renderCardIsland } from "./cards-island";
-import { mountModalIsland, mountSpaceMenu, mountInlineConfirm,
-  mountGlobalSearch, mountGlobalSearchButton } from "./modal-island";
+import { mountModalIsland, mountSpaceMenu, mountInlineConfirm }
+  from "./modal-island";
+import { mountGlobalSearch, mountGlobalSearchButton }
+  from "./command-palette-island";
 import { mountBotMenu, mountAppsPop } from "./menus-island";
 import { mountVoiceIsland } from "./voice-island";
 import { mountSplitPrintIsland } from "./split-print-island";
