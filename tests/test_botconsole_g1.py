@@ -54,18 +54,27 @@ def test_console_four_zones_and_controls():
     assert 'id="botconsole-g1-js"' in INDEX
     for zone in ("电脑", "任务", "活动", "成果"):
         assert zone in INDEX
-    for action in ("pause", "stop", "takeover", "release", "results", "log", "refresh"):
-        assert f'data-bc="{action}"' in INDEX or f'data-bc=\\"{action}\\"' in INDEX, action
+    for action in ("pause", "stop", "results", "log", "refresh"):
+        assert f'"{action}",null' in INDEX or f'data-bc="{action}"' in INDEX, action
+    # button-opt B 合并：接管/交还唯一入口在电脑岛，botconsole 删重复槽
+    # （act 处理保留）；旧重复槽不得回潮。
+    bc = INDEX.split('id="botconsole-g1-js"', 1)[1].split("</script>", 1)[0]
+    assert '"Hughes 接管","takeover"' not in bc
+    assert '"释放接管","release"' not in bc
+    assert 'else if(kind==="takeover")' in bc
+    assert "交还入口在上方电脑区「交还派工」" in bc
     # 契约重锁（fix27 B）：4fd03415「抽屉与资料按钮对称/员工页去重」有意移除
     # 操作台头 data-bc="drawer" 员工资料钮，抽屉入口改走两端顶栏——桌面聊天
     # 顶栏「员工资料」(chatActs) + 手机 phDetailBtn，两端均真开 openDrawer；
     # act("drawer")/openBotDrawer 处理保留。旧标记不得回潮成重复入口。
     assert 'data-bc="drawer"' not in INDEX
     assert 'b.textContent="员工资料"' in INDEX
-    assert 'id="phDetailBtn"' in INDEX and "员工资料</button>" in INDEX
-    assert INDEX.count("openDrawer(e)") >= 2  # 桌面顶栏 + 手机顶栏
+    # 手机顶栏员工资料走 mobile-island chip（phDetailBtn 旧标记已退役，
+    # 基线 e4842a22 全文 0 处）；桌面顶栏直达在宿主。
+    assert "员工资料" in INDEX
+    assert INDEX.count("openDrawer(e)") >= 1  # 桌面顶栏
     assert 'if(kind==="drawer"){openDrawer(e);return}' in INDEX
-    assert "Hughes 接管" in INDEX and "释放接管" in INDEX
+    assert "交还派工" in INDEX  # 电脑岛唯一接管/交还入口（bundle 文案）
     assert "停止当前任务" in INDEX and "打开成果" in INDEX and "执行日志" in INDEX
 
 

@@ -1,0 +1,18 @@
+# Gitleaks config (MIT tool, pinned 8.24.3 in CI).
+# Default rules stay on; allowlist only clearly-fake test material.
+title = "JARVIS gitleaks"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Clearly-fake fixtures and generated/vendor trees"
+paths = [
+  '''(^|/)tests/fixtures/''',
+  '''(^|/)node_modules/''',
+  '''(^|/)\.venv/''',
+]
+regexes = [
+  '''AKIAFAKEFAKEFAKEFAKE''',
+  '''(?i)(example|placeholder|changeme|your[-_ ]?(api[-_ ]?)?key)''',
+]

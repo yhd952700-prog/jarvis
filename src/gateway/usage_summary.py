@@ -290,6 +290,14 @@ def _filter_space_events(events, bot_ids):
     return [e for e in events if _event_bot_id(e) in bot_ids]
 
 
+
+def _spend_gate_view() -> Dict[str, Any]:
+    try:
+        from ..ai.budget import spend_gate_summary
+        return spend_gate_summary()
+    except Exception as exc:  # noqa: BLE001 - 如实报不可用，不冒充无提醒
+        return {"employees": [], "tasks": [], "unavailable": str(exc)}
+
 def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIRouter:
     from .approvals import _is_root, _owners_for, _principal
 
@@ -423,7 +431,90 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
             # LLM 观测行（设置/用量单通道）：Opik 本地评估分数汇总，
             # 与用量同 Space 作用域；评估读失败不拖垮用量汇总。
             "llm_eval": _llm_eval_view(space_id, visible),
+            "spend_gate": _spend_gate_view(),
         }
+
+    @router.get("/metrics")
+    def get_metrics(
+        days: Optional[int] = Query(default=30, ge=1, le=365),
+        space_id: Optional[str] = Query(default=None, max_length=128),
+        viewer: Any = Depends(dependency),
+    ) -> Dict[str, Any]:
+        """经营指标口径复算（数据分析预测模拟线）。
+
+        五指标+任务维度+预测呈现+方案真数据默认值，口径登记在
+        ``src.common.metrics_registry``，响应附 definitions 全文
+        可复算。纯读账本不落账；Space 门与 summary 同口径
+        （非成员中性 404）；任务行经 task_ledger 同 tasks_api
+        的 owners/visible 收敛。DuckDB 出口合并后任务聚合迁
+        单出口（线日志剩余项），口径不变。
+        """
+        from src.common.metrics_registry import compute_metrics
+
+        principal, include_callers, owners, visible = _scope(viewer)
+        bot_ids = _space_filter(viewer, space_id)
+        since = _window_since(days)
+        events = _filter_space_events(_iter_window_events(
+            principal,
+            include_callers=include_callers,
+            owners=owners,
+            since=since,
+            visible_space_ids=visible,
+        ), bot_ids)
+        tasks: List[Dict[str, Any]] = []
+        truncated = False
+        try:
+            from .task_ledger import get_task_ledger
+
+            ledger = get_task_ledger()
+            offset = 0
+            while True:
+                page = ledger.list_tasks(
+                    owners=_owners_for(viewer),
+                    space_id=space_id,
+                    visible_space_ids=visible,
+                    limit=200,
+                    offset=offset,
+                )
+                tasks.extend(page.get("items") or [])
+                offset += len(page.get("items") or [])
+                if offset >= int(page.get("total") or 0):
+                    break
+                if offset >= 10000:
+                    truncated = True
+                    break
+                if not page.get("items"):
+                    break
+        except Exception:  # 台账不可用如实标，不编任务数字
+            logger.exception("metrics task ledger read failed")
+            return {"status": "unavailable", "space_id": space_id,
+                    "days": days, "note": "任务台账不可用，指标未计算"}
+        if since is not None:
+            from datetime import datetime
+
+            since_epoch = datetime.fromisoformat(since).timestamp()
+            tasks = [t for t in tasks
+                     if isinstance(t.get("created_at_epoch"), (int, float))
+                     and t["created_at_epoch"] >= since_epoch]
+        result = compute_metrics(tasks, events)
+        return {
+            "status": "ok",
+            "principal": principal,
+            "scope": "space" if bot_ids is not None else (
+                "subtree" if include_callers else "self"),
+            "space_id": space_id,
+            "days": days,
+            "since": since,
+            "task_rows": len(tasks),
+            "usage_rows": len(events),
+            "tasks_truncated": truncated,
+            **result,
+        }
+    @router.get("/spend-gate")
+    def get_spend_gate(viewer: Any = Depends(dependency)) -> Dict[str, Any]:
+        """花费硬闸总览：接近提醒/到线暂停清单 + 建议默认上限。"""
+        _scope(viewer)
+        return _spend_gate_view()
 
     @router.get("/by-task")
     def list_by_task(
