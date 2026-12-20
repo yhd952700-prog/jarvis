@@ -18,9 +18,14 @@ simulation is real"。缺的是两段：**名册端点没带这两个字段**（
 1. **后端真的发**：``/v1/dashboard/roster`` 的 ``providers`` 必须带
    ``mode`` / ``simulated`` / ``active.mode`` / ``active.simulated``，
    且取值与 ``ai_provider_status()`` 逐字一致（不是另一套独立实现）。
-2. **前端真的读**：静态扫 ``console-src/src``，要求诚实性字段被引用，
-   且**旧的那句谎话不再出现**。这一条是本文件存在的主要理由 —— 后端加了字段而
-   前端不读，是本项目反复出现的失败模式（``declared_test_cases``、``errors[]``）。
+2. **前端真的读**：静态扫 ui2 作者源（``ui2-clean/index.html`` +
+   ``frontend/src`` islands，必查 fail-closed）与旧面 ``console-src/src``
+   （present-only：整面缺席跳过、残缺/在位照查），要求诚实性字段被
+   ui2 真消费并显示，且**旧的那句谎话不再出现**。这一条是本文件存在的
+   主要理由 —— 后端加了字段而前端不读，是本项目反复出现的失败模式
+   （``declared_test_cases``、``errors[]``）。fe29 前本类只扫旧面且旧面
+   缺席即 skip：ui2 主面虚假宣称与 ``is_mock`` 消费不在门内，步1/8
+   删除落定后整类静默失效。
 3. **判据本身不被改坏**：mock 姿态必须判成"非真实"，real 姿态必须判成"真实"。
 
 为什么第2 类要用静态扫描而不是"渲染一次看看"
@@ -33,20 +38,16 @@ simulation is real"。缺的是两段：**名册端点没带这两个字段**（
 
 from __future__ import annotations
 
-import json
 import pathlib
 import re
 
 import pytest
-from fastapi.testclient import TestClient
 
-from src.gateway.main import get_app
-
-#: 独立于产品代码推导的控制台源码目录：``tests/`` → 仓库根 → 前端 src。
+#: 独立于产品代码推导的仓库根：``tests/`` → 仓库根。
 #: 不 import 任何前端"路径常量"（TS 里也没有），也不用产品侧的 _REPO_ROOT。
-_CONSOLE_SRC = pathlib.Path(__file__).resolve().parents[1] / (
-    "console-src/src"
-)
+#: gateway/TestClient 只在 client fixture 内惰性 import：静态诚实性门
+#: 不应被后端可选依赖（如 pycrdt）拖到收集期全红。
+_ROOT = pathlib.Path(__file__).resolve().parents[1]
 
 #: 那句必须从界面上消失的话。它把"密钥到位"说成"可用于真实调用"。
 _FALSE_CLAIM = "可用于真实调用"
@@ -58,20 +59,98 @@ _FALSE_CLAIM = "可用于真实调用"
 _EMPLOYEE_NETWORK_FALSE_CLAIMS = ("员工协作网络", "协作网络")
 
 
-def _console_files() -> list[pathlib.Path]:
-    if not _CONSOLE_SRC.is_dir():  # pragma: no cover - 只在检出不全时触发
-        pytest.skip(f"console source not present at {_CONSOLE_SRC}")
+def _renderable(text: str) -> str:
+    """剥注释只留可渲染代码：历史说明里引用谎话原文是必须保留的证据。"""
+    stripped = re.sub(r"/\*.*?\*/", "", text, flags=re.S)
+    stripped = re.sub(r"^\s*//.*$", "", stripped, flags=re.M)
+    return re.sub(r"(?<![:'\"])//[^\n]*$", "", stripped, flags=re.M)
+
+
+def _source_files(base: pathlib.Path) -> list[pathlib.Path]:
     return sorted(
         p
-        for p in _CONSOLE_SRC.rglob("*")
+        for p in base.rglob("*")
         if p.suffix in {".ts", ".tsx"} and "node_modules" not in p.parts
     )
+
+
+#: ui2 必须真消费并显示的诚实性面：字段被读、mock 明示未真实连接、
+#: 原型态不冒充 connected。任一消失即诚实性信息断在最后一公里。
+_UI2_HONESTY_PINS = ("is_mock", "Mock · 未真实连接", "simulated_prototype")
+
+
+def _check_frontend_honesty_surface(
+    root: pathlib.Path,
+    phrases: tuple[str, ...] = (_FALSE_CLAIM, *_EMPLOYEE_NETWORK_FALSE_CLAIMS),
+    *,
+    check_pins: bool = True,
+) -> None:
+    """ui2 作者源必查 fail-closed，旧面 present-only（fe29 步6）。
+
+    ui2-clean/index.html 与 frontend/src 缺任一即红，旧面齐全不顶替；
+    旧面整树缺席只跳过旧面、残缺（目录在但无源码）或含谎话照报。
+    """
+    ui2_author = root / "ui2-clean/index.html"
+    frontend_src = root / "frontend/src"
+    assert ui2_author.is_file(), (
+        "ui2 作者源缺失（ui2-clean/index.html）：诚实性门 fail-closed，"
+        "旧 console 面不顶替 ui2 主面"
+    )
+    assert frontend_src.is_dir(), (
+        "ui2 构建层作者源缺失（frontend/src）：诚实性门 fail-closed，"
+        "旧 console 面不顶替 ui2 主面"
+    )
+    ui2_text = ui2_author.read_text(encoding="utf-8")
+    surfaces: list[tuple[str, str]] = [
+        ("ui2-clean/index.html", _renderable(ui2_text))
+    ]
+    frontend_files = _source_files(frontend_src)
+    assert frontend_files, "ui2 构建层作者源残缺（frontend/src 无 ts/tsx）"
+    surfaces += [
+        (f"frontend/src/{p.relative_to(frontend_src)}",
+         _renderable(p.read_text(encoding="utf-8")))
+        for p in frontend_files
+    ]
+    legacy_src = root / "console-src/src"
+    if legacy_src.is_dir():
+        legacy_files = _source_files(legacy_src)
+        assert legacy_files, (
+            "旧 console 面残缺（console-src/src 在但无 ts/tsx）："
+            "present-only 不掩盖残缺旧面"
+        )
+        surfaces += [
+            (f"console-src/src/{p.relative_to(legacy_src)}",
+             _renderable(p.read_text(encoding="utf-8")))
+            for p in legacy_files
+        ]
+    offenders = [
+        f"{name}:{phrase!r}"
+        for name, text in surfaces
+        for phrase in phrases
+        if phrase in text
+    ]
+    assert not offenders, (
+        f"以下文件在**可渲染代码**里仍写着虚假宣称：{offenders}；"
+        "mock provider 也满足 configured=true，这类话会把假 AI "
+        "呈现成真实能力/真实协作。"
+    )
+    if check_pins:
+        missing = [pin for pin in _UI2_HONESTY_PINS if pin not in ui2_text]
+        assert not missing, (
+            f"ui2 作者源未真消费/显示诚实性面，缺 {missing}："
+            "后端播报 is_mock/simulated 而 ui2 不读不显，"
+            "诚实性信息断在最后一公里。"
+        )
 
 
 
 
 @pytest.fixture
 def client(auth_headers):
+    from fastapi.testclient import TestClient
+
+    from src.gateway.main import get_app
+
     with TestClient(get_app(), headers=auth_headers) as c:
         yield c
 
@@ -152,56 +231,35 @@ class TestBackendBroadcastsHonesty:
 
 
 class TestConsoleActuallyDisplaysIt:
-    """前端真的把它显示出来 —— 这一节是本文件的主要价值。"""
+    """前端真的把它显示出来 —— 这一节是本文件的主要价值。
+
+    ui2 作者源必查 fail-closed、旧面 present-only：旧面缺席不再
+    整类 skip（fe29 步6，见 _check_frontend_honesty_surface）。
+    """
 
     def test_false_claim_is_gone_from_the_console(self):
         """旧文案把"密钥到位"说成"可用于真实调用"，对 mock 是假话。
 
-        只查**会被渲染的字符串**，不查注释：``contracts.ts`` / ``honesty.ts`` 里
-        这句话作为"我们修掉的就是这句"的历史说明出现，是**必须保留的证据**。
-        把两者一并禁掉，等于逼着后人删掉缺陷记录 —— 那是反向的诚实性。
-        所以这里剥掉注释再匹配：``//`` 行注释与 ``/* */`` 块注释。
+        只查**会被渲染的字符串**，不查注释：历史说明里这句话作为
+        "我们修掉的就是这句"的证据必须保留，剥注释再匹配。
         """
-        import re as _re
-
-        offenders: list[str] = []
-        for p in _console_files():
-            text = p.read_text(encoding="utf-8")
-            # 去掉 /* ... */ 与 // ...，只留下真正会显示给人看的代码。
-            stripped = _re.sub(r"/\*.*?\*/", "", text, flags=_re.S)
-            stripped = _re.sub(r"^\s*//.*$", "", stripped, flags=_re.M)
-            stripped = _re.sub(r"(?<![:'\"])//[^\n]*$", "", stripped, flags=_re.M)
-            if _FALSE_CLAIM in stripped:
-                offenders.append(p.name)
-        assert not offenders, (
-            f"{offenders} 在**可渲染代码**里仍写着 {_FALSE_CLAIM!r}："
-            f"mock provider 也满足 configured=true，这句话会把它呈现成真实能力。"
-        )
+        _check_frontend_honesty_surface(
+            _ROOT, (_FALSE_CLAIM,), check_pins=False)
 
     def test_employee_collaboration_false_claim_is_gone(self):
-        """「AI 员工协作网络」/「协作网络」卡片曾把静态注册表分带说成员工协作网络。
-
-        Overview.tsx 与 Directory.tsx 各自有一张同名卡（后者是前者的复制粘贴），
-        标题分别是"AI 员工协作网络"和"协作网络"，内容却只是 capability-registry
-        的能力层按阶段带分布 —— 零员工、零协作、零边。两张都必须改成"能力层分布"。
-
-        只查可渲染代码（剥注释）：``contracts.ts`` 里那几行"我们修掉的就是这句"
-        是必须保留的证据，不能一并禁掉。
+        """「AI 员工协作网络」/「协作网络」卡片曾把静态注册表分带说成
+        员工协作网络（零员工、零协作、零边），必须永远消失；只查
+        可渲染代码（剥注释），历史证据句不禁。
         """
-        import re as _re
+        _check_frontend_honesty_surface(
+            _ROOT, _EMPLOYEE_NETWORK_FALSE_CLAIMS, check_pins=False)
 
-        offenders: list[str] = []
-        for p in _console_files():
-            text = p.read_text(encoding="utf-8")
-            stripped = _re.sub(r"/\*.*?\*/", "", text, flags=_re.S)
-            stripped = _re.sub(r"^\s*//.*$", "", stripped, flags=_re.M)
-            stripped = _re.sub(r"(?<![:'\"])//[^\n]*$", "", stripped, flags=_re.M)
-            for phrase in _EMPLOYEE_NETWORK_FALSE_CLAIMS:
-                if phrase in stripped:
-                    offenders.append(f"{p.name}:{phrase!r}")
-        assert not offenders, (
-            f"以下文件在**可渲染代码**里仍写着员工/协作网络的虚假宣称：{offenders}"
-        )
+    def test_ui2_actually_consumes_and_displays_honesty(self):
+        """ui2 主面真读 is_mock 并明示 Mock 未真实连接/原型态。
+
+        fe29 前本文件只扫旧面：ui2 删掉这层显示也不会红。
+        """
+        _check_frontend_honesty_surface(_ROOT)
 
 
 class TestSingleAuthority:

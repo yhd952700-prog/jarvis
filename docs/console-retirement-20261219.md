@@ -1092,3 +1092,37 @@ tests 差为口径与基线推进他线新增；本批改动文件改前已在�
 frontend 必查/旧面 present-only。证据不齐，本批不删树。
 未动固定名/staging/releases/latest，未正式发布，
 enterprise/ee 未碰。
+
+## 第二十九批片A 核查（基线 c9c3420e，分支 fe29/console）
+
+防撞实测：基线 integration c9c3420e（fe28 合并）；sparse
+worktree YHD-fe29-console（.github/config/docs/frontend/
+installer/packaging/scripts/sidecar/src/tests/ui2-clean/
+ui2-workbench，旧两树缺席正验 present-only）。主树
+YHD-fwire-merge 脏态他线在途、`console/` 69 文件删除仍为
+未提交脏态，步1 未落定，不重复、不代提交、不碰主树。
+196 旧 API 不批量删。配额腾挪：点名移除已合并干净的
+fe25-verify 与 fe26-verify worktree（分支保留）。
+
+实测计数（本批口径 git grep c9c3420e，排除两树）：console/
+跟踪 69、console-src/ 跟踪 106、树外含 `console/` 文件 195、
+tests 含 `console-src|console/` 55、src 同针 26、
+JARVIS_CONSOLE_DIST|JARVIS_DEFAULT_ENTRY 引用 33 文件。
+与 fe28 登记 69/106/194/55/26/env33 对比 tests/src/env 全同，
+树外 +1 为基线推进他线新增；本批改动三文件改前已在计数内、
+无新增文件，改后计数不变，无回潮。
+
+| 步 | 状态 | 本批证据 / 交接 |
+|---|---|---|
+| 1 console/ 删除落定 | **未落定** | 主树 69 删除未提交、基线仍跟踪 69，不重复他线 |
+| 2 观察归零 | 观察中，证据已统一 | 同 fe28：api-usage 快照 legacy_console_observation 唯一读法在位，双归零证据待观察期，不冒充已归零 |
+| 3 打包同步 | 门槛未齐 | 同 fe28：a11y/i18n/文档名词/可读性/冻结源码/修复等门均已 ui2 必查/旧面 present-only；四处必备清单原子批 + 镜像/安装冒烟仍交治理串行 |
+| 4 升级契约 | 治理移植已落地部分 | 同 fe28：frontend-contract.json 主签章 + 旧镜像 + ui2 指纹在位，签章退役与老包升级兼容实测待裁定，不硬删 |
+| 5 自改/自升门禁 | 锁定待裁定 | 同 fe28，守卫 test_step5 在位；版本真相源迁移与前端自改面去留待治理裁定 |
+| 6 CI/测试 | 前置推进，真缺口已修 | 新真缺口（fe28 登记候选）：provider 诚实性门 TestConsoleActuallyDisplaysIt 只扫 console-src/src 且旧面缺席即 skip，顶层 gateway import 还让静态门收集期依赖 pycrdt（sparse 树实测收集红）——ui2 主面「可用于真实调用」/「协作网络」虚假宣称与 is_mock 消费不在门内，步1/8 删除落定后整类静默失效。现 ui2-clean/index.html + frontend/src 必查 fail-closed（谎话两组剥注释查可渲染代码 + is_mock/「Mock · 未真实连接」/simulated_prototype 三钉真消费），旧面 present-only（整面缺席跳过、残缺/含谎话照报），gateway/TestClient 改 fixture 内惰性 import；守卫 test_step6_provider_honesty_gate_ui2_not_legacy 六态。skill_manifest/skill_share 旧面入口仍交按钮面；workflow 引 console-src 仍恰 ci.yml + first-run-e2e.yml 两件（回潮守卫在位，后者改验 ui2 跑绿需 CI 证据） |
+| 7 资产 | 已执行（第五批） | 吉祥物原图 src/desktop/assets 在位 |
+| 8 删树 | 未执行 | 前置 1/2/3/5/6 未齐，十查证据不齐不硬删 |
+
+十查状态同 fe28，步6 新增 provider 诚实性门已改 ui2 必查/
+旧面 present-only。证据不齐，本批不删树。未动固定名/staging/
+releases/latest，未正式发布，enterprise/ee 未碰。

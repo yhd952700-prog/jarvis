@@ -1430,3 +1430,73 @@ def test_step6_copy_and_version_gates_ui2_not_legacy(tmp_path: Path) -> None:
         version_gate._check_frontend_package_versions(base_e)
     # 双面齐全 -> 全过（现行树形态）。
     check_both(build(tmp_path / "d", frontend=True, legacy="full"))
+
+
+def test_step6_provider_honesty_gate_ui2_not_legacy(tmp_path: Path) -> None:
+    """第二十九批片A 步6：provider 诚实性门 ui2 必查、旧面 present-only。
+
+    修前 TestConsoleActuallyDisplaysIt 只扫 console-src/src 且旧面
+    缺席即 skip，顶层 gateway import 还让静态门收集期依赖 pycrdt：
+    ui2 主面虚假宣称与 is_mock 消费不在门内，步1/8 删除落定后整类
+    静默失效。现 ui2-clean 作者源 + frontend/src 必查 fail-closed
+    （谎话两组 + is_mock/Mock 明示/simulated_prototype 三钉），旧面
+    present-only（整面缺席跳过、残缺/含谎话照报），gateway 改惰性
+    import，静态门可独立收集。
+    """
+    import importlib.util
+
+    import pytest
+
+    root = Path(__file__).resolve().parents[1]
+    spec = importlib.util.spec_from_file_location(
+        "test_provider_honesty_surface",
+        root / "tests/test_provider_honesty_surface.py")
+    assert spec is not None
+    assert spec.loader is not None
+    gate = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(gate)
+    check = gate._check_frontend_honesty_surface
+
+    clean_ui2 = (
+        '<script>const st=p.is_mock?{n:"Mock · 未真实连接"}:null;'
+        'const s="simulated_prototype";</script>')
+    clean_ts = "export const ok = true;\n"
+
+    def write(base: Path, rel: str, text: str) -> None:
+        target = base / rel
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(text, encoding="utf-8")
+
+    def build(base: Path, *, ui2: str | None, legacy: str | None) -> Path:
+        base.mkdir(parents=True)
+        if ui2 is not None:
+            write(base, "ui2-clean/index.html", ui2)
+            write(base, "frontend/src/app.ts", clean_ts)
+        if legacy == "clean":
+            write(base, "console-src/src/app.ts", clean_ts)
+        elif legacy == "claim":
+            write(base, "console-src/src/app.ts",
+                  'export const s = "可用于真实调用";\n')
+        elif legacy == "empty":
+            (base / "console-src/src").mkdir(parents=True)
+        return base
+
+    # 步8 落定态：旧面全缺席、ui2 齐全 -> 过（修前整类 skip）。
+    check(build(tmp_path / "a", ui2=clean_ui2, legacy=None))
+    # ui2 缺席、旧面齐全 -> fail-closed，旧面不顶替。
+    with pytest.raises(AssertionError, match="ui2 作者源缺失"):
+        check(build(tmp_path / "b", ui2=None, legacy="clean"))
+    # ui2 含谎话、旧面缺席 -> 照报（修前不在门内）。
+    with pytest.raises(AssertionError, match="虚假宣称"):
+        check(build(tmp_path / "c",
+                    ui2=clean_ui2 + "<p>协作网络</p>", legacy=None))
+    # ui2 不消费/不显示诚实性面 -> 照报。
+    with pytest.raises(AssertionError, match="未真消费"):
+        check(build(tmp_path / "d", ui2="<html></html>", legacy=None))
+    # 旧面在位含谎话 -> 照报，不被 ui2 齐全掩盖。
+    with pytest.raises(AssertionError, match="虚假宣称"):
+        check(build(tmp_path / "e", ui2=clean_ui2, legacy="claim"))
+    # 旧面残缺（目录在无源码）-> 照报；双面齐全干净 -> 过。
+    with pytest.raises(AssertionError, match="旧 console 面残缺"):
+        check(build(tmp_path / "f", ui2=clean_ui2, legacy="empty"))
+    check(build(tmp_path / "g", ui2=clean_ui2, legacy="clean"))
