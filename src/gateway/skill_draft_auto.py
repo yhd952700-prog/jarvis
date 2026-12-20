@@ -63,6 +63,8 @@ import threading
 import time
 from typing import Any, Dict, List, Optional
 
+from src.common.windowing import sliding_windows
+
 logger = logging.getLogger(__name__)
 
 AUTO_ENABLED_ENV = "JARVIS_SKILL_DRAFT_AUTO_ENABLED"
@@ -197,8 +199,10 @@ def evidence_shingles(texts: Any) -> List[str]:
         normalized = _normalize_evidence(text)
         if len(normalized) < _MIN_EVIDENCE_CHARS:
             continue
-        for index in range(len(normalized) - _SHINGLE_N + 1):
-            gram = normalized[index:index + _SHINGLE_N]
+        # 字符窗口唯一权威 src.common.windowing（more-itertools
+        # windowed），只产完整 3-gram。
+        for gram_chars in sliding_windows(normalized, _SHINGLE_N):
+            gram = "".join(gram_chars)
             hashed = hashlib.sha256(
                 gram.encode("utf-8")).hexdigest()[:16]
             if hashed not in seen:
