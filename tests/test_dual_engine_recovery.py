@@ -1187,3 +1187,204 @@ def test_bundled_runtime_deleted_no_system_fallback(tmp_path):
         assert sup.state is SupervisorState.RUNNING
     finally:
         sup.stop()
+
+
+def test_emergency_stop_racing_queued_restart_latch_wins():
+    """Regression (13B): a restart() queued behind a slow spawn
+    while emergency_stop() latched used to clear that latch and
+    respawn (or the stop landed after it and left the latch
+    cleared), so the sidecar came back / could be start()ed
+    without the manual-restart recovery order. Whichever queued
+    call wins the lifecycle lock, the final truth must be latched
+    stopped with no live child."""
+    import threading
+
+    sup = SidecarSupervisor(FAST)
+    sup.start()
+    real_spawn = sup._spawn_and_handshake
+    entered = threading.Event()
+    release = threading.Event()
+    calls = []
+
+    def slow_first_spawn():
+        calls.append(1)
+        if len(calls) == 1:
+            entered.set()
+            release.wait(timeout=20.0)
+        return real_spawn()
+
+    sup._spawn_and_handshake = slow_first_spawn
+    errors: list[BaseException] = []
+
+    def run(fn):
+        try:
+            fn()
+        except BaseException as exc:  # noqa: BLE001 - asserted below
+            errors.append(exc)
+
+    try:
+        t1 = threading.Thread(target=run, args=(sup.restart,))
+        t1.start()
+        assert entered.wait(timeout=15.0)  # t1 holds lifecycle, spawning
+        t2 = threading.Thread(target=run, args=(sup.restart,))
+        t2.start()
+        time.sleep(0.3)  # t2 queued on the lifecycle lock
+        t3 = threading.Thread(target=run, args=(sup.emergency_stop,))
+        t3.start()
+        assert wait_until(lambda: sup.emergency_stopped, timeout_s=5.0)
+        release.set()
+        for thread in (t1, t2, t3):
+            thread.join(timeout=30.0)
+            assert not thread.is_alive()
+        status = sup.status()
+        assert status["emergency_stopped"] is True, status
+        assert status["state"] == "stopped", status
+        assert status["pid"] is None, status
+        assert status["needs_manual_restart"] is True, status
+        with pytest.raises(SidecarError) as exc:
+            sup.start()
+        assert "sidecar_emergency_stopped" in exc.value.message
+        with pytest.raises(SidecarError):
+            sup.ensure_running(allow_start=True)
+    finally:
+        release.set()
+        sup._spawn_and_handshake = real_spawn
+        sup.stop()
+    # Explicit manual restart after the stop is the recovery.
+    assert sup.restart()["status"] == "ok"
+    sup.stop()
+
+
+def test_emergency_stop_during_slow_respawn_no_live_orphan(tmp_path):
+    """Regression (13B): emergency_stop() during a crash respawn
+    whose ready line was still seconds away returned latched
+    STOPPED (monitor join timeout < startup timeout) while the
+    respawn process was still alive beside the reported truth;
+    a following restart could then run two children at once.
+    The stop must kill the in-flight spawn and return only once
+    no sidecar process survives it."""
+    count_file = tmp_path / "spawns.txt"
+    pid_file = tmp_path / "respawn-pid.txt"
+    real_entry = (Path(__file__).resolve().parents[1]
+                  / "sidecar" / "src" / "server.ts")
+    entry = tmp_path / "slow-respawn-entry.mjs"
+    entry.write_text(
+        "import fs from 'node:fs';\n"
+        f"const countFile = {str(count_file)!r};\n"
+        f"const pidFile = {str(pid_file)!r};\n"
+        "let count = 0;\n"
+        "try { count = Number(fs.readFileSync(countFile, 'utf8')); }"
+        " catch {}\n"
+        "count += 1;\n"
+        "fs.writeFileSync(countFile, String(count));\n"
+        "if (count === 2) {\n"
+        "  fs.writeFileSync(pidFile, String(process.pid));\n"
+        "  await new Promise((r) => setTimeout(r, 6000));\n"
+        "}\n"
+        f"await import({real_entry.as_uri()!r});\n",
+        encoding="utf-8")
+    config = SidecarConfig(
+        server_entry=entry, startup_timeout_s=10.0,
+        shutdown_grace_s=0.2, request_timeout_s=5.0,
+        max_restarts=5, restart_window_s=60.0,
+        backoff_base_s=0.05, backoff_max_s=0.2)
+    sup = SidecarSupervisor(config)
+    sup.start()
+    try:
+        os.kill(sup.pid, signal.SIGKILL)
+        assert wait_until(lambda: pid_file.exists(), timeout_s=15.0)
+        respawn_pid = int(pid_file.read_text(encoding="utf-8"))
+        assert _pid_alive(respawn_pid)
+        sup.emergency_stop()
+        status = sup.status()
+        assert status["emergency_stopped"] is True, status
+        assert status["state"] == "stopped", status
+        assert status["pid"] is None, status
+        assert not _pid_alive(respawn_pid), (
+            "emergency_stop returned while the respawn process "
+            f"{respawn_pid} was still alive")
+    finally:
+        sup.stop()
+    # Manual restart recovers with exactly the reported child.
+    assert sup.restart()["status"] == "ok"
+    assert sup.pid
+    assert _pid_alive(sup.pid)
+    sup.stop()
+
+
+def test_watchdog_kill_not_die_failed_no_respawn_beside_survivor():
+    """Regression (13B): the watchdog killed a wedged child and
+    respawned unconditionally; a child surviving SIGKILL (the
+    stop path already lands honest FAILED for this) would be
+    orphaned beside the new child while status reported running
+    ok. Kill-not-die must land FAILED, keep the survivor as the
+    reported pid, and never spawn a second child beside it."""
+    import subprocess
+
+    from src.dual_engine.supervisor import _Child
+
+    config = SidecarConfig(
+        startup_timeout_s=10.0, shutdown_grace_s=0.2,
+        request_timeout_s=2.0, backoff_base_s=0.05,
+        backoff_max_s=0.2, health_probe_interval_s=0.1,
+        health_probe_timeout_s=0.1, health_probe_max_failures=1)
+    sup = SidecarSupervisor(config)
+
+    class StubProc:
+        pid = 999998
+        stdin = None
+        returncode = None
+        alive = True
+
+        def poll(self):
+            return None if self.alive else 0
+
+        def wait(self, timeout=None):
+            if self.alive:
+                raise subprocess.TimeoutExpired("node", timeout)
+            return 0
+
+        def terminate(self):
+            pass
+
+        def kill(self):
+            pass
+
+    class WedgedClient:
+        def health(self, timeout_s=None):
+            raise SidecarError(
+                ErrorCode.SIDECAR_UNAVAILABLE, "wedged")
+
+        def call(self, method, params=None, timeout_s=None):
+            raise SidecarError(
+                ErrorCode.SIDECAR_UNAVAILABLE, "wedged")
+
+    stub = StubProc()
+    child = _Child(proc=stub, token="x")  # type: ignore[arg-type]
+    child.client = WedgedClient()  # type: ignore[assignment]
+    sup._child = child
+    sup._state = SupervisorState.RUNNING
+    sup._ever_started = True
+    spawns = []
+    sup._spawn_and_handshake = lambda: spawns.append(1)  # noqa: E731
+    try:
+        recovered = sup._probe_health(child, sup._generation)
+        assert recovered is False  # no respawn beside the survivor
+        assert spawns == []
+        status = sup.status()
+        assert status["state"] == "failed", status
+        assert status["needs_manual_restart"] is True, status
+        assert status["pid"] == stub.pid, status
+        assert "did not die" in (status["last_error"] or ""), status
+        with pytest.raises(SidecarError):
+            sup.ensure_running(allow_start=True)
+        # Restart refuses while the survivor lives.
+        with pytest.raises(SidecarError):
+            sup.restart()
+        assert sup.state is SupervisorState.FAILED
+    finally:
+        stub.alive = False
+    # Once it actually dies, manual restart recovers for real.
+    del sup._spawn_and_handshake
+    assert sup.restart()["status"] == "ok"
+    sup.stop()

@@ -14,27 +14,31 @@ from src.reliability import audit_metrics
 def _reset_audit_metrics():
     # Reset shared gauges/counter before each test to avoid leakage.
     audit_metrics.audit_evidence_status.set(0)
-    audit_metrics.audit_failure_total.set(0)
+    # audit_failure_total 是只增 Counter（prometheus_client 权威），不可
+    # 重置；用例以 sample() 基线做增量断言。
     audit_metrics.audit_total_events.set(0)
     audit_metrics.audit_integrity_ok.set(0)
     yield
 
 
 def test_refresh_success_path(monkeypatch):
-    monkeypatch.setattr("src.kernels.audit.audit_failure_count", lambda: 7)
+    base = int(audit_metrics.audit_failure_total.sample())
+    monkeypatch.setattr(
+        "src.kernels.audit.audit_failure_count", lambda: base + 7
+    )
     monkeypatch.setattr(
         "src.kernels.audit.audit_stats",
-        lambda: {"total_events": 1234, "failures": 7},
+        lambda: {"total_events": 1234, "failures": base + 7},
     )
 
     status = audit_metrics.refresh_audit_metrics()
 
     assert status["store_reachable"] is True
-    assert status["failures"] == 7
+    assert status["failures"] == base + 7
     assert status["total_events"] == 1234
     assert status["error"] is None
     assert audit_metrics.audit_evidence_status.sample() == 1
-    assert audit_metrics.audit_failure_total.sample() == 7
+    assert audit_metrics.audit_failure_total.sample() == base + 7
     assert audit_metrics.audit_total_events.sample() == 1234
 
 

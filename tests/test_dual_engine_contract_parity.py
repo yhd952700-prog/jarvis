@@ -41,7 +41,7 @@ def test_method_set_single_source():
     assert _ts_methods() == py_methods
     dispatch_cases = set(re.findall(r'case "([a-z][a-z0-9_.]*)":', TS_SERVER))
     assert dispatch_cases == py_methods
-    assert len(py_methods) == 23  # +routines.natural (twelfth A)
+    assert len(py_methods) == 24  # +reminders.parse (thirteenth A)
 
 
 def test_client_call_literals_subset_of_contract():
@@ -235,6 +235,18 @@ def test_contract_ci_covers_all_dual_engine_tests():
     # Eleventh C: the ui2 packaging test reads both ui2 trees;
     # changes there must trigger this workflow (it runs the test).
     for surface in ("ui2-clean/**", "ui2-workbench/**"):
+        assert workflow.count(f'"{surface}"') == 2, surface
+    # Thirteenth C: generate_sbom derives the root SBOM from
+    # requirements.txt and the per-family integration SBOM /
+    # license / notice registrations, and third-party notices
+    # read packaging/licenses -- changes there must trigger this
+    # workflow or compliance drift merges untested.
+    for surface in ("requirements.txt",
+                    "src/integrations/*/SBOM-*.json",
+                    "src/integrations/*/LICENSE.txt",
+                    "src/integrations/*/NOTICE.txt",
+                    "src/integrations/*/THIRD_PARTY_NOTICES.md",
+                    "packaging/licenses/**"):
         assert workflow.count(f'"{surface}"') == 2, surface
     run_list = workflow.split("-m pytest", 1)[1]
     for name in ("test_installer_required_files.py",

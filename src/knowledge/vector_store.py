@@ -65,6 +65,7 @@ from .abstention import (
     AbstentionConfig,
     assess_confidence,
 )
+from ..common.cosine import cosine_similarity as _cosine_authority
 from ..common.data_paths import resolve_store_path
 from ..common.input_guard import ensure_json_serializable
 from ..common.sqlite_no_mmap import apply_no_mmap
@@ -113,15 +114,16 @@ def cosine_similarity(left: List[float], right: List[float]) -> float:
     截断后的点积仍然"看起来正常"，会把错配向量混进检索结果。调用方通过
     ``dimension_mismatch_count`` / 状态接口暴露该情况，要求重建索引。
     """
-    if len(left) != len(right):
-        _record_dimension_mismatch(len(left), len(right))
+    try:
+        dims = (len(left), len(right))
+    except TypeError:
         return 0.0
-    dot = sum(a * b for a, b in zip(left, right))
-    norm_left = sum(a * a for a in left) ** 0.5
-    norm_right = sum(b * b for b in right) ** 0.5
-    if norm_left <= 0 or norm_right <= 0:
+    if dims[0] != dims[1]:
+        _record_dimension_mismatch(dims[0], dims[1])
         return 0.0
-    return dot / (norm_left * norm_right)
+    # 唯一权威 src.common.cosine（numpy，第十八批分片 B 删手写循环）：
+    # 损坏/非有限元素 fail-closed 0.0，绝不返回 NaN 污染排序。
+    return _cosine_authority(left, right)
 
 
 _DIM_MISMATCH_LOCK = threading.Lock()

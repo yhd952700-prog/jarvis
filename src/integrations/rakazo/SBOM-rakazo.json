@@ -188,6 +188,31 @@
         "src/gateway/workbench.py"
       ],
       "wiring_status": "wired default on: routine create/update + staged creation-draft natural-language schedule judgement"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed 503)",
+      "jarvis_path": "src/dual_engine/reminder_time.py",
+      "jarvis_paths": [
+        "src/dual_engine/reminder_time.py",
+        "sidecar/src/reminder-time.ts",
+        "src/tasks/reminder_time.py"
+      ],
+      "license": "Apache-2.0",
+      "license_file": "src/integrations/rakazo/LICENSE.txt (verbatim upstream LICENSE)",
+      "modifications": "Dual-engine thirteenth batch (2026-12-19): reminder natural-language time judgement true-ported to TypeScript sole authority sidecar/src/reminder-time.ts (IPC reminders.parse, Space envelope guard, fail-closed 503 no fallback; ambiguous text keeps NeedsClarification 422); Python src/tasks/reminder_time.py judgement deleted, adapter only over src/dual_engine/reminder_time.py (local_timezone environment resolution stays as shape/seam). Schedule judgement form after packages/core/src/routines/schedule.ts; wall-clock conversion reuses routines-schedule.ts wallTime/instantOfWallTime (DST gap resolves to gap end, registered deviation from Python ZoneInfo fold=0); Chinese grammar/clarification questions preserved verbatim (400-case differential parity vs deleted Python, 0 mismatches).",
+      "notice_file": "src/integrations/rakazo/NOTICE.txt (verbatim upstream NOTICE)",
+      "port_type": "TypeScript core port (sidecar/src/reminder-time.ts) + Python adapter; schedule judgement form, JARVIS grammar moved verbatim",
+      "upstream_paths": [
+        "packages/core/src/routines/schedule.ts"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/tasks/reminder_time.py",
+        "src/tasks/reminders.py",
+        "src/gateway/reminders.py"
+      ],
+      "wiring_status": "wired default on: reminder create (validated space_id) + update (reminder current space_id) natural-language time judgement; unbound chat-tool/teach/service calls travel under global_legacy bucket"
     }
   ],
   "note": "Per-module SBOM registration (source of truth for the ported-upstream components). Merged into the root CycloneDX SBOM docs/compliance/sbom-cyclonedx.json by scripts/generate_sbom.py (ported-components step reads this file); do not hand-edit the generated root inventory.",

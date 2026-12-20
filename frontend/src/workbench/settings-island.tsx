@@ -45,6 +45,8 @@ export interface SettingsSnapshot {
     daily: string; dailyState: string; dailyTag: string;
     inbox: string; inboxState: string; inboxTag: string;
     kb: string; kbState: string; kbTag: string;
+    ledger: string; ledgerState: string; ledgerTag: string;
+    skillRun: string; skillRunState: string; skillRunTag: string;
     logsDays: number; logsCapMiB: number;
     logsDaysLocked: boolean; logsCapLocked: boolean;
     about: string; version: string; update: string;
@@ -207,6 +209,12 @@ function OpsRows({ snap, bridge }: { snap: SettingsSnapshot; bridge: SettingsBri
       </Line>
       <Line t="企业知识库" d={o.kb} state={o.kbState}>
         <Tag t={o.kbTag} />
+      </Line>
+      <Line t="操作台账本" d={o.ledger} state={o.ledgerState}>
+        <Tag t={o.ledgerTag} />
+      </Line>
+      <Line t="技能运行" d={o.skillRun} state={o.skillRunState}>
+        <Tag t={o.skillRunTag} />
       </Line>
       <Line t="关于" d={o.about}>{btn("copyver", "复制版本")}</Line>
       <Line t="更新" d={o.update}>

@@ -22,8 +22,8 @@
 
 * :class:`FileLedgerSource` —— 按扩展名分发：``.json`` / ``.csv``
   走结构化字段；``.xlsx`` 走 :class:`ExcelLedgerSource`。
-* :class:`ExcelLedgerSource` —— 贸易侧台账为 Excel：用**标准库**
-  zipfile + ElementTree 只读解析（与 ``src.ai.knowledge.text`` 的
+* :class:`ExcelLedgerSource` —— 贸易侧台账为 Excel：用 zipfile + ``src.common.xml_parse``（lxml 唯一 XML 权威）只读解析
+  （与 ``src.ai.knowledge.text`` 的
   XLSX 口径一致，本仓不引入 openpyxl 依赖）。在每个工作表前 10 行
   内找表头行（至少命中 2 个已知列名），按列名关键词映射字段；
   找不到可映射表头的工作表跳过并在快照 ``notes`` 里留痕。
@@ -73,10 +73,10 @@ from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Protocol
-from xml.etree import ElementTree
 from zoneinfo import ZoneInfo
 
 from src.common.engines import data_dir
+from src.common.xml_parse import XmlParseError, parse_xml
 from src.tasks.briefing import BRIEFING_TIMEZONE
 
 logger = logging.getLogger("jarvis.tasks.content_patrol")
@@ -340,7 +340,7 @@ def _read_csv_snapshot(path: Path) -> LedgerSnapshot:
     return snapshot_from_rows([dict(row) for row in reader], source=str(path))
 
 
-# ---- Excel（.xlsx）只读解析：标准库 zipfile + ElementTree ----
+# ---- Excel（.xlsx）只读解析：zipfile + xml_parse 单出口 ----
 
 _COLUMN_KEYWORDS: Dict[str, tuple] = {
     "item": ("编号", "序号", "item", "id"),
@@ -361,7 +361,7 @@ def _xml_local(tag: str) -> str:
 def _xlsx_shared_strings(archive: zipfile.ZipFile) -> List[str]:
     if "xl/sharedStrings.xml" not in archive.namelist():
         return []
-    root = ElementTree.fromstring(archive.read("xl/sharedStrings.xml"))
+    root = parse_xml(archive.read("xl/sharedStrings.xml"))
     values: List[str] = []
     for item in root:
         if _xml_local(item.tag) != "si":
@@ -417,7 +417,7 @@ def _xlsx_cell_value(cell: Any, shared: List[str]) -> Any:
 
 
 def _xlsx_rows(archive: zipfile.ZipFile, sheet_path: str, shared: List[str]) -> List[List[Any]]:
-    root = ElementTree.fromstring(archive.read(sheet_path))
+    root = parse_xml(archive.read(sheet_path))
     rows: List[List[Any]] = []
     for node in root.iter():
         if _xml_local(node.tag) != "row":
@@ -473,9 +473,13 @@ def _read_xlsx_snapshot(path: Path) -> LedgerSnapshot:
     entries: List[LedgerEntry] = []
     notes: List[str] = []
     with archive:
-        shared = _xlsx_shared_strings(archive)
-        for sheet_path in _xlsx_sheets(archive):
-            rows = _xlsx_rows(archive, sheet_path, shared)
+        try:
+            shared = _xlsx_shared_strings(archive)
+            sheet_paths = _xlsx_sheets(archive)
+            all_rows = [_xlsx_rows(archive, sp, shared) for sp in sheet_paths]
+        except XmlParseError as exc:
+            raise LedgerLoadError(f"台账 Excel 读不到：{exc}") from exc
+        for sheet_path, rows in zip(sheet_paths, all_rows):
             header_at: Optional[int] = None
             mapping: Optional[Dict[str, int]] = None
             for idx, row in enumerate(rows[:10]):
