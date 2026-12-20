@@ -797,6 +797,7 @@ _REGISTERED_COMPONENTS = {
     ('crewai-review-debate', 'bb07bbc1418718aea632550b16b7ec3194f1f46e', 'MIT', 'upstream_core_port', 'append', 'crewai/dual-engine-review-debate'),
     ('paperclip-version-change', '76e93e69032b5e95ea6023fbfba7c8f02b5ffb77', 'MIT', 'upstream_core_port', 'append', 'paperclip/dual-engine-version-change'),
     ('paperclip-intel-proposal', '76e93e69032b5e95ea6023fbfba7c8f02b5ffb77', 'MIT', 'upstream_core_port', 'append', 'paperclip/dual-engine-intel-proposal'),
+    ('paperclip-probation-gate', '76e93e69032b5e95ea6023fbfba7c8f02b5ffb77', 'MIT', 'upstream_core_port', 'append', 'paperclip/dual-engine-probation-gate'),
     ('jarvis-go-engine', '1.0.0', 'Proprietary', 'first_party', 'append', 'jarvis-go-engine'),
 }
 

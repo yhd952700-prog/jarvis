@@ -29,6 +29,7 @@ on:
       - "src/intel/licenses.py"
       - "src/intel/changes.py"
       - "src/intel/proposals.py"
+      - "src/ai/probation.py"
       - "packaging/dual-engine-manifest.json"
       - "packaging/stage_payload.py"
       - "packaging/toolchain.py"
@@ -130,6 +131,7 @@ on:
       - "src/intel/licenses.py"
       - "src/intel/changes.py"
       - "src/intel/proposals.py"
+      - "src/ai/probation.py"
       - "packaging/dual-engine-manifest.json"
       - "packaging/stage_payload.py"
       - "packaging/toolchain.py"
@@ -299,6 +301,7 @@ jobs:
             tests/test_dual_engine_license_assessment.py \
             tests/test_dual_engine_version_change.py \
             tests/test_dual_engine_intel_proposal.py \
+            tests/test_dual_engine_probation_gate.py \
             tests/test_dual_engine_protocol_jsonschema_equivalence.py \
             tests/test_dual_engine_recovery.py \
             tests/test_dual_engine_routines_schedule.py \
