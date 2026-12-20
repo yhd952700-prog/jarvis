@@ -288,6 +288,7 @@ METHOD_SCHEMAS: dict[str, dict[str, Any]] = {
     "voice.settings": _op_method(1),
     "goal.notify": _op_method(1),
     "push.ledger": _op_method(1),
+    "ops.backend_d": _op_method(1),
     # Runtime contract only (agent.step unwired, fail-closed in
     # sidecar dispatchRuntime; Python mirror guard in
     # src/dual_engine/runtime.py validate_runtime_job).

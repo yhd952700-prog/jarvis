@@ -1052,6 +1052,15 @@ class BatchMerger:
 BACKEND_D_TIERS = ("ready", "degraded", "unavailable",
                    "not_configured", "not_run", "error")
 
+#: 五项分档判定唯一权威是双引擎 TS 核心
+#: ``sidecar/src/backend-d-status.ts``（IPC ``ops.backend_d``，
+#: global_legacy 桶，第五十五批 A）；本节只是适配层，不再保留
+#: Python 判定副本——探针只采 typed facts（存在/就绪布尔、类别
+#: 天数、告警/异常/未知价计数、扫描系统 tier 串、演练通过/总数），
+#: 标签/来源/人话 detail 文案留 Python 本地回填，bot 名/路径/
+#: 凭证不进 IPC。核心不可用时调用抛错 fail-closed，绝不回落
+#: 本地判定编造状态；单项探针失败仍诚实 error 档、count=None。
+
 
 def _d_item(item_id: str, label: str, tier: str,
             count: Optional[int], count_label: str, detail: str,
@@ -1061,123 +1070,157 @@ def _d_item(item_id: str, label: str, tier: str,
             "detail": detail, "source": source}
 
 
-def _probe_document_generation() -> Dict[str, Any]:
+def _facts_document_generation() -> Dict[str, Any]:
     import importlib.util
 
     formats = [("PDF", "reportlab"), ("演示文稿", "pptx"),
                ("表格", "openpyxl"), ("文档", "docx")]
-    present = [name for name, mod in formats
-               if importlib.util.find_spec(mod) is not None]
-    missing = [name for name, mod in formats
-               if importlib.util.find_spec(mod) is None]
-    tier = ("ready" if len(present) == len(formats)
-            else "degraded" if present else "unavailable")
-    detail = ("可生成：" + "、".join(present) if present else "尚无可用生成格式")
-    if missing:
-        detail += "；未装：" + "、".join(missing)
-    return _d_item("document_generation", "文档生成", tier,
-                   len(present), f"/{len(formats)} 种格式", detail,
-                   "installed document libraries (importlib probe)")
+    present = [importlib.util.find_spec(mod) is not None
+               for _name, mod in formats]
+    names = [name for name, _mod in formats]
+    return {"facts": {"present": present},
+            "local": {"present_names": [n for n, ok in zip(names, present, strict=True)
+                                         if ok],
+                      "missing_names": [n for n, ok in zip(names, present, strict=True)
+                                         if not ok]},
+            "source": "installed document libraries (importlib probe)"}
 
 
-def _probe_voice() -> Dict[str, Any]:
+def _facts_voice() -> Dict[str, Any]:
     from src.voice.providers import voice_pipeline_status
 
     status = voice_pipeline_status()
     parts = [("识别", bool((status.get("stt") or {}).get("available"))),
              ("合成", bool((status.get("tts") or {}).get("available"))),
              ("唤醒", bool((status.get("wake") or {}).get("available")))]
-    ready = [name for name, ok in parts if ok]
-    missing = [name for name, ok in parts if not ok]
-    tier = ("ready" if len(ready) == len(parts)
-            else "degraded" if ready else "unavailable")
-    detail = ("可用：" + "、".join(ready) if ready else "语音引擎均未就绪")
-    if missing:
-        detail += "；未就绪：" + "、".join(missing)
-    return _d_item("voice", "语音", tier, len(ready),
-                   f"/{len(parts)} 路", detail, "voice_pipeline_status")
+    return {"facts": {"ready": [ok for _name, ok in parts]},
+            "local": {"ready_names": [n for n, ok in parts if ok],
+                      "missing_names": [n for n, ok in parts if not ok]},
+            "source": "voice_pipeline_status"}
 
 
-def _probe_retention() -> Dict[str, Any]:
+def _facts_retention() -> Dict[str, Any]:
     from src.data_retention import retention_settings
     from src.reliability.deletion_proof import deletion_proof_status
 
     settings = retention_settings()
-    categories = [k for k in ("conversation_days", "knowledge_days",
-                              "workflow_days", "brief_days")
-                  if int(settings.get(k) or 0) > 0]
+    values = [int(settings.get(k) or 0) for k in
+              ("conversation_days", "knowledge_days",
+               "workflow_days", "brief_days")]
     proofs = deletion_proof_status()
-    proof_detail = (
-        f"删除回执 {proofs['proof_count']} 份"
-        + (f"（最近分档 {proofs['last_tier']}）" if proofs["last_tier"] else "")
-    )
-    if not settings.get("enabled"):
-        return _d_item("retention_deletion", "数据留存与删除",
-                       "not_configured", len(categories), " 类已设保留期",
-                       "自动留存清理未启用；" + proof_detail,
-                       "data_retention + deletion_proof audit ledger")
-    tier = "ready" if len(categories) == 4 else "degraded"
-    return _d_item("retention_deletion", "数据留存与删除", tier,
-                   len(categories), "/4 类已设保留期",
-                   f"自动清理已启用，单次上限 {int(settings.get('max_delete') or 0)} 条；"
-                   + proof_detail,
-                   "data_retention + deletion_proof audit ledger")
+    enabled = bool(settings.get("enabled"))
+    return {"facts": {"enabled": enabled, "category_values": values},
+            "local": {
+                "proof_detail": (
+                    f"删除回执 {proofs['proof_count']} 份"
+                    + (f"（最近分档 {proofs['last_tier']}）"
+                       if proofs["last_tier"] else "")),
+                # 旧口径：max_delete 只在启用分支读，禁用时畸形值不抛错
+                "max_delete": (int(settings.get("max_delete") or 0)
+                               if enabled else 0)},
+            "source": "data_retention + deletion_proof audit ledger"}
 
 
-def _probe_cost_anomaly(store: OpsStateStore) -> Dict[str, Any]:
+def _facts_cost_anomaly(store: OpsStateStore) -> Dict[str, Any]:
     from src.ai.cost_anomaly import scan_cost_anomaly
 
     view = balance_alerts(store=store)
-    alerting = int(view.get("alerting") or 0)
-    total = int(view.get("count") or 0)
     scan = scan_cost_anomaly(_default_usage_rows())
-    anomalies = int(scan["counts"]["anomalies"])
-    unknown = int(scan["unknown_price_rows"])
-    if total == 0 and scan["tier"] == "not_configured":
-        return _d_item("cost_anomaly", "成本异常", "not_configured", 0,
-                       " 个服务在监控",
-                       "尚无服务纳入余额监控，且无已知价用量可判突增",
-                       "balance_alerts + cost_anomaly scan")
-    tier = "ready"
-    if alerting or anomalies or unknown or scan["tier"] == "degraded":
-        tier = "degraded"
-    parts = []
-    if total:
-        parts.append(f"{alerting}/{total} 个服务达余额告警线")
-    if anomalies:
-        names = "、".join(a["bot_id"] for a in scan["anomalies"])
-        latest = max(scan["anomalies"],
-                     key=lambda a: (str(a.get("day") or ""),
-                                    str(a.get("bot_id") or "")))
-        parts.append(
-            f"{anomalies} 名员工花费突增（{names}）；"
-            f"最近异常：{latest['bot_id']}（{latest['day']}）")
-    elif scan["counts"]["bots"]:
-        parts.append("员工日花费无突增")
-    if unknown:
-        parts.append(f"{unknown} 笔未知价不作 0、未纳入判定")
-    return _d_item("cost_anomaly", "成本异常", tier,
-                   alerting + anomalies, " 项告警",
-                   "；".join(parts) or "监控中",
-                   "balance_alerts + cost_anomaly scan "
-                   "(descriptive-stats core)")
+    anomalies = scan["anomalies"]
+    latest = (max(anomalies,
+                  key=lambda a: (str(a.get("day") or ""),
+                                 str(a.get("bot_id") or "")))
+              if anomalies else None)
+    return {"facts": {
+                "alerting": int(view.get("alerting") or 0),
+                "total": int(view.get("count") or 0),
+                "anomalies": int(scan["counts"]["anomalies"]),
+                "unknown": int(scan["unknown_price_rows"]),
+                "scan_tier": str(scan["tier"]),
+                "scan_bots": int(scan["counts"]["bots"])},
+            "local": {
+                "alerting": int(view.get("alerting") or 0),
+                "total": int(view.get("count") or 0),
+                "anomalies": int(scan["counts"]["anomalies"]),
+                "unknown": int(scan["unknown_price_rows"]),
+                "names": "、".join(a["bot_id"] for a in anomalies),
+                "latest_bot": latest["bot_id"] if latest else "",
+                "latest_day": latest["day"] if latest else ""},
+            "source": "balance_alerts + cost_anomaly scan "
+                      "(descriptive-stats core)"}
 
 
-def _probe_chaos(store: OpsStateStore) -> Dict[str, Any]:
+def _facts_chaos(store: OpsStateStore) -> Dict[str, Any]:
     last = store.last_chaos_drill()
     if not last:
-        return _d_item("chaos_drill", "故障自愈演练", "not_run", 0,
-                       " 次演练记录", "尚未运行隔离演练（杀进程/断网/磁盘满/数据库锁）",
-                       "ops ledger chaos_drills")
+        return {"facts": {"has_last": False, "passed": 0, "total": 0},
+                "local": {},
+                "source": "ops ledger chaos_drills"}
     counts = last.get("counts") or {}
-    passed = int(counts.get("passed") or 0)
-    total = int(counts.get("total") or 0)
-    tier = "ready" if total and passed == total else "degraded"
-    return _d_item("chaos_drill", "故障自愈演练", tier, passed,
-                   f"/{total} 项通过",
-                   f"最近演练 {str(last.get('finished_at') or '')[:19]}"
-                   f"，共 {store.chaos_drill_count()} 份报告（隔离替身，真数据零触碰）",
-                   "ops ledger chaos_drills")
+    return {"facts": {"has_last": True,
+                      "passed": int(counts.get("passed") or 0),
+                      "total": int(counts.get("total") or 0)},
+            "local": {"finished_at": str(last.get("finished_at") or "")[:19],
+                      "drill_count": store.chaos_drill_count()},
+            "source": "ops ledger chaos_drills"}
+
+
+def _backend_d_detail(verdict: Dict[str, Any],
+                      local: Dict[str, Any]) -> str:
+    """detail 文案本地回填：分支选择已由 TS detail_code/parts 裁定。"""
+    code = verdict.get("detail_code")
+    if code == "doc_present":
+        detail = "可生成：" + "、".join(local["present_names"])
+        if verdict.get("show_missing"):
+            detail += "；未装：" + "、".join(local["missing_names"])
+        return detail
+    if code == "doc_none":
+        detail = "尚无可用生成格式"
+        if verdict.get("show_missing"):
+            detail += "；未装：" + "、".join(local["missing_names"])
+        return detail
+    if code == "voice_ready":
+        detail = "可用：" + "、".join(local["ready_names"])
+        if verdict.get("show_missing"):
+            detail += "；未就绪：" + "、".join(local["missing_names"])
+        return detail
+    if code == "voice_none":
+        detail = "语音引擎均未就绪"
+        if verdict.get("show_missing"):
+            detail += "；未就绪：" + "、".join(local["missing_names"])
+        return detail
+    if code == "retention_disabled":
+        return "自动留存清理未启用；" + local["proof_detail"]
+    if code == "retention_enabled":
+        return (f"自动清理已启用，单次上限 {local['max_delete']} 条；"
+                + local["proof_detail"])
+    if code == "cost_not_configured":
+        return "尚无服务纳入余额监控，且无已知价用量可判突增"
+    if code == "cost_monitoring":
+        return "监控中"
+    if code == "cost_parts":
+        parts = []
+        for part in verdict.get("parts") or []:
+            if part == "balance":
+                parts.append(
+                    f"{local['alerting']}/{local['total']} 个服务达余额告警线")
+            elif part == "anomalies":
+                parts.append(
+                    f"{local['anomalies']} 名员工花费突增（{local['names']}）；"
+                    f"最近异常：{local['latest_bot']}（{local['latest_day']}）")
+            elif part == "no_anomaly":
+                parts.append("员工日花费无突增")
+            elif part == "unknown":
+                parts.append(
+                    f"{local['unknown']} 笔未知价不作 0、未纳入判定")
+        return "；".join(parts)
+    if code == "chaos_not_run":
+        return "尚未运行隔离演练（杀进程/断网/磁盘满/数据库锁）"
+    if code == "chaos_last":
+        return (f"最近演练 {local['finished_at']}"
+                f"，共 {local['drill_count']} 份报告"
+                "（隔离替身，真数据零触碰）")
+    return ""
 
 
 def backend_d_status(*, store: Optional[OpsStateStore] = None,
@@ -1186,29 +1229,60 @@ def backend_d_status(*, store: Optional[OpsStateStore] = None,
     """后端 D 五项状态计数单通道聚合（设置运维面唯一读口）。"""
     store = store or get_ops_store()
     defaults: Dict[str, Callable[[], Dict[str, Any]]] = {
-        "document_generation": _probe_document_generation,
-        "voice": _probe_voice,
-        "retention_deletion": _probe_retention,
-        "cost_anomaly": lambda: _probe_cost_anomaly(store),
-        "chaos_drill": lambda: _probe_chaos(store),
+        "document_generation": _facts_document_generation,
+        "voice": _facts_voice,
+        "retention_deletion": _facts_retention,
+        "cost_anomaly": lambda: _facts_cost_anomaly(store),
+        "chaos_drill": lambda: _facts_chaos(store),
     }
     labels = {"document_generation": "文档生成", "voice": "语音",
               "retention_deletion": "数据留存与删除",
               "cost_anomaly": "成本异常", "chaos_drill": "故障自愈演练"}
-    items: List[Dict[str, Any]] = []
+    facts: Dict[str, Any] = {}
+    locals_: Dict[str, Dict[str, Any]] = {}
+    sources: Dict[str, str] = {}
+    custom_items: Dict[str, Dict[str, Any]] = {}
+    errors: Dict[str, str] = {}
     for item_id, probe in defaults.items():
-        fn = (probes or {}).get(item_id, probe)
+        custom = (probes or {}).get(item_id)
         try:
-            items.append(fn())
+            if custom is not None:
+                item = custom()
+                custom_items[item_id] = item
+                facts[item_id] = {"custom_tier": str(item.get("tier") or "")}
+            else:
+                collected = probe()
+                facts[item_id] = collected["facts"]
+                locals_[item_id] = collected["local"]
+                sources[item_id] = collected["source"]
         except Exception as exc:  # noqa: BLE001 - 探针失败诚实分档
             logger.warning("backend-d probe %s failed: %s", item_id, exc)
+            facts[item_id] = {"probe_error": True}
+            errors[item_id] = type(exc).__name__
+    from src.dual_engine import backend_d_status as _core
+
+    outcome = _core.default_client().call(
+        "status", _core.envelope_space_id(None), facts)
+    items: List[Dict[str, Any]] = []
+    for verdict in outcome["items"]:
+        item_id = verdict["id"]
+        if item_id in custom_items:
+            items.append(custom_items[item_id])
+        elif item_id in errors:
             items.append(_d_item(
-                item_id, labels[item_id], "error", None, "",
-                f"状态读取失败：{type(exc).__name__}", "probe error"))
-    tier_counts = {tier: sum(1 for i in items if i["tier"] == tier)
-                   for tier in BACKEND_D_TIERS}
+                item_id, labels[item_id], verdict["tier"],
+                verdict["count"], verdict["count_label"],
+                f"状态读取失败：{errors[item_id]}", "probe error"))
+        else:
+            items.append(_d_item(
+                item_id, labels[item_id], verdict["tier"],
+                verdict["count"], verdict["count_label"],
+                _backend_d_detail(verdict, locals_[item_id]),
+                ("balance_alerts + cost_anomaly scan"
+                 if verdict.get("detail_code") == "cost_not_configured"
+                 else sources[item_id])))
     return {"schema": "jarvis.backend-d-status/v1", "items": items,
-            "counts": {"total": len(items), **tier_counts},
+            "counts": outcome["counts"],
             "channel": "GET /v1/ops/backend-d-status"}
 
 

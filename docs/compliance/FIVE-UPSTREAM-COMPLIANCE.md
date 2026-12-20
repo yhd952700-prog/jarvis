@@ -1722,7 +1722,7 @@ International License and credited to NVIDIA where Settings lists it.
 ## Paperclip
 移植包：`src/integrations/paperclip/`
 
-#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `b4e5ff355a59c708b731b6715020581f`, 48591 bytes, verbatim)
+#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `30d2caf0f8fedd9d484a3bfcc10b42ca`, 49700 bytes, verbatim)
 
 ````markdown
 # Third-party notices — Paperclip ports
@@ -2599,9 +2599,28 @@ SOFTWARE.
   unavailable fails closed (nothing sent, dedup slot not
   burned, no fabricated push verdict).
 - LICENSE.txt unchanged verbatim copy.
+## Dual-engine fifty-fifth batch A: backend-d status core (2026-12-20)
+- sidecar/src/backend-d-status.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE). IPC ops.backend_d with
+  Space envelope guard (global_legacy bucket, payload
+  space_id/backend_d_status_space_id cross-space claim refused);
+  JARVIS backend-d-status rules preserved verbatim (91769-case
+  differential parity vs deleted Python, 0 mismatches).
+- src/ai/ops_console.py: Python judgement deleted, now
+  adapter over src/dual_engine/backend_d_status.py; probes,
+  labels, sources and user-facing detail strings stay Python;
+  only typed facts (presence/ready booleans, category day
+  values, alert/anomaly/unknown counts, the cost scan system
+  tier string and drill pass/total counts) cross IPC, never a
+  bot name, file path or credential; core unavailable fails
+  closed (call raises, no fabricated status verdict).
+- LICENSE.txt unchanged verbatim copy.
 ````
 
-#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `cb88074b3ada8b2668bf1bc080becafc`, 84537 bytes, verbatim)
+#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `2346966608ef623ccf5a427b48ef3a0c`, 86575 bytes, verbatim)
 
 ````json
 {
@@ -3607,6 +3626,30 @@ SOFTWARE.
         "src/tasks/approval_push.py"
       ],
       "wiring_status": "wired default on: push ledger"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated status verdict)",
+      "jarvis_path": "src/dual_engine/backend_d_status.py",
+      "jarvis_paths": [
+        "src/dual_engine/backend_d_status.py",
+        "sidecar/src/backend-d-status.ts",
+        "src/ai/ops_console.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine fifty-fifth batch A (2026-12-20): backend-D five-item status judgement (honest tiers for document generation, voice, retention/deletion, cost anomaly and chaos drill: tier, count, count label, detail branch selection and aggregate tier counts, probe failure error tier with count null) true-ported to TypeScript sole authority sidecar/src/backend-d-status.ts (IPC ops.backend_d, Space envelope guard with global_legacy bucket, fail-closed no fallback); Python src/ai/ops_console.py judgement deleted, adapter only over src/dual_engine/backend_d_status.py (probes, labels, sources and user-facing detail strings stay Python; only typed facts -- presence/ready booleans, category day values, alert/anomaly/unknown counts, the cost scan system tier string and drill pass/total counts -- cross IPC, never a bot name, file path or credential). Validator judgement form after packages/shared/src/validators/*; JARVIS criteria preserved verbatim (91769-case differential parity vs deleted Python, 0 mismatches).",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/backend-d-status.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/ai/ops_console.py",
+        "src/gateway/ops_console.py"
+      ],
+      "wiring_status": "wired default on: backend-d status"
     }
   ],
   "note": "Per-module SBOM registration (source of truth for the ported-upstream components). Merged into the root CycloneDX SBOM docs/compliance/sbom-cyclonedx.json by scripts/generate_sbom.py (ported-components step reads this file); do not hand-edit the generated root inventory.",

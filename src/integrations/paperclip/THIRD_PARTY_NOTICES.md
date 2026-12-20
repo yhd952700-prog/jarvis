@@ -872,3 +872,22 @@ SOFTWARE.
   unavailable fails closed (nothing sent, dedup slot not
   burned, no fabricated push verdict).
 - LICENSE.txt unchanged verbatim copy.
+## Dual-engine fifty-fifth batch A: backend-d status core (2026-12-20)
+- sidecar/src/backend-d-status.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE). IPC ops.backend_d with
+  Space envelope guard (global_legacy bucket, payload
+  space_id/backend_d_status_space_id cross-space claim refused);
+  JARVIS backend-d-status rules preserved verbatim (91769-case
+  differential parity vs deleted Python, 0 mismatches).
+- src/ai/ops_console.py: Python judgement deleted, now
+  adapter over src/dual_engine/backend_d_status.py; probes,
+  labels, sources and user-facing detail strings stay Python;
+  only typed facts (presence/ready booleans, category day
+  values, alert/anomaly/unknown counts, the cost scan system
+  tier string and drill pass/total counts) cross IPC, never a
+  bot name, file path or credential; core unavailable fails
+  closed (call raises, no fabricated status verdict).
+- LICENSE.txt unchanged verbatim copy.
