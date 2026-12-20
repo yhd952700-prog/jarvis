@@ -628,3 +628,112 @@ def test_uninstallers_hold_setup_mutex() -> None:
     uninit = NSI[NSI.index("Function un.onInit"):]
     uninit = uninit[: uninit.index("FunctionEnd")]
     assert "JarvisAcquireSetupMutex" in uninit
+
+
+# ---- DataDir 跨面登记 / 自启孤儿 / 登记残留（第二十九批 C）----
+# zip/NSI 面自定义数据目录此前只记在程序目录 data-dir.txt marker：
+# marker 缺失或中文路径在 NSI 面按 ANSI 读乱码时，换面升级沿用不到
+# 数据目录（默认目录冒充、用户以为数据丢了），卸载也清不到自有数据
+# 目录运行痕迹。ISS 面另有卸载键 DataDir（Unicode），zip/NSI 面没有
+# 等价登记。根修：LIUHAO GLOBAL\\Jarvis 登记集扩到 DataDir（PS1 收尾
+# 与 ISS ssPostInstall 写，PS1/NSI/ISS 读时须 InstallDir 指向本目标
+# 才认，防读到另一份副本的数据目录）。
+# 自启孤儿：卸载关自启只走 runtime python 的 autostart disable；
+# runtime 缺失/被杀毒隔离/禁用失败时 HKCU Run\\JarvisAIOS 仍指向已删
+# 程序树，每次登录报错。根修：产品入口跑完后兜底清扫，只删命令确实
+# 指向本安装目录的 Run 值（指向别处绝不动）。
+# 登记残留：卸载此前只删 InstallDir，Version/DataDir 留在 LIUHAO 键
+# 里成陈旧登记；指向本目录时随卸载一并删。
+
+def test_ps1_registers_and_reads_cross_face_data_dir() -> None:
+    # 写：收尾登记 InstallDir/Version 的同一处写 DataDir（核对通过后）。
+    register = PS1.index('Set-ItemProperty -Path "HKCU:\\Software\\LIUHAO GLOBAL\\Jarvis" -Name "InstallDir"')
+    assert PS1.index("文件核对通过") < register
+    block = PS1[register:register + 600]
+    assert '-Name "DataDir" -Value $DataDir' in block
+    # 读：Get-RegisteredDataDir 在 ISS 卸载键之外也认 LIUHAO 登记，
+    # 且 InstallDir 须指向本目标才认 DataDir。
+    getter = PS1[PS1.index("function Get-RegisteredDataDir"):]
+    getter = getter[:getter.index("\nfunction ", 10)]
+    assert "Software\\LIUHAO GLOBAL\\Jarvis" in getter
+    assert ".DataDir" in getter
+    assert "Test-SameDir" in getter
+
+
+def test_iss_registers_and_reads_cross_face_data_dir() -> None:
+    assert "function CrossFaceDataDir" in ISS
+    helper = ISS[ISS.index("function CrossFaceDataDir"):]
+    helper = helper[:helper.index("\nend;")]
+    assert "Software\\LIUHAO GLOBAL\\Jarvis" in helper
+    assert "'DataDir'" in helper
+    assert "'InstallDir'" in helper
+    assert "RemoveBackslashUnlessRoot" in helper, (
+        "读跨面 DataDir 须校验 InstallDir 指向本目标"
+    )
+    assert "IsProductAppId" in helper, "沙箱异 GUID 不读真实登记"
+    # 写：ssPostInstall 跨面登记同处写 DataDir。
+    post = ISS[ISS.index("procedure CurStepChanged"):]
+    assert "RegWriteStringValue(HKCU, 'Software\\LIUHAO GLOBAL\\Jarvis'" in post
+    assert "'DataDir', ResolvedDataDir" in post
+    # 读：升级沿用（InitializeSetup）与卸载归属（InitializeUninstall）
+    # 都在既有来源之后回落跨面登记。
+    init_setup = ISS[ISS.index("function InitializeSetup"):]
+    init_setup = init_setup[:init_setup.index("function GetDataDir")]
+    assert "CrossFaceDataDir(PrevInstallDir)" in init_setup
+    init_un = ISS[ISS.index("function InitializeUninstall"):]
+    init_un = init_un[:init_un.index("function DeleteStartupProbes")]
+    assert "CrossFaceDataDir(ExpandConstant('{app}'))" in init_un
+
+
+def test_nsi_uninstall_trace_clean_reads_cross_face_data_dir() -> None:
+    # NSI 卸载清痕迹：marker 之前先认 LIUHAO 登记 DataDir（Unicode
+    # 原生，中文数据路径不乱码），InstallDir 指向本目录才认。
+    clean = NSI[NSI.index("Function un.JarvisCleanDataTraces"):]
+    clean = clean[:clean.index("FunctionEnd")]
+    assert 'Software\\LIUHAO GLOBAL\\Jarvis' in clean
+    assert '"DataDir"' in clean
+    assert clean.index('"DataDir"') < clean.index('data-dir.txt'), (
+        "跨面登记 DataDir 须在 marker 回落之前读"
+    )
+
+
+def test_uninstall_autostart_orphan_sweep() -> None:
+    # NSI：autostart disable 尝试之后、删树之前兜底清扫 Run 值，
+    # 只删命令指向 $INSTDIR 的 JarvisAIOS。
+    assert "Function un.JarvisCleanAutostartOrphan" in NSI
+    sweep = NSI[NSI.index("Function un.JarvisCleanAutostartOrphan"):]
+    sweep = sweep[:sweep.index("FunctionEnd")]
+    assert r"Software\Microsoft\Windows\CurrentVersion\Run" in sweep
+    assert '"JarvisAIOS"' in sweep
+    assert 'DeleteRegValue HKCU' in sweep
+    assert "$INSTDIR" in sweep
+    uninstall = NSI[NSI.index('Section "Uninstall"'):]
+    call = uninstall.index("JarvisCleanAutostartOrphan")
+    assert uninstall.index("autostart disable") < call
+    assert call < uninstall.index('RMDir /r "$INSTDIR"')
+    # ISS：usPostUninstall 清扫（产品 UninstallRun 已跑完），静默
+    # 卸载同样清（清扫须在静默 Exit 之前），只删指向 {app} 的值。
+    cur = ISS[ISS.index("procedure CurUninstallStepChanged"):]
+    post = cur[cur.index("usPostUninstall"):]
+    assert "'JarvisAIOS'" in post
+    assert "CurrentVersion\\Run" in post
+    assert "RegDeleteValue(HKCU" in post
+    assert post.index("'JarvisAIOS'") < post.index("if UninstallSilent then")
+
+
+def test_uninstall_removes_version_and_data_dir_registration() -> None:
+    # ISS：InstallDir 指向本目录时，Version/DataDir 随 InstallDir
+    # 一并删（双 hive），不留陈旧登记。
+    uninstall = ISS[ISS.index("procedure CurUninstallStepChanged"):]
+    for value in ("'InstallDir'", "'Version'", "'DataDir'"):
+        assert "RegDeleteValue(HKCU, 'Software\\LIUHAO GLOBAL\\Jarvis'," in uninstall
+        assert value in uninstall, value
+    assert uninstall.count("RegDeleteValue(HKCU, 'Software\\LIUHAO GLOBAL\\Jarvis'") >= 3
+    assert uninstall.count("RegDeleteValue(HKLM, 'Software\\LIUHAO GLOBAL\\Jarvis'") >= 3
+    # NSI：HKCU 登记指向本目录时三值一并删（HKLM 整键删已覆盖）。
+    nsi_uninstall = NSI[NSI.index('Section "Uninstall"'):]
+    for value in ('"InstallDir"', '"Version"', '"DataDir"'):
+        assert (
+            f'DeleteRegValue HKCU "Software\\LIUHAO GLOBAL\\Jarvis" {value}'
+            in nsi_uninstall
+        ), value

@@ -4240,6 +4240,12 @@ def get_app() -> FastAPI:
     from .voice import router as f_voice_router
 
     app.include_router(f_voice_router, dependencies=[Depends(_require_human)])
+
+    # 文档生成（2026-12-19 后端建议 D 分片 A）：reportlab/openpyxl/
+    # python-pptx 成熟核心单出口，同走人类主权闸门。
+    from .documents import router as documents_router
+
+    app.include_router(documents_router, dependencies=[Depends(_require_human)])
     app.include_router(f_ocr_router, dependencies=[Depends(_require_human)])
     app.include_router(f_calendar_router, dependencies=[Depends(_require_human)])
     app.include_router(f_ledger_router, dependencies=[Depends(_require_human)])

@@ -593,6 +593,19 @@ dependencies = [
     # 此前不在锁内：requirements.txt 已手加 pin
     # phonenumberslite==9.0.45，uv.lock/SBOM/NOTICE 再生归合并协调员。
     "phonenumberslite>=9.0.0",
+    # 文档生成成熟核心（2026-12-19 后端建议 D 分片 A，Hughes 全部批准；
+    # 单出口 src/documents/generate.py，此前仓内无文档生成面、只有解析面，
+    # 无手写旧面可删）。选型核许可：
+    #   reportlab BSD-3-Clause（PDF 生成唯一权威）；
+    #   openpyxl MIT（XLSX 生成+公式唯一权威；解析面仍走既有
+    #     zipfile+xml_parse，不双写解析）；
+    #   python-pptx MIT（PPTX 生成唯一权威）；
+    #   pysubs2 MIT（SRT/VTT 字幕序列化唯一权威，语音深化分片 A）。
+    # uv.lock/requirements.txt/SBOM/NOTICE 同批再生登记。
+    "reportlab>=4.0.0,<5.0.0",
+    "openpyxl>=3.1.0,<4.0.0",
+    "python-pptx>=1.0.0,<2.0.0",
+    "pysubs2>=1.7.0,<2.0.0",
     # feedparser（BSD-2-Clause，锁 6.0.14；传递 feedparser-sgmllib
     # PSF-2.0）：RSS/Atom 解析唯一权威（能力差距分片B 主动监测摄入，
     # src/ai/rss_monitor.py 单出口，禁手写 feed 解析；2026-07-30

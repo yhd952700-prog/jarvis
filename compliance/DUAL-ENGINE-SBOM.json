@@ -586,6 +586,21 @@
       "sbom_component_name": "paperclip/dual-engine-evaluation-metrics",
       "type": "upstream_core_port",
       "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/evaluation/human_eval.py Python judgement deleted (inter-annotator agreement: Cohen's kappa, Fleiss' kappa, Krippendorff's alpha interval form, majority-vote consensus with zero contracts); module is now adapter over src/dual_engine/agreement_metrics.py (annotation data stays Python single truth; labels identity-encoded to integer codes in first-appearance order in Python, only codes and numeric ratings cross IPC, never label text, user content or a credential; mean aggregation stays in the descriptive-stats core), sidecar unavailable fails closed (agreement call raises RuntimeError), never a fabricated score",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-agreement-metrics",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares MIT, covered by repository root LICENSE (MIT); no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form after packages/shared/src/validators/*; JARVIS agreement-metrics rules moved verbatim (4700-case differential parity vs deleted Python, 0 mismatches).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/agreement-metrics.ts (IPC evaluation.agreement; Python adapter src/dual_engine/agreement_metrics.py + src/evaluation/human_eval.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-agreement-metrics",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
     }
   ],
   "date": "2026-12-19",

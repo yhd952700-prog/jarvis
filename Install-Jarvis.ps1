@@ -239,6 +239,17 @@ function Get-RegisteredDataDir([string]$ForInstallDir) {
       return [string]$props.DataDir
     }
   }
+  # 跨面登记 DataDir（第二十九批 C）：zip/NSI 面此前只把数据目录记在
+  # 程序目录 data-dir.txt marker，marker 缺失时换面升级沿用不到、默认
+  # 目录冒充。LIUHAO 登记集扩到 DataDir 后在此回落，InstallDir 须
+  # 指向本目标才认，防读到另一份副本的数据目录。
+  foreach ($hive in @("HKCU:", "HKLM:")) {
+    $props = Get-ItemProperty -Path "$hive\Software\LIUHAO GLOBAL\Jarvis" -ErrorAction SilentlyContinue
+    if ($props -and $props.InstallDir -and $props.DataDir -and
+        (Test-SameDir ([string]$props.InstallDir) $ForInstallDir)) {
+      return [string]$props.DataDir
+    }
+  }
   return ""
 }
 
@@ -650,13 +661,16 @@ if ((Test-Path -LiteralPath $purgeScript) -and (Test-Path -LiteralPath $purgePyt
 }
 
 # 登记本副本位置到 HKCU（第二十五批 C）：zip 面此前不写注册表，
-# 对 ISS/NSI 的第二份检测不可见。只写 InstallDir/Version，不伪造
+# 对 ISS/NSI 的第二份检测不可见。写 InstallDir/Version/DataDir
+# （DataDir 第二十九批 C 扩入，marker 缺失时换面升级/卸载仍认得
+# 本副本数据目录），不伪造
 # 卸载入口（zip 面无卸载器，卸载仍是删程序目录；登记指向已删目录
 # 时各面检测按目录不存在忽略）。写失败显性警告，不阻断安装。
 try {
   New-Item -Path "HKCU:\Software\LIUHAO GLOBAL\Jarvis" -Force | Out-Null
   Set-ItemProperty -Path "HKCU:\Software\LIUHAO GLOBAL\Jarvis" -Name "InstallDir" -Value $InstallDir
   Set-ItemProperty -Path "HKCU:\Software\LIUHAO GLOBAL\Jarvis" -Name "Version" -Value $Version
+  Set-ItemProperty -Path "HKCU:\Software\LIUHAO GLOBAL\Jarvis" -Name "DataDir" -Value $DataDir
 } catch {
   Write-Host "警告：写入安装登记失败（$($_.Exception.Message)），安装继续；其它安装包可能检测不到这份副本。" -ForegroundColor Yellow
 }

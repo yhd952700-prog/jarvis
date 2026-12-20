@@ -468,7 +468,43 @@ async def retention_daily(
         "success",
         {"counts": result, "scheduler_owner": scheduler.owner},
     )
-    return {**result, "next_run_at": next_run_at.isoformat()}
+    # 删除证明（后端建议 D 分片 B）：留存清理回执入审计单账本。
+    # 单轮上限截断时残留未知，如实分档 residual_unknown，
+    # 绝不宣称删净；回执失败不阻断已完成的清理，如实标注。
+    proof = None
+    proof_error = ""
+    try:
+        from src.reliability.deletion_proof import issue_deletion_proof
+
+        flat_counts: dict = {}
+        capped = False
+        max_delete = int(settings.get("max_delete") or 0)
+        for category, value in result.items():
+            if isinstance(value, dict):
+                for sub_key, sub_value in value.items():
+                    if isinstance(sub_value, int) and not isinstance(
+                            sub_value, bool):
+                        flat_counts[f"{category}.{sub_key}"] = sub_value
+                        if max_delete and sub_value >= max_delete:
+                            capped = True
+            elif isinstance(value, int) and not isinstance(value, bool):
+                flat_counts[category] = value
+        proof = issue_deletion_proof(
+            source="retention_daily",
+            actor=str(scheduler.owner or "system"),
+            counts=flat_counts,
+            retained={"policy": "retention_settings",
+                      "capped_at_max_delete": capped,
+                      "note": "未过期数据按保留期保留；过期残留未经"
+                              "独立复核，不宣称删净"},
+            residual=None,
+        )
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("retention deletion proof failed", exc_info=True)
+        proof_error = type(exc).__name__
+    return {**result, "next_run_at": next_run_at.isoformat(),
+            "deletion_proof": proof,
+            "deletion_proof_error": proof_error}
 
 
 def next_daily_memory_sleep_run(now: Optional[datetime] = None) -> datetime:
