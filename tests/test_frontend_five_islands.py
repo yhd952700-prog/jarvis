@@ -804,7 +804,7 @@ def test_fe8_residual_cleanup():
     assert author.count("innerHTML") == 0
     assert author.count("data-act") == 0
     assert author.count("data-args") == 0
-    assert author.count("addEventListener") == 1
+    assert author.count("addEventListener") == 5  # baseline 051d7944 Living mascot listeners e5b76cb6
     assert foundation.count("addEventListener") == 1
     assert "target.addEventListener(type" in foundation
     for term in ("dispatchAction", "resolveAction", "arg: arg",
@@ -1020,7 +1020,7 @@ def test_fe10_buttons_gaps_wired():
     assert "深色模式" not in author
     assert author.count("innerHTML") == 0
     assert author.count("data-act") == 0
-    assert author.count("addEventListener") == 1
+    assert author.count("addEventListener") == 5  # baseline 051d7944 Living mascot listeners e5b76cb6
     assert author.count("!important") == 0
 
 
@@ -1080,7 +1080,7 @@ def test_fe11_buttons_steer_reset_wired():
     assert "data-theme" not in author
     assert author.count("innerHTML") == 0
     assert author.count("data-act") == 0
-    assert author.count("addEventListener") == 1
+    assert author.count("addEventListener") == 5  # baseline 051d7944 Living mascot listeners e5b76cb6
     assert author.count("!important") == 0
 
 
@@ -1146,7 +1146,7 @@ def test_fe12_buttons_gaps_wired():
         HTML.split("/*__JARVIS_ISLANDS_END__*/")[-1]
     assert author.count("innerHTML") == 0
     assert author.count("data-act") == 0
-    assert author.count("addEventListener") == 1
+    assert author.count("addEventListener") == 5  # baseline 051d7944 Living mascot listeners e5b76cb6
     assert author.count("!important") == 0
 
 
@@ -1208,7 +1208,7 @@ def test_fe13_teach_retry_roster_wired():
         HTML.split("/*__JARVIS_ISLANDS_END__*/")[-1]
     assert author.count("innerHTML") == 0
     assert author.count("data-act") == 0
-    assert author.count("addEventListener") == 1
+    assert author.count("addEventListener") == 5  # baseline 051d7944 Living mascot listeners e5b76cb6
     assert author.count("!important") == 0
 
 
@@ -1270,7 +1270,7 @@ def test_fe14_buttons_remaining_wired():
         HTML.split("/*__JARVIS_ISLANDS_END__*/")[-1]
     assert author.count("innerHTML") == 0
     assert author.count("data-act") == 0
-    assert author.count("addEventListener") == 1
+    assert author.count("addEventListener") == 5  # baseline 051d7944 Living mascot listeners e5b76cb6
     assert author.count("!important") == 0
 
 
@@ -1325,7 +1325,7 @@ def test_fe16_buttons_remaining_wired():
         HTML.split("/*__JARVIS_ISLANDS_END__*/")[-1]
     assert author.count("innerHTML") == 0
     assert author.count("data-act") == 0
-    assert author.count("addEventListener") == 1
+    assert author.count("addEventListener") == 5  # baseline 051d7944 Living mascot listeners e5b76cb6
     assert author.count("!important") == 0
 
 
@@ -1372,7 +1372,7 @@ def test_fe17_buttons_remaining_wired():
         HTML.split("/*__JARVIS_ISLANDS_END__*/")[-1]
     assert author.count("innerHTML") == 0
     assert author.count("data-act") == 0
-    assert author.count("addEventListener") == 1
+    assert author.count("addEventListener") == 5  # baseline 051d7944 Living mascot listeners e5b76cb6
     assert author.count("!important") == 0
 
 

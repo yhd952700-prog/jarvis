@@ -74,6 +74,7 @@ const lineStyle: React.CSSProperties = {
 function Line({ a, b }: { a: React.ReactNode; b: React.ReactNode }) {
   return <div style={lineStyle}><span>{a}</span><b>{b}</b></div>;
 }
+const num = (n: number) => Number(n || 0).toLocaleString("zh-CN");
 function Rows({ title, rows, bridge }: { title: string; rows: UsageRow[]; bridge: UsageBridge }) {
   if (!rows.length) return null;
   return (

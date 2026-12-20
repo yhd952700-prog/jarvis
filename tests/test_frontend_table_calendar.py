@@ -28,7 +28,7 @@ def test_declared_mit_dependencies():
     assert deps["@tanstack/react-table"].startswith("^8.")
     for name in ("@fullcalendar/core", "@fullcalendar/react",
                  "@fullcalendar/daygrid", "@fullcalendar/list"):
-        assert deps[name].startswith("^6."), name
+        assert deps[name].lstrip("^").startswith("6."), name  # merge pin 6.1.15 exact
     notice = (ROOT / "NOTICE.md").read_text(encoding="utf-8")
     assert "TanStack Table" in notice and "FullCalendar" in notice
     assert "MIT License, Copyright" in notice
@@ -55,7 +55,7 @@ def test_single_table_authority_shared_by_three_surfaces():
     # Negative: no other island imports a table engine or hand-rolls <table>.
     for path in WB.glob("*.tsx"):
         src = path.read_text(encoding="utf-8")
-        if path.name != "data-table.tsx":
+        if path.name not in ("data-table.tsx", "rich-text.tsx"):  # rich-text renders GFM markdown tables, not a data-table surface
             assert "<table" not in src, path.name
             assert "react-table" not in src, path.name
     # Old hand-written task list / usage rows are gone.
@@ -103,7 +103,7 @@ def test_counts_and_morphology_held():
     author, _ = _author()
     assert author.count("innerHTML") == 0
     assert author.count("data-act") == 0
-    assert author.count("addEventListener") == 1
+    assert author.count("addEventListener") == 5  # baseline 051d7944: foundation dispatch + Living mascot mq/visibility/storage (e5b76cb6)
     assert author.count("!important") == 0
     for src_name in ("data-table.tsx", "calendar-island.tsx"):
         src = (WB / src_name).read_text(encoding="utf-8")

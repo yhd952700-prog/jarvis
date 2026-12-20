@@ -2684,7 +2684,7 @@ non_python_components:
     category: frontend
     shipped: true
     source: https://github.com/TanStack/virtual
-    evidence: @tanstack/react-virtual 传递依赖（同上懒加载 chunk）；package-lock.json 实测 3.22.2；全文 docs/compliance/licenses/TanStackVirtual-MIT.txt。
+    evidence: "@tanstack/react-virtual 传递依赖（同上懒加载 chunk）；package-lock.json 实测 3.22.2；全文 docs/compliance/licenses/TanStackVirtual-MIT.txt。"
   - name: "anser"
     version: 2.4.0
     license: MIT
@@ -2727,3 +2727,38 @@ non_python_components:
     shipped: true
     source: https://github.com/highlightjs/highlight.js
     evidence: lowlight 语法子集（bash/css/diff/go/java/javascript/json/markdown/python/rust/sql/typescript/xml/yaml）；全文 licenses/HighlightJs-BSD-3-Clause.txt。
+  - name: "@tanstack/react-table"
+    version: 8.21.3
+    license: MIT
+    category: frontend
+    shipped: true
+    source: https://github.com/TanStack/table
+    evidence: 前端 islands bundle 依赖（数据表格唯一权威，2026-12-19 前端新建议 B 片A 装入）；frontend/package.json+package-lock.json 实测 8.21.3；全文 docs/compliance/licenses/TanStackTable-MIT.txt。
+  - name: "@fullcalendar/core"
+    version: 6.1.15
+    license: MIT
+    category: frontend
+    shipped: true
+    source: https://github.com/fullcalendar/fullcalendar
+    evidence: 前端 islands bundle 依赖（日历时间线，2026-12-19 前端新建议 B 片A 装入）；frontend/package.json+package-lock.json 实测 6.1.15；全文 docs/compliance/licenses/FullCalendar-MIT.txt。
+  - name: "@fullcalendar/daygrid"
+    version: 6.1.15
+    license: MIT
+    category: frontend
+    shipped: true
+    source: https://github.com/fullcalendar/fullcalendar
+    evidence: 前端 islands bundle 依赖（日历月视图，2026-12-19 前端新建议 B 片A 装入）；frontend/package.json+package-lock.json 实测 6.1.15；全文 docs/compliance/licenses/FullCalendar-MIT.txt。
+  - name: "@fullcalendar/list"
+    version: 6.1.15
+    license: MIT
+    category: frontend
+    shipped: true
+    source: https://github.com/fullcalendar/fullcalendar
+    evidence: 前端 islands bundle 依赖（日历列表视图，2026-12-19 前端新建议 B 片A 装入）；frontend/package.json+package-lock.json 实测 6.1.15；全文 docs/compliance/licenses/FullCalendar-MIT.txt。
+  - name: "@fullcalendar/react"
+    version: 6.1.15
+    license: MIT
+    category: frontend
+    shipped: true
+    source: https://github.com/fullcalendar/fullcalendar
+    evidence: 前端 islands bundle 依赖（日历 React 绑定，2026-12-19 前端新建议 B 片A 装入）；frontend/package.json+package-lock.json 实测 6.1.15；全文 docs/compliance/licenses/FullCalendar-MIT.txt。

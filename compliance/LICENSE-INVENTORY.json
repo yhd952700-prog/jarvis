@@ -1,5 +1,5 @@
 {
-  "count": 197,
+  "count": 205,
   "items": [
     {
       "license": "MIT",
@@ -38,10 +38,24 @@
     },
     {
       "license": "MIT",
+      "name": "@tanstack/react-virtual",
+      "registered": true,
+      "risk": "low",
+      "version": "3.15.4"
+    },
+    {
+      "license": "MIT",
       "name": "@tanstack/table-core",
       "registered": true,
       "risk": "low",
       "version": "8.21.3"
+    },
+    {
+      "license": "MIT",
+      "name": "@tanstack/virtual-core",
+      "registered": true,
+      "risk": "low",
+      "version": "3.22.2"
     },
     {
       "license": "Apache-2.0",
@@ -105,6 +119,13 @@
       "registered": true,
       "risk": "low",
       "version": "0.8.0"
+    },
+    {
+      "license": "MIT",
+      "name": "anser",
+      "registered": true,
+      "risk": "low",
+      "version": "2.4.0"
     },
     {
       "license": "Apache-2.0",
@@ -409,6 +430,20 @@
     },
     {
       "license": "MIT",
+      "name": "hast-util-to-jsx-runtime",
+      "registered": true,
+      "risk": "low",
+      "version": "2.3.7"
+    },
+    {
+      "license": "BSD-3-Clause",
+      "name": "highlight.js",
+      "registered": true,
+      "risk": "low",
+      "version": "11.11.2"
+    },
+    {
+      "license": "MIT",
       "name": "hpack",
       "registered": true,
       "risk": "low",
@@ -588,6 +623,13 @@
       "registered": true,
       "risk": "low",
       "version": "5.8.0"
+    },
+    {
+      "license": "MIT",
+      "name": "lowlight",
+      "registered": true,
+      "risk": "low",
+      "version": "3.3.0"
     },
     {
       "license": "BSD-3-Clause",
@@ -1137,6 +1179,13 @@
     },
     {
       "license": "MIT",
+      "name": "react-markdown",
+      "registered": true,
+      "risk": "low",
+      "version": "10.1.0"
+    },
+    {
+      "license": "MIT",
       "name": "redis",
       "registered": true,
       "risk": "review",
@@ -1155,6 +1204,13 @@
       "registered": true,
       "risk": "low",
       "version": "2026.11.9"
+    },
+    {
+      "license": "MIT",
+      "name": "remark-gfm",
+      "registered": true,
+      "risk": "low",
+      "version": "4.0.1"
     },
     {
       "license": "Apache Software License",
