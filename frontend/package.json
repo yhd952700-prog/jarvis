@@ -40,6 +40,8 @@
     "build:org-flow": "vite build --config vite.org-flow.config.ts",
     "build:sw": "vite build --config vite.sw.config.ts",
     "build:xterm": "vite build --config vite.xterm.config.ts",
+    "gate:budget": "python3 ../scripts/frontend_gates.py budget",
+    "gate:visual": "python3 ../scripts/frontend_gates.py visual",
     "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.sw.json"
   },
   "type": "module",

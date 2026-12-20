@@ -30,6 +30,7 @@ import {
 // Ownership/state badges + ownership picker: cards-island is the
 // single rendering authority (batch4 semantic merge).
 import { OwnBadge, OwnPick, StateBadge } from "./cards-island";
+import { NavIcon } from "./icons";
 import {
   buildOrgTree, chainOfCommand, layoutOrganization, routeReportingEdges,
   showJarvisRoot, ORG_GEOMETRY, type LayoutNode,
@@ -39,18 +40,11 @@ import {
 export interface NavSnapshot { current: string }
 export interface NavBridge { onShow(view: string): void }
 
-const NAV: Array<{ view: string; label: string; icon: React.ReactNode }> = [
-  { view: "work", label: "工作", icon: <path d="M4 6h16M4 12h16M4 18h10" /> },
-  { view: "org", label: "组织架构", icon: (<>
-      <circle cx="12" cy="5" r="2.4" /><circle cx="5" cy="19" r="2.4" />
-      <circle cx="19" cy="19" r="2.4" />
-      <path d="M12 7.4V12m0 0H5v4.6M12 12h7v4.6" /></>) },
-  { view: "models", label: "连接模型", icon: (<>
-      <rect x="7" y="7" width="10" height="10" rx="2" />
-      <path d="M10 2v3M14 2v3M10 19v3M14 19v3M2 10h3M2 14h3M19 10h3M19 14h3" /></>) },
-  { view: "settings", label: "设置", icon: (<>
-      <circle cx="12" cy="12" r="3.2" />
-      <path d="M12 2.8v3M12 18.2v3M2.8 12h3M18.2 12h3M5.5 5.5l2.1 2.1M16.4 16.4l2.1 2.1M18.5 5.5l-2.1 2.1M7.6 16.4l-2.1 2.1" /></>) },
+const NAV: Array<{ view: string; label: string }> = [
+  { view: "work", label: "工作" },
+  { view: "org", label: "组织架构" },
+  { view: "models", label: "连接模型" },
+  { view: "settings", label: "设置" },
 ];
 
 export function NavView({ snap, bridge }: { snap: NavSnapshot; bridge: NavBridge }) {
@@ -59,7 +53,7 @@ export function NavView({ snap, bridge }: { snap: NavSnapshot; bridge: NavBridge
       <button type="button" key={n.view} data-v={n.view}
         className={n.view === snap.current ? "on" : ""}
         onClick={() => bridge.onShow(n.view)}>
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9">{n.icon}</svg>
+        <NavIcon view={n.view} />
         {n.label}
       </button>
     ))}
@@ -158,9 +152,9 @@ function OrgStaticView({ snap, bridge }: { snap: OrgSnapshot; bridge: OrgBridge 
   const sensors = useJarvisDndSensors();
   const [activeId, setActiveId] = useState("");
   const root = showJarvisRoot(snap.employees, snap.jarvisId) ? (
-    <div className="org-root" style={{ textAlign: "center", margin: "8px 0 16px" }}>
+    <div className="org-root" style={{ textAlign: "center", margin: "var(--sp-2) 0 var(--sp-4)" }}>
       <b>JARVIS 总负责人</b>
-      <div style={{ color: "var(--ink3)", fontSize: 13 }}>管理所有空间与员工</div>
+      <div style={{ color: "var(--ink3)", fontSize: "var(--fs-13)" }}>管理所有空间与员工</div>
     </div>
   ) : null;
   if (!snap.employees.length)
@@ -416,14 +410,24 @@ export interface CompanyBridge {
 // Reduced-motion is enforced here, not by a CSS priority override: the
 // inline lean is stashed and cleared while reduced (including a live OS
 // toggle mid-session) and restored verbatim when motion is allowed again.
+// The judgement itself is sole-sourced in host window.JarvisPerf
+// (system prefers-reduced-motion OR manual setting); this island only
+// consumes it, falling back to the media query if the host module is
+// absent. The host perf-change event catches the manual toggle live.
 function useCollabLayout(ref: React.RefObject<HTMLDivElement | null>, key: string) {
   useEffect(() => {
     const stage = ref.current;
     if (!stage) return;
     const mq = matchMedia("(prefers-reduced-motion: reduce)");
+    const reducedNow = () => {
+      const perf = (window as unknown as {
+        JarvisPerf?: { reducedMotion(): boolean };
+      }).JarvisPerf;
+      return perf ? perf.reducedMotion() : mq.matches;
+    };
     const applyReduced = () => {
       stage.querySelectorAll<HTMLElement>(".ls-actor").forEach((el) => {
-        if (mq.matches) {
+        if (reducedNow()) {
           if (el.style.transform) {
             el.dataset.lsLean = el.style.transform;
             el.style.transform = "";
@@ -435,7 +439,12 @@ function useCollabLayout(ref: React.RefObject<HTMLDivElement | null>, key: strin
       });
     };
     mq.addEventListener("change", applyReduced);
-    if (mq.matches) return () => mq.removeEventListener("change", applyReduced);
+    window.addEventListener("jarvis-perf-change", applyReduced);
+    const cleanup = () => {
+      mq.removeEventListener("change", applyReduced);
+      window.removeEventListener("jarvis-perf-change", applyReduced);
+    };
+    if (reducedNow()) return cleanup;
     const actors = new Map<string, HTMLElement>();
     stage.querySelectorAll<HTMLElement>(".ls-actor").forEach((el) => {
       if (el.dataset.emp) actors.set(el.dataset.emp, el);
@@ -464,7 +473,7 @@ function useCollabLayout(ref: React.RefObject<HTMLDivElement | null>, key: strin
         const face = el.querySelector<HTMLElement>(".ls-face");
         if (face) face.style.transform = dx < -4 ? "scaleX(-1)" : "";
       });
-    return () => mq.removeEventListener("change", applyReduced);
+    return cleanup;
   }, [ref, key]);
 }
 
@@ -517,7 +526,7 @@ export function CompanyView({ snap, bridge }:
   return (
     <div className="sp-wrap">
       <button type="button" className="chip" onClick={() => bridge.onBack()}>‹ 返回</button>
-      <h2 style={{ margin: "12px 0 2px" }}>▦ {snap.name}</h2>
+      <h2 style={{ margin: "var(--sp-3) 0 var(--spx-2)" }}>▦ {snap.name}</h2>
       <p className="sub">空间 · Bot 在这里干活，部门分组、状态可见。
         {snap.live
           ? "成员归属与状态为真实后端数据；任务/动态/成果/空间聊天仍为本机数据。"
@@ -615,7 +624,7 @@ export interface VaultBridge {
 }
 
 const rowFlex: React.CSSProperties = {
-  display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center", marginBottom: 12 };
+  display: "flex", gap: "var(--sp-2)", flexWrap: "wrap", alignItems: "center", marginBottom: "var(--sp-3)" };
 
 export function VaultView({ snap, bridge }:
   { snap: VaultSnapshot; bridge: VaultBridge }) {
@@ -663,7 +672,7 @@ export function VaultView({ snap, bridge }:
       <input className="jc-vault-q" type="search" placeholder="搜索名称/账号"
         value={q} aria-label="搜索保险库"
         style={{ minHeight: 44, border: "1px solid var(--line)",
-          borderRadius: 12, padding: "0 12px" }}
+          borderRadius: "var(--rd-12)", padding: "0 var(--sp-3)" }}
         onChange={(e) => { setQ(e.target.value); bridge.onSearch(e.target.value); }} />
     </div>
     {snap.err ? (
@@ -693,7 +702,7 @@ export function VaultView({ snap, bridge }:
             </div>
             {e.sub ? <p>{e.sub}</p> : null}
             <p>{e.secretPresent ? "凭据已保存（掩码显示）" : "无凭据字段"}</p>
-            <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+            <div style={{ display: "flex", gap: "var(--sp-2)", flexWrap: "wrap" }}>
               <button type="button" className="chip"
                 onClick={() => bridge.onAct("reveal", e.id)}>查看</button>
               <button type="button" className="chip"

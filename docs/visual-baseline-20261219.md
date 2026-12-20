@@ -472,7 +472,7 @@
 
 - 基线：integration `72977908`（隔离 sparse worktree，分支 `visual-baseline/fifth-20261219`）；对象 `ui2-clean/index.html` file:// 原型态，Playwright chromium_headless_shell-1255，桌面 1440x900 / 手机 390x844，同造数小衡/市场部、同动作序列（verify_merged 口径，仅保存关键页），双端零 pageerror。
 - 目录：`~/workspace/jarvis-2.0-programme/shots-visual-fifth-20261219/`（14 张：双端 01 空态 / 02 创建 / 05 菜单 / 12 设置-通用 / 14 设置-用量 / 16 连接应用 / 19 连接模型；verify_fifth.py + verify.log + REPORT.md）。
-- diff 口径 §7：`docs/visual-baseline-diff.py` 通道差 >8 计变化像素，单张变化占比 <=0.1% PASS；工具自测 PASS（同图 0 / 扰动 0.007716）。结果 12/14 PASS，其中 10 张与基线 md5 逐字节相同（05 菜单、12 设置、16 连接应用、19 连接模型双端 + 手机 01 空态、14 用量）；桌面 14 用量像素 diff=0（仅 PNG 编码字节差）、手机 02 创建变化占比约 0（吉祥物动画帧差）均 PASS。
+- diff 口径 §7：`scripts/frontend_gates.py visual`（像素口径承本节）通道差 >8 计变化像素，单张变化占比 <=0.1% PASS；工具自测 PASS（同图 0 / 扰动 0.007716）。结果 12/14 PASS，其中 10 张与基线 md5 逐字节相同（05 菜单、12 设置、16 连接应用、19 连接模型双端 + 手机 01 空态、14 用量）；桌面 14 用量像素 diff=0（仅 PNG 编码字节差）、手机 02 创建变化占比约 0（吉祥物动画帧差）均 PASS。
 - 2 张 FAIL 为他线合法改动、非外观回归：桌面 01 空态变化占比 0.010498、桌面 02 创建 0.001015，根因 fe5 `784f18c2`（已入 integration）「empty-state session tools hidden with chat-top」——无员工空态隐藏会话/搜索消息/导出/共享话题工具条，创建弹窗背景同因。形态定版（菜单工作/组织架构/连接模型/设置、用量只在设置、左栏一行、底部连接应用/工具/技能、吉祥物家族 14）双端实测不变。
 - 手机流程差登记：同 fe5 `784f18c2`「Mobile create enters chat via pick()」——手机创建后直达聊天（基线版停在列表），复拍脚本先返回列表再开吉祥物菜单，05 菜单图与基线逐字节相同；非缺陷，不改外观。
 - 基线表刷新：上表 4 行 md5/字节已按本次复拍实测刷新（桌面 01/02、桌面 14 用量、手机 02 创建）；02 创建图含吉祥物动画，md5 随帧微变，以像素 diff 占比为判定准绳。§3 前端源文件表在 `72977908` 树实测 141/141 零漂移（f15897ff 已刷新），本批不改。
@@ -483,7 +483,7 @@
 任何底层替换/升级（开源引入、组件替换、CSS 清理、islands 重构）合并前必须：
 
 1. 同尺寸复拍：桌面 1440x900 + 手机 390x844，与 §6 同脚本口径（verify_merged.py 全按键流程）、同造数顺序、同入口形态（file:// 原型态或同一后端种子数据），双端零 pageerror。
-2. 像素对照：`python3 docs/visual-baseline-diff.py <基线截图目录> <新截图目录>`（阈值：通道差 >8 计变化像素，单张变化占比 <=0.1% 为 PASS；缺失/多余/尺寸不一致直接 FAIL）。工具自测：`python3 docs/visual-baseline-diff.py --self-test <任一基线 PNG>`（同图 diff=0、扰动副本 diff>0，2026-12-19 实测 PASS；54 张基线自比全零 PASS）。
+2. 像素对照常驻门：`python3 scripts/frontend_gates.py visual`（桌面1440/手机390 同场景截图对 frontend/gates/visual-baseline/ 基线逐像素对比，阈值：通道差 >8 计变化像素，单张变化占比 <=0.1% 为 PASS；缺失/多余/尺寸不一致/基线未登记改动直接 FAIL 并阻断合并，CI frontend-gates job 常驻）。基线更新只能 `--update-baseline --reason <原因>` 并登记 REGISTER.md。自测：`python3 scripts/frontend_gates.py self-test`。旧散落工具 docs/visual-baseline-diff.py 已并入该门并删除（2026-12-19 fe-suggest-d 分片A）。
 3. 非预期变化修复门：任一 FAIL 图先定位到组件/CSS 变量级根因并修复，复拍复比至全 PASS 才可合并；确属 Hughes 批准的形态变更，须先更新本清单 + 新 tag（新日期后缀）再合并，禁止先改外观后补登记。
 4. Tokens 对照：替换后复提取 ui2 :root 变量与 §4 逐项比对，变量增删改值均须在合并说明中逐项交代。
 5. 吉祥物对照：AVATARS 14 ID + rig-00..14 资产 md5 与 §3/§5 比对，ID/名称/图不变。

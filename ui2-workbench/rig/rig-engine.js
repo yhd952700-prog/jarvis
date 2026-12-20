@@ -106,8 +106,11 @@ class RigStage {
     this.rigs = new Map();
     this._rigLoading = new Map();
     this._setupGL();
+    /* 性能分级唯一判定在宿主 window.JarvisPerf（系统减少动画/手动/
+       强制全动态/低配自动分级）；独立使用 rig 时回落媒体查询。 */
     this.reduced = opts.reducedMotion ??
-      (window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches);
+      (window.JarvisPerf ? JarvisPerf.reducedMotion()
+        : (window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches));
     this.explode = 0; /* debug: layer separation 0..1 */
     /* POT required for mipmaps in WebGL1. 512 = source res; heroes display
        ~250 CSS px, so 256 visibly softens on retina. Crowd clones share
@@ -401,13 +404,24 @@ class RigStage {
       acc: ch.accOff, yaw: ch.yaw, shakeX, jumpY, mouth: p.mouth * talk, walking};
   }
 
+  _perfTier(){
+    return window.JarvisPerf ? JarvisPerf.tier()
+      : (this.reduced ? 'static' : 'full');
+  }
   _loop(now){
     if(!this._running) return;
     this._raf = requestAnimationFrame(this._loop);
-    if(this._paused || this._contextLost || !this.W || !this.H){ this._last = now; return; }
-    /* E分片3:大舞台(>80 人)限 30fps 绘制,吉祥物慢动作无感,
-       光栅/合成成本减半;小舞台保持显示器刷新率。 */
-    if(this.chars.size > 80 && this._lastDraw && now - this._lastDraw < 33) return;
+    /* 页面隐藏暂停绘制（rAF 本身亦停，双保险且回前台 dt 不跳变）。 */
+    if(this._paused || this._contextLost || !this.W || !this.H ||
+       document.hidden){ this._last = now; return; }
+    if(window.JarvisPerf) this.reduced = JarvisPerf.reducedMotion();
+    const tier = this._perfTier();
+    this._tier = tier;
+    /* 帧率分级：高配全动态不限（大舞台 >80 人仍 30fps，E分片3）；
+       低配 30fps；减少动画静态档 5fps 只保状态/加载可见。 */
+    const minGap = tier === 'static' ? 200
+      : (tier === 'low' || this.chars.size > 80) ? 33 : 0;
+    if(minGap && this._lastDraw && now - this._lastDraw < minGap) return;
     this._lastDraw = now;
     const jsStart = performance.now();
     /* Real elapsed time, substepped in _update calls below. Clamping dt to
@@ -459,7 +473,9 @@ class RigStage {
       const cx = px/this.W*2-1, cy = py/this.H*2-1;
       const cw = size/this.W*2, chh = size/this.H*2;
       const lm = rig.meta.landmarks;
-      /* ground shadow: dark ellipse via squashed base silhouette alpha */
+      /* ground shadow: dark ellipse via squashed base silhouette alpha.
+         低配/静态档跳过地面阴影绘制（只降阴影，形象与状态不变）。 */
+      if(tier === 'full'){
       gl.uniform2f(this.U.uPos, cx + cw*0.18, (ch.y-6)/this.H*2-1);
       gl.uniform2f(this.U.uSize, cw*0.64, chh*0.055);
       gl.uniform1f(this.U.uYaw, 0); gl.uniform1f(this.U.uDepth, 0);
@@ -474,6 +490,7 @@ class RigStage {
       gl.uniform4f(this.U.uUvRect, 0, 0, 1, 1);
       gl.bindTexture(gl.TEXTURE_2D, rig.textures.base);
       gl.drawElements(gl.TRIANGLES, this.idxCount, gl.UNSIGNED_SHORT, 0); this._draws++;
+      }
       /* layers */
       gl.uniform1f(this.U.uAlpha, 1);
       gl.uniform1f(this.U.uSat, ch.pose.sat);
