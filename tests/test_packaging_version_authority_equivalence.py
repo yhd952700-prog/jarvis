@@ -106,31 +106,27 @@ def test_compare_versions_contract(installed, available, expected):
 
 # ---------------------------------------------------------------- manifest
 def _manifest(**overrides):
-    base = {
-        "schema_version": 1,
-        "python": {"version": "3.12.4"},
-        "node": {
-            "version": "24.24.0",
-            "license": "MIT",
-            "official_sha256": {"win-x64/node.exe": "a" * 64},
-            "shasums_url": "https://nodejs.org/dist/v24.24.0/SHASUMS256.txt",
-        },
-        "sidecar": {"name": "sidecar", "version": "1.0.0", "entry": "main.js"},
-        "upgrade": {
-            "order": list(dual_manifest.UPGRADE_ORDER),
-            "rollback": {
-                "on_health_gate_failure": "restore_previous_manifest",
-                "previous_manifest": "prev.json",
-            },
-            "health_gate": {"checks": ["ready"], "timeout_seconds": 30},
-        },
-        "authority": {},
-        "sbom": {"registration": "compliance/x.json"},
-    }
-    from src.dual_engine.gate import AUTHORITY_DECLARATION
+    # Tenth C: the hand-built minimal fixture predated the
+    # seventh/eighth-batch validator exactification and this test
+    # went red unseen (contract CI neither triggered on nor ran
+    # this file). Start from the real registered manifest -- the
+    # single authority -- and merge section overrides into it, so
+    # the version-parsing contract is tested against the true
+    # shape instead of a stale copy.
+    import copy
+    import json
+    from pathlib import Path
 
-    base["authority"] = dict(AUTHORITY_DECLARATION)
-    base.update(overrides)
+    base = json.loads(
+        (Path(__file__).resolve().parents[1]
+         / "packaging/dual-engine-manifest.json").read_text(
+            encoding="utf-8"))
+    base = copy.deepcopy(base)
+    for key, value in overrides.items():
+        if isinstance(value, dict) and isinstance(base.get(key), dict):
+            base[key].update(value)
+        else:
+            base[key] = value
     return base
 
 

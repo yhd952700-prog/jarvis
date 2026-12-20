@@ -58,8 +58,9 @@ from .skill_packages import (
     inspect_upload as _inspect_skill_upload,
 )
 from .skill_install import (
-    MAX_TOTAL_BYTES,
     SkillInstallError,
+    SkillPackageCoreError,
+    package_limits,
     export_zip,
     installed_dir,
     stage_path,
@@ -92,6 +93,20 @@ router = APIRouter(prefix="/v1/skills", tags=["skills"])
 
 #: 导入文件的体积上限（256 KiB）。技能包是文本，超出多半是误传了大文件。
 _IMPORT_LIMIT_BYTES = 256 * 1024
+
+
+def _upload_read_limit(suffix: str) -> int:
+    """Upload read cap; zip cap derives from the TS package limits.
+
+    Core unavailable fails closed with an honest 503 -- the limit
+    judgement lives in the TS core, never a Python copy.
+    """
+    if suffix != "zip":
+        return _IMPORT_LIMIT_BYTES
+    try:
+        return package_limits()["max_total_bytes"] + 4 * 1024 * 1024
+    except SkillPackageCoreError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
 
 #: 风险等级排序。``unknown`` 最高：无法核对时按最保守处理。
 _RISK_ORDER = {"low": 0, "medium": 1, "high": 2, "unknown": 3}
@@ -814,7 +829,7 @@ async def inspect_skill(
                 f"（收到「{filename or '未命名文件'}」）。"
             ),
         )
-    limit = MAX_TOTAL_BYTES + 4 * 1024 * 1024 if suffix == "zip" else _IMPORT_LIMIT_BYTES
+    limit = _upload_read_limit(suffix)
     raw = await file.read(limit + 1)
     if len(raw) > limit:
         raise HTTPException(status_code=413, detail=f"「{filename}」超过预览上限，已拒绝。")
@@ -851,7 +866,7 @@ async def import_skill(
             ),
         )
 
-    limit = MAX_TOTAL_BYTES + 4 * 1024 * 1024 if suffix == "zip" else _IMPORT_LIMIT_BYTES
+    limit = _upload_read_limit(suffix)
     raw = await file.read(limit + 1)
     if len(raw) > limit:
         raise HTTPException(
@@ -884,7 +899,10 @@ async def import_skill(
                 overwrite=False,
             )
     except SkillInstallError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
+        raise HTTPException(
+            status_code=int(getattr(exc, "status", 400) or 400),
+            detail=str(exc),
+        ) from exc
 
 
 def _install_parsed(
@@ -973,7 +991,10 @@ def _install_parsed(
     except SkillInstallError as exc:
         if record is not None:
             _rollback_record(store, str(record.get("id") or ""))
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
+        raise HTTPException(
+            status_code=int(getattr(exc, "status", 400) or 400),
+            detail=str(exc),
+        ) from exc
     except ValueError as exc:
         if record is not None:
             _rollback_record(store, str(record.get("id") or ""))
@@ -1056,7 +1077,10 @@ def install_local(
                 overwrite=False,
             )
     except SkillInstallError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
+        raise HTTPException(
+            status_code=int(getattr(exc, "status", 400) or 400),
+            detail=str(exc),
+        ) from exc
 
 
 @router.patch("/{skill_id}")
@@ -1766,7 +1790,10 @@ def export_skill(
     try:
         blob, name = export_zip(skill_id)
     except SkillInstallError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
+        raise HTTPException(
+            status_code=int(getattr(exc, "status", 404) or 404),
+            detail=str(exc),
+        ) from exc
     return Response(
         content=blob,
         media_type="application/zip",
@@ -1793,7 +1820,7 @@ async def upgrade_skill(
             status_code=415,
             detail=f"升级只接受 .zip / .md / .json（收到「{filename or '未命名文件'}」）。",
         )
-    limit = MAX_TOTAL_BYTES + 4 * 1024 * 1024 if suffix == "zip" else _IMPORT_LIMIT_BYTES
+    limit = _upload_read_limit(suffix)
     raw = await file.read(limit + 1)
     if len(raw) > limit:
         raise HTTPException(status_code=413, detail=f"「{filename}」超过安装上限，已拒绝。")
@@ -1860,7 +1887,10 @@ async def upgrade_skill(
                 category=spec.category,
             )
     except SkillInstallError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
+        raise HTTPException(
+            status_code=int(getattr(exc, "status", 400) or 400),
+            detail=str(exc),
+        ) from exc
     logger.info("skills: upgraded %s from %s by %s", skill_id, filename, principal)
     payload = _evaluate_current(_get_or_404(skill_id))
     payload["upgrade_note"] = (

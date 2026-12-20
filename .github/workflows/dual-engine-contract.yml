@@ -13,6 +13,8 @@ on:
       - "sidecar/**"
       - "src/dual_engine/**"
       - "src/computer/lease.py"
+      - "src/gateway/skill_install.py"
+      - "src/gateway/skills.py"
       - "packaging/dual-engine-manifest.json"
       - "packaging/stage_payload.py"
       - "packaging/toolchain.py"
@@ -48,11 +50,18 @@ on:
       - "src/upgrade/manager.py"
       - "pyproject.toml"
       - "uv.lock"
+      - "src/common/install_manifest.py"
+      - "src/upgrade/archive.py"
+      - "packaging/build_info.py"
+      - "scripts/acceptance/install_lifecycle_e2e.ps1"
+      - "tests/test_packaging_version_authority_equivalence.py"
   pull_request:
     paths:
       - "sidecar/**"
       - "src/dual_engine/**"
       - "src/computer/lease.py"
+      - "src/gateway/skill_install.py"
+      - "src/gateway/skills.py"
       - "packaging/dual-engine-manifest.json"
       - "packaging/stage_payload.py"
       - "packaging/toolchain.py"
@@ -88,6 +97,11 @@ on:
       - "src/upgrade/manager.py"
       - "pyproject.toml"
       - "uv.lock"
+      - "src/common/install_manifest.py"
+      - "src/upgrade/archive.py"
+      - "packaging/build_info.py"
+      - "scripts/acceptance/install_lifecycle_e2e.ps1"
+      - "tests/test_packaging_version_authority_equivalence.py"
   workflow_dispatch:
 
 permissions:
@@ -149,6 +163,7 @@ jobs:
             tests/test_dual_engine_pack_sbom.py \
             tests/test_dual_engine_plugins_space.py \
             tests/test_dual_engine_skill_draft.py \
+            tests/test_dual_engine_skill_package.py \
             tests/test_dual_engine_protocol_jsonschema_equivalence.py \
             tests/test_dual_engine_recovery.py \
             tests/test_dual_engine_routines_schedule.py \
@@ -160,4 +175,5 @@ jobs:
             tests/test_toolchain_pins.py \
             tests/test_installer_hash_check.py \
             tests/test_packaging_ui2_workbench.py \
-            tests/computer/test_computer_sidecar_dual_engine.py
+            tests/computer/test_computer_sidecar_dual_engine.py \
+            tests/test_packaging_version_authority_equivalence.py

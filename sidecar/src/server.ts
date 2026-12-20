@@ -50,6 +50,7 @@ import { dispatchAccountEmail } from "./account-email.ts";
 import { dispatchMemberPolicy } from "./member-policy.ts";
 import { dispatchMessagePages } from "./message-pages.ts";
 import { dispatchSkillDraft } from "./skill-draft.ts";
+import { dispatchSkillPackage } from "./skill-package-plan.ts";
 
 interface BootConfig {
   token: string;
@@ -292,7 +293,8 @@ async function dispatch(
     case "account.email":
     case "member.policy":
     case "message.pages":
-    case "skill.draft": {
+    case "skill.draft":
+    case "skill.package": {
       // Space layer (final): signed envelope space must match params space.
       if (!envelopeSpaceId || envelopeSpaceId !== params.space_id) {
         throw new RpcError("CONTRACT_INVALID", "space mismatch", 403);
@@ -340,6 +342,12 @@ async function dispatch(
                           method: params.op as string,
                           params: params.payload as Record<string, unknown>,
                         })
+                      : method === "skill.package"
+                        ? dispatchSkillPackage({
+                            space_id: params.space_id as string,
+                            method: params.op as string,
+                            params: params.payload as Record<string, unknown>,
+                          })
               : dispatchSecurity({
                   space_id: params.space_id as string,
                   method: params.op as string,

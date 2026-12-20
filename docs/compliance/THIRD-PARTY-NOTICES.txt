@@ -31,7 +31,7 @@ VersionInfo 后填写，不随包清单自动变化；第 7 节五家上游移�
   LGPL 组件（adodbapi / iconv）与前端 React 的全文在本目录 licenses/ 下。
 - 不在允许清单但属宽松许可：email-validator 为 Unlicense（非 copyleft）。
 - 上游移植模块：五家（Hermes / Paperclip / OpenClaw / Rakazo /
-  OpenMausBot）共 36 个模块，MIT / Apache-2.0，零新增依赖，
+  OpenMausBot）共 37 个模块，MIT / Apache-2.0，零新增依赖，
   见第 7 节；许可证与 NOTICE 全文在 src/integrations/<家>/ 下。
 
 ## 2. Python 第三方包清单
@@ -292,7 +292,7 @@ console/ 内的图标与 CSS 为自有资源，未检出第三方字体或 @font
 零新增依赖）。本节为模板手工章节（与第 3 节运行时组件同口径，不随包清单自动
 变化），随构建生成一并输出；每家的完整登记（上游路径、修改记录、商标
 说明）在对应包的 THIRD_PARTY_NOTICES.md 与 SBOM-<家>.json，根级
-CycloneDX SBOM（docs/compliance/sbom-cyclonedx.json）含 36 个移植模块
+CycloneDX SBOM（docs/compliance/sbom-cyclonedx.json）含 37 个移植模块
 组件（由 scripts/generate_sbom.py 读取五家 SBOM 登记生成）。五家名称
 仅用于来源署名，不作本产品品牌，与各上游无隶属或背书关系。
 
@@ -497,6 +497,18 @@ JARVIS 双引擎随安装包分发 Node sidecar（无状态执行运行时，Pyt
   sidecar/src/security/command-hardline.ts 与
   src/dual_engine/gate.py。许可证文本：
   src/integrations/hermes/LICENSE.txt。
+- OpenMausBot dual-engine skill package plan — Apache License 2.0，
+  commit a6a2b8b4fdf373ea6032f90d59f5c62b00feaa11，移植于
+  sidecar/src/skill-package-plan.ts（上游
+  electron/skill-folder-plan.mjs，目录级根 LICENSE Apache-2.0、
+  LICENSING.md 明示 enterprise/ 之外 Apache-2.0，enterprise/
+  未读未用）；技能包安装计划判定（路径规范化/后缀白名单/
+  Windows 保留名/条目与字节上限/重复冲突）自 Python
+  skill_install.py 移入本核（Python 适配
+  src/dual_engine/skill_package.py），Python 判定已删、核心
+  不可用 fail-closed 503 不伪造计划。许可证/NOTICE 文本：
+  src/integrations/openmausbot/LICENSE.txt、
+  src/integrations/openmausbot/NOTICE.txt。
 - Paperclip dual-engine governance form — MIT License，commit
   76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，审计事件形态适配于
   src/dual_engine/gate.py（DB store 未移植，避免第二真相）。

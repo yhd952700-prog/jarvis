@@ -149,3 +149,19 @@ the enterprise/ carve-out above likewise stays excluded.
   sidecar at sidecar/src/approval/ (approval.validate IPC op);
   permission-command single copy at sidecar/src/security/.
   src/computer/sidecar deleted. enterprise/ still excluded.
+
+## Dual-engine tenth batch A: skill package plan core (2026-12-19)
+- sidecar/src/skill-package-plan.ts: port of
+  electron/skill-folder-plan.mjs
+  @ a6a2b8b4fdf373ea6032f90d59f5c62b00feaa11 (Apache-2.0; root
+  LICENSE Apache-2.0, LICENSING.md states everything outside
+  enterprise/ is Apache-2.0, enterprise/ never read or used; root
+  NOTICE). IPC skill.package with Space envelope guard (unbound
+  principal-scoped callers travel under global_legacy, payload
+  cross-space claim refused); JARVIS whole-package refusal, suffix
+  whitelist and install limits in TS.
+- src/gateway/skill_install.py: Python judgement deleted, now
+  adapter over src/dual_engine/skill_package.py; extraction and
+  streaming counters enforce the TS plan limits; core unavailable
+  fails closed 503, never a fabricated plan.
+- LICENSE.txt / NOTICE.txt unchanged verbatim copies.

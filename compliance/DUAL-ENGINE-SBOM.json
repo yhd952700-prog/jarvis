@@ -256,11 +256,26 @@
       "sbom_component_name": "hermes/dual-engine-skill-draft",
       "type": "upstream_core_port",
       "version": "f475d8c5e7f7a21dfeaa53317d5c4215e6bcc785"
+    },
+    {
+      "delete_old": "src/gateway/skill_install.py Python judgement deleted (entry path normalization, suffix whitelist/blocklist, Windows reserved names, entry/per-file/total limits, single-file/upload classification); module is now adapter over src/dual_engine/skill_package.py, archive/filesystem extraction and streaming byte counters stay Python enforcement of the TS plan limits, sidecar unavailable fails closed SkillPackageCoreError 503, never a fabricated plan; skills.py upload read cap derives from TS package_limits",
+      "license": "Apache-2.0",
+      "license_file": "src/integrations/openmausbot/LICENSE.txt",
+      "name": "openmausbot-skill-package-plan",
+      "notice_note": "Directory-level licence: root LICENSE Apache-2.0 and LICENSING.md states everything outside enterprise/ is Apache-2.0 (enterprise/ carve-out never read or used); root package.json license=Apache-2.0; root NOTICE covers the tree. JARVIS whole-package refusal replaces upstream skip-and-continue; hidden/generated segment skipping not adopted.",
+      "paths": [
+        "electron/skill-folder-plan.mjs"
+      ],
+      "ported_into": "sidecar/src/skill-package-plan.ts (IPC skill.package; Python adapter src/dual_engine/skill_package.py + src/gateway/skill_install.py extraction)",
+      "sbom_action": "append",
+      "sbom_component_name": "openmausbot/dual-engine-skill-package-plan",
+      "type": "upstream_core_port",
+      "version": "a6a2b8b4fdf373ea6032f90d59f5c62b00feaa11"
     }
   ],
   "date": "2026-12-19",
   "formal_package_built": false,
-  "note": "双引擎组件已并入总 SBOM（scripts/generate_sbom.py dual_engine_components 从本文件派生，union 去重：cpython 已由 native 登记不重复，五家 dual-engine 移植件与 src/integrations 逐模块登记为不同组件名不重复）与 NOTICES 第 8 节；sidecar + 钉版 Node 运行时已入安装包清单（stage_payload copy_sidecar、install 必备清单 sidecar/src/server.ts + runtime-node/node.exe）。bundled 指清单/组装机制入包登记，本片未打正式安装包、未发布。 收敛并集（2026-12-19）：backend-five4 与 dual-engine 分片E 两套收敛语义合并为唯一顶层 sidecar/ + src/dual_engine/ supervisor，computer.lease/approval.validate/system.* 与 computer.lifecycle/approval.face 同进程共存，判定各一份。",
+  "note": "双引擎组件已并入总 SBOM（scripts/generate_sbom.py dual_engine_components 从本文件派生，union 去重：cpython 已由 native 登记不重复，五家 dual-engine 移植件与 src/integrations 逐模块登记为不同组件名不重复）与 NOTICES 第 8 节；sidecar + 钉版 Node 运行时已入安装包清单（stage_payload copy_sidecar、install 必备清单含 manifest payload 五项（sidecar/src/server.ts + runtime-node/node.exe + runtime-node/LICENSE + packaging/dual-engine-manifest.json + compliance/DUAL-ENGINE-SBOM.json））。bundled 指清单/组装机制入包登记，本片未打正式安装包、未发布。 收敛并集（2026-12-19）：backend-five4 与 dual-engine 分片E 两套收敛语义合并为唯一顶层 sidecar/ + src/dual_engine/ supervisor，computer.lease/approval.validate/system.* 与 computer.lifecycle/approval.face 同进程共存，判定各一份。",
   "notices": "packaging/third-party-notices.template.txt section 8 (generated THIRD-PARTY-NOTICES.txt); sidecar/NOTICE.md",
   "registration": "dual-engine",
   "root_sbom": "docs/compliance/sbom-cyclonedx.json",

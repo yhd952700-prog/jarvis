@@ -686,3 +686,154 @@ def test_unkillable_child_stop_failed_honest_restart_retries():
     finally:
         stub.alive = False
         sup.stop()
+
+
+def test_global_estop_health_never_promises_autostart_or_healthy(monkeypatch):
+    """Global estop active but sidecar never started / latch failed
+    used to read as 'will auto-start on first use' / healthy-运行中
+    while every default call refused under the stop."""
+    import src.dual_engine.computer as computer_mod
+    from src.automation.estop import get_emergency_stop
+
+    estop = get_emergency_stop()
+    estop.reset()
+    try:
+        report = estop.trigger("test")
+        assert report["sidecar"] == {"latched": False,
+                                     "state": "not_started"}
+        status = default_sidecar_status()
+        assert status["global_emergency_stop"] is True
+        assert status["needs_manual_restart"] is False
+        check = sidecar_health_check()
+        assert check["status"] == "degraded"
+        assert check["display_status"] == "双引擎急停中"
+        assert "不会自动启动" in check["user_message"]
+        assert "首次使用预算/租约/例行判定时自动启动" not in (
+            check["user_message"])
+    finally:
+        estop.reset()
+    # Latch failure: process keeps running, health must still not
+    # dress it up as healthy/判定正常 under the active stop.
+    sup = ensure_default_supervisor()
+    assert sup.state is SupervisorState.RUNNING
+
+    def boom():
+        raise RuntimeError("latch boom")
+
+    monkeypatch.setattr(
+        computer_mod, "emergency_stop_default_sidecar", boom)
+    try:
+        report = estop.trigger("test")
+        assert report["sidecar"]["latched"] is False
+        assert "error" in report["sidecar"]
+        check = sidecar_health_check()
+        assert check["state"] == "running"
+        assert check["global_emergency_stop"] is True
+        assert check["status"] == "degraded"
+        assert check["display_status"] == "双引擎急停中"
+        assert "判定正常" not in check["user_message"]
+        with pytest.raises(SidecarUnavailableError):
+            ensure_default_supervisor()
+    finally:
+        estop.reset()
+    # Stop cleared: the still-running sidecar is healthy again.
+    assert sidecar_health_check()["status"] == "healthy"
+
+
+def test_facade_call_racing_close_no_silent_respawn():
+    """A facade call entering ensure during the first start
+    (allow_start snapshot True) racing an explicit close() used to
+    respawn the sidecar after the close and clear the restart
+    budget. allow_start is lazy-first-start only, re-checked at
+    the STOPPED decision point."""
+    import threading
+
+    sup = SidecarSupervisor(FAST)
+    facade = ComputerSidecarClient(supervisor=sup)
+    real_spawn = sup._spawn_and_handshake
+    entered = threading.Event()
+
+    def slow_spawn():
+        entered.set()
+        time.sleep(2.0)
+        return real_spawn()
+
+    sup._spawn_and_handshake = slow_spawn
+    results: dict[str, object] = {}
+
+    def call(name: str, delay: float) -> None:
+        time.sleep(delay)
+        try:
+            results[name] = facade.health()
+        except BaseException as exc:  # noqa: BLE001 - asserted below
+            results[name] = exc
+
+    try:
+        first = threading.Thread(target=call, args=("first", 0.0))
+        first.start()
+        assert entered.wait(timeout=15.0)
+        second = threading.Thread(target=call, args=("second", 0.3))
+        second.start()
+        time.sleep(0.6)
+        facade.close()
+        assert sup.state is SupervisorState.STOPPED
+        first.join(timeout=30)
+        second.join(timeout=30)
+        # Neither caller respawned after the explicit close.
+        assert sup.state is SupervisorState.STOPPED
+        assert sup.pid is None
+        assert sup.status()["needs_manual_restart"] is True
+        assert isinstance(results["second"], SidecarUnavailable)
+        # Explicit restart is still the recovery.
+        sup._spawn_and_handshake = real_spawn
+        assert facade.restart()["ok"] is True
+    finally:
+        sup._spawn_and_handshake = real_spawn
+        facade.close()
+
+
+def test_reset_racing_ensure_no_forgotten_supervisor_success(monkeypatch):
+    """reset_default_client() racing an in-flight ensure used to
+    return success on the forgotten, already-stopped supervisor
+    while health reported the new default not_started (two
+    truths). Ensure must refuse and leave no orphan process."""
+    import threading
+
+    import src.dual_engine.computer as computer_mod
+
+    sup = computer_mod.default_supervisor()
+    real_spawn = sup._spawn_and_handshake
+    entered = threading.Event()
+
+    def slow_spawn():
+        entered.set()
+        time.sleep(2.0)
+        return real_spawn()
+
+    sup._spawn_and_handshake = slow_spawn
+    results: dict[str, object] = {}
+
+    def ensure() -> None:
+        try:
+            results["sup"] = ensure_default_supervisor()
+        except BaseException as exc:  # noqa: BLE001 - asserted below
+            results["err"] = exc
+
+    thread = threading.Thread(target=ensure)
+    thread.start()
+    try:
+        assert entered.wait(timeout=15.0)
+        reset_default_client()
+        thread.join(timeout=30)
+        assert "sup" not in results
+        assert isinstance(results["err"], SidecarUnavailableError)
+        assert "reset" in str(results["err"])
+        assert sup.state is SupervisorState.STOPPED
+        assert sup.pid is None
+        assert default_sidecar_status()["state"] == "not_started"
+        # Retry against the current default works for real.
+        assert ensure_default_supervisor().state is (
+            SupervisorState.RUNNING)
+    finally:
+        sup._spawn_and_handshake = real_spawn
+        thread.join(timeout=30)

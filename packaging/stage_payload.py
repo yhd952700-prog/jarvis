@@ -1214,6 +1214,25 @@ def copy_sidecar(
             f"payload node.exe SHA256 {copied_digest} != 官方登记 "
             f"{expected}，拒绝出包。")
     info["node_runtime_files"] = 2
+    # 组装后单一校验复核（第十批 C）：copy_sidecar 此前只核集名
+    # 与 node.exe 哈希，sidecar 复制字节损坏、SBOM 登记与 manifest
+    # 漂移要等 smoke/verify 才爆（手动 stage 后直编安装器则无门）。
+    # 运行时已入包时以 dual_engine_payload 同一门复核整面；
+    # 探测树跳过运行时（上方已 return）不适用本门。
+    packaging_dir = str(Path(__file__).resolve().parent)
+    if packaging_dir not in sys.path:
+        sys.path.insert(0, packaging_dir)
+    from dual_engine_payload import check_dual_engine_payload  # noqa: PLC0415
+
+    problems = check_dual_engine_payload(
+        app_dir, source_root=REPO_ROOT,
+        source_manifest=DUAL_ENGINE_MANIFEST,
+        source_sbom=DUAL_ENGINE_SBOM_REGISTRATION,
+        source_sidecar=SIDECAR_DIR)
+    if problems:
+        raise SystemExit(
+            "双引擎随包面组装后复核未通过，拒绝出包："
+            + "; ".join(problems))
     return info
 
 

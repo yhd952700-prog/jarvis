@@ -293,7 +293,23 @@ def ensure_default_supervisor() -> Any:
     # and this re-check refuses instead of handing callers a
     # supervisor that came up under the emergency stop.
     _raise_if_global_estop()
+    _raise_if_supervisor_reset(supervisor)
     return supervisor
+
+
+def _raise_if_supervisor_reset(supervisor: Any) -> None:
+    """Refuse a supervisor reset_default_client() forgot meanwhile.
+
+    Reset racing an in-flight ensure/restart used to hand callers
+    success on a forgotten (and stopped, or worse orphan-running)
+    supervisor while health reported the new default not_started —
+    two truths. The forgotten child is stopped so nothing runs
+    unsupervised; callers retry against the current default."""
+    if peek_default_supervisor() is supervisor:
+        return
+    supervisor.stop()
+    raise SidecarUnavailableError(
+        "sidecar supervisor was reset during startup; retry")
 
 
 def peek_default_supervisor() -> Any:
@@ -311,10 +327,16 @@ def default_sidecar_status() -> dict[str, Any]:
     ``needs_manual_restart`` (settings shows the restart button),
     never masked as ``not_started``."""
     supervisor = _default_supervisor
+    # The global emergency stop is part of the honest status: while
+    # it is active ensure/restart refuse, so a never-started or
+    # unlatched-running sidecar must not read as "will auto-start"
+    # or "running, decisions normal" on health surfaces.
+    global_estop = _global_estop_active()
     if supervisor is None:
         return {
             "state": "not_started",
             "emergency_stopped": False,
+            "global_emergency_stop": global_estop,
             "needs_manual_restart": False,
             "pid": None,
             "health_probe_failures": 0,
@@ -325,7 +347,7 @@ def default_sidecar_status() -> dict[str, Any]:
             "last_error": None,
             "cold_start_ms": None,
         }
-    return supervisor.status()
+    return {**supervisor.status(), "global_emergency_stop": global_estop}
 
 
 def sidecar_health_check() -> dict[str, Any]:
@@ -348,10 +370,25 @@ def sidecar_health_check() -> dict[str, Any]:
         "failed": "双引擎启动失败或多次崩溃已停止自动恢复，预算/租约/例行判定已暂停；到设置 → 系统健康点「重启双引擎」恢复。",
     }
     probe_failures = int(status.get("health_probe_failures") or 0)
+    global_estop = bool(status.get("global_emergency_stop"))
     if status["emergency_stopped"]:
         message = ("双引擎已被急停锁定，预算/租约/例行判定已暂停"
                    "（解除急停不会自动重启）；先解除急停，再到设置 "
                    "→ 系统健康点「重启双引擎」恢复。")
+    elif global_estop and state == "not_started":
+        # Never started + stop active: first use refuses, it does
+        # NOT auto-start; promising auto-start here was a lie.
+        message = ("全局急停已触发，双引擎不会自动启动，预算/租约/例行"
+                   "判定已暂停；先解除急停，首次使用时将自动启动。")
+    elif global_estop and state == "running":
+        # Latch failed (reported in the trigger report) or the stop
+        # landed without latching: the process lives but every
+        # default call refuses — degraded, never healthy/正常.
+        message = ("全局急停已触发，预算/租约/例行判定已暂停（双引擎"
+                   "进程仍在运行但不会被调用）；先解除急停恢复判定。")
+    elif global_estop:
+        message = ("全局急停已触发，预算/租约/例行判定已暂停；先解除"
+                   "急停，再到设置 → 系统健康点「重启双引擎」恢复。")
     elif state == "running" and probe_failures:
         # Alive but not answering health probes: degraded, never
         # healthy; the watchdog kills/restarts it if it stays wedged.
@@ -361,9 +398,13 @@ def sidecar_health_check() -> dict[str, Any]:
         message = messages.get(state, f"双引擎状态未知（{state}），相关判定会明确报错。")
     return {
         "status": ("healthy" if state == "running" and not probe_failures
+                   and not global_estop
+                   and not status["emergency_stopped"]
                    else "degraded"),
         "blocks_readiness": False,
-        "display_status": ("双引擎探针失败" if state == "running"
+        "display_status": ("双引擎急停中" if global_estop
+                           and not status["emergency_stopped"] else
+                           "双引擎探针失败" if state == "running"
                            and probe_failures else {
             "running": "双引擎运行中",
             "starting": "双引擎启动中",
@@ -416,6 +457,7 @@ def restart_default_sidecar() -> dict[str, Any]:
     except Exception as exc:
         raise SidecarUnavailableError(
             str(getattr(exc, "message", exc))) from exc
+    _raise_if_supervisor_reset(supervisor)
     return supervisor.status()
 
 
@@ -792,11 +834,24 @@ class ComputerSidecarClient:
                 "sidecar_emergency_stopped",
                 "sidecar_emergency_stopped: global emergency stop "
                 "active; 先解除急停，再重启双引擎")
+        if self._obey_global_estop and (
+                peek_default_supervisor() is not self._supervisor):
+            # Default facade held across reset_default_client():
+            # never start/serve the forgotten supervisor beside
+            # the current default (two processes, health blind).
+            raise SidecarUnavailable(
+                "sidecar_unavailable",
+                "sidecar supervisor was reset; retry")
         try:
             self._supervisor.ensure_running(
                 allow_start=not self._supervisor.ever_started)
         except Exception as exc:
             raise self._map_unavailable(exc) from exc
+        if self._obey_global_estop:
+            try:
+                _raise_if_supervisor_reset(self._supervisor)
+            except SidecarUnavailableError as exc:
+                raise self._map_unavailable(exc) from exc
 
     @staticmethod
     def _map_unavailable(exc: Exception) -> SidecarUnavailable:
@@ -885,6 +940,8 @@ class ComputerSidecarClient:
                 "active; 先解除急停，再重启双引擎")
         try:
             self._supervisor.restart()
+            if self._obey_global_estop:
+                _raise_if_supervisor_reset(self._supervisor)
         except Exception as exc:
             raise self._map_unavailable(exc) from exc
         return self.health()
