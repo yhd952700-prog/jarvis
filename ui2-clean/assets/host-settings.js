@@ -231,7 +231,7 @@ var settingsBridge={
  onPwa:function(act){if(window.pwaAction)pwaAction(act)}};
 window.setGroup=function(g){cur=g;if(window.jcClosePops)jcClosePops();
  window.renderSettings()};
-var opsSt={loaded:false,health:null,healthErr:"",subsystems:null,subsystemsErr:"",scheduler:null,schedulerErr:"",tracing:null,tracingErr:"",notify:null,notifyErr:"",logs:null,logsErr:"",egress:null,egressErr:"",identity:null,identityErr:"",plugins:null,pluginsErr:"",fleet:null,fleetErr:"",routing:null,routingErr:"",daily:null,dailyErr:"",ranking:null,rankingErr:"",inbox:null,inboxErr:"",kb:null,kbErr:"",kbScoped:false,kbDetail:"",kbDocs:"",memGraph:null,memGraphErr:"",memGraphScoped:false,identityDetail:"",identityPerms:"",readyDetail:"",desktopDetail:"",ledger:null,ledgerErr:"",skillRun:null,skillRunErr:"",routineRun:null,routineRunErr:"",auditTrend:null,auditTrendErr:"",about:null,up:null,upErr:"",backup:null,list:null,audit:null,auditErr:"",devices:null,err:"",confirm:"",pair:"",busy:""};
+var opsSt={rssSubs:[],rssEntries:[],rssMsg:"",loaded:false,health:null,healthErr:"",subsystems:null,subsystemsErr:"",scheduler:null,schedulerErr:"",tracing:null,tracingErr:"",notify:null,notifyErr:"",logs:null,logsErr:"",egress:null,egressErr:"",identity:null,identityErr:"",plugins:null,pluginsErr:"",fleet:null,fleetErr:"",routing:null,routingErr:"",daily:null,dailyErr:"",ranking:null,rankingErr:"",inbox:null,inboxErr:"",kb:null,kbErr:"",kbScoped:false,kbDetail:"",kbDocs:"",memGraph:null,memGraphErr:"",memGraphScoped:false,identityDetail:"",identityPerms:"",readyDetail:"",desktopDetail:"",ledger:null,ledgerErr:"",skillRun:null,skillRunErr:"",routineRun:null,routineRunErr:"",auditTrend:null,auditTrendErr:"",about:null,up:null,upErr:"",backup:null,list:null,audit:null,auditErr:"",devices:null,err:"",confirm:"",pair:"",busy:""};
 function _zhErr(e){var _code=e&&e.code;if(_code==="ops_locked")return "操作台已锁定，先到设置里解锁操作台再接管或操作";if(_code==="not_owner")return "只有 Hughes（Owner）能用操作台和接管功能";return window.JarvisAdapter?JarvisAdapter.errorText(e):((e&&e.message)||"操作失败")}
 function opsEsc(x){return String(x==null?"":x).replace(/[<>&"]/g,function(c){return{"<":"&lt;",">":"&gt;",'&':"&amp;",'"':"&quot;"}[c]})}
 /* 结构化快照供 settings-island（旧 opsRender HTML 字符串已删）。 */
@@ -1136,7 +1136,7 @@ function opsSnapshot(){
   federation:fed.text,federationState:fed.state,federationTag:fed.tag,
   memorySleep:msl.text,memorySleepState:msl.state,memorySleepTag:msl.tag,
    radar:rad.text,radarState:rad.state,radarTag:rad.tag,
-   rss:rss.text,rssState:rss.state,rssTag:rss.tag,    selfHeal:shl.text,selfHealState:shl.state,selfHealTag:shl.tag,
+   rss:rss.text,rssState:rss.state,rssTag:rss.tag,rssSubs:opsRssSubsView(),rssEntries:opsRssEntriesView(),rssMsg:opsSt.rssMsg||"",    selfHeal:shl.text,selfHealState:shl.state,selfHealTag:shl.tag,
    enterpriseMail:ent.text,enterpriseMailState:ent.state,enterpriseMailTag:ent.tag,
    redteam:rdt.text,redteamState:rdt.state,redteamTag:rdt.tag,beSuggestC:bec.text,beSuggestCState:bec.state,beSuggestCTag:bec.tag,
   twin:twn.text,twinState:twn.state,twinTag:twn.tag,
@@ -1243,8 +1243,8 @@ function opsLoad(){
     .catch(function(e){opsSt.federation=null;opsSt.federationErr=_zhErr(e)}),
    A.opsRadar().then(function(d){opsSt.radar=d;opsSt.radarErr=""})
     .catch(function(e){opsSt.radar=null;opsSt.radarErr=_zhErr(e)}),
-   A.opsRss(curSpaceId()).then(function(d){opsSt.rss=d;opsSt.rssErr=""})
-    .catch(function(e){opsSt.rss=null;opsSt.rssErr=_zhErr(e)}),
+   rssCall("manage").then(function(d){opsSt.rss=d.status;opsSt.rssSubs=d.subscriptions;opsSt.rssEntries=d.entries;opsSt.rssErr=""})
+    .catch(function(e){opsSt.rss=null;opsSt.rssSubs=[];opsSt.rssEntries=[];opsSt.rssErr=_zhErr(e)}),
    A.opsEnterpriseMail(curSpaceId()).then(function(d){opsSt.enterpriseMail=d;opsSt.enterpriseMailErr=""})
     .catch(function(e){opsSt.enterpriseMail=null;opsSt.enterpriseMailErr=_zhErr(e)}),
   A.opsSelfHeal().then(function(d){opsSt.selfHeal=d;opsSt.selfHealErr=""})    .catch(function(e){opsSt.selfHeal=null;opsSt.selfHealErr=_zhErr(e)}),   A.opsRedteamStatus().then(function(d){opsSt.redteam=d;opsSt.redteamErr=""})
@@ -1260,10 +1260,85 @@ function opsLoad(){
  return{devices:devices}}),"devices")])
   .then(function(){opsSt.loaded=true;opsRender()});
 }
+function rssCall(act,payload){
+ var A=window.JarvisAdapter;return A.opsRss(curSpaceId(),act,payload)}
+function rssReload(msg){
+ return rssCall("manage").then(function(d){
+  opsSt.rss=d.status;opsSt.rssSubs=d.subscriptions;
+  opsSt.rssEntries=d.entries;opsSt.rssErr="";opsSt.busy="";
+  if(msg)opsSt.rssMsg=msg;opsRender()})}
+function rssFail(e){opsSt.busy="";
+ opsSt.rssMsg="操作失败："+_zhErr(e);opsRender()}
+function opsRssSubsView(){
+ var zh={ok:"上次拉取成功",not_modified:"上次确认无新内容",
+  http_error:"上次拉取失败（服务器错误）",
+  network_error:"上次拉取失败（网络）",
+  parse_error:"上次拉取失败（内容无法解析）",
+  ssrf_blocked:"上次拉取被安全策略拒绝"};
+ return (opsSt.rssSubs||[]).map(function(x){
+  var mins=Math.max(5,Math.round(Number(x.interval_seconds||3600)/60));
+  var detail="每 "+mins+" 分钟巡检 · "
+   +(x.last_status?(zh[x.last_status]||x.last_status):"还没拉取过")
+   +(Number(x.consecutive_failures||0)>0
+     ?" · 连续失败 "+Number(x.consecutive_failures)+" 次":"")
+   +(x.last_error?" · "+String(x.last_error).slice(0,80):"");
+  return{id:String(x.id||""),name:String(x.name||"未命名"),
+   url:String(x.url||""),intervalMin:mins,enabled:!!x.enabled,
+   detail:detail}})}
+function opsRssEntriesView(){
+ return (opsSt.rssEntries||[]).slice(0,20).map(function(e){
+  var ts=Number(e.published_at||e.fetched_at||0);
+  var link=/^https?:\/\//.test(String(e.link||""))?String(e.link):"";
+  return{id:String(e.id||e.key||e.title||""),
+   title:String(e.title||"未命名条目"),link:link,
+   source:String(e.source_name||"订阅源"),
+   at:ts?new Date(ts*1000).toISOString().slice(0,16).replace("T"," "):""}})}
 function opsAction(act,id){
  var A=window.JarvisAdapter;if(!A||!A.live)return;
  function fail(e){opsSt.err=_zhErr(e);opsSt.busy="";opsRender()}
  if(act==="refresh"){opsSt.err="";opsLoad();return}
+ if(act==="rss-refresh"){opsSt.busy="rss-refresh";opsRender();
+  rssReload("已刷新订阅清单。").catch(rssFail);return}
+ if(act==="rss-add"||act==="rss-update"){
+  var rp={};try{rp=JSON.parse(String(id||"{}"))}catch(e){rp={}}
+  var mins=Number(rp.intervalMin||60);
+  if(!String(rp.name||"").trim()||!String(rp.url||"").trim()){
+   opsSt.rssMsg="订阅源名称和地址都要填。";opsRender();return}
+  if(!(mins>=5&&mins<=10080)){
+   opsSt.rssMsg="拉取间隔请填 5–10080 分钟。";opsRender();return}
+  opsSt.busy=act;opsSt.rssMsg="";opsRender();
+  rssCall(act==="rss-add"?"add":"update",
+   {id:rp.id,name:String(rp.name).trim(),url:String(rp.url).trim(),
+    interval_seconds:Math.round(mins*60),enabled:!!rp.enabled})
+   .then(function(){return rssReload(
+     act==="rss-add"?"订阅源已添加，点「立即拉取」可马上抓一次。"
+                    :"订阅源修改已保存。")})
+   .catch(rssFail);return}
+ if(act==="rss-toggle"){
+  var sub=(opsSt.rssSubs||[]).filter(function(x){
+   return String(x.id)===String(id)})[0];
+  if(!sub){opsSt.rssMsg="找不到这个订阅源，请刷新。";opsRender();return}
+  opsSt.busy="rss-toggle";opsRender();
+  rssCall("toggle",{id:id,enabled:!sub.enabled})
+   .then(function(){return rssReload(
+     sub.enabled?"订阅源已停用，不再巡检拉取。":"订阅源已启用。")})
+   .catch(rssFail);return}
+ if(act==="rss-fetch"){opsSt.busy="rss-fetch";
+  opsSt.rssMsg="正在拉取…";opsRender();
+  rssCall("fetch",{id:id}).then(function(d){
+   var msg;
+   if(d&&d.status==="ok")msg="拉取完成：新条目 "
+     +Number(d.new_entries||0)+" 条（共 "+Number(d.total_entries||0)+" 条）。";
+   else if(d&&d.status==="not_modified")
+     msg="服务器确认内容未变化，没有新条目。";
+   else msg="拉取未成功（"+String((d&&d.status)||"未知")+"）"
+     +((d&&d.error)?"："+String(d.error).slice(0,120):"");
+   return rssReload(msg)}).catch(rssFail);return}
+ if(act==="rss-delete-ask"){opsSt.confirm="rss-delete:"+id;opsRender();return}
+ if(act==="rss-delete"){opsSt.busy="rss-delete";opsSt.confirm="";opsRender();
+  rssCall("delete",{id:id})
+   .then(function(){return rssReload("订阅源已删除，其条目一并移除。")})
+   .catch(rssFail);return}
  if(act==="chaos-drill"){opsSt.busy="chaos-drill";opsRender();
   A.opsChaosDrill().then(function(d){opsSt.busy="";
    var c=(d&&d.counts)||{};
