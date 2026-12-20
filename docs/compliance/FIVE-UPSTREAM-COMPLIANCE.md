@@ -1722,7 +1722,7 @@ International License and credited to NVIDIA where Settings lists it.
 ## Paperclip
 移植包：`src/integrations/paperclip/`
 
-#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `2b64ad550eaec7dc63da598c94645397`, 43332 bytes, verbatim)
+#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `c71fc258cd57fcbb0d669a40de813196`, 44348 bytes, verbatim)
 
 ````markdown
 # Third-party notices — Paperclip ports
@@ -2506,9 +2506,26 @@ SOFTWARE.
   or credential; core unavailable fails closed (call raises,
   no fabricated ticket verdict).
 - LICENSE.txt unchanged verbatim copy.
+## Dual-engine fiftieth batch A: plugin migration core (2026-12-20)
+- sidecar/src/plugin-migration.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE). IPC plugin.migration with
+  Space envelope guard (global_legacy bucket, payload
+  space_id/plugin_migration_space_id cross-space claim refused);
+  JARVIS plugin-migration rules preserved verbatim (4896-case
+  differential parity vs deleted Python, 0 mismatches).
+- src/gateway/plugin_migration.py: Python judgement deleted, now
+  adapter over src/dual_engine/plugin_migration.py; AST analysis,
+  inventory and conversion stay Python; only presence booleans
+  cross IPC, never a plugin name, import/call/attribute name,
+  source text, file path or credential; core unavailable fails
+  closed (call raises, no fabricated migratability verdict).
+- LICENSE.txt unchanged verbatim copy.
 ````
 
-#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `4456e096bb90db7ad97c7961198e1af0`, 74456 bytes, verbatim)
+#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `0e3fd5078c52eeaa337e617d3fb38669`, 76457 bytes, verbatim)
 
 ````json
 {
@@ -3395,6 +3412,29 @@ SOFTWARE.
         "src/gateway/support_api.py"
       ],
       "wiring_status": "wired default on: support ticket"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated migratability verdict)",
+      "jarvis_path": "src/dual_engine/plugin_migration.py",
+      "jarvis_paths": [
+        "src/dual_engine/plugin_migration.py",
+        "sidecar/src/plugin-migration.ts",
+        "src/gateway/plugin_migration.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine fiftieth batch A (2026-12-20): legacy-plugin migratability judgement (blocker order: declared-network credential gate, module-level third-party hard dependency, subprocess, fixed-path write, cross-call stateful data; migratable notes selection in network/optional/param-write/soft-state order, needs_network on every verdict) true-ported to TypeScript sole authority sidecar/src/plugin-migration.ts (IPC plugin.migration, Space envelope guard with global_legacy bucket, fail-closed no fallback); Python src/gateway/plugin_migration.py judgement deleted, adapter only over src/dual_engine/plugin_migration.py (AST analysis, inventory and conversion stay Python; only presence booleans cross IPC, never a plugin name, import/call/attribute name, source text, file path or credential; reason texts refilled locally). Validator judgement form after packages/shared/src/validators/*; JARVIS criteria preserved verbatim (4896-case differential parity vs deleted Python, 0 mismatches).",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/plugin-migration.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/gateway/plugin_migration.py"
+      ],
+      "wiring_status": "wired default on: plugin migration"
     }
   ],
   "note": "Per-module SBOM registration (source of truth for the ported-upstream components). Merged into the root CycloneDX SBOM docs/compliance/sbom-cyclonedx.json by scripts/generate_sbom.py (ported-components step reads this file); do not hand-edit the generated root inventory.",

@@ -396,11 +396,116 @@ def _analyze(path: str) -> Dict[str, Any]:
     }
 
 
-def classify(analysis: Dict[str, Any]) -> Dict[str, Any]:
+def _classify_facts(analysis: dict[str, Any]) -> dict[str, bool]:
+    """Presence facts for the TS core; names/texts stay local.
+
+    Fact extraction only -- the blocker order and notes
+    selection are the TS core's judgement, not reimplemented
+    here.
+    """
+    meta = analysis["meta"]
+    detail = analysis.get("stateful_detail") or {}
+    return {
+        "requires_internet": bool(meta.get("requires_internet")),
+        "has_network_calls": bool(analysis["network_calls"]),
+        "credential_gated": bool(analysis["credential_gated"]),
+        "has_third_party": bool(analysis["third_party_imports"]),
+        "has_optional": bool(analysis["optional_imports"]),
+        "subprocess": bool(analysis["subprocess"]),
+        "has_fixed_write": bool(analysis["fixed_write_calls"]),
+        "has_param_write": bool(
+            analysis["write_calls"] or analysis["open_write"]),
+        "has_data_state": any(c == "data" for c in detail.values()),
+        "has_soft_state": any(
+            c in ("cache", "derived", "config") for c in detail.values()),
+    }
+
+
+def _classify_reason(
+    analysis: dict[str, Any], verdict: dict[str, Any],
+) -> str:
+    """Refill the exact reason text locally from the verdict kind.
+
+    Wording only: which blocker/note applies was decided by
+    the TS core; the joined names never crossed IPC.
+    """
+    kind = verdict["reason_kind"]
+    if kind == "blocked_network":
+        return (
+            "声明联网且核心能力需 initialize(config) 注入凭据"
+            "（api_key/token 类键）；技能入口无配置通道（run.py 无参调用 "
+            "initialize），凭据永远注入不了，迁后核心能力仍不可用。"
+            "待技能配置通道落地后与 network:true 转换一并解。"
+        )
+    if kind == "blocked_third_party_deps":
+        return (
+            "模块级硬依赖非标准库模块 "
+            + ", ".join(analysis["third_party_imports"])
+            + "；导入失败即整包不可用，沙箱环境不保证这些包存在，需先解决依赖打包。"
+        )
+    if kind == "blocked_subprocess":
+        return (
+            "有子进程调用（subprocess/os.system）；子进程写盘不经 "
+            "Python 审计钩子，运行目录文件狱对它不生效，迁后「沙箱已验」"
+            "名不副实。待沙箱补子进程级文件狱或改走进程内实现后再迁。"
+        )
+    if kind == "blocked_fixed_write":
+        return (
+            "有写向插件自算固定位置的文件调用（"
+            + ", ".join(analysis["fixed_write_calls"])
+            + "）；超出运行目录写权的沙箱口径，需改造成只写运行目录后再迁。"
+        )
+    detail = analysis.get("stateful_detail") or {}
+    if kind == "blocked_stateful":
+        data_attrs = sorted(a for a, c in detail.items() if c == "data")
+        return (
+            "__init__ 建有跨调用累积数据 "
+            + ", ".join(data_attrs)
+            + "（由能力方法逐调用写入、后续调用读取）；技能包入口是一次性"
+            "进程且沙箱无 per-skill 持久数据面，状态无处外置，迁后语义必变。"
+            "待持久数据面落地后再迁。"
+        )
+    notes: list[str] = []
+    for note in verdict.get("notes") or []:
+        if note == "network":
+            notes.append(
+                "联网经入口声明 network:true + 带 network 标记的审批放行"
+                "（沙箱 effective_network 强制，fail-closed 不变）"
+            )
+        elif note == "optional":
+            notes.append(
+                "可选依赖 "
+                + ", ".join(analysis["optional_imports"])
+                + " 为守卫式导入，缺席时走插件自带降级路径（原始语义）"
+            )
+        elif note == "param_write":
+            notes.append(
+                "文件写目标源自调用方参数，沙箱审计钩子强制关进运行目录"
+            )
+        elif note == "soft_state":
+            soft = sorted(
+                f"{a}({c})" for a, c in detail.items()
+                if c in ("cache", "derived", "config")
+            )
+            notes.append(
+                "实例状态经写入点复核为缓存/派生/配置类（"
+                + ", ".join(soft)
+                + "），逐进程重建结果一致"
+            )
+    reason = "可机械转换为一次性脚本入口"
+    if notes:
+        reason += "；" + "；".join(notes)
+    return reason + "。"
+
+
+def classify(
+    analysis: dict[str, Any], *, client: Any = None,
+    space_id: str | None = None,
+) -> dict[str, Any]:
     """返回 {status, reason, needs_network}；status=migratable 时 reason 说明迁法。
 
     S3-5 复核后的口径（逐项有源码实证，见 S3-5 终账清单）：
-    - 联网只认真实联网调用点或 requires_internet 声明；socket 本地换算
+    - 联网只认真实联网调用点 / requires_internet 声明；socket 本地换算
       （inet_pton 等）与 urllib.parse 纯解析不算联网。真联网插件可迁：
       转换时入口声明 network: true，沙箱只在审批记录带 network 标记时
       放行（effective_network，声明∧审批缺一不可，fail-closed 不变）。
@@ -416,83 +521,25 @@ def classify(analysis: Dict[str, Any]) -> Dict[str, Any]:
       确定性备忘、源自常量/配置，逐进程重建结果一致）；data（能力
       方法跨调用累积的用户数据/结果）仍阻塞——沙箱运行目录逐次
       新建、无 per-skill 持久数据面，外置无处可放。
+
+    判定唯一权威是 TS 核心 sidecar/src/plugin-migration.ts
+    （IPC plugin.migration，global_legacy 桶）；本函数只提取
+    存在性事实、本地回填 reason 文案。核心不可用 fail-closed
+    抛错，绝不编造可迁结论（inventory/convert 随之抛错）。
     """
-    meta = analysis["meta"]
-    needs_network = bool(meta.get("requires_internet") or analysis["network_calls"])
-    notes: List[str] = []
-    if needs_network:
-        if meta.get("requires_internet") and analysis["credential_gated"]:
-            return {
-                "status": "blocked_network",
-                "needs_network": True,
-                "reason": "声明联网且核心能力需 initialize(config) 注入凭据"
-                "（api_key/token 类键）；技能入口无配置通道（run.py 无参调用 "
-                "initialize），凭据永远注入不了，迁后核心能力仍不可用。"
-                "待技能配置通道落地后与 network:true 转换一并解。",
-            }
-        notes.append(
-            "联网经入口声明 network:true + 带 network 标记的审批放行"
-            "（沙箱 effective_network 强制，fail-closed 不变）"
-        )
-    if analysis["third_party_imports"]:
-        return {
-            "status": "blocked_third_party_deps",
-            "needs_network": needs_network,
-            "reason": "模块级硬依赖非标准库模块 "
-            + ", ".join(analysis["third_party_imports"])
-            + "；导入失败即整包不可用，沙箱环境不保证这些包存在，需先解决依赖打包。",
-        }
-    if analysis["optional_imports"]:
-        notes.append(
-            "可选依赖 "
-            + ", ".join(analysis["optional_imports"])
-            + " 为守卫式导入，缺席时走插件自带降级路径（原始语义）"
-        )
-    if analysis["subprocess"]:
-        return {
-            "status": "blocked_file_io",
-            "needs_network": needs_network,
-            "reason": "有子进程调用（subprocess/os.system）；子进程写盘不经 "
-            "Python 审计钩子，运行目录文件狱对它不生效，迁后「沙箱已验」"
-            "名不副实。待沙箱补子进程级文件狱或改走进程内实现后再迁。",
-        }
-    if analysis["fixed_write_calls"]:
-        return {
-            "status": "blocked_file_io",
-            "needs_network": needs_network,
-            "reason": "有写向插件自算固定位置的文件调用（"
-            + ", ".join(analysis["fixed_write_calls"])
-            + "）；超出运行目录写权的沙箱口径，需改造成只写运行目录后再迁。",
-        }
-    if analysis["write_calls"] or analysis["open_write"]:
-        notes.append(
-            "文件写目标源自调用方参数，沙箱审计钩子强制关进运行目录"
-        )
-    detail = analysis.get("stateful_detail") or {}
-    data_attrs = sorted(a for a, c in detail.items() if c == "data")
-    if data_attrs:
-        return {
-            "status": "blocked_stateful",
-            "needs_network": needs_network,
-            "reason": "__init__ 建有跨调用累积数据 "
-            + ", ".join(data_attrs)
-            + "（由能力方法逐调用写入、后续调用读取）；技能包入口是一次性"
-            "进程且沙箱无 per-skill 持久数据面，状态无处外置，迁后语义必变。"
-            "待持久数据面落地后再迁。",
-        }
-    soft = sorted(
-        f"{a}({c})" for a, c in detail.items() if c in ("cache", "derived", "config")
+    from src.dual_engine import plugin_migration as contract
+
+    core = client or contract.default_client()
+    verdict = core.call(
+        "classify",
+        contract.envelope_space_id(space_id),
+        _classify_facts(analysis),
     )
-    if soft:
-        notes.append(
-            "实例状态经写入点复核为缓存/派生/配置类（"
-            + ", ".join(soft)
-            + "），逐进程重建结果一致"
-        )
-    reason = "可机械转换为一次性脚本入口"
-    if notes:
-        reason += "；" + "；".join(notes)
-    return {"status": "migratable", "needs_network": needs_network, "reason": reason + "。"}
+    return {
+        "status": verdict["status"],
+        "needs_network": bool(verdict["needs_network"]),
+        "reason": _classify_reason(analysis, verdict),
+    }
 
 
 def inventory(plugins_dir: str) -> List[Dict[str, Any]]:

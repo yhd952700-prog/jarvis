@@ -779,3 +779,20 @@ SOFTWARE.
   or credential; core unavailable fails closed (call raises,
   no fabricated ticket verdict).
 - LICENSE.txt unchanged verbatim copy.
+## Dual-engine fiftieth batch A: plugin migration core (2026-12-20)
+- sidecar/src/plugin-migration.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE). IPC plugin.migration with
+  Space envelope guard (global_legacy bucket, payload
+  space_id/plugin_migration_space_id cross-space claim refused);
+  JARVIS plugin-migration rules preserved verbatim (4896-case
+  differential parity vs deleted Python, 0 mismatches).
+- src/gateway/plugin_migration.py: Python judgement deleted, now
+  adapter over src/dual_engine/plugin_migration.py; AST analysis,
+  inventory and conversion stay Python; only presence booleans
+  cross IPC, never a plugin name, import/call/attribute name,
+  source text, file path or credential; core unavailable fails
+  closed (call raises, no fabricated migratability verdict).
+- LICENSE.txt unchanged verbatim copy.

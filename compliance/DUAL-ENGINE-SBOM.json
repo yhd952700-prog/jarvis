@@ -901,6 +901,21 @@
       "sbom_component_name": "paperclip/dual-engine-support-ticket",
       "type": "upstream_core_port",
       "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/gateway/plugin_migration.py Python judgement deleted (blocker order: declared-network credential gate, third-party hard dependency, subprocess, fixed-path write, stateful data; migratable notes selection); module is now the adapter over src/dual_engine/plugin_migration.py (AST analysis, inventory and conversion stay Python single truth; only presence booleans cross IPC, never a plugin name, import/call/attribute name, source text, file path or credential), sidecar unavailable fails closed (call raises), never a fabricated migratability verdict",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-plugin-migration",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares MIT, covered by repository root LICENSE (MIT); no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form after packages/shared/src/validators/*; JARVIS plugin-migration rules moved verbatim (4896-case differential parity vs deleted Python, 0 mismatches).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/plugin-migration.ts (IPC plugin.migration; Python adapter src/dual_engine/plugin_migration.py + src/gateway/plugin_migration.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-plugin-migration",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
     }
   ],
   "date": "2026-12-19",
