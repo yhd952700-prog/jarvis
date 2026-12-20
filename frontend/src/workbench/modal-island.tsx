@@ -25,6 +25,13 @@ export type ModalSnap =
   | { kind: "space-create"; members: { id: string; name: string }[] }
   | { kind: "draft-create"; leaderName: string; desc: string;
       lockedSpaceName?: string; spaces: { id: string; name: string }[] }
+  | { kind: "staged-confirm"; name: string; desc: string;
+      leaderName?: string; stagedSkills: string[];
+      stagedRoutines: string[] }
+  | { kind: "staged-result"; name: string; leaderName?: string;
+      skills: { name: string; status: string; enabled: boolean }[];
+      routines: { name: string; enabled: boolean;
+        webhookSecret?: string }[] }
   | { kind: "vault-form"; live: boolean; entryId: string; label: string;
       type: string; typeLocked: boolean;
       types: { id: string; label: string }[];
@@ -43,6 +50,8 @@ export interface ModalBridge {
   onCreateSpace?(name: string, memberIds: string[]): Promise<string>;
   onDraftCreate?(form: { name: string; desc: string; companyId: string;
     avatarId: string }): Promise<string>;
+  onStagedConfirm?(): Promise<string>;
+  onStagedDiscard?(): void;
   onVaultSave?(form: { entryId: string; label: string; type: string;
     fields: Record<string, string> }): Promise<string>;
   onVaultGen?(): Promise<string>;
@@ -207,6 +216,72 @@ function DraftCreateModal({ snap, bridge }:
     </label>
     {err && <p className="jc-modal-err" role="alert">{err}</p>}
     <Foot bridge={bridge} confirmLabel="确认创建" busy={busy} onConfirm={go} />
+  </>);
+}
+
+// Staged creation confirm/result (corefusion4final shard B): the host
+// staged flow owns the draft; this island only renders the staged
+// skills/routines names before confirm and the applied results after.
+// Confirming creation never approves a staged skill (pending queue).
+function StagedConfirmModal({ snap, bridge }:
+  { snap: Extract<ModalSnap, { kind: "staged-confirm" }>;
+    bridge: ModalBridge }) {
+  const { err, busy, run } = useSubmit();
+  return (<>
+    <h3>确认创建员工</h3>
+    <p>{snap.name} · {snap.desc}
+      {snap.leaderName ? "。汇报对象：" + snap.leaderName + "。" : ""}
+      确认后才真创建；取消会丢弃草稿，不留半成品。</p>
+    <div className="set-card">
+      <p><b>暂存技能（{snap.stagedSkills.length}）</b></p>
+      {snap.stagedSkills.length ? (<>
+        <ul>{snap.stagedSkills.map((n) => <li key={n}>{n}</li>)}</ul>
+        <p className="sub">确认后进入技能待审队列，批准前不启用；
+          确认创建不等于批准技能。</p>
+      </>) : <p className="sub">无暂存技能。</p>}
+      <p><b>暂存定时任务/例程（{snap.stagedRoutines.length}）</b></p>
+      {snap.stagedRoutines.length ? (<>
+        <ul>{snap.stagedRoutines.map((n) => <li key={n}>{n}</li>)}</ul>
+        <p className="sub">确认后将创建以上例程，绑定新员工与其所属空间。</p>
+      </>) : <p className="sub">无暂存例程。</p>}
+    </div>
+    {err && <p className="jc-modal-err" role="alert">{err}</p>}
+    <div className="modal-foot">
+      <button type="button" className="btn-g" disabled={busy}
+        onClick={() => bridge.onStagedDiscard?.()}>
+        取消并丢弃草稿</button>
+      <button type="button" className="btn-p" disabled={busy}
+        onClick={() => void run(async () =>
+          bridge.onStagedConfirm ? bridge.onStagedConfirm() : "")}>
+        {busy ? "处理中…" : "确认创建"}</button>
+    </div>
+  </>);
+}
+
+function StagedResultModal({ snap, bridge }:
+  { snap: Extract<ModalSnap, { kind: "staged-result" }>;
+    bridge: ModalBridge }) {
+  return (<>
+    <h3>已创建员工「{snap.name}」</h3>
+    {snap.leaderName ? <p>向 {snap.leaderName} 汇报。</p> : null}
+    <div className="set-card">
+      <p><b>暂存技能结果（{snap.skills.length}）</b></p>
+      {snap.skills.length ? snap.skills.map((x) => (
+        <p key={x.name}>{x.name}：{x.status}
+          {x.enabled ? "，已启用" : "，未启用"}</p>
+      )) : <p className="sub">无暂存技能。</p>}
+      <p><b>暂存例程结果（{snap.routines.length}）</b></p>
+      {snap.routines.length ? snap.routines.map((x) => (
+        <p key={x.name}>{x.name}：已创建，{x.enabled ? "已启用" : "已停用"}
+          {x.webhookSecret ? (<><br />
+            Webhook 密钥（只显示这一次，请立即保存）：
+            <code>{x.webhookSecret}</code></>) : null}</p>
+      )) : <p className="sub">无暂存例程。</p>}
+    </div>
+    <div className="modal-foot">
+      <button type="button" className="btn-p"
+        onClick={() => bridge.onClose()}>完成</button>
+    </div>
   </>);
 }
 
@@ -379,6 +454,10 @@ function ModalBody({ snap, bridge }: { snap: ModalSnap; bridge: ModalBridge }) {
       return <SpaceCreateModal snap={snap} bridge={bridge} />;
     case "draft-create":
       return <DraftCreateModal snap={snap} bridge={bridge} />;
+    case "staged-confirm":
+      return <StagedConfirmModal snap={snap} bridge={bridge} />;
+    case "staged-result":
+      return <StagedResultModal snap={snap} bridge={bridge} />;
     case "vault-form": return <VaultFormModal snap={snap} bridge={bridge} />;
     case "vault-reveal":
       return <VaultRevealModal snap={snap} bridge={bridge} />;
