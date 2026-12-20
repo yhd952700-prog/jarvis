@@ -212,7 +212,7 @@ def test_adapter_h1_endpoints_exported():
     for name in (
         "computerSummary", "desktopOpen", "desktopScreen",
         "browserNavigate", "browserClose", "browserScreen",
-        "artifactText", "downloadFile",
+        "readFileContent", "downloadFile",
     ):
         assert f"{name}: {name}" in ADAPTER, name
     # Duplicate download channel deleted (fe3): downloadFile is single.
@@ -230,7 +230,7 @@ def test_frontend_computer_and_results_wiring():
     # Computer surface is the computer island (batch2B); results are
     # the files island (fe3). Old string markers must stay deleted.
     for marker in (
-        "renderFilesIsland", "artifactText", "downloadFile",
+        "renderFilesIsland", "readFileContent", "downloadFile",
         "派工已真阻断", "不放假画面",
     ):
         assert marker in g1, marker

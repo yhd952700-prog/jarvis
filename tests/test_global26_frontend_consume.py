@@ -9,7 +9,8 @@ adapter 宿主零调用全量重数 22 名与第二十五批登记同集，
 双引擎，测量不可用 -1.0 直印为「CPU -1%」误导、gateway
 degraded 无 warning 分档、磁盘已用/端口/运行时长/Go 引擎
 计数不可见。本批经既有单通道真接该行计数-only，
-不新增 adapter 调用（A.opsHealth() 恰好 1），不摊名单。
+不新增 adapter 调用（fe26 起 canonical 名 systemHealth，
+ops 面 A.systemHealth() 恰好 1、设置诊断面同通道另 1），不摊名单。
 """
 from __future__ import annotations
 
@@ -34,8 +35,10 @@ def test_frontend_consumes_system_health_counts():
     assert "healthTag:hl.tag" in page
     assert "opsSt.healthErr" in page
     assert 'h.cpu_percent\n   +"% · 内存 "' not in page
-    # 单通道防重复消费：宿主同端点恰好一处调用
-    assert page.count("A.opsHealth()") == 1
+    # 单通道防重复消费：fe26 删 opsHealth 重复包装，宿主两面
+    # （ops 健康行 + 设置诊断）同走 systemHealth 单通道
+    assert "opsHealth:" not in page
+    assert page.count("A.systemHealth()") == 2
     # 计数-only 文案与 warning 如实分档
     for label in ("网关 ", "端口 ", "磁盘已用 ", "磁盘可用 ",
                   "已运行 ", "Go 引擎 ", "个方法",

@@ -118,14 +118,18 @@ def _adapter_keys(author: str) -> tuple[list[str], str]:
     return keys, author[:i] + author[j + 1:]
 
 
-def test_adapter_keys_unique_and_zero_call_only_apibase():
+def test_adapter_keys_unique_and_zero_call_none():
     author = _author()
     keys, host = _adapter_keys(author)
-    assert len(keys) == 383, len(keys)  # fe25 374 + integration sync 9
-    assert len(set(keys)) == 383
+    # fe26 merge: 383 -20 (apiBase + 19 duplicate channels)
+    # +2 host keys (reassignTask/setTaskStatus, kept)
+    # +2 defined-but-unexported fixes (proactiveGoalWatch/
+    # teamFormation, live settings pageerror) = 367
+    assert len(keys) == 367, len(keys)
+    assert len(set(keys)) == 367
     zero = [k for k in keys
             if not re.search(r"\." + re.escape(k) + r"\b", host)]
-    assert zero == ["apiBase"], zero
+    assert zero == [], zero
     for pat in ("innerHTML", "data-act", "!important"):
         assert author.count(pat) == 0, pat
     # fe25 tree listener==1; integration sync (fesuggestd) raised author listeners to 5
@@ -150,10 +154,28 @@ def test_internal_helpers_kept_not_exported():
         assert name not in keys, name
     for name in ("standalone", "jarvisBotId"):
         assert name not in keys, name
-    assert "apiBase" in keys
+    assert "apiBase" not in keys  # fe26: internal var only
 
 
 def test_prior_batch_probes_present():
     author = _author()
     for call in PRIOR_PROBES:
         assert call in author, call
+
+
+def test_host_adapter_calls_subset_of_exported_keys():
+    # fe26 true-defect guard: proactiveGoalWatch/teamFormation were
+    # defined and host-called but never exported into JarvisAdapter,
+    # so live settings threw a pageerror. Every host A.*/JarvisAdapter.*
+    # call (author source, islands bundle excluded; A is the adapter
+    # alias throughout the host) must resolve to an exported key.
+    author = _author()
+    keys, host = _adapter_keys(author)
+    calls = set(re.findall(r"\bA\.([A-Za-z_$][\w$]*)\s*\(", host))
+    calls |= set(re.findall(
+        r"\bJarvisAdapter\.([A-Za-z_$][\w$]*)\s*\(", host))
+    assert calls, "host adapter calls not found"
+    assert calls <= set(keys), sorted(calls - set(keys))
+    for name in ("proactiveGoalWatch", "teamFormation",
+                 "reassignTask", "setTaskStatus"):
+        assert name in keys, name
