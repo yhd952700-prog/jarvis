@@ -706,6 +706,21 @@
       "sbom_component_name": "paperclip/dual-engine-l10k-benchmark",
       "type": "upstream_core_port",
       "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/ai/planner_contract.py Python judgement deleted (capability-existence layer, required-input layer, default input-requirements table, fail-open introspection verdict); module is now adapter over src/dual_engine/planner_contract.py (decomposition, registry introspection and error surface stay Python single truth; only capability ids, required-input key names and input presence flags cross IPC, never a task name, a goal id, an input value, user content or a credential), sidecar unavailable fails closed (decompose raises), never a fabricated passing verdict",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-planner-contract",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares MIT, covered by repository root LICENSE (MIT); no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form after packages/shared/src/validators/*; JARVIS planner-contract rules moved verbatim (2000-case differential parity vs deleted Python, 0 mismatches).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/planner-contract.ts (IPC planner.contract; Python adapter src/dual_engine/planner_contract.py + src/ai/planner_contract.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-planner-contract",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
     }
   ],
   "date": "2026-12-19",

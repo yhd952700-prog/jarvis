@@ -18,6 +18,21 @@ import time
 import pytest
 
 from src.ai.agent_runtime import AgentRuntime
+
+@pytest.fixture(autouse=True)
+def _planner_contract_ts_core(monkeypatch):
+    """Planner contract judgement is the TS core (37A); explicit
+    one-shot test transport, never a Python fallback formula."""
+    import os
+    import shutil
+
+    import src.dual_engine.planner_contract as contract
+
+    if not shutil.which('node') and not os.environ.get('JARVIS_NODE_BIN'):
+        pytest.skip('node not on PATH')
+    client = contract.oneshot_client()
+    monkeypatch.setattr(contract, 'default_client', lambda: client)
+
 from src.ai.llm_decomposer import LLMTaskDecomposer
 from src.ai.llm_support import ModelUnavailable
 from src.ai.tool_registry import ToolRegistry

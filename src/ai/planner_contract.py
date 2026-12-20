@@ -56,7 +56,7 @@ class PlannerContractError(Exception):
     def __init__(self, missing: Iterable[str], goal_id: Optional[str] = None) -> None:
         self.missing: Set[str] = set(missing)
         self.goal_id = goal_id
-        listed = ", ".join(sorted(self.missing))
+        listed = ", ".join(sorted(str(m) for m in self.missing))
         super().__init__(
             f"goal {goal_id or '<unknown>'} cannot be executed: no executor is "
             f"registered for capability {listed}. The planner must not emit work "
@@ -103,24 +103,6 @@ class PlannerInputError(PlannerContractError):
         )
 
 
-#: Minimum inputs a capability's executor must receive for the task to have any
-#: chance of succeeding. A task whose inputs satisfy NONE of a capability's
-#: alternatives is doomed and is refused at plan time. Keyed by the capability
-#: namespace (the same namespace the router routes by). Extend as more real
-#: executors gain required inputs.
-DEFAULT_INPUT_REQUIREMENTS: dict = {
-    # python_compute executes code / evaluates an expression; it refuses to
-    # guess Python from prose, so a task carrying only `goal` is doomed.
-    "python_compute": ("code", "expression"),
-    # network_bus is backed by the model research executor: it needs something
-    # to research. A bare task with no query cannot produce an answer.
-    "network_bus": ("query", "goal", "instruction"),
-    # execution_pipeline synthesizes an answer; without an instruction/goal it
-    # has nothing to organize.
-    "execution_pipeline": ("instruction", "goal", "query"),
-}
-
-
 class ExecutableAwareDecomposer:
     """Wraps a decomposer and enforces the planner ↔ executor contract.
 
@@ -139,10 +121,12 @@ class ExecutableAwareDecomposer:
         input_requirements: Optional[Dict[str, Iterable[str]]] = None,
     ) -> None:
         self._inner = inner
-        # ``None`` means "use the built-in table"; pass ``{}`` to disable the
-        # input layer entirely (capability-existence check only).
-        self._input_requirements: Dict[str, Iterable[str]] = (
-            DEFAULT_INPUT_REQUIREMENTS if input_requirements is None
+        # ``None`` means "use the TS core built-in table" (the table
+        # moved with the judgement; Python keeps no copy); pass
+        # ``{}`` to disable the input layer entirely
+        # (capability-existence check only).
+        self._input_requirements = (
+            None if input_requirements is None
             else {k: tuple(v) for k, v in input_requirements.items()}
         )
         # A provider is preferred over a frozen set: the tool registry can gain
@@ -199,36 +183,54 @@ class ExecutableAwareDecomposer:
     def decompose(self, goal: Any) -> Any:
         tasks = self._inner.decompose(goal)
         if self._provider is None:
+            # No contract supplied: opt-in surface, no judgement
+            # exists to delegate (byte-for-byte unchanged).
             return tasks
-        available = self.available_capabilities
-        if not available:
-            # Nothing to check against: do not reject the plan on the basis of
-            # an empty/unknown registry (would reject everything).
-            return tasks
-        missing = sorted(
-            {
-                t.capability_id
-                for t in (tasks or [])
-                if getattr(t, "capability_id", None) not in available
-            }
-        )
-        if missing:
-            raise PlannerContractError(missing, goal_id=getattr(goal, "id", None))
-        # Second layer: the capability exists, but does the planned task supply
-        # the inputs that executor actually requires? A task that cannot satisfy
-        # its executor is doomed; refuse it now (plan time) rather than let it
-        # run beside executable tasks and fail mid-run after real side effects.
+        # Judgement is the TS core's alone (dual-engine 37A): this
+        # adapter only marshals system facts -- capability ids,
+        # required-input key names, per-task input PRESENCE flags.
+        # Task names, goal ids and input values never cross IPC.
+        # Core unavailable fails closed: decompose raises, no
+        # passing verdict is fabricated locally.
+        from src.dual_engine import planner_contract as contract
+
+        task_facts = []
         for t in (tasks or []):
-            cap = getattr(t, "capability_id", None)
-            required = self._input_requirements.get(cap)
-            if not required:
-                continue
             inputs = getattr(t, "inputs", None) or {}
-            if not any(inputs.get(k) for k in required):
-                raise PlannerInputError(
-                    cap,
-                    getattr(t, "name", "<unnamed>"),
-                    required,
-                    goal_id=getattr(goal, "id", None),
-                )
-        return tasks
+            task_facts.append({
+                "capability_id": getattr(t, "capability_id", None),
+                "present_keys": sorted(
+                    str(k) for k, v in inputs.items() if v),
+            })
+        verdict = contract.default_client().call(
+            "validate",
+            contract.GLOBAL_SPACE,
+            {
+                "has_provider": self._provider is not None,
+                "available_capabilities": sorted(
+                    self.available_capabilities),
+                "tasks": task_facts,
+                "input_requirements": (
+                    None if self._input_requirements is None
+                    else {k: list(v) for k, v in
+                          self._input_requirements.items()}),
+            },
+        )
+        status = (verdict or {}).get("status")
+        if status == "pass":
+            return tasks
+        if status == "missing":
+            raise PlannerContractError(
+                verdict.get("missing") or [],
+                goal_id=getattr(goal, "id", None))
+        if status == "input":
+            index = verdict.get("task_index")
+            task = (tasks or [])[index] if isinstance(index, int)                 and 0 <= index < len(tasks or []) else None
+            raise PlannerInputError(
+                verdict.get("capability_id"),
+                getattr(task, "name", "<unnamed>"),
+                verdict.get("required") or (),
+                goal_id=getattr(goal, "id", None),
+            )
+        raise PlannerContractError(
+            [], goal_id=getattr(goal, "id", None))

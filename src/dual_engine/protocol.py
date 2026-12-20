@@ -270,6 +270,7 @@ METHOD_SCHEMAS: dict[str, dict[str, Any]] = {
     "cost.anomaly": _op_method(1),
     "sizing.estimate": _op_method(1),
     "l10k.benchmark": _op_method(1),
+    "planner.contract": _op_method(1),
     # Runtime contract only (agent.step unwired, fail-closed in
     # sidecar dispatchRuntime; Python mirror guard in
     # src/dual_engine/runtime.py validate_runtime_job).

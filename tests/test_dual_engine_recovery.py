@@ -4327,3 +4327,38 @@ def test_supervisor_health_handshake_cancel_event():
         assert sup.health()["status"] == "ok"
     finally:
         sup.stop()
+
+
+def test_supervisor_restart_health_segment_cancel_event():
+    """Regression (37B): restart() accepted cancel_event (34B) and
+    honoured it while queued, but its post-respawn health segment
+    called self.health() without forwarding it (36B threaded
+    health itself) -- a caller cancelled during respawn still
+    waited out the health hard deadline and could be reported a
+    successful restart. Cancel must reach the health segment and
+    surface as SidecarCancelled, never as restart ok."""
+    import threading
+
+    from src.dual_engine.client import SidecarCancelled
+
+    config = SidecarConfig(
+        startup_timeout_s=10.0, shutdown_grace_s=2.0,
+        request_timeout_s=30.0, backoff_base_s=0.05,
+        backoff_max_s=0.2, health_probe_interval_s=60.0,
+        health_probe_timeout_s=0.5, health_probe_max_failures=3)
+    sup = SidecarSupervisor(config)
+    sup.start()
+    cancel = threading.Event()
+    real_start = sup._start_locked
+
+    def start_then_cancel():
+        real_start()
+        cancel.set()
+
+    sup._start_locked = start_then_cancel  # type: ignore[method-assign]
+    try:
+        with pytest.raises(SidecarCancelled):
+            sup.restart(cancel_event=cancel)
+    finally:
+        sup._start_locked = real_start  # type: ignore[method-assign]
+        sup.stop()

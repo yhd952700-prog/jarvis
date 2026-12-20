@@ -1975,7 +1975,11 @@ begin
       只在 Inno 实际使用的卸载键下写（HKCU，或已存在的 HKLM 键），
       避免多造一个卸载器清理不掉的孤立键。 }
     RegWriteStringValue(HKCU, UninstallKeyPath, 'DataDir', ResolvedDataDir);
-    if RegQueryStringValue(HKLM, UninstallKeyPath, 'InstallLocation', HklmDir) then
+    { HKLM 卸载键 DataDir 只补指向本目录的登记（第三十七批 C，同
+      PS1 36C 同目录守卫）：此前 HKLM InstallLocation 只要存在就写，
+      装第二份会劫持第一份的登记数据目录。 }
+    if RegQueryStringValue(HKLM, UninstallKeyPath, 'InstallLocation', HklmDir)
+       and SameDir(HklmDir, ExpandConstant('{app}')) then
       RegWriteStringValue(HKLM, UninstallKeyPath, 'DataDir', ResolvedDataDir);
     { 跨面登记（第二十五批 C）：与 zip 面同写 HKCU InstallDir，
       NSIS/zip 面据此检测第二份；沙箱异 GUID 不写，不污染真实登记。 }
@@ -1987,6 +1991,14 @@ begin
         'Version', '{#AppVersion}');
       RegWriteStringValue(HKCU, 'Software\LIUHAO GLOBAL\Jarvis',
         'DataDir', ResolvedDataDir);
+      { NSI 面 HKLM 登记指向本目录时同步补 HKLM DataDir（第三十七批
+        C，同 PS1 36C）：否则跨用户 NSI 卸载读到陈旧数据目录。 }
+      HklmDir := '';
+      if RegQueryStringValue(HKLM, 'Software\LIUHAO GLOBAL\Jarvis',
+           'InstallDir', HklmDir)
+         and SameDir(HklmDir, ExpandConstant('{app}')) then
+        RegWriteStringValue(HKLM, 'Software\LIUHAO GLOBAL\Jarvis',
+          'DataDir', ResolvedDataDir);
     end;
     { 静默安装时用户看不到向导页；最终位置与选择原因必须落盘可查。 }
     if ProgramFallback or DataFallback then

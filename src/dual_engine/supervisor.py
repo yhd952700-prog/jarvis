@@ -1363,7 +1363,11 @@ class SidecarSupervisor:
             with self._lock:
                 restarted_child = self._child
             try:
-                result = self.health()
+                # Cancel threaded into the health segment (37B):
+                # a caller cancelled during respawn abandons as
+                # SidecarCancelled instead of waiting out the
+                # health hard deadline / being reported ok.
+                result = self.health(cancel_event=cancel_event)
             except SidecarError:
                 if self._emergency_stopped or (
                     self._global_estop_active()):

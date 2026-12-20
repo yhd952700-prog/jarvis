@@ -898,3 +898,22 @@ def test_ps1_writes_hklm_datadir_for_nsi_registration() -> None:
     assert 'Set-ItemProperty -Path "HKLM:\\Software\\LIUHAO GLOBAL\\Jarvis" -Name "DataDir" -Value $DataDir' in PS1
     hklm = PS1.split('Set-ItemProperty -Path "HKLM:', 1)[0].rsplit("try {", 1)[1]
     assert "InstallDir" in hklm and "$InstallDir" in hklm
+
+
+def test_iss_hklm_datadir_only_for_this_copy() -> None:
+    """Thirty-seventh C: ISS wrote HKLM uninstall-key DataDir
+    whenever an HKLM InstallLocation merely existed, without
+    checking it points at this {app} -- installing a second copy
+    hijacked the first copy's registered data dir (its upgrade /
+    uninstall then resolved to the wrong data). PS1 got the
+    same-dir guard in 36C; ISS must match. Mirror gap: when the
+    HKLM LIUHAO registration (NSI surface) points at this {app},
+    ISS must also refresh HKLM LIUHAO DataDir, else a later NSI
+    cross-user uninstall cleans stale traces."""
+    write = ISS.split("RegWriteStringValue(HKCU, UninstallKeyPath, 'DataDir'", 1)[1]
+    hklm_uninstall = write.split("IsProductAppId", 1)[0]
+    assert "SameDir(HklmDir" in hklm_uninstall
+    product = write.split("ProgramFallback", 1)[0]
+    marker = "RegWriteStringValue(HKLM, 'Software" + chr(92) + "LIUHAO"
+    assert marker in product
+    assert "SameDir(HklmDir" in product.split(marker, 1)[0]

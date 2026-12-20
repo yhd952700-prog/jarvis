@@ -31,6 +31,21 @@ from src.ai.planner_contract import (
 )
 from src.kernels.execution import Goal, GoalDecomposer
 
+@pytest.fixture(autouse=True)
+def _planner_contract_ts_core(monkeypatch):
+    """Planner contract judgement is the TS core (37A); explicit
+    one-shot test transport, never a Python fallback formula."""
+    import os
+    import shutil
+
+    import src.dual_engine.planner_contract as contract
+
+    if not shutil.which('node') and not os.environ.get('JARVIS_NODE_BIN'):
+        pytest.skip('node not on PATH')
+    client = contract.oneshot_client()
+    monkeypatch.setattr(contract, 'default_client', lambda: client)
+
+
 DOOMED_GOAL = 'create a file named beta.txt containing "second run"'
 LEGIT_COMPUTE_GOAL = "calculate the sum of 2 and 3 using python"
 

@@ -519,3 +519,22 @@ SOFTWARE.
   user content or a credential; core unavailable fails closed
   (call raises, no verdict fabricated).
 - LICENSE.txt unchanged verbatim copy.
+
+## Dual-engine thirty-seventh batch A: planner contract core (2026-12-20)
+- sidecar/src/planner-contract.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE). IPC planner.contract with Space
+  envelope guard (global_legacy bucket, payload
+  space_id/planner_contract_space_id cross-space claim refused);
+  JARVIS planner-contract rules preserved verbatim (2000-case
+  differential parity vs deleted Python, 0 mismatches).
+- src/ai/planner_contract.py: Python judgement deleted, now adapter
+  over src/dual_engine/planner_contract.py; decomposition, registry
+  introspection and error surface stay Python; only capability ids,
+  required-input key names and input presence flags cross IPC, never
+  a task name, a goal id, an input value, user content or a
+  credential; core unavailable fails closed (decompose raises, no
+  passing verdict fabricated).
+- LICENSE.txt unchanged verbatim copy.
