@@ -1649,7 +1649,7 @@ components:
     category: runtime-transitive
     used: "yes"
     risk: low
-    action: 分批切片唯一权威（2026-12-19 全球扩展第二十四批分片 A，单出口 src/common/chunking.py 委托 chunked，删 audit/local_embedding/sinks/aggregation 四处手写 range+切片分批）；锁 11.2.1（requirements/uv.lock 在册，此前传递依赖 used:no、旧 action 随包版本 11.1.0 误记已订正），pyproject 直接声明已补、锁再生留合并协调员。
+    action: 分批切片唯一权威（2026-12-19 全球扩展第二十四批分片 A，单出口 src/common/chunking.py 委托 chunked，删 audit/local_embedding/sinks/aggregation 四处手写 range+切片分批）；第二十七批分片 B 扩面滑动窗口唯一权威（单出口 src/common/windowing.py 委托 windowed，删 evaluation n-gram/skill_draft shingle/aggregation sliding 三处手写滑动窗口，非法 size/step fail-closed）；锁 11.2.1（requirements/uv.lock 在册，此前传递依赖 used:no、旧 action 随包版本 11.1.0 误记已订正），pyproject 直接声明已在位、无需锁再生。
 
   - name: narwhals
     import_name: narwhals

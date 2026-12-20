@@ -203,7 +203,10 @@ dependencies = [
     "regex>=2024.0.0",
     # more-itertools：分批切片唯一权威（2026-12-19 全球扩展第二十四批
     # 分片 A 真替换 audit/local_embedding/sinks/aggregation 四处手写
-    # range+切片分批，单出口 src/common/chunking.py fail-closed；MIT，
+    # range+切片分批，单出口 src/common/chunking.py fail-closed；
+    # 第二十七批分片 B 扩面滑动窗口唯一权威，单出口
+    # src/common/windowing.py 委托 windowed，删 evaluation n-gram/
+    # skill_draft shingle/aggregation sliding 三处手写滑动窗口；MIT，
     # 随包锁 requirements.txt more-itertools==11.2.1、uv.lock 在册，
     # 此前仅传递依赖、src 零 import）。锁文件再生归合并协调员（只差
     # 直接依赖边），本片只改声明、不碰锁文件。

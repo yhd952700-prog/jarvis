@@ -26,8 +26,10 @@ batch_size/window_size 时 range 步长为负静默零批（记录静默丢失�
   回落手写切片（回落即第二权威）。
 
 不入本出口的同形面（语义不同，维持登记）：voice/session PCM
-ndarray 分帧（迭代 ndarray 得标量、dtype 语义不同）、aggregation
-sliding 重叠窗口、merkle 成对哈希与 shell 分段/连接符成对步进。
+ndarray 分帧（迭代 ndarray 得标量、dtype 语义不同）、merkle
+成对哈希与 shell 分段/连接符成对步进。aggregation sliding
+重叠窗口已于第二十七批分片 B 收口至 src/common/windowing.py
+（more-itertools windowed 滑动窗口唯一权威）。
 """
 
 from __future__ import annotations
