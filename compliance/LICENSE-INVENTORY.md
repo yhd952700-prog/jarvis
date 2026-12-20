@@ -3,7 +3,7 @@
 > 由 `scripts/license_inventory.py` 生成，禁止手改。主锁源
 > `requirements.txt`，许可证登记 `oss-registry.yaml`，与 E26 SBOM
 > `docs/compliance/sbom-cyclonedx.json` 对齐；`--check` 查漂移。
-> 共 245 项，未登记 0 项（标 UNREGISTERED，不编造许可证）。
+> 共 247 项，未登记 0 项（标 UNREGISTERED，不编造许可证）。
 
 | 包 | 版本 | 许可证 | 风险 |
 |---|---|---|---|
@@ -48,6 +48,7 @@
 | culsans | 0.11.0 | ISC | low |
 | cyclopts | 5.4.2 | Apache-2.0 | low |
 | dateparser | 1.5.1 | BSD-3-Clause | low |
+| ddgs | 9.16.1 | MIT | low |
 | defusedxml | 0.7.1 | PSF-2.0 | low |
 | deprecated | 3.0.1 | MIT | low |
 | distro | 1.9.0 | Apache Software License | low |
@@ -148,6 +149,7 @@
 | pluggy | 1.7.0 | MIT License | low |
 | portalocker | 4.4.2 | BSD-3-Clause | low |
 | posthog | 7.91.0 | MIT | low |
+| primp | 2.0.2 | MIT | low |
 | prometheus-client | 0.26.0 | Apache-2.0 | low |
 | propcache | 0.5.4 | Apache Software License | low |
 | proto-plus | 1.29.0 | Apache-2.0 | low |

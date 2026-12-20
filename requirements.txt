@@ -210,6 +210,8 @@ dateparser==1.5.1
     # via
     #   -c requirements.txt
     #   htmldate
+ddgs==9.16.1
+    # via jarvis-ai-os (pyproject.toml)
 defusedxml==0.7.1
     # via
     #   -c requirements.txt
@@ -701,6 +703,8 @@ posthog==7.91.0
     #   -c requirements.txt
     #   graphiti-core
     #   mem0ai
+primp==2.0.2
+    # via ddgs
 prometheus-client==0.26.0
     # via
     #   -c requirements.txt

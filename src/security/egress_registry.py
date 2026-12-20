@@ -255,6 +255,39 @@ EGRESS_REGISTRY: Dict[str, EgressEntry] = {
         default_state="关闭",
         disclosed_in=_RESEARCH_DISCLOSURE,
     ),
+    # 通用网页搜索（2026-12-20 ddgs 真装入）：引擎钉死三家逐主机登记，
+    # 与 web_research._ddgs backend="duckduckgo,bing,brave" 一致。
+    "html.duckduckgo.com": EgressEntry(
+        feature="联网检索（通用网页搜索 DuckDuckGo，经 ddgs）",
+        trigger="用户在设置页开启「联网检索」后，助手调用检索工具",
+        fields="q=提炼后的关键词；User-Agent",
+        personal_data="否（关键词已清洗：去邮箱/电话/密钥/链接并截断）",
+        default_state="关闭",
+        disclosed_in=_RESEARCH_DISCLOSURE,
+    ),
+    "www.bing.com": EgressEntry(
+        feature="联网检索（通用网页搜索 Bing，经 ddgs）",
+        trigger="用户在设置页开启「联网检索」后，助手调用检索工具",
+        fields="q=提炼后的关键词；User-Agent",
+        personal_data="否（关键词已清洗：去邮箱/电话/密钥/链接并截断）",
+        default_state="关闭",
+        disclosed_in=_RESEARCH_DISCLOSURE,
+    ),
+    "search.brave.com": EgressEntry(
+        feature="联网检索（通用网页搜索 Brave，经 ddgs）",
+        trigger="用户在设置页开启「联网检索」后，助手调用检索工具",
+        fields="q=提炼后的关键词；User-Agent",
+        personal_data="否（关键词已清洗：去邮箱/电话/密钥/链接并截断）",
+        default_state="关闭",
+        disclosed_in=_RESEARCH_DISCLOSURE,
+    ),
+    # 证据链学术核验（integration 既有主机，2026-12-20 ddgs 合并回归补登记）
+    "api.crossref.org": EgressEntry(feature="证据链学术核验（Crossref）", trigger="用户开启联网检索后核验引用", fields="DOI/标题查询词", personal_data="否", default_state="关闭", disclosed_in=_RESEARCH_DISCLOSURE),
+    "api.openalex.org": EgressEntry(feature="证据链学术核验（OpenAlex）", trigger="用户开启联网检索后核验引用", fields="DOI/标题查询词", personal_data="否", default_state="关闭", disclosed_in=_RESEARCH_DISCLOSURE),
+    "doi.org": EgressEntry(feature="证据链 DOI 链接（仅展示）", trigger="引用结果链接展示，本进程不请求", fields="无", personal_data="否", default_state="仅链接", disclosed_in=_RESEARCH_DISCLOSURE, egress=False),
+    "json-schema.org": EgressEntry(feature="JSON Schema 标识 URI（非请求）", trigger="技能清单 $schema 标识字符串", fields="无", personal_data="否", default_state="仅标识", disclosed_in=_RESEARCH_DISCLOSURE, egress=False),
+    "liuhaoglobal.com": EgressEntry(feature="RSS User-Agent 联系标识（非请求）", trigger="RSS 抓取请求头标识字符串", fields="User-Agent 中的标识 URL", personal_data="否", default_state="仅标识", disclosed_in=_RESEARCH_DISCLOSURE, egress=False),
+    "nodejs.org": EgressEntry(feature="Node 运行时下载（双引擎）", trigger="用户显式安装/更新 Node 运行时", fields="版本号路径", personal_data="否", default_state="关闭", disclosed_in=_RESEARCH_DISCLOSURE),
     # ── 运维可选功能（默认全部关闭） ─────────────────────────────────────
     "api.osv.dev": EgressEntry(
         feature="依赖漏洞情报（OSV）",
@@ -615,9 +648,15 @@ EGRESS_GROUPS: Tuple[Tuple[str, Tuple[str, ...]], ...] = (
     (
         "联网检索（默认关闭，开启后才发关键词）",
         (
+            "html.duckduckgo.com",
+            "www.bing.com",
+            "search.brave.com",
             "hn.algolia.com",
             "api.github.com",
             "export.arxiv.org",
+            "api.crossref.org",
+            "api.openalex.org",
+            "nodejs.org",
         ),
     ),
     (

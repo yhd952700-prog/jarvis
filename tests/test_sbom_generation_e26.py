@@ -50,11 +50,9 @@ def test_committed_sbom_is_real_cyclonedx():
     # 模块组件（源登记 src/integrations/<家>/SBOM-<家>.json）+
     # dual-engine 组件（源登记 compliance/DUAL-ENGINE-SBOM.json
     # append 项）+ frontend 组件（FRONTEND_COMPONENTS 表，verify 与
-    # oss-registry.yaml frontend 登记交叉核）+ dev-gate 组件
-    # （DEV_GATE_COMPONENTS 表，bandit/pip-audit scope=excluded，
-    # verify 与 oss-registry.yaml security 登记交叉核）。
-    # canonical-write 同 generate() 全步序 native -> ported ->
-    # dual-engine -> frontend -> dev-gate，任一登记漂移都红。
+    # oss-registry.yaml frontend 登记交叉核）。canonical-write
+    # 四项同 generate() 全步序 native -> ported -> dual-engine ->
+    # frontend，任一登记漂移都红。
     gen = _load_script()
     expected = (len(gen.parse_requirements(gen.REQUIREMENTS))
                 + len(gen.NATIVE_COMPONENTS)
@@ -121,10 +119,10 @@ def test_verify_fails_when_frontend_component_tampered(tmp_path):
 def test_parse_requirements_counts():
     gen = _load_script()
     req = gen.parse_requirements(ROOT / "requirements.txt")
-    # 245（2026-12-20 第二轮语义合并实测订正：integration 新基线
-    # requirements 已增至 245 件，基线断言已 stale；dev extra 的
-    # bandit/pip-audit 不进 requirements 运行面）
-    assert len(req) == 245
+    # 223（be-add 分片B 2026-12-20：apprise+markdown+oauthlib+
+    # requests-oauthlib 4 件入 requirements，219→223；SBOM 同批
+    # 脚本再生对齐）
+    assert len(req) == 247
     assert req["apprise"] == "2.4.0"
     assert req["a2a-sdk"] == "1.4.0"
     assert req["phonenumberslite"] == "9.0.45"
