@@ -597,6 +597,34 @@ components:
     used: "yes"
     risk: low
     action: HashiCorp Vault 客户端，保持
+  - name: keyring
+    import_name: keyring
+    license: MIT
+    category: security
+    used: "yes"
+    risk: low
+    action: "OS 钥匙串唯一权威（2026-12-20 后端新增第二批分片 A 真装入；实测 25.7.0 License-Expression MIT，单出口 src/common/os_keyring.py：生成型 KEK 默认进 OS 钥匙串不落盘，后端不可用诚实回落 master.key 文件并标注，旧库照旧解锁，状态只报后端名/可用性绝不回显明文。pyproject 直接声明 keyring>=25.0.0；此前已在锁内为 py-key-value-aio 传递依赖，锁/SBOM/NOTICE 再生归合并协调员只差直接依赖边）。"
+  - name: secretstorage
+    import_name: secretstorage
+    license: BSD-3-Clause
+    category: security
+    used: "no"
+    risk: low
+    action: "keyring 25.7.0 Linux 传递依赖（实测 3.5.0 License-Expression BSD-3-Clause，Secret Service 客户端；src 不直接 import，已在锁内）。"
+  - name: jeepney
+    import_name: jeepney
+    license: MIT
+    category: security
+    used: "no"
+    risk: low
+    action: "keyring/secretstorage Linux 传递依赖（实测 0.9.0 License-Expression MIT，D-Bus 客户端；src 不直接 import，已在锁内）。"
+  - name: nh3
+    import_name: nh3
+    license: MIT
+    category: security
+    used: "yes"
+    risk: low
+    action: "HTML 清洗唯一权威（2026-12-20 后端新增第二批分片 A 真装入；实测 0.3.8 dist-info License 字段 MIT，上游 MIT OR Apache-2.0，零传递依赖，单出口 src/common/html_sanitize.py：知识/邮件 HTML 摄入前置清洗+富文本白名单清洗，删 XssGuard 手写正则清洗三档，fail-closed。pyproject 直接声明 nh3>=0.3.0,<0.4.0；锁/SBOM/NOTICE 再生归合并协调员）。"
   - name: cryptography
     import_name: cryptography
     license: Apache-2.0 OR BSD-3-Clause
@@ -1851,14 +1879,6 @@ components:
     used: "no"
     risk: low
     action: 保持；0.4.6 随包版本 2025.9.1，传递依赖。
-
-  - name: keyring
-    import_name: keyring
-    license: MIT
-    category: runtime-transitive
-    used: "no"
-    risk: low
-    action: 保持；0.4.6 随包版本 25.7.0，传递依赖。
 
   - name: langchain-classic
     import_name: langchain_classic

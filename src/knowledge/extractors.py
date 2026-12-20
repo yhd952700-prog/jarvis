@@ -1456,11 +1456,19 @@ def _mail_document(
 
 
 def _html_to_text(raw: str) -> str:
-    # 邮件 HTML 正文收敛到 html_text 单出口（旧手写回调解析器已删，
-    # 此前引用已删类名会让 HTML 邮件入库直接 NameError）。
+    # 邮件 HTML 正文先经 nh3 单出口清洗（html_sanitize，be-add2
+    # 分片 A：script/style/iframe 子树、事件属性、javascript: URI
+    # 先剥），再收敛到 html_text 单出口提取文本。清洗/提取失败
+    # 返回空（邮件面既有契约：无正文走 EmptyDocument），不回落
+    # 未清洗原文。
+    from src.common.html_sanitize import (
+        HtmlSanitizeError,
+        clean_html_document,
+    )
+
     try:
-        return extract_html_text(raw).text
-    except HtmlTextError:
+        return extract_html_text(clean_html_document(raw)).text
+    except (HtmlTextError, HtmlSanitizeError):
         return ""
 
 
