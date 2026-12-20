@@ -20,6 +20,8 @@ from dataclasses import dataclass, field
 from enum import Enum, auto
 from typing import Any, Callable, Dict, List, Optional, Set
 
+from src.common.circuit_breaking import BreakerCore
+
 from .model_registry_extended import (
     Capability,
     ModelTier,
@@ -127,64 +129,86 @@ class CircuitBreakerState(Enum):
     HALF_OPEN = auto()
 
 
-@dataclass
 class CircuitBreaker:
-    """Circuit breaker for a model endpoint.
+    """模型端点熔断壳（trigger 分片A）：判定唯一权威 pybreaker。
 
-    Attributes:
-        model_id: Model identifier
-        state: Current circuit breaker state
-        failure_count: Consecutive failure count
-        failure_threshold: Threshold to open circuit
-        success_threshold: Successes needed to close circuit (half-open)
-        reset_timeout: Time in seconds before trying again
-        last_failure_time: Timestamp of last failure
-        last_success_time: Timestamp of last success
+    经 src.common.circuit_breaking BreakerCore 单出口；保留
+    record_success/record_failure/can_send_request/state 契约。
+    语义迁移：closed 成功清零连续失败（旧递减 1）。
     """
 
-    model_id: str
-    state: CircuitBreakerState = CircuitBreakerState.CLOSED
-    failure_count: int = 0
-    failure_threshold: int = 5
-    success_count: int = 0
-    success_threshold: int = 3
-    reset_timeout: float = 30.0
-    last_failure_time: float = 0.0
-    last_success_time: float = 0.0
+    def __init__(
+        self,
+        model_id: str,
+        state: CircuitBreakerState = CircuitBreakerState.CLOSED,
+        failure_count: int = 0,
+        failure_threshold: int = 5,
+        success_count: int = 0,
+        success_threshold: int = 3,
+        reset_timeout: float = 30.0,
+        last_failure_time: float = 0.0,
+        last_success_time: float = 0.0,
+    ):
+        self.model_id = model_id
+        self.failure_threshold = failure_threshold
+        self.success_threshold = success_threshold
+        self.reset_timeout = reset_timeout
+        self.last_failure_time = last_failure_time
+        self.last_success_time = last_success_time
+        self._core = BreakerCore(
+            fail_max=failure_threshold,
+            reset_timeout=reset_timeout,
+            success_threshold=success_threshold,
+            name=f"model:{model_id}",
+        )
+        if state == CircuitBreakerState.OPEN or failure_count >= failure_threshold:
+            for _ in range(failure_threshold):
+                self._core.record_failure()
+
+    @property
+    def state(self) -> CircuitBreakerState:
+        return {
+            "closed": CircuitBreakerState.CLOSED,
+            "open": CircuitBreakerState.OPEN,
+            "half_open": CircuitBreakerState.HALF_OPEN,
+        }[self._core.state]
+
+    @state.setter
+    def state(self, value: CircuitBreakerState) -> None:
+        if value == CircuitBreakerState.CLOSED:
+            self._core.reset()
+        elif value == CircuitBreakerState.OPEN:
+            for _ in range(self.failure_threshold):
+                self._core.record_failure()
+
+    @property
+    def failure_count(self) -> int:
+        return self._core.fail_counter
+
+    @failure_count.setter
+    def failure_count(self, value: int) -> None:
+        # 兼容旧赋值面：只接受清零（判定归 pybreaker，不手写计数）。
+        if value == 0:
+            self._core.reset()
+
+    @property
+    def success_count(self) -> int:
+        return self._core.success_counter
+
+    @success_count.setter
+    def success_count(self, value: int) -> None:
+        pass  # 判定归 pybreaker，旧赋值面保留为无操作
 
     def record_failure(self) -> None:
-        """Record a failure event."""
-        self.failure_count += 1
         self.last_failure_time = time.time()
-        if self.state == CircuitBreakerState.HALF_OPEN:
-            self.state = CircuitBreakerState.OPEN
-        elif self.failure_count >= self.failure_threshold:
-            self.state = CircuitBreakerState.OPEN
+        self._core.record_failure()
 
     def record_success(self) -> None:
-        """Record a success event."""
         self.last_success_time = time.time()
-        if self.state == CircuitBreakerState.HALF_OPEN:
-            self.success_count += 1
-            if self.success_count >= self.success_threshold:
-                self.state = CircuitBreakerState.CLOSED
-                self.failure_count = 0
-                self.success_count = 0
-        elif self.state == CircuitBreakerState.CLOSED:
-            self.failure_count = max(0, self.failure_count - 1)
+        self._core.record_success()
 
     def can_send_request(self) -> bool:
-        """Check if a request can be sent to this model."""
-        if self.state == CircuitBreakerState.CLOSED:
-            return True
-        if self.state == CircuitBreakerState.OPEN:
-            if time.time() - self.last_failure_time >= self.reset_timeout:
-                self.state = CircuitBreakerState.HALF_OPEN
-                self.success_count = 0
-                return True
-            return False
-        # HALF_OPEN - allow limited requests
-        return self.success_count < self.success_threshold
+        return self._core.can_execute()
 
 
 class SmartRouter:
