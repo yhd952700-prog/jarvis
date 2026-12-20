@@ -68,6 +68,9 @@ def test_index_draft_ui_wired_single_seam():
         encoding="utf-8")
     assert "disabled={it.blocked || it.busy}" in _skills
     assert "draftSectionHTML" not in INDEX
+    # 草稿加载/处置重渲钩子必须有定义（fe17 visual 实拍 pageerror 回归）
+    assert "function _draftRender()" in INDEX
+    assert INDEX.count("_draftRender()") >= 6
     assert "liveDrafts.approved" in INDEX and "自写技能" in INDEX
 
 
