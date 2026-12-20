@@ -81,10 +81,6 @@ def test_health_endpoints_report_app_version():
     assert '"version": APP_VERSION' in gateway
     assert '"version": "2.0.0"' not in gateway
 
-    api = _read(REPO / "src" / "api" / "health_api.py")
-    assert "from ..version import APP_VERSION" in api
-    assert '"version": APP_VERSION' in api
-    assert '"version": "2.0.0"' not in api
 
 
 def test_launcher_log_records_version():

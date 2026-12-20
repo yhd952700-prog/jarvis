@@ -2,7 +2,7 @@
 
 ① data_retention 注释不再引用不存在的 BackupConfig；
 ② RetentionPolicy 默认与自动备份实现口径统一（7 天/7 份双上限）；
-③ admin_api 脚手架删除未接线的 memory_retention_days=90。
+③ admin 脚手架已删（backend-five11），未接线的 memory_retention_days=90 不复活。
 保留草案仍为内部草案，本测试不构成已发布政策。
 """
 from __future__ import annotations
@@ -29,10 +29,10 @@ def test_retention_policy_defaults_match_auto_backup():
     assert policy.max_age_days == AUTO_BACKUP_RETENTION_DAYS == 7
 
 
-def test_admin_scaffold_has_no_unwired_memory_retention():
-    from src.api.admin_api import _system_config
+def test_admin_scaffold_deleted_no_unwired_memory_retention():
+    import importlib.util
 
-    assert "memory_retention_days" not in _system_config
+    assert importlib.util.find_spec("src.api.admin_api") is None
 
 
 def test_real_retention_settings_are_the_source():

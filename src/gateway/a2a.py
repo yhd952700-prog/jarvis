@@ -9,7 +9,7 @@
 1.  记忆导入（JSON/Markdown）→ 主线记忆（``src/gateway/account_memory.py``）
 2.  Muse Wonder 预设（在 ``src/gateway/models.py`` 里加预设，本模块只给价目说明）
 3.  备份可见性＋一键恢复＋恢复演练＋异地入口（接线 ``BackupManager``）
-4.  语义搜索空壳决定（删 ``src/api/knowledge_api.py`` 的空壳端点，见 docs）
+4.  语义搜索空壳决定（旧知识脚手架空壳端点已删、脚手架本身 backend-five11 删除，见 docs）
 5.  总览/小队状态推送 WebSocket 事件合同
 6.  设置：语言＋时区（默认中文 / America/Tijuana）
 7.  文件两人同改排队（文件级写锁）
@@ -1720,14 +1720,13 @@ MAINLINE = {
     "knowledge": {
         "mainline": "src/api/routes/knowledge.py（网关挂载的 /v1/knowledge，真实 RAG 管线）",
         "deprecated": [
-            "src/api/knowledge_api.py：未挂进网关的旧壳，语义搜索端点已删，只留文档说明；"
-            "不要再往里面加功能。",
+            "旧 src/api 知识脚手架已删（backend-five11）；知识面唯一权威是主线。",
         ],
     },
     "memory": {
         "mainline": "src/gateway/account_memory.py（按账号隔离的 sqlite 记忆，主线）",
         "deprecated": [
-            "src/api/memory_api.py：LEGACY 内存脚手架，未挂进网关，只留给旧测试；不要再往里面加功能。",
+            "旧 src/api 记忆脚手架已删（backend-five11）；记忆面唯一权威是主线。",
             "src/knowledge/memory.py：知识库内部的记忆组件（旧 memory_system 已退役删除），"
             "只作为 RAG 内部使用，不再作为面向用户的第二套记忆入口；新记忆一律走主线。",
         ],

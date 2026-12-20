@@ -3,7 +3,7 @@
 - 唯一权威登记：TASK_LEDGER_AUTHORITY 恰好一账 authority，五账齐全；
 - 禁新 task 表：src 内 task 类建表/ORM 表名与登记 allowlist 对账，
   新增 task 表必须先改登记并说明为何不进台账；
-- legacy scaffold 写面只读 409（legacy_task_read_only），读面保留；
+- legacy scaffold 已删（backend-five11），/v1/tasks 为唯一任务面；
 - 跨 Space 负测：台账按 space_id 过滤互不可见，无主行不进任何 Space；
 - spaces 网关面无 legacy 写代码路径（converge 死分支已删）。
 """
@@ -12,9 +12,6 @@ from __future__ import annotations
 
 import re
 from pathlib import Path
-
-from fastapi import FastAPI
-from fastapi.testclient import TestClient
 
 from src.gateway.task_ledger import TASK_LEDGER_AUTHORITY, TaskLedger
 
@@ -67,25 +64,13 @@ def test_no_unregistered_task_tables():
         f"消失={sorted(_KNOWN_TASK_TABLES - found)}")
 
 
-def test_legacy_scaffold_writes_are_409_read_only():
-    from src.api import tasks_api
+def test_legacy_scaffold_deleted():
+    # backend-five11: unmounted in-memory scaffold deleted outright;
+    # /v1/tasks (gateway tasks_api + task_ledger) is the sole surface.
+    import importlib.util
 
-    app = FastAPI()
-    app.include_router(tasks_api.router)
-    with TestClient(app) as client:
-        for method, url, body in [
-            ("POST", "/tasks", {"title": "x"}),
-            ("PUT", "/tasks/any", {"status": "running"}),
-            ("DELETE", "/tasks/any", None),
-            ("POST", "/tasks/any/execute", {}),
-            ("POST", "/tasks/any/cancel", None),
-        ]:
-            resp = client.request(method, url, json=body)
-            assert resp.status_code == 409, (method, url, resp.text)
-            assert resp.json()["detail"]["code"] == "legacy_task_read_only"
-        # 读面保留 scaffold 形状，未知 id 404
-        assert client.get("/tasks").status_code == 200
-        assert client.get("/tasks/no-such").status_code == 404
+    assert importlib.util.find_spec("src.api.tasks_api") is None
+    assert "legacy_api_tasks" not in TASK_LEDGER_AUTHORITY
 
 
 def test_spaces_gateway_has_no_legacy_write_branch():

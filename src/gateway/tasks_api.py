@@ -1,9 +1,8 @@
 """任务台账 HTTP 接口（``/v1/tasks*``）。
 
-为什么放在 ``src/gateway/`` 而不是直接用 ``src/api/tasks_api.py``
+为什么放在 ``src/gateway/``（旧 ``src/api`` 任务 scaffold 已删）
 ==============================================================
-``src/api/tasks_api.py`` 是 LEGACY 内存 scaffold（未被网关挂载，且
-``tests/test_api_extended.py`` 仍在导入它）。本模块是**真正挂在网关上的**
+旧 ``src/api`` 任务内存 scaffold 已删（backend-five11）。本模块是**真正挂在网关上的**
 任务台账接口：由 ``ai_management.router.include_router`` 编进既有的 ``/v1``
 路由，因此：
 
