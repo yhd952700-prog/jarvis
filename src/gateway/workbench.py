@@ -1007,7 +1007,10 @@ def _staged_422(message: str) -> HTTPException:
 def _normalize_staged_skills(skills: Any) -> List[Dict[str, Any]]:
     """Patch/create 时语义校验暂存技能（结构校验在 creation_draft）：
     SKILL.md 格式经 Hermes 唯一解析器，slug 以 frontmatter 为准。"""
-    from src.integrations.hermes.skill_draft import parse_skill_markdown
+    from src.integrations.hermes.skill_draft import (
+        SkillDraftCoreError,
+        parse_skill_markdown,
+    )
     from src.integrations.openmausbot.creation_draft import (
         _SKILL_KEYS, _reject_secrets)
 
@@ -1029,6 +1032,12 @@ def _normalize_staged_skills(skills: Any) -> List[Dict[str, Any]]:
         try:
             slug, description, _body = parse_skill_markdown(
                 str(entry.get("content") or ""))
+        except SkillDraftCoreError as exc:
+            # 校验核心不可用 fail-closed：诚实 503，不伪装格式错误、
+            # 不放行未校验技能（双引擎第九批 A）。
+            raise HTTPException(
+                status_code=503,
+                detail={"code": exc.code, "message": str(exc)}) from exc
         except ValueError as exc:
             raise _staged_422(f"staged skill format invalid: {exc}") from exc
         item = dict(entry)

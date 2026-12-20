@@ -11,7 +11,7 @@
 ## Hermes Agent (NousResearch/hermes-agent)
 移植包：`src/integrations/hermes/`
 
-#### `src/integrations/hermes/THIRD_PARTY_NOTICES.md` (md5 `956f90ba064929764b682adada0422f1`, 10403 bytes, verbatim)
+#### `src/integrations/hermes/THIRD_PARTY_NOTICES.md` (md5 `8d0c9cf947fc867a0beafde1147eb7aa`, 11226 bytes, verbatim)
 
 ````markdown
 # Third-party notices — Hermes Agent ports (F line)
@@ -205,9 +205,24 @@ reuse Nous Research's registered client credentials.
   under all four permission_center approval tiers; credentials only
   via vault short-lived injection, never persisted or logged.
   Registered in SBOM-hermes.json (9 terminal components).
+
+## Dual-engine ninth batch A: skill draft core (2026-12-19)
+- sidecar/src/skill-draft.ts: port of tools/skill_manager_tool.py
+  @ f475d8c5e7f7a21dfeaa53317d5c4215e6bcc785 (MIT; repository
+  root LICENSE is MIT and covers tools/, no enterprise/ee paths,
+  no upstream root NOTICE at the pinned commit). IPC skill.draft
+  with Space envelope guard (unbound principal-scoped callers
+  travel under global_legacy, payload cross-space claim
+  refused); YAML syntax parsing stays Python PyYAML shape
+  extraction, validation/risk-scan/state judgement in TS.
+- skill_draft.py: Python judgement deleted, now adapter over
+  src/dual_engine/skill_draft.py; core unavailable fails closed
+  503, never a fabricated clean scan/valid document/approval;
+  draft-chain fail-open validation deleted.
+- LICENSE.txt unchanged verbatim copy.
 ````
 
-#### `src/integrations/hermes/SBOM-hermes.json` (md5 `20a51661d727b771ea9b425353501dc3`, 25276 bytes, verbatim)
+#### `src/integrations/hermes/SBOM-hermes.json` (md5 `cf82bb1ddba6743ed146d46730fef948`, 25474 bytes, verbatim)
 
 ````json
 {
@@ -253,17 +268,18 @@ reuse Nous Research's registered client credentials.
       "feature_flag": "JARVIS_HERMES_SKILL_DRAFT_ENABLED (default on; explicit 0/false/no/off rolls back; gates create_skill_draft + install-preview advisory scan). Draft-chain validation runs by default under JARVIS_SKILL_DRAFT_CHAIN_ENABLED (default on)",
       "dependencies_introduced": [],
       "vendored_or_third_party": [],
-      "modifications": "Draft-only validation and risk scan; no skills-directory writes; no self-enablement; immutable IDs. Risk scan wired (feature/f-wire) into skill install preview as advisory findings, Hermes flag default off. Parse/scan validation also wired into the F-line draft chain (src/gateway/skill_draft_chain.py), default ON via JARVIS_SKILL_DRAFT_CHAIN_ENABLED, called directly without the Hermes flag; chain rollback = JARVIS_SKILL_DRAFT_CHAIN_ENABLED=0. Also POST /learn/drafts parse (src/gateway/skills.py); see wiring_status.",
+      "modifications": "Dual-engine ninth batch: Python judgement deleted; adapter over sidecar/src/skill-draft.ts (IPC skill.draft, Hermes MIT @f475d8c5 tools/skill_manager_tool.py, directory licence root LICENSE MIT covers tools/) via src/dual_engine/skill_draft.py. YAML syntax parsing stays Python PyYAML shape extraction; validation/risk-scan/approve-reject judgement in TS; core unavailable fails closed 503, never a fabricated clean scan/valid document/approval; draft-chain fail-open validation deleted (core fault rejects). Draft-only, no skills-directory writes, no self-enablement, immutable IDs.",
       "wired_into": [
+        "src/dual_engine/skill_draft.py",
         "src/gateway/skill_packages.py",
         "src/gateway/skill_draft_chain.py",
         "src/gateway/skills.py",
         "src/gateway/workbench.py"
       ],
-      "wiring_status": "wired default-on: (1) skill install preview risk scan in skill_packages.py (advisory, fail-open); (2) skill-draft chain validation parse+scan in skill_draft_chain.py (JARVIS_SKILL_DRAFT_CHAIN_ENABLED default on, module fault fail-open); (3) POST /learn/drafts frontmatter parse in skills.py. Drafts stay pending_approval; risk findings block approval.",
+      "wiring_status": "wired default-on: (1) skill install preview risk scan in skill_packages.py via TS skill-draft core (advisory, findings field honestly absent when core down); (2) skill-draft chain validation parse+scan in skill_draft_chain.py via TS core (JARVIS_SKILL_DRAFT_CHAIN_ENABLED default on, core fault fail-closed rejects); (3) POST /learn/drafts frontmatter parse in skills.py via TS core. Drafts stay pending_approval; risk findings block approval.",
       "license_file": "src/integrations/hermes/LICENSE.txt (verbatim upstream LICENSE, md5 c7de7da4ec9c9467918a90ba7d616e98)",
       "notice_file": null,
-      "port_type": "behaviour port (re-implemented for Jarvis; no upstream code copied verbatim)"
+      "port_type": "dual-engine TS core port (upstream semantics in sidecar; Python adapter only)"
     },
     {
       "jarvis_path": "src/integrations/hermes/text_sanitize.py",

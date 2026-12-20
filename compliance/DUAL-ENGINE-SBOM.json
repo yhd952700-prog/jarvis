@@ -1,7 +1,7 @@
 {
   "components": [
     {
-      "compatibility": "钉版 24.24.0 满足 Rakazo ^24.24、OpenClaw >=24.16<25、Paperclip >=24.11。本机开发机实测 v24.22.1，未实装钉版，差距登记于 packaging/dual-engine-manifest.json node.local_gap；payload 构建校验暂存运行时 --version 恰为钉版，缺失/不符中止出包。",
+      "compatibility": "钉版 24.24.0 满足 Rakazo ^24.24、OpenClaw >=24.16<25、Paperclip >=24.11。本机系统 Node 实测 v24.22.1，钉版 24.24.0 已另行实装于开发机 tools 目录供测试真跑，系统版差距登记于 packaging/dual-engine-manifest.json node.local_gap；payload 构建以 official_sha256 哈希门校验暂存 node.exe 为官方本体（非 exe 拒绝、LICENSE 官方形态门），组装后 smoke/verify/make_release/windows CI 以 dual_engine_payload 单一校验复核，缺失/不符中止出包。Windows 真机/CI 实跑未验。",
       "license": "MIT",
       "license_note": "Node.js 本体 MIT；其捆绑依赖（OpenSSL/V8/ICU 等）各有许可，入包时须随 Node 官方 LICENSE 全文一并分发并逐件登记，不得只写 MIT 一行了事。",
       "name": "node",
@@ -241,6 +241,21 @@
       "sbom_component_name": "rakazo/dual-engine-message-pages",
       "type": "upstream_core_port",
       "version": "1cf4ae3349e602973d8212eb30edb941a26698b3"
+    },
+    {
+      "delete_old": "src/integrations/hermes/skill_draft.py Python judgement deleted (frontmatter validation rules, seven risk-scan patterns, approve/reject state rules); module is now adapter over src/dual_engine/skill_draft.py, YAML syntax parsing stays Python PyYAML shape extraction, draft IDs/content hash minted in Python, sidecar unavailable fails closed SkillDraftCoreError 503, never a fabricated clean scan/valid document/approval; draft-chain fail-open validation deleted",
+      "license": "MIT",
+      "license_file": "src/integrations/hermes/LICENSE.txt",
+      "name": "hermes-skill-draft",
+      "notice_note": "Directory-level licence: repository root LICENSE is MIT and covers tools/; no enterprise/ee/AGPL/BSL/SSPL paths in tools/skill_manager_tool.py; no upstream root NOTICE at the pinned commit. Skill enablement/approval orchestration not ported (Jarvis approval flow stays single truth); Python YAML shape extraction retained.",
+      "paths": [
+        "tools/skill_manager_tool.py"
+      ],
+      "ported_into": "sidecar/src/skill-draft.ts (IPC skill.draft; Python adapter src/dual_engine/skill_draft.py + src/integrations/hermes/skill_draft.py shapes)",
+      "sbom_action": "append",
+      "sbom_component_name": "hermes/dual-engine-skill-draft",
+      "type": "upstream_core_port",
+      "version": "f475d8c5e7f7a21dfeaa53317d5c4215e6bcc785"
     }
   ],
   "date": "2026-12-19",

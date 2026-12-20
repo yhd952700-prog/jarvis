@@ -250,6 +250,26 @@ def default_supervisor() -> Any:
         return _default_supervisor
 
 
+def _global_estop_active() -> bool:
+    """The process-wide emergency stop (automation singleton)."""
+    from src.automation.estop import get_emergency_stop
+
+    return bool(get_emergency_stop().active)
+
+
+def _raise_if_global_estop() -> None:
+    # While the global emergency stop is active the sidecar must
+    # not come up at all — not via lazy first start, not via the
+    # manual restart button clearing the latch. Clearing the
+    # emergency stop first, then explicit restart, is the one
+    # recovery order; anything else resumes budget/lease/routine
+    # decisions under an active emergency stop.
+    if _global_estop_active():
+        raise SidecarUnavailableError(
+            "sidecar_emergency_stopped: global emergency stop "
+            "active; 先解除急停，再重启双引擎")
+
+
 def ensure_default_supervisor() -> Any:
     """Running default supervisor via the supervisor's one recovery
    判定 (ensure_running): lazy first start only, waits out crash
@@ -257,6 +277,7 @@ def ensure_default_supervisor() -> Any:
     restart-budget exhaustion callers fail closed with the honest
     reason instead of silently respawning; restart_default_sidecar()
     is the explicit manual recovery."""
+    _raise_if_global_estop()
     supervisor = default_supervisor()
     try:
         # ever_started is the supervisor's own truth (no second flag
@@ -267,6 +288,11 @@ def ensure_default_supervisor() -> Any:
     except Exception as exc:
         raise SidecarUnavailableError(
             str(getattr(exc, "message", exc))) from exc
+    # Emergency stop triggered while the first start was in flight:
+    # the latch (emergency_stop_default_sidecar) kills the child,
+    # and this re-check refuses instead of handing callers a
+    # supervisor that came up under the emergency stop.
+    _raise_if_global_estop()
     return supervisor
 
 
@@ -324,8 +350,8 @@ def sidecar_health_check() -> dict[str, Any]:
     probe_failures = int(status.get("health_probe_failures") or 0)
     if status["emergency_stopped"]:
         message = ("双引擎已被急停锁定，预算/租约/例行判定已暂停"
-                   "（解除急停不会自动重启）；到设置 → 系统健康点"
-                   "「重启双引擎」恢复。")
+                   "（解除急停不会自动重启）；先解除急停，再到设置 "
+                   "→ 系统健康点「重启双引擎」恢复。")
     elif state == "running" and probe_failures:
         # Alive but not answering health probes: degraded, never
         # healthy; the watchdog kills/restarts it if it stays wedged.
@@ -357,10 +383,16 @@ def emergency_stop_default_sidecar() -> dict[str, Any]:
 
     Only a sidecar that has actually started is latched: emergency
     stop before first use must not poison lazy first start after the
-    stop is cleared. A latched sidecar never silently respawns;
-    restart_default_sidecar() recovers explicitly."""
+    stop is cleared. A first start still in flight (STARTING,
+    ever_started not yet True) IS latched: it must not finish
+    coming up and serve decisions under the emergency stop. A
+    latched sidecar never silently respawns; restart_default_
+    sidecar() recovers explicitly after the stop is cleared."""
     supervisor = _default_supervisor
-    if supervisor is None or not supervisor.ever_started:
+    if supervisor is None or (
+        not supervisor.ever_started
+        and supervisor.state.value in ("stopped", "failed")
+    ):
         # Honest state: not_started before any attempt, failed after
         # a failed first start (manual restart already required).
         state = (supervisor.status()["state"]
@@ -374,7 +406,10 @@ def restart_default_sidecar() -> dict[str, Any]:
     """Explicit manual recovery of the default sidecar (settings UI).
 
     Clears the emergency latch / restart budget and respawns; raises
-    SidecarUnavailableError with the honest reason on failure."""
+    SidecarUnavailableError with the honest reason on failure.
+    Refused while the global emergency stop is still active:
+    clearing the stop first is the one recovery order."""
+    _raise_if_global_estop()
     supervisor = default_supervisor()
     try:
         supervisor.restart()
@@ -716,7 +751,12 @@ class ComputerSidecarClient:
         *,
         node_binary: str | None = None,
         timeout_seconds: float = 10.0,
+        obey_global_estop: bool = False,
     ) -> None:
+        # Only the process-wide default facade obeys the global
+        # emergency stop (same gate as ensure_default_supervisor);
+        # an explicitly constructed supervisor is its owner's.
+        self._obey_global_estop = obey_global_estop
         if supervisor is None:
             from .supervisor import SidecarConfig, SidecarSupervisor
 
@@ -747,6 +787,11 @@ class ComputerSidecarClient:
         # latch / FAILED / stopped-after-start (never a silent
         # respawn or budget reset after close()/stop();
         # restart() is the explicit manual recovery).
+        if self._obey_global_estop and _global_estop_active():
+            raise SidecarUnavailable(
+                "sidecar_emergency_stopped",
+                "sidecar_emergency_stopped: global emergency stop "
+                "active; 先解除急停，再重启双引擎")
         try:
             self._supervisor.ensure_running(
                 allow_start=not self._supervisor.ever_started)
@@ -833,6 +878,11 @@ class ComputerSidecarClient:
         self._supervisor.emergency_stop()
 
     def restart(self) -> dict[str, Any]:
+        if self._obey_global_estop and _global_estop_active():
+            raise SidecarUnavailable(
+                "sidecar_emergency_stopped",
+                "sidecar_emergency_stopped: global emergency stop "
+                "active; 先解除急停，再重启双引擎")
         try:
             self._supervisor.restart()
         except Exception as exc:
@@ -856,7 +906,8 @@ def get_default_sidecar_client() -> ComputerSidecarClient:
     with _default_lock:
         if _default_sidecar_client is None:
             _default_sidecar_client = ComputerSidecarClient(
-                supervisor=default_supervisor())
+                supervisor=default_supervisor(),
+                obey_global_estop=True)
         return _default_sidecar_client
 
 

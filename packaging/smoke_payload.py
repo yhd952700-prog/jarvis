@@ -287,10 +287,45 @@ def _tail(path: Path, lines: int = 25) -> str:
     return "\n".join(content[-lines:])
 
 
+def _dual_engine_check(payload: Path) -> Tuple[str, str]:
+    """双引擎随包面冒烟门（第九批 C）：此前冒烟核心门完全不看
+    sidecar / 钉版 Node——payload 缺件、node.exe 被顶替、manifest
+    改哈希配对都能冒烟 PASS，装完才在预算/租约等 fail-closed
+    路径上爆。组装后完整性走 packaging/dual_engine_payload 单一
+    校验；Windows 上再真跑 node.exe --version 恰为钉版，跨平台
+    冒烟以官方哈希认版并如实登记未执行。"""
+    packaging_dir = Path(__file__).resolve().parent
+    if str(packaging_dir) not in sys.path:
+        sys.path.insert(0, str(packaging_dir))
+    from dual_engine_payload import check_dual_engine_payload
+
+    problems = check_dual_engine_payload(payload)
+    if problems:
+        return "FAIL", "; ".join(problems)
+    manifest = json.loads(
+        (payload / "packaging" / "dual-engine-manifest.json")
+        .read_text(encoding="utf-8"))
+    pin = manifest["node"]["version"]
+    if sys.platform != "win32":
+        return "PASS", f"official sha256 verified; node.exe not executed on {sys.platform}"
+    proc = subprocess.run(
+        [str(payload / "runtime-node" / "node.exe"), "--version"],
+        capture_output=True, text=True, timeout=30)
+    found = (proc.stdout or "").strip()
+    if found != f"v{pin}":
+        return "FAIL", f"bundled node --version {found!r} != pinned v{pin}"
+    return "PASS", f"official sha256 + node --version v{pin} verified"
+
+
 def smoke(payload: Path) -> Tuple[Dict[str, Any], int]:
     report: Dict[str, Any] = {"payload": str(payload), "steps": {}}
     if not (payload / "runtime" / "python.exe").is_file():
         report["steps"]["runtime_present"] = False
+        return report, 1
+    dual_status, dual_detail = _dual_engine_check(payload)
+    report["steps"]["dual_engine_payload"] = dual_status
+    report["steps"]["dual_engine_detail"] = dual_detail
+    if dual_status != "PASS":
         return report, 1
 
     data_dir = Path(tempfile.mkdtemp(prefix="jarvis-smoke-"))
@@ -440,7 +475,8 @@ def smoke(payload: Path) -> Tuple[Dict[str, Any], int]:
         time.sleep(1.0)
 
         core = [report["steps"].get(k) for k in
-                ("health", "console_index", "ui2_index",
+                ("dual_engine_payload",
+                 "health", "console_index", "ui2_index",
                  "ui2_sw", "ui2_rig_engine", "ui2_rig_asset",
                  "ui2_rig_asset_14",
                  "local_proof_pipe", "local_proof_dacl",

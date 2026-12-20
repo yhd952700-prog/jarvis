@@ -23,9 +23,11 @@
 * flag ``JARVIS_SKILL_DRAFT_CHAIN_ENABLED`` 默认开，显式
   ``0/false/no/off`` 关：关时回旧行为（草稿进队列、admin 直批），
   不建卡、不跑 Hermes 校验。
-* fail-open 不阻断主流程：校验模块故障、建卡故障、审计故障都只
-  留痕，草稿留在待审队列未生效状态，任务/对话主流程照常；
-  生产者入口 :func:`maybe_produce_skill_draft` 永不抛异常。
+* 校验 fail-closed（双引擎第九批 A）：校验核心（TS
+  sidecar/src/skill-draft.ts）不可用时草稿拒收，绝不以扫描缺席
+  伪造通过；建卡/审计故障仍只留痕不阻断，草稿留在待审队列
+  未生效状态，生产者入口 :func:`maybe_produce_skill_draft`
+  永不抛异常（拒收同样只留痕）。
 * allow-always 指纹含 action_text+targets，两者都带 skill_id，
   一张草稿的常驻规则命中不了其他草稿，不存在批量自动批准。
 
@@ -97,8 +99,8 @@ def validate_draft(store: Any, draft: Dict[str, Any]) -> Dict[str, Any]:
 
     verdict: {errors: 硬错误列表, risk_findings, blocked: bool,
               slug, content_sha256, validation_status}
-    Hermes 模块本身故障（非格式 ValueError）时 fail-open：
-    errors 为空、validation_status=error_fail_open，分级口径仍生效。
+    校验核心不可用（非格式 ValueError）时 fail-closed 拒收：
+    validation_status=rejected，绝不伪造扫描通过（第九批 A）。
     """
     content = str(draft.get("content") or "")
     verdict: Dict[str, Any] = {
@@ -122,10 +124,12 @@ def validate_draft(store: Any, draft: Dict[str, Any]) -> Dict[str, Any]:
         verdict["errors"].append(f"格式校验未过：{exc}")
         verdict["validation_status"] = "rejected"
         return verdict
-    except Exception as exc:  # noqa: BLE001 - 校验模块故障 fail-open
-        logger.warning("skill_draft_chain hermes validation unavailable: %s", exc)
-        verdict["validation_status"] = "error_fail_open"
+    except Exception as exc:  # noqa: BLE001 - 校验核心不可用 fail-closed
+        logger.warning("skill_draft_chain skill validation unavailable: %s", exc)
+        verdict["errors"].append(f"技能校验核心不可用，草稿拒收：{exc}")
+        verdict["validation_status"] = "rejected"
         verdict["validation_error"] = f"{type(exc).__name__}: {exc}"
+        return verdict
 
     # 重名查重：与已注册技能（非待审草稿）同名或同 slug 一律拒收；
     # 与待审草稿同名走 submit_draft 去重（返回已有），不在此报错。

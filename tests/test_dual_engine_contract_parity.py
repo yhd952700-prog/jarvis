@@ -41,7 +41,7 @@ def test_method_set_single_source():
     assert _ts_methods() == py_methods
     dispatch_cases = set(re.findall(r'case "([a-z][a-z0-9_.]*)":', TS_SERVER))
     assert dispatch_cases == py_methods
-    assert len(py_methods) == 19  # +message.pages (eighth A)
+    assert len(py_methods) == 20  # +skill.draft (ninth A)
 
 
 def test_client_call_literals_subset_of_contract():
@@ -282,3 +282,42 @@ def test_required_surfaces_cover_dual_payload():
     # (existence alone let a corrupted/swapped payload ship).
     assert "payload node.exe SHA256" in windows_ci
     assert "payload dual-engine-manifest.json != source" in windows_ci
+
+
+def test_post_assembly_dual_gate_surfaces():
+    """Ninth C: gates after stage_payload only checked existence
+    (smoke checked nothing dual-engine at all), so a swapped
+    node.exe / tampered manifest pair / leaked sidecar test /
+    extra runtime-node binary passed the whole local chain.
+    smoke, verify, make_release and windows CI must all run the
+    one dual_engine_payload check (CI: SBOM identity + exact
+    runtime-node set), and the contract workflow must trigger on
+    the probe-tree builder and the shared gate module."""
+    smoke = (ROOT / "packaging/smoke_payload.py").read_text(
+        encoding="utf-8")
+    assert "check_dual_engine_payload" in smoke
+    assert '"dual_engine_payload"' in smoke
+    verify = (ROOT / "packaging/verify_payload_clean.py").read_text(
+        encoding="utf-8")
+    assert "check_dual_engine_payload" in verify
+    assert '"runtime-node/"' in verify  # secret scan skips the binary
+    make_release = (ROOT / "packaging/make_release.py").read_text(
+        encoding="utf-8")
+    assert "check_dual_engine_payload" in make_release
+    stage = (ROOT / "packaging/stage_payload.py").read_text(
+        encoding="utf-8")
+    entry_block = stage.split("entry_files = {", 1)[1].split("}", 1)[0]
+    for rel in ("runtime-node/LICENSE",
+                "packaging/dual-engine-manifest.json",
+                "compliance/DUAL-ENGINE-SBOM.json"):
+        assert rel in entry_block, rel
+    windows_ci = (
+        ROOT / ".github/workflows/windows-installer.yml").read_text(
+        encoding="utf-8")
+    assert "payload DUAL-ENGINE-SBOM.json != source" in windows_ci
+    assert "runtime-node payload set != node.exe + LICENSE" in windows_ci
+    workflow = (ROOT / ".github/workflows/dual-engine-contract.yml") \
+        .read_text(encoding="utf-8")
+    for surface in ("packaging/dual_engine_payload.py",
+                    "packaging/build_release.py"):
+        assert workflow.count(f'"{surface}"') == 2, surface

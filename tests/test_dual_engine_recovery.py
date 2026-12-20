@@ -470,3 +470,219 @@ def test_start_refuses_failed_no_silent_retry_true_cause():
         sup.ensure_running(allow_start=True)
     assert "cannot execute Node runtime" in ensured.value.message
     assert len(attempts) == 1
+
+
+def test_global_estop_blocks_lazy_start_and_manual_restart():
+    """Emergency stop active + sidecar never started used to lazy-
+    start on first use and serve decisions under the stop; manual
+    restart likewise cleared the latch and respawned. Both must
+    fail closed until the stop is cleared (one recovery order)."""
+    from src.automation.estop import get_emergency_stop
+
+    estop = get_emergency_stop()
+    estop.reset()
+    try:
+        report = estop.trigger("test")
+        assert report["sidecar"] == {"latched": False,
+                                     "state": "not_started"}
+        with pytest.raises(SidecarUnavailableError) as exc:
+            ensure_default_supervisor()
+        assert "sidecar_emergency_stopped" in str(exc.value)
+        assert default_sidecar_status()["state"] == "not_started"
+        with pytest.raises(SidecarUnavailableError):
+            restart_default_sidecar()
+        assert default_sidecar_status()["state"] == "not_started"
+        # The default facade shares the same gate (no bypass).
+        with pytest.raises(SidecarUnavailable) as facade_exc:
+            get_default_sidecar_client().health()
+        assert facade_exc.value.reason == "sidecar_emergency_stopped"
+        assert default_sidecar_status()["state"] == "not_started"
+    finally:
+        estop.reset()
+    # After the stop clears, lazy first start works as before.
+    sup = ensure_default_supervisor()
+    assert sup.state is SupervisorState.RUNNING
+    assert sup.health()["status"] == "ok"
+
+
+def test_global_estop_during_first_start_latches(monkeypatch):
+    """Trigger while the first start is still in flight
+    (ever_started=False) used to skip the latch; the sidecar then
+    finished coming up and served health ok under the stop."""
+    import threading
+
+    import src.dual_engine.computer as computer_mod
+    from src.automation.estop import get_emergency_stop
+
+    estop = get_emergency_stop()
+    estop.reset()
+    sup = SidecarSupervisor(FAST)
+    monkeypatch.setattr(computer_mod, "_default_supervisor", sup)
+    real_spawn = sup._spawn_and_handshake
+    entered = threading.Event()
+
+    def slow_spawn():
+        entered.set()
+        time.sleep(2.0)
+        return real_spawn()
+
+    sup._spawn_and_handshake = slow_spawn
+    ensure_errors: list[BaseException] = []
+    reports: list[dict] = []
+
+    def ensure():
+        try:
+            ensure_default_supervisor()
+        except BaseException as exc:  # noqa: BLE001 - asserted below
+            ensure_errors.append(exc)
+
+    def trigger():
+        reports.append(estop.trigger("test"))
+
+    try:
+        ensure_thread = threading.Thread(target=ensure)
+        ensure_thread.start()
+        assert entered.wait(timeout=15.0)
+        assert sup.ever_started is False
+        trigger_thread = threading.Thread(target=trigger)
+        trigger_thread.start()
+        ensure_thread.join(timeout=30)
+        trigger_thread.join(timeout=30)
+        assert reports
+        assert reports[0]["sidecar"]["latched"] is True
+        assert ensure_errors, "ensure must fail closed under estop"
+        assert sup.state is SupervisorState.STOPPED
+        status = sup.status()
+        assert status["emergency_stopped"] is True
+        assert status["needs_manual_restart"] is True
+        with pytest.raises(SidecarUnavailableError):
+            ensure_default_supervisor()
+        with pytest.raises(SidecarUnavailableError):
+            restart_default_sidecar()
+    finally:
+        sup._spawn_and_handshake = real_spawn
+        estop.reset()
+    # Clear-then-restart is the recovery order and it works.
+    assert restart_default_sidecar()["state"] == "running"
+    assert sup.health()["status"] == "ok"
+
+
+def test_stop_preserves_failed_no_silent_retry():
+    """stop() used to erase FAILED (stopped +
+    needs_manual_restart=False), letting ensure silently retry a
+    failed first start — contradicting manual-restart-only."""
+    sup = SidecarSupervisor(SidecarConfig(
+        node_executable="/nonexistent/node",
+        startup_timeout_s=5.0, shutdown_grace_s=1.0))
+    attempts = []
+    real_verify = sup._verify_node
+
+    def counting_verify():
+        attempts.append(1)
+        return real_verify()
+
+    sup._verify_node = counting_verify
+    with pytest.raises(SidecarError):
+        sup.start()
+    assert sup.state is SupervisorState.FAILED
+    sup.stop()
+    status = sup.status()
+    assert status["state"] == "failed"
+    assert status["needs_manual_restart"] is True
+    assert "cannot execute Node runtime" in (status["last_error"] or "")
+    with pytest.raises(SidecarError) as exc:
+        sup.ensure_running(allow_start=True)
+    assert "sidecar_failed" in exc.value.message
+    assert len(attempts) == 1  # no silent retry after stop either
+    # Explicit restart still attempts for real and fails honestly.
+    with pytest.raises(SidecarError):
+        sup.restart()
+    assert len(attempts) == 2
+    assert sup.state is SupervisorState.FAILED
+
+
+def test_malformed_ready_line_is_sidecar_error(tmp_path):
+    """A ready line with a non-numeric port used to leak a raw
+    ValueError out of start(); startup failures are SidecarError."""
+    from src.dual_engine.protocol import PROTOCOL_VERSION, SIDECAR_VERSION
+
+    entry = tmp_path / "bad-ready.ts"
+    entry.write_text(
+        "process.stdin.resume();\n"
+        "console.log(JSON.stringify({event:'ready',host:'127.0.0.1',"
+        "port:'not-a-port',pid:process.pid,"
+        f"protocol:{PROTOCOL_VERSION},"
+        f"sidecar_version:'{SIDECAR_VERSION}',"
+        "node_version:process.version}));\n"
+        "setInterval(()=>{},1000);\n")
+    sup = SidecarSupervisor(SidecarConfig(
+        server_entry=entry, startup_timeout_s=5.0,
+        shutdown_grace_s=1.0))
+    with pytest.raises(SidecarError) as exc:
+        sup.start()
+    assert exc.value.code is ErrorCode.SIDECAR_STARTUP_FAILED
+    assert "malformed" in exc.value.message
+    status = sup.status()
+    assert status["state"] == "failed"
+    assert status["needs_manual_restart"] is True
+    sup.stop()
+    assert sup.status()["state"] == "failed"
+
+
+def test_unkillable_child_stop_failed_honest_restart_retries():
+    """A child surviving SIGKILL used to make stop() raise raw
+    TimeoutExpired and stick in STOPPING with
+    needs_manual_restart=False. It must land in honest FAILED,
+    refuse a second child beside the survivor, and recover once
+    the child actually dies."""
+    import subprocess
+
+    from src.dual_engine.supervisor import _Child
+
+    sup = SidecarSupervisor(SidecarConfig(
+        startup_timeout_s=10.0, shutdown_grace_s=0.2,
+        request_timeout_s=2.0, backoff_base_s=0.05,
+        backoff_max_s=0.2))
+
+    class StubProc:
+        pid = 999999
+        stdin = None
+        returncode = None
+        alive = True
+
+        def poll(self):
+            return None if self.alive else 0
+
+        def wait(self, timeout=None):
+            if self.alive:
+                raise subprocess.TimeoutExpired("node", timeout)
+            return 0
+
+        def terminate(self):
+            pass
+
+        def kill(self):
+            pass
+
+    stub = StubProc()
+    sup._child = _Child(proc=stub, token="x")  # type: ignore[arg-type]
+    sup._state = SupervisorState.RUNNING
+    sup._ever_started = True
+    try:
+        sup.stop()  # must not raise
+        status = sup.status()
+        assert status["state"] == "failed"
+        assert status["needs_manual_restart"] is True
+        assert "did not die" in (status["last_error"] or "")
+        # Restart refuses while the survivor lives (no second child).
+        with pytest.raises(SidecarError):
+            sup.restart()
+        assert sup.state is SupervisorState.FAILED
+        # Once it dies, manual restart recovers for real.
+        stub.alive = False
+        assert sup.restart()["status"] == "ok"
+        assert sup.state is SupervisorState.RUNNING
+        assert sup.pid not in (None, stub.pid)
+    finally:
+        stub.alive = False
+        sup.stop()

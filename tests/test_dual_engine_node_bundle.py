@@ -447,3 +447,114 @@ def test_probe_tree_clears_stale_sidecar(tmp_path):
     assert info["node_runtime"] == "skipped-windows-only"
     assert not (app / "sidecar" / "src" / "stale-core.ts").exists()
     assert (app / "sidecar" / "src" / "server.ts").is_file()
+
+
+# -- post-assembly payload gate (ninth C) --------------------------------
+# stage_payload hash-gates staging, but every gate after assembly only
+# checked existence (smoke checked nothing): a swapped node.exe, a
+# manifest edited to pair with it, leaked sidecar tests or an extra
+# runtime-node binary shipped silently. dual_engine_payload is the
+# one post-assembly check smoke/verify/make_release/windows CI share.
+
+def _payload_tree(tmp_path):
+    """A minimal good payload tree + matching source root.
+
+    The fake exe hash is registered in the tree's own manifest and
+    the source root carries byte-identical manifest/SBOM, mirroring
+    a real staged payload (official exe is not in the repo)."""
+    import shutil as _shutil
+
+    app = tmp_path / "app"
+    source = tmp_path / "source"
+    exe = app / "runtime-node" / "node.exe"
+    exe.parent.mkdir(parents=True)
+    exe.write_bytes(b"fake official node.exe bytes")
+    (app / "runtime-node" / "LICENSE").write_text(
+        _OFFICIAL_LICENSE_HEAD, encoding="utf-8")
+    manifest = _manifest()
+    manifest["node"]["official_sha256"]["win-x64/node.exe"] = \
+        hashlib.sha256(exe.read_bytes()).hexdigest()
+    for root in (app, source):
+        (root / "packaging").mkdir(parents=True, exist_ok=True)
+        (root / "packaging" / "dual-engine-manifest.json").write_text(
+            json.dumps(manifest), encoding="utf-8")
+        (root / "compliance").mkdir(parents=True, exist_ok=True)
+        _shutil.copy2(
+            REPO_ROOT / "compliance/DUAL-ENGINE-SBOM.json",
+            root / "compliance" / "DUAL-ENGINE-SBOM.json")
+    (app / "sidecar" / "src").mkdir(parents=True)
+    _shutil.copy2(REPO_ROOT / "sidecar/package.json",
+                  app / "sidecar" / "package.json")
+    (app / "sidecar" / "src" / "server.ts").write_text(
+        "export {};", encoding="utf-8")
+    return app, source
+
+
+def test_post_assembly_gate_accepts_good_tree(tmp_path):
+    gate = _load("pack_dual_engine_payload9",
+                 "packaging/dual_engine_payload.py")
+    app, source = _payload_tree(tmp_path)
+    assert gate.check_dual_engine_payload(app, source_root=source) == []
+
+
+@pytest.mark.parametrize("mutate,needle", [
+    ("swap_exe", "SHA256"),
+    ("tamper_manifest", "字节不一致"),
+    ("extra_runtime", "runtime-node 随包集"),
+    ("test_leak", "测试文件误入"),
+    ("fake_license", "LICENSE"),
+    ("stray_sidecar", "非白名单"),
+])
+def test_post_assembly_gate_rejects_drift(tmp_path, mutate, needle):
+    gate = _load("pack_dual_engine_payload9b",
+                 "packaging/dual_engine_payload.py")
+    app, source = _payload_tree(tmp_path)
+    if mutate == "swap_exe":
+        (app / "runtime-node" / "node.exe").write_bytes(b"swapped")
+    elif mutate == "tamper_manifest":
+        # Edit payload manifest hash to pair with a swapped exe:
+        # source identity must still catch the pair.
+        exe = app / "runtime-node" / "node.exe"
+        exe.write_bytes(b"swapped")
+        path = app / "packaging" / "dual-engine-manifest.json"
+        manifest = json.loads(path.read_text(encoding="utf-8"))
+        manifest["node"]["official_sha256"]["win-x64/node.exe"] = \
+            hashlib.sha256(b"swapped").hexdigest()
+        path.write_text(json.dumps(manifest), encoding="utf-8")
+    elif mutate == "extra_runtime":
+        (app / "runtime-node" / "extra.dll").write_bytes(b"x")
+    elif mutate == "test_leak":
+        (app / "sidecar" / "src" / "server.test.ts").write_text(
+            "export {};", encoding="utf-8")
+    elif mutate == "fake_license":
+        (app / "runtime-node" / "LICENSE").write_text(
+            "MIT License\n", encoding="utf-8")
+    elif mutate == "stray_sidecar":
+        (app / "sidecar" / "src" / "secret.key").write_text(
+            "x", encoding="utf-8")
+    problems = gate.check_dual_engine_payload(app, source_root=source)
+    assert any(needle in problem for problem in problems), problems
+
+
+def test_verify_payload_clean_runs_dual_gate(tmp_path):
+    verify = _load("pack_verify_payload_clean9",
+                   "packaging/verify_payload_clean.py")
+    app, _source = _payload_tree(tmp_path)
+    # Payload manifest/SBOM differ from repo source in this fixture
+    # (fake exe hash registered), so the dual gate must report --
+    # existence alone previously passed this tree's dual surface.
+    problems = verify.check(app)
+    assert any(category == "双引擎随包不完整"
+               for category, _rel in problems), problems
+    # Secret scan must not read the official node.exe binary.
+    assert "runtime-node/" in verify.SECRET_SCAN_SKIP_PREFIXES
+
+
+def test_smoke_dual_gate_fails_closed(tmp_path):
+    smoke = _load("pack_smoke_payload9", "packaging/smoke_payload.py")
+    status, detail = smoke._dual_engine_check(tmp_path)
+    assert status == "FAIL" and "缺少双引擎随包文件" in detail
+    app, _source = _payload_tree(tmp_path)
+    status, detail = smoke._dual_engine_check(app)
+    # Fixture manifest is not byte-identical to the repo source.
+    assert status == "FAIL" and "字节不一致" in detail

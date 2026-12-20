@@ -2124,7 +2124,13 @@ def build(out_dir: Path, version: str, prune: bool = True,
         rel: (app_dir / rel).is_file()
         for rel in ("Jarvis.bat", "START-HERE.txt", "assets/jarvis.ico",
                     "ui2-workbench/index.html",
+                    # 双引擎五件全入清单（第九批 C）：此前只登记
+                    # 入口 + node.exe，LICENSE/manifest/SBOM 缺失
+                    # 时 dist 清单 entry_files 仍全 true。
                     "sidecar/src/server.ts", "runtime-node/node.exe",
+                    "runtime-node/LICENSE",
+                    "packaging/dual-engine-manifest.json",
+                    "compliance/DUAL-ENGINE-SBOM.json",
                     BUILD_INFO_NAME)
     }
 

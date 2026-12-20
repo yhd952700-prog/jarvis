@@ -732,6 +732,20 @@ def build(args: argparse.Namespace) -> int:
             + "。整包哈希无法证明包内文件齐全，装上去会新旧代码混跑，拒绝产出。"
         )
 
+    # 双引擎随包完整性（第九批 C）：此前升级包对双引擎只验五件
+    # 存在——node.exe 被顶替、manifest 改哈希配对、sidecar 测试
+    # 文件泄漏、runtime-node 多余二进制都会随升级包整根带走，
+    # 整包哈希只证明「装的是这个包」不证明包内运行时是官方钉版。
+    # 组装后完整性走 dual_engine_payload 单一校验。
+    if app_tree:
+        import dual_engine_payload  # packaging/ 已在 sys.path
+
+        dual_problems = dual_engine_payload.check_dual_engine_payload(root)
+        if dual_problems:
+            raise BuildError(
+                "双引擎随包面不完整，拒绝产出升级包："
+                + "; ".join(dual_problems))
+
     hits = _scan_dev_paths(entries)
     runtime_hits = [item for item in hits if not item[0].startswith("docs/")]
     # 可重现构建：报告时间钉到 released_at（见 --released-at 说明）。

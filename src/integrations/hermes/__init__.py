@@ -31,6 +31,7 @@ from .bounded_memory import (
 from .skill_draft import (
     HermesSkillDraftDisabled,
     SkillDraft,
+    SkillDraftCoreError,
     approve_skill_draft,
     create_skill_draft,
     parse_skill_markdown,
@@ -55,6 +56,7 @@ __all__ = [
     "HermesTextSanitizeDisabled",
     "MemoryScope",
     "SkillDraft",
+    "SkillDraftCoreError",
     "approve_skill_draft",
     "bound_curated_texts",
     "coerce_tool_args",

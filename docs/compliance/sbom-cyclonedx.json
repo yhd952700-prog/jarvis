@@ -943,6 +943,35 @@
     },
     {
       "type": "library",
+      "bom-ref": "pkg:generic/jarvis-dual-engine-hermes-dual-engine-skill-draft@f475d8c5e7f7a21dfeaa53317d5c4215e6bcc785",
+      "name": "hermes/dual-engine-skill-draft",
+      "version": "f475d8c5e7f7a21dfeaa53317d5c4215e6bcc785",
+      "description": "Dual-engine component registered in compliance/DUAL-ENGINE-SBOM.json (upstream_core_port); bundled via packaging/dual-engine-manifest.json",
+      "purl": "pkg:generic/jarvis-dual-engine-hermes-dual-engine-skill-draft@f475d8c5e7f7a21dfeaa53317d5c4215e6bcc785",
+      "properties": [
+        {
+          "name": "liuhao:registration",
+          "value": "compliance/DUAL-ENGINE-SBOM.json"
+        },
+        {
+          "name": "liuhao:dual-engine-type",
+          "value": "upstream_core_port"
+        },
+        {
+          "name": "liuhao:ported-into",
+          "value": "sidecar/src/skill-draft.ts (IPC skill.draft; Python adapter src/dual_engine/skill_draft.py + src/integrations/hermes/skill_draft.py shapes)"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ]
+    },
+    {
+      "type": "library",
       "bom-ref": "pkg:generic/jarvis-port-hermes-provider-normalization@f475d8c5e7f7a21dfeaa53317d5c4215e6bcc785",
       "name": "hermes/provider_normalization",
       "version": "f475d8c5e7f7a21dfeaa53317d5c4215e6bcc785",
@@ -1181,7 +1210,7 @@
         },
         {
           "name": "liuhao:wiring-status",
-          "value": "wired default-on: (1) skill install preview risk scan in skill_packages.py (advisory, fail-open); (2) skill-draft chain validation parse+scan in skill_draft_chain.py (JARVIS_SKILL_DRAFT_CHAIN_ENABLED default on, module fault fail-open); (3) POST /learn/drafts frontmatter parse in skills.py. Drafts stay pending_approval; risk findings block approval."
+          "value": "wired default-on: (1) skill install preview risk scan in skill_packages.py via TS skill-draft core (advisory, findings field honestly absent when core down); (2) skill-draft chain validation parse+scan in skill_draft_chain.py via TS core (JARVIS_SKILL_DRAFT_CHAIN_ENABLED default on, core fault fail-closed rejects); (3) POST /learn/drafts frontmatter parse in skills.py via TS core. Drafts stay pending_approval; risk findings block approval."
         },
         {
           "name": "liuhao:license-file",
@@ -2578,7 +2607,7 @@
         },
         {
           "name": "liuhao:compatibility",
-          "value": "钉版 24.24.0 满足 Rakazo ^24.24、OpenClaw >=24.16<25、Paperclip >=24.11。本机开发机实测 v24.22.1，未实装钉版，差距登记于 packaging/dual-engine-manifest.json node.local_gap；payload 构建校验暂存运行时 --version 恰为钉版，缺失/不符中止出包。"
+          "value": "钉版 24.24.0 满足 Rakazo ^24.24、OpenClaw >=24.16<25、Paperclip >=24.11。本机系统 Node 实测 v24.22.1，钉版 24.24.0 已另行实装于开发机 tools 目录供测试真跑，系统版差距登记于 packaging/dual-engine-manifest.json node.local_gap；payload 构建以 official_sha256 哈希门校验暂存 node.exe 为官方本体（非 exe 拒绝、LICENSE 官方形态门），组装后 smoke/verify/make_release/windows CI 以 dual_engine_payload 单一校验复核，缺失/不符中止出包。Windows 真机/CI 实跑未验。"
         },
         {
           "name": "liuhao:official-sha256:node-v24.24.0-win-x64.zip",
@@ -5097,7 +5126,7 @@
         },
         {
           "name": "liuhao:wiring-status",
-          "value": "wired: GET /v1/chat/history page_size/before/around_seq cursor page (default on), frontend loadHistory consumes olderCursor"
+          "value": "wired: GET /v1/chat/history page_size/before/around_seq cursor page via TS message-pages core (default on, fail-closed), frontend loadHistory consumes olderCursor"
         },
         {
           "name": "liuhao:license-file",
