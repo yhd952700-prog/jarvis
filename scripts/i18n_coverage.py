@@ -1,9 +1,13 @@
 """E12 语言覆盖检查：核心页面（工作台 / 审批中心 / 任务总览 / 设置 +
 登录与导航壳）的中文文案是否都有 EN。
 
-检查对象：console-src 核心文件里的中文字符串字面量。
-对照：console/theme/jarvis-i18n.js 的 DICT（整句）+ FRAGMENTS（拆分节点）
-  + PATTERNS（带数字/动态值的复合串）。
+ui2 是唯一前端权威（FRONTEND-CANON §0）：ui2-clean/index.html 必查
+fail-closed，并盘点其 CJK 字面量数（ui2 English 尚未立项，盘点数
+如实登记为未覆盖，不冒充已覆盖、也不设假门限）。旧 console 只作
+回滚面、在位才查（present-only，console 退役步3）：console-src 核心
+文件里的中文字符串字面量对照 console/theme/jarvis-i18n.js 的 DICT
+（整句）+ FRAGMENTS（拆分节点）+ PATTERNS（带数字/动态值的复合串）；
+旧两树整面缺席只标注跳过，在位（含残缺）照查照报。
 
 三类处理：
 * 静态串（无 ${}）：必须在 DICT 或 FRAGMENTS 里，否则报缺失、exit 1。
@@ -22,6 +26,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+UI2_INDEX = "ui2-clean/index.html"
 I18N_JS = ROOT / "console" / "theme" / "jarvis-i18n.js"
 
 #: 核心页面：验收口径的四页 + 登录与导航壳 + 共享组件。
@@ -148,18 +153,32 @@ def extract_cjk_literals(path: Path) -> set:
     return found
 
 
-def check() -> dict:
-    js = I18N_JS.read_text(encoding="utf-8")
-    dictionary = _parse_dict_block(js, "DICT")
-    fragments = _parse_dict_block(js, "FRAGMENTS")
-    patterns = _parse_patterns(js)
-    covered = dictionary | fragments
+def check(root: Path | None = None) -> dict:
+    base = ROOT if root is None else Path(root)
+    ui2_path = base / UI2_INDEX
+    if not ui2_path.is_file():
+        raise SystemExit(
+            f"i18n_coverage: ui2 主面缺席 {ui2_path}（唯一权威必查）")
     report: dict = {
         "missing_static": {},
         "missing_dynamic": {},
         "unverified_dynamic": [],
         "checked_files": [],
+        "surfaces": {"ui2": True, "legacy": False},
+        # ui2 English 未立项：CJK 字面量盘点数即未覆盖基线，如实登记。
+        "ui2_cjk_literals": len(extract_cjk_literals(ui2_path)),
     }
+    i18n_js = base / "console" / "theme" / "jarvis-i18n.js"
+    legacy_present = i18n_js.is_file() or any(
+        (base / rel).is_file() for rel in CORE_FILES)
+    if not legacy_present:
+        return report  # 旧面整面缺席：present-only 跳过，不挡 ui2
+    report["surfaces"]["legacy"] = True
+    js = i18n_js.read_text(encoding="utf-8")
+    dictionary = _parse_dict_block(js, "DICT")
+    fragments = _parse_dict_block(js, "FRAGMENTS")
+    patterns = _parse_patterns(js)
+    covered = dictionary | fragments
     # 动态串不能只“在表里”：对应 PATTERNS 正则必须真实存在于 jarvis-i18n.js，
     # 否则覆盖检查是自欺欺人。用静态前缀（第一个 ${ 或 ( 之前）去模式源码里找。
     pattern_src = "\n".join(patterns)
@@ -168,7 +187,7 @@ def check() -> dict:
         if len(static_prefix) >= 2 and static_prefix not in pattern_src:
             report["unverified_dynamic"].append(literal)
     for rel in CORE_FILES:
-        path = ROOT / rel
+        path = base / rel
         literals = extract_cjk_literals(path)
         report["checked_files"].append({"file": rel, "literals": len(literals)})
         for literal in sorted(literals):
@@ -191,6 +210,10 @@ def main(argv: list) -> int:
     if "--json" in argv:
         print(json.dumps(report, ensure_ascii=False, indent=1))
     else:
+        print(f"ui2 主面 CJK 字面量盘点 {report['ui2_cjk_literals']} 个"
+              "（English 未立项，未覆盖基线）")
+        if not report["surfaces"]["legacy"]:
+            print("[skip] 旧 console 面缺席（present-only，不挡 ui2）")
         print(f"DICT/FRAGMENTS 覆盖检查：核心文件 {len(report['checked_files'])} 个")
         for rel, items in report["missing_static"].items():
             print(f"  缺失静态串 {rel}（{len(items)}）：")
