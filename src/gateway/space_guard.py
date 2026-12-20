@@ -134,6 +134,24 @@ def entity_space_member_ok(principal: str, space_id,
         return False
 
 
+def viewer_visible_space_ids(viewer):
+    """列表/计数面的允许 Space 清单（单权威，tasks/workflow 共用）。
+
+    内部无 viewer 调用与 root 返回 None 不限域；非 root 只认本人
+    membership 清单（祖先借下属 membership、owner 命中都不进
+    清单）；判定故障 fail-closed 只剩无 Space 行。viewer 为
+    GoalViewer 形状（principal/is_root），不 import 其类型防环。"""
+    if viewer is None or getattr(viewer, "is_root", False):
+        return None
+    try:
+        from ..company_space import get_company_space_store
+        return [str(m.get("space_id") or "")
+                for m in get_company_space_store().list_memberships(
+                    str(getattr(viewer, "principal", "") or ""))]
+    except Exception:  # noqa: BLE001 - fail-closed
+        return []
+
+
 def require_owner_admin(context: AccountContext) -> None:
     """管理面写/读：仅根账号（含零账号本地会话）。"""
     if not context.is_root:

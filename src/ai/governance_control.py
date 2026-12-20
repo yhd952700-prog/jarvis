@@ -41,20 +41,16 @@ import uuid
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
+from src.common.coded_error import CodedError
+
 logger = logging.getLogger("jarvis.ai.governance_control")
 
 STATE_FILENAME = "governance_control.json"
 REDACTED = "【凭据已移除】"
 
 
-class GovernanceError(Exception):
+class GovernanceError(CodedError):
     """Governance refusal with an HTTP-ish status and a stable code."""
-
-    def __init__(self, status_code: int, code: str, message: str) -> None:
-        super().__init__(message)
-        self.status_code = status_code
-        self.code = code
-        self.message = message
 
 
 def _audit(action: str, *, details: Dict[str, Any], outcome: str = "success") -> None:

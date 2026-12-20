@@ -55,7 +55,9 @@ from typing import Any, Dict, List, Optional, Sequence
 from zoneinfo import ZoneInfo
 
 from ..common.sqlite_no_mmap import apply_no_mmap
+from src.common.coded_error import CodedError
 from src.common.iso_time import parse_iso_datetime
+from src.common.sqlite_store import SqliteCloseMixin
 from src.common.json_codec import dumps_json as _dumps
 from src.common.json_codec import loads_or as _loads
 
@@ -202,14 +204,8 @@ def record_routine_fire_heartbeat(routine_id: str, status: str,
 PLAN_ROLES = ("captain", "researcher", "organizer", "reminder", "coder")
 
 
-class RoutineError(RuntimeError):
+class RoutineError(CodedError, RuntimeError):
     """带给用户的例程错误（status_code / code / message 三件套）。"""
-
-    def __init__(self, status_code: int, code: str, message: str) -> None:
-        super().__init__(message)
-        self.status_code = status_code
-        self.code = code
-        self.message = message
 
 
 # ── cron（5 段）──
@@ -455,7 +451,7 @@ def default_routines_db() -> str:
     return resolve_queue_file("routines.db", env_var=ROUTINE_ENV_VAR)
 
 
-class RoutineStore:
+class RoutineStore(SqliteCloseMixin):
     def __init__(self, db_path: Optional[str] = None) -> None:
         self._db_path = str(db_path or default_routines_db())
         directory = os.path.dirname(os.path.abspath(self._db_path))
@@ -521,13 +517,6 @@ class RoutineStore:
                 )
             self._conn.commit()
 
-    def close(self) -> None:
-        with self._lock:
-            if self._conn is not None:
-                try:
-                    self._conn.close()
-                finally:
-                    self._conn = None
 
     # ── 例程 ──
 
@@ -1030,7 +1019,7 @@ def notify_chat(text: str) -> bool:
         return False
 
 
-def _audit(action: str, *, principal_id: str, outcome: str,
+def audit_routine_event(action: str, *, principal_id: str, outcome: str,
            details: Dict[str, Any], correlation_id: str) -> None:
     try:
         from src.kernels.audit import AuditEventType, AuditScope, log_event
@@ -1045,6 +1034,10 @@ def _audit(action: str, *, principal_id: str, outcome: str,
         )
     except Exception:  # noqa: BLE001 - 审计写不进去不能拖垮例程
         logger.warning("routine audit failed: %s", action)
+
+
+# 历史名别名：与 audit_routine_event 同一函数对象（backend-five14）。
+_audit = audit_routine_event
 
 
 def validate_plan_steps(raw: Any) -> List[Dict[str, Any]]:

@@ -42,7 +42,7 @@ from ..common.atomic_write import (
     exclusive_file_lock,
     read_text_with_retry,
 )
-from ..common.data_paths import resolve_store_path
+from ..common.data_paths import workspace_store_path
 from ..common.input_guard import normalize_required_name, reject_unsafe_text
 from ..kernels.identity import _accounts
 from .account_context import deny
@@ -94,14 +94,7 @@ class ProjectStore:
     @staticmethod
     def _default_path() -> str:
         """默认项目库位置（与 _goals 同源：WORKSPACE_ROOT > DATA_DIR > 仓库根）。"""
-        repo_root = os.path.dirname(
-            os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-        )
-        return resolve_store_path(
-            "jarvis_projects.json",
-            os.path.join(repo_root, ".jarvis_projects.json"),
-            workspace=True,
-        )
+        return workspace_store_path("jarvis_projects.json")
 
     def _read_disk(self, path: str) -> Optional[Dict[str, Dict[str, Any]]]:
         """锁内重读磁盘；文件不存在返回 ``{}``，读不动/不是对象返回 ``None``。"""

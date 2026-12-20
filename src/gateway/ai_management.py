@@ -46,7 +46,7 @@ from .idempotency import IdempotencyConflict, idempotent_response, run_idempoten
 # honest artifact reference (never inventing a path that isn't real).
 from src.ai.workspace import workspace_root
 from src.common.atomic_write import describe_storage_failure, exclusive_file_lock
-from src.common.data_paths import resolve_store_path
+from src.common.data_paths import workspace_store_path
 from src.common.json_codec import json_safe_inputs
 # 真实信任决议：雇佣前先查信任内核的撤销注册表。``src.kernels.trust`` 不反向
 # import ``src.gateway``，故此处取顶层 import 无循环风险（已验证）。
@@ -1139,14 +1139,7 @@ class AIStateManager:
         ``JARVIS_WORKSPACE_ROOT`` > ``JARVIS_DATA_DIR`` > repo-root fallback
         (see ``src.common.data_paths``).
         """
-        repo_root = os.path.dirname(
-            os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-        )
-        return resolve_store_path(
-            "jarvis_goals.json",
-            os.path.join(repo_root, ".jarvis_goals.json"),
-            workspace=True,
-        )
+        return workspace_store_path("jarvis_goals.json")
 
     # ── Goal archive (bounded hot set + append-only shards) ──
 

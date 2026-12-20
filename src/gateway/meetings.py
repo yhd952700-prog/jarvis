@@ -21,7 +21,6 @@ Google Meet 没有官方 Bot 进会聊天的接口，Teams/Zoom 的 Bot 也要
 from __future__ import annotations
 
 import re
-import sqlite3
 import threading
 import time
 from datetime import datetime
@@ -32,6 +31,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 
 from .account_context import AccountContext, require_account_principal
+from src.common.sqlite_store import SqlitePathConnectMixin
 from src.calendar_ledger.calendar_store import CalendarStore
 
 router = APIRouter(prefix="/v1/meetings", tags=["meetings"])
@@ -157,7 +157,7 @@ def _wrapups_path() -> str:
     )
 
 
-class WrapupStore:
+class WrapupStore(SqlitePathConnectMixin):
     """会后整理记录库（本机 SQLite，不落仓库）。"""
 
     def __init__(self, path: Optional[str] = None) -> None:
@@ -177,10 +177,6 @@ class WrapupStore:
                     created_at REAL NOT NULL, updated_at REAL NOT NULL)"""
             )
 
-    def _connect(self) -> sqlite3.Connection:
-        conn = sqlite3.connect(self.path, timeout=5.0)
-        conn.row_factory = sqlite3.Row
-        return conn
 
     def save(
         self,

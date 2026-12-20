@@ -33,6 +33,7 @@ from typing import Any, Dict, List, Optional, Sequence
 
 from src.common.data_paths import resolve_store_path
 from src.common.sqlite_no_mmap import apply_no_mmap
+from src.common.sqlite_store import SqliteCloseMixin
 
 # 固定队形（7-3 §3）：队长 + 4 个固定角色，每角色默认 1 名队员。
 TEAM_ROLES = ("manager", "researcher", "analyst", "reminder", "coder")
@@ -186,7 +187,7 @@ def _row_to_task(row: sqlite3.Row) -> Dict[str, Any]:
     }
 
 
-class TeamStore:
+class TeamStore(SqliteCloseMixin):
     """队伍、队员任务与队内消息的 SQLite 存取。"""
 
     def __init__(self, db_path: Optional[str] = None) -> None:
@@ -233,13 +234,6 @@ class TeamStore:
                 )
         self._conn.commit()
 
-    def close(self) -> None:
-        with self._lock:
-            if self._conn is not None:
-                try:
-                    self._conn.close()
-                finally:
-                    self._conn = None
 
     # ── 队员 ──
 

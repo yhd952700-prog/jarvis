@@ -11,7 +11,9 @@ secret_name，注入 fields.value）。解析走既有 credential 审批链
 审批门不变：未批建/复用审批并拒绝执行（不烧 terminal 批准，调用方
 在批准后凭同一 terminal approval_id 重试）；跨 Space 条目、锁定、
 条目不存在、重名歧义一律 fail-closed。明文只存在于 lease.env 内存，
-lease.close() 在执行返回后 complete claim（finalize 后 at-most-once）。
+lease.close() 在执行返回后 complete claim（finalize 后 at-most-once）；
+finalize 前任一失败（env 构建/finalize 错误或异常）一律 release
+claim 恢复批准，绝不在途卡死。
 """
 from __future__ import annotations
 
@@ -102,11 +104,42 @@ def vault_secret_provider(space_id: str, names: List[str], *,
         raise VaultSecretBlockedError(
             f"{code}: vault secret injection not approved/available; "
             "command not executed")
-    finalize_error = finalize_vault_execution(
-        claim_ids, agent_id=agent_id, space_id=space_id)
+    # env 先构建再 finalize：注入结果缺名等构建失败在 finalize
+    # 前 release 恢复批准，绝不 finalize 后抛错致 claim 永不
+    # complete 在途卡死。明文仍只在内存 dict。
+    try:
+        env = {name: str(exec_args[name]) for name in wanted}
+    except Exception as exc:  # noqa: BLE001 - 构建故障 fail-closed
+        release_vault_claims(
+            claim_ids, agent_id=agent_id,
+            reason="vault_env_build_failed")
+        logger.warning("vault env build failed agent=%s: %s",
+                       agent_id, type(exc).__name__)
+        raise VaultSecretBlockedError(
+            "vault_unavailable: vault secret injection failed; "
+            "command not executed") from exc
+    try:
+        finalize_error = finalize_vault_execution(
+            claim_ids, agent_id=agent_id, space_id=space_id)
+    except Exception as exc:  # noqa: BLE001 - finalize 故障 fail-closed
+        # 未预期异常：release 恢复批准（已 finalize 的 release
+        # 为 no-op，at-most-once 不破），绝不在途卡死。
+        release_vault_claims(
+            claim_ids, agent_id=agent_id,
+            reason="vault_finalize_exception")
+        logger.warning("vault finalize failed agent=%s: %s",
+                       agent_id, type(exc).__name__)
+        raise VaultSecretBlockedError(
+            "vault_unavailable: vault approval finalize failed; "
+            "command not executed") from exc
     if finalize_error is not None:
+        # finalize 内部已 release；此处幂等重试，覆盖其
+        # best-effort release 失败（tool_registry 同口径），
+        # 批准恢复、重试复用同单，绝不在途卡死。
+        release_vault_claims(
+            claim_ids, agent_id=agent_id,
+            reason="vault_finalize_failed")
         code = str(finalize_error.get("code") or "vault_unavailable")
         raise VaultSecretBlockedError(
             f"{code}: vault approval finalize failed; command not executed")
-    env = {name: str(exec_args[name]) for name in wanted}
     return VaultSecretLease(env, claim_ids, agent_id)

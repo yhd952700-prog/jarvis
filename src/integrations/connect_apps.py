@@ -49,6 +49,7 @@ import uuid
 from typing import Any, Callable, Dict, List, Optional
 
 from .connection_center import PROVIDERS, ConnectionCenter, OAuthStateError
+from src.common.sqlite_store import SqlitePathConnectMixin
 
 #: 九种连接状态（顺序即 UI 三区归类参考）
 ACCOUNT_STATUSES = (
@@ -256,7 +257,7 @@ def _default_agent_in_space(agent_id: str, space_id: str) -> bool:
         return False
 
 
-class ConnectAppsService:
+class ConnectAppsService(SqlitePathConnectMixin):
     """多账号连接 + 三级权限 + 健康/异常。复用 ConnectionCenter 的
     DB 路径、vault 与审计表；旧单账号 API 完全不动。"""
 
@@ -282,10 +283,6 @@ class ConnectAppsService:
                     " ADD COLUMN pre_disabled_status TEXT")
 
     # -- 基础 ---------------------------------------------------------
-    def _conn(self) -> sqlite3.Connection:
-        conn = sqlite3.connect(self.path, timeout=5.0)
-        conn.row_factory = sqlite3.Row
-        return conn
 
     @property
     def vault(self) -> Any:

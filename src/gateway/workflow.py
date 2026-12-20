@@ -86,6 +86,28 @@ def _is_root(viewer: Any) -> bool:
     return bool(real is not None and real.is_root)
 
 
+def _run_space_ok(viewer: Any, run: Dict[str, Any]) -> bool:
+    """运行 Space 成员门（space_guard 单权威）：space-bound 运行
+    非 root 调用者须本人是该 Space 成员——owner/祖先子树命中、
+    被移出成员都不绕门；root/内部无 viewer 不限域，无 Space
+    运行口径不变（routines/tasks 同口径）。"""
+    from .ai_management import _as_viewer
+    from .space_guard import entity_space_member_ok
+
+    real = _as_viewer(viewer)
+    if real is None:
+        return True
+    return entity_space_member_ok(
+        real.principal, run.get("space_id"), is_root=real.is_root)
+
+
+def _visible_space_ids(viewer: Any):
+    from .ai_management import _as_viewer
+    from .space_guard import viewer_visible_space_ids
+
+    return viewer_visible_space_ids(_as_viewer(viewer))
+
+
 def _http_from(exc: Exception) -> HTTPException:
     if isinstance(exc, DefinitionError):
         return HTTPException(status_code=exc.status_code, detail=exc.detail())
@@ -223,7 +245,7 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
     def _require_run(run_id: str, viewer: Any) -> Dict[str, Any]:
         run = _store().get_run(run_id)
         owners = _owners_for(viewer)
-        if run is None or (owners is not None and run.get("owner_account_id") not in owners):
+        if run is None or (owners is not None and run.get("owner_account_id") not in owners) or not _run_space_ok(viewer, run):
             raise HTTPException(
                 status_code=404,
                 detail={"code": "run_not_found", "message": f"运行实例不存在：{run_id}"},
@@ -234,7 +256,9 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
 
     @router.get("/summary")
     def workflow_summary(viewer: Any = Depends(dependency)) -> Dict[str, Any]:
-        return _store().summary(owners=_owners_for(viewer))
+        return _store().summary(
+            owners=_owners_for(viewer),
+            visible_space_ids=_visible_space_ids(viewer))
 
     @router.get("/node-types")
     def node_types(viewer: Any = Depends(dependency)) -> Dict[str, Any]:
@@ -409,8 +433,14 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
                 raise HTTPException(status_code=422, detail={
                     "code": "unknown_bot",
                     "message": f"没有这位员工：{body.bot_id}，不能把流程派给他。"})
-            inputs["bot_id"] = resolved
             space_id = resolve_bot_space_id(resolved)
+            # 自报他 Space 员工派活不绕成员门：非成员与未知员工
+            # 同形 422，不泄漏员工/Space 存在性，零运行落库。
+            if not _run_space_ok(viewer, {"space_id": space_id}):
+                raise HTTPException(status_code=422, detail={
+                    "code": "unknown_bot",
+                    "message": f"没有这位员工：{body.bot_id}，不能把流程派给他。"})
+            inputs["bot_id"] = resolved
         try:
             run = _runtime().start_run(
                 record,
@@ -441,6 +471,7 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
             status=status,
             limit=limit,
             offset=offset,
+            visible_space_ids=_visible_space_ids(viewer),
         )
         return {"runs": [_run_summary(run) for run in runs]}
 

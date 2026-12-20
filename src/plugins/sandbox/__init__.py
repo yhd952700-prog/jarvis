@@ -10,37 +10,18 @@ Provides:
 - Convenience functions
 """
 
-from typing import Optional
-
 from .models import (
     SandboxExecutionContext,
     SandboxResult,
     SandboxStatus,
     ResourceLimits,
 )
-from .store import PluginSandboxStore
-
-# Module-level store instance
-_default_store: Optional[PluginSandboxStore] = None
-
-
-def get_sandbox_store() -> PluginSandboxStore:
-    """Get the default sandbox store instance."""
-    global _default_store
-    if _default_store is None:
-        _default_store = PluginSandboxStore()
-    return _default_store
-
-
-def create_context(context: SandboxExecutionContext) -> str:
-    """Create a sandbox execution context using the default store."""
-    return get_sandbox_store().create_context(context)
-
-
-def store_result(result: SandboxResult) -> str:
-    """Store a sandbox result using the default store."""
-    return get_sandbox_store().store_result(result)
-
+from .store import (  # noqa: F401
+    PluginSandboxStore,
+    create_context,
+    get_sandbox_store,
+    store_result,
+)
 
 __all__ = [
     "SandboxExecutionContext",

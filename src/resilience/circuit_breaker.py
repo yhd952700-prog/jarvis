@@ -216,14 +216,6 @@ class CircuitBreaker(CallDecoratorMixin):
         with self._lock:
             return CircuitBreakerMetrics(**self._metrics.to_dict())
 
-    @property
-    def config(self) -> CircuitBreakerConfig:
-        """Get the circuit breaker configuration.
-
-        Returns:
-            CircuitBreakerConfig instance.
-        """
-        return self._config
 
     def _maybe_transition_to_half_open(self) -> None:
         """Check if circuit should transition from OPEN to HALF_OPEN.
