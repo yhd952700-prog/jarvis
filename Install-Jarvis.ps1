@@ -25,6 +25,11 @@ param(
   # 无条件创建，用户删掉的桌面链每次升级都被重建、静默部署无从
   # 关闭；开始菜单顶层与 Jarvis 组链不受影响。
   [switch]$NoDesktopShortcut,
+  # 不建开始菜单快捷方式（第五十六批 C，同 ISS AllowNoIcons 的
+  # /NOICONS 与 NSI /NOSTARTMENU）：此前 zip/NSI 面开始菜单顶层链
+  # 与 Jarvis 组链无条件重建，用户在 ISS 面取消开始菜单后换面
+  # 覆盖升级即被重建、静默部署无从关闭；桌面链不受影响。
+  [switch]$NoStartMenuShortcut,
   [switch]$SkipCopy,
   # NSIS 面已持有产品安装互斥时声明，避免收尾脚本与父安装器自撞。
   [switch]$SetupMutexHeld,
@@ -844,7 +849,18 @@ $target = Join-Path $InstallDir "runtime\pythonw.exe"
 $args = "`"$InstallDir\scripts\jarvis_desktop.py`" app"
 $icon = Join-Path $InstallDir "assets\jarvis.ico"
 $desktopLink = Join-Path ([Environment]::GetFolderPath("Desktop")) "Jarvis.lnk"
-$topLinks = @((Join-Path ([Environment]::GetFolderPath("Programs")) "Jarvis.lnk"))
+$programsLink = Join-Path ([Environment]::GetFolderPath("Programs")) "Jarvis.lnk"
+$topLinks = @()
+if ($NoStartMenuShortcut) {
+  # opt-out 同步删旧顶层链（已知链名同各面卸载删除集）：只不建
+  # 新链会让上次装的开始菜单链继续留着，取消选择等于没取消。
+  if (Test-Path -LiteralPath $programsLink) {
+    Remove-Item -LiteralPath $programsLink -Force
+    Write-Host "已按 -NoStartMenuShortcut 移除开始菜单快捷方式：$programsLink"
+  }
+} else {
+  $topLinks += $programsLink
+}
 if ($NoDesktopShortcut) {
   # opt-out 同步删旧桌面链（已知链名与各面卸载删除集一致）：只不建
   # 新链会让上次装的桌面链继续留着，取消选择等于没取消。
@@ -868,7 +884,9 @@ foreach ($link in $topLinks) {
 # zip 源树可能无 signing/，卸载链只在卸载器实存时建（NSI 收尾前
 # 已 WriteUninstaller，ISS 跨面覆盖时 unins000.exe 在位）。
 $groupDir = Join-Path ([Environment]::GetFolderPath("Programs")) "Jarvis"
-New-Item -ItemType Directory -Force -Path $groupDir | Out-Null
+if (-not $NoStartMenuShortcut) {
+  New-Item -ItemType Directory -Force -Path $groupDir | Out-Null
+}
 $groupLinks = @(
   @{ Name = "Jarvis.lnk"; Target = $target; Args = $args; Work = $InstallDir; Icon = $icon; Desc = "启动贾维斯（关窗后驻留托盘，服务继续运行）" },
   @{ Name = "使用说明.lnk"; Target = (Join-Path $InstallDir "START-HERE.txt"); Args = ""; Work = $InstallDir; Icon = $icon; Desc = "首次使用说明" },
@@ -900,6 +918,9 @@ foreach ($staleName in $staleGroupLinks) {
   }
 }
 foreach ($entry in $groupLinks) {
+  # opt-out 时上方已知组链集已删净（与建组前清旧链同一步），
+  # 这里一律不重建；组目录只在空了时删，用户自放文件保留。
+  if ($NoStartMenuShortcut) { break }
   if (-not (Test-Path -LiteralPath $entry.Target)) { continue }
   $link = Join-Path $groupDir $entry.Name
   $sc = $shell.CreateShortcut($link)
@@ -909,6 +930,11 @@ foreach ($entry in $groupLinks) {
   $sc.Save()
   Write-Host "已创建快捷方式：$link"
 }
+if ($NoStartMenuShortcut -and (Test-Path -LiteralPath $groupDir) -and
+    -not (Get-ChildItem -LiteralPath $groupDir -Force)) {
+  Remove-Item -LiteralPath $groupDir -Force
+  Write-Host "已按 -NoStartMenuShortcut 移除空的开始菜单组：$groupDir"
+}
 
 Write-Host ""
 Write-Host "安装完成。" -ForegroundColor Green
@@ -916,7 +942,11 @@ Write-Host "程序：$InstallDir"
 Write-Host "数据：$DataDir（卸载默认保留）"
 Write-Host "首次启动会弹出设置向导：数据目录 → 管理员账号 → 模型（可跳过，稍后在控制台设置里配）。"
 Write-Host "检查更新：控制台设置里可查；升级包用 src\upgrade（检查 / 下载 / 校验 / 备份 / 应用 / 回滚）。"
-Write-Host "证书：安装不会自动导入签名证书、也不静默写信任存储；如需本机信任，主动运行开始菜单「测试证书工具（安装信任）」，核对 SHA-256 指纹并明确确认后才导入当前用户存储。"
+if ($NoStartMenuShortcut) {
+  Write-Host "证书：安装不会自动导入签名证书、也不静默写信任存储；如需本机信任，主动运行安装目录 signing 下的「信任签名证书.cmd」，核对 SHA-256 指纹并明确确认后才导入当前用户存储。"
+} else {
+  Write-Host "证书：安装不会自动导入签名证书、也不静默写信任存储；如需本机信任，主动运行开始菜单「测试证书工具（安装信任）」，核对 SHA-256 指纹并明确确认后才导入当前用户存储。"
+}
 if (-not $NoLaunch) {
   Write-Host "正在启动贾维斯…"
   Start-Process -FilePath $target -ArgumentList $args -WorkingDirectory $InstallDir

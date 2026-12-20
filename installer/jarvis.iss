@@ -92,6 +92,9 @@ UsePreviousGroup=no
 ; 与以前一样不出现该页，同时 /GROUP= 能生效，验收安装落在独立组里。
 DisableProgramGroupPage=no
 DisableWelcomePage=no
+; 开始菜单 opt-out（第五十六批 C）：AllowNoIcons=yes 使 /NOICONS
+; 可关开始菜单组；zip PS1 -NoStartMenuShortcut 与 NSI /NOSTARTMENU
+; 同口径（含删旧顶层/组链、空组才删），换面覆盖不重建已取消项。
 AllowNoIcons=yes
 OutputDir={#SetupOutputDir}
 OutputBaseFilename=Jarvis-Setup-{#AppVersion}

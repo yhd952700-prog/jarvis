@@ -5444,3 +5444,119 @@ def test_queued_start_and_restart_global_estop_refuses_promptly(
     finally:
         active[0] = False
         sup.stop()
+
+
+
+def test_inflight_call_and_control_global_estop_refuses_promptly():
+    """Regression (56B): queued callers refuse promptly under a
+    global emergency stop (53B call-slot queue, 55B lifecycle
+    queue), but a caller already in flight did not -- the
+    bounded waits in _call_client_bounded (decision call) and
+    _run_bounded (health/handshake) polled cancel only
+    (32B/36B), so a stop landing behind a wedged client held
+    the caller for the whole timeout + grace (request timeout
+    alone defaults to 5s and may be far larger) before the
+    delivery fence finally refused with the estop reason.
+    emergency_stop() promises latch-first fail-closed
+    immediately; in-flight waits must abandon promptly with
+    the true estop reason, estop before cancel as at every
+    delivery fence, the abandoned thread's late result
+    discarded exactly as at cancel. A global stop abandon
+    neither latches nor kills: clear it and the same child
+    serves again (51B entry semantics). A local latch landing
+    while the kill queues behind the lifecycle lock likewise
+    frees the in-flight caller at once; the queued stop then
+    kills and manual restart is the one recovery."""
+    import threading
+
+    config = SidecarConfig(
+        startup_timeout_s=10.0, shutdown_grace_s=2.0,
+        request_timeout_s=30.0, backoff_base_s=0.05,
+        backoff_max_s=0.2, health_probe_interval_s=60.0,
+        health_probe_timeout_s=0.5, health_probe_max_failures=3)
+    active = [False]
+    sup = SidecarSupervisor(
+        config, global_estop_check=lambda: active[0])
+    sup.start()
+    old_pid = sup.pid
+    release = threading.Event()
+    real_client = sup._child.client
+
+    class HungClient:
+        def call(self, method, params=None, timeout_s=None,
+                 cancel_event=None, space_id=None):
+            release.wait(timeout=30)
+            return {"status": "ok"}
+
+    def inflight_refusal(fn, land_stop):
+        box = {}
+
+        def caller():
+            try:
+                box["result"] = fn()
+            except BaseException as exc:  # noqa: BLE001
+                box["error"] = exc
+
+        release.clear()
+        sup._child.client = HungClient()  # type: ignore[assignment]
+        worker = threading.Thread(target=caller)
+        worker.start()
+        try:
+            time.sleep(0.5)  # caller in flight behind wedged client
+            started = time.monotonic()
+            land_stop()
+            worker.join(timeout=5.0)
+            assert not worker.is_alive(), (
+                "in-flight caller ignored emergency stop")
+            assert time.monotonic() - started < 3.0
+        finally:
+            release.set()
+            worker.join(timeout=10.0)
+            time.sleep(0.3)  # abandoned inner thread drains
+            if sup._child is not None:
+                sup._child.client = real_client
+        assert isinstance(box.get("error"), SidecarError), box
+        assert "sidecar_emergency_stopped" in box["error"].message
+        return box["error"]
+
+    try:
+        # Decision call in flight, global stop lands.
+        inflight_refusal(
+            lambda: sup.call("probe.echo", {}, timeout_s=30.0),
+            lambda: active.__setitem__(0, True))
+        active[0] = False
+        assert sup.emergency_stopped is False
+        assert sup.pid == old_pid
+        assert sup.health()["status"] == "ok"
+
+        # Control-plane health/handshake in flight, same stop.
+        for fn in (sup.health, sup.handshake):
+            inflight_refusal(
+                fn, lambda: active.__setitem__(0, True))
+            active[0] = False
+            assert sup.emergency_stopped is False
+            assert sup.pid == old_pid
+            assert sup.health()["status"] == "ok"
+
+        # Local latch: emergency_stop() queues its kill behind
+        # the lifecycle lock (held here as a concurrent holder);
+        # the in-flight caller must still fail closed at once.
+        sup._lifecycle_lock.acquire()
+        stopper = threading.Thread(target=sup.emergency_stop)
+        try:
+            inflight_refusal(
+                lambda: sup.call("probe.echo", {}, timeout_s=30.0),
+                stopper.start)
+            assert sup.emergency_stopped is True
+        finally:
+            sup._lifecycle_lock.release()
+            stopper.join(timeout=10.0)
+        assert not stopper.is_alive()
+        assert sup.state is SupervisorState.STOPPED
+        # Manual restart is the one recovery, fresh child.
+        assert sup.restart()["status"] == "ok"
+        assert sup.pid not in (None, old_pid)
+    finally:
+        active[0] = False
+        release.set()
+        sup.stop()
