@@ -1021,6 +1021,21 @@
       "sbom_component_name": "paperclip/dual-engine-daily-summary",
       "type": "upstream_core_port",
       "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/ai/ops_console.py Python judgement deleted (balance alerts judgement (usage-row spend aggregation by provider with whole-map emptying on conversion error, provider union ordering, used_ratio round(cost/cap, 4) half-even with cap/cost gates, alert threshold, pricing status, alerting count; auto-recharge flag only, never executed)); module is now the adapter over src/dual_engine/balance_alerts.py (ops state store, usage rows and provider names stay Python single truth; only typed facts -- identity-encoded provider codes with sort ranks, numeric value facts for cost / spend cap / alert ratio, cost-complete truthiness boolean, auto-recharge flag -- cross IPC, never a provider name or credential), sidecar unavailable fails closed (call raises), never a fabricated alert verdict",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-balance-alerts",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares MIT, covered by repository root LICENSE (MIT); no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form after packages/shared/src/validators/*; JARVIS balance-alerts rules moved verbatim (80000-case differential parity vs deleted Python, 0 mismatches).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/balance-alerts.ts (IPC ops.balance_alerts; Python adapter src/dual_engine/balance_alerts.py + src/ai/ops_console.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-balance-alerts",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
     }
   ],
   "date": "2026-12-19",

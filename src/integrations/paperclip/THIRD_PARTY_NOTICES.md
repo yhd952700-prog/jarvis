@@ -929,3 +929,22 @@ SOFTWARE.
   unavailable fails closed (call raises, no fabricated
   summary verdict).
 - LICENSE.txt unchanged verbatim copy.
+## Dual-engine fifty-eighth batch A: balance alerts core (2026-12-20)
+- sidecar/src/balance-alerts.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE). IPC ops.balance_alerts with
+  Space envelope guard (global_legacy bucket, payload
+  space_id/balance_alerts_space_id cross-space claim refused);
+  JARVIS balance-alerts rules preserved verbatim (80000-case differential parity vs deleted Python, 0 mismatches).
+- src/ai/ops_console.py: Python judgement deleted, now
+  adapter over src/dual_engine/balance_alerts.py; ops state
+  store, usage rows and provider names stay Python; only
+  typed facts (identity-encoded provider codes with sort
+  ranks, numeric value facts for cost / spend cap / alert
+  ratio, cost-complete truthiness boolean, auto-recharge
+  flag) cross IPC, never a provider name or credential;
+  core unavailable fails closed (call raises, no fabricated
+  alert verdict).
+- LICENSE.txt unchanged verbatim copy.

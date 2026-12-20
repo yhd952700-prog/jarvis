@@ -1741,3 +1741,23 @@ def _daily_summary_ts_core(monkeypatch):
     client = contract.oneshot_client()
     monkeypatch.setattr(contract, "default_client", lambda: client)
     yield
+
+
+@pytest.fixture(autouse=True)
+def _balance_alerts_ts_core(monkeypatch):
+    """Balance alerts judgement sole authority is the TS core
+    (dual58 A): inject the explicit one-shot test transport so
+    balance alert tests judge through
+    sidecar/src/balance-alerts.ts, never a Python copy.
+    Scoped to this core only; other cores keep their own
+    injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.balance_alerts as contract
+
+    client = contract.oneshot_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield

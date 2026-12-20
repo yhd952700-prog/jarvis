@@ -1722,7 +1722,7 @@ International License and credited to NVIDIA where Settings lists it.
 ## Paperclip
 移植包：`src/integrations/paperclip/`
 
-#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `211d78aafbeba728921fb47a122cf3b1`, 51885 bytes, verbatim)
+#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `a94c90ebd5741a9150f0174cc906ce89`, 52996 bytes, verbatim)
 
 ````markdown
 # Third-party notices — Paperclip ports
@@ -2656,9 +2656,28 @@ SOFTWARE.
   unavailable fails closed (call raises, no fabricated
   summary verdict).
 - LICENSE.txt unchanged verbatim copy.
+## Dual-engine fifty-eighth batch A: balance alerts core (2026-12-20)
+- sidecar/src/balance-alerts.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE). IPC ops.balance_alerts with
+  Space envelope guard (global_legacy bucket, payload
+  space_id/balance_alerts_space_id cross-space claim refused);
+  JARVIS balance-alerts rules preserved verbatim (80000-case differential parity vs deleted Python, 0 mismatches).
+- src/ai/ops_console.py: Python judgement deleted, now
+  adapter over src/dual_engine/balance_alerts.py; ops state
+  store, usage rows and provider names stay Python; only
+  typed facts (identity-encoded provider codes with sort
+  ranks, numeric value facts for cost / spend cap / alert
+  ratio, cost-complete truthiness boolean, auto-recharge
+  flag) cross IPC, never a provider name or credential;
+  core unavailable fails closed (call raises, no fabricated
+  alert verdict).
+- LICENSE.txt unchanged verbatim copy.
 ````
 
-#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `f17795fcad8588596ec1a173a8eabe59`, 90607 bytes, verbatim)
+#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `07de3be3686159189279045d94a8d3f9`, 92640 bytes, verbatim)
 
 ````json
 {
@@ -3734,6 +3753,29 @@ SOFTWARE.
         "src/tasks/daily_summary.py"
       ],
       "wiring_status": "wired default on: daily summary"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated alert verdict)",
+      "jarvis_path": "src/dual_engine/balance_alerts.py",
+      "jarvis_paths": [
+        "src/dual_engine/balance_alerts.py",
+        "sidecar/src/balance-alerts.ts",
+        "src/ai/ops_console.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine fifty-eighth batch A (2026-12-20): balance alerts judgement (usage-row spend aggregation by provider with whole-map emptying on conversion error, provider union ordering, used_ratio round(cost/cap, 4) half-even with cap/cost gates, alert threshold, pricing status, alerting count; auto-recharge flag only, never executed) true-ported to TypeScript sole authority sidecar/src/balance-alerts.ts (IPC ops.balance_alerts, Space envelope guard with global_legacy bucket, fail-closed no fallback); Python src/ai/ops_console.py judgement deleted, adapter only over src/dual_engine/balance_alerts.py (ops state store, usage rows and provider names stay Python; only typed facts -- identity-encoded provider codes with sort ranks, numeric value facts for cost / spend cap / alert ratio, cost-complete truthiness boolean, auto-recharge flag -- cross IPC, never a provider name or credential). Validator judgement form after packages/shared/src/validators/*; JARVIS criteria preserved verbatim (80000-case differential parity vs deleted Python, 0 mismatches).",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/balance-alerts.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/ai/ops_console.py"
+      ],
+      "wiring_status": "wired default on: balance alerts"
     }
   ],
   "note": "Per-module SBOM registration (source of truth for the ported-upstream components). Merged into the root CycloneDX SBOM docs/compliance/sbom-cyclonedx.json by scripts/generate_sbom.py (ported-components step reads this file); do not hand-edit the generated root inventory.",

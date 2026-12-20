@@ -791,48 +791,112 @@ def _live_pumps() -> Dict[str, Any]:
 # ---------------------------------------------------------------------------
 # 3. A2 balance / quota low-water alerts (warn + flag only, never recharge)
 # ---------------------------------------------------------------------------
+# The aggregation / ratio / threshold judgement lives ONLY in the TS
+# core sidecar/src/balance-alerts.ts (IPC ops.balance_alerts,
+# global_legacy bucket, dual-engine fifty-eighth batch A); this
+# section is the adapter -- the ops state store, usage rows and
+# provider names stay Python single truth, provider names are
+# identity-encoded to integer codes with sort ranks and only typed
+# numeric facts cross IPC, never a provider name or credential.
+# Core unavailable fails closed (call raises); no alert verdict is
+# fabricated and no Python fallback judgement runs.
 
 def balance_alerts(*, store: Optional[OpsStateStore] = None,
                    spends: Optional[Dict[str, Dict[str, Any]]] = None) -> Dict[str, Any]:
+    from src.dual_engine.balance_alerts import GLOBAL_SPACE, default_client
+
     store = store or get_ops_store()
-    spend_map: Dict[str, Dict[str, Any]] = dict(spends or {})
+    configured_names = list(store.balance_providers())
+    names: List[str] = []
+    codes: Dict[str, int] = {}
+
+    def code_of(name: str) -> int:
+        if name not in codes:
+            codes[name] = len(names)
+            names.append(name)
+        return codes[name]
+
+    for name in configured_names:
+        code_of(name)
+    row_facts: List[Dict[str, Any]] = []
+    spend_facts: List[Dict[str, Any]] = []
+    local_spend: Dict[int, Any] = {}
     if spends is None:
+        mode = "rows"
         try:
-            rows = _default_usage_rows()
-            by_provider: Dict[str, Dict[str, Any]] = {}
-            for row in rows:
-                provider = str(row.get("provider") or row.get("model") or "unknown")
-                bucket = by_provider.setdefault(provider, {"cost": 0.0, "cost_complete": True})
-                if row.get("cost") is None:
-                    bucket["cost_complete"] = False
-                else:
-                    bucket["cost"] += float(row["cost"])
-            spend_map = by_provider
-        except Exception:  # noqa: BLE001
-            spend_map = {}
-    providers = sorted(set(store.balance_providers()) | set(spend_map.keys()))
-    items: List[Dict[str, Any]] = []
-    for provider in providers:
-        cfg = store.balance_config(provider)
-        spend = spend_map.get(provider) or {}
-        cost = spend.get("cost")
-        cap = cfg.get("spend_cap")
-        ratio = None
-        alert = False
-        if cap and cost is not None and float(cap) > 0:
-            ratio = round(float(cost) / float(cap), 4)
-            alert = ratio >= cfg["alert_ratio"]
-        items.append({
-            "provider": provider,
-            "spend": cost, "spend_cap": cap, "used_ratio": ratio,
-            "alert_ratio": cfg["alert_ratio"], "alert": alert,
-            "pricing_status": "priced" if spend.get("cost_complete", True) and cost is not None else "unknown",
-            # Auto top-up is a flag only: this plane never recharges.
-            "auto_recharge": cfg["auto_recharge"],
-            "auto_recharge_executed": False,
+            for row in _default_usage_rows():
+                provider = str(row.get("provider") or row.get("model")
+                               or "unknown")
+                row_facts.append({
+                    "code": code_of(provider),
+                    "cost": _overview_fact(row.get("cost")),
+                })
+        except Exception:  # noqa: BLE001 - old aggregation failure shape
+            row_facts = []
+    else:
+        mode = "spends"
+        for provider, raw_spend in dict(spends or {}).items():
+            spend = raw_spend or {}
+            cost = spend.get("cost")
+            code = code_of(provider)
+            local_spend[code] = cost
+            spend_facts.append({
+                "code": code,
+                "cost": _overview_fact(cost),
+                "cost_complete_truthy": bool(
+                    spend.get("cost_complete", True)),
+            })
+    rank = {name: index for index, name in enumerate(sorted(names))}
+    for fact in row_facts + spend_facts:
+        fact["rank"] = rank[names[fact["code"]]]
+    configured_facts: List[Dict[str, Any]] = []
+    local_cap: Dict[int, Any] = {}
+    for name in configured_names:
+        cfg = store.balance_config(name)
+        code = codes[name]
+        local_cap[code] = cfg.get("spend_cap")
+        configured_facts.append({
+            "code": code,
+            "rank": rank[name],
+            "alert_ratio": _overview_fact(cfg["alert_ratio"]),
+            "spend_cap": _overview_fact(cfg.get("spend_cap")),
+            "auto_recharge": bool(cfg["auto_recharge"]),
         })
-    return {"items": items, "count": len(items),
-            "alerting": sum(1 for item in items if item["alert"])}
+    verdict = default_client().call("judge", GLOBAL_SPACE, {
+        "mode": mode,
+        "rows": row_facts,
+        "spends": spend_facts,
+        "configured": configured_facts,
+    })
+    error = verdict.get("error")
+    if error:
+        raise {"ValueError": ValueError, "TypeError": TypeError,
+               "OverflowError": OverflowError}.get(error, ValueError)(
+                   f"balance alerts numeric conversion failed: {error}")
+    items: List[Dict[str, Any]] = []
+    for item in verdict["items"]:
+        code = item["code"]
+        if item["spend_source"] == "aggregated":
+            spend_value: Any = float(item["spend"])
+        elif item["spend_source"] == "provided":
+            spend_value = local_spend.get(code)
+        else:
+            spend_value = None
+        items.append({
+            "provider": names[code],
+            "spend": spend_value,
+            "spend_cap": local_cap.get(code),
+            "used_ratio": (float(item["used_ratio"])
+                           if item["used_ratio"] is not None else None),
+            "alert_ratio": float(item["alert_ratio"]),
+            "alert": item["alert"],
+            "pricing_status": item["pricing_status"],
+            # Auto top-up is a flag only: this plane never recharges.
+            "auto_recharge": item["auto_recharge"],
+            "auto_recharge_executed": item["auto_recharge_executed"],
+        })
+    return {"items": items, "count": verdict["count"],
+            "alerting": verdict["alerting"]}
 
 
 # ---------------------------------------------------------------------------
