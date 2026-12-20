@@ -71,6 +71,7 @@ def test_no_patch_overlap_in_replaced_modules():
         str(p.relative_to(ROOT / "frontend/src"))
         for p in (ROOT / "frontend/src").rglob("*") if p.is_file())
     assert src_files == [
+        "generated/api-client.ts",
         "sw-push.ts",
         "sw.ts",
         "workbench/a11y.tsx",
@@ -81,6 +82,7 @@ def test_no_patch_overlap_in_replaced_modules():
         "workbench/connect-island.tsx",
         "workbench/create-island.tsx",
         "workbench/entry.ts",
+        "workbench/file-preview-chunk.tsx",
         "workbench/files-island.tsx",
         "workbench/form-island.tsx",
         "workbench/islands.tsx",

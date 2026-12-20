@@ -11,13 +11,19 @@
     "@radix-ui/react-switch": "^1.4.6",
     "@radix-ui/react-tabs": "^1.2.6",
     "cmdk": "^1.1.1",
+    "papaparse": "^5.7.2",
+    "pdfjs-dist": "^6.5.438",
+    "@dnd-kit/core": "6.3.1",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
+    "read-excel-file": "^9.3.30"
+,
     "uplot": "1.6.32",
     "@use-gesture/react": "10.3.1"
   },
   "description": "Jarvis workbench islands (roster/chat/create) built and injected into ui2-clean/index.html; sole frontend component layer",
   "devDependencies": {
+    "@types/papaparse": "^5.5.3",
     "@types/react": "^18.3.12",
     "@types/react-dom": "^18.3.1",
     "@vitejs/plugin-react": "^4.3.3",
@@ -37,6 +43,7 @@
   "name": "@jarvis-ai-os/frontend",
   "private": true,
   "scripts": {
+    "build:file-preview": "vite build --config vite.file-preview.config.ts",
     "build:islands": "vite build --config vite.islands.config.ts && node scripts/inject-islands.mjs && vite build --config vite.xterm.config.ts && vite build --config vite.org-flow.config.ts",
     "build:monaco": "node scripts/clean-monaco-assets.mjs && vite build --config vite.monaco.config.ts && node scripts/minify-monaco-assets.mjs",
     "build:org-flow": "vite build --config vite.org-flow.config.ts",
