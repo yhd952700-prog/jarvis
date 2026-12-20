@@ -1272,3 +1272,41 @@ def test_backup_root_priority_all_faces(tmp_path) -> None:
         pass
     else:
         raise AssertionError("relative backup root must be rejected")
+
+
+def test_cert_trust_copy_consistent_across_surfaces() -> None:
+    """Certificate copy must match the 2026-12-15 policy on every
+    user-facing install surface: install never auto-imports trust;
+    only the standalone tool, after showing the SHA-256 fingerprint
+    and explicit confirmation, imports into the current-user store.
+    ISS welcome (both branches), NSI welcome and the zip PS1
+    completion message must all say so; no surface may promise
+    automatic import or that prompts stop after install."""
+    before = (ROOT / "installer/assets/BEFORE-INSTALL.txt").read_text(
+        encoding="utf-8")
+    stage = (ROOT / "packaging/stage_payload.py").read_text(encoding="utf-8")
+    build = (ROOT / "packaging/build_windows_installer.ps1").read_text(
+        encoding="utf-8-sig")
+    guide = (ROOT / "docs/END-USER-GUIDE.md").read_text(encoding="utf-8")
+    surfaces = {"ISS": ISS, "NSI": NSI, "PS1": PS1, "BEFORE": before,
+                "stage": stage, "build": build, "guide": guide}
+    for name, text in surfaces.items():
+        for bad in ("会自动把签名证书导入", "无需单独装证书",
+                    "升级不再弹此提示", "自签名与自动信任"):
+            assert bad not in text, f"{name} still promises {bad}"
+    # ISS welcome: both data-dir branches carry the policy sentence.
+    assert ISS.count("安装不会自动导入签名证书") >= 2
+    assert ISS.count("测试证书工具（安装信任）") >= 3  # welcome x2 + icon
+    # NSI welcome and zip PS1 completion: same guidance, not silence.
+    welcome = NSI[NSI.index("MUI_WELCOMEPAGE_TEXT"):]
+    welcome = welcome[:welcome.index("\n")]
+    assert "不会自动导入" in welcome, welcome
+    assert "指纹" in welcome, welcome
+    done = PS1[PS1.index('Write-Host "安装完成。"'):]
+    assert "不会自动导入" in done
+    assert "测试证书工具（安装信任）" in done
+    assert "指纹" in done
+    assert "确认" in done
+    # Guide must name the real signer, not the retired subject.
+    assert "CN=LIUHAO GLOBAL" in guide
+    assert "CN=贾维斯, O=Jarvis" not in guide

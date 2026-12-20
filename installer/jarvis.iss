@@ -108,7 +108,7 @@ MinVersion=10.0.10240
 UninstallDisplayName={#AppName}
 ; 卸载列表里的图标也必须是我们自己的，否则会显示为默认空白图标。
 UninstallDisplayIcon={app}\assets\jarvis.ico
-; 安装前展示的中文说明：自签名与自动信任、不含模型、数据保留策略。
+; 安装前展示的中文说明：自签名与不自动导入信任、不含模型、数据保留策略。
 InfoBeforeFile=assets\BEFORE-INSTALL.txt
 ; 图标由构建脚本从前端 PNG 自动转换；缺失时退回默认图标。
 #if FileExists("assets\jarvis.ico")
@@ -1318,13 +1318,13 @@ begin
   if ResolvedDataDir <> '' then
     Welcome :=
       '本安装包使用项目自签名证书（签名者：LIUHAO GLOBAL），未由公开权威 CA 签发；首次运行 Windows 可能提示「未知发布者」或「Windows 已保护你的电脑」。' + #13#10 +
-      '这是自签名证书的正常现象：点「更多信息」→「仍要运行」即可继续。安装时会自动把签名证书导入本机信任，之后升级不再弹此提示，无需单独装证书。' + #13#10#13#10 +
+      '这是自签名证书的正常现象：点「更多信息」→「仍要运行」即可继续。安装不会自动导入签名证书、也不静默写信任存储；如需本机信任，装完后主动运行开始菜单「测试证书工具（安装信任）」，核对 SHA-256 指纹并明确确认后才导入当前用户存储。' + #13#10#13#10 +
       '程序装到：' + DirForDisplay(ResolvedAppDir) + #13#10 +
       '数据放在：' + DirForDisplay(ResolvedDataDir) + '（账号与聊天记录；卸载默认保留）'
   else
     Welcome :=
       '本安装包使用项目自签名证书（签名者：LIUHAO GLOBAL），未由公开权威 CA 签发；首次运行 Windows 可能提示「未知发布者」或「Windows 已保护你的电脑」。' + #13#10 +
-      '这是自签名证书的正常现象：点「更多信息」→「仍要运行」即可继续。安装时会自动把签名证书导入本机信任，之后升级不再弹此提示，无需单独装证书。' + #13#10#13#10 +
+      '这是自签名证书的正常现象：点「更多信息」→「仍要运行」即可继续。安装不会自动导入签名证书、也不静默写信任存储；如需本机信任，装完后主动运行开始菜单「测试证书工具（安装信任）」，核对 SHA-256 指纹并明确确认后才导入当前用户存储。' + #13#10#13#10 +
       '程序装到：' + DirForDisplay(ResolvedAppDir) + #13#10 +
       '数据目录：请在「数据目录」页确认（已预填 ' +
       DirForDisplay(DefaultLegacyDataDir) + '，可自行改选）。';
@@ -1351,9 +1351,9 @@ begin
   WizardForm.WelcomeLabel2.Caption := Welcome;
   { 默认高度只够两三行，这里内容更长，按行数放开高度以免被裁切。 }
   if NoNonSystemDrive then
-    WizardForm.WelcomeLabel2.Height := ScaleY(250)
+    WizardForm.WelcomeLabel2.Height := ScaleY(280)
   else
-    WizardForm.WelcomeLabel2.Height := ScaleY(190);
+    WizardForm.WelcomeLabel2.Height := ScaleY(220);
 end;
 
 { 离开「目录选择」与「数据目录」页时校验，并把用户真正填的值写回全局变量。

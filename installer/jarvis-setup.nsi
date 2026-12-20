@@ -56,7 +56,7 @@ VIAddVersionKey "FileVersion" "${VERSION}.0"
 !define MUI_ICON "../dist/Jarvis-${VERSION}/assets/jarvis.ico"
 !define MUI_UNICON "../dist/Jarvis-${VERSION}/assets/jarvis.ico"
 !define MUI_WELCOMEPAGE_TITLE "安装 Jarvis ${VERSION}"
-!define MUI_WELCOMEPAGE_TEXT "将把 Jarvis（贾维斯）装到你的电脑上。$\r$\n$\r$\n安装完成后首次启动会弹出设置向导：数据目录 → 管理员账号 → 模型（模型 Key 由你自己填，安装器里没有 Key）。"
+!define MUI_WELCOMEPAGE_TEXT "将把 Jarvis（贾维斯）装到你的电脑上。$\r$\n$\r$\n安装完成后首次启动会弹出设置向导：数据目录 → 管理员账号 → 模型（模型 Key 由你自己填，安装器里没有 Key）。$\r$\n$\r$\n本安装包使用项目自签名证书（签名者：LIUHAO GLOBAL），Windows 可能提示「未知发布者」，点「更多信息」→「仍要运行」即可。安装不会自动导入签名证书、也不静默写信任存储；如需本机信任，装完后主动运行开始菜单「测试证书工具（安装信任）」，核对 SHA-256 指纹并明确确认后才导入当前用户存储。"
 !define MUI_FINISHPAGE_TITLE "Jarvis ${VERSION} 已安装"
 !define MUI_FINISHPAGE_TEXT "安装完成，Jarvis 正在启动。$\r$\n$\r$\n桌面与开始菜单里都有 Jarvis 快捷方式；关窗口后服务驻留托盘继续运行。数据目录默认在 D:\JarvisData，卸载时默认保留。"
 
