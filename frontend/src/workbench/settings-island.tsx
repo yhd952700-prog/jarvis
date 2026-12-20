@@ -53,6 +53,7 @@ export interface SettingsSnapshot {
     routineRun: string; routineRunState: string; routineRunTag: string;
     auditTrend: string; auditTrendState: string; auditTrendTag: string;
     backupSnap: string; backupSnapState: string; backupSnapTag: string;
+    evolution: string; evolutionState: string; evolutionTag: string;
     logsDays: number; logsCapMiB: number;
     logsDaysLocked: boolean; logsCapLocked: boolean;
     about: string; version: string; update: string;
@@ -252,6 +253,9 @@ function OpsRows({ snap, bridge }: { snap: SettingsSnapshot; bridge: SettingsBri
       <Line t="关于" d={o.about}>{btn("copyver", "复制版本")}</Line>
       <Line t="更新" d={o.update}>
         {btn("check", o.busy === "check" ? "检查中…" : "检查更新", "", o.busy === "check")}
+      </Line>
+      <Line t="进化中心" d={o.evolution} state={o.evolutionState}>
+        <Tag t={o.evolutionTag} />
       </Line>
       <Line t="备份清单" d={o.backupSnap} state={o.backupSnapState}>
         <Tag t={o.backupSnapTag} />
