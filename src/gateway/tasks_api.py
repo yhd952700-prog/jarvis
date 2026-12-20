@@ -128,20 +128,14 @@ def _task_space_member_ok(viewer: Any, task: Dict[str, Any]) -> bool:
     非 root 调用者须本人是该 Space 成员——owner 命中/自报省略
     都不绕门（审批五六同口径）；root/内部调用不限域。判定故障
     fail-closed。"""
-    space_id = str(task.get("space_id") or "").strip()
-    if not space_id:
-        return True
     from .ai_management import _as_viewer
+    from .space_guard import entity_space_member_ok
 
     real = _as_viewer(viewer)
-    if real is None or real.is_root:
+    if real is None:
         return True
-    try:
-        from ..company_space import get_company_space_store
-        return get_company_space_store().get_membership(
-            space_id, real.principal) is not None
-    except Exception:  # noqa: BLE001 - fail-closed
-        return False
+    return entity_space_member_ok(
+        real.principal, task.get("space_id"), is_root=real.is_root)
 
 
 def _visible_task_or_none(ledger, viewer: Any, task_id: str) -> Optional[Dict[str, Any]]:

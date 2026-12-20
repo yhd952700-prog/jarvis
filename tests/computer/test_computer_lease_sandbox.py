@@ -275,7 +275,8 @@ def test_automation_gate_space_default_off_and_per_space_on(registry):
            "JARVIS_AUTOMATION_BACKEND": "native"}
     gate = AutomationGate(
         env=env,
-        space_desktop_checker=registry.is_space_desktop_enabled)
+        space_desktop_checker=registry.is_space_desktop_enabled,
+        space_member_checker=lambda p, s: True)
     meta = {"kind": "human"}
     assert gate.evaluate("owner", metadata=meta).allowed is False
     closed = gate.evaluate("owner", metadata=meta, space_id="space-a")

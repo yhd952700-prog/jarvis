@@ -81,6 +81,39 @@ def space_principals(context: AccountContext):
     return [context.principal]
 
 
+def principal_is_root(principal: str) -> bool:
+    """主体是否 root/零账号本地主人（与 account_context standalone
+    同口径）；判定故障按非 root 收窄。"""
+    try:
+        from ..kernels.identity import get_identity_manager
+
+        manager = get_identity_manager()
+        node = manager.get_account(str(principal or ""))
+        return bool(node is not None and node.is_root) or (
+            node is None and not manager.account_nodes())
+    except Exception:  # noqa: BLE001 - fail-closed
+        return False
+
+
+def entity_space_member_ok(principal: str, space_id,
+                           *, is_root: bool = False) -> bool:
+    """实体 Space 成员门（唯一判定，tasks/routines/reminders 共用）。
+
+    实体 space_id 非空时，非 root 调用者须本人是该 Space 成员——
+    owner 命中、子树命中、自报省略都不绕门（审批五六口径）；
+    root 不限域；无 Space 的 legacy/global 实体沿既有 owner 口径，
+    本门不放宽也不收窄。判定故障 fail-closed。"""
+    cleaned = str(space_id or "").strip()
+    if not cleaned or is_root:
+        return True
+    try:
+        from ..company_space import get_company_space_store
+        return get_company_space_store().get_membership(
+            cleaned, str(principal or "")) is not None
+    except Exception:  # noqa: BLE001 - fail-closed
+        return False
+
+
 def require_owner_admin(context: AccountContext) -> None:
     """管理面写/读：仅根账号（含零账号本地会话）。"""
     if not context.is_root:

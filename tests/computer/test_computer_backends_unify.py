@@ -95,7 +95,8 @@ def test_gate_rejects_fake_env_native_only():
 
     env = {"JARVIS_AUTOMATION_ENABLED": "1",
            "JARVIS_AUTOMATION_BACKEND": "fake"}
-    gate = AutomationGate(env=env, space_desktop_checker=lambda s: True)
+    gate = AutomationGate(env=env, space_desktop_checker=lambda s: True,
+                          space_member_checker=lambda p, s: True)
     decision = gate.evaluate("owner", metadata={"kind": "human"},
                              space_id="space-1")
     assert decision.allowed is False

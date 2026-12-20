@@ -95,6 +95,7 @@ def test_native_backend_is_supported_since_046():
     gate = AutomationGate(
         env={"JARVIS_AUTOMATION_ENABLED": "1", "JARVIS_AUTOMATION_BACKEND": "native"},
         space_desktop_checker=lambda space: space == "space-test",
+        space_member_checker=lambda p, s: True,
     )
     tools = build_automation_tools("jarvis", metadata={"kind": "human"},
                                    gate=gate, space_id="space-test")
@@ -113,6 +114,7 @@ def test_all_gates_open_registers_only_control_tools(tmp_path):
     gate = AutomationGate(
         env={"JARVIS_AUTOMATION_ENABLED": "1", "JARVIS_AUTOMATION_BACKEND": "native"},
         space_desktop_checker=lambda space: space == "space-test",
+        space_member_checker=lambda p, s: True,
     )
     tools = build_automation_tools(
         "jarvis",

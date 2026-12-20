@@ -4,7 +4,9 @@
 默认状态全是关闭：未显式配置时工具列表必须为空，而不是"注册了但拒绝执行"。
 Space 闸（backend-five 第三批）：本机桌面控制默认关闭、逐 Space 开启，
 开关登记在 src.computer.lease 的唯一登记表；缺 space_id 或该 Space
-未显式开启即关闭（fail-closed）。
+未显式开启即关闭（fail-closed）。第十一批补 membership：自报已开启
+的他人 Space 不构成权限——非 root 调用者须本人是该 Space 成员，
+否则与未开启同形关闭（不泄漏开关态）；root/零账号本地不限域。
 """
 
 from __future__ import annotations
@@ -69,6 +71,9 @@ class AutomationGate:
         space_desktop_checker: ``(space_id) -> bool`` 逐 Space 本机桌面
             开关查询；默认查 src.computer.lease 唯一登记（默认关）。
             查询异常即关闭，绝不失败开放。
+        space_member_checker: ``(principal, space_id) -> bool`` 调用者
+            是否可进入该 Space；默认服务端验 space_memberships
+            （root/零账号本地不限域），异常即关闭。
     """
 
     def __init__(
@@ -78,11 +83,13 @@ class AutomationGate:
         backend_kinds: Sequence[str] = SUPPORTED_BACKENDS,
         principal_kind_resolver: Optional[Callable[[str], Optional[str]]] = None,
         space_desktop_checker: Optional[Callable[[str], bool]] = None,
+        space_member_checker: Optional[Callable[[str, str], bool]] = None,
     ) -> None:
         self._env = env
         self._backend_kinds = tuple(str(k).strip().lower() for k in backend_kinds)
         self._resolver = principal_kind_resolver
         self._space_checker = space_desktop_checker
+        self._member_checker = space_member_checker
 
     def _get(self, key: str) -> Optional[str]:
         if self._env is not None:
@@ -112,7 +119,8 @@ class AutomationGate:
         principal_open = bool(str(principal or "").strip()) and principal_kind == "human"
 
         space = str(space_id or "").strip()
-        space_open = bool(space) and self._space_desktop_open(space)
+        space_open = (bool(space) and self._space_member_ok(principal, space)
+                      and self._space_desktop_open(space))
 
         reasons = []
         if not assembly_open:
@@ -136,6 +144,19 @@ class AutomationGate:
             space_open=space_open,
             space_id=space,
         )
+
+    def _space_member_ok(self, principal: str, space_id: str) -> bool:
+        try:
+            if self._member_checker is not None:
+                return bool(self._member_checker(principal, space_id))
+            from ..gateway.space_guard import (
+                entity_space_member_ok, principal_is_root)
+
+            return entity_space_member_ok(
+                principal, space_id,
+                is_root=principal_is_root(principal))
+        except Exception:  # noqa: BLE001 - 查询失败即关闭
+            return False
 
     def _space_desktop_open(self, space_id: str) -> bool:
         try:
