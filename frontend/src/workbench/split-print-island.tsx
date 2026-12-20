@@ -15,6 +15,7 @@
 import React from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { flushSync } from "react-dom";
+import { FormSelect } from "./form-island";
 
 export interface SplitEmployee {
   id: string; name: string; role: string;
@@ -61,12 +62,12 @@ function ColumnView({ snap, bridge, side }:
   return (
     <section className="jc-sp-col" aria-label={"对比列" + (side + 1)}>
       <div className="jc-sp-colhead">
-        <select aria-label={"选择员工" + (side + 1)} value={col.botId}
-          onChange={(e) => bridge.onPickColumn(side, e.target.value)}>
+        <FormSelect aria-label={"选择员工" + (side + 1)} value={col.botId}
+          onValueChange={(v) => bridge.onPickColumn(side, v)}>
           {snap.employees.map((e) => (
             <option key={e.id} value={e.id}>{e.name} · {e.role}</option>
           ))}
-        </select>
+        </FormSelect>
         <button type="button" className="chip"
           onClick={() => bridge.onOpenWindow(col.botId)}>新窗口打开</button>
       </div>

@@ -45,7 +45,7 @@ def test_no_native_select_or_handrolled_switch_tablist_left():
         assert "<select" not in src, f.name
         assert "</select>" not in src, f.name
         total += src.count("<FormSelect")
-    assert total == 46, total
+    assert total == 47, total  # + split-print column picker
     skills = (WB / "skills-island.tsx").read_text(encoding="utf-8")
     assert "<FormSwitch" in skills and 'role="switch"' not in skills
     settings = (WB / "settings-island.tsx").read_text(encoding="utf-8")
