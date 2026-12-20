@@ -13,6 +13,7 @@ from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any, Dict, List, Optional
 
+from src.common.multipart_form import MultipartField, encode_multipart_form
 from .base_adapter import (
     AuthType,
     BaseIntegrationAdapter,
@@ -633,20 +634,10 @@ class ConfluenceAdapter(BaseIntegrationAdapter):
         self._mark_request()
 
         url = self._build_url(f"content/{container_id}/child/attachment")
-        boundary = "----JarvisConfluenceBoundary7MA4YWxkTrZu0gW"
-
-        # Build multipart body
-        parts = []
-        parts.append(f"--{boundary}")
-        parts.append(
-            f'Content-Disposition: form-data; name="file"; filename="{filename}"'
-        )
-        parts.append(f"Content-Type: {content_type}")
-        parts.append("")
-
-        body = "\r\n".join(parts).encode("utf-8")
-        body += file_data
-        body += f"\r\n--{boundary}--\r\n".encode("utf-8")
+        body, multipart_content_type = encode_multipart_form([
+            MultipartField("file", file_data, filename=filename,
+                           content_type=content_type),
+        ])
 
         import base64
         username = self.config.username or ""
@@ -657,7 +648,7 @@ class ConfluenceAdapter(BaseIntegrationAdapter):
         headers = {
             "Authorization": f"Basic {encoded}",
             "X-Atlassian-Token": "no-check",
-            "Content-Type": f"multipart/form-data; boundary={boundary}",
+            "Content-Type": multipart_content_type,
         }
         if comment:
             headers["X-Comment"] = comment

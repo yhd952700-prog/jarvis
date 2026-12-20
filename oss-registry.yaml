@@ -1927,10 +1927,10 @@ components:
   - name: requests-toolbelt
     import_name: requests_toolbelt
     license: Apache Software License
-    category: runtime-transitive
-    used: "no"
+    category: runtime
+    used: "yes"
     risk: low
-    action: 保持；0.4.6 随包版本 1.0.0，传递依赖。
+    action: "src/ 直接 import（requests_toolbelt，单出口 src/common/multipart_form.py）；multipart/form-data 编码唯一权威，2026-12-19 全球扩展第十六批分片 A 真替换五处手拼 multipart（box 上传/新版本、clickup/confluence 附件、wordpress 媒体、验收脚本 http_upload：固定 boundary、filename/content_type 头注入、文件段缺空行严格解析器拒收），随包实测 1.0.0（Apache-2.0，dist-info LICENSE 文件+Classifier 实测），pyproject 直接声明，锁再生留合并协调员（只差直接依赖边）。"
 
   - name: rich-rst
     import_name: rich_rst

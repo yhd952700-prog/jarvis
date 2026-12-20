@@ -14,6 +14,7 @@ from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any, Dict, List, Optional
 
+from src.common.multipart_form import MultipartField, encode_multipart_form
 from .base_adapter import (
     AuthType,
     BaseIntegrationAdapter,
@@ -714,21 +715,14 @@ class ClickUpAdapter(BaseIntegrationAdapter):
         self._mark_request()
 
         url = self._build_url(f"task/{task_id}/attachment")
-        boundary = "----JarvisBoundary7MA4YWxkTrZu0gW"
-        body_lines = []
-        body_lines.append(f"--{boundary}")
-        body_lines.append(
-            f'Content-Disposition: form-data; name="attachment"; filename="{filename}"'
-        )
-        body_lines.append(f"Content-Type: {content_type}")
-        body_lines.append("")
-        body_bytes = "\r\n".join(body_lines).encode("utf-8")
-        body_bytes += file_data
-        body_bytes += f"\r\n--{boundary}--\r\n".encode("utf-8")
+        body_bytes, multipart_content_type = encode_multipart_form([
+            MultipartField("attachment", file_data, filename=filename,
+                           content_type=content_type),
+        ])
 
         headers = {
             "Authorization": self.config.api_key or self.config.access_token or "",
-            "Content-Type": f"multipart/form-data; boundary={boundary}",
+            "Content-Type": multipart_content_type,
         }
 
         self._log_request("POST", url, headers, f"<binary {len(file_data)} bytes>")
