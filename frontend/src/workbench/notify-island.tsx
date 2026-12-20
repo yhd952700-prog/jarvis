@@ -6,8 +6,9 @@
 // (Paperclip LiveUpdates, batch 2A) and re-renders this snapshot; this
 // island opens no SSE, WebSocket or poll loop of its own.
 // Backend contract (existing adapter channel): GET /v1/a2a/notifications,
-// POST .../{id}/ack, POST .../ack-all, DELETE .../{id}; push/voice
-// status foot via pushStatus/voiceStatus and their existing actions.
+// POST .../{id}/ack, POST .../ack-all, DELETE .../{id}; push/voice/ocr
+// status foot via pushStatus/voiceStatus/ocrStatus (multimodal health
+// surface: host precomputes honest tier labels, island only renders).
 import React from "react";
 import { createRoot, type Root } from "react-dom/client";
 
@@ -18,11 +19,8 @@ export interface NotifyItem {
 export interface NotifyFoot {
   live: boolean;
   push: { err: boolean; enabled: boolean; subscriptionsHere: number } | null;
-  voice: {
-    err: boolean;
-    sttAvailable: boolean; sttHint: string;
-    ttsAvailable: boolean; ttsHint: string;
-  } | null;
+  voice: { err: boolean; sttLabel: string; ttsLabel: string } | null;
+  ocr: { err: boolean; label: string } | null;
 }
 export interface NotifySnapshot {
   live: boolean;
@@ -81,15 +79,18 @@ function Foot({ foot, bridge }: { foot: NotifyFoot; bridge: NotifyBridge }) {
       {foot.voice && !foot.voice.err ? (
         <>
           <div className="jc-nvoice">
-            语音输入：{foot.voice.sttAvailable ? "可用" : "未接通" + (foot.voice.sttHint ? "（" + foot.voice.sttHint + "）" : "")}
+            语音输入：{foot.voice.sttLabel}
             <br />
-            语音朗读：{foot.voice.ttsAvailable ? "可用" : "未接通" + (foot.voice.ttsHint ? "（" + foot.voice.ttsHint + "）" : "")}
+            语音朗读：{foot.voice.ttsLabel}
           </div>
           <div className="row2">
             <button type="button" onClick={() => bridge.onSpeak()}>试听语音</button>
           </div>
         </>
-      ) : <div className="jc-nvoice">语音状态读取中…</div>}
+      ) : <div className="jc-nvoice">{foot.voice ? "语音状态读取失败（后端未返回）" : "语音状态读取中…"}</div>}
+      {foot.ocr && !foot.ocr.err ? (
+        <div className="jc-nvoice">拍照识字：{foot.ocr.label}</div>
+      ) : <div className="jc-nvoice">{foot.ocr ? "拍照识字状态读取失败（后端未返回）" : "拍照识字状态读取中…"}</div>}
     </div>
   );
 }

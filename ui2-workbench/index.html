@@ -4027,6 +4027,7 @@ Error generating stack: `+i.message+`
     return once().catch(function(e){if(e&&e.status===401){token=null;return connect().then(once)}throw e});
   }
   function voiceStatus(){return request("/v1/voice/status")}
+  function ocrStatus(){return request("/v1/ocr/status")}
   function voiceTranscribe(blob){
     function once(){
       var fd=new FormData();
@@ -5368,6 +5369,7 @@ Error generating stack: `+i.message+`
     pushStatus: pushStatus, pushSetEnabled: pushSetEnabled, pushVapidKey: pushVapidKey,
     pushSubscribe: pushSubscribe, pushUnsubscribe: pushUnsubscribe, pushTest: pushTest,
     voiceStatus: voiceStatus, voiceTranscribe: voiceTranscribe, voiceSpeak: voiceSpeak,
+    ocrStatus: ocrStatus,
     opsHealth: opsHealth, opsSidecarRestart: opsSidecarRestart, opsSubsystems: opsSubsystems, opsScheduler: opsScheduler, opsTracing: opsTracing, opsLogs: opsLogs,
     opsLogsSave: opsLogsSave, opsLogsPrune: opsLogsPrune,
     opsAbout: opsAbout, opsUpgradeStatus: opsUpgradeStatus,
@@ -10473,7 +10475,7 @@ if(window.JarvisClean&&JarvisClean.register)JarvisClean.register("botmenu",{open
 (function(){
 "use strict";
 var KIND={done:"做完了",stuck:"卡住了",needs_decision:"要你拍板",budget:"预算提醒"};
-var items=[],seen={},firstLoad=true,push=null,voice=null,panelOpen=false;
+var items=[],seen={},firstLoad=true,push=null,voice=null,ocr=null,panelOpen=false;
 var toasts=[],toastSeq=0,notifyIsland=null;
 function fail(e){toast(JarvisAdapter.errorText(e))}
 function notifyBoot(){if(notifyIsland)return notifyIsland;
@@ -10560,9 +10562,31 @@ function loadMeta(){
  if(!live())return;
  JarvisAdapter.pushStatus().then(function(r){push=r;render()}).catch(function(){push={err:true};render()});
  JarvisAdapter.voiceStatus().then(function(r){voice=r;render()}).catch(function(){voice={err:true};render()});
+ JarvisAdapter.ocrStatus().then(function(r){ocr=r;render()}).catch(function(){ocr={err:true};render()});
+}
+/* 多模态可用性如实分档（V3提前线C）：引擎没装/模型未下载/云端/
+   本机可用分开说，未连接或读取失败绝不报可用。状态权威后端
+   /v1/voice/status + /v1/ocr/status，经 adapter 单通道。 */
+function sttTierLabel(){
+ var s=(voice&&voice.stt)||{};
+ var cloud=!!(voice&&voice.providers&&voice.providers.stt==="openai");
+ if(!s.available)return "未接通"+(s.install_hint?"（"+s.install_hint+"）":"");
+ if(cloud)return "可用（云端引擎，录音会发到所配置的云端服务）";
+ if(s.model_ready===false)return "引擎已装（"+(s.engine||"本机引擎")+"），模型未下载，首次使用需联网下载一次";
+ return "可用（"+(s.engine||"本机引擎")+"，模型已在本地）";
+}
+function ttsTierLabel(){
+ var s=(voice&&voice.tts)||{};
+ var cloud=!!(voice&&voice.providers&&voice.providers.tts==="openai");
+ if(!s.available)return "未接通"+(s.install_hint?"（"+s.install_hint+"）":"");
+ if(cloud)return "可用（云端引擎，文字会发到所配置的云端服务）";
+ return "可用（"+(s.engine||"本机引擎")+"）";
+}
+function ocrTierLabel(){
+ if(!ocr||!ocr.available)return "未接通"+((ocr&&ocr.install_hint)?"（"+ocr.install_hint+"）":"");
+ return "可用（"+(ocr.engine||"rapidocr")+"，"+(ocr.needs_review_note||"识别结果请核对")+"）";
 }
 function notifySnapshot(){
- var stt=(voice&&voice.stt)||{},tts=(voice&&voice.tts)||{};
  return {live:live(),unread:unread(),
   items:items.map(function(n){return {id:String(n.id),
    kindLabel:KIND[n.kind]||n.kind||"通知",title:n.title||"",body:n.body||"",
@@ -10571,9 +10595,9 @@ function notifySnapshot(){
   foot:{live:live(),
    push:push?{err:!!push.err,enabled:!!push.enabled,
     subscriptionsHere:push.subscriptionsHere||0}:null,
-   voice:voice?{err:!!voice.err,sttAvailable:!!stt.available,
-    sttHint:stt.install_hint||"",ttsAvailable:!!tts.available,
-    ttsHint:tts.install_hint||""}:null}};
+   voice:voice?{err:!!voice.err,sttLabel:voice.err?"":sttTierLabel(),
+    ttsLabel:voice.err?"":ttsTierLabel()}:null,
+   ocr:ocr?{err:!!ocr.err,label:ocr.err?"":ocrTierLabel()}:null}};
 }
 function render(){var isl=notifyBoot();if(!isl)return;
  isl.renderPanel("jcNPanel",notifySnapshot())}
