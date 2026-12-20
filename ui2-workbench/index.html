@@ -9458,6 +9458,7 @@ function opsLogsView(){
 function sidecarLabel(sc){
  if(!sc||!sc.state)return "状态未知";
  if(sc.emergency_stopped)return "已急停锁定（判定暂停，需手动重启）";
+ if(sc.global_emergency_stop)return sc.state==="not_started"?"全局急停中（不会自动启动）":"全局急停中（判定暂停）";
  return {running:"运行中",starting:"启动中",restarting:"崩溃后自动恢复中",
   stopping:"停止中",not_started:"待首次启动",stopped:"已停止（需手动重启）",
   failed:"已失败（需手动重启）"}[sc.state]||("状态 "+sc.state)}

@@ -304,9 +304,13 @@ class SidecarSupervisor:
 
         RUNNING returns. STARTING/RESTARTING waits for the monitor's
         bounded-backoff respawn instead of refusing mid-recovery.
-        STOPPED starts only when ``allow_start`` (first use); after an
-        explicit/emergency stop callers pass False so nothing silently
-        respawns. FAILED (restart budget exhausted) and the emergency
+        STOPPED starts only for lazy first use: ``allow_start`` is
+        honoured only while no child has ever come up, re-checked at
+        the STOPPED decision point — a caller that computed
+        ``allow_start`` before the first start finished and waited
+        out STARTING/STOPPING must not silently respawn (and clear
+        the restart budget) after an explicit stop landed meanwhile.
+        FAILED (restart budget exhausted) and the emergency
         latch never auto-recover here and never silently reset the
         restart budget: only explicit restart() recovers."""
         deadline = time.monotonic() + wait_s
@@ -357,8 +361,10 @@ class SidecarSupervisor:
                     "manual restart required",
                     retryable=True,
                 )
-            # STOPPED
-            if not allow_start:
+            # STOPPED: lazy first start only. ever_started is
+            # re-checked here, not trusted from the caller's
+            # allow_start snapshot (see docstring).
+            if not allow_start or self.ever_started:
                 raise SidecarError(
                     ErrorCode.SIDECAR_UNAVAILABLE,
                     "sidecar is stopped; manual restart required",
