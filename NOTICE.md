@@ -188,6 +188,13 @@ or an @mention query is typed (fuzzy employee-name ranking). Full
 texts: `docs/compliance/licenses/Uqr-MIT.txt`,
 `docs/compliance/licenses/FuseJs-Apache-2.0.txt`.
 
+copy-to-clipboard (MIT License, Copyright (c) 2017 sudodoki):
+`copy-to-clipboard` 4.0.2 (npm dependency of `frontend/`) extends
+the same lazy assist chunk as the sole clipboard writer (async
+Clipboard API with execCommand fallback for non-secure contexts;
+prompt fallback off) for session-record copy. Full text:
+`docs/compliance/licenses/CopyToClipboard-MIT.txt`.
+
 diff (BSD 3-Clause License, Copyright (c) 2009-2015 Kevin Decker)
 and pinyin-pro (MIT License, Copyright (c) 2022-present zh-lx):
 `diff` 9.0.0 and `pinyin-pro` 3.29.5 (npm dependencies of
@@ -344,3 +351,17 @@ is the sole RSS/Atom parsing authority for the subscription monitor
 dependency feedparser-sgmllib 2.1.0 is PSF-2.0. Both are used
 unmodified as installed packages; license texts ship with the
 packages and are inventoried in compliance/LICENSE-INVENTORY.md.
+
+Security gate tooling (2026-12-20, dev/CI only, not shipped): Bandit
+1.9.4 (Apache-2.0) static security scan, pip-audit 2.10.1 (Apache-2.0)
+dependency CVE scan, Gitleaks 8.24.3 (MIT) secret scan -- unified by
+scripts/security_gate.py, report-only first, hard gate after baseline
+calibration; secret values are never echoed (--redact).
+
+json-repair 0.64.10 (MIT License, Copyright (c) Stefano Baccianella,
+https://github.com/mangiucugna/json_repair) is the sole authority for
+repairing malformed LLM JSON output (`src/common/llm_json.py`, niche
+open-source line B shard A, 2026-12-20). Used unmodified as an
+installed package with zero runtime dependencies; license text ships
+with the package and is inventoried in
+compliance/LICENSE-INVENTORY.md and docs/compliance/sbom-cyclonedx.json.

@@ -148,12 +148,18 @@ def test_skill_learn_generator_roundtrip():
 
 
 def test_authority_pin():
-    """唯一权威钉：skill_draft 必须真 import yaml，不得再手写逐行解析。"""
+    """唯一权威钉：skill_draft 委托 python-frontmatter 单出口，不得手写解析。"""
     import pathlib
 
     src = (
         pathlib.Path(__file__).resolve().parents[1]
         / "src/integrations/hermes/skill_draft.py"
     ).read_text(encoding="utf-8")
-    assert "import yaml" in src
+    assert "src.common.skill_frontmatter" in src
+    assert "import yaml" not in src
     assert 'partition(":")' not in src
+    common = (
+        pathlib.Path(__file__).resolve().parents[1]
+        / "src/common/skill_frontmatter.py"
+    ).read_text(encoding="utf-8")
+    assert "from frontmatter.default_handlers import YAMLHandler" in common

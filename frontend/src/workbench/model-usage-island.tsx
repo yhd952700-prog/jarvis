@@ -70,6 +70,21 @@ export interface UsageSnapshot {
     dailyByModel: { date: string; model: string; calls: number;
       totalTokens: number }[];
   } | null;
+  // 经营指标（数据分析预测模拟线）：口径登记在后端
+  // metrics_registry，结论带口径；样本不足/未定价如实标注，
+  // 不编数字。方案默认值只供推演对比，不自动执行。
+  metrics?: {
+    unavailable?: boolean;
+    completionRate: number | null;
+    completed: number; terminal: number;
+    cycleP50Hours: number | null; cycleP90Hours: number | null;
+    cycleSample: number;
+    topModel: string; topModelShare: number | null;
+    overloaded: string[];
+    flaggedDates: string[];
+    forecastNote: string;
+    scenarioNote: string;
+  } | null;
 }
 export interface UsageBridge {
   formatCents(cents: number): string;
@@ -401,6 +416,42 @@ function UsagePanel({ snap, bridge }: { snap: UsageSnapshot; bridge: UsageBridge
                               : "；含未定价模型，费用只报已知部分"}
                           </p>
                         </>)}
+                </div>
+                <div className="card" style={{ marginTop: 12 }}>
+                  <div className="k">经营指标（口径可复算）</div>
+                  {!snap.metrics || snap.metrics.unavailable
+                    ? <p style={{ fontSize: 13 }}>指标面暂不可用</p>
+                    : (<>
+                      <Line a="任务完成率（终态口径）"
+                        b={snap.metrics.completionRate == null
+                          ? "暂无终态任务"
+                          : (snap.metrics.completionRate * 100).toFixed(1) + "%（"
+                            + bridge.formatNumber(snap.metrics.completed) + "/"
+                            + bridge.formatNumber(snap.metrics.terminal) + "）"} />
+                      <Line a="完成周期 p50 / p90"
+                        b={snap.metrics.cycleP50Hours == null
+                          ? "暂无周期样本"
+                          : snap.metrics.cycleP50Hours.toFixed(1) + "h / "
+                            + Number(snap.metrics.cycleP90Hours || 0).toFixed(1)
+                            + "h（样本 " + bridge.formatNumber(snap.metrics.cycleSample) + "）"} />
+                      <Line a="成本占比最高模型"
+                        b={snap.metrics.topModelShare == null
+                          ? (snap.metrics.topModel || "暂无") + "（含未定价，占比未知）"
+                          : snap.metrics.topModel + " · "
+                            + snap.metrics.topModelShare.toFixed(1) + "%"} />
+                      <Line a="异常日花费"
+                        b={snap.metrics.flaggedDates.length
+                          ? snap.metrics.flaggedDates.join("、") : "无"} />
+                      <Line a="负载异常员工"
+                        b={snap.metrics.overloaded.length
+                          ? snap.metrics.overloaded.join("、") : "无"} />
+                      <p style={{ fontSize: "var(--fs-12)", color: "var(--ink2)" }}>
+                        {snap.metrics.forecastNote}
+                      </p>
+                      <p style={{ fontSize: "var(--fs-12)", color: "var(--ink2)" }}>
+                        {snap.metrics.scenarioNote}
+                      </p>
+                    </>)}
                 </div>
                 <ChartCard title="按模型" rows={d.byModel} bridge={bridge} />
                 <ChartCard title="按员工" rows={d.byBot} bridge={bridge} />

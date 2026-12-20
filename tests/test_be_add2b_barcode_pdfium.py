@@ -294,12 +294,15 @@ class TestFrontendConsume:
         island = (ROOT / "frontend/src/workbench/settings-island.tsx") \
             .read_text(encoding="utf-8")
         page = (ROOT / "ui2-clean/index.html").read_text(encoding="utf-8")
+        # host-modular 后 ops 宿主唯一权威在懒 chunk host-settings.js
+        host = (ROOT / "ui2-clean/assets/host-settings.js") \
+            .read_text(encoding="utf-8")
         assert "条码与 PDF" in island
         assert "mediaToolsState" in island
         assert page.count('request("/v1/observability/metrics")') == 1
-        assert "opsMediaToolsView" in page
+        assert "opsMediaToolsView" in host
         for label in ("条码解码", "PDF 页图渲染", "扫描 PDF"):
-            assert label in page, label
+            assert label in host, label
 
     def test_dual_entry_md5_identical(self):
         clean = hashlib.md5(

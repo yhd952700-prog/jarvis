@@ -1647,10 +1647,6 @@ class MissingMaterialBody(BaseModel):
     bot_id: str = ""
 
 
-class MaterialSuppliedBody(BaseModel):
-    bot_id: str = ""
-
-
 class DelegateBody(BaseModel):
     from_bot: str = ""
     to_bot: str = ""
@@ -1712,13 +1708,6 @@ class BotStatusBody(BaseModel):
     bot_id: str = ""
     status: str = ""
     progress: Optional[int] = None
-
-
-@router.post("/tasks/{task_id}/material-supplied")
-def post_material_supplied(task_id: str, body: MaterialSuppliedBody,
-                           context=Depends(_principal)) -> Dict[str, Any]:
-    return resolve_missing_material(task_id, owner=context.principal,
-                                    bot_id=body.bot_id)
 
 
 @router.post("/delegate")

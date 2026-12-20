@@ -20,6 +20,7 @@ export interface AssistModule {
   fuzzyRank(names: string[], query: string, limit: number,
     keys?: Record<string, PinyinKeys>): string[];
   parseDiff(text: string): DiffFile[];
+  copyText(text: string): Promise<boolean>;
 }
 export interface PinyinModule {
   pinyinKeysFor(names: string[]): Record<string, PinyinKeys>;
