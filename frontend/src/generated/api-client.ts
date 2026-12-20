@@ -390,6 +390,14 @@ export const API_OPERATIONS: Record<string, ApiOperation> = {
   approveexternalpluginv1externalpluginspluginidapprovepost: { method: "POST", path: "/v1/external-plugins/{plugin_id}/approve" },
   executeexternalpluginv1externalpluginspluginidexecutepost: { method: "POST", path: "/v1/external-plugins/{plugin_id}/execute" },
   registerexternalpluginv1externalpluginspluginidregisterpost: { method: "POST", path: "/v1/external-plugins/{plugin_id}/register" },
+  listrequestsv1externalrequestsget: { method: "GET", path: "/v1/external-requests" },
+  registerrequestv1externalrequestspost: { method: "POST", path: "/v1/external-requests" },
+  configureprofilev1externalrequestsprofileput: { method: "PUT", path: "/v1/external-requests/profile" },
+  requeststatusv1externalrequestsstatusget: { method: "GET", path: "/v1/external-requests/status" },
+  getrequestv1externalrequestsrequestidget: { method: "GET", path: "/v1/external-requests/{request_id}" },
+  reschedulefollowupv1externalrequestsrequestidfollowuppost: { method: "POST", path: "/v1/external-requests/{request_id}/followup" },
+  updatepricev1externalrequestsrequestidpricepatch: { method: "PATCH", path: "/v1/external-requests/{request_id}/price" },
+  requestsendapprovalv1externalrequestsrequestidrequestsendapprovalpost: { method: "POST", path: "/v1/external-requests/{request_id}/request-send-approval" },
   inboundv1federationinboundpost: { method: "POST", path: "/v1/federation/inbound" },
   negotiationsv1federationnegotiationsget: { method: "GET", path: "/v1/federation/negotiations" },
   dispatchv1federationnegotiationsnegotiationiddispatchpost: { method: "POST", path: "/v1/federation/negotiations/{negotiation_id}/dispatch" },
@@ -1028,4 +1036,4 @@ export const API_OPERATIONS: Record<string, ApiOperation> = {
   getworkspacenamev1workspacenameget: { method: "GET", path: "/v1/workspace/name" },
   updateworkspacenamev1workspacenameput: { method: "PUT", path: "/v1/workspace/name" },
 };
-export const API_OPERATION_COUNT = 1026;
+export const API_OPERATION_COUNT = 1034;

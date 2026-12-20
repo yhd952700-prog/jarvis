@@ -3393,6 +3393,19 @@ components:
       - title
       title: FollowUpIn
       type: object
+    FollowupBody:
+      properties:
+        due_in_days:
+          default: 3
+          title: Due In Days
+          type: number
+        space_id:
+          title: Space Id
+          type: string
+      required:
+      - space_id
+      title: FollowupBody
+      type: object
     GateDecisionRequest:
       properties:
         reason:
@@ -5844,6 +5857,23 @@ components:
       - title
       title: PptxRequest
       type: object
+    PriceBody:
+      properties:
+        sku:
+          title: Sku
+          type: string
+        space_id:
+          title: Space Id
+          type: string
+        unit_price:
+          title: Unit Price
+          type: string
+      required:
+      - space_id
+      - sku
+      - unit_price
+      title: PriceBody
+      type: object
     ProbationStateRequest:
       description: 机主手动改试用期状态（转正/打回）的请求体。
       properties:
@@ -5853,6 +5883,44 @@ components:
           title: Reason
           type: string
       title: ProbationStateRequest
+      type: object
+    ProfileBody:
+      properties:
+        catalog:
+          default: []
+          items:
+            additionalProperties: true
+            type: object
+          title: Catalog
+          type: array
+        draft_template:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Draft Template
+        floor_margin:
+          default: '0.25'
+          title: Floor Margin
+          type: string
+        followup_days:
+          default: 3
+          title: Followup Days
+          type: integer
+        name:
+          default: ''
+          title: Name
+          type: string
+        pricing_adapter:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Pricing Adapter
+        space_id:
+          title: Space Id
+          type: string
+      required:
+      - space_id
+      title: ProfileBody
       type: object
     ProfileCreate:
       properties:
@@ -6213,6 +6281,23 @@ components:
       required:
       - refresh_token
       title: RefreshRequest
+      type: object
+    RegisterBody:
+      properties:
+        raw_text:
+          title: Raw Text
+          type: string
+        source:
+          default: paste
+          title: Source
+          type: string
+        space_id:
+          title: Space Id
+          type: string
+      required:
+      - space_id
+      - raw_text
+      title: RegisterBody
       type: object
     RegisterPeerBody:
       properties:
@@ -7359,6 +7444,15 @@ components:
           title: Url
           type: string
       title: SourceIn
+      type: object
+    SpaceBody:
+      properties:
+        space_id:
+          title: Space Id
+          type: string
+      required:
+      - space_id
+      title: SpaceBody
       type: object
     SpaceGrantIn:
       properties:
@@ -31593,6 +31687,446 @@ paths:
       summary: Register External Plugin
       tags:
       - external-plugins
+  /v1/external-requests:
+    get:
+      operationId: list_requests_v1_external_requests_get
+      parameters:
+      - in: query
+        name: space_id
+        required: true
+        schema:
+          title: Space Id
+          type: string
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response List Requests V1 External Requests Get
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: List Requests
+      tags:
+      - external-requests
+    post:
+      operationId: register_request_v1_external_requests_post
+      parameters:
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RegisterBody'
+        required: true
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Register Request V1 External Requests Post
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Register Request
+      tags:
+      - external-requests
+  /v1/external-requests/profile:
+    put:
+      operationId: configure_profile_v1_external_requests_profile_put
+      parameters:
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ProfileBody'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Configure Profile V1 External Requests Profile Put
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Configure Profile
+      tags:
+      - external-requests
+  /v1/external-requests/status:
+    get:
+      operationId: request_status_v1_external_requests_status_get
+      parameters:
+      - in: query
+        name: space_id
+        required: true
+        schema:
+          title: Space Id
+          type: string
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Request Status V1 External Requests Status Get
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Request Status
+      tags:
+      - external-requests
+  /v1/external-requests/{request_id}:
+    get:
+      operationId: get_request_v1_external_requests__request_id__get
+      parameters:
+      - in: path
+        name: request_id
+        required: true
+        schema:
+          title: Request Id
+          type: string
+      - in: query
+        name: space_id
+        required: true
+        schema:
+          title: Space Id
+          type: string
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Get Request V1 External Requests  Request Id  Get
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Get Request
+      tags:
+      - external-requests
+  /v1/external-requests/{request_id}/followup:
+    post:
+      operationId: reschedule_followup_v1_external_requests__request_id__followup_post
+      parameters:
+      - in: path
+        name: request_id
+        required: true
+        schema:
+          title: Request Id
+          type: string
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FollowupBody'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Reschedule Followup V1 External Requests  Request Id  Followup Post
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Reschedule Followup
+      tags:
+      - external-requests
+  /v1/external-requests/{request_id}/price:
+    patch:
+      operationId: update_price_v1_external_requests__request_id__price_patch
+      parameters:
+      - in: path
+        name: request_id
+        required: true
+        schema:
+          title: Request Id
+          type: string
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PriceBody'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Update Price V1 External Requests  Request Id  Price Patch
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Update Price
+      tags:
+      - external-requests
+  /v1/external-requests/{request_id}/request-send-approval:
+    post:
+      operationId: request_send_approval_v1_external_requests__request_id__request_send_approval_post
+      parameters:
+      - in: path
+        name: request_id
+        required: true
+        schema:
+          title: Request Id
+          type: string
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SpaceBody'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Request Send Approval V1 External Requests  Request Id  Request Send Approval
+                  Post
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Request Send Approval
+      tags:
+      - external-requests
   /v1/federation/inbound:
     post:
       operationId: inbound_v1_federation_inbound_post
