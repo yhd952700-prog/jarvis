@@ -1722,7 +1722,7 @@ International License and credited to NVIDIA where Settings lists it.
 ## Paperclip
 移植包：`src/integrations/paperclip/`
 
-#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `c74c36498981b307ce636f7bc21adeee`, 22369 bytes, verbatim)
+#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `60f551b750d774fc7fb636ed409b853d`, 23423 bytes, verbatim)
 
 ````markdown
 # Third-party notices — Paperclip ports
@@ -2133,9 +2133,27 @@ SOFTWARE.
   credential; core unavailable fails closed
   (report call raises, no report fabricated).
 - LICENSE.txt unchanged verbatim copy.
+## Dual-engine thirty-first batch A: eval report core (2026-12-20)
+- sidecar/src/evaluation-report.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE). IPC evaluation.report with Space
+  envelope guard (global_legacy bucket, payload
+  space_id/eval_report_space_id cross-space claim refused); JARVIS
+  evaluation report rules preserved verbatim (1500-case
+  differential parity vs deleted Python, 0 mismatches).
+- src/ai/eval_report.py: Python judgement deleted, now
+  adapter over src/dual_engine/eval_report.py; evaluation history
+  stays Python; feedback text and goal ids identity-encoded to
+  integer codes and timestamps to epoch facts, only codes, epochs,
+  scores and flags cross IPC, never feedback text, a goal id, user
+  content or a credential; core unavailable fails closed
+  (report call raises, no report fabricated).
+- LICENSE.txt unchanged verbatim copy.
 ````
 
-#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `837d0753b534d4071c2e02dad639c313`, 37744 bytes, verbatim)
+#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `20b659b3378dc3ca6de0defd1af46dde`, 39675 bytes, verbatim)
 
 ````json
 {
@@ -2581,6 +2599,29 @@ SOFTWARE.
         "src/ai/ops_console.py"
       ],
       "wiring_status": "wired default on: inter-annotator ops token report"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, report call raises, no report fabricated)",
+      "jarvis_path": "src/dual_engine/eval_report.py",
+      "jarvis_paths": [
+        "src/dual_engine/eval_report.py",
+        "sidecar/src/evaluation-report.ts",
+        "src/ai/eval_report.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine thirty-first batch A (2026-12-20): evaluation report judgement (window filter, outcome/feedback-type distributions, success/avg-score/replan/escalation/human-checkpoint rates, top failure feedback, per-goal rollup, healthy flag) true-ported to TypeScript sole authority sidecar/src/evaluation-report.ts (IPC evaluation.report, Space envelope guard with global_legacy bucket, fail-closed no fallback, no report fabricated when the core is down); Python src/ai/eval_report.py judgement deleted, adapter only over src/dual_engine/eval_report.py (evaluation history stays Python; feedback text and goal ids identity-encoded to integer codes and timestamps to epoch facts, only codes, epochs, scores and flags cross IPC, never feedback text, a goal id, user content or a credential). Validator judgement form after packages/shared/src/validators/*; JARVIS criteria preserved verbatim (1500-case differential parity vs deleted Python, 0 mismatches).",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/evaluation-report.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/ai/eval_report.py"
+      ],
+      "wiring_status": "wired default on: evaluation report"
     }
   ],
   "note": "Per-module SBOM registration (source of truth for the ported-upstream components). Merged into the root CycloneDX SBOM docs/compliance/sbom-cyclonedx.json by scripts/generate_sbom.py (ported-components step reads this file); do not hand-edit the generated root inventory.",

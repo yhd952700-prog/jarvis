@@ -47,6 +47,7 @@ export interface SettingsSnapshot {
     tracing: string; tracingState: string;
     tracingTag: string;
     notify?: string; notifyState?: string; notifyTag?: string;
+    mediaTools?: string; mediaToolsState?: string; mediaToolsTag?: string;
     logs: string; logsState: string; logsTag: string;
     egress: string; egressState: string; egressTag: string;
     identity: string; identityState: string; identityTag: string;
@@ -276,6 +277,10 @@ function OpsRows({ snap, bridge }: { snap: SettingsSnapshot; bridge: SettingsBri
       <Line t="告警通知" d={o.notify || "多渠道通知状态待读取（系统告警单通道）"}
         state={o.notifyState}>
         <Tag t={o.notifyTag || "通知"} />
+      </Line>
+      <Line t="条码与 PDF" d={o.mediaTools || "条码解码与 PDF 页图渲染状态待读取"}
+        state={o.mediaToolsState}>
+        <Tag t={o.mediaToolsTag || "媒体"} />
       </Line>
       <Line t="日志" d={o.logs} state={o.logsState}>
         <Tag t={o.logsTag} />

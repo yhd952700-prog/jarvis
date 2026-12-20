@@ -1,21 +1,30 @@
-"""Evaluation Report — aggregate ``Evaluator`` history into metrics + a report (Phase 6).
+"""Evaluation Report — aggregate ``Evaluator`` history into metrics + a report.
 
-The evaluation kernel already scores individual outcomes (``Evaluator.evaluate``)
-and the Agent Runtime already auto-evaluates every run (Phase 3). What was
-missing is a *signal layer*: turning a list of ``EvaluationResult`` into
-measurable metrics and a human-readable report.
+The aggregation judgement (window filter, outcome and
+feedback-type distributions, success / average-score / replan /
+escalation / human-checkpoint rates, top failure feedback,
+per-goal rollup, healthy flag) is owned ONLY by the TypeScript
+core ``sidecar/src/evaluation-report.ts`` (dual-engine single
+authority; the former Python judgement in this module was
+deleted). This module is the adapter: it extracts typed facts
+from ``EvaluationResult`` rows (feedback text and goal ids are
+identity-encoded to integer codes, timestamps to epoch facts,
+so only codes, epochs, scores and flags cross IPC -- never
+feedback text, a goal id, user content or a credential), calls
+the core, and decodes the result back into an
+``EvaluationReport``. Core unavailable fails closed: the report
+call raises, no report is fabricated locally.
 
-This module is deliberately **pure** and additive:
-* ``build_evaluation_report`` is a pure function of a result list.
-* The only side-effect entry point, ``generate_report``, merely *reads* the
-  existing ``Evaluator`` history via ``get_evaluation_history``.
-
-Prometheus emission / persistence across processes is a Phase 7 (productionisation)
-concern; here we emit a plain metric dict plus markdown. See
+The only side-effect entry point, ``generate_report``, merely
+*reads* the existing ``Evaluator`` history via
+``get_evaluation_history``. Prometheus emission / persistence
+across processes is a Phase 7 (productionisation) concern; here
+we emit a plain metric dict plus markdown. See
 ``docs/EVALUATION-KERNEL-DESIGN.md``.
 """
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
@@ -48,7 +57,12 @@ def _as_dt(value: Any) -> Optional[datetime]:
 
 @dataclass
 class EvaluationReport:
-    """Aggregated evaluation metrics over a window of results."""
+    """Aggregated evaluation metrics over a window of results.
+
+    Every judged field is filled from the TS core result;
+    ``healthy`` is the core's healthy flag (``is_healthy`` reads
+    it, it does not recompute the judgement in Python).
+    """
 
     total: int = 0
     outcome_distribution: Dict[str, int] = field(default_factory=dict)
@@ -62,14 +76,24 @@ class EvaluationReport:
     by_goal: Dict[str, Dict[str, Any]] = field(default_factory=dict)
     since: Optional[str] = None
     until: Optional[str] = None
+    healthy: bool = True
     generated_at: str = field(default_factory=lambda: utc_now().isoformat())
 
     @property
     def is_healthy(self) -> bool:
-        """A coarse health flag: mostly-successful and not escalation-heavy."""
-        return self.total == 0 or (
-            self.success_rate >= 0.8 and self.escalation_rate <= 0.2
-        )
+        """The TS core's healthy flag for this report."""
+        return self.healthy
+
+
+def _encode(values: List[Any]) -> tuple[Dict[Any, int], List[Any]]:
+    """Identity-encode values to codes in first-appearance order."""
+    codes: Dict[Any, int] = {}
+    decoded: List[Any] = []
+    for value in values:
+        if value not in codes:
+            codes[value] = len(decoded)
+            decoded.append(value)
+    return codes, decoded
 
 
 def build_evaluation_report(
@@ -79,75 +103,92 @@ def build_evaluation_report(
     until: Any = None,
     top_n: int = 5,
 ) -> EvaluationReport:
-    """Pure aggregation of ``EvaluationResult`` list into an ``EvaluationReport``."""
+    """Aggregate a result list via the TS evaluation-report core."""
+    from src.dual_engine.eval_report import (
+        GLOBAL_SPACE,
+        EvalReportRefusalError,
+        default_client,
+    )
+
+    if isinstance(top_n, bool):
+        top_n = int(top_n)
+    elif not isinstance(top_n, int):
+        raise TypeError("top_n must be an integer")
     since_dt, until_dt = _as_dt(since), _as_dt(until)
 
-    filtered: List[EvaluationResult] = []
-    for r in results:
-        ts = _as_dt(getattr(r, "evaluated_at", None))
-        if since_dt is not None and ts is not None and ts < since_dt:
-            continue
-        if until_dt is not None and ts is not None and ts > until_dt:
-            continue
-        filtered.append(r)
+    outcome_codes, outcome_values = _encode(
+        [r.outcome.value for r in results])
+    feedback_type_codes, feedback_type_values = _encode(
+        [getattr(r.feedback_type, "value", str(r.feedback_type))
+         for r in results])
+    goal_codes, goal_values = _encode([r.goal_id for r in results])
+    feedback_codes, feedback_values = _encode(
+        [r.feedback for r in results])
 
-    total = len(filtered)
-    report = EvaluationReport(
-        total=total,
+    rows = []
+    for r in results:
+        if not math.isfinite(float(r.overall_score)):
+            raise ValueError("score must be a finite number")
+        ts = _as_dt(getattr(r, "evaluated_at", None))
+        rows.append({
+            "outcome": outcome_codes[r.outcome.value],
+            "score": float(r.overall_score),
+            "feedback": feedback_codes[r.feedback],
+            "feedback_type": feedback_type_codes[
+                getattr(r.feedback_type, "value", str(r.feedback_type))],
+            "goal": goal_codes[r.goal_id],
+            "ts": ts.timestamp() if ts is not None else None,
+            "replan": bool(r.replan_triggered),
+            "escalation": bool(r.escalation_required),
+            "human": bool(r.human_checkpoint),
+        })
+    params = {
+        "rows": rows,
+        "success_outcome": outcome_codes.get(
+            EvaluationOutcome.SUCCESS.value, -1),
+        "since": since_dt.timestamp() if since_dt is not None else None,
+        "until": until_dt.timestamp() if until_dt is not None else None,
+        "top_n": top_n,
+    }
+    try:
+        result = default_client().call("report", GLOBAL_SPACE, params)
+    except EvalReportRefusalError as exc:
+        raise ValueError(str(exc)) from exc
+    except Exception as exc:  # core unavailable: fail closed
+        raise RuntimeError(f"eval report core unavailable: {exc}") from exc
+
+    return EvaluationReport(
+        total=int(result["total"]),
+        outcome_distribution={
+            outcome_values[item["code"]]: int(item["count"])
+            for item in result["outcomes"]
+        },
+        success_rate=float(result["success_rate"]),
+        avg_score=float(result["avg_score"]),
+        replan_rate=float(result["replan_rate"]),
+        escalation_rate=float(result["escalation_rate"]),
+        human_checkpoint_rate=float(result["human_checkpoint_rate"]),
+        feedback_by_type={
+            feedback_type_values[item["code"]]: int(item["count"])
+            for item in result["feedback_types"]
+        },
+        top_failures=[
+            {"feedback": feedback_values[item["code"]],
+             "count": int(item["count"])}
+            for item in result["top_failures"]
+        ],
+        by_goal={
+            goal_values[item["code"]]: {
+                "total": int(item["total"]),
+                "success": int(item["success"]),
+                "avg_score": float(item["avg_score"]),
+            }
+            for item in result["by_goal"]
+        },
         since=since_dt.isoformat() if since_dt else None,
         until=until_dt.isoformat() if until_dt else None,
+        healthy=bool(result["healthy"]),
     )
-    if total == 0:
-        return report
-
-    outcomes: Dict[str, int] = {}
-    feedback_by_type: Dict[str, int] = {}
-    failure_feedback: Dict[str, int] = {}
-    by_goal: Dict[str, Dict[str, Any]] = {}
-    score_sum = 0.0
-    success = 0
-    replan = escalation = human = 0
-
-    for r in filtered:
-        outcomes[r.outcome.value] = outcomes.get(r.outcome.value, 0) + 1
-        score_sum += float(r.overall_score)
-        if r.outcome == EvaluationOutcome.SUCCESS:
-            success += 1
-        else:
-            failure_feedback[r.feedback] = failure_feedback.get(r.feedback, 0) + 1
-
-        ft = getattr(r.feedback_type, "value", str(r.feedback_type))
-        feedback_by_type[ft] = feedback_by_type.get(ft, 0) + 1
-        replan += 1 if r.replan_triggered else 0
-        escalation += 1 if r.escalation_required else 0
-        human += 1 if r.human_checkpoint else 0
-
-        g = by_goal.setdefault(r.goal_id, {"total": 0, "success": 0, "score_sum": 0.0})
-        g["total"] += 1
-        g["success"] += 1 if r.outcome == EvaluationOutcome.SUCCESS else 0
-        g["score_sum"] += float(r.overall_score)
-
-    report.outcome_distribution = outcomes
-    report.feedback_by_type = feedback_by_type
-    report.success_rate = success / total
-    report.avg_score = score_sum / total
-    report.replan_rate = replan / total
-    report.escalation_rate = escalation / total
-    report.human_checkpoint_rate = human / total
-    report.top_failures = sorted(
-        ({"feedback": k, "count": v} for k, v in failure_feedback.items()),
-        key=lambda d: d["count"],
-        reverse=True,
-    )[:top_n]
-    report.by_goal = {
-        gid: {
-            "total": d["total"],
-            "success": d["success"],
-            "avg_score": d["score_sum"] / d["total"],
-        }
-        for gid, d in by_goal.items()
-    }
-    return report
 
 
 def generate_report(

@@ -616,6 +616,21 @@
       "sbom_component_name": "paperclip/dual-engine-ops-token-report",
       "type": "upstream_core_port",
       "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/ai/eval_report.py Python judgement deleted (evaluation report: window filter, outcome/feedback-type distributions, success/avg-score/replan/escalation/human-checkpoint rates, top failure feedback, per-goal rollup, healthy flag); module is now adapter over src/dual_engine/eval_report.py (evaluation history stays Python single truth; feedback text and goal ids identity-encoded to integer codes and timestamps to epoch facts in Python, only codes, epochs, scores and flags cross IPC, never feedback text, a goal id, user content or a credential), sidecar unavailable fails closed (report call raises), never a fabricated report",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-evaluation-report",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares MIT, covered by repository root LICENSE (MIT); no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form after packages/shared/src/validators/*; JARVIS evaluation-report rules moved verbatim (1500-case differential parity vs deleted Python, 0 mismatches).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/evaluation-report.ts (IPC evaluation.report; Python adapter src/dual_engine/eval_report.py + src/ai/eval_report.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-evaluation-report",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
     }
   ],
   "date": "2026-12-19",

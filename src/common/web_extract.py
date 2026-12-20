@@ -92,6 +92,20 @@ def extract_web_article(
             text="", title=None, author=None, date=None,
             method="lxml-fulltext", fallback_reason="empty_input",
         )
+    # 摄入前置清洗（nh3 单出口 html_sanitize，be-add2 分片 A）：
+    # script/style/iframe/svg/form 子树、事件属性、javascript: URI
+    # 先剥掉，提取面（trafilatura/lxml 全文回落）只见清洗后标记；
+    # head/title/meta 与 class/id 保留，元数据与正文识别不丢。
+    # 清洗失败 fail-closed 抛 WebExtractError，不回落未清洗原文。
+    from src.common.html_sanitize import (
+        HtmlSanitizeError,
+        clean_html_document,
+    )
+
+    try:
+        html_text = clean_html_document(html_text)
+    except HtmlSanitizeError as exc:
+        raise WebExtractError(str(exc)) from exc
     if len(html_text) > max_input_chars:
         return _fallback(html_text, "input_too_large")
     # 延迟导入（冷导入含 dateparser 链）：只在真提取网页时付费；

@@ -95,7 +95,8 @@ def test_ingest_list_detail_and_fts_search():
 
     found = service.search(ALICE, "全文检索")
     assert found["retrieval"]["status"] == "ok"
-    assert found["retrieval"]["mode"] == "fts5_bm25"
+    # tantivy 为词法检索权威（可用时）；未装时诚实降级 FTS5。
+    assert found["retrieval"]["mode"] in ("tantivy_bm25", "fts5_bm25")
     assert found["hits"][0]["document_id"] == created["id"]
     assert "全文检索" in found["hits"][0]["excerpt"]
 

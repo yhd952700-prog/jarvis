@@ -766,3 +766,26 @@ def test_ps1_start_menu_group_shortcuts_like_iss() -> None:
     assert "unins000.exe" in PS1
     # Missing targets never become broken links.
     assert "if (-not (Test-Path -LiteralPath $entry.Target))" in PS1
+
+
+def test_ps1_clears_stale_start_menu_group_links_before_rebuild() -> None:
+    """Thirty-first C: ISS [InstallDelete] clears the whole
+    start-menu group before [Icons] rebuilds it, but the PS1
+    face only overwrote the links it creates -- a stale group
+    link whose target the new version no longer ships (e.g.
+    cert tools absent from a zip source tree, so PS1 skips
+    creating them) survived as a broken orphan. PS1 must delete
+    the known group link set (same set NSI uninstall deletes)
+    before rebuilding, without recursing into user files."""
+    group = [
+        "Jarvis.lnk", "使用说明.lnk", "许可证与合规材料（离线）.lnk",
+        "收集诊断信息（离线）.lnk", "测试证书工具（安装信任）.lnk",
+        "测试证书工具（移除信任）.lnk", "卸载 Jarvis.lnk",
+    ]
+    assert "$staleGroupLinks" in PS1
+    clear = PS1.index("$staleGroupLinks")
+    rebuild = PS1.index("foreach ($entry in $groupLinks)")
+    assert clear < rebuild
+    for name in group:
+        assert PS1.count(name) >= 2, name
+    assert "Remove-Item -LiteralPath $staleLink -Force" in PS1

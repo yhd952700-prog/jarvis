@@ -327,10 +327,20 @@ def observability_metrics() -> Dict[str, Any]:
         from ..observability.alerts.notify_channels import notify_status
 
         notify = notify_status()
+        # 条码解码/PDF 渲染状态（zxing-cpp/pypdfium2 单出口）：
+        # 计数-only，只报引擎可用与版本，不摊文件/结果内容。
+        from src.common.barcode_decode import barcode_status
+        from src.common.pdf_render import pdf_render_status
+
+        media_tools = {
+            "barcode": barcode_status(),
+            "pdf_render": pdf_render_status(),
+        }
     except Exception as exc:  # noqa: BLE001 - never 500 on observability read
         logger.warning("metric snapshot failed: %s", exc, exc_info=True)
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="指标采集暂时不可用，本次读取没有完成。请稍后重试。",
         )
-    return {"metrics": snapshot, "tracing": tracing, "notify": notify}
+    return {"metrics": snapshot, "tracing": tracing, "notify": notify,
+            "media_tools": media_tools}
