@@ -25,6 +25,7 @@ SHELL_RC_FILES = (
     ".kshrc", ".cshrc", ".tcshrc", ".fishrc",
     ".config/fish/config.fish",
 )
+from src.common.brace_expand import BraceExpandError, expand_brace_word
 from src.computer.terminal.detection import parser_budget as _parser_budget
 from src.computer.terminal.detection.parser_budget import _scan_backtick_end, _scan_dollar_paren_end, _scan_shell
 from src.computer.terminal.detection.ansi_c import _is_shell_comment_start, expand_ansi_c_quotes
@@ -1415,10 +1416,13 @@ def _strip_shell_word_syntax(word: str) -> str:
     )
 
 
-# A brace word in COMMAND position expands to its comma-separated alternatives as separate words:
-# `{rm,-rf,/}` runs as `rm -rf /`. Argument-position braces (`find / -{delete,print}`) never reach
-# this deobfuscator, so the dynamic-word rules keyed on them still fire. No quotes/$/nesting.
-_BRACE_ALTERNATION_RE = re.compile(r"\{([A-Za-z0-9_./:%@+=^-]+(?:,[A-Za-z0-9_./:%@+=^-]+)+)\}")
+# A brace word in COMMAND position expands to its alternatives as separate words:
+# `{rm,-rf,/}` runs as `rm -rf /`, and so do prefix/nested/empty-alternative spellings
+# (`r{m,x}`, `{r{m,x},-rf,/}`, `{rm,,-rf,/}`). Argument-position braces
+# (`find / -{delete,print}`) never reach this deobfuscator, so the dynamic-word rules
+# keyed on them still fire. Expansion itself is delegated to the bracex sole authority
+# (src/common/brace_expand.py, global expansion batch 22 shard A); quoted/$/escaped
+# braces are literal and never expand there.
 
 
 def _deobfuscate_shell_word_for_detection(word: str) -> str:
@@ -1429,8 +1433,14 @@ def _deobfuscate_shell_word_for_detection(word: str) -> str:
 
 
 def _deobfuscate_shell_word(word: str) -> str:
-    if brace := _BRACE_ALTERNATION_RE.fullmatch(word):
-        return brace.group(1).replace(",", " ")
+    try:
+        expanded = expand_brace_word(word)
+    except BraceExpandError:
+        # Over-limit/over-long brace word: never guess an expansion and
+        # never crash the gate; keep the raw word for the other rules.
+        return word
+    if expanded is not None:
+        return " ".join(expanded)
     for _ in range(2):
         previous = word
         word = _strip_shell_word_syntax(_replace_simple_shell_expansions(word))

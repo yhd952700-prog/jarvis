@@ -434,9 +434,9 @@ components:
     import_name: bracex
     license: MIT
     category: security
-    used: "no"
+    used: "yes"
     risk: low
-    action: 保持；wcmatch 传递依赖（requirements 锁定 3.3），src/ 零直接 import；许可证实测自已装 dist metadata（License-Expression 为 MIT）。
+    action: shell brace 展开唯一权威 src/common/brace_expand.py（2026-12-19 全球扩展第二十二批分片 A 真替换 terminal detection 手写 brace 替代正则，删旧；requirements 锁定 3.3，此前仅 wcmatch 传递依赖、src 零 import；许可证实测自已装 dist metadata License-Expression 为 MIT）。
 
   # ---------------- 序列化 / 性能 ----------------
   - name: orjson
