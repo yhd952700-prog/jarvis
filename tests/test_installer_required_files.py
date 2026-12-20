@@ -360,8 +360,8 @@ def test_ps1_zip_overlay_clears_dual_engine_roots_before_copy():
     且来源目录 != 程序目录时执行（同目录运行时清根即删来源）。
     """
     text = PS1.read_text(encoding="utf-8-sig")
-    begin = text.index("# DUAL-ENGINE-CLEAR-BEGIN")
-    end = text.index("# DUAL-ENGINE-CLEAR-END", begin)
+    begin = text.index("# OVERLAY-CLEAR-BEGIN")
+    end = text.index("# OVERLAY-CLEAR-END", begin)
     block = text[begin:end]
     roots = set(re.findall(r'"(sidecar|go-engine|runtime-node)"', block))
     assert roots == DUAL_ENGINE_ROOTS, f"PS1 清根集不符：{sorted(roots)}"
@@ -481,7 +481,7 @@ def test_nsi_and_ps1_stop_running_jarvis_before_clearing_dual_roots():
     ps1 = PS1.read_text(encoding="utf-8-sig")
     assert "src.desktop stop" in ps1, "PS1 覆盖复制未先停服"
     stop_at = ps1.index("src.desktop")
-    assert stop_at < ps1.index("# DUAL-ENGINE-CLEAR-BEGIN"), (
+    assert stop_at < ps1.index("# OVERLAY-CLEAR-BEGIN"), (
         "PS1 停服不在清双引擎根之前")
     # SkipCopy 面文件已由 NSIS 解压（NSI 已停服），PS1 不得再停
     assert ps1.index("if ($SkipCopy)") < stop_at, (
