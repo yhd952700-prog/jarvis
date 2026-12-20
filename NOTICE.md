@@ -175,6 +175,15 @@ or an @mention query is typed (fuzzy employee-name ranking). Full
 texts: `docs/compliance/licenses/Uqr-MIT.txt`,
 `docs/compliance/licenses/FuseJs-Apache-2.0.txt`.
 
+diff (BSD 3-Clause License, Copyright (c) 2009-2015 Kevin Decker)
+and pinyin-pro (MIT License, Copyright (c) 2022-present zh-lx):
+`diff` 9.0.0 and `pinyin-pro` 3.29.5 (npm dependencies of
+`frontend/`) extend the same lazy assist chunk: unified-diff
+parsing for selfmod proposal display and pinyin (full + initials)
+keys for Chinese employee-name @mention search. Full texts:
+`docs/compliance/licenses/Diff-BSD-3-Clause.txt`,
+`docs/compliance/licenses/PinyinPro-MIT.txt`.
+
 Workbox (MIT License, Copyright 2018 Google LLC): `frontend/src/sw.ts`
 uses workbox-core / workbox-expiration / workbox-precaching /
 workbox-routing / workbox-strategies 7.4.1 (npm, devDependencies) to

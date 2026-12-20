@@ -34,7 +34,8 @@
 // same text as a new turn through the same adapter chatStream (new
 // request id, attachments not resent). The button title says so.
 import React, { useEffect, useId, useRef, useState } from "react";
-import { loadAssist, type AssistModule } from "./assist-loader";
+import { loadAssist, loadPinyin, type AssistModule,
+  type PinyinKeys } from "./assist-loader";
 import { createRoot } from "react-dom/client";
 import { createPortal } from "react-dom";
 
@@ -75,6 +76,8 @@ function ComposerView({ bridge, input, chipsEl, attachNames, sending, queued, re
   const [mentionCur, setMentionCur] = useState(0);
   const assistRef = useRef<AssistModule | null>(null);
   const assistLoadingRef = useRef(false);
+  const pinyinKeysRef = useRef<Record<string, PinyinKeys> | null>(null);
+  const pinyinLoadingRef = useRef(false);
   const mentionRef = useRef<MentionState | null>(null);
   const mentionCurRef = useRef(0);
   const listId = "jc-mention-" + useId().replace(/[^a-zA-Z0-9]/g, "");
@@ -147,8 +150,21 @@ function ComposerView({ bridge, input, chipsEl, attachNames, sending, queued, re
           .catch(() => { assistLoadingRef.current = false; });
       }
       const names = bridge.names();
+      // pinyin-pro keys (full + initials) via its own lazy chunk,
+      // loaded only when a Latin query meets Chinese names; until
+      // it lands, name-only fuzzy ranking applies and the next
+      // keystroke picks up pinyin order.
+      if (!pinyinKeysRef.current && !pinyinLoadingRef.current
+        && /^[a-zA-Z]+$/.test(q)
+        && names.some((n) => /[一-鿿]/.test(n))) {
+        pinyinLoadingRef.current = true;
+        loadPinyin().then((mod) => {
+          pinyinKeysRef.current = mod.pinyinKeysFor(bridge.names());
+        }).catch(() => { pinyinLoadingRef.current = false; });
+      }
       const hits = assistRef.current
-        ? assistRef.current.fuzzyRank(names, q, 8)
+        ? assistRef.current.fuzzyRank(names, q, 8,
+          pinyinKeysRef.current || undefined)
         : names.filter((n) => !q || n.indexOf(q) >= 0).slice(0, 8);
       if (!hits.length) { setMentionBoth(null); return; }
       const r = input.getBoundingClientRect();

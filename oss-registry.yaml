@@ -3132,3 +3132,17 @@ non_python_components:
     shipped: true
     source: https://github.com/krisk/Fuse
     evidence: 前端懒 chunk 依赖（@提及模糊搜索，2026-12-20 fe-additions 装入）；frontend/package.json+package-lock.json 实测 7.5.0；全文 docs/compliance/licenses/FuseJs-Apache-2.0.txt。
+  - name: diff
+    version: 9.0.0
+    license: BSD-3-Clause
+    category: frontend
+    shipped: true
+    source: https://github.com/kpdecker/jsdiff
+    evidence: 前端懒 chunk 依赖（selfmod 提案 unified diff 解析唯一权威，2026-12-20 fe-additions 第二批装入）；frontend/package.json+package-lock.json 实测 9.0.0；全文 docs/compliance/licenses/Diff-BSD-3-Clause.txt。
+  - name: pinyin-pro
+    version: 3.29.5
+    license: MIT
+    category: frontend
+    shipped: true
+    source: https://github.com/zh-lx/pinyin-pro
+    evidence: 前端懒 chunk 依赖（中文员工名全拼/首字母搜索唯一拼音转换，2026-12-20 fe-additions 第二批装入）；frontend/package.json+package-lock.json 实测 3.29.5；全文 docs/compliance/licenses/PinyinPro-MIT.txt。
