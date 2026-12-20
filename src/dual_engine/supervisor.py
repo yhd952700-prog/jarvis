@@ -917,6 +917,22 @@ class SidecarSupervisor:
         space_id: str | None = None,
         _control: bool = False,
     ) -> dict[str, Any]:
+        if method == "shutdown":
+            # Lifecycle is stop()/restart()/emergency_stop() only.
+            # Delivering the shutdown RPC on this decision surface
+            # (the facade passes raw IPC names through) killed the
+            # child, the monitor respawned it against the restart
+            # budget, and a handful of calls exhausted the budget
+            # into FAILED/manual-restart -- every判定 paused with
+            # no emergency stop involved. The supervisor's own
+            # graceful shutdown calls the client directly and is
+            # unaffected.
+            raise SidecarError(
+                ErrorCode.METHOD_UNKNOWN,
+                "method 'shutdown' is not callable: sidecar "
+                "lifecycle belongs to stop()/restart()/"
+                "emergency_stop(), not the decision surface",
+            )
         if self._global_estop_active():
             # Default supervisor under the process-wide stop: fail
             # closed even if latching this supervisor failed and
