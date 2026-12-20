@@ -46,6 +46,7 @@ export interface SettingsSnapshot {
     scheduler: string; schedulerState: string; schedulerTag: string;
     tracing: string; tracingState: string;
     tracingTag: string;
+    notify?: string; notifyState?: string; notifyTag?: string;
     logs: string; logsState: string; logsTag: string;
     egress: string; egressState: string; egressTag: string;
     identity: string; identityState: string; identityTag: string;
@@ -248,6 +249,10 @@ function OpsRows({ snap, bridge }: { snap: SettingsSnapshot; bridge: SettingsBri
       </Line>
       <Line t="链路追踪" d={o.tracing} state={o.tracingState}>
         <Tag t={o.tracingTag} />
+      </Line>
+      <Line t="告警通知" d={o.notify || "多渠道通知状态待读取（系统告警单通道）"}
+        state={o.notifyState}>
+        <Tag t={o.notifyTag || "通知"} />
       </Line>
       <Line t="日志" d={o.logs} state={o.logsState}>
         <Tag t={o.logsTag} />

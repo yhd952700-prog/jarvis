@@ -1,40 +1,26 @@
-"""Real notification sinks for the alert subsystem (p36-obs-delivery).
+"""Alert delivery sinks: console + Apprise 多渠道（单一权威）。
 
-The original ``AlertStore.emit_alert`` only persisted a JSON file and relied on
-the *caller* to log to console. There was no real notification sink, so an
-operator was never paged when an execution failure fired an alert. This module
-adds a sink abstraction so ``emit_alert`` actually *delivers*:
+历史：原 ``AlertStore.emit_alert`` 只落 JSON 文件靠调用方打 console；
+p36 加了手写单 webhook sink（``requests.post``）。2026-12-20 be-add
+分片B 以成熟开源 Apprise 替换手写面——多渠道投递唯一权威在
+:mod:`.notify_channels`，旧 ``WebhookSink`` 已删除（旧
+``JARVIS_ALERT_WEBHOOK`` 由该模块自动迁移为 json(s):// 渠道）。
 
-  * :class:`ConsoleLogSink`  — the surviving "console" half of the original
-    file/console behaviour (the file half stays in ``AlertStore``).
-  * :class:`WebhookSink`     — POSTs the alert JSON to ``JARVIS_ALERT_WEBHOOK``.
-
-``emit_alert`` dispatches to the configured sink(s). The design is **fail-closed**:
-
-  * If no webhook is configured, the console sink still runs (no crash).
-  * If the webhook POST fails, the error is logged and swallowed — it never
-    propagates into the alert path. The alert is already persisted to the store
-    *before* dispatch, so a sink failure cannot lose the alert record.
-
-No fake metric emitters are invented here. Metric-threshold rules that have no
-emitter are disabled in ``src/observability/alerts/__init__.py``.
+保留语义：
+  * :class:`ConsoleLogSink` —— 始终在位（console 半边）；文件落盘仍
+    在 ``AlertStore``，且在 dispatch 之前。
+  * Fail-closed：未配置渠道只有 console、不报错；任一 sink 失败只
+    记日志吞掉，绝不拖垮告警落盘或调用方。
 """
-
 from __future__ import annotations
 
 import logging
-import os
-from typing import Callable, List, Optional
-
-from src.common.http_client import http_request
+from typing import List, Optional
 
 from .models import Alert
+from .notify_channels import AppriseSink, configured_channels
 
 logger = logging.getLogger(__name__)
-
-WEBHOOK_ENV = "JARVIS_ALERT_WEBHOOK"
-WEBHOOK_TIMEOUT_ENV = "JARVIS_ALERT_WEBHOOK_TIMEOUT"
-_DEFAULT_TIMEOUT = 5.0
 
 
 class AlertSink:
@@ -45,10 +31,8 @@ class AlertSink:
 
 
 class ConsoleLogSink(AlertSink):
-    """Logs the alert to the console (the surviving "console" half of the
-    original file/console behaviour). File persistence is still handled by the
-    AlertStore; this sink only surfaces the alert for operators watching logs.
-    """
+    """Logs the alert to the console (the surviving "console" half of
+    the original file/console behaviour)."""
 
     def send(self, alert: Alert) -> None:
         logger.warning(
@@ -59,61 +43,17 @@ class ConsoleLogSink(AlertSink):
         )
 
 
-class WebhookSink(AlertSink):
-    """Delivers the alert as JSON to a webhook URL via HTTP POST.
+def build_sinks() -> List[AlertSink]:
+    """Build the active sink list from env configuration.
 
-    Fail-closed: any network/serialization error is logged and swallowed, never
-    raised into the alert path. ``poster`` is injectable for tests (defaults to
-    the httpx single exit ``src.common.http_client.http_request``).
-    """
-
-    def __init__(
-        self,
-        url: str,
-        *,
-        timeout: float = _DEFAULT_TIMEOUT,
-        poster: Optional[Callable] = None,
-    ) -> None:
-        self.url = url
-        self.timeout = timeout
-        self._poster = poster
-
-    def send(self, alert: Alert) -> None:
-        payload = alert.to_dict()
-        try:
-            poster = self._poster or (
-                lambda url, json, timeout: http_request(
-                    "POST", url, json=json, timeout=timeout
-                )
-            )
-            resp = poster(self.url, json=payload, timeout=self.timeout)
-            # Tolerate non-2xx without raising — the alert is already persisted.
-            status = getattr(resp, "status_code", None)
-            if status is not None and not (200 <= status < 300):
-                logger.error(
-                    "alert webhook POST %s returned HTTP %s (alert still persisted)",
-                    self.url,
-                    status,
-                )
-        except Exception as exc:  # noqa: BLE001 - fail-closed: never break alert path
-            logger.error(
-                "alert webhook POST %s failed (alert NOT delivered, still persisted): %s",
-                self.url,
-                exc,
-            )
-
-
-def build_sinks(*, webhook_url: Optional[str] = None) -> List[AlertSink]:
-    """Build the active sink list from configuration.
-
-    The console sink is always present. A webhook sink is appended when a URL is
-    configured (``webhook_url`` arg or ``JARVIS_ALERT_WEBHOOK`` env).
+    Console always; Apprise multi-channel sink appended only when at
+    least one channel is configured (``JARVIS_NOTIFY_URLS`` or legacy
+    ``JARVIS_ALERT_WEBHOOK``). Unconfigured = honestly off.
     """
     sinks: List[AlertSink] = [ConsoleLogSink()]
-    url = webhook_url if webhook_url is not None else os.environ.get(WEBHOOK_ENV)
-    if url:
-        timeout = float(os.environ.get(WEBHOOK_TIMEOUT_ENV, _DEFAULT_TIMEOUT))
-        sinks.append(WebhookSink(url, timeout=timeout))
+    urls, _rejected, _migrated = configured_channels()
+    if urls:
+        sinks.append(AppriseSink())
     return sinks
 
 
@@ -121,15 +61,14 @@ def dispatch_alert(
     alert: Alert,
     *,
     sinks: Optional[List[AlertSink]] = None,
-    webhook_url: Optional[str] = None,
 ) -> None:
     """Dispatch an alert to the configured sink(s). Fail-closed.
 
-    Each sink is invoked independently; a failure in one sink never prevents
-    the others (or the already-persisted alert record) from completing.
+    Each sink is invoked independently; a failure in one sink never
+    prevents the others (or the already-persisted alert record).
     """
     if sinks is None:
-        sinks = build_sinks(webhook_url=webhook_url)
+        sinks = build_sinks()
     for sink in sinks:
         try:
             sink.send(alert)
@@ -137,15 +76,14 @@ def dispatch_alert(
             logger.error(
                 "alert sink %s failed (alert already persisted): %s",
                 sink.__class__.__name__,
-                exc,
+                type(exc).__name__,
             )
 
 
 __all__ = [
-    "WEBHOOK_ENV",
     "AlertSink",
+    "AppriseSink",
     "ConsoleLogSink",
-    "WebhookSink",
     "build_sinks",
     "dispatch_alert",
 ]
