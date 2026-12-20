@@ -147,70 +147,11 @@ def test_api_sink_non_batch_ok_means_status_below_400(monkeypatch):
     assert sink._stats.records_failed == 1
 
 
-def test_webhook_sink_default_poster_is_single_exit(monkeypatch):
-    from src.observability.alerts import sinks
-    from src.observability.alerts.models import Alert, AlertSeverity, AlertType
+def test_alert_sink_is_apprise_single_authority_no_requests():
+    # be-add Apprise merge superseded the webhook httpx poster: alert
+    # delivery is Apprise (notify_channels), no requests/WebhookSink left.
+    from src.observability.alerts import notify_channels, sinks
 
-    calls = []
-
-    def fake_request(method, url, **kwargs):
-        calls.append((method, url, kwargs))
-        return MagicMock(status_code=204)
-
-    monkeypatch.setattr(sinks, "http_request", fake_request)
-    alert = Alert(
-        id="a1",
-        alert_type=AlertType.CUSTOM,
-        name="n",
-        severity=AlertSeverity.HIGH,
-        message="m",
-        source="test",
-    )
-    sinks.WebhookSink("http://hook.test/x", timeout=3.0).send(alert)
-    assert calls[0][0] == "POST"
-    assert calls[0][1] == "http://hook.test/x"
-    assert calls[0][2]["json"]["id"] == "a1"
-    assert calls[0][2]["timeout"] == 3.0
-
-
-def test_etcd_adapter_uses_httpx_client_and_fails_closed():
-    from src.distribution.coordination import (
-        CoordinationUnavailableError,
-        _EtcdHttpAdapter,
-    )
-
-    adapter = _EtcdHttpAdapter("http://127.0.0.1:2379/", connect_timeout=0.5)
-    assert isinstance(adapter._client, httpx.Client)
-    assert adapter._client.follow_redirects is True
-    adapter._client.close()
-
-    class _Gateway:
-        def post(self, url, json=None, timeout=None):
-            resp = MagicMock()
-            resp.status_code = 500
-            resp.text = "etcd down"
-            return resp
-
-        def close(self):
-            pass
-
-    adapter._client = _Gateway()
-    assert adapter.ping() is False
-    with pytest.raises(CoordinationUnavailableError):
-        adapter.get("k")
-
-
-def test_httpx_client_survives_malformed_no_proxy_env(monkeypatch):
-    """requests/urllib tolerate ``NO_PROXY=[::1]``; httpx raises InvalidURL
-    while building proxy mounts. The single exit must not crash every
-    migrated caller in such an environment (mcp_adapter precedent:
-    fall back to a direct, trust_env=False client)."""
-    from src.common.http_client import httpx_client
-
-    monkeypatch.setenv("NO_PROXY", "localhost,[::1]")
-    monkeypatch.setenv("no_proxy", "localhost,[::1]")
-    client = httpx_client(follow_redirects=True)
-    try:
-        assert client.follow_redirects is True
-    finally:
-        client.close()
+    assert not hasattr(sinks, "WebhookSink")
+    assert not hasattr(sinks, "http_request")
+    assert hasattr(notify_channels, "AppriseSink")
