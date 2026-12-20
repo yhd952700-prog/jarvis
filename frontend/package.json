@@ -1,7 +1,8 @@
 {
   "dependencies": {
     "react": "^18.3.1",
-    "react-dom": "^18.3.1"
+    "react-dom": "^18.3.1",
+    "react-easy-crop": "^6.2.5"
   },
   "description": "Jarvis workbench islands (roster/chat/create) built and injected into ui2-clean/index.html; sole frontend component layer",
   "devDependencies": {

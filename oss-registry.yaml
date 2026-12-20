@@ -2495,3 +2495,17 @@ non_python_components:
     shipped: true
     source: https://github.com/facebook/react/tree/main/packages/scheduler
     evidence: 前端 bundle 依赖（React 传递依赖）；console/node_modules/scheduler/package.json 实测 0.27.0；全文 licenses/React-MIT.txt。
+  - name: react-easy-crop
+    version: 6.2.5
+    license: MIT
+    category: frontend
+    shipped: true
+    source: https://github.com/ValentinH/react-easy-crop
+    evidence: 前端 islands bundle 依赖（头像裁剪核心）；frontend/node_modules/react-easy-crop/package.json 实测 6.2.5；传递依赖 normalize-wheel 1.0.1 BSD-3-Clause。
+  - name: normalize-wheel
+    version: 1.0.1
+    license: BSD-3-Clause
+    category: frontend
+    shipped: true
+    source: https://www.npmjs.com/package/normalize-wheel
+    evidence: react-easy-crop 传递依赖；frontend/node_modules/normalize-wheel/package.json 实测。

@@ -133,3 +133,10 @@ workbox-routing / workbox-strategies 7.4.1 (npm, devDependencies) to
 build the workbench service worker `ui2-workbench/sw.js`. Workbox is
 the sole caching/routing authority for the PWA shell; /v1 API traffic
 is NetworkOnly and never cached.
+
+react-easy-crop (MIT License, Copyright (c) 2022 Valentin Hervieu):
+`frontend/src/workbench/avatar-editor.tsx` uses react-easy-crop 6.2.5
+(npm, frontend dependency; transitive normalize-wheel, BSD-3-Clause) as the
+sole avatar crop/pan/zoom core, bundled into the workbench islands.
+Its stylesheet rules are adapted into the single ui2 stylesheet;
+runtime style injection is disabled.
