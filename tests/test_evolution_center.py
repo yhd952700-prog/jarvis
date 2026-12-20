@@ -23,8 +23,9 @@ def test_high_tier_needs_owner_approval(tmp_path):
     assert eng.approve(exp_id, "bot-b") is False
     assert eng.deploy(exp_id) is False
     assert eng.approve(exp_id, "hughes", owner_approved=True) is True
-    assert eng.deploy(exp_id) is True
-    assert eng.rollback(exp_id) is True
+    # 高风险 deploy 走发布门待办：无建单口 fail-closed 不应用
+    assert eng.deploy(exp_id) is False
+    assert eng.get(exp_id).status.value == "APPROVED"
 
 
 def test_medium_needs_distinct_approver_and_persistence(tmp_path):

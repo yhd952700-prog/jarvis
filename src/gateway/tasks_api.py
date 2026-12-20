@@ -582,7 +582,54 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
             title=str(task.get("title") or ""),
             assignee=task.get("assignee"),
             event="review_verdict")
-        return {"task_id": task_id, "review": outcome, "task": updated}
+        response: Dict[str, Any] = {
+            "task_id": task_id, "review": outcome, "task": updated}
+        if str(outcome.get("verdict") or "") == "escalate":
+            # escalate/human_hold 汇入 workflow_approvals 既有审批面
+            # （单一审批权威）；建卡失败如实回错误字段，任务保持
+            # reviewing+human_hold，不造假已汇入。
+            from .ai_management import _as_viewer, default_account_id
+            from .review_orchestration import escalate_to_approval
+
+            real = _as_viewer(viewer)
+            owner = str(task.get("owner_account_id") or "") or (
+                real.principal if real is not None
+                else default_account_id())
+            try:
+                card = escalate_to_approval(
+                    task_id, ledger=ledger, owner_account_id=owner,
+                    submitted_by=real.principal if real is not None else "",
+                    detail={"reviewers": outcome.get("reviewers", [])})
+                response["approval"] = {
+                    "approval_id": card.get("approval_id"),
+                    "kind": card.get("kind"), "status": card.get("status")}
+            except Exception as exc:  # noqa: BLE001 - 如实回错不造假
+                logger.warning("review escalate approval failed",
+                               exc_info=True)
+                response["approval_error"] = f"{type(exc).__name__}: {exc}"
+        return response
+
+    @router.post("/{task_id}/review/assign")
+    def assign_reviewer_endpoint(
+        task_id: str,
+        space_id: Optional[str] = Query(default=None, max_length=128),
+        viewer: Any = Depends(dependency),
+    ) -> Dict[str, Any]:
+        """自动选同 Space 非作者审查 Bot 派活（进 reviewing 时的编排）。
+
+        无可用审查者如实 assigned=False 停 reviewing，不造假通过；
+        跨 Space 中性 404（可见性+Space 双门在前）。
+        """
+        from .review_orchestration import assign_reviewer
+
+        ledger = _ledger()
+        _require_visible_space(ledger, viewer, task_id, space_id)
+        try:
+            result = assign_reviewer(task_id, ledger=ledger)
+        except LedgerError as exc:
+            raise _http_from_ledger(exc) from exc
+        return {"task_id": task_id, "review_assignment": result,
+                "task": ledger.get_task(task_id)}
 
     @router.post("/{task_id}/takeover")
     def takeover_task(
@@ -767,6 +814,27 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
                     ledger.set_task_status(
                         task_id, status=new_status, actor=actor
                     )
+                    if new_status == "reviewing":
+                        # 进 reviewing 自动选审查 Bot 派活；无可用者
+                        # 如实停 reviewing（结果随批量项回），不造假。
+                        from .review_orchestration import assign_reviewer
+
+                        try:
+                            assignment = assign_reviewer(
+                                task_id, ledger=ledger)
+                        except Exception as exc:  # noqa: BLE001
+                            assignment = {
+                                "assigned": False,
+                                "reason": "assign_failed",
+                                "message": f"{type(exc).__name__}: {exc}"}
+                        results.append({
+                            "task_id": task_id, "status": "ok",
+                            "review_assignment": assignment})
+                        _emit_task_lifecycle(
+                            task_id, new_status,
+                            title=str(task.get("title") or ""),
+                            assignee=task.get("assignee"))
+                        continue
                     _emit_task_lifecycle(
                         task_id, new_status,
                         title=str(task.get("title") or ""),

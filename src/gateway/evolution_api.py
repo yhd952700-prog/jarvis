@@ -25,12 +25,62 @@ router = APIRouter(prefix="/v1/evolution", tags=["evolution"],
 _engine: Optional[EvolutionEngine] = None
 
 
+DEPLOY_GATE_KIND = "evolution_deploy"
+
+
+def _create_deploy_gate(exp) -> Dict[str, Any]:
+    """高风险 deploy 待办：workflow_approvals 单一审批权威建卡。
+
+    卡面明示 selfupgrade/发布门：owner 批准后才真应用，绝不绕
+    发布门直改生产代码；真代码应用仍走 selfupgrade runner 的
+    候选包门禁（gates），本卡是其前置 owner 待办单。同实验已有
+    pending 卡幂等返回，不重复建单。
+    """
+    from ..workflow.store import get_workflow_store
+    from .ai_management import default_account_id
+
+    store = get_workflow_store()
+    for card in store.list_approvals(status="pending", limit=200):
+        if str(card.get("kind") or "") == DEPLOY_GATE_KIND and str(
+                card.get("ref_id") or "") == exp.id:
+            return card
+    owner = default_account_id()
+    return store.create_approval(
+        run_id="", step_id="", node_id="", def_id="evolution-deploy-gate",
+        title=f"进化高风险发布门待批：{exp.description}",
+        operation="evolution_deploy_gate",
+        reason=(
+            f"实验 {exp.id} 类别 {exp.category}（高风险/核心类），"
+            f"基准 {exp.baseline_metric} -> 观测 {exp.observed_metric}，"
+            f"提案：{exp.proposed_change}。批准后才真应用并落进化账本"
+            "（可回滚）；真代码变更仍走 selfupgrade 发布门禁，"
+            "不绕门直改生产代码。"),
+        approvers=[owner], submitted_by=exp.proposer or "evolution",
+        owner_account_id=owner, timeout_seconds=0,
+        kind=DEPLOY_GATE_KIND, proposer=exp.proposer or "evolution",
+        impact="批准后实验应用（APPLIED），账本留痕可回滚",
+        consequence="拒绝/未批准不应用，生产状态不变",
+        targets=[exp.id], action_text=f"批准进化发布 {exp.id}",
+        source="evolution_deploy", ref_id=exp.id)
+
+
+def apply_deploy_gate_decision(exp_id: str, *, decision: str,
+                               decided_by: str = "",
+                               approval_id: str = "",
+                               comment: str = "") -> Dict[str, Any]:
+    """决定漏斗回落（workflow/engine.py kind=evolution_deploy）。"""
+    return get_engine().apply_deploy_gate_decision(
+        exp_id, decision=decision, decided_by=decided_by,
+        approval_id=approval_id, comment=comment)
+
+
 def get_engine() -> EvolutionEngine:
     global _engine
     if _engine is None:
         path = workspace_store_path(
             "evolution-experiments.json", env_var="JARVIS_EVOLUTION_STORE")
-        _engine = EvolutionEngine(store_path=str(path))
+        _engine = EvolutionEngine(
+            store_path=str(path), deploy_gate_creator=_create_deploy_gate)
     return _engine
 
 
@@ -102,7 +152,9 @@ def approve(exp_id: str, body: ApproveBody) -> Dict[str, Any]:
 def deploy(exp_id: str) -> Dict[str, Any]:
     exp = _get_or_404(exp_id)
     ok = get_engine().deploy(exp_id)
-    return {"id": exp_id, "deployed": ok, "status": exp.status.value}
+    return {"id": exp_id, "deployed": ok, "status": exp.status.value,
+            "deploy_gate_approval_id": exp.deploy_gate_approval_id,
+            "deploy_gate_status": exp.deploy_gate_status}
 
 
 @router.post("/experiments/{exp_id}/rollback")

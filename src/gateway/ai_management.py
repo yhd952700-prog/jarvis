@@ -1830,6 +1830,20 @@ class AIStateManager(SingletonMixin):
             return
         try:
             ledger.sync_goal(entry, default_owner=default_account_id())
+            # 进 reviewing 自动选同 Space 非作者审查 Bot 派活
+            # （分片 B）；无可用者如实停 reviewing 留痕，不造假通过，
+            # 派活故障不拖垮投影热路径。
+            if str(entry.get("state") or "").strip().lower() in (
+                    "reviewing", "verifying", "pending_review"):
+                try:
+                    from .review_orchestration import assign_reviewer
+
+                    assign_reviewer(
+                        str(entry.get("goal_id") or ""), ledger=ledger)
+                except Exception:  # noqa: BLE001 - 留痕/日志即可
+                    logger.warning(
+                        "auto reviewer assign failed goal=%s",
+                        entry.get("goal_id"), exc_info=True)
         except Exception as exc:  # noqa: BLE001 - 台账缺一条，不能中断执行
             self._ledger_projection_failures += 1
             self._ledger_last_error = f"{type(exc).__name__}: {exc}"
