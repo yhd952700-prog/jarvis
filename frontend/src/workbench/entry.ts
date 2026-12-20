@@ -21,6 +21,7 @@ import { mountModalIsland, mountSpaceMenu, mountInlineConfirm,
   mountGlobalSearch, mountGlobalSearchButton } from "./modal-island";
 import { mountBotMenu, mountAppsPop } from "./menus-island";
 import { mountVoiceIsland } from "./voice-island";
+import { mountSplitPrintIsland } from "./split-print-island";
 (window as any).JarvisIslandsBoot = {
   mountIslands, mountCreateIsland, renderTaskIsland,
   createLiveUpdates, mountLiveUpdates, mountRoomIsland, mountComputerIsland,
@@ -31,6 +32,6 @@ import { mountVoiceIsland } from "./voice-island";
   mountNotifyIsland, mountMobileIsland,
   mountSettingsIsland, mountOrgStageIsland, renderCardIsland,
   mountModalIsland, mountSpaceMenu, mountInlineConfirm, mountGlobalSearch,
-  mountBotMenu, mountAppsPop, mountVoiceIsland,
+  mountBotMenu, mountAppsPop, mountVoiceIsland, mountSplitPrintIsland,
   mountGlobalSearchButton,
 };
