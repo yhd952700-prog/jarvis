@@ -492,7 +492,8 @@ class SidecarSupervisor:
         return monitor is None or not monitor.is_alive()
 
     def ensure_running(
-        self, *, allow_start: bool = True, wait_s: float = 15.0
+        self, *, allow_start: bool = True, wait_s: float = 15.0,
+        cancel_event: threading.Event | None = None,
     ) -> None:
         """The one recovery判定 every caller shares (fail closed).
 
@@ -519,6 +520,12 @@ class SidecarSupervisor:
                 f"[0, {_MAX_DURATION_S:g}]")
         deadline = time.monotonic() + wait_s
         while True:
+            if cancel_event is not None and cancel_event.is_set():
+                # Caller cancelled while waiting out recovery (or
+                # before lazy first start): abandon promptly and
+                # never spawn for a caller that already left
+                # (33B twin of the 32B call-surface cancel).
+                raise SidecarCancelled()
             with self._lock:
                 emergency = self._emergency_stopped
                 state = self._state

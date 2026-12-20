@@ -76,6 +76,7 @@ import { dispatchAgreementMetrics } from "./agreement-metrics.ts";
 import { dispatchOpsTokenReport } from "./ops-token-report.ts";
 import { dispatchEvalReport } from "./evaluation-report.ts";
 import { dispatchFleetStatus } from "./fleet-status.ts";
+import { dispatchRadarAssessment } from "./radar-assessment.ts";
 import { dispatchRuntime } from "./runtime/runtime-contract.ts";
 
 interface BootConfig {
@@ -385,7 +386,8 @@ async function dispatch(
     case "evaluation.agreement":
     case "ops.token_report":
     case "evaluation.report":
-    case "fleet.status": {
+    case "fleet.status":
+    case "radar.assessment": {
       // Space layer (final): signed envelope space must match params space.
       if (!envelopeSpaceId || envelopeSpaceId !== params.space_id) {
         throw new RpcError("CONTRACT_INVALID", "space mismatch", 403);
@@ -573,6 +575,12 @@ async function dispatch(
                                               })
                                           : method === "fleet.status"
                                             ? dispatchFleetStatus({
+                                                space_id: params.space_id as string,
+                                                method: params.op as string,
+                                                params: params.payload as Record<string, unknown>,
+                                              })
+                                          : method === "radar.assessment"
+                                            ? dispatchRadarAssessment({
                                                 space_id: params.space_id as string,
                                                 method: params.op as string,
                                                 params: params.payload as Record<string, unknown>,

@@ -807,3 +807,23 @@ def test_iss_writes_install_info_like_ps1() -> None:
                   '"backup_root"'):
         assert field in ISS, field
     assert 'Type: files; Name: "{app}\\install-info.json"' in ISS
+
+
+def test_iss_uninstall_removes_ps1_top_level_shortcuts() -> None:
+    """Thirty-third C: the PS1 face creates top-level Desktop and
+    Programs Jarvis.lnk links, and NSI uninstall deletes both,
+    but ISS uninstall only removed its own [Icons] entries (the
+    Jarvis group, plus the desktop link only when the desktopicon
+    task created it). A PS1 install upgraded by ISS then
+    uninstalled left the top-level Programs link (and, with the
+    desktop task unchecked, the desktop link) as orphans pointing
+    at the deleted tree. ISS [UninstallDelete] must delete the
+    same top-level pair NSI deletes."""
+    assert 'Delete "$DESKTOP\\Jarvis.lnk"' in NSI
+    assert 'Delete "$SMPROGRAMS\\Jarvis.lnk"' in NSI
+    uninstall_delete = ISS.split("[UninstallDelete]", 1)[1].split(
+        "[UninstallRun]", 1)[0]
+    assert 'Type: files; Name: "{autodesktop}\\Jarvis.lnk"' in (
+        uninstall_delete)
+    assert 'Type: files; Name: "{userprograms}\\Jarvis.lnk"' in (
+        uninstall_delete)

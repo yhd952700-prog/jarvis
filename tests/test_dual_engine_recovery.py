@@ -4119,3 +4119,69 @@ def test_public_call_cancel_event_abandons_promptly():
         assert sup.health()["status"] == "ok"
     finally:
         sup.stop()
+
+
+def test_facade_call_cancel_event_threaded_and_not_mapped():
+    """Regression (33B): supervisor call() honours cancel_event
+    (32B), but the computer facade -- the surface every judgement
+    core actually calls through -- neither accepted nor forwarded
+    it, and its error mapping would have dressed a cancellation
+    up as retryable SidecarUnavailable. A cancelled facade call
+    must abandon promptly as SidecarCancelled, and a caller
+    cancelled while ensure_running waits out recovery (or before
+    lazy first start) must not start/wait for the sidecar."""
+    import threading
+
+    from src.dual_engine.client import SidecarCancelled
+
+    config = SidecarConfig(
+        startup_timeout_s=10.0, shutdown_grace_s=2.0,
+        request_timeout_s=30.0, backoff_base_s=0.05,
+        backoff_max_s=0.2, health_probe_interval_s=60.0,
+        health_probe_timeout_s=0.5, health_probe_max_failures=3)
+    sup = SidecarSupervisor(config)
+    facade = ComputerSidecarClient(supervisor=sup)
+    # Cancelled before lazy first start: no spawn, prompt cancel.
+    pre = threading.Event()
+    pre.set()
+    with pytest.raises(SidecarCancelled):
+        facade.call("probe.echo", {}, cancel_event=pre)
+    assert not sup.ever_started
+
+    sup.start()
+    release = threading.Event()
+    real_client = sup._child.client
+
+    class HungClient:
+        def call(self, method, params=None, timeout_s=None,
+                 cancel_event=None, space_id=None):
+            release.wait(timeout=30)
+            return {"status": "ok"}
+
+    sup._child.client = HungClient()  # type: ignore[assignment]
+    cancel = threading.Event()
+    threading.Timer(0.3, cancel.set).start()
+    try:
+        started = time.monotonic()
+        with pytest.raises(SidecarCancelled):
+            facade.call("probe.echo", {}, timeout_s=30.0,
+                        cancel_event=cancel)
+        assert time.monotonic() - started < 3.0
+    finally:
+        release.set()
+        sup._child.client = real_client
+    try:
+        assert sup.health()["status"] == "ok"
+        # ensure_running wait itself honours cancellation.
+        with sup._lock:
+            sup._state = SupervisorState.RESTARTING
+        cancel2 = threading.Event()
+        threading.Timer(0.3, cancel2.set).start()
+        started = time.monotonic()
+        with pytest.raises(SidecarCancelled):
+            sup.ensure_running(wait_s=30.0, cancel_event=cancel2)
+        assert time.monotonic() - started < 3.0
+        with sup._lock:
+            sup._state = SupervisorState.RUNNING
+    finally:
+        sup.stop()

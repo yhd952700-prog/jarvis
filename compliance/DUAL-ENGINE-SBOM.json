@@ -646,6 +646,21 @@
       "sbom_component_name": "paperclip/dual-engine-fleet-status",
       "type": "upstream_core_port",
       "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/ai/opportunity_radar.py Python judgement deleted (radar verdicts: series favourable/adverse/watch, schedule overlap pairs, file disappeared/changed/event, goal overdue/stalled conversion); module is now adapter over src/dual_engine/radar_assessment.py (signal ledger, fingerprinting, forecast/z-score cores, finding construction and plan text stay Python single truth; signal labels, Space ids, goal ids and file paths never cross IPC, only integer codes, interval indices with epoch facts, flags and the confidence number, never a name, an id, user content or a credential), sidecar unavailable fails closed (assessment raises, scan records an error finding), never a fabricated verdict",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-radar-assessment",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares MIT, covered by repository root LICENSE (MIT); no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form after packages/shared/src/validators/*; JARVIS radar-assessment rules moved verbatim (3100-case differential parity vs deleted Python, 0 mismatches).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/radar-assessment.ts (IPC radar.assessment; Python adapter src/dual_engine/radar_assessment.py + src/ai/opportunity_radar.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-radar-assessment",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
     }
   ],
   "date": "2026-12-19",

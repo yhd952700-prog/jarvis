@@ -487,6 +487,29 @@
         "src/ai/fleet_status.py"
       ],
       "wiring_status": "wired default on: fleet status"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, assessment raises, no verdict fabricated)",
+      "jarvis_path": "src/dual_engine/radar_assessment.py",
+      "jarvis_paths": [
+        "src/dual_engine/radar_assessment.py",
+        "sidecar/src/radar-assessment.ts",
+        "src/ai/opportunity_radar.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine thirty-third batch A (2026-12-20): opportunity/risk radar verdict judgement (series favourable/adverse/watch, schedule overlap pairs, file disappeared/changed/event, goal overdue/stalled conversion) true-ported to TypeScript sole authority sidecar/src/radar-assessment.ts (IPC radar.assessment, Space envelope guard with signal Space / global_legacy bucket, fail-closed no fallback, no verdict fabricated when the core is down); Python src/ai/opportunity_radar.py judgement deleted, adapter only over src/dual_engine/radar_assessment.py (signal ledger, fingerprinting, forecast/z-score cores, finding construction and plan text stay Python; signal labels, Space ids, goal ids and file paths never cross IPC, only integer codes, interval indices with epoch facts, flags and the confidence number, never a name, an id, user content or a credential). Validator judgement form after packages/shared/src/validators/*; JARVIS criteria preserved verbatim (3100-case differential parity vs deleted Python, 0 mismatches).",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/radar-assessment.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/ai/opportunity_radar.py"
+      ],
+      "wiring_status": "wired default on: radar assessment"
     }
   ],
   "note": "Per-module SBOM registration (source of truth for the ported-upstream components). Merged into the root CycloneDX SBOM docs/compliance/sbom-cyclonedx.json by scripts/generate_sbom.py (ported-components step reads this file); do not hand-edit the generated root inventory.",

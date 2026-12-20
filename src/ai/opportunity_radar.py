@@ -12,7 +12,12 @@
 * 日程时间：``src.common.iso_time.parse_iso_datetime``
   （python-dateutil 唯一 ISO8601 出口）。
 * 任务停滞：既有 ``bot-patrol.ts goal_watch`` 判定（巡检链传入
-  verdict），本模块只把 overdue/stalled 转成风险发现，不重判。
+  verdict），overdue/stalled 转风险发现的过滤判定在 TS 核心。
+* verdict 判定唯一权威：``sidecar/src/radar-assessment.ts``
+  （双引擎第三十三批真移植，Python 判定已删；本模块只做适配：
+  账本/指纹/发现构造/方案文案留 Python，label/Space/goal id/
+  文件路径不进 IPC，只送整数编码/区间下标+epoch 事实/标志/
+  置信数；核心不可用 fail-closed 记 error 发现，不编造）。
 * 调度：挂既有 ``jarvis.bot.patrol`` 巡检链（LocalScheduler 唯一
   宿主），本模块不自带调度器。
 * 提醒：既有 ``alert_push.emit_patrol_event`` 台账去重；审计走
@@ -206,72 +211,112 @@ def _finding(
     }
 
 
+def _assess(method: str, space_id: Any, params: Dict[str, Any]) -> Any:
+    """TS radar-assessment 核心单出口；不可用 fail-closed 抛错。"""
+    from src.dual_engine.radar_assessment import (
+        default_client,
+        envelope_space_id,
+    )
+
+    return default_client().call(
+        method, envelope_space_id(space_id), params)
+
+
+_VERDICTS = {0: "opportunity", 1: "risk", 2: "watch"}
+
+
 def assess_series(signal: Dict[str, Any]) -> Optional[Dict[str, Any]]:
-    """价格/库存序列判定：TS 异常 + TS 趋势唯一权威。"""
+    """价格/库存序列判定：TS 异常 + TS 趋势 + TS radar verdict。"""
+    values = list(signal.get("values") or [])
+    if len(values) < 3:
+        outcome = _assess("series", signal.get("space_id"), {
+            "sample_count": len(values), "kind_code": 0,
+            "favourable_code": 2, "trend_code": 2,
+            "confidence": 0.0, "latest_outlier": False,
+        })
+        return None if outcome["verdict_code"] < 0 else _series_finding(
+            signal, outcome, {})
     from src.common.descriptive_stats import zscore_outlier_indices
     from src.common.forecast import forecast_series
 
-    values = list(signal.get("values") or [])
-    if len(values) < 3:
-        return None
     outliers = zscore_outlier_indices(values, 2.0)
     forecast = forecast_series(values, steps=3)
-    latest_outlier = bool(outliers and outliers[-1] == len(values) - 1)
-    trend = forecast.trend
-    favorable = signal.get("favorable") or "down"
-    kind = signal.get("kind")
-    moving_favorable = (
-        (trend == "decreasing" and favorable == "down")
-        or (trend == "increasing" and favorable == "up"))
-    moving_adverse = (
-        (trend == "increasing" and favorable == "down")
-        or (trend == "decreasing" and favorable == "up"))
     detail = {
-        "trend": trend,
+        "trend": forecast.trend,
         "confidence": forecast.confidence,
         "latest": values[-1],
         "projected": forecast.projected,
         "outlier_indices": outliers,
     }
+    outcome = _assess("series", signal.get("space_id"), {
+        "sample_count": len(values),
+        "kind_code": 1 if signal.get("kind") == "inventory" else 0,
+        "favourable_code": {"down": 0, "up": 1}.get(
+            signal.get("favorable") or "down", 2),
+        "trend_code": {"decreasing": 0, "increasing": 1}.get(
+            forecast.trend, 2),
+        "confidence": float(forecast.confidence),
+        "latest_outlier": bool(
+            outliers and outliers[-1] == len(values) - 1),
+    })
+    if outcome["verdict_code"] < 0:
+        return None
+    return _series_finding(signal, outcome, detail)
+
+
+def _series_finding(signal: Dict[str, Any], outcome: Dict[str, Any],
+                    detail: Dict[str, Any]) -> Dict[str, Any]:
     label = signal.get("label")
-    if moving_favorable and (latest_outlier or forecast.confidence >= 0.3):
+    plan_code = outcome["plan_code"]
+    if plan_code == 0:
+        reason = f"{label} 趋势{detail.get('trend')}且置信{detail.get('confidence')}"
         plan = (
             f"已备方案：{label} 走势对你有利，先核对数量与报价再决定是否行动；"
             "涉及下单/付款须你批准，雷达不代执行。")
-        return _finding(signal, "opportunity",
-                        f"{label} 趋势{trend}且置信{forecast.confidence}",
-                        plan, requires_approval=True, detail=detail)
-    if moving_adverse and (latest_outlier or forecast.confidence >= 0.3):
-        if kind == "inventory":
-            plan = f"已备方案：{label} 库存走低，先盘点在途与安全库存，补货单备好等你批准。"
-        else:
-            plan = f"已备方案：{label} 价格走高，先比价与锁价方案备好，付款前须你批准。"
-        return _finding(signal, "risk",
-                        f"{label} 趋势{trend}且置信{forecast.confidence}",
-                        plan, requires_approval=True, detail=detail)
-    if latest_outlier:
-        return _finding(
-            signal, "watch", f"{label} 最新值异常偏离",
-            f"已备方案：{label} 先复核数据源是否录入错误，再决定是否行动。",
-            detail=detail)
-    return None
+    elif plan_code == 1:
+        reason = f"{label} 趋势{detail.get('trend')}且置信{detail.get('confidence')}"
+        plan = f"已备方案：{label} 库存走低，先盘点在途与安全库存，补货单备好等你批准。"
+    elif plan_code == 2:
+        reason = f"{label} 趋势{detail.get('trend')}且置信{detail.get('confidence')}"
+        plan = f"已备方案：{label} 价格走高，先比价与锁价方案备好，付款前须你批准。"
+    else:
+        reason = f"{label} 最新值异常偏离"
+        plan = f"已备方案：{label} 先复核数据源是否录入错误，再决定是否行动。"
+    return _finding(
+        signal, _VERDICTS[outcome["verdict_code"]], reason, plan,
+        requires_approval=bool(outcome["requires_approval"]),
+        detail=detail)
+
+
+def _epoch_fact(row: Dict[str, Any], key: str) -> Any:
+    raw = row.get(key)
+    if not raw:
+        return 0.0
+    if isinstance(raw, bool) or not isinstance(raw, (int, float)):
+        return str(raw)  # TS 核心 fail-closed 拒绝，不编造
+    return float(raw)
 
 
 def assess_schedule(signal: Dict[str, Any]) -> List[Dict[str, Any]]:
-    """日程冲突：dateutil 解析 + 区间重叠判定。"""
-    rows = sorted(signal.get("intervals") or [],
-                  key=lambda r: r.get("_start_ts") or 0)
+    """日程冲突：dateutil 解析在入账面，重叠判定在 TS 核心。"""
+    rows = list(signal.get("intervals") or [])
+    outcome = _assess("schedule", signal.get("space_id"), {
+        "intervals": [
+            {"index": i,
+             "start_ts": _epoch_fact(row, "_start_ts"),
+             "end_ts": _epoch_fact(row, "_end_ts")}
+            for i, row in enumerate(rows)
+        ],
+    })
     findings: List[Dict[str, Any]] = []
-    for i, left in enumerate(rows):
-        for right in rows[i + 1:]:
-            if (right.get("_start_ts") or 0) >= (left.get("_end_ts") or 0):
-                break
-            findings.append(_finding(
-                signal, "risk",
-                f"日程冲突：{left.get('label')} 与 {right.get('label')} 时间重叠",
-                "已备方案：先确认哪件优先，改期草稿备好等你确认，雷达不代改日程。",
-                detail={"left": left.get("label"),
-                        "right": right.get("label")}))
+    for left_index, right_index in outcome["pairs"]:
+        left, right = rows[left_index], rows[right_index]
+        findings.append(_finding(
+            signal, "risk",
+            f"日程冲突：{left.get('label')} 与 {right.get('label')} 时间重叠",
+            "已备方案：先确认哪件优先，改期草稿备好等你确认，雷达不代改日程。",
+            detail={"left": left.get("label"),
+                    "right": right.get("label")}))
     return findings
 
 
@@ -304,36 +349,52 @@ def assess_file(
     *, hasher: Optional[Callable[..., str]] = None,
     event_paths: Optional[List[str]] = None,
 ) -> Optional[Dict[str, Any]]:
-    """文件变化：Go 指纹比对为真相，watchfiles 事件为 hint。"""
+    """文件变化：Go 指纹比对为真相，watchfiles 事件为 hint，判定在 TS。"""
     file_path = str(signal.get("file_path") or "")
     current = _fingerprint(file_path, str(signal.get("space_id")), hasher)
     baseline = signal.get("fingerprint")
     hinted = bool(event_paths) and any(
         Path(p).resolve() == Path(file_path).resolve()
         for p in (event_paths or []))
-    if current is None and baseline is not None:
+    outcome = _assess("file", signal.get("space_id"), {
+        "baseline_present": baseline is not None,
+        "current_present": current is not None,
+        "fingerprint_equal": baseline is not None and current == baseline,
+        "hinted": hinted,
+    })
+    if outcome["verdict_code"] < 0:
+        return None
+    label = signal.get("label")
+    plan_code = outcome["plan_code"]
+    if plan_code == 0:
         return _finding(
-            signal, "risk", f"文件消失：{signal.get('label')}",
+            signal, "risk", f"文件消失：{label}",
             "已备方案：先确认是误删还是已归档，恢复方案备好等你确认。")
-    if baseline is not None and current is not None and current != baseline:
+    if plan_code == 1:
         return _finding(
-            signal, "watch", f"文件已变化：{signal.get('label')}",
+            signal, "watch", f"文件已变化：{label}",
             "已备方案：变化已记录，先看差异再决定是否同步/发布，对外发送须你批准。",
             requires_approval=True,
             detail={"event_hint": hinted})
-    if hinted:
-        return _finding(
-            signal, "watch", f"文件有事件：{signal.get('label')}",
-            "已备方案：指纹未变，先复核是否临时文件写入。")
-    return None
+    return _finding(
+        signal, "watch", f"文件有事件：{label}",
+        "已备方案：指纹未变，先复核是否临时文件写入。")
 
 
 def goal_findings(goal_report: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
-    """goal_watch verdict 转风险发现（判定唯一权威在 TS 核心）。"""
+    """goal_watch verdict 转风险发现（过滤判定在 TS 核心）。"""
+    entries = list(goal_report or [])
+    outcome = _assess("goals", None, {
+        "entries": [
+            {"index": i,
+             "verdict_code": {"overdue": 0, "stalled": 1}.get(
+                 entry.get("verdict"), 2)}
+            for i, entry in enumerate(entries)
+        ],
+    })
     findings = []
-    for entry in goal_report or []:
-        if entry.get("verdict") not in ("overdue", "stalled"):
-            continue
+    for converted in outcome["converted"]:
+        entry = entries[converted["index"]]
         signal = {
             "id": f"goal:{entry.get('goal_id')}",
             "space_id": entry.get("space_id") or "global_legacy",
@@ -342,7 +403,7 @@ def goal_findings(goal_report: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
         }
         findings.append(_finding(
             signal, "risk",
-            f"目标{'到期未完成' if entry['verdict'] == 'overdue' else '长时间无进展'}",
+            f"目标{'到期未完成' if converted['verdict_code'] == 0 else '长时间无进展'}",
             "已备方案：先看卡点与负责人，催办/改期草稿备好等你确认，雷达不代跑、不绕审批。"))
     return findings
 

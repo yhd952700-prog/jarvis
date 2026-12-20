@@ -1005,7 +1005,7 @@ class ComputerSidecarClient:
     def pid(self) -> int | None:
         return self._supervisor.pid
 
-    def _ensure_started(self) -> None:
+    def _ensure_started(self, cancel_event: Any = None) -> None:
         # One recovery判定 in the supervisor: waits out crash
         # recovery, lazy-starts only on first use (ever_started is
         # the supervisor truth), and fail-closed on the emergency
@@ -1028,8 +1028,13 @@ class ComputerSidecarClient:
                 "sidecar supervisor was reset; retry")
         try:
             self._supervisor.ensure_running(
-                allow_start=not self._supervisor.ever_started)
+                allow_start=not self._supervisor.ever_started,
+                cancel_event=cancel_event)
         except Exception as exc:
+            from src.dual_engine.client import SidecarCancelled
+
+            if isinstance(exc, SidecarCancelled):
+                raise
             raise self._map_unavailable(exc) from exc
         if self._obey_global_estop:
             try:
@@ -1055,6 +1060,7 @@ class ComputerSidecarClient:
         *,
         space_id: str | None = None,
         timeout_s: float | None = None,
+        cancel_event: Any = None,
     ) -> dict[str, Any]:
         """Call the sidecar, spawning it on first use.
 
@@ -1063,7 +1069,7 @@ class ComputerSidecarClient:
         through to the supervisor unchanged. Raises SidecarUnavailable
         (fail closed) or SidecarRefused (stable reason)."""
         params = dict(params or {})
-        self._ensure_started()
+        self._ensure_started(cancel_event=cancel_event)
         try:
             if method == "sidecar.health":
                 return self.health()
@@ -1080,14 +1086,23 @@ class ComputerSidecarClient:
                     {"space_id": space, "op": op, "payload": params},
                     space_id=space or None,
                     timeout_s=timeout_s,
+                    cancel_event=cancel_event,
                 )
                 return dict(result["outcome"])
             return self._supervisor.call(
-                method, params, space_id=space_id, timeout_s=timeout_s
+                method, params, space_id=space_id,
+                timeout_s=timeout_s, cancel_event=cancel_event
             )
         except SidecarUnavailable:
             raise
         except Exception as exc:
+            # Cancellation is not unavailability: never dress it
+            # up as retryable or the caller retries cancelled
+            # work (33B).
+            from src.dual_engine.client import SidecarCancelled
+
+            if isinstance(exc, SidecarCancelled):
+                raise
             message = str(getattr(exc, "message", exc))
             # Server dispatch encodes refusals as Name[reason]: message.
             import re

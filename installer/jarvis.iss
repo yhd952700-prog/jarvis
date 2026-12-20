@@ -291,6 +291,12 @@ Type: dirifempty; Name: "{app}\plugins"
 ; 安装时由 [Code] 写下的数据目录 marker（不在安装清单里，卸载器不会自动删）。
 Type: files; Name: "{app}\data-dir.txt"
 Type: files; Name: "{app}\install-info.json"
+; PS1 面建的顶层快捷方式（第三十三批 C）：桌面 + 开始菜单顶层
+; Jarvis.lnk 不在 ISS [Icons] 清单内（桌面链仅 desktopicon 任务
+; 勾选时由 ISS 建），PS1 装后 ISS 覆盖升级再卸载会留孤儿链指向
+; 已删程序树；与 NSI 卸载同集删除。
+Type: files; Name: "{autodesktop}\Jarvis.lnk"
+Type: files; Name: "{userprograms}\Jarvis.lnk"
 ; ── 卸载不留「能直接登录的残迹」（无条件的运行痕迹，不问用户）──────────────
 ; run\instance.json 含进程 pid 与地址；config\current_url.txt 记录本次控制台地址；
 ; .jarvis-startup-probe-* 是启动探针临时文件；bootstrap.log 可能含异常堆栈与

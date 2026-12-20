@@ -443,3 +443,23 @@ SOFTWARE.
   headline; core unavailable fails closed
   (fleet call raises, no view fabricated).
 - LICENSE.txt unchanged verbatim copy.
+## Dual-engine thirty-third batch A: radar assessment core (2026-12-20)
+- sidecar/src/radar-assessment.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE). IPC radar.assessment with Space
+  envelope guard (signal Space / global_legacy bucket, payload
+  space_id/radar_assessment_space_id cross-space claim refused);
+  JARVIS radar verdict rules preserved verbatim (3100-case
+  differential parity vs deleted Python, 0 mismatches).
+- src/ai/opportunity_radar.py: Python judgement deleted, now
+  adapter over src/dual_engine/radar_assessment.py; signal ledger,
+  fingerprinting, forecast/z-score cores, finding construction and
+  plan text stay Python; signal labels, Space ids, goal ids and
+  file paths never cross IPC, only integer codes, interval indices
+  with epoch facts, flags and the confidence number, never a name,
+  an id, user content or a credential; core unavailable fails
+  closed (assessment raises, scan records an error finding, no
+  verdict fabricated).
+- LICENSE.txt unchanged verbatim copy.
