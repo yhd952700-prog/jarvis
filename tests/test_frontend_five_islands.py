@@ -23,7 +23,7 @@ def test_workbench_sources_exist():
                  "terminal-island.tsx", "files-island.tsx",
                  "skills-island.tsx", "apps-island.tsx",
                  "session-island.tsx", "notify-island.tsx", "mobile-island.tsx",
-                 "settings-island.tsx", "org-stage-island.tsx",
+                 "settings-island.tsx", "org-stage-island.tsx", "org-layout.ts",
                  "cards-island.tsx", "modal-island.tsx", "menus-island.tsx",
                  "composer-island.tsx", "voice-island.tsx",
                  "live-updates.ts", "markdown-stream-blocks.ts",
@@ -46,7 +46,7 @@ def test_no_patch_overlap_in_replaced_modules():
                      "files-island.tsx", "skills-island.tsx",
                      "apps-island.tsx", "session-island.tsx",
                      "notify-island.tsx", "mobile-island.tsx",
-                     "settings-island.tsx", "org-stage-island.tsx",
+                     "settings-island.tsx", "org-stage-island.tsx", "org-layout.ts",
                      "cards-island.tsx", "modal-island.tsx",
                      "menus-island.tsx", "composer-island.tsx", "voice-island.tsx",
                      "live-updates.ts", "entry.ts")
@@ -87,6 +87,7 @@ def test_no_patch_overlap_in_replaced_modules():
         "workbench/modal-island.tsx",
         "workbench/model-usage-island.tsx",
         "workbench/notify-island.tsx",
+        "workbench/org-layout.ts",
         "workbench/org-stage-island.tsx",
         "workbench/profile-island.tsx",
         "workbench/room-island.tsx",
@@ -390,10 +391,24 @@ def test_org_stage_island_fourth_batch():
         assert term not in author, term
     # Island wired through the single bridge; Paperclip layout reused.
     for term in ("mountOrgStageIsland", "orgStageBoot", "renderNav",
-                 "renderOrg", "PaperclipOrgLayout.layoutOrganization",
-                 "companySnapshot", "vaultSnapshot", "__jcVaultAct",
-                 "listVaultEntries", "vaultStatus"):
+                 "renderOrg", "companySnapshot", "vaultSnapshot",
+                 "__jcVaultAct", "listVaultEntries", "vaultStatus"):
         assert term in HTML, term
+    # mcporg B: layout/edges/hierarchy judgement sole authority is the
+    # typed org-layout.ts port; the host hand-transpiled copy is deleted
+    # and must not revive (host passes an employee snapshot only).
+    layout_src = (ROOT / "frontend/src/workbench/org-layout.ts").read_text(
+        encoding="utf-8")
+    for term in ("Paperclip", "MIT", "76e93e69", "layoutOrganization",
+                 "routeReportingEdges", "buildOrgTree", "chainOfCommand",
+                 "showJarvisRoot"):
+        assert term in layout_src, term
+    assert 'from "./org-layout"' in src
+    author = HTML.split("/*__JARVIS_ISLANDS_START__*/")[0] + \
+        HTML.split("/*__JARVIS_ISLANDS_END__*/")[-1]
+    for term in ("PaperclipOrgLayout", "function layoutOrganization",
+                 "function routeReportingEdges", "function buildOrgTree"):
+        assert term not in author, term
     # Menu four items + Living stage morphology kept in island.
     for term in ("工作", "组织架构", "连接模型", "设置",
                  "ls-actor", "ls-stage", "org-canvas", "sp-member",

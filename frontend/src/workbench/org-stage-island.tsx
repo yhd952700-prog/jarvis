@@ -1,9 +1,9 @@
 // Org / Living stage / navigation island (frontend five-fusion batch 4B).
-// Org-chart rendering consumes the already-ported Paperclip layout
-// algorithm (MIT, Copyright (c) 2025 Paperclip AI, upstream
-// 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77, ui/src/pages/org-chart/
-// layout.ts) running in the host bridge; this island only renders the
-// structured layout snapshot. Living stage room shape follows
+// Org-chart layout, edge routing and hierarchy judgement live in
+// ./org-layout (Paperclip layout.ts + agents.ts judgement ported as
+// typed source, MIT, Copyright (c) 2025 Paperclip AI, upstream
+// 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77); the host only passes a
+// structured employee snapshot, never precomputed geometry. Living stage room shape follows
 // OpenMausBot room / GroupView @ a6a2b8b4 (Apache-2.0, enterprise/
 // not read): members grouped by zone, presence bubble + mascot body,
 // click enters the member's own chat. Vault entry list keeps the
@@ -16,6 +16,10 @@ import { createRoot, type Root } from "react-dom/client";
 // Ownership/state badges + ownership picker: cards-island is the
 // single rendering authority (batch4 semantic merge).
 import { OwnBadge, OwnPick, StateBadge } from "./cards-island";
+import {
+  buildOrgTree, chainOfCommand, layoutOrganization, routeReportingEdges,
+  showJarvisRoot, ORG_GEOMETRY, type LayoutNode,
+} from "./org-layout";
 
 /* ---------- navigation (menu four items) ---------- */
 export interface NavSnapshot { current: string }
@@ -49,60 +53,73 @@ export function NavView({ snap, bridge }: { snap: NavSnapshot; bridge: NavBridge
 }
 
 /* ---------- org chart ---------- */
-export interface OrgNode {
+export interface OrgEmployee {
   id: string; name: string; role: string; dept: string; paused: boolean;
+  parentAgentId: string;
   avatarSrc: string; avatarAlt: string;
   status: string; statusLabel: string; statusColor: string; statusTitle: string;
-  x: number; y: number; width: number; height: number;
 }
 export interface OrgSnapshot {
-  empty: boolean; showRoot: boolean;
-  width: number; height: number; scale: number;
-  edges: string[]; nodes: OrgNode[];
+  employees: OrgEmployee[]; availWidth: number; jarvisId: string;
 }
 export interface OrgBridge { onPick(id: string): void; onCreate(): void }
 
 export function OrgView({ snap, bridge }: { snap: OrgSnapshot; bridge: OrgBridge }) {
-  const root = snap.showRoot ? (
+  const root = showJarvisRoot(snap.employees, snap.jarvisId) ? (
     <div className="org-root" style={{ textAlign: "center", margin: "8px 0 16px" }}>
       <b>JARVIS 总负责人</b>
       <div style={{ color: "var(--ink3)", fontSize: 13 }}>管理所有空间与员工</div>
     </div>
   ) : null;
-  if (snap.empty)
+  if (!snap.employees.length)
     return (<>{root}
       <div className="empty-state">
         <p>创建第一位员工后，组织图自动生成。</p>
         <button type="button" className="btn-p" onClick={() => bridge.onCreate()}>＋ 创建 Bot</button>
         <div className="next-steps">下一步：<b>1</b> 创建第一位员工 → <b>2</b> 在高级设置里定汇报对象 → <b>3</b> 组织图自动生成。</div>
       </div></>);
+  const tree = buildOrgTree(snap.employees, snap.jarvisId);
+  const layout = layoutOrganization(
+    tree, { width: snap.availWidth, height: 720 }, ORG_GEOMETRY);
+  const routes = routeReportingEdges(layout.roots, ORG_GEOMETRY.gap);
+  const flat: Array<LayoutNode<OrgEmployee>> = [];
+  (function walk(ns: Array<LayoutNode<OrgEmployee>>) {
+    for (const n of ns) { flat.push(n); walk(n.children); }
+  })(layout.roots);
+  const scale = Math.max(0.45, Math.min(1, snap.availWidth / layout.width));
   return (<>{root}
     <div className="org-scroll">
       <div className="org-sizer" style={{
-        width: Math.round(snap.width * snap.scale),
-        height: Math.round(snap.height * snap.scale) }}>
+        width: Math.round(layout.width * scale),
+        height: Math.round(layout.height * scale) }}>
         <div className="org-canvas" style={{
-          width: snap.width, height: snap.height,
-          transform: `scale(${snap.scale})` }}>
-          <svg className="org-edges" width={snap.width} height={snap.height} aria-hidden="true">
-            {snap.edges.map((d, i) => <path key={i} d={d} />)}
+          width: layout.width, height: layout.height,
+          transform: `scale(${scale})` }}>
+          <svg className="org-edges" width={layout.width} height={layout.height} aria-hidden="true">
+            {routes.map((r, i) => <path key={i} d={r.path} />)}
           </svg>
-          {snap.nodes.map((n) => (
+          {flat.map((n) => {
+            const e = n.emp;
+            const chain = chainOfCommand(snap.employees, e.id, snap.jarvisId);
+            const boss = chain.length
+              ? chain.map((c) => c.name).join(" ← ") : "JARVIS 总负责人";
+            return (
             <div className="org-node" key={n.id} style={{
               left: n.x, top: n.y, width: n.width, height: n.height }}>
-              <button type="button" className="node" onClick={() => bridge.onPick(n.id)}>
+              <button type="button" className="node" onClick={() => bridge.onPick(n.id)}
+                aria-label={`${e.name}，${e.role}，上级：${boss}，点开独立聊天`}>
                 <span className="face">
-                  <img loading="lazy" decoding="async" src={n.avatarSrc} alt={n.avatarAlt} />
+                  <img loading="lazy" decoding="async" src={e.avatarSrc} alt={e.avatarAlt} />
                 </span>
                 <span>
-                  <b>{n.name}{n.paused ? "（已暂停）" : ""}</b>
-                  <span>{n.role} · {n.dept}</span>
-                  <StateBadge snap={{ state: n.status, label: n.statusLabel,
-                    color: n.statusColor, title: n.statusTitle }} />
+                  <b>{e.name}{e.paused ? "（已暂停）" : ""}</b>
+                  <span>{e.role} · {e.dept}</span>
+                  <StateBadge snap={{ state: e.status, label: e.statusLabel,
+                    color: e.statusColor, title: e.statusTitle }} />
                 </span>
               </button>
-            </div>
-          ))}
+            </div>);
+          })}
         </div>
       </div>
     </div></>);
