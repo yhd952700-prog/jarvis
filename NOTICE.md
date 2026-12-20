@@ -138,6 +138,13 @@ OpenMausBot file-viewers (commit a6a2b8b4fdf373ea6032f90d59f5c62b00feaa11,
 Apache License 2.0, Copyright 2026 Milind Soni and OpenMausBot contributors;
 enterprise/ not read or used).
 
+uPlot (MIT License, Copyright (c) 2022 Leon Sorokin):
+`frontend/src/workbench/model-usage-island.tsx` loads uPlot 1.6.32
+(npm dependency) with a dynamic import to draw the settings usage
+charts (daily / by-model / by-bot); structural chart CSS in
+`ui2-clean/index.html` is adapted from uPlot's stylesheet and
+token-mapped. Full text: `packaging/licenses/uPlot-MIT.txt`.
+
 Workbox (MIT License, Copyright 2018 Google LLC): `frontend/src/sw.ts`
 uses workbox-core / workbox-expiration / workbox-precaching /
 workbox-routing / workbox-strategies 7.4.1 (npm, devDependencies) to
