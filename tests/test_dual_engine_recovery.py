@@ -5078,3 +5078,112 @@ def test_supervisor_start_restart_entry_global_estop_fence(monkeypatch):
     finally:
         active[0] = False
         sup.stop()
+
+
+def test_monitor_respawn_pauses_under_global_estop(monkeypatch):
+    """Regression (52B): 51B fenced direct start/restart entry
+    under a pre-active global emergency stop, but the monitor's
+    crash respawn had no such fence -- with the local latch
+    failed/unlanded, a crashed child was respawned as a fresh
+    process under the stop (state running beside it), and
+    ensure_running waited out its whole deadline in RESTARTING
+    before a generic timeout instead of the true estop reason.
+    Recovery must pause without consuming restart budget, a
+    stop landing mid-spawn must not install the fresh child,
+    and clearing the stop resumes the same bounded recovery."""
+    config = SidecarConfig(
+        startup_timeout_s=10.0, shutdown_grace_s=3.0,
+        request_timeout_s=5.0, max_restarts=5,
+        restart_window_s=30.0, backoff_base_s=0.1,
+        backoff_max_s=1.0, health_probe_interval_s=30.0)
+    active = [False]
+    sup = SidecarSupervisor(
+        config, global_estop_check=lambda: active[0])
+    spawns = []
+    real_spawn = sup._spawn_and_handshake
+
+    def counting_spawn():
+        spawns.append(1)
+        return real_spawn()
+
+    monkeypatch.setattr(sup, "_spawn_and_handshake", counting_spawn)
+    try:
+        sup.start()
+        old_pid = sup.pid
+        assert len(spawns) == 1
+        # Crash under a pre-active global stop (latch unlanded):
+        # no fresh process, no budget consumed, honest restarting.
+        active[0] = True
+        os.kill(old_pid, signal.SIGKILL)
+        assert wait_until(
+            lambda: sup.status()["state"] == "restarting")
+        time.sleep(1.0)
+        assert sup.pid is None
+        assert len(spawns) == 1
+        assert sup.status()["restarts_in_window"] == 0
+        assert sup.status()["needs_manual_restart"] is False
+        # ensure fails fast with the true reason, not after its
+        # full wait with a generic recovery timeout.
+        started = time.monotonic()
+        with pytest.raises(SidecarError) as exc:
+            sup.ensure_running(allow_start=False, wait_s=10.0)
+        assert time.monotonic() - started < 5.0
+        assert "sidecar_emergency_stopped" in exc.value.message
+        # Clearing the stop resumes bounded auto-recovery.
+        active[0] = False
+        sup.ensure_running(allow_start=False, wait_s=15.0)
+        assert sup.state is SupervisorState.RUNNING
+        assert sup.pid not in (None, old_pid)
+        assert len(spawns) == 2
+        assert sup.health()["status"] == "ok"
+        # Stop landing mid-respawn-spawn: the fresh child must
+        # not be installed running under the stop.
+        second_pid = sup.pid
+        arm = [True]
+
+        def estop_mid_spawn():
+            spawns.append(1)
+            if arm[0]:
+                arm[0] = False
+                active[0] = True
+            return real_spawn()
+
+        monkeypatch.setattr(
+            sup, "_spawn_and_handshake", estop_mid_spawn)
+        os.kill(second_pid, signal.SIGKILL)
+        assert wait_until(lambda: len(spawns) == 3)
+        time.sleep(1.0)
+        assert sup.pid is None
+        assert sup.status()["state"] == "restarting"
+        with pytest.raises(SidecarError) as exc:
+            sup.ensure_running(allow_start=False, wait_s=10.0)
+        assert "sidecar_emergency_stopped" in exc.value.message
+        active[0] = False
+        sup.ensure_running(allow_start=False, wait_s=15.0)
+        assert sup.state is SupervisorState.RUNNING
+        assert sup.pid not in (None, second_pid)
+        assert sup.health()["status"] == "ok"
+        # Manual restart while recovery is paused under the
+        # stop: entry fence latch-stops, the paused monitor
+        # must not block that stop, and clear-then-restart is
+        # still the one recovery order.
+        third_pid = sup.pid
+        active[0] = True
+        os.kill(third_pid, signal.SIGKILL)
+        assert wait_until(
+            lambda: sup.status()["state"] == "restarting")
+        time.sleep(0.5)
+        assert sup.pid is None
+        with pytest.raises(SidecarError) as exc:
+            sup.restart()
+        assert "sidecar_emergency_stopped" in exc.value.message
+        assert sup.emergency_stopped is True
+        assert sup.pid is None
+        assert sup.status()["needs_manual_restart"] is True
+        active[0] = False
+        assert sup.restart()["status"] == "ok"
+        assert sup.state is SupervisorState.RUNNING
+        assert sup.pid not in (None, third_pid)
+    finally:
+        active[0] = False
+        sup.stop()

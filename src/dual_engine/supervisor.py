@@ -593,6 +593,21 @@ class SidecarSupervisor:
                     "sidecar_emergency_stopped: restart required",
                     retryable=True,
                 )
+            if self._global_estop_active():
+                # Fail fast with the true reason in every state
+                # (52B): RUNNING already refused at its delivery
+                # fence and STOPPED at start()'s entry fence, but
+                # STARTING/RESTARTING/STOPPING waited out the
+                # whole deadline and reported a generic recovery
+                # timeout while the stop -- not slow recovery --
+                # was the blocker. Monitor recovery pauses under
+                # the stop and resumes when it clears.
+                raise SidecarError(
+                    ErrorCode.SIDECAR_UNAVAILABLE,
+                    "sidecar_emergency_stopped: global emergency "
+                    "stop active; 先解除急停，再重启双引擎",
+                    retryable=True,
+                )
             if state is SupervisorState.RUNNING:
                 with self._lock:
                     child = self._child
@@ -2777,7 +2792,8 @@ class SidecarSupervisor:
                 return False
         self._set_state(SupervisorState.RESTARTING)
         attempt = 0
-        while self._generation_current(generation):
+
+        def budget_exhausted() -> bool:
             now = time.monotonic()
             with self._lock:
                 while self._restart_times and (
@@ -2785,9 +2801,37 @@ class SidecarSupervisor:
                     > self._config.restart_window_s
                 ):
                     self._restart_times.popleft()
-                if len(self._restart_times) >= self._config.max_restarts:
-                    break
-                self._restart_times.append(now)
+                return (
+                    len(self._restart_times)
+                    >= self._config.max_restarts)
+
+        def estop_paused() -> bool:
+            # Pause recovery under an emergency/global stop
+            # (52B): 51B fenced direct start/restart entry, but
+            # this monitor respawn spawned a fresh process under
+            # a pre-active global stop when the local latch had
+            # not landed. The blocked-survivor branch already
+            # pauses the same way; clearing the stop resumes
+            # this same bounded recovery. False when fenced by
+            # a stop/restart generation change instead.
+            while (self.emergency_stopped
+                   or self._global_estop_active()):
+                if self._stop_event.wait(0.05):
+                    return False
+                if not self._generation_current(generation):
+                    return False
+            return self._generation_current(generation)
+
+        while self._generation_current(generation):
+            if budget_exhausted():
+                break
+            if not estop_paused():
+                return False
+            if budget_exhausted():
+                break
+            attempt_at = time.monotonic()
+            with self._lock:
+                self._restart_times.append(attempt_at)
             attempt += 1
             delay = compute_backoff(
                 attempt,
@@ -2799,6 +2843,15 @@ class SidecarSupervisor:
                 return False
             if not self._generation_current(generation):
                 return False
+            if self.emergency_stopped or self._global_estop_active():
+                # Stop landed during backoff: refund this attempt
+                # and pause at the loop top, so no budget entry
+                # ages beside a paused recovery that has not
+                # actually spawned anything yet.
+                with self._lock, contextlib.suppress(ValueError):
+                        self._restart_times.remove(attempt_at)
+                attempt = max(0, attempt - 1)
+                continue
             _respawn_started = time.monotonic()
             try:
                 child = self._spawn_and_handshake()
@@ -2841,6 +2894,32 @@ class SidecarSupervisor:
                 stale = (generation != self._generation
                          or self._child is not dead
                          or self._emergency_stopped)
+            global_stale = not stale and self._global_estop_active()
+            if global_stale:
+                # Stop landed mid-spawn (52B): never install the
+                # fresh child running under it. Kill it, refund
+                # this attempt's budget (the stop, not a spawn
+                # failure, aborted it) and pause at the loop top
+                # until the stop clears. A kill survivor blocks
+                # recovery like the spawn-failure twin: the
+                # monitor reaps it and resumes after the clear,
+                # never respawns beside it.
+                if self._kill_child(child):
+                    with self._lock, contextlib.suppress(ValueError):
+                            self._restart_times.remove(attempt_at)
+                    attempt = max(0, attempt - 1)
+                    continue
+                with self._lock:
+                    if child not in self._survivors:
+                        self._survivors.append(child)
+                    self._last_error = (
+                        f"sidecar child pid={child.proc.pid} did "
+                        "not die after kill; manual restart "
+                        "required")[:300]
+                    self._recovery_blocked_by_survivor = True
+                self._set_state(SupervisorState.FAILED)
+                return False
+            with self._lock:
                 if not stale:
                     self._child = child
                     self._capture_descendants(child.proc)
