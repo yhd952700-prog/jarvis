@@ -987,3 +987,39 @@ fe24 全同无回潮。本批未触 ui2 作者源，innerHTML/data-act/
 已改 ui2 必查/旧面 present-only。证据不齐，本批不删树。未动
 固定名/staging/releases/latest，未正式发布，enterprise/ee
 未碰。
+
+## 第二十六批片B 核查（基线 6b75ecf2，分支 fe26/console-20261219）
+
+防撞实测：基线 integration 6b75ecf2（fe25 合并）；sparse
+worktree YHD-fe26-console。主树 YHD-fwire-merge 脏态 2807 处、
+`console/` 69 文件删除仍为未提交脏态，步1 未落定，不重复、
+不代提交、不碰主树。治理 merge-20261219c tip 仍 487cd1d7
+未推进。integration 工作期间已推进（dual-engine 合并等），
+待串行合并时逐文件核防双改。
+
+实测计数（登记口径 git grep 6b75ecf2，排除两树）：console/
+跟踪 69、console-src/ 跟踪 106、树外引用文件 193（fe25 登记
+192，+1 为 tests/gateway/test_skill_manifest.py 读
+console-src CapabilityCenter 钉技能分享权限确认入口——与
+fe24 skill_share 同类，该入口只在旧面、ui2 技能面无同等
+入口，登记交按钮/ui2 真接面，不在本批双改）、tests 引用 50、
+src 引用 23、docs 36、scripts 27、packaging 8、.github 2、
+JARVIS_CONSOLE_DIST|JARVIS_DEFAULT_ENTRY 引用 33 文件。
+除上 +1 外无回潮。196 旧 API 不批量删（api_usage 观察面
+只计数，删除仍走观察证据 + 分批批准）。
+
+| 步 | 状态 | 本批证据 / 交接 |
+|---|---|---|
+| 1 console/ 删除落定 | **未落定** | 主树 69 删除未提交、基线仍跟踪 69，不重复他线 |
+| 2 观察归零 | 观察中，证据面统一 | 实查：api_usage（196 候选 + legacy 面，SQLite 跨重启）与 console 双计数（进程内 + 观察窗起点）此前分居管理员 /observability/api-usage 与回环 /v1/startup 两面，删除门核销须拼两处。现 api-usage 快照加法字段 legacy_console_observation 经 app.state provider 带同一唯一读法（零旧包模块引用、不增引用面），未挂载如实 None 与双归零可分；守卫 test_step2。双归零证据仍待观察期，不冒充已归零 |
+| 3 打包同步 | 门槛未齐，真缺口已修 | 新真缺口：文档↔UI 名词门 scripts/check_docs_ui_terms.py 此前只读 console-src/src（恢复码/下载恢复材料/成员与权限 3 词只在 theme 面、全树亦红），ui2 主面不在门内，步1/8 删除落定后 ui2 齐全也报目录为空（sparse 树实测复现 11 项红）。现 ui2 作者源必查 fail-closed、旧面 present-only（src ts/tsx + theme/*.js）、10 词逐词核：ui2 实有 4 词（总览/贾维斯/备份与恢复/工作区文件），6 词（我的员工/系统设置/模型管理/恢复码/下载恢复材料/成员与权限）登记 LEGACY_ONLY_UI_TERMS 漂移——删树后逐词报文档词表须同步，不静默放行；sparse 实跑恰 6 项登记漂移、余文档检查全过。守卫 test_step3 四态。另核销 a11y 守卫陈旧断言：深色合并新增 ui2dark 必查面，surfaces 断言同步（只增不减）。四处必备清单原子批 + 镜像/安装冒烟仍交治理串行 |
+| 4 升级契约 | 治理移植已落地部分 | 同 fe25：frontend-contract.json 主签章 + 旧镜像 + ui2 指纹在位，签章退役与老包升级兼容实测待裁定，不硬删 |
+| 5 自改/自升门禁 | 锁定待裁定 | 同 fe25，守卫 test_step5 在位；版本真相源迁移与前端自改面去留待治理裁定 |
+| 6 CI/测试 | 前置未齐 | workflow 引 console-src 恰 ci.yml + first-run-e2e.yml 两件（回潮守卫在位，后者仍构建旧树 promote，改验 ui2 跑绿需 CI 证据）；tests 引用 50 逐个删/改指随删除批。skill_manifest/skill_share 旧面入口登记交按钮面 |
+| 7 资产 | 已执行（第五批） | 吉祥物原图 src/desktop/assets 在位 |
+| 8 删树 | 未执行 | 前置 1/2/3/5/6 未齐，十查证据不齐不硬删 |
+
+十查状态同 fe25，步2 证据面统一、步3 新增文档名词门已改
+ui2 必查/旧面 present-only。证据不齐，本批不删树。未动
+固定名/staging/releases/latest，未正式发布，enterprise/ee
+未碰。
