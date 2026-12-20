@@ -19,7 +19,7 @@ def test_adapter_file_endpoints_carry_space_paths():
     # read/download 回填逻辑路径（含 spaces/...），download 走带鉴权 blob
     assert '"/v1/files/content?path=" + enc(needId(path, "文件路径"))' in ADAPTER
     assert 'requestBlob("/v1/files/download?path="' in ADAPTER
-    assert "readFileContent: readFileContent, downloadFile: downloadFile" in ADAPTER
+    assert "readFileContent: readFileContent, saveFileContent: saveFileContent, downloadFile: downloadFile" in ADAPTER
     # upload 可指定目标目录（Space 共享/私有区），聊天附件旧调用不带目录不变
     assert "function uploadFile(file, dirPath)" in ADAPTER
     assert 'if (dirPath) fd.append("path", String(dirPath));' in ADAPTER

@@ -4,8 +4,6 @@
 定。本模块只做 plumbing：
 - GET  /v1/license/status   当前授权状态（默认关时明示 disabled）
 - POST /v1/license/verify   校验一份许可证载荷（valid/expired/revoked/invalid）
-- GET  /v1/commerce/reserved 收款/分发技术预留口状态（未接真实收款、
-  未定价、未开放购买——字段如实写 false/null，绝不冒充已上线）
 """
 
 from __future__ import annotations
@@ -29,11 +27,3 @@ def post_license_verify(payload: Dict[str, Any] = Body(...)) -> Dict[str, Any]:
     return verify_license_payload(payload)
 
 
-@router.get("/v1/commerce/reserved", deprecated=True)
-def get_commerce_reserved() -> Dict[str, Any]:
-    return {
-        "payment": {"enabled": False, "provider": None, "note": "未接真实收款（等 W9 定价/收款决定）"},
-        "distribution": {"enabled": False, "channel": None, "note": "未定分发渠道（等 W9）"},
-        "pricing": {"enabled": False, "plans": None, "note": "未定价，不展示任何价格"},
-        "licensing": license_status(),
-    }

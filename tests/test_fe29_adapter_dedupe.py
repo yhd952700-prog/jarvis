@@ -117,8 +117,10 @@ def _keys_and_host(author: str) -> tuple[list[str], str]:
 def test_host_properties_exactly_equal_exported_keys():
     author = _author()
     keys, host = _keys_and_host(author)
-    assert len(keys) == 364, len(keys)
-    assert len(set(keys)) == 364
+    # 364 (fe29) + opsBackendDStatus/opsChaosDrill (be-suggest-d C,
+    # both host-consumed: backend-d single channel + drill button)
+    assert len(keys) == 366, len(keys)
+    assert len(set(keys)) == 366
     props = set(re.findall(r"\bA\.([A-Za-z_$][\w$]*)", host))
     props |= set(re.findall(r"\bJarvisAdapter\.([A-Za-z_$][\w$]*)", host))
     # Exact equality: zero-call 0 and no unexported host access

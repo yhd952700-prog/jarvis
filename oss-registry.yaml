@@ -518,7 +518,7 @@ components:
     action: >-
       知识库 XLSX 只读流式提取（src/knowledge/extractors.py 单一出口，
       全球新缺口分片 A 2026-12-19；企业 KB 手写 zip/XML 表格解析已删）。
-      dist-info 实测 3.1.5 MIT，传递 et-xmlfile MIT。锁/SBOM 再生归合并协调员。
+      dist-info 实测 3.1.5 MIT，传递 et-xmlfile MIT。兼 XLSX 生成+公式唯一权威（src/documents/generate.py，后端建议 D 分片 A）。
   - name: python-pptx
     import_name: pptx
     license: MIT
@@ -528,7 +528,7 @@ components:
     action: >-
       知识库 PPTX 幻灯片文本/表格/讲者备注提取，页码同 PDF 口径保留
       （src/knowledge/extractors.py）。dist-info 实测 1.0.2 MIT，
-      lxml/Pillow 已在树内。锁/SBOM 再生归合并协调员。
+      lxml/Pillow 已在树内。兼 PPTX 生成唯一权威（src/documents/generate.py，后端建议 D 分片 A）。
   - name: odfpy
     import_name: odf
     license: Apache-2.0
@@ -1005,6 +1005,20 @@ components:
     used: "yes"
     risk: low
     action: "唯一邮箱语法校验权威（2026-12-19 全球扩展第八批分片 A 真替换 src/security/input_sanitizer.py 手写邮箱正则，check_deliverability=False 不查 DNS；随包锁 2.3.0，pyproject 直接声明 email-validator>=2.0.0，锁再生留合并协调员只差直接依赖边）。"
+  - name: feedparser
+    import_name: feedparser
+    license: "BSD-2-Clause"
+    category: network
+    used: "guarded"
+    risk: low
+    action: "RSS/Atom 解析唯一权威（能力差距分片B 主动监测摄入，src/ai/rss_monitor.py 惰性 import 单出口、缺库 fail-closed 不回落手写解析；锁 6.0.14，pyproject 直接声明 feedparser>=6.0.14,<7.0.0，requirements 手加 pin，uv.lock 再生见分片B日志）。维护活跃（2026-07-30 发布 6.0.14，kurtmckee/feedparser）。"
+  - name: feedparser-sgmllib
+    import_name: feedparser_sgmllib
+    license: "PSF-2.0"
+    category: network
+    used: "no"
+    risk: low
+    action: "feedparser 6.0.14 唯一传递依赖（锁 2.1.0）；src/ 无直接 import。"
   - name: frozenlist
     import_name: frozenlist
     license: "Apache-2.0"
@@ -2491,6 +2505,50 @@ components:
       2.0.1）；它带的 onnxruntime 是 MIT（pip 元数据）。声纹认人用它提
       说话人特征，不用 torch。
     action: 保持；语音 extra，声纹认人；模型权重见下条（不随包带走）。
+  - name: reportlab
+    import_name: reportlab
+    license: BSD-3-Clause
+    category: document-generation
+    used: "guarded"
+    risk: low
+    action: >-
+      PDF 生成唯一权威（src/documents/generate.py，2026-12-19 后端建议 D
+      分片 A）；许可核 wheel METADATA（BSD license，ReportLab Inc.）。
+  - name: pysubs2
+    import_name: pysubs2
+    license: MIT
+    category: voice
+    used: "guarded"
+    risk: low
+    action: >-
+      SRT/VTT 字幕序列化唯一权威（src/voice/subtitles.py）；许可核 wheel
+      METADATA（MIT）。
+  - name: xlsxwriter
+    import_name: xlsxwriter
+    license: BSD-2-Clause
+    category: document-generation
+    used: "no"
+    risk: low
+    action: python-pptx 传递依赖，src 零直 import；许可核 wheel METADATA。
+  - name: et-xmlfile
+    import_name: et_xmlfile
+    license: MIT
+    category: document-generation
+    used: "no"
+    risk: low
+    action: openpyxl 传递依赖，src 零直 import；许可核 wheel METADATA。
+  - name: av
+    import_name: av
+    license: BSD-3-Clause
+    category: voice
+    used: "guarded"
+    risk: low
+    acknowledged: >-
+      PyAV 本体 BSD-3-Clause；底层 FFmpeg 库 LGPL-2.1+ 动态链接随 wheel
+      分发（与 pyproject 注释、NOTICE 口径一致）。此前已声明运行期依赖
+      但 requirements.txt 未 pin，本批随文档生成锁再生补入 pin。
+    action: >-
+      录音解码/下混/重采样唯一权威（src/voice/audio_decode.py）。
   - name: 3dspeaker-eres2net-base
     import_name: 3dspeaker_speech_eres2net_base_sv_zh-cn_3dspeaker_16k
     license: Apache-2.0
@@ -2998,7 +3056,7 @@ non_python_components:
     category: frontend
     shipped: true
     source: https://github.com/microsoft/monaco-editor
-    evidence: 前端懒加载 chunk 依赖（trigger-fe 片B 2026-12-19）；frontend/package.json 精确声明 0.58.0、package-lock 锁定，node_modules/monaco-editor/package.json 实测 0.58.0 / MIT；产物 ui2-clean/assets/monaco*.js（同步 ui2-workbench/assets/，/ui2/assets/ 按需加载，不进首屏）；全文 licenses/Monaco-MIT.txt。
+    evidence: 前端懒加载 chunk 依赖（trigger-fe 片B 2026-12-19 只读预览；global28 分片D 2026-12-20 接 PUT /v1/files/content 原地保存面，Space 门+乐观并发服务端裁定，无新依赖）；frontend/package.json 精确声明 0.58.0、package-lock 锁定，node_modules/monaco-editor/package.json 实测 0.58.0 / MIT；产物 ui2-clean/assets/monaco*.js（同步 ui2-workbench/assets/，/ui2/assets/ 按需加载，不进首屏）；全文 licenses/Monaco-MIT.txt。
   - name: "@xterm/xterm"
     version: 6.0.0
     license: MIT

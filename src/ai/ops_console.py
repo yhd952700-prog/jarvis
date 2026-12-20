@@ -187,6 +187,28 @@ class OpsStateStore:
     def balance_providers(self) -> List[str]:
         return sorted((self._load().get("balance") or {}).keys())
 
+    # chaos drill reports (backend-D) -----------------------------------
+    # 演练报告只进本单账本（同一 JSON 状态文件），不另建第二账本。
+    def record_chaos_drill(self, report: Dict[str, Any]) -> Dict[str, Any]:
+        def fn(data: Dict[str, Any]) -> Dict[str, Any]:
+            history = data.setdefault("chaos_drills", [])
+            if not isinstance(history, list):
+                history = data["chaos_drills"] = []
+            history.append(dict(report))
+            del history[:-20]  # 只留最近 20 份，防账本无限膨胀
+            return dict(report)
+        return self._mutate(fn)
+
+    def last_chaos_drill(self) -> Optional[Dict[str, Any]]:
+        history = self._load().get("chaos_drills") or []
+        if isinstance(history, list) and history and isinstance(history[-1], dict):
+            return dict(history[-1])
+        return None
+
+    def chaos_drill_count(self) -> int:
+        history = self._load().get("chaos_drills") or []
+        return len(history) if isinstance(history, list) else 0
+
     # lock (A5) ---------------------------------------------------------
     def lock_record(self) -> Dict[str, Any]:
         rec = self._load().get("lock") or {}
@@ -972,6 +994,188 @@ class BatchMerger:
         return len(self._queue)
 
 
+# ---------------------------------------------------------------------------
+# Backend-D five-item status (single channel for the settings ops surface)
+# ---------------------------------------------------------------------------
+# 五项 = 文档生成 / 语音深化 / 数据留存与删除 / 成本异常 / 故障演练。
+# 设置运维面只读这一个聚合通道，不再逐项各拉一路、更不写死假状态。
+# 诚实分档：ready / degraded / unavailable / not_configured / not_run /
+# error；探针失败 count=None（读不到），绝不冒充 0。
+
+BACKEND_D_TIERS = ("ready", "degraded", "unavailable",
+                   "not_configured", "not_run", "error")
+
+
+def _d_item(item_id: str, label: str, tier: str,
+            count: Optional[int], count_label: str, detail: str,
+            source: str) -> Dict[str, Any]:
+    return {"id": item_id, "label": label, "tier": tier,
+            "count": count, "count_label": count_label,
+            "detail": detail, "source": source}
+
+
+def _probe_document_generation() -> Dict[str, Any]:
+    import importlib.util
+
+    formats = [("PDF", "reportlab"), ("演示文稿", "pptx"),
+               ("表格", "openpyxl"), ("文档", "docx")]
+    present = [name for name, mod in formats
+               if importlib.util.find_spec(mod) is not None]
+    missing = [name for name, mod in formats
+               if importlib.util.find_spec(mod) is None]
+    tier = ("ready" if len(present) == len(formats)
+            else "degraded" if present else "unavailable")
+    detail = ("可生成：" + "、".join(present) if present else "尚无可用生成格式")
+    if missing:
+        detail += "；未装：" + "、".join(missing)
+    return _d_item("document_generation", "文档生成", tier,
+                   len(present), f"/{len(formats)} 种格式", detail,
+                   "installed document libraries (importlib probe)")
+
+
+def _probe_voice() -> Dict[str, Any]:
+    from src.voice.providers import voice_pipeline_status
+
+    status = voice_pipeline_status()
+    parts = [("识别", bool((status.get("stt") or {}).get("available"))),
+             ("合成", bool((status.get("tts") or {}).get("available"))),
+             ("唤醒", bool((status.get("wake") or {}).get("available")))]
+    ready = [name for name, ok in parts if ok]
+    missing = [name for name, ok in parts if not ok]
+    tier = ("ready" if len(ready) == len(parts)
+            else "degraded" if ready else "unavailable")
+    detail = ("可用：" + "、".join(ready) if ready else "语音引擎均未就绪")
+    if missing:
+        detail += "；未就绪：" + "、".join(missing)
+    return _d_item("voice", "语音", tier, len(ready),
+                   f"/{len(parts)} 路", detail, "voice_pipeline_status")
+
+
+def _probe_retention() -> Dict[str, Any]:
+    from src.data_retention import retention_settings
+    from src.reliability.deletion_proof import deletion_proof_status
+
+    settings = retention_settings()
+    categories = [k for k in ("conversation_days", "knowledge_days",
+                              "workflow_days", "brief_days")
+                  if int(settings.get(k) or 0) > 0]
+    proofs = deletion_proof_status()
+    proof_detail = (
+        f"删除回执 {proofs['proof_count']} 份"
+        + (f"（最近分档 {proofs['last_tier']}）" if proofs["last_tier"] else "")
+    )
+    if not settings.get("enabled"):
+        return _d_item("retention_deletion", "数据留存与删除",
+                       "not_configured", len(categories), " 类已设保留期",
+                       "自动留存清理未启用；" + proof_detail,
+                       "data_retention + deletion_proof audit ledger")
+    tier = "ready" if len(categories) == 4 else "degraded"
+    return _d_item("retention_deletion", "数据留存与删除", tier,
+                   len(categories), "/4 类已设保留期",
+                   f"自动清理已启用，单次上限 {int(settings.get('max_delete') or 0)} 条；"
+                   + proof_detail,
+                   "data_retention + deletion_proof audit ledger")
+
+
+def _probe_cost_anomaly(store: OpsStateStore) -> Dict[str, Any]:
+    from src.ai.cost_anomaly import scan_cost_anomaly
+
+    view = balance_alerts(store=store)
+    alerting = int(view.get("alerting") or 0)
+    total = int(view.get("count") or 0)
+    scan = scan_cost_anomaly(_default_usage_rows())
+    anomalies = int(scan["counts"]["anomalies"])
+    unknown = int(scan["unknown_price_rows"])
+    if total == 0 and scan["tier"] == "not_configured":
+        return _d_item("cost_anomaly", "成本异常", "not_configured", 0,
+                       " 个服务在监控",
+                       "尚无服务纳入余额监控，且无已知价用量可判突增",
+                       "balance_alerts + cost_anomaly scan")
+    tier = "ready"
+    if alerting or anomalies or unknown or scan["tier"] == "degraded":
+        tier = "degraded"
+    parts = []
+    if total:
+        parts.append(f"{alerting}/{total} 个服务达余额告警线")
+    if anomalies:
+        names = "、".join(a["bot_id"] for a in scan["anomalies"])
+        parts.append(f"{anomalies} 名员工花费突增（{names}）")
+    elif scan["counts"]["bots"]:
+        parts.append("员工日花费无突增")
+    if unknown:
+        parts.append(f"{unknown} 笔未知价不作 0、未纳入判定")
+    return _d_item("cost_anomaly", "成本异常", tier,
+                   alerting + anomalies, " 项告警",
+                   "；".join(parts) or "监控中",
+                   "balance_alerts + cost_anomaly scan "
+                   "(descriptive-stats core)")
+
+
+def _probe_chaos(store: OpsStateStore) -> Dict[str, Any]:
+    last = store.last_chaos_drill()
+    if not last:
+        return _d_item("chaos_drill", "故障自愈演练", "not_run", 0,
+                       " 次演练记录", "尚未运行隔离演练（杀进程/断网/磁盘满/数据库锁）",
+                       "ops ledger chaos_drills")
+    counts = last.get("counts") or {}
+    passed = int(counts.get("passed") or 0)
+    total = int(counts.get("total") or 0)
+    tier = "ready" if total and passed == total else "degraded"
+    return _d_item("chaos_drill", "故障自愈演练", tier, passed,
+                   f"/{total} 项通过",
+                   f"最近演练 {str(last.get('finished_at') or '')[:19]}"
+                   f"，共 {store.chaos_drill_count()} 份报告（隔离替身，真数据零触碰）",
+                   "ops ledger chaos_drills")
+
+
+def backend_d_status(*, store: Optional[OpsStateStore] = None,
+                     probes: Optional[Dict[str, Callable[[], Dict[str, Any]]]] = None,
+                     ) -> Dict[str, Any]:
+    """后端 D 五项状态计数单通道聚合（设置运维面唯一读口）。"""
+    store = store or get_ops_store()
+    defaults: Dict[str, Callable[[], Dict[str, Any]]] = {
+        "document_generation": _probe_document_generation,
+        "voice": _probe_voice,
+        "retention_deletion": _probe_retention,
+        "cost_anomaly": lambda: _probe_cost_anomaly(store),
+        "chaos_drill": lambda: _probe_chaos(store),
+    }
+    labels = {"document_generation": "文档生成", "voice": "语音",
+              "retention_deletion": "数据留存与删除",
+              "cost_anomaly": "成本异常", "chaos_drill": "故障自愈演练"}
+    items: List[Dict[str, Any]] = []
+    for item_id, probe in defaults.items():
+        fn = (probes or {}).get(item_id, probe)
+        try:
+            items.append(fn())
+        except Exception as exc:  # noqa: BLE001 - 探针失败诚实分档
+            logger.warning("backend-d probe %s failed: %s", item_id, exc)
+            items.append(_d_item(
+                item_id, labels[item_id], "error", None, "",
+                f"状态读取失败：{type(exc).__name__}", "probe error"))
+    tier_counts = {tier: sum(1 for i in items if i["tier"] == tier)
+                   for tier in BACKEND_D_TIERS}
+    return {"schema": "jarvis.backend-d-status/v1", "items": items,
+            "counts": {"total": len(items), **tier_counts},
+            "channel": "GET /v1/ops/backend-d-status"}
+
+
+def run_and_record_chaos_drill(*, store: Optional[OpsStateStore] = None,
+                               actor: str = "owner") -> Dict[str, Any]:
+    """跑隔离演练、报告入 ops 单账本、审计留痕。"""
+    from src.reliability.chaos_drill import run_chaos_drill
+
+    store = store or get_ops_store()
+    report = run_chaos_drill()
+    store.record_chaos_drill(report)
+    _audit("ops.chaos_drill.run", actor,
+           outcome="success" if report["tier"] == "ready" else "failure",
+           drill_id=report["drill_id"],
+           passed=report["counts"]["passed"],
+           failed=report["counts"]["failed"])
+    return report
+
+
 def assert_owner_clean(payload: Any) -> None:
     """Raise if any forbidden developer-metric key appears anywhere."""
     if isinstance(payload, dict):
@@ -989,7 +1193,8 @@ __all__ = [
     "assert_owner_clean", "balance_alerts", "bot_ranking", "control_bot",
     "drilldown", "export_drilldown", "fleet_view", "get_ops_store",
     "inbox_view", "layer0", "lock_console", "lock_status", "observe_bot",
-    "clear_lock_password", "OpsLockRateLimited",
+    "clear_lock_password", "OpsLockRateLimited", "BACKEND_D_TIERS",
+    "backend_d_status", "run_and_record_chaos_drill",
     "release_bot", "replay_task", "routing_view", "set_lock_password",
     "set_ops_store", "takeover_bot", "unit_cost_view", "unlock_console",
     "weekly_token_report",

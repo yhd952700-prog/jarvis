@@ -4091,11 +4091,14 @@ In order to be iterable, non-array objects must have a [Symbol.iterator]() metho
   function opsUpgradeCheck(){return request("/v1/upgrade/check",{method:"POST",body:{}})}
   function opsBackupList(){return request("/v1/a2a/backup/list")}
   function opsLearningStats(){return request("/v1/skills/learning-stats")}   function opsMemorySleep(spaceId){return request("/v1/memory/sleep-status"+(spaceId?"?space_id="+encodeURIComponent(spaceId):""))}   function opsEvolution(){return request("/v1/evolution/experiments")}   function opsGoldenStatus(){return request("/v1/golden/status")}
-  function opsFederation(){return request("/v1/federation/status")}   function opsRadar(){return request("/v1/radar/status")}   function opsRedteamStatus(){return request("/v1/system/redteam-status")}
+  function opsFederation(){return request("/v1/federation/status")}   function opsRadar(){return request("/v1/radar/status")}   function opsRss(spaceId){return request("/v1/rss/status"+(spaceId?"?space_id="+encodeURIComponent(spaceId):""))}   function opsRedteamStatus(){return request("/v1/system/redteam-status")}
   function opsTwin(){return request("/v1/simulation/twin")}
   function opsBackupDrill(){return request("/v1/a2a/backup/drill",{method:"POST",body:{}})}
   function opsBackupRestore(id){return request("/v1/a2a/backup/restore",{method:"POST",body:{backup_id:String(id),collection:"auto"}})}
   function opsAudit(){return request("/v1/owner/audit?limit=500")}
+  /* 后端D五项单通道:文档/语音/留存删除/成本异常/故障演练,只读这一路 */
+  function opsBackendDStatus(){return request("/v1/ops/backend-d-status")}
+  function opsChaosDrill(){return request("/v1/ops/chaos-drill",{method:"POST",body:{},timeoutMs:60000})}
   function opsDiagnostics(){
     function once(){return rawFetch("/v1/diagnostics/bundle",{},60000).then(function(resp){
       if(!resp.ok)return resp.text().then(function(t){throw parseError(resp.status,t)});
@@ -4612,6 +4615,11 @@ In order to be iterable, non-array objects must have a [Symbol.iterator]() metho
   }
   function readFileContent(path) {
     return request("/v1/files/content?path=" + enc(needId(path, "文件路径")));
+  }
+  function saveFileContent(path, content, baseSha256) {
+    return request("/v1/files/content", { method: "PUT", body: {
+      path: needId(path, "文件路径"), content: String(content == null ? "" : content),
+      base_sha256: needId(baseSha256, "文件版本凭据") } });
   }
   function aboutInfo() { return request("/v1/about"); }
   function systemHealth() { return request("/v1/system/health"); }
@@ -5354,13 +5362,13 @@ In order to be iterable, non-array objects must have a [Symbol.iterator]() metho
     opsLogsSave: opsLogsSave, opsLogsPrune: opsLogsPrune,
     opsUpgradeStatus: opsUpgradeStatus, opsBeSuggestC: opsBeSuggestC,
     opsUpgradeCheck: opsUpgradeCheck,
-    opsBackupList: opsBackupList, opsLearningStats: opsLearningStats, opsMemorySleep: opsMemorySleep, opsEvolution: opsEvolution, opsGoldenStatus: opsGoldenStatus, opsFederation: opsFederation, opsRadar: opsRadar, opsRedteamStatus: opsRedteamStatus, opsTwin: opsTwin,
+    opsBackupList: opsBackupList, opsLearningStats: opsLearningStats, opsMemorySleep: opsMemorySleep, opsEvolution: opsEvolution, opsGoldenStatus: opsGoldenStatus, opsFederation: opsFederation, opsRadar: opsRadar, opsRss: opsRss, opsRedteamStatus: opsRedteamStatus, opsTwin: opsTwin,
     opsBackupDrill: opsBackupDrill, opsBackupRestore: opsBackupRestore,
-    opsAudit: opsAudit,
+    opsAudit: opsAudit, opsBackendDStatus: opsBackendDStatus, opsChaosDrill: opsChaosDrill,
     opsDiagnostics: opsDiagnostics,
     startupPlugins: startupPlugins,
     listRoutines: listRoutines, createRoutine: createRoutine, updateRoutine: updateRoutine, setRoutineEnabled: setRoutineEnabled, runRoutine: runRoutine, skipNextRoutine: skipNextRoutine, deleteRoutine: deleteRoutine, routineRuns: routineRuns, shareRoutine: shareRoutine, importRoutineShare: importRoutineShare, setRoutinesPauseAll: setRoutinesPauseAll, listReminders: listReminders, createReminder: createReminder, deleteReminder: deleteReminder,
-    listTeachDrafts: listTeachDrafts, confirmTeachDraft: confirmTeachDraft, discardTeachDraft: discardTeachDraft, listInbox: listInbox, inboxSummary: inboxSummary, markInboxRead: markInboxRead, governanceStatus: governanceStatus, governancePause: governancePause, governanceResume: governanceResume, governanceEmergencyStop: governanceEmergencyStop, governanceEmergencyStopClear: governanceEmergencyStopClear, governanceClaims: governanceClaims, grantTool: grantTool, revokeTool: revokeTool, verificationChecklist: verificationChecklist, checkVerificationItem: checkVerificationItem, listSkillBindings: listSkillBindings, setSkillEnabled: setSkillEnabled, listMemoryEntries: listMemoryEntries, memoryLayers: memoryLayers, exportMemory: exportMemory, deleteMemoryEntry: deleteMemoryEntry, knowledgeStatus: knowledgeStatus, listKnowledgeDocuments: listKnowledgeDocuments, searchKnowledge: searchKnowledge, deleteKnowledgeDocument: deleteKnowledgeDocument, readFileContent: readFileContent, downloadFile: downloadFile, aboutInfo: aboutInfo, systemHealth: systemHealth, connectionDetail: connectionDetail, startConnectionOAuth: startConnectionOAuth, revokeConnection: revokeConnection, setConnectionVisibleBots: setConnectionVisibleBots, connectWordpress: connectWordpress, connectNotion: connectNotion, connectSlack: connectSlack, opsLayer0: opsLayer0, opsUnitCost: opsUnitCost, opsBalanceAlerts: opsBalanceAlerts, opsTokenWeekly: opsTokenWeekly, opsLockStatus: opsLockStatus, opsLock: opsLock, opsUnlock: opsUnlock, opsSetLockPassword: opsSetLockPassword, opsClearLockPassword: opsClearLockPassword, opsControl: opsControl, setEmployeeBudget: setEmployeeBudget, hostAllowlist: hostAllowlist, hostAllowlistVersions: hostAllowlistVersions, addHostAllowlist: addHostAllowlist, deleteHostAllowlist: deleteHostAllowlist, rollbackHostAllowlist: rollbackHostAllowlist, backupStatus: backupStatus, backupRunNow: backupRunNow, backupRestoreLatest: backupRestoreLatest, backupExportBundle: backupExportBundle, submitFeedback: submitFeedback, listSupportTickets: listSupportTickets, setSupportTicketStatus: setSupportTicketStatus, closeSupportTicket: closeSupportTicket, myDataExport: myDataExport, deleteMyDataPreview: deleteMyDataPreview, deleteMyDataConfirm: deleteMyDataConfirm, dashboardSummary: dashboardSummary, systemMetrics: systemMetrics, listAlerts: listAlerts, alertRules: alertRules, dashboardActivity: dashboardActivity, dashboardRoster: dashboardRoster, pendingPolicyApprovals: pendingPolicyApprovals, productionPreflight: productionPreflight, listSelfModProposals: listSelfModProposals, getSelfModProposal: getSelfModProposal, selfModConfirmTest: selfModConfirmTest, selfModRunOnCopy: selfModRunOnCopy, selfModConfirmPromote: selfModConfirmPromote, selfModFinalize: selfModFinalize, selfModRollback: selfModRollback, vaultGeneratePassword: vaultGeneratePassword, vaultPasswordStrength: vaultPasswordStrength, vaultExportMasked: vaultExportMasked, accountSettings: accountSettings, updateAccountSettings: updateAccountSettings, saveTimezone: saveTimezone, globalSearch: globalSearch, healthBar: healthBar, downloadMyDataZip: downloadMyDataZip, downloadOpsLedger: downloadOpsLedger, importSkill: importSkill, desktopDownloadLink: desktopDownloadLink, loadConnections: loadConnections,
+    listTeachDrafts: listTeachDrafts, confirmTeachDraft: confirmTeachDraft, discardTeachDraft: discardTeachDraft, listInbox: listInbox, inboxSummary: inboxSummary, markInboxRead: markInboxRead, governanceStatus: governanceStatus, governancePause: governancePause, governanceResume: governanceResume, governanceEmergencyStop: governanceEmergencyStop, governanceEmergencyStopClear: governanceEmergencyStopClear, governanceClaims: governanceClaims, grantTool: grantTool, revokeTool: revokeTool, verificationChecklist: verificationChecklist, checkVerificationItem: checkVerificationItem, listSkillBindings: listSkillBindings, setSkillEnabled: setSkillEnabled, listMemoryEntries: listMemoryEntries, memoryLayers: memoryLayers, exportMemory: exportMemory, deleteMemoryEntry: deleteMemoryEntry, knowledgeStatus: knowledgeStatus, listKnowledgeDocuments: listKnowledgeDocuments, searchKnowledge: searchKnowledge, deleteKnowledgeDocument: deleteKnowledgeDocument, readFileContent: readFileContent, saveFileContent: saveFileContent, downloadFile: downloadFile, aboutInfo: aboutInfo, systemHealth: systemHealth, connectionDetail: connectionDetail, startConnectionOAuth: startConnectionOAuth, revokeConnection: revokeConnection, setConnectionVisibleBots: setConnectionVisibleBots, connectWordpress: connectWordpress, connectNotion: connectNotion, connectSlack: connectSlack, opsLayer0: opsLayer0, opsUnitCost: opsUnitCost, opsBalanceAlerts: opsBalanceAlerts, opsTokenWeekly: opsTokenWeekly, opsLockStatus: opsLockStatus, opsLock: opsLock, opsUnlock: opsUnlock, opsSetLockPassword: opsSetLockPassword, opsClearLockPassword: opsClearLockPassword, opsControl: opsControl, setEmployeeBudget: setEmployeeBudget, hostAllowlist: hostAllowlist, hostAllowlistVersions: hostAllowlistVersions, addHostAllowlist: addHostAllowlist, deleteHostAllowlist: deleteHostAllowlist, rollbackHostAllowlist: rollbackHostAllowlist, backupStatus: backupStatus, backupRunNow: backupRunNow, backupRestoreLatest: backupRestoreLatest, backupExportBundle: backupExportBundle, submitFeedback: submitFeedback, listSupportTickets: listSupportTickets, setSupportTicketStatus: setSupportTicketStatus, closeSupportTicket: closeSupportTicket, myDataExport: myDataExport, deleteMyDataPreview: deleteMyDataPreview, deleteMyDataConfirm: deleteMyDataConfirm, dashboardSummary: dashboardSummary, systemMetrics: systemMetrics, listAlerts: listAlerts, alertRules: alertRules, dashboardActivity: dashboardActivity, dashboardRoster: dashboardRoster, pendingPolicyApprovals: pendingPolicyApprovals, productionPreflight: productionPreflight, listSelfModProposals: listSelfModProposals, getSelfModProposal: getSelfModProposal, selfModConfirmTest: selfModConfirmTest, selfModRunOnCopy: selfModRunOnCopy, selfModConfirmPromote: selfModConfirmPromote, selfModFinalize: selfModFinalize, selfModRollback: selfModRollback, vaultGeneratePassword: vaultGeneratePassword, vaultPasswordStrength: vaultPasswordStrength, vaultExportMasked: vaultExportMasked, accountSettings: accountSettings, updateAccountSettings: updateAccountSettings, saveTimezone: saveTimezone, globalSearch: globalSearch, healthBar: healthBar, downloadMyDataZip: downloadMyDataZip, downloadOpsLedger: downloadOpsLedger, importSkill: importSkill, desktopDownloadLink: desktopDownloadLink, loadConnections: loadConnections,
     listSkillDrafts: listSkillDrafts, decideSkillDraft: decideSkillDraft,
     listSkillDraftApprovals: listSkillDraftApprovals,
     decideSkillDraftApproval: decideSkillDraftApproval,
@@ -9975,6 +9983,21 @@ function opsBeSuggestCView(){
   return{state:(w.dead>0?"warning":"ok"),tag:"五面已接",
    text:"整包验证 · 插件套件 · Webhook 待投 "+(w.pending||0)+" 已投 "+(w.delivered||0)+" 死信 "+(w.dead||0)+" · 邮件日历 · 浏览器隔离"};
 }
+function opsRssView(){
+ var d=opsSt.rss;
+ if(opsSt.rssErr)return{state:"error",tag:"读取失败",
+  text:"读不到订阅监测："+opsSt.rssErr};
+ if(!d)return{state:"loading",tag:"读取中",
+  text:opsSt.loaded?"后端未返回订阅监测":"正在读取…"};
+ var text="订阅源 "+Number(d.subscriptions||0)+" 个 · 条目 "
+  +Number(d.entries||0)+" 条"
+  +(d.latest_title?" · 最近："+String(d.latest_title).slice(0,40):"")
+  +(Number(d.failing||0)>0?" · "+Number(d.failing)+" 个源拉取失败":"")
+  +" · 新条目只提醒，不代对外发送";
+ if(Number(d.failing||0)>0)return{state:"warning",tag:"有源失败",text:text};
+ if(Number(d.entries||0)>0)return{state:"ok",tag:"有新条目",text:text};
+ return{state:"ok",tag:"监测中",text:text};
+}
 function opsRedteamView(){
   var d=opsSt.redteam;
   if(opsSt.redteamErr)return{state:"error",tag:"读取失败",
@@ -10720,7 +10743,7 @@ function opsSnapshot(){
  var atr=opsAuditTrendView();
  var bsn=opsBackupSnapView();
  var bsv=opsBrowserSyncView();
- var lrn=opsLearningView();  var evo=opsEvolutionView();  var gld=opsGoldenView();  var fed=opsFederationView();  var msl=opsMemorySleepView(); var rad=opsRadarView();  var rdt=opsRedteamView(); var bec=opsBeSuggestCView();  var twn=opsTwinView();
+ var lrn=opsLearningView();  var evo=opsEvolutionView();  var gld=opsGoldenView();  var fed=opsFederationView();  var msl=opsMemorySleepView(); var rad=opsRadarView();  var rss=opsRssView();  var rdt=opsRedteamView(); var bec=opsBeSuggestCView();  var twn=opsTwinView();
  var lst=(opsSt.list&&(opsSt.list.backups||opsSt.list.items))||[];
  var devs=(opsSt.devices&&opsSt.devices.devices)||[];
  var arc=opsAuditRecordView();
@@ -10755,6 +10778,7 @@ function opsSnapshot(){
   federation:fed.text,federationState:fed.state,federationTag:fed.tag,
   memorySleep:msl.text,memorySleepState:msl.state,memorySleepTag:msl.tag,
    radar:rad.text,radarState:rad.state,radarTag:rad.tag,
+   rss:rss.text,rssState:rss.state,rssTag:rss.tag,
    redteam:rdt.text,redteamState:rdt.state,redteamTag:rdt.tag,beSuggestC:bec.text,beSuggestCState:bec.state,beSuggestCTag:bec.tag,
   twin:twn.text,twinState:twn.state,twinTag:twn.tag,
   about:a?("JARVIS "+(a.version||"2.0")+(a.commit?" · "+String(a.commit).slice(0,8):"")
@@ -10762,14 +10786,14 @@ function opsSnapshot(){
   version:"JARVIS "+((a&&a.version)||"2.0"),
   update:upd.text,updateState:upd.state,updateTag:upd.tag,
   backup:b?(b.message||b.status||("最近备份 "+(b.last_backup_at||b.latest||"暂无")))
-   :"暂无备份信息",
+   :(opsSt.loaded?"备份状态未返回":"正在读取备份状态…"),
   backups:lst.slice(0,5).map(function(x){
    return {id:x.backup_id||x.id||"",
     label:String(x.timestamp||x.created_at||"")
      +(x.size_bytes?" · "+window.JarvisFormat.formatBytes(x.size_bytes,true):"")}}),
   devices:devs.length?devs.map(function(d){
    return (d.name||d.device_id)+(d.revoked?"（已撤销）":"")}).join(" · ")
-   :"暂无已配对设备",
+   :(opsSt.devices?"暂无已配对设备":"正在读取设备…"),
   revokes:devs.filter(function(d){return d.can_revoke}).map(function(d){
    return {id:d.device_id,name:d.name||d.device_id}}),
   audit:arc.text,auditState:arc.state,auditTag:arc.tag,
@@ -10781,7 +10805,13 @@ function opsSnapshot(){
      category:act.indexOf("a3m.member.")===0?"成员操作"
       :act.indexOf("a3m.bot.")===0?"Bot 操作"
       :act.indexOf("a3m.absorption.")===0?"记忆吸收":"其他",
-     at:x&&x.created_at?String(x.created_at).slice(0,16).replace("T"," "):"—"}})}}
+     at:x&&x.created_at?String(x.created_at).slice(0,16).replace("T"," "):"—"}}),
+  backendD:{loaded:!!opsSt.backendD,error:opsSt.backendDErr||"",
+   items:((opsSt.backendD&&opsSt.backendD.items)||[]).map(function(x){
+    return {id:String(x.id||""),label:String(x.label||x.id||""),
+     tier:String(x.tier||"error"),
+     count:(x.count==null?null:Number(x.count)),
+     countLabel:String(x.count_label||""),detail:String(x.detail||"")}})}}
 function opsRender(){if(cur==="general")window.renderSettings()}
 function opsLoad(){
  if(!(window.JarvisAdapter&&JarvisAdapter.live))return;
@@ -10853,12 +10883,16 @@ function opsLoad(){
     .catch(function(e){opsSt.federation=null;opsSt.federationErr=_zhErr(e)}),
    A.opsRadar().then(function(d){opsSt.radar=d;opsSt.radarErr=""})
     .catch(function(e){opsSt.radar=null;opsSt.radarErr=_zhErr(e)}),
+   A.opsRss(curSpaceId()).then(function(d){opsSt.rss=d;opsSt.rssErr=""})
+    .catch(function(e){opsSt.rss=null;opsSt.rssErr=_zhErr(e)}),
   A.opsRedteamStatus().then(function(d){opsSt.redteam=d;opsSt.redteamErr=""})
    .catch(function(e){opsSt.redteam=null;opsSt.redteamErr=_zhErr(e)}),
   A.opsTwin().then(function(d){opsSt.twin=d;opsSt.twinErr=""})
    .catch(function(e){opsSt.twin=null;opsSt.twinErr=_zhErr(e)}),
   A.opsAudit().then(function(d){opsSt.audit=d;opsSt.auditErr=""})
    .catch(function(e){opsSt.audit=null;opsSt.auditErr=_zhErr(e)}),
+  A.opsBackendDStatus().then(function(d){opsSt.backendD=d;opsSt.backendDErr=""})
+   .catch(function(e){opsSt.backendD=null;opsSt.backendDErr=_zhErr(e)}),
   A.opsSecuritySurfaces().then(function(d){opsSt.sec=d;opsSt.secErr=""}).catch(function(e){opsSt.sec=null;opsSt.secErr=_zhErr(e)}),
   keep(A.listPairedDevices().then(function(devices){var ntf=opsNotifyView();
  return{devices:devices}}),"devices")])
@@ -10868,6 +10902,11 @@ function opsAction(act,id){
  var A=window.JarvisAdapter;if(!A||!A.live)return;
  function fail(e){opsSt.err=_zhErr(e);opsSt.busy="";opsRender()}
  if(act==="refresh"){opsSt.err="";opsLoad();return}
+ if(act==="chaos-drill"){opsSt.busy="chaos-drill";opsRender();
+  A.opsChaosDrill().then(function(d){opsSt.busy="";
+   var c=(d&&d.counts)||{};
+   toast("隔离演练完成："+Number(c.passed||0)+"/"+Number(c.total||0)+" 项通过（真数据零触碰）");
+   opsLoad()}).catch(fail);return}
  if(act==="sidecar-restart"){opsSt.busy="sidecar-restart";opsRender();
   A.opsSidecarRestart().then(function(){opsSt.busy="";toast("双引擎已重启");opsLoad()}).catch(fail);return}
  if(act==="logs-save"){var parts=String(id||"").split(":");
@@ -11778,13 +11817,27 @@ function filesBridge(c){
    ((a.kind==="image"||a.kind==="pdf"||a.kind==="sheet"||a.kind==="csv")?A.downloadFile(a.path).then(function(b){
       done({blobUrl:URL.createObjectURL(b),size:b&&b.size!=null?b.size:a.size})})
     :A.readFileContent(a.path).then(function(d){
-      done({content:String((d&&d.content)||""),size:Number((d&&d.size)||0),path:String((d&&d.path)||a.path)})}))
+      done({content:String((d&&d.content)||""),size:Number((d&&d.size)||0),
+       path:String((d&&d.path)||a.path),sha256:String((d&&d.sha256)||""),
+       writable:!!(d&&d.writable)})}))
     .catch(function(err){done({error:A.errorText(err)})});},
   onDownload:function(a){A.downloadFile(a.path).then(function(b){
     var l=document.createElement("a");l.href=URL.createObjectURL(b);
     l.download=a.name||"artifact";document.body.appendChild(l);l.click();
     setTimeout(function(){URL.revokeObjectURL(l.href);l.remove()},500);
     if(window.toast)toast("成果下载已开始")}).catch(fail);},
+  onSavePreview:function(text){
+    var p=c.preview;
+    if(!p||!p.path||!p.sha256||!p.writable)
+      return Promise.reject(new Error("当前预览不可保存（只读或版本凭据缺失），请重新打开预览。"));
+    return A.saveFileContent(p.path,text,p.sha256).then(function(d){
+      p.content=String(text);p.sha256=String((d&&d.sha256)||p.sha256);
+      p.size=Number((d&&d.size)||p.size);p.writable=true;
+      if(window.toast)toast("已保存："+p.path);mount();
+    }).catch(function(err){
+      var msg=A.errorText(err);
+      if(err&&err.status===409)msg="文件已被其他人或员工修改，未覆盖新内容；请关闭预览重新打开后再改。";
+      throw new Error(msg);});},
   onClosePreview:function(){revoke();c.preview=null;mount()},
   onTrashToggle:function(){trash.open=!trash.open;mount();
    if(trash.open)loadTrash(false)},

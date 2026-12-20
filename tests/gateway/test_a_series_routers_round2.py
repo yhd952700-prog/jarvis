@@ -55,11 +55,6 @@ def _auth(client: TestClient) -> Dict[str, str]:
 PROTECTED_GETS = [
     "/v1/a2a/backup/status",
     "/v1/a2a/backup/list",
-    "/v1/a2b/tasks/stalled",
-    "/v1/a2b/human-waits",
-    "/v1/a3s/upgrade/auto-rollback/status",
-    "/v1/a3s/models/custom",
-    "/v1/a3m/me/key-status",
     "/v1/voice/status",
     "/v1/ocr/status",
 ]
@@ -98,13 +93,3 @@ def test_ocr_status_smoke(client):
     assert "available" in body  # 引擎在不在是环境事实，只钉结构
 
 
-def test_a3m_key_status_smoke(client):
-    r = client.get("/v1/a3m/me/key-status", headers=_auth(client))
-    assert r.status_code == 200, r.text
-    assert isinstance(r.json(), dict)
-
-
-def test_a2b_stalled_smoke(client):
-    r = client.get("/v1/a2b/tasks/stalled", headers=_auth(client))
-    assert r.status_code == 200, r.text
-    assert isinstance(r.json(), (dict, list))

@@ -27,10 +27,13 @@
 // Text/code preview renders in Monaco (MIT, monaco-editor 0.58.0),
 // a lazy ES chunk under /ui2/assets/ dynamic-imported only when a
 // text preview opens — never in the first-screen islands bundle.
-// Content still arrives through readFileContent above; the editor is
-// read-only because the backend has no in-place save surface for
-// artifact paths (upload writes only the caller's own space), and
-// the preview labels that honestly instead of faking a save. If
+// Content still arrives through readFileContent above, which now
+// also returns the server-decided writable flag + sha256: when
+// writable, the editor is editable and saving goes through the
+// host's saveFileContent single channel (PUT /v1/files/content,
+// Space gate + optimistic-concurrency base_sha256 server-side);
+// when not writable (viewer / subtree / other account) it stays
+// read-only and labels that honestly instead of faking a save. If
 // the chunk fails to load, the plain-text preview remains.
 // Permanent delete goes through purgeTrash / purgeAllTrash
 // (POST /v1/files/trash/{backup_id}/purge and .../purge-all,
@@ -67,6 +70,10 @@ export interface ArtifactPreview {
   size: number | null;
   kind: ArtifactKind;
   content: string;
+  /** Server-issued sha256 of the loaded content (save concurrency). */
+  sha256?: string;
+  /** Server-decided writability; absent/false = read-only preview. */
+  writable?: boolean;
   /** Blob URL of adapter-fetched bytes (image/pdf/sheet/csv). */
   blobUrl: string;
   loading: boolean;
@@ -169,6 +176,10 @@ export interface FilesBridge {
   formatBytes(size: number | null): string;
   formatDateTime(epoch: number | null): string;
   onView(artifact: IslandArtifact): void;
+  /** Save edited preview text via the host adapter single channel
+   * (PUT /v1/files/content). Resolves on server success; rejects
+   * with a human message (e.g. 409 changed-by-someone-else). */
+  onSavePreview(text: string): Promise<void>;
   onDownload(artifact: IslandArtifact): void;
   onOpen(artifact: IslandArtifact): void;
   onClosePreview(): void;
@@ -288,19 +299,44 @@ interface MonacoChunkModule {
     el: HTMLElement,
     props: { name?: string; path?: string; content?: string },
     bridge?: Record<string, unknown>,
-  ): Promise<{ dispose(): void }>;
+  ): Promise<{
+    dispose(): void;
+    save(): Promise<boolean>;
+    readonly readOnly: boolean;
+  }>;
 }
 
-function MonacoPreview({ preview }: { preview: ArtifactPreview }) {
+function MonacoPreview({
+  preview,
+  bridge,
+}: {
+  preview: ArtifactPreview;
+  bridge: FilesBridge;
+}) {
   const hostRef = React.useRef<HTMLDivElement | null>(null);
+  const handleRef = React.useRef<{
+    dispose(): void;
+    save(): Promise<boolean>;
+    readonly readOnly: boolean;
+  } | null>(null);
   const [state, setState] = React.useState<"loading" | "ready" | "failed">(
     "loading",
   );
+  const [dirty, setDirty] = React.useState(false);
+  const [saving, setSaving] = React.useState(false);
+  const [saveMsg, setSaveMsg] = React.useState("");
+  const editable = !!preview.writable && !!preview.sha256;
   const capped = preview.content.length > PREVIEW_CAP;
   React.useEffect(() => {
     let cancelled = false;
-    let handle: { dispose(): void } | null = null;
+    let handle: {
+      dispose(): void;
+      save(): Promise<boolean>;
+      readonly readOnly: boolean;
+    } | null = null;
     setState("loading");
+    setDirty(false);
+    setSaveMsg("");
     import(/* @vite-ignore */ resolveMonacoChunkUrl())
       .then((mod: MonacoChunkModule) => {
         if (cancelled || !hostRef.current) return null;
@@ -311,7 +347,16 @@ function MonacoPreview({ preview }: { preview: ArtifactPreview }) {
             path: preview.path,
             content: preview.content,
           },
-          {},
+          editable
+            ? {
+                onSave: (text: string) => bridge.onSavePreview(text),
+                onDirtyChange: (d: boolean) => {
+                  setDirty(d);
+                  if (d) setSaveMsg("");
+                },
+                onError: (m: string) => setSaveMsg("保存失败：" + m),
+              }
+            : {},
         );
       })
       .then((h) => {
@@ -320,6 +365,7 @@ function MonacoPreview({ preview }: { preview: ArtifactPreview }) {
           return;
         }
         handle = h;
+        handleRef.current = h;
         if (h) setState("ready");
       })
       .catch(() => {
@@ -328,8 +374,29 @@ function MonacoPreview({ preview }: { preview: ArtifactPreview }) {
     return () => {
       cancelled = true;
       handle?.dispose();
+      if (handleRef.current === handle) handleRef.current = null;
     };
-  }, [preview.name, preview.path, preview.content]);
+    // bridge identity changes per host render; the save closure only
+    // needs the current preview, which the host reads from its own
+    // state at call time.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [preview.name, preview.path, preview.content, editable]);
+  const doSave = () => {
+    const h = handleRef.current;
+    if (!h || saving) return;
+    setSaving(true);
+    setSaveMsg("");
+    h.save()
+      .then((did) => {
+        if (did) setSaveMsg("已保存到服务端文件。");
+      })
+      .catch((err: unknown) =>
+        setSaveMsg(
+          "保存失败：" + (err instanceof Error ? err.message : String(err)),
+        ),
+      )
+      .then(() => setSaving(false));
+  };
   if (state === "failed") {
     return (
       <>
@@ -354,8 +421,20 @@ function MonacoPreview({ preview }: { preview: ArtifactPreview }) {
       <div className="bc-note">
         {state === "loading"
           ? "正在加载代码编辑器…"
-          : "只读预览：内容以服务端文件为准，后端暂无原地保存面，修改请下载后处理。"}
+          : editable
+            ? dirty
+              ? "有未保存修改：点「保存」或按 Ctrl+S 原地保存到服务端文件（保存前服务端会核对文件未被他人改动）。"
+              : "可编辑：修改后点「保存」或按 Ctrl+S 原地保存到服务端文件。"
+            : "只读预览：当前账号对这个文件只有读权限（只读成员或他人空间），修改请下载后处理。"}
+        {saveMsg ? " " + saveMsg : ""}
       </div>
+      {editable && state === "ready" && (
+        <div className="bc-acts">
+          <button type="button" disabled={!dirty || saving} onClick={doSave}>
+            {saving ? "保存中…" : "保存"}
+          </button>
+        </div>
+      )}
     </>
   );
 }
@@ -393,8 +472,8 @@ function PreviewView({
           preview.kind === "csv") &&
         preview.blobUrl ? (
         <FilePreviewHost preview={preview} />
-      ) : preview.content ? (
-        <MonacoPreview preview={preview} />
+      ) : preview.content || preview.kind === "text" ? (
+        <MonacoPreview preview={preview} bridge={bridge} />
       ) : (
         <div className="bc-note">后端未返回可预览内容，可下载查看。</div>
       )}

@@ -55,7 +55,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
-from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, UploadFile, WebSocket
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, WebSocket
 from pydantic import BaseModel, Field
 
 from src.common.data_paths import data_dir_or_default as _data_dir
@@ -220,7 +220,6 @@ def save_state(state: Dict[str, Any]) -> None:
     save_json_state(
         _state_path(), state, lock=_state_lock, description="A2a 状态"
     )
-
 
 
 # ---------------------------------------------------------------------------
@@ -2086,31 +2085,6 @@ def put_settings(body: SettingsBody, context=Depends(_principal)) -> Dict[str, A
         raise HTTPException(status_code=422, detail=str(exc))
 
 
-@router.post("/memory/import")
-async def import_memory_file(file: UploadFile = File(...),
-                             context=Depends(_principal)) -> Dict[str, Any]:
-    content = await file.read()
-    return import_memories(content, file.filename or "import", context.principal)
-
-
-@router.post("/memory/import-json")
-def import_memory_json(body: MemoryImportJsonBody,
-                       context=Depends(_principal)) -> Dict[str, Any]:
-    return import_memories(body.content.encode("utf-8"), body.filename, context.principal)
-
-
-@router.get("/memory/recall")
-def recall_memory(q: str = Query("", description="聊天关键词"),
-                  limit: int = Query(5, ge=1, le=20),
-                  context=Depends(_principal)) -> Dict[str, Any]:
-    return {"query": q, "entries": recall_memories(context.principal, q, limit)}
-
-
-@router.get("/push/contract")
-def get_push_contract() -> Dict[str, Any]:
-    return PUSH_CONTRACT
-
-
 @router.get("/overview")
 def get_overview_snapshot(context=Depends(_principal)) -> Dict[str, Any]:
     """推送断线后的轮询回落口：返回最后一次推送的快照；没有就老实说没有。
@@ -2330,59 +2304,6 @@ def post_run_backup_now(context=Depends(_write_principal)) -> Dict[str, Any]:
         raise HTTPException(status_code=409, detail=f"备份没跑成：{exc}") from exc
 
 
-@router.get("/backup/drills")
-def get_restore_drills(context=Depends(_principal)) -> Dict[str, Any]:
-    return {"drills": load_state().get("drills", [])}
-
-
-@router.post("/backup/offsite")
-def post_offsite(body: OffsiteBody, context=Depends(_principal)) -> Dict[str, Any]:
-    try:
-        return set_offsite_target(body.target)
-    except ValueError as exc:
-        raise HTTPException(status_code=422, detail=str(exc))
-
-
-@router.post("/backup/offsite/trigger")
-def post_offsite_trigger(context=Depends(_principal)) -> Dict[str, Any]:
-    outcome = trigger_offsite_backup()
-    if not outcome.get("ok"):
-        raise HTTPException(status_code=409, detail=outcome.get("message", "异地备份没成功"))
-    return outcome
-
-
-@router.post("/invites")
-def post_invite(body: InviteBody, context=Depends(_principal)) -> Dict[str, Any]:
-    """邀请链接入口已停用（Hughes 2026-11-14 新规矩：注册改走自助注册＋
-    主账号批准，不再发邀请链接）。
-
-    只关 HTTP 入口：底层的 ``create_invite`` / ``invite_status`` /
-    ``redeem_invite`` 函数保留不动（历史数据与单测仍可用），随时可恢复。
-    """
-    raise HTTPException(
-        status_code=410,
-        detail={"code": "INVITE_DISABLED", "message": "邀请链接已停用，请走注册＋批准。"},
-    )
-
-
-@router.get("/invites/{token}")
-def get_invite(token: str) -> Dict[str, Any]:
-    """邀请链接查询入口已停用（同上，只关入口，不删底层函数）。"""
-    raise HTTPException(
-        status_code=410,
-        detail={"code": "INVITE_DISABLED", "message": "邀请链接已停用，请走注册＋批准。"},
-    )
-
-
-@router.post("/invites/{token}/redeem")
-def post_redeem_invite(token: str) -> Dict[str, Any]:
-    """邀请链接兑换入口已停用（同上，只关入口，不删底层函数）。"""
-    raise HTTPException(
-        status_code=410,
-        detail={"code": "INVITE_DISABLED", "message": "邀请链接已停用，请走注册＋批准。"},
-    )
-
-
 @router.get("/usage/bot/{bot_id}")
 def get_bot_usage(bot_id: str, month: Optional[str] = Query(None),
                   context=Depends(_principal)) -> Dict[str, Any]:
@@ -2404,36 +2325,6 @@ def post_cap(body: CapBody, context=Depends(_write_principal)) -> Dict[str, Any]
 def get_cap(bot_id: str, context=Depends(_principal)) -> Dict[str, Any]:
     _require_bot_owner(context, bot_id)
     return check_monthly_cap(bot_id)
-
-
-@router.get("/plugins/lazy-status")
-def get_plugins_lazy_status(ids: str = Query("", description="逗号分隔的插件 id"),
-                            context=Depends(_principal)) -> Dict[str, Any]:
-    wanted = [p.strip() for p in ids.split(",") if p.strip()]
-    return {"plugins": list_plugin_lazy_status(wanted),
-            "note": "核心插件启动时加载，其余用时再加载；加载失败不拖垮启动，界面会老实显示未加载。"}
-
-
-@router.post("/plugins/{plugin_id}/ensure-loaded")
-def post_ensure_plugin(plugin_id: str, context=Depends(_write_principal)) -> Dict[str, Any]:
-    def _loader() -> None:
-        from ..plugins.registry import get_plugin_registry
-
-        if not get_plugin_registry().plugin_exists(plugin_id):
-            raise RuntimeError(f"注册表里没有这个插件：{plugin_id}")
-
-    return ensure_plugin_loaded(plugin_id, _loader)
-
-
-@router.get("/dispatch/status")
-def get_dispatch_status(context=Depends(_principal)) -> Dict[str, Any]:
-    return DISPATCH_QUEUE.status()
-
-
-@router.post("/dispatch/submit")
-def post_dispatch(body: DispatchBody, context=Depends(_write_principal)) -> Dict[str, Any]:
-    return DISPATCH_QUEUE.submit({"title": body.title, "bot_id": body.bot_id,
-                                  "payload": body.payload, "owner": context.principal})
 
 
 def todo_counts(context: Any, request: Optional[Request] = None) -> Dict[str, int]:
@@ -2533,57 +2424,3 @@ def delete_notice_endpoint(notice_id: str, context=Depends(_write_principal)) ->
     return {"deleted": delete_notice(notice_id)}
 
 
-@router.get("/startup-check")
-def get_startup_check(context=Depends(_principal)) -> Dict[str, Any]:
-    checks = run_startup_checks()
-    return {
-        "checks": checks,
-        "overall": "fail" if any(c["status"] == "fail" for c in checks)
-                   else ("not_configured" if any(c["status"] == "not_configured" for c in checks) else "pass"),
-        "note": "每项只有三种老实状态：通过 / 失败 / 未配；“没检查”不会写成“通过”。",
-    }
-
-
-@router.get("/errors/humanize")
-def get_human_error(text: str = Query(""), context=Depends(_principal)) -> Dict[str, Any]:
-    return humanize_error(text)
-
-
-@router.get("/recovery/entry")
-def get_recovery_entry(context=Depends(_principal)) -> Dict[str, Any]:
-    return recovery_entry()
-
-
-@router.post("/recovery/reminder-ack")
-def post_recovery_ack(context=Depends(_principal)) -> Dict[str, Any]:
-    return ack_recovery_reminder(context.principal)
-
-
-@router.get("/sync/state")
-def get_sync_state(context=Depends(_principal)) -> Dict[str, Any]:
-    return sync_state(context.principal)
-
-
-@router.post("/sync/record")
-def post_sync_record(body: SyncBody, context=Depends(_principal)) -> Dict[str, Any]:
-    return record_sync(context.principal, body.device_id, base_version=body.base_version)
-
-
-@router.post("/digest/ensure")
-def post_digest_ensure(context=Depends(_principal)) -> Dict[str, Any]:
-    return ensure_morning_digest(context.principal, created_by=context.principal)
-
-
-@router.get("/digest/today")
-def get_digest_today(context=Depends(_principal)) -> Dict[str, Any]:
-    return {"text": build_daily_digest_text(context.principal)}
-
-
-@router.get("/routines/missed-rule")
-def get_missed_rule() -> Dict[str, Any]:
-    return {"rule": MISSED_RUN_RULE}
-
-
-@router.get("/mainline")
-def get_mainline() -> Dict[str, Any]:
-    return MAINLINE

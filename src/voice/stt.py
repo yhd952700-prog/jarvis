@@ -58,6 +58,31 @@ class TranscribeResult:
     model: str
 
 
+@dataclass(frozen=True)
+class TranscriptSegment:
+    """带时间戳的一段转写（实时字幕/说话人对齐的共同货币）。
+
+    ``start``/``end`` 为秒（模型真实输出）；``speaker`` 为说话人
+    分离结果的编号，未分离时为 ``None``——绝不猜说话人。
+    """
+
+    start: float
+    end: float
+    text: str
+    speaker: Optional[int] = None
+
+
+@dataclass(frozen=True)
+class SegmentedTranscribeResult:
+    """分段转写结果：段列表 + 全文（段文本拼接，与整段转写同口径）。"""
+
+    segments: tuple
+    text: str
+    language: str
+    engine: str
+    model: str
+
+
 def stt_model_name() -> str:
     return (os.environ.get("JARVIS_STT_MODEL") or DEFAULT_MODEL).strip() or DEFAULT_MODEL
 
@@ -179,7 +204,36 @@ def _model_load_error(exc: Exception, model_name: str) -> EngineUnavailableError
     return EngineUnavailableError(detail, hint)
 
 
+def transcribe_segments(
+    data: bytes, filename: str, language: str = "zh"
+) -> SegmentedTranscribeResult:
+    """录音字节 -> 带时间戳分段（字幕/说话人对齐用）。
+
+    只有 faster-whisper 路给得出真实段级时间戳；whisper.cpp 后路
+    当前以 ``--no-timestamps`` 调用、拿不到段界——诚实报不可用，
+    绝不按字数均分时间冒充字幕段。
+    """
+    suffix = _check_audio(data, filename)
+    lang = (language or "zh").strip() or "zh"
+    if not _faster_whisper_available():
+        raise EngineUnavailableError(
+            "带时间戳的字幕段需要 faster-whisper 引擎，当前没装好。",
+            _FASTER_WHISPER_HINT,
+        )
+    return _transcribe_faster_whisper_segments(data, suffix, lang)
+
+
 def _transcribe_faster_whisper(data: bytes, suffix: str, language: str) -> TranscribeResult:
+    result = _transcribe_faster_whisper_segments(data, suffix, language)
+    return TranscribeResult(
+        text=result.text, language=result.language,
+        engine=result.engine, model=result.model,
+    )
+
+
+def _transcribe_faster_whisper_segments(
+    data: bytes, suffix: str, language: str
+) -> SegmentedTranscribeResult:
     from faster_whisper import WhisperModel
 
     _sanitize_no_proxy()
@@ -209,7 +263,8 @@ def _transcribe_faster_whisper(data: bytes, suffix: str, language: str) -> Trans
                 vad_parameters={"min_silence_duration_ms": vad_min_silence_ms(), "speech_pad_ms": 400},
                 condition_on_previous_text=False,
             )
-            text = "".join(seg.text for seg in segments).strip()
+            collected = _collect_segments(segments)
+            text = "".join(seg.text for seg in collected).strip()
         except TypeError as exc:
             # faster-whisper 1.2.1 的文件解码走 PyAV；实测 av 19 会因
             # ``metadata_errors`` 参数被删而抛 TypeError。wav 可以不走 av：
@@ -222,11 +277,14 @@ def _transcribe_faster_whisper(data: bytes, suffix: str, language: str) -> Trans
                     "且这段录音不是 wav（只有 wav 能绕开 PyAV 解码）。请把"
                     " PyAV 降到 14.x，或先把录音转成 wav 再发。"
                 ) from exc
-            text, lang = _transcribe_wav_array(model, tmp_path, language)
-            return TranscribeResult(
-                text=text, language=lang, engine="faster-whisper", model=model_name,
+            collected, lang = _transcribe_wav_array(model, tmp_path, language)
+            return SegmentedTranscribeResult(
+                segments=tuple(collected),
+                text="".join(seg.text for seg in collected).strip(),
+                language=lang, engine="faster-whisper", model=model_name,
             )
-        return TranscribeResult(
+        return SegmentedTranscribeResult(
+            segments=tuple(collected),
             text=text,
             language=info.language or language,
             engine="faster-whisper",
@@ -239,8 +297,21 @@ def _transcribe_faster_whisper(data: bytes, suffix: str, language: str) -> Trans
             pass
 
 
+def _collect_segments(segments) -> list:
+    """faster-whisper 段生成器 -> TranscriptSegment 列表（真实段界）。"""
+    collected = []
+    for seg in segments:
+        text = str(getattr(seg, "text", "") or "")
+        if not text.strip():
+            continue
+        start = max(0.0, float(getattr(seg, "start", 0.0) or 0.0))
+        end = max(start, float(getattr(seg, "end", start) or start))
+        collected.append(TranscriptSegment(start=start, end=end, text=text))
+    return collected
+
+
 def _transcribe_wav_array(model, wav_path: str, language: str) -> tuple:
-    """wav 文件 -> (文字, 语言)：唯一解码权威出 16k 数组喂模型，绕开
+    """wav 文件 -> (段列表, 语言)：唯一解码权威出 16k 数组喂模型，绕开
     faster-whisper 内部 PyAV 路径（av 19 metadata_errors 不兼容时）。
     旧手写标准库解码 + 线性插值已删。"""
     from src.voice.audio_decode import decode_to_16k_mono
@@ -253,8 +324,7 @@ def _transcribe_wav_array(model, wav_path: str, language: str) -> tuple:
         vad_parameters={"min_silence_duration_ms": vad_min_silence_ms(), "speech_pad_ms": 400},
         condition_on_previous_text=False,
     )
-    text = "".join(seg.text for seg in segments).strip()
-    return text, info.language or language
+    return _collect_segments(segments), info.language or language
 
 
 def _transcribe_whisper_cpp(

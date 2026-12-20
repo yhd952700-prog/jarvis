@@ -208,9 +208,6 @@ def build_fleet_router() -> Any:
 
     router = APIRouter(deprecated=True)
 
-    @router.get("/v1/fleet/status")
-    def fleet_status() -> Dict[str, Any]:
-        return build_fleet_status()
 
     return router
 

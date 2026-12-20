@@ -1,5 +1,5 @@
 {
-  "count": 227,
+  "count": 231,
   "items": [
     {
       "license": "UNREGISTERED",
@@ -114,10 +114,10 @@
       "version": "1.9.5"
     },
     {
-      "license": "UNREGISTERED",
+      "license": "BSD-3-Clause",
       "name": "av",
-      "registered": false,
-      "risk": "unknown",
+      "registered": true,
+      "risk": "low",
       "version": "14.4.0"
     },
     {
@@ -317,10 +317,10 @@
       "version": "2.3.0"
     },
     {
-      "license": "UNREGISTERED",
+      "license": "MIT",
       "name": "et-xmlfile",
-      "registered": false,
-      "risk": "unknown",
+      "registered": true,
+      "risk": "low",
       "version": "2.0.0"
     },
     {
@@ -343,6 +343,20 @@
       "registered": true,
       "risk": "low",
       "version": "4.0.3"
+    },
+    {
+      "license": "BSD-2-Clause",
+      "name": "feedparser",
+      "registered": true,
+      "risk": "low",
+      "version": "6.0.14"
+    },
+    {
+      "license": "PSF-2.0",
+      "name": "feedparser-sgmllib",
+      "registered": true,
+      "risk": "low",
+      "version": "2.1.0"
     },
     {
       "license": "Apache-2.0",
@@ -1137,6 +1151,13 @@
     },
     {
       "license": "MIT",
+      "name": "pysubs2",
+      "registered": true,
+      "risk": "low",
+      "version": "1.9.1"
+    },
+    {
+      "license": "MIT",
       "name": "pytest",
       "registered": true,
       "risk": "low",
@@ -1288,6 +1309,13 @@
       "registered": true,
       "risk": "low",
       "version": "1.0.1"
+    },
+    {
+      "license": "BSD-3-Clause",
+      "name": "reportlab",
+      "registered": true,
+      "risk": "low",
+      "version": "4.5.1"
     },
     {
       "license": "Apache Software License",
@@ -1577,10 +1605,10 @@
       "version": "2.5.2"
     },
     {
-      "license": "UNREGISTERED",
+      "license": "BSD-2-Clause",
       "name": "xlsxwriter",
-      "registered": false,
-      "risk": "unknown",
+      "registered": true,
+      "risk": "low",
       "version": "3.3.7"
     },
     {
@@ -1597,10 +1625,8 @@
   "unregistered": [
     "a2a-sdk",
     "aiologic",
-    "av",
     "culsans",
     "defusedxml",
-    "et-xmlfile",
     "httpx2-jsfetch",
     "jeepney",
     "json-rpc",
@@ -1613,7 +1639,6 @@
     "pyobjc-framework-webkit",
     "qtpy",
     "secretstorage",
-    "sherpa-onnx-core",
-    "xlsxwriter"
+    "sherpa-onnx-core"
   ]
 }
