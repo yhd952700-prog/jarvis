@@ -2050,6 +2050,21 @@ begin
 #ifndef UpgradeManifestUrl
     RegDeleteValue(HKCU, 'Environment', 'JARVIS_UPGRADE_MANIFEST_URL');
 #endif
+    { opt-out 同步删旧已知链（第五十八批 C，同 zip PS1
+      -NoDesktopShortcut/-NoStartMenuShortcut 与 NSI
+      /NODESKTOP//NOSTARTMENU 经收尾 PS1 的 55C/56C 口径）：
+      取消 desktopicon（或 /TASKS=!desktopicon）此前只不建新
+      桌面链，上次装的 {autodesktop}\Jarvis.lnk 原样留着，取消
+      等于没取消；/NOICONS 同理只清 [InstallDelete] 的 {group}，
+      PS1 面建的顶层 {userprograms}\Jarvis.lnk 残留。只删与各面
+      卸载删除集一致的已知链名；{group} 仍归 InstallDelete 按
+      解析组名清，不另删默认组，/GROUP= 验收隔离不受影响。
+      桌面链删除用与 [Icons] 建链同一 {autodesktop} 常量，
+      lowest/allusers 两种模式都删到建链的那个位置。 }
+    if not WizardIsTaskSelected('desktopicon') then
+      DeleteFile(ExpandConstant('{autodesktop}\Jarvis.lnk'));
+    if WizardNoIcons then
+      DeleteFile(ExpandConstant('{userprograms}\Jarvis.lnk'));
     { marker 必须 UTF-8（带 BOM）：安装路径可能含中文/非 ASCII 字符，用系统
       ANSI 代码页写会在非中文系统上变成乱码，启动器就找不到数据目录。
       SaveStringsToUTF8File 实测写出 EF BB BF + UTF-8 + CRLF；启动器按
