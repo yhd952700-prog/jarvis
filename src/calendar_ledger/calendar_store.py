@@ -2,7 +2,7 @@
 
 提醒：日程开始前 N 分钟算\"到点\"，由调用方（定时 tick）查
 :func:`CalendarStore.due_events` 后通知；本模块不自己起调度器，
-不另引 APScheduler——网关已有自己的定时机制，提醒走它。
+不另起调度器——定时唤醒归 LocalScheduler 内的 APScheduler 单出口，提醒走它。
 """
 
 from __future__ import annotations

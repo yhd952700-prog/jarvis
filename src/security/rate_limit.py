@@ -1,22 +1,22 @@
-"""
-Advanced rate limiting for Jarvis AI OS.
+"""Advanced rate limiting 语义外壳（trigger 分片A）。
 
-Provides multiple rate limiting strategies (token bucket, sliding window,
-fixed window), per-user/per-IP/per-endpoint limits, Redis/memory backend
-interface, rate limit headers, burst handling, notifications, and
-tiered rate limits (free/pro/enterprise).
+限流计数判定唯一权威是 limits（经 src.common.rate_counting
+RateCounter 单出口：token bucket->moving window 映射、sliding->
+moving window、fixed->fixed window）；本模块保留策略/层级/结果/
+表头契约。手写计数与内存后端状态机已删。
 """
 
 from __future__ import annotations
 
 import time
 from abc import ABC, abstractmethod
-from collections import defaultdict, deque
+from collections import defaultdict
 from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any, Callable, Optional
 
 from src.common.listeners import ListenerRegistryMixin
+from src.common.rate_counting import RateCounter
 
 
 # ---------------------------------------------------------------------------
@@ -103,404 +103,103 @@ class RateLimitHeaders:
 
 
 # ---------------------------------------------------------------------------
-# Rate Limit Backend Interface
+# Backend shell + strategy shells (counting authority: limits)
 # ---------------------------------------------------------------------------
 
 
 class RateLimitBackend(ABC):
-    """Abstract base class for rate limit storage backends."""
+    """后端外壳接口：只暴露计数器与清理，判定归 limits。"""
 
-    @abstractmethod
-    def get_token_bucket(
-        self, key: str, limit: int, window: int, burst: int = 0
-    ) -> tuple[int, float]:
-        """Get current token count and last refill time for a key.
-
-        Returns:
-            Tuple of (current_tokens, last_refill_time).
-        """
-        ...
-
-    @abstractmethod
-    def set_token_bucket(
-        self, key: str, tokens: int, last_refill: float, ttl: int
-    ) -> None:
-        """Set token bucket state."""
-        ...
-
-    @abstractmethod
-    def get_sliding_window(self, key: str, window: int) -> deque[float]:
-        """Get request timestamps within the current window."""
-        ...
-
-    @abstractmethod
-    def add_sliding_window(self, key: str, timestamp: float, ttl: int) -> None:
-        """Add a request timestamp to the sliding window."""
-        ...
-
-    @abstractmethod
-    def get_fixed_window(
-        self, key: str, window: int
-    ) -> tuple[int, float]:
-        """Get count and window start for fixed window.
-
-        Returns:
-            Tuple of (count, window_start_time).
-        """
-        ...
-
-    @abstractmethod
-    def increment_fixed_window(self, key: str, window: int) -> int:
-        """Increment fixed window counter and return new count."""
-        ...
+    counter: RateCounter
 
     @abstractmethod
     def reset(self, key: str) -> None:
-        """Reset rate limit state for a key."""
         ...
 
     @abstractmethod
     def reset_all(self, pattern: Optional[str] = None) -> int:
-        """Reset all rate limit states matching a pattern.
-
-        Returns the count of reset keys.
-        """
         ...
 
 
 class MemoryRateLimitBackend(RateLimitBackend):
-    """In-memory rate limit backend for single-process deployments.
-
-    NOT suitable for distributed systems. Use Redis backend for production.
-    """
+    """进程内后端外壳：持有一个 RateCounter（limits MemoryStorage）。"""
 
     def __init__(self) -> None:
-        self._token_buckets: dict[str, dict[str, Any]] = {}
-        self._sliding_windows: dict[str, deque[float]] = {}
-        self._fixed_windows: dict[str, dict[str, Any]] = {}
-
-    def get_token_bucket(
-        self, key: str, limit: int, window: int, burst: int = 0
-    ) -> tuple[int, float]:
-        state = self._token_buckets.get(key)
-        if state is None:
-            max_tokens = limit + burst
-            return max_tokens, time.time()
-        return state["tokens"], state["last_refill"]
-
-    def set_token_bucket(
-        self, key: str, tokens: int, last_refill: float, ttl: int
-    ) -> None:
-        self._token_buckets[key] = {
-            "tokens": tokens,
-            "last_refill": last_refill,
-            "expires_at": time.time() + ttl,
-        }
-
-    def get_sliding_window(self, key: str, window: int) -> deque[float]:
-        now = time.time()
-        window_data = self._sliding_windows.get(key, deque())
-        # Remove expired entries
-        cutoff = now - window
-        while window_data and window_data[0] < cutoff:
-            window_data.popleft()
-        return window_data
-
-    def add_sliding_window(self, key: str, timestamp: float, ttl: int) -> None:
-        if key not in self._sliding_windows:
-            self._sliding_windows[key] = deque()
-        self._sliding_windows[key].append(timestamp)
-
-    def get_fixed_window(
-        self, key: str, window: int
-    ) -> tuple[int, float]:
-        now = time.time()
-        window_start = now - (now % window)
-        state = self._fixed_windows.get(key)
-        if state is None or state["window_start"] != window_start:
-            return 0, window_start
-        return state["count"], state["window_start"]
-
-    def increment_fixed_window(self, key: str, window: int) -> int:
-        now = time.time()
-        window_start = now - (now % window)
-        state = self._fixed_windows.get(key)
-        if state is None or state["window_start"] != window_start:
-            state = {"count": 0, "window_start": window_start}
-            self._fixed_windows[key] = state
-        state["count"] += 1
-        return state["count"]
+        self.counter = RateCounter(namespace="jarvis-security")
 
     def reset(self, key: str) -> None:
-        self._token_buckets.pop(key, None)
-        self._sliding_windows.pop(key, None)
-        self._fixed_windows.pop(key, None)
+        self.counter.clear_key(key)
 
     def reset_all(self, pattern: Optional[str] = None) -> int:
-        count = 0
         if pattern is None:
-            count = (
-                len(self._token_buckets)
-                + len(self._sliding_windows)
-                + len(self._fixed_windows)
-            )
-            self._token_buckets.clear()
-            self._sliding_windows.clear()
-            self._fixed_windows.clear()
-        else:
-            import fnmatch
-
-            for key in list(self._token_buckets.keys()):
-                if fnmatch.fnmatch(key, pattern):
-                    self._token_buckets.pop(key, None)
-                    count += 1
-            for key in list(self._sliding_windows.keys()):
-                if fnmatch.fnmatch(key, pattern):
-                    self._sliding_windows.pop(key, None)
-                    count += 1
-            for key in list(self._fixed_windows.keys()):
-                if fnmatch.fnmatch(key, pattern):
-                    self._fixed_windows.pop(key, None)
-                    count += 1
-        return count
+            return self.counter.clear_pattern("*")
+        return self.counter.clear_pattern(pattern)
 
     def cleanup_expired(self) -> int:
-        """Remove expired entries.
-
-        Returns the count of cleaned entries.
-        """
-        now = time.time()
-        count = 0
-
-        for key in list(self._token_buckets.keys()):
-            if now > self._token_buckets[key].get("expires_at", float("inf")):
-                self._token_buckets.pop(key, None)
-                count += 1
-
-        for key in list(self._sliding_windows.keys()):
-            if not self._sliding_windows[key]:
-                self._sliding_windows.pop(key, None)
-                count += 1
-
-        for key in list(self._fixed_windows.keys()):
-            state = self._fixed_windows[key]
-            # Keep windows for at most 2 window periods
-            if now - state["window_start"] > 7200:  # 2 hour max
-                self._fixed_windows.pop(key, None)
-                count += 1
-
-        return count
+        # limits MemoryStorage 自行到期清理，无手写过期簿记。
+        return 0
 
 
-# ---------------------------------------------------------------------------
-# Rate Limiters (per strategy)
-# ---------------------------------------------------------------------------
+def _result(hit, *, key, strategy, limit, metadata=None) -> RateLimitResult:
+    now = time.time()
+    return RateLimitResult(
+        allowed=hit.allowed,
+        status=RateLimitStatus.ALLOWED if hit.allowed else RateLimitStatus.LIMITED,
+        limit=limit,
+        remaining=int(hit.remaining),
+        reset_time=hit.reset_time,
+        retry_after=None if hit.allowed else max(0.0, hit.reset_time - now),
+        key=key,
+        strategy=strategy,
+        metadata=metadata or {},
+    )
 
 
 class TokenBucketLimiter:
-    """Token bucket rate limiter.
-
-    Tokens are added to the bucket at a steady rate (limit / window tokens
-    per second). Each request consumes one token. If the bucket is empty,
-    the request is rate limited. Burst capacity allows short bursts above
-    the steady rate.
-    """
+    """Token bucket 壳：capacity=limit+burst、refill=limit/window。"""
 
     def __init__(self, backend: RateLimitBackend) -> None:
         self._backend = backend
 
-    def check(
-        self,
-        key: str,
-        limit: int,
-        window: int,
-        burst: int = 0,
-        tokens_requested: int = 1,
-    ) -> RateLimitResult:
-        """Check and consume tokens from the bucket.
-
-        Args:
-            key: Rate limit key.
-            limit: Maximum tokens per window (steady rate).
-            window: Window size in seconds.
-            burst: Additional burst capacity.
-            tokens_requested: Number of tokens to consume.
-
-        Returns:
-            RateLimitResult with the decision.
-        """
-        now = time.time()
-        max_tokens = limit + burst
-        refill_rate = limit / window  # tokens per second
-
-        # Get current state
-        current_tokens, last_refill = self._backend.get_token_bucket(
-            key, limit, window, burst
-        )
-
-        # Refill tokens
-        elapsed = now - last_refill
-        tokens_to_add = elapsed * refill_rate
-        current_tokens = min(max_tokens, current_tokens + tokens_to_add)
-        last_refill = now
-
-        # Check if we have enough tokens
-        if current_tokens >= tokens_requested:
-            current_tokens -= tokens_requested
-            allowed = True
-            status = RateLimitStatus.ALLOWED
-        else:
-            allowed = False
-            status = RateLimitStatus.LIMITED
-
-        # Calculate reset time
-        if allowed:
-            # Time until bucket is full
-            reset_time = now + (max_tokens - current_tokens) / refill_rate
-        else:
-            # Time until enough tokens are available
-            tokens_needed = tokens_requested - current_tokens
-            reset_time = now + tokens_needed / refill_rate
-
-        remaining = int(current_tokens)
-
-        # Save state
-        self._backend.set_token_bucket(key, current_tokens, last_refill, window * 2)
-
-        return RateLimitResult(
-            allowed=allowed,
-            status=status,
-            limit=max_tokens,
-            remaining=remaining,
-            reset_time=reset_time,
-            retry_after=None if allowed else (reset_time - now),
-            key=key,
-            strategy=RateLimitStrategy.TOKEN_BUCKET,
-            metadata={
-                "burst": burst,
-                "refill_rate": refill_rate,
-            },
-        )
+    def check(self, key: str, limit: int, window: int, burst: int = 0,
+              tokens_requested: int = 1) -> RateLimitResult:
+        if isinstance(burst, bool) or not isinstance(burst, int) or burst < 0:
+            raise ValueError("burst must be a non-negative int")
+        if isinstance(window, bool) or not isinstance(window, int) or window < 1:
+            raise ValueError("window must be a positive int")
+        capacity = limit + burst
+        hit = self._backend.counter.hit_bucket(
+            key, capacity=capacity, refill_rate=limit / window,
+            cost=tokens_requested)
+        return _result(hit, key=key, strategy=RateLimitStrategy.TOKEN_BUCKET,
+                       limit=capacity,
+                       metadata={"burst": burst, "refill_rate": limit / window})
 
 
 class SlidingWindowLimiter:
-    """Sliding window rate limiter.
-
-    Counts requests within a rolling time window. Provides more accurate
-    rate limiting than fixed window at the cost of higher memory usage.
-    """
+    """Sliding window 壳：limits moving window 精确对应。"""
 
     def __init__(self, backend: RateLimitBackend) -> None:
         self._backend = backend
 
-    def check(
-        self,
-        key: str,
-        limit: int,
-        window: int,
-    ) -> RateLimitResult:
-        """Check if a request is allowed within the sliding window.
-
-        Args:
-            key: Rate limit key.
-            limit: Maximum requests per window.
-            window: Window size in seconds.
-
-        Returns:
-            RateLimitResult with the decision.
-        """
-        now = time.time()
-
-        # Get current window entries
-        timestamps = self._backend.get_sliding_window(key, window)
-        current_count = len(timestamps)
-
-        if current_count < limit:
-            # Allow and record
-            self._backend.add_sliding_window(key, now, window)
-            current_count += 1
-            allowed = True
-            status = RateLimitStatus.ALLOWED
-        else:
-            allowed = False
-            status = RateLimitStatus.LIMITED
-
-        # Calculate reset time (oldest request + window)
-        if timestamps:
-            reset_time = timestamps[0] + window
-        else:
-            reset_time = now + window
-
-        remaining = max(0, limit - current_count)
-        retry_after = None if allowed else max(0, reset_time - now)
-
-        return RateLimitResult(
-            allowed=allowed,
-            status=status,
-            limit=limit,
-            remaining=remaining,
-            reset_time=reset_time,
-            retry_after=retry_after,
-            key=key,
-            strategy=RateLimitStrategy.SLIDING_WINDOW,
-        )
+    def check(self, key: str, limit: int, window: int) -> RateLimitResult:
+        hit = self._backend.counter.hit_moving(
+            key, limit=limit, window_seconds=window)
+        return _result(hit, key=key, strategy=RateLimitStrategy.SLIDING_WINDOW,
+                       limit=limit)
 
 
 class FixedWindowLimiter:
-    """Fixed window rate limiter.
-
-    Counts requests within fixed time windows (e.g. per minute, per hour).
-    Simpler and more memory-efficient than sliding window, but can allow
-    burst at window boundaries.
-    """
+    """Fixed window 壳：limits fixed window 精确对应。"""
 
     def __init__(self, backend: RateLimitBackend) -> None:
         self._backend = backend
 
-    def check(
-        self,
-        key: str,
-        limit: int,
-        window: int,
-    ) -> RateLimitResult:
-        """Check if a request is allowed within the current fixed window.
-
-        Args:
-            key: Rate limit key.
-            limit: Maximum requests per window.
-            window: Window size in seconds.
-
-        Returns:
-            RateLimitResult with the decision.
-        """
-        now = time.time()
-        window_start = now - (now % window)
-        reset_time = window_start + window
-
-        count, _ = self._backend.get_fixed_window(key, window)
-
-        if count < limit:
-            new_count = self._backend.increment_fixed_window(key, window)
-            remaining = max(0, limit - new_count)
-            allowed = True
-            status = RateLimitStatus.ALLOWED
-        else:
-            remaining = 0
-            allowed = False
-            status = RateLimitStatus.LIMITED
-
-        retry_after = None if allowed else max(0, reset_time - now)
-
-        return RateLimitResult(
-            allowed=allowed,
-            status=status,
-            limit=limit,
-            remaining=remaining,
-            reset_time=reset_time,
-            retry_after=retry_after,
-            key=key,
-            strategy=RateLimitStrategy.FIXED_WINDOW,
-        )
+    def check(self, key: str, limit: int, window: int) -> RateLimitResult:
+        hit = self._backend.counter.hit_fixed(
+            key, limit=limit, window_seconds=window)
+        return _result(hit, key=key, strategy=RateLimitStrategy.FIXED_WINDOW,
+                       limit=limit)
 
 
 # ---------------------------------------------------------------------------
