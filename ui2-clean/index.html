@@ -989,7 +989,33 @@ select{padding-right:var(--spx-34)}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none;transition:none;scroll-behavior:auto}}
 body.mobile button{min-height:44px;min-width:44px}
 }
-.bc-monaco{height:340px;border:1px solid var(--line);border-radius:12px;overflow:hidden;background:var(--paper);margin-top:6px}.bc-monaco{height:300px}.jf-select{display:inline-flex;align-items:center;justify-content:space-between;gap:8px;width:100%;min-height:44px;border:1px solid var(--line);border-radius:12px;padding:0 34px 0 12px;background:var(--raised);color:var(--ink);font:inherit;font-size:14px;cursor:pointer;text-align:left;position:relative;box-sizing:border-box}
+.bc-monaco{height:340px;border:1px solid var(--line);border-radius:12px;overflow:hidden;background:var(--paper);margin-top:6px}.bc-monaco{height:300px}/* 结论证据链（分片 B）：右侧操作台内区，令牌同 bc-*，不改三区形态。
+   冲突并排两栏，窄屏堆叠；徽标只用既有语义色。 */
+.jc-ev-claim{border-top:1px solid var(--line);padding:var(--sp-3) 0}
+.jc-ev-claim-head{display:flex;align-items:center;gap:var(--sp-2);flex-wrap:wrap}
+.jc-ev-badge{font-size:var(--fs-11);line-height:1.5;padding:0 var(--sp-2);border:1px solid var(--line);border-radius:var(--rd-pill);color:var(--ink2);background:var(--paper)}
+.jc-ev-status-supported{color:var(--green);border-color:var(--green)}
+.jc-ev-status-conflict{color:var(--red);border-color:var(--red)}
+.jc-ev-status-not_found{color:var(--amber);border-color:var(--amber)}
+.jc-ev-tier-primary{color:var(--green)}
+.jc-ev-tier-authoritative{color:var(--blue)}
+.jc-ev-tier-community{color:var(--amber)}
+.jc-ev-count{font-size:var(--fs-11);color:var(--ink3)}
+.jc-ev-claim-text{font-size:var(--fs-13);line-height:var(--lh-normal);margin:var(--sp-2) 0;color:var(--ink)}
+.jc-ev-notfound{font-size:var(--fs-13);line-height:var(--lh-snug);color:var(--amber);margin:var(--sp-2) 0}
+.jc-ev-compare{display:grid;grid-template-columns:1fr 1fr;gap:var(--sp-3)}
+.jc-ev-compare h5,.jc-ev-neutral-h{font-size:var(--fs-12);margin:var(--sp-2) 0;color:var(--ink2)}
+@media (max-width:560px){.jc-ev-compare{grid-template-columns:1fr}}
+.jc-ev-src{border:1px solid var(--line);border-radius:var(--rd-12);background:var(--raised);padding:var(--sp-3);margin:var(--sp-2) 0}
+.jc-ev-src-head{display:flex;gap:var(--sp-1);flex-wrap:wrap;margin-bottom:var(--sp-1)}
+.jc-ev-src-title{font-size:var(--fs-13);font-weight:650;color:var(--blue);text-decoration:none;word-break:break-word}
+a.jc-ev-src-title:hover{text-decoration:underline}
+.jc-ev-src-meta{display:flex;gap:var(--sp-2);flex-wrap:wrap;font-size:var(--fs-11);color:var(--ink3);margin-top:var(--sp-1);word-break:break-all}
+.jc-ev-excerpt{margin:var(--sp-2) 0 0;padding:var(--sp-2) var(--sp-3);border-left:3px solid var(--border-strong);background:var(--paper);font-size:var(--fs-12);line-height:var(--lh-snug);color:var(--ink2);display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.jc-ev-excerpt.open{display:block;-webkit-line-clamp:none}
+.jc-ev-noexcerpt,.jc-ev-empty{font-size:var(--fs-12);color:var(--ink3);margin:var(--sp-2) 0 0}
+.jc-ev-more{min-height:44px;margin-top:var(--sp-1);padding:0 var(--sp-3);border:1px solid var(--line);border-radius:var(--rd-pill);background:var(--paper);color:var(--ink);cursor:pointer;font-size:var(--fs-12)}
+.jf-select{display:inline-flex;align-items:center;justify-content:space-between;gap:8px;width:100%;min-height:44px;border:1px solid var(--line);border-radius:12px;padding:0 34px 0 12px;background:var(--raised);color:var(--ink);font:inherit;font-size:14px;cursor:pointer;text-align:left;position:relative;box-sizing:border-box}
 .jf-select.set-sel{height:36px;padding:0 34px 0 8px;border-radius:10px}
 .jf-select:disabled{opacity:.55;cursor:default}
 .jf-select:focus-visible{outline:2px solid var(--focus-ring);outline-offset:2px}
@@ -4654,6 +4680,14 @@ In order to be iterable, non-array objects must have a [Symbol.iterator]() metho
   function searchKnowledge(query, topK) {
     return request("/v1/knowledge/search",
       { method: "POST", body: { query: needId(query, "检索问题"), top_k: Number(topK) || 4 } });
+  }
+  /* 证据链（分片 A 账本 / 分片 B 呈现）：结论+来源单通道。
+     后端未接通时 request 抛 404，宿主据 status 明示未接通，
+     绝不以假证据填充。字段归一在宿主，适配器只传真响应。 */
+  function listEvidence(opts) {
+    opts = opts || {};
+    return request("/v1/evidence" + qsOf([["task_id", opts.taskId],
+      ["session_id", opts.sessionId], ["space_id", opts.spaceId]]));
   }
   function deleteKnowledgeDocument(documentId) {
     return request("/v1/knowledge/documents/" + enc(needId(documentId, "文档 ID")), { method: "DELETE" });
@@ -12017,6 +12051,7 @@ function load(e,force){
   return keep(A.getTask(taskId(cur),undefined,50),"detail");
  }).then(function(){
   c.loading=false;c.loadedAt=Date.now();mount();
+  loadEvidence(e,c,force);
  });
 }
 function filesBridge(c){
@@ -12125,6 +12160,116 @@ function mountBcTasks(e,c){
   if(!box)return;
   if(!box.id)box.id=panelId+"BcTasksIsland";
   boot.renderCardIsland(box.id,"bcTasks",snap,bridge)});}
+/* 结论证据链（分片 B 呈现 / 分片 A 账本）：当前任务结论+来源，
+   只经 JarvisAdapter.listEvidence 单通道；404=后端未接通明示，
+   空 claims=查不到明示，两态不混。字段 snake/camel 双容错，
+   A 真 API 合并时只对齐此处归一，不留 Mock。 */
+function evStr(v){return v==null?"":String(v)}
+function evPick(o,keys){for(var i=0;i<keys.length;i++){
+ if(o&&o[keys[i]]!=null&&o[keys[i]]!=="")return o[keys[i]]}return ""}
+function evTier(v){v=evStr(v).toLowerCase();
+ return ["primary","authoritative","secondary","community"].indexOf(v)>=0?v:"unknown"}
+function evStatus(v){v=evStr(v).toLowerCase();
+ return ["supported","conflict","not_found","unverified"].indexOf(v)>=0?v:"unverified"}
+function evStance(v){v=evStr(v).toLowerCase();
+ return ["supports","contradicts"].indexOf(v)>=0?v:"neutral"}
+function evKind(v,src){v=evStr(v).toLowerCase();
+ if(["web","file","screenshot"].indexOf(v)>=0)return v;
+ if(evPick(src,["screenshot_url","screenshotUrl"]))return "screenshot";
+ if(evPick(src,["file_path","filePath","path"]))return "file";
+ return "web"}
+function evNorm(d){
+ var claims=(d&&(d.claims||d.items||d.results))||[];
+ return{checkedAt:evStr(evPick(d,["checked_at","checkedAt"])),
+  question:evStr(evPick(d,["question"])),
+  notFoundReason:evStr(evPick(d,["not_found_reason","notFoundReason"])),
+  claims:claims.map(function(cl,ci){
+   var srcs=(cl&&(cl.sources||cl.citations||cl.evidence))||[];
+   return{id:evStr(evPick(cl,["claim_id","claimId","id"]))||("claim-"+ci),
+    text:evStr(evPick(cl,["text","claim","conclusion"])),
+    status:evStatus(evPick(cl,["status","verdict"])),
+    notFoundReason:evStr(evPick(cl,
+      ["not_found_reason","notFoundReason","reason"])),
+    sources:srcs.map(function(src,si){
+     return{id:evStr(evPick(src,["source_id","sourceId","id"]))
+       ||("src-"+ci+"-"+si),
+      title:evStr(evPick(src,["title","name"])),
+      url:evStr(evPick(src,["url","link","href"])),
+      publisher:evStr(evPick(src,["publisher","source_name","domain"])),
+      excerpt:evStr(evPick(src,["excerpt","quote","snippet"])),
+      fetchedAt:evStr(evPick(src,["fetched_at","fetchedAt","retrieved_at"])),
+      publishedAt:evStr(evPick(src,["published_at","publishedAt"])),
+      trustTier:evTier(evPick(src,["trust_tier","trustTier","tier"])),
+      stance:evStance(evPick(src,["stance","relation"])),
+      kind:evKind(evPick(src,["kind","type"]),src),
+      filePath:evStr(evPick(src,["file_path","filePath","path"])),
+      fileVersion:evStr(evPick(src,["file_version","fileVersion","version"])),
+      sha256:evStr(evPick(src,["sha256","hash"])),
+      screenshotUrl:evStr(evPick(src,["screenshot_url","screenshotUrl"]))};
+    })};
+  })};
+}
+function loadEvidence(e,c,force){
+ if(!live()||!e)return;
+ var cur=currentTask(c.tasks||[]);
+ var tid=cur?taskId(cur):"";
+ if(!tid){c.evidence={taskId:"",claims:[],checkedAt:""};
+  c.evidenceErr="";c.evidenceNotWired=false;c.evidenceNoSpace=false;return}
+ if(c.evidenceLoading)return;
+ if(!force&&c.evidence&&c.evidence.taskId===tid
+  &&Date.now()-(c.evidenceAt||0)<10000)return;
+ c.evidenceLoading=true;
+ var spaceId=(typeof curSpaceId==="function")?curSpaceId():undefined;
+ if(!spaceId){c.evidence={taskId:tid,claims:[],checkedAt:""};
+  c.evidenceErr="";c.evidenceNotWired=false;c.evidenceNoSpace=true;return}
+ c.evidenceNoSpace=false;
+ JarvisAdapter.listEvidence({taskId:tid,spaceId:spaceId}).then(function(d){
+  var n=evNorm(d);n.taskId=tid;c.evidence=n;
+  c.evidenceErr="";c.evidenceNotWired=false;
+ }).catch(function(err){
+  c.evidence={taskId:tid,claims:[],checkedAt:""};
+  if(err&&(err.status===404||err.status===501)){
+   c.evidenceNotWired=true;c.evidenceErr="";
+  }else{c.evidenceNotWired=false;
+   c.evidenceErr="证据读取失败："+JarvisAdapter.errorText(err)}
+ }).then(function(){
+  c.evidenceLoading=false;c.evidenceAt=Date.now();mount()});
+}
+function mountEvidence(e,c){
+ var boot=window.JarvisIslandsBoot;
+ if(!boot||!boot.renderEvidenceIsland)return;
+ var cur=currentTask(c.tasks||[]);
+ var snap={live:live(),loading:!!c.evidenceLoading,
+  notWired:!!c.evidenceNotWired,noSpace:!!c.evidenceNoSpace,
+  question:(c.evidence&&c.evidence.question)||"",
+  notFoundReason:(c.evidence&&c.evidence.notFoundReason)||"",
+  error:c.evidenceErr||"",
+  taskTitle:cur?taskTitle(cur):"",
+  checkedAt:(c.evidence&&c.evidence.checkedAt)||"",
+  claims:(c.evidence&&c.evidence.claims)||[]};
+ var bridge={
+  onOpenSource:function(src){
+   if(src.url)window.open(src.url,"_blank","noopener")},
+  onViewFile:function(src){
+   if(src.screenshotUrl&&!src.filePath){
+    window.open(src.screenshotUrl,"_blank","noopener");return}
+   if(!src.filePath){if(window.toast)toast("后端未给出文件路径，无法查看版本。");return}
+   filesBridge(c).onView({name:src.title||src.filePath,path:src.filePath,
+    size:null,kind:/\.(png|jpe?g|gif|webp)$/i.test(src.filePath)?"image":"text"});
+   var z=document.querySelector('[data-bc-zone="results"]');
+   if(z){if(z.tagName==="DETAILS")z.open=true;
+    z.scrollIntoView({behavior:"smooth",block:"start"})}},
+  onRefresh:function(){loadEvidence(e,c,true);mount()}};
+ [["compPanel","bcEvidenceIsland"],["phComp","phEvidenceIsland"]]
+ .forEach(function(pr){
+  var panel=document.getElementById(pr[0]);if(!panel)return;
+  if(pr[0]==="phComp"&&!(document.body.classList.contains("mobile")
+   &&!window.__compClosed))return;
+  var box=document.getElementById(pr[1]);
+  if(!box||box.parentElement!==panel){box=document.createElement("div");
+   box.id=pr[1];panel.appendChild(box)}
+  boot.renderEvidenceIsland(pr[1],snap,bridge);});
+}
 function mountFiles(c){
  var boot=window.JarvisIslandsBoot;
  if(!boot||!boot.renderFilesIsland)return;
@@ -12195,6 +12340,7 @@ function mount(){
  if(document.body.classList.contains("mobile")&&!window.__compClosed)
   place("phComp");
  mountBcTasks(e,c);
+ mountEvidence(e,c);
  mountFiles(c);
  load(e,false);
 }
