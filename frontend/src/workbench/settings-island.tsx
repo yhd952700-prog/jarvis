@@ -43,6 +43,7 @@ export interface SettingsSnapshot {
     plugins: string; pluginsState: string; pluginsTag: string;
     fleet: string; fleetState: string; fleetTag: string;
     daily: string; dailyState: string; dailyTag: string;
+    inbox: string; inboxState: string; inboxTag: string;
     logsDays: number; logsCapMiB: number;
     logsDaysLocked: boolean; logsCapLocked: boolean;
     about: string; version: string; update: string;
@@ -199,6 +200,9 @@ function OpsRows({ snap, bridge }: { snap: SettingsSnapshot; bridge: SettingsBri
       </Line>
       <Line t="操作台日报" d={o.daily} state={o.dailyState}>
         <Tag t={o.dailyTag} />
+      </Line>
+      <Line t="操作台待办" d={o.inbox} state={o.inboxState}>
+        <Tag t={o.inboxTag} />
       </Line>
       <Line t="关于" d={o.about}>{btn("copyver", "复制版本")}</Line>
       <Line t="更新" d={o.update}>
@@ -611,6 +615,11 @@ function P35OpsFold({ group, snap, bridge }: {
           {btn("设置预算", "fdo", "ops-budget")}
           {inp("opsControlAction", "pause/resume", 120)}
           {btn("执行控制", "fdo", "ops-control")}</>)}
+        {row("余额告警设置", "到上限比例时告警，只告警不自动充值", <>
+          {inp("balanceProvider", "余额告警供应商", 130)}
+          {inp("balanceCap", "花费上限", 100)}
+          {inp("balanceRatio", "告警比例%（0-100）", 130)}
+          {btn("设置余额告警", "fdo", "ops-balance")}</>)}
         {row("治理认领/工具名单", "认领真读；工具授予/撤销确认后真触发", <>
           {btn("查认领", "fload", "claims")}
           {inp("govBot", "员工标识", 130)}
