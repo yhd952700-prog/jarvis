@@ -81,7 +81,19 @@ const startedAt = Date.now();
 let inFlight = 0;
 let shuttingDown = false;
 const replayCache = new Map<string, number>();
-const REPLAY_CACHE_MAX = 10_000;
+// Sized past the maximum legitimate rate x retention: the
+// supervisor queues its own calls at 48 slots and measured
+// ~870 signed calls/s on this host, entries now expire exactly
+// when their timestamp leaves the 30s acceptance window, so
+// legitimate load peaks near 26k live nonces. The old 10_000
+// cap with 60s retention saturated in ~12s of legitimate load
+// and 503-rejected every call -- health included -- for ~45s,
+// so the watchdog killed the healthy sidecar into the same
+// load and burned the restart budget. 100_000 bounds memory
+// (~tens of MB worst case) while staying unreachable for the
+// one legitimate caller.
+const REPLAY_CACHE_MAX = 100_000;
+let replayCacheLastPruneMs = 0;
 
 function logDiagnostic(event: string, fields: Record<string, unknown> = {}): void {
   process.stderr.write(
@@ -136,9 +148,17 @@ function parseBootConfig(line: string): BootConfig {
   };
 }
 
-function pruneReplayCache(now: number): void {
+function pruneReplayCache(now: number, force = false): void {
+  // Amortized: a full-map scan on every request made the cache
+  // itself a per-request O(n) tax under exactly the load that
+  // fills it. Prune at most once a second, plus whenever the
+  // saturation verdict depends on it (force). Expiry is the
+  // last instant the timestamp still passes the acceptance
+  // window, so entries die only strictly after it.
+  if (!force && now - replayCacheLastPruneMs < 1_000) return;
+  replayCacheLastPruneMs = now;
   for (const [nonce, expiry] of replayCache) {
-    if (expiry <= now) replayCache.delete(nonce);
+    if (expiry < now) replayCache.delete(nonce);
   }
 }
 
@@ -865,21 +885,40 @@ async function main(): Promise<void> {
       }
       const connection = connections.get(req.socket);
       if (connection) connection.authenticated = true;
-      pruneReplayCache(now);
-      if (replayCache.has(nonce)) {
-        throw new RpcError("AUTH_REPLAY", "request nonce already used", 409);
-      }
-      if (replayCache.size >= REPLAY_CACHE_MAX) {
-        throw new RpcError(
-          "AUTH_REPLAY",
-          "replay cache saturated; retry shortly",
-          503,
-          true,
-        );
-      }
-      replayCache.set(nonce, now + TIMESTAMP_WINDOW_MS * 2);
-
       const method = envelope.method as string;
+      // Idempotent control reads are exempt from the replay
+      // cache: replaying a captured health/handshake request
+      // yields only the same read-only answer, while recording
+      // them let decision traffic saturate the cache and
+      // starve the watchdog probe (and the probes themselves
+      // consumed cache). Signature and timestamp above are
+      // still verified; every other method keeps full replay
+      // protection, shutdown included.
+      if (method !== "health" && method !== "handshake") {
+        pruneReplayCache(now);
+        const seenExpiry = replayCache.get(nonce);
+        if (seenExpiry !== undefined && seenExpiry >= now) {
+          throw new RpcError(
+            "AUTH_REPLAY", "request nonce already used", 409);
+        }
+        if (replayCache.size >= REPLAY_CACHE_MAX) {
+          pruneReplayCache(now, true);
+        }
+        if (replayCache.size >= REPLAY_CACHE_MAX) {
+          throw new RpcError(
+            "AUTH_REPLAY",
+            "replay cache saturated; retry shortly",
+            503,
+            true,
+          );
+        }
+        // Retain exactly until the timestamp leaves the
+        // acceptance window: a replay after that instant fails
+        // the timestamp check anyway, so the old now+2*window
+        // retention only doubled saturation pressure.
+        replayCache.set(nonce, timestampMs + TIMESTAMP_WINDOW_MS);
+      }
+
       if (FORBIDDEN_STATE_WRITE_METHODS.has(method)) {
         throw new RpcError(
           "METHOD_UNKNOWN",
