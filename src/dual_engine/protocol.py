@@ -274,6 +274,7 @@ METHOD_SCHEMAS: dict[str, dict[str, Any]] = {
     "key.limit": _op_method(1),
     "governance.dispatch": _op_method(1),
     "automation.gate": _op_method(1),
+    "resource.steward": _op_method(1),
     # Runtime contract only (agent.step unwired, fail-closed in
     # sidecar dispatchRuntime; Python mirror guard in
     # src/dual_engine/runtime.py validate_runtime_job).

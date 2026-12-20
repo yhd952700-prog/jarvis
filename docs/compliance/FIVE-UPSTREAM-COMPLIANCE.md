@@ -1722,7 +1722,7 @@ International License and credited to NVIDIA where Settings lists it.
 ## Paperclip
 移植包：`src/integrations/paperclip/`
 
-#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `5a290698a76fe73000afb98e2ee3c449`, 33281 bytes, verbatim)
+#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `6d24a3a3c1edaa23cb2cd0a4d89d75ae`, 34467 bytes, verbatim)
 
 ````markdown
 # Third-party notices — Paperclip ports
@@ -2328,9 +2328,30 @@ SOFTWARE.
   (allowed=false, reason=core_unavailable, no fabricated open
   gate).
 - LICENSE.txt unchanged verbatim copy.
+
+## Dual-engine forty-first batch A: resource steward core (2026-12-20)
+- sidecar/src/resource-steward.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE). IPC resource.steward with
+  Space envelope guard (global_legacy bucket, payload
+  space_id/resource_steward_space_id cross-space claim refused);
+  JARVIS resource-steward rules preserved verbatim (2000-case
+  differential parity vs deleted Python, 0 mismatches).
+- src/ai/resource_steward.py: Python judgement deleted, now the
+  adapter over src/dual_engine/resource_steward.py; psutil
+  sampling, activity timestamps, sample cache and hysteresis
+  state storage stay Python; only cpu/mem percentages,
+  owner-signal ages, hysteresis state and task-weight kind+value
+  cross IPC, never a path, never a timestamp; sampling failure
+  stays conservatively normal without fabricated numbers; core
+  unavailable fails closed (level=strained, throttle=defer,
+  reason=core_unavailable, no fabricated calm verdict).
+- LICENSE.txt unchanged verbatim copy.
 ````
 
-#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `6309fc992840416ab28a2d1eed322413`, 57111 bytes, verbatim)
+#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `c17ee6c2247bf0d232de6539425d92cc`, 59159 bytes, verbatim)
 
 ````json
 {
@@ -3008,6 +3029,29 @@ SOFTWARE.
         "src/automation/observe.py"
       ],
       "wiring_status": "wired default on: automation gate"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, level=strained and throttle=defer with reason=core_unavailable, no fabricated calm verdict)",
+      "jarvis_path": "src/dual_engine/resource_steward.py",
+      "jarvis_paths": [
+        "src/dual_engine/resource_steward.py",
+        "sidecar/src/resource-steward.ts",
+        "src/ai/resource_steward.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine forty-first batch A (2026-12-20): resource steward judgement (pressure level thresholds, owner-activity window, hysteresis state machine, task-weight normalisation, run/slow/defer throttle mapping) true-ported to TypeScript sole authority sidecar/src/resource-steward.ts (IPC resource.steward, Space envelope guard with global_legacy bucket, fail-closed no fallback, level=strained/throttle=defer when the core is down); Python src/ai/resource_steward.py judgement deleted, adapter only over src/dual_engine/resource_steward.py (psutil sampling, activity timestamps, sample cache and hysteresis state storage stay Python; only cpu/mem percentages, owner-signal ages, hysteresis state and task-weight kind+value cross IPC, never a path, never a timestamp; sampling failure stays conservatively normal without fabricated numbers). Validator judgement form after packages/shared/src/validators/*; JARVIS criteria preserved verbatim (2000-case differential parity vs deleted Python, 0 mismatches).",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/resource-steward.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/ai/resource_steward.py"
+      ],
+      "wiring_status": "wired default on: resource steward"
     }
   ],
   "note": "Per-module SBOM registration (source of truth for the ported-upstream components). Merged into the root CycloneDX SBOM docs/compliance/sbom-cyclonedx.json by scripts/generate_sbom.py (ported-components step reads this file); do not hand-edit the generated root inventory.",

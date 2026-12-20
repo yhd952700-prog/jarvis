@@ -1182,6 +1182,13 @@ class ComputerSidecarClient:
             _raise_if_sidecar_not_clean(self._supervisor, "health")
         except Exception as exc:
             raise self._map_unavailable(exc) from exc
+        if cancel_event is not None and cancel_event.is_set():
+            # Delivery fence (41B): 34B fenced cancel after the
+            # handshake only; a cancel landing during the policy
+            # call / clean check segment was still delivered
+            # ok:true. Abandon as cancelled, never report health
+            # to a caller that already cancelled.
+            raise SidecarCancelled()
         return {
             "ok": True,
             "engine": "node",
@@ -1224,7 +1231,16 @@ class ComputerSidecarClient:
             raise
         except Exception as exc:
             raise self._map_unavailable(exc) from exc
-        return self.health(cancel_event=cancel_event)
+        result = self.health(cancel_event=cancel_event)
+        if cancel_event is not None and cancel_event.is_set():
+            # Delivery fence (41B): 40B fenced the facade entry
+            # above this client (restart_default_sidecar), but a
+            # direct client caller whose cancel landed after
+            # health returned was still reported a successful
+            # restart. The respawned child stays up; only this
+            # caller's result is abandoned as cancelled.
+            raise SidecarCancelled()
+        return result
 
     def kill_child_for_test(self) -> None:
         self._supervisor.kill_child_for_test()

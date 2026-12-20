@@ -982,3 +982,23 @@ def test_nsi_hklm_uninstall_key_only_for_this_copy() -> None:
         'DeleteRegKey HKLM "Software\\Microsoft\\Windows'
         '\\CurrentVersion\\Uninstall\\Jarvis"' in segment
     )
+
+
+def test_iss_hklm_uninstall_key_empty_location_uninstall_string() -> None:
+    """Forty-first C: ISS cross-surface cleanup deletes the HKLM
+    Uninstall\\Jarvis key only when InstallLocation points at
+    {app}; an old registration with empty/missing InstallLocation
+    whose UninstallString points at this copy's uninstaller was
+    left as an orphan entry after uninstall (40C fixed the NSI
+    side of this exact shape). Empty InstallLocation alone is
+    still not ownership evidence: delete only when the
+    UninstallString points at {app}\\Uninstall-Jarvis.exe."""
+    segment = ISS.split(
+        "CrossRegDir := '';\n"
+        "      if RegQueryStringValue(HKLM,\n"
+        "           'Software\\Microsoft\\Windows\\CurrentVersion"
+        "\\Uninstall\\Jarvis',", 1)[1].split(
+        "HadCompliance :=", 1)[0]
+    assert "'UninstallString'" in segment
+    assert "Uninstall-Jarvis.exe" in segment
+    assert "RegDeleteKeyIncludingSubkeys(HKLM," in segment

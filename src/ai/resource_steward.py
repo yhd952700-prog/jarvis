@@ -18,13 +18,21 @@
     第二十批分片B 删 loadavg//proc 手写回退）；测不到报未知不编数。
   * 单次调用开销小：采样结果缓存 CACHE_TTL_SEC 秒。
 
+判定唯一权威（双引擎第四十一批 A）：压力等级/机主活跃窗/迟滞
+状态机/权重归一与节流映射在 TS 核 sidecar/src/resource-steward.ts
+（IPC resource.steward），本模块只采样（psutil）、采集活跃信号
+年龄与迟滞状态等 typed facts 并适配回旧 dict/str 形态。Python
+旧公式已删；核心不可用 level=strained、throttle=defer
+fail-closed，绝不编造宽松判定。采样失败仍是 Python 侧真相：
+保守 normal、cpu/mem 为 None 不编数（与核心不可用分开）。
+
 机主活跃判定（近似，不是精确感知，如实标注）：
   仓库内没有现成的网关请求活动时间戳面，所以活跃信号只有两个近似源：
   1. ``note_owner_activity()`` 触点被调用的时刻（内存记录）；
   2. 可选活动文件（环境变量 JARVIS_OWNER_ACTIVITY_FILE 或
      ``set_activity_file()`` 指定）的 mtime——由外部/前端心跳触碰该
      文件来表示「机主刚操作过」。
-  任一信号在 OWNER_ACTIVE_WINDOW_SEC 秒内出现过，即判 owner_active。
+  任一信号在 120 秒窗内出现过（窗判定在 TS 核），即判 owner_active。
   这会漏判（机主在别的软件里忙、没碰 Jarvis）和误判（心跳还在跳但
   人已离开），只能当让路的近似依据，不能当在场证明。
 """
@@ -40,24 +48,11 @@ from typing import Any, Optional, Tuple
 
 logger = logging.getLogger(__name__)
 
-# --- 可调阈值（集中常量） -------------------------------------------------
-CPU_BUSY_PCT = 70.0
-CPU_STRAINED_PCT = 90.0
-MEM_BUSY_PCT = 80.0
-MEM_STRAINED_PCT = 92.0
-#: 机主活跃时，CPU/内存达到该较低门槛即把压力等级上调一级。
-OWNER_CPU_FLOOR_PCT = 40.0
-OWNER_MEM_FLOOR_PCT = 55.0
-#: 机主活跃信号的有效窗口（秒）。
-OWNER_ACTIVE_WINDOW_SEC = 120.0
+# --- 本机采集常量（判定阈值已随判定移入 TS 核） ---------------------------
 #: 采样缓存时长（秒）。
 CACHE_TTL_SEC = 3.0
-#: 迟滞：等级变化需连续 N 次新采样一致才生效，防阈值附近抖动。
-HYSTERESIS_SAMPLES = 2
 #: 活动文件环境变量名。
 ACTIVITY_FILE_ENV = "JARVIS_OWNER_ACTIVITY_FILE"
-
-_LEVELS = ("normal", "busy", "strained")
 
 _lock = threading.Lock()
 _last_owner_activity: Optional[float] = None
@@ -103,22 +98,24 @@ def _activity_file_path() -> Optional[Path]:
     return Path(env) if env else None
 
 
-def _owner_active(now: Optional[float] = None) -> bool:
-    """近似判定机主是否活跃（见模块 docstring 的近似性说明）。"""
+def _owner_signal_ages(now: Optional[float] = None):
+    """采集机主活跃信号年龄（秒）typed facts，判定在 TS 核。
+
+    返回 (触点年龄, 活动文件年龄)，无信号为 None；年龄可为负
+    （时钟回拨），窗判定 [0, 120] 在 TS 核逐字保旧。
+    """
     now = time.time() if now is None else now
     with _lock:
         last = _last_owner_activity
-    if last is not None and 0.0 <= now - last <= OWNER_ACTIVE_WINDOW_SEC:
-        return True
+    last_age = (now - last) if last is not None else None
+    file_age = None
     path = _activity_file_path()
     if path is not None:
         try:
-            mtime = path.stat().st_mtime
-            if 0.0 <= now - mtime <= OWNER_ACTIVE_WINDOW_SEC:
-                return True
+            file_age = now - path.stat().st_mtime
         except OSError:
-            pass
-    return False
+            file_age = None
+    return last_age, file_age
 
 
 def _sample_system() -> Tuple[float, float, str]:
@@ -133,36 +130,10 @@ def _sample_system() -> Tuple[float, float, str]:
     return cpu, mem, "psutil"
 
 
-def _raw_level(cpu_pct: float, mem_pct: float, owner_active: bool) -> str:
-    if cpu_pct >= CPU_STRAINED_PCT or mem_pct >= MEM_STRAINED_PCT:
-        level = "strained"
-    elif cpu_pct >= CPU_BUSY_PCT or mem_pct >= MEM_BUSY_PCT:
-        level = "busy"
-    else:
-        level = "normal"
-    if owner_active and level != "strained":
-        if cpu_pct >= OWNER_CPU_FLOOR_PCT or mem_pct >= OWNER_MEM_FLOOR_PCT:
-            level = _LEVELS[_LEVELS.index(level) + 1]
-    return level
+def _core_call(method: str, params: dict):
+    from src.dual_engine.resource_steward import GLOBAL_SPACE, default_client
 
-
-def _apply_hysteresis(raw_level: str) -> str:
-    """迟滞状态机：连续 HYSTERESIS_SAMPLES 次新采样同向才切换等级。"""
-    global _level, _pending_level, _pending_count
-    if raw_level == _level:
-        _pending_level = None
-        _pending_count = 0
-        return _level
-    if raw_level == _pending_level:
-        _pending_count += 1
-    else:
-        _pending_level = raw_level
-        _pending_count = 1
-    if _pending_count >= HYSTERESIS_SAMPLES:
-        _level = raw_level
-        _pending_level = None
-        _pending_count = 0
-    return _level
+    return default_client().call(method, GLOBAL_SPACE, params)
 
 
 def pressure() -> dict:
@@ -170,16 +141,50 @@ def pressure() -> dict:
 
     返回 dict：level / cpu_pct / mem_pct / owner_active / reason。
     cpu_pct、mem_pct 在采样失败时为 None（未知，不编造数字）。
+    判定在 TS 核；核心不可用 fail-closed 返回 strained 并在
+    reason 注明 core_unavailable，绝不编造宽松判定。
     """
-    global _cache, _cache_at
+    global _cache, _cache_at, _level, _pending_level, _pending_count
     now_mono = time.monotonic()
     with _lock:
         if _cache is not None and now_mono - _cache_at < CACHE_TTL_SEC:
             return dict(_cache)
-    owner = _owner_active()
+        level, pending_level, pending_count = (
+            _level, _pending_level, _pending_count)
+    last_age, file_age = _owner_signal_ages()
     try:
         cpu_pct, mem_pct, source = _sample_system()
     except Exception:
+        cpu_pct = mem_pct = source = None
+    try:
+        verdict = _core_call("evaluate_pressure", {
+            "cpu_pct": cpu_pct,
+            "mem_pct": mem_pct,
+            "last_activity_age_sec": last_age,
+            "activity_file_age_sec": file_age,
+            "level": level,
+            "pending_level": pending_level,
+            "pending_count": pending_count,
+        })
+    except Exception:
+        logger.warning(
+            "resource_steward: TS core unavailable; failing closed",
+            exc_info=True)
+        result = {
+            "level": "strained",
+            "cpu_pct": (round(float(cpu_pct), 1)
+                        if cpu_pct is not None else None),
+            "mem_pct": (round(float(mem_pct), 1)
+                        if mem_pct is not None else None),
+            "owner_active": False,
+            "reason": "core_unavailable; failing closed as strained",
+        }
+        with _lock:
+            _cache = result
+            _cache_at = now_mono
+        return dict(result)
+    owner = bool(verdict["owner_active"])
+    if verdict["sampling_unavailable"]:
         result = {
             "level": "normal",
             "cpu_pct": None,
@@ -191,14 +196,18 @@ def pressure() -> dict:
             _cache = result
             _cache_at = now_mono
         return dict(result)
-    raw = _raw_level(cpu_pct, mem_pct, owner)
+    raw = verdict["raw_level"]
+    level = verdict["level"]
     with _lock:
-        level = _apply_hysteresis(raw)
+        _level = level
+        _pending_level = verdict["pending_level"]
+        _pending_count = verdict["pending_count"]
     bits = [f"CPU {cpu_pct:.0f}%, memory {mem_pct:.0f}% ({source} sampling)"]
     if owner:
         bits.append("owner recently active (approximate)")
     if level != raw:
-        bits.append(f"hysteresis: raw level {raw}, awaiting {HYSTERESIS_SAMPLES} consecutive samples")
+        bits.append(
+            f"hysteresis: raw level {raw}, awaiting 2 consecutive samples")
     result = {
         "level": level,
         "cpu_pct": round(float(cpu_pct), 1),
@@ -212,50 +221,48 @@ def pressure() -> dict:
     return dict(result)
 
 
-_WEIGHT_ALIASES = {
-    "light": "light",
-    "low": "light",
-    "normal": "normal",
-    "medium": "normal",
-    "heavy": "heavy",
-    "high": "heavy",
-}
-
-
-def _normalize_weight(task_weight: Any) -> str:
-    if isinstance(task_weight, (int, float)) and not isinstance(task_weight, bool):
-        if task_weight <= 1:
-            return "light"
-        if task_weight >= 3:
-            return "heavy"
-        return "normal"
-    return _WEIGHT_ALIASES.get(str(task_weight).strip().lower(), "normal")
+def _weight_facts(task_weight: Any) -> dict:
+    """权重 typed facts：数字/字符串原样进 IPC，其它类型只报 kind
+    （旧公式对非数字非字符串走别名表未命中 -> normal，TS 核同口径；
+    任意对象的 repr 绝不进 IPC）。"""
+    if isinstance(task_weight, (int, float)) and not isinstance(
+            task_weight, bool):
+        return {"weight_kind": "number",
+                "weight_number": float(task_weight)}
+    if isinstance(task_weight, str):
+        return {"weight_kind": "string", "weight_text": task_weight}
+    return {"weight_kind": "other"}
 
 
 def throttle_decision(task_weight: Any = "normal") -> str:
     """按当前压力给任务放行口径: "run" | "slow" | "defer"。
 
-    映射（level x weight）：
-      * light: always run.
-      * normal: normal->run, busy->slow, strained->defer.
+    映射（level x weight，判定在 TS 核）：
+      * light: always run（不采样，保旧短路）。
+      * normal: normal->run, busy->slow, strained->defer。
       * heavy: normal->run (owner active -> slow), busy->slow
-        (owner active -> defer), strained->defer.
+        (owner active -> defer), strained->defer。
+    核心不可用 fail-closed 返回 defer，绝不编造放行。
     """
-    weight = _normalize_weight(task_weight)
-    if weight == "light":
-        return "run"
-    info = pressure()
-    level = info.get("level", "normal")
-    owner = bool(info.get("owner_active"))
-    if level == "strained":
+    facts = _weight_facts(task_weight)
+    try:
+        first = _core_call(
+            "throttle_decision", {**facts, "level": None})
+        if first["decision"] is not None:
+            return first["decision"]
+        info = pressure()
+        verdict = _core_call("throttle_decision", {
+            **facts,
+            "level": info.get("level", "normal"),
+            "owner_active": bool(info.get("owner_active")),
+        })
+        return verdict["decision"]
+    except Exception:
+        logger.warning(
+            "resource_steward: TS core unavailable; deferring",
+            exc_info=True)
         return "defer"
-    if level == "busy":
-        if weight == "heavy" and owner:
-            return "defer"
-        return "slow"
-    if weight == "heavy" and owner:
-        return "slow"
-    return "run"
+
 
 
 def _reset_for_tests() -> None:

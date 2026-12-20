@@ -443,6 +443,21 @@
       "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
     },
     {
+      "delete_old": "src/ai/resource_steward.py Python judgement deleted (pressure level thresholds, owner-activity window, hysteresis state machine, task-weight normalisation, run/slow/defer throttle mapping); module is now the adapter over src/dual_engine/resource_steward.py (psutil sampling, activity timestamps, sample cache and hysteresis state storage stay Python single truth; only cpu/mem percentages, owner-signal ages, hysteresis state and task-weight kind+value cross IPC, never a path, never a timestamp), sampling failure stays conservatively normal without fabricated numbers, sidecar unavailable fails closed (level=strained, throttle=defer, reason=core_unavailable), never a fabricated calm verdict",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-resource-steward",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares MIT, covered by repository root LICENSE (MIT); no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form after packages/shared/src/validators/*; JARVIS resource-steward rules moved verbatim (2000-case differential parity vs deleted Python, 0 mismatches).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/resource-steward.ts (IPC resource.steward; Python adapter src/dual_engine/resource_steward.py + src/ai/resource_steward.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-resource-steward",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
       "license": "Proprietary",
       "name": "jarvis-go-engine",
       "note": "JARVIS 自有 Go 引擎（go-engine/，仅 Go 标准库 BSD-3 静态链入），file.sha256 唯一权威、无状态判定侧车；随包路径 go-engine/bin/jarvis-go-engine.exe，CI 按 go-engine/go.mod 编译 win-amd64，stage PE 形态门 + 组装精确集 + Windows engine.hello 冒烟。",

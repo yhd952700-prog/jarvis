@@ -4492,3 +4492,74 @@ def test_facade_ensure_delivery_cancel_event(monkeypatch):
     monkeypatch.setattr(computer, "_global_estop_active", lambda: False)
     with pytest.raises(SidecarCancelled):
         ensure_default_supervisor(cancel_event=cancel)
+
+
+def test_facade_health_delivery_cancel_event(monkeypatch):
+    """Regression (41B): facade health() fences cancel after the
+    handshake (34B), but a cancel landing during the policy call
+    / clean check segment was never re-checked before delivery
+    -- the cancelled caller was still reported ok:true. The
+    delivery fence must raise SidecarCancelled."""
+    import threading
+
+    import src.dual_engine.computer as computer
+    from src.dual_engine.client import SidecarCancelled
+
+    cancel = threading.Event()
+
+    class _FakeSupervisor:
+        def handshake(self, *, cancel_event=None):
+            return {"node_version": "24.24.0"}
+
+        def status(self):
+            cancel.set()  # cancel lands during the clean check
+            return {"state": "running", "pid": 123,
+                    "emergency_stopped": False, "orphaned_pids": [],
+                    "health_probe_failures": 0}
+
+    client = computer.ComputerSidecarClient(_FakeSupervisor())
+    monkeypatch.setattr(client, "_ensure_started",
+                        lambda *, cancel_event=None: None)
+    outcomes = {
+        "approval.face": {"outcome": {"safetyFloorOn": True}},
+        "computer.lifecycle": {"outcome": {"executionLeaseMs": 1000}},
+    }
+    monkeypatch.setattr(
+        client, "call",
+        lambda method, params, *, cancel_event=None: outcomes[method])
+    with pytest.raises(SidecarCancelled):
+        client.health(cancel_event=cancel)
+
+
+def test_facade_client_restart_delivery_cancel_event(monkeypatch):
+    """Regression (41B): facade restart() returns health()'s
+    result directly, so a cancel landing after health returned
+    and before restart delivered was still reported a
+    successful restart to a direct client caller (40B fenced
+    only restart_default_sidecar above it). The delivery fence
+    must raise SidecarCancelled."""
+    import threading
+
+    import src.dual_engine.computer as computer
+    from src.dual_engine.client import SidecarCancelled
+
+    cancel = threading.Event()
+
+    class _FakeSupervisor:
+        def restart(self, *, cancel_event=None):
+            return {"state": "running"}
+
+        def status(self):
+            return {"state": "running", "pid": 123,
+                    "emergency_stopped": False, "orphaned_pids": [],
+                    "health_probe_failures": 0}
+
+    client = computer.ComputerSidecarClient(_FakeSupervisor())
+
+    def health_then_cancel(*, cancel_event=None):
+        cancel.set()  # cancel lands as health returns
+        return {"ok": True}
+
+    monkeypatch.setattr(client, "health", health_then_cancel)
+    with pytest.raises(SidecarCancelled):
+        client.restart(cancel_event=cancel)

@@ -601,3 +601,24 @@ SOFTWARE.
   (allowed=false, reason=core_unavailable, no fabricated open
   gate).
 - LICENSE.txt unchanged verbatim copy.
+
+## Dual-engine forty-first batch A: resource steward core (2026-12-20)
+- sidecar/src/resource-steward.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE). IPC resource.steward with
+  Space envelope guard (global_legacy bucket, payload
+  space_id/resource_steward_space_id cross-space claim refused);
+  JARVIS resource-steward rules preserved verbatim (2000-case
+  differential parity vs deleted Python, 0 mismatches).
+- src/ai/resource_steward.py: Python judgement deleted, now the
+  adapter over src/dual_engine/resource_steward.py; psutil
+  sampling, activity timestamps, sample cache and hysteresis
+  state storage stay Python; only cpu/mem percentages,
+  owner-signal ages, hysteresis state and task-weight kind+value
+  cross IPC, never a path, never a timestamp; sampling failure
+  stays conservatively normal without fabricated numbers; core
+  unavailable fails closed (level=strained, throttle=defer,
+  reason=core_unavailable, no fabricated calm verdict).
+- LICENSE.txt unchanged verbatim copy.

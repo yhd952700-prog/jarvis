@@ -2211,6 +2211,19 @@ begin
            'InstallLocation', CrossRegDir) and
          SameDir(CrossRegDir, ExpandConstant('{app}')) then
         RegDeleteKeyIncludingSubkeys(HKLM,
+          'Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis')
+      else if (CrossRegDir = '') and
+         RegQueryStringValue(HKLM,
+           'Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis',
+           'UninstallString', CrossRegDir) and
+         ((CrossRegDir = '"' + ExpandConstant('{app}') +
+             '\Uninstall-Jarvis.exe"') or
+          (CrossRegDir = ExpandConstant('{app}') +
+             '\Uninstall-Jarvis.exe')) then
+        { 空 InstallLocation 不是本副本证据（同 NSI 40C 口径）：
+          旧登记无 InstallLocation 时以 UninstallString 指向本
+          目录卸载器为据才删，指向别处绝不动，不留孤儿入口。 }
+        RegDeleteKeyIncludingSubkeys(HKLM,
           'Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis');
     end;
     HadCompliance :=
