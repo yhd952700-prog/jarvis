@@ -1,5 +1,6 @@
 {
   "dependencies": {
+    "@xyflow/react": "^12.12.1",
     "react": "^18.3.1",
     "react-dom": "^18.3.1"
   },
@@ -25,7 +26,8 @@
   "scripts": {
     "build:islands": "vite build --config vite.islands.config.ts && node scripts/inject-islands.mjs",
     "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.sw.json",
-    "build:sw": "vite build --config vite.sw.config.ts"
+    "build:sw": "vite build --config vite.sw.config.ts",
+    "build:org-flow": "vite build --config vite.org-flow.config.ts"
   },
   "type": "module",
   "version": "2.0.2"

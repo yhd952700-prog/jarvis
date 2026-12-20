@@ -133,3 +133,12 @@ workbox-routing / workbox-strategies 7.4.1 (npm, devDependencies) to
 build the workbench service worker `ui2-workbench/sw.js`. Workbox is
 the sole caching/routing authority for the PWA shell; /v1 API traffic
 is NetworkOnly and never cached.
+
+React Flow (MIT): `ui2-clean/assets/org-flow.js` (synced to
+`ui2-workbench/assets/org-flow.js`) bundles @xyflow/react 12.12.1 and
+its @xyflow/system 0.0.84, zustand 4.5.7 and classcat 5.0.5
+dependencies, dynamic-imported only when the organization surface
+opens. MIT License, Copyright (c) 2019-2025 webkid GmbH
+(@xyflow/react/@xyflow/system); zustand and classcat under their own
+MIT licenses. Full texts ship in the npm packages and are registered
+in oss-registry.yaml.

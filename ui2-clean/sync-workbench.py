@@ -21,6 +21,8 @@ HERE = pathlib.Path(__file__).resolve().parent
 DEFAULT_SRC = HERE / "index.html"
 DEFAULT_DST = HERE.parent / "ui2-workbench" / "index.html"
 DEFAULT_FOUNDATION = HERE / "foundation.inline.js"
+DEFAULT_ASSETS_SRC = HERE / "assets"
+DEFAULT_ASSETS_DST = HERE.parent / "ui2-workbench" / "assets"
 DEFAULT_HERMES = HERE / "hermes.inline.js"
 
 
@@ -63,7 +65,16 @@ def main(argv: list[str] | None = None) -> int:
     )
     src_md5 = _md5(src_bytes)
 
+    asset_files = sorted(
+        f for f in DEFAULT_ASSETS_SRC.glob("*") if f.is_file()
+    ) if DEFAULT_ASSETS_SRC.is_dir() else []
     if args.check:
+        for asset in asset_files:
+            copied = DEFAULT_ASSETS_DST / asset.name
+            if not copied.is_file() or _md5(copied.read_bytes()) != _md5(asset.read_bytes()):
+                print(f"DRIFT: lazy chunk {copied} 与源 {asset} 不一致；"
+                      "禁手改副本，改源后跑 sync-workbench.py", file=sys.stderr)
+                return 1
         if not args.dst.is_file():
             print(f"DRIFT: 运行时副本缺失 {args.dst}", file=sys.stderr)
             return 1
@@ -78,6 +89,19 @@ def main(argv: list[str] | None = None) -> int:
         print(f"OK: 双入口 md5 相等 {src_md5}")
         return 0
 
+    # Lazy chunks (React Flow/Monaco/xterm slices): ui2-clean/assets/
+    # is the sole source, ui2-workbench/assets/ the runtime copy
+    # served same-origin under /ui2/assets/. Only files present in
+    # the source are copied; sibling slices' chunks are untouched.
+    if asset_files:
+        DEFAULT_ASSETS_DST.mkdir(parents=True, exist_ok=True)
+        for asset in asset_files:
+            data = asset.read_bytes()
+            copied = DEFAULT_ASSETS_DST / asset.name
+            copied.write_bytes(data)
+            assert _md5(copied.read_bytes()) == _md5(data), \
+                f"lazy chunk 同步后 md5 仍不一致：{copied}"
+            print(f"synced {asset} -> {copied} ({len(data)} bytes, md5 {_md5(data)})")
     args.dst.parent.mkdir(parents=True, exist_ok=True)
     args.dst.write_bytes(src_bytes)
     dst_md5 = _md5(args.dst.read_bytes())
