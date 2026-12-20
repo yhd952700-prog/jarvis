@@ -1472,3 +1472,48 @@ def test_desktop_and_launch_optout_all_faces() -> None:
     assert len(finish) == 1, finish
     assert "$JarvisDesktopArg" in finish[0], finish
     assert "$JarvisLaunchArg" in finish[0], finish
+
+
+def test_start_menu_optout_all_faces() -> None:
+    """Start-menu opt-out must exist on every face.
+
+    ISS ships AllowNoIcons=yes, so /NOICONS (or the no-icons choice)
+    installs without the Start Menu group.  zip PS1 had no switch:
+    the Programs top-level Jarvis.lnk and the whole Jarvis group
+    were rebuilt unconditionally, recreating entries a user had
+    opted out of on every cross-face upgrade.  NSI had no switch
+    either -- its finish PS1 forced both, and the finish page even
+    asserted the Start Menu shortcut exists.  Opt-out must also
+    remove the stale owned top-level/group links (same known-link
+    set every uninstaller deletes) and drop the group folder only
+    when empty, while the desktop link stays governed solely by
+    the desktop opt-out (55C).
+    """
+    # ISS reference face: no-icons install is allowed.
+    assert "AllowNoIcons=yes" in ISS
+    # zip PS1: explicit switch; top-level link conditional with
+    # stale owned link removed on opt-out; group rebuild gated,
+    # stale known group links still cleared, empty group removed.
+    assert "[switch]$NoStartMenuShortcut" in PS1
+    shortcuts = PS1[PS1.index("# 6. 快捷方式"):]
+    assert "$NoStartMenuShortcut" in shortcuts
+    assert "$NoDesktopShortcut" in shortcuts
+    group = shortcuts[shortcuts.index("# 开始菜单 Jarvis 组"):]
+    assert "$NoStartMenuShortcut" in group
+    assert "Remove-Item" in group
+    # Cert-tool copy must not point at a Start Menu entry the
+    # opt-out just removed.
+    assert "signing" in shortcuts[shortcuts.index("证书："):]
+    # NSI: /NOSTARTMENU parsed in .onInit (exact flag, like
+    # /NODESKTOP) and forwarded to the finish PS1 call; finish
+    # page copy no longer asserts the Start Menu link exists.
+    oninit = NSI[NSI.index("Function .onInit"):]
+    oninit = oninit[:oninit.index("FunctionEnd")]
+    assert '${GetOptions} $CMDLINE "/NOSTARTMENU"' in oninit
+    assert '" -NoStartMenuShortcut"' in oninit
+    calls = [line for line in NSI.splitlines()
+             if "nsExec::ExecToLog" in line and "Install-Jarvis.ps1" in line]
+    finish = [line for line in calls if "-PreflightOnly" not in line]
+    assert len(finish) == 1, finish
+    assert "$JarvisStartMenuArg" in finish[0], finish
+    assert "开始菜单里有 Jarvis 快捷方式" not in NSI
