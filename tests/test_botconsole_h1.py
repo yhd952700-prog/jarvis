@@ -210,13 +210,17 @@ def test_adapter_h1_endpoints_exported():
     ):
         assert path in ADAPTER, path
     for name in (
-        "computerSummary", "startDesktopSession", "desktopScreenUrl",
-        "browserNavigate", "browserClose", "browserScreenUrl",
+        "computerSummary", "desktopOpen", "desktopScreen",
+        "browserNavigate", "browserClose", "browserScreen",
         "artifactText", "downloadFile",
     ):
         assert f"{name}: {name}" in ADAPTER, name
     # Duplicate download channel deleted (fe3): downloadFile is single.
     assert "artifactDownloadUrl" not in ADAPTER
+    # fe25 单权威：无 Space 门的旧桌面通道整删，不得回潮
+    for gone in ("startDesktopSession", "desktopScreenUrl",
+                 "browserScreenUrl"):
+        assert gone not in ADAPTER, gone
 
 
 def test_frontend_computer_and_results_wiring():

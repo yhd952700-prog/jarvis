@@ -1,0 +1,159 @@
+"""fe25/buttons: adapter zero-call 18 re-audit, single-authority cleanup.
+
+Baseline 2fb53738: adapter 391 keys unique, host zero-call 18
+(item-for-item identical to fe24 registry, no merge loss).
+Classification of the 18, no new top-level entry, zero new CSS,
+no fake wiring (every capability already has a wired canonical
+channel, so nothing new to wire honestly):
+- Duplicate channels deleted whole (function + key, canonical
+  host-wired channel kept): observeBot/takeoverBot/releaseBot
+  (= opsObserve/opsTakeover/opsRelease), desktopSessionControl
+  (= desktopAct), startDesktopSession (inferior duplicate of
+  desktopOpen: no space_id, would bypass the Space desktop
+  gate), desktopScreenUrl/browserScreenUrl (= desktopScreen/
+  browserScreen blob channel), connectAvatarSSE (conversion
+  wrapper over avatarStream, host consumes avatarStream
+  directly), replaceHostAllowlist (dangerous whole-table PUT;
+  add/delete/rollback with confirm is the single channel).
+  mapDesktopSession only served the deleted desktop pair.
+- Internal-only helpers: export key deleted, function kept
+  (bare internal callers): searchBots/searchSessions
+  (globalSearch aggregation), defaultAvatarId (mapBot
+  fallback), listSubscriptionPresets (loadModelHub),
+  enc/needId (adapter-wide), standalone/jarvisBotId
+  (mode/listEmployees/sessionIdFor internal state).
+- Kept and registered: apiBase, a read-only diagnostic
+  property consumed by the loopback-safety test
+  (test_fullaccept_stability); no UI invented for it.
+Keys 391 -> 374, zero-call 18 -> 1 (apiBase only).
+"""
+from __future__ import annotations
+
+import re
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+HTML = (ROOT / "ui2-workbench" / "index.html").read_text(encoding="utf-8")
+
+DELETED = (
+    "observeBot", "takeoverBot", "releaseBot", "desktopSessionControl",
+    "startDesktopSession", "desktopScreenUrl", "browserScreenUrl",
+    "connectAvatarSSE", "replaceHostAllowlist", "mapDesktopSession",
+)
+INTERNAL = (
+    "searchBots", "searchSessions", "defaultAvatarId",
+    "listSubscriptionPresets", "enc", "needId",
+)
+CANONICAL_HOST_CALLS = (
+    "A.opsObserve(", "A.opsTakeover(", "A.opsRelease(",
+    "A.desktopOpen(", "A.desktopAct(", "A.desktopScreen(",
+    "A.browserScreen(", "JarvisAdapter.avatarStream(",
+    "A.addHostAllowlist(", "A.deleteHostAllowlist(",
+    "A.rollbackHostAllowlist(", "A.globalSearch(",
+)
+# 历批探针：fe24/fe23/fe22 真接面宿主调用须在位（防合并丢失）
+PRIOR_PROBES = (
+    "A.skillBindings(", "A.avatarSnapshot(",
+    "A.usageByTask(", ".testConnection(id,",
+    "A.evaluatePermission(", "A.checkMemberEmail(",
+)
+
+
+def _author() -> str:
+    start = HTML.index("/*__JARVIS_ISLANDS_START__*/")
+    end = HTML.index("/*__JARVIS_ISLANDS_END__*/")
+    return HTML[:start] + HTML[end:]
+
+
+def _adapter_keys(author: str) -> tuple[list[str], str]:
+    i = author.index("window.JarvisAdapter = {")
+    b = author.index("{", i)
+    depth, j, instr, esc = 0, b, None, False
+    while j < len(author):
+        c = author[j]
+        if instr:
+            if esc:
+                esc = False
+            elif c == "\\":
+                esc = True
+            elif c == instr:
+                instr = None
+        else:
+            if c in "\"'`":
+                instr = c
+            elif c == "{":
+                depth += 1
+            elif c == "}":
+                depth -= 1
+                if depth == 0:
+                    break
+        j += 1
+    obj = author[b:j + 1]
+    keys, depth, instr, esc, k = [], 0, None, False, 0
+    while k < len(obj):
+        c = obj[k]
+        if instr:
+            if esc:
+                esc = False
+            elif c == "\\":
+                esc = True
+            elif c == instr:
+                instr = None
+            k += 1
+            continue
+        if c in "\"'`":
+            instr = c
+        elif c in "{[(":
+            depth += 1
+        elif c in "}])":
+            depth -= 1
+        elif depth == 1 and (c.isalpha() or c in "_$"):
+            m = re.match(r"[A-Za-z_$][\w$]*", obj[k:])
+            name = m.group(0)
+            if re.match(r"\s*:", obj[k + len(name):k + len(name) + 30]):
+                keys.append(name)
+            k += len(name)
+            continue
+        k += 1
+    return keys, author[:i] + author[j + 1:]
+
+
+def test_adapter_keys_unique_and_zero_call_only_apibase():
+    author = _author()
+    keys, host = _adapter_keys(author)
+    assert len(keys) == 383, len(keys)  # fe25 374 + integration sync 9
+    assert len(set(keys)) == 383
+    zero = [k for k in keys
+            if not re.search(r"\." + re.escape(k) + r"\b", host)]
+    assert zero == ["apiBase"], zero
+    for pat in ("innerHTML", "data-act", "!important"):
+        assert author.count(pat) == 0, pat
+    # fe25 tree listener==1; integration sync (fesuggestd) raised author listeners to 5
+    assert author.count("addEventListener") == 5
+
+
+def test_deleted_duplicates_gone_canonical_wired():
+    author = _author()
+    for name in DELETED:
+        assert name not in author, name
+    for call in CANONICAL_HOST_CALLS:
+        assert call in author, call
+    # desktopOpen 带 space_id（Space 桌面门），旧无门通道不得回潮
+    assert "space_id:String(spaceId" in author.replace(" ", "")
+
+
+def test_internal_helpers_kept_not_exported():
+    author = _author()
+    keys, _ = _adapter_keys(author)
+    for name in INTERNAL:
+        assert f"function {name}(" in author, name
+        assert name not in keys, name
+    for name in ("standalone", "jarvisBotId"):
+        assert name not in keys, name
+    assert "apiBase" in keys
+
+
+def test_prior_batch_probes_present():
+    author = _author()
+    for call in PRIOR_PROBES:
+        assert call in author, call
