@@ -4640,7 +4640,7 @@ Error generating stack: `+l.message+`
     return request("/v1/memory/entries" + qsOf([["scope", opts.scope], ["q", opts.q],
       ["limit", opts.limit], ["offset", opts.offset], ["space_id", opts.spaceId]]));
   }
-  function memoryLayers() { return request("/v1/memory/layers"); }
+  function memoryLayers(spaceId) { return request("/v1/memory/layers" + qsOf([["space_id", spaceId]])); }
   function exportMemory(format, scope) {
     return request("/v1/memory/export",
       { method: "POST", body: { format: format || "json", scope: scope || "self" } });
@@ -8967,6 +8967,8 @@ function snapshot(){
   employeeCount:emps().length,
   softUSD:(window.JarvisBudget?JarvisBudget.globalUSD():20),
   confirmRemove:st.confirmRemove,
+  llmEval:d&&d.llm_eval?{total:d.llm_eval.total||0,unavailable:!!d.llm_eval.unavailable,
+   byMetric:(d.llm_eval.by_metric||[]).map(function(m){return{metric:m.metric,count:m.count,avg:m.avg}})}:null,
   sum:d?{calls:d.calls||0,totalTokens:d.total_tokens||0,tokensIn:d.tokens_in||0,
    tokensOut:d.tokens_out||0,cost:d.cost==null?null:d.cost,
    costComplete:!!d.cost_complete,costKnown:d.cost_known_part==null?null:d.cost_known_part,
@@ -9888,7 +9890,7 @@ var settingsBridge={
  onPair:function(act,a,b){if(window.pairAction)pairAction(act,a,b)}};
 window.setGroup=function(g){cur=g;if(window.jcClosePops)jcClosePops();
  window.renderSettings()};
-var opsSt={loaded:false,health:null,healthErr:"",subsystems:null,subsystemsErr:"",scheduler:null,schedulerErr:"",tracing:null,tracingErr:"",logs:null,logsErr:"",egress:null,egressErr:"",identity:null,identityErr:"",plugins:null,pluginsErr:"",fleet:null,fleetErr:"",routing:null,routingErr:"",daily:null,dailyErr:"",ranking:null,rankingErr:"",inbox:null,inboxErr:"",kb:null,kbErr:"",kbScoped:false,kbDetail:"",kbDocs:"",identityDetail:"",identityPerms:"",readyDetail:"",desktopDetail:"",ledger:null,ledgerErr:"",skillRun:null,skillRunErr:"",routineRun:null,routineRunErr:"",auditTrend:null,auditTrendErr:"",about:null,up:null,upErr:"",backup:null,list:null,audit:null,auditErr:"",devices:null,err:"",confirm:"",pair:"",busy:""};
+var opsSt={loaded:false,health:null,healthErr:"",subsystems:null,subsystemsErr:"",scheduler:null,schedulerErr:"",tracing:null,tracingErr:"",logs:null,logsErr:"",egress:null,egressErr:"",identity:null,identityErr:"",plugins:null,pluginsErr:"",fleet:null,fleetErr:"",routing:null,routingErr:"",daily:null,dailyErr:"",ranking:null,rankingErr:"",inbox:null,inboxErr:"",kb:null,kbErr:"",kbScoped:false,kbDetail:"",kbDocs:"",memGraph:null,memGraphErr:"",memGraphScoped:false,identityDetail:"",identityPerms:"",readyDetail:"",desktopDetail:"",ledger:null,ledgerErr:"",skillRun:null,skillRunErr:"",routineRun:null,routineRunErr:"",auditTrend:null,auditTrendErr:"",about:null,up:null,upErr:"",backup:null,list:null,audit:null,auditErr:"",devices:null,err:"",confirm:"",pair:"",busy:""};
 function _zhErr(e){var _code=e&&e.code;if(_code==="ops_locked")return "操作台已锁定，先到设置里解锁操作台再接管或操作";if(_code==="not_owner")return "只有 Hughes（Owner）能用操作台和接管功能";return window.JarvisAdapter?JarvisAdapter.errorText(e):((e&&e.message)||"操作失败")}
 function opsEsc(x){return String(x==null?"":x).replace(/[<>&"]/g,function(c){return{"<":"&lt;",">":"&gt;",'&':"&amp;",'"':"&quot;"}[c]})}
 /* 结构化快照供 settings-island（旧 opsRender HTML 字符串已删）。 */
@@ -10458,6 +10460,30 @@ function opsKbView(){
   text:text};
  return{state:"ok",tag:"无过期临期",text:text};
 }
+function opsMemoryGraphView(){
+ var d=opsSt.memGraph;
+ if(opsSt.memGraphErr)return{state:"error",tag:"读取失败",
+  text:"读不到时序图谱状态："+opsSt.memGraphErr};
+ if(!d)return{state:"loading",tag:"读取中",
+  text:opsSt.loaded?"后端未返回时序图谱状态":"正在读取…"};
+ var g=d.layers&&d.layers.graph;
+ if(!g)return{state:"warning",tag:"无图谱层",
+  text:"记忆分层未返回时序图谱层（graphiti-relate 后端未接线）"};
+ if(g.status==="unavailable"||g.available===false)
+  return{state:"warning",tag:"图谱不可用",
+   text:"时序知识图谱后端（graphiti-relate 嵌入式）不可用，记忆条目层不受影响"};
+ if(g.status==="not_opened")
+  return{state:"ok",tag:"未打开",
+   text:"时序知识图谱后端可用、尚未打开（首次写入事实时懒打开），"
+    +"实体/关系按 Space 隔离，计数走记忆分层单通道"};
+ var text="时序知识图谱（graphiti-relate 嵌入式，Space 隔离）";
+ if(Number(g.count)>=0)text+=" · 实体 "+Number(g.entities||0)
+  +" 个 · 事实 "+Number(g.count||0)+" 条 · 生效中 "
+  +Number(g.active_facts||0)+" 条 · "
+  +(opsSt.memGraphScoped?"当前空间口径，后端验成员":"全部可见口径");
+ else text+=" · 已打开，计数须带当前空间读取（跨空间总数不显示）";
+ return{state:"ok",tag:"图谱正常",text:text};
+}
 function opsLedgerView(){
  var d=opsSt.ledger,err=opsSt.ledgerErr;
  if(err){
@@ -10646,6 +10672,7 @@ function opsSnapshot(){
  var dly=opsDailyView();
  var inb=opsInboxView();
  var kb=opsKbView();
+ var mg=opsMemoryGraphView();
  var led=opsLedgerView();
  var skr=opsSkillRunView();
  var rtr=opsRoutineRunView();
@@ -10675,7 +10702,7 @@ function opsSnapshot(){
   fleet:flt.text,fleetState:flt.state,fleetTag:flt.tag,
   daily:dly.text,dailyState:dly.state,dailyTag:dly.tag,
   inbox:inb.text,inboxState:inb.state,inboxTag:inb.tag,
-  kb:kb.text,kbState:kb.state,kbTag:kb.tag,kbDetail:opsSt.kbDetail||"",kbDocs:opsSt.kbDocs||"",identityDetail:opsSt.identityDetail||"",identityPerms:opsSt.identityPerms||"",readyDetail:opsSt.readyDetail||"",desktop:"电脑操控会话与锁状态（Owner 门，后端裁定）",desktopDetail:opsSt.desktopDetail||"",
+  kb:kb.text,kbState:kb.state,kbTag:kb.tag,kbDetail:opsSt.kbDetail||"",kbDocs:opsSt.kbDocs||"",memoryGraph:mg.text,memoryGraphState:mg.state,memoryGraphTag:mg.tag,identityDetail:opsSt.identityDetail||"",identityPerms:opsSt.identityPerms||"",readyDetail:opsSt.readyDetail||"",desktop:"电脑操控会话与锁状态（Owner 门，后端裁定）",desktopDetail:opsSt.desktopDetail||"",
    ledger:led.text,ledgerState:led.state,ledgerTag:led.tag,
   skillRun:skr.text,skillRunState:skr.state,skillRunTag:skr.tag,
    routineRun:rtr.text,routineRunState:rtr.state,routineRunTag:rtr.tag,proactive:pro.text,proactiveState:pro.state,proactiveTag:pro.tag,auditTrend:atr.text,auditTrendState:atr.state,auditTrendTag:atr.tag,
@@ -10740,6 +10767,10 @@ function opsLoad(){
    .then(function(d){opsSt.kb=d;opsSt.kbErr="";
     opsSt.kbScoped=!!curSpaceId()})
    .catch(function(e){opsSt.kb=null;opsSt.kbErr=_zhErr(e)}),
+  A.memoryLayers(curSpaceId())
+   .then(function(d){opsSt.memGraph=d;opsSt.memGraphErr="";
+    opsSt.memGraphScoped=!!curSpaceId()})
+   .catch(function(e){opsSt.memGraph=null;opsSt.memGraphErr=_zhErr(e)}),
   A.opsLedgerDrilldown().then(function(d){opsSt.ledger=d;opsSt.ledgerErr=""})
    .catch(function(e){opsSt.ledger=null;opsSt.ledgerErr=_zhErr(e)}),
   A.skillLibraryUsage().then(function(d){opsSt.skillRun=d;opsSt.skillRunErr=""})
