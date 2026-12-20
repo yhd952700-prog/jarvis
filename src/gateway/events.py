@@ -71,6 +71,17 @@ def _belongs_to(event: Event, subject: str) -> bool:
     return str(getattr(event, "source", "") or "") == subject
 
 
+def _space_member_ok(event: Event, subject: str, sovereign: bool) -> bool:
+    """省略 space_id 的实体成员门（十六批）：space-bound 事件非
+    sovereign 调用者须本人是该 Space 成员——payload principal 是
+    本人（被移出成员）不绕门；无 Space 事件沿既有归属口径。"""
+    if sovereign or not getattr(event, "space_id", None):
+        return True
+    from .space_guard import entity_space_member_ok, principal_is_root
+    return entity_space_member_ok(
+        subject, event.space_id, is_root=principal_is_root(subject))
+
+
 def _json_safe(value: Any) -> Any:
     """把任意事件载荷变成 JSON 安全的表示；无法序列化时回落到 str/repr。"""
     if value is None or isinstance(value, (str, int, float, bool, datetime)):
@@ -154,7 +165,8 @@ def list_events(
     bus = get_event_bus()
     events = bus.get_event_history(limit=limit)
     if not sovereign:
-        events = [e for e in events if _belongs_to(e, subject)]
+        events = [e for e in events if _belongs_to(e, subject)
+                  and _space_member_ok(e, subject, sovereign)]
     if space_id:
         events = [e for e in events if e.space_id == space_id]
     summaries = [_summarize(e) for e in events]
@@ -267,7 +279,8 @@ def _visible(event: Event, subject: str, sovereign: bool,
         return False
     if space_id:
         return event.space_id == space_id
-    return sovereign or _belongs_to(event, subject)
+    return sovereign or (_belongs_to(event, subject)
+                         and _space_member_ok(event, subject, sovereign))
 
 
 @router.get("/stream")

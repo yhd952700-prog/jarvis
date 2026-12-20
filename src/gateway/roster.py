@@ -65,10 +65,21 @@ def dashboard_roster(
     payload = build_roster_payload()
     visible = set(context.subtree)
     employees = payload.get("real_employees") or []
+    # 十六批实体成员门：绑了 Space 的员工非 root 调用者须本人是
+    # 成员——祖先借下属 owner、被移出成员 owner 本人不绕门
+    # （space_guard.agent_space_member_ok 单权威）；未绑员工沿
+    # 账号子树口径不变。
+    from .space_guard import agent_space_member_ok
+
     kept = [
         e for e in employees
-        if (str(e.get("owner_account_id") or "") in visible)
-        or (context.is_root and not str(e.get("owner_account_id") or ""))
+        if ((str(e.get("owner_account_id") or "") in visible)
+            or (context.is_root
+                and not str(e.get("owner_account_id") or "")))
+        and agent_space_member_ok(
+            context.principal,
+            e.get("employee_id") or e.get("agent_id"),
+            is_root=context.is_root)
     ]
     payload["real_employees"] = kept
     payload["totals"]["employees"] = len(kept)

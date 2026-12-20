@@ -206,6 +206,20 @@ def _sessions_payload(context, principals) -> Dict[str, Any]:
         # 误当成旧键（旧键无主体段），同一条会话在列表里出现第二次。
         for sid in list_sessions(principal=principal, known_principals=principals):
             owners.setdefault(sid, principal)
+    if context is not None and not context.is_root:
+        # 十六批实体成员门：space-bound 会话非 root 调用者须本人是
+        # 成员——owner 本人被移出不绕门（与 chat 读面同口径，
+        # space_guard.entity_space_member_ok 单权威）；无 Space
+        # 会话沿账号口径不变。
+        from .chat import _session_space_id
+        from .space_guard import entity_space_member_ok
+
+        owners = {
+            sid: owner for sid, owner in owners.items()
+            if entity_space_member_ok(
+                context.principal,
+                _session_space_id(sid, owner, backfill=False))
+        }
     ids = sorted(owners)
     detail = _session_details(ids, owners)
     for item in detail:
