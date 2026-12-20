@@ -1378,3 +1378,47 @@ def test_ps1_explicit_datadir_adopts_recorded_user_data() -> None:
     assert "Test-DataDirHasUserData $DataDir" in explicit
     assert "Get-RegisteredDataDir $InstallDir" in explicit
     assert "data-dir.txt" in explicit
+
+
+def test_explicit_install_dir_wins_all_faces() -> None:
+    """Explicit install dir must win over adoption/fallback on all faces.
+
+    zip PS1: -InstallDir is only adopted-over when empty
+    (``if (-not $InstallDir)``), and Assert-NoSecondCopy then rejects
+    a different registered copy zero-change.  NSI: .onInit adoption
+    (JarvisAdoptIfValid, Return on hit) and the no-D-drive fallback
+    both assign $INSTDIR unconditionally, clobbering the native
+    silent ``/D=`` explicit dir -- a scripted ``/S /D=E:\\Jarvis``
+    silently installed into the registered/default dir instead, and
+    the second-copy guard never saw the requested dir.  ISS:
+    ResolvedAppDir put the previous registration ahead of /DIR=, so
+    welcome/ready/receipt text named the old dir while Inno's native
+    /DIR= (and the SideBySide data rule) targeted the explicit one.
+    Explicit must resolve first on every face; guards still reject
+    dangerous or second-copy dirs afterwards.
+    """
+    # PS1 reference face: adoption only fills an empty explicit value.
+    assert "[string]$InstallDir" in PS1
+    adopt = PS1.index("foreach ($registered in (Get-RegisteredInstallDirs))")
+    assert PS1.rindex("if (-not $InstallDir) {", 0, adopt) < adopt
+    assert "Assert-NoSecondCopy $InstallDir" in PS1
+    # ISS: /DIR= resolves ahead of the previous registration.
+    init = ISS[ISS.index("CmdDir := CmdParamValue('/DIR');"):]
+    init = init[:init.index("CmdData := CmdParamValue('/DATA');")]
+    assert init.index("if CmdDir <> '' then") < init.index(
+        "else if HasPrevInstall then"), init
+    assert "ResolvedAppDir := CmdDir" in init
+    # NSI: /D= (last argument, value may contain spaces) is parsed in
+    # .onInit and wins over adoption and the D-drive fallback.
+    oninit = NSI[NSI.index("Function .onInit"):]
+    oninit = oninit[:oninit.index("FunctionEnd")]
+    assert '"/D="' in oninit or '" /D="' in oninit, oninit
+    assert "StrCpy $INSTDIR $JarvisInstDirOpt" in oninit
+    explicit = oninit.index("StrCpy $INSTDIR $JarvisInstDirOpt")
+    assert explicit < oninit.index("JarvisAdoptIfValid"), oninit
+    assert explicit < oninit.index("GetDriveType"), oninit
+    # Guards still run on the explicit dir in the Section (silent /D=
+    # skips the directory page): dangerous-dir + second-copy checks.
+    section = NSI[NSI.index('Section "Jarvis'):]
+    assert "JarvisGuardInstDir" in section
+    assert "JarvisRejectSecondCopy" in section

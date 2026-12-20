@@ -961,6 +961,21 @@
       "sbom_component_name": "paperclip/dual-engine-goal-notify",
       "type": "upstream_core_port",
       "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/tasks/push_ledger.py Python judgement deleted (once-only dedup gate, blank-account no-broadcast, sender-result status classification with Python int() conversion quirks, ledger shape normalisation); module is now the adapter over src/dual_engine/push_ledger.py (kind, item id, notification text, url, tag, account, sending, ledger file IO and entry assembly stay Python single truth; only typed facts -- presence booleans, value kinds, numeric values and the sender system reason string -- cross IPC, never an item id, title, body, url, tag, account or credential), sidecar unavailable fails closed (nothing sent, dedup slot not burned), never a fabricated push verdict",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-push-ledger",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares MIT, covered by repository root LICENSE (MIT); no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form after packages/shared/src/validators/*; JARVIS push-ledger rules moved verbatim (20863-case differential parity vs deleted Python, 0 mismatches).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/push-ledger.ts (IPC push.ledger; Python adapter src/dual_engine/push_ledger.py + src/tasks/push_ledger.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-push-ledger",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
     }
   ],
   "date": "2026-12-19",

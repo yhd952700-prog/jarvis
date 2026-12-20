@@ -2327,8 +2327,8 @@ def test_ensure_lazy_start_latch_after_start_not_reported_ok():
     sup = SidecarSupervisor(FAST)
     real_start = sup.start
 
-    def start_then_latch():
-        real_start()
+    def start_then_latch(*, cancel_event=None):
+        real_start(cancel_event=cancel_event)
         with sup._lock:
             sup._emergency_stopped = True
 
@@ -5307,4 +5307,55 @@ def test_queued_call_and_restart_global_estop_fence(monkeypatch):
         assert len(spawns) == 2
     finally:
         active[0] = False
+        sup.stop()
+
+
+def test_ensure_lazy_start_queued_cancel_never_spawns():
+    """Regression (54B): ensure_running checks cancel at its loop
+    top, but the STOPPED lazy-first-start path then blocked in
+    start() on the lifecycle lock with no cancel polling -- a
+    caller cancelled while queued behind a concurrent lifecycle
+    action stayed blocked, and once the lock freed the sidecar
+    spawned anyway for the departed caller (only the delivery
+    fence then reported cancelled, over a running child). The
+    queued-restart twin was fixed in 34B; queued lazy start must
+    abandon promptly and never spawn."""
+    import threading
+
+    from src.dual_engine.client import SidecarCancelled
+
+    config = SidecarConfig(
+        startup_timeout_s=10.0, shutdown_grace_s=2.0,
+        request_timeout_s=5.0, backoff_base_s=0.05,
+        backoff_max_s=0.2, health_probe_interval_s=60.0,
+        health_probe_timeout_s=0.5, health_probe_max_failures=3)
+    sup = SidecarSupervisor(config)
+    cancel = threading.Event()
+    outcome = {}
+
+    def queued_ensure():
+        try:
+            sup.ensure_running(wait_s=30.0, cancel_event=cancel)
+            outcome["result"] = "ok"
+        except SidecarCancelled:
+            outcome["result"] = "cancelled"
+        except Exception as exc:  # noqa: BLE001
+            outcome["result"] = f"error:{exc}"
+
+    with sup._lifecycle_lock:
+        worker = threading.Thread(target=queued_ensure)
+        worker.start()
+        time.sleep(0.5)  # queued behind the lifecycle lock
+        cancel.set()
+        worker.join(timeout=5)
+        assert not worker.is_alive(), "queued lazy start ignored cancel"
+    assert outcome["result"] == "cancelled"
+    # Never spawned for the departed caller: lazy truth preserved,
+    # so a later uncancelled ensure still performs first start.
+    assert not sup.ever_started
+    assert sup.pid is None
+    try:
+        sup.ensure_running(wait_s=15.0)
+        assert sup.health()["status"] == "ok"
+    finally:
         sup.stop()

@@ -1722,7 +1722,7 @@ International License and credited to NVIDIA where Settings lists it.
 ## Paperclip
 移植包：`src/integrations/paperclip/`
 
-#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `dc6c3b79c86ddd7ca49fc3e6d1954d96`, 47473 bytes, verbatim)
+#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `b4e5ff355a59c708b731b6715020581f`, 48591 bytes, verbatim)
 
 ````markdown
 # Third-party notices — Paperclip ports
@@ -2579,9 +2579,29 @@ SOFTWARE.
   fails closed (call raises, no fabricated notification
   verdict).
 - LICENSE.txt unchanged verbatim copy.
+## Dual-engine fifty-fourth batch A: push ledger core (2026-12-20)
+- sidecar/src/push-ledger.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE). IPC push.ledger with
+  Space envelope guard (global_legacy bucket, payload
+  space_id/push_ledger_space_id cross-space claim refused);
+  JARVIS push-ledger rules preserved verbatim (20863-case
+  differential parity vs deleted Python, 0 mismatches).
+- src/tasks/push_ledger.py: Python judgement deleted, now
+  adapter over src/dual_engine/push_ledger.py; kind, item id,
+  notification text, url, tag, account, sending, ledger file
+  IO and entry assembly stay Python; only typed facts
+  (presence booleans, value kinds, numeric values and the
+  sender system reason string) cross IPC, never an item id,
+  title, body, url, tag, account or credential; core
+  unavailable fails closed (nothing sent, dedup slot not
+  burned, no fabricated push verdict).
+- LICENSE.txt unchanged verbatim copy.
 ````
 
-#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `f4bc41b09263427911f2c59f20ad380a`, 82402 bytes, verbatim)
+#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `cb88074b3ada8b2668bf1bc080becafc`, 84537 bytes, verbatim)
 
 ````json
 {
@@ -3562,6 +3582,31 @@ SOFTWARE.
         "src/gateway/ai_management.py"
       ],
       "wiring_status": "wired default on: goal notify"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, nothing sent and dedup slot not burned, no fabricated push verdict)",
+      "jarvis_path": "src/dual_engine/push_ledger.py",
+      "jarvis_paths": [
+        "src/dual_engine/push_ledger.py",
+        "sidecar/src/push-ledger.ts",
+        "src/tasks/push_ledger.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine fifty-fourth batch A (2026-12-20): push notification dedup and result classification judgement (once-only gate with in-process plus ledger dedup marking, blank-account no-broadcast, sender-result status classification with reason precedence and Python int() conversion quirks including int(bytes) ASCII-only parse, ledger shape normalisation) true-ported to TypeScript sole authority sidecar/src/push-ledger.ts (IPC push.ledger, Space envelope guard with global_legacy bucket, fail-closed no fallback); Python src/tasks/push_ledger.py judgement deleted, adapter only over src/dual_engine/push_ledger.py (kind, item id, notification text, url, tag, account, sending, ledger file IO and entry assembly stay Python; only typed facts -- presence booleans, value kinds, numeric values and the sender system reason string -- cross IPC, never an item id, title, body, url, tag, account or credential). Validator judgement form after packages/shared/src/validators/*; JARVIS criteria preserved verbatim (20863-case differential parity vs deleted Python, 0 mismatches).",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/push-ledger.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/tasks/push_ledger.py",
+        "src/tasks/alert_push.py",
+        "src/tasks/approval_push.py"
+      ],
+      "wiring_status": "wired default on: push ledger"
     }
   ],
   "note": "Per-module SBOM registration (source of truth for the ported-upstream components). Merged into the root CycloneDX SBOM docs/compliance/sbom-cyclonedx.json by scripts/generate_sbom.py (ported-components step reads this file); do not hand-edit the generated root inventory.",

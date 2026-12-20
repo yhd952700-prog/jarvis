@@ -239,6 +239,7 @@ Var JarvisBackupRootOpt
 Var JarvisDataArg
 Var JarvisBackupArg
 Var JarvisLaunchArg
+Var JarvisInstDirOpt
 
 Function JarvisCheckInstDirLength
   StrLen $R0 $INSTDIR
@@ -371,6 +372,44 @@ Function .onInit
   StrCpy $JarvisLaunchArg ""
   ${If} ${Silent}
     StrCpy $JarvisLaunchArg " -NoLaunch"
+  ${EndIf}
+  ; 显式程序目录 /D= 优先（第五十四批 C，同 ISS /DIR= 与 zip PS1
+  ; -InstallDir）：NSIS 原生 /D= 本应定 $INSTDIR，但下方沿用登记
+  ; （命中即 Return）与无 D 盘回退都无条件改写 $INSTDIR，静默
+  ; /S /D=E:\Jarvis 此前被静默吞掉、装进登记/默认目录，第二份
+  ; 守卫也看不到请求目录。/D= 按 NSIS 约定是最后一个参数、值不
+  ; 加引号且可含空格，故取最后一个 " /D=" 之后的整段余串（不用
+  ; GetOptions，它会在空格处截断带空格路径）；显式值在此定版后
+  ; 直接 Return 跳过沿用/回退，危险目录/第二份仍由 Section 内
+  ; JarvisGuardInstDir + JarvisRejectSecondCopy 零改动拒绝。
+  StrCpy $JarvisInstDirOpt ""
+  StrCpy $R6 $CMDLINE 3
+  ${If} $R6 == "/D="
+    StrCpy $JarvisInstDirOpt $CMDLINE "" 3
+  ${EndIf}
+  StrLen $R9 $CMDLINE
+  StrCpy $R8 0
+  JarvisInstDirScan:
+    StrCpy $R6 $CMDLINE 4 $R8
+    ${If} $R6 == " /D="
+      IntOp $R5 $R8 + 4
+      StrCpy $JarvisInstDirOpt $CMDLINE "" $R5
+    ${EndIf}
+    IntOp $R8 $R8 + 1
+    ${If} $R8 < $R9
+      Goto JarvisInstDirScan
+    ${EndIf}
+  JarvisInstDirTrim:
+    StrCpy $R6 $JarvisInstDirOpt 1 -1
+    ${If} $R6 == " "
+      StrLen $R5 $JarvisInstDirOpt
+      IntOp $R5 $R5 - 1
+      StrCpy $JarvisInstDirOpt $JarvisInstDirOpt $R5
+      Goto JarvisInstDirTrim
+    ${EndIf}
+  ${If} $JarvisInstDirOpt != ""
+    StrCpy $INSTDIR $JarvisInstDirOpt
+    Return
   ${EndIf}
   ; 先沿用任一安装面登记的有效安装位置（第二十五批 C）：本面 HKLM
   ; InstallDir、zip/ISS 的 HKCU InstallDir、ISS 卸载键 InstallLocation
