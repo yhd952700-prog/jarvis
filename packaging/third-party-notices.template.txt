@@ -847,6 +847,20 @@ JARVIS 双引擎随安装包分发 Node sidecar（无状态执行运行时，Pyt
   KEY_LIMIT_EVALUATION_UNAVAILABLE 拦截）不编造放行
   verdict（2000 例差分对拍 0 不一致）。
   许可证文本：src/integrations/paperclip/LICENSE.txt。
+- Paperclip dual-engine governance dispatch — MIT License，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，判定形态移植于
+  sidecar/src/governance-dispatch.ts（上游
+  packages/shared/src/validators/*，目录级 packages/shared
+  package.json license=MIT、根 LICENSE MIT，无上游根 NOTICE，
+  无 enterprise/ee 路径）；治理派发判定（数据分级渠道/云回落、
+  工具高危类别）自 Python ai/governance_control.py 移入本核
+  （Python 适配 src/dual_engine/governance_dispatch.py，持久
+  治理状态/审计链/凭据清洗留 Python，仅 level 字符串与工具名
+  进 IPC，用户内容/凭证/Bot key 不进；global_legacy 桶），
+  Python 判定已删、核心不可用 fail-closed（classify/工具类别
+  抛 503 GovernanceError、白名单默认拒绝）不编造 verdict
+  （2000 例差分对拍 0 不一致）。
+  许可证文本：src/integrations/paperclip/LICENSE.txt。
 - Agno dual-engine review debate — Apache License 2.0，commit
   913d32f069ad1f7762e12e010662a1cb4a6b2aa8，判定形态移植于
   sidecar/src/review-debate.ts（上游

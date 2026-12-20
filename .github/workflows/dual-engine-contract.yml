@@ -48,6 +48,7 @@ on:
       - "src/ai/l10k.py"
       - "src/ai/planner_contract.py"
       - "src/ai/key_limits.py"
+      - "src/ai/governance_control.py"
       - "src/reliability/self_heal.py"
       - "packaging/dual-engine-manifest.json"
       - "packaging/stage_payload.py"
@@ -174,6 +175,7 @@ on:
       - "src/ai/l10k.py"
       - "src/ai/planner_contract.py"
       - "src/ai/key_limits.py"
+      - "src/ai/governance_control.py"
       - "src/reliability/self_heal.py"
       - "packaging/dual-engine-manifest.json"
       - "packaging/stage_payload.py"
@@ -367,6 +369,7 @@ jobs:
             tests/test_dual_engine_l10k_benchmark.py \
             tests/test_dual_engine_planner_contract.py \
             tests/test_dual_engine_key_limit.py \
+            tests/test_dual_engine_governance_dispatch.py \
             tests/test_dual_engine_protocol_jsonschema_equivalence.py \
             tests/test_dual_engine_recovery.py \
             tests/test_dual_engine_routines_schedule.py \

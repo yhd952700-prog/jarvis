@@ -559,3 +559,23 @@ SOFTWARE.
   KEY_LIMIT_EVALUATION_UNAVAILABLE, no allowed verdict
   fabricated).
 - LICENSE.txt unchanged verbatim copy.
+
+## Dual-engine thirty-ninth batch A: governance dispatch core (2026-12-20)
+- sidecar/src/governance-dispatch.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE). IPC governance.dispatch with
+  Space envelope guard (global_legacy bucket, payload
+  space_id/governance_dispatch_space_id cross-space claim refused);
+  JARVIS governance-dispatch rules preserved verbatim (2000-case
+  differential parity vs deleted Python, 0 mismatches).
+- src/ai/governance_control.py: Python judgement deleted, now
+  adapter over src/dual_engine/governance_dispatch.py; persisted
+  governance state, audit chain and credential scrubbing stay
+  Python; only the level string and the tool name cross IPC,
+  never user content, never credentials, never a Bot key; core
+  unavailable fails closed (classify/tool-category raise 503
+  GovernanceError, whitelist default denies, no fabricated
+  verdict).
+- LICENSE.txt unchanged verbatim copy.

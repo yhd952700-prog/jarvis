@@ -899,9 +899,9 @@ def test_global_estop_first_start_window_latches_after_start():
         sup = default_supervisor()
         real_restart = sup.restart
 
-        def restart_with_estop():
+        def restart_with_estop(*, cancel_event=None):
             assert estop.trigger("test")["sidecar"]["latched"] is False
-            return real_restart()
+            return real_restart(cancel_event=cancel_event)
 
         sup.restart = restart_with_estop
         with pytest.raises(SidecarUnavailableError) as restart_exc:
@@ -1618,8 +1618,8 @@ def test_restart_latch_landing_during_health_not_reported_ok():
     sup.start()
     real_health = sup.health
 
-    def health_then_latch():
-        result = real_health()
+    def health_then_latch(*, cancel_event=None):
+        result = real_health(cancel_event=cancel_event)
         threading.Thread(target=sup.emergency_stop).start()
         assert wait_until(lambda: sup.emergency_stopped, timeout_s=5.0)
         return result
@@ -1744,8 +1744,8 @@ def test_restart_crash_after_health_not_reported_ok():
     sup.start()
     real_health = sup.health
 
-    def health_then_kill():
-        result = real_health()
+    def health_then_kill(*, cancel_event=None):
+        result = real_health(cancel_event=cancel_event)
         child = sup._child
         os.kill(child.proc.pid, signal.SIGKILL)
         while child.proc.poll() is None:
@@ -1948,8 +1948,8 @@ def test_restart_surfaces_not_ok_over_corpse_or_orphan():
     sup = ensure_default_supervisor()
     real_restart = sup.restart
 
-    def restart_then_kill():
-        result = real_restart()
+    def restart_then_kill(*, cancel_event=None):
+        result = real_restart(cancel_event=cancel_event)
         os.kill(sup._child.proc.pid, signal.SIGKILL)
         while sup._child.proc.poll() is None:
             pass
@@ -1969,9 +1969,9 @@ def test_restart_surfaces_not_ok_over_corpse_or_orphan():
     facade = get_default_sidecar_client()
     sleeper = None
 
-    def restart_then_orphan():
+    def restart_then_orphan(*, cancel_event=None):
         nonlocal sleeper
-        result = real_restart()
+        result = real_restart(cancel_event=cancel_event)
         sleeper = subprocess.Popen(["sleep", "30"])
         sup._survivors.append(_Child(proc=sleeper, token="x"))
         return result
@@ -1980,13 +1980,23 @@ def test_restart_surfaces_not_ok_over_corpse_or_orphan():
     try:
         with pytest.raises(SidecarUnavailable):
             facade.restart()
-        health = sidecar_health_check()
-        assert health["status"] == "degraded", health
-        assert health["orphaned_pids"] == [sleeper.pid], health
-        # 29B: the monitor owns the reap beside the running
-        # child, so no manual-restart surface is promised.
-        assert health["needs_manual_restart"] is False, health
-        assert health["survivor_auto_recovery"] is True, health
+        # The monitor may already have reaped that orphan (29B
+        # auto-recovery); plant a fresh one under the lock so
+        # the degraded surface is asserted without racing it.
+        if sleeper is not None:
+            sleeper.kill()
+            sleeper.wait()
+        sleeper = subprocess.Popen(["sleep", "30"])
+        with sup._lock:
+            sup._survivors.clear()
+            sup._survivors.append(_Child(proc=sleeper, token="orphan"))
+            health = sidecar_health_check()
+            assert health["status"] == "degraded", health
+            assert health["orphaned_pids"] == [sleeper.pid], health
+            # 29B: the monitor owns the reap beside the running
+            # child, so no manual-restart surface is promised.
+            assert health["needs_manual_restart"] is False, health
+            assert health["survivor_auto_recovery"] is True, health
     finally:
         sup.restart = real_restart
         if sleeper is not None:

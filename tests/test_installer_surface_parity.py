@@ -936,3 +936,24 @@ def test_iss_registered_datadir_only_for_this_copy() -> None:
     # upgrade, {app} on uninstall.
     assert "RegisteredDataDir(PrevInstallDir)" in ISS
     assert "RegisteredDataDir(ExpandConstant('{app}'))" in ISS
+
+
+def test_nsi_hklm_liuhao_uninstall_only_for_this_copy() -> None:
+    """Thirty-ninth C: NSI uninstall deleted the whole HKLM
+    LIUHAO registration key when InstallDir was empty -- an
+    empty InstallDir beside a residual DataDir/Version (another
+    copy's partial registration) was wiped whole. ISS deletes
+    the three values only when InstallDir points at {app}, per
+    hive, and NSI HKCU already matches; NSI HKLM must match:
+    same-dir only, values not the whole key."""
+    uninstall = NSI[NSI.index('Section "Uninstall"'):]
+    hklm = uninstall.split(
+        'ReadRegStr $R0 HKLM "Software\\LIUHAO GLOBAL\\Jarvis" '
+        '"InstallDir"', 1)[1]
+    assert 'DeleteRegKey HKLM "Software\\LIUHAO GLOBAL\\Jarvis"' not in hklm
+    assert '$R0 == ""' not in hklm.split("RMDir /r", 1)[0]
+    for value in ("InstallDir", "Version", "DataDir"):
+        assert (
+            f'DeleteRegValue HKLM "Software\\LIUHAO GLOBAL\\Jarvis" '
+            f'"{value}"' in hklm
+        ), value

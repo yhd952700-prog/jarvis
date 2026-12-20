@@ -736,6 +736,21 @@
       "sbom_component_name": "paperclip/dual-engine-key-limit",
       "type": "upstream_core_port",
       "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/ai/governance_control.py Python judgement deleted (data-level dispatch channel/cloud fallback + tool risk category/high-risk); module is now adapter over src/dual_engine/governance_dispatch.py (persisted governance state, audit chain and credential scrubbing stay Python single truth; only the level string and the tool name cross IPC, never user content, never credentials, never a Bot key), sidecar unavailable fails closed (classify/tool-category raise 503 GovernanceError, whitelist default denies, explicit whitelist/emergency stop never reach the core), never a fabricated dispatch/category verdict",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-governance-dispatch",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares MIT, covered by repository root LICENSE (MIT); no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form after packages/shared/src/validators/*; JARVIS governance-dispatch rules moved verbatim (2000-case differential parity vs deleted Python, 0 mismatches).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/governance-dispatch.ts (IPC governance.dispatch; Python adapter src/dual_engine/governance_dispatch.py + src/ai/governance_control.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-governance-dispatch",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
     }
   ],
   "date": "2026-12-19",

@@ -706,11 +706,16 @@ Section "Uninstall"
   ${OrIf} $R0 == "$INSTDIR\"
     DeleteRegKey HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\{8F2B9C1E-4C0D-4A57-9D2E-6B1C3A5E7F90}_is1"
   ${EndIf}
+  ; HKLM LIUHAO 登记同 HKCU/ISS 口径（第三十九批 C）：InstallDir
+  ; 指向本目录才删三值。空 InstallDir 不是本副本证据——残留
+  ; DataDir/Version 可能是另一份副本的残缺登记，此前空值即整键
+  ; DeleteRegKey 会把它整份抹掉。
   ReadRegStr $R0 HKLM "Software\LIUHAO GLOBAL\Jarvis" "InstallDir"
-  ${If} $R0 == ""
-  ${OrIf} $R0 == $INSTDIR
+  ${If} $R0 == $INSTDIR
   ${OrIf} $R0 == "$INSTDIR\"
-    DeleteRegKey HKLM "Software\LIUHAO GLOBAL\Jarvis"
+    DeleteRegValue HKLM "Software\LIUHAO GLOBAL\Jarvis" "InstallDir"
+    DeleteRegValue HKLM "Software\LIUHAO GLOBAL\Jarvis" "Version"
+    DeleteRegValue HKLM "Software\LIUHAO GLOBAL\Jarvis" "DataDir"
   ${EndIf}
   RMDir /r "$INSTDIR"
   ; 数据目录（默认 D:\JarvisData）有意保留，不删除。

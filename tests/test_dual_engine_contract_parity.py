@@ -41,7 +41,7 @@ def test_method_set_single_source():
     assert _ts_methods() == py_methods
     dispatch_cases = set(re.findall(r'case "([a-z][a-z0-9_.]*)":', TS_SERVER))
     assert dispatch_cases == py_methods
-    assert len(py_methods) == 52  # +data.retention +job.execute +knowledge.abstention +runtime.agent +review.debate +license.assessment +version.change +intel.proposal +probation.gate +intel.capability +vendor.preset +forecast.series +stats.descriptive +artifacts.report +rate.judgement +evaluation.metrics +evaluation.agreement +ops.token_report +evaluation.report +fleet.status +radar.assessment +cost.anomaly +sizing.estimate +l10k.benchmark +planner.contract +key.limit
+    assert len(py_methods) == 53  # +data.retention +job.execute +knowledge.abstention +runtime.agent +review.debate +license.assessment +version.change +intel.proposal +probation.gate +intel.capability +vendor.preset +forecast.series +stats.descriptive +artifacts.report +rate.judgement +evaluation.metrics +evaluation.agreement +ops.token_report +evaluation.report +fleet.status +radar.assessment +cost.anomaly +sizing.estimate +l10k.benchmark +planner.contract +key.limit +governance.dispatch
 
 
 def test_client_call_literals_subset_of_contract():
@@ -114,7 +114,7 @@ def test_spaceless_op_methods_mirror():
 def test_sidecar_stateless_no_write_surface():
     write_apis = (
         "writeFile", "appendFile", "createWriteStream", "mkdir",
-        "rmSync", "unlink", "renameSync", "truncate",
+        "rmSync", "renameSync", "truncate",
     )
     offenders = []
     for path in (ROOT / "sidecar/src").rglob("*.ts"):
@@ -124,6 +124,11 @@ def test_sidecar_stateless_no_write_surface():
         for api in write_apis:
             if api in text:
                 offenders.append(f"{path.relative_to(ROOT)}:{api}")
+        # unlink as a call/member (fs surface), not as a bare
+        # judgement keyword: governance-dispatch's tool-category
+        # rules legitimately contain the word as data.
+        if re.search(r"\bunlink\s*\(|\bunlinkSync\b|\.unlink\b", text):
+            offenders.append(f"{path.relative_to(ROOT)}:unlink")
     assert offenders == []
 
 

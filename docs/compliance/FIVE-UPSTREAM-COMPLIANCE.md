@@ -1722,7 +1722,7 @@ International License and credited to NVIDIA where Settings lists it.
 ## Paperclip
 移植包：`src/integrations/paperclip/`
 
-#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `95bd67f16d6f7eef385537843c6d78a6`, 31014 bytes, verbatim)
+#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `2f7dff97a422e0098279ed88b93acaba`, 32115 bytes, verbatim)
 
 ````markdown
 # Third-party notices — Paperclip ports
@@ -2286,9 +2286,29 @@ SOFTWARE.
   KEY_LIMIT_EVALUATION_UNAVAILABLE, no allowed verdict
   fabricated).
 - LICENSE.txt unchanged verbatim copy.
+
+## Dual-engine thirty-ninth batch A: governance dispatch core (2026-12-20)
+- sidecar/src/governance-dispatch.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE). IPC governance.dispatch with
+  Space envelope guard (global_legacy bucket, payload
+  space_id/governance_dispatch_space_id cross-space claim refused);
+  JARVIS governance-dispatch rules preserved verbatim (2000-case
+  differential parity vs deleted Python, 0 mismatches).
+- src/ai/governance_control.py: Python judgement deleted, now
+  adapter over src/dual_engine/governance_dispatch.py; persisted
+  governance state, audit chain and credential scrubbing stay
+  Python; only the level string and the tool name cross IPC,
+  never user content, never credentials, never a Bot key; core
+  unavailable fails closed (classify/tool-category raise 503
+  GovernanceError, whitelist default denies, no fabricated
+  verdict).
+- LICENSE.txt unchanged verbatim copy.
 ````
 
-#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `7f8505258131b808cdf95c726016cbfb`, 52985 bytes, verbatim)
+#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `d3c41c5d0eefda219fefeb23e40c06da`, 55055 bytes, verbatim)
 
 ````json
 {
@@ -2918,6 +2938,29 @@ SOFTWARE.
         "src/ai/key_limits.py"
       ],
       "wiring_status": "wired default on: key limit"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, classify/tool-category raise 503 GovernanceError and the whitelist default denies, no fabricated verdict)",
+      "jarvis_path": "src/dual_engine/governance_dispatch.py",
+      "jarvis_paths": [
+        "src/dual_engine/governance_dispatch.py",
+        "sidecar/src/governance-dispatch.ts",
+        "src/ai/governance_control.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine thirty-ninth batch A (2026-12-20): governance dispatch judgement (data-level channel/cloud fallback, tool risk category for the per-Bot whitelist default) true-ported to TypeScript sole authority sidecar/src/governance-dispatch.ts (IPC governance.dispatch, Space envelope guard with global_legacy bucket, fail-closed no fallback, classify/tool-category raise 503 GovernanceError when the core is down, whitelist default denies, explicit whitelist/emergency stop never reach the core, grant classifies before mutating); Python src/ai/governance_control.py judgement deleted, adapter only over src/dual_engine/governance_dispatch.py (persisted governance state, audit chain and credential scrubbing stay Python; only the level string and the tool name cross IPC, never user content, never credentials, never a Bot key). Validator judgement form after packages/shared/src/validators/*; JARVIS criteria preserved verbatim (2000-case differential parity vs deleted Python, 0 mismatches).",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/governance-dispatch.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/ai/governance_control.py"
+      ],
+      "wiring_status": "wired default on: governance dispatch"
     }
   ],
   "note": "Per-module SBOM registration (source of truth for the ported-upstream components). Merged into the root CycloneDX SBOM docs/compliance/sbom-cyclonedx.json by scripts/generate_sbom.py (ported-components step reads this file); do not hand-edit the generated root inventory.",

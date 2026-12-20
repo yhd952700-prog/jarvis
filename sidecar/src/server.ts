@@ -82,6 +82,7 @@ import { dispatchSizingEstimate } from "./sizing-estimate.ts";
 import { dispatchL10kBenchmark } from "./l10k-benchmark.ts";
 import { dispatchPlannerContract } from "./planner-contract.ts";
 import { dispatchKeyLimit } from "./key-limit.ts";
+import { dispatchGovernanceDispatch } from "./governance-dispatch.ts";
 import { dispatchRuntime } from "./runtime/runtime-contract.ts";
 
 interface BootConfig {
@@ -397,7 +398,8 @@ async function dispatch(
     case "sizing.estimate":
     case "l10k.benchmark":
     case "planner.contract":
-    case "key.limit": {
+    case "key.limit":
+    case "governance.dispatch": {
       // Space layer (final): signed envelope space must match params space.
       if (!envelopeSpaceId || envelopeSpaceId !== params.space_id) {
         throw new RpcError("CONTRACT_INVALID", "space mismatch", 403);
@@ -621,6 +623,12 @@ async function dispatch(
                                               })
                                           : method === "key.limit"
                                             ? dispatchKeyLimit({
+                                                space_id: params.space_id as string,
+                                                method: params.op as string,
+                                                params: params.payload as Record<string, unknown>,
+                                              })
+                                          : method === "governance.dispatch"
+                                            ? dispatchGovernanceDispatch({
                                                 space_id: params.space_id as string,
                                                 method: params.op as string,
                                                 params: params.payload as Record<string, unknown>,
