@@ -27,6 +27,15 @@ _TIMEOUT_SECONDS = 30
 
 def sync_status(owner: str) -> Dict[str, Any]:
     state = sync_state.load_state()
+    # 离线队列计数：任务台账即唯一队列真相，pending 即排队待同步/
+    # 待执行；台账不可用时如实报 null，不造假数、不拖垮状态面。
+    try:
+        from ..gateway.task_ledger import get_task_ledger
+
+        offline_queue: Optional[Dict[str, int]] = (
+            get_task_ledger().offline_queue_counts(owner))
+    except Exception:  # noqa: BLE001 - 状态面降级
+        offline_queue = None
     return {
         "enabled": bool(state.get("enabled")),
         "node_id": state.get("node_id"),
@@ -50,6 +59,7 @@ def sync_status(owner: str) -> Dict[str, Any]:
             1 for p in state.get("peers") or []
             if p.get("token") and not p.get("token_wrapped")),
         "tracked_entities": len(state.get("crdt_docs") or {}),
+        "offline_queue": offline_queue,
         "recent_conflicts": sync_state.read_conflicts(10),
     }
 

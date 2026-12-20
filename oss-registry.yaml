@@ -556,7 +556,9 @@ components:
       插件版本；2026-12-19 全球扩展第八批分片B 收敛五处手写版本解析/比较：
       gateway/skill_import+skill_library（严格数字点分门内委托）、
       dual_engine/manifest（x.y.z 钉版门内委托）、kernels/capability、
-      plugins/registry）。宽松双许可，无 copyleft 传染。
+      plugins/registry；2026-12-19 自研面清查分片A 扩面严格 semver
+      src/common/semver.py 单出口删 upgrade/release_record 手写正则，
+      规范形等值门保 MAJOR.MINOR.PATCH 契约）。宽松双许可，无 copyleft 传染。
   - name: psutil
     import_name: psutil
     license: BSD-3-Clause
@@ -1077,7 +1079,10 @@ components:
     category: http
     used: "yes"
     risk: low
-    action: "src/ 直接 import（requests）；随包实测 2.34.2。"
+    action: >-
+      src/ 直接 import（requests）；随包实测 2.34.2。2026-12-19 自研面
+      清查分片A 扩面 RFC8288 Link 头唯一权威 src/common/link_header.py
+      单出口（requests.utils.parse_header_links）删 shopify 手写切分。
   - name: rich
     import_name: rich
     license: "MIT License"
