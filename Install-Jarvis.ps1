@@ -289,6 +289,28 @@ function Get-RegisteredDataDir([string]$ForInstallDir) {
   return ""
 }
 
+# 数据目录确有用户数据的标记集（第五十三批 C，与 ISS
+# DataDirHasUserData 逐项同集）：显式 -DataDir//DATA= 指向空/新目录
+# 时靠它判定要不要沿用本程序目录记录的老数据目录，标记集漂移即
+# 三面「什么算用户数据」不一致。
+function Test-DataDirHasUserData([string]$Path) {
+  if (-not $Path -or -not (Test-Path -LiteralPath $Path -PathType Container)) {
+    return $false
+  }
+  foreach ($marker in @(
+      "config\human_identities.json",
+      "config\auth_secrets.json",
+      "workspace\jarvis_employees.json",
+      "memory_store.db",
+      "conversation_store.db",
+      "audit_store.db")) {
+    if (Test-Path -LiteralPath (Join-Path $Path $marker) -PathType Leaf) {
+      return $true
+    }
+  }
+  return $false
+}
+
 function Assert-NoSecondCopy([string]$Target) {
   foreach ($existing in (Get-RegisteredInstallDirs)) {
     if ((Test-Path -LiteralPath $existing -PathType Container) -and
@@ -425,6 +447,32 @@ if (-not $InstallDir) {
   else { $InstallDir = Join-Path $env:LOCALAPPDATA "Programs\Jarvis" }
 }
 # 2. 数据目录：已有 D:\JarvisData 且内有文件时优先沿用（升级不丢数据）；否则默认 D:\JarvisData，无 D 盘时回退
+if ($DataDir) {
+  # 显式 -DataDir（NSI /DATA= 同走此面）指向空/新目录、而本程序目录
+  # 记录的数据目录（data-dir.txt marker → 注册表 DataDir，须指向本
+  # 程序目录）确有用户数据时，沿用老目录（第五十三批 C，同 ISS
+  # CmdData 规则）：此前 zip/NSI 面显式值无条件胜出，升级时误传空
+  # 目录即新开空库、老账号/聊天成孤儿（「升级完东西全没了」）。
+  # 显式目录本身确有用户数据、或无老数据可保护时尊重显式选择。
+  if (-not (Test-DataDirHasUserData $DataDir)) {
+    $recordedData = ""
+    $markerPath = Join-Path $InstallDir "data-dir.txt"
+    if (Test-Path -LiteralPath $markerPath -PathType Leaf) {
+      $recordedData = (Get-Content -LiteralPath $markerPath -Raw -Encoding UTF8).Trim()
+    }
+    if (-not $recordedData -or -not (Test-DataDirHasUserData $recordedData)) {
+      $registeredData = Get-RegisteredDataDir $InstallDir
+      if ($registeredData -and (Test-DataDirHasUserData $registeredData)) {
+        $recordedData = $registeredData
+      }
+    }
+    if ($recordedData -and (Test-DataDirHasUserData $recordedData) -and
+        -not (Test-SameDir $recordedData $DataDir)) {
+      Write-Host "沿用已有数据目录：$recordedData（显式指定的 $DataDir 没有已有用户数据）" -ForegroundColor Yellow
+      $DataDir = $recordedData
+    }
+  }
+}
 if (-not $DataDir) {
   # 同目录换面升级先沿用已有数据目录：程序目录内 data-dir.txt 标记
   # 优先，其次 ISS 卸载键登记的 DataDir（须指向本程序目录）；都不
