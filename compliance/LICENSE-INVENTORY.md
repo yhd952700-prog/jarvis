@@ -3,7 +3,7 @@
 > 由 `scripts/license_inventory.py` 生成，禁止手改。主锁源
 > `requirements.txt`，许可证登记 `oss-registry.yaml`，与 E26 SBOM
 > `docs/compliance/sbom-cyclonedx.json` 对齐；`--check` 查漂移。
-> 共 178 项，未登记 11 项（标 UNREGISTERED，不编造许可证）。
+> 共 185 项，未登记 11 项（标 UNREGISTERED，不编造许可证）。
 
 | 包 | 版本 | 许可证 | 风险 |
 |---|---|---|---|
@@ -19,6 +19,7 @@
 | asgiref | 3.13.0 | BSD License | low |
 | attrs | 26.1.0 | MIT | low |
 | authlib | 1.9.5 | BSD-3-Clause | low |
+| av | 14.4.0 | BSD-3-Clause | low |
 | backoff | 2.2.1 | MIT License | low |
 | bcrypt | 5.0.0 | Apache Software License | low |
 | beartype | 0.23.1 | MIT License | low |
@@ -40,6 +41,7 @@
 | dnspython | 2.9.2 | ISC | low |
 | docstring-parser | 0.18.0 | MIT License | low |
 | email-validator | 2.3.0 | Unlicense | low |
+| et-xmlfile | 2.0.0 | MIT | low |
 | exceptiongroup | 1.3.1 | MIT License | low |
 | fastapi | 0.162.5 | MIT | low |
 | fastmcp-slim | 4.0.3 | Apache-2.0 | low |
@@ -87,6 +89,7 @@
 | numpy | 2.5.4 | BSD License | low |
 | openai | 3.50.0 | Apache-2.0 | low |
 | openapi-pydantic | 0.6.0 | MIT License | low |
+| openpyxl | 3.1.5 | MIT | low |
 | opentelemetry-api | 1.45.2 | Apache-2.0 | low |
 | opentelemetry-exporter-http-transport | 0.66b2 | Apache-2.0 | low |
 | opentelemetry-exporter-otlp | 1.45.2 | Apache-2.0 | low |
@@ -135,12 +138,14 @@
 | pyotp | 2.10.0 | MIT | low |
 | pypdf | 7.0.1 | BSD-3-Clause | low |
 | pyperclip | 1.11.0 | BSD License | low |
+| pysubs2 | 1.9.1 | MIT | low |
 | pytest | 9.2.0 | MIT | low |
 | pytest-asyncio | 1.5.0 | Apache-2.0 | low |
 | python-dateutil | 2.9.0.post0 | BSD-3-Clause | low |
 | python-docx | 1.2.0 | MIT | low |
 | python-dotenv | 1.2.4 | BSD-3-Clause | low |
 | python-multipart | 0.0.33 | Apache-2.0 | low |
+| python-pptx | 1.0.2 | MIT | low |
 | pythonnet | 3.2.1 | MIT | low |
 | pytz | 2026.6 | MIT License | low |
 | pywebpush | 2.5.0 | MPL-2.0 | review |
@@ -154,6 +159,7 @@
 | redis | 8.1.0 | MIT | review |
 | referencing | 0.37.0 | MIT | low |
 | regex | 2026.11.9 | Apache-2.0 AND CNRI-Python | low |
+| reportlab | 4.5.1 | BSD-3-Clause | low |
 | requests | 2.34.2 | Apache Software License | low |
 | requests-toolbelt | 1.0.0 | Apache Software License | low |
 | restrictedpython | 9.0 | ZPL-2.1 | review |
@@ -184,4 +190,5 @@
 | wcmatch | 13.0.1 | MIT | low |
 | websockets | 17.4 | BSD-3-Clause | low |
 | wrapt | 2.5.2 | BSD-2-Clause | low |
+| xlsxwriter | 3.3.7 | BSD-2-Clause | low |
 | yarl | 1.25.1 | Apache-2.0 | low |

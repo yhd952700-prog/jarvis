@@ -506,3 +506,144 @@ def list_voice_turns(conversation_id: str = "") -> Dict[str, Any]:
 
     turns = list_turns(conversation_id)
     return {"turns": turns, "count": len(turns)}
+
+
+# ---- 语音深化（2026-12-19 后端建议 D 分片 A）----
+# 说话人分离 sherpa-onnx 唯一权威（模型缺失诚实 503，不猜）；
+# 实时字幕段 faster-whisper 真实段界 + pysubs2 出 SRT/VTT；
+# 翻译走既有模型网关唯一权威（未配置真实模型诚实 503，不编）。
+# 三面同走人类主权闸门（挂载层）+ 写账号 + Space membership 校验。
+
+
+def _voice_deep_error(exc: Exception) -> HTTPException:
+    if isinstance(exc, EngineUnavailableError):
+        return HTTPException(
+            status_code=503,
+            detail={"message": exc.detail, "install_hint": exc.install_hint},
+        )
+    if isinstance(exc, ValueError):
+        return HTTPException(status_code=400, detail=str(exc))
+    logger.warning("voice deep failed: %s", exc, exc_info=True)
+    return HTTPException(
+        status_code=502, detail="语音处理失败，请重新录一段再试。"
+    )
+
+
+@router.get("/deep/status")
+def voice_deep_status(
+    context: AccountContext = Depends(require_account_principal),
+) -> Dict[str, Any]:
+    """语音深化可用状态：分离/字幕/翻译各报各的，不合并造假。"""
+    from src.voice.diarization import diarization_status
+    from src.voice.stt import stt_status
+
+    stt = stt_status()
+    return {
+        "diarization": diarization_status(),
+        "subtitles": {
+            "available": bool(stt.get("faster_whisper_installed")),
+            "engine": "faster-whisper+pysubs2",
+            "note": "字幕段来自 faster-whisper 真实段界，SRT/VTT 由 pysubs2 生成。",
+        },
+        "translation": {
+            "tier": "model-gateway",
+            "note": "翻译走已配置的真实模型（员工绑定/全局默认）；未配置时诚实不可用，离线翻译未装不宣称。",
+        },
+    }
+
+
+@router.post("/transcribe/segments")
+async def voice_transcribe_segments(
+    file: UploadFile = File(...),
+    language: str = "zh",
+    diarize: bool = False,
+    context: AccountContext = Depends(require_write_account_principal),
+) -> Dict[str, Any]:
+    """录音 -> 带时间戳字幕段 + SRT/VTT；diarize=true 时附说话人。"""
+    from src.voice.diarization import assign_speakers, diarize_audio
+    from src.voice.stt import transcribe_segments
+    from src.voice.subtitles import segments_to_srt, segments_to_vtt
+
+    data = await file.read()
+    try:
+        result = await asyncio.to_thread(
+            transcribe_segments, data, file.filename or "recording.webm", language
+        )
+        segments = result.segments
+        if diarize:
+            turns = await asyncio.to_thread(diarize_audio, data)
+            segments = assign_speakers(segments, turns)
+        return {
+            "text": result.text,
+            "language": result.language,
+            "engine": result.engine,
+            "model": result.model,
+            "segments": [
+                {
+                    "start": seg.start, "end": seg.end, "text": seg.text.strip(),
+                    "speaker": seg.speaker,
+                }
+                for seg in segments
+            ],
+            "srt": segments_to_srt(segments),
+            "vtt": segments_to_vtt(segments),
+        }
+    except Exception as exc:  # noqa: BLE001 - 统一人话映射
+        raise _voice_deep_error(exc) from exc
+
+
+@router.post("/diarize")
+async def voice_diarize(
+    file: UploadFile = File(...),
+    num_speakers: int = -1,
+    context: AccountContext = Depends(require_write_account_principal),
+) -> Dict[str, Any]:
+    """录音 -> 说话人轮次（sherpa-onnx；模型缺失 503 不猜）。"""
+    from src.voice.diarization import diarize_audio
+
+    data = await file.read()
+    try:
+        turns = await asyncio.to_thread(diarize_audio, data, num_speakers)
+    except Exception as exc:  # noqa: BLE001
+        raise _voice_deep_error(exc) from exc
+    return {
+        "engine": "sherpa-onnx",
+        "turns": [
+            {"start": t.start, "end": t.end, "speaker": t.speaker}
+            for t in turns
+        ],
+        "speaker_count": len({t.speaker for t in turns}),
+    }
+
+
+class TranslateRequest(BaseModel):
+    text: str = Field(..., min_length=1, max_length=5000)
+    target_language: str = Field(..., min_length=1, max_length=50)
+    source_language: str = Field(default="auto", max_length=50)
+    agent_id: str = Field(default="", max_length=200)
+    space_id: str = Field(default="", max_length=200)
+
+
+@router.post("/translate")
+async def voice_translate(
+    body: TranslateRequest,
+    context: AccountContext = Depends(require_write_account_principal),
+) -> Dict[str, Any]:
+    """文本翻译（模型网关档；凭证只经 Model Hub 引用，不出网关）。"""
+    from src.voice.translate import translate_text
+
+    _validated_voice_space_id(context, body.space_id)
+    try:
+        result = await asyncio.to_thread(
+            translate_text,
+            body.text, body.target_language, body.source_language, body.agent_id,
+        )
+    except Exception as exc:  # noqa: BLE001
+        raise _voice_deep_error(exc) from exc
+    return {
+        "text": result.text,
+        "source_language": result.source_language,
+        "target_language": result.target_language,
+        "tier": result.tier,
+        "model": result.model,
+    }

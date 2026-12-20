@@ -1,5 +1,5 @@
 {
-  "count": 178,
+  "count": 185,
   "items": [
     {
       "license": "Apache-2.0",
@@ -84,6 +84,13 @@
       "registered": true,
       "risk": "low",
       "version": "1.9.5"
+    },
+    {
+      "license": "BSD-3-Clause",
+      "name": "av",
+      "registered": true,
+      "risk": "low",
+      "version": "14.4.0"
     },
     {
       "license": "MIT License",
@@ -231,6 +238,13 @@
       "registered": true,
       "risk": "low",
       "version": "2.3.0"
+    },
+    {
+      "license": "MIT",
+      "name": "et-xmlfile",
+      "registered": true,
+      "risk": "low",
+      "version": "2.0.0"
     },
     {
       "license": "MIT License",
@@ -560,6 +574,13 @@
       "registered": true,
       "risk": "low",
       "version": "0.6.0"
+    },
+    {
+      "license": "MIT",
+      "name": "openpyxl",
+      "registered": true,
+      "risk": "low",
+      "version": "3.1.5"
     },
     {
       "license": "Apache-2.0",
@@ -899,6 +920,13 @@
     },
     {
       "license": "MIT",
+      "name": "pysubs2",
+      "registered": true,
+      "risk": "low",
+      "version": "1.9.1"
+    },
+    {
+      "license": "MIT",
       "name": "pytest",
       "registered": true,
       "risk": "low",
@@ -938,6 +966,13 @@
       "registered": true,
       "risk": "low",
       "version": "0.0.33"
+    },
+    {
+      "license": "MIT",
+      "name": "python-pptx",
+      "registered": true,
+      "risk": "low",
+      "version": "1.0.2"
     },
     {
       "license": "MIT",
@@ -1029,6 +1064,13 @@
       "registered": true,
       "risk": "low",
       "version": "2026.11.9"
+    },
+    {
+      "license": "BSD-3-Clause",
+      "name": "reportlab",
+      "registered": true,
+      "risk": "low",
+      "version": "4.5.1"
     },
     {
       "license": "Apache Software License",
@@ -1239,6 +1281,13 @@
       "registered": true,
       "risk": "low",
       "version": "2.5.2"
+    },
+    {
+      "license": "BSD-2-Clause",
+      "name": "xlsxwriter",
+      "registered": true,
+      "risk": "low",
+      "version": "3.3.7"
     },
     {
       "license": "Apache-2.0",
