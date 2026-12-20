@@ -38,7 +38,9 @@ def sha256_bytes(data: bytes) -> str:
 
 
 def sha256_file(path: Path) -> str:
-    return sha256_bytes(path.read_bytes())
+    from ..common.file_hash import sha256_file as _go_sha256_file
+
+    return _go_sha256_file(path)
 
 
 def canonical_json(obj: Any) -> str:
