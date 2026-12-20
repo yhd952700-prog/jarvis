@@ -24,7 +24,6 @@ from .engine import (
 )
 from .persistence import AvatarStateStore, attach_persistence
 from .presentation import (
-    COLLABORATING_BADGE,
     MASCOT_IDS,
     full_presentation_matrix,
     presentation_for,
@@ -41,7 +40,6 @@ __all__ = [
     "DEPENDENCY_BLOCKED",
     "DEPENDENCY_RESOLVED",
     "MASCOT_IDS",
-    "COLLABORATING_BADGE",
     "presentation_for",
     "full_presentation_matrix",
     "STATE_LABELS_ZH",

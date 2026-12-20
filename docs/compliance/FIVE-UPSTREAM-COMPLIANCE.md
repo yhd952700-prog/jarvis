@@ -1722,7 +1722,7 @@ International License and credited to NVIDIA where Settings lists it.
 ## Paperclip
 移植包：`src/integrations/paperclip/`
 
-#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `d48b7794481d71d99a19ba8f6037a9bc`, 36857 bytes, verbatim)
+#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `0d14610c9b9545b69396e9fa2733d049`, 37969 bytes, verbatim)
 
 ````markdown
 # Third-party notices — Paperclip ports
@@ -2391,9 +2391,29 @@ SOFTWARE.
   check_thresholds warns core_unavailable, no fabricated delete
   horizon or capacity number).
 - LICENSE.txt unchanged verbatim copy.
+
+## Dual-engine forty-fourth batch A: avatar presentation core (2026-12-20)
+- sidecar/src/avatar-presentation.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE). IPC avatar.presentation with
+  Space envelope guard (global_legacy bucket, payload
+  space_id/avatar_presentation_space_id cross-space claim refused);
+  JARVIS avatar-presentation rules preserved verbatim (4680-case
+  differential parity vs deleted Python, 0 mismatches).
+- src/avatar_state/presentation.py: Python judgement deleted, now
+  adapter over src/dual_engine/avatar_presentation.py; avatar
+  identity, state engine, STATE_LABELS_ZH label authority and
+  detail values stay Python; only mascot index, state enum and
+  collaborating boolean cross IPC (batched), never an avatar_id,
+  bot id, waiting prompt, blocked reason or waiting-on name; core
+  unavailable fails closed (call raises, no fabricated
+  presentation).
+- LICENSE.txt unchanged verbatim copy.
 ````
 
-#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `c4dfddba270b1c6a3153aa68647713fa`, 63244 bytes, verbatim)
+#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `5c43dc1ee4cc3369f92b47a979da9f50`, 65161 bytes, verbatim)
 
 ````json
 {
@@ -3142,6 +3162,29 @@ SOFTWARE.
         "src/kernels/retention/capacity.py"
       ],
       "wiring_status": "wired default on: retention planning"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated presentation)",
+      "jarvis_path": "src/dual_engine/avatar_presentation.py",
+      "jarvis_paths": [
+        "src/dual_engine/avatar_presentation.py",
+        "sidecar/src/avatar-presentation.ts",
+        "src/avatar_state/presentation.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine forty-fourth batch A (2026-12-20): avatar presentation judgement (14-mascot x 13-state badge/animation/reduced-motion mapping, collaborating activity badge, per-state detail keys) true-ported to TypeScript sole authority sidecar/src/avatar-presentation.ts (IPC avatar.presentation, Space envelope guard with global_legacy bucket, fail-closed no fallback); Python src/avatar_state/presentation.py judgement deleted, adapter only over src/dual_engine/avatar_presentation.py (avatar identity, state engine, STATE_LABELS_ZH label authority and detail values stay Python; only mascot index, state enum and collaborating boolean cross IPC batched, never an avatar_id, bot id, waiting prompt, blocked reason or waiting-on name). Validator judgement form after packages/shared/src/validators/*; JARVIS criteria preserved verbatim (4680-case differential parity vs deleted Python, 0 mismatches).",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/avatar-presentation.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/avatar_state/presentation.py"
+      ],
+      "wiring_status": "wired default on: avatar presentation"
     }
   ],
   "note": "Per-module SBOM registration (source of truth for the ported-upstream components). Merged into the root CycloneDX SBOM docs/compliance/sbom-cyclonedx.json by scripts/generate_sbom.py (ported-components step reads this file); do not hand-edit the generated root inventory.",

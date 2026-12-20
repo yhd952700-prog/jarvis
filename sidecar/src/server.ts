@@ -87,6 +87,7 @@ import { dispatchAutomationGate } from "./automation-gate.ts";
 import { dispatchResourceSteward } from "./resource-steward.ts";
 import { dispatchRetentionPolicy } from "./retention-policy.ts";
 import { dispatchRetentionPlanning } from "./retention-planning.ts";
+import { dispatchAvatarPresentation } from "./avatar-presentation.ts";
 import { dispatchRuntime } from "./runtime/runtime-contract.ts";
 
 interface BootConfig {
@@ -407,7 +408,8 @@ async function dispatch(
     case "automation.gate":
     case "resource.steward":
     case "retention.policy":
-    case "retention.planning": {
+    case "retention.planning":
+    case "avatar.presentation": {
       // Space layer (final): signed envelope space must match params space.
       if (!envelopeSpaceId || envelopeSpaceId !== params.space_id) {
         throw new RpcError("CONTRACT_INVALID", "space mismatch", 403);
@@ -661,6 +663,12 @@ async function dispatch(
                                               })
                                           : method === "retention.planning"
                                             ? dispatchRetentionPlanning({
+                                                space_id: params.space_id as string,
+                                                method: params.op as string,
+                                                params: params.payload as Record<string, unknown>,
+                                              })
+                                          : method === "avatar.presentation"
+                                            ? dispatchAvatarPresentation({
                                                 space_id: params.space_id as string,
                                                 method: params.op as string,
                                                 params: params.payload as Record<string, unknown>,

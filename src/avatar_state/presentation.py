@@ -1,11 +1,17 @@
-"""14 吉祥物 × 13 状态表现映射（E 线 13 状态增量）。
+"""14 吉祥物 × 13 状态表现适配（双引擎第四十四批 A）。
 
-纯数据映射：每款吉祥物（jarvis-family-01..14）在每个员工状态下的
-状态徽标（label/icon/tone）、动画类（animation_class）与
-reduced-motion 静态降级（reduced_motion_class + static_badge）。
-前端左列表/中聊天/右电脑区/手机共用同一份映射（API 下发
-presentation 字段，前端模块 console-src/src/avatar-state 镜像类型）。
-素材开关默认关时不下发素材 URL，本映射只含表现类名与徽标文案。
+表现判定（状态徽标 icon/tone、动画类、reduced-motion 静态
+降级、协作活动徽标、每状态浮现的详情键）唯一权威是 TS 核心
+``sidecar/src/avatar-presentation.ts``（IPC
+``avatar.presentation``，批量一调用）；本模块旧判定表已删，
+只做适配：avatar 身份、状态引擎、``STATE_LABELS_ZH``（标签
+唯一权威，本地回填）与详情值留 Python 单真相。进 IPC 的只有
+mascot_index（0=未知占位、1..14 家族）/ state 枚举 /
+collaborating 布尔；avatar_id、bot id、等待提示/受阻原因/
+等待对象等用户内容绝不进 IPC，详情值按 TS 返回的
+detail_keys 本地回填。核心不可用抛错 fail-closed，绝不编造
+表现。素材开关默认关时不下发素材 URL，本映射只含表现类名
+与徽标文案。
 """
 
 from __future__ import annotations
@@ -16,41 +22,51 @@ from .engine import STATE_LABELS_ZH, AvatarState
 
 MASCOT_IDS = tuple(f"jarvis-family-{index:02d}" for index in range(1, 15))
 
-# 状态 -> (徽标图标名, 色调, 动画类, 静态降级徽标)
-_STATE_PRESENTATION: dict[AvatarState, tuple] = {
-    AvatarState.IDLE: ("dot", "neutral", "mascot-anim-idle", "待命"),
-    AvatarState.LISTENING: ("ear", "info", "mascot-anim-listening", "聆听"),
-    AvatarState.THINKING: ("thought", "info", "mascot-anim-thinking", "思考"),
-    AvatarState.PLANNING: ("list", "info", "mascot-anim-planning", "规划"),
-    AvatarState.WORKING: ("gear", "active", "mascot-anim-working", "工作中"),
-    AvatarState.TOOL_RUNNING: (
-        "wrench", "active", "mascot-anim-tool", "工具运行",
-    ),
-    AvatarState.AWAITING_APPROVAL: (
-        "shield", "attention", "mascot-anim-awaiting", "等待审批",
-    ),
-    AvatarState.WAITING_FOR_INPUT: (
-        "question", "attention", "mascot-anim-waiting-input", "等待输入",
-    ),
-    AvatarState.BLOCKED: (
-        "barrier", "warning", "mascot-anim-blocked", "受阻",
-    ),
-    AvatarState.COMPLETED: ("check", "success", "mascot-anim-completed", "已完成"),
-    AvatarState.ERROR: ("alert", "danger", "mascot-anim-error", "异常"),
-    AvatarState.PAUSED: ("pause", "muted", "mascot-anim-paused", "已暂停"),
-    AvatarState.OFFLINE: ("offline", "muted", "mascot-anim-offline", "离线"),
+# 详情键 -> detail 源键（值本地回填，不进 IPC）。
+_DETAIL_SOURCES = {
+    "waiting_prompt": "prompt",
+    "blocked_reason": "reason",
+    "blocked_waiting_on": "waiting_on",
 }
 
-# Collaborating 是 Working 的活动徽标，不是第 14 状态。
-COLLABORATING_BADGE = {
-    "activity": "collaborating",
-    "label_zh": "协作中",
-    "icon": "people",
-    "tone": "active",
-    "animation_class": "mascot-anim-collaborating",
-    "reduced_motion_class": "mascot-static",
-    "static_badge": "协作中",
-}
+
+def _mascot_index(avatar_id: str) -> int:
+    if avatar_id in MASCOT_IDS:
+        return MASCOT_IDS.index(avatar_id) + 1
+    return 0
+
+
+def _present_batch(items: list[dict]) -> list[dict]:
+    from src.dual_engine.avatar_presentation import (
+        GLOBAL_SPACE,
+        default_client,
+    )
+
+    result = default_client().call(
+        "present", GLOBAL_SPACE, {"items": items})
+    return list(result["presentations"])
+
+
+def _assemble(avatar_id, state, verdict, detail) -> dict:
+    label = STATE_LABELS_ZH[state]
+    result = {
+        "avatar_id": avatar_id or "",
+        "state": state.value,
+        "label_zh": label,
+        "badge": {
+            "icon": verdict["badge"]["icon"],
+            "tone": verdict["badge"]["tone"],
+            "label_zh": label,
+        },
+        "animation_class": verdict["animation_class"],
+        "reduced_motion_class": verdict["reduced_motion_class"],
+        "static_badge": verdict["static_badge"],
+        "activity_badge": verdict["activity_badge"],
+    }
+    detail = detail or {}
+    for key in verdict["detail_keys"]:
+        result[key] = str(detail.get(_DETAIL_SOURCES[key]) or "")
+    return result
 
 
 def presentation_for(
@@ -60,40 +76,34 @@ def presentation_for(
     detail: Mapping | None = None,
 ) -> dict:
     """单吉祥物单状态表现；未知 avatar_id 按通用占位仍给状态表现。"""
-    icon, tone, animation_class, static_badge = _STATE_PRESENTATION[state]
-    result = {
-        "avatar_id": avatar_id or "",
+    verdict = _present_batch([{
+        "mascot_index": _mascot_index(avatar_id or ""),
         "state": state.value,
-        "label_zh": STATE_LABELS_ZH[state],
-        "badge": {
-            "icon": icon,
-            "tone": tone,
-            "label_zh": STATE_LABELS_ZH[state],
-        },
-        "animation_class": animation_class,
-        "reduced_motion_class": "mascot-static",
-        "static_badge": static_badge,
-        "activity_badge": (
-            dict(COLLABORATING_BADGE)
-            if activity and activity.get("type") == "collaborating"
-            else None
-        ),
-    }
-    detail = detail or {}
-    if state is AvatarState.WAITING_FOR_INPUT:
-        result["waiting_prompt"] = str(detail.get("prompt") or "")
-    if state is AvatarState.BLOCKED:
-        result["blocked_reason"] = str(detail.get("reason") or "")
-        result["blocked_waiting_on"] = str(detail.get("waiting_on") or "")
-    return result
+        "activity_collaborating": bool(
+            activity and activity.get("type") == "collaborating"),
+    }])[0]
+    return _assemble(avatar_id, state, verdict, detail)
 
 
 def full_presentation_matrix() -> dict[str, dict[str, dict]]:
-    """14 吉祥物 × 13 状态全矩阵（配置下发/测试核对用）。"""
-    return {
-        avatar_id: {
-            state.value: presentation_for(avatar_id, state)
-            for state in AvatarState
+    """14 吉祥物 × 13 状态全矩阵（配置下发/测试核对用，批量一调用）。"""
+    states = list(AvatarState)
+    verdicts = _present_batch([
+        {
+            "mascot_index": index + 1,
+            "state": state.value,
+            "activity_collaborating": False,
         }
-        for avatar_id in MASCOT_IDS
-    }
+        for index in range(len(MASCOT_IDS))
+        for state in states
+    ])
+    matrix: dict[str, dict[str, dict]] = {}
+    pos = 0
+    for avatar_id in MASCOT_IDS:
+        row = {}
+        for state in states:
+            row[state.value] = _assemble(
+                avatar_id, state, verdicts[pos], None)
+            pos += 1
+        matrix[avatar_id] = row
+    return matrix

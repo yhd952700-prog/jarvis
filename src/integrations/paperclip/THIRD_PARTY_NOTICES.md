@@ -664,3 +664,23 @@ SOFTWARE.
   check_thresholds warns core_unavailable, no fabricated delete
   horizon or capacity number).
 - LICENSE.txt unchanged verbatim copy.
+
+## Dual-engine forty-fourth batch A: avatar presentation core (2026-12-20)
+- sidecar/src/avatar-presentation.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE). IPC avatar.presentation with
+  Space envelope guard (global_legacy bucket, payload
+  space_id/avatar_presentation_space_id cross-space claim refused);
+  JARVIS avatar-presentation rules preserved verbatim (4680-case
+  differential parity vs deleted Python, 0 mismatches).
+- src/avatar_state/presentation.py: Python judgement deleted, now
+  adapter over src/dual_engine/avatar_presentation.py; avatar
+  identity, state engine, STATE_LABELS_ZH label authority and
+  detail values stay Python; only mascot index, state enum and
+  collaborating boolean cross IPC (batched), never an avatar_id,
+  bot id, waiting prompt, blocked reason or waiting-on name; core
+  unavailable fails closed (call raises, no fabricated
+  presentation).
+- LICENSE.txt unchanged verbatim copy.

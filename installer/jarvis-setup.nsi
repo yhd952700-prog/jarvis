@@ -352,6 +352,10 @@ Function .onInit
   !insertmacro JarvisAdoptIfValid HKCU "Software\LIUHAO GLOBAL\Jarvis" "InstallDir"
   !insertmacro JarvisAdoptIfValid HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\{8F2B9C1E-4C0D-4A57-9D2E-6B1C3A5E7F90}_is1" "InstallLocation"
   !insertmacro JarvisAdoptIfValid HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\{8F2B9C1E-4C0D-4A57-9D2E-6B1C3A5E7F90}_is1" "InstallLocation"
+  ; 本面 HKLM Uninstall\Jarvis 登记同沿用（第四十四批 C）：43C 守卫
+  ; 已查此键，沿用面不查则 LIUHAO/_is1 登记已失时默认不沿用现存
+  ; 副本、守卫又拒异目录，升级被卡死。
+  !insertmacro JarvisAdoptIfValid HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis" "InstallLocation"
   ; 无登记有效安装：无 D 盘时回退 %LOCALAPPDATA%\Programs\Jarvis
   ; （与 Install-Jarvis.ps1 同口径），否则默认 D:\Jarvis。
   System::Call 'kernel32::GetDriveType(t "D:\") i .r0'

@@ -488,6 +488,21 @@
       "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
     },
     {
+      "delete_old": "src/avatar_state/presentation.py Python judgement deleted (14-mascot x 13-state badge/animation/reduced-motion mapping, collaborating activity badge, per-state detail keys); module is now the adapter over src/dual_engine/avatar_presentation.py (avatar identity, state engine, STATE_LABELS_ZH label authority and detail values stay Python single truth; only mascot index, state enum and collaborating boolean cross IPC batched, never an avatar_id, bot id, waiting prompt, blocked reason or waiting-on name), sidecar unavailable fails closed (call raises), never a fabricated presentation",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-avatar-presentation",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares MIT, covered by repository root LICENSE (MIT); no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form after packages/shared/src/validators/*; JARVIS avatar-presentation rules moved verbatim (4680-case differential parity vs deleted Python, 0 mismatches).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/avatar-presentation.ts (IPC avatar.presentation; Python adapter src/dual_engine/avatar_presentation.py + src/avatar_state/presentation.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-avatar-presentation",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
       "license": "Proprietary",
       "name": "jarvis-go-engine",
       "note": "JARVIS 自有 Go 引擎（go-engine/，仅 Go 标准库 BSD-3 静态链入），file.sha256 唯一权威、无状态判定侧车；随包路径 go-engine/bin/jarvis-go-engine.exe，CI 按 go-engine/go.mod 编译 win-amd64，stage PE 形态门 + 组装精确集 + Windows engine.hello 冒烟。",

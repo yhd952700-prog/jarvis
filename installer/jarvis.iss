@@ -808,7 +808,19 @@ begin
     Dir := '';
     if RegQueryStringValue(HKCU, 'Software\LIUHAO GLOBAL\Jarvis',
          'InstallDir', Dir) and (Dir <> '') and DirExists(Dir) then
-      Result := Dir;
+      Result := Dir
+    else
+    begin
+      { NSIS 面 HKLM Uninstall\Jarvis 登记同沿用（第四十四批 C）：
+        43C 守卫已查此键，沿用面不查则 LIUHAO/_is1 登记已失时
+        默认不沿用现存副本、守卫又拒异目录，升级被卡死。 }
+      Dir := '';
+      if RegQueryStringValue(HKLM,
+           'Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis',
+           'InstallLocation', Dir) and (Dir <> '') and
+         DirExists(Dir) then
+        Result := Dir;
+    end;
   end;
 end;
 

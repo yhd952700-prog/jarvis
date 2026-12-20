@@ -558,6 +558,19 @@ class SidecarSupervisor:
                                 is SupervisorState.RUNNING
                                 and self._child is child
                                 and child.proc.poll() is None):
+                            if cancel_event is not None \
+                                    and cancel_event.is_set():
+                                # Delivery fence (44B): cancel
+                                # checked at the loop top, but a
+                                # cancel landing during the
+                                # estop/poll delivery segment was
+                                # still handed a running
+                                # supervisor. Estop ran first, so
+                                # a stop in the same window still
+                                # reports its true reason; only
+                                # this caller's result is
+                                # abandoned as cancelled.
+                                raise SidecarCancelled()
                             return
                     continue
                 # Dead child, monitor has not flipped to RESTARTING

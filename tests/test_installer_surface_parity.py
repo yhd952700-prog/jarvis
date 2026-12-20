@@ -1056,3 +1056,31 @@ def test_second_copy_guard_covers_nsi_uninstall_key_all_faces() -> None:
         '@("HKLM:\\Software\\Microsoft\\Windows\\CurrentVersion'
         '\\Uninstall\\Jarvis", "InstallLocation")'
         in ps1_guard)
+
+
+def test_adopt_registered_dir_covers_nsi_uninstall_key() -> None:
+    """Forty-fourth C: the second-copy guard covers the NSIS
+    HKLM Uninstall\\Jarvis InstallLocation on all faces (43C), and
+    PS1's registered-dir list (guard + adoption) includes it, but
+    the NSI .onInit adoption (JarvisAdoptIfValid set) and the ISS
+    PreviousInstallLocation/CrossFaceInstallDir never read it.
+    With the LIUHAO and _is1 registrations gone and
+    Uninstall\\Jarvis still pointing at an existing copy, the
+    default target did not adopt that copy and the 43C guard then
+    rejected every other directory -- the upgrade was stuck.
+    Both adoption surfaces must include that registration."""
+    nsi_init = NSI.split("Function .onInit", 1)[1].split(
+        "FunctionEnd", 1)[0]
+    assert (
+        'JarvisAdoptIfValid HKLM "Software\\Microsoft\\Windows'
+        '\\CurrentVersion\\Uninstall\\Jarvis" "InstallLocation"'
+        in nsi_init)
+    iss_prev = ISS.split(
+        "function PreviousInstallLocation", 1)[1].split(
+        "{ 读命令行", 1)[0]
+    iss_cross = ISS.split(
+        "function CrossFaceInstallDir", 1)[1].split(
+        "{ 跨面登记的数据目录", 1)[0]
+    assert (
+        "'Software\\Microsoft\\Windows\\CurrentVersion"
+        "\\Uninstall\\Jarvis'" in iss_prev + iss_cross)

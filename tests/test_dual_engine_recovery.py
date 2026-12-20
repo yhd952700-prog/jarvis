@@ -4730,3 +4730,38 @@ def test_supervisor_restart_final_delivery_fences(monkeypatch):
     with pytest.raises(SidecarError):
         sup.restart(cancel_event=cancel)
     assert stops == [True]
+
+
+def test_supervisor_ensure_running_delivery_cancel_event(monkeypatch):
+    """Regression (44B): ensure_running() checks cancel at the loop
+    top (33B) and fences estop/latch/child at RUNNING delivery, but
+    a cancel landing during that delivery segment (after the
+    loop-top check) was never re-checked -- the cancelled caller
+    was still handed a running supervisor. The delivery fence must
+    raise SidecarCancelled (estop first, so a stop in the same
+    window still reports its true reason)."""
+    import threading
+
+    from src.dual_engine.client import SidecarCancelled
+    from src.dual_engine.supervisor import _Child
+
+    cancel = threading.Event()
+    sup = SidecarSupervisor(SidecarConfig(request_timeout_s=2.0))
+
+    class StubProc:
+        pid = 999994
+
+        def poll(self):
+            return None
+
+    sup._child = _Child(proc=StubProc(), token="x")  # type: ignore[arg-type]
+    sup._state = SupervisorState.RUNNING
+
+    def estop_check_then_cancel():
+        cancel.set()  # cancel lands in the delivery segment
+        return False
+
+    monkeypatch.setattr(
+        sup, "_global_estop_active", estop_check_then_cancel)
+    with pytest.raises(SidecarCancelled):
+        sup.ensure_running(allow_start=False, cancel_event=cancel)

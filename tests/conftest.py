@@ -1468,3 +1468,22 @@ __all__ = [
     "pytest_addoption",
     "loopback_inference_server",
 ]
+
+@pytest.fixture(autouse=True)
+def _avatar_presentation_ts_core(monkeypatch):
+    """Avatar presentation judgement sole authority is the TS core
+    (dual44 A): inject the explicit one-shot test transport so
+    avatar/API tests judge through
+    sidecar/src/avatar-presentation.ts, never a Python copy.
+    Scoped to this core only; other cores keep their own
+    injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.avatar_presentation as contract
+
+    client = contract.oneshot_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield
