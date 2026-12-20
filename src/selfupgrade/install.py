@@ -62,7 +62,7 @@ def installed_version(install_dir: Path) -> str:
         text = path.read_text(encoding="utf-8")
     except OSError:
         return ""
-    match = re.search(r'^APP_VERSION\s*=\s*"([^"]+)"', text, re.MULTILINE)
+    match = re.search(r'^APP_VERSION\s*=\s*["\']([^"\']+)["\']', text, re.MULTILINE)
     return match.group(1) if match else ""
 
 

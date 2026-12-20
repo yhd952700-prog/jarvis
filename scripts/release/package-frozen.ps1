@@ -247,7 +247,7 @@ if ($recent.Count -eq 0) {
 # 1.3 版本号全链一致（pyproject / src/version.py / 安装脚本）。
 $pyVersion = (Select-String -Path (Join-Path $RepoRoot "pyproject.toml") -Pattern '^version\s*=\s*"([^"]+)"' |
     Select-Object -First 1).Matches[0].Groups[1].Value
-$srcVersion = (Select-String -Path (Join-Path $RepoRoot "src\version.py") -Pattern 'APP_VERSION\s*=\s*"([^"]+)"' |
+$srcVersion = (Select-String -Path (Join-Path $RepoRoot "src\version.py") -Pattern '^APP_VERSION\s*=\s*["'']([^"'']+)["'']' |
     Select-Object -First 1).Matches[0].Groups[1].Value
 $issVersion = (Select-String -Path (Join-Path $RepoRoot "installer\jarvis.iss") -Pattern '#define AppVersion "([^"]+)"' |
     Select-Object -First 1).Matches[0].Groups[1].Value

@@ -94,7 +94,7 @@ function Resolve-Version {
     if (-not (Test-Path $versionPy)) {
         throw "找不到版本号唯一真源：$versionPy"
     }
-    $match = Select-String -Path $versionPy -Pattern '^APP_VERSION\s*=\s*"([^"]+)"' |
+    $match = Select-String -Path $versionPy -Pattern '^APP_VERSION\s*=\s*["'']([^"'']+)["'']' |
         Select-Object -First 1
     if (-not $match) {
         throw "无法从 $versionPy 解析 APP_VERSION（版本号唯一真源缺失）"

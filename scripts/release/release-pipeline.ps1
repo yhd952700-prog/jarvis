@@ -84,7 +84,7 @@ if (-not $PythonExe) {
 if (-not $Version) {
     $versionPy = Join-Path $RepoRoot "src\version.py"
     if (-not (Test-Path $versionPy)) { throw "找不到版本号真源：$versionPy" }
-    $m = Select-String -Path $versionPy -Pattern '^APP_VERSION\s*=\s*"([^"]+)"' | Select-Object -First 1
+    $m = Select-String -Path $versionPy -Pattern '^APP_VERSION\s*=\s*["'']([^"'']+)["'']' | Select-Object -First 1
     if (-not $m) { throw "无法从 $versionPy 解析 APP_VERSION" }
     $Version = $m.Matches[0].Groups[1].Value
 }

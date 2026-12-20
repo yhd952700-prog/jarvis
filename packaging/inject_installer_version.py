@@ -34,7 +34,7 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
-VERSION_RE = re.compile(r'^APP_VERSION\s*=\s*"([^"]+)"', re.M)
+VERSION_RE = re.compile(r'^APP_VERSION\s*=\s*["\']([^"\']+)["\']', re.M)
 NSI_DEFINE_RE = re.compile(r'(!define VERSION ")[^"]*(")', re.M)
 VERSION_LITERAL_RE = re.compile(r"\d+\.\d+\.\d+")
 PS1_VERSION_LITERAL_RE = re.compile(r'\$Version\s*=\s*"[^"]+"')

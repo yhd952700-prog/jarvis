@@ -131,7 +131,7 @@ def brand_lockup() -> str:
 
 def app_version() -> str:
     text = _read(REPO_ROOT / "src" / "version.py")
-    match = re.search(r'APP_VERSION\s*=\s*"([^"]+)"', text)
+    match = re.search(r'^APP_VERSION\s*=\s*["\']([^"\']+)["\']', text, re.M)
     if not match:
         raise SystemExit("无法从 src/version.py 读取 APP_VERSION")
     return match.group(1)
