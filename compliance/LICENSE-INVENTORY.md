@@ -3,11 +3,12 @@
 > 由 `scripts/license_inventory.py` 生成，禁止手改。主锁源
 > `requirements.txt`，许可证登记 `oss-registry.yaml`，与 E26 SBOM
 > `docs/compliance/sbom-cyclonedx.json` 对齐；`--check` 查漂移。
-> 共 231 项，未登记 17 项（标 UNREGISTERED，不编造许可证）。
+> 共 241 项，未登记 17 项（标 UNREGISTERED，不编造许可证）。
 
 | 包 | 版本 | 许可证 | 风险 |
 |---|---|---|---|
 | a2a-sdk | 1.4.0 | UNREGISTERED | unknown |
+| absl-py | 2.5.1 | Apache-2.0 | low |
 | aiofile | 3.12.3 | Apache-2.0 | low |
 | aiohappyeyeballs | 2.7.1 | Python Software Foundation License | low |
 | aiohttp | 3.14.5 | Apache-2.0 AND MIT | low |
@@ -37,6 +38,7 @@
 | cffi | 2.1.1 | MIT-0 | low |
 | charset-normalizer | 3.5.3 | MIT | low |
 | click | 8.5.1 | BSD-3-Clause | low |
+| cloudpickle | 3.1.3 | BSD License | low |
 | clr-loader | 0.3.1 | MIT | low |
 | colorama | 0.4.6 | BSD License | low |
 | comtypes | 1.5.0 | MIT | low |
@@ -88,7 +90,9 @@
 | jeepney | 0.9.0 | UNREGISTERED | unknown |
 | jinja2 | 3.1.6 | BSD License | low |
 | jiter | 0.19.0 | MIT | low |
+| joblib | 1.6.0 | BSD-3-Clause | low |
 | joserfc | 1.8.0 | BSD License | low |
+| json-repair | 0.64.10 | MIT | low |
 | json-rpc | 1.15.3 | UNREGISTERED | unknown |
 | jsonpointer | 3.12 | BSD-3-Clause | low |
 | jsonref | 1.1.0 | MIT | low |
@@ -110,6 +114,7 @@
 | multidict | 7.2.1 | Apache License 2.0 | low |
 | mypy-boto3-bedrock-runtime | 1.44.8 | MIT | low |
 | neo4j | 6.4.1 | Apache-2.0 | low |
+| nltk | 3.10.4 | Apache-2.0 | low |
 | numpy | 2.5.4 | BSD License | low |
 | oauthlib | 4.0.1 | BSD-3-Clause | low |
 | odfpy | 1.4.1 | Apache-2.0 | review |
@@ -171,12 +176,14 @@
 | pyotp | 2.10.0 | MIT | low |
 | pypdf | 7.0.1 | BSD-3-Clause | low |
 | pyperclip | 1.11.0 | BSD License | low |
+| pyrage | 1.3.0 | MIT | low |
 | pysubs2 | 1.9.1 | MIT | low |
 | pytest | 9.2.0 | MIT | low |
 | pytest-asyncio | 1.5.0 | Apache-2.0 | low |
 | python-dateutil | 2.9.0.post0 | BSD-3-Clause | low |
 | python-docx | 1.2.0 | MIT | low |
 | python-dotenv | 1.2.4 | BSD-3-Clause | low |
+| python-frontmatter | 1.3.0 | MIT | low |
 | python-multipart | 0.0.33 | Apache-2.0 | low |
 | python-pptx | 1.0.2 | MIT | low |
 | pythonnet | 3.2.1 | MIT | low |
@@ -201,7 +208,9 @@
 | restrictedpython | 9.0 | ZPL-2.1 | review |
 | rich | 15.0.0 | MIT License | low |
 | rich-rst | 2.2.0 | MIT | low |
+| rouge-score | 0.1.2 | Apache-2.0 | low |
 | rpds-py | 2026.9.1 | MIT | low |
+| sacrebleu | 2.6.0 | Apache-2.0 | low |
 | secretstorage | 3.5.0 | UNREGISTERED | unknown |
 | segno | 1.6.6 | BSD-3-Clause | low |
 | sentry-sdk | 3.1.0 | MIT | low |
@@ -215,6 +224,7 @@
 | sse-starlette | 3.7.0 | BSD-3-Clause | low |
 | starlette | 1.10.0 | BSD-3-Clause | low |
 | structlog | 26.1.0 | MIT OR Apache-2.0 | low |
+| tabulate | 0.10.0 | MIT | low |
 | tenacity | 9.1.4 | Apache-2.0 | low |
 | tqdm | 4.70.1 | MPL-2.0 AND MIT | low |
 | trafilatura | 2.4.0 | Apache-2.0 | low |

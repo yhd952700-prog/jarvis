@@ -380,18 +380,23 @@ def test_pairing_management_ui_wired(desktop):
     # 一次）、可撤销设备逐台撤销行。仍经 /ui2/ 真服务页断言。
     r = desktop.get("/ui2/")
     assert r.status_code == 200
+    # host-modular: 设置宿主模块为懒 chunk，配对行真身在该 chunk，
+    # 经同源 /ui2/assets/ 真服务取回与 index 合并断言。
+    chunk = desktop.get("/ui2/assets/host-settings.js")
+    assert chunk.status_code == 200
+    r_text = r.text + chunk.text
     for hook in ('"设备"', "暂无已配对设备",
                  '"生成配对码"', "opsSnapshot",
                  "A.createPairingCode()", "配对码已生成，只显示这一次",
                  'A.listPairedDevices()',
                  "devs.filter(function(d){return d.can_revoke})"):
-        assert hook in r.text, hook
+        assert hook in r_text, hook
     # 设备名不进 onclick 字符串（名字含反斜杠/引号时防破串注入）：
     # 第四批片A：设备名/ID 进结构化快照，React 文本渲染
     # 设备名只作转义后的文本渲染
-    assert "revokes:devs.filter" in r.text  # 第四批片A结构化快照
-    assert "d.name||d.device_id" in r.text
-    assert "pairRevoke('${id}')" not in r.text
+    assert "revokes:devs.filter" in r_text  # 第四批片A结构化快照
+    assert "d.name||d.device_id" in r_text
+    assert "pairRevoke('${id}')" not in r_text
 
 
 def test_relay_device_not_visible_or_revocable_by_other_principal(env, monkeypatch):

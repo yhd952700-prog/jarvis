@@ -12,6 +12,7 @@ import pytest
 from src.evaluation.golden_regression import (
     GOLDEN_CASES,
     SUPPORTED_METRICS,
+    GoldenModelUnavailable,
     GoldenRegression,
     validate_cases,
 )
@@ -137,6 +138,91 @@ class TestBaselineAndRegression:
         assert result["blocked"] is False
 
 
+class FakeProvider:
+    """Stand-in for the Model Hub runtime provider (chat contract)."""
+
+    def __init__(self, answer="ok", model="fake-real-model", fail_on=None):
+        self.answer = answer
+        self.model = model
+        self.fail_on = fail_on
+        self.prompts = []
+
+    def chat(self, messages, **kwargs):
+        prompt = messages[-1]["content"]
+        self.prompts.append(prompt)
+        if self.fail_on and self.fail_on in prompt:
+            raise RuntimeError("upstream down")
+        return self.answer
+
+
+class MockProvider(FakeProvider):
+    pass
+
+
+class TestProductionModelRun:
+    def test_model_answers_all_cases_and_baseline_carries_model(
+            self, tmp_path):
+        reg = runner(tmp_path, {"ok": 1.0})
+        provider = FakeProvider()
+        result = reg.run_with_provider(provider)
+        assert provider.prompts == [c.prompt for c in GOLDEN_CASES]
+        assert result["score"] == pytest.approx(1.0)
+        assert result["source"] == "model"
+        assert result["model"] == "fake-real-model"
+        assert result["eligible_for_baseline"] is True
+        status = reg.set_baseline()
+        assert status["baseline_score"] == pytest.approx(1.0)
+        assert status["baseline_model"] == "fake-real-model"
+        assert status["last_model"] == "fake-real-model"
+        assert status["last_source"] == "model"
+        assert status["blocked"] is False
+
+    def test_missing_or_mock_model_never_scores(self, tmp_path):
+        reg = runner(tmp_path, {"ok": 1.0})
+        with pytest.raises(GoldenModelUnavailable):
+            reg.run_with_provider(None)
+        with pytest.raises(GoldenModelUnavailable):
+            reg.run_with_provider(MockProvider())
+        assert reg.status()["last_score"] is None
+
+    def test_generation_failure_blocks_without_score(self, tmp_path):
+        reg = runner(tmp_path, {"ok": 1.0})
+        reg.run_with_provider(FakeProvider())
+        reg.set_baseline()
+        broken = FakeProvider(fail_on=GOLDEN_CASES[0].prompt[:20])
+        result = reg.run_with_provider(broken)
+        assert result["blocked"] is True
+        assert result["score"] is None
+        assert result["eligible_for_baseline"] is False
+        assert any(r.startswith("model_generation_failed:")
+                   for r in result["reasons"])
+        assert reg.status()["blocked"] is True
+
+    def test_intentionally_broken_answers_block_gate(self, tmp_path):
+        # 故意改坏: baseline from good answers, then degraded answers
+        # must trip must-pass + regression and the gate must block.
+        from src.evaluation.golden_gate import check_golden_gate
+
+        reg = runner(tmp_path, {"ok": 1.0, "bad": 0.0})
+        reg.run_with_provider(FakeProvider(answer="ok"))
+        reg.set_baseline()
+        store = str(tmp_path / "golden.json")
+        ok = check_golden_gate(
+            "test", status_provider=lambda: GoldenRegression(
+                store_path=store).status())
+        assert ok.allowed is True and ok.state == "passed"
+        result = reg.run_with_provider(FakeProvider(answer="bad"))
+        assert result["blocked"] is True
+        assert any(r.startswith("must_pass_failed:")
+                   for r in result["reasons"])
+        assert any(r.startswith("regression:")
+                   for r in result["reasons"])
+        blocked = check_golden_gate(
+            "test", status_provider=lambda: GoldenRegression(
+                store_path=store).status())
+        assert blocked.allowed is False and blocked.state == "blocked"
+
+
 class TestLlmEvalMissing:
     def test_production_default_fail_closed_without_llm_eval(self, tmp_path):
         if importlib.util.find_spec("src.evaluation.llm_eval") is not None:
@@ -184,3 +270,32 @@ class TestApi:
         assert status["baseline_score"] == pytest.approx(1.0)
         assert status["blocked"] is False
         assert status["last_run_at"] is not None
+
+    def test_run_without_outputs_uses_configured_model(
+            self, tmp_path, monkeypatch):
+        from src.model_hub import runtime
+
+        client = self._client(tmp_path, monkeypatch)
+        monkeypatch.setattr(
+            runtime, "provider_for_agent",
+            lambda agent_id="": FakeProvider())
+        run = client.post("/v1/golden/run", json={}).json()
+        assert run["score"] == pytest.approx(1.0)
+        assert run["source"] == "model"
+        assert run["model"] == "fake-real-model"
+        status = client.post("/v1/golden/baseline").json()
+        assert status["baseline_model"] == "fake-real-model"
+
+    def test_run_without_model_is_honest_503(self, tmp_path, monkeypatch):
+        from src.model_hub import runtime
+
+        client = self._client(tmp_path, monkeypatch)
+        monkeypatch.setattr(
+            runtime, "provider_for_agent", lambda agent_id="": None)
+        resp = client.post("/v1/golden/run", json={})
+        assert resp.status_code == 503
+        assert resp.json()["detail"]["code"] == \
+            "golden_model_unavailable"
+        # No fabricated run was recorded.
+        assert client.get("/v1/golden/status").json()["last_score"] \
+            is None

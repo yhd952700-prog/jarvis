@@ -14,8 +14,16 @@ def test_pins_and_config_present():
     assert gate.BANDIT_PIN == "bandit==1.9.4"
     assert gate.PIP_AUDIT_PIN == "pip-audit==2.10.1"
     assert (ROOT / ".gitleaks.toml").exists()
+    baseline = json.loads((ROOT / ".gitleaks-baseline.json").read_text())
+    assert baseline and all(
+        entry["Secret"] == "REDACTED" for entry in baseline)
+    assert gate.PIP_AUDIT_IGNORE == [
+        "PYSEC-2026-4403", "PYSEC-2026-4404",
+        "PYSEC-2026-4405", "PYSEC-2026-4406"]
     ci = (ROOT / ".github/workflows/ci.yml").read_text()
-    assert "security_gate.py" in ci
+    assert "security_gate.py --hard" in ci
+    assert "--baseline-path .gitleaks-baseline.json" in ci
+    assert "--disable-pip" in ci
     assert "gitleaks" in ci.lower()
 
 

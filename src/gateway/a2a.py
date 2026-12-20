@@ -63,6 +63,8 @@ from src.common.data_paths import data_dir_or_default as _data_dir
 from .account_context import deny, require_account_principal, require_write_account_principal
 
 from src.common.markdown_structure import categorized_bullet_items
+from src.common.task_priority import (
+    DEFAULT_PRIORITY, normalize_priority, priority_sort_key)
 from src._time import utc_now_iso_aware as _now_iso
 
 logger = logging.getLogger(__name__)
@@ -1312,6 +1314,9 @@ class DispatchQueue:
 
     队列满了也不丢任务：多出来的进“溢出区”（落盘在 a2a 状态里），
     前面空出位置就接着派；状态页如实显示排队数与溢出数，并给人话提示。
+    调度序 = 有效优先级（含 aging，task_priority 唯一口径）
+    降序、同档 FIFO：resident_pump 经 start_next 真消费此序，
+    不是展示排序。溢出区补位同样按调度序挑下一件。
     """
 
     def __init__(self, max_concurrency: int = DISPATCH_MAX_CONCURRENCY,
@@ -1325,7 +1330,16 @@ class DispatchQueue:
     def submit(self, task: Dict[str, Any]) -> Dict[str, Any]:
         item = dict(task)
         item.setdefault("id", str(uuid.uuid4()))
+        item["priority"] = (normalize_priority(item.get("priority"))
+                            or DEFAULT_PRIORITY)
         item["submitted_at"] = _now_iso()
+        # aging 计时锚：调用方给了 created_at_epoch（真任务创建时间）
+        # 就沿用，否则以提交时刻计。内部字段不改对外 id/状态口径。
+        try:
+            item["_submitted_epoch"] = float(
+                item.get("created_at_epoch") or time.time())
+        except (TypeError, ValueError):
+            item["_submitted_epoch"] = time.time()
         with self._lock:
             if len(self._queued) >= self.max_queue:
                 state = load_state()
@@ -1337,18 +1351,34 @@ class DispatchQueue:
                     "message": "派活太多了，你的任务已排进溢出区等着，不会丢；前面空出来就接着派。",
                 }
             self._queued.append(item)
-            position = len(self._queued)
+            ordered = sorted(self._queued, key=self._sort_key)
+            position = [str(x.get("id")) for x in ordered].index(
+                str(item["id"])) + 1
         return {"id": item["id"], "state": "queued", "position": position,
                 "message": f"已排队，前面还有 {position - 1} 个任务。" if position > 1 else "已排队，马上就派。"}
 
+    @staticmethod
+    def _sort_key(item: Dict[str, Any]) -> tuple:
+        epoch = item.get("_submitted_epoch")
+        if epoch is None:
+            epoch = item.get("created_at_epoch")
+        try:
+            epoch = float(epoch) if epoch is not None else None
+        except (TypeError, ValueError):
+            epoch = None
+        return priority_sort_key(item.get("priority"), epoch,
+                                 str(item.get("id") or ""))
+
     def start_next(self) -> Optional[Dict[str, Any]]:
-        """取下一个任务开始跑（调用方执行完要调 finish）。并发满了返回 None。"""
+        """按调度序取下一件开始跑（有效优先级降序、同档 FIFO；
+        调用方执行完要调 finish）。并发满了返回 None。"""
         if _governance_dispatch_blocked():
             return None
         with self._lock:
             if len(self._running) >= self.max_concurrency or not self._queued:
                 return None
-            item = self._queued.popleft()
+            item = min(self._queued, key=self._sort_key)
+            self._queued.remove(item)
             self._running[item["id"]] = item
             return item
 
@@ -1373,11 +1403,14 @@ class DispatchQueue:
             done = self._running.pop(str(task_id), None)
             if done is None:
                 return None
-            # 溢出区有任务就补进主队列，顺序不变。
+            # 溢出区有任务就补进主队列：按调度序挑下一件
+            # （重要先做，aging 同口径），不按落盘先后硬排。
             state = load_state()
             overflow = state.get("dispatch_overflow", [])
             if overflow and len(self._queued) < self.max_queue:
-                self._queued.append(overflow.pop(0))
+                nxt = min(overflow, key=self._sort_key)
+                overflow.remove(nxt)
+                self._queued.append(nxt)
                 save_state(state)
             return done
 
@@ -1512,9 +1545,15 @@ def backup_status() -> Dict[str, Any]:
         protection["backup_encrypted"] = sum(
             1 for item in items if item.get("encrypted"))
         protection["backup_plain"] = len(items) - protection["backup_encrypted"]
+        protection["backup_age"] = sum(
+            1 for item in items if item.get("encryption_format") == "age")
+        protection["backup_legacy"] = sum(
+            1 for item in items if item.get("encryption_format") == "legacy-lhbak")
     except Exception:  # noqa: BLE001
         protection["backup_encrypted"] = None
         protection["backup_plain"] = None
+        protection["backup_age"] = None
+        protection["backup_legacy"] = None
     try:
         from ..sync import state as _sync_state
 
@@ -1738,10 +1777,15 @@ def restore_backup_by_id(backup_id: str, *, collection: str = "auto") -> Dict[st
 
 
 def run_restore_drill() -> Dict[str, Any]:
-    """恢复演练：校验最近备份（校验和＋解开），跑通/跑不通都如实记一条。"""
-    outcome = restore_latest_backup(dry_run=True)
+    """恢复演练：真恢复最近备份到临时目录并对账，跑通/跑不通都如实记一条。"""
+    from ..backup.auto_backup import run_temp_restore_drill
+
+    outcome = run_temp_restore_drill(_data_dir())
     record = {"at": _now_iso(), "ok": bool(outcome.get("ok")),
               "backup_id": outcome.get("backup_id"),
+              "encryption_format": outcome.get("encryption_format"),
+              "restored_files": outcome.get("restored_files"),
+              "restored_bytes": outcome.get("restored_bytes"),
               "message": outcome.get("message", "")}
     state = load_state()
     state.setdefault("drills", []).append(record)

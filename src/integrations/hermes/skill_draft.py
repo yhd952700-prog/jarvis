@@ -19,10 +19,10 @@ error ordering -- the seven risk-scan patterns, and the
 approve/reject state rules) lives ONLY in
 ``sidecar/src/skill-draft.ts``; the Python judgement that lived
 here was deleted. This module is the adapter: it extracts the
-frontmatter *shape* with PyYAML (the same YAML authority as
+frontmatter *shape* via the python-frontmatter single outlet
+(src/common/skill_frontmatter.py, same authority as
 gateway/skill_import.split_frontmatter -- the hand-written
-per-line parser deleted 2026-12-19 is not resurrected in either
-language), sends document text + shape to the core via
+per-line parsers are not resurrected in either language), sends document text + shape to the core via
 ``src/dual_engine/skill_draft.py``, and mints draft IDs / the
 content hash after the core validates. Shape extraction and
 identity minting are not judgements. Core unavailable fails
@@ -72,7 +72,6 @@ import uuid
 from dataclasses import dataclass
 from typing import Any, Optional
 
-import yaml
 
 ENABLED_ENV = "JARVIS_HERMES_SKILL_DRAFT_ENABLED"
 
@@ -129,44 +128,6 @@ class SkillDraft:
 # -- YAML shape extraction (syntax only; judgement is the TS core's) ---------
 
 
-class _FrontmatterLoader(yaml.SafeLoader):
-    """SafeLoader without YAML 1.1 bool resolution.
-
-    Frontmatter name/description are strings: ``name: yes`` is the slug
-    "yes", not boolean True (slug names yes/no/on/off/true/false must
-    survive).
-    """
-
-
-_FrontmatterLoader.yaml_implicit_resolvers = {
-    key: [
-        (tag, regexp)
-        for tag, regexp in resolvers
-        if tag != "tag:yaml.org,2002:bool"
-    ]
-    for key, resolvers in yaml.SafeLoader.yaml_implicit_resolvers.items()
-}
-
-
-def _reject_aliases(node, seen: set) -> None:
-    """Fail closed on anchor aliases (alias-expansion surface).
-
-    PyYAML compose returns the anchored node object itself at each alias
-    site, so a repeated node identity is an alias (merge keys included).
-    """
-    if id(node) in seen:
-        raise ValueError("frontmatter aliases are not allowed")
-    seen.add(id(node))
-    value = getattr(node, "value", None)
-    if isinstance(value, list):
-        for item in value:
-            if isinstance(item, tuple):
-                for sub in item:
-                    _reject_aliases(sub, seen)
-            else:
-                _reject_aliases(item, seen)
-
-
 def _value_shape(value: Any) -> dict:
     """Tag a raw YAML value by kind for the TS core; no verdict here."""
     if value is None:
@@ -183,46 +144,24 @@ def _value_shape(value: Any) -> dict:
 def _frontmatter_shape(text: Any) -> Optional[dict]:
     """Extract the frontmatter shape, or None when there is none to read.
 
-    Delimiter/emptiness/size *judgement* is the TS core's; this only
-    locates the frontmatter block so PyYAML can read its syntax. When
-    the block cannot be located the core judges the document from the
-    text alone. YAML syntax failures travel as the error class string
-    (never echoing the offending frontmatter) for the core to order
-    against the other rules.
+    Delimiter/emptiness/size *judgement* is the TS core's; locating
+    and parsing the block is delegated to the python-frontmatter
+    single outlet (src/common/skill_frontmatter.py). YAML syntax
+    failures travel as the error class string (never echoing the
+    offending frontmatter) for the core to order against the rules.
     """
-    if not isinstance(text, str):
+    from src.common.skill_frontmatter import parse_skill_frontmatter
+
+    result = parse_skill_frontmatter(text)
+    if result.status == "none":
         return None
-    lines = text.splitlines()
-    if not lines or lines[0].strip() != "---":
-        return None
-    end = None
-    for i in range(1, len(lines)):
-        if lines[i].strip() == "---":
-            end = i
-            break
-    if end is None:
-        return None
-    raw = "\n".join(lines[1:end])
-    loader = _FrontmatterLoader(raw)
-    try:
-        node = loader.get_single_node()
-        if node is None:
-            return {"name": {"kind": "missing"},
-                    "description": {"kind": "missing"}, "error": None}
-        _reject_aliases(node, set())
-        data = loader.construct_document(node)
-    except ValueError as exc:
-        return {"error": str(exc)}
-    except yaml.YAMLError:
-        return {"error": "frontmatter is not valid YAML"}
-    finally:
-        loader.dispose()
-    if data is None:
+    if result.status == "error":
+        return {"error": result.error}
+    if result.status == "empty" or result.data is None:
         return {"name": {"kind": "missing"},
                 "description": {"kind": "missing"}, "error": None}
-    if not isinstance(data, dict):
-        return {"error": "frontmatter must be a YAML mapping"}
-    meta = {str(key).strip().lower(): value for key, value in data.items()}
+    meta = {key.strip().lower(): value
+            for key, value in result.data.items()}
     return {
         "name": _value_shape(meta["name"]) if "name" in meta
         else {"kind": "missing"},

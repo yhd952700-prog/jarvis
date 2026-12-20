@@ -315,27 +315,22 @@ Example output format:
             raise RuntimeError(f"Goal decomposition failed: {e}")
 
     def _parse_decomposition_response(self, response: str) -> List[Dict[str, Any]]:
-        """Parse AI response into task list."""
-        import json
-        import re
+        """Parse AI response into task list.
 
-        # Try to extract JSON from response
-        # Look for JSON array in the response
-        json_match = re.search(r'\[.*\]', response, re.DOTALL)
-        if json_match:
-            json_str = json_match.group()
-            try:
-                return json.loads(json_str)
-            except json.JSONDecodeError:
-                pass
+        提取+畸形修复唯一权威 src.common.llm_json（json-repair 单出口，
+        2026-12-20 小众线 B 分片 A 真替换手写正则提取）；修复结果须为
+        dict 列表才采用，否则回落通用任务（旧契约不变）。
+        """
+        from src.common.llm_json import parse_llm_json
 
-        # Fallback: try to parse as JSON directly
         try:
-            return json.loads(response)
-        except json.JSONDecodeError:
-            pass
-
-        # Last resort: create fallback tasks
+            value = parse_llm_json(response)
+        except ValueError:
+            return self._fallback_decomposition()
+        if isinstance(value, list) and value and all(
+            isinstance(item, dict) for item in value
+        ):
+            return value
         return self._fallback_decomposition()
 
     def _fallback_decomposition(self) -> List[Dict[str, Any]]:

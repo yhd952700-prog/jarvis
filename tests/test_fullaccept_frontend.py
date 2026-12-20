@@ -11,11 +11,35 @@ import pathlib
 import shutil
 import subprocess
 
+import pytest
+
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-FUTURE = (ROOT / "console" / "theme" / "jarvis-future-theme.js").read_text(encoding="utf-8")
-GOV = (ROOT / "console-src" / "src" / "pages" / "GovernancePage.tsx").read_text(encoding="utf-8")
+# console 退役步6（第三十一批）：旧面 present-only——整面缺席
+# 跳过旧面用例、不在收集期 FileNotFound 全红；旧面在位但残缺
+# 照报。ui2 主面等价钉必查（voiceStatus 走统一 request 通道）。
+LEGACY_PRESENT = (ROOT / "console-src").is_dir() or (ROOT / "console").is_dir()
 
 
+def _legacy(path: pathlib.Path) -> str:
+    return path.read_text(encoding="utf-8") if LEGACY_PRESENT else ""
+
+
+FUTURE = _legacy(ROOT / "console" / "theme" / "jarvis-future-theme.js")
+GOV = _legacy(ROOT / "console-src" / "src" / "pages" / "GovernancePage.tsx")
+_legacy_only = pytest.mark.skipif(
+    not LEGACY_PRESENT, reason="旧 console 面已退役缺席，旧面用例 present-only 跳过"
+)
+
+
+def test_ui2_voice_status_uses_unified_request_channel():
+    """ui2 主面必查：voice/status 经统一 request()（带会话令牌的
+    单通道），不裸 fetch 漏令牌（fullaccept 根因的 ui2 等价钉）。"""
+    ui2 = (ROOT / "ui2-clean" / "index.html").read_text(encoding="utf-8")
+    assert 'function voiceStatus(){return request("/v1/voice/status")}' in ui2
+    assert 'fetch("/v1/voice/status"' not in ui2
+
+
+@_legacy_only
 def test_voice_status_poll_carries_session_token():
     idx = FUTURE.index('fetch("/v1/voice/status"')
     window = FUTURE[max(0, idx - 600): idx + 400]
@@ -24,11 +48,13 @@ def test_voice_status_poll_carries_session_token():
     assert "jarvis.session" in window
 
 
+@_legacy_only
 def test_governance_empty_botkey_never_requests():
     assert 'if (!botKey.trim()) { setNotice("先填助手编号，再查看名单。"); return; }' in GOV
     assert 'if (!botKey.trim()) { setNotice("先填助手编号，再改名单。"); return; }' in GOV
 
 
+@_legacy_only
 def test_node_executes_store_shape_guard():
     node = shutil.which("node")
     assert node, "node is required for store shape behaviour tests"

@@ -3211,24 +3211,26 @@ In order to be iterable, non-array objects must have a [Symbol.iterator]() metho
   }
   /* fe14 自定义头像：后端 POST/GET/DELETE /bots/{id}/avatar（Space
      可见门）；读取带鉴权转 blob objectURL，绝不直链假图。 */
-  function avatarQs(spaceId) {
+  /* space 查询单权威（truthy 才拼；spaceQs 为 undefined/null 才
+     省略、空串照拼，分化保留）：avatar/perm/vault 三份同体已并。 */
+  function spaceIdQs(spaceId) {
     return spaceId ? ("?space_id=" + enc(spaceId)) : "";
   }
   function uploadBotAvatar(id, file, spaceId) {
     var fd = new FormData(); fd.append("file", file);
     return request("/v1/workbench/bots/" + enc(needId(id, "员工 ID")) +
-      "/avatar" + avatarQs(spaceId),
+      "/avatar" + spaceIdQs(spaceId),
       { method: "POST", body: fd, formData: true, timeoutMs: 30000 })
       .then(function (data) { return mapBot(data && data.bot); });
   }
   function deleteBotAvatar(id, spaceId) {
     return request("/v1/workbench/bots/" + enc(needId(id, "员工 ID")) +
-      "/avatar" + avatarQs(spaceId), { method: "DELETE" })
+      "/avatar" + spaceIdQs(spaceId), { method: "DELETE" })
       .then(function (data) { return mapBot(data && data.bot); });
   }
   function botAvatarUrl(id, spaceId) {
     return blobUrl("/v1/workbench/bots/" + enc(needId(id, "员工 ID")) +
-      "/avatar" + avatarQs(spaceId));
+      "/avatar" + spaceIdQs(spaceId));
   }
   function setEmployeePaused(id, paused) {
     return request("/api/v2/agents/" + encodeURIComponent(id) + (paused ? "/pause" : "/resume"),
@@ -3354,25 +3356,22 @@ In order to be iterable, non-array objects must have a [Symbol.iterator]() metho
   /* ⑨ 权限审批:/api/v2 权限中心。保留边界(付款/购买/合同/支出/
      凭证)后端恒 Hughes,grant-all/auto_all 不取消;敏感第六类
      对外发送/发布后端无统一开关,前端规则恒 ask 并明示。 */
-  function permQs(spaceId) {
-    return spaceId ? ("?space_id=" + encodeURIComponent(spaceId)) : "";
-  }
   function getPermissionProfile(id, spaceId) {
     return request("/api/v2/agents/" + encodeURIComponent(id) +
-      "/permission-profile" + permQs(spaceId));
+      "/permission-profile" + spaceIdQs(spaceId));
   }
   function putPermissionProfile(id, body, spaceId) {
     return request("/api/v2/agents/" + encodeURIComponent(id) +
-      "/permission-profile" + permQs(spaceId), { method: "PUT", body: body });
+      "/permission-profile" + spaceIdQs(spaceId), { method: "PUT", body: body });
   }
   function grantAllPermissions(id, confirm, spaceId) {
     return request("/api/v2/agents/" + encodeURIComponent(id) +
-      "/permission-profile/grant-all" + permQs(spaceId),
+      "/permission-profile/grant-all" + spaceIdQs(spaceId),
       { method: "POST", body: { confirm: !!confirm } });
   }
   function revokeAllPermissions(id, spaceId) {
     return request("/api/v2/agents/" + encodeURIComponent(id) +
-      "/permission-profile/revoke-all" + permQs(spaceId),
+      "/permission-profile/revoke-all" + spaceIdQs(spaceId),
       { method: "POST", body: {} });
   }
   function listPermissionProfiles() {
@@ -3382,11 +3381,11 @@ In order to be iterable, non-array objects must have a [Symbol.iterator]() metho
   }
   function getApprovalPolicy(id, spaceId) {
     return request("/api/v2/agents/" + encodeURIComponent(id) +
-      "/approval-policy" + permQs(spaceId));
+      "/approval-policy" + spaceIdQs(spaceId));
   }
   function putApprovalPolicy(id, body, spaceId) {
     return request("/api/v2/agents/" + encodeURIComponent(id) +
-      "/approval-policy" + permQs(spaceId), { method: "PUT", body: body });
+      "/approval-policy" + spaceIdQs(spaceId), { method: "PUT", body: body });
   }
   function listApprovalRequests(status) {
     var q = status ? ("?status=" + encodeURIComponent(status)) : "";
@@ -3397,7 +3396,7 @@ In order to be iterable, non-array objects must have a [Symbol.iterator]() metho
   function decideApprovalRequest(requestId, ok, spaceId) {
     return request("/api/v2/approval-requests/" +
       encodeURIComponent(requestId) + (ok ? "/approve" : "/reject") +
-      permQs(spaceId), { method: "POST", body: { note: "" } });
+      spaceIdQs(spaceId), { method: "POST", body: { note: "" } });
   }
   function evaluatePermission(body) {
     return request("/api/v2/permissions/evaluate",
@@ -3713,7 +3712,6 @@ In order to be iterable, non-array objects must have a [Symbol.iterator]() metho
   function vaultStatus() { return request("/v1/vault/status"); }
   function vaultLock() { return request("/v1/vault/lock", { method: "POST", body: {} }); }
   function vaultUnlock() { return request("/v1/vault/unlock", { method: "POST", body: {} }); }
-  function vaultQs(spaceId) { return spaceId ? ("?space_id=" + encodeURIComponent(spaceId)) : ""; }
   function listVaultEntries(opts) {
     opts = opts || {};
     var q = [];
@@ -3737,14 +3735,14 @@ In order to be iterable, non-array objects must have a [Symbol.iterator]() metho
       headers: idemKey ? { "Idempotency-Key": idemKey } : undefined });
   }
   function getVaultEntry(id, spaceId) {
-    return request("/v1/vault/entries/" + encodeURIComponent(id) + vaultQs(spaceId));
+    return request("/v1/vault/entries/" + encodeURIComponent(id) + spaceIdQs(spaceId));
   }
   function updateVaultEntry(id, body, spaceId) {
-    return request("/v1/vault/entries/" + encodeURIComponent(id) + vaultQs(spaceId),
+    return request("/v1/vault/entries/" + encodeURIComponent(id) + spaceIdQs(spaceId),
       { method: "PATCH", body: body });
   }
   function deleteVaultEntry(id, spaceId) {
-    return request("/v1/vault/entries/" + encodeURIComponent(id) + vaultQs(spaceId),
+    return request("/v1/vault/entries/" + encodeURIComponent(id) + spaceIdQs(spaceId),
       { method: "DELETE" });
   }
   function requestVaultUse(id, agentId, purpose) {
@@ -3884,6 +3882,12 @@ In order to be iterable, non-array objects must have a [Symbol.iterator]() metho
     if (spaceId) q.push("space_id=" + encodeURIComponent(spaceId));
     return request("/v1/usage/summary" + (q.length ? "?" + q.join("&") : ""));
   }
+  function usageMetrics(days, spaceId) {
+    var q = [];
+    if (days) q.push("days=" + encodeURIComponent(days));
+    if (spaceId) q.push("space_id=" + encodeURIComponent(spaceId));
+    return request("/v1/usage/metrics" + (q.length ? "?" + q.join("&") : ""));
+  }
   function usageReport(days) {
     return request("/v1/usage/report?days=" + encodeURIComponent(days || 30));
   }
@@ -3906,7 +3910,7 @@ In order to be iterable, non-array objects must have a [Symbol.iterator]() metho
      /v1/goals/assign(顶层 POST /v1/tasks 不存在,不编造)。 */
   function qsOf(pairs){var q=pairs.filter(function(p){return p[1]!==undefined&&p[1]!==""&&p[1]!==null})
     .map(function(p){return p[0]+"="+encodeURIComponent(p[1])});return q.length?"?"+q.join("&"):""}
-  function listTasks(status,spaceId,sort){var sm={newest:["created_at","desc"],oldest:["created_at","asc"],updated:["updated_at","desc"],title:["title","asc"]}[sort]||["created_at","desc"];return request("/v1/tasks"+qsOf([["limit",50],["status",status],["space_id",spaceId],["sort_by",sm[0]],["sort_order",sm[1]]]))}
+  function listTasks(status,spaceId,sort){var sm={priority:["priority","desc"],newest:["created_at","desc"],oldest:["created_at","asc"],updated:["updated_at","desc"],title:["title","asc"]}[sort]||["created_at","desc"];return request("/v1/tasks"+qsOf([["limit",50],["status",status],["space_id",spaceId],["sort_by",sm[0]],["sort_order",sm[1]]]))}
   function getTask(id,spaceId,runLimit){return request("/v1/tasks/"+encodeURIComponent(id)+qsOf([["space_id",spaceId],["run_limit",runLimit]]))}
   function retryTask(id,spaceId){return request("/v1/tasks/"+encodeURIComponent(id)+"/retry"+qsOf([["space_id",spaceId]]),{method:"POST",body:{}})}
   function batchTask(id,body,spaceId){
@@ -4091,7 +4095,7 @@ In order to be iterable, non-array objects must have a [Symbol.iterator]() metho
   function opsUpgradeCheck(){return request("/v1/upgrade/check",{method:"POST",body:{}})}
   function opsBackupList(){return request("/v1/a2a/backup/list")}
   function opsLearningStats(){return request("/v1/skills/learning-stats")}   function opsMemorySleep(spaceId){return request("/v1/memory/sleep-status"+(spaceId?"?space_id="+encodeURIComponent(spaceId):""))}   function opsEvolution(){return request("/v1/evolution/experiments")}   function opsGoldenStatus(){return request("/v1/golden/status")}
-  function opsFederation(){return request("/v1/federation/status")}   function opsRadar(){return request("/v1/radar/status")}   function opsRss(spaceId){return request("/v1/rss/status"+(spaceId?"?space_id="+encodeURIComponent(spaceId):""))}   function opsEnterpriseMail(spaceId){return request("/v1/enterprise/mail/status"+(spaceId?"?space_id="+encodeURIComponent(spaceId):""))}   function opsRedteamStatus(){return request("/v1/system/redteam-status")}
+  function opsFederation(){return request("/v1/federation/status")}   function opsRadar(){return request("/v1/radar/status")}   function opsRss(spaceId){return request("/v1/rss/status"+(spaceId?"?space_id="+encodeURIComponent(spaceId):""))}   function opsEnterpriseMail(spaceId){return request("/v1/enterprise/mail/status"+(spaceId?"?space_id="+encodeURIComponent(spaceId):""))}   function opsSelfHeal(){return request("/v1/system/self-heal")}   function opsRedteamStatus(){return request("/v1/system/redteam-status")}
   function opsTwin(){return request("/v1/simulation/twin")}
   function opsBackupDrill(){return request("/v1/a2a/backup/drill",{method:"POST",body:{}})}
   function opsBackupRestore(id){return request("/v1/a2a/backup/restore",{method:"POST",body:{backup_id:String(id),collection:"auto"}})}
@@ -4192,16 +4196,6 @@ In order to be iterable, non-array objects must have a [Symbol.iterator]() metho
     var s = String(v == null ? "" : v).trim();
     if (!s) throw err("validation_error", label + "不能为空");
     return s;
-  }
-  function mapOwnershipB2(o) {
-    if (!o || typeof o !== "object") return { scope: "global_legacy",
-      spaceId: "", companyId: "", agentId: "", isolated: false };
-    var spaceId = o.space_id ? String(o.space_id) : (o.spaceId ? String(o.spaceId) : "");
-    return { scope: o.scope === "mixed" ? "mixed" : (spaceId ? "space" : "global_legacy"),
-      spaceId: spaceId,
-      companyId: o.company_id ? String(o.company_id) : (o.companyId ? String(o.companyId) : ""),
-      agentId: o.agent_id ? String(o.agent_id) : "",
-      isolated: !!spaceId && o.isolated !== false };
   }
   /* 归属/space 查询单权威：putOwnership/spaceQs（B2 重复实现已删）。 */
   function requestBlob(path, opts) {
@@ -5320,7 +5314,7 @@ In order to be iterable, non-array objects must have a [Symbol.iterator]() metho
     listMcpPresets: listMcpPresets, installMcpPreset: installMcpPreset,
     patchMcpServer: patchMcpServer, setMcpServerEnabled: setMcpServerEnabled,
     discoverMcpServer: discoverMcpServer, deleteMcpServer: deleteMcpServer,
-    usageSummary: usageSummary, usageReport: usageReport,
+    usageSummary: usageSummary, usageReport: usageReport, usageMetrics: usageMetrics,
     usageByTask: usageByTask, myUsagePolicy: myUsagePolicy,
     employeeBudget: employeeBudget,
     deleteEmployeeBudget: deleteEmployeeBudget,
@@ -5362,7 +5356,7 @@ In order to be iterable, non-array objects must have a [Symbol.iterator]() metho
     opsLogsSave: opsLogsSave, opsLogsPrune: opsLogsPrune,
     opsUpgradeStatus: opsUpgradeStatus, opsBeSuggestC: opsBeSuggestC,
     opsUpgradeCheck: opsUpgradeCheck,
-    opsBackupList: opsBackupList, opsLearningStats: opsLearningStats, opsMemorySleep: opsMemorySleep, opsEvolution: opsEvolution, opsGoldenStatus: opsGoldenStatus, opsFederation: opsFederation, opsRadar: opsRadar, opsRss: opsRss, opsEnterpriseMail: opsEnterpriseMail, opsRedteamStatus: opsRedteamStatus, opsTwin: opsTwin,
+    opsBackupList: opsBackupList, opsLearningStats: opsLearningStats, opsMemorySleep: opsMemorySleep, opsEvolution: opsEvolution, opsGoldenStatus: opsGoldenStatus, opsFederation: opsFederation, opsRadar: opsRadar, opsRss: opsRss, opsEnterpriseMail: opsEnterpriseMail, opsSelfHeal: opsSelfHeal, opsRedteamStatus: opsRedteamStatus, opsTwin: opsTwin,
     opsBackupDrill: opsBackupDrill, opsBackupRestore: opsBackupRestore,
     opsAudit: opsAudit, opsBackendDStatus: opsBackendDStatus, opsChaosDrill: opsChaosDrill,
     opsDiagnostics: opsDiagnostics,
@@ -8946,7 +8940,7 @@ if(window.JarvisClean&&JarvisClean.register)JarvisClean.register("skills",api);
    软提醒只提醒不中断;后端硬上限不新建,已配置如实显示可移除。 */
 (function(){
 "use strict";
-var st={days:30,spaceId:"",sum:null,rep:null,policy:null,budgets:{},
+var st={days:30,spaceId:"",sum:null,rep:null,policy:null,metrics:null,budgets:{},
  err:"",loading:false,companies:[],confirmRemove:""};
 function live(){return !!(window.JarvisAdapter&&JarvisAdapter.live)}
 function esc(x){return String(x==null?"":x).replace(/[&<>\"']/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]})}
@@ -8970,6 +8964,18 @@ function snapshot(){
   employeeCount:emps().length,
   softUSD:(window.JarvisBudget?JarvisBudget.globalUSD():20),
   confirmRemove:st.confirmRemove,
+  metrics:(function(){var m=st.metrics;if(!m||m.status!=="ok")return m?{unavailable:true}:null;
+   var tc=m.task_completion||{},cy=tc.cycle||{},share=(m.model_cost_share||[])[0]||{},
+   an=m.anomalies||{},fc=(m.forecasts||{}).daily_cost_known||{},sd=m.scenario_defaults||{};
+   return {completionRate:tc.completion_rate_terminal==null?null:tc.completion_rate_terminal,
+    completed:tc.completed||0,terminal:tc.terminal||0,
+    cycleP50Hours:cy.p50_hours==null?null:cy.p50_hours,
+    cycleP90Hours:cy.p90_hours==null?null:cy.p90_hours,cycleSample:cy.sample||0,
+    topModel:share.model||"",topModelShare:share.share_pct==null?null:share.share_pct,
+    overloaded:(an.load&&an.load.overloaded)||[],
+    flaggedDates:(an.daily_cost&&an.daily_cost.flagged_dates)||[],
+    forecastNote:fc.status==="ok"?("日费用预测："+(fc.basis||"")):(fc.note||"预测样本不足，不给假预测"),
+    scenarioNote:"推演默认值取真实账本聚合，只供方案对比不自动执行；"+((sd.assumptions||[]).join("；"))}})(),
   llmEval:d&&d.llm_eval?{total:d.llm_eval.total||0,unavailable:!!d.llm_eval.unavailable,
    byMetric:(d.llm_eval.by_metric||[]).map(function(m){return{metric:m.metric,count:m.count,avg:m.avg}})}:null,
   sum:d?{calls:d.calls||0,totalTokens:d.total_tokens||0,tokensIn:d.tokens_in||0,
@@ -9030,9 +9036,10 @@ function load(){
  var jobs=[JarvisAdapter.usageSummary(st.days||null,st.spaceId||null),
    JarvisAdapter.usageReport(st.days||30),
    JarvisAdapter.myUsagePolicy().catch(function(){return null}),
-   JarvisAdapter.listCompanies?JarvisAdapter.listCompanies().catch(function(){return null}):Promise.resolve(null)];
+   JarvisAdapter.listCompanies?JarvisAdapter.listCompanies().catch(function(){return null}):Promise.resolve(null),
+   JarvisAdapter.usageMetrics?JarvisAdapter.usageMetrics(st.days||null,st.spaceId||null).catch(function(){return null}):Promise.resolve(null)];
  Promise.all(jobs).then(function(rs){
-  st.sum=rs[0];st.rep=rs[1];st.policy=rs[2];
+  st.sum=rs[0];st.rep=rs[1];st.policy=rs[2];st.metrics=rs[4]||null;
   if(rs[3])st.companies=Array.isArray(rs[3])?rs[3]:(rs[3].companies||[]);
   st.loading=false;render();
   /* 本月已知费用超软阈值只提醒一次;未定价不完整不误报 */
@@ -9113,6 +9120,10 @@ var TST={pending_assignment:"待指派",pending:"待执行",running:"执行中",
  waiting_approval:"等待审批"};
 /* durable recovery_status state 如实中文标:未启用/不可用/未开始
    绝不写成已恢复或已持久化。 */
+var PRIO={critical:"紧急",high:"高优先级",medium:"普通优先级",low:"低优先级"};
+function prioLabel(t){var p=t&&t.priority;if(!PRIO[p])return "";
+ var e=t.effective_priority;
+ return PRIO[p]+(e&&e!==p&&PRIO[e]?"（等待已升至"+PRIO[e]+"）":"")}
 var RST={disabled:"持久恢复未启用",no_space:"无空间身份，未用持久恢复",unavailable:"持久恢复不可用",
  not_started:"未开始持久恢复",pending:"等待续跑",
  completed:"持久记录已完成",failed:"持久记录失败",
@@ -9195,6 +9206,7 @@ function marketSnapshot(){
  var open=(m.open_tasks||m.openTasks||m.tasks||[]).map(function(t){
   return{id:String(t.id||t.task_id||""),
    title:t.title||t.name||t.instruction||"未命名任务",
+   priorityLabel:prioLabel(t),
    statusLabel:TST[t.status]||t.status||"待指派"}})
   .filter(function(t){return t.id});
  var ri=m.review_independence||m.reviewIndependence||m.review||null;
@@ -9222,8 +9234,9 @@ function taskSnapshot(){
    id:String(t.id||t.task_id||""),
    title:t.title||t.name||t.instruction||"未命名任务",
    status:t.status||"",statusLabel:TST[t.status]||t.status||"",
-   assigneeName:t.assignee_name||"",
-   assigneeId:t.assignee_id||"",
+   assigneeName:t.assignee_name||(t.assignee&&t.assignee.name)||"",
+   assigneeId:t.assignee_id||(t.assignee&&t.assignee.id)||"",
+   priorityLabel:prioLabel(t),
    createdAt:t.created_at?String(t.created_at).slice(0,16).replace("T"," "):""}}),
   detail:d?{title:d.title||d.name||"任务",
    statusLabel:TST[d.status]||d.status||"",error:d.error||"",
@@ -9713,79 +9726,39 @@ window.JarvisWork=api;
 </script>
 
 <script>
+/* 宿主设置模块懒加载桩（host-modular 2026-12-20）：设置面非首屏，
+   真身在 assets/host-settings.js（唯一权威），首次调用任一导出时
+   dynamic import 并按序重放排队调用；加载失败诚实 toast 并允许
+   下次调用重试，绝不假装已渲染。指点聊天快捷键在真身载入前由
+   本桩同口径监听，载入后让位真身监听。 */
 (function(){
-var GROUPS=[["general","通用"],["bot","Bot"],["perm","权限"],["vault","保险库"],["usage","用量"]];
-var cur="general";
-var foldOpen={};
-var pluginSt={open:false,loading:false,data:null,err:"",tries:0,timer:null};
-var PLUGIN_STATUS={idle:"待命",disabled:"已停用",pending:"待激活",running:"激活中",done:"已完成",failed:"失败",unknown:"未知"};
-function pluginNum(v){return v==null?"未知":v}
-window.__jcCards=window.__jcCards||{};
-window.__jcCards.plugin={
- snap:function(){var d=pluginSt.data||{};
-  return{live:!!(window.JarvisAdapter&&JarvisAdapter.live),
-   open:pluginSt.open,loading:pluginSt.loading,err:pluginSt.err,
-   missing:!!d.missing,hasData:!!pluginSt.data,
-   status:d.status||"",statusLabel:PLUGIN_STATUS[d.status]||PLUGIN_STATUS.unknown,
-   total:String(pluginNum(d.total)),activated:String(pluginNum(d.activated)),
-   pending:String(pluginNum(d.pending)),failed:String(pluginNum(d.failed)),
-   failures:(d.failures||[]).map(function(f){
-     return{pluginId:String(f.pluginId||"未知插件"),
-       error:String(f.error||"未提供原因")}})}} ,
- bridge:{onAct:function(act){if(act==="pluginRetry")window.pluginRetry()},
-  onPluginToggle:function(open){window.pluginToggle(open)},
-  onFileUpload:function(){},onFileSearchInput:function(){},
-  onFileSearch:function(){},onFileSearchAll:function(){}}};
-function pluginLoad(){
- if(pluginSt.loading||!(window.JarvisAdapter&&JarvisAdapter.live&&JarvisAdapter.startupPlugins))return;
- pluginSt.loading=true;
- JarvisAdapter.startupPlugins().then(function(d){
-  pluginSt.loading=false;pluginSt.data=d;pluginSt.err="";
-  if(window.renderSettings)renderSettings();
-  if(pluginSt.open&&(d.status==="running"||d.status==="pending")&&pluginSt.tries<30){
-   pluginSt.tries++;clearTimeout(pluginSt.timer);
-   pluginSt.timer=setTimeout(pluginLoad,2000);}
+var loaded=false,loading=null,queue=[];
+var NAMES=["apprTierLoad","apprTierRetry","apprTierSet","opsHook","pluginRetry","pluginToggle","pointChatOpen","renderSettings","setClearLocal","setExport","setGo","setGroup","setImport","setMotion","setPerfFull","setPointPref","setToggle"];
+function load(){
+ if(loaded)return Promise.resolve();
+ if(loading)return loading;
+ var base=window.location.pathname.replace(/\/index\.html$/,"/");
+ if(base.charAt(base.length-1)!=="/")base+="/";
+ loading=import(base+"assets/host-settings.js").then(function(){
+  loaded=true;loading=null;
+  var q=queue;queue=[];
+  q.forEach(function(c){window[c[0]].apply(null,c[1])});
  }).catch(function(e){
-  pluginSt.loading=false;pluginSt.err=_zhErr(e);
-  if(window.renderSettings)renderSettings();});
+  loading=null;queue=[];
+  if(window.toast)toast("设置模块加载失败，点设置重试");
+  throw e;
+ });
+ return loading;
 }
-window.pluginToggle=function(open){
- pluginSt.open=!!open;
- if(!open){clearTimeout(pluginSt.timer);return}
- if(!pluginSt.data&&!pluginSt.err)pluginLoad();
-};
-window.pluginRetry=function(){pluginSt.err="";pluginSt.tries=0;pluginLoad()};
-function pointPref(k,d){var v=localStorage.getItem(k);return v===null?d:v}
-window.setPointPref=function(k){
- var on=localStorage.getItem(k)!=="1";
- localStorage.setItem(k,on?"1":"0");
- window.renderSettings();
-};
-window.pointChatOpen=function(){
- if(document.querySelector(".point-bar"))return;
- var bar=document.createElement("div");bar.className="point-bar";
- var tip=document.createElement("span");
- tip.textContent="指点聊天：点击页面任意内容，或直接语音/打字提问";
- var x=document.createElement("button");
- x.setAttribute("aria-label","关闭指点聊天");x.textContent="✕";
- bar.appendChild(tip);bar.appendChild(x); document.body.appendChild(bar);
- var off=null;
- var close=function(){bar.remove();if(off){off();off=null}};
- x.onclick=close;
- function pick(e){
-  if(bar.contains(e.target))return;
-  e.preventDefault();e.stopPropagation();
-  var t=((e.target.innerText||e.target.value||"")+"").trim().slice(0,80);
-  close();
-  var inp=document.body.classList.contains("mobile")
-   ?document.getElementById("phInput"):document.getElementById("input");
-  if(inp){inp.value=(t?("关于「"+t+"」："):"")+inp.value;inp.focus()}
-  if(localStorage.getItem("jarvis-point-voice")==="1"){
-   var vb=document.querySelector(".jc-mic");if(vb)vb.click()}
- }
- off=JarvisClean.onClick(pick,true);
-};
+NAMES.forEach(function(n){
+ window[n]=function(){
+  if(loaded)return;
+  queue.push([n,[].slice.call(arguments)]);
+  load().catch(function(){});
+ };
+});
 JarvisClean.on(document,"keydown",function(e){
+ if(loaded)return;
  if(localStorage.getItem("jarvis-point-chat")!=="1")return;
  var combo=localStorage.getItem("jarvis-point-combo")||"alt-space";
  var hit=(combo==="alt-space"&&e.altKey&&e.code==="Space")
@@ -10206,8 +10179,9 @@ function opsBrowserSyncView(){
   text:opsSt.loaded?"后端未返回加密状态":"正在读取…"};
  var pr=b.protection,br=pr.browser||{};
  function n(v){return v==null?"测不到":Number(v)}
- var text="备份已加密 "+n(pr.backup_encrypted)+" 份 · 未加密 "
-  +n(pr.backup_plain)+" 份 · 同步"
+ var text="备份已加密 "+n(pr.backup_encrypted)+" 份（age "
+  +n(pr.backup_age)+" 份 · 旧格式只读 "+n(pr.backup_legacy)
+  +" 份）· 未加密 "+n(pr.backup_plain)+" 份 · 同步"
   +(pr.sync_enabled==null?"状态测不到":pr.sync_enabled?"已开启":"未开启")
   +"（对端 "+n(pr.sync_peers)+" 台 · 令牌机器绑定 "
   +n(pr.sync_token_wrapped)+" 台 · 明文旧令牌 "
@@ -10240,13 +10214,16 @@ function opsBackupSnapView(){
   ?d.snapshot_count:snapshots.length);
  var all=backups.concat(snapshots);
  var encrypted=all.filter(function(x){return x&&x.encrypted}).length;
+ var bkAgeCount=all.filter(function(x){return x&&x.encryption_format==="age"}).length;
+ var bkLegacyCount=all.filter(function(x){return x&&x.encryption_format==="legacy-lhbak"}).length;
  var plain=all.length-encrypted;
  var bytes=all.reduce(function(a,x){
   return a+Number((x&&x.size_bytes)||0)},0);
  var text="可恢复备份 "+backupCount+" 份 · 恢复前快照 "
   +snapshotCount+" 份 · 合计 "
   +window.JarvisFormat.formatBytes(bytes)+" · 已加密 "+encrypted
-  +" 份 · 未加密 "+plain+" 份"
+  +" 份（age "+bkAgeCount+" 份 · 旧格式只读 "+bkLegacyCount
+  +" 份）· 未加密 "+plain+" 份"
   +" · 只读计数不摊备份名单，恢复走下方备份行";
  if(backupCount<=0)return{state:"warning",
   tag:"暂无可恢复备份",text:text};
@@ -11147,8 +11124,6 @@ window.renderSettings=function(){
 };
 })();
 </script>
-
-
 <script>
 /* 右键/长按 Bot 菜单 + 底部连接应用/工具/技能弹层（第六批片A
    island 化）：menus-island.tsx 结构化渲染，宿主只组快照/转发意图，

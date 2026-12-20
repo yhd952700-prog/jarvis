@@ -1,7 +1,7 @@
 """五家前端融合第一批：islands 替换聊天/员工列表/创建的静态契约。"""
 from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
-HTML = (ROOT / "ui2-clean/index.html").read_text(encoding="utf-8")
+HTML = (ROOT / "ui2-clean/index.html").read_text(encoding="utf-8") + (ROOT / "ui2-clean/assets/host-settings.js").read_text(encoding="utf-8")  # host-modular 设置懒 chunk 同为宿主源
 
 def test_old_renderers_deleted():
     assert "function rosterHTML" not in HTML

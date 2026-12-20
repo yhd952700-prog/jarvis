@@ -168,6 +168,10 @@ class GoalCreateRequest(BaseModel):
         None, max_length=128,
         description="客户端请求 id（同一请求重发时保持不变，用于短窗口去重）",
     )
+    priority: Optional[str] = Field(
+        None, max_length=32,
+        description="任务优先级 critical/high/medium/low（别名 urgent/normal）；缺省 medium，重要先做调度",
+    )
 
     @field_validator("natural_language")
     @classmethod
@@ -187,6 +191,19 @@ class GoalCreateRequest(BaseModel):
         if value is None:
             return value
         return normalize_required_name(value, "客户端请求 id", max_chars=128)
+
+    @field_validator("priority")
+    @classmethod
+    def _check_priority(cls, value: Optional[str]) -> Optional[str]:
+        if value is None:
+            return value
+        from src.common.task_priority import normalize_priority
+
+        normalized = normalize_priority(value)
+        if normalized is None:
+            raise ValueError(
+                "未知优先级；可选 critical/high/medium/low（别名 urgent/normal）")
+        return normalized
 
 
 class GoalSummary(BaseModel):
@@ -357,6 +374,10 @@ class AssignTaskRequest(BaseModel):
         True,
         description="true: 立即返回 running 并可轮询逐任务进度；false: 同步执行到终态",
     )
+    priority: Optional[str] = Field(
+        None, max_length=32,
+        description="任务优先级 critical/high/medium/low（别名 urgent/normal）；缺省 medium",
+    )
 
     @field_validator("employee_name")
     @classmethod
@@ -376,6 +397,19 @@ class AssignTaskRequest(BaseModel):
     @classmethod
     def _check_instruction(cls, value: str) -> str:
         return normalize_required_text(value, "任务说明", max_chars=2000)
+
+    @field_validator("priority")
+    @classmethod
+    def _check_priority(cls, value: Optional[str]) -> Optional[str]:
+        if value is None:
+            return value
+        from src.common.task_priority import normalize_priority
+
+        normalized = normalize_priority(value)
+        if normalized is None:
+            raise ValueError(
+                "未知优先级；可选 critical/high/medium/low（别名 urgent/normal）")
+        return normalized
 
 
 class GoalWorkError(Exception):
@@ -2071,6 +2105,7 @@ class AIStateManager(SingletonMixin):
         owner_account_id: str = "",
         probation_approval_id: Optional[str] = None,
         avatar_bot_id: str = "",
+        priority: Optional[str] = None,
     ) -> Dict[str, Any]:
         """创建并执行一个 Goal，返回执行结果。
 
@@ -2084,6 +2119,12 @@ class AIStateManager(SingletonMixin):
         - ``background=True``：在后台线程跑，立即返回 ``state:"running"``，
           供自主工作者场景与取消演示使用（``POST /v1/goals/{id}/stop`` 可干净中止）。
         """
+        from src.common.task_priority import normalize_priority
+
+        if priority is not None and normalize_priority(priority) is None:
+            raise ValueError(
+                f"未知优先级：{priority}；可选 critical/high/medium/low")
+        priority_value = normalize_priority(priority)
         # Fail fast on a project that is not visible to the submitting account.
         # 挂目标必须校验目标项目属于调用者可见范围：成员不能把自己的目标
         # 挂到主账号（或同级账号）的项目上；越权与不存在同为中性文案。
@@ -2169,6 +2210,7 @@ class AIStateManager(SingletonMixin):
                 "assigned_agent": pinned_agent,
                 "assigned_employee": self._employee_name_for_agent(pinned_agent),
                 "assigned_employee_id": self._employee_id_for_agent(pinned_agent),
+                "priority": priority_value,
             }
             self._stamp_owner(running_entry, owner)
             self._stamp_goal_completed_at(running_entry)
@@ -2205,6 +2247,7 @@ class AIStateManager(SingletonMixin):
                     "raise_on_persist": False,
                     "notify_outcome": True,
                     "avatar_bot_id": avatar_id,
+                    "priority": priority_value,
                 },
                 name=f"goal-{goal_id}",
                 # 非 daemon：解释器退出时会等这条线程收尾落盘。daemon 线程在
@@ -2224,7 +2267,7 @@ class AIStateManager(SingletonMixin):
         entry = self._run_bound_goal(
             goal_id, natural_language, scope, plan_mode, verification_criteria, True,
             project_id, pinned_agent, owner, raise_on_persist=True,
-            avatar_bot_id=avatar_id,
+            avatar_bot_id=avatar_id, priority=priority_value,
         )
         # Register the link once the goal exists (sync path).
         self._link_goal_to_project(project_id, goal_id)
@@ -2271,6 +2314,7 @@ class AIStateManager(SingletonMixin):
         raise_on_persist: bool = True,
         notify_outcome: bool = False,
         avatar_bot_id: str = "",
+        priority: Optional[str] = None,
     ) -> Dict[str, Any]:
         """后台/同步执行单个 Goal 并维护 Employee 绑定状态（BUSY/IDLE + 计数）。
 
@@ -2372,6 +2416,16 @@ class AIStateManager(SingletonMixin):
                 entry = self._result_to_dict(result, natural_language, scope)
                 entry["project_id"] = project_id
                 entry["assigned_agent"] = pinned_agent
+            # 优先级随 entry 落盘并投影台账；没显式给就沿用既有
+            # entry（重试路径），都没有则台账落 medium。
+            if priority:
+                entry["priority"] = priority
+            else:
+                with self._goal_lock:
+                    _prior_priority = (self._goals.get(goal_id) or {}).get(
+                        "priority")
+                if _prior_priority:
+                    entry["priority"] = _prior_priority
             # 归属沿用提交时的值（后台路径由 ``running_entry`` 携带）；绝不因为
             # 执行线程拿不到请求上下文就把目标改挂到别的账号。
             if employee_persist_error:
@@ -2798,6 +2852,7 @@ class AIStateManager(SingletonMixin):
         owner_account_id: str = "",
         employee_name: Optional[str] = None,
         viewer: Optional[GoalViewer] = None,
+        priority: Optional[str] = None,
     ) -> Dict[str, Any]:
         """把一件事直接指派给指定员工执行（不经"一句话自动拆解"入口）。
 
@@ -2858,6 +2913,7 @@ class AIStateManager(SingletonMixin):
             background=background,
             pinned_agent=agent.id,
             owner_account_id=owner_account_id or principal,
+            priority=priority,
         )
         # create_and_execute_goal 返回的就是已入库的活字典：这里补的两个新键
         # 必须持锁写，否则与另一线程的 _save_goals deepcopy 撞上
@@ -5128,6 +5184,7 @@ def _create_goal_once(
             project_id=req.project_id,
             pinned_agent=pinned_agent,
             owner_account_id=viewer.principal if viewer is not None else "",
+            priority=req.priority,
         )
         return result
     except GoalWorkError as exc:
@@ -5283,6 +5340,7 @@ def _assign_goal_once(
             principal=viewer.principal if viewer is not None else "",
             owner_account_id=viewer.principal if viewer is not None else "",
             viewer=viewer,
+            priority=req.priority,
         )
         return entry
     except GoalWorkError as exc:
