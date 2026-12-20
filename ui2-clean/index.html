@@ -3762,6 +3762,11 @@ Error generating stack: `+i.message+`
       (enabled ? "/enable" : "/disable"), { method: "POST", body: body || {} });
   }
   function listMcpServers() { return request("/v1/mcp/servers"); }
+  function listMcpPresets() { return request("/v1/mcp/presets"); }
+  function installMcpPreset(id) {
+    return request("/v1/mcp/presets/" + encodeURIComponent(id) + "/install",
+      { method: "POST", body: {} });
+  }
   function createMcpServer(body) {
     return request("/v1/mcp/servers", { method: "POST", body: body });
   }
@@ -5265,6 +5270,7 @@ Error generating stack: `+i.message+`
     skillLibrary: skillLibrary, installLibrarySkill: installLibrarySkill,
     listChatTools: listChatTools, setChatTool: setChatTool,
     listMcpServers: listMcpServers, createMcpServer: createMcpServer,
+    listMcpPresets: listMcpPresets, installMcpPreset: installMcpPreset,
     patchMcpServer: patchMcpServer, setMcpServerEnabled: setMcpServerEnabled,
     discoverMcpServer: discoverMcpServer, deleteMcpServer: deleteMcpServer,
     usageSummary: usageSummary, usageReport: usageReport,
@@ -8198,7 +8204,8 @@ if(window.JarvisClean&&JarvisClean.register)JarvisClean.register("apps",api);
 (function(){
 "use strict";
 var RISK={low:"低风险",medium:"中风险",high:"高风险",unknown:"风险未知"};
-var st={tab:"skills",skills:[],tools:[],servers:[],library:[],q:"",err:"",
+var st={tab:"skills",skills:[],tools:[],servers:[],presets:[],presetsErr:"",
+ library:[],q:"",err:"",
  testResult:{},demoSkills:[],demoTools:[],demoServers:[],companies:[]};
 function live(){return !!(window.JarvisAdapter&&JarvisAdapter.live)}
 function emps(){try{return (typeof state!=="undefined"&&state.employees)||[]}catch(e){return[]}}
@@ -8244,6 +8251,15 @@ function snapshot(){
     bound:!!(sv.space_id||(sv.visible_bots&&sv.visible_bots.length)),
     discoveredTools:sv.discovered_tools||[],url:sv.url||"",
     command:sv.command||"",spaceId:sv.space_id||""}}),
+  presets:(live()?st.presets:[]).map(function(d){
+   return{id:d.id,name:d.name,title:d.title||d.name,
+    description:d.description||"",commandLine:d.command_line||"",
+    status:d.status||"not_added",added:!!d.added,enabled:!!d.enabled,
+    discoveredTools:d.discovered_tools||[],
+    requiresCredential:!!d.requires_credential,
+    credentialConfigured:(d.credential_configured===undefined
+     ?null:d.credential_configured)}}),
+  presetsErr:live()?st.presetsErr:"",
   employees:emps().map(function(e){return{id:e.id,name:e.name}}),
   builtinSkills:builtin.skills,builtinTools:builtin.tools,
   drafts:(typeof draftSnapshot==="function")?draftSnapshot():null};
@@ -8393,6 +8409,12 @@ var bridge={
   }).catch(function(e){toastMsg(errText(e))});
  },
  onMcpDelete:function(name){openModal({kind:"mcp-delete",name:name})},
+ onMcpPresetInstall:function(id){
+  if(!live()){toastMsg("演示模式：未保存到后端");return}
+  JarvisAdapter.installMcpPreset(id).then(function(){
+   load();toastMsg("常用服务已添加，尚未启用")})
+   .catch(function(e){toastMsg(errText(e))});
+ },
  onMcpEdit:function(name){
   var sv=(live()?st.servers:st.demoServers).filter(function(x){
    return x.name===name})[0];
@@ -8518,6 +8540,7 @@ function load(){
   JarvisAdapter.listSkills().catch(function(e){return{_err:e}}),
   JarvisAdapter.listChatTools().catch(function(e){return{_err:e}}),
   JarvisAdapter.listMcpServers().catch(function(e){return{_err:e}}),
+  JarvisAdapter.listMcpPresets().catch(function(e){return{_err:e}}),
   JarvisAdapter.skillLibrary().catch(function(){return{packages:[]}}),
   JarvisAdapter.listCompanies().catch(function(){return[]})
  ]).then(function(r){
@@ -8525,7 +8548,9 @@ function load(){
   if(r[0]._err)errs.push("技能加载失败："+errText(r[0]._err));else st.skills=r[0].skills||[];
   if(r[1]._err)errs.push("工具加载失败："+errText(r[1]._err));else st.tools=r[1].tools||[];
   if(r[2]._err)errs.push("MCP 加载失败："+errText(r[2]._err));else st.servers=r[2].servers||[];
-  st.library=(r[3]&&r[3].packages)||[];st.companies=r[4]||[];
+  if(r[3]._err){st.presets=[];st.presetsErr="常用服务目录加载失败："+errText(r[3]._err)}
+  else{st.presets=r[3].presets||[];st.presetsErr=""}
+  st.library=(r[4]&&r[4].packages)||[];st.companies=r[5]||[];
   st.err=errs.join("；");render();
  });
 }
