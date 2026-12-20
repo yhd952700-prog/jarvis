@@ -161,3 +161,13 @@ in each package directory, full texts in
 `docs/compliance/licenses/`. Bytes come only through the existing
 JarvisAdapter.downloadFile channel (GET /v1/files/download); the
 chunk parses those bytes and never fetches /v1 itself.
+dnd-kit (MIT License, Copyright (c) 2021, Claudéric Demers):
+`frontend/src/workbench/task-island.tsx`,
+`frontend/src/workbench/org-stage-island.tsx`, and
+`frontend/src/workbench/dnd-shared.ts` use @dnd-kit/core 6.3.1
+(with @dnd-kit/accessibility 3.1.1 and @dnd-kit/utilities 3.2.2,
+both MIT, and tslib 2.9.1, 0BSD) as the workbench's single
+drag-and-drop authority: task cards drag onto employees/status
+columns and employees drag onto Spaces, saving through the
+existing backend faces. Full license text:
+packaging/licenses/dnd-kit-MIT.txt.

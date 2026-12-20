@@ -2598,3 +2598,31 @@ non_python_components:
     shipped: true
     source: https://gitlab.com/catamphetamine/worker-f
     evidence: 前端文件预览懒加载 chunk 依赖（read-excel-file 传递依赖）；frontend/node_modules/worker-f/package.json 实测 0.1.26 / MIT；全文 licenses/WorkerF-MIT.txt。
+  - name: "@dnd-kit/core"
+    version: 6.3.1
+    license: MIT
+    category: frontend
+    shipped: true
+    source: https://github.com/clauderic/dnd-kit
+    evidence: 前端 islands bundle 依赖（frontend/package.json 精确锁定）；node_modules/@dnd-kit/core/package.json 实测 6.3.1 / MIT；全文 licenses/dnd-kit-MIT.txt。工作台唯一拖拽权威（任务看板改派/改状态、员工拖到 Space）。
+  - name: "@dnd-kit/accessibility"
+    version: 3.1.1
+    license: MIT
+    category: frontend
+    shipped: true
+    source: https://github.com/clauderic/dnd-kit
+    evidence: "@dnd-kit/core 传递依赖；node_modules 实测 3.1.1 / MIT；全文 licenses/dnd-kit-MIT.txt。"
+  - name: "@dnd-kit/utilities"
+    version: 3.2.2
+    license: MIT
+    category: frontend
+    shipped: true
+    source: https://github.com/clauderic/dnd-kit
+    evidence: "@dnd-kit/core 传递依赖；node_modules 实测 3.2.2 / MIT；全文 licenses/dnd-kit-MIT.txt。"
+  - name: tslib
+    version: 2.9.1
+    license: 0BSD
+    category: frontend
+    shipped: true
+    source: https://github.com/microsoft/tslib
+    evidence: "@dnd-kit/core 传递依赖；node_modules/tslib/package.json 实测 2.9.1 / 0BSD。"
