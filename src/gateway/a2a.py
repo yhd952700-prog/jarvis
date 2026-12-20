@@ -1856,6 +1856,16 @@ def _require_bot_owner(context, bot_id: str) -> None:
     visible = list(context.subtree or ()) or [context.principal]
     if owner not in visible:
         raise deny(403, "ACCOUNT_SCOPE_DENIED", "无权操作他人的 Bot")
+    # Space 成员门（backend-five20，space_guard 单权威）：owner/祖先
+    # 命中不绕门——space-bound 员工的用量/额度对非成员中性 404，
+    # 与不存在同形零副作用；legacy 员工沿 owner 口径不变。
+    from .space_guard import agent_space_member_ok
+
+    if not agent_space_member_ok(context.principal, bot_id,
+                                 is_root=context.is_root):
+        raise HTTPException(404, detail={
+            "code": "company_or_space_not_found",
+            "message": "找不到该员工/Space"})
 
 
 # 哨兵：区分 PUT 里“没传 theme”（不动）与“传了 null”（清掉手动主题）。
