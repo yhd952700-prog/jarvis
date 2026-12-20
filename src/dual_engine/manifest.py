@@ -17,6 +17,7 @@
 from __future__ import annotations
 
 import json
+import math
 import re
 from pathlib import Path
 from typing import Any, Mapping
@@ -30,7 +31,11 @@ except ImportError:  # pragma: no cover
 
 SCHEMA_VERSION = 1
 UPGRADE_ORDER = ("stop_sidecar", "upgrade_python", "upgrade_sidecar", "health_gate")
-_PINNED_RE = re.compile(r"^\d+\.\d+\.\d+$")
+# Canonical x.y.z only (thirteenth C): whitespace-padded or
+# leading-zero versions passed here while CI/stage read the
+# registered string verbatim and disagreed.
+_PINNED_RE = re.compile(
+    r"^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$")
 _SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
 #: 随包 Node 官方哈希登记的必备键（Windows payload 校验面）。
 #: 第八批 C：登记集恰为三项（win-x64 exe / win-x64 zip / win-arm64
@@ -44,9 +49,9 @@ REQUIRED_NODE_SHA256_KEYS = (
 
 def _pinned_version(v: Any) -> Version | None:
     """x.y.z 钉版门不变；解析/比较委托 packaging.Version（唯一版本权威）。"""
-    if not isinstance(v, str) or not _PINNED_RE.match(v.strip()):
+    if not isinstance(v, str) or not _PINNED_RE.match(v):
         return None
-    return Version(v.strip())
+    return Version(v)
 
 
 #: 登记键集恰为现行登记（第十批 C）：未知键/缺登记字段此前静默
@@ -98,7 +103,10 @@ def validate_manifest(manifest: Any) -> list[str]:
     if not isinstance(manifest, Mapping):
         return ["manifest must be an object"]
     _exact_keys("manifest", manifest, errors)
-    if manifest.get("schema_version") != SCHEMA_VERSION:
+    # bool is an int subclass: schema_version=true == 1 passed
+    # (thirteenth C); the registration must be the exact int.
+    if type(manifest.get("schema_version")) is not int or \
+            manifest.get("schema_version") != SCHEMA_VERSION:
         errors.append(f"schema_version must be {SCHEMA_VERSION}")
 
     python = _section(manifest, "python", errors)
@@ -207,10 +215,12 @@ def validate_manifest(manifest: Any) -> list[str]:
         errors.append("sidecar.entry must be 'sidecar/src/server.ts'")
     if sidecar.get("payload_dir") != "sidecar":
         errors.append("sidecar.payload_dir must be 'sidecar'")
-    if not isinstance(sidecar.get("npm_dependencies"), str) or \
-            not sidecar["npm_dependencies"].startswith("none"):
-        errors.append("sidecar.npm_dependencies must register none "
-                      "(zero third-party dependencies)")
+    # Exact registration (thirteenth C): a "none; actually ..."
+    # prefix passed while registering the opposite.
+    if sidecar.get("npm_dependencies") != \
+            "none (zero third-party dependencies)":
+        errors.append("sidecar.npm_dependencies must register "
+                      "'none (zero third-party dependencies)'")
 
     bundling = _section(manifest, "bundling", errors)
     _exact_keys("bundling", bundling, errors)
@@ -253,7 +263,7 @@ def validate_manifest(manifest: Any) -> list[str]:
                       "registered four checks (Space probe included)")
     timeout = health.get("timeout_seconds")
     if not isinstance(timeout, (int, float)) or isinstance(timeout, bool) \
-            or timeout <= 0:
+            or not math.isfinite(timeout) or timeout <= 0:
         errors.append("upgrade.health_gate.timeout_seconds must be > 0")
 
     authority = _section(manifest, "authority", errors)
@@ -304,8 +314,27 @@ def compatibility_warnings(manifest: Mapping[str, Any]) -> list[str]:
     return warnings
 
 
+def _strict_object(pairs: list) -> dict[str, Any]:
+    """Duplicate JSON keys refuse (thirteenth C): last-wins parsers
+    disagree across Python/PowerShell/Node, so a duplicated
+    registration key hides one value from each reader."""
+    obj: dict[str, Any] = {}
+    for key, value in pairs:
+        if key in obj:
+            raise ValueError(f"duplicate JSON key {key!r}")
+        obj[key] = value
+    return obj
+
+
+def _reject_constant(name: str) -> Any:
+    raise ValueError(f"non-JSON constant {name}")
+
+
 def load_manifest(path: str | Path) -> dict[str, Any]:
-    data = json.loads(Path(path).read_text(encoding="utf-8"))
+    data = json.loads(
+        Path(path).read_text(encoding="utf-8"),
+        object_pairs_hook=_strict_object,
+        parse_constant=_reject_constant)
     if not isinstance(data, dict):
         raise ValueError("manifest must be a JSON object")
     return data

@@ -978,6 +978,13 @@ def copy_sidecar(
         compatibility_warnings,
     )
 
+    # 严格 JSON 与组装后单一校验共用同一实现（第十三批 C：
+    # 重复键/NaN 常量拒绝，不另复制判定）。
+    packaging_dir = str(Path(__file__).resolve().parent)
+    if packaging_dir not in sys.path:
+        sys.path.insert(0, packaging_dir)
+    from dual_engine_payload import strict_json_loads  # noqa: PLC0415
+
     manifest = assert_valid_manifest(DUAL_ENGINE_MANIFEST)
     warnings = compatibility_warnings(manifest)
     if warnings:
@@ -989,7 +996,7 @@ def copy_sidecar(
     # 对象或不可解析此前裸抛 AttributeError/JSONDecodeError，
     # 出包中止但无登记口径；一律 SystemExit 明示拒绝。
     try:
-        registration = json.loads(
+        registration = strict_json_loads(
             DUAL_ENGINE_SBOM_REGISTRATION.read_text(encoding="utf-8"))
     except (OSError, ValueError) as exc:
         raise SystemExit(
@@ -1001,7 +1008,7 @@ def copy_sidecar(
             "compliance/DUAL-ENGINE-SBOM.json status 不是 bundled，拒绝出包。")
 
     try:
-        package = json.loads(
+        package = strict_json_loads(
             (SIDECAR_DIR / "package.json").read_text(encoding="utf-8"))
     except (OSError, ValueError) as exc:
         raise SystemExit(
@@ -1025,6 +1032,10 @@ def copy_sidecar(
         raise SystemExit(
             f"sidecar 包名漂移：package.json {package.get('name')!r} != "
             f"manifest {manifest['sidecar']['name']!r}，拒绝出包。")
+    if not isinstance(package.get("description"), str) or \
+            not package.get("description"):
+        raise SystemExit(
+            "sidecar package.json description 必须是非空字符串，拒绝出包。")
     if package.get("private") is not True:
         raise SystemExit("sidecar package.json private 必须为 true，拒绝出包。")
     if package.get("type") != "module":
@@ -1085,6 +1096,24 @@ def copy_sidecar(
         raise SystemExit(
             f"sidecar 源含非随包形态文件 {sorted(offenders)}，"
             "拒绝出包（白名单 .ts/.json/.md/.nvmrc）。")
+    # .nvmrc 钉版面（第十三批 C，与组装后单一校验同口径）：
+    # 探测树不跑组装门，源 .nvmrc 漂移此前暂存成功。
+    nvmrc = SIDECAR_DIR / ".nvmrc"
+    if not nvmrc.is_file() or nvmrc.read_text(
+            encoding="utf-8", errors="replace").strip() != \
+            manifest["node"]["version"]:
+        raise SystemExit(
+            "sidecar/.nvmrc 钉版面与 manifest node.version 不一致，"
+            "拒绝出包。")
+    # 复用树目录符号链接（第十三批 C）：packaging/compliance 是
+    # 链接时 manifest/SBOM 此前写穿到 app 树外且暂存报成功；
+    # sidecar/runtime-node 是链接时 rmtree 裸抛 OSError。一律
+    # 登记口径拒绝，不写穿、不裸崩。
+    for rel in ("sidecar", "runtime-node", "packaging", "compliance"):
+        if (app_dir / rel).is_symlink():
+            raise SystemExit(
+                f"payload 目录 {rel} 是符号链接，拒绝出包"
+                "（随包面必须是实目录，不指向树外可变目标）。")
     # 清旧 runtime-node（第七批 C）：复用 payload 树时旧 node.exe/
     # 多余文件此前残留——探测树跳过非 exe 暂存时旧运行时仍冒充
     # Windows 面，正式树多余文件随包。本次暂存从空目录重建。

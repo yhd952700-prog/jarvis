@@ -34,8 +34,11 @@
 * sidecar 随包形态白名单 .ts/.json/.md/.nvmrc、无 *.test.ts 泄漏、
   无 node_modules（第十二批 C：整集比对两边同排除 node_modules，
   其内 .ts/.json 此前本地全链放行）、无符号链接（含 manifest/
-  SBOM 本体）、无空目录残留；runtime-node 恰为 node.exe +
-  LICENSE 两件、无子目录、无符号链接。
+  SBOM 本体与 sidecar/runtime-node/packaging/compliance 祖先
+  目录，第十三批 C）、无空目录残留、无非普通文件（FIFO 等）；
+  runtime-node 恰为 node.exe + LICENSE 两件、无子目录、无符号
+  链接；sidecar/.nvmrc 钉版面与 manifest 对账；manifest/SBOM/
+  package.json 重复 JSON 键拒绝（各解析器 last-wins 不一致）。
   畸形结构（section/scripts/engines 非对象等）一律记问题不裸抛。
 
 只读校验，不写树。返回问题列表，空 = 合格（fail-closed：任何
@@ -120,9 +123,34 @@ def _validate_manifest_registration(
         problems.append(f"dual-engine manifest 登记不合规：{error}")
 
 
+def _strict_object(pairs: list) -> dict:
+    obj: dict = {}
+    for key, value in pairs:
+        if key in obj:
+            raise ValueError(f"duplicate JSON key {key!r}")
+        obj[key] = value
+    return obj
+
+
+def _reject_constant(name: str):
+    raise ValueError(f"non-JSON constant {name}")
+
+
+def strict_json_loads(text: str):
+    """严格 JSON（第十三批 C）：重复键与 NaN/Infinity 常量拒绝。
+
+    Python/PowerShell/Node 对重复键的 last-wins 口径不一致，
+    重复登记键可对不同读者藏不同值；stage_payload 的 SBOM/
+    package.json 读取共用本实现，不另复制判定。
+    """
+    return json.loads(
+        text, object_pairs_hook=_strict_object,
+        parse_constant=_reject_constant)
+
+
 def _load_json(path: Path, problems: List[str], label: str) -> Optional[dict]:
     try:
-        data = json.loads(path.read_text(encoding="utf-8"))
+        data = strict_json_loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError) as exc:
         problems.append(f"{label} 无法解析：{exc}")
         return None
@@ -168,6 +196,14 @@ def check_dual_engine_payload(
     """
     app_root = Path(app_root)
     problems: List[str] = []
+    # 祖先目录符号链接（第十三批 C）：五件本体与树内链接已拦，
+    # 但 sidecar/runtime-node/packaging/compliance 本身是指向
+    # 树外的链接时全链放行，随包面指向可变外部目标。
+    for rel in sorted({str(parent) for item in PAYLOAD_FILES
+                       for parent in Path(item).parents
+                       if str(parent) != "."}):
+        if (app_root / rel).is_symlink():
+            problems.append(f"双引擎随包目录是符号链接 {rel}")
     for rel in PAYLOAD_FILES:
         if not (app_root / rel).is_file():
             problems.append(f"缺少双引擎随包文件 {rel}")
@@ -249,6 +285,22 @@ def check_dual_engine_payload(
             problems.append(
                 "DUAL-ENGINE-SBOM 顶层键集应恰为登记集，实为 "
                 f"{sorted(str(key) for key in registration)}")
+        # SBOM 文本登记形态（第十三批 C）：date/note 非字符串、
+        # vulnerability_handling 非登记对象此前放行（与 manifest
+        # 文本字段第十二批同类，登记面同漂移无门）。
+        for field in ("date", "note"):
+            if not isinstance(registration.get(field), str) or \
+                    not registration.get(field):
+                problems.append(
+                    f"DUAL-ENGINE-SBOM {field} 必须是非空字符串")
+        vuln = registration.get("vulnerability_handling")
+        if not isinstance(vuln, dict) or set(vuln) != {"gate", "policy"} \
+                or not all(isinstance(vuln.get(field), str)
+                           and vuln.get(field)
+                           for field in ("gate", "policy")):
+            problems.append(
+                "DUAL-ENGINE-SBOM vulnerability_handling 必须是带 "
+                "gate/policy 非空字符串的登记对象")
         sbom_reg = _section(manifest, "sbom", problems,
                             "dual-engine-manifest")
         if registration.get("registration") != "dual-engine" or \
@@ -358,6 +410,12 @@ def check_dual_engine_payload(
             problems.append(
                 "runtime-node 随包含子目录 "
                 f"{path.relative_to(app_root).as_posix()}")
+        elif not path.is_file():
+            # 第十三批 C：FIFO/套接字等非普通文件不在文件集里，
+            # 「恰两件」比对看不见它。
+            problems.append(
+                "runtime-node 随包含非普通文件 "
+                f"{path.relative_to(app_root).as_posix()}")
 
     if package is not None:
         # 键集精确（第十二批 C）：preinstall 等额外 scripts、
@@ -372,6 +430,10 @@ def check_dual_engine_payload(
             problems.append(
                 f"sidecar 包名漂移：{package.get('name')!r} != "
                 f"{sidecar.get('name')!r}")
+        if not isinstance(package.get("description"), str) or \
+                not package.get("description"):
+            problems.append(
+                "sidecar package.json description 必须是非空字符串")
         if package.get("private") is not True:
             problems.append("sidecar package.json private 必须为 true")
         if package.get("type") != "module":
@@ -422,6 +484,8 @@ def check_dual_engine_payload(
             continue
         if path.is_symlink():
             problems.append(f"sidecar 随包含符号链接 {rel}")
+        elif not path.is_dir() and not path.is_file():
+            problems.append(f"sidecar 随包含非普通文件 {rel}")
         elif path.is_dir() and not any(path.iterdir()):
             problems.append(f"sidecar 随包含空目录残留 {rel}")
         elif path.is_file():
@@ -430,4 +494,17 @@ def check_dual_engine_payload(
             elif path.name != ".nvmrc" and \
                     path.suffix not in (".ts", ".json", ".md"):
                 problems.append(f"sidecar 随包含非白名单形态文件 {rel}")
+    # .nvmrc 钉版面（第十三批 C）：manifest pin_surfaces 登记的
+    # sidecar/.nvmrc 此前只验形态，源与 payload 同漂移（或独立
+    # 安装树）时钉版面静默错位；内容须恰为 manifest 钉版。
+    nvmrc = app_root / "sidecar" / ".nvmrc"
+    try:
+        nvmrc_text = nvmrc.read_text(
+            encoding="utf-8", errors="replace").strip() \
+            if nvmrc.is_file() else None
+    except OSError:
+        nvmrc_text = None
+    if nvmrc_text != node.get("version"):
+        problems.append(
+            "sidecar/.nvmrc 钉版面与 manifest node.version 不一致")
     return problems
