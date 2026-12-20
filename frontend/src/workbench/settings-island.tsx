@@ -72,6 +72,7 @@ export interface SettingsSnapshot {
     federation: string; federationState: string; federationTag: string;
     radar: string; radarState: string; radarTag: string;
     rss: string; rssState: string; rssTag: string;
+    selfHeal?: string; selfHealState?: string; selfHealTag?: string;
     multimodal?: string; multimodalState?: string; multimodalTag?: string;
     enterpriseMail?: string; enterpriseMailState?: string; enterpriseMailTag?: string;
     twin: string; twinState: string; twinTag: string;
@@ -100,6 +101,12 @@ export interface SettingsSnapshot {
     items: {
       kind: string; id: string; preview: string; meta: string; body: string;
     }[];
+  } | null;
+  exportClaim: {
+    live: boolean; loaded: boolean; loading: boolean; total: number;
+    claimWindowDays: number; msg: string; error: string; busyId: string;
+    accounts: { principal: string }[];
+    items: { kind: string; id: string; preview: string; meta: string }[];
   } | null;
   p35: {
     a: P35CardSnap; b: P35CardSnap; c: P35CardSnap; d: P35CardSnap;
@@ -154,6 +161,7 @@ export interface SettingsBridge {
   onImport(file: File): void;
   onOps(act: string, id: string): void;
   onLegacy(act: string, kind: string, id: string, spaceId: string): void;
+  onExportClaim(act: string, kind: string, id: string, owner: string): void;
   onP35(group: string, kind: string, value: string): void;
   onP35Ops(p: P35OpsPayload): Promise<void> | void;
   onPair(act: string, a: string, b: string): void;
@@ -361,6 +369,10 @@ function OpsRows({ snap, bridge }: { snap: SettingsSnapshot; bridge: SettingsBri
       <Line t="订阅监测" d={o.rss} state={o.rssState}>
         <Tag t={o.rssTag} />
       </Line>
+      <Line t="故障自愈" d={o.selfHeal || "网关/员工运行时/后台进程/连接器健康看护状态待读取"}
+        state={o.selfHealState}>
+        <Tag t={o.selfHealTag || "看护"} />
+      </Line>
       <Line t="多模态理解" d={o.multimodal || "图 / 屏幕 / 语音 / 视频理解状态待读取（本机识别）"} state={o.multimodalState}>
         <Tag t={o.multimodalTag || "多模态"} />
       </Line>
@@ -523,6 +535,78 @@ function LegacyFold({ snap, bridge }: { snap: SettingsSnapshot; bridge: Settings
             )}
             <p style={{ marginTop: "var(--sp-2)" }}>
               <button className="chip" onClick={() => bridge.onLegacy("load", "", "", "")}>
+                刷新清单</button></p>
+          </>
+        )}
+      </div>
+    </Fold>
+  );
+}
+
+// 未归属目标/员工认领（/v1/export 认领面，global_legacy 同域）：
+// 查无主条目、认领给账号；服务端真 root + Space 成员门 + 审计，
+// 本岛只渲染宿主快照、发意图，不作第二权威。30 天默认不可见、
+// 数据保留可认领回口径与未归属记忆认领一致。
+function ExportClaimFold({ snap, bridge }: { snap: SettingsSnapshot; bridge: SettingsBridge }) {
+  const l = snap.exportClaim;
+  const [sel, setSel] = useState<Record<string, string>>({});
+  if (!l) return null;
+  const head = "未归属目标/员工认领" + (l.live && l.loaded ? " · " + l.total + " 条待认领" : "");
+  return (
+    <Fold id="export-claim" summary={head} snap={snap} bridge={bridge}
+      defaultOpen={l.items.length > 0 || !!l.error}>
+      <div className="card">
+        {!l.live ? (
+          <p className="sub" style={{ marginTop: "var(--sp-2)" }}>
+            原型模式未连接后端，连接后在这里查看和认领未归属目标/员工。</p>
+        ) : (
+          <>
+            <p className="sub" style={{ marginTop: "var(--sp-2)" }}>
+              这些是还没有显式归属账号的旧目标/员工。登记后 {l.claimWindowDays} 天未认领的
+              默认不可见（旧视图不再显示），但数据保留、绝不自动删除，仍可在此认领回；
+              认领给某个账号后归该账号所有。条目所属空间的目标账号须为该空间现成员。</p>
+            {l.msg && <p className="sub" style={{ marginTop: "var(--sp-2)" }} role="status">{l.msg}</p>}
+            {l.error ? (
+              <ErrorRetry text={"读取失败：" + l.error}
+                onRetry={() => bridge.onExportClaim("load", "", "", "")} />
+            ) : l.loading || !l.loaded ? (
+              <LoadingSkeleton label="正在从后端读取待认领清单…" rows={2} />
+            ) : !l.items.length ? (
+              <EmptyState text="暂无待认领目标/员工。" />
+            ) : (
+              <>
+                {l.items.map((it) => {
+                  const key = it.kind + ":" + it.id;
+                  const busy = l.busyId === key;
+                  return (
+                    <div className="set-row" key={key}
+                      style={{ alignItems: "flex-start", flexWrap: "wrap" }}>
+                      <div className="tx" style={{ flex: "1 1 220px", minWidth: 0 }}>
+                        <b>{it.preview}</b><small>{it.meta}</small>
+                      </div>
+                      <span style={{ display: "flex", gap: "var(--sp-2)", flexWrap: "wrap", alignItems: "center" }}>
+                        <label style={{ fontSize: "var(--fs-13)", color: "var(--ink2)" }}>认领给{" "}
+                          <FormSelect className="set-sel" aria-label="认领给的账号"
+                            disabled={!l.accounts.length || busy}
+                            value={sel[key] ?? (l.accounts[0]?.principal ?? "")}
+                            onValueChange={(v) => setSel({ ...sel, [key]: v })} searchable>
+                            {l.accounts.map((a) => (
+                              <option key={a.principal} value={a.principal}>{a.principal}</option>
+                            ))}
+                          </FormSelect>
+                        </label>
+                        <button className="chip" disabled={busy || !l.accounts.length}
+                          onClick={() => bridge.onExportClaim("claim", it.kind, it.id,
+                            sel[key] ?? (l.accounts[0]?.principal ?? ""))}>
+                          {busy ? "认领中…" : "认领给此账号"}</button>
+                      </span>
+                    </div>
+                  );
+                })}
+              </>
+            )}
+            <p style={{ marginTop: "var(--sp-2)" }}>
+              <button className="chip" onClick={() => bridge.onExportClaim("load", "", "", "")}>
                 刷新清单</button></p>
           </>
         )}
@@ -963,7 +1047,7 @@ function P35OpsFold({ group, snap, bridge }: {
             const q = (forms.globalQ ?? "").trim();
             if (q) setForms({ ...forms, globalQ: q });
             act("fdo", "global-search");
-          }}>全局搜索</button></>)}
+          }}>执行搜索</button></>)}
         {hist.length ? (
           <div className="set-row">
             <div className="tx"><b>搜索历史/收藏（本机）</b>
@@ -1283,7 +1367,7 @@ function General({ snap, bridge }: { snap: SettingsSnapshot; bridge: SettingsBri
       <div className="card"><div className="k">通知与输入</div>
         <Line t="通知提醒" d="做完了 / 卡住了 / 要你拍板 / 预算提醒">
           <button className="set-btn" onClick={() => bridge.onSimple("search")}>搜索</button>
-          <button className="set-btn" onClick={() => bridge.onSimple("notify")}>通知中心</button>
+          <button className="chip" onClick={() => bridge.onSimple("notify")}>前往通知中心 →</button>
         </Line>
         <div data-jc-card="push" />
         <Line t="回车发送" d="输入框按回车发送消息">
@@ -1328,6 +1412,7 @@ function General({ snap, bridge }: { snap: SettingsSnapshot; bridge: SettingsBri
       <P35OpsFold group="e" snap={snap} bridge={bridge} />
       <P35OpsFold group="f" snap={snap} bridge={bridge} />
       <LegacyFold snap={snap} bridge={bridge} />
+      <ExportClaimFold snap={snap} bridge={bridge} />
       <PairFold snap={snap} bridge={bridge} />
       <PwaFold snap={snap} bridge={bridge} />
       <Fold id="data" summary="数据与隐私" snap={snap} bridge={bridge}>
@@ -1370,12 +1455,12 @@ function SettingsPage({ snap, bridge }: { snap: SettingsSnapshot; bridge: Settin
               </label>
             </Line>
             <Line t="默认模型" d="新 Bot 使用的模型">
-              <button className="set-btn" onClick={() => bridge.onGo("models")}>连接模型</button>
+              <button className="chip" onClick={() => bridge.onGo("models")}>前往连接模型 →</button>
             </Line>
             <Line t="记忆范围" d="每位 Bot 私有记忆，空间内隔离"><Tag t="私有" /></Line>
             <Line t="定时任务" d="定时与重复任务">
-              <button className="set-btn" onClick={() => bridge.onSimple("routines")}>
-                打开定时任务</button>
+              <button className="chip" onClick={() => bridge.onSimple("routines")}>
+                前往定时任务 →</button>
             </Line>
             <div data-jc-card="reminder" />
             <Line t="导出 Bot" d="导出员工名单，不含密钥">
@@ -1392,18 +1477,18 @@ function SettingsPage({ snap, bridge }: { snap: SettingsSnapshot; bridge: Settin
             <Line t="例外名单" d="对外发送 / 发布、付款、购买、合同、支出、API Key 始终先批准">
               <Tag t="恒先问" /></Line>
             <Line t="应用权限" d="已连接应用的授权范围">
-              <button className="set-btn" onClick={() => bridge.onGo("apps")}>打开连接应用</button>
+              <button className="chip" onClick={() => bridge.onGo("apps")}>前往连接应用 →</button>
             </Line>
             <Line t="设备" d="手机与手表等设备配对、绑定与撤销">
-              <button className="set-btn"
-                onClick={() => bridge.onSimple("devices")}>管理设备</button>
+              <button className="chip"
+                onClick={() => bridge.onSimple("devices")}>前往设备管理 →</button>
             </Line>
           </div>
         )}
         {snap.cur === "vault" && (
           <div className="set-card">
             <Line t="保险库" d="登录信息 · 支付 · 联系信息 · 环境密钥。员工使用须经你批准，明文不回传，密钥只写不回显。">
-              <button className="set-btn" onClick={() => bridge.onGo("vault")}>打开保险库</button>
+              <button className="chip" onClick={() => bridge.onGo("vault")}>前往保险库 →</button>
             </Line>
             <div data-jc-card="ownQuick" />
           </div>

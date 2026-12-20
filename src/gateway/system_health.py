@@ -227,6 +227,17 @@ async def system_health(request: Request) -> Dict[str, Any]:
     }
 
 
+@router.get("/self-heal")
+async def self_heal_status() -> Dict[str, Any]:
+    """故障自愈看护状态：五类组件探针 + 最近事故（ops 单账本）。
+
+    只读探一轮（down 且可拉起的组件按有界预算自动拉起，急停围栏），
+    结果如实呈现，绝不伪造 ok。"""
+    from ..reliability.self_heal import get_watchdog
+
+    return await _run_probe(get_watchdog().check_once, timeout=20.0)
+
+
 @router.get("/redteam-status")
 async def redteam_status() -> Dict[str, Any]:
     """自我红队安检状态（计数-only；从未跑过如实 never_run）。"""

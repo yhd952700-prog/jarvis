@@ -462,7 +462,8 @@ def _files_space_ok(principals, include_public, owners, goals) -> bool:
 
 
 def _export_space_ok(principals, include_public, *, space_id="",
-                     agent_ids=(), goal=None, owner="") -> bool:
+                     agent_ids=(), goal=None, owner="",
+                     group_id="") -> bool:
     """导出 Space 成员门（backend-five23，space_guard 单权威）。
 
     scope=self 只认 owner 此前把被移出成员名下甲 Space 绑定数据
@@ -478,9 +479,13 @@ def _export_space_ok(principals, include_public, *, space_id="",
     if not actor:
         return False
     from .space_guard import (agent_space_member_ok,
+                              bot_group_space_member_ok,
                               entity_space_member_ok,
                               goal_space_member_ok, principal_is_root)
     is_root = principal_is_root(actor)
+    if group_id and not bot_group_space_member_ok(
+            actor, group_id, is_root=is_root):
+        return False
     if goal is not None and not goal_space_member_ok(
             actor, goal, is_root=is_root):
         return False
@@ -1024,17 +1029,26 @@ def _collect_workbench(
             return rows
         return [row for row in rows if str(row.get("owner") or "") in allowed]
 
-    groups = _owned("bot_groups")
+    # 分组/群聊无 space 列（backend-five25）：组内/群内 space-bound
+    # 员工即其 Space，被移出成员 self 导出不带甲分组/群聊名。
+    groups = [row for row in _owned("bot_groups") if _export_space_ok(
+        principals, include_public, owner=str(row.get("owner") or ""),
+        group_id=str(row.get("id") or ""))]
     bots = [row for row in _owned("bots") if _export_space_ok(
         principals, include_public, owner=str(row.get("owner") or ""),
         agent_ids=(row.get("id"),))]
-    chats = _owned("group_chats")
+    all_members = _snapshot_existing_columns(
+        path, "group_chat_members", _WORKBENCH_TABLES["group_chat_members"])
+    chat_bot_ids = {}
+    for row in all_members:
+        chat_bot_ids.setdefault(str(row.get("chat_id") or ""), []).append(
+            row.get("bot_id"))
+    chats = [row for row in _owned("group_chats") if _export_space_ok(
+        principals, include_public, owner=str(row.get("owner") or ""),
+        agent_ids=tuple(chat_bot_ids.get(str(row.get("id") or ""), ())))]
     chat_ids = {str(row.get("id") or "") for row in chats}
     members = [
-        row
-        for row in _snapshot_existing_columns(
-            path, "group_chat_members", _WORKBENCH_TABLES["group_chat_members"]
-        )
+        row for row in all_members
         if str(row.get("chat_id") or "") in chat_ids
     ]
     routines = _owned("jarvis_routines")
@@ -2353,6 +2367,14 @@ def _stream_workbench_value(fh, principals, include_public, *, diff=None):
     """
     allowed = set(principals)
     path = _workbench_db_path()
+    # 群聊成员预读（小表）：群聊 Space 门按群内员工绑定判定，
+    # 与 _collect_workbench 同口径（backend-five25）。
+    chat_bot_ids = {}
+    for row in _iter_existing_rows(
+            path, "group_chat_members",
+            _WORKBENCH_TABLES["group_chat_members"]):
+        chat_bot_ids.setdefault(str(row.get("chat_id") or ""), []).append(
+            row.get("bot_id"))
 
     def _owned_rows(table):
         for row in _iter_existing_rows(path, table, _WORKBENCH_TABLES[table]):
@@ -2363,6 +2385,17 @@ def _stream_workbench_value(fh, principals, include_public, *, diff=None):
                     principals, include_public,
                     owner=str(row.get("owner") or ""),
                     agent_ids=(row.get("id"),)):
+                continue
+            if table == "bot_groups" and not _export_space_ok(
+                    principals, include_public,
+                    owner=str(row.get("owner") or ""),
+                    group_id=str(row.get("id") or "")):
+                continue
+            if table == "group_chats" and not _export_space_ok(
+                    principals, include_public,
+                    owner=str(row.get("owner") or ""),
+                    agent_ids=tuple(chat_bot_ids.get(
+                        str(row.get("id") or ""), ()))):
                 continue
             yield row
 

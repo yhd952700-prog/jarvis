@@ -273,12 +273,18 @@ def mark_action_denied(reason: str) -> None:
     _DENIED_SIGNAL.set(reason)
 
 
+def _consume_signal(signal: ContextVar[Optional[str]]) -> Optional[str]:
+    """信号消费唯一判定（backend-five25）：denial/failure 此前逐字
+    复制 read-and-clear。"""
+    reason = signal.get()
+    if reason is not None:
+        signal.set(None)
+    return reason
+
+
 def _consume_denial() -> Optional[str]:
     """Read and clear the denial signal, so it cannot leak into a later call."""
-    reason = _DENIED_SIGNAL.get()
-    if reason is not None:
-        _DENIED_SIGNAL.set(None)
-    return reason
+    return _consume_signal(_DENIED_SIGNAL)
 
 
 #: Set by :func:`mark_action_failed` to tell the decorator that the wrapped call
@@ -311,10 +317,7 @@ def mark_action_failed(reason: str) -> None:
 
 def _consume_failure() -> Optional[str]:
     """Read and clear the failure signal, so it cannot leak into a later call."""
-    reason = _FAILED_SIGNAL.get()
-    if reason is not None:
-        _FAILED_SIGNAL.set(None)
-    return reason
+    return _consume_signal(_FAILED_SIGNAL)
 
 
 def _service_actor() -> Dict[str, str]:

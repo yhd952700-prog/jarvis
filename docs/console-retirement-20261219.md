@@ -1222,3 +1222,21 @@ JARVIS_CONSOLE_DIST|JARVIS_DEFAULT_ENTRY 引用 33 文件，
 守卫+各 tripwire）；回滚已备（git 历史+回滚开关存续至
 删树批）。证据不齐，本批不删树。未动固定名/staging/
 releases/latest，未正式发布，enterprise/ee 未碰。
+
+## 第三十二批核查（基线 8d13b9e7，分支 fe32/frontend-32）
+
+步1仍未落定：主树 YHD-fwire-merge 脏态 3055 处、console-src
+12 已暂存修改在位，不重复不代提交。步2观察中：双计数唯一
+读法在位，无实机积累，不冒充归零。步8十查复扫：console
+跟踪 69、console-src 跟踪 106、树外含 console-src 文件 98、
+含 console/ 文件 168，前置未齐不硬删。adapter 守卫同步
+370 键：宿主消费面含外置 host-settings.js（index-only 提取
+漏 50 个 ops 键消费），370 唯一/零调用 0/未导出 0，fe30
+census /v1/tasks/ 2→3、fe31 定义 420→426 同步。
+selfmod 扩面实测推荐方案(a)关闭前端自改面：frontend/src
+无作者样式文件（仅 ui2-clean monaco vendor css）、文案面仅
+locales/en.json，ui2 作者源单文件 index.html；扩面(b)安全
+收益近零，放 tsx 即触 40 个逻辑文件含凭据/权限面。删树批
+删 PHASE1 console-src 白名单+commands，自改只剩后端；
+裁定前守卫锁定现状（test_fe32）。未动固定名/staging/
+releases/latest。

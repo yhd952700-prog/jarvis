@@ -7,7 +7,7 @@
 （``permissions=[]`` + ``scope=L0``）用它做写操作会被 403。
 
 这些用例锁住的是"脚本与登录路径同源"：声明直接取自身份记录，并断言该令牌
-**真的能过** ``require_model_admin``，而不只是"看起来有 scope 字段"。
+**真的能过** ``require_model_manager``，而不只是"看起来有 scope 字段"。
 """
 
 from __future__ import annotations
@@ -96,7 +96,7 @@ def test_l0_human_without_permissions_passes_the_admin_gate(script, monkeypatch,
     assert payload.permissions == []
     assert payload.metadata.get("scope") == ident.scope.value == "L0"
 
-    from src.gateway.models import require_model_admin
+    from src.gateway.models import require_model_manager
 
     # 不抛出 = 通过；旧实现 metadata={} 会让这一步抛 403。
-    assert require_model_admin(payload) is payload
+    assert require_model_manager(payload) is payload
