@@ -155,16 +155,23 @@ def _exported_bodies() -> tuple[list[str], dict[str, tuple[str, str]]]:
 def test_value_keys_exactly_six_and_counts_held():
     author = _author()
     keys, host = _keys_and_host(author)
-    assert len(keys) == 364 and len(set(keys)) == 364
-    props = set(re.findall(r"\bA\.([A-Za-z_$][\w$]*)", host))
-    props |= set(re.findall(r"\bJarvisAdapter\.([A-Za-z_$][\w$]*)", host))
+    # fe32 sync: 370 keys (other lines added ops*/enterprise
+    # channels consumed by external host-settings.js, which the
+    # index-only host extraction missed; include it so zero-call
+    # is measured on the real consumer surface).
+    assert len(keys) == 370 and len(set(keys)) == 370
+    host_settings = (ROOT / "ui2-workbench" / "assets"
+                     / "host-settings.js").read_text(encoding="utf-8")
+    host_all = host + host_settings
+    props = set(re.findall(r"\bA\.([A-Za-z_$][\w$]*)", host_all))
+    props |= set(re.findall(r"\bJarvisAdapter\.([A-Za-z_$][\w$]*)", host_all))
     assert props == set(keys)  # zero-call 0, no unexported access
-    calls = set(re.findall(r"\bA\.([A-Za-z_$][\w$]*)\s*\(", host))
-    calls |= set(re.findall(r"\bJarvisAdapter\.([A-Za-z_$][\w$]*)\s*\(", host))
-    assert calls <= set(keys) and len(calls) == 359
-    assert not re.findall(r"\b(?:A|JarvisAdapter)\[", host)
+    calls = set(re.findall(r"\bA\.([A-Za-z_$][\w$]*)\s*\(", host_all))
+    calls |= set(re.findall(r"\bJarvisAdapter\.([A-Za-z_$][\w$]*)\s*\(", host_all))
+    assert calls <= set(keys) and len(calls) == 365
+    assert not re.findall(r"\b(?:A|JarvisAdapter)\[", host_all)
     _, exported = _exported_bodies()
-    assert len(exported) == 358
+    assert len(exported) == 364
     assert sorted(set(keys) - set(exported)) == [
         "apiRejected", "connected", "gatewayReconnect",
         "live", "modeReason", "sessionInfo"]
@@ -296,7 +303,7 @@ def test_duplicate_path_literal_census_registered():
         "/v1/reminders/": 2, "/v1/routines": 2, "/v1/routines/": 7,
         "/v1/selfmod/proposals/": 6, "/v1/sessions/search?q=": 2,
         "/v1/settings/logs": 2, "/v1/skills": 2, "/v1/skills/": 6,
-        "/v1/support/tickets/": 3, "/v1/tasks/": 2,
+        "/v1/support/tickets/": 3, "/v1/tasks/": 3,
         "/v1/teach/drafts/": 2, "/v1/threads/": 2,
         "/v1/threads/shared": 2, "/v1/vault/entries": 2,
         "/v1/vault/entries/": 4, "/v1/workbench/bots/": 11,

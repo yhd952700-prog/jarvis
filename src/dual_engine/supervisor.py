@@ -1178,10 +1178,28 @@ class SidecarSupervisor:
             "health")
 
     def handshake(self) -> dict[str, Any]:
-        return self.call(
-            "handshake", {}, timeout_s=self._config.request_timeout_s,
-            _control=True
-        )
+        # Hard-bounded like health() (thirtieth B): handshake is
+        # the other control-plane call and trusted the client
+        # deadline alone, so a wedged handshake hung its caller
+        # (computer-layer startup path) indefinitely and every
+        # retry piled up another hung call. Abandon at
+        # request_timeout + grace; later handshakes for the same
+        # child fail fast while the abandoned call is stuck.
+        with self._lock:
+            child = self._child
+        if child is None:
+            return self.call(
+                "handshake", {},
+                timeout_s=self._config.request_timeout_s,
+                _control=True)
+        return self._run_bounded(
+            "handshake", child,
+            lambda: self.call(
+                "handshake", {},
+                timeout_s=self._config.request_timeout_s,
+                _control=True),
+            self._config.request_timeout_s + 0.5,
+            "handshake")
 
     def emergency_stop(self) -> None:
         """Kill the child and latch stopped: every later call fails

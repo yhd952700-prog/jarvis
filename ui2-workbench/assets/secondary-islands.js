@@ -13991,6 +13991,15 @@ function U1({ snap: e, bridge: t }) {
     /* @__PURE__ */ i.jsx(G, { t: "记忆睡眠", d: n.memorySleep, state: n.memorySleepState, children: /* @__PURE__ */ i.jsx(J, { t: n.memorySleepTag }) }),
     /* @__PURE__ */ i.jsx(G, { t: "机会风险雷达", d: n.radar, state: n.radarState, children: /* @__PURE__ */ i.jsx(J, { t: n.radarTag }) }),
     /* @__PURE__ */ i.jsx(G, { t: "订阅监测", d: n.rss, state: n.rssState, children: /* @__PURE__ */ i.jsx(J, { t: n.rssTag }) }),
+    /* @__PURE__ */ i.jsx(
+      G,
+      {
+        t: "故障自愈",
+        d: n.selfHeal || "网关/员工运行时/后台进程/连接器健康看护状态待读取",
+        state: n.selfHealState,
+        children: /* @__PURE__ */ i.jsx(J, { t: n.selfHealTag || "看护" })
+      }
+    ),
     /* @__PURE__ */ i.jsx(G, { t: "多模态理解", d: n.multimodal || "图 / 屏幕 / 语音 / 视频理解状态待读取（本机识别）", state: n.multimodalState, children: /* @__PURE__ */ i.jsx(J, { t: n.multimodalTag || "多模态" }) }),
     /* @__PURE__ */ i.jsx(G, { t: "企业邮箱", d: n.enterpriseMail || "通用邮箱（IMAP/SMTP）状态待读取", state: n.enterpriseMailState, children: /* @__PURE__ */ i.jsx(J, { t: n.enterpriseMailTag || "邮箱" }) }),
     /* @__PURE__ */ i.jsx(G, { t: "推演与孪生", d: n.twin, state: n.twinState, children: /* @__PURE__ */ i.jsx(J, { t: n.twinTag }) }),
@@ -14757,7 +14766,7 @@ function ug({ group: e, snap: t, bridge: n }) {
           /* @__PURE__ */ i.jsx("button", { className: "chip", disabled: d, onClick: () => {
             const k = (o.globalQ ?? "").trim();
             k && s({ ...o, globalQ: k }), h("fdo", "global-search");
-          }, children: "全局搜索" })
+          }, children: "执行搜索" })
         ] })),
         E.length ? /* @__PURE__ */ i.jsxs("div", { className: "set-row", children: [
           /* @__PURE__ */ i.jsxs("div", { className: "tx", children: [
@@ -15142,7 +15151,7 @@ function Z1({ snap: e, bridge: t }) {
       /* @__PURE__ */ i.jsx("div", { className: "k", children: "通知与输入" }),
       /* @__PURE__ */ i.jsxs(G, { t: "通知提醒", d: "做完了 / 卡住了 / 要你拍板 / 预算提醒", children: [
         /* @__PURE__ */ i.jsx("button", { className: "set-btn", onClick: () => t.onSimple("search"), children: "搜索" }),
-        /* @__PURE__ */ i.jsx("button", { className: "set-btn", onClick: () => t.onSimple("notify"), children: "通知中心" })
+        /* @__PURE__ */ i.jsx("button", { className: "chip", onClick: () => t.onSimple("notify"), children: "前往通知中心 →" })
       ] }),
       /* @__PURE__ */ i.jsx("div", { "data-jc-card": "push" }),
       /* @__PURE__ */ i.jsx(G, { t: "回车发送", d: "输入框按回车发送消息", children: r("jarvis-enter-send", n.enterSend) }),
@@ -15220,9 +15229,9 @@ function J1({ snap: e, bridge: t }) {
             }
           )
         ] }) }),
-        /* @__PURE__ */ i.jsx(G, { t: "默认模型", d: "新 Bot 使用的模型", children: /* @__PURE__ */ i.jsx("button", { className: "set-btn", onClick: () => t.onGo("models"), children: "连接模型" }) }),
+        /* @__PURE__ */ i.jsx(G, { t: "默认模型", d: "新 Bot 使用的模型", children: /* @__PURE__ */ i.jsx("button", { className: "chip", onClick: () => t.onGo("models"), children: "前往连接模型 →" }) }),
         /* @__PURE__ */ i.jsx(G, { t: "记忆范围", d: "每位 Bot 私有记忆，空间内隔离", children: /* @__PURE__ */ i.jsx(J, { t: "私有" }) }),
-        /* @__PURE__ */ i.jsx(G, { t: "定时任务", d: "定时与重复任务", children: /* @__PURE__ */ i.jsx("button", { className: "set-btn", onClick: () => t.onSimple("routines"), children: "打开定时任务" }) }),
+        /* @__PURE__ */ i.jsx(G, { t: "定时任务", d: "定时与重复任务", children: /* @__PURE__ */ i.jsx("button", { className: "chip", onClick: () => t.onSimple("routines"), children: "前往定时任务 →" }) }),
         /* @__PURE__ */ i.jsx("div", { "data-jc-card": "reminder" }),
         /* @__PURE__ */ i.jsx(G, { t: "导出 Bot", d: "导出员工名单，不含密钥", children: /* @__PURE__ */ i.jsx("button", { className: "set-btn", onClick: () => t.onSimple("export"), children: "导出" }) }),
         /* @__PURE__ */ i.jsx(G, { t: "员工电脑", d: "在对话右侧看员工电脑画面", children: /* @__PURE__ */ i.jsx("button", { className: "set-btn", onClick: () => t.onGo("chat"), children: "查看电脑" }) })
@@ -15230,18 +15239,18 @@ function J1({ snap: e, bridge: t }) {
       e.cur === "perm" && /* @__PURE__ */ i.jsxs("div", { className: "set-card", children: [
         /* @__PURE__ */ i.jsx(G, { t: "审批", d: e.apprDesc, children: /* @__PURE__ */ i.jsx("span", { id: "apprTierIsland" }) }),
         /* @__PURE__ */ i.jsx(G, { t: "例外名单", d: "对外发送 / 发布、付款、购买、合同、支出、API Key 始终先批准", children: /* @__PURE__ */ i.jsx(J, { t: "恒先问" }) }),
-        /* @__PURE__ */ i.jsx(G, { t: "应用权限", d: "已连接应用的授权范围", children: /* @__PURE__ */ i.jsx("button", { className: "set-btn", onClick: () => t.onGo("apps"), children: "打开连接应用" }) }),
+        /* @__PURE__ */ i.jsx(G, { t: "应用权限", d: "已连接应用的授权范围", children: /* @__PURE__ */ i.jsx("button", { className: "chip", onClick: () => t.onGo("apps"), children: "前往连接应用 →" }) }),
         /* @__PURE__ */ i.jsx(G, { t: "设备", d: "手机与手表等设备配对、绑定与撤销", children: /* @__PURE__ */ i.jsx(
           "button",
           {
-            className: "set-btn",
+            className: "chip",
             onClick: () => t.onSimple("devices"),
-            children: "管理设备"
+            children: "前往设备管理 →"
           }
         ) })
       ] }),
       e.cur === "vault" && /* @__PURE__ */ i.jsxs("div", { className: "set-card", children: [
-        /* @__PURE__ */ i.jsx(G, { t: "保险库", d: "登录信息 · 支付 · 联系信息 · 环境密钥。员工使用须经你批准，明文不回传，密钥只写不回显。", children: /* @__PURE__ */ i.jsx("button", { className: "set-btn", onClick: () => t.onGo("vault"), children: "打开保险库" }) }),
+        /* @__PURE__ */ i.jsx(G, { t: "保险库", d: "登录信息 · 支付 · 联系信息 · 环境密钥。员工使用须经你批准，明文不回传，密钥只写不回显。", children: /* @__PURE__ */ i.jsx("button", { className: "chip", onClick: () => t.onGo("vault"), children: "前往保险库 →" }) }),
         /* @__PURE__ */ i.jsx("div", { "data-jc-card": "ownQuick" })
       ] }),
       e.cur === "usage" && /* @__PURE__ */ i.jsx("div", { className: "set-card", children: /* @__PURE__ */ i.jsx("div", { id: "setUsageIsland" }) })
@@ -24367,6 +24376,7 @@ const wj = ["pending", "pending_assignment", "running", "reviewing"], ch = [
   ["failed", "失败"],
   ["cancelled", "已取消"]
 ], LD = [
+  ["priority", "重要先做"],
   ["newest", "最新创建"],
   ["oldest", "最早创建"],
   ["updated", "最近更新"],
@@ -24482,7 +24492,10 @@ function VD({ snap: e, bridge: t }) {
         o.openTasks.map((a) => /* @__PURE__ */ i.jsxs("div", { className: "work-row", children: [
           /* @__PURE__ */ i.jsxs("div", { children: [
             /* @__PURE__ */ i.jsx("b", { children: a.title }),
-            /* @__PURE__ */ i.jsx("small", { children: a.statusLabel })
+            /* @__PURE__ */ i.jsxs("small", { children: [
+              a.statusLabel,
+              a.priorityLabel ? " · " + a.priorityLabel : ""
+            ] })
           ] }),
           /* @__PURE__ */ i.jsxs("div", { className: "work-acts", children: [
             /* @__PURE__ */ i.jsx(
@@ -24576,6 +24589,7 @@ function HD({
         ] }),
         /* @__PURE__ */ i.jsxs("small", { children: [
           e.assigneeName || "未指派",
+          e.priorityLabel ? " · " + e.priorityLabel : "",
           e.createdAt ? " · " + e.createdAt : "",
           n ? " · 保存中…" : ""
         ] }),
@@ -24866,6 +24880,11 @@ function KD(e, t) {
   return [
     { accessorKey: "title", header: "任务" },
     { accessorKey: "statusLabel", header: "状态" },
+    {
+      accessorKey: "priorityLabel",
+      header: "优先级",
+      cell: ({ getValue: n }) => n() || "—"
+    },
     {
       accessorKey: "assigneeName",
       header: "员工",

@@ -339,6 +339,14 @@ dependency feedparser-sgmllib 2.1.0 is PSF-2.0. Both are used
 unmodified as installed packages; license texts ship with the
 packages and are inventoried in compliance/LICENSE-INVENTORY.md.
 
+pyrage 1.3.0 (MIT License, https://github.com/woodruffw/pyrage) is the
+sole backup-encryption authority (`src/backup/age_crypto.py`): Python
+bindings for rage, the Rust implementation of age (age upstream
+BSD-3-Clause). New backups are age-encrypted; legacy LHBAK1/LHBAK2
+archives remain decrypt-only. Used unmodified as an installed package;
+license text ships with the package and is inventoried in
+compliance/LICENSE-INVENTORY.md.
+
 Security gate tooling (2026-12-20, dev/CI only, not shipped): Bandit
 1.9.4 (Apache-2.0) static security scan, pip-audit 2.10.1 (Apache-2.0)
 dependency CVE scan, Gitleaks 8.24.3 (MIT) secret scan -- unified by

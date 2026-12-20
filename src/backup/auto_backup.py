@@ -6,7 +6,7 @@
 * ``config/``（配置）、``data/``（记忆与会话数据）、数据目录本身
   （用户数据）、``knowledge/``（知识库，存在时才纳入）；
 * 保留最近 7 天（条数与天数双重上限，先到先删）；
-* 归档经 AES-256-GCM 加密（先 gzip 再加密，与 ``BackupManager`` 一致）。
+* 归档经 age 加密（先 gzip 再加密，与 ``BackupManager`` 一致；旧 LHBAK 归档只读解密）。
 
 加密思路（写进 ``docs/backup-and-restore.md`` 的同一份说明）：
 
@@ -299,6 +299,8 @@ def _backup_item(meta: BackupMetadata) -> dict:
         "timestamp_text": format_backup_time(meta.timestamp),
         "size_bytes": meta.size_bytes,
         "encrypted": meta.encrypted,
+        "encryption_format": (meta.metadata or {}).get(
+            "encryption_format", "legacy-lhbak" if meta.encrypted else "plain"),
         "description": meta.description,
         "status": meta.status.value,
     }
@@ -329,6 +331,15 @@ def list_local_backups(data_dir: Path | str) -> dict:
     }
 
 
+def _incremental_engine_status() -> dict:
+    try:
+        from src.backup.restic_engine import incremental_engine_status
+
+        return incremental_engine_status()
+    except Exception:  # noqa: BLE001 - 状态面不拖垮备份状态
+        return {"engine": "restic", "selected": True, "binary_available": None}
+
+
 def auto_backup_status(data_dir: Path | str) -> dict:
     """自动备份的当前状态（给诊断/文档用，不含任何密钥材料）。
 
@@ -341,6 +352,9 @@ def auto_backup_status(data_dir: Path | str) -> dict:
     return {
         "backup_dir": str(data_dir / "backups" / AUTO_BACKUP_SUBDIR),
         "key_exists": (data_dir / BACKUP_KEY_FILENAME).exists(),
+        "encryption_format": "age",
+        "legacy_format_readonly": "LHBAK1/LHBAK2",
+        "incremental_engine": _incremental_engine_status(),
         "backup_count": len(manager.list_backups()),
         "latest": None
         if latest is None
@@ -353,3 +367,59 @@ def auto_backup_status(data_dir: Path | str) -> dict:
             "file_path": latest.file_path,
         },
     }
+
+
+def run_temp_restore_drill(data_dir: Path | str) -> dict:
+    """恢复演练：把最近一份自动备份真恢复到临时目录并逐项对账。
+
+    只写临时目录（演练完即删），不动真实数据。没有备份/解不开
+    如实返回 ok=False，钥匙错误明确报错。
+    """
+    import tempfile
+
+    data_dir = Path(data_dir)
+    manager = BackupManager(backup_dir=data_dir / "backups" / AUTO_BACKUP_SUBDIR)
+    usable = (BackupStatus.COMPLETED, BackupStatus.VERIFIED)
+    latest = next((m for m in manager.list_backups() if m.status in usable), None)
+    if latest is None:
+        return {"ok": False, "backup_id": None,
+                "message": "没有可演练的备份：先跑一次自动备份。"}
+    try:
+        key = load_backup_key(data_dir) if latest.encrypted else None
+    except ValueError as exc:
+        return {"ok": False, "backup_id": latest.backup_id, "message": str(exc)}
+    restore_manager = BackupManager(
+        backup_dir=data_dir / "backups" / AUTO_BACKUP_SUBDIR,
+        source_paths=auto_backup_source_paths(data_dir),
+        encryption_enabled=bool(latest.encrypted),
+        encryption_key=key,
+        exclude_names=AUTO_BACKUP_EXCLUDE_NAMES,
+    )
+    if not restore_manager.verify_backup(latest.backup_id):
+        return {"ok": False, "backup_id": latest.backup_id,
+                "message": "演练校验没通过：备份文件不完整或解不开（钥匙不对/已损坏）。"}
+    with tempfile.TemporaryDirectory(prefix="jarvis_restore_drill_") as tmp:
+        result = restore_manager.restore_backup(latest.backup_id, target_dir=Path(tmp))
+        if not result.success:
+            return {"ok": False, "backup_id": latest.backup_id,
+                    "message": f"演练恢复失败：{result.error_message}"}
+        restored_files = [f for f in Path(tmp).rglob("*") if f.is_file()]
+        disk_bytes = sum(f.stat().st_size for f in restored_files)
+        ok = (result.total_files_restored > 0
+              and len(restored_files) == result.total_files_restored
+              and disk_bytes == result.total_bytes_restored)
+        return {
+            "ok": bool(ok),
+            "backup_id": latest.backup_id,
+            "encryption_format": (latest.metadata or {}).get(
+                "encryption_format", "legacy-lhbak" if latest.encrypted else "plain"),
+            "restored_files": result.total_files_restored,
+            "restored_bytes": result.total_bytes_restored,
+            "disk_files": len(restored_files),
+            "disk_bytes": disk_bytes,
+            "message": (
+                f"恢复演练通过：恢复到临时目录 {result.total_files_restored} 个文件、"
+                f"{result.total_bytes_restored} 字节，与落盘逐项对账一致。"
+                if ok else
+                "恢复演练对账不一致：报告与临时目录落盘不符，备份不可信。"),
+        }

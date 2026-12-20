@@ -737,3 +737,32 @@ def test_uninstall_removes_version_and_data_dir_registration() -> None:
             f'DeleteRegValue HKCU "Software\\LIUHAO GLOBAL\\Jarvis" {value}'
             in nsi_uninstall
         ), value
+
+
+def test_ps1_start_menu_group_shortcuts_like_iss() -> None:
+    """Thirtieth C: ISS [Icons] builds the start-menu Jarvis group
+    (help / offline compliance / diagnostics / cert tools /
+    uninstall) and NSI uninstall deletes that exact set, but the
+    PS1 face (zip install + NSI finish) created only the desktop
+    and Programs top-level links -- offline entries missing on
+    those faces. PS1 must build the same group, guarding missing
+    targets (no signing/ in a zip source tree, uninstall link
+    only when an uninstaller actually exists)."""
+    group = [
+        "Jarvis.lnk", "使用说明.lnk", "许可证与合规材料（离线）.lnk",
+        "收集诊断信息（离线）.lnk", "测试证书工具（安装信任）.lnk",
+        "测试证书工具（移除信任）.lnk", "卸载 Jarvis.lnk",
+    ]
+    for name in group:
+        assert name in PS1, name
+        # NSI uninstall already deletes the same group set.
+        assert f'$SMPROGRAMS\\Jarvis\\{name}' in NSI, name
+    assert 'Join-Path ([Environment]::GetFolderPath("Programs")) "Jarvis"' in PS1
+    assert "START-HERE.txt" in PS1
+    assert "collect_diagnostics.bat" in PS1
+    assert "信任签名证书.cmd" in PS1
+    assert "移除测试证书.cmd" in PS1
+    assert "Uninstall-Jarvis.exe" in PS1
+    assert "unins000.exe" in PS1
+    # Missing targets never become broken links.
+    assert "if (-not (Test-Path -LiteralPath $entry.Target))" in PS1

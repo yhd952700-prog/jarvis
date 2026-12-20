@@ -840,6 +840,7 @@ export const API_OPERATIONS: Record<string, ApiOperation> = {
   systemhealthv1systemhealthget: { method: "GET", path: "/v1/system/health" },
   redteamstatusv1systemredteamstatusget: { method: "GET", path: "/v1/system/redteam-status" },
   securitysurfacesv1systemsecuritysurfacesget: { method: "GET", path: "/v1/system/security-surfaces" },
+  selfhealstatusv1systemselfhealget: { method: "GET", path: "/v1/system/self-heal" },
   getsystemsettingsv1systemsettingsget: { method: "GET", path: "/v1/system/settings" },
   sidecarrestartv1systemsidecarrestartpost: { method: "POST", path: "/v1/system/sidecar/restart" },
   listtasksv1tasksget: { method: "GET", path: "/v1/tasks" },
@@ -850,6 +851,7 @@ export const API_OPERATIONS: Record<string, ApiOperation> = {
   ledgerstatusv1tasksledgerstatusget: { method: "GET", path: "/v1/tasks/ledger/status" },
   gettaskv1taskstaskidget: { method: "GET", path: "/v1/tasks/{task_id}" },
   materialsuppliedtaskv1taskstaskidmaterialsuppliedpost: { method: "POST", path: "/v1/tasks/{task_id}/material-supplied" },
+  settaskpriorityv1taskstaskidprioritypatch: { method: "PATCH", path: "/v1/tasks/{task_id}/priority" },
   retrytaskendpointv1taskstaskidretrypost: { method: "POST", path: "/v1/tasks/{task_id}/retry" },
   reviewtaskendpointv1taskstaskidreviewpost: { method: "POST", path: "/v1/tasks/{task_id}/review" },
   assignreviewerendpointv1taskstaskidreviewassignpost: { method: "POST", path: "/v1/tasks/{task_id}/review/assign" },
@@ -873,6 +875,7 @@ export const API_OPERATIONS: Record<string, ApiOperation> = {
   getmarketv1teammarketget: { method: "GET", path: "/v1/team/market" },
   autoassignmarkettaskv1teammarketautoassignpost: { method: "POST", path: "/v1/team/market/auto-assign" },
   claimmarkettaskv1teammarketclaimpost: { method: "POST", path: "/v1/team/market/claim" },
+  claimnextmarkettaskv1teammarketclaimnextpost: { method: "POST", path: "/v1/team/market/claim-next" },
   listmembersv1teammembersget: { method: "GET", path: "/v1/team/members" },
   creatememberv1teammemberspost: { method: "POST", path: "/v1/team/members" },
   listteamtasksv1teammemberstasksget: { method: "GET", path: "/v1/team/members/tasks" },
@@ -1016,4 +1019,4 @@ export const API_OPERATIONS: Record<string, ApiOperation> = {
   getworkspacenamev1workspacenameget: { method: "GET", path: "/v1/workspace/name" },
   updateworkspacenamev1workspacenameput: { method: "PUT", path: "/v1/workspace/name" },
 };
-export const API_OPERATION_COUNT = 1014;
+export const API_OPERATION_COUNT = 1017;

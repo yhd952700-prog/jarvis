@@ -129,8 +129,8 @@ def test_host_properties_exactly_equal_exported_keys():
     # claimExportUnassigned (backend-five25 D claim surface)
     # + 1 net from later lines on integration (370 pre-claim);
     # all host-consumed (index + host-settings chunk), props == keys.
-    assert len(keys) == 372, len(keys)
-    assert len(set(keys)) == 372
+    assert len(keys) == 373, len(keys)
+    assert len(set(keys)) == 373
     props = set(re.findall(r"\bA\.([A-Za-z_$][\w$]*)", host))
     props |= set(re.findall(r"\bJarvisAdapter\.([A-Za-z_$][\w$]*)", host))
     # Exact equality: zero-call 0 and no unexported host access
