@@ -85,7 +85,7 @@ export interface P35OpsSnapshot {
   live: boolean; busy: string; text: string;
   forms: Record<string, string>;
   routinesPausedAll: boolean; tzLabel: string;
-  secretShown: string; healthText: string;
+  secretShown: string; healthText: string; lockText: string;
   searchHistory: string[]; searchFavs: string[];
   vaultPick: OwnPickSnapshot; connPick: OwnPickSnapshot;
   lists: Record<string, P35OpsRow[] | null>;
@@ -442,9 +442,9 @@ function P35OpsFold({ group, snap, bridge }: {
       value={forms[k] ?? ""} style={{ maxWidth }}
       onChange={(e) => setForms({ ...forms, [k]: e.target.value })} />
   );
-  const sec = (k: string, ph: string) => (
+  const sec = (k: string, ph: string, maxWidth = 200) => (
     <input type="password" data-p35f-secret={k} aria-label={ph}
-      placeholder={ph} autoComplete="off" style={{ maxWidth: 200 }}
+      placeholder={ph} autoComplete="off" style={{ maxWidth }}
       value={secrets[k] ?? ""}
       onChange={(e) => setSecrets({ ...secrets, [k]: e.target.value })} />
   );
@@ -601,11 +601,18 @@ function P35OpsFold({ group, snap, bridge }: {
           {inp("allowVersion", "旧版本名", 150)}
           {btn("回滚", "fdo", "allowlist-rollback")}</>)}
         {rows("allowlist", (_r, i) => btn("删除", "fact", "allowlist-delete", i))}
-        {row("操作台锁/预算/控制", "锁状态与成本真读；解锁密码只发后端；预算超限派活被挡", <>
+        {row("操作台锁", o.lockText || "先刷新ops读锁状态；未设密码不能锁定", <>
           {btn("刷新ops", "fload", "ops")}
           {btn("锁定操作台", "fdo", "ops-lock")}
-          {sec("opsUnlockPw", "操作台锁密码")}
-          {btn("解锁", "fdo", "ops-unlock")}
+          {sec("opsUnlockPw", "解锁密码", 150)}
+          {btn("解锁", "fdo", "ops-unlock")}</>)}
+        {row("设锁密码", "改/解除先填当前密码", <>
+          {sec("opsCurrentPw", "当前锁密码", 150)}
+          {sec("opsNewPw", "新锁密码（至少6位）", 150)}
+          {sec("opsNewPw2", "再输一次新密码", 150)}
+          {btn("设锁/改密码", "fdo", "ops-set-password")}
+          {btn("解除锁密码", "fdo", "ops-clear-password")}</>)}
+        {row("预算/控制", "成本真读；预算超限派活被挡", <>
           {inp("budgetEmp", "员工名/ID", 130)}
           {inp("budgetCost", "费用上限", 110)}
           {btn("设置预算", "fdo", "ops-budget")}
@@ -711,8 +718,7 @@ function P35OpsFold({ group, snap, bridge }: {
           {btn("立即刷新", "health", "")}
         </div>
         <p className="sub" style={{ marginTop: "var(--sp-2)" }}>
-          仍未在此做（明示不造假）：操作台设锁密码（防锁死，待专门
-          流程）、E6 本机偏好与桌面下载外链（无后端契约，仅本机/
+          仍未在此做（明示不造假）：E6 本机偏好与桌面下载外链（无后端契约，仅本机/
           外链）；时区改选已自动同步后端（失败会明示）。保险库卡/
           联系人表单与条目编辑在保险库页、例行分享/导入在工作页
           定时任务、订阅 OAuth 授权后自动回本页完成。</p>

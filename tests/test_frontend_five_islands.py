@@ -1227,7 +1227,8 @@ def test_fe14_buttons_remaining_wired():
     assert "官方授权 · 授权后自动回本页" in connect
     settings = (ROOT / "frontend/src/workbench/settings-island.tsx").read_text(
         encoding="utf-8")
-    assert "操作台设锁密码" in settings
+    assert "设锁/改密码" in settings  # fe15: lock flow wired
+    assert "操作台设锁密码（防锁死，待专门" not in settings
     assert "保险库卡/联系人条目表单与条目编辑、例行分享/导入与月历" not in settings
     assert settings.count("未接通") == 2  # dark + English only
     # Adapter single channel + host wiring.
