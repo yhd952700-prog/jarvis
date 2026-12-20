@@ -121,10 +121,10 @@ def test_verify_fails_when_frontend_component_tampered(tmp_path):
 def test_parse_requirements_counts():
     gen = _load_script()
     req = gen.parse_requirements(ROOT / "requirements.txt")
-    # 229（be-add 分片B apprise 等 4 件 + feedparser/feedparser-sgmllib
-    # 2 件入 requirements；2026-12-20 P0-5 分片A 实测订正计数，
-    # dev extra 的 bandit/pip-audit 不进 requirements 运行面）
-    assert len(req) == 229
+    # 241（2026-12-20 第二轮语义合并实测订正：integration 新基线
+    # requirements 已增至 241 件，基线断言 227 已 stale；dev extra 的
+    # bandit/pip-audit 不进 requirements 运行面）
+    assert len(req) == 241
     assert req["apprise"] == "2.4.0"
     assert req["a2a-sdk"] == "1.4.0"
     assert req["phonenumberslite"] == "9.0.45"
