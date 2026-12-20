@@ -602,9 +602,16 @@ def parse_response(
             code = ErrorCode(error["code"])
         except ValueError:
             code = ErrorCode.INTERNAL
+        # The message is sidecar-supplied text from the one
+        # process that knows the token: never propagate it with
+        # the token embedded into callers/logs/last_error (the
+        # validate() no-echo rule, applied to error text).
+        message = str(error["message"])
+        if token:
+            message = message.replace(token, "[redacted]")
         raise SidecarError(
             code,
-            error["message"],
+            message,
             retryable=bool(error["retryable"]),
             status=status,
         )
@@ -633,9 +640,11 @@ _NODE_VERSION_RE = re.compile(r"^v(\d+)\.(\d+)\.(\d+)$")
 def parse_node_version(text: str) -> tuple[int, int, int]:
     match = _NODE_VERSION_RE.match(text.strip())
     if not match:
+        # No echo of the untrusted text: on the spawn path it is a
+        # ready-line field from the child that knows the token.
         raise SidecarError(
             ErrorCode.NODE_VERSION_UNSUPPORTED,
-            f"cannot parse Node version {text.strip()!r}",
+            "cannot parse Node version from sidecar/runtime output",
         )
     return (int(match.group(1)), int(match.group(2)), int(match.group(3)))
 
