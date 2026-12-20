@@ -126,10 +126,10 @@ def test_host_properties_exactly_equal_exported_keys():
     # 364 (fe29) + opsBackendDStatus/opsChaosDrill (be-suggest-d C)
     # ... integration advanced to 371 (fe32 370 + opsSelfHeal);
     # global29 merge +localWeights (B) +workflowGraphDefinitions/
-    # workflowSaveGraphDefinition (C) = 376 merged real count (+2 backend-five25 claim keys on integration 57d9bc01).
+    # workflowSaveGraphDefinition (C) = 377 merged real count (+listEvidence evidence-chain) (+2 backend-five25 claim keys on integration 57d9bc01).
     # Host consumer surface includes external host-settings.js.
-    assert len(keys) == 376, len(keys)
-    assert len(set(keys)) == 376
+    assert len(keys) == 377, len(keys)
+    assert len(set(keys)) == 377
     host_all = host + (ROOT / "ui2-workbench" / "assets"
                        / "host-settings.js").read_text(encoding="utf-8")
     props = set(re.findall(r"\bA\.([A-Za-z_$][\w$]*)", host_all))

@@ -135,11 +135,11 @@ def test_adapter_keys_unique_and_zero_call_none():
     # global29 merge on integration f15fdbf7: other lines had
     # already advanced the adapter to 371 (fe32 370 +
     # opsSelfHeal); +localWeights (B) +workflowGraphDefinitions/
-    # workflowSaveGraphDefinition (C) = 376 merged real count (+2 backend-five25 claim keys on integration 57d9bc01).
+    # workflowSaveGraphDefinition (C) = 377 merged real count (+listEvidence evidence-chain) (+2 backend-five25 claim keys on integration 57d9bc01).
     # Host consumer surface includes external host-settings.js
     # (host-modular settings chunk), as fe30/fe32 measure it.
-    assert len(keys) == 376, len(keys)
-    assert len(set(keys)) == 376
+    assert len(keys) == 377, len(keys)
+    assert len(set(keys)) == 377
     host_all = host + (ROOT / "ui2-workbench" / "assets"
                        / "host-settings.js").read_text(encoding="utf-8")
     zero = [k for k in keys
