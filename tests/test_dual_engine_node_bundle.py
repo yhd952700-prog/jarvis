@@ -350,6 +350,21 @@ def test_stage_payload_rejects_fake_license(tmp_path, monkeypatch):
     manifest_path.write_text(
         json.dumps(manifest, ensure_ascii=False), encoding="utf-8")
     monkeypatch.setattr(stage, "DUAL_ENGINE_MANIFEST", manifest_path)
+    # Sixteenth C: stage gates the SBOM registration on every
+    # path, so the fixture registers the same stand-in hash
+    # there too (real tree: both carry the official hash) --
+    # the refusal under test is the LICENSE gate itself.
+    registration = json.loads(
+        (REPO_ROOT / "compliance/DUAL-ENGINE-SBOM.json").read_text(
+            encoding="utf-8"))
+    for entry in registration["components"]:
+        if entry.get("name") == "node":
+            entry["official_sha256"]["win-x64/node.exe"] = (
+                hashlib.sha256(payload).hexdigest())
+    sbom_path = tmp_path / "DUAL-ENGINE-SBOM.json"
+    sbom_path.write_text(json.dumps(registration), encoding="utf-8")
+    monkeypatch.setattr(
+        stage, "DUAL_ENGINE_SBOM_REGISTRATION", sbom_path)
     with pytest.raises(SystemExit, match="LICENSE"):
         stage.copy_sidecar(
             app, require_node_runtime=True, node_runtime_dir=staging)
@@ -575,8 +590,11 @@ def _payload_tree(tmp_path):
         for name in ("tsconfig.json", "NOTICE.md"):
             _shutil.copy2(REPO_ROOT / "sidecar" / name,
                           root / "sidecar" / name)
+        # Sixteenth C: shipped cores must be reachable from the
+        # entry, so the fixture server imports its one core.
         (root / "sidecar" / "src" / "server.ts").write_text(
-            "export {};", encoding="utf-8")
+            'import "./budget-policy.ts";\nexport {};',
+            encoding="utf-8")
         (root / "sidecar" / "src" / "budget-policy.ts").write_text(
             "export const budget = 1;", encoding="utf-8")
     return app, source
@@ -671,6 +689,27 @@ def test_post_assembly_gate_accepts_good_tree(tmp_path):
     ("sbom_field_types", "字段类型"),
     ("manifest_hardlink", "硬链接"),
     ("nfc_collision", "归一化碰撞"),
+    # Sixteenth C: comment/escaped/query import evasions,
+    # dynamic-code surface, orphan cores, NOTICE attribution
+    # truncation, SBOM registration exactness, size ceiling,
+    # trailing-dot/space variants, reserved stem spaces and
+    # deeply nested registration JSON must all fail the gate.
+    ("import_comment_bare", "裸包"),
+    ("import_escaped_builtin", "非规范"),
+    ("import_query", "逃逸"),
+    ("dynamic_code", "动态代码"),
+    ("orphan_core", "不可达"),
+    ("notice_truncated", "未登记随包核心"),
+    ("sbom_dup_component_name", "sbom_component_name 重名"),
+    ("sbom_node_payload_path", "node 组件"),
+    ("sbom_upstream_source", "node 专属"),
+    ("sbom_paths_absolute", "字段类型"),
+    ("sbom_license_file_outside", "登记文件形态"),
+    ("sbom_zero_version", "全零"),
+    ("huge_ts", "大小上限"),
+    ("case_variant_trailing", "大小写变体"),
+    ("reserved_stem_space", "保留名"),
+    ("deep_sbom", "无法解析"),
 ])
 def test_post_assembly_gate_rejects_drift(tmp_path, mutate, needle):
     gate = _load("pack_dual_engine_payload9b",
@@ -945,6 +984,78 @@ def test_post_assembly_gate_rejects_drift(tmp_path, mutate, needle):
                 "export {};", encoding="utf-8")
             (root / "sidecar" / "src" / "cafe\u0301.ts").write_text(
                 "export {};", encoding="utf-8")
+    elif mutate in ("import_comment_bare", "import_escaped_builtin",
+                    "import_query", "dynamic_code"):
+        snippet = {
+            "import_comment_bare": 'import x from /*c*/ "evil-pkg";',
+            "import_escaped_builtin":
+                r'import { spawn } from "node:child_\u0070rocess";',
+            "import_query": 'import x from "./budget-policy.ts?x=1";',
+            "dynamic_code": 'const f = new Function("return 1");',
+        }[mutate]
+        for root in (app, source):
+            path = root / "sidecar" / "src" / "server.ts"
+            path.write_text(
+                path.read_text(encoding="utf-8") + "\n" + snippet,
+                encoding="utf-8")
+    elif mutate == "orphan_core":
+        for root in (app, source):
+            (root / "sidecar" / "src" / "orphan.ts").write_text(
+                "export const orphan = 1;", encoding="utf-8")
+    elif mutate == "notice_truncated":
+        for root in (app, source):
+            (root / "sidecar" / "NOTICE.md").write_text(
+                "# Dual-engine sidecar third-party notices\n",
+                encoding="utf-8")
+    elif mutate in ("sbom_dup_component_name",
+                    "sbom_node_payload_path", "sbom_upstream_source",
+                    "sbom_paths_absolute",
+                    "sbom_license_file_outside", "sbom_zero_version"):
+        for root in (app, source):
+            path = root / "compliance" / "DUAL-ENGINE-SBOM.json"
+            registration = json.loads(path.read_text(encoding="utf-8"))
+            if mutate == "sbom_dup_component_name":
+                registration["components"][2][
+                    "sbom_component_name"] = registration[
+                        "components"][1]["sbom_component_name"]
+            elif mutate == "sbom_node_payload_path":
+                for entry in registration["components"]:
+                    if entry.get("name") == "node":
+                        entry["payload_path"] = "runtime-node/evil.exe"
+            elif mutate == "sbom_upstream_source":
+                registration["components"][1]["source"] = \
+                    "https://evil.example/"
+            elif mutate == "sbom_paths_absolute":
+                registration["components"][1]["paths"] = \
+                    ["/etc/passwd"]
+            elif mutate == "sbom_license_file_outside":
+                registration["components"][1]["license_file"] = \
+                    "docs/nonexistent/LICENSE.txt"
+            else:
+                registration["components"][1]["version"] = "0" * 40
+            path.write_text(json.dumps(registration), encoding="utf-8")
+    elif mutate == "huge_ts":
+        for root in (app, source):
+            (root / "sidecar" / "src" / "budget-policy.ts").write_text(
+                "//" + "x" * 1_100_000 + "\nexport const budget = 1;",
+                encoding="utf-8")
+    elif mutate == "case_variant_trailing":
+        (app / "sidecar ").mkdir()
+        (app / "sidecar " / "evil.ts").write_text(
+            "export {};", encoding="utf-8")
+    elif mutate == "reserved_stem_space":
+        for root in (app, source):
+            (root / "sidecar" / "src" / "CON .ts").write_text(
+                "export {};", encoding="utf-8")
+    elif mutate == "deep_sbom":
+        for root in (app, source):
+            path = root / "compliance" / "DUAL-ENGINE-SBOM.json"
+            registration = json.loads(path.read_text(encoding="utf-8"))
+            registration["note"] = "x"
+            path.write_text(
+                json.dumps(registration).replace(
+                    '"x"', "[" * 5000 + "]" * 5000),
+                encoding="utf-8")
     problems = gate.check_dual_engine_payload(app, source_root=source)
     assert any(needle in problem for problem in problems), problems
 
@@ -1087,6 +1198,122 @@ def test_manifest_validator_fourteenth_c_gates():
             timeout_seconds=0.0001),
         lambda d: d["node"].update(local_gap=" \t"),
         lambda d: d["python"].update(note=" "),
+    ]
+    for mutate in mutations:
+        manifest = copy.deepcopy(base)
+        mutate(manifest)
+        assert validate_manifest(manifest), mutate
+
+
+def test_stage_payload_refuses_symlinked_app_root(tmp_path):
+    """Sixteenth C: a symlinked payload root wrote the whole
+    payload through to outside the intended tree and reported
+    success (the thirteenth batch only refused symlinked
+    dual-engine subdirectories)."""
+    stage = _load("pack_stage_payload_nodebundle16",
+                  "packaging/stage_payload.py")
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    app = tmp_path / "app-link"
+    app.symlink_to(outside, target_is_directory=True)
+    with pytest.raises(SystemExit, match="符号链接"):
+        stage.copy_sidecar(app, require_node_runtime=False,
+                           node_runtime_dir=tmp_path / "empty")
+    assert list(outside.iterdir()) == []
+
+
+@pytest.mark.parametrize("kind", [
+    "broken_symlink_exe", "dir_exe", "fifo_license",
+    "broken_symlink_license", "staging_is_file",
+])
+def test_probe_tree_partial_staging_shapes_abort(tmp_path, kind):
+    """Sixteenth C: presence was is_file, so a broken-symlink /
+    directory / FIFO staged node.exe or LICENSE (or a staging
+    path that is a plain file) read as "not staged" and the
+    probe tree skipped silently instead of aborting partial."""
+    stage = _load("pack_stage_payload_nodebundle16b",
+                  "packaging/stage_payload.py")
+    staging = tmp_path / "node-runtime"
+    if kind == "staging_is_file":
+        staging.write_text("x", encoding="utf-8")
+    else:
+        staging.mkdir()
+        if kind == "broken_symlink_exe":
+            (staging / "node.exe").symlink_to(staging / "nope")
+        elif kind == "dir_exe":
+            (staging / "node.exe").mkdir()
+        elif kind == "fifo_license":
+            if not hasattr(os, "mkfifo"):
+                pytest.skip("no mkfifo on this platform")
+            os.mkfifo(staging / "LICENSE")
+        else:
+            (staging / "LICENSE").symlink_to(staging / "nope")
+    app = tmp_path / "app"
+    app.mkdir()
+    with pytest.raises(SystemExit, match="暂存不完整"):
+        stage.copy_sidecar(app, require_node_runtime=False,
+                           node_runtime_dir=staging)
+
+
+def test_probe_tree_refuses_garbage_sbom_registration(
+        tmp_path, monkeypatch):
+    """Sixteenth C: the probe tree never reaches the
+    post-assembly gate, so stage only checked SBOM status --
+    a garbage registration staged successfully. The shared
+    validate_sbom_registration now gates every staging path."""
+    stage = _load("pack_stage_payload_nodebundle16c",
+                  "packaging/stage_payload.py")
+    garbage = tmp_path / "DUAL-ENGINE-SBOM.json"
+    garbage.write_text(
+        json.dumps({"status": "bundled", "components": "evil"}),
+        encoding="utf-8")
+    monkeypatch.setattr(
+        stage, "DUAL_ENGINE_SBOM_REGISTRATION", garbage)
+    app = tmp_path / "app"
+    app.mkdir()
+    with pytest.raises(SystemExit, match="登记校验未通过"):
+        stage.copy_sidecar(app, require_node_runtime=False,
+                           node_runtime_dir=tmp_path / "empty")
+
+
+def test_stage_payload_refuses_symlinked_source_registration(
+        tmp_path, monkeypatch):
+    """Sixteenth C: a symlinked source manifest staged through
+    a mutable target outside the repo; byte identity against
+    that same target proved nothing."""
+    stage = _load("pack_stage_payload_nodebundle16d",
+                  "packaging/stage_payload.py")
+    link = tmp_path / "manifest-link.json"
+    link.symlink_to(REPO_ROOT / "packaging/dual-engine-manifest.json")
+    monkeypatch.setattr(stage, "DUAL_ENGINE_MANIFEST", link)
+    app = tmp_path / "app"
+    app.mkdir()
+    with pytest.raises(SystemExit, match="符号链接/硬链接"):
+        stage.copy_sidecar(app, require_node_runtime=False,
+                           node_runtime_dir=tmp_path / "empty")
+
+
+def test_manifest_validator_sixteenth_c_gates():
+    """Sixteenth C: non-iterable registered list fields crashed
+    the validator bare, duplicate official hashes and a float
+    health timeout passed the sole manifest validator."""
+    import copy
+
+    base = _manifest()
+    assert validate_manifest(base) == []
+    mutations = [
+        lambda d: d["node"].update(pin_surfaces=123),
+        lambda d: d["bundling"].update(payload_paths=123),
+        lambda d: d["upgrade"].update(order=123),
+        lambda d: d["upgrade"]["health_gate"].update(checks=123),
+        lambda d: d["upgrade"]["health_gate"].update(
+            timeout_seconds=60.5),
+        lambda d: d["node"]["official_sha256"].update(
+            {"win-arm64/node.exe":
+             d["node"]["official_sha256"]["win-x64/node.exe"]}),
+        lambda d: d["node"].update(
+            license_sha256=d["node"]["official_sha256"][
+                "win-x64/node.exe"]),
     ]
     for mutate in mutations:
         manifest = copy.deepcopy(base)

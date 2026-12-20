@@ -984,14 +984,31 @@ def copy_sidecar(
     if packaging_dir not in sys.path:
         sys.path.insert(0, packaging_dir)
     from dual_engine_payload import (  # noqa: PLC0415
+        MAX_SIDECAR_FILE_BYTES,
         payload_case_variant_problems,
         sidecar_import_problems,
         sidecar_shape_problems,
         sidecar_static_problems,
         sidecar_windows_path_problems,
         strict_json_loads,
+        validate_sbom_registration,
     )
 
+    # Source registration files must be real files (sixteenth
+    # C): a symlinked/hardlinked manifest or SBOM registration
+    # staged through a mutable target outside the repo, and
+    # byte identity against that same target proved nothing.
+    for source in (DUAL_ENGINE_MANIFEST,
+                   DUAL_ENGINE_SBOM_REGISTRATION):
+        if source.is_symlink() or (
+                source.is_file() and source.stat().st_nlink > 1):
+            raise SystemExit(
+                f"双引擎源登记件 {source} 是符号链接/硬链接，"
+                "拒绝出包（源登记面必须是仓库实文件）。")
+    if SIDECAR_DIR.is_symlink():
+        raise SystemExit(
+            f"sidecar 源目录 {SIDECAR_DIR} 是符号链接，拒绝出包"
+            "（随包源必须是仓库实目录）。")
     manifest = assert_valid_manifest(DUAL_ENGINE_MANIFEST)
     warnings = compatibility_warnings(manifest)
     if warnings:
@@ -1013,6 +1030,17 @@ def copy_sidecar(
             registration.get("status") != "bundled":
         raise SystemExit(
             "compliance/DUAL-ENGINE-SBOM.json status 不是 bundled，拒绝出包。")
+    # SBOM registration gate on every staging path (sixteenth
+    # C): the probe tree (no runtime copied) never reaches the
+    # post-assembly gate, so a garbage/drifted registration
+    # staged successfully behind a bundled status. Same single
+    # implementation as the assembled gate.
+    sbom_problems = validate_sbom_registration(
+        registration, manifest, REPO_ROOT)
+    if sbom_problems:
+        raise SystemExit(
+            "compliance/DUAL-ENGINE-SBOM.json 登记校验未通过，"
+            "拒绝出包：" + "; ".join(sbom_problems))
 
     try:
         package = strict_json_loads(
@@ -1108,6 +1136,14 @@ def copy_sidecar(
             # FIFO/socket source entries crashed copytree with a
             # bare Error (fourteenth C), no registered refusal.
             offenders.append(f"{rel.as_posix()} (non-regular file)")
+        elif path.stat().st_nlink > 1:
+            # Hardlinked source aliases a mutable inode outside
+            # the repo (sixteenth C, same class as the staged
+            # runtime/target hardlink refusals).
+            offenders.append(f"{rel.as_posix()} (hardlink)")
+        elif path.stat().st_size > MAX_SIDECAR_FILE_BYTES:
+            offenders.append(
+                f"{rel.as_posix()} (over size ceiling)")
         elif rel.name != ".nvmrc" and \
                 path.suffix not in (".ts", ".json", ".md"):
             offenders.append(rel.as_posix())
@@ -1151,6 +1187,15 @@ def copy_sidecar(
     # 链接时 manifest/SBOM 此前写穿到 app 树外且暂存报成功；
     # sidecar/runtime-node 是链接时 rmtree 裸抛 OSError。一律
     # 登记口径拒绝，不写穿、不裸崩。
+    if app_dir.is_symlink():
+        # Payload root symlink (sixteenth C): the thirteenth
+        # batch refused symlinked dual-engine subdirectories,
+        # but a symlinked app root itself wrote the whole
+        # payload through to outside the intended tree and
+        # reported success.
+        raise SystemExit(
+            f"payload 根 {app_dir} 是符号链接，拒绝出包"
+            "（随包面必须是实目录，不指向树外可变目标）。")
     if app_dir.exists() and not app_dir.is_dir():
         raise SystemExit(
             f"payload 根 {app_dir} 不是目录，拒绝出包。")
@@ -1275,8 +1320,14 @@ def copy_sidecar(
         # 任一件却不齐，是操作错误而非「未暂存」——探测树此前静默
         # skipped-windows-only 掩盖它。完全未暂存（目录不存在/三件
         # 皆无）才允许探测树跳过；部分暂存两模式都中止。
+        # Presence is lexists, not is_file (sixteenth C): a
+        # broken-symlink/directory/FIFO node.exe or LICENSE, or
+        # a staging path that is a plain file, previously read
+        # as "not staged" and the probe tree skipped silently.
         present = [name for name in ("node.exe", "node", "LICENSE")
-                   if (staging / name).is_file()]
+                   if os.path.lexists(staging / name)]
+        if staging.exists() and not staging.is_dir():
+            present = present or [f"{staging}（暂存路径不是目录）"]
         if present:
             raise SystemExit(
                 f"钉版 Node 暂存不完整：{staging} 下只有 {present}，"

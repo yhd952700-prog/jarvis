@@ -83,6 +83,11 @@ on:
       - "src/gateway/health.py"
       - "src/gateway/system_health.py"
       - "src/tasks/routines.py"
+      - "tests/conftest.py"
+      - "scripts/license_inventory.py"
+      - "compliance/LICENSE-INVENTORY.json"
+      - "compliance/LICENSE-INVENTORY.md"
+      - "tests/w5_platform/test_e21_license_inventory.py"
   pull_request:
     paths:
       - "sidecar/**"
@@ -158,6 +163,11 @@ on:
       - "src/gateway/health.py"
       - "src/gateway/system_health.py"
       - "src/tasks/routines.py"
+      - "tests/conftest.py"
+      - "scripts/license_inventory.py"
+      - "compliance/LICENSE-INVENTORY.json"
+      - "compliance/LICENSE-INVENTORY.md"
+      - "tests/w5_platform/test_e21_license_inventory.py"
   workflow_dispatch:
 
 permissions:
@@ -238,3 +248,4 @@ jobs:
             tests/test_packaging_ui2_workbench.py \
             tests/computer/test_computer_sidecar_dual_engine.py \
             tests/test_packaging_version_authority_equivalence.py
+            tests/w5_platform/test_e21_license_inventory.py
