@@ -556,11 +556,7 @@ class NotionAdapter(BaseIntegrationAdapter):
 
     def delete_block(self, block_id: str) -> bool:
         """Delete (archive) a block. Returns True on success."""
-        try:
-            self._api_call("DELETE", f"blocks/{block_id}")
-            return True
-        except Exception:
-            return False
+        return self._delete_bool(f"blocks/{block_id}")
 
     def append_paragraph(self, page_id: str, text: str,
                          color: str = "default") -> List[NotionBlock]:

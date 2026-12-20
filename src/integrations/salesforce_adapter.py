@@ -310,11 +310,7 @@ class SalesforceAdapter(BaseIntegrationAdapter):
 
     def delete_record(self, object_type: str, record_id: str) -> bool:
         """Delete a record. Returns True on success."""
-        try:
-            self._api_call("DELETE", f"sobjects/{object_type}/{record_id}")
-            return True
-        except Exception:
-            return False
+        return self._delete_bool(f"sobjects/{object_type}/{record_id}")
 
     def upsert_record(self, object_type: str,
                       external_id_field: str,

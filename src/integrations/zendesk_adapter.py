@@ -459,11 +459,7 @@ class ZendeskAdapter(BaseIntegrationAdapter):
 
     def delete_ticket(self, ticket_id: int) -> bool:
         """Delete a ticket. Returns True on success."""
-        try:
-            self._api_call("DELETE", f"tickets/{ticket_id}")
-            return True
-        except Exception:
-            return False
+        return self._delete_bool(f"tickets/{ticket_id}")
 
     def get_ticket_count(self, status: Optional[TicketStatus] = None,
                          view_id: Optional[int] = None) -> int:
@@ -619,11 +615,7 @@ class ZendeskAdapter(BaseIntegrationAdapter):
 
     def delete_attachment(self, attachment_id: int) -> bool:
         """Delete an attachment. Returns True on success."""
-        try:
-            self._api_call("DELETE", f"attachments/{attachment_id}")
-            return True
-        except Exception:
-            return False
+        return self._delete_bool(f"attachments/{attachment_id}")
 
     # ------------------------------------------------------------------
     # Users
@@ -697,11 +689,7 @@ class ZendeskAdapter(BaseIntegrationAdapter):
 
     def delete_user(self, user_id: int) -> bool:
         """Delete a user. Returns True on success."""
-        try:
-            self._api_call("DELETE", f"users/{user_id}")
-            return True
-        except Exception:
-            return False
+        return self._delete_bool(f"users/{user_id}")
 
     def search_users(self, query: str,
                      role: Optional[UserRole] = None,
@@ -773,11 +761,7 @@ class ZendeskAdapter(BaseIntegrationAdapter):
 
     def delete_organization(self, org_id: int) -> bool:
         """Delete an organization. Returns True on success."""
-        try:
-            self._api_call("DELETE", f"organizations/{org_id}")
-            return True
-        except Exception:
-            return False
+        return self._delete_bool(f"organizations/{org_id}")
 
     # ------------------------------------------------------------------
     # Search

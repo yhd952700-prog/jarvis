@@ -348,11 +348,7 @@ class TrelloAdapter(BaseIntegrationAdapter):
 
     def delete_board(self, board_id: str) -> bool:
         """Delete a board. Returns True on success."""
-        try:
-            self._api_call("DELETE", f"boards/{board_id}")
-            return True
-        except Exception:
-            return False
+        return self._delete_bool(f"boards/{board_id}")
 
     # ------------------------------------------------------------------
     # Lists
@@ -536,11 +532,7 @@ class TrelloAdapter(BaseIntegrationAdapter):
 
     def delete_card(self, card_id: str) -> bool:
         """Delete a card. Returns True on success."""
-        try:
-            self._api_call("DELETE", f"cards/{card_id}")
-            return True
-        except Exception:
-            return False
+        return self._delete_bool(f"cards/{card_id}")
 
     def add_card_comment(self, card_id: str, text: str) -> Dict[str, Any]:
         """Add a comment to a card."""
@@ -610,11 +602,7 @@ class TrelloAdapter(BaseIntegrationAdapter):
 
     def delete_checklist(self, checklist_id: str) -> bool:
         """Delete a checklist. Returns True on success."""
-        try:
-            self._api_call("DELETE", f"checklists/{checklist_id}")
-            return True
-        except Exception:
-            return False
+        return self._delete_bool(f"checklists/{checklist_id}")
 
     def add_check_item(self, checklist_id: str, name: str,
                        pos: str = "bottom",
@@ -654,14 +642,7 @@ class TrelloAdapter(BaseIntegrationAdapter):
     def delete_check_item(self, checklist_id: str,
                           check_item_id: str) -> bool:
         """Delete a checklist item. Returns True on success."""
-        try:
-            self._api_call(
-                "DELETE",
-                f"checklists/{checklist_id}/checkItems/{check_item_id}",
-            )
-            return True
-        except Exception:
-            return False
+        return self._delete_bool(f"checklists/{checklist_id}/checkItems/{check_item_id}")
 
     # ------------------------------------------------------------------
     # Labels
@@ -691,11 +672,7 @@ class TrelloAdapter(BaseIntegrationAdapter):
 
     def delete_label(self, label_id: str) -> bool:
         """Delete a label. Returns True on success."""
-        try:
-            self._api_call("DELETE", f"labels/{label_id}")
-            return True
-        except Exception:
-            return False
+        return self._delete_bool(f"labels/{label_id}")
 
     def add_label_to_card(self, card_id: str, label_id: str) -> bool:
         """Add a label to a card. Returns True on success."""
@@ -897,11 +874,7 @@ class TrelloAdapter(BaseIntegrationAdapter):
 
     def delete_webhook(self, webhook_id: str) -> bool:
         """Delete a webhook. Returns True on success."""
-        try:
-            self._api_call("DELETE", f"webhooks/{webhook_id}")
-            return True
-        except Exception:
-            return False
+        return self._delete_bool(f"webhooks/{webhook_id}")
 
     def verify_webhook_callback(self, callback_url: str) -> bool:
         """

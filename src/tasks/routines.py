@@ -1387,6 +1387,43 @@ def send_missed_routines_digest(
     return {"status": "digested", "count": count, "occurrence": occurrence}
 
 
+def _ensure_digest_routine(
+    store: Optional["RoutineStore"],
+    *,
+    owner_account_id: str,
+    created_by: str,
+    name: str,
+    schedule: str,
+    timezone_name: str,
+    action_kind: str,
+) -> Dict[str, Any]:
+    """digest 例程 ensure 唯一实现（backend-five21 早/晚两份收一）。
+
+    走现有例程机制，不新造定时系统；已存在就直接返回那条，不重复建。
+    默认开；设置里关就是把这条例程停用（``enabled=0``）。
+    """
+    store = store or get_routine_store()
+    for routine in store.list_routines(owners=[str(owner_account_id)], limit=500):
+        if (
+            str(routine.get("action_kind") or "") == action_kind
+            and routine.get("trigger_type") == TRIGGER_SCHEDULE
+        ):
+            return routine
+    return store.create_routine(
+        name=name,
+        owner_account_id=str(owner_account_id),
+        created_by=str(created_by),
+        trigger_type=TRIGGER_SCHEDULE,
+        schedule=schedule,
+        timezone_name=timezone_name,
+        action_kind=action_kind,
+        action_text="",
+        plan_title="",
+        plan_goal="",
+        plan_steps=[],
+    )
+
+
 def ensure_morning_digest_routine(
     store: Optional["RoutineStore"] = None,
     *,
@@ -1398,25 +1435,14 @@ def ensure_morning_digest_routine(
     走现有例程机制，不新造定时系统；已存在就直接返回那条，不重复建。
     默认开；设置里关就是把这条例程停用（``enabled=0``）。
     """
-    store = store or get_routine_store()
-    for routine in store.list_routines(owners=[str(owner_account_id)], limit=500):
-        if (
-            str(routine.get("action_kind") or "") == ACTION_DAILY_DIGEST
-            and routine.get("trigger_type") == TRIGGER_SCHEDULE
-        ):
-            return routine
-    return store.create_routine(
+    return _ensure_digest_routine(
+        store,
+        owner_account_id=owner_account_id,
+        created_by=created_by,
         name=DIGEST_ROUTINE_NAME,
-        owner_account_id=str(owner_account_id),
-        created_by=str(created_by),
-        trigger_type=TRIGGER_SCHEDULE,
         schedule=DIGEST_ROUTINE_SCHEDULE,
         timezone_name=DIGEST_ROUTINE_TIMEZONE,
         action_kind=ACTION_DAILY_DIGEST,
-        action_text="",
-        plan_title="",
-        plan_goal="",
-        plan_steps=[],
     )
 
 
@@ -1504,25 +1530,14 @@ def ensure_evening_digest_routine(
     走现有例程机制，不新造定时系统；已存在就直接返回那条，不重复建。
     默认开；设置里关就是把这条例程停用（``enabled=0``）。
     """
-    store = store or get_routine_store()
-    for routine in store.list_routines(owners=[str(owner_account_id)], limit=500):
-        if (
-            str(routine.get("action_kind") or "") == ACTION_EVENING_DIGEST
-            and routine.get("trigger_type") == TRIGGER_SCHEDULE
-        ):
-            return routine
-    return store.create_routine(
+    return _ensure_digest_routine(
+        store,
+        owner_account_id=owner_account_id,
+        created_by=created_by,
         name=EVENING_DIGEST_ROUTINE_NAME,
-        owner_account_id=str(owner_account_id),
-        created_by=str(created_by),
-        trigger_type=TRIGGER_SCHEDULE,
         schedule=EVENING_DIGEST_ROUTINE_SCHEDULE,
         timezone_name=EVENING_DIGEST_ROUTINE_TIMEZONE,
         action_kind=ACTION_EVENING_DIGEST,
-        action_text="",
-        plan_title="",
-        plan_goal="",
-        plan_steps=[],
     )
 
 

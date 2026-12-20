@@ -302,11 +302,7 @@ class GitHubAdapter(BaseIntegrationAdapter):
 
     def delete_repository(self, repo: str) -> bool:
         """Delete a repository. Returns True on success."""
-        try:
-            self._api_call("DELETE", f"repos/{repo}")
-            return True
-        except Exception:
-            return False
+        return self._delete_bool(f"repos/{repo}")
 
     # ------------------------------------------------------------------
     # Issues

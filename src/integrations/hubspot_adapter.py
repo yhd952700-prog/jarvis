@@ -405,11 +405,7 @@ class HubSpotAdapter(BaseIntegrationAdapter):
 
     def delete_contact(self, contact_id: str) -> bool:
         """Archive (soft-delete) a contact. Returns True on success."""
-        try:
-            self._api_call("DELETE", f"crm/v3/objects/contacts/{contact_id}")
-            return True
-        except Exception:
-            return False
+        return self._delete_bool(f"crm/v3/objects/contacts/{contact_id}")
 
     def search_contacts(self, query: str,
                         properties: Optional[List[str]] = None,
@@ -517,11 +513,7 @@ class HubSpotAdapter(BaseIntegrationAdapter):
 
     def delete_company(self, company_id: str) -> bool:
         """Archive a company. Returns True on success."""
-        try:
-            self._api_call("DELETE", f"crm/v3/objects/companies/{company_id}")
-            return True
-        except Exception:
-            return False
+        return self._delete_bool(f"crm/v3/objects/companies/{company_id}")
 
     # ------------------------------------------------------------------
     # Deals
@@ -603,11 +595,7 @@ class HubSpotAdapter(BaseIntegrationAdapter):
 
     def delete_deal(self, deal_id: str) -> bool:
         """Archive a deal. Returns True on success."""
-        try:
-            self._api_call("DELETE", f"crm/v3/objects/deals/{deal_id}")
-            return True
-        except Exception:
-            return False
+        return self._delete_bool(f"crm/v3/objects/deals/{deal_id}")
 
     def move_deal_stage(self, deal_id: str,
                         new_stage: str) -> HubSpotDeal:
@@ -705,11 +693,7 @@ class HubSpotAdapter(BaseIntegrationAdapter):
 
     def delete_object(self, object_type: str, object_id: str) -> bool:
         """Archive a CRM object. Returns True on success."""
-        try:
-            self._api_call("DELETE", f"crm/v3/objects/{object_type}/{object_id}")
-            return True
-        except Exception:
-            return False
+        return self._delete_bool(f"crm/v3/objects/{object_type}/{object_id}")
 
     def search_objects(self, object_type: str,
                        filter_groups: List[Dict[str, Any]],
@@ -968,11 +952,7 @@ class HubSpotAdapter(BaseIntegrationAdapter):
 
     def delete_form(self, form_id: str) -> bool:
         """Delete a form. Returns True on success."""
-        try:
-            self._api_call("DELETE", f"marketing/v3/forms/{form_id}")
-            return True
-        except Exception:
-            return False
+        return self._delete_bool(f"marketing/v3/forms/{form_id}")
 
     def get_form_submissions(self, form_id: str,
                              limit: int = 20,

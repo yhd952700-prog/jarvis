@@ -101,6 +101,7 @@ from .approvals import (
     _is_root,
     _owners_for,
     _principal,
+    approval_audit_event,
     approval_space_gate_visible,
     classify_reversibility,
     filter_approvals_space_gate,
@@ -568,33 +569,7 @@ def build_router(
         )
         return item
 
-    def _audit_event(
-        action: str,
-        *,
-        principal_id: str,
-        outcome: str,
-        details: Dict[str, Any],
-        correlation_id: str,
-    ) -> Dict[str, Any]:
-        """Write an approvals-center audit event; return whether it landed.
-
-        Delegates to the engine's fail-closed ``_audit`` (Phase 1 item 2):
-        transient failures are retried with backoff, an ultimate failure is
-        escalated to the durable alert file + an ERROR log. These are
-        secondary telemetry (the canonical decided event is fail-closed
-        inside ``apply_approval_decision``), so callers do not branch on
-        the return value — the point is that a failure is no longer a
-        warning-only swallow.
-        """
-        from src.workflow.engine import _audit as _workflow_audit
-
-        return _workflow_audit(
-            action,
-            principal_id=principal_id,
-            outcome=outcome,
-            details=details,
-            correlation_id=correlation_id,
-        )
+    _audit_event = approval_audit_event
 
     def _decide(
         approval_id: str,

@@ -625,14 +625,7 @@ class WordPressAdapter(BaseIntegrationAdapter):
 
     def delete_media(self, media_id: int, force: bool = True) -> bool:
         """Delete a media item. Returns True on success."""
-        try:
-            self._api_call(
-                "DELETE", f"wp/v2/media/{media_id}",
-                params={"force": "true"},
-            )
-            return True
-        except Exception:
-            return False
+        return self._delete_bool(f"wp/v2/media/{media_id}")
 
     # ------------------------------------------------------------------
     # Categories
@@ -692,14 +685,7 @@ class WordPressAdapter(BaseIntegrationAdapter):
 
     def delete_category(self, category_id: int, force: bool = True) -> bool:
         """Delete a category. Returns True on success."""
-        try:
-            self._api_call(
-                "DELETE", f"wp/v2/categories/{category_id}",
-                params={"force": "true"},
-            )
-            return True
-        except Exception:
-            return False
+        return self._delete_bool(f"wp/v2/categories/{category_id}")
 
     # ------------------------------------------------------------------
     # Tags
@@ -754,14 +740,7 @@ class WordPressAdapter(BaseIntegrationAdapter):
 
     def delete_tag(self, tag_id: int, force: bool = True) -> bool:
         """Delete a tag. Returns True on success."""
-        try:
-            self._api_call(
-                "DELETE", f"wp/v2/tags/{tag_id}",
-                params={"force": "true"},
-            )
-            return True
-        except Exception:
-            return False
+        return self._delete_bool(f"wp/v2/tags/{tag_id}")
 
     # ------------------------------------------------------------------
     # Comments
@@ -923,14 +902,7 @@ class WordPressAdapter(BaseIntegrationAdapter):
 
     def delete_user(self, user_id: int, reassign: int = 0) -> bool:
         """Delete a user. Returns True on success."""
-        try:
-            self._api_call(
-                "DELETE", f"wp/v2/users/{user_id}",
-                params={"force": "true", "reassign": reassign},
-            )
-            return True
-        except Exception:
-            return False
+        return self._delete_bool(f"wp/v2/users/{user_id}")
 
     # ------------------------------------------------------------------
     # Parsing helpers

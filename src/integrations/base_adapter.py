@@ -458,6 +458,96 @@ class BaseIntegrationAdapter(ABC):
             _retry_count,
         )
 
+    def _delete_bool(self, path: str) -> bool:
+        """DELETE 成功 True / 任何异常 False 唯一判定（backend-five21）。
+
+        github/gitlab/hubspot/jira/notion/shopify/trello/wordpress/
+        zendesk/discord/salesforce 共 29 处 delete_* 此前逐字复制
+        try/True/except/False；带日志或变体形状的 delete 刻意分离。
+        """
+        try:
+            self._api_call("DELETE", path)
+            return True
+        except Exception:
+            return False
+
+    def _path_json_api_call(self, path: str,
+                            params: Optional[Dict[str, Any]] = None,
+                            data: Optional[Dict[str, Any]] = None,
+                            http_method: str = "GET", *,
+                            label: str,
+                            rate_limit_retry_after: int) -> Dict[str, Any]:
+        """path 式 Bearer JSON API 调用唯一实现（backend-five21）。
+
+        airtable/asana 两份 ``_api_call`` 此前逐字复制（仅 label 与
+        429 retry_after 不同）；其余 path 式适配器 auth/签名不同
+        刻意分离（five11 登记不变）。错误映射与原实现逐字等价。
+        """
+        import json as _json
+
+        self._check_rate_limit()
+        self._mark_request()
+
+        url = self._build_url(path)
+        if params:
+            from urllib.parse import urlencode
+            url = f"{url}?{urlencode(params)}"
+
+        headers = {
+            "Authorization": f"Bearer {self.config.access_token or self.config.api_key or ''}",
+            "Content-Type": "application/json",
+            "Accept": "application/json",
+        }
+
+        body = _json.dumps(data) if data else None
+        self._log_request(http_method, url, headers, body)
+
+        try:
+            import urllib.error
+            import urllib.request
+
+            req = urllib.request.Request(
+                url,
+                data=body.encode("utf-8") if body else None,
+                headers=headers,
+                method=http_method,
+            )
+
+            with urllib.request.urlopen(
+                req, timeout=self.config.timeout
+            ) as response:
+                response_body = response.read().decode("utf-8")
+                self._log_response(
+                    http_method, url, response.status, response_body
+                )
+                return _json.loads(response_body)
+
+        except urllib.error.HTTPError as e:
+            response_body = e.read().decode("utf-8", errors="replace")
+            self._log_response(http_method, url, e.code, response_body)
+            if e.code == 429:
+                self._rate_limit_hits += 1
+                raise RateLimitError(
+                    f"Rate limited by {label}",
+                    retry_after=rate_limit_retry_after,
+                    adapter_name=self.config.name,
+                )
+            if e.code in (401, 403):
+                raise self._handle_error(
+                    f"Authentication failed: invalid {label} token",
+                    status_code=e.code,
+                    response_body=response_body,
+                )
+            raise self._handle_error(
+                f"HTTP error {e.code}: {e.reason}",
+                status_code=e.code,
+                response_body=response_body,
+            )
+        except (IntegrationError, RateLimitError):
+            raise
+        except Exception as e:
+            raise self._handle_error(f"Request error: {e}")
+
     def _call_with_rate_limit_retry(self, call, _retry_count: int = 0):
         """限流重试唯一权威（backend-five11 分片D 收敛）。
 

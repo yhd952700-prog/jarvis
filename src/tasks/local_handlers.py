@@ -45,7 +45,6 @@ from __future__ import annotations
 
 import asyncio
 import logging
-import os
 from datetime import datetime, timedelta, timezone
 from typing import Any, Callable, Dict, List, Optional
 
@@ -55,6 +54,7 @@ from src.backup.auto_backup import (
     run_daily_auto_backup,
 )
 from src.common.engines import data_dir
+from src.common.env_parse import env_interval_seconds
 from src.data_retention import prune_all, retention_settings
 from src.tasks.local_scheduler import LocalScheduler
 from src.tasks.reminder_time import local_timezone
@@ -111,20 +111,7 @@ MIN_BOT_PATROL_SECONDS = 30.0
 
 def heartbeat_interval_seconds() -> float:
     """``JARVIS_LOCAL_HEARTBEAT_INTERVAL`` in seconds (default 300, min 10)."""
-    raw = os.environ.get("JARVIS_LOCAL_HEARTBEAT_INTERVAL")
-    if not raw:
-        return DEFAULT_HEARTBEAT_SECONDS
-    try:
-        value = float(raw)
-    except ValueError as exc:
-        raise ValueError(
-            f"JARVIS_LOCAL_HEARTBEAT_INTERVAL must be a number, got {raw!r}"
-        ) from exc
-    if value < MIN_HEARTBEAT_SECONDS:
-        raise ValueError(
-            f"JARVIS_LOCAL_HEARTBEAT_INTERVAL must be >= {MIN_HEARTBEAT_SECONDS:g}s"
-        )
-    return value
+    return env_interval_seconds("JARVIS_LOCAL_HEARTBEAT_INTERVAL", DEFAULT_HEARTBEAT_SECONDS, MIN_HEARTBEAT_SECONDS)
 
 
 def interval_slot(now: datetime, interval_seconds: float) -> int:
@@ -557,20 +544,7 @@ async def memory_sleep_daily(
 
 def email_poll_interval_seconds() -> float:
     """``JARVIS_EMAIL_POLL_INTERVAL`` in seconds (default 900, min 60)."""
-    raw = os.environ.get("JARVIS_EMAIL_POLL_INTERVAL")
-    if not raw:
-        return DEFAULT_EMAIL_POLL_SECONDS
-    try:
-        value = float(raw)
-    except ValueError as exc:
-        raise ValueError(
-            f"JARVIS_EMAIL_POLL_INTERVAL must be a number, got {raw!r}"
-        ) from exc
-    if value < MIN_EMAIL_POLL_SECONDS:
-        raise ValueError(
-            f"JARVIS_EMAIL_POLL_INTERVAL must be >= {MIN_EMAIL_POLL_SECONDS:g}s"
-        )
-    return value
+    return env_interval_seconds("JARVIS_EMAIL_POLL_INTERVAL", DEFAULT_EMAIL_POLL_SECONDS, MIN_EMAIL_POLL_SECONDS)
 
 
 async def email_poll(
@@ -613,20 +587,7 @@ async def email_poll(
 
 def bot_patrol_interval_seconds() -> float:
     """``JARVIS_BOT_PATROL_INTERVAL`` in seconds (default 300, min 30)."""
-    raw = os.environ.get("JARVIS_BOT_PATROL_INTERVAL")
-    if not raw:
-        return DEFAULT_BOT_PATROL_SECONDS
-    try:
-        value = float(raw)
-    except ValueError as exc:
-        raise ValueError(
-            f"JARVIS_BOT_PATROL_INTERVAL must be a number, got {raw!r}"
-        ) from exc
-    if value < MIN_BOT_PATROL_SECONDS:
-        raise ValueError(
-            f"JARVIS_BOT_PATROL_INTERVAL must be >= {MIN_BOT_PATROL_SECONDS:g}s"
-        )
-    return value
+    return env_interval_seconds("JARVIS_BOT_PATROL_INTERVAL", DEFAULT_BOT_PATROL_SECONDS, MIN_BOT_PATROL_SECONDS)
 
 
 async def bot_patrol(
@@ -673,20 +634,7 @@ async def bot_patrol(
 
 def routine_triggers_interval_seconds() -> float:
     """``JARVIS_ROUTINE_TRIGGERS_INTERVAL`` in seconds (default 300, min 30)."""
-    raw = os.environ.get("JARVIS_ROUTINE_TRIGGERS_INTERVAL")
-    if not raw:
-        return DEFAULT_ROUTINE_TRIGGERS_SECONDS
-    try:
-        value = float(raw)
-    except ValueError as exc:
-        raise ValueError(
-            f"JARVIS_ROUTINE_TRIGGERS_INTERVAL must be a number, got {raw!r}"
-        ) from exc
-    if value < MIN_ROUTINE_TRIGGERS_SECONDS:
-        raise ValueError(
-            f"JARVIS_ROUTINE_TRIGGERS_INTERVAL must be >= {MIN_ROUTINE_TRIGGERS_SECONDS:g}s"
-        )
-    return value
+    return env_interval_seconds("JARVIS_ROUTINE_TRIGGERS_INTERVAL", DEFAULT_ROUTINE_TRIGGERS_SECONDS, MIN_ROUTINE_TRIGGERS_SECONDS)
 
 
 async def routine_fire(

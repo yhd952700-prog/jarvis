@@ -460,11 +460,7 @@ class JiraAdapter(BaseIntegrationAdapter):
 
     def delete_issue(self, issue_key: str) -> bool:
         """Delete an issue. Returns True on success."""
-        try:
-            self._api_call("DELETE", f"rest/api/3/issue/{issue_key}")
-            return True
-        except Exception:
-            return False
+        return self._delete_bool(f"rest/api/3/issue/{issue_key}")
 
     def assign_issue(self, issue_key: str, account_id: str) -> bool:
         """Assign an issue to a user. Use None for unassigned."""
@@ -818,14 +814,7 @@ class JiraAdapter(BaseIntegrationAdapter):
 
     def delete_comment(self, issue_key: str, comment_id: str) -> bool:
         """Delete a comment."""
-        try:
-            self._api_call(
-                "DELETE",
-                f"rest/api/3/issue/{issue_key}/comment/{comment_id}",
-            )
-            return True
-        except Exception:
-            return False
+        return self._delete_bool(f"rest/api/3/issue/{issue_key}/comment/{comment_id}")
 
     # ------------------------------------------------------------------
     # Attachments

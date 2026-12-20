@@ -346,13 +346,7 @@ class GitlabAdapter(BaseIntegrationAdapter):
 
     def delete_project(self, project_id_or_path: str) -> bool:
         """Delete a project. Returns True on success."""
-        try:
-            self._api_call(
-                "DELETE", f"projects/{self._encode_path(project_id_or_path)}",
-            )
-            return True
-        except Exception:
-            return False
+        return self._delete_bool(f"projects/{self._encode_path(project_id_or_path)}")
 
     # ------------------------------------------------------------------
     # Issues

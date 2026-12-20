@@ -66,7 +66,11 @@ class DraftConfirmRequest(BaseModel):
 
 def build_router(viewer_dependency: Optional[Callable[..., Any]] = None,
                  service: Optional[TeachService] = None) -> APIRouter:
-    from .approvals import _is_root, _no_viewer, _owners_for, _principal
+    from .approvals import (
+        _no_viewer,
+        _owners_for,
+        require_root_principal,
+    )
 
     dependency = viewer_dependency or _no_viewer
     router = APIRouter(prefix="/v1/teach", tags=["teach"])
@@ -79,12 +83,7 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None,
         return _service
 
     def _require_root(viewer: Any) -> str:
-        if not _is_root(viewer):
-            raise HTTPException(
-                status_code=403,
-                detail={"code": "not_owner", "message": "只有 Owner 能用示教模式"},
-            )
-        return _principal(viewer)
+        return require_root_principal(viewer, "只有 Owner 能用示教模式")
 
     def _require_draft(draft_id: str, viewer: Any) -> Dict[str, Any]:
         try:

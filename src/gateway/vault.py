@@ -34,7 +34,10 @@ from pydantic import BaseModel, Field
 
 from .idempotency import idempotent_response
 
-from .approvals import _is_root, _no_viewer, _principal
+from .approvals import (
+    _no_viewer,
+    require_root_principal,
+)
 from src._time import utc_now_iso_z_seconds as _now_iso
 
 logger = logging.getLogger(__name__)
@@ -814,12 +817,7 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
     router = APIRouter(prefix="/v1/vault", tags=["vault"])
 
     def _require_owner(viewer: Any) -> str:
-        if not _is_root(viewer):
-            raise HTTPException(
-                status_code=403,
-                detail={"code": "not_owner", "message": "只有 Owner 能管理凭据库"},
-            )
-        return _principal(viewer)
+        return require_root_principal(viewer, "只有 Owner 能管理凭据库")
 
     def _store_or_503():
         from src.security.secret_store import SecretBackendUnavailable

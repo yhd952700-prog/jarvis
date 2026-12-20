@@ -108,6 +108,28 @@ def env_positive_float(name: str, default: float, *,
     return value
 
 
+def env_interval_seconds(name: str, default: float,
+                         minimum: float) -> float:
+    """env 间隔秒数 fail-fast 唯一判定（backend-five21）。
+
+    local_handlers 四个 interval 此前逐字复制：未设/空回默认；
+    非法或低于 minimum 直接抛 ValueError（配置错误不静默回落，
+    与 env_float/env_positive_float 的回落口径刻意分离）。
+    """
+    raw = os.environ.get(name)
+    if not raw:
+        return default
+    try:
+        value = float(raw)
+    except ValueError as exc:
+        raise ValueError(
+            f"{name} must be a number, got {raw!r}"
+        ) from exc
+    if value < minimum:
+        raise ValueError(f"{name} must be >= {minimum:g}s")
+    return value
+
+
 def env_flag(name: str, default: bool = True) -> bool:
     raw = (os.environ.get(name) or "").strip().lower()
     if not raw:
@@ -152,5 +174,6 @@ __all__ = [
     "env_flag",
     "env_float",
     "env_int",
+    "env_interval_seconds",
     "sanitize_no_proxy_env",
 ]

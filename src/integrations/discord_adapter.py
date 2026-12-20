@@ -342,14 +342,7 @@ class DiscordAdapter(BaseIntegrationAdapter):
 
     def delete_message(self, channel_id: str, message_id: str) -> bool:
         """Delete a message. Returns True on success."""
-        try:
-            self._api_call(
-                "DELETE",
-                f"channels/{channel_id}/messages/{message_id}",
-            )
-            return True
-        except Exception:
-            return False
+        return self._delete_bool(f"channels/{channel_id}/messages/{message_id}")
 
     def get_channel_messages(self, channel_id: str, limit: int = 50,
                              around: Optional[str] = None,

@@ -49,7 +49,11 @@ from src.tasks.routines import (
     validate_trigger_config,
     validate_window,
 )
-from .approvals import _is_root, _owners_for, _principal
+from .approvals import (
+    _owners_for,
+    _principal,
+    require_root_principal,
+)
 from .idempotency import idempotent_response
 
 logger = logging.getLogger(__name__)
@@ -234,12 +238,7 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
         return routine
 
     def _require_root(viewer: Any) -> str:
-        if not _is_root(viewer):
-            raise HTTPException(
-                status_code=403,
-                detail={"code": "not_owner", "message": "只有 Owner 能管理例程"},
-            )
-        return _principal(viewer)
+        return require_root_principal(viewer, "只有 Owner 能管理例程")
 
     @router.post("", status_code=201)
     def create_routine(payload: RoutineCreateRequest, request: Request,

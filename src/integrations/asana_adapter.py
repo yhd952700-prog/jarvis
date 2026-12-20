@@ -8,7 +8,6 @@ due dates, and dependencies.
 
 from __future__ import annotations
 
-import json
 import time
 from dataclasses import dataclass, field
 from enum import Enum
@@ -21,7 +20,6 @@ from .base_adapter import (
     IntegrationConfig,
     IntegrationError,
     IntegrationStatus,
-    RateLimitError,
     HmacHexWebhookMixin,
 )
 
@@ -893,66 +891,7 @@ class AsanaAdapter(HmacHexWebhookMixin, BaseIntegrationAdapter):
                   params: Optional[Dict[str, Any]] = None,
                   data: Optional[Dict[str, Any]] = None,
                   http_method: str = "GET") -> Dict[str, Any]:
-        self._check_rate_limit()
-        self._mark_request()
-
-        url = self._build_url(path)
-        if params:
-            from urllib.parse import urlencode
-            url = f"{url}?{urlencode(params)}"
-
-        headers = {
-            "Authorization": f"Bearer {self.config.access_token or self.config.api_key or ''}",
-            "Accept": "application/json",
-            "Content-Type": "application/json",
-        }
-
-        body = json.dumps(data) if data else None
-        self._log_request(http_method, url, headers, body)
-
-        try:
-            import urllib.request
-            import urllib.error
-
-            req = urllib.request.Request(
-                url,
-                data=body.encode("utf-8") if body else None,
-                headers=headers,
-                method=http_method,
-            )
-
-            with urllib.request.urlopen(
-                req, timeout=self.config.timeout
-            ) as response:
-                response_body = response.read().decode("utf-8")
-                self._log_response(
-                    http_method, url, response.status, response_body
-                )
-                return json.loads(response_body)
-
-        except urllib.error.HTTPError as e:
-            response_body = e.read().decode("utf-8", errors="replace")
-            self._log_response(http_method, url, e.code, response_body)
-            if e.code == 429:
-                self._rate_limit_hits += 1
-                raise RateLimitError(
-                    "Rate limited by Asana",
-                    retry_after=60,
-                    adapter_name=self.config.name,
-                )
-            if e.code in (401, 403):
-                raise self._handle_error(
-                    "Authentication failed: invalid Asana token",
-                    status_code=e.code,
-                    response_body=response_body,
-                )
-            raise self._handle_error(
-                f"HTTP error {e.code}: {e.reason}",
-                status_code=e.code,
-                response_body=response_body,
-            )
-        except (IntegrationError, RateLimitError):
-            raise
-        except Exception as e:
-            raise self._handle_error(f"Request error: {e}")
+        return self._path_json_api_call(
+            path, params, data, http_method,
+            label="Asana", rate_limit_retry_after=60)
 

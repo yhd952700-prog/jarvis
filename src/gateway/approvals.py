@@ -208,6 +208,51 @@ def _is_root(viewer: Any) -> bool:
     return bool(real is not None and real.is_root)
 
 
+def require_root_principal(viewer: Any, message: str) -> str:
+    """Owner-only 403 判定唯一权威（backend-five21）。
+
+    channels/mcp/plans/routines/teach/vault 此前各复制一份
+    ``_require_root``/``_require_owner``；文案由调用方绑定，
+    code/status/判定只此一处。返回 root principal。
+    """
+    if not _is_root(viewer):
+        raise HTTPException(
+            status_code=403,
+            detail={"code": "not_owner", "message": message},
+        )
+    return _principal(viewer)
+
+
+def approval_audit_event(
+    action: str,
+    *,
+    principal_id: str,
+    outcome: str,
+    details: Dict[str, Any],
+    correlation_id: str,
+) -> Dict[str, Any]:
+    """Write an approval-lifecycle audit event; return whether it landed.
+
+    Delegates to the engine's fail-closed ``_audit`` (Phase 1 item 2):
+    transient failures are retried with backoff, an ultimate failure is
+    escalated to the durable alert file + an ERROR log, and the result
+    is returned — never a warning-only swallow. Card creation is
+    fail-closed on this return value (audit first, card second); the
+    decision path is fail-closed inside ``apply_approval_decision``.
+    approvals_center 的同名委托此前逐字复制（其调用方不看返回值，
+    语义不变），backend-five21 收此唯一权威。
+    """
+    from src.workflow.engine import _audit as _workflow_audit
+
+    return _workflow_audit(
+        action,
+        principal_id=principal_id,
+        outcome=outcome,
+        details=details,
+        correlation_id=correlation_id,
+    )
+
+
 def approval_space_gate_visible(
     approval: Dict[str, Any], viewer: Any = None,
     owners: Optional[List[str]] = None,
@@ -396,32 +441,7 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
 
     # ── 危险动作确认卡（任务 4）─────────────────────────────────
 
-    def _audit_event(
-        action: str,
-        *,
-        principal_id: str,
-        outcome: str,
-        details: Dict[str, Any],
-        correlation_id: str,
-    ) -> Dict[str, Any]:
-        """Write an approval-lifecycle audit event; return whether it landed.
-
-        Delegates to the engine's fail-closed ``_audit`` (Phase 1 item 2):
-        transient failures are retried with backoff, an ultimate failure is
-        escalated to the durable alert file + an ERROR log, and the result
-        is returned — never a warning-only swallow. Card creation is
-        fail-closed on this return value (audit first, card second); the
-        decision path is fail-closed inside ``apply_approval_decision``.
-        """
-        from src.workflow.engine import _audit as _workflow_audit
-
-        return _workflow_audit(
-            action,
-            principal_id=principal_id,
-            outcome=outcome,
-            details=details,
-            correlation_id=correlation_id,
-        )
+    _audit_event = approval_audit_event
 
     @router.post("/cards", status_code=201)
     def create_action_card(

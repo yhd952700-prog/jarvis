@@ -49,6 +49,9 @@ def test_client_call_literals_subset_of_contract():
     for path in (ROOT / "src/dual_engine").glob("*.py"):
         text = path.read_text(encoding="utf-8")
         called |= set(re.findall(r'\.call\(\s*"([a-z]+\.[a-z_]+)"', text))
+        # backend-five21: contract modules bind IPC name in CoreContract
+        called |= set(re.findall(
+            r'ipc_method="([a-z]+\.[a-z_]+)"', text))
     assert called, "expected IPC call literals in src/dual_engine"
     assert called <= set(py.METHOD_SCHEMAS), called - set(py.METHOD_SCHEMAS)
 

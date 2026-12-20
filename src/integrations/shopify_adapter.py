@@ -372,11 +372,7 @@ class ShopifyAdapter(BaseIntegrationAdapter):
 
     def delete_product(self, product_id: int) -> bool:
         """Delete a product. Returns True on success."""
-        try:
-            self._api_call("DELETE", f"products/{product_id}.json")
-            return True
-        except Exception:
-            return False
+        return self._delete_bool(f"products/{product_id}.json")
 
     # ------------------------------------------------------------------
     # Variants
@@ -436,13 +432,7 @@ class ShopifyAdapter(BaseIntegrationAdapter):
 
     def delete_variant(self, product_id: int, variant_id: int) -> bool:
         """Delete a variant. Returns True on success."""
-        try:
-            self._api_call(
-                "DELETE", f"products/{product_id}/variants/{variant_id}.json",
-            )
-            return True
-        except Exception:
-            return False
+        return self._delete_bool(f"products/{product_id}/variants/{variant_id}.json")
 
     # ------------------------------------------------------------------
     # Collections
@@ -949,11 +939,7 @@ class ShopifyAdapter(BaseIntegrationAdapter):
 
     def delete_webhook(self, webhook_id: int) -> bool:
         """Delete a webhook. Returns True on success."""
-        try:
-            self._api_call("DELETE", f"webhooks/{webhook_id}.json")
-            return True
-        except Exception:
-            return False
+        return self._delete_bool(f"webhooks/{webhook_id}.json")
 
     def verify_webhook(self, body: bytes, hmac_header: str) -> bool:
         """

@@ -24,7 +24,7 @@ from typing import Any, Callable, Dict, Optional
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
-from .approvals import _is_root, _principal
+from .approvals import require_root_principal
 from src.kernels.audit.state_change import make_state_auditor
 
 logger = logging.getLogger(__name__)
@@ -90,12 +90,7 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
     router = APIRouter(prefix="/v1/mcp", tags=["mcp"])
 
     def _require_root(viewer: Any) -> str:
-        if not _is_root(viewer):
-            raise HTTPException(
-                status_code=403,
-                detail={"code": "not_owner", "message": "只有 Owner 能调 MCP 内部工具"},
-            )
-        return _principal(viewer)
+        return require_root_principal(viewer, "只有 Owner 能调 MCP 内部工具")
 
     def _vault_pause(payload: Dict[str, Any],
                      write_approval_id: str = "") -> HTTPException:
