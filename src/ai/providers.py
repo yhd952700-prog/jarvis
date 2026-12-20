@@ -2218,6 +2218,25 @@ class BaseProvider:
         file descriptors in a long-running gateway.
         """
 
+    def _close_cached_client(self, *, reset=None) -> None:
+        """缓存 SDK client 关闭唯一判定（backend-five24）。
+
+        OpenAI/Anthropic/Google 三家此前逐字复制：锁内摘下 client
+        置 None（Google 另重置 base_url，reset 回调在锁内执行）、
+        锁外 close、异常只 warning 不抛、幂等。
+        """
+        with self._client_lock:
+            client, self._client = self._client, None
+            if reset is not None:
+                reset()
+        if client is not None:
+            try:
+                client.close()
+            except Exception as exc:  # noqa: BLE001 - closing must not raise
+                logging.getLogger(__name__).warning(
+                    "%s close failed: %s", type(self).__name__, exc
+                )
+
     def chat_stream(self, messages, **kwargs):
         """Stream chat tokens one at a time.
 
@@ -3148,15 +3167,7 @@ class OpenAIProvider(BaseProvider):
 
     def close(self) -> None:
         """Close the cached OpenAI/httpx client (idempotent)."""
-        with self._client_lock:
-            client, self._client = self._client, None
-        if client is not None:
-            try:
-                client.close()
-            except Exception as exc:  # noqa: BLE001 - closing must not raise
-                logging.getLogger(__name__).warning(
-                    "OpenAIProvider close failed: %s", exc
-                )
+        self._close_cached_client()
 
     def _response_text(self, response: Any, label: str = "模型服务") -> str:
         """统一解析非流式响应，返回纯文本；空回复返回 ``""`` 由调用方判失败。
@@ -3521,15 +3532,7 @@ class AnthropicProvider(BaseProvider):
 
     def close(self) -> None:
         """Close the cached Anthropic SDK client (idempotent)."""
-        with self._client_lock:
-            client, self._client = self._client, None
-        if client is not None:
-            try:
-                client.close()
-            except Exception as exc:  # noqa: BLE001 - closing must not raise
-                logging.getLogger(__name__).warning(
-                    "AnthropicProvider close failed: %s", exc
-                )
+        self._close_cached_client()
 
     def _response_text(self, response: Any) -> str:
         """从 Anthropic ``content`` 中提取文本，跳过 thinking / tool_use。
@@ -3721,14 +3724,8 @@ class GoogleProvider(BaseProvider):
 
     def close(self) -> None:
         """Close the cached Gemini SDK client (idempotent)."""
-        with self._client_lock:
-            client, self._client = self._client, None
-            self._client_base_url = ""
-        if client is not None:
-            try:
-                client.close()
-            except Exception as exc:  # noqa: BLE001 - closing must not raise
-                logger.warning("GoogleProvider close failed: %s", exc)
+        self._close_cached_client(
+            reset=lambda: setattr(self, "_client_base_url", ""))
 
     def generate(self, prompt: str, **kwargs) -> str:
         """Generate response via Google Gemini API (``google-genai`` SDK)."""

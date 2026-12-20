@@ -1245,20 +1245,23 @@ class KnowledgeDocumentService:
             ),
         }
 
-    def document_owner(self, document_id: str) -> Optional[str]:
-        """文档归属账号；``None`` 表示文档不存在，``""`` 表示无归属历史数据。"""
+    def _document_chunk_field(
+        self, document_id: str, field: str
+    ) -> Optional[str]:
+        """文档首块字段读唯一判定（backend-five24）：不存在回 None。"""
         chunks = self._store().get_document_chunks(document_id)
         if not chunks:
             return None
-        return str(chunks[0].get("owner_account_id") or "").strip()
+        return str(chunks[0].get(field) or "").strip()
+
+    def document_owner(self, document_id: str) -> Optional[str]:
+        """文档归属账号；``None`` 表示文档不存在，``""`` 表示无归属历史数据。"""
+        return self._document_chunk_field(document_id, "owner_account_id")
 
     def document_space(self, document_id: str) -> Optional[str]:
         """文档所属 Space；``None`` 表示文档不存在，``""`` 表示
         global_legacy（归属不明，未回填前不进任何 Space）。"""
-        chunks = self._store().get_document_chunks(document_id)
-        if not chunks:
-            return None
-        return str(chunks[0].get("space_id") or "").strip()
+        return self._document_chunk_field(document_id, "space_id")
 
     def document_chunks(
         self, document_id: str, scope: Optional[KnowledgeScope] = None

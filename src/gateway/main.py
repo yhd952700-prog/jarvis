@@ -47,6 +47,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException  # noqa
 # 累计约 1.8s），而本模块顶层并不直接用它：唯一的 ``get_jwt_handler``
 # 使用点在 lifespan 内，已改为函数内惰性导入（与相邻 api_keys 的写法一致）。
 from ..common.env_parse import env_clamped_float  # noqa: E402
+from ..common.json_codec import deep_merge as _deep_merge  # noqa: E402
 from ..common.input_guard import (  # noqa: E402
     body_model_from_field,
     field_label_from_info,
@@ -408,16 +409,6 @@ def resolve_trusted_hosts(allow_origins: list, production: bool) -> list:
         if name:
             hosts.append(name)
     return [h for h in dict.fromkeys(hosts) if h]
-
-
-def _deep_merge(base: Dict[str, Any], override: Dict[str, Any]) -> Dict[str, Any]:
-    merged = dict(base)
-    for key, value in (override or {}).items():
-        if isinstance(value, dict) and isinstance(merged.get(key), dict):
-            merged[key] = _deep_merge(merged[key], value)
-        else:
-            merged[key] = value
-    return merged
 
 
 def _read_yaml(path: Path) -> Dict[str, Any]:

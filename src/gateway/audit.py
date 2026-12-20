@@ -590,6 +590,32 @@ def export_events(
     }
 
 
+def _pinpoint_failures(store) -> list:
+    """全量校验失败位置定位唯一判定（backend-five24）。
+
+    full 与增量回落两分支此前逐字复制 _scan：从 retention floor
+    之后扫到表尾（floor 前缀已被 retention 删除，从 seq 1 扫会
+    报幻影失败），锚定 floor 的 stored link hash。异常由调用方
+    按既有口径处理（不把 ok 翻成 true）。
+    """
+    from ..kernels.audit import verification as _verification
+
+    def _segment_failures(conn):
+        tail = conn.execute(
+            "SELECT COALESCE(MAX(seq), 0) FROM audit_events").fetchone()[0]
+        if not tail:
+            return []
+        floor, _hash, floor_link = store._retention_state(conn)
+        if floor and tail <= floor:
+            return []
+        result = _verification.verify_segment(
+            conn, floor + 1, int(tail), floor_link,
+            require_link_hash=False)
+        return list(result.failures)
+
+    return store._read_only(_segment_failures)
+
+
 def _run_verification(*, full: bool = False) -> Dict[str, Any]:
     """跑**真实**的链校验。这里不实现哈希，只调用内核。
 
@@ -598,7 +624,6 @@ def _run_verification(*, full: bool = False) -> Dict[str, Any]:
     "检查记录完整性"时必须走全量，否则一次历史篡改会被增量校验洗白。
     """
     from ..kernels.audit import get_audit_store
-    from ..kernels.audit import verification as _verification
 
     store = get_audit_store()
     started = time.time()
@@ -688,20 +713,7 @@ def _run_verification(*, full: bool = False) -> Dict[str, Any]:
         failures: List[str] = []
         if not ok:
             try:
-                def _scan(conn):
-                    tail = conn.execute(
-                        "SELECT COALESCE(MAX(seq), 0) FROM audit_events").fetchone()[0]
-                    if not tail:
-                        return []
-                    floor, _hash, floor_link = store._retention_state(conn)
-                    if floor and tail <= floor:
-                        return []
-                    result = _verification.verify_segment(
-                        conn, floor + 1, int(tail), floor_link,
-                        require_link_hash=False)
-                    return list(result.failures)
-
-                failures = store._read_only(_scan)
+                failures = _pinpoint_failures(store)
             except Exception as exc:  # noqa: BLE001
                 logger.warning("audit failure pinpointing failed: %s", exc, exc_info=True)
                 failures = ["定位失败位置时没有运行成功，请稍后重试。"]
@@ -768,23 +780,7 @@ def _run_verification(*, full: bool = False) -> Dict[str, Any]:
                 pinpoint_ran = True
             else:
                 try:
-                    def _scan(conn):
-                        tail = conn.execute(
-                            "SELECT COALESCE(MAX(seq), 0) FROM audit_events").fetchone()[0]
-                        if not tail:
-                            return []
-                        # Retention may have deleted the oldest prefix; scanning
-                        # from seq 1 would report phantom failures. Start at the
-                        # retained floor and anchor on its stored link hash.
-                        floor, _hash, floor_link = store._retention_state(conn)
-                        if floor and tail <= floor:
-                            return []
-                        result = _verification.verify_segment(
-                            conn, floor + 1, int(tail), floor_link,
-                            require_link_hash=False)
-                        return list(result.failures)
-
-                    failures = store._read_only(_scan)
+                    failures = _pinpoint_failures(store)
                     pinpoint_ran = True
                 except Exception as exc:  # noqa: BLE001
                     # 定位失败不能把 ok 翻成 true；如实记下"定位没跑成"。

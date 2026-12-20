@@ -109,6 +109,9 @@ from src._time import utc_now
 from src.common.sqlite_no_mmap import apply_no_mmap
 from src.common.dead_letter import DeadLetterHook, DeadLetterHooksMixin
 from src.common.env_parse import env_failfast_int
+from src.common.input_guard import (
+    normalize_optional_space_id as _validate_space_id,
+)
 from src.common.sqlite_store import SqliteCloseMixin
 
 logger = logging.getLogger(__name__)
@@ -190,14 +193,6 @@ class JobKeyConflictError(PermissionError):
 #: 全局 job）严格区分。缺省哨兵只给系统代码与 root 管理面用；
 #: 面向成员的入口必须显式传服务端校验过的 Space 字符串。
 UNSCOPED = object()
-
-
-def _validate_space_id(space_id: Optional[str]) -> Optional[str]:
-    if space_id is None:
-        return None
-    if not isinstance(space_id, str) or not space_id.strip():
-        raise ValueError("space_id must be a non-empty string or None")
-    return space_id.strip()
 
 
 def _scope_clause(space_id: Any, column: str = "space_id") -> tuple[str, tuple]:

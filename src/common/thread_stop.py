@@ -1,22 +1,28 @@
-"""Stoppable background-thread lifecycle sole authority (backend-five16).
+"""Stoppable background-thread lifecycle sole authority (backend-five16/24).
 
 DiskPressureMonitor and MemoryWatchdog copied the identical ``stop``
-(set the stop event, join the worker thread with interval+1 timeout).
-One mixin; both keep their own start/loop logic.
+(set the stop event, join the worker thread with interval+1 timeout)
+and the identical probe loop / thread spawn; PetFeed and
+TrayStatePoller copied the identical start guard. One mixin; each
+keeps its own stop timeout and start logging.
 """
 
 from __future__ import annotations
 
+import logging
 import threading
-from typing import Optional
+from typing import Callable, Optional
 
 
 class StoppableThreadMixin:
-    """持 ``_stop`` 事件 + ``_thread`` + ``interval_s`` 的后台探针。"""
+    """持 ``_stop`` 事件 + ``_thread`` 的后台线程（探针另持 interval_s）。"""
 
     _stop: threading.Event
     _thread: Optional[threading.Thread]
     interval_s: float
+
+    def check_once(self) -> str:  # pragma: no cover - 探针子类实现
+        raise NotImplementedError
 
     def stop(self) -> None:
         """停探针线程（关停半段调用；最多等一个间隔）。"""
@@ -24,3 +30,34 @@ class StoppableThreadMixin:
         thread = self._thread
         if thread is not None and thread.is_alive():
             thread.join(timeout=self.interval_s + 1)
+
+    def _spawn_thread(
+        self, name: str, target: Callable[[], None], *, clear_stop: bool = False
+    ) -> bool:
+        """起 daemon 线程唯一判定（backend-five24）：已在跑不重复起。
+
+        clear_stop 绑定 pet/tray 的重启语义（停后可再起）；探针
+        disk/memory 历史上不起清 stop，保持原样不擅自改。
+        """
+        if self._thread is not None and self._thread.is_alive():
+            return False
+        if clear_stop:
+            self._stop.clear()
+        self._thread = threading.Thread(target=target, name=name, daemon=True)
+        self._thread.start()
+        return True
+
+    def _probe_loop(self, failure_message: str, log: logging.Logger) -> None:
+        """探针循环唯一判定：check_once 异常只记日志，永不杀网关。"""
+        while not self._stop.is_set():
+            try:
+                self.check_once()
+            except Exception:  # noqa: BLE001 - 探针永不杀网关
+                log.warning(failure_message, exc_info=True)
+            self._stop.wait(self.interval_s)
+
+    def _start_probe(
+        self, *, name: str, failure_message: str, log: logging.Logger
+    ) -> bool:
+        return self._spawn_thread(
+            name, lambda: self._probe_loop(failure_message, log))

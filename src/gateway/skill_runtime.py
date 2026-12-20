@@ -418,6 +418,19 @@ def append_audit(event: Dict[str, Any]) -> None:
             os.fsync(handle.fileno())
 
 
+def append_audit_fail_open(event: Dict[str, Any], *, source: str, log) -> None:
+    """技能审计留痕 fail-open 唯一判定（backend-five24）。
+
+    skill_draft_auto/chain 此前逐字复制：留痕失败只记日志，
+    不阻断草稿链主流程。source/log 由调用方绑定（绑模块名）。
+    """
+    try:
+        append_audit(event)
+    except Exception:  # noqa: BLE001 - 留痕失败只记日志
+        log.warning("%s audit failed: %s", source, event.get("event"),
+                    exc_info=True)
+
+
 def read_audit(skill_id: str, limit: int = 100) -> List[Dict[str, Any]]:
     rows: List[Dict[str, Any]] = []
     if not os.path.isdir(audit_dir()):

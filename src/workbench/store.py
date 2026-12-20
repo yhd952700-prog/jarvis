@@ -1231,16 +1231,26 @@ class WorkbenchStore:
             row = conn.execute("SELECT * FROM bots WHERE id = ?", (bot_id,)).fetchone()
         return _bot_row(row)
 
-    def reorder_bots(self, principals: Sequence[str], ordered_ids: List[str]) -> None:
+    def _reorder(
+        self, table: str, principals: Sequence[str], ordered_ids: List[str]
+    ) -> None:
+        """owner 域内排序写唯一判定（backend-five24）。
+
+        reorder_bots/reorder_groups 此前逐字复制；table 只许内部
+        字面量，他 owner 行不被改动。
+        """
         with self._lock, self._connect() as conn:
-            for index, bot_id in enumerate(ordered_ids):
+            for index, row_id in enumerate(ordered_ids):
                 conn.execute(
-                    "UPDATE bots SET order_index = ?, updated_at = ?"
+                    f"UPDATE {table} SET order_index = ?, updated_at = ?"
                     " WHERE id = ? AND owner IN (%s)"
                     % ",".join("?" * len(principals)),
-                    [index, _now_iso(), bot_id, *principals],
+                    [index, _now_iso(), row_id, *principals],
                 )
             conn.commit()
+
+    def reorder_bots(self, principals: Sequence[str], ordered_ids: List[str]) -> None:
+        self._reorder("bots", principals, ordered_ids)
 
     # -- 分组 --------------------------------------------------------
 
@@ -1455,15 +1465,7 @@ class WorkbenchStore:
     def reorder_groups(
         self, principals: Sequence[str], ordered_ids: List[str]
     ) -> None:
-        with self._lock, self._connect() as conn:
-            for index, group_id in enumerate(ordered_ids):
-                conn.execute(
-                    "UPDATE bot_groups SET order_index = ?, updated_at = ?"
-                    " WHERE id = ? AND owner IN (%s)"
-                    % ",".join("?" * len(principals)),
-                    [index, _now_iso(), group_id, *principals],
-                )
-            conn.commit()
+        self._reorder("bot_groups", principals, ordered_ids)
 
     # -- 群聊 --------------------------------------------------------
 

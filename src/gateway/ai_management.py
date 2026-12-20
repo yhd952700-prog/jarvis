@@ -5229,6 +5229,18 @@ def stop_goal(
         ) from exc
 
 
+def _idempotent_post(viewer, idempotency_key, path, req, status_code, once):
+    """幂等 POST 唯一判定（backend-five24）。
+
+    assign/delegate/hire/batch/adopt 五处此前逐字复制 principal
+    提取 + idempotent_response 组装；path/status/once 由路由绑定。
+    """
+    viewer2 = _as_viewer(viewer)
+    return idempotent_response(
+        viewer2.principal if viewer2 is not None else "",
+        idempotency_key, "POST", path, req.model_dump(), status_code, once)
+
+
 @router.post("/goals/assign", status_code=201)
 def assign_goal(
     req: AssignTaskRequest,
@@ -5236,10 +5248,8 @@ def assign_goal(
     idempotency_key: Optional[str] = Header(None, alias="Idempotency-Key"),
 ) -> Dict[str, Any]:
     """指派任务（Idempotency-Key 同键同体只派一次，回放原结果）。"""
-    viewer2 = _as_viewer(viewer)
-    return idempotent_response(
-        viewer2.principal if viewer2 is not None else "",
-        idempotency_key, "POST", "/v1/goals/assign", req.model_dump(), 201,
+    return _idempotent_post(
+        viewer, idempotency_key, "/v1/goals/assign", req, 201,
         lambda: _assign_goal_once(req, viewer))
 
 
@@ -5529,11 +5539,8 @@ def delegate_team_task(
     idempotency_key: Optional[str] = Header(None, alias="Idempotency-Key"),
 ) -> Dict[str, Any]:
     """队长派活（Idempotency-Key 同键同体只派一次，回放原结果）。"""
-    viewer2 = _as_viewer(viewer)
-    return idempotent_response(
-        viewer2.principal if viewer2 is not None else "",
-        idempotency_key, "POST", "/v1/team/delegate",
-        payload.model_dump(), 200,
+    return _idempotent_post(
+        viewer, idempotency_key, "/v1/team/delegate", payload, 200,
         lambda: _delegate_team_task_once(payload, viewer))
 
 
@@ -5774,10 +5781,8 @@ def hire_employee(
     idempotency_key: Optional[str] = Header(None, alias="Idempotency-Key"),
 ) -> Dict[str, Any]:
     """雇佣员工（Idempotency-Key 同键同体回放原员工；无键同名仍 409）。"""
-    viewer2 = _as_viewer(viewer)
-    return idempotent_response(
-        viewer2.principal if viewer2 is not None else "",
-        idempotency_key, "POST", "/v1/employees", req.model_dump(), 201,
+    return _idempotent_post(
+        viewer, idempotency_key, "/v1/employees", req, 201,
         lambda: _hire_employee_once(req, viewer))
 
 
@@ -5849,11 +5854,9 @@ def hire_employees_batch(
     idempotency_key: Optional[str] = Header(None, alias="Idempotency-Key"),
 ) -> Dict[str, Any]:
     """批量雇佣（Idempotency-Key 同键同体回放原批结果与原状态码）。"""
-    viewer2 = _as_viewer(viewer)
-    return idempotent_response(
-        viewer2.principal if viewer2 is not None else "",
-        idempotency_key, "POST", "/v1/employees/batch", req.model_dump(),
-        201, lambda: _hire_employees_batch_once(req, viewer))
+    return _idempotent_post(
+        viewer, idempotency_key, "/v1/employees/batch", req, 201,
+        lambda: _hire_employees_batch_once(req, viewer))
 
 
 def _hire_employees_batch_once(
@@ -5910,11 +5913,9 @@ def adopt_employee(
     idempotency_key: Optional[str] = Header(None, alias="Idempotency-Key"),
 ) -> Dict[str, Any]:
     """取用员工副本（Idempotency-Key 同键同体只复制一份，回放原结果）。"""
-    viewer2 = _as_viewer(viewer)
-    return idempotent_response(
-        viewer2.principal if viewer2 is not None else "",
-        idempotency_key, "POST", "/v1/employees/adopt", req.model_dump(),
-        201, lambda: _adopt_employee_once(req, viewer))
+    return _idempotent_post(
+        viewer, idempotency_key, "/v1/employees/adopt", req, 201,
+        lambda: _adopt_employee_once(req, viewer))
 
 
 def _adopt_employee_once(

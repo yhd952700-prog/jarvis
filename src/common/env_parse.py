@@ -46,7 +46,8 @@ def env_int(name: str, default: int, *, minimum: int | None = None,
             maximum: int | None = None, clamp_default: bool = False,
             empty_clamps_default: bool = False,
             parse_float: bool = False,
-            warn_logger: logging.Logger | None = None) -> int:
+            warn_logger: logging.Logger | None = None,
+            warn_message: str | None = None) -> int:
     """env 整数唯一判定（backend-five17 收 jarvis/providers/
     kernels.audit/logging_config 四份）。
 
@@ -55,7 +56,9 @@ def env_int(name: str, default: int, *, minimum: int | None = None,
     仅空值走默认时 clamp、非法不 clamp（providers）；
     parse_float：int(float()) 口径（kernels.audit）。
     warn_logger：非法值 warning 一次（auth TTL 两处，
-    backend-five22；文案与原 auth 版逐字一致）。
+    backend-five22；文案与原 auth 版逐字一致）；warn_message
+    绑定文案差（scheduler_host 握手次数中文版，backend-five24，
+    %-格式 (name, raw, default)）。
     process_supervisor 的 fail-fast 版刻意分离。
     """
     raw = (os.environ.get(name) or "").strip()
@@ -68,7 +71,8 @@ def env_int(name: str, default: int, *, minimum: int | None = None,
     except ValueError:
         if warn_logger is not None:
             warn_logger.warning(
-                "%s=%r is not a number -- using %d", name, raw, default)
+                warn_message or "%s=%r is not a number -- using %d",
+                name, raw, default)
         return _clamp_env_int(default, minimum, maximum) \
             if clamp_default else default
     return _clamp_env_int(value, minimum, maximum)

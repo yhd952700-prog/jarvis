@@ -356,23 +356,12 @@ class DiskPressureMonitor(StoppableThreadMixin):
 
     def start(self) -> None:
         """起后台探针线程（daemon；失败不抛）。"""
-        if self._thread is not None and self._thread.is_alive():
+        if not self._start_probe(
+            name="disk-pressure-probe",
+            failure_message="disk pressure probe iteration failed",
+            log=logger,
+        ):
             return
-
-        def _loop() -> None:
-            while not self._stop.is_set():
-                try:
-                    self.check_once()
-                except Exception:  # noqa: BLE001 - 探针永不杀网关
-                    logger.warning(
-                        "disk pressure probe iteration failed", exc_info=True
-                    )
-                self._stop.wait(self.interval_s)
-
-        self._thread = threading.Thread(
-            target=_loop, name="disk-pressure-probe", daemon=True
-        )
-        self._thread.start()
         logger.info(
             "Disk pressure monitor started (probe_dir=%s, min_free_mb=%.1f, "
             "interval %.0fs, confirm %d failures / %d successes)",

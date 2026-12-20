@@ -454,6 +454,11 @@ class ModelRegistryExtended(ModelDictMixin):
     # Query and filtering
     # ------------------------------------------------------------------
 
+    def _models_from_index(self, index, key) -> List[RegisteredModelExtended]:
+        """索引 -> 模型列表唯一判定（backend-five24）。"""
+        model_ids = index.get(key, [])
+        return [self._models[mid] for mid in model_ids]
+
     def filter_by_capability(
         self, capability: Capability
     ) -> List[RegisteredModelExtended]:
@@ -465,8 +470,7 @@ class ModelRegistryExtended(ModelDictMixin):
         Returns:
             List of models with the capability
         """
-        model_ids = self._capability_index.get(capability, [])
-        return [self._models[mid] for mid in model_ids]
+        return self._models_from_index(self._capability_index, capability)
 
     def filter_by_tier(
         self, tier: ModelTier
@@ -479,8 +483,7 @@ class ModelRegistryExtended(ModelDictMixin):
         Returns:
             List of models in the tier
         """
-        model_ids = self._tier_index.get(tier, [])
-        return [self._models[mid] for mid in model_ids]
+        return self._models_from_index(self._tier_index, tier)
 
     def filter_by_status(
         self, status: ModelStatus
@@ -493,8 +496,7 @@ class ModelRegistryExtended(ModelDictMixin):
         Returns:
             List of models with the status
         """
-        model_ids = self._status_index.get(status, [])
-        return [self._models[mid] for mid in model_ids]
+        return self._models_from_index(self._status_index, status)
 
     def filter_by_provider(
         self, provider: str
@@ -507,8 +509,7 @@ class ModelRegistryExtended(ModelDictMixin):
         Returns:
             List of models from the provider
         """
-        model_ids = self._provider_index.get(provider, [])
-        return [self._models[mid] for mid in model_ids]
+        return self._models_from_index(self._provider_index, provider)
 
     def query(
         self,

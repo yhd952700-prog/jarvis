@@ -120,15 +120,7 @@ class MontyBackend(SandboxBackendBase):
 
     # -- execution --------------------------------------------------------
 
-    def _unavailable_result(self, execution_id: str) -> ExecutionResult:
-        return ExecutionResult(
-            execution_id=execution_id,
-            success=False,
-            exit_code=None,
-            error=self._unavailable_reason or "monty is unavailable",
-            status=ExecutionStatus.BACKEND_UNAVAILABLE,
-            backend_info=self.get_backend_info(),
-        )
+    _unavailable_default = "monty is unavailable"
 
     def execute(
         self,

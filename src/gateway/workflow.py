@@ -19,6 +19,7 @@ from typing import Any, Callable, Dict, List, Optional
 from fastapi import APIRouter, Body, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 
+from src._time import epoch_local_text_or_none as _iso
 from src.common.coded_error import CodedError
 from src.workflow.definition import (
     NODE_TYPES,
@@ -115,17 +116,6 @@ def _http_from(exc: Exception) -> HTTPException:
     code = str(getattr(exc, "code", "workflow_failed") or "workflow_failed")
     message = str(getattr(exc, "detail", None) or getattr(exc, "message", "") or exc)
     return HTTPException(status_code=status_code, detail={"code": code, "message": message})
-
-
-def _iso(value: Any) -> Optional[str]:
-    if value in (None, ""):
-        return None
-    try:
-        from datetime import datetime
-
-        return datetime.fromtimestamp(float(value)).strftime("%Y-%m-%d %H:%M:%S")
-    except (TypeError, ValueError, OSError):
-        return None
 
 
 def _stamp_times(item: Dict[str, Any]) -> Dict[str, Any]:

@@ -263,15 +263,7 @@ class RestrictedPythonBackend(SandboxBackendBase):
 
     # -- execution --------------------------------------------------------
 
-    def _unavailable_result(self, execution_id: str) -> ExecutionResult:
-        return ExecutionResult(
-            execution_id=execution_id,
-            success=False,
-            exit_code=None,
-            error=self._unavailable_reason or "RestrictedPython is unavailable",
-            status=ExecutionStatus.BACKEND_UNAVAILABLE,
-            backend_info=self.get_backend_info(),
-        )
+    _unavailable_default = "RestrictedPython is unavailable"
 
     def execute(
         self,

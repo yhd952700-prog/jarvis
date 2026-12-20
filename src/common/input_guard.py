@@ -407,3 +407,18 @@ def validate_description_field(value, label: str, *, max_chars: int) -> str:
     if cleaned:
         reject_unsafe_text(cleaned, label)
     return cleaned
+
+
+def normalize_optional_space_id(space_id: Any) -> str | None:
+    """可选 space_id 格式唯一判定（backend-five24）。
+
+    model_gateway.provider_normalization 与 tasks.local_scheduler
+    此前逐字复制（另 ProviderRegistration.__post_init__ 内联一份）：
+    None 原样返回，非字符串/空白抛 ValueError，合法值 strip 后返回。
+    只判格式，不判成员资格（Space 判定归 space_guard）。
+    """
+    if space_id is None:
+        return None
+    if not isinstance(space_id, str) or not space_id.strip():
+        raise ValueError("space_id must be a non-empty string or None")
+    return space_id.strip()

@@ -395,16 +395,26 @@ class PermissionCenterStore:
             )
         return self.get_policy(row["policy_id"])
 
-    def get_policy(self, policy_id: str) -> Optional[Dict[str, Any]]:
+    def _get_rules_row(
+        self, table: str, key_column: str, key: str
+    ) -> Optional[Dict[str, Any]]:
+        """带 rules JSON 的单行读唯一判定（backend-five24）。
+
+        get_policy/get_agent_approval 此前逐字复制；table/key_column
+        只许内部字面量。
+        """
         with self._tx() as conn:
             r = conn.execute(
-                "SELECT * FROM approval_policies WHERE policy_id=?", (policy_id,)
+                f"SELECT * FROM {table} WHERE {key_column}=?", (key,)
             ).fetchone()
         if not r:
             return None
         d = dict(r)
         d["rules"] = _loads(d["rules"], {})
         return d
+
+    def get_policy(self, policy_id: str) -> Optional[Dict[str, Any]]:
+        return self._get_rules_row("approval_policies", "policy_id", policy_id)
 
     def list_policies(self) -> List[Dict[str, Any]]:
         with self._tx() as conn:
@@ -439,15 +449,7 @@ class PermissionCenterStore:
         return self.get_agent_approval(row["agent_id"])
 
     def get_agent_approval(self, agent_id: str) -> Optional[Dict[str, Any]]:
-        with self._tx() as conn:
-            r = conn.execute(
-                "SELECT * FROM agent_approvals WHERE agent_id=?", (agent_id,)
-            ).fetchone()
-        if not r:
-            return None
-        d = dict(r)
-        d["rules"] = _loads(d["rules"], {})
-        return d
+        return self._get_rules_row("agent_approvals", "agent_id", agent_id)
 
     # -- approval requests (chat cards) ---------------------------------------
     def insert_request(self, row: Dict[str, Any]) -> Dict[str, Any]:

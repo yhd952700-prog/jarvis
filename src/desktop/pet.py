@@ -51,6 +51,8 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
 
+from src.common.thread_stop import StoppableThreadMixin
+
 logger = logging.getLogger(__name__)
 
 #: 语音唤醒词（与控制台 ``lib/wakeWord.ts`` 的 WAKE_WORD 一致）。
@@ -666,7 +668,7 @@ def parse_push_event(raw: Any) -> Optional[Dict[str, Any]]:
     return {"type": etype, "at": raw.get("at") or "", "data": data if isinstance(data, dict) else {}}
 
 
-class PetFeed:
+class PetFeed(StoppableThreadMixin):
     """桌宠的事件订阅：WS 主用，断线按 A2a 合同回落轮询。
 
     ``ws_connect`` / ``http_get`` 可注入（测试用假源，不连真网关）；
@@ -700,11 +702,7 @@ class PetFeed:
         self.mode: str = "idle"  # websocket | polling | idle
 
     def start(self) -> None:
-        if self._thread is not None and self._thread.is_alive():
-            return
-        self._stop.clear()
-        self._thread = threading.Thread(target=self._run, name="jarvis-pet-feed", daemon=True)
-        self._thread.start()
+        self._spawn_thread("jarvis-pet-feed", self._run, clear_stop=True)
 
     def stop(self) -> None:
         self._stop.set()

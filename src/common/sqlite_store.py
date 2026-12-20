@@ -25,6 +25,7 @@ __all__ = [
     "SqliteCloseMixin",
     "SqlitePathConnectMixin",
     "SqliteTxMixin",
+    "ensure_column",
     "is_sqlite_file",
     "open_sqlite_schema",
 ]
@@ -61,6 +62,19 @@ def open_sqlite_schema(db_path: str, schema: str):
         conn.executescript(schema)
         conn.commit()
     return lock, conn
+
+
+def ensure_column(conn, table: str, column: str, ddl: str) -> None:
+    """旧库补列迁移唯一判定（backend-five24）。
+
+    calendar_ledger calendar/ledger 两 store 此前各写一份
+    PRAGMA table_info + ALTER TABLE：列已存在不动，缺失才补
+    （旧行取 ddl 默认值）。table/column/ddl 只许内部字面量，
+    不接受外部输入拼接。
+    """
+    cols = [r[1] for r in conn.execute(f"PRAGMA table_info({table})")]
+    if column not in cols:
+        conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {ddl}")
 
 
 class SqliteCloseMixin:

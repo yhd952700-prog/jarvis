@@ -121,14 +121,15 @@ class BaseAggregator(PipelineStage[Records, Records]):
         return values
 
 
-class SumAggregator(BaseAggregator):
-    """Compute the sum of numeric fields.
+class _FieldAggregator(BaseAggregator):
+    """field/group_by/output_field 初始化唯一判定（backend-five24）。
 
-    Attributes:
-        field: Field name to sum.
-        group_by: Optional field to group by before summing.
-        output_field: Name of the output field (default: '{field}_sum').
+    Sum/Average 此前逐字复制 __init__，差异仅默认名与输出后缀
+    （类属性绑定）。
     """
+
+    _default_name = ""
+    _output_suffix = ""
 
     def __init__(
         self,
@@ -138,10 +139,23 @@ class SumAggregator(BaseAggregator):
         name: Optional[str] = None,
         description: Optional[str] = None,
     ) -> None:
-        super().__init__(name=name or "SumAggregator", description=description)
+        super().__init__(name=name or self._default_name, description=description)
         self.field = field
         self.group_by = group_by
-        self.output_field = output_field or f"{field}_sum"
+        self.output_field = output_field or f"{field}_{self._output_suffix}"
+
+
+class SumAggregator(_FieldAggregator):
+    """Compute the sum of numeric fields.
+
+    Attributes:
+        field: Field name to sum.
+        group_by: Optional field to group by before summing.
+        output_field: Name of the output field (default: '{field}_sum').
+    """
+
+    _default_name = "SumAggregator"
+    _output_suffix = "sum"
 
     def aggregate(self, records: Records, context: PipelineContext) -> Records:
         """Compute sum of the field."""
@@ -197,7 +211,7 @@ class SumAggregator(BaseAggregator):
         return result
 
 
-class AverageAggregator(BaseAggregator):
+class AverageAggregator(_FieldAggregator):
     """Compute the average (mean) of numeric fields.
 
     Attributes:
@@ -206,18 +220,8 @@ class AverageAggregator(BaseAggregator):
         output_field: Name of the output field (default: '{field}_avg').
     """
 
-    def __init__(
-        self,
-        field: str,
-        group_by: Optional[str] = None,
-        output_field: Optional[str] = None,
-        name: Optional[str] = None,
-        description: Optional[str] = None,
-    ) -> None:
-        super().__init__(name=name or "AverageAggregator", description=description)
-        self.field = field
-        self.group_by = group_by
-        self.output_field = output_field or f"{field}_avg"
+    _default_name = "AverageAggregator"
+    _output_suffix = "avg"
 
     def aggregate(self, records: Records, context: PipelineContext) -> Records:
         """Compute average of the field."""

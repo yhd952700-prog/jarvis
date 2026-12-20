@@ -104,22 +104,24 @@ class ComputeEngine:
         return zscore_outlier_indices(data, threshold)
 
     @observe("ada.compute_engine.run_sql")
-    def run_sql(self, query: str, *args: Any, **kwargs: Any) -> ExecutionResult:
-        """SQL execution - NOT implemented. Honest failure, no fabrication."""
+    def _not_implemented(self, prefix: str, capability: str,
+                         message: str) -> ExecutionResult:
+        """未实现面诚实失败唯一判定（backend-five24）：不编造成功。"""
         return ExecutionResult(
-            execution_id=f"ada-sql-{uuid.uuid4().hex[:12]}",
+            execution_id=f"ada-{prefix}-{uuid.uuid4().hex[:12]}",
             success=False,
             exit_code=-1,
-            error=f"{self.NOT_IMPLEMENTED}: SQL engine not available in this build",
-            backend_info={"engine": "ada", "capability": "sql"},
+            error=f"{self.NOT_IMPLEMENTED}: {message}",
+            backend_info={"engine": "ada", "capability": capability},
         )
+
+    def run_sql(self, query: str, *args: Any, **kwargs: Any) -> ExecutionResult:
+        """SQL execution - NOT implemented. Honest failure, no fabrication."""
+        return self._not_implemented(
+            "sql", "sql", "SQL engine not available in this build")
 
     def visualize(self, data: Any, *args: Any, **kwargs: Any) -> ExecutionResult:
         """Visualization - NOT implemented. Honest failure, no fabrication."""
-        return ExecutionResult(
-            execution_id=f"ada-viz-{uuid.uuid4().hex[:12]}",
-            success=False,
-            exit_code=-1,
-            error=f"{self.NOT_IMPLEMENTED}: visualization not available in this build",
-            backend_info={"engine": "ada", "capability": "visualization"},
-        )
+        return self._not_implemented(
+            "viz", "visualization",
+            "visualization not available in this build")

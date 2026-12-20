@@ -17,6 +17,7 @@ from typing import Any, Callable, Dict, List, Optional
 from fastapi import APIRouter, Body, Depends, Header, HTTPException, Query
 from pydantic import BaseModel, Field
 
+from src._time import epoch_local_text_or_none
 from src.workflow.engine import get_workflow_runtime
 from .idempotency import idempotent_response
 from src.workflow.store import (
@@ -581,15 +582,7 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
             )
         return trail
 
-    def _text_time(value: Any) -> Optional[str]:
-        if value in (None, ""):
-            return None
-        try:
-            from datetime import datetime
-
-            return datetime.fromtimestamp(float(value)).strftime("%Y-%m-%d %H:%M:%S")
-        except (TypeError, ValueError, OSError):
-            return None
+    _text_time = epoch_local_text_or_none
 
     # ── 通过 / 拒绝 ─────────────────────────────────────────
 
