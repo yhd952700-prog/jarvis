@@ -1229,7 +1229,7 @@ payload 的 `app/runtime/Lib/site-packages` 采样，口径是"随包发出的�
 | 登记项 | 扫描器认定的引用点 | 实际是什么 |
 |--------|-------------------|-----------|
 | `src.observability.alerts` | `src/gateway/main.py:1524`、`:1577` | **真引用**：`from ..observability.alerts import install_production_rules` / `get_alert_manager` |
-| `src.plugins.marketplace` | `scripts/verify_p08_hash_chain_sig_alg.py:47,59`、`tests/kernels/test_hash_chain_p08c_migration.py:20` | **真使用**（按子模块）：`from src.plugins.marketplace.store import ...` |
+| `src.plugins.marketplace` | （已删除，2026-12-19） | 手写市场面删除，技能分享唯一权威 `src.gateway.skill_share`；本行保留作历史登记，扫描器报 orphan 时按已删处置 |
 | `src.gateway.validation` | `src/pipelines/__init__.py:76`、`src/pipelines/builder.py:68` 的 `from .validation import (...)` | 误报：命中的是 `src.pipelines.validation`，与 gateway 的那份同名无关 |
 | `src.pipelines.parser` | `src/ai/planner/*.py` 的 `from .parser import ...` | 误报：命中的是 `src.ai.planner.parser` |
 | `src.performance.benchmarks` | `src/cli/__init__.py:18`、`tests/benchmarks/test_sizing.py:11` 的 `from src.benchmarks.sizing import ...` | 误报：命中的是**另一个包** `src.benchmarks`，只是名字里都带 benchmarks |

@@ -396,7 +396,7 @@ def test_collect_status_reports_all_six(tmp_path: Path) -> None:
     status = repair.collect_status(FakeService(8099), data_dir=data, console_dir=dist)
     assert set(status) == {"port", "data_dir", "models", "databases", "assets"}
     assert status["databases"]["corrupt"] == ["broken.sqlite3"]
-    assert status["assets"]["missing"] == ["assets/app.js"]
+    assert status["assets"]["missing"] == ["console/assets/app.js"]
     assert status["data_dir"]["writable"] is True
 
 

@@ -40,7 +40,7 @@ graph TD
 #### 1. 插件开发
 
 ```python
-from src.plugins.marketplace import Plugin, PluginMetadata, PluginVersion, get_marketplace_store
+# 手写插件 marketplace 已删除（2026-12-19）；技能分享见 src.gateway.skill_share。
 from src.plugins.sandbox import SandboxExecutionContext, ResourceLimits
 
 # 知识库检索插件

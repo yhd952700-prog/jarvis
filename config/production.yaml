@@ -240,7 +240,6 @@ resilience:
 # 插件：生产关闭市场自动安装
 # -----------------------------------------------------------------------------
 plugins:
-  marketplace_enabled: false
   auto_start: true
 
 frontend:

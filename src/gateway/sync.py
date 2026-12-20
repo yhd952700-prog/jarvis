@@ -34,6 +34,10 @@ class EnableIn(BaseModel):
     enabled: bool
 
 
+class RunIn(BaseModel):
+    peer: str = ""
+
+
 @router.get("/status")
 def status(context: AccountContext = Depends(require_account_principal)) -> Dict[str, Any]:
     return sync_service.sync_status(context.principal)
@@ -59,8 +63,8 @@ def enable(body: EnableIn, context: AccountContext = Depends(require_write_accou
 
 
 @router.post("/run")
-def run(body: Dict[str, Any], context: AccountContext = Depends(require_account_principal)) -> Dict[str, Any]:
-    peer_name = str(body.get("peer") or "")
+def run(body: RunIn, context: AccountContext = Depends(require_account_principal)) -> Dict[str, Any]:
+    peer_name = str(body.peer or "")
     try:
         return sync_service.sync_with_peer(peer_name, context.principal)
     except RuntimeError as exc:

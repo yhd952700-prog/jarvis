@@ -35,6 +35,8 @@
   ],
   "exclude": [
     "node_modules",
-    "dist"
+    "dist",
+    "src/sw.ts",
+    "src/sw-push.ts"
   ]
 }

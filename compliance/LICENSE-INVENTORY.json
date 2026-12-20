@@ -1,5 +1,5 @@
 {
-  "count": 177,
+  "count": 178,
   "items": [
     {
       "license": "Apache-2.0",
@@ -784,6 +784,13 @@
       "registered": true,
       "risk": "low",
       "version": "3.12"
+    },
+    {
+      "license": "MIT",
+      "name": "pycrdt",
+      "registered": true,
+      "risk": "low",
+      "version": "0.14.13"
     },
     {
       "license": "MIT",

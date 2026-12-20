@@ -27,7 +27,7 @@ from src.gateway import skill_install as adapter
 from src.gateway.skill_install import (
     SkillInstallError,
     SkillPackageCoreError,
-    export_zip,
+    read_installed_files,
     package_limits,
     stage_directory,
     stage_path,
@@ -105,11 +105,11 @@ def test_directory_stage_and_export(tmp_path):
     with stage_directory(str(source)) as staged:
         assert staged.files == ["SKILL.md", "scripts/run.py"]
         staged.commit("demo-skill")
-    blob, name = export_zip("demo-skill")
-    assert name == "demo-skill.zip"
-    with zipfile.ZipFile(io.BytesIO(blob)) as archive:
-        assert sorted(archive.namelist()) == [
-            "demo-skill/SKILL.md", "demo-skill/scripts/run.py"]
+    # 无签名 export_zip 已删除（技能分享唯一权威 skill_share）；
+    # 这里只钉住读已安装文件仍经 TS export 计划。
+    files = read_installed_files("demo-skill")
+    assert sorted(files) == ["SKILL.md", "scripts/run.py"]
+    assert b"name: demo" in files["SKILL.md"]
 
 
 def test_stage_path_single_and_bad_type(tmp_path):

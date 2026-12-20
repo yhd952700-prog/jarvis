@@ -101,7 +101,6 @@ class ObservabilityConfig:
 class PluginConfig:
     """Plugin system configuration."""
     plugins_dir: str = "src/plugins"
-    marketplace_enabled: bool = True
     auto_start_plugins: bool = True
     sandbox_enabled: bool = True
     sandbox_memory_limit_mb: int = 512

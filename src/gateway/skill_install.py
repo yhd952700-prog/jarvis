@@ -528,8 +528,12 @@ def installed_dir(skill_id: str) -> Optional[str]:
     return target if os.path.isdir(target) else None
 
 
-def export_zip(skill_id: str, archive_name: Optional[str] = None, space_id=None) -> Tuple[bytes, str]:
-    """把一个已安装技能打包成 zip，返回 ``(bytes, filename)``。"""
+def read_installed_files(skill_id: str, space_id=None) -> Dict[str, bytes]:
+    """读已安装技能的全部文件（分享导出用）。
+
+    条目判定仍经 TS 核心 export 计划；打包/签名/清单归
+    ``skill_share`` 唯一权威——无签名 zip 导出已删除，不留第二条路。
+    """
     root = installed_dir(skill_id)
     if not root:
         _fail(f"技能「{skill_id}」没有已安装的包目录，无法导出。")
@@ -539,10 +543,8 @@ def export_zip(skill_id: str, archive_name: Optional[str] = None, space_id=None)
         [{"raw": rel, "kind": "file", "size": 0} for rel in files],
         space_id,
     )
-    buffer = io.BytesIO()
-    with zipfile.ZipFile(buffer, "w", compression=zipfile.ZIP_DEFLATED) as archive:
-        for rel in files:
-            full = os.path.join(root, rel)
-            archive.write(full, arcname=f"{skill_id}/{rel}")
-    name = archive_name or f"{skill_id}.zip"
-    return buffer.getvalue(), name
+    out: Dict[str, bytes] = {}
+    for rel in files:
+        with open(os.path.join(root, rel), "rb") as handle:
+            out[rel] = handle.read()
+    return out
