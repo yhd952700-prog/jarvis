@@ -13,9 +13,9 @@ from __future__ import annotations
 from types import SimpleNamespace
 
 import pytest
-import requests
 
 from src.ai import reasoning_params as rp
+from src.common import http_client
 from src.ai.providers import (
     AnthropicProvider,
     DeepSeekProvider,
@@ -104,12 +104,13 @@ class _FakeHTTPResponse:
 def _capture_post(monkeypatch, payload):
     captured = {}
 
-    def fake_post(url, json=None, **kwargs):
+    def fake_post(method, url, json=None, **kwargs):
         captured["url"] = url
         captured["json"] = json
         return _FakeHTTPResponse(payload)
 
-    monkeypatch.setattr(requests, "post", fake_post)
+    monkeypatch.setattr(http_client, "http_request", fake_post)
+    monkeypatch.setattr(http_client, "http_stream", fake_post)
     return captured
 
 

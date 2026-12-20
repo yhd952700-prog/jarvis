@@ -1,16 +1,17 @@
 """R3 FI F1/F2/F3/F4 回归：厂商故障分类、回落链、熔断计数、超时文案。
 
-根因（FI-REPORT）：Moonshot/DeepSeek 的 _post 把全部 requests 异常
+根因（FI-REPORT）：Moonshot/DeepSeek 的 _post 把全部传输异常
 包成 kind=unreachable 且 _is_retryable_failure 只认 rate_limited，
 断连/超时既不回落也不计熔断、全链皆败丢 ProviderChainError 清单；
 invalid_response 同样不回落；401/403 跨厂商（独立 Key）也不回落；
-requests.ReadTimeout 被 user_facing_failure 误报成「连不上」。
+ReadTimeout 被 user_facing_failure 误报成「连不上」。
 """
 from __future__ import annotations
 
+import httpx
 import pytest
-import requests
 
+from src.common import http_client
 from src.ai.providers import (
     BaseProvider,
     DeepSeekProvider,
@@ -41,13 +42,13 @@ def _raise(exc):
 @pytest.mark.parametrize(
     "exc, kind",
     [
-        (requests.exceptions.ConnectionError("down"), "unreachable"),
-        (requests.exceptions.ReadTimeout("slow"), "timeout"),
-        (requests.exceptions.ConnectTimeout("slow"), "timeout"),
+        (httpx.ConnectError("down", request=httpx.Request("POST", LOCAL)), "unreachable"),
+        (httpx.ReadTimeout("slow", request=httpx.Request("POST", LOCAL)), "timeout"),
+        (httpx.ConnectTimeout("slow", request=httpx.Request("POST", LOCAL)), "timeout"),
     ],
 )
-def test_post_classifies_requests_exceptions(monkeypatch, provider_cls, exc, kind):
-    monkeypatch.setattr(requests, "post", _raise(exc))
+def test_post_classifies_transport_exceptions(monkeypatch, provider_cls, exc, kind):
+    monkeypatch.setattr(http_client, "http_request", _raise(exc))
     provider = provider_cls("p", "m", api_key="sk-test")
     with pytest.raises(ProviderHTTPError) as caught:
         provider.chat([{"role": "user", "content": "hi"}], base_url=LOCAL)
@@ -215,7 +216,7 @@ def test_revoked_key_all_distinct_fail_chain_error_lists_each():
 
 
 def test_user_facing_read_timeout_is_timeout_wording():
-    message = user_facing_failure(requests.exceptions.ReadTimeout("slow"))
+    message = user_facing_failure(httpx.ReadTimeout("slow", request=httpx.Request("POST", LOCAL)))
     assert "加载较慢" in message or "超时" in message
     assert "连不上" not in message
 

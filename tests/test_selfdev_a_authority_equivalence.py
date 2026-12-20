@@ -148,9 +148,10 @@ def test_goal_and_pipeline_faces_delegate() -> None:
 # ---------------------------------------------------------------- ② Link
 
 
-def test_requests_is_sole_link_header_authority() -> None:
+def test_httpx_is_sole_link_header_authority() -> None:
     common = _src("src/common/link_header.py")
-    assert "parse_header_links" in common
+    assert "httpx.Response" in common
+    assert "from requests" not in common
     shopify = _src("src/integrations/shopify_adapter.py")
     assert "src.common.link_header" in shopify
     assert 'rel="next"\' in part' not in shopify

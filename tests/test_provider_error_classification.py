@@ -189,10 +189,9 @@ def test_provider_error_carries_machine_signal_but_neutral_text(monkeypatch):
 
 def test_ollama_quota_body_is_classified_too(monkeypatch):
     """Ollama 路径同样在脱敏前分类（真实 HTTP 402 + 余额不足）。"""
-    import requests
-
     from src.ai import providers as providers_mod
     from src.ai.providers import OllamaProvider, ProviderHTTPError
+    from src.common import http_client
 
     class _Response:
         status_code = 402
@@ -201,7 +200,7 @@ def test_ollama_quota_body_is_classified_too(monkeypatch):
         def json(self):
             return {"error": "insufficient balance"}
 
-    monkeypatch.setattr(requests, "post", lambda url, **kwargs: _Response())
+    monkeypatch.setattr(http_client, "http_request", lambda method, url, **kwargs: _Response())
     provider = OllamaProvider(
         name="o", model="qwen2.5:3b", base_url="http://127.0.0.1:11434", timeout=5
     )
@@ -213,9 +212,8 @@ def test_ollama_quota_body_is_classified_too(monkeypatch):
 
 
 def _ollama_404(monkeypatch, body: str):
-    import requests
-
     from src.ai.providers import OllamaProvider, ProviderHTTPError
+    from src.common import http_client
 
     class _Response:
         status_code = 404
@@ -226,7 +224,7 @@ def _ollama_404(monkeypatch, body: str):
 
             return _json.loads(body)
 
-    monkeypatch.setattr(requests, "post", lambda url, **kwargs: _Response())
+    monkeypatch.setattr(http_client, "http_request", lambda method, url, **kwargs: _Response())
     provider = OllamaProvider(
         name="o", model="llama3.1:8b", base_url="http://127.0.0.1:11434", timeout=5
     )
@@ -265,7 +263,7 @@ def test_plain_endpoint_404_is_still_endpoint_error(monkeypatch):
 
 
 class _FakeHttpResponse:
-    """DeepSeekProvider 用 requests，这里造一个同形状的响应。"""
+    """DeepSeekProvider 用 httpx 单出口，这里造一个同形状的响应。"""
 
     def __init__(self, status_code: int, text: str, payload: dict | None = None):
         self.status_code = status_code
@@ -281,17 +279,17 @@ class _FakeHttpResponse:
 
 
 def _serve_deepseek(monkeypatch, response: _FakeHttpResponse) -> list:
-    import requests
-
     from src.ai import providers as providers_mod
+    from src.common import http_client
 
     calls: list = []
 
-    def fake_post(url, **kwargs):
+    def fake_post(method, url, **kwargs):
         calls.append({"url": url, **kwargs})
         return response
 
-    monkeypatch.setattr(requests, "post", fake_post)
+    monkeypatch.setattr(http_client, "http_request", fake_post)
+    monkeypatch.setattr(http_client, "http_stream", fake_post)
     # 不联网做 DNS：DeepSeek 的运行时目标校验由 tests/test_providers.py 覆盖。
     monkeypatch.setattr(
         providers_mod, "assert_safe_runtime_target", lambda *a, **k: None
@@ -346,8 +344,8 @@ def test_deepseek_insufficient_balance_is_quota_exhausted(monkeypatch):
     assert "Insufficient" not in str(err)
     assert calls and calls[0]["url"] == "https://api.deepseek.com/v1/chat/completions"
     # 安全口径：不跟随重定向、不走环境代理。
-    assert calls[0]["allow_redirects"] is False
-    assert calls[0]["proxies"] == {"http": None, "https": None}
+    assert calls[0]["follow_redirects"] is False
+    assert calls[0]["trust_env"] is False
 
 
 def test_deepseek_chat_returns_message_content(monkeypatch):

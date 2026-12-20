@@ -131,10 +131,19 @@ def test_adapter_keys_unique_and_zero_call_none():
     # = 364
     # global28-D: +1 (saveFileContent, Monaco 原地保存单通道
     # PUT /v1/files/content，宿主 onSavePreview 真调用) = 365
-    assert len(keys) == 365, len(keys)
-    assert len(set(keys)) == 365
+    # global29B: +1 (localWeights 本地权重单通道) = 366
+    # global29 merge on integration f15fdbf7: other lines had
+    # already advanced the adapter to 371 (fe32 370 +
+    # opsSelfHeal); +localWeights (B) +workflowGraphDefinitions/
+    # workflowSaveGraphDefinition (C) = 380 merged real count (+listEvidence +capability opsRss/inquiry/external) (+2 backend-five25 claim keys on integration 57d9bc01).
+    # Host consumer surface includes external host-settings.js
+    # (host-modular settings chunk), as fe30/fe32 measure it.
+    assert len(keys) == 380, len(keys)
+    assert len(set(keys)) == 380
+    host_all = host + (ROOT / "ui2-workbench" / "assets"
+                       / "host-settings.js").read_text(encoding="utf-8")
     zero = [k for k in keys
-            if not re.search(r"\." + re.escape(k) + r"\b", host)]
+            if not re.search(r"\." + re.escape(k) + r"\b", host_all)]
     assert zero == [], zero
     for pat in ("innerHTML", "data-act", "!important"):
         assert author.count(pat) == 0, pat

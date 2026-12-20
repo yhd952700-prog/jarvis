@@ -631,6 +631,20 @@ components:
     used: "yes"
     risk: low
     action: "网页正文提取唯一权威（2026-12-20 后端新增分片 C 真装入；实测 2.4.0 Apache-2.0，单出口 src/common/web_extract.py：知识库 HTML 入库默认正文 markdown + 标题/作者/日期元数据，失败/过短/超限诚实回落 lxml 全文面并标注 extraction_method；只解析已取得 HTML，不新增抓取面。pyproject 直接声明 trafilatura>=2.4.0,<3.0.0；锁/SBOM/NOTICE 再生归合并协调员，charset-normalizer 锁须抬 >=3.5.3）。"
+  - name: ddgs
+    import_name: ddgs
+    license: MIT
+    category: web-search
+    used: "yes"
+    risk: low
+    action: "通用网页搜索唯一权威（2026-12-20 全球专业工具审计真装入；实测 9.16.1 MIT License-Expression，metasearch 库形态聚合公开搜索引擎，免 Key 无服务器，单出口 src/ai/web_research.py _ddgs provider 默认启用、失败隔离；SearXNG/Firecrawl 均 AGPL-3.0 服务器形态登记不装。pyproject 直接声明 ddgs>=9.0.0,<10.0.0；锁/SBOM/NOTICE 再生归合并协调员）。"
+  - name: primp
+    import_name: primp
+    license: MIT
+    category: web-search
+    used: "yes"
+    risk: low
+    action: "ddgs 9.16.1 传递依赖（实测 2.0.2 MIT，原生 HTTP 客户端约 15MB；src 不直接 import）。锁/SBOM 再生归合并协调员。"
   - name: zxing-cpp
     import_name: zxingcpp
     license: Apache-2.0
@@ -1441,12 +1455,15 @@ components:
     import_name: requests
     license: "Apache Software License"
     category: http
-    used: "yes"
+    used: "no"
     risk: low
     action: >-
-      src/ 直接 import（requests）；随包实测 2.34.2。2026-12-19 自研面
-      清查分片A 扩面 RFC8288 Link 头唯一权威 src/common/link_header.py
-      单出口（requests.utils.parse_header_links）删 shopify 手写切分。
+      global29 B16 删生产面：src/ 零直接 import（ai/providers、
+      model_discovery、voice、webpush、link_header 全迁 httpx 单出口
+      src/common/http_client.py；Link 头改 httpx Response.links，
+      重复 rel 折叠语义差已登记）；pyproject 直接声明已删。仅经
+      apprise / requests-toolbelt / requests-oauthlib 等传递依赖在锁
+      （随包实测 2.34.2），登记保留不删锁条目。
   - name: rich
     import_name: rich
     license: "MIT License"

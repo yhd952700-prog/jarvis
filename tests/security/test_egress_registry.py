@@ -125,11 +125,13 @@ def test_webview2_install_link_is_registered_without_egress() -> None:
 
 
 def test_research_hosts_are_registered_off_by_default() -> None:
-    for name, host in web_research.PROVIDER_HOSTS.items():
-        entry = EGRESS_REGISTRY.get(host)
-        assert entry is not None, f"检索源 {name} 的主机 {host} 未登记"
-        assert entry.egress is True, f"检索源 {name} 必须标记为真实出站"
-        assert "关闭" in entry.default_state, f"检索源 {name} 默认状态必须写明关闭"
+    for name, hosts in web_research.PROVIDER_HOSTS.items():
+        # ddgs 一源三引擎，PROVIDER_HOSTS 以「、」列全部主机逐个登记。
+        for host in hosts.split("、"):
+            entry = EGRESS_REGISTRY.get(host)
+            assert entry is not None, f"检索源 {name} 的主机 {host} 未登记"
+            assert entry.egress is True, f"检索源 {name} 必须标记为真实出站"
+            assert "关闭" in entry.default_state, f"检索源 {name} 默认状态必须写明关闭"
 
 
 def test_disclosure_copy_is_verbatim_in_three_places() -> None:
@@ -194,7 +196,7 @@ def test_grouped_egress_covers_every_real_host_exactly_once() -> None:
     # 2026-12-08 满分 P3 triage 补登记 api.x.com / image.pollinations.ai 后为 49；2026-12-16 n 批全量回归补登记 auth.openai.com /
         # console.anthropic.com / openrouter.ai 后为 52；2026-12-18 连接中心
     # X 验证补登记 api.twitter.com 后为 53）。
-    assert listing["egress_count"] == len(expected) == 53
+    assert listing["egress_count"] == len(expected) == 59
     assert listing["placeholder_count"] == listing["total"] - listing["egress_count"]
     assert len(flat) == len(set(flat)), "同一主机不能在多个功能组里重复出现"
     assert set(flat) == expected, "分组后漏掉了真实出站主机"

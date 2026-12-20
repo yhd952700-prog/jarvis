@@ -96,16 +96,15 @@ class _FakeResponse:
     ("DeepSeekProvider", "DeepSeek", "DEEPSEEK_BASE_URL"),
 ])
 def test_provider_chat_and_error_label(cls_name, label, env, monkeypatch):
-    import requests
-
     import src.ai.providers as providers
+    from src.common import http_client
 
     cls = getattr(providers, cls_name)
     monkeypatch.delenv(env, raising=False)
     prov = cls("p", "model-x", api_key="k")
     seen = {}
 
-    def fake_post(url, **kwargs):
+    def fake_post(method, url, **kwargs):
         seen["url"] = url
         seen["json"] = kwargs["json"]
         seen["headers"] = kwargs["headers"]
@@ -114,7 +113,7 @@ def test_provider_chat_and_error_label(cls_name, label, env, monkeypatch):
             "usage": {"prompt_tokens": 1, "completion_tokens": 2},
         })
 
-    monkeypatch.setattr(requests, "post", fake_post)
+    monkeypatch.setattr(http_client, "http_request", fake_post)
     assert prov.chat([{"role": "user", "content": "hi"}]) == "hello"
     assert seen["url"].endswith("/chat/completions")
     assert seen["json"]["model"] == "model-x"
@@ -122,12 +121,12 @@ def test_provider_chat_and_error_label(cls_name, label, env, monkeypatch):
     assert seen["headers"] == {"Authorization": "Bearer k"}
     assert prov.generate("hi") == "hello"
 
-    def fake_post_500(url, **kwargs):
+    def fake_post_500(method, url, **kwargs):
         resp = _FakeResponse({"error": {"message": "boom"}})
         resp.status_code = 500
         return resp
 
-    monkeypatch.setattr(requests, "post", fake_post_500)
+    monkeypatch.setattr(http_client, "http_request", fake_post_500)
     with pytest.raises(Exception) as exc:
         prov.chat([{"role": "user", "content": "hi"}])
     assert label in str(exc.value)

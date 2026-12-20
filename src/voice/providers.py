@@ -117,15 +117,18 @@ def _require_cloud_config() -> Dict[str, str]:
 
 def _cloud_post(path: str, config: Dict[str, str], **kwargs: Any):
     """云端语音 HTTP 调用：Key 只进请求头；失败只抛中性 RuntimeError。"""
-    import requests
+    from src.common.http_client import http_request
 
     url = config["base_url"].rstrip("/") + path
     try:
-        response = requests.post(
+        # 旧面 proxies 全 None 直连 → trust_env=False；files/data/json
+        # 经单出口透传（STT multipart / TTS json）。
+        response = http_request(
+            "POST",
             url,
             headers={"Authorization": f"Bearer {config['api_key']}"},
             timeout=60,
-            proxies={"http": None, "https": None},
+            trust_env=False,
             **kwargs,
         )
     except Exception as exc:  # noqa: BLE001 - 连接类失败统一中性化

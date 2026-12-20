@@ -1149,8 +1149,8 @@ class ShopifyAdapter(BaseIntegrationAdapter):
     def _parse_link_header(self, link_header: str) -> Optional[str]:
         """Parse Shopify's Link header to get next page_info.
 
-        Link 头解析唯一权威 src.common.link_header（requests
-        parse_header_links）；旧手写 split(",")/rel 子串判定已删
+        Link 头解析唯一权威 src.common.link_header（httpx
+        Response.links，global29 B16 迁）；旧手写 split(",")/rel 子串判定已删
         （URL 含逗号/unquoted rel/多值 rel 全漏检）。坏头回既有
         ``None`` 契约（无下一页），不猜测。
         """

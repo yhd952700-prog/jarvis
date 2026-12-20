@@ -1,5 +1,5 @@
 {
-  "count": 245,
+  "count": 247,
   "items": [
     {
       "license": "Apache-2.0",
@@ -287,6 +287,13 @@
       "registered": true,
       "risk": "low",
       "version": "1.5.1"
+    },
+    {
+      "license": "MIT",
+      "name": "ddgs",
+      "registered": true,
+      "risk": "low",
+      "version": "9.16.1"
     },
     {
       "license": "PSF-2.0",
@@ -987,6 +994,13 @@
       "registered": true,
       "risk": "low",
       "version": "7.91.0"
+    },
+    {
+      "license": "MIT",
+      "name": "primp",
+      "registered": true,
+      "risk": "low",
+      "version": "2.0.2"
     },
     {
       "license": "Apache-2.0",

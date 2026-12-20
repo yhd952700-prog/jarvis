@@ -7,6 +7,8 @@ question like "今天有什么值得关注的 AI 开源项目" could only ever g
 "未接入实时联网检索" answer. That is honest, but it is not useful. This module
 adds a **read-only** retrieval path built on public, key-free endpoints:
 
+* ddgs (MIT metasearch library) — general web results aggregated from
+  public search engines (Bing/Brave/DuckDuckGo/…), no API key, no server;
 * Hacker News (Algolia) — real stories with real timestamps and links;
 * GitHub Search — real repositories with real URLs, stars and update dates;
 * arXiv — real preprints with real submission dates.
@@ -63,12 +65,13 @@ _DEFAULT_SETTINGS_PATH = Path(__file__).resolve().parents[2] / "data" / "privacy
 
 #: 每个提供者对外连接的域名 —— 开启前要如实告诉用户"词会发到哪三个站点"。
 PROVIDER_HOSTS: Dict[str, str] = {
+    "ddgs": "html.duckduckgo.com、www.bing.com、search.brave.com",
     "hackernews": "hn.algolia.com",
     "github": "api.github.com",
     "arxiv": "export.arxiv.org",
 }
 
-DEFAULT_PROVIDERS = ("hackernews", "github", "arxiv")
+DEFAULT_PROVIDERS = ("ddgs", "hackernews", "github", "arxiv")
 DEFAULT_TIMEOUT_SECONDS = 8.0
 MAX_SOURCES = 12
 _USER_AGENT = "JarvisAIOS/1.0 (read-only research)"
@@ -541,7 +544,47 @@ def _arxiv(phrase: str, limit: int, timeout: float, since_days: Optional[int]) -
     return results
 
 
+def _ddgs(phrase: str, limit: int, timeout: float, since_days: Optional[int]) -> List[SourceItem]:
+    """General web search via ddgs (MIT metasearch library, no key/server).
+
+    SearXNG/Firecrawl were rejected for this seat: both AGPL-3.0
+    self-hosted servers, wrong licence and form for a single-machine
+    package. ddgs aggregates public engines in-process; engine-side
+    rate limits/challenges surface as provider errors and are isolated
+    by ``search`` like every other provider — never fabricated results.
+    """
+    if not phrase:
+        return []
+    from ddgs import DDGS
+
+    timelimit = None
+    if since_days:
+        timelimit = "w" if since_days <= 7 else "m"
+    # 引擎钉死三家并逐主机登记出站（egress_registry），不走 auto
+    # 全引擎池——披露与登记必须与实际出站一致。
+    rows = DDGS(timeout=max(2, int(timeout))).text(
+        phrase, max_results=limit, timelimit=timelimit,
+        backend="duckduckgo,bing,brave",
+    )
+    results: List[SourceItem] = []
+    for row in rows or []:
+        if not isinstance(row, dict):
+            continue
+        title = _clean(row.get("title"), 200)
+        link = str(row.get("href") or row.get("url") or "").strip()
+        if not title or not link.startswith(("http://", "https://")):
+            continue
+        results.append(SourceItem(
+            title=title,
+            url=link,
+            site=_site_of(link),
+            snippet=_clean(row.get("body") or row.get("snippet"), 240),
+        ))
+    return results
+
+
 PROVIDERS: Dict[str, Provider] = {
+    "ddgs": _ddgs,
     "hackernews": _hackernews,
     "github": _github,
     "arxiv": _arxiv,
