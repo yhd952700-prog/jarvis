@@ -7,10 +7,13 @@
 // island opens no SSE, WebSocket or poll loop of its own.
 // Backend contract (existing adapter channel): GET /v1/a2a/notifications,
 // POST .../{id}/ack, POST .../ack-all, DELETE .../{id}; push/voice/ocr
-// status foot via pushStatus/voiceStatus/ocrStatus (multimodal health
-// surface: host precomputes honest tier labels, island only renders).
+// status foot via pushStatus/voiceStatus/ocrStatus/voiceprintStatus
+// (multimodal health surface incl. wake word from the voiceStatus
+// payload and voiceprint enrollment: host precomputes honest tier
+// labels, island only renders).
 import React from "react";
 import { createRoot, type Root } from "react-dom/client";
+import { BellIcon } from "./icons";
 
 export interface NotifyItem {
   id: string; kindLabel: string; title: string; body: string;
@@ -20,6 +23,7 @@ export interface NotifyFoot {
   live: boolean;
   push: { err: boolean; enabled: boolean; subscriptionsHere: number } | null;
   voice: { err: boolean; sttLabel: string; ttsLabel: string;
+    wakeLabel: string; voiceprintLabel: string;
     duplexLabel?: string; interruptLabel?: string } | null;
   localModel?: { err: boolean; label: string } | null;
   ocr: { err: boolean; label: string; privacyLabel?: string } | null;
@@ -54,10 +58,7 @@ export function NotifyBellView({ unread, bridge }: { unread: number; bridge: Not
   return (
     <button className="jc-bell" type="button" aria-label="通知" title="通知"
       onClick={(e) => { e.stopPropagation(); bridge.onBell(); }}>
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round">
-        <path d="M18 8a6 6 0 1 0-12 0c0 7-3 8-3 8h18s-3-1-3-8" />
-        <path d="M13.7 20a2 2 0 0 1-3.4 0" />
-      </svg>
+      <BellIcon />
       <span className={"bdg" + (unread > 0 ? " on" : "")}>{unread > 99 ? "99+" : String(unread)}</span>
     </button>
   );
@@ -84,6 +85,10 @@ function Foot({ foot, bridge }: { foot: NotifyFoot; bridge: NotifyBridge }) {
             语音输入：{foot.voice.sttLabel}
             <br />
             语音朗读：{foot.voice.ttsLabel}
+            <br />
+            唤醒词：{foot.voice.wakeLabel}
+            <br />
+            声纹认人：{foot.voice.voiceprintLabel}
             {foot.voice.duplexLabel ? <><br />全双工打断：{foot.voice.duplexLabel}</> : null}
             {foot.voice.interruptLabel ? <><br />插话打断：{foot.voice.interruptLabel}</> : null}
           </div>

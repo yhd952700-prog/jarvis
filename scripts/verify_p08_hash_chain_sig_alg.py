@@ -6,7 +6,7 @@ Ground-truth proof (not prose) for the JARVIS hash-chain integrity containment:
   * The shared registry (src/common/hash_chain.py) dispatches on a *declared*
     algorithm name and is fail-closed: an unknown algorithm returns
     (False, "unknown") and is NEVER silently recomputed with a default.
-  * Every on-disk JSON hash chain (HC-02..HC-07; HC-08 marketplace store deleted 2026-12-19, skill share is the sole authority) now persists an explicit
+  * Every on-disk JSON hash chain (HC-02..HC-04/HC-06/HC-07; HC-05 plugin dependencies store and HC-08 marketplace store deleted 2026-12-19, skill share is the sole authority) now persists an explicit
     ``hash_alg`` envelope and verifies through that registry.
   * For EACH chain we perform a real round-trip against the filesystem with a
     freshly constructed store instance (independent disk read), then:
@@ -41,7 +41,6 @@ from src.common.hash_chain import (  # noqa: E402
 from src.audit.store import AuditStore  # noqa: E402
 from src.observability.store import ObservabilityStore  # noqa: E402
 from src.observability.alerts.store import AlertStore  # noqa: E402
-from src.plugins.dependencies.store import PluginDependenciesStore  # noqa: E402
 from src.plugins.sandbox.store import PluginSandboxStore  # noqa: E402
 from src.storage.backends import JSONFileBackend  # noqa: E402
 
@@ -52,7 +51,6 @@ from src.observability.alerts.models import (  # noqa: E402
     AlertType,
     AlertSeverity,
 )
-from src.plugins.dependencies.models import DependencySpec  # noqa: E402
 from src.plugins.sandbox.models import SandboxExecutionContext  # noqa: E402
 from src.storage.backends import StorageEntry  # noqa: E402
 
@@ -131,13 +129,6 @@ CHAIN_CONFIGS = [
                 source="verify_p08",
             )
         ),
-    },
-    {
-        "hc": "HC-05",
-        "cls": PluginDependenciesStore,
-        "records_key": "dependencies",
-        "tamper_field": "plugin_id",
-        "factory": lambda s: s.register("p1", DependencySpec(name="d1")),
     },
     {
         "hc": "HC-06",

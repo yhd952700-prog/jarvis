@@ -2702,3 +2702,155 @@ def test_monitor_thread_failure_clears_cold_start(monkeypatch):
         assert status["cold_start_ms"] is None, status
     finally:
         sup.stop()
+
+
+def _spawn_raw_sidecar():
+    """Real sidecar process with a known token (server-surface tests)."""
+    import json
+    import subprocess
+
+    token = "a" * 64
+    entry = (Path(__file__).resolve().parents[1]
+             / "sidecar" / "src" / "server.ts")
+    proc = subprocess.Popen(
+        [shutil.which("node"), str(entry)],
+        stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE, text=True)
+    proc.stdin.write(json.dumps(
+        {"token": token, "host": "127.0.0.1", "port": 0}) + "\n")
+    proc.stdin.flush()
+    ready = json.loads(proc.stdout.readline())
+    return proc, token, ready["port"]
+
+
+def _raw_rpc(port, body, headers):
+    import socket
+
+    with socket.create_connection(("127.0.0.1", port), timeout=5) as sock:
+        lines = [b"POST /rpc HTTP/1.1", b"Host: 127.0.0.1",
+                 b"Connection: close",
+                 b"Content-Length: " + str(len(body)).encode()]
+        lines += [f"{k}: {v}".encode() for k, v in headers.items()]
+        sock.sendall(b"\r\n".join(lines) + b"\r\n\r\n" + body)
+        chunks = []
+        while True:
+            chunk = sock.recv(65536)
+            if not chunk:
+                break
+            chunks.append(chunk)
+    return b"".join(chunks)
+
+
+def test_boot_null_config_fatal_json_not_stack_trace():
+    """Boot line `null` used to crash parseBootConfig with an
+    uncaught TypeError stack (exit 1) instead of the one fatal
+    JSON diagnostic (exit 2) every other malformed boot gets."""
+    import json
+    import subprocess
+
+    entry = (Path(__file__).resolve().parents[1]
+             / "sidecar" / "src" / "server.ts")
+    proc = subprocess.Popen(
+        [shutil.which("node"), str(entry)],
+        stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE, text=True)
+    out, err = proc.communicate("null\n", timeout=15)
+    assert proc.returncode == 2, (proc.returncode, out, err)
+    assert "TypeError" not in err and "at parseBootConfig" not in err
+    fatal = json.loads(err.strip().splitlines()[-1])
+    assert fatal["event"] == "fatal"
+    assert fatal["code"] == "CONTRACT_INVALID"
+
+
+def test_unauthenticated_error_surface_no_huge_id_echo_exact_ctype():
+    """Pre-auth error surface: an attacker-chosen 5000-char envelope
+    id was adopted before validation and echoed whole in the signed
+    error response; Content-Type `application/jsonx` passed the
+    prefix check. Ids outside the schema bound stay `unknown` and
+    the media type must be exactly application/json."""
+    import json
+
+    from src.dual_engine.protocol import PROTOCOL_VERSION
+
+    proc, _token, port = _spawn_raw_sidecar()
+    try:
+        body = json.dumps({
+            "protocol": PROTOCOL_VERSION, "id": "X" * 5000,
+            "method": "health", "params": {},
+            "timestamp_ms": int(time.time() * 1000),
+            "nonce": "n" * 32}).encode()
+        resp = _raw_rpc(port, body,
+                        {"Content-Type": "application/jsonx"})
+        assert resp.startswith(b"HTTP/1.1 415"), resp[:200]
+        assert b"X" * 100 not in resp
+        resp = _raw_rpc(port, body,
+                        {"Content-Type": "application/json"})
+        assert resp.startswith(b"HTTP/1.1 400"), resp[:200]
+        assert b"X" * 100 not in resp
+        assert len(resp) < 2000, len(resp)
+        payload = json.loads(resp.split(b"\r\n\r\n", 1)[1])
+        assert payload["id"] == "unknown"
+    finally:
+        proc.stdin.close()
+        proc.wait(timeout=10)
+
+
+def test_prototype_chain_method_is_unknown_not_internal():
+    """METHOD_SCHEMAS['constructor'] resolved through the prototype
+    chain to a truthy non-schema, so a signed unknown method
+    crashed the handler into 500 INTERNAL instead of the honest
+    404 METHOD_UNKNOWN (validate() had the same `in` twin for
+    unknown fields named constructor/__proto__)."""
+    import json
+
+    from src.dual_engine.protocol import (
+        PROTOCOL_VERSION,
+        SIGNATURE_HEADER,
+        sign_request,
+    )
+
+    proc, token, port = _spawn_raw_sidecar()
+    try:
+        for method in ("constructor", "__proto__", "toString"):
+            timestamp_ms = int(time.time() * 1000)
+            nonce = (method.replace("_", "x") + "p" * 32)[:32]
+            body = json.dumps({
+                "protocol": PROTOCOL_VERSION, "id": "proto-probe",
+                "method": method, "params": {},
+                "timestamp_ms": timestamp_ms, "nonce": nonce},
+                separators=(",", ":")).encode()
+            resp = _raw_rpc(port, body, {
+                "Content-Type": "application/json",
+                SIGNATURE_HEADER: sign_request(
+                    token, body, timestamp_ms, nonce)})
+            assert resp.startswith(b"HTTP/1.1 404"), (method, resp[:200])
+            payload = json.loads(resp.split(b"\r\n\r\n", 1)[1])
+            assert payload["error"]["code"] == "METHOD_UNKNOWN", payload
+    finally:
+        proc.stdin.close()
+        proc.wait(timeout=10)
+
+
+def test_startup_failure_diagnostics_only_current_child(tmp_path):
+    """_await_ready quoted diagnostics()[-5:] from the shared deque:
+    a respawn that died silently reported the previous child's
+    lines as its own startup cause. The error must quote only the
+    failing child's lines; history stays in diagnostics()."""
+    from src.dual_engine.supervisor import _Child
+
+    entry = tmp_path / "dies.ts"
+    entry.write_text(
+        "process.stdin.resume();\n"
+        "console.error('NEW-CHILD-LINE');\n"
+        "setTimeout(() => process.exit(3), 500);\n")
+    sup = SidecarSupervisor(SidecarConfig(
+        server_entry=entry, startup_timeout_s=5.0,
+        shutdown_grace_s=1.0))
+    sup._record_diagnostic(
+        _Child(proc=None, token="o" * 64), "OLD-CHILD-LINE")  # type: ignore[arg-type]
+    with pytest.raises(SidecarError) as exc:
+        sup.start()
+    assert "NEW-CHILD-LINE" in exc.value.message, exc.value.message
+    assert "OLD-CHILD-LINE" not in exc.value.message, exc.value.message
+    assert "OLD-CHILD-LINE" in sup.diagnostics()
+    sup.stop()

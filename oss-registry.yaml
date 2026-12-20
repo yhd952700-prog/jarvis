@@ -2601,6 +2601,13 @@ non_python_components:
     shipped: true
     source: https://github.com/nodejs/llhttp
     evidence: aiohttp 3.14.5 内置；vendor/llhttp/LICENSE 为 MIT 全文；版本未标注。
+  - name: uplot
+    version: 1.6.32
+    license: MIT
+    category: frontend
+    shipped: true
+    source: https://github.com/leeoniya/uPlot
+    evidence: 前端 bundle 依赖（设置用量图表，动态导入）；frontend/package.json 实测 1.6.32；全文 packaging/licenses/uPlot-MIT.txt。
   - name: react
     version: 19.2.8
     license: MIT
@@ -2622,6 +2629,83 @@ non_python_components:
     shipped: true
     source: https://github.com/facebook/react/tree/main/packages/scheduler
     evidence: 前端 bundle 依赖（React 传递依赖）；console/node_modules/scheduler/package.json 实测 0.27.0；全文 licenses/React-MIT.txt。
+  - name: pdfjs-dist
+    version: 6.5.438
+    license: Apache-2.0
+    category: frontend
+    shipped: true
+    source: https://github.com/mozilla/pdf.js
+    evidence: 前端文件预览懒加载 chunk 依赖（PDF 预览渲染（懒加载 chunk file-preview.js + worker 资产））；frontend/node_modules/pdfjs-dist/package.json 实测 6.5.438 / Apache-2.0；全文 licenses/Pdfjs-Apache-2.0.txt。
+  - name: read-excel-file
+    version: 9.3.30
+    license: MIT
+    category: frontend
+    shipped: true
+    source: https://gitlab.com/catamphetamine/read-excel-file
+    evidence: 前端文件预览懒加载 chunk 依赖（.xlsx 表格预览解析（懒加载 chunk））；frontend/node_modules/read-excel-file/package.json 实测 9.3.30 / MIT；全文 licenses/ReadExcelFile-MIT.txt。
+  - name: papaparse
+    version: 5.7.2
+    license: MIT
+    category: frontend
+    shipped: true
+    source: https://github.com/mholt/PapaParse
+    evidence: 前端文件预览懒加载 chunk 依赖（.csv 表格预览解析（懒加载 chunk））；frontend/node_modules/papaparse/package.json 实测 5.7.2 / MIT；全文 licenses/PapaParse-MIT.txt。
+  - name: fflate
+    version: 0.8.4
+    license: MIT
+    category: frontend
+    shipped: true
+    source: https://github.com/101arrowz/fflate
+    evidence: 前端文件预览懒加载 chunk 依赖（read-excel-file 传递依赖（解压））；frontend/node_modules/fflate/package.json 实测 0.8.4 / MIT；全文 licenses/Fflate-MIT.txt。
+  - name: saxen
+    version: 12.1.0
+    license: MIT
+    category: frontend
+    shipped: true
+    source: https://github.com/NiklasPor/saxen
+    evidence: 前端文件预览懒加载 chunk 依赖（read-excel-file 传递依赖（XML 解析））；frontend/node_modules/saxen/package.json 实测 12.1.0 / MIT；全文 licenses/Saxen-MIT.txt。
+  - name: unzipper-esm
+    version: 0.13.3
+    license: MIT
+    category: frontend
+    shipped: true
+    source: https://github.com/ZJONSSON/node-unzipper
+    evidence: 前端文件预览懒加载 chunk 依赖（read-excel-file 传递依赖（解压））；frontend/node_modules/unzipper-esm/package.json 实测 0.13.3 / MIT；全文 licenses/UnzipperEsm-MIT.txt。
+  - name: worker-f
+    version: 0.1.26
+    license: MIT
+    category: frontend
+    shipped: true
+    source: https://gitlab.com/catamphetamine/worker-f
+    evidence: 前端文件预览懒加载 chunk 依赖（read-excel-file 传递依赖）；frontend/node_modules/worker-f/package.json 实测 0.1.26 / MIT；全文 licenses/WorkerF-MIT.txt。
+  - name: "@dnd-kit/core"
+    version: 6.3.1
+    license: MIT
+    category: frontend
+    shipped: true
+    source: https://github.com/clauderic/dnd-kit
+    evidence: 前端 islands bundle 依赖（frontend/package.json 精确锁定）；node_modules/@dnd-kit/core/package.json 实测 6.3.1 / MIT；全文 licenses/dnd-kit-MIT.txt。工作台唯一拖拽权威（任务看板改派/改状态、员工拖到 Space）。
+  - name: "@dnd-kit/accessibility"
+    version: 3.1.1
+    license: MIT
+    category: frontend
+    shipped: true
+    source: https://github.com/clauderic/dnd-kit
+    evidence: "@dnd-kit/core 传递依赖；node_modules 实测 3.1.1 / MIT；全文 licenses/dnd-kit-MIT.txt。"
+  - name: "@dnd-kit/utilities"
+    version: 3.2.2
+    license: MIT
+    category: frontend
+    shipped: true
+    source: https://github.com/clauderic/dnd-kit
+    evidence: "@dnd-kit/core 传递依赖；node_modules 实测 3.2.2 / MIT；全文 licenses/dnd-kit-MIT.txt。"
+  - name: tslib
+    version: 2.9.1
+    license: 0BSD
+    category: frontend
+    shipped: true
+    source: https://github.com/microsoft/tslib
+    evidence: "@dnd-kit/core 传递依赖；node_modules/tslib/package.json 实测 2.9.1 / 0BSD。"
   - name: "@xyflow/react"
     version: 12.12.1
     license: MIT

@@ -315,7 +315,7 @@ NEW_EXPORTS_C = [
     "opsLock", "opsUnlock", "opsControl", "employeeBudget",
     "setEmployeeBudget",
     "hostAllowlist", "hostAllowlistVersions", "addHostAllowlist",
-    "replaceHostAllowlist", "deleteHostAllowlist", "rollbackHostAllowlist",
+    "deleteHostAllowlist", "rollbackHostAllowlist",
     "backupStatus", "backupRunNow", "backupRestoreLatest",
     "backupExportBundle",
     "listSharedThreads", "getSharedThread", "createSharedThread",
@@ -335,10 +335,12 @@ NEW_EXPORTS_C = [
 
 
 def test_adapter_exports_pages35c_wiring():
-    assert len(NEW_EXPORTS_C) == 66
+    assert len(NEW_EXPORTS_C) == 65
     for name in NEW_EXPORTS_C:
         assert f"function {name}(" in ADAPTER, name
         assert f"{name}: {name}" in ADAPTER, name
+    # fe25：整表替换白名单危险重复整删（add/delete/rollback 单通道）
+    assert "replaceHostAllowlist" not in ADAPTER
 
 
 def test_index_pages35c_card_uses_adapter_only_no_backend_paths():
@@ -387,7 +389,6 @@ await A.employeeBudget("Mia");
 await A.setEmployeeBudget("Mia", { monthly_cap: 10 });
 await A.hostAllowlist(); await A.hostAllowlistVersions();
 await A.addHostAllowlist({ capability_id: "git-status", program: "git", confirm: true });
-await A.replaceHostAllowlist({ entries: [], confirm: true });
 await A.deleteHostAllowlist("git-status", { confirm: true });
 await A.rollbackHostAllowlist("v1.json", true);
 await A.backupStatus(); await A.opsBackupList();
@@ -454,7 +455,6 @@ console.log(JSON.stringify({ calls, v1, v2, v3 }));
         ("GET", "/v1/owner/host-command/allowlist"),
         ("GET", "/v1/owner/host-command/allowlist/versions"),
         ("POST", "/v1/owner/host-command/allowlist"),
-        ("PUT", "/v1/owner/host-command/allowlist"),
         ("DELETE", "/v1/owner/host-command/allowlist/git-status?confirm=true"),
         ("POST", "/v1/owner/host-command/allowlist/rollback"),
         ("GET", "/v1/a2a/backup/status"), ("GET", "/v1/a2a/backup/list"),
@@ -503,16 +503,21 @@ NEW_EXPORTS_D = [
     "createVaultEntry", "getVaultEntry", "updateVaultEntry",
     "deleteVaultEntry",
     "accountSettings", "updateAccountSettings", "saveTimezone",
-    "searchBots", "searchSessions", "globalSearch", "healthBar",
+    "globalSearch", "healthBar",
     "desktopDownloadLink",
 ]
 
 
 def test_adapter_exports_pages35d_wiring():
-    assert len(NEW_EXPORTS_D) == 19
+    assert len(NEW_EXPORTS_D) == 17
     for name in NEW_EXPORTS_D:
         assert f"function {name}(" in ADAPTER, name
         assert f"{name}: {name}" in ADAPTER, name
+    # fe25：searchBots/searchSessions 只供 globalSearch 内部聚合，
+    # 函数保留、导出键删（宿主零直调）
+    for internal in ("searchBots", "searchSessions"):
+        assert f"function {internal}(" in ADAPTER, internal
+        assert f"{internal}: {internal}" not in ADAPTER, internal
 
 
 def test_index_pages35d_card_uses_adapter_only_no_backend_paths():
@@ -578,8 +583,6 @@ await A.deleteVaultEntry("e1");
 await A.accountSettings();
 await A.updateAccountSettings({ language: "zh" });
 await A.saveTimezone("America/Tijuana");
-await A.searchBots("Mia x");
-await A.searchSessions("你好 世界", 10);
 const gs = await A.globalSearch("Mia", 10);
 const hb = await A.healthBar();
 const dl = A.desktopDownloadLink();
@@ -611,8 +614,9 @@ console.log(JSON.stringify({ calls, gs, hb, dl, v1, v2, v3 }));
         ("DELETE", "/v1/vault/entries/e1"),
         ("GET", "/v1/a2a/settings"),
         ("PUT", "/v1/a2a/settings"),
-        ("GET", "/v1/workbench/bots?q=Mia%20x"),
-        ("GET", "/v1/sessions/search?q=%E4%BD%A0%E5%A5%BD%20%E4%B8%96%E7%95%8C&limit=10"),
+        # fe25: searchBots/searchSessions 内部化，经 globalSearch("Mia")
+        ("GET", "/v1/workbench/bots?q=Mia"),
+        ("GET", "/v1/sessions/search?q=Mia&limit=10"),
         ("GET", "/v1/system/health"),
     ]
     for item in expected:

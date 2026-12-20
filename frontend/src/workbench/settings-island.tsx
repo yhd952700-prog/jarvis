@@ -27,6 +27,7 @@ export interface SettingsSnapshot {
   foldOpen: Record<string, boolean>;
   prefs: {
     datefmt: string; tz: string; motion: boolean; enterSend: boolean;
+    perfFull: boolean; perfTier: string;
     pointChat: boolean; pointCombo: string; pointVoice: boolean;
     theme?: string; lang?: string;
   };
@@ -53,6 +54,7 @@ export interface SettingsSnapshot {
     ledger: string; ledgerState: string; ledgerTag: string;
     skillRun: string; skillRunState: string; skillRunTag: string;
     routineRun: string; routineRunState: string; routineRunTag: string;
+    proactive: string; proactiveState: string; proactiveTag: string;
     auditTrend: string; auditTrendState: string; auditTrendTag: string;
     backupSnap: string; backupSnapState: string; backupSnapTag: string;
     browserSync: string; browserSyncState: string; browserSyncTag: string;
@@ -260,6 +262,9 @@ function OpsRows({ snap, bridge }: { snap: SettingsSnapshot; bridge: SettingsBri
       <Line t="例行运行" d={o.routineRun} state={o.routineRunState}>
         <Tag t={o.routineRunTag} />
       </Line>
+      <Line t="主动盯守" d={o.proactive} state={o.proactiveState}>
+        <Tag t={o.proactiveTag} />
+      </Line>
       <Line t="审计趋势" d={o.auditTrend} state={o.auditTrendState}>
         <Tag t={o.auditTrendTag} />
       </Line>
@@ -376,7 +381,7 @@ function LegacyFold({ snap, bridge }: { snap: SettingsSnapshot; bridge: Settings
                         <b>{it.preview}</b><small>{it.meta}</small>
                         {it.body && <small>{it.body}</small>}
                       </div>
-                      <span style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+                      <span style={{ display: "flex", gap: "var(--sp-2)", flexWrap: "wrap", alignItems: "center" }}>
                         <label style={{ fontSize: "var(--fs-13)", color: "var(--ink2)" }}>认领到{" "}
                           <select className="set-sel" aria-label="认领到的空间"
                             disabled={!l.spaces.length || busy}
@@ -554,7 +559,7 @@ function P35OpsFold({ group, snap, bridge }: {
       onChange={(e) => setSecrets({ ...secrets, [k]: e.target.value })} />
   );
   const ctl = (children: React.ReactNode) => (
-    <span style={{ display: "flex", gap: 6, flexWrap: "wrap",
+    <span style={{ display: "flex", gap: "var(--spx-6)", flexWrap: "wrap",
       justifyContent: "flex-end" }}>{children}</span>
   );
   const head = (label: string, sub: string, loadKind: string, f = false) => (
@@ -887,7 +892,7 @@ function PairFold({ snap, bridge }: { snap: SettingsSnapshot; bridge: SettingsBr
             <p className="sub">原型模式未连接后端，连接后在这里生成配对码、输入配对码配对、
               管理已配对设备，不显示假数据。</p>
             <SetRow label="输入配对码" sub="原型模式未连接，输入与配对按钮已禁用；连接后端后在手机或桌面输入电脑上生成的配对码。">
-              <span style={{ display: "flex", gap: 8, alignItems: "center" }}>
+              <span style={{ display: "flex", gap: "var(--sp-2)", alignItems: "center" }}>
                 <input className="set-sel" style={{ maxWidth: 150 }}
                   aria-label="配对码（原型模式未连接）" placeholder="8 位配对码" disabled />
                 <button className="chip" disabled>配对</button></span>
@@ -895,7 +900,7 @@ function PairFold({ snap, bridge }: { snap: SettingsSnapshot; bridge: SettingsBr
             <div className="set-row" style={{ flexWrap: "wrap" }}>
               <div className="tx" style={{ minWidth: 150 }}><b>绑定员工到设备</b>
                 <small>原型模式未连接，绑定选择与按钮已禁用；连接后端后在这里把已配对设备绑定到员工，设备断连/恢复只通知绑定员工。</small></div>
-              <span style={{ display: "flex", gap: 8, alignItems: "center" }}>
+              <span style={{ display: "flex", gap: "var(--sp-2)", alignItems: "center" }}>
                 <select className="set-sel" style={{ maxWidth: 170 }}
                   aria-label="选择要绑定的员工（原型模式未连接）" disabled>
                   <option>选择员工</option></select>
@@ -906,7 +911,7 @@ function PairFold({ snap, bridge }: { snap: SettingsSnapshot; bridge: SettingsBr
           <>
             {p.code ? (
               <div className="set-row"><div className="tx">
-                <b style={{ fontSize: 26, letterSpacing: 6, fontVariantNumeric: "tabular-nums" }}>
+                <b style={{ fontSize: "var(--fs-26)", letterSpacing: "var(--spx-6)", fontVariantNumeric: "tabular-nums" }}>
                   {p.code}</b>
                 <small>一次性配对码，约 {p.codeMins} 分钟内有效；在手机设置「手机与设备配对」里输入。生成新码会作废旧码。</small>
               </div>
@@ -920,8 +925,8 @@ function PairFold({ snap, bridge }: { snap: SettingsSnapshot; bridge: SettingsBr
               </SetRow>
             )}
             <SetRow label="输入配对码" sub="输入另一台设备（电脑）上生成的 8 位一次性配对码完成配对；经手机中继到达时自动与中继设备绑定为同一台，绑定结果会明示。">
-              <span style={{ display: "flex", gap: 8, alignItems: "center" }}>
-                <input className="set-sel" style={{ maxWidth: 150, letterSpacing: 3 }}
+              <span style={{ display: "flex", gap: "var(--sp-2)", alignItems: "center" }}>
+                <input className="set-sel" style={{ maxWidth: 150, letterSpacing: "var(--spx-3)" }}
                   aria-label="配对码" placeholder="8 位配对码" maxLength={32}
                   inputMode="numeric" autoComplete="one-time-code" value={p.claimCode}
                   onChange={(e) => bridge.onPair("claim-input", e.target.value, "")}
@@ -945,7 +950,7 @@ function PairFold({ snap, bridge }: { snap: SettingsSnapshot; bridge: SettingsBr
                   <small>{d.meta}</small></div>
                   {d.revoked ? null : d.canRevoke ? (
                     <button className="chip" disabled={busy}
-                      style={{ background: "#d33", color: "#fff", borderColor: "#d33" }}
+                      style={{ background: "var(--danger-bright)", color: "var(--on-accent)", borderColor: "var(--danger-bright)" }}
                       onClick={() => bridge.onPair("revoke", d.id, "")}>
                       {p.busy === "revoke:" + d.id ? "撤销中…" : "撤销"}</button>
                   ) : <span className="sub">仅 Hughes 可撤销</span>}
@@ -962,7 +967,7 @@ function PairFold({ snap, bridge }: { snap: SettingsSnapshot; bridge: SettingsBr
                   <div className="set-row" style={{ flexWrap: "wrap" }}>
                     <div className="tx" style={{ minWidth: 150 }}>
                       <b>绑定员工到这台设备</b><small>{d.candNote}</small></div>
-                    <span style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+                    <span style={{ display: "flex", gap: "var(--sp-2)", alignItems: "center", flexWrap: "wrap" }}>
                       <select className="set-sel" style={{ maxWidth: 210 }}
                         aria-label="选择要绑定的员工" disabled={busy || !d.candidates.length}
                         value={d.bindSel}
@@ -1071,6 +1076,12 @@ function General({ snap, bridge }: { snap: SettingsSnapshot; bridge: SettingsBri
           </select>
         </Line>
         <Line t="界面动画" d="减少界面动画">{toggle("jarvis-reduce-motion", p.motion)}</Line>
+        <Line t="吉祥物全动态" d={p.perfTier === "static"
+          ? "减少动画已生效（系统或手动），全动态不覆盖"
+          : p.perfFull ? "已强制全动态，低配也不降帧率/阴影"
+          : p.perfTier === "low" ? "自动分级：当前低配，只降帧率/阴影，不改形象与状态"
+          : "自动分级：当前全动态；开启可强制全动态"}>
+          {toggle("jarvis-perf-full", p.perfFull)}</Line>
       </div>
       <div className="card"><div className="k">通知与输入</div>
         <Line t="通知提醒" d="做完了 / 卡住了 / 要你拍板 / 预算提醒">

@@ -50,10 +50,10 @@ EXPECTED = {
     "HC-02": "COMPLIANT",
     "HC-03": "COMPLIANT",
     "HC-04": "COMPLIANT",
-    "HC-05": "COMPLIANT",
+    # HC-05 plugin dependencies store deleted 2026-12-19 (dead surface).
     "HC-06": "COMPLIANT",
     "HC-07": "COMPLIANT",
-    "HC-08": "COMPLIANT",
+    # HC-08 marketplace store deleted 2026-12-19 (skill share sole authority).
     "HC-09": "UNVERIFIED",   # durability: memory-only, pending decision D19
     "HC-10": "UNVERIFIED",   # durability: memory-only (D19=A+); NON-AUTHORITATIVE
     # HC-11 is the MECHANISM status and answers only "does the row
@@ -270,7 +270,7 @@ def probe_hc01() -> None:
 
 
 # ===========================================================================
-# HC-02..HC-08 -- JSON-file chains (reuse the P0-8c gate's chain table)
+# HC-02..HC-04/HC-06/HC-07 -- JSON-file chains (reuse the P0-8c gate's chain table)
 # ===========================================================================
 def probe_json_chains() -> None:
     spec = importlib.util.spec_from_file_location(
@@ -501,7 +501,8 @@ def main() -> int:
     probe_hc10()
     probe_hc11()
 
-    order = ["HC-%02d" % i for i in range(1, 12)]
+    order = ["HC-01", "HC-02", "HC-03", "HC-04", "HC-06", "HC-07",
+             "HC-09", "HC-10", "HC-11"]  # HC-05/HC-08 stores deleted
     derived = {}
     print("")
     print("=" * 78)

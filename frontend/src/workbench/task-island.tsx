@@ -14,6 +14,9 @@
 // Demo mode is labelled local data and offers only the local
 // mark-done intent. No HTML-string channel, no component-local style.
 //
+// Drag board (fe-preview B): @dnd-kit/core single drag authority;
+// manual transitions only, system states reject drops honestly.
+//
 // Task market (taskmarket shard C): the same work-page task surface
 // also consumes GET /v1/team/market (candidate reputation/load +
 // open tasks + review-independence state) with claim / auto-assign
@@ -33,12 +36,28 @@
 import React, { useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 
+import {
+  DndContext,
+  DragOverlay,
+  useDraggable,
+  useDroppable,
+  type DragEndEvent,
+  type DragStartEvent,
+} from "@dnd-kit/core";
+import {
+  JARVIS_DND_INSTRUCTIONS,
+  jarvisCollisionDetection,
+  jarvisDndAnnouncements,
+  useJarvisDndSensors,
+} from "./dnd-shared";
+
 export interface IslandTask {
   id: string;
   title: string;
   status: string;
   statusLabel: string;
   assigneeName: string;
+  assigneeId: string;
   createdAt: string;
 }
 export interface IslandTaskDetail {
@@ -95,6 +114,8 @@ export interface TaskBridge {
   onRetry(id: string): void;
   onCancel(id: string): void;
   onDemoDone(id: string): void;
+  onReassign(id: string, employeeId: string): Promise<boolean>;
+  onSetStatus(id: string, status: string): Promise<boolean>;
   onMarketClaim(taskId: string, employeeId: string): void;
   onMarketAutoAssign(taskId: string): void;
 }
@@ -281,11 +302,370 @@ function MarketSection({ snap, bridge }: { snap: TaskSnapshot; bridge: TaskBridg
   );
 }
 
+/* ---------- drag board ---------- */
+
+// Manual status transitions a person may set by dragging. Running /
+// reviewing / completed / failed belong to execution and
+// verification; they are never drop targets.
+const MANUAL_TARGETS: Record<string, string[]> = {
+  pending_assignment: ["pending", "cancelled"],
+  pending: ["pending_assignment", "cancelled"],
+  running: ["cancelled"],
+  reviewing: ["cancelled"],
+  failed: [],
+  completed: [],
+  cancelled: [],
+};
+const REASSIGNABLE = ["pending_assignment", "pending", "failed"];
+const STATUS_LABEL: Record<string, string> = Object.fromEntries(
+  STATUS_FILTERS.filter(([v]) => v),
+);
+
+interface TaskOverride {
+  status?: string;
+  assigneeId?: string;
+  assigneeName?: string;
+}
+
+function EmployeeDrop({
+  employee,
+}: {
+  employee: { id: string; name: string };
+}) {
+  const { isOver, setNodeRef } = useDroppable({
+    id: "emp:" + employee.id,
+    data: { kind: "employee", employeeId: employee.id },
+  });
+  return (
+    <span
+      ref={setNodeRef}
+      className={"dnd-drop dnd-emp" + (isOver ? " is-over" : "")}
+      data-dnd-employee={employee.id}
+    >
+      {employee.name}
+    </span>
+  );
+}
+
+function TaskCard({
+  task,
+  snap,
+  pending,
+  onReassign,
+  onSetStatus,
+}: {
+  task: IslandTask;
+  snap: TaskSnapshot;
+  pending: boolean;
+  onReassign: (task: IslandTask, employeeId: string) => void;
+  onSetStatus: (task: IslandTask, status: string) => void;
+}) {
+  const draggable = (MANUAL_TARGETS[task.status] || []).length > 0
+    || REASSIGNABLE.includes(task.status);
+  const { attributes, listeners, setNodeRef, isDragging } = useDraggable({
+    id: "task:" + task.id,
+    data: { kind: "task", taskId: task.id },
+    disabled: !draggable || pending,
+  });
+  const targets = MANUAL_TARGETS[task.status] || [];
+  return (
+    <div
+      ref={setNodeRef}
+      className={"dnd-card" + (isDragging ? " is-dragging" : "")}
+      data-dnd-task={task.id}
+    >
+      <div className="dnd-card-head">
+        <b>{task.title}</b>
+        <button
+          type="button"
+          className="dnd-handle"
+          disabled={!draggable || pending}
+          aria-label={"拖动任务「" + task.title + "」改派或改状态"}
+          title={draggable
+            ? "拖到员工改派，拖到状态列改状态"
+            : "这个状态不能拖动改动"}
+          {...attributes}
+          {...listeners}
+        >
+          ⠿
+        </button>
+      </div>
+      <small>
+        {task.assigneeName || "未指派"}
+        {task.createdAt ? " · " + task.createdAt : ""}
+        {pending ? " · 保存中…" : ""}
+      </small>
+      {(REASSIGNABLE.includes(task.status) || targets.length > 0) && (
+        <div className="dnd-card-acts">
+          {REASSIGNABLE.includes(task.status) && snap.employees.length > 0 && (
+            <select
+              aria-label={"改派任务「" + task.title + "」"}
+              value=""
+              disabled={pending}
+              onChange={(e) => {
+                if (e.target.value) onReassign(task, e.target.value);
+              }}
+            >
+              <option value="">改派给…</option>
+              {snap.employees
+                .filter((e) => e.id !== task.assigneeId)
+                .map((e) => (
+                  <option key={e.id} value={e.id}>{e.name}</option>
+                ))}
+            </select>
+          )}
+          {targets.length > 0 && (
+            <select
+              aria-label={"改任务「" + task.title + "」状态"}
+              value=""
+              disabled={pending}
+              onChange={(e) => {
+                if (e.target.value) onSetStatus(task, e.target.value);
+              }}
+            >
+              <option value="">改状态…</option>
+              {targets.map((st) => (
+                <option key={st} value={st}>{STATUS_LABEL[st]}</option>
+              ))}
+            </select>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function StatusColumn({
+  status,
+  tasks,
+  snap,
+  pendingIds,
+  onReassign,
+  onSetStatus,
+}: {
+  status: string;
+  tasks: IslandTask[];
+  snap: TaskSnapshot;
+  pendingIds: Set<string>;
+  onReassign: (task: IslandTask, employeeId: string) => void;
+  onSetStatus: (task: IslandTask, status: string) => void;
+}) {
+  const manual = ["pending_assignment", "pending", "cancelled"]
+    .includes(status);
+  const { isOver, setNodeRef } = useDroppable({
+    id: "col:" + status,
+    data: { kind: "column", status },
+  });
+  return (
+    <section
+      ref={setNodeRef}
+      className={"dnd-col" + (isOver ? " is-over" : "")
+        + (manual ? "" : " is-system")}
+      data-dnd-column={status}
+      aria-label={STATUS_LABEL[status] + "列"}
+    >
+      <div className="dnd-col-head">
+        <b>{STATUS_LABEL[status]}</b>
+        <span>{tasks.length}</span>
+      </div>
+      {!manual && <p className="dnd-col-note">系统状态，不能拖入</p>}
+      {tasks.map((t) => (
+        <TaskCard
+          key={t.id}
+          task={t}
+          snap={snap}
+          pending={pendingIds.has(t.id)}
+          onReassign={onReassign}
+          onSetStatus={onSetStatus}
+        />
+      ))}
+      {!tasks.length && <p className="dnd-col-note">暂无</p>}
+    </section>
+  );
+}
+
+function TaskBoard({ snap, bridge }: { snap: TaskSnapshot; bridge: TaskBridge }) {
+  const sensors = useJarvisDndSensors();
+  const [overrides, setOverrides] = useState<Record<string, TaskOverride>>({});
+  const [pendingIds, setPendingIds] = useState<Set<string>>(new Set());
+  const [error, setError] = useState("");
+  const [activeId, setActiveId] = useState("");
+  const tasks = snap.tasks.map((t) => {
+    const o = overrides[t.id];
+    if (!o) return t;
+    return {
+      ...t,
+      status: o.status ?? t.status,
+      statusLabel: STATUS_LABEL[o.status ?? t.status] ?? t.statusLabel,
+      assigneeId: o.assigneeId ?? t.assigneeId,
+      assigneeName: o.assigneeName ?? t.assigneeName,
+    };
+  });
+  const labelOf = (id: string) => {
+    if (id.startsWith("task:"))
+      return "任务「" + (tasks.find((t) => t.id === id.slice(5))?.title ?? "") + "」";
+    if (id.startsWith("emp:"))
+      return "员工" + (snap.employees.find((e) => e.id === id.slice(4))?.name ?? "");
+    if (id.startsWith("col:"))
+      return (STATUS_LABEL[id.slice(4)] ?? "") + "列";
+    return id;
+  };
+
+  async function save(
+    task: IslandTask,
+    override: TaskOverride,
+    call: () => Promise<boolean>,
+  ) {
+    setError("");
+    setOverrides((prev) => ({ ...prev, [task.id]: override }));
+    setPendingIds((prev) => new Set(prev).add(task.id));
+    let ok = false;
+    try {
+      ok = await call();
+    } catch {
+      ok = false;
+    }
+    setPendingIds((prev) => {
+      const next = new Set(prev);
+      next.delete(task.id);
+      return next;
+    });
+    if (!ok) {
+      // Roll the optimistic card back; the host error banner carries
+      // the server's reason.
+      setOverrides((prev) => {
+        const next = { ...prev };
+        delete next[task.id];
+        return next;
+      });
+      setError("保存失败，任务「" + task.title + "」已回到原处。");
+    }
+  }
+
+  function reassign(task: IslandTask, employeeId: string) {
+    const employee = snap.employees.find((e) => e.id === employeeId);
+    if (!employee) return;
+    if (!REASSIGNABLE.includes(task.status)) {
+      setError("任务「" + task.title + "」正在执行或已结束，不能改派。");
+      return;
+    }
+    if (employeeId === task.assigneeId) return;
+    void save(
+      task,
+      { assigneeId: employee.id, assigneeName: employee.name },
+      () => bridge.onReassign(task.id, employee.id),
+    );
+  }
+
+  function setStatus(task: IslandTask, status: string) {
+    if (status === task.status) return;
+    if (!(MANUAL_TARGETS[task.status] || []).includes(status)) {
+      setError(
+        "「" + (STATUS_LABEL[status] ?? status)
+        + "」由执行和验证决定，不能拖动改成这个状态。",
+      );
+      return;
+    }
+    if (status === "pending" && !task.assigneeId && !task.assigneeName) {
+      setError("任务「" + task.title + "」还没有负责人，先拖到员工改派。");
+      return;
+    }
+    void save(task, { status }, () => bridge.onSetStatus(task.id, status));
+  }
+
+  function onDragStart(event: DragStartEvent) {
+    setActiveId(String(event.active.id));
+    setError("");
+  }
+  function onDragEnd(event: DragEndEvent) {
+    setActiveId("");
+    const taskId = String(event.active.data.current?.taskId ?? "");
+    const task = tasks.find((t) => t.id === taskId);
+    const over = event.over;
+    if (!task || !over) return;
+    const data = over.data.current || {};
+    if (data.kind === "employee") reassign(task, String(data.employeeId));
+    else if (data.kind === "column") setStatus(task, String(data.status));
+  }
+
+  const activeTask = tasks.find((t) => "task:" + t.id === activeId);
+  return (
+    <DndContext
+      sensors={sensors}
+      collisionDetection={jarvisCollisionDetection}
+      onDragStart={onDragStart}
+      onDragEnd={onDragEnd}
+      onDragCancel={() => setActiveId("")}
+      accessibility={{
+        announcements: jarvisDndAnnouncements(labelOf),
+        screenReaderInstructions: { draggable: JARVIS_DND_INSTRUCTIONS },
+      }}
+    >
+      <p className="sub dnd-hint">
+        把任务卡拖到员工身上改派，拖到状态列改状态；
+        执行中、复核中、已完成、失败由系统和验证决定，不能拖入。
+        {!snap.live && "演示模式：拖动只改本机演示数据。"}
+      </p>
+      {snap.employees.length > 0 && (
+        <div className="dnd-emp-strip" aria-label="拖到员工改派">
+          <span className="sub">改派给：</span>
+          {snap.employees.map((e) => (
+            <EmployeeDrop key={e.id} employee={e} />
+          ))}
+        </div>
+      )}
+      {error && <p className="dnd-error" role="alert">{error}</p>}
+      <div className="dnd-cols">
+        {STATUS_FILTERS.filter(([v]) => v).map(([status]) => (
+          <StatusColumn
+            key={status}
+            status={status}
+            tasks={tasks.filter((t) => t.status === status)}
+            snap={snap}
+            pendingIds={pendingIds}
+            onReassign={reassign}
+            onSetStatus={setStatus}
+          />
+        ))}
+      </div>
+      <DragOverlay>
+        {activeTask ? (
+          <div className="dnd-card dnd-overlay"><b>{activeTask.title}</b></div>
+        ) : null}
+      </DragOverlay>
+    </DndContext>
+  );
+}
+
+// Board/list choice survives host re-renders (the host replaces the
+// island mount node on every reload, which remounts this island).
+let boardView = false;
+
 function TaskList({ snap, bridge }: { snap: TaskSnapshot; bridge: TaskBridge }) {
+  const [board, setBoard] = useState(boardView);
+  function pickBoard(next: boolean) {
+    boardView = next;
+    setBoard(next);
+    if (next && snap.statusFilter) bridge.onFilter("", snap.sort);
+  }
   return (
     <>
       <TaskForm snap={snap} bridge={bridge} />
       <MarketSection snap={snap} bridge={bridge} />
+      <div className="work-form" role="group" aria-label="任务视图">
+        <button className="chip" type="button" aria-pressed={!board}
+          onClick={() => pickBoard(false)}>
+          列表
+        </button>
+        <button className="chip" type="button" aria-pressed={board}
+          onClick={() => pickBoard(true)}>
+          看板（拖拽排任务）
+        </button>
+      </div>
+      {board ? (
+        <TaskBoard snap={snap} bridge={bridge} />
+      ) : (
+      <>
       <TaskFilterBar snap={snap} bridge={bridge} />
       {!snap.tasks.length ? (
         <div className="empty-state">
@@ -331,8 +711,10 @@ function TaskList({ snap, bridge }: { snap: TaskSnapshot; bridge: TaskBridge }) 
           ))}
         </div>
       )}
+      </>
+      )}
       {snap.detail && (
-        <div className="card" style={{ marginTop: 12 }}>
+        <div className="card" style={{ marginTop: "var(--sp-3)" }}>
           <div className="k">任务详情</div>
           <div className="work-row">
             <div>
@@ -373,7 +755,7 @@ function TaskList({ snap, bridge }: { snap: TaskSnapshot; bridge: TaskBridge }) 
         </div>
       )}
       {snap.live && (snap.recoveryRuns.length || snap.recoveryErr) ? (
-        <div className="card" style={{ marginTop: 12 }}>
+        <div className="card" style={{ marginTop: "var(--sp-3)" }}>
           <div className="k">流程运行恢复</div>
           {snap.recoveryErr ? (
             <div className="work-row">

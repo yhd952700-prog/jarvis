@@ -26,7 +26,7 @@
 import React, { useState } from "react";
 import { createRoot } from "react-dom/client";
 import { renderInto } from "./islands";
-import { IconSvg, type IconNode } from "./skills-island";
+import { IconSvg, type IconNode } from "./icons";
 
 export interface AppRow {
   id: string; serviceId: string; name: string; description: string;

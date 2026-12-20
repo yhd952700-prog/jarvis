@@ -39,6 +39,19 @@ CONFIGS，依据剪影内色相直方图实测）。
 WebGL 不可用、`prefers-reduced-motion`、自定义头像、无 avatar_id、
 rig 加载失败：该员工（或全舞台）降级为整图 + CSS 动画，不空白。
 
+## 性能分级（fe-suggest-d 分片C）
+
+唯一判定在宿主 `window.JarvisPerf`（ui2-clean/index.html）：减少动画
+（系统 `prefers-reduced-motion` 或设置手动开关）> 设置手动强制全动态
+（`jarvis-perf-mode=full` 持久化，不覆盖减少动画）> 自动分级
+（`hardwareConcurrency`/`deviceMemory`/移动端/省流量/帧率实测打分，
+score>=2 低配）。高配全动态；低配只降帧率（CSS 主循环放慢约 1.8 倍、
+次级动画关、rig 限 30fps）/粒子（产品无粒子层，config 关）/阴影与
+backdrop（CSS 去 backdrop-filter 与气泡阴影、rig 跳地面阴影）；
+14 款形象、13 状态与真实事件不变。页面隐藏暂停（CSS
+`animation-play-state:paused` + rig 循环查 `document.hidden`）。
+rig 独立使用无宿主模块时回落媒体查询判定。
+
 ## 单实例舞台（realfix2-C）
 
 桌面/手机双 wrap 共用单个 RigStage + 单 canvas 跨 wrap 迁移，同一 rig

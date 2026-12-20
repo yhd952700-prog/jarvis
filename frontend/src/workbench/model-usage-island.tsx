@@ -10,6 +10,17 @@
 // sensitive/reserved actions always-ask (server decides; this only renders
 // and emits intents). Money/token formatting comes from the bridge
 // (JarvisFormat, the single formatting authority).
+//
+// Charts (2026-12-19): the chart core is uPlot 1.6.32 (MIT, Copyright
+// (c) 2022 Leon Sorokin; npm dependency, full text in
+// packaging/licenses/uPlot-MIT.txt), picked over Recharts 3.11.3 (MIT,
+// umd 688,111B) and ECharts 6.1.0 (Apache-2.0, min 1,121,883B) on
+// measured size (uPlot iife.min 51,081B). It is loaded with a dynamic
+// import only when a usage chart actually mounts in settings, so no
+// chart is created on the first screen; the single-file IIFE bundle
+// still inlines its bytes (registered in the fe-suggest-c journal).
+// Unpriced rows keep a gap in the chart, never a zero bar; when no row
+// has a known cost the chart honestly falls back to tokens and says so.
 import React from "react";
 import { renderInto } from "./islands";
 
@@ -67,8 +78,8 @@ export function formatMoney(
 }
 
 const lineStyle: React.CSSProperties = {
-  display: "flex", justifyContent: "space-between", gap: 12, padding: "6px 0",
-  borderBottom: "1px solid var(--line)", fontSize: 13,
+  display: "flex", justifyContent: "space-between", gap: "var(--sp-3)", padding: "var(--spx-6) 0",
+  borderBottom: "1px solid var(--line)", fontSize: "var(--fs-13)",
 };
 function Line({ a, b }: { a: React.ReactNode; b: React.ReactNode }) {
   return <div style={lineStyle}><span>{a}</span><b>{b}</b></div>;
@@ -76,11 +87,145 @@ function Line({ a, b }: { a: React.ReactNode; b: React.ReactNode }) {
 function Rows({ title, rows, bridge }: { title: string; rows: UsageRow[]; bridge: UsageBridge }) {
   if (!rows.length) return null;
   return (
-    <div className="card" style={{ marginTop: 12 }}>
+    <div className="card" style={{ marginTop: "var(--sp-3)" }}>
       <div className="k">{title}</div>
       {rows.map((r, i) => (
         <Line key={i} a={r.label} b={formatMoney(bridge, r.cost, r.costComplete, r.costKnown)} />
       ))}
+    </div>
+  );
+}
+
+// Known cost of a row, or null when unpriced (unknown, never zero).
+const knownCost = (r: UsageRow) => (r.cost != null ? r.cost : r.costKnown ?? null);
+const shortLabel = (label: string) => label.split(" · ")[0];
+const srOnly: React.CSSProperties = {
+  position: "absolute", width: 1, height: 1, overflow: "hidden",
+  clip: "rect(0 0 0 0)", whiteSpace: "nowrap",
+};
+
+// Bar chart card replacing the old row lists for daily / by-model /
+// by-bot. The full data stays available as a screen-reader text summary
+// (and as the visible fallback if the chart core fails to load).
+function ChartCard({ title, rows, bridge, daily }: {
+  title: string; rows: UsageRow[]; bridge: UsageBridge; daily?: boolean;
+}) {
+  const hostRef = React.useRef<HTMLDivElement>(null);
+  const [readout, setReadout] = React.useState("");
+  const [failed, setFailed] = React.useState(false);
+  const byCost = rows.some((r) => knownCost(r) != null);
+  const ordered = daily ? rows : [...rows].sort(
+    (a, b) => (byCost ? (knownCost(b) ?? -1) - (knownCost(a) ?? -1) : b.tokens - a.tokens));
+  const shown = daily ? ordered : ordered.slice(0, 10);
+  const unknown = rows.filter((r) => knownCost(r) == null).length;
+  const partial = rows.some((r) => r.cost == null && r.costKnown != null);
+  const fmtValue = (r: UsageRow) => byCost
+    ? formatMoney(bridge, r.cost, r.costComplete, r.costKnown)
+    : bridge.formatTokens(r.tokens) + " Token";
+  const note = byCost
+    ? "柱为已知费用" + (unknown ? "；" + unknown + " 项未定价，图中留空不按 0" : "")
+      + (partial ? "；含未定价的只画已知部分" : "")
+    : "费用未定价（未知，不按 0），改按 Token 显示";
+  const key = shown.map((r) => r.label + "|" + (byCost ? knownCost(r) : r.tokens)).join(";");
+
+  React.useEffect(() => {
+    const host = hostRef.current;
+    if (!host || !shown.length) return;
+    let dead = false;
+    let chart: { destroy(): void; setSize(s: { width: number; height: number }): void } | null = null;
+    let ro: ResizeObserver | null = null;
+    // Deferred load: the chart core is only requested when this card
+    // mounts with real data inside settings.
+    import("uplot").then((mod) => {
+      if (dead || !hostRef.current) return;
+      const uPlot = mod.default;
+      const css = getComputedStyle(document.documentElement);
+      const tok = (name: string, fallback: string) =>
+        css.getPropertyValue(name).trim() || fallback;
+      const xs = shown.map((r, i) => {
+        if (!daily) return i;
+        const t = Date.parse(shortLabel(r.label));
+        return Number.isNaN(t) ? i : t / 1000;
+      });
+      const ys = shown.map((r) => (byCost ? knownCost(r) : r.tokens));
+      const height = 180;
+      chart = new uPlot({
+        width: Math.max(240, host.clientWidth), height,
+        legend: { show: false },
+        cursor: { points: { show: false } },
+        scales: { x: daily ? { time: true } : { time: false, range: [-0.6, Math.max(0.4, shown.length - 0.4)] }, y: { range: (_u, _min, max) => [0, max > 0 ? max * 1.15 : 1] } },
+        axes: [
+          {
+            stroke: tok("--ink2", "#5c5648"), grid: { show: false }, space: daily ? 64 : 48,
+            font: "11px system-ui, sans-serif",
+            values: (_u, ticks) => {
+              const seen = new Set<string>();
+              return ticks.map((t) => {
+              if (daily) {
+                const d = new Date(t * 1000);
+                const label = (d.getMonth() + 1) + "-" + d.getDate();
+                if (seen.has(label)) return "";
+                seen.add(label);
+                return label;
+              }
+              const r = shown[Math.round(t)];
+              if (!r || Math.abs(t - Math.round(t)) > 0.01) return "";
+              const s = shortLabel(r.label);
+              return s.length > 10 ? s.slice(0, 10) + "…" : s;
+              });
+            },
+          },
+          {
+            stroke: tok("--ink2", "#5c5648"),
+            grid: { stroke: tok("--line", "#e6ddc9"), width: 1 },
+            font: "11px system-ui, sans-serif", size: 56,
+            values: (_u, ticks) => ticks.map((t) => byCost
+              ? (t !== 0 && Math.abs(t) < 0.01 ? "$" + t.toFixed(3)
+                : bridge.formatCents(Math.round(t * 100)))
+              : bridge.formatTokens(t)),
+          },
+        ],
+        series: [{}, {
+          label: title,
+          stroke: tok("--amber", "#9d5a17"), fill: tok("--amber2", "#e8a04c"),
+          width: 1, points: { show: false },
+          paths: uPlot.paths.bars!({ size: [0.62, 48] }),
+        }],
+        hooks: {
+          setCursor: [(u) => {
+            const idx = u.cursor.idx;
+            const r = idx == null ? null : shown[idx];
+            setReadout(r ? r.label + "：" + fmtValue(r) : "");
+          }],
+        },
+      }, [xs, ys], host);
+      ro = new ResizeObserver(() => {
+        if (chart && host.clientWidth > 0) {
+          chart.setSize({ width: host.clientWidth, height });
+        }
+      });
+      ro.observe(host);
+    }).catch(() => { if (!dead) setFailed(true); });
+    return () => { dead = true; ro?.disconnect(); chart?.destroy(); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key]);
+
+  if (!rows.length) return null;
+  return (
+    <div className="card" style={{ marginTop: 12 }}>
+      <div className="k">{title}{byCost ? "（费用）" : "（Token）"}</div>
+      {failed
+        ? shown.map((r, i) => <Line key={i} a={r.label} b={fmtValue(r)} />)
+        : <div ref={hostRef} className="usage-chart" role="img"
+            aria-label={title + "柱状图，" + note} style={{ marginTop: 8 }} />}
+      <p style={{ fontSize: 12, color: "var(--ink2)", marginTop: 6 }}>
+        {readout || note}
+        {!daily && ordered.length > shown.length
+          ? "；只画前 " + shown.length + " 项，共 " + ordered.length + " 项" : ""}
+      </p>
+      <ul style={srOnly}>
+        {ordered.map((r, i) => <li key={i}>{r.label}：{fmtValue(r)}</li>)}
+      </ul>
     </div>
   );
 }
@@ -91,10 +236,10 @@ function SoftCard({ snap, bridge }: { snap: UsageSnapshot; bridge: UsageBridge }
       <div className="k">预算软提醒</div>
       <div className="big">{g > 0 ? bridge.formatCents(Math.round(g * 100)).replace(/\.00$/, "") : "不提醒"}</div>
       <p>超了只提醒，继续干活不中断</p>
-      <label style={{ display: "block", marginTop: 10, fontSize: 13 }}>
+      <label style={{ display: "block", marginTop: "var(--spx-10)", fontSize: "var(--fs-13)" }}>
         提醒阈值（每月）
         <select value={String(g)} onChange={(e) => bridge.onSoftThreshold(Number(e.target.value))}
-          style={{ display: "block", width: "100%", marginTop: 6, minHeight: 44 }}>
+          style={{ display: "block", width: "100%", marginTop: "var(--spx-6)", minHeight: 44 }}>
           {[0, 5, 10, 20, 50, 100].map((v) => (
             <option key={v} value={v}>{v === 0 ? "不提醒" : "$" + v}</option>
           ))}
@@ -133,7 +278,7 @@ function UsagePanel({ snap, bridge }: { snap: UsageSnapshot; bridge: UsageBridge
   const d = snap.sum;
   return (
     <>
-      <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center", marginBottom: 12 }}>
+      <div style={{ display: "flex", gap: "var(--sp-2)", flexWrap: "wrap", alignItems: "center", marginBottom: "var(--sp-3)" }}>
         {days.map(([v, label]) => (
           <button key={v} className="chip" aria-pressed={snap.days === v}
             onClick={() => bridge.onDays(v)}>{label}</button>
@@ -150,7 +295,7 @@ function UsagePanel({ snap, bridge }: { snap: UsageSnapshot; bridge: UsageBridge
         <button className="chip" onClick={() => bridge.onRefresh()}>刷新</button>
         {snap.live && d && <button className="chip" onClick={() => bridge.onExport()}>导出 CSV</button>}
       </div>
-      {snap.err && <p role="alert" style={{ color: "var(--red)", marginBottom: 12 }}>{snap.err}</p>}
+      {snap.err && <p role="alert" style={{ color: "var(--red)", marginBottom: "var(--sp-3)" }}>{snap.err}</p>}
       {!snap.live
         ? <EmptyUsage snap={snap} bridge={bridge} withSoft />
         : snap.loading && !d
@@ -160,7 +305,7 @@ function UsagePanel({ snap, bridge }: { snap: UsageSnapshot; bridge: UsageBridge
             : (
               <>
                 {!d.calls && (
-                  <p className="sub" style={{ textAlign: "center", margin: "12px 0" }}>
+                  <p className="sub" style={{ textAlign: "center", margin: "var(--sp-3) 0" }}>
                     这个范围暂无调用记录，下面是真实的零，不放假数字。
                   </p>
                 )}
@@ -172,7 +317,7 @@ function UsagePanel({ snap, bridge }: { snap: UsageSnapshot; bridge: UsageBridge
                     <div className="big">{bridge.formatNumber(d.totalTokens)}</div>
                     <p>输入 {bridge.formatNumber(d.tokensIn)} · 输出 {bridge.formatNumber(d.tokensOut)}</p></div>
                   <div className="card"><div className="k">费用</div>
-                    <div className="big" style={{ fontSize: 22 }}>
+                    <div className="big" style={{ fontSize: "var(--fs-22)" }}>
                       {formatMoney(bridge, d.cost, d.costComplete, d.costKnown)}
                     </div>
                     <p>{d.costComplete
@@ -180,49 +325,49 @@ function UsagePanel({ snap, bridge }: { snap: UsageSnapshot; bridge: UsageBridge
                       : "未定价模型：" + (d.unknownModels.join("、") || "未知") + "，费用不完整"}</p></div>
                   <SoftCard snap={snap} bridge={bridge} />
                 </div>
-                {d.costMessage && <p className="sub" style={{ marginTop: 10 }}>{d.costMessage}</p>}
+                {d.costMessage && <p className="sub" style={{ marginTop: "var(--spx-10)" }}>{d.costMessage}</p>}
                 {d.budgetNote && <p className="sub">{d.budgetNote}</p>}
-                <Rows title="按模型" rows={d.byModel} bridge={bridge} />
-                <Rows title="按员工" rows={d.byBot} bridge={bridge} />
+                <ChartCard title="按模型" rows={d.byModel} bridge={bridge} />
+                <ChartCard title="按员工" rows={d.byBot} bridge={bridge} />
                 <Rows title="按任务/会话" rows={d.byTask} bridge={bridge} />
                 {snap.rep && (
                   <>
-                    <div className="card" style={{ marginTop: 12 }}>
+                    <div className="card" style={{ marginTop: "var(--sp-3)" }}>
                       <div className="k">趋势与预测（近{bridge.formatNumber(snap.rep.days)}天）</div>
                       <Line a="与上一周期调用差" b={bridge.formatNumber(snap.rep.callsDelta)} />
                       <Line a="与上一周期 Token 差" b={bridge.formatNumber(snap.rep.tokensDelta)} />
                       <Line a="未来30天已知费用预测"
                         b={"$" + Number(snap.rep.forecast30dKnown || 0).toFixed(4)} />
-                      <p style={{ fontSize: 12, color: "var(--ink2)" }}>{snap.rep.forecastBasis}</p>
+                      <p style={{ fontSize: "var(--fs-12)", color: "var(--ink2)" }}>{snap.rep.forecastBasis}</p>
                       {snap.rep.savingTips.map((t, i) => (
-                        <p key={i} style={{ fontSize: 13, marginTop: 6 }}>{t}</p>
+                        <p key={i} style={{ fontSize: "var(--fs-13)", marginTop: "var(--spx-6)" }}>{t}</p>
                       ))}
-                      <p style={{ fontSize: 12, color: "var(--ink2)", marginTop: 6 }}>
+                      <p style={{ fontSize: "var(--fs-12)", color: "var(--ink2)", marginTop: "var(--spx-6)" }}>
                         {snap.rep.freeQuotaNote} {snap.rep.rechargeNote}
                       </p>
                     </div>
-                    <Rows title="按日" rows={snap.rep.daily} bridge={bridge} />
+                    <ChartCard title="按日" rows={snap.rep.daily} bridge={bridge} daily />
                   </>
                 )}
                 {snap.policy?.ownerCap && (
-                  <div className="card" style={{ marginTop: 12 }}>
+                  <div className="card" style={{ marginTop: "var(--sp-3)" }}>
                     <div className="k">后端每月总上限（硬上限）</div>
                     <Line a="上限" b={snap.policy.ownerCap.capUsd == null ? "未设置" : "$" + snap.policy.ownerCap.capUsd} />
                     <Line a="本月已花" b={formatMoney(bridge, snap.policy.ownerCap.cost,
                       snap.policy.ownerCap.costComplete, snap.policy.ownerCap.cost)} />
                     {snap.policy.ownerCap.message && (
-                      <p style={{ fontSize: 13 }}>{snap.policy.ownerCap.message}</p>
+                      <p style={{ fontSize: "var(--fs-13)" }}>{snap.policy.ownerCap.message}</p>
                     )}
-                    <p style={{ fontSize: 12, color: "var(--ink2)" }}>
+                    <p style={{ fontSize: "var(--fs-12)", color: "var(--ink2)" }}>
                       这是后端硬上限，到了会停；与上方软提醒不同，本页不新建硬上限。
                     </p>
                   </div>
                 )}
                 {snap.policy && !snap.policy.ownerCap && snap.policy.unlimited && (
-                  <p className="sub" style={{ marginTop: 12 }}>{snap.policy.message || "不设上限"}</p>
+                  <p className="sub" style={{ marginTop: "var(--sp-3)" }}>{snap.policy.message || "不设上限"}</p>
                 )}
                 {snap.hardBudgets.length > 0 && (
-                  <div className="card" style={{ marginTop: 12 }}>
+                  <div className="card" style={{ marginTop: "var(--sp-3)" }}>
                     <div className="k">员工后端硬预算（已配置）</div>
                     {snap.hardBudgets.map((b) => (
                       <Line key={b.name}
@@ -233,7 +378,7 @@ function UsagePanel({ snap, bridge }: { snap: UsageSnapshot; bridge: UsageBridge
                           </button>
                         )} />
                     ))}
-                    <p style={{ fontSize: 12, color: "var(--ink2)" }}>
+                    <p style={{ fontSize: "var(--fs-12)", color: "var(--ink2)" }}>
                       硬预算超限会拦派活；软提醒定版下建议移除，只保留提醒。
                     </p>
                   </div>

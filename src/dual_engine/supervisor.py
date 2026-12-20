@@ -188,6 +188,10 @@ class _Child:
     token: str = field(repr=False)
     client: SidecarClient | None = None
     port: int | None = None
+    # Spawn sequence tagging this child's diagnostic lines, so a
+    # startup failure quotes only its own child's output, never a
+    # previous child's residual lines from the shared deque.
+    diagnostic_seq: int = 0
 
 
 class SidecarSupervisor:
@@ -220,7 +224,8 @@ class SidecarSupervisor:
         self._monitor: threading.Thread | None = None
         self._stop_event = threading.Event()
         self._restart_times: deque[float] = deque()
-        self._diagnostics: deque[str] = deque(maxlen=200)
+        self._diagnostics: deque[tuple[int, str]] = deque(maxlen=200)
+        self._spawn_seq = 0
         self._node_version: str | None = None
         # Emergency-stop latch (converged shard E): while latched every
         # call fails closed until restart() clears it.
@@ -295,7 +300,14 @@ class SidecarSupervisor:
     def diagnostics(self) -> list[str]:
         """Recent sidecar stdout/stderr lines, token-redacted."""
         with self._lock:
-            return list(self._diagnostics)
+            return [line for _seq, line in self._diagnostics]
+
+    def _diagnostics_for(self, child: _Child) -> list[str]:
+        """Only ``child``'s own diagnostic lines (startup errors
+        must not quote a previous child's residual output)."""
+        with self._lock:
+            return [line for seq, line in self._diagnostics
+                    if seq == child.diagnostic_seq]
 
     @property
     def emergency_stopped(self) -> bool:
@@ -1340,6 +1352,8 @@ class SidecarSupervisor:
             ) from None
         child = _Child(proc=proc, token=token)
         with self._lock:
+            self._spawn_seq += 1
+            child.diagnostic_seq = self._spawn_seq
             self._spawning_child = child
         ready_queue: queue.Queue[str] = queue.Queue(maxsize=100)
         try:
@@ -1466,7 +1480,7 @@ class SidecarSupervisor:
                     ErrorCode.SIDECAR_STARTUP_FAILED,
                     f"sidecar exited during startup "
                     f"(code={child.proc.returncode}); "
-                    f"diagnostics: {self.diagnostics()[-5:]}",
+                    f"diagnostics: {self._diagnostics_for(child)[-5:]}",
                 )
             remaining = deadline - time.monotonic()
             if remaining <= 0:
@@ -1526,7 +1540,7 @@ class SidecarSupervisor:
         if len(redacted) > 1000:
             redacted = redacted[:1000] + "...[truncated]"
         with self._lock:
-            self._diagnostics.append(redacted)
+            self._diagnostics.append((child.diagnostic_seq, redacted))
 
     def _pump_stdout(
         self, child: _Child, ready_queue: queue.Queue[str]
