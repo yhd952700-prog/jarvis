@@ -204,3 +204,23 @@ reuse Nous Research's registered client credentials.
   503, never a fabricated clean scan/valid document/approval;
   draft-chain fail-open validation deleted.
 - LICENSE.txt unchanged verbatim copy.
+
+## Dual-engine sixteenth batch A: data retention core (2026-12-19)
+- sidecar/src/data-retention.ts: bounded-memory retention judgement
+  form after tools/memory_tool.py and tools/memory_tool_store.py
+  @ f475d8c5e7f7a21dfeaa53317d5c4215e6bcc785 (MIT; repository
+  root LICENSE is MIT and covers tools/, no enterprise/ee paths,
+  no upstream root NOTICE at the pinned commit). IPC
+  data.retention with Space envelope guard (global daily cleanup
+  travels under global_legacy, payload space_id/
+  retention_space_id cross-space claim refused); JARVIS retention
+  judgement (settings validation, four cutoffs, brief expiry
+  classification) preserved verbatim (320-case differential
+  parity vs deleted Python, 0 mismatches).
+- src/data_retention.py: Python judgement deleted, now adapter
+  over src/dual_engine/data_retention.py; env/path shape
+  extraction, SQLite deletes, file deletes and the daily
+  schedule stay Python; core unavailable fails closed (daily job
+  raises and retries, nothing deleted), never a fabricated
+  verdict.
+- LICENSE.txt unchanged verbatim copy.

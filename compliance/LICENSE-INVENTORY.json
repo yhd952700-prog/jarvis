@@ -1,5 +1,5 @@
 {
-  "count": 194,
+  "count": 195,
   "items": [
     {
       "license": "Apache-2.0",
@@ -79,7 +79,7 @@
       "version": "26.1.0"
     },
     {
-      "license": "BSD License",
+      "license": "BSD-3-Clause",
       "name": "authlib",
       "registered": true,
       "risk": "low",
@@ -450,7 +450,7 @@
       "version": "1.47"
     },
     {
-      "license": "BSD License",
+      "license": "BSD-3-Clause",
       "name": "jsonpointer",
       "registered": true,
       "risk": "low",
@@ -954,6 +954,13 @@
       "version": "13.0"
     },
     {
+      "license": "MIT",
+      "name": "pyotp",
+      "registered": true,
+      "risk": "low",
+      "version": "2.10.0"
+    },
+    {
       "license": "BSD-3-Clause",
       "name": "pypdf",
       "registered": true,
@@ -1150,10 +1157,10 @@
       "version": "3.5.0"
     },
     {
-      "license": "UNREGISTERED",
+      "license": "BSD-3-Clause",
       "name": "segno",
-      "registered": false,
-      "risk": "unknown",
+      "registered": true,
+      "risk": "low",
       "version": "1.6.6"
     },
     {
@@ -1374,7 +1381,6 @@
     "pyobjc-framework-webkit",
     "qtpy",
     "secretstorage",
-    "segno",
     "sherpa-onnx-core"
   ]
 }

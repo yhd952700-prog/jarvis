@@ -3,7 +3,7 @@
 > 由 `scripts/license_inventory.py` 生成，禁止手改。主锁源
 > `requirements.txt`，许可证登记 `oss-registry.yaml`，与 E26 SBOM
 > `docs/compliance/sbom-cyclonedx.json` 对齐；`--check` 查漂移。
-> 共 194 项，未登记 12 项（标 UNREGISTERED，不编造许可证）。
+> 共 195 项，未登记 11 项（标 UNREGISTERED，不编造许可证）。
 
 | 包 | 版本 | 许可证 | 风险 |
 |---|---|---|---|
@@ -18,7 +18,7 @@
 | anyio | 4.16.0 | MIT | low |
 | asgiref | 3.13.0 | BSD License | low |
 | attrs | 26.1.0 | MIT | low |
-| authlib | 1.9.5 | BSD License | low |
+| authlib | 1.9.5 | BSD-3-Clause | low |
 | backoff | 2.2.1 | MIT License | low |
 | bcrypt | 5.0.0 | Apache Software License | low |
 | beartype | 0.23.1 | MIT License | low |
@@ -71,7 +71,7 @@
 | jiter | 0.19.0 | MIT | low |
 | joserfc | 1.8.0 | BSD License | low |
 | jsonpatch | 1.47 | BSD License | low |
-| jsonpointer | 3.12 | BSD License | low |
+| jsonpointer | 3.12 | BSD-3-Clause | low |
 | jsonref | 1.1.0 | MIT | low |
 | jsonschema | 4.26.0 | MIT | low |
 | jsonschema-path | 0.5.0 | Apache Software License | low |
@@ -143,6 +143,7 @@
 | pyobjc-framework-security | 13.0 | UNREGISTERED | unknown |
 | pyobjc-framework-uniformtypeidentifiers | 13.0 | UNREGISTERED | unknown |
 | pyobjc-framework-webkit | 13.0 | UNREGISTERED | unknown |
+| pyotp | 2.10.0 | MIT | low |
 | pypdf | 7.0.1 | BSD-3-Clause | low |
 | pyperclip | 1.11.0 | BSD License | low |
 | pytest | 9.2.0 | MIT | low |
@@ -171,7 +172,7 @@
 | rich-rst | 2.2.0 | MIT | low |
 | rpds-py | 2026.9.1 | MIT | low |
 | secretstorage | 3.5.0 | UNREGISTERED | unknown |
-| segno | 1.6.6 | UNREGISTERED | unknown |
+| segno | 1.6.6 | BSD-3-Clause | low |
 | sherpa-onnx | 2.0.1 | Apache-2.0 | low |
 | sherpa-onnx-core | 2.0.1 | UNREGISTERED | unknown |
 | simpleeval | 1.0.8 | MIT | low |

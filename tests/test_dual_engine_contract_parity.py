@@ -41,7 +41,7 @@ def test_method_set_single_source():
     assert _ts_methods() == py_methods
     dispatch_cases = set(re.findall(r'case "([a-z][a-z0-9_.]*)":', TS_SERVER))
     assert dispatch_cases == py_methods
-    assert len(py_methods) == 26  # +audit.reconcile (fifteenth A)
+    assert len(py_methods) == 27  # +data.retention (sixteenth A)
 
 
 def test_client_call_literals_subset_of_contract():
@@ -277,6 +277,17 @@ def test_contract_ci_covers_all_dual_engine_tests():
     assert callers, "no dual-engine Python callers found"
     for surface in callers:
         assert workflow.count(f'"{surface}"') == 2, surface
+    # Sixteenth C: the pytest harness itself and the license
+    # inventory derivation (DUAL-ENGINE-SBOM append items feed
+    # compliance/LICENSE-INVENTORY) must trigger and run --
+    # inventory drift merged untested while the SBOM trigger
+    # fired a workflow that never ran its test.
+    for surface in ("tests/conftest.py",
+                    "scripts/license_inventory.py",
+                    "compliance/LICENSE-INVENTORY.json",
+                    "compliance/LICENSE-INVENTORY.md",
+                    "tests/w5_platform/test_e21_license_inventory.py"):
+        assert workflow.count(f'"{surface}"') == 2, surface
     run_list = workflow.split("-m pytest", 1)[1]
     for name in ("test_installer_required_files.py",
                  "test_toolchain_pins.py",
@@ -285,6 +296,8 @@ def test_contract_ci_covers_all_dual_engine_tests():
                  "test_sidecar_convergence.py",
                  "test_packaging_version_authority_equivalence.py"):
         assert f"tests/{name}" in run_list, name
+    assert "tests/w5_platform/test_e21_license_inventory.py" \
+        in run_list
 
 
 def _tuple_assign(rel: str, name: str) -> set[str]:

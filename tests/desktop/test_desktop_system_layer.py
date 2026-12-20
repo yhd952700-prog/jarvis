@@ -632,6 +632,10 @@ def test_bundle_flags_missing_console_asset(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     fake_root = tmp_path / "repo"
+    # ui2 主面齐全；旧 console 在位但残缺仍须报（回滚面不放松）。
+    ui2 = fake_root / "ui2-workbench"
+    ui2.mkdir(parents=True)
+    (ui2 / "index.html").write_text("<html></html>\n", encoding="utf-8")
     console = fake_root / "console"
     console.mkdir(parents=True)
     (console / "index.html").write_text(
@@ -648,7 +652,7 @@ def test_bundle_flags_missing_console_asset(
     )
     assets = _bundle_payload(bundle, "static_assets.json")
     assert assets["index_present"] is True
-    assert assets["missing"] == ["assets/main-abc.js"]
+    assert assets["missing"] == [str(Path("console") / "assets" / "main-abc.js")]
     assert _bundle_check(bundle, "console_assets_missing")["status"] == "detected"
 
     assets_dir = console / "assets"

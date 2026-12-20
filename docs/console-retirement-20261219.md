@@ -672,3 +672,49 @@ fixture 清单已补 ui2）、外部兼容未齐（启动器/发布预检/品牌
 品牌门/发布核验/发布包 tripwire 已锁）、回滚已备。证据不齐，
 本批不删树。未动固定名/staging/releases/latest，未正式发布，
 enterprise/ee 未碰。
+
+## 第十九批片B 核查（基线 11f7eb38，分支 fe19/console-20261219）
+
+防撞实测：治理 `governance/merge-20261219c` tip 仍 487cd1d7
+（第十八批后未推进、未合并入基线，相对基线 ahead 44 / behind
+263），其 diff 160 文件触 console 主题/签章、console-src
+Workbench、`packaging/stage_payload.py`、`src/gateway/selfmod.py`、
+`scripts/release/freeze_checks.py` 等步1/3/4/5 面，逐文件核实
+不触本批四文件（`src/desktop/diagnostics.py`、
+`tests/desktop/test_desktop_system_layer.py`、本登记、
+`tests/test_console_retirement_repoint.py`）。主 integration
+工作树 YHD-fwire-merge（@11f7eb38）脏态 2409 处、`console/`
+69 文件删除仍为未提交脏态，步1 未落定，不重复、不代提交、
+不碰主树。
+
+实测计数（登记口径 `git grep 11f7eb38`，排除两树）：console/
+跟踪 69、console-src/ 跟踪 106、树外引用文件 189（第十八批
+同口径 189，不增）、tests 引用 47、src 引用 23、.github 引用
+2、scripts 27、packaging 8、docs 33、
+`JARVIS_CONSOLE_DIST|JARVIS_DEFAULT_ENTRY` 引用 33 文件。
+无回潮；新增针只落在已计数文件。
+
+| 步 | 状态 | 本批证据 / 交接 |
+|---|---|---|
+| 1 console/ 删除落定 | **未落定** | 主树 69 删除未提交、HEAD 仍跟踪 69；落定合并后根回落自动只剩 ui2 |
+| 2 观察归零 | 观察中，核销面在位 | 双计数 + configured_entry + legacy_bundle_present + console_dist_configured + observation_started_at 经 /v1/startup 回环 provider 核销，归零证据待观察期；删除门仍 = 双归零（旧包在位 + 观察窗足够长）或 Hughes 裁定 |
+| 3 打包同步 | 门槛未齐，真缺口已修 | 新真缺口：桌面一键诊断静态资源面只查旧 console——`_collect_static_assets` 只读 console/index.html 引用、`_collect_startup_check` 只看 console_index 并建议补齐 console 目录、摘要建议 console 目录 npm run build；步1 删除落定后 ui2 齐全的安装被误报白屏（console_assets_missing detected），ui2 缺失而旧包在位时反报齐全漏报真白屏（四态实测双向错）。现 ui2 为必查主面（JARVIS_UI2_DIR 覆盖同服务契约）、旧包在位才查（残缺仍报）、缺席只标注 present/configured，启动自检加 ui2_index 且只有 ui2 缺失才给补装动作，守卫入 test_step3 + 四态功能测试。四处必备清单条目本批不动，原子批 + 镜像/安装冒烟仍交治理串行。同类复扫：repair.py 资产重展开属删除批改指面、boot_report 仅字段、launch_installed 已 is_dir 守卫、smoke_release_ui 属步6 测试面、freeze_checks 步4 且治理在途 |
+| 4 升级契约 | 门槛未齐，未执行 | console_contract 签章改 ui2 指纹或退役须治理裁定 + 老包升级兼容实测，未裁定不删；make_release/freeze_checks 来源指纹门属本步串行面，本批不双改 |
+| 5 自改/自升门禁 | 引用面复核，未执行 | 治理 diff 触 src/gateway/selfmod.py，不双改；selfmod/selfupgrade 仍指 console-src，版本真相源迁移与前端自改面去留须治理裁定 |
+| 6 CI/测试 | 前置未齐，未执行 | workflow 引 console-src 恰 ci.yml + first-run-e2e.yml 两件（.github 全树四针回潮守卫在位，后者仍构建旧树 promote，改验 ui2 跑绿为前置）；tests 引用 47，逐个删/改指随删除批。sup_frontend 3 条陈旧断言实跑仍 3 败 2 过，属 ui2 作者源行为面、非本退役核销面，登记交按钮/视觉面，不在本批双改 |
+| 7 资产 | 已执行（第五批） | 吉祥物原图已迁 src/desktop/assets（82958B 在位），window_icon 去 console 依赖守卫在位 |
+| 8 删树 | 未执行 | 前置 1/3/4/5/6 未齐，十查证据不齐不硬删。清零守卫面不变 |
+
+十查状态：动态路由观察中（核销面在位，归零证据待观察期）、
+注册/反射部分、配置 env 33 文件待删除批同批移除（部署显式指
+旧包面 tripwire 锁定 1 处，启动器/构建入口/.env 模板已纳入）、
+插件/事件部分（插件面清零守卫）、CSS 主题清零守卫、构建未齐
+（Dockerfile 与单端口发布包均已带 ui2，旧 Node 阶段待删除批；
+发布预检、品牌门、发布核验、发布包构建与桌面诊断静态面均已
+改 ui2 硬门/必查、NSIS fixture 清单已补 ui2）、外部兼容未齐
+（启动器/发布预检/品牌门/发布核验/发布包构建/诊断均不再以
+旧包为前置，NSI 旧标志/升级签章仍待裁定）、Worker 部分（根 SW
+注销策略删除批定）、测试/打包未齐（四处同步 + Dockerfile/部署
+配置/CI 全树/启动器/预检/品牌门/发布核验/发布包/诊断 tripwire
+已锁）、回滚已备。证据不齐，本批不删树。未动固定名/staging/
+releases/latest，未正式发布，enterprise/ee 未碰。

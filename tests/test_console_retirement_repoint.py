@@ -323,6 +323,62 @@ def test_step3_packaging_required_entries_stay_in_sync() -> None:
     assert 'UI2_WORKBENCH_SRC = REPO_ROOT / "ui2-workbench"' in cloud_bundle
     assert "_frontend_gate_error" in cloud_bundle
     assert "驾驶舱构建产物缺失" not in cloud_bundle
+    # 第十九批片B 真缺口：桌面一键诊断静态资源面此前只查旧
+    # console——_collect_static_assets 只读 console/index.html 引用、
+    # _collect_startup_check 只看 console_index 并建议补齐 console
+    # 目录/npm run build。步1 删除落定后 ui2 齐全的安装被误报白屏，
+    # ui2 缺失而旧包在位时反报齐全漏报真白屏。现 ui2 为必查主面、
+    # 旧包在位才查（残缺仍报）、缺席只标注；四处必备清单条目不变。
+    diag = (root / "src" / "desktop" / "diagnostics.py").read_text(
+        encoding="utf-8"
+    )
+    assert 'def _ui2_dir(base: Path) -> Path:' in diag
+    assert '_surface_assets(_ui2_dir(base), "ui2-workbench")' in diag
+    assert "补齐 console 目录" not in diag
+    assert "console 目录下执行 npm run build" not in diag
+
+
+def test_step3_diagnostics_gates_ui2_not_legacy(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """第十九批片B：诊断静态面 ui2 必查、旧包缺席不误报。"""
+    monkeypatch.delenv("JARVIS_CONSOLE_DIST", raising=False)
+    monkeypatch.delenv("JARVIS_UI2_DIR", raising=False)
+
+    def build(base: Path, *, ui2: bool, legacy: bool, broken: bool = False):
+        if ui2:
+            _write_index(base, "ui2-workbench/index.html")
+        if legacy:
+            index = _write_index(base, "console/index.html")
+            index.write_text(
+                '<script src="/assets/main.js"></script>', encoding="utf-8"
+            )
+            if not broken:
+                asset = base / "console" / "assets" / "main.js"
+                asset.parent.mkdir(parents=True, exist_ok=True)
+                asset.write_text("x", encoding="utf-8")
+        return diagnostics._collect_static_assets(base, {})
+
+    # 步1 落定态：ui2 齐全、旧包缺席 -> 齐全，只标注不在位。
+    payload = build(tmp_path / "a", ui2=True, legacy=False)
+    assert payload["complete"] is True and payload["missing"] == []
+    assert payload["legacy_console"]["present"] is False
+    # ui2 缺失、旧包齐全 -> 不许旧包顶替，报 ui2 入口缺失。
+    payload = build(tmp_path / "b", ui2=False, legacy=True)
+    assert payload["complete"] is False
+    assert payload["missing"] == ["ui2-workbench/index.html"]
+    # 双齐全 -> 齐全；旧包在位残缺 -> 仍报（回滚面不放松）。
+    assert build(tmp_path / "c", ui2=True, legacy=True)["complete"] is True
+    payload = build(tmp_path / "d", ui2=True, legacy=True, broken=True)
+    assert payload["complete"] is False
+    assert payload["missing"] == ["console/assets/main.js"]
+    # 启动自检同口径：ui2 在位不给补装动作，缺失才给。
+    base = tmp_path / "a"
+    check = diagnostics._collect_startup_check(
+        base / "data", base / "logs", base, 65530
+    )
+    assert check["ui2_index"] is True and check["console_index"] is False
+    assert not any("ui2-workbench 目录" in a for a in check["actions"])
 
 
 def test_step3_cloud_bundle_gates_ui2_not_legacy(tmp_path: Path) -> None:

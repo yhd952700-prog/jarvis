@@ -27,6 +27,14 @@
 ``AUTO_BACKUP_RETENTION_DAYS = 7`` / ``AUTO_BACKUP_MAX_BACKUPS = 7``
 （7 天/7 份双上限），与本模块的用户数据保留期无关，绝不混用。
 （旧注释引用的 ``BackupConfig`` 类不存在，Wave 5 卫生①已订正。）
+
+保留判定（环境配置校验与报错文案、四类 cutoff、简报文件/runs
+过期分类）唯一权威是 TypeScript 核心
+``sidecar/src/data-retention.ts``（双引擎第十六批 A，Hermes
+bounded-memory 保留判定形态）；Python 判定已删除，本模块只做
+适配：环境/路径形状提取、SQLite 删除、文件删除与每日排程留
+Python 单一真相。sidecar 不可用 fail-closed：每日作业抛错重试，
+一条不删，绝不伪造判定。
 """
 
 from __future__ import annotations
@@ -35,7 +43,7 @@ import json
 import logging
 import os
 import sqlite3
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
@@ -61,48 +69,58 @@ WORKFLOW_DB_ENV = "JARVIS_WORKFLOW_DB"
 BRIEF_DIR_ENV = "JARVIS_MORNING_BRIEF_DIR"
 
 
-def _env_flag(name: str, default: bool = True) -> bool:
-    raw = os.environ.get(name)
-    if raw is None:
-        return default
-    return raw.strip().lower() not in ("0", "false", "no", "off", "")
+def _core_call(method, params, client=None, space_id=None):
+    """Call the TS retention core; refusal maps to the old error shape.
 
+    ``invalid_settings`` keeps the historical ValueError surface
+    (exact message from the core); ``plan_overflow`` keeps the
+    historical OverflowError surface of an out-of-range cutoff.
+    Transport failure propagates (fail closed, nothing deleted).
+    """
+    from src.dual_engine.data_retention import (
+        DataRetentionRefusalError,
+        default_client,
+        envelope_space_id,
+    )
 
-def _env_days(name: str, default: int) -> int:
-    raw = os.environ.get(name)
-    if raw is None or not raw.strip():
-        return default
+    core = client if client is not None else default_client()
     try:
-        value = int(raw.strip())
-    except ValueError as exc:
-        raise ValueError(f"{name} must be an integer number of days, got {raw!r}") from exc
-    if value < 1:
-        raise ValueError(f"{name} must be >= 1 day, got {value}")
-    return value
+        return core.call(method, envelope_space_id(space_id), params)
+    except DataRetentionRefusalError as exc:
+        if exc.reason == "invalid_settings":
+            raise ValueError(str(exc)) from exc
+        if exc.reason == "plan_overflow":
+            raise OverflowError(str(exc)) from exc
+        raise
 
 
-def _env_max_delete(default: int) -> int:
-    raw = os.environ.get(ENV_MAX_DELETE)
-    if raw is None or not raw.strip():
-        return default
-    try:
-        value = int(raw.strip())
-    except ValueError as exc:
-        raise ValueError(f"{ENV_MAX_DELETE} must be an integer, got {raw!r}") from exc
-    if value < 1:
-        raise ValueError(f"{ENV_MAX_DELETE} must be >= 1, got {value}")
-    return value
+def retention_settings(client=None, space_id=None) -> dict[str, Any]:
+    """读当前环境的保留配置（判定在 TS 核心，环境形状提取在此）。
 
-
-def retention_settings() -> Dict[str, Any]:
-    """读当前环境的保留配置（实现与配置的唯一事实来源）。"""
+    Day/cap values cross back as decimal strings (exact int shape);
+    converting them here is shape conversion, not judgement.
+    Sidecar unavailable raises — the daily job fails and retries,
+    nothing is deleted on a fabricated verdict.
+    """
+    env = {
+        name: os.environ.get(name)
+        for name in (
+            ENV_ENABLED,
+            ENV_CONVERSATION_DAYS,
+            ENV_KNOWLEDGE_DAYS,
+            ENV_WORKFLOW_DAYS,
+            ENV_BRIEF_DAYS,
+            ENV_MAX_DELETE,
+        )
+    }
+    verdict = _core_call("settings", {"env": env}, client, space_id)
     return {
-        "enabled": _env_flag(ENV_ENABLED, True),
-        "conversation_days": _env_days(ENV_CONVERSATION_DAYS, DEFAULT_RETENTION_DAYS),
-        "knowledge_days": _env_days(ENV_KNOWLEDGE_DAYS, DEFAULT_RETENTION_DAYS),
-        "workflow_days": _env_days(ENV_WORKFLOW_DAYS, DEFAULT_RETENTION_DAYS),
-        "brief_days": _env_days(ENV_BRIEF_DAYS, DEFAULT_RETENTION_DAYS),
-        "max_delete": _env_max_delete(DEFAULT_MAX_DELETE),
+        "enabled": bool(verdict["enabled"]),
+        "conversation_days": int(verdict["conversation_days"]),
+        "knowledge_days": int(verdict["knowledge_days"]),
+        "workflow_days": int(verdict["workflow_days"]),
+        "brief_days": int(verdict["brief_days"]),
+        "max_delete": int(verdict["max_delete"]),
     }
 
 
@@ -387,55 +405,71 @@ def prune_workflows(
 # 简报：morning_briefs/YYYY-MM-DD.md + runs.jsonl
 # ------------------------------------------------------------------ #
 def prune_briefs(
-    archive_dir: Path, cutoff_date: str, max_delete: int = DEFAULT_MAX_DELETE
-) -> Dict[str, Any]:
+    archive_dir: Path,
+    cutoff_date: str,
+    max_delete: int = DEFAULT_MAX_DELETE,
+    client=None,
+    space_id=None,
+) -> dict[str, Any]:
     """删日期早于 cutoff 的简报 .md；runs.jsonl 只删日期明确过期的行。
 
-    ``cutoff_date`` 为 ``YYYY-MM-DD`` 文本；文件名与行内 ``date`` 字段
-    解析失败的一律保留（不猜、不删）。
+    过期分类判定在 TS 核心（``data-retention.ts`` briefs op）：
+    文件名 stem 与 runs 行内 ``date`` 原始值在此提取形状，核心判
+    哪些过期；解析失败的一律保留（不猜、不删）。删除执行与
+    max_delete 成功计数上限在此（删失败不计数、继续下一件，
+    与旧口径一致）。核心不可用抛错，一条不删。
     """
     root = Path(archive_dir)
     if not root.exists():
         return {"skipped": True, "briefs": 0, "runs": 0}
-    briefs_deleted = 0
-    for path in sorted(root.glob("*.md")):
-        if briefs_deleted >= max_delete:
-            break
-        try:
-            file_date = datetime.strptime(path.stem, "%Y-%m-%d").date()
-        except ValueError:
-            continue
-        if file_date.isoformat() < cutoff_date:
-            try:
-                path.unlink()
-            except OSError as exc:
-                logger.warning("retention: cannot delete brief %s: %s", path, exc)
-                continue
-            briefs_deleted += 1
-    runs_deleted = 0
+    paths = sorted(root.glob("*.md"))
     runs_path = root / "runs.jsonl"
+    lines: List[str] = []
+    run_dates: List[Optional[str]] = []
     if runs_path.exists():
         try:
             lines = runs_path.read_text(encoding="utf-8").splitlines(keepends=True)
         except OSError as exc:
             logger.warning("retention: cannot read %s: %s", runs_path, exc)
             lines = []
-        kept: List[str] = []
         for line in lines:
-            if runs_deleted >= max_delete:
-                kept.append(line)
-                continue
             date_value: Optional[str] = None
             try:
                 record = json.loads(line)
                 if isinstance(record, dict):
                     raw = record.get("date")
                     if isinstance(raw, str):
-                        datetime.strptime(raw, "%Y-%m-%d")
                         date_value = raw
             except (json.JSONDecodeError, ValueError, TypeError):
                 date_value = None
-            if date_value is not None and date_value < cutoff_date:
+            run_dates.append(date_value)
+    verdict = _core_call(
+        "briefs",
+        {
+            "cutoff_date": cutoff_date,
+            "file_stems": [path.stem for path in paths],
+            "run_dates": run_dates,
+        },
+        client,
+        space_id,
+    )
+    briefs_deleted = 0
+    for index in verdict["expired_file_indexes"]:
+        if briefs_deleted >= max_delete:
+            break
+        path = paths[index]
+        try:
+            path.unlink()
+        except OSError as exc:
+            logger.warning("retention: cannot delete brief %s: %s", path, exc)
+            continue
+        briefs_deleted += 1
+    runs_deleted = 0
+    if lines:
+        expired = set(verdict["expired_run_indexes"])
+        kept: List[str] = []
+        for index, line in enumerate(lines):
+            if index in expired and runs_deleted < max_delete:
                 runs_deleted += 1
             else:
                 kept.append(line)
@@ -459,34 +493,51 @@ def prune_briefs(
 # ------------------------------------------------------------------ #
 def prune_all(
     data_dir: Path,
-    settings: Optional[Dict[str, Any]] = None,
-    now: Optional[datetime] = None,
-) -> Dict[str, Any]:
-    """按配置清理四类数据；缺文件即跳过该类，返回每类删除计数。"""
-    cfg = dict(settings) if settings is not None else retention_settings()
+    settings: dict[str, Any] | None = None,
+    now: datetime | None = None,
+    client=None,
+    space_id=None,
+) -> dict[str, Any]:
+    """按配置清理四类数据；缺文件即跳过该类，返回每类删除计数。
+
+    cutoff 计划判定在 TS 核心（``data-retention.ts`` plan op）：
+    当前时刻的 epoch 与墙钟字段在此提取形状，核心判四类 cutoff
+    与上限；直接传入的 settings 低于下限（天数/上限 < 1）核心
+    拒绝（fail-closed，一条不删——旧 Python 信任 dict 会以
+    0 天把 cutoff 定到现在）。核心不可用抛错，每日作业重试。
+    """
+    cfg = dict(settings) if settings is not None else retention_settings(
+        client=client, space_id=space_id)
     moment = now or datetime.now(timezone.utc)
     if moment.tzinfo is None:
         moment = moment.replace(tzinfo=timezone.utc)
-    max_delete = int(cfg.get("max_delete", DEFAULT_MAX_DELETE))
-
-    def epoch_cutoff(days: int) -> float:
-        return (moment - timedelta(days=days)).timestamp()
-
-    def text_cutoff(days: int) -> str:
-        return (moment - timedelta(days=days)).strftime("%Y-%m-%d %H:%M:%S")
-
-    def date_cutoff(days: int) -> str:
-        return (moment.date() - timedelta(days=days)).isoformat()
-
+    plan = _core_call(
+        "plan",
+        {
+            "settings": cfg,
+            "now_epoch": moment.timestamp(),
+            "wall": {
+                "year": moment.year,
+                "month": moment.month,
+                "day": moment.day,
+                "hour": moment.hour,
+                "minute": moment.minute,
+                "second": moment.second,
+            },
+        },
+        client,
+        space_id,
+    )
+    max_delete = int(plan["max_delete"])
     data_root = Path(data_dir)
     conversation = prune_conversations(
         _resolve(data_root, CONVERSATION_DB_ENV, "conversation_store.db"),
-        epoch_cutoff(int(cfg.get("conversation_days", DEFAULT_RETENTION_DAYS))),
+        float(plan["conversation_epoch_cutoff"]),
         max_delete,
     )
     vectors = prune_knowledge_vectors(
         _resolve(data_root, KNOWLEDGE_DB_ENV, "knowledge_vectors.sqlite3"),
-        text_cutoff(int(cfg.get("knowledge_days", DEFAULT_RETENTION_DAYS))),
+        str(plan["knowledge_text_cutoff"]),
         max_delete,
     )
     enterprise = prune_knowledge_enterprise(
@@ -495,7 +546,7 @@ def prune_all(
             KNOWLEDGE_ENTERPRISE_DB_ENV,
             "knowledge_enterprise.sqlite3",
         ),
-        text_cutoff(int(cfg.get("knowledge_days", DEFAULT_RETENTION_DAYS))),
+        str(plan["knowledge_text_cutoff"]),
         max_delete,
     )
     knowledge = {
@@ -509,17 +560,19 @@ def prune_all(
     }
     workflow = prune_workflows(
         _resolve(data_root, WORKFLOW_DB_ENV, "jarvis_workflows.db"),
-        epoch_cutoff(int(cfg.get("workflow_days", DEFAULT_RETENTION_DAYS))),
+        float(plan["workflow_epoch_cutoff"]),
         max_delete,
     )
     brief_dir = _resolve(data_root, BRIEF_DIR_ENV, "morning_briefs")
     brief = prune_briefs(
         brief_dir,
-        date_cutoff(int(cfg.get("brief_days", DEFAULT_RETENTION_DAYS))),
+        str(plan["brief_date_cutoff"]),
         max_delete,
+        client=client,
+        space_id=space_id,
     )
     return {
-        "enabled": bool(cfg.get("enabled", True)),
+        "enabled": bool(plan["enabled"]),
         "conversation": conversation,
         "knowledge": knowledge,
         "workflow": workflow,

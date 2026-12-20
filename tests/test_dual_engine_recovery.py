@@ -1722,3 +1722,145 @@ def test_running_with_orphan_health_message_not_claim_paused():
         sleeper.kill()
         sleeper.wait()
         sup._survivors.clear()
+
+
+def test_restart_crash_after_health_not_reported_ok():
+    """Regression (16B): a child that crashed after restart()'s
+    health handshake but before restart returned still got an ok
+    health dict back (state=running, pid=None) — the settings
+    endpoint reported a successful restart over a corpse while
+    the monitor was still in backoff. The 15B latch fence twin:
+    restart's result is delivered only for the same live child
+    still RUNNING; otherwise fail closed retryable and let
+    ensure wait out the monitor's bounded recovery."""
+    config = SidecarConfig(
+        startup_timeout_s=10.0, shutdown_grace_s=3.0,
+        request_timeout_s=5.0, backoff_base_s=5.0,
+        backoff_max_s=10.0)
+    sup = SidecarSupervisor(config)
+    sup.start()
+    real_health = sup.health
+
+    def health_then_kill():
+        result = real_health()
+        child = sup._child
+        os.kill(child.proc.pid, signal.SIGKILL)
+        while child.proc.poll() is None:
+            pass
+        return result
+
+    sup.health = health_then_kill
+    try:
+        with pytest.raises(SidecarError) as exc:
+            sup.restart()
+        assert exc.value.retryable is True
+        assert "superseded" in exc.value.message
+    finally:
+        sup.health = real_health
+    sup.ensure_running(allow_start=False, wait_s=20.0)
+    assert sup.state is SupervisorState.RUNNING
+    assert sup.pid is not None
+    assert sup.health()["status"] == "ok"
+    sup.stop()
+
+
+def test_emergency_stop_preserves_failed_cause():
+    """Regression (16B): emergency-stopping an already-FAILED
+    supervisor overwrote last_error (the true cause: budget
+    exhausted / unpinned runtime / entry gone) with the canned
+    'emergency stop latched', so health/settings lost why it
+    failed. The latch still lands; the FAILED cause stands."""
+    config = SidecarConfig(
+        startup_timeout_s=10.0, shutdown_grace_s=3.0,
+        request_timeout_s=5.0, max_restarts=0,
+        backoff_base_s=0.1, backoff_max_s=1.0)
+    sup = SidecarSupervisor(config)
+    sup.start()
+    sup.kill_child_for_test()
+    assert wait_until(
+        lambda: sup.state is SupervisorState.FAILED, timeout_s=10.0)
+    cause = sup.status()["last_error"]
+    assert "budget exhausted" in cause
+    sup.emergency_stop()
+    status = sup.status()
+    assert status["emergency_stopped"] is True
+    assert status["needs_manual_restart"] is True
+    assert status["last_error"] == cause
+    assert sup.restart()["status"] == "ok"
+    sup.stop()
+
+
+def test_health_display_emergency_and_orphan_probe_wording():
+    """Regression (16B): (1) RUNNING with the emergency latch
+    landed (stop queued behind a restart) displayed
+    '双引擎运行中' beside a degraded status and a paused
+    message; (2) running beside a kill survivor while health
+    probes were failing claimed the new child was '正常提供判定'
+    while decisions were erroring. Display/message must match
+    the real state in both windows."""
+    import subprocess
+
+    from src.dual_engine.supervisor import _Child
+
+    sup = ensure_default_supervisor()
+    sup._emergency_stopped = True
+    try:
+        health = sidecar_health_check()
+        assert health["status"] == "degraded", health
+        assert health["display_status"] == "双引擎急停中", health
+    finally:
+        sup._emergency_stopped = False
+    sleeper = subprocess.Popen(["sleep", "30"])
+    sup._survivors.append(_Child(proc=sleeper, token="x"))
+    sup._health_probe_failures = 2
+    try:
+        health = sidecar_health_check()
+        assert health["status"] == "degraded", health
+        assert "正常提供判定" not in health["user_message"], health
+        assert "探针" in health["user_message"], health
+        assert health["needs_manual_restart"] is True, health
+    finally:
+        sup._health_probe_failures = 0
+        sleeper.kill()
+        sleeper.wait()
+        sup._survivors.clear()
+
+
+def test_spawn_handshake_bounded_by_startup_deadline(
+        tmp_path, monkeypatch):
+    """Regression (16B): startup_timeout_s bounded only the
+    ready-line wait; the handshake then got a fresh full
+    startup_timeout, so one spawn could take ~2x the configured
+    startup bound (and blow the restart endpoint / ensure wait
+    budgets built on it). The spawn deadline is overall: the
+    handshake gets only the time remaining after ready."""
+    from src.dual_engine.client import SidecarClient
+
+    real_entry = (Path(__file__).resolve().parents[1]
+                  / "sidecar" / "src" / "server.ts")
+    slow = tmp_path / "slow.ts"
+    slow.write_text(
+        "await new Promise(r=>setTimeout(r,3000));\n"
+        f'await import("file://{real_entry}");\n',
+        encoding="utf-8")
+    config = SidecarConfig(
+        startup_timeout_s=10.0, shutdown_grace_s=3.0,
+        request_timeout_s=5.0, server_entry=slow,
+        backoff_base_s=0.1, backoff_max_s=1.0)
+    captured: dict = {}
+    real_handshake = SidecarClient.handshake
+
+    def capturing_handshake(self, *, timeout_s=None):
+        captured["timeout_s"] = timeout_s
+        return real_handshake(self, timeout_s=timeout_s)
+
+    monkeypatch.setattr(
+        SidecarClient, "handshake", capturing_handshake)
+    sup = SidecarSupervisor(config)
+    sup.start()
+    try:
+        assert captured["timeout_s"] is not None
+        assert captured["timeout_s"] < 7.0, captured
+        assert sup.health()["status"] == "ok"
+    finally:
+        sup.stop()
