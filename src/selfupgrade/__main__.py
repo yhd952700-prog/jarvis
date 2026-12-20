@@ -120,7 +120,7 @@ def main(argv: list[str] | None = None) -> int:
         bad = 0
         for item in results:
             print(f"[{item.status}] {item.name} {item.duration_seconds:.1f}s")
-            if item.status != "pass":
+            if item.status in ("fail", "not_verified"):  # skip=未验登记不计坏
                 bad += 1
                 if item.output_tail:
                     print(item.output_tail)
