@@ -18,7 +18,10 @@ from typing import Any, Callable, Dict, List, Optional
 from fastapi import APIRouter, Body, Depends, Header, HTTPException, Request
 from pydantic import BaseModel, Field
 
-from src.tasks.natural_schedule import parse_natural_schedule
+from src.tasks.natural_schedule import (
+    NaturalScheduleUnavailable,
+    parse_natural_schedule,
+)
 from src.tasks.routines import (
     ACTION_AGENT_GOAL,
     ACTION_CHAT_MESSAGE,
@@ -318,7 +321,13 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
         schedule_text = (payload.schedule_text or "").strip()
         if trigger_type == TRIGGER_SCHEDULE and schedule_text:
             try:
-                parsed = parse_natural_schedule(schedule_text)
+                parsed = parse_natural_schedule(
+                    schedule_text, space_id=space_id)
+            except NaturalScheduleUnavailable as exc:
+                raise HTTPException(
+                    status_code=503,
+                    detail={"code": exc.code, "message": str(exc)},
+                )
             except ValueError as exc:
                 raise HTTPException(
                     status_code=422,
@@ -556,7 +565,14 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
         schedule_description = ""
         if payload.schedule_text is not None and (payload.schedule_text or "").strip():
             try:
-                parsed = parse_natural_schedule(payload.schedule_text)
+                parsed = parse_natural_schedule(
+                    payload.schedule_text,
+                    space_id=current.get("space_id"))
+            except NaturalScheduleUnavailable as exc:
+                raise HTTPException(
+                    status_code=503,
+                    detail={"code": exc.code, "message": str(exc)},
+                )
             except ValueError as exc:
                 raise HTTPException(
                     status_code=422,

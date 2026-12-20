@@ -45,6 +45,7 @@ import { dispatchApproval } from "./approval/approval-dispatch.ts";
 import { dispatchComputerLease } from "./computer-lease.ts";
 import { dispatchApproval as dispatchApprovalValidate } from "./approval/dispatch.ts";
 import { dispatchRoutinesSchedule } from "./routines-schedule.ts";
+import { dispatchNaturalSchedule } from "./natural-schedule.ts";
 import { dispatchBudgetPolicy } from "./budget-policy.ts";
 import { dispatchAccountEmail } from "./account-email.ts";
 import { dispatchMemberPolicy } from "./member-policy.ts";
@@ -290,6 +291,7 @@ async function dispatch(
     case "security.sandbox_validate":
     case "security.tool_policy":
     case "routines.schedule":
+    case "routines.natural":
     case "budget.policy":
     case "account.email":
     case "member.policy":
@@ -314,6 +316,12 @@ async function dispatch(
                 method: params.op as string,
                 params: params.payload as Record<string, unknown>,
               })
+            : method === "routines.natural"
+              ? dispatchNaturalSchedule({
+                  space_id: params.space_id as string,
+                  method: params.op as string,
+                  params: params.payload as Record<string, unknown>,
+                })
             : method === "budget.policy"
               ? dispatchBudgetPolicy({
                   space_id: params.space_id as string,

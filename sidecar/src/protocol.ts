@@ -197,6 +197,7 @@ export const METHOD_SCHEMAS: Record<
   "computer.lease": opMethod(1),
   "approval.validate": opMethod(1),
   "routines.schedule": opMethod(1),
+  "routines.natural": opMethod(1),
   "budget.policy": opMethod(1),
   "account.email": opMethod(1),
   "member.policy": opMethod(1),

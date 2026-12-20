@@ -287,6 +287,22 @@
       "sbom_component_name": "paperclip/dual-engine-workflow-definition",
       "type": "upstream_core_port",
       "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/tasks/natural_schedule.py Python judgement deleted (bilingual natural-language grammar, period words, weekday lists, monthly/weekend/hourly-minute shapes, descriptions/refusal hints, and the _fields_cron bypass that constructed cron outside the TS core); module is now adapter over src/dual_engine/natural_schedule.py, unrecognised text keeps ValueError 422 semantics, sidecar unavailable fails closed 503 natural_schedule_unavailable, never a fabricated cron",
+      "license": "Apache-2.0",
+      "license_file": "src/integrations/rakazo/LICENSE.txt",
+      "name": "rakazo-natural-schedule",
+      "notice_file": "src/integrations/rakazo/NOTICE.txt",
+      "notice_note": "Directory-level licence: packages/core/package.json declares Apache-2.0, covered by repository root LICENSE and NOTICE; no enterprise/ee/AGPL/BSL/SSPL paths. Schedule judgement form after packages/core/src/routines/schedule.ts; preset cron construction reuses routines-schedule.ts cronFromPreset (no second copy); bilingual grammar/descriptions/hints are JARVIS judgement moved verbatim.",
+      "paths": [
+        "packages/core/src/routines/schedule.ts"
+      ],
+      "ported_into": "sidecar/src/natural-schedule.ts (IPC routines.natural; Python adapter src/dual_engine/natural_schedule.py + src/tasks/natural_schedule.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "rakazo/dual-engine-natural-schedule",
+      "type": "upstream_core_port",
+      "version": "1cf4ae3349e602973d8212eb30edb941a26698b3"
     }
   ],
   "date": "2026-12-19",

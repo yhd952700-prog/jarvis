@@ -116,15 +116,24 @@ def test_ipc_routines_schedule_envelope_mismatch_refused():
 
 
 def test_natural_schedule_construction_via_ts_and_fail_closed(monkeypatch):
+    from src.dual_engine.natural_schedule import oneshot_client
     from src.tasks.natural_schedule import parse_natural_schedule
 
-    assert parse_natural_schedule("工作日 8:30")["cron"] == "30 8 * * 1-5"
-    assert parse_natural_schedule("每分钟")["cron"] == "*/1 * * * *"
+    client = oneshot_client()
+    assert parse_natural_schedule(
+        "工作日 8:30", client=client)["cron"] == "30 8 * * 1-5"
+    assert parse_natural_schedule(
+        "每分钟", client=client)["cron"] == "*/1 * * * *"
+    # Twelfth batch: weekend shape (former Python _fields_cron
+    # bypass) is TS-judged too and fails closed with the core.
+    assert parse_natural_schedule(
+        "周末 10 点", client=client)["cron"] == "0 10 * * 0,6"
     monkeypatch.setenv(
-        "JARVIS_DUAL_ENGINE_ROUTINES_TS_CORE", "/nonexistent/core.ts"
+        "JARVIS_DUAL_ENGINE_NATURAL_SCHEDULE_TS_CORE",
+        "/nonexistent/core.ts",
     )
     with pytest.raises(RuntimeError, match="fail-closed"):
-        parse_natural_schedule("每天早上 8 点")
+        parse_natural_schedule("周末 10 点", client=oneshot_client())
 
 
 def _runner_with_routine(tmp_path, schedule, next_run_at, space_id=None):

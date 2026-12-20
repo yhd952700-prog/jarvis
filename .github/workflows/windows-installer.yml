@@ -186,10 +186,17 @@ jobs:
           $srcSbomHash = (Get-FileHash compliance\DUAL-ENGINE-SBOM.json -Algorithm SHA256).Hash
           $paySbomHash = (Get-FileHash dist\payload\app\compliance\DUAL-ENGINE-SBOM.json -Algorithm SHA256).Hash
           if ($srcSbomHash -ne $paySbomHash) { throw "payload DUAL-ENGINE-SBOM.json != source registration" }
+          # 相对路径精确集（第十二批 C）：此前只比文件名，
+          # 子目录里的同名件与顶层件在集名上不可区分。
+          $runtimeRoot = (Resolve-Path dist\payload\app\runtime-node).Path
           $runtimeSet = Get-ChildItem dist\payload\app\runtime-node -Recurse -File |
-            ForEach-Object { $_.Name } | Sort-Object
+            ForEach-Object { $_.FullName.Substring($runtimeRoot.Length + 1) } | Sort-Object
           if (Compare-Object @("LICENSE", "node.exe") $runtimeSet) {
             throw "runtime-node payload set != node.exe + LICENSE"
+          }
+          $runtimeDirs = Get-ChildItem dist\payload\app\runtime-node -Recurse -Directory
+          if ($runtimeDirs) {
+            throw "runtime-node payload contains subdirectories"
           }
           # LICENSE 同源（第十批 C）：此前只验存在，payload LICENSE
           # 与暂存的官方件不一致（假冒/截断）可进 artifact。
@@ -198,7 +205,21 @@ jobs:
           if ($stagedLicenseHash -ne $payloadLicenseHash) {
             throw "payload runtime-node LICENSE != staged official LICENSE"
           }
-          Write-Host "payload node.exe official SHA256 + manifest/SBOM identity + runtime-node exact set + LICENSE identity verified"
+          # Payload LICENSE 直核 manifest 官方哈希（第十二批 C）：
+          # 此前只与暂存件同源（暂存时已核哈希，传递成立）；
+          # artifact 面直读 payload manifest 登记再核一遍，
+          # CRLF 归一化与暂存门同口径。
+          $payloadLicenseBytes = [System.IO.File]::ReadAllBytes(
+            (Resolve-Path dist\payload\app\runtime-node\LICENSE))
+          $payloadNormalized = [System.Text.Encoding]::UTF8.GetBytes(
+            [System.Text.Encoding]::UTF8.GetString($payloadLicenseBytes).Replace("`r`n", "`n"))
+          $payloadSha = [System.Security.Cryptography.SHA256]::Create()
+          $payloadLicenseActual = [System.BitConverter]::ToString(
+            $payloadSha.ComputeHash($payloadNormalized)).Replace("-", "").ToLower()
+          if ($payloadLicenseActual -ne $payloadManifest.node.license_sha256) {
+            throw "payload LICENSE SHA256 (CRLF-normalized) $payloadLicenseActual != official $($payloadManifest.node.license_sha256)"
+          }
+          Write-Host "payload node.exe official SHA256 + manifest/SBOM identity + runtime-node exact set + LICENSE identity/hash verified"
 
       # 安装生命周期实装（P0 线4）：payload 冒烟 13 步测的是未安装的 payload，
       # 这里把刚编译的 exe 真装到隔离目录，跑全新装/快捷方式实启/版本 Commit/
