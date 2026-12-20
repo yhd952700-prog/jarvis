@@ -33,6 +33,7 @@
 import React, { useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { DataTable, type ColumnDef } from "./data-table";
+import { RichTextMount } from "./rich-text-mount";
 
 export interface IslandTask {
   id: string;
@@ -329,7 +330,7 @@ function TaskList({ snap, bridge }: { snap: TaskSnapshot; bridge: TaskBridge }) 
             <div className="work-row" key={"v" + i}>
               <div>
                 审查辩论 · {r.verdictLabel}
-                <small>{r.summary}</small>
+                <small><RichTextMount text={r.summary} /></small>
               </div>
             </div>
           ))}

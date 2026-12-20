@@ -7150,6 +7150,107 @@
         }
       ]
     }
+  ,
+{
+  "type": "library",
+  "bom-ref": "pkg:npm/react-markdown@10.1.0",
+  "name": "react-markdown",
+  "version": "10.1.0",
+  "licenses": [
+    {
+      "license": {
+        "id": "MIT"
+      }
+    }
+  ],
+  "purl": "pkg:npm/react-markdown@10.1.0",
+  "properties": [
+    {
+      "name": "liuhao:embedded-in",
+      "value": "ui2-clean/assets/rich-text.js lazy chunk"
+    }
+  ]
+},
+{
+  "type": "library",
+  "bom-ref": "pkg:npm/remark-gfm@4.0.1",
+  "name": "remark-gfm",
+  "version": "4.0.1",
+  "licenses": [
+    {
+      "license": {
+        "id": "MIT"
+      }
+    }
+  ],
+  "purl": "pkg:npm/remark-gfm@4.0.1",
+  "properties": [
+    {
+      "name": "liuhao:embedded-in",
+      "value": "ui2-clean/assets/rich-text.js lazy chunk"
+    }
+  ]
+},
+{
+  "type": "library",
+  "bom-ref": "pkg:npm/lowlight@3.3.0",
+  "name": "lowlight",
+  "version": "3.3.0",
+  "licenses": [
+    {
+      "license": {
+        "id": "MIT"
+      }
+    }
+  ],
+  "purl": "pkg:npm/lowlight@3.3.0",
+  "properties": [
+    {
+      "name": "liuhao:embedded-in",
+      "value": "ui2-clean/assets/rich-text.js lazy chunk"
+    }
+  ]
+},
+{
+  "type": "library",
+  "bom-ref": "pkg:npm/hast-util-to-jsx-runtime@2.3.7",
+  "name": "hast-util-to-jsx-runtime",
+  "version": "2.3.7",
+  "licenses": [
+    {
+      "license": {
+        "id": "MIT"
+      }
+    }
+  ],
+  "purl": "pkg:npm/hast-util-to-jsx-runtime@2.3.7",
+  "properties": [
+    {
+      "name": "liuhao:embedded-in",
+      "value": "ui2-clean/assets/rich-text.js lazy chunk"
+    }
+  ]
+},
+{
+  "type": "library",
+  "bom-ref": "pkg:npm/highlight.js@11.11.2",
+  "name": "highlight.js",
+  "version": "11.11.2",
+  "licenses": [
+    {
+      "license": {
+        "id": "BSD-3-Clause"
+      }
+    }
+  ],
+  "purl": "pkg:npm/highlight.js@11.11.2",
+  "properties": [
+    {
+      "name": "liuhao:embedded-in",
+      "value": "ui2-clean/assets/rich-text.js lazy chunk"
+    }
+  ]
+}
   ],
   "dependencies": [
     {

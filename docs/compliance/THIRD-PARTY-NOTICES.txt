@@ -22,7 +22,7 @@ VersionInfo 后填写，不随包清单自动变化；第 7 节五家上游移�
   Tcl/Tk、Tix、MSVC、expat、zlib、libmpdec、Unicode、bzip2、liblzma、adodbapi、
   iconv、libxml2、libxslt 等）。本节按随包文件/DLL 逐项列示；审计脚本按逻辑
   组件归并计数，两者条目一一对应。
-- 前端 bundle 依赖：15 个（react 19.2.8、react-dom 19.2.8、scheduler 0.27.0、workbox-core/expiration/precaching/routing/strategies 7.4.1、monaco-editor 0.58.0、@xterm/xterm 6.0.0、@xterm/addon-fit 0.11.0、@xyflow/react 12.12.1、@tanstack/react-virtual 3.15.4、@tanstack/virtual-core 3.22.2、anser 2.4.0，均 MIT；Workbox 进入 ui2-workbench/sw.js，Monaco/xterm/React Flow/TanStack Virtual/anser 为 ui2-workbench/assets/ 懒加载 chunk，打开对应面才加载，不进首屏）。
+- 前端 bundle 依赖：20 个（react 19.2.8、react-dom 19.2.8、scheduler 0.27.0、workbox-core/expiration/precaching/routing/strategies 7.4.1、monaco-editor 0.58.0、@xterm/xterm 6.0.0、@xterm/addon-fit 0.11.0、@xyflow/react 12.12.1、@tanstack/react-virtual 3.15.4、@tanstack/virtual-core 3.22.2、anser 2.4.0、react-markdown 10.1.0、remark-gfm 4.0.1、lowlight 3.3.0、hast-util-to-jsx-runtime 2.3.7、highlight.js 11.11.2；除 highlight.js 为 BSD-3-Clause 外均 MIT；Workbox 进入 ui2-workbench/sw.js，Monaco/xterm/React Flow/日志查看器/富文本为 ui2-workbench/assets/ 懒加载 chunk，打开对应面才加载，不进首屏）。
 - 限制性许可证筛查：顶层（Python 发行包）0 个；嵌入层（runtime/ 与 licenses/ 覆盖的二进制/子包）2 个 LGPL-2.1（adodbapi、iconv）。二者均已附 LGPL-2.1 全文，并给出源码与可重链接方案（见第 3.1 节）；构建脚本在顶层检出 AGPL/GPL/LGPL/SSPL/Elastic-2.0/BSL/OpenRAIL/CC-BY-NC 时直接中止。
 - 许可证文本随包情况：MIT/BSD/Apache 等包的全文在
   runtime/Lib/site-packages/*.dist-info/licenses/ 内；运行时二进制、静态链接
@@ -228,6 +228,11 @@ VersionInfo 后填写，不随包清单自动变化；第 7 节五家上游移�
 | 13 | @tanstack/react-virtual | 3.15.4 | MIT（Copyright (c) 2021-present Tanner Linsley） | licenses/TanStackVirtual-MIT.txt | https://github.com/TanStack/virtual |
 | 14 | @tanstack/virtual-core | 3.22.2 | MIT（同上） | licenses/TanStackVirtual-MIT.txt | https://github.com/TanStack/virtual |
 | 15 | anser | 2.4.0 | MIT（Copyright (c) 2012-26 Ionică Bizău） | licenses/Anser-MIT.txt | https://github.com/IonicaBizau/anser |
+| 16 | react-markdown | 10.1.0 | MIT | licenses/ReactMarkdown-MIT.txt | https://github.com/remarkjs/react-markdown |
+| 17 | remark-gfm | 4.0.1 | MIT | licenses/RemarkGfm-MIT.txt | https://github.com/remarkjs/remark-gfm |
+| 18 | lowlight | 3.3.0 | MIT | licenses/Lowlight-MIT.txt | https://github.com/wooorm/lowlight |
+| 19 | hast-util-to-jsx-runtime | 2.3.7 | MIT | licenses/HastUtilToJsxRuntime-MIT.txt | https://github.com/syntax-tree/hast-util-to-jsx-runtime |
+| 20 | highlight.js | 11.11.2 | BSD-3-Clause | licenses/HighlightJs-BSD-3-Clause.txt | https://github.com/highlightjs/highlight.js |
 
 devDependencies（vite、vitest、typescript 等）不进入浏览器产物，不在本清单；Workbox 虽声明为 devDependencies，其代码进入 ui2-workbench/sw.js 产物，故列入上表。
 console/ 内的图标与 CSS 为自有资源，未检出第三方字体或 @font-face。
@@ -283,6 +288,11 @@ console/ 内的图标与 CSS 为自有资源，未检出第三方字体或 @font
 - licenses/React-MIT.txt            React / ReactDOM / Scheduler MIT
 - licenses/Workbox-MIT.txt          Workbox MIT（Copyright 2018 Google LLC）
 - licenses/Monaco-MIT.txt           Monaco Editor MIT（Microsoft）
+- licenses/ReactMarkdown-MIT.txt    react-markdown MIT
+- licenses/RemarkGfm-MIT.txt        remark-gfm MIT
+- licenses/Lowlight-MIT.txt         lowlight MIT
+- licenses/HastUtilToJsxRuntime-MIT.txt hast-util-to-jsx-runtime MIT
+- licenses/HighlightJs-BSD-3-Clause.txt highlight.js BSD-3-Clause
 - licenses/pywin32-BSD-3-Clause.txt pywin32 随包 BSD-3-Clause 文本
 - licenses/expat-MIT.txt            libexpat（pyexpat.pyd）MIT
 - licenses/zlib-License.txt         zlib（CPython 与 lxml 内置）Zlib

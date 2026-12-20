@@ -2692,3 +2692,38 @@ non_python_components:
     shipped: true
     source: https://github.com/IonicaBizau/anser
     evidence: 前端懒加载 chunk 依赖（日志查看器 ANSI SGR 解析为结构化 spans，文本节点渲染零 innerHTML，2026-12-19 前端新建议 B 片C 装入）；frontend/package.json+package-lock.json 实测 2.4.0，构建落 ui2-clean/assets/log-viewer.js 同步 ui2-workbench/assets/；全文 docs/compliance/licenses/Anser-MIT.txt。
+  - name: react-markdown
+    version: 10.1.0
+    license: MIT
+    category: frontend
+    shipped: true
+    source: https://github.com/remarkjs/react-markdown
+    evidence: 富文本懒加载 chunk ui2-clean/assets/rich-text.js（614,237B/gzip 158,809B）Markdown 唯一权威；frontend/package-lock.json 实测；全文 licenses/ReactMarkdown-MIT.txt。
+  - name: remark-gfm
+    version: 4.0.1
+    license: MIT
+    category: frontend
+    shipped: true
+    source: https://github.com/remarkjs/remark-gfm
+    evidence: 富文本 chunk GFM 表格/任务列表/脚注；全文 licenses/RemarkGfm-MIT.txt。
+  - name: lowlight
+    version: 3.3.0
+    license: MIT
+    category: frontend
+    shipped: true
+    source: https://github.com/wooorm/lowlight
+    evidence: 富文本 chunk 代码高亮（注册子集语法）；全文 licenses/Lowlight-MIT.txt。
+  - name: hast-util-to-jsx-runtime
+    version: 2.3.7
+    license: MIT
+    category: frontend
+    shipped: true
+    source: https://github.com/syntax-tree/hast-util-to-jsx-runtime
+    evidence: 富文本 chunk hast 转 React 节点；全文 licenses/HastUtilToJsxRuntime-MIT.txt。
+  - name: highlight.js
+    version: 11.11.2
+    license: BSD-3-Clause
+    category: frontend
+    shipped: true
+    source: https://github.com/highlightjs/highlight.js
+    evidence: lowlight 语法子集（bash/css/diff/go/java/javascript/json/markdown/python/rust/sql/typescript/xml/yaml）；全文 licenses/HighlightJs-BSD-3-Clause.txt。

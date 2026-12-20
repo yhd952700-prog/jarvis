@@ -1931,14 +1931,13 @@ Error generating stack: `+i.message+`
    仓库 NOTICE.md「Hermes Agent」节）。TS 类型剥除、其余逻辑逐字
    移植的函数：searchFold/fuzzyScore/fuzzyScoreMulti/fuzzyRank
    (apps/shared/src/fuzzy.ts)、reconnectBackoffDelayMs/isStableOpen
-   (apps/shared/src/reconnect-backoff.ts)、tableCells/inlineCode
-   (apps/desktop/src/lib/markdown-section.ts)、sanitizeLanguageTag
-   (apps/desktop/src/lib/markdown-code.ts)。
+   (apps/shared/src/reconnect-backoff.ts)。
    形态移植（React 组件不硬塞单文件）：IME Enter 守卫模式
-   (apps/desktop composer enter-stale-ime-flag 回归 #44135)、
-   markdown 安全子集渲染（Hermes 本体为 React+Streamdown 组件层，
-   待组件层分批；此处只用其纯函数 + 转义优先子集，绝不放行原始
-   HTML）。本文件为源，构建时逐字内联进 index.html（foundation
+   (apps/desktop composer enter-stale-ime-flag 回归 #44135)。
+   Markdown 渲染已收敛到富文本懒加载 chunk（react-markdown +
+   remark-gfm + lowlight，frontend/src/workbench/
+   rich-text.tsx 唯一权威）；此处旧手写 mdHTML 子集渲染已删除，
+   只留列表预览纯文本 mdPlain。本文件为源，构建时逐字内联进 index.html（foundation
    之后），build-candidate.py 校验内联副本防漂移。 */
 (function () {
   "use strict";
@@ -2031,135 +2030,6 @@ Error generating stack: `+i.message+`
     return options.jitter === false ? ceiling : Math.random() * ceiling;
   }
 
-  /* ---- markdown 纯函数（markdown-section.ts / markdown-code.ts） ---- */
-  function tableCells(line) {
-    var inner = String(line).trim().replace(/^\|/, "").replace(/\|$/, "");
-    return inner.split(/(?<!\\)\|/).map(function (cell) {
-      return cell.trim().replace(/\\\|/g, "|");
-    });
-  }
-  function inlineCode(text) {
-    return String(text).split(/(`[^`]+`)/).filter(Boolean).map(function (part) {
-      return part.startsWith("`") && part.endsWith("`")
-        ? { code: true, text: part.slice(1, -1) }
-        : { code: false, text: part };
-    });
-  }
-  var VALID_LANGUAGE_RE = /^[a-z0-9][a-z0-9+#-]*$/i;
-  function sanitizeLanguageTag(tag) {
-    var first = String(tag || "").trim().split(/\s/, 1)[0] || "";
-    return VALID_LANGUAGE_RE.test(first) && first.length <= 16 ? first.toLowerCase() : "";
-  }
-
-  /* ---- markdown 安全子集渲染（转义优先，原始 HTML 永不放行） ---- */
-  function escHtml(s) {
-    return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) {
-      return { "&": "&amp;", "<": "&lt;", ">": "&gt;",
-               '"': "&quot;", "'": "&#39;" }[c];
-    });
-  }
-  function inlineHTML(text) {
-    return inlineCode(text).map(function (span) {
-      if (span.code) return "<code>" + escHtml(span.text) + "</code>";
-      var h = escHtml(span.text);
-      h = h.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+|mailto:[^\s)]+)\)/g,
-        function (m, label, url) {
-          if (/&quot;|&#39;/.test(url)) return m;
-          return '<a href="' + url + '" target="_blank" rel="noopener noreferrer">' + label + "</a>";
-        });
-      h = h.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
-      h = h.replace(/(^|[^*])\*([^*\n]+)\*/g, "$1<em>$2</em>");
-      h = h.replace(/~~([^~]+)~~/g, "<del>$1</del>");
-      return h;
-    }).join("");
-  }
-  function isDelimiterRow(cells) {
-    return cells.length > 0 && cells.every(function (c) { return /^:?-{3,}:?$/.test(c); });
-  }
-  function mdHTML(text) {
-    var lines = String(text == null ? "" : text).replace(/\r\n?/g, "\n").split("\n");
-    var out = [], para = [], list = null, quote = [];
-    function flushPara() {
-      if (para.length) { out.push("<p>" + para.map(inlineHTML).join("<br>") + "</p>"); para = []; }
-    }
-    function flushList() {
-      if (list) {
-        out.push("<" + list.tag + ">" + list.items.map(function (it) {
-          return "<li>" + inlineHTML(it) + "</li>";
-        }).join("") + "</" + list.tag + ">");
-        list = null;
-      }
-    }
-    function flushQuote() {
-      if (quote.length) {
-        out.push("<blockquote>" + quote.map(inlineHTML).join("<br>") + "</blockquote>");
-        quote = [];
-      }
-    }
-    function flushAll() { flushPara(); flushList(); flushQuote(); }
-    for (var i = 0; i < lines.length; i++) {
-      var line = lines[i];
-      var fence = line.match(/^\s*(`{3,}|~{3,})\s*([^\s`~]*)\s*$/);
-      if (fence) {
-        flushAll();
-        var lang = sanitizeLanguageTag(fence[2]);
-        var body = [];
-        i++;
-        while (i < lines.length && !/^\s*(`{3,}|~{3,})\s*$/.test(lines[i])) {
-          body.push(lines[i]); i++;
-        }
-        out.push('<pre class="md-code"' + (lang ? ' data-lang="' + lang + '"' : "") +
-          "><code>" + escHtml(body.join("\n")) + "</code></pre>");
-        continue;
-      }
-      if (!line.trim()) { flushAll(); continue; }
-      if (/^\s*\|/.test(line) && i + 1 < lines.length &&
-          isDelimiterRow(tableCells(lines[i + 1]))) {
-        flushAll();
-        var head = tableCells(line);
-        var rows = [];
-        i += 2;
-        while (i < lines.length && /^\s*\|/.test(lines[i])) {
-          rows.push(tableCells(lines[i])); i++;
-        }
-        i--;
-        out.push('<div class="md-tablewrap"><table class="md-table"><thead><tr>' +
-          head.map(function (c) { return "<th>" + inlineHTML(c) + "</th>"; }).join("") +
-          "</tr></thead><tbody>" + rows.map(function (r) {
-            return "<tr>" + head.map(function (_, ci) {
-              return "<td>" + inlineHTML(r[ci] || "") + "</td>";
-            }).join("") + "</tr>";
-          }).join("") + "</tbody></table></div>");
-        continue;
-      }
-      var heading = line.match(/^(#{1,6})\s+(.*?)\s*#*\s*$/);
-      if (heading) {
-        flushAll();
-        var lvl = Math.min(6, heading[1].length + 2);
-        out.push("<h" + lvl + ' class="md-h">' + inlineHTML(heading[2]) + "</h" + lvl + ">");
-        continue;
-      }
-      if (/^\s*(-{3,}|\*{3,}|_{3,})\s*$/.test(line)) {
-        flushAll(); out.push('<hr class="md-hr">'); continue;
-      }
-      var ul = line.match(/^\s*[-*+]\s+(.*)$/);
-      var ol = line.match(/^\s*\d+[.)]\s+(.*)$/);
-      if (ul || ol) {
-        flushPara(); flushQuote();
-        var tag = ul ? "ul" : "ol";
-        if (!list || list.tag !== tag) { flushList(); list = { tag: tag, items: [] }; }
-        list.items.push((ul || ol)[1]);
-        continue;
-      }
-      var bq = line.match(/^\s*>\s?(.*)$/);
-      if (bq) { flushPara(); flushList(); quote.push(bq[1]); continue; }
-      flushList(); flushQuote();
-      para.push(line.trim());
-    }
-    flushAll();
-    return out.join("");
-  }
-
   /* 列表预览纯文本：剥 markdown 标记（标题/粗斜/代码/链接/列表），
      预览不露 ## ** 原始符号。 */
   function mdPlain(text) {
@@ -2201,10 +2071,6 @@ Error generating stack: `+i.message+`
     reconnectBackoffDelayMs: reconnectBackoffDelayMs,
     isStableOpen: isStableOpen,
     RECONNECT_STABLE_OPEN_MS: RECONNECT_STABLE_OPEN_MS,
-    tableCells: tableCells,
-    inlineCode: inlineCode,
-    sanitizeLanguageTag: sanitizeLanguageTag,
-    mdHTML: mdHTML,
     mdPlain: mdPlain,
     imeEnter: imeEnter
   });

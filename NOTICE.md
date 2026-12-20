@@ -203,3 +203,17 @@ task / usage / audit) is built on TanStack Table
 / `@fullcalendar/core` 6.1.15 (npm dependencies, MIT License, Copyright
 (c) 2021 Adam Shaw). Both are bundled into the islands build; no other
 table or calendar implementation is used.
+Rich text (react-markdown 10.1.0 MIT, remark-gfm 4.0.1 MIT,
+lowlight 3.3.0 MIT, hast-util-to-jsx-runtime 2.3.7 MIT,
+highlight.js 11.11.2 BSD-3-Clause; npm dependencies):
+`frontend/src/workbench/rich-text.tsx` is the sole Markdown
+rendering authority for chat / kind-card / task-review surfaces,
+built as the lazy chunk `ui2-clean/assets/rich-text.js`
+(614,237 bytes, gzip 158,809) and dynamic-imported same-origin
+only when a rich surface first mounts; raw HTML is never rendered
+(no rehype-raw; raw tags escaped as text), links/images/sources pass a fail-closed
+http/https/mailto gate. License texts:
+docs/compliance/licenses/{ReactMarkdown,RemarkGfm,Lowlight,
+HastUtilToJsxRuntime}-MIT.txt and HighlightJs-BSD-3-Clause.txt.
+Transitive unified/micromark/mdast/hast packages are MIT and are
+recorded in frontend/package-lock.json.
