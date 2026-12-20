@@ -1916,3 +1916,34 @@ bundle 354,456B、sync 双入口 md5 相等；pytest 见
 JOURNAL-frontend-five-fusion fe23 片A条。未动固定名/
 staging/releases/latest，未正式发布，enterprise/ee 未碰。
 待串行合并。
+
+## selfdev-b 前端自研面清查（2026-12-19，基线 681ca196，分支 selfdev/b-20261219）
+
+Hughes 令「不要自研先」：盘点 frontend/src/workbench + ui2-clean 作者源
+仍自研面，逐面核五家/全球成熟实现。已锁依赖仅 react/react-dom。
+真替换三面，全部走既有 JarvisFormat 单权威（Paperclip utils 移植面）
++ 平台 Intl（0 新增体积、输出逐字对版），删旧不留双实现：
+
+| 面 | 旧自研 | 候选核查（体积实测 npm unpackedSize） | 处置 |
+|---|---|---|---|
+| 日期/时间 | fmtTime/now()/rtFmt 手搓 padStart 拼接；files 岛 toLocaleString() 无 locale | date-fns 4.4.0 MIT 10,902,084B；dayjs 1.11.23 MIT 681,693B；Intl.DateTimeFormat 0B | 真替换：JarvisFormat.formatTime/formatDateTime（缓存 formatter，h23/en-CA 输出与旧逐字同）；files 岛经 FilesBridge.formatDateTime（回收站时间统一为 YYYY-MM-DD HH:mm，不再随系统 locale/带秒） |
+| 字节大小 | _fmtBytes + files sizeLabel + 散点 4 处（字节/KB/MB 三套口径） | pretty-bytes 7.2.0 MIT 25,102B（SI 十进制、kB 标签变）；bytes 3.1.2 MIT 12,270B（无空格）；Intl unit zh 输出 B/kB/MB 与现标签不符 | 真替换：JarvisFormat.formatBytes(n,compact) 单权威（Intl.NumberFormat 数字部 + 现标签保留）；删 _fmtBytes/sizeLabel 与散点；备份合计/技能 size_bytes 两处由恒 MB/恒 KB 统一为分级显示 |
+| 数字 | num() 作者源与 model-usage 岛两处重复裸 toLocaleString | Intl.NumberFormat 缓存实例 0B | 真替换：JarvisFormat.formatNumber；岛经既有 UsageBridge 通道删本地 num |
+
+登记保留（无合适成熟实现/无面，附证据与触发）：
+相对时间无面（语音 m:ss 的 Intl.DurationFormat digital 输出 0:01:05
+与现形态不符）；文本截断已 CSS text-overflow/line-clamp 原生、
+高亮无渲染面；模糊搜索 Hermes 移植、剪贴板/文本方向/CSV Rakazo
+移植、组织图 Paperclip 移植、金额/Token Paperclip 移植（Intl compact
+标签 1.5K/1.5万 与现 1.5k 不符）；Markdown 为 Hermes 纯函数 +
+转义优先安全子集，marked 18.4.2 MIT 716,346B + DOMPurify 3.5.1
+MPL/Apache 1,641,942B 体积与 XSS 面不值，触发=需完整 CommonMark 面；
+列表虚拟化现 roster 窗口化 80/批，@tanstack/react-virtual 3.15.4
+MIT 67,275B 需滚动容器行高测量且无卡顿证据，触发=单列表 >500 行
+实测卡顿；表单校验仅 required trim、URL 已原生构造器，zod 4.6.7
+MIT 6,148,944B 无 schema 复杂度可替，触发=跨字段/异步校验面；
+拖拽仅原生文件拖放、无排序面；图表/差异无面；React Flow/Monaco/
+xterm/PixiJS/OpenBone 已测不采用（本表 600-604 行）不重做；
+克隆/UUID 量级小且 foundation 为内联同步源，留地基批。
+防撞未碰：连接模型/设置页（jcFmtDate 日期偏好、legacyDate、
+settings-island）、前端24 adapter/console、V3-V10 收口行。
