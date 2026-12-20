@@ -38,7 +38,7 @@ def test_stage_payload_copies_ui2_and_requires_it():
     required = _tuple_assign("packaging/stage_payload.py", "_INSTALL_REQUIRED_PATHS")
     assert "ui2-workbench/index.html" in required
     assert "ui2-workbench/adapter.js" not in required  # F-02 旧 fork 已删
-    assert len(required) == 16  # 双引擎五项（sidecar 入口/node.exe/LICENSE/manifest/SBOM，第八批 C）
+    assert len(required) == 17  # 双引擎六项（sidecar 入口/go-engine/node.exe/LICENSE/manifest/SBOM，第十九批 C）
 
 
 def test_linux_probe_tree_and_upgrade_zip_carry_ui2():

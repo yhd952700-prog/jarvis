@@ -12,7 +12,9 @@
 //
 // Upstream provenance (stripped pure judgement, no second Runtime):
 // - Judge vote schema + aggregation after Agno (Apache-2.0)
-//   libs/agno/agno/eval/agent_as_judge.py: NumericJudgeResponse
+//   agent_as_judge.py under libs/agno/agno/ (judge module; exact
+//   upstream path registered in compliance/DUAL-ENGINE-SBOM.json):
+//   NumericJudgeResponse
 //   (score int 1-10 + reason), BinaryJudgeResponse (passed +
 //   reason), AgentAsJudgeResult.compute_stats() (pass_rate percent,
 //   avg/min/max/sample-std of scores, binary mode nulls). Agno's

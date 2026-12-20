@@ -11,6 +11,8 @@ on:
   push:
     paths:
       - "sidecar/**"
+      - "go-engine/**"
+      - "src/common/go_engine.py"
       - "src/dual_engine/**"
       - "src/computer/lease.py"
       - "src/gateway/skill_install.py"
@@ -109,6 +111,8 @@ on:
   pull_request:
     paths:
       - "sidecar/**"
+      - "go-engine/**"
+      - "src/common/go_engine.py"
       - "src/dual_engine/**"
       - "src/computer/lease.py"
       - "src/gateway/skill_install.py"
@@ -235,6 +239,22 @@ jobs:
       - name: Sidecar cores on pinned Node (zero-dependency node:test)
         run: node --test "sidecar/src/**/*.test.ts"
 
+      # Go 引擎（第十九批 C）：file.sha256 唯一权威 fail-closed，
+      # 无二进制时哈希类测试（installer hash check）在 CI 全灭；
+      # 按 go.mod 编译本机二进制到 go-engine/bin/ 并跑 go test，
+      # pytest 哈希路径真跑引擎不 skip。
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go-engine/go.mod
+
+      - name: Build Go engine (native, for hash-path tests)
+        run: |
+          mkdir -p go-engine/bin
+          cd go-engine
+          go vet ./...
+          go test ./...
+          go build -trimpath -o bin/jarvis-go-engine .
+
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
@@ -282,6 +302,7 @@ jobs:
             tests/test_dual_engine_security.py \
             tests/test_dual_engine_sidecar.py \
             tests/test_dual_engine_space_final.py \
+            tests/test_go_engine_file_hash.py \
             tests/test_sidecar_convergence.py \
             tests/governance/test_dual_engine_registry.py \
             tests/governance/test_authority_registry.py \

@@ -92,6 +92,32 @@ jobs:
         shell: pwsh
         run: node --test "sidecar/src/**/*.test.ts"
 
+      # Go 引擎随包二进制（第十九批 C）：file.sha256 唯一权威、
+      # fail-closed 无回落，此前 CI 不编译、payload 不带二进制，
+      # 装完哈希判定全灭。按 go-engine/go.mod 钉版编译 win-amd64
+      # 到 go-engine/bin/ 供 stage_payload PE 形态门暂存，并真跑
+      # engine.hello（协议 1 + file.sha256 方法）后才许入包。
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go-engine/go.mod
+
+      - name: Build and smoke Go engine (win-amd64)
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force go-engine\bin | Out-Null
+          Push-Location go-engine
+          go vet ./...
+          go test ./...
+          go build -trimpath -o bin\jarvis-go-engine.exe .
+          Pop-Location
+          $hello = '{"id":1,"method":"engine.hello","space_id":"system","params":{}}' |
+            & go-engine\bin\jarvis-go-engine.exe | ConvertFrom-Json
+          if ($hello.result.protocol -ne 1) { throw "go-engine protocol != 1" }
+          if ($hello.result.methods -notcontains "file.sha256") {
+            throw "go-engine methods missing file.sha256"
+          }
+          Write-Host "go-engine hello verified: $($hello.result.go_version)"
+
       - name: Install Inno Setup 6
         shell: pwsh
         run: |
@@ -139,6 +165,7 @@ jobs:
                            "dist\payload\app\ui2-workbench\rig\assets\rig-13\base.png",
                            "dist\payload\app\ui2-workbench\rig\assets\rig-14\base.png",
                            "dist\payload\app\sidecar\src\server.ts",
+                           "dist\payload\app\go-engine\bin\jarvis-go-engine.exe",
                            "dist\payload\app\compliance\DUAL-ENGINE-SBOM.json",
                            "dist\payload\app\runtime-node\node.exe",
                            "dist\payload\app\runtime-node\LICENSE",
@@ -197,6 +224,19 @@ jobs:
           $runtimeDirs = Get-ChildItem dist\payload\app\runtime-node -Recurse -Directory
           if ($runtimeDirs) {
             throw "runtime-node payload contains subdirectories"
+          }
+          # go-engine 精确集（第十九批 C）：多余二进制/子目录
+          # 不随 artifact 静默出包，与组装门同口径。
+          $goRoot = (Resolve-Path dist\payload\app\go-engine).Path
+          $goSet = Get-ChildItem dist\payload\app\go-engine -Recurse -File |
+            ForEach-Object { $_.FullName.Substring($goRoot.Length + 1) } | Sort-Object
+          if (Compare-Object @("bin\jarvis-go-engine.exe") $goSet) {
+            throw "go-engine payload set != bin/jarvis-go-engine.exe"
+          }
+          $goHash = (Get-FileHash dist\payload\app\go-engine\bin\jarvis-go-engine.exe -Algorithm SHA256).Hash
+          $stagedGoHash = (Get-FileHash go-engine\bin\jarvis-go-engine.exe -Algorithm SHA256).Hash
+          if ($goHash -ne $stagedGoHash) {
+            throw "payload go-engine binary != CI-built binary"
           }
           # LICENSE 同源（第十批 C）：此前只验存在，payload LICENSE
           # 与暂存的官方件不一致（假冒/截断）可进 artifact。

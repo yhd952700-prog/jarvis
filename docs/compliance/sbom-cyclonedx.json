@@ -2,11 +2,11 @@
   "components": [
     {
       "type": "library",
-      "bom-ref": "pkg:generic/jarvis-dual-engine-agno-crewai-dual-engine-review-debate@agno 913d32f069ad1f7762e12e010662a1cb4a6b2aa8; crewai bb07bbc1418718aea632550b16b7ec3194f1f46e",
-      "name": "agno-crewai/dual-engine-review-debate",
-      "version": "agno 913d32f069ad1f7762e12e010662a1cb4a6b2aa8; crewai bb07bbc1418718aea632550b16b7ec3194f1f46e",
+      "bom-ref": "pkg:generic/jarvis-dual-engine-agno-dual-engine-review-debate@913d32f069ad1f7762e12e010662a1cb4a6b2aa8",
+      "name": "agno/dual-engine-review-debate",
+      "version": "913d32f069ad1f7762e12e010662a1cb4a6b2aa8",
       "description": "Dual-engine component registered in compliance/DUAL-ENGINE-SBOM.json (upstream_core_port); bundled via packaging/dual-engine-manifest.json",
-      "purl": "pkg:generic/jarvis-dual-engine-agno-crewai-dual-engine-review-debate@agno 913d32f069ad1f7762e12e010662a1cb4a6b2aa8; crewai bb07bbc1418718aea632550b16b7ec3194f1f46e",
+      "purl": "pkg:generic/jarvis-dual-engine-agno-dual-engine-review-debate@913d32f069ad1f7762e12e010662a1cb4a6b2aa8",
       "properties": [
         {
           "name": "liuhao:registration",
@@ -464,6 +464,35 @@
         {
           "name": "liuhao:link-mode",
           "value": "static"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:generic/jarvis-dual-engine-crewai-dual-engine-review-debate@bb07bbc1418718aea632550b16b7ec3194f1f46e",
+      "name": "crewai/dual-engine-review-debate",
+      "version": "bb07bbc1418718aea632550b16b7ec3194f1f46e",
+      "description": "Dual-engine component registered in compliance/DUAL-ENGINE-SBOM.json (upstream_core_port); bundled via packaging/dual-engine-manifest.json",
+      "purl": "pkg:generic/jarvis-dual-engine-crewai-dual-engine-review-debate@bb07bbc1418718aea632550b16b7ec3194f1f46e",
+      "properties": [
+        {
+          "name": "liuhao:registration",
+          "value": "compliance/DUAL-ENGINE-SBOM.json"
+        },
+        {
+          "name": "liuhao:dual-engine-type",
+          "value": "upstream_core_port"
+        },
+        {
+          "name": "liuhao:ported-into",
+          "value": "sidecar/src/review-debate.ts (IPC review.debate; Python adapter src/dual_engine/review_debate.py)"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
         }
       ]
     },
@@ -2260,6 +2289,24 @@
       "purl": "pkg:pypi/jaraco-functools@4.6.0",
       "type": "library",
       "version": "4.6.0"
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:generic/jarvis-dual-engine-jarvis-go-engine@1.0.0",
+      "name": "jarvis-go-engine",
+      "version": "1.0.0",
+      "description": "Dual-engine component registered in compliance/DUAL-ENGINE-SBOM.json (first_party); bundled via packaging/dual-engine-manifest.json",
+      "purl": "pkg:generic/jarvis-dual-engine-jarvis-go-engine@1.0.0",
+      "properties": [
+        {
+          "name": "liuhao:registration",
+          "value": "compliance/DUAL-ENGINE-SBOM.json"
+        },
+        {
+          "name": "liuhao:dual-engine-type",
+          "value": "first_party"
+        }
+      ]
     },
     {
       "type": "library",

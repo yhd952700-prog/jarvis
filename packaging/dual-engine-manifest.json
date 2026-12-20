@@ -40,13 +40,14 @@
     "status": "bundled",
     "payload_paths": [
       "sidecar/",
+      "go-engine/bin/jarvis-go-engine.exe",
       "runtime-node/node.exe",
       "runtime-node/LICENSE",
       "packaging/dual-engine-manifest.json",
       "compliance/DUAL-ENGINE-SBOM.json"
     ],
-    "staged_by": "packaging/stage_payload.py copy_sidecar (Windows payload require_node_runtime=True; Linux probe tree copies sidecar sources, node runtime recorded as Windows-only skip)",
-    "node_runtime_source": "构建时由 JARVIS_NODE_RUNTIME_DIR 或 packaging/node-runtime/ 提供官方 Node 24.24.0 win-x64 发行目录（node.exe + LICENSE），不入库；stage_payload 校验 node.exe SHA256 与 manifest node.official_sha256 一致（唯一认版门，非 exe 的 node 靠 --version 字符串冒充一律拒绝，探测树亦不复制非 exe 暂存）、LICENSE 官方全文哈希门（CRLF 归一化等价）、sidecar payload 集恰为源非测试全集，任一不符中止出包。CI windows-installer 用 actions/setup-node 钉版暂存并在暂存时读 manifest 哈希 fail-closed 复核。",
+    "staged_by": "packaging/stage_payload.py copy_sidecar (Windows payload require_node_runtime=True incl. go-engine PE binary; Linux probe tree copies sidecar sources, node/go runtimes recorded as Windows-only skip)",
+    "node_runtime_source": "构建时由 JARVIS_NODE_RUNTIME_DIR 或 packaging/node-runtime/ 提供官方 Node 24.24.0 win-x64 发行目录（node.exe + LICENSE），不入库；stage_payload 校验 node.exe SHA256 与 manifest node.official_sha256 一致（唯一认版门，非 exe 的 node 靠 --version 字符串冒充一律拒绝，探测树亦不复制非 exe 暂存）、LICENSE 官方全文哈希门（CRLF 归一化等价）、sidecar payload 集恰为源非测试全集，任一不符中止出包。CI windows-installer 用 actions/setup-node 钉版暂存并在暂存时读 manifest 哈希 fail-closed 复核。 Go 引擎二进制由 JARVIS_GO_ENGINE_BIN 或 go-engine/bin/jarvis-go-engine.exe 暂存（CI 按 go-engine/go.mod 编译 win-amd64），stage_payload 以 PE32+ win-amd64 形态门校验、非 PE/缺失中止出包，组装门精确集复核，Windows 冒烟真跑 engine.hello。",
     "formal_package_built": false,
     "note": "bundled = 已入安装包清单与 payload 组装机制并登记总 SBOM/NOTICES；本片未打正式安装包、未发布，formal_package_built 如实为 false。"
   },

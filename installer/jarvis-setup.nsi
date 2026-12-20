@@ -203,6 +203,9 @@ Section "Jarvis 程序文件" SecMain
   IfFileExists "$INSTDIR\sidecar\src\server.ts" +2 0
   MessageBox MB_ICONSTOP "安装不完整：缺少 sidecar/src/server.ts。$\r$\n请用同一个安装包重新安装；若杀毒软件隔离过文件，先从隔离区恢复。"
   Abort
+  IfFileExists "$INSTDIR\go-engine\bin\jarvis-go-engine.exe" +2 0
+  MessageBox MB_ICONSTOP "安装不完整：缺少 go-engine/bin/jarvis-go-engine.exe。$\r$\n请用同一个安装包重新安装；若杀毒软件隔离过文件，先从隔离区恢复。"
+  Abort
   IfFileExists "$INSTDIR\runtime-node\node.exe" +2 0
   MessageBox MB_ICONSTOP "安装不完整：缺少 runtime-node/node.exe。$\r$\n请用同一个安装包重新安装；若杀毒软件隔离过文件，先从隔离区恢复。"
   Abort

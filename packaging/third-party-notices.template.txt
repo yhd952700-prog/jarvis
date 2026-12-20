@@ -402,6 +402,10 @@ JARVIS 双引擎随安装包分发 Node sidecar（无状态执行运行时，Pyt
 - jarvis-node-sidecar 1.0.0 — JARVIS 自有组件，零 npm 第三方依赖；
   随包路径 sidecar/（入口 sidecar/src/server.ts），归属声明见
   sidecar/NOTICE.md。
+- jarvis-go-engine 1.0.0 — JARVIS 自有 Go 引擎（go-engine/，
+  仅 Go 标准库，BSD-3-Clause 静态链入）；随包路径
+  go-engine/bin/jarvis-go-engine.exe（CI 按 go-engine/go.mod
+  编译 win-amd64，stage PE 形态门 + Windows engine.hello 冒烟）。
 - Rakazo dual-engine computer recovery — Apache License 2.0，commit
   1cf4ae3349e602973d8212eb30edb941a26698b3，适配于
   sidecar/src/computer-recovery.ts（上游
@@ -554,6 +558,24 @@ JARVIS 双引擎随安装包分发 Node sidecar（无状态执行运行时，Pyt
   元数据进 IPC、用户内容不进；global_legacy 桶），Python 判定
   已删、核心不可用 fail-closed 扫描抛错不伪造变更结论。
   许可证文本：src/integrations/paperclip/LICENSE.txt。
+- Agno dual-engine review debate — Apache License 2.0，commit
+  913d32f069ad1f7762e12e010662a1cb4a6b2aa8，判定形态移植于
+  sidecar/src/review-debate.ts（上游
+  libs/agno/agno/eval/agent_as_judge.py 判官投票 schema/聚合 +
+  libs/agno/agno/scorer/_fence.py fence_untrusted，无
+  enterprise/ee 路径）；辩论共识协议按 MassGen 公开投票协议
+  （仅协议、无代码移植），critique 契约见下一条 CrewAI 登记。
+  Python task_ledger 为单一真相（reviewing 门 +
+  review_verdict 事件），ids/scores 进 IPC、交付内容不进；
+  核心不可用 fail-closed 503、任务停 reviewing 不伪造通过。
+  许可证文本：sidecar/NOTICE.md。
+- CrewAI dual-engine review debate — MIT License，commit
+  bb07bbc1418718aea632550b16b7ec3194f1f46e，判定形态移植于
+  sidecar/src/review-debate.ts（上游
+  lib/crewai/src/crewai/tasks/llm_guardrail.py +
+  lib/crewai/src/crewai/utilities/guardrail.py critique 契约，
+  无 enterprise/ee 路径）；判官 schema/聚合见上一条 Agno
+  登记。许可证文本：sidecar/NOTICE.md。
 - Paperclip dual-engine governance form — MIT License，commit
   76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，审计事件形态适配于
   src/dual_engine/gate.py（DB store 未移植，避免第二真相）。
