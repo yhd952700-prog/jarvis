@@ -91,6 +91,11 @@ def main(argv: list[str]) -> int:
     src = (ROOT / "index.html").read_text(encoding="utf-8")
     foundation = (ROOT / "foundation.inline.js").read_text(encoding="utf-8")
     _load_validate()(src, foundation)
+    # 定版形态+按键清单双门：不过不构建、不交付（2026-12-21）。
+    sys.path.insert(0, str(ROOT))
+    from workbench_gate import check as _gate_check
+    _errors = _gate_check(src)
+    assert not _errors, "定版双门未过，禁止交付: " + "; ".join(_errors)
     chunks = {name: (ROOT / "assets" / name).read_text(encoding="utf-8")
               for name in LAZY_CHUNKS}
     out = build(src,
