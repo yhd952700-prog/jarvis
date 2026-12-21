@@ -6601,3 +6601,99 @@ def test_plain_stop_queued_before_restart_does_not_kill_recovery():
     finally:
         release_queued_stop.set()
         sup.stop()
+
+
+def test_emergency_stop_queued_before_restart_does_not_kill_recovery():
+    """Regression (68B): 67B made a queued plain stop stand
+    down when a manual restart entered after its intent won
+    the lifecycle lock and recovered first, but the emergency
+    twin still killed the recovery: emergency_stop latches
+    first and its kill queues, status invites a manual
+    restart, and a restart entered after the latch (the one
+    caller allowed to clear it) could win the lock ahead of
+    the queued kill, respawn, and report ok, only for the
+    earlier queued emergency_stop to re-assert the latch and
+    kill the recovered child. Later action wins everywhere
+    else; the queued emergency stop must likewise stand
+    down when a manual install blessed under its own latch
+    generation already recovered. A fresh emergency stop
+    entered after the recovery still latches and stops."""
+    import threading
+
+    config = SidecarConfig(
+        startup_timeout_s=10.0, shutdown_grace_s=2.0,
+        request_timeout_s=5.0, max_restarts=5,
+        restart_window_s=30.0, backoff_base_s=0.1,
+        backoff_max_s=1.0, health_probe_interval_s=60.0)
+    sup = SidecarSupervisor(config)
+    release_queued_estop = threading.Event()
+
+    class GatedLifecycleLock:
+        """Real RLock, except the queued-estop thread's first
+        acquire waits until the recovery restart completed:
+        forces the restart-wins-the-lock ordering."""
+
+        def __init__(self):
+            self._inner = threading.RLock()
+            self._gated = False
+
+        def acquire(self, timeout=-1):
+            if (threading.current_thread().name == "queued-estop"
+                    and not self._gated):
+                self._gated = True
+                release_queued_estop.wait(timeout=15.0)
+            if timeout == -1:
+                return self._inner.acquire()
+            return self._inner.acquire(timeout=timeout)
+
+        def release(self):
+            self._inner.release()
+
+        def __enter__(self):
+            self.acquire()
+            return self
+
+        def __exit__(self, *exc):
+            self.release()
+
+    try:
+        sup.start()
+        assert sup.health()["status"] == "ok"
+        pid_before = sup.pid
+        with sup._lock:
+            generation_before = sup._emergency_generation
+        sup._lifecycle_lock = GatedLifecycleLock()  # type: ignore[assignment]
+        stopper = threading.Thread(
+            target=sup.emergency_stop, name="queued-estop")
+        try:
+            stopper.start()
+            assert wait_until(
+                lambda: sup._emergency_generation
+                != generation_before), "latch never landed"
+            assert sup.emergency_stopped
+            assert sup.status()["needs_manual_restart"]
+            # Manual recovery entered after the latch wins
+            # the lock ahead of the queued kill.
+            assert sup.restart()["status"] == "ok"
+            pid_recovered = sup.pid
+            assert pid_recovered not in (None, pid_before)
+            assert sup.health()["status"] == "ok"
+        finally:
+            release_queued_estop.set()
+            stopper.join(timeout=15.0)
+        assert not stopper.is_alive()
+        # The earlier queued emergency stop must not latch
+        # or kill the recovery it predates.
+        assert not sup.emergency_stopped, sup.status()
+        assert sup.state is SupervisorState.RUNNING, sup.status()
+        assert sup.pid == pid_recovered
+        assert sup.health()["status"] == "ok"
+        assert sup.call("health", {})["status"] == "ok"
+        # A fresh emergency stop entered after the recovery
+        # still latches and stops.
+        sup.emergency_stop()
+        assert sup.emergency_stopped
+        assert sup.state is SupervisorState.STOPPED
+    finally:
+        release_queued_estop.set()
+        sup.stop()
