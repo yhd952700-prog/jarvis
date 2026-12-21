@@ -1177,3 +1177,13 @@ SOFTWARE.
   space_id/knowledge_gate_space_id cross-space claim
   refused); JARVIS knowledge gate rules preserved verbatim
   (80000-case differential parity vs deleted Python, 0 mismatches).
+## Dual-engine eightieth batch A: verification checklist core (2026-12-20)
+- sidecar/src/verification-checklist.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE). IPC verification.checklist with
+  Space envelope guard (global_legacy bucket, payload
+  space_id/verification_checklist_space_id cross-space claim
+  refused); JARVIS verification checklist rules preserved verbatim
+  (80000-case differential parity vs deleted Python, 0 mismatches).

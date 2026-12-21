@@ -30,6 +30,16 @@
 
 找不到 run_id 一律 404。挂载由收口员做（本模块只提供
 ``build_router``，不改 ``main.py``）。
+
+双引擎分工（第八十批 A）：清单判定（7 项状态派生、人工打勾只补
+pending、汇总计数、打勾裁决）唯一权威是 TS 核心
+``sidecar/src/verification-checklist.ts``（IPC
+``verification.checklist``，global_legacy 信封守卫）；本模块旧判定
+已删，只做适配——工作流/审计存储、链校验执行、条目标签/来源、
+证据文案、打勾人/评论渲染与时间戳留 Python，typed facts（状态
+枚举串、时间戳事实、事件 action 串、计数与下标）进 IPC，
+run_id/步骤名/证据文案/打勾人/评论/凭证不进。核心不可用
+fail-closed 抛错，绝不本地编造清单判定。
 """
 
 from __future__ import annotations
@@ -128,20 +138,6 @@ def _audit_count(run_id: str) -> int:
         return 0
 
 
-def _manual_checks(run_id: str) -> Dict[str, Dict[str, Any]]:
-    """已人工打勾的条目：item_id -> 打勾审计事件（取每条最新的）。"""
-    checks: Dict[str, Dict[str, Any]] = {}
-    for event in _audit_events(run_id):
-        details = event.get("details") if isinstance(event, dict) else None
-        if not isinstance(details, dict):
-            continue
-        if details.get("action") != MANUAL_CHECK_ACTION:
-            continue
-        item_id = str(details.get("item_id") or "")
-        if item_id in ITEM_IDS:
-            checks[item_id] = event
-    return checks
-
 
 def _item(
     item_id: str,
@@ -163,12 +159,46 @@ def _item(
     }
 
 
-def build_checklist(run: Dict[str, Any]) -> List[Dict[str, Any]]:
-    """按 run 的真实记录逐条派生清单。
+def _timestamp_fact(value: Any) -> Dict[str, Any]:
+    """Typed fact for a timestamp-ish value (no identity crosses IPC)."""
+    import math
 
-    规则：pending 的条目 evidence 一律为 None、checked_at 一律为
-    None；只有 passed / failed 才有证据文本与证据时间。
-    """
+    if value is None:
+        return {"truthy": False, "kind": "none", "num": None,
+                "special": None, "codepoints": []}
+    if isinstance(value, bool):
+        return {"truthy": value, "kind": "num",
+                "num": 1.0 if value else 0.0, "special": None,
+                "codepoints": []}
+    if isinstance(value, (int, float)):
+        number = float(value)
+        special = None
+        if math.isnan(number):
+            special = "nan"
+        elif math.isinf(number):
+            special = "inf" if number > 0 else "-inf"
+        return {"truthy": bool(value), "kind": "num",
+                "num": None if special else number, "special": special,
+                "codepoints": []}
+    if isinstance(value, str):
+        return {"truthy": bool(value), "kind": "str", "num": None,
+                "special": None,
+                "codepoints": [ord(ch) for ch in value]}
+    return {"truthy": bool(value), "kind": "other", "num": None,
+            "special": None, "codepoints": []}
+
+
+def _event_action(event: Any) -> Optional[str]:
+    details = event.get("details") if isinstance(event, dict) else None
+    if not isinstance(details, dict):
+        return None
+    action = details.get("action")
+    return action if isinstance(action, str) else None
+
+
+def _build_checklist_full(run: Dict[str, Any]):
+    """Adapter: extract typed facts, TS core judges, render evidence."""
+    from src.dual_engine import verification_checklist as contract
     from src.workflow.store import TERMINAL_APPROVAL_STATUSES
 
     store = get_workflow_store()
@@ -176,168 +206,154 @@ def build_checklist(run: Dict[str, Any]) -> List[Dict[str, Any]]:
     steps = store.list_steps(run_id)
     approvals = store.list_approvals(run_id=run_id, limit=300)
     events = _audit_events(run_id)
-    # 防循环自证：人工打勾事件不计入审计留痕证据。
-    real_events = [
-        event
-        for event in events
-        if not (
-            isinstance(event.get("details"), dict)
-            and event["details"].get("action") == MANUAL_CHECK_ACTION
-        )
-    ]
-    manual = _manual_checks(run_id)
-    items: List[Dict[str, Any]] = []
+    # The deleted judgement re-read audit events for manual checks;
+    # keep the same read pattern (manual indices address this list).
+    manual_source = _audit_events(run_id)
+    event_actions = [_event_action(event) for event in events]
+    # Execution gating only (audit count + chain verify are Python
+    # side effects); the verdict itself is the TS core's.
+    has_real = any(action != MANUAL_CHECK_ACTION for action in event_actions)
+    audit_total_count = _audit_count(run_id) if has_real else 0
+    chain_state = "not_run"
+    chain_total_events = 0
+    if has_real:
+        try:
+            from src.kernels.audit import verify_audit_integrity
 
-    for definition in ITEM_DEFINITIONS:
+            ok, chain_total_events = verify_audit_integrity()
+            chain_state = "ok" if ok else "failed"
+        except Exception:  # noqa: BLE001 - 校验失败按无证据处理
+            logger.warning("verification chain check failed: %s", run_id)
+            chain_state = "error"
+            chain_total_events = 0
+    manual_events = []
+    for index, event in enumerate(manual_source):
+        details = event.get("details") if isinstance(event, dict) else None
+        if not isinstance(details, dict):
+            continue
+        if details.get("action") != MANUAL_CHECK_ACTION:
+            continue
+        manual_events.append({
+            "item_id": str(details.get("item_id") or ""),
+            "event_index": index,
+        })
+    params = {
+        "run_status": str(run.get("status") or ""),
+        "run_finished": _timestamp_fact(run.get("finished_at")),
+        "run_updated": _timestamp_fact(run.get("updated_at")),
+        "steps": [
+            {
+                "status": str(step.get("status")),
+                "finished": _timestamp_fact(step.get("finished_at")),
+                "updated": _timestamp_fact(step.get("updated_at")),
+            }
+            for step in steps
+        ],
+        "approvals": [
+            {
+                "status": str(approval.get("status")),
+                "decided": _timestamp_fact(approval.get("decided_at")),
+                "updated": _timestamp_fact(approval.get("updated_at")),
+            }
+            for approval in approvals
+        ],
+        "terminal_statuses": sorted(TERMINAL_APPROVAL_STATUSES),
+        "event_actions": event_actions,
+        "audit_total_count": audit_total_count,
+        "chain_state": chain_state,
+        "chain_total_events": chain_total_events,
+        "manual_events": manual_events,
+    }
+    try:
+        outcome = contract.default_client().call(
+            "checklist", contract.GLOBAL_SPACE, params)
+    except contract.VerificationChecklistRefusalError as exc:
+        if exc.reason == "type_error":
+            raise TypeError(str(exc)) from exc
+        raise
+    verdicts = outcome["items"]
+    items: List[Dict[str, Any]] = []
+    for definition, verdict in zip(ITEM_DEFINITIONS, verdicts):
         item_id = definition["id"]
         label = definition["label"]
         source = definition["source"]
-        checked = manual.get(item_id)
-
-        if item_id == "run_completed":
-            status = str(run.get("status") or "")
-            finished_at = run.get("finished_at")
-            if status == "completed":
-                items.append(
-                    _item(
-                        item_id, label, source, "passed",
-                        f"run {run_id} status=completed，finished_at={_iso(finished_at)}",
-                        finished_at,
-                    )
-                )
-            elif status in ("failed", "cancelled"):
-                items.append(
-                    _item(
-                        item_id, label, source, "failed",
-                        f"run {run_id} status={status}，error={run.get('error') or ''}",
-                        run.get("finished_at") or run.get("updated_at"),
-                    )
-                )
-            else:
-                items.append(_item(item_id, label, source, "pending", None, None))
-        elif item_id == "steps_all_completed":
-            if not steps:
-                items.append(_item(item_id, label, source, "pending", None, None))
-            else:
-                bad = [s for s in steps if str(s.get("status")) in ("failed", "rejected", "cancelled")]
-                done = [s for s in steps if str(s.get("status")) == "completed"]
-                if bad:
-                    names = ", ".join(
-                        f"{s.get('node_id')}:{s.get('status')}" for s in bad
-                    )
-                    items.append(
-                        _item(
-                            item_id, label, source, "failed",
-                            f"{len(steps)} 个步骤中有 {len(bad)} 个失败：{names}",
-                            max(
-                                (s.get("finished_at") or s.get("updated_at") or 0)
-                                for s in bad
-                            ),
-                        )
-                    )
-                elif len(done) == len(steps):
-                    last = max(
-                        (s.get("finished_at") or s.get("updated_at") or 0)
-                        for s in steps
-                    )
-                    items.append(
-                        _item(
-                            item_id, label, source, "passed",
-                            f"{len(steps)}/{len(steps)} 个步骤 completed",
-                            last or None,
-                        )
-                    )
-                else:
-                    items.append(_item(item_id, label, source, "pending", None, None))
-        elif item_id == "audit_trail_present":
-            if real_events:
-                first = real_events[0]
-                total = _audit_count(run_id) - len(events) + len(real_events)
-                items.append(
-                    _item(
-                        item_id, label, source, "passed",
-                        f"审计链含 {total} 条与该 run 关联的事件"
-                        f"（首条 event_id={first.get('event_id')}，"
-                        f"时间 {_iso(first.get('timestamp'))}）",
-                        first.get("timestamp"),
-                    )
-                )
-            else:
-                items.append(_item(item_id, label, source, "pending", None, None))
-        elif item_id == "audit_chain_intact":
-            if not real_events:
-                items.append(_item(item_id, label, source, "pending", None, None))
-            else:
-                try:
-                    from src.kernels.audit import verify_audit_integrity
-
-                    ok, total_events = verify_audit_integrity()
-                except Exception:  # noqa: BLE001 - 校验失败按无证据处理
-                    logger.warning("verification chain check failed: %s", run_id)
-                    items.append(_item(item_id, label, source, "pending", None, None))
-                    continue
-                if ok:
-                    items.append(
-                        _item(
-                            item_id, label, source, "passed",
-                            f"审计链完整性校验通过（链上共 {total_events} 条事件）",
-                            time.time(),
-                        )
-                    )
-                else:
-                    items.append(
-                        _item(
-                            item_id, label, source, "failed",
-                            f"审计链完整性校验未通过（链上共 {total_events} 条事件）",
-                            time.time(),
-                        )
-                    )
-        elif item_id == "approvals_resolved":
-            if not approvals:
-                items.append(_item(item_id, label, source, "pending", None, None))
-            else:
-                pending = [
-                    a for a in approvals
-                    if str(a.get("status")) not in TERMINAL_APPROVAL_STATUSES
-                ]
-                if pending:
-                    items.append(_item(item_id, label, source, "pending", None, None))
-                else:
-                    decided = max(
-                        (a.get("decided_at") or a.get("updated_at") or 0)
-                        for a in approvals
-                    )
-                    items.append(
-                        _item(
-                            item_id, label, source, "passed",
-                            f"{len(approvals)} 条审批全部已决",
-                            decided or None,
-                        )
-                    )
-        elif item_id in ("teach_record", "test_results"):
-            # 全树查无按 run_id 关联的落盘证据源（见模块 docstring）：
-            # 恒为 pending，不编造。人工打勾是唯一的通过途径。
-            items.append(_item(item_id, label, source, "pending", None, None))
-        else:  # pragma: no cover - 定义表与分支一一对应
-            items.append(_item(item_id, label, source, "pending", None, None))
-
-        # 人工打勾只补 pending 的条目：有证据的 passed / failed 不动，
-        # 避免人工确认覆盖或冒充真实证据。
-        if checked is not None and items[-1]["status"] == "pending":
+        kind = verdict["evidence_kind"]
+        checked_by = None
+        if not verdict["checked_present"]:
+            checked_at = None
+        elif verdict["checked_source"] == "run_finished":
+            checked_at = run.get("finished_at")
+        elif verdict["checked_source"] == "run_updated":
+            checked_at = run.get("updated_at")
+        elif verdict["checked_source"] == "step":
+            step = steps[verdict["checked_index"]]
+            checked_at = step.get("finished_at") or step.get("updated_at") or 0
+        elif verdict["checked_source"] == "approval":
+            approval = approvals[verdict["checked_index"]]
+            checked_at = (approval.get("decided_at")
+                          or approval.get("updated_at") or 0)
+        elif verdict["checked_source"] == "event":
+            checked_at = events[verdict["checked_index"]].get("timestamp")
+        elif verdict["checked_source"] == "manual_event":
+            checked_at = manual_source[
+                verdict["checked_index"]].get("timestamp")
+        elif verdict["checked_source"] == "now":
+            checked_at = time.time()
+        else:
+            checked_at = None
+        if kind == "run_completed":
+            evidence = (f"run {run_id} status=completed，"
+                        f"finished_at={_iso(run.get('finished_at'))}")
+        elif kind == "run_failed":
+            evidence = (f"run {run_id} status={params['run_status']}，"
+                        f"error={run.get('error') or ''}")
+        elif kind == "steps_failed":
+            bad = [steps[i] for i in verdict["bad_indices"]]
+            names = ", ".join(
+                f"{s.get('node_id')}:{s.get('status')}" for s in bad)
+            evidence = f"{len(steps)} 个步骤中有 {len(bad)} 个失败：{names}"
+        elif kind == "steps_completed":
+            evidence = f"{len(steps)}/{len(steps)} 个步骤 completed"
+        elif kind == "audit_trail":
+            first = events[verdict["first_real_index"]]
+            evidence = (
+                f"审计链含 {verdict['audit_total']} 条与该 run 关联的事件"
+                f"（首条 event_id={first.get('event_id')}，"
+                f"时间 {_iso(first.get('timestamp'))}）")
+        elif kind == "chain_ok":
+            evidence = ("审计链完整性校验通过"
+                        f"（链上共 {verdict['chain_total_events']} 条事件）")
+        elif kind == "chain_failed":
+            evidence = ("审计链完整性校验未通过"
+                        f"（链上共 {verdict['chain_total_events']} 条事件）")
+        elif kind == "approvals_resolved":
+            evidence = f"{len(approvals)} 条审批全部已决"
+        elif kind == "manual":
+            checked = manual_source[verdict["manual_event_index"]]
             details = checked.get("details") or {}
-            # actor 以事件的 principal_id 为准：审计写入时会对 details
-            # 做脱敏（实测 details.actor 的 "root" 会被改写为 "<用户>"），
-            # principal_id 不受脱敏影响，是打勾人身份的真实记录。
-            actor = str(checked.get("principal_id") or details.get("actor") or "")
+            # actor 以事件的 principal_id 为准（details 会被脱敏）。
+            actor = str(checked.get("principal_id")
+                        or details.get("actor") or "")
             comment = str(details.get("comment") or "")
-            evidence = f"人工确认：{actor} 于 {_iso(checked.get('timestamp'))} 打勾"
+            evidence = (f"人工确认：{actor} 于 "
+                        f"{_iso(checked.get('timestamp'))} 打勾")
             if comment:
                 evidence += f"（{comment}）"
-            items[-1] = _item(
-                item_id, label, source, "passed", evidence,
-                checked.get("timestamp"), actor or None,
-            )
+            checked_by = actor or None
+        else:
+            evidence = None
+        items.append(_item(item_id, label, source, verdict["status"],
+                           evidence, checked_at, checked_by))
+    return items, outcome["summary"], verdicts
 
+
+def build_checklist(run: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """按 run 的真实记录逐条派生清单（判定在 TS 核心，见模块 docstring）。
+
+    规则：pending 的条目 evidence 一律为 None、checked_at 一律为
+    None；只有 passed / failed 才有证据文本与证据时间。
+    """
+    items, _summary, _verdicts = _build_checklist_full(run)
     return items
 
 
@@ -357,21 +373,13 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
             )
         return run
 
-    def _summary(items: List[Dict[str, Any]]) -> Dict[str, int]:
-        return {
-            "total": len(items),
-            "passed": sum(1 for item in items if item["status"] == "passed"),
-            "failed": sum(1 for item in items if item["status"] == "failed"),
-            "pending": sum(1 for item in items if item["status"] == "pending"),
-        }
-
     @router.get("/checklist")
     def get_checklist(
         run_id: str = Query(min_length=1),
         viewer: Any = Depends(dependency),
     ) -> Dict[str, Any]:
         run = _require_run(run_id)
-        items = build_checklist(run)
+        items, summary, _verdicts = _build_checklist_full(run)
         return {
             "run_id": run["run_id"],
             "run": {
@@ -381,7 +389,7 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
                 "def_id": run.get("def_id", ""),
             },
             "items": items,
-            "summary": _summary(items),
+            "summary": summary,
         }
 
     @router.post("/checklist/{item_id}/check")
@@ -396,12 +404,16 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
                 status_code=404,
                 detail={"code": "checklist_item_not_found", "message": f"清单条目不存在：{item_id}"},
             )
-        items = build_checklist(run)
+        items, _summary, verdicts = _build_checklist_full(run)
         current = next(item for item in items if item["id"] == item_id)
-        if current["status"] == "passed":
+        action = next(
+            verdict["check_action"]
+            for definition, verdict in zip(ITEM_DEFINITIONS, verdicts)
+            if definition["id"] == item_id)
+        if action == "already_checked":
             # 已通过（证据通过或已打勾）：幂等返回，不重复写审计。
             return {"run_id": run["run_id"], "item": current, "already_checked": True}
-        if current["status"] == "failed":
+        if action == "failed_conflict":
             raise HTTPException(
                 status_code=409,
                 detail={

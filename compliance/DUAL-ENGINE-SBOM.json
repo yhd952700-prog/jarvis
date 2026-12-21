@@ -1353,6 +1353,21 @@
       "sbom_component_name": "paperclip/dual-engine-knowledge-gate",
       "type": "upstream_core_port",
       "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/gateway/verification.py Python judgement deleted (delivery-verification checklist: seven items derived from landed evidence, manual check only filling pending and never overriding passed/failed evidence, summary counts, check action); module is now an adapter over src/dual_engine/verification_checklist.py (workflow/audit stores, chain verification execution, item labels/sources, evidence text, actor/comment rendering and timestamps stay Python single truth; only typed facts -- status enum strings, timestamp facts, event action strings, counts and indices -- cross IPC, never a run id, a step name, evidence text, the checking actor, a comment, user text or credential), sidecar unavailable fails closed (checklist calls raise, no fabricated verdict)",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-verification-checklist",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares MIT, covered by repository root LICENSE (MIT); no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form after packages/shared/src/validators/*; JARVIS verification-checklist rules moved verbatim (80000-case differential parity vs deleted Python, 0 mismatches).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/verification-checklist.ts (IPC verification.checklist; Python adapter src/dual_engine/verification_checklist.py + src/gateway/verification.py shapes)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-verification-checklist",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
     }
   ],
   "date": "2026-12-19",

@@ -53,6 +53,7 @@ on:
       - "src/cli/benchmark_commands.py"
       - "src/integrations/rakazo/layout_ratios.py"
       - "src/gateway/knowledge_context.py"
+      - "src/gateway/verification.py"
       - "src/ai/evidence_chain.py"
       - "src/gateway/dashboard.py"
       - "src/gateway/usage_summary.py"
@@ -217,6 +218,7 @@ on:
       - "src/cli/benchmark_commands.py"
       - "src/integrations/rakazo/layout_ratios.py"
       - "src/gateway/knowledge_context.py"
+      - "src/gateway/verification.py"
       - "src/ai/evidence_chain.py"
       - "src/gateway/dashboard.py"
       - "src/gateway/usage_summary.py"
@@ -484,6 +486,7 @@ jobs:
             tests/test_dual_engine_benchmark_judgement.py \
             tests/test_dual_engine_layout_ratios.py \
             tests/test_dual_engine_knowledge_gate.py \
+            tests/test_dual_engine_verification_checklist.py \
             tests/test_dual_engine_protocol_jsonschema_equivalence.py \
             tests/test_dual_engine_recovery.py \
             tests/test_dual_engine_routines_schedule.py \

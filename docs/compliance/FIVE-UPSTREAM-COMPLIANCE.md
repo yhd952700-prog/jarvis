@@ -1722,7 +1722,7 @@ International License and credited to NVIDIA where Settings lists it.
 ## Paperclip
 移植包：`src/integrations/paperclip/`
 
-#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `29528af26b0f8e0d019acd7e0369e882`, 66426 bytes, verbatim)
+#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `c447efcd7add2e422c593ef2dc050c98`, 67055 bytes, verbatim)
 
 ````markdown
 # Third-party notices — Paperclip ports
@@ -2904,9 +2904,19 @@ SOFTWARE.
   space_id/knowledge_gate_space_id cross-space claim
   refused); JARVIS knowledge gate rules preserved verbatim
   (80000-case differential parity vs deleted Python, 0 mismatches).
+## Dual-engine eightieth batch A: verification checklist core (2026-12-20)
+- sidecar/src/verification-checklist.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE). IPC verification.checklist with
+  Space envelope guard (global_legacy bucket, payload
+  space_id/verification_checklist_space_id cross-space claim
+  refused); JARVIS verification checklist rules preserved verbatim
+  (80000-case differential parity vs deleted Python, 0 mismatches).
 ````
 
-#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `06643454157e2e8a34e4cec2eafbc102`, 134501 bytes, verbatim)
+#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `e11ac022336ae9eecb283c29f80b6c64`, 136586 bytes, verbatim)
 
 ````json
 {
@@ -4469,6 +4479,29 @@ SOFTWARE.
         "src/gateway/knowledge_context.py"
       ],
       "wiring_status": "wired default on: knowledge gate"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, checklist calls raise, no fabricated verdict)",
+      "jarvis_path": "src/dual_engine/verification_checklist.py",
+      "jarvis_paths": [
+        "src/dual_engine/verification_checklist.py",
+        "sidecar/src/verification-checklist.ts",
+        "src/gateway/verification.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine eightieth batch A (2026-12-20): delivery-verification checklist judgement (seven items derived from landed evidence, manual check only filling pending and never overriding passed/failed evidence, summary counts, check action) true-ported to TypeScript sole authority sidecar/src/verification-checklist.ts (IPC verification.checklist, global_legacy Space envelope guard, fail-closed no fallback); Python src/gateway/verification.py judgement deleted, adapter only over src/dual_engine/verification_checklist.py (workflow/audit stores, chain verification execution, item labels/sources, evidence text, actor/comment rendering and timestamps stay Python single truth; only typed facts -- status enum strings, timestamp facts, event action strings, counts and indices -- cross IPC, never a run id, a step name, evidence text, the checking actor, a comment, user text or credential). Validator judgement form after packages/shared/src/validators/*; JARVIS criteria preserved verbatim (80000-case differential parity vs deleted Python, 0 mismatches).",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/verification-checklist.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/gateway/verification.py"
+      ],
+      "wiring_status": "wired default on: verification checklist"
     }
   ],
   "note": "Per-module SBOM registration (source of truth for the ported-upstream components). Merged into the root CycloneDX SBOM docs/compliance/sbom-cyclonedx.json by scripts/generate_sbom.py (ported-components step reads this file); do not hand-edit the generated root inventory.",
