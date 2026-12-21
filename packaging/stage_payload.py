@@ -849,6 +849,7 @@ import aiosqlite  # noqa: F401
 #   fastmcp / mcp    —— src/adapters/mcp/mcp_adapter.py（模块体导入，适配器按需加载）。
 #   prometheus_client—— src/observability/metrics.py（指标注册）。
 #   psutil           —— src/selfmod/sandbox.py（沙箱子进程守卫）。
+import limits  # noqa: F401  # src/common/rate_counting.py 构造时延迟导入，启动图带不上
 import requests  # noqa: F401
 import fastmcp  # noqa: F401
 import mcp  # noqa: F401

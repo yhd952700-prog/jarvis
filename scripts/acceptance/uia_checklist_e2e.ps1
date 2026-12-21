@@ -156,9 +156,11 @@ public static extern int GetWindowText(System.IntPtr hWnd, System.Text.StringBui
                 $probe = "Jarvis UIA " + [string]::Concat(
                     [char]0x4E2D, [char]0x6587, [char]0x8F93,
                     [char]0x5165, [char]0x63A2, [char]0x9488) + " 123"
-                [JarvisUia.Text]::SendMessage(
-                    [IntPtr]$hwnd, 0x000C, [IntPtr]::Zero, $probe) | Out-Null
+                try { $edit.SetFocus() } catch { $notes += "edit SetFocus failed" }
                 Start-Sleep -Milliseconds 300
+                Add-Type -AssemblyName System.Windows.Forms
+                [System.Windows.Forms.SendKeys]::SendWait($probe)
+                Start-Sleep -Milliseconds 500
                 $sb = New-Object System.Text.StringBuilder 256
                 [JarvisUia.Text]::GetWindowText([IntPtr]$hwnd, $sb, 256) | Out-Null
                 $back = $sb.ToString()
