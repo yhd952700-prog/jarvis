@@ -1111,6 +1111,21 @@
       "sbom_component_name": "paperclip/dual-engine-ledger-drilldown",
       "type": "upstream_core_port",
       "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/ai/ops_console.py Python judgement deleted (ops activity judgement (observe principal/actor/empty fallback match, state_change exclusion, 20-item cap after full scan; replay stable float(timestamp or 0) sort, correlation filter after sort, step numbers keeping sorted position)); module is now an adapter over src/dual_engine/ops_activity.py (audit events, pump status and ops store stay Python single truth; only typed facts -- identity-encoded principal/actor/bot/correlation/task codes, system event_type string or non-string kind, float-conversion outcome facts -- cross IPC, never a bot id, principal/correlation id, timestamp, outcome or credential), sidecar unavailable fails closed (call raises), never a fabricated activity view",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-ops-activity",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares MIT, covered by repository root LICENSE (MIT); no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form after packages/shared/src/validators/*; JARVIS ops-activity rules moved verbatim (80000-case differential parity vs deleted Python, 0 mismatches).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/ops-activity.ts (IPC ops.activity; Python adapter src/dual_engine/ops_activity.py + src/ai/ops_console.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-ops-activity",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
     }
   ],
   "date": "2026-12-19",

@@ -1052,20 +1052,106 @@ def export_drilldown(fmt: str, **kwargs: Any) -> Dict[str, Any]:
 # 5. A4 observe / takeover / release + task replay
 # ---------------------------------------------------------------------------
 
+# Observe / replay judgement sole authority is the TS core
+# sidecar/src/ops-activity.ts (dual64 A): this adapter only
+# identity-encodes principal/actor/bot/correlation/task
+# strings to codes, passes the system event_type string or
+# its non-string kind, and captures float(timestamp)
+# conversion outcome facts, so no bot id, principal or
+# correlation id, timestamp, outcome or credential crosses
+# IPC. Core unavailable fails closed (raises); no Python
+# fallback judgement runs and no activity view is fabricated.
+# Pump/store reads and item rendering stay Python.
+
+def _activity_who_fact(value: Any, code_of: Any) -> dict[str, Any]:
+    """Shape conversion: truthiness + str-form code, no judgement."""
+    if not value:
+        return {"truthy": False, "code": None}
+    return {"truthy": True, "code": code_of(str(value))}
+
+
+def _activity_stamp_fact(value: Any) -> dict[str, Any]:
+    """Shape conversion: float(value or 0) outcome fact.
+
+    A falsy timestamp never converts and sorts as 0; which
+    outcome applies, in which order, is judged only in TS.
+    """
+    if not value:
+        return {"truthy": False, "kind": "finite", "value": 0.0,
+                "error": None}
+    try:
+        converted = float(value)
+    except Exception as exc:  # noqa: BLE001 - error name is the fact
+        return {"truthy": True, "kind": "finite", "value": None,
+                "error": type(exc).__name__}
+    if converted != converted:
+        kind, number = "nan", None
+    elif converted in (float("inf"), float("-inf")):
+        kind = "inf" if converted > 0 else "-inf"
+        number = None
+    else:
+        kind, number = "finite", converted
+    return {"truthy": True, "kind": kind, "value": number, "error": None}
+
+
+def _activity_raise(verdict: dict[str, Any]) -> None:
+    error = verdict.get("error")
+    if error:
+        raise {"ValueError": ValueError, "TypeError": TypeError,
+               "OverflowError": OverflowError,
+               "AttributeError": AttributeError}.get(
+                   error, ValueError)(
+                       f"ops activity conversion failed: {error}")
+
+
 def observe_bot(bot_id: str, *, pump_status: Optional[Dict[str, Any]] = None,
                 audit_events: Optional[List[Dict[str, Any]]] = None,
                 store: Optional[OpsStateStore] = None) -> Dict[str, Any]:
+    from collections.abc import Mapping
+
+    from src.dual_engine.ops_activity import GLOBAL_SPACE, default_client
+
     store = store or get_ops_store()
     pumps = (pump_status if pump_status is not None else _default_pump_status()).get("pumps") or {}
     pump = pumps.get(str(bot_id)) or {}
     events = audit_events if audit_events is not None else _default_audit_events(limit=200)
+    event_list = list(events)
+    codes: dict[str, int] = {}
+
+    def code_of(text: str) -> int:
+        if text not in codes:
+            codes[text] = len(codes)
+        return codes[text]
+
+    bot_code = code_of(str(bot_id))
+    empty_code = code_of("")
+    event_facts: list[dict[str, Any]] = []
+    for e in event_list:
+        if not isinstance(e, Mapping):
+            event_facts.append({"bad": type(e).__name__})
+            continue
+        event_type = e.get("event_type")
+        event_facts.append({
+            "bad": None,
+            "principal": _activity_who_fact(e.get("principal_id"), code_of),
+            "actor": _activity_who_fact(e.get("actor"), code_of),
+            "event_type": {
+                "is_str": isinstance(event_type, str),
+                "value": event_type if isinstance(event_type, str) else None,
+            },
+        })
+    verdict = default_client().call("observe", GLOBAL_SPACE, {
+        "bot_code": bot_code, "empty_code": empty_code,
+        "events": event_facts,
+    })
+    _activity_raise(verdict)
     activity = [
-        {"event_type": e.get("event_type"), "outcome": e.get("outcome"),
-         "timestamp": e.get("timestamp"), "correlation_id": e.get("correlation_id")}
-        for e in events
-        if str(e.get("principal_id") or e.get("actor") or "") in (str(bot_id), "")
-        and e.get("event_type") != "state_change"
-    ][:20]
+        {"event_type": event_list[i].get("event_type"),
+         "outcome": event_list[i].get("outcome"),
+         "timestamp": event_list[i].get("timestamp"),
+         "correlation_id": event_list[i].get("correlation_id")}
+        for i in verdict["kept"]
+    ]
     return {
         "bot_id": str(bot_id), "mode": "live",
         "state": pump.get("state"), "current_item_id": pump.get("current_item_id"),
@@ -1095,6 +1181,10 @@ def release_bot(bot_id: str, *, actor: str = "owner",
 
 def replay_task(task_id: str, *, audit_events: Optional[List[Dict[str, Any]]] = None) -> Dict[str, Any]:
     """Read-only replay of a finished task from the audit chain."""
+    from collections.abc import Mapping
+
+    from src.dual_engine.ops_activity import GLOBAL_SPACE, default_client
+
     events = audit_events
     if events is None:
         try:
@@ -1103,15 +1193,41 @@ def replay_task(task_id: str, *, audit_events: Optional[List[Dict[str, Any]]] = 
             events = list(audit_query(correlation_id=str(task_id), limit=1000))
         except Exception:  # noqa: BLE001
             events = []
+    event_list = list(events)
+    codes: dict[str, int] = {}
+
+    def code_of(text: str) -> int:
+        if text not in codes:
+            codes[text] = len(codes)
+        return codes[text]
+
+    task_code = code_of(str(task_id))
+    event_facts: list[dict[str, Any]] = []
+    for e in event_list:
+        if not isinstance(e, Mapping):
+            event_facts.append({"bad": type(e).__name__})
+            continue
+        event_facts.append({
+            "bad": None,
+            "correlation_code": code_of(str(e.get("correlation_id") or "")),
+            "timestamp": _activity_stamp_fact(e.get("timestamp")),
+        })
+    verdict = default_client().call("replay", GLOBAL_SPACE, {
+        "task_code": task_code,
+        "include_all": audit_events is None,
+        "events": event_facts,
+    })
+    _activity_raise(verdict)
     steps = [
-        {"step": index + 1, "event_type": e.get("event_type"),
-         "outcome": e.get("outcome"), "timestamp": e.get("timestamp"),
-         "principal": e.get("principal_id")}
-        for index, e in enumerate(sorted(events, key=lambda item: float(item.get("timestamp") or 0)))
-        if str(e.get("correlation_id") or "") == str(task_id) or audit_events is None
+        {"step": kept["step"],
+         "event_type": event_list[kept["index"]].get("event_type"),
+         "outcome": event_list[kept["index"]].get("outcome"),
+         "timestamp": event_list[kept["index"]].get("timestamp"),
+         "principal": event_list[kept["index"]].get("principal_id")}
+        for kept in verdict["steps"]
     ]
     return {"task_id": str(task_id), "mode": "replay", "read_only": True,
-            "steps": steps, "count": len(steps)}
+            "steps": steps, "count": verdict["count"]}
 
 
 # ---------------------------------------------------------------------------
