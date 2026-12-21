@@ -684,7 +684,7 @@ def test_revoke_grant_outside_subtree_is_neutral_404(tree, client):
         ttl_seconds=600, issued_by="child1", allow_wildcard=True,
     )
     # 给 child1 一枚带 admin 声明的令牌：证明即使有管理员声明，也只能撤销
-    # 自己子树内的凭据。
+    # 自己子树内的凭据（撤销专用门放行活节点，子树判定在 handler）。
     token, _ = create_access_token(
         "child1", roles=["admin"], ttl=600,
         metadata={"kind": "human", "scope": "L1"},
