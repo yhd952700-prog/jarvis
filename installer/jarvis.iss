@@ -1879,17 +1879,19 @@ end;
 
 function InstalledAppVersion(const Target: String): String;
 var
+  RawAnsi: AnsiString;
   Raw, Rest, Quote: String;
   P, Q: Integer;
 begin
   Result := '';
-  if LoadStringFromFile(Target + '\src\version.py', Raw) then
+  if LoadStringFromFile(Target + '\src\version.py', RawAnsi) then
   begin
+    Raw := String(RawAnsi);
     { 行锚（第四十九批 C，同 PS1/Python versioning
       ^APP_VERSION）：此前裸 Pos 命中注释/docstring 里先提及
       的 APP_VERSION 即误读已装版本，降级守卫误判；单双引号
       同收（versioning 口径）。 }
-    P := Pos(Chr(10) + 'APP_VERSION', Raw);
+    P := Pos(#10 + 'APP_VERSION', Raw);
     if P > 0 then
       Inc(P)
     else if Copy(Raw, 1, 11) = 'APP_VERSION' then
@@ -2250,6 +2252,7 @@ procedure CheckRequiredFiles;
 var
   RequiredFiles: TArrayOfString;
   Problems: String;
+  ManifestAnsi: AnsiString;
   Manifest: String;
   ManifestOk: Boolean;
   RelSlash: String;
@@ -2285,7 +2288,9 @@ begin
   Problems := '';
   Manifest := '';
   ManifestOk := LoadStringFromFile(
-    ExpandConstant('{app}') + '\install-manifest.json', Manifest);
+    ExpandConstant('{app}') + '\install-manifest.json', ManifestAnsi);
+  if ManifestOk then
+    Manifest := String(ManifestAnsi);
   if not ManifestOk then
   begin
     Log('安装哈希清单缺失：install-manifest.json 不在安装目录');
@@ -2404,7 +2409,7 @@ begin
     else if C = '"' then
       Result := Result + '\"'
     else if Ord(C) < 32 then
-      Result := Result + '\u' + IntToHex(Ord(C), 4)
+      Result := Result + '\u' + Format('%.4x', [Ord(C)])
     else
       Result := Result + C;
   end;
