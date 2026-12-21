@@ -11,7 +11,6 @@
 
 from __future__ import annotations
 
-import os
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -99,3 +98,49 @@ def test_docker_gateway_non_loopback_host_rejected(monkeypatch):
 
 def test_loopback_peer_still_allowed_without_optin(monkeypatch):
     assert _allowed(monkeypatch, "127.0.0.1", dict(_LOOPBACK)) is True
+
+
+# --- E3 (run 50828387688): HostGuard Origin 与 local_session 同 opt-in ---
+
+def _guard(monkeypatch, env=None):
+    if env is None:
+        monkeypatch.delenv("JARVIS_LOCAL_SESSION_DOCKER_GATEWAY", raising=False)
+    else:
+        monkeypatch.setenv("JARVIS_LOCAL_SESSION_DOCKER_GATEWAY", env)
+    from src.gateway.main import HostGuardMiddleware
+
+    return HostGuardMiddleware(
+        app=None, allowed_hosts=["127.0.0.1", "localhost"],
+    )
+
+
+def test_hostguard_docker_gateway_origin_allowed_only_with_optin(monkeypatch):
+    origin, host = "http://127.0.0.1:18000", "127.0.0.1:18000"
+    assert _guard(monkeypatch)._same_origin_loopback_allowed(
+        origin, host, "172.18.0.1") is False
+    assert _guard(monkeypatch, env="1")._same_origin_loopback_allowed(
+        origin, host, "172.18.0.1") is True
+
+
+def test_hostguard_docker_gateway_origin_forwarded_rejected(monkeypatch):
+    guard = _guard(monkeypatch, env="1")
+    assert guard._same_origin_loopback_allowed(
+        "http://127.0.0.1:18000", "127.0.0.1:18000", "172.18.0.1",
+        forwarded=True) is False
+
+
+def test_hostguard_docker_gateway_public_peer_and_wrong_port_rejected(monkeypatch):
+    guard = _guard(monkeypatch, env="1")
+    assert guard._same_origin_loopback_allowed(
+        "http://127.0.0.1:18000", "127.0.0.1:18000", "203.0.113.9") is False
+    assert guard._same_origin_loopback_allowed(
+        "http://127.0.0.1:9999", "127.0.0.1:18000", "172.18.0.1") is False
+    assert guard._same_origin_loopback_allowed(
+        "http://evil.example", "127.0.0.1:18000", "172.18.0.1") is False
+
+
+def test_observability_forcing_primes_series_before_burst():
+    src = _read("scripts/verify_observability_loop.py")
+    assert "prime_status = _status()" in src
+    assert "time.sleep(12.0)" in src
+    assert 'host="0.0.0.0" if args.mode == "docker"' in src

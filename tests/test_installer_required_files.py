@@ -9,7 +9,7 @@
   * ``installer/jarvis.iss`` 装后核对块（REQUIRED-FILES-CHECK 标记内，
     第二十批 C 补：Inno 是 CI 真安装器，此前无装后核对）；
   * ``packaging/stage_payload.py`` 的 ``_INSTALL_REQUIRED_PATHS``（打包时对
-    这 16 项逐项算 SHA256 写进随包的 ``install-manifest.json``）。
+    这 19 项逐项算 SHA256 写进随包的 ``install-manifest.json``）。
 
 另钉住双引擎根传播（第二十批 C）：升级器 INSTALL_ROOTS 覆盖升级包
 全部根、双引擎三根严格剪枝、ISS [InstallDelete] 整根清、生命周期
@@ -316,8 +316,11 @@ def test_canonical_list_matches_iss():
 def test_iss_install_delete_clears_dual_engine_roots():
     """覆盖升级前整根清双引擎三根，旧 sidecar/二进制不残留混跑。"""
     text = ISS.read_text(encoding="utf-8-sig")
-    start = text.index("[InstallDelete]")
-    stop = text.index("[Dirs]", start)
+    # 锚行首节头:注释里提及 [UninstallDelete] 等节名时裸 index
+    # 会命中注释(E2:ISS 319行注释先于348行真节头,三根实物在
+    # 443行却判未清)。
+    start = text.index("\n[InstallDelete]\n")
+    stop = text.index("\n[Dirs]\n", start)
     block = text[start:stop]
     cleared = set(
         re.findall(
@@ -398,8 +401,8 @@ def test_iss_uninstall_delete_clears_dual_engine_roots():
     程序目录无用户数据（数据在数据目录）。
     """
     text = ISS.read_text(encoding="utf-8-sig")
-    start = text.index("[UninstallDelete]")
-    stop = text.index("\n[", start)
+    start = text.index("\n[UninstallDelete]\n")
+    stop = text.index("\n[", start + len("\n[UninstallDelete]\n"))
     block = text[start:stop]
     cleared = set(
         re.findall(

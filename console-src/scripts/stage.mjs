@@ -1,4 +1,4 @@
-import {cpSync,mkdirSync,rmSync} from 'fs';import {execSync} from 'child_process';
+import {cpSync,mkdirSync,readFileSync,rmSync,writeFileSync} from 'fs';import {execSync} from 'child_process';
 const root=new URL('../../',import.meta.url).pathname;const next=root+'console-next';const cons=root+'console';
 // Clean the staging dir BEFORE building so two generations of hashed
 // assets can never mix (the vite build uses emptyOutDir:false).
@@ -19,4 +19,18 @@ execSync('npm run build',{stdio:'inherit'});
 // copies from source, never back from the old dist.
 mkdirSync(next+'/theme',{recursive:true});
 cpSync(root+'console-src/theme',next+'/theme',{recursive:true});
+// Vite drops the /theme/*.css <link> tags from index.html at build time
+// (they are not bundle assets); the theme overlays are presentation-only
+// files served from theme/, so re-inject their links into the staged
+// index.html or the promoted dist silently loses both themes (ci-e1
+// rebuild found the links missing; dist contract test locks them).
+const indexPath=next+'/index.html';
+let indexHtml=readFileSync(indexPath,'utf8');
+for(const href of ['/theme/jarvis-theme.css','/theme/jarvis-future-theme.css']){
+ if(!indexHtml.includes(href)){
+  indexHtml=indexHtml.replace('</head>',
+   '    <link rel="stylesheet" href="'+href+'">\n  </head>');
+ }
+}
+writeFileSync(indexPath,indexHtml);
 console.log('staged console-next/');

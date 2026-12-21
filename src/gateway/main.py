@@ -1188,7 +1188,8 @@ class HostGuardMiddleware:
         return loopback_origin_allowed(origin, self.loopback_port, client_host)
 
     def _same_origin_loopback_allowed(
-        self, origin: str, raw_host: str, client_host: str
+        self, origin: str, raw_host: str, client_host: str,
+        forwarded: bool = False,
     ) -> bool:
         """桌面壳同源写请求放行：Origin 与 Host 同为回环且同端口。
 
@@ -1197,9 +1198,32 @@ class HostGuardMiddleware:
         写入前已建好）时，本机控制台的写请求被误杀。同源判定改以请求
         本身为据：浏览器无法伪造 ``Origin``，跨站页面的 Origin 与 Host
         必然不同；再叠加 TCP 对端必须是回环，公网来源不放宽。
+
+        Docker 部署例外（与 auth.local_session 同一 opt-in、同一残余
+        风险口径）：prod compose 只绑宿主回环发布端口，容器内看到的
+        对端是 docker 桥网关（RFC1918 私有）而非回环；显式开启
+        ``JARVIS_LOCAL_SESSION_DOCKER_GATEWAY=1`` 且无转发头时，私有
+        对端 + 回环 Origin/Host 同端口视为宿主本机直达。默认关；
+        带 X-Forwarded-For/Forwarded（经反代）一律不走这条路。
+        Deployed run 50828387688 的 console 403 即缺这一条：本机会话
+        已放行、写请求 Origin 守卫仍误杀，工作台加载不出来。
         """
         if not _is_loopback_address(client_host):
-            return False
+            if forwarded or os.environ.get(
+                "JARVIS_LOCAL_SESSION_DOCKER_GATEWAY", ""
+            ).strip() != "1":
+                return False
+            try:
+                import ipaddress
+
+                addr = ipaddress.ip_address((client_host or "").strip())
+            except ValueError:
+                return False
+            if not any(
+                addr in ipaddress.ip_network(net)
+                for net in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")
+            ):
+                return False
         parsed = _parse_origin(origin)
         if parsed is None or parsed.scheme != "http":
             return False
@@ -1285,7 +1309,13 @@ class HostGuardMiddleware:
             and origin
             and not (
                 self._origin_allowed(origin, client[0])
-                or self._same_origin_loopback_allowed(origin, raw_host, client[0])
+                or self._same_origin_loopback_allowed(
+                    origin, raw_host, client[0],
+                    forwarded=bool(
+                        headers.get("x-forwarded-for")
+                        or headers.get("forwarded")
+                    ),
+                )
                 or self._lan_origin_allowed(origin, raw_host)
             )
         ):
