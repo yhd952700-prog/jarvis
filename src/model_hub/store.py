@@ -47,7 +47,6 @@ def default_db_path() -> str:
     return hidden_repo_store_path(DB_FILENAME, env_var=DB_ENV_VAR)
 
 
-
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS providers (
     provider_id   TEXT PRIMARY KEY,

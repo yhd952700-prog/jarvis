@@ -34,6 +34,9 @@ from pathlib import Path
 from typing import Any, Callable, Dict, Optional
 from urllib.parse import quote
 
+from .notify_text import shorten_text as _shorten
+from .push_ledger import notify_once as _notify_once
+
 logger = logging.getLogger("jarvis.approval_push")
 
 #: 审批种类（台账与深链的 kind 口径）。
@@ -52,9 +55,6 @@ def _ledger_path() -> Path:
     from .webpush import push_dir
 
     return push_dir() / "approval_push_ledger.json"
-
-
-from .notify_text import shorten_text as _shorten
 
 
 def approval_deep_link(approval_id: str) -> str:
@@ -144,17 +144,12 @@ def push_ledger() -> Dict[str, Any]:
         return _load_ledger()
 
 
-
-
 # --------------------------------------------------------------------------- #
 # 发送（best-effort，永不抛给调用方）
 # --------------------------------------------------------------------------- #
 
 #: 推送发送函数（可注入，测试用捕获函数）；默认走 webpush.send_push。
 Sender = Callable[..., Dict[str, Any]]
-
-
-from .push_ledger import notify_once as _notify_once
 
 
 def _notify(

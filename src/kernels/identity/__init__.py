@@ -2987,6 +2987,7 @@ class IdentityManager(Kernel):
                 },
             }
 
+
 # Global identity manager instance
 _global_manager: Optional[IdentityManager] = None
 _global_lock = threading.Lock()

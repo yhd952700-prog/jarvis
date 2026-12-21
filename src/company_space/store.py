@@ -76,12 +76,14 @@ _OFFICE_LAYOUT_KEYS = {"theme_color", "scale", "cutaway", "style", "zones", "fur
 _OFFICE_FORBIDDEN = {"employee", "employees", "bot", "bots", "task", "tasks",
                      "member", "members", "credential", "credentials", "memory", "chat"}
 
+
 def validate_office_layout(layout):
     """布局只许设计字段；员工/任务/凭证等业务数据混入即拒绝。"""
     if layout is None:
         return {}
     if not isinstance(layout, dict):
         raise ValueError("office layout must be an object")
+
     def walk(v):
         if isinstance(v, dict):
             for k, x in v.items():
@@ -106,6 +108,7 @@ def validate_office_layout(layout):
     if len(json.dumps(out)) > 16384:
         raise ValueError("office layout too large")
     return out
+
 
 #: Jarvis 本体固定 id（与 workbench JARVIS_ID 同值）：总负责人，
 #: 归属=全部空间，不是 Bot 行、不钉单一 Space。

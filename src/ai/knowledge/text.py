@@ -72,6 +72,7 @@ MAX_QUERY_TERMS = 32
 CHUNK_SIZE = 600
 CHUNK_OVERLAP = 60
 
+
 class TextExtractionError(Exception):
     """带 HTTP 语义的提取失败；路由层直接映射状态码。"""
 

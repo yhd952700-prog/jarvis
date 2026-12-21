@@ -187,7 +187,6 @@ class ExampleStore(SqliteCloseMixin):
     def db_path(self) -> str:
         return self._db_path
 
-
     def _insert(self, row: Dict[str, Any]) -> None:
         with self._lock:
             self._conn.execute(
@@ -257,8 +256,6 @@ class ExampleStore(SqliteCloseMixin):
             )
             self._conn.commit()
         return cursor.rowcount > 0
-
-
 
 
 _store_singleton: LazySingleton[ExampleStore] = LazySingleton(

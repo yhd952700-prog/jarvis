@@ -58,8 +58,6 @@ class HermesTextSanitizeDisabled(RuntimeError):
     """Raised when the Hermes text-sanitize port is used while disabled."""
 
 
-
-
 def text_sanitize_enabled() -> bool:
     """Default ON; explicit 0/false/no/off is the rollback."""
     return env_flag(ENABLED_ENV)

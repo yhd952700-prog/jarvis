@@ -48,6 +48,7 @@ class CapacityReport:
             "warnings": list(self.warnings),
         }
 
+
 logger = logging.getLogger(__name__)
 
 

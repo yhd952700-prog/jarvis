@@ -66,7 +66,7 @@ class MaxRetriesExceededError(Exception):
         self.last_exception = last_exception
         super().__init__(
             message or f"Max retries ({attempts}) exceeded. "
-                       f"Last error: {last_exception}"
+            f"Last error: {last_exception}"
         )
 
 
@@ -242,7 +242,6 @@ class Retry(CallDecoratorMixin):
         """
         with self._lock:
             return RetryStats(**self._stats.to_dict())
-
 
     def _calculate_delay(self, attempt: int) -> float:
         """Delay before retry ``attempt`` (0-indexed), via tenacity's wait.

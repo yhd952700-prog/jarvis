@@ -357,6 +357,7 @@ def pick_model(
         "note": note,
     }
 
+
 __all__ = [
     "ASSUMED_OUTPUT_TOKENS",
     "auto_pick_enabled",

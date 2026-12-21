@@ -39,7 +39,6 @@ MASCOT_PNG_CANDIDATES = (
 )
 
 
-
 def mascot_icon_path(root: Optional[Path] = None) -> Optional[Path]:
     """蛋形吉祥物 ICO 路径；找不到返回 None（调用方静默回退）。
 

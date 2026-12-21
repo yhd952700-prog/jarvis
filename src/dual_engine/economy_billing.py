@@ -223,7 +223,6 @@ def oneshot_client() -> EconomyBillingClient:
         node_oneshot_transport(default_ts_core_path()))
 
 
-
 _resident_client: EconomyBillingClient | None = None
 
 

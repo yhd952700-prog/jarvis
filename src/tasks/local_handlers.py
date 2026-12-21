@@ -45,6 +45,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from dataclasses import dataclass as _dataclass
 from datetime import datetime, timedelta, timezone
 from typing import Any, Callable, Dict, List, Optional
 
@@ -71,6 +72,14 @@ from src.tasks.reminders import (
 from src.tasks.routines import ROUTINE_FIRE_JOB
 from src.tasks.system_jobs import register_system_jobs, seed_system_jobs
 from src.upgrade.update_check import register_update_check_job, seed_update_check_job
+
+# 清单（local_job_manifest/optional_job_group_manifest）以字符串名在
+# 调用时经模块 globals 解析以下导入函数；显式引用登记，防误删导入。
+_STRING_RESOLVED_HANDLERS = (
+    _make_cost_anomaly_handler, seed_cost_anomaly,
+    register_system_jobs, seed_system_jobs,
+    register_update_check_job, seed_update_check_job,
+)
 
 AuditSink = Callable[[str, str, Dict[str, Any]], None]
 
@@ -794,9 +803,6 @@ async def routine_triggers_poll(
 # 新增周期作业只改清单一行，禁止在 register/seed/build 里再散写。
 # ---------------------------------------------------------------------------
 
-from dataclasses import dataclass as _dataclass
-
-
 @_dataclass(frozen=True)
 class LocalJobSpec:
     name: str
@@ -900,7 +906,6 @@ def _seed_retention(scheduler: LocalScheduler) -> int:
     return _seed_daily(
         scheduler, RETENTION_JOB,
         next_daily_retention_run, _retention_job_key)
-
 
 
 def _seed_memory_sleep(scheduler: LocalScheduler) -> int:
@@ -1141,7 +1146,6 @@ def _make_retention_handler(scheduler: LocalScheduler):
         return await retention_daily(scheduler, **payload)
 
     return handler
-
 
 
 def _make_memory_sleep_handler(scheduler: LocalScheduler):

@@ -44,7 +44,6 @@ _CHUNK = 1024 * 1024
 _MAX_IN_MEMORY_SIGNATURE_BYTES = 512 * 1024 * 1024
 
 
-
 def _artifact_filename(release: ReleaseInfo, location: str) -> str:
     name = Path(location.split("?", 1)[0]).name if "://" not in location else Path(
         location.split("?", 1)[0]

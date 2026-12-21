@@ -555,6 +555,7 @@ class ResourceQuotaManager(Kernel):
                 "violations": len(self.enforce_limits()),
             }
 
+
 # Global resource manager instance
 _global_manager: Optional[ResourceQuotaManager] = None
 _global_lock = threading.Lock()

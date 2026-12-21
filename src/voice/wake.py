@@ -769,7 +769,6 @@ _WAKE_EVENTS: List[Dict[str, Any]] = []
 _LAST_WAKE_AT: Optional[str] = None
 
 
-
 def _record_wake(source_label: str) -> None:
     """记一笔唤醒事件（上次时间 + 列表，面板可见；只记时间与来源，不存音频）。"""
     global _LAST_WAKE_AT

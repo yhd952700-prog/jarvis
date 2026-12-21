@@ -97,7 +97,7 @@ class LocalEnvironment:
             except OSError as exc:  # binary missing / not executable
                 return {"exit_code": None, "timed_out": False,
                         "stdout": cap_output(b"", secret_values=secret_values,
-                                         max_bytes=self.config.max_output_bytes),
+                                             max_bytes=self.config.max_output_bytes),
                         "stderr": cap_output(str(exc).encode(),
                                              secret_values=secret_values,
                                              max_bytes=self.config.max_output_bytes),

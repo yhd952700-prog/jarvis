@@ -43,6 +43,7 @@ SYNC_WARNING = (
     "同步执行，可能耗时数分钟；请前端延长请求超时，并通过 GET /v1/upgrade/status 查看进度。"
 )
 
+
 class ApplyRequest(BaseModel):
     confirm: bool = Field(
         default=False,

@@ -148,7 +148,6 @@ def _notify_correction(draft: Dict[str, Any], action: str) -> None:
         logger.warning("teach correction hook failed", exc_info=True)
 
 
-
 def validate_event(raw: Any) -> Dict[str, Any]:
     """按 EXEC 契约校验并归一一个桌面动作事件。"""
     if not isinstance(raw, dict):
@@ -507,7 +506,6 @@ class TeachStore(SqliteCloseMixin):
         with self._lock:
             self._conn.executescript(_SCHEMA)
             self._conn.commit()
-
 
     # 会话
     def create_session(self, *, owner_account_id: str, name: str, note: str = "") -> Dict[str, Any]:

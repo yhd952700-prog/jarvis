@@ -61,7 +61,6 @@ MAX_FILE_BYTES = 64 * 1024 * 1024
 MAX_FILES_BYTES = 64 * 1024 * 1024
 
 
-
 def _iso_from_epoch(value: Any) -> str:
     try:
         stamp = float(value or 0)
@@ -73,6 +72,8 @@ def _iso_from_epoch(value: Any) -> str:
 
 
 _safe_name = partial(safe_file_name, guard_windows_reserved=True)
+
+
 def _json_bytes(payload: Any) -> bytes:
     return json.dumps(payload, ensure_ascii=False, indent=2).encode("utf-8")
 
@@ -515,6 +516,8 @@ def export_knowledge(
     context: AccountContext, service: Optional[Any] = None
 ) -> Tuple[List[Dict[str, Any]], Dict[str, Any]]:
     """把当前账号的文档还原成**文本**（chunk 拼接），可再次 ingest。"""
+    from .space_guard import entity_space_member_ok, principal_is_root
+
     if service is None:
         from src.knowledge.documents import get_knowledge_service
 
@@ -532,8 +535,6 @@ def export_knowledge(
                 continue
             # Space 成员门（backend-five23）：自有甲 Space 文档在
             # 被移出后不进个人导出；§5 授权共享文档走显式授权口径。
-            from .space_guard import entity_space_member_ok
-
             if not entity_space_member_ok(
                     context.principal, row.get("space_id"),
                     is_root=bool(context.is_root or context.standalone)):
@@ -607,11 +608,6 @@ def export_knowledge(
                     # 导出时同为该 Space 成员（被移出任一方即不进
                     # 包，撤销/过期沿 active_grants_for）；root
                     # 被授权不限域、legacy 文档沿授权口径不变。
-                    from .space_guard import (
-                        entity_space_member_ok,
-                        principal_is_root,
-                    )
-
                     if not (context.is_root or context.standalone) and not (
                             entity_space_member_ok(
                                 context.principal, row.get("space_id"))

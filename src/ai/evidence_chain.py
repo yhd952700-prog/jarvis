@@ -168,8 +168,8 @@ def normalize_source(raw: Dict[str, Any], *, fetched_at: str = "",
         "source_id": str(raw.get("source_id") or uuid.uuid4().hex[:16]),
         "title": str(raw.get("title") or url)[:300],
         "url": url,
-        "publisher": str(raw.get("publisher") or raw.get("site") or
-                         (urllib.parse.urlsplit(url).hostname or "")),
+        "publisher": str(raw.get("publisher") or raw.get("site")
+                         or (urllib.parse.urlsplit(url).hostname or "")),
         "excerpt": excerpt,
         "fetched_at": stamp,
         "published_at": str(raw.get("published_at") or ""),
@@ -177,8 +177,8 @@ def normalize_source(raw: Dict[str, Any], *, fetched_at: str = "",
         "stance": stance,
         "kind": kind,
         "file_path": str(raw.get("file_path") or ""),
-        "file_version": str(raw.get("file_version") or
-                            raw.get("version") or ""),
+        "file_version": str(raw.get("file_version")
+                            or raw.get("version") or ""),
         "sha256": sha,
         "screenshot_url": str(raw.get("screenshot_url") or ""),
         "provider": str(raw.get("provider") or ""),
@@ -255,6 +255,7 @@ def evaluate_claims(claims: List[Dict[str, Any]], *,
     """
     verdict = _judge([], _claim_facts(claims), space_id=space_id)
     return _apply_verdict(claims, verdict)
+
 
 def record_run(*, space_id: str, question: str,
                claims: Sequence[Dict[str, Any]],

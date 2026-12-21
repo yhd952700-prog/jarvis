@@ -214,7 +214,6 @@ def oneshot_client() -> EvidenceChainClient:
     return EvidenceChainClient(node_oneshot_transport(default_ts_core_path()))
 
 
-
 # ---------------------------------------------------------------------------
 # Adapter: identity-encode topics/values, typed facts only.
 # No tier/guard/conflict/run-status rule lives here; the

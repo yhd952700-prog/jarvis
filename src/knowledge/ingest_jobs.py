@@ -88,7 +88,6 @@ class IngestQueueFull(RuntimeError):
         self.limit = limit
 
 
-
 def _cleanup_source(source: Any) -> None:
     """删除上传临时文件；bytes 输入没有文件可删。失败只记日志。"""
     if isinstance(source, (bytes, bytearray)) or source is None:

@@ -17,6 +17,7 @@ Default allowlist is EMPTY: nothing is allowed until configured
 
 from __future__ import annotations
 
+import re as _re
 import time
 from collections import deque
 from dataclasses import dataclass, field
@@ -418,7 +419,6 @@ def empty_allowlist() -> Set[str]:
 # Formerly src/ai/desktop_control/guard.py (deleted in this merge).
 # Hard rules: NO captcha bypass, NO platform-restriction evasion, NO
 # approval bypass.  This section only detects and stops.
-import re as _re
 
 _CAPTCHA_MARKERS = ("captcha", "recaptcha", "hcaptcha",
                     "verify you are human", "are you a robot",

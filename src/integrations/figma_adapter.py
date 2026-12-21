@@ -823,4 +823,3 @@ class FigmaAdapter(BaseIntegrationAdapter):
             raise
         except Exception as e:
             raise self._handle_error(f"Request error: {e}")
-

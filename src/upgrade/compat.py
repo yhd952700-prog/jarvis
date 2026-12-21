@@ -508,6 +508,7 @@ def _target_is_legacy(target_version) -> bool:
     本处只绑定最低版本常量 COMPONENT_MIN_BUILD。"""
     return _target_is_legacy_for(target_version, COMPONENT_MIN_BUILD)
 
+
 # ---------------------------------------------------------------------------
 # 评估 / 降级
 # ---------------------------------------------------------------------------

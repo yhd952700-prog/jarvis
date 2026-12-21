@@ -336,7 +336,6 @@ def _tools_json(value: Any) -> Optional[str]:
     return None
 
 
-
 def _default_db_path() -> str:
     return resolve_store_path(
         "workbench.db",
@@ -1879,8 +1878,6 @@ class WorkbenchStore:
                 counts["group_chats"] += 1
             conn.commit()
         return counts
-
-
 
 
 _store_singleton: LazySingleton[WorkbenchStore] = LazySingleton(

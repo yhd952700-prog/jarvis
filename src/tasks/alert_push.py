@@ -27,6 +27,9 @@ import threading
 from pathlib import Path
 from typing import Any, Callable, Dict, Optional
 
+from .notify_text import shorten_text as _shorten
+from .push_ledger import notify_once as _notify_once
+
 logger = logging.getLogger("jarvis.alert_push")
 
 #: 事件种类（台账 kind 口径）。
@@ -46,9 +49,6 @@ def _ledger_path() -> Path:
     from .webpush import push_dir
 
     return push_dir() / "alert_push_ledger.json"
-
-
-from .notify_text import shorten_text as _shorten
 
 
 # --------------------------------------------------------------------------- #
@@ -126,16 +126,11 @@ def alert_ledger() -> Dict[str, Any]:
         return _load_ledger()
 
 
-
-
 # --------------------------------------------------------------------------- #
 # 发送（best-effort，永不抛给调用方）
 # --------------------------------------------------------------------------- #
 
 Sender = Callable[..., Dict[str, Any]]
-
-
-from .push_ledger import notify_once as _notify_once
 
 
 def resolve_machine_owner_account() -> Optional[str]:

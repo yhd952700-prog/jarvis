@@ -18,6 +18,9 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
 
+from fastapi import APIRouter
+
+
 # ---------------------------------------------------------------- 整包验证
 def verify_export_archive(data: bytes) -> Dict[str, Any]:
     """导入前验证整包：格式、成员路径安全、逐成员 sha256（清单有则核）。"""
@@ -61,6 +64,7 @@ def member_checksums(members: Dict[str, bytes]) -> Dict[str, str]:
     return {name: hashlib.sha256(content).hexdigest()
             for name, content in sorted(members.items())}
 
+
 # ---------------------------------------------------------------- 插件套件
 def plugin_scaffold(name: str) -> Dict[str, Any]:
     """插件开发套件脚手架：清单模板（权限声明走 skill_manifest 词表）。"""
@@ -88,6 +92,7 @@ def plugin_validate(package: Dict[str, Any]) -> Dict[str, Any]:
     return {"ok": not problems, "problems": problems,
             "permission_manifest": manifest,
             "requires_approval": (manifest or {}).get("requires_approval", [])}
+
 
 # ---------------------------------------------------------------- Webhook 投递
 class WebhookDeliveryStore:
@@ -194,6 +199,7 @@ class WebhookDeliveryStore:
             out[str(status)] = int(count)
         return out
 
+
 # ---------------------------------------------------------------- 邮件/日历
 def email_attachment_meta(message: Dict[str, Any]) -> List[Dict[str, Any]]:
     """邮件附件元数据入箱（只元数据不下载正文，下载走审批）。"""
@@ -223,6 +229,7 @@ def calendar_conflicts(events: List[Any], start: datetime,
                         "end": ev_end.isoformat()})
     return out
 
+
 # ---------------------------------------------------------------- 浏览器隔离
 def browser_isolation_key(*, space_id: str, agent_id: str) -> str:
     """每 Space 每员工独立浏览器会话键（登录态/下载目录隔离）。"""
@@ -247,8 +254,9 @@ def status_counts(store: Optional[WebhookDeliveryStore] = None) -> Dict[str, Any
                          "webhook_delivery", "mail_calendar",
                          "browser_isolation"]}
 
-from fastapi import APIRouter
+
 router = APIRouter(prefix="/v1/be-suggest-c", tags=["be-suggest-c"])
+
 
 @router.get("/status")
 def be_suggest_c_status() -> Dict[str, Any]:

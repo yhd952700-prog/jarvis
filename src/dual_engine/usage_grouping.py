@@ -65,7 +65,7 @@ from .computer import (
 GLOBAL_SPACE = "global_legacy"
 
 METHODS = frozenset({"group_tasks", "group_bots", "rollup",
-                   "bot_ids", "model_calls", "model_group"})
+                     "bot_ids", "model_calls", "model_group"})
 
 CORE_PATH = (
     Path(__file__).resolve().parents[2]

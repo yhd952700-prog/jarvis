@@ -58,7 +58,6 @@ from typing import Any, Dict, Optional, Tuple
 # ---------------------------------------------------------------------------
 
 
-
 def artifact_digest(data: bytes) -> str:
     """SHA-256 hex digest of an evidence artifact (the RFC 3161 messageImprint)."""
     return hashlib.sha256(data).hexdigest()

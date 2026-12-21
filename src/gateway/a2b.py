@@ -1723,5 +1723,3 @@ def post_delegate(body: DelegateBody, context=Depends(_write_principal)) -> Dict
         raise HTTPException(status_code=423, detail=exc.block)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc))
-
-

@@ -1154,6 +1154,7 @@ def _collect_static_assets(base: Path, service: dict[str, Any]) -> dict[str, Any
         )
     return payload
 
+
 def _database_failure_state(exc: sqlite3.Error) -> str:
     """区分"文件损坏"与"这次没检查成"（被占用 / 权限不足）。"""
     detail = str(exc).lower()

@@ -51,13 +51,14 @@ from ..ai.model_config import (
 from ..ai.net_guard import (
     classify_address,
     is_local_ollama as _is_local_ollama,
-    local_ollama_urls as _local_ollama_urls,  # noqa: F401 - 旧名保留
+    local_ollama_urls,
     is_local_inference_target,
     is_loopback_target,
     is_trusted_host,
     normalize_host,
     request_uses_proxy,
 )
+
 from ..ai.providers import (
     ProviderFactory,
     invalidate_provider_cache,
@@ -73,6 +74,8 @@ from ..ai.vendor_presets import (  # noqa: F401 - re-export 供 HTTP 层与测�
     _PROVIDER_PRESETS,
 )
 
+_local_ollama_urls = local_ollama_urls  # 旧名保留（身份契约再导出）
+
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/v2/model-hub", tags=["model-hub"])  # B23: account-domain catalog surface in Model Hub; legacy /v1/models* deleted
@@ -80,6 +83,7 @@ router = APIRouter(prefix="/api/v2/model-hub", tags=["model-hub"])  # B23: accou
 #: Same override the model registry uses, so the UI and the cost guard agree.
 PRICING_FILE_ENV = "JARVIS_MODEL_PRICING_FILE"
 _DEFAULT_PRICING_FILE = Path(__file__).resolve().parents[2] / "config" / "model_pricing.json"
+
 
 def _principal(payload) -> str:
     return str(getattr(payload, "sub", "") or "admin")
@@ -1601,5 +1605,3 @@ def revoke_key(
         "limits": limits,
         "key_status": _key_status_for(refreshed),
     }
-
-

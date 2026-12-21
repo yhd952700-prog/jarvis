@@ -76,8 +76,6 @@ class SkillRunRefused(SkillRuntimeError):
     """闸门拒绝了本次运行（未授权 / 包被改动 / 脚本不存在）。"""
 
 
-
-
 def data_root() -> str:
     return os.path.dirname(os.path.abspath(SkillStore().path))
 
@@ -1461,7 +1459,6 @@ def read_run(run_id: str) -> Optional[Dict[str, Any]]:
         return _load_json(path, None)
     except (OSError, json.JSONDecodeError):
         return None
-
 
 
 # ---------------------------------------------------------------------- #

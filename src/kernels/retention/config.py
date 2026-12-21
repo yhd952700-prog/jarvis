@@ -66,7 +66,9 @@ class RetentionConfig:
             "note": self.note,
         }
 
+
 logger = logging.getLogger(__name__)
+
 
 def parse_policy_spec(spec: Optional[str]) -> RetentionConfig:
     """Parse a retention policy spec string into a :class:`RetentionConfig`.

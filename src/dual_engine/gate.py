@@ -392,6 +392,7 @@ UPSTREAM_SOURCES: Mapping[str, Any] = {
 
 # ---- OpenMausBot permission-command + safety floor (Apache-2.0) ----
 
+
 def permission_command(command: Any, cwd: Any) -> Optional[dict[str, str]]:
     """审批身份保留命令每一字节；非字符串/空/NUL/非绝对 cwd 一律无效。"""
     if not isinstance(command, str) or not command.strip() or "\0" in command:

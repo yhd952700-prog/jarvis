@@ -251,7 +251,6 @@ def init_models(engine, models: List[Type] = None) -> SessionManager:
 # All use UUID primary keys + BaseModel base class
 
 
-
 # --- Security Models ---
 
 class APIKey(Base):

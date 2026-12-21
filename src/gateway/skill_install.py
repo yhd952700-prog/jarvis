@@ -135,7 +135,6 @@ def _sha256_bytes(blob: bytes) -> str:
     return hashlib.sha256(blob).hexdigest()
 
 
-
 def _walk_files(root: str) -> List[str]:
     out: List[str] = []
     for current, dirs, names in os.walk(root, followlinks=False):

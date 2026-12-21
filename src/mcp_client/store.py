@@ -165,7 +165,6 @@ def discovered_path() -> Path:
     return config_path().with_name("discovered.json")
 
 
-
 def _atomic_write_json(path: Path, payload: Dict[str, Any]) -> None:
     from src.common.atomic_write import atomic_write_json
 

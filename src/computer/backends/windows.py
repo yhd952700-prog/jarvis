@@ -302,7 +302,6 @@ class WindowsComputerBackend(AutomationBackend):
             self._revision += 1
             return self._executed(request, "rolled_back", self._observe_best_effort())
 
-
     # -- DesktopBackend（键鼠/截图，REAL-MACHINE PENDING） ----------------
 
     def mouse_position(self):

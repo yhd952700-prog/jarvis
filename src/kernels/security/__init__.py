@@ -760,6 +760,7 @@ class SecurityEngine(Kernel):
                 "unique_permissions": len(self._rbac_rules) + len(self._abac_rules),
             }
 
+
 # Global security engine instance
 _global_security: Optional[SecurityEngine] = None
 

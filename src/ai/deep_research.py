@@ -54,7 +54,6 @@ _STOPWORDS = frozenset(
 )
 
 
-
 def decompose(question: str, sub_questions: Optional[Sequence[str]] = None) -> List[str]:
     """确定性拆子问题：问题本身恒为第 0 个；其余按显式分隔符切分或取调用方给的。
 

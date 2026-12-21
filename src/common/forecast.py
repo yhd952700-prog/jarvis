@@ -67,7 +67,6 @@ def _steps_fact(steps: Any) -> Dict[str, Any]:
     return {"t": "other", "repr": repr(steps)}
 
 
-
 # 数值事实编码唯一权威在 descriptive_stats（backend-five23）；
 # 预测核心不要 repr 字段，绑定 include_repr=False，公开名不变。
 _element_fact = _partial(_numeric_element_fact, include_repr=False)

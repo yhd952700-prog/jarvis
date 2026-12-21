@@ -60,6 +60,7 @@ def _aware(value: Optional[datetime]) -> Optional[datetime]:
     return value if value.tzinfo is not None else value.replace(
         tzinfo=timezone.utc)
 
+
 GRAPH_BACKEND_NAME = "graphiti-relate"
 GRAPH_DB_ENV = "MEMORY_GRAPH_DB_PATH"
 _LEGACY_GROUP_ID = "legacy:global"

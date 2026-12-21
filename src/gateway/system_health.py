@@ -275,7 +275,6 @@ async def sidecar_restart() -> Dict[str, Any]:
     return {"ok": True, "sidecar": status}
 
 
-
 @router.get("/security-surfaces")
 async def security_surfaces() -> Dict[str, Any]:
     """后端 B 安全面状态（计数/布尔 only，不摊路径与凭证）。"""

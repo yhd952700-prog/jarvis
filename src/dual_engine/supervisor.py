@@ -633,21 +633,21 @@ class SidecarSupervisor:
                      SupervisorState.STARTING,
                      SupervisorState.STOPPING))
                 or (self._child_stop_generation is not None
-                and self._child_stop_generation
-                != self._stop_generation
-                and (self._state in (
-                    SupervisorState.RUNNING,
-                    SupervisorState.STARTING,
-                    SupervisorState.RESTARTING,
-                    SupervisorState.STOPPING)
-                    # FAILED survivor-blocked auto recovery
-                    # (66B): the respawn pauses under the
-                    # intent (65B) and the queued stop lands
-                    # instead, so promising auto recovery
-                    # with no manual-restart surface was the
-                    # same healthy lie in FAILED dress.
-                    or (self._state is SupervisorState.FAILED
-                        and self._recovery_blocked_by_survivor))))
+                    and self._child_stop_generation
+                    != self._stop_generation
+                    and (self._state in (
+                        SupervisorState.RUNNING,
+                        SupervisorState.STARTING,
+                        SupervisorState.RESTARTING,
+                        SupervisorState.STOPPING)
+                        # FAILED survivor-blocked auto recovery
+                        # (66B): the respawn pauses under the
+                        # intent (65B) and the queued stop lands
+                        # instead, so promising auto recovery
+                        # with no manual-restart surface was the
+                        # same healthy lie in FAILED dress.
+                        or (self._state is SupervisorState.FAILED
+                            and self._recovery_blocked_by_survivor))))
             if stop_pending:
                 state_value = SupervisorState.STOPPING.value
             if (state is SupervisorState.STOPPED
@@ -1400,20 +1400,20 @@ class SidecarSupervisor:
                      # own manual-restart truth below.
                      SupervisorState.FAILED))
                 or (self._child_stop_generation is not None
-                and self._child_stop_generation
-                != self._stop_generation
-                and (self._state in (
-                    SupervisorState.RUNNING,
-                    SupervisorState.STARTING,
-                    SupervisorState.RESTARTING,
-                    SupervisorState.STOPPING)
-                    # FAILED survivor-blocked twin (66B):
-                    # queueing behind the queued stop only
-                    # to raise FAILED's manual truth after
-                    # it landed; refuse promptly with the
-                    # standing stop reason instead.
-                    or (self._state is SupervisorState.FAILED
-                        and self._recovery_blocked_by_survivor))))
+                    and self._child_stop_generation
+                    != self._stop_generation
+                    and (self._state in (
+                        SupervisorState.RUNNING,
+                        SupervisorState.STARTING,
+                        SupervisorState.RESTARTING,
+                        SupervisorState.STOPPING)
+                        # FAILED survivor-blocked twin (66B):
+                        # queueing behind the queued stop only
+                        # to raise FAILED's manual truth after
+                        # it landed; refuse promptly with the
+                        # standing stop reason instead.
+                        or (self._state is SupervisorState.FAILED
+                            and self._recovery_blocked_by_survivor))))
         if stop_pending_at_entry:
             # Entered after the plain stop intent landed
             # (64B), kill still queued: queueing here either
@@ -1501,7 +1501,7 @@ class SidecarSupervisor:
             # first (latch-stop here, re-entrant), then plain
             # stop (stop here), then cancel.
             if self._emergency_stopped or (
-                self._global_estop_active()):
+                    self._global_estop_active()):
                 self.emergency_stop()
                 raise SidecarError(
                     ErrorCode.SIDECAR_UNAVAILABLE,
@@ -3138,7 +3138,7 @@ class SidecarSupervisor:
                 result = self.health(cancel_event=cancel_event)
             except SidecarError:
                 if self._emergency_stopped or (
-                    self._global_estop_active()):
+                        self._global_estop_active()):
                     # Stop landed during this restart (health fence
                     # refused): latch-stop whatever came up instead
                     # of leaving it RUNNING unlatched under the
@@ -3147,7 +3147,7 @@ class SidecarSupervisor:
                     self.emergency_stop()
                 raise
             if self._emergency_stopped or (
-                self._global_estop_active()):
+                    self._global_estop_active()):
                 # Emergency stop landed after the health handshake
                 # but before this restart delivered its result:
                 # reporting ok would tell the caller (settings
@@ -3192,7 +3192,7 @@ class SidecarSupervisor:
                     retryable=True,
                 )
             if self._emergency_stopped or (
-                self._global_estop_active()):
+                    self._global_estop_active()):
                 # Final delivery fence (43B): an emergency-stop
                 # latch landing during the superseded check
                 # segment above (its stop queues behind this
@@ -5271,7 +5271,7 @@ class SidecarSupervisor:
                 # ages beside a paused recovery that has not
                 # actually spawned anything yet.
                 with self._lock, contextlib.suppress(ValueError):
-                        self._restart_times.remove(attempt_at)
+                    self._restart_times.remove(attempt_at)
                 attempt = max(0, attempt - 1)
                 continue
             _respawn_started = time.monotonic()
@@ -5383,7 +5383,7 @@ class SidecarSupervisor:
                 if self._kill_child(child) \
                         and self._join_pump_threads((child,)):
                     with self._lock, contextlib.suppress(ValueError):
-                            self._restart_times.remove(attempt_at)
+                        self._restart_times.remove(attempt_at)
                     attempt = max(0, attempt - 1)
                     continue
                 with self._lock:

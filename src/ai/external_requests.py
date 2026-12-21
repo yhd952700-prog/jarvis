@@ -494,7 +494,7 @@ def update_draft_price(request_id: str, *, space_id: str, sku: str,
             raise ExternalRequestError("该请求无此目录行")
         line["unit_price"] = _money(price)
         line["margin"] = _margin_at(profile, item, line["qty"],
-                                     line["unit_price"])
+                                    line["unit_price"])
         req["draft"]["body"] = _draft_body(
             profile, req["contact"], req["lines"])
         _refresh_flags(profile, req)

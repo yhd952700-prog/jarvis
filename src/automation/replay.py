@@ -20,7 +20,6 @@ from ..kernels.audit import AuditEventType, AuditStore
 from .contracts import CONSECUTIVE_FAILURE_LIMIT
 
 
-
 def _digest_sha256(value: Any) -> Optional[str]:
     if isinstance(value, dict):
         value = value.get("sha256")
