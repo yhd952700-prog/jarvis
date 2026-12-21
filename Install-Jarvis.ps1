@@ -325,6 +325,7 @@ function Get-UpgradeBackupRoot([string]$DataDirPath) {
   return (Join-Path $env:LOCALAPPDATA "Jarvis\backups")
 }
 
+# 互斥创建全失败 fail-closed（第一百二十批 C，同 ISS AcquireSetupMutex 创建失败中止与 NSI 零句柄 Abort）：Global/Local 皆拿不到即 throw 中止零改动，绝不无并发保护继续装/卸竞态清根删树。
 function Enter-SetupMutex {
   # 与 ISS SETUP_MUTEX_GLOBAL/LOCAL 同名互斥（第二十六批 C）：并发双装
   # 只有第一个能继续，第二个零改动拒绝，避免两份安装竞态清根/写登记。
