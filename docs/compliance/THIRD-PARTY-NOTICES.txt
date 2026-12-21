@@ -1754,3 +1754,23 @@ JARVIS 双引擎随安装包分发 Node sidecar（无状态执行运行时，Pyt
   DelegationRejected）不编造准入判定
   （80000 例差分对拍 0 不一致）。
   许可证文本：src/integrations/hermes/LICENSE.txt。
++ Paperclip dual-engine golden gate — MIT，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，validator 判定形移植于
+  sidecar/src/golden-gate.ts（上游
+  packages/shared/src/validators/*，
+  上游源码未检出未复制，packages/shared package.json
+  license=MIT，根 LICENSE MIT，无 enterprise/ee 路径）；
+  黄金回归门禁归一化判定（bool 判定、空/未知形状
+  fail-closed、无基线登记未验放行、blocked 先于
+  allowed=False、最近运行 blocked 先于 passed、基线推导、
+  基线已设无通过 fail-closed、passed/allowed 兜底、
+  unknown 最后）自 Python evaluation/golden_gate.py 移入本核
+  （Python 适配 src/dual_engine/golden_gate.py，
+  黄金账本、状态提供方、形状抽取、detail/reason 文案与
+  context 留 Python，
+  仅 typed facts 进 IPC，detail 自由文本、分数、时间戳、
+  考题名、凭证不进；global_legacy 信封），Python
+  判定已删、核心不可用 fail-closed（门禁 unknown/blocked）
+  不编造 passed/no_baseline 判定
+  （80000 例差分对拍 0 不一致）。
+  许可证文本：src/integrations/paperclip/LICENSE.txt。
