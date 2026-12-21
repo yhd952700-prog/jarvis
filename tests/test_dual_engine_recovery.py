@@ -7343,3 +7343,53 @@ def test_start_delivery_fence_cancel_estop_plain_stop():
         assert sup.state is SupervisorState.STOPPED
     finally:
         sup.stop()
+
+
+def test_monitor_respawn_install_stop_not_overwritten():
+    """Regression (76B): the monitor respawn computed its stale
+    verdict, installed the fresh child, captured descendants and
+    only then set RUNNING -- all outside one atomic segment, and
+    the monitor holds no lifecycle lock. A plain stop completing
+    in that install segment (kill snapshot already taken, fresh
+    child killed, STOPPED landed, stop() returned) was then
+    overwritten by the monitor's RUNNING: internal state running
+    over no child, monitor exited, status stopping forever,
+    ensure/start refusing a recovery nobody owned. The install
+    decision, child install and RUNNING must land atomically
+    under the lock (stale rechecked there), so a stop landing
+    in the segment either fences the install (fresh child
+    killed, never installed) or stops the installed child --
+    never gets overwritten after it returned."""
+    sup = SidecarSupervisor(FAST)
+    sup.start()
+    armed = [False]
+    fired = [False]
+    real_capture = sup._capture_descendants
+
+    def capture_then_stop(proc):
+        real_capture(proc)
+        if armed[0] and not fired[0]:
+            fired[0] = True
+            # Explicit stop completes inside the respawn
+            # install segment, as a concurrent stop thread
+            # (which needs no lock the monitor holds) can.
+            sup.stop()
+            assert sup._state is SupervisorState.STOPPED
+
+    sup._capture_descendants = capture_then_stop  # type: ignore[method-assign]
+    try:
+        armed[0] = True
+        sup.kill_child_for_test()
+        assert wait_until(lambda: fired[0], timeout_s=15.0)
+        # Give the monitor its chance to overwrite the stop.
+        time.sleep(0.5)
+        assert sup._state is SupervisorState.STOPPED
+        status = sup.status()
+        assert status["state"] == "stopped"
+        assert status["pid"] is None
+        assert sup.is_fully_stopped()
+        # Explicit start is the manual recovery and serves.
+        sup.start()
+        assert sup.health()["status"] == "ok"
+    finally:
+        sup.stop()

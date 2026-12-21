@@ -1200,6 +1200,9 @@ class SidecarSupervisor:
             if self._state is state:
                 return
             self._state = state
+        self._notify_state(state)
+
+    def _notify_state(self, state: SupervisorState) -> None:
         logger.info("dual-engine sidecar state=%s pid=%s port=%s",
                     state.value, self.pid, self.port)
         if self._on_state_change is not None:
@@ -4105,10 +4108,30 @@ class SidecarSupervisor:
                     self._recovery_blocked_by_survivor = True
                 self._set_state(SupervisorState.FAILED)
                 return False
+            # Atomic install (76B): the stale verdict above, the
+            # child install and RUNNING used to land in separate
+            # segments, and this monitor holds no lifecycle lock
+            # -- a plain stop completing in the install segment
+            # (fresh child killed, STOPPED landed, stop()
+            # returned) was overwritten by the RUNNING set after
+            # it, leaving running over no child with the monitor
+            # exited and status stopping forever. Recheck stale
+            # and land install + RUNNING in the one lock segment:
+            # a stop landing before it fences the install (the
+            # stale branch kills the fresh child), a stop landing
+            # after it stops the installed child, and neither is
+            # overwritten after it returned.
             with self._lock:
+                stale = (generation != self._generation
+                         or self._child is not dead
+                         or self._emergency_stopped
+                         or (self._child_stop_generation
+                             is not None
+                             and self._child_stop_generation
+                             != self._stop_generation))
+                running_changed = False
                 if not stale:
                     self._child = child
-                    self._capture_descendants(child.proc)
                     self._last_error = None
                     self._health_probe_failures = 0
                     self._recovery_blocked_by_survivor = False
@@ -4116,6 +4139,9 @@ class SidecarSupervisor:
                     # not the first child this supervisor ever ran.
                     self.cold_start_ms = (
                         time.monotonic() - _respawn_started) * 1000.0
+                    running_changed = (
+                        self._state is not SupervisorState.RUNNING)
+                    self._state = SupervisorState.RUNNING
             if stale:
                 # A manual restart/stop superseded this respawn
                 # while it spawned: kill the stale child, never
@@ -4131,7 +4157,9 @@ class SidecarSupervisor:
                             "did not die after kill; manual restart "
                             "required")[:300]
                 return False
-            self._set_state(SupervisorState.RUNNING)
+            if running_changed:
+                self._notify_state(SupervisorState.RUNNING)
+            self._capture_descendants(child.proc)
             return True
         if self._generation_current(generation):
             logger.error(
