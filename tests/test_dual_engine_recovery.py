@@ -1038,7 +1038,10 @@ def test_inflight_call_superseded_by_estop_stop_restart():
                 assert sup.status()["needs_manual_restart"] is True
                 assert sup.restart()["status"] == "ok"
             elif action == "stop":
-                assert "superseded" in outcome["result"]
+                # 60B: plain stop now abandons the in-flight
+                # call promptly with its true stopped reason
+                # instead of the generic superseded one.
+                assert "sidecar_stopped" in outcome["result"]
                 assert sup.state is SupervisorState.STOPPED
                 assert sup.status()["needs_manual_restart"] is True
             else:
@@ -5862,4 +5865,129 @@ def test_emergency_stop_escalates_inflight_graceful_stop():
         if sup.pid is not None:
             with __import__("contextlib").suppress(OSError):
                 os.kill(sup.pid, signal.SIGCONT)
+        sup.stop()
+
+
+def test_plain_stop_refuses_queued_and_inflight_calls_promptly():
+    """Regression (60B): the emergency stop refuses queued calls
+    (53B) and abandons in-flight bounded calls (56B) promptly,
+    but a plain stop() recorded intent only for spawn callers
+    (58B). A decision call queued behind the saturated call
+    slots waited out its whole deadline after the stop landed
+    (then timed out, never sent), and an in-flight call behind
+    a wedged client held its caller and slot for timeout+grace
+    even though the delivery fence would refuse its verdict as
+    superseded either way. Plain stop is the later action for
+    both: refuse promptly with the sidecar_stopped reason,
+    never send the queued call, and leave manual restart as
+    the recovery path."""
+    import threading
+
+    config = SidecarConfig(
+        startup_timeout_s=10.0, shutdown_grace_s=2.0,
+        request_timeout_s=5.0, max_restarts=5,
+        restart_window_s=30.0, backoff_base_s=0.1,
+        backoff_max_s=1.0, health_probe_interval_s=60.0)
+    sup = SidecarSupervisor(config)
+    release = threading.Event()
+    try:
+        sup.start()
+        # Queued segment: saturate every call slot, queue one
+        # call, then land a plain stop while it waits.
+        real_client = sup._child.client
+        sends = []
+
+        class CountingClient:
+            def call(self, method, params=None, timeout_s=None,
+                     cancel_event=None, space_id=None):
+                sends.append(method)
+                return real_client.call(
+                    method, params, timeout_s=timeout_s,
+                    cancel_event=cancel_event, space_id=space_id)
+
+            def health(self, timeout_s=None):
+                return real_client.health(timeout_s=timeout_s)
+
+        sup._child.client = CountingClient()  # type: ignore[assignment]
+        acquired = 0
+        while sup._call_slots.acquire(blocking=False):
+            acquired += 1
+        assert acquired > 0
+        box = {}
+
+        def queued_call():
+            started = time.monotonic()
+            try:
+                box["result"] = sup.call(
+                    "health", {}, timeout_s=10.0)
+            except BaseException as exc:  # noqa: BLE001
+                box["error"] = exc
+            box["elapsed"] = time.monotonic() - started
+
+        thread = threading.Thread(target=queued_call)
+        try:
+            thread.start()
+            time.sleep(0.5)  # queued behind the saturated slots
+            sup.stop()
+            thread.join(timeout=5.0)
+            assert not thread.is_alive(), (
+                "queued call ignored plain stop")
+            assert box["elapsed"] < 5.0
+            assert isinstance(box["error"], SidecarError)
+            assert "sidecar_stopped" in box["error"].message
+            # Queued health never sent; only stop's own
+            # shutdown RPC went over the counting client.
+            assert sends == ["shutdown"]
+            assert sup.state is SupervisorState.STOPPED
+        finally:
+            for _ in range(acquired):
+                sup._call_slots.release()
+            thread.join(timeout=12.0)
+        assert sup.restart()["status"] == "ok"
+        # In-flight segment: wedged client, plain stop lands
+        # mid-call; the caller abandons promptly instead of
+        # holding its slot for the whole timeout + grace.
+        real_client = sup._child.client
+
+        class WedgedClient:
+            def call(self, method, params=None, timeout_s=None,
+                     cancel_event=None, space_id=None):
+                if method == "shutdown":
+                    return real_client.call(
+                        method, params, timeout_s=timeout_s,
+                        cancel_event=cancel_event,
+                        space_id=space_id)
+                release.wait(timeout=30.0)
+                return {"status": "ok"}
+
+            def health(self, timeout_s=None):
+                return real_client.health(timeout_s=timeout_s)
+
+        sup._child.client = WedgedClient()  # type: ignore[assignment]
+        box.clear()
+
+        def inflight_call():
+            started = time.monotonic()
+            try:
+                box["result"] = sup.call(
+                    "health", {}, timeout_s=10.0)
+            except BaseException as exc:  # noqa: BLE001
+                box["error"] = exc
+            box["elapsed"] = time.monotonic() - started
+
+        thread = threading.Thread(target=inflight_call)
+        thread.start()
+        time.sleep(0.5)  # in flight behind the wedged client
+        sup.stop()
+        thread.join(timeout=5.0)
+        assert not thread.is_alive(), (
+            "in-flight call ignored plain stop")
+        assert box["elapsed"] < 5.0
+        assert isinstance(box["error"], SidecarError)
+        assert "sidecar_stopped" in box["error"].message
+        assert sup.state is SupervisorState.STOPPED
+        assert sup.restart()["status"] == "ok"
+        assert sup.health()["status"] == "ok"
+    finally:
+        release.set()
         sup.stop()
