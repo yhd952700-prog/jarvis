@@ -2765,6 +2765,43 @@ class SidecarSupervisor:
             return None
 
     @classmethod
+    def _pin_root_identity(cls, proc: subprocess.Popen) -> None:
+        """Pin the root's starttime right after Popen (87B).
+
+        Captured descendants are identity-pinned against pid
+        reuse, but the root was not: a dead-proc survivor is
+        retained and re-captured/reaped for as long as its
+        captured grandchild lives, and once the root pid was
+        reused by an unrelated session leader, capture walked
+        the innocent tree, the reap killpg'd the innocent
+        group, and the group read as our survivor forever.
+        Called only on a just-spawned proc, whose /proc entry
+        is ours even if it already exited (zombie); capture
+        pins the same way while the root still polls alive."""
+        if os.name != "posix" \
+                or getattr(proc, "_root_starttime", None) is not None:
+            return
+        parsed = cls._proc_stat(proc.pid)
+        if parsed is not None:
+            proc._root_starttime = parsed[3]  # type: ignore[attr-defined]
+
+    @classmethod
+    def _root_pid_reused(cls, proc: subprocess.Popen) -> bool:
+        """True when the dead root's pid now names another
+        process (87B): poll() reaped our root, so a /proc entry
+        at that pid is a reused number unless its starttime
+        matches the pinned root identity. No entry means the
+        number is unclaimed -- an orphan group under it can
+        only be ours (the crash-window sweep still owns it)."""
+        if os.name != "posix" or proc.poll() is None:
+            return False
+        parsed = cls._proc_stat(proc.pid)
+        if parsed is None:
+            return False
+        pin = getattr(proc, "_root_starttime", None)
+        return pin is None or parsed[3] != pin
+
+    @classmethod
     def _capture_descendants(cls, proc: subprocess.Popen) -> None:
         """Record the child's descendant tree (pid + starttime).
 
@@ -2810,13 +2847,34 @@ class SidecarSupervisor:
             children.setdefault(ppid, []).append(
                 (int(entry), starttime, state))
         found: set[tuple[int, int]] = set()
+        # Pin the root identity while it still polls alive
+        # (87B): an unreaped root holds its pid, so this scan's
+        # entry at that pid is ours to pin.
+        root_parsed = scanned.get(proc.pid)
+        pin = getattr(proc, "_root_starttime", None)
+        if pin is None and root_parsed is not None \
+                and proc.poll() is None:
+            pin = root_parsed[3]
+            proc._root_starttime = pin  # type: ignore[attr-defined]
         # Roots: the child plus every captured descendant this
         # same scan proves is still the same live process
         # (85B). A captured grandchild's own descendants stay
         # discoverable through it after the child dies and
         # reparents it; a gone/zombie/reused captured pid is
-        # never walked (its tree is not ours to sweep).
-        frontier = [proc.pid]
+        # never walked (its tree is not ours to sweep). The
+        # root itself is walked only while it polls alive
+        # (pid held, snapshot children are ours) or this scan
+        # still shows the pinned root alive (it died during
+        # the scan; the snapshot children are still ours) --
+        # a dead root's number may have been reused by an
+        # unrelated leader whose tree must never be adopted
+        # (87B), and a truly dead root's ppid chain is gone
+        # anyway, so nothing of ours is lost by not walking it.
+        walk_root = proc.poll() is None or (
+            pin is not None and root_parsed is not None
+            and root_parsed[3] == pin
+            and root_parsed[0] not in ("Z", "X", "x"))
+        frontier = [proc.pid] if walk_root else []
         seen = {proc.pid}
         for pid, starttime in cls._descendant_snapshot(proc):
             if pid in seen:
@@ -2932,20 +2990,27 @@ class SidecarSupervisor:
         after emergency stop / shutdown / spawn-failure kills, and
         a setsid grandchild escapes even the group. Falls back to
         the child alone when the group is already gone (or on
-        Windows, where there is no killpg)."""
+        Windows, where there is no killpg). A dead root whose
+        pid was reused by an unrelated leader (87B) gets no
+        group/root signal at all -- that group is innocent;
+        only the identity-verified captured descendants below
+        are still signalled individually."""
         cls._capture_descendants(proc)
         if os.name == "posix":
-            try:
-                os.killpg(proc.pid, sig)
-            except (ProcessLookupError, PermissionError, OSError):
+            if not cls._root_pid_reused(proc):
                 try:
-                    proc.send_signal(sig)
-                except (OSError, AttributeError):
-                    with contextlib.suppress(OSError, AttributeError):
-                        if sig == _SIGKILL:
-                            proc.kill()
-                        else:
-                            proc.terminate()
+                    os.killpg(proc.pid, sig)
+                except (ProcessLookupError, PermissionError,
+                        OSError):
+                    try:
+                        proc.send_signal(sig)
+                    except (OSError, AttributeError):
+                        with contextlib.suppress(
+                                OSError, AttributeError):
+                            if sig == _SIGKILL:
+                                proc.kill()
+                            else:
+                                proc.terminate()
             for pid, starttime in cls._descendant_snapshot(proc):
                 parsed = cls._proc_stat(pid)
                 if parsed is None or parsed[3] != starttime \
@@ -2984,6 +3049,13 @@ class SidecarSupervisor:
         if proc.poll() is None:
             return True
         if os.name != "posix":
+            return False
+        if SidecarSupervisor._root_pid_reused(proc):
+            # The group under this number belongs to the
+            # unrelated leader that reused the dead root's
+            # pid (87B); reading it as our survivor blocked
+            # recovery forever after our grandchild died.
+            # Captured descendants are judged separately.
             return False
         try:
             os.killpg(proc.pid, 0)
@@ -3104,6 +3176,7 @@ class SidecarSupervisor:
                 f"cannot execute Node runtime ({source}) "
                 f"{executable!r}: {exc}",
             ) from None
+        self._pin_root_identity(proc)
         # Capture descendants during the verify wait: a fake
         # runtime that spawns a setsid grandchild and exits
         # cleanly with a valid version line otherwise passed
@@ -3292,6 +3365,7 @@ class SidecarSupervisor:
             self._spawn_seq += 1
             child.diagnostic_seq = self._spawn_seq
             self._spawning_child = child
+        self._pin_root_identity(proc)
         ready_queue: queue.Queue[str] = queue.Queue(maxsize=100)
         capture = None
         try:
