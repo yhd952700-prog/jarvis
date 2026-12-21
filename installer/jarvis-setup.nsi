@@ -683,6 +683,11 @@ Section "Jarvis 程序文件" SecMain
   ; 应用和功能详情里支持/帮助无链接。旧登记由 PS1/ISS 换面覆盖
   ; 同目录同步回填（63C 同段），zip 面无卸载器不新建入口。
   WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis" "HelpLink" "https://yhd952700-prog.github.io/liuhao-release/"
+  ; 产品说明登记（第八十二批 C，同 ISS 面 AppComments 声明）：
+  ; 链接与显示名补齐后，三面卸载登记仍都不写 Comments，应用
+  ; 和功能详情里无产品说明。旧登记由 PS1/ISS 换面覆盖同目录
+  ; 同步回填（63C 同段），zip 面无卸载器不新建入口。
+  WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis" "Comments" "Jarvis · 贾维斯 AI 员工平台"
   WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis" "InstallLocation" "$INSTDIR"
   ; 大小/日期登记（第七十五批 C，同 ISS 面 Inno 自动写的
   ; EstimatedSize/InstallDate）：手写登记此前两值皆无，应用和

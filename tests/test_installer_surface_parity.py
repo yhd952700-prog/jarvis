@@ -2840,3 +2840,48 @@ def test_uninstall_entry_display_name_all_faces() -> None:
         "ISS 覆盖旧登记未回填 DisplayName（NSI 项与两蜂巢 _is1 项）")
     assert "'DisplayName', 'Jarvis {#AppVersion}'" not in post, (
         "ISS 仍回填无品牌后缀的旧显示名")
+
+
+def test_uninstall_entry_comments_all_faces() -> None:
+    """Eighty-second C: 79C/80C wired the publisher, update and
+    support links and 81C unified the display name, yet no face
+    wrote the standard Comments value on its uninstall entry --
+    Apps & Features / Programs and Features details showed no
+    product description for the same product however it was
+    installed, and the 63C cross-face sync never backfilled it
+    either.  ISS must declare AppComments (Inno writes Comments
+    on its own _is1 entry), NSI must register Comments itself,
+    and the PS1 and ISS same-dir syncs must backfill it on
+    pre-existing same-dir entries of both faces -- never
+    creating another face's entry.  The zip face owns no entry;
+    its overlay path is the PS1 backfill.  One description
+    everywhere: the product one-liner.
+    """
+    comments = "Jarvis · 贾维斯 AI 员工平台"
+    bs = chr(92)
+    uninstall_key = (
+        f"Software{bs}Microsoft{bs}Windows{bs}CurrentVersion"
+        f"{bs}Uninstall{bs}Jarvis"
+    )
+    # ISS declares the comments so Inno writes Comments.
+    assert f"AppComments={comments}" in ISS, (
+        "ISS 未声明 AppComments，_is1 登记无产品说明")
+    # NSI registers Comments on its own entry.
+    assert (
+        f'WriteRegStr HKLM "{uninstall_key}" "Comments" "{comments}"'
+    ) in NSI, "NSI 卸载登记未写 Comments，详情无产品说明"
+    # PS1 backfills Comments inside the same-dir sync for the
+    # NSI entry and the ISS _is1 entries, same text.
+    sync = PS1.split("# 跨面卸载项版本同步", 1)[1].split(
+        "# 升级环境下发", 1)[0]
+    assert sync.count('-Name "Comments"') == 2, (
+        "PS1 覆盖旧登记未回填 Comments（NSI 项与 _is1 项）")
+    assert sync.count(f'-Value "{comments}"') == 2, (
+        "PS1 回填产品说明与三面统一文案不一致")
+    # ISS backfills Comments in its same-dir sync: the NSI
+    # entry plus both _is1 hives (the hive Inno did not write
+    # this run would otherwise keep the missing value).
+    post = ISS.split("procedure CurStepChanged", 1)[1].split(
+        "ProgramFallback", 1)[0]
+    assert post.count(f"'Comments', '{comments}'") >= 3, (
+        "ISS 覆盖旧登记未回填 Comments（NSI 项与两蜂巢 _is1 项）")
