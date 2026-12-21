@@ -56,6 +56,11 @@ from ..common.input_guard import (  # noqa: E402
 )
 from ..brand import BRAND_LOCKUP  # noqa: E402
 from ..common.startup_manifest import startup_thread  # noqa: E402
+from .warmup_schedule import (  # noqa: E402
+    lower_current_thread_priority as _lower_bg_thread_priority,
+    run_steps_with_yield as _run_steps_with_yield,
+    wait_for_thread as _wait_for_bg_thread,
+)
 from ..version import APP_VERSION  # noqa: E402
 # 注意：``..observability.tracing``（OpenTelemetry SDK，实测约 0.3s）**不在**
 # 顶层导入 —— 追踪只服务可观测性，不属于"登录/对话/模型配置"的就绪条件。
@@ -2398,6 +2403,11 @@ async def lifespan(app: FastAPI):
             logger.warning("开机自检没跑成：%s", result.get("message"))
 
     def _warm_chat_stack() -> None:
+        # 低优先级 + 步间让出：预热是纯优化，永远不能饿死首屏之后的
+        # 请求（Windows CI run 50895214145：五步重导入连跑 + 排程器
+        # 并行导入，L04/L06 饿 5 分钟全 HTTP 0）。让出秒数可调，
+        # JARVIS_WARMUP_STEP_YIELD_S=0 恢复连跑旧行为（A/B）。
+        _lower_bg_thread_priority()
         _bg_started(run_id=_startup_run_id)
         _steps = (
             ("初始化追踪（OpenTelemetry SDK）", _warm_observability),
@@ -2407,17 +2417,26 @@ async def lifespan(app: FastAPI):
             ("预热对话链（LLM/provider/会话存储）", _warm_chat),
             ("开机自检与自动回滚", _startup_self_check_and_rollback),
         )
-        for _step_name, _step_action in _steps:
-            # 步间关停检查：实例已关停就停手。没有这道检查时，旧实例的
-            # 预热线程会继续把尾步（开机自检/回滚）与 finished 写进新
-            # 实例已重置的后台状态（代际号丢弃是第二道防线）。
-            if app.state.background_stop.is_set():
-                logger.info(
-                    "chat stack warmup aborted before %s: gateway shut down",
-                    _step_name,
-                )
-                return
-            _run_background_step(_step_name, _step_action)
+        _completed = _run_steps_with_yield(
+            _steps,
+            yield_seconds=env_clamped_float(
+                "JARVIS_WARMUP_STEP_YIELD_S", 0.3, 0.0, logger=logger
+            ),
+            stop_event=app.state.background_stop,
+            run_step=_run_background_step,
+        )
+        if _completed < len(_steps):
+            # 步间关停检查在 run_steps_with_yield 内：实例已关停就停手。
+            # 没有这道检查时，旧实例的预热线程会继续把尾步（开机自检/
+            # 回滚）与 finished 写进新实例已重置的后台状态（代际号丢弃
+            # 是第二道防线）。
+            logger.info(
+                "chat stack warmup aborted after %d/%d steps: "
+                "gateway shut down",
+                _completed,
+                len(_steps),
+            )
+            return
         _bg_finished(run_id=_startup_run_id)
 
     # 首屏优先：对话链预热会同步导入 LLM / provider / 会话存储，占着 GIL 时
@@ -2535,9 +2554,35 @@ async def lifespan(app: FastAPI):
         _warm_chat_stack()
 
     def _deferred_scheduler() -> None:
+        _lower_bg_thread_priority()
         grace = _scheduler_grace_seconds()
         if grace > 0:
             time.sleep(grace)
+        # 串行化重导入链：排程器的导入链与对话链预热同一时刻只跑一条。
+        # 两条并行抢 GIL/导入锁正是 Windows CI 首屏后请求饿死的根因
+        # （run 50895214145）；提醒是分钟级节奏，等预热收尾无感。
+        # 超时/关停放行，预热卡死不能拖死排程器。
+        _warm_thread = getattr(app.state, "chat_warmup_thread", None)
+        _warmup_wait_s = env_clamped_float(
+            "JARVIS_SCHEDULER_WARMUP_WAIT_S", 180.0, 0.0, logger=logger
+        )
+        # 等预热期间 ready 的启动截止同步延后，否则等待本身会被误报
+        # 「启动超时」（与 _start_local_scheduler 的重试延后同理）。
+        app.state.scheduler_start_deadline = (
+            time.monotonic() + _warmup_wait_s
+            + _scheduler_start_timeout_seconds()
+        )
+        if not _wait_for_bg_thread(
+            _warm_thread,
+            stop_event=app.state.background_stop,
+            timeout_seconds=_warmup_wait_s,
+        ):
+            logger.info(
+                "local scheduler starting without waiting for warmup "
+                "(timeout or shutdown)"
+            )
+        if app.state.background_stop.is_set():
+            return
         _start_local_scheduler()
 
     # 关闭流程用 getattr 默认 None 读这个属性；先置 None，避免"线程还没跑完
