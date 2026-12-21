@@ -57,8 +57,10 @@ from ..common.input_guard import (  # noqa: E402
 from ..brand import BRAND_LOCKUP  # noqa: E402
 from ..common.startup_manifest import startup_thread  # noqa: E402
 from .warmup_schedule import (  # noqa: E402
+    get_request_activity as _get_request_activity,
     lower_current_thread_priority as _lower_bg_thread_priority,
     run_steps_with_yield as _run_steps_with_yield,
+    wait_for_idle_window as _wait_for_idle_window,
     wait_for_thread as _wait_for_bg_thread,
 )
 from ..version import APP_VERSION  # noqa: E402
@@ -799,6 +801,10 @@ class OverloadGuardMiddleware:
                 or scope.get("method") == "OPTIONS":
             await self.app(scope, receive, send)
             return
+
+        # 真实请求活跃打点（探针已在上面豁免）：后台预热靠它判定
+        # 空闲窗，用户在用时不启动/不续跑重导入（H片F）。
+        _get_request_activity().note()
 
         # 关键路径（审批决定类 POST）：不计入在途、不被任何 cap/shed 挡。
         from .load_shed import classify, shed_response_body
@@ -2417,6 +2423,25 @@ async def lifespan(app: FastAPI):
             ("预热对话链（LLM/provider/会话存储）", _warm_chat),
             ("开机自检与自动回滚", _startup_self_check_and_rollback),
         )
+
+        def _before_warmup_step(_name: str) -> bool:
+            # 步前活跃门：预热进行中用户开始活跃，剩余步等请求静默
+            # 再跑（每步最长等 JARVIS_WARMUP_STEP_MAX_WAIT_S，默认
+            # 60s，封顶放行防预热被流量无限饿死）；关停即停手。
+            if not _warmup_deferral_enabled():
+                return True
+            outcome = _wait_for_idle_window(
+                _get_request_activity(),
+                min_delay_seconds=0.0,
+                quiet_seconds=_warmup_quiet_seconds(),
+                max_defer_seconds=env_clamped_float(
+                    "JARVIS_WARMUP_STEP_MAX_WAIT_S", 60.0, 0.0,
+                    logger=logger,
+                ),
+                stop_event=app.state.background_stop,
+            )
+            return outcome != "stopped"
+
         _completed = _run_steps_with_yield(
             _steps,
             yield_seconds=env_clamped_float(
@@ -2424,6 +2449,7 @@ async def lifespan(app: FastAPI):
             ),
             stop_event=app.state.background_stop,
             run_step=_run_background_step,
+            before_step=_before_warmup_step,
         )
         if _completed < len(_steps):
             # 步间关停检查在 run_steps_with_yield 内：实例已关停就停手。
@@ -2449,6 +2475,28 @@ async def lifespan(app: FastAPI):
     def _warmup_grace_seconds() -> float:
         return env_clamped_float("JARVIS_WARMUP_GRACE_S", 10.0, 0.0,
                                  logger=logger)
+
+    # H片F：首屏发出去还不够——E片串行化+步间让出后 L06 仍饿约
+    # 2.3 分钟（run 50901734834），单条重导入链的步内长导入本身就
+    # 够冻结事件循环。预热启动整体推迟到首屏后空闲窗：至少等
+    # JARVIS_WARMUP_IDLE_DELAY_S（默认 120s，冷装前两分钟请求不
+    # 与重导入抢 GIL/导入锁）且最近 JARVIS_WARMUP_QUIET_S（默认
+    # 10s）无真实请求；持续有请求时 JARVIS_WARMUP_MAX_DEFER_S
+    # （默认 600s）封顶放行。IDLE_DELAY=0 或 GRACE=0 恢复旧行为。
+    def _warmup_idle_delay_seconds() -> float:
+        return env_clamped_float("JARVIS_WARMUP_IDLE_DELAY_S", 120.0, 0.0,
+                                 logger=logger)
+
+    def _warmup_quiet_seconds() -> float:
+        return env_clamped_float("JARVIS_WARMUP_QUIET_S", 10.0, 0.0,
+                                 logger=logger)
+
+    def _warmup_max_defer_seconds() -> float:
+        return env_clamped_float("JARVIS_WARMUP_MAX_DEFER_S", 600.0, 0.0,
+                                 logger=logger)
+
+    def _warmup_deferral_enabled() -> bool:
+        return _warmup_grace_seconds() > 0 and _warmup_idle_delay_seconds() > 0
 
     def _start_local_scheduler() -> None:
         """在网关事件循环里托管本地排程器，并把失败如实上报。
@@ -2546,6 +2594,28 @@ async def lifespan(app: FastAPI):
             # 等首屏发出去（或超时兜底），再让首屏的静态资源落地一小会儿。
             app.state.first_screen_served.wait(grace)
             time.sleep(0.5)
+            if _warmup_deferral_enabled():
+                # 首屏后空闲窗（H片F）：冷装前两分钟请求优先，预热
+                # 等推迟+静默都满足才启动重导入链。
+                _defer_started = time.monotonic()
+                outcome = _wait_for_idle_window(
+                    _get_request_activity(),
+                    min_delay_seconds=_warmup_idle_delay_seconds(),
+                    quiet_seconds=_warmup_quiet_seconds(),
+                    max_defer_seconds=_warmup_max_defer_seconds(),
+                    stop_event=app.state.background_stop,
+                )
+                logger.info(
+                    "chat stack warmup idle-window wait done: %s after %.1fs",
+                    outcome,
+                    time.monotonic() - _defer_started,
+                )
+                if outcome == "stopped":
+                    logger.info(
+                        "chat stack warmup skipped: gateway shut down "
+                        "during idle-window wait"
+                    )
+                    return
         # S3-5: 应用已经关停就不要再预热 —— 预热会首触会话存储单例并
         # 按「当时的环境」建库，关停后的首触只会落进别人的数据目录。
         if app.state.background_stop.is_set():
@@ -2566,6 +2636,12 @@ async def lifespan(app: FastAPI):
         _warmup_wait_s = env_clamped_float(
             "JARVIS_SCHEDULER_WARMUP_WAIT_S", 180.0, 0.0, logger=logger
         )
+        if _warmup_deferral_enabled():
+            # 预热先推迟到空闲窗再跑，排程器的串行等待必须覆盖典型
+            # 推迟窗，否则等待超时后两条重导入链又并行抢 GIL（H片F）。
+            # 不覆盖最长封顶：持续流量下提醒不能被拖十几分钟，超时
+            # 放行后排程器单链低优先级导入（与既有超时哲学一致）。
+            _warmup_wait_s += _warmup_idle_delay_seconds()
         # 等预热期间 ready 的启动截止同步延后，否则等待本身会被误报
         # 「启动超时」（与 _start_local_scheduler 的重试延后同理）。
         app.state.scheduler_start_deadline = (
@@ -2636,7 +2712,8 @@ async def lifespan(app: FastAPI):
     app.state.chat_warmup_thread = _warm_thread
     _startup_mark(
         "核心就绪（登录/对话/模型配置可用），对话链延后 "
-        f"{_warmup_grace_seconds()}s、排程器延后 {_scheduler_grace_seconds()}s 后台启动"
+        f"{_warmup_grace_seconds()}s+空闲窗{_warmup_idle_delay_seconds()}s、"
+        f"排程器延后 {_scheduler_grace_seconds()}s 后台启动"
     )
 
     _startup_report()
@@ -3329,16 +3406,12 @@ def get_app() -> FastAPI:
         # soak). Instrumentation must never break the request itself, hence the
         # guard.
         #
-        # ``_ensure_http_metrics`` is normally deferred to the background
-        # warmup (to avoid paying the prometheus_client import cost before the
-        # first screen). If a request arrives before that warmup has run, we
-        # trigger it inline here so the first real request is still counted
-        # rather than silently dropped. The call is idempotent.
-        if _RECORD_HTTP_REQUEST is None:
-            try:
-                _ensure_http_metrics()
-            except Exception:  # pragma: no cover - never fail a request
-                pass
+        # ``_ensure_http_metrics`` is deferred to the background warmup
+        # idle window (H片F). Never import it inline here: this runs on
+        # the event loop, and waiting on the import lock while a
+        # background thread imports the same chain freezes every
+        # request (Windows L06 HTTP 0). Requests before warmup are
+        # simply not counted; request handling is unaffected.
         if _RECORD_HTTP_REQUEST is not None:
             try:
                 _RECORD_HTTP_REQUEST(

@@ -1408,6 +1408,33 @@ var
   Index, Dot, Ch: Integer;
 begin
   Result := '';
+  { 连续反斜杠三面一致（第一百二十九批 C，同 zip PS1
+    Assert-DirNameUsable、NSI JarvisCheckDirName 与
+    JarvisGuardInstDir）：本面危险根/嵌套判定是原始字符串
+    前缀比较、空段此前跳过，双斜杠 Windows/JarvisData 树与
+    数据嵌程序目录全绕过护栏装进真实树（Win32 建目录折叠
+    空段），登记原样双斜杠后换面升级被 PS1 折叠判定挡死，
+    卸载删树护栏同绕。预检同拒空段零改动；自第三字符起查，
+    UNC 首双斜杠放行，合法存量目录名无空段不误伤。 }
+  if Pos('\\', Copy(Dir, 3, Length(Dir))) > 0 then
+  begin
+    Result := '路径含连续反斜杠（中间有空目录段），请改用单个反斜杠分隔的普通路径。';
+    Exit;
+  end;
+  { 正斜杠分隔符三面一致（第一百三十批 C，同 zip PS1
+    Assert-DirNameUsable、NSI JarvisCheckDirName 与
+    JarvisGuardInstDir）：本面危险根/嵌套判定是原始字符串
+    前缀比较、只认反斜杠为段界，分段只切反斜杠且非法字符集
+    不含 /，C:\Windows/Jarvis 程序目录、C:\Windows/JarvisData
+    数据目录、数据嵌程序目录 D:\Jarvis/data 全绕过护栏装进真实
+    树（Win32 建目录认 / 为分隔符），登记原样混写后换面升级
+    被 PS1 规范化判定挡死，卸载删树护栏同绕。预检同拒正斜杠
+    零改动；合法目录名本身不含 /，规范存量登记不误伤。 }
+  if Pos('/', Dir) > 0 then
+  begin
+    Result := '路径含正斜杠分隔符，请改用反斜杠分隔的普通路径。';
+    Exit;
+  end;
   Head := Dir;
   while Length(Head) > 3 do
   begin
@@ -1525,6 +1552,10 @@ begin
   Result :=
     (Length(Full) <= 3) or
     (ExtractFileDrive(Full) = '') or
+    { 连续反斜杠同拒（第一百二十九批 C）：卸载候选双斜杠登记不得绕删树护栏。 }
+    (Pos('\\', Copy(Full, 3, Length(Full))) > 0) or
+    { 正斜杠同拒（第一百三十批 C）：卸载候选混写登记不得绕删树护栏。 }
+    (Pos('/', Full) > 0) or
     ((Copy(Full, 2, 1) = ':') and (Copy(Full, 3, 1) <> '\')) or
     IsSameOrChildDir(Full, ExpandConstant('{win}')) or
     IsSameOrChildDir(Full, ExpandConstant('{sys}')) or
@@ -1558,6 +1589,10 @@ begin
   Result :=
     (Length(Full) <= 3) or
     (ExtractFileDrive(Full) = '') or
+    { 连续反斜杠同拒（第一百二十九批 C）：卸载候选双斜杠登记不得绕删树护栏。 }
+    (Pos('\\', Copy(Full, 3, Length(Full))) > 0) or
+    { 正斜杠同拒（第一百三十批 C）：卸载候选混写登记不得绕删树护栏。 }
+    (Pos('/', Full) > 0) or
     (Copy(Full, 1, 2) = '\\') or
     (Copy(Full, 3, 1) <> '\') or
     IsSameOrChildDir(Full, 'D:\JarvisData') or

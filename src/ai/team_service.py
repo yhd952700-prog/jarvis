@@ -972,7 +972,15 @@ class TeamService:
         task_ids: Optional[Sequence[str]] = None,
         plan_id: str = "",
     ) -> Dict[str, Any]:
-        """汇总（验 → 并 → 报）：每条结论带来源，部分失败如实报。"""
+        """汇总（验 → 并 → 报）：每条结论带来源，部分失败如实报。
+
+        汇总判定唯一权威 TS 核心（team-summary.ts，IPC
+        team.summary）；typed facts（逐阶段状态比较
+        outcome/访问与格式错误 outcome/在位布尔）进
+        IPC，role/标题/error/成果原文不进、本地按索引
+        回填；核心不可用 fail-closed 上抛，绝不本地
+        猜汇总结论。
+        """
         if task_ids:
             tasks = []
             for task_id in task_ids:
@@ -985,54 +993,9 @@ class TeamService:
             tasks = [t for t in tasks if t.get("plan_id") == plan_id]
         else:
             tasks = self._store.list_tasks(limit=50)
-        done = [t for t in tasks if t["status"] == "done"]
-        failed = [t for t in tasks if t["status"] in ("failed", "rejected")]
-        blocked = [t for t in tasks if t["status"] == "needs_model"]
-        pending = [
-            t for t in tasks
-            if t["status"] in ("running", "awaiting_approval", "pending")
-        ]
+        from src.dual_engine.team_summary import judge_summarize
 
-        def _entry(task: Dict[str, Any]) -> Dict[str, Any]:
-            return {
-                "task_id": task["task_id"],
-                "role": task["role"],
-                "display_name": self._display_name(task["role"]),
-                "agent_id": task["agent_id"],
-                "title": task["title"],
-                "status": task["status"],
-                "result_text": task.get("result_text") or "",
-                "sources": task.get("sources") or [],
-                "artifacts": task.get("artifacts") or [],
-                "error": task.get("error") or "",
-            }
-
-        lines = [
-            f"已完成 {len(done)} 项，未完成 {len(failed) + len(pending) + len(blocked)} 项。"
-        ]
-        for task in failed:
-            lines.append(
-                f"未完成：{self._display_name(task['role'])}"
-                f"「{task['title']}」——{task.get('error') or '失败原因未说明'}"
-            )
-        for task in blocked:
-            lines.append(
-                f"卡住了：{self._display_name(task['role'])}"
-                f"「{task['title']}」——{task.get('error') or '没有配置模型'}"
-            )
-        for task in pending:
-            lines.append(
-                f"进行中：{self._display_name(task['role'])}"
-                f"「{task['title']}」（{task['status']}）"
-            )
-        return {
-            "plan_id": plan_id,
-            "summary_text": "\n".join(lines),
-            "completed": [_entry(t) for t in done],
-            "failed": [_entry(t) for t in failed],
-            "blocked": [_entry(t) for t in blocked],
-            "pending": [_entry(t) for t in pending],
-        }
+        return judge_summarize(tasks, plan_id, self._display_name)
 
     @staticmethod
     def _display_name(role: str) -> str:

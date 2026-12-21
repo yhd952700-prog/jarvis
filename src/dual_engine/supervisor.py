@@ -5600,6 +5600,129 @@ class SidecarSupervisor:
             self._survivor_alive(candidate)
             for candidate in survivors)
 
+    def _land_failed_monitor_owned(self, generation: int) -> None:
+        """Land FAILED from the monitor, owner before notify (129B).
+
+        127B stood the cleanup reaper before the FAILED
+        notify on the manual-start and monitor-death
+        landings, but the monitor's own FAILED landings --
+        budget-exhausted over a standing orphan (121B) and
+        survivor-blocked (reap, then resume) -- still ran
+        _set_state(FAILED) on the monitor thread itself:
+        the observer is user code that can block, and while
+        it blocked in the notify the one actor owning the
+        orphan / kill survivor was stuck in that user code,
+        survivor standing alive and unreaped for exactly as
+        long. Land the truth, stand a successor monitor
+        owning the same reap/resume semantics, then notify;
+        the blocked thread finds itself superseded on return
+        and exits instead of double-owning recovery. No
+        standing survivor needs no successor: the plain
+        notify and this monitor's own return are the truth.
+        """
+        if self._land_state(SupervisorState.FAILED):
+            self._stand_monitor_successor(generation)
+            self._notify_state(SupervisorState.FAILED)
+
+    def _land_restarting_monitor_owned(
+            self, generation: int) -> bool:
+        """Land RESTARTING from the monitor, owner first (130B).
+
+        129B stood a successor before the monitor's own
+        FAILED notify, but _restart still landed RESTARTING
+        with _set_state on the monitor thread itself and
+        ran the observer -- user code that can block --
+        before the attempt loop that respawns: while it
+        blocked, the one recovery owner was stuck in that
+        user code, the dead child unrespawned and callers
+        waiting in RESTARTING for exactly as long. Land the
+        truth, stand a successor owning the same bounded
+        recovery (the successor loop reads RESTARTING over
+        the dead child and re-enters _restart, where the
+        already-RESTARTING landing notifies nobody and
+        hands off no further), then notify. True when the
+        successor owns recovery now: this thread must exit
+        instead of double-owning the respawn beside it.
+        False when nothing changed (already RESTARTING --
+        this thread is the successor, or a resume re-entry)
+        or no successor could stand: this thread then keeps
+        ownership after the notify as before.
+        """
+        if not self._land_state(SupervisorState.RESTARTING):
+            return False
+        handed_off = self._stand_monitor_successor(
+            generation, recovery_owed=True)
+        self._notify_state(SupervisorState.RESTARTING)
+        return handed_off
+
+    def _stand_monitor_successor(
+            self, generation: int, *,
+            recovery_owed: bool = False) -> bool:
+        """Hand this monitor's ownership to a successor loop.
+
+        Same generation, same loop: the successor reads the
+        landed truth and owns exactly the reap /
+        blocked-resume (FAILED, 129B) or bounded respawn
+        (RESTARTING, 130B) this thread would have run after
+        the notify. False when fenced, not the registered
+        monitor, or -- on the FAILED face -- nothing stands
+        to own; the RESTARTING face owes the respawn itself
+        over a dead child, so no live survivor gates it.
+        This thread then keeps ownership after the notify as
+        before. A successor that truly never started
+        restores this thread's pointer (106B); one that
+        started owns the recovery even if the start call
+        itself is interrupted (123B), and the interruption
+        propagates untouched.
+        """
+        current = threading.current_thread()
+        with self._lock:
+            if (generation != self._generation
+                    or self._monitor is not current):
+                return False
+            candidates = [self._child, *self._survivors]
+        if not recovery_owed and not any(
+                self._survivor_alive(candidate)
+                for candidate in candidates):
+            return False
+        successor = threading.Thread(
+            target=self._monitor_loop,
+            args=(generation,),
+            name='dual-engine-sidecar-monitor',
+            daemon=True)
+        with self._lock:
+            if (generation != self._generation
+                    or self._monitor is not current):
+                return False
+            self._monitor = successor
+        try:
+            successor.start()
+        except BaseException as exc:
+            if successor.ident is None:
+                with self._lock:
+                    if self._monitor is successor:
+                        self._monitor = current
+                if isinstance(exc, Exception):
+                    logger.exception(
+                        'dual-engine sidecar successor monitor '
+                        'failed to start; this monitor keeps '
+                        'recovery ownership')
+                    return False
+            elif isinstance(exc, Exception):
+                return True
+            raise
+        return True
+
+    def _monitor_superseded(self) -> bool:
+        """A successor monitor owns recovery now (129B): this
+        thread handed ownership over before a blocking
+        notify and must exit, never reap/respawn beside it."""
+        with self._lock:
+            monitor = self._monitor
+        return (monitor is not None
+                and monitor is not threading.current_thread()
+                and monitor.is_alive())
+
     def _monitor_loop(self, generation: int) -> None:
         next_probe = time.monotonic() + self._config.health_probe_interval_s
         # Descendant capture runs on its own short cadence
@@ -5773,6 +5896,8 @@ class SidecarSupervisor:
                     # in budget-exhausted FAILED/manual).
                     if child is None or not self._restart(
                             child, generation):
+                        if self._monitor_superseded():
+                            return
                         with self._lock:
                             again = (
                                 self._recovery_blocked_by_survivor)
@@ -5799,7 +5924,11 @@ class SidecarSupervisor:
                             and time.monotonic() >= next_probe):
                         next_probe = (time.monotonic()
                                       + self._config.health_probe_interval_s)
-                        if self._probe_health(child, generation):
+                        wedged = self._probe_health(
+                            child, generation)
+                        if self._monitor_superseded():
+                            return
+                        if wedged:
                             continue  # wedged child killed: recover below
                     self._stop_event.wait(0.05)
                     continue
@@ -5811,6 +5940,8 @@ class SidecarSupervisor:
                     child.proc.returncode,
                 )
                 if not self._restart(child, generation):
+                    if self._monitor_superseded():
+                        return
                     with self._lock:
                         again = (
                             self._recovery_blocked_by_survivor)
@@ -5853,6 +5984,16 @@ class SidecarSupervisor:
             # already made with nothing standing (the
             # cleanup notify itself) is not overwritten.
             logger.exception("dual-engine sidecar monitor failed")
+            if self._monitor_superseded():
+                # 129B: this thread handed ownership to a
+                # successor before a blocking notify and the
+                # observer then raised -- the successor may
+                # already have reaped/resumed to RUNNING, and
+                # this death landing must not overwrite that
+                # truth with FAILED over the healthy child.
+                if isinstance(exc, Exception):
+                    return
+                raise
             with self._lock:
                 if generation != self._generation:
                     if isinstance(exc, Exception):
@@ -6040,7 +6181,7 @@ class SidecarSupervisor:
                     # The monitor owns the reap and resumes
                     # bounded recovery once the survivor dies.
                     self._recovery_blocked_by_survivor = True
-                self._set_state(SupervisorState.FAILED)
+                self._land_failed_monitor_owned(generation)
                 return False
             # Wedged child really killed: True per docstring, so the
             # monitor enters the one bounded crash-recovery path.
@@ -6076,7 +6217,7 @@ class SidecarSupervisor:
                             "descendant did not die after kill; "
                             "manual restart required")[:300]
                         self._recovery_blocked_by_survivor = True
-                    self._set_state(SupervisorState.FAILED)
+                    self._land_failed_monitor_owned(generation)
                 return False
         # Pipe-holder gate (97B): the group sweep above reads
         # clean over an uncaptured setsid descendant that
@@ -6100,9 +6241,13 @@ class SidecarSupervisor:
                         "alive); recovery held until pipe EOF"
                     )[:300]
                     self._recovery_blocked_by_survivor = True
-                self._set_state(SupervisorState.FAILED)
+                self._land_failed_monitor_owned(generation)
             return False
-        self._set_state(SupervisorState.RESTARTING)
+        if self._land_restarting_monitor_owned(generation):
+            # Successor owns the bounded recovery (130B);
+            # this thread was blocked in the RESTARTING
+            # notify and must not respawn beside it.
+            return False
         attempt = 0
 
         def budget_exhausted() -> bool:
@@ -6255,7 +6400,7 @@ class SidecarSupervisor:
                             "not die after kill; manual restart "
                             "required")[:300]
                         self._recovery_blocked_by_survivor = True
-                    self._set_state(SupervisorState.FAILED)
+                    self._land_failed_monitor_owned(generation)
                     return False
                 continue
             with self._lock:
@@ -6294,7 +6439,7 @@ class SidecarSupervisor:
                         "not die after kill; manual restart "
                         "required")[:300]
                     self._recovery_blocked_by_survivor = True
-                self._set_state(SupervisorState.FAILED)
+                self._land_failed_monitor_owned(generation)
                 return False
             # Atomic install (76B): the stale verdict above, the
             # child install and RUNNING used to land in separate
@@ -6420,12 +6565,18 @@ class SidecarSupervisor:
                             "until pipe EOF")[:300]
                         self._recovery_blocked_by_survivor = True
                 if not pumps_ok:
-                    self._set_state(SupervisorState.FAILED)
+                    self._land_failed_monitor_owned(generation)
                     return False
                 with self._lock, contextlib.suppress(ValueError):
                     self._restart_times.remove(attempt_at)
                 attempt = max(0, attempt - 1)
-                self._set_state(SupervisorState.RESTARTING)
+                if self._land_restarting_monitor_owned(
+                        generation):
+                    # Global-estop refund twin (130B): the
+                    # successor owns the paused recovery and
+                    # resumes it when the stop clears; this
+                    # thread exits instead of double-owning.
+                    return False
                 continue
             return True
         if self._generation_current(generation):
@@ -6451,5 +6602,5 @@ class SidecarSupervisor:
                     and "budget exhausted" not in previous
                     else budget)[:300]
                 self._recovery_blocked_by_survivor = False
-            self._set_state(SupervisorState.FAILED)
+            self._land_failed_monitor_owned(generation)
         return False

@@ -841,7 +841,17 @@ def classify_upstream_error(
 
     ``quota_exhausted`` 与 ``rate_limited`` 在多数厂商都返回 429，
     ``key_revoked`` 与 ``invalid_key`` 都返回 401/403 —— 只能读原文区分。
+
+    判定唯一权威是双引擎 TS 核心 ``sidecar/src/upstream-error.ts``
+    （IPC ``upstream.error``，global_legacy 信封，第一百三十批 A）；
+    本函数只是适配层，不再保留 Python 判定副本——只采 typed facts
+    （已脱敏标签在位布尔、逐 token 组命中布尔、逐状态比较
+    outcome/错误 outcome）进 IPC，上游错误原文/异常文案/已有标签
+    原文不进 IPC、本地回填。核心不可用时调用抛错 fail-closed，
+    绝不回落本地判定编造标签。
     """
+    from src.dual_engine import upstream_error as _contract
+
     code = status
     if not isinstance(code, int) and exc is not None:
         raw = getattr(exc, "status_code", None)
@@ -853,63 +863,72 @@ def classify_upstream_error(
         code = raw if isinstance(raw, int) else None
     # 已经被脱敏过的异常自带机器标签：绝不能拿中性文案再判一次
     # （文案里的 "HTTP 429" 会把 quota_exhausted 退化成 rate_limited）。
+    # 标签原文不进 IPC，只传在位布尔，TS 判 existing 优先后本地回填；
+    # 此路不采 body/comparison facts，与旧判定短路顺序一致。
     existing = getattr(exc, "upstream_kind", None) if exc is not None else None
     if isinstance(existing, str) and existing:
-        return existing
+        verdict = _contract.judge("classify", _contract.GLOBAL_SPACE, {
+            "existing_present": True, "hits": {}, "comparisons": {},
+        })
+        if verdict.get("source") == "existing":
+            return existing
+        raise RuntimeError(f"upstream error core verdict drift: {verdict!r}")
     body = (text or "")
     if exc is not None:
         body = f"{body} {_upstream_error_text(exc)}"
     body = body.lower()
-    # 上下文超限要先于其它分类：OpenAI 兼容服务的原话里常同时出现
-    # "maximum"、token 数与 "request"，掉进通用分支就再也分不出来。
-    if any(token in body for token in _UPSTREAM_CONTEXT_TOKENS):
-        return "context_length_exceeded"
-    if any(token in body for token in _UPSTREAM_QUOTA_TOKENS):
-        return "quota_exhausted"
-    if code == 402:
-        return "quota_exhausted"
-    # 代理认证、请求不合法、网关重定向/网页、上游自身故障：四类各有独立的
-    # 可行动文案，不能再被压成同一句"请检查密钥与网络"。
-    if code == 407:
-        return "proxy_auth"
-    if isinstance(code, int) and 300 <= code < 400:
-        return "redirect_blocked"
-    if isinstance(code, int) and 500 <= code <= 599:
-        return "server_error"
-    if code == 400:
-        # 模型名写错也常是 400（DeepSeek 会列出支持的模型名）。先认模型名，
-        # 剩下的才归"请求不合法（参数）"；两者下一步动作不同。
-        if any(token in body for token in _UPSTREAM_MODEL_MISSING_TOKENS):
-            return "model_not_found"
-        return "bad_request"
-    if code in (401, 403):
-        if any(token in body for token in _UPSTREAM_REVOKED_TOKENS):
-            return "key_revoked"
-        return "invalid_key"
-    if code == 404:
-        # 404 不一定是模型名写错：base_url 多写 /chat/completions、漏 /v1
-        # 也会 404。只有上游明确说"模型不存在"才报模型问题。
-        if any(token in body for token in _UPSTREAM_MODEL_MISSING_TOKENS):
-            return "model_not_found"
-        return "endpoint_not_found"
-    if code == 429:
-        return "rate_limited"
-    # 没有 HTTP 状态码的"假 200"：Ollama / Moonshot / DeepSeek 会把错误写进
-    # 200 响应体。只能按错误体关键词判类，否则额度耗尽会退化成通用失败。
-    if code in (None, 200):
-        # 200 + HTML 优先：登录页/网关拦截页里也常出现 "unauthorized" 等词，
-        # 先按关键词判会把"被拦截"错报成"Key 无效"。
-        if "<html" in body or "<!doctype html" in body:
-            return "redirect_blocked"
-        if any(token in body for token in _UPSTREAM_RATE_TOKENS):
-            return "rate_limited"
-        if any(token in body for token in _UPSTREAM_REVOKED_TOKENS):
-            return "key_revoked"
-        if any(token in body for token in _UPSTREAM_INVALID_KEY_TOKENS):
-            return "invalid_key"
-        if any(token in body for token in _UPSTREAM_MODEL_MISSING_TOKENS):
-            return "model_not_found"
-    return "upstream_error"
+
+    errors: dict[str, BaseException] = {}
+
+    def outcome(name: str, evaluate) -> dict[str, Any]:
+        try:
+            return {"value": bool(evaluate())}
+        except BaseException as err:  # noqa: BLE001 - error outcome fact
+            errors[name] = err
+            return {"error": True}
+
+    verdict = _contract.judge("classify", _contract.GLOBAL_SPACE, {
+        "existing_present": False,
+        "hits": {
+            "context": any(
+                token in body for token in _UPSTREAM_CONTEXT_TOKENS),
+            "quota": any(
+                token in body for token in _UPSTREAM_QUOTA_TOKENS),
+            "model_missing": any(
+                token in body for token in _UPSTREAM_MODEL_MISSING_TOKENS),
+            "revoked": any(
+                token in body for token in _UPSTREAM_REVOKED_TOKENS),
+            "rate": any(
+                token in body for token in _UPSTREAM_RATE_TOKENS),
+            "invalid_key": any(
+                token in body for token in _UPSTREAM_INVALID_KEY_TOKENS),
+            "html": "<html" in body or "<!doctype html" in body,
+        },
+        "comparisons": {
+            "eq_402": outcome("eq_402", lambda: code == 402),
+            "eq_407": outcome("eq_407", lambda: code == 407),
+            "range_redirect": outcome(
+                "range_redirect",
+                lambda: isinstance(code, int) and 300 <= code < 400),
+            "range_server": outcome(
+                "range_server",
+                lambda: isinstance(code, int) and 500 <= code <= 599),
+            "eq_400": outcome("eq_400", lambda: code == 400),
+            "in_401_403": outcome(
+                "in_401_403", lambda: code in (401, 403)),
+            "eq_404": outcome("eq_404", lambda: code == 404),
+            "eq_429": outcome("eq_429", lambda: code == 429),
+            "in_none_200": outcome(
+                "in_none_200", lambda: code in (None, 200)),
+        },
+    })
+    if verdict.get("source") == "error":
+        # 比较错误只在 TS 判定链走到该比较时重放（原异常对象，
+        # 类型/消息与旧判定一致）；链未走到则不抛，与旧短路一致。
+        raise errors[verdict["fact"]]
+    if verdict.get("source") == "judged":
+        return str(verdict["kind"])
+    raise RuntimeError(f"upstream error core verdict drift: {verdict!r}")
 
 
 _DETAIL_LIMIT = 120

@@ -690,37 +690,17 @@ class TeamStore(SqliteCloseMixin):
     # ── 汇总 ──
 
     def team_summary(self) -> Dict[str, Any]:
-        """团队汇总：谁没完成、卡在哪一步，前端只展示不自己算。"""
-        members = self.list_members()
-        failed = [
-            {
-                "role": member["role"],
-                "display_name": member["display_name"],
-                "consecutive_failures": member["consecutive_failures"],
-                "escalated": member["escalated"],
-            }
-            for member in members
-            if member["status"] == "failed"
-        ]
-        running = [
-            {
-                "role": member["role"],
-                "display_name": member["display_name"],
-                "title": (member["current_task"] or {}).get("title", ""),
-                "step_index": (member["current_task"] or {}).get("step_index", 0),
-                "step_total": (member["current_task"] or {}).get("step_total", 1),
-            }
-            for member in members
-            if member["current_task"] is not None
-        ]
-        return {
-            "total_members": len(members),
-            "running_count": len(running),
-            "failed_count": len(failed),
-            "escalated_count": sum(1 for item in failed if item["escalated"]),
-            "running": running,
-            "failed": failed,
-        }
+        """团队汇总：谁没完成、卡在哪一步，前端只展示不自己算。
+
+        汇总判定唯一权威 TS 核心（team-summary.ts，IPC
+        team.summary）；typed facts（状态比较 outcome/
+        访问错误 outcome/在位布尔）进 IPC，role/标题/
+        名称本地按索引回填；核心不可用 fail-closed
+        上抛，绝不本地猜汇总结论。
+        """
+        from src.dual_engine.team_summary import judge_team_summary
+
+        return judge_team_summary(self.list_members())
 
 
 _store_singleton: LazySingleton[TeamStore] = LazySingleton(

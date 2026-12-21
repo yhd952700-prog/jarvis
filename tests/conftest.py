@@ -3211,3 +3211,43 @@ def _employee_quality_ts_core(monkeypatch):
     client = contract.resident_test_client()
     monkeypatch.setattr(contract, "default_client", lambda: client)
     yield
+
+
+@pytest.fixture(autouse=True)
+def _team_summary_ts_core(monkeypatch):
+    """Team summary judgement sole authority is
+    the TS core (dual129 A): inject the explicit resident
+    test transport so team summary tests judge
+    through sidecar/src/team-summary.ts, never a
+    Python copy. Scoped to this core only; other cores
+    keep their own injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.team_summary as contract
+
+    client = contract.resident_test_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield
+
+
+@pytest.fixture(autouse=True)
+def _upstream_error_ts_core(monkeypatch):
+    """Upstream error classification judgement sole authority is
+    the TS core (dual130 A): inject the explicit resident
+    test transport so provider tests judge
+    through sidecar/src/upstream-error.ts, never a
+    Python copy. Scoped to this core only; other cores
+    keep their own injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.upstream_error as contract
+
+    client = contract.resident_test_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield

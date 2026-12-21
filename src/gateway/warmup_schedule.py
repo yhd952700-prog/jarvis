@@ -13,10 +13,18 @@ Windows Installer CI 实证（run 50895214145）：首屏（L03）发出去后�
    循环排空积压请求（``run_steps_with_yield``）。
 3. 低优先级：预热/排程器线程在 Windows 上降为 BELOW_NORMAL，
    请求线程永远先拿到 CPU（``lower_current_thread_priority``）。
+
+H片F 续（Windows run 50901734834）：三件事落地后 L04 过、L06 仍
+HTTP 0 约 2.3 分钟——单条重导入链的步内长导入本身就够饿死事件
+循环，步间 0.3s 让出救不回步内。预热是纯优化，启动必须整体推迟
+到首屏之后的空闲窗（``wait_for_idle_window``：最短推迟 + 请求
+静默，最长推迟封顶），步与步之间再查请求活跃（``before_step``
+门），冷装后前两分钟请求不与任何重导入抢 GIL/导入锁。
 """
 
 from __future__ import annotations
 
+import math
 import sys
 import threading
 import time
@@ -44,6 +52,85 @@ def lower_current_thread_priority() -> bool:
         return False
 
 
+class RequestActivity:
+    """最近一次真实请求的时间戳（探针不计，由调用方过滤）。
+
+    预热推迟判定只读它：请求刚来过就说明用户正在用，预热继续等。
+    线程安全；只写内存时间戳，开销可忽略。
+    """
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._last: Optional[float] = None
+
+    def note(self, now: Optional[float] = None) -> None:
+        with self._lock:
+            self._last = time.monotonic() if now is None else now
+
+    def quiet_seconds(self, now: Optional[float] = None) -> float:
+        """距最近一次请求多少秒；从未有请求返回 inf（天然静默）。"""
+        with self._lock:
+            last = self._last
+        if last is None:
+            return math.inf
+        current = time.monotonic() if now is None else now
+        return max(0.0, current - last)
+
+
+_ACTIVITY = RequestActivity()
+
+
+def get_request_activity() -> RequestActivity:
+    """进程级单例：中间件打点，预热线程读静默时长。"""
+    return _ACTIVITY
+
+
+def wait_for_idle_window(
+    activity: RequestActivity,
+    *,
+    min_delay_seconds: float,
+    quiet_seconds: float,
+    max_defer_seconds: float,
+    stop_event: threading.Event,
+    poll_seconds: float = 0.25,
+    clock: Callable[[], float] = time.monotonic,
+    sleep: Optional[Callable[[float], None]] = None,
+) -> str:
+    """等到空闲窗才放行预热启动，返回放行原因。
+
+    放行条件（``"idle"``）：已等满 ``min_delay_seconds`` 且最近
+    ``quiet_seconds`` 内没有真实请求——冷装后前两分钟请求不与重
+    导入抢 GIL。持续有请求时最长推迟 ``max_defer_seconds`` 封顶
+    （``"max_defer"``，<=0 表示不封顶），预热不能被流量无限饿死；
+    封顶优先于最短推迟（max < min 时到 max 即放行）。关停立刻
+    放行返回 ``"stopped"``，调用方据此放弃预热。
+    """
+    if sleep is None:
+        # 默认睡在关停事件上：关停即醒，不拖 lifespan 收尾。
+        sleep = stop_event.wait
+    start = clock()
+    while True:
+        if stop_event.is_set():
+            return "stopped"
+        now = clock()
+        elapsed = now - start
+        quiet = activity.quiet_seconds(now=now)
+        if elapsed >= min_delay_seconds and quiet >= quiet_seconds:
+            return "idle"
+        if max_defer_seconds > 0 and elapsed >= max_defer_seconds:
+            return "max_defer"
+        # 睡到下一个可能放行的时刻为止（封顶 poll，保证关停/新请求
+        # 被及时看见；假时钟测试靠 sleep 推进时间）。
+        waits = [poll_seconds]
+        if elapsed < min_delay_seconds:
+            waits.append(min_delay_seconds - elapsed)
+        if quiet < quiet_seconds:
+            waits.append(quiet_seconds - quiet)
+        if max_defer_seconds > 0 and elapsed < max_defer_seconds:
+            waits.append(max_defer_seconds - elapsed)
+        sleep(max(0.001, min(waits)))
+
+
 def run_steps_with_yield(
     steps: Iterable[Step],
     *,
@@ -51,12 +138,16 @@ def run_steps_with_yield(
     stop_event: threading.Event,
     run_step: Callable[[str, Callable[[], None]], None],
     sleep: Callable[[float], None] = time.sleep,
+    before_step: Optional[Callable[[str], bool]] = None,
 ) -> int:
     """逐个跑预热步，步与步之间让出 ``yield_seconds``。
 
     关停检查在每步开始前做（与旧行为一致：关停后不再首触存储单例）；
-    让出只发生在两步之间，首步前与末步后不白等。返回实际跑完的步数；
-    中途关停返回已跑步数，调用方据此决定要不要报 finished。
+    让出只发生在两步之间，首步前与末步后不白等。``before_step`` 是
+    步前活跃门（H片F）：每步开跑前调用，返回 False 即停手——预热
+    进行中用户开始活跃时，剩余步等空闲窗再说，不与请求抢导入锁。
+    返回实际跑完的步数；中途停手返回已跑步数，调用方据此决定要不
+    要报 finished。
     """
     step_list = list(steps)
     completed = 0
@@ -67,6 +158,8 @@ def run_steps_with_yield(
             sleep(yield_seconds)
             if stop_event.is_set():
                 return completed
+        if before_step is not None and not before_step(name):
+            return completed
         run_step(name, action)
         completed += 1
     return completed

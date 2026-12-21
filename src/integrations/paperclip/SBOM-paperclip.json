@@ -2641,6 +2641,54 @@
         "src/gateway/employees_ext.py"
       ],
       "wiring_status": "wired default on: employee quality judgement"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated team summary verdict)",
+      "jarvis_path": "src/dual_engine/team_summary.py",
+      "jarvis_paths": [
+        "src/dual_engine/team_summary.py",
+        "sidecar/src/team-summary.ts",
+        "src/ai/team_store.py",
+        "src/ai/team_service.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine 129th batch A (2026-12-21): team summary judgement (member failed/running/escalated buckets and counts; task completed/failed/blocked/pending buckets, summary line selection order with error-fallback selection, entry fallback selection, incl. Python phase-major comprehension and error-replay semantics) moved to TypeScript sole authority sidecar/src/team-summary.ts (IPC team.summary, global_legacy envelope); Python judgement deleted, src/ai/team_store.py and src/ai/team_service.py are adapters extracting typed facts (per-phase status comparison outcomes, access/format/truthiness error-outcome facts, presence booleans) and refilling roles, titles, errors, results and ids locally by index; none of that text crosses IPC; core unavailable fails closed, no fabricated team summary verdict.",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/team-summary.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/ai/team_store.py",
+        "src/ai/team_service.py"
+      ],
+      "wiring_status": "wired default on: team summary judgement"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated upstream error verdict)",
+      "jarvis_path": "src/dual_engine/upstream_error.py",
+      "jarvis_paths": [
+        "src/dual_engine/upstream_error.py",
+        "sidecar/src/upstream-error.ts",
+        "src/ai/providers.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine 130th batch A (2026-12-21): upstream error classification judgement (existing sanitised label first; context/quota keyword hits before status; 402/407/3xx/5xx/400/401/403/404/429 branches; no-status or fake-200 HTML-first keyword ladder, incl. Python comparison error-replay semantics) moved to TypeScript sole authority sidecar/src/upstream-error.ts (IPC upstream.error, global_legacy envelope); Python judgement deleted, src/ai/providers.py is an adapter extracting typed facts (existing-label presence boolean, per-token-group hit booleans, per-comparison outcome/error facts) and refilling the existing label locally; upstream error text and exception messages never cross IPC; core unavailable fails closed, no fabricated upstream error verdict.",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/upstream-error.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/ai/providers.py"
+      ],
+      "wiring_status": "wired default on: upstream error classification judgement"
     }
   ],
   "note": "Per-module SBOM registration (source of truth for the ported-upstream components). Merged into the root CycloneDX SBOM docs/compliance/sbom-cyclonedx.json by scripts/generate_sbom.py (ported-components step reads this file); do not hand-edit the generated root inventory.",

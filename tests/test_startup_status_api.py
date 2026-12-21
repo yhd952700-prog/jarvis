@@ -21,7 +21,10 @@ from src.gateway.main import get_app
 
 
 @pytest.fixture()
-def client():
+def client(monkeypatch):
+    # H片F：预热默认推迟到首屏后 120s 空闲窗；本文件断言预热完成
+    # 报告，显式关推迟（产品默认由 test_warmup_schedule 钉住）。
+    monkeypatch.setenv("JARVIS_WARMUP_IDLE_DELAY_S", "0")
     with TestClient(get_app()) as test_client:
         yield test_client
 
@@ -124,6 +127,7 @@ def test_background_failure_is_visible_not_swallowed(monkeypatch):
     from src.gateway import chat as chat_module
 
     monkeypatch.setattr(chat_module, "warmup", _boom)
+    monkeypatch.setenv("JARVIS_WARMUP_IDLE_DELAY_S", "0")
 
     with TestClient(get_app()) as test_client:
         state = _wait_background_done()

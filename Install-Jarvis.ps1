@@ -228,6 +228,30 @@ function Assert-SafeInstallDir([string]$Path) {
 # 停服/清根/复制之前判定，拒绝时零改动。此前 zip 面先停服清根、复制
 # 中途才因空间/路径/源缺件失败，正在运行的旧版已被破坏。
 function Assert-DirNameUsable([string]$Path, [string]$Label) {
+  # 连续反斜杠三面一致（第一百二十九批 C，同 ISS DirNameIssue 与
+  # 两危险根判定、NSI JarvisCheckDirName 与 JarvisGuardInstDir）：
+  # 本面护栏经 GetFullPath 折叠空段后判定，双斜杠系统树路径折叠
+  # 后被拒；ISS/NSI 原始字符串前缀判定被空段绕过（双斜杠
+  # Windows/JarvisData 树、数据嵌程序目录全放行装进真实树，
+  # 登记原样双斜杠后换面升级被本护栏挡死，卸载删树护栏同绕）。
+  # 三面同拒空段零改动；跳过前两字符查，UNC 首双斜杠放行，
+  # 合法存量目录名无空段不误伤。
+  if ($Path.Length -gt 2 -and $Path.Substring(2) -match '\\\\') {
+    throw "$Label 不可用：$Path（路径含连续反斜杠，中间有空目录段）。未改动任何文件；请改选普通目录名（默认 D:\Jarvis / D:\JarvisData）。"
+  }
+  # 正斜杠分隔符三面一致（第一百三十批 C，同 ISS DirNameIssue 与
+  # 两危险根判定、NSI JarvisCheckDirName 与 JarvisGuardInstDir）：
+  # 本面护栏经 GetFullPath 把 / 规范化为反斜杠后判定，混写系统
+  # 树路径规范化后被拒；ISS/NSI 原始字符串前缀判定只认反斜杠
+  # 为段界、名字分段只切反斜杠，C:\Windows/Jarvis 程序目录、
+  # C:\Windows/JarvisData 数据目录、数据嵌程序目录 D:\Jarvis/data
+  # 全绕过危险根/嵌套护栏装进真实树（Win32 建目录认 / 为分隔
+  # 符），登记原样混写后换面升级被本护栏挡死，卸载删树护栏同
+  # 绕。三面同拒正斜杠零改动；合法目录名本身不含 /（它是分隔
+  # 符不是名字字符），规范存量登记不误伤。
+  if ($Path -match '/') {
+    throw "$Label 不可用：$Path（路径含正斜杠分隔符）。未改动任何文件；请改用反斜杠分隔的普通路径（默认 D:\Jarvis / D:\JarvisData）。"
+  }
   # 用原始路径分段（GetFullPath 会规范化尾点/尾空格，查不出来）。
   $rest = $Path
   if ($rest -match '^[A-Za-z]:\\') { $rest = $rest.Substring(3) }

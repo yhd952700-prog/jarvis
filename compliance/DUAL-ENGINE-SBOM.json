@@ -2089,6 +2089,36 @@
       "sbom_component_name": "paperclip/dual-engine-employee-quality",
       "type": "upstream_core_port",
       "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/ai/team_store.py + src/ai/team_service.py Python judgement deleted (team summary judgement (member failed/running/escalated buckets and counts; task completed/failed/blocked/pending buckets, summary line selection order with error-fallback selection, entry fallback selection, incl. Python phase-major comprehension and error-replay semantics)); module is now an adapter over src/dual_engine/team_summary.py",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-team-summary",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form only, no verbatim copy; JARVIS team summary judgement (member failed/running/escalated buckets and counts; task completed/failed/blocked/pending buckets, summary line selection order with error-fallback selection, entry fallback selection, incl. Python phase-major comprehension and error-replay semantics) preserved.",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/team-summary.ts (IPC team.summary; Python adapter src/dual_engine/team_summary.py + src/ai/team_store.py + src/ai/team_service.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-team-summary",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/ai/providers.py Python judgement deleted (upstream error classification judgement (existing sanitised label first; context/quota keyword hits before status; 402/407/3xx/5xx/400/401/403/404/429 branches; no-status or fake-200 HTML-first keyword ladder, incl. Python comparison error-replay semantics)); module is now an adapter over src/dual_engine/upstream_error.py",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-upstream-error",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form only, no verbatim copy; JARVIS upstream error classification judgement (existing sanitised label first; context/quota keyword hits before status; 402/407/3xx/5xx/400/401/403/404/429 branches; no-status or fake-200 HTML-first keyword ladder, incl. Python comparison error-replay semantics) preserved.",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/upstream-error.ts (IPC upstream.error; Python adapter src/dual_engine/upstream_error.py + src/ai/providers.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-upstream-error",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
     }
   ],
   "date": "2026-12-19",

@@ -5844,3 +5844,117 @@ def test_illegal_chars_in_dirs_rejected_all_faces() -> None:
     # Legal bracket/backtick names must not be rejected (127C).
     for bad in ("[", "]", "`"):
         assert f'== "{bad}"' not in nsi_fn, f"NSI 误拒合法字符 {bad}"
+
+
+def test_duplicate_separator_dirs_rejected_all_faces() -> None:
+    """129C: duplicate-separator (empty-segment) dirs rejected.
+
+    The zip PS1 guards judge the GetFullPath-collapsed path, so
+    a double-slash system-tree path collapses into the system
+    tree and is rejected, and nesting/second-copy compare
+    normalized.  The ISS dangerous-root/nesting checks
+    (IsDangerousProgramDir, IsDangerousDedicatedDir,
+    IsSameOrChildDir) and the NSI JarvisGuardInstDir /
+    JarvisRejectDirUnder prefix checks judge the raw string,
+    and DirNameIssue/JarvisCheckDirName skip empty segments,
+    so a program dir under a double-slash Windows or
+    JarvisData tree, a double-slash data dir in the system
+    tree, and a data dir nested in the program dir behind a
+    double slash all sail past the dangerous-root and nesting
+    guards and install into the real tree (Win32 collapses
+    empty segments when creating dirs); the raw double-slash
+    registration then blocks cross-face upgrade at the PS1
+    guard, and at uninstall a double-slash registration
+    bypasses the ISS/NSI recursive-delete guards.  All three
+    faces must reject an empty segment in the same preflight,
+    zero-change; the UNC leading double slash stays accepted
+    and no legitimate existing dir name contains an empty
+    segment.  NSI checks the program dir itself (name check
+    plus guard macro, which also covers uninstall); its
+    data/backup dirs go through the PS1 preflight, ISS/PS1
+    check all three dirs.
+    """
+    for face, text in (("PS1", PS1), ("ISS", ISS), ("NSI", NSI)):
+        assert "第一百二十九批 C" in text, f"{face} 连续反斜杠处未登记三面口径"
+        assert "连续反斜杠" in text, f"{face} 未点名连续反斜杠拒绝"
+    ps1_fn = PS1[PS1.index("function Assert-DirNameUsable"):]
+    ps1_fn = ps1_fn[:ps1_fn.index("\nfunction ")]
+    assert "Substring(2)" in ps1_fn, (
+        "PS1 Assert-DirNameUsable 未查连续反斜杠（或误伤 UNC 首双斜杠）")
+    assert PS1.count("Assert-DirNameUsable $") >= 3, (
+        "PS1 三目录未全过目录名预检")
+    iss_fn = ISS[ISS.index("function DirNameIssue"):]
+    iss_fn = iss_fn[:iss_fn.index("\nfunction IsSameOrChildDir")]
+    assert "Pos('\\\\', Copy(Dir, 3" in iss_fn, (
+        "ISS DirNameIssue 未查连续反斜杠（或误伤 UNC 首双斜杠）")
+    assert ISS.count("DirNameIssue(") >= 4, "ISS 三目录未全过 DirNameIssue"
+    iss_danger = ISS[ISS.index("function IsDangerousDedicatedDir"):]
+    iss_danger = iss_danger[:iss_danger.index("\nfunction DriveKindHint")]
+    assert iss_danger.count("Pos('\\\\', Copy(Full, 3") >= 2, (
+        "ISS 数据/程序危险根判定未拒连续反斜杠，卸载删树护栏可绕")
+    nsi_fn = NSI[NSI.index("Function JarvisCheckDirName"):]
+    nsi_fn = nsi_fn[:nsi_fn.index("FunctionEnd")]
+    assert "连续反斜杠" in nsi_fn, (
+        "NSI JarvisCheckDirName 未拒空段（连续反斜杠）")
+    nsi_guard = NSI[NSI.index("!macro JarvisGuardInstDir"):]
+    nsi_guard = nsi_guard[:nsi_guard.index("!macroend")]
+    assert "连续反斜杠" in nsi_guard, (
+        "NSI JarvisGuardInstDir 未拒连续反斜杠，卸载删树护栏可绕")
+
+
+
+def test_forward_slash_dirs_rejected_all_faces() -> None:
+    """130C: forward-slash separator dirs rejected on all faces.
+
+    The zip PS1 guards judge the GetFullPath-normalized path,
+    which rewrites '/' to '\\', so a mixed-separator system-tree
+    path is rejected and nesting compares normalized.  The ISS
+    dangerous-root/nesting checks (IsDangerousProgramDir,
+    IsDangerousDedicatedDir, IsSameOrChildDir) and the NSI
+    JarvisGuardInstDir / JarvisRejectDirUnder prefix checks
+    judge the raw string and only treat '\\' as a segment
+    boundary, and DirNameIssue/JarvisCheckDirName split only
+    on '\\' with '/' absent from the illegal-char set, so a
+    program dir at C:\\Windows/Jarvis or D:\\JarvisData/Jarvis,
+    a data dir at C:\\Windows/JarvisData, and a data dir nested
+    in the program dir as D:\\Jarvis/data all sail past the
+    dangerous-root and nesting guards and install into the
+    real tree (Win32 treats '/' as a separator when creating
+    dirs); the raw mixed-separator registration then blocks
+    cross-face upgrade at the PS1 normalized guard, and at
+    uninstall a mixed-separator registration bypasses the
+    ISS/NSI recursive-delete guards.  All three faces must
+    reject '/' in the same preflight, zero-change; no
+    legitimate dir name contains '/' (it is a separator, not
+    a name character), so canonical existing registrations
+    are unaffected.  NSI checks the program dir itself (name
+    check plus guard macro, which also covers uninstall); its
+    data/backup dirs go through the PS1 preflight, ISS/PS1
+    check all three dirs.
+    """
+    for face, text in (("PS1", PS1), ("ISS", ISS), ("NSI", NSI)):
+        assert "第一百三十批 C" in text, f"{face} 正斜杠处未登记三面口径"
+        assert "正斜杠" in text, f"{face} 未点名正斜杠拒绝"
+    ps1_fn = PS1[PS1.index("function Assert-DirNameUsable"):]
+    ps1_fn = ps1_fn[:ps1_fn.index("\nfunction ")]
+    assert "-match '/'" in ps1_fn, (
+        "PS1 Assert-DirNameUsable 未查正斜杠分隔符")
+    assert PS1.count("Assert-DirNameUsable $") >= 3, (
+        "PS1 三目录未全过目录名预检")
+    iss_fn = ISS[ISS.index("function DirNameIssue"):]
+    iss_fn = iss_fn[:iss_fn.index("\nfunction IsSameOrChildDir")]
+    assert "Pos('/', Dir)" in iss_fn, (
+        "ISS DirNameIssue 未查正斜杠分隔符")
+    assert ISS.count("DirNameIssue(") >= 4, "ISS 三目录未全过 DirNameIssue"
+    iss_danger = ISS[ISS.index("function IsDangerousDedicatedDir"):]
+    iss_danger = iss_danger[:iss_danger.index("\nfunction DriveKindHint")]
+    assert iss_danger.count("Pos('/', Full)") >= 2, (
+        "ISS 数据/程序危险根判定未拒正斜杠，卸载删树护栏可绕")
+    nsi_fn = NSI[NSI.index("Function JarvisCheckDirName"):]
+    nsi_fn = nsi_fn[:nsi_fn.index("FunctionEnd")]
+    assert "正斜杠" in nsi_fn, (
+        "NSI JarvisCheckDirName 未拒正斜杠分隔符")
+    nsi_guard = NSI[NSI.index("!macro JarvisGuardInstDir"):]
+    nsi_guard = nsi_guard[:nsi_guard.index("!macroend")]
+    assert "正斜杠" in nsi_guard, (
+        "NSI JarvisGuardInstDir 未拒正斜杠，卸载删树护栏可绕")

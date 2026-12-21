@@ -159,6 +159,34 @@ Var JarvisUninstallerWriteFailed
     MessageBox MB_ICONSTOP "${MSG}"
     Abort
   ${EndIf}
+  ; 连续反斜杠同拒（第一百二十九批 C，同 ISS 两危险根判定与
+  ; DirNameIssue、zip PS1 Assert-DirNameUsable）：本宏原始字符串
+  ; 前缀判定被空段绕过，双斜杠系统/数据树装成且卸载期双斜杠
+  ; 登记绕过删树护栏。自盘符后扫描相邻双反斜杠，零改动拒绝；
+  ; 合法存量目录名无空段不误伤。
+  StrLen $R6 $JarvisGuardDir
+  IntOp $R6 $R6 - 2
+  ${For} $R3 2 $R6
+    StrCpy $R4 $JarvisGuardDir 2 $R3
+    ${If} $R4 == "\\"
+      MessageBox MB_ICONSTOP "${MSG}"
+      Abort
+    ${EndIf}
+  ${Next}
+  ; 正斜杠同拒（第一百三十批 C，同 ISS 两危险根判定与
+  ; DirNameIssue、zip PS1 Assert-DirNameUsable）：本宏原始字符串
+  ; 前缀判定只认反斜杠为段界，C:\Windows/Jarvis 混写系统/数据
+  ; 树装成且卸载期混写登记绕过删树护栏。全串扫描正斜杠，零
+  ; 改动拒绝；合法目录名本身不含 /，规范存量登记不误伤。
+  StrLen $R6 $JarvisGuardDir
+  IntOp $R6 $R6 - 1
+  ${For} $R3 0 $R6
+    StrCpy $R4 $JarvisGuardDir 1 $R3
+    ${If} $R4 == "/"
+      MessageBox MB_ICONSTOP "${MSG}"
+      Abort
+    ${EndIf}
+  ${Next}
   ; 数据目录与系统树：本身及子目录都拒绝
   !insertmacro JarvisRejectDirUnder "D:\JarvisData" "${MSG}"
   !insertmacro JarvisRejectDirUnder "$WINDIR" "${MSG}"
@@ -316,6 +344,16 @@ Function JarvisCheckDirName
       ${If} $R6 == "\"
         Goto JarvisDirNameSegmentDone
       ${EndIf}
+      ; 正斜杠分隔符三面一致（第一百三十批 C，同 ISS DirNameIssue
+      ; 与两危险根判定、zip PS1 Assert-DirNameUsable，数据/备份经
+      ; PS1 预检同享）：分段只切反斜杠、非法字符集不含 /，混写
+      ; 系统/数据树绕过原始字符串前缀护栏装进真实树，登记原样
+      ; 混写后换面升级被 PS1 规范化判定挡死。预检零改动拒绝；
+      ; 合法目录名本身不含 /，规范存量登记不误伤。
+      ${If} $R6 == "/"
+        MessageBox MB_ICONSTOP "安装路径不可用：$INSTDIR$\r$\n路径含正斜杠分隔符。$\r$\n未改动任何文件；请改用反斜杠分隔的普通路径（例如 D:\Jarvis）。"
+        Abort
+      ${EndIf}
       ; 非法字符三面一致（第一百二十八批 C，同 ISS DirNameIssue、
       ; PS1 Assert-DirNameUsable；数据/备份目录经 PS1 预检同享）：
       ; 此前只查保留名/尾点尾空格，段含 * ? 双引号 < > | 或段内
@@ -336,6 +374,17 @@ Function JarvisCheckDirName
       Goto JarvisDirNameScanLoop
     JarvisDirNameSegmentDone:
     IntOp $R6 $R7 - $R8
+    ; 连续反斜杠三面一致（第一百二十九批 C，同 ISS DirNameIssue
+    ; 与两危险根判定、zip PS1 Assert-DirNameUsable，数据/备份经
+    ; PS1 预检同享）：空段此前跳过，原始字符串前缀护栏被双斜杠
+    ; Windows/JarvisData 树绕过装进真实树，登记原样双斜杠后换面
+    ; 升级被 PS1 折叠判定挡死。非尾随的空段即连续反斜杠，预检
+    ; 零改动拒绝；合法存量目录名无空段不误伤。
+    ${If} $R6 == 0
+    ${AndIf} $R7 < $R9
+      MessageBox MB_ICONSTOP "安装路径不可用：$INSTDIR$\r$\n路径含连续反斜杠（中间有空目录段）。$\r$\n未改动任何文件；请改选普通目录名（例如 D:\Jarvis）。"
+      Abort
+    ${EndIf}
     ${If} $R6 > 0
       StrCpy $R5 $JarvisGuardDir $R6 $R8
       StrCpy $R4 $R5 1 -1

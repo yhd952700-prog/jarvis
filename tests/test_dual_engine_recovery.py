@@ -12202,3 +12202,298 @@ def test_stopping_notify_blocking_observer_kill_already_owned():
         if "_shutdown_child" in sup.__dict__:
             del sup.__dict__["_shutdown_child"]
         sup.stop()
+
+
+def test_monitor_failed_notify_blocking_observer_owner_already_stands(
+        monkeypatch):
+    # 129B: 127B stood the cleanup reaper before the FAILED
+    # notify on the manual-start and monitor-death landings,
+    # but the monitor's own FAILED landings still notify
+    # first: budget-exhausted FAILED over a standing orphan
+    # (121B reap ownership) and survivor-blocked FAILED
+    # (reap + resume ownership) are owned by the monitor
+    # loop itself, and _set_state(FAILED) runs the observer
+    # (user code that can block) on that same thread before
+    # the loop can reap anything. While the observer blocks,
+    # the orphan / kill survivor stands alive with
+    # survivor_auto_recovery=True promised by a monitor that
+    # is stuck in user code -- the 126B/127B
+    # owner-before-notify gap on the monitor face. A
+    # successor monitor must own the reap (and the blocked
+    # resume) before the FAILED notify runs; the blocked
+    # thread then exits instead of double-owning recovery.
+    import subprocess
+    import sys
+    import threading
+
+    from src.dual_engine.client import SidecarClient
+    from src.dual_engine.supervisor import _Child
+
+    armed: list[bool] = []
+    throw_after_release: list[bool] = []
+    entered = threading.Event()
+    release = threading.Event()
+
+    class _ObserverKill(BaseException):
+        pass
+
+    def observer(state: SupervisorState) -> None:
+        if armed and state is SupervisorState.FAILED:
+            armed.clear()
+            entered.set()
+            release.wait(timeout=30.0)
+            if throw_after_release:
+                throw_after_release.clear()
+                raise _ObserverKill()
+
+    # Leg 1: budget-exhausted FAILED over a standing orphan
+    # (121B face), FAILED notify blocks in the monitor.
+    config = SidecarConfig(
+        startup_timeout_s=10.0, shutdown_grace_s=3.0,
+        request_timeout_s=5.0, max_restarts=0,
+        restart_window_s=30.0, backoff_base_s=0.1,
+        backoff_max_s=1.0, health_probe_interval_s=0.5)
+    sup = SidecarSupervisor(config, on_state_change=observer)
+    sup.start()
+    orphan = subprocess.Popen(
+        [sys.executable, "-c", "import time; time.sleep(60)"],
+        start_new_session=True)
+    try:
+        assert sup.health()["status"] == "ok"
+        real_kill = sup._kill_child
+        held: list[bool] = [True]
+
+        def held_kill(child, wait_s=5.0):
+            if held and child.proc is orphan:
+                return False
+            return real_kill(child, wait_s=wait_s)
+
+        sup._kill_child = held_kill  # type: ignore[method-assign]
+        with sup._lock:
+            sup._survivors.append(_Child(proc=orphan, token="x"))
+        assert wait_until(
+            lambda: sup.status()["orphaned_pids"] == [orphan.pid]
+            and sup.status()["survivor_auto_recovery"] is True,
+            timeout_s=10.0), sup.status()
+        armed.append(True)
+        sup.kill_child_for_test()
+        assert entered.wait(timeout=15.0), sup.status()
+        assert sup.status()["state"] == "failed", sup.status()
+        assert orphan.poll() is None, sup.status()
+        # Observer still blocked in the FAILED notify: the
+        # orphan becomes killable and must be reaped under
+        # the standing FAILED truth meanwhile.
+        held.clear()
+        assert wait_until(
+            lambda: orphan.poll() is not None
+            and sup.status()["orphaned_pids"] == [],
+            timeout_s=10.0), sup.status()
+        assert sup.status()["state"] == "failed", sup.status()
+        assert sup.status()["needs_manual_restart"] is True
+        release.set()
+        assert sup.restart()["status"] == "ok"
+        assert sup.health()["status"] == "ok"
+        sup.stop()
+        assert wait_until(
+            sup.is_fully_stopped, timeout_s=10.0), sup.status()
+    finally:
+        release.set()
+        armed.clear()
+        if "_kill_child" in sup.__dict__:
+            del sup.__dict__["_kill_child"]
+        if orphan.poll() is None:
+            orphan.kill()
+            orphan.wait(timeout=5)
+        sup.stop()
+
+    # Leg 2: survivor-blocked FAILED (respawn containment
+    # kill fails once), FAILED notify blocks in the monitor
+    # -- the survivor must be reaped and the bounded
+    # recovery resumed meanwhile, never respawning beside it.
+    entered.clear()
+    release.clear()
+    config = SidecarConfig(
+        startup_timeout_s=10.0, shutdown_grace_s=1.0,
+        request_timeout_s=5.0, max_restarts=5,
+        restart_window_s=30.0, backoff_base_s=0.1,
+        backoff_max_s=1.0, health_probe_interval_s=0.5)
+    real_handshake = SidecarClient.handshake
+    handshake_armed: list[bool] = []
+
+    def failing_handshake(self, **kwargs):
+        if handshake_armed:
+            handshake_armed.clear()
+            raise RuntimeError("handshake boom")
+        return real_handshake(self, **kwargs)
+
+    sup = SidecarSupervisor(config, on_state_change=observer)
+    sup.start()
+    fresh_pid = None
+    try:
+        assert sup.health()["status"] == "ok"
+        monkeypatch.setattr(
+            SidecarClient, "handshake", failing_handshake)
+        handshake_armed.append(True)
+
+        def unkillable_once(child, wait_s=5.0):
+            del sup.__dict__["_kill_child"]
+            return False
+
+        sup._kill_child = unkillable_once  # type: ignore[method-assign]
+        armed.append(True)
+        sup.kill_child_for_test()
+        assert entered.wait(timeout=15.0), sup.status()
+        fresh_pid = sup.pid
+        assert fresh_pid is not None, sup.status()
+        assert sup.status()["state"] == "failed", sup.status()
+        assert _pid_alive(fresh_pid), sup.status()
+        # Observer still blocked: survivor reaped, recovery
+        # resumed to a fresh RUNNING child.
+        assert wait_until(
+            lambda: not _pid_alive(fresh_pid)
+            and sup.status()["state"] == "running"
+            and sup.pid not in (None, fresh_pid),
+            timeout_s=15.0), sup.status()
+        assert sup.health()["status"] == "ok"
+        # The observer then raises a BaseException out of
+        # the blocked FAILED notify: the old monitor's death
+        # landing must not overwrite the successor's resumed
+        # RUNNING truth with FAILED over the healthy child.
+        throw_after_release.append(True)
+        release.set()
+        assert wait_until(
+            lambda: sup.status()["state"] == "running"
+            and sup.health()["status"] == "ok",
+            timeout_s=10.0), sup.status()
+        monkeypatch.undo()
+        sup.stop()
+        assert wait_until(
+            sup.is_fully_stopped, timeout_s=10.0), sup.status()
+    finally:
+        release.set()
+        armed.clear()
+        throw_after_release.clear()
+        handshake_armed.clear()
+        monkeypatch.undo()
+        if "_kill_child" in sup.__dict__:
+            del sup.__dict__["_kill_child"]
+        if fresh_pid is not None and _pid_alive(fresh_pid):
+            os.kill(fresh_pid, signal.SIGKILL)
+        sup.stop()
+
+
+def test_monitor_restarting_notify_blocking_observer_owner_already_stands():
+    # 130B: 129B stood a successor monitor before the
+    # monitor's own FAILED notify, but the monitor's
+    # RESTARTING landing still notifies on the monitor
+    # thread itself: _restart lands RESTARTING (crash
+    # recovery, and the global-estop post-install refund
+    # twin) and runs the observer -- user code that can
+    # block -- before the attempt loop that respawns.
+    # While it blocks, the dead child stands with the one
+    # recovery owner stuck in user code: state honestly
+    # RESTARTING, callers waiting, no respawn for exactly
+    # as long as the observer blocks, where every other
+    # monitor landing (FAILED 129B, RUNNING install 126B)
+    # stands its owner first. A successor monitor must own
+    # the same bounded recovery before the RESTARTING
+    # notify runs; the blocked thread then exits instead
+    # of double-owning the respawn.
+    import threading
+
+    armed: list[bool] = []
+    throw_after_release: list[bool] = []
+    entered = threading.Event()
+    release = threading.Event()
+
+    class _ObserverKill(BaseException):
+        pass
+
+    def observer(state: SupervisorState) -> None:
+        if armed and state is SupervisorState.RESTARTING:
+            armed.clear()
+            entered.set()
+            release.wait(timeout=30.0)
+            if throw_after_release:
+                throw_after_release.clear()
+                raise _ObserverKill()
+
+    config = SidecarConfig(
+        startup_timeout_s=10.0, shutdown_grace_s=3.0,
+        request_timeout_s=5.0, max_restarts=5,
+        restart_window_s=30.0, backoff_base_s=0.1,
+        backoff_max_s=1.0, health_probe_interval_s=0.5)
+
+    # Leg 1: crash recovery -- RESTARTING notify blocks in
+    # the monitor; the respawn must still land meanwhile.
+    sup = SidecarSupervisor(config, on_state_change=observer)
+    sup.start()
+    try:
+        assert sup.health()["status"] == "ok"
+        old_pid = sup.pid
+        armed.append(True)
+        sup.kill_child_for_test()
+        assert entered.wait(timeout=15.0), sup.status()
+        assert sup.status()["state"] == "restarting", sup.status()
+        assert sup.pid is None, sup.status()
+        # Observer still blocked in the RESTARTING notify:
+        # bounded recovery respawns to a fresh RUNNING child.
+        assert wait_until(
+            lambda: sup.status()["state"] == "running"
+            and sup.pid not in (None, old_pid),
+            timeout_s=10.0), sup.status()
+        assert sup.health()["status"] == "ok"
+        # The observer then raises a BaseException out of
+        # the blocked RESTARTING notify: the old monitor's
+        # death landing must not overwrite the successor's
+        # resumed RUNNING truth with FAILED.
+        throw_after_release.append(True)
+        release.set()
+        time.sleep(0.5)
+        assert sup.status()["state"] == "running", sup.status()
+        assert sup.health()["status"] == "ok"
+        # Exactly one owner remains: a second crash recovers
+        # through the successor, no double respawn.
+        second_pid = sup.pid
+        sup.kill_child_for_test()
+        assert wait_until(
+            lambda: sup.status()["state"] == "running"
+            and sup.pid not in (None, second_pid),
+            timeout_s=15.0), sup.status()
+        assert sup.health()["status"] == "ok"
+        sup.stop()
+        assert wait_until(
+            sup.is_fully_stopped, timeout_s=10.0), sup.status()
+    finally:
+        release.set()
+        armed.clear()
+        throw_after_release.clear()
+        sup.stop()
+
+    # Leg 2: a plain stop landing while the RESTARTING
+    # notify blocks still wins -- the successor pauses on
+    # the stop intent and is fenced by it, never respawning
+    # over the completed stop when the observer releases.
+    entered.clear()
+    release.clear()
+    sup = SidecarSupervisor(config, on_state_change=observer)
+    sup.start()
+    try:
+        assert sup.health()["status"] == "ok"
+        armed.append(True)
+        sup.kill_child_for_test()
+        assert entered.wait(timeout=15.0), sup.status()
+        sup.stop()
+        assert wait_until(
+            sup.is_fully_stopped, timeout_s=10.0), sup.status()
+        throw_after_release.append(True)
+        release.set()
+        time.sleep(0.5)
+        assert sup.status()["state"] == "stopped", sup.status()
+        assert sup.pid is None, sup.status()
+        assert sup.is_fully_stopped(), sup.status()
+    finally:
+        release.set()
+        armed.clear()
+        throw_after_release.clear()
+        sup.stop()
