@@ -1576,3 +1576,49 @@ def test_unstamped_upgrade_clears_stale_trust_anchor_all_faces() -> None:
              and "Install-Jarvis.ps1" in line]
     finish = [line for line in calls if "-PreflightOnly" not in line]
     assert len(finish) == 1, finish
+
+
+def test_iss_optout_removes_stale_owned_links_like_ps1_nsi() -> None:
+    """ISS opt-out must remove stale owned links, like PS1/NSI.
+
+    55C/56C made zip PS1 -NoDesktopShortcut/-NoStartMenuShortcut
+    (and NSI /NODESKTOP//NOSTARTMENU via the finish PS1) delete
+    the stale known links on opt-out: only not creating new ones
+    leaves the previous install's links in place, so cancelling
+    the choice cancels nothing.  ISS was the reference face for
+    the switches themselves but never got the stale-link half:
+    unchecking desktopicon (or /TASKS=!desktopicon) left the old
+    {autodesktop}\\Jarvis.lnk, and /NOICONS left the PS1-created
+    top-level {userprograms}\\Jarvis.lnk (the group itself is
+    already cleared by [InstallDelete] {group}).  Same known-link
+    set every uninstaller deletes; the resolved {group} handling
+    stays untouched so /GROUP= acceptance installs keep their
+    isolation from the real user's group.
+    """
+    post = ISS[ISS.index("procedure CurStepChanged"):]
+    post = post[:post.index("\nend;", post.index("ssPostInstall"))]
+    # Desktop opt-out deletes the stale owned desktop link (same
+    # {autodesktop} constant the [Icons] entry creates it under).
+    assert "WizardIsTaskSelected('desktopicon')" in post
+    assert "DeleteFile(ExpandConstant('{autodesktop}\\Jarvis.lnk'))" \
+        in post
+    # No-icons deletes the stale PS1 top-level Programs link; the
+    # group is InstallDelete's job, not a second recursive delete.
+    assert "WizardNoIcons" in post
+    assert "DeleteFile(ExpandConstant('{userprograms}\\Jarvis.lnk'))" \
+        in post
+    assert "Type: filesandordirs; Name: \"{group}\"" in ISS
+    # PS1/NSI faces keep the 55C/56C behaviour this aligns ISS to:
+    # opt-out removes the stale desktop / top-level links, NSI
+    # forwards both switches to the one finish PS1 call.
+    shortcuts = PS1[PS1.index("# 6. 快捷方式"):]
+    assert "$NoDesktopShortcut" in shortcuts
+    assert "$NoStartMenuShortcut" in shortcuts
+    assert shortcuts.count("Remove-Item") >= 2
+    calls = [line for line in NSI.splitlines()
+             if "nsExec::ExecToLog" in line
+             and "Install-Jarvis.ps1" in line]
+    finish = [line for line in calls if "-PreflightOnly" not in line]
+    assert len(finish) == 1, finish
+    assert "$JarvisDesktopArg" in finish[0], finish
+    assert "$JarvisStartMenuArg" in finish[0], finish

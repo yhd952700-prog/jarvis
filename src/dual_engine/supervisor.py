@@ -105,6 +105,16 @@ class _SpawnAbortedByEstop(SidecarError):
     one SidecarError type with the true estop reason."""
 
 
+class _SpawnAbortedByStop(SidecarError):
+    """An in-flight manual spawn aborted by a plain stop (58B).
+
+    Marker twin of _SpawnAbortedByEstop: _start_locked lands
+    STOPPED without the emergency latch (the explicit stop
+    stands, ensure_running must not lazily resurrect), while
+    callers outside see the one SidecarError type with the
+    true stopped reason."""
+
+
 def compute_backoff(attempt: int, base_s: float, max_s: float) -> float:
     """Bounded exponential backoff for restart attempt ``attempt`` (>=1)."""
     if isinstance(attempt, bool) or not isinstance(attempt, int) \
@@ -337,6 +347,20 @@ class SidecarSupervisor:
         # _verify_node/_spawn_and_handshake signatures stay the
         # ones existing wrappers/tests already bind to.
         self._startup_deadline: float | None = None
+        # Plain-stop intent generation (58B): stop() bumps it
+        # before queueing on the lifecycle lock (latch-first
+        # twin), and a manual start/restart captures it at
+        # entry -- a stop landing while that caller is queued
+        # or spawning is the later action and wins, exactly as
+        # the emergency generation fences a queued restart.
+        # The captured value rides a thread-local because the
+        # spawn segments poll on the lifecycle holder's thread
+        # while queued callers must not overwrite its capture;
+        # the monitor thread never sets it (its respawn holds
+        # no lifecycle lock, so _stop_locked kills its spawning
+        # child directly).
+        self._stop_generation = 0
+        self._spawn_stop_local = threading.local()
         self._call_slots = threading.BoundedSemaphore(
             _MAX_CONCURRENT_CALLS)
 
@@ -793,6 +817,35 @@ class SidecarSupervisor:
                 retryable=True,
             )
 
+    def _spawn_stop_requested(self) -> bool:
+        captured = getattr(
+            self._spawn_stop_local, "generation", None)
+        if captured is None:
+            return False
+        with self._lock:
+            return self._stop_generation != captured
+
+    def _raise_if_spawn_stop(self) -> None:
+        """Prompt in-flight spawn plain-stop fence (58B).
+
+        The spawn segments poll the emergency stop (57B), but
+        a plain stop() recorded no intent: a start/restart
+        holding the lifecycle lock behind a slow pre-ready
+        child kept the fresh process alive for the whole
+        startup window after the stop was requested, and
+        stop()'s kill queued behind the spawn. Poll the stop
+        generation captured at the caller's entry (estop
+        first, so its true reason wins) and abort with the
+        marker; the spawn containment kills the fresh child
+        and _start_locked lands STOPPED without the latch."""
+        if self._spawn_stop_requested():
+            raise _SpawnAbortedByStop(
+                ErrorCode.SIDECAR_UNAVAILABLE,
+                "sidecar_stopped: stop requested during "
+                "startup; manual restart required",
+                retryable=True,
+            )
+
     def _latch_emergency_stop(self) -> None:
         """Set the emergency latch (no kill): callers fail closed
         immediately; the kill itself is emergency_stop()'s queued
@@ -867,6 +920,8 @@ class SidecarSupervisor:
     ) -> None:
         if cancel_event is not None and cancel_event.is_set():
             raise SidecarCancelled()
+        with self._lock:
+            stop_generation_at_entry = self._stop_generation
         # Queued fence (54B cancel, 55B global stop; restart
         # 34B twin): ensure_running's lazy first start blocked
         # here on the lifecycle lock ignoring cancel, then
@@ -879,9 +934,25 @@ class SidecarSupervisor:
         # only delivery is abandoned).
         self._acquire_lifecycle_queued(
             cancel_event, latch_on_global_estop=False)
+        previous = getattr(
+            self._spawn_stop_local, "generation", None)
+        self._spawn_stop_local.generation = (
+            stop_generation_at_entry)
         try:
             if cancel_event is not None and cancel_event.is_set():
                 raise SidecarCancelled()
+            if self._spawn_stop_requested():
+                # Plain stop landed while this start queued
+                # (58B): it is the later action and wins --
+                # never spawn for a caller the stop already
+                # superseded. The queued stop then no-ops or
+                # stops what stands.
+                raise _SpawnAbortedByStop(
+                    ErrorCode.SIDECAR_UNAVAILABLE,
+                    "sidecar_stopped: stop requested while "
+                    "queued; manual restart required",
+                    retryable=True,
+                )
             if self._global_estop_active():
                 # Entry fence (51B): call/ensure and the facade
                 # surfaces already refuse a pre-active global
@@ -905,6 +976,7 @@ class SidecarSupervisor:
                 )
             self._start_locked()
         finally:
+            self._spawn_stop_local.generation = previous
             self._lifecycle_lock.release()
 
     def _start_locked(self) -> None:
@@ -1032,6 +1104,44 @@ class SidecarSupervisor:
                 # (re-entrant on the lifecycle lock).
                 self.emergency_stop()
             raise
+        except _SpawnAbortedByStop:
+            # Plain stop landed mid-spawn and the spawn aborted
+            # promptly (58B), fresh child already killed by the
+            # spawn containment. Land STOPPED without the
+            # emergency latch; ever_started stands so
+            # ensure_running cannot lazily resurrect a first
+            # start the explicit stop already superseded (the
+            # queued stop then no-ops over STOPPED). A kill
+            # survivor stays honest FAILED with the cleanup
+            # reaper, estop-branch twin above.
+            with self._lock:
+                candidates = [self._child, self._spawning_child,
+                              *self._survivors]
+            survivor = next(
+                (c for c in candidates
+                 if c is not None
+                 and self._process_group_alive(c.proc)), None)
+            if survivor is not None:
+                with self._lock:
+                    self._child = survivor
+                    self._ever_started = True
+                    self._last_error = (
+                        f"sidecar child pid={survivor.proc.pid} "
+                        "did not die after kill; manual restart "
+                        "required")[:300]
+                self._set_state(SupervisorState.FAILED)
+                self._maybe_start_cleanup_monitor(
+                    generation, preserve_failed=False)
+            else:
+                self.cold_start_ms = None
+                self._node_version = None
+                with self._lock:
+                    self._ever_started = True
+                    self._last_error = (
+                        "sidecar stopped during startup; "
+                        "manual restart required")
+                self._set_state(SupervisorState.STOPPED)
+            raise
         except Exception as exc:
             with self._lock:
                 self._last_error = str(
@@ -1094,6 +1204,38 @@ class SidecarSupervisor:
                 "sidecar_emergency_stopped: restart required",
                 retryable=True,
             )
+        if self._spawn_stop_requested():
+            # Plain stop landed after the spawn segments'
+            # last poll but before install (58B completion
+            # fence twin): never enter RUNNING under it --
+            # kill the fresh child and land STOPPED exactly
+            # as the mid-spawn abort does.
+            if not self._kill_child(child):
+                with self._lock:
+                    self._child = child
+                    self._ever_started = True
+                    self._last_error = (
+                        f"sidecar child pid={child.proc.pid} did "
+                        "not die after kill; manual restart "
+                        "required")[:300]
+                self._set_state(SupervisorState.FAILED)
+                self._maybe_start_cleanup_monitor(
+                    generation, preserve_failed=False)
+            else:
+                self.cold_start_ms = None
+                self._node_version = None
+                with self._lock:
+                    self._ever_started = True
+                    self._last_error = (
+                        "sidecar stopped during startup; "
+                        "manual restart required")
+                self._set_state(SupervisorState.STOPPED)
+            raise _SpawnAbortedByStop(
+                ErrorCode.SIDECAR_UNAVAILABLE,
+                "sidecar_stopped: stop requested during "
+                "startup; manual restart required",
+                retryable=True,
+            )
         self._capture_descendants(child.proc)
         self._set_state(SupervisorState.RUNNING)
         self._monitor = threading.Thread(
@@ -1146,6 +1288,21 @@ class SidecarSupervisor:
                 "sidecar_emergency_stopped: restart required",
                 retryable=True,
             )
+        if self._spawn_stop_requested():
+            # Plain stop landed after RUNNING was set but
+            # before start() delivered (58B): reporting a
+            # successful start would resurrect the sidecar
+            # past the stop until the queued stop ran.
+            # Stop here (re-entrant on the lifecycle lock;
+            # the queued stop then no-ops) and fail closed
+            # with the stopped reason.
+            self._stop_locked()
+            raise _SpawnAbortedByStop(
+                ErrorCode.SIDECAR_UNAVAILABLE,
+                "sidecar_stopped: stop requested during "
+                "startup; manual restart required",
+                retryable=True,
+            )
         if superseded:
             raise SidecarError(
                 ErrorCode.SIDECAR_UNAVAILABLE,
@@ -1156,6 +1313,17 @@ class SidecarSupervisor:
         self.cold_start_ms = (time.monotonic() - _started) * 1000.0
 
     def stop(self) -> None:
+        # Intent first, before queueing on the lifecycle lock
+        # (58B, latch-first twin): an in-flight manual spawn
+        # polls this generation and aborts promptly instead
+        # of keeping the fresh process alive for the whole
+        # startup window while this stop's kill queues behind
+        # it; a start/restart queued ahead of this stop
+        # refuses at its post-acquire fence. The stop below
+        # then kills whatever stands (or no-ops over the
+        # STOPPED the abort landed).
+        with self._lock:
+            self._stop_generation += 1
         with self._lifecycle_lock:
             self._stop_locked()
 
@@ -1705,6 +1873,8 @@ class SidecarSupervisor:
         the latch set, instead of waiting out the holder (55B)."""
         if cancel_event is not None and cancel_event.is_set():
             raise SidecarCancelled()
+        with self._lock:
+            stop_generation_at_entry = self._stop_generation
         # Entry fence (51B): facade restart refuses a pre-active
         # global stop before touching the supervisor, but direct
         # restart() stopped and respawned a fresh child under
@@ -1716,6 +1886,10 @@ class SidecarSupervisor:
             latch_generation_at_entry = self._emergency_generation
         self._acquire_lifecycle_queued(
             cancel_event, latch_on_global_estop=True)
+        previous = getattr(
+            self._spawn_stop_local, "generation", None)
+        self._spawn_stop_local.generation = (
+            stop_generation_at_entry)
         try:
             if cancel_event is not None and cancel_event.is_set():
                 raise SidecarCancelled()
@@ -1727,6 +1901,18 @@ class SidecarSupervisor:
             # after the stop cleared. Re-run the same fence
             # now the lock is held, before clearing any latch.
             self._refuse_restart_under_global_estop()
+            if self._spawn_stop_requested():
+                # Plain stop landed while this restart queued
+                # (58B): it is the later action and wins --
+                # never clear the latch or respawn past it.
+                # The queued stop then stops what stands; a
+                # restart entered after it recovers.
+                raise _SpawnAbortedByStop(
+                    ErrorCode.SIDECAR_UNAVAILABLE,
+                    "sidecar_stopped: stop requested while "
+                    "queued; manual restart required",
+                    retryable=True,
+                )
             with self._lock:
                 if (self._emergency_stopped
                         and self._emergency_generation
@@ -1821,6 +2007,20 @@ class SidecarSupervisor:
                     "sidecar_emergency_stopped: restart required",
                     retryable=True,
                 )
+            if self._spawn_stop_requested():
+                # Plain stop landed during the health /
+                # superseded segments (58B): reporting restart
+                # ok would resurrect the sidecar past the stop
+                # until the queued stop ran. Stop here
+                # (re-entrant; the queued stop then no-ops)
+                # and fail closed, estop fence above first.
+                self._stop_locked()
+                raise _SpawnAbortedByStop(
+                    ErrorCode.SIDECAR_UNAVAILABLE,
+                    "sidecar_stopped: stop requested during "
+                    "startup; manual restart required",
+                    retryable=True,
+                )
             if cancel_event is not None and cancel_event.is_set():
                 # Final delivery fence (43B) twin: a cancel
                 # landing during the superseded segment was
@@ -1829,6 +2029,7 @@ class SidecarSupervisor:
                 raise SidecarCancelled()
             return result
         finally:
+            self._spawn_stop_local.generation = previous
             self._lifecycle_lock.release()
 
     def kill_child_for_test(self) -> None:
@@ -2182,7 +2383,9 @@ class SidecarSupervisor:
                 # under the stop, and the lifecycle holder
                 # must not sit out the verify bound first.
                 self._raise_if_spawn_estop()
-            except _SpawnAbortedByEstop:
+                self._raise_if_spawn_stop()
+            except (_SpawnAbortedByEstop,
+                    _SpawnAbortedByStop):
                 self._signal_process_group(proc, _SIGKILL)
                 with contextlib.suppress(
                         subprocess.TimeoutExpired):
@@ -2252,6 +2455,7 @@ class SidecarSupervisor:
         # process must not come up under the stop at all when
         # the fence can still refuse before Popen.
         self._raise_if_spawn_estop()
+        self._raise_if_spawn_stop()
         executable, source = self._config.node_resolution()
         if self._bundled_required and source != "bundled":
             raise SidecarError(
@@ -2429,6 +2633,7 @@ class SidecarSupervisor:
             handshake_deadline = time.monotonic() + remaining + 0.5
             while handshake_thread.is_alive():
                 self._raise_if_spawn_estop()
+                self._raise_if_spawn_stop()
                 handshake_remaining = (
                     handshake_deadline - time.monotonic())
                 if handshake_remaining <= 0:
@@ -2482,6 +2687,7 @@ class SidecarSupervisor:
             # until ready or the startup timeout. The spawn
             # containment kills it on the way out.
             self._raise_if_spawn_estop()
+            self._raise_if_spawn_stop()
             if child.proc.poll() is not None:
                 raise SidecarError(
                     ErrorCode.SIDECAR_STARTUP_FAILED,
