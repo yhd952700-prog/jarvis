@@ -9,8 +9,8 @@ index.html. Expanding phase1 to frontend/ui2 (scheme b)
 would allow ~nothing safe or else tsx logic (40 tsx files,
 credential/permission surfaces). Recommendation: scheme (a)
 close frontend selfmod surface at delete-tree batch, backend
-selfmod only. Locked until ruling: phase1 root stays
-console-src/src/ and frontend paths stay denied.
+selfmod only. Repointed (patch2-C ruling): phase1 root is
+frontend/src/ copy surface, tsx stays denied.
 """
 from __future__ import annotations
 
@@ -102,6 +102,7 @@ def test_selfmod_frontend_expansion_measured_recommend_close():
             and p.endswith(".json")]
     assert copy == ["frontend/src/workbench/locales/en.json"], copy
     from src.gateway.selfmod import is_phase1_allowed
-    assert is_phase1_allowed("console-src/src/a.css")
+    assert not is_phase1_allowed("console-src/src/a.css")
+    assert is_phase1_allowed("frontend/src/workbench/locales/en.json")
     assert not is_phase1_allowed("frontend/src/workbench/x.tsx")
     assert not is_phase1_allowed("ui2-clean/assets/monaco.css")

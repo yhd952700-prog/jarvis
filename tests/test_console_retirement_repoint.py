@@ -236,14 +236,16 @@ def test_step3_packaging_required_entries_stay_in_sync() -> None:
     iss = (root / "installer/jarvis.iss").read_text(encoding="utf-8")
     assert "SetArrayLength(RequiredFiles, 16);" in iss
     assert "'console\\index.html'" not in iss
-    # 第九批片B：Dockerfile 此前只带旧 console 不带 ui2，容器根入口
-    # 只能回落旧包。现 ui2 静态树随镜像，旧 console Node 阶段保留
-    # 至删除批；任一面被单独改动即红，删除批同批更新本守卫。
+    # 第九批片B：ui2 静态树随镜像。分片C：Node 构建阶段整删，
+    # 构建面脱离旧 console 源码树，旧 dist 只作回滚随包；删树批
+    # 同批移除 console COPY 并更新本守卫。
     dockerfile = (root / "Dockerfile").read_text(
         encoding="utf-8", errors="ignore"
     )
     assert "COPY --chown=app:app ui2-workbench/ ./ui2-workbench/" in dockerfile
-    assert "COPY --from=console" in dockerfile
+    assert "COPY --chown=app:app console/ ./console/" in dockerfile
+    assert "console-src" not in dockerfile
+    assert "COPY --from=console" not in dockerfile
     # 第十三批片B 真缺口：一键启动器 start-jarvis.bat（桌面快捷方式
     # 目标、便携包根文件）此前两处硬要求 console\index.html，不在
     # 四处必备清单守卫内——步1 console/ 删除落定后，ui2 齐全的包
@@ -1061,7 +1063,7 @@ def test_step6_ci_console_reference_surface_does_not_grow() -> None:
             for needle in needles
         )
     }
-    assert referencing == {"ci.yml", "first-run-e2e.yml"}
+    assert referencing == set()  # 分片C：CI 构建面脱离旧树
 
 
 def test_observation_is_readable_on_loopback_startup_status(
@@ -1131,10 +1133,10 @@ def test_step4_stampers_sign_ui2_and_mirror_legacy() -> None:
     assert "ui2_fingerprint" in contract
 
 
-def test_step5_selfmod_surface_locked_until_ruling() -> None:
-    """步5 自改/自升门禁仍指 console-src（治理裁定未改指）：
-    selfmod allowlist 不得静默扩到 ui2-clean/frontend 作者源——
-    改指现行工作台源码是安全裁定，须显式裁定后同批更新本守卫。"""
+def test_step5_selfmod_surface_repointed_to_frontend() -> None:
+    """步5 自改门禁已改指（分片C 裁定执行）：一期白名单指现行
+    frontend 文案面、二档 tsx 关闭、命令/G6 指 frontend 构建；
+    三件零旧树引用，回指即红。"""
     root = Path(__file__).resolve().parents[1]
     for rel in ("src/gateway/selfmod.py", "src/selfmod/gates.py",
                 "src/selfmod/commands.py"):
@@ -1142,9 +1144,8 @@ def test_step5_selfmod_surface_locked_until_ruling() -> None:
         if not path.is_file():
             continue  # sparse 检出缺文件时全树 CI 覆盖
         text = path.read_text(encoding="utf-8")
-        assert "console-src" in text, rel
-        assert "ui2-clean" not in text, rel
-        assert '"frontend/' not in text and "'frontend/" not in text, rel
+        assert "console-src" not in text, rel
+        assert "frontend" in text, rel
 
 
 def test_step2_api_usage_snapshot_carries_legacy_console_evidence(
@@ -1620,8 +1621,8 @@ def test_step4_ui2_present_must_be_signed_even_with_legacy() -> None:
 
 def test_step5_version_truth_and_selfupgrade_gate_frontend() -> None:
     """第三十一批步5：版本真相源与自升前端门已迁 frontend/，
-    旧 console-src 不再是版本/构建门；selfmod 扩面仍锁定待裁定
-    （test_step5_selfmod_surface_locked_until_ruling 不变）。"""
+    旧 console-src 不再是版本/构建门；selfmod 已改指 frontend
+    （test_step5_selfmod_surface_repointed_to_frontend）。"""
     root = Path(__file__).resolve().parents[1]
     manifest = (root / "src/selfupgrade/manifest.py").read_text(encoding="utf-8")
     assert '"frontend" / "package.json"' in manifest

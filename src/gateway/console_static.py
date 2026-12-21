@@ -93,7 +93,7 @@ import time
 from typing import Optional
 
 from fastapi import FastAPI, Request
-from fastapi.responses import HTMLResponse, JSONResponse
+from fastapi.responses import HTMLResponse, JSONResponse, Response
 
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.staticfiles import StaticFiles
@@ -686,6 +686,28 @@ def mount_console(
             # 旧 console 的客户端路由（hash 路由为主，深链兜底同根入口）。
             return await _try_serve(
                 console_static, "index.html", request, "index.html"
+            )
+        # 根 SW 注销策略（十查·Worker 定版）：旧 console 包缺失
+        # （删树批状态）时，根 /sw.js 供自注销脚本——旧注册（scope /）
+        # 更新检查拿到它即清 jarvis-shell-/jarvis-asset- 旧缓存并
+        # unregister，不再回放旧外壳；ui2 SW 在 /ui2/sw.js（scope
+        # /ui2/）独立注册，不受影响。旧包在位时行为不变（回滚完整）。
+        if rel == "sw.js" and console_static is None:
+            return Response(
+                content=(
+                    "self.addEventListener('install',function(e){"
+                    "self.skipWaiting();});"
+                    "self.addEventListener('activate',function(e){"
+                    "e.waitUntil(caches.keys().then(function(keys){"
+                    "return Promise.all(keys.filter(function(k){"
+                    "return k.indexOf('jarvis-shell-')===0||"
+                    "k.indexOf('jarvis-asset-')===0;})"
+                    ".map(function(k){return caches.delete(k);}));})"
+                    ".then(function(){return self.registration"
+                    ".unregister();}));});"
+                ),
+                media_type="application/javascript",
+                headers={"Cache-Control": "no-cache, must-revalidate"},
             )
         if not root_candidates:
             return _not_built()

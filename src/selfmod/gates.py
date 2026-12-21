@@ -18,7 +18,6 @@
 from __future__ import annotations
 
 import hashlib
-import importlib.util
 import json
 import re
 import shutil
@@ -80,7 +79,7 @@ GATE_TIMEOUTS: Dict[str, float] = {
     "G12": 30 * 60.0,
 }
 
-FRONTEND_PREFIX = "console-src/"
+FRONTEND_PREFIX = "frontend/"
 
 #: G7 只对「打包面」生效：打包/安装脚本与打包产物路径。
 #: 未命中必须记 skip（不适用）；不能用「一律 FAIL」把任何提案都卡死在这里。
@@ -420,58 +419,21 @@ def _skip(gate_id: str, reason: str, *, not_applicable: bool = False) -> GateRes
     )
 
 
-def _console_version(console_dir: Path) -> str:
-    try:
-        data = json.loads((console_dir / "package.json").read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return "0.0.0"
-    return str(data.get("version") or "0.0.0")
+def verify_frontend_build(root: Path) -> Tuple[bool, str]:
+    """现行前端构建产物校验（console 退役改指）。
 
-
-def verify_console_provenance(root: Path) -> Tuple[bool, str]:
-    """构建产物同源校验，与 ``packaging/console_provenance.py`` 同一套指纹口径。
-
-    要求 ``console-next/index.html`` 存在；把「源码指纹 + 产物指纹」写进
-    ``console-next/console-build.json``，再立刻从磁盘复算一遍。任何一环对不上
-    都判 FAIL，不提供"跳过校验"的开关。
+    build:islands 把 islands 注入 ui2-clean 作者源并产出
+    ui2-clean/assets/；要求外壳与资产目录在位且非空，缺一即
+    FAIL，不提供跳过开关。旧 console-next 同源指纹校验随旧树
+    退役整删（签章面由 packaging frontend-contract 承接）。
     """
-    console = root / "console-src"
-    dist = root / "console-next"
-    if not (dist / "index.html").is_file():
-        return False, "控制台构建未产出 console-next/index.html，无法校验产物"
-    provenance = root / "packaging" / "console_provenance.py"
-    if not provenance.is_file():
-        return False, "缺少 packaging/console_provenance.py，无法做产物同源校验"
-    try:
-        spec = importlib.util.spec_from_file_location(
-            "_selfmod_console_provenance", provenance
-        )
-        if spec is None or spec.loader is None:
-            return False, "无法加载 packaging/console_provenance.py"
-        module = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(module)
-        source_fp = module.frontend_source_fingerprint(console)
-        files = module.collect_console_files(dist)
-        files_fp = module.console_files_fingerprint(files)
-        module.write_build_metadata(
-            dist,
-            source_dir=console,
-            version=_console_version(console),
-            command="node console-src/scripts/stage.mjs",
-        )
-        # 落盘后重新从磁盘读，避免"只在内存里自说自话"。
-        reread = json.loads((dist / "console-build.json").read_text(encoding="utf-8"))
-        if reread.get("source_sha256") != source_fp:
-            return False, "构建记录中的源码指纹与当前源码不一致"
-        if reread.get("files_sha256") != files_fp:
-            return False, "构建记录中的产物指纹与实际产物不一致"
-        if module.frontend_source_fingerprint(console) != source_fp:
-            return False, "构建后源码指纹发生变化，产物与源码不同源"
-    except Exception as exc:  # noqa: BLE001 - 校验失败一律保守拒绝
-        return False, f"产物同源校验异常：{exc}"
-    return True, (
-        f"控制台构建通过，产物与源码同源（指纹 {source_fp[:12]}）"
-    )
+    shell = root / "ui2-clean" / "index.html"
+    assets = root / "ui2-clean" / "assets"
+    if not shell.is_file():
+        return False, "前端构建未产出 ui2-clean/index.html，无法校验产物"
+    if not assets.is_dir() or not any(assets.iterdir()):
+        return False, "前端构建未产出 ui2-clean/assets/ 资产，无法校验产物"
+    return True, "前端构建通过，ui2 外壳与 islands 资产在位"
 
 
 def console_build_gate(changed: Sequence[str], root: Path, run_cmd: Any) -> GateResult:
@@ -479,12 +441,11 @@ def console_build_gate(changed: Sequence[str], root: Path, run_cmd: Any) -> Gate
     if not frontend:
         return _skip(
             "G6",
-            "本次提案未涉及 console-src/，G6 不适用（未改动前端，无需构建）",
+            "本次提案未涉及 frontend/，G6 不适用（未改动前端，无需构建）",
             not_applicable=True,
         )
-    # spec §3：G6 跑 build + test + lint 三条命令，任一失败即 G6 FAIL。
-    # 先 build（产物同源校验依赖它），再 test，最后 lint。
-    _G6_LABELS = {"build": "构建", "test": "测试", "lint": "Lint"}
+    # G6 跑 build:islands + typecheck 两条命令，任一失败即 G6 FAIL。
+    _G6_LABELS = {"build:islands": "构建", "typecheck": "类型检查"}
     results: List[CommandResult] = []
     for command in _DEFAULT_G6_A:
         result = run_cmd("G6", command)
@@ -495,16 +456,16 @@ def console_build_gate(changed: Sequence[str], root: Path, run_cmd: Any) -> Gate
                 "G6",
                 GATE_NAMES["G6"],
                 "fail",
-                f"控制台{label}失败：{result.reason}",
+                f"前端{label}失败：{result.reason}",
                 duration_ms=sum(r.duration_ms for r in results),
                 commands=results,
             )
-    ok, reason = verify_console_provenance(root)
+    ok, reason = verify_frontend_build(root)
     return GateResult(
         "G6",
         GATE_NAMES["G6"],
         "pass" if ok else "fail",
-        reason + "；build + test + lint 三条命令均已通过" if ok else reason,
+        reason + "；build:islands + typecheck 两条命令均已通过" if ok else reason,
         duration_ms=sum(r.duration_ms for r in results),
         commands=results,
     )
@@ -538,7 +499,7 @@ def packaging_dry_run_gate(changed: Sequence[str]) -> GateResult:
         GATE_NAMES["G7"],
         "fail",
         "打包面未开放：本提案触及 " + "、".join(touched) + "；需先补打包白名单与产物校验才能放行。"
-        "G6 只证明控制台可构建且产物同源，不等于可出包。",
+        "G6 只证明前端可构建且产物在位，不等于可出包。",
     )
 
 
@@ -835,10 +796,9 @@ _DEFAULT_G5_A = (
 _DEFAULT_G6_A = (
     # 执行时直接传 Popen，Windows 上必须用 which 解析出的 npm.cmd 绝对路径；
     # 白名单校验侧由 commands.normalise_command 做同样的钉定。
-    # spec §3：G6 跑 build + test + lint 三条命令（顺序：build → test → lint）。
-    (shutil.which("npm") or "npm", "--prefix", "console-src", "run", "build"),
-    (shutil.which("npm") or "npm", "--prefix", "console-src", "run", "test"),
-    (shutil.which("npm") or "npm", "--prefix", "console-src", "run", "lint"),
+    # G6：现行前端 build:islands + typecheck（顺序：构建 → 类型检查）。
+    (shutil.which("npm") or "npm", "--prefix", "frontend", "run", "build:islands"),
+    (shutil.which("npm") or "npm", "--prefix", "frontend", "run", "typecheck"),
 )
 _DEFAULT_G12_A = (
     (sys.executable, "-m", "pytest", "tests/test_import_integrity.py", "-q"),

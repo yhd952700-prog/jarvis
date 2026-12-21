@@ -111,9 +111,10 @@ jobs:
       # 本身失败会让本步骤红，而不是悄悄退回 skip。
       # No console build step here: the gateway serves the tracked
       # repo-root console/ dist (wb generation, canonical), so the
-      # single-port tests run against it with no build. console-src is
-      # type-checked and built in the build job; the staged output
-      # (console-next/) is exercised by the console-readability job.
+      # single-port tests run against it with no build. The current
+      # frontend (frontend/) is built and type-checked in the
+      # frontend-gates job; the legacy dist is exercised as-is by
+      # the console-readability job.
 
       # 收集完整性门只在 shard 0 跑一次（它自带全量 collect）；其余分片
       # 的收集错误会在 ci_pytest_shard.py 的全量收集阶段同样硬失败。
@@ -1022,7 +1023,7 @@ jobs:
   #
   # WHAT verify_deployment_gate_vars REPORTS HERE: now a per-push gate, and its
   # exit 1 is a TRUE verdict, not a host gap. Measured 2026-10-07: 11 findings --
-  # unclassified gate-variable candidates (JARVIS_CONSOLE_DIST,
+  # unclassified gate-variable candidates (console dist env,
   # JARVIS_WORKSPACE_ROOT) plus unarmed seed gates. They are open human
   # decisions about that script's SEED_GATES/ALLOWLIST tables; moving them there
   # is the fix, not loosening this job. Gitignored local artifacts (.env,
@@ -1536,46 +1537,6 @@ jobs:
         # 再导出），必须走子模块路径。
         run: python -c "from src.security import VaultTransitCrypto; from src.security.audit_logger import CryptoAuditLogger; from src.security.rotation import KeyRotationManager, KeyType; from src.integrations.storage import StorageManager, Repository; from src.integrations.vault import VaultClient; from src.plugins.sandbox.backends import SandboxBackendManager; print('All major modules import successfully')"
 
-      # The console (console-src) was never built in CI, so a broken
-      # TypeScript change could reach main unnoticed. Round 76 wires the
-      # 审批中心 panel into the Policy endpoints; tsc is the only thing that
-      # proves the client contract still type-checks against the JSON it reads.
-      # (FULLMARKS P2 consoleos: the frozen os generation is deleted;
-      # the canonical source is console-src/, the shipped dist is
-      # the tracked repo-root console/.)
-      - name: Set up Node
-        uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-          cache: npm
-          cache-dependency-path: console-src/package-lock.json
-
-      - name: Install console dependencies
-        working-directory: console-src
-        run: npm ci
-
-      - name: Type-check and build the console
-        working-directory: console-src
-        run: npm run build
-
-      # Stage the console (verify stage.mjs): vite outDir is ../console-next,
-      # and stage.mjs copies the theme + PWA files from the tracked console/
-      # into console-next/. Promotion to console/ is a coordinator step after
-      # full verification, never a CI write.
-      - name: Stage the console (verify stage.mjs)
-        working-directory: console-src
-        run: node scripts/stage.mjs
-
-      # No lint step in CI: console-src/package.json has a lint script
-      # (`tsc --noEmit`, FULLMARKS Step2-Early E1 §12-1 G6 A(a)) but it is
-      # run by the self-mod gate G6, not as a CI step.
-      # No vitest step: the os generation's 52 files / 566 vitest tests were
-      # deleted with the os tree; console-src/package.json has a test script
-      # (`node --test ../tests/preflight_logic.test.mjs`, E1 §12-1 G6 A(a),
-      # run by gate G6, not as a CI step) covering the two salvaged pure
-      # modules (see tests/preflight_logic.test.mjs and
-      # tests/gateway/test_login_page_copy.py).
-
       # The frozen os-generation console source must stay deleted, and no
       # build/packaging script may reference it again.
       - name: Verify no os-generation console references
@@ -1682,30 +1643,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Set up Node
-        uses: actions/setup-node@v4
-        with:
-          # package.json has no `engines` field; pin to 22 to match the Build
-          # Verification job above.
-          node-version: '22'
-          cache: npm
-          cache-dependency-path: console-src/package-lock.json
-
+      # No Node build: ui2 is the sole frontend authority (built and
+      # type-checked in frontend-gates); the legacy console audit
+      # surface is the tracked console/ dist served as-is.
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-
-      - name: Install frontend deps
-        working-directory: console-src
-        run: npm ci
-
-      - name: Build console SPA
-        # stage.mjs builds (vite outDir ../console-next) and copies the theme
-        # + PWA files from the tracked console/ into console-next/; the
-        # gateway below is pointed at console-next/ directly.
-        working-directory: console-src
-        run: node scripts/stage.mjs
 
       - name: Install uv (pinned)
         uses: astral-sh/setup-uv@v6
@@ -1772,7 +1716,6 @@ jobs:
           JARVIS_HUMAN_IDENTITIES_INTEGRITY_KEY: ci-ephemeral-integrity-key
           JARVIS_HUMAN_IDENTITIES_FILE: ${{ runner.temp }}/jarvis/human_identities.json
           JARVIS_AUTH_SECRETS_FILE: ${{ runner.temp }}/jarvis/ci_auth_secrets.json
-          JARVIS_CONSOLE_DIST: ${{ github.workspace }}/console-next
         run: |
           python -m uvicorn src.gateway.main:app --host 127.0.0.1 --port 8099 --log-level warning &
           echo $! > /tmp/gw.pid
