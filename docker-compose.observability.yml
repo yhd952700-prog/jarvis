@@ -17,7 +17,10 @@ services:
     volumes:
       - ./configs/observability/prometheus.yml:/etc/prometheus/prometheus.yml
       # Scrape token file: contents must equal JARVIS_METRICS_TOKEN on the
-      # api service. Keep it 0600 and out of git (see .env.example).
+      # api service. Keep it out of git (see .env.example) AND readable by
+      # the Prometheus container user (nobody/65534): mode 0644, or chown
+      # 65534 with 0600. A host-owned 0600 file makes every scrape fail with
+      # "unable to read authorization credentials".
       - ${JARVIS_METRICS_TOKEN_FILE:-./.metrics_token}:/etc/prometheus/metrics_token:ro
       - ./configs/observability/rules:/etc/prometheus/rules
       - prometheus_data:/prometheus

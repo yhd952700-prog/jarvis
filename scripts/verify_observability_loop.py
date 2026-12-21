@@ -430,13 +430,19 @@ def run_compose() -> bool:
             "compose stack cannot be started on this host; use --mode local or "
             "--mode external.")
     # infra/observability/docker-compose.yml mounts ./.metrics_token as the
-    # Prometheus credentials file; materialise it (0600, gitignored) first --
-    # a missing bind source would be created as a directory by Docker.
+    # Prometheus credentials file; materialise it (gitignored) first -- a
+    # missing bind source would be created as a directory by Docker.
+    # Mode 0644, NOT 0600: the Prometheus container runs as nobody (65534)
+    # and a 0600 file owned by the host user is unreadable inside it --
+    # scrape fails with "unable to read authorization credentials" and the
+    # whole loop reads down (deployed-stack run 50614740055, L3). This is a
+    # scrape-only token for a loopback metrics endpoint; keep it out of git
+    # and rotate it like any other credential.
     token = (os.environ.get("JARVIS_METRICS_TOKEN") or "").strip()
     token_path = os.path.join(os.path.dirname(COMPOSE_FILE), ".metrics_token")
     with open(token_path, "w", encoding="utf-8") as fh:
         fh.write(token + "\n")
-    os.chmod(token_path, 0o600)
+    os.chmod(token_path, 0o644)
     up = subprocess.run(["docker", "compose", "-f", COMPOSE_FILE, "up", "-d"],
                         cwd=REPO_ROOT)
     return up.returncode == 0

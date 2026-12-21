@@ -275,3 +275,89 @@ class TestGateCanFail:
         blind = gate.render([(ref, gate.Verdict(gate.INCONCLUSIVE, "HTTP 429"))], 1)
         assert "NOT_VERIFIED" in blind
         assert "RESULT: PASS" not in blind
+
+
+# --------------------------------------------------------------------------- #
+# R5: compose interpolation / fail-closed sentinel (run 50611568995)
+# --------------------------------------------------------------------------- #
+class TestInterpolation:
+    def test_sentinel_default_is_unpinned_not_gone(self, gate, monkeypatch):
+        """The phoenix profile's pinned-tag-required sentinel is deliberate
+        fail-closed, not a dead manifest. It must never be probed as a
+        mangled repository name (the ':-' colon is not a tag separator)."""
+        monkeypatch.delenv("PHOENIX_IMAGE_TAG", raising=False)
+        ref = gate.parse_image_ref(
+            "arizephoenix/phoenix:${PHOENIX_IMAGE_TAG:-pinned-tag-required}")
+        assert ref.repository == "arizephoenix/phoenix"
+        assert ref.auth == "unpinned"
+
+        def transport(url, headers):
+            raise AssertionError("an unpinned reference must not be probed (R5)")
+        verdict = gate.Probe(transport=transport).probe(ref)
+        assert verdict.state == gate.INCONCLUSIVE
+
+    def test_real_default_tag_is_probed(self, gate, monkeypatch):
+        monkeypatch.delenv("REDIS_TAG", raising=False)
+        ref = gate.parse_image_ref("redis:${REDIS_TAG:-7-alpine}")
+        assert (ref.repository, ref.reference, ref.auth) == (
+            "library/redis", "7-alpine", "dockerhub")
+
+    def test_environment_wins_over_default(self, gate, monkeypatch):
+        monkeypatch.setenv("PHOENIX_IMAGE_TAG", "version-1.2.3")
+        ref = gate.parse_image_ref(
+            "arizephoenix/phoenix:${PHOENIX_IMAGE_TAG:-pinned-tag-required}")
+        assert (ref.reference, ref.auth) == ("version-1.2.3", "dockerhub")
+
+    def test_bare_variable_without_value_is_unpinned(self, gate, monkeypatch):
+        monkeypatch.delenv("SOME_TAG", raising=False)
+        ref = gate.parse_image_ref("redis:${SOME_TAG}")
+        assert ref.auth == "unpinned"
+
+    def test_token_endpoint_429_is_retried(self, gate):
+        """A rate-limited anonymous token fetch must not blind the whole
+        Docker Hub surface for the run (18/23 inconclusive in 50611568995)."""
+        calls = {"token": 0}
+
+        def transport(url, headers):
+            if "auth.docker.io" in url:
+                calls["token"] += 1
+                if calls["token"] == 1:
+                    return gate.HttpResponse(429, {}, "too many requests")
+                return gate.HttpResponse(200, {}, '{"token":"T"}')
+            assert "Authorization" in headers
+            return gate.HttpResponse(
+                200, {"docker-distribution-api-version": "registry/2.0"}, "")
+
+        probe = gate.Probe(transport=transport)
+        probe._sleep = lambda _s: None
+        verdict = probe.probe(gate.parse_image_ref("redis:7-alpine"))
+        assert verdict.state == gate.ALIVE
+        assert calls["token"] == 2
+
+    def test_oversized_token_body_is_not_truncated(self, gate, monkeypatch):
+        """Docker Hub token JSON is ~5.5KiB; a 4KiB transport read truncated
+        it, json.loads failed, and every Docker Hub probe went blind-401."""
+        import json as _json
+        import urllib.request
+
+        payload = _json.dumps({"token": "T" * 3000,
+                               "access_token": "T" * 3000}).encode()
+        assert len(payload) > 4096
+
+        class _Resp:
+            status = 200
+            headers = {}
+
+            def read(self, n=-1):
+                return payload if n < 0 else payload[:n]
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc):
+                return False
+
+        monkeypatch.setattr(urllib.request, "urlopen",
+                            lambda req, timeout=None: _Resp())
+        probe = gate.Probe()
+        assert probe._dockerhub_token("library/redis") == "T" * 3000

@@ -42,6 +42,14 @@ R3  An unrecognised registry host is ``PROBE_INCONCLUSIVE``. The gate never
     guesses a probe URL for a host it does not know how to talk to.
 R4  A token, when present (``DOCKERHUB_USERNAME`` / ``DOCKERHUB_TOKEN``), is used
     to lift Docker Hub's anonymous rate limit. It is never printed or logged.
+R5  A compose-interpolated reference (``repo:${VAR:-default}``) is expanded the
+    way compose expands it: the environment wins, then the ``:-`` default. A
+    reference with no usable default -- or whose default is a deliberate
+    fail-closed sentinel such as ``pinned-tag-required`` (the operator must
+    pin a verified tag before enabling that profile) -- is NOT a pinned image
+    and is ``PROBE_INCONCLUSIVE``, never ``CONFIRMED_GONE``. Probing the
+    unexpanded text splits the repository at the ``:-`` colon and invents a
+    404 for a manifest nobody referenced (mirror-liveness run 50611568995).
 
 LOCAL BUILDS ARE NOT PROBED
 ===========================
@@ -88,6 +96,7 @@ import json
 import os
 import re
 import sys
+import time
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -151,6 +160,17 @@ _ACCEPT = ", ".join((
 _IMAGE_LINE = re.compile(r"(?m)^[ \t]*image:[ \t]*[\"']?([^\s\"'#]+)")
 _FROM_LINE = re.compile(r"(?mi)^[ \t]*FROM[ \t]+([^\s]+)(?:[ \t]+AS[ \t]+[^\s]+)?[ \t]*$")
 _DIGEST = re.compile(r"@sha256:[0-9a-f]{64}$")
+#: Compose interpolation: ${VAR}, ${VAR:-default}, ${VAR-default},
+#: ${VAR:?error}, ${VAR?error}, ${VAR:+alt}, ${VAR+alt}, and bare $VAR.
+_INTERPOLATION = re.compile(
+    r"\$\{(?P<name>[A-Za-z_][A-Za-z0-9_]*)(?P<op>:?[-?+])?(?P<arg>[^}]*)\}"
+    r"|\$(?P<bare>[A-Za-z_][A-Za-z0-9_]*)")
+#: Defaults that are deliberate fail-closed sentinels, not tags. An image
+#: reference carrying one is unpinned by design (see R5).
+_UNPINNED_SENTINELS = frozenset({"pinned-tag-required"})
+#: Characters a real repository/reference may contain. Anything else left
+#: after expansion means the reference is not probeable as written.
+_REF_CHARS = re.compile(r"^[A-Za-z0-9._\-/:@]+$")
 
 
 class ImageRef(NamedTuple):
@@ -183,6 +203,48 @@ class HttpResponse(NamedTuple):
 # --------------------------------------------------------------------------- #
 # Pure functions -- no I/O, so the classification can be unit-tested offline.
 # --------------------------------------------------------------------------- #
+def expand_interpolation(ref: str,
+                         environ: Optional[Dict[str, str]] = None) -> Tuple[str, bool]:
+    """Expand compose ``${VAR...}`` interpolation in an image reference.
+
+    Returns ``(expanded, probeable)``. ``probeable`` is False when the
+    reference is unpinned by design (R5): a variable with no value and no
+    usable default, a ``:?`` requirement, or a fail-closed sentinel default.
+    The environment wins over the default, exactly as compose resolves it.
+    """
+    env = os.environ if environ is None else environ
+    probeable = True
+
+    def _sub(match: "re.Match[str]") -> str:
+        nonlocal probeable
+        name = match.group("name") or match.group("bare")
+        op = match.group("op") or ""
+        arg = match.group("arg") or ""
+        value = env.get(name, "")
+        if op in (":-", "-"):
+            if value:
+                return value
+            if arg in _UNPINNED_SENTINELS or not arg:
+                probeable = False
+            return arg
+        if op in (":?", "?"):
+            if value:
+                return value
+            probeable = False
+            return arg
+        if op in (":+", "+"):
+            return arg if value else ""
+        # Plain ${VAR} / $VAR: unset means the tag is operator-supplied.
+        if not value:
+            probeable = False
+        return value
+
+    expanded = _INTERPOLATION.sub(_sub, ref)
+    if not _REF_CHARS.match(expanded):
+        probeable = False
+    return expanded, probeable
+
+
 def parse_image_ref(raw: str) -> Optional[ImageRef]:
     """Parse ``[registry/]repository[:tag|@digest]`` into its parts.
 
@@ -190,9 +252,11 @@ def parse_image_ref(raw: str) -> Optional[ImageRef]:
     reference is fine; an empty or obviously non-image token is not).
     """
     ref = raw.strip()
-    if not ref or ref.startswith("-") or "/" not in ref and ":" not in ref and ref == "":
-        if not ref:
-            return None
+    if not ref:
+        return None
+    # R5: expand compose interpolation BEFORE splitting on ':' -- the ':-'
+    # inside ${VAR:-default} is not a tag separator.
+    ref, probeable = expand_interpolation(ref)
     if not ref:
         return None
 
@@ -224,6 +288,10 @@ def parse_image_ref(raw: str) -> Optional[ImageRef]:
         if "/" not in repository:
             repository = "library/" + repository
 
+    if not probeable:
+        # R5: unpinned by design / not probeable as written. The caller marks
+        # it INCONCLUSIVE; it must never reach a registry as a mangled name.
+        return ImageRef(raw, registry, registry, repository, reference, "unpinned")
     info = KNOWN_REGISTRIES.get(registry)
     if info is None:
         # R3: unknown host -> we will NOT guess a probe URL. Report it as an
@@ -350,17 +418,25 @@ class Probe:
         self._transport = transport or self._urllib_transport
         self._token = token
         self._bearer_cache: Dict[str, str] = {}
+        # Injectable so tests exercise the retry without real delays.
+        self._sleep = time.sleep
 
     # -- default transport ------------------------------------------------- #
     def _urllib_transport(self, url: str, headers: Dict[str, str]) -> HttpResponse:
         req = urllib.request.Request(url, headers=headers)
         try:
             with urllib.request.urlopen(req, timeout=self.timeout) as resp:
-                body = resp.read(4096).decode("utf-8", "replace")
+                # 64KiB, not 4KiB: a Docker Hub token response is ~5.5KiB
+                # (long JWT + access_token duplicate). Truncating it made
+                # json.loads fail, every token came back None, and all 18
+                # Docker Hub images degraded to blind 401s
+                # (run 50611568995). Manifest bodies only need their error
+                # code, which sits at the front.
+                body = resp.read(65536).decode("utf-8", "replace")
                 return HttpResponse(resp.status, _lower_headers(resp.headers), body)
         except urllib.error.HTTPError as exc:  # a status, not a transport failure
             try:
-                body = exc.read(4096).decode("utf-8", "replace")
+                body = exc.read(65536).decode("utf-8", "replace")
             except Exception:
                 body = ""
             return HttpResponse(exc.code, _lower_headers(exc.headers or {}), body)
@@ -368,6 +444,22 @@ class Probe:
             return HttpResponse(0, {}, "", "%s: %s" % (type(exc).__name__, exc))
 
     # -- auth -------------------------------------------------------------- #
+    def _token_request(self, url: str, headers: Dict[str, str]) -> HttpResponse:
+        """GET a registry token, retrying rate-limit/server answers.
+
+        The anonymous token endpoint is the first thing a shared runner IP
+        gets 429s (and dropped connections, status 0) from; without a retry every Docker Hub image in the run
+        degrades to a blind 401 (run 50611568995: 18/23 inconclusive). A
+        429/5xx is still never read as "gone" (R2) -- this only asks again.
+        """
+        resp = self._transport(url, headers)
+        for delay in (2.0, 5.0):
+            if resp.status not in (0, 429) and resp.status < 500:
+                break
+            self._sleep(delay)
+            resp = self._transport(url, headers)
+        return resp
+
     def _dockerhub_token(self, repository: str) -> Optional[str]:
         """Anonymous (or credentialed) pull token for Docker Hub.
 
@@ -382,7 +474,7 @@ class Probe:
             user, secret = self._token
             raw = ("%s:%s" % (user, secret)).encode()
             headers["Authorization"] = "Basic " + base64.b64encode(raw).decode()
-        resp = self._transport(url, headers)
+        resp = self._token_request(url, headers)
         if resp.status != 200:
             return None
         try:
@@ -402,8 +494,8 @@ class Probe:
                          "scope": params.get("scope", "repository:%s:pull" % repository)}
                 url = realm + "?" + urllib.parse.urlencode(
                     {k: v for k, v in query.items() if v})
-                resp = self._transport(url, {"Accept": "application/json",
-                                             "User-Agent": "jarvis-mirror-liveness"})
+                resp = self._token_request(url, {"Accept": "application/json",
+                                                 "User-Agent": "jarvis-mirror-liveness"})
                 if resp.status == 200:
                     try:
                         self._bearer_cache[challenge] = json.loads(resp.body).get("token", "")
@@ -413,6 +505,10 @@ class Probe:
 
     # -- probe ------------------------------------------------------------- #
     def probe(self, ref: ImageRef) -> Verdict:
+        if ref.auth == "unpinned":
+            return Verdict(INCONCLUSIVE,
+                           "unpinned by design (operator-supplied tag, R5) "
+                           "-- not probed, not gone")
         if ref.auth == "unknown":
             return Verdict(INCONCLUSIVE,
                            "unknown registry host %r -- not probed (R3)" % ref.registry)
