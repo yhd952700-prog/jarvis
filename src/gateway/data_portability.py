@@ -52,6 +52,7 @@ logger = logging.getLogger(__name__)
 _SEED_EMPLOYEE_NAME = "jarvis-default"
 
 accounts_router = APIRouter(prefix="/v1/accounts", tags=["accounts"], deprecated=True)
+owner_router = APIRouter(prefix="/v1/owner", tags=["owner"])
 chat_router = APIRouter(prefix="/v1/chat", tags=["chat"])
 knowledge_router = APIRouter(prefix="/v1/knowledge", tags=["knowledge"])
 memory_router = APIRouter(prefix="/v1/memory", tags=["memory"])
@@ -1344,6 +1345,7 @@ def _filename(principal: str) -> str:
 # HTTP 面
 # --------------------------------------------------------------------------- #
 
+@owner_router.post("/export/all")
 @accounts_router.post("/export/all")
 def export_all(
     payload: Optional[ExportAllRequest] = None,

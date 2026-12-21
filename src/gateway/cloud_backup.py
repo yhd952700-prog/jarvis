@@ -518,6 +518,7 @@ def upload_snapshot(snapshot_id: str, *, provider: Any = None) -> Dict[str, Any]
 # --------------------------------------------------------------------------- #
 
 router = APIRouter(prefix="/v1/accounts/cloud-backup", tags=["accounts"], deprecated=True)
+owner_router = APIRouter(prefix="/v1/owner/cloud-backup", tags=["owner"])
 
 
 class _CreateSnapshotRequest(BaseModel):
@@ -535,6 +536,7 @@ class _RetentionRequest(BaseModel):
     retention: int
 
 
+@owner_router.get("")
 @router.get("")
 def cloud_backup_overview(
     context: AccountContext = Depends(_require_account_principal),

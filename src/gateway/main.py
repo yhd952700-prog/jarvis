@@ -4033,8 +4033,10 @@ def get_app() -> FastAPI:
     # R5-14：必须挂在 accounts 路由之前——accounts 的 GET /{principal}
     # 会先匹配，把 /cloud-backup 当成 principal 而报 404
     # ACCOUNT_SUBTREE_DENIED。
+    from .cloud_backup import owner_router as cloud_backup_owner_router
     from .cloud_backup import router as cloud_backup_router
 
+    app.include_router(cloud_backup_owner_router)
     app.include_router(cloud_backup_router)
     _startup_mark("路由：cloud_backup（云备份快照）完成")
 
@@ -4043,15 +4045,20 @@ def get_app() -> FastAPI:
     # ``/backup/import``、``/roles`` 必须在登录前可用（首个注册者就是主账号）；
     # 其余端点在 router 内逐个依赖 ``require_account_principal``（令牌 → 主体），
     # 未鉴权即 401，越权一律中性 404/403。挂载顺序必须早于静态驾驶舱的 404 兜底。
-    from .accounts import router as accounts_router
+    from .owner_data import owner_router as owner_data_router
+    from .owner_data import router as accounts_router
+
+    app.include_router(owner_data_router)
     app.include_router(accounts_router)
     _startup_mark("路由：accounts（账号树）完成")
 
     # 已有账号合并导入外部备份（/v1/accounts/backup/import-existing）：
     # 与 accounts 同一挂载口径——不挂全局人类闸门，端点内逐个依赖
     # require_account_principal；全新实例认领仍走 accounts 里的 /backup/import。
+    from .account_backup import owner_router as account_backup_owner_router
     from .account_backup import router as account_backup_router
 
+    app.include_router(account_backup_owner_router)
     app.include_router(account_backup_router)
     _startup_mark("路由：account_backup（已有账号合并导入）完成")
 
@@ -4137,10 +4144,12 @@ def get_app() -> FastAPI:
     # 聚合成员数据；凭据、Key 与内部路径一律不出现（见 data_portability.py）。
     from .data_portability import (
         accounts_router as data_accounts_router,
+        owner_router as data_owner_router,
         chat_router as data_chat_router,
         knowledge_router as data_knowledge_router,
         memory_router as data_memory_router,
     )
+    app.include_router(data_owner_router)
     app.include_router(data_accounts_router)
     app.include_router(data_chat_router, dependencies=[Depends(_require_human)])
     app.include_router(data_knowledge_router, dependencies=[Depends(_require_human)])
@@ -4150,8 +4159,10 @@ def get_app() -> FastAPI:
     # E11 被遗忘权：按账号隔离的整账号数据删除（POST /v1/accounts/delete-my-data）。
     # 只删令牌主体自己的数据；用量账本、审计事件与工作区产物文件保留并如实说明
     # （见 account_erasure.py 与合规草案）。
+    from .account_erasure import owner_router as erasure_owner_router
     from .account_erasure import router as erasure_router
 
+    app.include_router(erasure_owner_router, dependencies=[Depends(_require_human)])
     app.include_router(erasure_router, dependencies=[Depends(_require_human)])
     _startup_mark("路由：account erasure（E11 删除）完成")
 

@@ -67,7 +67,7 @@
     矩说明见 ``docs/account-master-sub.md``。
 
 底线：不碰登录/权限/审计链/备份恢复核心逻辑，只在已有机制上接线；
-``accounts.py:324`` 与 ``local_proof.py:161`` 的 403 文案不动；
+``owner_data.py`` 与 ``local_proof.py:161`` 的 403 文案不动；
 ``api.x.ai`` 不进信任名单与出站登记表；LGPL 法务书面确认仍缺，
 本模块不宣称许可证已闭环。
 """
@@ -480,7 +480,7 @@ def reset_member_password(owner: str, principal: str) -> Dict[str, Any]:
     """重置子账号密码：发一个一次性临时密码（只在本次响应里出现一次）。
 
     复用 ``rotate_credential`` + ``bump_account_epoch``（与
-    ``accounts.py`` 的管理者重置同一套原语）：旧令牌立即失效。临时密码
+    ``owner_data.py`` 的管理者重置同一套原语）：旧令牌立即失效。临时密码
     绝不写日志、不写审计 details；对方首次登录后应立即自己改密码。
     """
     from .auth import rotate_credential

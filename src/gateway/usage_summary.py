@@ -186,7 +186,7 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
 
     def _scope(viewer: Any) -> tuple:
         """返回 ``(principal, include_callers, owners, visible)``，与
-        ``accounts.py`` 的用量端点同一权限规则：根看整棵子树（含调用者
+        ``owner_data.py`` 的用量端点同一权限规则：根看整棵子树（含调用者
         身份），成员只看自己发起的调用；取不到视角时不做成员收敛。
         十六批：成员省略 space_id 时已归属行只认本人 membership
         清单（space_guard.viewer_visible_space_ids 单权威），被

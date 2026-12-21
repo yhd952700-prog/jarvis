@@ -2540,7 +2540,7 @@ class IdentityManager(Kernel):
     def consume_recovery_code(self, code: str) -> str:
         """校验并消费恢复码；返回码所属的 principal。
 
-        顺序契约：本方法只应在凭据已经改密成功后调用（见 ``gateway/accounts.py``
+        顺序契约：本方法只应在凭据已经改密成功后调用（见 ``gateway/owner_data.py``
         的恢复路由）。校验失败时不修改恢复码，用户仍可用同一恢复码重试。
         """
         key = "recover:root"
@@ -2570,7 +2570,7 @@ class IdentityManager(Kernel):
 
         ``scope="all"`` 仅根账号可用（整棵树）；成员只能 ``scope="self"``。
         凭据、模型 Key、文件、记忆由 gateway 对应 store 追加，见
-        ``gateway/accounts.py``。
+        ``gateway/owner_data.py``。
         """
         with self._lock:
             actor_node = self._accounts.get(actor)
