@@ -24,6 +24,7 @@ from src.gateway.account_memory import (
     record_entry_for_owner,
 )
 from src.workbench.store import _reset_workbench_store
+from tests.auth_fixture import activate_response, create_member_response, login_response, register_response
 
 PASSWORD = "bot-memory-test-password"
 
@@ -118,30 +119,22 @@ def _bearer(token: str) -> dict[str, str]:
 
 
 def _login(client: TestClient, principal: str) -> dict[str, str]:
-    response = client.post(
-        "/v1/auth/login", json={"principal": principal, "secret": PASSWORD}
-    )
+    response = login_response(principal=principal, secret=PASSWORD)
     assert response.status_code == 200, response.text
     return _bearer(response.json()["access_token"])
 
 
 def _register_root(client: TestClient, principal: str = "boss") -> dict[str, str]:
-    response = client.post(
-        "/v1/accounts/register",
-        json={"principal": principal, "password": PASSWORD},
-    )
+    response = register_response(principal=principal, password=PASSWORD)
     assert response.status_code == 200, response.text
     return _login(client, principal)
 
 
 def _create_child(client: TestClient, headers: dict[str, str], principal: str):
-    created = client.post("/v1/accounts", json={"principal": principal}, headers=headers)
+    created = create_member_response(principal=principal)
     assert created.status_code == 200, created.text
     code = created.json()["activation_code"]
-    activated = client.post(
-        "/v1/accounts/activate",
-        json={"principal": principal, "code": code, "password": PASSWORD},
-    )
+    activated = activate_response(principal=principal, code=code, password=PASSWORD)
     assert activated.status_code == 200, activated.text
     return _login(client, principal)
 

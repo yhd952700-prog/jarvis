@@ -1,8 +1,7 @@
 """Knowledge base HTTP surface (live).
 
-Canonical prefix is ``/v1/knowledge`` to match the rest of the gateway;
-``/knowledge`` is kept as a deprecated alias so existing clients (and the
-single-port reserved-path list) keep working. Both are behind the human-principal
+Canonical prefix is ``/v1/knowledge`` to match the rest of the gateway.
+It is behind the human-principal
 gate, and every handler resolves the caller's **account scope** from the verified
 token: every account reads/writes/deletes only its own documents. The root
 account is **not** an exception (knowledge is a per-account asset); it only
@@ -381,11 +380,6 @@ def knowledge_query(
 router = APIRouter(prefix="/v1/knowledge", tags=["knowledge"])
 router.include_router(core)
 
-#: Deprecated compatibility alias. Kept because the console's reserved-prefix
-#: list and existing clients still reference ``/knowledge``.
-legacy_router = APIRouter(prefix="/knowledge", tags=["knowledge"])
-legacy_router.include_router(core, deprecated=True)
-
 
 # ==================== Document administration (append-only) ====================
 #
@@ -506,7 +500,7 @@ _KNOWLEDGE_NOT_FOUND_RESPONSE: Dict[int, Dict[str, Any]] = {
 
 
 #: New routes live on their own router because ``core`` was already included
-#: into ``router`` / ``legacy_router`` above: routes appended to ``core`` after
+#: into ``router`` above: routes appended to ``core`` after
 #: that point would never be mounted. These are included at the end of the file.
 documents_admin = APIRouter(tags=["knowledge"])
 
@@ -899,4 +893,3 @@ def _audit_document_migrated(scope: KnowledgeScope, report: Dict[str, Any]) -> N
 # Mounted last on purpose: the routers above were built before these routes
 # existed, so a second include is the append-only way to publish them.
 router.include_router(documents_admin)
-legacy_router.include_router(documents_admin, deprecated=True)

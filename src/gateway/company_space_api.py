@@ -22,7 +22,7 @@ from ..company_space.member_policy import (
     validate_member_removal)
 from .space_guard import require_space_context, space_principals
 from .idempotency import IdempotencyConflict, idempotent_response, run_idempotent
-from ..company_space.email_policy import check_member_email, validate_allowed_domains
+from ..company_space.email_policy import validate_allowed_domains
 from ..workbench.store import get_workbench_store
 from .account_context import AccountContext, require_account_principal, require_write_account_principal
 
@@ -414,11 +414,6 @@ class AllowedDomainsValidate(BaseModel):
     domains: List[str] = Field(default_factory=list, max_length=100)
 
 
-class MemberEmailCheck(BaseModel):
-    email: str = Field(min_length=1, max_length=254)
-    allowed_domains: List[str] = Field(default_factory=list, max_length=100)
-
-
 def _visible_company(company_id, ctx):
     c = get_company_space_store().get_company(company_id, _owners(ctx))
     if not c:
@@ -437,18 +432,3 @@ def validate_company_allowed_domains(company_id: str, body: AllowedDomainsValida
     return {"company_id": company_id,
             **validate_allowed_domains(
                 body.domains, space_id=company.get("space_id") or "")}
-
-
-@router.post("/companies/{company_id}/member-email/check")
-def check_company_member_email(company_id: str, body: MemberEmailCheck,
-                               ctx: AccountContext = Depends(require_account_principal)):
-    """成员邮箱检查（Rakazo email_typo + organization_domains 真接线）。
-
-    typo 只给 suggestion、域名不匹配只回报 matches=False，均 200
-    不阻断；端口关闭/故障时 suggestion=None、matches=None。
-    """
-    company = _visible_company(company_id, ctx)
-    return {"company_id": company_id,
-            **check_member_email(
-                body.email, body.allowed_domains,
-                space_id=company.get("space_id") or "")}

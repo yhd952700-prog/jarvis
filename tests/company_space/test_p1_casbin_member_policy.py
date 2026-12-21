@@ -21,6 +21,7 @@ from src.company_space.member_policy import (
     MEMBER_MANAGER_ROLES, MemberPolicyError, validate_company_delete,
     validate_member_grant, validate_member_removal)
 from src.workbench.store import _reset_workbench_store
+from tests.auth_fixture import activate_response, create_member_response, login_response, register_response
 
 
 @pytest.fixture(autouse=True)
@@ -190,54 +191,40 @@ def client(tmp_path, monkeypatch):
 
 
 def _login(c, principal):
-    r = c.post("/v1/auth/login",
-               json={"principal": principal, "secret": PASSWORD})
+    r = login_response(principal=principal, secret=PASSWORD)
     assert r.status_code == 200, r.text
     return {"Authorization": f"Bearer {r.json()['access_token']}"}
 
 
 def _make_member(c, h, principal):
-    r = c.post("/v1/accounts",
-               json={"principal": principal, "role": "operator"},
-               headers=h)
+    r = create_member_response(principal=principal, role="operator")
     assert r.status_code == 200, r.text
-    r = c.post("/v1/accounts/activate",
-               json={"principal": principal,
-                     "code": r.json()["activation_code"],
-                     "password": PASSWORD})
+    r = activate_response(principal=principal, code=r.json()["activation_code"], password=PASSWORD)
     assert r.status_code == 200, r.text
     return _login(c, principal)
 
 
 def test_account_creation_rejects_role_prefix(client):
     c = client
-    # 根注册拒 role: 前缀
-    r = c.post("/v1/accounts/register",
-               json={"principal": "role:owner", "password": PASSWORD})
-    assert r.status_code == 400, r.text
-    r = c.post("/v1/accounts/register",
-               json={"principal": "boss", "password": PASSWORD})
-    assert r.status_code == 200, r.text
-    h = _login(c, "boss")
-    # 成员创建拒 role: 前缀（含 human: 嵌套写法）
-    for evil in ["role:admin", "human:role:owner", "Role:Admin"]:
-        r = c.post("/v1/accounts", json={"principal": evil}, headers=h)
-        assert r.status_code == 400, (evil, r.text)
-    # 自助注册拒 role: 前缀（本机自助注册关闭时关闭门 403 先行，
-    # 内核 register_self_service_account 同样拒，见下直测）
-    r = c.post("/v1/accounts/self-register",
-               json={"principal": "role:member", "password": PASSWORD})
-    assert r.status_code in (400, 403), r.text
+    # 建号 HTTP 路由已于批2删除：404/405（单段路径被 GET /{principal}
+    # 模式吞成 405），role: 前缀也建不了号。
+    for path, body in [
+        ("/v1/accounts/register", {"principal": "role:owner", "password": PASSWORD}),
+        ("/v1/accounts/self-register", {"principal": "role:member", "password": PASSWORD}),
+        ("/v1/accounts", {"principal": "role:admin"}),
+    ]:
+        r = c.post(path, json=body)
+        assert r.status_code in (404, 405), (path, r.text)
+    # 内核保留名判定仍在（夹具/内部建号走同一道门）。
+    from src.kernels.identity import _accounts, normalize_principal
     from src.kernels.identity import _reject_reserved_role_principal
-    from src.kernels.identity import _accounts
-    with pytest.raises(_accounts.AccountError):
-        _reject_reserved_role_principal("role:member")
-
+    for evil in ["role:admin", "human:role:owner", "Role:Admin", "role:member"]:
+        with pytest.raises(_accounts.AccountError):
+            _reject_reserved_role_principal(normalize_principal(evil))
 
 def test_company_spaces_member_authorization_converged(client):
     c = client
-    r = c.post("/v1/accounts/register",
-               json={"principal": "boss", "password": PASSWORD})
+    r = register_response(principal="boss", password=PASSWORD)
     assert r.status_code == 200, r.text
     h = _login(c, "boss")
     alice = _make_member(c, h, "alice")
@@ -295,8 +282,7 @@ def test_company_spaces_member_authorization_converged(client):
 
 def test_main_space_face_shares_member_validation(client):
     c = client
-    r = c.post("/v1/accounts/register",
-               json={"principal": "boss", "password": PASSWORD})
+    r = register_response(principal="boss", password=PASSWORD)
     assert r.status_code == 200, r.text
     h = _login(c, "boss")
     _make_member(c, h, "alice")

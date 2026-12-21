@@ -62,7 +62,7 @@ Contract
   build command -- not a 500, and not a bare ``Not Found`` that leaves the
   operator guessing.
 * **API prefixes are never shadowed.** Every first segment the app serves an
-  endpoint on -- ``/v1``, ``/api``, ``/knowledge`` -- plus the docs surfaces
+  endpoint on -- ``/v1``, ``/api`` -- plus the docs surfaces
   (``/docs``, ``/redoc``, ``/openapi.json``) are excluded, so an unknown
   ``/v1/...`` still returns an honest 404 instead of the SPA shell.
 * **Everything else stays the platform default.** A non-404 status, and a 404
@@ -112,15 +112,11 @@ DEFAULT_CONSOLE_DIST = Path(__file__).resolve().parents[2] / "console"
 #: First path segments that belong to the API and must never fall back to the
 #: SPA shell.
 #:
-#: ``knowledge`` was missing here at first, and the omission was measurable:
-#: ``/knowledge/query`` and ``/knowledge/search`` are real endpoints, yet an
-#: unknown ``/knowledge/...`` path answered ``200 text/html`` -- the exact
-#: failure this module exists to prevent, just on a prefix nobody thought of.
-#: The list is therefore not hand-maintained by memory: ``tests/
+#: The list is not hand-maintained by memory: ``tests/
 #: test_console_single_port.py`` derives every first segment from the running
 #: app's OpenAPI schema and fails if one of them is absent here.
 RESERVED_PREFIXES: frozenset = frozenset(
-    {"v1", "api", "knowledge", "docs", "redoc", "openapi.json"}
+    {"v1", "api", "docs", "redoc", "openapi.json", ".well-known", "knowledge"}
 )
 
 #: Name of the installed handler. The handler is registered *for*

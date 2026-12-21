@@ -1,5 +1,8 @@
 # 多账号界面 · 信息架构与页面清单（ACCOUNT UI IA）
 
+> **2026-12-21 遗留清理批2（Hughes 单用户裁定）**：注册/登录/邀请/多用户管理 17 条 HTTP 路由已删除（register/self-register/activate/activation-code/recovery reset+rotate/auth login+config/owner members/member-email check）；主人身份内核、local-session、锁屏、备份/导出保留。本文多用户面内容为历史规格，不再是现行接口。
+
+
 > 依据：`docs/account-hierarchy.md` §9（UI 信息架构与文案，定稿）。
 > 范围：仅 `apps/console/console`（前端）。后端不改，接口以实现中的账号路由为准。
 > 状态：IA 定稿 + 实现登记。**本文同时是"桩登记表"与"接口冲突清单"**，任何桩都必须在 §6 出现，否则视为违规。

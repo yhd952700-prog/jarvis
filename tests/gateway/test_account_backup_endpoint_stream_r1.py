@@ -37,6 +37,7 @@ from fastapi.testclient import TestClient
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from test_account_backup_exportfix_r1 import PASSPHRASE, _seed_full
+from tests.auth_fixture import login_response
 
 PASSWORD = "initpass123"
 
@@ -209,9 +210,7 @@ def test_backup_export_endpoint_returns_same_shape(_env):
         list(Path(tempfile.gettempdir()).glob("backup-export-response-*.json"))
     )
     with TestClient(get_app()) as client:
-        login = client.post(
-            "/v1/auth/login", json={"principal": "root1", "secret": PASSWORD}
-        )
+        login = login_response(principal="root1", secret=PASSWORD)
         assert login.status_code == 200, login.text
         headers = {"Authorization": f"Bearer {login.json()['access_token']}"}
         resp = client.post(

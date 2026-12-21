@@ -61,14 +61,12 @@ from .startup import STARTUP_TIMEOUT, unavailable_gate, wait_until_ready
 from .stop_log import describe_stop_attribution
 from .tray import (
     ACTION_CLEAR_AUTO_LOGIN,
-    ACTION_HIDE_PET,
     ACTION_LOGOUT,
     ACTION_OPEN_BROWSER,
     ACTION_OPEN_CONSOLE,
     ACTION_OPEN_LOGS,
     ACTION_QUIT,
     ACTION_RESTART_SERVICE,
-    ACTION_SHOW_PET,
     ACTION_SHOW_STATUS,
     ACTION_STOP_SERVICE,
     ACTION_TOGGLE_PAUSE_EMPLOYEES,
@@ -445,10 +443,6 @@ class DesktopApp:
     _token_expires: float = 0.0
     #: "暂停 AI 员工接活"的持久化意图（重启后仍生效）。
     _paused: bool = False
-    #: 桌宠（C-pet）：控制器 / 窗口 / 推送订阅。建不起来也不挡操作台。
-    _pet: Any = None
-    _pet_window: Any = None
-    _pet_feed: Any = None
     #: 托盘状态轮询器与最近一次快照。
     _state_poller: Any = None
     _tray_snapshot: dict[str, Any] | None = None
@@ -527,9 +521,6 @@ class DesktopApp:
         self._auth_lock = threading.Lock()
         self._local_token_retry_at = 0.0
         self._hide_notified = False
-        self._pet: Any = None
-        self._pet_window: Any = None
-        self._pet_feed: Any = None
 
     # ------------------------------------------------------------------ #
     # 生命周期
@@ -854,14 +845,13 @@ class DesktopApp:
                 # 2.0 工作台零账号（local-session 同源换令牌），不读旧 console
                 # 的 jarvis.session：不再注入会话+隐藏+刷新（那是整页双加载，
                 # 冷启动白等一遍）。先把工作台送上屏，免密登录只供托盘状态，
-                # 放到加载之后，桌宠同理不挡首屏。
+                # 放到加载之后。
                 self._native.load_console(
                     self._console_url_with_proof(),
                     show=not self.hidden,
                 )
                 self._bootstrap_auto_login()
             self._start_state_poller()
-            self._pet_ensure()
             if self.window_mode == WINDOW_NATIVE and self._native is not None:
                 pass
             elif self.open_browser:
@@ -1116,99 +1106,11 @@ class DesktopApp:
     def _console_url_with_proof(self) -> str:
         return self._with_local_proof(self._console_url())
 
-    # ------------------------------------------------------------------ #
-    # 桌宠小铁（C-pet）：透明置顶窗口＋真实后端事件驱动
-    # ------------------------------------------------------------------ #
-    def _pet_ensure(self) -> None:
-        """网关就绪后起桌宠：控制器＋订阅＋窗口。任何一步失败都不挡操作台。
 
-        桌宠默认停在操作台左上角主脑位（``docked=True``）；操作台窗口
-        藏起来（``_hide_to_tray`` / 原生窗口 X 按钮）时才站回桌面上。
-        """
-        if self._pet is not None or self._closing:
-            return
-        try:
-            from .pet import PetController, PetFeed, load_pet_settings
-            from .pet_window import PetWindow, PetWindowUnavailable
 
-            settings = load_pet_settings(DATA_DIR)
-            self._pet = PetController(settings)
-            self._pet_feed = PetFeed(
-                self.service.base_url or "",
-                self._get_token,
-                self._pet_on_event,
-            )
-            self._pet_feed.start()
-            self._pet_sync_settings()
-            if not settings.pet_enabled:
-                logger.info("桌宠已在设置里关掉，不建窗口")
-                return
-            window = PetWindow(
-                self._pet,
-                on_open_console=lambda: self.events.put(("action", ACTION_OPEN_CONSOLE)),
-            )
-            try:
-                window.start()
-            except PetWindowUnavailable as exc:
-                logger.warning("桌宠窗口不可用（%s）：只跑控制器与订阅，不建窗口", exc)
-                return
-            self._pet_window = window
-        except Exception:  # noqa: BLE001 - 桌宠任何失败都不许挡住操作台
-            logger.warning("桌宠启动失败，只跑操作台", exc_info=True)
-            self._pet = None
-            self._pet_window = None
-            self._pet_feed = None
-
-    def _pet_sync_settings(self) -> None:
-        """从后端 ``GET /v1/pet/settings`` 同步桌宠开关（控制台设置页同源）。
-
-        没连上/没登录就用本机文件里的设置，不编、不阻断。
-        """
-        if self._pet is None:
-            return
-        try:
-            import json as _json
-            from urllib.request import Request, urlopen
-
-            base = self.service.base_url or ""
-            token = self._get_token()
-            if not base or not token:
-                return
-            req = Request(base.rstrip("/") + "/v1/pet/settings")
-            req.add_header("Authorization", f"Bearer {token}")
-            with urlopen(req, timeout=5) as resp:  # noqa: S310 - 只连本机网关
-                body = _json.loads(resp.read().decode("utf-8"))
-            if isinstance(body, dict):
-                from .pet import PetSettings
-
-                merged = PetSettings.from_dict({**self._pet.settings.to_dict(), **body})
-                self._pet.update_settings(merged)
-        except Exception:  # noqa: BLE001 - 同步不到就用本机设置
-            logger.warning("桌宠设置同步失败，用本机文件里的设置", exc_info=True)
-
-    def _pet_on_event(self, event: dict[str, Any]) -> None:
-        """推送事件到了：先翻成姿态/说话，该弹就弹（只在主动开关开着时弹）。"""
-        pet = self._pet
-        if pet is None:
-            return
-        try:
-            pet.apply_event(event)
-        except Exception:  # noqa: BLE001 - 一条坏事件不杀订阅
-            logger.warning("桌宠事件处理失败", exc_info=True)
-            return
-        if not pet.console_should_pop or not pet.settings.proactive_speech_enabled:
-            return
-        pet.pop_consumed()
-        try:
-            if self._pet_window is not None:
-                self._pet_window.pop_to_front()
-            self._open_console()
-        except Exception:  # noqa: BLE001 - 弹不出来不影响事件本身
-            logger.warning("桌宠有事想弹出来，但没弹成", exc_info=True)
 
     def _on_console_visibility(self, visible: bool) -> None:
-        """原生窗口显隐回调：桌宠联动 + 关窗驻留首次提示。"""
-        self._pet_console_visible(visible)
+        """原生窗口显隐回调：关窗驻留首次提示。"""
         if not visible:
             self._notify_hidden_to_tray()
 
@@ -1230,60 +1132,9 @@ class DesktopApp:
                 "双击图标打开窗口，右键图标选「退出」可完全退出。",
             )
 
-    def _pet_console_visible(self, visible: bool) -> None:
-        """操作台窗口显示/藏起：两个地方只能有一个小铁。
 
-        从 WebView/托盘线程回调，只碰控制器（带锁）与窗口命令队列，
-        不直接操作任何窗口。桌宠还没起（``_pet is None``）就什么都不做。
-        """
-        pet = self._pet
-        if pet is None:
-            return
-        try:
-            if visible:
-                if pet.docked:
-                    return  # 已经在主脑位了（原生窗口 show/hide 回调会重复报，不重复飞）
-                pet.dock()
-                if self._pet_window is not None:
-                    self._pet_window.fly_home()
-            else:
-                if not pet.docked:
-                    return  # 已经站在桌面上了，不重复站
-                pet.undock()
-        except Exception:  # noqa: BLE001 - 切换失败不影响窗口本身
-            logger.warning("桌宠显隐切换失败", exc_info=True)
 
-    def _pet_show(self) -> None:
-        """托盘「叫小铁出来」：桌宠飞出来＋操作台弹出来（随叫随到一期）。"""
-        self._pet_ensure()
-        pet = self._pet
-        if pet is None:
-            return
-        pet.summon("tray")
-        if self._pet_window is not None:
-            self._pet_window.pop_to_front()
-        self._open_console()
 
-    def _pet_hide(self) -> None:
-        """托盘「收起桌宠」：飞回操作台左上角主脑位。"""
-        pet = self._pet
-        if pet is None:
-            return
-        pet.dock()
-        if self._pet_window is not None:
-            self._pet_window.fly_home()
-
-    def _pet_stop(self) -> None:
-        """退出时停掉订阅与窗口（失败也不挡退出）。"""
-        feed, window = self._pet_feed, self._pet_window
-        self._pet_feed = None
-        self._pet_window = None
-        self._pet = None
-        for closer in (feed, window):
-            if closer is None:
-                continue
-            with contextlib.suppress(Exception):
-                closer.stop()
 
     def _tooltip_text(self) -> str:
         if self._boot_pending:
@@ -1627,9 +1478,6 @@ class DesktopApp:
             return
         if self._tray is not None:
             self._tray.set_tooltip(self._tooltip_text())
-        # 原生窗口的 hide() 已通过 on_visibility 回调通知过；这里是状态窗口
-        # 的分支（以及回调重复报时的幂等兜底），桌宠站回桌面上。
-        self._pet_console_visible(False)
         self._notify_hidden_to_tray()
 
     def _show_window(self) -> None:
@@ -1647,8 +1495,6 @@ class DesktopApp:
         self._root.focus_force()
         if os.name == "nt":
             _raise_foreground(self._root.winfo_id())
-        # 状态窗口分支：操作台出来了，桌宠飞回左上角主脑位。
-        self._pet_console_visible(True)
 
     def _toggle_window(self) -> None:
         if self.window_mode == WINDOW_NATIVE and self._native is not None:
@@ -2076,7 +1922,6 @@ class DesktopApp:
         self._closing = True
         self._stop_event.set()
         self._stop_state_poller()
-        self._pet_stop()
         boot = self._boot_thread
         if boot is not None and boot.is_alive():
             # 启动线程若还在 start()/启动门里，给它一点时间退出；它自己会看到
@@ -2177,10 +2022,6 @@ class DesktopApp:
     def _handle_action(self, action: str) -> None:
         if action == ACTION_OPEN_CONSOLE:
             self._open_console()
-        elif action == ACTION_SHOW_PET:
-            self._pet_show()
-        elif action == ACTION_HIDE_PET:
-            self._pet_hide()
         elif action == ACTION_OPEN_BROWSER:
             self._open_in_browser()
         elif action == ACTION_SHOW_STATUS:

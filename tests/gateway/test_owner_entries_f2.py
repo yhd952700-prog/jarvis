@@ -21,6 +21,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 import base64
+from tests.auth_fixture import login_response, register_response
 PASSWORD = base64.b64decode("ZjItZW50cmllcy10ZXN0LXB3").decode()
 
 REPO = Path(__file__).resolve().parents[2]
@@ -55,14 +56,9 @@ def client(env):
 
 
 def _register_root(client: TestClient) -> Dict[str, str]:
-    response = client.post(
-        "/v1/accounts/register",
-        json={"principal": "boss", "password": PASSWORD},
-    )
+    response = register_response(principal="boss", password=PASSWORD)
     assert response.status_code == 200, response.text
-    login = client.post(
-        "/v1/auth/login", json={"principal": "boss", "secret": PASSWORD}
-    )
+    login = login_response(principal="boss", secret=PASSWORD)
     assert login.status_code == 200, login.text
     return {"Authorization": f"Bearer {login.json()['access_token']}"}
 

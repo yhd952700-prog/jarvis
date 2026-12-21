@@ -35,6 +35,7 @@ from fastapi.testclient import TestClient
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from test_account_backup_endpoint_stream_r1 import PASSWORD
 from test_account_backup_exportfix_r1 import _seed_full
+from tests.auth_fixture import login_response
 
 _FAKE_GH_CLIENT_ID = "fake-gh-oauth-client-id"
 _FAKE_GH_CLIENT_SECRET = "fake-gh-oauth-client-secret"
@@ -150,9 +151,7 @@ def _owner_headers(_env):
     _seed_full(_env)
     assert rotate_credential("root1", PASSWORD) is True
     with TestClient(get_app()) as client:
-        login = client.post(
-            "/v1/auth/login", json={"principal": "root1", "secret": PASSWORD}
-        )
+        login = login_response(principal="root1", secret=PASSWORD)
         assert login.status_code == 200, login.text
         return {"Authorization": f"Bearer {login.json()['access_token']}"}
 

@@ -367,22 +367,18 @@ def test_non_loopback_is_rejected_and_remote_switch_defaults_off(env, monkeypatc
         assert denied_local.status_code == 403, denied_local.text
         assert denied_local.json()["code"] == "ACCOUNT_RECOVERY_LOCAL_ONLY"
 
+        # reset 路由已删（批2）：远程开关也不再放行任何 HTTP 重置。
         code = manager.rotate_recovery_code("alice")
-        denied_reset = client.post(
-            "/v1/accounts/recovery/reset",
-            json={"recovery_code": code, "password": NEW_PASSWORD},
-        )
-        assert denied_reset.status_code == 403, denied_reset.text
-        assert denied_reset.json()["code"] == "ACCOUNT_RECOVERY_LOCAL_ONLY"
+        for switch in (None, "1"):
+            if switch is not None:
+                monkeypatch.setenv("JARVIS_ALLOW_REMOTE_RECOVERY", switch)
+            denied_reset = client.post(
+                "/v1/accounts/recovery/reset",
+                json={"recovery_code": code, "password": NEW_PASSWORD},
+            )
+            assert denied_reset.status_code in (400, 404), denied_reset.text
 
-        monkeypatch.setenv("JARVIS_ALLOW_REMOTE_RECOVERY", "1")
-        allowed = client.post(
-            "/v1/accounts/recovery/reset",
-            json={"recovery_code": code, "password": NEW_PASSWORD},
-        )
-        assert allowed.status_code == 200, allowed.text
-
-        # 开关只放宽 reset；本机交接仍必须回环。
+        # 本机交接仍必须回环。
         still_denied = client.post("/v1/accounts/recovery/local")
         assert still_denied.status_code == 403
 
@@ -405,12 +401,13 @@ def test_local_browser_can_recover_without_desktop_token(env):
 
     with TestClient(get_app()) as client:
         code = manager.rotate_recovery_code("alice")
+        # reset 路由已删：本机浏览器也不能经 HTTP 重置。
         reset = client.post(
             "/v1/accounts/recovery/reset",
             json={"recovery_code": code, "password": NEW_PASSWORD},
         )
-        assert reset.status_code == 200, reset.text
-        assert reset.json()["access_token"]
+        assert reset.status_code == 404, reset.text
+        manager.consume_recovery_code(code)
 
         # 码已被消费 → 本机重新生成（不再需要 X-Jarvis-Local-Proof）。
         handoff = client.post("/v1/accounts/recovery/local")
@@ -447,8 +444,8 @@ def test_legacy_plaintext_is_migrated_then_deleted(env):
             assert wrapper.get("expires_at")
         assert "旧版明文" not in raw.decode("utf-8"), "旧明文注释必须随转换消失"
 
-        config = client.get("/v1/auth/config").json()
-        assert config["recovery"]["rotate_recommended"] is True
+        # auth/config 已删：换新提示不再经 HTTP 下发。
+        assert client.get("/v1/auth/config").status_code == 404
 
         # 本机交接还需要桌面端一次性证明：回环只说明“同一台机器”。
         from src.gateway import local_proof
@@ -471,13 +468,11 @@ def test_legacy_plaintext_is_migrated_then_deleted(env):
         assert replay.status_code == 403, replay.text
         assert replay.json()["code"] == "ACCOUNT_RECOVERY_PROOF_REQUIRED"
 
+        # reset 路由已删：交接取码后也不能经 HTTP 换密码。
         reset = client.post(
             "/v1/accounts/recovery/reset",
             headers={"X-Jarvis-Reset-Proof": bundle["reset_token"]},
             json={"recovery_code": code, "password": NEW_PASSWORD},
         )
-        assert reset.status_code == 200, reset.text
-        # 用过码即视为已知晓：换新提示随之清除。
-        assert client.get("/v1/auth/config").json()["recovery"][
-            "rotate_recommended"
-        ] is False
+        assert reset.status_code == 404, reset.text
+        assert client.get("/v1/auth/config").status_code == 404

@@ -23,6 +23,7 @@ from src.avatar_state_adapters import (
     reset_avatar_engine,
 )
 from src.workbench.store import _reset_workbench_store
+from tests.auth_fixture import login_response, register_response
 
 PASSWORD = "jarvis00-test-password-1"
 ROOT = Path(__file__).resolve().parents[1]
@@ -61,15 +62,9 @@ def client(env):
 
 
 def _register_root(client, principal="boss"):
-    response = client.post(
-        "/v1/accounts/register",
-        json={"principal": principal, "password": PASSWORD},
-    )
+    response = register_response(principal=principal, password=PASSWORD)
     assert response.status_code == 200, response.text
-    login = client.post(
-        "/v1/auth/login",
-        json={"principal": principal, "secret": PASSWORD},
-    )
+    login = login_response(principal=principal, secret=PASSWORD)
     assert login.status_code == 200, login.text
     token = login.json()["access_token"]
     return token, {"Authorization": f"Bearer {token}"}

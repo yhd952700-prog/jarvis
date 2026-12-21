@@ -20,6 +20,7 @@ from src.brand import (
     resolve_brand,
     set_workspace_name,
 )
+from tests.auth_fixture import login_response, register_response
 
 
 @pytest.fixture
@@ -122,15 +123,9 @@ def _root_client(tmp_path, monkeypatch):
     from src.gateway.main import get_app
 
     with TestClient(get_app()) as client:
-        reg = client.post(
-            "/v1/accounts/register",
-            json={"principal": "owner1", "password": "owner-pass-123"},
-        )
+        reg = register_response(principal="owner1", password="owner-pass-123")
         assert reg.status_code == 200, reg.text
-        login = client.post(
-            "/v1/auth/login",
-            json={"principal": "owner1", "secret": "owner-pass-123"},
-        )
+        login = login_response(principal="owner1", secret="owner-pass-123")
         assert login.status_code == 200, login.text
         assert login.json()["is_root"] is True
         yield client, {"Authorization": f"Bearer {login.json()['access_token']}"}

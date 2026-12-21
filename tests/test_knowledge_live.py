@@ -265,15 +265,14 @@ class TestKnowledgeHttp:
         assert searched.status_code == 200, searched.text
         assert searched.json()["hits"]
 
-    def test_legacy_prefix_still_works(self, client):
+    def test_legacy_prefix_removed(self, client):
         headers = _l0_headers()
         response = client.post(
             "/knowledge/documents",
             json={"text": "legacy alias text", "doc_id": "legacy"},
             headers=headers,
         )
-        assert response.status_code == 200, response.text
-        assert response.json()["document_id"] == "legacy"
+        assert response.status_code == 404, response.text
 
     def test_unconfigured_knowledge_answers_503_not_fake_vectors(
         self, client, monkeypatch
