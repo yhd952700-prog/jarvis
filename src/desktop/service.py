@@ -78,7 +78,10 @@ SECRETS_ENV = "JARVIS_AUTH_SECRETS_FILE"
 #: 需要手机/其它电脑访问时必须显式指定非回环地址，并在日志里告警。
 DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = 8080
-DEFAULT_TIMEOUT = 120.0
+#: 网关健康门超时：Windows 冷启动导入链实测可达 131s（GitHub Actions
+#: windows-latest 2026-12-21，桌面壳 120s 放弃并停掉刚就绪的网关），
+#: 300s 给冷盘/杀软扫描留余量；真挂死仍有线程栈转储与诊断包兜底。
+DEFAULT_TIMEOUT = 300.0
 
 #: 端口竞态重试上限：壳查完空闲、网关绑定时被抢走，最多换端口重试这么多次。
 PORT_RACE_MAX_ATTEMPTS = 3
