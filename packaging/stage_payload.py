@@ -89,6 +89,16 @@ DIST_INFO_LICENSE_SOURCES: Dict[str, Tuple[str, str]] = {
     # proxy_tools 0.1.0 只有 sdist，且 dist-info 里不带任何许可证文本
     # （METADATA 声明 MIT，上游实际文件 LICENSE.txt 是 BSD 正文，以实际文本为准）。
     # 不补的话 sbom_audit --check 会以「发行包无随包许可证文本」中止出包。
+    # rouge_score 0.1.2 wheel 不带许可证文本（METADATA 声明
+    # Apache-2.0），Windows CI 实测 sbom 闸中止出包；补 Apache 全文。
+    "rouge_score": (
+        "Apache-2.0.txt",
+        "https://github.com/google-research/google-research/blob/master/LICENSE",
+    ),
+    "rouge-score": (
+        "Apache-2.0.txt",
+        "https://github.com/google-research/google-research/blob/master/LICENSE",
+    ),
     "proxy_tools": (
         "proxy_tools-BSD.txt",
         "https://github.com/jtushman/proxy_tools/blob/master/LICENSE.txt",
