@@ -9677,3 +9677,110 @@ def test_interrupted_queued_stop_and_estop_still_kill_child():
 
     for mode in ("stop", "emergency"):
         run_mode(mode)
+
+
+def test_interrupted_post_spawn_install_lands_failed_no_orphan(
+        monkeypatch):
+    # 104B: 101B landed an interrupted stop, 102B contained an
+    # interrupted verify and 103B transferred an interrupted
+    # queued kill, but _start_locked's post-spawn install
+    # segment (latched / plain-stop fence kill, descendant
+    # capture, monitor start) sat outside every interruption
+    # landing. A Ctrl-C in the latched fence kill left the
+    # supervisor resting in STARTING with the fresh child
+    # alive in no registry (pid=None, orphaned=[]) and manual
+    # restart spawned RUNNING beside the orphan; a Ctrl-C in
+    # the post-install capture rested in STARTING with
+    # needs_manual_restart=False and no monitor. The install
+    # segment must land honest FAILED with the child
+    # registered for the cleanup reaper / manual restart,
+    # then re-raise the interruption untouched.
+    real_spawn = SidecarSupervisor._spawn_and_handshake
+    real_kill = SidecarSupervisor._kill_child
+    real_capture = SidecarSupervisor._capture_descendants
+
+    def run_mode(mode: str) -> None:
+        sup = SidecarSupervisor(SidecarConfig(
+            startup_timeout_s=10.0, shutdown_grace_s=2.0,
+            request_timeout_s=5.0, backoff_base_s=0.1,
+            backoff_max_s=1.0, health_probe_interval_s=0.2,
+            health_probe_timeout_s=2.0))
+        spawned: dict[str, int] = {}
+        armed: list[bool] = []
+
+        def spawn_then_arm(self):
+            child = real_spawn(self)
+            if not spawned:  # first spawn only, not recovery
+                spawned["pid"] = child.proc.pid
+                if mode == "latched":
+                    self._latch_emergency_stop()
+                armed.append(True)
+            return child
+
+        def kill_interrupted(self, child, wait_s=5.0):
+            if armed:
+                armed.clear()
+                raise KeyboardInterrupt()
+            return real_kill(self, child, wait_s)
+
+        def capture_interrupted(proc):
+            if armed:
+                armed.clear()
+                raise KeyboardInterrupt()
+            return real_capture(proc)
+
+        monkeypatch.setattr(
+            SidecarSupervisor, "_spawn_and_handshake",
+            spawn_then_arm)
+        monkeypatch.setattr(
+            SidecarSupervisor, "_kill_child", kill_interrupted)
+        monkeypatch.setattr(
+            SidecarSupervisor, "_capture_descendants",
+            staticmethod(capture_interrupted))
+        orphan_pid = None
+        try:
+            with pytest.raises(KeyboardInterrupt):
+                sup.start()
+            orphan_pid = spawned["pid"]
+            # Honest resting truth, never STARTING: FAILED
+            # stands for manual restart, or the cleanup
+            # reaper already reaped the child into STOPPED
+            # (manual surface either way), and the fresh
+            # child is registered -- reported pid or
+            # orphaned -- never invisible while alive.
+            assert wait_until(
+                lambda: sup.status()["state"]
+                in ("failed", "stopped")
+                and sup.status()["needs_manual_restart"] is True,
+                timeout_s=5.0), (mode, sup.status())
+            assert wait_until(
+                lambda: not _pid_alive(orphan_pid)
+                or sup.pid == orphan_pid
+                or orphan_pid in sup.status()["orphaned_pids"],
+                timeout_s=5.0), (mode, sup.status())
+            assert sup.status()["emergency_stopped"] is (
+                mode == "latched"), (mode, sup.status())
+            # Manual restart is the recovery and must never
+            # spawn beside the still-live fresh child.
+            assert sup.restart()["status"] == "ok"
+            assert sup.health()["status"] == "ok"
+            assert sup.pid not in (None, orphan_pid), (
+                mode, sup.status())
+            assert wait_until(
+                lambda: not _pid_alive(orphan_pid),
+                timeout_s=5.0), (mode, sup.status())
+            status = sup.status()
+            assert status["state"] == "running", (mode, status)
+            assert status["needs_manual_restart"] is False, (
+                mode, status)
+            assert status["orphaned_pids"] == [], (mode, status)
+            sup.stop()
+            assert wait_until(sup.is_fully_stopped, timeout_s=5.0)
+        finally:
+            monkeypatch.undo()
+            if orphan_pid is not None and _pid_alive(orphan_pid):
+                os.kill(orphan_pid, signal.SIGKILL)
+            sup.stop()
+
+    for mode in ("latched", "capture"):
+        run_mode(mode)

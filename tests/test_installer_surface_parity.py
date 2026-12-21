@@ -1902,7 +1902,7 @@ def test_cross_face_overlay_refreshes_stale_version_registration() -> None:
         "ProgramFallback", 1)[0]
     assert (
         f"RegWriteStringValue(HKLM, 'Software{bs}LIUHAO GLOBAL"
-        f"{bs}Jarvis',\n          'Version', '{{#AppVersion}}')"
+        f"{bs}Jarvis',\n             'Version', '{{#AppVersion}}')"
         in post
     ), "ISS 覆盖后 HKLM LIUHAO Version 陈旧"
     assert (
@@ -2132,8 +2132,8 @@ def test_iss_allusers_install_no_hkcu_is1_datadir_stub() -> None:
     post = ISS.split("if CurStep = ssPostInstall then", 1)[1].split(
         "procedure TryDeleteOwnedFile", 1)[0]
     hkcu_write = (
-        "RegWriteStringValue(HKCU, UninstallKeyPath, 'DataDir',"
-        " ResolvedDataDir);"
+        "RegWriteStringValue(HKCU, UninstallKeyPath, 'DataDir',\n"
+        "           ResolvedDataDir)"
     )
     assert hkcu_write in post
     guard = post.index("if not IsAdminInstallMode then")
@@ -2143,8 +2143,8 @@ def test_iss_allusers_install_no_hkcu_is1_datadir_stub() -> None:
     )
     # HKLM same-dir DataDir record remains for all-users installs.
     assert (
-        "RegWriteStringValue(HKLM, UninstallKeyPath, 'DataDir',"
-        " ResolvedDataDir);" in post
+        "RegWriteStringValue(HKLM, UninstallKeyPath, 'DataDir',\n"
+        "           ResolvedDataDir)" in post
     )
     # Legacy stubs from pre-fix all-users installs are cleaned on
     # uninstall: a DataDir-only _is1 key (no InstallLocation, no
@@ -4206,3 +4206,67 @@ def test_purge_upgrade_residue_failure_surfaced_all_faces() -> None:
         "ISS 静默安装 purge 警告不得弹框、只记日志")
     assert "InstallVerifyFailed := True" not in iss_purge, (
         "ISS purge 失败不阻断安装（同 PS1 警告继续），不得置核对失败")
+
+
+def test_core_registration_write_failure_surfaced_all_faces() -> None:
+    """104th C: core cross-face registration write failure must
+    surface on every face.
+
+    The LIUHAO GLOBAL\\Jarvis InstallDir/Version/DataDir values
+    are what the other faces read for second-copy detection,
+    the downgrade-guard fallback and cross-user uninstall
+    trace cleanup.  The zip PS1 warns explicitly when those
+    writes fail and continues (HKCU block and same-dir HKLM
+    block; the NSI face inherits the HKCU warning through its
+    -SkipCopy PS1 finishing step).  The ISS face instead
+    discarded every RegWriteStringValue result in
+    ssPostInstall, and the NSI face never checked the error
+    flag after its HKLM InstallDir/Version writes: a registry
+    ACL/policy refusal left the copy invisible to the other
+    installers (or a stale Version/DataDir in place) behind a
+    "successful" install.  Like the PS1, both faces must check
+    the core writes, warn explicitly (ISS silent install logs
+    only), and still not block the install.
+    """
+    # PS1 (zip + NSI -SkipCopy finishing): HKCU core block and
+    # same-dir HKLM block both warn and continue.
+    assert "警告：写入安装登记失败" in PS1
+    assert "警告：写入 HKLM 数据目录登记失败" in PS1
+    # ISS: ssPostInstall checks the core RegWrite results
+    # (uninstall-key DataDir both hives, HKCU LIUHAO triple,
+    # same-dir HKLM LIUHAO pair) into one failure flag, then
+    # warns once: Log always, MsgBox only when not silent,
+    # and never flips InstallVerifyFailed (warn-and-continue,
+    # same as PS1).
+    post = ISS[ISS.index("procedure CurStepChanged"):]
+    post = post[:post.index("procedure CurUninstallStepChanged")]
+    assert post.count("RegWriteFailed := True") >= 7, (
+        "ISS 核心登记写（卸载键 DataDir 双蜂巢 + HKCU 三值 + "
+        "HKLM 同目录两值）须逐个查 RegWrite 返回值")
+    assert "if RegWriteFailed then" in post, (
+        "ISS 核心登记写失败未汇总告知")
+    warn = post[post.index("if RegWriteFailed then"):]
+    warn = warn[:warn.index("安装位置说明.txt")]
+    assert "警告：写入安装登记失败" in warn, (
+        "ISS 登记写失败未显性警告（同 PS1 文案口径）")
+    assert "Log(" in warn, "ISS 登记写失败须写日志（静默安装可查）"
+    assert "if not WizardSilent then" in warn, (
+        "ISS 静默安装登记警告不得弹框、只记日志")
+    assert "InstallVerifyFailed := True" not in warn, (
+        "ISS 登记写失败不阻断安装（同 PS1 警告继续）")
+    # NSI: error flag cleared before the HKLM core writes and
+    # checked right after them, warning to the log and
+    # continuing into the finishing PS1 (no Abort).
+    core = NSI.index(
+        'WriteRegStr HKLM "Software\\LIUHAO GLOBAL\\Jarvis" '
+        '"InstallDir"')
+    before = NSI[max(0, core - 600):core]
+    assert "ClearErrors" in before, (
+        "NSI 核心登记写前须 ClearErrors，免旧错误标志误报")
+    after = NSI[core:NSI.index("DisplayName", core)]
+    assert "IfErrors" in after, (
+        "NSI HKLM InstallDir/Version 写后未查错误标志，失败静默")
+    assert "警告：写入安装登记失败" in after, (
+        "NSI 登记写失败未显性警告（同 PS1 文案口径）")
+    assert "Abort" not in after, (
+        "NSI 登记写失败不阻断安装（同 PS1 警告继续）")

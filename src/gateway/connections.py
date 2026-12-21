@@ -52,6 +52,30 @@ def _draft_store() -> TaskDraftStore:
     return TaskDraftStore()
 
 
+def _require_send_approval(approval_id: Optional[str], operation: str) -> None:
+    """对外发送恒审批（CAP-02，与 Slack 同口径）：无单/未批 403 零发送。"""
+    from src.integrations.approval_gate import (
+        ApprovalRequiredError,
+        default_gate,
+    )
+
+    if not approval_id:
+        raise HTTPException(
+            status_code=403,
+            detail={
+                "code": "approval_required",
+                "message": "对外发送是写操作：须带一张已批准的审批单号（approval_id），没批就发不出去。",
+            },
+        )
+    try:
+        default_gate().require(operation, approval_id)
+    except ApprovalRequiredError as exc:
+        raise HTTPException(
+            status_code=403,
+            detail={"code": "approval_required", "message": str(exc)},
+        ) from exc
+
+
 def _not_configured(exc: Exception) -> HTTPException:
     return HTTPException(
         status_code=409,
@@ -131,6 +155,7 @@ class GmailSendIn(BaseModel):
     subject: str = Field(..., min_length=1, max_length=200)
     body: str = Field(..., min_length=1, max_length=20000)
     space_id: Optional[str] = Field(default=None, max_length=200)
+    approval_id: Optional[str] = Field(default=None, max_length=200)
 
 
 @router.post("/gmail/send")
@@ -138,12 +163,13 @@ def send_gmail(
     body: GmailSendIn,
     context: AccountContext = Depends(require_account_principal),
 ) -> Dict[str, Any]:
-    """发一封邮件（Gmail 官方 API；没配 Google 账号时 409）。"""
+    """发一封邮件（Gmail 官方 API；没配 409；对外发送恒审批 403）。"""
     eff_space = effective_space_scope(context, body.space_id)
     try:
         client = GmailClient(space_id=eff_space)
     except NotConfiguredError as exc:
         raise _not_configured(exc) from exc
+    _require_send_approval(body.approval_id, "connections.gmail.send")
     try:
         return client.send_message(body.to, body.subject, body.body)
     except Exception as exc:  # noqa: BLE001
@@ -454,6 +480,7 @@ class WhatsAppSendIn(BaseModel):
     to: str = Field(..., min_length=1, max_length=100)
     text: str = Field(..., min_length=1, max_length=4000)
     within_24h_window: bool = Field(default=True)
+    approval_id: Optional[str] = Field(default=None, max_length=200)
 
 
 @router.post("/whatsapp/send")
@@ -479,6 +506,7 @@ def send_whatsapp(
                 "message": "WhatsApp 还没接通：请先按设置 → 连接里的步骤配好 Twilio 账号信息。",
             },
         )
+    _require_send_approval(body.approval_id, "connections.whatsapp.send")
     try:
         result = send_whatsapp_message(
             body.to, body.text, within_24h_window=body.within_24h_window

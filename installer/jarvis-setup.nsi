@@ -666,8 +666,18 @@ Section "Jarvis 程序文件" SecMain
   ; 半装时用户仍有卸载入口清理残树，其它安装面也能检测到这份副本；
   ; 此前登记在收尾之后，半装无卸载入口且对第二份检测不可见。
   WriteUninstaller "$INSTDIR\Uninstall-Jarvis.exe"
+  ; 核心登记写失败显性化（第一百零四批 C，同 zip PS1 警告继续
+  ; 口径）：HKLM InstallDir/Version 是其它安装面第二份检测与
+  ; 降级守卫 fallback 所读，此前写后从不查错误标志，注册表
+  ; ACL/策略拒绝时副本对其它面不可见或 Version 陈旧而安装报
+  ; 成功。写前清标志、写后查标志，警告进日志不阻断（HKCU
+  ; 三值由收尾 PS1 写并同口径警告）。
+  ClearErrors
   WriteRegStr HKLM "Software\LIUHAO GLOBAL\Jarvis" "InstallDir" "$INSTDIR"
   WriteRegStr HKLM "Software\LIUHAO GLOBAL\Jarvis" "Version" "${VERSION}"
+  IfErrors 0 +2
+    DetailPrint "警告：写入安装登记失败，安装继续；其它安装包可能检测不到这份副本，跨用户卸载可能清不到数据痕迹。"
+  ClearErrors
   ; 卸载显示名三面统一（第八十一批 C，同 ISS 面
   ; UninstallDisplayName 声明）：此前本面写「Jarvis 版本号」无
   ; 品牌后缀、ISS 面只写 AppName 无版本号，同一产品在应用和

@@ -234,7 +234,7 @@ var settingsBridge={
  onPwa:function(act){if(window.pwaAction)pwaAction(act)}};
 window.setGroup=function(g){cur=g;if(window.jcClosePops)jcClosePops();
  window.renderSettings()};
-var opsSt={rssSubs:[],rssEntries:[],rssMsg:"",loaded:false,health:null,healthErr:"",subsystems:null,subsystemsErr:"",scheduler:null,schedulerErr:"",tracing:null,tracingErr:"",notify:null,notifyErr:"",mediaTools:null,mediaToolsErr:"",logs:null,logsErr:"",egress:null,egressErr:"",identity:null,identityErr:"",plugins:null,pluginsErr:"",fleet:null,fleetErr:"",routing:null,routingErr:"",daily:null,dailyErr:"",ranking:null,rankingErr:"",inbox:null,inboxErr:"",kb:null,kbErr:"",kbScoped:false,kbDetail:"",kbDocs:"",memGraph:null,memGraphErr:"",memGraphScoped:false,identityDetail:"",identityPerms:"",readyDetail:"",desktopDetail:"",ledger:null,ledgerErr:"",skillRun:null,skillRunErr:"",routineRun:null,routineRunErr:"",auditTrend:null,auditTrendErr:"",about:null,up:null,upErr:"",backup:null,list:null,audit:null,auditErr:"",devices:null,err:"",confirm:"",pair:"",busy:""};
+var opsSt={rssSubs:[],rssEntries:[],rssMsg:"",triageItems:[],triageMsg:"",triageErr:"",loaded:false,health:null,healthErr:"",subsystems:null,subsystemsErr:"",scheduler:null,schedulerErr:"",tracing:null,tracingErr:"",notify:null,notifyErr:"",mediaTools:null,mediaToolsErr:"",logs:null,logsErr:"",egress:null,egressErr:"",identity:null,identityErr:"",plugins:null,pluginsErr:"",fleet:null,fleetErr:"",routing:null,routingErr:"",daily:null,dailyErr:"",ranking:null,rankingErr:"",inbox:null,inboxErr:"",kb:null,kbErr:"",kbScoped:false,kbDetail:"",kbDocs:"",memGraph:null,memGraphErr:"",memGraphScoped:false,identityDetail:"",identityPerms:"",readyDetail:"",desktopDetail:"",ledger:null,ledgerErr:"",skillRun:null,skillRunErr:"",routineRun:null,routineRunErr:"",auditTrend:null,auditTrendErr:"",about:null,up:null,upErr:"",backup:null,list:null,audit:null,auditErr:"",devices:null,err:"",confirm:"",pair:"",busy:""};
 function _zhErr(e){var _code=e&&e.code;if(_code==="ops_locked")return "操作台已锁定，先到设置里解锁操作台再接管或操作";if(_code==="not_owner")return "只有 Hughes（Owner）能用操作台和接管功能";return window.JarvisAdapter?JarvisAdapter.errorText(e):((e&&e.message)||"操作失败")}
 function opsEsc(x){return String(x==null?"":x).replace(/[<>&"]/g,function(c){return{"<":"&lt;",">":"&gt;",'&':"&amp;",'"':"&quot;"}[c]})}
 /* 结构化快照供 settings-island（旧 opsRender HTML 字符串已删）。 */
@@ -333,6 +333,34 @@ function opsRssView(){
  if(Number(d.entries||0)>0)return{state:"ok",tag:"有新条目",text:text};
  return{state:"ok",tag:"监测中",text:text};
 }
+function opsTriageView(){
+ if(opsSt.triageErr)return{state:"error",tag:"读取失败",
+  text:"读不到外部请求分诊："+opsSt.triageErr};
+ var items=opsSt.triageItems||[];
+ var active=items.filter(function(x){return x.status!=="archived"&&x.status!=="sent"});
+ var attn=items.filter(function(x){return x.attention}).length;
+ var text="待处理 "+active.length+" 条 · 共 "+items.length+" 条"
+  +(attn?" · "+attn+" 条含指令性文本已旗标":"")
+  +" · 分类/要点/草稿已备，对外发送恒审批";
+ if(attn)return{state:"warning",tag:"需注意",text:text};
+ return{state:"ok",tag:"分诊",text:text};
+}
+function opsTriageItemsView(){
+ return (opsSt.triageItems||[]).slice(0,50).map(function(x){
+  return{id:String(x.id||""),title:String(x.title||"（无标题）"),
+   sender:String(x.sender||""),category:String(x.category||"other"),
+   priority:String(x.priority||"normal"),status:String(x.status||"new"),
+   points:(x.points||[]).map(String),draft:String(x.draft_reply||""),
+   todo:String(x.todo||""),approvalId:String(x.approval_id||""),
+   attention:!!x.needs_owner_attention}})}
+function triageCall(act,payload){
+ var A=window.JarvisAdapter;return A.opsTriage(curSpaceId(),act,payload)}
+function triageReload(msg){
+ return triageCall("list").then(function(d){
+  opsSt.triageItems=(d&&d.items)||[];opsSt.triageErr="";opsSt.busy="";
+  if(msg)opsSt.triageMsg=msg;opsRender()})}
+function triageFail(e){opsSt.busy="";
+ opsSt.triageMsg="操作失败："+_zhErr(e);opsRender()}
 function opsEnterpriseMailView(){
  var d=opsSt.enterpriseMail;
  if(opsSt.enterpriseMailErr)return{state:"error",tag:"读取失败",
@@ -1127,7 +1155,7 @@ function opsSnapshot(){
  var atr=opsAuditTrendView();
  var bsn=opsBackupSnapView();
  var bsv=opsBrowserSyncView();
- var lrn=opsLearningView();  var evo=opsEvolutionView();  var gld=opsGoldenView();  var fed=opsFederationView();  var msl=opsMemorySleepView(); var rad=opsRadarView();  var rss=opsRssView();  var shl=opsSelfHealView(); var ent=opsEnterpriseMailView();  var rdt=opsRedteamView(); var bec=opsBeSuggestCView();  var twn=opsTwinView();
+ var lrn=opsLearningView();  var evo=opsEvolutionView();  var gld=opsGoldenView();  var fed=opsFederationView();  var msl=opsMemorySleepView(); var rad=opsRadarView();  var rss=opsRssView(); var trg=opsTriageView();  var shl=opsSelfHealView(); var ent=opsEnterpriseMailView();  var rdt=opsRedteamView(); var bec=opsBeSuggestCView();  var twn=opsTwinView();
  var lst=(opsSt.list&&(opsSt.list.backups||opsSt.list.items))||[];
  var devs=(opsSt.devices&&opsSt.devices.devices)||[];
  var arc=opsAuditRecordView();
@@ -1163,7 +1191,7 @@ function opsSnapshot(){
   federation:fed.text,federationState:fed.state,federationTag:fed.tag,
   memorySleep:msl.text,memorySleepState:msl.state,memorySleepTag:msl.tag,
    radar:rad.text,radarState:rad.state,radarTag:rad.tag,
-   rss:rss.text,rssState:rss.state,rssTag:rss.tag,rssSubs:opsRssSubsView(),rssEntries:opsRssEntriesView(),rssMsg:opsSt.rssMsg||"",    selfHeal:shl.text,selfHealState:shl.state,selfHealTag:shl.tag,
+   rss:rss.text,rssState:rss.state,rssTag:rss.tag,rssSubs:opsRssSubsView(),rssEntries:opsRssEntriesView(),rssMsg:opsSt.rssMsg||"",triage:trg.text,triageState:trg.state,triageTag:trg.tag,triageItems:opsTriageItemsView(),triageMsg:opsSt.triageMsg||"",    selfHeal:shl.text,selfHealState:shl.state,selfHealTag:shl.tag,
    enterpriseMail:ent.text,enterpriseMailState:ent.state,enterpriseMailTag:ent.tag,
    redteam:rdt.text,redteamState:rdt.state,redteamTag:rdt.tag,beSuggestC:bec.text,beSuggestCState:bec.state,beSuggestCTag:bec.tag,
   twin:twn.text,twinState:twn.state,twinTag:twn.tag,
@@ -1273,6 +1301,8 @@ function opsLoad(){
     .catch(function(e){opsSt.radar=null;opsSt.radarErr=_zhErr(e)}),
    rssCall("manage").then(function(d){opsSt.rss=d.status;opsSt.rssSubs=d.subscriptions;opsSt.rssEntries=d.entries;opsSt.rssErr=""})
     .catch(function(e){opsSt.rss=null;opsSt.rssSubs=[];opsSt.rssEntries=[];opsSt.rssErr=_zhErr(e)}),
+   triageCall("list").then(function(d){opsSt.triageItems=(d&&d.items)||[];opsSt.triageErr=""})
+    .catch(function(e){opsSt.triageItems=[];opsSt.triageErr=_zhErr(e)}),
    A.opsEnterpriseMail(curSpaceId()).then(function(d){opsSt.enterpriseMail=d;opsSt.enterpriseMailErr=""})
     .catch(function(e){opsSt.enterpriseMail=null;opsSt.enterpriseMailErr=_zhErr(e)}),
   A.opsSelfHeal().then(function(d){opsSt.selfHeal=d;opsSt.selfHealErr=""})    .catch(function(e){opsSt.selfHeal=null;opsSt.selfHealErr=_zhErr(e)}),   A.opsRedteamStatus().then(function(d){opsSt.redteam=d;opsSt.redteamErr=""})
@@ -1367,6 +1397,31 @@ function opsAction(act,id){
   rssCall("delete",{id:id})
    .then(function(){return rssReload("订阅源已删除，其条目一并移除。")})
    .catch(rssFail);return}
+ if(act==="triage-refresh"){opsSt.busy="triage-refresh";opsRender();
+  triageReload("已刷新分诊清单。").catch(triageFail);return}
+ if(act==="triage-run"){opsSt.busy="triage-run";opsRender();
+  triageCall("run",{}).then(function(d){
+   return triageReload("分诊完成：新分诊 "+Number((d&&d.triaged)||0)+" 条。")})
+   .catch(triageFail);return}
+ if(act==="triage-save"){var tp={};try{tp=JSON.parse(String(id||"{}"))}catch(e){tp={}}
+  opsSt.busy="triage-save";opsRender();
+  triageCall("save",{id:tp.id,draft:String(tp.draft||"")})
+   .then(function(){return triageReload("草稿已保存。")})
+   .catch(triageFail);return}
+ if(act==="triage-request-send"){opsSt.busy="triage-request-send";opsRender();
+  triageCall("request-send",{id:id}).then(function(d){
+   return triageReload("已建发送审批单 "+String((d&&d.approval_id)||"")
+    +"，去审批中心批准后回来点「已批准，发送」。")})
+   .catch(triageFail);return}
+ if(act==="triage-send"){var sp={};try{sp=JSON.parse(String(id||"{}"))}catch(e){sp={}}
+  opsSt.busy="triage-send";opsRender();
+  triageCall("send",{id:sp.id,approval_id:sp.approvalId})
+   .then(function(){return triageReload("回复已发送并归档。")})
+   .catch(triageFail);return}
+ if(act==="triage-archive"){opsSt.busy="triage-archive";opsRender();
+  triageCall("archive",{id:id})
+   .then(function(){return triageReload("已归档。")})
+   .catch(triageFail);return}
  if(act==="chaos-drill"){opsSt.busy="chaos-drill";opsRender();
   A.opsChaosDrill().then(function(d){opsSt.busy="";
    var c=(d&&d.counts)||{};

@@ -3812,6 +3812,13 @@ def get_app() -> FastAPI:
         _build_inbox_router(_workflow_viewer),
         dependencies=[Depends(_require_human)],
     )
+    # CAP-02 外部请求分诊（/v1/inbox/triage*）：分类/草稿/审批发送闭环。
+    from .inbox_triage import build_router as _build_triage_router
+
+    app.include_router(
+        _build_triage_router(_workflow_viewer),
+        dependencies=[Depends(_require_human)],
+    )
     # G5 (A10)：共享话题（/v1/threads/shared*）——多 Bot 参与者 + 交接。
     from .shared_threads import build_router as _build_shared_threads_router
 

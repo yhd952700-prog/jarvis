@@ -893,7 +893,9 @@ if ((Test-Path -LiteralPath $purgeScript) -and (Test-Path -LiteralPath $purgePyt
 # （DataDir 第二十九批 C 扩入，marker 缺失时换面升级/卸载仍认得
 # 本副本数据目录），不伪造
 # 卸载入口（zip 面无卸载器，卸载仍是删程序目录；登记指向已删目录
-# 时各面检测按目录不存在忽略）。写失败显性警告，不阻断安装。
+# 时各面检测按目录不存在忽略）。写失败显性警告，不阻断安装
+# （第一百零四批 C：ISS 核心七写汇总警告、NSI HKLM 两写查错误
+# 标志警告，三面同口径）。
 try {
   New-Item -Path "HKCU:\Software\LIUHAO GLOBAL\Jarvis" -Force | Out-Null
   Set-ItemProperty -Path "HKCU:\Software\LIUHAO GLOBAL\Jarvis" -Name "InstallDir" -Value $InstallDir

@@ -337,6 +337,7 @@ METHOD_SCHEMAS: dict[str, dict[str, Any]] = {
     "orchestration.aggregate": _op_method(1),
     "skill.usage": _op_method(1),
     "skill.manifest": _op_method(1),
+    "economy.billing": _op_method(1),
     # Runtime contract only (agent.step unwired, fail-closed in
     # sidecar dispatchRuntime; Python mirror guard in
     # src/dual_engine/runtime.py validate_runtime_job).
