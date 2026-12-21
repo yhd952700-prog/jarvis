@@ -2253,3 +2253,23 @@ def _alert_rule_ts_core(monkeypatch):
     client = contract.oneshot_client()
     monkeypatch.setattr(contract, "default_client", lambda: client)
     yield
+
+
+@pytest.fixture(autouse=True)
+def _deletion_proof_ts_core(monkeypatch):
+    """Deletion proof sole authority is the TS core
+    (dual84 A): inject the explicit one-shot test transport so
+    deletion proof tests judge through
+    sidecar/src/deletion-proof.ts, never a Python copy.
+    Scoped to this core only; other cores keep their own
+    injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.deletion_proof as contract
+
+    client = contract.oneshot_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield

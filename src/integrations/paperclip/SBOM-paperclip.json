@@ -1627,6 +1627,29 @@
         "src/observability/alerts/models.py"
       ],
       "wiring_status": "wired default on: alert rule"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, no fabricated proof or verification pass)",
+      "jarvis_path": "src/dual_engine/deletion_proof.py",
+      "jarvis_paths": [
+        "src/dual_engine/deletion_proof.py",
+        "sidecar/src/deletion-proof.ts",
+        "src/reliability/deletion_proof.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine eighty-fourth batch A (2026-12-20): deletion-receipt judgement: residual tiering (unknown when the residual map is absent or any category is unmeasured, present when any measured category is positive, zero otherwise, irrecoverable claim only on residual zero), verification reason aggregation in fixed order (schema, digest, Space binding, principal binding, audit event presence/lookup/digest/proof-id/hash), status aggregation (proof filtering, per-tier counts, latest tier) true-ported to TypeScript sole authority sidecar/src/deletion-proof.ts (IPC deletion.proof, global_legacy Space envelope guard, fail-closed no fallback); Python src/reliability/deletion_proof.py judgement deleted, adapter only over src/dual_engine/deletion_proof.py (proof construction, canonical-JSON digesting, audit ledger write/lookup/query and return shaping stay Python single truth; only typed facts -- schema string, residual value facts, digest/binding/audit match booleans, audit action/tier enum strings -- cross IPC, never a proof id, digest, audit event id/hash, Space id, principal, actor/source text, count or retained note). Validator judgement form after packages/shared/src/validators/*; JARVIS criteria preserved verbatim (80000-case differential parity vs deleted Python, 0 mismatches).",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/deletion-proof.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/reliability/deletion_proof.py"
+      ],
+      "wiring_status": "wired default on: deletion proof"
     }
   ],
   "note": "Per-module SBOM registration (source of truth for the ported-upstream components). Merged into the root CycloneDX SBOM docs/compliance/sbom-cyclonedx.json by scripts/generate_sbom.py (ported-components step reads this file); do not hand-edit the generated root inventory.",

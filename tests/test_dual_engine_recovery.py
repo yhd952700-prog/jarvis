@@ -8009,3 +8009,95 @@ def test_respawn_spawn_failure_dead_child_live_grandchild_blocks(tmp_path):
         for gc_pid in gc_pids:
             if _pid_alive(gc_pid):
                 os.kill(gc_pid, signal.SIGKILL)
+
+
+@pytest.mark.skipif(os.name != "posix", reason="setsid descendants are POSIX")
+def test_verify_survivor_grandchild_blocks_spawn_and_is_reaped(tmp_path):
+    """Regression (84B): every _verify_node kill path ignored the
+    kill result and never registered a survivor, unlike the
+    spawn containment (83B). A fake runtime that spawned a
+    setsid grandchild and exited cleanly with a valid version
+    line passed verify when the post-exit sweep could not kill
+    the grandchild (unkillable/D-state model): start() then
+    spawned the real child beside the live orphan, which stood
+    in neither _child nor _survivors, so status/is_fully_stopped
+    reported clean and no cleanup monitor could ever reap it.
+    The verify survivor must be tracked like any kill survivor
+    and verify must fail closed instead of spawning beside it;
+    once killable again the cleanup monitor reaps it and a
+    manual restart recovers to a healthy real child."""
+    node = shutil.which("node")
+    assert node is not None
+    gc_pid_file = tmp_path / "gc-pids.txt"
+    fake = tmp_path / "fakenode"
+    fake.write_text(
+        f"#!{node}\n"
+        'const {spawn} = require("node:child_process");\n'
+        'const fs = require("node:fs");\n'
+        'const gc = spawn(process.execPath,'
+        ' ["-e", "setTimeout(()=>{},60000)"],'
+        ' {stdio: "ignore", detached: true});\n'
+        'gc.unref();\n'
+        f'fs.appendFileSync({str(gc_pid_file)!r},'
+        ' String(gc.pid) + "\\n");\n'
+        'console.log("v24.24.0");\n'
+        'setTimeout(() => process.exit(0), 800);\n',
+        encoding="utf-8")
+    fake.chmod(0o755)
+    sup = SidecarSupervisor(SidecarConfig(
+        node_executable=str(fake), startup_timeout_s=10.0,
+        shutdown_grace_s=3.0, request_timeout_s=5.0,
+        health_probe_interval_s=0.2,
+        health_probe_timeout_s=2.0))
+    gc_pids = []
+
+    def unkillable_grandchild(child, wait_s=5.0):
+        if child.proc.poll() is None:
+            child.proc.kill()
+            child.proc.wait(timeout=5)
+        return False
+
+    sup._kill_child = unkillable_grandchild  # type: ignore[method-assign]
+    try:
+        with pytest.raises(SidecarError) as exc:
+            sup.start()
+        assert "did not die" in exc.value.message, exc.value.message
+        gc_pids = [int(line) for line in
+                   gc_pid_file.read_text(
+                       encoding="utf-8").splitlines()
+                   if line.strip()]
+        # Verify failed closed: no spawn ran beside the orphan
+        # (a spawn would run the fake runtime a second time and
+        # leave a second grandchild).
+        assert len(gc_pids) == 1, gc_pids
+        assert _pid_alive(gc_pids[0])
+        assert sup.state is SupervisorState.FAILED, sup.status()
+        assert not sup.is_fully_stopped(), sup.status()
+        status = sup.status()
+        assert status["needs_manual_restart"] is True, status
+        assert "did not die" in (status["last_error"] or ""), status
+        # Once the grandchild is killable again the cleanup
+        # monitor reaps it on its own; no orphan is left and a
+        # manual restart recovers to a healthy real child.
+        del sup._kill_child
+        sup._config = FAST
+        assert wait_until(
+            lambda: not _pid_alive(gc_pids[0])
+            and sup.is_fully_stopped(),
+            timeout_s=20.0), sup.status()
+        sup.restart()
+        assert sup.state is SupervisorState.RUNNING, sup.status()
+        assert sup.health()["status"] == "ok"
+    finally:
+        if "_kill_child" in sup.__dict__:
+            del sup._kill_child
+        sup._config = FAST
+        sup.stop()
+        if gc_pid_file.exists():
+            gc_pids = [int(line) for line in
+                       gc_pid_file.read_text(
+                           encoding="utf-8").splitlines()
+                       if line.strip()]
+        for gc_pid in gc_pids:
+            if _pid_alive(gc_pid):
+                os.kill(gc_pid, signal.SIGKILL)

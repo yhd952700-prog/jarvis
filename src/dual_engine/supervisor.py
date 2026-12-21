@@ -2994,6 +2994,35 @@ class SidecarSupervisor:
             time.sleep(0.02)
         return True
 
+    def _contain_verify_proc(self, proc: subprocess.Popen) -> bool:
+        """Kill a node-verify process; register any survivor.
+
+        Every verify exit path used to signal the group, wait
+        only the runtime itself, and ignore the outcome (84B):
+        a setsid grandchild the sweep could not kill
+        (unkillable/D-state) was tracked nowhere -- verify
+        passed and the spawn ran beside the live orphan, or an
+        abort/failure landed STOPPED/FAILED over it with
+        status/is_fully_stopped reporting clean and no cleanup
+        monitor able to reap what it never knew about. One
+        survivor truth with the spawn containment (83B): the
+        survivor stands as the reported child when no live
+        child stands, else as a tracked survivor, so the
+        abort/failure branches land honest FAILED and the
+        cleanup monitor owns the reap. False when a survivor
+        stands; the caller keeps its own error/abort truth."""
+        child = _Child(proc=proc, token="")
+        if self._kill_child(child, wait_s=2.0):
+            return True
+        with self._lock:
+            if (self._child is None
+                    or not self._process_group_alive(
+                        self._child.proc)):
+                self._child = child
+            elif child not in self._survivors:
+                self._survivors.append(child)
+        return False
+
     def _verify_node(self) -> None:
         # A failed re-verify must not leave the previous child's
         # version standing in status as if it were current.
@@ -3054,9 +3083,7 @@ class SidecarSupervisor:
         try:
             self._start_descendant_capture(proc)
         except Exception:
-            self._signal_process_group(proc, _SIGKILL)
-            with contextlib.suppress(subprocess.TimeoutExpired):
-                proc.wait(timeout=5)
+            self._contain_verify_proc(proc)
             raise
         cap = 8192
         chunks: list[bytes] = []
@@ -3083,9 +3110,7 @@ class SidecarSupervisor:
         try:
             reader.start()
         except Exception:
-            self._signal_process_group(proc, _SIGKILL)
-            with contextlib.suppress(subprocess.TimeoutExpired):
-                proc.wait(timeout=5)
+            self._contain_verify_proc(proc)
             raise
         deadline = time.monotonic() + verify_timeout
         while proc.poll() is None and not overflow:
@@ -3100,38 +3125,48 @@ class SidecarSupervisor:
                 self._raise_if_spawn_stop()
             except (_SpawnAbortedByEstop,
                     _SpawnAbortedByStop):
-                self._signal_process_group(proc, _SIGKILL)
-                with contextlib.suppress(
-                        subprocess.TimeoutExpired):
-                    proc.wait(timeout=5)
+                # A survivor registers here (84B) so the abort
+                # branch lands FAILED + cleanup reap instead
+                # of STOPPED over the orphan.
+                self._contain_verify_proc(proc)
                 raise
             time.sleep(0.01)
         if overflow:
-            self._signal_process_group(proc, _SIGKILL)
-            with contextlib.suppress(subprocess.TimeoutExpired):
-                proc.wait(timeout=5)
+            contained = self._contain_verify_proc(proc)
             raise SidecarError(
                 ErrorCode.SIDECAR_STARTUP_FAILED,
                 f"Node runtime --version output exceeds {cap} "
-                "bytes; refusing corrupt/fake runtime",
+                "bytes; refusing corrupt/fake runtime"
+                + ("" if contained else
+                   f"; child pid={proc.pid} did not die after "
+                   "kill; manual restart required"),
             )
         if proc.poll() is None:
-            self._signal_process_group(proc, _SIGKILL)
-            with contextlib.suppress(subprocess.TimeoutExpired):
-                proc.wait(timeout=5)
+            contained = self._contain_verify_proc(proc)
             raise SidecarError(
                 ErrorCode.SIDECAR_STARTUP_FAILED,
                 f"cannot execute Node runtime ({source}) "
                 f"{executable!r}: --version timed out after "
-                f"{verify_timeout:g} seconds",
+                f"{verify_timeout:g} seconds"
+                + ("" if contained else
+                   f"; child pid={proc.pid} did not die after "
+                   "kill; manual restart required"),
             )
         # The runtime exited; sweep any grandchild still holding
         # the pipe (it would otherwise outlive the verify) and
-        # give the reader a bounded moment to drain.
-        if self._process_group_alive(proc):
-            self._signal_process_group(proc, _SIGKILL)
-            self._wait_process_group_dead(proc, 2.0)
+        # give the reader a bounded moment to drain. A sweep
+        # survivor fails verify closed (84B): passing here
+        # spawned the real child beside the live orphan, which
+        # no report or reaper owned.
+        contained = self._contain_verify_proc(proc)
         reader.join(timeout=1.0)
+        if not contained:
+            raise SidecarError(
+                ErrorCode.SIDECAR_STARTUP_FAILED,
+                f"Node runtime --version child pid={proc.pid} "
+                "did not die after kill; manual restart "
+                "required",
+            )
         if proc.returncode != 0:
             raise SidecarError(
                 ErrorCode.SIDECAR_STARTUP_FAILED,

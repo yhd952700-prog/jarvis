@@ -104,6 +104,13 @@ AppComments=Jarvis · 贾维斯 AI 员工平台
 ; （63C 同段），zip 面无卸载器不新建入口，三面同一联系方式
 ; （公司邮箱 + WhatsApp）。
 AppContact=info@liuhaoglobal.com · WhatsApp +852 9871 8421
+; 支持电话登记（第八十四批 C）：83C 补 Contact 后，三面卸载
+; 登记仍都不写 HelpTelephone，应用和功能支持信息里支持电话
+; 一栏空白。本面声明 AppSupportPhone，Inno 自动写进本面 _is1
+; 登记的 HelpTelephone；NSI 面自写该值，旧登记由 PS1/ISS
+; 换面覆盖同目录同步回填（63C 同段），zip 面无卸载器不新建
+; 入口，三面同一支持电话（明示 WhatsApp，不冒充语音电话）。
+AppSupportPhone=WhatsApp +852 9871 8421
 DefaultDirName=D:\Jarvis
 DefaultGroupName=Jarvis
 ; D 盘可用时：装到 D:\Jarvis + 只写 HKCU，不需要管理员，UAC 不会弹。
@@ -2522,6 +2529,12 @@ begin
         RegWriteStringValue(HKLM,
           'Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis',
           'Contact', 'info@liuhaoglobal.com · WhatsApp +852 9871 8421');
+        { 支持电话回填（第八十四批 C）：三面卸载登记此前都不写
+          HelpTelephone，应用和功能支持信息里支持电话一栏空白；
+          三面同一支持电话（明示 WhatsApp）。同目录守卫同上。 }
+        RegWriteStringValue(HKLM,
+          'Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis',
+          'HelpTelephone', 'WhatsApp +852 9871 8421');
       end;
       HklmDir := '';
       if RegQueryStringValue(HKCU, UninstallKeyPath,
@@ -2571,6 +2584,10 @@ begin
           联系方式；未被 Inno 本次写入的蜂巢亦经此同目录
           同步补齐。 }
         RegWriteStringValue(HKCU, UninstallKeyPath, 'Contact', 'info@liuhaoglobal.com · WhatsApp +852 9871 8421');
+        { 支持电话回填（第八十四批 C）：_is1 登记同理补
+          HelpTelephone 支持电话；未被 Inno 本次写入的蜂巢亦经
+          此同目录同步补齐。 }
+        RegWriteStringValue(HKCU, UninstallKeyPath, 'HelpTelephone', 'WhatsApp +852 9871 8421');
       end;
       HklmDir := '';
       if RegQueryStringValue(HKLM, UninstallKeyPath,
@@ -2615,6 +2632,10 @@ begin
           联系方式；未被 Inno 本次写入的蜂巢亦经此同目录
           同步补齐。 }
         RegWriteStringValue(HKLM, UninstallKeyPath, 'Contact', 'info@liuhaoglobal.com · WhatsApp +852 9871 8421');
+        { 支持电话回填（第八十四批 C）：_is1 登记同理补
+          HelpTelephone 支持电话；未被 Inno 本次写入的蜂巢亦经
+          此同目录同步补齐。 }
+        RegWriteStringValue(HKLM, UninstallKeyPath, 'HelpTelephone', 'WhatsApp +852 9871 8421');
       end;
       { 旧 32 位视图登记清理（第七十七批 C）：旧 NSI 装的卸载项
         与 HKLM LIUHAO 登记在 WOW6432Node，覆盖同目录后不清，

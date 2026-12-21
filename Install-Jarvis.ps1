@@ -954,6 +954,12 @@ try {
     # 应用和功能详情里无联系方式；三面同一联系方式（公司
     # 邮箱 + WhatsApp）。同目录守卫同上，绝不新建别面入口。
     Set-ItemProperty -Path "HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis" -Name "Contact" -Value "info@liuhaoglobal.com · WhatsApp +852 9871 8421"
+    # 支持电话回填（第八十四批 C，同 NSI 面新登记与 ISS 面
+    # AppSupportPhone 声明）：三面卸载登记此前都不写
+    # HelpTelephone，应用和功能支持信息里支持电话一栏空白；
+    # 三面同一支持电话（明示 WhatsApp，不冒充语音电话）。
+    # 同目录守卫同上，绝不新建别面入口。
+    Set-ItemProperty -Path "HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis" -Name "HelpTelephone" -Value "WhatsApp +852 9871 8421"
   }
   foreach ($is1Path in @(
       "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\{8F2B9C1E-4C0D-4A57-9D2E-6B1C3A5E7F90}_is1",
@@ -992,6 +998,9 @@ try {
       # 联系方式回填（第八十三批 C）：_is1 登记同理补 Contact
       # 联系方式。
       Set-ItemProperty -Path $is1Path -Name "Contact" -Value "info@liuhaoglobal.com · WhatsApp +852 9871 8421"
+      # 支持电话回填（第八十四批 C）：_is1 登记同理补
+      # HelpTelephone 支持电话。
+      Set-ItemProperty -Path $is1Path -Name "HelpTelephone" -Value "WhatsApp +852 9871 8421"
     }
   }
   # 旧 32 位视图登记清理（第七十七批 C）：旧 NSI 装的卸载项与

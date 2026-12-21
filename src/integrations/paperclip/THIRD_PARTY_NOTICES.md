@@ -1235,3 +1235,35 @@ SOFTWARE.
   不编造恢复、firing 状态不动）
   （80000 例差分对拍 0 不一致）。
   许可证文本：src/integrations/paperclip/LICENSE.txt。
+## Dual-engine eighty-fourth batch A: deletion proof core (2026-12-20)
+- sidecar/src/deletion-proof.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE). IPC deletion.proof with
+  Space envelope guard (global_legacy bucket, payload
+  space_id/deletion_proof_space_id cross-space claim
+  refused); JARVIS deletion proof criteria preserved verbatim
+  (80000-case differential parity vs deleted Python, 0 mismatches).
++ Paperclip dual-engine deletion proof — MIT，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，validator 判定形移植于
+  sidecar/src/deletion-proof.ts（上游
+  packages/shared/src/validators/*，
+  上游源码未检出未复制，packages/shared package.json
+  license=MIT，根 LICENSE MIT，无 enterprise/ee 路径）；
+  删除回执判定（残留分档：残留图缺失或任一类未测为
+  unknown、任一实测类为正为 present、否则 zero，
+  不可恢复宣称只许 residual_zero；验证原因按固定序
+  汇总：schema、摘要、Space 绑定、主体绑定、审计
+  事件在位/回查/摘要/proof-id/hash；状态计数：
+  回执过滤、分档计数、最近分档）
+  自 Python reliability/deletion_proof.py 移入本核
+  （Python 适配 src/dual_engine/deletion_proof.py，
+  回执构造、规范化摘要、审计账本写/查与返回形状留
+  Python，仅 typed facts 进 IPC，proof id/摘要/审计
+  事件 id/hash/Space id/主体/actor/source 文本/计数/
+  保留说明不进；global_legacy 信封），Python
+  判定已删、核心不可用 fail-closed（不签发回执、
+  验证 not-ok、状态上抛）
+  （80000 例差分对拍 0 不一致）。
+  许可证文本：src/integrations/paperclip/LICENSE.txt。

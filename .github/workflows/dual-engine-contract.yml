@@ -57,6 +57,7 @@ on:
       - "src/ai/delegation_registry.py"
       - "src/evaluation/golden_gate.py"
       - "src/observability/alerts/models.py"
+      - "src/reliability/deletion_proof.py"
       - "src/ai/evidence_chain.py"
       - "src/gateway/dashboard.py"
       - "src/gateway/usage_summary.py"
@@ -225,6 +226,7 @@ on:
       - "src/ai/delegation_registry.py"
       - "src/evaluation/golden_gate.py"
       - "src/observability/alerts/models.py"
+      - "src/reliability/deletion_proof.py"
       - "src/ai/evidence_chain.py"
       - "src/gateway/dashboard.py"
       - "src/gateway/usage_summary.py"
@@ -496,6 +498,7 @@ jobs:
             tests/test_dual_engine_delegation_registry.py \
             tests/test_dual_engine_golden_gate.py \
             tests/test_dual_engine_alert_rule.py \
+            tests/test_dual_engine_deletion_proof.py \
             tests/test_dual_engine_protocol_jsonschema_equivalence.py \
             tests/test_dual_engine_recovery.py \
             tests/test_dual_engine_routines_schedule.py \

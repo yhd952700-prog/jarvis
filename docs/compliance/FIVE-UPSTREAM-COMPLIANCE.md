@@ -1756,7 +1756,7 @@ International License and credited to NVIDIA where Settings lists it.
 ## Paperclip
 移植包：`src/integrations/paperclip/`
 
-#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `d052f2a1801ae0ce0a5abd48ddc9a0bb`, 69804 bytes, verbatim)
+#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `fb98d0f26d39541ae0f20853a1a25e8d`, 71687 bytes, verbatim)
 
 ````markdown
 # Third-party notices — Paperclip ports
@@ -2996,9 +2996,41 @@ SOFTWARE.
   不编造恢复、firing 状态不动）
   （80000 例差分对拍 0 不一致）。
   许可证文本：src/integrations/paperclip/LICENSE.txt。
+## Dual-engine eighty-fourth batch A: deletion proof core (2026-12-20)
+- sidecar/src/deletion-proof.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE). IPC deletion.proof with
+  Space envelope guard (global_legacy bucket, payload
+  space_id/deletion_proof_space_id cross-space claim
+  refused); JARVIS deletion proof criteria preserved verbatim
+  (80000-case differential parity vs deleted Python, 0 mismatches).
++ Paperclip dual-engine deletion proof — MIT，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，validator 判定形移植于
+  sidecar/src/deletion-proof.ts（上游
+  packages/shared/src/validators/*，
+  上游源码未检出未复制，packages/shared package.json
+  license=MIT，根 LICENSE MIT，无 enterprise/ee 路径）；
+  删除回执判定（残留分档：残留图缺失或任一类未测为
+  unknown、任一实测类为正为 present、否则 zero，
+  不可恢复宣称只许 residual_zero；验证原因按固定序
+  汇总：schema、摘要、Space 绑定、主体绑定、审计
+  事件在位/回查/摘要/proof-id/hash；状态计数：
+  回执过滤、分档计数、最近分档）
+  自 Python reliability/deletion_proof.py 移入本核
+  （Python 适配 src/dual_engine/deletion_proof.py，
+  回执构造、规范化摘要、审计账本写/查与返回形状留
+  Python，仅 typed facts 进 IPC，proof id/摘要/审计
+  事件 id/hash/Space id/主体/actor/source 文本/计数/
+  保留说明不进；global_legacy 信封），Python
+  判定已删、核心不可用 fail-closed（不签发回执、
+  验证 not-ok、状态上抛）
+  （80000 例差分对拍 0 不一致）。
+  许可证文本：src/integrations/paperclip/LICENSE.txt。
 ````
 
-#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `55ebf299f778130c98aa7791e81d423e`, 140822 bytes, verbatim)
+#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `068b4173ce028cc0a260beb5f71b58c1`, 143114 bytes, verbatim)
 
 ````json
 {
@@ -4630,6 +4662,29 @@ SOFTWARE.
         "src/observability/alerts/models.py"
       ],
       "wiring_status": "wired default on: alert rule"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, no fabricated proof or verification pass)",
+      "jarvis_path": "src/dual_engine/deletion_proof.py",
+      "jarvis_paths": [
+        "src/dual_engine/deletion_proof.py",
+        "sidecar/src/deletion-proof.ts",
+        "src/reliability/deletion_proof.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine eighty-fourth batch A (2026-12-20): deletion-receipt judgement: residual tiering (unknown when the residual map is absent or any category is unmeasured, present when any measured category is positive, zero otherwise, irrecoverable claim only on residual zero), verification reason aggregation in fixed order (schema, digest, Space binding, principal binding, audit event presence/lookup/digest/proof-id/hash), status aggregation (proof filtering, per-tier counts, latest tier) true-ported to TypeScript sole authority sidecar/src/deletion-proof.ts (IPC deletion.proof, global_legacy Space envelope guard, fail-closed no fallback); Python src/reliability/deletion_proof.py judgement deleted, adapter only over src/dual_engine/deletion_proof.py (proof construction, canonical-JSON digesting, audit ledger write/lookup/query and return shaping stay Python single truth; only typed facts -- schema string, residual value facts, digest/binding/audit match booleans, audit action/tier enum strings -- cross IPC, never a proof id, digest, audit event id/hash, Space id, principal, actor/source text, count or retained note). Validator judgement form after packages/shared/src/validators/*; JARVIS criteria preserved verbatim (80000-case differential parity vs deleted Python, 0 mismatches).",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/deletion-proof.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/reliability/deletion_proof.py"
+      ],
+      "wiring_status": "wired default on: deletion proof"
     }
   ],
   "note": "Per-module SBOM registration (source of truth for the ported-upstream components). Merged into the root CycloneDX SBOM docs/compliance/sbom-cyclonedx.json by scripts/generate_sbom.py (ported-components step reads this file); do not hand-edit the generated root inventory.",
