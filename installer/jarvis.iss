@@ -3120,6 +3120,7 @@ var
   Listing: String;
   Dir: String;
   ExistingCount: Integer;
+  RemainingData: String;
   I, J: Integer;
   Duplicate: Boolean;
   HadCompliance: Boolean;
@@ -3373,6 +3374,7 @@ begin
                 '确定要删除吗？',
                 mbError, MB_YESNO or MB_DEFBUTTON2) = IDYES then
       begin
+        RemainingData := '';
         for I := 0 to 2 do
         begin
           Dir := Candidates[I];
@@ -3386,6 +3388,12 @@ begin
           if Duplicate then
             Continue;
           DelTree(Dir, True, True, True);
+          { 删后复核（第九十七批 C，同 NSI/zip 指引）：DelTree 撞锁
+            文件返回 False 且目录残留，此前返回值被忽略、用户以为
+            JWT 签名密钥/模型主密钥/Key 密文已清除。残留目录登记，
+            循环后显性警告点名。 }
+          if DirExists(Dir) then
+            RemainingData := RemainingData + Dir + #13#10;
           { 只清理 Jarvis 自己的数据根，绝不碰盘符根目录或别的目录。 }
           Parent := ExtractFileDir(TrimTrailingSlash(Dir));
           { 护栏：父目录不是盘符根（'D:\' 只有 3 个字符）。D:\JarvisData 的父目录
@@ -3395,6 +3403,16 @@ begin
               ((ExtractFileName(TrimTrailingSlash(Dir)) = 'data') and
                (ExtractFileName(Parent) = 'Jarvis'))) then
             RemoveDir(Parent);
+        end;
+        if RemainingData <> '' then
+        begin
+          Log('卸载：数据目录未能完全删除，仍有残留：' + #13#10 +
+              RemainingData);
+          MsgBox('数据目录未能完全删除，仍有残留：' + #13#10 + #13#10 +
+                 RemainingData + #13#10 +
+                 '里面可能仍有 JWT 签名密钥、模型主密钥与模型 Key 密文，' +
+                 '切勿以为已清除。请重启电脑后手动删除以上目录。',
+                 mbError, MB_OK);
         end;
       end;
     end;
