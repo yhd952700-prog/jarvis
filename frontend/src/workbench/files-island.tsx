@@ -205,15 +205,18 @@ interface FilePreviewHandle {
   update(props: { kind: string; name: string; url: string }): void;
   unmount(): void;
 }
-let filePreviewModule: Promise<{
+interface FilePreviewModule {
   mount: (
     el: HTMLElement,
     props: { kind: string; name: string; url: string },
   ) => FilePreviewHandle;
-}> | null = null;
-function loadFilePreview() {
+}
+let filePreviewModule: Promise<FilePreviewModule> | null = null;
+function loadFilePreview(): Promise<FilePreviewModule> {
   if (!filePreviewModule) {
-    filePreviewModule = lazyImport("file-preview.js").catch((err) => {
+    filePreviewModule = lazyImport<FilePreviewModule>(
+      "file-preview.js",
+    ).catch((err) => {
       filePreviewModule = null;
       throw err;
     });

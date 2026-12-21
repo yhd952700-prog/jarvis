@@ -83,11 +83,12 @@ def has_cycle(
     nodes: Iterable[str], predecessors: Mapping[str, Iterable[str]]
 ) -> bool:
     """是否存在依赖环（自环算环）；深链不递归、不爆栈。"""
+    cycle = False
     try:
         topological_order(nodes, predecessors)
     except TopoCycleError:
-        return True
-    return False
+        cycle = True
+    return cycle
 
 
 def topological_order_best_effort(

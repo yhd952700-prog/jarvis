@@ -3638,11 +3638,16 @@ class SidecarSupervisor:
             # recovery forever after our grandchild died.
             # Captured descendants are judged separately.
             return False
+        probe_failed = False
         try:
             os.killpg(proc.pid, 0)
         except ProcessLookupError:
             return False
         except (PermissionError, OSError):
+            # Existence unprovable either way: fail-closed alive
+            # (a survivor verdict, never a success claim).
+            probe_failed = True
+        if probe_failed:
             return True
         # killpg(0) also succeeds for a zombie-only group. When
         # the gateway is PID 1 (container) or a subreaper, an
@@ -3653,9 +3658,13 @@ class SidecarSupervisor:
         # members are all zombies (Z/X) is dead; any doubt (no
         # /proc, no member found, unparsable) stays alive —
         # fail-closed, the wait loop re-checks.
+        entries: list[str] | None
         try:
             entries = os.listdir("/proc")
         except OSError:
+            entries = None
+        if entries is None:
+            # No /proc to prove zombie-only: fail-closed alive.
             return True
         found_member = False
         for entry in entries:
@@ -5137,7 +5146,8 @@ class SidecarSupervisor:
                 "dual-engine sidecar wedged (health probe x%s), "
                 "killing pid=%s for bounded restart",
                 failures, child.proc.pid)
-            if not self._kill_child(child):
+            killed = self._kill_child(child)
+            if not killed:
                 # Survivor: respawning beside it would orphan it
                 # while status reported the new child running ok.
                 # Honest FAILED (same truth as the stop path); the
@@ -5153,7 +5163,9 @@ class SidecarSupervisor:
                     self._recovery_blocked_by_survivor = True
                 self._set_state(SupervisorState.FAILED)
                 return False
-            return True
+            # Wedged child really killed: True per docstring, so the
+            # monitor enters the one bounded crash-recovery path.
+            return killed
         with self._lock:
             if generation == self._generation and self._child is child:
                 if self._health_probe_failures:
