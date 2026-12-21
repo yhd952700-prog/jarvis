@@ -1572,7 +1572,9 @@ Section "Uninstall"
   ; [UninstallDelete]，换面覆盖后卸载不留对方卸载器孤儿。
   RMDir /r "$INSTDIR"
   ; 程序树删后复核（第九十八批 C，同 ISS UninstallResidue 残留
-  ; 清单告知与 zip 指引复核）：RMDir /r 撞锁文件只留残骸不报错，
+  ; 清单告知与 zip 指引复核；第一百一十九批 C 补 ISS 面程序
+  ; 目录顶层扫描，清单外运行残留同列告知，三面同口径）：
+  ; RMDir /r 撞锁文件只留残骸不报错，
   ; 而快捷方式与注册表登记在此之前已删，残留（runtime/signing/
   ; data-dir.txt）成无入口孤儿，此前卸载仍报成功、退出码 0。
   ; 目录仍在即显性警告+非零退出；静默卸载不弹框、只记日志。
