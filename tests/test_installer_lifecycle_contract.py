@@ -142,6 +142,45 @@ def test_iss_no_line_start_pascal_char_literal(iss: str) -> None:
     assert offenders == []
 
 
+def test_iss_code_comments_have_no_braces_or_section_tags(iss: str) -> None:
+    # [Code] 段注释里的花括号常量（{group}/{app}/{src} 等）会提前
+    # 结束 Pascal { } 注释、余文成代码；行首 [InstallDelete] 之类
+    # 注释行被 Inno 解析器当 section tag（run 50862946432 实证
+    # "Invalid section tag"）。注释内常量一律写圆括号 (group)。
+    lines = iss.splitlines()
+    code_start = next(
+        i for i, line in enumerate(lines) if line.strip() == "[Code]")
+    offenders: list[str] = []
+    in_comment = False
+    for number in range(code_start + 1, len(lines)):
+        line = lines[number]
+        if re.match(r"^\s*\[[A-Za-z]+\]", line):
+            offenders.append(f"line {number + 1}: {line.strip()}")
+        in_string = False
+        index = 0
+        while index < len(line):
+            char = line[index]
+            if in_comment:
+                if char == "{":
+                    offenders.append(f"line {number + 1}: {line.strip()}")
+                elif char == "}":
+                    in_comment = False
+            elif in_string:
+                if char == "'":
+                    if index + 1 < len(line) and line[index + 1] == "'":
+                        index += 1
+                    else:
+                        in_string = False
+            elif char == "'":
+                in_string = True
+            elif char == "{":
+                in_comment = True
+            elif char == "/" and line[index + 1:index + 2] == "/":
+                break
+            index += 1
+    assert offenders == []
+
+
 def test_workflow_fetches_pinned_restic_before_build(workflow: str) -> None:
     # restic 归档不入库、stage_payload copy_restic require=True
     # 缺失即中止出包：workflow 必须在构建前自动下载+sha256 校验
