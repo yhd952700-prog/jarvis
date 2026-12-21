@@ -163,7 +163,7 @@ public static extern int GetWindowText(System.IntPtr hWnd, System.Text.StringBui
                 [JarvisUia.Text]::GetWindowText([IntPtr]$hwnd, $sb, 256) | Out-Null
                 $back = $sb.ToString()
                 Record "chinese_text_roundtrip" ($back -eq $probe) `
-                    "WM_SETTEXT/GETTEXT match=$($back -eq $probe)"
+                    "WM_SETTEXT/GETTEXT match=$($back -eq $probe) back='$back'"
             } else {
                 Record "chinese_text_roundtrip" $false "editable element has no native handle"
             }

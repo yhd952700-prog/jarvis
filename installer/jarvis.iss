@@ -2113,8 +2113,7 @@ begin
             Dir, SW_HIDE, ewWaitUntilTerminated, StopCode)) or
        (StopCode <> 0) then
     begin
-      Result := '安装已停止：正在运行的贾维斯未能停干净，继续覆盖升级会撞锁半装。' +
-        #13#10#13#10 +
+      Result := '安装已停止：正在运行的贾维斯未能停干净，继续覆盖升级会撞锁半装。' + #13#10#13#10 +
         '没有写入任何文件。请先退出托盘图标里的贾维斯，再重新运行安装包。';
       Exit;
     end;
@@ -2993,8 +2992,7 @@ begin
        (StopCode <> 0) then
     begin
       if not UninstallSilent then
-        MsgBox('卸载已中止：正在运行的贾维斯未能停干净，继续删树会留下被锁残骸。' +
-               #13#10#13#10 +
+        MsgBox('卸载已中止：正在运行的贾维斯未能停干净，继续删树会留下被锁残骸。' + #13#10#13#10 +
                '未删除任何文件。请先退出托盘图标里的贾维斯，再重新运行卸载。',
                mbError, MB_OK);
       Result := False;
@@ -3021,8 +3019,7 @@ begin
        (CertCode <> 0) then
     begin
       if not UninstallSilent then
-        MsgBox('卸载已中止：移除自有测试证书失败，证书可能仍被本机信任。' +
-               #13#10#13#10 +
+        MsgBox('卸载已中止：移除自有测试证书失败，证书可能仍被本机信任。' + #13#10#13#10 +
                '未删除任何文件。请先运行程序目录 signing 下的' +
                '「移除测试证书.cmd」确认移除成功，再重新运行卸载。',
                mbError, MB_OK);
