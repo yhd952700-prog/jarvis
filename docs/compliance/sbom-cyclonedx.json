@@ -4050,6 +4050,10 @@
         {
           "name": "liuhao:notices-file",
           "value": "src/integrations/openmausbot/THIRD_PARTY_NOTICES.md"
+        },
+        {
+          "name": "liuhao:notice-file",
+          "value": "src/integrations/openmausbot/NOTICE.txt"
         }
       ]
     },
@@ -4113,6 +4117,10 @@
         {
           "name": "liuhao:notices-file",
           "value": "src/integrations/openmausbot/THIRD_PARTY_NOTICES.md"
+        },
+        {
+          "name": "liuhao:notice-file",
+          "value": "src/integrations/openmausbot/NOTICE.txt"
         }
       ]
     },
@@ -4176,6 +4184,10 @@
         {
           "name": "liuhao:notices-file",
           "value": "src/integrations/openmausbot/THIRD_PARTY_NOTICES.md"
+        },
+        {
+          "name": "liuhao:notice-file",
+          "value": "src/integrations/openmausbot/NOTICE.txt"
         }
       ]
     },
@@ -4239,6 +4251,10 @@
         {
           "name": "liuhao:notices-file",
           "value": "src/integrations/openmausbot/THIRD_PARTY_NOTICES.md"
+        },
+        {
+          "name": "liuhao:notice-file",
+          "value": "src/integrations/openmausbot/NOTICE.txt"
         }
       ]
     },
@@ -4302,6 +4318,10 @@
         {
           "name": "liuhao:notices-file",
           "value": "src/integrations/openmausbot/THIRD_PARTY_NOTICES.md"
+        },
+        {
+          "name": "liuhao:notice-file",
+          "value": "src/integrations/openmausbot/NOTICE.txt"
         }
       ]
     },
@@ -4423,6 +4443,10 @@
         {
           "name": "liuhao:notices-file",
           "value": "src/integrations/openmausbot/THIRD_PARTY_NOTICES.md"
+        },
+        {
+          "name": "liuhao:notice-file",
+          "value": "src/integrations/openmausbot/NOTICE.txt"
         }
       ]
     },
@@ -4486,6 +4510,10 @@
         {
           "name": "liuhao:notices-file",
           "value": "src/integrations/openmausbot/THIRD_PARTY_NOTICES.md"
+        },
+        {
+          "name": "liuhao:notice-file",
+          "value": "src/integrations/openmausbot/NOTICE.txt"
         }
       ]
     },
@@ -6371,6 +6399,69 @@
     },
     {
       "type": "library",
+      "bom-ref": "pkg:generic/jarvis-port-paperclip-death-diagnosis@76e93e69032b5e95ea6023fbfba7c8f02b5ffb77",
+      "name": "paperclip/death_diagnosis",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77",
+      "description": "Ported from Paperclip (paperclipai/paperclip) as src/dual_engine/death_diagnosis.py; see src/integrations/paperclip/THIRD_PARTY_NOTICES.md",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/paperclipai/paperclip"
+        },
+        {
+          "type": "distribution",
+          "url": "https://github.com/paperclipai/paperclip/commit/76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+        }
+      ],
+      "purl": "pkg:generic/jarvis-port-paperclip-death-diagnosis@76e93e69032b5e95ea6023fbfba7c8f02b5ffb77",
+      "properties": [
+        {
+          "name": "liuhao:ported-from",
+          "value": "paperclipai/paperclip"
+        },
+        {
+          "name": "liuhao:upstream-commit",
+          "value": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+        },
+        {
+          "name": "liuhao:jarvis-path",
+          "value": "src/dual_engine/death_diagnosis.py"
+        },
+        {
+          "name": "liuhao:jarvis-paths",
+          "value": "src/dual_engine/death_diagnosis.py; sidecar/src/death-diagnosis.ts; src/observability/death_report.py"
+        },
+        {
+          "name": "liuhao:upstream-paths",
+          "value": "packages/shared/src/validators"
+        },
+        {
+          "name": "liuhao:feature-flag",
+          "value": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no verdict fabricated)"
+        },
+        {
+          "name": "liuhao:wiring-status",
+          "value": "wired default on: death diagnosis judgement"
+        },
+        {
+          "name": "liuhao:license-file",
+          "value": "src/integrations/paperclip/LICENSE.txt"
+        },
+        {
+          "name": "liuhao:notices-file",
+          "value": "src/integrations/paperclip/THIRD_PARTY_NOTICES.md"
+        }
+      ]
+    },
+    {
+      "type": "library",
       "bom-ref": "pkg:generic/jarvis-port-paperclip-decision-twin@76e93e69032b5e95ea6023fbfba7c8f02b5ffb77",
       "name": "paperclip/decision_twin",
       "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77",
@@ -7215,6 +7306,35 @@
         {
           "name": "liuhao:ported-into",
           "value": "sidecar/src/dashboard-analytics.ts (IPC dashboard.analytics; Python adapter src/dual_engine/dashboard_analytics.py + src/gateway/dashboard.py)"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:generic/jarvis-dual-engine-paperclip-dual-engine-death-diagnosis@76e93e69032b5e95ea6023fbfba7c8f02b5ffb77",
+      "name": "paperclip/dual-engine-death-diagnosis",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77",
+      "description": "Dual-engine component registered in compliance/DUAL-ENGINE-SBOM.json (upstream_core_port); bundled via packaging/dual-engine-manifest.json",
+      "purl": "pkg:generic/jarvis-dual-engine-paperclip-dual-engine-death-diagnosis@76e93e69032b5e95ea6023fbfba7c8f02b5ffb77",
+      "properties": [
+        {
+          "name": "liuhao:registration",
+          "value": "compliance/DUAL-ENGINE-SBOM.json"
+        },
+        {
+          "name": "liuhao:dual-engine-type",
+          "value": "upstream_core_port"
+        },
+        {
+          "name": "liuhao:ported-into",
+          "value": "sidecar/src/death-diagnosis.ts (IPC death.diagnosis; Python adapter src/dual_engine/death_diagnosis.py + src/observability/death_report.py diagnose/_derive_death_kind)"
         }
       ],
       "licenses": [
@@ -14846,6 +14966,10 @@
         {
           "name": "liuhao:notices-file",
           "value": "src/integrations/rakazo/THIRD_PARTY_NOTICES.md"
+        },
+        {
+          "name": "liuhao:notice-file",
+          "value": "src/integrations/rakazo/NOTICE.txt"
         }
       ]
     },
@@ -14909,6 +15033,10 @@
         {
           "name": "liuhao:notices-file",
           "value": "src/integrations/rakazo/THIRD_PARTY_NOTICES.md"
+        },
+        {
+          "name": "liuhao:notice-file",
+          "value": "src/integrations/rakazo/NOTICE.txt"
         }
       ]
     },
@@ -15233,6 +15361,10 @@
         {
           "name": "liuhao:notices-file",
           "value": "src/integrations/rakazo/THIRD_PARTY_NOTICES.md"
+        },
+        {
+          "name": "liuhao:notice-file",
+          "value": "src/integrations/rakazo/NOTICE.txt"
         }
       ]
     },
@@ -15296,6 +15428,10 @@
         {
           "name": "liuhao:notices-file",
           "value": "src/integrations/rakazo/THIRD_PARTY_NOTICES.md"
+        },
+        {
+          "name": "liuhao:notice-file",
+          "value": "src/integrations/rakazo/NOTICE.txt"
         }
       ]
     },
@@ -15359,6 +15495,10 @@
         {
           "name": "liuhao:notices-file",
           "value": "src/integrations/rakazo/THIRD_PARTY_NOTICES.md"
+        },
+        {
+          "name": "liuhao:notice-file",
+          "value": "src/integrations/rakazo/NOTICE.txt"
         }
       ]
     },
@@ -15422,6 +15562,10 @@
         {
           "name": "liuhao:notices-file",
           "value": "src/integrations/rakazo/THIRD_PARTY_NOTICES.md"
+        },
+        {
+          "name": "liuhao:notice-file",
+          "value": "src/integrations/rakazo/NOTICE.txt"
         }
       ]
     },
@@ -15485,6 +15629,10 @@
         {
           "name": "liuhao:notices-file",
           "value": "src/integrations/rakazo/THIRD_PARTY_NOTICES.md"
+        },
+        {
+          "name": "liuhao:notice-file",
+          "value": "src/integrations/rakazo/NOTICE.txt"
         }
       ]
     },
@@ -15548,6 +15696,10 @@
         {
           "name": "liuhao:notices-file",
           "value": "src/integrations/rakazo/THIRD_PARTY_NOTICES.md"
+        },
+        {
+          "name": "liuhao:notice-file",
+          "value": "src/integrations/rakazo/NOTICE.txt"
         }
       ]
     },
@@ -15611,6 +15763,10 @@
         {
           "name": "liuhao:notices-file",
           "value": "src/integrations/rakazo/THIRD_PARTY_NOTICES.md"
+        },
+        {
+          "name": "liuhao:notice-file",
+          "value": "src/integrations/rakazo/NOTICE.txt"
         }
       ]
     },

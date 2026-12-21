@@ -2369,6 +2369,30 @@ JARVIS 双引擎随安装包分发 Node sidecar（无状态执行运行时，Pyt
   （80000 例差分对拍 0 不一致）。
   许可证文本：src/integrations/paperclip/LICENSE.txt。
 
++ Paperclip dual-engine death diagnosis — MIT，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，validator 判定形移植于
+  sidecar/src/death-diagnosis.ts（上游
+  packages/shared/src/validators/*，
+  上游源码未检出未复制，packages/shared package.json
+  license=MIT，根 LICENSE MIT，无 enterprise/ee 路径）；
+  死亡诊断判定（spawn/planned/clean-exit/信号
+  SIGKILL 已知/疑 OOM/未知、SIGBUS、SIGTERM、
+  其它信号与非零退出日志证据分支、凭空消失
+  疑 OOM/未定位、located/confidence 与
+  evidence/follow_up 选取、死亡类别派生优先级）
+  自 Python observability/death_report.py
+  diagnose/_derive_death_kind 移入本核
+  （Python 适配 src/dual_engine/death_diagnosis.py，
+  日志报错行文本提取留 Python，仅 typed facts
+  （类别/在位布尔/exit/信号/RSS 数值事实/
+  基础证据码/报错行在位）进 IPC，
+  reason/killed_by/spawn_error/日志原文不进；
+  global_legacy 信封），
+  Python 判定已删、核心不可用 fail-closed
+  （不编造诊断）
+  （80000 例差分对拍 0 不一致）。
+  许可证文本：src/integrations/paperclip/LICENSE.txt。
+
 ## 9. 备份增量引擎随包组件
 
 - restic 0.20.0 — BSD-2-Clause（Copyright (c) 2014, Alexander
