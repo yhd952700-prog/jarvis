@@ -17,6 +17,12 @@ from _ui2_adapter import write_adapter as _write_adapter
 from _ui2_adapter import adapter_text as _adapter_text
 ADAPTER = _adapter_text()  # index 内嵌段（F-02 旧 fork 已删）
 INDEX = (ROOT / "ui2-workbench" / "index.html").read_text(encoding="utf-8")
+# 懒加载拆分后渲染标签在 secondary chunk（settings/skills/profile
+# island 编译产物），宿主钩子仍在 index：合并面等强断言，chunk
+# 本身零后端路径（单接缝不因拆分放宽）。
+SECONDARY = (ROOT / "ui2-workbench" / "assets" /
+             "secondary-islands.js").read_text(encoding="utf-8")
+SURFACE = INDEX + SECONDARY
 # console 退役步6（第三十一批）：旧 registry present-only——整面
 # 缺席不在收集期 FileNotFound 全红（ui2 用例照跑），在位残缺照报。
 _REGISTRY_PATH = ROOT / "console-src" / "src" / "pages" / "registry.ts"
@@ -354,7 +360,8 @@ def test_index_pages35c_card_uses_adapter_only_no_backend_paths():
     for label in ("连接中心", "操作台", "主机命令白名单", "备份与恢复",
                   "共享话题", "反馈与支持", "我的数据", "运行概况",
                   "总览", "自改审查"):
-        assert label in INDEX, label
+        assert label in SURFACE, label
+    assert "/v1/" not in SECONDARY  # 懒 chunk 同守单接缝
     # 单接缝纪律：页面零后端路径
     assert PAGE.count("/v1/") == 1 and 'navigator.serviceWorker.register("/v1/push/sw.js"' in PAGE
 
@@ -530,7 +537,7 @@ def test_index_pages35d_card_uses_adapter_only_no_backend_paths():
     assert "p35Snapshot" in INDEX and "p35dLoad" in INDEX
     for label in ("保险库（后端凭据库）", "时区与账号设置", "全局搜索",
                   "主机健康", "桌面版下载", "设置聚合"):
-        assert label in INDEX, label
+        assert label in SURFACE, label
     # 单接缝纪律：页面零后端路径；完整凭据不在小卡取回
     assert PAGE.count("/v1/") == 1 and 'navigator.serviceWorker.register("/v1/push/sw.js"' in PAGE
     # 完整凭据不在 p35 小卡取回：页面唯一 getVaultEntry 调用是保险库
@@ -668,20 +675,20 @@ P35E_WRITE_OPS = [
 
 
 def test_index_pages35e_operable_card_wiring():
-    assert "p35eCardHTML" not in INDEX and "p35OpsSnapshot" in INDEX
-    assert "p35OpsAction" in INDEX and "可操作 · 提醒" in INDEX
+    assert "p35eCardHTML" not in SURFACE and "p35OpsSnapshot" in INDEX
+    assert "p35OpsAction" in INDEX and "可操作 · 提醒" in SURFACE
     for name in P35E_WRITE_OPS:
         assert name in INDEX, name  # 页面真触发，不再只接 adapter
     for label in ("可操作", "新建提醒", "手动跑", "全部确认", "提交反馈",
                   "立即备份", "恢复最近备份", "同步时区", "紧急停止",
                   "锁定保险库", "撤销连接", "原型模式未连接后端"):
-        assert label in INDEX, label
+        assert label in SURFACE, label
     # 单接缝：index 零后端路径
     assert PAGE.count("/v1/") == 1 and 'navigator.serviceWorker.register("/v1/push/sw.js"' in PAGE
     # 危险动作二次确认文案在位（删除/撤销/恢复/急停）
     for msg in ("删除例行", "删除提醒", "撤销连接", "再次确认：真的恢复最近备份",
                 "再次确认：真的紧急停止", "风险档位"):
-        assert msg in INDEX, msg
+        assert msg in SURFACE, msg
 
 
 def test_pages35e_actions_behavior_via_node_harness(tmp_path):
@@ -796,19 +803,19 @@ P35F_OPS = [
 
 
 def test_index_pages35f_operable2_card_wiring():
-    assert "p35fCardHTML" not in INDEX and "可操作二 · 例行新建" in INDEX
+    assert "p35fCardHTML" not in SURFACE and "可操作二 · 例行新建" in SURFACE
     for name in P35F_OPS:
         assert name in INDEX, name  # 页面真触发
     for label in ("可操作二", "新建例行", "逐条打勾", "交接", "导入技能",
                   "主机命令白名单", "锁定操作台", "自改批准链", "下载ZIP",
                   "删除我的数据", "解锁保险库", "生成强密码", "连Notion",
                   "全局搜索", "常驻轮询", "自动同步到后端"):
-        assert label in INDEX, label
+        assert label in SURFACE, label
     assert PAGE.count("/v1/") == 1 and 'navigator.serviceWorker.register("/v1/push/sw.js"' in PAGE  # 单接缝
     # 危险动作确认文案 + 凭据不留存口径
     for msg in ("再次确认：真的合入", "再次确认：真的回滚",
                 "打字「删除我的数据」", "只发后端", "不显示假成功"):
-        assert msg in INDEX, msg
+        assert msg in SURFACE, msg
     # adapter:下载面/导入/白名单删除查询参数契约
     for frag in ("downloadMyDataZip", "downloadOpsLedger", "importSkill",
                  "?confirm=", "content-disposition"):
