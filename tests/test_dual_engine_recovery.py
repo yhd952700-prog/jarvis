@@ -6798,3 +6798,102 @@ def test_facade_queued_emergency_stop_stand_down_reports_not_latched(
     finally:
         release_queued_estop.set()
         sup.stop()
+
+
+def test_plain_stop_queued_before_first_start_not_resurrected():
+    """Regression (70B): 64B refuses start() entered after a
+    plain stop intent whose kill still queues, but only when
+    a child was already installed (the fence keys on the
+    installed child's stop blessing). Before the first
+    install there is no blessing, so a stop queued ahead of
+    the first start was invisible: start() entered after the
+    intent queued, won the lifecycle lock ahead of the stop,
+    spawned RUNNING, and the queued stop then stood down
+    (67B blessing) -- the explicit stop was defeated and the
+    sidecar resurrected past it, while status meanwhile read
+    not_started + needs_manual_restart=False. The standing
+    stop intent must refuse the later start (and ensure's
+    lazy start) promptly and read stopping/manual-restart
+    until the queued stop lands; a start after the stop has
+    completed stays an explicit action."""
+    import threading
+
+    config = SidecarConfig(
+        startup_timeout_s=10.0, shutdown_grace_s=2.0,
+        request_timeout_s=5.0, max_restarts=5,
+        restart_window_s=30.0, backoff_base_s=0.1,
+        backoff_max_s=1.0, health_probe_interval_s=60.0)
+    sup = SidecarSupervisor(config)
+    release_queued_stop = threading.Event()
+
+    class GatedLifecycleLock:
+        """Real RLock, except the queued-stop thread's first
+        acquire waits until released: forces the later start
+        to win the lock ahead of the queued stop."""
+
+        def __init__(self):
+            self._inner = threading.RLock()
+            self._gated = False
+
+        def acquire(self, timeout=-1):
+            if (threading.current_thread().name
+                    == "queued-stop-first"
+                    and not self._gated):
+                self._gated = True
+                release_queued_stop.wait(timeout=15.0)
+            if timeout == -1:
+                return self._inner.acquire()
+            return self._inner.acquire(timeout=timeout)
+
+        def release(self):
+            self._inner.release()
+
+        def __enter__(self):
+            self.acquire()
+            return self
+
+        def __exit__(self, *exc):
+            self.release()
+
+    try:
+        assert sup.status()["state"] == "not_started"
+        with sup._lock:
+            generation_before = sup._stop_generation
+        sup._lifecycle_lock = GatedLifecycleLock()  # type: ignore[assignment]
+        stopper = threading.Thread(
+            target=sup.stop, name="queued-stop-first")
+        try:
+            stopper.start()
+            assert wait_until(
+                lambda: sup._stop_generation
+                != generation_before), "stop intent never landed"
+            status = sup.status()
+            assert status["state"] == "stopping", status
+            assert status["needs_manual_restart"] is True, status
+            started = time.monotonic()
+            with pytest.raises(SidecarError) as exc:
+                sup.start()
+            assert "sidecar_stopped" in exc.value.message
+            assert time.monotonic() - started < 4.0, (
+                "start entered after stop intent queued "
+                "instead of refusing promptly")
+            with pytest.raises(SidecarError) as exc:
+                sup.ensure_running(allow_start=True, wait_s=5.0)
+            assert "sidecar_stopped" in exc.value.message
+            assert sup.pid is None
+        finally:
+            release_queued_stop.set()
+            stopper.join(timeout=15.0)
+        assert not stopper.is_alive()
+        assert sup.state is SupervisorState.STOPPED
+        assert sup.pid is None
+        # A start after the stop has completed stays an
+        # explicit action; a fresh stop still stops.
+        sup.start()
+        assert sup.status()["state"] == "running"
+        assert sup.health()["status"] == "ok"
+        sup.stop()
+        assert sup.state is SupervisorState.STOPPED
+    finally:
+        release_queued_stop.set()
+        sup.stop()

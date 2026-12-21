@@ -327,6 +327,29 @@ Type: files; Name: "{userprograms}\Jarvis\卸载 Jarvis.lnk"
 Type: files; Name: "{userprograms}\Jarvis\Jarvis · 贾维斯.lnk"
 Type: files; Name: "{userprograms}\Jarvis\卸载 Jarvis · 贾维斯.lnk"
 Type: dirifempty; Name: "{userprograms}\Jarvis"
+; 已知链双位置同删（第七十批 C）：[Icons] 的 {group}/{autodesktop}
+; 随安装模式落公共 Programs/Public 桌面（全机）或用户文件夹
+; （单用户），PS1/NSI 收尾链恒在用户位置——上集只删
+; {autodesktop}（随本卸载器模式）+ {userprograms}，全机装后单
+; 用户覆盖卸载（或反之）时另一位置的桌面/组链全成孤儿指向已删
+; 程序树。已知链名在用户+公共双位置同删，组目录仍空才删、
+; 不递归，用户自加件保留；单用户卸载删公共位置无权限时 Inno
+; 只记日志不阻断卸载。
+Type: files; Name: "{userdesktop}\Jarvis.lnk"
+Type: files; Name: "{userdesktop}\Jarvis · 贾维斯.lnk"
+Type: files; Name: "{commondesktop}\Jarvis.lnk"
+Type: files; Name: "{commondesktop}\Jarvis · 贾维斯.lnk"
+Type: files; Name: "{commonprograms}\Jarvis.lnk"
+Type: files; Name: "{commonprograms}\Jarvis\Jarvis.lnk"
+Type: files; Name: "{commonprograms}\Jarvis\使用说明.lnk"
+Type: files; Name: "{commonprograms}\Jarvis\许可证与合规材料（离线）.lnk"
+Type: files; Name: "{commonprograms}\Jarvis\收集诊断信息（离线）.lnk"
+Type: files; Name: "{commonprograms}\Jarvis\测试证书工具（安装信任）.lnk"
+Type: files; Name: "{commonprograms}\Jarvis\测试证书工具（移除信任）.lnk"
+Type: files; Name: "{commonprograms}\Jarvis\卸载 Jarvis.lnk"
+Type: files; Name: "{commonprograms}\Jarvis\Jarvis · 贾维斯.lnk"
+Type: files; Name: "{commonprograms}\Jarvis\卸载 Jarvis · 贾维斯.lnk"
+Type: dirifempty; Name: "{commonprograms}\Jarvis"
 ; ── 卸载不留「能直接登录的残迹」（无条件的运行痕迹，不问用户）──────────────
 ; run\instance.json 含进程 pid 与地址；config\current_url.txt 记录本次控制台地址；
 ; .jarvis-startup-probe-* 是启动探针临时文件；bootstrap.log 可能含异常堆栈与
@@ -2216,9 +2239,35 @@ begin
     begin
       DeleteFile(ExpandConstant('{autodesktop}\Jarvis.lnk'));
       DeleteFile(ExpandConstant('{autodesktop}\Jarvis · 贾维斯.lnk'));
+      { 双位置同删（第七十批 C，同 [UninstallDelete]）：上次全机
+        装的链在公共桌面、PS1/单用户装的在用户桌面，只删
+        {autodesktop} 随本次模式解析的那一处，另一处 opt-out
+        后原样留着。无权限删公共位置时 DeleteFile 只返回
+        False，不阻断安装。 }
+      DeleteFile(ExpandConstant('{userdesktop}\Jarvis.lnk'));
+      DeleteFile(ExpandConstant('{userdesktop}\Jarvis · 贾维斯.lnk'));
+      DeleteFile(ExpandConstant('{commondesktop}\Jarvis.lnk'));
+      DeleteFile(ExpandConstant('{commondesktop}\Jarvis · 贾维斯.lnk'));
     end;
     if WizardNoIcons then
+    begin
       DeleteFile(ExpandConstant('{userprograms}\Jarvis.lnk'));
+      { 公共开始菜单同集删（第七十批 C）：全机装的组链在
+        {commonprograms}，本次单用户 /NOICONS 时 {group} 解析
+        到用户组、InstallDelete 清不到公共组，已知链名逐个删、
+        组目录空才删（RemoveDir 非空自动失败），不递归。 }
+      DeleteFile(ExpandConstant('{commonprograms}\Jarvis.lnk'));
+      DeleteFile(ExpandConstant('{commonprograms}\Jarvis\Jarvis.lnk'));
+      DeleteFile(ExpandConstant('{commonprograms}\Jarvis\使用说明.lnk'));
+      DeleteFile(ExpandConstant('{commonprograms}\Jarvis\许可证与合规材料（离线）.lnk'));
+      DeleteFile(ExpandConstant('{commonprograms}\Jarvis\收集诊断信息（离线）.lnk'));
+      DeleteFile(ExpandConstant('{commonprograms}\Jarvis\测试证书工具（安装信任）.lnk'));
+      DeleteFile(ExpandConstant('{commonprograms}\Jarvis\测试证书工具（移除信任）.lnk'));
+      DeleteFile(ExpandConstant('{commonprograms}\Jarvis\卸载 Jarvis.lnk'));
+      DeleteFile(ExpandConstant('{commonprograms}\Jarvis\Jarvis · 贾维斯.lnk'));
+      DeleteFile(ExpandConstant('{commonprograms}\Jarvis\卸载 Jarvis · 贾维斯.lnk'));
+      RemoveDir(ExpandConstant('{commonprograms}\Jarvis'));
+    end;
     { marker 必须 UTF-8（带 BOM）：安装路径可能含中文/非 ASCII 字符，用系统
       ANSI 代码页写会在非中文系统上变成乱码，启动器就找不到数据目录。
       SaveStringsToUTF8File 实测写出 EF BB BF + UTF-8 + CRLF；启动器按

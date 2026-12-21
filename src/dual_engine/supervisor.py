@@ -392,6 +392,18 @@ class SidecarSupervisor:
         # stand down (67B plain-stop twin) instead of
         # re-asserting the latch over the recovery.
         self._child_emergency_generation: int | None = None
+        # Queued plain-stop generation (70B): the latest
+        # stop() intent whose body has not run yet, cleared
+        # by that stop when it lands or stands down (only
+        # if no later stop superseded it). The 63B pending
+        # fence keys on the installed child's blessing, so
+        # before the first install a queued stop was
+        # invisible: start() entered after it won the lock,
+        # spawned RUNNING, and the queued stop stood down
+        # under the fresh blessing (67B) -- the explicit
+        # stop defeated outright, status reading
+        # not_started meanwhile.
+        self._queued_stop_generation: int | None = None
         self._spawn_stop_local = threading.local()
         self._call_slots = threading.BoundedSemaphore(
             _MAX_CONCURRENT_CALLS)
@@ -527,7 +539,12 @@ class SidecarSupervisor:
             # The standing truth is stopping, and only an
             # explicit restart recovers.
             stop_pending = (
-                self._child_stop_generation is not None
+                (self._queued_stop_unfulfilled_locked()
+                 and self._state in (
+                     SupervisorState.STOPPED,
+                     SupervisorState.STARTING,
+                     SupervisorState.STOPPING))
+                or (self._child_stop_generation is not None
                 and self._child_stop_generation
                 != self._stop_generation
                 and (self._state in (
@@ -542,10 +559,11 @@ class SidecarSupervisor:
                     # with no manual-restart surface was the
                     # same healthy lie in FAILED dress.
                     or (self._state is SupervisorState.FAILED
-                        and self._recovery_blocked_by_survivor)))
+                        and self._recovery_blocked_by_survivor))))
             if stop_pending:
                 state_value = SupervisorState.STOPPING.value
             if (state is SupervisorState.STOPPED
+                    and not stop_pending
                     and not self._ever_started
                     and not self._emergency_stopped
                     and self._last_error is None):
@@ -1007,6 +1025,19 @@ class SidecarSupervisor:
                 retryable=True,
             )
 
+    def _queued_stop_unfulfilled_locked(self) -> bool:
+        """A stop() intent still queued (70B) that no manual
+        install entered after it has superseded: the queued
+        generation stands ahead of the installed child's
+        blessing, or there is no blessing yet (stop queued
+        before the first install, where the 63B blessing
+        fence cannot see it). Caller holds ``_lock``."""
+        return (
+            self._queued_stop_generation is not None
+            and (self._child_stop_generation is None
+                 or self._child_stop_generation
+                 < self._queued_stop_generation))
+
     def _stop_intent_pending(self) -> bool:
         """Plain stop intent newer than the installed
         child's blessing (63B): the stop was requested
@@ -1019,9 +1050,10 @@ class SidecarSupervisor:
         see it) and even while the kill still queues."""
         with self._lock:
             return (
-                self._child_stop_generation is not None
-                and self._child_stop_generation
-                != self._stop_generation)
+                self._queued_stop_unfulfilled_locked()
+                or (self._child_stop_generation is not None
+                    and self._child_stop_generation
+                    != self._stop_generation))
 
     def _latch_emergency_stop(self) -> int:
         """Set the emergency latch (no kill): callers fail closed
@@ -1124,7 +1156,12 @@ class SidecarSupervisor:
         with self._lock:
             stop_generation_at_entry = self._stop_generation
             stop_pending_at_entry = (
-                self._child_stop_generation is not None
+                (self._queued_stop_unfulfilled_locked()
+                 and self._state in (
+                     SupervisorState.STOPPED,
+                     SupervisorState.STARTING,
+                     SupervisorState.STOPPING))
+                or (self._child_stop_generation is not None
                 and self._child_stop_generation
                 != self._stop_generation
                 and (self._state in (
@@ -1138,7 +1175,7 @@ class SidecarSupervisor:
                     # it landed; refuse promptly with the
                     # standing stop reason instead.
                     or (self._state is SupervisorState.FAILED
-                        and self._recovery_blocked_by_survivor)))
+                        and self._recovery_blocked_by_survivor))))
         if stop_pending_at_entry:
             # Entered after the plain stop intent landed
             # (64B), kill still queued: queueing here either
@@ -1574,6 +1611,20 @@ class SidecarSupervisor:
         with self._lock:
             self._stop_generation += 1
             stop_generation = self._stop_generation
+            self._queued_stop_generation = stop_generation
+        try:
+            self._stop_queued(stop_generation)
+        finally:
+            with self._lock:
+                # Clear only our own intent: a later stop
+                # queued behind this one owns the field now
+                # and its intent must stay standing until
+                # its own body lands or stands down (70B).
+                if (self._queued_stop_generation
+                        == stop_generation):
+                    self._queued_stop_generation = None
+
+    def _stop_queued(self, stop_generation: int) -> None:
         with self._lifecycle_lock:
             with self._lock:
                 # >=, not ==: a second stop queued behind
@@ -1778,9 +1829,10 @@ class SidecarSupervisor:
             state = self._state
             stop_generation_at_entry = self._stop_generation
             stop_intent_pending = (
-                self._child_stop_generation is not None
-                and self._child_stop_generation
-                != self._stop_generation)
+                self._queued_stop_unfulfilled_locked()
+                or (self._child_stop_generation is not None
+                    and self._child_stop_generation
+                    != self._stop_generation))
         if stop_intent_pending:
             # Entered after the plain stop intent landed
             # (63B), kill still queued and child still
