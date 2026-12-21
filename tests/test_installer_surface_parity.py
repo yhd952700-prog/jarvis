@@ -1777,3 +1777,45 @@ def test_install_location_note_refreshed_every_install_all_faces() -> None:
     assert len(finish) == 1, finish
     nsi_uninstall = NSI[NSI.index('Section "Uninstall"'):]
     assert 'RMDir /r "$INSTDIR"' in nsi_uninstall
+
+
+def test_data_dir_skeleton_created_all_faces() -> None:
+    """Data dir + config/workspace/data/logs skeleton on every face.
+
+    ISS [Dirs] creates the data dir itself, its four subdirs and the
+    backup root (all uninsneveruninstall: uninstall keeps data).
+    The zip PS1 (shared as the NSI finish step) created only the
+    backup root -- the data dir and subdirs were never created, so
+    data-dir.txt / install-info.json / the location note pointed at
+    a directory that does not exist until first launch, unlike an
+    ISS install.  Creation must sit after the -PreflightOnly exit
+    (preflight stays zero-mutation) and before data-dir.txt is
+    written claiming the location.
+    """
+    dirs = ISS.split("[Dirs]", 1)[1].split("[Registry]", 1)[0]
+    assert 'Name: "{code:GetDataDir}"; Flags: uninsneveruninstall' in dirs
+    for sub in ("config", "workspace", "data", "logs"):
+        assert (
+            f'Name: "{{code:GetDataDir}}\\{sub}"; '
+            "Flags: uninsneveruninstall"
+        ) in dirs, sub
+    assert 'Name: "{code:GetBackupRoot}"' in dirs
+    # PS1 creates the same skeleton (NSI inherits via finish PS1).
+    assert '"config", "workspace", "data", "logs"' in PS1, (
+        "PS1 面不建数据目录四子目录骨架"
+    )
+    skeleton = PS1.index('"config", "workspace", "data", "logs"')
+    block = PS1[skeleton:skeleton + 400]
+    assert "Join-Path $DataDir" in block
+    assert "New-Item -ItemType Directory" in block
+    # After the zero-mutation preflight exit, before data-dir.txt.
+    assert PS1.index("if ($PreflightOnly)") < skeleton
+    assert skeleton < PS1.index('"data-dir.txt"), $DataDir'), (
+        "数据骨架须在写 data-dir.txt 之前建好"
+    )
+    # NSI inherits via its non-preflight PS1 finish call.
+    calls = [line for line in NSI.splitlines()
+             if "nsExec::ExecToLog" in line
+             and "Install-Jarvis.ps1" in line]
+    finish = [line for line in calls if "-PreflightOnly" not in line]
+    assert len(finish) == 1, finish
