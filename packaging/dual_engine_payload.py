@@ -912,6 +912,7 @@ _REGISTERED_COMPONENTS = {
     ('paperclip-safe-name', '76e93e69032b5e95ea6023fbfba7c8f02b5ffb77', 'MIT', 'upstream_core_port', 'append', 'paperclip/dual-engine-safe-name'),
     ('paperclip-notify-shorten', '76e93e69032b5e95ea6023fbfba7c8f02b5ffb77', 'MIT', 'upstream_core_port', 'append', 'paperclip/dual-engine-notify-shorten'),
     ('paperclip-briefing-speech', '76e93e69032b5e95ea6023fbfba7c8f02b5ffb77', 'MIT', 'upstream_core_port', 'append', 'paperclip/dual-engine-briefing-speech'),
+    ('openclaw-utf16-slice', '66c4daa2e1182e05f4b58a4629e603a9e7b3ce5b', 'MIT', 'upstream_core_port', 'append', 'openclaw/dual-engine-utf16-slice'),
     ('jarvis-go-engine', '1.0.0', 'Proprietary', 'first_party', 'append', 'jarvis-go-engine'),
 }
 

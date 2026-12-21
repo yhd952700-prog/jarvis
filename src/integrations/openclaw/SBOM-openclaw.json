@@ -22,11 +22,16 @@
       "dependencies_introduced": [],
       "feature_flag": "JARVIS_OPENCLAW_UTF16_SLICE_ENABLED (default on; explicit 0/false/no/off rolls back)",
       "jarvis_path": "src/integrations/openclaw/utf16_slice.py",
+      "jarvis_paths": [
+        "src/integrations/openclaw/utf16_slice.py",
+        "sidecar/src/utf16-slice.ts",
+        "src/dual_engine/utf16_slice.py"
+      ],
       "license": "MIT",
       "license_file": "src/integrations/openclaw/LICENSE.txt (verbatim upstream LICENSE)",
-      "modifications": "Code-level rewrite TypeScript->Python on UTF-16 code units (utf-16-le/surrogatepass) to keep JS index contract; flag gate default on (2026-12-19); approval-card field-fit preserves approval id tail.",
+      "modifications": "Dual-engine ninety-ninth batch A (2026-12-21): UTF-16-safe slicing/truncation judgement (trailing high-surrogate avoidance, negative indices counted in UTF-16 code units, surrogate pairs never split, math.floor limit, exceeds-limit check, marker reserve and Python rstrip trim, old weird-type error order) true-ported to TypeScript sole authority sidecar/src/utf16-slice.ts (IPC utf16.slice, global_legacy envelope guard, fail-closed no fallback); Python src/integrations/openclaw/utf16_slice.py judgement deleted, adapter only over src/dual_engine/utf16_slice.py (the text itself and UTF-16 encode/decode stay Python single truth; only typed facts -- per-unit surrogate class, per-codepoint unit count and Python-whitespace class, index/limit kind and value -- cross IPC, never the text). Registered port judgement preserved verbatim (80000-case differential parity vs deleted Python, 0 mismatches). Flag gate default on (2026-12-19) and channel fail-open-to-original caller behaviour unchanged.",
       "notice_file": null,
-      "port_type": "rewrite (semantics item-by-item; no TS text copied verbatim)",
+      "port_type": "TypeScript core port (sidecar/src/utf16-slice.ts) + Python adapter; registered port judgement, no verbatim copy",
       "upstream_paths": [
         "packages/normalization-core/src/utf16-slice.ts"
       ],
@@ -34,7 +39,7 @@
       "wired_into": [
         "src/ai/channels.py"
       ],
-      "wiring_status": "wired: channels outbound truncation (default on, fail-open)"
+      "wiring_status": "wired: channels outbound truncation via TS utf16-slice core (default on, fail-open to original at caller; core unavailable raises)"
     },
     {
       "dependencies_introduced": [],

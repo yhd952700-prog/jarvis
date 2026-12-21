@@ -131,3 +131,34 @@ SOFTWARE.
   package's re-export, and compliance registration. SBOM entry
   removed in the same change; the historical records above remain
   as history. No other module, license text, or dependency changed.
+
+## Dual-engine ninety-ninth batch A: utf16 slice core (2026-12-21)
+- sidecar/src/utf16-slice.ts: UTF-16-safe slicing/truncation
+  judgement after packages/normalization-core/src/utf16-slice.ts
+  @ 66c4daa2e1182e05f4b58a4629e603a9e7b3ce5b (MIT; root LICENSE
+  MIT, no enterprise/ee paths). IPC utf16.slice with
+  global_legacy envelope guard (payload
+  space_id/utf16_slice_space_id cross-space claim
+  refused); registered port judgement preserved
+  verbatim (80000-case differential parity vs deleted Python, 0
+  mismatches).
++ OpenClaw dual-engine utf16 slice — MIT，commit
+  66c4daa2e1182e05f4b58a4629e603a9e7b3ce5b，判定移植于
+  sidecar/src/utf16-slice.ts（上游
+  packages/normalization-core/src/utf16-slice.ts，
+  上游源码未检出未复制，根 LICENSE MIT，
+  无 enterprise/ee 路径）；
+  UTF-16 安全切片/截断判定（尾随高代理避让、
+  负索引单位计数、代理对不劈开、floor 限额、
+  超限判定、marker 预留与 rstrip，
+  旧怪类型错误序）
+  自 Python integrations/openclaw/utf16_slice.py 移入本核
+  （Python 适配 src/dual_engine/utf16_slice.py，
+  原文与 UTF-16 编解码留
+  Python，仅 typed facts 进 IPC，原文不进；
+  global_legacy 信封），
+  Python 判定已删、核心不可用 fail-closed
+  （RuntimeError，不编造截断结果；
+  渠道调用方既有 fail-open 回原文不变）
+  （80000 例差分对拍 0 不一致）。
+  许可证文本：src/integrations/openclaw/LICENSE.txt。

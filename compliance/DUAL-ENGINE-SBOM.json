@@ -548,6 +548,21 @@
       "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
     },
     {
+      "delete_old": "src/integrations/openclaw/utf16_slice.py Python judgement deleted (UTF-16-safe slicing/truncation: trailing high-surrogate avoidance, negative indices counted in UTF-16 code units, surrogate pairs never split, math.floor limit, exceeds-limit check, marker reserve and Python rstrip trim, old weird-type error order); module is now an adapter over src/dual_engine/utf16_slice.py (the text itself and UTF-16 encode/decode stay Python single truth; only typed facts -- per-unit surrogate class, per-codepoint unit count and Python-whitespace class, index/limit kind and value -- cross IPC, never the text; unit ranges map back locally), sidecar unavailable fails closed with RuntimeError (no fabricated slicing result; channel caller keeps documented fail-open-to-original)",
+      "license": "MIT",
+      "license_file": "src/integrations/openclaw/LICENSE.txt",
+      "name": "openclaw-utf16-slice",
+      "notice_note": "UTF-16 slice port after OpenClaw packages/normalization-core/src/utf16-slice.ts (path as registered in src/integrations/openclaw/SBOM-openclaw.json; upstream source not checked out or copied), covered by repository root LICENSE MIT (bundled src/integrations/openclaw/LICENSE.txt); no enterprise/ee/AGPL/BSL/SSPL paths. Registered port judgement moved verbatim (80000-case differential parity vs deleted Python, 0 mismatches).",
+      "paths": [
+        "packages/normalization-core/src/utf16-slice.ts"
+      ],
+      "ported_into": "sidecar/src/utf16-slice.ts (IPC utf16.slice; Python adapter src/dual_engine/utf16_slice.py + src/integrations/openclaw/utf16_slice.py shapes)",
+      "sbom_action": "append",
+      "sbom_component_name": "openclaw/dual-engine-utf16-slice",
+      "type": "upstream_core_port",
+      "version": "66c4daa2e1182e05f4b58a4629e603a9e7b3ce5b"
+    },
+    {
       "license": "Proprietary",
       "name": "jarvis-go-engine",
       "note": "JARVIS 自有 Go 引擎（go-engine/，仅 Go 标准库 BSD-3 静态链入），file.sha256 唯一权威、无状态判定侧车；随包路径 go-engine/bin/jarvis-go-engine.exe，CI 按 go-engine/go.mod 编译 win-amd64，stage PE 形态门 + 组装精确集 + Windows engine.hello 冒烟。",

@@ -779,7 +779,7 @@ registered client credentials.
 ## OpenClaw
 移植包：`src/integrations/openclaw/`
 
-#### `src/integrations/openclaw/THIRD_PARTY_NOTICES.md` (md5 `dc8923975eae8aa678665bc1534ece32`, 6890 bytes, verbatim)
+#### `src/integrations/openclaw/THIRD_PARTY_NOTICES.md` (md5 `8707b978a7494c2039dc49ccafeabb7d`, 8390 bytes, verbatim)
 
 ````markdown
 # Third-party notices — OpenClaw design ports (F line)
@@ -915,9 +915,40 @@ SOFTWARE.
   package's re-export, and compliance registration. SBOM entry
   removed in the same change; the historical records above remain
   as history. No other module, license text, or dependency changed.
+
+## Dual-engine ninety-ninth batch A: utf16 slice core (2026-12-21)
+- sidecar/src/utf16-slice.ts: UTF-16-safe slicing/truncation
+  judgement after packages/normalization-core/src/utf16-slice.ts
+  @ 66c4daa2e1182e05f4b58a4629e603a9e7b3ce5b (MIT; root LICENSE
+  MIT, no enterprise/ee paths). IPC utf16.slice with
+  global_legacy envelope guard (payload
+  space_id/utf16_slice_space_id cross-space claim
+  refused); registered port judgement preserved
+  verbatim (80000-case differential parity vs deleted Python, 0
+  mismatches).
++ OpenClaw dual-engine utf16 slice — MIT，commit
+  66c4daa2e1182e05f4b58a4629e603a9e7b3ce5b，判定移植于
+  sidecar/src/utf16-slice.ts（上游
+  packages/normalization-core/src/utf16-slice.ts，
+  上游源码未检出未复制，根 LICENSE MIT，
+  无 enterprise/ee 路径）；
+  UTF-16 安全切片/截断判定（尾随高代理避让、
+  负索引单位计数、代理对不劈开、floor 限额、
+  超限判定、marker 预留与 rstrip，
+  旧怪类型错误序）
+  自 Python integrations/openclaw/utf16_slice.py 移入本核
+  （Python 适配 src/dual_engine/utf16_slice.py，
+  原文与 UTF-16 编解码留
+  Python，仅 typed facts 进 IPC，原文不进；
+  global_legacy 信封），
+  Python 判定已删、核心不可用 fail-closed
+  （RuntimeError，不编造截断结果；
+  渠道调用方既有 fail-open 回原文不变）
+  （80000 例差分对拍 0 不一致）。
+  许可证文本：src/integrations/openclaw/LICENSE.txt。
 ````
 
-#### `src/integrations/openclaw/SBOM-openclaw.json` (md5 `d6dce1762e061998b135d7c5f072c7b1`, 4565 bytes, verbatim)
+#### `src/integrations/openclaw/SBOM-openclaw.json` (md5 `d22f7d34fccc8262763048d70145b66e`, 5649 bytes, verbatim)
 
 ````json
 {
@@ -944,11 +975,16 @@ SOFTWARE.
       "dependencies_introduced": [],
       "feature_flag": "JARVIS_OPENCLAW_UTF16_SLICE_ENABLED (default on; explicit 0/false/no/off rolls back)",
       "jarvis_path": "src/integrations/openclaw/utf16_slice.py",
+      "jarvis_paths": [
+        "src/integrations/openclaw/utf16_slice.py",
+        "sidecar/src/utf16-slice.ts",
+        "src/dual_engine/utf16_slice.py"
+      ],
       "license": "MIT",
       "license_file": "src/integrations/openclaw/LICENSE.txt (verbatim upstream LICENSE)",
-      "modifications": "Code-level rewrite TypeScript->Python on UTF-16 code units (utf-16-le/surrogatepass) to keep JS index contract; flag gate default on (2026-12-19); approval-card field-fit preserves approval id tail.",
+      "modifications": "Dual-engine ninety-ninth batch A (2026-12-21): UTF-16-safe slicing/truncation judgement (trailing high-surrogate avoidance, negative indices counted in UTF-16 code units, surrogate pairs never split, math.floor limit, exceeds-limit check, marker reserve and Python rstrip trim, old weird-type error order) true-ported to TypeScript sole authority sidecar/src/utf16-slice.ts (IPC utf16.slice, global_legacy envelope guard, fail-closed no fallback); Python src/integrations/openclaw/utf16_slice.py judgement deleted, adapter only over src/dual_engine/utf16_slice.py (the text itself and UTF-16 encode/decode stay Python single truth; only typed facts -- per-unit surrogate class, per-codepoint unit count and Python-whitespace class, index/limit kind and value -- cross IPC, never the text). Registered port judgement preserved verbatim (80000-case differential parity vs deleted Python, 0 mismatches). Flag gate default on (2026-12-19) and channel fail-open-to-original caller behaviour unchanged.",
       "notice_file": null,
-      "port_type": "rewrite (semantics item-by-item; no TS text copied verbatim)",
+      "port_type": "TypeScript core port (sidecar/src/utf16-slice.ts) + Python adapter; registered port judgement, no verbatim copy",
       "upstream_paths": [
         "packages/normalization-core/src/utf16-slice.ts"
       ],
@@ -956,7 +992,7 @@ SOFTWARE.
       "wired_into": [
         "src/ai/channels.py"
       ],
-      "wiring_status": "wired: channels outbound truncation (default on, fail-open)"
+      "wiring_status": "wired: channels outbound truncation via TS utf16-slice core (default on, fail-open to original at caller; core unavailable raises)"
     },
     {
       "dependencies_introduced": [],

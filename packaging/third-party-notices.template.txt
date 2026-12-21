@@ -1977,3 +1977,23 @@ JARVIS 双引擎随安装包分发 Node sidecar（无状态执行运行时，Pyt
   （RuntimeError，不编造播报文本）
   （80000 例差分对拍 0 不一致）。
   许可证文本：src/integrations/paperclip/LICENSE.txt。
++ OpenClaw dual-engine utf16 slice — MIT，commit
+  66c4daa2e1182e05f4b58a4629e603a9e7b3ce5b，判定移植于
+  sidecar/src/utf16-slice.ts（上游
+  packages/normalization-core/src/utf16-slice.ts，
+  上游源码未检出未复制，根 LICENSE MIT，
+  无 enterprise/ee 路径）；
+  UTF-16 安全切片/截断判定（尾随高代理避让、
+  负索引单位计数、代理对不劈开、floor 限额、
+  超限判定、marker 预留与 rstrip，
+  旧怪类型错误序）
+  自 Python integrations/openclaw/utf16_slice.py 移入本核
+  （Python 适配 src/dual_engine/utf16_slice.py，
+  原文与 UTF-16 编解码留
+  Python，仅 typed facts 进 IPC，原文不进；
+  global_legacy 信封），
+  Python 判定已删、核心不可用 fail-closed
+  （RuntimeError，不编造截断结果；
+  渠道调用方既有 fail-open 回原文不变）
+  （80000 例差分对拍 0 不一致）。
+  许可证文本：src/integrations/openclaw/LICENSE.txt。
