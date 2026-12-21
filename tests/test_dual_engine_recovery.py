@@ -7048,3 +7048,148 @@ def test_emergency_latch_refuses_queued_lifecycle_promptly():
         assert sup.emergency_stopped is True
     finally:
         sup.stop()
+
+
+def test_plain_stop_queued_in_failed_refuses_start_entered_after_it():
+    """Regression (73B): 64B refuses start() entered after a
+    plain stop intent whose kill still queues, and 66B added
+    the FAILED survivor-blocked face -- but plain FAILED
+    (restart budget exhausted / failed first start, no
+    survivor blocking) was in neither stop-pending state
+    table. Status already read failed/manual-restart and
+    ensure/call already refused promptly there, yet start()
+    entered after the intent queued behind the holder
+    instead of refusing: a restart entered after the same
+    intent winning the lock race recovered RUNNING, the
+    queued stop stood down (67B blessing), and the queued
+    start then returned ok over the recovered child -- the
+    exact hand-ok-past-a-standing-stop 72B closed for the
+    emergency latch. A queued (not yet landed) stop intent
+    must refuse the later start promptly in FAILED too;
+    restart entered after the intent stays the recovery,
+    and a start after the stop has landed keeps FAILED's
+    own manual-restart truth."""
+    import threading
+
+    config = SidecarConfig(
+        startup_timeout_s=10.0, shutdown_grace_s=2.0,
+        request_timeout_s=5.0, max_restarts=0,
+        restart_window_s=30.0, backoff_base_s=0.1,
+        backoff_max_s=1.0, health_probe_interval_s=60.0)
+    sup = SidecarSupervisor(config)
+    release_stop = threading.Event()
+    release_restart = threading.Event()
+
+    class GatedLifecycleLock:
+        """Real RLock, except the queued stop's acquire waits
+        for release_stop and the queued restart's acquires
+        wait for release_restart: forces the restart entered
+        after the stop intent to win the lock ahead of the
+        queued stop once the holder releases."""
+
+        def __init__(self):
+            self._inner = threading.RLock()
+
+        def acquire(self, timeout=-1):
+            name = threading.current_thread().name
+            if name == "queued-stop-failed":
+                release_stop.wait(timeout=15.0)
+            elif name == "queued-restart-failed":
+                release_restart.wait(timeout=15.0)
+            if timeout == -1:
+                return self._inner.acquire()
+            return self._inner.acquire(timeout=timeout)
+
+        def release(self):
+            self._inner.release()
+
+        def __enter__(self):
+            self.acquire()
+            return self
+
+        def __exit__(self, *exc):
+            self.release()
+
+    def run_async(fn, name):
+        box = {}
+
+        def caller():
+            try:
+                box["result"] = fn()
+            except BaseException as exc:  # noqa: BLE001
+                box["error"] = exc
+
+        worker = threading.Thread(target=caller, name=name)
+        worker.start()
+        return worker, box
+
+    try:
+        sup.start()
+        assert sup.health()["status"] == "ok"
+        sup.kill_child_for_test()
+        assert wait_until(
+            lambda: sup.state is SupervisorState.FAILED), (
+            sup.status())
+        assert "budget exhausted" in (
+            sup.status()["last_error"] or "")
+
+        sup._lifecycle_lock = GatedLifecycleLock()  # type: ignore[assignment]
+        with sup._lock:
+            generation_before = sup._stop_generation
+        # Holder keeps the lifecycle lock; the plain stop
+        # intent lands and its kill queues behind it.
+        sup._lifecycle_lock.acquire()
+        stopper = starter = restarter = None
+        starter_box = restart_box = {}
+        try:
+            stopper, _stop_box = run_async(
+                sup.stop, "queued-stop-failed")
+            assert wait_until(
+                lambda: sup._stop_generation
+                != generation_before), "stop intent never landed"
+            status = sup.status()
+            assert status["state"] == "failed", status
+            assert status["needs_manual_restart"] is True, status
+            # Start entered after the queued intent: refuse
+            # promptly while the holder still holds the lock,
+            # never queue for an ok over a later recovery.
+            started = time.monotonic()
+            starter, starter_box = run_async(
+                sup.start, "queued-start-failed")
+            starter.join(timeout=5.0)
+            assert not starter.is_alive(), (
+                "start entered after queued stop intent in "
+                "FAILED queued instead of refusing promptly")
+            assert time.monotonic() - started < 4.0
+            # Restart entered after the same intent is the
+            # manual recovery: it queues, then wins ahead of
+            # the queued stop once the holder releases.
+            restarter, restart_box = run_async(
+                sup.restart, "queued-restart-failed")
+            time.sleep(0.5)  # queued behind the holder
+        finally:
+            release_restart.set()
+            sup._lifecycle_lock.release()
+            if restarter is not None:
+                restarter.join(timeout=15.0)
+            release_stop.set()
+            if stopper is not None:
+                stopper.join(timeout=15.0)
+            if starter is not None:
+                starter.join(timeout=10.0)
+        assert isinstance(
+            starter_box.get("error"), SidecarError), starter_box
+        assert "sidecar_stopped" in starter_box["error"].message
+        assert restart_box.get("result", {}).get(
+            "status") == "ok", restart_box
+        # The queued stop stood down to the later recovery
+        # (67B); the recovered child serves.
+        assert sup.status()["state"] == "running", sup.status()
+        assert sup.health()["status"] == "ok"
+        # A fresh stop still stops.
+        sup.stop()
+        assert sup.state is SupervisorState.STOPPED
+    finally:
+        release_restart.set()
+        release_stop.set()
+        sup.stop()
