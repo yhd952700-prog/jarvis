@@ -1817,12 +1817,14 @@ end;
 
 function InstalledAppVersion(const Target: String): String;
 var
+  RawAnsi: AnsiString;
   Raw, Rest, Quote: String;
   P, Q: Integer;
 begin
   Result := '';
-  if LoadStringFromFile(Target + '\src\version.py', Raw) then
+  if LoadStringFromFile(Target + '\src\version.py', RawAnsi) then
   begin
+    Raw := String(RawAnsi);
     { 行锚（第四十九批 C，同 PS1/Python versioning
       ^APP_VERSION）：此前裸 Pos 命中注释/docstring 里先提及
       的 APP_VERSION 即误读已装版本，降级守卫误判；单双引号
@@ -2188,6 +2190,7 @@ procedure CheckRequiredFiles;
 var
   RequiredFiles: TArrayOfString;
   Problems: String;
+  ManifestAnsi: AnsiString;
   Manifest: String;
   ManifestOk: Boolean;
   RelSlash: String;
@@ -2220,7 +2223,8 @@ begin
   Problems := '';
   Manifest := '';
   ManifestOk := LoadStringFromFile(
-    ExpandConstant('{app}') + '\install-manifest.json', Manifest);
+    ExpandConstant('{app}') + '\install-manifest.json', ManifestAnsi);
+  Manifest := String(ManifestAnsi);
   if not ManifestOk then
   begin
     Log('安装哈希清单缺失：install-manifest.json 不在安装目录');
