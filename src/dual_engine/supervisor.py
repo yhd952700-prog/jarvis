@@ -349,6 +349,21 @@ class SidecarSupervisor:
         # child/slot is the bound; a new child gets a fresh slot.
         self._bounded_calls: dict[
             str, list[tuple[_Child, threading.Thread, float]]] = {}
+        # Abandoned decision-call threads (90B): the control
+        # plane above is circuit-broken per child/slot, but a
+        # decision call abandoned at its hard deadline (or on
+        # cancel/stop) released its call slot with its hung
+        # thread tracked nowhere, so sequential calls against a
+        # client hung past its deadline spawned a fresh hung
+        # thread every time, unbounded, and is_fully_stopped
+        # reported clean over live threads still holding the
+        # dead child. Tracked here, capped per child at the
+        # call-slot bound they escaped, self-removing when the
+        # thread finishes (89B); a respawned child gets a
+        # fresh count, the old entries stand until they finish.
+        # A list, not a set: _Child is an eq-dataclass (unhashable).
+        self._abandoned_calls: list[
+            tuple[_Child, threading.Thread]] = []
         # Shared verify+spawn deadline for the in-flight start
         # (None outside it; monitor respawn gets a fresh spawn
         # deadline). An attribute, not a parameter, so the
@@ -669,8 +684,9 @@ class SidecarSupervisor:
 
     def is_fully_stopped(self) -> bool:
         """True only when no sidecar process or monitor survives:
-        the reported child, kill survivors, an in-flight spawn and
-        the monitor thread are all gone. Reset/forget paths must
+        the reported child, kill survivors, an in-flight spawn,
+        the monitor thread and any abandoned call thread are
+        all gone. Reset/forget paths must
         not drop a supervisor that is not fully stopped, or a live
         survivor becomes invisible to health and the next start
         spawns beside it."""
@@ -678,6 +694,18 @@ class SidecarSupervisor:
             candidates = [self._child, self._spawning_child,
                           *self._survivors]
             monitor = self._monitor
+            # Abandoned call threads still hold their (dead)
+            # child -- token, client, pipe fds (90B): dropping
+            # the supervisor over them is the same invisible-
+            # survivor truth the process check below refuses.
+            abandoned_alive = any(
+                thread.is_alive()
+                for _child, thread in self._abandoned_calls) or any(
+                entry[1].is_alive()
+                for entries in self._bounded_calls.values()
+                for entry in entries)
+        if abandoned_alive:
+            return False
         # Group/descendant-aware, not poll-only: a dead child
         # whose setsid grandchild survived is not fully stopped,
         # and dropping the supervisor would orphan it invisibly.
@@ -2213,11 +2241,29 @@ class SidecarSupervisor:
         abandon it at timeout + grace with SidecarTimeout; the
         caller's slot is released by call()'s finally, the
         abandoned thread's late result is discarded, and the
-        server connection cap still bounds the wire. No circuit
-        breaker slot here: concurrent legitimate decision calls
-        are the normal case, unlike the control plane.
+        server connection cap still bounds the wire. Concurrent
+        legitimate decision calls are the normal case, unlike
+        the control plane, so there is no per-slot breaker --
+        but abandoned threads are capped per child at the
+        call-slot bound (90B): abandoning released the slot
+        with the hung thread tracked nowhere, so sequential
+        calls each spawned another hung thread, unbounded.
+        Past the cap, calls fail fast until abandoned threads
+        actually finish; a respawned child starts fresh.
         """
+        with self._lock:
+            abandoned = sum(
+                1 for entry_child, entry_thread
+                in self._abandoned_calls
+                if entry_child is child
+                and entry_thread.is_alive())
+        if abandoned >= _MAX_CONCURRENT_CALLS:
+            raise SidecarTimeout(
+                f"sidecar method {method!r} circuit breaker "
+                f"open: {abandoned} abandoned calls still hung "
+                "past their hard deadline")
         box: dict[str, Any] = {}
+        entry: tuple[_Child, threading.Thread] | None = None
 
         def run() -> None:
             try:
@@ -2230,10 +2276,32 @@ class SidecarSupervisor:
                 )
             except BaseException as exc:  # noqa: BLE001 - re-raised
                 box["error"] = exc
+            finally:
+                # Self-remove on finish (89B/90B): a finished
+                # abandoned entry retained the dead child until
+                # some later call pruned it. ``done`` under the
+                # same lock closes the register race -- an
+                # abandon landing as the thread finishes either
+                # registers before this discard or sees done.
+                with self._lock:
+                    box["done"] = True
+                    self._abandoned_calls = [
+                        candidate
+                        for candidate in self._abandoned_calls
+                        if candidate is not entry]
 
         thread = threading.Thread(
             target=run, name="dual-engine-call", daemon=True)
+        entry = (child, thread)
         thread.start()
+
+        def register_abandoned() -> None:
+            if thread.is_alive():
+                with self._lock:
+                    if not box.get("done") and not any(
+                            candidate is entry
+                            for candidate in self._abandoned_calls):
+                        self._abandoned_calls.append(entry)
         # Cancellation abandons promptly too (32B): queueing
         # already honoured cancel_event, but this wait joined
         # for the full timeout + grace, so a cancelled caller
@@ -2241,6 +2309,24 @@ class SidecarSupervisor:
         # client. The abandoned thread's late result is
         # discarded exactly as at the hard deadline.
         deadline = time.monotonic() + timeout + 0.5
+        try:
+            self._await_call_thread(
+                thread, deadline, cancel_event,
+                stop_generation_at_entry)
+        except BaseException:
+            register_abandoned()
+            raise
+        if thread.is_alive():
+            register_abandoned()
+            raise SidecarTimeout(
+                f"sidecar method {method!r} exceeded "
+                f"{timeout + 0.5:.3f}s hard deadline")
+        if "error" in box:
+            raise box["error"]
+        return box.get("result")
+
+    def _await_call_thread(self, thread, deadline, cancel_event,
+                           stop_generation_at_entry) -> None:
         while thread.is_alive():
             # Emergency stop abandons promptly too (56B),
             # estop before cancel as at the delivery fence:
@@ -2262,13 +2348,6 @@ class SidecarSupervisor:
             if remaining <= 0:
                 break
             thread.join(timeout=min(0.05, remaining))
-        if thread.is_alive():
-            raise SidecarTimeout(
-                f"sidecar method {method!r} exceeded "
-                f"{timeout + 0.5:.3f}s hard deadline")
-        if "error" in box:
-            raise box["error"]
-        return box.get("result")
 
     def _raise_if_call_superseded(self, child: _Child) -> None:
         """Completion fence: an emergency stop / explicit stop /

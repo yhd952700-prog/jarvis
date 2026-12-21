@@ -7709,9 +7709,13 @@ def test_shutdown_rpc_hang_hard_bounded_stop_and_estop_escalate():
             "emergency stop never landed behind the hung RPC")
         assert sup.emergency_stopped is True
         assert sup.state is SupervisorState.STOPPED
-        assert sup.is_fully_stopped()
+        # 90B truth: the abandoned shutdown-RPC thread still
+        # holds the dead child, so not fully stopped until it
+        # actually finishes.
+        assert not sup.is_fully_stopped()
         # The lifecycle is not wedged: manual restart recovers.
         release.set()
+        assert wait_until(sup.is_fully_stopped, timeout_s=5.0)
         assert sup.restart()["status"] == "ok"
         assert sup.health()["status"] == "ok"
     finally:
@@ -8510,3 +8514,70 @@ def test_finished_bounded_calls_do_not_retain_dead_child():
         for slot, entries in sup._bounded_calls.items() if entries}
     assert retained == {}, (
         f"finished bounded calls retained dead child: {retained}")
+
+
+def test_abandoned_decision_calls_bounded_and_not_fully_stopped():
+    # 90B: health/handshake/probe/shutdown abandoned threads are
+    # circuit-broken per child/slot (29B) and their registry
+    # self-cleans (89B), but decision calls had no registry at
+    # all: abandoning released the call slot, so sequential
+    # calls against a client hung past its deadline spawned a
+    # fresh hung thread every time, unbounded, and stop() then
+    # reported is_fully_stopped over dozens of live abandoned
+    # threads still holding the dead child. Abandoned decision
+    # threads must be tracked, capped per child like the call
+    # slots they escaped, and count against fully-stopped.
+    import threading
+
+    from src.dual_engine.client import SidecarTimeout
+
+    config = SidecarConfig(
+        startup_timeout_s=10.0, shutdown_grace_s=2.0,
+        request_timeout_s=5.0, health_probe_interval_s=60.0,
+    )
+    sup = SidecarSupervisor(config)
+    sup.start()
+    release = threading.Event()
+    real_client = sup._child.client
+    invocations = []
+
+    class HungClient:
+        def call(self, method, params=None, timeout_s=None,
+                 cancel_event=None, space_id=None):
+            invocations.append(method)
+            release.wait(timeout=30)
+            return {"status": "ok"}
+
+    sup._child.client = HungClient()  # type: ignore[assignment]
+    try:
+        def one():
+            with pytest.raises(SidecarTimeout):
+                sup.call("probe.echo", {}, timeout_s=0.2)
+
+        callers = [threading.Thread(target=one) for _ in range(48)]
+        for caller in callers:
+            caller.start()
+        for caller in callers:
+            caller.join(timeout=10.0)
+        assert len(invocations) == 48
+        # The next call must fail fast on the breaker instead of
+        # spawning a 49th hung thread past the slot bound.
+        started = time.monotonic()
+        with pytest.raises(SidecarTimeout):
+            sup.call("probe.echo", {}, timeout_s=0.2)
+        assert time.monotonic() - started < 0.3, (
+            "call past the abandoned-thread cap did not fail fast")
+        assert len(invocations) == 48, (
+            f"abandoned decision threads piled past the cap: "
+            f"{len(invocations)} client invocations")
+    finally:
+        sup._child.client = real_client
+        sup.stop()
+    # Abandoned threads still hold the dead child: not fully
+    # stopped until they actually finish.
+    assert not sup.is_fully_stopped(), (
+        "is_fully_stopped reported clean over live abandoned "
+        "decision-call threads")
+    release.set()
+    assert wait_until(sup.is_fully_stopped, timeout_s=5.0), (
+        "abandoned registry never cleared after threads finished")
