@@ -291,6 +291,27 @@ jobs:
           if-no-files-found: warn
           retention-days: 30
 
+      # UIA 清单实测（Windows 实机替代）：windows-latest 上真跑
+      # UIAutomation 桌面树/真实应用窗口快照/中文文本往返/DPI/令牌
+      # 状态。混合 DPI 多屏、交互 UAC、IME 组词在托管 runner 上
+      # 无法验证，脚本报告如实登记 unverified，不冒充通过。
+      - name: UIA checklist E2E (real Windows UI Automation)
+        if: always()
+        shell: pwsh
+        run: |
+          powershell -ExecutionPolicy Bypass -File scripts\acceptance\uia_checklist_e2e.ps1 `
+            -ReportPath "$env:RUNNER_TEMP\uia-report.json"
+          if ($LASTEXITCODE -ne 0) { throw "UIA checklist E2E failed (exit $LASTEXITCODE)" }
+
+      - name: Upload UIA report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: jarvis-uia-report
+          path: ${{ runner.temp }}/uia-report.json
+          if-no-files-found: warn
+          retention-days: 30
+
       - name: Upload installer artifact
         uses: actions/upload-artifact@v4
         with:
