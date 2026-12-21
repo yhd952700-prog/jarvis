@@ -2631,3 +2631,54 @@ def test_registry_view_64bit_all_faces() -> None:
     assert "HKLM32" in post, "ISS 覆盖未清旧 32 位视图同目录登记"
     unstep = ISS.split("procedure CurUninstallStepChanged", 1)[1]
     assert "HKLM32" in unstep, "ISS 卸载未清旧 32 位视图同目录登记"
+
+
+def test_uninstall_entry_readme_all_faces() -> None:
+    """Seventy-eighth C: START-HERE.txt is a required file on
+    every face and the Start Menu usage link points at it, yet no
+    face wrote the standard Readme value on its uninstall entry
+    -- Apps & Features / Programs and Features details had no
+    usage-instructions entry point for the same product however
+    it was installed, and the 63C cross-face sync never backfilled
+    it either.  NSI must register Readme itself, and the PS1 and
+    ISS same-dir syncs must backfill it on pre-existing same-dir
+    entries of both faces (the ISS sync also covers its own
+    hive's _is1 entry, which Inno itself leaves without Readme)
+    -- only while START-HERE.txt is present, never pointing at a
+    missing file, never creating another face's entry.  The zip
+    face owns no entry; its overlay path is the PS1 backfill.
+    """
+    bs = chr(92)
+    uninstall_key = (
+        f"Software{bs}Microsoft{bs}Windows{bs}CurrentVersion"
+        f"{bs}Uninstall{bs}Jarvis"
+    )
+    # The readme target is a required file on every face, so the
+    # registered path cannot dangle on a complete install.
+    assert f"$INSTDIR{bs}START-HERE.txt" in NSI
+    assert "'START-HERE.txt'" in ISS
+    assert '"START-HERE.txt",' in PS1
+    # NSI registers Readme on its own entry.
+    assert (
+        f'WriteRegStr HKLM "{uninstall_key}" "Readme" '
+        f'"$INSTDIR{bs}START-HERE.txt"'
+    ) in NSI, "NSI 卸载登记未写 Readme，应用和功能详情无使用说明入口"
+    # PS1 backfills Readme inside the same-dir sync for the NSI
+    # entry and the ISS _is1 entries, guarded on the file.
+    sync = PS1.split("# 跨面卸载项版本同步", 1)[1].split(
+        "# 升级环境下发", 1)[0]
+    assert sync.count('-Name "Readme"') == 2, (
+        "PS1 覆盖旧登记未回填 Readme（NSI 项与 _is1 项）")
+    assert sync.count(
+        'Test-Path -LiteralPath (Join-Path $InstallDir '
+        '"START-HERE.txt")') == 2, (
+        "PS1 回填 Readme 未守卫 START-HERE.txt 在位")
+    # ISS backfills Readme in its same-dir sync: the NSI entry
+    # plus both _is1 hives, guarded on the file.
+    post = ISS.split("procedure CurStepChanged", 1)[1].split(
+        "ProgramFallback", 1)[0]
+    assert post.count("'Readme'") >= 3, (
+        "ISS 覆盖旧登记未回填 Readme（NSI 项与两蜂巢 _is1 项）")
+    assert post.count(
+        "FileExists(ExpandConstant('{app}" + bs + "START-HERE.txt'))"
+    ) >= 3, "ISS 回填 Readme 未守卫 START-HERE.txt 在位"
