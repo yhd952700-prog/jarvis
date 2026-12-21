@@ -825,8 +825,8 @@ def test_iss_uninstall_removes_ps1_top_level_shortcuts() -> None:
     same top-level pair NSI deletes."""
     assert 'Delete "$DESKTOP\\Jarvis.lnk"' in NSI
     assert 'Delete "$SMPROGRAMS\\Jarvis.lnk"' in NSI
-    uninstall_delete = ISS.split("[UninstallDelete]", 1)[1].split(
-        "[UninstallRun]", 1)[0]
+    uninstall_delete = ISS.split("\n[UninstallDelete]\n", 1)[1].split(
+        "\n[UninstallRun]\n", 1)[0]
     assert 'Type: files; Name: "{autodesktop}\\Jarvis.lnk"' in (
         uninstall_delete)
     assert 'Type: files; Name: "{userprograms}\\Jarvis.lnk"' in (
@@ -851,8 +851,8 @@ def test_iss_uninstall_removes_known_group_shortcuts() -> None:
     )
     for name in known:
         assert f'Delete "$SMPROGRAMS\\Jarvis\\{name}"' in NSI, name
-    uninstall_delete = ISS.split("[UninstallDelete]", 1)[1].split(
-        "[UninstallRun]", 1)[0]
+    uninstall_delete = ISS.split("\n[UninstallDelete]\n", 1)[1].split(
+        "\n[UninstallRun]\n", 1)[0]
     for name in known:
         assert (
             f'Type: files; Name: "{{userprograms}}\\Jarvis\\{name}"'
@@ -1665,8 +1665,8 @@ def test_known_link_set_includes_iss_appname_variants_all_faces() -> None:
             in post, name
     # ISS uninstall: [UninstallDelete] same desktop pair plus the
     # group AppName pair, group dir only if empty, no recursion.
-    uninstall_delete = ISS.split("[UninstallDelete]", 1)[1].split(
-        "[UninstallRun]", 1)[0]
+    uninstall_delete = ISS.split("\n[UninstallDelete]\n", 1)[1].split(
+        "\n[UninstallRun]\n", 1)[0]
     for name in desktop:
         assert f'Type: files; Name: "{{autodesktop}}\\{name}"' \
             in uninstall_delete, name
@@ -1733,8 +1733,8 @@ def test_cross_face_uninstaller_exe_removed_on_uninstall_all_faces() -> None:
     the zip PS1 face creates no uninstaller of its own and its
     documented uninstall is deleting the program dir whole.
     """
-    uninstall_delete = ISS.split("[UninstallDelete]", 1)[1].split(
-        "[UninstallRun]", 1)[0]
+    uninstall_delete = ISS.split("\n[UninstallDelete]\n", 1)[1].split(
+        "\n[UninstallRun]\n", 1)[0]
     assert 'Type: files; Name: "{app}\\Uninstall-Jarvis.exe"' \
         in uninstall_delete
     # NSI side: whole-tree delete covers the ISS uninstaller pair.
@@ -1769,8 +1769,8 @@ def test_install_location_note_refreshed_every_install_all_faces() -> None:
     assert "if ProgramFallback or DataFallback then" not in post, (
         "ISS 说明仍被回退门挡住，非回退覆盖留陈旧说明"
     )
-    uninstall_delete = ISS.split("[UninstallDelete]", 1)[1].split(
-        "[UninstallRun]", 1)[0]
+    uninstall_delete = ISS.split("\n[UninstallDelete]\n", 1)[1].split(
+        "\n[UninstallRun]\n", 1)[0]
     assert 'Type: files; Name: "{app}\\安装位置说明.txt"' \
         in uninstall_delete
     # PS1 (zip + NSI finish share it) writes the same-shape note
@@ -2095,8 +2095,8 @@ def test_uninstall_removes_bootstrap_log_rotation_family() -> None:
     %LOCALAPPDATA%\\Jarvis\\logs\\bootstrap.log family has the
     same hole on both ISS and NSI uninstall, under the same
     legacy-default ownership condition."""
-    uninstall_delete = ISS.split("[UninstallDelete]", 1)[1].split(
-        "[UninstallRun]", 1)[0]
+    uninstall_delete = ISS.split("\n[UninstallDelete]\n", 1)[1].split(
+        "\n[UninstallRun]\n", 1)[0]
     for suffix in (".1", ".2", ".lock", ".rolltmp-*"):
         assert (
             f'Type: files; Name: "{{app}}\\bootstrap.log{suffix}"'
@@ -2181,8 +2181,8 @@ def test_known_link_deletion_covers_user_and_common_locations() -> None:
     )
     # ISS uninstall: both desktops, common top link + common
     # group known set, common group dir only if empty.
-    uninstall_delete = ISS.split("[UninstallDelete]", 1)[1].split(
-        "[UninstallRun]", 1)[0]
+    uninstall_delete = ISS.split("\n[UninstallDelete]\n", 1)[1].split(
+        "\n[UninstallRun]\n", 1)[0]
     for const in ("{userdesktop}", "{commondesktop}"):
         for name in desktop:
             assert f'Type: files; Name: "{const}\\{name}"' \
@@ -4922,3 +4922,54 @@ def test_uninstaller_write_failure_surfaced_all_faces() -> None:
     assert "第一百一十三批 C" in ISS, "ISS 卸载器处未登记三面告知口径"
     iss_entry = ISS.index('Type: files; Name: "{app}\\Uninstall-Jarvis.exe"')
     assert "第一百一十三批 C" in ISS[max(0, iss_entry - 800):iss_entry]
+
+
+def test_shortcut_create_failure_surfaced_all_faces() -> None:
+    """快捷方式创建失败三面告知（第一百一十四批 C）。
+
+    PS1 面顶层+组链两处 WScript.Shell Save() 此前无 try、无
+    保存后复核、恒报「已创建」：已有链被锁/只读、桌面或开始
+    菜单目录无权限时 Save 抛错中止整装（NSI 面收尾非零
+    Abort「安装收尾失败」、zip 面抛错退出），而程序文件/
+    登记/marker 已全部完成、重试同锁必再败，用户以为没装上。
+    109C 删链失败已是收集残留警告继续，ISS 面 [Icons] 原生
+    创建失败显性不静默，唯创建侧 PS1/NSI 面以整装失败收场。
+    PS1 须逐链 try+保存后复核在位、组目录建失败收集并跳过
+    组链、公共空组目录删失败入残留集，失败汇总警告点名入口
+    缺失后果、警告继续不阻断；ISS/NSI 登记同口径防漂移。
+    """
+    assert "第一百一十四批 C" in PS1, "PS1 建链处未登记三面告知口径"
+    # Failure collection exists beside the 109C residue collection.
+    assert "$shortcutCreateFailed = @()" in PS1
+    # Both Save() sites are guarded and re-checked for existence;
+    # no bare Save() may remain outside a try block.
+    assert PS1.count("$sc.Save()") == 2
+    saves = [i for i in range(len(PS1)) if PS1.startswith("$sc.Save()", i)]
+    for at in saves:
+        window = PS1[max(0, at - 600):at + 600]
+        assert "try {" in window, "PS1 Save() 未置于 try 内，失败中止整装"
+        assert "Test-Path -LiteralPath $link" in window, (
+            "PS1 Save() 后未复核快捷方式在位")
+        assert "$shortcutCreateFailed +=" in window, (
+            "PS1 建链失败未收集汇总")
+    # Group dir creation failure is collected, not a hard abort.
+    group_dir = PS1.index("New-Item -ItemType Directory -Force -Path $groupDir")
+    assert "try {" in PS1[max(0, group_dir - 400):group_dir], (
+        "PS1 组目录创建未置于 try 内")
+    # Common empty group dir removal failure joins the residue set.
+    common_rm = PS1.index("Remove-Item -LiteralPath $commonGroupDir")
+    assert "$staleLinkResidue += $commonGroupDir" in PS1[common_rm:common_rm + 600], (
+        "PS1 公共空组目录删失败未入残留集，静默残留")
+    # Summary warning lands before the completion banner.
+    warn = PS1.index("警告：快捷方式未能创建")
+    done = PS1.index('Write-Host "安装完成。"')
+    assert warn < done, "PS1 建链失败警告须在报完成前"
+    assert "安装继续" in PS1[warn:done]
+    # ISS: native [Icons] creation, contract stated at that section.
+    assert "第一百一十四批 C" in ISS, "ISS [Icons] 处未登记三面告知口径"
+    icons = ISS.index("\n[Icons]\n")
+    assert "第一百一十四批 C" in ISS[icons:icons + 1200]
+    # NSI: creation via finish PS1, contract stated at that call.
+    assert "第一百一十四批 C" in NSI, "NSI 收尾处未登记三面告知口径"
+    finish = NSI.index('nsExec::ExecToLog \'powershell -NoProfile -ExecutionPolicy Bypass -File "$INSTDIR\\Install-Jarvis.ps1"')
+    assert "第一百一十四批 C" in NSI[max(0, finish - 1500):finish]
