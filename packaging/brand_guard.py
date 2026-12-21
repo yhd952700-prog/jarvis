@@ -208,11 +208,14 @@ def _check_forbidden(rel: str, text: str, version: str | None = None) -> list[st
     )
     # FastAPI version= 可为字面量或 APP_VERSION 引用（现行 main.py 为后者）；
     # 引用视为当前版本，字面量须等于当前版本，其余表达式按错值拦截。
+    # Only Python sources carry a FastAPI version= field; bundled JS
+    # (React version="18.3.1" in ui2 index.html) is not a brand
+    # version and must not false-positive the payload gate.
     fastapi_values = [
         current if value == "APP_VERSION" else value
         for value in re.findall(r'(?<![\w-])version="([^"]+)"|(?<![\w-])version\s*=\s*(APP_VERSION)\b', text)
         for value in [value[0] or value[1]]
-    ]
+    ] if rel.replace("\\", "/").endswith(".py") else []
     # version= 后跟其他表达式（变量/调用）：仅适用文件内计入字段数并按
     # 错值拦截；普通文件此类写法常见（如 about.py），不误伤。
     if _field_required(rel, "fastapi"):
