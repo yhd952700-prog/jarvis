@@ -164,6 +164,55 @@ components:
           title: Space Id
       title: ActivepiecesConnectIn
       type: object
+    ActivepiecesExecuteIn:
+      properties:
+        account_id:
+          maxLength: 200
+          minLength: 1
+          title: Account Id
+          type: string
+        agent_id:
+          maxLength: 200
+          minLength: 1
+          title: Agent Id
+          type: string
+        headers:
+          additionalProperties:
+            type: string
+          title: Headers
+          type: object
+        json_body:
+          anyOf:
+          - {}
+          - type: 'null'
+          default: null
+          title: Json Body
+        method:
+          default: GET
+          maxLength: 10
+          title: Method
+          type: string
+        query_params:
+          additionalProperties: true
+          title: Query Params
+          type: object
+        space_id:
+          maxLength: 200
+          minLength: 1
+          title: Space Id
+          type: string
+        url:
+          maxLength: 2000
+          minLength: 1
+          title: Url
+          type: string
+      required:
+      - account_id
+      - agent_id
+      - space_id
+      - url
+      title: ActivepiecesExecuteIn
+      type: object
     AdoptEmployeeRequest:
       description: 根的"取用"：把子账号员工/技能复制到根自己的空间。
       properties:
@@ -23040,6 +23089,59 @@ paths:
                 $ref: '#/components/schemas/HTTPValidationError'
           description: Validation Error
       summary: Activepieces Connect
+      tags:
+      - connect-apps
+  /v1/connect-apps/activepieces/execute:
+    post:
+      description: 'B15 piece-http 真执行生产入口（connect_apps 单通道授权/审批，loopback-only）'
+      operationId: activepieces_execute_v1_connect_apps_activepieces_execute_post
+      parameters:
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ActivepiecesExecuteIn'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Activepieces Execute V1 Connect Apps Activepieces Execute Post
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Activepieces Execute
       tags:
       - connect-apps
   /v1/connect-apps/activepieces/status:

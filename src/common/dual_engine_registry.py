@@ -219,7 +219,7 @@ EXISTING_NODE_SURFACES = {
     },
     "activepieces_poc": {
         "evidence": "src/integrations/activepieces/runtime/{package.json,package-lock.json,runner.cjs}，@activepieces/piece-http 0.13.8 锁版，flag 默认关，SpaceContext 重解析+env 净化+审计走连接器权威",
-        "disposition": "既有 Node 子进程先例；Connector 职责落地时并入 sidecar 并删独立子进程路径，未并入前为唯一登记例外",
+        "disposition": "B15 扩面（patch3 分片2）：piece-http 真执行已接生产入口 POST /v1/connect-apps/activepieces/execute（connect_apps 单通道授权/审批/审计，loopback-only，无凭证）；仍为唯一登记 Node 子进程例外，Connector 并入 sidecar 后删独立子进程路径；扩更多 piece 条件=MIT core 件+版本锁/SBOM/NOTICE+connect_apps  scoped grant+egress 裁定，enterprise/ee 禁碰，不建第二 Workflow 引擎（工作流权威 src/workflow）",
     },
     "skill_runtime_node": {
         "evidence": "src/gateway/skill_runtime.py INTERPRETERS 含 node（用户技能解释器）",
@@ -257,7 +257,7 @@ SEQUENCING = [
     "1 本登记+守卫（分片 D 已落地）",
     "2 sidecar 地基（进程守护/RPC 契约/握手/健康，15 批已收敛唯一宿主）",
     "3 核心移植：Computer TS 核心（lifecycle/lease/recovery 已入 sidecar）",
-    "4 核心移植：Connector 收编 activepieces（未完成，POC 仍为登记例外）",
+    "4 核心移植：Connector 收编 activepieces（piece-http 已接生产执行入口 patch3 分片2；并入 sidecar 删独立子进程未完成，仍为登记例外）",
     "5 核心移植：Runtime loop 替换（Python 旧 loop 停写-删除，未完成）",
     "6 Space 层收尾：SpaceContext 信封守卫已执行，隔离路径与跨 Space 统一负测收尾",
 ]

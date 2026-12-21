@@ -13,8 +13,9 @@ Gmail 例外：scope 与 Drive 不同（gmail.readonly + gmail.send），凭据
 单独存 ``connctr/gmail``，不与 Drive 共用一份 token；access token 过期
 由本中心自动 refresh（见 ``valid_access_token``），refresh_token 随
 回调 token 一并存 vault。
-Secret 空间归属（secret-space-rest）：条目可绑 space/company/agent
-（仅 id、绝无明文），DB 列与 vault/secret_store sidecar 双写；旧无
+Secret 空间归属（B14 单权威）：条目可绑 space/company/agent
+（仅 id、绝无明文），归属只写 DB 行，vault 只存凭证材料、
+不再双写 ownership sidecar（存量 sidecar 在写路径清除）；旧无
 归属条目标 ``global_legacy/isolated=False`` 全局可见但不冒充隔离。
 给定 space_id（含 ""=无 Space 上下文）时跨 Space 条目不可见不可用；
 space_id=None 为 Owner 不限域旧路径。重连/refresh 默认保留归属。
@@ -467,21 +468,19 @@ class ConnectionCenter:
         return entry
 
     def _vault_set(self, ref: str, value: str, ownership: Any = _PRESERVE) -> None:
-        try:
-            self.vault.set(ref, value, ownership=ownership)
-        except TypeError:  # 旧式注入 vault 无 ownership kwarg
-            self.vault.set(ref, value)
-            if ownership is not _PRESERVE:
-                try:
-                    self.vault.set_ownership(ref, ownership)
-                except (AttributeError, TypeError):
-                    pass  # 中心 DB 行归属仍生效
+        # B14 单权威：ownership 参数只为兼容既有调用签名，归属事实
+        # 只落 DB 行（upsert_connected/set_ownership）；vault 只存
+        # 凭证材料。写后清除存量 sidecar 第二份，防旧归属残留否决。
+        del ownership
+        self.vault.set(ref, value)
+        self._vault_clear_ownership(ref)
 
-    def _vault_sync_ownership(self, ref: Optional[str], ownership: Any) -> None:
-        if not ref or ownership is _PRESERVE:
+    def _vault_clear_ownership(self, ref: Optional[str]) -> None:
+        """清除存量 vault ownership sidecar（第二份归属），不写新归属。"""
+        if not ref:
             return
         try:
-            self.vault.set_ownership(ref, ownership)
+            self.vault.set_ownership(ref, None)
         except (AttributeError, TypeError):
             pass
 
@@ -508,7 +507,7 @@ class ConnectionCenter:
                         "connected" if status == "connected"
                         else "credential_saved_unverified", actor,
                         f"ownership_scope={'space' if own else 'global_legacy'}")
-        self._vault_sync_ownership(credential_ref, own)
+        self._vault_clear_ownership(credential_ref)
         return self.get(service_id)  # type: ignore[return-value]
 
     def set_ownership(self, service_id: str, *, space_id: Optional[str] = None, company_id: Optional[str] = None, agent_id: Optional[str] = None, actor: str = "", visible_space_id: Optional[str] = None, owners=None) -> Dict[str, Any]:
@@ -532,7 +531,7 @@ class ConnectionCenter:
             self._audit(c, service_id, "ownership_changed", actor,
                         f"ownership_scope={'space' if own else 'global_legacy'}")
         entry = self.get(service_id)
-        self._vault_sync_ownership((entry or {}).get("credential_ref"), own)
+        self._vault_clear_ownership((entry or {}).get("credential_ref"))
         return entry  # type: ignore[return-value]
 
     def ensure_entry(self, service_id: str) -> Dict[str, Any]:
@@ -624,14 +623,9 @@ class ConnectionCenter:
         ref = entry.get("credential_ref")
         if not ref:
             return None
-        # secret-space-ui 收敛：省略 space_id 时按条目自身归属取，
-        # 不再不限域读 vault（归属与 sidecar 不一致即不可用）。
-        own = entry.get("ownership") or {}
-        eff = space_id if space_id is not None else (own.get("space_id") or "")
-        try:
-            return self.vault.get(ref, space_id=eff)
-        except TypeError:  # 旧式注入 vault 无 space_id kwarg
-            return self.vault.get(ref)
+        # B14 单权威：Space/可见名单已由 DB 行归属门校验，vault
+        # 只存材料，存量 sidecar 不再作第二权威否决取用。
+        return self.vault.get(ref)
 
     def access_token_for_bot(self, service_id: str, bot_id: str, space_id: Optional[str] = None) -> Optional[str]:
         """Bot 取裸 access token 的安全入口：先校验可见性，再解析 vault 里
@@ -690,14 +684,9 @@ class ConnectionCenter:
         if entry is None or entry["status"] != "connected":
             raise TokenRefreshError(f"连接 {service_id} 未处于已连接状态，无有效 token")
         ref = entry.get("credential_ref")
-        # secret-space-ui 收敛：按条目归属（或调用方 Space）读 vault，
-        # 不再不限域；legacy 条目 eff="" 仍可见（标注未隔离）。
-        own = entry.get("ownership") or {}
-        eff = space_id if space_id is not None else (own.get("space_id") or "")
-        try:
-            raw = self.vault.get(ref, space_id=eff) if ref else None
-        except TypeError:  # 旧式注入 vault 无 space_id kwarg
-            raw = self.vault.get(ref) if ref else None
+        # B14 单权威：条目可见性已按 DB 行归属校验（get space_id），
+        # vault 只存材料，存量 sidecar 不再否决。
+        raw = self.vault.get(ref) if ref else None
         if not raw:
             self._mark_invalid(service_id, "refresh_failed", actor, "no_credential_in_vault")
             raise TokenRefreshError(f"连接 {service_id} 凭据缺失，无法取 token")
@@ -893,13 +882,9 @@ class ConnectionCenter:
         entry = self.get("slack", space_id=space_id)
         if entry is None or entry.get("status") != "connected":
             return None
-        own = entry.get("ownership") or {}
-        eff = space_id if space_id is not None else (own.get("space_id") or "")
         try:
-            try:
-                raw = self.vault.get(vault_id_for("slack"), space_id=eff)
-            except TypeError:  # 旧式注入 vault 无 space_id kwarg
-                raw = self.vault.get(vault_id_for("slack"))
+            # B14 单权威：DB 行归属已校验，vault 只存材料。
+            raw = self.vault.get(vault_id_for("slack"))
             stored = json.loads(raw or "")
         except Exception:
             return None
