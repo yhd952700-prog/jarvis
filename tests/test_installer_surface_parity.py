@@ -3346,3 +3346,56 @@ def test_start_menu_top_level_link_all_faces() -> None:
     assert 'Name: "{userprograms}\\Jarvis.lnk"' in ISS
     assert 'Name: "{commonprograms}\\Jarvis.lnk"' in ISS
     assert 'Delete "$SMPROGRAMS\\Jarvis.lnk"' in NSI
+
+
+def test_cert_tool_guidance_start_menu_optout_all_faces() -> None:
+    """Ninety-second C: cert-tool guidance must survive the
+    start-menu opt-out on every face. The NSI welcome text
+    already names the fallback (run signing\\信任签名证书.cmd
+    under /NOSTARTMENU) and the zip PS1 completion message
+    branches on -NoStartMenuShortcut the same way, but the ISS
+    welcome (both data-dir branches) unconditionally told the
+    user to run the start-menu 测试证书工具（安装信任） link --
+    a /NOICONS install (AllowNoIcons, 56C) creates no group
+    links, so the first screen pointed at a shortcut that will
+    not exist, and BEFORE-INSTALL.txt said the same. The ISS
+    welcome must branch on WizardNoIcons, and the pre-install
+    note must name the /NOICONS fallback, matching NSI/PS1.
+    """
+    # Premise: ISS opt-out exists and the group link is the
+    # normal-path entry the guidance refers to.
+    assert "AllowNoIcons=yes" in ISS
+    assert 'Name: "{group}\\测试证书工具（安装信任）"' in ISS
+    # ISS welcome branches on the opt-out, both welcome variants
+    # consume the branched hint (no unconditional start-menu
+    # sentence left in either branch).
+    welcome = ISS[ISS.index("procedure InitializeWizard"):]
+    welcome = welcome[:welcome.index("WizardForm.WelcomeLabel2.Caption")]
+    assert "if WizardNoIcons then" in welcome, welcome
+    assert (
+        "如需本机信任，装完后主动运行安装目录 signing 下的"
+        "「信任签名证书.cmd」" in welcome
+    ), "ISS /NOICONS 首屏未指 signing 下的证书工具"
+    assert (
+        "如需本机信任，装完后主动运行开始菜单"
+        "「测试证书工具（安装信任）」" in welcome
+    ), "ISS 正常首屏证书工具指引丢失"
+    assert welcome.count("+ CertTrustHint +") == 2, welcome
+    # NSI reference face: welcome names the /NOSTARTMENU fallback.
+    nsi_welcome = NSI[NSI.index("MUI_WELCOMEPAGE_TEXT"):]
+    nsi_welcome = nsi_welcome[:nsi_welcome.index("\n")]
+    assert "/NOSTARTMENU" in nsi_welcome, nsi_welcome
+    assert "signing 下的「信任签名证书.cmd」" in nsi_welcome
+    # PS1 reference face: completion message branches on the
+    # opt-out switch between the two entry points.
+    done = PS1[PS1.index('Write-Host "安装完成。"'):]
+    assert "if ($NoStartMenuShortcut)" in done
+    assert "运行安装目录 signing 下的「信任签名证书.cmd」" in done
+    assert "运行开始菜单「测试证书工具（安装信任）」" in done
+    # Pre-install note shown by the ISS wizard names the same
+    # /NOICONS fallback instead of only the start-menu link.
+    before = (ROOT / "installer/assets/BEFORE-INSTALL.txt").read_text(
+        encoding="utf-8")
+    assert "/NOICONS" in before, "BEFORE-INSTALL 未给 /NOICONS 证书工具回退入口"
+    assert "signing 下的" in before
+    assert "「信任签名证书.cmd」" in before

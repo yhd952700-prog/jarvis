@@ -1429,6 +1429,7 @@ procedure InitializeWizard;
 var
   Welcome: String;
   DataPageHint: String;
+  CertTrustHint: String;
 begin
   { UsePreviousAppDir 已把安装目录填成上一次的位置；只有全新安装才由我们替换。 }
   if (not HasPrevInstall) and ProgramFallback then
@@ -1457,16 +1458,27 @@ begin
 
   { 首屏先回答两个最容易让人犹豫的问题：自签名怎么继续、装到哪/数据在哪。
     详细说明仍在 BEFORE-INSTALL.txt（向导会自动展示该页）。 }
+  { 证书工具入口按开始菜单 opt-out 分流（第九十二批 C）：NSI 欢迎页
+    明示 /NOSTARTMENU 时运行安装目录 signing 下的「信任签名证书.cmd」，
+    zip PS1 完成提示亦按 -NoStartMenuShortcut 分流；本面此前两分支
+    无条件指向开始菜单「测试证书工具（安装信任）」，/NOICONS 安装
+    （AllowNoIcons，56C）不建组链，首屏指引指向不存在的快捷方式。 }
+  if WizardNoIcons then
+    CertTrustHint :=
+      '如需本机信任，装完后主动运行安装目录 signing 下的「信任签名证书.cmd」'
+  else
+    CertTrustHint :=
+      '如需本机信任，装完后主动运行开始菜单「测试证书工具（安装信任）」';
   if ResolvedDataDir <> '' then
     Welcome :=
       '本安装包使用项目自签名证书（签名者：LIUHAO GLOBAL），未由公开权威 CA 签发；首次运行 Windows 可能提示「未知发布者」或「Windows 已保护你的电脑」。' + #13#10 +
-      '这是自签名证书的正常现象：点「更多信息」→「仍要运行」即可继续。安装不会自动导入签名证书、也不静默写信任存储；如需本机信任，装完后主动运行开始菜单「测试证书工具（安装信任）」，核对 SHA-256 指纹并明确确认后才导入当前用户存储。' + #13#10#13#10 +
+      '这是自签名证书的正常现象：点「更多信息」→「仍要运行」即可继续。安装不会自动导入签名证书、也不静默写信任存储；' + CertTrustHint + '，核对 SHA-256 指纹并明确确认后才导入当前用户存储。' + #13#10#13#10 +
       '程序装到：' + DirForDisplay(ResolvedAppDir) + #13#10 +
       '数据放在：' + DirForDisplay(ResolvedDataDir) + '（账号与聊天记录；卸载默认保留）'
   else
     Welcome :=
       '本安装包使用项目自签名证书（签名者：LIUHAO GLOBAL），未由公开权威 CA 签发；首次运行 Windows 可能提示「未知发布者」或「Windows 已保护你的电脑」。' + #13#10 +
-      '这是自签名证书的正常现象：点「更多信息」→「仍要运行」即可继续。安装不会自动导入签名证书、也不静默写信任存储；如需本机信任，装完后主动运行开始菜单「测试证书工具（安装信任）」，核对 SHA-256 指纹并明确确认后才导入当前用户存储。' + #13#10#13#10 +
+      '这是自签名证书的正常现象：点「更多信息」→「仍要运行」即可继续。安装不会自动导入签名证书、也不静默写信任存储；' + CertTrustHint + '，核对 SHA-256 指纹并明确确认后才导入当前用户存储。' + #13#10#13#10 +
       '程序装到：' + DirForDisplay(ResolvedAppDir) + #13#10 +
       '数据目录：请在「数据目录」页确认（已预填 ' +
       DirForDisplay(DefaultLegacyDataDir) + '，可自行改选）。';
