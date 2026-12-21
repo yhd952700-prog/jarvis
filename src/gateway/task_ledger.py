@@ -113,7 +113,7 @@ TASK_LEDGER_AUTHORITY: Dict[str, Dict[str, str]] = {
     "task_ledger": {
         "role": "authority",
         "store": "jarvis_tasks.db: tasks/task_steps/task_runs",
-        "write": "sync_goal 投影 + /v1/tasks 子任务/批量/接管",
+        "write": "sync_goal 投影 + POST /v1/tasks 创建 + 空间/团队视图同步 + 子任务/批量/接管",
         "read": "/v1/tasks（工作台查询权威）",
     },
     "goals_json": {
@@ -125,20 +125,20 @@ TASK_LEDGER_AUTHORITY: Dict[str, Dict[str, str]] = {
     "ai_team_store": {
         "role": "execution",
         "store": "jarvis_team.db: team_tasks",
-        "write": "team_service 队员派活",
+        "write": "team_service 队员派活（执行域，任务实体同步台账 source=team）",
         "read": "/v1/team/members/tasks",
     },
     "team_store": {
         "role": "execution",
         "store": "team_tasks.db: team_tasks/team_subtasks/team_events",
-        "write": "小队 dispatcher（/v1/team/tasks、草稿确认、会议跟进）",
-        "read": "/v1/team/tasks",
+        "write": "小队 dispatcher 执行域；任务实体同步台账 source=team，旧编号保留",
+        "read": "/v1/team/tasks（视图）+ /v1/tasks（台账全量）",
     },
     "space_task_wall": {
         "role": "wall",
         "store": "company_space.db: space_records(kind=space_task)",
-        "write": "spaces adapter（/v1/spaces/{id}/tasks）",
-        "read": "Space 详情任务墙",
+        "write": "spaces adapter 任务墙视图；同步台账 source=space_wall，旧编号保留",
+        "read": "Space 详情任务墙（视图）+ /v1/tasks?space_id=（台账）",
     },
     "legacy_space_tasks": {
         "role": "legacy_readonly",
@@ -2873,6 +2873,150 @@ class TaskLedger(SqliteTxMixin):
             conn.execute("DELETE FROM task_steps WHERE task_id = ?", (task_id,))
             conn.execute("DELETE FROM tasks WHERE task_id = ?", (task_id,))
             return summary
+
+    # ── 任务合一（2026-12-21 Hughes 批准组8）────────────────
+    # 一套台账唯一权威：空间任务墙 / 团队小队 / 定时触发都是同一
+    # 任务的不同视图，写入一律落本台账（source 标视图来源，旧
+    # 编号原样作 task_id 保留可查），/v1/tasks 列表即全量视图。
+
+    _VIEW_STATUS_MAP = {
+        "todo": None, "queued": None, "created": None,  # 按有无负责人定
+        "doing": LedgerStatus.RUNNING.value,
+        "running": LedgerStatus.RUNNING.value,
+        "done": LedgerStatus.COMPLETED.value,
+        "completed": LedgerStatus.COMPLETED.value,
+        "needs_decision": LedgerStatus.REVIEWING.value,
+        "waiting_decision": LedgerStatus.REVIEWING.value,
+        "partial": LedgerStatus.FAILED.value,
+        "approved_waiting": LedgerStatus.PENDING.value,
+        "success": LedgerStatus.COMPLETED.value,
+        "skipped": LedgerStatus.CANCELLED.value,
+        "reviewing": LedgerStatus.REVIEWING.value,
+        "failed": LedgerStatus.FAILED.value,
+        "cancelled": LedgerStatus.CANCELLED.value,
+        "canceled": LedgerStatus.CANCELLED.value,
+        "pending": LedgerStatus.PENDING.value,
+        "pending_assignment": LedgerStatus.PENDING_ASSIGNMENT.value,
+    }
+
+    @classmethod
+    def map_view_status(cls, raw: Any, *, has_assignee: bool) -> str:
+        key = str(raw or "").strip().lower()
+        if key in ALL_STATUSES:
+            return key
+        mapped = cls._VIEW_STATUS_MAP.get(key, "missing")
+        if mapped == "missing" or mapped is None:
+            return (LedgerStatus.PENDING.value if has_assignee
+                    else LedgerStatus.PENDING_ASSIGNMENT.value)
+        return str(mapped)
+
+    def create_task(
+        self, *, title: str, description: str = "",
+        owner_account_id: str = "", space_id: Optional[str] = None,
+        assignee_type: str = "none", assignee_id: str = "",
+        assignee_name: str = "", status: str = "",
+        source: str = "manual", task_id: str = "",
+        priority: Any = None, created_at: Optional[float] = None,
+    ) -> Dict[str, Any]:
+        """统一创建入口（POST /v1/tasks 与各视图共用同一台账）。"""
+        title = str(title or "").strip()
+        if not title:
+            raise LedgerError(400, "invalid_title", "任务标题不能为空")
+        tid = str(task_id or "").strip() or f"task-{uuid.uuid4().hex[:16]}"
+        return self.sync_view_task(
+            task_id=tid, title=title, description=description,
+            owner_account_id=owner_account_id, space_id=space_id,
+            assignee_type=assignee_type, assignee_id=assignee_id,
+            assignee_name=assignee_name, status=status, source=source,
+            priority=priority, created_at=created_at)
+
+    def sync_view_task(
+        self, *, task_id: str, title: str, description: str = "",
+        owner_account_id: str = "", space_id: Optional[str] = None,
+        assignee_type: str = "none", assignee_id: str = "",
+        assignee_name: str = "", status: str = "",
+        source: str = "manual", priority: Any = None,
+        created_at: Optional[float] = None,
+        updated_at: Optional[float] = None,
+        artifacts: Optional[List[Any]] = None,
+    ) -> Dict[str, Any]:
+        """视图任务幂等写入台账：旧编号作 task_id，存量迁入与
+        日常同步同一条路；状态映射七态；归属字段服务端真值。"""
+        tid = str(task_id or "").strip()
+        title = str(title or "").strip()
+        if not tid or not title:
+            raise LedgerError(400, "invalid_task", "任务编号与标题不能为空")
+        has_assignee = bool(str(assignee_id or assignee_name or "").strip())
+        status_value = self.map_view_status(status, has_assignee=has_assignee)
+        now = float(updated_at or time.time())
+        created = float(created_at or now)
+        prio = normalize_priority(priority) or DEFAULT_PRIORITY
+        with self._tx() as conn:
+            row = conn.execute(
+                "SELECT * FROM tasks WHERE task_id = ?", (tid,)).fetchone()
+            if row is None:
+                conn.execute(
+                    "INSERT INTO tasks(task_id, goal_id, title, description,"
+                    " status, status_source, assignee_type, assignee_id,"
+                    " assignee_name, owner_account_id, space_id,"
+                    " artifacts_json, created_at, started_at, completed_at,"
+                    " updated_at, priority, source, last_seen_at)"
+                    " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                    (tid, "", title, str(description or ""), status_value,
+                     source, str(assignee_type or "none"),
+                     str(assignee_id or ""), str(assignee_name or ""),
+                     str(owner_account_id or ""),
+                     (str(space_id) if space_id else None),
+                     _json_dumps(artifacts or []), created,
+                     now if status_value == LedgerStatus.RUNNING.value else None,
+                     now if status_value in TERMINAL_STATUSES else None,
+                     now, prio, source, now))
+                self._append_run(
+                    conn, task_id=tid, step_id=None, step_key=None,
+                    event="created", status_from=None,
+                    status_to=status_value, actor_type="system",
+                    actor_id=str(owner_account_id or ""),
+                    detail={"source": source, "legacy_id": tid})
+            else:
+                previous = str(row["status"])
+                conn.execute(
+                    "UPDATE tasks SET title=?, description=?, status=?,"
+                    " status_source=?, assignee_type=?, assignee_id=?,"
+                    " assignee_name=?, owner_account_id=?, space_id=?,"
+                    " artifacts_json=?, completed_at=?, updated_at=?,"
+                    " source=?, last_seen_at=? WHERE task_id=?",
+                    (title, str(description or row["description"] or ""),
+                     status_value, source,
+                     str(assignee_type or row["assignee_type"] or "none"),
+                     str(assignee_id or ""), str(assignee_name or ""),
+                     str(owner_account_id or row["owner_account_id"] or ""),
+                     (str(space_id) if space_id else row["space_id"]),
+                     _json_dumps(artifacts) if artifacts is not None
+                     else row["artifacts_json"],
+                     now if status_value in TERMINAL_STATUSES else None,
+                     now, source, now, tid))
+                if previous != status_value:
+                    self._transition_runs(
+                        conn, task_id=tid, step_id=None, step_key=None,
+                        status_from=previous, status_to=status_value,
+                        error=row["error"],
+                        attempt=int(row["attempt_count"] or 0))
+        task = self.get_task(tid)
+        assert task is not None  # noqa: S101
+        return task
+
+    def delete_view_task(self, task_id: str, *, source: str) -> bool:
+        """视图删任务同步删台账行（只删本视图来源的行）。"""
+        with self._tx() as conn:
+            cur = conn.execute(
+                "DELETE FROM tasks WHERE task_id=? AND source=?",
+                (str(task_id), str(source)))
+            if cur.rowcount:
+                conn.execute(
+                    "DELETE FROM task_runs WHERE task_id=?", (str(task_id),))
+                conn.execute(
+                    "DELETE FROM task_steps WHERE task_id=?", (str(task_id),))
+            return bool(cur.rowcount)
 
     # ── 一致性核对 / 概览 ───────────────────────────────────
 
