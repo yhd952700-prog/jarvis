@@ -7840,3 +7840,61 @@ def test_dead_survivor_live_grandchild_not_hidden_or_dropped(tmp_path):
         for gc_pid in gc_pids:
             if _pid_alive(gc_pid):
                 os.kill(gc_pid, signal.SIGKILL)
+
+
+@pytest.mark.skipif(os.name != "posix", reason="setsid descendants are POSIX")
+def test_shutdown_grace_captures_descendant_spawned_during_drain(tmp_path):
+    """Regression (82B): descendant capture runs throughout the
+    spawn and node-verify bounded waits, because a setsid
+    grandchild can only be recorded while the ppid chain exists.
+    The graceful shutdown wait was the remaining bounded wait
+    without it: _shutdown_child captured once at entry, so a
+    descendant spawned during the drain grace (an in-flight
+    computer action) and left behind when the child exited was
+    never captured, the group sweep could not see it, and
+    shutdown reported clean over a live orphan. Capture must
+    run throughout the shutdown wait, like the spawn/verify
+    waits, and the sweep must kill what it recorded."""
+    import subprocess
+    import sys
+
+    from src.dual_engine.supervisor import _Child
+
+    pid_file = tmp_path / "gc.pid"
+    script = (
+        "import subprocess, sys, time\n"
+        "time.sleep(0.6)\n"
+        "gc = subprocess.Popen(\n"
+        "    [sys.executable, '-c', 'import time; time.sleep(60)'],\n"
+        "    stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,\n"
+        "    stderr=subprocess.DEVNULL, start_new_session=True)\n"
+        f"open({str(pid_file)!r}, 'w').write(str(gc.pid))\n"
+        "time.sleep(1.2)\n"
+    )
+    proc = subprocess.Popen(
+        [sys.executable, "-c", script],
+        stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL, start_new_session=True)
+    sup = SidecarSupervisor(SidecarConfig(
+        shutdown_grace_s=5.0, health_probe_interval_s=30.0))
+    gc_pid = None
+    try:
+        # Shutdown starts before the grandchild exists, so the
+        # entry capture cannot record it; only capture during
+        # the drain grace can.
+        assert sup._shutdown_child(
+            _Child(proc=proc, token="x" * 64)) is True
+        assert proc.poll() is not None
+        gc_pid = int(pid_file.read_text(encoding="utf-8"))
+        assert wait_until(
+            lambda: not _pid_alive(gc_pid), timeout_s=5.0), (
+            "shutdown reported clean over a setsid grandchild "
+            "spawned during the drain grace")
+    finally:
+        if gc_pid is None and pid_file.exists():
+            gc_pid = int(pid_file.read_text(encoding="utf-8"))
+        if gc_pid is not None and _pid_alive(gc_pid):
+            os.kill(gc_pid, signal.SIGKILL)
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait(timeout=5)

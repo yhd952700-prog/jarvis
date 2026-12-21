@@ -2774,7 +2774,7 @@ class SidecarSupervisor:
         captured while the child lives — after it dies they are
         reparented and the ppid chain is gone — so capture runs
         at install, on the monitor's probe cadence, at every
-        kill/shutdown entry, and throughout the spawn/verify
+        kill entry, and throughout the spawn/verify/shutdown
         waits (a child that spawns a setsid grandchild and then
         exits on its own during startup was never installed, so
         kill-entry capture came after reparenting and the orphan
@@ -3527,7 +3527,30 @@ class SidecarSupervisor:
         The shutdown RPC is hard-bounded like every other
         client call (80B) and abandons promptly under the
         latch / global stop, so the escalation check after
-        it is always reachable."""
+        it is always reachable.
+
+        Descendant capture runs throughout this wait (82B),
+        like the spawn/verify bounded waits: entry capture
+        alone missed a setsid descendant spawned during the
+        drain grace (an in-flight computer action), which
+        reparented when the child exited and survived a
+        clean-reported shutdown outside the group sweep."""
+        try:
+            capture = self._start_descendant_capture(child.proc)
+        except Exception:
+            # Degraded to the entry capture in the drain
+            # below; shutdown itself must still sweep what
+            # is known rather than leak the child.
+            logger.exception(
+                "dual-engine shutdown descendant capture "
+                "failed to start")
+            capture = None
+        try:
+            return self._shutdown_child_drain(child)
+        finally:
+            self._stop_descendant_capture(capture)
+
+    def _shutdown_child_drain(self, child: _Child) -> bool:
         proc = child.proc
         self._capture_descendants(proc)
         if self._estop_escalation_requested():
