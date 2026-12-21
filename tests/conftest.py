@@ -241,10 +241,22 @@ def _clear_sidecar_emergency_poison() -> None:
     computer_module = sys.modules.get("src.dual_engine.computer")
     if computer_module is None:
         return
-    supervisor = computer_module.peek_default_supervisor()
+    peek = getattr(computer_module, "peek_default_supervisor", None)
+    if not callable(peek):
+        return
+    supervisor = peek()
     if supervisor is None:
         return
-    if supervisor.status()["needs_manual_restart"]:
+    # Duck-type guard: recovery tests inject fake supervisors (no
+    # status()) as the default singleton; teardown of those tests
+    # must not error here. A fake carries no real latch to clear --
+    # monkeypatch restores the real singleton itself. Only a real
+    # supervisor exposing status() can report needs_manual_restart.
+    status = getattr(supervisor, "status", None)
+    if not callable(status):
+        return
+    snapshot = status()
+    if isinstance(snapshot, dict) and snapshot.get("needs_manual_restart"):
         computer_module.reset_default_client()
 
 
@@ -2939,6 +2951,123 @@ def _log_cluster_ts_core(monkeypatch):
         yield
         return
     import src.dual_engine.log_cluster as contract
+
+    client = contract.resident_test_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield
+
+
+@pytest.fixture(autouse=True)
+def _contract_expiry_ts_core(monkeypatch):
+    """Contract expiry sole authority is the TS core
+    (dual116 A): inject the explicit resident test
+    transport so contract-expiry tests judge through
+    sidecar/src/contract-expiry.ts, never a Python
+    copy. Scoped to this core only; other cores keep
+    their own injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.contract_expiry as contract
+
+    client = contract.resident_test_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield
+
+
+@pytest.fixture(autouse=True)
+def _inbox_triage_ts_core(monkeypatch):
+    """Inbox triage sole authority is the TS core
+    (dual117 A): inject the explicit resident test
+    transport so inbox-triage tests judge through
+    sidecar/src/inbox-triage.ts, never a Python
+    copy. Scoped to this core only; other cores keep
+    their own injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.inbox_triage as contract
+
+    client = contract.resident_test_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield
+
+
+@pytest.fixture(autouse=True)
+def _ledger_judgement_ts_core(monkeypatch):
+    """Ledger judgement sole authority is the TS core
+    (dual118 A): inject the explicit resident test
+    transport so ledger tests judge through
+    sidecar/src/ledger-judgement.ts, never a Python
+    copy. Scoped to this core only; other cores keep
+    their own injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.ledger_judgement as contract
+
+    client = contract.resident_test_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield
+
+@pytest.fixture(autouse=True)
+def _document_limits_ts_core(monkeypatch):
+    """Document limits judgement sole authority is the TS core
+    (dual119 A): inject the explicit resident test
+    transport so document tests judge through
+    sidecar/src/document-limits.ts, never a Python
+    copy. Scoped to this core only; other cores keep
+    their own injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.document_limits as contract
+
+    client = contract.resident_test_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield
+
+@pytest.fixture(autouse=True)
+def _mcp_preset_ts_core(monkeypatch):
+    """MCP preset status judgement sole authority is the TS core
+    (dual120 A): inject the explicit resident test
+    transport so preset tests judge through
+    sidecar/src/mcp-preset.ts, never a Python
+    copy. Scoped to this core only; other cores keep
+    their own injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.mcp_preset as contract
+
+    client = contract.resident_test_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield
+
+@pytest.fixture(autouse=True)
+def _offline_status_ts_core(monkeypatch):
+    """Offline status judgement sole authority is the TS core
+    (dual121 A): inject the explicit resident test
+    transport so offline tests judge through
+    sidecar/src/offline-status.ts, never a Python
+    copy. Scoped to this core only; other cores keep
+    their own injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.offline_status as contract
 
     client = contract.resident_test_client()
     monkeypatch.setattr(contract, "default_client", lambda: client)

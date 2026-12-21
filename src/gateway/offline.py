@@ -17,6 +17,16 @@ the local-model harness in ``src.ai.local_model``:
 
 Human principal required (mounted with the gateway's human gate, same
 as the plugins face). No new account system, no fake-online behaviour.
+
+Dual-engine split (121st A): the offline status *judgement*
+(online/degraded mode, real-backend selection with the stub test
+double never selected, local/cloud capability availability) lives
+ONLY in the TS core ``sidecar/src/offline-status.ts`` (IPC
+``offline.status``, global_legacy envelope, fail-closed). This
+module is a thin adapter: it extracts typed facts (online
+truthiness, per-backend harness id and available truthiness) and
+refills probe detail, backend detail, harness tier and checked_at
+locally. Core unavailable raises; no online verdict is fabricated.
 """
 
 from __future__ import annotations
@@ -35,9 +45,6 @@ from .policy import require_human_principal
 
 router = APIRouter(prefix="/v1/offline", tags=["offline"])
 
-_LOCAL_CAPABILITIES = ("local_model", "local_files", "local_scheduler")
-_CLOUD_CAPABILITIES = ("cloud_models", "web_search", "cloud_sync")
-
 _monitor = None
 
 
@@ -49,35 +56,68 @@ def _get_monitor():
 
 
 def _status_payload(probe: Dict[str, Any]) -> Dict[str, Any]:
-    online = bool(probe.get("online"))
-    mode = "online" if online else "degraded"
+    """Offline status payload; judgement in the TS core (121st A).
+
+    Python keeps the probe/harness IO and refills detail text;
+    mode, backend selection and capability availability are the
+    TS core's verdict. Core unavailable fails closed (raises).
+    """
+    from src.dual_engine.offline_status import GLOBAL_SPACE, judge
+
     harness = get_local_model_harness()
-    real_backends = [b for b in harness.available_backends()
-                     if b["backend"] != "stub"]
-    local_model = next((b for b in real_backends if b["available"]),
-                       real_backends[0] if real_backends else None)
-    local_capabilities = [
+    backends = harness.available_backends()
+    plan = judge(
+        "status",
+        GLOBAL_SPACE,
         {
-            "name": "local_model",
-            "available": bool(local_model and local_model["available"]),
-            "tier": harness.status()["tier"],
-            "detail": (local_model or {}).get("detail", "no local model backend"),
+            "online": bool(probe.get("online")),
+            "backends": [
+                {
+                    "backend": backend["backend"],
+                    "available": bool(backend["available"]),
+                }
+                for backend in backends
+            ],
         },
-        {"name": "local_files", "available": True,
-         "detail": "local files and vault stay usable offline"},
-        {"name": "local_scheduler", "available": True,
-         "detail": "local routines keep running offline"},
-    ]
+    )
+    selected_index = plan["selected_index"]
+    local_model = (
+        backends[selected_index] if selected_index >= 0 else None
+    )
+    local_capabilities = []
+    for cap in plan["local_capabilities"]:
+        if cap["name"] == "local_model":
+            local_capabilities.append(
+                {
+                    "name": "local_model",
+                    "available": cap["available"],
+                    "tier": harness.status()["tier"],
+                    "detail": (local_model or {}).get(
+                        "detail", "no local model backend"),
+                }
+            )
+        elif cap["name"] == "local_files":
+            local_capabilities.append(
+                {"name": "local_files", "available": cap["available"],
+                 "detail": "local files and vault stay usable offline"}
+            )
+        else:
+            local_capabilities.append(
+                {"name": "local_scheduler",
+                 "available": cap["available"],
+                 "detail": "local routines keep running offline"}
+            )
     cloud_capabilities = []
-    for name in _CLOUD_CAPABILITIES:
-        if online:
+    for cap in plan["cloud_capabilities"]:
+        if cap["available"]:
             cloud_capabilities.append(
-                {"name": name, "available": True, "detail": "reachable"}
+                {"name": cap["name"], "available": True,
+                 "detail": "reachable"}
             )
         else:
             cloud_capabilities.append(
                 {
-                    "name": name,
+                    "name": cap["name"],
                     "available": False,
                     "reason": (
                         "offline: network probe failed "
@@ -87,8 +127,8 @@ def _status_payload(probe: Dict[str, Any]) -> Dict[str, Any]:
                 }
             )
     return {
-        "mode": mode,
-        "online": online,
+        "mode": plan["mode"],
+        "online": plan["online"],
         "probe": probe,
         "local_capabilities": local_capabilities,
         "cloud_capabilities": cloud_capabilities,

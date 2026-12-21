@@ -2,7 +2,7 @@
 
 安全边界（写死在本模块，不依赖调用方自觉）
 --------------------------------------------
-* **只在本机用**：解密后的口令只允许发往回环地址的 ``POST /v1/auth/login``；
+* **只在本机用**：解密后的口令只允许发往回环地址的 ``POST /v1/auth/local-session``；
   其它地址一律拒绝（防止把口令发给局域网里的另一台机器）。
 * **DPAPI CurrentUser + 固定 entropy**：密文绑定当前 Windows 用户；换账户或
   换机器后 ``CryptUnprotectData`` 直接失败，不需要额外判断"是不是本人"。
@@ -149,7 +149,7 @@ def _current_sid() -> str:
 
 
 def session_from_login(body: dict[str, Any]) -> dict[str, Any]:
-    """把 ``/v1/auth/login`` 的响应转成前端 ``Session`` 结构。
+    """把 ``/v1/auth/local-session`` 的响应转成前端 ``Session`` 结构。
 
     字段名与旧 console ``Session`` 结构一致（回滚面历史契约；ui2
     零账号不读此结构，console 退役步7 证据见退役登记）；
@@ -304,7 +304,7 @@ class AutoLogin:
     def login(
         self, base_url: str, principal: str, secret: str, *, timeout: float = LOGIN_TIMEOUT
     ) -> dict[str, Any] | None:
-        """本机 ``POST /v1/auth/login``；成功返回前端 Session，失败返回 None。
+        """本机 ``POST /v1/auth/local-session``；成功返回前端 Session，失败返回 None。
 
         地址必须是回环：口令只允许发给这台电脑上的网关。
         """
@@ -312,9 +312,9 @@ class AutoLogin:
             logger.warning("evt=autologin.refused reason=non_loopback")
             return None
         request = Request(
-            base_url.rstrip("/") + "/v1/auth/login",
+            base_url.rstrip("/") + "/v1/auth/local-session",
             data=json.dumps(
-                {"principal": principal, "secret": secret, "client": LOGIN_CLIENT}
+                {"client": LOGIN_CLIENT}
             ).encode("utf-8"),
             headers={"Content-Type": "application/json"},
             method="POST",

@@ -28,7 +28,10 @@
 #         要用），再直接删除程序目录；删完请确认程序目录已完全删除
 #         （第九十八批 C，同 ISS 残留清单/NSI 删后复核）：目录仍在
 #         说明有文件被锁、运行文件与签名工具可能残留，切勿以为
-#         已卸载干净，请重启电脑后手动删除该目录；
+#         已卸载干净，请重启电脑后手动删除该目录（第一百一十九批 C，
+#         同 ISS 卸载后程序目录顶层扫描/NSI 整树删后复核：
+#         程序目录里清单外运行残留仍在即点名告知，只告知
+#         不替用户删清单外文件）；
 #      4) 删除桌面与开始菜单里指向已删程序目录的快捷方式：
 #         桌面 Jarvis.lnk 与「Jarvis · 贾维斯.lnk」两名（用户
 #         桌面与公共桌面）、开始菜单顶层 Jarvis.lnk 与 Jarvis
@@ -38,7 +41,14 @@
 #         后复核）：仍
 #         有残留说明文件被锁或无权限、死链仍指向已删程序
 #         目录，切勿以为已清除，请重启电脑后手动删除以上
-#         快捷方式。再删除登记
+#         快捷方式。快捷方式删净后，再删除开始菜单里空的
+#         Jarvis 组文件夹（用户开始菜单与公共开始菜单，
+#         第一百一十八批 C，同 ISS/NSI 卸载器空组目录复核）；
+#         删完请确认空的 Jarvis 组文件夹已完全删除：仍有
+#         残留说明文件夹被锁或无权限、空组仍留在开始菜单，
+#         切勿以为已清除，请重启电脑后手动删除该空文件夹。
+#         组文件夹非空（里面有你自己放的文件）时不要整组
+#         删除，只删上面列出的已知快捷方式。再删除登记
 #         HKCU\Software\LIUHAO GLOBAL\Jarvis（InstallDir/Version/
 #         DataDir 三值）与 HKCU\Environment 的 JARVIS_UPGRADE_*
 #         三个升级环境值（ISS/NSI 卸载器会自动删这些）；删完请
@@ -315,6 +325,7 @@ function Get-UpgradeBackupRoot([string]$DataDirPath) {
   return (Join-Path $env:LOCALAPPDATA "Jarvis\backups")
 }
 
+# 互斥创建全失败 fail-closed（第一百二十批 C，同 ISS AcquireSetupMutex 创建失败中止与 NSI 零句柄 Abort）：Global/Local 皆拿不到即 throw 中止零改动，绝不无并发保护继续装/卸竞态清根删树。
 function Enter-SetupMutex {
   # 与 ISS SETUP_MUTEX_GLOBAL/LOCAL 同名互斥（第二十六批 C）：并发双装
   # 只有第一个能继续，第二个零改动拒绝，避免两份安装竞态清根/写登记。
@@ -641,6 +652,16 @@ if ($DataDir.Length + 1 + 30 -gt 259) {
   throw "数据目录路径过长：$DataDir（数据目录里最深文件还要占用 30 个字符，总长超过 Windows 的 260 个字符上限，首次启动就无法写入）。未改动任何文件；请改选更短的数据目录（默认 D:\JarvisData）。"
 }
 $BackupRoot = Get-UpgradeBackupRoot $DataDir
+# 备份根预检（第一百二十一批 C，同 ISS PrepareToInstall、NSI 经
+# 本预检同享）：此前本面只查备份根可写，保留设备名/尾点尾空格与
+# 相对路径不查——相对值原样写进 HKCU\Environment，自动升级时按
+# 当时 cwd 解析，备份落到意想不到的位置；保留名建目录才失败。
+# 显式/盖章/推导三来源同查绝对路径+目录名可用，在可写探写与
+# 停服/清根/复制之前，拒绝时零改动。
+if (-not [System.IO.Path]::IsPathRooted($BackupRoot)) {
+  throw "备份目录不可用：$BackupRoot（必须是带盘符的绝对路径，例如 D:\JarvisBackups；相对路径会在自动升级时按当时的工作目录解析）。未改动任何文件；请用 -BackupRoot 指定绝对路径后重试。"
+}
+Assert-DirNameUsable $BackupRoot "备份目录"
 Assert-DirWritablePreflight $InstallDir
 Assert-DirWritablePreflight $DataDir
 Assert-DirWritablePreflight $BackupRoot
@@ -1397,6 +1418,15 @@ foreach ($uninstaller in @("Uninstall-Jarvis.exe", "unins000.exe")) {
 # 同口径、与 NSI 卸载删除集一致）：新版不再随包的目标（如 zip 源无
 # signing/ 时跳过建的证书链）旧链不留坏孤儿；只删已知链名，不递归
 # 清组目录，用户自放文件不动。
+# 组链清旧失败三面告知（第一百一十六批 C，同 ISS [InstallDelete]
+# {group} 整组清原生失败显性、109C 删链残留收集口径）：此处与下方
+# opt-out 空组目录删此前裸 Remove-Item，ErrorActionPreference=Stop
+# 下已有组链被锁/只读、空组目录被占用时抛错中止整装——zip 面非零
+# 退出、NSI 面收尾非零报「安装收尾失败」，而程序文件/登记/marker
+# 已全部完成、重试同锁必再败，且中止在建链失败收集与残留汇总警告
+# 之前。改 SilentlyContinue+删后复核收集残留汇总警告继续不阻断；
+# 将重建的组链不入残留集（Save 失败由 114C 建链收集告知、重建成
+# 功不误报），opt-out/目标缺失/AppName 变体等不重建者才收集。
 $staleGroupLinks = @(
   "Jarvis.lnk", "使用说明.lnk", "许可证与合规材料（离线）.lnk",
   "收集诊断信息（离线）.lnk", "测试证书工具（安装信任）.lnk",
@@ -1409,7 +1439,20 @@ $staleGroupLinks = @(
 foreach ($staleName in $staleGroupLinks) {
   $staleLink = Join-Path $groupDir $staleName
   if (Test-Path -LiteralPath $staleLink) {
-    Remove-Item -LiteralPath $staleLink -Force
+    Remove-Item -LiteralPath $staleLink -Force -ErrorAction SilentlyContinue
+    if (Test-Path -LiteralPath $staleLink) {
+      $willRecreate = $false
+      if (-not $NoStartMenuShortcut -and $groupDirReady) {
+        foreach ($entry in $groupLinks) {
+          if ($entry.Name -eq $staleName -and
+              (Test-Path -LiteralPath $entry.Target)) {
+            $willRecreate = $true
+            break
+          }
+        }
+      }
+      if (-not $willRecreate) { $staleLinkResidue += $staleLink }
+    }
   }
 }
 foreach ($entry in $groupLinks) {
@@ -1433,8 +1476,16 @@ foreach ($entry in $groupLinks) {
 }
 if ($NoStartMenuShortcut -and (Test-Path -LiteralPath $groupDir) -and
     -not (Get-ChildItem -LiteralPath $groupDir -Force)) {
-  Remove-Item -LiteralPath $groupDir -Force
-  Write-Host "已按 -NoStartMenuShortcut 移除空的开始菜单组：$groupDir"
+  # 空组目录删失败入残留集（第一百一十六批 C，同公共空组目录
+  # 114C 口径）：删后仍在且仍空即被占用残留，不静默、确已删
+  # 才报已移除；已被用户放入文件则非空、不误报。
+  Remove-Item -LiteralPath $groupDir -Force -ErrorAction SilentlyContinue
+  if ((Test-Path -LiteralPath $groupDir) -and
+      -not (Get-ChildItem -LiteralPath $groupDir -Force -ErrorAction SilentlyContinue)) {
+    $staleLinkResidue += $groupDir
+  } elseif (-not (Test-Path -LiteralPath $groupDir)) {
+    Write-Host "已按 -NoStartMenuShortcut 移除空的开始菜单组：$groupDir"
+  }
 }
 # 公共开始菜单同集删（第七十批 C opt-out、第九十四批 C 扩到
 # 正常路径，同 ISS 双位置口径）：ISS 全机装的顶层/组链在公共
@@ -1465,7 +1516,10 @@ if ((Test-Path -LiteralPath $commonGroupDir) -and
   Remove-Item -LiteralPath $commonGroupDir -Force -ErrorAction SilentlyContinue
   # 公共空组目录删失败入残留集（第一百一十四批 C，同 109C
   # 删链残留收集）：删后仍在且仍空即无权限残留，不静默；
-  # 已被用户放入文件则非空、不误报。
+  # 已被用户放入文件则非空、不误报。用户空组目录同口径
+  # （第一百一十六批 C）；ISS 四处空组目录删改走跟踪
+  # helper 汇总警告（第一百一十七批 C），三面同口径：
+  # 空组目录删不掉只警告点名残留、不判整装失败。
   if ((Test-Path -LiteralPath $commonGroupDir) -and
       -not (Get-ChildItem -LiteralPath $commonGroupDir -Force -ErrorAction SilentlyContinue)) {
     $staleLinkResidue += $commonGroupDir

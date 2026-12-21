@@ -39,7 +39,7 @@ def _top_level_names(rel: str) -> set:
         ("src/artifacts/report.py", "_fmt_paths"),
         ("src/computer/terminal/detection/patterns.py", "_check_sudo_stdin_guard"),
         ("src/computer/terminal/detection/patterns.py", "_approval_key_aliases"),
-        ("src/gateway/accounts.py", "_require_scope"),
+        ("src/gateway/owner_data.py", "_require_scope"),
         ("src/gateway/ai_management.py", "_verified_principal"),
         ("src/gateway/ai_management.py", "_goal_idempotency_get"),
         ("src/gateway/ai_management.py", "_goal_idempotency_put"),

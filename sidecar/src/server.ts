@@ -159,6 +159,12 @@ import { dispatchMemorySleep } from "./memory-sleep.ts";
 import { dispatchDeathDiagnosis } from "./death-diagnosis.ts";
 import { dispatchTeachDraft } from "./teach-draft.ts";
 import { dispatchLogCluster } from "./log-cluster.ts";
+import { dispatchContractExpiry } from "./contract-expiry.ts";
+import { dispatchInboxTriage } from "./inbox-triage.ts";
+import { dispatchLedgerJudgement } from "./ledger-judgement.ts";
+import { dispatchDocumentLimits } from "./document-limits.ts";
+import { dispatchMcpPreset } from "./mcp-preset.ts";
+import { dispatchOfflineStatus } from "./offline-status.ts";
 import { dispatchRuntime } from "./runtime/runtime-contract.ts";
 
 interface BootConfig {
@@ -551,7 +557,13 @@ async function dispatch(
     case "memory.sleep":
     case "death.diagnosis":
     case "teach.draft":
-    case "log.cluster": {
+    case "log.cluster":
+    case "contract.expiry":
+    case "inbox.triage":
+    case "ledger.judgement":
+    case "documents.limits":
+    case "mcp.presets":
+    case "offline.status": {
       // Space layer (final): signed envelope space must match params space.
       if (!envelopeSpaceId || envelopeSpaceId !== params.space_id) {
         throw new RpcError("CONTRACT_INVALID", "space mismatch", 403);
@@ -1237,6 +1249,42 @@ async function dispatch(
                                               })
                                           : method === "log.cluster"
                                             ? dispatchLogCluster({
+                                                space_id: params.space_id as string,
+                                                method: params.op as string,
+                                                params: params.payload as Record<string, unknown>,
+                                              })
+                                          : method === "contract.expiry"
+                                            ? dispatchContractExpiry({
+                                                space_id: params.space_id as string,
+                                                method: params.op as string,
+                                                params: params.payload as Record<string, unknown>,
+                                              })
+                                          : method === "inbox.triage"
+                                            ? dispatchInboxTriage({
+                                                space_id: params.space_id as string,
+                                                method: params.op as string,
+                                                params: params.payload as Record<string, unknown>,
+                                              })
+                                          : method === "ledger.judgement"
+                                            ? dispatchLedgerJudgement({
+                                                space_id: params.space_id as string,
+                                                method: params.op as string,
+                                                params: params.payload as Record<string, unknown>,
+                                              })
+                                          : method === "documents.limits"
+                                            ? dispatchDocumentLimits({
+                                                space_id: params.space_id as string,
+                                                method: params.op as string,
+                                                params: params.payload as Record<string, unknown>,
+                                              })
+                                          : method === "mcp.presets"
+                                            ? dispatchMcpPreset({
+                                                space_id: params.space_id as string,
+                                                method: params.op as string,
+                                                params: params.payload as Record<string, unknown>,
+                                              })
+                                          : method === "offline.status"
+                                            ? dispatchOfflineStatus({
                                                 space_id: params.space_id as string,
                                                 method: params.op as string,
                                                 params: params.payload as Record<string, unknown>,

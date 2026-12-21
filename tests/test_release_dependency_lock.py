@@ -244,3 +244,28 @@ def test_committed_sbom_contains_google_genai_at_lock_version():
             continue
         expected[_normalize(entry["sbom_component_name"])] = entry["version"]
     assert components == expected
+
+
+def test_sbom_audit_odfpy_multi_license_chooses_apache(tmp_path):
+    # odfpy 1.4.1 classifiers 并列 Apache/GPL/LGPL，登记选 Apache-2.0；
+    # 取最后一个 classifier 会误判 restrictive 挡出包（2026-12-21 CI）。
+    sbom = _load_module(
+        "sbom_audit_odfpy_test", ROOT / "release-lock" / "release-gate" / "sbom_audit.py"
+    )
+    site_packages = tmp_path / "site-packages"
+    dist_info = site_packages / "odfpy-1.4.1.dist-info"
+    (dist_info / "licenses").mkdir(parents=True)
+    (dist_info / "METADATA").write_text(
+        "Metadata-Version: 2.1\nName: odfpy\nVersion: 1.4.1\n"
+        "Classifier: License :: OSI Approved :: Apache Software License\n"
+        "Classifier: License :: OSI Approved :: GNU General Public License (GPL)\n"
+        "Classifier: License :: OSI Approved :: GNU Lesser General Public License v2 or later (LGPLv2+)\n",
+        encoding="utf-8",
+    )
+    (dist_info / "licenses" / "LICENSE").write_text(
+        "Apache License\nVersion 2.0\n", encoding="utf-8"
+    )
+    dists = sbom.collect_distributions(site_packages)
+    assert len(dists) == 1
+    assert dists[0]["declared"] == "Apache-2.0"
+    assert dists[0]["license_class"] == "permissive"

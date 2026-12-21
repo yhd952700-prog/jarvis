@@ -986,8 +986,14 @@ def test_settings_label_probe_failures_not_running():
     root = Path(__file__).resolve().parents[1]
     branch = ('if(sc.state==="running"&&sc.health_probe_failures)'
               'return "探针失败（看门狗恢复中）";')
-    for entry in ("ui2-clean/index.html", "ui2-workbench/index.html"):
-        text = (root / entry).read_text(encoding="utf-8")
+    # ci-g 2026-12-21: sidecarLabel moved to the host-settings lazy
+    # chunk (single authority); each entry must still load that chunk
+    # and the chunk must carry the probe branch.
+    for entry in ("ui2-clean", "ui2-workbench"):
+        index = (root / entry / "index.html").read_text(encoding="utf-8")
+        assert "assets/host-settings.js" in index, entry
+        text = (root / entry / "assets/host-settings.js").read_text(
+            encoding="utf-8")
         label = text[text.find("function sidecarLabel"):]
         assert branch in label[:800], entry
 
@@ -5243,9 +5249,13 @@ def test_queued_call_and_restart_global_estop_fence(monkeypatch):
                 return real_client.health(timeout_s=timeout_s)
 
         sup._child.client = CountingClient()  # type: ignore[assignment]
-        acquired = 0
-        while sup._call_slots.acquire(blocking=False):
-            acquired += 1
+        slot_tokens = []
+        while True:
+            token = object()
+            if not sup._acquire_call_slot(token, 0):
+                break
+            slot_tokens.append(token)
+        acquired = len(slot_tokens)
         assert acquired > 0
         box = {}
 
@@ -5274,8 +5284,8 @@ def test_queued_call_and_restart_global_estop_fence(monkeypatch):
             assert sup.pid == old_pid
         finally:
             active[0] = False
-            for _ in range(acquired):
-                sup._call_slots.release()
+            for token in slot_tokens:
+                sup._release_call_slot(token)
             thread.join(timeout=5.0)
             sup._child.client = real_client
         assert sup.health()["status"] == "ok"
@@ -5909,9 +5919,13 @@ def test_plain_stop_refuses_queued_and_inflight_calls_promptly():
                 return real_client.health(timeout_s=timeout_s)
 
         sup._child.client = CountingClient()  # type: ignore[assignment]
-        acquired = 0
-        while sup._call_slots.acquire(blocking=False):
-            acquired += 1
+        slot_tokens = []
+        while True:
+            token = object()
+            if not sup._acquire_call_slot(token, 0):
+                break
+            slot_tokens.append(token)
+        acquired = len(slot_tokens)
         assert acquired > 0
         box = {}
 
@@ -5940,8 +5954,8 @@ def test_plain_stop_refuses_queued_and_inflight_calls_promptly():
             assert sends == ["shutdown"]
             assert sup.state is SupervisorState.STOPPED
         finally:
-            for _ in range(acquired):
-                sup._call_slots.release()
+            for token in slot_tokens:
+                sup._release_call_slot(token)
             thread.join(timeout=12.0)
         assert sup.restart()["status"] == "ok"
         # In-flight segment: wedged client, plain stop lands
@@ -9808,12 +9822,15 @@ def test_interrupted_call_slot_recheck_releases_slot(monkeypatch):
     from src.dual_engine.supervisor import _MAX_CONCURRENT_CALLS
 
     def available_slots(sup) -> int:
-        acquired = 0
-        while sup._call_slots.acquire(blocking=False):
-            acquired += 1
-        for _ in range(acquired):
-            sup._call_slots.release()
-        return acquired
+        tokens = []
+        while True:
+            token = object()
+            if not sup._acquire_call_slot(token, 0):
+                break
+            tokens.append(token)
+        for token in tokens:
+            sup._release_call_slot(token)
+        return len(tokens)
 
     for mode in ("interrupt", "probe-error"):
         sup = SidecarSupervisor(SidecarConfig(
@@ -10846,4 +10863,439 @@ def test_is_fully_stopped_false_while_lifecycle_entry_in_flight():
             sup.status())
     finally:
         release.set()
+        sup.stop()
+
+
+def test_interrupted_call_slot_grant_releases_only_granted_slot(
+        monkeypatch):
+    # 116B: 105B released the call slot on every exit from
+    # the post-acquire recheck segment and 112B closed the
+    # lifecycle lock's grant-to-flag segment, but call()'s
+    # slot itself still leaked when the interruption landed
+    # after BoundedSemaphore.acquire() granted the slot and
+    # before slot_held=True landed (or inside acquire after
+    # it decremented the value): the semaphore is built only
+    # in __init__, neither stop() nor restart() resets it,
+    # and 48 such interruptions wedged every decision call
+    # behind the queue timeout beside a healthy RUNNING
+    # child. The caller also cannot distinguish that from
+    # an interruption while still queued (nothing granted):
+    # releasing blindly there steals another caller's slot
+    # and over-admits past the sidecar connection cap. The
+    # grant must be recorded in a ledger the interruption
+    # path can consult, releasing exactly the granted slot.
+    from src.dual_engine.supervisor import _MAX_CONCURRENT_CALLS
+
+    def available_slots(sup) -> int:
+        tokens = []
+        while True:
+            token = object()
+            if not sup._acquire_call_slot(token, 0):
+                break
+            tokens.append(token)
+        for token in tokens:
+            sup._release_call_slot(token)
+        return len(tokens)
+
+    sup = SidecarSupervisor(SidecarConfig(
+        startup_timeout_s=10.0, shutdown_grace_s=2.0,
+        request_timeout_s=5.0, backoff_base_s=0.1,
+        backoff_max_s=1.0, health_probe_interval_s=0.2,
+        health_probe_timeout_s=2.0))
+    sup.start()
+    try:
+        assert available_slots(sup) == _MAX_CONCURRENT_CALLS
+        real_acquire = sup._acquire_call_slot
+        armed = [True]
+
+        def grant_then_interrupt(token, timeout_s):
+            granted = real_acquire(token, timeout_s)
+            if granted and armed:
+                armed.clear()
+                raise KeyboardInterrupt()
+            return granted
+
+        monkeypatch.setattr(
+            sup, "_acquire_call_slot", grant_then_interrupt)
+        with pytest.raises(KeyboardInterrupt):
+            sup.call("probe.echo", {"message": "x"})
+        monkeypatch.undo()
+        # The granted slot came back, the healthy child
+        # still serves, and restart keeps the full bound.
+        assert available_slots(sup) == _MAX_CONCURRENT_CALLS, (
+            sup.status())
+        assert sup.call(
+            "probe.echo", {"message": "y"})["message"] == "y"
+        assert sup.restart()["status"] == "ok"
+        assert available_slots(sup) == _MAX_CONCURRENT_CALLS, (
+            sup.status())
+        # Queued twin: an interruption before any grant
+        # must not release (steal) another caller's slot.
+        held = []
+        while True:
+            token = object()
+            if not sup._acquire_call_slot(token, 0):
+                break
+            held.append(token)
+        assert len(held) == _MAX_CONCURRENT_CALLS
+
+        def interrupt_while_queued(token, timeout_s):
+            raise KeyboardInterrupt()
+
+        monkeypatch.setattr(
+            sup, "_acquire_call_slot", interrupt_while_queued)
+        with pytest.raises(KeyboardInterrupt):
+            sup.call("probe.echo", {"message": "x"})
+        monkeypatch.undo()
+        assert available_slots(sup) == 0, sup.status()
+        for token in held:
+            sup._release_call_slot(token)
+        assert available_slots(sup) == _MAX_CONCURRENT_CALLS, (
+            sup.status())
+        assert sup.call(
+            "probe.echo", {"message": "z"})["message"] == "z"
+        sup.stop()
+        assert wait_until(sup.is_fully_stopped, timeout_s=5.0)
+    finally:
+        monkeypatch.undo()
+        sup.stop()
+
+
+def test_monitor_base_exception_death_lands_failed_manual_restart():
+    # 117B: the monitor loop lands honest FAILED when it dies
+    # on an Exception ("monitor must never die silently"), but
+    # a BaseException escaping it -- the state observer is
+    # user code and _notify_state only guards Exception, so an
+    # observer calling sys.exit() in the monitor thread, a
+    # global-estop probe raising SystemExit, or a client
+    # health call raising a BaseException subclass all escape
+    # the Exception landing -- killed the one supervision
+    # thread with no landing at all: state stayed RUNNING over
+    # the respawned child, needs_manual_restart=False, and
+    # the next crash rested in RUNNING over a corpse (status
+    # "restarting" forever, ensure only timing out) with no
+    # recovery surface. Monitor death must land the same
+    # FAILED/manual-restart truth whatever it dies of, then
+    # re-raise untouched; a terminal STOPPED/FAILED landing
+    # already made (cleanup notify) must not be overwritten.
+    class _MonitorKill(BaseException):
+        pass
+
+    armed: list[bool] = []
+
+    def observer(state: SupervisorState) -> None:
+        if armed and state is SupervisorState.RUNNING:
+            armed.clear()
+            raise _MonitorKill()
+
+    sup = SidecarSupervisor(FAST, on_state_change=observer)
+    sup.start()
+    try:
+        old_pid = sup.pid
+        assert sup.health()["status"] == "ok"
+        # Arm only for the monitor respawn's RUNNING notify:
+        # the atomic install already landed RUNNING + the new
+        # child when the observer kills the monitor thread.
+        armed.append(True)
+        sup.kill_child_for_test()
+        assert wait_until(
+            lambda: sup.status()["state"] == "failed"
+            and sup.status()["needs_manual_restart"] is True,
+            timeout_s=10.0), sup.status()
+        assert sup._monitor is not None
+        assert not sup._monitor.is_alive(), sup.status()
+        assert sup.pid not in (None, old_pid), sup.status()
+        assert "monitor failed" in (
+            sup.status()["last_error"] or ""), sup.status()
+        # Manual restart is the recovery surface and works:
+        # stop-first joins the dead monitor, respawns fresh.
+        assert sup.restart()["status"] == "ok"
+        assert sup.state is SupervisorState.RUNNING
+        assert sup.status()["needs_manual_restart"] is False
+        assert sup.health()["status"] == "ok"
+        sup.stop()
+        assert wait_until(sup.is_fully_stopped, timeout_s=5.0), (
+            sup.status())
+    finally:
+        armed.clear()
+        sup.stop()
+
+
+def test_deeply_nested_ready_shaped_line_does_not_kill_stdout_pump(
+        tmp_path):
+    # 118B: the stdout pump queues only lines that parse as an
+    # actual ready event (19B), guarding json.loads with
+    # JSONDecodeError only -- but a ready-shaped line nested
+    # deeper than the interpreter recursion limit (well inside
+    # one 64KiB pump chunk) raises RecursionError instead and
+    # killed the pump thread silently. During spawn the real
+    # ready line behind it was never queued, so startup timed
+    # out over a child that had in fact printed ready; after
+    # RUNNING the same death leaves the stdout pipe undrained
+    # (child blocks on write, watchdog burns the restart
+    # budget) and defeats the 95B/97B pipe-holder truth -- a
+    # dead pump reads clean beside an uncaptured descendant
+    # still holding the pipe. A diagnostic line must never
+    # kill the pump: the poison line is noise, the ready line
+    # behind it is received and judged promptly.
+    entry_dir = tmp_path / "src"
+    entry_dir.mkdir()
+    entry = entry_dir / "server.ts"
+    entry.write_text(
+        'import * as readline from "node:readline";\n'
+        'const rl = readline.createInterface({input: process.stdin});\n'
+        'rl.once("line", () => {\n'
+        '  console.log(\'{"event":"ready","x":\''
+        ' + "[".repeat(20000) + "]".repeat(20000) + "}");\n'
+        '  console.log(JSON.stringify({event:"ready",'
+        'host:"127.0.0.1",port:0,pid:process.pid,'
+        'protocol:"x",sidecar_version:"y",'
+        'node_version:process.version}));\n'
+        '});\n'
+        'setTimeout(()=>{}, 30000);\n',
+        encoding="utf-8")
+    sup = SidecarSupervisor(SidecarConfig(
+        server_entry=entry, startup_timeout_s=5.0,
+        shutdown_grace_s=1.0))
+    started = time.monotonic()
+    try:
+        with pytest.raises(SidecarError) as exc:
+            sup.start()
+        # The ready line was received and judged (malformed
+        # port), not buried behind a dead pump until timeout.
+        assert "malformed" in exc.value.message, exc.value.message
+        assert time.monotonic() - started < 5.0
+    finally:
+        sup.stop()
+
+
+@pytest.mark.skipif(os.name != "posix", reason="descendant capture is POSIX")
+def test_until_stopped_capture_never_outlives_lost_handle(monkeypatch):
+    # 119B: the shutdown descendant capture (88B) is the one
+    # capture loop that ignores the child's death -- it runs
+    # until its stop event is set, so the sweep continues past
+    # the exit while the group/tree lives. Its handle is lost
+    # when the start segment is interrupted after the thread
+    # actually started (106B pattern: Thread.start() raising
+    # KeyboardInterrupt over a started thread), because
+    # _shutdown_child guards the start with except Exception
+    # only and the caller never receives the (stop, thread)
+    # pair to stop. The loop then rescans /proc every 50ms
+    # forever, even after the child and its whole tree are
+    # dead: the aux ledger entry stands permanently and
+    # is_fully_stopped never reads clean again. A capture loop
+    # must never outlive its handle: an interrupted start sets
+    # its own stop event, and an until_stopped loop whose
+    # process group and captured tree are all dead has nothing
+    # left to capture and exits on its own.
+    import subprocess
+    import sys
+
+    sup = SidecarSupervisor(FAST)
+    proc = subprocess.Popen(
+        [sys.executable, "-c", "import time; time.sleep(30)"],
+        start_new_session=True)
+    capture = None
+    try:
+        real_start_aux = sup._start_aux_thread
+
+        def interrupting_start(name, target):
+            real_start_aux(name, target)
+            raise KeyboardInterrupt
+
+        monkeypatch.setattr(
+            sup, "_start_aux_thread", interrupting_start)
+        with pytest.raises(KeyboardInterrupt):
+            sup._start_descendant_capture(proc, until_stopped=True)
+        monkeypatch.undo()
+        assert wait_until(lambda: not sup._aux_threads, timeout_s=5.0), (
+            "interrupted capture start left the until_stopped "
+            "loop standing in the aux ledger with no handle "
+            "anyone can stop")
+        # Lost-handle face: nobody ever sets the stop event,
+        # but once the child and its tree are dead the loop
+        # must exit instead of rescanning forever.
+        capture = sup._start_descendant_capture(
+            proc, until_stopped=True)
+        proc.kill()
+        proc.wait(timeout=5)
+        assert wait_until(
+            lambda: not capture[1].is_alive(), timeout_s=5.0), (
+            "until_stopped capture loop outlived the dead "
+            "child and its whole tree")
+        assert wait_until(sup.is_fully_stopped, timeout_s=5.0)
+    finally:
+        if capture is not None:
+            sup._stop_descendant_capture(capture)
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait(timeout=5)
+
+
+def test_monitor_death_over_survivor_starts_cleanup_reaper(monkeypatch):
+    # 120B: 117B landed honest FAILED when the monitor dies of
+    # a BaseException, but the landing cleared the blocked /
+    # cleanup ownership flags and started no reaper -- so a
+    # monitor death over a standing kill survivor dropped the
+    # one actor that owned it. The respawn face is reachable
+    # with the exact causes 117B named: the respawn handshake
+    # client raises a BaseException (the spawn containment
+    # registers the fresh child as a survivor when its kill
+    # fails, exactly as the manual-start landing's cleanup
+    # reaper expects, 102B/104B), _restart's spawn-failure
+    # handling catches Exception only, and the monitor landing
+    # then rested in FAILED/manual-restart with the fresh
+    # child alive and unsupervised indefinitely -- no reap,
+    # no resume, orphaned=[] beside it. Monitor death over a
+    # survivor must hand it to the cleanup reaper (FAILED
+    # truth preserved, never a respawn) before the thread
+    # exits; a live RUNNING child (117B) keeps its manual
+    # surface and is not reaped.
+    from src.dual_engine.client import SidecarClient
+
+    class _MonitorKill(BaseException):
+        pass
+
+    armed: list[bool] = []
+    real_handshake = SidecarClient.handshake
+
+    def killing_handshake(self, **kwargs):
+        if armed:
+            armed.clear()
+            raise _MonitorKill()
+        return real_handshake(self, **kwargs)
+
+    sup = SidecarSupervisor(FAST)
+    sup.start()
+    try:
+        old_pid = sup.pid
+        assert sup.health()["status"] == "ok"
+        monkeypatch.setattr(
+            SidecarClient, "handshake", killing_handshake)
+
+        def unkillable_once(child, wait_s=5.0):
+            # The spawn containment's kill fails once, so the
+            # fresh respawn child stands as a registered
+            # survivor; every later kill (the reaper's, or
+            # this test's cleanup stop) is the real one.
+            del sup.__dict__["_kill_child"]
+            return False
+
+        sup._kill_child = unkillable_once  # type: ignore[method-assign]
+        armed.append(True)
+        sup.kill_child_for_test()
+        assert wait_until(
+            lambda: sup.status()["state"] == "failed"
+            and sup.status()["needs_manual_restart"] is True,
+            timeout_s=10.0), sup.status()
+        # The survivor is reaped automatically and the FAILED
+        # truth stands over no live process, instead of the
+        # fresh child running on unsupervised beside it.
+        assert wait_until(
+            lambda: sup.pid is None
+            and sup.status()["orphaned_pids"] == [],
+            timeout_s=10.0), sup.status()
+        assert sup.pid != old_pid
+        assert sup.status()["state"] == "failed", sup.status()
+        assert sup.status()["needs_manual_restart"] is True
+        assert wait_until(sup.is_fully_stopped, timeout_s=5.0), (
+            sup.status())
+        # Manual restart is still the recovery surface.
+        assert sup.restart()["status"] == "ok"
+        assert sup.state is SupervisorState.RUNNING
+        assert sup.health()["status"] == "ok"
+        sup.stop()
+        assert wait_until(sup.is_fully_stopped, timeout_s=5.0), (
+            sup.status())
+    finally:
+        armed.clear()
+        monkeypatch.undo()
+        if "_kill_child" in sup.__dict__:
+            del sup.__dict__["_kill_child"]
+        sup.stop()
+
+
+def test_budget_exhausted_failed_still_reaps_standing_orphan():
+    # 121B: an orphan beside the RUNNING child is owned by the
+    # monitor's reap tick (29B, status survivor_auto_recovery),
+    # but when the serving child then crashes and the restart
+    # budget is already exhausted, _restart lands honest
+    # FAILED (not survivor-blocked: the orphan never blocked
+    # the respawn, the budget did) and the monitor simply
+    # returned -- dropping the one actor that owned the
+    # orphan. The FAILED/manual-restart truth is right for
+    # the serving child, yet the orphan then stood alive and
+    # unsupervised indefinitely beside it, where every other
+    # FAILED landing over a standing survivor (stop, failed
+    # start, monitor death 120B) hands it to a cleanup
+    # reaper. The monitor must keep reaping the orphan under
+    # the FAILED truth (never a respawn: the budget verdict
+    # stands) until it is gone.
+    import subprocess
+    import sys
+
+    from src.dual_engine.supervisor import _Child
+
+    config = SidecarConfig(
+        startup_timeout_s=10.0, shutdown_grace_s=3.0,
+        request_timeout_s=5.0, max_restarts=0,
+        restart_window_s=30.0, backoff_base_s=0.1,
+        backoff_max_s=1.0, health_probe_interval_s=0.5)
+    sup = SidecarSupervisor(config)
+    sup.start()
+    orphan = subprocess.Popen(
+        [sys.executable, "-c", "import time; time.sleep(60)"],
+        start_new_session=True)
+    try:
+        assert sup.health()["status"] == "ok"
+        real_kill = sup._kill_child
+        held: list[bool] = [True]
+
+        def held_kill(child, wait_s=5.0):
+            # The orphan survives its reap ticks while held
+            # (unkillable/D-state stand-in); every other kill
+            # is the real one.
+            if held and child.proc is orphan:
+                return False
+            return real_kill(child, wait_s=wait_s)
+
+        sup._kill_child = held_kill  # type: ignore[method-assign]
+        with sup._lock:
+            sup._survivors.append(_Child(proc=orphan, token="x"))
+        assert wait_until(
+            lambda: sup.status()["orphaned_pids"] == [orphan.pid]
+            and sup.status()["survivor_auto_recovery"] is True,
+            timeout_s=10.0), sup.status()
+        # Crash the serving child: budget is zero, so recovery
+        # lands FAILED/manual-restart without a respawn.
+        sup.kill_child_for_test()
+        assert wait_until(
+            lambda: sup.status()["state"] == "failed"
+            and sup.status()["needs_manual_restart"] is True,
+            timeout_s=10.0), sup.status()
+        assert orphan.poll() is None, sup.status()
+        # The orphan becomes killable: it must be reaped
+        # automatically under the standing FAILED truth, not
+        # left for a manual restart to notice.
+        held.clear()
+        assert wait_until(
+            lambda: orphan.poll() is not None
+            and sup.status()["orphaned_pids"] == [],
+            timeout_s=15.0), sup.status()
+        assert sup.status()["state"] == "failed", sup.status()
+        assert sup.status()["needs_manual_restart"] is True
+        assert sup.pid is None, sup.status()
+        # Manual restart is still the recovery surface.
+        assert sup.restart()["status"] == "ok"
+        assert sup.state is SupervisorState.RUNNING
+        assert sup.health()["status"] == "ok"
+        sup.stop()
+        assert wait_until(sup.is_fully_stopped, timeout_s=10.0), (
+            sup.status())
+    finally:
+        if "_kill_child" in sup.__dict__:
+            del sup.__dict__["_kill_child"]
+        if orphan.poll() is None:
+            orphan.kill()
+            orphan.wait(timeout=5)
         sup.stop()

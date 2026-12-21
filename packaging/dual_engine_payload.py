@@ -926,6 +926,12 @@ _REGISTERED_COMPONENTS = {
     ('paperclip-memory-sleep', '76e93e69032b5e95ea6023fbfba7c8f02b5ffb77', 'MIT', 'upstream_core_port', 'append', 'paperclip/dual-engine-memory-sleep'),
     ('paperclip-death-diagnosis', '76e93e69032b5e95ea6023fbfba7c8f02b5ffb77', 'MIT', 'upstream_core_port', 'append', 'paperclip/dual-engine-death-diagnosis'),
     ('paperclip-log-cluster', '76e93e69032b5e95ea6023fbfba7c8f02b5ffb77', 'MIT', 'upstream_core_port', 'append', 'paperclip/dual-engine-log-cluster'),
+    ('paperclip-contract-expiry', '76e93e69032b5e95ea6023fbfba7c8f02b5ffb77', 'MIT', 'upstream_core_port', 'append', 'paperclip/dual-engine-contract-expiry'),
+    ('paperclip-inbox-triage', '76e93e69032b5e95ea6023fbfba7c8f02b5ffb77', 'MIT', 'upstream_core_port', 'append', 'paperclip/dual-engine-inbox-triage'),
+    ('paperclip-ledger-judgement', '76e93e69032b5e95ea6023fbfba7c8f02b5ffb77', 'MIT', 'upstream_core_port', 'append', 'paperclip/dual-engine-ledger-judgement'),
+    ('paperclip-document-limits', '76e93e69032b5e95ea6023fbfba7c8f02b5ffb77', 'MIT', 'upstream_core_port', 'append', 'paperclip/dual-engine-document-limits'),
+    ('paperclip-mcp-preset', '76e93e69032b5e95ea6023fbfba7c8f02b5ffb77', 'MIT', 'upstream_core_port', 'append', 'paperclip/dual-engine-mcp-preset'),
+    ('paperclip-offline-status', '76e93e69032b5e95ea6023fbfba7c8f02b5ffb77', 'MIT', 'upstream_core_port', 'append', 'paperclip/dual-engine-offline-status'),
     ('paperclip-teach-draft', '76e93e69032b5e95ea6023fbfba7c8f02b5ffb77', 'MIT', 'upstream_core_port', 'append', 'paperclip/dual-engine-teach-draft'),
     ('paperclip-aggregate-result', '76e93e69032b5e95ea6023fbfba7c8f02b5ffb77', 'MIT', 'upstream_core_port', 'append', 'paperclip/dual-engine-aggregate-result'),
     ('openclaw-utf16-slice', '66c4daa2e1182e05f4b58a4629e603a9e7b3ce5b', 'MIT', 'upstream_core_port', 'append', 'openclaw/dual-engine-utf16-slice'),
@@ -1418,7 +1424,10 @@ def payload_registration_dir_problems(
     app_root = Path(app_root)
     surfaces = (
         ("packaging", {"dual-engine-manifest.json",
-                       "dual-engine-manifest.prev.json"}),
+                       "dual-engine-manifest.prev.json",
+                       # restic 钉版清单随包必备（stage_payload
+                       # REQUIRED_PAYLOAD_FILES），同为登记件。
+                       "restic-manifest.json"}),
         ("compliance", {"DUAL-ENGINE-SBOM.json"}),
     )
     for rel_dir, allowed in surfaces:

@@ -1,7 +1,7 @@
 """守住 ``src.gateway.local_proof`` 对 IPC 常量的再导出。
 
 525bc28d 的 flake8 F401 清理把 ``HANDOFF_HEADER`` / ``RESET_HEADER`` 当成
-"本文件未引用" 的未使用导入删掉，导致 ``src/gateway/accounts.py`` 里的
+"本文件未引用" 的未使用导入删掉，导致 ``src/gateway/owner_data.py`` 里的
 ``local_proof.HANDOFF_HEADER`` 抛 ``AttributeError``，``POST /v1/accounts/register``
 恒定 500（新装用户第一次注册即失败）。
 

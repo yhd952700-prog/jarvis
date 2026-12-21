@@ -4,7 +4,7 @@
 验证链路（全部走 staged payload 自带的离线运行时，不依赖构建机 venv）：
 
     启动 → /v1/health → 首页（驾驶舱）→ 注册人类身份 → 重启
-         → /v1/auth/login → 携带令牌访问 /v1/dashboard/summary
+         → /v1/auth/local-session → 携带令牌访问 /v1/dashboard/summary
          → POST /v1/chat（未配置 provider 时如实记录结果）
 
 结果写入 ``<out>/smoke-report.json``；核心链路失败时返回非零。
@@ -455,8 +455,8 @@ def smoke(payload: Path) -> Tuple[Dict[str, Any], int]:
             return report, 1
 
         status, body = _http(
-            base + "/v1/auth/login", "POST",
-            {"principal": SMOKE_PRINCIPAL, "secret": SMOKE_PASSWORD},
+            base + "/v1/auth/local-session", "POST",
+            {"client": "web"},
         )
         token = ""
         if status == 200:

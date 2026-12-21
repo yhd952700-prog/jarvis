@@ -11,8 +11,10 @@
 1. 全新空数据目录 + 不预置任何模型配置启动服务；
 2. 记录控制台首页是否可打开、构建产物里是否有“去配置模型”的指引；
 3. 登录（管理员身份由“安装阶段”创建，和 ``start-jarvis.bat`` 走同一函数）；
-4. 通过 ``POST /v1/models`` 填 Key（选 deepseek 预设）并保存；
-5. ``POST /api/v2/model-hub/catalog/{id}/test`` 真实测试连接；
+4. 通过 ``POST /api/v2/model-hub/catalog`` 填 Key（选 deepseek 预设）并保存
+   （新建未测不能直接设默认，与界面同序）；
+5. ``POST /api/v2/model-hub/catalog/{id}/test`` 真实测试连接，测过后
+   ``POST /api/v2/model-hub/catalog/{id}/default`` 设为默认；
 6. ``POST /v1/chat`` 立刻发起真实对话（不重启）；
 7. 杀掉进程、用同一数据目录重启，再对话一次（证明 Key 仍在、无需重填）；
 8. 用错误 Key 测试连接，确认提示能说清是“Key 无效”而不是笼统失败。
@@ -222,26 +224,39 @@ def _find_console_asset(html: str) -> Optional[str]:
 
 def _console_guidance(base: str, checks: Checks) -> None:
     status, html = _request(base, "/", timeout=10.0)
-    if status != 200 or not isinstance(html, str) or "<div id=\"root\"" not in html:
-        checks.fail("控制台可打开", f"GET / -> HTTP {status}，未返回 console 首页")
+    # 根入口恒为 ui2 工作台外壳（标题标记），旧 console 为 React root 标记；
+    # 两者任一在位才算首页真返回，纯 200（如 API JSON）不算。
+    shell = isinstance(html, str) and (
+        "JARVIS 贾维斯工作台" in html or "<div id=\"root\"" in html
+    )
+    if status != 200 or not shell:
+        checks.fail("控制台可打开", f"GET / -> HTTP {status}，未返回工作台首页")
         return
-    checks.ok("控制台可打开（未登录先到登录墙）", "GET / -> 200, 返回 console index.html")
+    checks.ok("控制台可打开", "GET / -> 200, 返回工作台 index.html")
 
-    asset = _find_console_asset(html)
-    if not asset:
-        checks.skip("控制台有“去填 Key”指引", "index.html 中未找到 JS 资源，无法检查构建产物")
-        return
-    asset_status, script = _request(base, asset, timeout=15.0)
-    if asset_status != 200 or not isinstance(script, str):
-        checks.fail("控制台有“去填 Key”指引", f"GET {asset} -> HTTP {asset_status}")
-        return
-    hints = [text for text in ("去配置模型", "添加模型", "API Key") if text in script]
+    # ui2 外壳文案内联在 index.html 本身；旧 console 文案在 JS 资产里。
+    # 先查外壳，查不到再取第一个 JS 资产，两处都没有才判失败。
+    hints = [
+        text
+        for text in ("去配置模型", "添加模型", "连接模型", "API Key")
+        if text in html
+    ]
+    if not hints:
+        asset = _find_console_asset(html)
+        if asset:
+            asset_status, script = _request(base, asset, timeout=15.0)
+            if asset_status == 200 and isinstance(script, str):
+                hints = [
+                    text
+                    for text in ("去配置模型", "添加模型", "连接模型", "API Key")
+                    if text in script
+                ]
     if hints:
         checks.ok("控制台有“去填 Key”指引", f"构建产物包含：{'、'.join(hints)}")
     else:
         checks.fail(
             "控制台有“去填 Key”指引",
-            "构建产物里没有找到“去配置模型/添加模型/API Key”文案；"
+            "构建产物里没有找到“去配置模型/添加模型/连接模型/API Key”文案；"
             "用户会看到一个不知道怎么开始的界面",
         )
 
@@ -274,7 +289,9 @@ def _add_model(
         "model": model_override or preset.get("model") or "deepseek-chat",
         "api_key": api_key,
         "timeout": 30,
-        "is_default": True,
+        # 现行契约：新建模型未测试通过不能直接设默认（409）。与用户实际
+        # 顺序一致——先保存，测试连接通过后再设为默认（见 _set_default）。
+        "is_default": False,
     }
     started = time.monotonic()
     status, payload = _request(base, "/api/v2/model-hub/catalog", "POST", body, token)
@@ -308,6 +325,24 @@ def _probe_saved(base: str, token: str, model_id: str, checks: Checks) -> bool:
     else:
         checks.fail(
             "真实测试连接",
+            f"HTTP {status}: {json.dumps(payload, ensure_ascii=False)[:300]}",
+        )
+    return ok
+
+
+def _set_default(base: str, token: str, model_id: str, checks: Checks) -> bool:
+    """测试通过后设为默认——与界面「保存 → 测试连接 → 设为默认」同序。"""
+    started = time.monotonic()
+    status, payload = _request(
+        base, f"/api/v2/model-hub/catalog/{model_id}/default", "POST", None, token
+    )
+    elapsed = (time.monotonic() - started) * 1000
+    ok = status == 200 and isinstance(payload, dict)
+    if ok:
+        checks.ok("测试通过后设为默认", f"model_id={model_id}", elapsed)
+    else:
+        checks.fail(
+            "测试通过后设为默认",
             f"HTTP {status}: {json.dumps(payload, ensure_ascii=False)[:300]}",
         )
     return ok
@@ -469,8 +504,9 @@ def main(argv: Optional[Iterable[str]] = None) -> int:
         if not model_id:
             return 1
 
-        print("\n[5] 立刻测试连接")
-        _probe_saved(base, token, model_id, checks)
+        print("\n[5] 立刻测试连接，测过再设为默认")
+        if _probe_saved(base, token, model_id, checks):
+            _set_default(base, token, model_id, checks)
 
         print("\n[6] 不重启，立刻发起真实对话")
         _chat(base, token, "first-run-session", checks, "真实对话（首次安装）")

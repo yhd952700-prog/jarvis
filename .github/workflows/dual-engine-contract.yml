@@ -43,6 +43,12 @@ on:
       - "src/observability/death_report.py"
       - "src/tasks/teach.py"
       - "src/tech_ops/log_analysis.py"
+      - "src/ai/contract_expiry.py"
+      - "src/ai/inbox_triage.py"
+      - "src/calendar_ledger/ledger.py"
+      - "src/documents/generate.py"
+      - "src/mcp_client/presets.py"
+      - "src/gateway/offline.py"
       - "src/evaluation/human_eval.py"
       - "src/ai/ops_console.py"
       - "src/ai/rss_monitor.py"
@@ -237,6 +243,12 @@ on:
       - "src/observability/death_report.py"
       - "src/tasks/teach.py"
       - "src/tech_ops/log_analysis.py"
+      - "src/ai/contract_expiry.py"
+      - "src/ai/inbox_triage.py"
+      - "src/calendar_ledger/ledger.py"
+      - "src/documents/generate.py"
+      - "src/mcp_client/presets.py"
+      - "src/gateway/offline.py"
       - "src/evaluation/human_eval.py"
       - "src/ai/ops_console.py"
       - "src/ai/rss_monitor.py"
@@ -580,6 +592,12 @@ jobs:
             tests/test_dual_engine_death_diagnosis.py \
             tests/test_dual_engine_teach_draft.py \
             tests/test_dual_engine_log_cluster.py \
+            tests/test_dual_engine_contract_expiry.py \
+            tests/test_dual_engine_inbox_triage.py \
+            tests/test_dual_engine_ledger_judgement.py \
+            tests/test_dual_engine_document_limits.py \
+            tests/test_dual_engine_mcp_preset.py \
+            tests/test_dual_engine_offline_status.py \
             tests/test_dual_engine_protocol_jsonschema_equivalence.py \
             tests/test_dual_engine_recovery.py \
             tests/test_dual_engine_routines_schedule.py \

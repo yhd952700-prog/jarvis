@@ -268,6 +268,12 @@ Type: filesandordirs; Name: "{app}\runtime-restic"
 ; 开始菜单组是**固定名字**：上一次安装（包括用 /DIR= 指向临时目录的验收安装）
 ; 留下的快捷方式会原样指向旧目录，点开始菜单就拉起另一份副本、另一个数据目录。
 ; 安装/升级前整组清掉，随后由 [Icons] 按当前 {app} 重新创建。
+; 组链清旧失败三面告知（第一百一十六批 C）：本面整组清为 Inno
+; 原生、失败显性不静默报成功；zip PS1 建组前逐链清已知集与
+; opt-out 空组目录删此前裸 Remove-Item，链被锁/目录被占用时
+; 抛错中止整装（NSI 面收尾非零报整装失败），而程序已全部装
+; 好。PS1 改删后复核收集残留汇总警告继续，NSI 经收尾 PS1 同
+; 口径，三面同口径：清旧失败只警告点名残留、不判整装失败。
 Type: filesandordirs; Name: "{group}"
 
 [Dirs]
@@ -402,6 +408,10 @@ Type: files; Name: "{userprograms}\Jarvis\卸载 Jarvis.lnk"
 ; 空才删，不递归清用户自加件。
 Type: files; Name: "{userprograms}\Jarvis\Jarvis · 贾维斯.lnk"
 Type: files; Name: "{userprograms}\Jarvis\卸载 Jarvis · 贾维斯.lnk"
+; 空组目录删失败三面告知（第一百一十八批 C）：dirifempty 失败
+; Inno 只记日志，usPostUninstall 已知链复核后双位置空组目录
+; 再删一次、仍在且仍空进残留清单点名告知（同 NSI 卸载宏空
+; 组复核与 zip 手动卸载指引）。
 Type: dirifempty; Name: "{userprograms}\Jarvis"
 ; 已知链双位置同删（第七十批 C）：[Icons] 的 {group}/{autodesktop}
 ; 随安装模式落公共 Programs/Public 桌面（全机）或用户文件夹
@@ -512,6 +522,9 @@ const
 
 var
   SetupMutexHandle: THandle;
+  { 互斥取得失败专属文案（第一百二十批 C）：重复实例与创建
+    失败是两回事，调用方按此文案告知，不混用重复文案。 }
+  SetupMutexErrorMsg: String;
   PrevInstallDir: String;
   HasPrevInstall: Boolean;
   ResolvedAppDir: String;
@@ -600,7 +613,7 @@ external 'CreateMutexW@kernel32.dll stdcall';
 function CloseHandle(hObject: THandle): Boolean;
 external 'CloseHandle@kernel32.dll stdcall';
 
-{ Inno 的 [Code] 没有内建 GetLastError，只能显式声明。紧跟在 CreateMutexW 之后调用，
+{ Inno 的 Code 没有内建 GetLastError，只能显式声明。紧跟在 CreateMutexW 之后调用，
   才能可靠读到 ERROR_ALREADY_EXISTS。 }
 function GetLastError: Cardinal;
 external 'GetLastError@kernel32.dll stdcall';
@@ -623,14 +636,22 @@ begin
   end;
   if SetupMutexHandle = 0 then
   begin
-    { 连 Local\ 都建不出来属于极罕见环境问题；不因此阻断安装，但留下日志。 }
-    Log('SetupMutex: 互斥对象创建失败，跳过并发保护。');
+    { 互斥创建全失败 fail-closed（第一百二十批 C，同 zip PS1
+      Enter-SetupMutex throw 中止零改动与 NSI 零句柄 Abort）：
+      此前连 Local\ 都建不出来只记日志、无并发保护继续装/卸，
+      与另一安装/卸载竞态清根/删树/写登记仍报成功。此时尚未
+      改动任何文件，中止并点名告知（静默只记日志由调用方定）。 }
+    SetupMutexErrorMsg := '无法取得安装互斥对象，安装/卸载已停止。' +
+      '未改动任何文件；请稍候重试。';
+    Log('SetupMutex: 互斥对象创建失败，本实例退出。');
+    Result := False;
     Exit;
   end;
   if LastErr = ERROR_ALREADY_EXISTS then
   begin
     CloseHandle(SetupMutexHandle);
     SetupMutexHandle := 0;
+    SetupMutexErrorMsg := DUPLICATE_SETUP_MSG;
     Result := False;
     Log('SetupMutex: 另一个安装/升级正在进行，本实例退出。');
   end
@@ -1110,7 +1131,7 @@ begin
     { 交互安装时明确告知；静默安装（/SILENT、/VERYSILENT）下不再弹框，
       直接以「已存在另一个安装」退出，避免自动化/无人值守场景被对话框挂住。 }
     if not WizardSilent then
-      MsgBox(DUPLICATE_SETUP_MSG, mbError, MB_OK);
+      MsgBox(SetupMutexErrorMsg, mbError, MB_OK);
     Result := False;
     Exit;
   end;
@@ -1830,7 +1851,7 @@ end;
   DisplayVersion，都不写 Windows Installer 登记标配的数字
   VersionMajor/VersionMinor，winget/Intune/SCCM 按数字版号
   做清单检测读不到；63C 同步只刷 DisplayVersion，换面覆盖
-  升级还会留数字版号陈旧。主/次号从 {#AppVersion} 经既有
+  升级还会留数字版号陈旧。主/次号从 (#AppVersion) 经既有
   溢出守卫段解析派生（绝不写死），解析不了返回 False、
   同步跳过不写假数字。本面 _is1 蜂巢由下方同目录同步一并
   写（同目录守卫内），不依赖 Inno 本体是否自写这两值。 }
@@ -1869,17 +1890,19 @@ end;
 
 function InstalledAppVersion(const Target: String): String;
 var
+  RawAnsi: AnsiString;
   Raw, Rest, Quote: String;
   P, Q: Integer;
 begin
   Result := '';
-  if LoadStringFromFile(Target + '\src\version.py', Raw) then
+  if LoadStringFromFile(Target + '\src\version.py', RawAnsi) then
   begin
+    Raw := String(RawAnsi);
     { 行锚（第四十九批 C，同 PS1/Python versioning
       ^APP_VERSION）：此前裸 Pos 命中注释/docstring 里先提及
       的 APP_VERSION 即误读已装版本，降级守卫误判；单双引号
       同收（versioning 口径）。 }
-    P := Pos(#10 + 'APP_VERSION', Raw);
+    P := Pos(Chr(10) + 'APP_VERSION', Raw);
     if P > 0 then
       Inc(P)
     else if Copy(Raw, 1, 11) = 'APP_VERSION' then
@@ -2026,6 +2049,41 @@ begin
     Exit;
   end;
 
+  { 备份根预检（第一百二十一批 C，同 zip PS1 预检、NSI 经 PS1
+    -PreflightOnly 同享）：此前本面只查默认推导落系统盘/无盘符，
+    显式 /BACKUPS= 非空即绕过无盘符 fail-closed，备份根保留设备
+    名/尾点尾空格、相对路径、不可写全不查——停服后 [Dirs] 建
+    目录才失败时 InstallDelete 清根已执行（半装），相对值更原样
+    写进 HKCU\Environment，升级时按当时 cwd 解析。显式/盖章/推导
+    三来源同查：绝对路径（带盘符或 UNC）、目录名可用、最近已
+    存在祖先可写；拒绝时尚未停服、未改动任何文件。 }
+  if ExtractFileDrive(BackupRoot) = '' then
+  begin
+    Result := '备份目录不可用：' + BackupRoot + #13#10#13#10 +
+      '备份目录必须是带盘符的绝对路径（例如 D:\JarvisBackups），' +
+      '相对路径会在自动升级时按当时的工作目录解析，备份会落到' +
+      '意想不到的位置。没有写入任何文件。' + #13#10 +
+      '请用 /BACKUPS=D:\JarvisBackups 指定绝对路径后重试。';
+    Exit;
+  end;
+  Issue := DirNameIssue(BackupRoot);
+  if Issue <> '' then
+  begin
+    Result := '备份目录不可用：' + BackupRoot + #13#10#13#10 + Issue + #13#10 +
+      '没有写入任何文件。请用 /BACKUPS=D:\JarvisBackups ' +
+      '改选一个普通目录名后重试。';
+    Exit;
+  end;
+  if not DirCreatable(BackupRoot) then
+  begin
+    Result := '备份目录不可写：' + BackupRoot + #13#10#13#10 +
+      '自动升级的备份要写到这里，装完才发现写不进去就等于没有' +
+      '备份。没有写入任何文件。' + #13#10 +
+      '请用 /BACKUPS=D:\JarvisBackups 改选一个你有写权限的' +
+      '目录后重试，或右键安装包选择「以管理员身份运行」。';
+    Exit;
+  end;
+
   { MAX_PATH 预检必须在复制文件之前：安装包内最深的文件路径 = 目录 + 相对路径，
     一旦超过 259，安装会在中途失败（用户看到的是半装状态）。
 
@@ -2154,7 +2212,7 @@ begin
   { 覆盖升级先停服（第二十三批 C）：全部校验通过后、写盘前，用已装
     runtime 停掉正在运行的 Jarvis（托盘/网关 + 钉版 node sidecar +
     Go 引擎，src/desktop/stop.py 精确匹配、幂等）。CloseApplications
-    只对将被替换的文件走 Restart Manager，[InstallDelete] 整根清
+    只对将被替换的文件走 Restart Manager，InstallDelete 整根清
     sidecar/go-engine/runtime-node 时孤儿 node.exe/go 二进制锁根
     不在其保证内。首装无旧 runtime 跳过；停不干净返回错误串中止
     （尚未写入任何文件），不带锁硬清。 }
@@ -2165,8 +2223,7 @@ begin
             Dir, SW_HIDE, ewWaitUntilTerminated, StopCode)) or
        (StopCode <> 0) then
     begin
-      Result := '安装已停止：正在运行的贾维斯未能停干净，继续覆盖升级会撞锁半装。' +
-        #13#10#13#10 +
+      Result := '安装已停止：正在运行的贾维斯未能停干净，继续覆盖升级会撞锁半装。' + #13#10#13#10 +
         '没有写入任何文件。请先退出托盘图标里的贾维斯，再重新运行安装包。';
       Exit;
     end;
@@ -2241,6 +2298,7 @@ procedure CheckRequiredFiles;
 var
   RequiredFiles: TArrayOfString;
   Problems: String;
+  ManifestAnsi: AnsiString;
   Manifest: String;
   ManifestOk: Boolean;
   RelSlash: String;
@@ -2276,7 +2334,9 @@ begin
   Problems := '';
   Manifest := '';
   ManifestOk := LoadStringFromFile(
-    ExpandConstant('{app}') + '\install-manifest.json', Manifest);
+    ExpandConstant('{app}') + '\install-manifest.json', ManifestAnsi);
+  if ManifestOk then
+    Manifest := String(ManifestAnsi);
   if not ManifestOk then
   begin
     Log('安装哈希清单缺失：install-manifest.json 不在安装目录');
@@ -2395,7 +2455,7 @@ begin
     else if C = '"' then
       Result := Result + '\"'
     else if Ord(C) < 32 then
-      Result := Result + '\u' + IntToHex(Ord(C), 4)
+      Result := Result + '\u' + Format('%.4x', [Ord(C)])
     else
       Result := Result + C;
   end;
@@ -2426,6 +2486,23 @@ begin
     StaleLinkDeleteFailed := True;
 end;
 
+{ 空组目录删除跟踪（第一百一十七批 C，同 zip PS1 用户空组
+  目录 116C/公共空组目录 114C 删后复核收集残留口径，NSI 经
+  收尾 PS1 同口径）：opt-out 与单位置去重四处此前裸
+  RemoveDir、返回值全丢弃，已知链删净但空 Jarvis 组目录被
+  锁/公共位置无权限时空组残留开始菜单而安装报成功。空才
+  删，删后仍在且仍空记失败汇总警告继续不阻断；目录非空
+  （用户自加件）不删不误报，删后被放入文件亦不误报。 }
+procedure TrackStaleGroupDirDelete(const Path: String);
+begin
+  if DirExists(Path) and (not DataDirHasContent(Path)) then
+  begin
+    RemoveDir(Path);
+    if DirExists(Path) and (not DataDirHasContent(Path)) then
+      StaleLinkDeleteFailed := True;
+  end;
+end;
+
 procedure CurStepChanged(CurStep: TSetupStep);
 var
   Marker: TArrayOfString;
@@ -2446,7 +2523,7 @@ begin
   begin
     MarkerWriteFailed := '';
     { 未注入信任锚覆盖升级清陈旧值（第五十七批 C，同 zip PS1
-      未盖章删值、NSI 经收尾 PS1 同口径）：[Registry] 两项无宏
+      未盖章删值、NSI 经收尾 PS1 同口径）：Registry 两项无宏
       时被预处理剔除、只不写新值，上次带信任锚安装留下的旧
       公钥/旧清单地址会继续生效，自动升级仍指向旧渠道，与
       「没有注入时 source_configured=false」矛盾。两值归安装器
@@ -2471,12 +2548,12 @@ begin
       -NoDesktopShortcut/-NoStartMenuShortcut 与 NSI
       /NODESKTOP//NOSTARTMENU 经收尾 PS1 的 55C/56C 口径）：
       取消 desktopicon（或 /TASKS=!desktopicon）此前只不建新
-      桌面链，上次装的 {autodesktop}\Jarvis.lnk 原样留着，取消
-      等于没取消；/NOICONS 同理只清 [InstallDelete] 的 {group}，
-      PS1 面建的顶层 {userprograms}\Jarvis.lnk 残留。只删与各面
-      卸载删除集一致的已知链名；{group} 仍归 InstallDelete 按
+      桌面链，上次装的 (autodesktop)\Jarvis.lnk 原样留着，取消
+      等于没取消；/NOICONS 同理只清 InstallDelete 的 (group)，
+      PS1 面建的顶层 (userprograms)\Jarvis.lnk 残留。只删与各面
+      卸载删除集一致的已知链名；(group) 仍归 InstallDelete 按
       解析组名清，不另删默认组，/GROUP= 验收隔离不受影响。
-      桌面链删除用与 [Icons] 建链同一 {autodesktop} 常量，
+      桌面链删除用与 Icons 建链同一 (autodesktop) 常量，
       lowest/allusers 两种模式都删到建链的那个位置。桌面已知
       链两名同删（第五十九批 C）：PS1 名 Jarvis.lnk 与 ISS 自有
       AppName 名「Jarvis · 贾维斯.lnk」——58C 只删前者，取消
@@ -2485,9 +2562,9 @@ begin
     begin
       TrackStaleLinkDelete(ExpandConstant('{autodesktop}\Jarvis.lnk'));
       TrackStaleLinkDelete(ExpandConstant('{autodesktop}\Jarvis · 贾维斯.lnk'));
-      { 双位置同删（第七十批 C，同 [UninstallDelete]）：上次全机
+      { 双位置同删（第七十批 C，同 UninstallDelete）：上次全机
         装的链在公共桌面、PS1/单用户装的在用户桌面，只删
-        {autodesktop} 随本次模式解析的那一处，另一处 opt-out
+        (autodesktop) 随本次模式解析的那一处，另一处 opt-out
         后原样留着。无权限删公共位置时 DeleteFile 只返回
         False，不阻断安装。 }
       TrackStaleLinkDelete(ExpandConstant('{userdesktop}\Jarvis.lnk'));
@@ -2498,7 +2575,7 @@ begin
     { 桌面链单名去重（第九十三批 C）：本面建 AppName 名桌面链、
       zip/NSI 面建 Jarvis.lnk，两名此前只在 opt-out 时互删，
       正常换面覆盖（桌面链启用）后两条同目标图标并存。组链
-      已有同类去重（[InstallDelete] 整组清、PS1 建组前清已知
+      已有同类去重（InstallDelete 整组清、PS1 建组前清已知
       集），桌面同理：本面启用桌面链时删 PS1 名（用户+公共
       双位置，无权限只返回 False 不阻断），只留本面一条；
       PS1 面启用时对称删本面名（NSI 经收尾 PS1 同口径）。 }
@@ -2511,7 +2588,7 @@ begin
     begin
       TrackStaleLinkDelete(ExpandConstant('{userprograms}\Jarvis.lnk'));
       { 公共开始菜单同集删（第七十批 C）：全机装的组链在
-        {commonprograms}，本次单用户 /NOICONS 时 {group} 解析
+        (commonprograms)，本次单用户 /NOICONS 时 (group) 解析
         到用户组、InstallDelete 清不到公共组，已知链名逐个删、
         组目录空才删（RemoveDir 非空自动失败），不递归。 }
       TrackStaleLinkDelete(ExpandConstant('{commonprograms}\Jarvis.lnk'));
@@ -2524,11 +2601,11 @@ begin
       TrackStaleLinkDelete(ExpandConstant('{commonprograms}\Jarvis\卸载 Jarvis.lnk'));
       TrackStaleLinkDelete(ExpandConstant('{commonprograms}\Jarvis\Jarvis · 贾维斯.lnk'));
       TrackStaleLinkDelete(ExpandConstant('{commonprograms}\Jarvis\卸载 Jarvis · 贾维斯.lnk'));
-      RemoveDir(ExpandConstant('{commonprograms}\Jarvis'));
+      TrackStaleGroupDirDelete(ExpandConstant('{commonprograms}\Jarvis'));
       { 用户组同集删（第九十四批 C）：全机 /NOICONS 时
-        [InstallDelete] {group} 解析到公共组，用户组已知集
+        InstallDelete 段的 (group) 解析到公共组，用户组已知集
         此前无人删，取消开始菜单后用户组原样留着；单用户
-        时 {group} 已整组清过，此处逐个删为空操作。组名守卫
+        时 (group) 已整组清过，此处逐个删为空操作。组名守卫
         保 /GROUP= 验收隔离，不碰真实 Jarvis 组。 }
       if WizardGroupValue = 'Jarvis' then
       begin
@@ -2542,7 +2619,7 @@ begin
         TrackStaleLinkDelete(ExpandConstant('{userprograms}\Jarvis\卸载 Jarvis.lnk'));
         TrackStaleLinkDelete(ExpandConstant('{userprograms}\Jarvis\Jarvis · 贾维斯.lnk'));
         TrackStaleLinkDelete(ExpandConstant('{userprograms}\Jarvis\卸载 Jarvis · 贾维斯.lnk'));
-        RemoveDir(ExpandConstant('{userprograms}\Jarvis'));
+        TrackStaleGroupDirDelete(ExpandConstant('{userprograms}\Jarvis'));
       end;
     end;
     { 开始菜单单位置去重（第九十四批 C）：本面顶层链与组链
@@ -2568,7 +2645,7 @@ begin
         TrackStaleLinkDelete(ExpandConstant('{userprograms}\Jarvis\卸载 Jarvis.lnk'));
         TrackStaleLinkDelete(ExpandConstant('{userprograms}\Jarvis\Jarvis · 贾维斯.lnk'));
         TrackStaleLinkDelete(ExpandConstant('{userprograms}\Jarvis\卸载 Jarvis · 贾维斯.lnk'));
-        RemoveDir(ExpandConstant('{userprograms}\Jarvis'));
+        TrackStaleGroupDirDelete(ExpandConstant('{userprograms}\Jarvis'));
       end
       else
       begin
@@ -2582,7 +2659,7 @@ begin
         TrackStaleLinkDelete(ExpandConstant('{commonprograms}\Jarvis\卸载 Jarvis.lnk'));
         TrackStaleLinkDelete(ExpandConstant('{commonprograms}\Jarvis\Jarvis · 贾维斯.lnk'));
         TrackStaleLinkDelete(ExpandConstant('{commonprograms}\Jarvis\卸载 Jarvis · 贾维斯.lnk'));
-        RemoveDir(ExpandConstant('{commonprograms}\Jarvis'));
+        TrackStaleGroupDirDelete(ExpandConstant('{commonprograms}\Jarvis'));
       end;
     end;
     { marker 必须 UTF-8（带 BOM）：安装路径可能含中文/非 ASCII 字符，用系统
@@ -2621,9 +2698,9 @@ begin
     { 覆盖残留清理失败显性化（第一百零三批 C，同 zip PS1 警告
       继续与 NSI 经收尾 PS1 同口径）：按新包 prune-manifest.json
       删剪枝旧件 + config 下新版已不随包的旧配置（production.yaml
-      /docker.env 等，清单由新包提供、已覆盖到 {app}，新版恢复
+      /docker.env 等，清单由新包提供、已覆盖到 (app)，新版恢复
       的文件不会被误删；关闭剪枝时 enabled=false 空转）。此前
-      本面在 [Run] 裸跑、Inno 忽略退出码，残留被锁/半删时旧
+      本面在 Run 裸跑、Inno 忽略退出码，残留被锁/半删时旧
       配置与新版混跑仍报安装成功，PS1 面却显性警告。改在此
       核对通过后 Exec（同 PS1 核对后顺序；核对失败的损坏树
       不跑，同 PS1 先 throw），校验 Exec 结果与退出码，缺脚本/
@@ -2739,7 +2816,7 @@ begin
         HasEstimatedSize := RegQueryDWordValue(HKCU, UninstallKeyPath,
           'EstimatedSize', EstimatedSizeKb);
       { 数字版号回填值（第八十六批 C，同 NSI 面新登记与 PS1
-        同段）：主/次号从 {#AppVersion} 派生，解析不了下方
+        同段）：主/次号从 (#AppVersion) 派生，解析不了下方
         同步跳过、绝不写假数字。 }
       HasVersionMajorMinor := AppVersionMajorMinor(
         VersionMajorValue, VersionMinorValue);
@@ -2875,7 +2952,7 @@ begin
         { 安装来源回填（第八十八批 C，同 NSI 面新登记与 PS1
           同段）：三面卸载登记此前都不写 InstallSource，清
           单/支持工具读不到这份副本从哪装的；写本安装器源
-          目录 {src}。同目录守卫同上，绝不新建别面入口。 }
+          目录 src。同目录守卫同上，绝不新建别面入口。 }
         TrackBackfillRegWrite(RegWriteStringValue(HKLM,
           'Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis',
           'InstallSource', ExpandConstant('{src}')));
@@ -2954,7 +3031,7 @@ begin
           写入的蜂巢亦同。 }
         TrackBackfillRegWrite(RegWriteDWordValue(HKCU, UninstallKeyPath, 'Language', 2052));
         { 安装来源回填（第八十八批 C）：_is1 登记同理补
-          InstallSource 为本安装器源目录 {src}；本面自有蜂
+          InstallSource 为本安装器源目录 (src)；本面自有蜂
           巢亦经此同目录同步补齐，不依赖 Inno 本身是否写该
           值，未被 Inno 本次写入的蜂巢亦同。 }
         TrackBackfillRegWrite(RegWriteStringValue(HKCU, UninstallKeyPath,
@@ -3029,7 +3106,7 @@ begin
           写入的蜂巢亦同。 }
         TrackBackfillRegWrite(RegWriteDWordValue(HKLM, UninstallKeyPath, 'Language', 2052));
         { 安装来源回填（第八十八批 C）：_is1 登记同理补
-          InstallSource 为本安装器源目录 {src}；本面自有蜂
+          InstallSource 为本安装器源目录 (src)；本面自有蜂
           巢亦经此同目录同步补齐，不依赖 Inno 本身是否写该
           值，未被 Inno 本次写入的蜂巢亦同。 }
         TrackBackfillRegWrite(RegWriteStringValue(HKLM, UninstallKeyPath,
@@ -3109,11 +3186,12 @@ begin
     if StaleLinkDeleteFailed then
     begin
       Log('警告：旧快捷方式未能删除，安装继续；已取消或去重的' +
-        '快捷方式仍残留，可能指向旧位置。');
+        '快捷方式或空的 Jarvis 组目录仍残留，可能指向旧位置。');
       if not WizardSilent then
         MsgBox('警告：旧快捷方式未能删除，安装继续；已取消或' +
-          '去重的快捷方式仍残留（文件被锁或公共位置无权限），' +
-          '请手动删除桌面/开始菜单里的 Jarvis 快捷方式。',
+          '去重的快捷方式或空的 Jarvis 组目录仍残留（文件被锁' +
+          '或公共位置无权限），请手动删除桌面/开始菜单里的 ' +
+          'Jarvis 快捷方式与空的 Jarvis 组目录。',
           mbError, MB_OK);
     end;
     { 静默安装时用户看不到向导页；最终位置与选择原因必须落盘可查。
@@ -3138,12 +3216,10 @@ begin
       陈旧 marker 后果，警告继续不阻断，静默只记日志。 }
     if MarkerWriteFailed <> '' then
     begin
-      Log('警告：写入安装标记失败，安装继续；以下文件未能写入：' +
-        #13#10 + MarkerWriteFailed +
+      Log('警告：写入安装标记失败，安装继续；以下文件未能写入：' + #13#10 + MarkerWriteFailed +
         'data-dir.txt 若仍是旧内容，启动/升级/卸载会认旧数据目录。');
       if not WizardSilent then
-        MsgBox('警告：写入安装标记失败，安装继续；以下文件未能写入：' +
-          #13#10 + MarkerWriteFailed + #13#10 +
+        MsgBox('警告：写入安装标记失败，安装继续；以下文件未能写入：' + #13#10 + MarkerWriteFailed + #13#10 +
           'data-dir.txt 若仍是旧内容，启动/升级/卸载会认旧数据目录，' +
           '账号与模型 Key 看似丢失；切勿以为已指向本次数据目录，' +
           '请检查杀毒软件隔离区与程序目录权限后重新安装。',
@@ -3185,6 +3261,79 @@ begin
   Result := False;
 end;
 
+{ 卸载期空组目录删除（第一百一十八批 C，同 NSI 卸载宏空组
+  复核与 zip 手动卸载指引删空组文件夹口径；117C 只修安装期
+  opt-out/去重空组目录）：已知链此前只靠 UninstallDelete
+  的 dirifempty 删组目录，usPostUninstall 复核重试删链后组
+  目录变空也无人再删，空删失败更不进残留清单，空 Jarvis
+  组残留开始菜单而卸载报成功。空才删，删后仍在且仍空登记
+  UninstallResidue 点名告知（静默写日志）；目录非空（用户
+  自加件）不删不误报，删后被放入文件亦不误报。 }
+procedure TryDeleteOwnedEmptyDir(const Path: String);
+begin
+  if DirExists(Path) and (not DataDirHasContent(Path)) then
+  begin
+    RemoveDir(Path);
+    if DirExists(Path) and (not DataDirHasContent(Path)) then
+    begin
+      Log('卸载：空的 Jarvis 组目录未能删除 ' + Path +
+          '（可能仍被占用或无权限），继续清理其余项。');
+      if UninstallResidue <> '' then
+        UninstallResidue := UninstallResidue + #13#10;
+      UninstallResidue := UninstallResidue + Path +
+        '（空的 Jarvis 组目录）';
+    end;
+  end;
+end;
+
+{ 卸载后程序目录清单外残留扫描（第一百一十九批 C，同 NSI
+  整树删后复核与 zip 手动卸载指引确认程序目录已删口径；
+  98C 只闭 NSI/zip 两面）：Inno 只删安装清单文件与
+  UninstallDelete 列明集，清单外运行残留——purge_pycache
+  失败留下的 __pycache__ 树（[UninstallRun] 忽略退出码、
+  脚本自身吞 rmtree 错误）、非空的 logs/data/plugins
+  （dirifempty 只删空目录）、被锁的 bootstrap.log/
+  data-dir.txt——留在程序目录里无人告知，快捷方式与登记
+  已删、残留成无入口孤儿而卸载报成功。usPostUninstall
+  残留汇总前扫描程序目录顶层，只排除卸载器本体文件
+  unins000.exe/.dat（Inno 在本步之后自删，含之则每次
+  卸载必误报），其余仍在的顶层名登记 UninstallResidue
+  点名告知（静默写日志）；只告知不删除，清单外可能是
+  用户自加件，绝不替用户删。 }
+procedure RegisterAppTreeResidue;
+var
+  FindRec: TFindRec;
+  Names: String;
+begin
+  Names := '';
+  if FindFirst(ExpandConstant('{app}') + '\*', FindRec) then
+  begin
+    try
+      repeat
+        if (FindRec.Name <> '.') and (FindRec.Name <> '..') and
+           (FindRec.Name <> 'unins000.exe') and
+           (FindRec.Name <> 'unins000.dat') then
+        begin
+          if Names <> '' then
+            Names := Names + '、';
+          Names := Names + FindRec.Name;
+        end;
+      until not FindNext(FindRec);
+    finally
+      FindClose(FindRec);
+    end;
+  end;
+  if Names <> '' then
+  begin
+    Log('卸载：程序目录仍有残留：' + ExpandConstant('{app}') +
+        '（' + Names + '），继续清理其余项。');
+    if UninstallResidue <> '' then
+      UninstallResidue := UninstallResidue + #13#10;
+    UninstallResidue := UninstallResidue + ExpandConstant('{app}') +
+      '（程序目录仍有残留，请手动删除：' + Names + '）';
+  end;
+end;
+
 { 卸载登记哨兵删除跟踪（第一百零七批 C）：删不掉登记清单并记
   日志，返回原结果供调用方决定是否报「已清理」。 }
 function TrackUninstallRegDelete(const Ok: Boolean;
@@ -3201,7 +3350,7 @@ begin
 end;
 
 { 卸载一开始就把「本实例自己的」数据目录读出来：等到 usPostUninstall 时
-  程序目录下的 data-dir.txt 已被 [UninstallDelete] 删掉，读不到就只剩 C 盘默认路径。
+  程序目录下的 data-dir.txt 已被 UninstallDelete 删掉，读不到就只剩 C 盘默认路径。
 
   归属判定（P1）：同一 AppId 全机只有一条卸载键，多副本时键里的 InstallLocation /
   DataDir 会被后装的那份改写。所以只有两种证据能认定数据目录属于本副本：
@@ -3223,7 +3372,7 @@ begin
   if not AcquireSetupMutex then
   begin
     if not UninstallSilent then
-      MsgBox(DUPLICATE_SETUP_MSG, mbError, MB_OK);
+      MsgBox(SetupMutexErrorMsg, mbError, MB_OK);
     Result := False;
     Exit;
   end;
@@ -3243,8 +3392,7 @@ begin
        (StopCode <> 0) then
     begin
       if not UninstallSilent then
-        MsgBox('卸载已中止：正在运行的贾维斯未能停干净，继续删树会留下被锁残骸。' +
-               #13#10#13#10 +
+        MsgBox('卸载已中止：正在运行的贾维斯未能停干净，继续删树会留下被锁残骸。' + #13#10#13#10 +
                '未删除任何文件。请先退出托盘图标里的贾维斯，再重新运行卸载。',
                mbError, MB_OK);
       Result := False;
@@ -3271,8 +3419,7 @@ begin
        (CertCode <> 0) then
     begin
       if not UninstallSilent then
-        MsgBox('卸载已中止：移除自有测试证书失败，证书可能仍被本机信任。' +
-               #13#10#13#10 +
+        MsgBox('卸载已中止：移除自有测试证书失败，证书可能仍被本机信任。' + #13#10#13#10 +
                '未删除任何文件。请先运行程序目录 signing 下的' +
                '「移除测试证书.cmd」确认移除成功，再重新运行卸载。',
                mbError, MB_OK);
@@ -3336,7 +3483,7 @@ begin
 end;
 
 { bootstrap.log 轮转族删除（第六十八批 C）：本体 + .1/.2 轮转件 +
-  .lock 写锁 + .rolltmp-* 强杀残件，同 [UninstallDelete] 程序目录
+  .lock 写锁 + .rolltmp-* 强杀残件，同 UninstallDelete 程序目录
   口径。只删文件不动同名目录。 }
 procedure DeleteBootstrapLogFamily(const LogsDir: String);
 var
@@ -3427,7 +3574,7 @@ begin
   begin
     { 停服已在 InitializeUninstall fail-closed 校验（第九十六批 C，
       停不干净中止、零删除）；[UninstallRun] 的 stop 为幂等复跑。 }
-    { 合规材料与运行锁随程序一并移除。删除在 [UninstallDelete] 之前先做一遍：
+    { 合规材料与运行锁随程序一并移除。删除在 UninstallDelete 之前先做一遍：
       被占用时 DeleteFile/DelTree 只返回 False，我们登记到 UninstallResidue 并
       继续删其余项，卸载整体仍然成功（退出码不受影响）。 }
     { 跨面登记清理（第二十五批 C）：只删指向本目录的登记——LIUHAO
@@ -3614,7 +3761,7 @@ begin
         Log('卸载：已清理指向本安装目录的自启残留 JarvisAIOS。');
     end;
     { 升级环境值删后复核（第一百一十批 C，108C 遗留）：三值此前
-      只靠 [Registry] uninsdeletevalue 删除、无复核，未盖章构建
+      只靠 Registry uninsdeletevalue 删除、无复核，未盖章构建
       更不带信任锚两条目，跨面残留从不看；注册表 ACL/策略拒绝
       时旧备份根/旧信任锚仍生效、新进程继续继承、重装可能静默
       指向旧渠道而卸载报成功。残留汇总前逐个复核：仍在的重试
@@ -3633,12 +3780,13 @@ begin
           'HKCU\Environment 的 JARVIS_UPGRADE_MANIFEST_URL 值');
     end;
     { 已知快捷方式删后复核（第一百零二批 C，同第一百/一百零一批 C
-      删后显性化）：已知链此前只靠 [UninstallDelete]/[Icons] 清单
+      删后显性化）：已知链此前只靠 UninstallDelete/Icons 清单
       删除，被锁/无权限（单用户卸载删公共位置）时 Inno 只记日志、
       不进残留清单，死链指向已删程序树而卸载仍报成功。残留清单
       报告前对双位置全集走 TryDeleteOwnedFile 复核：仍在的重试
       删除，删不掉登记 UninstallResidue 点名告知（静默写日志）。
-      组目录空删失败属用户自加件保留口径，不在此列。 }
+      组目录空删失败自第一百一十八批 C 起同列告知（见下），
+      非空组目录仍属用户自加件保留口径、不误报。 }
     TryDeleteOwnedFile(ExpandConstant('{userdesktop}\Jarvis.lnk'));
     TryDeleteOwnedFile(ExpandConstant('{userdesktop}\Jarvis · 贾维斯.lnk'));
     TryDeleteOwnedFile(ExpandConstant('{commondesktop}\Jarvis.lnk'));
@@ -3663,6 +3811,16 @@ begin
     TryDeleteOwnedFile(ExpandConstant('{commonprograms}\Jarvis\卸载 Jarvis.lnk'));
     TryDeleteOwnedFile(ExpandConstant('{commonprograms}\Jarvis\Jarvis · 贾维斯.lnk'));
     TryDeleteOwnedFile(ExpandConstant('{commonprograms}\Jarvis\卸载 Jarvis · 贾维斯.lnk'));
+    { 卸载期空组目录再删（第一百一十八批 C）：已知链复核重试
+      删净后组目录才变空，UninstallDelete 的 dirifempty 早
+      已跑过；双位置空组目录在此再删一次，仍在且仍空登记
+      残留清单点名告知，非空（用户自加件）不删不误报。 }
+    TryDeleteOwnedEmptyDir(ExpandConstant('{userprograms}\Jarvis'));
+    TryDeleteOwnedEmptyDir(ExpandConstant('{commonprograms}\Jarvis'));
+    { 程序目录清单外残留扫描（第一百一十九批 C）：已知链与
+      空组目录复核后、残留汇总前扫程序目录顶层，清单外
+      运行残留仍在即登记残留清单点名告知，只告知不删除。 }
+    RegisterAppTreeResidue;
     { 应用自有残留清单：删不掉的文件已经跳过，其余内容照常清理完。
       静默卸载只写日志；交互模式额外告知，并说明重启后通常会自动清除。 }
     if UninstallResidue <> '' then

@@ -2340,6 +2340,144 @@
         "src/tech_ops/log_analysis.py"
       ],
       "wiring_status": "wired default on: log cluster judgement"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no verdict fabricated)",
+      "jarvis_path": "src/dual_engine/contract_expiry.py",
+      "jarvis_paths": [
+        "src/dual_engine/contract_expiry.py",
+        "sidecar/src/contract-expiry.ts",
+        "src/ai/contract_expiry.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine 116th batch A (2026-12-21): contract-expiry judgement (register validation order space/title/date/lead and truncation plan, get/list Space isolation with expiry ordering, due window days_left<=lead_days with days_left ordering, patrol poll due/notify-once-per-expiry decision incl. decided-prefix before a malformed-row error, renew validation order) true-ported to TypeScript sole authority sidecar/src/contract-expiry.ts (IPC contract.expiry, real Space envelope guard for ledger ops and global_legacy for the cross-Space patrol poll, fail-closed no fallback); Python src/ai/contract_expiry.py judgement deleted, adapter only over src/dual_engine/contract_expiry.py (ledger storage/date parsing/notification stays Python; only typed facts -- presence/match booleans, date ordinals, lead integers, row indices/expiry sort ranks -- cross IPC; titles/counterparties/contract ids/Space values/date text never cross). Validator judgement form after packages/shared/src/validators/*; JARVIS criteria preserved verbatim (80000-case differential parity vs deleted Python, 0 mismatches).",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/contract-expiry.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/ai/contract_expiry.py"
+      ],
+      "wiring_status": "wired default on: contract expiry judgement"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no verdict fabricated)",
+      "jarvis_path": "src/dual_engine/inbox_triage.py",
+      "jarvis_paths": [
+        "src/dual_engine/inbox_triage.py",
+        "sidecar/src/inbox-triage.ts",
+        "src/ai/inbox_triage.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine 117th batch A (2026-12-21): inbox-triage judgement (rule category weights with title/sender hits outweighing text hits, tie order spam/system/supplier/inquiry, other fallback, reason needle selection, priority, points plan, draft/todo variant and subject truncation plan) true-ported to TypeScript sole authority sidecar/src/inbox-triage.ts (IPC inbox.triage, global_legacy envelope guard, fail-closed no fallback); Python src/ai/inbox_triage.py judgement deleted, adapter only over src/dual_engine/inbox_triage.py (injection inspection/credential scrub/sentence splitting stays Python; only typed facts -- per-needle hit location codes, high-hint hit booleans, instruction-like outcome, sentence count, title presence -- cross IPC; sender/title/text/channel and needle text never cross). Validator judgement form after packages/shared/src/validators/*; JARVIS criteria preserved verbatim (80000-case differential parity vs deleted Python, 0 mismatches).",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/inbox-triage.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/ai/inbox_triage.py"
+      ],
+      "wiring_status": "wired default on: inbox triage judgement"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated amount)",
+      "jarvis_path": "src/dual_engine/ledger_judgement.py",
+      "jarvis_paths": [
+        "src/dual_engine/ledger_judgement.py",
+        "sidecar/src/ledger-judgement.ts",
+        "src/calendar_ledger/ledger.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine 118th batch A (2026-12-21): ledger judgement (labeled amount candidates beating bare ones, max candidate selection, Python round-half-even to cents, first date match validity, merchant line selection with 30-char cap plan, category keyword first-hit order with other fallback, monthly summary aggregation in first-appearance order) true-ported to TypeScript sole authority sidecar/src/ledger-judgement.ts (IPC ledger.judgement, global_legacy envelope guard, fail-closed no fallback); Python src/calendar_ledger/ledger.py judgement deleted, adapter only over src/dual_engine/ledger_judgement.py (regex extraction/float conversion/SQLite storage/account filter stays Python; only typed facts -- category hit booleans, amount candidate numbers, date year/month/day numbers, merchant line presence booleans, opaque category codes with amount numbers -- cross IPC; receipt/merchant/category text never cross). Validator judgement form after packages/shared/src/validators/*; JARVIS criteria preserved verbatim (80000-case differential parity vs deleted Python, 0 mismatches).",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/ledger-judgement.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/calendar_ledger/ledger.py"
+      ],
+      "wiring_status": "wired default on: ledger judgement"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated document)",
+      "jarvis_path": "src/dual_engine/document_limits.py",
+      "jarvis_paths": [
+        "src/dual_engine/document_limits.py",
+        "sidecar/src/document-limits.ts",
+        "src/documents/generate.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine 119th batch A (2026-12-21): document limits judgement (title empty/200 chars, paragraphs 200/5000, table 500 rows/32 cols/5000-char cells, sheets 1..20, sheet name 31 chars and bad-char set with SheetN default plan and duplicate refusal, per sheet 5000 rows/64 cols/5000-char text cells with number/boolean/null passthrough, slides 100, per-slide title gate, bullets 50/5000, validation-versus-engine ordering) moved to TypeScript sole authority sidecar/src/document-limits.ts (IPC documents.limits, global_legacy envelope); Python judgement deleted, src/documents/generate.py is an adapter extracting typed facts and refilling document text locally; reportlab/openpyxl/python-pptx generation stays Python; core unavailable fails closed, no fabricated document.",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/document-limits.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/documents/generate.py"
+      ],
+      "wiring_status": "wired default on: document limits judgement"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated status)",
+      "jarvis_path": "src/dual_engine/mcp_preset.py",
+      "jarvis_paths": [
+        "src/dual_engine/mcp_preset.py",
+        "sidecar/src/mcp-preset.ts",
+        "src/mcp_client/presets.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine 120th batch A (2026-12-21): MCP preset status judgement (catalog lookup by stripped id first-match, four-state status priority not_added > added_disabled > connected > enabled_undiscovered over first same-name entry, discovered-tool dict/name selection, credential_configured tri-state, command-line part order, install env inclusion) moved to TypeScript sole authority sidecar/src/mcp-preset.ts (IPC mcp.presets, global_legacy envelope); Python judgement deleted, src/mcp_client/presets.py is an adapter extracting typed facts and refilling catalog/tool text locally; store registry/discovery/vault listing stays Python; core unavailable fails closed, no fabricated status.",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/mcp-preset.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/mcp_client/presets.py"
+      ],
+      "wiring_status": "wired default on: MCP preset status judgement"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated status)",
+      "jarvis_path": "src/dual_engine/offline_status.py",
+      "jarvis_paths": [
+        "src/dual_engine/offline_status.py",
+        "sidecar/src/offline-status.ts",
+        "src/gateway/offline.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine 121st batch A (2026-12-21): offline capability status judgement (online/degraded mode, real-backend selection with stub never selected and first available real backend winning, local_model availability, local files/scheduler always available, cloud capabilities only while online) moved to TypeScript sole authority sidecar/src/offline-status.ts (IPC offline.status, global_legacy envelope); Python judgement deleted, src/gateway/offline.py is an adapter extracting typed facts and refilling probe/detail/tier locally; probe/harness IO stays Python; core unavailable fails closed, no fabricated status.",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/offline-status.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/gateway/offline.py"
+      ],
+      "wiring_status": "wired default on: offline capability status judgement"
     }
   ],
   "note": "Per-module SBOM registration (source of truth for the ported-upstream components). Merged into the root CycloneDX SBOM docs/compliance/sbom-cyclonedx.json by scripts/generate_sbom.py (ported-components step reads this file); do not hand-edit the generated root inventory.",

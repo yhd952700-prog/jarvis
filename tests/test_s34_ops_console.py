@@ -180,7 +180,11 @@ def test_replay_is_readonly_and_ordered():
 
 def test_lock_password_hash_unlock_flow(store, monkeypatch):
     monkeypatch.setattr(ops, "_audit", lambda *a, **k: None)
-    ops.set_lock_password("hunter2x", store=store)
+    # 批3：种子旧独立锁密码哈希，解锁走迁移路径并清除
+    import hashlib, secrets as _secrets
+    _salt = _secrets.token_hex(16)
+    _digest = hashlib.pbkdf2_hmac("sha256", b"hunter2x", bytes.fromhex(_salt), 120_000).hex()
+    store._mutate(lambda d: d.update({"lock": {"salt": _salt, "hash": _digest, "locked": False}}))
     raw = (store.path).read_text(encoding="utf-8")
     assert "hunter2x" not in raw  # only the hash is stored
     status = ops.lock_status(store=store)
@@ -193,6 +197,7 @@ def test_lock_password_hash_unlock_flow(store, monkeypatch):
         ops.unlock_console("wrong", store=store)
     ops.unlock_console("hunter2x", store=store)
     assert ops.lock_status(store=store)["locked"] is False
+    assert ops.lock_status(store=store)["password_set"] is False  # 旧哈希已清
 
 
 # token efficiency -------------------------------------------------------------
@@ -296,7 +301,12 @@ def test_gateway_owner_only_and_layer0_keys(store, monkeypatch):
 def test_gateway_lock_blocks_endpoints(store, monkeypatch):
     monkeypatch.setattr(ops, "_audit", lambda *a, **k: None)
     client = _client(store, root=True)
-    assert client.post("/v1/ops/lock/set-password", json={"password": "hunter2x"}).status_code == 200
+    # 批3：独立锁密码退役，种子旧哈希走迁移解锁路径
+    import hashlib, secrets as _secrets
+    _salt = _secrets.token_hex(16)
+    _digest = hashlib.pbkdf2_hmac("sha256", b"hunter2x", bytes.fromhex(_salt), 120_000).hex()
+    store._mutate(lambda d: d.update({"lock": {"salt": _salt, "hash": _digest, "locked": False}}))
+    assert client.post("/v1/ops/lock/set-password", json={"password": "hunter2x"}).status_code == 404
     assert client.post("/v1/ops/lock").status_code == 200
     assert client.get("/v1/ops/fleet").status_code == 423
     assert client.get("/v1/ops/lock/status").status_code == 200

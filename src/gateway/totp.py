@@ -38,7 +38,7 @@ Why this module exists
 若该账号启用了 TOTP，没有 ``totp_code`` 回 401 ``TOTP_REQUIRED``，错码
 回 401 ``TOTP_INVALID``，备用码通过则消费一张后放行。
 
-本模块不碰 ``src/gateway/accounts.py:324`` 与
+本模块不碰 ``src/gateway/owner_data.py:324`` 与
 ``src/gateway/local_proof.py:161`` 附近的逻辑（恢复码交接的本机证明），
 也不碰网关 code=1 的启动问题。
 """

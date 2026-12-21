@@ -1894,6 +1894,96 @@
       "sbom_component_name": "paperclip/dual-engine-log-cluster",
       "type": "upstream_core_port",
       "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/ai/contract_expiry.py Python judgement deleted (register validation order space/title/date/lead and title/counterparty truncation plan, get/list Space isolation with expiry ordering, due window days_left<=lead_days with days_left ordering, patrol poll due/notify-once-per-expiry decision incl. decided-prefix before a malformed-row error, renew validation order space/date/existence); module is now an adapter over src/dual_engine/contract_expiry.py (ledger storage/date parsing/notification stays Python; only typed facts -- presence/match booleans, date ordinals, lead integers, row indices/expiry sort ranks -- cross IPC; titles/counterparties/contract ids/Space values/date text never cross), sidecar unavailable fails closed (no fabricated verdict)",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-contract-expiry",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form after packages/shared/src/validators/*; JARVIS contract-expiry criteria moved verbatim (80000-case differential parity vs deleted Python, 0 mismatches).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/contract-expiry.ts (IPC contract.expiry; Python adapter src/dual_engine/contract_expiry.py + src/ai/contract_expiry.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-contract-expiry",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/ai/inbox_triage.py Python judgement deleted (rule category weights with title/sender hits outweighing text hits, tie order spam/system/supplier/inquiry, other fallback, reason needle selection, priority, points plan, draft/todo variant and subject truncation plan); module is now an adapter over src/dual_engine/inbox_triage.py (injection inspection/credential scrub/sentence splitting stays Python; only typed facts -- per-needle hit location codes, high-hint hit booleans, instruction-like outcome, sentence count, title presence -- cross IPC; sender/title/text/channel and needle text never cross), sidecar unavailable fails closed (no fabricated verdict)",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-inbox-triage",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form after packages/shared/src/validators/*; JARVIS inbox-triage criteria moved verbatim (80000-case differential parity vs deleted Python, 0 mismatches).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/inbox-triage.ts (IPC inbox.triage; Python adapter src/dual_engine/inbox_triage.py + src/ai/inbox_triage.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-inbox-triage",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/calendar_ledger/ledger.py Python judgement deleted (labeled amount candidates beating bare ones, max candidate selection, Python round-half-even to cents, first date match validity, merchant line selection with 30-char cap plan, category keyword first-hit order with other fallback, monthly summary aggregation in first-appearance order); module is now the adapter over src/dual_engine/ledger_judgement.py (regex extraction/float conversion/SQLite storage/account filter stays Python; only typed facts -- category hit booleans, amount candidate numbers, date year/month/day numbers, merchant line presence booleans, opaque category codes with amount numbers -- cross IPC; receipt/merchant/category text never cross), sidecar unavailable fails closed (no fabricated amount)",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-ledger-judgement",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form after packages/shared/src/validators/*; JARVIS ledger-judgement criteria moved verbatim (80000-case differential parity vs deleted Python, 0 mismatches).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/ledger-judgement.ts (IPC ledger.judgement; Python adapter src/dual_engine/ledger_judgement.py + src/calendar_ledger/ledger.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-ledger-judgement",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/documents/generate.py Python judgement deleted (document limits judgement (title empty/200 chars, paragraphs 200/5000, table 500 rows/32 cols/5000-char cells, sheets 1..20, sheet name 31 chars and bad-char set with SheetN default plan and duplicate refusal, per sheet 5000 rows/64 cols/5000-char text cells with number/boolean/null passthrough, slides 100, per-slide title gate, bullets 50/5000, validation-versus-engine ordering)); module is now an adapter over src/dual_engine/document_limits.py",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-document-limits",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form only, no verbatim copy; JARVIS document limits judgement (title empty/200 chars, paragraphs 200/5000, table 500 rows/32 cols/5000-char cells, sheets 1..20, sheet name 31 chars and bad-char set with SheetN default plan and duplicate refusal, per sheet 5000 rows/64 cols/5000-char text cells with number/boolean/null passthrough, slides 100, per-slide title gate, bullets 50/5000, validation-versus-engine ordering) preserved.",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/document-limits.ts (IPC documents.limits; Python adapter src/dual_engine/document_limits.py + src/documents/generate.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-document-limits",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/mcp_client/presets.py Python judgement deleted (MCP preset status judgement (catalog lookup by stripped id first-match, four-state status priority not_added > added_disabled > connected > enabled_undiscovered over first same-name entry, discovered-tool dict/name selection, credential_configured tri-state, command-line part order, install env inclusion)); module is now an adapter over src/dual_engine/mcp_preset.py",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-mcp-preset",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form only, no verbatim copy; JARVIS MCP preset status judgement (catalog lookup by stripped id first-match, four-state status priority not_added > added_disabled > connected > enabled_undiscovered over first same-name entry, discovered-tool dict/name selection, credential_configured tri-state, command-line part order, install env inclusion) preserved.",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/mcp-preset.ts (IPC mcp.presets; Python adapter src/dual_engine/mcp_preset.py + src/mcp_client/presets.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-mcp-preset",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/gateway/offline.py Python judgement deleted (offline capability status judgement (online/degraded mode, real-backend selection with stub never selected and first available real backend winning, local_model availability, local files/scheduler always available, cloud capabilities only while online)); module is now an adapter over src/dual_engine/offline_status.py",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-offline-status",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form only, no verbatim copy; JARVIS offline capability status judgement (online/degraded mode, real-backend selection with stub never selected and first available real backend winning, local_model availability, local files/scheduler always available, cloud capabilities only while online) preserved.",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/offline-status.ts (IPC offline.status; Python adapter src/dual_engine/offline_status.py + src/gateway/offline.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-offline-status",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
     }
   ],
   "date": "2026-12-19",

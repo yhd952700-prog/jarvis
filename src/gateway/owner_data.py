@@ -1,12 +1,9 @@
-"""账号树 HTTP 面：注册 / 成员 / 权限 / Key 不共用 / 状态 / 恢复 / 备份。
+"""主人数据面（遗留清理批3）：备份/导入/恢复/用量。
 
-设计要点（与 ``docs/account-hierarchy.md`` 对齐）：
-
-* 身份内核负责"谁"，账号树负责"能对谁操作"；本模块只做 HTTP 编排，不复制判定；
-* 所有拒绝都是稳定错误码 + 中性文案，响应里不出现 ``parent/depth/root``；
-* 首个注册者成为唯一根；此后只允许在已有账号下创建成员（激活码一次性）；
-* 写操作一律从令牌取主体，请求体里的 ``principal`` 只作为**目标**，绝不作为 actor；
-* 恢复码/激活码/凭据包都只存哈希，明文只在成功响应里出现一次。
+新面 /v1/owner/* 为唯一权威入口；/v1/accounts/* 旧名保留至界面
+Adapter 切换验收后删除（界面单一负责人排队），同一 handler 双挂、
+不双写逻辑。accounts.py 已整文件清零，死代码（注册/成员/权限面
+残留）随搬迁删除。备份导入本机收紧保持不变。
 """
 from __future__ import annotations
 
@@ -15,8 +12,7 @@ import contextlib
 import logging
 import os
 import tempfile
-import threading
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import FileResponse
@@ -34,22 +30,14 @@ from .account_context import (
 )
 from .auth import (
     AUDIT_NOT_WRITTEN_MESSAGE,
-    audit_failure_snapshot,
-    audit_notice_after,
     resolve_secret_store,
-    rotate_credential,
 )
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/v1/accounts", tags=["accounts"], deprecated=True)
+owner_router = APIRouter(prefix="/v1/owner", tags=["owner"])
 
-#: 首启初始化在**进程内**串行：两个并发的首次注册请求若各自先写凭据，
-#: 后写者会覆盖先写者的密码；内核的单根判定只能保证"只建一个根"，
-#: 保不住"根登录用的就是最后成功那次的密码"。
-_ROOT_INIT_LOCK = threading.Lock()
 
-#: 初始化停在半路（根已落盘、凭据没落盘）时的稳定错误码。
-CODE_INITIALIZATION_INCOMPLETE = "ACCOUNT_INITIALIZATION_INCOMPLETE"
 
 #: 首次初始化/补全只接受本机来源时的稳定错误码（中性文案，不透露实例状态）。
 CODE_INITIALIZATION_LOCAL_ONLY = "ACCOUNT_INITIALIZATION_LOCAL_ONLY"
@@ -66,8 +54,6 @@ CODE_LOCAL_USER_MISMATCH = "ACCOUNT_LOCAL_USER_MISMATCH"
 #: 凭据包导出只接受本机来源时的稳定错误码。
 CODE_BACKUP_EXPORT_LOCAL_ONLY = "ACCOUNT_BACKUP_EXPORT_LOCAL_ONLY"
 
-#: 自助改密时当前密码不正确（400：不能是 401，否则前端会把它当成会话失效）。
-CODE_CURRENT_PASSWORD_REJECTED = "ACCOUNT_CURRENT_PASSWORD_REJECTED"
 
 
 # --------------------------------------------------------------------------- #
@@ -78,9 +64,6 @@ CODE_CURRENT_PASSWORD_REJECTED = "ACCOUNT_CURRENT_PASSWORD_REJECTED"
     # 创建成员不再接受任何共享授权字段；请求体里即使带上也被忽略。
 
 
-class PermissionsRequest(BaseModel):
-    grant: List[str] = Field(default_factory=list)
-    revoke: List[str] = Field(default_factory=list)
 
 
 class BackupExportRequest(BaseModel):
@@ -126,27 +109,8 @@ def _credential_record(principal: str) -> Optional[Dict[str, Any]]:
         return None
 
 
-def _write_credential(principal: str, password: str, *, message: str) -> None:
-    """写凭据，失败一律转成可重试的 500（绝不留下"半套初始化"）。"""
-    try:
-        ok = rotate_credential(principal, password)
-    except Exception:  # noqa: BLE001 - CredentialStoreError 等，本次未落盘
-        logger.exception("could not write credential for %r", principal)
-        ok = False
-    if not ok:
-        raise deny(500, "ACCOUNT_CREDENTIAL_WRITE_FAILED", message)
 
 
-def _restore_credential(principal: str, snapshot: Optional[Dict[str, Any]]) -> None:
-    """把凭据库恢复到提交前：没有就删除，有就原样写回。"""
-    store = resolve_secret_store()
-    try:
-        if snapshot is None:
-            store.remove_credential(principal)
-        else:
-            store.import_credentials({principal: snapshot})
-    except Exception:  # noqa: BLE001 - 回滚失败要显式记录，不能静默
-        logger.exception("could not roll back credential for %r", principal)
 
 
 # --------------------------------------------------------------------------- #
@@ -288,31 +252,6 @@ def _require_same_user(request: Request) -> None:
     )
 
 
-def _require_bootstrap_source(request: Request) -> str:
-    """首次注册的来源门禁，返回已占用的交接令牌（空串表示开发模式放行）。
-
-    可信启动（桌面壳/启动器）下，首次注册等同于“认领这台机器上的唯一根”，
-    必须同时满足：回环 + 与网关同一 Windows 用户 + 桌面端一次性证明。
-    直接 ``python -m src.gateway`` 的开发用法不设置 ``JARVIS_TRUSTED_LAUNCH``，
-    只打印醒目告警并放行，避免把本地开发锁死。
-    """
-    _require_local_for_initialization(request)
-    _require_same_user(request)
-    raw = local_proof.request_token(request, local_proof.HANDOFF_HEADER, local_proof.LEGACY_HANDOFF_HEADER)
-    if raw and local_proof.claim_token(raw, scope=local_proof.SCOPE_HANDOFF):
-        return raw
-    if not local_proof.trusted_launch():
-        logger.warning(
-            "开发模式：首次注册未校验桌面端证明（设置 %s=1 可强制启用）",
-            local_proof.TRUSTED_LAUNCH_ENV,
-        )
-        return ""
-    raise deny(
-        403,
-        CODE_RECOVERY_PROOF_REQUIRED,
-        "首次注册需要从贾维斯桌面窗口点“打开控制台”进入后再试"
-        "（直接在浏览器里输入地址不算本机可信入口）。",
-    )
 
 
 def _require_local_proof(request: Request) -> None:
@@ -452,138 +391,14 @@ def _recovery_http_audit(
     return written
 
 
-def _require_initialization_proof(request: Request) -> str:
-    """半初始化补全：必须是本机桌面端发放的一次性证明，而不只是回环。
-
-    回环只说明“同一台机器”，同机其他 Windows 账户也能连 127.0.0.1，并且
-    可能已经知道根账号名。令牌由网关的 DACL 命名管道只发给网关所属用户，
-    因此“知道名字”不再等于“能接管”。
-    """
-    _require_same_user(request)
-    raw = local_proof.request_token(request, local_proof.HANDOFF_HEADER, local_proof.LEGACY_HANDOFF_HEADER)
-    if raw and local_proof.claim_token(raw, scope=local_proof.SCOPE_HANDOFF):
-        return raw
-    raise deny(
-        403,
-        CODE_RECOVERY_PROOF_REQUIRED,
-        "补全初始化需要桌面端的一次性证明：请从贾维斯桌面窗口点“打开控制台”"
-        "重新进入后再试（直接在浏览器里输入地址不算本机证明）。",
-    )
 
 
-def _require_recovery_source(request: Request) -> str:
-    """重置来源判定，返回已占用的重置令牌（空串表示本机浏览器/受控开关放行）。
-
-    默认：本机回环（可信启动下再校验同一 Windows 用户）。桌面端一次性令牌
-    仍然有效且会被占用；但不再是唯一入口 —— 本机浏览器（以及经中继的
-    手机端）没有令牌也能用恢复码自救。远程只在显式开关打开时放行（受控
-    运维，风险见 :func:`recovery_handoff.remote_recovery_enabled`）。
-    令牌在这里“占用”而不是立即消费：改密失败时可以释放重试，并发请求里
-    只有一个能占用成功（避免同一令牌并发重置两次都成功）。
-    """
-    local = request_is_local(request)
-    if not local:
-        if recovery_handoff.remote_recovery_enabled():
-            # 开关一开就放宽了“码只能在本机用”的边界，必须留下审计线索。
-            logger.warning(
-                "非本机来源通过了恢复码重置（%s=1）",
-                recovery_handoff.REMOTE_RECOVERY_ENV,
-            )
-            return ""
-        raise deny(
-            403,
-            CODE_RECOVERY_LOCAL_ONLY,
-            "恢复码重置只能在本机完成：请在这台机器的控制台重试，"
-            "或由管理员显式开启远程恢复。",
-        )
-
-    # 可信启动下，本机也要是“同一个 Windows 用户”，否则拿泄露的令牌也没用。
-    _require_same_user(request)
-    token = local_proof.request_token(request, local_proof.RESET_HEADER, local_proof.LEGACY_RESET_HEADER)
-    if token:
-        if local_proof.claim_token(token, scope=local_proof.SCOPE_RESET):
-            return token
-        raise deny(403, CODE_RECOVERY_PROOF_REQUIRED, _PROOF_MESSAGE)
-    if recovery_handoff.remote_recovery_enabled():
-        logger.warning(
-            "本机来源但未携带一次性证明，按受控运维开关放行（%s=1）",
-            recovery_handoff.REMOTE_RECOVERY_ENV,
-        )
-        return ""
-    # 同机同账户的浏览器重置：不再要求桌面端令牌（枚举与凭据仍是硬门槛）。
-    # 跨站写请求由 HostGuardMiddleware 的 Origin 守卫拦截，令牌入口保持可用。
-    return ""
 
 
 # --------------------------------------------------------------------------- #
 # 静态路由（必须排在 ``/{principal}`` 之前）
 # --------------------------------------------------------------------------- #
 
-def _settle_existing_root(
-    manager,
-    root: _accounts.AccountNode,
-    payload: RegisterRootRequest,
-    request: Request,
-) -> Dict[str, Any]:
-    """根已存在：要么"已完成"（409），要么"初始化停在半路"（可恢复）。"""
-    snapshot = audit_failure_snapshot()
-    if _credential_record(root.principal) is not None:
-        # 已完成初始化。交给内核产生 409 并写审计，**绝不先碰凭据**。
-        _kernel_call(
-            manager.register_root_account,
-            payload.principal,
-            display_name=payload.display_name,
-        )
-        raise deny(
-            409,
-            _accounts.CODE_ROOT_REGISTRATION_CLOSED,
-            "系统已完成初始化，请使用已有账号登录",
-        )
-    # 半初始化补全只允许本机：远程匿名者既不能猜名接管，也看不到任何提示。
-    _require_local_for_initialization(request)
-    # 回环仍然不等于“本人”：同机其他账户也能连回环，并可能已经知道根账号名。
-    # 补全必须持有桌面端通过 DACL 命名管道发放的一次性证明。
-    proof = _require_initialization_proof(request)
-    if payload.principal != root.principal:
-        local_proof.release_token(proof)
-        # 正文**不回显**根账号名：否则匿名者拿到名字就能借补全路径接管。
-        raise deny(
-            409,
-            CODE_INITIALIZATION_INCOMPLETE,
-            "初始化尚未完成。请使用首次注册时的名称在本机重新提交以完成初始化"
-            "（密码可以重新设置）。",
-        )
-    # 恢复路径：上一轮凭据写入失败，根落盘但没有凭据 —— 任何人都登录不了，
-    # 所以这是"重新完成初始化"，而不是"已有账号被接管"。
-    prior = _credential_record(root.principal)
-    try:
-        _write_credential(
-            root.principal,
-            payload.password,
-            message="账号初始化失败，可重新提交完成初始化",
-        )
-        recovery_code = _kernel_call(
-            manager.rotate_recovery_code, root.principal
-        )
-    except HTTPException:
-        # 恢复码没签出来就不要把凭据留下：回到"可重试"的半初始化状态。
-        _restore_credential(root.principal, prior)
-        local_proof.release_token(proof)
-        raise
-    except Exception:
-        local_proof.release_token(proof)
-        raise
-    local_proof.consume_token(proof)
-    _clear_local_recovery_file()
-    node = _kernel_call(manager.get_account, root.principal)
-    response = {
-        "account": _public_member(node),
-        "recovery_code": recovery_code,
-        "resumed": True,
-        "notice": "初始化已补全；恢复码只显示这一次，请离线保存，它可用于重置密码。",
-    }
-    response.update(audit_notice_after(snapshot, "初始化补全"))
-    return response
 
 
 def _unlink_response_file(path: str) -> None:
@@ -592,6 +407,7 @@ def _unlink_response_file(path: str) -> None:
         os.unlink(path)
 
 
+@owner_router.post("/backup/export")
 @router.post("/backup/export")
 async def backup_export(
     request: Request,
@@ -671,6 +487,7 @@ async def backup_export(
     )
 
 
+@owner_router.post("/backup/import")
 @router.post("/backup/import")
 def backup_import(payload: BackupImportRequest, request: Request) -> Dict[str, Any]:
     """在本机没有账号树时认领凭据包（口令校验 + 防重放 + 限次 + 审计）。
@@ -777,6 +594,7 @@ def _recovery_local_handoff_impl(request: Request) -> Dict[str, Any]:
     }
 
 
+@owner_router.post("/recovery/local")
 @router.post("/recovery/local")
 def recovery_local_handoff(request: Request) -> Dict[str, Any]:
     """本机自助取码的 HTTP 外壳：来源/证明/限流在 impl 内，审计在此覆盖成败。"""
@@ -930,3 +748,34 @@ def account_usage_events(
 # --------------------------------------------------------------------------- #
 # 迁移（运维）
 # --------------------------------------------------------------------------- #
+
+
+# --------------------------------------------------------------------------- #
+# 主人面用量（批3新面）：只查自己，不带 principal 路径参数
+# --------------------------------------------------------------------------- #
+
+@owner_router.get("/usage")
+def owner_usage(context: AccountContext = Depends(require_account_principal)) -> Dict[str, Any]:
+    """主人用量汇总（等效旧 /v1/accounts/{principal}/usage 查自己）。"""
+    return account_usage(context.principal, context)
+
+
+@owner_router.get("/usage/events")
+def owner_usage_events(
+    correlation_id: Optional[str] = None,
+    actor: Optional[str] = None,
+    key_owner: Optional[str] = None,
+    since: Optional[str] = None,
+    until: Optional[str] = None,
+    limit: int = 50,
+    offset: int = 0,
+    context: AccountContext = Depends(require_account_principal),
+) -> Dict[str, Any]:
+    """主人逐笔用量明细（等效旧 /v1/accounts/{principal}/usage/events 查自己）。"""
+    return account_usage_events(
+        context.principal, correlation_id=correlation_id, actor=actor,
+        key_owner=key_owner, since=since, until=until, limit=limit,
+        offset=offset, context=context)
+
+
+__all__ = ["owner_router", "request_is_local", "router"]

@@ -374,6 +374,16 @@ FunctionEnd
     MessageBox MB_ICONSTOP "另一个安装/升级/卸载正在进行，请稍候。$\r$\n未改动任何文件。"
     Abort
   ${EndIf}
+  ; 互斥创建全失败 fail-closed（第一百二十批 C，同 zip PS1
+  ; Enter-SetupMutex throw 中止零改动与 ISS AcquireSetupMutex
+  ; 创建失败返回 False）：此前 Global/Local 两次 CreateMutexW
+  ; 皆返 0 时只查 183 重复、零句柄静默继续，无并发保护装/卸
+  ; 与另一安装/卸载竞态清根/删树/写登记仍报成功。此时尚未
+  ; 改动任何文件，中止并点名告知。
+  ${If} $0 == 0
+    MessageBox MB_ICONSTOP "无法取得安装互斥对象，安装/卸载已停止。$\r$\n未改动任何文件；请稍候重试。"
+    Abort
+  ${EndIf}
 !macroend
 
 Function un.onInit
@@ -556,7 +566,11 @@ Section "Jarvis 程序文件" SecMain
   ; 收尾 PS1 与版本真源临时抽到 $PLUGINSDIR 先跑 -PreflightOnly，
   ; 失败在停服/清根/解压前中止零改动——此前数据目录不安全/数据盘
   ; 满时先清根解压、收尾才拒绝，旧版已毁且半装。同 ISS
-  ; PrepareToInstall / zip PS1 写盘前预检口径。
+  ; PrepareToInstall / zip PS1 写盘前预检口径。备份根预检
+  ; （第一百二十一批 C）：/BACKUPS= 经 $JarvisBackupArg 进本
+  ; 预检，备份根绝对路径/目录名可用/可写同 ISS/zip PS1 三查，
+  ; 相对/保留名/不可写备份根在停服/清根/解压前零改动拒绝，
+  ; 绝不把坏备份根写进 HKCU Environment 报成功。
   InitPluginsDir
   SetOutPath "$PLUGINSDIR\jarvis-preflight"
   File "../dist/Jarvis-${VERSION}/Install-Jarvis.ps1"
@@ -969,6 +983,15 @@ Section "Jarvis 程序文件" SecMain
   ; 裸 Start-Process 抛错使收尾非零、本面中止报整装失败，而程
   ; 序已全部装好；启动失败只警告点名手动入口，NSI 不另拉起免双
   ; 权威。
+  ; 空组目录删除失败由收尾 PS1 删后复核收集残留汇总警告继续
+  ; （第一百一十七批 C，同 ISS 四处空组目录跟踪 helper 汇总
+  ; 警告）：空 Jarvis 组目录被锁/无权限残留开始菜单只警告
+  ; 点名，不判整装失败，NSI 不另删组目录免双权威。
+  ; 组链清旧/空组目录删除失败由收尾 PS1 删后复核收集残留汇总
+  ; 警告继续（第一百一十六批 C，同 ISS [InstallDelete] {group}
+  ; 整组清原生失败显性）：此前裸 Remove-Item 抛错使收尾非零、
+  ; 本面中止报整装失败，而程序文件/登记已完成；清旧失败只警
+  ; 告点名残留，NSI 不另删链免双权威。
   nsExec::ExecToLog 'powershell -NoProfile -ExecutionPolicy Bypass -File "$INSTDIR\Install-Jarvis.ps1" -SkipCopy -SetupMutexHeld$JarvisDataArg$JarvisBackupArg$JarvisDesktopArg$JarvisStartMenuArg$JarvisLaunchArg'
   Pop $0
   ${If} $0 != 0
@@ -1200,6 +1223,40 @@ FunctionEnd
     DetailPrint "警告：快捷方式未能完全删除，仍有残留：$DESKTOP / $SMPROGRAMS（Jarvis.lnk / Jarvis · 贾维斯.lnk / Jarvis 组已知链）"
     ${IfNot} ${Silent}
       MessageBox MB_ICONSTOP "快捷方式未能完全删除，仍有残留：$\r$\n$DESKTOP$\r$\n$SMPROGRAMS$\r$\n（Jarvis.lnk / Jarvis · 贾维斯.lnk / Jarvis 组已知链）$\r$\n$\r$\n死链仍指向已删程序目录，切勿以为已清除。请重启电脑后手动删除以上快捷方式。"
+    ${EndIf}
+    SetErrorLevel 1
+  ${EndIf}
+  ; 空组目录删后复核（第一百一十八批 C，同 ISS usPostUninstall
+  ; 空组再删登记残留与 zip 手动卸载指引删空组文件夹口径；
+  ; 117C 只修安装期）：此前 RMDir 组目录后只复核已知链，链
+  ; 删净但空组目录被锁/无权限（all 上下文公共位置）时空
+  ; Jarvis 组残留开始菜单而卸载报成功、退出码 0。FindFirst
+  ; 查组目录内容：只剩 . 与 .. 即仍空的残留组目录，显性
+  ; 警告+非零退出（静默不弹框只记日志）；非空（已知链残留
+  ; 已在上警告，或用户自加件保留）不重复误报；组目录已删
+  ; 时 FindFirst 无结果、不误报。宏双上下文各执行一遍。
+  StrCpy $R6 0
+  StrCpy $R7 0
+  FindFirst $R9 $R8 "$SMPROGRAMS\Jarvis\*.*"
+  ${DoWhile} $R8 != ""
+    ${If} $R8 == "."
+      StrCpy $R6 1
+    ${ElseIf} $R8 != ".."
+      StrCpy $R7 1
+      ${Break}
+    ${EndIf}
+    FindNext $R9 $R8
+  ${Loop}
+  ${If} $R6 == 1
+  ${OrIf} $R7 == 1
+    FindClose $R9
+  ${EndIf}
+  ClearErrors
+  ${If} $R6 == 1
+  ${AndIf} $R7 == 0
+    DetailPrint "警告：空的 Jarvis 组目录未能删除，仍有残留：$SMPROGRAMS\Jarvis"
+    ${IfNot} ${Silent}
+      MessageBox MB_ICONSTOP "空的 Jarvis 组目录未能删除，仍有残留：$\r$\n$SMPROGRAMS\Jarvis$\r$\n$\r$\n快捷方式已删净，只剩空组目录，切勿以为已清除。请重启电脑后手动删除该空文件夹。"
     ${EndIf}
     SetErrorLevel 1
   ${EndIf}
@@ -1529,7 +1586,9 @@ Section "Uninstall"
   ; [UninstallDelete]，换面覆盖后卸载不留对方卸载器孤儿。
   RMDir /r "$INSTDIR"
   ; 程序树删后复核（第九十八批 C，同 ISS UninstallResidue 残留
-  ; 清单告知与 zip 指引复核）：RMDir /r 撞锁文件只留残骸不报错，
+  ; 清单告知与 zip 指引复核；第一百一十九批 C 补 ISS 面程序
+  ; 目录顶层扫描，清单外运行残留同列告知，三面同口径）：
+  ; RMDir /r 撞锁文件只留残骸不报错，
   ; 而快捷方式与注册表登记在此之前已删，残留（runtime/signing/
   ; data-dir.txt）成无入口孤儿，此前卸载仍报成功、退出码 0。
   ; 目录仍在即显性警告+非零退出；静默卸载不弹框、只记日志。

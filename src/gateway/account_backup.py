@@ -5140,11 +5140,12 @@ def import_bundle_for_account(
 
 
 # --------------------------------------------------------------------------- #
-# 已登录接口：已有账号合并导入（全新实例认领仍在禁区 accounts.py 的
+# 已登录接口：已有账号合并导入（全新实例认领仍在禁区 owner_data.py 的
 # /backup/import；这里绝不碰它）
 # --------------------------------------------------------------------------- #
 
 router = APIRouter(prefix="/v1/accounts", tags=["accounts"], deprecated=True)
+owner_router = APIRouter(prefix="/v1/owner", tags=["owner"])
 
 
 class _ExistingImportRequest(BaseModel):
@@ -5152,6 +5153,7 @@ class _ExistingImportRequest(BaseModel):
     passphrase: str = Field(..., min_length=8, max_length=256)
 
 
+@owner_router.post("/backup/import-existing")
 @router.post("/backup/import-existing")
 def import_existing_backup(
     payload: _ExistingImportRequest,

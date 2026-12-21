@@ -43,14 +43,18 @@ _PROCESS_WRITE_LOCK = threading.Lock()
 
 PERIODS = ("day", "week", "month")
 
-#: 建议默认上限（Hughes 可调，未确认前不自动套用、不擅自定死）：
-#: 单员工每天费用 5 美元、单任务费用 1 美元，80% 接近提醒。
-SUGGESTED_LIMITS = {
+#: 默认上限（Hughes 2026-12-21 批准落地）：单员工每天费用
+#: 5 美元、单任务费用 1 美元，80% 接近提醒，未配置即自动套用。
+#: 显式配置（含显式 null 不限、enabled=False 停用）照旧尊重，
+#: 默认只补未配置/缺项，不覆盖用户已定值。
+DEFAULT_LIMITS = {
     "employee_cost_limit_per_day": 5.0,
     "task_cost_limit": 1.0,
     "warn_ratio": 0.8,
-    "applied_automatically": False,
+    "applied_automatically": True,
 }
+#: 兼容旧字段名（视图 suggested_limits 键保留，值即默认上限）。
+SUGGESTED_LIMITS = DEFAULT_LIMITS
 PERIOD_LABELS = {"day": "每天", "week": "每周", "month": "每月"}
 
 #: 单个员工名字的合理长度上限（与员工名一致）。
@@ -171,17 +175,24 @@ def _clean_period(value: Any) -> str:
     return period
 
 
-def _empty_policy() -> Dict[str, Any]:
+def _empty_policy(task: bool = False) -> Dict[str, Any]:
+    """默认策略：员工每天 5 美元、单任务 1 美元（Hughes 批准）。
+
+    ``task=True`` 是单任务记录的策略形状：cost_limit 即单任务
+    封顶 1 美元，不再带 task_* 二级字段语义。
+    """
     return {
         "enabled": True,
         "calls_limit": None,
         "tokens_limit": None,
-        "cost_limit": None,
+        "cost_limit": DEFAULT_LIMITS["task_cost_limit"] if task
+        else DEFAULT_LIMITS["employee_cost_limit_per_day"],
         "period": "day",
-        "warn_ratio": 0.8,
+        "warn_ratio": DEFAULT_LIMITS["warn_ratio"],
         "task_calls_limit": None,
         "task_tokens_limit": None,
-        "task_cost_limit": None,
+        "task_cost_limit": None if task
+        else DEFAULT_LIMITS["task_cost_limit"],
     }
 
 
@@ -196,8 +207,11 @@ def _safe_policy(raw: Any) -> Optional[Dict[str, Any]]:
         return _empty_policy()
 
 
-def _normalise_policy(raw: Dict[str, Any], base: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
-    policy = dict(base or _empty_policy())
+def _normalise_policy(raw: Dict[str, Any], base: Optional[Dict[str, Any]] = None,
+                      *, task: bool = False) -> Dict[str, Any]:
+    # 缺项补默认（Hughes 批准的 5/1 美元）；base 里显式 null 是
+    # 用户已定的不限，dict 展开后仍为 null，不被默认覆盖。
+    policy = {**_empty_policy(task=task), **(base or {})}
     if "enabled" in raw and raw["enabled"] is not None:
         policy["enabled"] = bool(raw["enabled"])
     if "calls_limit" in raw:
@@ -628,6 +642,7 @@ def _evaluate(employee: str, policy: Dict[str, Any], usage: Dict[str, Any], agen
         "warnings": warnings,
         "releases": active_releases,
         "suggested_limits": SUGGESTED_LIMITS,
+        "default_limits": DEFAULT_LIMITS,
         "enforced": enabled and has_limits,
         "violations": violations if enabled else [],
         "notes": notes,
@@ -653,31 +668,26 @@ def _resolve_space(agent_id: str, space_id: str) -> str:
 
 
 def _view_for(name: str, store: Optional[_Store] = None, agent_id: str = "", space_id: str = "") -> Dict[str, Any]:
-    """读取某员工的预算视图；未配置过预算时返回 ``configured=False``。"""
+    """读取某员工的预算视图；未配置返回 ``configured=False`` 但默认上限已生效。"""
     store = store or _Store()
     record = store.read_entry(name, agent_id)
     policy = _safe_policy(record.get("policy"))
     if policy is None:
-        now = datetime.now()
-        return {
-            "employee": name,
-            "agent_id": str(record.get("agent_id") or agent_id or ""),
-            "space_id": _resolve_space(agent_id, str(space_id or record.get("space_id") or "")),
-            "configured": False,
-            "policy": _empty_policy(),
-            "period_label": PERIOD_LABELS["day"],
-            "window": _window_key("day", now),
-            "period_start": _iso(_period_bounds("day", now)[0]),
-            "next_reset_at": _iso(_period_bounds("day", now)[1]),
-            "usage": _empty_usage(),
-            "remaining": {"calls": None, "tokens": None, "cost": None},
-            "exceeded": False,
-            "enforced": False,
-            "violations": [],
-            "notes": [],
-            "evaluations": [],
-            "store_error": "",
-        }
+        # 未配置即默认生效（Hughes 批准）：按每天 5 美元判定，
+        # 已有用量记录（无 policy 的存量条目）照常累计判定。
+        policy = _empty_policy()
+        usage = _normalise_usage(record.get("usage"))
+        if str(record.get("window") or "") != _window_key("day"):
+            usage = _empty_usage()
+        view = _evaluate(name, policy, usage, agent_id=agent_id,
+                         space_id=_resolve_space(
+                             agent_id,
+                             space_id or str(record.get("space_id") or "")),
+                         releases=record.get("releases"))
+        view["agent_id"] = str(record.get("agent_id") or agent_id or "")
+        view["configured"] = False
+        view["window"] = _window_key("day")
+        return view
     policy = _normalise_policy({}, base=policy)
     usage = _normalise_usage(record.get("usage"))
     period = str(policy["period"])
@@ -736,7 +746,7 @@ def set_employee_budget(name: str, patch: Dict[str, Any], agent_id: str = "", sp
 
 
 def delete_employee_budget(name: str, agent_id: str = "") -> bool:
-    """移除某员工的预算（回到"不限"）。"""
+    """移除某员工的显式预算（回到默认上限：每天 5 美元、单任务 1 美元）。"""
     return _Store().delete_entry(_clean_name(name), agent_id)
 
 
@@ -787,9 +797,9 @@ def require_employee_budget(name: str, agent_id: str = "", space_id: str = "") -
 
 
 def record_goal_usage(name: str, usage: Optional[Dict[str, Any]], agent_id: str = "", space_id: str = "") -> Optional[Dict[str, Any]]:
-    """目标执行结束后结算用量；未配置预算的员工不产生任何记录。
+    """目标执行结束后结算用量；未配置员工按默认上限建账累计。
 
-    返回结算后的视图；未配置预算或结算失败返回 ``None``（调用方不打断业务）。
+    返回结算后的视图；结算失败返回 ``None``（调用方不打断业务）。
     """
     employee = str(name or "").strip()
     if not employee:
@@ -800,10 +810,8 @@ def record_goal_usage(name: str, usage: Optional[Dict[str, Any]], agent_id: str 
     except BudgetStoreError as exc:
         logger.error("evt=employee_budget_settle_failed employee=%s error=%s", employee, exc)
         return None
-    policy = _safe_policy(record.get("policy"))
-    if policy is None:
-        return None
-    period = str(policy["period"])
+    policy = _safe_policy(record.get("policy")) or _empty_policy()
+    period = str(policy.get("period") or "day")
     current = _window_key(period)
     usage_state = _normalise_usage(record.get("usage"))
     if str(record.get("window") or "") != current:
@@ -959,7 +967,10 @@ def grant_employee_budget_release(name: str, *, extra_cost: float = 0.0,
     store = _Store()
     record = store.read_entry(employee, agent_id)
     if _safe_policy(record.get("policy")) is None:
-        raise BudgetError("该员工未配置预算，无需放行。")
+        # 默认上限同样会暂停：放行时把默认策略一并落盘。
+        record = {**record, "policy": _empty_policy(),
+                  "window": _window_key("day"),
+                  "usage": _normalise_usage(record.get("usage"))}
     now = datetime.now()
     release = {
         "extra_cost": round(float(extra_cost), 6),
@@ -1002,17 +1013,25 @@ def set_task_budget(task_id: str, patch: Dict[str, Any], *,
     store = _Store()
     base: Dict[str, Any] = {}
     if employee:
-        pol = _safe_policy(store.read_entry(employee, agent_id).get("policy")) or {}
-        for src, dst in (("task_calls_limit", "calls_limit"),
-                         ("task_tokens_limit", "tokens_limit"),
-                         ("task_cost_limit", "cost_limit")):
-            if pol.get(src) is not None:
-                base[dst] = pol[src]
-        if pol.get("warn_ratio"):
-            base["warn_ratio"] = pol["warn_ratio"]
+        pol = _safe_policy(store.read_entry(employee, agent_id).get("policy"))
+        if pol is not None:
+            for src, dst in (("task_calls_limit", "calls_limit"),
+                             ("task_tokens_limit", "tokens_limit"),
+                             ("task_cost_limit", "cost_limit")):
+                # 显式 null 是用户定的不限，同样继承，不被默认覆盖。
+                if src in pol:
+                    base[dst] = pol[src]
+            if pol.get("warn_ratio"):
+                base["warn_ratio"] = pol["warn_ratio"]
+            if "enabled" in pol:
+                base["enabled"] = pol["enabled"]
     rec = _task_record(store, tid)
-    policy = _normalise_policy(patch or {}, base={**_empty_policy(), **base,
-                                                  **(rec.get("policy") or {})})
+    # 顺序：默认 1 美元 < 任务存量 < 员工现行 task_*（调高员工
+    # 单任务上限后重试即按新上限）< 本次显式 patch。
+    policy = _normalise_policy(
+        patch or {}, task=True,
+        base={**_empty_policy(task=True), **(rec.get("policy") or {}),
+              **base})
     entry = {"task_id": tid, "employee": employee, "agent_id": agent_id,
              "space_id": space_id, "policy": policy,
              "usage": _normalise_usage(rec.get("usage")),
@@ -1026,10 +1045,12 @@ def get_task_budget(task_id: str) -> Dict[str, Any]:
     tid = str(task_id or "").strip()
     rec = _task_record(_Store(), tid)
     if not rec:
-        return {"task_id": tid, "configured": False, "exceeded": False,
-                "paused": False, "state": "ok", "warnings": [],
-                "suggested_limits": SUGGESTED_LIMITS}
-    view = _evaluate(tid, _normalise_policy({}, base=rec.get("policy")),
+        # 未配置即默认单任务 1 美元生效（Hughes 批准）。
+        view = _evaluate(tid, _empty_policy(task=True), _empty_usage())
+        view.update({"task_id": tid, "configured": False, "employee": ""})
+        return view
+    view = _evaluate(tid, _normalise_policy({}, base=rec.get("policy"),
+                                            task=True),
                      _normalise_usage(rec.get("usage")),
                      agent_id=str(rec.get("agent_id") or ""),
                      space_id=str(rec.get("space_id") or ""),
@@ -1052,7 +1073,9 @@ def record_task_usage(task_id: str, usage: Optional[Dict[str, Any]]) -> Optional
     store = _Store()
     rec = _task_record(store, tid)
     if not rec:
-        return None
+        rec = {"task_id": tid, "employee": "", "agent_id": "",
+               "space_id": "", "policy": _empty_policy(task=True),
+               "usage": _empty_usage(), "releases": []}
     snapshot = usage if isinstance(usage, dict) else {}
     cost, complete, unknown = _cost_for_usage(snapshot)
     state = _normalise_usage(rec.get("usage"))
@@ -1076,7 +1099,9 @@ def grant_task_budget_release(task_id: str, *, extra_cost: float = 0.0,
     store = _Store()
     rec = _task_record(store, tid)
     if not rec:
-        raise BudgetError("该任务未配置封顶，无需放行。")
+        rec = {"task_id": tid, "employee": "", "agent_id": "",
+               "space_id": "", "policy": _empty_policy(task=True),
+               "usage": _empty_usage(), "releases": []}
     if not (extra_cost or extra_calls or extra_tokens):
         raise BudgetError("放行必须给出追加额度。")
     now = datetime.now()
@@ -1110,7 +1135,8 @@ def spend_gate_summary() -> Dict[str, Any]:
                           "warnings": view["warnings"],
                           "violations": view["violations"]})
     return {"employees": employees, "tasks": tasks,
-            "suggested_limits": SUGGESTED_LIMITS}
+            "suggested_limits": SUGGESTED_LIMITS,
+            "default_limits": DEFAULT_LIMITS}
 
 
 __all__ = [
@@ -1128,7 +1154,7 @@ __all__ = [
     "set_employee_budget",
     "backfill_budget_agent_ids",
     "rollback_budget_agent_backfill",
-    "SUGGESTED_LIMITS", "grant_employee_budget_release",
+    "SUGGESTED_LIMITS", "DEFAULT_LIMITS", "grant_employee_budget_release",
     "set_task_budget", "get_task_budget", "require_task_budget",
     "record_task_usage", "grant_task_budget_release", "spend_gate_summary",
 ]

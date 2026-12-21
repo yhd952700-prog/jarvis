@@ -1106,7 +1106,15 @@ class IdentityManager(Kernel):
                                 reason=("human identity removed from registry "
                                         "store by an external writer"),
                             )
-                self._bootstrap_account_tree()
+                # If every account row was refused (no integrity key /
+                # tampered store) bootstrap would re-elect a root from
+                # the in-memory identities alphabetically and demote the
+                # real root. Keep the live tree instead: refused rows
+                # must not rewrite sovereignty. Authenticated external
+                # registrations carry admitted account rows and still
+                # bootstrap normally.
+                if self._store.load_accounts() or not self._accounts:
+                    self._bootstrap_account_tree()
                 # Bootstrap re-derives refusals from scratch each run; keep
                 # the diagnostic list deduplicated across refreshes.
                 seen = set()
@@ -1127,6 +1135,42 @@ class IdentityManager(Kernel):
                 # just wrote, or our own write would retrigger a refresh.
                 self._store_fingerprint = self._compute_store_fingerprint()
 
+    def _refresh_before_own_store_write(self) -> None:
+        """Apply any pending external write before writing ourselves.
+
+        Own writes update the fingerprint (below), so an external change
+        that landed since the last refresh must be merged first --
+        otherwise the post-write fingerprint would mask it forever.
+        Skipped during construction (no fingerprint yet) and while a
+        refresh is already running (its bootstrap persists nodes).
+        """
+        if not hasattr(self, "_store_fingerprint"):
+            return
+        if getattr(self, "_refreshing_from_store", False):
+            return
+        try:
+            self.refresh_from_store_if_changed()
+        except Exception:  # noqa: BLE001 - refresh must not break writes
+            logger.exception(
+                "identity registry refresh before own write failed; "
+                "serving last known state")
+
+    def _note_own_store_write(self) -> None:
+        """Record that the store change on disk is ours, not external.
+
+        Without this, the next ``get_identity_manager()`` treats our own
+        just-written rows as an external write and merge-reloads them.
+        When no integrity key is configured those rows are refused at
+        load (fail-closed), the bootstrap re-elects a root from the
+        in-memory identities, and the real root can be demoted to a
+        child -- losing ``account:manage_children`` and breaking every
+        subsequent member creation (AccountError / WRITE_ROLE_REQUIRED
+        cascade, CI run 50856932287). External writes still refresh
+        and still face the same integrity refusal.
+        """
+        if hasattr(self, "_store_fingerprint"):
+            self._store_fingerprint = self._compute_store_fingerprint()
+
     def _persist_human_identity(self, identity: AgentIdentity) -> bool:
         """Write ``identity`` through to the store so it survives a restart.
 
@@ -1141,7 +1185,8 @@ class IdentityManager(Kernel):
         for an unconfigured store rather than an error.
         """
         metadata = identity.metadata if isinstance(identity.metadata, dict) else {}
-        return self._store.upsert(
+        self._refresh_before_own_store_write()
+        written = self._store.upsert(
             {
                 _persistence.FIELD_PRINCIPAL: identity.principal,
                 _persistence.FIELD_DISPLAY_NAME: metadata.get(
@@ -1155,6 +1200,8 @@ class IdentityManager(Kernel):
                 _persistence.FIELD_SOURCE: "runtime",
             }
         )
+        self._note_own_store_write()
+        return written
 
     def describe_store(self) -> Dict[str, Any]:
         """Report the identity store in use -- for boot logs and tooling."""
@@ -1410,11 +1457,14 @@ class IdentityManager(Kernel):
         return None
 
     def _persist_account(self, node: _accounts.AccountNode) -> bool:
+        self._refresh_before_own_store_write()
         try:
-            return bool(self._store.upsert_account(node.to_record()))
+            written = bool(self._store.upsert_account(node.to_record()))
         except Exception as exc:  # noqa: BLE001 - 存储问题不能吞掉安全判定
             logger.error("could not persist account %r: %s", node.principal, exc)
             return False
+        self._note_own_store_write()
+        return written
 
     def _store_account(self, node: _accounts.AccountNode, *, persist: bool = True) -> bool:
         """登记账号节点；``persist=True`` 时返回是否真的落盘成功。
@@ -1736,10 +1786,12 @@ class IdentityManager(Kernel):
         因此老账号仍能按原方式登录（会被下次 bootstrap 重新派生成根）。
         """
         store_ok = False
+        self._refresh_before_own_store_write()
         try:
             store_ok = bool(self._store.drop_accounts())
         except Exception as exc:  # noqa: BLE001
             logger.error("could not drop account tree: %s", exc)
+        self._note_own_store_write()
         with self._lock:
             self._accounts = {}
             self._accounts_booted = False
@@ -1820,6 +1872,7 @@ class IdentityManager(Kernel):
                 self._principal_index.pop(created.principal, None)
                 try:
                     self._store.remove(principal)
+                    self._note_own_store_write()
                 except Exception as rollback_exc:  # noqa: BLE001
                     logger.error(
                         "could not roll back identity %r after account persist "
@@ -2540,7 +2593,7 @@ class IdentityManager(Kernel):
     def consume_recovery_code(self, code: str) -> str:
         """校验并消费恢复码；返回码所属的 principal。
 
-        顺序契约：本方法只应在凭据已经改密成功后调用（见 ``gateway/accounts.py``
+        顺序契约：本方法只应在凭据已经改密成功后调用（见 ``gateway/owner_data.py``
         的恢复路由）。校验失败时不修改恢复码，用户仍可用同一恢复码重试。
         """
         key = "recover:root"
@@ -2570,7 +2623,7 @@ class IdentityManager(Kernel):
 
         ``scope="all"`` 仅根账号可用（整棵树）；成员只能 ``scope="self"``。
         凭据、模型 Key、文件、记忆由 gateway 对应 store 追加，见
-        ``gateway/accounts.py``。
+        ``gateway/owner_data.py``。
         """
         with self._lock:
             actor_node = self._accounts.get(actor)
@@ -2699,7 +2752,10 @@ class IdentityManager(Kernel):
             }
 
     def record_import_receipt(self, bundle_id: str) -> bool:
-        return bool(self._store.record_import_receipt(bundle_id))
+        self._refresh_before_own_store_write()
+        written = bool(self._store.record_import_receipt(bundle_id))
+        self._note_own_store_write()
+        return written
 
     def has_import_receipt(self, bundle_id: str) -> bool:
         return bool(self._store.has_import_receipt(bundle_id))

@@ -166,6 +166,14 @@ INSTALL_ROOTS = (
     # Package-internal version marker; installed at the app root so
     # `versioning.read_current_version` keeps working without pyproject edits.
     "JARVIS_RELEASE.json",
+    # Payload root stamps written by stage_payload (frontend contract,
+    # build identity/manifest, install hash manifest): upgrade zip
+    # carries them, validator must allow or whole package is refused
+    # (Windows CI 2026-12-21).
+    "frontend-contract.json",
+    "build-info.json",
+    "build-manifest.json",
+    "install-manifest.json",
 )
 _DEFAULT_INSTALL_ROOTS = INSTALL_ROOTS
 _IN_FLIGHT_PHASES = ("backing_up", "applying", "self_checking", "rolling_back")

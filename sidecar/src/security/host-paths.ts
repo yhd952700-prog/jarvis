@@ -9,7 +9,23 @@ import path from "node:path";
 // realpath the deepest existing ancestor, then re-append the
 // not-yet-existing suffix, so a symlink inside an allowed root
 // cannot smuggle a blocked target past the bind check.
-function resolvePathViaExistingAncestorSync(targetPath: string): string {
+function resolvePathViaExistingAncestorSync(targetPath: string, depth = 0): string {
+  // Dangling symlink (e.g. Windows link -> /etc, target missing):
+  // existsSync is false, so the ancestor walk would keep the link
+  // name inside an allowed root and smuggle the blocked target.
+  // Resolve the link target explicitly, fail-closed on loops.
+  if (depth < 8) {
+    try {
+      const st = fs.lstatSync(targetPath);
+      if (st.isSymbolicLink()) {
+        const target = fs.readlinkSync(targetPath);
+        const absolute = path.isAbsolute(target)
+          ? target
+          : path.join(path.dirname(targetPath), target);
+        return resolvePathViaExistingAncestorSync(absolute, depth + 1);
+      }
+    } catch { /* not present: fall through to ancestor walk */ }
+  }
   let existing = targetPath;
   const suffix: string[] = [];
   while (existing !== path.parse(existing).root && !fs.existsSync(existing)) {

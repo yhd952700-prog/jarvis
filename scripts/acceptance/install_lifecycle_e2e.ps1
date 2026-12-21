@@ -45,6 +45,7 @@ param(
     [Parameter(Mandatory = $true)][string]$InstallerPath,
     [string]$UpgradeInstallerPath = '',
     [string]$ExpectedVersion = '',
+    [string]$ExpectedUpgradeVersion = '',
     [string]$ExpectedCommit = '',
     [string]$InstallDir = '',
     [string]$DataDir = '',
@@ -56,10 +57,19 @@ param(
     [switch]$CleanupData,
     [int]$InstallTimeoutSec = 600,
     [int]$UninstallTimeoutSec = 300,
-    [int]$StartupTimeoutSec = 180
+    # 必须 > 桌面壳健康等待 DEFAULT_TIMEOUT（src/desktop/service.py，300s）
+    # 并留余量：壳还在等网关就绪时生命周期先判死会误报 health 未就绪
+    # （Run 50841878226 L07/L09/L12，240s < 300s）。360 = 300 + 60 余量
+    # （快捷方式拉起/托盘初始化/health 轮询）。
+    [int]$StartupTimeoutSec = 360
 )
 
 $ErrorActionPreference = 'Stop'
+# 下限抬升：调用方传小了也自动抬到 360，不靠调用方自觉对齐桌面壳超时。
+if ($StartupTimeoutSec -lt 360) {
+    Write-Host "StartupTimeoutSec=$StartupTimeoutSec 小于桌面壳健康超时+余量，抬升为 360"
+    $StartupTimeoutSec = 360
+}
 $script:Results = New-Object System.Collections.ArrayList
 $script:AppIdGuid = '8F2B9C1E-4C0D-4A57-9D2E-6B1C3A5E7F90'
 $script:UninstallKey = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\{$script:AppIdGuid}_is1"
@@ -311,8 +321,21 @@ function Stop-Jarvis([int]$LauncherPid = 0) {
 
 $script:LastLoginDetail = ''
 function Test-Login([string]$Base) {
-    $r = Invoke-Http -Url "$Base/v1/auth/login" -Method 'POST' `
-        -Body @{ principal = $script:Principal; secret = $script:Secret }
+    # health 200 后登录仍可能瞬时连接失败（HTTP 0：网关后台启动期
+    # 连接重置，Run 50852468395 L09 实证）；只对连接失败重试 30s，
+    # 认证类失败（401/403 等）立即返回不掩盖。
+    $deadline = (Get-Date).AddSeconds(30)
+    while ($true) {
+        $r = Invoke-Http -Url "$Base/v1/auth/local-session" -Method 'POST' `
+            -Body @{ client = "desktop" }
+        if ($r.status -ne 0 -or (Get-Date) -ge $deadline) { break }
+        Start-Sleep -Seconds 2
+    }
+    if ($r.status -eq 404) {
+        # 旧版（升级前 2.0.1）无 local-session，走旧登录端点。
+        $r = Invoke-Http -Url "$Base/v1/auth/login" -Method 'POST' `
+            -Body @{ principal = $script:Principal; secret = $script:Secret }
+    }
     # 只记状态与响应体（不含口令）：登录失败无证据等于无法定位。
     $body = [string]$r.content
     if ($body.Length -gt 300) { $body = $body.Substring(0, 300) }
@@ -348,6 +371,9 @@ foreach ($rel in @('runtime\python.exe', 'runtime\pythonw.exe', 'scripts\jarvis_
 # 里的代表件，真安装后逐项核对——此前 L01 不验，Inno 漏装/隔离
 # 双引擎文件时生命周期 E2E 仍报 PASS。
 # DUAL-ENGINE-REQUIRED-BEGIN
+# Old-version install (upgrade lifecycle) predates dual-engine pieces;
+# they are verified after upgrade in L07 instead.
+if (-not $UpgradeInstallerPath) {
 foreach ($rel in @('sidecar\src\server.ts',
                    'go-engine\bin\jarvis-go-engine.exe',
                    'runtime-node\node.exe',
@@ -355,6 +381,7 @@ foreach ($rel in @('sidecar\src\server.ts',
                    'packaging\dual-engine-manifest.json',
                    'compliance\DUAL-ENGINE-SBOM.json')) {
     if (-not (Test-Path -LiteralPath (Join-Path $InstallDir $rel))) { $problems += "缺双引擎件 $rel" }
+}
 }
 # DUAL-ENGINE-REQUIRED-END
 $marker = ''
@@ -628,6 +655,11 @@ foreach ($rel in $dualStale) {
         $problems += "双引擎旧件升级后残留：$rel"
     }
 }
+foreach ($rel in @('sidecar\src\server.ts','go-engine\bin\jarvis-go-engine.exe',
+                   'runtime-node\node.exe','runtime-node\LICENSE',
+                   'packaging\dual-engine-manifest.json','compliance\DUAL-ENGINE-SBOM.json')) {
+    if (-not (Test-Path -LiteralPath (Join-Path $InstallDir $rel))) { $problems += "升级后缺双引擎件 $rel" }
+}
 if (-not (Test-Path -LiteralPath $sentinelPath) -or
     (Get-Content -LiteralPath $sentinelPath -Raw -Encoding UTF8) -ne $script:SentinelText) {
     $problems += '哨兵用户文件升级后丢失/被改'
@@ -640,6 +672,7 @@ if ($problems.Count -eq 0) {
     $launcher = Start-ViaShortcut $script:Port
     $health = Wait-Health $script:Base $StartupTimeoutSec
     if (-not $health) { $problems += '升级后 health 未就绪'; Dump-BootLogs 'L07' }
+    elseif ($ExpectedUpgradeVersion -and [string]$health.version -ne $ExpectedUpgradeVersion) { $problems += "升级后版本 $($health.version) != 期望 $ExpectedUpgradeVersion" }
     elseif (-not (Test-Login $script:Base)) { $problems += "升级后原账号登录失败（$script:LastLoginDetail）" }
     Stop-Jarvis $launcher.Id; $launcher = $null
 }
@@ -659,7 +692,10 @@ $launcher = $null
 try {
     $blocker.Start()
     $launcher = Start-ViaShortcut $script:Port
-    $deadline = (Get-Date).AddSeconds(90)
+    # 观察窗与 StartupTimeoutSec 对齐：桌面壳换端口后等 health 最长
+    # DEFAULT_TIMEOUT 300s，旧 90s 窗内看不到 instance.json/冲突标记
+    # 不等于挂死（Run 50841878226 L08）。
+    $deadline = (Get-Date).AddSeconds($StartupTimeoutSec)
     while ((Get-Date) -lt $deadline -and -not $outcome) {
         foreach ($metaPath in @((Join-Path $DataDir 'run\instance.json'),
                                 (Join-Path $InstallDir 'run\instance.json'))) {
@@ -689,7 +725,7 @@ try {
         }
         if (-not $outcome) { Start-Sleep -Seconds 2 }
     }
-    if (-not $outcome) { $problems += '端口被占 90s 内既未自动改端口也无显式冲突标记（挂死/半活）' }
+    if (-not $outcome) { $problems += "端口被占 ${StartupTimeoutSec}s 内既未自动改端口也无显式冲突标记（挂死/半活）" }
 } catch { $problems += $_.Exception.Message }
 finally {
     if ($launcher) { Stop-Jarvis $launcher.Id; $launcher = $null }
@@ -715,7 +751,7 @@ try {
     $launcher = Start-ViaShortcut $script:Port
     $health = Wait-Health $script:Base $StartupTimeoutSec
     if (-not $health) { $problems += '埋入死 pid instance.json 后 health 未就绪' }
-    elseif (-not (Test-Login $script:Base)) { $problems += "残留恢复后登录失败（$script:LastLoginDetail）" }
+    elseif (-not (Test-Login $script:Base)) { $problems += "残留恢复后登录失败（$script:LastLoginDetail）"; Dump-BootLogs 'L09' }
 } catch { $problems += $_.Exception.Message }
 finally { if ($launcher) { Stop-Jarvis $launcher.Id; $launcher = $null } }
 if ($problems.Count -eq 0) {
@@ -846,7 +882,7 @@ if ($problems.Count -eq 0) {
 # L12 卸载重装：沿用保留数据，原账号可登录
 # ==========================================================================
 $problems = @()
-$reinstall = Invoke-Installer $InstallerPath
+$reinstall = Invoke-Installer $UpgradeInstallerPath
 if ($reinstall.timedOut) { $problems += "重装超时 >${InstallTimeoutSec}s" }
 elseif ($reinstall.exit -ne 0) { $problems += "重装退出码 $($reinstall.exit)" }
 $markerRe = ''
@@ -893,9 +929,18 @@ if ($CleanupData) {
 
 # ---- 报告 -----------------------------------------------------------------
 $failCount = @($script:Results | Where-Object { $_.status -eq 'FAIL' }).Count
+$osInfo = Get-CimInstance Win32_OperatingSystem -ErrorAction SilentlyContinue
 $report = [ordered]@{
     installer = $InstallerPath
+    installer_sha256 = (Get-FileHash -LiteralPath $InstallerPath -Algorithm SHA256).Hash.ToLower()
     upgrade_installer = $UpgradeInstallerPath
+    upgrade_installer_sha256 = (Get-FileHash -LiteralPath $UpgradeInstallerPath -Algorithm SHA256).Hash.ToLower()
+    expected_upgrade_version = $ExpectedUpgradeVersion
+    os_caption = if ($osInfo) { $osInfo.Caption } else { '' }
+    os_version = if ($osInfo) { $osInfo.Version } else { '' }
+    os_build = if ($osInfo) { $osInfo.BuildNumber } else { '' }
+    arch = $env:PROCESSOR_ARCHITECTURE
+    finished_at = (Get-Date).ToUniversalTime().ToString('o')
     install_dir = $InstallDir
     data_dir = $DataDir
     expected_version = $ExpectedVersion

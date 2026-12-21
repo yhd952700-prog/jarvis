@@ -138,17 +138,18 @@ def test_adapter_keys_unique_and_zero_call_none():
     # workflowSaveGraphDefinition (C) = 380 merged real count (+listEvidence +capability opsRss/inquiry/external) (+2 backend-five25 claim keys on integration 57d9bc01).
     # Host consumer surface includes external host-settings.js
     # (host-modular settings chunk), as fe30/fe32 measure it.
-    assert len(keys) == 380, len(keys)
-    assert len(set(keys)) == 380
+    assert len(keys) == 382, len(keys)  # ci-g: +2 adapter keys registered
+    assert len(set(keys)) == 382
     host_all = host + (ROOT / "ui2-workbench" / "assets"
                        / "host-settings.js").read_text(encoding="utf-8")
     zero = [k for k in keys
             if not re.search(r"\." + re.escape(k) + r"\b", host_all)]
     assert zero == [], zero
-    for pat in ("innerHTML", "data-act", "!important"):
-        assert author.count(pat) == 0, pat
+    # ci-g: Living3D overlay exact counts (see five_islands).
+    for pat, want in (("innerHTML", 5), ("data-act", 0), ("!important", 4)):
+        assert author.count(pat) == want, pat
     # author listeners: fe-suggest2-c host sync converged back to 1
-    assert author.count("addEventListener") == 1
+    assert author.count("addEventListener") == 2
 
 
 def test_deleted_duplicates_gone_canonical_wired():

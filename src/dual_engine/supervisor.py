@@ -493,8 +493,26 @@ class SidecarSupervisor:
         # to a later recovery (67B) never sets it.
         self._stopped_before_first_start = False
         self._spawn_stop_local = threading.local()
-        self._call_slots = threading.BoundedSemaphore(
-            _MAX_CONCURRENT_CALLS)
+        # Call-slot ledger (116B): a BoundedSemaphore grant
+        # is invisible to the caller until acquire() returns,
+        # so an interruption after the grant (inside acquire
+        # after it decremented the value, or between its
+        # return and the slot_held flag landing) leaked the
+        # slot forever -- built only here, never reset by
+        # stop()/restart(), 48 leaks wedge every decision
+        # call beside a healthy child (105B's recheck fix
+        # starts one segment later). The caller also cannot
+        # tell that from an interruption while still queued,
+        # where releasing blindly would steal another
+        # caller's slot and over-admit past the connection
+        # cap. Grant and ledger record therefore land in
+        # the one condition segment under a per-call token:
+        # the interruption path releases by token, which
+        # returns exactly the granted slot and is a no-op
+        # for a caller that never got one.
+        self._call_slot_cond = threading.Condition()
+        self._call_slots_in_use = 0
+        self._call_slot_grants: set[object] = set()
         # Lifecycle entries in flight (115B): a start blocked
         # in its STARTING observer notify has no child, no
         # spawning child and no monitor yet, and a restart
@@ -2479,6 +2497,39 @@ class SidecarSupervisor:
 
     # -- calls ----------------------------------------------------------------
 
+    def _acquire_call_slot(
+            self, token: object, timeout_s: float) -> bool:
+        """One bounded call-slot attempt under ``token``.
+
+        True only with the grant already recorded in the
+        ledger (116B): an interruption anywhere after that
+        record -- still inside this method or before the
+        caller's held flag lands -- is released by token
+        on the caller's interruption path, and an
+        interruption while waiting records nothing, so the
+        same release cannot steal another caller's slot."""
+        deadline = time.monotonic() + timeout_s
+        with self._call_slot_cond:
+            while token not in self._call_slot_grants:
+                if (self._call_slots_in_use
+                        < _MAX_CONCURRENT_CALLS):
+                    self._call_slots_in_use += 1
+                    self._call_slot_grants.add(token)
+                    return True
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    return False
+                self._call_slot_cond.wait(remaining)
+            return True
+
+    def _release_call_slot(self, token: object) -> None:
+        """Return ``token``'s slot if it was ever granted."""
+        with self._call_slot_cond:
+            if token in self._call_slot_grants:
+                self._call_slot_grants.discard(token)
+                self._call_slots_in_use -= 1
+                self._call_slot_cond.notify(1)
+
     def call(
         self,
         method: str,
@@ -2578,40 +2629,53 @@ class SidecarSupervisor:
         # bypass the queue on the headroom below the server cap.
         queue_deadline = None
         slot_held = False
+        slot_token = object()
         if not _control:
             queue_deadline = time.monotonic() + timeout
-            while not self._call_slots.acquire(timeout=0.05):
-                # A stop landing while queued (53B): fail fast
-                # with its true reason instead of waiting out
-                # the whole deadline behind wedged slots and
-                # then being sent under the stop when one frees
-                # (only delivery was fenced). Estop before
-                # cancel, as at the delivery fence.
-                self._raise_if_global_estop()
-                if self.emergency_stopped:
-                    raise SidecarError(
-                        ErrorCode.SIDECAR_UNAVAILABLE,
-                        "sidecar_emergency_stopped: restart "
-                        "required",
-                        retryable=True,
-                    )
-                # Plain stop twin (60B): estop first, then the
-                # stop intent, then cancel, as at delivery.
-                self._raise_if_call_stop(
-                    stop_generation_at_entry)
-                if cancel_event is not None \
-                        and cancel_event.is_set():
-                    raise SidecarCancelled()
-                if time.monotonic() >= queue_deadline:
-                    raise SidecarTimeout(
-                        f"sidecar method {method!r} exceeded "
-                        f"{timeout:.3f}s waiting for a call slot")
+            try:
+                while not self._acquire_call_slot(
+                        slot_token, 0.05):
+                    # A stop landing while queued (53B): fail fast
+                    # with its true reason instead of waiting out
+                    # the whole deadline behind wedged slots and
+                    # then being sent under the stop when one frees
+                    # (only delivery was fenced). Estop before
+                    # cancel, as at the delivery fence.
+                    self._raise_if_global_estop()
+                    if self.emergency_stopped:
+                        raise SidecarError(
+                            ErrorCode.SIDECAR_UNAVAILABLE,
+                            "sidecar_emergency_stopped: restart "
+                            "required",
+                            retryable=True,
+                        )
+                    # Plain stop twin (60B): estop first, then the
+                    # stop intent, then cancel, as at delivery.
+                    self._raise_if_call_stop(
+                        stop_generation_at_entry)
+                    if cancel_event is not None \
+                            and cancel_event.is_set():
+                        raise SidecarCancelled()
+                    if time.monotonic() >= queue_deadline:
+                        raise SidecarTimeout(
+                            f"sidecar method {method!r} exceeded "
+                            f"{timeout:.3f}s waiting for a call slot")
+            except BaseException:
+                # Grant-to-flag segment (116B): the ledger
+                # recorded this token's grant before the
+                # interruption landed, so releasing by
+                # token returns exactly that slot; a queued
+                # refusal / interruption granted nothing
+                # and the same release is a no-op, never a
+                # stolen slot. Re-raised untouched.
+                self._release_call_slot(slot_token)
+                raise
             # Slot in hand from here (105B): the recheck
             # segment below calls the user-supplied
             # global-estop probe before the try/finally
             # that releases the slot, so a probe error
             # or a Ctrl-C landing there leaked the slot
-            # forever -- the semaphore is built only in
+            # forever -- the ledger is built only in
             # __init__ and neither stop() nor restart()
             # resets it, wedging every later decision
             # call behind the queue timeout beside a
@@ -2659,7 +2723,7 @@ class SidecarSupervisor:
                 timeout = max(
                     0.001, queue_deadline - time.monotonic())
             except BaseException:
-                self._call_slots.release()
+                self._release_call_slot(slot_token)
                 raise
         try:
             # Control-plane calls are already hard-bounded with
@@ -2688,7 +2752,7 @@ class SidecarSupervisor:
             raise
         finally:
             if slot_held:
-                self._call_slots.release()
+                self._release_call_slot(slot_token)
         self._raise_if_call_superseded(child)
         if cancel_event is not None and cancel_event.is_set():
             # Delivery fence (42B): the superseded fence above
@@ -3771,8 +3835,19 @@ class SidecarSupervisor:
         def _loop() -> None:
             while not stop.is_set():
                 cls._capture_descendants(proc)
-                if not until_stopped \
-                        and proc.poll() is not None:
+                if proc.poll() is not None and (
+                        not until_stopped
+                        or not cls._process_group_alive(proc)):
+                    # An until_stopped loop whose group and
+                    # captured tree are all dead has nothing
+                    # left to capture (119B): every root it
+                    # could walk is gone, so continuing only
+                    # rescans /proc forever. This is also the
+                    # lost-handle backstop below -- a loop
+                    # nobody can stop still ends once the
+                    # shutdown kill lands, instead of standing
+                    # in the aux ledger permanently and
+                    # wedging is_fully_stopped shut.
                     return
                 stop.wait(0.05)
 
@@ -3784,8 +3859,22 @@ class SidecarSupervisor:
         # clean. Self-removing on finish; a start failure
         # removes the registration and propagates exactly
         # as the untracked start did.
-        thread = self._start_aux_thread(
-            "dual-engine-descendant-capture", _loop)
+        try:
+            thread = self._start_aux_thread(
+                "dual-engine-descendant-capture", _loop)
+        except BaseException:
+            # Interrupted start over a started thread (119B,
+            # 106B pattern): the caller never receives the
+            # (stop, thread) handle -- _shutdown_child guards
+            # this start with except Exception only -- so an
+            # until_stopped loop nobody can stop rescanned
+            # /proc every 50ms forever, past the child's
+            # death, its aux entry standing permanently.
+            # Set the stop event here, the one place that
+            # still holds it, then re-raise untouched; a
+            # thread that never started has no loop to stop.
+            stop.set()
+            raise
         return stop, thread
 
     @staticmethod
@@ -4690,8 +4779,10 @@ class SidecarSupervisor:
                 continue
             try:
                 payload = json.loads(line)
-            except json.JSONDecodeError:
-                continue  # non-JSON stdout is diagnostic noise, keep waiting
+            except (json.JSONDecodeError, RecursionError):
+                # Non-JSON / deeply nested stdout is diagnostic
+                # noise (118B pump twin), keep waiting.
+                continue
             if isinstance(payload, dict) and payload.get("event") == "ready":
                 for key in ("host", "port", "pid", "protocol",
                             "sidecar_version", "node_version"):
@@ -4759,7 +4850,17 @@ class SidecarSupervisor:
                 continue
             try:
                 payload = json.loads(line)
-            except json.JSONDecodeError:
+            except (json.JSONDecodeError, RecursionError):
+                # Deeply nested ready-shaped noise (118B):
+                # nesting past the recursion limit raises
+                # RecursionError, not JSONDecodeError, and
+                # killed this pump silently -- the real ready
+                # line behind it was never queued (startup
+                # timeout over a ready child), and after
+                # RUNNING the undrained pipe wedges the child
+                # while the dead pump defeats the 95B/97B
+                # pipe-holder truth beside a live orphan.
+                # Diagnostic noise never kills the pump.
                 continue
             if isinstance(payload, dict) \
                     and payload.get("event") == "ready":
@@ -5186,6 +5287,25 @@ class SidecarSupervisor:
         with self._lock:
             return generation == self._generation
 
+    def _failed_orphan_standing(self, generation: int) -> bool:
+        """A live orphan survivor stands beside a FAILED
+        landing this monitor still owns (121B): the reap
+        continues under the FAILED truth instead of the
+        monitor returning and dropping the orphan. A fenced
+        generation (stop / manual restart superseded this
+        monitor) is the superseding actor's ownership, and
+        a non-FAILED state keeps its own monitor semantics,
+        so neither continues here."""
+        with self._lock:
+            if generation != self._generation \
+                    or self._state is not SupervisorState.FAILED \
+                    or self._emergency_stopped:
+                return False
+            survivors = list(self._survivors)
+        return any(
+            self._survivor_alive(candidate)
+            for candidate in survivors)
+
     def _monitor_loop(self, generation: int) -> None:
         next_probe = time.monotonic() + self._config.health_probe_interval_s
         # Descendant capture runs on its own short cadence
@@ -5260,7 +5380,34 @@ class SidecarSupervisor:
                         # monitor must not silently respawn and
                         # clear that truth. Blocked/cleanup FAILED
                         # is different: the monitor owns the reap.
-                        return
+                        if emergency or not any(
+                                self._survivor_alive(candidate)
+                                for candidate in survivors):
+                            return
+                        # Orphan-only FAILED (121B): the orphan
+                        # beside the serving child was this
+                        # monitor's reap-tick ownership (29B),
+                        # but a crash landing budget-exhausted
+                        # FAILED (not survivor-blocked -- the
+                        # orphan never blocked the respawn, the
+                        # budget did) returned here and dropped
+                        # the one actor that owned it, where
+                        # every other FAILED landing over a
+                        # standing survivor (stop, failed start,
+                        # monitor death 120B) hands it to a
+                        # cleanup reaper. Keep reaping the
+                        # orphan under the FAILED truth until
+                        # it is gone; never fall through to the
+                        # blocked-resume respawn below, the
+                        # budget verdict stands.
+                        if now < next_reap:
+                            self._stop_event.wait(0.05)
+                            continue
+                        next_reap = (
+                            now
+                            + self._config.health_probe_interval_s)
+                        self._reap_orphans(generation)
+                        continue
                     if not self._survivors_all_dead(child):
                         if now < next_reap:
                             self._stop_event.wait(0.05)
@@ -5338,6 +5485,14 @@ class SidecarSupervisor:
                         if again:
                             next_reap = time.monotonic()
                             continue
+                        if self._failed_orphan_standing(
+                                generation):
+                            # Budget-exhausted FAILED beside a
+                            # standing orphan (121B): keep
+                            # reaping it under the FAILED
+                            # truth, never respawn.
+                            next_reap = time.monotonic()
+                            continue
                         return
                     next_probe = (
                         time.monotonic()
@@ -5371,25 +5526,125 @@ class SidecarSupervisor:
                         # manual-restart-only FAILED.
                         next_reap = time.monotonic()
                         continue
+                    if self._failed_orphan_standing(generation):
+                        # Budget-exhausted FAILED beside a
+                        # standing orphan (121B): stay and
+                        # reap the orphan under the FAILED
+                        # truth instead of dropping its one
+                        # owner; never respawn.
+                        next_reap = time.monotonic()
+                        continue
                     return
                 next_probe = (time.monotonic()
                               + self._config.health_probe_interval_s)
-        except Exception as exc:  # monitor must never die silently
+        except BaseException as exc:  # monitor must never die silently
+            # BaseException twin (117B): this landing only
+            # caught Exception, but the state observer is
+            # user code and _notify_state guards Exception
+            # only -- an observer calling sys.exit() in
+            # this thread, a global-estop probe raising
+            # SystemExit, or a client health call raising
+            # a BaseException subclass escaped it and
+            # killed the one supervision thread with no
+            # landing: state stayed RUNNING over the
+            # respawned child, needs_manual_restart=False,
+            # and the next crash rested in RUNNING over a
+            # corpse (status "restarting" forever, ensure
+            # only timing out) with no recovery surface.
+            # Land the same FAILED truth whatever the
+            # monitor dies of, then re-raise a
+            # BaseException untouched (this thread exits
+            # either way; swallowing it would hide the
+            # death). A terminal STOPPED/FAILED landing
+            # already made with nothing standing (the
+            # cleanup notify itself) is not overwritten.
             logger.exception("dual-engine sidecar monitor failed")
             with self._lock:
                 if generation != self._generation:
-                    return
-                # No recovery will re-measure these (49B): the
-                # dead child's metrics must not stand beside
-                # the honest FAILED below.
-                self.cold_start_ms = None
-                self._node_version = None
-                self._last_error = f"sidecar monitor failed: {exc}"[:300]
-                self._recovery_blocked_by_survivor = False
-                self._cleanup_survivor_only = False
-            # Honest FAILED (needs manual restart), never stuck
-            # RESTARTING with a dead monitor and no recovery surface.
-            self._set_state(SupervisorState.FAILED)
+                    if isinstance(exc, Exception):
+                        return
+                    raise
+                terminal = (
+                    self._state in (SupervisorState.STOPPED,
+                                    SupervisorState.FAILED)
+                    and self._child is None
+                    and not self._survivors)
+                # Survivor ownership (120B): this landing
+                # cleared the blocked / cleanup flags and
+                # started no reaper, so a monitor dying over
+                # a standing kill survivor dropped its one
+                # owner -- the respawn handshake client
+                # raising a BaseException (a death cause
+                # named above) left the containment's
+                # registered fresh child alive and
+                # unsupervised in FAILED/manual-restart
+                # indefinitely, where the manual-start twin
+                # of the same registration gets a cleanup
+                # reaper (102B/104B), and a blocked/cleanup
+                # monitor dying on its FAILED notify lost
+                # the reap it owned. Hand a standing
+                # survivor to the cleanup reaper below
+                # (FAILED truth preserved, never a respawn).
+                # A live RUNNING child keeps the 117B manual
+                # surface and is not reaped: only blocked /
+                # cleanup ownership or a non-RUNNING state
+                # (respawn containment, survivor-blocked
+                # FAILED) counts as survivor ownership.
+                reaper_needed = (
+                    not terminal
+                    and (self._recovery_blocked_by_survivor
+                         or self._cleanup_survivor_only
+                         or self._state
+                         is not SupervisorState.RUNNING)
+                    and any(
+                        self._survivor_alive(candidate)
+                        for candidate in (
+                            self._child, *self._survivors)))
+                reaper_preserve_failed = (
+                    self._cleanup_preserve_failed
+                    if self._cleanup_survivor_only else True)
+                if not terminal:
+                    # No recovery will re-measure these
+                    # (49B): the dead child's metrics must
+                    # not stand beside the honest FAILED
+                    # below.
+                    self.cold_start_ms = None
+                    self._node_version = None
+                    self._last_error = (
+                        f"sidecar monitor failed: {exc}")[:300]
+                    self._recovery_blocked_by_survivor = False
+                    self._cleanup_survivor_only = False
+            if not terminal:
+                # Honest FAILED (needs manual restart),
+                # never stuck RESTARTING with a dead
+                # monitor and no recovery surface. The
+                # reaper starts in the finally (120B): the
+                # FAILED notify is the same user code that
+                # may have killed this thread, and a second
+                # BaseException there must not drop the
+                # survivor ownership again -- the state
+                # itself already landed under the lock
+                # before the notify ran.
+                try:
+                    self._set_state(SupervisorState.FAILED)
+                finally:
+                    if reaper_needed:
+                        with self._lock:
+                            # This dying thread is still the
+                            # registered monitor and reads
+                            # alive to the cleanup start's
+                            # ownership check; clear only our
+                            # own pointer, never a successor's.
+                            if self._monitor is (
+                                    threading.current_thread()):
+                                self._monitor = None
+                        with contextlib.suppress(Exception):
+                            self._maybe_start_cleanup_monitor(
+                                generation,
+                                preserve_failed=(
+                                    reaper_preserve_failed))
+            if not isinstance(exc, Exception):
+                raise
 
     def _probe_health(self, child: _Child, generation: int) -> bool:
         """Watchdog probe; True when the wedged child was killed.

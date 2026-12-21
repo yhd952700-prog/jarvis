@@ -1176,7 +1176,9 @@ def test_app_version_read_line_anchored_both_quotes() -> None:
     All installer faces must line-anchor and accept both."""
     helper = ISS[ISS.index("function InstalledAppVersion"):]
     helper = helper[: helper.index("function PrepareToInstall")]
-    assert "#10 + 'APP_VERSION'" in helper
+    # Chr(10) spelling: the merged installer compile fix
+    # replaced the #10 literal (same line-anchor semantics).
+    assert "Chr(10) + 'APP_VERSION'" in helper
     assert "Pos('APP_VERSION', Raw)" not in helper
     assert PS1.count('\'^APP_VERSION\\s*=\\s*["\'\']([^"\'\']+)["\'\']\'') == 2
 
@@ -3508,7 +3510,7 @@ def test_start_menu_single_location_cross_face_overlay() -> None:
             assert (f"TrackStaleLinkDelete(ExpandConstant("
                     f"'{const}\\Jarvis\\{name}'))") in normal, (
                 const, name)
-        assert (f"RemoveDir(ExpandConstant('{const}\\Jarvis'))"
+        assert (f"TrackStaleGroupDirDelete(ExpandConstant('{const}\\Jarvis'))"
                 in normal), const
     # ISS opt-out: /NOICONS clears both locations, including
     # the per-user group set the all-users {group} clear misses.
@@ -3518,7 +3520,7 @@ def test_start_menu_single_location_cross_face_overlay() -> None:
     for name in group:
         assert (f"TrackStaleLinkDelete(ExpandConstant("
                 f"'{{userprograms}}\\Jarvis\\{name}'))") in optout, name
-    assert "RemoveDir(ExpandConstant('{userprograms}\\Jarvis'))" \
+    assert "TrackStaleGroupDirDelete(ExpandConstant('{userprograms}\\Jarvis'))" \
         in optout
     # PS1 normal path: the common set is foreign in both modes
     # (enabled builds the per-user set, opt-out builds none),
@@ -5021,3 +5023,365 @@ def test_post_install_launch_failure_surfaced_all_faces() -> None:
         'Bypass -File "$INSTDIR\\Install-Jarvis.ps1"')
     assert "第一百一十五批 C" in NSI[max(0, finish - 2000):finish]
     assert "$JarvisLaunchArg" in NSI[finish:finish + 300]
+
+
+def test_group_link_preclear_delete_failure_surfaced_all_faces() -> None:
+    """组链清旧/空组目录删除失败三面告知（第一百一十六批 C）。
+
+    PS1 建组前清已知组链集与 opt-out 空组目录删此前为裸
+    Remove-Item -Force：ErrorActionPreference=Stop 下已有组链
+    被锁/只读、空组目录被占用时抛错中止整装——zip 面非零退
+    出、NSI 面收尾非零报「安装收尾失败」，而程序文件/登记/
+    marker 已全部完成、重试同锁必再败，且中止在建链失败收集
+    与残留汇总警告之前。其余删链处均已 SilentlyContinue+删后
+    复核收集残留警告继续（第一百零九/一百一十四批 C），唯用户
+    组位置两处漏网。两处须同口径：删不掉收集残留汇总警告继
+    续不阻断；将重建的组链不入残留集（Save 失败由建链收集
+    告知，重建成功不误报）；空组目录确已删才报已移除。ISS
+    [InstallDelete] {group} 整组清为 Inno 原生、失败显性不静
+    默；NSI 经收尾 PS1 同口径、不另删链免双权威。
+    """
+    assert "第一百一十六批 C" in PS1, "PS1 组链清旧处未登记三面告知口径"
+    # Pre-clear loop over the known group-link set: silenced delete,
+    # post-delete recheck, residue collection for links that will
+    # not be recreated (opt-out / target gone / AppName variants).
+    preclear = PS1.index("foreach ($staleName in $staleGroupLinks)")
+    # Top-level recreate loop only; the willRecreate probe inside
+    # the pre-clear loop is indented and must not bound the window.
+    recreate = PS1.index("\nforeach ($entry in $groupLinks) {")
+    assert preclear < recreate, "PS1 组链清旧须在组链重建之前"
+    window = PS1[preclear:recreate]
+    assert ("Remove-Item -LiteralPath $staleLink -Force "
+            "-ErrorAction SilentlyContinue") in window, (
+        "PS1 组链清旧裸 Remove-Item，锁定时中止整装")
+    assert "if (Test-Path -LiteralPath $staleLink)" in window, (
+        "PS1 组链清旧未删后复核，删失败静默")
+    assert "$staleLinkResidue += $staleLink" in window, (
+        "PS1 组链清旧失败未收集残留汇总警告")
+    assert "$willRecreate" in window, (
+        "PS1 组链清旧未区分将重建链，重建成功会误报残留")
+    # Opt-out empty group dir: silenced delete, residue on failure,
+    # success message only after the dir is really gone.
+    optout = PS1.index(
+        "if ($NoStartMenuShortcut -and (Test-Path -LiteralPath $groupDir)")
+    common = PS1.index("$commonProgramsDir =")
+    assert optout < common, "PS1 opt-out 空组目录删须在公共集删之前"
+    window = PS1[optout:common]
+    assert ("Remove-Item -LiteralPath $groupDir -Force "
+            "-ErrorAction SilentlyContinue") in window, (
+        "PS1 opt-out 空组目录裸 Remove-Item，被占用时中止整装")
+    assert "$staleLinkResidue += $groupDir" in window, (
+        "PS1 opt-out 空组目录删失败未收集残留汇总警告")
+    removed = window.index("已按 -NoStartMenuShortcut 移除空的开始菜单组")
+    assert "else" in window[:removed], (
+        "PS1 空组目录未删净也报已移除，告知不实")
+    # No bare delete of either path may remain anywhere in PS1.
+    assert "Remove-Item -LiteralPath $staleLink -Force\n" not in PS1
+    assert "Remove-Item -LiteralPath $groupDir -Force\n" not in PS1
+    # Residue summary warning sits before the completion banner.
+    warn = PS1.index("警告：旧快捷方式未能删除")
+    assert optout < warn < PS1.index('Write-Host "安装完成。"'), (
+        "PS1 残留汇总警告须在报安装完成之前")
+    # ISS: [InstallDelete] {group} whole-group clear, contract
+    # stated at that entry.
+    assert "第一百一十六批 C" in ISS, "ISS {group} 清组处未登记三面告知口径"
+    group_clear = ISS.index('Type: filesandordirs; Name: "{group}"')
+    assert "第一百一十六批 C" in ISS[max(0, group_clear - 1200):group_clear]
+    # NSI: group-link clearing delegated to the finish PS1,
+    # contract stated at that call; no second deleter.
+    assert "第一百一十六批 C" in NSI, "NSI 收尾处未登记三面告知口径"
+    finish = NSI.index(
+        'nsExec::ExecToLog \'powershell -NoProfile -ExecutionPolicy '
+        'Bypass -File "$INSTDIR\\Install-Jarvis.ps1"')
+    assert "第一百一十六批 C" in NSI[max(0, finish - 2000):finish]
+    assert "$JarvisStartMenuArg" in NSI[finish:finish + 300]
+
+
+def test_empty_group_dir_delete_failure_surfaced_all_faces() -> None:
+    """空组目录删除失败三面告知（第一百一十七批 C）。
+
+    ISS 安装期四处空组目录删（/NOICONS 双位置 + 单位置去重
+    双位置）此前裸 RemoveDir、返回值全丢弃：已知链删净但空
+    Jarvis 组目录被锁/公共位置无权限时，空组残留开始菜单而
+    安装报成功，用户明确取消开始菜单（或去重另一位置）后仍
+    见 Jarvis 空组。zip PS1 用户空组目录（第一百一十六批 C）
+    与公共空组目录（第一百一十四批 C）均已删后复核收集残留
+    汇总警告，NSI 经收尾 PS1 同口径，唯 ISS 漏网。ISS 须同
+    口径：空才删、删后仍在且仍空记 StaleLinkDeleteFailed
+    汇总警告继续不阻断；目录非空（用户自加件）不删不误报，
+    删后被放入文件亦不误报。
+    """
+    assert "第一百一十七批 C" in ISS, "ISS 空组目录删处未登记三面告知口径"
+    assert "procedure TrackStaleGroupDirDelete(const Path: String);" in ISS, (
+        "ISS 未抽空组目录删除跟踪 helper，四处裸 RemoveDir 失败静默")
+    helper = ISS[ISS.index("procedure TrackStaleGroupDirDelete"):]
+    helper = helper[:helper.index("\nend;")]
+    assert "DirExists(Path)" in helper, (
+        "ISS 空组目录删前未查存在，缺目录返 False 会误报")
+    assert "not DataDirHasContent(Path)" in helper, (
+        "ISS 空组目录未查空，非空用户自加件会被误报残留")
+    assert "RemoveDir(Path)" in helper, "ISS helper 未真正删空组目录"
+    assert helper.count("DataDirHasContent(Path)") >= 2, (
+        "ISS 空组目录删后未复核仍空，删后被放入文件会误报")
+    assert "StaleLinkDeleteFailed := True;" in helper, (
+        "ISS 空组目录删失败未记汇总警告标志")
+    post = ISS[ISS.index("procedure CurStepChanged"):]
+    post = post[:post.index("SaveStringsToUTF8File")]
+    assert post.count("TrackStaleGroupDirDelete(ExpandConstant(") == 4, (
+        "ISS 四处空组目录删未逐处跟踪（opt-out/去重双位置）")
+    for const in ("{userprograms}", "{commonprograms}"):
+        assert post.count(
+            f"TrackStaleGroupDirDelete(ExpandConstant('{const}\\Jarvis'))"
+        ) == 2, const
+    assert "RemoveDir(ExpandConstant(" not in post, (
+        "ISS ssPostInstall 仍有裸 RemoveDir 删空组目录，失败静默")
+    warn = ISS[ISS.index("if StaleLinkDeleteFailed then"):]
+    warn = warn[:warn.index("静默安装时用户看不到向导页")]
+    assert "空的 Jarvis 组目录" in warn, (
+        "ISS 汇总警告未点名空组目录残留，用户不知手动删什么")
+    assert "Log(" in warn and "if not WizardSilent then" in warn, (
+        "ISS 空组目录残留须记日志、静默只记日志不弹框")
+    # zip PS1: user (116C) and common (114C) empty group dirs
+    # already collect residue; contract registered for 117C.
+    assert "第一百一十七批 C" in PS1, "PS1 空组目录处未登记三面告知口径"
+    assert "$staleLinkResidue += $groupDir" in PS1, (
+        "PS1 用户空组目录删失败未收集残留汇总警告")
+    assert "$staleLinkResidue += $commonGroupDir" in PS1, (
+        "PS1 公共空组目录删失败未收集残留汇总警告")
+    warn_ps1 = PS1.index("警告：旧快捷方式未能删除")
+    assert warn_ps1 < PS1.index('Write-Host "安装完成。"'), (
+        "PS1 残留汇总警告须在报安装完成之前")
+    # NSI: empty-group-dir clearing delegated to the finish PS1,
+    # contract stated at that call; no second deleter.
+    assert "第一百一十七批 C" in NSI, "NSI 收尾处未登记三面告知口径"
+    finish = NSI.index(
+        'nsExec::ExecToLog \'powershell -NoProfile -ExecutionPolicy '
+        'Bypass -File "$INSTDIR\\Install-Jarvis.ps1"')
+    assert "第一百一十七批 C" in NSI[max(0, finish - 2500):finish]
+    assert "$JarvisStartMenuArg" in NSI[finish:finish + 300]
+
+
+def test_uninstall_empty_group_dir_delete_failure_surfaced_all_faces() -> None:
+    """卸载期空组目录删除失败三面告知（第一百一十八批 C）。
+
+    117C 只修安装期 opt-out/去重空组目录；卸载期同类仍静默：
+    ISS 已知链只靠 [UninstallDelete] dirifempty 删组目录，
+    usPostUninstall 复核重试删链（102C）后组目录变空也无人
+    再删、空删失败更不进残留清单（102C 明言不在此列）；
+    NSI 卸载宏 RMDir 组目录后只复核已知链残留，链删净但空
+    组目录被锁/公共位置无权限时空 Jarvis 组残留开始菜单而
+    卸载报成功、退出码 0；zip 手动卸载指引第 4 步只删链、
+    只确认链删净，不提删空组文件夹。三面同口径：已知链删
+    后空组目录再删一次，仍在且仍空即显性告知（ISS 进残留
+    清单、NSI 警告+非零退出、zip 指引确认）；非空（用户
+    自加件）不删不误报。
+    """
+    # ISS: helper + both locations after known-link recheck,
+    # before the residue summary.
+    assert "第一百一十八批 C" in ISS, "ISS 卸载空组目录处未登记三面告知口径"
+    assert "procedure TryDeleteOwnedEmptyDir(const Path: String);" in ISS, (
+        "ISS 未抽卸载空组目录删除 helper，dirifempty 失败静默")
+    helper = ISS[ISS.index("procedure TryDeleteOwnedEmptyDir"):]
+    helper = helper[:helper.index("\nend;")]
+    assert "DirExists(Path)" in helper, (
+        "ISS 卸载空组目录删前未查存在，缺目录会误报")
+    assert helper.count("DataDirHasContent(Path)") >= 2, (
+        "ISS 卸载空组目录未查空/删后未复核仍空，用户自加件会被误报")
+    assert "RemoveDir(Path)" in helper, "ISS helper 未真正删空组目录"
+    assert "UninstallResidue" in helper, (
+        "ISS 卸载空组目录删失败未登记残留清单，静默残留")
+    post = ISS[ISS.index("if CurUninstallStep = usPostUninstall"):]
+    link_retry = post.index(
+        "TryDeleteOwnedFile(ExpandConstant('{commonprograms}")
+    summary = post.index("if UninstallResidue <> '' then")
+    for const in ("{userprograms}", "{commonprograms}"):
+        call = f"TryDeleteOwnedEmptyDir(ExpandConstant('{const}\\Jarvis'));"
+        assert call in post, f"ISS 卸载未删 {const} 空组目录"
+        assert link_retry < post.index(call) < summary, (
+            "ISS 空组目录删须在已知链复核后、残留汇总前")
+    assert "组目录空删失败属用户自加件保留口径，不在此列" not in ISS, (
+        "ISS 102C 旧口径未更新，空组目录仍被排除在告知外")
+    # NSI: macro (current/all both contexts) warns + nonzero
+    # only when the group dir remains and is empty.
+    assert "第一百一十八批 C" in NSI, "NSI 卸载空组目录处未登记三面告知口径"
+    macro = NSI[NSI.index("!macro JarvisDeleteKnownLinks"):]
+    macro = macro[:macro.index("!macroend")]
+    assert 'RMDir "$SMPROGRAMS\\Jarvis"' in macro
+    assert 'FindFirst $R9 $R8 "$SMPROGRAMS\\Jarvis\\*.*"' in macro, (
+        "NSI 卸载未查组目录是否仍空，空组残留静默")
+    assert '".."' in macro, "NSI 组目录空判定未跳过 ..，空组会被判非空漏报"
+    assert '"."' in macro, "NSI 组目录空判定未跳过 .，空组会被判非空漏报"
+    group_warn = macro.index('DetailPrint "警告：空的 Jarvis 组目录未能删除')
+    assert macro.index("快捷方式未能完全删除") < group_warn, (
+        "NSI 空组目录告知须在已知链残留复核之后，避免与死链警告重复")
+    tail = macro[group_warn:]
+    assert "DetailPrint" in tail, "NSI 空组目录残留未记日志告知"
+    assert "MessageBox" in tail, "NSI 空组目录残留非静默未弹框告知"
+    assert "SetErrorLevel 1" in tail, (
+        "NSI 空组目录残留未置非零退出，自动化判卸载成功")
+    assert "${Silent}" in tail, "NSI 空组目录残留静默卸载不应弹框"
+    # zip PS1 manual-uninstall guidance: delete the empty group
+    # folder too and confirm, keep non-empty user content.
+    assert "第一百一十八批 C" in PS1, "PS1 卸载指引未登记三面告知口径"
+    guide = PS1[:PS1.index("[CmdletBinding()]")]
+    assert "空的 Jarvis 组文件夹" in guide, (
+        "zip 手动卸载指引未提删空组文件夹，照指引做仍留空组")
+    assert guide.index("确认快捷方式已完全删除") < guide.index(
+        "空的 Jarvis 组文件夹"), "zip 指引空组文件夹须在删链确认之后"
+    assert "组文件夹非空" in guide, (
+        "zip 指引未说明非空组文件夹保留用户自加件")
+
+
+def test_uninstall_app_tree_untracked_residue_surfaced_all_faces() -> None:
+    """119C: untracked residue left in the ISS program tree
+    must not claim a clean uninstall.  98C closed the NSI
+    face (RMDir /r plus existence re-check) and the zip
+    guidance (confirm the program directory is gone), and
+    the ISS face names owned files it could not delete
+    (UninstallResidue).  But Inno only deletes manifest
+    files plus the listed [UninstallDelete] set: runtime
+    residue outside that set -- __pycache__ trees when the
+    purge_pycache [UninstallRun] entry fails (its exit code
+    is ignored and the script itself swallows rmtree
+    errors), non-empty {app}\\logs / data / plugins
+    (dirifempty only), a locked {app}\\bootstrap.log or
+    data-dir.txt -- stays in {app} with no entry point
+    (shortcuts and registration already gone) while the
+    uninstaller reports success.  The ISS face must scan
+    the program tree top level in usPostUninstall, exclude
+    only the uninstaller self files Inno removes after
+    (unins000.exe/.dat, else every uninstall false-alarms),
+    and register any remaining names in UninstallResidue
+    (silent log only, never delete untracked user files,
+    never abort).  NSI/zip already surface the whole tree;
+    they only register the shared口径."""
+    # ISS: scan helper + call before the residue summary.
+    assert "第一百一十九批 C" in ISS, "ISS 程序目录残留处未登记三面告知口径"
+    assert "procedure RegisterAppTreeResidue;" in ISS, (
+        "ISS 未抽程序目录残留扫描 helper，清单外残留静默")
+    helper = ISS[ISS.index("procedure RegisterAppTreeResidue;"):]
+    helper = helper[:helper.index("\nend;")]
+    assert "FindFirst(ExpandConstant('{app}') + '\\*'" in helper, (
+        "ISS 未扫描程序目录顶层残留")
+    for skip in ("'.'", "'..'", "'unins000.exe'", "'unins000.dat'"):
+        assert skip in helper, f"ISS 程序目录残留扫描未排除 {skip}，会误报"
+    assert "UninstallResidue" in helper, (
+        "ISS 程序目录残留未登记残留清单，静默残留")
+    assert "程序目录仍有残留" in helper, "ISS 程序目录残留未点名告知"
+    assert "DelTree" not in helper, (
+        "ISS 清单外残留只告知不删除，用户自加件不得被卸载器删")
+    assert "DeleteFile" not in helper, (
+        "ISS 清单外残留只告知不删除，用户自加件不得被卸载器删")
+    post = ISS[ISS.index("if CurUninstallStep = usPostUninstall"):]
+    call = post.index("RegisterAppTreeResidue;")
+    summary = post.index("if UninstallResidue <> '' then")
+    assert call < summary, "ISS 程序目录残留扫描须在残留汇总前"
+    assert "if not UninstallSilent then" in post[summary:], (
+        "ISS 静默卸载残留只记日志不弹框")
+    # NSI: whole-tree re-check already surfaces residue;
+    # register the shared口径 beside it.
+    assert "第一百一十九批 C" in NSI, "NSI 程序目录残留处未登记三面告知口径"
+    uninst = NSI[NSI.index('Section "Uninstall"'):]
+    assert uninst.index('RMDir /r "$INSTDIR"') < uninst.index(
+        "程序目录未能完全删除")
+    # Zip PS1 guidance: confirm-gone gate already there;
+    # register the shared口径 in step 3.
+    assert "第一百一十九批 C" in PS1, "PS1 卸载指引未登记三面告知口径"
+    guide = PS1[:PS1.index("[CmdletBinding()]")]
+    assert guide.index("确认程序目录已完全删除") < guide.index(
+        "第一百一十九批 C") < guide.index("删除桌面与开始菜单"), (
+        "zip 指引程序目录残留口径须登记在第 3 步确认门处")
+
+
+def test_setup_mutex_creation_failure_fail_closed_all_faces() -> None:
+    """120C: total mutex-creation failure must not fail open.
+
+    The zip PS1 face throws and stops with zero changes when
+    neither the Global nor the Local setup mutex can be
+    created.  The ISS face only logged and continued without
+    any concurrency protection, and the NSI face silently
+    continued with a zero handle (only the 183 duplicate case
+    was checked): an install/uninstall could then race
+    another installer/uninstaller clearing roots, deleting
+    the tree and writing registration, yet report success.
+    All faces must fail closed before any change, with a
+    message distinct from the duplicate-instance one."""
+    # ISS: creation failure returns False with its own message;
+    # both callers surface that message, not the duplicate one.
+    assert "第一百二十批 C" in ISS, "ISS 互斥创建失败处未登记三面口径"
+    acquire = ISS[ISS.index("function AcquireSetupMutex"):]
+    acquire = acquire[:acquire.index("function DDriveUsable")]
+    assert "跳过并发保护" not in acquire, (
+        "ISS 互斥创建失败仍跳过并发保护继续，fail-open")
+    assert "无法取得安装互斥对象" in acquire, (
+        "ISS 互斥创建失败未点名告知")
+    failed = acquire[acquire.index("无法取得安装互斥对象"):]
+    assert "Result := False" in failed, (
+        "ISS 互斥创建失败未中止，仍无保护继续")
+    assert ISS.count("MsgBox(SetupMutexErrorMsg") == 2, (
+        "ISS 安装/卸载两调用方未用互斥失败专属文案")
+    # NSI: zero handle after both attempts aborts in the macro
+    # shared by install and uninstall.
+    assert "第一百二十批 C" in NSI, "NSI 互斥创建失败处未登记三面口径"
+    macro = NSI[NSI.index("!macro JarvisAcquireSetupMutex"):]
+    macro = macro[:macro.index("!macroend")]
+    assert "无法取得安装互斥对象" in macro, (
+        "NSI 互斥创建失败未点名告知，句柄 0 静默继续")
+    zero = macro[macro.index("${If} $0 == 0", macro.index("183")):]
+    assert "Abort" in zero, "NSI 互斥创建失败未中止，仍无保护继续"
+    assert "未改动任何文件" in zero, "NSI 互斥创建失败未声明零改动"
+    # Zip PS1: already fail-closed; register the shared口径.
+    assert "第一百二十批 C" in PS1, "PS1 互斥处未登记三面口径"
+    enter = PS1[PS1.index("function Enter-SetupMutex"):]
+    enter = enter[:enter.index("\nfunction ", 10)]
+    assert 'throw "无法取得安装互斥对象' in enter, (
+        "PS1 互斥创建失败未中止零改动")
+
+
+def test_backup_root_preflight_all_faces() -> None:
+    """121C: the upgrade backup root must pass the same
+    preflight on every face before stop/clear/copy.
+
+    The zip PS1 preflight only probed the backup root for
+    writability (the NSI face shares it via -PreflightOnly):
+    a reserved device name, trailing dot/space segment or a
+    relative path passed, and the relative value was written
+    verbatim into HKCU\\Environment, to be resolved against
+    whatever cwd the upgrader later runs in.  The ISS face
+    only guarded the default derivation landing on the
+    system drive (an explicit /BACKUPS= bypassed even the
+    no-drive fail-closed check): reserved/relative/unwritable
+    backup roots were discovered only when [Dirs] created
+    the directory after stop and InstallDelete root-clearing
+    (half-installed), or the bad root was registered and the
+    install reported success.  All faces must reject a
+    non-absolute, unusable-name or unwritable backup root
+    with zero changes, naming the override to fix it."""
+    # ISS: PrepareToInstall checks the resolved backup root
+    # (explicit, stamped or derived) before the stop block.
+    assert "第一百二十一批 C" in ISS, "ISS 备份根预检处未登记三面口径"
+    prep = ISS[ISS.index("function PrepareToInstall"):]
+    prep = prep[:prep.index("procedure CurPageChanged")]
+    assert "DirNameIssue(BackupRoot)" in prep, (
+        "ISS 备份根保留名/尾点尾空格未预检，[Dirs] 才失败半装")
+    assert "DirCreatable(BackupRoot)" in prep, (
+        "ISS 备份根不可写未预检，停服清根后才失败半装")
+    assert "备份目录不可写" in prep, "ISS 备份根不可写未点名告知"
+    assert prep.index("DirCreatable(BackupRoot)") < prep.index(
+        "src.desktop stop"), "ISS 备份根预检不在停服之前"
+    # Zip PS1: absolute + usable name before the writable
+    # probes, all before PreflightOnly returns / any change.
+    assert "第一百二十一批 C" in PS1, "PS1 备份根预检处未登记三面口径"
+    assert 'Assert-DirNameUsable $BackupRoot "备份目录"' in PS1, (
+        "PS1 备份根保留名/尾点尾空格未预检，坏值写进升级环境")
+    assert "IsPathRooted($BackupRoot)" in PS1, (
+        "PS1 相对备份根未拒绝，原样写进环境按升级 cwd 解析")
+    assert PS1.index("IsPathRooted($BackupRoot)") < PS1.index(
+        "Assert-DirWritablePreflight $BackupRoot"), (
+        "PS1 备份根绝对/名预检不在可写探写之前")
+    # NSI: /BACKUPS= reaches the shared PS1 preflight before
+    # stop/clear/extract, so the same rejection applies.
+    assert "第一百二十一批 C" in NSI, "NSI 备份根预检处未登记三面口径"
+    preflight = NSI[NSI.index("-PreflightOnly"):]
+    assert "$JarvisBackupArg" in preflight[:200], (
+        "NSI /BACKUPS= 未进 PS1 预检，备份根预检被绕过")

@@ -129,6 +129,78 @@ def test_workflow_runs_lifecycle_after_build(workflow: str) -> None:
     assert "if: always()" in workflow
 
 
+def test_iss_no_line_start_pascal_char_literal(iss: str) -> None:
+    # ISPP 把行首 # 当预处理指令：Pascal 字符字面量 #13#10 出现在
+    # 行首（哪怕缩进）即 "Unknown preprocessor directive" 编译中止
+    # （run 50861465775 实证，integration 复发 5 处）。必须与上一行
+    # 的字符串拼接同行（'...' + #13#10#13#10 +）。
+    offenders = [
+        f"line {number}: {line.strip()}"
+        for number, line in enumerate(iss.splitlines(), start=1)
+        if re.match(r"^\s*#\d", line)
+    ]
+    assert offenders == []
+
+
+def test_iss_code_comments_have_no_braces_or_section_tags(iss: str) -> None:
+    # [Code] 段注释里的花括号常量（{group}/{app}/{src} 等）会提前
+    # 结束 Pascal { } 注释、余文成代码；行首 [InstallDelete] 之类
+    # 注释行被 Inno 解析器当 section tag（run 50862946432 实证
+    # "Invalid section tag"）。注释内常量一律写圆括号 (group)。
+    lines = iss.splitlines()
+    code_start = next(
+        i for i, line in enumerate(lines) if line.strip() == "[Code]")
+    offenders: list[str] = []
+    in_comment = False
+    for number in range(code_start + 1, len(lines)):
+        line = lines[number]
+        if re.match(r"^\s*\[[A-Za-z]+\]", line):
+            offenders.append(f"line {number + 1}: {line.strip()}")
+        in_string = False
+        index = 0
+        while index < len(line):
+            char = line[index]
+            if in_comment:
+                if char == "{":
+                    offenders.append(f"line {number + 1}: {line.strip()}")
+                elif char == "}":
+                    in_comment = False
+            elif in_string:
+                if char == "'":
+                    if index + 1 < len(line) and line[index + 1] == "'":
+                        index += 1
+                    else:
+                        in_string = False
+            elif char == "'":
+                in_string = True
+            elif char == "{":
+                in_comment = True
+            elif char == "/" and line[index + 1:index + 2] == "/":
+                break
+            index += 1
+    assert offenders == []
+
+
+def test_iss_load_string_from_file_uses_ansistring(iss: str) -> None:
+    # LoadStringFromFile 的 var 参数是 AnsiString：传 String 变量
+    # 即 Inno 编译 Type mismatch（run 50867918936 line 1886 实证，
+    # Manifest 同类在后）。读入后 UTF8Decode 转 String 再用。
+    ansi_vars = set(re.findall(r"^\s*(\w+):\s*AnsiString;", iss, re.M))
+    targets = re.findall(
+        r"LoadStringFromFile\((?:[^()]|\([^()]*\))*?,\s*(\w+)\)", iss)
+    assert targets, "LoadStringFromFile 调用点消失，契约失效"
+    assert all(target in ansi_vars for target in targets), targets
+
+
+def test_workflow_fetches_pinned_restic_before_build(workflow: str) -> None:
+    # restic 归档不入库、stage_payload copy_restic require=True
+    # 缺失即中止出包：workflow 必须在构建前自动下载+sha256 校验
+    # 暂存（fetch_restic.py 按 restic-manifest.json 钉版 fail-closed）。
+    assert "fetch_restic.py" in workflow
+    assert workflow.index("fetch_restic.py") < workflow.index(
+        "Build installer (payload")
+
+
 def test_db_migration_unknown_revision_blocked_hash_identical(tmp_path: Path) -> None:
     """L10 同逻辑在 Linux 真跑：未知 revision 阻断且字节不变。"""
     from src.upgrade.startup_migration import (
@@ -193,3 +265,95 @@ def test_lifecycle_script_has_utf8_bom() -> None:
     （快捷方式名、端口占用正则）按 ANSI 解码必坏。与既有
     install_smoke_e2e.ps1 / build_windows_installer.ps1 同口径带 BOM。"""
     assert LIFECYCLE.read_bytes().startswith(b"\xef\xbb\xbf")
+
+
+def test_startup_timeout_exceeds_desktop_shell_health_timeout(
+    lifecycle: str, workflow: str
+) -> None:
+    """Run 50841878226 L07/L09/L12：生命周期 240s < 桌面壳健康等待
+    DEFAULT_TIMEOUT 300s，壳还在等网关就绪就被判死。生命周期超时
+    （脚本默认 + CI 传参 + 脚本内下限）必须大于桌面壳超时并留余量，
+    覆盖快捷方式拉起/托盘初始化/health 轮询的额外开销。"""
+    from src.desktop.service import DEFAULT_TIMEOUT
+
+    margin = 60
+    default = re.search(r"\[int\]\$StartupTimeoutSec = (\d+)", lifecycle)
+    assert default, "生命周期脚本必须声明 StartupTimeoutSec 默认值"
+    assert int(default.group(1)) >= DEFAULT_TIMEOUT + margin, (
+        f"脚本默认 StartupTimeoutSec={default.group(1)}s 必须 >= "
+        f"桌面壳 DEFAULT_TIMEOUT {DEFAULT_TIMEOUT:.0f}s + {margin}s 余量"
+    )
+    passed = re.findall(r'"-StartupTimeoutSec",\s*"(\d+)"', workflow)
+    assert passed, "windows-installer.yml 必须显式传 StartupTimeoutSec"
+    for value in passed:
+        assert int(value) >= DEFAULT_TIMEOUT + margin, (
+            f"CI 传 StartupTimeoutSec={value}s 必须 >= "
+            f"桌面壳 DEFAULT_TIMEOUT {DEFAULT_TIMEOUT:.0f}s + {margin}s 余量"
+        )
+    # 脚本内下限：调用方传小了也自动抬到安全值，不靠调用方自觉。
+    floor = re.search(r"if \(\$StartupTimeoutSec -lt (\d+)\)", lifecycle)
+    assert floor, "生命周期脚本必须对 StartupTimeoutSec 设下限抬升"
+    assert int(floor.group(1)) >= DEFAULT_TIMEOUT + margin
+
+
+def test_l08_port_occupied_window_aligned_with_startup_timeout(
+    lifecycle: str,
+) -> None:
+    """L08 端口占用窗口曾只有 90s：桌面壳换端口后等 health 最长
+    DEFAULT_TIMEOUT 300s，90s 内看不到 instance.json/冲突标记不等于
+    挂死。L08 观察窗必须与 StartupTimeoutSec 对齐。"""
+    start = lifecycle.index("# L08")
+    end = lifecycle.index("# L09")
+    section = lifecycle[start:end]
+    assert "AddSeconds($StartupTimeoutSec)" in section
+    assert "AddSeconds(90)" not in section
+    assert "90s 内" not in section
+
+
+def test_wait_health_fast_fails_when_gateway_dies_mid_wait(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """桌面壳等 health 期间网关进程已死必须快速失败，
+    不能等满 DEFAULT_TIMEOUT（300s）才报。"""
+    import time
+
+    from src.desktop import service as service_mod
+    from src.desktop.service import GatewayService
+
+    monkeypatch.setattr(
+        service_mod, "http_json", lambda *a, **k: {"ok": False, "body": None}
+    )
+    polls = iter([None, None, 1])
+
+    class _DyingProc:
+        returncode = 1
+
+        def poll(self) -> int | None:
+            return next(polls, 1)
+
+    svc = GatewayService(port=18099, root=tmp_path)
+    svc._proc = _DyingProc()  # type: ignore[assignment]
+    started = time.monotonic()
+    assert svc._wait_health(30.0) is False
+    assert time.monotonic() - started < 5, "网关已死应快速失败，不得等满超时"
+    assert svc.last_failure and svc.last_failure["exit_code"] == 1
+
+
+def test_wait_health_fast_fails_without_gateway_process(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """进程句柄已不存在（并发 stop 清掉）时同样快速失败，
+    不能对着空端口轮询等满超时。"""
+    import time
+
+    from src.desktop import service as service_mod
+    from src.desktop.service import GatewayService
+
+    monkeypatch.setattr(
+        service_mod, "http_json", lambda *a, **k: {"ok": False, "body": None}
+    )
+    svc = GatewayService(port=18099, root=tmp_path)
+    svc._proc = None
+    started = time.monotonic()
+    assert svc._wait_health(10.0) is False
+    assert time.monotonic() - started < 5, "无网关进程应快速失败，不得等满超时"

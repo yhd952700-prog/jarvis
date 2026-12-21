@@ -1897,3 +1897,74 @@ SOFTWARE.
   refused); JARVIS log-cluster criteria preserved
   verbatim (80000-case differential parity vs deleted Python, 0
   mismatches).
+
+## Dual-engine 116th batch A: contract expiry core (2026-12-21)
+- sidecar/src/contract-expiry.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE). IPC contract.expiry
+  with real Space envelope guard for ledger ops and
+  global_legacy envelope for the cross-Space patrol poll
+  (payload space_id/contract_expiry_space_id cross-space claim
+  refused); JARVIS contract-expiry criteria preserved
+  verbatim (80000-case differential parity vs deleted Python, 0
+  mismatches).
+
+## Dual-engine 117th batch A: inbox triage core (2026-12-21)
+- sidecar/src/inbox-triage.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE). IPC inbox.triage
+  under the global_legacy envelope (payload
+  space_id/inbox_triage_space_id cross-space claim
+  refused); JARVIS inbox-triage criteria preserved
+  verbatim (80000-case differential parity vs deleted Python, 0
+  mismatches).
+
+## Dual-engine 118th batch A: ledger judgement core (2026-12-21)
+- sidecar/src/ledger-judgement.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE). IPC ledger.judgement
+  under the global_legacy envelope (payload
+  space_id/ledger_judgement_space_id cross-space claim
+  refused); JARVIS ledger-judgement criteria preserved
+  verbatim (80000-case differential parity vs deleted Python, 0
+  mismatches).
+
+## Dual-engine 119th batch A: document limits core (2026-12-21)
+- sidecar/src/document-limits.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE). IPC documents.limits
+  under the global_legacy envelope (payload
+  space_id/document_limits_space_id cross-space claim
+  refused); JARVIS document-limits criteria preserved
+  verbatim (80000-case differential parity vs deleted Python, 0
+  mismatches).
+
+## Dual-engine 120th batch A: MCP preset core (2026-12-21)
+- sidecar/src/mcp-preset.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE). IPC mcp.presets
+  under the global_legacy envelope (payload
+  space_id/mcp_preset_space_id cross-space claim
+  refused); JARVIS mcp-preset criteria preserved
+  verbatim (80000-case differential parity vs deleted Python, 0
+  mismatches).
+- sidecar/src/offline-status.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE). IPC offline.status
+  under the global_legacy envelope (payload
+  space_id/offline_status_space_id cross-space claim
+  refused); JARVIS offline-status criteria preserved
+  verbatim (80000-case differential parity vs deleted Python, 0
+  mismatches).

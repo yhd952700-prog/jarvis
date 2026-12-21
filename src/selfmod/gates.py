@@ -81,6 +81,41 @@ GATE_TIMEOUTS: Dict[str, float] = {
 
 FRONTEND_PREFIX = "frontend/"
 
+#: Hughes 2026-12-21 批准的自改界面分级：小改自动、大改等批。
+#: 小改=修错别字/调间距/修按钮没反应/换图标；大改=动三区布局/删入口/换配色字体。
+#: 判定 fail-closed：命中任一大改信号、超小改上限、或非纯前端改动，一律大改（双审批不变）。
+FRONTEND_PREFIXES: Tuple[str, ...] = ("console-src/", "frontend/", "ui2-clean/")
+MINOR_MAX_FILES = 3
+MINOR_MAX_LINES = 60
+_MAJOR_SIGNALS: Tuple[Tuple[str, "re.Pattern[str]"], ...] = (
+    ("布局结构", re.compile(r"grid-template|flex-direction|position\s*:\s*(fixed|absolute)|display\s*:\s*(grid|flex|none)")),
+    ("配色字体", re.compile(r"(?<![-\w])color\s*:|background(-color)?\s*:|font-family|--[\w-]*(color|font|theme)[\w-]*\s*:")),
+    ("入口增删", re.compile(r"<(button|nav|a)[\s>]|role\s*=\s*[\"'](button|navigation|menu)")),
+)
+
+
+def classify_frontend_change(edits: Sequence[FileEdit], diff: str) -> Dict[str, Any]:
+    """自改界面分级：minor（小改自动）/ major（大改等批）/ non-frontend。"""
+    changed = [_norm(e.path) for e in edits]
+    if not changed or not all(p.startswith(FRONTEND_PREFIXES) for p in changed):
+        return {"tier": "non-frontend", "reasons": ["非纯前端改动，双审批不变"]}
+    reasons: List[str] = []
+    stat = diff_stat(diff)
+    if len(changed) > MINOR_MAX_FILES:
+        reasons.append(f"文件数 {len(changed)} 超小改上限 {MINOR_MAX_FILES}")
+    if stat["changed_lines"] > MINOR_MAX_LINES:
+        reasons.append(f"改动行 {stat['changed_lines']} 超小改上限 {MINOR_MAX_LINES}")
+    for line in diff.splitlines():
+        if not (line.startswith(("+", "-")) and not line.startswith(("+++", "---"))):
+            continue
+        for label, pattern in _MAJOR_SIGNALS:
+            if pattern.search(line[1:]):
+                reasons.append(f"命中大改信号：{label}")
+    reasons = list(dict.fromkeys(reasons))
+    if reasons:
+        return {"tier": "major", "reasons": reasons}
+    return {"tier": "minor", "reasons": ["纯前端小改（文案/间距/按钮修复/图标），按 Hughes 批准自动"]}
+
 #: G7 只对「打包面」生效：打包/安装脚本与打包产物路径。
 #: 未命中必须记 skip（不适用）；不能用「一律 FAIL」把任何提案都卡死在这里。
 PACKAGING_PREFIXES: Tuple[str, ...] = ("packaging/", "installer/")
@@ -577,6 +612,7 @@ def run_gates(
                 snapshot=snapshot,
                 evidence=evidence,
                 approvals=approvals,
+                diff=diff,
             )
         elif stage == "post-apply":
             gate = _run_post_apply_stage(gate_id, run_cmd=run_cmd)
@@ -732,6 +768,7 @@ def _run_finalize_stage(
     snapshot: Optional[Path],
     evidence: Optional[Dict[str, Any]],
     approvals: Optional[Dict[str, Any]],
+    diff: str = "",
 ) -> GateResult:
     if gate_id == "G9":
         if snapshot is None:
@@ -751,9 +788,18 @@ def _run_finalize_stage(
 
     if gate_id == "G13":
         record = approvals or {}
-        missing = [stage for stage in ("test", "promote") if not (record.get(stage) or {}).get("approver")]
+        tier = classify_frontend_change(edits, diff)
+        # Hughes 2026-12-21：前端小改自动（免 promote 人工审批，test 审批与其余门禁不变）；
+        # 大改与非前端仍须 test / promote 双审批。
+        required = ("test",) if tier["tier"] == "minor" else ("test", "promote")
+        missing = [stage for stage in required if not (record.get(stage) or {}).get("approver")]
         if missing:
-            return GateResult("G13", GATE_NAMES["G13"], "fail", "缺少审批记录：" + "、".join(missing))
+            return GateResult(
+                "G13", GATE_NAMES["G13"], "fail",
+                "缺少审批记录：" + "、".join(missing) + "（分级：" + tier["tier"] + "，" + "；".join(tier["reasons"]) + "）",
+            )
+        if tier["tier"] == "minor":
+            return GateResult("G13", GATE_NAMES["G13"], "pass", "前端小改自动：test 审批齐全，promote 按 Hughes 批准免批")
         return GateResult("G13", GATE_NAMES["G13"], "pass", "test / promote 两次人工审批记录齐全")
 
     return _skip(gate_id, "本门在副本阶段或应用后判定，合入前阶段记 skip")
