@@ -2100,3 +2100,45 @@ def test_uninstall_removes_bootstrap_log_rotation_family() -> None:
             f'Delete "$LOCALAPPDATA\\Jarvis\\logs\\bootstrap.log{suffix}"'
             in clean
         ), suffix
+
+
+def test_iss_allusers_install_no_hkcu_is1_datadir_stub() -> None:
+    """Sixty-ninth C: ISS ssPostInstall wrote DataDir into the HKCU
+    _is1 uninstall key unconditionally. In all-users mode
+    (PrivilegesRequiredOverridesAllowed=commandline, /ALLUSERS) Inno
+    registers the uninstall entry under HKLM, so the HKCU write
+    creates a stub key holding only DataDir: RegisteredDataDir
+    requires a same-dir InstallLocation in that hive (absent), and
+    uninstall CleanIs1UninstallKey requires InstallLocation or
+    UninstallString pointing at this copy (both absent), so the
+    stub is dead, unreadable registry residue no face ever cleans.
+    NSI/zip never create an _is1 key. The HKCU DataDir write must
+    be guarded to per-user install mode; the HKLM same-dir DataDir
+    write (37C) stays as the all-users record."""
+    post = ISS.split("if CurStep = ssPostInstall then", 1)[1].split(
+        "procedure TryDeleteOwnedFile", 1)[0]
+    hkcu_write = (
+        "RegWriteStringValue(HKCU, UninstallKeyPath, 'DataDir',"
+        " ResolvedDataDir);"
+    )
+    assert hkcu_write in post
+    guard = post.index("if not IsAdminInstallMode then")
+    assert guard < post.index(hkcu_write), (
+        "HKCU _is1 DataDir write must be guarded by "
+        "not IsAdminInstallMode (all-users mode registers under HKLM)"
+    )
+    # HKLM same-dir DataDir record remains for all-users installs.
+    assert (
+        "RegWriteStringValue(HKLM, UninstallKeyPath, 'DataDir',"
+        " ResolvedDataDir);" in post
+    )
+    # Legacy stubs from pre-fix all-users installs are cleaned on
+    # uninstall: a DataDir-only _is1 key (no InstallLocation, no
+    # UninstallString) is unreadable by every face, so deleting
+    # just that value cannot orphan another copy's entry.
+    clean = ISS.split("procedure CleanIs1UninstallKey", 1)[1].split(
+        "procedure CurUninstallStepChanged", 1)[0]
+    assert "RegDeleteValue(RootKey, UninstallKeyPath, 'DataDir')" in clean
+    # Other faces never fabricate an _is1 DataDir stub.
+    assert 'WriteRegStr HKCU "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\{8F2B9C1E' not in NSI
+    assert '_is1" -Name "DataDir"' not in PS1

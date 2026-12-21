@@ -2247,7 +2247,15 @@ begin
       写入，不会分叉。
       只在 Inno 实际使用的卸载键下写（HKCU，或已存在的 HKLM 键），
       避免多造一个卸载器清理不掉的孤立键。 }
-    RegWriteStringValue(HKCU, UninstallKeyPath, 'DataDir', ResolvedDataDir);
+    { 全机模式（/ALLUSERS）Inno 卸载登记在 HKLM，HKCU 无条件写
+      DataDir 会造一个只有 DataDir 的孤儿键（第六十九批 C）：
+      RegisteredDataDir 逐 hive 要求 InstallLocation 同目录才认、
+      卸载 CleanIs1UninstallKey 凭 InstallLocation/UninstallString
+      判定，两者皆无的 HKCU 残键读不到也删不掉。HKCU 只在单用户
+      模式写（Inno 本体登记同 hive）；全机模式的 DataDir 由下方
+      HKLM 同目录分支记录。 }
+    if not IsAdminInstallMode then
+      RegWriteStringValue(HKCU, UninstallKeyPath, 'DataDir', ResolvedDataDir);
     { HKLM 卸载键 DataDir 只补指向本目录的登记（第三十七批 C，同
       PS1 36C 同目录守卫）：此前 HKLM InstallLocation 只要存在就写，
       装第二份会劫持第一份的登记数据目录。 }
@@ -2470,18 +2478,34 @@ end;
 procedure CleanIs1UninstallKey(RootKey: Integer);
 var
   Dir: String;
+  UninstallStr: String;
+  DataVal: String;
 begin
   Dir := '';
-  if RegQueryStringValue(RootKey, UninstallKeyPath,
-       'InstallLocation', Dir) and
-     SameDir(Dir, ExpandConstant('{app}')) then
+  RegQueryStringValue(RootKey, UninstallKeyPath, 'InstallLocation', Dir);
+  if (Dir <> '') and SameDir(Dir, ExpandConstant('{app}')) then
     RegDeleteKeyIncludingSubkeys(RootKey, UninstallKeyPath)
-  else if (Dir = '') and
-     RegQueryStringValue(RootKey, UninstallKeyPath,
-       'UninstallString', Dir) and
-     ((Dir = '"' + ExpandConstant('{app}') + '\unins000.exe"') or
-      (Dir = ExpandConstant('{app}') + '\unins000.exe')) then
-    RegDeleteKeyIncludingSubkeys(RootKey, UninstallKeyPath);
+  else if Dir = '' then
+  begin
+    UninstallStr := '';
+    RegQueryStringValue(RootKey, UninstallKeyPath,
+      'UninstallString', UninstallStr);
+    if (UninstallStr = '"' + ExpandConstant('{app}') +
+          '\unins000.exe"') or
+       (UninstallStr = ExpandConstant('{app}') + '\unins000.exe') then
+      RegDeleteKeyIncludingSubkeys(RootKey, UninstallKeyPath)
+    else if UninstallStr = '' then
+    begin
+      { 旧版全机安装造的 DataDir-only 孤儿键（第六十九批 C）：
+        无 InstallLocation/UninstallString 时 DataDir 任何一面都
+        读不到（RegisteredDataDir 同目录守卫），只删该值不清键内
+        其它内容，不会让另一份副本的入口变孤儿。 }
+      DataVal := '';
+      if RegQueryStringValue(RootKey, UninstallKeyPath,
+           'DataDir', DataVal) and (DataVal <> '') then
+        RegDeleteValue(RootKey, UninstallKeyPath, 'DataDir');
+    end;
+  end;
 end;
 
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
