@@ -876,10 +876,15 @@ if ($NoStartMenuShortcut) {
 }
 if ($NoDesktopShortcut) {
   # opt-out 同步删旧桌面链（已知链名与各面卸载删除集一致）：只不建
-  # 新链会让上次装的桌面链继续留着，取消选择等于没取消。
-  if (Test-Path -LiteralPath $desktopLink) {
-    Remove-Item -LiteralPath $desktopLink -Force
-    Write-Host "已按 -NoDesktopShortcut 移除桌面快捷方式：$desktopLink"
+  # 新链会让上次装的桌面链继续留着，取消选择等于没取消。桌面已知
+  # 链两名同删（第五十九批 C）：PS1 名 Jarvis.lnk 与 ISS 自有
+  # AppName 名「Jarvis · 贾维斯.lnk」，ISS 装后换面 opt-out 不留残。
+  foreach ($staleDesktopName in @("Jarvis.lnk", "Jarvis · 贾维斯.lnk")) {
+    $staleDesktopLink = Join-Path ([Environment]::GetFolderPath("Desktop")) $staleDesktopName
+    if (Test-Path -LiteralPath $staleDesktopLink) {
+      Remove-Item -LiteralPath $staleDesktopLink -Force
+      Write-Host "已按 -NoDesktopShortcut 移除桌面快捷方式：$staleDesktopLink"
+    }
   }
 } else {
   $topLinks += $desktopLink
@@ -922,7 +927,11 @@ foreach ($uninstaller in @("Uninstall-Jarvis.exe", "unins000.exe")) {
 $staleGroupLinks = @(
   "Jarvis.lnk", "使用说明.lnk", "许可证与合规材料（离线）.lnk",
   "收集诊断信息（离线）.lnk", "测试证书工具（安装信任）.lnk",
-  "测试证书工具（移除信任）.lnk", "卸载 Jarvis.lnk"
+  "测试证书工具（移除信任）.lnk", "卸载 Jarvis.lnk",
+  # ISS 自有组链 AppName 两名同集清（第五十九批 C）：-NoStartMenuShortcut
+  # 时删净、正常重建前亦清旧, 不与新建 Jarvis.lnk 并存成双链;
+  # 组目录仍空才删, 不递归清用户自加件。
+  "Jarvis · 贾维斯.lnk", "卸载 Jarvis · 贾维斯.lnk"
 )
 foreach ($staleName in $staleGroupLinks) {
   $staleLink = Join-Path $groupDir $staleName

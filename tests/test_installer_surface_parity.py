@@ -1622,3 +1622,85 @@ def test_iss_optout_removes_stale_owned_links_like_ps1_nsi() -> None:
     assert len(finish) == 1, finish
     assert "$JarvisDesktopArg" in finish[0], finish
     assert "$JarvisStartMenuArg" in finish[0], finish
+
+
+def test_known_link_set_includes_iss_appname_variants_all_faces() -> None:
+    """59C: ISS own link name is AppName, missing from known set.
+
+    ISS [Icons] creates desktop/group ``Jarvis · 贾维斯.lnk`` and
+    group ``卸载 Jarvis · 贾维斯.lnk``, but the known-link deletion
+    set shared by opt-out and uninstall on all three faces only
+    held the PS1 names ``Jarvis.lnk`` / ``卸载 Jarvis.lnk``.  So
+    ISS desktopicon opt-out left its own previous desktop link,
+    PS1 -NoDesktopShortcut/-NoStartMenuShortcut after an ISS
+    install left the AppName desktop/group links, and NSI (and
+    ISS [UninstallDelete] desktop) uninstall left AppName orphans
+    pointing at the deleted tree.  The known set must expand on
+    every face -- desktop two names, group two AppName names --
+    with opt-out and uninstall deleting the same set, the group
+    folder dropped only when empty, never recursively (user
+    files in the group survive).
+    """
+    desktop = ("Jarvis.lnk", "Jarvis · 贾维斯.lnk")
+    group_appname = ("Jarvis · 贾维斯.lnk", "卸载 Jarvis · 贾维斯.lnk")
+    # Source of the variants: ISS AppName and its [Icons] entries.
+    assert '#define AppName "Jarvis · 贾维斯"' in ISS
+    assert 'Name: "{autodesktop}\\{#AppName}"' in ISS
+    assert 'Name: "{group}\\{#AppName}"' in ISS
+    assert 'Name: "{group}\\卸载 {#AppName}"' in ISS
+    # ISS opt-out: desktopicon off deletes both desktop names
+    # (same {autodesktop} constant [Icons] creates under).
+    post = ISS[ISS.index("procedure CurStepChanged"):]
+    post = post[:post.index("\nend;", post.index("ssPostInstall"))]
+    assert "WizardIsTaskSelected('desktopicon')" in post
+    for name in desktop:
+        assert f"DeleteFile(ExpandConstant('{{autodesktop}}\\{name}'))" \
+            in post, name
+    # ISS uninstall: [UninstallDelete] same desktop pair plus the
+    # group AppName pair, group dir only if empty, no recursion.
+    uninstall_delete = ISS.split("[UninstallDelete]", 1)[1].split(
+        "[UninstallRun]", 1)[0]
+    for name in desktop:
+        assert f'Type: files; Name: "{{autodesktop}}\\{name}"' \
+            in uninstall_delete, name
+    for name in group_appname:
+        assert (f'Type: files; Name: '
+                f'"{{userprograms}}\\Jarvis\\{name}"') \
+            in uninstall_delete, name
+    assert 'Type: dirifempty; Name: "{userprograms}\\Jarvis"' \
+        in uninstall_delete
+    assert 'Type: filesandordirs; Name: "{userprograms}\\Jarvis"' \
+        not in uninstall_delete
+    # PS1 opt-out: -NoDesktopShortcut deletes both desktop names;
+    # the stale group set (cleared on -NoStartMenuShortcut and
+    # before rebuild) holds both group AppName names; the group
+    # folder is removed only when empty.
+    shortcuts = PS1[PS1.index("# 6. 快捷方式"):]
+    nodesktop = shortcuts[shortcuts.index("if ($NoDesktopShortcut)"):]
+    nodesktop = nodesktop[:nodesktop.index("$topLinks += $desktopLink")]
+    for name in desktop:
+        assert name in nodesktop, name
+    assert "Remove-Item" in nodesktop
+    stale = PS1[PS1.index("$staleGroupLinks"):]
+    stale = stale[:stale.index("foreach ($staleName in $staleGroupLinks)")]
+    for name in group_appname:
+        assert name in stale, name
+    assert "-not (Get-ChildItem -LiteralPath $groupDir -Force)" in PS1
+    # NSI uninstall: same desktop pair + group AppName pair, then
+    # RMDir (empty only), never RMDir /r on the group.  NSI
+    # opt-out delegates to the finish PS1 switches above.
+    nsi_uninstall = NSI[NSI.index('Section "Uninstall"'):]
+    for name in desktop:
+        assert f'Delete "$DESKTOP\\{name}"' in nsi_uninstall, name
+    for name in group_appname:
+        assert f'Delete "$SMPROGRAMS\\Jarvis\\{name}"' \
+            in nsi_uninstall, name
+    assert 'RMDir "$SMPROGRAMS\\Jarvis"' in nsi_uninstall
+    assert 'RMDir /r "$SMPROGRAMS\\Jarvis"' not in nsi_uninstall
+    calls = [line for line in NSI.splitlines()
+             if "nsExec::ExecToLog" in line
+             and "Install-Jarvis.ps1" in line]
+    finish = [line for line in calls if "-PreflightOnly" not in line]
+    assert len(finish) == 1, finish
+    assert "$JarvisDesktopArg" in finish[0], finish
+    assert "$JarvisStartMenuArg" in finish[0], finish
