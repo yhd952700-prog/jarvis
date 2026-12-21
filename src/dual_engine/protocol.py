@@ -321,6 +321,7 @@ METHOD_SCHEMAS: dict[str, dict[str, Any]] = {
     "breach.window": _op_method(1),
     "selfupgrade.state": _op_method(1),
     "backup.retention": _op_method(1),
+    "decision.twin": _op_method(1),
     # Runtime contract only (agent.step unwired, fail-closed in
     # sidecar dispatchRuntime; Python mirror guard in
     # src/dual_engine/runtime.py validate_runtime_job).

@@ -2884,6 +2884,33 @@ class SidecarSupervisor:
                     and parsed[0] not in ("Z", "X", "x"):
                 frontier.append(pid)
                 seen.add(pid)
+        # Live members of the child's own process group root
+        # capture too (88B): an in-group grandchild spawned too
+        # late to be captured before the child died was
+        # invisible once the root was dead (ppid chain gone,
+        # snapshot empty), so a setsid descendant it spawned
+        # during the shutdown SIGTERM segment survived a
+        # clean-reported shutdown when it then exited and the
+        # group emptied. A foreign session cannot join the
+        # child's group, so its live members are ours by
+        # construction -- unless the dead root's pid was
+        # reused by an unrelated leader (87B), whose group
+        # must never be adopted. Recording the members also
+        # identity-pins them, so one that later setsids away
+        # stays a captured root for its own tree.
+        root_reused = proc.poll() is not None \
+            and root_parsed is not None \
+            and (pin is None or root_parsed[3] != pin)
+        if not root_reused:
+            for pid, parsed in scanned.items():
+                if pid in seen or parsed is None:
+                    continue
+                state, _ppid, pgrp, starttime = parsed
+                if pgrp == proc.pid \
+                        and state not in ("Z", "X", "x"):
+                    seen.add(pid)
+                    found.add((pid, starttime))
+                    frontier.append(pid)
         while frontier:
             parent = frontier.pop()
             for pid, starttime, state in children.get(parent, []):
@@ -2927,7 +2954,8 @@ class SidecarSupervisor:
 
     @classmethod
     def _start_descendant_capture(
-            cls, proc: subprocess.Popen
+            cls, proc: subprocess.Popen, *,
+            until_stopped: bool = False,
     ) -> tuple[threading.Event, threading.Thread] | None:
         """Capture descendants throughout a bounded wait on
         ``proc`` (spawn handshake / node verify): the wait's own
@@ -2936,7 +2964,12 @@ class SidecarSupervisor:
         The loop stops itself once the process is dead (after
         reparenting a scan finds nothing, and a reused pid's
         tree must never be captured); callers with a surviving
-        process stop it explicitly. POSIX only, like capture."""
+        process stop it explicitly. Shutdown passes
+        ``until_stopped`` (88B): its sweep continues past the
+        child's death while the group / captured tree lives,
+        and a setsid descendant spawned in that window is only
+        discoverable through its still-live parent. POSIX only,
+        like capture."""
         if os.name != "posix":
             return None
         stop = threading.Event()
@@ -2944,7 +2977,8 @@ class SidecarSupervisor:
         def _loop() -> None:
             while not stop.is_set():
                 cls._capture_descendants(proc)
-                if proc.poll() is not None:
+                if not until_stopped \
+                        and proc.poll() is not None:
                     return
                 stop.wait(0.05)
 
@@ -3031,7 +3065,8 @@ class SidecarSupervisor:
     @classmethod
     def _process_group_alive(cls, proc: subprocess.Popen) -> bool:
         if proc.poll() is not None \
-                and cls._descendant_snapshot(proc):
+                and (cls._descendant_snapshot(proc)
+                     or cls._group_alive(proc)):
             # Refresh the tree from the captured roots before
             # any clean verdict on a dead child (85B): a
             # captured grandchild may have spawned a setsid
@@ -3039,7 +3074,11 @@ class SidecarSupervisor:
             # with no following signal (status orphaned,
             # is_fully_stopped, cleanup all-dead landing,
             # stop early-return) otherwise reported clean
-            # beside it once the grandchild itself died.
+            # beside it once the grandchild itself died. A
+            # live group with an empty snapshot refreshes too
+            # (88B): its uncaptured in-group grandchild roots
+            # capture now, before it can spawn a setsid
+            # descendant and exit into a clean verdict.
             cls._capture_descendants(proc)
         return (cls._group_alive(proc)
                 or cls._descendants_alive(proc))
@@ -3683,7 +3722,8 @@ class SidecarSupervisor:
         reparented when the child exited and survived a
         clean-reported shutdown outside the group sweep."""
         try:
-            capture = self._start_descendant_capture(child.proc)
+            capture = self._start_descendant_capture(
+                child.proc, until_stopped=True)
         except Exception:
             # Degraded to the entry capture in the drain
             # below; shutdown itself must still sweep what

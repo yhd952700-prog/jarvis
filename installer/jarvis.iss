@@ -2601,6 +2601,13 @@ begin
         RegWriteDWordValue(HKLM,
           'Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis',
           'Language', 2052);
+        { 安装来源回填（第八十八批 C，同 NSI 面新登记与 PS1
+          同段）：三面卸载登记此前都不写 InstallSource，清
+          单/支持工具读不到这份副本从哪装的；写本安装器源
+          目录 {src}。同目录守卫同上，绝不新建别面入口。 }
+        RegWriteStringValue(HKLM,
+          'Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis',
+          'InstallSource', ExpandConstant('{src}'));
       end;
       HklmDir := '';
       if RegQueryStringValue(HKCU, UninstallKeyPath,
@@ -2675,6 +2682,12 @@ begin
           补齐，不依赖 Inno 本身是否写该值，未被 Inno 本次
           写入的蜂巢亦同。 }
         RegWriteDWordValue(HKCU, UninstallKeyPath, 'Language', 2052);
+        { 安装来源回填（第八十八批 C）：_is1 登记同理补
+          InstallSource 为本安装器源目录 {src}；本面自有蜂
+          巢亦经此同目录同步补齐，不依赖 Inno 本身是否写该
+          值，未被 Inno 本次写入的蜂巢亦同。 }
+        RegWriteStringValue(HKCU, UninstallKeyPath,
+          'InstallSource', ExpandConstant('{src}'));
       end;
       HklmDir := '';
       if RegQueryStringValue(HKLM, UninstallKeyPath,
@@ -2744,6 +2757,12 @@ begin
           补齐，不依赖 Inno 本身是否写该值，未被 Inno 本次
           写入的蜂巢亦同。 }
         RegWriteDWordValue(HKLM, UninstallKeyPath, 'Language', 2052);
+        { 安装来源回填（第八十八批 C）：_is1 登记同理补
+          InstallSource 为本安装器源目录 {src}；本面自有蜂
+          巢亦经此同目录同步补齐，不依赖 Inno 本身是否写该
+          值，未被 Inno 本次写入的蜂巢亦同。 }
+        RegWriteStringValue(HKLM, UninstallKeyPath,
+          'InstallSource', ExpandConstant('{src}'));
       end;
       { 旧 32 位视图登记清理（第七十七批 C）：旧 NSI 装的卸载项
         与 HKLM LIUHAO 登记在 WOW6432Node，覆盖同目录后不清，
