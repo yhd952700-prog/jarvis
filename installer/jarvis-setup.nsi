@@ -571,6 +571,7 @@ Section "Jarvis 程序文件" SecMain
   RMDir /r "$INSTDIR\sidecar"
   RMDir /r "$INSTDIR\go-engine"
   RMDir /r "$INSTDIR\runtime-node"
+  RMDir /r "$INSTDIR\runtime-restic"
   SetOutPath "$INSTDIR"
   File /r "../dist/Jarvis-${VERSION}/*.*"
   ; 核对用 LogicLib 结构化判定（第六十六批 C）：此前 IfFileExists +2
@@ -639,6 +640,18 @@ Section "Jarvis 程序文件" SecMain
   ${EndIf}
   ${IfNot} ${FileExists} "$INSTDIR\compliance\DUAL-ENGINE-SBOM.json"
     MessageBox MB_ICONSTOP "安装不完整：缺少 compliance/DUAL-ENGINE-SBOM.json。$\r$\n请用同一个安装包重新安装；若杀毒软件隔离过文件，先从隔离区恢复。"
+    Abort
+  ${EndIf}
+  ${IfNot} ${FileExists} "$INSTDIR\runtime-restic\restic.exe"
+    MessageBox MB_ICONSTOP "安装不完整：缺少 runtime-restic/restic.exe。$\r$\n请用同一个安装包重新安装；若杀毒软件隔离过文件，先从隔离区恢复。"
+    Abort
+  ${EndIf}
+  ${IfNot} ${FileExists} "$INSTDIR\runtime-restic\LICENSE"
+    MessageBox MB_ICONSTOP "安装不完整：缺少 runtime-restic/LICENSE。$\r$\n请用同一个安装包重新安装；若杀毒软件隔离过文件，先从隔离区恢复。"
+    Abort
+  ${EndIf}
+  ${IfNot} ${FileExists} "$INSTDIR\packaging\restic-manifest.json"
+    MessageBox MB_ICONSTOP "安装不完整：缺少 packaging/restic-manifest.json。$\r$\n请用同一个安装包重新安装；若杀毒软件隔离过文件，先从隔离区恢复。"
     Abort
   ${EndIf}
   ; REQUIRED-FILES-CHECK-END

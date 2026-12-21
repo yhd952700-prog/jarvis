@@ -14898,6 +14898,30 @@
       "version": "1.0.0"
     },
     {
+      "type": "library",
+      "bom-ref": "pkg:generic/restic@0.20.0",
+      "name": "restic",
+      "version": "0.20.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "BSD-2-Clause"
+          }
+        }
+      ],
+      "purl": "pkg:generic/restic@0.20.0",
+      "properties": [
+        {
+          "name": "liuhao:embedded-in",
+          "value": "runtime-restic"
+        },
+        {
+          "name": "liuhao:link-mode",
+          "value": "static"
+        }
+      ]
+    },
+    {
       "bom-ref": "requirements-L1017",
       "description": "requirements line 1017: restrictedpython==9.0",
       "externalReferences": [

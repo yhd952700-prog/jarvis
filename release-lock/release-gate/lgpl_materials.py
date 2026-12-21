@@ -181,6 +181,8 @@ NATIVE_COMPONENTS: Dict[str, Tuple[str, str]] = {
     # CPython 运行时随包组件（bzip2/CPython 核查 2026-12-13）。
     "cpython": ("3.12.14", "PSF-2.0"),
     "bzip2": ("1.0.8", "bzip2-1.0.8"),
+    # 增量去重引擎随包单 exe（B09，runtime-restic/restic.exe）。
+    "restic": ("0.20.0", "BSD-2-Clause"),
 }
 
 #: 证据检查位：相对材料目录的路径 → 必需字段（字段齐全且值校验通过才算数）。

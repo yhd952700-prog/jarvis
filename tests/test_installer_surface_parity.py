@@ -2043,10 +2043,10 @@ def test_nsi_required_file_check_does_not_abort_when_present() -> None:
     checks = re.findall(
         r'\$\{IfNot\} \$\{FileExists\} "\$INSTDIR\\([^"]+)"', block
     )
-    assert len(checks) == 16, f"NSI 必备文件结构化核对须 16 项，实测 {checks}"
+    assert len(checks) == 19, f"NSI 必备文件结构化核对须 19 项，实测 {checks}"
     # 每项缺失才弹窗+中止，且 EndIf 收尾（存在时整段跳过继续收尾）。
-    assert block.count("${EndIf}") == 16
-    assert block.count("Abort") == 16
+    assert block.count("${EndIf}") == 19
+    assert block.count("Abort") == 19
     # 哈希清单在位核对同口径，且在写卸载入口/收尾 PS1 之前。
     manifest = '${IfNot} ${FileExists} "$INSTDIR\\install-manifest.json"'
     assert manifest in NSI, "NSI install-manifest.json 核对未结构化"

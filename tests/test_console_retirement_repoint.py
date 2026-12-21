@@ -234,7 +234,7 @@ def test_step3_packaging_required_entries_stay_in_sync() -> None:
     assert '${OrIf} ${FileExists} "$R0\\console\\index.html"' in nsi
     assert 'IfFileExists "$INSTDIR\\ui2-workbench\\index.html" uninstall_frontend_ok' in nsi
     iss = (root / "installer/jarvis.iss").read_text(encoding="utf-8")
-    assert "SetArrayLength(RequiredFiles, 16);" in iss
+    assert "SetArrayLength(RequiredFiles, 19);" in iss
     assert "'console\\index.html'" not in iss
     # 第九批片B：ui2 静态树随镜像。分片C：Node 构建阶段整删，
     # 构建面脱离旧 console 源码树，旧 dist 只作回滚随包；删树批

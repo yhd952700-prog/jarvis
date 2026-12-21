@@ -261,6 +261,7 @@ Type: filesandordirs; Name: "{app}\ui2-workbench"
 Type: filesandordirs; Name: "{app}\sidecar"
 Type: filesandordirs; Name: "{app}\go-engine"
 Type: filesandordirs; Name: "{app}\runtime-node"
+Type: filesandordirs; Name: "{app}\runtime-restic"
 ; 开始菜单组是**固定名字**：上一次安装（包括用 /DIR= 指向临时目录的验收安装）
 ; 留下的快捷方式会原样指向旧目录，点开始菜单就拉起另一份副本、另一个数据目录。
 ; 安装/升级前整组清掉，随后由 [Icons] 按当前 {app} 重新创建。
@@ -447,6 +448,7 @@ Type: dirifempty; Name: "{app}\run"
 Type: filesandordirs; Name: "{app}\sidecar"
 Type: filesandordirs; Name: "{app}\go-engine"
 Type: filesandordirs; Name: "{app}\runtime-node"
+Type: filesandordirs; Name: "{app}\runtime-restic"
 ; 数据目录里的运行痕迹改由 [Code] 按「实例归属」清理，这里不再写死路径：
 ;   * {code:GetDataDir} 在卸载阶段拿不到安装期解析结果（ResolvedDataDir 为空），
 ;     写成常量实际是空路径，一条也删不到；
@@ -2200,7 +2202,7 @@ var
   I, J, P, Q: Integer;
 begin
   { ; REQUIRED-FILES-CHECK-BEGIN }
-  SetArrayLength(RequiredFiles, 16);
+  SetArrayLength(RequiredFiles, 19);
   RequiredFiles[0] := 'src\__init__.py';
   RequiredFiles[1] := 'src\gateway\__init__.py';
   RequiredFiles[2] := 'src\desktop\__init__.py';
@@ -2217,6 +2219,9 @@ begin
   RequiredFiles[13] := 'runtime-node\LICENSE';
   RequiredFiles[14] := 'packaging\dual-engine-manifest.json';
   RequiredFiles[15] := 'compliance\DUAL-ENGINE-SBOM.json';
+  RequiredFiles[16] := 'runtime-restic\restic.exe';
+  RequiredFiles[17] := 'runtime-restic\LICENSE';
+  RequiredFiles[18] := 'packaging\restic-manifest.json';
   { ; REQUIRED-FILES-CHECK-END }
   Problems := '';
   Manifest := '';

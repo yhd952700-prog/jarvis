@@ -737,7 +737,7 @@ components:
     category: security
     used: "yes"
     risk: low
-    action: "增量去重引擎二选一胜出（2026-12-20 实测 restic 0.20.0 vs Kopia 0.23.1：首备 4.49MB vs 6.07MB、小改增量 0.84MB vs 4.23MB、Windows 单 exe 40MB vs 53MB、清单语义适配胜；适配层 src/backup/restic_engine.py，JARVIS 管清单保留、仓库密码由 backup.key 种子派生、恢复逐文件哈希对账；二进制随包形态待打包线，二进制未在位时状态如实报未安装不启用）"
+    action: "增量去重引擎二选一胜出（2026-12-20 实测 restic 0.20.0 vs Kopia 0.23.1：首备 4.49MB vs 6.07MB、小改增量 0.84MB vs 4.23MB、Windows 单 exe 40MB vs 53MB、清单语义适配胜；适配层 src/backup/restic_engine.py，JARVIS 管清单保留、仓库密码由 backup.key 种子派生、恢复逐文件哈希对账；B09 二进制随包已接通（2026-12-21）：packaging/restic-manifest.json 钉版官方归档 sha256（win bba9061c…/linux 0ccd9fa7…，官方 SHA256SUMS 实核），stage_payload.copy_restic 校验后解单 exe 进 runtime-restic/restic.exe + BSD-2 全文 runtime-restic/LICENSE，fetch_restic.py 下载暂存同口径校验，必备清单五面同步、升级整根携带；未随包/未安装时状态如实报未安装不启用，正式包未打 formal_package_built=false）"
   - name: playwright
     import_name: playwright
     license: Apache-2.0
@@ -2582,6 +2582,24 @@ components:
   # 与 docs/compliance/caldav-apache-2.0.md）。extras 不随 0.4.6 默认包分发，
   # 随包义务在首次随包时触发；misaki[zh] 的 espeak-ng 是 GPL-3.0 系统组件，
   # 永远不随包分发，只由用户自装。
+  - name: pipecat-ai
+    import_name: pipecat
+    license: BSD-2-Clause
+    category: voice
+    used: "no"
+    risk: low
+    action: >-
+      B08 转 C 登记（2026-12-21 实证）：Pipecat（Daily，BSD-2-Clause）
+      是实时语音管线框架（transport/VAD/turn/打断/STT-LLM-TTS 编排），
+      与现有语音唯一权威整面重复——会话状态机 src/voice/session.py
+      （含全双工打断）、轮次台账 turns.py、VAD vad.py（sherpa Silero）、
+      STT faster-whisper、TTS kokoro/云端 providers.py、唤醒 sherpa KWS
+      均已真接通。装入即第二管线权威双写，只装 extra 不接线即死依赖
+      冒充，故不装不引（pyproject/requirements/src 零引用，守卫
+      tests/test_patch3_b08_b09.py 钉住）。触发条件：出现 WebRTC/
+      电话（Twilio 等）实时语音传输的产品需求且 Hughes 裁定后，以
+      Pipecat 替换 session 管线（删旧单权威、真机麦克风/扬声器验收）
+      才装入，不与现权威并行。
   - name: faster-whisper
     import_name: faster_whisper
     license: MIT
