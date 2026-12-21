@@ -3280,7 +3280,7 @@ def test_shortcut_metadata_consistent_all_faces() -> None:
     icons = ISS[ISS.index("\n[Icons]\n"):ISS.index("\n[Run]\n")]
     entries = [ln for ln in icons.splitlines()
                if ln.startswith('Name: "')]
-    assert len(entries) == 8, entries
+    assert len(entries) == 9, entries
     for entry in entries:
         assert 'WorkingDir: "' in entry, entry
         assert 'IconFilename: "{app}\\assets\\jarvis.ico"' in entry, entry
@@ -3300,3 +3300,49 @@ def test_shortcut_metadata_consistent_all_faces() -> None:
     # NSI face delegates to the same PS1 finisher, no own links.
     assert "CreateShortCut" not in NSI
     assert "-SkipCopy -SetupMutexHeld" in NSI
+
+
+def test_start_menu_top_level_link_all_faces() -> None:
+    """Ninety-first C: the zip PS1 face creates a top-level
+    Programs\\Jarvis.lnk next to the Jarvis group (and the NSI
+    face inherits it by running that same PS1 finisher), but the
+    ISS face only ever created the group links plus desktop --
+    the same product installed through ISS has no top-level
+    start-menu entry where the other two faces do. ISS already
+    knows this link everywhere else: [UninstallDelete] deletes
+    it from both user and common Programs, and the /NOICONS
+    opt-out sweep deletes it too; only creation is missing.
+    The ISS [Icons] entry must create {autoprograms}\\Jarvis
+    with the same target/metadata as the PS1 top link, guarded
+    so /NOICONS still creates nothing and a /GROUP=<other>
+    acceptance install stays isolated from the real top-level
+    link (the group-name guard the [Icons] group entries get
+    for free from {group}).
+    """
+    icons = ISS[ISS.index("\n[Icons]\n"):ISS.index("\n[Run]\n")]
+    top = [ln for ln in icons.splitlines()
+           if ln.startswith('Name: "{autoprograms}\\Jarvis"')]
+    assert len(top) == 1, top
+    entry = top[0]
+    assert 'Filename: "{app}\\runtime\\pythonw.exe"' in entry, entry
+    assert 'Parameters: """{app}\\scripts\\jarvis_desktop.py"" app"' in entry
+    assert 'WorkingDir: "{app}"' in entry, entry
+    assert 'IconFilename: "{app}\\assets\\jarvis.ico"' in entry, entry
+    assert 'Comment: "启动贾维斯（关窗后驻留托盘，服务继续运行）"' in entry
+    assert "Check: StartMenuTopLinkWanted" in entry, entry
+    # Guard: opt-out creates nothing; non-default group (acceptance
+    # isolation) must not touch the real top-level link.
+    assert "function StartMenuTopLinkWanted: Boolean;" in ISS
+    guard = ISS[ISS.index("function StartMenuTopLinkWanted"):]
+    guard = guard[:guard.index("\nend;")]
+    assert "not WizardNoIcons" in guard, guard
+    assert "WizardGroupValue = 'Jarvis'" in guard, guard
+    # PS1 reference face creates the same top-level link (NSI face
+    # delegates to that finisher, asserted in the 90C test).
+    assert '$programsLink = Join-Path ' in PS1
+    assert '"Programs")) "Jarvis.lnk"' in PS1
+    assert "$topLinks += $programsLink" in PS1
+    # Deletion side already covers it on every face.
+    assert 'Name: "{userprograms}\\Jarvis.lnk"' in ISS
+    assert 'Name: "{commonprograms}\\Jarvis.lnk"' in ISS
+    assert 'Delete "$SMPROGRAMS\\Jarvis.lnk"' in NSI

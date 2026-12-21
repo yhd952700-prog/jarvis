@@ -312,6 +312,13 @@ Root: HKCU; Subkey: "Environment"; ValueType: string; ValueName: "JARVIS_UPGRADE
 ; PS1 -SkipCopy 收尾同集）；此前使用说明/许可证/证书工具链
 ; 缺图标显通用图标、桌面/卸载链无提示文字，与另两面不一致。
 Name: "{group}\{#AppName}"; Filename: "{app}\runtime\pythonw.exe"; Parameters: """{app}\scripts\jarvis_desktop.py"" app"; WorkingDir: "{app}"; IconFilename: "{app}\assets\jarvis.ico"; Comment: "启动贾维斯（关窗后驻留托盘，服务继续运行）"
+; 开始菜单顶层链三面一致（第九十一批 C）：zip PS1 建 Programs 顶层
+; Jarvis.lnk（NSI 面走 PS1 收尾同建），本面此前只建组链+桌面链，
+; 同一产品经本面安装开始菜单顶层无入口。本面其余各处早已认这条链
+; （[UninstallDelete] 双位置删、/NOICONS opt-out 扫删），只缺创建。
+; Check 守卫保两条既有口径：/NOICONS 不建；/GROUP=<他名> 验收安装
+; 不碰真实顶层链（组链靠 {group} 天然隔离，顶层链须显式守组名）。
+Name: "{autoprograms}\Jarvis"; Filename: "{app}\runtime\pythonw.exe"; Parameters: """{app}\scripts\jarvis_desktop.py"" app"; WorkingDir: "{app}"; IconFilename: "{app}\assets\jarvis.ico"; Comment: "启动贾维斯（关窗后驻留托盘，服务继续运行）"; Check: StartMenuTopLinkWanted
 Name: "{group}\使用说明"; Filename: "{app}\START-HERE.txt"; WorkingDir: "{app}"; IconFilename: "{app}\assets\jarvis.ico"; Comment: "首次使用说明"
 ; 离线合规入口：不联网也能看许可证全文与声明。打开程序根目录——licenses\、
 ; THIRD-PARTY-NOTICES.txt、sbom-cyclonedx.json 与 LICENSE 都在这一层。
@@ -2128,6 +2135,13 @@ begin
   end;
 end;
 
+
+{ 开始菜单顶层链创建门（第九十一批 C）：/NOICONS 不建；
+  /GROUP=<他名> 的验收隔离安装不碰真实顶层链。 }
+function StartMenuTopLinkWanted: Boolean;
+begin
+  Result := (not WizardNoIcons) and (WizardGroupValue = 'Jarvis');
+end;
 
 { postinstall 拉起门（第六十五批 C）：核对失败不拉起损坏的树。 }
 function InstallVerifyPassed: Boolean;
