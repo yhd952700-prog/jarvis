@@ -311,7 +311,7 @@ jobs:
           Copy-Item installer\jarvis.iss "$env:RUNNER_TEMP\old-tree\installer\jarvis.iss" -Force
           $oldVer0 = (Select-String -Path "$env:RUNNER_TEMP\old-tree\src\version.py" -Pattern '^APP_VERSION\s*=\s*"([^"]+)"').Matches[0].Groups[1].Value
           $iss = (Get-Content "$env:RUNNER_TEMP\old-tree\installer\jarvis.iss" -Raw) -replace '#define AppVersion "[^"]+"', "#define AppVersion `"$oldVer0`""
-          foreach ($dual in @('sidecar\src\server.ts','go-engine\bin\jarvis-go-engine.exe','runtime-node\node.exe','runtime-node\LICENSE','packaging\dual-engine-manifest.json','compliance\DUAL-ENGINE-SBOM.json')) { $iss = $iss.Replace($dual, 'src\__init__.py') }
+          foreach ($dual in @('sidecar\src\server.ts','go-engine\bin\jarvis-go-engine.exe','runtime-node\node.exe','runtime-node\LICENSE','packaging\dual-engine-manifest.json','compliance\DUAL-ENGINE-SBOM.json','runtime-restic\restic.exe','runtime-restic\LICENSE','packaging\restic-manifest.json')) { $iss = $iss.Replace($dual, 'src\__init__.py') }
           $iss | Set-Content "$env:RUNNER_TEMP\old-tree\installer\jarvis.iss" -Encoding utf8
           Push-Location "$env:RUNNER_TEMP\old-tree"
           $env:JARVIS_BUILD_ALLOW_DIRTY = "1"
