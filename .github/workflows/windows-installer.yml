@@ -151,6 +151,15 @@ jobs:
           if (-not (Test-Path $iscc)) { throw "ISCC.exe not found after install" }
           Write-Host "ISCC: $iscc"
 
+      # restic 随包归档（正式包 staging 闸）：stage_payload copy_restic
+      # 拒绝无归档出包，暂存目录不入库；按 restic-manifest.json 钉版
+      # 下载官方归档并 sha256 校验后才许组装。
+      - name: Fetch pinned restic archive (sha256 verified)
+        shell: pwsh
+        run: |
+          python packaging\fetch_restic.py --platform windows_amd64
+          Get-ChildItem packaging\restic-runtime
+
       - name: Prepare release venv (locked requirements.txt)
         shell: pwsh
         run: |
