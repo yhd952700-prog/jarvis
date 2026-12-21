@@ -19,8 +19,8 @@ from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
 
-from rouge_score import rouge_scorer
-from sacrebleu.metrics import BLEU
+# rouge_score/sacrebleu 延迟导入：sacrebleu 拉 nltk->numpy 链，Windows 冷启动
+# 实测把网关健康门拖过 240s（2026-12-21 runner）；只在真算指标时导入。
 
 from src.common.percentile import percentile as _percentile_value
 
@@ -123,6 +123,8 @@ def bleu_score(
             raise ValueError("weights must sum to 1")
     if not reference.strip() or not hypothesis.strip():
         return 0.0
+    from sacrebleu.metrics import BLEU
+
     metric = BLEU(
         lowercase=True,
         smooth_method="exp",
@@ -151,6 +153,8 @@ def _rouge(reference: str, hypothesis: str, rouge_type: str) -> Dict[str, float]
     """
     if not reference.strip() or not hypothesis.strip():
         return {"precision": 0.0, "recall": 0.0, "f1": 0.0}
+    from rouge_score import rouge_scorer
+
     scorer = rouge_scorer.RougeScorer([rouge_type], use_stemmer=False)
     score = scorer.score(reference, hypothesis)[rouge_type]
     return {
@@ -423,6 +427,8 @@ def code_bleu(
     hyp_tokens = re.findall(token_pattern, hypothesis)
     if not ref_tokens or not hyp_tokens:
         return 0.0
+    from sacrebleu.metrics import BLEU
+
     metric = BLEU(
         lowercase=False,
         tokenize="none",

@@ -852,6 +852,8 @@ import aiosqlite  # noqa: F401
 import limits  # noqa: F401  # src/common/rate_counting.py 构造时延迟导入，启动图带不上
 import more_itertools  # noqa: F401  # src/common/chunking.py 函数内延迟导入
 import requests_toolbelt  # noqa: F401  # src/common/multipart_form.py 延迟导入
+import rouge_score  # noqa: F401  # src/evaluation/metrics.py 函数内延迟导入
+import sacrebleu  # noqa: F401  # 同上（拉 nltk 链，冷启动不得进启动图）
 import requests  # noqa: F401
 import fastmcp  # noqa: F401
 import mcp  # noqa: F401
