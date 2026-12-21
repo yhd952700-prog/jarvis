@@ -789,6 +789,9 @@ if ($SkipCopy) {
   })
   Write-Host "正在复制程序文件…（共 $($copyItems.Count) 项）"
   New-Item -ItemType Directory -Path $InstallDir -Force | Out-Null
+  # 清根失败三面告知（第一百一十二批 C）：本面 Remove-Item 在 Stop 下
+  # 删失败抛错中止（显性）；NSI 清根删后逐项复核残留汇总警告继续，
+  # ISS 走 [InstallDelete] 原生段，三面同口径不静默混跑。
   # OVERLAY-CLEAR-BEGIN（第二十四批 C，清根集与 ISS [InstallDelete]/NSI 同集）
   # 覆盖复制只写新清单里的文件：新版已删除的旧 TS 核心/旧 Go 二进制/
   # runtime-node 多余件、旧 console\assets 哈希件、ui2-workbench 旧件与

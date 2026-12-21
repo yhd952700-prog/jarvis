@@ -90,6 +90,9 @@ Var JarvisLegacyRegDeleteFailed
 ; 32 位两视图跨面登记、双 hive _is1、自启 Run 值哨兵删除逐个
 ; 查错误标志，汇总警告+非零退出，不再静默报成功。
 Var JarvisUninstallRegDeleteFailed
+; 覆盖清根残留清单（第一百一十二批 C）：清根删后逐项复核，
+; 残留名收集于此，解压前汇总警告（见安装段清根处）。
+Var JarvisOverlayClearResidue
 
 !macro JarvisRejectDirExact DIR MSG
   ${If} $JarvisGuardDir == "${DIR}"
@@ -567,6 +570,14 @@ Section "Jarvis 程序文件" SecMain
   ; 覆盖清根集与 ISS [InstallDelete] / Install-Jarvis.ps1 同集（第二十四批 C）：
   ; 只清双引擎三根时，旧 console\assets 哈希件、ui2-workbench 旧件与
   ; config 旧配置（production.yaml 等）会残留与新版混跑。程序目录无用户数据。
+  ; 清根失败显性化（第一百一十二批 C）：此前十一处 RMDir/Delete 后从不
+  ; 复核，旧件被锁/无权限删不掉时解压照常覆盖同名件、残留旧件与新版
+  ; 混跑，必备+哈希核对只查新件在位查不出多余旧件，装后 purge 只清
+  ; config 与剪枝清单救不回，安装仍报成功（zip PS1 清根 Remove-Item
+  ; 在 Stop 下抛错中止、ISS 走 [InstallDelete] 原生段，唯本面静默）。
+  ; 删后逐项复核残留（目录查内容、文件查存在、*.lock 查通配残留；
+  ; 本不存在不误报），汇总警告点名混跑后果，静默只记日志，警告继续
+  ; 不阻断（同 109/111C 口径）。
   RMDir /r "$INSTDIR\console\assets"
   RMDir /r "$INSTDIR\ui2-workbench"
   RMDir /r "$INSTDIR\config\production"
@@ -578,6 +589,49 @@ Section "Jarvis 程序文件" SecMain
   RMDir /r "$INSTDIR\go-engine"
   RMDir /r "$INSTDIR\runtime-node"
   RMDir /r "$INSTDIR\runtime-restic"
+  StrCpy $JarvisOverlayClearResidue ""
+  ${If} ${FileExists} "$INSTDIR\console\assets\*.*"
+    StrCpy $JarvisOverlayClearResidue "$JarvisOverlayClearResidue console\assets"
+  ${EndIf}
+  ${If} ${FileExists} "$INSTDIR\ui2-workbench\*.*"
+    StrCpy $JarvisOverlayClearResidue "$JarvisOverlayClearResidue ui2-workbench"
+  ${EndIf}
+  ${If} ${FileExists} "$INSTDIR\config\production\*.*"
+    StrCpy $JarvisOverlayClearResidue "$JarvisOverlayClearResidue config\production"
+  ${EndIf}
+  ${If} ${FileExists} "$INSTDIR\config\external_anchor\*.*"
+    StrCpy $JarvisOverlayClearResidue "$JarvisOverlayClearResidue config\external_anchor"
+  ${EndIf}
+  ${If} ${FileExists} "$INSTDIR\config\production.yaml"
+    StrCpy $JarvisOverlayClearResidue "$JarvisOverlayClearResidue config\production.yaml"
+  ${EndIf}
+  ${If} ${FileExists} "$INSTDIR\config\docker.env"
+    StrCpy $JarvisOverlayClearResidue "$JarvisOverlayClearResidue config\docker.env"
+  ${EndIf}
+  FindFirst $0 $1 "$INSTDIR\config\*.lock"
+  ${If} $1 != ""
+    StrCpy $JarvisOverlayClearResidue "$JarvisOverlayClearResidue config\*.lock"
+    FindClose $0
+  ${EndIf}
+  ClearErrors
+  ${If} ${FileExists} "$INSTDIR\sidecar\*.*"
+    StrCpy $JarvisOverlayClearResidue "$JarvisOverlayClearResidue sidecar"
+  ${EndIf}
+  ${If} ${FileExists} "$INSTDIR\go-engine\*.*"
+    StrCpy $JarvisOverlayClearResidue "$JarvisOverlayClearResidue go-engine"
+  ${EndIf}
+  ${If} ${FileExists} "$INSTDIR\runtime-node\*.*"
+    StrCpy $JarvisOverlayClearResidue "$JarvisOverlayClearResidue runtime-node"
+  ${EndIf}
+  ${If} ${FileExists} "$INSTDIR\runtime-restic\*.*"
+    StrCpy $JarvisOverlayClearResidue "$JarvisOverlayClearResidue runtime-restic"
+  ${EndIf}
+  ${If} $JarvisOverlayClearResidue != ""
+    DetailPrint "警告：覆盖清根未完全成功，以下旧件未能删除：$JarvisOverlayClearResidue。安装继续，但残留旧件可能与新版混跑（旧界面哈希件/旧 TS 核心/旧二进制/旧配置）；请检查杀毒软件隔离区与程序目录权限后重新安装。"
+    ${IfNot} ${Silent}
+      MessageBox MB_ICONEXCLAMATION "警告：覆盖清根未完全成功，以下旧件未能删除：$\r$\n$JarvisOverlayClearResidue$\r$\n$\r$\n安装继续，但残留旧件可能与新版混跑（旧界面哈希件/旧 TS 核心/旧二进制/旧配置）。请检查杀毒软件隔离区与程序目录权限后重新安装。"
+    ${EndIf}
+  ${EndIf}
   SetOutPath "$INSTDIR"
   File /r "../dist/Jarvis-${VERSION}/*.*"
   ; 核对用 LogicLib 结构化判定（第六十六批 C）：此前 IfFileExists +2

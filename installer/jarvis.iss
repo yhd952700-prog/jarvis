@@ -235,6 +235,9 @@ Source: "signing\信任签名证书.cmd"; DestDir: "{app}\signing"; Flags: ignor
 Source: "signing\移除测试证书.cmd"; DestDir: "{app}\signing"; Flags: ignoreversion
 
 [InstallDelete]
+; 清根失败三面告知（第一百一十二批 C）：本面走 [InstallDelete] 原生段；
+; NSI 清根删后逐项复核残留汇总警告继续，zip PS1 Remove-Item 在 Stop
+; 下删失败抛错中止，三面同口径不静默混跑。
 ; 覆盖升级只复制新清单里的文件，**不会删除**旧版留下、新版已排除的文件。
 ; 不在这里清掉就会出现「打包已经排除了，升级后程序目录里还留着」——
 ; config/production.yaml 就是这么被带回来的。完整的逐项清理由
