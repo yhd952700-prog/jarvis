@@ -621,9 +621,17 @@ dependencies = [
     # 分发，NOTICE/SBOM 再生归合并协调员）。此前在 voice extra 声明
     # （faster-whisper 解码路）但 src 零直 import；唤醒/声纹已是随包
     # 正式功能，其解码权威与 sherpa 同理必须随包，故升运行期依赖，
-    # voice extra 不再重复声明。钉 14.x：faster-whisper 1.2.1 + av 19
-    # 不兼容（metadata_errors 参数被删，见 src/voice/stt.py 兜底路）。
-    "av>=14,<15",
+    # voice extra 不再重复声明。钉 18.1.x（2026-12-21 CI D1 实测
+    # 双 API 兼容面）：audio_decode 的 AudioResampler(options=...)
+    # 在 av<=17.1 不存在（14.2.0/15.1.0/16.1.0/17.1.0 逐版实装
+    # TypeError），18.1.1 起可用；faster-whisper 1.2.1 解码路的
+    # av.open(metadata_errors=...) 在 av 19 被删（见 stt.py 兜底），
+    # 18.1.1 仍接受。原钉 >=14,<15 解析到 14.4.0——PyPI 只有 sdist
+    # 无 wheel，Linux/Windows runner 源码构建缺 FFmpeg 开发库，
+    # uv sync 全线倒（CI run 50819846520）。18.1.1 有 cp311-abi3
+    # manylinux+win_amd64 wheel（覆盖 cp312）（--only-binary 双平台实测）。
+    # 升级 av 须同批复测 options + metadata_errors 两面。
+    "av>=18.1,<19",
     # ---- Pillow / numpy：src/ 直接 import，此前只靠传递依赖"碰巧可 import" ----
     # Pillow（import PIL）：src/media/providers.py:32 顶层
     #   `from PIL import Image, ImageDraw, ImageFont`（程序化渲染 + 图片验盘），
