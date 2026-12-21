@@ -2208,6 +2208,9 @@ var
   Info: TArrayOfString;
   Notes: TArrayOfString;
   HklmDir: String;
+  InstallDateStr: String;
+  EstimatedSizeKb: Cardinal;
+  HasEstimatedSize: Boolean;
 begin
   if CurStep = ssPostInstall then
   begin
@@ -2340,6 +2343,21 @@ begin
         RegWriteStringValue(HKLM, 'Software\LIUHAO GLOBAL\Jarvis',
           'Version', '{#AppVersion}');
       end;
+      { 大小/日期回填值（第七十五批 C，同 NSI 面新登记与 PS1
+        同段）：Inno 自动给本面 _is1 登记写 EstimatedSize/
+        InstallDate，旧 NSI 登记两值皆无、未被 Inno 本次写入的
+        蜂巢 _is1 两值陈旧，应用和功能/winget 清单大小与安装
+        日期空白或过期。日期取本次安装日 yyyyMMdd；大小抄 Inno
+        给本面登记写的 EstimatedSize（同程序树，不另走树实测），
+        读不到就不写大小、绝不写 0 冒充。 }
+      InstallDateStr := GetDateTimeString('yyyy-mm-dd', '-', ':');
+      StringChangeEx(InstallDateStr, '-', '', True);
+      if IsAdminInstallMode then
+        HasEstimatedSize := RegQueryDWordValue(HKLM, UninstallKeyPath,
+          'EstimatedSize', EstimatedSizeKb)
+      else
+        HasEstimatedSize := RegQueryDWordValue(HKCU, UninstallKeyPath,
+          'EstimatedSize', EstimatedSizeKb);
       { 跨面卸载项版本同步（第六十三批 C，同 PS1）：NSI 的 HKLM
         Uninstall\Jarvis 与两蜂巢 _is1 在换面覆盖同目录后此前无人
         刷新 DisplayVersion（NSI 项连 DisplayName），应用和功能显
@@ -2364,6 +2382,15 @@ begin
         RegWriteStringValue(HKLM,
           'Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis',
           'Publisher', 'LIUHAO GLOBAL');
+        { 大小/日期回填（第七十五批 C）：旧 NSI 登记两值皆无，
+          同目录一并补齐；同目录守卫同上。 }
+        RegWriteStringValue(HKLM,
+          'Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis',
+          'InstallDate', InstallDateStr);
+        if HasEstimatedSize then
+          RegWriteDWordValue(HKLM,
+            'Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis',
+            'EstimatedSize', EstimatedSizeKb);
         { 静默卸载登记回填（第七十三批 C，同 NSI 面新登记与 PS1
           同段）：旧 NSI 登记只有 UninstallString，本面 _is1 入口
           的 QuietUninstallString 由 Inno 自动写、NSI 入口却没有，
@@ -2385,6 +2412,11 @@ begin
         { 发布者回填（第七十四批 C）：未被 Inno 本次写入的蜂巢
           可能仍留旧 "Jarvis" Publisher，同目录一并刷正。 }
         RegWriteStringValue(HKCU, UninstallKeyPath, 'Publisher', 'LIUHAO GLOBAL');
+        { 大小/日期刷新（第七十五批 C）：未被 Inno 本次写入的
+          蜂巢两值陈旧，同目录一并刷正。 }
+        RegWriteStringValue(HKCU, UninstallKeyPath, 'InstallDate', InstallDateStr);
+        if HasEstimatedSize then
+          RegWriteDWordValue(HKCU, UninstallKeyPath, 'EstimatedSize', EstimatedSizeKb);
       end;
       HklmDir := '';
       if RegQueryStringValue(HKLM, UninstallKeyPath,
@@ -2393,6 +2425,9 @@ begin
       begin
         RegWriteStringValue(HKLM, UninstallKeyPath, 'DisplayVersion', '{#AppVersion}');
         RegWriteStringValue(HKLM, UninstallKeyPath, 'Publisher', 'LIUHAO GLOBAL');
+        RegWriteStringValue(HKLM, UninstallKeyPath, 'InstallDate', InstallDateStr);
+        if HasEstimatedSize then
+          RegWriteDWordValue(HKLM, UninstallKeyPath, 'EstimatedSize', EstimatedSizeKb);
       end;
     end;
     { 静默安装时用户看不到向导页；最终位置与选择原因必须落盘可查。

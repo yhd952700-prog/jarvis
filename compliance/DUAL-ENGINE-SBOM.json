@@ -1276,6 +1276,21 @@
       "sbom_component_name": "paperclip/dual-engine-local-model",
       "type": "upstream_core_port",
       "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/cli/status_commands.py Python judgement deleted (CLI status human-reading judgement (uptime decomposition and day/hour/minute/second tier with Python floor-divmod negative quirk and int(inf/nan) error kinds; per-section known/unknown mode with gateway-alive asymmetry; backup time source/encrypted label; unknown-fields presence)); module is now an adapter over src/dual_engine/status_render.py (status payload, rendering text, paths, pids, backup ids, diagnosis text and time/byte formatting stay Python single truth; only typed facts -- section status enum buckets, float() conversion outcomes for the two uptimes, presence booleans -- cross IPC, never a path, an id, user text or credential), sidecar unavailable fails closed (render raises), never a fabricated render verdict",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-status-render",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares MIT, covered by repository root LICENSE (MIT); no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form after packages/shared/src/validators/*; JARVIS status render rules moved verbatim (80000-case differential parity vs deleted Python, 0 mismatches).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/status-render.ts (IPC status.render; Python adapter src/dual_engine/status_render.py + src/cli/status_commands.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-status-render",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
     }
   ],
   "date": "2026-12-19",

@@ -2073,3 +2073,23 @@ def _local_model_ts_core(monkeypatch):
     client = contract.oneshot_client()
     monkeypatch.setattr(contract, "default_client", lambda: client)
     yield
+
+
+@pytest.fixture(autouse=True)
+def _status_render_ts_core(monkeypatch):
+    """Status render judgement sole authority is the TS core
+    (dual75 A): inject the explicit one-shot test transport so
+    status-render tests judge through
+    sidecar/src/status-render.ts, never a Python copy.
+    Scoped to this core only; other cores keep their own
+    injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.status_render as contract
+
+    client = contract.oneshot_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield

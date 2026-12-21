@@ -1355,6 +1355,37 @@ class SidecarSupervisor:
                     retryable=True,
                 )
             self._start_locked()
+            # Delivery fence (75B): _start_locked fences estop/
+            # plain stop at its own completion segment, but a
+            # cancel landing during the spawn was still
+            # delivered a successful start (the queued fence
+            # above promises only delivery is abandoned, child
+            # stays up), and a latch / plain-stop intent
+            # landing in the return segment after that
+            # completion fence (its kill still queued behind
+            # this lifecycle holder, child RUNNING) likewise.
+            # Restart's final fence (43B) and health/handshake
+            # delivery (74B) already re-check all three; estop
+            # first (latch-stop here, re-entrant), then plain
+            # stop (stop here), then cancel.
+            if self._emergency_stopped or (
+                self._global_estop_active()):
+                self.emergency_stop()
+                raise SidecarError(
+                    ErrorCode.SIDECAR_UNAVAILABLE,
+                    "sidecar_emergency_stopped: restart required",
+                    retryable=True,
+                )
+            if self._spawn_stop_requested():
+                self._stop_locked()
+                raise _SpawnAbortedByStop(
+                    ErrorCode.SIDECAR_UNAVAILABLE,
+                    "sidecar_stopped: stop requested during "
+                    "startup; manual restart required",
+                    retryable=True,
+                )
+            if cancel_event is not None and cancel_event.is_set():
+                raise SidecarCancelled()
         finally:
             self._spawn_stop_local.generation = previous
             self._lifecycle_lock.release()

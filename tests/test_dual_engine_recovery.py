@@ -7266,3 +7266,80 @@ def test_health_handshake_delivery_estop_fence(monkeypatch):
     monkeypatch.setattr(sup, "_run_bounded", bounded_clean)
     assert sup.health() == {"status": "ok"}
     assert sup.handshake() == {"status": "ok"}
+
+
+def test_start_delivery_fence_cancel_estop_plain_stop():
+    """Regression (75B): start() fences cancel/global/plain stop
+    while queued (54B/55B/58B) and _start_locked fences estop/
+    plain stop at its completion segment, but start() itself
+    delivered ok with no delivery fence after _start_locked
+    returned. A cancel landing during the spawn (the queued
+    fence's own comment promises delivery is abandoned, child
+    stays up) was still reported a successful start, and an
+    emergency latch / plain-stop intent landing in the return
+    segment (kill still queued behind this lifecycle holder,
+    child RUNNING) likewise -- restart()'s final fence (43B)
+    and health/handshake delivery (74B) already re-check all
+    three. Estop first (latch-stop here), then plain stop
+    (stop here), then cancel (only delivery abandoned)."""
+    import threading
+
+    from src.dual_engine.client import SidecarCancelled
+
+    # Cancel during spawn: delivery abandoned, child stays up.
+    sup = SidecarSupervisor(FAST)
+    cancel = threading.Event()
+    real_start_locked = sup._start_locked
+
+    def start_then_cancel():
+        real_start_locked()
+        cancel.set()
+
+    sup._start_locked = start_then_cancel  # type: ignore[method-assign]
+    try:
+        with pytest.raises(SidecarCancelled):
+            sup.start(cancel_event=cancel)
+        assert sup.state is SupervisorState.RUNNING
+        assert sup.health()["status"] == "ok"
+    finally:
+        sup.stop()
+
+    # Emergency latch in the return segment: latch-stop here,
+    # never deliver ok over the condemned child.
+    sup = SidecarSupervisor(FAST)
+    real_start_locked = sup._start_locked
+
+    def start_then_latch():
+        real_start_locked()
+        sup._latch_emergency_stop()
+
+    sup._start_locked = start_then_latch  # type: ignore[method-assign]
+    try:
+        with pytest.raises(SidecarError) as estop_exc:
+            sup.start()
+        assert "sidecar_emergency_stopped" in estop_exc.value.message
+        assert sup.emergency_stopped is True
+        assert sup.state is SupervisorState.STOPPED
+    finally:
+        sup.stop()
+
+    # Plain-stop intent in the return segment: stop here,
+    # without the emergency latch.
+    sup = SidecarSupervisor(FAST)
+    real_start_locked = sup._start_locked
+
+    def start_then_stop_intent():
+        real_start_locked()
+        with sup._lock:
+            sup._stop_generation += 1
+            sup._queued_stop_generation = sup._stop_generation
+
+    sup._start_locked = start_then_stop_intent  # type: ignore[method-assign]
+    try:
+        with pytest.raises(SidecarError) as stop_exc:
+            sup.start()
+        assert "sidecar_stopped" in stop_exc.value.message
+        assert sup.emergency_stopped is False
+        assert sup.state is SupervisorState.STOPPED
+    finally:
+        sup.stop()

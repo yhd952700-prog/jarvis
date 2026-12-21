@@ -631,6 +631,24 @@ Section "Jarvis 程序文件" SecMain
   WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis" "QuietUninstallString" '"$INSTDIR\Uninstall-Jarvis.exe" /S'
   WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis" "DisplayIcon" "$INSTDIR\assets\jarvis.ico"
   WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis" "InstallLocation" "$INSTDIR"
+  ; 大小/日期登记（第七十五批 C，同 ISS 面 Inno 自动写的
+  ; EstimatedSize/InstallDate）：手写登记此前两值皆无，应用和
+  ; 功能/winget/Intune 清单里 ISS 装的有大小与安装日期、NSI 装
+  ; 的同产品两栏空白；换面覆盖的 63C 同步此前也不回填。日期取
+  ; 安装日 yyyyMMdd（GetTime 本地时，月/日补零），大小实测程序
+  ; 树 KB（GetSize，收尾 PS1 只加快捷方式/标记，误差可忽略，
+  ; 本就是 Estimated）。旧登记由 PS1/ISS 换面覆盖同目录同步
+  ; 回填（63C 同段），zip 面无卸载器不新建入口。
+  ${GetTime} "" "L" $R2 $R3 $R4 $R5 $R6 $R7 $R8
+  ${If} $R3 < 10
+    StrCpy $R3 "0$R3"
+  ${EndIf}
+  ${If} $R2 < 10
+    StrCpy $R2 "0$R2"
+  ${EndIf}
+  WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis" "InstallDate" "$R4$R3$R2"
+  ${GetSize} "$INSTDIR" "/S=0K" $R2 $R3 $R4
+  WriteRegDWORD HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis" "EstimatedSize" $R2
   ; 跨面版本登记（第六十三批 C）：本面 HKLM Version/DisplayVersion 上面
   ; 已写新版；ISS _is1 两蜂巢 DisplayVersion 由收尾 PS1 同目录同步刷新，
   ; ISS/zip 覆盖本面时同理刷新本面 HKLM 版本登记，不留陈旧版号。
