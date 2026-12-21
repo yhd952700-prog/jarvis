@@ -404,6 +404,16 @@ class SidecarSupervisor:
         # stop defeated outright, status reading
         # not_started meanwhile.
         self._queued_stop_generation: int | None = None
+        # Plain stop landed before the first install (71B):
+        # 70B fences the stop while it still queues and 58B
+        # marks a spawn it aborted, but a stop that simply
+        # lands on a never-started supervisor was erased --
+        # status read not_started again and ensure_running's
+        # lazy first start resurrected past the explicit
+        # stop. This stands until a manual start/restart
+        # install clears it; a queued stop that stands down
+        # to a later recovery (67B) never sets it.
+        self._stopped_before_first_start = False
         self._spawn_stop_local = threading.local()
         self._call_slots = threading.BoundedSemaphore(
             _MAX_CONCURRENT_CALLS)
@@ -565,6 +575,10 @@ class SidecarSupervisor:
             if (state is SupervisorState.STOPPED
                     and not stop_pending
                     and not self._ever_started
+                    # A landed pre-first-start stop (71B) is
+                    # stopped/manual-restart, not the lazy
+                    # not_started it used to read as.
+                    and not self._stopped_before_first_start
                     and not self._emergency_stopped
                     and self._last_error is None):
                 state_value = "not_started"
@@ -604,8 +618,10 @@ class SidecarSupervisor:
                         and not survivor_auto_recovery)
                     or (self._state is SupervisorState.FAILED
                         and not survivor_auto_recovery)
-                    or (self._ever_started
-                        and self._state is SupervisorState.STOPPED)),
+                    or ((self._ever_started
+                         or self._stopped_before_first_start)
+                        and self._state
+                        is SupervisorState.STOPPED)),
                 "survivor_auto_recovery": survivor_auto_recovery,
                 # Only a live child's pid: a dead child's pid in
                 # FAILED/RESTARTING would dress a corpse up as the
@@ -868,14 +884,35 @@ class SidecarSupervisor:
                 )
             # STOPPED: lazy first start only. ever_started is
             # re-checked here, not trusted from the caller's
-            # allow_start snapshot (see docstring).
-            if not allow_start or self.ever_started:
+            # allow_start snapshot (see docstring). A plain
+            # stop landed before the first start (71B) is
+            # likewise not lazy-resurrected: only an explicit
+            # start()/restart() recovers it.
+            with self._lock:
+                stopped_before_first = (
+                    self._stopped_before_first_start)
+            if not allow_start or self.ever_started \
+                    or stopped_before_first:
                 raise SidecarError(
                     ErrorCode.SIDECAR_UNAVAILABLE,
-                    "sidecar is stopped; manual restart required",
+                    "sidecar_stopped: stop requested; "
+                    "manual restart required",
                     retryable=True,
                 )
-            self.start(cancel_event=cancel_event)
+            # Lazy, not explicit: start() re-checks the landed
+            # stop at its own entry, so a stop landing and
+            # completing between the check above and that
+            # entry still refuses instead of resurrecting.
+            # Thread-local, not a start() parameter: existing
+            # wrappers bind start(cancel_event=...) only.
+            previous_lazy = getattr(
+                self._spawn_stop_local, "lazy_first_start", False)
+            self._spawn_stop_local.lazy_first_start = True
+            try:
+                self.start(cancel_event=cancel_event)
+            finally:
+                self._spawn_stop_local.lazy_first_start = (
+                    previous_lazy)
             # Loop back through the delivery fence instead of
             # returning ok directly: a latch / global stop /
             # crash landing right after the lazy start completed
@@ -1155,6 +1192,21 @@ class SidecarSupervisor:
             raise SidecarCancelled()
         with self._lock:
             stop_generation_at_entry = self._stop_generation
+            if getattr(self._spawn_stop_local,
+                       "lazy_first_start", False) and (
+                    self._ever_started
+                    or self._stopped_before_first_start):
+                # ensure_running's lazy first start (71B): a
+                # stop that landed before this entry -- queued
+                # intent is fenced below, landed intent here --
+                # is never resurrected by a lazy caller. An
+                # explicit start() stays the manual recovery.
+                raise SidecarError(
+                    ErrorCode.SIDECAR_UNAVAILABLE,
+                    "sidecar_stopped: stop requested; "
+                    "manual restart required",
+                    retryable=True,
+                )
             stop_pending_at_entry = (
                 (self._queued_stop_unfulfilled_locked()
                  and self._state in (
@@ -1523,6 +1575,9 @@ class SidecarSupervisor:
             # (higher generation) still stops.
             self._child_emergency_generation = (
                 self._emergency_generation)
+            # A manual install is the explicit recovery from
+            # a landed pre-first-start stop (71B).
+            self._stopped_before_first_start = False
         self._set_state(SupervisorState.RUNNING)
         self._monitor = threading.Thread(
             target=self._monitor_loop,
@@ -1659,6 +1714,15 @@ class SidecarSupervisor:
     def _stop_locked(self, *, preserve_failed: bool = True,
                      force: bool = False) -> None:
         with self._lock:
+            if preserve_failed and not self._ever_started:
+                # This stop body is actually landing (a queued
+                # stop standing down to a later recovery never
+                # reaches here, 67B) before any install: the
+                # intent must stand after it completes (71B),
+                # not evaporate back to lazy not_started.
+                # restart()'s internal stop passes
+                # preserve_failed=False and never sets it.
+                self._stopped_before_first_start = True
             live_survivors = [c for c in self._survivors
                               if c.proc.poll() is None]
             if (self._state is SupervisorState.STOPPED

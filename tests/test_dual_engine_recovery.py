@@ -6897,3 +6897,45 @@ def test_plain_stop_queued_before_first_start_not_resurrected():
     finally:
         release_queued_stop.set()
         sup.stop()
+
+
+def test_plain_stop_landed_before_first_start_not_lazy_resurrected():
+    """Regression (71B): 70B fences a plain stop still queued
+    before the first start, and 58B marks a spawn the stop
+    aborted so ensure cannot lazily resurrect it -- but a plain
+    stop that simply lands before any start was erased: status
+    read not_started + needs_manual_restart=False again and
+    ensure_running's lazy first start spawned RUNNING past the
+    explicit stop, exactly the resurrection both fences exist
+    to prevent. The landed stop must stand as stopped/manual-
+    restart until an explicit start()/restart() recovers; a
+    fresh stop after that recovery still stops."""
+    config = SidecarConfig(
+        startup_timeout_s=10.0, shutdown_grace_s=2.0,
+        request_timeout_s=5.0, max_restarts=5,
+        restart_window_s=30.0, backoff_base_s=0.1,
+        backoff_max_s=1.0, health_probe_interval_s=60.0)
+    sup = SidecarSupervisor(config)
+    try:
+        assert sup.status()["state"] == "not_started"
+        sup.stop()
+        status = sup.status()
+        assert status["state"] == "stopped", status
+        assert status["needs_manual_restart"] is True, status
+        assert status["pid"] is None, status
+        with pytest.raises(SidecarError) as exc:
+            sup.ensure_running(allow_start=True, wait_s=5.0)
+        assert "sidecar_stopped" in exc.value.message
+        assert sup.pid is None
+        # Explicit start is the manual recovery; a fresh stop
+        # after it still stops and ensure stays refused.
+        sup.start()
+        assert sup.status()["state"] == "running"
+        assert sup.health()["status"] == "ok"
+        sup.stop()
+        assert sup.state is SupervisorState.STOPPED
+        with pytest.raises(SidecarError) as exc:
+            sup.ensure_running(allow_start=True, wait_s=5.0)
+        assert "sidecar_stopped" in exc.value.message
+    finally:
+        sup.stop()
