@@ -141,6 +141,7 @@ import { dispatchSelfmodEvidence } from "./selfmod-evidence.ts";
 import { dispatchSubtitleSegments } from "./subtitle-segments.ts";
 import { dispatchSafeName } from "./safe-name.ts";
 import { dispatchNotifyShorten } from "./notify-shorten.ts";
+import { dispatchBriefingSpeech } from "./briefing-speech.ts";
 import { dispatchRuntime } from "./runtime/runtime-contract.ts";
 
 interface BootConfig {
@@ -515,7 +516,8 @@ async function dispatch(
     case "selfmod.evidence":
     case "voice.subtitle_segments":
     case "export.safe_name":
-    case "notify.shorten": {
+    case "notify.shorten":
+    case "briefing.speech": {
       // Space layer (final): signed envelope space must match params space.
       if (!envelopeSpaceId || envelopeSpaceId !== params.space_id) {
         throw new RpcError("CONTRACT_INVALID", "space mismatch", 403);
@@ -1093,6 +1095,12 @@ async function dispatch(
                                               })
                                           : method === "notify.shorten"
                                             ? dispatchNotifyShorten({
+                                                space_id: params.space_id as string,
+                                                method: params.op as string,
+                                                params: params.payload as Record<string, unknown>,
+                                              })
+                                          : method === "briefing.speech"
+                                            ? dispatchBriefingSpeech({
                                                 space_id: params.space_id as string,
                                                 method: params.op as string,
                                                 params: params.payload as Record<string, unknown>,

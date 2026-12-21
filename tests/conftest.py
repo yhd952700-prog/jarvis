@@ -2530,3 +2530,22 @@ def _notify_shorten_ts_core(monkeypatch):
     client = contract.oneshot_client()
     monkeypatch.setattr(contract, "default_client", lambda: client)
     yield
+
+@pytest.fixture(autouse=True)
+def _briefing_speech_ts_core(monkeypatch):
+    """Briefing speech sole authority is the TS core
+    (dual98 A): inject the explicit one-shot test transport so
+    briefing speech tests judge through
+    sidecar/src/briefing-speech.ts, never a Python copy.
+    Scoped to this core only; other cores keep their own
+    injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.briefing_speech as contract
+
+    client = contract.oneshot_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield

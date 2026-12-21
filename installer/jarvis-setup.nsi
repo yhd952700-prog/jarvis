@@ -1189,6 +1189,18 @@ Section "Uninstall"
   ; 对称口径）：ISS 卸载删 NSI 面 Uninstall-Jarvis.exe 见其
   ; [UninstallDelete]，换面覆盖后卸载不留对方卸载器孤儿。
   RMDir /r "$INSTDIR"
+  ; 程序树删后复核（第九十八批 C，同 ISS UninstallResidue 残留
+  ; 清单告知与 zip 指引复核）：RMDir /r 撞锁文件只留残骸不报错，
+  ; 而快捷方式与注册表登记在此之前已删，残留（runtime/signing/
+  ; data-dir.txt）成无入口孤儿，此前卸载仍报成功、退出码 0。
+  ; 目录仍在即显性警告+非零退出；静默卸载不弹框、只记日志。
+  ${If} ${FileExists} "$INSTDIR\*.*"
+    DetailPrint "警告：程序目录未能完全删除，仍有残留：$INSTDIR"
+    ${IfNot} ${Silent}
+      MessageBox MB_ICONSTOP "程序目录未能完全删除，仍有残留：$\r$\n$INSTDIR$\r$\n$\r$\n里面可能仍有运行文件与签名工具，切勿以为已卸载干净。请重启电脑后手动删除该目录。"
+    ${EndIf}
+    SetErrorLevel 1
+  ${EndIf}
   ; 数据目录默认保留（第九十五批 C）：交互卸载在此询问是否
   ; 同时删除（默认否、两次确认），静默卸载直接保留，同 ISS。
   Call un.JarvisOfferDeleteData

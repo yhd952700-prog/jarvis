@@ -1624,6 +1624,21 @@
       "sbom_component_name": "paperclip/dual-engine-notify-shorten",
       "type": "upstream_core_port",
       "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/tasks/briefing_speech.py Python judgement deleted (briefing read-aloud cleaning/chunking: markdown link label kept, URL removal, line-start list-marker removal, markdown mark removal, whitespace collapse/strip, sentence punctuation split, max_chars hard-cut/packing, float/other max TypeError order; max<1 old infinite loop guarded fail-closed); module is now an adapter over src/dual_engine/briefing_speech.py (the briefing text itself, TTS synthesis and broadcast state stay Python single truth; only typed facts -- per-codepoint class, max kind/value -- cross IPC, never the text; kept indices map back locally), sidecar unavailable fails closed with RuntimeError (no fabricated speech text)",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-briefing-speech",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form after packages/shared/src/validators/*; JARVIS briefing-speech criteria moved verbatim (80000-case differential parity vs deleted Python, 0 mismatches).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/briefing-speech.ts (IPC briefing.speech; Python adapter src/dual_engine/briefing_speech.py + src/tasks/briefing_speech.py shapes)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-briefing-speech",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
     }
   ],
   "date": "2026-12-19",

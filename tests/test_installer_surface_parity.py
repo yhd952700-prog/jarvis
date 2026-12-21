@@ -3721,3 +3721,50 @@ def test_uninstall_data_delete_failure_surfaced_all_faces() -> None:
         "zip 手动卸载指引未写删后复核")
     assert header.index("连续两次确认") < header.index(
         "确认数据目录已完全删除")
+
+
+def test_uninstall_program_tree_delete_failure_surfaced_all_faces() -> None:
+    """Ninety-eighth C: program-tree delete failure must not
+    claim success.  The ISS face registers owned files it
+    could not delete (UninstallResidue) and names them in
+    usPostUninstall.  The NSI face ran RMDir /r "$INSTDIR"
+    with no re-check at all -- after the shortcuts and
+    registry entries were already deleted -- so a locked
+    residue (runtime, signing tools, data-dir.txt) became
+    an orphan with no entry point while the uninstaller
+    reported success and exit 0.  The zip manual guidance
+    likewise never told the user to verify the program
+    directory is actually gone.  Each face must surface a
+    remaining program tree explicitly."""
+    # Premise: ISS surfaces owned-file residue by name.
+    assert "UninstallResidue" in ISS
+    assert "以下文件这次没能删掉" in ISS
+    # NSI: existence re-check after the tree RMDir, before
+    # the data-delete offer; residue warns (interactive
+    # dialog, silent log only) and sets a nonzero error
+    # level so silent uninstall cannot report success.
+    uninst = NSI[NSI.index('Section "Uninstall"'):]
+    rmdir = uninst.index('RMDir /r "$INSTDIR"')
+    after = uninst[rmdir:]
+    assert 'IfFileExists "$INSTDIR\\*.*"' in after or \
+        '${FileExists} "$INSTDIR\\*.*"' in after, (
+        "NSI 删程序目录后未复核残留，无条件报卸载成功")
+    assert "程序目录未能完全删除" in after, (
+        "NSI 程序目录残留未显性告知")
+    assert after.index("程序目录未能完全删除") < after.index(
+        "Call un.JarvisOfferDeleteData"), (
+        "NSI 程序目录残留警告须在删数据询问之前")
+    assert "SetErrorLevel 1" in after, (
+        "NSI 程序目录残留须非零退出，不得报卸载成功")
+    assert "${IfNot} ${Silent}" in after or \
+        "${If} ${Silent}" in after, (
+        "NSI 静默卸载残留警告不得弹框、只记日志与退出码")
+    # Zip face: manual guidance tells the user to verify the
+    # program directory is gone right after deleting it,
+    # before the shortcut/registry cleanup step.
+    header = PS1.split("[CmdletBinding()]")[0]
+    assert "确认程序目录已完全删除" in header, (
+        "zip 手动卸载指引未写程序目录删后复核")
+    assert header.index("再直接删除程序目录") < header.index(
+        "确认程序目录已完全删除") < header.index(
+        "删除桌面与开始菜单")
