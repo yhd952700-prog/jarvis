@@ -368,6 +368,20 @@ class SidecarSupervisor:
         # no lifecycle lock, so _stop_locked kills its spawning
         # child directly).
         self._stop_generation = 0
+        # Stop generation the installed child was blessed
+        # under (63B): set only by a manual start/restart
+        # install, never by a monitor respawn (the respawn
+        # inherits it, so a stop intent landing any time
+        # after the manual install stays pending against
+        # every later child until a manual restart entered
+        # after the stop installs a fresh one). Callers
+        # entering after the intent -- kill still queued
+        # behind a lifecycle holder, child still RUNNING --
+        # captured the new generation at entry (60B-62B
+        # fences compare against entry) and were served
+        # past the stop; the pending-intent fence below
+        # refuses them like the emergency latch does.
+        self._child_stop_generation: int | None = None
         self._spawn_stop_local = threading.local()
         self._call_slots = threading.BoundedSemaphore(
             _MAX_CONCURRENT_CALLS)
@@ -667,6 +681,24 @@ class SidecarSupervisor:
             # and lifecycle entries already refuse promptly
             # (60B/61B). Estop above keeps precedence.
             self._raise_if_ensure_stop(stop_generation_at_entry)
+            if state in (SupervisorState.RUNNING,
+                         SupervisorState.STARTING,
+                         SupervisorState.RESTARTING,
+                         SupervisorState.STOPPING) \
+                    and self._stop_intent_pending():
+                # Entered after the stop intent landed
+                # (63B): the entry capture includes it, so
+                # the fence above cannot see it -- refuse
+                # instead of waiting out / delivering over
+                # a child already being stopped. STOPPED
+                # lazy first start and FAILED's manual
+                # truth keep their own reasons below.
+                raise SidecarError(
+                    ErrorCode.SIDECAR_UNAVAILABLE,
+                    "sidecar_stopped: stop requested; "
+                    "manual restart required",
+                    retryable=True,
+                )
             if state is SupervisorState.RUNNING:
                 with self._lock:
                     child = self._child
@@ -924,6 +956,22 @@ class SidecarSupervisor:
                 "waiting for recovery; manual restart required",
                 retryable=True,
             )
+
+    def _stop_intent_pending(self) -> bool:
+        """Plain stop intent newer than the installed
+        child's blessing (63B): the stop was requested
+        after the last manual install and no manual
+        restart entered after it has re-blessed a child
+        yet, so decision/control/ensure callers must
+        refuse even when they entered after the intent
+        landed (their entry capture already includes it,
+        so the 60B-62B entry-generation fences cannot
+        see it) and even while the kill still queues."""
+        with self._lock:
+            return (
+                self._child_stop_generation is not None
+                and self._child_stop_generation
+                != self._stop_generation)
 
     def _latch_emergency_stop(self) -> None:
         """Set the emergency latch (no kill): callers fail closed
@@ -1340,6 +1388,13 @@ class SidecarSupervisor:
                 retryable=True,
             )
         self._capture_descendants(child.proc)
+        with self._lock:
+            # Bless this install under the current stop
+            # generation (63B): a stop intent landing after
+            # this point is pending against the child and
+            # refuses later callers at entry; a manual
+            # restart entered after that stop re-blesses.
+            self._child_stop_generation = self._stop_generation
         self._set_state(SupervisorState.RUNNING)
         self._monitor = threading.Thread(
             target=self._monitor_loop,
@@ -1602,6 +1657,23 @@ class SidecarSupervisor:
             child = self._child
             state = self._state
             stop_generation_at_entry = self._stop_generation
+            stop_intent_pending = (
+                self._child_stop_generation is not None
+                and self._child_stop_generation
+                != self._stop_generation)
+        if stop_intent_pending:
+            # Entered after the plain stop intent landed
+            # (63B), kill still queued and child still
+            # RUNNING: refuse at entry like the latch
+            # above, never serve a decision (or a healthy
+            # control verdict, health/handshake ride this
+            # surface) past the standing stop.
+            raise _CallAbortedByStop(
+                ErrorCode.SIDECAR_UNAVAILABLE,
+                "sidecar_stopped: stop requested; "
+                "manual restart required",
+                retryable=True,
+            )
         if child is None or child.client is None or state is not (
             SupervisorState.RUNNING
         ):
@@ -1834,6 +1906,19 @@ class SidecarSupervisor:
             raise SidecarError(
                 ErrorCode.SIDECAR_UNAVAILABLE,
                 "sidecar_emergency_stopped: restart required",
+                retryable=True,
+            )
+        if self._stop_intent_pending():
+            # Plain stop intent landed while this call was
+            # in flight but it finished before the bounded
+            # wait's next poll (60B), kill still queued and
+            # child still RUNNING so superseded below reads
+            # False: never deliver the verdict past the
+            # standing stop (63B delivery twin).
+            raise _CallAbortedByStop(
+                ErrorCode.SIDECAR_UNAVAILABLE,
+                "sidecar_stopped: stop requested while call "
+                "in flight; manual restart required",
                 retryable=True,
             )
         if superseded:
