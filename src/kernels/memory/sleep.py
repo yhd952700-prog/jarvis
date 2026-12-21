@@ -6,8 +6,10 @@
 - 相似度：``src.common.cosine.cosine_similarity``（numpy，
   全球扩展第十八批唯一权威）。
 
-本模块只做判定（文本抽取 / TF 向量 / 近重复聚类 / 偏好决定识别 /
-无损打包），不落盘、不造第二记忆真相；落盘与 Space 守门归
+本模块只做判定（文本抽取 / TF 向量 / 偏好决定识别 /
+无损打包；近重复聚类判定归 TS 双引擎核心 memory-sleep.ts
+唯一权威，本模块只提取分词/余弦 outcome facts），
+不落盘、不造第二记忆真相；落盘与 Space 守门归
 ``MemoryKernel.sleep_consolidate``（kernels/memory 唯一权威）。
 Mem0/Graphiti 类整套记忆系统不引：会与 kernels/memory 双真相。
 """
@@ -97,38 +99,14 @@ def duplicate_clusters(
 ) -> List[List[int]]:
     """近重复聚类：返回下标簇（每簇 >=2，簇内下标升序）。
 
-    TF 向量 + 余弦（numpy 唯一权威）；空文本不参与；阈值非法
-    fail-closed 抛错，绝不静默改阈值。
-    """
-    if isinstance(threshold, bool) or not isinstance(threshold, (int, float)):
-        raise SleepJudgementError(f"threshold 必须是数值，实际 {threshold!r}")
-    if not (0.0 < float(threshold) <= 1.0):
-        raise SleepJudgementError(f"threshold 须在 (0,1]，实际 {threshold!r}")
-    token_lists = [segment_tokens(text) if text else [] for text in texts]
-    vocab = sorted({tok for tokens in token_lists for tok in tokens})
-    if not vocab:
-        return []
-    vectors = [_tf_vector(tokens, vocab) for tokens in token_lists]
-    parent = list(range(len(texts)))
+    聚类判定唯一权威 TS 核心（memory-sleep.ts，IPC
+    memory.sleep）；TF 向量 + 余弦（numpy 唯一权威）与
+    分词（regex 唯一权威）在本地提取 outcome facts，
+    记忆原文/token 不进 IPC。空文本不参与；阈值非法
+    fail-closed 抛错，绝不静默改阈值；核心不可用
+    fail-closed 上抛，绝不本地猜簇。"""
+    from src.dual_engine.memory_sleep import judge_clusters
 
-    def find(i: int) -> int:
-        while parent[i] != i:
-            parent[i] = parent[parent[i]]
-            i = parent[i]
-        return i
-
-    for i in range(len(texts)):
-        if not token_lists[i]:
-            continue
-        for j in range(i + 1, len(texts)):
-            if not token_lists[j]:
-                continue
-            if cosine_similarity(vectors[i], vectors[j]) >= float(threshold):
-                ri, rj = find(i), find(j)
-                if ri != rj:
-                    parent[max(ri, rj)] = min(ri, rj)
-    groups: Dict[int, List[int]] = {}
-    for i in range(len(texts)):
-        if token_lists[i]:
-            groups.setdefault(find(i), []).append(i)
-    return [sorted(g) for g in groups.values() if len(g) >= 2]
+    return judge_clusters(
+        texts, threshold, segment_tokens,
+        cosine_similarity, _tf_vector, SleepJudgementError)
