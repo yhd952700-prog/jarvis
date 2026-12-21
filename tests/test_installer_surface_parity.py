@@ -2066,3 +2066,37 @@ def test_ps1_same_dir_rerun_skips_self_copy() -> None:
         "if ($mismatchedFiles.Count -gt 0 -and -not $SkipCopy"
         " -and -not (Test-SameDir $SourceDir $InstallDir))" in PS1
     ), "同目录哈希不符重拷未守卫，会自拷报错盖掉哈希结论"
+
+
+def test_uninstall_removes_bootstrap_log_rotation_family() -> None:
+    """Sixty-eighth C: the app-root bootstrap.log is written by
+    RotatingTextWriter(backupCount=2) (launch_installed fallback),
+    so rotation leaves bootstrap.log.1/.2, the write lock leaves
+    bootstrap.log.lock, and a kill mid-rotation leaves
+    bootstrap.log.rolltmp-*. ISS [UninstallDelete] deleted only
+    bootstrap.log itself, leaving stack-trace/path-bearing
+    rotation files (and a non-empty app dir) after uninstall.
+    NSI RMDir /r and the zip delete-the-folder guidance already
+    remove the whole tree. The legacy-default
+    %LOCALAPPDATA%\\Jarvis\\logs\\bootstrap.log family has the
+    same hole on both ISS and NSI uninstall, under the same
+    legacy-default ownership condition."""
+    uninstall_delete = ISS.split("[UninstallDelete]", 1)[1].split(
+        "[UninstallRun]", 1)[0]
+    for suffix in (".1", ".2", ".lock", ".rolltmp-*"):
+        assert (
+            f'Type: files; Name: "{{app}}\\bootstrap.log{suffix}"'
+            in uninstall_delete
+        ), suffix
+    # Legacy-default family: ISS code + NSI trace cleaner, same set.
+    assert "bootstrap.log.1" in ISS
+    assert "bootstrap.log.2" in ISS
+    assert "bootstrap.log.lock" in ISS
+    assert "bootstrap.log.rolltmp-*" in ISS
+    clean = NSI.split("Function un.JarvisCleanDataTraces", 1)[1].split(
+        "FunctionEnd", 1)[0]
+    for suffix in (".1", ".2", ".lock", ".rolltmp-*"):
+        assert (
+            f'Delete "$LOCALAPPDATA\\Jarvis\\logs\\bootstrap.log{suffix}"'
+            in clean
+        ), suffix
