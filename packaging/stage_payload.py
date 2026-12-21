@@ -103,6 +103,18 @@ DIST_INFO_LICENSE_SOURCES: Dict[str, Tuple[str, str]] = {
         "proxy_tools-BSD.txt",
         "https://github.com/jtushman/proxy_tools/blob/master/LICENSE.txt",
     ),
+    # odfpy 1.4.1 / sherpa-onnx-core 2.0.1 wheel 不带许可证文本，
+    # 2026-12-21 payload 补齐惰性依赖后首次进包，sbom 闸实测中止；
+    # 两者登记许可均为 Apache-2.0（odfpy 多许可选 Apache-2.0，
+    # 见 oss-registry.yaml），补 Apache 全文。
+    "odfpy": (
+        "Apache-2.0.txt",
+        "https://github.com/eea/odfpy/blob/master/LICENSE",
+    ),
+    "sherpa-onnx-core": (
+        "Apache-2.0.txt",
+        "https://github.com/k2-fsa/sherpa-onnx/blob/master/LICENSE",
+    ),
 }
 
 #: 产品自身的许可证（仓库根，按顺序取第一个存在的，统一落成 ``{app}\LICENSE``）。
