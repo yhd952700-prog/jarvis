@@ -2535,6 +2535,15 @@ begin
         RegWriteStringValue(HKLM,
           'Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis',
           'HelpTelephone', 'WhatsApp +852 9871 8421');
+        { 卸载图标回填（第八十五批 C）：DisplayIcon 是 NSI 自写、
+          本面以 UninstallDisplayIcon 自写、63C 同步却从不回填
+          的唯一字段，换面覆盖后旧 NSI 登记图标缺失/陈旧、应用
+          和功能显默认空白图标。随包图标在位才写、绝不指向缺失
+          文件；同目录守卫同上，绝不新建别面入口。 }
+        if FileExists(ExpandConstant('{app}\assets\jarvis.ico')) then
+          RegWriteStringValue(HKLM,
+            'Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis',
+            'DisplayIcon', ExpandConstant('{app}\assets\jarvis.ico'));
       end;
       HklmDir := '';
       if RegQueryStringValue(HKCU, UninstallKeyPath,
@@ -2588,6 +2597,12 @@ begin
           HelpTelephone 支持电话；未被 Inno 本次写入的蜂巢亦经
           此同目录同步补齐。 }
         RegWriteStringValue(HKCU, UninstallKeyPath, 'HelpTelephone', 'WhatsApp +852 9871 8421');
+        { 卸载图标回填（第八十五批 C）：_is1 登记同理补
+          DisplayIcon 指向随包图标，在位才写；未被 Inno 本次
+          写入的蜂巢亦经此同目录同步补齐。 }
+        if FileExists(ExpandConstant('{app}\assets\jarvis.ico')) then
+          RegWriteStringValue(HKCU, UninstallKeyPath, 'DisplayIcon',
+            ExpandConstant('{app}\assets\jarvis.ico'));
       end;
       HklmDir := '';
       if RegQueryStringValue(HKLM, UninstallKeyPath,
@@ -2636,6 +2651,12 @@ begin
           HelpTelephone 支持电话；未被 Inno 本次写入的蜂巢亦经
           此同目录同步补齐。 }
         RegWriteStringValue(HKLM, UninstallKeyPath, 'HelpTelephone', 'WhatsApp +852 9871 8421');
+        { 卸载图标回填（第八十五批 C）：_is1 登记同理补
+          DisplayIcon 指向随包图标，在位才写；未被 Inno 本次
+          写入的蜂巢亦经此同目录同步补齐。 }
+        if FileExists(ExpandConstant('{app}\assets\jarvis.ico')) then
+          RegWriteStringValue(HKLM, UninstallKeyPath, 'DisplayIcon',
+            ExpandConstant('{app}\assets\jarvis.ico'));
       end;
       { 旧 32 位视图登记清理（第七十七批 C）：旧 NSI 装的卸载项
         与 HKLM LIUHAO 登记在 WOW6432Node，覆盖同目录后不清，
