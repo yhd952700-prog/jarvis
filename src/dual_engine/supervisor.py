@@ -3638,9 +3638,17 @@ class SidecarSupervisor:
             # not landed. The blocked-survivor branch already
             # pauses the same way; clearing the stop resumes
             # this same bounded recovery. False when fenced by
-            # a stop/restart generation change instead.
+            # a stop/restart generation change instead. A plain
+            # stop intent pending against the crashed child
+            # pauses identically (65B): its kill may still
+            # queue behind a lifecycle holder, but respawning
+            # installed a fresh child RUNNING under the
+            # explicit stop -- the queued stop then fences
+            # this monitor by generation, and only a restart
+            # entered after it recovers.
             while (self.emergency_stopped
-                   or self._global_estop_active()):
+                   or self._global_estop_active()
+                   or self._stop_intent_pending()):
                 if self._stop_event.wait(0.05):
                     return False
                 if not self._generation_current(generation):
@@ -3668,7 +3676,9 @@ class SidecarSupervisor:
                 return False
             if not self._generation_current(generation):
                 return False
-            if self.emergency_stopped or self._global_estop_active():
+            if (self.emergency_stopped
+                    or self._global_estop_active()
+                    or self._stop_intent_pending()):
                 # Stop landed during backoff: refund this attempt
                 # and pause at the loop top, so no budget entry
                 # ages beside a paused recovery that has not
@@ -3678,6 +3688,14 @@ class SidecarSupervisor:
                 attempt = max(0, attempt - 1)
                 continue
             _respawn_started = time.monotonic()
+            # Capture the stop generation for this respawn
+            # spawn (65B): the monitor thread never set it, so
+            # the 58B spawn segments could not see a plain
+            # stop landing mid-respawn and kept the fresh
+            # process alive for the whole startup window.
+            with self._lock:
+                self._spawn_stop_local.generation = (
+                    self._stop_generation)
             try:
                 child = self._spawn_and_handshake()
             except Exception as exc:
@@ -3702,7 +3720,8 @@ class SidecarSupervisor:
                     attempt,
                     message,
                 )
-                if isinstance(exc, _SpawnAbortedByEstop) \
+                if isinstance(exc, (_SpawnAbortedByEstop,
+                                    _SpawnAbortedByStop)) \
                         and not survivor:
                     # Stop aborted this respawn mid-spawn
                     # (57B): refund the attempt and pause at
@@ -3735,7 +3754,11 @@ class SidecarSupervisor:
             with self._lock:
                 stale = (generation != self._generation
                          or self._child is not dead
-                         or self._emergency_stopped)
+                         or self._emergency_stopped
+                         or (self._child_stop_generation
+                             is not None
+                             and self._child_stop_generation
+                             != self._stop_generation))
             global_stale = not stale and self._global_estop_active()
             if global_stale:
                 # Stop landed mid-spawn (52B): never install the
