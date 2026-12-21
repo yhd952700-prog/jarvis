@@ -666,6 +666,13 @@ Section "Jarvis 程序文件" SecMain
   ${WordFind} "${VERSION}" "." "+2" $R3
   WriteRegDWORD HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis" "VersionMajor" $R2
   WriteRegDWORD HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis" "VersionMinor" $R3
+  ; 产品语言登记（第八十七批 C）：产品界面中文（本面仅
+  ; SimpChinese、ISS 默认 chinesesimplified、zip PS1 中文），
+  ; 但三面此前都不显式写标准 Language DWORD，清单/库存工具
+  ; 按语言检测同产品读不到。写 zh-CN 2052，收尾 PS1 之前写
+  ; 齐（27C 半装入口完整）；旧登记由 PS1/ISS 换面覆盖同目录
+  ; 同步回填（63C 同段），zip 面无卸载器不新建入口。
+  WriteRegDWORD HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis" "Language" 2052
   WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis" "Publisher" "LIUHAO GLOBAL"
   WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis" "UninstallString" '"$INSTDIR\Uninstall-Jarvis.exe"'
   ; 静默卸载登记（第七十三批 C，同 ISS 面 Inno 自动写的

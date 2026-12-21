@@ -990,6 +990,11 @@ try {
       Set-ItemProperty -Path "HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis" -Name "VersionMajor" -Value $versionMajor
       Set-ItemProperty -Path "HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis" -Name "VersionMinor" -Value $versionMinor
     }
+    # 产品语言回填（第八十七批 C，同 NSI 面新登记）：产品界面
+    # 中文，但三面此前都不显式写 Language DWORD，旧 NSI 登记
+    # 缺失、清单语言检测读不到；写 zh-CN 2052。同目录守卫同
+    # 上，绝不新建别面入口。
+    Set-ItemProperty -Path "HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis" -Name "Language" -Value 2052
   }
   foreach ($is1Path in @(
       "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\{8F2B9C1E-4C0D-4A57-9D2E-6B1C3A5E7F90}_is1",
@@ -1042,6 +1047,9 @@ try {
         Set-ItemProperty -Path $is1Path -Name "VersionMajor" -Value $versionMajor
         Set-ItemProperty -Path $is1Path -Name "VersionMinor" -Value $versionMinor
       }
+      # 产品语言回填（第八十七批 C）：_is1 登记同理补 Language
+      # zh-CN 2052，未被 Inno 本次写入的蜂巢亦经此补齐。
+      Set-ItemProperty -Path $is1Path -Name "Language" -Value 2052
     }
   }
   # 旧 32 位视图登记清理（第七十七批 C）：旧 NSI 装的卸载项与

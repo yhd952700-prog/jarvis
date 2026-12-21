@@ -2592,6 +2592,15 @@ begin
             'Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis',
             'VersionMinor', VersionMinorValue);
         end;
+        { 产品语言回填（第八十七批 C，同 NSI 面新登记与 PS1
+          同段）：产品界面中文（本面默认 chinesesimplified、
+          english 仅安装器文案回退），但三面此前都不显式写
+          Language DWORD，旧 NSI 登记缺失、清单语言检测读不
+          到；写 zh-CN 2052，绝不把英文文案回退登记为产品
+          语言。同目录守卫同上，绝不新建别面入口。 }
+        RegWriteDWordValue(HKLM,
+          'Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis',
+          'Language', 2052);
       end;
       HklmDir := '';
       if RegQueryStringValue(HKCU, UninstallKeyPath,
@@ -2661,6 +2670,11 @@ begin
           RegWriteDWordValue(HKCU, UninstallKeyPath, 'VersionMinor',
             VersionMinorValue);
         end;
+        { 产品语言回填（第八十七批 C）：_is1 登记同理补
+          Language zh-CN 2052；本面自有蜂巢亦经此同目录同步
+          补齐，不依赖 Inno 本身是否写该值，未被 Inno 本次
+          写入的蜂巢亦同。 }
+        RegWriteDWordValue(HKCU, UninstallKeyPath, 'Language', 2052);
       end;
       HklmDir := '';
       if RegQueryStringValue(HKLM, UninstallKeyPath,
@@ -2725,6 +2739,11 @@ begin
           RegWriteDWordValue(HKLM, UninstallKeyPath, 'VersionMinor',
             VersionMinorValue);
         end;
+        { 产品语言回填（第八十七批 C）：_is1 登记同理补
+          Language zh-CN 2052；本面自有蜂巢亦经此同目录同步
+          补齐，不依赖 Inno 本身是否写该值，未被 Inno 本次
+          写入的蜂巢亦同。 }
+        RegWriteDWordValue(HKLM, UninstallKeyPath, 'Language', 2052);
       end;
       { 旧 32 位视图登记清理（第七十七批 C）：旧 NSI 装的卸载项
         与 HKLM LIUHAO 登记在 WOW6432Node，覆盖同目录后不清，
