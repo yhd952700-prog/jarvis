@@ -3931,6 +3931,11 @@ def get_app() -> FastAPI:
     from .files import router as files_router
     app.include_router(files_router, dependencies=[Depends(_require_human)])
 
+    # tus 1.0 断点续传（arch/tus）：同一文件面权威之上的协议层，
+    # Space/账号门与 upload 逐字同口径（见 tus_uploads.py）。
+    from .tus_uploads import router as tus_router
+    app.include_router(tus_router, dependencies=[Depends(_require_human)])
+
     # Projects 面（Top-3 #1 缺口之一）：把目标归类成人类可管理的项目容器。
     # 人类主权创建/读取/删除，挂 require_human_principal 闸门。
     from .projects import router as projects_router
