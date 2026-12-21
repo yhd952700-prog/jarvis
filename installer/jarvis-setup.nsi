@@ -1252,10 +1252,40 @@ Section "Uninstall"
   !insertmacro JarvisDeleteKnownLinks
   SetShellVarContext current
   ; ISS 面写入的 HKCU 升级环境值随卸载删除（同 ISS uninsdeletevalue）；
-  ; 只删这三个自有值名，不动用户其它环境变量。
-  DeleteRegValue HKCU "Environment" "JARVIS_UPGRADE_BACKUP_ROOT"
-  DeleteRegValue HKCU "Environment" "JARVIS_UPGRADE_PUBLIC_KEY"
-  DeleteRegValue HKCU "Environment" "JARVIS_UPGRADE_MANIFEST_URL"
+  ; 只删这三个自有值名，不动用户其它环境变量。删后显性化（第一百
+  ; 一十批 C，108C 遗留，同 ISS usPostUninstall 复核）：此前三处裸
+  ; DeleteRegValue 返回值全丢弃，注册表 ACL/策略拒绝时旧备份根/
+  ; 旧信任锚仍生效、新进程继续继承、重装可能静默指向旧渠道而
+  ; 卸载报成功。只跟踪存在的值（缺值删置错误标志会误报），失败
+  ; 置 107C 汇总标志，段尾警告+非零退出。
+  ClearErrors
+  ReadRegStr $R0 HKCU "Environment" "JARVIS_UPGRADE_BACKUP_ROOT"
+  ${IfNot} ${Errors}
+    ClearErrors
+    DeleteRegValue HKCU "Environment" "JARVIS_UPGRADE_BACKUP_ROOT"
+    IfErrors 0 +2
+      StrCpy $JarvisUninstallRegDeleteFailed 1
+    ClearErrors
+  ${EndIf}
+  ClearErrors
+  ReadRegStr $R0 HKCU "Environment" "JARVIS_UPGRADE_PUBLIC_KEY"
+  ${IfNot} ${Errors}
+    ClearErrors
+    DeleteRegValue HKCU "Environment" "JARVIS_UPGRADE_PUBLIC_KEY"
+    IfErrors 0 +2
+      StrCpy $JarvisUninstallRegDeleteFailed 1
+    ClearErrors
+  ${EndIf}
+  ClearErrors
+  ReadRegStr $R0 HKCU "Environment" "JARVIS_UPGRADE_MANIFEST_URL"
+  ${IfNot} ${Errors}
+    ClearErrors
+    DeleteRegValue HKCU "Environment" "JARVIS_UPGRADE_MANIFEST_URL"
+    IfErrors 0 +2
+      StrCpy $JarvisUninstallRegDeleteFailed 1
+    ClearErrors
+  ${EndIf}
+  ClearErrors
   ; 删值后广播环境变更（第六十四批 C，同 ISS ChangesEnvironment=yes
   ; 卸载广播与 PS1 SetEnvironmentVariable User 目标写入/删除广播）：
   ; 此前裸 DeleteRegValue 不广播，Explorer 与已运行进程的环境块里
@@ -1419,9 +1449,9 @@ Section "Uninstall"
   ; 警告+非零退出（同程序树/快捷方式残留口径），静默不弹框只记
   ; 日志；登记不会重启自清，须手动删除，孤儿入口指向已删目录。
   ${If} $JarvisUninstallRegDeleteFailed == 1
-    DetailPrint "警告：以下注册表登记未能删除，应用和功能可能仍显示指向已删目录的孤儿入口，自启残留可能每次登录报错；切勿以为已清除，请手动删除指向 $INSTDIR 的 Jarvis 登记（HKCU/HKLM LIUHAO GLOBAL\\Jarvis、Uninstall\\Jarvis、_is1 卸载键、旧 32 位视图同名登记与 HKCU Run 的 JarvisAIOS）。"
+    DetailPrint "警告：以下注册表登记未能删除，应用和功能可能仍显示指向已删目录的孤儿入口，自启残留可能每次登录报错，升级环境残留（HKCU Environment 的 JARVIS_UPGRADE_BACKUP_ROOT/JARVIS_UPGRADE_PUBLIC_KEY/JARVIS_UPGRADE_MANIFEST_URL）的旧备份根/旧信任锚仍生效、新进程仍会继承；切勿以为已清除，请手动删除指向 $INSTDIR 的 Jarvis 登记（HKCU/HKLM LIUHAO GLOBAL\\Jarvis、Uninstall\\Jarvis、_is1 卸载键、旧 32 位视图同名登记、HKCU Run 的 JarvisAIOS 与 HKCU Environment 的 JARVIS_UPGRADE_* 三值）。"
     ${IfNot} ${Silent}
-      MessageBox MB_ICONSTOP "警告：以下注册表登记未能删除：$\r$\n指向 $INSTDIR 的 Jarvis 登记（HKCU/HKLM LIUHAO GLOBAL\\Jarvis、Uninstall\\Jarvis、_is1 卸载键、旧 32 位视图同名登记与 HKCU Run 的 JarvisAIOS）$\r$\n$\r$\n应用和功能可能仍显示指向已删目录的孤儿入口，自启残留可能每次登录报错；切勿以为已清除，请手动删除以上登记。"
+      MessageBox MB_ICONSTOP "警告：以下注册表登记未能删除：$\r$\n指向 $INSTDIR 的 Jarvis 登记（HKCU/HKLM LIUHAO GLOBAL\\Jarvis、Uninstall\\Jarvis、_is1 卸载键、旧 32 位视图同名登记、HKCU Run 的 JarvisAIOS 与 HKCU Environment 的 JARVIS_UPGRADE_* 三值）$\r$\n$\r$\n应用和功能可能仍显示指向已删目录的孤儿入口，自启残留可能每次登录报错，升级环境残留的旧备份根/旧信任锚仍生效、新进程仍会继承；切勿以为已清除，请手动删除以上登记。"
     ${EndIf}
     SetErrorLevel 1
   ${EndIf}

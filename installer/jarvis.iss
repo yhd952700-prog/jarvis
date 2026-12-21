@@ -3567,6 +3567,25 @@ begin
              '的 JarvisAIOS 自启值') then
         Log('卸载：已清理指向本安装目录的自启残留 JarvisAIOS。');
     end;
+    { 升级环境值删后复核（第一百一十批 C，108C 遗留）：三值此前
+      只靠 [Registry] uninsdeletevalue 删除、无复核，未盖章构建
+      更不带信任锚两条目，跨面残留从不看；注册表 ACL/策略拒绝
+      时旧备份根/旧信任锚仍生效、新进程继续继承、重装可能静默
+      指向旧渠道而卸载报成功。残留汇总前逐个复核：仍在的重试
+      删除，删不掉登记 UninstallRegResidue 点名告知（静默写
+      日志）；只查存在的值，缺值不误报。沙箱异 GUID 不碰真实值。 }
+    if IsProductAppId then
+    begin
+      if RegValueExists(HKCU, 'Environment', 'JARVIS_UPGRADE_BACKUP_ROOT') then
+        TrackUninstallRegDelete(RegDeleteValue(HKCU, 'Environment', 'JARVIS_UPGRADE_BACKUP_ROOT'),
+          'HKCU\Environment 的 JARVIS_UPGRADE_BACKUP_ROOT 值');
+      if RegValueExists(HKCU, 'Environment', 'JARVIS_UPGRADE_PUBLIC_KEY') then
+        TrackUninstallRegDelete(RegDeleteValue(HKCU, 'Environment', 'JARVIS_UPGRADE_PUBLIC_KEY'),
+          'HKCU\Environment 的 JARVIS_UPGRADE_PUBLIC_KEY 值');
+      if RegValueExists(HKCU, 'Environment', 'JARVIS_UPGRADE_MANIFEST_URL') then
+        TrackUninstallRegDelete(RegDeleteValue(HKCU, 'Environment', 'JARVIS_UPGRADE_MANIFEST_URL'),
+          'HKCU\Environment 的 JARVIS_UPGRADE_MANIFEST_URL 值');
+    end;
     { 已知快捷方式删后复核（第一百零二批 C，同第一百/一百零一批 C
       删后显性化）：已知链此前只靠 [UninstallDelete]/[Icons] 清单
       删除，被锁/无权限（单用户卸载删公共位置）时 Inno 只记日志、
@@ -3616,14 +3635,16 @@ begin
     if UninstallRegResidue <> '' then
     begin
       Log('卸载：警告：以下注册表登记未能删除，应用和功能可能仍' +
-          '显示指向已删目录的孤儿入口：' + #13#10 +
+          '显示指向已删目录的孤儿入口，升级环境残留的旧备份根/' +
+          '旧信任锚仍生效：' + #13#10 +
           UninstallRegResidue);
       if not UninstallSilent then
         MsgBox('警告：以下注册表登记未能删除：' + #13#10 + #13#10 +
                UninstallRegResidue + #13#10 + #13#10 +
                '应用和功能可能仍显示指向已删目录的孤儿入口，自启' +
-               '残留可能每次登录报错；切勿以为已清除，请手动删除' +
-               '以上登记。', mbError, MB_OK);
+               '残留可能每次登录报错，升级环境残留的旧备份根/旧' +
+               '信任锚仍生效、新进程仍会继承；切勿以为已清除，' +
+               '请手动删除以上登记。', mbError, MB_OK);
     end;
     { 静默卸载（/SILENT、/VERYSILENT）无法交互：按安全默认保留数据。 }
     if UninstallSilent then
