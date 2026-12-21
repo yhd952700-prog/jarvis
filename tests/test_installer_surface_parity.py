@@ -1735,3 +1735,45 @@ def test_cross_face_uninstaller_exe_removed_on_uninstall_all_faces() -> None:
     assert 'foreach ($uninstaller in @("Uninstall-Jarvis.exe", ' \
         '"unins000.exe"))' in PS1
     assert "直接删除程序目录" in PS1
+
+
+def test_install_location_note_refreshed_every_install_all_faces() -> None:
+    """安装位置说明.txt must describe the current install on every face.
+
+    ISS wrote it only on ProgramFallback/DataFallback: a fallback
+    install followed by a normal overlay (D: back) left the stale
+    note claiming the program/data live at the fallback locations,
+    and the zip PS1 / NSI (via PS1 finish) faces never wrote it at
+    all, so a cross-face overlay kept the ISS-era note verbatim
+    even after dirs changed.  install-info.json was made same-shape
+    in 32C; the human-readable note must refresh the same way.
+    Uninstall already covers it: ISS [UninstallDelete], NSI
+    RMDir /r whole tree, zip documented whole-dir delete.
+    """
+    post = ISS.split("procedure CurStepChanged", 1)[1].split(
+        "{ 卸载时删应用", 1)[0]
+    assert "安装位置说明.txt" in post
+    assert "if ProgramFallback or DataFallback then" not in post, (
+        "ISS 说明仍被回退门挡住，非回退覆盖留陈旧说明"
+    )
+    uninstall_delete = ISS.split("[UninstallDelete]", 1)[1].split(
+        "[UninstallRun]", 1)[0]
+    assert 'Type: files; Name: "{app}\\安装位置说明.txt"' \
+        in uninstall_delete
+    # PS1 (zip + NSI finish share it) writes the same-shape note
+    # with the current dirs, after the install-info receipt.
+    assert '"安装位置说明.txt"' in PS1, "PS1 面从不写安装位置说明"
+    note = PS1.index('"安装位置说明.txt"')
+    assert PS1.index('"install-info.json"') < note
+    note_block = PS1[max(0, note - 600):note + 200]
+    assert "$InstallDir" in note_block
+    assert "$DataDir" in note_block
+    # NSI inherits via its non-preflight PS1 finish call and its
+    # whole-tree uninstall delete.
+    calls = [line for line in NSI.splitlines()
+             if "nsExec::ExecToLog" in line
+             and "Install-Jarvis.ps1" in line]
+    finish = [line for line in calls if "-PreflightOnly" not in line]
+    assert len(finish) == 1, finish
+    nsi_uninstall = NSI[NSI.index('Section "Uninstall"'):]
+    assert 'RMDir /r "$INSTDIR"' in nsi_uninstall
