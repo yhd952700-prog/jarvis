@@ -2436,3 +2436,56 @@ def test_publisher_identity_consistent_all_faces() -> None:
         "ProgramFallback", 1)[0]
     assert post.count("'Publisher', 'LIUHAO GLOBAL'") == 3, (
         "ISS 覆盖旧登记未回填 Publisher（NSI 项与两蜂巢 _is1 项）")
+
+
+def test_uninstall_entry_size_and_date_all_faces() -> None:
+    """Seventy-fifth C: the NSI face hand-writes its uninstall entry
+    but never writes EstimatedSize/InstallDate, which Inno writes
+    automatically for the ISS _is1 entry -- Apps & Features and
+    winget/Intune inventory show size and install date for an ISS
+    install and blanks for the same product installed via NSI.
+    The 63C cross-face sync refreshes only version/name/publisher/
+    quiet-string, so a zip/ISS overlay of an NSI install (or a
+    PS1 overlay of an ISS install, whose size/date then go stale)
+    never repairs it.  NSI must register both fields itself, and
+    the PS1 and ISS same-dir syncs must backfill/refresh both on
+    pre-existing same-dir entries of both faces -- never create
+    another face's entry.  The zip face owns no entry; its overlay
+    path is the PS1 backfill.
+    """
+    bs = chr(92)
+    uninstall_key = (
+        f"Software{bs}Microsoft{bs}Windows{bs}CurrentVersion"
+        f"{bs}Uninstall{bs}Jarvis"
+    )
+    # NSI registers InstallDate (install day, yyyyMMdd) and
+    # EstimatedSize (DWORD, KB) on its own entry.
+    assert f'WriteRegStr HKLM "{uninstall_key}" "InstallDate"' in NSI, (
+        "NSI 卸载登记未写 InstallDate，应用和功能无安装日期")
+    assert (
+        f'WriteRegDWORD HKLM "{uninstall_key}" "EstimatedSize"'
+    ) in NSI, "NSI 卸载登记未写 EstimatedSize，应用和功能无大小"
+    assert "${GetTime}" in NSI, "NSI InstallDate 须取安装日，不写死"
+    assert "${GetSize}" in NSI, "NSI EstimatedSize 须实测目录大小"
+    # PS1 backfills both inside the same-dir sync for the NSI
+    # entry and the ISS _is1 entries.
+    sync = PS1.split("# 跨面卸载项版本同步", 1)[1].split(
+        "# 升级环境下发", 1)[0]
+    assert sync.count('-Name "InstallDate"') == 2, (
+        "PS1 覆盖旧登记未回填 InstallDate（NSI 项与 _is1 项）")
+    assert sync.count('-Name "EstimatedSize"') == 2, (
+        "PS1 覆盖旧登记未回填 EstimatedSize（NSI 项与 _is1 项）")
+    assert "Get-Date -Format" in sync
+    assert "yyyyMMdd" in sync
+    # ISS backfills both in its same-dir sync: the NSI entry plus
+    # both _is1 hives (the hive Inno did not just write keeps the
+    # stale date/size otherwise).  Size is copied from the entry
+    # Inno itself just wrote, not recomputed by walking the tree.
+    post = ISS.split("procedure CurStepChanged", 1)[1].split(
+        "ProgramFallback", 1)[0]
+    assert post.count("'InstallDate'") >= 3, (
+        "ISS 覆盖旧登记未回填 InstallDate（NSI 项与两蜂巢 _is1 项）")
+    assert post.count("'EstimatedSize'") >= 3, (
+        "ISS 覆盖旧登记未回填 EstimatedSize（NSI 项与两蜂巢 _is1 项）")
+    assert "RegQueryDWordValue" in post
+    assert "RegWriteDWordValue" in post
