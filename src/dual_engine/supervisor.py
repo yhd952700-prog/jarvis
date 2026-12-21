@@ -3491,20 +3491,38 @@ class SidecarSupervisor:
         stop in every wait segment and escalate to the force
         kill the emergency path would have run; the queued
         emergency_stop then re-asserts over the landed STOPPED.
-        The shutdown RPC itself stays bounded (<=2s) and the
-        escalation check runs immediately after it."""
+        The shutdown RPC is hard-bounded like every other
+        client call (80B) and abandons promptly under the
+        latch / global stop, so the escalation check after
+        it is always reachable."""
         proc = child.proc
         self._capture_descendants(proc)
         if self._estop_escalation_requested():
             return self._kill_child(child)
         if proc.poll() is None and child.client is not None:
-            # Fall through to pipe-close / signals on any RPC failure.
+            # Hard-bound the shutdown RPC (80B): health,
+            # handshake, decision calls and the spawn
+            # handshake all abandon a client hung past its
+            # deadline, but this direct call trusted the
+            # socket deadline alone -- a wedged client held
+            # the lifecycle lock (and the queued emergency
+            # kill behind it) forever, and the 59B
+            # escalation poll after the RPC was unreachable.
+            # Abandon at rpc_timeout + grace exactly as the
+            # control-plane waits do, promptly under an
+            # emergency/global stop; the pipe-close / signal
+            # sweep below then kills the child, breaking the
+            # abandoned thread's socket. Fall through on any
+            # RPC failure, as before.
+            rpc_timeout = min(
+                2.0, self._config.shutdown_grace_s)
             with contextlib.suppress(SidecarError):
-                child.client.call(
-                    "shutdown",
-                    {},
-                    timeout_s=min(2.0, self._config.shutdown_grace_s),
-                )
+                self._run_bounded(
+                    "shutdown", child,
+                    lambda: child.client.call(  # type: ignore[union-attr]
+                        "shutdown", {}, timeout_s=rpc_timeout),
+                    rpc_timeout + 0.5, "shutdown",
+                    estop_abandon=True)
         # Closing stdin is the parent-death fence: the sidecar shuts
         # itself down gracefully when its stdin reaches EOF.
         try:
