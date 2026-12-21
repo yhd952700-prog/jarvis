@@ -515,3 +515,51 @@ class TestIdentityManagerUsesTheStore:
             "location": sqlite_path,
             "configured": True,
         }
+
+
+class TestOwnWriteRefresh:
+    """CI 50856932287: own writes must not be reloaded as external writes.
+
+    Without an integrity key the just-written rows are refused at load;
+    treating them as an external write re-elected the root
+    alphabetically (alice before boss), demoting the real root and
+    breaking member creation with AccountError/WRITE_ROLE_REQUIRED.
+    """
+
+    def _manager(self, monkeypatch, tmp_path):
+        monkeypatch.delenv(HUMAN_IDENTITIES_INTEGRITY_KEY_ENV, raising=False)
+        monkeypatch.setenv(
+            HUMAN_IDENTITIES_FILE_ENV, str(tmp_path / "humans.json"))
+        monkeypatch.setenv("JARVIS_DATA_DIR", str(tmp_path / "data"))
+        return IdentityManager()
+
+    def test_own_writes_do_not_trigger_refresh_or_demote_root(
+            self, monkeypatch, tmp_path):
+        manager = self._manager(monkeypatch, tmp_path)
+        manager.register_root_account("boss", permissions={"*"})
+        manager.create_member_account(
+            actor="boss", principal="alice", role="operator")
+        # Next get_identity_manager() would call this: own writes only.
+        assert manager.refresh_from_store_if_changed() is False
+        assert manager.account_root().principal == "boss"
+        # Member creation still works after the refresh check.
+        manager.create_member_account(
+            actor="boss", principal="dave", role="operator")
+        assert manager.get_account("dave") is not None
+
+    def test_external_unauthenticated_row_refused_root_kept(
+            self, monkeypatch, tmp_path):
+        manager = self._manager(monkeypatch, tmp_path)
+        manager.register_root_account("boss", permissions={"*"})
+        manager.create_member_account(
+            actor="boss", principal="alice", role="operator")
+        path = tmp_path / "humans.json"
+        document = json.loads(path.read_text(encoding="utf-8"))
+        document.setdefault("humans", []).append(
+            {FIELD_PRINCIPAL: "mallory", FIELD_PERMISSIONS: ["admin"]})
+        path.write_text(json.dumps(document), encoding="utf-8")
+        assert manager.refresh_from_store_if_changed() is True
+        assert manager.get_identity_by_principal("mallory") is None
+        assert manager.account_root().principal == "boss"
+        manager.create_member_account(
+            actor="boss", principal="dave", role="operator")

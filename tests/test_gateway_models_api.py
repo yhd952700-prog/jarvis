@@ -180,17 +180,27 @@ class TestCrudAndMasking:
         )
 
     def test_database_holds_ciphertext(self, client, admin_headers):
+        # B23 后凭证只进 vault，表内只留 credential_ref，旧 api_key_enc
+        # 列迁移验证后真删（CI 50856932287 列缺失即此契约）。等强断言：
+        # 列不存在、整行无明文、ref 非空且不含明文、vault 能读回原 Key。
         from src.ai.model_config import get_model_config_store
 
         created = client.post(
             "/api/v2/model-hub/catalog", json=_payload(api_key=self.secret), headers=admin_headers
         ).json()
         store = get_model_config_store()
-        row = store._connect().execute(
-            "SELECT api_key_enc FROM ai_model_configs WHERE id = ?", (created["id"],)
+        conn = store._connect()
+        columns = {
+            row[1] for row in conn.execute("PRAGMA table_info(ai_model_configs)")
+        }
+        assert "api_key_enc" not in columns
+        row = conn.execute(
+            "SELECT * FROM ai_model_configs WHERE id = ?", (created["id"],)
         ).fetchone()
-        assert row["api_key_enc"].startswith("enc:v1:")
-        assert self.secret not in row["api_key_enc"]
+        assert row["credential_ref"]
+        assert self.secret not in str(row["credential_ref"])
+        assert self.secret not in json.dumps(dict(row), default=str)
+        assert store._read_credential(row) == self.secret
 
     def test_update_without_key_keeps_the_existing_one(self, client, admin_headers):
         created = client.post(
