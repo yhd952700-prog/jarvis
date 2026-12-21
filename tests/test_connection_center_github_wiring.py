@@ -53,21 +53,22 @@ def _connect_github(center, token_json, visible_bots=None):
     return center
 
 
-class _StubCenter:
-    """摘要落点测试用假中心：只实现 digest 用到的两个方法。"""
-
-    def __init__(self, entry=None, token="gho_center-token"):
-        self._entry = entry
-        self._token = token
-
-    def get(self, service_id):
-        return self._entry
-
-    def owner_access_token(self, service_id):
-        if self._token is None:
-            raise TokenRefreshError("not connected")
-        return self._token
-
+def _StubCenter(entry=None, token="__stub_unset__"):
+    """真中心（B14 账号面）：entry 已连接或 token 给定时建旧条目，
+    执行面迁移后账号取用；token=None 表示未接通。"""
+    import tempfile
+    center = ConnectionCenter(
+        path=tempfile.mktemp(suffix=".db"),
+        vault=InMemoryCredentialVault())
+    _explicit = token != "__stub_unset__"
+    if token is not None and (_explicit or (entry is not None and entry.get("status") == "connected")):
+        if not _explicit:
+            token = "gho_center-token"
+        if "github" == "notion":
+            center.connect_notion(token=token, validator=lambda t: True)
+        else:
+            _connect_github(center, {"access_token": token})
+    return center
 
 def test_valid_access_token_github_no_expiry_is_not_expired(center):
     """GitHub token 无 expires_at 又无 refresh_token → 按不过期返回。"""

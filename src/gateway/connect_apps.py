@@ -47,6 +47,12 @@ def get_service() -> ConnectAppsService:
         from .permission_center_api import get_service as _pc
         _service = ConnectAppsService(
             get_center(), permission_service=_pc())
+        # B14：旧单条目一次性等价迁入多账号（幂等；失败不阻断，
+        # 旧条目保留只读投影，计数进审计/日志）。
+        try:
+            _service.migrate_legacy_entries(actor="startup-migration")
+        except Exception:  # noqa: BLE001 - 迁移失败不挡服务
+            pass
     return _service
 
 
@@ -100,6 +106,18 @@ def _list_filters(context: AccountContext, space_id: Optional[str]):
         "is_root": context.is_root,
         "space_id": eff,
     }
+
+
+@router.post("/migrate-legacy")
+def migrate_legacy(context: AccountContext = Depends(
+        require_write_account_principal)) -> Dict[str, Any]:
+    """B14 旧单条目迁多账号（幂等，根账号触发）。"""
+    if not context.is_root:
+        raise HTTPException(403, detail={
+            "code": "root_required",
+            "message": "旧条目迁移仅限根账号触发"})
+    return get_service().migrate_legacy_entries(
+        actor=context.principal)
 
 
 @router.get("/summary")

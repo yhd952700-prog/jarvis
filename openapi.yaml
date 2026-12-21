@@ -23455,6 +23455,50 @@ paths:
       summary: Oauth Callback
       tags:
       - connect-apps
+  /v1/connect-apps/migrate-legacy:
+    post:
+      operationId: migrate_legacy_v1_connect_apps_migrate_legacy_post
+      parameters:
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Migrate Legacy V1 Connect Apps Migrate Legacy Post
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Migrate Legacy
   /v1/connect-apps/summary:
     get:
       operationId: summary_v1_connect_apps_summary_get

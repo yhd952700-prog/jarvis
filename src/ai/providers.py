@@ -4245,9 +4245,9 @@ def ai_provider_status() -> Dict[str, Any]:
     whether outcomes are real executions or explicitly-requested simulations.
     Never silently pretends a simulation is real.
     """
-    ptype = _provider_env("AI_PROVIDER_TYPE", "mock").lower()
-    source = "env"
-    # 模型配置中心优先：界面上的默认模型才是**实际**会被调用的 provider。
+    # B23 env 兜底真清：env 只作一次性迁移源，运行期只认注册表。
+    ptype = "mock"
+    source = "none"
     cfg = _registry_config()
     if cfg is not None:
         ptype = str(cfg.get("provider") or "").lower()
@@ -4317,7 +4317,7 @@ class ProviderFactory:
     def create_provider(cls, provider_type: str = None, **kwargs) -> BaseProvider:
         """Create a provider instance by type."""
         if provider_type is None:
-            provider_type = os.environ.get("AI_PROVIDER_TYPE", ProviderType.MOCK)
+            provider_type = ProviderType.MOCK
 
         provider_class = cls._providers.get(str(provider_type).strip().lower())
         if not provider_class:
@@ -4350,7 +4350,6 @@ class ProviderFactory:
 # Global provider instance
 _provider_instance: BaseProvider = None
 #: env 兜底实例的缓存键（模型配置指纹 + env 组成）。配置一变键就变，实例自动重建。
-_provider_cache_key: Optional[str] = None
 #: ``set_provider()`` 显式注入的实例：优先返回，且不被配置变更清掉。
 _provider_explicit: bool = False
 _provider_cache_lock = threading.RLock()
@@ -4379,18 +4378,6 @@ class AIProviderConfigError(RuntimeError):
     """
 
 
-def _resolve_provider_api_key(provider_type: str) -> str:
-    """按 ``AI_PROVIDER_KEY`` > provider 专用别名 > 默认值的顺序读密钥。"""
-    generic = _provider_env("AI_PROVIDER_KEY")
-    if generic:
-        return generic
-    for alias in PROVIDER_KEY_ALIASES.get(provider_type, ()):
-        value = _provider_env(alias)
-        if value:
-            return value
-    return "[REDACTED]"
-
-
 def _provider_env(key: str, default: str = "") -> str:
     """Resolve a provider env var: ``os.environ`` first, then ``.env`` file.
 
@@ -4414,180 +4401,65 @@ def _provider_env(key: str, default: str = "") -> str:
     return default
 
 
-def _model_config_fingerprint() -> str:
-    """模型配置中心的轻量指纹：默认模型 id + 行数 + 最新 ``updated_at``。
-
-    新增/删除/改 Key/设默认都会改变其中至少一项，用来判断 env 兜底实例
-    是否还能复用。存储异常时返回固定串（回退到"按 env 重建"，不阻塞调用）。
-    """
-    try:
-        from .model_config import get_model_config_store
-
-        store = get_model_config_store()
-        rows = store.list_models()
-        latest = max((str(r.get("updated_at") or "") for r in rows), default="")
-        return f"{store.default_id() or ''}|{len(rows)}|{latest}"
-    except Exception:  # noqa: BLE001 - 存储故障时降级为每次都重建
-        return "unavailable"
-
-
-def _provider_env_cache_key(
-    provider_type: str,
-    name: str,
-    model: str,
-    api_key: str,
-    timeout_raw: str,
-    first_token_raw: str,
-) -> str:
-    """env 兜底实例的缓存键：只留在内存里，不打印、不落盘。"""
-    try:
-        key_digest = hashlib.sha256(str(api_key or "").encode("utf-8")).hexdigest()[:16]
-    except Exception:  # noqa: BLE001 - 摘要失败只影响缓存命中率
-        key_digest = "?"
-    return "|".join(
-        [
-            _model_config_fingerprint(),
-            str(provider_type),
-            str(name),
-            str(model),
-            key_digest,
-            str(timeout_raw),
-            str(first_token_raw),
-        ]
-    )
-
-
 def invalidate_provider_cache() -> None:
-    """模型配置写入成功后调用：让 env 兜底实例失效。
+    """模型配置写入成功后调用：清掉非显式注入的缓存实例。
 
-    显式注入的实例（``set_provider``）保持不变；注册表非空时 ``get_provider``
-    本来就每次重建，这里主要清掉"启动时走了 env 分支"留下的旧实例。
+    显式注入的实例（``set_provider``）保持不变；注册表路径每次
+    即时构造，这里主要清掉未配置时缓存的 mock 实例。
     """
-    global _provider_instance, _provider_cache_key
+    global _provider_instance
     with _provider_cache_lock:
-        _provider_cache_key = None
         if not _provider_explicit:
             _provider_instance = None
 
 
+def _migrate_env_once() -> None:
+    """env 一次性迁移触发（B23）：旧 AI_PROVIDER_* 只经此路进注册表。
+
+    迁移标记保证只迁一次；用户删掉迁移记录后 env Key 不复活。
+    迁移被开关跳过/失败时如实无模型，绝不运行时直读 env 凭证。
+    """
+    try:
+        from .model_config import env_model_configured, migrate_env_config_to_store
+        if env_model_configured():
+            migrate_env_config_to_store()
+    except Exception as exc:  # noqa: BLE001 - 迁移失败不阻断调用
+        logger.warning("env model migration trigger failed (%s)",
+                       type(exc).__name__)
+
+
 @observe("provider.get_provider")
 def get_provider() -> BaseProvider:
-    """Get the global provider instance, auto-detecting from environment.
+    """全局 provider：显式注入 > 模型注册表 > 诚实 mock。
 
-    The provider type is determined by the ``AI_PROVIDER_TYPE`` environment
-    variable or the ``.env`` file (``os.environ`` wins). Set this to a valid
-    ProviderType (openai, anthropic, google, ollama, moonshot, deepseek) to
-    use a real provider, or MOCK for development.
-
-    Model-config centre first
-    -------------------------
-    界面上新增/切换的模型配置（``src.ai.model_config``）**优先**于 ``.env``：
-    存在已启用的默认模型时，每次调用都按当前配置即时构造实例，因此保存后
-    无需重启即可生效。注册表为空时行为与旧实现逐字节一致（.env + 进程单例）。
-
-    Example:
-        export AI_PROVIDER_TYPE=openai
-        export AI_PROVIDER_KEY=[REDACTED]
+    B23 env 兜底真清（2026-12-21）：``AI_PROVIDER_*`` 不再是运行期
+    凭证/选型来源，只作一次性迁移源——注册表为空且 env 已配置时
+    先迁入注册表再按注册表构造；迁移被跳过、记录已被用户删除或
+    env 未配置时返回 MockProvider（未配置提示，不编造、不拿 env
+    Key 顶上）。
     """
-    global _provider_instance, _provider_cache_key
-
-    # 显式注入的实例（测试与嵌入场景）永远优先，不会被注册表覆盖。
+    global _provider_instance
     if _provider_explicit and _provider_instance is not None:
         return _provider_instance
-
     cfg = _registry_config()
+    if cfg is None:
+        _migrate_env_once()
+        cfg = _registry_config()
     if cfg is not None:
         return provider_from_config(cfg)
-
-    # Get provider type from env var / .env, default to mock (safe, no
-    # fake-key network call; consistent with ProviderFactory.create_provider
-    # and detect_provider_type_from_env, which also default to MOCK).
-    provider_type = _provider_env("AI_PROVIDER_TYPE", ProviderType.MOCK).lower()
-
-    # 非法类型：显式告警 + 抛错，绝不静默降级成 mock（详见 AIProviderConfigError）。
-    if provider_type not in ProviderFactory._providers:
-        message = (
-            f"Invalid AI_PROVIDER_TYPE={provider_type!r}; "
-            f"supported: {', '.join(sorted(ProviderFactory._providers))}. "
-            "Refusing to silently downgrade to mock -- fix the environment variable "
-            "(or configure a model in the console model manager)."
-        )
-        warnings.warn(message, RuntimeWarning, stacklevel=2)
-        logger.error(message)
-        raise AIProviderConfigError(message)
-
-    # Required args for all providers: name and model
-    # Use sensible defaults; override with env vars if needed
-    name = _provider_env("AI_PROVIDER_NAME", "jarvis-assistant")
-    model = _provider_env("AI_PROVIDER_MODEL", "mock-model")
-    api_key = _resolve_provider_api_key(provider_type)
-
-    create_kwargs: Dict[str, Any] = {
-        "name": name,
-        "model": model,
-        "api_key": api_key,
-    }
-
-    # Opt-in timeout override. Slow upstreams (large hosted models behind a
-    # proxy, a busy local runner) need far more than the default; when
-    # the var is unset we keep the class default rather than guessing.
-    timeout_raw = _provider_env("AI_PROVIDER_TIMEOUT", "")
-    if timeout_raw:
-        try:
-            create_kwargs["timeout"] = float(timeout_raw)
-        except ValueError:
-            logger.warning(
-                "invalid AI_PROVIDER_TIMEOUT=%r; using default", timeout_raw
-            )
-
-    first_token_raw = _provider_env("AI_PROVIDER_FIRST_TOKEN_TIMEOUT", "")
-    if first_token_raw:
-        try:
-            create_kwargs["first_token_timeout"] = float(first_token_raw)
-        except ValueError:
-            logger.warning(
-                "invalid AI_PROVIDER_FIRST_TOKEN_TIMEOUT=%r; using default",
-                first_token_raw,
-            )
-
-    # env 兜底实例只在"配置指纹 + env 组成"完全没变时复用；任一模型配置
-    # 写入都会让指纹变化，从而自动重建（不再出现"第一次建实例就永久返回"）。
-    cache_key = _provider_env_cache_key(
-        provider_type, name, model, api_key, timeout_raw, first_token_raw
-    )
     with _provider_cache_lock:
-        if _provider_instance is not None and _provider_cache_key == cache_key:
-            return _provider_instance
+        if _provider_instance is None or _provider_explicit:
+            _provider_instance = ProviderFactory.create_provider(
+                ProviderType.MOCK, name="jarvis-assistant",
+                model="mock-model", api_key="[REDACTED]")
+            if not demo_mode_enabled():
+                logger.warning(
+                    "no real model configured (model registry empty); "
+                    "chat will return the model-not-configured notice "
+                    "instead of a generated reply -- configure a model "
+                    "key in model management")
+        return _provider_instance
 
-        instance = ProviderFactory.create_provider(provider_type, **create_kwargs)
-        if "timeout" in create_kwargs:
-            instance.timeout_source = "env"
-        _provider_instance = instance
-        _provider_cache_key = cache_key
-
-    # Provider info (no key material — not even a prefix: stdout/stderr commonly
-    # end up in CI logs and support bundles).
-    logger.info(
-        "Provider initialized: %s (name=%s, model=%s, key=%s)",
-        provider_type,
-        name,
-        model,
-        "configured" if api_key else "none",
-    )
-    # 默认就是 mock：没有注册表默认模型、也没有配真实 provider 时，聊天
-    # 不会编造回答，只会返回"未配置模型，请先配置模型密钥"（见
-    # MockProvider.generate）。只在新建实例时记一次（实例有缓存），让首启
-    # 排障能直接看到缺口，而不是对着一条"已初始化"的日志以为模型已接通。
-    # 演示模式下不告警：演示本来就是有意的。
-    if provider_type == ProviderType.MOCK and not demo_mode_enabled():
-        logger.warning(
-            "no real model configured (AI_PROVIDER_TYPE=mock, no model "
-            "registry entry); chat will return the model-not-configured "
-            "notice instead of a generated reply -- configure a model key "
-            "in model management"
-        )
-
-    return instance
 
 
 def provider_from_config(cfg: Dict[str, Any]) -> BaseProvider:
@@ -4626,35 +4498,30 @@ def resolve_provider(
     visible_to: Optional[Sequence[str]] = None,
     allow_unowned: bool = False,
     allow_owners: Optional[Sequence[str]] = None,
-    allow_env_fallback: bool = True,
 ) -> BaseProvider:
-    """按模型配置中心解析 provider；未配置或找不到时回退到 ``.env``。
+    """按模型注册表解析 provider（B23：无 env 兜底）。
 
-    每次调用都重新读取配置并构造实例 —— 这就是"保存后立即生效"的实现方式，
-    也刻意**不**复用进程级单例（单例会保留旧密钥/旧模型名）。
-
-    ``visible_to`` 是 Key 归属视角：给定后，指向他人 Key 的显式请求会抛出
-    ``ModelConfigError(403, KEY_OWNER_DENIED)``，绝不静默回退到 ``.env``。
-
-    ``allow_owners`` 在可见之上再加归属收窄（Key 不共用）：显式 ``model_id``
-    指向别人的 Key 时抛出 ``ACCOUNT_KEY_NOT_OWNED``。自动路由与显式选择
-    因此共用同一套归属口径。
-
-    ``allow_env_fallback=False``（成员账号）时，明明有其他模型却都不可见的情况下
-    返回 409，而不是拿机器级 ``.env`` Key 顶上 —— 成员只能用自己的 Key。
-    单账号老部署（``allow_env_fallback=True``）行为不变。
+    每次调用重新读取配置即时构造（保存后立即生效）。注册表为空
+    且 env 已配置时先一次性迁移再解析。``visible_to`` 给定后：
+    指向他人 Key 抛 403；成员（``allow_unowned=False``）无可见
+    模型抛 409，绝不拿机器级 env Key 顶上；根视角空注册表返回
+    诚实 mock（未配置提示）。
     """
     cfg = _registry_config(
-        model_id,
-        visible_to=visible_to,
-        allow_unowned=allow_unowned,
-        allow_owners=allow_owners,
-    )
+        model_id, visible_to=visible_to, allow_unowned=allow_unowned,
+        allow_owners=allow_owners)
+    if cfg is None and model_id is None:
+        _migrate_env_once()
+        cfg = _registry_config(
+            None, visible_to=visible_to, allow_unowned=allow_unowned,
+            allow_owners=allow_owners)
     if cfg is not None:
         return provider_from_config(cfg)
-    if visible_to is not None and (not allow_env_fallback or _has_enabled_models()):
+    if visible_to is not None and (not allow_unowned
+                                   or _has_enabled_models()):
         raise _no_visible_model_error()
     return get_provider()
+
 
 
 def _has_enabled_models() -> bool:
@@ -4712,28 +4579,18 @@ def _registry_config(
 
 def set_provider(provider: BaseProvider) -> None:
     """Set the global provider instance explicitly."""
-    global _provider_instance, _provider_cache_key, _provider_explicit
+    global _provider_instance, _provider_explicit
     with _provider_cache_lock:
         _provider_instance = provider
-        _provider_cache_key = None
         _provider_explicit = True
 
 
 def reset_provider() -> None:
     """Reset the global provider instance."""
-    global _provider_instance, _provider_cache_key, _provider_explicit
+    global _provider_instance, _provider_explicit
     with _provider_cache_lock:
         _provider_instance = None
-        _provider_cache_key = None
         _provider_explicit = False
-
-# Provider type detection helper
-
-
-def detect_provider_type_from_env() -> str:
-    """Detect and return provider type from environment variables."""
-    provider_type = os.environ.get("AI_PROVIDER_TYPE", ProviderType.MOCK)
-    return provider_type
 
 # Structured output utility functions
 

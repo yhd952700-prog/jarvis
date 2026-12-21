@@ -1650,10 +1650,21 @@ def local_session_allowed(request: Request) -> bool:
 def _model_configured() -> bool:
     """是否已有启用模型（决定前端是否展示唯一关卡「连模型」一屏）。"""
     try:
-        from ..ai.model_config import env_model_configured, get_model_config_store
+        from ..ai.model_config import get_model_config_store
 
         if any(m.get("enabled") for m in get_model_config_store().list_models()):
             return True
+        # B23：env 只作一次性迁移源——触发迁移后以注册表为准，
+        # 不再因 env 已配置就假报已配置（迁移跳过/失败即未配置）。
+        try:
+            from ..ai.providers import _migrate_env_once
+
+            _migrate_env_once()
+            if any(m.get("enabled")
+                   for m in get_model_config_store().list_models()):
+                return True
+        except Exception:  # noqa: BLE001 - 迁移触发失败按未配置
+            pass
         # W3：Model Hub 已设全局默认（工作台连接模型页）同样算已配置，
         # 否则连完模型横幅仍提示「尚未连接模型」。
         try:
@@ -1663,9 +1674,7 @@ def _model_configured() -> bool:
                 return True
         except Exception:  # noqa: BLE001 - Model Hub 探测失败不阻塞
             pass
-        # env 已配好真实模型（迁移被跳过/失败时记录可能还没生成）：
-        # 实际能真聊就不提示连模型（验收 D1）。
-        return env_model_configured()
+        return False
     except Exception:  # noqa: BLE001 - 探测失败按未配置处理，可跳过不阻塞
         return False
 
