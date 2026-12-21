@@ -2276,7 +2276,7 @@ def test_uninstall_removes_auto_login_credential_family() -> None:
     owned = iss_uninstall.index("if UninstallDataDirOwned")
     post = iss_uninstall.index("if CurUninstallStep = usPostUninstall")
     for name in family:
-        needle = f"DeleteFile(UninstallDataDir + '\\desktop\\{name}');"
+        needle = f"TryDeleteOwnedFile(UninstallDataDir + '\\desktop\\{name}');"
         assert needle in iss_uninstall, name
         assert owned < iss_uninstall.index(needle) < post, name
     # NSI: same family in the owned-data trace cleaner.
@@ -3839,3 +3839,81 @@ def test_uninstall_cert_remove_failure_aborts_all_faces() -> None:
     assert header.index("移除测试证书.cmd") < header.index(
         "移除失败时不要删除") < header.index(
         "再直接删除程序目录")
+
+
+def test_uninstall_auto_login_delete_failure_surfaced_all_faces() -> None:
+    """Hundredth C: auto-login credential deletion failure must
+    surface on every face.
+
+    The passwordless-login family (71C) is deleted
+    unconditionally so keeping the data directory and
+    reinstalling cannot silently restore passwordless login.
+    But no face checked the result: the ISS bare DeleteFile
+    calls ignore their return value and never register in
+    UninstallResidue (unlike the compliance files in the same
+    procedure, which go through TryDeleteOwnedFile), the NSI
+    trace cleaner Deletes without rechecking, and the zip
+    manual guidance step 5 has no confirm-deleted gate
+    (steps 2/3/6 gained theirs in 99C/98C/97C).  A locked
+    credential (desktop shell / antivirus holding it)
+    therefore survived a "successful" uninstall, and
+    reinstalling on the kept data silently restored
+    passwordless login -- contradicting the ISS prompt's
+    promise that reinstalling still requires logging in.
+    Like the data/program-tree deletion failures (97C/98C),
+    every face must delete-then-verify and surface any
+    residue explicitly (silent uninstall logs / nonzero
+    exit only, no dialog).
+    """
+    family = (
+        "auto-login.bin",
+        "auto-login.tmp",
+        "auto-login-consent.json",
+        "auto-login-consent.tmp",
+    )
+    # ISS: each family member goes through TryDeleteOwnedFile
+    # so a locked file lands in the UninstallResidue list
+    # surfaced at usPostUninstall; no bare DeleteFile remains.
+    iss_uninstall = ISS[ISS.index("procedure CurUninstallStepChanged"):]
+    owned = iss_uninstall.index("if UninstallDataDirOwned")
+    post = iss_uninstall.index("if CurUninstallStep = usPostUninstall")
+    for name in family:
+        needle = (
+            f"TryDeleteOwnedFile(UninstallDataDir + "
+            f"'\\desktop\\{name}');"
+        )
+        assert needle in iss_uninstall, (
+            f"ISS 免密凭据 {name} 未走残留登记删除，失败静默")
+        assert owned < iss_uninstall.index(needle) < post, name
+        bare = f"DeleteFile(UninstallDataDir + '\\desktop\\{name}');"
+        assert bare not in iss_uninstall, (
+            f"ISS 免密凭据 {name} 仍有裸 DeleteFile 静默路径")
+    # NSI: after the four Deletes, recheck existence and
+    # surface residue with warning + nonzero exit; silent
+    # uninstall logs only.
+    clean = NSI.split("Function un.JarvisCleanDataTraces", 1)[1].split(
+        "FunctionEnd", 1)[0]
+    last_delete = clean.index(
+        'Delete "$JarvisDataDir\\desktop\\auto-login-consent.tmp"')
+    recheck = clean[last_delete:]
+    for name in family:
+        assert (
+            f'${{FileExists}} "$JarvisDataDir\\desktop\\{name}"'
+            in recheck
+        ), f"NSI 免密凭据 {name} 删后未复核"
+    assert "免密登录凭据未能完全删除" in recheck, (
+        "NSI 免密凭据残留未显性警告")
+    assert "静默恢复免密登录" in recheck
+    assert "${IfNot} ${Silent}" in recheck, (
+        "NSI 静默卸载免密凭据残留不得弹框、只记日志")
+    assert "SetErrorLevel 1" in recheck, (
+        "NSI 免密凭据残留须非零退出，不得报卸载成功")
+    # Zip face: manual guidance step 5 states the same
+    # confirm-deleted gate before the data-directory step.
+    header = PS1.split("[CmdletBinding()]")[0]
+    assert "确认这一族已完全删除" in header, (
+        "zip 手动卸载指引第5步未写确认免密凭据族已删除")
+    assert "静默恢复免密登录" in header
+    assert header.index("auto-login.bin") < header.index(
+        "确认这一族已完全删除") < header.index(
+        "是否同时删除数据目录")
