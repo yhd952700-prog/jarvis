@@ -190,7 +190,7 @@ function Dump-BootLogs([string]$Tag) {
         if (-not (Test-Path -LiteralPath $logDir)) { continue }
         foreach ($f in Get-ChildItem -LiteralPath $logDir -Filter '*.log' -File -ErrorAction SilentlyContinue) {
             Write-Host "--- [$Tag] $($f.FullName) tail ---"
-            try { Get-Content -LiteralPath $f.FullName -Tail 120 -Encoding UTF8 | ForEach-Object { Write-Host $_ } } catch { }
+            try { Get-Content -LiteralPath $f.FullName -Tail 400 -Encoding UTF8 | ForEach-Object { Write-Host $_ } } catch { }
         }
     }
     $procs = Get-Process python,pythonw -ErrorAction SilentlyContinue
@@ -322,9 +322,9 @@ function Stop-Jarvis([int]$LauncherPid = 0) {
 $script:LastLoginDetail = ''
 function Test-Login([string]$Base) {
     # health 200 后登录仍可能瞬时连接失败（HTTP 0：网关后台启动期
-    # 连接重置，Run 50852468395 L09 实证）；只对连接失败重试 30s，
+    # 连接重置，Run 50852468395 L09 实证）；只对连接失败重试 120s（预热线程占 GIL 时登录可被饿住数十秒，Run 50855940376 L09），
     # 认证类失败（401/403 等）立即返回不掩盖。
-    $deadline = (Get-Date).AddSeconds(30)
+    $deadline = (Get-Date).AddSeconds(120)
     while ($true) {
         $r = Invoke-Http -Url "$Base/v1/auth/login" -Method 'POST' `
             -Body @{ principal = $script:Principal; secret = $script:Secret }
