@@ -871,6 +871,9 @@ Section "Jarvis 程序文件" SecMain
   ; 注入宏 ssPostInstall 删值，NSI 不另写 HKCU Environment 免双权威。
   ; 清除失败由收尾 PS1 删后回读警告（第一百零八批 C，同 ISS 跟踪
   ; 删值汇总警告）：旧信任锚残留时自动升级仍指向旧渠道，不静默。
+  ; 旧快捷方式删除失败由收尾 PS1 删后复核收集残留警告（第一百
+  ; 零九批 C，同 ISS 跟踪删链汇总警告）：opt-out/去重删不掉的
+  ; 链仍残留时不静默，NSI 不另删链免双权威。
   nsExec::ExecToLog 'powershell -NoProfile -ExecutionPolicy Bypass -File "$INSTDIR\Install-Jarvis.ps1" -SkipCopy -SetupMutexHeld$JarvisDataArg$JarvisBackupArg$JarvisDesktopArg$JarvisStartMenuArg$JarvisLaunchArg'
   Pop $0
   ${If} $0 != 0
