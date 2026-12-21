@@ -2033,8 +2033,25 @@ class SidecarSupervisor:
             self._queued_stop_generation = stop_generation
         # _stop_queued owns clearing the queued intent: on a
         # queued interruption it transfers the kill (and the
-        # intent) to a deferred owner instead (103B).
-        self._stop_queued(stop_generation)
+        # intent) to a deferred owner instead (103B). The
+        # handoff flag covers the segment one step earlier
+        # (111B): a Ctrl-C between the intent landing above
+        # and the queued body being entered left the intent
+        # standing with nobody owning the kill -- the child
+        # stood RUNNING past the explicit stop indefinitely.
+        # Only a not-yet-entered body transfers here; an
+        # interruption inside it is 103B's transfer or 101B's
+        # landing, never a second owner.
+        handoff = [False]
+        try:
+            self._stop_queued(stop_generation, _handoff=handoff)
+        except BaseException:
+            if not handoff[0]:
+                self._defer_interrupted_queued_kill(
+                    "dual-engine-sidecar-deferred-stop",
+                    lambda: self._stop_queued(
+                        stop_generation, deferred=True))
+            raise
 
     def _defer_interrupted_queued_kill(
             self, name: str,
@@ -2071,7 +2088,10 @@ class SidecarSupervisor:
                 "failed to start; intent stays standing")
 
     def _stop_queued(self, stop_generation: int, *,
-                     deferred: bool = False) -> None:
+                     deferred: bool = False,
+                     _handoff: list[bool] | None = None) -> None:
+        if _handoff is not None:
+            _handoff[0] = True
         kill_started = False
         acquired = False
         transferred = False
@@ -2968,11 +2988,30 @@ class SidecarSupervisor:
         # fail closed immediately even while a concurrent restart is
         # still spawning; the stop below then kills whatever came up.
         latch_generation = self._latch_emergency_stop()
-        return self._emergency_stop_queued(latch_generation)
+        # Handoff twin (111B plain-stop face): a Ctrl-C
+        # between the latch landing and the queued kill
+        # body being entered left the child RUNNING under
+        # the latch with nobody owning the kill. Transfer
+        # to the deferred owner under the original latch
+        # generation (68B stand-down unchanged), re-raise.
+        handoff = [False]
+        try:
+            return self._emergency_stop_queued(
+                latch_generation, _handoff=handoff)
+        except BaseException:
+            if not handoff[0]:
+                self._defer_interrupted_queued_kill(
+                    "dual-engine-sidecar-deferred-emergency-stop",
+                    lambda: self._emergency_stop_queued(
+                        latch_generation, deferred=True))
+            raise
 
     def _emergency_stop_queued(
             self, latch_generation: int, *,
-            deferred: bool = False) -> bool:
+            deferred: bool = False,
+            _handoff: list[bool] | None = None) -> bool:
+        if _handoff is not None:
+            _handoff[0] = True
         kill_started = False
         acquired = False
         try:
