@@ -48,29 +48,31 @@ class EgressEntry:
     egress: bool = True
 
 
+# 披露面改指 ui2 作者源（console 十查·插件/事件，patch3 分片1）：
+# ui2 设置/关于面经 /v1/network/egress 渲染本登记表（唯一真相），
+# 旧驾驶舱页面不再是披露权威，删树不丢披露证据。
+_UI2_DISCLOSURE = "ui2-clean/index.html"
+
 _MODEL_DISCLOSURE = (
     "installer/assets/BEFORE-INSTALL.txt",
-    "console-src/src/pages/ModelManager.tsx",
-    "console-src/src/pages/Settings.tsx",
-    "console-src/src/pages/About.tsx",
+    _UI2_DISCLOSURE,
 )
 
 _RESEARCH_DISCLOSURE = (
     "installer/assets/BEFORE-INSTALL.txt",
     "scripts/first_run_wizard.py",
     "scripts/first_run_gui.py",
-    "console-src/src/pages/Settings.tsx",
-    "console-src/src/pages/About.tsx",
+    _UI2_DISCLOSURE,
 )
 
 _INTEGRATION_DISCLOSURE = (
     "installer/assets/BEFORE-INSTALL.txt",
-    "console-src/src/pages/About.tsx",
+    _UI2_DISCLOSURE,
 )
 
 _OPS_DISCLOSURE = (
     "installer/assets/BEFORE-INSTALL.txt",
-    "console-src/src/pages/About.tsx",
+    _UI2_DISCLOSURE,
 )
 
 #: 域名 -> 登记。键必须是小写主机名（不含协议、路径、端口）。

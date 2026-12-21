@@ -640,6 +640,21 @@ def mount_console(
         """
         path = str(request.scope.get("path") or "")
         method = str(request.scope.get("method") or "").upper()
+        # 动态路由观察盲区（patch3 分片1）：非 GET/HEAD 命中旧前缀
+        # 同样证明仍有客户端指着旧入口，删除门双归零不得漏计；
+        # 计数后仍返回 None 保 JSON 404，不拿外壳顶 API 写请求。
+        _rel_early = path.lstrip("/")
+        if exc.status_code == 404 and method not in ("GET", "HEAD") \
+                and (_rel_early == "console"
+                     or _rel_early.startswith("console/")):
+            hits = int(getattr(app.state, "legacy_console_hits", 0) or 0) + 1
+            app.state.legacy_console_hits = hits
+            if hits == 1:
+                logger.warning(
+                    "旧 console 前缀 /console/* 被访问（退役观察计数开始）；"
+                    "ui2 是唯一前端权威，默认入口在根路径"
+                )
+            return None
         # Only a browser navigation is a client-side route. A non-GET/HEAD
         # request under an unknown path is an API call that missed, and must
         # keep its JSON 404 -- handing it an HTML page would be the same class
