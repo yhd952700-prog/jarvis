@@ -3092,3 +3092,57 @@ def test_uninstall_entry_version_major_minor_all_faces() -> None:
         "ISS 覆盖旧登记未回填 VersionMajor（NSI 项与两蜂巢 _is1 项）")
     assert post.count("'VersionMinor',") >= 3, (
         "ISS 覆盖旧登记未回填 VersionMinor（NSI 项与两蜂巢 _is1 项）")
+
+
+def test_uninstall_entry_language_all_faces() -> None:
+    """Eighty-seventh C: the product UI is Chinese on every
+    face (ISS defaults to chinesesimplified with no language
+    dialog, english is only an installer-messages fallback;
+    NSI ships SimpChinese only; the zip PS1 is Chinese), yet
+    no face explicitly writes the standard Language DWORD
+    (zh-CN, 2052) on its uninstall entry and the 63C
+    cross-face same-dir sync never backfills it -- the NSI
+    hand-written entry certainly lacks it, so inventory
+    tooling reading ARP language cannot tell the product
+    locale however it was installed, and overlaying from
+    another face leaves the pre-existing entry missing or
+    stale.  NSI must register Language 2052 on its own entry
+    before the finishing PS1 (27C half-install completeness),
+    and the PS1 and ISS same-dir syncs must backfill it on
+    pre-existing same-dir entries of both faces (the ISS sync
+    also covers its own hive's _is1 entry, so no reliance on
+    Inno writing it itself), never creating another face's
+    entry.  The zip face owns no entry; its overlay path is
+    the PS1 backfill.  One product language everywhere:
+    zh-CN, not the ISS english messages fallback.
+    """
+    bs = chr(92)
+    uninstall_key = (
+        f"Software{bs}Microsoft{bs}Windows{bs}CurrentVersion"
+        f"{bs}Uninstall{bs}Jarvis"
+    )
+    # The product language is zh-CN on every face.
+    assert 'Name: "chinesesimplified"' in ISS
+    assert "ShowLanguageDialog=no" in ISS
+    assert '!insertmacro MUI_LANGUAGE "SimpChinese"' in NSI
+    # NSI registers Language on its own entry.
+    assert (
+        f'WriteRegDWORD HKLM "{uninstall_key}" "Language" 2052'
+    ) in NSI, "NSI 卸载登记未写 Language，清单语言检测读不到"
+    # PS1 backfills Language inside the same-dir sync for the
+    # NSI entry and the ISS _is1 entries, same LCID.
+    sync = PS1.split("# 跨面卸载项版本同步", 1)[1].split(
+        "# 升级环境下发", 1)[0]
+    assert sync.count('-Name "Language"') == 2, (
+        "PS1 覆盖旧登记未回填 Language（NSI 项与 _is1 项）")
+    assert sync.count('-Name "Language" -Value 2052') == 2, (
+        "PS1 回填语言与产品 zh-CN 2052 不一致")
+    # ISS backfills Language in its same-dir sync: the NSI
+    # entry plus both _is1 hives (the hive Inno did not write
+    # this run would otherwise keep the missing/stale value).
+    post = ISS.split("procedure CurStepChanged", 1)[1].split(
+        "ProgramFallback", 1)[0]
+    assert post.count("'Language', 2052") >= 3, (
+        "ISS 覆盖旧登记未回填 Language（NSI 项与两蜂巢 _is1 项）")
+    assert "'Language', 1033" not in post, (
+        "ISS 把安装器英文文案回退误登记为产品语言")
