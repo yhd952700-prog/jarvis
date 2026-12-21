@@ -9069,3 +9069,100 @@ def test_descendant_capture_thread_not_fully_stopped(monkeypatch):
     assert sup.restart()["status"] == "ok"
     sup.stop()
     assert wait_until(sup.is_fully_stopped, timeout_s=5.0)
+
+
+@pytest.mark.skipif(os.name != "posix", reason="setsid descendants are POSIX")
+def test_crash_respawn_not_beside_pipe_holding_grandchild(
+        tmp_path, monkeypatch):
+    # 97B: 95B made a pump blocked on a held pipe the only
+    # surface that knows an uncaptured setsid grandchild
+    # lives, and stop / cleanup landings wait for pump EOF --
+    # but automatic crash recovery never checked the pumps.
+    # The child crashed, the group sweep saw an empty group
+    # and an empty descendant snapshot, and the monitor
+    # respawned a fresh child RUNNING beside the live orphan
+    # (status orphaned=[], needs_manual_restart=False), the
+    # old pumps standing only in the aux ledger with no
+    # owner. A blocked pump means something lives: automatic
+    # respawn must not start beside it. The monitor holds
+    # recovery-blocked FAILED and resumes the same bounded
+    # recovery once the pipe holder dies and the pumps EOF.
+    import json as _json
+
+    real_entry = (Path(__file__).resolve().parents[1]
+                  / "sidecar" / "src" / "server.ts")
+    entry_dir = tmp_path / "src"
+    entry_dir.mkdir()
+    entry = entry_dir / "server.ts"
+    entry.write_text(
+        'import {spawn} from "node:child_process";\n'
+        'import * as fs from "node:fs";\n'
+        'const gc = spawn(process.execPath,'
+        ' ["-e", "setTimeout(()=>{},60000)"],'
+        ' {stdio: "inherit", detached: true});\n'
+        'gc.unref();\n'
+        'fs.writeFileSync(new URL("./gc.pid", import.meta.url),'
+        ' String(gc.pid));\n'
+        f'await import({_json.dumps(real_entry.as_uri())});\n',
+        encoding="utf-8")
+    sup = SidecarSupervisor(SidecarConfig(
+        server_entry=entry, startup_timeout_s=10.0,
+        shutdown_grace_s=2.0, request_timeout_s=5.0,
+        backoff_base_s=0.1, backoff_max_s=1.0,
+        health_probe_interval_s=60.0, health_probe_timeout_s=2.0))
+    gc_pid = None
+    try:
+        sup.start()
+        assert sup.health()["status"] == "ok"
+        old_pid = sup.pid
+        gc_pid = int((entry_dir / "gc.pid").read_text(
+            encoding="utf-8"))
+        assert _pid_alive(gc_pid)
+        # Capture-miss model (95B): the grandchild is in no
+        # snapshot and no later scan records it; its inherited
+        # pipe write ends are the only trace.
+        with sup._lock:
+            child = sup._child
+        assert child is not None
+        captured = getattr(child.proc, "_descendants", None)
+        if captured is not None:
+            captured.clear()
+        monkeypatch.setattr(
+            SidecarSupervisor, "_capture_descendants",
+            classmethod(lambda cls, proc: None))
+        # Crash the child only; the setsid grandchild (own
+        # group) survives holding both pipes.
+        sup.kill_child_for_test()
+        assert wait_until(
+            lambda: sup.status()["state"] == "failed",
+            timeout_s=10.0), (
+            "monitor respawned beside a pipe-holding orphan "
+            f"instead of holding recovery: {sup.status()}")
+        status = sup.status()
+        assert status["pid"] is None, status
+        assert _pid_alive(gc_pid), "model broken: grandchild died"
+        # No fresh child came up beside the orphan.
+        assert sup.pid is None
+        assert old_pid is not None
+        # Once the pipe holder dies the pumps EOF and the
+        # same bounded recovery resumes on its own (the
+        # wrapper spawns a fresh grandchild; capture stays
+        # disabled by monkeypatch, so stop through the same
+        # honest pump path and kill it by pid file).
+        os.kill(gc_pid, signal.SIGKILL)
+        assert wait_until(
+            lambda: sup.pid is not None
+            and sup.status()["state"] == "running",
+            timeout_s=15.0), (
+            f"recovery never resumed after pipe EOF: "
+            f"{sup.status()}")
+        assert sup.health()["status"] == "ok"
+        gc_pid = int((entry_dir / "gc.pid").read_text(
+            encoding="utf-8"))
+        sup.stop()
+        assert not sup.is_fully_stopped(), sup.status()
+    finally:
+        if gc_pid is not None and _pid_alive(gc_pid):
+            os.kill(gc_pid, signal.SIGKILL)
+        sup.stop()
+    assert wait_until(sup.is_fully_stopped, timeout_s=5.0)
