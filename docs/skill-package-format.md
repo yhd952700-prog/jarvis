@@ -90,7 +90,7 @@ dependencies:
 
 ## 5. 安全模型（不因生态开放而降级）
 
-- **声明 ≠ 授权**：包声明的权限清单经词表校验、装前摊开、高风险须显式确认，分享时进签名清单防篡改；仍只用于展示与登记。脚本能不能跑，只由
+- **声明 ≠ 授权**：包声明的权限清单经词表校验、装前摊开、高风险须显式确认，分享时进 Ed25519 签名清单（designed tamper-evident；runtime integrity currently UNVERIFIED — pending independent verification）；仍只用于展示与登记。脚本能不能跑，只由
   `runtime.entrypoints` 声明 + Boss 首次运行审批决定；审批按
   （技能, 入口, 包哈希, 脚本哈希）绑定，包一变自动失效。
 - **没有静默提权路径**：安装/升级不启用技能、不产生审批、不改能力目录；

@@ -23,6 +23,7 @@ regressed 才停降级；成功率 Beta 后验判定由 TS rate 核内嵌）
 
 from __future__ import annotations
 
+import logging
 import os
 import threading
 import time
@@ -30,6 +31,8 @@ from typing import Any
 
 from src.common.atomic_write import atomic_write_json, load_json_state
 from src.common.data_paths import workspace_store_path
+
+logger = logging.getLogger(__name__)
 
 _STATE_ENV = "JARVIS_ROUTING_QUALITY_FILE"
 _LOCK = threading.Lock()
@@ -212,8 +215,17 @@ def quality_status(path: str | None = None) -> dict[str, Any]:
 
 
 def light_allowed(path: str | None = None) -> bool:
-    """聊天分级门：质量账故障时按允许（不拖垮聊天），判定在案。"""
+    """聊天分级门：质量账故障时按允许（不拖垮聊天），判定在案。
+
+    Fail-open is the documented chat contract, not a success claim:
+    the ledger fault is logged as degraded and no quality verdict
+    is fabricated (record/status still fail closed)."""
+    allowed = True
     try:
-        return bool(quality_status(path)["light_allowed"])
+        allowed = bool(quality_status(path)["light_allowed"])
     except Exception:  # noqa: BLE001 - 质量账故障不拦聊天主链
-        return True
+        logger.warning(
+            "routing quality ledger unavailable; light tier allowed "
+            "by fail-open chat contract (degraded, no verdict)",
+            exc_info=True)
+    return allowed
