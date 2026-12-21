@@ -1909,3 +1909,58 @@ def test_cross_face_overlay_refreshes_stale_version_registration() -> None:
              and "Install-Jarvis.ps1" in line]
     finish = [line for line in calls if "-PreflightOnly" not in line]
     assert len(finish) == 1, finish
+
+
+def test_nsi_uninstall_broadcasts_environment_change() -> None:
+    """Sixty-fourth C: NSI uninstall deleted env values silently.
+
+    The HKCU Environment upgrade values (backup root, trust-anchor
+    public key, manifest URL) are removed on uninstall by every
+    face, and every other face broadcasts WM_SETTINGCHANGE so
+    Explorer and already-running processes drop them from their
+    environment blocks: ISS via ChangesEnvironment=yes (setup and
+    uninstall), PS1 via SetEnvironmentVariable User target (which
+    broadcasts on write and on $null delete, 57C).  NSI uninstall
+    used bare DeleteRegValue with no broadcast, so after an NSI
+    uninstall the running session kept JARVIS_UPGRADE_* -- stale
+    backup root and a stale trust anchor -- in every process
+    spawned from Explorer until logoff, contradicting the
+    "uninstalled, trust anchor gone" contract.  NSI must send
+    WM_SETTINGCHANGE ("Environment") to HWND_BROADCAST after the
+    three deletes, with a timeout so a hung top-level window
+    cannot hang the uninstaller.
+    """
+    # Baselines: ISS broadcasts, PS1 writes/deletes via the
+    # broadcasting User-target API.
+    assert "ChangesEnvironment=yes" in ISS
+    assert ISS.count("uninsdeletevalue") >= 3
+    assert (
+        '[System.Environment]::SetEnvironmentVariable('
+        '"JARVIS_UPGRADE_PUBLIC_KEY", $null, "User")' in PS1
+    )
+    # NSI deletes the same three values in its Uninstall section.
+    uninstall = NSI.split('Section "Uninstall"', 1)[1]
+    for name in (
+        "JARVIS_UPGRADE_BACKUP_ROOT",
+        "JARVIS_UPGRADE_PUBLIC_KEY",
+        "JARVIS_UPGRADE_MANIFEST_URL",
+    ):
+        assert f'DeleteRegValue HKCU "Environment" "{name}"' in uninstall, name
+    # ...and broadcasts the change afterwards (red before 64C).
+    assert '!include "WinMessages.nsh"' in NSI, (
+        "NSI 卸载删环境值须广播 WM_SETTINGCHANGE（WinMessages 未引入）"
+    )
+    broadcast = (
+        'SendMessage ${HWND_BROADCAST} ${WM_SETTINGCHANGE} 0 '
+        '"STR:Environment" /TIMEOUT=5000'
+    )
+    assert broadcast in uninstall, (
+        "NSI 卸载删 JARVIS_UPGRADE_* 后未广播环境变更，"
+        "运行中会话仍留陈旧备份根/信任锚"
+    )
+    last_delete = uninstall.rindex(
+        'DeleteRegValue HKCU "Environment" "JARVIS_UPGRADE_MANIFEST_URL"'
+    )
+    assert uninstall.index(broadcast) > last_delete, (
+        "环境变更广播须在三个值删完之后"
+    )

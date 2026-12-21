@@ -508,6 +508,25 @@ class SidecarSupervisor:
                 # recovering, never reported as running/ok.
                 state = SupervisorState.RESTARTING
             state_value = state.value
+            # Plain stop intent pending (64B): the kill may
+            # still queue behind a lifecycle holder with the
+            # child RUNNING, but call/ensure/health already
+            # refuse (63B) -- reporting running +
+            # needs_manual_restart=False dressed that window
+            # up as healthy/判定正常 on health surfaces.
+            # The standing truth is stopping, and only an
+            # explicit restart recovers.
+            stop_pending = (
+                self._child_stop_generation is not None
+                and self._child_stop_generation
+                != self._stop_generation
+                and self._state in (
+                    SupervisorState.RUNNING,
+                    SupervisorState.STARTING,
+                    SupervisorState.RESTARTING,
+                    SupervisorState.STOPPING))
+            if stop_pending:
+                state_value = SupervisorState.STOPPING.value
             if (state is SupervisorState.STOPPED
                     and not self._ever_started
                     and not self._emergency_stopped
@@ -529,6 +548,7 @@ class SidecarSupervisor:
                 and self._monitor.is_alive()
                 and not self._emergency_stopped
                 and not global_estop
+                and not stop_pending
                 and (self._recovery_blocked_by_survivor
                      or (orphaned_pids
                          and self._state is SupervisorState.RUNNING)))
@@ -542,7 +562,8 @@ class SidecarSupervisor:
                 # "manual restart" while the settings button —
                 # gated on this flag — never appeared.
                 "needs_manual_restart": bool(
-                    self._emergency_stopped
+                    stop_pending
+                    or self._emergency_stopped
                     or (orphaned_pids
                         and not survivor_auto_recovery)
                     or (self._state is SupervisorState.FAILED
@@ -1072,6 +1093,32 @@ class SidecarSupervisor:
             raise SidecarCancelled()
         with self._lock:
             stop_generation_at_entry = self._stop_generation
+            stop_pending_at_entry = (
+                self._child_stop_generation is not None
+                and self._child_stop_generation
+                != self._stop_generation
+                and self._state in (
+                    SupervisorState.RUNNING,
+                    SupervisorState.STARTING,
+                    SupervisorState.RESTARTING,
+                    SupervisorState.STOPPING))
+        if stop_pending_at_entry:
+            # Entered after the plain stop intent landed
+            # (64B), kill still queued: queueing here either
+            # returned ok over the condemned child or, behind
+            # the stop, respawned a fresh child over the
+            # completed stop -- resurrecting what the
+            # explicit stop shut down. Refuse promptly like
+            # call/ensure (63B); restart() entered after the
+            # stop is the manual recovery, and a start after
+            # the stop has completed (STOPPED) stays an
+            # explicit action.
+            raise SidecarError(
+                ErrorCode.SIDECAR_UNAVAILABLE,
+                "sidecar_stopped: stop requested; "
+                "manual restart required",
+                retryable=True,
+            )
         # Queued fence (54B cancel, 55B global stop; restart
         # 34B twin): ensure_running's lazy first start blocked
         # here on the lifecycle lock ignoring cancel, then

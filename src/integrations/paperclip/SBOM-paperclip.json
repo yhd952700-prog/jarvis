@@ -1213,6 +1213,29 @@
         "src/ai/ops_console.py"
       ],
       "wiring_status": "wired default on: ledger drilldown"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated activity view)",
+      "jarvis_path": "src/dual_engine/ops_activity.py",
+      "jarvis_paths": [
+        "src/dual_engine/ops_activity.py",
+        "sidecar/src/ops-activity.ts",
+        "src/ai/ops_console.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine sixty-fourth batch A (2026-12-20): ops activity judgement (observe principal/actor/empty fallback match, state_change exclusion, 20-item cap after full scan; replay stable float(timestamp or 0) sort, correlation filter after sort, step numbers keeping sorted position) true-ported to TypeScript sole authority sidecar/src/ops-activity.ts (IPC ops.activity, Space envelope guard with global_legacy bucket, fail-closed no fallback); Python src/ai/ops_console.py observe_bot/replay_task judgement deleted, adapter only over src/dual_engine/ops_activity.py (audit events, pump status and ops store stay Python single truth; only typed facts -- identity-encoded principal/actor/bot/correlation/task codes, system event_type string or non-string kind, float-conversion outcome facts -- cross IPC, never a bot id, principal/correlation id, timestamp, outcome or credential). Validator judgement form after packages/shared/src/validators/*; JARVIS criteria preserved verbatim (80000-case differential parity vs deleted Python, 0 mismatches).",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/ops-activity.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/ai/ops_console.py"
+      ],
+      "wiring_status": "wired default on: ops activity"
     }
   ],
   "note": "Per-module SBOM registration (source of truth for the ported-upstream components). Merged into the root CycloneDX SBOM docs/compliance/sbom-cyclonedx.json by scripts/generate_sbom.py (ported-components step reads this file); do not hand-edit the generated root inventory.",
