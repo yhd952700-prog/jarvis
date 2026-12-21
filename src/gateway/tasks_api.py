@@ -176,6 +176,16 @@ def _visible_task_or_none(ledger, viewer: Any, task_id: str) -> Optional[Dict[st
     return task
 
 
+class CreateTaskRequest(BaseModel):
+    title: str = Field(min_length=1, max_length=500, description="任务标题")
+    description: str = Field(default="", max_length=4000)
+    space_id: Optional[str] = Field(default=None, max_length=128)
+    assignee_type: str = Field(default="none", max_length=32)
+    assignee_id: str = Field(default="", max_length=128)
+    assignee_name: str = Field(default="", max_length=128)
+    priority: Optional[str] = Field(default=None, max_length=32)
+
+
 class MigrateRequest(BaseModel):
     force: bool = Field(default=False, description="源指纹未变也重跑一次")
 
@@ -324,6 +334,54 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
             return _ledger().rollback_migration(req.migration_id)
         except LedgerError as exc:
             raise _http_from_ledger(exc) from exc
+
+    # ── 创建（任务合一统一入口，2026-12-21）─────────────────
+
+    @router.post("", status_code=201)
+    def create_task(
+        req: CreateTaskRequest,
+        viewer: Any = Depends(dependency),
+        idempotency_key: Optional[str] = Header(
+            None, alias="Idempotency-Key"),
+    ) -> Dict[str, Any]:
+        """统一台账创建：空间/团队/定时视图之外的人工派任务入口。
+        owner 取服务端 viewer 真值；带 space_id 须本人是该 Space
+        成员（root 不限），跨 Space 中性 404。"""
+        from .ai_management import _as_viewer, default_account_id
+
+        real = _as_viewer(viewer)
+        owner = real.principal if real is not None else default_account_id()
+        if req.space_id and real is not None:
+            from ..company_space import get_company_space_store
+
+            _store = get_company_space_store()
+            _visible = _store.get_space(req.space_id, [real.principal])
+            if not _visible and not (
+                    real.is_root and _store.get_space(req.space_id)):
+                raise HTTPException(
+                    404, detail={"code": "company_or_space_not_found",
+                                 "message": "找不到该 Space"})
+
+        def _do():
+            try:
+                task = _ledger().create_task(
+                    title=req.title, description=req.description,
+                    owner_account_id=owner, space_id=req.space_id,
+                    assignee_type=req.assignee_type,
+                    assignee_id=req.assignee_id,
+                    assignee_name=req.assignee_name,
+                    priority=req.priority, source="manual")
+            except LedgerError as exc:
+                raise _http_from_ledger(exc) from exc
+            _emit_task_lifecycle(
+                str(task["task_id"]), str(task["status"]),
+                title=str(task.get("title") or ""),
+                assignee=task.get("assignee"))
+            return {"task": task}
+
+        return idempotent_response(
+            owner, idempotency_key, "POST", "/v1/tasks",
+            req.model_dump(), 201, _do)
 
     # ── 查询 ────────────────────────────────────────────────
 

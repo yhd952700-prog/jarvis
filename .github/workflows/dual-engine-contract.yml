@@ -39,6 +39,7 @@ on:
       - "src/artifacts/cli.py"
       - "src/common/rate_judgement.py"
       - "src/evaluation/metrics.py"
+      - "src/kernels/memory/sleep.py"
       - "src/evaluation/human_eval.py"
       - "src/ai/ops_console.py"
       - "src/ai/rss_monitor.py"
@@ -229,6 +230,7 @@ on:
       - "src/artifacts/cli.py"
       - "src/common/rate_judgement.py"
       - "src/evaluation/metrics.py"
+      - "src/kernels/memory/sleep.py"
       - "src/evaluation/human_eval.py"
       - "src/ai/ops_console.py"
       - "src/ai/rss_monitor.py"
@@ -568,6 +570,7 @@ jobs:
             tests/test_dual_engine_task_dimensions.py \
             tests/test_dual_engine_usage_spend.py \
             tests/test_dual_engine_evaluation_aggregate.py \
+            tests/test_dual_engine_memory_sleep.py \
             tests/test_dual_engine_protocol_jsonschema_equivalence.py \
             tests/test_dual_engine_recovery.py \
             tests/test_dual_engine_routines_schedule.py \
