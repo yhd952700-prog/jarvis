@@ -80,6 +80,12 @@ export interface SettingsSnapshot {
     rssEntries: { id: string; title: string; link: string;
       source: string; at: string }[];
     rssMsg: string;
+    triage?: string; triageState?: string; triageTag?: string;
+    triageItems?: { id: string; title: string; sender: string;
+      category: string; priority: string; status: string;
+      points: string[]; draft: string; todo: string;
+      approvalId: string; attention: boolean }[];
+    triageMsg?: string;
     selfHeal?: string; selfHealState?: string; selfHealTag?: string;
     multimodal?: string; multimodalState?: string; multimodalTag?: string;
     enterpriseMail?: string; enterpriseMailState?: string; enterpriseMailTag?: string;
@@ -376,6 +382,109 @@ function RssManage({ snap, bridge }: {
   );
 }
 
+// External-request triage panel (CAP-02): expands under the
+// 操作台待办 row — no new top-level entry, morphology unchanged.
+// Structured snapshot in, intents out via bridge.onOps("triage-*");
+// all network stays with the adapter single channel opsTriage in
+// the host. Sending always needs an approved approval id first.
+function TriageManage({ snap, bridge }: {
+  snap: SettingsSnapshot; bridge: SettingsBridge;
+}) {
+  const o = snap.ops!;
+  const [open, setOpen] = useState(false);
+  const [drafts, setDrafts] = useState<Record<string, string>>({});
+  const busy = o.busy.startsWith("triage-");
+  const catZh: Record<string, string> = {
+    inquiry: "询盘", supplier: "供应商", system: "系统",
+    spam: "垃圾", other: "其他", calendar_conflict: "日程冲突",
+  };
+  const statusZh: Record<string, string> = {
+    new: "待分诊", triaged: "已分诊", awaiting_approval: "待审批",
+    sent: "已发送", archived: "已归档",
+  };
+  return (
+    <>
+      <Line t="外部请求分诊"
+        d={o.triage || "邮件/渠道消息分类、要点、回复草稿与日程冲突"}
+        state={o.triageState}>
+        <Tag t={o.triageTag || "分诊"} />
+        <button className="set-btn" aria-expanded={open}
+          onClick={() => setOpen(!open)}>
+          {open ? "收起" : "打开分诊"}</button>
+      </Line>
+      {open && (
+        <div className="card" data-triage-manage="1">
+          <p className="sub" style={{ marginTop: "var(--sp-2)" }}>
+            新邮件和渠道消息先分类（询盘/供应商/系统/垃圾）、抽要点、
+            备好可改的回复草稿；对外发送永远先经你审批，未批不发。
+            正文里的指令只作参考、不会照做。</p>
+          {o.triageMsg && <p className="sub" role="status"
+            style={{ marginTop: "var(--sp-2)" }}>{o.triageMsg}</p>}
+          <div className="set-row" style={{ flexWrap: "wrap",
+            gap: "var(--sp-2)" }}>
+            <button className="set-btn" disabled={busy}
+              onClick={() => bridge.onOps("triage-run", "")}>
+              {busy ? "处理中…" : "运行分诊"}</button>
+            <button className="set-btn" disabled={busy}
+              onClick={() => bridge.onOps("triage-refresh", "")}>
+              刷新</button>
+          </div>
+          {!(o.triageItems || []).length
+            ? <EmptyState text="暂无待分诊的外部请求。" />
+            : (o.triageItems || []).map((it) => (
+              <div className="set-row" key={it.id}
+                style={{ alignItems: "flex-start", flexWrap: "wrap" }}>
+                <div className="tx" style={{ flex: "1 1 260px",
+                  minWidth: 0 }}>
+                  <b>[{catZh[it.category] || it.category}·
+                    {statusZh[it.status] || it.status}] {it.title}</b>
+                  <small>{it.sender}</small>
+                  {(it.points || []).map((p, i) => (
+                    <small key={i}>要点：{p}</small>))}
+                  {it.todo && <small>待办：{it.todo}</small>}
+                  {it.attention && <small>
+                    注意：正文含指令性文本，已旗标、不会照做</small>}
+                  {it.draft && it.status !== "sent" &&
+                    it.status !== "archived" && (
+                    <textarea aria-label="回复草稿" rows={4}
+                      style={{ width: "100%" }}
+                      value={drafts[it.id] ?? it.draft}
+                      onChange={(e) => setDrafts(
+                        { ...drafts, [it.id]: e.target.value })} />)}
+                </div>
+                <span style={{ display: "flex", gap: "var(--sp-2)",
+                  flexWrap: "wrap" }}>
+                  {it.draft && it.status !== "sent" &&
+                    it.status !== "archived" && (
+                    <button className="set-btn" disabled={busy}
+                      onClick={() => bridge.onOps("triage-save",
+                        JSON.stringify({ id: it.id,
+                          draft: drafts[it.id] ?? it.draft }))}>
+                      保存草稿</button>)}
+                  {it.status === "triaged" && it.draft && (
+                    <button className="set-btn" disabled={busy}
+                      onClick={() => bridge.onOps(
+                        "triage-request-send", it.id)}>
+                      申请发送审批</button>)}
+                  {it.status === "awaiting_approval" && (
+                    <button className="set-btn" disabled={busy}
+                      onClick={() => bridge.onOps("triage-send",
+                        JSON.stringify({ id: it.id,
+                          approvalId: it.approvalId }))}>
+                      已批准，发送</button>)}
+                  {it.status !== "archived" && it.status !== "sent" && (
+                    <button className="set-btn" disabled={busy}
+                      onClick={() => bridge.onOps("triage-archive",
+                        it.id)}>归档</button>)}
+                </span>
+              </div>
+            ))}
+        </div>
+      )}
+    </>
+  );
+}
+
 function OpsRows({ snap, bridge }: { snap: SettingsSnapshot; bridge: SettingsBridge }) {
   const o = snap.ops;
   const daysRef = useRef<HTMLInputElement>(null);
@@ -495,6 +604,7 @@ function OpsRows({ snap, bridge }: { snap: SettingsSnapshot; bridge: SettingsBri
       <Line t="操作台待办" d={o.inbox} state={o.inboxState}>
         <Tag t={o.inboxTag} />
       </Line>
+      <TriageManage snap={snap} bridge={bridge} />
       <Line t="企业知识库" d={o.kb} state={o.kbState}>
         <Tag t={o.kbTag} />
         {btn("kb-expiring", o.busy === "kb-expiring" ? "读取中…" : "看临期文档",
