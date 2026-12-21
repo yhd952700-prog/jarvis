@@ -591,16 +591,24 @@ def wait_healthy(rep: Report, timeout: int = 300) -> bool:
     return False
 
 
-def assert_posture(rep: Report) -> bool:
-    """Production must boot with the CRITICAL policy posture armed."""
-    status, payload = http_json("GET", "/v1/policy/enforcement")
-    if status != 200:
+def assert_posture(rep: Report, token: Optional[str]) -> bool:
+    """Production must boot with the CRITICAL policy posture armed.
+
+    GET /v1/policy/enforcement requires a human principal
+    (require_human_principal), so this runs AFTER bootstrap + login with
+    the session token -- unauthenticated it is 401 by design, which says
+    nothing about the posture (run 50614740055 read that 401 as a FAIL).
+    """
+    status, payload = http_json("GET", "/v1/policy/enforcement", token=token)
+    if status != 200 or not isinstance(payload, dict):
         rep.check("production CRITICAL posture armed", False,
-                  "enforcement status=%s" % status)
+                  "enforcement status=%s payload=%s"
+                  % (status, json.dumps(payload, ensure_ascii=False)[:180]))
         return False
     blob = json.dumps(payload, ensure_ascii=False)
-    armed = payload.get("armed_actions") or payload.get("armed") or []
-    ok = ("CRITICAL" in blob) or (isinstance(armed, list) and len(armed) > 0)
+    ok = (payload.get("spec") == "CRITICAL" and payload.get("enabled") is True
+          and bool(payload.get("enforced_actions"))
+          and not payload.get("config_error"))
     return rep.check("production CRITICAL posture armed", ok, blob[:220])
 
 
@@ -611,11 +619,13 @@ def assert_fail_closed_before_bootstrap(rep: Report, password: str) -> bool:
     ok = rep.check("fresh deployment has zero login-eligible humans",
                    status == 200 and eligible == 0,
                    "status=%s login_eligible_humans=%r" % (status, eligible))
-    status, _ = http_json("POST", "/v1/auth/login",
-                          body={"principal": BOOTSTRAP_PRINCIPAL,
-                                "password": password})
+    status, payload = http_json("POST", "/v1/auth/login",
+                                body={"principal": BOOTSTRAP_PRINCIPAL,
+                                      "secret": password})
     return rep.check("login rejected before bootstrap (fail-closed)",
-                     status in (401, 403, 400), "status=%s" % status) and ok
+                     status in (401, 403, 400),
+                     "status=%s payload=%s"
+                     % (status, json.dumps(payload, ensure_ascii=False)[:180])) and ok
 
 
 def bootstrap_first_human(rep: Report, project: str, env_file: Path,
@@ -647,17 +657,19 @@ def bootstrap_first_human(rep: Report, project: str, env_file: Path,
                    "login_eligible_humans=%r" % eligible)
     # Wrong password must still be refused -- a bootstrap that also accepts
     # anything would be an anonymous bypass.
-    status, _ = http_json("POST", "/v1/auth/login",
-                          body={"principal": BOOTSTRAP_PRINCIPAL,
-                                "password": password + "-WRONG"})
+    status, payload = http_json("POST", "/v1/auth/login",
+                                body={"principal": BOOTSTRAP_PRINCIPAL,
+                                      "secret": password + "-WRONG"})
     return rep.check("wrong password still refused after bootstrap",
-                     status in (401, 403, 400), "status=%s" % status) and ok
+                     status in (401, 403, 400),
+                     "status=%s payload=%s"
+                     % (status, json.dumps(payload, ensure_ascii=False)[:180])) and ok
 
 
 def login_http(password: str) -> Optional[str]:
     status, payload = http_json("POST", "/v1/auth/login",
                                 body={"principal": BOOTSTRAP_PRINCIPAL,
-                                      "password": password})
+                                      "secret": password})
     if status != 200 or not isinstance(payload, dict):
         return None
     for key in ("access_token", "token", "jwt"):
@@ -878,7 +890,6 @@ def main(argv: Optional[List[str]] = None) -> int:
         if not wait_healthy(rep):
             _dump_logs(project, env_file)
             return EXIT_FAIL
-        assert_posture(rep)
         assert_fail_closed_before_bootstrap(rep, password)
 
         if not bootstrap_first_human(rep, project, env_file, password,
@@ -888,6 +899,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         token = login_http(password)
         rep.check("credential login returns a JWT", token is not None,
                   "" if token else "no token in login response")
+        assert_posture(rep, token)
 
         if not browser_ok:
             # Everything from the click-through onward is unreachable. BLOCK
