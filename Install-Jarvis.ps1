@@ -1360,6 +1360,11 @@ $groupLinks = @(
   @{ Name = "测试证书工具（安装信任）.lnk"; Target = (Join-Path $InstallDir "signing\信任签名证书.cmd"); Args = ""; Work = (Join-Path $InstallDir "signing"); Icon = $icon; Desc = "内部验证版自签名证书：查看指纹并确认后导入当前用户存储" },
   @{ Name = "测试证书工具（移除信任）.lnk"; Target = (Join-Path $InstallDir "signing\移除测试证书.cmd"); Args = ""; Work = (Join-Path $InstallDir "signing"); Icon = $icon; Desc = "只移除测试证书工具自己装入的证书，不动此前已存在的同一证书" }
 )
+# 卸载器本体写失败三面告知（第一百一十三批 C）：zip 面不生成
+# 卸载器，只在卸载器实存时建卸载链（下方守卫）/写静默卸载串
+# （上方回填守卫），绝不指向缺失 exe；NSI 面 WriteUninstaller
+# 写后查错误标志+复核在位警告继续，ISS 面 Inno 原生写失败不
+# 静默报成功，三面同口径。
 foreach ($uninstaller in @("Uninstall-Jarvis.exe", "unins000.exe")) {
   $uninstallerPath = Join-Path $InstallDir $uninstaller
   if (Test-Path -LiteralPath $uninstallerPath) {

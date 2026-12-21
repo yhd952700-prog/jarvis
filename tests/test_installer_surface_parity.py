@@ -4880,3 +4880,45 @@ def test_overlay_clear_failure_surfaced_all_faces() -> None:
     assert "第一百一十二批 C" in ISS, "ISS [InstallDelete] 未登记三面告知口径"
     iss_clear = ISS[ISS.index("[InstallDelete]"):ISS.index("[Icons]")]
     assert "第一百一十二批 C" in iss_clear
+
+
+def test_uninstaller_write_failure_surfaced_all_faces() -> None:
+    """卸载器本体写失败三面告知（第一百一十三批 C）。
+
+    NSI WriteUninstaller 此前写后从不查错误标志、也不复核文件
+    在位：旧卸载器被锁/杀毒隔离/无权限写不进时，覆盖升级留
+    旧版卸载器（旧卸载逻辑清不掉新版残留）、新装则
+    UninstallString/QuietUninstallString 与开始菜单卸载链指向
+    缺失 exe；必备+哈希核对查不到（卸载器安装时生成、不在随包
+    清单），安装仍报成功。ISS 面卸载器由 Inno 原生写、失败不
+    静默报成功，zip PS1 只在卸载器实存时建卸载链/写静默串，
+    唯 NSI 面静默。NSI 须写前清标志、写后查标志并复核在位，
+    失败警告点名后果、静默只记日志、警告继续不阻断（同 112C
+    口径）；PS1/ISS 写处登记同口径防漂移。
+    """
+    write = NSI.index('WriteUninstaller "$INSTDIR\\Uninstall-Jarvis.exe"')
+    # Warning must land before the core registration that follows.
+    reg = NSI.index('WriteRegStr HKLM "Software\\LIUHAO GLOBAL\\Jarvis" "InstallDir"')
+    region = NSI[write:reg]
+    assert "第一百一十三批 C" in NSI[max(0, write - 1200):reg], (
+        "NSI WriteUninstaller 处未登记三面告知口径")
+    # Error flag checked around the write (stale uninstaller case:
+    # file exists but overwrite failed, existence alone cannot tell).
+    before = NSI[max(0, write - 400):write]
+    assert "ClearErrors" in before, "NSI WriteUninstaller 前未清错误标志"
+    assert "IfErrors" in region, (
+        "NSI WriteUninstaller 后未查错误标志，旧卸载器残留静默")
+    # Existence re-checked after the write (fresh-install case).
+    assert '${FileExists} "$INSTDIR\\Uninstall-Jarvis.exe"' in region, (
+        "NSI WriteUninstaller 后未复核卸载器在位，缺失静默")
+    assert "卸载器写入失败" in region, "NSI 卸载器写失败无警告"
+    assert "旧版卸载器" in region, "NSI 警告未点明旧版卸载器残留后果"
+    assert "${Silent}" in region, "NSI 卸载器警告静默安装须只记日志"
+    # PS1: uninstall link / quiet string only for an existing
+    # uninstaller, contract stated at that guard.
+    assert "第一百一十三批 C" in PS1, "PS1 卸载器处未登记三面告知口径"
+    # ISS: native uninstaller write, contract stated at the
+    # cross-face uninstaller cleanup entry.
+    assert "第一百一十三批 C" in ISS, "ISS 卸载器处未登记三面告知口径"
+    iss_entry = ISS.index('Type: files; Name: "{app}\\Uninstall-Jarvis.exe"')
+    assert "第一百一十三批 C" in ISS[max(0, iss_entry - 800):iss_entry]
