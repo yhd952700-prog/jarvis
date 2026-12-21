@@ -1,33 +1,16 @@
-# 贾维斯生产镜像 —— 单端口：一个进程同时服务 API 与驾驶舱。
+# 贾维斯生产镜像 —— 单端口：一个进程同时服务 API 与工作台。
 #
-# 三个阶段：
-#   1. console   用 Node 构建驾驶舱前端（产物拷进运行镜像，容器里不需要 Node）
-#   2. builder   装 Python 依赖与包本身
-#   3. runtime   运行镜像，只带运行需要的东西，非 root 用户
+# 两个阶段：
+#   1. builder   装 Python 依赖与包本身
+#   2. runtime   运行镜像，只带运行需要的东西，非 root 用户
 #
-# 为什么前端要进镜像：原先容器只跑 API，驾驶舱得另起一个 Vite 进程。任何
-# 「只给你一个端口」的环境（容器编排、反向代理、发布沙箱）都到不了第二个
-# 端口。src/gateway/console_static.py 让网关直接服务构建产物，一个进程就是
-# 完整产品，因此这里必须把 dist 一起打进去。
+# 前端是仓库内静态树（ui2-workbench/ 唯一前端权威 + console/ 旧
+# dist 回滚面），直接 COPY 进镜像，不再有 Node 构建阶段——构建面
+# 已脱离旧 console 源码树（console 退役十查·构建，分片C）。
+# src/gateway/console_static.py 让网关直接服务静态树，一个进程
+# 就是完整产品。
 
-# ---------- 阶段 1：构建驾驶舱 ----------
-FROM node:22-slim AS console
-
-WORKDIR /console-src
-
-# 先只拷清单，让依赖层能被缓存：改业务代码不会触发重新装依赖。
-COPY console-src/package.json console-src/package-lock.json ./
-RUN npm ci --no-audit --no-fund
-
-COPY console-src/ ./
-# stage.mjs 构建（vite outDir 为 ../console-next）并把仓库根 console/ 的
-# 主题与 PWA 文件拷进 console-next/；console-src 不引用 src/brand.json，
-# 品牌 JSON 只由后端读取，故不再向镜像里补 brand.json。
-COPY console/ /console/
-RUN node scripts/stage.mjs
-
-
-# ---------- 阶段 2：Python 依赖 ----------
+# ---------- 阶段 1：Python 依赖 ----------
 FROM python:3.12-slim AS builder
 
 WORKDIR /app
@@ -75,7 +58,7 @@ RUN pip install --no-cache-dir --user \
 # 为 README.md 开了例外（`*.md` 会把它拦掉）。
 # 注意：setuptools 把本仓库识别为 src 布局，可编辑安装只暴露 src/ 下
 # 的顶层包与 dist-info，`import src` 本身仍靠运行镜像的 WORKDIR /
-# PYTHONPATH（见阶段 3 的 ENV PYTHONPATH），不是靠这次安装。
+# PYTHONPATH（见阶段 2 的 ENV PYTHONPATH），不是靠这次安装。
 COPY pyproject.toml README.md ./
 COPY src/ ./src/
 COPY plugins/ ./plugins/
@@ -83,7 +66,7 @@ COPY main.py error_types.py ./
 RUN pip install --no-cache-dir --user --no-deps -e .
 
 
-# ---------- 阶段 3：运行镜像 ----------
+# ---------- 阶段 2：运行镜像 ----------
 FROM python:3.12-slim
 
 WORKDIR /app
@@ -159,15 +142,15 @@ COPY --chown=app:app error_types.py ./error_types.py
 # 实测确认（2026-10-04）：此前的 COPY 清单里没有它。
 COPY --chown=app:app capability-registry.yaml ./capability-registry.yaml
 
-# 驾驶舱构建产物：路径必须与 src/gateway/console_static.py 的
-# DEFAULT_CONSOLE_DIST（<repo>/console/）一致。
-COPY --from=console --chown=app:app /console-next/ ./console/
-
-# UI/UX 2.0 工作台（唯一前端权威，console 退役步3）：此前镜像只带旧
-# console，容器根入口只能回落旧包、/ui2 不挂载。ui2 是静态树无需
-# Node 阶段；旧 console 阶段保留至删除批（四处必备清单原子批 +
-# 镜像冷启冒烟后同批移除，见 docs/console-retirement-20261219.md）。
+# UI/UX 2.0 工作台（唯一前端权威）：静态树直接随镜像，根入口与
+# /ui2 同源服务，无 Node 构建阶段。
 COPY --chown=app:app ui2-workbench/ ./ui2-workbench/
+
+# 旧 console dist（回滚面）：仓库跟踪的 wb 世代静态树直接随包，
+# 路径与 src/gateway/console_static.py 的 DEFAULT_CONSOLE_DIST
+# （<repo>/console/）一致；不再从旧源码树构建。删树批同批移除
+# 本行（见 docs/console-retirement-20261219.md）。
+COPY --chown=app:app console/ ./console/
 
 # 运行期状态（身份库、SQLite）落在这里；由 compose 挂卷持久化。
 # /app/logs：config/logging.yaml 的 FileHandler 指向相对路径 logs/jarvis.log，

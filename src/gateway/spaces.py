@@ -2,8 +2,10 @@
 
 唯一权威 = company_spaces + space_memberships：本面写一律经
 src/spaces/adapter.py 落权威 store（建空间=建公司+唯一 Space），
-旧 spaces.db 协作空间只读可见、写 409（禁止双权威写入），回填后
-legacy id 别名解析到权威 Space。路径与响应形状不变。
+旧 spaces.db 协作空间首次经本面即自动回填权威 Space（B30，
+migrate_legacy_spaces 幂等、每进程每库一次；回填失败保留只读
+可见、写 409 并记日志，下次请求重试），回填后 legacy id 别名
+解析到权威 Space。路径与响应形状不变。
 正式包门2 定版：JARVIS_SPACE_CONVERGE 不再复活 legacy 写路径，
 全部写只落权威表，legacy 恒只读 409。B-08（2026-12-19）删除
 converge 死开关的 else 写分支：本面已无 legacy 写代码路径。
@@ -67,13 +69,39 @@ def _principals(context: AccountContext) -> List[str]:
     return space_principals(context)
 
 
+_legacy_migrated_paths: set = set()
+
+
+def _reset_legacy_migration_state_for_tests() -> None:
+    _legacy_migrated_paths.clear()
+
+
 def _adapter() -> ConvergedSpaces:
+    import logging
     import os
+    from ..spaces.adapter import migrate_legacy_spaces
     from ..spaces.store import _default_db_path, _space_store
     legacy = _space_store
-    if legacy is None and os.path.isfile(_default_db_path()):
+    legacy_path = _default_db_path()
+    if legacy is None and os.path.isfile(legacy_path):
         legacy = get_space_store()
-    return ConvergedSpaces(get_company_space_store(), legacy)
+    auth = get_company_space_store()
+    # B30：legacy 回填此前无生产调用方，旧空间恒只读 409。首次
+    # 触达即幂等回填（legacy 库只读不改）；失败不标记完成、保留
+    # 只读可见面，下次请求重试，绝不因回填故障断读路径。
+    if legacy is not None and os.path.isfile(legacy_path) \
+            and legacy_path not in _legacy_migrated_paths:
+        try:
+            report = migrate_legacy_spaces(auth, legacy_path)
+            _legacy_migrated_paths.add(legacy_path)
+            if report.get("created"):
+                logging.getLogger(__name__).info(
+                    "legacy spaces migrated to authoritative Space: %s",
+                    report)
+        except Exception:  # noqa: BLE001 - 回填失败保留只读面重试
+            logging.getLogger(__name__).exception(
+                "legacy space migration failed; legacy stays read-only")
+    return ConvergedSpaces(auth, legacy)
 
 
 def _legacy_read_only() -> HTTPException:
