@@ -520,11 +520,19 @@ class SidecarSupervisor:
                 self._child_stop_generation is not None
                 and self._child_stop_generation
                 != self._stop_generation
-                and self._state in (
+                and (self._state in (
                     SupervisorState.RUNNING,
                     SupervisorState.STARTING,
                     SupervisorState.RESTARTING,
-                    SupervisorState.STOPPING))
+                    SupervisorState.STOPPING)
+                    # FAILED survivor-blocked auto recovery
+                    # (66B): the respawn pauses under the
+                    # intent (65B) and the queued stop lands
+                    # instead, so promising auto recovery
+                    # with no manual-restart surface was the
+                    # same healthy lie in FAILED dress.
+                    or (self._state is SupervisorState.FAILED
+                        and self._recovery_blocked_by_survivor)))
             if stop_pending:
                 state_value = SupervisorState.STOPPING.value
             if (state is SupervisorState.STOPPED
@@ -671,6 +679,8 @@ class SidecarSupervisor:
             with self._lock:
                 emergency = self._emergency_stopped
                 state = self._state
+                recovery_blocked = (
+                    self._recovery_blocked_by_survivor)
             if emergency:
                 raise SidecarError(
                     ErrorCode.SIDECAR_UNAVAILABLE,
@@ -702,10 +712,19 @@ class SidecarSupervisor:
             # and lifecycle entries already refuse promptly
             # (60B/61B). Estop above keeps precedence.
             self._raise_if_ensure_stop(stop_generation_at_entry)
-            if state in (SupervisorState.RUNNING,
-                         SupervisorState.STARTING,
-                         SupervisorState.RESTARTING,
-                         SupervisorState.STOPPING) \
+            if (state in (SupervisorState.RUNNING,
+                          SupervisorState.STARTING,
+                          SupervisorState.RESTARTING,
+                          SupervisorState.STOPPING)
+                    # FAILED survivor-blocked auto recovery
+                    # (66B): entered after the intent, this
+                    # wait otherwise sat in the FAILED
+                    # auto-recovery wait for its whole
+                    # wait_s and reported a generic timeout
+                    # while the queued stop -- not slow
+                    # recovery -- was the blocker.
+                    or (state is SupervisorState.FAILED
+                        and recovery_blocked)) \
                     and self._stop_intent_pending():
                 # Entered after the stop intent landed
                 # (63B): the entry capture includes it, so
@@ -1097,11 +1116,18 @@ class SidecarSupervisor:
                 self._child_stop_generation is not None
                 and self._child_stop_generation
                 != self._stop_generation
-                and self._state in (
+                and (self._state in (
                     SupervisorState.RUNNING,
                     SupervisorState.STARTING,
                     SupervisorState.RESTARTING,
-                    SupervisorState.STOPPING))
+                    SupervisorState.STOPPING)
+                    # FAILED survivor-blocked twin (66B):
+                    # queueing behind the queued stop only
+                    # to raise FAILED's manual truth after
+                    # it landed; refuse promptly with the
+                    # standing stop reason instead.
+                    or (self._state is SupervisorState.FAILED
+                        and self._recovery_blocked_by_survivor)))
         if stop_pending_at_entry:
             # Entered after the plain stop intent landed
             # (64B), kill still queued: queueing here either

@@ -2006,3 +2006,35 @@ def test_iss_postinstall_hash_verify_and_nonzero_exit() -> None:
     assert "Check: InstallVerifyPassed" in launch[0], (
         "ISS 核对失败后仍会拉起损坏的程序树"
     )
+
+
+def test_nsi_required_file_check_does_not_abort_when_present() -> None:
+    """NSI 装后核对存在时必须继续收尾，不得中止（第六十六批 C）。
+
+    此前 17 处核对写成 ``IfFileExists X +2 0`` 后跟 MessageBox +
+    Abort。NSIS 相对跳转 +2 是「跳过一条、落第二条」：文件存在时
+    跳过弹窗正好落到 Abort，文件缺失时弹窗后同样 Abort——NSI 面
+    解压后必中止，WriteUninstaller/跨面登记/收尾 PS1（哈希比对、
+    数据目录、快捷方式、启动）永不执行，与 ISS/zip 面「核对通过
+    继续收尾、缺失才显性失败」全不一致。文本解析测此前只查清单
+    齐全、从未验跳转落点。改 LogicLib 结构化判定，不再数跳转。
+    """
+    # 相对跳转式核对一律不许回来（落点靠数指令，插一条即错位）。
+    assert not re.search(r'IfFileExists\s+"\$INSTDIR\\[^"]+"\s+\+\d', NSI), (
+        "NSI 必备文件核对仍用相对跳转，存在时可能落到 Abort"
+    )
+    begin = NSI.index("; REQUIRED-FILES-CHECK-BEGIN")
+    end = NSI.index("; REQUIRED-FILES-CHECK-END", begin)
+    block = NSI[begin:end]
+    checks = re.findall(
+        r'\$\{IfNot\} \$\{FileExists\} "\$INSTDIR\\([^"]+)"', block
+    )
+    assert len(checks) == 16, f"NSI 必备文件结构化核对须 16 项，实测 {checks}"
+    # 每项缺失才弹窗+中止，且 EndIf 收尾（存在时整段跳过继续收尾）。
+    assert block.count("${EndIf}") == 16
+    assert block.count("Abort") == 16
+    # 哈希清单在位核对同口径，且在写卸载入口/收尾 PS1 之前。
+    manifest = '${IfNot} ${FileExists} "$INSTDIR\\install-manifest.json"'
+    assert manifest in NSI, "NSI install-manifest.json 核对未结构化"
+    assert NSI.index(manifest) < NSI.index('WriteUninstaller "$INSTDIR')
+    assert NSI.index(manifest) < NSI.index("-SkipCopy -SetupMutexHeld")

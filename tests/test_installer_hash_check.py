@@ -278,7 +278,9 @@ def test_nsi_manifest_check_present() -> None:
     begin = text.index("; REQUIRED-FILES-CHECK-BEGIN")
     end = text.index("; REQUIRED-FILES-CHECK-END", begin)
     assert "install-manifest.json" in text, "NSI 缺 install-manifest.json 检查"
-    manifest_idx = text.index('IfFileExists "$INSTDIR\\install-manifest.json"')
+    manifest_idx = text.index(
+        '${FileExists} "$INSTDIR\\install-manifest.json"'
+    )
     assert manifest_idx > end, "清单检查须在 16 项核对块之外（不破坏四处一致测试）"
     assert "Test-RequiredFileHashes" in text, "NSI 须注明哈希校验由 PS1 执行"
     assert "NSIS 无原生 SHA256" in text
