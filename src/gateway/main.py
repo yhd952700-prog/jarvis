@@ -3169,7 +3169,9 @@ def get_app() -> FastAPI:
             # 不暴露 X-Trace-ID，跨域的浏览器 JS 就读不到它（CORS 默认只放开
             # 简单响应头），于是"拿 trace_id 去查日志"这条唯一的排障路径在
             # 跨域部署下直接断掉。跨域也要把它交出去。
-            expose_headers=["X-Trace-ID"],
+            # Idempotency-Replayed 同理（P1-5）：不暴露则跨域前端
+            # 无法区分新建/回放（头本身各写端点已下发）。
+            expose_headers=["X-Trace-ID", "Idempotency-Replayed"],
         )
     else:
         logger.warning(
@@ -3931,6 +3933,11 @@ def get_app() -> FastAPI:
     from .files import router as files_router
     app.include_router(files_router, dependencies=[Depends(_require_human)])
 
+    # tus 1.0 断点续传（arch/tus）：同一文件面权威之上的协议层，
+    # Space/账号门与 upload 逐字同口径（见 tus_uploads.py）。
+    from .tus_uploads import router as tus_router
+    app.include_router(tus_router, dependencies=[Depends(_require_human)])
+
     # Projects 面（Top-3 #1 缺口之一）：把目标归类成人类可管理的项目容器。
     # 人类主权创建/读取/删除，挂 require_human_principal 闸门。
     from .projects import router as projects_router
@@ -4355,6 +4362,23 @@ def get_app() -> FastAPI:
     mount_console(app)
 
     _startup_mark("全部路由 + 静态驾驶舱挂载完成")
+
+    # OpenTelemetry HTTP 真接线（2026-12-21 架构补强片 B）：env 门开
+    # （OTEL_EXPORTER_OTLP_ENDPOINT 已设且未 OTEL_SDK_DISABLED）才
+    # setup_tracing + FastAPIInstrumentor.instrument_app，请求产生带
+    # route/status 的 server span；门关不建 provider、不埋点，零出网
+    # 零每请求开销。敏感头永不入 span（见 observability/tracing.py）。
+    # 可观测性不得打断启动：失败只告警，服务照常。
+    try:
+        from ..observability.tracing import instrument_fastapi_app_from_env
+
+        if instrument_fastapi_app_from_env(app):
+            logger.info(
+                "OpenTelemetry HTTP tracing enabled "
+                "(OTEL_EXPORTER_OTLP_ENDPOINT configured)"
+            )
+    except Exception:  # noqa: BLE001 - 自检/可观测性不能影响服务
+        logger.warning("OpenTelemetry HTTP 接线失败（服务继续）", exc_info=True)
 
     return app
 

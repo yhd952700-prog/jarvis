@@ -10312,3 +10312,91 @@ def test_interrupted_post_acquire_setup_releases_lifecycle_lock():
 
     for mode in ("start", "restart"):
         run_mode(mode)
+
+
+def test_interrupted_stop_handoff_still_kills_child():
+    # 111B: 103B transferred a stop / emergency stop
+    # interrupted while queued behind the lifecycle lock,
+    # but the segment one step earlier had no owner at
+    # all: stop() lands its intent (emergency_stop() its
+    # latch) and only then hands off to the queued kill
+    # body. A Ctrl-C landing in that handoff propagated
+    # with the intent/latch standing and nobody ever
+    # performing the kill -- the child stood RUNNING
+    # (emergency: RUNNING under the latch) indefinitely,
+    # callers refusing past a stop that never landed, and
+    # only a manual restart (which respawns, the opposite
+    # of the stop) recovered. The handoff interruption
+    # must transfer the kill to the same tracked deferred
+    # owner under the original generation (67B/68B
+    # stand-down fences unchanged), then re-raise.
+    def run_mode(mode: str) -> None:
+        sup = SidecarSupervisor(SidecarConfig(
+            startup_timeout_s=10.0, shutdown_grace_s=2.0,
+            request_timeout_s=5.0, backoff_base_s=0.1,
+            backoff_max_s=1.0, health_probe_interval_s=0.2,
+            health_probe_timeout_s=2.0))
+        try:
+            sup.start()
+            assert sup.health()["status"] == "ok"
+            old_pid = sup.pid
+            assert old_pid is not None
+            # Interrupt exactly at the handoff: intent/latch
+            # already landed, queued body never entered.
+            # The deferred owner re-enters the real body.
+            if mode == "stop":
+                real_queued = sup._stop_queued
+                calls: list[int] = []
+
+                def interrupted_stop_queued(*args, **kwargs):
+                    calls.append(1)
+                    if len(calls) == 1:
+                        raise KeyboardInterrupt()
+                    return real_queued(*args, **kwargs)
+
+                sup._stop_queued = interrupted_stop_queued
+                action = sup.stop
+            else:
+                real_queued = sup._emergency_stop_queued
+                calls = []
+
+                def interrupted_estop_queued(*args, **kwargs):
+                    calls.append(1)
+                    if len(calls) == 1:
+                        raise KeyboardInterrupt()
+                    return real_queued(*args, **kwargs)
+
+                sup._emergency_stop_queued = (
+                    interrupted_estop_queued)
+                action = sup.emergency_stop
+            with pytest.raises(KeyboardInterrupt):
+                action()
+            if mode == "emergency":
+                assert sup.emergency_stopped is True
+            # The deferred owner performs the kill: no live
+            # child beside the stopped/latched truth.
+            assert wait_until(
+                lambda: not _pid_alive(old_pid)
+                and sup.state is SupervisorState.STOPPED,
+                timeout_s=10.0), (mode, sup.status())
+            status = sup.status()
+            assert status["pid"] is None, (mode, status)
+            assert status["needs_manual_restart"] is True, (
+                mode, status)
+            assert status["emergency_stopped"] is (
+                mode == "emergency"), (mode, status)
+            assert wait_until(sup.is_fully_stopped, timeout_s=5.0), (
+                mode, sup.status())
+            # Manual restart is the recovery either way.
+            assert sup.restart()["status"] == "ok", (
+                mode, sup.status())
+            assert sup.health()["status"] == "ok"
+            assert sup.pid not in (None, old_pid), sup.status()
+            assert sup.emergency_stopped is False
+            sup.stop()
+            assert wait_until(sup.is_fully_stopped, timeout_s=5.0)
+        finally:
+            sup.stop()
+
+    for mode in ("stop", "emergency"):
+        run_mode(mode)

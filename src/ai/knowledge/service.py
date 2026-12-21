@@ -388,9 +388,12 @@ def create_category(
         if parent_id:
             parent_row = _require_visible_category(connection, viewer, parent_id)
             parent = parent_row["id"]
+        # 同名判定按 Space 物理隔离（P1-7）：他 Space 同名分类
+        # 不冲突、不泄漏存在性。
         duplicate = connection.execute(
-            "SELECT id FROM kb_categories WHERE COALESCE(parent_id, '') = ? AND name = ?",
-            (parent, clean_name),
+            "SELECT id FROM kb_categories WHERE COALESCE(parent_id, '') = ?"
+            " AND name = ? AND space_id = ?",
+            (parent, clean_name, viewer.write_space_id),
         ).fetchone()
         if duplicate is not None:
             raise conflict("同一层级下已有同名分类")

@@ -17,6 +17,7 @@ on:
       - "src/computer/lease.py"
       - "src/gateway/skill_install.py"
       - "src/gateway/skills.py"
+      - "src/gateway/workbench.py"
       - "src/workflow/definition.py"
       - "src/tasks/natural_schedule.py"
       - "src/tasks/reminder_time.py"
@@ -206,6 +207,7 @@ on:
       - "src/computer/lease.py"
       - "src/gateway/skill_install.py"
       - "src/gateway/skills.py"
+      - "src/gateway/workbench.py"
       - "src/workflow/definition.py"
       - "src/tasks/natural_schedule.py"
       - "src/tasks/reminder_time.py"
@@ -565,6 +567,7 @@ jobs:
             tests/test_dual_engine_anomaly_thresholds.py \
             tests/test_dual_engine_task_dimensions.py \
             tests/test_dual_engine_usage_spend.py \
+            tests/test_dual_engine_evaluation_aggregate.py \
             tests/test_dual_engine_protocol_jsonschema_equivalence.py \
             tests/test_dual_engine_recovery.py \
             tests/test_dual_engine_routines_schedule.py \

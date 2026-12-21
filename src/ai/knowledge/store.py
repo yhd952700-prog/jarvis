@@ -68,7 +68,7 @@ CREATE TABLE IF NOT EXISTS kb_categories (
     updated_at  TEXT NOT NULL
 );
 CREATE UNIQUE INDEX IF NOT EXISTS ux_kb_categories_sibling_name
-    ON kb_categories(COALESCE(parent_id, ''), name);
+    ON kb_categories(COALESCE(parent_id, ''), name, space_id);
 CREATE INDEX IF NOT EXISTS idx_kb_categories_parent ON kb_categories(parent_id);
 
 CREATE TABLE IF NOT EXISTS kb_documents (
@@ -301,6 +301,19 @@ def ensure_enterprise_schema(connection: sqlite3.Connection) -> bool:
     with _schema_lock:
         connection.executescript(_ENTERPRISE_SCHEMA)
         _ensure_space_columns(connection, ("kb_categories", "kb_documents"))
+        # P1-7 迁移：分类同名唯一须按 Space 物理隔离——旧索引
+        # (parent,name) 会让乙 Space 同名分类撞甲的（存在性泄漏+
+        # 500）。幂等：索引定义不含 space_id 时重建为三列唯一；
+        # 存量行 space_id 已由 _ensure_space_columns 补齐，不丢数据。
+        row = connection.execute(
+            "SELECT sql FROM sqlite_master WHERE type='index'"
+            " AND name='ux_kb_categories_sibling_name'").fetchone()
+        if row is not None and "space_id" not in str(row[0] or ""):
+            connection.execute(
+                "DROP INDEX ux_kb_categories_sibling_name")
+            connection.execute(
+                "CREATE UNIQUE INDEX ux_kb_categories_sibling_name"
+                " ON kb_categories(COALESCE(parent_id, ''), name, space_id)")
         try:
             connection.executescript(
                 "CREATE VIRTUAL TABLE IF NOT EXISTS kb_chunk_fts USING fts5("
