@@ -26,7 +26,7 @@ import sys
 import threading
 import time
 from collections import deque
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass, field
 from enum import StrEnum
 from pathlib import Path
@@ -495,6 +495,24 @@ class SidecarSupervisor:
         self._spawn_stop_local = threading.local()
         self._call_slots = threading.BoundedSemaphore(
             _MAX_CONCURRENT_CALLS)
+        # Lifecycle entries in flight (115B): a start blocked
+        # in its STARTING observer notify has no child, no
+        # spawning child and no monitor yet, and a restart
+        # blocked in its stop-first STOPPED notify has just
+        # cleared all three -- is_fully_stopped counted every
+        # process/thread ledger but not the entry itself, so
+        # both read fully stopped while still going to spawn
+        # and reset/forget could drop the supervisor over a
+        # child that then came up outside supervision. The
+        # Each entry records its thread and the stop /
+        # emergency generations at entry: is_fully_stopped
+        # ignores the caller's own entry (restart's
+        # global-estop fence reads the process truth from
+        # inside its own entry) and an entry a later stop /
+        # latch already fenced (it will not spawn; the
+        # queued kill owns whatever stands, so reset may
+        # still forget once the process truth is clean).
+        self._lifecycle_entrants: list[tuple[int, int, int]] = []
 
     # -- introspection ----------------------------------------------------
 
@@ -752,8 +770,20 @@ class SidecarSupervisor:
         all gone. Reset/forget paths must
         not drop a supervisor that is not fully stopped, or a live
         survivor becomes invisible to health and the next start
-        spawns beside it."""
+        spawns beside it. A lifecycle entry in flight on
+        another thread is not fully stopped either (115B):
+        it may still spawn, however clean every process and
+        thread ledger reads in its entry segments."""
         with self._lock:
+            current = threading.get_ident()
+            if any(
+                    ident != current
+                    and stop_generation == self._stop_generation
+                    and emergency_generation
+                    == self._emergency_generation
+                    for ident, stop_generation, emergency_generation
+                    in self._lifecycle_entrants):
+                return False
             candidates = [self._child, self._spawning_child,
                           *self._survivors]
             monitor = self._monitor
@@ -1238,6 +1268,25 @@ class SidecarSupervisor:
                 self._last_error = "emergency stop latched"
             return self._emergency_generation
 
+    @contextlib.contextmanager
+    def _lifecycle_entrant(self) -> Iterator[None]:
+        """Count one public lifecycle entry in flight (115B).
+
+        Registered before any entry fence and removed on
+        every exit, interruption included, so is_fully_stopped
+        never reads clean over an entry that may still spawn
+        -- and never wedges clean shut over a dead one."""
+        with self._lock:
+            entry = (threading.get_ident(),
+                     self._stop_generation,
+                     self._emergency_generation)
+            self._lifecycle_entrants.append(entry)
+        try:
+            yield
+        finally:
+            with self._lock:
+                self._lifecycle_entrants.remove(entry)
+
     def _lifecycle_level(self) -> int:
         """This thread's lifecycle RLock recursion level (112B).
 
@@ -1370,6 +1419,12 @@ class SidecarSupervisor:
     # -- lifecycle ----------------------------------------------------------
 
     def start(
+        self, *, cancel_event: threading.Event | None = None,
+    ) -> None:
+        with self._lifecycle_entrant():
+            self._start_entry(cancel_event=cancel_event)
+
+    def _start_entry(
         self, *, cancel_event: threading.Event | None = None,
     ) -> None:
         if cancel_event is not None and cancel_event.is_set():
@@ -2058,6 +2113,10 @@ class SidecarSupervisor:
             ) from exc
 
     def stop(self) -> None:
+        with self._lifecycle_entrant():
+            self._stop_entry()
+
+    def _stop_entry(self) -> None:
         # Intent first, before queueing on the lifecycle lock
         # (58B, latch-first twin): an in-flight manual spawn
         # polls this generation and aborts promptly instead
@@ -3076,6 +3135,10 @@ class SidecarSupervisor:
         return result
 
     def emergency_stop(self) -> bool:
+        with self._lifecycle_entrant():
+            return self._emergency_stop_entry()
+
+    def _emergency_stop_entry(self) -> bool:
         """Kill the child and latch stopped: every later call fails
         closed until :meth:`restart`. Desktop actions must not
         outlive the global emergency stop.
@@ -3226,6 +3289,12 @@ class SidecarSupervisor:
         )
 
     def restart(
+        self, *, cancel_event: threading.Event | None = None,
+    ) -> dict[str, Any]:
+        with self._lifecycle_entrant():
+            return self._restart_entry(cancel_event=cancel_event)
+
+    def _restart_entry(
         self, *, cancel_event: threading.Event | None = None,
     ) -> dict[str, Any]:
         """Explicit manual recovery: clear the emergency-stop latch

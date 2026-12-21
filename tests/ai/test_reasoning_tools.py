@@ -1118,7 +1118,7 @@ class TestCodeRunnerTool:
     def test_simple_code_execution(self):
         """Test running simple Python code."""
         tool = CodeRunnerTool()
-        result = tool.execute(code="result = 2 + 3")
+        result = tool.execute(code="result = 2 + 3", space_id="space-code-runner-test")
         assert result.ok
         assert result.output["result"] == 5
         assert result.output["success"] is True
@@ -1126,21 +1126,21 @@ class TestCodeRunnerTool:
     def test_print_output_capture(self):
         """Test that print output is captured."""
         tool = CodeRunnerTool()
-        result = tool.execute(code='print("Hello"); result = 1')
+        result = tool.execute(code='print("Hello"); result = 1', space_id="space-code-runner-test")
         assert result.ok
         assert "Hello" in result.output["output"]
 
     def test_dangerous_code_blocked(self):
         """Test that dangerous code patterns are blocked."""
         tool = CodeRunnerTool()
-        result = tool.execute(code="import os")
+        result = tool.execute(code="import os", space_id="space-code-runner-test")
         assert not result.ok
         assert "disallowed" in result.error.lower()
 
     def test_invalid_code(self):
         """Test running syntactically invalid code."""
         tool = CodeRunnerTool()
-        result = tool.execute(code="def foo(:")
+        result = tool.execute(code="def foo(:", space_id="space-code-runner-test")
         assert not result.ok
 
 

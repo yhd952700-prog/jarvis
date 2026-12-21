@@ -343,6 +343,11 @@ Name: "{group}\卸载 {#AppName}"; Filename: "{uninstallexe}"; WorkingDir: "{app
 Name: "{autodesktop}\{#AppName}"; Filename: "{app}\runtime\pythonw.exe"; Parameters: """{app}\scripts\jarvis_desktop.py"" app"; WorkingDir: "{app}"; IconFilename: "{app}\assets\jarvis.ico"; Comment: "启动贾维斯（关窗后驻留托盘，服务继续运行）"; Tasks: desktopicon
 
 [Run]
+; 装后自动启动失败三面告知（第一百一十五批 C）：本面 postinstall
+; nowait 启动不以成败判安装；zip PS1 此前裸 Start-Process 在完成
+; 横幅后抛错非零退出（NSI 面收尾 Abort 报整装失败），而程序已全
+; 部装好。PS1 改 try 包裹、失败警告点名程序已装好+手动启动入口、
+; 警告继续成功退出，NSI 经收尾 PS1 同口径，三面同口径。
 ; 证书政策（2026-12-15）：安装不导入任何信任存储、不静默写 Trusted Root。
 ; 需要信任内部测试证书时，用户主动运行开始菜单「测试证书工具（安装信任）」，
 ; 工具显示主体/用途/有效期/SHA-256 指纹并经明确确认后才导入当前用户存储。

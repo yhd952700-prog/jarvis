@@ -386,6 +386,59 @@ def bind_space_scope(
         yield scope
 
 
+def resolve_space_id(explicit: object = None) -> Optional[str]:
+    """Space attribution for a downstream execution (e.g. sandbox).
+
+    A bound runtime scope is the authority: it wins over any
+    caller/model-supplied ``explicit`` value, so an activity bound to
+    one Space can never attribute work to another by passing a
+    different id in tool inputs. With no bound scope, a non-blank
+    explicit id from a trusted direct caller is used. With neither,
+    returns ``None`` -- callers that require attribution (the sandbox
+    gate) fail closed; there is no default/fabricated Space here.
+    """
+    scope = current_scope()
+    if scope is not None:
+        return scope.space
+    if isinstance(explicit, str) and explicit.strip():
+        return explicit.strip()
+    return None
+
+
+@contextmanager
+def ensure_space_scope(
+    space_id: str = "",
+    *,
+    agent_id: str = "jarvis",
+    system_reason: str = "runtime activity",
+) -> Iterator[Scope]:
+    """Bind *space_id* unless a scope is already bound.
+
+    Entry points that own an activity (chat tool dispatch, system
+    self-checks) call this so downstream execution is attributed to
+    the activity's real Space (empty = the ``global_legacy`` bucket,
+    as in :func:`bind_space_scope`). An already-bound scope for the
+    same Space is reused; a bound scope for a different Space raises
+    :class:`ScopeSwitchRefused` -- never silently re-attribute.
+    """
+    space = str(space_id or "").strip() or GLOBAL_SPACE
+    current = current_scope()
+    if current is not None:
+        if current.space != space:
+            _audit_bind(space, agent_id, "failure",
+                        "cross-Space rebind refused")
+            raise ScopeSwitchRefused(
+                f"cross-Space rebind refused: bound to "
+                f"{current.space!r}, attempted {space!r}; bind a new "
+                f"scope at the activity entry point"
+            )
+        yield current
+        return
+    with bind_space_scope(space, agent_id=agent_id,
+                          system_reason=system_reason) as scope:
+        yield scope
+
+
 def approval_floor_block(command: str) -> Optional[str]:
     """Approval floor: a reason string if *command* must be blocked outright.
 

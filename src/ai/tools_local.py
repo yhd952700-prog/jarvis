@@ -115,14 +115,18 @@ def python_compute(**inputs: Any) -> Dict[str, Any]:
     except (TypeError, ValueError):
         timeout = 10
 
+    from .runtime_scope import resolve_space_id
+
     backend = RestrictedPythonBackend()
     res = backend.execute(
         "local-python-compute",
         [sys.executable, "-c", code],
         timeout=timeout,
-        # Real Space binding from the caller; absent = REJECTED
+        # Real Space binding: the bound runtime scope (goal run / chat
+        # turn) is authoritative over any input value; a direct caller
+        # may pass space_id explicitly. Neither = REJECTED
         # (missing_space_id), never a fabricated local label.
-        space_id=inputs.get("space_id"),
+        space_id=resolve_space_id(inputs.get("space_id")),
     )
 
     if not res.success:

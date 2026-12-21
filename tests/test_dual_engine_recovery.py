@@ -10767,3 +10767,83 @@ def test_delivery_crash_fence_health_handshake_call():
             "probe.echo", {"message": "y"})["message"] == "y"
     finally:
         sup.stop()
+
+
+def test_is_fully_stopped_false_while_lifecycle_entry_in_flight():
+    # 115B: is_fully_stopped counted the child, survivors,
+    # spawning child, monitor and every abandoned/in-flight
+    # thread ledger -- but not a lifecycle entry itself. A
+    # start() blocked in its STARTING observer notify (user
+    # code, 109B) has no child, no spawning child and no
+    # monitor yet, and a restart() blocked in the STOPPED
+    # notify of its stop-first segment has just cleared all
+    # three: both read fully stopped while the entry was
+    # still going to spawn, so reset/forget could drop the
+    # supervisor and the child then came up RUNNING outside
+    # supervision beside the replacement default (the
+    # emergency-default face likewise read a first start in
+    # flight as never-started and left it unlatched). A
+    # lifecycle entry in flight on another thread is not
+    # fully stopped; the entry's own thread still reads the
+    # process truth (restart's global-estop fence).
+    import threading
+
+    entered = threading.Event()
+    release = threading.Event()
+    armed: list[SupervisorState] = []
+
+    def observer(state: SupervisorState) -> None:
+        if armed and state is armed[0]:
+            armed.clear()
+            entered.set()
+            release.wait(timeout=15.0)
+
+    sup = SidecarSupervisor(FAST, on_state_change=observer)
+    errors: list[BaseException] = []
+
+    def run(action) -> None:
+        try:
+            action()
+        except BaseException as exc:  # noqa: BLE001 - re-raised below
+            errors.append(exc)
+
+    try:
+        # Leg 1: first start blocked in the STARTING notify.
+        armed.append(SupervisorState.STARTING)
+        starter = threading.Thread(
+            target=run, args=(sup.start,), daemon=True)
+        starter.start()
+        assert entered.wait(timeout=10.0), sup.status()
+        assert sup.status()["state"] == "starting", sup.status()
+        assert not sup.is_fully_stopped(), sup.status()
+        release.set()
+        starter.join(timeout=15.0)
+        assert not starter.is_alive(), sup.status()
+        assert not errors, errors
+        assert sup.health()["status"] == "ok"
+
+        # Leg 2: restart blocked in its stop-first STOPPED
+        # notify -- old child and monitor already cleared,
+        # respawn still ahead of it.
+        entered.clear()
+        release.clear()
+        armed.append(SupervisorState.STOPPED)
+        restarter = threading.Thread(
+            target=run, args=(sup.restart,), daemon=True)
+        restarter.start()
+        assert entered.wait(timeout=10.0), sup.status()
+        assert sup.status()["state"] == "stopped", sup.status()
+        assert sup.pid is None, sup.status()
+        assert not sup.is_fully_stopped(), sup.status()
+        release.set()
+        restarter.join(timeout=15.0)
+        assert not restarter.is_alive(), sup.status()
+        assert not errors, errors
+        assert sup.health()["status"] == "ok"
+
+        sup.stop()
+        assert wait_until(sup.is_fully_stopped, timeout_s=5.0), (
+            sup.status())
+    finally:
+        release.set()
+        sup.stop()

@@ -72,14 +72,17 @@ class ComputeEngine:
             network_access=False,
         )
 
+        from .runtime_scope import resolve_space_id
+
         return self._backend.execute(
             execution_id=f"ada-py-{uuid.uuid4().hex[:12]}",
             command=[sys.executable, "-c", code],
             resource_limits=limits,
             timeout=effective_timeout,
-            # Real Space binding: missing space_id is REJECTED by the
-            # backend gate, never executed unattributed.
-            space_id=space_id,
+            # Real Space binding: bound runtime scope wins over the
+            # explicit argument; neither is REJECTED by the backend
+            # gate, never executed unattributed.
+            space_id=resolve_space_id(space_id),
         )
 
     @observe("ada.compute_engine.analyze")

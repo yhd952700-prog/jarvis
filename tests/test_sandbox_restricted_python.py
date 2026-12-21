@@ -46,6 +46,7 @@ def run(backend: RestrictedPythonBackend, code: str, timeout: int = EXEC_TIMEOUT
         command=["python", "-c", code],
         timeout=timeout,
         resource_limits=limits,
+        space_id="space-restricted-python-test",
     )
 
 
@@ -129,7 +130,8 @@ class TestHonestFailure:
     """谎报成功是这个项目反复清剿的缺陷家族，这里逐条堵。"""
 
     def test_unsupported_command_shape_is_not_success(self, backend):
-        r = backend.execute("exec-shape", command=["python", "script.py"])
+        r = backend.execute("exec-shape", command=["python", "script.py"],
+                            space_id="space-restricted-python-test")
         assert r.success is False
         assert r.status == ExecutionStatus.UNSUPPORTED
 
@@ -150,7 +152,8 @@ class TestHonestFailure:
         b = mod.RestrictedPythonBackend()
         assert b.is_available() is False
         assert b.get_status() == SandboxBackendStatus.UNAVAILABLE
-        r = b.execute("exec-x", command=["python", "-c", "result = 1"])
+        r = b.execute("exec-x", command=["python", "-c", "result = 1"],
+                      space_id="space-restricted-python-test")
         assert r.success is False
         assert r.status == ExecutionStatus.BACKEND_UNAVAILABLE
         assert "未安装" in (r.error or "")

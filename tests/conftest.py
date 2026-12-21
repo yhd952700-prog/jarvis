@@ -226,6 +226,60 @@ def _reset_kernel_singletons(monkeypatch):
         monkeypatch.setattr(e.module, e.var_name, None)
 
 
+def _clear_sidecar_emergency_poison() -> None:
+    """复位进程级急停 + 默认 sidecar 急停闩锁（仅当已被毒化时）。
+
+    只碰已加载的模块：从未 import 过急停/sidecar 的用例不被本隔离
+    强行拉起任何单例。健康运行中的 sidecar 不动——跨用例复用同一
+    子进程是既有行为，只有闩锁/需手动重启状态才是毒。
+    """
+    estop_module = sys.modules.get("src.automation.estop")
+    if estop_module is not None:
+        stop = estop_module.get_emergency_stop()
+        if stop.active:
+            stop.reset()
+    computer_module = sys.modules.get("src.dual_engine.computer")
+    if computer_module is None:
+        return
+    supervisor = computer_module.peek_default_supervisor()
+    if supervisor is None:
+        return
+    if supervisor.status()["needs_manual_restart"]:
+        computer_module.reset_default_client()
+
+
+@pytest.fixture(autouse=True)
+def _reset_sidecar_emergency_latch_between_tests():
+    """隔离急停闩锁的跨测试污染（CI shard 0/4 实测 57 红同根）。
+
+    产品语义（钉测在 test_dual_engine_recovery）：任何
+    ``EmergencyStop.trigger()`` 都把已启动的默认 sidecar 急停闩锁，
+    ``reset()`` 只解除急停开关本身，闩锁只许显式手动重启
+    （``restart_default_sidecar``）清除，``ensure`` 绝不静默重生。
+    这在生产是对的；但在同一 pytest 进程里，触发急停的用例若不
+    自己恢复，后续每个需要判定核心的用例都报
+    ``sidecar_emergency_stopped: restart required``。
+
+    真实复现链：CI 按 nodeid 字母序分片跑，
+    ``test_patrol_default_estop_fn_clear_when_nothing_triggered``
+    排在 ``..._sees_process_level_estop`` 之前——后者置闩后同文件
+    其余巡检用例 + content_patrol/probation/employee_store/
+    computer_lease 等 53 例连环红（shard 0）；shard 4 同理
+    （test_automation_groundwork 局部实例 trigger 闩锁默认
+    sidecar，avatar/five5/five17 受害）。文件序本地跑时恢复用例
+    恰好排在置闩用例之后，所以本地全绿、CI 才爆。
+
+    本 fixture 在每个用例前后清毒：全局急停残留复位、默认
+    sidecar 处于 needs_manual_restart（急停闩锁/显式停/FAILED）
+    时 ``reset_default_client()`` 忘掉单例，下一个用例惰性新启。
+    置闩用例自身的断言不受影响——置闩与断言在同一用例内。
+    这是测试基础设施修复：不改产品急停语义、不改任何断言。
+    """
+    _clear_sidecar_emergency_poison()
+    yield
+    _clear_sidecar_emergency_poison()
+
+
 @pytest.fixture(scope="session", autouse=True)
 def _isolate_memory_kernel(tmp_path_factory):
     """隔离 memory kernel 全局单例的持久化后端。
@@ -2865,6 +2919,26 @@ def _teach_draft_ts_core(monkeypatch):
         yield
         return
     import src.dual_engine.teach_draft as contract
+
+    client = contract.resident_test_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield
+
+
+@pytest.fixture(autouse=True)
+def _log_cluster_ts_core(monkeypatch):
+    """Log cluster sole authority is the TS core
+    (dual115 A): inject the explicit resident test
+    transport so log-analysis tests judge through
+    sidecar/src/log-cluster.ts, never a Python
+    copy. Scoped to this core only; other cores keep
+    their own injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.log_cluster as contract
 
     client = contract.resident_test_client()
     monkeypatch.setattr(contract, "default_client", lambda: client)

@@ -10,16 +10,23 @@
 Space 隔离：结构化行带 ``space_id`` 且与请求 Space 不符即丢弃计数
 （fail-closed）；无 space_id 的纯文本行视为调用方（已过 Space 成员门）
 自带日志。样本经既有 ``redact_log_text`` 脱敏后才返回。
+
+双引擎唯一权威（115 批 A）：等级归一/计数、错误率、聚类排序与上限、
+截断判定只在 TS 核心 ``sidecar/src/log-cluster.ts``；本模块只做本地
+解析/脱敏/签名提取 typed facts 并按索引回填签名、样本与时间戳，
+日志原文/签名/样本/时间戳/记录 Space 值不过 IPC。核心不可用即抛错
+fail-closed，不编造聚类报告、无 Python 回退判定。
 """
 from __future__ import annotations
 
 import json
 import re
-from collections import Counter
-from typing import Any, Dict, Iterable, List, Optional
+from typing import Any, Dict, Iterable, Optional
 
 from src.common.redaction import redact_log_text
 
+# 公开上限名保留给既有调用方/测试；判定上限的唯一权威在 TS 核心，
+# 本模块不以这两个值做任何判定。
 MAX_LINES = 5000
 MAX_CLUSTERS = 50
 
@@ -70,62 +77,91 @@ def _parse(line: str) -> Optional[Dict[str, Any]]:
 
 
 def analyze(space_id: str, lines: Iterable[str]) -> Dict[str, Any]:
-    """对一个 Space 的日志行做等级频次 + 错误聚类。"""
+    """对一个 Space 的日志行做等级频次 + 错误聚类。
+
+    聚合判定在 TS 核心（log.cluster）；这里只提取 typed
+    facts 并回填本地文本。核心不可用抛错 fail-closed。
+    """
     if not (space_id or "").strip():
         raise LogAnalysisError("space_id 必填（日志分析按 Space 隔离）")
     raw = list(lines or [])
-    truncated = len(raw) > MAX_LINES
-    raw = raw[:MAX_LINES]
 
-    levels: Counter = Counter()
-    clusters: Dict[str, Dict[str, Any]] = {}
-    total = 0
-    dropped_cross_space = 0
-    for line in raw:
+    from src.dual_engine import log_cluster as contract
+
+    plan = contract.judge_plan(space_id, len(raw))
+    take = int(plan["take"])
+
+    records: list[dict[str, Any]] = []
+    timestamps: list[Any] = []
+    signatures: list[dict[str, str]] = []
+    signature_index: dict[str, int] = {}
+    for line in raw[:take]:
         rec = _parse(str(line))
         if rec is None:
+            records.append({
+                "present": False, "cross_space": False,
+                "level_code": -1, "signature_index": -1,
+                "signature_rank": -1, "ts_truthy": False,
+            })
+            timestamps.append(None)
             continue
         rec_space = rec.get("space_id")
         if rec_space not in (None, "", space_id):
-            dropped_cross_space += 1
+            records.append({
+                "present": True, "cross_space": True,
+                "level_code": -1, "signature_index": -1,
+                "signature_rank": -1, "ts_truthy": False,
+            })
+            timestamps.append(None)
             continue
-        total += 1
-        level = rec["level"] if rec["level"] in _LEVELS else "INFO"
-        if level == "WARN":
-            level = "WARNING"
-        levels[level] += 1
         sig = _signature(redact_log_text(rec["message"]))
-        entry = clusters.setdefault(sig, {
-            "signature": sig, "count": 0, "levels": Counter(),
-            "first_ts": rec.get("ts"), "last_ts": rec.get("ts"),
-            "sample": redact_log_text(rec["message"])[:300],
+        # 旧判定每条入选记录都求值样本脱敏（setdefault 参数），
+        # 保留该求值序；样本只留聚类首条。
+        sample = redact_log_text(rec["message"])[:300]
+        index = signature_index.get(sig)
+        if index is None:
+            index = len(signatures)
+            signature_index[sig] = index
+            signatures.append({"signature": sig, "sample": sample})
+        records.append({
+            "present": True, "cross_space": False,
+            "level_code": (_LEVELS.index(rec["level"])
+                           if rec["level"] in _LEVELS else -1),
+            "signature_index": index,
+            "signature_rank": -1,
+            "ts_truthy": bool(rec.get("ts")),
         })
-        entry["count"] += 1
-        entry["levels"][level] += 1
-        if rec.get("ts"):
-            entry["last_ts"] = rec["ts"]
-            if not entry["first_ts"]:
-                entry["first_ts"] = rec["ts"]
+        timestamps.append(rec.get("ts"))
+    rank = {
+        index: position
+        for position, index in enumerate(sorted(
+            range(len(signatures)),
+            key=lambda i: signatures[i]["signature"]))
+    }
+    for record in records:
+        if record["signature_index"] >= 0:
+            record["signature_rank"] = rank[record["signature_index"]]
 
-    ordered = sorted(clusters.values(),
-                       key=lambda e: (-e["count"], e["signature"]))
-    out_clusters: List[Dict[str, Any]] = []
-    for e in ordered[:MAX_CLUSTERS]:
+    verdict = contract.judge_analyze(space_id, len(raw), records)
+    out_clusters: list[dict[str, Any]] = []
+    for cluster in verdict["clusters"]:
+        local = signatures[int(cluster["signature_index"])]
         out_clusters.append({
-            "signature": e["signature"], "count": e["count"],
-            "levels": dict(e["levels"]),
-            "first_ts": e["first_ts"], "last_ts": e["last_ts"],
-            "sample": e["sample"],
+            "signature": local["signature"],
+            "count": cluster["count"],
+            "levels": dict(cluster["levels"]),
+            "first_ts": timestamps[int(cluster["first_ts_index"])],
+            "last_ts": timestamps[int(cluster["last_ts_index"])],
+            "sample": local["sample"],
         })
-    errors = levels.get("ERROR", 0) + levels.get("CRITICAL", 0) + levels.get("FATAL", 0)
     return {
         "space_id": space_id,
-        "total": total,
-        "levels": dict(levels),
-        "error_count": errors,
-        "error_rate": (errors / total) if total else 0.0,
+        "total": verdict["total"],
+        "levels": dict(verdict["levels"]),
+        "error_count": verdict["error_count"],
+        "error_rate": float(verdict["error_rate"]),
         "clusters": out_clusters,
-        "cluster_total": len(clusters),
-        "dropped_cross_space": dropped_cross_space,
-        "truncated": truncated,
+        "cluster_total": verdict["cluster_total"],
+        "dropped_cross_space": verdict["dropped_cross_space"],
+        "truncated": verdict["capped"],
     }

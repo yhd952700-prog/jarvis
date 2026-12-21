@@ -77,8 +77,20 @@ class HardeningSuite:
     def _check_sandbox_timeout(self) -> CheckResult:
         """§35/§117: code execution is bounded by a real timeout."""
         from .ada import ComputeEngine
+        from .runtime_scope import current_scope, ensure_space_scope
 
         engine = ComputeEngine()
+        # System self-check activity: bind the global_legacy bucket
+        # explicitly (or reuse the caller's bound Space) so the
+        # sandbox gate sees real attribution, not a fabricated label.
+        bound = current_scope()
+        with ensure_space_scope(
+                bound.space if bound is not None else "",
+                agent_id="hardening",
+                system_reason="hardening sandbox check"):
+            return self._sandbox_timeout_bound(engine)
+
+    def _sandbox_timeout_bound(self, engine) -> CheckResult:
         # A finite, bounded run must succeed.
         ok = engine.run_python("print(2+2)", timeout=10)
         if not ok.success or "4" not in (ok.stdout or ""):
