@@ -330,6 +330,13 @@ def ensure_default_supervisor(*, cancel_event: Any = None) -> Any:
             # Cancellation stays a cancellation (35B, twin of the
             # 34B restart surface): never mapped to unavailable.
             raise
+        # Reset landing during the spawn now aborts it promptly
+        # with the stopped reason (58B) before the post-start
+        # reset fence below can run: the reset is the true
+        # later action for this caller (retry against the
+        # current default), not a manual restart of the
+        # forgotten supervisor.
+        _raise_if_supervisor_reset(supervisor)
         raise SidecarUnavailableError(
             str(getattr(exc, "message", exc))) from exc
     # Emergency stop triggered while the first start was in flight
@@ -641,6 +648,9 @@ def restart_default_sidecar(*, cancel_event: Any = None) -> dict[str, Any]:
 
         if isinstance(exc, SidecarCancelled):
             raise
+        # Reset-aborted spawn twin (58B, ensure surface above):
+        # report the reset, not the stopped reason.
+        _raise_if_supervisor_reset(supervisor)
         raise SidecarUnavailableError(
             str(getattr(exc, "message", exc))) from exc
     # Stop triggered in the never-started window (trigger does
@@ -1078,6 +1088,15 @@ class ComputerSidecarClient:
 
             if isinstance(exc, SidecarCancelled):
                 raise
+            if self._obey_global_estop:
+                # Reset-aborted spawn (58B): the reset reason
+                # wins over the stopped reason, twin of the
+                # post-start fence below.
+                try:
+                    _raise_if_supervisor_reset(self._supervisor)
+                except SidecarUnavailableError as reset_exc:
+                    raise self._map_unavailable(
+                        reset_exc) from reset_exc
             raise self._map_unavailable(exc) from exc
         if self._obey_global_estop:
             try:
@@ -1268,6 +1287,14 @@ class ComputerSidecarClient:
         except SidecarCancelled:
             raise
         except Exception as exc:
+            if self._obey_global_estop:
+                # Reset-aborted spawn (58B) twin of
+                # _ensure_started: reset reason wins.
+                try:
+                    _raise_if_supervisor_reset(self._supervisor)
+                except SidecarUnavailableError as reset_exc:
+                    raise self._map_unavailable(
+                        reset_exc) from reset_exc
             raise self._map_unavailable(exc) from exc
         result = self.health(cancel_event=cancel_event)
         if cancel_event is not None and cancel_event.is_set():
