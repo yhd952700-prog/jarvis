@@ -1792,7 +1792,7 @@ International License and credited to NVIDIA where Settings lists it.
 ## Paperclip
 移植包：`src/integrations/paperclip/`
 
-#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `cdb2e2f8708a4a3306bba8d688225889`, 107389 bytes, verbatim)
+#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `5905a861820cac53d345877a9ea0b707`, 107971 bytes, verbatim)
 
 ````markdown
 # Third-party notices — Paperclip ports
@@ -3731,9 +3731,21 @@ SOFTWARE.
   refused); JARVIS ledger-judgement criteria preserved
   verbatim (80000-case differential parity vs deleted Python, 0
   mismatches).
+
+## Dual-engine 119th batch A: document limits core (2026-12-21)
+- sidecar/src/document-limits.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE). IPC documents.limits
+  under the global_legacy envelope (payload
+  space_id/document_limits_space_id cross-space claim
+  refused); JARVIS document-limits criteria preserved
+  verbatim (80000-case differential parity vs deleted Python, 0
+  mismatches).
 ````
 
-#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `cac9ad6c3ad187abf296e2ce1ab5ff6d`, 210372 bytes, verbatim)
+#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `e1ebe60021d063b9ba97e03644309d32`, 212136 bytes, verbatim)
 
 ````json
 {
@@ -6147,6 +6159,29 @@ SOFTWARE.
         "src/calendar_ledger/ledger.py"
       ],
       "wiring_status": "wired default on: ledger judgement"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated document)",
+      "jarvis_path": "src/dual_engine/document_limits.py",
+      "jarvis_paths": [
+        "src/dual_engine/document_limits.py",
+        "sidecar/src/document-limits.ts",
+        "src/documents/generate.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine 119th batch A (2026-12-21): document limits judgement (title empty/200 chars, paragraphs 200/5000, table 500 rows/32 cols/5000-char cells, sheets 1..20, sheet name 31 chars and bad-char set with SheetN default plan and duplicate refusal, per sheet 5000 rows/64 cols/5000-char text cells with number/boolean/null passthrough, slides 100, per-slide title gate, bullets 50/5000, validation-versus-engine ordering) moved to TypeScript sole authority sidecar/src/document-limits.ts (IPC documents.limits, global_legacy envelope); Python judgement deleted, src/documents/generate.py is an adapter extracting typed facts and refilling document text locally; reportlab/openpyxl/python-pptx generation stays Python; core unavailable fails closed, no fabricated document.",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/document-limits.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/documents/generate.py"
+      ],
+      "wiring_status": "wired default on: document limits judgement"
     }
   ],
   "note": "Per-module SBOM registration (source of truth for the ported-upstream components). Merged into the root CycloneDX SBOM docs/compliance/sbom-cyclonedx.json by scripts/generate_sbom.py (ported-components step reads this file); do not hand-edit the generated root inventory.",

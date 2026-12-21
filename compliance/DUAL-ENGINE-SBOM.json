@@ -1939,6 +1939,21 @@
       "sbom_component_name": "paperclip/dual-engine-ledger-judgement",
       "type": "upstream_core_port",
       "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/documents/generate.py Python judgement deleted (document limits judgement (title empty/200 chars, paragraphs 200/5000, table 500 rows/32 cols/5000-char cells, sheets 1..20, sheet name 31 chars and bad-char set with SheetN default plan and duplicate refusal, per sheet 5000 rows/64 cols/5000-char text cells with number/boolean/null passthrough, slides 100, per-slide title gate, bullets 50/5000, validation-versus-engine ordering)); module is now an adapter over src/dual_engine/document_limits.py",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-document-limits",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form only, no verbatim copy; JARVIS document limits judgement (title empty/200 chars, paragraphs 200/5000, table 500 rows/32 cols/5000-char cells, sheets 1..20, sheet name 31 chars and bad-char set with SheetN default plan and duplicate refusal, per sheet 5000 rows/64 cols/5000-char text cells with number/boolean/null passthrough, slides 100, per-slide title gate, bullets 50/5000, validation-versus-engine ordering) preserved.",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/document-limits.ts (IPC documents.limits; Python adapter src/dual_engine/document_limits.py + src/documents/generate.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-document-limits",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
     }
   ],
   "date": "2026-12-19",

@@ -352,6 +352,7 @@ METHOD_SCHEMAS: dict[str, dict[str, Any]] = {
     "contract.expiry": _op_method(1),
     "inbox.triage": _op_method(1),
     "ledger.judgement": _op_method(1),
+    "documents.limits": _op_method(1),
     # Runtime contract only (agent.step unwired, fail-closed in
     # sidecar dispatchRuntime; Python mirror guard in
     # src/dual_engine/runtime.py validate_runtime_job).

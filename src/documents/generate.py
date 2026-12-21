@@ -14,8 +14,14 @@ NOTICE.md）：
   由 Excel/LibreOffice 打开时计算，本模块不预计算、不造假值。
 * PPTX — python-pptx（MIT）默认模板标题/标题+正文版式。
 
-输入一律先过限额校验（防超大文档把内存撑爆），超限/非法抛
-``ValueError`` 人话；引擎包缺失抛 ``EngineUnavailableError``
+限额/结构校验判定（标题/段落/表格/工作表/幻灯片的上限、
+表名合法与重名、校验与引擎检查的先后序）唯一权威是 TS 核心
+``sidecar/src/document-limits.ts``（双引擎 119A，IPC
+``documents.limits``，global_legacy 信封）；本模块只做适配：
+提取 typed facts（长度/计数/种类/坏字符布尔/表名不透明码/
+提取错误标记）过 IPC，文档原文留本地回填，核心不可用
+fail-closed 抛错、不编造文件。超限/非法抛 ``ValueError``
+人话（文案本地渲染）；引擎包缺失抛 ``EngineUnavailableError``
 （503 人话），绝不回退手写格式——回退即第二权威。
 """
 
@@ -26,25 +32,35 @@ import re
 from typing import Any, List, Optional, Sequence
 
 from src.common.engines import EngineUnavailableError
-
-MAX_TITLE_CHARS = 200
-MAX_PARAGRAPHS = 200
-MAX_PARAGRAPH_CHARS = 5000
-MAX_TABLE_ROWS = 500
-MAX_TABLE_COLS = 32
-MAX_SHEETS = 20
-MAX_SHEET_ROWS = 5000
-MAX_SHEET_COLS = 64
-MAX_CELL_CHARS = 5000
-MAX_SLIDES = 100
-MAX_BULLETS = 50
+from src.dual_engine import document_limits as _limits
 
 _HINT = (
     "文档生成组件没装好：重装 Jarvis 随包依赖即可"
     "（reportlab / openpyxl / python-pptx），装好后重试。"
 )
 
+# 表名坏字符探针：只提取在位布尔，合法判定归 TS 核心。
 _SHEET_BAD_CHARS = re.compile(r"[\[\]:*?/\\]")
+
+_MESSAGES = {
+    "title_empty": "文档标题不能为空。",
+    "title_too_long": "文档标题太长（上限 200 字）。",
+    "paragraphs_too_many": "段落太多（上限 200 段）。",
+    "paragraph_too_long": "单段太长（上限 5000 字）。",
+    "table_rows_too_many": "表格行数太多（上限 500 行）。",
+    "table_cols_too_many": "表格列数太多（上限 32 列）。",
+    "table_cell_too_long": "单元格太长（上限 5000 字）。",
+    "sheets_empty": "至少要有一张工作表。",
+    "sheets_too_many": "工作表太多（上限 20 张）。",
+    "sheet_not_object": "每张工作表必须是 {name, rows} 对象。",
+    "sheet_rows_too_many": "工作表行数太多（上限 5000 行）。",
+    "sheet_cols_too_many": "工作表列数太多（上限 64 列）。",
+    "sheet_cell_too_long": "单元格太长（上限 5000 字）。",
+    "slides_too_many": "幻灯片太多（上限 100 页）。",
+    "slide_not_object": "每页幻灯片必须是 {title, bullets} 对象。",
+    "bullets_too_many": "单页要点太多（上限 50 条）。",
+    "bullet_too_long": "单条要点太长（上限 5000 字）。",
+}
 
 
 def _require(module: str) -> Any:
@@ -59,36 +75,35 @@ def _require(module: str) -> Any:
     return sys.modules[module]
 
 
-def _clean_title(title: Any) -> str:
-    text = str(title or "").strip()
-    if not text:
-        raise ValueError("文档标题不能为空。")
-    if len(text) > MAX_TITLE_CHARS:
-        raise ValueError(f"文档标题太长（上限 {MAX_TITLE_CHARS} 字）。")
-    return text
+def _judge(method: str, params: dict, errors: Optional[dict] = None) -> dict:
+    """One TS judgement call; refusal reasons render to the
+    legacy ValueError messages locally, extraction errors
+    replay the original local exception in legacy order.
+    Core unavailable raises (fail-closed), never a local
+    fallback verdict."""
+    try:
+        return _limits.judge(method, _limits.GLOBAL_SPACE, params)
+    except _limits.DocumentLimitsRefusalError as exc:
+        if exc.reason == "extraction_error" and errors is not None:
+            key = (exc.params.get("stage"), exc.params.get("sheet", -1),
+                   exc.params.get("row", -1))
+            raise errors[key] from None
+        message = _MESSAGES.get(exc.reason)
+        if message is not None:
+            raise ValueError(message) from exc
+        raise
 
 
-def _clean_paragraphs(paragraphs: Sequence[Any]) -> List[str]:
-    items = [str(p) for p in (paragraphs or [])]
-    if len(items) > MAX_PARAGRAPHS:
-        raise ValueError(f"段落太多（上限 {MAX_PARAGRAPHS} 段）。")
-    for item in items:
-        if len(item) > MAX_PARAGRAPH_CHARS:
-            raise ValueError(f"单段太长（上限 {MAX_PARAGRAPH_CHARS} 字）。")
-    return items
+def _extract(fn, errors: dict, key: tuple, default):
+    try:
+        return fn(), False
+    except Exception as exc:  # noqa: BLE001 - 提取错误标记回放
+        errors[key] = exc
+        return default, True
 
 
-def _clean_table(table: Optional[Sequence[Sequence[Any]]]) -> List[List[str]]:
-    rows = [[str(c) for c in row] for row in (table or [])]
-    if len(rows) > MAX_TABLE_ROWS:
-        raise ValueError(f"表格行数太多（上限 {MAX_TABLE_ROWS} 行）。")
-    for row in rows:
-        if len(row) > MAX_TABLE_COLS:
-            raise ValueError(f"表格列数太多（上限 {MAX_TABLE_COLS} 列）。")
-        for cell in row:
-            if len(cell) > MAX_CELL_CHARS:
-                raise ValueError(f"单元格太长（上限 {MAX_CELL_CHARS} 字）。")
-    return rows
+def _title_fact(title: Any) -> str:
+    return str(title or "").strip()
 
 
 def generate_pdf(
@@ -97,9 +112,28 @@ def generate_pdf(
     table: Optional[Sequence[Sequence[Any]]] = None,
 ) -> bytes:
     """标题 + 段落 + 可选表格 -> PDF 字节（reportlab 唯一权威）。"""
-    title = _clean_title(title)
-    paragraphs = _clean_paragraphs(paragraphs)
-    rows = _clean_table(table)
+    errors: dict = {}
+    title, title_error = _extract(
+        lambda: _title_fact(title), errors, ("title", -1, -1), "")
+    items, para_error = _extract(
+        lambda: [str(p) for p in (paragraphs or [])],
+        errors, ("paragraphs", -1, -1), [])
+    rows, table_error = _extract(
+        lambda: [[str(c) for c in row] for row in (table or [])],
+        errors, ("table", -1, -1), [])
+    _judge("pdf", {
+        "title_error": title_error,
+        "title_len": len(title),
+        "para_error": para_error,
+        "para_count": len(items),
+        "para_max_len": max((len(p) for p in items), default=0),
+        "table_error": table_error,
+        "table_rows": [
+            {"cols": len(row),
+             "max_cell_len": max((len(c) for c in row), default=0)}
+            for row in rows
+        ],
+    }, errors)
     _require("reportlab")
     from reportlab.lib import colors
     from reportlab.lib.pagesizes import A4
@@ -127,7 +161,7 @@ def generate_pdf(
         "jarvis-cell", fontName=font, fontSize=10, leading=13
     )
     story: List[Any] = [Paragraph(escape(title), title_style)]
-    for para in paragraphs:
+    for para in items:
         if para.strip():
             story.append(Paragraph(escape(para), body_style))
     if rows:
@@ -157,23 +191,46 @@ def generate_pdf(
     return buf.getvalue()
 
 
-def _clean_sheet_name(name: Any, index: int) -> str:
-    text = str(name or "").strip() or f"Sheet{index + 1}"
-    if len(text) > 31 or _SHEET_BAD_CHARS.search(text):
-        raise ValueError(
-            "工作表名不合法（最多 31 字，且不能含 [ ] : * ? / \\）："
-            f"{text!r}"
-        )
-    return text
-
-
-def _clean_cell(cell: Any) -> Any:
-    if cell is None or isinstance(cell, (int, float, bool)):
-        return cell
-    text = str(cell)
-    if len(text) > MAX_CELL_CHARS:
-        raise ValueError(f"单元格太长（上限 {MAX_CELL_CHARS} 字）。")
-    return text
+def _sheet_rows_facts(rows: list) -> tuple:
+    """Extract per-row facts + cleaned cells. Conversion
+    errors are recorded as markers for the TS core to
+    order against the limit gates; the original exception
+    is replayed locally only if the core verdict says so."""
+    facts = []
+    cleaned_rows = []
+    errors = {}
+    for index, row in enumerate(rows):
+        try:
+            cells = list(row or [])
+        except Exception as exc:  # noqa: BLE001 - 提取错误标记回放
+            facts.append({"row_error": True})
+            cleaned_rows.append([])
+            errors[index] = exc
+            continue
+        cleaned = []
+        pre_error_max = 0
+        has_error = False
+        for cell in cells:
+            if cell is None or isinstance(cell, (int, float, bool)):
+                cleaned.append(cell)
+                continue
+            try:
+                text = str(cell)
+            except Exception as exc:  # noqa: BLE001 - 提取错误标记回放
+                has_error = True
+                errors.setdefault(index, exc)
+                cleaned.append("")
+                continue
+            if not has_error:
+                pre_error_max = max(pre_error_max, len(text))
+            cleaned.append(text)
+        facts.append({
+            "cols": len(cells),
+            "pre_error_max_len": pre_error_max,
+            "has_error": has_error,
+        })
+        cleaned_rows.append(cleaned)
+    return facts, cleaned_rows, errors
 
 
 def generate_xlsx(sheets: Sequence[dict]) -> bytes:
@@ -184,32 +241,69 @@ def generate_xlsx(sheets: Sequence[dict]) -> bytes:
     ``=SUM(A1:A3)``），打开时由表格软件计算。
     """
     items = list(sheets or [])
-    if not items:
-        raise ValueError("至少要有一张工作表。")
-    if len(items) > MAX_SHEETS:
-        raise ValueError(f"工作表太多（上限 {MAX_SHEETS} 张）。")
+    _judge("xlsx_count", {"count": len(items)})
     _require("openpyxl")
     from openpyxl import Workbook
 
-    wb = Workbook()
-    seen = set()
+    codes: dict = {}
+
+    def code(text: str) -> int:
+        if text not in codes:
+            codes[text] = len(codes)
+        return codes[text]
+
+    errors: dict = {}
+    facts = []
+    planned = []
     for index, sheet in enumerate(items):
-        if not isinstance(sheet, dict):
-            raise ValueError("每张工作表必须是 {name, rows} 对象。")
-        name = _clean_sheet_name(sheet.get("name"), index)
-        if name in seen:
-            raise ValueError(f"工作表名重复：{name}")
-        seen.add(name)
-        rows = list(sheet.get("rows") or [])
-        if len(rows) > MAX_SHEET_ROWS:
-            raise ValueError(f"工作表行数太多（上限 {MAX_SHEET_ROWS} 行）。")
+        is_dict = isinstance(sheet, dict)
+        stripped, name_error = _extract(
+            lambda sheet=sheet: _title_fact(sheet.get("name")),
+            errors, ("name", index, -1), "") if is_dict else ("", False)
+        default_name = f"Sheet{index + 1}"
+        raw_rows, rows_error = _extract(
+            lambda sheet=sheet: list(sheet.get("rows") or []),
+            errors, ("rows", index, -1), []) if is_dict else ([], False)
+        row_facts, cleaned_rows, row_errors = _sheet_rows_facts(raw_rows)
+        for row_index, exc in row_errors.items():
+            stage = "row" if row_facts[row_index].get("row_error") else "cell"
+            errors[(stage, index, row_index)] = exc
+        facts.append({
+            "is_dict": is_dict,
+            "name_error": name_error,
+            "name_len": len(stripped),
+            "name_bad_char": bool(_SHEET_BAD_CHARS.search(stripped)),
+            "code_stripped": code(stripped),
+            "code_default": code(default_name),
+            "rows_error": rows_error,
+            "rows_count": len(raw_rows),
+            "rows": row_facts,
+        })
+        planned.append([stripped, default_name, cleaned_rows])
+    try:
+        verdict = _judge("xlsx_sheets", {"sheets": facts}, errors)
+    except _limits.DocumentLimitsRefusalError as exc:
+        index = exc.params.get("sheet", 0)
+        stripped, default_name = planned[index][0], planned[index][1]
+        name = default_name if exc.params.get("use_default") else stripped
+        if exc.reason == "sheet_name_invalid":
+            raise ValueError(
+                "工作表名不合法（最多 31 字，且不能含 [ ] : * ? / \\）："
+                f"{name!r}"
+            ) from exc
+        if exc.reason == "sheet_name_duplicate":
+            raise ValueError(f"工作表名重复：{name}") from exc
+        raise
+    for plan, name_plan in zip(planned, verdict["name_plans"], strict=True):
+        plan[0] = plan[1] if name_plan["use_default"] else plan[0]
+    planned = [(plan[0], plan[2]) for plan in planned]
+
+    wb = Workbook()
+    for index, (name, cleaned_rows) in enumerate(planned):
         ws = wb.active if index == 0 else wb.create_sheet()
         ws.title = name
-        for row in rows:
-            cells = list(row or [])
-            if len(cells) > MAX_SHEET_COLS:
-                raise ValueError(f"工作表列数太多（上限 {MAX_SHEET_COLS} 列）。")
-            ws.append([_clean_cell(c) for c in cells])
+        for cleaned in cleaned_rows:
+            ws.append(cleaned)
     buf = io.BytesIO()
     wb.save(buf)
     return buf.getvalue()
@@ -220,26 +314,45 @@ def generate_pptx(title: str, slides: Sequence[dict] = ()) -> bytes:
 
     ``slides`` 每项 ``{"title": str, "bullets": [str, ...]}``。
     """
-    title = _clean_title(title)
-    items = list(slides or [])
-    if len(items) > MAX_SLIDES:
-        raise ValueError(f"幻灯片太多（上限 {MAX_SLIDES} 页）。")
+    errors: dict = {}
+    title, title_error = _extract(
+        lambda: _title_fact(title), errors, ("title", -1, -1), "")
+    items, slides_error = _extract(
+        lambda: list(slides or []), errors, ("slides", -1, -1), [])
+    _judge("pptx_head", {
+        "title_error": title_error,
+        "title_len": len(title),
+        "slides_error": slides_error,
+        "slides_count": len(items),
+    }, errors)
     _require("pptx")
     from pptx import Presentation
+
+    facts = []
+    planned = []
+    for index, item in enumerate(items):
+        is_dict = isinstance(item, dict)
+        slide_title, slide_title_error = _extract(
+            lambda item=item: _title_fact(item.get("title")),
+            errors, ("slide_title", index, -1), "") if is_dict else ("", False)
+        bullets, bullets_error = _extract(
+            lambda item=item: [str(b) for b in (item.get("bullets") or [])],
+            errors, ("bullets", index, -1), []) if is_dict else ([], False)
+        facts.append({
+            "is_dict": is_dict,
+            "title_error": slide_title_error,
+            "title_len": len(slide_title),
+            "bullets_error": bullets_error,
+            "bullet_count": len(bullets),
+            "bullet_max_len": max((len(b) for b in bullets), default=0),
+        })
+        planned.append((slide_title, bullets))
+    _judge("pptx_slides", {"slides": facts}, errors)
 
     prs = Presentation()
     cover = prs.slides.add_slide(prs.slide_layouts[0])
     cover.shapes.title.text = title
-    for item in items:
-        if not isinstance(item, dict):
-            raise ValueError("每页幻灯片必须是 {title, bullets} 对象。")
-        slide_title = _clean_title(item.get("title"))
-        bullets = [str(b) for b in (item.get("bullets") or [])]
-        if len(bullets) > MAX_BULLETS:
-            raise ValueError(f"单页要点太多（上限 {MAX_BULLETS} 条）。")
-        for bullet in bullets:
-            if len(bullet) > MAX_PARAGRAPH_CHARS:
-                raise ValueError(f"单条要点太长（上限 {MAX_PARAGRAPH_CHARS} 字）。")
+    for slide_title, bullets in planned:
         slide = prs.slides.add_slide(prs.slide_layouts[1])
         slide.shapes.title.text = slide_title
         body = slide.placeholders[1].text_frame
