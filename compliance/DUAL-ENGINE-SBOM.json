@@ -1534,6 +1534,21 @@
       "sbom_component_name": "paperclip/dual-engine-model-discovery",
       "type": "upstream_core_port",
       "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/upgrade/separation.py Python judgement deleted (program/data separation judgement: data dir equal to or containing the program dir invalid, data inside portable only when protected_paths covers it otherwise invalid, data outside separated, state/backup inside likewise need protected coverage, layout from data check only, ok requires every check); module is now an adapter over src/dual_engine/separation_audit.py (path resolution, relative-path/protected-glob facts via wcmatch sole authority and detail texts stay Python single truth; only typed facts -- equality/containment/presence/protected booleans -- cross IPC, never a path, relative path or protected pattern; verdict returns layout/check codes mapped back locally), sidecar unavailable fails closed (ok=False/layout=invalid, upgrade apply gate refuses, no fabricated separated verdict)",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-separation-audit",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form after packages/shared/src/validators/*; JARVIS separation-audit criteria moved verbatim (80000-case differential parity vs deleted Python, 0 mismatches).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/separation-audit.ts (IPC upgrade.separation; Python adapter src/dual_engine/separation_audit.py + src/upgrade/separation.py shapes)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-separation-audit",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
     }
   ],
   "date": "2026-12-19",

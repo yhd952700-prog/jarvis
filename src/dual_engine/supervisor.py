@@ -382,6 +382,19 @@ class SidecarSupervisor:
         # A list, not a set: _Child is an eq-dataclass (unhashable).
         self._abandoned_calls: list[
             tuple[_Child, threading.Thread]] = []
+        # In-flight decision-call threads reserving against
+        # that same bound (92B): the 90B cap was checked at
+        # call entry only, so with 47 abandoned threads
+        # standing a wave of 48 concurrent calls all passed
+        # (47 < 48) and abandoned together into 95 hung
+        # threads. A call registers here atomically with the
+        # cap check (91B control-plane twin), moves to
+        # _abandoned_calls if its caller abandons it, and
+        # self-removes when its thread finishes (89B);
+        # abandoned + in-flight per child never exceeds the
+        # call-slot bound.
+        self._inflight_calls: list[
+            tuple[_Child, threading.Thread]] = []
         # Shared verify+spawn deadline for the in-flight start
         # (None outside it; monitor respawn gets a fresh spawn
         # deadline). An attribute, not a parameter, so the
@@ -2268,18 +2281,13 @@ class SidecarSupervisor:
         calls each spawned another hung thread, unbounded.
         Past the cap, calls fail fast until abandoned threads
         actually finish; a respawned child starts fresh.
+        In-flight calls reserve against the cap (92B): the
+        entry check alone let a concurrent wave all pass
+        under a nearly-full abandoned registry and abandon
+        together past the bound, so registration is atomic
+        with the check and abandoning moves the reservation
+        to the abandoned registry instead of adding to it.
         """
-        with self._lock:
-            abandoned = sum(
-                1 for entry_child, entry_thread
-                in self._abandoned_calls
-                if entry_child is child
-                and entry_thread.is_alive())
-        if abandoned >= _MAX_CONCURRENT_CALLS:
-            raise SidecarTimeout(
-                f"sidecar method {method!r} circuit breaker "
-                f"open: {abandoned} abandoned calls still hung "
-                "past their hard deadline")
         box: dict[str, Any] = {}
         entry: tuple[_Child, threading.Thread] | None = None
 
@@ -2307,19 +2315,60 @@ class SidecarSupervisor:
                         candidate
                         for candidate in self._abandoned_calls
                         if candidate is not entry]
+                    self._inflight_calls = [
+                        candidate
+                        for candidate in self._inflight_calls
+                        if candidate is not entry]
 
         thread = threading.Thread(
             target=run, name="dual-engine-call", daemon=True)
         entry = (child, thread)
-        thread.start()
+        # Cap check and reservation in the one lock segment
+        # (92B, 91B twin): checking abandoned alone and
+        # registering only at abandon time let a concurrent
+        # wave each pass under the standing count.
+        with self._lock:
+            standing = sum(
+                1 for entry_child, entry_thread
+                in self._abandoned_calls
+                if entry_child is child
+                and entry_thread.is_alive()) + sum(
+                1 for entry_child, _entry_thread
+                in self._inflight_calls
+                if entry_child is child)
+            if standing >= _MAX_CONCURRENT_CALLS:
+                raise SidecarTimeout(
+                    f"sidecar method {method!r} circuit breaker "
+                    f"open: {standing} abandoned/in-flight calls "
+                    "already at the bound")
+            self._inflight_calls.append(entry)
+        try:
+            thread.start()
+        except Exception:
+            with self._lock:
+                self._inflight_calls = [
+                    candidate
+                    for candidate in self._inflight_calls
+                    if candidate is not entry]
+            raise
 
         def register_abandoned() -> None:
-            if thread.is_alive():
-                with self._lock:
-                    if not box.get("done") and not any(
-                            candidate is entry
-                            for candidate in self._abandoned_calls):
-                        self._abandoned_calls.append(entry)
+            # Move the reservation, never add to it (92B):
+            # the entry leaves _inflight_calls in the same
+            # lock segment that lands it in _abandoned_calls,
+            # so the standing count the cap checks is exact
+            # at every instant. ``done`` (set under this lock
+            # by the finishing thread) closes the race with a
+            # thread finishing as its caller abandons it.
+            with self._lock:
+                if not box.get("done") and not any(
+                        candidate is entry
+                        for candidate in self._abandoned_calls):
+                    self._abandoned_calls.append(entry)
+                self._inflight_calls = [
+                    candidate
+                    for candidate in self._inflight_calls
+                    if candidate is not entry]
         # Cancellation abandons promptly too (32B): queueing
         # already honoured cancel_event, but this wait joined
         # for the full timeout + grace, so a cancelled caller
