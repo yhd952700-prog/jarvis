@@ -871,6 +871,20 @@ Function un.JarvisCleanDataTraces
     Delete "$JarvisDataDir\run\instance.json"
     Delete "$JarvisDataDir\config\current_url.txt"
     Delete "$JarvisDataDir\.jarvis-startup-probe-*"
+    ; 删后复核（第一百零一批 C，同第一百批 C 免密凭据族）：
+    ; 此前三处 Delete 后不复核，痕迹被锁（桌面壳/杀毒占用）
+    ; 残留时卸载仍报成功、退出码 0，「上次怎么登录、数据在
+    ; 哪」仍写在磁盘上。任一残留即显性警告+非零退出；静默
+    ; 卸载不弹框、只记日志。
+    ${If} ${FileExists} "$JarvisDataDir\run\instance.json"
+    ${OrIf} ${FileExists} "$JarvisDataDir\config\current_url.txt"
+    ${OrIf} ${FileExists} "$JarvisDataDir\.jarvis-startup-probe-*"
+      DetailPrint "警告：运行痕迹未能完全删除，仍有残留：$JarvisDataDir（run\instance.json / config\current_url.txt / .jarvis-startup-probe-*）"
+      ${IfNot} ${Silent}
+        MessageBox MB_ICONSTOP "运行痕迹未能完全删除，仍有残留：$\r$\n$JarvisDataDir$\r$\n（run\instance.json / config\current_url.txt / .jarvis-startup-probe-*）$\r$\n$\r$\n里面记录上次控制台地址与数据位置，切勿以为已清除。请重启电脑后手动删除以上文件。"
+      ${EndIf}
+      SetErrorLevel 1
+    ${EndIf}
     ; 本机免密登录凭据族（第七十一批 C，同 ISS）：desktop\auto-login.bin
     ; 是 DPAPI 加密的登录口令、auto-login-consent.json 是免密同意
     ; 记录，启动时凭此免密直登；.tmp 为写盘中途强杀残件
@@ -909,6 +923,22 @@ Function un.JarvisCleanDataTraces
       Delete "$LOCALAPPDATA\Jarvis\logs\bootstrap.log.lock"
       Delete "$LOCALAPPDATA\Jarvis\logs\bootstrap.log.rolltmp-*"
       Delete "$LOCALAPPDATA\Jarvis\desktop.json"
+      ; 删后复核（第一百零一批 C，同上）：bootstrap.log 族与
+      ; desktop.json 被锁残留时卸载仍报成功，含堆栈/路径的
+      ; 日志与上次数据目录记录仍留盘。任一残留即显性警告+
+      ; 非零退出；静默卸载不弹框、只记日志。
+      ${If} ${FileExists} "$LOCALAPPDATA\Jarvis\logs\bootstrap.log"
+      ${OrIf} ${FileExists} "$LOCALAPPDATA\Jarvis\logs\bootstrap.log.1"
+      ${OrIf} ${FileExists} "$LOCALAPPDATA\Jarvis\logs\bootstrap.log.2"
+      ${OrIf} ${FileExists} "$LOCALAPPDATA\Jarvis\logs\bootstrap.log.lock"
+      ${OrIf} ${FileExists} "$LOCALAPPDATA\Jarvis\logs\bootstrap.log.rolltmp-*"
+      ${OrIf} ${FileExists} "$LOCALAPPDATA\Jarvis\desktop.json"
+        DetailPrint "警告：运行痕迹未能完全删除，仍有残留：$LOCALAPPDATA\Jarvis（logs\bootstrap.log* / desktop.json）"
+        ${IfNot} ${Silent}
+          MessageBox MB_ICONSTOP "运行痕迹未能完全删除，仍有残留：$\r$\n$LOCALAPPDATA\Jarvis$\r$\n（logs\bootstrap.log* / desktop.json）$\r$\n$\r$\n里面可能仍有含堆栈/路径的日志与上次数据目录记录，切勿以为已清除。请重启电脑后手动删除以上文件。"
+        ${EndIf}
+        SetErrorLevel 1
+      ${EndIf}
     ${EndIf}
   ${EndIf}
 FunctionEnd

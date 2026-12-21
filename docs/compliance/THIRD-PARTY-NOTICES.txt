@@ -2119,3 +2119,21 @@ JARVIS 双引擎随安装包分发 Node sidecar（无状态执行运行时，Pyt
   （RuntimeError，不编造派活）
   （80000 例差分对拍 0 不一致）。
   许可证文本：src/integrations/paperclip/LICENSE.txt。
++ Paperclip dual-engine aggregate result — MIT，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，validator 判定形移植于
+  sidecar/src/aggregate-result.ts（上游
+  packages/shared/src/validators/*，
+  上游源码未检出未复制，packages/shared package.json
+  license=MIT，根 LICENSE MIT，无 enterprise/ee 路径）；
+  编排聚合判定（逐项 completed/cancelled→skipped/failed、
+  计数、总状态 completed/failed/partial、by_label 用量与
+  总用量 int() 转换、旧怪类型错误序）
+  自 Python ai/orchestration.py aggregate 移入本核
+  （Python 适配 src/dual_engine/aggregate_result.py，
+  任务记录、目标文本、output/error/model/by_label 留
+  Python，仅 typed facts 进 IPC，id 与文本不进；
+  global_legacy 信封），
+  Python 判定已删、核心不可用 fail-closed
+  （RuntimeError，不编造聚合结论）
+  （80000 例差分对拍 0 不一致）。
+  许可证文本：src/integrations/paperclip/LICENSE.txt。

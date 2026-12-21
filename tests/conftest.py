@@ -2588,3 +2588,23 @@ def _assignment_select_ts_core(monkeypatch):
     client = contract.oneshot_client()
     monkeypatch.setattr(contract, "default_client", lambda: client)
     yield
+
+
+@pytest.fixture(autouse=True)
+def _aggregate_result_ts_core(monkeypatch):
+    """Aggregate result sole authority is the TS core
+    (dual101 A): inject the explicit one-shot test transport so
+    aggregate tests judge through
+    sidecar/src/aggregate-result.ts, never a Python copy.
+    Scoped to this core only; other cores keep their own
+    injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.aggregate_result as contract
+
+    client = contract.oneshot_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield

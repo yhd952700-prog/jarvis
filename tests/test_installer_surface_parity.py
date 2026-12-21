@@ -3917,3 +3917,123 @@ def test_uninstall_auto_login_delete_failure_surfaced_all_faces() -> None:
     assert header.index("auto-login.bin") < header.index(
         "确认这一族已完全删除") < header.index(
         "是否同时删除数据目录")
+
+
+def test_uninstall_runtime_trace_delete_failure_surfaced_all_faces() -> None:
+    """101st C: runtime-trace deletion failure must surface on
+    every face.
+
+    The login traces (run/instance.json with pid/address,
+    config/current_url.txt, .jarvis-startup-probe-*, plus the
+    legacy-default logs/bootstrap.log family and desktop.json)
+    are deleted unconditionally so a kept data directory does
+    not retain "how the last login worked / where the data
+    is".  But no face checked the result: ISS bare DeleteFile
+    calls ignore their return value and never register in
+    UninstallResidue (unlike the auto-login family fixed in
+    100C in the same procedure), the NSI trace cleaner
+    Deletes without rechecking, and the zip manual guidance
+    never even mentions these traces, so a zip uninstall
+    following it literally keeps them all.  A locked trace
+    (desktop shell / antivirus holding it) therefore
+    survived a "successful" uninstall.  Like the auto-login
+    family (100C), every face must delete-then-verify and
+    surface any residue explicitly (silent uninstall logs /
+    nonzero exit only, no dialog).
+    """
+    # ISS: instance/current_url/desktop.json go through
+    # TryDeleteOwnedFile; the probe and bootstrap helpers
+    # route their per-file deletes the same way so locked
+    # files land in the UninstallResidue list surfaced at
+    # usPostUninstall.  No bare DeleteFile remains for them.
+    iss_uninstall = ISS[ISS.index("procedure CurUninstallStepChanged"):]
+    for rel in ("run\\instance.json", "config\\current_url.txt"):
+        needle = f"TryDeleteOwnedFile(UninstallDataDir + '\\{rel}');"
+        assert needle in iss_uninstall, (
+            f"ISS 运行痕迹 {rel} 未走残留登记删除，失败静默")
+        bare = f"DeleteFile(UninstallDataDir + '\\{rel}');"
+        assert bare not in iss_uninstall, (
+            f"ISS 运行痕迹 {rel} 仍有裸 DeleteFile 静默路径")
+    desktop = (
+        "TryDeleteOwnedFile(ExpandConstant("
+        "'{localappdata}\\Jarvis\\desktop.json'));"
+    )
+    assert desktop in iss_uninstall, (
+        "ISS desktop.json 未走残留登记删除，失败静默")
+    assert "DeleteFile(ExpandConstant('{localappdata}" not in ISS, (
+        "ISS desktop.json 仍有裸 DeleteFile 静默路径")
+    probes = ISS.split("function DeleteStartupProbes", 1)[1].split(
+        "end;", 1)[0]
+    assert "TryDeleteOwnedFile(Dir + '\\' + FindRec.Name)" in probes, (
+        "ISS 启动探针删失败未登记残留，失败静默")
+    bootstrap = ISS.split(
+        "procedure DeleteBootstrapLogFamily", 1)[1].split(
+        "\nend;", 1)[0]
+    for suffix in ("", ".1", ".2", ".lock"):
+        needle = (
+            f"TryDeleteOwnedFile(LogsDir + "
+            f"'\\bootstrap.log{suffix}');"
+        )
+        assert needle in bootstrap, (
+            f"ISS bootstrap.log{suffix} 未走残留登记删除，失败静默")
+    assert (
+        "TryDeleteOwnedFile(LogsDir + '\\' + FindRec.Name)"
+        in bootstrap
+    ), "ISS bootstrap.log.rolltmp-* 删失败未登记残留，失败静默"
+    assert "DeleteFile(LogsDir" not in bootstrap, (
+        "ISS bootstrap.log 族仍有裸 DeleteFile 静默路径")
+    # NSI: after the trace Deletes, recheck existence and
+    # surface residue with warning + nonzero exit; silent
+    # uninstall logs only.  Legacy-default traces get the
+    # same recheck inside their guarded block.
+    clean = NSI.split("Function un.JarvisCleanDataTraces", 1)[1].split(
+        "FunctionEnd", 1)[0]
+    probe_delete = clean.index(
+        'Delete "$JarvisDataDir\\.jarvis-startup-probe-*"')
+    recheck = clean[probe_delete:]
+    for rel in (
+        "run\\instance.json",
+        "config\\current_url.txt",
+        ".jarvis-startup-probe-*",
+    ):
+        assert f'${{FileExists}} "$JarvisDataDir\\{rel}"' in recheck, (
+            f"NSI 运行痕迹 {rel} 删后未复核")
+    assert "运行痕迹未能完全删除" in recheck, (
+        "NSI 运行痕迹残留未显性警告")
+    assert "${IfNot} ${Silent}" in recheck, (
+        "NSI 静默卸载运行痕迹残留不得弹框、只记日志")
+    assert "SetErrorLevel 1" in recheck, (
+        "NSI 运行痕迹残留须非零退出，不得报卸载成功")
+    legacy_delete = clean.index(
+        'Delete "$LOCALAPPDATA\\Jarvis\\desktop.json"')
+    legacy_recheck = clean[legacy_delete:]
+    for rel in (
+        "logs\\bootstrap.log",
+        "logs\\bootstrap.log.1",
+        "logs\\bootstrap.log.2",
+        "logs\\bootstrap.log.lock",
+        "logs\\bootstrap.log.rolltmp-*",
+        "desktop.json",
+    ):
+        assert (
+            f'${{FileExists}} "$LOCALAPPDATA\\Jarvis\\{rel}"'
+            in legacy_recheck
+        ), f"NSI 旧默认运行痕迹 {rel} 删后未复核"
+    # Zip face: manual guidance names the same traces in
+    # step 5 (before the data-directory decision) with a
+    # confirm-deleted gate.
+    header = PS1.split("[CmdletBinding()]")[0]
+    for needle in (
+        "run\\instance.json",
+        "config\\current_url.txt",
+        ".jarvis-startup-probe-*",
+        "bootstrap.log",
+        "desktop.json",
+    ):
+        assert needle in header, (
+            f"zip 手动卸载指引未点名运行痕迹 {needle}")
+    assert "确认运行痕迹已完全删除" in header, (
+        "zip 手动卸载指引未写确认运行痕迹已删除")
+    assert header.index("auto-login.bin") < header.index(
+        "确认运行痕迹已完全删除") < header.index(
+        "是否同时删除数据目录")
