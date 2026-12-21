@@ -4470,8 +4470,9 @@ def test_uninstall_registry_delete_failure_surfaced_all_faces() -> None:
     # 3 CleanIs1 (_is1 key x2 branches + DataDir-only value)
     # + 7 usUninstall cross-face (HKCU/HKLM/HKLM32 LIUHAO
     # InstallDir, HKLM + HKLM32 Uninstall\\Jarvis x2 branches)
-    # + 1 autostart Run value = 11 sentinel sites.
-    assert un.count("TrackUninstallRegDelete(") == 11, (
+    # + 1 autostart Run value + 3 upgrade Environment values
+    # (110C) = 14 sentinel sites.
+    assert un.count("TrackUninstallRegDelete(") == 14, (
         "ISS 卸载登记哨兵删除未逐个跟踪，失败静默")
     assert "TrackUninstallRegDelete(RegDeleteValue(HKLM32" in un, (
         "ISS 卸载旧 32 位 LIUHAO InstallDir 删除失败未跟踪")
@@ -4505,12 +4506,14 @@ def test_uninstall_registry_delete_failure_surfaced_all_faces() -> None:
         "NSI 标志复位须在自启清扫前，免漏记自启删除失败")
     # 2 autostart + 1 HKCU LIUHAO + 2 HKLM Uninstall\\Jarvis
     # + 2 HKCU _is1 + 2 HKLM _is1 + 1 HKLM LIUHAO
-    # + 2 legacy-32 Uninstall\\Jarvis + 1 legacy-32 LIUHAO = 13.
+    # + 2 legacy-32 Uninstall\\Jarvis + 1 legacy-32 LIUHAO
+    # + 3 upgrade Environment values (110C) = 16 (11 in-section
+    # registrations + 3 env here, 2 autostart in its function).
     auto = NSI[NSI.index("Function un.JarvisCleanAutostartOrphan"):]
     auto = auto[:auto.index("FunctionEnd")]
     assert auto.count("StrCpy $JarvisUninstallRegDeleteFailed 1") == 2, (
         "NSI 自启值两分支删除失败未置标志")
-    assert sec.count("StrCpy $JarvisUninstallRegDeleteFailed 1") == 11, (
+    assert sec.count("StrCpy $JarvisUninstallRegDeleteFailed 1") == 14, (
         "NSI 卸载登记哨兵删除未逐个置失败标志，失败静默")
     assert sec.count("ClearErrors") >= 11, (
         "NSI 卸载登记哨兵删除前未清错误标志，缺值/旧标志会误报")
@@ -4692,3 +4695,88 @@ def test_install_stale_link_delete_failure_surfaced_all_faces() -> None:
     # stays in the finish PS1.
     assert install_part.count("!insertmacro JarvisDeleteKnownLinks") == 0, (
         "NSI 安装期不得另删已知链，双权威")
+
+
+def test_uninstall_upgrade_env_delete_failure_surfaced_all_faces() -> None:
+    """110th C: uninstall-time upgrade-environment delete failure
+    must surface on every face (108C leftover).
+
+    108C surfaced install-time stale trust-anchor clearing and
+    107C surfaced uninstall-time registration deletes, but the
+    three HKCU Environment values (JARVIS_UPGRADE_BACKUP_ROOT /
+    PUBLIC_KEY / MANIFEST_URL) deleted at uninstall were in
+    neither: NSI discarded all three DeleteRegValue results, and
+    ISS relied on [Registry] uninsdeletevalue with no recheck in
+    usPostUninstall (an unstamped ISS build does not even carry
+    the anchor entries, so cross-face residue was never looked
+    at).  A registry ACL/policy refusal left the old backup
+    root and trust anchor effective behind a "successful"
+    uninstall -- new processes keep inheriting them and a
+    reinstall can silently point auto-upgrade at the old
+    channel.  Only values that exist are tracked (deleting an
+    absent value reports failure and would false-alarm).  ISS
+    rechecks all three in usPostUninstall (product AppId only,
+    sandbox GUID must not touch the real values), retries the
+    delete through the 107C tracker and names the env
+    consequence in the summary; NSI existence-guards each
+    delete into the same 107C failure flag and summary; the zip
+    PS1 manual guidance must demand the same confirm-after
+    check for the env step it already lists.
+    """
+    names = ("JARVIS_UPGRADE_BACKUP_ROOT",
+             "JARVIS_UPGRADE_PUBLIC_KEY",
+             "JARVIS_UPGRADE_MANIFEST_URL")
+    # PS1 manual guidance: env step gets confirm-after wording
+    # plus the still-effective consequence.
+    guide = PS1[:PS1.index("[CmdletBinding()]")]
+    assert "确认升级环境值已完全删除" in guide, (
+        "PS1 手动卸载指引升级环境值删除步缺删后确认，残留无提示")
+    assert "旧信任锚" in guide, (
+        "PS1 手动卸载指引未点明环境值残留仍生效后果")
+    assert "仍生效" in guide
+    # ISS: usPostUninstall rechecks all three values, existence-
+    # guarded, product-AppId only, tracked via the 107C helper,
+    # before the residue summary; summary names the env
+    # consequence.
+    un = ISS[ISS.index("procedure CleanIs1UninstallKey"):]
+    post = un[un.index("if CurUninstallStep = usPostUninstall then"):]
+    summary = post.index("if UninstallRegResidue <> '' then")
+    for name in names:
+        assert f"RegValueExists(HKCU, 'Environment', '{name}')" in post, (
+            f"ISS 卸载未复核 {name} 残留，删除失败静默")
+        assert post.index(
+            f"RegValueExists(HKCU, 'Environment', '{name}')") < summary, (
+            f"ISS {name} 复核须在残留汇总报告之前")
+        assert f"RegDeleteValue(HKCU, 'Environment', '{name}')" in post, (
+            f"ISS 卸载未重试删除残留 {name}")
+    assert post.count(
+        "TrackUninstallRegDelete(RegDeleteValue(HKCU, 'Environment'") == 3, (
+        "ISS 卸载三环境值删除失败未逐个跟踪，失败静默")
+    env_block = post[post.index("JARVIS_UPGRADE_BACKUP_ROOT") - 400:summary]
+    assert "IsProductAppId" in env_block, (
+        "ISS 卸载环境值复核未守产品 AppId，沙箱异 GUID 会碰真实值")
+    report = post[summary:]
+    assert "升级环境" in report, (
+        "ISS 卸载登记残留汇总未点明升级环境残留仍生效后果")
+    assert "仍生效" in report
+    # NSI: each env delete existence-guarded (ReadRegStr +
+    # IfErrors skip) and tracked into the 107C flag; no bare
+    # DeleteRegValue left for Environment; summary names the
+    # env values and consequence.
+    sec = NSI[NSI.index('Section "Uninstall"'):]
+    for name in names:
+        assert f'ReadRegStr $R0 HKCU "Environment" "{name}"' in sec, (
+            f"NSI 删 {name} 前未查存在，缺值置错误标志会误报")
+    assert sec.count('DeleteRegValue HKCU "Environment"') == 3
+    env_sec = sec[sec.index('ReadRegStr $R0 HKCU "Environment"'):]
+    env_sec = env_sec[:env_sec.index("SendMessage ${HWND_BROADCAST}")]
+    assert env_sec.count(
+        "StrCpy $JarvisUninstallRegDeleteFailed 1") == 3, (
+        "NSI 卸载三环境值删除失败未逐个置标志，失败静默")
+    assert env_sec.count("ClearErrors") >= 3, (
+        "NSI 卸载环境值删除前未清错误标志，缺值/旧标志会误报")
+    warn = sec[sec.index("警告：以下注册表登记未能删除"):]
+    warn = warn[:warn.index("Call un.JarvisOfferDeleteData")]
+    assert "JARVIS_UPGRADE" in warn, (
+        "NSI 卸载登记残留汇总未点明升级环境残留仍生效后果")
+    assert "仍生效" in warn
