@@ -215,7 +215,9 @@ CREATE TABLE IF NOT EXISTS workflow_approvals (
     space_id         TEXT NOT NULL DEFAULT '',
     agent_id         TEXT NOT NULL DEFAULT '',
     amount           REAL,
-    risk_level       TEXT NOT NULL DEFAULT ''
+    risk_level       TEXT NOT NULL DEFAULT '',
+    summary_json     TEXT NOT NULL DEFAULT '{}',
+    consumed_at      REAL
 );
 CREATE INDEX IF NOT EXISTS idx_wf_approvals_status ON workflow_approvals(status, created_at);
 CREATE INDEX IF NOT EXISTS idx_wf_approvals_run ON workflow_approvals(run_id);
@@ -368,6 +370,11 @@ class WorkflowStore(SqliteTxMixin):
                     # B21: ai gate rows share this ledger (kind=ai_gate);
                     # risk_level is their gate field, old rows blank.
                     ("risk_level", "TEXT NOT NULL DEFAULT ''"),
+                    # B21 remainder: host-command rows share this ledger
+                    # (kind=host_command); summary_json is their request
+                    # fingerprint, consumed_at their one-shot marker.
+                    ("summary_json", "TEXT NOT NULL DEFAULT '{}'"),
+                    ("consumed_at", "REAL"),
                 ):
                     if column not in existing:
                         conn.execute(
@@ -1094,6 +1101,18 @@ class WorkflowStore(SqliteTxMixin):
                     409,
                     "approval_already_decided",
                     f"该审批已是 {row['status']}，不能重复处理",
+                )
+            if str(row["kind"] or "") in ("ai_gate", "host_command"):
+                # B21 single ledger, separate decision authorities:
+                # gate rows only via ProbationGate.decide (counting),
+                # host-command rows only via ApprovalInterface
+                # (fingerprint + one-shot consume). Direct store
+                # decision would bypass both; engine guard is the
+                # first line, this is the backstop for direct callers.
+                raise StoreError(
+                    409,
+                    "approval_not_decidable_here",
+                    "该审批须走其专属决定入口，本面不直批",
                 )
             expires_at = row["expires_at"]
             if expires_at is not None and float(expires_at) <= now:

@@ -659,8 +659,9 @@ class PushHub:
       拿不到他人的计数/成员名，快照按 owner 分槽不互相覆盖。
     - 只有 Space/Bot 标记的事件（任务/审批生命周期）只给该
       Space 成员与 root；未绑 Space 的 Bot 事件不广播给成员。
-    - 无标记事件只给 root 与进程内订阅者（avatar 适配层，
-      ``viewer=None``），任一已认证成员不再全集接收。
+    - 无标记事件只给 root 与进程内订阅者（``viewer=None``；
+      avatar 适配层已收为内核 push.* 单订阅，不再订本队列），
+      任一已认证成员不再全集接收。
     """
 
     def __init__(self, maxsize: int = PUSH_QUEUE_MAXSIZE,
@@ -684,7 +685,7 @@ class PushHub:
     def event_visible(self, event: Dict[str, Any], viewer: Any) -> bool:
         """事件对订阅者是否可见（投递/重放/轮询/发送时共用）。
 
-        viewer=None 是进程内可信订阅者（avatar 适配层）；root
+        viewer=None 是进程内可信订阅者；root
         不限域；其余按受众标记 + space_guard 单权威判定，判定
         故障 fail-closed。成员资格每次现查：连接期间被移出
         Space 后，排队中的旧事件发送时复核同样被拦。"""

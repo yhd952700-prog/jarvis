@@ -53,8 +53,10 @@ pending requests and granted-but-unconsumed approvals, with no audit
 evidence. ``ApprovalInterface(persist_path=...)`` (or
 :meth:`ApprovalInterface.persistent`, the production default wired in
 the broker / WorldInterface) stores every request in the unified
-approval ledger -- the same SQLite file as the workflow store, new
-table ``host_command_approvals`` (added, never replacing old tables).
+approval ledger -- the same SQLite file as the workflow store, in the
+single ``workflow_approvals`` table (kind='host_command', B21
+remainder convergence; the legacy ``host_command_approvals`` table is
+migrated into it and dropped on first open, never dual-written).
 Pending and granted-unconsumed approvals survive restart; grants are
 consumed exactly once by a compare-and-swap UPDATE, so replay across
 processes/restarts is refused by the database, not by memory.
@@ -88,19 +90,8 @@ DEFAULT_TTL_SECONDS = 24 * 3600.0
 # the human owner themselves.
 _HUMAN_PRINCIPALS = frozenset({"human", "hughes", "owner"})
 
-_SCHEMA = """
-CREATE TABLE IF NOT EXISTS host_command_approvals (
-    approval_id  TEXT PRIMARY KEY,
-    reason       TEXT NOT NULL DEFAULT '',
-    summary_json TEXT NOT NULL DEFAULT '{}',
-    status       TEXT NOT NULL DEFAULT 'pending',
-    created_at   REAL NOT NULL DEFAULT 0,
-    expires_at   REAL,
-    decided_by   TEXT,
-    decided_at   REAL,
-    consumed_at  REAL
-);
-"""
+#: workflow_approvals.kind for host-command rows (single ledger).
+HOST_COMMAND_KIND = "host_command"
 
 
 class HostApprovalPersistError(RuntimeError):
@@ -234,19 +225,77 @@ class ApprovalInterface:
     # -- ledger ----------------------------------------------------
 
     def _conn(self) -> sqlite3.Connection:
+        # Ensure the single-ledger schema via WorkflowStore (its
+        # migrations own workflow_approvals), then use a short-lived
+        # connection for CAS writes, as the ai-gate ledger does.
+        from src.workflow.store import WorkflowStore
+
         path = Path(self._persist_path or "")
         path.parent.mkdir(parents=True, exist_ok=True)
+        if getattr(self, "_ledger_store", None) is None:
+            self._ledger_store = WorkflowStore(str(path))
         conn = sqlite3.connect(str(path), timeout=10.0)
         conn.row_factory = sqlite3.Row
-        conn.execute(_SCHEMA)
+        self._migrate_legacy_host_table(conn)
         return conn
+
+    @staticmethod
+    def _migrate_legacy_host_table(conn: sqlite3.Connection) -> None:
+        """Move legacy host_command_approvals rows into
+        workflow_approvals (kind='host_command') and drop the old
+        table, in one transaction. INSERT OR IGNORE: a row already
+        migrated (same approval_id) wins; status vocabulary
+        (pending/granted/denied/revoked/consumed/expired) is kept
+        verbatim -- it is this authority's state machine, and the
+        workflow engine/store refuse to decide these rows directly.
+        """
+        exists = conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table'"
+            " AND name='host_command_approvals'").fetchone()
+        if not exists:
+            return
+        rows = conn.execute(
+            "SELECT approval_id, reason, summary_json, status,"
+            " created_at, expires_at, decided_by, decided_at, consumed_at"
+            " FROM host_command_approvals").fetchall()
+        for row in rows:
+            try:
+                summary = json.loads(row[2] or "{}")
+            except ValueError:
+                summary = {}
+            if not isinstance(summary, dict):
+                summary = {}
+            actor = str(summary.get("actor") or "")
+            command = str(summary.get("command") or "")
+            created = float(row[4] or 0)
+            decided = row[7]
+            conn.execute(
+                "INSERT OR IGNORE INTO workflow_approvals"
+                " (approval_id, run_id, step_id, node_id, def_id, title,"
+                "  operation, reason, approvers_json, status, submitted_by,"
+                "  owner_account_id, decided_by, comment, created_at,"
+                "  expires_at, decided_at, updated_at, kind, proposer,"
+                "  action_text, source, ref_id, space_id, agent_id,"
+                "  summary_json, consumed_at)"
+                " VALUES (?,'','','','host-command',?,?,?,'[]',?,?, '',?,"
+                "         '',?,?,?,?, 'host_command',?,?, 'host_command',"
+                "         '','',?,?,?)",
+                (row[0], command, str(summary.get("adapter") or ""),
+                 row[1] or "", row[3] or "pending", actor,
+                 row[6] or "", created, row[5], decided,
+                 decided or created, actor, command, actor,
+                 row[2] or "{}", row[8]),
+            )
+        conn.execute("DROP TABLE host_command_approvals")
+        conn.commit()
 
     def _load_persisted(self) -> None:
         with self._lock:
             try:
                 with self._conn() as conn:
                     rows = conn.execute(
-                        "SELECT * FROM host_command_approvals"
+                        "SELECT * FROM workflow_approvals WHERE kind=?",
+                        (HOST_COMMAND_KIND,),
                     ).fetchall()
             except Exception as exc:  # noqa: BLE001
                 # Fail-closed: a ledger we cannot read must not look
@@ -319,9 +368,12 @@ class ApprovalInterface:
                     try:
                         with self._conn() as conn:
                             conn.execute(
-                                "UPDATE host_command_approvals SET status='expired'"
-                                " WHERE approval_id=? AND status IN ('pending','granted')",
-                                (ar.approval_id,),
+                                "UPDATE workflow_approvals SET status='expired',"
+                                " updated_at=?"
+                                " WHERE approval_id=? AND kind=?"
+                                " AND status IN ('pending','granted')",
+                                (self._now(), ar.approval_id,
+                                 HOST_COMMAND_KIND),
                             )
                             conn.commit()
                     except Exception:  # noqa: BLE001 - expiry still enforced in memory
@@ -373,17 +425,19 @@ class ApprovalInterface:
             try:
                 with self._conn() as conn:
                     cursor = conn.execute(
-                        "UPDATE host_command_approvals SET status=?,"
-                        " decided_by=?, decided_at=?"
+                        "UPDATE workflow_approvals SET status=?,"
+                        " decided_by=?, decided_at=?, updated_at=?"
                         + (", consumed_at=?" if to_status == "consumed" else "")
-                        + f" WHERE approval_id=? AND status IN ({placeholders})"
+                        + f" WHERE approval_id=? AND kind=?"
+                          f" AND status IN ({placeholders})"
                         + (" AND (expires_at IS NULL OR expires_at>?)"
                            if to_status in ("granted", "consumed") else ""),
                         (
-                            (to_status, by, now, now, ar.approval_id)
+                            (to_status, by, now, now, now, ar.approval_id)
                             if to_status == "consumed"
-                            else (to_status, by, now, ar.approval_id)
+                            else (to_status, by, now, now, ar.approval_id)
                         )
+                        + (HOST_COMMAND_KIND,)
                         + tuple(from_statuses)
                         + ((now,) if to_status in ("granted", "consumed") else ()),
                     )
@@ -448,14 +502,29 @@ class ApprovalInterface:
             if self._persist_path:
                 try:
                     with self._conn() as conn:
+                        actor = str(ar.request_summary.get("actor") or "")
+                        command = str(ar.request_summary.get("command") or "")
                         conn.execute(
-                            "INSERT INTO host_command_approvals VALUES"
-                            " (?,?,?,?,?,?,?,?,?)",
+                            "INSERT INTO workflow_approvals"
+                            " (approval_id, run_id, step_id, node_id, def_id,"
+                            "  title, operation, reason, approvers_json,"
+                            "  status, submitted_by, owner_account_id,"
+                            "  decided_by, comment, created_at, expires_at,"
+                            "  decided_at, updated_at, kind, proposer,"
+                            "  action_text, source, ref_id, space_id,"
+                            "  agent_id, summary_json, consumed_at)"
+                            " VALUES (?,'','','','host-command',?,?,?,'[]',"
+                            "         ?,?,'','','',?,?,NULL,?,"
+                            "         'host_command',?,?,'host_command','','',"
+                            "         ?,?,NULL)",
                             (
-                                ar.approval_id, ar.reason,
-                                json.dumps(ar.request_summary, ensure_ascii=False),
-                                ar.status, ar.created_at, ar.expires_at,
-                                None, None, None,
+                                ar.approval_id, command,
+                                str(ar.request_summary.get("adapter") or ""),
+                                ar.reason, ar.status, actor,
+                                ar.created_at, ar.expires_at, ar.created_at,
+                                actor, command, actor,
+                                json.dumps(ar.request_summary,
+                                           ensure_ascii=False),
                             ),
                         )
                         conn.commit()
