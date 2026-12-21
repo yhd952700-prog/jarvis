@@ -1519,6 +1519,21 @@
       "sbom_component_name": "paperclip/dual-engine-golden-regression",
       "type": "upstream_core_port",
       "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/ai/model_discovery.py Python judgement deleted (model-list discovery judgement: request-target path selection per provider (ollama /api/tags, anthropic/google/OpenAI-compatible version-suffix rules), auth header-name selection, timeout clamp, failure reason/detail selection including rejected-target class-B special detail, HTTP status classification, response shape and item parsing (google methods filter and models/ prefix strip, ollama name|model, generic id), dedup preserving order, empty-list verdict ollama local_model_missing vs unsupported); module is now an adapter over src/dual_engine/model_discovery.py (base URL, API key, HTTP request, target safety check, provider normalisation, upstream-error classifier and failure texts stay Python single truth; only typed facts -- provider enum, base suffix match booleans, key presence, status code, item shape/presence/match booleans and dedup group indices -- cross IPC, never a base URL, a model name, a key or response text; verdict returns paths / reason codes / kept indices mapped back locally), sidecar unavailable fails closed (no request sent, manual-entry failure returned, no fabricated model list)",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-model-discovery",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form after packages/shared/src/validators/*; JARVIS model-discovery criteria moved verbatim (80000-case differential parity vs deleted Python, 0 mismatches).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/model-discovery.ts (IPC model.discovery; Python adapter src/dual_engine/model_discovery.py + src/ai/model_discovery.py shapes)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-model-discovery",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
     }
   ],
   "date": "2026-12-19",

@@ -1756,7 +1756,7 @@ International License and credited to NVIDIA where Settings lists it.
 ## Paperclip
 移植包：`src/integrations/paperclip/`
 
-#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `00166b39e0ff10cdeeba9bc917dd4eda`, 81756 bytes, verbatim)
+#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `6aa6626dc429e41c64faa051eb479337`, 83521 bytes, verbatim)
 
 ````markdown
 # Third-party notices — Paperclip ports
@@ -3209,9 +3209,40 @@ SOFTWARE.
   status/run/设基线上抛、不编分不编通过不编基线）
   （80000 例差分对拍 0 不一致）。
   许可证文本：src/integrations/paperclip/LICENSE.txt。
+## Dual-engine ninety-first batch A: model discovery core (2026-12-20)
+- sidecar/src/model-discovery.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE). IPC model.discovery with
+  global_legacy envelope guard (payload
+  space_id/model_discovery_space_id cross-space claim
+  refused); JARVIS model-discovery criteria preserved
+  verbatim (80000-case differential parity vs deleted Python, 0
+  mismatches).
++ Paperclip dual-engine model discovery — MIT，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，validator 判定形移植于
+  sidecar/src/model-discovery.ts（上游
+  packages/shared/src/validators/*，
+  上游源码未检出未复制，packages/shared package.json
+  license=MIT，根 LICENSE MIT，无 enterprise/ee 路径）；
+  模型列表发现判定（请求目标路径选择、鉴权头名选择、
+  超时钳制、失败 reason/detail 选择含拒绝 B 类特例、
+  HTTP 状态分类、响应形状与条目解析 google methods
+  过滤/models/ 前缀/ollama name|model/通用 id、去重
+  保序、空列表 ollama local_model_missing 分流）
+  自 Python ai/model_discovery.py 移入本核
+  （Python 适配 src/dual_engine/model_discovery.py，
+  base_url/Key/HTTP/目标校验/归一/分类器/文案留
+  Python，仅 typed facts 进 IPC，base_url/模型名/
+  Key/响应原文不进；global_legacy 信封），
+  Python 判定已删、核心不可用 fail-closed（不发
+  请求、返回 manual 手填失败、不编模型列表）
+  （80000 例差分对拍 0 不一致）。
+  许可证文本：src/integrations/paperclip/LICENSE.txt。
 ````
 
-#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `480a2f291ad0480d6fb51338d95a7485`, 155901 bytes, verbatim)
+#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `f5efa7196d580985df2ad904f4e9290e`, 158223 bytes, verbatim)
 
 ````json
 {
@@ -5004,6 +5035,29 @@ SOFTWARE.
         "src/evaluation/golden_regression.py"
       ],
       "wiring_status": "wired default on: golden regression"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, no request sent, manual-entry failure)",
+      "jarvis_path": "src/dual_engine/model_discovery.py",
+      "jarvis_paths": [
+        "src/dual_engine/model_discovery.py",
+        "sidecar/src/model-discovery.ts",
+        "src/ai/model_discovery.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine ninety-first batch A (2026-12-20): model-list discovery judgement: request-target path selection per provider (ollama /api/tags, anthropic/google/OpenAI-compatible version-suffix rules), auth header-name selection, timeout clamp, failure reason/detail selection including rejected-target class-B special detail, HTTP status classification, response shape and item parsing (google methods filter and models/ prefix strip, ollama name|model, generic id), dedup preserving order, empty-list verdict ollama local_model_missing vs unsupported true-ported to TypeScript sole authority sidecar/src/model-discovery.ts (IPC model.discovery, global_legacy envelope guard, fail-closed no fallback); Python src/ai/model_discovery.py judgement deleted, adapter only over src/dual_engine/model_discovery.py (base URL, API key, HTTP request, target safety check, provider normalisation, upstream-error classifier and failure texts stay Python single truth; only typed facts -- provider enum, base suffix match booleans, key presence, status code, item shape/presence/match booleans and dedup group indices -- cross IPC, never a base URL, a model name, a key or response text). Validator judgement form after packages/shared/src/validators/*; JARVIS criteria preserved verbatim (80000-case differential parity vs deleted Python, 0 mismatches).",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/model-discovery.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/ai/model_discovery.py"
+      ],
+      "wiring_status": "wired default on: model discovery"
     }
   ],
   "note": "Per-module SBOM registration (source of truth for the ported-upstream components). Merged into the root CycloneDX SBOM docs/compliance/sbom-cyclonedx.json by scripts/generate_sbom.py (ported-components step reads this file); do not hand-edit the generated root inventory.",

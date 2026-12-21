@@ -134,6 +134,7 @@ import { dispatchBackupRetention } from "./backup-retention.ts";
 import { dispatchDecisionTwin } from "./decision-twin.ts";
 import { dispatchWorkingMemory } from "./working-memory.ts";
 import { dispatchGoldenRegression } from "./golden-regression.ts";
+import { dispatchModelDiscovery } from "./model-discovery.ts";
 import { dispatchRuntime } from "./runtime/runtime-contract.ts";
 
 interface BootConfig {
@@ -501,7 +502,8 @@ async function dispatch(
     case "backup.retention":
     case "decision.twin":
     case "working.memory":
-    case "golden.regression": {
+    case "golden.regression":
+    case "model.discovery": {
       // Space layer (final): signed envelope space must match params space.
       if (!envelopeSpaceId || envelopeSpaceId !== params.space_id) {
         throw new RpcError("CONTRACT_INVALID", "space mismatch", 403);
@@ -1037,6 +1039,12 @@ async function dispatch(
                                               })
                                           : method === "golden.regression"
                                             ? dispatchGoldenRegression({
+                                                space_id: params.space_id as string,
+                                                method: params.op as string,
+                                                params: params.payload as Record<string, unknown>,
+                                              })
+                                          : method === "model.discovery"
+                                            ? dispatchModelDiscovery({
                                                 space_id: params.space_id as string,
                                                 method: params.op as string,
                                                 params: params.payload as Record<string, unknown>,

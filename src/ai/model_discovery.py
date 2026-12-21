@@ -1,44 +1,48 @@
 """从上游端点拉取可用模型名 —— "填 Key 后不用手打模型字符串"。
 
-为什么要这个能力：产品承诺是"任意模型，填 Key 即可用"，但让用户凭记忆
-输入模型名（``gpt-4o-mini`` / ``qwen2.5:3b`` / ``gemini-2.0-flash``）几乎
-必然出错。这里直接问上游"你有哪些模型"，把名字拉回来让用户挑。
+判定唯一权威在 TS 核心，本模块只做形状转换与本地回填：请求目标
+路径选择、鉴权头名选择、超时钳制、失败 reason/detail 选择、目标
+拒绝 B 类特例、HTTP 状态分类、响应形状与条目解析（google
+methods 过滤 / models/ 前缀、ollama name|model、通用 id）、去重
+保序、空列表分流已真移植到 ``sidecar/src/model-discovery.ts``
+（Paperclip MIT validator 判定形式，目录级许可核见
+sidecar/NOTICE.md），Python 判定已删除。本模块保留既有函数签名，
+经 ``src/dual_engine/model_discovery.py`` 调 TS 核心；base_url、
+API Key、HTTP 请求、目标安全校验、provider 归一、上游错误分类与
+失败文案仍是 Python 单一真相，只进 typed facts（provider 枚举、
+base 后缀匹配布尔、Key 存在性、状态码、条目形状/存在/匹配布尔
+与去重分组序号），base_url / 模型名 / Key / 响应原文不进 IPC。
+核心不可用时 fail-closed：不发请求，返回 manual 手填失败
+（reason=core_unavailable），绝不编造模型列表。
 
-安全约束（与探测/生成路径一致）
---------------------------------
-* 只发一次只读 GET，``allow_redirects=False``：302 不能把请求带去内网；
-* 每次请求前重新校验目标（``assert_safe_runtime_target``），回环放行、
-  私网/链路本地/元数据拒绝；
-* 响应体只用于解析模型名；错误只按 ``reason`` 分类返回，原文不进用户文案、
-  也不写日志；
-* Key 只放在请求头里（Gemini 用 ``x-goog-api-key``），不拼进 URL。
-
-失败时返回 ``manual=True``：界面据此提示"可以直接手填模型名"，绝不让流程
-走进死路。
+安全约束不变：只发一次只读 GET 不跟随重定向；每次请求前重新
+校验目标；错误只按 reason 分类返回；Key 只放在请求头里。
 """
 from __future__ import annotations
 
 import logging
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any
 
 import httpx
 
 from ..common.http_client import http_request
+from ..dual_engine import model_discovery as _contract
+from ..dual_engine.computer import SidecarUnavailableError
+from ..model_gateway.provider_normalization import (
+    UnknownProviderError,
+    normalize_provider_id,
+)
 from .net_guard import (
     RuntimeTargetRejected,
     assert_safe_runtime_target,
     request_uses_proxy,
-)
-from ..model_gateway.provider_normalization import (
-    UnknownProviderError,
-    normalize_provider_id,
 )
 from .providers import classify_upstream_error
 
 logger = logging.getLogger("jarvis.ai.model_discovery")
 
 #: provider 未填 base_url 时使用的官方端点。
-DEFAULT_BASE_URLS: Dict[str, str] = {
+DEFAULT_BASE_URLS: dict[str, str] = {
     "openai": "https://api.openai.com/v1",
     "deepseek": "https://api.deepseek.com/v1",
     "moonshot": "https://api.moonshot.cn/v1",
@@ -50,7 +54,7 @@ DEFAULT_BASE_URLS: Dict[str, str] = {
 ANTHROPIC_VERSION = "2023-06-01"
 
 #: 失败原因 → 给用户看的中文、可行动提示。原文（英文/内网地址）不进这里。
-FAILURE_MESSAGES: Dict[str, str] = {
+FAILURE_MESSAGES: dict[str, str] = {
     "invalid_key": "这个 Key 没通过端点校验（可能输错或已失效）。请核对后重试，也可以直接手填模型名。",
     "key_revoked": "这个 Key 已被停用或吊销，请换一个有效的 Key；也可以先手填模型名。",
     "quota_exhausted": "这个 Key 的额度已用完，充值或换 Key 后才能拉取列表；也可以先手填模型名。",
@@ -65,111 +69,223 @@ FAILURE_MESSAGES: Dict[str, str] = {
 }
 
 
-def _failure(reason: str, *, detail: Optional[str] = None) -> Dict[str, Any]:
+
+_REJECTED_B_DETAIL = (
+    "这个地址解析到了运营商保留段，且域名不在可信名单里；"
+    "Owner 可在设置里加白名单，或直接手填模型名。"
+)
+_EMPTY_MODELS_DETAIL = "端点没有返回可用的模型名，请直接手填模型名。"
+_CORE_UNAVAILABLE_DETAIL = (
+    "本地判定核心暂时不可用，拿不到模型列表；可以直接手填模型名。"
+)
+
+
+def _call(method: str, params: dict[str, Any]) -> dict[str, Any]:
+    return _contract.default_client().call(
+        method, _contract.GLOBAL_SPACE, params)
+
+
+def _render_failure(reason: str, detail_code: str,
+                    explicit: str | None = None) -> dict[str, Any]:
+    if detail_code == "explicit":
+        detail = explicit
+    elif detail_code == "rejected_b":
+        detail = _REJECTED_B_DETAIL
+    elif detail_code == "empty_models":
+        detail = _EMPTY_MODELS_DETAIL
+    elif detail_code == "message":
+        detail = FAILURE_MESSAGES[reason]
+    else:
+        detail = FAILURE_MESSAGES["upstream_error"]
     return {
         "ok": False,
         "reason": reason,
-        "detail": detail or FAILURE_MESSAGES.get(reason, FAILURE_MESSAGES["upstream_error"]),
+        "detail": detail,
         "models": [],
         # 永远允许手填：列表只是"帮用户少打错字"，不是必经步骤。
         "manual": True,
     }
 
 
+def _failure(reason: str, *, detail: str | None = None) -> dict[str, Any]:
+    verdict = _call("failure", {
+        "reason": reason, "explicit_detail": bool(detail)})
+    return _render_failure(reason, verdict["detail_code"], detail)
+
+
+def _event_failure(event: str) -> dict[str, Any]:
+    verdict = _call("event", {"event": event})
+    return _render_failure(verdict["reason"], verdict["detail_code"])
+
+
 def _join(base: str, path: str) -> str:
     return base.rstrip("/") + path
 
 
-def _request_target(provider: str, base_url: str) -> Tuple[str, Dict[str, str], bool]:
+def _plan(provider: str, base_url: str | None,
+          key_present: bool) -> dict[str, Any]:
+    given = base_url or ""
+    trimmed_given = given.rstrip("/") if given else ""
+    default = DEFAULT_BASE_URLS.get(provider, "")
+    trimmed_default = default.rstrip("/")
+    return _call("plan", {
+        "provider": provider,
+        "base_given": bool(given),
+        "given_ends_v1": trimmed_given.endswith("/v1"),
+        "given_ends_v1beta": trimmed_given.endswith("/v1beta"),
+        "default_present": bool(default),
+        "default_ends_v1": trimmed_default.endswith("/v1"),
+        "default_ends_v1beta": trimmed_default.endswith("/v1beta"),
+        "key_present": key_present,
+    })
+
+
+def _request_target(provider: str, base_url: str) -> tuple[str, dict[str, str], bool]:
     """返回 ``(url, headers, is_ollama)``；Key 只走请求头。"""
+    verdict = _plan(provider, base_url, False)
     base = base_url or DEFAULT_BASE_URLS.get(provider, "")
-    trimmed = base.rstrip("/")
-    if provider == "ollama":
-        return _join(base, "/api/tags"), {}, True
-    if provider == "anthropic":
-        # 预设端点本身带 ``/v1``，不能再拼出一个 ``/v1/v1/models``。
-        path = "/models" if trimmed.endswith("/v1") else "/v1/models"
-        return _join(base, path), {"anthropic-version": ANTHROPIC_VERSION}, False
-    if provider == "google":
-        path = "/models" if trimmed.endswith("/v1beta") else "/v1beta/models"
-        return _join(base, path), {}, False
-    # OpenAI 兼容：base_url 可能已经带 /v1（自建网关常见），也可能不带。
-    if trimmed.endswith("/v1"):
-        return _join(base, "/models"), {}, False
-    return _join(base, "/v1/models"), {}, False
+    headers: dict[str, str] = {}
+    if verdict["anthropic_version"]:
+        headers["anthropic-version"] = ANTHROPIC_VERSION
+    return _join(base, verdict["path"]), headers, verdict["is_ollama"]
 
 
-def _auth_headers(provider: str, api_key: str) -> Dict[str, str]:
-    if not api_key:
+def _auth_headers(provider: str, api_key: str) -> dict[str, str]:
+    verdict = _plan(provider, None, bool(api_key))
+    name = verdict["auth_header"]
+    if name == "none":
         return {}
-    if provider == "anthropic":
-        return {"x-api-key": api_key}
-    if provider == "google":
-        return {"x-goog-api-key": api_key}
-    return {"Authorization": f"Bearer {api_key}"}
+    return {name: f"Bearer {api_key}" if verdict["auth_bearer"] else api_key}
 
 
-def _parse_models(provider: str, data: Any) -> Optional[List[str]]:
-    """把各家响应收敛成模型名列表；结构不认识时返回 ``None``（→ unsupported）。"""
-    if not isinstance(data, dict):
+def _candidate(shape: str, item: Any) -> tuple[str, dict[str, Any]]:
+    """Structural extraction: candidate text stays local, facts cross."""
+    if not isinstance(item, dict):
+        return "", {"is_dict": False, "candidate_present": False,
+                    "candidate_empty": True, "prefix_models": False,
+                    "after_prefix_empty": True, "methods_is_list": False,
+                    "methods_nonempty": False,
+                    "methods_has_generate": False}
+    if shape == "google":
+        raw = item.get("name")
+        present = bool(raw)
+        text = str(raw or "").strip()
+        methods = item.get("supportedGenerationMethods")
+        prefix = text.startswith("models/")
+        return text, {
+            "is_dict": True, "candidate_present": present,
+            "candidate_empty": not text, "prefix_models": prefix,
+            "after_prefix_empty": not text[len("models/"):] if prefix
+            else not text,
+            "methods_is_list": isinstance(methods, list),
+            "methods_nonempty": bool(methods) if isinstance(methods, list)
+            else False,
+            "methods_has_generate": isinstance(methods, list)
+            and "generateContent" in methods,
+        }
+    raw = (item.get("name") or item.get("model")) \
+        if shape == "ollama" else item.get("id")
+    text = str(raw or "").strip()
+    return text, {
+        "is_dict": True, "candidate_present": bool(raw),
+        "candidate_empty": not text, "prefix_models": False,
+        "after_prefix_empty": not text, "methods_is_list": False,
+        "methods_nonempty": False, "methods_has_generate": False,
+    }
+
+
+def _parse_verdict(provider: str, data: Any):
+    """Returns (shape, texts, verdict) or None for unrecognised shape."""
+    shape_verdict = _call("parse_shape", {
+        "provider": provider,
+        "is_dict": isinstance(data, dict),
+        "models_is_list": isinstance(data, dict)
+        and isinstance(data.get("models"), list),
+        "data_is_list": isinstance(data, dict)
+        and isinstance(data.get("data"), list),
+    })
+    shape = shape_verdict["shape"]
+    if shape == "none":
         return None
-    if provider == "google":
-        raw = data.get("models")
-        if not isinstance(raw, list):
-            return None
-        names: List[str] = []
-        for item in raw:
-            if not isinstance(item, dict):
-                continue
-            name = str(item.get("name") or "").strip()
-            if not name:
-                continue
-            methods = item.get("supportedGenerationMethods")
-            if isinstance(methods, list) and methods and "generateContent" not in methods:
-                continue
-            names.append(name[len("models/"):] if name.startswith("models/") else name)
-        return names
-    if provider == "ollama":
-        raw = data.get("models")
-        if not isinstance(raw, list):
-            return None
-        return [
-            str(item.get("name") or item.get("model") or "").strip()
-            for item in raw
-            if isinstance(item, dict) and (item.get("name") or item.get("model"))
-        ]
-    raw = data.get("data")
-    if not isinstance(raw, list):
+    raw_items = data[shape_verdict["raw_key"]]
+    texts: list[str] = []
+    facts: list[dict[str, Any]] = []
+    groups: dict[str, int] = {}
+    for item in raw_items:
+        text, fact = _candidate(shape, item)
+        final = text[len("models/"):] \
+            if shape == "google" and text.startswith("models/") else text
+        if final not in groups:
+            groups[final] = len(groups)
+        fact["group"] = groups[final]
+        texts.append(text)
+        facts.append(fact)
+    verdict = _call("parse_items", {"shape": shape, "items": facts})
+    return shape, texts, verdict
+
+
+def _render_name(texts: list[str], entry: dict[str, Any]) -> str:
+    text = texts[entry["index"]]
+    if entry["strip_prefix"]:
+        return text[len("models/"):]
+    return text
+
+
+def _parse_models(provider: str, data: Any) -> list[str] | None:
+    """把各家响应收敛成模型名列表；结构不认识时返回 ``None``。"""
+    parsed = _parse_verdict(provider, data)
+    if parsed is None:
         return None
-    return [
-        str(item.get("id") or "").strip()
-        for item in raw
-        if isinstance(item, dict) and item.get("id")
-    ]
+    _shape, texts, verdict = parsed
+    return [_render_name(texts, entry) for entry in verdict["kept"]]
 
 
 def fetch_model_list(
     provider: str,
-    base_url: Optional[str] = None,
-    api_key: Optional[str] = None,
+    base_url: str | None = None,
+    api_key: str | None = None,
     *,
     timeout: float = 10.0,
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     """拉取上游可用模型名。
 
     返回 ``{"ok": True, "models": [...], "endpoint": "..."}`` 或
     ``{"ok": False, "reason": "...", "detail": "中文提示", "manual": True}``。
+    判定核心不可用时 fail-closed 返回 manual 手填失败，不发请求。
     """
+    try:
+        return _fetch(provider, base_url, api_key, timeout)
+    except SidecarUnavailableError:
+        return _render_failure("core_unavailable", "explicit",
+                               _CORE_UNAVAILABLE_DETAIL)
+
+
+def _fetch(
+    provider: str,
+    base_url: str | None,
+    api_key: str | None,
+    timeout: float,
+) -> dict[str, Any]:
     # provider id 经唯一归一核心（gemini/google_gemini -> google）；
     # 未知 id fail-closed 为 unsupported，不再按通用网关猜测发请求。
     try:
         provider = normalize_provider_id(provider or "")
     except UnknownProviderError:
-        return _failure("unsupported")
-    url, headers, is_ollama = _request_target(provider, base_url or "")
+        return _event_failure("normalize_failed")
+    stripped_key = (api_key or "").strip()
+    verdict = _plan(provider, base_url or "", bool(stripped_key))
+    base = base_url or DEFAULT_BASE_URLS.get(provider, "")
+    url = _join(base, verdict["path"])
+    is_ollama = verdict["is_ollama"]
     if not url:
-        return _failure("unsupported")
-    headers.update(_auth_headers(provider, (api_key or "").strip()))
+        return _event_failure("url_empty")
+    headers: dict[str, str] = {}
+    if verdict["anthropic_version"]:
+        headers["anthropic-version"] = ANTHROPIC_VERSION
+    if verdict["auth_header"] != "none":
+        headers[verdict["auth_header"]] = (
+            f"Bearer {stripped_key}" if verdict["auth_bearer"]
+            else stripped_key)
 
     try:
         # httpx 单出口默认读环境代理：proxied 按它真实会用的配置算；
@@ -182,34 +298,33 @@ def fetch_model_list(
             proxied=request_uses_proxy(url),
         )
     except RuntimeTargetRejected as exc:
+        # B 类拒绝单独给一句：说清是什么 + 谁能怎么办（设计稿 §5.4）。
         if getattr(exc, "kind", "") == "address_class_b_untrusted":
-            # B 类拒绝单独给一句：说清是什么 + 谁能怎么办（设计稿 §5.4）。
-            return _failure(
-                "rejected_target",
-                detail="这个地址解析到了运营商保留段，且域名不在可信名单里；"
-                "Owner 可在设置里加白名单，或直接手填模型名。",
-            )
-        return _failure("rejected_target")
+            return _event_failure("rejected_b")
+        return _event_failure("rejected_other")
 
+    clamped = _contract.decode_numeric(_call("timeout", {
+        "timeout": _contract.numeric_fact(float(timeout)),
+    })["timeout_clamped"])
     try:
         response = http_request(
             "GET",
             url,
             headers=headers,
-            timeout=min(float(timeout), 20.0),
+            timeout=clamped,
             follow_redirects=False,
         )
     except httpx.TimeoutException:
-        return _failure("timeout")
+        return _event_failure("timeout")
     except httpx.HTTPError:
         logger.info("model discovery unreachable provider=%s", provider)
-        return _failure("unreachable")
+        return _event_failure("http_error")
 
     status = int(getattr(response, "status_code", 0) or 0)
-    if 300 <= status < 400:
-        return _failure("redirect")
-    if status in (401, 403) or status == 402 or status == 429 or status >= 500:
-        kind = classify_upstream_error(status=status, text=getattr(response, "text", ""))
+    status_verdict = _call("status", {"status": status})
+    if status_verdict["action"] == "classify":
+        kind = classify_upstream_error(
+            status=status, text=getattr(response, "text", ""))
         logger.info(
             "model discovery upstream failure provider=%s status=%s kind=%s",
             provider,
@@ -217,33 +332,27 @@ def fetch_model_list(
             kind,
         )
         return _failure(kind)
-    if status in (404, 405, 501):
-        # 404 可能是"模型不存在"，但列出接口本身不存在时也返回 404；
-        # 对"拉列表"这个动作来说，正确提示是"该端点不支持列表接口"。
-        return _failure("unsupported")
-    if status != 200:
-        return _failure("upstream_error")
+    if status_verdict["action"] == "failure":
+        return _render_failure(status_verdict["reason"],
+                               status_verdict["detail_code"])
 
     try:
         data = response.json()
     except ValueError:
-        return _failure("unsupported")
-    models = _parse_models(provider, data)
-    if models is None:
-        return _failure("unsupported")
-
-    unique: List[str] = []
-    seen = set()
-    for name in models:
-        if name and name not in seen:
-            seen.add(name)
-            unique.append(name)
-    if not unique:
+        return _event_failure("json_failed")
+    parsed = _parse_verdict(provider, data)
+    if parsed is None:
+        return _event_failure("models_none")
+    _shape, texts, parse_verdict = parsed
+    kept_by_index = {e["index"]: e for e in parse_verdict["kept"]}
+    unique = [_render_name(texts, kept_by_index[i])
+              for i in parse_verdict["unique_indices"]]
+    if parse_verdict["verdict"] == "local_model_missing":
         # C-1613：Ollama 在跑但零模型 = 本地模型未装，是显式降级态
-        # local_model_missing——绝不能归为 unsupported：手填模型名在无本地
-        # 模型时无法生效，归为 unsupported 会把用户引向死路。
-        if provider == "ollama":
-            return _failure("local_model_missing")
+        # local_model_missing——绝不能归为 unsupported。
+        return _failure("local_model_missing")
+    if parse_verdict["verdict"] == "unsupported_empty":
         # 结构对但没有模型：仍然让用户手填，别把"空列表"当成可用结果。
-        return _failure("unsupported", detail="端点没有返回可用的模型名，请直接手填模型名。")
-    return {"ok": True, "reason": "", "detail": "", "models": unique, "endpoint": url}
+        return _failure("unsupported", detail=_EMPTY_MODELS_DETAIL)
+    return {"ok": True, "reason": "", "detail": "", "models": unique,
+            "endpoint": url}
