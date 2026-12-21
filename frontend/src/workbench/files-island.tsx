@@ -704,7 +704,8 @@ export function FilesIslandView({
         </div>
       )}
       {snap.preview && <PreviewView preview={snap.preview} bridge={bridge} />}
-      <TrashView live={snap.live} trash={snap.trash} bridge={bridge} />
+      {/* 定版右区无回收站入口（Hughes 2026-12-19 红框定版）：
+          回收站底层接口与 TrashView 保留，入口不在右区呈现。 */}
     </section>
   );
 }

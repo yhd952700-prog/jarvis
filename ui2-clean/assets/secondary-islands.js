@@ -24907,8 +24907,7 @@ function KT({
       ] }) : /* @__PURE__ */ s.jsx("span", { className: "bc-note", children: "后端未给可打开链接或文件路径" }) })
     ] }, r.name + "|" + r.path + "|" + r.url + "|" + o)) : /* @__PURE__ */ s.jsx("div", { className: "bc-note", children: "未连接后端，成果连接后显示。" }),
     e.error && /* @__PURE__ */ s.jsx("div", { className: "bc-err", role: "alert", children: e.error }),
-    e.preview && /* @__PURE__ */ s.jsx(UT, { preview: e.preview, bridge: t }),
-    /* @__PURE__ */ s.jsx(GT, { live: e.live, trash: e.trash, bridge: t })
+    e.preview && /* @__PURE__ */ s.jsx(UT, { preview: e.preview, bridge: t })
   ] });
 }
 const Iu = /* @__PURE__ */ new Map();

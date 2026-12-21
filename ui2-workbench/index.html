@@ -12832,14 +12832,18 @@ function mountEvidence(e,c){
    if(z){if(z.tagName==="DETAILS")z.open=true;
     z.scrollIntoView({behavior:"smooth",block:"start"})}},
   onRefresh:function(){loadEvidence(e,c,true);mount()}};
- [["compPanel","bcEvidenceIsland"],["phComp","phEvidenceIsland"]]
+ /* 定版右区无独立结论证据卡：证据链收进成果区内可达
+    （Hughes 2026-12-19 红框定版），不占右区独立卡位。 */
+ [["compPanel","bcEvidenceInResults"],["phComp","phEvidenceInResults"]]
  .forEach(function(pr){
   var panel=document.getElementById(pr[0]);if(!panel)return;
   if(pr[0]==="phComp"&&!(document.body.classList.contains("mobile")
    &&!window.__compClosed))return;
+  var zone=panel.querySelector('[data-bc-zone="results"]');
+  if(!zone)return;
   var box=document.getElementById(pr[1]);
-  if(!box||box.parentElement!==panel){box=document.createElement("div");
-   box.id=pr[1];panel.appendChild(box)}
+  if(!box||box.parentElement!==zone){box=document.createElement("div");
+   box.id=pr[1];zone.appendChild(box)}
   boot.renderEvidenceIsland(pr[1],snap,bridge);});
 }
 function mountFiles(c){
@@ -12904,8 +12908,8 @@ function mount(){
  if(document.body.classList.contains("mobile")&&!window.__compClosed)
   place("phComp");
  mountBcTasks(e,c);
- mountEvidence(e,c);
  mountFiles(c);
+ mountEvidence(e,c);
  load(e,false);
 }
 

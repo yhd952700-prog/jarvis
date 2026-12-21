@@ -28,19 +28,30 @@ FORBIDDEN = [
     '"更多 ▾"',
     # 创建弹层长胶囊/随机一款
     "设为 JARVIS CEO（管理所有空间", "随机一款",
+    # 右区独立结论证据卡（证据链只许在成果区内可达）
+    "bcEvidenceIsland", "phEvidenceIsland",
+]
+# 懒加载 chunk 内禁出现：右区回收站入口渲染（底层接口/组件保留）
+FORBIDDEN_CHUNK = [
+    "trash: e.trash, bridge: t",
 ]
 
 
-def check(src: str) -> list[str]:
+def check(src: str, chunk: str = "") -> list[str]:
     errors = [f"缺定版元素: {s}" for s in REQUIRED if s not in src]
     errors += [f"出现漂移/重叠元素: {s}" for s in FORBIDDEN if s in src]
+    errors += [f"chunk 出现漂移/重叠元素: {s}"
+               for s in FORBIDDEN_CHUNK if s in chunk]
     return errors
 
 
 def main(argv: list[str]) -> int:
     path = pathlib.Path(argv[1]) if len(argv) > 1 else (
         pathlib.Path(__file__).parent / "index.html")
-    errors = check(path.read_text(encoding="utf-8", errors="replace"))
+    chunk_path = path.parent / "assets" / "secondary-islands.js"
+    chunk = (chunk_path.read_text(encoding="utf-8", errors="replace")
+             if chunk_path.exists() else "")
+    errors = check(path.read_text(encoding="utf-8", errors="replace"), chunk)
     if errors:
         print("定版双门未过，禁止交付:")
         for e in errors:
