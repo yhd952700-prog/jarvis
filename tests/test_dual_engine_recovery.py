@@ -9784,3 +9784,76 @@ def test_interrupted_post_spawn_install_lands_failed_no_orphan(
 
     for mode in ("latched", "capture"):
         run_mode(mode)
+
+
+def test_interrupted_call_slot_recheck_releases_slot(monkeypatch):
+    # 105B: 101B-104B landed interrupted stop / verify /
+    # queued kill / post-spawn install, but call()'s
+    # post-acquire recheck segment sat between acquiring a
+    # call slot and the try/finally that releases it. That
+    # segment calls the user-supplied global-estop probe;
+    # the probe raising (or a Ctrl-C landing there)
+    # leaked the slot forever -- the semaphore is built
+    # only in __init__ and neither stop() nor restart()
+    # resets it, so no recovery path ever returned the
+    # slot and 48 such interruptions wedged every decision
+    # call behind the queue timeout beside a healthy
+    # RUNNING child. The held slot must release on every
+    # exit from the recheck segment, interruption
+    # re-raised untouched.
+    from src.dual_engine.supervisor import _MAX_CONCURRENT_CALLS
+
+    def available_slots(sup) -> int:
+        acquired = 0
+        while sup._call_slots.acquire(blocking=False):
+            acquired += 1
+        for _ in range(acquired):
+            sup._call_slots.release()
+        return acquired
+
+    for mode in ("interrupt", "probe-error"):
+        sup = SidecarSupervisor(SidecarConfig(
+            startup_timeout_s=10.0, shutdown_grace_s=2.0,
+            request_timeout_s=5.0, backoff_base_s=0.1,
+            backoff_max_s=1.0, health_probe_interval_s=0.2,
+            health_probe_timeout_s=2.0))
+        sup.start()
+        try:
+            assert available_slots(sup) == _MAX_CONCURRENT_CALLS
+            probe_calls: list[int] = []
+
+            def flaky_probe(mode=mode,
+                            probe_calls=probe_calls) -> bool:
+                probe_calls.append(1)
+                # Call 1 is call()'s entry fence; call 2 is
+                # the post-acquire recheck, slot in hand.
+                if len(probe_calls) == 2:
+                    if mode == "interrupt":
+                        raise KeyboardInterrupt()
+                    raise RuntimeError("estop probe exploded")
+                return False
+
+            monkeypatch.setattr(
+                sup, "_global_estop_active", flaky_probe)
+            with pytest.raises(
+                    KeyboardInterrupt if mode == "interrupt"
+                    else RuntimeError):
+                sup.call("probe.echo", {"message": "x"})
+            monkeypatch.undo()
+            # No slot leaked, the healthy child still
+            # serves, and manual restart (which cannot
+            # reset the semaphore) keeps the full bound.
+            assert available_slots(sup) == _MAX_CONCURRENT_CALLS, (
+                mode, sup.status())
+            assert sup.call(
+                "probe.echo", {"message": "y"})["message"] == "y"
+            assert sup.restart()["status"] == "ok"
+            assert available_slots(sup) == _MAX_CONCURRENT_CALLS, (
+                mode, sup.status())
+            assert sup.call(
+                "probe.echo", {"message": "z"})["message"] == "z"
+            sup.stop()
+            assert wait_until(sup.is_fully_stopped, timeout_s=5.0)
+        finally:
+            monkeypatch.undo()
+            sup.stop()

@@ -2418,6 +2418,7 @@ class SidecarSupervisor:
         # connection cap. Control-plane calls (health/handshake)
         # bypass the queue on the headroom below the server cap.
         queue_deadline = None
+        slot_held = False
         if not _control:
             queue_deadline = time.monotonic() + timeout
             while not self._call_slots.acquire(timeout=0.05):
@@ -2446,45 +2447,61 @@ class SidecarSupervisor:
                     raise SidecarTimeout(
                         f"sidecar method {method!r} exceeded "
                         f"{timeout:.3f}s waiting for a call slot")
-            # The child/state may have moved while queued: never
-            # send on the captured child if it was superseded,
-            # and never send at all under a stop / cancellation
-            # that landed in the acquire window (53B: the local
-            # latch was re-checked here, the global stop and
-            # cancel were not).
-            with self._lock:
-                emergency = self._emergency_stopped
-                current = self._child
-                state = self._state
-            global_estop = self._global_estop_active()
-            with self._lock:
-                stop_requested = (
-                    self._stop_generation
-                    != stop_generation_at_entry)
-            if global_estop or emergency or stop_requested \
-                    or current is None \
-                    or current.client is None \
-                    or state is not SupervisorState.RUNNING:
+            # Slot in hand from here (105B): the recheck
+            # segment below calls the user-supplied
+            # global-estop probe before the try/finally
+            # that releases the slot, so a probe error
+            # or a Ctrl-C landing there leaked the slot
+            # forever -- the semaphore is built only in
+            # __init__ and neither stop() nor restart()
+            # resets it, wedging every later decision
+            # call behind the queue timeout beside a
+            # healthy child. One release point for every
+            # exit from the segment, re-raised untouched;
+            # the refusal branches below no longer release
+            # on their own.
+            slot_held = True
+            try:
+                # The child/state may have moved while queued: never
+                # send on the captured child if it was superseded,
+                # and never send at all under a stop / cancellation
+                # that landed in the acquire window (53B: the local
+                # latch was re-checked here, the global stop and
+                # cancel were not).
+                with self._lock:
+                    emergency = self._emergency_stopped
+                    current = self._child
+                    state = self._state
+                global_estop = self._global_estop_active()
+                with self._lock:
+                    stop_requested = (
+                        self._stop_generation
+                        != stop_generation_at_entry)
+                if global_estop or emergency or stop_requested \
+                        or current is None \
+                        or current.client is None \
+                        or state is not SupervisorState.RUNNING:
+                    raise SidecarError(
+                        ErrorCode.SIDECAR_UNAVAILABLE,
+                        "sidecar_emergency_stopped: global emergency "
+                        "stop active; 先解除急停，再重启双引擎"
+                        if global_estop else
+                        "sidecar_emergency_stopped: restart required"
+                        if emergency else
+                        "sidecar_stopped: stop requested while call "
+                        "in flight; manual restart required"
+                        if stop_requested else
+                        f"sidecar is not running (state={state.value})",
+                        retryable=True,
+                    )
+                if cancel_event is not None and cancel_event.is_set():
+                    raise SidecarCancelled()
+                child = current
+                timeout = max(
+                    0.001, queue_deadline - time.monotonic())
+            except BaseException:
                 self._call_slots.release()
-                raise SidecarError(
-                    ErrorCode.SIDECAR_UNAVAILABLE,
-                    "sidecar_emergency_stopped: global emergency "
-                    "stop active; 先解除急停，再重启双引擎"
-                    if global_estop else
-                    "sidecar_emergency_stopped: restart required"
-                    if emergency else
-                    "sidecar_stopped: stop requested while call "
-                    "in flight; manual restart required"
-                    if stop_requested else
-                    f"sidecar is not running (state={state.value})",
-                    retryable=True,
-                )
-            if cancel_event is not None and cancel_event.is_set():
-                self._call_slots.release()
-                raise SidecarCancelled()
-            child = current
-            timeout = max(
-                0.001, queue_deadline - time.monotonic())
+                raise
         try:
             # Control-plane calls are already hard-bounded with
             # a circuit breaker by health()/handshake()
@@ -2511,7 +2528,7 @@ class SidecarSupervisor:
                 self._raise_if_call_superseded(child)
             raise
         finally:
-            if queue_deadline is not None:
+            if slot_held:
                 self._call_slots.release()
         self._raise_if_call_superseded(child)
         if cancel_event is not None and cancel_event.is_set():
