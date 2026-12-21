@@ -185,7 +185,6 @@ components:
           anyOf:
           - {}
           - type: 'null'
-          default: null
           title: Json Body
         method:
           default: GET
@@ -2014,6 +2013,19 @@ components:
           title: Warn Ratio
       title: BudgetUpdateRequest
       type: object
+    BuildIn:
+      properties:
+        root:
+          title: Root
+          type: string
+        space_id:
+          title: Space Id
+          type: string
+      required:
+      - space_id
+      - root
+      title: BuildIn
+      type: object
     CaldavSyncRequest:
       properties:
         password:
@@ -3504,6 +3516,12 @@ components:
       type: object
     GmailSendIn:
       properties:
+        approval_id:
+          anyOf:
+          - maxLength: 200
+            type: string
+          - type: 'null'
+          title: Approval Id
         body:
           maxLength: 20000
           minLength: 1
@@ -5444,6 +5462,37 @@ components:
           type: string
       title: ObserveRequest
       type: object
+    OfficeLayoutUpdate:
+      properties:
+        expected_version:
+          minimum: 1.0
+          title: Expected Version
+          type: integer
+        layout:
+          additionalProperties: true
+          title: Layout
+          type: object
+        template:
+          anyOf:
+          - maxLength: 32
+            type: string
+          - type: 'null'
+          title: Template
+      required:
+      - expected_version
+      title: OfficeLayoutUpdate
+      type: object
+    OfficeTemplateCopy:
+      properties:
+        source_company_id:
+          maxLength: 128
+          minLength: 1
+          title: Source Company Id
+          type: string
+      required:
+      - source_company_id
+      title: OfficeTemplateCopy
+      type: object
     OidcDiscover:
       properties:
         issuer_url:
@@ -5669,6 +5718,28 @@ components:
           title: Password
           type: string
       title: PasswordStrengthRequest
+      type: object
+    PatchBody:
+      properties:
+        category:
+          anyOf:
+          - maxLength: 40
+            type: string
+          - type: 'null'
+          title: Category
+        draft_reply:
+          anyOf:
+          - maxLength: 20000
+            type: string
+          - type: 'null'
+          title: Draft Reply
+        todo:
+          anyOf:
+          - maxLength: 500
+            type: string
+          - type: 'null'
+          title: Todo
+      title: PatchBody
       type: object
     PauseAllRequest:
       properties:
@@ -6097,7 +6168,7 @@ components:
           title: Rationale
           type: string
         test_command:
-          default: npm --prefix console-src run build
+          default: npm --prefix frontend run build:islands
           description: 副本测试命令（默认控制台构建）
           title: Test Command
           type: string
@@ -6840,21 +6911,6 @@ components:
           title: Window Start
       title: RoutineUpdateRequest
       type: object
-    RunBody:
-      properties:
-        agent_id:
-          default: ''
-          title: Agent Id
-          type: string
-        outputs:
-          anyOf:
-          - additionalProperties:
-              type: string
-            type: object
-          - type: 'null'
-          title: Outputs
-      title: RunBody
-      type: object
     RunCreate:
       properties:
         claims:
@@ -6995,6 +7051,16 @@ components:
       required:
       - allow
       title: SelfRegistrationSettingsRequest
+      type: object
+    SendBody:
+      properties:
+        approval_id:
+          anyOf:
+          - maxLength: 200
+            type: string
+          - type: 'null'
+          title: Approval Id
+      title: SendBody
       type: object
     SessionStartRequest:
       properties:
@@ -8851,6 +8917,12 @@ components:
       type: object
     WhatsAppSendIn:
       properties:
+        approval_id:
+          anyOf:
+          - maxLength: 200
+            type: string
+          - type: 'null'
+          title: Approval Id
         text:
           maxLength: 4000
           minLength: 1
@@ -9336,6 +9408,21 @@ components:
       - text
       title: ProposeBody
       type: object
+    src__gateway__golden_api__RunBody:
+      properties:
+        agent_id:
+          default: ''
+          title: Agent Id
+          type: string
+        outputs:
+          anyOf:
+          - additionalProperties:
+              type: string
+            type: object
+          - type: 'null'
+          title: Outputs
+      title: RunBody
+      type: object
     src__gateway__governance_control__PauseRequest:
       properties:
         reason:
@@ -9458,6 +9545,16 @@ components:
           title: Entries
           type: array
       title: AllowlistReplaceIn
+      type: object
+    src__gateway__inbox_triage__RunBody:
+      properties:
+        space_id:
+          anyOf:
+          - maxLength: 200
+            type: string
+          - type: 'null'
+          title: Space Id
+      title: RunBody
       type: object
     src__gateway__knowledge_enterprise__SearchRequest:
       properties:
@@ -10763,12 +10860,9 @@ paths:
       - model-hub
   /api/v2/model-hub/auto-pick:
     post:
-      description: '按任务难度自动选模型，并估算相对默认/最强模型的节省。
+      description: '自动选模型试算（B23 等价面：旧 POST /v1/models/auto-pick 已删；
 
-
-        只做「试算 + 选型」：不调用模型、不花钱；价格未知时节省为 null +
-
-        「未知价」，绝不报 0。开关状态不影响本端点（试算随时可用）。'
+        选型判定仍 TS 核心 model.pick 唯一权威，只试算不调用模型）。'
       operationId: auto_pick_api_v2_model_hub_auto_pick_post
       parameters:
       - in: header
@@ -10807,7 +10901,7 @@ paths:
             application/json:
               schema:
                 additionalProperties: true
-                title: Response Auto Pick V1 Models Auto Pick Post
+                title: Response Auto Pick Api V2 Model Hub Auto Pick Post
                 type: object
           description: Successful Response
         '422':
@@ -10821,7 +10915,6 @@ paths:
       - model-hub
   /api/v2/model-hub/auto-pick/settings:
     get:
-      description: 自动选模型开关（聊天是否启用自动选模型；默认关）。
       operationId: get_auto_pick_settings_endpoint_api_v2_model_hub_auto_pick_settings_get
       parameters:
       - in: header
@@ -10854,7 +10947,7 @@ paths:
             application/json:
               schema:
                 additionalProperties: true
-                title: Response Get Auto Pick Settings Endpoint V1 Models Auto Pick Settings Get
+                title: Response Get Auto Pick Settings Endpoint Api V2 Model Hub Auto Pick Settings Get
                 type: object
           description: Successful Response
         '422':
@@ -10867,9 +10960,6 @@ paths:
       tags:
       - model-hub
     put:
-      description: '开/关自动选模型（模型管理员）。开关开时聊天在用户未显式指定
-
-        模型时用自动选型；显式 model_id 永远优先。'
       operationId: put_auto_pick_settings_endpoint_api_v2_model_hub_auto_pick_settings_put
       parameters:
       - in: header
@@ -10908,7 +10998,7 @@ paths:
             application/json:
               schema:
                 additionalProperties: true
-                title: Response Put Auto Pick Settings Endpoint V1 Models Auto Pick Settings Put
+                title: Response Put Auto Pick Settings Endpoint Api V2 Model Hub Auto Pick Settings Put
                 type: object
           description: Successful Response
         '422':
@@ -10920,13 +11010,9 @@ paths:
       summary: Put Auto Pick Settings Endpoint
       tags:
       - model-hub
-  /api/v2/model-hub/presets:
+  /api/v2/model-hub/catalog:
     get:
-      description: '提供方预设：只填默认 ``base_url`` 与模型名，**不预填任何密钥**。
-
-
-        刻意放在 ``/models/{model_id}`` 之前注册，否则会被动态路由吞掉。'
-      operationId: list_provider_presets_api_v2_model_hub_presets_get
+      operationId: list_models_api_v2_model_hub_catalog_get
       parameters:
       - in: header
         name: x-jarvis-token
@@ -10958,7 +11044,7 @@ paths:
             application/json:
               schema:
                 additionalProperties: true
-                title: Response List Provider Presets V1 Models Presets Get
+                title: Response List Models Api V2 Model Hub Catalog Get
                 type: object
           description: Successful Response
         '422':
@@ -10967,13 +11053,11 @@ paths:
               schema:
                 $ref: '#/components/schemas/HTTPValidationError'
           description: Validation Error
-      summary: List Provider Presets
+      summary: List Models
       tags:
       - model-hub
-  /api/v2/model-hub/presets/custom:
     post:
-      description: 新厂商接入第一步：注册预设（校验与内置表同源，预设永不带 Key）。
-      operationId: register_preset_api_v2_model_hub_presets_custom_post
+      operationId: create_model_api_v2_model_hub_catalog_post
       parameters:
       - in: header
         name: x-jarvis-token
@@ -11003,7 +11087,7 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/CustomPresetPayload'
+              $ref: '#/components/schemas/ModelPayload'
         required: true
       responses:
         '200':
@@ -11011,7 +11095,7 @@ paths:
             application/json:
               schema:
                 additionalProperties: true
-                title: Response Register Preset V1 Models Presets Custom Post
+                title: Response Create Model Api V2 Model Hub Catalog Post
                 type: object
           description: Successful Response
         '422':
@@ -11020,7 +11104,718 @@ paths:
               schema:
                 $ref: '#/components/schemas/HTTPValidationError'
           description: Validation Error
-      summary: Register Preset
+      summary: Create Model
+      tags:
+      - model-hub
+  /api/v2/model-hub/catalog/discover:
+    post:
+      description: '用当前端点与 Key 拉一次上游模型列表，让用户点选而不是手打模型名。
+
+
+        Key 与已保存配置的复用规则同「测试连接」：表单留空时回落到已保存的
+
+        真实密钥（回传的掩码不算新值）。失败不阻断流程，响应里 ``manual=True``
+
+        表示"仍可直接手填模型名"。'
+      operationId: discover_models_api_v2_model_hub_catalog_discover_post
+      parameters:
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DiscoverPayload'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Discover Models Api V2 Model Hub Catalog Discover Post
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Discover Models
+      tags:
+      - model-hub
+  /api/v2/model-hub/catalog/local:
+    get:
+      description: '本地模型可用性（C-1613 降级态 local_model_missing 的显式呈现面）。
+
+
+        探针复用 ``src.ai.sensitive_routing.probe_ollama``（与敏感任务同一口径）：
+
+        本地模型未装（服务在跑、零模型）时 ``reason="local_model_missing"``、
+
+        ``degraded=true``、``count=0``（真值），控制台据此渲染降级横幅；
+
+        可用时 ``reason=""``、``degraded=false``。响应不含任何密钥材料。
+
+
+        刻意放在 ``/models/{model_id}`` 之前注册，否则会被动态路由吞掉。'
+      operationId: local_model_status_api_v2_model_hub_catalog_local_get
+      parameters:
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Local Model Status Api V2 Model Hub Catalog Local Get
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Local Model Status
+      tags:
+      - model-hub
+  /api/v2/model-hub/catalog/onboard:
+    post:
+      description: 一处填 Key：验活通过才落盘；失败只回人话原因，Key 不落盘、不进日志。
+      operationId: onboard_model_api_v2_model_hub_catalog_onboard_post
+      parameters:
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OnboardPayload'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Onboard Model Api V2 Model Hub Catalog Onboard Post
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Onboard Model
+      tags:
+      - model-hub
+  /api/v2/model-hub/catalog/providers:
+    get:
+      operationId: list_providers_api_v2_model_hub_catalog_providers_get
+      parameters:
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response List Providers Api V2 Model Hub Catalog Providers Get
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: List Providers
+      tags:
+      - model-hub
+  /api/v2/model-hub/catalog/test:
+    post:
+      operationId: test_connection_api_v2_model_hub_catalog_test_post
+      parameters:
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TestPayload'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Test Connection Api V2 Model Hub Catalog Test Post
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Test Connection
+      tags:
+      - model-hub
+  /api/v2/model-hub/catalog/{model_id}:
+    delete:
+      operationId: delete_model_api_v2_model_hub_catalog__model_id__delete
+      parameters:
+      - in: path
+        name: model_id
+        required: true
+        schema:
+          title: Model Id
+          type: string
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Delete Model Api V2 Model Hub Catalog  Model Id  Delete
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Delete Model
+      tags:
+      - model-hub
+    get:
+      description: '详情必须登录：匿名可读会泄露 base_url / owner / api_key_masked。
+
+
+        已登录路径的可见性规则与列表一致（``_guard_visible`` 按归属判定），
+
+        所以这里只是把"匿名"从可读集合里去掉，登录后的行为不变。'
+      operationId: get_model_api_v2_model_hub_catalog__model_id__get
+      parameters:
+      - in: path
+        name: model_id
+        required: true
+        schema:
+          title: Model Id
+          type: string
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Get Model Api V2 Model Hub Catalog  Model Id  Get
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Get Model
+      tags:
+      - model-hub
+    put:
+      operationId: update_model_api_v2_model_hub_catalog__model_id__put
+      parameters:
+      - in: path
+        name: model_id
+        required: true
+        schema:
+          title: Model Id
+          type: string
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ModelUpdatePayload'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Update Model Api V2 Model Hub Catalog  Model Id  Put
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Update Model
+      tags:
+      - model-hub
+  /api/v2/model-hub/catalog/{model_id}/default:
+    post:
+      operationId: set_default_api_v2_model_hub_catalog__model_id__default_post
+      parameters:
+      - in: path
+        name: model_id
+        required: true
+        schema:
+          title: Model Id
+          type: string
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Set Default Api V2 Model Hub Catalog  Model Id  Default Post
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Set Default
+      tags:
+      - model-hub
+  /api/v2/model-hub/catalog/{model_id}/key-status:
+    get:
+      description: Key 状态面：只有状态，没有任何 Key 片段（连脱敏串都不返回）。
+      operationId: get_key_status_api_v2_model_hub_catalog__model_id__key_status_get
+      parameters:
+      - in: path
+        name: model_id
+        required: true
+        schema:
+          title: Model Id
+          type: string
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Get Key Status Api V2 Model Hub Catalog  Model Id  Key Status Get
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Get Key Status
+      tags:
+      - model-hub
+  /api/v2/model-hub/catalog/{model_id}/limits:
+    put:
+      operationId: set_key_limits_api_v2_model_hub_catalog__model_id__limits_put
+      parameters:
+      - in: path
+        name: model_id
+        required: true
+        schema:
+          title: Model Id
+          type: string
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/KeyLimitsPayload'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Set Key Limits Api V2 Model Hub Catalog  Model Id  Limits Put
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Set Key Limits
+      tags:
+      - model-hub
+  /api/v2/model-hub/catalog/{model_id}/revoke:
+    post:
+      description: '单独吊销一把 Key：状态落 revoked + 配置禁用，双保险都挡路由。
+
+
+        吊销不删配置（审计与账本按 config_id 归集，删了就对不上账）；
+
+        Key 密文仍在库里但永不再被解析使用。恢复只能由管理者显式
+
+        改状态并重新启用，不自动恢复。'
+      operationId: revoke_key_api_v2_model_hub_catalog__model_id__revoke_post
+      parameters:
+      - in: path
+        name: model_id
+        required: true
+        schema:
+          title: Model Id
+          type: string
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Revoke Key Api V2 Model Hub Catalog  Model Id  Revoke Post
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Revoke Key
+      tags:
+      - model-hub
+  /api/v2/model-hub/catalog/{model_id}/test:
+    post:
+      operationId: test_saved_model_api_v2_model_hub_catalog__model_id__test_post
+      parameters:
+      - in: path
+        name: model_id
+        required: true
+        schema:
+          title: Model Id
+          type: string
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Test Saved Model Api V2 Model Hub Catalog  Model Id  Test Post
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Test Saved Model
       tags:
       - model-hub
   /api/v2/model-hub/discover-preview:
@@ -11977,6 +12772,110 @@ paths:
                 $ref: '#/components/schemas/HTTPValidationError'
           description: Validation Error
       summary: Oauth Start
+      tags:
+      - model-hub
+  /api/v2/model-hub/presets:
+    get:
+      description: '厂商预设只读面（B23 等价面：旧 GET /v1/models/presets 已删，
+
+        预设表唯一源 src.ai.vendor_presets，永不带 Key）。'
+      operationId: provider_presets_api_v2_model_hub_presets_get
+      parameters:
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Provider Presets Api V2 Model Hub Presets Get
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Provider Presets
+      tags:
+      - model-hub
+  /api/v2/model-hub/presets/custom:
+    post:
+      description: '新厂商预设注册（B23 等价面：旧 POST /v1/models/presets/custom
+
+        已删；校验与内置表同源，预设永不带 Key）。'
+      operationId: register_preset_api_v2_model_hub_presets_custom_post
+      parameters:
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CustomPresetPayload'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Register Preset Api V2 Model Hub Presets Custom Post
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Register Preset
       tags:
       - model-hub
   /api/v2/model-hub/providers:
@@ -21469,6 +22368,226 @@ paths:
       summary: Chat Stream
       tags:
       - chat
+  /v1/code-graph/build:
+    post:
+      operationId: code_graph_build_v1_code_graph_build_post
+      parameters:
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BuildIn'
+        required: true
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Code Graph Build V1 Code Graph Build Post
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Code Graph Build
+      tags:
+      - code-graph
+  /v1/code-graph/callers:
+    get:
+      operationId: code_graph_callers_v1_code_graph_callers_get
+      parameters:
+      - in: query
+        name: space_id
+        required: true
+        schema:
+          title: Space Id
+          type: string
+      - in: query
+        name: concept
+        required: true
+        schema:
+          title: Concept
+          type: string
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Code Graph Callers V1 Code Graph Callers Get
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Code Graph Callers
+      tags:
+      - code-graph
+  /v1/code-graph/explain:
+    get:
+      operationId: code_graph_explain_v1_code_graph_explain_get
+      parameters:
+      - in: query
+        name: space_id
+        required: true
+        schema:
+          title: Space Id
+          type: string
+      - in: query
+        name: concept
+        required: true
+        schema:
+          title: Concept
+          type: string
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Code Graph Explain V1 Code Graph Explain Get
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Code Graph Explain
+      tags:
+      - code-graph
+  /v1/code-graph/status:
+    get:
+      operationId: code_graph_status_v1_code_graph_status_get
+      parameters:
+      - in: query
+        name: space_id
+        required: true
+        schema:
+          title: Space Id
+          type: string
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Code Graph Status V1 Code Graph Status Get
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Code Graph Status
+      tags:
+      - code-graph
   /v1/companies:
     get:
       operationId: list_companies_v1_companies_get
@@ -21838,6 +22957,216 @@ paths:
                 $ref: '#/components/schemas/HTTPValidationError'
           description: Validation Error
       summary: Check Company Member Email
+      tags:
+      - company-space
+  /v1/companies/{company_id}/office:
+    get:
+      operationId: get_office_v1_companies__company_id__office_get
+      parameters:
+      - in: path
+        name: company_id
+        required: true
+        schema:
+          title: Company Id
+          type: string
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema: {}
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Get Office
+      tags:
+      - company-space
+  /v1/companies/{company_id}/office/copy-template:
+    post:
+      description: 只复制设计布局；源/目标公司都须对调用者可见。
+      operationId: copy_office_template_v1_companies__company_id__office_copy_template_post
+      parameters:
+      - in: path
+        name: company_id
+        required: true
+        schema:
+          title: Company Id
+          type: string
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OfficeTemplateCopy'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema: {}
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Copy Office Template
+      tags:
+      - company-space
+  /v1/companies/{company_id}/office/ensure:
+    post:
+      description: 初始化恢复/重试入口：幂等，绝不建第二间。
+      operationId: ensure_office_v1_companies__company_id__office_ensure_post
+      parameters:
+      - in: path
+        name: company_id
+        required: true
+        schema:
+          title: Company Id
+          type: string
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema: {}
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Ensure Office
+      tags:
+      - company-space
+  /v1/companies/{company_id}/office/layout:
+    put:
+      operationId: update_office_layout_v1_companies__company_id__office_layout_put
+      parameters:
+      - in: path
+        name: company_id
+        required: true
+        schema:
+          title: Company Id
+          type: string
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OfficeLayoutUpdate'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema: {}
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Update Office Layout
       tags:
       - company-space
   /v1/companies/{company_id}/space:
@@ -23093,7 +24422,17 @@ paths:
       - connect-apps
   /v1/connect-apps/activepieces/execute:
     post:
-      description: 'B15 piece-http 真执行生产入口（connect_apps 单通道授权/审批，loopback-only）'
+      description: 'B15 扩面：piece-http 真执行生产入口（此前 execute 只有
+
+        测试调用）。唯一通道仍 connect_apps：L1 账号归属 ->
+
+        SpaceContext 服务端解析 -> adapter 内 authorize 三级授权+
+
+        permission_center（写=对外发送敏感恒问）-> loopback-only
+
+        piece 子进程。不建第二 Workflow 引擎，Activepieces 在此
+
+        只是连接器 piece 执行面，工作流权威仍 src/workflow。'
       operationId: activepieces_execute_v1_connect_apps_activepieces_execute_post
       parameters:
       - in: header
@@ -23413,50 +24752,9 @@ paths:
       summary: Health Check All
       tags:
       - connect-apps
-  /v1/connect-apps/oauth/callback/{service_id}:
-    get:
-      operationId: oauth_callback_v1_connect_apps_oauth_callback__service_id__get
-      parameters:
-      - in: path
-        name: service_id
-        required: true
-        schema:
-          title: Service Id
-          type: string
-      - in: query
-        name: code
-        required: false
-        schema:
-          default: ''
-          title: Code
-          type: string
-      - in: query
-        name: state
-        required: false
-        schema:
-          default: ''
-          title: State
-          type: string
-      responses:
-        '200':
-          content:
-            application/json:
-              schema:
-                additionalProperties: true
-                title: Response Oauth Callback V1 Connect Apps Oauth Callback  Service Id  Get
-                type: object
-          description: Successful Response
-        '422':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/HTTPValidationError'
-          description: Validation Error
-      summary: Oauth Callback
-      tags:
-      - connect-apps
   /v1/connect-apps/migrate-legacy:
     post:
+      description: B14 旧单条目迁多账号（幂等，根账号触发）。
       operationId: migrate_legacy_v1_connect_apps_migrate_legacy_post
       parameters:
       - in: header
@@ -23499,6 +24797,50 @@ paths:
                 $ref: '#/components/schemas/HTTPValidationError'
           description: Validation Error
       summary: Migrate Legacy
+      tags:
+      - connect-apps
+  /v1/connect-apps/oauth/callback/{service_id}:
+    get:
+      operationId: oauth_callback_v1_connect_apps_oauth_callback__service_id__get
+      parameters:
+      - in: path
+        name: service_id
+        required: true
+        schema:
+          title: Service Id
+          type: string
+      - in: query
+        name: code
+        required: false
+        schema:
+          default: ''
+          title: Code
+          type: string
+      - in: query
+        name: state
+        required: false
+        schema:
+          default: ''
+          title: State
+          type: string
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Oauth Callback V1 Connect Apps Oauth Callback  Service Id  Get
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Oauth Callback
+      tags:
+      - connect-apps
   /v1/connect-apps/summary:
     get:
       operationId: summary_v1_connect_apps_summary_get
@@ -25083,7 +26425,7 @@ paths:
       - connections
   /v1/connections/gmail/send:
     post:
-      description: 发一封邮件（Gmail 官方 API；没配 Google 账号时 409）。
+      description: 发一封邮件（Gmail 官方 API；没配 409；对外发送恒审批 403）。
       operationId: send_gmail_v1_connections_gmail_send_post
       parameters:
       - in: header
@@ -34653,7 +35995,7 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/RunBody'
+              $ref: '#/components/schemas/src__gateway__golden_api__RunBody'
         required: true
       responses:
         '200':
@@ -35742,6 +37084,365 @@ paths:
       summary: Sync Gmail
       tags:
       - inbox
+  /v1/inbox/triage:
+    get:
+      operationId: list_triage_v1_inbox_triage_get
+      parameters:
+      - in: query
+        name: space_id
+        required: false
+        schema:
+          anyOf:
+          - maxLength: 200
+            type: string
+          - type: 'null'
+          title: Space Id
+      - in: query
+        name: status
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Status
+      - in: query
+        name: category
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Category
+      - in: query
+        name: limit
+        required: false
+        schema:
+          default: 100
+          maximum: 500
+          minimum: 1
+          title: Limit
+          type: integer
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response List Triage V1 Inbox Triage Get
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: List Triage
+      tags:
+      - inbox-triage
+  /v1/inbox/triage/run:
+    post:
+      description: 对可见未分诊消息落盘分类；已分诊不覆盖人工改动（幂等）。
+      operationId: run_triage_v1_inbox_triage_run_post
+      parameters:
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              anyOf:
+              - $ref: '#/components/schemas/src__gateway__inbox_triage__RunBody'
+              - type: 'null'
+              title: Body
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Run Triage V1 Inbox Triage Run Post
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Run Triage
+      tags:
+      - inbox-triage
+  /v1/inbox/triage/{message_id}:
+    patch:
+      operationId: patch_triage_v1_inbox_triage__message_id__patch
+      parameters:
+      - in: path
+        name: message_id
+        required: true
+        schema:
+          title: Message Id
+          type: string
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchBody'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Patch Triage V1 Inbox Triage  Message Id  Patch
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Patch Triage
+      tags:
+      - inbox-triage
+  /v1/inbox/triage/{message_id}/archive:
+    post:
+      operationId: archive_triage_v1_inbox_triage__message_id__archive_post
+      parameters:
+      - in: path
+        name: message_id
+        required: true
+        schema:
+          title: Message Id
+          type: string
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Archive Triage V1 Inbox Triage  Message Id  Archive Post
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Archive Triage
+      tags:
+      - inbox-triage
+  /v1/inbox/triage/{message_id}/request-send:
+    post:
+      description: 建发送审批单（绑草稿哈希/收件人/主题）；本步零发送。
+      operationId: request_send_v1_inbox_triage__message_id__request_send_post
+      parameters:
+      - in: path
+        name: message_id
+        required: true
+        schema:
+          title: Message Id
+          type: string
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Request Send V1 Inbox Triage  Message Id  Request Send Post
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Request Send
+      tags:
+      - inbox-triage
+  /v1/inbox/triage/{message_id}/send:
+    post:
+      description: 批准后发送：消费审批单（一次性）才调 Gmail，零批零发。
+      operationId: send_triage_v1_inbox_triage__message_id__send_post
+      parameters:
+      - in: path
+        name: message_id
+        required: true
+        schema:
+          title: Message Id
+          type: string
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              anyOf:
+              - $ref: '#/components/schemas/SendBody'
+              - type: 'null'
+              title: Body
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Send Triage V1 Inbox Triage  Message Id  Send Post
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Send Triage
+      tags:
+      - inbox-triage
   /v1/kernels:
     get:
       description: 返回 14 个内核的实时生命周期快照（需有效人类令牌）。
@@ -41692,814 +43393,6 @@ paths:
       summary: Metrics Endpoint
       tags:
       - health
-  /api/v2/model-hub/catalog:
-    get:
-      operationId: list_models_api_v2_model_hub_catalog_get
-      parameters:
-      - in: header
-        name: x-jarvis-token
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: X-Jarvis-Token
-      - in: header
-        name: x-liuhao-token
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: X-Liuhao-Token
-      - in: header
-        name: authorization
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: Authorization
-      responses:
-        '200':
-          content:
-            application/json:
-              schema:
-                additionalProperties: true
-                title: Response List Models V1 Models Get
-                type: object
-          description: Successful Response
-        '422':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/HTTPValidationError'
-          description: Validation Error
-      summary: List Models
-      tags:
-      - models
-    post:
-      operationId: create_model_api_v2_model_hub_catalog_post
-      parameters:
-      - in: header
-        name: x-jarvis-token
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: X-Jarvis-Token
-      - in: header
-        name: x-liuhao-token
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: X-Liuhao-Token
-      - in: header
-        name: authorization
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: Authorization
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/ModelPayload'
-        required: true
-      responses:
-        '200':
-          content:
-            application/json:
-              schema:
-                additionalProperties: true
-                title: Response Create Model V1 Models Post
-                type: object
-          description: Successful Response
-        '422':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/HTTPValidationError'
-          description: Validation Error
-      summary: Create Model
-      tags:
-      - models
-  /api/v2/model-hub/catalog/discover:
-    post:
-      description: '用当前端点与 Key 拉一次上游模型列表，让用户点选而不是手打模型名。
-
-
-        Key 与已保存配置的复用规则同「测试连接」：表单留空时回落到已保存的
-
-        真实密钥（回传的掩码不算新值）。失败不阻断流程，响应里 ``manual=True``
-
-        表示"仍可直接手填模型名"。'
-      operationId: discover_models_api_v2_model_hub_catalog_discover_post
-      parameters:
-      - in: header
-        name: x-jarvis-token
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: X-Jarvis-Token
-      - in: header
-        name: x-liuhao-token
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: X-Liuhao-Token
-      - in: header
-        name: authorization
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: Authorization
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/DiscoverPayload'
-        required: true
-      responses:
-        '200':
-          content:
-            application/json:
-              schema:
-                additionalProperties: true
-                title: Response Discover Models V1 Models Discover Post
-                type: object
-          description: Successful Response
-        '422':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/HTTPValidationError'
-          description: Validation Error
-      summary: Discover Models
-      tags:
-      - models
-  /api/v2/model-hub/catalog/local:
-    get:
-      description: '本地模型可用性（C-1613 降级态 local_model_missing 的显式呈现面）。
-
-
-        探针复用 ``src.ai.sensitive_routing.probe_ollama``（与敏感任务同一口径）：
-
-        本地模型未装（服务在跑、零模型）时 ``reason="local_model_missing"``、
-
-        ``degraded=true``、``count=0``（真值），控制台据此渲染降级横幅；
-
-        可用时 ``reason=""``、``degraded=false``。响应不含任何密钥材料。
-
-
-        刻意放在 ``/models/{model_id}`` 之前注册，否则会被动态路由吞掉。'
-      operationId: local_model_status_api_v2_model_hub_catalog_local_get
-      parameters:
-      - in: header
-        name: x-jarvis-token
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: X-Jarvis-Token
-      - in: header
-        name: x-liuhao-token
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: X-Liuhao-Token
-      - in: header
-        name: authorization
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: Authorization
-      responses:
-        '200':
-          content:
-            application/json:
-              schema:
-                additionalProperties: true
-                title: Response Local Model Status V1 Models Local Get
-                type: object
-          description: Successful Response
-        '422':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/HTTPValidationError'
-          description: Validation Error
-      summary: Local Model Status
-      tags:
-      - models
-  /api/v2/model-hub/catalog/onboard:
-    post:
-      description: 一处填 Key：验活通过才落盘；失败只回人话原因，Key 不落盘、不进日志。
-      operationId: onboard_model_api_v2_model_hub_catalog_onboard_post
-      parameters:
-      - in: header
-        name: x-jarvis-token
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: X-Jarvis-Token
-      - in: header
-        name: x-liuhao-token
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: X-Liuhao-Token
-      - in: header
-        name: authorization
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: Authorization
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/OnboardPayload'
-        required: true
-      responses:
-        '200':
-          content:
-            application/json:
-              schema:
-                additionalProperties: true
-                title: Response Onboard Model V1 Models Onboard Post
-                type: object
-          description: Successful Response
-        '422':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/HTTPValidationError'
-          description: Validation Error
-      summary: Onboard Model
-      tags:
-      - models
-  /api/v2/model-hub/catalog/providers:
-    get:
-      operationId: list_providers_api_v2_model_hub_catalog_providers_get
-      parameters:
-      - in: header
-        name: x-jarvis-token
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: X-Jarvis-Token
-      - in: header
-        name: x-liuhao-token
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: X-Liuhao-Token
-      - in: header
-        name: authorization
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: Authorization
-      responses:
-        '200':
-          content:
-            application/json:
-              schema:
-                additionalProperties: true
-                title: Response List Providers V1 Models Providers Get
-                type: object
-          description: Successful Response
-        '422':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/HTTPValidationError'
-          description: Validation Error
-      summary: List Providers
-      tags:
-      - models
-  /api/v2/model-hub/catalog/test:
-    post:
-      operationId: test_connection_api_v2_model_hub_catalog_test_post
-      parameters:
-      - in: header
-        name: x-jarvis-token
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: X-Jarvis-Token
-      - in: header
-        name: x-liuhao-token
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: X-Liuhao-Token
-      - in: header
-        name: authorization
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: Authorization
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/TestPayload'
-        required: true
-      responses:
-        '200':
-          content:
-            application/json:
-              schema:
-                additionalProperties: true
-                title: Response Test Connection V1 Models Test Post
-                type: object
-          description: Successful Response
-        '422':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/HTTPValidationError'
-          description: Validation Error
-      summary: Test Connection
-      tags:
-      - models
-  /api/v2/model-hub/catalog/{model_id}:
-    delete:
-      operationId: delete_model_api_v2_model_hub_catalog__model_id__delete
-      parameters:
-      - in: path
-        name: model_id
-        required: true
-        schema:
-          title: Model Id
-          type: string
-      - in: header
-        name: x-jarvis-token
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: X-Jarvis-Token
-      - in: header
-        name: x-liuhao-token
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: X-Liuhao-Token
-      - in: header
-        name: authorization
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: Authorization
-      responses:
-        '200':
-          content:
-            application/json:
-              schema:
-                additionalProperties: true
-                title: Response Delete Model V1 Models  Model Id  Delete
-                type: object
-          description: Successful Response
-        '422':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/HTTPValidationError'
-          description: Validation Error
-      summary: Delete Model
-      tags:
-      - models
-    get:
-      description: '详情必须登录：匿名可读会泄露 base_url / owner / api_key_masked。
-
-
-        已登录路径的可见性规则与列表一致（``_guard_visible`` 按归属判定），
-
-        所以这里只是把"匿名"从可读集合里去掉，登录后的行为不变。'
-      operationId: get_model_api_v2_model_hub_catalog__model_id__get
-      parameters:
-      - in: path
-        name: model_id
-        required: true
-        schema:
-          title: Model Id
-          type: string
-      - in: header
-        name: x-jarvis-token
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: X-Jarvis-Token
-      - in: header
-        name: x-liuhao-token
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: X-Liuhao-Token
-      - in: header
-        name: authorization
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: Authorization
-      responses:
-        '200':
-          content:
-            application/json:
-              schema:
-                additionalProperties: true
-                title: Response Get Model V1 Models  Model Id  Get
-                type: object
-          description: Successful Response
-        '422':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/HTTPValidationError'
-          description: Validation Error
-      summary: Get Model
-      tags:
-      - models
-    put:
-      operationId: update_model_api_v2_model_hub_catalog__model_id__put
-      parameters:
-      - in: path
-        name: model_id
-        required: true
-        schema:
-          title: Model Id
-          type: string
-      - in: header
-        name: x-jarvis-token
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: X-Jarvis-Token
-      - in: header
-        name: x-liuhao-token
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: X-Liuhao-Token
-      - in: header
-        name: authorization
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: Authorization
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/ModelUpdatePayload'
-        required: true
-      responses:
-        '200':
-          content:
-            application/json:
-              schema:
-                additionalProperties: true
-                title: Response Update Model V1 Models  Model Id  Put
-                type: object
-          description: Successful Response
-        '422':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/HTTPValidationError'
-          description: Validation Error
-      summary: Update Model
-      tags:
-      - models
-  /api/v2/model-hub/catalog/{model_id}/default:
-    post:
-      operationId: set_default_api_v2_model_hub_catalog__model_id__default_post
-      parameters:
-      - in: path
-        name: model_id
-        required: true
-        schema:
-          title: Model Id
-          type: string
-      - in: header
-        name: x-jarvis-token
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: X-Jarvis-Token
-      - in: header
-        name: x-liuhao-token
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: X-Liuhao-Token
-      - in: header
-        name: authorization
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: Authorization
-      responses:
-        '200':
-          content:
-            application/json:
-              schema:
-                additionalProperties: true
-                title: Response Set Default V1 Models  Model Id  Default Post
-                type: object
-          description: Successful Response
-        '422':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/HTTPValidationError'
-          description: Validation Error
-      summary: Set Default
-      tags:
-      - models
-  /api/v2/model-hub/catalog/{model_id}/key-status:
-    get:
-      description: Key 状态面：只有状态，没有任何 Key 片段（连脱敏串都不返回）。
-      operationId: get_key_status_api_v2_model_hub_catalog__model_id__key_status_get
-      parameters:
-      - in: path
-        name: model_id
-        required: true
-        schema:
-          title: Model Id
-          type: string
-      - in: header
-        name: x-jarvis-token
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: X-Jarvis-Token
-      - in: header
-        name: x-liuhao-token
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: X-Liuhao-Token
-      - in: header
-        name: authorization
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: Authorization
-      responses:
-        '200':
-          content:
-            application/json:
-              schema:
-                additionalProperties: true
-                title: Response Get Key Status V1 Models  Model Id  Key Status Get
-                type: object
-          description: Successful Response
-        '422':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/HTTPValidationError'
-          description: Validation Error
-      summary: Get Key Status
-      tags:
-      - models
-  /api/v2/model-hub/catalog/{model_id}/limits:
-    put:
-      operationId: set_key_limits_api_v2_model_hub_catalog__model_id__limits_put
-      parameters:
-      - in: path
-        name: model_id
-        required: true
-        schema:
-          title: Model Id
-          type: string
-      - in: header
-        name: x-jarvis-token
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: X-Jarvis-Token
-      - in: header
-        name: x-liuhao-token
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: X-Liuhao-Token
-      - in: header
-        name: authorization
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: Authorization
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/KeyLimitsPayload'
-        required: true
-      responses:
-        '200':
-          content:
-            application/json:
-              schema:
-                additionalProperties: true
-                title: Response Set Key Limits V1 Models  Model Id  Limits Put
-                type: object
-          description: Successful Response
-        '422':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/HTTPValidationError'
-          description: Validation Error
-      summary: Set Key Limits
-      tags:
-      - models
-  /api/v2/model-hub/catalog/{model_id}/revoke:
-    post:
-      description: '单独吊销一把 Key：状态落 revoked + 配置禁用，双保险都挡路由。
-
-
-        吊销不删配置（审计与账本按 config_id 归集，删了就对不上账）；
-
-        Key 密文仍在库里但永不再被解析使用。恢复只能由管理者显式
-
-        改状态并重新启用，不自动恢复。'
-      operationId: revoke_key_api_v2_model_hub_catalog__model_id__revoke_post
-      parameters:
-      - in: path
-        name: model_id
-        required: true
-        schema:
-          title: Model Id
-          type: string
-      - in: header
-        name: x-jarvis-token
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: X-Jarvis-Token
-      - in: header
-        name: x-liuhao-token
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: X-Liuhao-Token
-      - in: header
-        name: authorization
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: Authorization
-      responses:
-        '200':
-          content:
-            application/json:
-              schema:
-                additionalProperties: true
-                title: Response Revoke Key V1 Models  Model Id  Revoke Post
-                type: object
-          description: Successful Response
-        '422':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/HTTPValidationError'
-          description: Validation Error
-      summary: Revoke Key
-      tags:
-      - models
-  /api/v2/model-hub/catalog/{model_id}/test:
-    post:
-      operationId: test_saved_model_api_v2_model_hub_catalog__model_id__test_post
-      parameters:
-      - in: path
-        name: model_id
-        required: true
-        schema:
-          title: Model Id
-          type: string
-      - in: header
-        name: x-jarvis-token
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: X-Jarvis-Token
-      - in: header
-        name: x-liuhao-token
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: X-Liuhao-Token
-      - in: header
-        name: authorization
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: Authorization
-      responses:
-        '200':
-          content:
-            application/json:
-              schema:
-                additionalProperties: true
-                title: Response Test Saved Model V1 Models  Model Id  Test Post
-                type: object
-          description: Successful Response
-        '422':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/HTTPValidationError'
-          description: Validation Error
-      summary: Test Saved Model
-      tags:
-      - models
   /v1/multimodal/perceive:
     post:
       operationId: multimodal_perceive_v1_multimodal_perceive_post
@@ -43016,6 +43909,49 @@ paths:
       summary: Ocr Status Endpoint
       tags:
       - ocr
+  /v1/office-templates:
+    get:
+      operationId: office_templates_v1_office_templates_get
+      parameters:
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema: {}
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Office Templates
+      tags:
+      - company-space
   /v1/offline/local-models:
     get:
       description: Local-model backend availability (honest per-backend reasons).
