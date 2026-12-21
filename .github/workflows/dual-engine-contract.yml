@@ -42,6 +42,7 @@ on:
       - "src/kernels/memory/sleep.py"
       - "src/observability/death_report.py"
       - "src/tasks/teach.py"
+      - "src/tech_ops/log_analysis.py"
       - "src/evaluation/human_eval.py"
       - "src/ai/ops_console.py"
       - "src/ai/rss_monitor.py"
@@ -235,6 +236,7 @@ on:
       - "src/kernels/memory/sleep.py"
       - "src/observability/death_report.py"
       - "src/tasks/teach.py"
+      - "src/tech_ops/log_analysis.py"
       - "src/evaluation/human_eval.py"
       - "src/ai/ops_console.py"
       - "src/ai/rss_monitor.py"
@@ -577,6 +579,7 @@ jobs:
             tests/test_dual_engine_memory_sleep.py \
             tests/test_dual_engine_death_diagnosis.py \
             tests/test_dual_engine_teach_draft.py \
+            tests/test_dual_engine_log_cluster.py \
             tests/test_dual_engine_protocol_jsonschema_equivalence.py \
             tests/test_dual_engine_recovery.py \
             tests/test_dual_engine_routines_schedule.py \

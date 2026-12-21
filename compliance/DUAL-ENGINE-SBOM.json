@@ -1879,6 +1879,21 @@
       "sbom_component_name": "paperclip/dual-engine-teach-draft",
       "type": "upstream_core_port",
       "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/tech_ops/log_analysis.py analyze Python judgement deleted (input cap/truncation plan, level normalization WARN->WARNING and unknown->INFO, level counts in first-seen order, error count/rate, clustering by signature with per-cluster level counts and first/last timestamp selection, (-count, signature) ordering capped at 50 clusters, total/dropped-cross-space/cluster-total accounting); function is now an adapter over src/dual_engine/log_cluster.py (parsing/redaction/signature extraction stays Python; only typed facts -- presence, cross-Space comparison outcome, level category code, opaque signature index with sort rank, timestamp truthiness -- cross IPC; log text/signatures/samples/timestamp values/record Space values never cross), sidecar unavailable fails closed (no fabricated cluster report)",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-log-cluster",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form after packages/shared/src/validators/*; JARVIS log-cluster criteria moved verbatim (80000-case differential parity vs deleted Python, 0 mismatches).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/log-cluster.ts (IPC log.cluster; Python adapter src/dual_engine/log_cluster.py + src/tech_ops/log_analysis.py analyze)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-log-cluster",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
     }
   ],
   "date": "2026-12-19",
