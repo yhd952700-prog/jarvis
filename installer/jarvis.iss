@@ -408,6 +408,10 @@ Type: files; Name: "{userprograms}\Jarvis\卸载 Jarvis.lnk"
 ; 空才删，不递归清用户自加件。
 Type: files; Name: "{userprograms}\Jarvis\Jarvis · 贾维斯.lnk"
 Type: files; Name: "{userprograms}\Jarvis\卸载 Jarvis · 贾维斯.lnk"
+; 空组目录删失败三面告知（第一百一十八批 C）：dirifempty 失败
+; Inno 只记日志，usPostUninstall 已知链复核后双位置空组目录
+; 再删一次、仍在且仍空进残留清单点名告知（同 NSI 卸载宏空
+; 组复核与 zip 手动卸载指引）。
 Type: dirifempty; Name: "{userprograms}\Jarvis"
 ; 已知链双位置同删（第七十批 C）：[Icons] 的 {group}/{autodesktop}
 ; 随安装模式落公共 Programs/Public 桌面（全机）或用户文件夹
@@ -3209,6 +3213,31 @@ begin
   Result := False;
 end;
 
+{ 卸载期空组目录删除（第一百一十八批 C，同 NSI 卸载宏空组
+  复核与 zip 手动卸载指引删空组文件夹口径；117C 只修安装期
+  opt-out/去重空组目录）：已知链此前只靠 [UninstallDelete]
+  的 dirifempty 删组目录，usPostUninstall 复核重试删链后组
+  目录变空也无人再删，空删失败更不进残留清单，空 Jarvis
+  组残留开始菜单而卸载报成功。空才删，删后仍在且仍空登记
+  UninstallResidue 点名告知（静默写日志）；目录非空（用户
+  自加件）不删不误报，删后被放入文件亦不误报。 }
+procedure TryDeleteOwnedEmptyDir(const Path: String);
+begin
+  if DirExists(Path) and (not DataDirHasContent(Path)) then
+  begin
+    RemoveDir(Path);
+    if DirExists(Path) and (not DataDirHasContent(Path)) then
+    begin
+      Log('卸载：空的 Jarvis 组目录未能删除 ' + Path +
+          '（可能仍被占用或无权限），继续清理其余项。');
+      if UninstallResidue <> '' then
+        UninstallResidue := UninstallResidue + #13#10;
+      UninstallResidue := UninstallResidue + Path +
+        '（空的 Jarvis 组目录）';
+    end;
+  end;
+end;
+
 { 卸载登记哨兵删除跟踪（第一百零七批 C）：删不掉登记清单并记
   日志，返回原结果供调用方决定是否报「已清理」。 }
 function TrackUninstallRegDelete(const Ok: Boolean;
@@ -3662,7 +3691,8 @@ begin
       不进残留清单，死链指向已删程序树而卸载仍报成功。残留清单
       报告前对双位置全集走 TryDeleteOwnedFile 复核：仍在的重试
       删除，删不掉登记 UninstallResidue 点名告知（静默写日志）。
-      组目录空删失败属用户自加件保留口径，不在此列。 }
+      组目录空删失败自第一百一十八批 C 起同列告知（见下），
+      非空组目录仍属用户自加件保留口径、不误报。 }
     TryDeleteOwnedFile(ExpandConstant('{userdesktop}\Jarvis.lnk'));
     TryDeleteOwnedFile(ExpandConstant('{userdesktop}\Jarvis · 贾维斯.lnk'));
     TryDeleteOwnedFile(ExpandConstant('{commondesktop}\Jarvis.lnk'));
@@ -3687,6 +3717,12 @@ begin
     TryDeleteOwnedFile(ExpandConstant('{commonprograms}\Jarvis\卸载 Jarvis.lnk'));
     TryDeleteOwnedFile(ExpandConstant('{commonprograms}\Jarvis\Jarvis · 贾维斯.lnk'));
     TryDeleteOwnedFile(ExpandConstant('{commonprograms}\Jarvis\卸载 Jarvis · 贾维斯.lnk'));
+    { 卸载期空组目录再删（第一百一十八批 C）：已知链复核重试
+      删净后组目录才变空，[UninstallDelete] 的 dirifempty 早
+      已跑过；双位置空组目录在此再删一次，仍在且仍空登记
+      残留清单点名告知，非空（用户自加件）不删不误报。 }
+    TryDeleteOwnedEmptyDir(ExpandConstant('{userprograms}\Jarvis'));
+    TryDeleteOwnedEmptyDir(ExpandConstant('{commonprograms}\Jarvis'));
     { 应用自有残留清单：删不掉的文件已经跳过，其余内容照常清理完。
       静默卸载只写日志；交互模式额外告知，并说明重启后通常会自动清除。 }
     if UninstallResidue <> '' then
