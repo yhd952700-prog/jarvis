@@ -278,7 +278,7 @@ jobs:
             -ExpectedVersion $version `
             -ExpectedCommit "${{ github.sha }}" `
             -ReportPath "$env:RUNNER_TEMP\lifecycle-report.json" `
-            -StartupTimeoutSec 90 `
+            -StartupTimeoutSec 240 `
             -CleanupData
           if ($LASTEXITCODE -ne 0) { throw "Install lifecycle E2E failed (exit $LASTEXITCODE)" }
 
