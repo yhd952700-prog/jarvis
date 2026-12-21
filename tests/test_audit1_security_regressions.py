@@ -158,7 +158,8 @@ def test_b1_consume_approval_cas_concurrent(tmp_path, monkeypatch):
 def test_b2_push_hub_queue_is_bounded_and_keeps_latest():
     from src.gateway.a2a import PushHub
 
-    hub = PushHub(maxsize=3)
+    from src.kernels.event import EventBus
+    hub = PushHub(maxsize=3, bus=EventBus())
     q = hub.subscribe()
     for i in range(10):
         hub.publish("overview.updated", {"seq": i})
@@ -231,7 +232,8 @@ def test_b2_new_connection_snapshot_not_broadcast(monkeypatch):
 
     # 清掉总线旧快照后连两个连接：第二个连接的入场不应给第一个推
     # 空 snapshot（旧实现 push_overview/push_team 向全体广播）。
-    monkeypatch.setattr(a2a, "_HUB", a2a.PushHub())
+    from src.kernels.event import EventBus
+    monkeypatch.setattr(a2a, "_HUB", a2a.PushHub(bus=EventBus()))
     client = _ws_client(monkeypatch)
     headers = {"Authorization": "Bearer good-token"}
     with client.websocket_connect("/v1/a2a/ws/status", headers=headers) as ws1:

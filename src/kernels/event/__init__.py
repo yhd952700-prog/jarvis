@@ -133,8 +133,12 @@ class Event:
 
     @property
     def is_approval(self) -> bool:
+        # push.approval.* is the PushHub facade channel on this bus
+        # (B22); it must not slip past the approval-authority gate by
+        # carrying a channel prefix.
         return self.type.startswith("approval.") or \
-            self.type.startswith("workflow.approval.")
+            self.type.startswith("workflow.approval.") or \
+            self.type.startswith("push.approval.")
 
     def with_correlation(self, correlation_id: str) -> "Event":
         """Create a new event with same correlation chain."""
@@ -240,6 +244,11 @@ class EventBus(Kernel):
         self._dead_letters: List[DeadLetterEntry] = []
         self._lock = threading.RLock()
         self._correlation_index: Dict[str, List[Event]] = defaultdict(list)
+        # Pinned latest-by-key slots (B22): snapshot channels (push
+        # overview/team) need "latest per (type, owner)" replay that
+        # survives history eviction. The slot lives on the bus -- the
+        # single transport -- not in a second hub registry.
+        self._pinned: Dict[str, Event] = {}
 
     def _append_dead_letter(self, entry: DeadLetterEntry) -> None:
         """记录死信并保持有界（调用方已持有 ``self._lock``）。"""
@@ -410,6 +419,17 @@ class EventBus(Kernel):
             if seq is None:
                 return list(self._event_history)
             return [e for e in self._event_history if e.seq > seq]
+
+    def pin_event(self, key: str, event: Event) -> None:
+        """Pin ``event`` as the latest for ``key`` (snapshot replay)."""
+        with self._lock:
+            self._pinned.pop(str(key), None)
+            self._pinned[str(key)] = event
+
+    def pinned_events(self) -> List[Event]:
+        """All pinned latest events, oldest pin first."""
+        with self._lock:
+            return list(self._pinned.values())
 
     def get_dead_letters(self, unresolved_only: bool = True) -> List[DeadLetterEntry]:
         """Get dead letter events."""

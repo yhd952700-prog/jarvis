@@ -15,8 +15,9 @@ S3-2 手机批文通道推送到机主手机，深链是 ``/?approval=<apr_id>``
   计数、放权、审计、history 全在里面），或无 Bot 记录承载时走
   ``ApprovalWorkflow.approve/reject`` 既有决策函数。本模块不写任何
   第二套决策/计数逻辑。
-* **持久化（S3-4 + P0 F1 已落盘，B-06 复核）**：``ApprovalWorkflow``
-  未决单落 ``ai_gate_approvals`` 表（与 workflow 台账同库），
+* **持久化（S3-4 + P0 F1 已落盘，B21 单账收敛）**：``ApprovalWorkflow``
+  未决单落唯一账 ``workflow_approvals``（kind='ai_gate'；旧
+  ai_gate_approvals 表首次打开迁入后删除），
   submit 先落盘后入内存、decide CAS 落盘失败回滚为 pending 并 503，
   进程重启后未决 ``apr_*`` 仍在且可批（重建 gate 即恢复，见
   ``tests/test_s3_4_gate.py`` / ``tests/test_p0_approval_ledger.py``

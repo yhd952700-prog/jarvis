@@ -214,7 +214,8 @@ CREATE TABLE IF NOT EXISTS workflow_approvals (
     superseded_by    TEXT NOT NULL DEFAULT '',
     space_id         TEXT NOT NULL DEFAULT '',
     agent_id         TEXT NOT NULL DEFAULT '',
-    amount           REAL
+    amount           REAL,
+    risk_level       TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS idx_wf_approvals_status ON workflow_approvals(status, created_at);
 CREATE INDEX IF NOT EXISTS idx_wf_approvals_run ON workflow_approvals(run_id);
@@ -364,6 +365,9 @@ class WorkflowStore(SqliteTxMixin):
                     ("space_id", "TEXT NOT NULL DEFAULT ''"),
                     ("agent_id", "TEXT NOT NULL DEFAULT ''"),
                     ("amount", "REAL"),
+                    # B21: ai gate rows share this ledger (kind=ai_gate);
+                    # risk_level is their gate field, old rows blank.
+                    ("risk_level", "TEXT NOT NULL DEFAULT ''"),
                 ):
                     if column not in existing:
                         conn.execute(

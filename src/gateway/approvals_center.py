@@ -9,8 +9,9 @@
   ``WorkflowRuntime.apply_approval_decision``；计数口径只准调用
   ``approvals.pending_approval_count``，不另写一份 SQL/查询。
 * **闸门审批（``apr_*``，``/v1/gate-approvals``）是第二处分散点**：
-  未决单已落 ``ai_gate_approvals`` 表（workflow 台账同库，重启
-  不丢；B-06 已补 space_id 列+写入解析），但无 run_id，决定须走
+  未决单已并入唯一账 ``workflow_approvals``（kind='ai_gate'，
+  B21 真收敛：旧 ai_gate_approvals 表迁入后删除；带 space_id），
+  但无 run_id，决定须走
   ``ProbationGate.decide`` 唯一计数/放权入口——本面只在注入
   ``gate_factory`` 时把它**只读聚合**进列表/汇总
   （``origin="gate"``，``can_decide=False``），决定仍须走
@@ -23,9 +24,9 @@
   ``workflow_approvals``（唯一带 Space/agent/amount 且被前端
   审批中心可决读的账；decision_approval / MCP 写流 / integrations
   闸门已全部汇入此账）；档位与逐项策略权威 = permission_center；
-  其余三账不另起待决权威——``ai_gate_approvals``（试用期闸门，
-  决定入口与计数绑定；B-06 Space 列+判定面已清，剩余：决定面
-  未并入中心）、permission_center ``approval_requests``（聊天卡
+  其余账不另起待决权威——试用期闸门单已并入 workflow_approvals
+  （kind='ai_gate'，决定入口与计数仍绑 ProbationGate、引擎拒
+  直批，中心只读聚合不双写）、permission_center ``approval_requests``（聊天卡
   一次性消费/认领语义与 workflow 节点语义不同；已只读聚合进
   中心 ``origin="permission_center"``/``can_decide=False``，决定
   仍走 ``/api/v2/approval-requests`` 唯一决定面、本面 409 不
