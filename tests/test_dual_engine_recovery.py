@@ -8387,3 +8387,88 @@ def test_dead_root_pid_reuse_never_captures_or_kills_innocent(tmp_path):
         if innocent is not None and innocent.poll() is None:
             innocent.kill()
             innocent.wait(timeout=5)
+
+
+@pytest.mark.skipif(os.name != "posix", reason="process groups are POSIX")
+def test_dead_root_in_group_grandchild_tree_never_orphaned(tmp_path):
+    """Regression (88B): capture roots were the child pid plus
+    already-captured descendants. An in-group grandchild spawned
+    too late to be captured before the child died (or spawned by
+    a captured tree after it) was invisible to capture once the
+    root was dead -- the ppid chain is gone and the snapshot is
+    empty -- so when that grandchild spawned a setsid descendant
+    during the shutdown SIGTERM segment and then exited, the
+    group emptied, shutdown reported clean, and the setsid
+    great-grandchild lived on orphaned. Live members of the
+    child's own process group are ours by construction (a foreign
+    session cannot join it) and must root capture too, guarded by
+    the 87B reused-root identity so an innocent reused group is
+    never adopted."""
+    import subprocess
+    import sys
+
+    from src.dual_engine.supervisor import _Child
+
+    gc_pid_file = tmp_path / "gc.pid"
+    ggc_pid_file = tmp_path / "ggc.pid"
+    gc_script = (
+        "import os, signal, subprocess, sys, time\n"
+        "def handler(sig, frame):\n"
+        "    ggc = subprocess.Popen(\n"
+        "        [sys.executable, '-c',"
+        " 'import time; time.sleep(60)'],\n"
+        "        stdin=subprocess.DEVNULL,"
+        " stdout=subprocess.DEVNULL,\n"
+        "        stderr=subprocess.DEVNULL,"
+        " start_new_session=True)\n"
+        f"    open({str(ggc_pid_file)!r}, 'w')"
+        ".write(str(ggc.pid))\n"
+        "    time.sleep(0.3)\n"
+        "    os._exit(0)\n"
+        "signal.signal(signal.SIGTERM, handler)\n"
+        f"open({str(gc_pid_file)!r}, 'w')"
+        ".write(str(os.getpid()))\n"
+        "time.sleep(60)\n"
+    )
+    root_script = (
+        "import subprocess, sys, time\n"
+        "subprocess.Popen(\n"
+        f"    [sys.executable, '-c', {gc_script!r}],\n"
+        "    stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,\n"
+        "    stderr=subprocess.DEVNULL)\n"
+        "time.sleep(60)\n"
+    )
+    proc = subprocess.Popen(
+        [sys.executable, "-c", root_script],
+        stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL, start_new_session=True)
+    sup = SidecarSupervisor(SidecarConfig(shutdown_grace_s=0.01))
+    gc_pid = ggc_pid = None
+    try:
+        assert wait_until(gc_pid_file.exists, timeout_s=5.0)
+        gc_pid = int(gc_pid_file.read_text(encoding="utf-8"))
+        # The root dies before any capture recorded the in-group
+        # grandchild: snapshot empty, ppid chain gone, only the
+        # process group still names our tree.
+        proc.kill()
+        proc.wait(timeout=5)
+        assert sup._descendant_snapshot(proc) == ()
+        assert sup._process_group_alive(proc)
+        assert sup._shutdown_child(
+            _Child(proc=proc, token="<redacted>" * 64)) is True
+        assert ggc_pid_file.exists(), (
+            "grandchild never spawned its setsid descendant; "
+            "the SIGTERM segment did not run")
+        ggc_pid = int(ggc_pid_file.read_text(encoding="utf-8"))
+        assert wait_until(
+            lambda: not _pid_alive(ggc_pid), timeout_s=5.0), (
+            "shutdown reported clean beside the live setsid "
+            f"great-grandchild pid={ggc_pid}")
+        assert not sup._process_group_alive(proc)
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait(timeout=5)
+        for pid in (gc_pid, ggc_pid):
+            if pid is not None and _pid_alive(pid):
+                os.kill(pid, signal.SIGKILL)
