@@ -1112,7 +1112,8 @@ class SidecarSupervisor:
     def _acquire_lifecycle_queued(
             self, cancel_event: threading.Event | None, *,
             latch_on_global_estop: bool,
-            stop_generation_at_entry: int) -> None:
+            stop_generation_at_entry: int,
+            emergency_generation_at_entry: int) -> None:
         """Acquire the lifecycle lock, polling while queued.
 
         The call-slot queue polls cancel and the global stop
@@ -1139,7 +1140,18 @@ class SidecarSupervisor:
         generation captured at the caller's entry too (estop
         first, so its true reason and restart's latch win)
         and refuse with the marker; the queued stop then
-        stops what stands."""
+        stops what stands.
+
+        Local-latch twin (72B): the same queue polled the
+        global stop and the plain stop but not the local
+        emergency latch, so an entry queued before the latch
+        landed waited out the holder (the latch's own kill
+        queued behind it too) and only refused post-acquire.
+        Poll the emergency generation captured at entry: a
+        latch landing after entry is the later action and
+        refuses promptly, while a restart entered after the
+        latch (generation already includes it) still queues
+        as the manual recovery."""
         while not self._lifecycle_lock.acquire(timeout=0.05):
             if cancel_event is not None and cancel_event.is_set():
                 raise SidecarCancelled()
@@ -1159,9 +1171,22 @@ class SidecarSupervisor:
                     retryable=True,
                 )
             with self._lock:
+                emergency_requested = (
+                    self._emergency_generation
+                    != emergency_generation_at_entry)
                 stop_requested = (
                     self._stop_generation
                     != stop_generation_at_entry)
+            if emergency_requested:
+                # Latch landed after this entry queued (72B):
+                # estop before plain stop, as everywhere; the
+                # queued emergency_stop performs the kill and
+                # a restart entered after it recovers.
+                raise SidecarError(
+                    ErrorCode.SIDECAR_UNAVAILABLE,
+                    "sidecar_emergency_stopped: restart required",
+                    retryable=True,
+                )
             if stop_requested:
                 raise _SpawnAbortedByStop(
                     ErrorCode.SIDECAR_UNAVAILABLE,
@@ -1192,6 +1217,21 @@ class SidecarSupervisor:
             raise SidecarCancelled()
         with self._lock:
             stop_generation_at_entry = self._stop_generation
+            emergency_generation_at_entry = (
+                self._emergency_generation)
+            if self._emergency_stopped:
+                # Entered after the latch (72B): start() is
+                # never the recovery from a standing latch
+                # (restart() is), so refuse at entry like
+                # call/ensure instead of queueing behind the
+                # kill -- where a manual restart winning the
+                # lock race could hand this caller ok over
+                # the recovered child.
+                raise SidecarError(
+                    ErrorCode.SIDECAR_UNAVAILABLE,
+                    "sidecar_emergency_stopped: restart required",
+                    retryable=True,
+                )
             if getattr(self._spawn_stop_local,
                        "lazy_first_start", False) and (
                     self._ever_started
@@ -1257,7 +1297,9 @@ class SidecarSupervisor:
         # only delivery is abandoned).
         self._acquire_lifecycle_queued(
             cancel_event, latch_on_global_estop=False,
-            stop_generation_at_entry=stop_generation_at_entry)
+            stop_generation_at_entry=stop_generation_at_entry,
+            emergency_generation_at_entry=(
+                emergency_generation_at_entry))
         previous = getattr(
             self._spawn_stop_local, "generation", None)
         self._spawn_stop_local.generation = (
@@ -2388,7 +2430,9 @@ class SidecarSupervisor:
             latch_generation_at_entry = self._emergency_generation
         self._acquire_lifecycle_queued(
             cancel_event, latch_on_global_estop=True,
-            stop_generation_at_entry=stop_generation_at_entry)
+            stop_generation_at_entry=stop_generation_at_entry,
+            emergency_generation_at_entry=(
+                latch_generation_at_entry))
         previous = getattr(
             self._spawn_stop_local, "generation", None)
         self._spawn_stop_local.generation = (
