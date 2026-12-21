@@ -16,6 +16,14 @@
 // already has one event authority (avatar SSE + live-updates);
 // a Colyseus room server would be a second sync authority.
 // Trigger to revisit: multi-user shared presence.
+// v4 shell absorption (Hughes upload jarvis-living-office-v4.html,
+// md5 2e3f3374cae31a72d896916baee06d2d): only its outer shell ideas
+// were adapted here/host -- employee panel, floor/cutaway/night/
+// reset controls, FPS + honest status, loading + WebGL fallback
+// wording. NOT absorbed: its local preview employees, the
+// simulated meeting demo (production never fabricates events),
+// and its no-backend state; real snapshot/SSE/A*/isolation above
+// remain the single authority. Mascots/world layout unchanged.
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
@@ -42,16 +50,29 @@ export interface Living3DSnapshot {
   // engine/assets, independent layout/state per company.
   officeId?: string; officeLayout?: Living3DOfficeLayout;
 }
+export interface Living3DStats {
+  fps: number; drawCalls: number; placed: number;
+  floors: number; rooms: number; fixtures: number; slots: number;
+  actors: number; floor: Living3DFloor; cutaway: boolean; night: boolean;
+}
+export type Living3DFloor = "all" | "L1" | "L2";
 export interface Living3DOptions {
   container: HTMLElement;
   assetBase: string; // e.g. "assets/living3d/"
   snapshot: Living3DSnapshot;
   onSelect?: (actor: Living3DActor) => void;
   onStatus?: (text: string) => void;
+  onProgress?: (pct: number, text: string) => void;
+  onStats?: (stats: Living3DStats) => void;
 }
 export interface Living3DHandle {
   update(snap: Living3DSnapshot): void;
   toggleCutaway(): boolean;
+  setFloor(floor: Living3DFloor): void;
+  setNight(night: boolean): boolean;
+  resetView(): void;
+  focusActor(id: string): boolean;
+  stats(): Living3DStats;
   dispose(): void;
 }
 
@@ -82,8 +103,9 @@ export async function mountLiving3D(opts: Living3DOptions): Promise<Living3DHand
   // WebGL unavailable -> honest failure, host keeps 2D Living.
   const probe = document.createElement("canvas");
   if (!(probe.getContext("webgl2") || probe.getContext("webgl"))) {
-    throw new Error("WebGL 不可用，已保留 2D 视图");
+    throw new Error("当前环境无法启动 3D 渲染（WebGL 不可用）。请使用最新版 Chrome 或 Edge 并启用硬件加速；已保留 2D 视图，场景与角色素材未受影响，可以重新打开。");
   }
+  opts.onProgress?.(8, "正在初始化 3D 场景…");
   const renderer = new THREE.WebGLRenderer({ antialias: true });
   let contextLost = false;
   renderer.domElement.addEventListener("webglcontextlost", (e) => {
@@ -121,7 +143,8 @@ export async function mountLiving3D(opts: Living3DOptions): Promise<Living3DHand
   ctl.minDistance = 6; ctl.maxDistance = 110; ctl.enableDamping = !reduced;
   const sun = new THREE.DirectionalLight(0xffffff, 2);
   sun.position.set(20, 30, 10); sun.castShadow = true; scene.add(sun);
-  scene.add(new THREE.HemisphereLight(0xffffff, 0x8a7a5f, 0.5));
+  const hemi = new THREE.HemisphereLight(0xffffff, 0x8a7a5f, 0.5);
+  scene.add(hemi);
   let needsRender = true;
   const resize = () => { needsRender = true;
     const w = container.clientWidth || 1, h = container.clientHeight || 1;
@@ -131,23 +154,34 @@ export async function mountLiving3D(opts: Living3DOptions): Promise<Living3DHand
   const ro = new ResizeObserver(resize); ro.observe(container);
 
   const loader = new GLTFLoader();
+  opts.onProgress?.(20, "正在载入办公室布局…");
   const world = await (await fetch(assetBase + "world/world.json")).json();
-  const cutaway: [THREE.Object3D, boolean][] = [];
+  // v4 shell controls, adapted: floor (all/L1/L2) x cutaway are
+  // independent view switches over the SAME world (36 rooms / 201
+  // fixtures / 118 slots / 2 floors unchanged). Default stays the
+  // Hughes-approved L1 interior cutaway.
+  const HIDE_KINDS = ["roof", "fascia", "lintel", "opening", "window", "window_frame", "door_leaf"];
+  const buildingRoots: Record<string, THREE.Object3D> = {};
+  const buildingParts: { o: THREE.Object3D; kind: string; scaleY: number }[] = [];
   let cut = true;
+  let floorMode: Living3DFloor = "L1";
+  let night = false;
   for (const f of ["building-L1", "building-L2"]) {
     const g = await loader.loadAsync(assetBase + "building/" + f + ".glb");
+    buildingRoots[f.slice(-2)] = g.scene;
     root.add(g.scene);
     g.scene.traverse((o) => {
       const mesh = o as THREE.Mesh;
       if (!mesh.isMesh) return;
       const k = (o.userData.kantor_kind as string) || "";
-      if (f === "building-L2" || ["roof", "fascia", "lintel", "opening", "window", "window_frame", "door_leaf"].includes(k)) {
-        cutaway.push([o, false]); o.visible = false;
-      } else if (k === "wall") { cutaway.push([o, true]); o.scale.y = 0.3; }
+      if (HIDE_KINDS.includes(k) || k === "wall") {
+        buildingParts.push({ o, kind: k, scaleY: o.scale.y });
+      }
     });
   }
+  opts.onProgress?.(45, "正在载入家具…");
   const cache = new Map<string, THREE.Object3D | null>();
-  const floor2: THREE.Object3D[] = [];
+  const floorFurniture: Record<string, THREE.Object3D[]> = { L1: [], L2: [] };
   let placed = 0;
   // Parallel furniture-type loads (mobile first-open latency).
   const types = [...new Set((world.fixtures as Fixture[]).map((f) => f.type))];
@@ -160,15 +194,14 @@ export async function mountLiving3D(opts: Living3DOptions): Promise<Living3DHand
     const o = tpl.clone(true);
     o.position.set(fx.pos[0], fx.floor === "L2" ? 4 : 0, -fx.pos[1]);
     o.rotation.y = THREE.MathUtils.degToRad(fx.rot || 0);
-    o.visible = fx.floor !== "L2";
-    if (fx.floor === "L2") floor2.push(o);
+    (floorFurniture[fx.floor] || floorFurniture.L1).push(o);
     root.add(o); placed++;
   }
+  opts.onProgress?.(80, "正在布置员工工位…");
   // Space theme colour + nameplate (名字牌) at the office front.
   const themeColor = opts.snapshot.officeLayout?.theme_color || opts.snapshot.themeColor || "#4f7cff";
   const theme = new THREE.Color(themeColor);
-  (scene.children.find((c) => (c as THREE.HemisphereLight).isHemisphereLight) as THREE.HemisphereLight)
-    .color.copy(theme).lerp(new THREE.Color(0xffffff), 0.75);
+  hemi.color.copy(theme).lerp(new THREE.Color(0xffffff), 0.75);
   const plate = document.createElement("canvas"); plate.width = 1024; plate.height = 192;
   const px = plate.getContext("2d")!;
   px.fillStyle = themeColor;
@@ -282,6 +315,36 @@ export async function mountLiving3D(opts: Living3DOptions): Promise<Living3DHand
   };
   applySnapshot(opts.snapshot, true);
 
+  const applyView = () => {
+    for (const f of ["L1", "L2"]) {
+      const show = floorMode === "all" || floorMode === f;
+      if (buildingRoots[f]) buildingRoots[f].visible = show;
+      for (const o of floorFurniture[f]) o.visible = show;
+    }
+    for (const part of buildingParts) {
+      part.o.visible = !(cut && HIDE_KINDS.includes(part.kind));
+      part.o.scale.y = part.scaleY * (cut && part.kind === "wall" ? 0.3 : 1);
+    }
+    // Actors live on L1 zones (real state zones); an L2-only view
+    // honestly hides them instead of inventing upstairs employees.
+    for (const a of agents.values()) a.sprite.visible = floorMode !== "L2";
+    needsRender = true;
+  };
+  const frameCamera = () => {
+    if (floorMode === "L2") {
+      cam.position.set(16, portrait ? 52 : 34, portrait ? 34 : 20);
+      ctl.target.set(16, 4, -12);
+    } else if (floorMode === "all" && !cut) {
+      cam.position.set(16, 26, 34); ctl.target.set(16, 2, -12);
+    } else {
+      cam.position.set(16, portrait ? 52 : 30, portrait ? 34 : 17);
+      ctl.target.set(16, 0, -12);
+    }
+    ctl.update(); needsRender = true;
+  };
+  applyView();
+  opts.onProgress?.(100, "场景已载入");
+
   const ray = new THREE.Raycaster(), mouse = new THREE.Vector2();
   const onClick = (e: MouseEvent) => {
     const r = renderer.domElement.getBoundingClientRect();
@@ -297,6 +360,15 @@ export async function mountLiving3D(opts: Living3DOptions): Promise<Living3DHand
   let disposed = false;
   ctl.addEventListener("change", () => { needsRender = true; });
   let lastRender = 0, lastT = performance.now();
+  let fpsFrames = 0, fpsSince = performance.now(), fpsNow = 0;
+  const currentStats = (): Living3DStats => ({
+    fps: fpsNow, drawCalls: renderer.info.render.calls, placed,
+    floors: (world.floors || []).length || 2,
+    rooms: (world.rooms || []).length,
+    fixtures: (world.fixtures || []).length,
+    slots: (world.activitySlots || []).length,
+    actors: agents.size, floor: floorMode, cutaway: cut, night,
+  });
   renderer.setAnimationLoop(() => {
     if (disposed || contextLost || document.hidden) return;
     const now = performance.now();
@@ -317,21 +389,44 @@ export async function mountLiving3D(opts: Living3DOptions): Promise<Living3DHand
     // only (GPU/memory saving); active -> full rate.
     if (moving || needsRender || now - lastRender > 1000) {
       renderer.render(scene, cam); lastRender = now; needsRender = false;
+      fpsFrames++;
+    }
+    if (now - fpsSince >= 1000) {
+      // Honest FPS: idle heartbeat renders ~1fps by design.
+      fpsNow = Math.round(fpsFrames * 1000 / (now - fpsSince));
+      fpsFrames = 0; fpsSince = now;
+      opts.onStats?.(currentStats());
     }
   });
   return {
-    update: (snap) => applySnapshot(snap, false),
+    update: (snap) => { applySnapshot(snap, false); applyView(); },
     toggleCutaway: () => {
-      cut = !cut;
-      for (const [o, wasWall] of cutaway) {
-        o.visible = true; o.scale.y = cut && wasWall ? 0.3 : 1;
-        if (cut && !wasWall) o.visible = false;
-      }
-      for (const o of floor2) o.visible = !cut;
-      cam.position.set(16, cut ? (portrait ? 52 : 30) : 26, cut ? (portrait ? 34 : 17) : 34);
-      ctl.target.set(16, cut ? 0 : 2, -12);
-      return cut;
+      cut = !cut; applyView(); frameCamera(); return cut;
     },
+    setFloor: (floor) => { floorMode = floor; applyView(); frameCamera(); },
+    setNight: (on) => {
+      night = on;
+      sun.intensity = night ? 0.42 : 2;
+      hemi.intensity = night ? 0.22 : 0.5;
+      renderer.toneMappingExposure = night ? 0.55 : 0.8;
+      (sky.material as THREE.ShaderMaterial).uniforms.sunPosition.value
+        .set(40, night ? -8 : 60, 30);
+      needsRender = true;
+      opts.onStats?.(currentStats());
+      return night;
+    },
+    resetView: () => frameCamera(),
+    focusActor: (id) => {
+      const a = agents.get(id); if (!a) return false;
+      if (floorMode === "L2") { floorMode = "L1"; applyView(); }
+      const p = new THREE.Vector3();
+      a.sprite.getWorldPosition(p);
+      ctl.target.copy(p);
+      cam.position.set(p.x + 7, p.y + 5.5, p.z + 8.5);
+      ctl.update(); needsRender = true;
+      return true;
+    },
+    stats: currentStats,
     dispose: () => {
       disposed = true;
       renderer.setAnimationLoop(null);

@@ -8046,7 +8046,14 @@ window.JarvisLivingSpace={
    每空间全新办公室隔离/名字牌/颜色主题/按人数大小/总览点进）=====
    懒加载 assets/living-3d.js（Three.js MIT+rogue 场景 MIT），只在
    用户打开时加载；每空间独立挂载、切换先 dispose 全新办公室，
-   演员只来自该空间 companySnapshot 真实状态；关闭回 2D Living。 */
+   演员只来自该空间 companySnapshot 真实状态；关闭回 2D Living。
+   v4 外壳吸收（Hughes 上传 jarvis-living-office-v4.html）：顶栏/
+   THE TEAM 员工面板/SPACE OVERVIEW/SELECTED EMPLOYEE/楼层·剖切·
+   昼夜·重置视角/FPS 与诚实状态/加载屏/WebGL 回退文案，适配进
+   二级视图不改三区定版；员工面板用真实员工数据，点选聚焦，
+   画布点员工与选中卡按钮进真实员工工作空间 goBot。未吸收：
+   v4 本地预览员工与模拟会议事件（生产绝不造状态）、
+   其无后端状态——这里 live 与否如实标注。 */
 (function(){
  var PALETTE=["#4f7cff","#ff7a59","#2fbf71","#9b59d0","#f5a623","#00a8a8","#e84a7f","#5b8c5a"];
  function themeOf(id){var h=0;for(var i=0;i<String(id).length;i++)h=(h*31+String(id).charCodeAt(i))>>>0;return PALETTE[h%PALETTE.length]}
@@ -8056,41 +8063,219 @@ window.JarvisLivingSpace={
   return{spaceId:c.id,spaceName:c.name,live:s.live,themeColor:((c.office||{}).layout||{}).theme_color||themeOf(c.id),actors:actors,officeId:(c.office||{}).office_id||"",officeLayout:(c.office||{}).layout||null};
  }
  var overlay=null,handle=null,curSpaceId=null,poll=null,mod=null;
+ var selectedId=null,curActors=[],teamSig="",night=false;
  function base(){var b=location.pathname.replace(/\/index\.html$/,"/");return b.slice(-1)==="/"?b:b+"/"}
+ function el(tag,cls,text){var e=document.createElement(tag);if(cls)e.className=cls;if(text!=null)e.textContent=text;return e}
  function ensureOverlay(){
   if(overlay)return overlay;
+  var st=document.createElement("style");st.id="jcL3Style";
+  st.textContent=
+   "#jcLiving3D{position:fixed;inset:0;z-index:9000;background:#101b18;color:#eef4ef;font-family:system-ui;display:none;flex-direction:column}"
+   +"#jcLiving3D .jcL3Top{display:flex;gap:8px;align-items:center;padding:10px 14px;flex-wrap:wrap;border-bottom:1px solid rgba(221,239,224,.13);background:rgba(12,24,20,.92)}"
+   +"#jcLiving3D .jcL3Brand{font-size:13px;font-weight:750;letter-spacing:.14em}"
+   +"#jcLiving3D .jcL3Chip{padding:6px 10px;border:1px solid rgba(221,239,224,.16);border-radius:999px;font-size:11px;white-space:nowrap}"
+   +"#jcLiving3D .jcL3Dot{display:inline-block;width:7px;height:7px;border-radius:50%;background:#d4b778;margin-right:6px}"
+   +"#jcLiving3D .jcL3Dot.on{background:#8bc6a7}"
+   +"#jcLiving3D button{border:1px solid rgba(225,238,227,.16);border-radius:11px;background:rgba(255,255,255,.05);color:#dfe9e0;padding:8px 12px;font-size:12px;font-weight:600;cursor:pointer}"
+   +"#jcLiving3D button:hover{border-color:rgba(213,183,123,.55)}"
+   +"#jcLiving3D button.jcL3Active{background:rgba(213,183,123,.2);border-color:rgba(213,183,123,.6);color:#f2dfb8}"
+   +"#jcL3Body{flex:1;position:relative;overflow:hidden}"
+   +"#jcL3Stage{position:absolute;inset:0}"
+   +"#jcL3Stage canvas{display:block}"
+   +"#jcLiving3D .jcL3Panel{position:absolute;top:14px;bottom:76px;width:248px;border:1px solid rgba(221,239,224,.13);border-radius:18px;background:rgba(14,27,23,.86);backdrop-filter:blur(18px);overflow:hidden;display:flex;flex-direction:column;z-index:4}"
+   +"#jcL3Team{left:14px}#jcL3Overview{right:14px;padding:16px;gap:12px;overflow:auto}"
+   +"#jcLiving3D .jcL3Eyebrow{font-size:9px;letter-spacing:.22em;color:#bda576}"
+   +"#jcLiving3D .jcL3PanelTitle{font-size:16px;font-weight:700;margin-top:5px}"
+   +"#jcLiving3D .jcL3PanelSub{font-size:11px;color:#aebdb3;margin-top:4px;line-height:1.5}"
+   +"#jcL3TeamHead{padding:15px 15px 10px;border-bottom:1px solid rgba(221,239,224,.12)}"
+   +"#jcL3TeamList{padding:8px;overflow:auto}"
+   +"#jcLiving3D .jcL3Emp{width:100%;display:flex;align-items:center;gap:10px;text-align:left;border:1px solid transparent;background:transparent;padding:8px;border-radius:13px}"
+   +"#jcLiving3D .jcL3Emp.jcL3Active{background:rgba(184,153,99,.15);border-color:rgba(213,183,123,.4)}"
+   +"#jcLiving3D .jcL3Emp img{width:34px;height:34px;border-radius:10px;object-fit:cover;flex:none;background:rgba(213,183,123,.18)}"
+   +"#jcLiving3D .jcL3EmpMain{min-width:0;flex:1}"
+   +"#jcLiving3D .jcL3EmpName{font-size:12px;font-weight:650;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}"
+   +"#jcLiving3D .jcL3EmpRole{font-size:10px;color:#9daf9f;margin-top:2px}"
+   +"#jcLiving3D .jcL3Metrics{display:grid;grid-template-columns:1fr 1fr;gap:8px}"
+   +"#jcLiving3D .jcL3Metric{padding:11px;border:1px solid rgba(221,239,224,.12);border-radius:13px;background:rgba(255,255,255,.035)}"
+   +"#jcLiving3D .jcL3Metric b{display:block;font-size:21px;color:#f0dfb6}"
+   +"#jcLiving3D .jcL3Metric span{font-size:10px;color:#9fb0a4}"
+   +"#jcL3Selected{padding:13px;border:1px solid rgba(213,183,123,.28);border-radius:14px;background:linear-gradient(145deg,rgba(213,183,123,.1),rgba(133,176,148,.05))}"
+   +"#jcL3SelName{font-size:15px;font-weight:700;margin-top:6px}"
+   +"#jcL3SelDesc{font-size:11px;color:#afbeb4;line-height:1.6;margin:6px 0 10px}"
+   +"#jcLiving3D .jcL3Row{display:flex;justify-content:space-between;gap:10px;font-size:11px;color:#aab9af;padding:6px 0;border-bottom:1px solid rgba(255,255,255,.06)}"
+   +"#jcLiving3D .jcL3Row b{color:#e5ece5;font-weight:600;text-align:right}"
+   +"#jcLiving3D .jcL3Note{font-size:10px;color:#8fa197;line-height:1.6}"
+   +"#jcL3Toolbar{position:absolute;left:50%;bottom:14px;transform:translateX(-50%);z-index:6;display:flex;gap:6px;align-items:center;padding:7px;border:1px solid rgba(221,239,224,.14);border-radius:16px;background:rgba(12,24,20,.9);max-width:calc(100vw - 24px);overflow-x:auto}"
+   +"#jcL3Loading{position:absolute;inset:0;z-index:8;display:none;align-items:center;justify-content:center;background:radial-gradient(ellipse at center,#1a3027 0%,#101b18 68%)}"
+   +"#jcL3Loading .jcL3LoadCard{width:min(380px,calc(100vw - 40px));padding:26px;border:1px solid rgba(220,238,223,.16);border-radius:20px;background:rgba(11,23,19,.78);text-align:center}"
+   +"#jcL3LoadTrack{height:3px;border-radius:3px;margin-top:20px;background:rgba(255,255,255,.1);overflow:hidden}"
+   +"#jcL3LoadBar{height:100%;width:0;background:linear-gradient(90deg,#9bcbb0,#e5ca8d);transition:width .25s ease}"
+   +"#jcL3Fallback{position:absolute;inset:0;z-index:8;display:none;align-items:center;justify-content:center;padding:24px;background:#101b18;text-align:center}"
+   +"#jcL3Fallback .jcL3FbBox{max-width:480px;border:1px solid rgba(221,239,224,.16);border-radius:18px;padding:24px;background:#172821;line-height:1.7;font-size:13px;color:#cfe0d2}"
+   +"@media(max-width:900px){#jcL3Overview{display:none!important}#jcL3Team{width:212px}}"
+   +"@media(max-width:620px){#jcL3Team{left:10px;top:auto;bottom:70px;width:min(205px,56vw);height:190px}#jcL3TeamHead{padding:10px 12px 7px}#jcLiving3D .jcL3PanelSub{display:none}#jcL3Toolbar{bottom:10px}#jcLiving3D .jcL3HideM{display:none}}"
+   +"@media(prefers-reduced-motion:reduce){#jcLiving3D *,#jcLiving3D *:before,#jcLiving3D *:after{transition:none!important;animation:none!important}}";
+  document.head.appendChild(st);
   overlay=document.createElement("div");overlay.id="jcLiving3D";
   overlay.setAttribute("role","dialog");overlay.setAttribute("aria-label","3D 办公室");
-  overlay.style.cssText="position:fixed;inset:0;z-index:9000;background:#0b1020;color:#fff;font-family:system-ui;display:none;flex-direction:column";
-  overlay.innerHTML='<div style="display:flex;gap:8px;align-items:center;padding:10px 12px;flex-wrap:wrap">'
-   +'<b id="jcL3Title">3D 办公室总览</b><span id="jcL3Status" role="status" style="opacity:.85;font-size:13px"></span>'
+  overlay.innerHTML=
+   '<div class="jcL3Top"><span class="jcL3Brand" id="jcL3Title">3D 办公室总览</span>'
+   +'<span class="jcL3Chip jcL3HideM"><span class="jcL3Dot" id="jcL3LiveDot"></span><span id="jcL3LiveText">—</span></span>'
+   +'<span id="jcL3Status" role="status" style="opacity:.85;font-size:12px"></span>'
    +'<span style="flex:1"></span>'
    +'<button type="button" id="jcL3Back" style="display:none">返回总览</button>'
-   +'<button type="button" id="jcL3Cut" style="display:none">看整栋楼</button>'
    +'<button type="button" id="jcL3Close">关闭 · 回 2D</button></div>'
-   +'<div id="jcL3Body" style="flex:1;position:relative;overflow:auto"></div>';
+   +'<div id="jcL3Body">'
+   +'<div id="jcL3Stage"></div>'
+   +'<div id="jcL3Cards" style="position:absolute;inset:0;overflow:auto;display:none"></div>'
+   +'<aside class="jcL3Panel" id="jcL3Team" style="display:none"><div id="jcL3TeamHead">'
+   +'<div class="jcL3Eyebrow">THE TEAM</div><div class="jcL3PanelTitle">AI 员工空间</div>'
+   +'<div class="jcL3PanelSub">本空间真实员工。点一位聚焦查看，点 3D 里的员工或下方按钮进他的工作空间。</div></div>'
+   +'<div id="jcL3TeamList"></div></aside>'
+   +'<aside class="jcL3Panel" id="jcL3Overview" style="display:none">'
+   +'<div><div class="jcL3Eyebrow">SPACE OVERVIEW</div><div class="jcL3PanelTitle">公司空间概览</div>'
+   +'<div class="jcL3PanelSub" id="jcL3SpaceSub">每空间独立办公室，员工与状态只来自本空间。</div></div>'
+   +'<div class="jcL3Metrics">'
+   +'<div class="jcL3Metric"><b id="jcL3MFloors">--</b><span>楼层</span></div>'
+   +'<div class="jcL3Metric"><b id="jcL3MRooms">--</b><span>空间区域</span></div>'
+   +'<div class="jcL3Metric"><b id="jcL3MFixtures">--</b><span>家具实例</span></div>'
+   +'<div class="jcL3Metric"><b id="jcL3MActors">--</b><span>本空间员工</span></div></div>'
+   +'<div id="jcL3Selected"><div class="jcL3Eyebrow">SELECTED EMPLOYEE</div>'
+   +'<div id="jcL3SelName">未选择员工</div><div id="jcL3SelDesc">在左侧名单点一位员工聚焦查看。</div>'
+   +'<button type="button" id="jcL3SelOpen" style="display:none">打开员工工作空间</button></div>'
+   +'<div><div class="jcL3Row"><span>当前楼层</span><b id="jcL3FloorName">一层</b></div>'
+   +'<div class="jcL3Row"><span>显示模式</span><b id="jcL3CutName">室内剖切</b></div>'
+   +'<div class="jcL3Row"><span>场景状态</span><b id="jcL3SceneState">加载中</b></div>'
+   +'<div class="jcL3Row"><span>渲染性能</span><b id="jcL3Fps">-- FPS</b></div></div>'
+   +'<div class="jcL3Note">员工状态由后端真实事件驱动（演示模式如实标注）；空闲时渲染降为 1 FPS 心跳省电，移动或操作时恢复。没有模拟事件、没有随机走动。</div>'
+   +'</aside>'
+   +'<nav id="jcL3Toolbar" aria-label="场景控制" style="display:none">'
+   +'<button type="button" data-floor="all">全楼</button>'
+   +'<button type="button" data-floor="L1" class="jcL3Active">一层</button>'
+   +'<button type="button" data-floor="L2">二层</button>'
+   +'<button type="button" id="jcL3Cut" class="jcL3Active">室内剖切</button>'
+   +'<button type="button" id="jcL3Night">昼夜切换</button>'
+   +'<button type="button" id="jcL3Reset">重置视角</button></nav>'
+   +'<div id="jcL3Loading"><div class="jcL3LoadCard">'
+   +'<div style="font-size:14px;letter-spacing:.2em;font-weight:750">JARVIS LIVING OFFICE</div>'
+   +'<div style="font-size:11px;color:#a7b7aa;margin-top:8px">Preparing your workspace</div>'
+   +'<div id="jcL3LoadTrack"><div id="jcL3LoadBar"></div></div>'
+   +'<div id="jcL3LoadState" style="font-size:11px;color:#aab9af;margin-top:12px">正在初始化 3D 场景…</div>'
+   +'</div></div>'
+   +'<div id="jcL3Fallback"><div class="jcL3FbBox">'
+   +'<div style="font-size:17px;font-weight:700;color:#eef4ef;margin-bottom:10px">当前环境无法启动 3D 渲染</div>'
+   +'<div id="jcL3FbText"></div>'
+   +'<div style="margin-top:16px"><button type="button" id="jcL3FbClose">关闭 · 回 2D</button></div>'
+   +'</div></div>'
+   +'</div>';
   document.body.appendChild(overlay);
   overlay.querySelector("#jcL3Close").onclick=close3D;
+  overlay.querySelector("#jcL3FbClose").onclick=close3D;
   overlay.querySelector("#jcL3Back").onclick=showOverview;
+  overlay.querySelectorAll("[data-floor]").forEach(function(b){
+   b.onclick=function(){
+    overlay.querySelectorAll("[data-floor]").forEach(function(x){x.classList.toggle("jcL3Active",x===b)});
+    var f=b.getAttribute("data-floor");
+    overlay.querySelector("#jcL3FloorName").textContent=f==="all"?"整栋建筑":f==="L1"?"一层":"二层";
+    if(handle)handle.setFloor(f);
+   }});
   overlay.querySelector("#jcL3Cut").onclick=function(){
-   if(handle){var cut=handle.toggleCutaway();this.textContent=cut?"看整栋楼":"看室内剖面"}};
+   if(!handle)return;var cut=handle.toggleCutaway();
+   this.textContent=cut?"室内剖切":"完整建筑";
+   this.classList.toggle("jcL3Active",cut);
+   overlay.querySelector("#jcL3CutName").textContent=cut?"室内剖切":"完整建筑";
+  };
+  overlay.querySelector("#jcL3Night").onclick=function(){
+   if(!handle)return;night=handle.setNight(!night);
+   this.classList.toggle("jcL3Active",night);
+   setStatus(night?"已切换夜间照明":"已恢复日间照明");
+  };
+  overlay.querySelector("#jcL3Reset").onclick=function(){if(handle){handle.resetView();setStatus("已恢复办公室总览视角")}};
+  overlay.querySelector("#jcL3SelOpen").onclick=function(){
+   if(selectedId){var id=selectedId;close3D();if(typeof goBot==="function")goBot(id)}
+  };
   return overlay;
  }
- function setStatus(t){var el=overlay&&overlay.querySelector("#jcL3Status");if(el)el.textContent=t}
+ function q(sel){return overlay.querySelector(sel)}
+ function setStatus(t){var e=overlay&&q("#jcL3Status");if(e)e.textContent=t}
+ function setLive(live){
+  q("#jcL3LiveDot").classList.toggle("on",!!live);
+  q("#jcL3LiveText").textContent=live?"后端真实事件已连接":"演示状态（本机）· 未连接后端";
+ }
+ function stateLabel(a){return a.badgeLabel||a.state||""}
+ function selectActor(a,focus){
+  selectedId=a?a.id:null;
+  q("#jcL3SelName").textContent=a?a.name:"未选择员工";
+  q("#jcL3SelDesc").textContent=a
+   ?(stateLabel(a)+(a.bubble?" · "+a.bubble:"")+"。点下方按钮或 3D 里的员工，进他的真实工作空间。")
+   :"在左侧名单点一位员工聚焦查看。";
+  q("#jcL3SelOpen").style.display=a?"":"none";
+  overlay.querySelectorAll(".jcL3Emp").forEach(function(x){
+   x.classList.toggle("jcL3Active",!!a&&x.getAttribute("data-id")===a.id)});
+  if(a&&focus&&handle){
+   if(handle.focusActor(a.id)){
+    overlay.querySelectorAll("[data-floor]").forEach(function(x){
+     x.classList.toggle("jcL3Active",x.getAttribute("data-floor")==="L1")});
+    q("#jcL3FloorName").textContent="一层";
+    setStatus("已聚焦 "+a.name);
+   }
+  }
+ }
+ function renderTeam(actors){
+  curActors=actors;
+  var sig=actors.map(function(a){return a.id+":"+a.state+":"+(a.collaborating?1:0)}).join("|");
+  q("#jcL3MActors").textContent=String(actors.length);
+  if(sig===teamSig)return;teamSig=sig;
+  var list=q("#jcL3TeamList");list.innerHTML="";
+  if(!actors.length){
+   var p=el("p","jcL3Note","本空间还没有员工。创建员工后，他们会出现在这间办公室里。");
+   p.style.padding="12px";list.appendChild(p);return;
+  }
+  actors.forEach(function(a){
+   var b=el("button","jcL3Emp"+(a.id===selectedId?" jcL3Active":""));
+   b.type="button";b.setAttribute("data-id",a.id);
+   var img=document.createElement("img");img.src=a.avatarSrc||"";img.alt=a.avatarAlt||a.name;
+   var main=el("span","jcL3EmpMain");
+   main.appendChild(el("div","jcL3EmpName",a.name));
+   main.appendChild(el("div","jcL3EmpRole",stateLabel(a)+(a.collaborating?" · 协作中":"")));
+   b.appendChild(img);b.appendChild(main);
+   b.onclick=function(){selectActor(a,true)};
+   list.appendChild(b);
+  });
+  var sel=actors.find(function(a){return a.id===selectedId});
+  if(sel)selectActor(sel,false);
+ }
+ function onStats(s){
+  q("#jcL3MFloors").textContent=String(s.floors).padStart(2,"0");
+  q("#jcL3MRooms").textContent=String(s.rooms);
+  q("#jcL3MFixtures").textContent=String(s.fixtures);
+  q("#jcL3MActors").textContent=String(s.actors);
+  q("#jcL3Fps").textContent=s.fps+" FPS · "+s.drawCalls+" draw calls";
+  q("#jcL3SceneState").textContent="场景已载入";
+ }
+ function setShell(on){
+  q("#jcL3Team").style.display=on?"flex":"none";
+  q("#jcL3Overview").style.display=on?"flex":"none";
+  q("#jcL3Toolbar").style.display=on?"flex":"none";
+  q("#jcL3Cards").style.display=on?"none":"block";
+  q("#jcL3Stage").style.display=on?"block":"none";
+ }
  function teardown(){
   if(poll){clearInterval(poll);poll=null}
   if(handle){try{handle.dispose()}catch(e){}handle=null}
-  curSpaceId=null;
+  curSpaceId=null;selectedId=null;curActors=[];teamSig="";night=false;
  }
  function showOverview(){
   teardown();ensureOverlay();overlay.style.display="flex";
-  overlay.querySelector("#jcL3Title").textContent="3D 办公室总览";
-  overlay.querySelector("#jcL3Back").style.display="none";
-  overlay.querySelector("#jcL3Cut").style.display="none";
-  var body=overlay.querySelector("#jcL3Body");
-  if(!companies.length){body.innerHTML='<p style="padding:20px">还没有空间。先创建一个空间，这里会出现它的专属办公室。</p>';setStatus("");return}
+  q("#jcL3Title").textContent="3D 办公室总览";
+  q("#jcL3Back").style.display="none";
+  q("#jcL3Loading").style.display="none";q("#jcL3Fallback").style.display="none";
+  setShell(false);
+  var cards=q("#jcL3Cards");
+  if(!companies.length){cards.innerHTML='<p style="padding:20px">还没有空间。先创建一个空间，这里会出现它的专属办公室。</p>';setStatus("");setLive(!!(window.JarvisAdapter&&JarvisAdapter.live));return}
   setStatus("共 "+companies.length+" 间办公室，点一间进去");
-  body.innerHTML='<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:14px;padding:16px">'
+  setLive(!!(window.JarvisAdapter&&JarvisAdapter.live));
+  cards.innerHTML='<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:14px;padding:16px">'
    +companies.map(function(c){
      var n=membersOf(c).length,size=n<=4?"小办公室":n<=10?"中办公室":"大办公室";
      return '<button type="button" data-space="'+c.id+'" style="text-align:left;border:0;border-radius:16px;padding:18px;cursor:pointer;color:#fff;background:linear-gradient(135deg,'+themeOf(c.id)+',#1b2340)">'
@@ -8098,16 +8283,29 @@ window.JarvisLivingSpace={
       +'<div style="opacity:.9;margin-top:6px">'+size+' · 员工 '+n+' 人</div>'
       +'<div style="opacity:.75;margin-top:2px;font-size:13px">点击进入这间办公室</div></button>'}).join("")
    +"</div>";
-  body.querySelectorAll("[data-space]").forEach(function(b){
+  cards.querySelectorAll("[data-space]").forEach(function(b){
    b.onclick=function(){enterSpace(b.getAttribute("data-space"))}});
  }
  function enterSpace(id){
   var c=companies.find(function(x){return x.id===id});if(!c)return;
   teardown();ensureOverlay();overlay.style.display="flex";
-  overlay.querySelector("#jcL3Title").textContent=c.name+" · 3D 办公室";
-  overlay.querySelector("#jcL3Back").style.display="";
-  var cutBtn=overlay.querySelector("#jcL3Cut");cutBtn.style.display="";cutBtn.textContent="看整栋楼";
-  var body=overlay.querySelector("#jcL3Body");body.innerHTML="";body.style.overflow="hidden";
+  q("#jcL3Title").textContent=c.name+" · 3D 办公室";
+  q("#jcL3Back").style.display="";
+  setShell(true);
+  /* reset shell controls to the approved default view */
+  overlay.querySelectorAll("[data-floor]").forEach(function(x){
+   x.classList.toggle("jcL3Active",x.getAttribute("data-floor")==="L1")});
+  var cutBtn=q("#jcL3Cut");cutBtn.textContent="室内剖切";cutBtn.classList.add("jcL3Active");
+  q("#jcL3Night").classList.remove("jcL3Active");
+  q("#jcL3FloorName").textContent="一层";q("#jcL3CutName").textContent="室内剖切";
+  q("#jcL3SceneState").textContent="加载中";q("#jcL3Fps").textContent="-- FPS";
+  q("#jcL3SpaceSub").textContent=c.name+" 的专属办公室，员工与状态只来自本空间。";
+  selectActor(null,false);
+  var stage=q("#jcL3Stage");stage.innerHTML="";
+  q("#jcL3Fallback").style.display="none";
+  var loading=q("#jcL3Loading");loading.style.display="flex";
+  q("#jcL3LoadBar").style.width="4%";q("#jcL3LoadState").textContent="正在打开 "+c.name+" 的办公室…";
+  var snap=snapOf(c);setLive(snap.live);renderTeam(snap.actors);
   setStatus("正在打开 "+c.name+" 的办公室…");
   curSpaceId=id;
   try{fetch("/v1/companies/"+encodeURIComponent(id)+"/office",{credentials:"same-origin"})
@@ -8116,18 +8314,29 @@ window.JarvisLivingSpace={
   var load=mod?Promise.resolve(mod):import(base()+"assets/living-3d.js").then(function(m){mod=m;return m});
   load.then(function(m){
    if(curSpaceId!==id)return;
-   return m.mountLiving3D({container:body,assetBase:base()+"assets/living3d/",
+   return m.mountLiving3D({container:stage,assetBase:base()+"assets/living3d/",
     snapshot:snapOf(c),
     onStatus:setStatus,
+    onProgress:function(pct,text){
+     q("#jcL3LoadBar").style.width=pct+"%";q("#jcL3LoadState").textContent=text},
+    onStats:onStats,
     onSelect:function(a){close3D();if(typeof goBot==="function")goBot(a.id);else setStatus(a.name+" · "+a.state)}});
   }).then(function(h){
    if(curSpaceId!==id){if(h)h.dispose();return}
-   handle=h;
+   handle=h;loading.style.display="none";
+   if(handle.stats)onStats(handle.stats());
    poll=setInterval(function(){
     var cc=companies.find(function(x){return x.id===curSpaceId});
-    if(cc&&handle)handle.update(snapOf(cc));
+    if(cc&&handle){var s=snapOf(cc);setLive(s.live);renderTeam(s.actors);handle.update(s)}
    },1500);
-  }).catch(function(e){setStatus("3D 办公室打开失败，已保留 2D 视图："+(e&&e.message||e))});
+  }).catch(function(e){
+   if(curSpaceId!==id)return;
+   loading.style.display="none";
+   q("#jcL3FbText").textContent=(e&&e.message||e)+" 已保留 2D 视图，可以关闭后重新打开。";
+   q("#jcL3Fallback").style.display="flex";
+   q("#jcL3SceneState").textContent="3D 未启动（2D 保留）";
+   setStatus("3D 办公室打开失败，已保留 2D 视图");
+  });
  }
  function close3D(){teardown();if(overlay)overlay.style.display="none"}
  window.jcOpenLiving3D=showOverview;
