@@ -311,8 +311,8 @@ function Stop-Jarvis([int]$LauncherPid = 0) {
 
 $script:LastLoginDetail = ''
 function Test-Login([string]$Base) {
-    $r = Invoke-Http -Url "$Base/v1/auth/login" -Method 'POST' `
-        -Body @{ principal = $script:Principal; secret = $script:Secret }
+    $r = Invoke-Http -Url "$Base/v1/auth/local-session" -Method 'POST' `
+        -Body @{ client = 'desktop' }
     # 只记状态与响应体（不含口令）：登录失败无证据等于无法定位。
     $body = [string]$r.content
     if ($body.Length -gt 300) { $body = $body.Substring(0, 300) }
