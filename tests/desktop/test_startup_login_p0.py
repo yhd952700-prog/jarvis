@@ -70,15 +70,14 @@ def test_gate_stale_does_not_enter_and_explains(monkeypatch: pytest.MonkeyPatch)
     assert "登录页" in result["detail"]
 
 
-def test_gateway_env_pins_ui2_and_ignores_console_rollback(
+def test_gateway_env_pins_ui2(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     (tmp_path / "ui2-workbench").mkdir()
     (tmp_path / "ui2-workbench" / "index.html").write_text("<html></html>", encoding="utf-8")
-    monkeypatch.setenv("JARVIS_DEFAULT_ENTRY", "console")
+    # 回滚 env 已在网关侧移除，桌面壳只钉 ui2 目录防陈旧指向。
     monkeypatch.setenv("JARVIS_UI2_DIR", "/nonexistent/stale")
     env = GatewayService(root=tmp_path)._gateway_env()
-    assert "JARVIS_DEFAULT_ENTRY" not in env
     assert env["JARVIS_UI2_DIR"] == str(tmp_path / "ui2-workbench")
 
 
