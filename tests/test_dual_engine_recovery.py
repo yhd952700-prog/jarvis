@@ -986,8 +986,14 @@ def test_settings_label_probe_failures_not_running():
     root = Path(__file__).resolve().parents[1]
     branch = ('if(sc.state==="running"&&sc.health_probe_failures)'
               'return "探针失败（看门狗恢复中）";')
-    for entry in ("ui2-clean/index.html", "ui2-workbench/index.html"):
-        text = (root / entry).read_text(encoding="utf-8")
+    # ci-g 2026-12-21: sidecarLabel moved to the host-settings lazy
+    # chunk (single authority); each entry must still load that chunk
+    # and the chunk must carry the probe branch.
+    for entry in ("ui2-clean", "ui2-workbench"):
+        index = (root / entry / "index.html").read_text(encoding="utf-8")
+        assert "assets/host-settings.js" in index, entry
+        text = (root / entry / "assets/host-settings.js").read_text(
+            encoding="utf-8")
         label = text[text.find("function sidecarLabel"):]
         assert branch in label[:800], entry
 
