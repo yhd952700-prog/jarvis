@@ -208,6 +208,11 @@ _INSTALL_REQUIRED_ENTRIES = (
     ("runtime-node/LICENSE", "file"),
     ("packaging/dual-engine-manifest.json", "file"),
     ("compliance/DUAL-ENGINE-SBOM.json", "file"),
+    # 增量去重引擎随包三件（B09）：钉版 restic exe + BSD-2 全文 +
+    # 钉版清单，缺一增量备份静默不启用，装后自检必须拦住。
+    ("runtime-restic/restic.exe", "file"),
+    ("runtime-restic/LICENSE", "file"),
+    ("packaging/restic-manifest.json", "file"),
 )
 
 #: index.html 里指向本地的脚本 / 样式 / 图标引用。

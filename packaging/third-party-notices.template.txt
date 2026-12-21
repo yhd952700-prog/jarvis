@@ -2074,3 +2074,18 @@ JARVIS 双引擎随安装包分发 Node sidecar（无状态执行运行时，Pyt
   渠道调用方既有 fail-open 回原文不变）
   （80000 例差分对拍 0 不一致）。
   许可证文本：src/integrations/openclaw/LICENSE.txt。
+
+## 9. 备份增量引擎随包组件
+
+- restic 0.20.0 — BSD-2-Clause（Copyright (c) 2014, Alexander
+  Neumann）。增量去重备份引擎，官方单 exe 随安装包分发于
+  runtime-restic/restic.exe，许可证全文随包于
+  runtime-restic/LICENSE（源文本 packaging/licenses/
+  restic-BSD-2-Clause.txt）。钉版清单
+  packaging/restic-manifest.json：官方归档
+  restic_0.20.0_windows_amd64.zip sha256
+  bba9061c3dce081701ab353ec8cb73a78be73b71a538aad560f2d1067602b7fe
+  （官方 SHA256SUMS 实核）；构建时 stage_payload.copy_restic
+  校验归档哈希后才解出 exe，缺失/不符中止出包。来源：
+  https://github.com/restic/restic/releases/download/v0.20.0/ 。
+  JARVIS 管备份清单与保留语义，restic 只做增量去重存储。

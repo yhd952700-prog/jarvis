@@ -56,6 +56,9 @@ _FILE_CONTENT = {
     "runtime-node/LICENSE": b"Node.js is licensed for use as follows:\n",
     "packaging/dual-engine-manifest.json": b'{"schema_version": 1}\n',
     "compliance/DUAL-ENGINE-SBOM.json": b'{"status": "bundled"}\n',
+    "runtime-restic/restic.exe": b"MZ" + bytes(range(64)) * 8,
+    "runtime-restic/LICENSE": b"BSD 2-Clause License\n",
+    "packaging/restic-manifest.json": b'{"name": "restic"}\n',
 }
 
 

@@ -126,6 +126,11 @@ NATIVE_COMPONENTS = (
      "pkg:generic/cpython@3.12.14", "runtime"),
     ("bzip2", "1.0.8", "bzip2-1.0.8",
      "pkg:generic/bzip2@1.0.8", "CPython 3.12.14 runtime"),
+    # 增量去重引擎官方单 exe 随包（B09，runtime-restic/restic.exe）：
+    # 钉版与归档 sha256 见 packaging/restic-manifest.json，
+    # BSD-2 全文随包于 runtime-restic/LICENSE。
+    ("restic", "0.20.0", "BSD-2-Clause",
+     "pkg:generic/restic@0.20.0", "runtime-restic"),
 )
 
 

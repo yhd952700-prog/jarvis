@@ -677,7 +677,10 @@ $RequiredFiles = @(
   "runtime-node/node.exe",
   "runtime-node/LICENSE",
   "packaging/dual-engine-manifest.json",
-  "compliance/DUAL-ENGINE-SBOM.json"
+  "compliance/DUAL-ENGINE-SBOM.json",
+  "runtime-restic/restic.exe",
+  "runtime-restic/LICENSE",
+  "packaging/restic-manifest.json"
 )
 # REQUIRED-FILES-LIST-END
 
@@ -787,7 +790,7 @@ if ($SkipCopy) {
       -not (Test-SameOrChildDir $InstallDir $SourceDir)) {
     foreach ($clearDir in @(
       "console\assets", "ui2-workbench", "config\production",
-      "config\external_anchor", "sidecar", "go-engine", "runtime-node"
+      "config\external_anchor", "sidecar", "go-engine", "runtime-node", "runtime-restic"
     )) {
       $clearPath = Join-Path $InstallDir $clearDir
       if (Test-Path -LiteralPath $clearPath) {
