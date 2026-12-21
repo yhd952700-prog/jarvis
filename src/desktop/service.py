@@ -78,7 +78,7 @@ SECRETS_ENV = "JARVIS_AUTH_SECRETS_FILE"
 #: 需要手机/其它电脑访问时必须显式指定非回环地址，并在日志里告警。
 DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = 8080
-DEFAULT_TIMEOUT = 120.0
+DEFAULT_TIMEOUT = 300.0  # Windows first start import can exceed 120s (CI evidence 2026-12-21)
 
 #: 端口竞态重试上限：壳查完空闲、网关绑定时被抢走，最多换端口重试这么多次。
 PORT_RACE_MAX_ATTEMPTS = 3
