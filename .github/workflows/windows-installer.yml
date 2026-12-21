@@ -1,6 +1,6 @@
 name: Windows Installer (real build)
 
-# 真编译：windows-latest 上跑 packaging/build_windows_installer.ps1 全链
+# 真编译：固定 windows-2022（Hughes 批准，禁只用 latest 不记录版本）上跑 packaging/build_windows_installer.ps1 全链
 # （payload 组装 -> 冒烟 -> 升级包 -> Inno Setup 编译 exe -> SHA256）。
 # 手动触发或打 v* tag 时运行；产物只上传为 Actions artifact，不自动发布
 # Release（发布须 Hughes 批准）。
@@ -11,6 +11,10 @@ on:
         description: "Installer version (blank = pyproject version)"
         required: false
         default: ""
+      old_ref:
+        description: "Old version git ref to build first for upgrade lifecycle (blank = same installer)"
+        required: false
+        default: ""
   push:
     tags: ["v*"]
 
@@ -19,7 +23,7 @@ permissions:
 
 jobs:
   build-installer:
-    runs-on: windows-latest
+    runs-on: windows-2022
     timeout-minutes: 120
     env:
       PYTHONUTF8: "1"
@@ -31,6 +35,27 @@ jobs:
         run: git config --global core.autocrlf false
 
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0  # old-version upgrade lifecycle needs history
+
+      - name: Record runner environment (fixed label, OS build, arch, commit, start)
+        shell: pwsh
+        run: |
+          $os = Get-CimInstance Win32_OperatingSystem
+          $rec = [ordered]@{
+            runner_label = "windows-2022"
+            os_caption = $os.Caption
+            os_version = $os.Version
+            os_build = $os.BuildNumber
+            arch = $env:PROCESSOR_ARCHITECTURE
+            commit = "${{ github.sha }}"
+            started_at = (Get-Date).ToUniversalTime().ToString("o")
+            uac_note = "GitHub hosted runner UAC off; interactive UAC/desktop NOT verified here"
+          }
+          $rec | ConvertTo-Json | Set-Content "$env:RUNNER_TEMP\runner-env.json" -Encoding UTF8
+          $rec.GetEnumerator() | ForEach-Object { "- $($_.Key): $($_.Value)" } |
+            Add-Content $env:GITHUB_STEP_SUMMARY
+          Get-Content "$env:RUNNER_TEMP\runner-env.json"
 
       - uses: actions/setup-python@v5
         with:
@@ -267,19 +292,55 @@ jobs:
       # 卸载残留/卸载重装（scripts/acceptance/install_lifecycle_e2e.ps1 L01~L13）。
       # ExpectedCommit 传 github.sha：装后无 Commit 来源即 FAIL（安装树无 .git，
       # 必须靠构建 stamp 证明装的是哪一版）。
+      - name: Build old-version installer for upgrade lifecycle
+        if: inputs.old_ref != ''
+        shell: pwsh
+        run: |
+          git worktree add -b integration/jarvis-2.0 "$env:RUNNER_TEMP\old-tree" "${{ inputs.old_ref }}"
+          # Old tree installer script predates Inno compile fixes; use
+          # current iss with old payload/version for upgrade testing.
+          Copy-Item installer\jarvis.iss "$env:RUNNER_TEMP\old-tree\installer\jarvis.iss" -Force
+          $oldVer0 = (Select-String -Path "$env:RUNNER_TEMP\old-tree\src\version.py" -Pattern '^APP_VERSION\s*=\s*"([^"]+)"').Matches[0].Groups[1].Value
+          $iss = (Get-Content "$env:RUNNER_TEMP\old-tree\installer\jarvis.iss" -Raw) -replace '#define AppVersion "[^"]+"', "#define AppVersion `"$oldVer0`""
+          foreach ($dual in @('sidecar\src\server.ts','go-engine\bin\jarvis-go-engine.exe','runtime-node\node.exe','runtime-node\LICENSE','packaging\dual-engine-manifest.json','compliance\DUAL-ENGINE-SBOM.json')) { $iss = $iss.Replace($dual, 'src\__init__.py') }
+          $iss | Set-Content "$env:RUNNER_TEMP\old-tree\installer\jarvis.iss" -Encoding utf8
+          Push-Location "$env:RUNNER_TEMP\old-tree"
+          $env:JARVIS_BUILD_ALLOW_DIRTY = "1"
+          $env:JARVIS_BUILD_EXPECT_BRANCH = "integration/jarvis-2.0"
+          # Old payload import graph needs taskiq (removed from current deps)
+          & "$env:RUNNER_TEMP\jarvis-release-venv\Scripts\python.exe" -m pip install -q taskiq==0.13.0 taskiq-dependencies==1.5.7
+          powershell -ExecutionPolicy Bypass -File packaging\build_windows_installer.ps1 `
+            -PythonExe "$env:RUNNER_TEMP\jarvis-release-venv\Scripts\python.exe" -SkipSigning -SkipSmoke
+          Pop-Location
+          $oldExe = Get-ChildItem "$env:RUNNER_TEMP\old-tree\dist\installer\Jarvis-Setup-*.exe" -ErrorAction Stop |
+            Select-Object -First 1
+          "OLD_INSTALLER=$($oldExe.FullName)" | Add-Content $env:GITHUB_ENV
+          $oldVer = (Select-String -Path "$env:RUNNER_TEMP\old-tree\src\version.py" -Pattern '^APP_VERSION\s*=\s*"([^"]+)"').Matches[0].Groups[1].Value
+          "OLD_VERSION=$oldVer" | Add-Content $env:GITHUB_ENV
+          Write-Host "old installer $($oldExe.Name) version $oldVer sha256 $((Get-FileHash $oldExe.FullName -Algorithm SHA256).Hash.ToLower())"
+
+      # StartupTimeoutSec 360 = 桌面壳健康等待 DEFAULT_TIMEOUT 300s + 60s 余量；
+      # 240s 时壳还在等就被判死（Run 50841878226 L07/L09/L12）。
       - name: Install lifecycle E2E (real install/upgrade/uninstall)
         shell: pwsh
         run: |
           $exe = Get-ChildItem dist\installer\Jarvis-Setup-*.exe -ErrorAction Stop |
             Select-Object -First 1
           $version = (Select-String -Path src\version.py -Pattern '^APP_VERSION\s*=\s*"([^"]+)"').Matches[0].Groups[1].Value
-          powershell -ExecutionPolicy Bypass -File scripts\acceptance\install_lifecycle_e2e.ps1 `
-            -InstallerPath $exe.FullName `
-            -ExpectedVersion $version `
-            -ExpectedCommit "${{ github.sha }}" `
-            -ReportPath "$env:RUNNER_TEMP\lifecycle-report.json" `
-            -StartupTimeoutSec 90 `
-            -CleanupData
+          Write-Host "new installer $($exe.Name) version $version sha256 $((Get-FileHash $exe.FullName -Algorithm SHA256).Hash.ToLower()) commit ${{ github.sha }}"
+          $lcArgs = @("-InstallerPath", $exe.FullName, "-ExpectedVersion", $version,
+                      "-ExpectedCommit", "${{ github.sha }}",
+                      "-ReportPath", "$env:RUNNER_TEMP\lifecycle-report.json",
+                      "-StartupTimeoutSec", "360", "-CleanupData")
+          if ($env:OLD_INSTALLER) {
+            $lcArgs = @("-InstallerPath", $env:OLD_INSTALLER,
+                        "-UpgradeInstallerPath", $exe.FullName,
+                        "-ExpectedVersion", $env:OLD_VERSION,
+                        "-ExpectedUpgradeVersion", $version,
+                        "-ReportPath", "$env:RUNNER_TEMP\lifecycle-report.json",
+                        "-StartupTimeoutSec", "360", "-CleanupData")
+          }
+          powershell -ExecutionPolicy Bypass -File scripts\acceptance\install_lifecycle_e2e.ps1 @lcArgs
           if ($LASTEXITCODE -ne 0) { throw "Install lifecycle E2E failed (exit $LASTEXITCODE)" }
 
       - name: Upload lifecycle report
@@ -287,7 +348,9 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: jarvis-install-lifecycle-report
-          path: ${{ runner.temp }}/lifecycle-report.json
+          path: |
+            ${{ runner.temp }}/lifecycle-report.json
+            ${{ runner.temp }}/runner-env.json
           if-no-files-found: warn
           retention-days: 30
 

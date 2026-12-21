@@ -2881,7 +2881,7 @@ begin
         { 安装来源回填（第八十八批 C，同 NSI 面新登记与 PS1
           同段）：三面卸载登记此前都不写 InstallSource，清
           单/支持工具读不到这份副本从哪装的；写本安装器源
-          目录 {src}。同目录守卫同上，绝不新建别面入口。 }
+          目录 src。同目录守卫同上，绝不新建别面入口。 }
         TrackBackfillRegWrite(RegWriteStringValue(HKLM,
           'Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis',
           'InstallSource', ExpandConstant('{src}')));

@@ -193,3 +193,95 @@ def test_lifecycle_script_has_utf8_bom() -> None:
     （快捷方式名、端口占用正则）按 ANSI 解码必坏。与既有
     install_smoke_e2e.ps1 / build_windows_installer.ps1 同口径带 BOM。"""
     assert LIFECYCLE.read_bytes().startswith(b"\xef\xbb\xbf")
+
+
+def test_startup_timeout_exceeds_desktop_shell_health_timeout(
+    lifecycle: str, workflow: str
+) -> None:
+    """Run 50841878226 L07/L09/L12：生命周期 240s < 桌面壳健康等待
+    DEFAULT_TIMEOUT 300s，壳还在等网关就绪就被判死。生命周期超时
+    （脚本默认 + CI 传参 + 脚本内下限）必须大于桌面壳超时并留余量，
+    覆盖快捷方式拉起/托盘初始化/health 轮询的额外开销。"""
+    from src.desktop.service import DEFAULT_TIMEOUT
+
+    margin = 60
+    default = re.search(r"\[int\]\$StartupTimeoutSec = (\d+)", lifecycle)
+    assert default, "生命周期脚本必须声明 StartupTimeoutSec 默认值"
+    assert int(default.group(1)) >= DEFAULT_TIMEOUT + margin, (
+        f"脚本默认 StartupTimeoutSec={default.group(1)}s 必须 >= "
+        f"桌面壳 DEFAULT_TIMEOUT {DEFAULT_TIMEOUT:.0f}s + {margin}s 余量"
+    )
+    passed = re.findall(r'"-StartupTimeoutSec",\s*"(\d+)"', workflow)
+    assert passed, "windows-installer.yml 必须显式传 StartupTimeoutSec"
+    for value in passed:
+        assert int(value) >= DEFAULT_TIMEOUT + margin, (
+            f"CI 传 StartupTimeoutSec={value}s 必须 >= "
+            f"桌面壳 DEFAULT_TIMEOUT {DEFAULT_TIMEOUT:.0f}s + {margin}s 余量"
+        )
+    # 脚本内下限：调用方传小了也自动抬到安全值，不靠调用方自觉。
+    floor = re.search(r"if \(\$StartupTimeoutSec -lt (\d+)\)", lifecycle)
+    assert floor, "生命周期脚本必须对 StartupTimeoutSec 设下限抬升"
+    assert int(floor.group(1)) >= DEFAULT_TIMEOUT + margin
+
+
+def test_l08_port_occupied_window_aligned_with_startup_timeout(
+    lifecycle: str,
+) -> None:
+    """L08 端口占用窗口曾只有 90s：桌面壳换端口后等 health 最长
+    DEFAULT_TIMEOUT 300s，90s 内看不到 instance.json/冲突标记不等于
+    挂死。L08 观察窗必须与 StartupTimeoutSec 对齐。"""
+    start = lifecycle.index("# L08")
+    end = lifecycle.index("# L09")
+    section = lifecycle[start:end]
+    assert "AddSeconds($StartupTimeoutSec)" in section
+    assert "AddSeconds(90)" not in section
+    assert "90s 内" not in section
+
+
+def test_wait_health_fast_fails_when_gateway_dies_mid_wait(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """桌面壳等 health 期间网关进程已死必须快速失败，
+    不能等满 DEFAULT_TIMEOUT（300s）才报。"""
+    import time
+
+    from src.desktop import service as service_mod
+    from src.desktop.service import GatewayService
+
+    monkeypatch.setattr(
+        service_mod, "http_json", lambda *a, **k: {"ok": False, "body": None}
+    )
+    polls = iter([None, None, 1])
+
+    class _DyingProc:
+        returncode = 1
+
+        def poll(self) -> int | None:
+            return next(polls, 1)
+
+    svc = GatewayService(port=18099, root=tmp_path)
+    svc._proc = _DyingProc()  # type: ignore[assignment]
+    started = time.monotonic()
+    assert svc._wait_health(30.0) is False
+    assert time.monotonic() - started < 5, "网关已死应快速失败，不得等满超时"
+    assert svc.last_failure and svc.last_failure["exit_code"] == 1
+
+
+def test_wait_health_fast_fails_without_gateway_process(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """进程句柄已不存在（并发 stop 清掉）时同样快速失败，
+    不能对着空端口轮询等满超时。"""
+    import time
+
+    from src.desktop import service as service_mod
+    from src.desktop.service import GatewayService
+
+    monkeypatch.setattr(
+        service_mod, "http_json", lambda *a, **k: {"ok": False, "body": None}
+    )
+    svc = GatewayService(port=18099, root=tmp_path)
+    svc._proc = None
+    started = time.monotonic()
+    assert svc._wait_health(10.0) is False
+    assert time.monotonic() - started < 5, "无网关进程应快速失败，不得等满超时"

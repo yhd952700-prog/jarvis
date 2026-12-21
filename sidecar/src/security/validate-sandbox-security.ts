@@ -154,12 +154,18 @@ function getBlockedReasonForSourcePath(
   if (sourceNormalized === "/") {
     return { kind: "covers", blockedPath: "/" };
   }
-  for (const blocked of blockedHostPaths) {
-    if (isPathInsidePolicyPath(blocked, sourceNormalized)) {
-      return { kind: "targets", blockedPath: blocked };
-    }
-    if (isPathInsidePolicyPath(sourceNormalized, blocked)) {
-      return { kind: "covers", blockedPath: blocked };
+  // Windows drive-rooted equivalent of a blocked POSIX path
+  // (D:/etc from a symlink to /etc on the current drive) is the
+  // same blocked target; compare the drive-stripped variant too.
+  const variants = [sourceNormalized, sourceNormalized.replace(/^[A-Za-z]:/, "")];
+  for (const variant of variants) {
+    for (const blocked of blockedHostPaths) {
+      if (isPathInsidePolicyPath(blocked, variant)) {
+        return { kind: "targets", blockedPath: blocked };
+      }
+      if (isPathInsidePolicyPath(variant, blocked)) {
+        return { kind: "covers", blockedPath: blocked };
+      }
     }
   }
 

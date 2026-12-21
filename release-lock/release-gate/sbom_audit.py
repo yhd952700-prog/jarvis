@@ -265,6 +265,12 @@ def collect_distributions(site_packages: Path) -> List[Dict[str, Any]]:
         if name.lower() == "pywin32":
             # pywin32 元数据声明 PSF，但随包 win32/license.txt 实为 BSD-3-Clause。
             declared = "BSD-3-Clause"
+        if name.lower() == "odfpy":
+            # odfpy 1.4.1 为 Apache-2.0/GPL/LGPL 多许可（classifiers 并列，
+            # 取最后一个会误判限制性）；本项目已登记选 Apache-2.0、原样
+            # 使用不修改源码（oss-registry.yaml odfpy 条），随包补入的
+            # 亦为 Apache-2.0 全文。升级时须复核许可选项仍含 Apache-2.0。
+            declared = "Apache-2.0"
 
         license_files = license_files_for(dist_info, site_packages, name)
         text_snippet = ""

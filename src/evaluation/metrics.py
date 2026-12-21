@@ -32,12 +32,15 @@ class MetricsDependencyUnavailable(RuntimeError):
     """
 
 
+MetricDependencyUnavailable = MetricsDependencyUnavailable
+
+
 def _load_bleu():
     try:
         from sacrebleu.metrics import BLEU
     except Exception as exc:  # noqa: BLE001 - 缺失即如实报错，不编分数
         raise MetricsDependencyUnavailable(
-            f"sacrebleu 未安装或不可用（{type(exc).__name__}: {exc}），"
+            f"blocked: sacrebleu 未安装或不可用（{type(exc).__name__}: {exc}），"
             "BLEU 指标不可用"
         ) from exc
     return BLEU
@@ -48,7 +51,7 @@ def _load_rouge_scorer():
         from rouge_score import rouge_scorer
     except Exception as exc:  # noqa: BLE001 - 缺失即如实报错，不编分数
         raise MetricsDependencyUnavailable(
-            f"rouge-score 未安装或不可用（{type(exc).__name__}: {exc}），"
+            f"blocked: rouge-score 未安装或不可用（{type(exc).__name__}: {exc}），"
             "ROUGE 指标不可用"
         ) from exc
     return rouge_scorer

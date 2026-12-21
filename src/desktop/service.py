@@ -78,7 +78,7 @@ SECRETS_ENV = "JARVIS_AUTH_SECRETS_FILE"
 #: 需要手机/其它电脑访问时必须显式指定非回环地址，并在日志里告警。
 DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = 8080
-DEFAULT_TIMEOUT = 120.0
+DEFAULT_TIMEOUT = 300.0  # Windows first start import can exceed 120s (CI evidence 2026-12-21)
 
 #: 端口竞态重试上限：壳查完空闲、网关绑定时被抢走，最多换端口重试这么多次。
 PORT_RACE_MAX_ATTEMPTS = 3
@@ -1171,7 +1171,15 @@ class GatewayService:
         while time.monotonic() < deadline:
             with self._lock:
                 proc = self._proc
-            if proc is not None and proc.poll() is not None:
+            if proc is None:
+                # 进程句柄已不存在（并发 stop() 清掉）：再轮询 health
+                # 只会对着空端口等满 timeout，快速失败。
+                self.last_error = (
+                    self.last_error or "网关进程已不存在，停止等待 /v1/health"
+                )
+                logger.error("网关进程句柄已不存在，停止等待健康检查")
+                return False
+            if proc.poll() is not None:
                 # 子进程提前退出：先等抓取线程把最后几行落盘，再读尾部归因。
                 # 只给退出码等于让用户自己翻英文 traceback，这里直接说清原因。
                 code = proc.returncode

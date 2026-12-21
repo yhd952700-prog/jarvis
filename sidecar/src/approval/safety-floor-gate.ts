@@ -63,9 +63,11 @@ export function bindSafetyFloor(
   }
 }
 
-/** Whether the floor is in force now; always false on Windows. */
+/** Whether the floor is in force now. JARVIS change: applied on
+ * Windows too (Windows-first product; reader supports win32 and
+ * unreadable commands fail closed to a human card, never auto-allow). */
 export function safetyFloorOn(): boolean {
-  return host !== "win32" && safetyFloorEnabled(config());
+  return safetyFloorEnabled(config());
 }
 
 export interface FloorBlock {
