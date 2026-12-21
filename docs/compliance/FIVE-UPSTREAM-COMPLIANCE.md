@@ -1792,7 +1792,7 @@ International License and credited to NVIDIA where Settings lists it.
 ## Paperclip
 移植包：`src/integrations/paperclip/`
 
-#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `54bb7cb8ab0e9e3a2f114c01c009543f`, 95024 bytes, verbatim)
+#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `9b60a2d33592376d423cb9e9ea56cf3e`, 96752 bytes, verbatim)
 
 ````markdown
 # Third-party notices — Paperclip ports
@@ -3481,9 +3481,41 @@ SOFTWARE.
   （RuntimeError，不编造播报文本）
   （80000 例差分对拍 0 不一致）。
   许可证文本：src/integrations/paperclip/LICENSE.txt。
+
+## Dual-engine hundredth batch A: assignment select core (2026-12-21)
+- sidecar/src/assignment-select.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE). IPC assignment.select with
+  global_legacy envelope guard (payload
+  space_id/assignment_select_space_id cross-space claim
+  refused); JARVIS assignment-select criteria preserved
+  verbatim (80000-case differential parity vs deleted Python, 0
+  mismatches).
++ Paperclip dual-engine assignment select — MIT，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，validator 判定形移植于
+  sidecar/src/assignment-select.ts（上游
+  packages/shared/src/validators/*，
+  上游源码未检出未复制，packages/shared package.json
+  license=MIT，根 LICENSE MIT，无 enterprise/ee 路径）；
+  成员派活选择判定（hidden 池过滤、预绑定保留/
+  预绑定不在池拒绝不改派、required_skill 直配、
+  task_type 岗位关键词直配、唯一命中直派、
+  Lead chooser 阶段、信誉-负载打分与 order/id 平局序、
+  本轮负载累计、失败换人判定、理由码、旧怪类型错误序）
+  自 Python ai/orchestration.py 移入本核
+  （Python 适配 src/dual_engine/assignment_select.py，
+  任务/成员记录、Lead chooser 回调与 metadata 写回留
+  Python，仅 typed facts 进 IPC，bot id 不进；
+  global_legacy 信封），
+  Python 判定已删、核心不可用 fail-closed
+  （RuntimeError，不编造派活）
+  （80000 例差分对拍 0 不一致）。
+  许可证文本：src/integrations/paperclip/LICENSE.txt。
 ````
 
-#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `c28023bc62a2df22e8ac50fff697f113`, 172108 bytes, verbatim)
+#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `461657d2de11f8b9304be57c37f67b6d`, 174270 bytes, verbatim)
 
 ````json
 {
@@ -5460,6 +5492,29 @@ SOFTWARE.
         "src/tasks/briefing_speech.py"
       ],
       "wiring_status": "wired default on: briefing read-aloud cleaning/chunking judgement"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed with RuntimeError)",
+      "jarvis_path": "src/dual_engine/assignment_select.py",
+      "jarvis_paths": [
+        "src/dual_engine/assignment_select.py",
+        "sidecar/src/assignment-select.ts",
+        "src/ai/orchestration.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine hundredth batch A (2026-12-21): member assignment selection judgement (hidden-pool filter, preassigned kept / preassigned-not-in-pool refused without reassignment, required-skill direct match, task-type job-keyword direct match, single direct hit, Lead chooser stage, reputation-minus-load scoring with order/id tie-break and per-round load accumulation, substitute-on-failure pick, reason codes, old weird-type error order) true-ported to TypeScript sole authority sidecar/src/assignment-select.ts (IPC assignment.select, global_legacy envelope guard, fail-closed no fallback); Python src/ai/orchestration.py judgement deleted, adapter only over src/dual_engine/assignment_select.py (task/member records, the Lead chooser callback and metadata writes stay Python; only typed facts -- member/task indices, identity-encoded bot codes with sort ranks (bot ids never cross IPC), job/skills/required-skill/task-type strings, numeric kind/value facts -- cross IPC; two-phase plan/select chooser seam). Validator judgement form after packages/shared/src/validators/*; JARVIS criteria preserved verbatim (80000-case differential parity vs deleted Python, 0 mismatches).",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/assignment-select.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/ai/orchestration.py"
+      ],
+      "wiring_status": "wired default on: member assignment selection judgement"
     }
   ],
   "note": "Per-module SBOM registration (source of truth for the ported-upstream components). Merged into the root CycloneDX SBOM docs/compliance/sbom-cyclonedx.json by scripts/generate_sbom.py (ported-components step reads this file); do not hand-edit the generated root inventory.",

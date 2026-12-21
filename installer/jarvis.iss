@@ -3277,10 +3277,16 @@ begin
         数据目录（默认/静默默认）重装即静默恢复免密登录，与下方
         「仍需重装后重新登录」承诺矛盾。无条件同删（静默卸载同样，
         不挂删数据询问）；数据本体其余部分照常保留。 }
-      DeleteFile(UninstallDataDir + '\desktop\auto-login.bin');
-      DeleteFile(UninstallDataDir + '\desktop\auto-login.tmp');
-      DeleteFile(UninstallDataDir + '\desktop\auto-login-consent.json');
-      DeleteFile(UninstallDataDir + '\desktop\auto-login-consent.tmp');
+      { 删后显性化（第一百批 C，同 NSI 删后复核与 zip 指引复核门）：
+        此前四处裸 DeleteFile 返回值被忽略、不登记残留，凭据被锁
+        （桌面壳/杀毒占用）残留时卸载仍报成功，保留数据重装即
+        静默恢复免密登录，与下方「仍需重装后重新登录」承诺矛盾。
+        改走 TryDeleteOwnedFile：删不掉登记 UninstallResidue，
+        usPostUninstall 残留清单点名告知（静默卸载写日志）。 }
+      TryDeleteOwnedFile(UninstallDataDir + '\desktop\auto-login.bin');
+      TryDeleteOwnedFile(UninstallDataDir + '\desktop\auto-login.tmp');
+      TryDeleteOwnedFile(UninstallDataDir + '\desktop\auto-login-consent.json');
+      TryDeleteOwnedFile(UninstallDataDir + '\desktop\auto-login-consent.tmp');
       { bootstrap.log 与 desktop.json 在旧默认数据目录的上一级（%LOCALAPPDATA%\Jarvis）。
         只有本实例的数据目录**就是**旧默认位置时才清，否则属于别的副本。 }
       if SameDir(UninstallDataDir, ExpandConstant('{#LegacyDataDir}')) then

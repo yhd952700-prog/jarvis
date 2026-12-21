@@ -881,6 +881,21 @@ Function un.JarvisCleanDataTraces
     Delete "$JarvisDataDir\desktop\auto-login.tmp"
     Delete "$JarvisDataDir\desktop\auto-login-consent.json"
     Delete "$JarvisDataDir\desktop\auto-login-consent.tmp"
+    ; 删后复核（第一百批 C，同 ISS 残留清单与 zip 指引复核门）：
+    ; 此前四处 Delete 后不复核，凭据被锁（桌面壳/杀毒占用）残留
+    ; 时卸载仍报成功、退出码 0，保留数据目录（默认/静默默认）
+    ; 重装即静默恢复免密登录。任一残留即显性警告+非零退出；
+    ; 静默卸载不弹框、只记日志。
+    ${If} ${FileExists} "$JarvisDataDir\desktop\auto-login.bin"
+    ${OrIf} ${FileExists} "$JarvisDataDir\desktop\auto-login.tmp"
+    ${OrIf} ${FileExists} "$JarvisDataDir\desktop\auto-login-consent.json"
+    ${OrIf} ${FileExists} "$JarvisDataDir\desktop\auto-login-consent.tmp"
+      DetailPrint "警告：本机免密登录凭据未能完全删除，仍有残留：$JarvisDataDir\desktop\auto-login*"
+      ${IfNot} ${Silent}
+        MessageBox MB_ICONSTOP "本机免密登录凭据未能完全删除，仍有残留：$\r$\n$JarvisDataDir\desktop\auto-login*$\r$\n$\r$\n保留数据目录重装会静默恢复免密登录，切勿以为已清除。请重启电脑后手动删除该族文件。"
+      ${EndIf}
+      SetErrorLevel 1
+    ${EndIf}
     ; legacy 默认数据目录的上一级痕迹（第三十五批 C，同 ISS）：
     ; bootstrap.log/desktop.json 只在本实例数据目录就是旧默认
     ; %LOCALAPPDATA%\Jarvis\data 时才清，否则属于别的副本。

@@ -143,6 +143,7 @@ import { dispatchSafeName } from "./safe-name.ts";
 import { dispatchNotifyShorten } from "./notify-shorten.ts";
 import { dispatchBriefingSpeech } from "./briefing-speech.ts";
 import { dispatchUtf16Slice } from "./utf16-slice.ts";
+import { dispatchAssignmentSelect } from "./assignment-select.ts";
 import { dispatchRuntime } from "./runtime/runtime-contract.ts";
 
 interface BootConfig {
@@ -519,7 +520,8 @@ async function dispatch(
     case "export.safe_name":
     case "notify.shorten":
     case "briefing.speech":
-    case "utf16.slice": {
+    case "utf16.slice":
+    case "assignment.select": {
       // Space layer (final): signed envelope space must match params space.
       if (!envelopeSpaceId || envelopeSpaceId !== params.space_id) {
         throw new RpcError("CONTRACT_INVALID", "space mismatch", 403);
@@ -1109,6 +1111,12 @@ async function dispatch(
                                               })
                                           : method === "utf16.slice"
                                             ? dispatchUtf16Slice({
+                                                space_id: params.space_id as string,
+                                                method: params.op as string,
+                                                params: params.payload as Record<string, unknown>,
+                                              })
+                                          : method === "assignment.select"
+                                            ? dispatchAssignmentSelect({
                                                 space_id: params.space_id as string,
                                                 method: params.op as string,
                                                 params: params.payload as Record<string, unknown>,

@@ -9327,3 +9327,80 @@ def test_verify_pipe_holder_blocks_spawn_and_manual_restart(
         if gc_pid is not None and _pid_alive(gc_pid):
             os.kill(gc_pid, signal.SIGKILL)
         sup.stop()
+
+
+@pytest.mark.skipif(os.name != "posix", reason="setsid descendants are POSIX")
+def test_verify_overflow_pipe_holder_blocks_spawn_and_manual_restart(
+        tmp_path, monkeypatch):
+    # 100B: 99B made the blocked verify reader the survivor
+    # truth, but the reader itself defeated it on the one
+    # exit where it stops reading before EOF: past the
+    # 8192-byte cap it returned, so a fake runtime whose
+    # uncaptured setsid grandchild inherited the verify
+    # stdout pipe and which then flooded past the cap was
+    # contained kill-clean (empty group, empty snapshot,
+    # reader already exited) -- verify failed closed on the
+    # overflow, yet the live orphan stood in no registry
+    # (orphaned=[], is_fully_stopped clean, no cleanup
+    # reaper) and manual restart spawned RUNNING beside it.
+    # The reader must keep draining/discarding to EOF like
+    # every spawn pump, so a pipe holder keeps it blocked
+    # and the 99B survivor truth stands until EOF.
+    node = shutil.which("node")
+    assert node is not None
+    gc_pid_file = tmp_path / "gc.pid"
+    flag = tmp_path / "failed-once"
+    fake = tmp_path / "fakenode"
+    fake.write_text(
+        "#!/bin/sh\n"
+        'if [ "$1" = "--version" ]; then\n'
+        f"  if [ ! -f {flag} ]; then\n"
+        "    setsid sleep 60 >&1 &\n"
+        f"    echo $! > {gc_pid_file}\n"
+        f"    touch {flag}\n"
+        "    head -c 16384 /dev/zero | tr '\\0' 'x'\n"
+        "    echo\n"
+        "    exit 0\n"
+        "  fi\n"
+        "  echo v24.24.0\n"
+        "  exit 0\n"
+        "fi\n"
+        f'exec {node} "$@"\n',
+        encoding="utf-8")
+    fake.chmod(0o755)
+    sup = SidecarSupervisor(SidecarConfig(
+        node_executable=str(fake), startup_timeout_s=10.0,
+        shutdown_grace_s=2.0, request_timeout_s=5.0,
+        health_probe_interval_s=0.2,
+        health_probe_timeout_s=2.0))
+    monkeypatch.setattr(
+        SidecarSupervisor, "_capture_descendants",
+        classmethod(lambda cls, proc: None))
+    gc_pid = None
+    try:
+        with pytest.raises(SidecarError):
+            sup.start()
+        gc_pid = int(gc_pid_file.read_text(encoding="utf-8"))
+        assert _pid_alive(gc_pid), "model broken: grandchild died"
+        status = sup.status()
+        assert status["state"] == "failed", status
+        assert status["pid"] is None, status
+        assert status["needs_manual_restart"] is True, status
+        assert not sup.is_fully_stopped(), status
+        with pytest.raises(SidecarError):
+            sup.restart()
+        assert sup.pid is None, (
+            "manual restart spawned beside a verify-overflow "
+            f"pipe-holding orphan: {sup.status()}")
+        assert _pid_alive(gc_pid)
+        os.kill(gc_pid, signal.SIGKILL)
+        assert wait_until(
+            lambda: not _pid_alive(gc_pid), timeout_s=5.0)
+        assert sup.restart()["status"] == "ok"
+        assert sup.health()["status"] == "ok"
+        sup.stop()
+        assert wait_until(sup.is_fully_stopped, timeout_s=5.0)
+    finally:
+        if gc_pid is not None and _pid_alive(gc_pid):
+            os.kill(gc_pid, signal.SIGKILL)
+        sup.stop()
