@@ -37,7 +37,7 @@
 !include "FileFunc.nsh"
 !include "WinMessages.nsh"
 
-Name "Jarvis ${VERSION}"
+Name "Jarvis · 贾维斯 ${VERSION}"
 OutFile "../dist/Jarvis-${VERSION}-Setup.exe"
 InstallDir "D:\Jarvis"
 RequestExecutionLevel admin
@@ -46,19 +46,27 @@ ShowInstDetails show
 ShowUninstDetails show
 
 VIProductVersion "${VERSION}.0"
-VIAddVersionKey "ProductName" "Jarvis"
+; 安装器本体身份三面统一（第八十九批 C，同 ISS [VersionInfo]）：
+; 此前本面 ProductName=Jarvis、FileDescription=Jarvis 版本号 安装器、
+; LegalCopyright=裸公司名且无 OriginalFilename/InternalName，与 ISS
+; 面 Jarvis · 贾维斯/安装程序/Copyright (C) 2026 不一致，资源管理
+; 器属性/SmartScreen/清单工具按下载面看到两个产品，改名后也溯源
+; 不到原文件名。OriginalFilename 取本面自身 OutFile 名。
+VIAddVersionKey "ProductName" "Jarvis · 贾维斯"
 VIAddVersionKey "ProductVersion" "${VERSION}"
 VIAddVersionKey "CompanyName" "LIUHAO GLOBAL"
-VIAddVersionKey "FileDescription" "Jarvis ${VERSION} 安装器"
-VIAddVersionKey "LegalCopyright" "LIUHAO GLOBAL"
+VIAddVersionKey "FileDescription" "Jarvis · 贾维斯 安装程序"
+VIAddVersionKey "LegalCopyright" "Copyright (C) 2026 LIUHAO GLOBAL"
 VIAddVersionKey "FileVersion" "${VERSION}.0"
+VIAddVersionKey "OriginalFilename" "Jarvis-${VERSION}-Setup.exe"
+VIAddVersionKey "InternalName" "Jarvis-Setup"
 
 !define MUI_ABORTWARNING
 !define MUI_ICON "../dist/Jarvis-${VERSION}/assets/jarvis.ico"
 !define MUI_UNICON "../dist/Jarvis-${VERSION}/assets/jarvis.ico"
-!define MUI_WELCOMEPAGE_TITLE "安装 Jarvis ${VERSION}"
+!define MUI_WELCOMEPAGE_TITLE "安装 Jarvis · 贾维斯 ${VERSION}"
 !define MUI_WELCOMEPAGE_TEXT "将把 Jarvis（贾维斯）装到你的电脑上。$\r$\n$\r$\n安装完成后首次启动会弹出设置向导：数据目录 → 管理员账号 → 模型（模型 Key 由你自己填，安装器里没有 Key）。$\r$\n$\r$\n本安装包使用项目自签名证书（签名者：LIUHAO GLOBAL），Windows 可能提示「未知发布者」，点「更多信息」→「仍要运行」即可。安装不会自动导入签名证书、也不静默写信任存储；如需本机信任，装完后主动运行开始菜单「测试证书工具（安装信任）」（/NOSTARTMENU 安装则运行安装目录 signing 下的「信任签名证书.cmd」），核对 SHA-256 指纹并明确确认后才导入当前用户存储。"
-!define MUI_FINISHPAGE_TITLE "Jarvis ${VERSION} 已安装"
+!define MUI_FINISHPAGE_TITLE "Jarvis · 贾维斯 ${VERSION} 已安装"
 !define MUI_FINISHPAGE_TEXT "安装完成。$\r$\n$\r$\n快捷方式按安装选择创建（开始菜单/桌面均可取消）；关窗口后服务驻留托盘继续运行。数据目录默认在 D:\JarvisData，卸载时默认保留。"
 
 !insertmacro MUI_PAGE_WELCOME
