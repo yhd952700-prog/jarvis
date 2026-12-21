@@ -69,7 +69,6 @@ class SkillDraftValidationError(ValueError):
         self.errors = list(errors)
 
 
-
 def _audit(event: Dict[str, Any]) -> None:
     """技能审计留痕，fail-open：审计故障不阻断草稿链主流程。"""
     from .skill_runtime import append_audit_fail_open

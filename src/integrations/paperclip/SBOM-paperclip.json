@@ -2133,6 +2133,52 @@
         "src/common/metrics_registry.py"
       ],
       "wiring_status": "wired default on: forecast presentation judgement"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed)",
+      "jarvis_path": "src/dual_engine/scenario_defaults.py",
+      "jarvis_paths": [
+        "src/dual_engine/scenario_defaults.py",
+        "sidecar/src/scenario-defaults.ts",
+        "src/common/metrics_registry.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine 107th batch A (2026-12-21): scenario-defaults judgement (unit cost from known spend per completed task, lead days/sigma from cycle percentiles, defect rate from terminal tasks, volatility as daily-cost coefficient of variation, no-basis fields honestly None, half-even rounding) true-ported to TypeScript sole authority sidecar/src/scenario-defaults.ts (IPC metrics.scenario_defaults, global_legacy envelope guard, fail-closed no fallback); Python src/common/metrics_registry.py scenario_defaults judgement deleted, adapter only over src/dual_engine/scenario_defaults.py (ledger rows stay Python; only typed aggregate facts -- counts and numeric bucket facts -- cross IPC; assumption text refills locally). Validator judgement form after packages/shared/src/validators/*; JARVIS criteria preserved verbatim (80000-case differential parity vs deleted Python, 0 mismatches).",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/scenario-defaults.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/common/metrics_registry.py"
+      ],
+      "wiring_status": "wired default on: scenario defaults judgement"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed)",
+      "jarvis_path": "src/dual_engine/anomaly_thresholds.py",
+      "jarvis_paths": [
+        "src/dual_engine/anomaly_thresholds.py",
+        "sidecar/src/anomaly-thresholds.ts",
+        "src/common/metrics_registry.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine 108th batch A (2026-12-21): anomaly-thresholds judgement (daily known-cost anomaly needs >= 7 days, threshold max(p90, 2 x p50) strictly-over flagging, completed-cycle over-p90 count, employee-load open at-or-over max(5, 2 x median) unrounded, insufficient samples honest, half-even rounding) true-ported to TypeScript sole authority sidecar/src/anomaly-thresholds.ts (IPC metrics.anomaly_thresholds, global_legacy envelope guard, fail-closed no fallback); Python src/common/metrics_registry.py _anomalies judgement deleted, adapter only over src/dual_engine/anomaly_thresholds.py (ledger rows stay Python; only typed numeric facts and numpy percentile outcome facts cross IPC; dates and assignee ids refill locally by index). Validator judgement form after packages/shared/src/validators/*; JARVIS criteria preserved verbatim (80000-case differential parity vs deleted Python, 0 mismatches).",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/anomaly-thresholds.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/common/metrics_registry.py"
+      ],
+      "wiring_status": "wired default on: anomaly thresholds judgement"
     }
   ],
   "note": "Per-module SBOM registration (source of truth for the ported-upstream components). Merged into the root CycloneDX SBOM docs/compliance/sbom-cyclonedx.json by scripts/generate_sbom.py (ported-components step reads this file); do not hand-edit the generated root inventory.",

@@ -1383,6 +1383,7 @@ class PolicyEngine(Kernel):
                 "by_scope": {s.value: sum(1 for r in self._rules.values() if r.scope == s) for s in PolicyScope},
             }
 
+
 # Global policy engine instance
 _global_engine: Optional[PolicyEngine] = None
 _global_lock = threading.Lock()

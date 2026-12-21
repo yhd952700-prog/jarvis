@@ -44,8 +44,8 @@ from .contract import (
     CoreContract,
     CoreContractError,
     CoreRefusalError,
-    GLOBAL_SPACE,  # noqa: F401 - public re-export
-    envelope_space_id,  # noqa: F401 - public re-export
+    GLOBAL_SPACE,
+    envelope_space_id,
     build_request as _build_request,
     default_ts_core_path as _default_ts_core_path,
     make_default_client,
@@ -55,6 +55,10 @@ from .contract import (
     supervisor_transport,
     unwrap_response as _unwrap_response,
 )
+
+# 公开再导出面：调用方/测试经本模块导入这两个名字（见 src/ai、
+# src/intel、tests/test_dual_engine_*）；显式登记防误删。
+_PUBLIC_RE_EXPORTS = (GLOBAL_SPACE, envelope_space_id)
 
 METHODS = frozenset({
     "settings",

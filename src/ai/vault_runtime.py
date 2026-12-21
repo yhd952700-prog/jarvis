@@ -496,7 +496,7 @@ def _awaiting_approval(vault_mod: Any, ref: Dict[str, str],
         req = vault_mod.request_entry_use_internal(
             ref["entry_id"], agent_id,
             purpose=f"工具 {tool_name} 执行时注入字段 {ref['field']}"
-                    if tool_name else "工具执行注入",
+            if tool_name else "工具执行注入",
             actor="runtime")
         request_id = req.get("approval_request_id")
     except Exception as exc:  # noqa: BLE001 - 建审批失败明示，不假装待批

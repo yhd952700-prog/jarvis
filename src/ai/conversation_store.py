@@ -50,7 +50,6 @@ from ..integrations.hermes.session_lifecycle import (
 logger = logging.getLogger(__name__)
 
 
-
 class ConversationStoreError(RuntimeError):
     """会话历史读写失败（磁盘满 / 只读 / 权限 / 被占用）的中文可行动错误。
 

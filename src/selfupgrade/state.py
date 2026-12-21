@@ -29,8 +29,6 @@ from .manifest import canonical_json, sha256_bytes
 from src._time import utc_now_iso_aware_seconds as _now
 
 
-
-
 def _judge(method: str, params: dict[str, Any]) -> dict[str, Any]:
     from src.dual_engine import selfupgrade_state as contract
 

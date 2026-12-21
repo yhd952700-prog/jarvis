@@ -323,6 +323,7 @@ def _aggregate_usage_rows(outcomes: list[Any]) -> dict[str, Any]:
         "skills": skills,
     }
 
+
 __all__ = [
     "catalog_dir",
     "catalog_with_install_state",

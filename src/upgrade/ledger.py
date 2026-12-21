@@ -50,7 +50,6 @@ class UpgradeLedger(SqliteCloseMixin):
         self._conn.executescript(_SCHEMA)
         self._conn.commit()
 
-
     def record(
         self,
         *,

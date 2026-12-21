@@ -205,17 +205,10 @@ def office_templates(ctx: AccountContext = Depends(require_account_principal)):
     return {"templates": OFFICE_TEMPLATES}
 
 
-def _visible_company(store, company_id, ctx):
-    c = store.get_company(company_id, _owners(ctx))
-    if not c:
-        raise _404()
-    return c
-
-
 @router.get("/companies/{company_id}/office")
 def get_office(company_id: str, ctx: AccountContext = Depends(require_account_principal)):
     store = get_company_space_store()
-    _visible_company(store, company_id, ctx)
+    _visible_company(company_id, ctx)
     office = store.ensure_office(company_id, ctx.principal)
     if not office:
         raise _404()
@@ -226,7 +219,7 @@ def get_office(company_id: str, ctx: AccountContext = Depends(require_account_pr
 def ensure_office(company_id: str, ctx: AccountContext = Depends(require_write_account_principal)):
     """初始化恢复/重试入口：幂等，绝不建第二间。"""
     store = get_company_space_store()
-    _visible_company(store, company_id, ctx)
+    _visible_company(company_id, ctx)
     office = store.ensure_office(company_id, ctx.principal)
     if not office:
         raise _404()
@@ -237,7 +230,7 @@ def ensure_office(company_id: str, ctx: AccountContext = Depends(require_write_a
 def update_office_layout(company_id: str, body: OfficeLayoutUpdate,
                          ctx: AccountContext = Depends(require_write_account_principal)):
     store = get_company_space_store()
-    _visible_company(store, company_id, ctx)
+    _visible_company(company_id, ctx)
     store.ensure_office(company_id, ctx.principal)
     try:
         office = store.update_office_layout(
@@ -258,8 +251,8 @@ def copy_office_template(company_id: str, body: OfficeTemplateCopy,
                          ctx: AccountContext = Depends(require_write_account_principal)):
     """只复制设计布局；源/目标公司都须对调用者可见。"""
     store = get_company_space_store()
-    _visible_company(store, company_id, ctx)
-    _visible_company(store, body.source_company_id, ctx)
+    _visible_company(company_id, ctx)
+    _visible_company(body.source_company_id, ctx)
     office = store.copy_office_template(
         body.source_company_id, company_id, ctx.principal)
     if not office:

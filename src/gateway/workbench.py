@@ -671,38 +671,11 @@ def _clean_registry_fields(
 # -- Bot ---------------------------------------------------------------
 
 
-#: 预建贾维斯 Bot（Hughes 2026-12-15 无账号墙：打开直达控制台，
-#: 贾维斯聊天自动打开）。已有同名 Bot 一律沿用不重建、不动其数据；
-#: 没有才预建一枚置顶的「贾维斯」，前端据此自动选中打开聊天。
+#: 历史预建贾维斯 Bot 名（Hughes 2026-12-18「我想自己创建Bot不要
+#: 系统自带」后不再预建：空列表，第一位由 Hughes 自己创建）。
+#: 仅保留名字识别存量预建行（prebuilt 标记，前端不进员工列表），
+#: 不再新建、不动存量数据。
 JARVIS_BOT_NAME = "贾维斯"
-
-
-def _ensure_jarvis_bot(context: AccountContext) -> None:
-    store = get_workbench_store()
-    existing = store.list_bots(_principals(context))
-    if any(str(b.get("name") or "") == JARVIS_BOT_NAME for b in existing):
-        return
-    import hashlib
-
-    # 非安全用途：只作确定性 ID 后缀（同 principal 同 Bot id），不作
-    # 认证/完整性校验；usedforsecurity=False 保摘要不变、已预建 id 不漂移。
-    suffix = hashlib.sha1(
-        context.principal.encode("utf-8"), usedforsecurity=False
-    ).hexdigest()[:12]
-    try:
-        store.create_bot(
-            context.principal,
-            {
-                "id": f"jarvis-bot-{suffix}",
-                "name": JARVIS_BOT_NAME,
-                "job": "你的贾维斯：直接跟我说要做什么，我来执行并验证交付。",
-                "pinned": True,
-                "shape": "blob",
-                "color": "#e8821e",
-            },
-        )
-    except Exception:  # noqa: BLE001 - 并发预建撞 id 时已有行即达成目的
-        logger.info("预建贾维斯 Bot 已存在或创建竞态，沿用现有列表")
 
 
 def _bot_paused(bot_id: str) -> bool:
@@ -813,8 +786,6 @@ def list_bots(
     context: AccountContext = Depends(require_account_principal),
 ) -> Dict[str, Any]:
     resolved = _resolve_company_space(context, company_id, space_id)
-    if not q and not resolved:
-        _ensure_jarvis_bot(context)
     bots = get_workbench_store().list_bots(
         _principals(context), q=q, include_archived=include_archived,
         space_id=resolved["space_id"] if resolved else None,
@@ -1367,7 +1338,6 @@ def confirm_bot_creation_draft(
         {}, 201, lambda: _confirm_draft_once(context, draft_id, request))
 
 
-
 def _rollback_staged(context: AccountContext, bot_id: str,
                      routine_ids: List[str], skill_ids: List[str],
                      request: Optional[Request],
@@ -1490,11 +1460,22 @@ def _confirm_draft_once(context: AccountContext, draft_id: str,
             security["approval_policy"] = str(payload["approval_policy_id"])
         if security:
             advanced_config = {"security": security}
+        _role = str(payload.get("collaboration_role") or "").strip()
+        if _role in ("chief", "lead", "member"):
+            advanced_config = advanced_config or {}
+            advanced_config["identity"] = {
+                "collaboration_role": _role,
+                "is_chief": _role == "chief",
+                "position": str(payload.get("position") or ""),
+            }
         result = _create_bot(
             context,
             BotCreateRequest(
                 name=str(payload.get("name") or ""),
                 sentence=str(payload.get("duty") or ""),
+                job=str(payload.get("position") or "") or {
+                    "chief": "CEO", "lead": "空间负责人",
+                    "member": "成员"}.get(_role, ""),
                 avatar_id=(
                     f"jarvis-family-{payload['avatar_id']}"
                     if payload.get("avatar_id")
@@ -1504,6 +1485,7 @@ def _confirm_draft_once(context: AccountContext, draft_id: str,
                 parent_agent_id=payload.get("parent_agent_id"),
                 model_id=str(payload.get("provider_model_id") or ""),
                 fallback_model_id=payload.get("backup_model_id"),
+                memory_scope=payload.get("memory_scope") or None,
                 advanced_config=advanced_config,
                 company_id=entry.get("company_id") or None,
                 space_id=entry.get("space_id") or None,
@@ -1536,7 +1518,7 @@ def _confirm_draft_once(context: AccountContext, draft_id: str,
                 )
 
                 from .routines import (
-                    _cancel_routine_fire, _sync_routine_fire,
+                    _sync_routine_fire,
                     _validated_space_id,
                 )
 
@@ -1650,7 +1632,7 @@ def _confirm_draft_once(context: AccountContext, draft_id: str,
                 status_code=500,
                 detail={"code": code,
                         "message": f"草稿{apply_stage}应用失败，已回滚"
-                                   "创建，可重试确认。"}) from exc
+                        "创建，可重试确认。"}) from exc
         created.update(result)
         if staged_routines:
             created["staged_routines"] = applied_routines

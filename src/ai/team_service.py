@@ -512,8 +512,8 @@ class TeamService:
                 correlation_id=correlation_id,
             )
             emit_avatar_event_safe(target.id, "approval.requested",
-                          source="team_service.dispatch",
-                          danger_kind=danger_kind)
+                                   source="team_service.dispatch",
+                                   danger_kind=danger_kind)
             return {
                 "status": "awaiting_approval",
                 "task_id": task_id,
@@ -863,7 +863,7 @@ class TeamService:
             existing_task_id=task_id,
             before_start=lambda: (
                 emit_avatar_event_safe(target.id, "approval.granted",
-                              source="team_service.approve_task"),
+                                       source="team_service.approve_task"),
                 store.mark_running(task_id),
             ),
         )

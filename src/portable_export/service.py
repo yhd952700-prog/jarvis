@@ -208,7 +208,6 @@ def _csv_bytes(header: List[str], rows: List[List[Any]]) -> bytes:
     return stream.getvalue().encode("utf-8")
 
 
-
 def strip_secret_fields(value: Any, path: str = "") -> Tuple[Any, List[str]]:
     """递归剥离 Bot 配置中的凭据类字段，返回 (净化值, 被剥离字段路径)。"""
     stripped: List[str] = []

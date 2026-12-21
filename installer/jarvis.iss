@@ -507,6 +507,14 @@ var
   { 卸载时删不掉的应用自有文件/目录（被占用、权限不足等），换行分隔；
     usPostUninstall 只写日志并在交互模式下告知，绝不让卸载失败退出。 }
   UninstallResidue: String;
+  { 卸载时删不掉的注册表登记（第一百零七批 C，106C 遗留镜像）：
+    原生 HKCU/HKLM 与旧 32 位视图的跨面登记、双 hive _is1 卸载键、
+    自启 Run 值此前删除返回值全丢弃，注册表 ACL/策略拒绝时应用和
+    功能留孤儿入口、自启每次登录报错而卸载报成功（自启还无条件
+    日志称已清理）。只跟踪哨兵删除（刚读到指向本目录的键/值），
+    Version/DataDir 可能本就不存在不跟踪免误报；usPostUninstall
+    汇总告知一次（静默只记日志），绝不让卸载失败退出。 }
+  UninstallRegResidue: String;
   { 数据目录选择页：默认值来自 ResolvedDataDir；D 盘不可用或原目录不可写时
     为空，用户必须自己选一个可写目录才能继续（不静默回退 C 盘）。 }
   DataDirPage: TInputDirWizardPage;
@@ -537,6 +545,13 @@ var
     误报；同键 ACL 拒绝时哨兵必先失败。ssPostInstall 汇总
     警告一次不阻断。 }
   LegacyRegDeleteFailed: Boolean;
+  { 旧升级信任锚清除失败（第一百零八批 C，同 zip PS1 删后回读
+    警告继续口径）：57C 未注入/半注入覆盖时 ssPostInstall 删
+    HKCU\Environment 旧公钥/旧清单地址此前返回值全丢弃，注册
+    表 ACL/策略拒绝时旧信任锚继续生效、自动升级仍指向旧渠道
+    而安装报成功。只跟踪删前存在的值（首装缺值删返 False 会
+    误报）；ssPostInstall 汇总警告一次不阻断。 }
+  TrustAnchorDeleteFailed: Boolean;
 
 { 卸载键名。AppId 含花括号，而 Pascal 里花括号是注释，所以用 Chr 拼出来。
   花括号必须**左右成对**（123 与 125）：Inno 用 AppId 原样加 "_is1" 做键名。
@@ -2402,12 +2417,19 @@ begin
       「没有注入时 source_configured=false」矛盾。两值归安装器
       所有（uninsdeletevalue），无宏即成对删除；
       ChangesEnvironment=yes 负责广播环境变更。半注入同理：
-      只注入一项时另一项陈旧值与新值拼成错配信任锚。 }
+      只注入一项时另一项陈旧值与新值拼成错配信任锚。清除失败
+      显性化（第一百零八批 C）：只跟踪删前存在的值，汇总警告
+      见 ssPostInstall 末段。 }
+    TrustAnchorDeleteFailed := False;
 #ifndef UpgradePublicKey
-    RegDeleteValue(HKCU, 'Environment', 'JARVIS_UPGRADE_PUBLIC_KEY');
+    if RegValueExists(HKCU, 'Environment', 'JARVIS_UPGRADE_PUBLIC_KEY') and
+       (not RegDeleteValue(HKCU, 'Environment', 'JARVIS_UPGRADE_PUBLIC_KEY')) then
+      TrustAnchorDeleteFailed := True;
 #endif
 #ifndef UpgradeManifestUrl
-    RegDeleteValue(HKCU, 'Environment', 'JARVIS_UPGRADE_MANIFEST_URL');
+    if RegValueExists(HKCU, 'Environment', 'JARVIS_UPGRADE_MANIFEST_URL') and
+       (not RegDeleteValue(HKCU, 'Environment', 'JARVIS_UPGRADE_MANIFEST_URL')) then
+      TrustAnchorDeleteFailed := True;
 #endif
     { opt-out 同步删旧已知链（第五十八批 C，同 zip PS1
       -NoDesktopShortcut/-NoStartMenuShortcut 与 NSI
@@ -3023,6 +3045,18 @@ begin
         MsgBox('警告：清理旧版卸载入口登记失败，安装继续；应用和' +
           '功能可能仍显示重复的旧入口。', mbError, MB_OK);
     end;
+    { 旧信任锚清除失败汇总警告（第一百零八批 C）：同 PS1 警告
+      继续不阻断，静默安装只记日志不弹框。 }
+    if TrustAnchorDeleteFailed then
+    begin
+      Log('警告：清除旧升级信任锚失败，安装继续；旧公钥/清单地址' +
+        '可能仍生效，自动升级可能仍指向旧渠道。');
+      if not WizardSilent then
+        MsgBox('警告：清除旧升级信任锚失败，安装继续；旧公钥/清单' +
+          '地址可能仍生效，自动升级可能仍指向旧渠道，请手动删除 ' +
+          'HKCU\Environment 下的 JARVIS_UPGRADE_PUBLIC_KEY / ' +
+          'JARVIS_UPGRADE_MANIFEST_URL。', mbError, MB_OK);
+    end;
     { 静默安装时用户看不到向导页；最终位置与选择原因必须落盘可查。
       说明每次安装恒刷新（第六十一批 C，同 PS1 面与 install-info.json
       32C 口径）：此前只在回退时写，回退装后 D 盘恢复再正常覆盖，
@@ -3074,6 +3108,21 @@ begin
     UninstallResidue := UninstallResidue + #13#10;
   UninstallResidue := UninstallResidue + Dir + '\*';
   Result := False;
+end;
+
+{ 卸载登记哨兵删除跟踪（第一百零七批 C）：删不掉登记清单并记
+  日志，返回原结果供调用方决定是否报「已清理」。 }
+function TrackUninstallRegDelete(const Ok: Boolean;
+  const What: String): Boolean;
+begin
+  Result := Ok;
+  if Ok then
+    Exit;
+  Log('卸载：警告：以下注册表登记未能删除：' + What +
+      '，继续清理其余项。');
+  if UninstallRegResidue <> '' then
+    UninstallRegResidue := UninstallRegResidue + #13#10;
+  UninstallRegResidue := UninstallRegResidue + What;
 end;
 
 { 卸载一开始就把「本实例自己的」数据目录读出来：等到 usPostUninstall 时
@@ -3157,6 +3206,7 @@ begin
     end;
   end;
   UninstallResidue := '';
+  UninstallRegResidue := '';
   Marker := ReadDataDirMarker(ExpandConstant('{app}') + '\data-dir.txt');
   if Marker = '' then
   begin
@@ -3247,11 +3297,18 @@ var
   Dir: String;
   UninstallStr: String;
   DataVal: String;
+  HiveName: String;
 begin
+  { 残留清单点名蜂巢（第一百零七批 C），用户才知道手动删哪处。 }
+  if RootKey = HKCU then
+    HiveName := 'HKCU'
+  else
+    HiveName := 'HKLM';
   Dir := '';
   RegQueryStringValue(RootKey, UninstallKeyPath, 'InstallLocation', Dir);
   if (Dir <> '') and SameDir(Dir, ExpandConstant('{app}')) then
-    RegDeleteKeyIncludingSubkeys(RootKey, UninstallKeyPath)
+    TrackUninstallRegDelete(RegDeleteKeyIncludingSubkeys(RootKey, UninstallKeyPath),
+      HiveName + '\' + UninstallKeyPath + ' 卸载键')
   else if Dir = '' then
   begin
     UninstallStr := '';
@@ -3260,7 +3317,8 @@ begin
     if (UninstallStr = '"' + ExpandConstant('{app}') +
           '\unins000.exe"') or
        (UninstallStr = ExpandConstant('{app}') + '\unins000.exe') then
-      RegDeleteKeyIncludingSubkeys(RootKey, UninstallKeyPath)
+      TrackUninstallRegDelete(RegDeleteKeyIncludingSubkeys(RootKey, UninstallKeyPath),
+        HiveName + '\' + UninstallKeyPath + ' 卸载键')
     else if UninstallStr = '' then
     begin
       { 旧版全机安装造的 DataDir-only 孤儿键（第六十九批 C）：
@@ -3270,7 +3328,8 @@ begin
       DataVal := '';
       if RegQueryStringValue(RootKey, UninstallKeyPath,
            'DataDir', DataVal) and (DataVal <> '') then
-        RegDeleteValue(RootKey, UninstallKeyPath, 'DataDir');
+        TrackUninstallRegDelete(RegDeleteValue(RootKey, UninstallKeyPath, 'DataDir'),
+          HiveName + '\' + UninstallKeyPath + ' 的 DataDir 值');
     end;
   end;
 end;
@@ -3307,7 +3366,9 @@ begin
            'InstallDir', CrossRegDir) and
          SameDir(CrossRegDir, ExpandConstant('{app}')) then
       begin
-        RegDeleteValue(HKCU, 'Software\LIUHAO GLOBAL\Jarvis', 'InstallDir');
+        TrackUninstallRegDelete(RegDeleteValue(HKCU, 'Software\LIUHAO GLOBAL\Jarvis',
+            'InstallDir'),
+          'HKCU\Software\LIUHAO GLOBAL\Jarvis 的 InstallDir 值');
         RegDeleteValue(HKCU, 'Software\LIUHAO GLOBAL\Jarvis', 'Version');
         RegDeleteValue(HKCU, 'Software\LIUHAO GLOBAL\Jarvis', 'DataDir');
       end;
@@ -3316,7 +3377,9 @@ begin
            'InstallDir', CrossRegDir) and
          SameDir(CrossRegDir, ExpandConstant('{app}')) then
       begin
-        RegDeleteValue(HKLM, 'Software\LIUHAO GLOBAL\Jarvis', 'InstallDir');
+        TrackUninstallRegDelete(RegDeleteValue(HKLM, 'Software\LIUHAO GLOBAL\Jarvis',
+            'InstallDir'),
+          'HKLM\Software\LIUHAO GLOBAL\Jarvis 的 InstallDir 值');
         RegDeleteValue(HKLM, 'Software\LIUHAO GLOBAL\Jarvis', 'Version');
         RegDeleteValue(HKLM, 'Software\LIUHAO GLOBAL\Jarvis', 'DataDir');
       end;
@@ -3325,8 +3388,10 @@ begin
            'Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis',
            'InstallLocation', CrossRegDir) and
          SameDir(CrossRegDir, ExpandConstant('{app}')) then
-        RegDeleteKeyIncludingSubkeys(HKLM,
-          'Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis')
+        TrackUninstallRegDelete(RegDeleteKeyIncludingSubkeys(HKLM,
+            'Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis'),
+          'HKLM\Software\Microsoft\Windows\CurrentVersion\' +
+            'Uninstall\Jarvis 卸载键')
       else if (CrossRegDir = '') and
          RegQueryStringValue(HKLM,
            'Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis',
@@ -3338,8 +3403,10 @@ begin
         { 空 InstallLocation 不是本副本证据（同 NSI 40C 口径）：
           旧登记无 InstallLocation 时以 UninstallString 指向本
           目录卸载器为据才删，指向别处绝不动，不留孤儿入口。 }
-        RegDeleteKeyIncludingSubkeys(HKLM,
-          'Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis');
+        TrackUninstallRegDelete(RegDeleteKeyIncludingSubkeys(HKLM,
+            'Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis'),
+          'HKLM\Software\Microsoft\Windows\CurrentVersion\' +
+            'Uninstall\Jarvis 卸载键');
       { 旧 32 位视图登记同清（第七十七批 C）：旧 NSI 装的卸载项
         与 HKLM LIUHAO 登记在 WOW6432Node，只清原生视图留孤儿
         入口指向已删目录。只删指向本目录的，空 InstallLocation
@@ -3349,8 +3416,10 @@ begin
            'Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis',
            'InstallLocation', CrossRegDir) and
          SameDir(CrossRegDir, ExpandConstant('{app}')) then
-        RegDeleteKeyIncludingSubkeys(HKLM32,
-          'Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis')
+        TrackUninstallRegDelete(RegDeleteKeyIncludingSubkeys(HKLM32,
+            'Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis'),
+          'HKLM 旧 32 位视图\Software\Microsoft\Windows\' +
+            'CurrentVersion\Uninstall\Jarvis 卸载键')
       else if (CrossRegDir = '') and
          RegQueryStringValue(HKLM32,
            'Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis',
@@ -3359,15 +3428,19 @@ begin
              '\Uninstall-Jarvis.exe"') or
           (CrossRegDir = ExpandConstant('{app}') +
              '\Uninstall-Jarvis.exe')) then
-        RegDeleteKeyIncludingSubkeys(HKLM32,
-          'Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis');
+        TrackUninstallRegDelete(RegDeleteKeyIncludingSubkeys(HKLM32,
+            'Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis'),
+          'HKLM 旧 32 位视图\Software\Microsoft\Windows\' +
+            'CurrentVersion\Uninstall\Jarvis 卸载键');
       CrossRegDir := '';
       if RegQueryStringValue(HKLM32, 'Software\LIUHAO GLOBAL\Jarvis',
            'InstallDir', CrossRegDir) and
          SameDir(CrossRegDir, ExpandConstant('{app}')) then
       begin
-        RegDeleteValue(HKLM32, 'Software\LIUHAO GLOBAL\Jarvis',
-          'InstallDir');
+        TrackUninstallRegDelete(RegDeleteValue(HKLM32, 'Software\LIUHAO GLOBAL\Jarvis',
+            'InstallDir'),
+          'HKLM 旧 32 位视图\Software\LIUHAO GLOBAL\Jarvis 的 ' +
+            'InstallDir 值');
         RegDeleteValue(HKLM32, 'Software\LIUHAO GLOBAL\Jarvis',
           'Version');
         RegDeleteValue(HKLM32, 'Software\LIUHAO GLOBAL\Jarvis',
@@ -3458,9 +3531,12 @@ begin
        (Pos(Lowercase(ExpandConstant('{app}') + '\'),
           Lowercase(AutoCmd)) >= 1) then
     begin
-      RegDeleteValue(HKCU,
-        'Software\Microsoft\Windows\CurrentVersion\Run', 'JarvisAIOS');
-      Log('卸载：已清理指向本安装目录的自启残留 JarvisAIOS。');
+      if TrackUninstallRegDelete(RegDeleteValue(HKCU,
+             'Software\Microsoft\Windows\CurrentVersion\Run',
+             'JarvisAIOS'),
+           'HKCU\Software\Microsoft\Windows\CurrentVersion\Run ' +
+             '的 JarvisAIOS 自启值') then
+        Log('卸载：已清理指向本安装目录的自启残留 JarvisAIOS。');
     end;
     { 已知快捷方式删后复核（第一百零二批 C，同第一百/一百零一批 C
       删后显性化）：已知链此前只靠 [UninstallDelete]/[Icons] 清单
@@ -3504,6 +3580,21 @@ begin
                UninstallResidue + #13#10 + #13#10 +
                '卸载已完成，其余内容不受影响；重启后一般会自动清除，' +
                '仍残留时可手动删除。', mbInformation, MB_OK);
+    end;
+    { 卸载登记残留汇总（第一百零七批 C）：文件残留清单之后、
+      静默退出之前报告，静默卸载同样记日志；登记不会重启自清，
+      须点明孤儿入口后果与手动删除，不沿用文件残留的重启口径。 }
+    if UninstallRegResidue <> '' then
+    begin
+      Log('卸载：警告：以下注册表登记未能删除，应用和功能可能仍' +
+          '显示指向已删目录的孤儿入口：' + #13#10 +
+          UninstallRegResidue);
+      if not UninstallSilent then
+        MsgBox('警告：以下注册表登记未能删除：' + #13#10 + #13#10 +
+               UninstallRegResidue + #13#10 + #13#10 +
+               '应用和功能可能仍显示指向已删目录的孤儿入口，自启' +
+               '残留可能每次登录报错；切勿以为已清除，请手动删除' +
+               '以上登记。', mbError, MB_OK);
     end;
     { 静默卸载（/SILENT、/VERYSILENT）无法交互：按安全默认保留数据。 }
     if UninstallSilent then

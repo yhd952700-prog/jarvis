@@ -180,6 +180,7 @@ def resolve_layout(
         "panel": _width_fact(panel_width),
         "panel_open_truthy": bool(panel_open),
     })
+
     def _panel_state(state: Any) -> Any:
         # Mechanical shaping: "open" is the caller's panel_open
         # value itself (the deleted Python judgement assigned it

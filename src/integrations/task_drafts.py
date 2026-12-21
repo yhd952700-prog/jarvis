@@ -60,7 +60,6 @@ class TaskDraftStore(SqlitePathConnectMixin):
         with self._connect() as conn:
             conn.executescript(_SCHEMA)
 
-
     def create(
         self,
         *,

@@ -35,7 +35,6 @@ from src.media.video import image_to_video as _image_to_video
 from src.ai.tools.base import tool_fail as _fail, tool_ok as _ok
 
 
-
 def _resolve_out_path(out_path: str, kind: str, suffix: str) -> Path:
     """显式 out_path 须在数据目录内；为空则落默认目录（带时间戳防重名）。"""
     base = data_dir()

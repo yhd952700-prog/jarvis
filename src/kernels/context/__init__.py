@@ -238,6 +238,7 @@ class ContextKernel(Kernel):
             self.add_input(inp)
         return self.compress(inputs)
 
+
 # Convenience function for quick usage
 def create_context_kernel(
     mechanism: AttentionMechanism = AttentionMechanism.HYBRID,

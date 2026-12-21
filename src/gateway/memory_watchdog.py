@@ -271,7 +271,6 @@ class MemoryWatchdog(StoppableThreadMixin):
             self.interval_s,
         )
 
-
     def status(self) -> dict:
         """当前状态（诊断用；不含任何敏感信息）。"""
         return {

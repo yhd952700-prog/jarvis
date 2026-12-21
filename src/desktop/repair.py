@@ -896,7 +896,7 @@ def recover_database(
         return _result(
             "recover_database.revert", ok=restored_count == len(moved), changed=restored_count > 0,
             summary=f"已把 {restored_count}/{len(moved)} 个原件移回原位"
-                    + ("，网关已重启。" if restarted_ok else "。"),
+            + ("，网关已重启。" if restarted_ok else "。"),
             evidence=[_evidence("移回文件数", restored_count)],
             log_dir=log_dir,
         )

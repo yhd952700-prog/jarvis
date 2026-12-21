@@ -9,7 +9,6 @@ E POC 待外部运行批准，本期纯文本。LexNLP AGPL 拒绝、ContractNLI
 from __future__ import annotations
 
 import hashlib
-import re
 from typing import Any, Dict, List
 
 DISCLAIMER = "审查辅助，非法律意见；高风险条款请专业律师复核。"

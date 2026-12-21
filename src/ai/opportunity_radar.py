@@ -532,7 +532,7 @@ async def scan_once(
         "findings": findings,
         "fresh": len(fresh),
         "opportunities": sum(1 for f in findings
-                              if f["verdict"] == "opportunity"),
+                             if f["verdict"] == "opportunity"),
         "risks": sum(1 for f in findings if f["verdict"] == "risk"),
         "watches": sum(1 for f in findings if f["verdict"] == "watch"),
         "errors": sum(1 for f in findings if f["verdict"] == "error"),
@@ -559,7 +559,7 @@ def status(
         "signals_by_kind": by_kind,
         "findings": len(findings),
         "opportunities": sum(1 for f in findings
-                              if f.get("verdict") == "opportunity"),
+                             if f.get("verdict") == "opportunity"),
         "risks": sum(1 for f in findings if f.get("verdict") == "risk"),
         "watches": sum(1 for f in findings if f.get("verdict") == "watch"),
         "errors": sum(1 for f in findings if f.get("verdict") == "error"),

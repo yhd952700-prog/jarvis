@@ -78,7 +78,6 @@ _COPY_IGNORE = (
 )
 
 
-
 def _read_project_version(workspace: Path) -> Optional[str]:
     pyproject = workspace / "pyproject.toml"
     if not pyproject.is_file():

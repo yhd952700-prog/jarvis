@@ -23,7 +23,6 @@ AUDIT_MAX_WINDOW_DETAILS = 20
 AUDIT_MAX_ELEMENT_DETAILS = 50
 
 
-
 def _text_digest(value: str) -> Dict[str, Any]:
     return {"len": len(value), "sha256": _sha256_text(value)}
 

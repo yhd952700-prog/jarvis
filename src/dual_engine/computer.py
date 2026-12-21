@@ -599,14 +599,14 @@ def sidecar_health_check() -> dict[str, Any]:
                            "双引擎旧进程未结束" if orphaned_pids else
                            "双引擎探针失败" if state == "running"
                            and probe_failures else {
-            "running": "双引擎运行中",
-            "starting": "双引擎启动中",
-            "restarting": "双引擎自动恢复中",
-            "stopping": "双引擎停止中",
-            "not_started": "双引擎待首次启动",
-            "stopped": "双引擎已停止",
-            "failed": "双引擎已失败",
-        }.get(state, "双引擎状态未知")),
+                               "running": "双引擎运行中",
+                               "starting": "双引擎启动中",
+                               "restarting": "双引擎自动恢复中",
+                               "stopping": "双引擎停止中",
+                               "not_started": "双引擎待首次启动",
+                               "stopped": "双引擎已停止",
+                               "failed": "双引擎已失败",
+                           }.get(state, "双引擎状态未知")),
         "user_message": message,
         **status,
     }

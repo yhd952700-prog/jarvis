@@ -265,7 +265,6 @@ def build_fleet_router() -> Any:
 
     router = APIRouter(deprecated=True)
 
-
     return router
 
 

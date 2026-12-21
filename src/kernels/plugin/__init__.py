@@ -684,6 +684,7 @@ class PluginRegistry(Kernel):
         with open(index_path, "w", encoding="utf-8") as f:
             json.dump(data, f, indent=2, ensure_ascii=False, default=_json_default)
 
+
 # Global plugin registry instance
 _global_plugin_registry: Optional[PluginRegistry] = None
 

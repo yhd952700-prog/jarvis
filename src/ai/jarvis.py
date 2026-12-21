@@ -1895,8 +1895,7 @@ class JarvisAssistant:
                             **vault_pause,
                             **_vault_extras(
                                 tool_approval_status=peek["decision"],
-                                tool_approval_request_id=
-                                _approval_request_id(peek)),
+                                tool_approval_request_id=_approval_request_id(peek)),
                         }
                 # vault 两单：工具批准只 claim 占位，注入失败
                 # release 恢复，不再竞态烧单。

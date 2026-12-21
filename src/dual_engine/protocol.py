@@ -340,6 +340,8 @@ METHOD_SCHEMAS: dict[str, dict[str, Any]] = {
     "economy.billing": _op_method(1),
     "usage.report": _op_method(1),
     "forecast.presentation": _op_method(1),
+    "metrics.scenario_defaults": _op_method(1),
+    "metrics.anomaly_thresholds": _op_method(1),
     # Runtime contract only (agent.step unwired, fail-closed in
     # sidecar dispatchRuntime; Python mirror guard in
     # src/dual_engine/runtime.py validate_runtime_job).
@@ -550,6 +552,8 @@ def method_schema(method: str) -> dict[str, Any]:
 
 
 canonical_json = partial(canonical_bytes, ensure_ascii=False)
+
+
 def _hmac_hex(token: str, message: bytes) -> str:
     return hmac.new(token.encode("utf-8"), message, hashlib.sha256).hexdigest()
 

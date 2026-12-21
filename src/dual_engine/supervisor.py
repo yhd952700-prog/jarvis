@@ -633,21 +633,21 @@ class SidecarSupervisor:
                      SupervisorState.STARTING,
                      SupervisorState.STOPPING))
                 or (self._child_stop_generation is not None
-                and self._child_stop_generation
-                != self._stop_generation
-                and (self._state in (
-                    SupervisorState.RUNNING,
-                    SupervisorState.STARTING,
-                    SupervisorState.RESTARTING,
-                    SupervisorState.STOPPING)
-                    # FAILED survivor-blocked auto recovery
-                    # (66B): the respawn pauses under the
-                    # intent (65B) and the queued stop lands
-                    # instead, so promising auto recovery
-                    # with no manual-restart surface was the
-                    # same healthy lie in FAILED dress.
-                    or (self._state is SupervisorState.FAILED
-                        and self._recovery_blocked_by_survivor))))
+                    and self._child_stop_generation
+                    != self._stop_generation
+                    and (self._state in (
+                        SupervisorState.RUNNING,
+                        SupervisorState.STARTING,
+                        SupervisorState.RESTARTING,
+                        SupervisorState.STOPPING)
+                        # FAILED survivor-blocked auto recovery
+                        # (66B): the respawn pauses under the
+                        # intent (65B) and the queued stop lands
+                        # instead, so promising auto recovery
+                        # with no manual-restart surface was the
+                        # same healthy lie in FAILED dress.
+                        or (self._state is SupervisorState.FAILED
+                            and self._recovery_blocked_by_survivor))))
             if stop_pending:
                 state_value = SupervisorState.STOPPING.value
             if (state is SupervisorState.STOPPED
@@ -1400,20 +1400,20 @@ class SidecarSupervisor:
                      # own manual-restart truth below.
                      SupervisorState.FAILED))
                 or (self._child_stop_generation is not None
-                and self._child_stop_generation
-                != self._stop_generation
-                and (self._state in (
-                    SupervisorState.RUNNING,
-                    SupervisorState.STARTING,
-                    SupervisorState.RESTARTING,
-                    SupervisorState.STOPPING)
-                    # FAILED survivor-blocked twin (66B):
-                    # queueing behind the queued stop only
-                    # to raise FAILED's manual truth after
-                    # it landed; refuse promptly with the
-                    # standing stop reason instead.
-                    or (self._state is SupervisorState.FAILED
-                        and self._recovery_blocked_by_survivor))))
+                    and self._child_stop_generation
+                    != self._stop_generation
+                    and (self._state in (
+                        SupervisorState.RUNNING,
+                        SupervisorState.STARTING,
+                        SupervisorState.RESTARTING,
+                        SupervisorState.STOPPING)
+                        # FAILED survivor-blocked twin (66B):
+                        # queueing behind the queued stop only
+                        # to raise FAILED's manual truth after
+                        # it landed; refuse promptly with the
+                        # standing stop reason instead.
+                        or (self._state is SupervisorState.FAILED
+                            and self._recovery_blocked_by_survivor))))
         if stop_pending_at_entry:
             # Entered after the plain stop intent landed
             # (64B), kill still queued: queueing here either
@@ -1501,7 +1501,7 @@ class SidecarSupervisor:
             # first (latch-stop here, re-entrant), then plain
             # stop (stop here), then cancel.
             if self._emergency_stopped or (
-                self._global_estop_active()):
+                    self._global_estop_active()):
                 self.emergency_stop()
                 raise SidecarError(
                     ErrorCode.SIDECAR_UNAVAILABLE,
@@ -3138,7 +3138,7 @@ class SidecarSupervisor:
                 result = self.health(cancel_event=cancel_event)
             except SidecarError:
                 if self._emergency_stopped or (
-                    self._global_estop_active()):
+                        self._global_estop_active()):
                     # Stop landed during this restart (health fence
                     # refused): latch-stop whatever came up instead
                     # of leaving it RUNNING unlatched under the
@@ -3147,7 +3147,7 @@ class SidecarSupervisor:
                     self.emergency_stop()
                 raise
             if self._emergency_stopped or (
-                self._global_estop_active()):
+                    self._global_estop_active()):
                 # Emergency stop landed after the health handshake
                 # but before this restart delivered its result:
                 # reporting ok would tell the caller (settings
@@ -3192,7 +3192,7 @@ class SidecarSupervisor:
                     retryable=True,
                 )
             if self._emergency_stopped or (
-                self._global_estop_active()):
+                    self._global_estop_active()):
                 # Final delivery fence (43B): an emergency-stop
                 # latch landing during the superseded check
                 # segment above (its stop queues behind this
@@ -3670,6 +3670,38 @@ class SidecarSupervisor:
             time.sleep(0.02)
         return True
 
+    def _stand_containment_survivor(self, child: _Child) -> None:
+        """Register a live containment target before its kill.
+
+        Containment registered a survivor only after its
+        kill returned (108B): a second Ctrl-C inside that
+        kill skipped registration in both faces -- spawn's
+        except handler cleared _spawning_child in its
+        finally, verify's containment never landed the
+        child anywhere -- so the start landing found no
+        survivor for its cleanup reaper and manual restart
+        spawned beside the live orphan under FAILED
+        pid=None orphaned=[]. Standing first means an
+        interrupted kill leaves the target in the registry
+        every reap/status/stop surface already owns; a
+        clean kill clears the standing entry again. A
+        target already dead with its pumps done stands
+        nowhere: interrupting its no-op kill leaves
+        nothing alive to own.
+        """
+        if not self._survivor_alive(child):
+            return
+        with self._lock:
+            if self._child is not child \
+                    and child not in self._survivors:
+                self._survivors.append(child)
+
+    def _clear_containment_survivor(self, child: _Child) -> None:
+        with self._lock:
+            self._survivors = [
+                candidate for candidate in self._survivors
+                if candidate is not child]
+
     def _contain_verify_proc(
             self, proc: subprocess.Popen,
             reader: threading.Thread | None = None) -> bool:
@@ -3704,14 +3736,21 @@ class SidecarSupervisor:
         child = _Child(
             proc=proc, token="",
             pump_threads=(reader,) if reader is not None else ())
+        self._stand_containment_survivor(child)
         if self._kill_child(child, wait_s=2.0) \
                 and self._join_pump_threads((child,)):
+            self._clear_containment_survivor(child)
             return True
         with self._lock:
-            if (self._child is None
-                    or not self._process_group_alive(
-                        self._child.proc)):
+            # Survivor-aware promotion (108B): a standing
+            # dead-proc pump survivor read group-dead here,
+            # so promoting the verify survivor over it
+            # dropped the pipe holder from every registry.
+            if not self._survivor_alive(self._child):
                 self._child = child
+                self._survivors = [
+                    candidate for candidate in self._survivors
+                    if candidate is not child]
             elif child not in self._survivors:
                 self._survivors.append(child)
         return False
@@ -3868,7 +3907,20 @@ class SidecarSupervisor:
                 f"cannot execute Node runtime ({source}) "
                 f"{executable!r}: {exc}",
             ) from None
-        self._pin_root_identity(proc)
+        try:
+            self._pin_root_identity(proc)
+        except BaseException:
+            # Interrupted post-Popen pin (107B): the pin's
+            # /proc read sat between Popen and the capture
+            # containment below, so a Ctrl-C there left the
+            # verify runtime alive in no registry at all --
+            # 102B's backstop never ran, status showed
+            # FAILED pid=None orphaned=[] beside the live
+            # orphan, and manual restart spawned beside it.
+            # Contain exactly as the capture-start failure
+            # below does, then re-raise untouched.
+            self._contain_verify_proc(proc)
+            raise
         # Capture descendants during the verify wait: a fake
         # runtime that spawns a setsid grandchild and exits
         # cleanly with a valid version line otherwise passed
@@ -4116,14 +4168,24 @@ class SidecarSupervisor:
                 f"cannot spawn sidecar: {exc}",
             ) from None
         child = _Child(proc=proc, token=token)
-        with self._lock:
-            self._spawn_seq += 1
-            child.diagnostic_seq = self._spawn_seq
-            self._spawning_child = child
-        self._pin_root_identity(proc)
         ready_queue: queue.Queue[str] = queue.Queue(maxsize=100)
         capture = None
+        spawned = False
         try:
+            # Registration + root pin are inside the
+            # containment try (107B): they sat between Popen
+            # and it, so a Ctrl-C in the lock wait or the
+            # pin's /proc read left the live child in no
+            # registry the cleanup reaper owns (only
+            # _spawning_child at best, status pid=None
+            # orphaned=[] beside the orphan) until a manual
+            # restart happened to sweep it. Everything after
+            # Popen is contained, interruption re-raised.
+            with self._lock:
+                self._spawn_seq += 1
+                child.diagnostic_seq = self._spawn_seq
+                self._spawning_child = child
+            self._pin_root_identity(proc)
             # Capture descendants throughout the spawn wait: a
             # child that spawns a setsid grandchild and exits on
             # its own before ready was never installed, so the
@@ -4266,15 +4328,22 @@ class SidecarSupervisor:
                     ErrorCode.CONTRACT_VERSION_MISMATCH,
                     "sidecar handshake content mismatch",
                 )
+            spawned = True
             return child
         except BaseException:
+            # Stand before the kill (108B): a second Ctrl-C
+            # inside it skipped the survivor registration
+            # below and the finally cleared _spawning_child,
+            # leaving the live child in no registry for the
+            # start landing's cleanup reaper.
+            self._stand_containment_survivor(child)
             killed = self._kill_child(child)
             if killed and self._join_pump_threads((child,)):
                 # Pumps EOF-exit once the pipes close (95B):
                 # join boundedly so the FAILED landing that
                 # follows does not race a still-exiting pump
                 # in is_fully_stopped.
-                pass
+                self._clear_containment_survivor(child)
             else:
                 # Spawn failed and a survivor stands -- the
                 # child survived the kill, or it died while
@@ -4290,14 +4359,27 @@ class SidecarSupervisor:
                 with self._lock:
                     if not self._survivor_alive(self._child):
                         self._child = child
+                        self._survivors = [
+                            candidate
+                            for candidate in self._survivors
+                            if candidate is not child]
                     elif child not in self._survivors:
                         self._survivors.append(child)
             raise
         finally:
-            self._stop_descendant_capture(capture)
+            # Last-chance registry (108B): an interruption
+            # inside the except handler before it stood the
+            # survivor (its lock wait) still leaves a live
+            # unregistered child here -- stand it before
+            # clearing _spawning_child, the one registry it
+            # had. Success and clean-kill exits stand
+            # nothing: the install / the corpse owns it.
+            if not spawned:
+                self._stand_containment_survivor(child)
             with self._lock:
                 if self._spawning_child is child:
                     self._spawning_child = None
+            self._stop_descendant_capture(capture)
 
     def _await_ready(
         self, child: _Child, ready_queue: queue.Queue[str],
@@ -5189,7 +5271,7 @@ class SidecarSupervisor:
                 # ages beside a paused recovery that has not
                 # actually spawned anything yet.
                 with self._lock, contextlib.suppress(ValueError):
-                        self._restart_times.remove(attempt_at)
+                    self._restart_times.remove(attempt_at)
                 attempt = max(0, attempt - 1)
                 continue
             _respawn_started = time.monotonic()
@@ -5301,7 +5383,7 @@ class SidecarSupervisor:
                 if self._kill_child(child) \
                         and self._join_pump_threads((child,)):
                     with self._lock, contextlib.suppress(ValueError):
-                            self._restart_times.remove(attempt_at)
+                        self._restart_times.remove(attempt_at)
                     attempt = max(0, attempt - 1)
                     continue
                 with self._lock:

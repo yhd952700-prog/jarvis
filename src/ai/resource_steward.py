@@ -264,7 +264,6 @@ def throttle_decision(task_weight: Any = "normal") -> str:
         return "defer"
 
 
-
 def _reset_for_tests() -> None:
     """测试专用：清缓存、迟滞状态与机主活跃记录。"""
     global _cache, _cache_at, _level, _pending_level, _pending_count

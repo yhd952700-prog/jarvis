@@ -149,7 +149,6 @@ class Bulkhead(CallDecoratorMixin):
         self._lock = threading.Lock()
         self._condition = threading.Condition(self._lock)
 
-
     @property
     def metrics(self) -> BulkheadMetrics:
         """Get a copy of current metrics.

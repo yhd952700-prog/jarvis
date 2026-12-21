@@ -30,7 +30,6 @@ APP_NAME = BRAND_LOCKUP
 _PACKAGE_NAME = "jarvis-ai-os"
 
 
-
 def _package_version(root: Path) -> str | None:
     try:
         return metadata.version(_PACKAGE_NAME)

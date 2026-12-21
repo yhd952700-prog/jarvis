@@ -761,4 +761,3 @@ class AirtableAdapter(HmacHexWebhookMixin, BaseIntegrationAdapter):
         return self._path_json_api_call(
             path, params, data, http_method,
             label="Airtable", rate_limit_retry_after=30)
-

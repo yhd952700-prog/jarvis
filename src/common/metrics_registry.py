@@ -320,46 +320,15 @@ def _employee_load(tasks: Sequence[Dict[str, Any]],
 
 def _anomalies(spend: Dict[str, Any], tasks: Sequence[Dict[str, Any]],
                load: List[Dict[str, Any]]) -> Dict[str, Any]:
-    daily = spend["daily"]
-    daily_costs = [d["cost_known_part"] or 0.0 for d in daily]
-    if len(daily_costs) >= 7:
-        threshold = max(percentile(daily_costs, 90),
-                        2.0 * percentile(daily_costs, 50))
-        flagged = [d["date"] for d in daily
-                   if (d["cost_known_part"] or 0.0) > threshold]
-        daily_anomaly: Dict[str, Any] = {
-            "status": "ok", "sample_days": len(daily_costs),
-            "threshold_known_cost": _round(threshold),
-            "flagged_dates": flagged,
-        }
-    else:
-        daily_anomaly = {
-            "status": "insufficient_sample", "sample_days": len(daily_costs),
-            "required_days": 7, "threshold_known_cost": None,
-            "flagged_dates": [],
-        }
-    cycles = [h for t in tasks if t.get("status") == _COMPLETED
-              for h in [_cycle_hours(t)] if h is not None]
-    if cycles:
-        p90 = percentile(cycles, 90)
-        cycle_anomaly = {"status": "ok", "sample": len(cycles),
-                         "p90_hours": _round(p90, 4),
-                         "over_p90_count": sum(1 for h in cycles if h > p90)}
-    else:
-        cycle_anomaly = {"status": "insufficient_sample", "sample": 0,
-                         "p90_hours": None, "over_p90_count": 0}
-    opens = [row["open"] for row in load]
-    if opens:
-        load_threshold = max(5.0, 2.0 * percentile(opens, 50))
-        overloaded = [row["assignee_id"] for row in load
-                      if row["open"] >= load_threshold]
-    else:
-        load_threshold, overloaded = None, []
-    return {
-        "daily_cost": daily_anomaly,
-        "cycle": cycle_anomaly,
-        "load": {"threshold_open": load_threshold, "overloaded": overloaded},
-    }
+    """异常阈值判定唯一权威 TS 核心
+    （anomaly-thresholds.ts，IPC metrics.anomaly_thresholds）；
+    百分位经 numpy 权威提取 outcome facts、日期与员工 id
+    本地按索引回填，三段（日花费/周期/负载）按旧序分次
+    判定保错误序；核心不可用 fail-closed 上抛，绝不本地
+    猜异常结论。"""
+    from src.dual_engine.anomaly_thresholds import judge_anomalies
+
+    return judge_anomalies(spend, tasks, load, _cycle_hours, _COMPLETED)
 
 
 def forecast_presentation(values: Sequence[float], *, steps: int = 7,
@@ -389,69 +358,19 @@ def scenario_defaults(tasks: Sequence[Dict[str, Any]],
     只给 ``scenario_sim.ScenarioOption`` 的输入默认值供对比，
     不自动执行任何方案；样本不足的字段记 None 并写明原因，
     绝不编造。敏感动作审批不变（推演面既有 admin 门）。
+
+    默认值判定唯一权威 TS 核心（scenario-defaults.ts，
+    IPC metrics.scenario_defaults）；聚合事实（完成计数、
+    周期百分位、花费桶）按旧序在本地提取、其错误先于判定
+    上抛，假设文案本地回填；核心不可用 fail-closed 上抛，
+    绝不本地猜默认值。
     """
     completion = _completion(tasks)
     cycle = _cycle_stats(tasks)
     spend = _usage_spend(events)
-    daily_costs = [d["cost_known_part"] or 0.0 for d in spend["daily"]]
-    assumptions: List[str] = []
-    defaults: Dict[str, Any] = {"quantity": 1.0, "fixed_cost": 0.0}
+    from src.dual_engine.scenario_defaults import judge_defaults
 
-    completed = completion["completed"]
-    total_known = spend["total"]["cost_known_part"] or 0.0
-    if completed > 0 and total_known > 0:
-        defaults["unit_cost"] = _round(total_known / completed)
-        assumptions.append(
-            f"unit_cost=已知总费用 {total_known} / 已完成任务 {completed}"
-            "（未定价费用不计入，真实单价可能更高）")
-    else:
-        defaults["unit_cost"] = None
-        assumptions.append("unit_cost 无真实依据（无已完成任务或无已知费用），须手填")
-    if cycle["sample"] >= 3 and cycle["p50_hours"] is not None:
-        defaults["lead_days"] = _round(cycle["p50_hours"] / 24.0, 4)
-        spread = (cycle["p90_hours"] - cycle["p50_hours"]) / 24.0
-        # 正态近似：p90-p50 ≈ 1.2816σ。
-        defaults["lead_std_days"] = _round(max(spread, 0.0) / 1.2816, 4)
-        assumptions.append(
-            f"lead_days=完成周期 p50（样本 {cycle['sample']}），"
-            "lead_std_days=(p90-p50)/1.2816 正态近似")
-    else:
-        defaults["lead_days"] = None
-        defaults["lead_std_days"] = None
-        assumptions.append(
-            f"lead_days 周期样本 {cycle['sample']} 个（须 ≥3），须手填")
-    terminal = completion["completed"] + completion["failed"]
-    if terminal > 0:
-        defaults["defect_rate"] = _round(completion["failed"] / terminal, 4)
-        assumptions.append(
-            f"defect_rate=failed/(completed+failed)={completion['failed']}/{terminal}"
-            "（任务失败率近似次品/返工率，口径如实标注）")
-    else:
-        defaults["defect_rate"] = None
-        assumptions.append("defect_rate 无终态任务样本，须手填")
-    if len(daily_costs) >= MIN_FORECAST_SAMPLE:
-        mean = sum(daily_costs) / len(daily_costs)
-        if mean > 0:
-            variance = sum((v - mean) ** 2 for v in daily_costs) / len(daily_costs)
-            defaults["volatility"] = _round(math.sqrt(variance) / mean, 4)
-            assumptions.append(
-                f"volatility=日已知费用变异系数（{len(daily_costs)} 个有量日）")
-        else:
-            defaults["volatility"] = None
-            assumptions.append("volatility 日费用均值为 0，无依据须手填")
-    else:
-        defaults["volatility"] = None
-        assumptions.append(
-            f"volatility 有量日 {len(daily_costs)} 个（须 ≥{MIN_FORECAST_SAMPLE}），须手填")
-    return {
-        "defaults": defaults,
-        "assumptions": assumptions,
-        "basis": {"tasks": completion["total"], "completed": completed,
-                  "usage_rows": len(events),
-                  "unpriced_rows": spend["total"]["unpriced_rows"]},
-        "note": "默认值取真实账本聚合，只供方案对比，不自动执行；"
-                "None 字段须手填，假设逐条显式如上",
-    }
+    return judge_defaults(completion, cycle, spend, events)
 
 
 def compute_metrics(tasks: Sequence[Dict[str, Any]],

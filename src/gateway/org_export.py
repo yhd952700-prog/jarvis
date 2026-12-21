@@ -435,8 +435,6 @@ def _unassigned_rows(context: AccountContext):
     return manager, goals, employees
 
 
-
-
 def list_export_claim_items(context: AccountContext) -> Dict[str, Any]:
     """新认领面清单：白名单字段（凭证/Key/令牌绝不进响应）。
 
@@ -573,8 +571,6 @@ def claim_unassigned_item(context: AccountContext, *, kind: str,
         return {"ok": True, "kind": kind, "item_id": item_id,
                 "owner": owner, "space_id": space_id,
                 "idempotent": False}
-
-
 
 
 @export_router.post("/unassigned/claim")

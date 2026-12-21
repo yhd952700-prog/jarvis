@@ -213,7 +213,7 @@ def _activepieces_status(context: AccountContext,
 def activepieces_status(
         space_id: Optional[str] = Query(default=None, max_length=200),
         context: AccountContext = Depends(require_account_principal)
-        ) -> Dict[str, Any]:
+) -> Dict[str, Any]:
     return _activepieces_status(context, space_id)
 
 

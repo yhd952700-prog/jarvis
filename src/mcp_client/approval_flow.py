@@ -53,6 +53,8 @@ def _audit(action: str, principal: str, outcome: str, details: Dict[str, Any]) -
     state_change_audit(action, principal, outcome, details,
                        fallback_principal="system",
                        log_label="mcp approval-flow audit failed", logger=logger)
+
+
 def _store(store: Any = None) -> Any:
     if store is not None:
         return store

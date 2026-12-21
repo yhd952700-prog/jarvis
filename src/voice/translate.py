@@ -17,7 +17,6 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Optional
 
 from src.common.engines import EngineUnavailableError
 from src.voice.stt import TranscriptSegment

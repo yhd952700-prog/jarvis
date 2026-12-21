@@ -601,7 +601,6 @@ def build_pump_router() -> Any:
 
     router = APIRouter(deprecated=True)
 
-
     return router
 
 

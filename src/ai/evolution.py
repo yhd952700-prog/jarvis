@@ -265,7 +265,7 @@ class EvolutionEngine:
             "rehearsed": bool(e.rehearsal and e.rehearsal.get("passed")),
             "replay_ok": self.replay(e.id)["ok"],
         } for e in sorted(self._experiments.values(),
-                           key=lambda x: x.created_at)]
+                          key=lambda x: x.created_at)]
 
     # --- audit helper ---------------------------------------------------------
     @staticmethod

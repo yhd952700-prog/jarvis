@@ -123,7 +123,6 @@ class ChannelNoWhitelistError(ChannelNotConfiguredError):
     """渠道白名单为空：无白名单不开渠道（第三季定版第六节强制配套）。"""
 
 
-
 # ── 占位列表（P4 原样保留：旧测试与旧接口都依赖它）────────────────────
 
 

@@ -91,6 +91,8 @@ def begin_run() -> int:
 
 
 _truthy = partial(truthy_in, values=frozenset({"1", "true", "yes", "on"}))
+
+
 def enable_from_env() -> None:
     """按 ``JARVIS_STARTUP_PROFILE`` 决定是否打印阶段表。"""
     global _ENABLED

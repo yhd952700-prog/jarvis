@@ -291,6 +291,7 @@ class CapabilityRegistry(Kernel):
     def count_active(self) -> int:
         return sum(1 for c in self._capabilities.values() if c.status == CapabilityStatus.ACTIVE)
 
+
 # Global registry instance
 _global_registry: Optional[CapabilityRegistry] = None
 

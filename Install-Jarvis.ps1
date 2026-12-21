@@ -41,7 +41,11 @@
 #         快捷方式。再删除登记
 #         HKCU\Software\LIUHAO GLOBAL\Jarvis（InstallDir/Version/
 #         DataDir 三值）与 HKCU\Environment 的 JARVIS_UPGRADE_*
-#         三个升级环境值（ISS/NSI 卸载器会自动删这些）；
+#         三个升级环境值（ISS/NSI 卸载器会自动删这些）；删完请
+#         确认登记已完全删除（第一百零七批 C，同 ISS/NSI 卸载
+#         登记残留汇总）：仍有残留说明注册表权限被拒、应用和
+#         功能可能留指向已删目录的孤儿入口，切勿以为已清除，
+#         请手动删除以上登记；
 #      5) 数据目录里的 desktop\auto-login.bin（DPAPI 加密的本机
 #         免密登录口令）与 desktop\auto-login-consent.json（免密
 #         同意记录，及同名 .tmp 残件）也请一并删除，否则保留数据
@@ -1190,13 +1194,22 @@ try {
     [System.Environment]::SetEnvironmentVariable("JARVIS_UPGRADE_MANIFEST_URL", $null, "User")
     Remove-Item Env:JARVIS_UPGRADE_PUBLIC_KEY -ErrorAction SilentlyContinue
     Remove-Item Env:JARVIS_UPGRADE_MANIFEST_URL -ErrorAction SilentlyContinue
-    if ($keyStamped -or $urlStamped) {
+    # 清除失败显性化（第一百零八批 C，同 ISS 跟踪删值汇总警告）：
+    # 注册表 ACL/策略拒绝时旧公钥/旧清单地址可能仍生效、自动
+    # 升级仍指向旧渠道，此前只有通用 catch 且文案称可能未配置
+    # （与残留实情相反）。删后回读 User 值，仍在即按名警告
+    # 继续，不阻断安装。
+    $staleAnchor = @("JARVIS_UPGRADE_PUBLIC_KEY", "JARVIS_UPGRADE_MANIFEST_URL") |
+      Where-Object { [System.Environment]::GetEnvironmentVariable($_, "User") }
+    if ($staleAnchor) {
+      Write-Host "警告：清除旧升级信任锚失败（$($staleAnchor -join '、') 仍在），安装继续；旧公钥/清单地址可能仍生效，自动升级可能仍指向旧渠道，请手动删除 HKCU\Environment 下以上值。" -ForegroundColor Yellow
+    } elseif ($keyStamped -or $urlStamped) {
       Write-Host "警告：升级公钥/清单地址盖章不完整（须成对注入），本次不写入自动升级配置，旧信任锚已清除。" -ForegroundColor Yellow
     }
   }
   Write-Host "已写入升级环境：备份目录 $BackupRoot"
 } catch {
-  Write-Host "警告：写入升级环境失败（$($_.Exception.Message)），安装继续；自动升级/备份根可能未配置，可重跑安装脚本补写。" -ForegroundColor Yellow
+  Write-Host "警告：写入升级环境失败（$($_.Exception.Message)），安装继续；自动升级/备份根可能未配置，旧升级信任锚可能仍生效，可重跑安装脚本补写。" -ForegroundColor Yellow
 }
 
 # 数据目录骨架（第六十二批 C，同 ISS [Dirs]）：数据目录本体 +

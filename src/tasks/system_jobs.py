@@ -54,15 +54,12 @@ REDTEAM_SELFCHECK_HOUR_UTC = 4
 REDTEAM_SELFCHECK_MINUTE_UTC = 10
 
 
-
 def recovery_interval_seconds() -> int:
     return env_failfast_int(
         "JARVIS_RECOVERY_SCAN_INTERVAL",
         DEFAULT_RECOVERY_INTERVAL_SECONDS,
         MIN_RECOVERY_INTERVAL_SECONDS,
         minimum_suffix="s, got {value}")
-
-
 
 
 # ---------------------------------------------------------------- 作业本体

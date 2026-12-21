@@ -221,7 +221,7 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None
     @router.get("")
     def list_triage(viewer: Any = Depends(dependency),
                     space_id: Optional[str] = Query(default=None,
-                                                     max_length=200),
+                                                    max_length=200),
                     status: Optional[str] = Query(default=None),
                     category: Optional[str] = Query(default=None),
                     limit: int = Query(default=100, ge=1, le=500),

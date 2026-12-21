@@ -493,6 +493,7 @@ class EventBus(Kernel):
                 "evicted_total": self._evicted_total,
             }
 
+
 # Global event bus instance
 _global_bus: Optional[EventBus] = None
 _global_lock = threading.Lock()
@@ -556,4 +557,3 @@ def subscribe_event(
 def get_event_chain(correlation_id: str) -> List[Event]:
     """Get full event chain for correlation ID."""
     return get_event_bus().get_correlation_chain(correlation_id)
-

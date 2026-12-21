@@ -123,6 +123,7 @@ def _upload_read_limit(suffix: str) -> int:
     except SkillPackageCoreError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
 
+
 #: 风险等级排序。``unknown`` 最高：无法核对时按最保守处理。
 _RISK_ORDER = {"low": 0, "medium": 1, "high": 2, "unknown": 3}
 _RISK_LABEL = {
@@ -576,6 +577,7 @@ def learning_stats(
         if (r.get("metadata") or {}).get("origin") == "skill_learn"
         or r.get("source") == "learned"
     ]
+
     def _status(r: Dict[str, Any]) -> str:
         return str((r.get("metadata") or {}).get("status") or "")
     approved = sum(1 for r in learned if _status(r) == "approved")

@@ -2711,3 +2711,43 @@ def _forecast_presentation_ts_core(monkeypatch):
     client = contract.resident_test_client()
     monkeypatch.setattr(contract, "default_client", lambda: client)
     yield
+
+
+@pytest.fixture(autouse=True)
+def _scenario_defaults_ts_core(monkeypatch):
+    """Scenario defaults sole authority is the TS core
+    (dual107 A): inject the explicit resident test
+    transport so defaults tests judge through
+    sidecar/src/scenario-defaults.ts, never a Python
+    copy. Scoped to this core only; other cores keep
+    their own injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.scenario_defaults as contract
+
+    client = contract.resident_test_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield
+
+
+@pytest.fixture(autouse=True)
+def _anomaly_thresholds_ts_core(monkeypatch):
+    """Anomaly thresholds sole authority is the TS core
+    (dual108 A): inject the explicit resident test
+    transport so anomaly tests judge through
+    sidecar/src/anomaly-thresholds.ts, never a Python
+    copy. Scoped to this core only; other cores keep
+    their own injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.anomaly_thresholds as contract
+
+    client = contract.resident_test_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield

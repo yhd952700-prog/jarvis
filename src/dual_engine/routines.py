@@ -221,7 +221,6 @@ class RoutinesScheduleClient:
         next_ms = result.get("next_ms")
         return int(next_ms) if isinstance(next_ms, (int, float)) else None
 
-
     def missed_run(self, space_id: str, *, next_run_ms, now_ms: int,
                    interval_ms) -> str:
         result = self.call("missed_run", space_id, {

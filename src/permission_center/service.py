@@ -114,6 +114,7 @@ def union_operation(operation_type: Optional[str],
         return hit
     return normalize_operation(operation_type or action)
 
+
 APPROVAL_MODES = ("ask_all", "ask_risky", "auto_all")
 PERMISSION_MODES = ("inherit_global", "all_open", "readonly", "custom", "template")
 
@@ -901,9 +902,9 @@ class PermissionCenterService(RequireAgentMixin):
                 pass  # 推送 best-effort，不阻断审批创建（同 approval_push 口径）
         # 真实审批源 -> 11 状态 awaiting_approval（W1 接通）。
         emit_avatar_event_safe(agent_id, "approval.requested",
-                          {"source": "permission_center.approval_request",
-                           "request_id": row["request_id"],
-                           "operation_type": op})
+                               {"source": "permission_center.approval_request",
+                                "request_id": row["request_id"],
+                                "operation_type": op})
         return self._request_view(row)
 
     @staticmethod

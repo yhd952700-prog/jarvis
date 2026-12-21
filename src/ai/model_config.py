@@ -233,7 +233,6 @@ class ModelConfigError(Exception):
         self.code = code
 
 
-
 def mask_secret(secret: Optional[str]) -> Optional[str]:
     """只留首尾各 4 位，其余打码。短串一律 ``****``。"""
     if not secret:
@@ -1768,8 +1767,6 @@ def _set_migration_marker(conn: sqlite3.Connection, value: str = "migrated") -> 
         (_ENV_MIGRATION_MARKER, value),
     )
     conn.commit()
-
-
 
 
 _store_singleton: LazySingleton[ModelConfigStore] = LazySingleton(

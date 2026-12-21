@@ -51,10 +51,6 @@ import subprocess
 import tempfile
 from typing import List, Optional, Tuple
 
-#: SHA-256 OBJECT IDENTIFIER (2.16.840.1.101.3.4.2.1).
-_OID_SHA256 = "2.16.840.1.101.3.4.2.1"
-
-
 # --------------------------------------------------------------------------- #
 # DER 编解码唯一权威：src.common.asn1_der（pyasn1，全球扩展第二十六批
 # 分片 A）。旧手写 DER 编码器/解析器已删：伪 OID 照编、负整数崩、
@@ -63,7 +59,7 @@ _OID_SHA256 = "2.16.840.1.101.3.4.2.1"
 # --------------------------------------------------------------------------- #
 from src.common.asn1_der import (
     encode_boolean as der_boolean,
-    encode_generalized_time as der_generalized_time,
+    encode_generalized_time,
     encode_integer as der_integer,
     encode_null as der_null,
     encode_octet_string as der_octet_string,
@@ -74,6 +70,12 @@ from src.common.asn1_der import (
     extract_gen_time,
     extract_token_from_response,
 )
+
+der_generalized_time = encode_generalized_time  # der_* 薄别名面（__all_der__）
+
+#: SHA-256 OBJECT IDENTIFIER (2.16.840.1.101.3.4.2.1).
+_OID_SHA256 = "2.16.840.1.101.3.4.2.1"
+
 
 __all_der__ = [
     "der_boolean",
@@ -100,7 +102,6 @@ def build_timestamp_query(data: bytes, nonce: int) -> bytes:
         der_integer(nonce),
         der_boolean(True),
     )
-
 
 
 # --------------------------------------------------------------------------- #

@@ -28,7 +28,6 @@ from .center_status import center_connected, connection_status_dict
 GITHUB_TOKEN_ENV = "JARVIS_GITHUB_TOKEN"
 
 
-
 def is_github_configured(center: Any = None, space_id: Any = None) -> bool:
     """PAT 配了，或连接中心 github 已连接（OAuth 路），即算接通。"""
     return bool(_env(GITHUB_TOKEN_ENV)) or center_connected(center, "github", space_id)

@@ -27,7 +27,6 @@ AUTO_MODIFY_FIREWALL = False
 _DISCLAIMER = "本工具只读检测，绝不修改防火墙或安全软件设置，也不请求管理员权限。"
 
 
-
 def _run_powershell(script: str, timeout: float = 20.0) -> tuple[str | None, str | None]:
     """执行一段只读 PowerShell，返回 ``(stdout, error)``。"""
     if os.name != "nt":

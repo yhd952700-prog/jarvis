@@ -527,6 +527,7 @@ def legacy_console_observation(app: FastAPI) -> dict:
         },
     }
 
+
 def mount_console(
     app: FastAPI,
     dist: Optional[Path] = None,

@@ -65,7 +65,6 @@ def _is_windows() -> bool:
     return os.name == "nt"
 
 
-
 def supported() -> bool:
     """当前平台能不能建 Windows 桌面快捷方式。"""
     return _is_windows()

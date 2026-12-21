@@ -316,8 +316,6 @@ class OpsStateStore:
         return self.lock_record()
 
 
-
-
 _store_singleton: LazySingleton[OpsStateStore] = LazySingleton(
     lambda: OpsStateStore())
 
@@ -668,7 +666,6 @@ def inbox_view(*, pending: Optional[Dict[str, List[Dict[str, Any]]]] = None) -> 
     return {"items": items, "count": len(items), "read_only": True}
 
 
-
 # ---------------------------------------------------------------------------
 # Token report judgement adapter (dual-engine thirtieth A): the
 # aggregation / waste-point / ranking judgement lives ONLY in the TS
@@ -697,9 +694,11 @@ def _ops_report_call(method: str, rows: List[Dict[str, Any]],
         bot = str(row.get("actor") or "")
         model = str(row.get("model") or "")
         if bot not in bots:
-            bots[bot] = len(bot_names); bot_names.append(bot)
+            bots[bot] = len(bot_names)
+            bot_names.append(bot)
         if model not in models:
-            models[model] = len(model_names); model_names.append(model)
+            models[model] = len(model_names)
+            model_names.append(model)
         facts.append({
             "bot": bots[bot], "model": models[model],
             "day_rank": day_rank[_row_day(row)],
@@ -736,11 +735,13 @@ def _unit_items_out(items: List[Dict[str, Any]],
         "cost_per_output": item["cost_per_output"],
     } for item in items]
 
+
 def unit_cost_view(*, usage_rows: Optional[List[Dict[str, Any]]] = None) -> Dict[str, Any]:
     rows = usage_rows if usage_rows is not None else _default_usage_rows()
     result, bot_names, _ = _ops_report_call("unit_cost", rows)
     items = _unit_items_out(result["items"], bot_names)
     return {"items": items, "count": len(items)}
+
 
 def routing_view(*, key_statuses: Optional[List[Dict[str, Any]]] = None,
                  router_enabled: Optional[bool] = None) -> Dict[str, Any]:
@@ -1436,6 +1437,7 @@ def weekly_token_report(*, usage_rows: Optional[List[Dict[str, Any]]] = None,
         "waste_points": waste,
     }
 
+
 def bot_ranking(*, usage_rows: Optional[List[Dict[str, Any]]] = None) -> Dict[str, Any]:
     """Output/token ranking + downgrade/retire suggestions. Suggestions
     only -- this function never changes any real Bot."""
@@ -1449,6 +1451,7 @@ def bot_ranking(*, usage_rows: Optional[List[Dict[str, Any]]] = None) -> Dict[st
     return {"ranking": _unit_items_out(result["ranking"], bot_names),
             "suggestions": suggestions,
             "automatic_action_taken": False}
+
 
 class BatchMerger:
     """Merge small tasks into one model call.
@@ -1553,9 +1556,9 @@ def _facts_document_generation() -> Dict[str, Any]:
     names = [name for name, _mod in formats]
     return {"facts": {"present": present},
             "local": {"present_names": [n for n, ok in zip(names, present, strict=True)
-                                         if ok],
+                                        if ok],
                       "missing_names": [n for n, ok in zip(names, present, strict=True)
-                                         if not ok]},
+                                        if not ok]},
             "source": "installed document libraries (importlib probe)"}
 
 
@@ -1605,22 +1608,22 @@ def _facts_cost_anomaly(store: OpsStateStore) -> Dict[str, Any]:
                                  str(a.get("bot_id") or "")))
               if anomalies else None)
     return {"facts": {
-                "alerting": int(view.get("alerting") or 0),
-                "total": int(view.get("count") or 0),
-                "anomalies": int(scan["counts"]["anomalies"]),
-                "unknown": int(scan["unknown_price_rows"]),
-                "scan_tier": str(scan["tier"]),
-                "scan_bots": int(scan["counts"]["bots"])},
-            "local": {
-                "alerting": int(view.get("alerting") or 0),
-                "total": int(view.get("count") or 0),
-                "anomalies": int(scan["counts"]["anomalies"]),
-                "unknown": int(scan["unknown_price_rows"]),
-                "names": "、".join(a["bot_id"] for a in anomalies),
-                "latest_bot": latest["bot_id"] if latest else "",
-                "latest_day": latest["day"] if latest else ""},
-            "source": "balance_alerts + cost_anomaly scan "
-                      "(descriptive-stats core)"}
+        "alerting": int(view.get("alerting") or 0),
+        "total": int(view.get("count") or 0),
+        "anomalies": int(scan["counts"]["anomalies"]),
+        "unknown": int(scan["unknown_price_rows"]),
+        "scan_tier": str(scan["tier"]),
+        "scan_bots": int(scan["counts"]["bots"])},
+        "local": {
+        "alerting": int(view.get("alerting") or 0),
+        "total": int(view.get("count") or 0),
+        "anomalies": int(scan["counts"]["anomalies"]),
+        "unknown": int(scan["unknown_price_rows"]),
+        "names": "、".join(a["bot_id"] for a in anomalies),
+        "latest_bot": latest["bot_id"] if latest else "",
+        "latest_day": latest["day"] if latest else ""},
+        "source": "balance_alerts + cost_anomaly scan "
+        "(descriptive-stats core)"}
 
 
 def _facts_chaos(store: OpsStateStore) -> Dict[str, Any]:

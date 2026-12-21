@@ -457,7 +457,6 @@ class ProviderSpec:
     note: Optional[str] = None
 
 
-
 def ollama_base_url(base_url: Optional[str] = None) -> str:
     """Resolve the Ollama base URL (explicit flag > env > localhost default)."""
     return (

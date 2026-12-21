@@ -140,10 +140,11 @@ def _require(viewer: Any) -> Optional[str]:
     return str(getattr(real, "principal", "") or "")
 
 
-
 def _clean_name(value: Any, label: str = "员工名") -> str:
     return clean_required_name(value, label=label, limit=_NAME_LIMIT,
                                error=ValueError, reject_control=True)
+
+
 def _unique_name(manager: Any, desired: str) -> str:
     """同名时自动加后缀（``xxx-copy`` → ``xxx-copy-2`` …）。"""
     base = desired[:_NAME_LIMIT]

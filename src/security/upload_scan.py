@@ -6,7 +6,11 @@ installed. Fail-closed on archive bombs, path traversal members,
 macros, and EICAR test signature. No second scanner elsewhere.
 """
 from __future__ import annotations
-import io, shutil, subprocess, tarfile, zipfile
+import io
+import shutil
+import subprocess
+import tarfile
+import zipfile
 from dataclasses import dataclass, field
 
 EICAR = b"X5O!P%@AP[4\\PZX54(P^)7CC)7}$EICAR-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*"
@@ -14,14 +18,17 @@ MAX_ENTRIES = 10000
 MAX_RATIO = 100
 MAX_TOTAL = 2 * 1024**3
 
+
 @dataclass
 class ScanResult:
     ok: bool
     findings: list = field(default_factory=list)
     scanner: str = "builtin-archive"
 
+
 def _bad_member(name: str) -> bool:
     return name.startswith(("/", "\\")) or ".." in name.replace("\\", "/").split("/")
+
 
 def scan_bytes(data: bytes, filename: str = "") -> ScanResult:
     findings = []

@@ -2518,5 +2518,3 @@ def delete_notice_endpoint(notice_id: str, context=Depends(_write_principal)) ->
         if owner and owner != context.principal and not context.is_root:
             raise deny(403, "ACCOUNT_SCOPE_DENIED", "只能删除自己的通知")
     return {"deleted": delete_notice(notice_id)}
-
-

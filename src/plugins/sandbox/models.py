@@ -181,5 +181,3 @@ class SandboxResult:
             metadata=data.get("metadata") or {},
             execution_id=data.get("execution_id"),
         )
-
-

@@ -29,7 +29,6 @@ DEFAULT_MAX_OUTPUT_TOKENS = 1024
 MAX_OUTPUT_TOKENS_CEILING = 32768
 
 
-
 @dataclass
 class AgentMemory:
     """Agent-scoped memory binding over the Memory Kernel.
