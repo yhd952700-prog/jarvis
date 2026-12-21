@@ -2682,3 +2682,56 @@ def test_uninstall_entry_readme_all_faces() -> None:
     assert post.count(
         "FileExists(ExpandConstant('{app}" + bs + "START-HERE.txt'))"
     ) >= 3, "ISS 回填 Readme 未守卫 START-HERE.txt 在位"
+
+
+def test_uninstall_entry_publisher_update_urls_all_faces() -> None:
+    """Seventy-ninth C: the public release page is the declared
+    sole download/install entry (README), yet no face wrote the
+    standard URLInfoAbout / URLUpdateInfo values on its uninstall
+    entry -- Apps & Features / Programs and Features details had
+    no publisher-site or update-info link for the same product
+    however it was installed, and the 63C cross-face sync never
+    backfilled them either.  ISS must declare AppPublisherURL /
+    AppUpdatesURL (Inno writes URLInfoAbout / URLUpdateInfo on
+    its own _is1 entry), NSI must register both values itself,
+    and the PS1 and ISS same-dir syncs must backfill both on
+    pre-existing same-dir entries of both faces -- never
+    creating another face's entry.  The zip face owns no entry;
+    its overlay path is the PS1 backfill.  One URL everywhere:
+    the release page README declares as the sole entry.
+    """
+    url = "https://yhd952700-prog.github.io/liuhao-release/"
+    bs = chr(92)
+    uninstall_key = (
+        f"Software{bs}Microsoft{bs}Windows{bs}CurrentVersion"
+        f"{bs}Uninstall{bs}Jarvis"
+    )
+    # ISS declares both URLs so Inno writes them natively.
+    assert f"AppPublisherURL={url}" in ISS, (
+        "ISS 未声明 AppPublisherURL，_is1 登记无发布者链接")
+    assert f"AppUpdatesURL={url}" in ISS, (
+        "ISS 未声明 AppUpdatesURL，_is1 登记无更新信息链接")
+    # NSI registers both values on its own entry.
+    for name in ("URLInfoAbout", "URLUpdateInfo"):
+        assert (
+            f'WriteRegStr HKLM "{uninstall_key}" "{name}" "{url}"'
+        ) in NSI, f"NSI 卸载登记未写 {name}，详情无发布者/更新链接"
+    # PS1 backfills both inside the same-dir sync for the NSI
+    # entry and the ISS _is1 entries, same URL.
+    sync = PS1.split("# 跨面卸载项版本同步", 1)[1].split(
+        "# 升级环境下发", 1)[0]
+    for name in ("URLInfoAbout", "URLUpdateInfo"):
+        assert sync.count(f'-Name "{name}"') == 2, (
+            f"PS1 覆盖旧登记未回填 {name}（NSI 项与 _is1 项）")
+    assert sync.count(f'-Value "{url}"') >= 4, (
+        "PS1 回填链接与发布页 URL 不一致")
+    # ISS backfills both in its same-dir sync: the NSI entry
+    # plus both _is1 hives (the hive Inno did not write this
+    # run would otherwise keep the missing/stale values).
+    post = ISS.split("procedure CurStepChanged", 1)[1].split(
+        "ProgramFallback", 1)[0]
+    for name in ("URLInfoAbout", "URLUpdateInfo"):
+        assert post.count(f"'{name}'") >= 3, (
+            f"ISS 覆盖旧登记未回填 {name}（NSI 项与两蜂巢 _is1 项）")
+    assert post.count(f"'{url}'") >= 6, (
+        "ISS 回填链接与发布页 URL 不一致")

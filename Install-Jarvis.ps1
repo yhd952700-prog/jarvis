@@ -927,6 +927,13 @@ try {
     if (Test-Path -LiteralPath (Join-Path $InstallDir "START-HERE.txt")) {
       Set-ItemProperty -Path "HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis" -Name "Readme" -Value (Join-Path $InstallDir "START-HERE.txt")
     }
+    # 发布者/更新链接回填（第七十九批 C，同 NSI 面新登记与 ISS 面
+    # AppPublisherURL/AppUpdatesURL 声明）：三面卸载登记此前都不写
+    # URLInfoAbout/URLUpdateInfo，应用和功能详情里发布者网站与
+    # 更新信息无链接；公网发布页是 README 声明的获取与安装唯一
+    # 入口。同目录守卫同上，绝不新建别面入口。
+    Set-ItemProperty -Path "HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis" -Name "URLInfoAbout" -Value "https://yhd952700-prog.github.io/liuhao-release/"
+    Set-ItemProperty -Path "HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis" -Name "URLUpdateInfo" -Value "https://yhd952700-prog.github.io/liuhao-release/"
   }
   foreach ($is1Path in @(
       "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\{8F2B9C1E-4C0D-4A57-9D2E-6B1C3A5E7F90}_is1",
@@ -949,6 +956,10 @@ try {
       if (Test-Path -LiteralPath (Join-Path $InstallDir "START-HERE.txt")) {
         Set-ItemProperty -Path $is1Path -Name "Readme" -Value (Join-Path $InstallDir "START-HERE.txt")
       }
+      # 发布者/更新链接回填（第七十九批 C）：_is1 登记同理补
+      # URLInfoAbout/URLUpdateInfo 指向公网发布页。
+      Set-ItemProperty -Path $is1Path -Name "URLInfoAbout" -Value "https://yhd952700-prog.github.io/liuhao-release/"
+      Set-ItemProperty -Path $is1Path -Name "URLUpdateInfo" -Value "https://yhd952700-prog.github.io/liuhao-release/"
     }
   }
   # 旧 32 位视图登记清理（第七十七批 C）：旧 NSI 装的卸载项与

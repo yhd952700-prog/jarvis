@@ -664,6 +664,14 @@ Section "Jarvis 程序文件" SecMain
   ; 靠开始菜单链找。旧登记由 PS1/ISS 换面覆盖同目录同步回填
   ; （63C 同段），zip 面无卸载器不新建入口。
   WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis" "Readme" "$INSTDIR\START-HERE.txt"
+  ; 发布者/更新链接登记（第七十九批 C，同 ISS 面 AppPublisherURL/
+  ; AppUpdatesURL 声明）：公网发布页是 README 声明的获取与安装
+  ; 唯一入口，但三面卸载登记此前都不写 URLInfoAbout/
+  ; URLUpdateInfo，应用和功能详情里发布者网站与更新信息无链接。
+  ; 旧登记由 PS1/ISS 换面覆盖同目录同步回填（63C 同段），zip 面
+  ; 无卸载器不新建入口。
+  WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis" "URLInfoAbout" "https://yhd952700-prog.github.io/liuhao-release/"
+  WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis" "URLUpdateInfo" "https://yhd952700-prog.github.io/liuhao-release/"
   WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis" "InstallLocation" "$INSTDIR"
   ; 大小/日期登记（第七十五批 C，同 ISS 面 Inno 自动写的
   ; EstimatedSize/InstallDate）：手写登记此前两值皆无，应用和
