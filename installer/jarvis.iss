@@ -2403,6 +2403,18 @@ begin
       DeleteFile(ExpandConstant('{commondesktop}\Jarvis.lnk'));
       DeleteFile(ExpandConstant('{commondesktop}\Jarvis · 贾维斯.lnk'));
     end;
+    { 桌面链单名去重（第九十三批 C）：本面建 AppName 名桌面链、
+      zip/NSI 面建 Jarvis.lnk，两名此前只在 opt-out 时互删，
+      正常换面覆盖（桌面链启用）后两条同目标图标并存。组链
+      已有同类去重（[InstallDelete] 整组清、PS1 建组前清已知
+      集），桌面同理：本面启用桌面链时删 PS1 名（用户+公共
+      双位置，无权限只返回 False 不阻断），只留本面一条；
+      PS1 面启用时对称删本面名（NSI 经收尾 PS1 同口径）。 }
+    if WizardIsTaskSelected('desktopicon') then
+    begin
+      DeleteFile(ExpandConstant('{userdesktop}\Jarvis.lnk'));
+      DeleteFile(ExpandConstant('{commondesktop}\Jarvis.lnk'));
+    end;
     if WizardNoIcons then
     begin
       DeleteFile(ExpandConstant('{userprograms}\Jarvis.lnk'));

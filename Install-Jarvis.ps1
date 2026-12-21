@@ -1230,6 +1230,19 @@ if ($NoDesktopShortcut) {
     }
   }
 } else {
+  # 桌面链单名去重（第九十三批 C）：本面建 Jarvis.lnk、ISS 面
+  # 建 AppName 名「Jarvis · 贾维斯.lnk」，两名此前只在 opt-out
+  # 时互删，正常换面覆盖后两条同目标图标并存。组链已有同类
+  # 去重（建组前清已知集含 AppName 两名），桌面同理：启用
+  # 桌面链时删 ISS 名（用户+公共双位置，公共位置可能需管理
+  # 员权限，删不掉不阻断安装，同 opt-out 口径），只留本面
+  # 一条；ISS 面启用时对称删本面名。NSI 经本收尾同口径。
+  foreach ($staleDesktopDir in @([Environment]::GetFolderPath("Desktop"), [Environment]::GetFolderPath("CommonDesktopDirectory"))) {
+    $staleAppNameLink = Join-Path $staleDesktopDir "Jarvis · 贾维斯.lnk"
+    if (Test-Path -LiteralPath $staleAppNameLink) {
+      Remove-Item -LiteralPath $staleAppNameLink -Force -ErrorAction SilentlyContinue
+    }
+  }
   $topLinks += $desktopLink
 }
 foreach ($link in $topLinks) {
