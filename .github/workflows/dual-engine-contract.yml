@@ -41,6 +41,7 @@ on:
       - "src/evaluation/human_eval.py"
       - "src/ai/ops_console.py"
       - "src/ai/rss_monitor.py"
+      - "src/ai/connectivity.py"
       - "src/ai/evidence_chain.py"
       - "src/gateway/dashboard.py"
       - "src/gateway/usage_summary.py"
@@ -193,6 +194,7 @@ on:
       - "src/evaluation/human_eval.py"
       - "src/ai/ops_console.py"
       - "src/ai/rss_monitor.py"
+      - "src/ai/connectivity.py"
       - "src/ai/evidence_chain.py"
       - "src/gateway/dashboard.py"
       - "src/gateway/usage_summary.py"
@@ -448,6 +450,7 @@ jobs:
             tests/test_dual_engine_ops_guard.py \
             tests/test_dual_engine_ops_fleet.py \
             tests/test_dual_engine_rss_status.py \
+            tests/test_dual_engine_connectivity_status.py \
             tests/test_dual_engine_protocol_jsonschema_equivalence.py \
             tests/test_dual_engine_recovery.py \
             tests/test_dual_engine_routines_schedule.py \

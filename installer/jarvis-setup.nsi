@@ -713,6 +713,12 @@ Function un.JarvisCleanDataTraces
     ${If} $JarvisDataDir == "$LOCALAPPDATA\Jarvis\data"
     ${OrIf} $JarvisDataDir == "$LOCALAPPDATA\Jarvis\data\"
       Delete "$LOCALAPPDATA\Jarvis\logs\bootstrap.log"
+      ; bootstrap.log 轮转族同删（第六十八批 C，同 ISS）：.1/.2
+      ; 轮转件、.lock 写锁、.rolltmp-* 强杀残件，只删本体留堆栈/路径。
+      Delete "$LOCALAPPDATA\Jarvis\logs\bootstrap.log.1"
+      Delete "$LOCALAPPDATA\Jarvis\logs\bootstrap.log.2"
+      Delete "$LOCALAPPDATA\Jarvis\logs\bootstrap.log.lock"
+      Delete "$LOCALAPPDATA\Jarvis\logs\bootstrap.log.rolltmp-*"
       Delete "$LOCALAPPDATA\Jarvis\desktop.json"
     ${EndIf}
   ${EndIf}

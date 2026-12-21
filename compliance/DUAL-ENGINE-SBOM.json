@@ -1171,6 +1171,21 @@
       "sbom_component_name": "paperclip/dual-engine-rss-status",
       "type": "upstream_core_port",
       "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/ai/connectivity.py Python judgement deleted (connectivity judgement (probe result shaping online/method/detail-kind/int(elapsed_ms) latency; monitor cache freshness not-force/has-last/age<max_age; probe target env-host-else-default and int(env port or default) ValueError fallback)); module is now an adapter over src/dual_engine/connectivity_status.py (probe callable/TCP socket, monotonic timing, cache state, env values and exception text stay Python single truth; only typed facts -- has-probe/outcome-kind/truthiness booleans, elapsed/age/max-age float-kind facts, host truthiness, int(port) conversion outcome -- cross IPC, never a host name, port text, exception text or credential), sidecar unavailable fails closed (call raises, core failure on default TCP path propagates not masked as offline), never a fabricated online/offline verdict",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-connectivity-status",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares MIT, covered by repository root LICENSE (MIT); no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form after packages/shared/src/validators/*; JARVIS connectivity-status rules moved verbatim (80000-case differential parity vs deleted Python, 0 mismatches).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/connectivity-status.ts (IPC connectivity.status; Python adapter src/dual_engine/connectivity_status.py + src/ai/connectivity.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-connectivity-status",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
     }
   ],
   "date": "2026-12-19",
