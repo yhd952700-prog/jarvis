@@ -311,9 +311,11 @@ function pyFloat(fact: Fact): number | string {
   return "TypeError";
 }
 
-// Python round(x, 6): half-even on the exact binary value,
-// returned as a decimal string. Non-finite passes through.
-function round6(x: number): string {
+// Python round(x, digits): half-even on the exact binary
+// value, returned as a decimal string. Non-finite passes
+// through. Exported for the usage-report core, which
+// composes this authority instead of copying it.
+export function roundDecimal(x: number, digits: number): string {
   if (Number.isNaN(x)) return "nan";
   if (x === Infinity) return "inf";
   if (x === -Infinity) return "-inf";
@@ -332,7 +334,7 @@ function round6(x: number): string {
     mantissa = frac | (1n << 52n);
     exponent = expBits - 1075;
   }
-  const numerator = mantissa * 1000000n;
+  const numerator = mantissa * 10n ** BigInt(digits);
   let scaled: bigint;
   if (exponent >= 0) {
     scaled = numerator << BigInt(exponent);
@@ -347,9 +349,9 @@ function round6(x: number): string {
       scaled = quotient;
     }
   }
-  const digits = scaled.toString().padStart(7, "0");
-  const whole = digits.slice(0, -6);
-  const fracDigits = digits.slice(-6).replace(/0+$/, "");
+  const text = scaled.toString().padStart(digits + 1, "0");
+  const whole = text.slice(0, -digits);
+  const fracDigits = text.slice(-digits).replace(/0+$/, "");
   const body = fracDigits ? `${whole}.${fracDigits}` : whole;
   return negative ? `-${body}` : body;
 }
@@ -463,6 +465,16 @@ interface Rollup {
 type RollupResult =
   | { ok: true; rollup: Rollup }
   | { ok: false; error: string; message: string };
+
+function round6(x: number): string {
+  return roundDecimal(x, 6);
+}
+
+// Exported for the usage-report core: Python int(fact or 0)
+// conversion judgement stays in this authority.
+export function pyIntOrZeroFact(raw: unknown): IntResult {
+  return pyIntOrZero(asFact(raw));
+}
 
 function rollupOf(rows: EventFact[]): RollupResult {
   let known = 0.0;
