@@ -161,6 +161,7 @@ import { dispatchTeachDraft } from "./teach-draft.ts";
 import { dispatchLogCluster } from "./log-cluster.ts";
 import { dispatchContractExpiry } from "./contract-expiry.ts";
 import { dispatchInboxTriage } from "./inbox-triage.ts";
+import { dispatchLedgerJudgement } from "./ledger-judgement.ts";
 import { dispatchRuntime } from "./runtime/runtime-contract.ts";
 
 interface BootConfig {
@@ -555,7 +556,8 @@ async function dispatch(
     case "teach.draft":
     case "log.cluster":
     case "contract.expiry":
-    case "inbox.triage": {
+    case "inbox.triage":
+    case "ledger.judgement": {
       // Space layer (final): signed envelope space must match params space.
       if (!envelopeSpaceId || envelopeSpaceId !== params.space_id) {
         throw new RpcError("CONTRACT_INVALID", "space mismatch", 403);
@@ -1253,6 +1255,12 @@ async function dispatch(
                                               })
                                           : method === "inbox.triage"
                                             ? dispatchInboxTriage({
+                                                space_id: params.space_id as string,
+                                                method: params.op as string,
+                                                params: params.payload as Record<string, unknown>,
+                                              })
+                                          : method === "ledger.judgement"
+                                            ? dispatchLedgerJudgement({
                                                 space_id: params.space_id as string,
                                                 method: params.op as string,
                                                 params: params.payload as Record<string, unknown>,
