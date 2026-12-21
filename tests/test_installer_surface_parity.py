@@ -4834,3 +4834,49 @@ def test_install_marker_write_failure_surfaced_all_faces() -> None:
     finish = NSI[NSI.index("-SkipCopy -SetupMutexHeld"):]
     assert "安装收尾失败" in finish[:600] and "Abort" in finish[:600], (
         "NSI 收尾 PS1 非零未中止，marker 写失败会静默报成功")
+
+
+def test_overlay_clear_failure_surfaced_all_faces() -> None:
+    """覆盖清根失败三面告知（第一百一十二批 C）。
+
+    清根集三面同集已有测（24C），但失败口径不一：zip PS1 的
+    Remove-Item 在 ErrorActionPreference=Stop 下抛错中止（显性），
+    ISS 走 [InstallDelete] 原生段，唯 NSI 十一处 RMDir/Delete 后
+    从不复核——旧 console 哈希件/ui2 旧件/旧 TS 核心/旧二进制/
+    旧 config 被锁或无权限删不掉时，解压照常覆盖同名件、残留旧件
+    与新版混跑，必备+哈希核对只查新件在位查不出多余旧件，安装
+    仍报成功。装后 purge 只清 config 与剪枝清单，救不回清根残留。
+    NSI 须删后逐项复核残留（目录查内容、文件查存在、*.lock 查
+    通配残留）、汇总警告点名混跑后果、静默只记日志、警告继续
+    不阻断（同 109/111C 口径）；PS1/ISS 写处登记同口径防漂移。
+    """
+    extract = NSI.index('File /r "../dist/Jarvis-${VERSION}/*.*"')
+    clear = NSI.index("覆盖清根集与 ISS")
+    region = NSI[clear:extract]
+    # Every clear target re-checked after deletion, incl. runtime-restic.
+    for rel in CLEAR_DIRS + ["runtime-restic"]:
+        assert f'RMDir /r "$INSTDIR\\{rel}"' in region, rel
+        assert f'${{FileExists}} "$INSTDIR\\{rel}\\*.*"' in region, (
+            f"NSI 清根 {rel} 删后未复核残留，删失败静默混跑")
+    for rel in ("config\\production.yaml", "config\\docker.env"):
+        assert f'Delete "$INSTDIR\\{rel}"' in region, rel
+        assert f'${{FileExists}} "$INSTDIR\\{rel}"' in region, (
+            f"NSI 清根 {rel} 删后未复核残留，旧配置删失败静默")
+    assert 'Delete "$INSTDIR\\config\\*.lock"' in region
+    assert 'FindFirst $0 $1 "$INSTDIR\\config\\*.lock"' in region, (
+        "NSI 清根 config\\*.lock 删后未复核通配残留")
+    # Summary warning before extract, naming mixed-run consequence.
+    assert "覆盖清根未完全成功" in region, "NSI 清根残留无汇总警告"
+    assert "混跑" in region, "NSI 清根警告未点明旧件与新版混跑后果"
+    assert "${Silent}" in region, "NSI 清根警告静默安装须只记日志"
+    assert "第一百一十二批 C" in region
+    # PS1: clear stays loud under Stop, contract stated at clear site.
+    assert "第一百一十二批 C" in PS1, "PS1 清根处未登记三面告知口径"
+    ps1_clear = PS1[PS1.index("OVERLAY-CLEAR-BEGIN"):PS1.index("OVERLAY-CLEAR-END")]
+    # 目录清根 Remove-Item 不带静默开关：删失败在 Stop 下抛错中止。
+    assert "Remove-Item -LiteralPath $clearPath -Recurse -Force" in ps1_clear, (
+        "PS1 清根目录删除被改静默，清根失败不再抛错")
+    # ISS: native [InstallDelete] segment, contract stated there.
+    assert "第一百一十二批 C" in ISS, "ISS [InstallDelete] 未登记三面告知口径"
+    iss_clear = ISS[ISS.index("[InstallDelete]"):ISS.index("[Icons]")]
+    assert "第一百一十二批 C" in iss_clear
