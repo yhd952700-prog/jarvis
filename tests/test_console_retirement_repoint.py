@@ -263,7 +263,7 @@ def test_step3_packaging_required_entries_stay_in_sync() -> None:
     # 第十四批片B 真缺口：源码一键启动链（README 最简办法 / Makefile
     # LAUNCHER）此前双重硬门旧 console 且不在守卫内——
     # start-jarvis-gateway.bat 步3 要求不存在的
-    # apps\console\console\dist\index.html 并试图在不存在目录构建，
+    # 已删除的 os 世代 console dist 路径并试图在不存在目录构建，
     # 必挡启动（.sh 等价物无此门）；scripts/start_jarvis.py 单端口
     # 模式硬要求 console/index.html，步1 删除落定后 ui2 齐全也 FAIL。
     # 现 bat 死构建门整删（--vite 由 start_jarvis.py 自查），单端口
