@@ -1714,6 +1714,21 @@
       "sbom_component_name": "paperclip/dual-engine-skill-manifest",
       "type": "upstream_core_port",
       "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/ai/economy.py Python judgement deleted (economy judgement (BudgetEngine two-phase reservation and block freeze, BillingEngine pricing with cache-ratio prefix table, dict/float price forms, unknown price is None, usage-report rounding and totals, EconomyEngine execute flow)); module is now an adapter over src/dual_engine/economy_billing.py (reservation table, usage aggregates, price table and model names stay Python; only typed facts -- numeric conversion outcomes, cache-prefix hit booleans, price-entry numbers, aggregate-row numbers -- cross IPC; model names, reservation ids and message text refill locally; cache prefix strings mirror the TS table for fact extraction, pinned equal by tests), sidecar unavailable fails closed with RuntimeError (no fabricated cost, no zero-price fallback)",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-economy-billing",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form after packages/shared/src/validators/*; JARVIS economy-billing criteria moved verbatim (80000-case differential parity vs deleted Python, 0 mismatches).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/economy-billing.ts (IPC economy.billing; Python adapter src/dual_engine/economy_billing.py + src/ai/economy.py shapes)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-economy-billing",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
     }
   ],
   "date": "2026-12-19",

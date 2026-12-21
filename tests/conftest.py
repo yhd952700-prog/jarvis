@@ -2648,3 +2648,26 @@ def _skill_manifest_ts_core(monkeypatch):
     client = contract.oneshot_client()
     monkeypatch.setattr(contract, "default_client", lambda: client)
     yield
+
+
+@pytest.fixture(autouse=True)
+def _economy_billing_ts_core(monkeypatch):
+    """Economy billing sole authority is the TS core
+    (dual104 A): inject the explicit resident test transport
+    (production is the resident sidecar; ledger reports
+    price thousands of rows, one-shot spawns would blow
+    the usage-summary latency bound in tests only) so
+    economy tests judge through
+    sidecar/src/economy-billing.ts, never a Python copy.
+    Scoped to this core only; other cores keep their own
+    injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.economy_billing as contract
+
+    client = contract.resident_test_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield

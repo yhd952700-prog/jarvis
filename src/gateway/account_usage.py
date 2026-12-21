@@ -345,74 +345,11 @@ def _billing_report(
     from ..ai.economy import BillingEngine
 
     billing = BillingEngine(_price_table(models))
-    # R2 修复（usage 端点延迟随账本线性增长）：旧实现逐行重放
-    # ``BillingEngine.record_usage``，该方法带 ``@observe``，每行都走一遍
-    # 日志脱敏正则格式化链，1,513 行单次汇总触发 3,026 次日志格式化
-    # （约占单次调用 98% 耗时）。这里改走单遍无副作用计算：
-    # ``estimate_cost`` 是与 ``record_usage`` 共用 ``_price`` 的纯函数，
-    # 逐行算价、按模型聚合——每行成本的浮点累加顺序与旧实现完全一致，
-    # 报表数值逐项不变，但不再产生任何逐行日志。
-    aggregates: Dict[str, Dict[str, float]] = {}
-    for usage in usages:
-        # 兼容旧三元组调用方（如 a2a 的 Bot 用量汇总）：缺缓存两元按 0。
-        model, tokens_in, tokens_out = usage[0], usage[1], usage[2]
-        cache_read = usage[3] if len(usage) > 3 else 0
-        cache_write = usage[4] if len(usage) > 4 else 0
-        cost = billing.estimate_cost(
-            model, tokens_in, tokens_out,
-            cache_read=cache_read, cache_write=cache_write,
-        )
-        agg = aggregates.setdefault(
-            model,
-            {
-                "tokens_in": 0.0,
-                "tokens_out": 0.0,
-                "tokens_cache_read": 0.0,
-                "tokens_cache_write": 0.0,
-                "total_tokens": 0.0,
-                "cost": 0.0,
-                "unknown": 0.0,
-            },
-        )
-        agg["tokens_in"] += tokens_in
-        agg["tokens_out"] += tokens_out
-        agg["tokens_cache_read"] += max(0, int(cache_read or 0))
-        agg["tokens_cache_write"] += max(0, int(cache_write or 0))
-        agg["total_tokens"] += tokens_in + tokens_out
-        if cost is None:
-            agg["unknown"] = 1.0
-        else:
-            agg["cost"] += float(cost)
-    # 报表组装与 ``BillingEngine.usage_report`` 逐字段同构（键、取整、
-    # 未知模型口径一致），调用方拿到的结构与数值不变。
-    models_report: Dict[str, Dict[str, Any]] = {}
-    unknown_models: List[str] = []
-    for model, agg in aggregates.items():
-        unknown = bool(agg.get("unknown"))
-        if unknown:
-            unknown_models.append(model)
-        models_report[model] = {
-            "tokens_in": agg["tokens_in"],
-            "tokens_out": agg["tokens_out"],
-            "tokens_cache_read": agg.get("tokens_cache_read", 0.0),
-            "tokens_cache_write": agg.get("tokens_cache_write", 0.0),
-            "total_tokens": agg["total_tokens"],
-            "cost": None if unknown else round(agg["cost"], 6),
-            "pricing_status": "unknown" if unknown else "priced",
-            "message": BillingEngine.UNKNOWN_COST_MESSAGE if unknown else "",
-        }
-    total_cost = sum(
-        agg["cost"] for agg in aggregates.values() if not agg.get("unknown")
-    )
-    return {
-        "models": models_report,
-        "total_tokens": sum(a["total_tokens"] for a in aggregates.values()),
-        "total_cost": round(total_cost, 6),
-        "total_cost_complete": not unknown_models,
-        "unknown_models": unknown_models,
-        "message": BillingEngine.UNKNOWN_COST_MESSAGE if unknown_models else "",
-        "model_count": len(aggregates),
-    }
+    # 定价+聚合+报表判定唯一权威是双引擎 TS 核心
+    # （economy.billing ledger_report，dual104 A）：整表一次
+    # IPC，浮点累加顺序与逐行 record_usage 重放一致，报表
+    # 延迟不随账本行数线性增长（R2 口径不变）。
+    return billing.ledger_report(list(usages))
 
 
 def _usage_tuple(row: Any) -> "tuple[str, int, int, int, int]":
@@ -749,17 +686,23 @@ def usage_events(
     page_billing = BillingEngine(
         _price_table(str(row["model"] or "") for row in rows)
     )
+    page_costs = page_billing.estimate_costs([
+        (
+            str(row["model"] or "") or "unknown",
+            int(row["tokens_in"] or 0),
+            int(row["tokens_out"] or 0),
+            int(row["tokens_cache_read"] or 0) if "tokens_cache_read" in row.keys() else 0,
+            int(row["tokens_cache_write"] or 0) if "tokens_cache_write" in row.keys() else 0,
+        )
+        for row in rows
+    ])
     events: List[Dict[str, Any]] = []
-    for row in rows:
+    for row, cost in zip(rows, page_costs):
         model = str(row["model"] or "")
         tokens_in = int(row["tokens_in"] or 0)
         tokens_out = int(row["tokens_out"] or 0)
         cache_read = int(row["tokens_cache_read"] or 0) if "tokens_cache_read" in row.keys() else 0
         cache_write = int(row["tokens_cache_write"] or 0) if "tokens_cache_write" in row.keys() else 0
-        cost = page_billing.estimate_cost(
-            model or "unknown", tokens_in, tokens_out,
-            cache_read=cache_read, cache_write=cache_write,
-        )
         events.append(
             {
                 "id": int(row["id"]),
