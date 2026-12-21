@@ -3074,7 +3074,10 @@ begin
     { 16 = FILE_ATTRIBUTE_DIRECTORY；同名目录不动。 }
     if (FindRec.Attributes and 16) = 0 then
     begin
-      if DeleteFile(Dir + '\' + FindRec.Name) then
+      { 删后显性化（第一百零一批 C）：裸 DeleteFile 失败静默，
+        探针残留卸载仍报成功；改走 TryDeleteOwnedFile 登记
+        UninstallResidue，usPostUninstall 点名告知。 }
+      if TryDeleteOwnedFile(Dir + '\' + FindRec.Name) then
         Result := Result + 1;
     end;
   until not FindNext(FindRec);
@@ -3090,15 +3093,18 @@ var
 begin
   if (LogsDir = '') or (not DirExists(LogsDir)) then
     Exit;
-  DeleteFile(LogsDir + '\bootstrap.log');
-  DeleteFile(LogsDir + '\bootstrap.log.1');
-  DeleteFile(LogsDir + '\bootstrap.log.2');
-  DeleteFile(LogsDir + '\bootstrap.log.lock');
+  { 删后显性化（第一百零一批 C，同探针）：裸 DeleteFile 失败
+    静默，含堆栈/路径的日志残留卸载仍报成功；改走
+    TryDeleteOwnedFile 登记残留清单点名告知。 }
+  TryDeleteOwnedFile(LogsDir + '\bootstrap.log');
+  TryDeleteOwnedFile(LogsDir + '\bootstrap.log.1');
+  TryDeleteOwnedFile(LogsDir + '\bootstrap.log.2');
+  TryDeleteOwnedFile(LogsDir + '\bootstrap.log.lock');
   if FindFirst(LogsDir + '\bootstrap.log.rolltmp-*', FindRec) then
   begin
     repeat
       if (FindRec.Attributes and 16) = 0 then
-        DeleteFile(LogsDir + '\' + FindRec.Name);
+        TryDeleteOwnedFile(LogsDir + '\' + FindRec.Name);
     until not FindNext(FindRec);
     FindClose(FindRec);
   end;
@@ -3267,8 +3273,13 @@ begin
       .jarvis-startup-probe-* 是启动探针临时文件。归属未确认就一个都不碰。 }
     if UninstallDataDirOwned and DirExists(UninstallDataDir) then
     begin
-      DeleteFile(UninstallDataDir + '\run\instance.json');
-      DeleteFile(UninstallDataDir + '\config\current_url.txt');
+      { 删后显性化（第一百零一批 C，同第一百批 C 免密凭据族）：
+        此前裸 DeleteFile 返回值被忽略、不登记残留，痕迹被锁
+        （桌面壳/杀毒占用）残留时卸载仍报成功，「上次怎么
+        登录、数据在哪」仍写在磁盘上。改走 TryDeleteOwnedFile
+        登记 UninstallResidue 点名告知（静默写日志）。 }
+      TryDeleteOwnedFile(UninstallDataDir + '\run\instance.json');
+      TryDeleteOwnedFile(UninstallDataDir + '\config\current_url.txt');
       DeleteStartupProbes(UninstallDataDir);
       { 本机免密登录凭据族（第七十一批 C）：desktop\auto-login.bin 是
         DPAPI 加密的登录口令、auto-login-consent.json 是免密同意记录，
@@ -3292,7 +3303,7 @@ begin
       if SameDir(UninstallDataDir, ExpandConstant('{#LegacyDataDir}')) then
       begin
         DeleteBootstrapLogFamily(ExpandConstant('{localappdata}\Jarvis\logs'));
-        DeleteFile(ExpandConstant('{localappdata}\Jarvis\desktop.json'));
+        TryDeleteOwnedFile(ExpandConstant('{localappdata}\Jarvis\desktop.json'));
       end;
     end;
   end;
