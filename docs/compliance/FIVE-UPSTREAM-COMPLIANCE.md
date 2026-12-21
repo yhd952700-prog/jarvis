@@ -1792,7 +1792,7 @@ International License and credited to NVIDIA where Settings lists it.
 ## Paperclip
 移植包：`src/integrations/paperclip/`
 
-#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `6812e731e29f4403f57d6abac703b034`, 100246 bytes, verbatim)
+#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `d1109370ad4ffbf7ef532ad90e7b3c04`, 100846 bytes, verbatim)
 
 ````markdown
 # Third-party notices — Paperclip ports
@@ -3585,9 +3585,21 @@ SOFTWARE.
   refused); JARVIS forecast-presentation criteria preserved
   verbatim (80000-case differential parity vs deleted Python, 0
   mismatches).
+
+## Dual-engine 107th batch A: scenario defaults core (2026-12-21)
+- sidecar/src/scenario-defaults.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE). IPC metrics.scenario_defaults
+  with global_legacy envelope guard (payload
+  space_id/scenario_defaults_space_id cross-space claim
+  refused); JARVIS scenario-defaults criteria preserved
+  verbatim (80000-case differential parity vs deleted Python, 0
+  mismatches).
 ````
 
-#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `90e0c52c34b2565d7f19a4cceb0a6f03`, 186173 bytes, verbatim)
+#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `36e2823b8dde373891d33b94736fbaf4`, 188031 bytes, verbatim)
 
 ````json
 {
@@ -5725,6 +5737,29 @@ SOFTWARE.
         "src/common/metrics_registry.py"
       ],
       "wiring_status": "wired default on: forecast presentation judgement"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed)",
+      "jarvis_path": "src/dual_engine/scenario_defaults.py",
+      "jarvis_paths": [
+        "src/dual_engine/scenario_defaults.py",
+        "sidecar/src/scenario-defaults.ts",
+        "src/common/metrics_registry.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine 107th batch A (2026-12-21): scenario-defaults judgement (unit cost from known spend per completed task, lead days/sigma from cycle percentiles, defect rate from terminal tasks, volatility as daily-cost coefficient of variation, no-basis fields honestly None, half-even rounding) true-ported to TypeScript sole authority sidecar/src/scenario-defaults.ts (IPC metrics.scenario_defaults, global_legacy envelope guard, fail-closed no fallback); Python src/common/metrics_registry.py scenario_defaults judgement deleted, adapter only over src/dual_engine/scenario_defaults.py (ledger rows stay Python; only typed aggregate facts -- counts and numeric bucket facts -- cross IPC; assumption text refills locally). Validator judgement form after packages/shared/src/validators/*; JARVIS criteria preserved verbatim (80000-case differential parity vs deleted Python, 0 mismatches).",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/scenario-defaults.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/common/metrics_registry.py"
+      ],
+      "wiring_status": "wired default on: scenario defaults judgement"
     }
   ],
   "note": "Per-module SBOM registration (source of truth for the ported-upstream components). Merged into the root CycloneDX SBOM docs/compliance/sbom-cyclonedx.json by scripts/generate_sbom.py (ported-components step reads this file); do not hand-edit the generated root inventory.",
