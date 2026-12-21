@@ -73,6 +73,7 @@ on:
       - "src/tasks/notify_text.py"
       - "src/tasks/briefing_speech.py"
       - "src/ai/orchestration.py"
+      - "src/gateway/skill_library.py"
       - "src/integrations/openclaw/utf16_slice.py"
       - "src/ai/evidence_chain.py"
       - "src/gateway/dashboard.py"
@@ -258,6 +259,7 @@ on:
       - "src/tasks/notify_text.py"
       - "src/tasks/briefing_speech.py"
       - "src/ai/orchestration.py"
+      - "src/gateway/skill_library.py"
       - "src/integrations/openclaw/utf16_slice.py"
       - "src/ai/evidence_chain.py"
       - "src/gateway/dashboard.py"
@@ -548,6 +550,7 @@ jobs:
             tests/test_dual_engine_utf16_slice.py \
             tests/test_dual_engine_assignment_select.py \
             tests/test_dual_engine_aggregate_result.py \
+            tests/test_dual_engine_skill_usage.py \
             tests/test_dual_engine_protocol_jsonschema_equivalence.py \
             tests/test_dual_engine_recovery.py \
             tests/test_dual_engine_routines_schedule.py \
