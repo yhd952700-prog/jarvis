@@ -1910,3 +1910,15 @@ SOFTWARE.
   refused); JARVIS contract-expiry criteria preserved
   verbatim (80000-case differential parity vs deleted Python, 0
   mismatches).
+
+## Dual-engine 117th batch A: inbox triage core (2026-12-21)
+- sidecar/src/inbox-triage.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE). IPC inbox.triage
+  under the global_legacy envelope (payload
+  space_id/inbox_triage_space_id cross-space claim
+  refused); JARVIS inbox-triage criteria preserved
+  verbatim (80000-case differential parity vs deleted Python, 0
+  mismatches).

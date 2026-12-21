@@ -1792,7 +1792,7 @@ International License and credited to NVIDIA where Settings lists it.
 ## Paperclip
 移植包：`src/integrations/paperclip/`
 
-#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `4a183af341fb9dbf95faf378a5938fbb`, 106237 bytes, verbatim)
+#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `397cf0bff0665544e07dae931cfdd896`, 106803 bytes, verbatim)
 
 ````markdown
 # Third-party notices — Paperclip ports
@@ -3707,9 +3707,21 @@ SOFTWARE.
   refused); JARVIS contract-expiry criteria preserved
   verbatim (80000-case differential parity vs deleted Python, 0
   mismatches).
+
+## Dual-engine 117th batch A: inbox triage core (2026-12-21)
+- sidecar/src/inbox-triage.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE). IPC inbox.triage
+  under the global_legacy envelope (payload
+  space_id/inbox_triage_space_id cross-space claim
+  refused); JARVIS inbox-triage criteria preserved
+  verbatim (80000-case differential parity vs deleted Python, 0
+  mismatches).
 ````
 
-#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `3b3e23eb1a11519644a40c8371a1f654`, 206363 bytes, verbatim)
+#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `03893b37f5eb1f71cf1708a303251ea9`, 208298 bytes, verbatim)
 
 ````json
 {
@@ -6077,6 +6089,29 @@ SOFTWARE.
         "src/ai/contract_expiry.py"
       ],
       "wiring_status": "wired default on: contract expiry judgement"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no verdict fabricated)",
+      "jarvis_path": "src/dual_engine/inbox_triage.py",
+      "jarvis_paths": [
+        "src/dual_engine/inbox_triage.py",
+        "sidecar/src/inbox-triage.ts",
+        "src/ai/inbox_triage.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine 117th batch A (2026-12-21): inbox-triage judgement (rule category weights with title/sender hits outweighing text hits, tie order spam/system/supplier/inquiry, other fallback, reason needle selection, priority, points plan, draft/todo variant and subject truncation plan) true-ported to TypeScript sole authority sidecar/src/inbox-triage.ts (IPC inbox.triage, global_legacy envelope guard, fail-closed no fallback); Python src/ai/inbox_triage.py judgement deleted, adapter only over src/dual_engine/inbox_triage.py (injection inspection/credential scrub/sentence splitting stays Python; only typed facts -- per-needle hit location codes, high-hint hit booleans, instruction-like outcome, sentence count, title presence -- cross IPC; sender/title/text/channel and needle text never cross). Validator judgement form after packages/shared/src/validators/*; JARVIS criteria preserved verbatim (80000-case differential parity vs deleted Python, 0 mismatches).",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/inbox-triage.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/ai/inbox_triage.py"
+      ],
+      "wiring_status": "wired default on: inbox triage judgement"
     }
   ],
   "note": "Per-module SBOM registration (source of truth for the ported-upstream components). Merged into the root CycloneDX SBOM docs/compliance/sbom-cyclonedx.json by scripts/generate_sbom.py (ported-components step reads this file); do not hand-edit the generated root inventory.",

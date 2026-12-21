@@ -312,6 +312,7 @@ export const METHOD_SCHEMAS: Record<
   "teach.draft": opMethod(1),
   "log.cluster": opMethod(1),
   "contract.expiry": opMethod(1),
+  "inbox.triage": opMethod(1),
   // Runtime contract only (agent.step unwired, fail-closed in
   // dispatchRuntime); schema defined once in runtime-contract.ts.
   "runtime.agent": RUNTIME_METHOD_SCHEMA,
