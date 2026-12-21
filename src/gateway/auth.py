@@ -1854,7 +1854,7 @@ def _recovery_rotate_recommended() -> bool:
 def _request_is_local(request: Request) -> bool:
     """请求是否来自本机回环（已配对的手机中继也在此列）。"""
     try:
-        from .accounts import request_is_local
+        from .owner_data import request_is_local
 
         return bool(request_is_local(request))
     except Exception:  # noqa: BLE001 - 判定失败按"非本机"处理，宁严不宽

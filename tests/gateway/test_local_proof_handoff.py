@@ -568,7 +568,7 @@ def test_audit_write_failure_is_reported_without_blocking_recovery(
     from src.gateway.main import get_app
 
     with TestClient(get_app()) as client:
-        with caplog.at_level(logging.WARNING, logger="src.gateway.accounts"):
+        with caplog.at_level(logging.WARNING, logger="src.gateway.owner_data"):
             local = client.post("/v1/accounts/recovery/local")
             assert local.status_code == 200, local.text
             payload = local.json()

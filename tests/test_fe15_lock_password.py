@@ -1,4 +1,4 @@
-"""fe15 片A: 操作台设锁密码专门流程真接 (防锁死补齐).
+"""fe15 操作台锁（批3归一主人凭据，2026-12-21 Hughes 组6批准）.
 
 Backend contract already existed (PBKDF2 hash on disk, owner gate,
 423 while locked); the deferred piece was the dedicated set/change/
@@ -45,7 +45,21 @@ def _client(store, root=True):
     return TestClient(app, raise_server_exceptions=False)
 
 
-# --- 防锁死: 未设密码不得锁定 -------------------------------------------
+
+def _seed_legacy_password(store, password="first-pw-1"):
+    """模拟批3前已落盘的旧独立锁密码哈希（迁移路径种子）。"""
+    import hashlib, secrets as _secrets
+    salt = _secrets.token_hex(16)
+    digest = hashlib.pbkdf2_hmac(
+        "sha256", password.encode("utf-8"), bytes.fromhex(salt), 120_000).hex()
+    def fn(data):
+        rec = dict(data.get("lock") or {})
+        rec.update({"salt": salt, "hash": digest})
+        data["lock"] = rec
+    store._mutate(fn)
+
+
+# --- 防锁死: 无主人凭据且无旧密码不得锁定 --------------------------------
 
 def test_fe15_lock_without_password_refused(store):
     with pytest.raises(ValueError):
@@ -57,96 +71,59 @@ def test_fe15_gateway_lock_without_password_400(store):
     resp = _client(store).post("/v1/ops/lock")
     assert resp.status_code == 400
     assert resp.json()["detail"]["code"] == "ops_lock_no_password"
-    # Not locked: other ops endpoints stay reachable (no lockout).
     assert _client(store).get("/v1/ops/lock/status").json()["locked"] is False
 
 
-# --- 设锁 / 改密验当前 ----------------------------------------------------
+# --- 批3: 独立锁密码退役 ---------------------------------------------------
 
-def test_fe15_set_then_change_requires_current(store):
-    ops.set_lock_password("first-pw-1", store=store)
-    raw = store.path.read_text(encoding="utf-8")
-    assert "first-pw-1" not in raw  # hash only, never plaintext
+def test_batch3_set_clear_password_endpoints_deleted(store):
+    client = _client(store)
+    assert client.post("/v1/ops/lock/set-password",
+                       json={"password": "first-pw-1"}).status_code == 404
+    assert client.post("/v1/ops/lock/clear-password",
+                       json={"password": "first-pw-1"}).status_code == 404
+    assert not hasattr(ops, "set_lock_password")
+    assert not hasattr(ops, "clear_lock_password")
+
+
+def test_batch3_unlock_with_owner_credential_verifier(store):
+    ops.lock_console(can_unlock=True, store=store)
     with pytest.raises(PermissionError):
-        ops.set_lock_password("second-pw-2", store=store)
-    with pytest.raises(PermissionError):
-        ops.set_lock_password("second-pw-2", current_password="wrong",
-                              store=store)
-    ops.set_lock_password("second-pw-2", current_password="first-pw-1",
-                          store=store)
-    ops.lock_console(store=store)
-    with pytest.raises(PermissionError):
-        ops.unlock_console("first-pw-1", store=store)
-    ops.unlock_console("second-pw-2", store=store)
+        ops.unlock_console("wrong", verifier=lambda pw: pw == "owner-pw",
+                           store=store)
+    ops.unlock_console("owner-pw", verifier=lambda pw: pw == "owner-pw",
+                       store=store)
     assert ops.lock_status(store=store)["locked"] is False
 
 
-def test_fe15_short_password_refused(store):
-    with pytest.raises(ValueError):
-        ops.set_lock_password("12345", store=store)
-    assert ops.lock_status(store=store)["password_set"] is False
-
-
-def test_fe15_gateway_change_wrong_current_403(store):
-    client = _client(store)
-    assert client.post("/v1/ops/lock/set-password",
-                       json={"password": "first-pw-1"}).status_code == 200
-    resp = client.post("/v1/ops/lock/set-password",
-                       json={"password": "second-pw-2"})
-    assert resp.status_code == 403
-    assert resp.json()["detail"]["code"] == "ops_lock_bad_current"
-    resp = client.post(
-        "/v1/ops/lock/set-password",
-        json={"password": "second-pw-2", "current_password": "first-pw-1"})
-    assert resp.status_code == 200
-    assert resp.json()["password_set"] is True
-
-
-# --- 解除锁密码 ------------------------------------------------------------
-
-def test_fe15_clear_requires_current_and_unlocks_state(store):
-    ops.set_lock_password("first-pw-1", store=store)
-    with pytest.raises(PermissionError):
-        ops.clear_lock_password("wrong", store=store)
-    status = ops.clear_lock_password("first-pw-1", store=store)
-    assert status["password_set"] is False
+def test_batch3_legacy_password_unlocks_once_and_is_cleared(store):
+    _seed_legacy_password(store)
+    assert ops.lock_status(store=store)["password_set"] is True
+    ops.lock_console(store=store)  # 旧密码在位可锁，不锁死
+    ops.unlock_console("first-pw-1", store=store)
+    status = ops.lock_status(store=store)
     assert status["locked"] is False
-    with pytest.raises(ValueError):  # cleared: locking refused again
+    assert status["password_set"] is False  # 迁移完成，旧哈希已清
+    with pytest.raises(ValueError):  # 清后无主人凭据不得再锁
         ops.lock_console(store=store)
 
 
-def test_fe15_gateway_clear_while_locked_423(store):
-    client = _client(store)
-    client.post("/v1/ops/lock/set-password", json={"password": "first-pw-1"})
-    client.post("/v1/ops/lock")
-    resp = client.post("/v1/ops/lock/clear-password",
-                       json={"password": "first-pw-1"})
-    assert resp.status_code == 423  # must unlock first, no bypass
-    client.post("/v1/ops/unlock", json={"password": "first-pw-1"})
-    resp = client.post("/v1/ops/lock/clear-password",
-                       json={"password": "first-pw-1"})
-    assert resp.status_code == 200
-    assert resp.json()["password_set"] is False
-
-
-def test_fe15_gateway_non_owner_refused(store):
+def test_batch3_gateway_non_owner_refused(store):
     client = _client(store, root=False)
-    assert client.post("/v1/ops/lock/set-password",
-                       json={"password": "first-pw-1"}).status_code == 403
-    assert client.post("/v1/ops/lock/clear-password",
-                       json={"password": "first-pw-1"}).status_code == 403
     assert client.get("/v1/ops/lock/status").status_code == 403
+    assert client.post("/v1/ops/lock").status_code == 403
+    assert client.post("/v1/ops/unlock",
+                       json={"password": "x"}).status_code == 403
 
 
 # --- 解锁限速 ---------------------------------------------------------------
 
 def test_fe15_unlock_rate_limited_after_repeated_failures(store):
-    ops.set_lock_password("first-pw-1", store=store)
+    _seed_legacy_password(store)
     ops.lock_console(store=store)
     for _ in range(5):
         with pytest.raises(PermissionError):
             ops.unlock_console("wrong", store=store)
-    # Even the correct password waits out the cooldown.
     with pytest.raises(ops.OpsLockRateLimited):
         ops.unlock_console("first-pw-1", store=store)
     status = ops.lock_status(store=store)
@@ -155,9 +132,9 @@ def test_fe15_unlock_rate_limited_after_repeated_failures(store):
 
 
 def test_fe15_gateway_unlock_rate_limited_429(store):
+    _seed_legacy_password(store)
     client = _client(store)
-    client.post("/v1/ops/lock/set-password", json={"password": "first-pw-1"})
-    client.post("/v1/ops/lock")
+    assert client.post("/v1/ops/lock").status_code == 200
     for _ in range(5):
         assert client.post("/v1/ops/unlock",
                            json={"password": "wrong"}).status_code == 403
@@ -167,17 +144,18 @@ def test_fe15_gateway_unlock_rate_limited_429(store):
 
 
 def test_fe15_successful_unlock_resets_failures(store):
-    ops.set_lock_password("first-pw-1", store=store)
-    ops.lock_console(store=store)
+    _seed_legacy_password(store)
+    verifier = lambda pw: pw == "owner-pw"  # noqa: E731
+    ops.lock_console(can_unlock=True, store=store)
     for _ in range(4):
         with pytest.raises(PermissionError):
-            ops.unlock_console("wrong", store=store)
-    ops.unlock_console("first-pw-1", store=store)
-    ops.lock_console(store=store)
-    for _ in range(4):  # counter was reset: still not rate-limited
+            ops.unlock_console("wrong", verifier=verifier, store=store)
+    ops.unlock_console("owner-pw", verifier=verifier, store=store)
+    ops.lock_console(can_unlock=True, store=store)
+    for _ in range(4):
         with pytest.raises(PermissionError):
-            ops.unlock_console("wrong", store=store)
-    ops.unlock_console("first-pw-1", store=store)
+            ops.unlock_console("wrong", verifier=verifier, store=store)
+    ops.unlock_console("owner-pw", verifier=verifier, store=store)
 
 
 # --- 前端真接契约 -----------------------------------------------------------

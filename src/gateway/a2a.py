@@ -21,7 +21,7 @@
 13. 派活排队＋限流
 14. 失败主动报（只推三类：做完了 / 卡住了 / 要他拍板）
 15. 启动自检接口
-16. 报错说人话（映射层；accounts.py:324 与 local_proof.py:161 的 403 文案不动）
+16. 报错说人话（映射层；owner_data.py 与 local_proof.py:161 的 403 文案不动）
 17. 恢复码提醒＋恢复入口（接线已有恢复码机制，不重写认证核心）
 18. 多设备同步一套数据（同一账号一份数据，后到为准＋冲突留记录）
 19. 每天早上 8 点推今天待办（走现有例程机制，见 ``src/tasks/routines.py``）
@@ -1560,7 +1560,7 @@ def run_startup_checks() -> List[Dict[str, Any]]:
 def humanize_error(text: str) -> Dict[str, Any]:
     """把面向 Hughes 的报错翻成人话。只做文案映射，不改鉴权逻辑。
 
-    注意：src/gateway/accounts.py:324 与 src/gateway/local_proof.py:161
+    注意：src/gateway/owner_data.py:324 与 src/gateway/local_proof.py:161
     的 403 文案是禁区，本函数不碰它们；这里只翻译调用方传进来的文本。
     """
     raw = str(text or "")

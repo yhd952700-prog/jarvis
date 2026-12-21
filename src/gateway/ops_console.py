@@ -35,11 +35,6 @@ class PasswordIn(BaseModel):
     password: str = Field(..., min_length=1, max_length=200)
 
 
-class SetPasswordIn(BaseModel):
-    password: str = Field(..., min_length=1, max_length=200)
-    # Required only when a password already exists (change flow);
-    # first-time set omits it. Never logged or echoed.
-    current_password: Optional[str] = Field(default=None, max_length=200)
 
 
 def build_router(viewer_dependency: Optional[Callable[..., Any]] = None,
@@ -65,6 +60,21 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None,
         from .approvals import _principal
 
         return _principal(viewer) or "owner"
+
+    def _owner_credential_exists(actor: str) -> bool:
+        try:
+            from .auth import resolve_secret_store
+            return resolve_secret_store().credential_for(actor) is not None
+        except Exception:  # noqa: BLE001 - unreadable store = no credential
+            return False
+
+    def _verify_owner_credential(actor: str, password: str) -> bool:
+        try:
+            from .auth import resolve_secret_store, verify_credential
+            record = resolve_secret_store().credential_for(actor)
+            return bool(record) and verify_credential(password, record)
+        except Exception:  # noqa: BLE001
+            return False
 
     @router.get("/layer0")
     def get_layer0(viewer: Any = Depends(dependency)) -> Dict[str, Any]:
@@ -172,52 +182,30 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None,
     @router.get("/lock/status")
     def get_lock_status(viewer: Any = Depends(dependency)) -> Dict[str, Any]:
         _guard(viewer, allow_locked=True)
-        return ops.lock_status(store=_get_store())
-
-    @router.post("/lock/set-password")
-    def post_set_password(body: SetPasswordIn, viewer: Any = Depends(dependency)) -> Dict[str, Any]:
-        _guard(viewer)
-        try:
-            return ops.set_lock_password(
-                body.password, current_password=body.current_password,
-                actor=_actor(viewer), store=_get_store())
-        except PermissionError as exc:
-            raise HTTPException(status_code=403, detail={
-                "code": "ops_lock_bad_current",
-                "message": "当前操作台锁密码不正确，改密码前先填对当前密码"}) from exc
-        except ValueError as exc:
-            raise HTTPException(status_code=400, detail={
-                "code": "ops_lock_weak",
-                "message": "锁密码至少 6 位，建议用更长的口令"}) from exc
-
-    @router.post("/lock/clear-password")
-    def post_clear_password(body: PasswordIn, viewer: Any = Depends(dependency)) -> Dict[str, Any]:
-        # Not allow_locked: a locked console must be unlocked first,
-        # clearing can never bypass the lock.
-        _guard(viewer)
-        try:
-            return ops.clear_lock_password(
-                body.password, actor=_actor(viewer), store=_get_store())
-        except PermissionError as exc:
-            raise HTTPException(status_code=403, detail={
-                "code": "ops_lock_bad_current",
-                "message": "当前操作台锁密码不正确，解除前先填对当前密码"}) from exc
+        status = ops.lock_status(store=_get_store())
+        # 批3：解锁凭据归一主人凭据；password_set 表示"有路可解锁"。
+        owner_cred = _owner_credential_exists(_actor(viewer))
+        status["credential_source"] = (
+            "owner" if owner_cred else
+            "legacy_ops" if status["password_set"] else "none")
+        status["password_set"] = bool(owner_cred or status["password_set"])
+        return status
 
     @router.post("/lock")
     def post_lock(viewer: Any = Depends(dependency)) -> Dict[str, Any]:
         _guard(viewer)
         try:
-            return ops.lock_console(actor=_actor(viewer), store=_get_store())
+            return ops.lock_console(actor=_actor(viewer), can_unlock=_owner_credential_exists(_actor(viewer)), store=_get_store())
         except ValueError as exc:
             raise HTTPException(status_code=400, detail={
                 "code": "ops_lock_no_password",
-                "message": "尚未设锁密码，先设锁密码再锁定（防锁死）"}) from exc
+                "message": "主人凭据尚未设置，先设置主人凭据再锁定（防锁死）"}) from exc
 
     @router.post("/unlock")
     def post_unlock(body: PasswordIn, viewer: Any = Depends(dependency)) -> Dict[str, Any]:
         _guard(viewer, allow_locked=True)
         try:
-            return ops.unlock_console(body.password, actor=_actor(viewer), store=_get_store())
+            return ops.unlock_console(body.password, actor=_actor(viewer), verifier=lambda pw: _verify_owner_credential(_actor(viewer), pw), store=_get_store())
         except ops.OpsLockRateLimited as exc:
             raise HTTPException(status_code=429, detail={
                 "code": "ops_lock_rate_limited",
@@ -226,7 +214,7 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None,
         except PermissionError as exc:
             raise HTTPException(status_code=403, detail={
                 "code": "ops_lock_bad_password",
-                "message": "操作台锁密码不正确"}) from exc
+                "message": "主人凭据不正确"}) from exc
 
     @router.get("/daily-summary")
     def get_daily(day: Optional[str] = Query(default=None),

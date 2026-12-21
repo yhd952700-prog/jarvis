@@ -11,7 +11,7 @@ import pytest
 from fastapi import HTTPException
 
 from src.gateway import policy
-from src.gateway.accounts import _require_local_or_token
+from src.gateway.owner_data import _require_local_or_token
 
 
 class _Client:
