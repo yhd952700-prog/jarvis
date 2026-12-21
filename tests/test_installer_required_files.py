@@ -497,7 +497,7 @@ def test_nsi_and_ps1_stop_running_jarvis_before_clearing_dual_roots():
 
     ps1 = PS1.read_text(encoding="utf-8-sig")
     assert "src.desktop stop" in ps1, "PS1 覆盖复制未先停服"
-    stop_at = ps1.index("src.desktop")
+    stop_at = ps1.index("src.desktop stop")
     assert stop_at < ps1.index("# OVERLAY-CLEAR-BEGIN"), (
         "PS1 停服不在清双引擎根之前")
     # SkipCopy 面文件已由 NSIS 解压（NSI 已停服），PS1 不得再停

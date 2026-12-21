@@ -8,13 +8,26 @@
 #      数据放到 D:\JarvisData（无 D 盘时 %LOCALAPPDATA%\Jarvis\data），
 #      建桌面 / 开始菜单快捷方式；首次启动弹出设置向导（数据目录、管理员账号、模型）。
 # 不含任何模型 Key：Key 由你在首次向导里自己填，加密存在数据目录，安装器不写 Key。
-# 卸载：直接删除程序目录即可，数据目录默认保留（删程序不会删数据）；
-#      HKCU\Environment 的 JARVIS_UPGRADE_* 三个升级环境值请一并删除
-#      （ISS/NSI 卸载器会自动删，zip 面无卸载器）；数据目录里的
-#      desktop\auto-login.bin（DPAPI 加密的本机免密登录口令）与
-#      desktop\auto-login-consent.json（免密同意记录，及同名 .tmp
-#      残件）也请一并删除，否则保留数据重装会静默恢复免密登录
-#      （ISS/NSI 卸载器无条件自动删这一族，第七十一批 C）。
+# 卸载：zip 面无卸载器，手动卸载请按 ISS/NSI 卸载器的同序做
+#      （第七十二批 C），数据目录默认保留（删程序不会删数据）：
+#      1) 先退出托盘里的贾维斯停服，再在程序目录里运行
+#         runtime\python.exe -m src.desktop autostart disable
+#         --root <程序目录> 关闭开机自启（HKCU Run 的 JarvisAIOS
+#         值指向程序目录里的 pythonw.exe，不关则每次登录报错）；
+#      2) 运行程序目录 signing\移除测试证书.cmd 移除自有测试证书
+#         （只删工具自己装入的；工具与所有权记录都在程序目录里，
+#         删掉程序目录后就无法再干净移除，证书会一直被信任）；
+#      3) 再直接删除程序目录；
+#      4) 删除桌面与开始菜单（顶层 Jarvis.lnk 与 Jarvis 组）里
+#         指向已删程序目录的快捷方式，并删除登记
+#         HKCU\Software\LIUHAO GLOBAL\Jarvis（InstallDir/Version/
+#         DataDir 三值）与 HKCU\Environment 的 JARVIS_UPGRADE_*
+#         三个升级环境值（ISS/NSI 卸载器会自动删这些）；
+#      5) 数据目录里的 desktop\auto-login.bin（DPAPI 加密的本机
+#         免密登录口令）与 desktop\auto-login-consent.json（免密
+#         同意记录，及同名 .tmp 残件）也请一并删除，否则保留数据
+#         重装会静默恢复免密登录（ISS/NSI 卸载器无条件自动删
+#         这一族，第七十一批 C）。
 
 [CmdletBinding()]
 param(
