@@ -357,12 +357,16 @@ class CodeRunnerTool(BaseTool):
                 + (backend._unavailable_reason or "RestrictedPython not installed")
             )
 
+        from ..runtime_scope import resolve_space_id
+
         execution_id = f"coderunner-{uuid.uuid4().hex[:12]}"
         exec_result = backend.execute(
             execution_id=execution_id,
             command=[sys.executable, "-c", code],
             timeout=max(1, int(timeout)),
-            space_id=space_id or None,
+            # Bound runtime scope wins over the model-visible
+            # space_id argument; neither = REJECTED by the gate.
+            space_id=resolve_space_id(space_id),
         )
 
         if not exec_result.success:

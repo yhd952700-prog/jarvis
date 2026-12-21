@@ -2027,16 +2027,40 @@ class JarvisAssistant:
                     # 触发时状态面显示「停止请求中」直到本调用返回。
                     from src.kernels.memory import memory_space_context
 
-                    with track_inflight("tool_dispatch", cancellable=False), \
-                            memory_space_context(session_space):
-                        # B-11：工具执行期绑定会话 Space，kernel 记忆
-                        # 读写只在该 Space 内（search_memory 等）。
-                        result = self.tools.execute(
-                            tool.tool_id, exec_args,
-                            principal_id=self.audit_principal,
-                            correlation_id=self.last_turn_correlation_id or None,
-                            sensitive_input_keys=sensitive_keys,
-                        )
+                    from .runtime_scope import (
+                        ScopeSwitchRefused,
+                        ensure_space_scope,
+                    )
+
+                    try:
+                        with track_inflight("tool_dispatch",
+                                            cancellable=False), \
+                                ensure_space_scope(
+                                    session_space or "",
+                                    agent_id=agent_id,
+                                    system_reason="chat tool execution"), \
+                                memory_space_context(session_space):
+                            # B-11：工具执行期绑定会话 Space，kernel 记忆
+                            # 读写只在该 Space 内（search_memory 等）；
+                            # runtime scope 同步绑定，sandbox 等下游
+                            # 执行面拿到真实 Space 归属（无 Bot 的账号级
+                            # 会话 = global_legacy 桶，与记忆口径一致）。
+                            result = self.tools.execute(
+                                tool.tool_id, exec_args,
+                                principal_id=self.audit_principal,
+                                correlation_id=(
+                                    self.last_turn_correlation_id or None),
+                                sensitive_input_keys=sensitive_keys,
+                            )
+                    except ScopeSwitchRefused as exc:
+                        # 已绑定另一 Space 时绝不跨 Space 执行。
+                        _complete()
+                        notify_tool_finished(
+                            agent_id, tool.name, success=False)
+                        return _tool_failure(
+                            "forbidden",
+                            f"工具执行 Space 与当前绑定不一致，已拒绝：{exc}",
+                            code="space_scope_mismatch")
                 except Exception as exc:
                     _complete()
                     notify_tool_finished(

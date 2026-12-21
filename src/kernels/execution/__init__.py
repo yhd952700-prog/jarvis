@@ -1412,7 +1412,14 @@ class ActionExecutor:
                     max_workers=1, thread_name_prefix="action-timeout"
                 )
                 try:
+                    # Worker threads do not inherit ContextVars: carry
+                    # the caller's context (bound Space scope,
+                    # correlation id) into the executor thread, as the
+                    # parallel-wave pool already does. Without this a
+                    # goal bound to a Space loses its attribution at
+                    # exactly the tool-execution hop.
                     future = pool.submit(
+                        contextvars.copy_context().run,
                         invoke_capability_executor,
                         executor,
                         action.capability_id,
