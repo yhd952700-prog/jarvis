@@ -163,6 +163,10 @@ INSTALL_ROOTS = (
     # Package-internal version marker; installed at the app root so
     # `versioning.read_current_version` keeps working without pyproject edits.
     "JARVIS_RELEASE.json",
+    # Frontend contract signature at app root (console_contract
+    # FRONTEND_CONTRACT_RELPATH); missing here made validate_release_zip
+    # reject the whole upgrade package (2026-12-21 windows runner).
+    "frontend-contract.json",
 )
 _DEFAULT_INSTALL_ROOTS = INSTALL_ROOTS
 _IN_FLIGHT_PHASES = ("backing_up", "applying", "self_checking", "rolling_back")

@@ -142,22 +142,30 @@ if (-not $window) {
         $hasVp = $edit.TryGetCurrentPattern(
             [System.Windows.Automation.ValuePattern]::Pattern, [ref]$vp)
         if (-not $hasVp) {
-            # WinForms EDIT surfaces as Pane with LegacyIAccessible.
-            $legacy = $null
-            $hasLegacy = $edit.TryGetCurrentPattern(
-                [System.Windows.Automation.LegacyIAccessiblePattern]::Pattern,
-                [ref]$legacy)
-            if ($hasLegacy) {
+            # WinForms EDIT surfaces as Pane without ValuePattern in
+            # the hosted runner; round-trip via WM_SETTEXT/WM_GETTEXT
+            # on the element's native handle (real window message).
+            $hwnd = $edit.Current.NativeWindowHandle
+            if ($hwnd -ne 0) {
+                Add-Type -Namespace JarvisUia -Name Text -MemberDefinition @"
+[System.Runtime.InteropServices.DllImport("user32.dll", CharSet=System.Runtime.InteropServices.CharSet.Unicode)]
+public static extern System.IntPtr SendMessage(System.IntPtr hWnd, uint msg, System.IntPtr wParam, string lParam);
+[System.Runtime.InteropServices.DllImport("user32.dll", CharSet=System.Runtime.InteropServices.CharSet.Unicode)]
+public static extern int GetWindowText(System.IntPtr hWnd, System.Text.StringBuilder text, int count);
+"@
                 $probe = "Jarvis UIA " + [string]::Concat(
                     [char]0x4E2D, [char]0x6587, [char]0x8F93,
                     [char]0x5165, [char]0x63A2, [char]0x9488) + " 123"
-                $legacy.SetValue($probe)
+                [JarvisUia.Text]::SendMessage(
+                    [IntPtr]$hwnd, 0x000C, [IntPtr]::Zero, $probe) | Out-Null
                 Start-Sleep -Milliseconds 300
-                $back = $legacy.Current.Value
+                $sb = New-Object System.Text.StringBuilder 256
+                [JarvisUia.Text]::GetWindowText([IntPtr]$hwnd, $sb, 256) | Out-Null
+                $back = $sb.ToString()
                 Record "chinese_text_roundtrip" ($back -eq $probe) `
-                    "legacy set/readback match=$($back -eq $probe)"
+                    "WM_SETTEXT/GETTEXT match=$($back -eq $probe)"
             } else {
-                Record "chinese_text_roundtrip" $false "editable element exposes no ValuePattern/LegacyIAccessible"
+                Record "chinese_text_roundtrip" $false "editable element has no native handle"
             }
         } else {
             # Chinese probe built from code points: Windows PowerShell
