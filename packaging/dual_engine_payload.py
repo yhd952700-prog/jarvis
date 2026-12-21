@@ -878,6 +878,7 @@ _REGISTERED_COMPONENTS = {
     ('paperclip-ledger-drilldown', '76e93e69032b5e95ea6023fbfba7c8f02b5ffb77', 'MIT', 'upstream_core_port', 'append', 'paperclip/dual-engine-ledger-drilldown'),
     ('paperclip-ops-activity', '76e93e69032b5e95ea6023fbfba7c8f02b5ffb77', 'MIT', 'upstream_core_port', 'append', 'paperclip/dual-engine-ops-activity'),
     ('paperclip-ops-guard', '76e93e69032b5e95ea6023fbfba7c8f02b5ffb77', 'MIT', 'upstream_core_port', 'append', 'paperclip/dual-engine-ops-guard'),
+    ('paperclip-ops-fleet', '76e93e69032b5e95ea6023fbfba7c8f02b5ffb77', 'MIT', 'upstream_core_port', 'append', 'paperclip/dual-engine-ops-fleet'),
     ('paperclip-release-record', '76e93e69032b5e95ea6023fbfba7c8f02b5ffb77', 'MIT', 'upstream_core_port', 'append', 'paperclip/dual-engine-release-record'),
     ('jarvis-go-engine', '1.0.0', 'Proprietary', 'first_party', 'append', 'jarvis-go-engine'),
 }

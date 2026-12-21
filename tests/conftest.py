@@ -1898,3 +1898,22 @@ def _ops_guard_ts_core(monkeypatch):
     client = contract.oneshot_client()
     monkeypatch.setattr(contract, "default_client", lambda: client)
     yield
+
+@pytest.fixture(autouse=True)
+def _ops_fleet_ts_core(monkeypatch):
+    """Ops fleet judgement sole authority is the TS core
+    (dual66 A): inject the explicit one-shot test transport so
+    ops fleet-view tests judge through
+    sidecar/src/ops-fleet.ts, never a Python copy.
+    Scoped to this core only; other cores keep their own
+    injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.ops_fleet as contract
+
+    client = contract.oneshot_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield

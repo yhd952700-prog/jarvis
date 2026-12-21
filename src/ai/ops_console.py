@@ -550,34 +550,100 @@ def layer0(*, pump_status: Optional[Dict[str, Any]] = None,
 # 2. Fleet / inbox / unit cost / routing / control
 # ---------------------------------------------------------------------------
 
+# Fleet-view judgement sole authority is the TS core
+# sidecar/src/ops-fleet.ts (dual66 A): this adapter only
+# identity-encodes str() forms to codes with truthiness
+# facts, asks the core for the judged bot_id codes (so
+# pump/store lookups key on the judged id), then passes
+# the looked-up paused/taken-over/probation facts back
+# for the row verdicts, so no bot id, bot name, pump
+# state text, probation level/pending value, current
+# item id or credential crosses IPC. Core unavailable
+# fails closed (raises); no Python fallback judgement
+# runs and no fleet view is fabricated. Bot/pump/store/
+# probation reads and row rendering stay Python.
+
 def fleet_view(*, bots: Optional[List[Dict[str, Any]]] = None,
                pump_status: Optional[Dict[str, Any]] = None,
                store: Optional[OpsStateStore] = None) -> Dict[str, Any]:
+    from src.dual_engine.ops_fleet import GLOBAL_SPACE, default_client
+
     store = store or get_ops_store()
     pumps = (pump_status if pump_status is not None else _default_pump_status()).get("pumps") or {}
-    items: List[Dict[str, Any]] = []
-    for bot in (bots if bots is not None else _default_bots()):
-        bot_id = str(bot.get("bot_id") or bot.get("name") or "")
-        probation: Dict[str, Any] = {}
+    bot_rows = bots if bots is not None else _default_bots()
+    codes: dict[str, int] = {}
+    texts: list[str] = []
+
+    def code_of(text: str) -> int:
+        if text not in codes:
+            codes[text] = len(texts)
+            texts.append(text)
+        return codes[text]
+
+    def fact(value: Any) -> dict[str, Any]:
+        """Shape conversion: truthiness + str-form code, no judgement."""
+        if not value:
+            return {"truthy": False, "code": None}
+        return {"truthy": True, "code": code_of(str(value))}
+
+    empty_code = code_of("")
+    paused_code = code_of("paused")
+    idle_code = code_of("idle")
+    promoted_code = code_of("promoted")
+    encoded = [{"id": fact(bot.get("bot_id")), "name": fact(bot.get("name"))}
+               for bot in bot_rows]
+    ids = default_client().call("fleet_ids", GLOBAL_SPACE, {
+        "bots": encoded, "empty_code": empty_code,
+    })
+    bot_id_codes = ids["bot_id_codes"]
+    facts: list[dict[str, Any]] = []
+    passthrough: list[dict[str, Any]] = []
+    for bot, bot_id_code in zip(bot_rows, bot_id_codes, strict=True):
+        bot_id = texts[bot_id_code]
+        probation: dict[str, Any] = {}
+        probation_error = False
         try:
             from src.ai.probation import probation_state
 
             probation = probation_state(bot)
         except Exception:  # noqa: BLE001
-            probation = {"state": "promoted"}
+            probation_error = True
         pump = pumps.get(bot_id) or {}
-        items.append({
-            "bot_id": bot_id,
-            "name": str(bot.get("name") or bot_id),
-            "state": str(pump.get("state") or ("paused" if store.is_paused(bot_id) else "idle")),
-            "probation_state": str(probation.get("state") or "promoted"),
-            "probation_level": probation.get("level"),
-            "pending_approvals": probation.get("pending_approvals", 0),
+        facts.append({
+            "bot_id_code": bot_id_code,
+            "name": fact(bot.get("name")),
+            "pump_state": fact(pump.get("state")),
             "paused": store.is_paused(bot_id),
             "taken_over": store.takeover_of(bot_id) is not None,
+            "probation_state": fact(probation.get("state")),
+            "probation_error": probation_error,
+        })
+        passthrough.append({"probation": probation, "pump": pump})
+    verdict = default_client().call("fleet_rows", GLOBAL_SPACE, {
+        "rows": facts,
+        "paused_code": paused_code,
+        "idle_code": idle_code,
+        "promoted_code": promoted_code,
+    })
+    items: list[dict[str, Any]] = []
+    for bot_id_code, row, extra in zip(bot_id_codes, verdict["rows"],
+                                       passthrough, strict=True):
+        probation = extra["probation"]
+        pump = extra["pump"]
+        items.append({
+            "bot_id": texts[bot_id_code],
+            "name": texts[row["name_code"]],
+            "state": texts[row["state_code"]],
+            "probation_state": texts[row["probation_state_code"]],
+            "probation_level": (probation.get("level")
+                                if row["level_from_probation"] else None),
+            "pending_approvals": (probation.get("pending_approvals", 0)
+                                  if row["pending_from_probation"] else 0),
+            "paused": row["paused"],
+            "taken_over": row["taken_over"],
             "current_item_id": pump.get("current_item_id"),
         })
-    return {"bots": items, "count": len(items)}
+    return {"bots": items, "count": verdict["count"]}
 
 
 def inbox_view(*, pending: Optional[Dict[str, List[Dict[str, Any]]]] = None) -> Dict[str, Any]:

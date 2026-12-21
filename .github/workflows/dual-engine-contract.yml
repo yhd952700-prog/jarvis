@@ -444,6 +444,7 @@ jobs:
             tests/test_dual_engine_ledger_drilldown.py \
             tests/test_dual_engine_ops_activity.py \
             tests/test_dual_engine_ops_guard.py \
+            tests/test_dual_engine_ops_fleet.py \
             tests/test_dual_engine_protocol_jsonschema_equivalence.py \
             tests/test_dual_engine_recovery.py \
             tests/test_dual_engine_routines_schedule.py \
