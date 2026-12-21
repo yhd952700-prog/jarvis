@@ -3,7 +3,8 @@
 单一来源：``src/desktop/diagnostics.py`` 的 ``_INSTALL_REQUIRED_ENTRIES``。
 另四处必须与它逐项一致：
   * ``Install-Jarvis.ps1`` 的 ``$RequiredFiles`` 数组；
-  * ``installer/jarvis-setup.nsi`` 解压后核对块（REQUIRED-FILES-CHECK 标记内）
+  * ``installer/jarvis-setup.nsi`` 解压后核对块（REQUIRED-FILES-CHECK 标记内，
+  LogicLib ``${IfNot} ${FileExists}`` 结构化判定，第六十六批 C）
     的 ``IfFileExists "$INSTDIR\\..."`` 路径；
   * ``installer/jarvis.iss`` 装后核对块（REQUIRED-FILES-CHECK 标记内，
     第二十批 C 补：Inno 是 CI 真安装器，此前无装后核对）；
@@ -85,14 +86,16 @@ def _ps1_paths() -> list[str]:
 
 
 def _nsi_check_paths() -> list[str]:
-    """NSI 装后核对块内的 IfFileExists 路径，\\ 归一化为 /。"""
+    """NSI 装后核对块内的 ${FileExists} 路径，\\ 归一化为 /。"""
     text = NSI.read_text(encoding="utf-8")
     begin = text.index("; REQUIRED-FILES-CHECK-BEGIN")
     end = text.index("; REQUIRED-FILES-CHECK-END", begin)
     block = text[begin:end]
     paths = [
         p.replace("\\", "/")
-        for p in re.findall(r'IfFileExists\s+"\$INSTDIR\\([^"]+)"', block)
+        for p in re.findall(
+            r'(?:IfFileExists|\$\{FileExists\})\s+"\$INSTDIR\\([^"]+)"', block
+        )
     ]
     assert paths, "NSI 核对块内找不到 IfFileExists 路径"
     return paths
@@ -483,7 +486,9 @@ def test_nsi_and_ps1_stop_running_jarvis_before_clearing_dual_roots():
     assert "src.desktop stop" in section, "NSI 覆盖升级未先停服"
     assert section.index("src.desktop stop") < section.index("RMDir /r"), (
         "NSI 停服不在清双引擎根之前")
-    assert 'IfFileExists "$INSTDIR\\runtime\\python.exe"' in section, (
+    macro = nsi[nsi.index("!macro JarvisStopRunning"):]
+    macro = macro[:macro.index("!macroend")]
+    assert '${FileExists} "$INSTDIR\\runtime\\python.exe"' in macro, (
         "NSI 停服未守卫旧 runtime 在位（首装会误报）")
     uninstall = nsi[nsi.index('Section "Uninstall"'):]
     assert "src.desktop stop" in uninstall, "NSI 卸载未先停服"

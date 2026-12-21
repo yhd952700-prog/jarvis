@@ -536,62 +536,82 @@ Section "Jarvis 程序文件" SecMain
   RMDir /r "$INSTDIR\runtime-node"
   SetOutPath "$INSTDIR"
   File /r "../dist/Jarvis-${VERSION}/*.*"
+  ; 核对用 LogicLib 结构化判定（第六十六批 C）：此前 IfFileExists +2
+  ; 相对跳转存在时跳过弹窗正落 Abort、缺失时弹窗后也 Abort，解压后
+  ; 必中止、收尾永不执行；相对跳转落点靠数指令，禁用。
   ; REQUIRED-FILES-CHECK-BEGIN（与 src/desktop/diagnostics.py 的 _INSTALL_REQUIRED_ENTRIES 逐项一致；改动须同步四处，见 tests/test_installer_required_files.py）
-  IfFileExists "$INSTDIR\src\__init__.py" +2 0
-  MessageBox MB_ICONSTOP "安装不完整：缺少 src/__init__.py。$\r$\n请用同一个安装包重新安装；若杀毒软件隔离过文件，先从隔离区恢复。"
-  Abort
-  IfFileExists "$INSTDIR\src\gateway\__init__.py" +2 0
-  MessageBox MB_ICONSTOP "安装不完整：缺少 src/gateway/__init__.py。$\r$\n请用同一个安装包重新安装；若杀毒软件隔离过文件，先从隔离区恢复。"
-  Abort
-  IfFileExists "$INSTDIR\src\desktop\__init__.py" +2 0
-  MessageBox MB_ICONSTOP "安装不完整：缺少 src/desktop/__init__.py。$\r$\n请用同一个安装包重新安装；若杀毒软件隔离过文件，先从隔离区恢复。"
-  Abort
-  IfFileExists "$INSTDIR\config\logging.yaml" +2 0
-  MessageBox MB_ICONSTOP "安装不完整：缺少 config/logging.yaml。$\r$\n请用同一个安装包重新安装；若杀毒软件隔离过文件，先从隔离区恢复。"
-  Abort
-  IfFileExists "$INSTDIR\Jarvis.bat" +2 0
-  MessageBox MB_ICONSTOP "安装不完整：缺少 Jarvis.bat。$\r$\n请用同一个安装包重新安装；若杀毒软件隔离过文件，先从隔离区恢复。"
-  Abort
-  IfFileExists "$INSTDIR\runtime\python.exe" +2 0
-  MessageBox MB_ICONSTOP "安装不完整：缺少 runtime/python.exe。$\r$\n请用同一个安装包重新安装；若杀毒软件隔离过文件，先从隔离区恢复。"
-  Abort
-  IfFileExists "$INSTDIR\runtime\pythonw.exe" +2 0
-  MessageBox MB_ICONSTOP "安装不完整：缺少 runtime/pythonw.exe。$\r$\n请用同一个安装包重新安装；若杀毒软件隔离过文件，先从隔离区恢复。"
-  Abort
-  IfFileExists "$INSTDIR\scripts\jarvis_desktop.py" +2 0
-  MessageBox MB_ICONSTOP "安装不完整：缺少 scripts/jarvis_desktop.py。$\r$\n请用同一个安装包重新安装；若杀毒软件隔离过文件，先从隔离区恢复。"
-  Abort
-  IfFileExists "$INSTDIR\START-HERE.txt" +2 0
-  MessageBox MB_ICONSTOP "安装不完整：缺少 START-HERE.txt。$\r$\n请用同一个安装包重新安装；若杀毒软件隔离过文件，先从隔离区恢复。"
-  Abort
-  IfFileExists "$INSTDIR\ui2-workbench\index.html" +2 0
-  MessageBox MB_ICONSTOP "安装不完整：缺少 ui2-workbench/index.html。$\r$\n请用同一个安装包重新安装；若杀毒软件隔离过文件，先从隔离区恢复。"
-  Abort
-  IfFileExists "$INSTDIR\sidecar\src\server.ts" +2 0
-  MessageBox MB_ICONSTOP "安装不完整：缺少 sidecar/src/server.ts。$\r$\n请用同一个安装包重新安装；若杀毒软件隔离过文件，先从隔离区恢复。"
-  Abort
-  IfFileExists "$INSTDIR\go-engine\bin\jarvis-go-engine.exe" +2 0
-  MessageBox MB_ICONSTOP "安装不完整：缺少 go-engine/bin/jarvis-go-engine.exe。$\r$\n请用同一个安装包重新安装；若杀毒软件隔离过文件，先从隔离区恢复。"
-  Abort
-  IfFileExists "$INSTDIR\runtime-node\node.exe" +2 0
-  MessageBox MB_ICONSTOP "安装不完整：缺少 runtime-node/node.exe。$\r$\n请用同一个安装包重新安装；若杀毒软件隔离过文件，先从隔离区恢复。"
-  Abort
-  IfFileExists "$INSTDIR\runtime-node\LICENSE" +2 0
-  MessageBox MB_ICONSTOP "安装不完整：缺少 runtime-node/LICENSE。$\r$\n请用同一个安装包重新安装；若杀毒软件隔离过文件，先从隔离区恢复。"
-  Abort
-  IfFileExists "$INSTDIR\packaging\dual-engine-manifest.json" +2 0
-  MessageBox MB_ICONSTOP "安装不完整：缺少 packaging/dual-engine-manifest.json。$\r$\n请用同一个安装包重新安装；若杀毒软件隔离过文件，先从隔离区恢复。"
-  Abort
-  IfFileExists "$INSTDIR\compliance\DUAL-ENGINE-SBOM.json" +2 0
-  MessageBox MB_ICONSTOP "安装不完整：缺少 compliance/DUAL-ENGINE-SBOM.json。$\r$\n请用同一个安装包重新安装；若杀毒软件隔离过文件，先从隔离区恢复。"
-  Abort
+  ${IfNot} ${FileExists} "$INSTDIR\src\__init__.py"
+    MessageBox MB_ICONSTOP "安装不完整：缺少 src/__init__.py。$\r$\n请用同一个安装包重新安装；若杀毒软件隔离过文件，先从隔离区恢复。"
+    Abort
+  ${EndIf}
+  ${IfNot} ${FileExists} "$INSTDIR\src\gateway\__init__.py"
+    MessageBox MB_ICONSTOP "安装不完整：缺少 src/gateway/__init__.py。$\r$\n请用同一个安装包重新安装；若杀毒软件隔离过文件，先从隔离区恢复。"
+    Abort
+  ${EndIf}
+  ${IfNot} ${FileExists} "$INSTDIR\src\desktop\__init__.py"
+    MessageBox MB_ICONSTOP "安装不完整：缺少 src/desktop/__init__.py。$\r$\n请用同一个安装包重新安装；若杀毒软件隔离过文件，先从隔离区恢复。"
+    Abort
+  ${EndIf}
+  ${IfNot} ${FileExists} "$INSTDIR\config\logging.yaml"
+    MessageBox MB_ICONSTOP "安装不完整：缺少 config/logging.yaml。$\r$\n请用同一个安装包重新安装；若杀毒软件隔离过文件，先从隔离区恢复。"
+    Abort
+  ${EndIf}
+  ${IfNot} ${FileExists} "$INSTDIR\Jarvis.bat"
+    MessageBox MB_ICONSTOP "安装不完整：缺少 Jarvis.bat。$\r$\n请用同一个安装包重新安装；若杀毒软件隔离过文件，先从隔离区恢复。"
+    Abort
+  ${EndIf}
+  ${IfNot} ${FileExists} "$INSTDIR\runtime\python.exe"
+    MessageBox MB_ICONSTOP "安装不完整：缺少 runtime/python.exe。$\r$\n请用同一个安装包重新安装；若杀毒软件隔离过文件，先从隔离区恢复。"
+    Abort
+  ${EndIf}
+  ${IfNot} ${FileExists} "$INSTDIR\runtime\pythonw.exe"
+    MessageBox MB_ICONSTOP "安装不完整：缺少 runtime/pythonw.exe。$\r$\n请用同一个安装包重新安装；若杀毒软件隔离过文件，先从隔离区恢复。"
+    Abort
+  ${EndIf}
+  ${IfNot} ${FileExists} "$INSTDIR\scripts\jarvis_desktop.py"
+    MessageBox MB_ICONSTOP "安装不完整：缺少 scripts/jarvis_desktop.py。$\r$\n请用同一个安装包重新安装；若杀毒软件隔离过文件，先从隔离区恢复。"
+    Abort
+  ${EndIf}
+  ${IfNot} ${FileExists} "$INSTDIR\START-HERE.txt"
+    MessageBox MB_ICONSTOP "安装不完整：缺少 START-HERE.txt。$\r$\n请用同一个安装包重新安装；若杀毒软件隔离过文件，先从隔离区恢复。"
+    Abort
+  ${EndIf}
+  ${IfNot} ${FileExists} "$INSTDIR\ui2-workbench\index.html"
+    MessageBox MB_ICONSTOP "安装不完整：缺少 ui2-workbench/index.html。$\r$\n请用同一个安装包重新安装；若杀毒软件隔离过文件，先从隔离区恢复。"
+    Abort
+  ${EndIf}
+  ${IfNot} ${FileExists} "$INSTDIR\sidecar\src\server.ts"
+    MessageBox MB_ICONSTOP "安装不完整：缺少 sidecar/src/server.ts。$\r$\n请用同一个安装包重新安装；若杀毒软件隔离过文件，先从隔离区恢复。"
+    Abort
+  ${EndIf}
+  ${IfNot} ${FileExists} "$INSTDIR\go-engine\bin\jarvis-go-engine.exe"
+    MessageBox MB_ICONSTOP "安装不完整：缺少 go-engine/bin/jarvis-go-engine.exe。$\r$\n请用同一个安装包重新安装；若杀毒软件隔离过文件，先从隔离区恢复。"
+    Abort
+  ${EndIf}
+  ${IfNot} ${FileExists} "$INSTDIR\runtime-node\node.exe"
+    MessageBox MB_ICONSTOP "安装不完整：缺少 runtime-node/node.exe。$\r$\n请用同一个安装包重新安装；若杀毒软件隔离过文件，先从隔离区恢复。"
+    Abort
+  ${EndIf}
+  ${IfNot} ${FileExists} "$INSTDIR\runtime-node\LICENSE"
+    MessageBox MB_ICONSTOP "安装不完整：缺少 runtime-node/LICENSE。$\r$\n请用同一个安装包重新安装；若杀毒软件隔离过文件，先从隔离区恢复。"
+    Abort
+  ${EndIf}
+  ${IfNot} ${FileExists} "$INSTDIR\packaging\dual-engine-manifest.json"
+    MessageBox MB_ICONSTOP "安装不完整：缺少 packaging/dual-engine-manifest.json。$\r$\n请用同一个安装包重新安装；若杀毒软件隔离过文件，先从隔离区恢复。"
+    Abort
+  ${EndIf}
+  ${IfNot} ${FileExists} "$INSTDIR\compliance\DUAL-ENGINE-SBOM.json"
+    MessageBox MB_ICONSTOP "安装不完整：缺少 compliance/DUAL-ENGINE-SBOM.json。$\r$\n请用同一个安装包重新安装；若杀毒软件隔离过文件，先从隔离区恢复。"
+    Abort
+  ${EndIf}
   ; REQUIRED-FILES-CHECK-END
   ; 随包哈希清单必须在位（缺失 = 安装包不完整，哈希无从比对，显性失败）。
   ; NSIS 无原生 SHA256（不引入第三方 Crypto 插件），逐项哈希比对由下面
   ; 调用的 Install-Jarvis.ps1 -SkipCopy（Test-RequiredFileHashes）执行。
-  IfFileExists "$INSTDIR\install-manifest.json" +2 0
-  MessageBox MB_ICONSTOP "安装不完整：缺少 install-manifest.json（安装哈希清单）。$\r$\n请用同一个安装包重新安装。"
-  Abort
+  ${IfNot} ${FileExists} "$INSTDIR\install-manifest.json"
+    MessageBox MB_ICONSTOP "安装不完整：缺少 install-manifest.json（安装哈希清单）。$\r$\n请用同一个安装包重新安装。"
+    Abort
+  ${EndIf}
   ; 卸载入口与跨面登记在收尾 PS1 之前写（第二十七批 C）：收尾失败
   ; 半装时用户仍有卸载入口清理残树，其它安装面也能检测到这份副本；
   ; 此前登记在收尾之后，半装无卸载入口且对第二份检测不可见。
