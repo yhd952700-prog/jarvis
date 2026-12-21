@@ -314,6 +314,7 @@ METHOD_SCHEMAS: dict[str, dict[str, Any]] = {
     "layout.ratios": _op_method(1),
     "knowledge.gate": _op_method(1),
     "verification.checklist": _op_method(1),
+    "delegation.registry": _op_method(1),
     # Runtime contract only (agent.step unwired, fail-closed in
     # sidecar dispatchRuntime; Python mirror guard in
     # src/dual_engine/runtime.py validate_runtime_job).

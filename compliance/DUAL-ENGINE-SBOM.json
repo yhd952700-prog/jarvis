@@ -1368,6 +1368,22 @@
       "sbom_component_name": "paperclip/dual-engine-verification-checklist",
       "type": "upstream_core_port",
       "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/ai/delegation_registry.py Python judgement deleted (delegation admission: missing parent/child attribution, parent/child Space mismatch even when the declared Space is empty, declared-Space mismatch checked parent before child, Space derivation declared -> parent -> child -> unbound bucket, cycle, depth cap, spawn pause last); module is now an adapter over src/dual_engine/delegation_registry.py (active/recent tables, the lock, the chain contextvar, ids, goal/task text, timestamps and error-message rendering stay Python single truth; only typed facts -- presence booleans, Space equality booleans, cycle booleans, chain length, depth cap and the spawn-paused flag -- cross IPC, never an agent id, a Space id, the goal, the task id or credential), sidecar unavailable fails closed (register raises DelegationRejected, no fabricated admission verdict)",
+      "license": "MIT",
+      "license_file": "src/integrations/hermes/LICENSE.txt",
+      "name": "hermes-delegation-registry",
+      "notice_note": "Directory-level licence: repository root LICENSE is MIT and covers agent/; no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Registry model after agent/subagents/registry.py + agent/delegation_registry.py (active table, bounded FIFO recent table, spawn pause, ancestor depth cap); JARVIS delegation admission rules moved verbatim (80000-case differential parity vs deleted Python, 0 mismatches).",
+      "paths": [
+        "agent/subagents/registry.py",
+        "agent/delegation_registry.py"
+      ],
+      "ported_into": "sidecar/src/delegation-registry.ts (IPC delegation.registry; Python adapter src/dual_engine/delegation_registry.py + src/ai/delegation_registry.py shapes)",
+      "sbom_action": "append",
+      "sbom_component_name": "hermes/dual-engine-delegation-registry",
+      "type": "upstream_core_port",
+      "version": "f475d8c5e7f7a21dfeaa53317d5c4215e6bcc785"
     }
   ],
   "date": "2026-12-19",

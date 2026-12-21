@@ -238,3 +238,12 @@ reuse Nous Research's registered client credentials.
   0/false/no/off rolls back the gateway lifecycle wiring only.
 - License/NOTICE unchanged (MIT, Copyright (c) 2025 Nous Research);
   no new dependencies, no upstream code copied verbatim or executed.
+## Dual-engine eighty-first batch A: delegation registry core (2026-12-20)
+- sidecar/src/delegation-registry.ts: registry model after
+  agent/subagents/registry.py + agent/delegation_registry.py
+  @ f475d8c5e7f7a21dfeaa53317d5c4215e6bcc785 (MIT; root LICENSE MIT,
+  no enterprise/ee paths, no upstream root NOTICE). IPC
+  delegation.registry with Space envelope guard (global_legacy bucket,
+  payload space_id/delegation_registry_space_id cross-space claim
+  refused); JARVIS delegation admission rules preserved verbatim
+  (80000-case differential parity vs deleted Python, 0 mismatches).

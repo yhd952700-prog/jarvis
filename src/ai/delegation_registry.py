@@ -14,6 +14,17 @@ gateway 权威捕获依赖 Hermes 内部面，未移植；JARVIS 层新增（先
   继承；child 已在链中（含自委派）= 环，拒绝；链长达深度帽拒绝。
 - 登记是唯一面：TeamOrchestrator（Orchestrator 唯一权威）每次派活先登记、
   后执行、毕终态；未登记的派活不存在。拒绝发生在 runner 调用之前。
+
+判定唯一权威（双引擎第八十一批 A）：派活准入判定（缺归属/父子 Space
+不一致/声明 Space 不一致父先于子/Space 推导声明→父→子→未绑桶/环/深度帽/
+暂停最后）在 TS 核 sidecar/src/delegation-registry.ts（IPC
+delegation.registry），本模块只采集 typed facts（在位布尔、Space 相等
+布尔、环布尔、链长、深度帽、暂停标志）并适配回旧记录/异常形态，active/
+recent 表、锁、链 contextvar、id、goal/task 文本、时间戳与错误文案渲染
+留 Python。Python 旧判定已删；核心不可用 fail-closed 抛
+DelegationRejected，绝不编造放行。agent id、Space id、goal、task id、
+凭证不进 IPC。准入判定在登记锁内完成（暂停标志与入表原子，暂停在准入
+中途落地仍拒绝，与旧判定同口径）。
 """
 
 from __future__ import annotations
@@ -64,6 +75,68 @@ def current_chain() -> Tuple[str, ...]:
     return _chain_var.get()
 
 
+def _register_verdict(facts: dict[str, Any]) -> dict[str, Any]:
+    """问 TS 核要准入判定；核心不可用 fail-closed 拒绝派活。"""
+    try:
+        from src.dual_engine.delegation_registry import (
+            GLOBAL_SPACE,
+            default_client,
+        )
+
+        verdict = default_client().call("register", GLOBAL_SPACE, facts)
+    except Exception as exc:  # noqa: BLE001 - 核心不可用绝不编造放行
+        raise DelegationRejected(
+            "委派登记判定核心不可用，拒绝派活（fail-closed），活的继续。"
+        ) from exc
+    if not isinstance(verdict, dict):
+        raise DelegationRejected(
+            "委派登记判定核心不可用，拒绝派活（fail-closed），活的继续。"
+        )
+    return verdict
+
+
+def _rejection_message(
+    reason: str,
+    *,
+    parent: str,
+    child: str,
+    space: str,
+    parent_space: str,
+    child_space: str,
+    base_chain: tuple[str, ...],
+    max_depth: int,
+) -> str:
+    """按 TS 核拒绝原因渲染旧文案（id/Space 只在本层拼，不进 IPC）。"""
+    if reason == "missing_attribution":
+        return "委派登记缺 parent/child agent 归属，拒绝派活。"
+    if reason == "parent_child_space_mismatch":
+        return (
+            f"跨 Space 委派被拒绝：父 agent 属 Space {parent_space}，"
+            f"子 agent 属 Space {child_space}。跨 Space 派活默认禁止，"
+            "不静默改派。"
+        )
+    if reason in ("parent_space_mismatch", "child_space_mismatch"):
+        label = "父" if reason == "parent_space_mismatch" else "子"
+        owner = parent_space if label == "父" else child_space
+        return (
+            f"跨 Space 委派被拒绝：{label} agent 属 Space {owner}，"
+            f"委派 Space 为 {space}。跨 Space 派活默认禁止，不静默改派。"
+        )
+    if reason == "cycle":
+        return (
+            f"委派环被拒绝：{child} 已在委派链 "
+            f"{' -> '.join(base_chain + (parent,))} 中，不许互调成环。"
+        )
+    if reason == "depth_exceeded":
+        return (
+            f"委派深度超帽被拒绝：链长 {len(base_chain) + 1} > 上限 "
+            f"{max_depth}，不许无界嵌套派活。"
+        )
+    if reason == "spawn_paused":
+        return "委派暂停中（spawn paused）：新派活被拒绝，活的继续。"
+    return "委派登记判定核心不可用，拒绝派活（fail-closed），活的继续。"
+
+
 class DelegationRegistry:
     """活委派登记表：active + 有界 recent，线程安全。"""
 
@@ -102,50 +175,49 @@ class DelegationRegistry:
         parent = str(parent_agent_id or "").strip()
         child = str(child_agent_id or "").strip()
         space = str(space_id or "").strip()
-        if not parent or not child:
-            raise DelegationRejected("委派登记缺 parent/child agent 归属，拒绝派活。")
         parent_space = str(parent_space_id or "").strip()
         child_space = str(child_space_id or "").strip()
-        # 父/子归属不一致即跨 Space，与委派 Space 是否自报无关：
-        # 自报空 Space 不得绕过父子不一致（第八批 Space 负测扩面）。
-        if parent_space and child_space and parent_space != child_space:
-            raise DelegationRejected(
-                f"跨 Space 委派被拒绝：父 agent 属 Space {parent_space}，"
-                f"子 agent 属 Space {child_space}。跨 Space 派活默认禁止，"
-                "不静默改派。"
-            )
-        for label, owner in (("父", parent_space), ("子", child_space)):
-            if space and owner and owner != space:
-                raise DelegationRejected(
-                    f"跨 Space 委派被拒绝：{label} agent 属 Space {owner}，"
-                    f"委派 Space 为 {space}。跨 Space 派活默认禁止，不静默改派。"
-                )
-        # 委派 Space 省略时由父/子归属推导登记，不落 global_legacy
-        # 桶掩盖真实归属；两者皆空才是未绑桶。
-        space = space or parent_space or child_space
         base_chain = tuple(chain) if chain is not None else current_chain()
-        if child == parent or child in base_chain:
-            raise DelegationRejected(
-                f"委派环被拒绝：{child} 已在委派链 {' -> '.join(base_chain + (parent,))} 中，"
-                "不许互调成环。"
-            )
-        full_chain = base_chain + (parent, child)
-        if len(full_chain) - 1 > self._max_depth:
-            raise DelegationRejected(
-                f"委派深度超帽被拒绝：链长 {len(full_chain) - 1} > 上限 {self._max_depth}，"
-                "不许无界嵌套派活。"
-            )
+        # 准入判定唯一权威在 TS 核；锁内判定+入表保暂停原子性。
         with self._lock:
-            if self._spawn_paused:
-                raise DelegationRejected("委派暂停中（spawn paused）：新派活被拒绝，活的继续。")
+            verdict = _register_verdict({
+                "parent_present": bool(parent),
+                "child_present": bool(child),
+                "parent_space_present": bool(parent_space),
+                "child_space_present": bool(child_space),
+                "declared_space_present": bool(space),
+                "parent_child_space_equal": parent_space == child_space,
+                "parent_declared_space_equal": parent_space == space,
+                "child_declared_space_equal": child_space == space,
+                "child_equals_parent": child == parent,
+                "child_in_chain": child in base_chain,
+                "chain_length": len(base_chain),
+                "max_depth": self._max_depth,
+                "spawn_paused": self._spawn_paused,
+            })
+            if verdict.get("decision") != "accept":
+                raise DelegationRejected(_rejection_message(
+                    str(verdict.get("reason") or ""),
+                    parent=parent, child=child, space=space,
+                    parent_space=parent_space, child_space=child_space,
+                    base_chain=base_chain, max_depth=self._max_depth,
+                ))
+            # Space 推导来源由 TS 核裁定，本层只按来源取自家值。
+            source = verdict.get("space_source")
+            resolved_space = (
+                space if source == "declared"
+                else parent_space if source == "parent"
+                else child_space if source == "child"
+                else ""
+            )
             record = DelegationRecord(
                 delegation_id=f"dlg_{uuid.uuid4().hex[:12]}",
                 parent_agent_id=parent,
                 child_agent_id=child,
-                space_id=space,
+                space_id=resolved_space,
                 goal=str(goal or "")[:500],
                 task_id=str(task_id or ""),
-                chain=full_chain,
+                chain=base_chain + (parent, child),
             )
             self._active[record.delegation_id] = record
             return record

@@ -54,6 +54,7 @@ on:
       - "src/integrations/rakazo/layout_ratios.py"
       - "src/gateway/knowledge_context.py"
       - "src/gateway/verification.py"
+      - "src/ai/delegation_registry.py"
       - "src/ai/evidence_chain.py"
       - "src/gateway/dashboard.py"
       - "src/gateway/usage_summary.py"
@@ -219,6 +220,7 @@ on:
       - "src/integrations/rakazo/layout_ratios.py"
       - "src/gateway/knowledge_context.py"
       - "src/gateway/verification.py"
+      - "src/ai/delegation_registry.py"
       - "src/ai/evidence_chain.py"
       - "src/gateway/dashboard.py"
       - "src/gateway/usage_summary.py"
@@ -487,6 +489,7 @@ jobs:
             tests/test_dual_engine_layout_ratios.py \
             tests/test_dual_engine_knowledge_gate.py \
             tests/test_dual_engine_verification_checklist.py \
+            tests/test_dual_engine_delegation_registry.py \
             tests/test_dual_engine_protocol_jsonschema_equivalence.py \
             tests/test_dual_engine_recovery.py \
             tests/test_dual_engine_routines_schedule.py \

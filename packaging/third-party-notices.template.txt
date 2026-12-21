@@ -1636,3 +1636,20 @@ JARVIS 双引擎随安装包分发 Node sidecar（无状态执行运行时，Pyt
   不编造清单判定
   （80000 例差分对拍 0 不一致）。
   许可证文本：src/integrations/paperclip/LICENSE.txt。
++ Hermes dual-engine delegation registry — MIT，commit
+  f475d8c5e7f7a21dfeaa53317d5c4215e6bcc785，registry 模型移植于
+  sidecar/src/delegation-registry.ts（上游
+  agent/subagents/registry.py + agent/delegation_registry.py，
+  上游源码未检出未复制，根 LICENSE MIT，无 enterprise/ee 路径）；
+  委派准入判定（缺归属、父子 Space 不一致、声明 Space 不一致
+  父先于子、Space 推导声明→父→子→未绑桶、环、深度帽、
+  暂停最后）自 Python ai/delegation_registry.py 移入本核
+  （Python 适配 src/dual_engine/delegation_registry.py，
+  active/recent 表、锁、链 contextvar、id、goal/task 文本、
+  时间戳与错误文案渲染留 Python，
+  仅 typed facts 进 IPC，agent id、Space id、goal、
+  task id、凭证不进；global_legacy 信封），Python
+  判定已删、核心不可用 fail-closed（register 抛
+  DelegationRejected）不编造准入判定
+  （80000 例差分对拍 0 不一致）。
+  许可证文本：src/integrations/hermes/LICENSE.txt。

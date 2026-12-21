@@ -11,7 +11,7 @@
 ## Hermes Agent (NousResearch/hermes-agent)
 移植包：`src/integrations/hermes/`
 
-#### `src/integrations/hermes/THIRD_PARTY_NOTICES.md` (md5 `c8ac98a9dbdef5c74fe3861602bfa48c`, 13158 bytes, verbatim)
+#### `src/integrations/hermes/THIRD_PARTY_NOTICES.md` (md5 `a865a8a4c19abd21abb60e59b59c66c3`, 13748 bytes, verbatim)
 
 ````markdown
 # Third-party notices — Hermes Agent ports (F line)
@@ -254,9 +254,18 @@ reuse Nous Research's registered client credentials.
   0/false/no/off rolls back the gateway lifecycle wiring only.
 - License/NOTICE unchanged (MIT, Copyright (c) 2025 Nous Research);
   no new dependencies, no upstream code copied verbatim or executed.
+## Dual-engine eighty-first batch A: delegation registry core (2026-12-20)
+- sidecar/src/delegation-registry.ts: registry model after
+  agent/subagents/registry.py + agent/delegation_registry.py
+  @ f475d8c5e7f7a21dfeaa53317d5c4215e6bcc785 (MIT; root LICENSE MIT,
+  no enterprise/ee paths, no upstream root NOTICE). IPC
+  delegation.registry with Space envelope guard (global_legacy bucket,
+  payload space_id/delegation_registry_space_id cross-space claim
+  refused); JARVIS delegation admission rules preserved verbatim
+  (80000-case differential parity vs deleted Python, 0 mismatches).
 ````
 
-#### `src/integrations/hermes/SBOM-hermes.json` (md5 `69d97fbeced3a5699df7d9a7ed049321`, 29479 bytes, verbatim)
+#### `src/integrations/hermes/SBOM-hermes.json` (md5 `ef31e88f43ea0f1384c791f303c25f3d`, 31737 bytes, verbatim)
 
 ````json
 {
@@ -700,6 +709,31 @@ reuse Nous Research's registered client credentials.
       "license_file": "src/integrations/hermes/LICENSE.txt (verbatim upstream LICENSE, md5 c7de7da4ec9c9467918a90ba7d616e98)",
       "notice_file": null,
       "port_type": "behaviour port (re-implemented for Jarvis; no upstream code copied verbatim)"
+    },
+    {
+      "component_name": "delegation_admission",
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, register raises DelegationRejected, no fabricated admission verdict)",
+      "jarvis_path": "src/dual_engine/delegation_registry.py",
+      "jarvis_paths": [
+        "src/dual_engine/delegation_registry.py",
+        "sidecar/src/delegation-registry.ts",
+        "src/ai/delegation_registry.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/hermes/LICENSE.txt (verbatim upstream LICENSE, md5 c7de7da4ec9c9467918a90ba7d616e98)",
+      "modifications": "Dual-engine eighty-first batch A (2026-12-20): delegation admission judgement (missing parent/child attribution, parent/child Space mismatch even when the declared Space is empty, declared-Space mismatch checked parent before child, Space derivation declared -> parent -> child -> unbound bucket, cycle, depth cap, spawn pause last) true-ported to TypeScript sole authority sidecar/src/delegation-registry.ts (IPC delegation.registry, global_legacy Space envelope guard, fail-closed no fallback); Python src/ai/delegation_registry.py judgement deleted, adapter only over src/dual_engine/delegation_registry.py (active/recent tables, the lock, the chain contextvar, ids, goal/task text, timestamps and error-message rendering stay Python single truth; only typed facts -- presence booleans, Space equality booleans, cycle booleans, chain length, depth cap and the spawn-paused flag -- cross IPC, never an agent id, a Space id, the goal, the task id or credential). Registry model after agent/subagents/registry.py + agent/delegation_registry.py; JARVIS criteria preserved verbatim (80000-case differential parity vs deleted Python, 0 mismatches).",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/delegation-registry.ts) + Python adapter; registry model, no verbatim copy",
+      "upstream_paths": [
+        "agent/subagents/registry.py",
+        "agent/delegation_registry.py"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/ai/delegation_registry.py"
+      ],
+      "wiring_status": "wired default on: delegation registry"
     }
   ]
 }
