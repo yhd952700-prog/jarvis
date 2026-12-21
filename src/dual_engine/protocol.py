@@ -347,6 +347,7 @@ METHOD_SCHEMAS: dict[str, dict[str, Any]] = {
     "evaluation.aggregate": _op_method(1),
     "memory.sleep": _op_method(1),
     "death.diagnosis": _op_method(1),
+    "teach.draft": _op_method(1),
     # Runtime contract only (agent.step unwired, fail-closed in
     # sidecar dispatchRuntime; Python mirror guard in
     # src/dual_engine/runtime.py validate_runtime_job).
