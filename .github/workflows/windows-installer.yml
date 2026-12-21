@@ -300,6 +300,8 @@ jobs:
           # Old tree installer script predates Inno compile fixes; use
           # current iss with old payload/version for upgrade testing.
           Copy-Item installer\jarvis.iss "$env:RUNNER_TEMP\old-tree\installer\jarvis.iss" -Force
+          $oldVer0 = (Select-String -Path "$env:RUNNER_TEMP\old-tree\src\version.py" -Pattern '^APP_VERSION\s*=\s*"([^"]+)"').Matches[0].Groups[1].Value
+          (Get-Content "$env:RUNNER_TEMP\old-tree\installer\jarvis.iss" -Raw) -replace '#define AppVersion "[^"]+"', "#define AppVersion `"$oldVer0`"" | Set-Content "$env:RUNNER_TEMP\old-tree\installer\jarvis.iss" -Encoding utf8
           Push-Location "$env:RUNNER_TEMP\old-tree"
           $env:JARVIS_BUILD_ALLOW_DIRTY = "1"
           $env:JARVIS_BUILD_EXPECT_BRANCH = "integration/jarvis-2.0"
