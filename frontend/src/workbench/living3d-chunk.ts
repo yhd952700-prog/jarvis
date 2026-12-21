@@ -31,9 +31,16 @@ export interface Living3DActor {
   runId?: string; eventId?: string; sequence?: number;
   updatedAt?: string;
 }
+export interface Living3DOfficeLayout {
+  theme_color?: string; scale?: number; cutaway?: boolean;
+  style?: string; zones?: Record<string, boolean>;
+}
 export interface Living3DSnapshot {
   spaceId: string; spaceName: string; live: boolean;
   themeColor: string; actors: Living3DActor[];
+  // Per-company Office record (backend company_offices): shared
+  // engine/assets, independent layout/state per company.
+  officeId?: string; officeLayout?: Living3DOfficeLayout;
 }
 export interface Living3DOptions {
   container: HTMLElement;
@@ -97,7 +104,9 @@ export async function mountLiving3D(opts: Living3DOptions): Promise<Living3DHand
   // switching Space remounts a brand-new office (isolation).
   const root = new THREE.Group(); scene.add(root);
   const headcount = opts.snapshot.actors.length;
-  const officeScale = headcount <= 4 ? 0.85 : headcount <= 10 ? 1 : 1.2;
+  const layoutScale = opts.snapshot.officeLayout?.scale;
+  const officeScale = layoutScale && layoutScale >= 0.7 && layoutScale <= 1.4
+    ? layoutScale : (headcount <= 4 ? 0.85 : headcount <= 10 ? 1 : 1.2);
   root.scale.setScalar(officeScale);
   const pmrem = new THREE.PMREMGenerator(renderer);
   scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
@@ -156,12 +165,13 @@ export async function mountLiving3D(opts: Living3DOptions): Promise<Living3DHand
     root.add(o); placed++;
   }
   // Space theme colour + nameplate (名字牌) at the office front.
-  const theme = new THREE.Color(opts.snapshot.themeColor || "#4f7cff");
+  const themeColor = opts.snapshot.officeLayout?.theme_color || opts.snapshot.themeColor || "#4f7cff";
+  const theme = new THREE.Color(themeColor);
   (scene.children.find((c) => (c as THREE.HemisphereLight).isHemisphereLight) as THREE.HemisphereLight)
     .color.copy(theme).lerp(new THREE.Color(0xffffff), 0.75);
   const plate = document.createElement("canvas"); plate.width = 1024; plate.height = 192;
   const px = plate.getContext("2d")!;
-  px.fillStyle = opts.snapshot.themeColor || "#4f7cff";
+  px.fillStyle = themeColor;
   px.beginPath(); px.roundRect(6, 6, 1012, 180, 36); px.fill();
   px.fillStyle = "#ffffff"; px.textAlign = "center"; px.textBaseline = "middle";
   px.font = "bold 84px system-ui, sans-serif";
@@ -229,7 +239,8 @@ export async function mountLiving3D(opts: Living3DOptions): Promise<Living3DHand
   };
   const applySnapshot = (snap: Living3DSnapshot, first: boolean) => {
     const seen = new Set<string>();
-    snap.actors.forEach((actor, i) => {
+    snap.actors.filter((a) => !a.spaceId || a.spaceId === snap.spaceId)
+      .forEach((actor, i) => {
       seen.add(actor.id);
       const zone = actor.collaborating ? "meet" : (ZONE[actor.state]?.slot || "rest");
       const purpose = actor.collaborating ? "协作中" : (ZONE[actor.state]?.purpose || actor.state);

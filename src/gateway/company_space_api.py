@@ -15,7 +15,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 from ..company_space import (SPACE_ADMIN_ROLES, SPACE_ROLES,
                              SPACE_WRITE_ROLES,
-                             DuplicateCompanyName, IsolationError,
+                             DuplicateCompanyName, IsolationError, OFFICE_TEMPLATES,
                              get_company_space_store)
 from ..company_space.member_policy import (
     MemberPolicyError, validate_company_delete, validate_member_grant,
@@ -92,6 +92,16 @@ class RecordCreate(BaseModel):
     kind: str = Field(min_length=1, max_length=32)
     payload: str = Field(default="", max_length=8000)
     bot_id: str = Field(default="", max_length=128)
+
+
+class OfficeLayoutUpdate(BaseModel):
+    layout: Dict[str, Any] = Field(default_factory=dict)
+    expected_version: int = Field(ge=1)
+    template: Optional[str] = Field(default=None, max_length=32)
+
+
+class OfficeTemplateCopy(BaseModel):
+    source_company_id: str = Field(min_length=1, max_length=128)
 
 
 class MemberCreate(BaseModel):
@@ -188,6 +198,73 @@ def company_space(company_id: str, ctx: AccountContext = Depends(require_account
     if not c:
         raise _404()
     return {"space": store.get_space(c["space_id"], _owners(ctx))}
+
+
+@router.get("/office-templates")
+def office_templates(ctx: AccountContext = Depends(require_account_principal)):
+    return {"templates": OFFICE_TEMPLATES}
+
+
+def _visible_company(store, company_id, ctx):
+    c = store.get_company(company_id, _owners(ctx))
+    if not c:
+        raise _404()
+    return c
+
+
+@router.get("/companies/{company_id}/office")
+def get_office(company_id: str, ctx: AccountContext = Depends(require_account_principal)):
+    store = get_company_space_store()
+    _visible_company(store, company_id, ctx)
+    office = store.ensure_office(company_id, ctx.principal)
+    if not office:
+        raise _404()
+    return {"office": office}
+
+
+@router.post("/companies/{company_id}/office/ensure")
+def ensure_office(company_id: str, ctx: AccountContext = Depends(require_write_account_principal)):
+    """初始化恢复/重试入口：幂等，绝不建第二间。"""
+    store = get_company_space_store()
+    _visible_company(store, company_id, ctx)
+    office = store.ensure_office(company_id, ctx.principal)
+    if not office:
+        raise _404()
+    return {"office": office}
+
+
+@router.put("/companies/{company_id}/office/layout")
+def update_office_layout(company_id: str, body: OfficeLayoutUpdate,
+                         ctx: AccountContext = Depends(require_write_account_principal)):
+    store = get_company_space_store()
+    _visible_company(store, company_id, ctx)
+    store.ensure_office(company_id, ctx.principal)
+    try:
+        office = store.update_office_layout(
+            company_id, body.layout, body.expected_version,
+            ctx.principal, template=body.template)
+    except IsolationError:
+        raise HTTPException(409, detail={"code": "office_version_conflict",
+                                         "message": "办公室布局已被更新，请刷新后重试"})
+    except ValueError as e:
+        raise HTTPException(422, detail=str(e))
+    if not office:
+        raise _404()
+    return {"office": office}
+
+
+@router.post("/companies/{company_id}/office/copy-template")
+def copy_office_template(company_id: str, body: OfficeTemplateCopy,
+                         ctx: AccountContext = Depends(require_write_account_principal)):
+    """只复制设计布局；源/目标公司都须对调用者可见。"""
+    store = get_company_space_store()
+    _visible_company(store, company_id, ctx)
+    _visible_company(store, body.source_company_id, ctx)
+    office = store.copy_office_template(
+        body.source_company_id, company_id, ctx.principal)
+    if not office:
+        raise _404()
+    return {"office": office}
 
 
 @router.get("/company-spaces")

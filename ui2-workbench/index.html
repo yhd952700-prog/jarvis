@@ -8053,7 +8053,7 @@ window.JarvisLivingSpace={
  function snapOf(c){
   var s=companySnapshot(c),actors=[];
   s.zones.forEach(function(z){z.actors.forEach(function(a){actors.push(a)})});
-  return{spaceId:c.id,spaceName:c.name,live:s.live,themeColor:themeOf(c.id),actors:actors};
+  return{spaceId:c.id,spaceName:c.name,live:s.live,themeColor:((c.office||{}).layout||{}).theme_color||themeOf(c.id),actors:actors,officeId:(c.office||{}).office_id||"",officeLayout:(c.office||{}).layout||null};
  }
  var overlay=null,handle=null,curSpaceId=null,poll=null,mod=null;
  function base(){var b=location.pathname.replace(/\/index\.html$/,"/");return b.slice(-1)==="/"?b:b+"/"}
@@ -8110,6 +8110,9 @@ window.JarvisLivingSpace={
   var body=overlay.querySelector("#jcL3Body");body.innerHTML="";body.style.overflow="hidden";
   setStatus("正在打开 "+c.name+" 的办公室…");
   curSpaceId=id;
+  try{fetch("/v1/companies/"+encodeURIComponent(id)+"/office",{credentials:"same-origin"})
+   .then(function(r){return r.ok?r.json():null}).then(function(d){
+    if(d&&d.office){c.office=d.office;if(handle&&curSpaceId===id)handle.update(snapOf(c))}}).catch(function(){})}catch(e){}
   var load=mod?Promise.resolve(mod):import(base()+"assets/living-3d.js").then(function(m){mod=m;return m});
   load.then(function(m){
    if(curSpaceId!==id)return;
