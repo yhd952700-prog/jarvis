@@ -1743,6 +1743,33 @@ begin
     Result := -2;
 end;
 
+{ 数字版号派生（第八十六批 C）：三面卸载登记此前只有文字
+  DisplayVersion，都不写 Windows Installer 登记标配的数字
+  VersionMajor/VersionMinor，winget/Intune/SCCM 按数字版号
+  做清单检测读不到；63C 同步只刷 DisplayVersion，换面覆盖
+  升级还会留数字版号陈旧。主/次号从 {#AppVersion} 经既有
+  溢出守卫段解析派生（绝不写死），解析不了返回 False、
+  同步跳过不写假数字。本面 _is1 蜂巢由下方同目录同步一并
+  写（同目录守卫内），不依赖 Inno 本体是否自写这两值。 }
+function AppVersionMajorMinor(var Major, Minor: Integer): Boolean;
+var
+  PosIdx: Integer;
+  Ok: Boolean;
+begin
+  Major := 0;
+  Minor := 0;
+  Result := CompareAppVersion('{#AppVersion}', '{#AppVersion}') = 0;
+  if not Result then
+    Exit;
+  PosIdx := 1;
+  Major := VersionSegmentAt('{#AppVersion}', PosIdx, Ok);
+  Result := Ok;
+  if not Result then
+    Exit;
+  Minor := VersionSegmentAt('{#AppVersion}', PosIdx, Ok);
+  Result := Ok;
+end;
+
 function RegisteredVersionFor(const Target: String; RootKey: Integer;
   const KeyPath, DirValue, VersionValue: String): String;
 var
@@ -2290,6 +2317,9 @@ var
   InstallDateStr: String;
   EstimatedSizeKb: Cardinal;
   HasEstimatedSize: Boolean;
+  VersionMajorValue: Integer;
+  VersionMinorValue: Integer;
+  HasVersionMajorMinor: Boolean;
 begin
   if CurStep = ssPostInstall then
   begin
@@ -2437,6 +2467,11 @@ begin
       else
         HasEstimatedSize := RegQueryDWordValue(HKCU, UninstallKeyPath,
           'EstimatedSize', EstimatedSizeKb);
+      { 数字版号回填值（第八十六批 C，同 NSI 面新登记与 PS1
+        同段）：主/次号从 {#AppVersion} 派生，解析不了下方
+        同步跳过、绝不写假数字。 }
+      HasVersionMajorMinor := AppVersionMajorMinor(
+        VersionMajorValue, VersionMinorValue);
       { 跨面卸载项版本同步（第六十三批 C，同 PS1）：NSI 的 HKLM
         Uninstall\Jarvis 与两蜂巢 _is1 在换面覆盖同目录后此前无人
         刷新 DisplayVersion（NSI 项连 DisplayName），应用和功能显
@@ -2544,6 +2579,19 @@ begin
           RegWriteStringValue(HKLM,
             'Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis',
             'DisplayIcon', ExpandConstant('{app}\assets\jarvis.ico'));
+        { 数字版号回填（第八十六批 C）：旧 NSI 登记无
+          VersionMajor/VersionMinor 或换面覆盖后陈旧，与
+          DisplayVersion 同步刷正；同目录守卫同上，绝不
+          新建别面入口。 }
+        if HasVersionMajorMinor then
+        begin
+          RegWriteDWordValue(HKLM,
+            'Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis',
+            'VersionMajor', VersionMajorValue);
+          RegWriteDWordValue(HKLM,
+            'Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis',
+            'VersionMinor', VersionMinorValue);
+        end;
       end;
       HklmDir := '';
       if RegQueryStringValue(HKCU, UninstallKeyPath,
@@ -2603,6 +2651,16 @@ begin
         if FileExists(ExpandConstant('{app}\assets\jarvis.ico')) then
           RegWriteStringValue(HKCU, UninstallKeyPath, 'DisplayIcon',
             ExpandConstant('{app}\assets\jarvis.ico'));
+        { 数字版号回填（第八十六批 C）：_is1 登记同理补
+          VersionMajor/VersionMinor，与 DisplayVersion 同步；
+          未被 Inno 本次写入的蜂巢亦经此同目录同步补齐。 }
+        if HasVersionMajorMinor then
+        begin
+          RegWriteDWordValue(HKCU, UninstallKeyPath, 'VersionMajor',
+            VersionMajorValue);
+          RegWriteDWordValue(HKCU, UninstallKeyPath, 'VersionMinor',
+            VersionMinorValue);
+        end;
       end;
       HklmDir := '';
       if RegQueryStringValue(HKLM, UninstallKeyPath,
@@ -2657,6 +2715,16 @@ begin
         if FileExists(ExpandConstant('{app}\assets\jarvis.ico')) then
           RegWriteStringValue(HKLM, UninstallKeyPath, 'DisplayIcon',
             ExpandConstant('{app}\assets\jarvis.ico'));
+        { 数字版号回填（第八十六批 C）：_is1 登记同理补
+          VersionMajor/VersionMinor，与 DisplayVersion 同步；
+          未被 Inno 本次写入的蜂巢亦经此同目录同步补齐。 }
+        if HasVersionMajorMinor then
+        begin
+          RegWriteDWordValue(HKLM, UninstallKeyPath, 'VersionMajor',
+            VersionMajorValue);
+          RegWriteDWordValue(HKLM, UninstallKeyPath, 'VersionMinor',
+            VersionMinorValue);
+        end;
       end;
       { 旧 32 位视图登记清理（第七十七批 C）：旧 NSI 装的卸载项
         与 HKLM LIUHAO 登记在 WOW6432Node，覆盖同目录后不清，

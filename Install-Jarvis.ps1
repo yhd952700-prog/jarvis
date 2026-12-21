@@ -896,6 +896,21 @@ try {
     Measure-Object -Property Length -Sum).Sum
   if (-not $installSizeSum) { $installSizeSum = 0 }
   $estimatedSizeKb = [int][Math]::Ceiling($installSizeSum / 1KB)
+  # 数字版号回填值（第八十六批 C，同 NSI 面新登记）：三面
+  # 卸载登记此前只有文字 DisplayVersion，都不写数字
+  # VersionMajor/VersionMinor，winget/Intune/SCCM 按数字
+  # 版号做清单检测读不到；63C 同步只刷 DisplayVersion，
+  # 换面覆盖升级还会留数字版号陈旧。主/次号从 $Version
+  # （version.py 真源）派生，TryParse 防大段溢出抛错
+  # （47C 口径），解析不了就不写、绝不写假数字；只写下方
+  # 同目录守卫内的已存在登记，绝不新建别面入口。
+  $versionParts = $Version -split '\.'
+  $versionMajor = 0
+  $versionMinor = 0
+  $hasVersionMajorMinor = ($versionParts.Count -ge 2 -and
+    $versionParts[0] -match '^\d+$' -and $versionParts[1] -match '^\d+$' -and
+    [int]::TryParse($versionParts[0], [ref]$versionMajor) -and
+    [int]::TryParse($versionParts[1], [ref]$versionMinor))
   $nsiUninstall = Get-ItemProperty -Path "HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis" -ErrorAction SilentlyContinue
   if ($nsiUninstall -and ($nsiUninstall.InstallLocation -eq $InstallDir -or $nsiUninstall.InstallLocation -eq "$InstallDir\")) {
     Set-ItemProperty -Path "HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis" -Name "DisplayVersion" -Value $Version
@@ -968,6 +983,13 @@ try {
     if (Test-Path -LiteralPath (Join-Path $InstallDir "assets\jarvis.ico")) {
       Set-ItemProperty -Path "HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis" -Name "DisplayIcon" -Value (Join-Path $InstallDir "assets\jarvis.ico")
     }
+    # 数字版号回填（第八十六批 C）：旧 NSI 登记无
+    # VersionMajor/VersionMinor 或换面覆盖后陈旧，与
+    # DisplayVersion 同步刷正；同目录守卫同上。
+    if ($hasVersionMajorMinor) {
+      Set-ItemProperty -Path "HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis" -Name "VersionMajor" -Value $versionMajor
+      Set-ItemProperty -Path "HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis" -Name "VersionMinor" -Value $versionMinor
+    }
   }
   foreach ($is1Path in @(
       "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\{8F2B9C1E-4C0D-4A57-9D2E-6B1C3A5E7F90}_is1",
@@ -1013,6 +1035,12 @@ try {
       # DisplayIcon 指向随包图标，在位才写。
       if (Test-Path -LiteralPath (Join-Path $InstallDir "assets\jarvis.ico")) {
         Set-ItemProperty -Path $is1Path -Name "DisplayIcon" -Value (Join-Path $InstallDir "assets\jarvis.ico")
+      }
+      # 数字版号回填（第八十六批 C）：_is1 登记同理补
+      # VersionMajor/VersionMinor，与 DisplayVersion 同步。
+      if ($hasVersionMajorMinor) {
+        Set-ItemProperty -Path $is1Path -Name "VersionMajor" -Value $versionMajor
+        Set-ItemProperty -Path $is1Path -Name "VersionMinor" -Value $versionMinor
       }
     }
   }

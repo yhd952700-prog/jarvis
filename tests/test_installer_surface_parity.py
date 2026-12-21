@@ -3028,3 +3028,67 @@ def test_uninstall_entry_display_icon_backfill_all_faces() -> None:
     assert post.count(
         f"ExpandConstant('{{app}}{bs}assets{bs}jarvis.ico')") >= 3, (
         "ISS 回填图标未指向随包 assets/jarvis.ico")
+
+
+def test_uninstall_entry_version_major_minor_all_faces() -> None:
+    """Eighty-sixth C: the uninstall entries on all three faces
+    carry only the DisplayVersion string; none writes the
+    numeric VersionMajor/VersionMinor DWORDs that Windows
+    Installer entries carry and inventory tooling (winget /
+    Intune / SCCM ARP detection) reads for version checks, so
+    the same product is invisible to numeric version detection
+    however it was installed.  Worse, the 63C cross-face
+    same-dir sync refreshes DisplayVersion on overlay, so once
+    any face writes the numeric pair an overlay from another
+    face would leave it stale (DisplayVersion 2.1 beside
+    VersionMinor 0).  NSI must register the pair derived from
+    ${VERSION} on its own entry before the finishing PS1
+    (27C half-install completeness), and the PS1 and ISS
+    same-dir syncs must backfill it on pre-existing same-dir
+    entries of both faces, derived from the version source of
+    truth (never hard-coded, never bogus on an unparseable
+    version), and never create another face's entry.  The zip
+    face owns no entry; its overlay path is the PS1 backfill.
+    """
+    bs = chr(92)
+    uninstall_key = (
+        f"Software{bs}Microsoft{bs}Windows{bs}CurrentVersion"
+        f"{bs}Uninstall{bs}Jarvis"
+    )
+    # NSI derives major/minor from ${VERSION} (the injected
+    # version.py truth) and registers both DWORDs on its own
+    # entry; hard-coded numbers would go stale on a bump.
+    assert '${WordFind} "${VERSION}" "." "+1"' in NSI, (
+        "NSI 未从 ${VERSION} 派生主版本号")
+    assert '${WordFind} "${VERSION}" "." "+2"' in NSI, (
+        "NSI 未从 ${VERSION} 派生次版本号")
+    assert f'WriteRegDWORD HKLM "{uninstall_key}" "VersionMajor"' in NSI, (
+        "NSI 卸载登记未写 VersionMajor，数字版号检测读不到")
+    assert f'WriteRegDWORD HKLM "{uninstall_key}" "VersionMinor"' in NSI, (
+        "NSI 卸载登记未写 VersionMinor，数字版号检测读不到")
+    # PS1 backfills the pair inside the same-dir sync for the
+    # NSI entry and the ISS _is1 entries, parsed overflow-safe
+    # from $Version (47C: a huge segment must not throw).
+    sync = PS1.split("# 跨面卸载项版本同步", 1)[1].split(
+        "# 升级环境下发", 1)[0]
+    assert "[int]::TryParse" in sync, (
+        "PS1 派生主/次版本号未用 TryParse 防段溢出抛错")
+    assert sync.count('-Name "VersionMajor"') == 2, (
+        "PS1 覆盖旧登记未回填 VersionMajor（NSI 项与 _is1 项）")
+    assert sync.count('-Name "VersionMinor"') == 2, (
+        "PS1 覆盖旧登记未回填 VersionMinor（NSI 项与 _is1 项）")
+    # ISS derives the pair from {#AppVersion} through the
+    # existing overflow-guarded segment parser and backfills
+    # it in its same-dir sync: the NSI entry plus both _is1
+    # hives (the hive Inno did not write this run would
+    # otherwise keep the missing/stale numeric version; the
+    # hive Inno did write is same-dir and gets it here too,
+    # so no reliance on Inno writing it itself).
+    assert "function AppVersionMajorMinor" in ISS, (
+        "ISS 未从 {#AppVersion} 派生主/次版本号")
+    post = ISS.split("procedure CurStepChanged", 1)[1].split(
+        "ProgramFallback", 1)[0]
+    assert post.count("'VersionMajor',") >= 3, (
+        "ISS 覆盖旧登记未回填 VersionMajor（NSI 项与两蜂巢 _is1 项）")
+    assert post.count("'VersionMinor',") >= 3, (
+        "ISS 覆盖旧登记未回填 VersionMinor（NSI 项与两蜂巢 _is1 项）")

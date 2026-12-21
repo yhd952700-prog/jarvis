@@ -654,6 +654,18 @@ Section "Jarvis 程序文件" SecMain
   ; 同段），zip 面无卸载器不新建入口。
   WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis" "DisplayName" "Jarvis · 贾维斯 ${VERSION}"
   WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis" "DisplayVersion" "${VERSION}"
+  ; 数字版号登记（第八十六批 C）：三面卸载登记此前只有文字
+  ; DisplayVersion，都不写 Windows Installer 登记标配的数字
+  ; VersionMajor/VersionMinor，winget/Intune/SCCM 按数字版号
+  ; 做清单检测时同产品读不到版号。主/次号从 ${VERSION} 派生
+  ; （版本真源注入值，绝不写死、升版不陈旧），收尾 PS1 之前
+  ; 写齐（27C 半装入口完整）；旧登记由 PS1/ISS 换面覆盖同
+  ; 目录同步回填（63C 同段只刷 DisplayVersion 会留数字版号
+  ; 陈旧），zip 面无卸载器不新建入口。
+  ${WordFind} "${VERSION}" "." "+1" $R2
+  ${WordFind} "${VERSION}" "." "+2" $R3
+  WriteRegDWORD HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis" "VersionMajor" $R2
+  WriteRegDWORD HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis" "VersionMinor" $R3
   WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis" "Publisher" "LIUHAO GLOBAL"
   WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis" "UninstallString" '"$INSTDIR\Uninstall-Jarvis.exe"'
   ; 静默卸载登记（第七十三批 C，同 ISS 面 Inno 自动写的

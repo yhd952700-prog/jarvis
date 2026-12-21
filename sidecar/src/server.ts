@@ -129,6 +129,7 @@ import { dispatchGoldenGate } from "./golden-gate.ts";
 import { dispatchAlertRule } from "./alert-rule.ts";
 import { dispatchDeletionProof } from "./deletion-proof.ts";
 import { dispatchBreachWindow } from "./breach-window.ts";
+import { dispatchSelfupgradeState } from "./selfupgrade-state.ts";
 import { dispatchRuntime } from "./runtime/runtime-contract.ts";
 
 interface BootConfig {
@@ -491,7 +492,8 @@ async function dispatch(
     case "golden.gate":
     case "alert.rule":
     case "deletion.proof":
-    case "breach.window": {
+    case "breach.window":
+    case "selfupgrade.state": {
       // Space layer (final): signed envelope space must match params space.
       if (!envelopeSpaceId || envelopeSpaceId !== params.space_id) {
         throw new RpcError("CONTRACT_INVALID", "space mismatch", 403);
@@ -997,6 +999,12 @@ async function dispatch(
                                               })
                                           : method === "breach.window"
                                             ? dispatchBreachWindow({
+                                                space_id: params.space_id as string,
+                                                method: params.op as string,
+                                                params: params.payload as Record<string, unknown>,
+                                              })
+                                          : method === "selfupgrade.state"
+                                            ? dispatchSelfupgradeState({
                                                 space_id: params.space_id as string,
                                                 method: params.op as string,
                                                 params: params.payload as Record<string, unknown>,

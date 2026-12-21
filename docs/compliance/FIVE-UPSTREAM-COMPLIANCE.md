@@ -1756,7 +1756,7 @@ International License and credited to NVIDIA where Settings lists it.
 ## Paperclip
 移植包：`src/integrations/paperclip/`
 
-#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `3011fa37b888edf42d6213d354dedf7c`, 73387 bytes, verbatim)
+#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `5371cdfcc83f8cb15d37a4da95c03324`, 75098 bytes, verbatim)
 
 ````markdown
 # Third-party notices — Paperclip ports
@@ -3058,9 +3058,39 @@ SOFTWARE.
   窗口查询上抛）
   （80000 例差分对拍 0 不一致）。
   许可证文本：src/integrations/paperclip/LICENSE.txt。
+## Dual-engine eighty-sixth batch A: selfupgrade state core (2026-12-20)
+- sidecar/src/selfupgrade-state.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE). IPC selfupgrade.state with
+  Space envelope guard (global_legacy bucket, payload
+  space_id/selfupgrade_state_space_id cross-space claim
+  refused); JARVIS self-upgrade state-machine criteria preserved
+  verbatim (80000-case differential parity vs deleted Python, 0
+  mismatches).
++ Paperclip dual-engine selfupgrade state — MIT，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，validator 判定形移植于
+  sidecar/src/selfupgrade-state.ts（上游
+  packages/shared/src/validators/*，
+  上游源码未检出未复制，packages/shared package.json
+  license=MIT，根 LICENSE MIT，无 enterprise/ee 路径）；
+  自升级状态机判定（十二合法状态/六瞬态、崩溃恢复
+  瞬态计一次失败、失败计数+1 达上限 LOCKED 否则
+  FAILED 且 journal 事件随判定、成功 DONE 清零、
+  解锁须理由回 IDLE 清零、enter 未知状态拒绝）
+  自 Python selfupgrade/state.py 移入本核
+  （Python 适配 src/dual_engine/selfupgrade_state.py，
+  快照落盘/历史/journal/known-good 留 Python，仅
+  typed facts 进 IPC，attempt_id/last_error/detail/
+  reason 文本/历史/路径不进；global_legacy 信封），
+  Python 判定已删、核心不可用 fail-closed（状态
+  转移与崩溃恢复上抛）
+  （80000 例差分对拍 0 不一致）。
+  许可证文本：src/integrations/paperclip/LICENSE.txt。
 ````
 
-#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `19b357e6b60dc6bdd49ae7f443d8edd3`, 145188 bytes, verbatim)
+#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `e1113f239da26659d8bc745ce25dd67c`, 147335 bytes, verbatim)
 
 ````json
 {
@@ -4738,6 +4768,29 @@ SOFTWARE.
         "src/compliance/breach.py"
       ],
       "wiring_status": "wired default on: breach window"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, transitions and recovery raise, no fabricated state)",
+      "jarvis_path": "src/dual_engine/selfupgrade_state.py",
+      "jarvis_paths": [
+        "src/dual_engine/selfupgrade_state.py",
+        "sidecar/src/selfupgrade-state.ts",
+        "src/selfupgrade/state.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine eighty-sixth batch A (2026-12-20): self-upgrade state-machine judgement: twelve known states / six transient states, crash recovery counts one failure for a transient snapshot, failure increments the consecutive-failure counter and locks at the cap (LOCKED at or past it, FAILED below, journal event follows), success DONE cleared, unlock requires a reason and lands IDLE cleared, enter refuses unknown states true-ported to TypeScript sole authority sidecar/src/selfupgrade-state.ts (IPC selfupgrade.state, global_legacy Space envelope guard, fail-closed no fallback); Python src/selfupgrade/state.py judgement deleted, adapter only over src/dual_engine/selfupgrade_state.py (snapshot persistence, history, journal and known-good records stay Python single truth; only typed facts -- state enum string, consecutive-failure/cap numeric facts, detail/reason presence booleans -- cross IPC, never an attempt id, last-error/detail/reason text, history entry or path). Validator judgement form after packages/shared/src/validators/*; JARVIS criteria preserved verbatim (80000-case differential parity vs deleted Python, 0 mismatches).",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/selfupgrade-state.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/selfupgrade/state.py"
+      ],
+      "wiring_status": "wired default on: selfupgrade state"
     }
   ],
   "note": "Per-module SBOM registration (source of truth for the ported-upstream components). Merged into the root CycloneDX SBOM docs/compliance/sbom-cyclonedx.json by scripts/generate_sbom.py (ported-components step reads this file); do not hand-edit the generated root inventory.",

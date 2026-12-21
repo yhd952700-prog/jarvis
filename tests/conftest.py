@@ -2294,3 +2294,23 @@ def _breach_window_ts_core(monkeypatch):
     client = contract.oneshot_client()
     monkeypatch.setattr(contract, "default_client", lambda: client)
     yield
+
+
+@pytest.fixture(autouse=True)
+def _selfupgrade_state_ts_core(monkeypatch):
+    """Self-upgrade state sole authority is the TS core
+    (dual86 A): inject the explicit one-shot test transport so
+    self-upgrade state tests judge through
+    sidecar/src/selfupgrade-state.ts, never a Python copy.
+    Scoped to this core only; other cores keep their own
+    injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.selfupgrade_state as contract
+
+    client = contract.oneshot_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield
