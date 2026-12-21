@@ -103,6 +103,7 @@ import { dispatchOpsOverview } from "./ops-overview.ts";
 import { dispatchDailySummary } from "./daily-summary.ts";
 import { dispatchBalanceAlerts } from "./balance-alerts.ts";
 import { dispatchSearchFusion } from "./search-fusion.ts";
+import { dispatchEvidenceChain } from "./evidence-chain.ts";
 import { dispatchRuntime } from "./runtime/runtime-contract.ts";
 
 interface BootConfig {
@@ -439,7 +440,8 @@ async function dispatch(
     case "ops.overview":
     case "ops.daily_summary":
     case "ops.balance_alerts":
-    case "search.fusion": {
+    case "search.fusion":
+    case "evidence.chain": {
       // Space layer (final): signed envelope space must match params space.
       if (!envelopeSpaceId || envelopeSpaceId !== params.space_id) {
         throw new RpcError("CONTRACT_INVALID", "space mismatch", 403);
@@ -789,6 +791,12 @@ async function dispatch(
                                               })
                                           : method === "search.fusion"
                                             ? dispatchSearchFusion({
+                                                space_id: params.space_id as string,
+                                                method: params.op as string,
+                                                params: params.payload as Record<string, unknown>,
+                                              })
+                                          : method === "evidence.chain"
+                                            ? dispatchEvidenceChain({
                                                 space_id: params.space_id as string,
                                                 method: params.op as string,
                                                 params: params.payload as Record<string, unknown>,

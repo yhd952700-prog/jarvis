@@ -1051,6 +1051,21 @@
       "sbom_component_name": "paperclip/dual-engine-search-fusion",
       "type": "upstream_core_port",
       "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/ai/evidence_chain.py Python judgements deleted (evidence chain judgement (source trust-tier classification by host/provider, claim guard: no valid evidence never supported, numeric value must appear verbatim in a valid excerpt, same-topic differing values conflict side by side, run status and counts)); module is now an adapter over src/dual_engine/evidence_chain.py (claim text, excerpts, values, topics, URLs and ids stay Python single truth; only typed facts -- hostname without path/query/credential, provider name, per-source valid/stance/excerpt-contains-value booleans, identity-encoded topic/value codes with value sort ranks -- cross IPC, never claim or excerpt text or a credential), sidecar unavailable fails closed (call raises), never a fabricated evidence verdict",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-evidence-chain",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares MIT, covered by repository root LICENSE (MIT); no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form after packages/shared/src/validators/*; JARVIS evidence-chain rules moved verbatim (80000-case differential parity vs deleted Python, 0 mismatches).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/evidence-chain.ts (IPC evidence.chain; Python adapter src/dual_engine/evidence_chain.py + src/ai/evidence_chain.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-evidence-chain",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
     }
   ],
   "date": "2026-12-19",

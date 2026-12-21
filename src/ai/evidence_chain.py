@@ -50,10 +50,11 @@ _FETCH_TIMEOUT = 12.0
 _USER_AGENT = "JarvisEvidenceChain/1.0 (read-only research)"
 _LOCK = threading.Lock()
 
-_SCHOLARLY_HOSTS = ("doi.org", "api.crossref.org", "openalex.org",
-                    "api.openalex.org", "arxiv.org", "export.arxiv.org")
-_COMMUNITY_HOSTS = ("github.com", "news.ycombinator.com",
-                    "reddit.com", "stackoverflow.com")
+# 信任分档/守卫/冲突/run 状态判定唯一权威在 TS 双引擎核心
+# sidecar/src/evidence-chain.ts（IPC evidence.chain）；本模块只做
+# 账本、抓取与适配，判定已删，核心不可用 fail-closed（调用抛错，
+# 不编造 supported/conflict 结论）。claim/摘录/数值/topic/URL/id
+# 留 Python，仅 hostname/provider 与 typed facts 进 IPC。
 
 
 class EvidenceError(ValueError):
@@ -107,21 +108,23 @@ def _require_space(space_id: Any) -> str:
     return space
 
 
-def classify_tier(url: str, provider: str = "") -> str:
-    """确定性可信分档：只按域名/来源类型，不按内容臆测权威性。"""
-    host = (urllib.parse.urlsplit(url or "").hostname or "").lower()
-    if provider in ("openalex", "crossref", "arxiv") or \
-            host in _SCHOLARLY_HOSTS or host.endswith(".doi.org"):
-        return "authoritative"
-    if host.endswith((".gov", ".edu", ".int", ".gov.cn", ".edu.cn",
-                      ".ac.uk")) or host in ("wikipedia.org",):
-        return "primary" if not host.endswith("wikipedia.org") \
-            else "secondary"
-    if host in _COMMUNITY_HOSTS or host.endswith(".github.io"):
-        return "community"
-    if host:
-        return "secondary"
-    return "unknown"
+def _host_of(url: str) -> str:
+    return (urllib.parse.urlsplit(url or "").hostname or "").lower()
+
+
+def _judge(sources, claims, *, space_id=None):
+    from src.dual_engine.evidence_chain import judge_evidence
+
+    return judge_evidence(sources, claims, space_id=space_id)
+
+
+def classify_tier(url: str, provider: str = "", *,
+                  space_id: Optional[str] = None) -> str:
+    """确定性可信分档（TS 核心判定）：只按域名/来源类型。"""
+    verdict = _judge(
+        [{"host": _host_of(url), "provider": provider}], [],
+        space_id=space_id)
+    return verdict["tiers"][0]
 
 
 def _valid_url(url: str) -> bool:
@@ -131,6 +134,7 @@ def _valid_url(url: str) -> bool:
 
 
 def normalize_source(raw: Dict[str, Any], *, fetched_at: str = "",
+                     _defer_tier: bool = False,
                      ) -> Dict[str, Any]:
     """把一条来源证据规范化；链接/摘录缺一即标 invalid（不丢弃、
     不补造，守卫据此拒绝 supported）。"""
@@ -143,7 +147,9 @@ def normalize_source(raw: Dict[str, Any], *, fetched_at: str = "",
         kind = "web"
     tier = str(raw.get("trust_tier") or "").strip().lower()
     if tier not in TRUST_TIERS:
-        tier = classify_tier(url, str(raw.get("provider") or ""))
+        # _defer_tier: record_run 批量一次 IPC 定档，先留空占位。
+        tier = "" if _defer_tier else classify_tier(
+            url, str(raw.get("provider") or ""))
     stance = str(raw.get("stance") or "supports").strip().lower()
     if stance not in STANCES:
         stance = "neutral"
@@ -186,57 +192,69 @@ def _norm_value(value: Any) -> str:
     return text.replace(",", "")
 
 
-def evaluate_claims(claims: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
-    """守卫+交叉验证（纯函数）：定每条结论状态与冲突组。
+def _apply_verdict(claims, verdict):
+    """把 TS 判定落回 claims 并组装冲突组（组装非判定）。"""
+    for claim, judged in zip(claims, verdict["claims"]):
+        claim["status"] = judged["status"]
+        kind = judged["guard_kind"]
+        if kind == "no_valid_evidence":
+            claim["guard_note"] = (
+                "无有效证据（链接+原文摘录+抓取时间），不标已验证")
+        elif kind == "value_not_in_excerpt":
+            claim["guard_note"] = (
+                f"数值「{claim.get('value')}」未在任何摘录中逐字出现，"
+                "疑似编造或摘录不全，不标已验证")
+        else:
+            claim["guard_note"] = ""
+    groups: List[Dict[str, Any]] = []
+    for group in verdict["conflicts"]:
+        entries = []
+        for entry in group["values"]:
+            idxs = entry["claim_indices"]
+            valid_sources = [
+                claims[i]["sources"][j]
+                for i in idxs
+                for j in verdict["claims"][i]["valid_source_indices"]]
+            entries.append({
+                "value": claims[idxs[0]].get("value"),
+                "claim_ids": [claims[i]["claim_id"] for i in idxs],
+                "source_ids": [s["source_id"] for s in valid_sources],
+                "sources": valid_sources,
+            })
+        groups.append({"topic": group["topic"], "status": "conflict",
+                       "values": entries})
+    return groups
+
+
+def _claim_facts(claims):
+    facts = []
+    for claim in claims:
+        value = _norm_value(claim.get("value"))
+        facts.append({
+            "topic": str(claim.get("topic") or "").strip() or "_default",
+            "value": value,
+            "sources": [{
+                "valid": bool(s.get("valid")),
+                "stance": str(s.get("stance") or ""),
+                "excerpt_contains_value": bool(
+                    value and value in _norm_value(s.get("excerpt"))),
+            } for s in claim.get("sources") or []],
+        })
+    return facts
+
+
+def evaluate_claims(claims: List[Dict[str, Any]], *,
+                    space_id: Optional[str] = None,
+                    ) -> List[Dict[str, Any]]:
+    """守卫+交叉验证（TS 核心判定）：定每条结论状态与冲突组。
 
     - 无有效证据 → not_found（明说查不到），绝不 supported；
     - 带 value 且无摘录逐字含该值 → not_found + guard_note；
     - 同 topic 数值互异且各有证据 → 相关结论 conflict 并排；
     - 其余有证据 → supported。调用方自报 status 一律不采信。
     """
-    conflicts: Dict[str, Dict[str, List[int]]] = {}
-    for idx, claim in enumerate(claims):
-        valid = [s for s in claim["sources"] if s["valid"]
-                 and s["stance"] != "contradicts"]
-        claim["_valid"] = valid
-        value = _norm_value(claim.get("value"))
-        if not valid:
-            claim["status"] = "not_found"
-            claim["guard_note"] = "无有效证据（链接+原文摘录+抓取时间），不标已验证"
-            continue
-        if value and not any(
-                value in _norm_value(s["excerpt"]) for s in valid):
-            claim["status"] = "not_found"
-            claim["guard_note"] = (
-                f"数值「{claim.get('value')}」未在任何摘录中逐字出现，"
-                "疑似编造或摘录不全，不标已验证")
-            continue
-        claim["status"] = "supported"
-        claim["guard_note"] = ""
-        if value:
-            topic = str(claim.get("topic") or "").strip() or "_default"
-            conflicts.setdefault(topic, {}).setdefault(value, []).append(idx)
-    groups: List[Dict[str, Any]] = []
-    for topic, by_value in conflicts.items():
-        if len(by_value) < 2:
-            continue
-        entries = []
-        for value, idxs in sorted(by_value.items()):
-            for idx in idxs:
-                claims[idx]["status"] = "conflict"
-            entries.append({
-                "value": claims[idxs[0]].get("value"),
-                "claim_ids": [claims[i]["claim_id"] for i in idxs],
-                "source_ids": [s["source_id"] for i in idxs
-                               for s in claims[i]["_valid"]],
-                "sources": [s for i in idxs for s in claims[i]["_valid"]],
-            })
-        groups.append({"topic": topic, "status": "conflict",
-                       "values": entries})
-    for claim in claims:
-        claim.pop("_valid", None)
-    return groups
-
+    verdict = _judge([], _claim_facts(claims), space_id=space_id)
+    return _apply_verdict(claims, verdict)
 
 def record_run(*, space_id: str, question: str,
                claims: Sequence[Dict[str, Any]],
@@ -254,7 +272,7 @@ def record_run(*, space_id: str, question: str,
         text = str(raw.get("text") or "").strip()
         if not text:
             continue
-        sources = [normalize_source(s, fetched_at=now)
+        sources = [normalize_source(s, fetched_at=now, _defer_tier=True)
                    for s in (raw.get("sources") or raw.get("evidence")
                              or []) if isinstance(s, dict)]
         norm_claims.append({
@@ -267,18 +285,17 @@ def record_run(*, space_id: str, question: str,
             "guard_note": "",
             "sources": sources,
         })
-    conflicts = evaluate_claims(norm_claims)
-    counts = {s: sum(1 for c in norm_claims if c["status"] == s)
-              for s in CLAIM_STATUSES}
-    if conflicts:
-        status, reason = "conflict", "多源数值冲突，已并排标记，未擅自裁决"
-    elif norm_claims and counts["supported"] == len(norm_claims):
-        status, reason = "supported", ""
-    elif not norm_claims or counts["supported"] == 0:
-        status = "not_found"
-        reason = "查不到可验证证据（insufficient），不编造结论"
-    else:
-        status, reason = "unverified", "部分结论证据不足，见各条 guard_note"
+    tier_slots = [(s, {"host": _host_of(s["url"]),
+                       "provider": s["provider"]})
+                  for c in norm_claims for s in c["sources"]
+                  if not s["trust_tier"]]
+    verdict = _judge([fact for _, fact in tier_slots],
+                     _claim_facts(norm_claims), space_id=space)
+    for (source, _), tier in zip(tier_slots, verdict["tiers"]):
+        source["trust_tier"] = tier
+    conflicts = _apply_verdict(norm_claims, verdict)
+    counts = verdict["counts"]
+    status, reason = verdict["run_status"], verdict["run_reason"]
     run = {
         "run_id": uuid.uuid4().hex[:16],
         "space_id": space,
@@ -361,6 +378,17 @@ def status(*, space_id: str,
             "latest_at": latest["created_at"] if latest else ""}
 
 
+def _fill_tiers(sources: List[Dict[str, Any]]) -> None:
+    """学术源分档同样归 TS 核心，一次 IPC 批量定档。"""
+    if not sources:
+        return
+    verdict = _judge(
+        [{"host": _host_of(s.get("url") or ""),
+          "provider": str(s.get("provider") or "")} for s in sources], [])
+    for source, tier in zip(sources, verdict["tiers"]):
+        source["trust_tier"] = tier
+
+
 # ---------------------------------------------------------------- 学术源
 def _http_get_json(url: str, timeout: float) -> Any:
     req = urllib.request.Request(
@@ -410,9 +438,10 @@ def search_openalex(query: str, limit: int = 5,
             "url": link, "publisher": "OpenAlex",
             "excerpt": abstract or str(work.get("display_name") or ""),
             "published_at": str(work.get("publication_date") or ""),
-            "provider": "openalex", "trust_tier": "authoritative",
+            "provider": "openalex",
             "file_version": doi,
         })
+    _fill_tiers(out)
     return {"provider": "openalex", "sources": out, "error": ""}
 
 
@@ -448,8 +477,9 @@ def search_crossref(query: str, limit: int = 5,
             "title": title[:300], "url": link, "publisher": "Crossref",
             "excerpt": excerpt[:_MAX_EXCERPT_CHARS],
             "published_at": published, "provider": "crossref",
-            "trust_tier": "authoritative", "file_version": doi,
+            "file_version": doi,
         })
+    _fill_tiers(out)
     return {"provider": "crossref", "sources": out, "error": ""}
 
 

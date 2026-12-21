@@ -967,3 +967,23 @@ SOFTWARE.
   text or credential; core unavailable fails closed (call
   raises, no fabricated fusion ordering).
 - LICENSE.txt unchanged verbatim copy.
+## Dual-engine sixtieth batch A: evidence chain core (2026-12-20)
+- sidecar/src/evidence-chain.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE). IPC evidence.chain with
+  Space envelope guard (caller Space or global_legacy bucket,
+  payload space_id/evidence_chain_space_id cross-space claim
+  refused); JARVIS evidence-chain rules preserved verbatim
+  (80000-case differential parity vs deleted Python, 0 mismatches).
+- src/ai/evidence_chain.py: Python judgement deleted, now an
+  adapter over src/dual_engine/evidence_chain.py; claim text,
+  excerpts, values, topics, URLs and ids stay Python; only
+  typed facts (hostname without path/query/credential,
+  provider name, per-source valid/stance/excerpt-contains-
+  value booleans, identity-encoded topic/value codes with
+  value sort ranks) cross IPC, never claim or excerpt text
+  or a credential; core unavailable fails closed (call
+  raises, no fabricated evidence verdict).
+- LICENSE.txt unchanged verbatim copy.

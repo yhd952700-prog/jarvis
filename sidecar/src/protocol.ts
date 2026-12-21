@@ -255,6 +255,7 @@ export const METHOD_SCHEMAS: Record<
   "ops.daily_summary": opMethod(1),
   "ops.balance_alerts": opMethod(1),
   "search.fusion": opMethod(1),
+  "evidence.chain": opMethod(1),
   // Runtime contract only (agent.step unwired, fail-closed in
   // dispatchRuntime); schema defined once in runtime-contract.ts.
   "runtime.agent": RUNTIME_METHOD_SCHEMA,
