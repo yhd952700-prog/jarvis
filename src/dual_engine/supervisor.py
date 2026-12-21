@@ -1555,7 +1555,36 @@ class SidecarSupervisor:
         # STOPPED the abort landed).
         with self._lock:
             self._stop_generation += 1
+            stop_generation = self._stop_generation
         with self._lifecycle_lock:
+            with self._lock:
+                # >=, not ==: a second stop queued behind
+                # this one bumps the generation again before
+                # the recovery install, which then blesses
+                # under that later value -- still entered
+                # after this stop, so this stop stands down
+                # and the later stop's own fence decides.
+                superseded = (
+                    self._child_stop_generation is not None
+                    and self._child_stop_generation
+                    >= stop_generation)
+            if superseded:
+                # A manual restart entered after this stop
+                # intent won the lock ahead of the queued
+                # kill and already recovered (67B): its
+                # install is blessed at or after this stop's
+                # generation, which no earlier install can
+                # carry (entered-before spawns abort at the
+                # 58B fence before blessing, monitor respawns
+                # never re-bless, start entered after the
+                # intent refuses, 64B). The restart is the
+                # later lifecycle action and wins, exactly
+                # as this stop would have won over a restart
+                # queued ahead of it; killing the recovered
+                # child here undid a restart that already
+                # reported ok. A fresh stop bumps a new
+                # generation and still stops.
+                return
             self._stop_locked()
 
     def _stop_locked(self, *, preserve_failed: bool = True,

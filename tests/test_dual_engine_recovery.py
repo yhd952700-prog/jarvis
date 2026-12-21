@@ -6510,3 +6510,94 @@ def test_plain_stop_intent_failed_survivor_recovery_not_promised():
     finally:
         stub.alive = False
         sup.stop()
+
+
+def test_plain_stop_queued_before_restart_does_not_kill_recovery():
+    """Regression (67B): 63B-66B refuse callers entered after a
+    plain stop intent whose kill still queues and status
+    invites a manual restart (stopping +
+    needs_manual_restart), but that restart -- entered after
+    the intent, the later lifecycle action -- could win the
+    lifecycle lock ahead of the queued stop, respawn, and
+    report ok, only for the earlier queued stop to land
+    next and kill the recovered child. Later action wins
+    everywhere else (a stop landing while a restart is
+    queued/spawning aborts it, 58B/61B); the queued stop
+    must likewise stand down when a manual install blessed
+    under its own stop generation already recovered. A
+    fresh stop entered after the recovery still stops."""
+    import threading
+
+    config = SidecarConfig(
+        startup_timeout_s=10.0, shutdown_grace_s=2.0,
+        request_timeout_s=5.0, max_restarts=5,
+        restart_window_s=30.0, backoff_base_s=0.1,
+        backoff_max_s=1.0, health_probe_interval_s=60.0)
+    sup = SidecarSupervisor(config)
+    release_queued_stop = threading.Event()
+
+    class GatedLifecycleLock:
+        """Real RLock, except the queued-stop thread's first
+        acquire waits until the recovery restart completed:
+        forces the restart-wins-the-lock ordering."""
+
+        def __init__(self):
+            self._inner = threading.RLock()
+            self._gated = False
+
+        def acquire(self, timeout=-1):
+            if (threading.current_thread().name == "queued-stop"
+                    and not self._gated):
+                self._gated = True
+                release_queued_stop.wait(timeout=15.0)
+            if timeout == -1:
+                return self._inner.acquire()
+            return self._inner.acquire(timeout=timeout)
+
+        def release(self):
+            self._inner.release()
+
+        def __enter__(self):
+            self.acquire()
+            return self
+
+        def __exit__(self, *exc):
+            self.release()
+
+    try:
+        sup.start()
+        assert sup.health()["status"] == "ok"
+        pid_before = sup.pid
+        with sup._lock:
+            generation_before = sup._stop_generation
+        sup._lifecycle_lock = GatedLifecycleLock()  # type: ignore[assignment]
+        stopper = threading.Thread(
+            target=sup.stop, name="queued-stop")
+        try:
+            stopper.start()
+            assert wait_until(
+                lambda: sup._stop_generation
+                != generation_before), "stop intent never landed"
+            assert sup.status()["state"] == "stopping"
+            # Manual recovery entered after the intent wins
+            # the lock ahead of the queued kill.
+            assert sup.restart()["status"] == "ok"
+            pid_recovered = sup.pid
+            assert pid_recovered not in (None, pid_before)
+            assert sup.health()["status"] == "ok"
+        finally:
+            release_queued_stop.set()
+            stopper.join(timeout=15.0)
+        assert not stopper.is_alive()
+        # The earlier queued stop must not kill the recovery
+        # it predates.
+        assert sup.state is SupervisorState.RUNNING, sup.status()
+        assert sup.pid == pid_recovered
+        assert sup.health()["status"] == "ok"
+        assert sup.call("health", {})["status"] == "ok"
+        # A fresh stop entered after the recovery still stops.
+        sup.stop()
+        assert sup.state is SupervisorState.STOPPED
+    finally:
+        release_queued_stop.set()
+        sup.stop()
