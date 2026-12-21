@@ -1744,6 +1744,21 @@
       "sbom_component_name": "paperclip/dual-engine-usage-report",
       "type": "upstream_core_port",
       "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/common/metrics_registry.py forecast_presentation Python judgement deleted (forecast presentation (insufficient-sample honesty, forecaster-unavailable honesty, residual-sigma prediction interval, half-even rounding)); function is now an adapter over src/dual_engine/forecast_presentation.py (series rows stay Python; only typed facts -- numeric series facts, injected-forecaster result facts -- cross IPC; label and trend refill locally; least-squares forecast judgement composed from the existing series-forecast core, not copied), sidecar unavailable fails closed (no fabricated presentation)",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-forecast-presentation",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form after packages/shared/src/validators/*; JARVIS forecast-presentation criteria moved verbatim (80000-case differential parity vs deleted Python, 0 mismatches).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/forecast-presentation.ts (IPC forecast.presentation; Python adapter src/dual_engine/forecast_presentation.py + src/common/metrics_registry.py function)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-forecast-presentation",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
     }
   ],
   "date": "2026-12-19",

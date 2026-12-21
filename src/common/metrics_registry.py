@@ -368,53 +368,18 @@ def forecast_presentation(values: Sequence[float], *, steps: int = 7,
                           ) -> Dict[str, Any]:
     """预测呈现：样本不足诚实标注；足够时给投影+不确定区间。
 
-    投影唯一权威 ``forecast.forecast_series``；区间由样本对拟合线
-    的残差标准差构造（±1.96σ 预测区间，下限钳 0），口径写在
-    ``basis`` 里可复算。核心不可用时诚实 ``unavailable``，不编造。
+    呈现判定唯一权威 TS 核心（forecast-presentation.ts，
+    IPC forecast.presentation；投影组合既有
+    series-forecast 权威，注入 forecaster 经 gate 后在
+    本地运行、结果事实回核心判定）；核心不可用
+    fail-closed 上抛，绝不本地猜呈现。标签本地回填。
     """
-    series = [float(v) for v in values]
-    base: Dict[str, Any] = {"label": label, "sample": len(series),
-                            "steps": steps}
-    if len(series) < MIN_FORECAST_SAMPLE:
-        return {**base, "status": "insufficient_sample",
-                "required_sample": MIN_FORECAST_SAMPLE,
-                "projected": None, "interval": None,
-                "note": f"样本 {len(series)} 个，少于 {MIN_FORECAST_SAMPLE} 个，"
-                        "不给假预测"}
-    if forecaster is None:
-        from .forecast import forecast_series as forecaster  # noqa: N806
-    try:
-        result = forecaster(series, steps=steps)
-    except Exception as exc:  # 核心不可用诚实标，不回落手写公式
-        return {**base, "status": "unavailable", "projected": None,
-                "interval": None, "note": f"预测核心不可用：{type(exc).__name__}"}
-    n = len(series)
-    slope = float(result.slope)
-    intercept = float(result.historical_avg) - slope * (n - 1) / 2.0
-    residuals = [series[i] - (intercept + slope * i) for i in range(n)]
-    if n > 2:
-        variance = sum(r * r for r in residuals) / (n - 2)
-    else:
-        variance = 0.0
-    sigma = math.sqrt(max(variance, 0.0))
-    x_bar = (n - 1) / 2.0
-    sxx = sum((i - x_bar) ** 2 for i in range(n)) or 1.0
-    interval = []
-    for h, projected in enumerate(result.projected, start=1):
-        x = n - 1 + h
-        half = 1.96 * sigma * math.sqrt(1.0 + 1.0 / n + (x - x_bar) ** 2 / sxx)
-        interval.append({"step": h, "projected": _round(projected),
-                         "low": _round(max(0.0, projected - half)),
-                         "high": _round(projected + half)})
-    return {
-        **base, "status": "ok",
-        "trend": result.trend, "confidence": _round(result.confidence, 4),
-        "historical_avg": _round(result.historical_avg),
-        "projected": [_round(v) for v in result.projected],
-        "interval": interval,
-        "basis": f"{n} 个时间点最小二乘趋势投影（forecast 单出口）；"
-                 "区间=投影±1.96×残差σ 预测区间，下限钳 0",
-    }
+    from src.dual_engine.forecast_presentation import (
+        judge_presentation,
+    )
+
+    return judge_presentation(
+        values, steps=steps, label=label, forecaster=forecaster)
 
 
 def scenario_defaults(tasks: Sequence[Dict[str, Any]],
