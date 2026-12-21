@@ -3124,12 +3124,12 @@ begin
       陈旧 marker 后果，警告继续不阻断，静默只记日志。 }
     if MarkerWriteFailed <> '' then
     begin
-      Log('警告：写入安装标记失败，安装继续；以下文件未能写入：' +
-        #13#10 + MarkerWriteFailed +
+      Log('警告：写入安装标记失败，安装继续；以下文件未能写入：' + #13#10 +
+        MarkerWriteFailed +
         'data-dir.txt 若仍是旧内容，启动/升级/卸载会认旧数据目录。');
       if not WizardSilent then
-        MsgBox('警告：写入安装标记失败，安装继续；以下文件未能写入：' +
-          #13#10 + MarkerWriteFailed + #13#10 +
+        MsgBox('警告：写入安装标记失败，安装继续；以下文件未能写入：' + #13#10 +
+          MarkerWriteFailed + #13#10 +
           'data-dir.txt 若仍是旧内容，启动/升级/卸载会认旧数据目录，' +
           '账号与模型 Key 看似丢失；切勿以为已指向本次数据目录，' +
           '请检查杀毒软件隔离区与程序目录权限后重新安装。',
