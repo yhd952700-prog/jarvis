@@ -2386,12 +2386,12 @@ begin
       -NoDesktopShortcut/-NoStartMenuShortcut 与 NSI
       /NODESKTOP//NOSTARTMENU 经收尾 PS1 的 55C/56C 口径）：
       取消 desktopicon（或 /TASKS=!desktopicon）此前只不建新
-      桌面链，上次装的 {autodesktop}\Jarvis.lnk 原样留着，取消
-      等于没取消；/NOICONS 同理只清 [InstallDelete] 的 {group}，
-      PS1 面建的顶层 {userprograms}\Jarvis.lnk 残留。只删与各面
-      卸载删除集一致的已知链名；{group} 仍归 InstallDelete 按
+      桌面链，上次装的 autodesktop\Jarvis.lnk 原样留着，取消
+      等于没取消；/NOICONS 同理只清 InstallDelete 段 的 group，
+      PS1 面建的顶层 userprograms\Jarvis.lnk 残留。只删与各面
+      卸载删除集一致的已知链名；group 仍归 InstallDelete 按
       解析组名清，不另删默认组，/GROUP= 验收隔离不受影响。
-      桌面链删除用与 [Icons] 建链同一 {autodesktop} 常量，
+      桌面链删除用与 Icons 段 建链同一 autodesktop 常量，
       lowest/allusers 两种模式都删到建链的那个位置。桌面已知
       链两名同删（第五十九批 C）：PS1 名 Jarvis.lnk 与 ISS 自有
       AppName 名「Jarvis · 贾维斯.lnk」——58C 只删前者，取消
