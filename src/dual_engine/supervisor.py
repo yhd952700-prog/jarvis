@@ -3376,10 +3376,16 @@ class SidecarSupervisor:
                 # Spawn failed and the child survived the kill:
                 # keep it reported (installed when no live child
                 # stands, else a tracked survivor) so no later
-                # spawn runs beside it unnoticed.
+                # spawn runs beside it unnoticed. Group-aware,
+                # not poll-only (83B, 81B truth): a reported
+                # survivor whose own process died while its
+                # captured setsid grandchild still lives stands
+                # too -- installing over it dropped it from
+                # every report while its orphan lived.
                 with self._lock:
                     if (self._child is None
-                            or self._child.proc.poll() is not None):
+                            or not self._process_group_alive(
+                                self._child.proc)):
                         self._child = child
                     elif child not in self._survivors:
                         self._survivors.append(child)
@@ -4186,12 +4192,23 @@ class SidecarSupervisor:
                     # must not overwrite the current truth's error.
                     if generation == self._generation:
                         self._last_error = message[:300]
-                    survivor = (
-                        self._child is not None
-                        and self._child is not dead
-                        and self._child.proc.poll() is None)
-                    survivor_pid = (
-                        self._child.proc.pid if survivor else None)
+                    candidate = (
+                        self._child
+                        if self._child is not None
+                        and self._child is not dead else None)
+                # Group-aware, not poll-only (83B, 81B truth):
+                # a failed respawn whose own process died while
+                # its captured setsid grandchild survived the
+                # containment kill read as no survivor here, so
+                # the monitor kept respawning beside the live
+                # orphan (status orphaned=[], the survivor is
+                # the reported child) instead of landing the
+                # survivor-blocked FAILED below for the reap.
+                survivor = (
+                    candidate is not None
+                    and self._process_group_alive(candidate.proc))
+                survivor_pid = (
+                    candidate.proc.pid if survivor else None)
                 logger.warning(
                     "dual-engine sidecar restart attempt %s failed: %s",
                     attempt,
