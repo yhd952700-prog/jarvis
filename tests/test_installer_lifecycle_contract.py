@@ -129,6 +129,28 @@ def test_workflow_runs_lifecycle_after_build(workflow: str) -> None:
     assert "if: always()" in workflow
 
 
+def test_iss_no_line_start_pascal_char_literal(iss: str) -> None:
+    # ISPP 把行首 # 当预处理指令：Pascal 字符字面量 #13#10 出现在
+    # 行首（哪怕缩进）即 "Unknown preprocessor directive" 编译中止
+    # （run 50861465775 实证，integration 复发 5 处）。必须与上一行
+    # 的字符串拼接同行（'...' + #13#10#13#10 +）。
+    offenders = [
+        f"line {number}: {line.strip()}"
+        for number, line in enumerate(iss.splitlines(), start=1)
+        if re.match(r"^\s*#\d", line)
+    ]
+    assert offenders == []
+
+
+def test_workflow_fetches_pinned_restic_before_build(workflow: str) -> None:
+    # restic 归档不入库、stage_payload copy_restic require=True
+    # 缺失即中止出包：workflow 必须在构建前自动下载+sha256 校验
+    # 暂存（fetch_restic.py 按 restic-manifest.json 钉版 fail-closed）。
+    assert "fetch_restic.py" in workflow
+    assert workflow.index("fetch_restic.py") < workflow.index(
+        "Build installer (payload")
+
+
 def test_db_migration_unknown_revision_blocked_hash_identical(tmp_path: Path) -> None:
     """L10 同逻辑在 Linux 真跑：未知 revision 阻断且字节不变。"""
     from src.upgrade.startup_migration import (
