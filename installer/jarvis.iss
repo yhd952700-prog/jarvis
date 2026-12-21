@@ -76,6 +76,14 @@ AppName={#AppName}
 AppVersion={#AppVersion}
 AppVerName={#AppName} {#AppVersion}
 AppPublisher={#AppPublisher}
+; 发布者/更新链接登记（第七十九批 C）：公网发布页是 README 声明的
+; 获取与安装唯一入口，但三面卸载登记此前都不写 URLInfoAbout/
+; URLUpdateInfo，应用和功能详情里发布者网站与更新信息无链接。
+; 本面声明 AppPublisherURL/AppUpdatesURL，Inno 自动写进本面 _is1
+; 登记；NSI 面自写两值，旧登记由 PS1/ISS 换面覆盖同目录同步
+; 回填（63C 同段），zip 面无卸载器不新建入口。
+AppPublisherURL=https://yhd952700-prog.github.io/liuhao-release/
+AppUpdatesURL=https://yhd952700-prog.github.io/liuhao-release/
 DefaultDirName=D:\Jarvis
 DefaultGroupName=Jarvis
 ; D 盘可用时：装到 D:\Jarvis + 只写 HKCU，不需要管理员，UAC 不会弹。
@@ -2460,6 +2468,17 @@ begin
           RegWriteStringValue(HKLM,
             'Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis',
             'Readme', ExpandConstant('{app}\START-HERE.txt'));
+        { 发布者/更新链接回填（第七十九批 C，同 NSI 面新登记与
+          PS1 同段）：三面卸载登记此前都不写 URLInfoAbout/
+          URLUpdateInfo，应用和功能详情里发布者网站与更新信息
+          无链接；公网发布页是 README 声明的获取与安装唯一入口。
+          同目录守卫同上。 }
+        RegWriteStringValue(HKLM,
+          'Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis',
+          'URLInfoAbout', 'https://yhd952700-prog.github.io/liuhao-release/');
+        RegWriteStringValue(HKLM,
+          'Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis',
+          'URLUpdateInfo', 'https://yhd952700-prog.github.io/liuhao-release/');
       end;
       HklmDir := '';
       if RegQueryStringValue(HKCU, UninstallKeyPath,
@@ -2485,6 +2504,13 @@ begin
         if FileExists(ExpandConstant('{app}\START-HERE.txt')) then
           RegWriteStringValue(HKCU, UninstallKeyPath, 'Readme',
             ExpandConstant('{app}\START-HERE.txt'));
+        { 发布者/更新链接回填（第七十九批 C）：_is1 登记同理补
+          URLInfoAbout/URLUpdateInfo 指向公网发布页；未被 Inno
+          本次写入的蜂巢亦经此同目录同步补齐。 }
+        RegWriteStringValue(HKCU, UninstallKeyPath, 'URLInfoAbout',
+          'https://yhd952700-prog.github.io/liuhao-release/');
+        RegWriteStringValue(HKCU, UninstallKeyPath, 'URLUpdateInfo',
+          'https://yhd952700-prog.github.io/liuhao-release/');
       end;
       HklmDir := '';
       if RegQueryStringValue(HKLM, UninstallKeyPath,
@@ -2506,6 +2532,13 @@ begin
         if FileExists(ExpandConstant('{app}\START-HERE.txt')) then
           RegWriteStringValue(HKLM, UninstallKeyPath, 'Readme',
             ExpandConstant('{app}\START-HERE.txt'));
+        { 发布者/更新链接回填（第七十九批 C）：_is1 登记同理补
+          URLInfoAbout/URLUpdateInfo 指向公网发布页；未被 Inno
+          本次写入的蜂巢亦经此同目录同步补齐。 }
+        RegWriteStringValue(HKLM, UninstallKeyPath, 'URLInfoAbout',
+          'https://yhd952700-prog.github.io/liuhao-release/');
+        RegWriteStringValue(HKLM, UninstallKeyPath, 'URLUpdateInfo',
+          'https://yhd952700-prog.github.io/liuhao-release/');
       end;
       { 旧 32 位视图登记清理（第七十七批 C）：旧 NSI 装的卸载项
         与 HKLM LIUHAO 登记在 WOW6432Node，覆盖同目录后不清，

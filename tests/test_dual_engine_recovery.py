@@ -7567,3 +7567,84 @@ def test_delivery_crash_fence_start_restart_ensure():
         assert sup.health()["status"] == "ok"
     finally:
         sup.stop()
+
+
+@pytest.mark.skipif(os.name != "posix", reason="descendant capture is POSIX")
+def test_descendant_capture_prunes_dead_keeps_live_setsid(tmp_path):
+    """Regression (79B): _capture_descendants only ever added to
+    proc._descendants. A long-lived sidecar that spawns short-lived
+    descendants (computer actions) accumulated every dead
+    (pid, starttime) forever, and every kill/shutdown/reap
+    aliveness check re-read /proc for the whole dead set. Capture
+    must prune entries proven dead by its own /proc scan (gone,
+    zombie, or starttime mismatch = pid reused) while keeping a
+    live setsid grandchild captured for the shutdown sweep."""
+    import json as _json
+
+    real_entry = (Path(__file__).resolve().parents[1]
+                  / "sidecar" / "src" / "server.ts")
+    entry_dir = tmp_path / "src"
+    entry_dir.mkdir()
+    entry = entry_dir / "server.ts"
+    entry.write_text(
+        'import {spawn} from "node:child_process";\n'
+        'import * as fs from "node:fs";\n'
+        'const short = spawn(process.execPath,'
+        ' ["-e", "setTimeout(()=>{},1500)"],'
+        ' {stdio: "ignore"});\n'
+        'const long = spawn(process.execPath,'
+        ' ["-e", "setTimeout(()=>{},60000)"],'
+        ' {stdio: "ignore", detached: true});\n'
+        'long.unref();\n'
+        'fs.writeFileSync(new URL("./gc.pids", import.meta.url),'
+        ' "short " + short.pid + "\\nlong " + long.pid + "\\n");\n'
+        f'await import({_json.dumps(real_entry.as_uri())});\n',
+        encoding="utf-8")
+    sup = SidecarSupervisor(SidecarConfig(
+        server_entry=entry, startup_timeout_s=10.0,
+        shutdown_grace_s=2.0, request_timeout_s=5.0,
+        backoff_base_s=0.1, backoff_max_s=1.0,
+        health_probe_interval_s=0.2, health_probe_timeout_s=2.0))
+    pids: dict[str, int] = {}
+    try:
+        sup.start()
+        assert sup.health()["status"] == "ok"
+        pids = {
+            name: int(pid)
+            for name, pid in (
+                line.split()
+                for line in (entry_dir / "gc.pids").read_text(
+                    encoding="utf-8").splitlines() if line.strip())
+        }
+        assert set(pids) == {"short", "long"}, pids
+
+        def captured_pids() -> set[int]:
+            with sup._lock:
+                child = sup._child
+            assert child is not None
+            return {pid for pid, _start in
+                    sup._descendant_snapshot(child.proc)}
+
+        # Both descendants are captured while they live.
+        assert wait_until(
+            lambda: {pids["short"], pids["long"]} <= captured_pids(),
+            timeout_s=5.0), captured_pids()
+        # The short-lived grandchild exits; later monitor captures
+        # prune its dead entry instead of accumulating it forever,
+        # while the live setsid grandchild stays captured.
+        assert wait_until(
+            lambda: not _pid_alive(pids["short"]), timeout_s=5.0)
+        assert wait_until(
+            lambda: captured_pids() == {pids["long"]},
+            timeout_s=5.0), captured_pids()
+        assert sup.health()["status"] == "ok"
+        # The kept live setsid grandchild is still swept on stop.
+        sup.stop()
+        assert wait_until(
+            lambda: not _pid_alive(pids["long"]), timeout_s=5.0), \
+            "shutdown left the live setsid grandchild"
+    finally:
+        sup.stop()
+        for gc_pid in pids.values():
+            if _pid_alive(gc_pid):
+                os.kill(gc_pid, signal.SIGKILL)

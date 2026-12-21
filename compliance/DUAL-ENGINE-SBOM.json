@@ -1338,6 +1338,21 @@
       "sbom_component_name": "rakazo/dual-engine-layout-ratios",
       "type": "upstream_core_port",
       "version": "1cf4ae3349e602973d8212eb30edb941a26698b3"
+    },
+    {
+      "delete_old": "src/gateway/knowledge_context.py Python judgement deleted (gateway knowledge-injection gate: authoritative verdict normalization, legacy union signals, score-anomaly veto, gateway score gate with Python sort/qualified filtering, env threshold parsing and zero-threshold escape); module is now an adapter over src/dual_engine/knowledge_gate.py (service search, Space scoping, env reading, text assembly, citation sources, logging and rendering stay Python single truth; only typed facts -- status/reason enum code points, score facts with kind tags, marker truthiness booleans, env code points and indices -- cross IPC, never the query, fragment text, a document id, user text or credential), sidecar unavailable fails closed (no injection, no fabricated verdict)",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-knowledge-gate",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares MIT, covered by repository root LICENSE (MIT); no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form after packages/shared/src/validators/*; JARVIS knowledge-gate rules moved verbatim (80000-case differential parity vs deleted Python, 0 mismatches).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/knowledge-gate.ts (IPC knowledge.gate; Python adapter src/dual_engine/knowledge_gate.py + src/gateway/knowledge_context.py shapes)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-knowledge-gate",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
     }
   ],
   "date": "2026-12-19",

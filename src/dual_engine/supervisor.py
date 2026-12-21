@@ -2746,41 +2746,65 @@ class SidecarSupervisor:
         exits on its own during startup was never installed, so
         kill-entry capture came after reparenting and the orphan
         survived a clean-reported kill). Starttime pins identity
-        against pid reuse before any individual signal. POSIX
-        /proc only; elsewhere the group sweep is the whole
-        sweep."""
+        against pid reuse before any individual signal. Each
+        scan also prunes captured entries it proves dead, so
+        short-lived descendants do not accumulate forever.
+        POSIX /proc only; elsewhere the group sweep is the
+        whole sweep."""
         if os.name != "posix":
             return
         try:
             entries = os.listdir("/proc")
         except OSError:
             return
-        children: dict[int, list[tuple[int, int]]] = {}
+        children: dict[int, list[tuple[int, int, str]]] = {}
+        scanned: dict[int, tuple[str, int, int, int] | None] = {}
         for entry in entries:
             if not entry.isdigit():
                 continue
             parsed = cls._proc_stat(int(entry))
+            scanned[int(entry)] = parsed
             if parsed is None:
                 continue
-            _state, ppid, _pgrp, starttime = parsed
+            state, ppid, _pgrp, starttime = parsed
             children.setdefault(ppid, []).append(
-                (int(entry), starttime))
+                (int(entry), starttime, state))
         found: set[tuple[int, int]] = set()
         frontier = [proc.pid]
         seen = {proc.pid}
         while frontier:
             parent = frontier.pop()
-            for pid, starttime in children.get(parent, []):
+            for pid, starttime, state in children.get(parent, []):
                 if pid in seen:
                     continue
                 seen.add(pid)
-                found.add((pid, starttime))
+                if state not in ("Z", "X", "x"):
+                    found.add((pid, starttime))
                 frontier.append(pid)
         with cls._descendant_lock:
             captured = getattr(proc, "_descendants", None)
             if captured is None:
                 captured = set()
                 proc._descendants = captured  # type: ignore[attr-defined]
+            # Prune proven-dead entries with this same scan
+            # (79B): capture only ever added, so a long-lived
+            # sidecar spawning short-lived descendants
+            # accumulated every dead (pid, starttime) forever
+            # and each kill/shutdown/reap aliveness check
+            # re-read /proc for the whole dead set. Gone,
+            # zombie, or starttime mismatch (pid reused) is
+            # proven dead; a present-but-unparsable entry is
+            # doubt and stays captured (fail-closed, the
+            # sweep's own identity check still guards it).
+            for pid, starttime in list(captured):
+                if pid not in scanned:
+                    captured.discard((pid, starttime))
+                    continue
+                parsed = scanned[pid]
+                if parsed is not None and (
+                        parsed[3] != starttime
+                        or parsed[0] in ("Z", "X", "x")):
+                    captured.discard((pid, starttime))
             captured.update(found)
 
     @classmethod
