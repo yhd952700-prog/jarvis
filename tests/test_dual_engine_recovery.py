@@ -9971,3 +9971,91 @@ def test_interrupted_thread_start_leaves_no_standing_registry_entry(
             proc.kill()
         proc.wait(timeout=5.0)
         reaper.stop()
+
+
+
+def test_interrupted_post_popen_pin_segment_contains_child(
+        tmp_path, monkeypatch):
+    # 107B: 102B contained an interrupted verify wait and
+    # 104B an interrupted post-spawn install, but the
+    # segment between Popen and the containment try --
+    # root-identity pin (a /proc read) in _verify_node, and
+    # _Child registration + pin in _spawn_and_handshake --
+    # sat outside every containment. A Ctrl-C landing
+    # there left the just-spawned process alive in no
+    # registry the cleanup reaper owns (verify: nowhere at
+    # all, manual restart spawned beside it; spawn: only
+    # _spawning_child, status pid=None orphaned=[] beside
+    # the live orphan until a manual restart happened to
+    # sweep it). Containment must cover everything after
+    # Popen, interruption re-raised untouched.
+    node = shutil.which("node")
+    assert node is not None
+    real_pin = SidecarSupervisor._pin_root_identity
+
+    def run_mode(mode: str) -> None:
+        config = dict(
+            startup_timeout_s=10.0, shutdown_grace_s=2.0,
+            request_timeout_s=5.0, backoff_base_s=0.1,
+            backoff_max_s=1.0, health_probe_interval_s=0.2,
+            health_probe_timeout_s=2.0)
+        if mode == "verify":
+            flag = tmp_path / "verify-slept-once"
+            fake = tmp_path / "fakenode"
+            fake.write_text(
+                "#!/bin/sh\n"
+                'if [ "$1" = "--version" ]; then\n'
+                f"  if [ ! -f {flag} ]; then\n"
+                f"    touch {flag}\n"
+                "    exec sleep 60\n"
+                "  fi\n"
+                "  echo v24.24.0\n"
+                "  exit 0\n"
+                "fi\n"
+                f'exec {node} "$@"\n',
+                encoding="utf-8")
+            fake.chmod(0o755)
+            config["node_executable"] = str(fake)
+        sup = SidecarSupervisor(SidecarConfig(**config))
+        pinned: list = []
+        interrupt_on = 1 if mode == "verify" else 2
+
+        def interrupted_pin(cls, proc):
+            pinned.append(proc)
+            if len(pinned) == interrupt_on:
+                raise KeyboardInterrupt()
+            return real_pin(proc)
+
+        monkeypatch.setattr(
+            SidecarSupervisor, "_pin_root_identity",
+            classmethod(interrupted_pin))
+        try:
+            with pytest.raises(KeyboardInterrupt):
+                sup.start()
+            orphan = pinned[interrupt_on - 1]
+            assert wait_until(
+                lambda: orphan.poll() is not None,
+                timeout_s=5.0), (
+                mode, orphan.pid, sup.status())
+            status = sup.status()
+            assert status["state"] == "failed", (mode, status)
+            assert status["pid"] is None, (mode, status)
+            assert status["orphaned_pids"] == [], (mode, status)
+            assert status["needs_manual_restart"] is True, (
+                mode, status)
+            monkeypatch.undo()
+            assert sup.restart()["status"] == "ok", (
+                mode, sup.status())
+            assert sup.health()["status"] == "ok"
+            assert orphan.poll() is not None
+            sup.stop()
+            assert wait_until(sup.is_fully_stopped, timeout_s=5.0)
+        finally:
+            monkeypatch.undo()
+            for proc in pinned:
+                if proc.poll() is None:
+                    proc.kill()
+            sup.stop()
+
+    for mode in ("verify", "spawn"):
+        run_mode(mode)

@@ -3868,7 +3868,20 @@ class SidecarSupervisor:
                 f"cannot execute Node runtime ({source}) "
                 f"{executable!r}: {exc}",
             ) from None
-        self._pin_root_identity(proc)
+        try:
+            self._pin_root_identity(proc)
+        except BaseException:
+            # Interrupted post-Popen pin (107B): the pin's
+            # /proc read sat between Popen and the capture
+            # containment below, so a Ctrl-C there left the
+            # verify runtime alive in no registry at all --
+            # 102B's backstop never ran, status showed
+            # FAILED pid=None orphaned=[] beside the live
+            # orphan, and manual restart spawned beside it.
+            # Contain exactly as the capture-start failure
+            # below does, then re-raise untouched.
+            self._contain_verify_proc(proc)
+            raise
         # Capture descendants during the verify wait: a fake
         # runtime that spawns a setsid grandchild and exits
         # cleanly with a valid version line otherwise passed
@@ -4116,14 +4129,23 @@ class SidecarSupervisor:
                 f"cannot spawn sidecar: {exc}",
             ) from None
         child = _Child(proc=proc, token=token)
-        with self._lock:
-            self._spawn_seq += 1
-            child.diagnostic_seq = self._spawn_seq
-            self._spawning_child = child
-        self._pin_root_identity(proc)
         ready_queue: queue.Queue[str] = queue.Queue(maxsize=100)
         capture = None
         try:
+            # Registration + root pin are inside the
+            # containment try (107B): they sat between Popen
+            # and it, so a Ctrl-C in the lock wait or the
+            # pin's /proc read left the live child in no
+            # registry the cleanup reaper owns (only
+            # _spawning_child at best, status pid=None
+            # orphaned=[] beside the orphan) until a manual
+            # restart happened to sweep it. Everything after
+            # Popen is contained, interruption re-raised.
+            with self._lock:
+                self._spawn_seq += 1
+                child.diagnostic_seq = self._spawn_seq
+                self._spawning_child = child
+            self._pin_root_identity(proc)
             # Capture descendants throughout the spawn wait: a
             # child that spawns a setsid grandchild and exits on
             # its own before ready was never installed, so the
