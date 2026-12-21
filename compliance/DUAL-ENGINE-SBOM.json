@@ -1894,6 +1894,21 @@
       "sbom_component_name": "paperclip/dual-engine-log-cluster",
       "type": "upstream_core_port",
       "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/ai/contract_expiry.py Python judgement deleted (register validation order space/title/date/lead and title/counterparty truncation plan, get/list Space isolation with expiry ordering, due window days_left<=lead_days with days_left ordering, patrol poll due/notify-once-per-expiry decision incl. decided-prefix before a malformed-row error, renew validation order space/date/existence); module is now an adapter over src/dual_engine/contract_expiry.py (ledger storage/date parsing/notification stays Python; only typed facts -- presence/match booleans, date ordinals, lead integers, row indices/expiry sort ranks -- cross IPC; titles/counterparties/contract ids/Space values/date text never cross), sidecar unavailable fails closed (no fabricated verdict)",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-contract-expiry",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form after packages/shared/src/validators/*; JARVIS contract-expiry criteria moved verbatim (80000-case differential parity vs deleted Python, 0 mismatches).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/contract-expiry.ts (IPC contract.expiry; Python adapter src/dual_engine/contract_expiry.py + src/ai/contract_expiry.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-contract-expiry",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
     }
   ],
   "date": "2026-12-19",

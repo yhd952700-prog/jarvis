@@ -1897,3 +1897,16 @@ SOFTWARE.
   refused); JARVIS log-cluster criteria preserved
   verbatim (80000-case differential parity vs deleted Python, 0
   mismatches).
+
+## Dual-engine 116th batch A: contract expiry core (2026-12-21)
+- sidecar/src/contract-expiry.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE). IPC contract.expiry
+  with real Space envelope guard for ledger ops and
+  global_legacy envelope for the cross-Space patrol poll
+  (payload space_id/contract_expiry_space_id cross-space claim
+  refused); JARVIS contract-expiry criteria preserved
+  verbatim (80000-case differential parity vs deleted Python, 0
+  mismatches).
