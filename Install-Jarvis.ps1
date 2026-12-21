@@ -1489,7 +1489,19 @@ if ($NoStartMenuShortcut) {
 } else {
   Write-Host "证书：安装不会自动导入签名证书、也不静默写信任存储；如需本机信任，主动运行开始菜单「测试证书工具（安装信任）」，核对 SHA-256 指纹并明确确认后才导入当前用户存储。"
 }
+# 装后自动启动失败三面告知（第一百一十五批 C，同 ISS [Run]
+# postinstall nowait 不以启动成败判安装）：此前裸 Start-Process
+# 在「安装完成。」横幅后、ErrorActionPreference=Stop 下，杀毒
+# 隔离 pythonw.exe/应用控制策略拦截时抛错非零退出——zip 面
+# 自动化判整装失败、NSI 面收尾非零 Abort「安装收尾失败」，
+# 而程序文件/登记/marker/快捷方式已全部完成、重试同因必再败。
+# try 包裹启动，失败警告点名程序已装好与手动启动入口，警告
+# 继续不阻断、脚本成功退出；NSI 经本收尾同口径。
 if (-not $NoLaunch) {
   Write-Host "正在启动贾维斯…"
-  Start-Process -FilePath $target -ArgumentList $args -WorkingDirectory $InstallDir
+  try {
+    Start-Process -FilePath $target -ArgumentList $args -WorkingDirectory $InstallDir
+  } catch {
+    Write-Host "警告：贾维斯未能自动启动（$($_.Exception.Message)），程序已装好、安装完成；请手动双击桌面/开始菜单的 Jarvis 快捷方式启动，或检查杀毒软件隔离区与应用控制策略后手动启动。" -ForegroundColor Yellow
+  }
 }

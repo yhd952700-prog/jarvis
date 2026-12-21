@@ -4973,3 +4973,51 @@ def test_shortcut_create_failure_surfaced_all_faces() -> None:
     assert "第一百一十四批 C" in NSI, "NSI 收尾处未登记三面告知口径"
     finish = NSI.index('nsExec::ExecToLog \'powershell -NoProfile -ExecutionPolicy Bypass -File "$INSTDIR\\Install-Jarvis.ps1"')
     assert "第一百一十四批 C" in NSI[max(0, finish - 1500):finish]
+
+
+def test_post_install_launch_failure_surfaced_all_faces() -> None:
+    """装后自动启动失败三面告知（第一百一十五批 C）。
+
+    PS1 面收尾裸 Start-Process 此前无 try：在「安装完成。」横幅
+    之后、ErrorActionPreference=Stop 下，杀毒隔离 pythonw.exe/
+    应用控制策略拦截/工作目录被删时抛错非零退出——zip 面自动
+    化判整装失败，NSI 面收尾非零 Abort「安装收尾失败」，而程
+    序文件/登记/marker/快捷方式已全部完成、重试同因必再败，
+    用户以为没装上。ISS 面 [Run] postinstall nowait 启动不以
+    成败判安装。PS1 须 try 包裹启动、失败警告点名程序已装好
+    与手动启动入口、警告继续不阻断（脚本成功退出）；ISS/NSI
+    登记同口径防漂移，NSI 不另拉起免双权威。
+    """
+    assert "第一百一十五批 C" in PS1, "PS1 启动处未登记三面告知口径"
+    launch = PS1.index("Start-Process -FilePath $target")
+    # The launch sits after the completion banner and inside the
+    # -NoLaunch opt-out guard, wrapped in try/catch.
+    done = PS1.index('Write-Host "安装完成。"')
+    assert done < launch, "PS1 自动启动须在报安装完成之后"
+    window = PS1[max(0, launch - 800):launch + 800]
+    assert "if (-not $NoLaunch)" in window, "PS1 启动 opt-out 守卫丢失"
+    assert "try {" in PS1[max(0, launch - 400):launch], (
+        "PS1 Start-Process 未置于 try 内，启动失败中止整装")
+    assert "} catch {" in PS1[launch:launch + 800], (
+        "PS1 启动失败未 catch 警告继续")
+    warn = PS1.index("警告：贾维斯未能自动启动")
+    assert launch < warn, "PS1 启动失败警告须在启动尝试之后"
+    assert "程序已装好" in PS1[warn:warn + 400], (
+        "PS1 启动失败未点明程序已装好、非整装失败")
+    assert "手动" in PS1[warn:warn + 400], (
+        "PS1 启动失败未给手动启动入口")
+    # No bare second launch site may bypass the guard.
+    assert PS1.count("Start-Process -FilePath") == 1
+    # ISS: [Run] postinstall nowait, contract stated at that entry.
+    assert "第一百一十五批 C" in ISS, "ISS [Run] 处未登记三面告知口径"
+    run = ISS.index("\n[Run]\n")
+    assert "第一百一十五批 C" in ISS[run:run + 1200]
+    assert "Flags: postinstall nowait skipifsilent" in ISS[run:run + 1200]
+    # NSI: launch delegated to the finish PS1 (-NoLaunch arg),
+    # contract stated at that call; no second launcher.
+    assert "第一百一十五批 C" in NSI, "NSI 收尾处未登记三面告知口径"
+    finish = NSI.index(
+        'nsExec::ExecToLog \'powershell -NoProfile -ExecutionPolicy '
+        'Bypass -File "$INSTDIR\\Install-Jarvis.ps1"')
+    assert "第一百一十五批 C" in NSI[max(0, finish - 2000):finish]
+    assert "$JarvisLaunchArg" in NSI[finish:finish + 300]
