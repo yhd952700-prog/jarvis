@@ -2963,3 +2963,23 @@ def _contract_expiry_ts_core(monkeypatch):
     client = contract.resident_test_client()
     monkeypatch.setattr(contract, "default_client", lambda: client)
     yield
+
+
+@pytest.fixture(autouse=True)
+def _inbox_triage_ts_core(monkeypatch):
+    """Inbox triage sole authority is the TS core
+    (dual117 A): inject the explicit resident test
+    transport so inbox-triage tests judge through
+    sidecar/src/inbox-triage.ts, never a Python
+    copy. Scoped to this core only; other cores keep
+    their own injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.inbox_triage as contract
+
+    client = contract.resident_test_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield
