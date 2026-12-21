@@ -1756,7 +1756,7 @@ International License and credited to NVIDIA where Settings lists it.
 ## Paperclip
 移植包：`src/integrations/paperclip/`
 
-#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `d8626a91db40ddf15861b50237058562`, 80019 bytes, verbatim)
+#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `00166b39e0ff10cdeeba9bc917dd4eda`, 81756 bytes, verbatim)
 
 ````markdown
 # Third-party notices — Paperclip ports
@@ -3178,9 +3178,40 @@ SOFTWARE.
   操作上抛、不添加不淘汰不编造）
   （80000 例差分对拍 0 不一致）。
   许可证文本：src/integrations/paperclip/LICENSE.txt。
+## Dual-engine ninetieth batch A: golden regression core (2026-12-20)
+- sidecar/src/golden-regression.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE). IPC golden.regression with
+  global_legacy envelope guard (payload
+  space_id/golden_regression_space_id cross-space claim
+  refused); JARVIS golden-regression criteria preserved
+  verbatim (80000-case differential parity vs deleted Python, 0
+  mismatches).
++ Paperclip dual-engine golden regression — MIT，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，validator 判定形移植于
+  sidecar/src/golden-regression.ts（上游
+  packages/shared/src/validators/*，
+  上游源码未检出未复制，packages/shared package.json
+  license=MIT，根 LICENSE MIT，无 enterprise/ee 路径）；
+  黄金回归判定（考题集校验顺序、status 基线类型与
+  blocked/reasons 重算、run 缺输出/评分失败/无效分/
+  加权分/must-pass/回落容差/no-baseline/blocked/
+  eligible、生成失败、设基线资格、provider 缺失/
+  mock/空答拒绝）
+  自 Python evaluation/golden_regression.py 移入本核
+  （Python 适配 src/dual_engine/golden_regression.py，
+  考题集/输出/评分器/账本留 Python，仅 typed facts
+  进 IPC，prompt/reference/regex/输出/模型名/账本
+  原文不进；global_legacy 信封），
+  Python 判定已删、核心不可用 fail-closed（构造/
+  status/run/设基线上抛、不编分不编通过不编基线）
+  （80000 例差分对拍 0 不一致）。
+  许可证文本：src/integrations/paperclip/LICENSE.txt。
 ````
 
-#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `1945310cb541727f9aa5b28d2a555947`, 153744 bytes, verbatim)
+#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `480a2f291ad0480d6fb51338d95a7485`, 155901 bytes, verbatim)
 
 ````json
 {
@@ -4950,6 +4981,29 @@ SOFTWARE.
         "src/ai/memory/working_memory.py"
       ],
       "wiring_status": "wired default on: working memory"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, judged operations raise)",
+      "jarvis_path": "src/dual_engine/golden_regression.py",
+      "jarvis_paths": [
+        "src/dual_engine/golden_regression.py",
+        "sidecar/src/golden-regression.ts",
+        "src/evaluation/golden_regression.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine ninetieth batch A (2026-12-20): golden-regression judgement: case-set validation order, status baseline-score typing with blocked/reasons recompute, run verdict (missing outputs, scorer unavailable/failed, invalid score, weighted score, must-pass failures, regression against baseline minus tolerance, no-baseline, blocked and baseline eligibility), generation-failure verdict, baseline-setting eligibility, provider presence/mock and empty-answer refusal true-ported to TypeScript sole authority sidecar/src/golden-regression.ts (IPC golden.regression, global_legacy envelope guard, fail-closed no fallback); Python src/evaluation/golden_regression.py judgement deleted, adapter only over src/dual_engine/golden_regression.py (case set, outputs, scorer and ledger stay Python single truth; only typed facts -- metric enum facts, id group indices, numeric facts, must-pass/presence/match booleans -- cross IPC, never a prompt, reference, regex, output, model name or ledger text). Validator judgement form after packages/shared/src/validators/*; JARVIS criteria preserved verbatim (80000-case differential parity vs deleted Python, 0 mismatches).",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/golden-regression.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/evaluation/golden_regression.py"
+      ],
+      "wiring_status": "wired default on: golden regression"
     }
   ],
   "note": "Per-module SBOM registration (source of truth for the ported-upstream components). Merged into the root CycloneDX SBOM docs/compliance/sbom-cyclonedx.json by scripts/generate_sbom.py (ported-components step reads this file); do not hand-edit the generated root inventory.",

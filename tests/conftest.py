@@ -2374,3 +2374,23 @@ def _working_memory_ts_core(monkeypatch):
     client = contract.oneshot_client()
     monkeypatch.setattr(contract, "default_client", lambda: client)
     yield
+
+
+@pytest.fixture(autouse=True)
+def _golden_regression_ts_core(monkeypatch):
+    """Golden regression sole authority is the TS core
+    (dual90 A): inject the explicit one-shot test transport so
+    golden regression tests judge through
+    sidecar/src/golden-regression.ts, never a Python copy.
+    Scoped to this core only; other cores keep their own
+    injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.golden_regression as contract
+
+    client = contract.oneshot_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield

@@ -3257,3 +3257,46 @@ def test_installer_own_identity_consistent_all_faces() -> None:
     ), "NSI 完成页标题不是统一产品名"
     assert '"Jarvis · 贾维斯 $Version 安装程序"' in PS1, (
         "zip PS1 横幅不是统一产品名/安装程序口径")
+
+
+def test_shortcut_metadata_consistent_all_faces() -> None:
+    """Ninetieth C: the same start-menu/desktop shortcuts carry
+    different metadata depending on the install face. The zip PS1
+    (which the NSI face also runs with -SkipCopy to finish) sets
+    target, arguments, working directory, Jarvis icon and a
+    Description tooltip on every group/top-level link. The ISS
+    [Icons] entries lag: 使用说明 has no WorkingDir/IconFilename/
+    Comment, 许可证与合规材料（离线） and both 测试证书工具
+    entries have no IconFilename (generic icons in the start
+    menu), 卸载 has no WorkingDir/Comment and the desktop link
+    has no Comment, so ISS-installed shortcuts show generic
+    icons, empty tooltips and a default working directory where
+    the other faces show the branded, described link. Every ISS
+    [Icons] entry must carry WorkingDir, IconFilename and Comment
+    like the PS1-created links; NSI must keep delegating shortcut
+    creation to that same PS1 finisher (no own CreateShortCut
+    with divergent metadata).
+    """
+    icons = ISS[ISS.index("\n[Icons]\n"):ISS.index("\n[Run]\n")]
+    entries = [ln for ln in icons.splitlines()
+               if ln.startswith('Name: "')]
+    assert len(entries) == 8, entries
+    for entry in entries:
+        assert 'WorkingDir: "' in entry, entry
+        assert 'IconFilename: "{app}\\assets\\jarvis.ico"' in entry, entry
+        assert 'Comment: "' in entry, entry
+    # Tooltip text matches the PS1 Description for the same links.
+    for text in ("启动贾维斯（关窗后驻留托盘，服务继续运行）",
+                 "首次使用说明", "卸载贾维斯"):
+        assert f'Comment: "{text}"' in icons, text
+        assert f'Desc = "{text}"' in PS1 or \
+            f'Description = "{text}"' in PS1, text
+    # PS1 reference face sets all three on every link it creates.
+    assert "$sc.WorkingDirectory = $InstallDir" in PS1
+    assert "$sc.IconLocation = $icon; $sc.Description" in PS1
+    assert "$sc.WorkingDirectory = $entry.Work" in PS1
+    assert "$sc.IconLocation = $entry.Icon" in PS1
+    assert "$sc.Description = $entry.Desc" in PS1
+    # NSI face delegates to the same PS1 finisher, no own links.
+    assert "CreateShortCut" not in NSI
+    assert "-SkipCopy -SetupMutexHeld" in NSI

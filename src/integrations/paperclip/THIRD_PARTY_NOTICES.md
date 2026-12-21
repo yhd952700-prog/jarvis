@@ -1417,3 +1417,34 @@ SOFTWARE.
   操作上抛、不添加不淘汰不编造）
   （80000 例差分对拍 0 不一致）。
   许可证文本：src/integrations/paperclip/LICENSE.txt。
+## Dual-engine ninetieth batch A: golden regression core (2026-12-20)
+- sidecar/src/golden-regression.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE). IPC golden.regression with
+  global_legacy envelope guard (payload
+  space_id/golden_regression_space_id cross-space claim
+  refused); JARVIS golden-regression criteria preserved
+  verbatim (80000-case differential parity vs deleted Python, 0
+  mismatches).
++ Paperclip dual-engine golden regression — MIT，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，validator 判定形移植于
+  sidecar/src/golden-regression.ts（上游
+  packages/shared/src/validators/*，
+  上游源码未检出未复制，packages/shared package.json
+  license=MIT，根 LICENSE MIT，无 enterprise/ee 路径）；
+  黄金回归判定（考题集校验顺序、status 基线类型与
+  blocked/reasons 重算、run 缺输出/评分失败/无效分/
+  加权分/must-pass/回落容差/no-baseline/blocked/
+  eligible、生成失败、设基线资格、provider 缺失/
+  mock/空答拒绝）
+  自 Python evaluation/golden_regression.py 移入本核
+  （Python 适配 src/dual_engine/golden_regression.py，
+  考题集/输出/评分器/账本留 Python，仅 typed facts
+  进 IPC，prompt/reference/regex/输出/模型名/账本
+  原文不进；global_legacy 信封），
+  Python 判定已删、核心不可用 fail-closed（构造/
+  status/run/设基线上抛、不编分不编通过不编基线）
+  （80000 例差分对拍 0 不一致）。
+  许可证文本：src/integrations/paperclip/LICENSE.txt。

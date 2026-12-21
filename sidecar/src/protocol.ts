@@ -285,6 +285,7 @@ export const METHOD_SCHEMAS: Record<
   "backup.retention": opMethod(1),
   "decision.twin": opMethod(1),
   "working.memory": opMethod(1),
+  "golden.regression": opMethod(1),
   // Runtime contract only (agent.step unwired, fail-closed in
   // dispatchRuntime); schema defined once in runtime-contract.ts.
   "runtime.agent": RUNTIME_METHOD_SCHEMA,
