@@ -7831,7 +7831,13 @@ def test_dead_survivor_live_grandchild_not_hidden_or_dropped(tmp_path):
         gc_pids.append(gc2_pid)
         sup._survivors = [_Child(proc=survivor2, token="z" * 64)]
         sup.stop()
-        assert not _pid_alive(gc2_pid), "stop() left the grandchild"
+        # Zombie is proven dead to the supervisor (85B capture
+        # refresh returns as soon as the sweep lands); give
+        # init a bounded moment to reap it before kill(pid, 0)
+        # can tell gone from zombie.
+        assert wait_until(
+            lambda: not _pid_alive(gc2_pid), timeout_s=5.0), (
+            "stop() left the grandchild")
         assert sup._survivors == []
         assert sup.status()["orphaned_pids"] == []
         assert sup.is_fully_stopped()
@@ -8101,3 +8107,84 @@ def test_verify_survivor_grandchild_blocks_spawn_and_is_reaped(tmp_path):
         for gc_pid in gc_pids:
             if _pid_alive(gc_pid):
                 os.kill(gc_pid, signal.SIGKILL)
+
+
+@pytest.mark.skipif(os.name != "posix", reason="setsid descendants are POSIX")
+def test_captured_grandchild_respawn_after_child_death_swept(tmp_path):
+    """Regression (85B): descendant capture walked the ppid chain
+    from the child pid only. A captured setsid grandchild that
+    spawned its own setsid descendant after the child died --
+    the crash-to-sweep window, the shutdown SIGTERM window, a
+    survivor-reap interval -- was invisible to the kill-entry
+    capture (the great-grandchild's ppid chain no longer runs
+    through the dead child), so the sweep killed the grandchild,
+    reported clean, and respawn / cleanup-STOPPED landed beside
+    the live great-grandchild with status and is_fully_stopped
+    showing no trace. Capture must also walk from every
+    identity-verified captured descendant, and a dead child's
+    aliveness verdict must refresh that tree before reporting
+    clean."""
+    import subprocess
+    import sys
+
+    from src.dual_engine.supervisor import _Child
+
+    gc_pid_file = tmp_path / "gc.pid"
+    ggc_pid_file = tmp_path / "ggc.pid"
+    gc_script = (
+        "import subprocess, sys, time\n"
+        "time.sleep(1.2)\n"
+        "ggc = subprocess.Popen(\n"
+        "    [sys.executable, '-c', 'import time; time.sleep(60)'],\n"
+        "    stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,\n"
+        "    stderr=subprocess.DEVNULL, start_new_session=True)\n"
+        f"open({str(ggc_pid_file)!r}, 'w').write(str(ggc.pid))\n"
+        "time.sleep(60)\n"
+    )
+    script = (
+        "import subprocess, sys, time\n"
+        f"gc = subprocess.Popen([sys.executable, '-c', {gc_script!r}],\n"
+        "    stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,\n"
+        "    stderr=subprocess.DEVNULL, start_new_session=True)\n"
+        f"open({str(gc_pid_file)!r}, 'w').write(str(gc.pid))\n"
+        "time.sleep(60)\n"
+    )
+    proc = subprocess.Popen(
+        [sys.executable, "-c", script],
+        stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL, start_new_session=True)
+    sup = SidecarSupervisor(SidecarConfig(
+        shutdown_grace_s=0.01, health_probe_interval_s=0.2))
+    gc_pid = ggc_pid = None
+    try:
+        assert wait_until(gc_pid_file.exists, timeout_s=5.0)
+        gc_pid = int(gc_pid_file.read_text(encoding="utf-8"))
+        sup._capture_descendants(proc)
+        assert gc_pid in {
+            pid for pid, _start in sup._descendant_snapshot(proc)}
+        # The child crashes before the grandchild spawns its own
+        # setsid descendant; only the captured grandchild's ppid
+        # chain can still discover the great-grandchild.
+        proc.kill()
+        proc.wait(timeout=5)
+        assert wait_until(ggc_pid_file.exists, timeout_s=5.0)
+        ggc_pid = int(ggc_pid_file.read_text(encoding="utf-8"))
+        assert _pid_alive(gc_pid)
+        assert _pid_alive(ggc_pid)
+        # The recovery sweep must kill both generations, not
+        # report clean over the great-grandchild it never saw.
+        assert sup._kill_child(_Child(proc=proc, token="x" * 64)) is True
+        assert wait_until(
+            lambda: not _pid_alive(gc_pid)
+            and not _pid_alive(ggc_pid),
+            timeout_s=5.0), (
+            "kill sweep reported clean over a setsid "
+            "great-grandchild spawned after the child died")
+        assert not sup._process_group_alive(proc)
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait(timeout=5)
+        for pid in (gc_pid, ggc_pid):
+            if pid is not None and _pid_alive(pid):
+                os.kill(pid, signal.SIGKILL)
