@@ -5157,3 +5157,74 @@ def test_empty_group_dir_delete_failure_surfaced_all_faces() -> None:
         'Bypass -File "$INSTDIR\\Install-Jarvis.ps1"')
     assert "第一百一十七批 C" in NSI[max(0, finish - 2500):finish]
     assert "$JarvisStartMenuArg" in NSI[finish:finish + 300]
+
+
+def test_uninstall_empty_group_dir_delete_failure_surfaced_all_faces() -> None:
+    """卸载期空组目录删除失败三面告知（第一百一十八批 C）。
+
+    117C 只修安装期 opt-out/去重空组目录；卸载期同类仍静默：
+    ISS 已知链只靠 [UninstallDelete] dirifempty 删组目录，
+    usPostUninstall 复核重试删链（102C）后组目录变空也无人
+    再删、空删失败更不进残留清单（102C 明言不在此列）；
+    NSI 卸载宏 RMDir 组目录后只复核已知链残留，链删净但空
+    组目录被锁/公共位置无权限时空 Jarvis 组残留开始菜单而
+    卸载报成功、退出码 0；zip 手动卸载指引第 4 步只删链、
+    只确认链删净，不提删空组文件夹。三面同口径：已知链删
+    后空组目录再删一次，仍在且仍空即显性告知（ISS 进残留
+    清单、NSI 警告+非零退出、zip 指引确认）；非空（用户
+    自加件）不删不误报。
+    """
+    # ISS: helper + both locations after known-link recheck,
+    # before the residue summary.
+    assert "第一百一十八批 C" in ISS, "ISS 卸载空组目录处未登记三面告知口径"
+    assert "procedure TryDeleteOwnedEmptyDir(const Path: String);" in ISS, (
+        "ISS 未抽卸载空组目录删除 helper，dirifempty 失败静默")
+    helper = ISS[ISS.index("procedure TryDeleteOwnedEmptyDir"):]
+    helper = helper[:helper.index("\nend;")]
+    assert "DirExists(Path)" in helper, (
+        "ISS 卸载空组目录删前未查存在，缺目录会误报")
+    assert helper.count("DataDirHasContent(Path)") >= 2, (
+        "ISS 卸载空组目录未查空/删后未复核仍空，用户自加件会被误报")
+    assert "RemoveDir(Path)" in helper, "ISS helper 未真正删空组目录"
+    assert "UninstallResidue" in helper, (
+        "ISS 卸载空组目录删失败未登记残留清单，静默残留")
+    post = ISS[ISS.index("if CurUninstallStep = usPostUninstall"):]
+    link_retry = post.index(
+        "TryDeleteOwnedFile(ExpandConstant('{commonprograms}")
+    summary = post.index("if UninstallResidue <> '' then")
+    for const in ("{userprograms}", "{commonprograms}"):
+        call = f"TryDeleteOwnedEmptyDir(ExpandConstant('{const}\\Jarvis'));"
+        assert call in post, f"ISS 卸载未删 {const} 空组目录"
+        assert link_retry < post.index(call) < summary, (
+            "ISS 空组目录删须在已知链复核后、残留汇总前")
+    assert "组目录空删失败属用户自加件保留口径，不在此列" not in ISS, (
+        "ISS 102C 旧口径未更新，空组目录仍被排除在告知外")
+    # NSI: macro (current/all both contexts) warns + nonzero
+    # only when the group dir remains and is empty.
+    assert "第一百一十八批 C" in NSI, "NSI 卸载空组目录处未登记三面告知口径"
+    macro = NSI[NSI.index("!macro JarvisDeleteKnownLinks"):]
+    macro = macro[:macro.index("!macroend")]
+    assert 'RMDir "$SMPROGRAMS\\Jarvis"' in macro
+    assert 'FindFirst $R9 $R8 "$SMPROGRAMS\\Jarvis\\*.*"' in macro, (
+        "NSI 卸载未查组目录是否仍空，空组残留静默")
+    assert '".."' in macro, "NSI 组目录空判定未跳过 ..，空组会被判非空漏报"
+    assert '"."' in macro, "NSI 组目录空判定未跳过 .，空组会被判非空漏报"
+    group_warn = macro.index('DetailPrint "警告：空的 Jarvis 组目录未能删除')
+    assert macro.index("快捷方式未能完全删除") < group_warn, (
+        "NSI 空组目录告知须在已知链残留复核之后，避免与死链警告重复")
+    tail = macro[group_warn:]
+    assert "DetailPrint" in tail, "NSI 空组目录残留未记日志告知"
+    assert "MessageBox" in tail, "NSI 空组目录残留非静默未弹框告知"
+    assert "SetErrorLevel 1" in tail, (
+        "NSI 空组目录残留未置非零退出，自动化判卸载成功")
+    assert "${Silent}" in tail, "NSI 空组目录残留静默卸载不应弹框"
+    # zip PS1 manual-uninstall guidance: delete the empty group
+    # folder too and confirm, keep non-empty user content.
+    assert "第一百一十八批 C" in PS1, "PS1 卸载指引未登记三面告知口径"
+    guide = PS1[:PS1.index("[CmdletBinding()]")]
+    assert "空的 Jarvis 组文件夹" in guide, (
+        "zip 手动卸载指引未提删空组文件夹，照指引做仍留空组")
+    assert guide.index("确认快捷方式已完全删除") < guide.index(
+        "空的 Jarvis 组文件夹"), "zip 指引空组文件夹须在删链确认之后"
+    assert "组文件夹非空" in guide, (
+        "zip 指引未说明非空组文件夹保留用户自加件")

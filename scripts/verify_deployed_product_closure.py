@@ -229,12 +229,15 @@ def run(cmd: List[str], env: Optional[Dict[str, str]] = None,
 
 def http_json(method: str, path: str, token: Optional[str] = None,
               body: Optional[Dict[str, Any]] = None,
-              timeout: float = 30.0) -> Tuple[int, Any]:
+              timeout: float = 30.0,
+              headers: Optional[Dict[str, str]] = None) -> Tuple[int, Any]:
     """Return (status, parsed-json-or-None). Never raises on HTTP error status."""
     url = BASE_URL + path
     data = json.dumps(body).encode("utf-8") if body is not None else None
     req = urllib.request.Request(url, data=data, method=method)
     req.add_header("Content-Type", "application/json")
+    for name, value in (headers or {}).items():
+        req.add_header(name, value)
     if token:
         # The console sends the private header first (see lib/auth.ts
         # TOKEN_HEADER) because a hosted edge gateway rewrites Authorization.
@@ -595,9 +598,10 @@ def assert_posture(rep: Report, token: Optional[str]) -> bool:
     """Production must boot with the CRITICAL policy posture armed.
 
     GET /v1/policy/enforcement requires a human principal
-    (require_human_principal), so this runs AFTER bootstrap + login with
-    the session token -- unauthenticated it is 401 by design, which says
-    nothing about the posture (run 50614740055 read that 401 as a FAIL).
+    (require_human_principal), so this runs AFTER bootstrap + local
+    session with the session token -- unauthenticated it is 401 by
+    design, which says nothing about the posture (run 50614740055 read
+    that 401 as a FAIL).
     """
     status, payload = http_json("GET", "/v1/policy/enforcement", token=token)
     if status != 200 or not isinstance(payload, dict):
@@ -613,17 +617,29 @@ def assert_posture(rep: Report, token: Optional[str]) -> bool:
 
 
 def assert_fail_closed_before_bootstrap(rep: Report, password: str) -> bool:
-    """Before any human exists, nobody may log in. Prove it, don't assume it."""
+    """No account wall, no password-login surface (Hughes 2026-12-15/21).
+
+    The register/login multiuser routes were deleted by design; the only
+    session path is the loopback local session. Prove the deleted
+    surface stays deleted AND protected endpoints still refuse
+    unauthenticated callers -- a deployment that quietly resurrects a
+    password login, or drops the auth gate, must fail here.
+    """
     status, payload = http_json("GET", "/v1/auth/config")
-    eligible = (payload or {}).get("login_eligible_humans")
-    ok = rep.check("fresh deployment has zero login-eligible humans",
-                   status == 200 and eligible == 0,
-                   "status=%s login_eligible_humans=%r" % (status, eligible))
+    ok = rep.check("no login-config surface on fresh deployment",
+                   status == 404,
+                   "status=%s payload=%s"
+                   % (status, json.dumps(payload, ensure_ascii=False)[:180]))
     status, payload = http_json("POST", "/v1/auth/login",
                                 body={"principal": BOOTSTRAP_PRINCIPAL,
                                       "secret": password})
-    return rep.check("login rejected before bootstrap (fail-closed)",
-                     status in (401, 403, 400),
+    ok = rep.check("no password-login surface before bootstrap (fail-closed)",
+                   status == 404,
+                   "status=%s payload=%s"
+                   % (status, json.dumps(payload, ensure_ascii=False)[:180])) and ok
+    status, payload = http_json("GET", "/v1/policy/enforcement")
+    return rep.check("protected endpoint refuses unauthenticated caller",
+                     status in (401, 403),
                      "status=%s payload=%s"
                      % (status, json.dumps(payload, ensure_ascii=False)[:180])) and ok
 
@@ -651,25 +667,34 @@ def bootstrap_first_human(rep: Report, project: str, env_file: Path,
     rep.check("bootstrap first human credential", True,
               "registered %s" % BOOTSTRAP_PRINCIPAL)
 
-    status, payload = http_json("GET", "/v1/auth/config")
-    eligible = (payload or {}).get("login_eligible_humans") or 0
-    ok = rep.check("bootstrap makes a human login-eligible", eligible >= 1,
-                   "login_eligible_humans=%r" % eligible)
-    # Wrong password must still be refused -- a bootstrap that also accepts
-    # anything would be an anonymous bypass.
-    status, payload = http_json("POST", "/v1/auth/login",
-                                body={"principal": BOOTSTRAP_PRINCIPAL,
-                                      "secret": password + "-WRONG"})
-    return rep.check("wrong password still refused after bootstrap",
-                     status in (401, 403, 400),
-                     "status=%s payload=%s"
-                     % (status, json.dumps(payload, ensure_ascii=False)[:180])) and ok
+    # Bootstrapping a credential must not resurrect a password-login
+    # surface: right or wrong password, /v1/auth/login stays deleted.
+    # (The credential itself serves the idle lock, verified in-process;
+    # the deployed session path is the loopback local session below.)
+    ok = True
+    for label, secret in (("correct", password), ("wrong", password + "-WRONG")):
+        status, payload = http_json("POST", "/v1/auth/login",
+                                    body={"principal": BOOTSTRAP_PRINCIPAL,
+                                          "secret": secret})
+        ok = rep.check(
+            "no password-login surface after bootstrap (%s password)" % label,
+            status == 404,
+            "status=%s payload=%s"
+            % (status, json.dumps(payload, ensure_ascii=False)[:180])) and ok
+    return ok
 
 
-def login_http(password: str) -> Optional[str]:
-    status, payload = http_json("POST", "/v1/auth/login",
-                                body={"principal": BOOTSTRAP_PRINCIPAL,
-                                      "secret": password})
+def local_session_http() -> Optional[str]:
+    """Loopback local session: the one deployed session path (no login).
+
+    Origin must match the published loopback port, exactly as the
+    browser console sends it; the compose stack opts in to the Docker
+    gateway peer (JARVIS_LOCAL_SESSION_DOCKER_GATEWAY) because the
+    container sees the bridge gateway, not 127.0.0.1.
+    """
+    status, payload = http_json("POST", "/v1/auth/local-session",
+                                body={"client": "web"},
+                                headers={"Origin": BASE_URL})
     if status != 200 or not isinstance(payload, dict):
         return None
     for key in ("access_token", "token", "jwt"):
@@ -896,9 +921,9 @@ def main(argv: Optional[List[str]] = None) -> int:
                                      integrity_key):
             return EXIT_FAIL
 
-        token = login_http(password)
-        rep.check("credential login returns a JWT", token is not None,
-                  "" if token else "no token in login response")
+        token = local_session_http()
+        rep.check("local session returns a JWT", token is not None,
+                  "" if token else "no token in local-session response")
         assert_posture(rep, token)
 
         if not browser_ok:

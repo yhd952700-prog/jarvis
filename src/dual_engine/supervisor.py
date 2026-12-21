@@ -4754,8 +4754,10 @@ class SidecarSupervisor:
                 continue
             try:
                 payload = json.loads(line)
-            except json.JSONDecodeError:
-                continue  # non-JSON stdout is diagnostic noise, keep waiting
+            except (json.JSONDecodeError, RecursionError):
+                # Non-JSON / deeply nested stdout is diagnostic
+                # noise (118B pump twin), keep waiting.
+                continue
             if isinstance(payload, dict) and payload.get("event") == "ready":
                 for key in ("host", "port", "pid", "protocol",
                             "sidecar_version", "node_version"):
@@ -4823,7 +4825,17 @@ class SidecarSupervisor:
                 continue
             try:
                 payload = json.loads(line)
-            except json.JSONDecodeError:
+            except (json.JSONDecodeError, RecursionError):
+                # Deeply nested ready-shaped noise (118B):
+                # nesting past the recursion limit raises
+                # RecursionError, not JSONDecodeError, and
+                # killed this pump silently -- the real ready
+                # line behind it was never queued (startup
+                # timeout over a ready child), and after
+                # RUNNING the undrained pipe wedges the child
+                # while the dead pump defeats the 95B/97B
+                # pipe-holder truth beside a live orphan.
+                # Diagnostic noise never kills the pump.
                 continue
             if isinstance(payload, dict) \
                     and payload.get("event") == "ready":
