@@ -1903,6 +1903,29 @@
         "src/voice/subtitles.py"
       ],
       "wiring_status": "wired default on: subtitle segment cleaning judgement"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed with RuntimeError)",
+      "jarvis_path": "src/dual_engine/safe_name.py",
+      "jarvis_paths": [
+        "src/dual_engine/safe_name.py",
+        "sidecar/src/safe-name.ts",
+        "src/common/safe_name.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine ninety-sixth batch A (2026-12-21): export file-name sanitization judgement (leading/trailing Python-whitespace strip, non-allowed run collapse to one dash, leading/trailing dot/dash strip, 120-codepoint truncation, empty-name fallback, Windows reserved first-segment guard) true-ported to TypeScript sole authority sidecar/src/safe-name.ts (IPC export.safe_name, global_legacy envelope guard, fail-closed no fallback); Python src/common/safe_name.py judgement deleted, adapter only over src/dual_engine/safe_name.py (the file name itself, fallback text and export packaging stay Python single truth; only typed facts -- per-codepoint class, reserved-symbol code, guard flag -- cross IPC, never the name or fallback). Validator judgement form after packages/shared/src/validators/*; JARVIS criteria preserved verbatim (80000-case differential parity vs deleted Python, 0 mismatches).",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/safe-name.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/common/safe_name.py"
+      ],
+      "wiring_status": "wired default on: export file-name sanitization judgement"
     }
   ],
   "note": "Per-module SBOM registration (source of truth for the ported-upstream components). Merged into the root CycloneDX SBOM docs/compliance/sbom-cyclonedx.json by scripts/generate_sbom.py (ported-components step reads this file); do not hand-edit the generated root inventory.",

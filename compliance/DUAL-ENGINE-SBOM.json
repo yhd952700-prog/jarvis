@@ -1594,6 +1594,21 @@
       "sbom_component_name": "paperclip/dual-engine-subtitle-segments",
       "type": "upstream_core_port",
       "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/common/safe_name.py Python judgement deleted (export file-name sanitization: leading/trailing Python-whitespace strip, non-allowed run collapse to one dash, leading/trailing dot/dash strip, 120-codepoint truncation, empty-name fallback, Windows reserved first-segment guard); module is now an adapter over src/dual_engine/safe_name.py (the file name itself, fallback text and export packaging stay Python single truth; only typed facts -- per-codepoint class, reserved-symbol code, guard flag -- cross IPC, never the name or fallback; kept indices map back locally), sidecar unavailable fails closed with RuntimeError (export refuses, no fabricated file name)",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-safe-name",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form after packages/shared/src/validators/*; JARVIS safe-name criteria moved verbatim (80000-case differential parity vs deleted Python, 0 mismatches).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/safe-name.ts (IPC export.safe_name; Python adapter src/dual_engine/safe_name.py + src/common/safe_name.py shapes)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-safe-name",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
     }
   ],
   "date": "2026-12-19",

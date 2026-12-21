@@ -9004,3 +9004,68 @@ def test_pipe_holding_grandchild_pump_threads_not_fully_stopped(
             os.kill(gc_pid, signal.SIGKILL)
         sup.stop()
     assert wait_until(sup.is_fully_stopped, timeout_s=5.0)
+
+
+@pytest.mark.skipif(os.name != "posix",
+                    reason="descendant capture is POSIX")
+def test_descendant_capture_thread_not_fully_stopped(monkeypatch):
+    # 96B: 94B registered the abandoned spawn-handshake and
+    # node-verify reader threads, 95B the stdout/stderr pumps,
+    # but the descendant-capture threads (spawn / shutdown /
+    # verify waits) were tracked nowhere: spawn and shutdown
+    # abandon theirs after a 2s join, and verify discards the
+    # handle outright, so a capture loop blocked in its /proc
+    # scan (or leaked beside an unkillable verify survivor,
+    # rescanning every 50ms forever, one more per failed
+    # verify) stood in no registry. stop() landed STOPPED and
+    # is_fully_stopped reported clean over the live thread
+    # still holding the dead child's proc, so reset/forget
+    # could drop the supervisor over it. Same truth as the
+    # pumps: a live thread holding the child must stand in
+    # the aux ledger until it actually finishes.
+    import threading
+
+    config = SidecarConfig(
+        startup_timeout_s=10.0, shutdown_grace_s=2.0,
+        request_timeout_s=5.0, health_probe_interval_s=60.0,
+        health_probe_timeout_s=2.0,
+    )
+    sup = SidecarSupervisor(config)
+    release = threading.Event()
+    entered = threading.Event()
+    real_capture = SidecarSupervisor._capture_descendants.__func__
+
+    def blocked_capture(cls, proc):
+        if threading.current_thread().name == (
+                "dual-engine-descendant-capture"):
+            entered.set()
+            release.wait(timeout=30)
+            return
+        return real_capture(cls, proc)
+
+    monkeypatch.setattr(
+        SidecarSupervisor, "_capture_descendants",
+        classmethod(blocked_capture))
+    try:
+        sup.start()
+        assert sup.health()["status"] == "ok"
+        assert entered.wait(timeout=5.0)
+        sup.stop()
+        assert sup.pid is None
+        assert not sup.is_fully_stopped(), (
+            "is_fully_stopped reported clean over a descendant-"
+            "capture thread still blocked holding the dead "
+            f"child: {sup.status()}")
+        release.set()
+        assert wait_until(sup.is_fully_stopped, timeout_s=5.0), (
+            "capture registry never cleared after the thread "
+            "finished")
+    finally:
+        release.set()
+        sup.stop()
+    # Manual restart recovers for real once the capture
+    # threads are gone (release stays set, so the fresh
+    # capture loops exit through their stop events).
+    assert sup.restart()["status"] == "ok"
+    sup.stop()
+    assert wait_until(sup.is_fully_stopped, timeout_s=5.0)

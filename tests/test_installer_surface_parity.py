@@ -3620,3 +3620,60 @@ def test_uninstall_data_delete_offer_all_faces() -> None:
         "zip 手动卸载指引未提可选删数据")
     assert "连续两次确认" in PS1
     assert "默认保留" in PS1
+
+
+def test_uninstall_stop_failure_aborts_all_faces() -> None:
+    """Ninety-sixth C: uninstall stop-failure parity.
+
+    Install/upgrade on every face aborts before writing when
+    the running Jarvis cannot be stopped cleanly, and the NSI
+    uninstaller does the same before deleting anything
+    (JarvisStopRunning Abort).  The ISS uninstaller was the
+    lone exception: CurUninstallStepChanged only warned and
+    kept deleting into locked files, and a silent uninstall
+    skipped even that check ([UninstallRun] stop ignores its
+    exit code), so it could report success over a locked,
+    still-loginable residue.  The ISS face must fail closed
+    in InitializeUninstall (after the setup mutex, before
+    any deletion; missing runtime skips like NSI; silent
+    aborts without a dialog), the warn-and-continue block
+    must go, and the zip manual-uninstall guidance must
+    state the same gate."""
+    # Premise: NSI uninstall aborts on stop failure, before
+    # the tree delete; install faces already abort too.
+    macro = NSI.split("!macro JarvisStopRunning", 1)[1].split(
+        "!macroend", 1)[0]
+    assert "Abort" in macro
+    uninst = NSI[NSI.index('Section "Uninstall"'):]
+    assert uninst.index("JarvisStopRunning") < uninst.index(
+        'RMDir /r "$INSTDIR"')
+    assert "未能停干净" in PS1 and "throw" in PS1
+    # ISS: fail-closed stop check in InitializeUninstall,
+    # after acquiring the mutex and before returning True.
+    init_un = ISS[ISS.index("function InitializeUninstall"):]
+    init_un = init_un[:init_un.index("function DeleteStartupProbes")]
+    assert "-m src.desktop stop" in init_un, (
+        "ISS 卸载初始化未做停服校验，停不干净仍继续删树")
+    assert init_un.index("AcquireSetupMutex") < init_un.index(
+        "-m src.desktop stop"), "停服校验须在持互斥之后"
+    # Missing runtime skips (partial install), like NSI.
+    assert "FileExists(ExpandConstant('{app}\\runtime\\python.exe'))" \
+        in init_un
+    # Exec failure or nonzero stop code aborts the uninstall
+    # (Result := False) with nothing deleted; silent shows
+    # no dialog but still aborts.
+    stop_block = init_un[init_un.index("-m src.desktop stop"):]
+    assert "StopCode <> 0" in stop_block
+    assert "Result := False" in stop_block, (
+        "ISS 停不干净须中止卸载（同 NSI Abort），不得警告继续")
+    assert "未删除任何文件" in stop_block
+    assert "if not UninstallSilent then" in stop_block
+    # The old warn-and-continue path is gone, silent or not.
+    assert "卸载会继续，但部分文件可能删不掉" not in ISS, (
+        "ISS 卸载仍有警告继续删树的旧路径")
+    # Zip face: manual guidance states the same gate before
+    # the autostart/cert/tree-delete steps.
+    assert "停不干净" in PS1.split("[CmdletBinding()]")[0], (
+        "zip 手动卸载指引未写停不干净不得删树")
+    header = PS1.split("[CmdletBinding()]")[0]
+    assert header.index("停不干净") < header.index("移除测试证书.cmd")
