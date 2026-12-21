@@ -163,6 +163,7 @@ import { dispatchContractExpiry } from "./contract-expiry.ts";
 import { dispatchInboxTriage } from "./inbox-triage.ts";
 import { dispatchLedgerJudgement } from "./ledger-judgement.ts";
 import { dispatchDocumentLimits } from "./document-limits.ts";
+import { dispatchMcpPreset } from "./mcp-preset.ts";
 import { dispatchRuntime } from "./runtime/runtime-contract.ts";
 
 interface BootConfig {
@@ -559,7 +560,8 @@ async function dispatch(
     case "contract.expiry":
     case "inbox.triage":
     case "ledger.judgement":
-    case "documents.limits": {
+    case "documents.limits":
+    case "mcp.presets": {
       // Space layer (final): signed envelope space must match params space.
       if (!envelopeSpaceId || envelopeSpaceId !== params.space_id) {
         throw new RpcError("CONTRACT_INVALID", "space mismatch", 403);
@@ -1269,6 +1271,12 @@ async function dispatch(
                                               })
                                           : method === "documents.limits"
                                             ? dispatchDocumentLimits({
+                                                space_id: params.space_id as string,
+                                                method: params.op as string,
+                                                params: params.payload as Record<string, unknown>,
+                                              })
+                                          : method === "mcp.presets"
+                                            ? dispatchMcpPreset({
                                                 space_id: params.space_id as string,
                                                 method: params.op as string,
                                                 params: params.payload as Record<string, unknown>,

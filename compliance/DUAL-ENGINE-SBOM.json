@@ -1954,6 +1954,21 @@
       "sbom_component_name": "paperclip/dual-engine-document-limits",
       "type": "upstream_core_port",
       "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/mcp_client/presets.py Python judgement deleted (MCP preset status judgement (catalog lookup by stripped id first-match, four-state status priority not_added > added_disabled > connected > enabled_undiscovered over first same-name entry, discovered-tool dict/name selection, credential_configured tri-state, command-line part order, install env inclusion)); module is now an adapter over src/dual_engine/mcp_preset.py",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-mcp-preset",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form only, no verbatim copy; JARVIS MCP preset status judgement (catalog lookup by stripped id first-match, four-state status priority not_added > added_disabled > connected > enabled_undiscovered over first same-name entry, discovered-tool dict/name selection, credential_configured tri-state, command-line part order, install env inclusion) preserved.",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/mcp-preset.ts (IPC mcp.presets; Python adapter src/dual_engine/mcp_preset.py + src/mcp_client/presets.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-mcp-preset",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
     }
   ],
   "date": "2026-12-19",

@@ -128,21 +128,27 @@ def test_expired_grant_does_not_export(grant_db, monkeypatch):
 
 
 def test_org_export_requires_permission_confirm_reason(grant_db, monkeypatch):
-    from fastapi import HTTPException
+    # api196 batch2 已删 POST /v1/accounts/org-export 端点（单人转向，
+    # 组织导出 HTTP 面退役）；build_org_export_archive 保留供内部/认领
+    # 面复用，范围门在下一用例。等强重定向：钉死端点函数与路由都不
+    # 存在（成员/根都无从调用），请求模型默认仍是 confirm=False+
+    # 空 reason（显式确认契约不回退为默认放行）。
+    import src.gateway.org_export as org_export_module
+    from src.gateway.org_export import OrgExportRequest
 
-    from src.gateway.org_export import OrgExportRequest, org_export
-
-    member_ctx = _ctx("member1", ("member1",), False)
-    with pytest.raises(HTTPException) as exc:
-        org_export(
-            OrgExportRequest(confirm=True, reason="季度审计"), context=member_ctx
+    assert not hasattr(org_export_module, "org_export")
+    paths = {
+        route.path
+        for router in (
+            org_export_module.export_router,
+            org_export_module.knowledge_router,
         )
-    assert exc.value.status_code == 403
-
-    root_ctx = _ctx("root1", ("root1", "member1"), True)
-    with pytest.raises(HTTPException) as exc:
-        org_export(OrgExportRequest(confirm=False, reason=""), context=root_ctx)
-    assert exc.value.status_code == 400
+        for route in router.routes
+    }
+    assert not any("org-export" in path for path in paths), paths
+    default = OrgExportRequest()
+    assert default.confirm is False
+    assert default.reason == ""
 
 
 def test_org_export_archive_scope_and_manifest(grant_db, monkeypatch):

@@ -986,8 +986,14 @@ def test_settings_label_probe_failures_not_running():
     root = Path(__file__).resolve().parents[1]
     branch = ('if(sc.state==="running"&&sc.health_probe_failures)'
               'return "探针失败（看门狗恢复中）";')
-    for entry in ("ui2-clean/index.html", "ui2-workbench/index.html"):
-        text = (root / entry).read_text(encoding="utf-8")
+    # ci-g 2026-12-21: sidecarLabel moved to the host-settings lazy
+    # chunk (single authority); each entry must still load that chunk
+    # and the chunk must carry the probe branch.
+    for entry in ("ui2-clean", "ui2-workbench"):
+        index = (root / entry / "index.html").read_text(encoding="utf-8")
+        assert "assets/host-settings.js" in index, entry
+        text = (root / entry / "assets/host-settings.js").read_text(
+            encoding="utf-8")
         label = text[text.find("function sidecarLabel"):]
         assert branch in label[:800], entry
 
@@ -11124,3 +11130,86 @@ def test_until_stopped_capture_never_outlives_lost_handle(monkeypatch):
         if proc.poll() is None:
             proc.kill()
             proc.wait(timeout=5)
+
+
+def test_monitor_death_over_survivor_starts_cleanup_reaper(monkeypatch):
+    # 120B: 117B landed honest FAILED when the monitor dies of
+    # a BaseException, but the landing cleared the blocked /
+    # cleanup ownership flags and started no reaper -- so a
+    # monitor death over a standing kill survivor dropped the
+    # one actor that owned it. The respawn face is reachable
+    # with the exact causes 117B named: the respawn handshake
+    # client raises a BaseException (the spawn containment
+    # registers the fresh child as a survivor when its kill
+    # fails, exactly as the manual-start landing's cleanup
+    # reaper expects, 102B/104B), _restart's spawn-failure
+    # handling catches Exception only, and the monitor landing
+    # then rested in FAILED/manual-restart with the fresh
+    # child alive and unsupervised indefinitely -- no reap,
+    # no resume, orphaned=[] beside it. Monitor death over a
+    # survivor must hand it to the cleanup reaper (FAILED
+    # truth preserved, never a respawn) before the thread
+    # exits; a live RUNNING child (117B) keeps its manual
+    # surface and is not reaped.
+    from src.dual_engine.client import SidecarClient
+
+    class _MonitorKill(BaseException):
+        pass
+
+    armed: list[bool] = []
+    real_handshake = SidecarClient.handshake
+
+    def killing_handshake(self, **kwargs):
+        if armed:
+            armed.clear()
+            raise _MonitorKill()
+        return real_handshake(self, **kwargs)
+
+    sup = SidecarSupervisor(FAST)
+    sup.start()
+    try:
+        old_pid = sup.pid
+        assert sup.health()["status"] == "ok"
+        monkeypatch.setattr(
+            SidecarClient, "handshake", killing_handshake)
+
+        def unkillable_once(child, wait_s=5.0):
+            # The spawn containment's kill fails once, so the
+            # fresh respawn child stands as a registered
+            # survivor; every later kill (the reaper's, or
+            # this test's cleanup stop) is the real one.
+            del sup.__dict__["_kill_child"]
+            return False
+
+        sup._kill_child = unkillable_once  # type: ignore[method-assign]
+        armed.append(True)
+        sup.kill_child_for_test()
+        assert wait_until(
+            lambda: sup.status()["state"] == "failed"
+            and sup.status()["needs_manual_restart"] is True,
+            timeout_s=10.0), sup.status()
+        # The survivor is reaped automatically and the FAILED
+        # truth stands over no live process, instead of the
+        # fresh child running on unsupervised beside it.
+        assert wait_until(
+            lambda: sup.pid is None
+            and sup.status()["orphaned_pids"] == [],
+            timeout_s=10.0), sup.status()
+        assert sup.pid != old_pid
+        assert sup.status()["state"] == "failed", sup.status()
+        assert sup.status()["needs_manual_restart"] is True
+        assert wait_until(sup.is_fully_stopped, timeout_s=5.0), (
+            sup.status())
+        # Manual restart is still the recovery surface.
+        assert sup.restart()["status"] == "ok"
+        assert sup.state is SupervisorState.RUNNING
+        assert sup.health()["status"] == "ok"
+        sup.stop()
+        assert wait_until(sup.is_fully_stopped, timeout_s=5.0), (
+            sup.status())
+    finally:
+        armed.clear()
+        monkeypatch.undo()
+        if "_kill_child" in sup.__dict__:
+            del sup.__dict__["_kill_child"]
+        sup.stop()

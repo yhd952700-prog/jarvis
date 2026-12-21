@@ -241,10 +241,22 @@ def _clear_sidecar_emergency_poison() -> None:
     computer_module = sys.modules.get("src.dual_engine.computer")
     if computer_module is None:
         return
-    supervisor = computer_module.peek_default_supervisor()
+    peek = getattr(computer_module, "peek_default_supervisor", None)
+    if not callable(peek):
+        return
+    supervisor = peek()
     if supervisor is None:
         return
-    if supervisor.status()["needs_manual_restart"]:
+    # Duck-type guard: recovery tests inject fake supervisors (no
+    # status()) as the default singleton; teardown of those tests
+    # must not error here. A fake carries no real latch to clear --
+    # monkeypatch restores the real singleton itself. Only a real
+    # supervisor exposing status() can report needs_manual_restart.
+    status = getattr(supervisor, "status", None)
+    if not callable(status):
+        return
+    snapshot = status()
+    if isinstance(snapshot, dict) and snapshot.get("needs_manual_restart"):
         computer_module.reset_default_client()
 
 
@@ -3018,6 +3030,25 @@ def _document_limits_ts_core(monkeypatch):
         yield
         return
     import src.dual_engine.document_limits as contract
+
+    client = contract.resident_test_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield
+
+@pytest.fixture(autouse=True)
+def _mcp_preset_ts_core(monkeypatch):
+    """MCP preset status judgement sole authority is the TS core
+    (dual120 A): inject the explicit resident test
+    transport so preset tests judge through
+    sidecar/src/mcp-preset.ts, never a Python
+    copy. Scoped to this core only; other cores keep
+    their own injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.mcp_preset as contract
 
     client = contract.resident_test_client()
     monkeypatch.setattr(contract, "default_client", lambda: client)

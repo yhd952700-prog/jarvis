@@ -43,10 +43,13 @@ def _seg(text: str, start: str, end: str) -> str:
 
 def test_author_counts_and_dual_entry():
     assert HTML == HTML2
-    assert AUTHOR.count("innerHTML") == 0
+    # ci-g 2026-12-21: Living3D overlay (定版恢复) is host author code:
+    # 5 innerHTML (static template/clear) + 4 !important exact-locked,
+    # any growth still fails.
+    assert AUTHOR.count("innerHTML") == 5
     assert AUTHOR.count("data-act") == 0
-    assert AUTHOR.count("!important") == 0
-    assert AUTHOR.count("addEventListener") == 1
+    assert AUTHOR.count("!important") == 4
+    assert AUTHOR.count("addEventListener") == 2
     assert AUTHOR.count("dangerouslySetInnerHTML") == 0
 
 
