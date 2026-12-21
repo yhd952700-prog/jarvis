@@ -2789,14 +2789,33 @@ class SidecarSupervisor:
                 lambda: child.proc.stderr.readline(65536), ""):
             self._record_diagnostic(child, line)
 
+    def _estop_escalation_requested(self) -> bool:
+        """Emergency latch or global stop active (59B drain poll)."""
+        return self.emergency_stopped or self._global_estop_active()
+
     def _shutdown_child(self, child: _Child) -> bool:
         """Graceful-then-forceful shutdown; False if still alive.
 
         Never raises for an unkillable child: the caller lands in
         honest FAILED instead of leaking TimeoutExpired/OSError
-        and sticking in STOPPING with no recovery surface."""
+        and sticking in STOPPING with no recovery surface.
+
+        Emergency escalation (59B): this graceful path holds the
+        lifecycle lock (plain stop / restart stop-first), so an
+        emergency stop landing mid-drain latched first but its
+        kill queued behind the whole shutdown grace (default 5s,
+        configurable to 3600s) plus the SIGTERM wait while the
+        wedged child stayed alive under the stop -- the drain
+        twin of the spawn abort (57B). Poll the latch / global
+        stop in every wait segment and escalate to the force
+        kill the emergency path would have run; the queued
+        emergency_stop then re-asserts over the landed STOPPED.
+        The shutdown RPC itself stays bounded (<=2s) and the
+        escalation check runs immediately after it."""
         proc = child.proc
         self._capture_descendants(proc)
+        if self._estop_escalation_requested():
+            return self._kill_child(child)
         if proc.poll() is None and child.client is not None:
             # Fall through to pipe-close / signals on any RPC failure.
             with contextlib.suppress(SidecarError):
@@ -2812,19 +2831,40 @@ class SidecarSupervisor:
                 proc.stdin.close()
         except OSError:
             pass
-        try:
-            proc.wait(timeout=self._config.shutdown_grace_s)
-            if not self._process_group_alive(proc):
-                return True
-            # Child exited gracefully but a grandchild it spawned
-            # is still in its process group: sweep the group
-            # instead of reporting a clean shutdown over an orphan.
-        except subprocess.TimeoutExpired:
-            pass
+        if self._estop_escalation_requested():
+            return self._kill_child(child)
+        deadline = time.monotonic() + self._config.shutdown_grace_s
+        while proc.poll() is None:
+            if self._estop_escalation_requested():
+                return self._kill_child(child)
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                break
+            try:
+                proc.wait(timeout=min(0.05, remaining))
+            except subprocess.TimeoutExpired:
+                continue
+        if proc.poll() is not None \
+                and not self._process_group_alive(proc):
+            return True
+        # Child exited gracefully but a grandchild it spawned
+        # is still in its process group: sweep the group
+        # instead of reporting a clean shutdown over an orphan.
+        if self._estop_escalation_requested():
+            return self._kill_child(child)
         for sig, wait_s in ((signal.SIGTERM, 2),
                             (_SIGKILL, 5)):
             self._signal_process_group(proc, sig)
-            if self._wait_process_group_dead(proc, wait_s):
+            seg_deadline = time.monotonic() + wait_s
+            while self._process_group_alive(proc):
+                if sig != _SIGKILL \
+                        and self._estop_escalation_requested():
+                    break  # escalate to SIGKILL now (59B)
+                remaining = seg_deadline - time.monotonic()
+                if remaining <= 0:
+                    break
+                time.sleep(min(0.02, remaining))
+            if not self._process_group_alive(proc):
                 return True
         logger.error("sidecar pid=%s did not die after kill", proc.pid)
         return not self._process_group_alive(proc)

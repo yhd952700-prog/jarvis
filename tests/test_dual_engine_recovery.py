@@ -5812,3 +5812,54 @@ def test_inflight_spawn_plain_stop_aborts_promptly_kills_fresh_child(
         assert sup.health()["status"] == "ok"
     finally:
         sup.stop()
+
+
+def test_emergency_stop_escalates_inflight_graceful_stop():
+    """Regression (59B): emergency_stop force-kills instead of
+    draining (27B) and an in-flight spawn aborts under it (57B),
+    but a plain stop()/restart stop-first segment already holding
+    the lifecycle lock inside the graceful shutdown never polled
+    the latch: emergency_stop latched first, then its kill queued
+    behind the whole shutdown grace (default 5s, configurable to
+    3600s) plus SIGTERM wait while the wedged child stayed alive
+    under the emergency stop. The graceful wait must escalate to
+    the force kill as soon as the latch (or a global stop) lands;
+    the queued emergency_stop then re-asserts over STOPPED and a
+    later explicit restart recovers."""
+    import threading
+
+    sup = SidecarSupervisor(SidecarConfig(
+        startup_timeout_s=10.0, shutdown_grace_s=20.0,
+        request_timeout_s=5.0, backoff_base_s=0.1,
+        backoff_max_s=1.0, health_probe_interval_s=60.0))
+    sup.start()
+    wedged_pid = sup.pid
+    try:
+        # Wedged child: the shutdown RPC times out and the
+        # graceful wait would sit out the full grace.
+        os.kill(wedged_pid, signal.SIGSTOP)
+        time.sleep(0.2)
+        stopper = threading.Thread(target=sup.stop)
+        stopper.start()
+        time.sleep(0.5)  # plain stop inside graceful shutdown
+        started = time.monotonic()
+        emergency = threading.Thread(target=sup.emergency_stop)
+        emergency.start()
+        emergency.join(timeout=6.0)
+        stopper.join(timeout=6.0)
+        assert not emergency.is_alive(), (
+            "emergency_stop kill queued behind graceful stop")
+        assert not stopper.is_alive(), (
+            "graceful stop ignored emergency escalation")
+        assert time.monotonic() - started < 5.0
+        assert not _pid_alive(wedged_pid)
+        assert sup.state is SupervisorState.STOPPED
+        assert sup.emergency_stopped is True
+        assert sup.status()["needs_manual_restart"] is True
+        assert sup.restart()["status"] == "ok"
+        assert sup.health()["status"] == "ok"
+    finally:
+        if sup.pid is not None:
+            with __import__("contextlib").suppress(OSError):
+                os.kill(sup.pid, signal.SIGCONT)
+        sup.stop()
