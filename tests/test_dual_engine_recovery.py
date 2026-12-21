@@ -10532,3 +10532,164 @@ def test_interrupted_lifecycle_acquire_grant_releases_level():
 
     for mode in ("start", "restart", "stop", "emergency"):
         run_mode(mode)
+
+
+def test_interrupted_registration_to_start_leaves_no_standing_entry():
+    # 113B: 106B cleaned up a Ctrl-C inside Thread.start()
+    # itself, but every bounded/inflight/aux/cleanup-monitor
+    # registration still lands in its ledger under the lock
+    # and only then enters the try that starts the thread.
+    # A Ctrl-C delivered between registration and that try
+    # (modelled here as raising on the registration lock
+    # segment's exit, entry standing, thread unstarted)
+    # left the ident-None entry standing forever: the
+    # health slot's breaker wedged once its deadline
+    # passed, the decision-call cap leaked a reservation,
+    # is_fully_stopped never read clean again, and the
+    # cleanup monitor pointer/flag pointed at a monitor
+    # that never started with no reaper owning the
+    # survivor. Registration and start must share one
+    # cleanup: an unstarted entry is removed (only when it
+    # truly never started), interruption re-raised.
+    import subprocess
+    import sys
+    import threading
+
+    from src.dual_engine.supervisor import _Child
+
+    class InterruptAfterRegistrationLock:
+        """Real RLock; when armed, the lock segment that
+        leaves a matching unstarted registration standing
+        raises on exit -- a Ctrl-C in the
+        registration-to-start segment."""
+
+        def __init__(self, sup) -> None:
+            self._inner = threading.RLock()
+            self._sup = sup
+            self.armed: str | None = None
+
+        def _registered_unstarted(self) -> bool:
+            sup = self._sup
+            if self.armed == "health":
+                return any(
+                    entry[1].ident is None
+                    and entry[1].name == "dual-engine-health"
+                    for entries in sup._bounded_calls.values()
+                    for entry in entries)
+            if self.armed == "call":
+                return any(
+                    thread.ident is None
+                    and thread.name == "dual-engine-call"
+                    for _child, thread in sup._inflight_calls)
+            if self.armed == "aux":
+                return any(
+                    thread.ident is None
+                    and thread.name == "dual-engine-test-aux"
+                    for thread in sup._aux_threads)
+            if self.armed == "cleanup":
+                return (
+                    sup._monitor is not None
+                    and sup._monitor.ident is None
+                    and sup._cleanup_survivor_only)
+            return False
+
+        def acquire(self, timeout=-1):
+            if timeout == -1:
+                return self._inner.acquire()
+            return self._inner.acquire(timeout=timeout)
+
+        def release(self):
+            self._inner.release()
+
+        def __enter__(self):
+            self.acquire()
+            return self
+
+        def __exit__(self, *exc):
+            fire = (
+                self.armed is not None
+                and self._registered_unstarted())
+            if fire:
+                self.armed = None
+            self.release()
+            if fire:
+                raise KeyboardInterrupt()
+
+    config = SidecarConfig(
+        startup_timeout_s=10.0, shutdown_grace_s=2.0,
+        request_timeout_s=5.0, backoff_base_s=0.1,
+        backoff_max_s=1.0, health_probe_interval_s=0.2,
+        health_probe_timeout_s=2.0)
+    sup = SidecarSupervisor(config)
+    lock = InterruptAfterRegistrationLock(sup)
+    sup._lock = lock  # type: ignore[assignment]
+    sup.start()
+    try:
+        # Bounded control slot (health).
+        lock.armed = "health"
+        with pytest.raises(KeyboardInterrupt):
+            sup.health()
+        assert lock.armed is None
+        assert all(
+            entry[1].ident is not None
+            for entries in sup._bounded_calls.values()
+            for entry in entries), sup._bounded_calls
+        assert sup.health()["status"] == "ok"
+
+        # Decision call in-flight reservation.
+        lock.armed = "call"
+        with pytest.raises(KeyboardInterrupt):
+            sup.call("probe.echo", {"message": "x"})
+        assert lock.armed is None
+        assert wait_until(
+            lambda: not sup._inflight_calls, timeout_s=5.0), (
+            sup._inflight_calls)
+        assert sup.call(
+            "probe.echo", {"message": "y"})["message"] == "y"
+
+        # Auxiliary ledger.
+        lock.armed = "aux"
+        with pytest.raises(KeyboardInterrupt):
+            sup._start_aux_thread(
+                "dual-engine-test-aux", lambda: None)
+        assert lock.armed is None
+        assert all(
+            thread.ident is not None
+            for thread in sup._aux_threads), sup._aux_threads
+
+        sup.stop()
+        assert wait_until(sup.is_fully_stopped, timeout_s=5.0), (
+            sup.status())
+    finally:
+        lock.armed = None
+        sup.stop()
+
+    # Cleanup monitor: pointer and flag cleared, a retry
+    # really starts the reaper that kills the survivor.
+    proc = subprocess.Popen(
+        [sys.executable, "-c", "import time; time.sleep(30)"],
+        start_new_session=True)
+    reaper = SidecarSupervisor(config)
+    reaper_lock = InterruptAfterRegistrationLock(reaper)
+    reaper._lock = reaper_lock  # type: ignore[assignment]
+    reaper._survivors = [_Child(proc=proc, token="")]
+    try:
+        reaper_lock.armed = "cleanup"
+        with pytest.raises(KeyboardInterrupt):
+            reaper._maybe_start_cleanup_monitor(
+                0, preserve_failed=False)
+        assert reaper_lock.armed is None
+        assert reaper._monitor is None
+        assert reaper._cleanup_survivor_only is False
+        assert reaper._maybe_start_cleanup_monitor(
+            0, preserve_failed=False) is True
+        assert wait_until(
+            lambda: proc.poll() is not None, timeout_s=10.0)
+        assert wait_until(
+            reaper.is_fully_stopped, timeout_s=10.0), (
+            reaper.status())
+    finally:
+        reaper_lock.armed = None
+        if proc.poll() is None:
+            proc.kill()
+        reaper.stop()
