@@ -272,6 +272,33 @@ def _require_loopback(request: Request, *, message: str) -> None:
     raise deny(403, CODE_RECOVERY_LOCAL_ONLY, message)
 
 
+def _require_local_or_token(request: Request) -> None:
+    """本机来源或有效令牌二选一；远程无令牌一律中性拒绝。
+
+    2026-12-21 审计 B 线盯点：已有账号树时 ``/backup/import`` 此前
+    远程无令牌也可达，只靠导入包口令（且能探重放/锁定状态）。收紧
+    后远程必须带有效令牌才进入导入判定（已有树时导入本身仍 409
+    拒绝覆盖，合并导入走已登录的 ``/backup/import-existing``）；
+    本机恢复流程不变。
+    """
+    if request_is_local(request):
+        return
+    from .policy import require_bearer_payload
+
+    try:
+        require_bearer_payload(
+            x_jarvis_token=request.headers.get("x-jarvis-token"),
+            x_liuhao_token=request.headers.get("x-liuhao-token"),
+            authorization=request.headers.get("authorization"),
+        )
+    except HTTPException:
+        raise deny(
+            403,
+            CODE_INITIALIZATION_LOCAL_ONLY,
+            "该操作只能在本机完成，或先登录后再试。",
+        ) from None
+
+
 _PROOF_MESSAGE = (
     "本机恢复流程还需要桌面端的一次性证明：请从贾维斯桌面窗口点“打开控制台”"
     "重新进入后再试（直接在浏览器里输入地址不算本机证明）。"
@@ -952,13 +979,18 @@ def backup_import(payload: BackupImportRequest, request: Request) -> Dict[str, A
     """在本机没有账号树时认领凭据包（口令校验 + 防重放 + 限次 + 审计）。
 
     导入等同于"建立账号树"，因此与首次注册同一来源契约：未初始化状态只接受
-    本机来源，远程请求给中性拒绝。
+    本机来源，远程请求给中性拒绝。已有账号树时远程无令牌同样拒绝
+    （2026-12-21 审计收紧：不靠导入包口令单门、不给远程探重放状态）；
+    带有效令牌进入判定后，已有树仍由导入层 409 拒绝覆盖，合并导入
+    走已登录的 ``/backup/import-existing``。本机恢复流程不变。
     """
     from .account_backup import import_bundle
 
     root = _kernel_call(get_identity_manager().account_root)
     if root is None or _credential_record(root.principal) is None:
         _require_local_for_initialization(request)
+    else:
+        _require_local_or_token(request)
     return _kernel_call(import_bundle, bundle=payload.bundle, passphrase=payload.passphrase)
 
 

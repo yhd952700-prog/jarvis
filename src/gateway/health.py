@@ -249,9 +249,18 @@ async def liveness_probe(request: Request) -> JSONResponse:
     ai_provider = _decorate_ai_provider(ai_provider)
     ai_provider["snapshot_age_seconds"] = snapshot_age
 
+    # 依赖诚实（2026-12-21 审计 P0-2）：核心依赖缺失时进程仍存活
+    # （HTTP 200，存活语义不变），但 status 降级为 degraded 并列明
+    # 缺失组件，绝不报 ok 掩盖带病运行。find_spec 纯内存判定，
+    # 不破坏本端点的纯内存路径。
+    from ..common.dependency_probe import missing_dependencies
+
+    missing_deps = missing_dependencies()
+    health_status = "degraded" if missing_deps else "ok"
+
     return JSONResponse(
         content={
-            "status": "ok",
+            "status": health_status,
             "service": "jarvis-gateway",
             "timestamp": time.time(),
             "trace_id": trace_id,
@@ -263,8 +272,18 @@ async def liveness_probe(request: Request) -> JSONResponse:
             "default_entry": getattr(request.app.state, "default_entry", None),
             "api_contract": API_CONTRACT_VERSION,
             "ai_provider": ai_provider,
-            "status_label": status_label("ok"),
-            "user_message": "服务正在运行，可以接收请求",
+            "dependencies": {
+                "status": "degraded" if missing_deps else "healthy",
+                "missing": missing_deps,
+            },
+            "status_label": status_label(health_status),
+            "user_message": (
+                "服务正在运行，但缺少核心运行依赖（"
+                + "、".join(item["package"] for item in missing_deps)
+                + "），对应能力已降级"
+                if missing_deps
+                else "服务正在运行，可以接收请求"
+            ),
         },
         status_code=status.HTTP_200_OK,
     )
@@ -1545,6 +1564,23 @@ def _readiness_payload_sync(
             "blocks_readiness": False,
             "display_status": "Rust 引擎状态未知",
             "user_message": f"无法读取 Rust 引擎状态：{e}",
+        }
+
+    # 核心运行依赖完整性（2026-12-21 审计 P0-2）：缺包带病运行必须
+    # 在就绪面降级列明。安全判定面（casbin/wcmatch）缺失阻断就绪；
+    # 评估/检索面缺失只告警（advisories），不拉网关出轮换。
+    try:
+        from ..common.dependency_probe import dependency_health_check
+
+        checks["dependencies"] = dependency_health_check()
+        if checks["dependencies"].get("status") != "healthy":
+            errors.append(checks["dependencies"]["display_status"])
+    except Exception as e:  # noqa: BLE001 - 健康面不能因依赖探针中断
+        checks["dependencies"] = {
+            "status": "degraded",
+            "blocks_readiness": False,
+            "display_status": "运行依赖状态未知",
+            "user_message": f"无法检查运行依赖：{e}",
         }
 
     # 逐项补"人话"字段；status 等机器字段原样保留（诊断页/旧调用方不受影响）。

@@ -30,9 +30,25 @@ from __future__ import annotations
 
 from typing import Iterable
 
-from wcmatch import glob as _wcmatch_glob
 
-_FLAGS = _wcmatch_glob.GLOBSTAR | _wcmatch_glob.IGNORECASE | _wcmatch_glob.DOTGLOB
+class PathGlobUnavailable(RuntimeError):
+    """wcmatch 未安装或不可用：受保护路径判定 fail-closed。
+
+    wcmatch 是 pyproject 核心依赖，但缺包时网关必须能起、健康面
+    降级列明（2026-12-21 审计 P0-2）；真正做受保护路径判定时
+    抛此错误拒绝，绝不静默返回「不保护」。
+    """
+
+
+def _load_wcmatch_glob():
+    try:
+        from wcmatch import glob as wcmatch_glob
+    except Exception as exc:  # noqa: BLE001 - 缺失即 fail-closed
+        raise PathGlobUnavailable(
+            f"wcmatch 未安装或不可用（{type(exc).__name__}: {exc}），"
+            "受保护路径判定不可用"
+        ) from exc
+    return wcmatch_glob
 
 
 def _normalise(value: object) -> str:
@@ -51,24 +67,33 @@ def protected_path_match(relpath: str, patterns: Iterable[str]) -> bool:
     if not parts:
         return False
     ancestors = ["/".join(parts[: i + 1]) for i in range(len(parts))]
+    wcmatch_glob = None
+    flags = 0
     for pattern in patterns:
         pat = _normalise(pattern)
         if not pat:
             continue
+        if wcmatch_glob is None:
+            wcmatch_glob = _load_wcmatch_glob()
+            flags = (
+                wcmatch_glob.GLOBSTAR
+                | wcmatch_glob.IGNORECASE
+                | wcmatch_glob.DOTGLOB
+            )
         if "/" not in pat and pat.startswith("*."):
             # 后缀式任意深度：任一路径段命中即保护。
             if any(
-                _wcmatch_glob.globmatch(part, pat, flags=_FLAGS) for part in parts
+                wcmatch_glob.globmatch(part, pat, flags=flags) for part in parts
             ):
                 return True
             continue
         if "/" not in pat:
             # 平名/单段 glob 锚定顶层段（祖先命中语义的顶层特例）。
-            if _wcmatch_glob.globmatch(parts[0], pat, flags=_FLAGS):
+            if wcmatch_glob.globmatch(parts[0], pat, flags=flags):
                 return True
             continue
         if any(
-            _wcmatch_glob.globmatch(ancestor, pat, flags=_FLAGS)
+            wcmatch_glob.globmatch(ancestor, pat, flags=flags)
             for ancestor in ancestors
         ):
             return True

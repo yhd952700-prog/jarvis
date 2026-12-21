@@ -182,8 +182,15 @@ def test_health_and_ready_expose_user_message(client):
     handle, headers = client
 
     health = handle.get("/v1/health").json()
-    assert health["status"] == "ok"  # 旧字段
-    assert health["status_label"] == "正常"
+    # 依赖诚实（审计 P0-2）：缺核心依赖时不得报 ok，必须降级列明；
+    # 全装时仍是旧字段 ok。两种环境都断言一致性，不写死本机状态。
+    if health["dependencies"]["missing"]:
+        assert health["status"] == "degraded"
+        assert health["dependencies"]["status"] == "degraded"
+        assert health["status_label"] == "部分可用"
+    else:
+        assert health["status"] == "ok"  # 旧字段
+        assert health["status_label"] == "正常"
     assert "运行" in health["user_message"]
     assert machine_fragments(health["user_message"]) == []
     provider = health["ai_provider"]
