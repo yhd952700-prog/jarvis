@@ -570,12 +570,19 @@ class TestTheConsoleContractStaysInStep:
         from src.kernels.identity import INTERNAL_SERVICE_PRINCIPAL
 
         assert INTERNAL_SERVICE_PRINCIPAL == "jarvis-internal-service"
-        console_src = REPO_ROOT / "console-src" / "src"
+        # patch3 分片1：ui2 作者源 + frontend islands 必查（主面不声明
+        # 清单），旧 console-src 在位才查（present-only）。
+        surfaces = [
+            REPO_ROOT / "ui2-clean" / "index.html",
+            *sorted((REPO_ROOT / "frontend" / "src").rglob("*.ts*")),
+            *sorted((REPO_ROOT / "console-src" / "src").rglob("*.ts*")),
+        ]
         hits = [
             str(path)
-            for path in sorted(console_src.rglob("*.ts*"))
-            if "BUILTIN_MACHINE_PRINCIPALS" in path.read_text(encoding="utf-8")
-            or "INTERNAL_SERVICE_PRINCIPAL" in path.read_text(encoding="utf-8")
+            for path in surfaces
+            if path.is_file()
+            and ("BUILTIN_MACHINE_PRINCIPALS" in path.read_text(encoding="utf-8", errors="ignore")
+                 or "INTERNAL_SERVICE_PRINCIPAL" in path.read_text(encoding="utf-8", errors="ignore"))
         ]
         assert not hits, (
             "the console re-introduced a built-in machine-principal list -- "
@@ -584,12 +591,13 @@ class TestTheConsoleContractStaysInStep:
         )
 
     def test_the_console_build_is_wired_into_ci(self):
-        # The console had no CI coverage at all before Round 76, so a broken
-        # TypeScript change could land unnoticed. If the steps are dropped,
-        # this fails rather than letting the coverage rot silently.
+        # patch3 分片1（console 十查·构建/测试）：CI 已脱离旧树构建
+        # （分片C），前端覆盖改由 frontend-gates job 承担——钉 ui2
+        # islands 构建+类型检查在 CI，旧 console-src 构建不得回潮。
         ci = (REPO_ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
-        assert "console-src" in ci, "the console is no longer built in CI"
-        assert "npm run build" in ci, "the console type-check/build step is gone"
+        assert "console-src" not in ci, "legacy console build returned to CI"
+        assert "npm run build:islands" in ci, "frontend islands build step is gone"
+        assert "npm run typecheck" in ci, "frontend type-check step is gone"
         # No lint/test assertion here: the test (`node --test
         # ../tests/preflight_logic.test.mjs`) and lint (`tsc --noEmit`)
         # scripts exist (FULLMARKS Step2-Early E1 §12-1 G6 A(a)) but are run
@@ -611,9 +619,22 @@ class TestTheConsoleContractStaysInStep:
         # approvals_center.py 记入审批记录——comment 是合法后端字段，
         # 不是“后端不得不 distrust 的字段”。测试原断言“decide() 必须发空体”
         # 已与产品行为脱节，按现行设计更新本测试（仅测试，不动产品代码）。
-        approvals_src = (
-            REPO_ROOT / "console-src" / "src" / "pages" / "Approvals.tsx"
-        ).read_text(encoding="utf-8")
+        # patch3 分片1：ui2 作者源必查写路径（decideApprovalRequest
+        # 只发 note、无 principal/approver 字段，主体只来自 token）；
+        # 旧 Approvals.tsx 在位才查（present-only，删树不红）。
+        ui2 = (REPO_ROOT / "ui2-clean" / "index.html").read_text(
+            encoding="utf-8", errors="ignore")
+        ui2_decide = next(
+            line for line in ui2.splitlines()
+            if "function decideApprovalRequest(" in line
+            or 'body: { note: "" }' in line)
+        assert 'body: { note: "" }' in ui2, (
+            "ui2 decide must post only the note -- subject from token only")
+        legacy_path = (
+            REPO_ROOT / "console-src" / "src" / "pages" / "Approvals.tsx")
+        if not legacy_path.is_file():
+            return
+        approvals_src = legacy_path.read_text(encoding="utf-8")
         lines = approvals_src.splitlines()
         decide = next(line for line in lines if "async function decide(" in line)
         assert "body:JSON.stringify({comment:comment||\"\"})" in decide, (

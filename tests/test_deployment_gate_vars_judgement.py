@@ -369,7 +369,7 @@ class TestEvidenceIsVersionControlled:
         """A deployment that ships its env via a Python setter must count.
 
         ``scripts/build_cloud_bundle.py`` sets its whole deployment contract with
-        ``os.environ.setdefault`` (JARVIS_CONSOLE_DIST at :128,
+        ``os.environ.setdefault`` (the legacy console-dist var,
         JARVIS_HUMAN_IDENTITIES_FILE at :142, JARVIS_AUTH_SECRETS_FILE at :146,
         JARVIS_KERNEL_POLICY_ENFORCE at :163), and it is a declared artifact. The
         ``NAME=value`` / ``"NAME":`` regexes cannot see either Python form (a
@@ -632,7 +632,7 @@ _PRODUCTION_SAFE_VALUES = {
     "AUDIT_DB_PATH": "/app/data/audit_store.db",
     "AUDIT_DB_BACKUP_PATH": "/app/data/audit_store.db.backup",
     "JARVIS_API_KEY_STORE": "/app/data/api_keys.json",
-    "JARVIS_CONSOLE_DIST": "/app/console",
+    "JARVIS_UI2_DIR": "/app/ui2-workbench",
     "JARVIS_WORKSPACE_ROOT": "/app/data/workspace",
 }
 
@@ -697,7 +697,7 @@ class TestSafeValueLock:
         assert rules, "no entry carries a safe rule -- the value lock is off"
         probes = {"truthy": "on", "falsy": "0", "production": "production",
                   "positive_int_leq_4": "4", "path_app_data": "/app/data/x",
-                  "console_dist": "/app/console"}
+                  "ui2_dir": "/app/ui2-workbench"}
         for rule in rules:
             assert rule in probes, "safe rule %r has no probe; add a test" % rule
             assert gate.value_is_safe(rule, probes[rule]), rule
@@ -714,8 +714,8 @@ class TestSafeValueLock:
         assert "mkdir -p /app/data" in dockerfile, (
             "/app/data must be created in the image or every path variable "
             "below points at nothing")
-        assert "./console/" in dockerfile, (
-            "JARVIS_CONSOLE_DIST must match the Dockerfile COPY target")
+        assert "./ui2-workbench/" in dockerfile, (
+            "JARVIS_UI2_DIR must match the Dockerfile COPY target")
         for var in ("AUDIT_DB_PATH", "AUDIT_DB_BACKUP_PATH",
                     "JARVIS_EXECUTOR_FENCE_LEASE_DIR", "JARVIS_API_KEY_STORE",
                     "JARVIS_WORKSPACE_ROOT"):

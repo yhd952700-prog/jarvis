@@ -2269,15 +2269,23 @@ def build(out_dir: Path, version: str, prune: bool = True,
         shutil.copy2(source, app_dir / name)
         print(f"      {name} -> 1 个文件")
 
-    print("[3/5] 复制驾驶舱构建产物与脚本")
-    if not (console_src / "index.html").is_file():
+    print("[3/5] 复制工作台与脚本（ui2 必查、旧 console present-only）")
+    # console 十查·测试/打包（patch3 分片1）：ui2 是唯一前端权威且
+    # copy_ui2_workbench 硬门在下；旧 console 只作回滚面 present-only
+    # 入包——默认来源缺席（删树批状态）不得挡 ui2-only 打包，显式
+    # --console-dist 指坏目录仍 fail-closed（操作者意图明确）。
+    console_present = (console_src / "index.html").is_file()
+    if not console_present and console_dist:
         raise SystemExit(
             f"驾驶舱构建产物缺失：{console_src}/index.html\n"
-            "默认来源是仓库根 console/ 正典 dist；如需换源请用 --console-dist 指定。"
+            "显式 --console-dist 指向的目录无 index.html，拒绝出包。"
         )
-    console_count = _copy_tree(console_src, app_dir / "console")
-    print(f"      console  -> {console_count} 个文件（来源 {console_src}）")
-    if console_src == CANONICAL_CONSOLE_DIST:
+    if console_present:
+        console_count = _copy_tree(console_src, app_dir / "console")
+        print(f"      console  -> {console_count} 个文件（来源 {console_src}）")
+    else:
+        print("      console  -> 缺席跳过（ui2-only 包，旧回滚面已退役）")
+    if console_present and console_src == CANONICAL_CONSOLE_DIST:
         # 正典口径：给 payload 副本写 canonical-dist 来源记录，打包端据此
         # 对仓库正典树逐字节验锚。跟踪树本身不写任何文件。
         packaging_dir = str(Path(__file__).resolve().parent)
@@ -2314,12 +2322,15 @@ def build(out_dir: Path, version: str, prune: bool = True,
     )
     stamp_text = json.dumps(console_stamp, ensure_ascii=False, indent=2) + "\n"
     (app_dir / FRONTEND_CONTRACT_RELPATH).write_text(stamp_text, encoding="utf-8")
-    # 过渡镜像：旧校验器只认 console/console-contract.json，两处逐字节一致。
-    (app_dir / CONTRACT_RELPATH).write_text(stamp_text, encoding="utf-8")
+    if console_present:
+        # 过渡镜像：旧校验器只认 console/console-contract.json，
+        # 两处逐字节一致；ui2-only 包无旧面，不写镜像（校验器
+        # ui2-only 形态已实证可验，test_upgrade_console_contract）。
+        (app_dir / CONTRACT_RELPATH).write_text(stamp_text, encoding="utf-8")
     print(
         f"      前端契约签章 -> api_contract={console_stamp['api_contract']}，"
-        f"console {console_stamp['console_files']} 个文件，"
-        f"ui2 {console_stamp['ui2_files']} 个文件"
+        f"console {console_stamp.get('console_files', 0)} 个文件，"
+        f"ui2 {console_stamp.get('ui2_files', 0)} 个文件"
     )
     sidecar_info = copy_sidecar(app_dir)
     print(f"      sidecar  -> {sidecar_info['sidecar_files']} 个文件"

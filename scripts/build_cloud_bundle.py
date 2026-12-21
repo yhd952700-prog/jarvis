@@ -108,7 +108,8 @@ CONFIG_EXCLUDES = (
 #: it from the old os-generation dist path made
 #: the deployed link answer ``/`` with a 404 while every API route worked --
 #: the bundle was uploaded without its frontend. A plain name survives, and
-#: ``serve.py`` points the gateway at it via ``JARVIS_CONSOLE_DIST``.
+#: The gateway default-resolves it at ``<bundle>/console``; serve.py
+#: pins only the ui2 default entry (console retirement, config check).
 CONSOLE_DIST_SRC = REPO_ROOT / "console"
 CONSOLE_DIST_REL = Path("console")
 
@@ -153,9 +154,10 @@ Why this file exists
 --------------------
 The publishing uploader drops conventional build-output directories, so the
 built console ships in a plain ``console/`` directory instead of ``dist/``.
-The gateway finds it through ``JARVIS_CONSOLE_DIST`` -- set here rather than in
-a start command, because that does not depend on the host running the command
-through a shell.
+The gateway default-resolves the legacy bundle at ``<bundle>/console``;
+serve.py pins the ui2 default entry (``JARVIS_UI2_DIR``) here rather than
+in a start command, because that does not depend on the host running the
+command through a shell.
 
 Everything else (port, host, logging level) comes from the environment;
 see ``src/gateway/__main__.py``.
@@ -166,9 +168,9 @@ import sys
 BUNDLE_ROOT = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, BUNDLE_ROOT)
 
-_console = os.path.join(BUNDLE_ROOT, "console")
-if os.path.isdir(_console):
-    os.environ.setdefault("JARVIS_CONSOLE_DIST", _console)
+_ui2 = os.path.join(BUNDLE_ROOT, "ui2-workbench")
+if os.path.isdir(_ui2):
+    os.environ.setdefault("JARVIS_UI2_DIR", _ui2)
 
 # Point the kernel at the bundled identity registry + credential store.
 #

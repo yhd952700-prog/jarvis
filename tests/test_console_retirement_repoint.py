@@ -982,8 +982,9 @@ def test_step3_deployment_config_console_pointing_is_locked() -> None:
 
     实测（第十批片C）：根 docker-compose*.yml / Dockerfile /
     Install-Jarvis.ps1 中无人设 JARVIS_DEFAULT_ENTRY=console 回滚；
-    显式 JARVIS_CONSOLE_DIST 只剩 docker-compose.prod.yml 一处
-    （=/app/console，删除批同批移除）。新增显式指旧包或回滚配置
+    显式 JARVIS_CONSOLE_DIST 曾只剩 docker-compose.prod.yml 一处，
+    patch3 分片1 已改钉 JARVIS_UI2_DIR=/app/ui2-workbench，部署
+    显式指旧包清零。新增显式指旧包或回滚配置
     即红，防删除批后部署仍指已删树。.dockerignore 不得拦
     ui2-workbench，否则第九批 Dockerfile COPY ui2 面构建即断。
     """
@@ -1008,17 +1009,18 @@ def test_step3_deployment_config_console_pointing_is_locked() -> None:
         assert "JARVIS_DEFAULT_ENTRY: console" not in text, path
         if "JARVIS_CONSOLE_DIST" in text:
             dist_pointing.append(path.name)
-    assert dist_pointing == ["docker-compose.prod.yml"]
-    # 第十三批片B 扩面：.env.example 模板此前不在 tripwire 内——
-    # JARVIS_CONSOLE_DIST 只许空占位、不得预填旧包路径，更不得
-    # 预设回滚入口（用户照抄模板即指已退役树）。
+    assert dist_pointing == []  # patch3：部署显式指旧包清零
+    # 第十三批片B 扩面：.env.example 模板此前不在 tripwire 内；
+    # patch3 分片1 模板旧包占位已换 ui2 空占位——不得再出现
+    # JARVIS_CONSOLE_DIST 行，更不得预设回滚入口。
     env_example = (root / ".env.example").read_text(
         encoding="utf-8", errors="ignore"
     )
     for line in env_example.splitlines():
         stripped = line.strip()
-        if stripped.startswith("JARVIS_CONSOLE_DIST="):
-            assert stripped == "JARVIS_CONSOLE_DIST=", line
+        assert not stripped.startswith("JARVIS_CONSOLE_DIST="), line
+        if stripped.startswith("JARVIS_UI2_DIR="):
+            assert stripped == "JARVIS_UI2_DIR=", line
         assert not stripped.startswith("JARVIS_DEFAULT_ENTRY="), line
     dockerignore = (root / ".dockerignore").read_text(
         encoding="utf-8", errors="ignore"
