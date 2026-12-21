@@ -582,9 +582,17 @@ class SidecarSupervisor:
                     and not self._emergency_stopped
                     and self._last_error is None):
                 state_value = "not_started"
+            # Group/descendant-aware, not poll-only (81B): a
+            # survivor whose own process died while its captured
+            # setsid grandchild still lived was hidden here --
+            # running, orphaned=[], needs_manual_restart=False
+            # beside a live orphan -- while the reap paths and
+            # is_fully_stopped already counted it alive. One
+            # survivor-aliveness truth everywhere; the /proc
+            # scan only runs while survivors stand.
             orphaned_pids = [
                 survivor.proc.pid for survivor in self._survivors
-                if survivor.proc.poll() is None]
+                if self._process_group_alive(survivor.proc)]
             # Automatic survivor recovery is actually owned by a
             # live monitor (not merely hoped for): a recovery-
             # blocked FAILED will respawn under the same restart
@@ -1847,10 +1855,17 @@ class SidecarSupervisor:
                 # restart()'s internal stop passes
                 # preserve_failed=False and never sets it.
                 self._stopped_before_first_start = True
-            live_survivors = [c for c in self._survivors
-                              if c.proc.poll() is None]
+            # Group/descendant-aware, not poll-only (81B): a
+            # dead-proc survivor (or reported child) whose
+            # captured setsid grandchild still lived read as
+            # fully stopped here, so stop() returned success
+            # without ever sweeping the orphan.
+            live_candidates = [
+                c for c in (self._child, *self._survivors)
+                if c is not None
+                and self._process_group_alive(c.proc)]
             if (self._state is SupervisorState.STOPPED
-                    and not live_survivors
+                    and not live_candidates
                     and self._spawning_child is None):
                 return
             # Fence the current monitor/respawn before anything
@@ -1913,27 +1928,44 @@ class SidecarSupervisor:
                     "stop; manual restart required")[:300]
             self._set_state(SupervisorState.FAILED)
             return
-        if not (shutdown_ok and spawning_ok and survivors_ok):
+        with self._lock:
+            # Survivors standing now, group-aware (81B): the
+            # snapshot above can miss one the monitor appended
+            # during this stop (stale-respawn survivor), and a
+            # poll-only retention dropped a dead-proc survivor
+            # whose captured grandchild still lived -- the
+            # cleanup monitor then landed STOPPED over the
+            # orphan it never knew about.
+            retained = [
+                c for c in self._survivors
+                if self._process_group_alive(c.proc)]
+        if not (shutdown_ok and spawning_ok and survivors_ok) \
+                or retained:
             # A child survived SIGKILL (unkillable/D-state): honest
             # FAILED with the manual-restart surface, survivor kept
             # so a later stop/restart retries the kill — never
             # stuck STOPPING, never a second child beside the
             # survivor, never a raw TimeoutExpired out of stop().
+            candidates = (child, spawning, *survivors, *retained)
             survivor = next(
-                (c for c in (child, spawning, *survivors)
+                (c for c in candidates
                  if c is not None and c.proc.poll() is None),
                 # Descendant-only survivor: the child itself is
                 # dead but its captured grandchild survived the
                 # sweep; keep that child reported so restart
                 # retries the sweep instead of StopIteration.
-                next(c for c in (child, spawning, *survivors)
-                     if c is not None))
+                next(
+                    (c for c in candidates
+                     if c is not None
+                     and self._process_group_alive(c.proc)),
+                    next(c for c in candidates if c is not None)))
             with self._lock:
                 self._child = survivor
                 self._monitor = None
                 self._survivors = [
-                    c for c in survivors
-                    if c is not survivor and c.proc.poll() is None]
+                    c for c in self._survivors
+                    if c is not survivor
+                    and self._process_group_alive(c.proc)]
                 self._last_error = (
                     f"sidecar child pid={survivor.proc.pid} did not "
                     "die after kill; manual restart required")[:300]
@@ -1956,7 +1988,8 @@ class SidecarSupervisor:
             self.cold_start_ms = None
             self._node_version = None
             self._survivors = [
-                c for c in self._survivors if c.proc.poll() is None]
+                c for c in self._survivors
+                if self._process_group_alive(c.proc)]
         # A plain stop must not erase FAILED: stopped-after-failed-
         # first-start used to report needs_manual_restart=False and
         # let ensure silently retry, contradicting FAILED's
