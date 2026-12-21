@@ -1252,7 +1252,21 @@ class SidecarSupervisor:
                  and self._state in (
                      SupervisorState.STOPPED,
                      SupervisorState.STARTING,
-                     SupervisorState.STOPPING))
+                     SupervisorState.STOPPING,
+                     # Plain FAILED twin (73B): budget
+                     # exhausted / failed first start with
+                     # no survivor blocking was in neither
+                     # table, so this start queued behind
+                     # the holder and a restart entered
+                     # after the same intent winning the
+                     # lock race handed it ok over the
+                     # recovered child once the queued
+                     # stop stood down (67B). Only the
+                     # queued intent refuses here: after
+                     # the stop lands the queued field
+                     # clears and start keeps FAILED's
+                     # own manual-restart truth below.
+                     SupervisorState.FAILED))
                 or (self._child_stop_generation is not None
                 and self._child_stop_generation
                 != self._stop_generation
