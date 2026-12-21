@@ -83,6 +83,29 @@ if (-not $window) {
             }
         }
         $notes += "descendant types: $($seen.Keys -join ',')"
+        Write-Host "descendant types: $($seen.Keys -join ',')"
+    }
+    if (-not $edit) {
+        # Raw view: control view can hide the editor entirely.
+        $walker = [System.Windows.Automation.TreeWalker]::RawViewWalker
+        $stack = New-Object System.Collections.Stack
+        $stack.Push($window)
+        while ($stack.Count -gt 0 -and -not $edit) {
+            $el = $stack.Pop()
+            $candidateVp = $null
+            if ($el.TryGetCurrentPattern(
+                    [System.Windows.Automation.ValuePattern]::Pattern,
+                    [ref]$candidateVp) -and -not $candidateVp.Current.IsReadOnly) {
+                $edit = $el
+                break
+            }
+            $child = $walker.GetFirstChild($el)
+            while ($child) {
+                $stack.Push($child)
+                $child = $walker.GetNextSibling($child)
+            }
+        }
+        if ($edit) { $notes += "editable found via raw view" }
     }
     if (-not $edit) {
         Record "editable_descendant" $false "no Edit/Document descendant in window tree"
