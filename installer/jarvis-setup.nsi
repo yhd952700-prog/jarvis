@@ -773,6 +773,9 @@ Section "Uninstall"
   Call un.JarvisCleanDataTraces
   SetOutPath "$TEMP"
   Delete "$DESKTOP\Jarvis.lnk"
+  ; ISS 自有桌面链 AppName 名同删（第五十九批 C, 同 ISS 卸载集）:
+  ; ISS 装后 NSI 卸载不删即留孤儿链指向已删程序树。
+  Delete "$DESKTOP\Jarvis · 贾维斯.lnk"
   Delete "$SMPROGRAMS\Jarvis.lnk"
   ; ISS 面开始菜单组已知快捷方式逐个删（跨安装面升级后卸载不留孤儿；
   ; 不整组递归删，用户自加件保留，组目录空了才删）。
@@ -783,6 +786,10 @@ Section "Uninstall"
   Delete "$SMPROGRAMS\Jarvis\测试证书工具（安装信任）.lnk"
   Delete "$SMPROGRAMS\Jarvis\测试证书工具（移除信任）.lnk"
   Delete "$SMPROGRAMS\Jarvis\卸载 Jarvis.lnk"
+  ; ISS 自有组链 AppName 两名同集删（第五十九批 C）; 组目录
+  ; RMDir 空才删, 不递归, 用户自加件保留。
+  Delete "$SMPROGRAMS\Jarvis\Jarvis · 贾维斯.lnk"
+  Delete "$SMPROGRAMS\Jarvis\卸载 Jarvis · 贾维斯.lnk"
   RMDir "$SMPROGRAMS\Jarvis"
   ; ISS 面写入的 HKCU 升级环境值随卸载删除（同 ISS uninsdeletevalue）；
   ; 只删这三个自有值名，不动用户其它环境变量。

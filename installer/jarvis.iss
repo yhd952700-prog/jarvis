@@ -298,8 +298,11 @@ Type: files; Name: "{app}\install-info.json"
 ; PS1 面建的顶层快捷方式（第三十三批 C）：桌面 + 开始菜单顶层
 ; Jarvis.lnk 不在 ISS [Icons] 清单内（桌面链仅 desktopicon 任务
 ; 勾选时由 ISS 建），PS1 装后 ISS 覆盖升级再卸载会留孤儿链指向
-; 已删程序树；与 NSI 卸载同集删除。
+; 已删程序树；与 NSI 卸载同集删除。桌面另删 ISS 自有 AppName 名
+; 「Jarvis · 贾维斯.lnk」（第五十九批 C）：desktopicon 未勾选的
+; 覆盖装再卸载时 [Icons] 清单无此链，上次勾选建的会留孤儿。
 Type: files; Name: "{autodesktop}\Jarvis.lnk"
+Type: files; Name: "{autodesktop}\Jarvis · 贾维斯.lnk"
 Type: files; Name: "{userprograms}\Jarvis.lnk"
 ; PS1/NSI 面已知开始菜单组快捷方式逐个删（第三十四批 C，同 NSI
 ; 卸载同集）：ISS 清单只删自己 [Icons] 建的组链，无组安装覆盖
@@ -312,6 +315,11 @@ Type: files; Name: "{userprograms}\Jarvis\收集诊断信息（离线）.lnk"
 Type: files; Name: "{userprograms}\Jarvis\测试证书工具（安装信任）.lnk"
 Type: files; Name: "{userprograms}\Jarvis\测试证书工具（移除信任）.lnk"
 Type: files; Name: "{userprograms}\Jarvis\卸载 Jarvis.lnk"
+; ISS 自有组链 AppName 两名同集删（第五十九批 C）：无组覆盖装
+; 后卸载时清单不含上次建的组链，不逐个删即留孤儿；组目录仍
+; 空才删，不递归清用户自加件。
+Type: files; Name: "{userprograms}\Jarvis\Jarvis · 贾维斯.lnk"
+Type: files; Name: "{userprograms}\Jarvis\卸载 Jarvis · 贾维斯.lnk"
 Type: dirifempty; Name: "{userprograms}\Jarvis"
 ; ── 卸载不留「能直接登录的残迹」（无条件的运行痕迹，不问用户）──────────────
 ; run\instance.json 含进程 pid 与地址；config\current_url.txt 记录本次控制台地址；
@@ -2060,9 +2068,15 @@ begin
       卸载删除集一致的已知链名；{group} 仍归 InstallDelete 按
       解析组名清，不另删默认组，/GROUP= 验收隔离不受影响。
       桌面链删除用与 [Icons] 建链同一 {autodesktop} 常量，
-      lowest/allusers 两种模式都删到建链的那个位置。 }
+      lowest/allusers 两种模式都删到建链的那个位置。桌面已知
+      链两名同删（第五十九批 C）：PS1 名 Jarvis.lnk 与 ISS 自有
+      AppName 名「Jarvis · 贾维斯.lnk」——58C 只删前者，取消
+      desktopicon 后上次 ISS 自己建的桌面链原样留着。 }
     if not WizardIsTaskSelected('desktopicon') then
+    begin
       DeleteFile(ExpandConstant('{autodesktop}\Jarvis.lnk'));
+      DeleteFile(ExpandConstant('{autodesktop}\Jarvis · 贾维斯.lnk'));
+    end;
     if WizardNoIcons then
       DeleteFile(ExpandConstant('{userprograms}\Jarvis.lnk'));
     { marker 必须 UTF-8（带 BOM）：安装路径可能含中文/非 ASCII 字符，用系统
