@@ -321,8 +321,16 @@ function Stop-Jarvis([int]$LauncherPid = 0) {
 
 $script:LastLoginDetail = ''
 function Test-Login([string]$Base) {
-    $r = Invoke-Http -Url "$Base/v1/auth/login" -Method 'POST' `
-        -Body @{ principal = $script:Principal; secret = $script:Secret }
+    # health 200 后登录仍可能瞬时连接失败（HTTP 0：网关后台启动期
+    # 连接重置，Run 50852468395 L09 实证）；只对连接失败重试 30s，
+    # 认证类失败（401/403 等）立即返回不掩盖。
+    $deadline = (Get-Date).AddSeconds(30)
+    while ($true) {
+        $r = Invoke-Http -Url "$Base/v1/auth/login" -Method 'POST' `
+            -Body @{ principal = $script:Principal; secret = $script:Secret }
+        if ($r.status -ne 0 -or (Get-Date) -ge $deadline) { break }
+        Start-Sleep -Seconds 2
+    }
     # 只记状态与响应体（不含口令）：登录失败无证据等于无法定位。
     $body = [string]$r.content
     if ($body.Length -gt 300) { $body = $body.Substring(0, 300) }
@@ -738,7 +746,7 @@ try {
     $launcher = Start-ViaShortcut $script:Port
     $health = Wait-Health $script:Base $StartupTimeoutSec
     if (-not $health) { $problems += '埋入死 pid instance.json 后 health 未就绪' }
-    elseif (-not (Test-Login $script:Base)) { $problems += "残留恢复后登录失败（$script:LastLoginDetail）" }
+    elseif (-not (Test-Login $script:Base)) { $problems += "残留恢复后登录失败（$script:LastLoginDetail）"; Dump-BootLogs 'L09' }
 } catch { $problems += $_.Exception.Message }
 finally { if ($launcher) { Stop-Jarvis $launcher.Id; $launcher = $null } }
 if ($problems.Count -eq 0) {
