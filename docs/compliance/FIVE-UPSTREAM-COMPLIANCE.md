@@ -1756,7 +1756,7 @@ International License and credited to NVIDIA where Settings lists it.
 ## Paperclip
 移植包：`src/integrations/paperclip/`
 
-#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `6aa6626dc429e41c64faa051eb479337`, 83521 bytes, verbatim)
+#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `696f3927719e77d29f8909aab9db6c0c`, 85270 bytes, verbatim)
 
 ````markdown
 # Third-party notices — Paperclip ports
@@ -3240,9 +3240,39 @@ SOFTWARE.
   请求、返回 manual 手填失败、不编模型列表）
   （80000 例差分对拍 0 不一致）。
   许可证文本：src/integrations/paperclip/LICENSE.txt。
+## Dual-engine ninety-second batch A: separation audit core (2026-12-21)
+- sidecar/src/separation-audit.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE). IPC upgrade.separation with
+  global_legacy envelope guard (payload
+  space_id/separation_audit_space_id cross-space claim
+  refused); JARVIS separation-audit criteria preserved
+  verbatim (80000-case differential parity vs deleted Python, 0
+  mismatches).
++ Paperclip dual-engine separation audit — MIT，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，validator 判定形移植于
+  sidecar/src/separation-audit.ts（上游
+  packages/shared/src/validators/*，
+  上游源码未检出未复制，packages/shared package.json
+  license=MIT，根 LICENSE MIT，无 enterprise/ee 路径）；
+  程序/数据分离判定（数据目录与程序目录相同/包含程序
+  目录不合格、数据在程序目录内仅 protected 覆盖才便携
+  合格、数据在外 separated、状态/备份在程序目录内同须
+  protected 覆盖、layout 只由数据项定、ok 须全项过）
+  自 Python upgrade/separation.py 移入本核
+  （Python 适配 src/dual_engine/separation_audit.py，
+  路径解析/相对路径/protected glob 事实与文案留
+  Python，仅 typed facts 进 IPC，路径/相对路径/
+  protected 模式不进；global_legacy 信封），
+  Python 判定已删、核心不可用 fail-closed（ok=False/
+  layout=invalid，升级 apply 门拒绝，不编造 separated）
+  （80000 例差分对拍 0 不一致）。
+  许可证文本：src/integrations/paperclip/LICENSE.txt。
 ````
 
-#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `f5efa7196d580985df2ad904f4e9290e`, 158223 bytes, verbatim)
+#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `5c74c25328a537af8200c3e848d4fb87`, 160287 bytes, verbatim)
 
 ````json
 {
@@ -5058,6 +5088,29 @@ SOFTWARE.
         "src/ai/model_discovery.py"
       ],
       "wiring_status": "wired default on: model discovery"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, ok=False/layout=invalid)",
+      "jarvis_path": "src/dual_engine/separation_audit.py",
+      "jarvis_paths": [
+        "src/dual_engine/separation_audit.py",
+        "sidecar/src/separation-audit.ts",
+        "src/upgrade/separation.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine ninety-second batch A (2026-12-21): program/data separation judgement: data dir equal to or containing the program dir invalid, data inside portable only when protected_paths covers it otherwise invalid, data outside separated, state/backup inside likewise need protected coverage (absent skipped), layout from data check only, ok requires every check, check order data/state/backup true-ported to TypeScript sole authority sidecar/src/separation-audit.ts (IPC upgrade.separation, global_legacy envelope guard, fail-closed no fallback); Python src/upgrade/separation.py judgement deleted, adapter only over src/dual_engine/separation_audit.py (path resolution, relative-path/protected-glob facts via wcmatch sole authority and detail texts stay Python single truth; only typed facts -- equality/containment/presence/protected booleans -- cross IPC, never a path, relative path or protected pattern). Validator judgement form after packages/shared/src/validators/*; JARVIS criteria preserved verbatim (80000-case differential parity vs deleted Python, 0 mismatches).",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/separation-audit.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/upgrade/separation.py"
+      ],
+      "wiring_status": "wired default on: program/data separation audit"
     }
   ],
   "note": "Per-module SBOM registration (source of truth for the ported-upstream components). Merged into the root CycloneDX SBOM docs/compliance/sbom-cyclonedx.json by scripts/generate_sbom.py (ported-components step reads this file); do not hand-edit the generated root inventory.",
