@@ -6,7 +6,7 @@
   3. 删一关键文件 → 自检失败（旧行为仍保住）；
   4. 清单本身损坏 → 显性失败，不静默跳过校验（清单缺失同理）。
 
-另钉住：清单须覆盖全部 16 项必备文件；打包时缺文件即拒绝生成清单；
+另钉住：清单须覆盖全部 19 项必备文件；打包时缺文件即拒绝生成清单；
 ``diagnostics._collect_integrity`` 与 ``installation_incomplete`` 结论接入
 哈希结果；PS1 的 ``Test-RequiredFileHashes`` 与 NSI 的清单存在性检查静态存在。
 
@@ -69,7 +69,7 @@ def _make_installed_root(
     delete: str | None = None,
     manifest: str = "ok",
 ) -> Path:
-    """造一个"安装版"假根：16 项必备文件 + 打包时生成的随包清单。
+    """造一个"安装版"假根：19 项必备文件 + 打包时生成的随包清单。
 
     manifest: "ok"（正常）/ "missing"（删清单）/ "corrupt"（截断坏 JSON）/
     "partial"（清单合法但少一项）。
@@ -111,7 +111,8 @@ def test_normal_install_hashes_all_pass(tmp_path: Path) -> None:
     assert result["missing"] == []
     assert result["mismatched"] == []
     assert result["errors"] == []
-    assert len(result["entries"]) == 17
+    # 19 = 基础10 + 双引擎6 + restic三项(B09入必备清单)
+    assert len(result["entries"]) == 19
     assert all(entry["status"] == "ok" for entry in result["entries"])
     assert all(entry["sha_ok"] for entry in result["entries"])
     assert all(entry["size_ok"] for entry in result["entries"])
@@ -131,8 +132,8 @@ def test_tampered_file_fails_and_names_it(tmp_path: Path) -> None:
     assert len(entry["expected_sha256"]) == 64
     assert entry["actual_sha256"] is not None
     assert len(entry["actual_sha256"]) == 64
-    # 其余 15 项不受牵连
-    assert sum(1 for item in result["entries"] if item["status"] == "ok") == 15
+    # 其余 18 项不受牵连
+    assert sum(1 for item in result["entries"] if item["status"] == "ok") == 18
 
 
 def test_deleted_file_fails_missing_preserved(tmp_path: Path) -> None:
@@ -284,6 +285,6 @@ def test_nsi_manifest_check_present() -> None:
     manifest_idx = text.index(
         '${FileExists} "$INSTDIR\\install-manifest.json"'
     )
-    assert manifest_idx > end, "清单检查须在 16 项核对块之外（不破坏四处一致测试）"
+    assert manifest_idx > end, "清单检查须在 19 项核对块之外（不破坏四处一致测试）"
     assert "Test-RequiredFileHashes" in text, "NSI 须注明哈希校验由 PS1 执行"
     assert "NSIS 无原生 SHA256" in text

@@ -116,6 +116,32 @@ def test_verify_fails_when_frontend_component_tampered(tmp_path):
     assert gen.verify(tampered) == 1
 
 
+def test_verify_fails_when_notice_file_property_stripped(tmp_path):
+    """E2: rakazo/openmausbot 的 NOTICE.txt 使 fresh 生成带
+    liuhao:notice-file,committed 缺失时 Windows 字节比对红而
+    verify-only 只核 name/version 漏检。剥掉该属性 verify 必红;
+    同理剥掉钉表 OTel 许可证(ambient 环境再生丢失形态)必红。"""
+    gen = _load_script()
+    data = json.loads(SBOM.read_text(encoding="utf-8"))
+    stripped = 0
+    for component in data["components"]:
+        props = component.get("properties") or []
+        kept = [p for p in props if p["name"] != "liuhao:notice-file"]
+        stripped += len(props) - len(kept)
+        component["properties"] = kept
+    assert stripped == 16  # rakazo 9 + openmausbot 7 模块
+    tampered = tmp_path / "sbom.json"
+    tampered.write_text(json.dumps(data), encoding="utf-8")
+    assert gen.verify(tampered) == 1
+
+    data = json.loads(SBOM.read_text(encoding="utf-8"))
+    for component in data["components"]:
+        if component["name"] in gen.REQUIREMENTS_LICENSE_PINS:
+            component.pop("licenses", None)
+    tampered.write_text(json.dumps(data), encoding="utf-8")
+    assert gen.verify(tampered) == 1
+
+
 def test_parse_requirements_counts():
     gen = _load_script()
     req = gen.parse_requirements(ROOT / "requirements.txt")
@@ -146,6 +172,8 @@ def test_canonical_write_is_lf_only_and_idempotent(tmp_path):
     gen.append_ported_components(candidate)
     gen.append_dual_engine_components(candidate)
     gen.append_frontend_components(candidate)
+    gen.append_dev_gate_components(candidate)
+    gen.pin_requirements_licenses(candidate)
     assert b"\r" not in candidate.read_bytes()
     assert candidate.read_bytes() == SBOM.read_bytes()
 
@@ -169,6 +197,8 @@ def test_canonical_write_normalizes_crlf_and_ordering(tmp_path):
     gen.append_ported_components(candidate)
     gen.append_dual_engine_components(candidate)
     gen.append_frontend_components(candidate)
+    gen.append_dev_gate_components(candidate)
+    gen.pin_requirements_licenses(candidate)
     assert candidate.read_bytes() == SBOM.read_bytes()
 
 
@@ -220,6 +250,8 @@ def test_canonical_write_strips_root_component_licenses(tmp_path):
     gen.append_ported_components(candidate)
     gen.append_dual_engine_components(candidate)
     gen.append_frontend_components(candidate)
+    gen.append_dev_gate_components(candidate)
+    gen.pin_requirements_licenses(candidate)
     assert candidate.read_bytes() == SBOM.read_bytes()
     rewritten = json.loads(candidate.read_text(encoding="utf-8"))
     assert "licenses" not in rewritten["metadata"]["component"]

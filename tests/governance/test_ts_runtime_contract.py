@@ -135,7 +135,9 @@ def test_agent_step_unwired_real_subprocess_refuses():
     try:
         handshake = supervisor.handshake()
         assert "runtime.agent" in handshake["methods"]
-        assert len(handshake["methods"]) == 30
+        # 方法集与协议权威全集一致(曾写死30,双引擎批次增长后
+        # 实物124/125;全集相等比计数更强且不随批次过期)。
+        assert set(handshake["methods"]) == set(METHOD_SCHEMAS)
         with pytest.raises(SidecarError, match="runtime_not_wired"):
             supervisor.call("runtime.agent", JOB, space_id=SPACE)
         # Cross-Space envelope refused before dispatch.
