@@ -2033,7 +2033,14 @@ class SidecarSupervisor:
         """
         try:
             self._start_aux_thread(name, target)
-        except Exception:
+        except BaseException:
+            # Interrupted start twin (106B): the aux ledger
+            # entry is already removed by _start_aux_thread
+            # when the thread never started, and the caller
+            # re-raises the original queued interruption --
+            # swallowing this second one here keeps that
+            # truth (intent standing, manual surface)
+            # instead of replacing it with no owner at all.
             logger.exception(
                 "dual-engine sidecar deferred queued kill "
                 "failed to start; intent stays standing")
@@ -2627,12 +2634,21 @@ class SidecarSupervisor:
             self._inflight_calls.append(entry)
         try:
             thread.start()
-        except Exception:
-            with self._lock:
-                self._inflight_calls = [
-                    candidate
-                    for candidate in self._inflight_calls
-                    if candidate is not entry]
+        except BaseException:
+            # Interrupted start (106B): a Ctrl-C in
+            # Thread.start() bypassed the Exception-only
+            # cleanup and left the reservation standing
+            # forever -- counted against the cap and
+            # is_fully_stopped although the thread never
+            # ran. Remove only when it truly never
+            # started; a thread that did start self-removes
+            # on finish (89B) and stands until then.
+            if thread.ident is None:
+                with self._lock:
+                    self._inflight_calls = [
+                        candidate
+                        for candidate in self._inflight_calls
+                        if candidate is not entry]
             raise
 
         def register_abandoned() -> None:
@@ -3726,11 +3742,19 @@ class SidecarSupervisor:
             self._aux_threads.append(thread)
         try:
             thread.start()
-        except Exception:
-            with self._lock:
-                self._aux_threads = [
-                    candidate for candidate in self._aux_threads
-                    if candidate is not thread]
+        except BaseException:
+            # Interrupted start (106B): Exception-only
+            # cleanup left a registered-but-unstarted
+            # thread standing in the ledger forever, so
+            # is_fully_stopped never read clean again.
+            # Remove only when it truly never started; a
+            # started thread self-removes on finish.
+            if thread.ident is None:
+                with self._lock:
+                    self._aux_threads = [
+                        candidate
+                        for candidate in self._aux_threads
+                        if candidate is not thread]
             raise
         return thread
 
@@ -4613,12 +4637,21 @@ class SidecarSupervisor:
             entries.append(entry)
         try:
             thread.start()
-        except Exception:
-            with self._lock:
-                entries = self._bounded_calls.get(slot, [])
-                self._bounded_calls[slot] = [
-                    entry for entry in entries
-                    if entry[1] is not thread]
+        except BaseException:
+            # Interrupted start (106B): Exception-only
+            # cleanup left the unstarted entry standing
+            # forever -- ident None counts as standing
+            # (94B), so once its deadline passed the
+            # slot's circuit breaker wedged every later
+            # health/handshake/shutdown beside a healthy
+            # child. Remove only when it truly never
+            # started; a started thread self-removes.
+            if thread.ident is None:
+                with self._lock:
+                    entries = self._bounded_calls.get(slot, [])
+                    self._bounded_calls[slot] = [
+                        entry for entry in entries
+                        if entry[1] is not thread]
             raise
         # Cancellation abandons promptly too (36B), exactly as
         # at the hard deadline: the abandoned thread's late
@@ -4691,15 +4724,27 @@ class SidecarSupervisor:
             self._monitor = monitor
         try:
             monitor.start()
-        except Exception:
-            with self._lock:
-                if self._monitor is monitor:
-                    self._monitor = None
-                self._cleanup_survivor_only = False
-            logger.exception(
-                "dual-engine sidecar cleanup monitor failed "
-                "to start; survivor stays manual-restart")
-            return False
+        except BaseException as exc:
+            # Interrupted start (106B): Exception-only
+            # cleanup left _monitor pointing at a monitor
+            # that never started with the cleanup flag
+            # standing. Clear both only when it truly
+            # never started (a started monitor owns the
+            # reap); a plain failure keeps the logged
+            # manual-restart truth, an interruption
+            # re-raises untouched after the cleanup.
+            if monitor.ident is None:
+                with self._lock:
+                    if self._monitor is monitor:
+                        self._monitor = None
+                    self._cleanup_survivor_only = False
+            if isinstance(exc, Exception):
+                logger.exception(
+                    "dual-engine sidecar cleanup monitor "
+                    "failed to start; survivor stays "
+                    "manual-restart")
+                return monitor.ident is not None
+            raise
         return True
 
     def _reap_orphans(self, generation: int) -> None:
