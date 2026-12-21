@@ -295,6 +295,7 @@ export const METHOD_SCHEMAS: Record<
   "notify.shorten": opMethod(1),
   "briefing.speech": opMethod(1),
   "utf16.slice": opMethod(1),
+  "assignment.select": opMethod(1),
   // Runtime contract only (agent.step unwired, fail-closed in
   // dispatchRuntime); schema defined once in runtime-contract.ts.
   "runtime.agent": RUNTIME_METHOD_SCHEMA,

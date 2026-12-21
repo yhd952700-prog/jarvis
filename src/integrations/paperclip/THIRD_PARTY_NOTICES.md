@@ -1684,3 +1684,35 @@ SOFTWARE.
   （RuntimeError，不编造播报文本）
   （80000 例差分对拍 0 不一致）。
   许可证文本：src/integrations/paperclip/LICENSE.txt。
+
+## Dual-engine hundredth batch A: assignment select core (2026-12-21)
+- sidecar/src/assignment-select.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE). IPC assignment.select with
+  global_legacy envelope guard (payload
+  space_id/assignment_select_space_id cross-space claim
+  refused); JARVIS assignment-select criteria preserved
+  verbatim (80000-case differential parity vs deleted Python, 0
+  mismatches).
++ Paperclip dual-engine assignment select — MIT，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，validator 判定形移植于
+  sidecar/src/assignment-select.ts（上游
+  packages/shared/src/validators/*，
+  上游源码未检出未复制，packages/shared package.json
+  license=MIT，根 LICENSE MIT，无 enterprise/ee 路径）；
+  成员派活选择判定（hidden 池过滤、预绑定保留/
+  预绑定不在池拒绝不改派、required_skill 直配、
+  task_type 岗位关键词直配、唯一命中直派、
+  Lead chooser 阶段、信誉-负载打分与 order/id 平局序、
+  本轮负载累计、失败换人判定、理由码、旧怪类型错误序）
+  自 Python ai/orchestration.py 移入本核
+  （Python 适配 src/dual_engine/assignment_select.py，
+  任务/成员记录、Lead chooser 回调与 metadata 写回留
+  Python，仅 typed facts 进 IPC，bot id 不进；
+  global_legacy 信封），
+  Python 判定已删、核心不可用 fail-closed
+  （RuntimeError，不编造派活）
+  （80000 例差分对拍 0 不一致）。
+  许可证文本：src/integrations/paperclip/LICENSE.txt。

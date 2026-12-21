@@ -34,18 +34,13 @@ from src.ai.delegation_registry import DelegationRejected, current_chain, run_wi
 from src.ai.goal_task_graph import GoalDefinition, GoalTaskGraph, TaskNode, TaskStatus
 from src.workbench.store import JARVIS_ID
 
-#: task_type → 岗位关键词（成员 Bot 的 job 字段命中任一即算岗位直配）。
-TASK_JOB_KEYWORDS: Dict[str, List[str]] = {
-    "research": ["调研", "市场", "研究", "情报", "搜索"],
-    "writing": ["文案", "编辑", "写作", "撰稿", "内容"],
-    "data": ["数据", "分析", "统计", "表格"],
-    "review": ["审核", "校对", "质检", "审查", "把关"],
-    "tool": ["执行", "助理", "操作", "跑腿"],
-    "general": [],
-}
-
-#: 分解产物的 task_type 收敛域（设计 §3）。
-ORCHESTRATION_TASK_TYPES = tuple(TASK_JOB_KEYWORDS.keys())
+#: 分解产物的 task_type 收敛域（设计 §3）。Contract mirror
+#: for display/validation only -- the job-keyword table and
+#: the selection judgement itself are the TS core's single
+#: authority (dual-engine hundredth A); tests pin this
+#: mirror to the core's judged task types.
+ORCHESTRATION_TASK_TYPES = (
+    "research", "writing", "data", "review", "tool", "general")
 
 _UPSTREAM_EXCERPT_CHARS = 800
 _BRIEF_MAX_CHARS = 6000
@@ -63,67 +58,157 @@ class OrchestrationCancelled(Exception):
     """用户中途喊停后，未开始的任务以此收尾（聚合层呈现为 skipped）。"""
 
 
-def job_matches(task_type: str, job: str) -> bool:
-    keywords = TASK_JOB_KEYWORDS.get(task_type or "general", [])
-    text = str(job or "")
-    return any(kw in text for kw in keywords)
+# Member assignment selection judgement is the TS core's
+# sole authority (dual-engine hundredth batch A, IPC
+# assignment.select, sidecar/src/assignment-select.ts):
+# hidden-pool filter, preassigned kept / preassigned-not-
+# in-pool refused without reassignment, required-skill
+# direct match, task-type job-keyword direct match, single
+# direct hit, Lead chooser stage, reputation-minus-load
+# scoring with order/id tie-break and per-round load
+# accumulation, reason codes. The Python judgement that
+# used to live here (job_matches / skill_matches /
+# _member_load_order / _pick_by_reputation_load /
+# select_assignments body) was deleted; this module is
+# the adapter: task/member records, the Lead chooser
+# callback and metadata writes stay Python single truth,
+# only typed facts cross IPC (member/task indices,
+# identity-encoded bot codes with sort ranks -- bot ids
+# never cross -- job/skills/required-skill/task-type
+# strings, numeric kind/value facts). Two-phase chooser
+# seam: plan returns tasks needing the chooser with
+# candidate indices, Python invokes the callback, select
+# finalizes with the picks as facts. Core unavailable
+# fails closed with RuntimeError; no assignment is
+# fabricated and no Python fallback judgement runs.
+
+_REASON_TEXT = {
+    "preassigned": "预绑定",
+    "preassigned_not_in_pool": "预绑定执行者不在成员池",
+    "direct": "岗位直配",
+    "chooser": "Lead 选人",
+    "fallback_reputation": "信誉负载兜底",
+    "multi_reputation": "岗位多命中·信誉负载",
+    "none": "无可用成员",
+}
 
 
-def skill_matches(required_skill: str, member: Dict[str, Any]) -> bool:
-    """显式技能命中：成员 job 文本含技能词，或 skills 列表含该技能。"""
-    skill = str(required_skill or "").strip()
-    if not skill:
-        return False
-    if skill in str(member.get("job") or ""):
-        return True
-    skills = member.get("skills") or []
-    return any(str(item).strip() == skill for item in skills
-               if isinstance(skills, (list, tuple)))
+def _reputation_fact(value: Any) -> Dict[str, str]:
+    if value is None:
+        return {"kind": "none", "text": ""}
+    if isinstance(value, (bool, int)):
+        return {"kind": "int", "text": str(int(value))}
+    if isinstance(value, float):
+        return {"kind": "float", "text": repr(value)}
+    if isinstance(value, str):
+        return {"kind": "str", "text": value}
+    return {"kind": "other", "text": ""}
 
 
-def _member_load_order(members: Sequence[Dict[str, Any]]) -> List[Dict[str, Any]]:
-    return sorted(
-        members,
-        key=lambda m: (int(m.get("order_index") or 0), str(m.get("id") or "")),
-    )
+def _int_fact(value: Any) -> Dict[str, str]:
+    # Old shape: int(value or 0).
+    if not value:
+        return {"kind": "falsy", "text": ""}
+    if isinstance(value, (bool, int)):
+        return {"kind": "int", "text": str(int(value))}
+    if isinstance(value, float):
+        return {"kind": "float", "text": repr(value)}
+    if isinstance(value, str):
+        return {"kind": "str", "text": value}
+    return {"kind": "other", "text": ""}
 
 
-#: 每件在手任务的信誉分惩罚（任务市场匹配，2026-12-19）。信誉输入是
-#: rate_judgement 的 Beta 后验均值（小样本自动收缩到 0.5，不误判）；
-#: 0.05/件使负载能压过小幅信誉差、压不过实证的信誉差。
-LOAD_PENALTY_PER_TASK = 0.05
+def _member_facts(members: List[Dict[str, Any]]):
+    """Typed facts + identity encoding; no judgement."""
+    from collections.abc import Iterable
+
+    facts: List[Dict[str, Any]] = []
+    id_texts: List[str] = []
+    code_by_id: Dict[str, int] = {}
+    pool_ids: List[str] = []
+    for member in members:
+        hidden = bool(member.get("hidden"))
+        if hidden:
+            facts.append({"hidden": True, "id_code": -1, "id_rank": -1,
+                          "job": "", "skills_kind": "list", "skills": [],
+                          "reputation": {"kind": "none", "text": ""},
+                          "current_load": {"kind": "falsy", "text": ""},
+                          "order_index": {"kind": "falsy", "text": ""}})
+            continue
+        id_text = str(member["id"])
+        if id_text not in code_by_id:
+            code_by_id[id_text] = len(id_texts)
+            id_texts.append(id_text)
+        pool_ids.append(id_text)
+        skills_raw = member.get("skills") or []
+        if isinstance(skills_raw, (list, tuple)):
+            skills_kind = "list"
+            skills = [str(item) for item in skills_raw]
+        elif isinstance(skills_raw, Iterable):
+            skills_kind = "other_iterable"
+            skills = []
+        else:
+            skills_kind = "non_iterable"
+            skills = []
+        facts.append({
+            "hidden": False,
+            "id_code": code_by_id[id_text],
+            "id_rank": -1,  # filled below
+            "job": str(member.get("job") or ""),
+            "skills_kind": skills_kind,
+            "skills": skills,
+            "reputation": _reputation_fact(
+                member.get("reputation_posterior")),
+            "current_load": _int_fact(member.get("current_load")),
+            "order_index": _int_fact(member.get("order_index")),
+        })
+    rank_by_id = {text: rank for rank, text in enumerate(sorted(set(pool_ids)))}
+    for fact, member in zip(facts, members, strict=True):
+        if not fact["hidden"]:
+            fact["id_rank"] = rank_by_id[str(member["id"])]
+    return facts, id_texts, code_by_id
 
 
-def _pick_by_reputation_load(
-    candidates: Sequence[Dict[str, Any]], load: Dict[str, int],
-) -> str:
-    """信誉+负载选人唯一实现（select_assignments 与换人共用）。
+def _task_facts(tasks: List[TaskNode],
+                code_by_id: Dict[str, int]) -> List[Dict[str, Any]]:
+    facts: List[Dict[str, Any]] = []
+    for task in tasks:
+        preassigned = str(task.metadata.get("bot_id") or "")
+        raw_type = task.task_type
+        if not raw_type:
+            type_kind, type_text = "falsy", ""
+        elif isinstance(raw_type, str):
+            type_kind, type_text = "str", raw_type
+        else:
+            try:
+                hash(raw_type)
+                type_kind = "other"
+            except TypeError:
+                type_kind = "unhashable"
+            type_text = ""
+        facts.append({
+            "synthesis": task.metadata.get("kind") == "synthesis",
+            "preassigned_code": code_by_id.get(preassigned, -1),
+            "preassigned_truthy": bool(preassigned),
+            "required_skill": str(
+                task.metadata.get("required_skill") or ""),
+            "task_type_kind": type_kind,
+            "task_type": type_text,
+        })
+    return facts
 
-    score = reputation_posterior（缺省 0.5 中性）− 惩罚×(当前负载
-    current_load + 本轮已派)。numpy（BSD-3，已在锁直接依赖）向量
-    打分；scipy 不在锁内，不为 linear_sum_assignment 新增依赖/第二
-    权威——单任务 argmax 与逐件贪心即本市场规模的确定性解。平局按
-    order_index、id（_member_load_order），可复现。
-    """
-    ordered = _member_load_order(candidates)
-    import numpy as np
 
-    posterior = np.array([
-        min(1.0, max(0.0, float(m.get("reputation_posterior")
-                                if m.get("reputation_posterior") is not None
-                                else 0.5)))
-        for m in ordered
-    ], dtype=float)
-    loads = np.array([
-        int(m.get("current_load") or 0) + load.get(str(m["id"]), 0)
-        for m in ordered
-    ], dtype=float)
-    scores = posterior - LOAD_PENALTY_PER_TASK * loads
-    best = float(scores.max())
-    for member, score in zip(ordered, scores):
-        if float(score) >= best - 1e-12:
-            return str(member["id"])
-    return str(ordered[0]["id"])  # pragma: no cover - max 必命中
+def _raise_verdict_error(verdict: Any, invalid_picks: Dict[int, str]) -> None:
+    error = verdict.get("error") if isinstance(verdict, dict) else None
+    if not error:
+        return
+    code = error.get("code")
+    task_index = error.get("task_index")
+    if code == "key":
+        raise KeyError(invalid_picks.get(task_index, ""))
+    raise {"type": TypeError, "value": ValueError,
+           "overflow": OverflowError}.get(code, RuntimeError)(
+               f"assignment select judgement error: {code}")
 
 
 def select_assignments(
@@ -135,57 +220,111 @@ def select_assignments(
     """确定性成员选择（设计 §4.1）。返回 task_id → bot_id（None = 无人可派）。
 
     规则顺序：岗位直配唯一命中 → 直派；多命中/无命中 → chooser 钩子（默认
-    None）→ 信誉+负载打分（_pick_by_reputation_load：成员可带
-    reputation_posterior / current_load，缺省中性 0.5/0，此时退化为
-    负载最少者，平局按 order_index、id）。同一成员在本轮的负载按
-    已派数累计。结果同时写回 task.metadata["bot_id"] 与
-    task.assigned_agent（引擎的预绑定不覆盖口径与此配套）。
+    None）→ 信誉+负载打分（成员可带 reputation_posterior / current_load，
+    缺省中性 0.5/0，此时退化为负载最少者，平局按 order_index、id）。同一
+    成员在本轮的负载按已派数累计。结果同时写回 task.metadata["bot_id"] 与
+    task.assigned_agent（引擎的预绑定不覆盖口径与此配套）。判定唯一权威是
+    TS 核心 assignment.select（见上方适配说明）；核心不可用抛 RuntimeError
+    fail-closed，绝不编造派活。
     """
-    pool = [m for m in members if not m.get("hidden")]
-    load: Dict[str, int] = {str(m["id"]): 0 for m in pool}
+    task_list = list(tasks)
+    member_list = list(members)
+    member_facts, id_texts, code_by_id = _member_facts(member_list)
+    params: Dict[str, Any] = {
+        "members": member_facts,
+        "tasks": _task_facts(task_list, code_by_id),
+        "chooser_present": chooser is not None,
+    }
+    from src.dual_engine import assignment_select as _core
+
+    def _call(method: str, payload: Dict[str, Any]) -> Any:
+        try:
+            return _core.default_client().call(
+                method, _core.GLOBAL_SPACE, payload)
+        except Exception as exc:
+            raise RuntimeError(
+                f"assignment select core unavailable: {exc}") from exc
+
+    invalid_picks: Dict[int, str] = {}
+    plan = _call("plan", params)
+    _raise_verdict_error(plan, invalid_picks)
+    if not isinstance(plan, dict) or "needs" not in plan:
+        raise RuntimeError("assignment select core unavailable: bad verdict")
+    needs = plan["needs"]
+    if needs:
+        picks: Dict[str, Any] = {}
+        for need in needs:
+            task_index = need["task_index"]
+            candidates = [member_list[i] for i in need["candidates"]]
+            picked = chooser(task_list[task_index], candidates)  # type: ignore[misc]
+            if not picked:
+                picks[str(task_index)] = {"kind": "falsy", "code": -1}
+            else:
+                pick_text = str(picked)
+                code = code_by_id.get(pick_text)
+                if code is None:
+                    invalid_picks[task_index] = pick_text
+                    picks[str(task_index)] = {"kind": "invalid", "code": -1}
+                else:
+                    picks[str(task_index)] = {"kind": "code", "code": code}
+        verdict = _call("select", {**params, "picks": picks})
+    else:
+        verdict = plan.get("verdict")
+    _raise_verdict_error(verdict, invalid_picks)
+    if not isinstance(verdict, dict) or "results" not in verdict:
+        raise RuntimeError("assignment select core unavailable: bad verdict")
     assignments: Dict[str, Optional[str]] = {}
-    for task in tasks:
-        if task.metadata.get("kind") == "synthesis":
+    for task, result in zip(task_list, verdict["results"], strict=False):
+        if result.get("skip"):
             continue
-        chosen: Optional[str] = None
-        reason = ""
-        preassigned = str(task.metadata.get("bot_id") or "")
-        if preassigned and any(str(m["id"]) == preassigned for m in pool):
-            # 调用方已确定执行者（单任务派活 / 小队子任务）：编排不改派，
-            # 只登记执行。预绑定不在成员池时不静默换人，走下方无可用成员。
-            chosen = preassigned
-            reason = "预绑定"
-        required_skill = str(task.metadata.get("required_skill") or "")
-        skilled = [m for m in pool if skill_matches(required_skill, m)]
-        direct = skilled or [
-            m for m in pool
-            if job_matches(task.task_type, str(m.get("job") or ""))]
-        if preassigned and chosen is None:
-            reason = "预绑定执行者不在成员池"
+        if result.get("clear"):
             task.metadata["bot_id"] = None
             task.assigned_agent = None
-        elif chosen is None:
-            if len(direct) == 1:
-                chosen = str(direct[0]["id"])
-                reason = "岗位直配"
-            else:
-                candidates = direct if direct else list(pool)
-                if chooser is not None and candidates:
-                    picked = chooser(task, candidates)
-                    if picked:
-                        chosen = str(picked)
-                        reason = "Lead 选人"
-                if chosen is None and candidates:
-                    chosen = _pick_by_reputation_load(candidates, load)
-                    reason = ("信誉负载兜底" if not direct
-                              else "岗位多命中·信誉负载")
+        chosen_code = result.get("chosen_code", -1)
+        chosen: Optional[str] = (
+            id_texts[chosen_code] if isinstance(chosen_code, int)
+            and 0 <= chosen_code < len(id_texts) else None)
         if chosen is not None:
-            load[chosen] += 1
             task.metadata["bot_id"] = chosen
             task.assigned_agent = chosen
-        task.metadata["select_reason"] = reason or "无可用成员"
+        task.metadata["select_reason"] = _REASON_TEXT.get(
+            result.get("reason_code"), "无可用成员")
         assignments[task.id] = chosen
     return assignments
+
+
+def find_substitute(
+    task: TaskNode,
+    members: Sequence[Dict[str, Any]],
+    tried_ids: Sequence[str],
+    lead_id: Optional[str],
+) -> Optional[str]:
+    """换人判定适配：同岗位优先、信誉负载打分，唯一权威 TS 核心。"""
+    member_list = list(members)
+    member_facts, id_texts, code_by_id = _member_facts(member_list)
+    task_fact = _task_facts([task], code_by_id)[0]
+    params: Dict[str, Any] = {
+        "members": member_facts,
+        "tried_codes": [code_by_id[t] for t in tried_ids if t in code_by_id],
+        "lead_code": code_by_id.get(str(lead_id), -1) if lead_id else -1,
+        "task_type_kind": task_fact["task_type_kind"],
+        "task_type": task_fact["task_type"],
+    }
+    from src.dual_engine import assignment_select as _core
+
+    try:
+        verdict = _core.default_client().call(
+            "substitute", _core.GLOBAL_SPACE, params)
+    except Exception as exc:
+        raise RuntimeError(
+            f"assignment select core unavailable: {exc}") from exc
+    _raise_verdict_error(verdict, {})
+    if not isinstance(verdict, dict) or "chosen_code" not in verdict:
+        raise RuntimeError("assignment select core unavailable: bad verdict")
+    code = verdict["chosen_code"]
+    if isinstance(code, int) and 0 <= code < len(id_texts):
+        return id_texts[code]
+    return None
 
 
 def build_brief(
@@ -551,14 +690,9 @@ class TeamOrchestrator:
                 current = substitute
 
     def _find_substitute(self, task: TaskNode, tried: List[str]) -> Optional[str]:
-        pool = [m for m in self.members
-                if not m.get("hidden") and str(m["id"]) not in tried
-                and str(m["id"]) != self.lead_id]
-        if not pool:
-            return None
-        same_job = [m for m in pool if job_matches(task.task_type, str(m.get("job") or ""))]
-        candidates = same_job or pool
-        return _pick_by_reputation_load(candidates, {})
+        # Judgement (same-job-first + reputation/load) is the
+        # TS core's sole authority; see find_substitute above.
+        return find_substitute(task, self.members, tried, self.lead_id)
 
     def run(
         self,

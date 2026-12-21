@@ -1972,6 +1972,29 @@
         "src/tasks/briefing_speech.py"
       ],
       "wiring_status": "wired default on: briefing read-aloud cleaning/chunking judgement"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed with RuntimeError)",
+      "jarvis_path": "src/dual_engine/assignment_select.py",
+      "jarvis_paths": [
+        "src/dual_engine/assignment_select.py",
+        "sidecar/src/assignment-select.ts",
+        "src/ai/orchestration.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine hundredth batch A (2026-12-21): member assignment selection judgement (hidden-pool filter, preassigned kept / preassigned-not-in-pool refused without reassignment, required-skill direct match, task-type job-keyword direct match, single direct hit, Lead chooser stage, reputation-minus-load scoring with order/id tie-break and per-round load accumulation, substitute-on-failure pick, reason codes, old weird-type error order) true-ported to TypeScript sole authority sidecar/src/assignment-select.ts (IPC assignment.select, global_legacy envelope guard, fail-closed no fallback); Python src/ai/orchestration.py judgement deleted, adapter only over src/dual_engine/assignment_select.py (task/member records, the Lead chooser callback and metadata writes stay Python; only typed facts -- member/task indices, identity-encoded bot codes with sort ranks (bot ids never cross IPC), job/skills/required-skill/task-type strings, numeric kind/value facts -- cross IPC; two-phase plan/select chooser seam). Validator judgement form after packages/shared/src/validators/*; JARVIS criteria preserved verbatim (80000-case differential parity vs deleted Python, 0 mismatches).",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/assignment-select.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/ai/orchestration.py"
+      ],
+      "wiring_status": "wired default on: member assignment selection judgement"
     }
   ],
   "note": "Per-module SBOM registration (source of truth for the ported-upstream components). Merged into the root CycloneDX SBOM docs/compliance/sbom-cyclonedx.json by scripts/generate_sbom.py (ported-components step reads this file); do not hand-edit the generated root inventory.",
