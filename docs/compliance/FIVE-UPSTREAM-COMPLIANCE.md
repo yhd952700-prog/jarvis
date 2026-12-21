@@ -1756,7 +1756,7 @@ International License and credited to NVIDIA where Settings lists it.
 ## Paperclip
 移植包：`src/integrations/paperclip/`
 
-#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `ec2ddef7ebe8d86d982b9afc041491b4`, 90292 bytes, verbatim)
+#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `418dcf83b487f84ef50e2a4f2557d7b3`, 91842 bytes, verbatim)
 
 ````markdown
 # Third-party notices — Paperclip ports
@@ -3357,9 +3357,38 @@ SOFTWARE.
   （RuntimeError，字幕导出拒绝，不编造字幕）
   （80000 例差分对拍 0 不一致）。
   许可证文本：src/integrations/paperclip/LICENSE.txt。
+## Dual-engine ninety-sixth batch A: safe name core (2026-12-21)
+- sidecar/src/safe-name.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE). IPC export.safe_name with
+  global_legacy envelope guard (payload
+  space_id/safe_name_space_id cross-space claim
+  refused); JARVIS safe-name criteria preserved
+  verbatim (80000-case differential parity vs deleted Python, 0
+  mismatches).
++ Paperclip dual-engine safe name — MIT，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，validator 判定形移植于
+  sidecar/src/safe-name.ts（上游
+  packages/shared/src/validators/*，
+  上游源码未检出未复制，packages/shared package.json
+  license=MIT，根 LICENSE MIT，无 enterprise/ee 路径）；
+  导出文件名安全化判定（首尾 Python 空白剥离、非允许字符
+  run 折叠单连字符、首尾 .- 剥离、120 码点截断、空回
+  fallback、Windows 保留名首段 guard）
+  自 Python common/safe_name.py 移入本核
+  （Python 适配 src/dual_engine/safe_name.py，
+  文件名本身、fallback 与导出打包留
+  Python，仅 typed facts 进 IPC，文件名与 fallback 不进；
+  global_legacy 信封），
+  Python 判定已删、核心不可用 fail-closed
+  （RuntimeError，导出拒绝，不编造文件名）
+  （80000 例差分对拍 0 不一致）。
+  许可证文本：src/integrations/paperclip/LICENSE.txt。
 ````
 
-#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `3b6111de72a0fa7adcb4a3c5039c1143`, 166428 bytes, verbatim)
+#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `68028cfd377b67d4289530890faf973e`, 168280 bytes, verbatim)
 
 ````json
 {
@@ -5267,6 +5296,29 @@ SOFTWARE.
         "src/voice/subtitles.py"
       ],
       "wiring_status": "wired default on: subtitle segment cleaning judgement"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed with RuntimeError)",
+      "jarvis_path": "src/dual_engine/safe_name.py",
+      "jarvis_paths": [
+        "src/dual_engine/safe_name.py",
+        "sidecar/src/safe-name.ts",
+        "src/common/safe_name.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine ninety-sixth batch A (2026-12-21): export file-name sanitization judgement (leading/trailing Python-whitespace strip, non-allowed run collapse to one dash, leading/trailing dot/dash strip, 120-codepoint truncation, empty-name fallback, Windows reserved first-segment guard) true-ported to TypeScript sole authority sidecar/src/safe-name.ts (IPC export.safe_name, global_legacy envelope guard, fail-closed no fallback); Python src/common/safe_name.py judgement deleted, adapter only over src/dual_engine/safe_name.py (the file name itself, fallback text and export packaging stay Python single truth; only typed facts -- per-codepoint class, reserved-symbol code, guard flag -- cross IPC, never the name or fallback). Validator judgement form after packages/shared/src/validators/*; JARVIS criteria preserved verbatim (80000-case differential parity vs deleted Python, 0 mismatches).",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/safe-name.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/common/safe_name.py"
+      ],
+      "wiring_status": "wired default on: export file-name sanitization judgement"
     }
   ],
   "note": "Per-module SBOM registration (source of truth for the ported-upstream components). Merged into the root CycloneDX SBOM docs/compliance/sbom-cyclonedx.json by scripts/generate_sbom.py (ported-components step reads this file); do not hand-edit the generated root inventory.",

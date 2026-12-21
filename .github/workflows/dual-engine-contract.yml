@@ -69,6 +69,7 @@ on:
       - "src/upgrade/console_contract.py"
       - "src/selfmod/evidence.py"
       - "src/voice/subtitles.py"
+      - "src/common/safe_name.py"
       - "src/ai/evidence_chain.py"
       - "src/gateway/dashboard.py"
       - "src/gateway/usage_summary.py"
@@ -249,6 +250,7 @@ on:
       - "src/upgrade/console_contract.py"
       - "src/selfmod/evidence.py"
       - "src/voice/subtitles.py"
+      - "src/common/safe_name.py"
       - "src/ai/evidence_chain.py"
       - "src/gateway/dashboard.py"
       - "src/gateway/usage_summary.py"
@@ -532,6 +534,7 @@ jobs:
             tests/test_dual_engine_console_contract.py \
             tests/test_dual_engine_selfmod_evidence.py \
             tests/test_dual_engine_subtitle_segments.py \
+            tests/test_dual_engine_safe_name.py \
             tests/test_dual_engine_protocol_jsonschema_equivalence.py \
             tests/test_dual_engine_recovery.py \
             tests/test_dual_engine_routines_schedule.py \

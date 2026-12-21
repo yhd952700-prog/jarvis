@@ -1596,3 +1596,32 @@ SOFTWARE.
   （RuntimeError，字幕导出拒绝，不编造字幕）
   （80000 例差分对拍 0 不一致）。
   许可证文本：src/integrations/paperclip/LICENSE.txt。
+## Dual-engine ninety-sixth batch A: safe name core (2026-12-21)
+- sidecar/src/safe-name.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE). IPC export.safe_name with
+  global_legacy envelope guard (payload
+  space_id/safe_name_space_id cross-space claim
+  refused); JARVIS safe-name criteria preserved
+  verbatim (80000-case differential parity vs deleted Python, 0
+  mismatches).
++ Paperclip dual-engine safe name — MIT，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，validator 判定形移植于
+  sidecar/src/safe-name.ts（上游
+  packages/shared/src/validators/*，
+  上游源码未检出未复制，packages/shared package.json
+  license=MIT，根 LICENSE MIT，无 enterprise/ee 路径）；
+  导出文件名安全化判定（首尾 Python 空白剥离、非允许字符
+  run 折叠单连字符、首尾 .- 剥离、120 码点截断、空回
+  fallback、Windows 保留名首段 guard）
+  自 Python common/safe_name.py 移入本核
+  （Python 适配 src/dual_engine/safe_name.py，
+  文件名本身、fallback 与导出打包留
+  Python，仅 typed facts 进 IPC，文件名与 fallback 不进；
+  global_legacy 信封），
+  Python 判定已删、核心不可用 fail-closed
+  （RuntimeError，导出拒绝，不编造文件名）
+  （80000 例差分对拍 0 不一致）。
+  许可证文本：src/integrations/paperclip/LICENSE.txt。
