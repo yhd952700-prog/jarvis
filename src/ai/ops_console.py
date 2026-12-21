@@ -1033,17 +1033,47 @@ def drilldown(*, usage_rows: Optional[List[Dict[str, Any]]] = None,
                         "until": until}}
 
 
+# Owner-clean / export-format / batch-merge judgement sole
+# authority is the TS core sidecar/src/ops-guard.ts
+# (dual65 A): this adapter only identity-encodes payload
+# key strings to codes, passes the system format string,
+# queue/result counts and the int(max_batch) conversion
+# outcome, so no payload key/value, prompt, result or
+# credential crosses IPC. Core unavailable fails closed
+# (raises); no Python fallback judgement runs and no
+# clean verdict, export or batch decision is fabricated.
+# Payload/drilldown rendering, the prompt queue and the
+# caller stay Python.
+
+def _guard_raise(verdict: dict[str, Any]) -> None:
+    error = verdict.get("error")
+    if error:
+        raise {"ValueError": ValueError, "TypeError": TypeError,
+               "OverflowError": OverflowError,
+               "AttributeError": AttributeError}.get(
+                   error, ValueError)(
+                       f"ops guard conversion failed: {error}")
+
+
 def export_drilldown(fmt: str, **kwargs: Any) -> Dict[str, Any]:
+    from src.dual_engine.ops_guard import GLOBAL_SPACE, default_client
+
     data = drilldown(**kwargs)
-    if str(fmt).lower() == "csv":
+    verdict = default_client().call("export_format", GLOBAL_SPACE, {
+        "fmt_text": str(fmt),
+    })
+    _guard_raise(verdict)
+    if verdict["format"] == "csv":
         buffer = io.StringIO()
         writer = csv.DictWriter(buffer, fieldnames=list(_DRILL_FIELDS))
         writer.writeheader()
         for item in data["items"]:
             writer.writerow({field: item.get(field) for field in _DRILL_FIELDS})
-        return {"format": "csv", "content_type": "text/csv",
+        return {"format": verdict["format"],
+                "content_type": verdict["content_type"],
                 "content": buffer.getvalue(), "count": data["count"]}
-    return {"format": "json", "content_type": "application/json",
+    return {"format": verdict["format"],
+            "content_type": verdict["content_type"],
             "content": json.dumps(data, ensure_ascii=False), "count": data["count"],
             "data": data}
 
@@ -1363,24 +1393,53 @@ class BatchMerger:
     """
 
     def __init__(self, caller: Callable[[List[str]], List[str]], *, max_batch: int = 8) -> None:
+        from src.dual_engine.ops_guard import GLOBAL_SPACE, default_client
+
         self._caller = caller
-        self._max_batch = max(1, int(max_batch))
+        try:
+            fact: dict[str, Any] = {"value": str(int(max_batch)),
+                                    "error": None}
+        except Exception as exc:  # noqa: BLE001 - error name is the fact
+            fact = {"value": None, "error": type(exc).__name__}
+        verdict = default_client().call("batch_init", GLOBAL_SPACE, {
+            "max_batch": fact,
+        })
+        _guard_raise(verdict)
+        self._max_batch = int(verdict["max_batch"])
         self._queue: List[str] = []
         self.calls_made = 0
 
     def add(self, prompt: str) -> Optional[List[str]]:
+        from src.dual_engine.ops_guard import GLOBAL_SPACE, default_client
+
         self._queue.append(str(prompt))
-        if len(self._queue) >= self._max_batch:
+        verdict = default_client().call("batch_add", GLOBAL_SPACE, {
+            "queue_len": len(self._queue),
+            "max_batch": str(self._max_batch),
+        })
+        _guard_raise(verdict)
+        if verdict["flush"]:
             return self.flush()
         return None
 
     def flush(self) -> List[str]:
-        if not self._queue:
+        from src.dual_engine.ops_guard import GLOBAL_SPACE, default_client
+
+        verdict = default_client().call("batch_flush", GLOBAL_SPACE, {
+            "queue_len": len(self._queue),
+        })
+        _guard_raise(verdict)
+        if verdict["empty"]:
             return []
         batch, self._queue = self._queue, []
         self.calls_made += 1
         results = list(self._caller(list(batch)))
-        if len(results) != len(batch):
+        check = default_client().call("batch_validate", GLOBAL_SPACE, {
+            "batch_size": len(batch),
+            "result_count": len(results),
+        })
+        _guard_raise(check)
+        if not check["ok"]:
             raise ValueError("batch caller must return one result per prompt")
         return results
 
@@ -1652,14 +1711,42 @@ def run_and_record_chaos_drill(*, store: Optional[OpsStateStore] = None,
 
 def assert_owner_clean(payload: Any) -> None:
     """Raise if any forbidden developer-metric key appears anywhere."""
-    if isinstance(payload, dict):
-        for key, value in payload.items():
-            if str(key) in FORBIDDEN_OWNER_KEYS:
-                raise ValueError(f"forbidden owner-facing key: {key}")
-            assert_owner_clean(value)
-    elif isinstance(payload, list):
-        for item in payload:
-            assert_owner_clean(item)
+    from src.dual_engine.ops_guard import GLOBAL_SPACE, default_client
+
+    codes: dict[str, int] = {}
+    entry_keys: list[Any] = []
+
+    def code_of(text: str) -> int:
+        if text not in codes:
+            codes[text] = len(codes)
+        return codes[text]
+
+    def encode(node: Any) -> dict[str, Any]:
+        if isinstance(node, dict):
+            entries = []
+            for key, value in node.items():
+                entry_id = len(entry_keys)
+                entry_keys.append(key)
+                entries.append({"id": entry_id,
+                                "key_code": code_of(str(key)),
+                                "value": encode(value)})
+            return {"kind": "dict", "entries": entries}
+        if isinstance(node, list):
+            return {"kind": "list",
+                    "items": [encode(item) for item in node]}
+        return {"kind": "other"}
+
+    root = encode(payload)
+    verdict = default_client().call("owner_clean", GLOBAL_SPACE, {
+        "root": root,
+        "forbidden_codes": [code_of(name)
+                            for name in FORBIDDEN_OWNER_KEYS],
+    })
+    _guard_raise(verdict)
+    forbidden_entry = verdict.get("forbidden_entry")
+    if forbidden_entry is not None:
+        raise ValueError(
+            f"forbidden owner-facing key: {entry_keys[forbidden_entry]}")
 
 
 __all__ = [

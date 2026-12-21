@@ -1236,6 +1236,29 @@
         "src/ai/ops_console.py"
       ],
       "wiring_status": "wired default on: ops activity"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated clean verdict, export or batch decision)",
+      "jarvis_path": "src/dual_engine/ops_guard.py",
+      "jarvis_paths": [
+        "src/dual_engine/ops_guard.py",
+        "sidecar/src/ops-guard.ts",
+        "src/ai/ops_console.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine sixty-fifth batch A (2026-12-20): ops guard judgement (owner-clean first forbidden key in DFS pre-order, dict key before value, only dict/list traversed; export-format str(fmt).lower()==csv else json; batch-merge max(1,int(max_batch)) clamp, flush at max_batch, empty flush no-op, one result per prompt) true-ported to TypeScript sole authority sidecar/src/ops-guard.ts (IPC ops.guard, Space envelope guard with global_legacy bucket, fail-closed no fallback); Python src/ai/ops_console.py assert_owner_clean/export_drilldown/BatchMerger judgement deleted, adapter only over src/dual_engine/ops_guard.py (payload, drilldown rows, prompt queue and caller stay Python single truth; only typed facts -- identity-encoded payload key codes with forbidden key codes, system format string, queue/result counts, int(max_batch) conversion outcome -- cross IPC, never a payload key/value, prompt, result or credential). Validator judgement form after packages/shared/src/validators/*; JARVIS criteria preserved verbatim (80000-case differential parity vs deleted Python, 0 mismatches).",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/ops-guard.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/ai/ops_console.py"
+      ],
+      "wiring_status": "wired default on: ops guard"
     }
   ],
   "note": "Per-module SBOM registration (source of truth for the ported-upstream components). Merged into the root CycloneDX SBOM docs/compliance/sbom-cyclonedx.json by scripts/generate_sbom.py (ported-components step reads this file); do not hand-edit the generated root inventory.",

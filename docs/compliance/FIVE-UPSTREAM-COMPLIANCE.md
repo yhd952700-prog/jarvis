@@ -1722,7 +1722,7 @@ International License and credited to NVIDIA where Settings lists it.
 ## Paperclip
 移植包：`src/integrations/paperclip/`
 
-#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `52bb493e3130406dcbca73ddf97a22fe`, 58136 bytes, verbatim)
+#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `806995652b6877083f72aa807f622a23`, 58702 bytes, verbatim)
 
 ````markdown
 # Third-party notices — Paperclip ports
@@ -2764,9 +2764,19 @@ SOFTWARE.
   space_id/ops_activity_space_id cross-space claim
   refused); JARVIS ops-activity rules preserved verbatim
   (80000-case differential parity vs deleted Python, 0 mismatches).
+## Dual-engine sixty-fifth batch A: ops guard core (2026-12-20)
+- sidecar/src/ops-guard.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE). IPC ops.guard with
+  Space envelope guard (global_legacy bucket, payload
+  space_id/ops_guard_space_id cross-space claim
+  refused); JARVIS ops-guard rules preserved verbatim
+  (80000-case differential parity vs deleted Python, 0 mismatches).
 ````
 
-#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `858ca0bf1aa03f6fa2a021f5c079da3d`, 105236 bytes, verbatim)
+#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `ef73b6432053f5da652a824300208339`, 107296 bytes, verbatim)
 
 ````json
 {
@@ -4007,6 +4017,29 @@ SOFTWARE.
         "src/ai/ops_console.py"
       ],
       "wiring_status": "wired default on: ops activity"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated clean verdict, export or batch decision)",
+      "jarvis_path": "src/dual_engine/ops_guard.py",
+      "jarvis_paths": [
+        "src/dual_engine/ops_guard.py",
+        "sidecar/src/ops-guard.ts",
+        "src/ai/ops_console.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine sixty-fifth batch A (2026-12-20): ops guard judgement (owner-clean first forbidden key in DFS pre-order, dict key before value, only dict/list traversed; export-format str(fmt).lower()==csv else json; batch-merge max(1,int(max_batch)) clamp, flush at max_batch, empty flush no-op, one result per prompt) true-ported to TypeScript sole authority sidecar/src/ops-guard.ts (IPC ops.guard, Space envelope guard with global_legacy bucket, fail-closed no fallback); Python src/ai/ops_console.py assert_owner_clean/export_drilldown/BatchMerger judgement deleted, adapter only over src/dual_engine/ops_guard.py (payload, drilldown rows, prompt queue and caller stay Python single truth; only typed facts -- identity-encoded payload key codes with forbidden key codes, system format string, queue/result counts, int(max_batch) conversion outcome -- cross IPC, never a payload key/value, prompt, result or credential). Validator judgement form after packages/shared/src/validators/*; JARVIS criteria preserved verbatim (80000-case differential parity vs deleted Python, 0 mismatches).",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/ops-guard.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/ai/ops_console.py"
+      ],
+      "wiring_status": "wired default on: ops guard"
     }
   ],
   "note": "Per-module SBOM registration (source of truth for the ported-upstream components). Merged into the root CycloneDX SBOM docs/compliance/sbom-cyclonedx.json by scripts/generate_sbom.py (ported-components step reads this file); do not hand-edit the generated root inventory.",

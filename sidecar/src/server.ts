@@ -108,6 +108,7 @@ import { dispatchDashboardAnalytics } from "./dashboard-analytics.ts";
 import { dispatchUsageGrouping } from "./usage-grouping.ts";
 import { dispatchLedgerDrilldown } from "./ledger-drilldown.ts";
 import { dispatchOpsActivity } from "./ops-activity.ts";
+import { dispatchOpsGuard } from "./ops-guard.ts";
 import { dispatchRuntime } from "./runtime/runtime-contract.ts";
 
 interface BootConfig {
@@ -449,7 +450,8 @@ async function dispatch(
     case "dashboard.analytics":
     case "usage.grouping":
     case "ops.drilldown":
-    case "ops.activity": {
+    case "ops.activity":
+    case "ops.guard": {
       // Space layer (final): signed envelope space must match params space.
       if (!envelopeSpaceId || envelopeSpaceId !== params.space_id) {
         throw new RpcError("CONTRACT_INVALID", "space mismatch", 403);
@@ -829,6 +831,12 @@ async function dispatch(
                                               })
                                           : method === "ops.activity"
                                             ? dispatchOpsActivity({
+                                                space_id: params.space_id as string,
+                                                method: params.op as string,
+                                                params: params.payload as Record<string, unknown>,
+                                              })
+                                          : method === "ops.guard"
+                                            ? dispatchOpsGuard({
                                                 space_id: params.space_id as string,
                                                 method: params.op as string,
                                                 params: params.payload as Record<string, unknown>,

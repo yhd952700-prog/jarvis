@@ -1037,3 +1037,13 @@ SOFTWARE.
   space_id/ops_activity_space_id cross-space claim
   refused); JARVIS ops-activity rules preserved verbatim
   (80000-case differential parity vs deleted Python, 0 mismatches).
+## Dual-engine sixty-fifth batch A: ops guard core (2026-12-20)
+- sidecar/src/ops-guard.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE). IPC ops.guard with
+  Space envelope guard (global_legacy bucket, payload
+  space_id/ops_guard_space_id cross-space claim
+  refused); JARVIS ops-guard rules preserved verbatim
+  (80000-case differential parity vs deleted Python, 0 mismatches).
