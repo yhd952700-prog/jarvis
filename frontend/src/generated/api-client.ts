@@ -258,6 +258,7 @@ export const API_OPERATIONS: Record<string, ApiOperation> = {
   ackincidentv1connectappsexceptionsincidentidackpost: { method: "POST", path: "/v1/connect-apps/exceptions/{incident_id}/ack" },
   resolveincidentv1connectappsexceptionsincidentidresolvepost: { method: "POST", path: "/v1/connect-apps/exceptions/{incident_id}/resolve" },
   healthcheckallv1connectappshealthcheckallpost: { method: "POST", path: "/v1/connect-apps/health-check-all" },
+  migratelegacyv1connectappsmigratelegacypost: { method: "POST", path: "/v1/connect-apps/migrate-legacy" },
   oauthcallbackv1connectappsoauthcallbackserviceidget: { method: "GET", path: "/v1/connect-apps/oauth/callback/{service_id}" },
   summaryv1connectappssummaryget: { method: "GET", path: "/v1/connect-apps/summary" },
   listcenterv1connectioncenterget: { method: "GET", path: "/v1/connection-center" },
@@ -1037,4 +1038,4 @@ export const API_OPERATIONS: Record<string, ApiOperation> = {
   getworkspacenamev1workspacenameget: { method: "GET", path: "/v1/workspace/name" },
   updateworkspacenamev1workspacenameput: { method: "PUT", path: "/v1/workspace/name" },
 };
-export const API_OPERATION_COUNT = 1035;
+export const API_OPERATION_COUNT = 1036;

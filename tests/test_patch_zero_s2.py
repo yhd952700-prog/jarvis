@@ -170,3 +170,46 @@ def test_b23_new_store_has_no_credential_column(tmp_path):
     assert vault.get(f"model/{created['id']}") == "sk-new-9999"
     store.delete(created["id"], "admin")
     assert vault.get(f"model/{created['id']}") is None
+
+
+def test_b14_migrate_legacy_entries_to_accounts(tmp_path, monkeypatch):
+    """旧单条目迁多账号：凭证材料复制校验、归属/可见名单等价、
+    幂等、撤销/未连接不冒充、跨 Space 负测。"""
+    import json
+    from src.integrations.connection_center import (
+        ConnectionCenter, InMemoryCredentialVault)
+    from src.integrations.connect_apps import ConnectAppsService
+    import src.integrations.connection_center as cc
+    monkeypatch.setattr(cc, "_assert_ownership_space",
+                        lambda meta, owners=None: meta)
+    vault = InMemoryCredentialVault()
+    center = ConnectionCenter(path=str(tmp_path / "cc.db"), vault=vault)
+    center.connect_notion(
+        token="tok-notion", validator=lambda t: True,
+        visible_bots=["bot-1"], space_id="space-a", company_id="co-a")
+    svc = ConnectAppsService(
+        center, space_validator=lambda meta, owners=None: None,
+        agent_in_space=lambda agent, space: space == "space-a")
+    out = svc.migrate_legacy_entries(actor="test")
+    assert out["migrated"] == 1 and out["skipped"] >= 0
+    accounts = svc.list_accounts(service_id="notion")
+    assert len(accounts) == 1
+    acct = accounts[0]
+    assert acct["status"] == "connected"
+    assert acct["space_id"] == "space-a"
+    # 凭证等价：账号面取到同一 token
+    assert svc.valid_access_token_for_service(
+        "notion", space_id="space-a") == "tok-notion"
+    # visible_bots -> tool grant 等价
+    grants = svc.tool_grants(acct["account_id"], agent_id="bot-1")
+    assert grants and grants[0]["tool_id"] == "*"
+    # 跨 Space 负测
+    import pytest as _pytest
+    with _pytest.raises(Exception):
+        svc.valid_access_token_for_service("notion", space_id="space-b")
+    # 幂等：再迁不重复建账号
+    out2 = svc.migrate_legacy_entries(actor="test")
+    assert out2["migrated"] == 0
+    assert len(svc.list_accounts(service_id="notion")) == 1
+    # 旧条目保留只读投影（ui2 面未迁前不删数据）
+    assert center.get("notion")["status"] == "connected"

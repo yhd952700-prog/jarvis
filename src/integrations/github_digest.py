@@ -72,9 +72,8 @@ def _default_client(center: Any = None, space_id: Any = None) -> Any:
     if not token:
         center = center if center is not None else _default_center()
         try:
-            token = (center.owner_access_token("github", space_id=space_id)
-                     if space_id is not None
-                     else center.owner_access_token("github"))
+            from .connect_apps import account_token
+            token = account_token(center, "github", space_id)
         except Exception as exc:
             raise RuntimeError(
                 "GitHub 还没接通：请先把个人访问令牌填进 JARVIS_GITHUB_TOKEN，"

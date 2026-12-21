@@ -54,10 +54,10 @@ AUTHORITY_REGISTRY = {
         "connection_center": {
             "role": "legacy_readonly",
             "code": "src/integrations/connection_center.py + src/gateway/connection_center.py（/v1/connection-center 单条目）",
-            "write": "旧单条目写面保留兼容；归属只写 DB 行（B14 停 vault 双写已落地 patch3 分片2）；migrate_legacy_entries 迁移入口未建",
-            "read": "旧条目读面（多账号迁移入口未建，见 clear_plan）",
+            "write": "旧单条目写面保留兼容（ui2 工作台仍调用）；归属只写 DB 行；migrate_legacy_entries 已建（patch-zero s2）：启动自动+POST /v1/connect-apps/migrate-legacy 幂等迁多账号，材料复制校验、visible_bots 迁工具授权、旧条目保留只读投影",
+            "read": "内部执行调用方已迁账号面（notion/github/google/slack/状态判定，patch-zero s2）；旧条目读面剩 ui2 工作台+console ConnectionsPage+test_field/self_heal 聚合",
             "retain_reason": "存量旧条目与旧 API 调用方未清零（196 门）",
-            "clear_plan": "旧条目迁多账号+前端引用迁 connect-apps 后，api_usage（分片 A 已落地）计数观察归零，写端点降 409 只读再删；条件=观察证据+Hughes 分批批准",
+            "clear_plan": "迁移入口与内部调用方迁移已落地（patch-zero s2）；剩余=ui2 工作台与 console ConnectionsPage 引用迁 connect-apps（含复合凭证 wordpress/slack 与 visible-bots 授权模型）后，api_usage 计数观察归零，/v1/connection-center 路由与单条目写面再删；条件=前端迁移+观察证据",
         },
         "connections_actions": {
             "role": "execution",

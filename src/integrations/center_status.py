@@ -20,11 +20,11 @@ def center_connected(center: Any, service_id: str,
     if center is None:
         return False
     try:
-        entry = (center.get(service_id, space_id=space_id)
-                 if space_id is not None else center.get(service_id))
+        # B14：账号面判定（旧条目先等价迁入），不再读单条目状态。
+        from .connect_apps import account_connected
+        return account_connected(center, service_id, space_id)
     except Exception:
         return False
-    return bool(entry) and entry.get("status") == "connected"
 
 
 def connection_status_dict(configured: bool, *, route_label: str,
