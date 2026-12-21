@@ -75,6 +75,8 @@ on:
       - "src/ai/orchestration.py"
       - "src/gateway/skill_library.py"
       - "src/gateway/skill_manifest.py"
+      - "src/ai/economy.py"
+      - "src/gateway/account_usage.py"
       - "src/integrations/openclaw/utf16_slice.py"
       - "src/ai/evidence_chain.py"
       - "src/gateway/dashboard.py"
@@ -262,6 +264,8 @@ on:
       - "src/ai/orchestration.py"
       - "src/gateway/skill_library.py"
       - "src/gateway/skill_manifest.py"
+      - "src/ai/economy.py"
+      - "src/gateway/account_usage.py"
       - "src/integrations/openclaw/utf16_slice.py"
       - "src/ai/evidence_chain.py"
       - "src/gateway/dashboard.py"
@@ -554,6 +558,7 @@ jobs:
             tests/test_dual_engine_aggregate_result.py \
             tests/test_dual_engine_skill_usage.py \
             tests/test_dual_engine_skill_manifest.py \
+            tests/test_dual_engine_economy_billing.py \
             tests/test_dual_engine_protocol_jsonschema_equivalence.py \
             tests/test_dual_engine_recovery.py \
             tests/test_dual_engine_routines_schedule.py \

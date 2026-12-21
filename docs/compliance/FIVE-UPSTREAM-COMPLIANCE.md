@@ -1792,7 +1792,7 @@ International License and credited to NVIDIA where Settings lists it.
 ## Paperclip
 移植包：`src/integrations/paperclip/`
 
-#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `dec8dece8792d7de0b2364ae6e3cacbd`, 98485 bytes, verbatim)
+#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `6a186438af60ce5e42aba0ce1134f444`, 99067 bytes, verbatim)
 
 ````markdown
 # Third-party notices — Paperclip ports
@@ -3549,9 +3549,21 @@ SOFTWARE.
   refused); JARVIS skill-manifest criteria preserved
   verbatim (80000-case differential parity vs deleted Python, 0
   mismatches).
+
+## Dual-engine 104th batch A: economy billing core (2026-12-21)
+- sidecar/src/economy-billing.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE). IPC economy.billing with
+  global_legacy envelope guard (payload
+  space_id/economy_billing_space_id cross-space claim
+  refused); JARVIS economy-billing criteria preserved
+  verbatim (80000-case differential parity vs deleted Python, 0
+  mismatches).
 ````
 
-#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `9bc3dcf8355755cdf510ae12b9a70b1f`, 180311 bytes, verbatim)
+#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `2d01212164e9ea6a6c405b66369af0d3`, 182313 bytes, verbatim)
 
 ````json
 {
@@ -5620,6 +5632,29 @@ SOFTWARE.
         "src/gateway/skill_manifest.py"
       ],
       "wiring_status": "wired default on: skill permission-manifest judgement"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed with RuntimeError)",
+      "jarvis_path": "src/dual_engine/economy_billing.py",
+      "jarvis_paths": [
+        "src/dual_engine/economy_billing.py",
+        "sidecar/src/economy-billing.ts",
+        "src/ai/economy.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine 104th batch A (2026-12-21): economy judgement (BudgetEngine two-phase reservation and block freeze, BillingEngine pricing with cache-ratio prefix table, dict/float price forms, unknown price is None, usage-report rounding and totals, EconomyEngine execute flow) true-ported to TypeScript sole authority sidecar/src/economy-billing.ts (IPC economy.billing, global_legacy envelope guard, fail-closed no fallback); Python src/ai/economy.py judgement deleted, adapter only over src/dual_engine/economy_billing.py (reservation table, usage aggregates, price table and model names stay Python; only typed facts -- numeric conversion outcomes, cache-prefix hit booleans, price-entry numbers, aggregate-row numbers -- cross IPC; model names, reservation ids and message text refill locally; cache prefix strings mirror the TS table for fact extraction, pinned equal by tests). Validator judgement form after packages/shared/src/validators/*; JARVIS criteria preserved verbatim (80000-case differential parity vs deleted Python, 0 mismatches).",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/economy-billing.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/ai/economy.py"
+      ],
+      "wiring_status": "wired default on: economy billing judgement"
     }
   ],
   "note": "Per-module SBOM registration (source of truth for the ported-upstream components). Merged into the root CycloneDX SBOM docs/compliance/sbom-cyclonedx.json by scripts/generate_sbom.py (ported-components step reads this file); do not hand-edit the generated root inventory.",

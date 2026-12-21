@@ -1760,6 +1760,107 @@ class SidecarSupervisor:
                 self._maybe_start_cleanup_monitor(
                     generation, preserve_failed=True)
             raise
+        try:
+            self._install_spawned_child(child, generation)
+        except SidecarError:
+            # Deliberate landed truth (latched / plain-stop
+            # fence, monitor-start failure): already STOPPED
+            # or FAILED with any survivor registered.
+            raise
+        except BaseException as exc:
+            # Interrupted install landing (104B): the spawn
+            # segment above lands verify/spawn interruptions
+            # honestly, but a Ctrl-C (any BaseException) in
+            # the post-spawn install segment -- the latched /
+            # plain-stop fence kill, descendant capture,
+            # monitor start -- rested in STARTING with the
+            # fresh child alive in no registry (pid=None,
+            # orphaned=[]) or installed with no monitor and
+            # needs_manual_restart=False, and manual restart
+            # spawned RUNNING beside the orphan. Register
+            # the child, land honest FAILED with the cleanup
+            # reaper owning it, then re-raise untouched; a
+            # plain Exception surfaces as the one startup
+            # error type, exactly as the spawn segment does.
+            with self._lock:
+                self._ever_started = True
+                if self._child is None or self._child is child:
+                    self._child = child
+                elif child not in self._survivors:
+                    self._survivors.append(child)
+                preserve_failed = not (
+                    self._emergency_stopped
+                    or self._spawn_stop_requested())
+                self._last_error = (
+                    f"sidecar child pid={child.proc.pid} start "
+                    f"interrupted after spawn: "
+                    f"{type(exc).__name__}: {exc}; manual "
+                    "restart required")[:300]
+            self._set_state(SupervisorState.FAILED)
+            with contextlib.suppress(Exception):
+                self._maybe_start_cleanup_monitor(
+                    generation, preserve_failed=preserve_failed)
+            if isinstance(exc, Exception):
+                raise SidecarError(
+                    ErrorCode.SIDECAR_STARTUP_FAILED,
+                    f"sidecar startup failed: "
+                    f"{type(exc).__name__}: {exc}",
+                ) from exc
+            raise
+        # Completion fence (the restart() fence twin): a crash or
+        # an emergency latch landing after RUNNING was set but
+        # before start() returns must not be reported as a
+        # successful start over a corpse / under the stop. A
+        # crash fails closed retryable while the monitor's
+        # bounded recovery proceeds (ensure_running waits); a
+        # latch latch-stops whatever came up.
+        with self._lock:
+            latched = self._emergency_stopped
+            superseded = (
+                self._child is not child
+                or child.proc.poll() is not None
+                or self._state is not SupervisorState.RUNNING)
+            state = self._state
+        if latched or self._global_estop_active():
+            self.emergency_stop()
+            raise SidecarError(
+                ErrorCode.SIDECAR_UNAVAILABLE,
+                "sidecar_emergency_stopped: restart required",
+                retryable=True,
+            )
+        if self._spawn_stop_requested():
+            # Plain stop landed after RUNNING was set but
+            # before start() delivered (58B): reporting a
+            # successful start would resurrect the sidecar
+            # past the stop until the queued stop ran.
+            # Stop here (re-entrant on the lifecycle lock;
+            # the queued stop then no-ops) and fail closed
+            # with the stopped reason.
+            self._stop_locked()
+            raise _SpawnAbortedByStop(
+                ErrorCode.SIDECAR_UNAVAILABLE,
+                "sidecar_stopped: stop requested during "
+                "startup; manual restart required",
+                retryable=True,
+            )
+        if superseded:
+            raise SidecarError(
+                ErrorCode.SIDECAR_UNAVAILABLE,
+                f"sidecar start superseded while in flight "
+                f"(state={state.value}); retry",
+                retryable=True,
+            )
+        self.cold_start_ms = (time.monotonic() - _started) * 1000.0
+
+    def _install_spawned_child(
+            self, child: _Child, generation: int) -> None:
+        """Install a spawned child and start its monitor.
+
+        Split out of _start_locked so the caller can land an
+        interruption in this segment honestly (104B); the
+        deliberate SidecarError fences inside already land
+        their own STOPPED/FAILED truth before raising.
+        """
         with self._lock:
             latched = self._emergency_stopped
             if not latched:
@@ -1890,50 +1991,6 @@ class SidecarSupervisor:
                 ErrorCode.SIDECAR_STARTUP_FAILED,
                 f"sidecar monitor failed to start: {exc}",
             ) from exc
-        # Completion fence (the restart() fence twin): a crash or
-        # an emergency latch landing after RUNNING was set but
-        # before start() returns must not be reported as a
-        # successful start over a corpse / under the stop. A
-        # crash fails closed retryable while the monitor's
-        # bounded recovery proceeds (ensure_running waits); a
-        # latch latch-stops whatever came up.
-        with self._lock:
-            latched = self._emergency_stopped
-            superseded = (
-                self._child is not child
-                or child.proc.poll() is not None
-                or self._state is not SupervisorState.RUNNING)
-            state = self._state
-        if latched or self._global_estop_active():
-            self.emergency_stop()
-            raise SidecarError(
-                ErrorCode.SIDECAR_UNAVAILABLE,
-                "sidecar_emergency_stopped: restart required",
-                retryable=True,
-            )
-        if self._spawn_stop_requested():
-            # Plain stop landed after RUNNING was set but
-            # before start() delivered (58B): reporting a
-            # successful start would resurrect the sidecar
-            # past the stop until the queued stop ran.
-            # Stop here (re-entrant on the lifecycle lock;
-            # the queued stop then no-ops) and fail closed
-            # with the stopped reason.
-            self._stop_locked()
-            raise _SpawnAbortedByStop(
-                ErrorCode.SIDECAR_UNAVAILABLE,
-                "sidecar_stopped: stop requested during "
-                "startup; manual restart required",
-                retryable=True,
-            )
-        if superseded:
-            raise SidecarError(
-                ErrorCode.SIDECAR_UNAVAILABLE,
-                f"sidecar start superseded while in flight "
-                f"(state={state.value}); retry",
-                retryable=True,
-            )
-        self.cold_start_ms = (time.monotonic() - _started) * 1000.0
 
     def stop(self) -> None:
         # Intent first, before queueing on the lifecycle lock
