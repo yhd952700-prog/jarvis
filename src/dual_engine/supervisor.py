@@ -74,6 +74,20 @@ _ENV_ALLOWLIST = (
 # the headroom between this bound and the server cap.
 _MAX_CONCURRENT_CALLS = 48
 
+# Concurrent health/handshake bound per child/slot (91B): the
+# control plane bypasses the 48-slot decision queue on the
+# 16-connection headroom below the server soft cap, but had no
+# concurrency bound of its own -- the _run_bounded circuit
+# breaker only trips once an earlier thread is past its hard
+# deadline, so a flood inside that window spawned one hung
+# thread + connection per caller, unbounded, eating the
+# headroom and starving the watchdog probe. Half the headroom
+# each for health and handshake; excess callers fail fast like
+# the breaker. The probe/shutdown slots have singleton callers
+# (monitor / lifecycle holder) and stay uncapped so a control
+# flood can never starve them.
+_MAX_CONCURRENT_CONTROL_CALLS = 8
+
 # Generous cap for every supervisor duration bound: absurd finite
 # values (1e308) passed the finite check and then overflowed
 # platform time_t in socket/thread waits — a huge health-probe
@@ -347,6 +361,10 @@ class SidecarSupervisor:
         # for the same child fail fast (circuit breaker) instead
         # of piling up hung threads. One abandoned thread per
         # child/slot is the bound; a new child gets a fresh slot.
+        # Concurrent health/handshake calls are capped per
+        # child/slot too (91B): the breaker only trips after a
+        # deadline, so a flood inside the window piled up hung
+        # threads unbounded on the control headroom.
         self._bounded_calls: dict[
             str, list[tuple[_Child, threading.Thread, float]]] = {}
         # Abandoned decision-call threads (90B): the control
@@ -3929,20 +3947,13 @@ class SidecarSupervisor:
         in the same slot fail fast instead of piling up hung
         threads (circuit breaker). A different child (respawn)
         gets a fresh slot; the abandoned daemon thread's result
-        is discarded whenever it eventually returns.
+        is discarded whenever it eventually returns. Concurrent
+        health/handshake calls are additionally capped per
+        child/slot (91B): the breaker alone only trips after a
+        deadline, so a flood inside the window piled up hung
+        threads unbounded on the control headroom.
         """
         now = time.monotonic()
-        with self._lock:
-            entries = [
-                entry for entry in self._bounded_calls.get(slot, [])
-                if entry[1].is_alive()
-                or entry[1].ident is None]
-            self._bounded_calls[slot] = entries
-            if any(entry_child is child and now >= deadline
-                   for entry_child, _thread, deadline in entries):
-                raise SidecarTimeout(
-                    f"sidecar {label} call still hung past its "
-                    "hard deadline; circuit breaker open")
         box: dict[str, Any] = {}
         entry: tuple[_Child, threading.Thread, float] | None = None
 
@@ -3972,8 +3983,32 @@ class SidecarSupervisor:
         thread = threading.Thread(
             target=run, name=f"dual-engine-{label}", daemon=True)
         entry = (child, thread, now + timeout_s)
+        # Breaker, concurrency cap and registration in the one
+        # lock segment (91B): checking the cap and appending in
+        # separate segments let a concurrent flood all pass the
+        # check before any of them registered.
         with self._lock:
-            self._bounded_calls.setdefault(slot, []).append(entry)
+            entries = [
+                candidate
+                for candidate in self._bounded_calls.get(slot, [])
+                if candidate[1].is_alive()
+                or candidate[1].ident is None]
+            self._bounded_calls[slot] = entries
+            if any(entry_child is child and now >= deadline
+                   for entry_child, _thread, deadline in entries):
+                raise SidecarTimeout(
+                    f"sidecar {label} call still hung past its "
+                    "hard deadline; circuit breaker open")
+            if slot in ("health", "handshake"):
+                in_flight = sum(
+                    1 for entry_child, _thread, _deadline
+                    in entries if entry_child is child)
+                if in_flight >= _MAX_CONCURRENT_CONTROL_CALLS:
+                    raise SidecarTimeout(
+                        f"sidecar {label} call circuit breaker "
+                        f"open: {in_flight} concurrent calls "
+                        "already in flight")
+            entries.append(entry)
         try:
             thread.start()
         except Exception:

@@ -8581,3 +8581,76 @@ def test_abandoned_decision_calls_bounded_and_not_fully_stopped():
     release.set()
     assert wait_until(sup.is_fully_stopped, timeout_s=5.0), (
         "abandoned registry never cleared after threads finished")
+
+
+def test_concurrent_control_calls_bounded_not_thread_pileup():
+    # 91B: decision calls queue at 48 slots below the server's
+    # 64-connection soft cap, and abandoned decision threads are
+    # capped per child (90B), but health/handshake bypass the
+    # queue on the 16-connection headroom with no concurrency
+    # bound at all: the _run_bounded circuit breaker only trips
+    # once an earlier thread is past its hard deadline, so a
+    # concurrent flood inside that window spawned one hung
+    # thread + connection per caller, unbounded -- eating the
+    # headroom, resetting legitimate calls at the server hard
+    # cap, and starving the watchdog probe into killing the
+    # healthy child. Concurrent control calls per child/slot
+    # must be capped (half the headroom each for health and
+    # handshake); excess callers fail fast like the breaker,
+    # never pile up threads.
+    import threading
+
+    config = SidecarConfig(
+        startup_timeout_s=10.0, shutdown_grace_s=2.0,
+        request_timeout_s=2.0, health_probe_interval_s=60.0,
+    )
+    sup = SidecarSupervisor(config)
+    sup.start()
+    release = threading.Event()
+    real_client = sup._child.client
+    invocations = []
+
+    class HungClient:
+        def call(self, method, params=None, timeout_s=None,
+                 cancel_event=None, space_id=None):
+            invocations.append(method)
+            release.wait(timeout=30)
+            return {"status": "ok", "pid": sup.pid}
+
+    sup._child.client = HungClient()  # type: ignore[assignment]
+    try:
+        for surface in (sup.health, sup.handshake):
+            invocations.clear()
+            outcomes = []
+
+            def one(surface=surface, outcomes=outcomes):
+                try:
+                    surface()
+                    outcomes.append("ok")
+                except SidecarError:
+                    outcomes.append("error")
+
+            callers = [
+                threading.Thread(target=one) for _ in range(24)]
+            for caller in callers:
+                caller.start()
+            # Inside the hard-deadline window (2.5s): admitted
+            # calls are still hung, excess must already have
+            # failed fast instead of spawning their own thread.
+            time.sleep(1.0)
+            assert len(invocations) <= 8, (
+                f"concurrent control calls piled up unbounded: "
+                f"{len(invocations)} client invocations for 24 "
+                f"callers inside one deadline window")
+            assert len(outcomes) >= 16, (
+                f"excess control callers did not fail fast: "
+                f"{len(outcomes)} of 24 finished inside 1s")
+            release.set()
+            for caller in callers:
+                caller.join(timeout=10.0)
+            release.clear()
+    finally:
+        release.set()
+        sup._child.client = real_client
+        sup.stop()
+    assert sup.is_fully_stopped()
