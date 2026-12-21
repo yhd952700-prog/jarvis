@@ -18,8 +18,9 @@ This script closes that gap end to end:
   3. prove the first-human bootstrap is fail-closed, then bootstrap one;
   4. drive a **headless browser** against the deployed console -- no account
      wall: opening it must land straight in the workbench (the connect-a-
-     model screen is skippable), with the prebuilt Jarvis bot chat open;
-     then upload a real artifact file through the Files page;
+     model screen is skippable), in the single-user empty state (no
+     prebuilt/system bot; create-first-employee entry); then upload a
+     real artifact file through the chat composer attachment;
   5. assert with ``docker exec`` that the artifact really exists **on the
      container filesystem** with the exact expected content;
   6. assert audit records exist and are tied to that session;
@@ -763,10 +764,16 @@ def drive_console(rep: Report, password: str, artifact_content: str,
         if not direct:
             return out
 
-        # 3. prebuilt Jarvis bot is in the roster / workbench is open
-        prebuilt = browser.wait_for_text("贾维斯", 30)
-        rep.check("prebuilt Jarvis bot workbench is open", prebuilt,
-                  "" if prebuilt else browser.text()[:200].replace("\n", " "))
+        # 3. single-user empty state (Hughes 2026-12-18/21): Bots are
+        # created by the owner, never preset -- a fresh deployment has
+        # NO system/prebuilt bot, only the create-first-employee entry
+        # (run 50895190387: page was exactly this empty state and the
+        # old prebuilt-bot expectation failed it). Real check: the
+        # entry must be present on the landed workbench.
+        empty = browser.wait_for_text("创建第一位员工", 30)
+        rep.check("single-user empty state (no prebuilt bot, "
+                  "create-first-employee entry)", empty,
+                  "" if empty else browser.text()[:200].replace("\n", " "))
 
         # 4. upload the artifact through the chat composer attachment
         # (ui2 真路径：composer「添加附件」input -> POST /v1/files/upload，
@@ -939,7 +946,8 @@ def main(argv: Optional[List[str]] = None) -> int:
             for name in ("headless browser available",
                          "console loads from deployed container (no login wall)",
                          "direct entry to workbench without account login",
-                         "prebuilt Jarvis bot workbench is open",
+                         "single-user empty state (no prebuilt bot, "
+                         "create-first-employee entry)",
                          "artifact uploaded through the UI is listed",
                          "artifact exists on container filesystem",
                          "artifact content matches exactly",

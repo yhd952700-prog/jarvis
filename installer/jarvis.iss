@@ -1405,7 +1405,7 @@ end;
 function DirNameIssue(const Dir: String): String;
 var
   Head, Part, Stem: String;
-  Index, Dot: Integer;
+  Index, Dot, Ch: Integer;
 begin
   Result := '';
   Head := Dir;
@@ -1419,6 +1419,19 @@ begin
     Part := Copy(Head, Index + 1, Length(Head) - Index);
     if Part <> '' then
     begin
+      { 非法字符三面一致（第一百二十八批 C，同 PS1
+        Assert-DirNameUsable、NSI JarvisCheckDirName）：此前只查保留
+        名/尾点尾空格，段含 * ? 双引号 < > | 或段内冒号（ADS 流名）
+        一路放行到停服/清根/复制阶段才由 OS 英文报错中途失败，冒号
+        更可能建出数据流而非目录。预检同集零改动拒绝；合法 [ ]/反
+        引号（127C 字面化）不拒绝。盘符冒号不在段内，不误伤。 }
+      for Ch := 1 to Length(Part) do
+        if Pos(Copy(Part, Ch, 1), '*?"<>|:') > 0 then
+        begin
+          Result := '「' + Part + '」含 Windows 目录名不允许的字符' +
+            '（* ? 双引号 < > | :），这样的目录建不出来。';
+          Exit;
+        end;
       if (Copy(Part, Length(Part), 1) = '.') or
          (Copy(Part, Length(Part), 1) = ' ') then
       begin
@@ -2249,7 +2262,7 @@ begin
     end;
   end;
 
-  { 保留设备名 / 尾点尾空格：Win32 会静默改名或报英文错误，必须在这里用中文拒绝。 }
+  { 保留设备名 / 尾点尾空格 / 非法字符：Win32 会静默改名或报英文错误，必须在这里用中文拒绝。 }
   Issue := DirNameIssue(Dir);
   if Issue <> '' then
   begin

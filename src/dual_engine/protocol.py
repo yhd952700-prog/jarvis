@@ -361,6 +361,7 @@ METHOD_SCHEMAS: dict[str, dict[str, Any]] = {
     "meetings.link": _op_method(1),
     "projects.summary": _op_method(1),
     "connectapps.summary": _op_method(1),
+    "employees.quality": _op_method(1),
     # Runtime contract only (agent.step unwired, fail-closed in
     # sidecar dispatchRuntime; Python mirror guard in
     # src/dual_engine/runtime.py validate_runtime_job).

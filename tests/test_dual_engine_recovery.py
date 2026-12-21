@@ -12038,3 +12038,167 @@ def test_failed_notify_blocking_observer_reaper_already_owns_survivor(
         if fresh_pid is not None and _pid_alive(fresh_pid):
             os.kill(fresh_pid, signal.SIGKILL)
         sup.stop()
+
+
+def test_stopping_notify_blocking_observer_kill_already_owned():
+    # 128B: 126B/127B put the recovery owner before the
+    # RUNNING/FAILED notify, but _stop_locked_inner still
+    # notified STOPPING (observer is user code that can
+    # block) before setting the stop event or killing
+    # anything: an observer blocking on STOPPING left the
+    # serving child alive and answering beside a landed
+    # stop intent, the queued emergency kill behind the
+    # lifecycle lock the blocked stop held, for exactly as
+    # long as user code chose. The kill work (and, on the
+    # survivor face, the cleanup reaper) must stand before
+    # the STOPPING notify runs; notification order
+    # STOPPING -> terminal and the observer's
+    # return/BaseException semantics are unchanged, and a
+    # BaseException on the delayed STOPPING notify over a
+    # completed clean stop preserves its STOPPED truth
+    # (125B), never FAILED over a dead child.
+    import threading
+
+    class _NotifyKill(BaseException):
+        pass
+
+    config = SidecarConfig(
+        startup_timeout_s=10.0, shutdown_grace_s=1.0,
+        request_timeout_s=5.0, max_restarts=5,
+        restart_window_s=30.0, backoff_base_s=0.1,
+        backoff_max_s=1.0, health_probe_interval_s=0.5)
+
+    # Leg 1: observer blocks on STOPPING; the child is
+    # already dead while it blocks, then stop completes.
+    entered = threading.Event()
+    release = threading.Event()
+    armed: list[bool] = []
+    seen: list[SupervisorState] = []
+
+    def blocking_observer(state: SupervisorState) -> None:
+        seen.append(state)
+        if armed and state is SupervisorState.STOPPING:
+            armed.clear()
+            entered.set()
+            release.wait(timeout=30.0)
+
+    sup = SidecarSupervisor(config, on_state_change=blocking_observer)
+    sup.start()
+    stop_errors: list[BaseException] = []
+
+    def run_stop() -> None:
+        try:
+            sup.stop()
+        except BaseException as exc:  # noqa: BLE001
+            stop_errors.append(exc)
+
+    try:
+        assert sup.health()["status"] == "ok"
+        pid = sup.pid
+        assert pid is not None, sup.status()
+        armed.append(True)
+        stopper = threading.Thread(target=run_stop, daemon=True)
+        stopper.start()
+        assert entered.wait(timeout=15.0), sup.status()
+        assert wait_until(
+            lambda: not _pid_alive(pid), timeout_s=10.0), (
+            sup.status())
+        release.set()
+        stopper.join(timeout=15.0)
+        assert not stopper.is_alive(), sup.status()
+        assert not stop_errors, stop_errors
+        assert sup.state is SupervisorState.STOPPED, sup.status()
+        assert seen.index(SupervisorState.STOPPING) < seen.index(
+            SupervisorState.STOPPED), seen
+        assert wait_until(
+            sup.is_fully_stopped, timeout_s=10.0), sup.status()
+        sup.start()
+        assert sup.health()["status"] == "ok"
+        sup.stop()
+        assert wait_until(
+            sup.is_fully_stopped, timeout_s=10.0), sup.status()
+    finally:
+        release.set()
+        armed.clear()
+        sup.stop()
+
+    # Leg 2: BaseException on the STOPPING notify over a
+    # completed clean stop: STOPPED stands, plain start
+    # recovers (never FAILED/manual over a dead child).
+    armed2: list[bool] = []
+
+    def raising_observer(state: SupervisorState) -> None:
+        if armed2 and state is SupervisorState.STOPPING:
+            armed2.clear()
+            raise _NotifyKill()
+
+    sup = SidecarSupervisor(config, on_state_change=raising_observer)
+    sup.start()
+    try:
+        pid = sup.pid
+        assert pid is not None, sup.status()
+        armed2.append(True)
+        with pytest.raises(_NotifyKill):
+            sup.stop()
+        assert not _pid_alive(pid), sup.status()
+        assert sup.state is SupervisorState.STOPPED, sup.status()
+        sup.start()
+        assert sup.health()["status"] == "ok"
+        sup.stop()
+        assert wait_until(
+            sup.is_fully_stopped, timeout_s=10.0), sup.status()
+    finally:
+        armed2.clear()
+        sup.stop()
+
+    # Leg 3: survivor face -- the drain reports failure
+    # once, observer blocks on STOPPING; the cleanup
+    # reaper already owns and reaps the survivor while it
+    # blocks, under the preserved FAILED truth.
+    entered.clear()
+    release.clear()
+    armed.append(True)
+    sup = SidecarSupervisor(config, on_state_change=blocking_observer)
+    sup.start()
+    try:
+        assert sup.health()["status"] == "ok"
+        pid = sup.pid
+        assert pid is not None, sup.status()
+        def failing_shutdown_once(child):
+            del sup.__dict__["_shutdown_child"]
+            return False
+
+        sup._shutdown_child = failing_shutdown_once  # type: ignore[method-assign]
+        def run_stop3() -> None:
+            try:
+                sup.stop()
+            except BaseException as exc:  # noqa: BLE001
+                stop_errors.append(exc)
+
+        stopper = threading.Thread(target=run_stop3, daemon=True)
+        stopper.start()
+        assert entered.wait(timeout=15.0), sup.status()
+        assert wait_until(
+            lambda: not _pid_alive(pid), timeout_s=10.0), (
+            sup.status())
+        # The reaper may already have landed STOPPED over
+        # the reaped survivor; either terminal truth is
+        # honest, a live ownerless survivor is not.
+        assert sup.state in (
+            SupervisorState.FAILED, SupervisorState.STOPPED), (
+            sup.status())
+        release.set()
+        stopper.join(timeout=15.0)
+        assert not stopper.is_alive(), sup.status()
+        assert not stop_errors, stop_errors
+        assert sup.restart()["status"] == "ok"
+        assert sup.health()["status"] == "ok"
+        sup.stop()
+        assert wait_until(
+            sup.is_fully_stopped, timeout_s=10.0), sup.status()
+    finally:
+        release.set()
+        armed.clear()
+        if "_shutdown_child" in sup.__dict__:
+            del sup.__dict__["_shutdown_child"]
+        sup.stop()

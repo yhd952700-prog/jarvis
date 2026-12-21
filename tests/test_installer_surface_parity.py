@@ -5794,3 +5794,53 @@ def test_wildcard_chars_in_dirs_literal_all_faces() -> None:
     assert "第一百二十七批 C" in NSI, "NSI 通配字符处未登记三面口径"
     assert 'Delete "$INSTDIR\\config\\*.lock"' in NSI, (
         "NSI 清根 *.lock 被改动，Win32 通配只有 * ?、[ ] 本是字面")
+
+
+def test_illegal_chars_in_dirs_rejected_all_faces() -> None:
+    """128C: NTFS-illegal chars in dir segments rejected preflight.
+
+    The three faces' dir-name preflight (ISS DirNameIssue, PS1
+    Assert-DirNameUsable, NSI JarvisCheckDirName) checked only
+    reserved device names and trailing dot/space, and the
+    writable probe only touches the nearest existing ancestor,
+    so a program/data/backup dir whose segment contains a
+    character Windows forbids in names (* ? " < > |) or a
+    segment colon (alternate-data-stream syntax) sailed through
+    preflight and failed mid-install from the OS -- after the
+    running copy was stopped and the overlay clear had run --
+    or, for a colon, could create a stream instead of the
+    directory.  All three faces must reject the same illegal
+    set in the same preflight, zero-change, with a clear
+    message; legal [ ] / backtick names (127C) stay accepted.
+    NSI checks the program dir itself; its data/backup dirs go
+    through the PS1 preflight, ISS/PS1 check all three dirs.
+    """
+    for face, text in (("PS1", PS1), ("ISS", ISS), ("NSI", NSI)):
+        assert "第一百二十八批 C" in text, f"{face} 非法字符处未登记三面口径"
+    # PS1: segment check inside Assert-DirNameUsable, which all
+    # three dirs already pass through.
+    ps1_fn = PS1[PS1.index("function Assert-DirNameUsable"):]
+    ps1_fn = ps1_fn[:ps1_fn.index("\nfunction ")]
+    assert "'[*?\"<>|:]" in ps1_fn or '"[*?\\"<>|:]"' in ps1_fn, (
+        "PS1 Assert-DirNameUsable 未查非法字符集 * ? \" < > | :")
+    for label in ("程序目录", "数据目录", "备份目录"):
+        assert label in ps1_fn or label in PS1
+    assert PS1.count("Assert-DirNameUsable $") >= 3, (
+        "PS1 三目录未全过目录名预检")
+    # ISS: DirNameIssue (program/data/backup callers) scans each
+    # segment for the same set.
+    iss_fn = ISS[ISS.index("function DirNameIssue"):]
+    iss_fn = iss_fn[:iss_fn.index("\nfunction IsSameOrChildDir")]
+    assert "'*?\"<>|:'" in iss_fn, (
+        "ISS DirNameIssue 未查非法字符集 * ? \" < > | :")
+    assert ISS.count("DirNameIssue(") >= 4, "ISS 三目录未全过 DirNameIssue"
+    # NSI: JarvisCheckDirName compares each scanned char (scan
+    # starts past the drive colon) against the same set.
+    nsi_fn = NSI[NSI.index("Function JarvisCheckDirName"):]
+    nsi_fn = nsi_fn[:nsi_fn.index("FunctionEnd")]
+    for ch in ("*", "?", "<", ">", "|", ":"):
+        assert f'== "{ch}"' in nsi_fn, f"NSI JarvisCheckDirName 未查 {ch}"
+    assert "== '\"'" in nsi_fn, 'NSI JarvisCheckDirName 未查双引号'
+    # Legal bracket/backtick names must not be rejected (127C).
+    for bad in ("[", "]", "`"):
+        assert f'== "{bad}"' not in nsi_fn, f"NSI 误拒合法字符 {bad}"

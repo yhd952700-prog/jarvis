@@ -171,6 +171,7 @@ import { dispatchPluginList } from "./plugin-list.ts";
 import { dispatchMeetingLink } from "./meeting-link.ts";
 import { dispatchProjectSummary } from "./project-summary.ts";
 import { dispatchConnectAppsSummary } from "./connect-apps-summary.ts";
+import { dispatchEmployeeQuality } from "./employee-quality.ts";
 import { dispatchRuntime } from "./runtime/runtime-contract.ts";
 
 interface BootConfig {
@@ -575,7 +576,8 @@ async function dispatch(
     case "plugins.list":
     case "meetings.link":
     case "projects.summary":
-    case "connectapps.summary": {
+    case "connectapps.summary":
+    case "employees.quality": {
       // Space layer (final): signed envelope space must match params space.
       if (!envelopeSpaceId || envelopeSpaceId !== params.space_id) {
         throw new RpcError("CONTRACT_INVALID", "space mismatch", 403);
@@ -1333,6 +1335,12 @@ async function dispatch(
                                               })
                                           : method === "connectapps.summary"
                                             ? dispatchConnectAppsSummary({
+                                                space_id: params.space_id as string,
+                                                method: params.op as string,
+                                                params: params.payload as Record<string, unknown>,
+                                              })
+                                          : method === "employees.quality"
+                                            ? dispatchEmployeeQuality({
                                                 space_id: params.space_id as string,
                                                 method: params.op as string,
                                                 params: params.payload as Record<string, unknown>,

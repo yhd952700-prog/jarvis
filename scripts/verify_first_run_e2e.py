@@ -37,6 +37,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import secrets
 import socket
 import subprocess
@@ -137,6 +138,23 @@ def _fresh_env(data_dir: Path, port: int) -> Dict[str, str]:
     return env
 
 
+def _parse_actual_port(log_text: str, requested_port: int) -> int:
+    """网关实际监听端口（日志实证），无信息时回退请求端口。
+
+    重启时旧端口常未释放（TIME_WAIT / 子进程持握），网关自动顺延
+    （CI 50895201617：53133 被占改用 53134）并打印
+    ``[port] 端口 X 被占用，已自动改用 Y`` 与启动行
+    ``贾维斯网关启动： http://127.0.0.1:Y``。轮询必须打实际端口，
+    打请求端口只会等满超时（或误连旧进程残留应答）。
+    """
+    actual = requested_port
+    for match in re.finditer(r"已自动改用\s*(\d+)", log_text):
+        actual = int(match.group(1))
+    for match in re.finditer(r"贾维斯网关启动：\s*http://[^:/\s]+:(\d+)", log_text):
+        actual = int(match.group(1))
+    return actual
+
+
 class Gateway:
     def __init__(self, env: Dict[str, str], log_path: Path) -> None:
         self._env = env
@@ -144,7 +162,18 @@ class Gateway:
         self._proc: Optional[subprocess.Popen] = None
         self._log = None
 
-    def start(self, base: str, checks: Checks) -> bool:
+    def _actual_base(self, requested_base: str) -> str:
+        requested_port = int(requested_base.rsplit(":", 1)[1])
+        try:
+            log_text = self._log_path.read_text(
+                encoding="utf-8", errors="replace")
+        except OSError:
+            log_text = ""
+        actual = _parse_actual_port(log_text, requested_port)
+        return f"http://127.0.0.1:{actual}"
+
+    def start(self, base: str, checks: Checks) -> Optional[str]:
+        """启动并等健康；返回实际 base（端口顺延时与请求不同），失败 None。"""
         self._log = open(self._log_path, "ab")
         self._proc = subprocess.Popen(
             [sys.executable, "-m", "src.gateway"],
@@ -160,19 +189,23 @@ class Gateway:
                     "服务启动",
                     f"进程提前退出（exit={self._proc.returncode}），日志：{self._tail()}",
                 )
-                return False
+                return None
+            actual_base = self._actual_base(base)
             try:
-                status, _ = _request(base, "/v1/health", timeout=3.0)
+                status, _ = _request(actual_base, "/v1/health", timeout=3.0)
                 if status == 200:
-                    checks.ok("服务启动并健康", base)
-                    return True
+                    detail = actual_base
+                    if actual_base != base:
+                        detail += f"（请求端口被占，网关自动顺延，请求 {base}）"
+                    checks.ok("服务启动并健康", detail)
+                    return actual_base
             except (urllib.error.URLError, TimeoutError, ConnectionError):
                 pass
             time.sleep(0.4)
         checks.fail("服务启动", f"60s 内 /v1/health 未就绪，日志：{self._tail()}")
-        return False
+        return None
 
-    def stop(self) -> None:
+    def stop(self, base: Optional[str] = None) -> None:
         if self._proc is not None and self._proc.poll() is None:
             self._proc.terminate()
             try:
@@ -183,6 +216,20 @@ class Gateway:
         if self._log is not None:
             self._log.close()
             self._log = None
+        if base:
+            # 确认旧进程真退出、旧端点不再应答，再允许重启轮询——
+            # 否则重启健康检查可能误连旧进程残留，把「重启后」测成假的。
+            # 端口本身未释放（TIME_WAIT）不阻塞：新进程顺延后由
+            # _parse_actual_port 解析实际端口轮询。
+            deadline = time.monotonic() + 10.0
+            while time.monotonic() < deadline:
+                try:
+                    _request(base, "/v1/health", timeout=1.0)
+                except (urllib.error.URLError, TimeoutError, ConnectionError):
+                    return
+                time.sleep(0.3)
+            print(f"  [警告] 旧端点 {base} 在进程退出后仍应答，"
+                  "重启将按日志实际端口轮询")
 
     def _tail(self, lines: int = 12) -> str:
         try:
@@ -472,7 +519,8 @@ def main(argv: Optional[Iterable[str]] = None) -> int:
         print("[1] 全新空数据目录 + 不预置模型配置启动")
         env = _fresh_env(data_dir, port)
         gateway = Gateway(env, data_dir / "gateway.log")
-        if not gateway.start(base, checks):
+        base = gateway.start(base, checks)
+        if not base:
             return 1
 
         print("\n[2] 控制台首屏与指引")
@@ -516,9 +564,10 @@ def main(argv: Optional[Iterable[str]] = None) -> int:
         _plain_key_absent(data_dir, args.api_key.strip(), checks)
 
         print("\n[7] 重启后 Key 仍在、无需重填")
-        gateway.stop()
+        gateway.stop(base)
         gateway = Gateway(env, data_dir / "gateway-restart.log")
-        if not gateway.start(base, checks):
+        base = gateway.start(base, checks)
+        if not base:
             return 1
         token2 = _local_session(base, checks)
         if not token2:
@@ -549,7 +598,7 @@ def main(argv: Optional[Iterable[str]] = None) -> int:
         )
     finally:
         if gateway is not None:
-            gateway.stop()
+            gateway.stop(base)
         if args.keep:
             print(f"\n保留数据目录: {data_dir}")
         else:

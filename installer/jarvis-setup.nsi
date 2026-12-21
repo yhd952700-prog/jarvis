@@ -279,7 +279,7 @@ Var JarvisTargetDir
 ; 路径长：INSTDIR + 1 + 包内最深相对路径（ISS MaxPayloadPathLen 默认
 ; 160）不得超过 259，否则复制中途失败半装。保留名/尾点尾空格段：
 ; Win32 会静默改名或报英文错误，须在停服/清根/解压前中文拒绝
-; （ISS DirNameIssue 同集 CON/PRN/AUX/NUL/COM1-9/LPT1-9）。
+; （ISS DirNameIssue 同集 CON/PRN/AUX/NUL/COM1-9/LPT1-9 + 非法字符）。
 Var JarvisSetupMutexHandle
 Var JarvisDataDirOpt
 Var JarvisBackupRootOpt
@@ -315,6 +315,22 @@ Function JarvisCheckDirName
       StrCpy $R6 $JarvisGuardDir 1 $R7
       ${If} $R6 == "\"
         Goto JarvisDirNameSegmentDone
+      ${EndIf}
+      ; 非法字符三面一致（第一百二十八批 C，同 ISS DirNameIssue、
+      ; PS1 Assert-DirNameUsable；数据/备份目录经 PS1 预检同享）：
+      ; 此前只查保留名/尾点尾空格，段含 * ? 双引号 < > | 或段内
+      ; 冒号（ADS 流名）一路放行到停服/清根/解压阶段才由 OS 报错
+      ; 中途失败。扫描自盘符后起，盘符冒号不误伤；合法 [ ]/反引
+      ; 号（127C 字面化）不拒绝。
+      ${If} $R6 == "*"
+      ${OrIf} $R6 == "?"
+      ${OrIf} $R6 == '"'
+      ${OrIf} $R6 == "<"
+      ${OrIf} $R6 == ">"
+      ${OrIf} $R6 == "|"
+      ${OrIf} $R6 == ":"
+        MessageBox MB_ICONSTOP "安装路径不可用：$INSTDIR$\r$\n目录段含 Windows 目录名不允许的字符（* ? 双引号 < > | :），这样的目录建不出来。$\r$\n未改动任何文件；请改选普通目录名（例如 D:\Jarvis）。"
+        Abort
       ${EndIf}
       IntOp $R7 $R7 + 1
       Goto JarvisDirNameScanLoop

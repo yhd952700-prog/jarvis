@@ -2074,6 +2074,21 @@
       "sbom_component_name": "paperclip/dual-engine-connect-apps-summary",
       "type": "upstream_core_port",
       "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/gateway/employees_ext.py Python judgement deleted (employee quality judgement (status counts in first-seen order, terminal/in-progress split, completion/failure rates, average completed duration with missing-timestamp count, attempt total, last-task selection, manual retry/takeover rework counts, availability and note selection, incl. Python max/NaN/falsy-stamp and conversion-error replay semantics)); module is now an adapter over src/dual_engine/employee_quality.py",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-employee-quality",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form only, no verbatim copy; JARVIS employee quality judgement (status counts in first-seen order, terminal/in-progress split, completion/failure rates, average completed duration with missing-timestamp count, attempt total, last-task selection, manual retry/takeover rework counts, availability and note selection, incl. Python max/NaN/falsy-stamp and conversion-error replay semantics) preserved.",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/employee-quality.ts (IPC employees.quality; Python adapter src/dual_engine/employee_quality.py + src/gateway/employees_ext.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-employee-quality",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
     }
   ],
   "date": "2026-12-19",

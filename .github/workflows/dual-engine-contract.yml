@@ -56,6 +56,7 @@ on:
       - "src/gateway/projects.py"
       - "src/gateway/connect_apps.py"
       - "src/integrations/connect_apps.py"
+      - "src/gateway/employees_ext.py"
       - "src/evaluation/human_eval.py"
       - "src/ai/ops_console.py"
       - "src/ai/rss_monitor.py"
@@ -263,6 +264,7 @@ on:
       - "src/gateway/projects.py"
       - "src/gateway/connect_apps.py"
       - "src/integrations/connect_apps.py"
+      - "src/gateway/employees_ext.py"
       - "src/evaluation/human_eval.py"
       - "src/ai/ops_console.py"
       - "src/ai/rss_monitor.py"
@@ -618,6 +620,7 @@ jobs:
             tests/test_dual_engine_meeting_link.py \
             tests/test_dual_engine_project_summary.py \
             tests/test_dual_engine_connect_apps_summary.py \
+            tests/test_dual_engine_employee_quality.py \
             tests/test_dual_engine_protocol_jsonschema_equivalence.py \
             tests/test_dual_engine_recovery.py \
             tests/test_dual_engine_routines_schedule.py \

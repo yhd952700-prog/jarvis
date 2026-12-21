@@ -323,6 +323,7 @@ export const METHOD_SCHEMAS: Record<
   "meetings.link": opMethod(1),
   "projects.summary": opMethod(1),
   "connectapps.summary": opMethod(1),
+  "employees.quality": opMethod(1),
   // Runtime contract only (agent.step unwired, fail-closed in
   // dispatchRuntime); schema defined once in runtime-contract.ts.
   "runtime.agent": RUNTIME_METHOD_SCHEMA,

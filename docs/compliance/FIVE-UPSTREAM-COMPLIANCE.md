@@ -1792,7 +1792,7 @@ International License and credited to NVIDIA where Settings lists it.
 ## Paperclip
 移植包：`src/integrations/paperclip/`
 
-#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `b09457d62167e7a50601589f98c64790`, 112088 bytes, verbatim)
+#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `ccaa158e1ed5a33ed750e465ac772202`, 112610 bytes, verbatim)
 
 ````markdown
 # Third-party notices — Paperclip ports
@@ -3827,9 +3827,20 @@ SOFTWARE.
   refused); JARVIS connect-apps-summary criteria preserved
   verbatim (80000-case differential parity vs deleted Python, 0
   mismatches).
+
+- sidecar/src/employee-quality.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE). IPC employees.quality
+  under the global_legacy envelope (payload
+  space_id/employee_quality_space_id cross-space claim
+  refused); JARVIS employee-quality criteria preserved
+  verbatim (80000-case differential parity vs deleted Python, 0
+  mismatches).
 ````
 
-#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `1a05091869d4fbecf7e42993abb9f6cb`, 225999 bytes, verbatim)
+#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `df32f6ee1cab018ea46c22f2cd646034`, 227958 bytes, verbatim)
 
 ````json
 {
@@ -6452,6 +6463,29 @@ SOFTWARE.
         "src/gateway/connect_apps.py"
       ],
       "wiring_status": "wired default on: connect-apps summary judgement"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated quality verdict)",
+      "jarvis_path": "src/dual_engine/employee_quality.py",
+      "jarvis_paths": [
+        "src/dual_engine/employee_quality.py",
+        "sidecar/src/employee-quality.ts",
+        "src/gateway/employees_ext.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine 128th batch A (2026-12-21): employee quality judgement (status counts in first-seen order, terminal/in-progress split, completion/failure rates, average completed duration with missing-timestamp count, attempt total, last-task selection, manual retry/takeover rework counts, availability and note selection, incl. Python max/NaN/falsy-stamp and conversion-error replay semantics) moved to TypeScript sole authority sidecar/src/employee-quality.ts (IPC employees.quality, global_legacy envelope); Python judgement deleted, src/gateway/employees_ext.py is an adapter extracting typed facts (status strings, numeric conversion-outcome facts, takeover parse/match booleans, retry count) and refilling employee name and last-task timestamp text locally; employee names, task ids and detail_json bodies never cross IPC; ledger-missing/query-failed fail-soft empty face stays Python; core unavailable fails closed, no fabricated quality verdict.",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/employee-quality.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/gateway/employees_ext.py"
+      ],
+      "wiring_status": "wired default on: employee quality judgement"
     }
   ],
   "note": "Per-module SBOM registration (source of truth for the ported-upstream components). Merged into the root CycloneDX SBOM docs/compliance/sbom-cyclonedx.json by scripts/generate_sbom.py (ported-components step reads this file); do not hand-edit the generated root inventory.",

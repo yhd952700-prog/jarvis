@@ -236,6 +236,15 @@ function Assert-DirNameUsable([string]$Path, [string]$Label) {
     "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9")
   foreach ($segment in $rest.Split("\")) {
     if (-not $segment -or $segment -eq "." -or $segment -eq "..") { continue }
+    # 非法字符三面一致（第一百二十八批 C，同 ISS DirNameIssue、NSI
+    # JarvisCheckDirName 程序目录+数据/备份经本预检同享）：此前只查
+    # 保留名/尾点尾空格，段含 * ? 双引号 < > | 或段内冒号（ADS 流
+    # 名）一路放行到停服/清根/复制阶段才由 OS 英文报错中途失败，
+    # 冒号更可能建出数据流而非目录。写盘前预检同集零改动拒绝；
+    # 合法 [ ]/反引号（127C 字面化）不拒绝。
+    if ($segment -match '[*?"<>|:]') {
+      throw "$Label 不可用：$Path（「$segment」含 Windows 目录名不允许的字符 * ? 双引号 < > | :，这样的目录建不出来）。未改动任何文件；请改选普通目录名（默认 D:\Jarvis / D:\JarvisData）。"
+    }
     if ($segment.EndsWith(".") -or $segment.EndsWith(" ")) {
       throw "$Label 不可用：$Path（「$segment」以点或空格结尾，Windows 会自动去掉，记录的路径会对不上）。请改选普通目录名（默认 D:\Jarvis / D:\JarvisData）。"
     }

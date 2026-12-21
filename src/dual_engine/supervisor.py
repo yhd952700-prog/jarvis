@@ -2511,7 +2511,25 @@ class SidecarSupervisor:
             spawning = self._spawning_child
             survivors = list(self._survivors)
             was_failed = self._state is SupervisorState.FAILED
-        self._set_state(SupervisorState.STOPPING)
+        # Land STOPPING without notifying yet (128B): the
+        # observer is user code that can block, and notifying
+        # here -- before the stop event, before any kill --
+        # left the serving child alive and answering beside
+        # a landed stop intent for exactly as long as it
+        # blocked, the queued emergency kill behind the
+        # lifecycle lock this stop holds (the 126B/127B
+        # owner-before-notify gap on the STOPPING face). The
+        # kill work below, the terminal landing and (on the
+        # survivor face) the cleanup reaper all stand before
+        # the STOPPING notify runs; notification order
+        # STOPPING -> terminal is preserved at each landing.
+        stopping_changed = self._land_state(
+            SupervisorState.STOPPING)
+
+        def notify_stopping() -> None:
+            if stopping_changed:
+                self._notify_state(SupervisorState.STOPPING)
+
         self._stop_event.set()
         # Kill an in-flight respawn spawn first: returning STOPPED
         # while it is still handshaking alive (join timeout was
@@ -2558,7 +2576,10 @@ class SidecarSupervisor:
                 self._last_error = (
                     "sidecar monitor/respawn did not exit after "
                     "stop; manual restart required")[:300]
-            self._set_state(SupervisorState.FAILED)
+            changed = self._land_state(SupervisorState.FAILED)
+            notify_stopping()
+            if changed:
+                self._notify_state(SupervisorState.FAILED)
             return
         # Pumps join boundedly before any clean landing (95B):
         # a dead child's pipes EOF at once, but a pump still
@@ -2626,7 +2647,8 @@ class SidecarSupervisor:
             # kill that may have become possible long before.
             self._land_failed_with_cleanup(
                 generation,
-                preserve_failed=was_failed and preserve_failed)
+                preserve_failed=was_failed and preserve_failed,
+                pre_notify=notify_stopping)
             return
         with self._lock:
             self._child = None
@@ -2644,10 +2666,19 @@ class SidecarSupervisor:
         # let ensure silently retry, contradicting FAILED's
         # manual-restart-only recovery. Only restart()'s internal
         # stop clears it (preserve_failed=False).
-        self._set_state(
+        terminal = (
             SupervisorState.FAILED
             if was_failed and preserve_failed
             else SupervisorState.STOPPED)
+        changed = self._land_state(terminal)
+        # A BaseException on this delayed STOPPING notify
+        # lands over the completed terminal truth above, so
+        # the 125B terminal check in _stop_locked preserves
+        # it untouched instead of overwriting a finished
+        # clean stop with FAILED over a dead child (128B).
+        notify_stopping()
+        if changed:
+            self._notify_state(terminal)
 
     def __enter__(self) -> SidecarSupervisor:
         self.start()
@@ -5319,7 +5350,8 @@ class SidecarSupervisor:
 
     def _land_failed_with_cleanup(
             self, generation: int, *,
-            preserve_failed: bool) -> None:
+            preserve_failed: bool,
+            pre_notify: Callable[[], None] | None = None) -> None:
         """Land FAILED and hand any survivor to the cleanup
         reaper before notifying, notify-proof (124B/127B).
 
@@ -5347,6 +5379,13 @@ class SidecarSupervisor:
             self._maybe_start_cleanup_monitor(
                 generation,
                 preserve_failed=preserve_failed)
+        # A deferred earlier-state notify (the stop's
+        # STOPPING, 128B) runs only now, with the reaper
+        # already standing; its BaseException propagates
+        # with ownership handed over, exactly as the FAILED
+        # notify's own does.
+        if pre_notify is not None:
+            pre_notify()
         if changed:
             self._notify_state(SupervisorState.FAILED)
 

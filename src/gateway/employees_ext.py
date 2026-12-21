@@ -53,8 +53,6 @@ NOTES_BASE = [
     "知识库权限是账号级：副本/导入的员工只能看到目标账号自己的知识范围，不会继承导出方的知识库权限。",
 ]
 
-_TERMINAL = ("completed", "failed", "cancelled")
-
 
 # ─── 请求体 ────────────────────────────────────────────────────
 
@@ -672,88 +670,78 @@ def _quality_for(name: str) -> Dict[str, Any]:
         except sqlite3.Error:  # pragma: no cover
             pass
 
-    status_counts: Dict[str, int] = {}
-    durations: List[float] = []
-    duration_missing = 0
-    attempt_sum = 0
-    last_task_at: Optional[float] = None
-    for row in rows:
-        status = str(row["status"] or "")
-        status_counts[status] = status_counts.get(status, 0) + 1
-        attempt_sum += int(row["attempt_count"] or 0)
-        created = row["created_at"]
-        if created is not None:
-            last_task_at = max(last_task_at or float(created), float(created))
-        if status in _TERMINAL and status == "completed":
-            started, completed = row["started_at"], row["completed_at"]
-            if started is None or completed is None:
-                duration_missing += 1
-            else:
-                durations.append(max(0.0, float(completed) - float(started)))
+    # 质量判定唯一权威在 TS 核心（employee-quality.ts，
+    # IPC employees.quality，global_legacy 信封）：状态计数/
+    # 终态拆分/完成率失败率/平均耗时/attempt 合计/last_task
+    # 选取/人工返工计数/available/说明选取全归 TS，Python
+    # 旧判定已删。本函数只读台账行、提取 typed facts（状态
+    # 串/数值转换结果/接管解析匹配布尔/重试计数）并本地
+    # 回填员工名与 last_task_at 文本——员工名、task_id、
+    # detail_json 原文不进 IPC。核心不可用 fail-closed
+    # 上抛，不编造质量结论；台账缺失/查询失败的 fail-soft
+    # 空面在上方返回，不调核心。
+    from src.dual_engine import employee_quality as contract
 
-    handed_off = 0
-    takeover_seen: set = set()
-    for row in takeover_rows:
-        try:
-            detail = json.loads(row["detail_json"] or "{}")
-        except (TypeError, ValueError):
-            continue
-        previous = (detail or {}).get("previous_assignee") or {}
-        prev_name = str(previous.get("name") or "").strip()
-        prev_id = str(previous.get("id") or "").strip()
-        if prev_name == name or prev_id == name:
-            handed_off += 1
-            takeover_seen.add(str(row["task_id"]))
-
-    sample = len(rows)
-    completed = status_counts.get("completed", 0)
-    failed = status_counts.get("failed", 0)
-    cancelled = status_counts.get("cancelled", 0)
-    terminal = completed + failed + cancelled
-    in_progress = sample - terminal
-
+    verdict = contract.judge_or_python_error("quality", {
+        "rows": [
+            {
+                "status": str(row["status"] or ""),
+                "attempt": contract.attempt_fact(row["attempt_count"]),
+                "created": contract.stamp_fact(row["created_at"]),
+                "started": contract.stamp_fact(row["started_at"]),
+                "completed": contract.stamp_fact(row["completed_at"]),
+            }
+            for row in rows
+        ],
+        "takeovers": [
+            contract.takeover_fact(row["detail_json"], name)
+            for row in takeover_rows
+        ],
+        "retry_count": len(retry_rows),
+    })
+    last_task = verdict["last_task_at"]
     base.update(
         {
-            "available": sample > 0 or handed_off > 0,
-            "sample": sample,
-            "status_counts": status_counts,
-            "completed": completed,
-            "failed": failed,
-            "cancelled": cancelled,
-            "in_progress": in_progress,
-            "terminal": terminal,
-            "completion_rate": round(completed / terminal, 4) if terminal else None,
-            "failure_rate": round(failed / terminal, 4) if terminal else None,
-            "avg_duration_seconds": (
-                round(sum(durations) / len(durations), 2) if durations else None
+            "available": verdict["available"],
+            "sample": verdict["sample"],
+            "status_counts": {
+                entry["status"]: entry["count"]
+                for entry in verdict["status_counts"]
+            },
+            "completed": verdict["completed"],
+            "failed": verdict["failed"],
+            "cancelled": verdict["cancelled"],
+            "in_progress": verdict["in_progress"],
+            "terminal": verdict["terminal"],
+            "completion_rate": (
+                float(verdict["completion_rate"])
+                if verdict["completion_rate"] is not None else None
             ),
-            "duration_sample": len(durations),
-            "duration_missing": duration_missing,
-            "manual_rework_count": len(retry_rows) + handed_off,
-            "manual_retry_count": len(retry_rows),
-            "takeover_count": handed_off,
-            "handed_off_count": handed_off,
-            "auto_retry_attempts": attempt_sum,
+            "failure_rate": (
+                float(verdict["failure_rate"])
+                if verdict["failure_rate"] is not None else None
+            ),
+            "avg_duration_seconds": (
+                float(verdict["avg_duration_seconds"])
+                if verdict["avg_duration_seconds"] is not None else None
+            ),
+            "duration_sample": verdict["duration_sample"],
+            "duration_missing": verdict["duration_missing"],
+            "manual_rework_count": verdict["manual_rework_count"],
+            "manual_retry_count": verdict["manual_retry_count"],
+            "takeover_count": verdict["takeover_count"],
+            "handed_off_count": verdict["handed_off_count"],
+            "auto_retry_attempts": int(verdict["auto_retry_attempts"]),
             "last_task_at": (
-                datetime.fromtimestamp(last_task_at, timezone.utc).isoformat()
-                if last_task_at
+                datetime.fromtimestamp(
+                    float(last_task["value"]), timezone.utc).isoformat()
+                if last_task["present"]
                 else None
             ),
+            "notes": list(verdict["notes"]),
         }
     )
-    if not sample:
-        base["notes"].append("该员工还没有可统计的历史任务。")
-    if terminal and duration_missing:
-        base["notes"].append(
-            f"{duration_missing} 个已完成任务缺少开始/结束时间，未计入平均耗时。"
-        )
-    if handed_off:
-        base["notes"].append(
-            f"{handed_off} 个任务已被人工接管，已移出该员工的当前队列；"
-            "接管计入人工返工，其完成率不再算在该员工名下。"
-        )
     return base
-
 
 # ─── 路由 ──────────────────────────────────────────────────────
 
