@@ -64,6 +64,9 @@ def env(tmp_path, monkeypatch):
     monkeypatch.setenv("JARVIS_COMPANY_SPACE_DB",
                        str(tmp_path / "company_space.db"))
     monkeypatch.setenv("JARVIS_DATA_DIR", str(tmp_path / "data"))
+    # 身份库 fail-closed：无完整性键时存盘行重载全被拒，账号树消失
+    # （同 test_cross_account_isolation 残留修复口径）。
+    monkeypatch.setenv("JARVIS_HUMAN_IDENTITIES_INTEGRITY_KEY", "five20-space-negtests-test-key")
     monkeypatch.setenv("JARVIS_WORKSPACE_ROOT", str(tmp_path / "ws"))
     monkeypatch.setenv("JARVIS_WORKBENCH_DB", str(tmp_path / "wb.db"))
     monkeypatch.setenv("JARVIS_TASK_LEDGER_DB", str(tmp_path / "ledger.db"))
@@ -193,20 +196,18 @@ def test_bot_usage_caps_status_ancestor_removed_gated(env):
                json={"bot_id": "bot-a", "cap_usd": 1.0})
     assert r.status_code == 404, r.text
     assert c.get("/v1/cost/metering/cap/bot-a").status_code == 404
-    # 正对照：alice 成员、boss root 可读，额度未被越权改动。
+    # a2a usage 三条已随遗留清理批5 删除（Hughes 批准）：成员/root
+    # 同样 404；保留的 cost/metering cap 熔断面正对照照常 200。
     for viewer in (ALICE, BOSS):
         _as(env, viewer)
-        assert c.get("/v1/a2a/usage/bot/bot-a").status_code == 200
-        cap = c.get("/v1/a2a/usage/caps/bot-a")
-        assert cap.status_code == 200, cap.text
-        assert cap.json().get("cap_usd") != 1.0, cap.text
+        assert c.get("/v1/a2a/usage/bot/bot-a").status_code == 404
+        assert c.get("/v1/a2a/usage/caps/bot-a").status_code == 404
         assert c.get("/v1/cost/metering/cap/bot-a").status_code == 200
-    # legacy 员工祖先口径不变（owner 子树可见）。
     _as(env, MANAGER)
-    assert c.get("/v1/a2a/usage/bot/bot-legacy").status_code == 200
-    # 被移出成员 owner 本人：乙员工用量/额度/状态/熔断面全 404。
+    assert c.get("/v1/a2a/usage/bot/bot-legacy").status_code == 404
+    # 被移出成员 owner 本人：乙员工熔断面 404（usage 面已删，同为 404）。
     _as(env, DAVE)
-    assert c.get("/v1/a2a/usage/bot/bot-d").status_code == 200
+    assert c.get("/v1/a2a/usage/bot/bot-d").status_code == 404
     assert env["store"].remove_member(env["space_id"], "dave",
                                        actor="alice")
     assert c.get("/v1/a2a/usage/bot/bot-d").status_code == 404
@@ -216,8 +217,8 @@ def test_bot_usage_caps_status_ancestor_removed_gated(env):
     assert r.status_code == 404, r.text
     assert c.get("/v1/cost/metering/cap/bot-d").status_code == 404
     _as(env, BOSS)
-    cap = c.get("/v1/a2a/usage/caps/bot-d")
-    assert cap.status_code == 200 and cap.json().get("cap_usd") != 2.0
+    assert c.get("/v1/a2a/usage/caps/bot-d").status_code == 404
+    assert c.get("/v1/cost/metering/cap/bot-d").status_code == 200
 
 
 def test_a2b_task_legs_removed_owner_gated(env):

@@ -611,9 +611,14 @@ def test_websocket_routes_must_not_bypass_the_host_guard(client):
 
 
 def test_gateway_websocket_handshake_is_denied_and_the_channel_is_legacy_only(client):
-    """钉住当前真实状态：网关只有 a2a 状态通道一条 WS 路由（经 HostGuard）；
+    """钉住当前真实状态：网关无任何 WS 路由——a2a 状态通道
+    /v1/a2a/ws/status 已随遗留清理批5 删除（Hughes 批准）；
     无鉴权事件通道 /ws/events 已删除（replace9），网关与 legacy 均无。"""
-    assert _websocket_route_paths(client.app.routes) == ["/v1/a2a/ws/status"]
+    assert _websocket_route_paths(client.app.routes) == []
+
+    with pytest.raises(WebSocketDisconnect):
+        with client.websocket_connect("/v1/a2a/ws/status") as websocket:
+            websocket.send_text("ping")
 
     # 无匹配路由时 Starlette 直接发 ``websocket.close``（不 accept）：TestClient
     # 里表现为 ``WebSocketDisconnect``；真实网络栈上是 HTTP 403（见下面的实测）。
