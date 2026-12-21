@@ -1209,6 +1209,31 @@ def register_backup_commands(
     p_export.add_argument("backup_id", help="Backup identifier")
     p_export.add_argument("--output", required=True, help="Output file path")
 
+    # backup recovery-export / recovery-import（Hughes 2026-12-21：
+    # 本地加密备份，恢复钥匙机主手写保管，不上云）
+    p_rexport = backup_sub.add_parser(
+        "recovery-export",
+        help="导出恢复钥匙文本（口令加密；打印手写保管，勿存云端/聊天）",
+    )
+    p_rexport.add_argument(
+        "--password", default=None,
+        help=f"恢复口令（或设置 {_PASSWORD_ENV}）；至少 8 字符，程序不保存",
+    )
+    p_rexport.add_argument("--output", help="写入文件（缺省打印到终端供手抄）")
+    p_rimport = backup_sub.add_parser(
+        "recovery-import",
+        help="导入恢复钥匙到本机（换机后打开旧的本地加密备份）",
+    )
+    p_rimport.add_argument("--input", required=True, help="恢复钥匙文本文件")
+    p_rimport.add_argument(
+        "--password", default=None,
+        help=f"恢复口令（或设置 {_PASSWORD_ENV}）",
+    )
+    p_rimport.add_argument(
+        "--overwrite", action="store_true",
+        help="本机已有不同备份密钥时确认覆盖（现有备份随之作废）",
+    )
+
 
 # =====================================================================
 # Command Handler
@@ -1258,6 +1283,33 @@ def handle_backup_command(
             )
         elif args.backup_command == "export":
             result = manager.export_backup(args.backup_id, args.output)
+        elif args.backup_command in ("recovery-export", "recovery-import"):
+            from src.backup.recovery_key import (
+                export_recovery_key,
+                import_recovery_key,
+            )
+
+            passphrase = (
+                getattr(args, "password", None)
+                or os.environ.get(_PASSWORD_ENV)
+                or ""
+            ).strip()
+            if args.backup_command == "recovery-export":
+                text = export_recovery_key(manager._data_dir, passphrase)
+                if getattr(args, "output", None):
+                    Path(args.output).write_text(text, encoding="utf-8")
+                    result = {"status": "exported", "output": args.output,
+                              "custody": "机主手写保管，勿存云端/聊天"}
+                else:
+                    print(text, end="")
+                    return 0
+            else:
+                result = import_recovery_key(
+                    manager._data_dir,
+                    Path(args.input).read_text(encoding="utf-8"),
+                    passphrase,
+                    overwrite=bool(getattr(args, "overwrite", False)),
+                )
         else:
             print(f"Unknown backup command: {args.backup_command}")
             return 1
