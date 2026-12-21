@@ -874,6 +874,10 @@ Section "Jarvis 程序文件" SecMain
   ; 旧快捷方式删除失败由收尾 PS1 删后复核收集残留警告（第一百
   ; 零九批 C，同 ISS 跟踪删链汇总警告）：opt-out/去重删不掉的
   ; 链仍残留时不静默，NSI 不另删链免双权威。
+  ; data-dir.txt marker/回执/说明三写失败由收尾 PS1 抛错、此处
+  ; 非零中止告知（第一百一十一批 C，同 ISS 跟踪三写返回值
+  ; 汇总警告）：旧 marker 指旧数据目录时绝不报安装成功，
+  ; NSI 不另写 marker 免双权威。
   nsExec::ExecToLog 'powershell -NoProfile -ExecutionPolicy Bypass -File "$INSTDIR\Install-Jarvis.ps1" -SkipCopy -SetupMutexHeld$JarvisDataArg$JarvisBackupArg$JarvisDesktopArg$JarvisStartMenuArg$JarvisLaunchArg'
   Pop $0
   ${If} $0 != 0

@@ -4780,3 +4780,57 @@ def test_uninstall_upgrade_env_delete_failure_surfaced_all_faces() -> None:
     assert "JARVIS_UPGRADE" in warn, (
         "NSI 卸载登记残留汇总未点明升级环境残留仍生效后果")
     assert "仍生效" in warn
+
+
+def test_install_marker_write_failure_surfaced_all_faces() -> None:
+    """111th C: install marker/receipt/note write failure must
+    surface on every face.
+
+    ISS ssPostInstall wrote data-dir.txt (the marker the
+    launcher, cross-face upgrade and uninstall read to find
+    this copy's data directory), install-info.json and the
+    location note via SaveStringsToUTF8File and discarded all
+    three Boolean results.  A locked/AV-held/ACL-refused
+    marker left the previous data-dir.txt pointing at the old
+    data directory (or none, falling back to the default)
+    behind a "successful" install -- the app then opens a
+    different data directory than the one just installed and
+    the user's accounts/keys look lost.  The zip PS1 writes
+    the same three files with WriteAllText/Out-File under
+    ErrorActionPreference=Stop (throws, loud) and NSI runs
+    that PS1 as its finish step and Aborts on non-zero, so
+    only ISS was silent.  ISS must track all three writes,
+    collect the failed names and warn (Log + MsgBox unless
+    silent) naming the stale-marker consequence; PS1/NSI
+    must state the same contract at their write/finish site
+    so the three faces cannot drift apart again.
+    """
+    post = ISS[ISS.index("procedure CurStepChanged"):]
+    post = post[:post.index("function TryDeleteOwnedFile")]
+    # All three ISS writes tracked, none bare.
+    assert post.count("if not SaveStringsToUTF8File(") == 3, (
+        "ISS data-dir.txt/install-info.json/安装位置说明三写未逐个查返回值，写失败静默")
+    assert post.count("SaveStringsToUTF8File(") == 3, (
+        "ISS ssPostInstall 出现未跟踪的 SaveStringsToUTF8File 写")
+    for name in ("data-dir.txt", "install-info.json", "安装位置说明.txt"):
+        assert f"MarkerWriteFailed := MarkerWriteFailed + '{name}'" in post or \
+            f"'{name}'" in post[post.index("if not SaveStringsToUTF8File("):], name
+    # Summary warning after the last write, naming consequence.
+    summary = post.index("if MarkerWriteFailed <> '' then")
+    assert post.rindex("if not SaveStringsToUTF8File(") < summary, (
+        "ISS marker 写失败汇总须在三写之后")
+    warn = post[summary:]
+    assert "写入安装标记失败" in warn, "ISS marker 写失败无汇总警告"
+    assert "旧数据目录" in warn, "ISS marker 警告未点明陈旧 marker 指旧数据目录后果"
+    assert "WizardSilent" in warn, "ISS marker 警告静默安装须只记日志"
+    # PS1: same three writes stay loud under Stop, contract stated.
+    assert '$ErrorActionPreference = "Stop"' in PS1
+    assert "第一百一十一批 C" in PS1, "PS1 marker 写处未登记三面告知口径"
+    marker_ps1 = PS1[PS1.index("# 5. 写 data-dir.txt"):]
+    marker_ps1 = marker_ps1[:marker_ps1.index("# 6. 快捷方式")]
+    assert "WriteAllText" in marker_ps1 and "Out-File" in marker_ps1
+    # NSI: finish PS1 non-zero Abort is its marker-write surface.
+    assert "第一百一十一批 C" in NSI, "NSI 收尾处未登记 marker 写失败告知口径"
+    finish = NSI[NSI.index("-SkipCopy -SetupMutexHeld"):]
+    assert "安装收尾失败" in finish[:600] and "Abort" in finish[:600], (
+        "NSI 收尾 PS1 非零未中止，marker 写失败会静默报成功")
