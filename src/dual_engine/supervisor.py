@@ -5438,22 +5438,56 @@ class SidecarSupervisor:
                     return
                 next_probe = (time.monotonic()
                               + self._config.health_probe_interval_s)
-        except Exception as exc:  # monitor must never die silently
+        except BaseException as exc:  # monitor must never die silently
+            # BaseException twin (117B): this landing only
+            # caught Exception, but the state observer is
+            # user code and _notify_state guards Exception
+            # only -- an observer calling sys.exit() in
+            # this thread, a global-estop probe raising
+            # SystemExit, or a client health call raising
+            # a BaseException subclass escaped it and
+            # killed the one supervision thread with no
+            # landing: state stayed RUNNING over the
+            # respawned child, needs_manual_restart=False,
+            # and the next crash rested in RUNNING over a
+            # corpse (status "restarting" forever, ensure
+            # only timing out) with no recovery surface.
+            # Land the same FAILED truth whatever the
+            # monitor dies of, then re-raise a
+            # BaseException untouched (this thread exits
+            # either way; swallowing it would hide the
+            # death). A terminal STOPPED/FAILED landing
+            # already made with nothing standing (the
+            # cleanup notify itself) is not overwritten.
             logger.exception("dual-engine sidecar monitor failed")
             with self._lock:
                 if generation != self._generation:
-                    return
-                # No recovery will re-measure these (49B): the
-                # dead child's metrics must not stand beside
-                # the honest FAILED below.
-                self.cold_start_ms = None
-                self._node_version = None
-                self._last_error = f"sidecar monitor failed: {exc}"[:300]
-                self._recovery_blocked_by_survivor = False
-                self._cleanup_survivor_only = False
-            # Honest FAILED (needs manual restart), never stuck
-            # RESTARTING with a dead monitor and no recovery surface.
-            self._set_state(SupervisorState.FAILED)
+                    if isinstance(exc, Exception):
+                        return
+                    raise
+                terminal = (
+                    self._state in (SupervisorState.STOPPED,
+                                    SupervisorState.FAILED)
+                    and self._child is None
+                    and not self._survivors)
+                if not terminal:
+                    # No recovery will re-measure these
+                    # (49B): the dead child's metrics must
+                    # not stand beside the honest FAILED
+                    # below.
+                    self.cold_start_ms = None
+                    self._node_version = None
+                    self._last_error = (
+                        f"sidecar monitor failed: {exc}")[:300]
+                    self._recovery_blocked_by_survivor = False
+                    self._cleanup_survivor_only = False
+            if not terminal:
+                # Honest FAILED (needs manual restart),
+                # never stuck RESTARTING with a dead
+                # monitor and no recovery surface.
+                self._set_state(SupervisorState.FAILED)
+            if not isinstance(exc, Exception):
+                raise
 
     def _probe_health(self, child: _Child, generation: int) -> bool:
         """Watchdog probe; True when the wedged child was killed.

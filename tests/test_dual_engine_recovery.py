@@ -10953,3 +10953,63 @@ def test_interrupted_call_slot_grant_releases_only_granted_slot(
     finally:
         monkeypatch.undo()
         sup.stop()
+
+
+def test_monitor_base_exception_death_lands_failed_manual_restart():
+    # 117B: the monitor loop lands honest FAILED when it dies
+    # on an Exception ("monitor must never die silently"), but
+    # a BaseException escaping it -- the state observer is
+    # user code and _notify_state only guards Exception, so an
+    # observer calling sys.exit() in the monitor thread, a
+    # global-estop probe raising SystemExit, or a client
+    # health call raising a BaseException subclass all escape
+    # the Exception landing -- killed the one supervision
+    # thread with no landing at all: state stayed RUNNING over
+    # the respawned child, needs_manual_restart=False, and
+    # the next crash rested in RUNNING over a corpse (status
+    # "restarting" forever, ensure only timing out) with no
+    # recovery surface. Monitor death must land the same
+    # FAILED/manual-restart truth whatever it dies of, then
+    # re-raise untouched; a terminal STOPPED/FAILED landing
+    # already made (cleanup notify) must not be overwritten.
+    class _MonitorKill(BaseException):
+        pass
+
+    armed: list[bool] = []
+
+    def observer(state: SupervisorState) -> None:
+        if armed and state is SupervisorState.RUNNING:
+            armed.clear()
+            raise _MonitorKill()
+
+    sup = SidecarSupervisor(FAST, on_state_change=observer)
+    sup.start()
+    try:
+        old_pid = sup.pid
+        assert sup.health()["status"] == "ok"
+        # Arm only for the monitor respawn's RUNNING notify:
+        # the atomic install already landed RUNNING + the new
+        # child when the observer kills the monitor thread.
+        armed.append(True)
+        sup.kill_child_for_test()
+        assert wait_until(
+            lambda: sup.status()["state"] == "failed"
+            and sup.status()["needs_manual_restart"] is True,
+            timeout_s=10.0), sup.status()
+        assert sup._monitor is not None
+        assert not sup._monitor.is_alive(), sup.status()
+        assert sup.pid not in (None, old_pid), sup.status()
+        assert "monitor failed" in (
+            sup.status()["last_error"] or ""), sup.status()
+        # Manual restart is the recovery surface and works:
+        # stop-first joins the dead monitor, respawns fresh.
+        assert sup.restart()["status"] == "ok"
+        assert sup.state is SupervisorState.RUNNING
+        assert sup.status()["needs_manual_restart"] is False
+        assert sup.health()["status"] == "ok"
+        sup.stop()
+        assert wait_until(sup.is_fully_stopped, timeout_s=5.0), (
+            sup.status())
+    finally:
+        armed.clear()
+        sup.stop()
