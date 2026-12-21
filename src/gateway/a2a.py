@@ -667,15 +667,24 @@ class PushHub:
     def __init__(self, maxsize: int = PUSH_QUEUE_MAXSIZE,
                  bus: Any = None) -> None:
         self._maxsize = max(1, int(maxsize))
-        if bus is None:
-            from src.kernels.event import get_event_bus
-
-            bus = get_event_bus()
-        self._bus = bus
+        # 注入 bus（测试隔离）固定用注入的；默认 hub 不在 import 时
+        # 绑死当时的全局 bus——网关 lifespan shutdown 会停掉内核
+        # 单例、重启后 get_event_bus() 是新实例，绑死旧实例的 hub
+        # 之后每次 publish 都撞 "event bus is stopped"（CI shard
+        # paperclip budget 6 例同根）。默认形态每次现取当前单例。
+        self._injected_bus = bus
         self._lock = threading.Lock()
         # queue -> bus subscription id (delivery buffers only; the
         # subscriber registry itself is the bus's).
-        self._subs: Dict[int, Tuple["queue.Queue[Dict[str, Any]]", str]] = {}
+        self._subs: Dict[int, Tuple["queue.Queue[Dict[str, Any]]", str, Any]] = {}
+
+    @property
+    def _bus(self) -> Any:
+        if self._injected_bus is not None:
+            return self._injected_bus
+        from src.kernels.event import get_event_bus
+
+        return get_event_bus()
 
     @staticmethod
     def _stripped(event: Dict[str, Any]) -> Dict[str, Any]:
@@ -775,9 +784,10 @@ class PushHub:
                 except queue.Full:
                     pass
 
-        sub_id = self._bus.subscribe("*", _handler)
+        bus = self._bus
+        sub_id = bus.subscribe("*", _handler)
         with self._lock:
-            self._subs[id(q)] = (q, sub_id)
+            self._subs[id(q)] = (q, sub_id, bus)
         # 只重放快照（overview/team snapshot）：刚连上要先知道当前状态。
         # notice / updated 是瞬时事件，重放旧的会让客户端看到过时的提醒。
         # 重放按订阅者受众过滤且每类只给最新可见一份（与轮询同
@@ -791,7 +801,9 @@ class PushHub:
         with self._lock:
             entry = self._subs.pop(id(q), None)
         if entry is not None:
-            self._bus.unsubscribe(entry[1])
+            # 在订阅发生的那个 bus 上退订（默认 hub 跨重启换单例后
+            # 当前 bus 上没有这条订阅）。
+            entry[2].unsubscribe(entry[1])
 
     def publish(self, event_type: str, data: Dict[str, Any],
                 audience: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:

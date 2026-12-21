@@ -1984,6 +1984,96 @@
       "sbom_component_name": "paperclip/dual-engine-offline-status",
       "type": "upstream_core_port",
       "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/gateway/chat_nav.py Python judgement deleted (chat navigation judgement (explicit open/show intent gate, first page in catalogue order whose trigger phrases hit wins, Operations precedes Overview)); module is now an adapter over src/dual_engine/chat_nav.py",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-chat-nav",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form only, no verbatim copy; JARVIS chat navigation judgement (explicit open/show intent gate, first page in catalogue order whose trigger phrases hit wins, Operations precedes Overview) preserved.",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/chat-nav.ts (IPC chat.nav; Python adapter src/dual_engine/chat_nav.py + src/gateway/chat_nav.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-chat-nav",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/gateway/owner_entries.py Python judgement deleted (owner entries visibility judgement (internal entries and merged double doors hidden from the owner view in registry order, include_internal returns all, filtered counts)); module is now an adapter over src/dual_engine/owner_entries.py",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-owner-entries",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form only, no verbatim copy; JARVIS owner entries visibility judgement (internal entries and merged double doors hidden from the owner view in registry order, include_internal returns all, filtered counts) preserved.",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/owner-entries.ts (IPC owner.entries; Python adapter src/dual_engine/owner_entries.py + src/gateway/owner_entries.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-owner-entries",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/gateway/plugin_list.py Python judgement deleted (plugin list visibility judgement (activatable/active/builtin entries visible in registry order, historical placeholders hidden, total/active/hidden counts)); module is now an adapter over src/dual_engine/plugin_list.py",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-plugin-list",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form only, no verbatim copy; JARVIS plugin list visibility judgement (activatable/active/builtin entries visible in registry order, historical placeholders hidden, total/active/hidden counts) preserved.",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/plugin-list.ts (IPC plugins.list; Python adapter src/dual_engine/plugin_list.py + src/gateway/plugin_list.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-plugin-list",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/gateway/meetings.py Python judgement deleted (meeting link platform judgement (Meet over Teams over Zoom priority regardless of position in the event text, empty platform when no link is found, join-hint variant selection, batch counts)); module is now an adapter over src/dual_engine/meeting_link.py",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-meeting-link",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form only, no verbatim copy; JARVIS meeting link platform judgement (Meet over Teams over Zoom priority regardless of position in the event text, empty platform when no link is found, join-hint variant selection, batch counts) preserved.",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/meeting-link.ts (IPC meetings.link; Python adapter src/dual_engine/meeting_link.py + src/gateway/meetings.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-meeting-link",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/gateway/projects.py Python judgement deleted (project summary judgement (goal task counts with completed_unattributed counted completed, artifact filtering, output dedupe in first-appearance order with artifact-owner over goal-owner over default choice, last-activity max with Python float() coercion, 20-output preview truncation, list sort by last activity descending stable)); module is now an adapter over src/dual_engine/project_summary.py",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-project-summary",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form only, no verbatim copy; JARVIS project summary judgement (goal task counts with completed_unattributed counted completed, artifact filtering, output dedupe in first-appearance order with artifact-owner over goal-owner over default choice, last-activity max with Python float() coercion, 20-output preview truncation, list sort by last activity descending stable) preserved.",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/project-summary.ts (IPC projects.summary; Python adapter src/dual_engine/project_summary.py + src/gateway/projects.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-project-summary",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/integrations/connect_apps.py + src/gateway/connect_apps.py Python judgement deleted (connect-apps summary judgement (nine-status zero-filled counts with unknown statuses appended in first-seen order, total accounts, needs-attention subset, exception-centre attention/open-incident selection, Activepieces revoked-filtered connected-over-probe status with latest-updated fallback incl. Python max tie/NaN semantics, status labels, verified/can-connect, statuses/labels/tool policy catalogue)); modules are now adapters over src/dual_engine/connect_apps_summary.py",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-connect-apps-summary",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form only, no verbatim copy; JARVIS connect-apps summary judgement (nine-status zero-filled counts with unknown statuses appended in first-seen order, total accounts, needs-attention subset, exception-centre attention/open-incident selection, Activepieces revoked-filtered connected-over-probe status with latest-updated fallback incl. Python max tie/NaN semantics, status labels, verified/can-connect, statuses/labels/tool policy catalogue) preserved.",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/connect-apps-summary.ts (IPC connectapps.summary; Python adapter src/dual_engine/connect_apps_summary.py + src/integrations/connect_apps.py + src/gateway/connect_apps.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-connect-apps-summary",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
     }
   ],
   "date": "2026-12-19",

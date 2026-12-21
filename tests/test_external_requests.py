@@ -21,6 +21,15 @@ import pytest
 ROOT = Path(__file__).resolve().parent.parent
 TRADE_ADAPTER = "skills/trade-sourcing/scripts/request_pricing.py"
 
+# 公开快照有意排除 skills/trade-*（外贸业务技能不随开源仓发布），
+# 本套件的定价真相经 trade-sourcing 适配器接入（quote.py 唯一价格
+# 真相）。适配器整目录缺席 = 快照形态：只 skip 真依赖适配器的用例
+# （er 夹具，写明原因；与 test_trade_skills 同口径），不依赖适配器
+# 的通用面用例照常真跑；目录在而文件缺 = 仓内真损坏，不 skip、
+# 照常真红。核心 fail-closed 语义（坏适配器路径拒绝配置）不因
+# skip 改变，仍由产品代码保证。
+TRADE_SKILL_PRESENT = (ROOT / "skills/trade-sourcing").is_dir()
+
 # 模拟目录（配置数据，非核心硬编码）：成本为模拟 1688 价。
 CATALOG = [
     {"sku": "CUSHION-01", "name": "Cushion Foundation",
@@ -53,6 +62,11 @@ def store(tmp_path):
 
 @pytest.fixture()
 def er(store):
+    if not TRADE_SKILL_PRESENT:
+        pytest.skip(
+            "skills/trade-sourcing excluded from this snapshot "
+            "(trade skills are not shipped in the public "
+            "repository); pricing adapter unavailable")
     from src.ai import external_requests as mod
 
     mod.configure_profile(

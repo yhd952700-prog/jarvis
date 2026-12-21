@@ -27,15 +27,13 @@ REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 sys.path.insert(0, REPO)
 
 from scripts.acceptance.account_tree_e2e import (  # noqa: E402
-    PASSWORDS,
     Instance,
     Report,
     configure_harness,
     request,
 )
 
-ROOT_KEY = "sk-readable-export-root-plain-000001"
-MEMBER_KEY = "sk-readable-export-member-plain-0002"
+ROOT_KEY = "sk-readable-export-owner-plain-000001"
 GOAL_ID = "goal-readable-1"
 
 
@@ -66,9 +64,9 @@ def seed_goals(inst: Instance) -> None:
     path = os.path.join(inst.env["JARVIS_WORKSPACE_ROOT"], "jarvis_goals.json")
     tasks = [
         {"task_id": "t1", "status": "completed", "capability": "research",
-         "owner_account_id": "root1"},
+         "owner_account_id": "owner"},
         {"task_id": "t2", "status": "completed", "capability": "write",
-         "owner_account_id": "root1"},
+         "owner_account_id": "owner"},
     ]
     payload = {
         GOAL_ID: {
@@ -78,7 +76,7 @@ def seed_goals(inst: Instance) -> None:
             "scope": "",
             "created_at": "2026-11-01T09:00:00+00:00",
             "updated_at": "2026-11-01T09:20:00+00:00",
-            "owner_account_id": "root1",
+            "owner_account_id": "owner",
             "tasks": tasks,
             "artifacts": [],
         }
@@ -120,89 +118,62 @@ def main(argv: Optional[List[str]] = None) -> int:
     workdir = os.path.join(inst.root, "exported")
     os.makedirs(workdir, exist_ok=True)
     try:
-        # ---------------- 造数据（真实 HTTP） ----------------
-        status, registered = request(
-            "POST", inst.base + "/v1/accounts/register",
-            {"principal": "root1", "password": PASSWORDS[0], "display_name": "主账号"},
-        )
-        recovery_code = str(registered.get("recovery_code") or "")
-        _, login = request(
+        # ---------------- 造数据（真实 HTTP，单人契约） ----------------
+        # legacy12：无注册/密码登录，主人经回环 local-session 直达；
+        # 删除面顺带断言保持删除，不复活账号树造数。
+        status, _ = request(
             "POST", inst.base + "/v1/auth/login",
-            {"principal": "root1", "secret": PASSWORDS[0]},
+            {"principal": "owner", "secret": "not-a-real-password"},
         )
-        root_token = login.get("access_token") or ""
-        report.check("准备", "根账号就绪", (status, bool(root_token)), (200, True))
-
-        _, created = request(
-            "POST", inst.base + "/v1/accounts",
-            {"principal": "member1", "role": "manager", "allow_key_sharing": True},
-            token=root_token,
+        report.check("准备", "无密码登录面（404）", status, 404)
+        status, sess = request(
+            "POST", inst.base + "/v1/auth/local-session", {"client": "web"},
+            headers={"Origin": inst.base},
         )
-        _, activated = request(
-            "POST", inst.base + "/v1/accounts/activate",
-            {"principal": "member1", "code": created.get("activation_code") or "",
-             "password": PASSWORDS[1]},
-        )
-        member_token = activated.get("token") or ""
+        root_token = sess.get("access_token") or ""
+        report.check("准备", "本机会话直达主人",
+                     (status, bool(root_token), sess.get("principal")),
+                     (200, True, "owner"))
 
         _, root_model = request(
             "POST", inst.base + "/api/v2/model-hub/catalog",
-            {"name": "root-key", "provider": "mock", "model": "mock-1",
-             "api_key": ROOT_KEY, "owner_principal": "root1"},
+            {"name": "owner-key", "provider": "mock", "model": "mock-1",
+             "api_key": ROOT_KEY, "owner_principal": "owner"},
             token=root_token,
         )
         root_model_id = root_model.get("id") or ""
-        _, member_model = request(
-            "POST", inst.base + "/api/v2/model-hub/catalog",
-            {"name": "member-key", "provider": "mock", "model": "mock-1",
-             "api_key": MEMBER_KEY, "owner_principal": "member1"},
-            token=member_token,
-        )
-        member_model_id = member_model.get("id") or ""
-        report.check("准备", "两个账号各配一个模型",
-                     (bool(root_model_id), bool(member_model_id)), (True, True),
-                     f"member 状态码={member_model.get('code') or member_model.get('detail')}")
+        report.check("准备", "主人配一个模型", bool(root_model_id), True,
+                     f"状态码={root_model.get('code') or root_model.get('detail')}")
 
         for session_id, message in (
-            ("root-alpha", "帮我记下：客户 A 的续约窗口在 12 月。"),
-            ("root-beta", "再记一条：本周五要交复盘。"),
+            ("owner-alpha", "帮我记下：客户 A 的续约窗口在 12 月。"),
+            ("owner-beta", "再记一条：本周五要交复盘。"),
         ):
             request("POST", inst.base + "/v1/chat",
                     {"message": message, "session_id": session_id,
                      "model_id": root_model_id, "use_knowledge": False},
                     token=root_token)
-        request("POST", inst.base + "/v1/chat",
-                {"message": "成员自己的私事", "session_id": "member-gamma",
-                 "model_id": member_model_id, "use_knowledge": False},
-                token=member_token)
 
         request("POST", inst.base + "/v1/memory/entries",
                 {"text": "客户 A 续约窗口在 12 月", "source": "chat", "tags": ["客户"]},
                 token=root_token)
-        request("POST", inst.base + "/v1/memory/entries",
-                {"text": "成员的私密记忆", "source": "chat", "tags": []},
-                token=member_token)
 
         request("POST", inst.base + "/v1/employees",
                 {"name": "研究助手", "agent_count": 1, "agent_types": ["research"],
                  "role_description": "负责资料检索与摘要"},
                 token=root_token)
-        request("POST", inst.base + "/v1/employees",
-                {"name": "成员助手", "agent_count": 1, "agent_types": ["research"],
-                 "role_description": "成员自己的员工"},
-                token=member_token)
 
         # ---------------- 导出 ----------------
         export_started = time.perf_counter()
         status, blob, headers = download_zip(
-            inst.base + "/v1/accounts/export/all", root_token, {"include_files": False}
+            inst.base + "/v1/owner/export/all", root_token, {"include_files": False}
         )
         export_ms = round((time.perf_counter() - export_started) * 1000, 1)
         filename = (headers.get("Content-Disposition") or "")
         report.check("导出", "导出返回 ZIP", (status, headers.get("Content-Type")), (200, "application/zip"),
                      f"bytes={len(blob)}，{export_ms} ms")
         report.check("导出", "文件名不含账号名",
-                     any(name in filename for name in ("root1", "member1")), False,
+                     "owner" in filename, False,
                      filename)
 
         folder = os.path.join(workdir, "my-data")
@@ -243,13 +214,10 @@ def main(argv: Optional[List[str]] = None) -> int:
 
         # 2) 只有自己的数据
         root_md = "\n".join(texts[n] for n in conversation_files)
-        report.check("数据边界", "根导出含自己的两个会话",
-                     ("root-alpha" in root_md, "root-beta" in root_md), (True, True))
-        report.check("数据边界", "根导出不含成员会话", "member-gamma" in blob_scan, False)
-        report.check("数据边界", "根导出不含成员记忆", "成员的私密记忆" in blob_scan, False)
-        report.check("数据边界", "根导出不含成员员工", "成员助手" in blob_scan, False)
+        report.check("数据边界", "主人导出含自己的两个会话",
+                     ("owner-alpha" in root_md, "owner-beta" in root_md), (True, True))
         memories_doc = json.loads(texts["memories.json"])
-        report.check("数据边界", "根记忆条数", len(memories_doc.get("entries") or []), 1,
+        report.check("数据边界", "主人记忆条数", len(memories_doc.get("entries") or []), 1,
                      (memories_doc.get("entries") or [{}])[0].get("text", "")[:40])
         goals_doc = json.loads(texts["goals.json"])
         report.check("数据边界", "目标随包导出",
@@ -261,23 +229,21 @@ def main(argv: Optional[List[str]] = None) -> int:
         names_in_emp = sorted(
             str(row.get("name") or "") for row in employees_doc.get("employees") or []
         )
-        report.check("员工可读", "employees.md/json 只有自己的员工",
-                     (names_in_emp, "研究助手" in texts.get("employees.md", "")),
-                     (["研究助手"], True))
+        # 内置员工随主人导出是现行产品面；断言自己建的员工在内。
+        report.check("员工可读", "employees.md/json 含自己的员工",
+                     ("研究助手" in names_in_emp,
+                      "研究助手" in texts.get("employees.md", "")),
+                     (True, True), f"employees={names_in_emp}")
 
         # 3) 不含凭据、不含用户名与绝对路径
         leaked = [
             label for label, needle in (
-                ("根 Key", ROOT_KEY), ("成员 Key", MEMBER_KEY),
-                ("根密码", PASSWORDS[0]), ("成员密码", PASSWORDS[1]),
+                ("主人 Key", ROOT_KEY),
                 ('api_key 字段', '"api_key"'),
-                ("恢复码明文", recovery_code),
             )
             if needle and needle in blob_scan
         ]
-        report.check("隐私", "注册确实返回了恢复码（扫描才有意义）", bool(recovery_code), True,
-                     f"长度={len(recovery_code)}")
-        report.check("隐私", "不含 API Key / 密码 / 恢复码", leaked, [],
+        report.check("隐私", "不含 API Key", leaked, [],
                      f"扫描 {len(blob_scan)} 字符 / {len(names)} 个条目")
         usernames = username_fragments()
         path_hits = [
@@ -306,11 +272,11 @@ def main(argv: Optional[List[str]] = None) -> int:
         readme = texts.get("README.md", "")
         report.check(
             "回导口径",
-            "README 明确「完整换机=命令行加密备份」",
+            "README 明确「完整换机=核心数据迁移包」",
             (
                 "只读归档" in readme,
-                "想完整搬到另一台机器" in readme,
-                "命令行加密备份" in readme,
+                "想把核心数据迁移到另一台机器" in readme,
+                "核心数据迁移包" in readme,
                 "backup create --encrypt" in readme,
             ),
             (True, True, True, True),
@@ -318,8 +284,8 @@ def main(argv: Optional[List[str]] = None) -> int:
         )
         report.check(
             "回导口径",
-            "manifest.migration_hint 也指向命令行加密备份",
-            "命令行加密备份" in str(manifest.get("migration_hint") or "")
+            "manifest.migration_hint 也指向核心数据迁移包",
+            "核心数据迁移包" in str(manifest.get("migration_hint") or "")
             and "backup create --encrypt"
             in str(manifest.get("migration_hint") or ""),
             True,
@@ -341,21 +307,11 @@ def main(argv: Optional[List[str]] = None) -> int:
         report.check("回导", "导入后记忆仍只有一条",
                      len(listed_mem.get("entries") or []), 1)
 
-        # 6) 成员视角：导出只含自己
-        status, member_blob, _ = download_zip(
-            inst.base + "/v1/accounts/export/all", member_token, {"include_files": False}
+        # 6) 无令牌视角：导出面拒绝未授权（单人契约下无第二账号可比）
+        status, _, _ = download_zip(
+            inst.base + "/v1/owner/export/all", "", {"include_files": False}
         )
-        with zipfile.ZipFile(__import__("io").BytesIO(member_blob)) as archive:
-            member_names = archive.namelist()
-            member_scan = "\n".join(
-                archive.read(name).decode("utf-8", errors="replace")
-                for name in member_names
-                if name.endswith(("/", ".md", ".json", ".csv"))
-            )
-        report.check("成员视角", "成员导出不含根会话/记忆/员工",
-                     ("root-alpha" in member_scan, "客户 A 续约" in member_scan,
-                      "研究助手" in member_scan),
-                     (False, False, False), f"条目={len(member_names)}")
+        report.check("未授权视角", "无令牌导出被拒（401）", status, 401)
 
         failed = report.failed()
         print("\n=== 人可读导出验收 ===")

@@ -49,6 +49,13 @@ on:
       - "src/documents/generate.py"
       - "src/mcp_client/presets.py"
       - "src/gateway/offline.py"
+      - "src/gateway/chat_nav.py"
+      - "src/gateway/owner_entries.py"
+      - "src/gateway/plugins.py"
+      - "src/gateway/meetings.py"
+      - "src/gateway/projects.py"
+      - "src/gateway/connect_apps.py"
+      - "src/integrations/connect_apps.py"
       - "src/evaluation/human_eval.py"
       - "src/ai/ops_console.py"
       - "src/ai/rss_monitor.py"
@@ -249,6 +256,13 @@ on:
       - "src/documents/generate.py"
       - "src/mcp_client/presets.py"
       - "src/gateway/offline.py"
+      - "src/gateway/chat_nav.py"
+      - "src/gateway/owner_entries.py"
+      - "src/gateway/plugins.py"
+      - "src/gateway/meetings.py"
+      - "src/gateway/projects.py"
+      - "src/gateway/connect_apps.py"
+      - "src/integrations/connect_apps.py"
       - "src/evaluation/human_eval.py"
       - "src/ai/ops_console.py"
       - "src/ai/rss_monitor.py"
@@ -598,6 +612,12 @@ jobs:
             tests/test_dual_engine_document_limits.py \
             tests/test_dual_engine_mcp_preset.py \
             tests/test_dual_engine_offline_status.py \
+            tests/test_dual_engine_chat_nav.py \
+            tests/test_dual_engine_owner_entries.py \
+            tests/test_dual_engine_plugin_list.py \
+            tests/test_dual_engine_meeting_link.py \
+            tests/test_dual_engine_project_summary.py \
+            tests/test_dual_engine_connect_apps_summary.py \
             tests/test_dual_engine_protocol_jsonschema_equivalence.py \
             tests/test_dual_engine_recovery.py \
             tests/test_dual_engine_routines_schedule.py \

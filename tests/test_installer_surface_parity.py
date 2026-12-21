@@ -4955,7 +4955,7 @@ def test_shortcut_create_failure_surfaced_all_faces() -> None:
         assert "$shortcutCreateFailed +=" in window, (
             "PS1 建链失败未收集汇总")
     # Group dir creation failure is collected, not a hard abort.
-    group_dir = PS1.index("New-Item -ItemType Directory -Force -Path $groupDir")
+    group_dir = PS1.index("New-Item -ItemType Directory -Force -Path (ConvertTo-EscapedPath $groupDir)")  # 127C 通配转义
     assert "try {" in PS1[max(0, group_dir - 400):group_dir], (
         "PS1 组目录创建未置于 try 内")
     # Common empty group dir removal failure joins the residue set.
@@ -5385,3 +5385,412 @@ def test_backup_root_preflight_all_faces() -> None:
     preflight = NSI[NSI.index("-PreflightOnly"):]
     assert "$JarvisBackupArg" in preflight[:200], (
         "NSI /BACKUPS= 未进 PS1 预检，备份根预检被绕过")
+
+
+def test_program_dir_inside_data_dir_rejected_all_faces() -> None:
+    """122C: program-inside-data nesting must be rejected on
+    every face before stop/clear/copy.
+
+    The zip PS1 preflight rejects nesting both ways (data in
+    program and program in data; the NSI face shares it via
+    -PreflightOnly).  The ISS wizard data page and
+    PrepareToInstall only checked data-inside-program: picking
+    program D:\\MyData\\Jarvis with data D:\\MyData in the
+    wizard, or silent /DIR=D:\\JarvisData\\Jarvis
+    /DATA=D:\\JarvisData, installed successfully with the
+    program tree inside the data tree -- uninstall's
+    delete-data offer then DelTrees the whole data directory
+    including the program and the uninstaller itself, and
+    upgrade root-clearing runs inside the data tree.  All
+    faces must reject program-inside-data with zero changes,
+    naming a dedicated program directory instead."""
+    # ISS: wizard data page rejects the reverse nesting too,
+    # not only data-inside-program.
+    assert "第一百二十二批 C" in ISS, "ISS 程序在数据内处未登记三面口径"
+    page = ISS[ISS.index("function NextButtonClick"):]
+    page = page[:page.index("function IsConflictingDir")]
+    assert "IsSameOrChildDir(WizardForm.DirEdit.Text, Dir)" in page, (
+        "ISS 向导数据页未查程序目录在数据目录内，放行嵌套安装")
+    assert "程序目录不能放在数据目录里" in page, (
+        "ISS 向导程序在数据内未点名告知")
+    # ISS: PrepareToInstall (silent installs skip the wizard)
+    # rejects it before the stop block.
+    prep = ISS[ISS.index("function PrepareToInstall"):]
+    prep = prep[:prep.index("procedure CurPageChanged")]
+    assert "IsSameOrChildDir(Dir, ResolvedDataDir)" in prep, (
+        "ISS 静默安装未查程序目录在数据目录内，放行嵌套安装")
+    assert "程序目录不能放在数据目录里" in prep, (
+        "ISS 静默程序在数据内未点名告知")
+    assert prep.index("IsSameOrChildDir(Dir, ResolvedDataDir)") < prep.index(
+        "src.desktop stop"), "ISS 程序在数据内预检不在停服之前"
+    # Zip PS1: already rejects both ways; register the口径.
+    assert "第一百二十二批 C" in PS1, "PS1 程序在数据内处未登记三面口径"
+    assert "Test-SameOrChildDir $InstallDir $DataDir" in PS1, (
+        "PS1 程序目录在数据目录内未拒绝")
+    assert PS1.index("Test-SameOrChildDir $InstallDir $DataDir") < PS1.index(
+        "if ($PreflightOnly)"), "PS1 程序在数据内预检不在预检退出之前"
+    # NSI: /DATA= reaches the shared PS1 preflight before
+    # stop/clear/extract, so the same rejection applies.
+    assert "第一百二十二批 C" in NSI, "NSI 程序在数据内处未登记三面口径"
+    preflight = NSI[NSI.index("-SkipCopy -PreflightOnly"):]
+    assert "$JarvisDataArg" in preflight[:200], (
+        "NSI /DATA= 未进 PS1 预检，程序在数据内预检被绕过")
+
+
+def test_backup_root_nesting_with_program_data_rejected_all_faces() -> None:
+    """123C: the backup root must not nest with the program
+    or data directory in either direction, on any face.
+
+    Program/data nesting is rejected both ways (122C) and the
+    backup root passes name/writable preflight (121C), but no
+    face checked the backup root against the other two trees:
+    /BACKUPS=D:\\Jarvis\\backups (inside the program tree) or
+    D:\\JarvisData\\backups (inside the data tree) installed
+    fine, so uninstall's program-tree delete / delete-data
+    DelTree wiped every upgrade backup with it, and a data
+    snapshot would recursively include the backup root.
+    The reverse also passed: program or data inside the
+    backup root (e.g. data D:\\JarvisBackups\\data with the
+    derived root D:\\JarvisBackups) puts live trees inside
+    the tree backup retention manages.  All faces must reject
+    backup/program and backup/data nesting both ways with
+    zero changes, naming a dedicated backup directory."""
+    # ISS: PrepareToInstall rejects all four nestings before
+    # the stop block (silent installs skip the wizard).
+    assert "第一百二十三批 C" in ISS, "ISS 备份根嵌套处未登记三面口径"
+    prep = ISS[ISS.index("function PrepareToInstall"):]
+    prep = prep[:prep.index("procedure CurPageChanged")]
+    for expr in (
+        "IsSameOrChildDir(BackupRoot, Dir)",
+        "IsSameOrChildDir(BackupRoot, ResolvedDataDir)",
+        "IsSameOrChildDir(Dir, BackupRoot)",
+        "IsSameOrChildDir(ResolvedDataDir, BackupRoot)",
+    ):
+        assert expr in prep, f"ISS 备份根嵌套未拒绝：{expr}"
+        assert prep.index(expr) < prep.index("src.desktop stop"), (
+            f"ISS 备份根嵌套预检不在停服之前：{expr}")
+    assert "备份目录不能放在程序目录里" in prep, (
+        "ISS 备份在程序内未点名告知")
+    assert "备份目录不能放在数据目录里" in prep, (
+        "ISS 备份在数据内未点名告知")
+    # Zip PS1: same four rejections in preflight, before the
+    # writable probes and the PreflightOnly return.
+    assert "第一百二十三批 C" in PS1, "PS1 备份根嵌套处未登记三面口径"
+    for expr in (
+        "Test-SameOrChildDir $BackupRoot $InstallDir",
+        "Test-SameOrChildDir $BackupRoot $DataDir",
+        "Test-SameOrChildDir $InstallDir $BackupRoot",
+        "Test-SameOrChildDir $DataDir $BackupRoot",
+    ):
+        assert expr in PS1, f"PS1 备份根嵌套未拒绝：{expr}"
+        assert PS1.index(expr) < PS1.index(
+            "Assert-DirWritablePreflight $BackupRoot"), (
+            f"PS1 备份根嵌套预检不在可写探写之前：{expr}")
+    assert "备份目录不能放在程序目录里" in PS1, (
+        "PS1 备份在程序内未点名告知")
+    assert "备份目录不能放在数据目录里" in PS1, (
+        "PS1 备份在数据内未点名告知")
+    # NSI: /BACKUPS= and /DATA= reach the shared PS1
+    # preflight (with $INSTDIR) before stop/clear/extract,
+    # so the same rejections apply on that face.
+    assert "第一百二十三批 C" in NSI, "NSI 备份根嵌套处未登记三面口径"
+    preflight = NSI[NSI.index("-SkipCopy -PreflightOnly"):]
+    assert "$JarvisBackupArg" in preflight[:200], (
+        "NSI /BACKUPS= 未进 PS1 预检，备份根嵌套预检被绕过")
+    assert "$JarvisDataArg" in preflight[:200], (
+        "NSI /DATA= 未进 PS1 预检，备份根嵌套预检被绕过")
+
+
+def test_data_backup_dangerous_roots_rejected_all_faces() -> None:
+    """124C: data and backup dirs must not be dangerous roots.
+
+    The program dir rejects drive roots, the Windows tree and
+    exact user roots (24C) and data rejects the Program Files
+    tree, but data/backup accepted D:\\, C:\\Windows\\...,
+    %USERPROFILE%, Desktop, Documents, %LOCALAPPDATA%,
+    %APPDATA% and %TEMP% themselves on every face.  The app
+    then writes the account DB and keys into a shared root,
+    and uninstall delete-data diverges: NSI refuses to offer
+    deleting such roots (95C) so secrets have no supported
+    clean path, while ISS offered DelTree on the whole
+    profile/Desktop/Windows tree.  All faces must reject
+    dangerous data/backup roots with zero changes, and ISS
+    uninstall must skip such candidates like NSI."""
+    # ISS: shared predicate mirrors the program-dir guard set
+    # (drive root, Windows/System32 tree, exact user roots).
+    assert "第一百二十四批 C" in ISS, "ISS 危险根处未登记三面口径"
+    assert "function IsDangerousDedicatedDir" in ISS, (
+        "ISS 缺数据/备份危险根判定")
+    pred = ISS[ISS.index("function IsDangerousDedicatedDir"):]
+    pred = pred[:pred.index("function DriveKindHint")]
+    for needle in ("'{win}'", "'{sys}'", "'{%USERPROFILE}'",
+                   "'{userdocs}'", "'{userdesktop}'",
+                   "'{localappdata}'", "'{userappdata}'",
+                   "'{tmp}'"):
+        assert needle in pred, f"ISS 危险根集缺 {needle}"
+    # ISS wizard data page + PrepareToInstall (silent) reject
+    # data and backup dangerous roots before the stop block.
+    wizard = ISS[ISS.index("function NextButtonClick"):]
+    wizard = wizard[:wizard.index("function InitializeUninstall")]
+    assert "IsDangerousDedicatedDir(Dir)" in wizard, (
+        "ISS 向导数据页未拒绝危险数据根")
+    prep = ISS[ISS.index("function PrepareToInstall"):]
+    prep = prep[:prep.index("procedure CurPageChanged")]
+    for expr in ("IsDangerousDedicatedDir(ResolvedDataDir)",
+                 "IsDangerousDedicatedDir(BackupRoot)"):
+        assert expr in prep, f"ISS 预检未拒绝：{expr}"
+        assert prep.index(expr) < prep.index("src.desktop stop"), (
+            f"ISS 危险根预检不在停服之前：{expr}")
+    assert "数据目录不能是盘根、系统目录或用户目录根" in prep, (
+        "ISS 数据危险根未点名告知")
+    assert "备份目录不能是盘根、系统目录或用户目录根" in prep, (
+        "ISS 备份危险根未点名告知")
+    # ISS uninstall delete-data skips dangerous candidates
+    # (legacy/tampered registry), mirroring the NSI 95C list,
+    # instead of offering DelTree on a shared root.
+    uninst = ISS[ISS.index("Candidates[0] := UninstallDataDir"):]
+    assert "IsDangerousDedicatedDir(Candidates[I])" in uninst, (
+        "ISS 卸载删数据未跳过危险根候选")
+    assert uninst.index(
+        "IsDangerousDedicatedDir(Candidates[I])") < uninst.index(
+        "DelTree(Dir, True, True, True)"), (
+        "ISS 卸载危险根护栏不在 DelTree 之前")
+    # Zip PS1: Assert-SafeDataDir grows the same set and the
+    # backup root gets the same assert in preflight, before
+    # the writable probes / PreflightOnly return.
+    assert "第一百二十四批 C" in PS1, "PS1 危险根处未登记三面口径"
+    assert "function Assert-SafeDedicatedDir" in PS1, (
+        "PS1 缺数据/备份危险根判定")
+    ps_pred = PS1[PS1.index("function Assert-SafeDedicatedDir"):]
+    ps_pred = ps_pred[:ps_pred.index("function Assert-FreeSpaceMB")]
+    for needle in ("$env:SystemRoot", "$env:USERPROFILE",
+                   '"Documents"', '"Desktop"',
+                   "$env:LOCALAPPDATA", "$env:APPDATA", "$env:TEMP"):
+        assert needle in ps_pred, f"PS1 危险根集缺 {needle}"
+    assert 'Assert-SafeDedicatedDir $DataDir "数据目录"' in PS1, (
+        "PS1 预检未拒绝危险数据根")
+    assert 'Assert-SafeDedicatedDir $BackupRoot "备份目录"' in PS1, (
+        "PS1 预检未拒绝危险备份根")
+    assert PS1.index(
+        'Assert-SafeDedicatedDir $BackupRoot') < PS1.index(
+        "Assert-DirWritablePreflight $BackupRoot"), (
+        "PS1 备份危险根预检不在可写探写之前")
+    assert "不能是盘根、系统目录或用户目录根" in PS1, (
+        "PS1 危险根未点名告知")
+    # NSI: /DATA= and /BACKUPS= reach the shared PS1
+    # preflight before stop/clear/extract, so the same
+    # rejections apply; its uninstall exact-root list (95C)
+    # stays the mirror for the ISS uninstall skip.
+    assert "第一百二十四批 C" in NSI, "NSI 危险根处未登记三面口径"
+    preflight = NSI[NSI.index("-SkipCopy -PreflightOnly"):]
+    assert "$JarvisDataArg" in preflight[:200], (
+        "NSI /DATA= 未进 PS1 预检，危险根预检被绕过")
+    assert "$JarvisBackupArg" in preflight[:200], (
+        "NSI /BACKUPS= 未进 PS1 预检，危险根预检被绕过")
+    offer = NSI[NSI.index("Function un.JarvisOfferDeleteData"):]
+    offer = offer[:offer.index('Section "Uninstall"')]
+    for needle in ("$WINDIR", "$PROFILE", "$DESKTOP", "$TEMP"):
+        assert needle in offer, f"NSI 卸载危险根集缺 {needle}"
+
+
+def test_program_dir_dangerous_roots_rejected_all_faces() -> None:
+    """125C: ISS program dir must reject dangerous roots too.
+
+    The 24C program-dir guard only landed on zip PS1
+    (Assert-SafeInstallDir) and NSI (JarvisGuardInstDir); the
+    ISS wizard dir page and PrepareToInstall never rejected
+    /DIR=D:\\ (data moved elsewhere), C:\\Windows\\...,
+    %USERPROFILE%/Desktop/Documents/%LOCALAPPDATA%/%APPDATA%/
+    %TEMP% themselves, Program Files itself, or the
+    D:\\JarvisData tree.  Program files then scatter over a
+    shared root, [InstallDelete] recursively clears
+    {app}\\sidecar/go-engine/runtime-node/ui2-workbench
+    under it (deleting same-named user dirs), and the
+    registered location is later refused by the PS1/NSI
+    guards, so cross-face upgrade has no supported path.
+    ISS must reject the same set with zero changes."""
+    # ISS: predicate mirrors the PS1/NSI guard set (drive
+    # root/no drive, data + Windows/System32 trees, exact
+    # Program Files and user roots).
+    assert "第一百二十五批 C" in ISS, "ISS 程序目录护栏处未登记三面口径"
+    assert "function IsDangerousProgramDir" in ISS, (
+        "ISS 缺程序目录危险根判定")
+    pred = ISS[ISS.index("function IsDangerousProgramDir"):]
+    pred = pred[:pred.index("function DriveKindHint")]
+    for needle in ("'D:\\JarvisData'", "'{win}'", "'{sys}'",
+                   "'{commonpf}'", "'{commonpf32}'",
+                   "'{commonpf64}'", "'{%USERPROFILE}'",
+                   "'{userdocs}'", "'{userdesktop}'",
+                   "'{localappdata}'", "'{userappdata}'",
+                   "'{tmp}'"):
+        assert needle in pred, f"ISS 程序目录护栏集缺 {needle}"
+    assert "IsSameOrChildDir(Full, 'D:\\JarvisData')" in pred, (
+        "ISS 程序目录护栏未整树拒绝数据目录树")
+    # UNC and drive-relative paths rejected like PS1/NSI
+    # (ExtractFileDrive alone passes both forms).
+    assert "Copy(Full, 1, 2)" in pred, "ISS 程序目录护栏未拒绝 UNC"
+    assert "Copy(Full, 3, 1)" in pred, (
+        "ISS 程序目录护栏未拒绝盘符相对路径")
+    # ISS wizard dir page + PrepareToInstall (silent) reject
+    # before the stop block, naming a dedicated directory.
+    wizard = ISS[ISS.index("function NextButtonClick"):]
+    wizard = wizard[:wizard.index("function InitializeUninstall")]
+    assert "IsDangerousProgramDir(WizardForm.DirEdit.Text)" in wizard, (
+        "ISS 向导目录页未拒绝危险程序目录")
+    prep = ISS[ISS.index("function PrepareToInstall"):]
+    prep = prep[:prep.index("procedure CurPageChanged")]
+    assert "IsDangerousProgramDir(Dir)" in prep, (
+        "ISS 预检未拒绝危险程序目录（静默 /DIR= 绕过）")
+    assert prep.index("IsDangerousProgramDir(Dir)") < prep.index(
+        "src.desktop stop"), "ISS 程序目录护栏不在停服之前"
+    assert "程序目录不能是盘根、系统目录或用户目录根" in prep, (
+        "ISS 程序目录危险根未点名告知")
+    # Zip PS1: the 24C guard stays the mirror, called before
+    # stop/clear/copy; 125C registers the three-face rule.
+    assert "第一百二十五批 C" in PS1, "PS1 程序目录护栏处未登记三面口径"
+    assert PS1.index("Assert-SafeInstallDir $InstallDir") < PS1.index(
+        "-m src.desktop stop"), "PS1 程序目录护栏不在停服之前"
+    # NSI: guard macro keeps the same tree/exact set and runs
+    # in the install section before extraction.
+    assert "第一百二十五批 C" in NSI, "NSI 程序目录护栏处未登记三面口径"
+    macro = NSI[NSI.index("!macro JarvisGuardInstDir"):]
+    macro = macro[:macro.index("!macroend")]
+    for needle in ("D:\\JarvisData", "$WINDIR", "$SYSDIR",
+                   "$PROGRAMFILES", "$PROFILE", "$DOCUMENTS",
+                   "$DESKTOP", "$LOCALAPPDATA", "$APPDATA",
+                   "$TEMP"):
+        assert needle in macro, f"NSI 程序目录护栏集缺 {needle}"
+    section = NSI[NSI.index('Section "Jarvis'):]
+    assert section.index("!insertmacro JarvisGuardInstDir") < \
+        section.index('File /r "../dist/Jarvis-${VERSION}/*.*"'), (
+            "NSI 程序目录护栏不在解压之前")
+
+
+def test_relative_and_drive_relative_dirs_rejected_all_faces() -> None:
+    """126C: relative / drive-relative dirs rejected all faces.
+
+    Program dir: ISS rejects relative, drive-relative and UNC
+    (125C), but NSI JarvisGuardInstDir only checked the colon
+    at position 2 (so /D=D:Jarvis passed) and zip PS1
+    Assert-SafeInstallDir ran GetFullPath first, masking
+    -InstallDir Jarvis / D:Jarvis into the install cwd.
+    Data dir: ISS rejects plain relative but passed
+    drive-relative /DATA=D:JarvisData; PS1
+    Assert-SafeDedicatedDir GetFullPath-masked both forms
+    (NSI /DATA= shares that preflight).  Backup root: PS1/NSI
+    already reject both forms, ISS passed
+    /BACKUPS=D:JarvisBackups.  Every face registers the
+    verbatim value (InstallDir/DataDir marker/registry,
+    backup HKCU Environment), so a relative value later
+    resolves against a different cwd (app launch, upgrader,
+    uninstaller): split installs, data that looks lost, and
+    uninstall deleting a different tree than was installed.
+    All three dirs must be drive-absolute on every face
+    (data/backup UNC subdirs stay allowed, as before)."""
+    # ISS: dedicated predicate (wizard data page,
+    # PrepareToInstall data+backup, uninstall candidate skip
+    # all share it) rejects drive-relative, not only plain
+    # relative via empty ExtractFileDrive.
+    assert "第一百二十六批 C" in ISS, "ISS 相对路径处未登记三面口径"
+    pred = ISS[ISS.index("function IsDangerousDedicatedDir"):]
+    pred = pred[:pred.index("function IsDangerousProgramDir")]
+    assert "(Copy(Full, 2, 1) = ':')" in pred, (
+        "ISS 数据/备份盘符相对路径未拒绝，原样登记按 cwd 解析")
+    assert "(Copy(Full, 3, 1) <> '\\')" in pred, (
+        "ISS 数据/备份盘符相对路径未拒绝，原样登记按 cwd 解析")
+    # Zip PS1: both asserts check the ORIGINAL path form
+    # before GetFullPath can mask it against the install cwd.
+    assert "第一百二十六批 C" in PS1, "PS1 相对路径处未登记三面口径"
+    install = PS1[PS1.index("function Assert-SafeInstallDir"):]
+    install = install[:install.index("function Assert-DirNameUsable")]
+    assert "$Path -notmatch '^[A-Za-z]:\\\\'" in install, (
+        "PS1 程序目录相对/盘符相对未拒绝，GetFullPath 掩盖后装成")
+    assert install.index("$Path -notmatch") < install.index(
+        "GetFullPath"), "PS1 程序目录原始路径检查不在 GetFullPath 之前"
+    dedicated = PS1[PS1.index("function Assert-SafeDedicatedDir"):]
+    dedicated = dedicated[:dedicated.index("function Assert-FreeSpaceMB")]
+    assert "$Path -notmatch '^[A-Za-z]:\\\\'" in dedicated, (
+        "PS1 数据/备份相对/盘符相对未拒绝，GetFullPath 掩盖后装成")
+    assert dedicated.index("$Path -notmatch") < dedicated.index(
+        "GetFullPath"), "PS1 数据/备份原始路径检查不在 GetFullPath 之前"
+    # Data/backup UNC subdirs stay allowed (network-drive data
+    # is a warned-but-supported choice on the ISS face).
+    assert "$Path -notmatch '^\\\\\\\\'" in dedicated, (
+        "PS1 数据/备份 UNC 子目录被误拒，与 ISS 口径不一致")
+    # NSI: guard macro checks the backslash at position 3, so
+    # drive-relative /D=D:Jarvis aborts like ISS/PS1; /DATA=
+    # and /BACKUPS= reach the shared PS1 preflight.
+    assert "第一百二十六批 C" in NSI, "NSI 相对路径处未登记三面口径"
+    macro = NSI[NSI.index("!macro JarvisGuardInstDir"):]
+    macro = macro[:macro.index("!macroend")]
+    assert "StrCpy $R2 $JarvisGuardDir 1 2" in macro, (
+        "NSI 程序目录盘符相对未拒绝，只查冒号放行 D:Jarvis")
+    assert '$R2 != "\\"' in macro, (
+        "NSI 程序目录盘符相对未拒绝，只查冒号放行 D:Jarvis")
+    preflight = NSI[NSI.index("-SkipCopy -PreflightOnly"):]
+    assert "$JarvisDataArg" in preflight[:200], (
+        "NSI /DATA= 未进 PS1 预检，相对数据目录被绕过")
+    assert "$JarvisBackupArg" in preflight[:200], (
+        "NSI /BACKUPS= 未进 PS1 预检，相对备份目录被绕过")
+
+
+def test_wildcard_chars_in_dirs_literal_all_faces() -> None:
+    """127C: [ ] / backtick in dir names stay literal all faces.
+
+    Brackets and backtick are legal NTFS name characters, so
+    D:\\Jarvis[1] (program), a bracketed data/backup root, or a
+    bracketed user profile (start-menu group dir) installs fine
+    on the ISS/NSI faces, whose Win32 calls treat [ ] literally
+    (only * ? are wildcards there, and those cannot appear in a
+    real name).  PowerShell -Path is different: [1] is a
+    character class and backtick is the escape character, so
+    every zip-PS1 filesystem -Path built from those dirs
+    resolved as a pattern -- overlay-clear
+    Get-ChildItem -Path "$InstallDir\\config\\*.lock" matched a
+    SIBLING tree (D:\\Jarvis1\\config\\*.lock, production.yaml,
+    docker.env) and deleted its files while this tree's stale
+    locks survived the clear, New-Item directory/probe creation
+    and Push-Location for the stop step resolved to the sibling
+    or failed, and the install still reported success.  The NSI
+    face reaches the same PS1 for its finishing steps, so it
+    shared the defect.  Root fix on the PS1 face: escape every
+    filesystem -Path derived from a user dir with
+    WildcardPattern::Escape (the intended *.lock wildcard in
+    the clear set stays a wildcard), Push-Location/Split-Path
+    go -LiteralPath; ISS/NSI register the same literal-name
+    contract and must not start rejecting legal bracket names
+    that existing installs already use."""
+    assert "第一百二十七批 C" in PS1, "PS1 通配字符处未登记三面口径"
+    assert "[System.Management.Automation.WildcardPattern]::Escape" in PS1, (
+        "PS1 无通配转义助手，[ ]/反引号目录仍按模式解析")
+    # Every filesystem New-Item -Path (program/data/backup/group
+    # dirs, probe files, copy destinations' parents) must route
+    # through the escape helper; the HKCU registry New-Item is a
+    # fixed key path and stays untouched.
+    fs_new = [ln for ln in PS1.splitlines()
+              if "New-Item" in ln and "-Path " in ln and "HKCU:" not in ln]
+    assert len(fs_new) >= 11, f"PS1 文件系统 New-Item 盘点异常：{fs_new}"
+    for ln in fs_new:
+        assert "ConvertTo-EscapedPath" in ln, (
+            f"PS1 New-Item 未转义通配字符，括号目录建错树：{ln.strip()}")
+    # Overlay-clear: escape the install-dir part only, the
+    # clear set's own *.lock must remain a wildcard.
+    assert ("Get-ChildItem -Path (Join-Path "
+            "(ConvertTo-EscapedPath $InstallDir) $clearFile)") in PS1, (
+        "PS1 清根 Get-ChildItem 未转义程序目录，误删兄弟树 config")
+    assert '"config\\*.lock"' in PS1, "PS1 清根 *.lock 通配被误转义"
+    # Stop step runs from the install dir; source/probe/dest
+    # parents are split from user-derived paths.
+    assert "Push-Location -LiteralPath $InstallDir" in PS1, (
+        "PS1 停服 Push-Location 未字面化，括号目录解析到兄弟树")
+    for ln in PS1.splitlines():
+        if "Split-Path" in ln and not ln.strip().startswith("#"):
+            assert "-LiteralPath" in ln, (
+                f"PS1 Split-Path 未字面化：{ln.strip()}")
+    # ISS/NSI: legal bracket names stay accepted and literal;
+    # both faces register the contract so a future guard does
+    # not reject existing bracketed installs on upgrade.
+    assert "第一百二十七批 C" in ISS, "ISS 通配字符处未登记三面口径"
+    assert "第一百二十七批 C" in NSI, "NSI 通配字符处未登记三面口径"
+    assert 'Delete "$INSTDIR\\config\\*.lock"' in NSI, (
+        "NSI 清根 *.lock 被改动，Win32 通配只有 * ?、[ ] 本是字面")

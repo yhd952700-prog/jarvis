@@ -317,6 +317,12 @@ export const METHOD_SCHEMAS: Record<
   "documents.limits": opMethod(1),
   "mcp.presets": opMethod(1),
   "offline.status": opMethod(1),
+  "chat.nav": opMethod(1),
+  "owner.entries": opMethod(1),
+  "plugins.list": opMethod(1),
+  "meetings.link": opMethod(1),
+  "projects.summary": opMethod(1),
+  "connectapps.summary": opMethod(1),
   // Runtime contract only (agent.step unwired, fail-closed in
   // dispatchRuntime); schema defined once in runtime-contract.ts.
   "runtime.agent": RUNTIME_METHOD_SCHEMA,

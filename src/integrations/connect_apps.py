@@ -83,8 +83,8 @@ UPSTREAM_VERIFIABLE_SERVICES = (
     "notion", "slack", "github", "telegram", "x",
     "google-drive", "gmail",
 )
-ATTENTION_STATUSES = ("degraded", "expired", "invalid",
-                      "pending_authorization")
+# needs-attention 状态集判定唯一权威 TS 核心
+# sidecar/src/connect-apps-summary.ts（dual127 A），此处不留副本。
 #: 无凭据本地运行时连接（Activepieces piece 等本机子进程面）：
 #: connected 只由运行时探活（版本锁/可执行）置位，不存假凭据。
 LOCAL_RUNTIME_AUTH = "local_runtime"
@@ -462,10 +462,16 @@ class ConnectAppsService(SqlitePathConnectMixin):
         return out
 
     def status_counts(self, **filters) -> Dict[str, int]:
-        counts = {s: 0 for s in ACCOUNT_STATUSES}
-        for item in self.list_accounts(**filters):
-            counts[item["status"]] = counts.get(item["status"], 0) + 1
-        return counts
+        # 计数判定唯一权威 TS 核心（dual127 A）：九状态零填充+
+        # 未知状态首现序追加全归 TS，Python 只抽状态串 facts；
+        # 核心不可用 fail-closed 不编造计数。
+        from src.dual_engine import connect_apps_summary as _core
+
+        accounts = self.list_accounts(**filters)
+        verdict = _core.judge_or_python_error("summary", {
+            "statuses": [_core.status_fact(a["status"])
+                         for a in accounts]})
+        return _core.counts_from_entries(verdict["count_entries"])
 
     # -- B14 旧单条目迁移 -------------------------------------------
     def migrate_legacy_entries(self, *, actor: str = "migration"
@@ -1504,21 +1510,32 @@ class ConnectAppsService(SqlitePathConnectMixin):
     def exception_center(self, **filters) -> Dict[str, Any]:
         """异常中心：待处理账号（降级/过期/无效/待授权）+ 未关异常单
         + 九状态动态计数。撤销/停用是人为状态，不进异常。"""
+        # 选取/计数判定唯一权威 TS 核心（dual127 A）：attention
+        # 状态集、open/acknowledged 且账号可见的 incident 选取、
+        # 九状态计数全归 TS；账号/incident 行不进 IPC，Python
+        # 只送状态串+可见布尔并按索引回填。核心不可用
+        # fail-closed 不编造异常结论。
+        from src.dual_engine import connect_apps_summary as _core
+
         accounts = self.list_accounts(**filters)
-        attention = [a for a in accounts
-                     if a["status"] in ATTENTION_STATUSES]
         visible_ids = {a["account_id"] for a in accounts}
-        open_incidents = [i for i in self.incidents(status=None)
-                          if i["status"] in ("open", "acknowledged")
-                          and i["account_id"] in visible_ids]
-        counts = {s: 0 for s in ACCOUNT_STATUSES}
-        for a in accounts:
-            counts[a["status"]] = counts.get(a["status"], 0) + 1
-        return {"attention_accounts": attention,
-                "open_incidents": open_incidents,
-                "status_counts": counts,
-                "needs_attention": len(attention),
-                "open_incident_count": len(open_incidents)}
+        incidents = self.incidents(status=None)
+        verdict = _core.judge_or_python_error("exceptions", {
+            "statuses": [_core.status_fact(a["status"])
+                         for a in accounts],
+            "incidents": [{
+                "status": _core.status_fact(i["status"]),
+                "visible": i["account_id"] in visible_ids,
+            } for i in incidents]})
+        return {
+            "attention_accounts": [accounts[i] for i in
+                                   verdict["attention_indices"]],
+            "open_incidents": [incidents[i] for i in
+                               verdict["open_incident_indices"]],
+            "status_counts": _core.counts_from_entries(
+                verdict["count_entries"]),
+            "needs_attention": verdict["needs_attention"],
+            "open_incident_count": verdict["open_incident_count"]}
 
 
 def service_from_center(center: Any) -> ConnectAppsService:

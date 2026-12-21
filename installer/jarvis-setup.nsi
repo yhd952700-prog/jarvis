@@ -119,6 +119,12 @@ Var JarvisUninstallerWriteFailed
 !macroend
 
 !macro JarvisGuardInstDir MSG
+  ; 程序目录危险根三面一致（第一百二十五批 C）：本宏与 zip PS1
+  ; Assert-SafeInstallDir 同集，ISS 面此前向导目录页与
+  ; PrepareToInstall 从无此拒绝（/DIR= 盘根/系统树/用户根/
+  ; D:\JarvisData 树全放行、[InstallDelete] 整树清子目录、
+  ; 登记后换面覆盖被本宏挡死），125C ISS 补
+  ; IsDangerousProgramDir 同集判定，三面同口径。
   ; 在副本上校验，不改写 $INSTDIR 本身（目录页打字时 .onVerifyInstDir
   ; 会反复触发）。去掉尾部反斜杠（盘根 "D:\" 长度 3 不动），使精确
   ; 匹配不被尾斜杠绕过。
@@ -139,6 +145,17 @@ Var JarvisUninstallerWriteFailed
   ${EndIf}
   StrCpy $R2 $JarvisGuardDir 1 1
   ${If} $R2 != ":"
+    MessageBox MB_ICONSTOP "${MSG}"
+    Abort
+  ${EndIf}
+  ; 相对/盘符相对路径三面一致（第一百二十六批 C，同 ISS 程序/
+  ; 数据/备份判定与 zip PS1 两 Assert 查原始路径）：此前本宏只
+  ; 查第二字符冒号，/D=D:Jarvis 盘符相对放行、按安装 cwd 解析
+  ; 装成且登记原样相对值，后续升级/卸载按各自 cwd 解析到另一
+  ; 棵树。第三字符须为反斜杠（带盘符绝对路径）才放行；
+  ; /DATA=、/BACKUPS= 相对值经 PS1 预检同享拒绝。
+  StrCpy $R2 $JarvisGuardDir 1 2
+  ${If} $R2 != "\"
     MessageBox MB_ICONSTOP "${MSG}"
     Abort
   ${EndIf}
@@ -576,6 +593,18 @@ Section "Jarvis 程序文件" SecMain
   File "../dist/Jarvis-${VERSION}/Install-Jarvis.ps1"
   SetOutPath "$PLUGINSDIR\jarvis-preflight\src"
   File "../dist/Jarvis-${VERSION}/src/version.py"
+  ; 程序/数据双向嵌套预检（第一百二十二批 C，同 ISS 向导数据页与
+  ; PrepareToInstall 双向查）：/DATA= 经 $JarvisDataArg 进收尾 PS1
+  ; 预检，程序在数据内在停服/清根/解压前零改动拒绝，NSI 不另查免双权威。
+  ; 备份根与程序/数据双向嵌套预检（第一百二十三批 C，同 ISS
+  ; PrepareToInstall 与 zip PS1 预检四向查）：$INSTDIR 与 /DATA=
+  ; /BACKUPS= 一并进收尾 PS1 预检，备份根嵌套在停服/清根/解压
+  ; 前零改动拒绝，NSI 不另查免双权威。
+  ; 数据/备份危险根预检（第一百二十四批 C，同 ISS 向导数据页
+  ; 与 PrepareToInstall、zip PS1 预检）：/DATA= /BACKUPS= 指
+  ; 盘根/Windows 树/用户目录根（桌面/文档/LOCALAPPDATA/
+  ; APPDATA/TEMP 本身）经本预检在停服/清根/解压前零改动
+  ; 拒绝，与本面卸载 95C 精确根护栏同集，NSI 不另查免双权威。
   nsExec::ExecToLog 'powershell -NoProfile -ExecutionPolicy Bypass -File "$PLUGINSDIR\jarvis-preflight\Install-Jarvis.ps1" -SkipCopy -PreflightOnly -SetupMutexHeld -InstallDir "$INSTDIR"$JarvisDataArg$JarvisBackupArg'
   Pop $0
   ${If} $0 != 0
@@ -595,6 +624,11 @@ Section "Jarvis 程序文件" SecMain
   ; 删后逐项复核残留（目录查内容、文件查存在、*.lock 查通配残留；
   ; 本不存在不误报），汇总警告点名混跑后果，静默只记日志，警告继续
   ; 不阻断（同 109/111C 口径）。
+  ; 通配字符字面化（第一百二十七批 C，同 zip PS1 ConvertTo-EscapedPath /
+  ; ISS DirNameIssue 登记口径）：[ ] 与反引号是合法 NTFS 目录名字符，
+  ; 本面 Win32 Delete/RMDir 字面处理（通配只有 * ?，*.lock 照常），
+  ; 不拒绝存量括号目录；收尾经 PS1 的文件系统 -Path 已在 PS1 面转义，
+  ; 此前括号程序目录清根会误删兄弟树 config 而本树旧 lock 残留。
   RMDir /r "$INSTDIR\console\assets"
   RMDir /r "$INSTDIR\ui2-workbench"
   RMDir /r "$INSTDIR\config\production"

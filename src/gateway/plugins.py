@@ -10,6 +10,18 @@ discover``，``load_plugin`` 标注 UNIMPLEMENTED，``activate_plugin`` 因找�
 激活失败会在响应里带真实 error，绝不假装成功。人类主权闸门（require_human_principal）
 与 Projects 面一致。
 
+Dual-engine split (124th A): the list visibility
+*judgement* (activatable/active/builtin entries visible in
+registry order, historical placeholders hidden,
+total/active/hidden counts) lives ONLY in the TS core
+``sidecar/src/plugin-list.ts`` (IPC ``plugins.list``,
+global_legacy envelope, fail-closed). This module is a thin
+adapter: it extracts typed facts (per-plugin
+activatable/active/builtin booleans) and refills serialized
+plugin dicts locally by index. Plugin ids, names, versions,
+capabilities and errors never cross IPC. Core unavailable
+raises; no plugin list verdict is fabricated.
+
 Space 绑定（backend-five6）：内核 builtin 是 system global 能力，
 激活是进程全局状态，不存在 per-Space 激活——序列化诚实标注
 ``space_id=""``（global_legacy 口径），绝不伪造 Space 归属。带
@@ -27,7 +39,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 
 from .account_context import AccountContext, require_account_principal
-from .policy import require_admin_principal, require_human_principal
+from .policy import admin_claim_ok, require_bearer_payload, require_human_principal
 from .space_guard import require_space_context
 from src.kernels._crosscutting import bind_request_principal
 from src.kernels.plugin import PluginStatus, get_plugin_registry
@@ -83,17 +95,29 @@ def list_plugins(
     all_plugins = [_serialize(info) for info in registry.list_plugins()]
     # 内置能力（builtin）没有外部模块入口，但随包提供、已生效，必须出现在列表里；
     # 历史占位行（无入口且非内置）不可激活。直接隐藏会让前端与后端登记数对不上，
-    # 因此一并返回被略过的条数，由前端用灰字如实说明。
-    plugins = [
-        p for p in all_plugins if p["activatable"] or p["active"] or p["builtin"]
-    ]
-    hidden = len(all_plugins) - len(plugins)
-    active = [p for p in plugins if p["active"]]
+    # 因此一并返回被略过的条数，由前端用灰字如实说明。可见性判定唯一权威
+    # TS 核（124A）：Python 只抽 typed facts、按 index 本地回填。
+    from src.dual_engine.plugin_list import GLOBAL_SPACE, judge
+
+    plan = judge(
+        "resolve",
+        GLOBAL_SPACE,
+        {
+            "plugin_facts": [
+                {
+                    "activatable": bool(p["activatable"]),
+                    "active": bool(p["active"]),
+                    "builtin": bool(p["builtin"]),
+                }
+                for p in all_plugins
+            ],
+        },
+    )
     return {
-        "total": len(plugins),
-        "active": len(active),
-        "plugins": plugins,
-        "hidden": hidden,
+        "total": plan["total"],
+        "active": plan["active"],
+        "plugins": [all_plugins[i] for i in plan["visible_indices"]],
+        "hidden": plan["hidden"],
     }
 
 
@@ -101,14 +125,18 @@ def list_plugins(
 def activate_plugin(
     plugin_id: str,
     space_id: Optional[str] = Query(default=None, max_length=200),
-    principal: str = Depends(require_admin_principal),
+    principal: str = Depends(require_human_principal),
+    payload: Any = Depends(require_bearer_payload),
     context: AccountContext = Depends(require_account_principal),
 ) -> Dict[str, Any]:
     """Activate a registered plugin (real import + instantiate).
 
     内核插件绑定 space_id=""（system global）：带 space_id 激活先验
     membership，再因绑定不一致 fail-closed 409，绝不假装 per-Space
-    激活成功。"""
+    激活成功。判定顺序（CI H片B）：space_id 分支先于全局 admin 门
+    ——Space 成员带 space_id 激活应拿到 409 绑定不一致（five6 钉测），
+    不是被 root 门先挡成 403；无 space_id 的全局激活仍须
+    admin_claim_ok（admin 声称 + 活树 root，policy 单权威）。"""
     if space_id:
         require_space_context(context, space_id)
         raise HTTPException(
@@ -117,6 +145,14 @@ def activate_plugin(
                     "message": "内核插件是 system global 能力"
                                "（space_id 为空），不能按 Space 激活；"
                                "per-Space 插件请走外部插件面。"})
+    if not admin_claim_ok(payload):
+        raise HTTPException(
+            status_code=403,
+            detail=(
+                "该操作需要管理员权限，本次操作没有完成。"
+                "请用管理员账号执行，或让管理员授予权限后再试。"
+            ),
+        )
     registry = get_plugin_registry()
     info = registry.get_plugin(plugin_id)
     if info is None:

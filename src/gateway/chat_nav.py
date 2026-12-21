@@ -10,6 +10,16 @@ no existing behaviour.
 POST /v1/chat-nav/open-view  {text} -> {page_id, hash, title} | 404
 The shell listens for the result and calls window.__jarvisNav(page_id),
 which routes to #/p/<page_id> in the rebuilt console (console-next).
+
+Dual-engine split (122nd A): the navigation *judgement* (explicit
+open/show intent gate, then first page in catalogue order whose
+phrases hit) lives ONLY in the TS core ``sidecar/src/chat-nav.ts``
+(IPC ``chat.nav``, global_legacy envelope, fail-closed). This
+module is a thin adapter: it extracts typed facts (has_text /
+open_hint booleans, per-page phrase-hit booleans) and refills
+page_id/hash/title locally. The user's chat text, phrases and
+titles never cross IPC. Core unavailable raises; no navigation
+verdict is fabricated.
 """
 from __future__ import annotations
 
@@ -119,20 +129,35 @@ def resolve_open_view(text: str) -> Optional[Dict[str, Any]]:
 
     Requires an explicit open/show intent plus a face name, so plain
     discussion of a face never navigates. Returns None otherwise.
+    The judgement itself is the TS core's (122nd A); Python only
+    extracts typed facts and refills the page locally. Core
+    unavailable fails closed (raises).
     """
+    from src.dual_engine.chat_nav import GLOBAL_SPACE, judge
+
     raw = str(text or "").strip()
-    if not raw or not _OPEN_HINT.search(raw):
-        return None
     lowered = raw.lower()
-    for page_id, info in PAGES.items():
-        for phrase in info["phrases"]:
-            if phrase.lower() in lowered:
-                return {
-                    "page_id": page_id,
-                    "hash": f"#/p/{page_id}",
-                    "title": info["title"],
-                }
-    return None
+    plan = judge(
+        "resolve",
+        GLOBAL_SPACE,
+        {
+            "has_text": bool(raw),
+            "open_hint": bool(raw and _OPEN_HINT.search(raw)),
+            "page_hits": [
+                any(phrase.lower() in lowered
+                    for phrase in info["phrases"])
+                for info in PAGES.values()
+            ],
+        },
+    )
+    if not plan["matched"]:
+        return None
+    page_id = plan["page_id"]
+    return {
+        "page_id": page_id,
+        "hash": f"#/p/{page_id}",
+        "title": PAGES[page_id]["title"],
+    }
 
 
 class OpenViewIn(BaseModel):

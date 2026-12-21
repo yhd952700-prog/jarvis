@@ -31,10 +31,12 @@ class _FakeUpstreamResponse:
 def _patch_upstream(monkeypatch, response):
     import src.ai.model_discovery as discovery
 
-    def _fake_get(url, **kwargs):
+    def _fake_get(method, url, **kwargs):
+        # requests 已退役：跟 http_request（httpx 单出口）契约。
+        assert method == "GET"
         return response
 
-    monkeypatch.setattr(discovery.requests, "get", _fake_get)
+    monkeypatch.setattr(discovery, "http_request", _fake_get)
     # 目标校验由网关层单测单独覆盖；这里避免测试依赖外网 DNS。
     monkeypatch.setattr(discovery, "assert_safe_runtime_target", lambda *a, **k: None)
 

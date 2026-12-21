@@ -350,6 +350,28 @@ function Test-Login([string]$Base) {
     } catch { return '' }
 }
 
+$script:LastHttpAttempts = 0
+function Invoke-HttpRetryZero {
+    # 只对 HTTP 0（连接失败/超时，无任何响应）做有界重试，与
+    # Test-Login 同口径：首屏发出去后网关后台预热（对话链导入+
+    # 排程器导入链）占 GIL，冷装机上入口请求可被饿过单次 10s
+    # 超时（Run 50874833176 L06 实证：L04 登录+/ui2/ 正常，
+    # 约 1s 后 L06 两请求各耗满 10s 超时 HTTP 0；上一轮同段
+    # 4 请求耗时 3.2s）。拿到任何真实响应（200/304/4xx/5xx）
+    # 立即返回由调用方判定，绝不重试掩盖缓存/状态错误；网关
+    # 真死则窗口耗尽仍 HTTP 0，调用方照样 FAIL 并 Dump-BootLogs。
+    param([string]$Url, [hashtable]$Headers = @{},
+          [int]$WindowSec = 60)
+    $deadline = (Get-Date).AddSeconds($WindowSec)
+    $script:LastHttpAttempts = 0
+    while ($true) {
+        $script:LastHttpAttempts++
+        $r = Invoke-Http -Url $Url -Headers $Headers
+        if ($r.status -ne 0 -or (Get-Date) -ge $deadline) { return $r }
+        Start-Sleep -Seconds 2
+    }
+}
+
 function Get-FileSha([string]$Path) {
     if (-not $Path -or -not (Test-Path -LiteralPath $Path)) { return '' }
     return (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash.ToLowerInvariant()
@@ -609,19 +631,28 @@ if ($problems.Count -eq 0) {
 # ==========================================================================
 $problems = @()
 foreach ($path in @('/', '/ui2/')) {
-    $r = Invoke-Http -Url "$($script:Base)$path"
-    if ($r.status -ne 200) { $problems += "$path HTTP $($r.status)"; continue }
+    $r = Invoke-HttpRetryZero -Url "$($script:Base)$path"
+    if ($r.status -ne 200) {
+        $problems += "$path HTTP $($r.status)（尝试 $script:LastHttpAttempts 次）"
+        continue
+    }
     $cc = ''
     try { $cc = [string]$r.headers['Cache-Control'] } catch { }
     if ($cc -notmatch 'no-store') { $problems += "$path Cache-Control='$cc'，入口 HTML 必须 no-store" }
-    $stale = Invoke-Http -Url "$($script:Base)$path" `
+    $stale = Invoke-HttpRetryZero -Url "$($script:Base)$path" `
         -Headers @{ 'If-None-Match' = '"lifecycle-stale-etag"'; 'Cache-Control' = 'max-age=0' }
     if ($stale.status -eq 304) { $problems += "$path 对伪造旧 ETag 返回 304，浏览器会继续用旧 HTML" }
+    elseif ($stale.status -ne 200) {
+        # 旧版只查 304：旧 ETag 请求超时 HTTP 0 会静默 PASS，
+        # 等于没验。必须拿到真实 200 才算旧壳没被换回。
+        $problems += "$path 旧 ETag 请求 HTTP $($stale.status)（尝试 $script:LastHttpAttempts 次），未拿到真实响应不算验过"
+    }
 }
 if ($problems.Count -eq 0) {
     Add-Result 'L06-stale-html-cache' 'PASS' '/ 与 /ui2/ 均 no-store，旧 ETag 不换 304'
 } else {
     Add-Result 'L06-stale-html-cache' 'FAIL' ($problems -join '；')
+    Dump-BootLogs 'L06'
 }
 if ($launcher) { Stop-Jarvis $launcher.Id; $launcher = $null }
 

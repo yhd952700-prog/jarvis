@@ -80,12 +80,22 @@ from pydantic import BaseModel, Field
 from src.ai.audit import emit as _audit_emit
 from .external_plugin_sandbox import run_external_entrypoint
 from .account_context import AccountContext, require_account_principal
-from .policy import require_admin_principal, require_human_principal
+from .policy import require_human_principal
 from .space_guard import effective_space_scope, require_space_context
 from .skill_runtime import _sha256_file, data_root
 from src._time import utc_now_iso_z as _now_iso
 
 router = APIRouter(prefix="/v1/external-plugins", tags=["external-plugins"])
+
+# 动词门形态（CI H片B）：路由层只验已认证真人，授权权威是 handler
+# 内的 Space 角色复核（_derive_install_space / _guard_record：
+# 真 Space 须 admin 级 membership、viewer 403、跨 Space 中性 404、
+# legacy 全局记录 root-only）。require_admin_principal 已收紧为
+# 「admin 声称 + 活树 root」（backend-five24/25），而 Space owner
+# 的真实签发 token 不带全局 admin 声称——用它作路由门会把自己
+# Space 的插件管理全挡死（five6/five7/five8 共 21 例 CI 红同根）。
+# 无 Space admin 角色者在此门后仍被 handler fail-closed 挡住，
+# 不新增任何可达面。
 
 ALLOWED_PERMISSIONS = ("read_own_files", "write_run_dir", "network")
 _ID_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
@@ -424,7 +434,7 @@ def get_external_plugin(
 @router.post("", status_code=201)
 def install_external_plugin(
     body: InstallRequest,
-    principal: str = Depends(require_admin_principal),
+    principal: str = Depends(require_human_principal),
     context: AccountContext = Depends(require_account_principal),
 ) -> Dict[str, Any]:
     """Install: validate + derive Space + copy + hash. Imports nothing.
@@ -492,7 +502,7 @@ def install_external_plugin(
 def register_external_plugin(
     plugin_id: str,
     space_id: Optional[str] = Query(default=None, max_length=200),
-    principal: str = Depends(require_admin_principal),
+    principal: str = Depends(require_human_principal),
     context: AccountContext = Depends(require_account_principal),
 ) -> Dict[str, Any]:
     """Register: re-verify hash + record tools. Still imports nothing."""
@@ -532,7 +542,7 @@ def approve_external_plugin(
     plugin_id: str,
     body: ApproveRequest,
     space_id: Optional[str] = Query(default=None, max_length=200),
-    principal: str = Depends(require_admin_principal),
+    principal: str = Depends(require_human_principal),
     context: AccountContext = Depends(require_account_principal),
 ) -> Dict[str, Any]:
     """Owner approval for first run. Network approval needs a declaration."""
@@ -652,7 +662,7 @@ def execute_external_plugin(
     plugin_id: str,
     body: ExecuteRequest,
     space_id: Optional[str] = Query(default=None, max_length=200),
-    principal: str = Depends(require_admin_principal),
+    principal: str = Depends(require_human_principal),
     context: AccountContext = Depends(require_account_principal),
 ) -> Dict[str, Any]:
     """Execute one declared tool, sandboxed. Unapproved/unregistered refuse.
@@ -755,7 +765,7 @@ def execute_external_plugin(
 def uninstall_external_plugin(
     plugin_id: str,
     space_id: Optional[str] = Query(default=None, max_length=200),
-    principal: str = Depends(require_admin_principal),
+    principal: str = Depends(require_human_principal),
     context: AccountContext = Depends(require_account_principal),
 ) -> Dict[str, Any]:
     """Uninstall: remove package dir + registry record (this Space only)."""

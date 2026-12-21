@@ -1968,3 +1968,65 @@ SOFTWARE.
   refused); JARVIS offline-status criteria preserved
   verbatim (80000-case differential parity vs deleted Python, 0
   mismatches).
+- sidecar/src/chat-nav.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE). IPC chat.nav
+  under the global_legacy envelope (payload
+  space_id/chat_nav_space_id cross-space claim
+  refused); JARVIS chat-nav criteria preserved
+  verbatim (80000-case differential parity vs deleted Python, 0
+  mismatches).
+- sidecar/src/owner-entries.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE). IPC owner.entries
+  under the global_legacy envelope (payload
+  space_id/owner_entries_space_id cross-space claim
+  refused); JARVIS owner-entries criteria preserved
+  verbatim (80000-case differential parity vs deleted Python, 0
+  mismatches).
+- sidecar/src/plugin-list.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE). IPC plugins.list
+  under the global_legacy envelope (payload
+  space_id/plugin_list_space_id cross-space claim
+  refused); JARVIS plugin-list criteria preserved
+  verbatim (80000-case differential parity vs deleted Python, 0
+  mismatches).
+- sidecar/src/meeting-link.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE). IPC meetings.link
+  under the global_legacy envelope (payload
+  space_id/meeting_link_space_id cross-space claim
+  refused); JARVIS meeting-link criteria preserved
+  verbatim (80000-case differential parity vs deleted Python, 0
+  mismatches).
+
+- sidecar/src/project-summary.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE). IPC projects.summary
+  under the global_legacy envelope (payload
+  space_id/project_summary_space_id cross-space claim
+  refused); JARVIS project-summary criteria preserved
+  verbatim (80000-case differential parity vs deleted Python, 0
+  mismatches).
+
+- sidecar/src/connect-apps-summary.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE). IPC connectapps.summary
+  under the global_legacy envelope (payload
+  space_id/connect_apps_space_id cross-space claim
+  refused); JARVIS connect-apps-summary criteria preserved
+  verbatim (80000-case differential parity vs deleted Python, 0
+  mismatches).

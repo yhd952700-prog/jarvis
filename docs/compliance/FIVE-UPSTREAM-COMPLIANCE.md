@@ -1792,7 +1792,7 @@ International License and credited to NVIDIA where Settings lists it.
 ## Paperclip
 移植包：`src/integrations/paperclip/`
 
-#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `11c0af45181fe783319081abb68c2533`, 109040 bytes, verbatim)
+#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `b09457d62167e7a50601589f98c64790`, 112088 bytes, verbatim)
 
 ````markdown
 # Third-party notices — Paperclip ports
@@ -3765,9 +3765,71 @@ SOFTWARE.
   refused); JARVIS offline-status criteria preserved
   verbatim (80000-case differential parity vs deleted Python, 0
   mismatches).
+- sidecar/src/chat-nav.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE). IPC chat.nav
+  under the global_legacy envelope (payload
+  space_id/chat_nav_space_id cross-space claim
+  refused); JARVIS chat-nav criteria preserved
+  verbatim (80000-case differential parity vs deleted Python, 0
+  mismatches).
+- sidecar/src/owner-entries.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE). IPC owner.entries
+  under the global_legacy envelope (payload
+  space_id/owner_entries_space_id cross-space claim
+  refused); JARVIS owner-entries criteria preserved
+  verbatim (80000-case differential parity vs deleted Python, 0
+  mismatches).
+- sidecar/src/plugin-list.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE). IPC plugins.list
+  under the global_legacy envelope (payload
+  space_id/plugin_list_space_id cross-space claim
+  refused); JARVIS plugin-list criteria preserved
+  verbatim (80000-case differential parity vs deleted Python, 0
+  mismatches).
+- sidecar/src/meeting-link.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE). IPC meetings.link
+  under the global_legacy envelope (payload
+  space_id/meeting_link_space_id cross-space claim
+  refused); JARVIS meeting-link criteria preserved
+  verbatim (80000-case differential parity vs deleted Python, 0
+  mismatches).
+
+- sidecar/src/project-summary.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE). IPC projects.summary
+  under the global_legacy envelope (payload
+  space_id/project_summary_space_id cross-space claim
+  refused); JARVIS project-summary criteria preserved
+  verbatim (80000-case differential parity vs deleted Python, 0
+  mismatches).
+
+- sidecar/src/connect-apps-summary.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE). IPC connectapps.summary
+  under the global_legacy envelope (payload
+  space_id/connect_apps_space_id cross-space claim
+  refused); JARVIS connect-apps-summary criteria preserved
+  verbatim (80000-case differential parity vs deleted Python, 0
+  mismatches).
 ````
 
-#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `e29616d38332fd5d314d4f37cfbad756`, 215396 bytes, verbatim)
+#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `1a05091869d4fbecf7e42993abb9f6cb`, 225999 bytes, verbatim)
 
 ````json
 {
@@ -6250,6 +6312,146 @@ SOFTWARE.
         "src/gateway/offline.py"
       ],
       "wiring_status": "wired default on: offline capability status judgement"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated navigation verdict)",
+      "jarvis_path": "src/dual_engine/chat_nav.py",
+      "jarvis_paths": [
+        "src/dual_engine/chat_nav.py",
+        "sidecar/src/chat-nav.ts",
+        "src/gateway/chat_nav.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine 122nd batch A (2026-12-21): chat navigation judgement (explicit open/show intent gate, first page in catalogue order whose trigger phrases hit wins, Operations precedes Overview so the enterprise overview is never swallowed by the plain overview) moved to TypeScript sole authority sidecar/src/chat-nav.ts (IPC chat.nav, global_legacy envelope); Python judgement deleted, src/gateway/chat_nav.py is an adapter extracting typed facts (has_text/open_hint booleans, per-page phrase-hit booleans) and refilling page_id/hash/title locally; the user's chat text, phrase catalogue and titles never cross IPC; core unavailable fails closed, no fabricated navigation verdict.",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/chat-nav.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/gateway/chat_nav.py"
+      ],
+      "wiring_status": "wired default on: chat navigation judgement"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated visibility verdict)",
+      "jarvis_path": "src/dual_engine/owner_entries.py",
+      "jarvis_paths": [
+        "src/dual_engine/owner_entries.py",
+        "sidecar/src/owner-entries.ts",
+        "src/gateway/owner_entries.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine 123rd batch A (2026-12-21): owner entries visibility judgement (internal entries and merged double doors hidden from the owner view in registry order, include_internal returns all, filtered counts) moved to TypeScript sole authority sidecar/src/owner-entries.ts (IPC owner.entries, global_legacy envelope); Python judgement deleted, src/gateway/owner_entries.py is an adapter extracting typed facts (include_internal boolean, per-entry internal/merged booleans) and refilling entry dicts locally by index; entry ids, labels, targets and chat hints never cross IPC; core unavailable fails closed, no fabricated visibility verdict.",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/owner-entries.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/gateway/owner_entries.py"
+      ],
+      "wiring_status": "wired default on: owner entries visibility judgement"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated plugin list verdict)",
+      "jarvis_path": "src/dual_engine/plugin_list.py",
+      "jarvis_paths": [
+        "src/dual_engine/plugin_list.py",
+        "sidecar/src/plugin-list.ts",
+        "src/gateway/plugin_list.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine 124th batch A (2026-12-21): plugin list visibility judgement (activatable/active/builtin entries visible in registry order, historical placeholders hidden, total/active/hidden counts) moved to TypeScript sole authority sidecar/src/plugin-list.ts (IPC plugins.list, global_legacy envelope); Python judgement deleted, src/gateway/plugin_list.py is an adapter extracting typed facts (per-plugin activatable/active/builtin booleans) and refilling serialized plugin dicts locally by index; plugin ids, names, versions, capabilities and errors never cross IPC; core unavailable fails closed, no fabricated plugin list verdict.",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/plugin-list.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/gateway/plugin_list.py"
+      ],
+      "wiring_status": "wired default on: plugin list visibility judgement"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated meeting link verdict)",
+      "jarvis_path": "src/dual_engine/meeting_link.py",
+      "jarvis_paths": [
+        "src/dual_engine/meeting_link.py",
+        "sidecar/src/meeting-link.ts",
+        "src/gateway/meetings.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine 125th batch A (2026-12-21): meeting link platform judgement (Meet over Teams over Zoom priority regardless of position in the event text, empty platform when no link is found, join-hint variant selection, batch counts) moved to TypeScript sole authority sidecar/src/meeting-link.ts (IPC meetings.link, global_legacy envelope); Python judgement deleted, src/gateway/meetings.py is an adapter extracting typed facts (per-event meet/teams/zoom regex-hit booleans) and refilling the meeting URL locally by chosen platform; location, description and meeting URLs never cross IPC; core unavailable fails closed, no fabricated meeting link verdict.",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/meeting-link.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/gateway/meetings.py"
+      ],
+      "wiring_status": "wired default on: meeting link platform judgement"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated project summary)",
+      "jarvis_path": "src/dual_engine/project_summary.py",
+      "jarvis_paths": [
+        "src/dual_engine/project_summary.py",
+        "sidecar/src/project-summary.ts",
+        "src/gateway/projects.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine 126th batch A (2026-12-21): project summary judgement (goal task counts with completed_unattributed counted completed, artifact filtering, output dedupe in first-appearance order with artifact-owner over goal-owner over default choice, last-activity max with Python float() coercion, 20-output preview truncation, list sort by last activity descending stable) moved to TypeScript sole authority sidecar/src/project-summary.ts (IPC projects.summary, global_legacy envelope); Python judgement deleted, src/gateway/projects.py is an adapter extracting typed facts (task status strings, artifact shape/dedupe-key/owner-presence facts, stamp facts) and refilling names, titles, paths and owners locally by index/choice; project names, goal titles, artifact paths and account ids never cross IPC; core unavailable fails closed, no fabricated project summary.",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/project-summary.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/gateway/projects.py"
+      ],
+      "wiring_status": "wired default on: project summary judgement"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated connection verdict)",
+      "jarvis_path": "src/dual_engine/connect_apps_summary.py",
+      "jarvis_paths": [
+        "src/dual_engine/connect_apps_summary.py",
+        "sidecar/src/connect-apps-summary.ts",
+        "src/integrations/connect_apps.py",
+        "src/gateway/connect_apps.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine 127th batch A (2026-12-21): connect-apps summary judgement (nine-status zero-filled counts with unknown statuses appended in first-seen order, total accounts, needs-attention subset, exception-centre attention/open-incident selection, Activepieces revoked-filtered connected-over-probe status with latest-updated fallback incl. Python max tie/NaN semantics, status labels, verified/can-connect, statuses/labels/tool policy catalogue) moved to TypeScript sole authority sidecar/src/connect-apps-summary.ts (IPC connectapps.summary, global_legacy envelope); Python judgement deleted, src/integrations/connect_apps.py and src/gateway/connect_apps.py are adapters extracting typed facts (status strings, incident status + visibility booleans, updated_at numeric facts, probe boolean) and refilling account/incident rows locally by index; account ids, labels, owners, Space ids, credential references and incident bodies never cross IPC; credential/authorization judgement stays Python; core unavailable fails closed, no fabricated connection verdict.",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/connect-apps-summary.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/integrations/connect_apps.py",
+        "src/gateway/connect_apps.py"
+      ],
+      "wiring_status": "wired default on: connect-apps summary judgement"
     }
   ],
   "note": "Per-module SBOM registration (source of truth for the ported-upstream components). Merged into the root CycloneDX SBOM docs/compliance/sbom-cyclonedx.json by scripts/generate_sbom.py (ported-components step reads this file); do not hand-edit the generated root inventory.",

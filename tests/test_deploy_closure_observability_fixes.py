@@ -40,10 +40,14 @@ def test_closure_drives_no_account_wall_direct_entry_and_files_upload():
     # 旧 os 世代 UI 驱动已清零
     for stale in ("#os-principal", "#os-secret", "雇佣员工", "创建 Goal"):
         assert stale not in src, stale
-    # 直达 + 连模型可跳过 + 预建 Bot + 文件页上传 artifact
-    assert "先跳过，直接进控制台" in src
+    # ui2 直达（run 50874819749：旧连模型整屏门/文件页 hash 路由已删，
+    # 判定未跟 ui2 致 console loads 败、artifact 未落盘）
+    for stale in ("先跳过，直接进控制台", "/#/p/Files", "上传到当前目录"):
+        assert stale not in src, stale
+    assert "尚未连接模型" in src
+    assert "创建员工" in src
     assert "direct entry to workbench without account login" in src
-    assert "/#/p/Files" in src
+    assert "#composerDesk input[type=file]" in src
     assert "set_file_input" in src
     assert "artifact uploaded through the UI is listed" in src
 

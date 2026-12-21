@@ -21,7 +21,7 @@ from pydantic import BaseModel, Field
 
 from src.company_space import IsolationError
 from src.integrations.connect_apps import (
-    ACCOUNT_STATUS_LABELS, ACCOUNT_STATUSES, TOOL_POLICIES,
+    ACCOUNT_STATUSES,
     AccountNotFoundError, ConnectAppsService, RevokedCredentialError,
     verify_api_key_upstream,
 )
@@ -124,18 +124,23 @@ def migrate_legacy(context: AccountContext = Depends(
 def summary(space_id: Optional[str] = Query(default=None, max_length=200),
             context: AccountContext = Depends(require_account_principal)
             ) -> Dict[str, Any]:
+    # 汇总判定唯一权威 TS 核心（dual127 A）：Python 只抽状态串
+    # typed facts，计数/total/needs_attention/目录全归 TS，
+    # 核心不可用 fail-closed 不编造连接结论。
+    from src.dual_engine import connect_apps_summary as _core
+
     svc = get_service()
     filters = _list_filters(context, space_id)
-    counts = svc.status_counts(**filters)
-    return {"status_counts": counts,
-            "statuses": list(ACCOUNT_STATUSES),
-            "status_labels": dict(ACCOUNT_STATUS_LABELS),
-            "tool_policies": list(TOOL_POLICIES),
-            "total_accounts": sum(counts.values()),
-            "needs_attention": sum(
-                counts[s] for s in
-                ("degraded", "expired", "invalid",
-                 "pending_authorization"))}
+    accounts = svc.list_accounts(**filters)
+    verdict = _core.judge_or_python_error("summary", {
+        "statuses": [_core.status_fact(a["status"]) for a in accounts]})
+    return {"status_counts": _core.counts_from_entries(
+                verdict["count_entries"]),
+            "statuses": verdict["statuses"],
+            "status_labels": verdict["status_labels"],
+            "tool_policies": verdict["tool_policies"],
+            "total_accounts": verdict["total_accounts"],
+            "needs_attention": verdict["needs_attention"]}
 
 
 @router.get("/accounts")
@@ -167,26 +172,34 @@ def _activepieces_status(context: AccountContext,
         runtime_available,
     )
 
+    # 状态判定唯一权威 TS 核心（dual127 A）：revoked 剔除/
+    # connected 优先 probe 降级/最新 updated_at 回落/label/
+    # verified/can_connect 全归 TS；账号 id/label/space 不进
+    # IPC 本地回填，核心不可用 fail-closed。
+    from src.dual_engine import connect_apps_summary as _core
+
     filters = _list_filters(context, space_id)
     accounts = get_service().list_accounts(
         service_id=SERVICE_ID, **filters)
     probe_ok = runtime_available()
-    visible = [a for a in accounts if a["status"] != "revoked"]
-    if any(a["status"] == "connected" for a in visible):
-        status = "connected" if probe_ok else "degraded"
-    elif visible:
-        status = max(visible, key=lambda a: a["updated_at"])["status"]
-    else:
-        status = "not_connected"
+    verdict = _core.judge_or_python_error("activepieces", {
+        "accounts": [{
+            "status": _core.status_fact(a["status"]),
+            "updated_at": _core.stamp_fact(a["updated_at"]),
+        } for a in accounts],
+        "probe_ok": bool(probe_ok)})
+    status = verdict["status"] \
+        if verdict["status_kind"] == "str" else None
     return {
         "service_id": SERVICE_ID,
         "piece": PIECE_NAME,
         "piece_version": PIECE_VERSION,
         "runtime_available": probe_ok,
         "status": status,
-        "status_label": ACCOUNT_STATUS_LABELS.get(status, status),
-        "verified": status == "connected",
-        "can_connect": status != "connected",
+        "status_label": verdict["status_label"]
+        if verdict["status_kind"] == "str" else None,
+        "verified": verdict["verified"],
+        "can_connect": verdict["can_connect"],
         # 执行授权面如实呈现：员工工具授权 + permission_center
         # 权限轴/审批档位，写操作对外发送敏感恒问，无直执行入口。
         "authorization": {

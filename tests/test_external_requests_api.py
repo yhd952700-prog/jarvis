@@ -9,10 +9,17 @@ from __future__ import annotations
 import hashlib
 from pathlib import Path
 
+import pytest
 from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
 
 ROOT = Path(__file__).resolve().parent.parent
+
+# 同 test_external_requests 口径：公开快照排除 skills/trade-*，
+# 定价适配器整目录缺席 = 快照形态，只 skip 真依赖适配器的用例
+# （_configure 入口）；目录在而文件缺 = 真损坏照常真红。不依赖
+# 适配器的前端单通道用例照常真跑。
+TRADE_SKILL_PRESENT = (ROOT / "skills/trade-sourcing").is_dir()
 CATALOG = [{"sku": "CUSHION-01", "name": "Cushion Foundation",
             "keywords": ["cushion foundation", "cushion"],
             "supplier": "sim-a", "unit_cost": "1.39", "moq": 100,
@@ -69,6 +76,11 @@ def _client(monkeypatch, tmp_path, *, member=True, write_ok=True):
 
 
 def _configure(client):
+    if not TRADE_SKILL_PRESENT:
+        pytest.skip(
+            "skills/trade-sourcing excluded from this snapshot "
+            "(trade skills are not shipped in the public "
+            "repository); pricing adapter unavailable")
     resp = client.put("/v1/external-requests/profile", json={
         "space_id": "sp-a", "name": "贸易询盘",
         "catalog": CATALOG,

@@ -3072,3 +3072,122 @@ def _offline_status_ts_core(monkeypatch):
     client = contract.resident_test_client()
     monkeypatch.setattr(contract, "default_client", lambda: client)
     yield
+
+@pytest.fixture(autouse=True)
+def _chat_nav_ts_core(monkeypatch):
+    """Chat navigation judgement sole authority is the TS core
+    (dual122 A): inject the explicit resident test
+    transport so chat-nav tests judge through
+    sidecar/src/chat-nav.ts, never a Python
+    copy. Scoped to this core only; other cores keep
+    their own injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.chat_nav as contract
+
+    client = contract.resident_test_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield
+
+
+@pytest.fixture(autouse=True)
+def _owner_entries_ts_core(monkeypatch):
+    """Owner entries visibility judgement sole authority is
+    the TS core (dual123 A): inject the explicit resident
+    test transport so owner-entries tests judge through
+    sidecar/src/owner-entries.ts, never a Python copy.
+    Scoped to this core only; other cores keep their own
+    injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.owner_entries as contract
+
+    client = contract.resident_test_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield
+
+
+@pytest.fixture(autouse=True)
+def _plugin_list_ts_core(monkeypatch):
+    """Plugin list visibility judgement sole authority is
+    the TS core (dual124 A): inject the explicit resident
+    test transport so plugin-list tests judge through
+    sidecar/src/plugin-list.ts, never a Python copy.
+    Scoped to this core only; other cores keep their own
+    injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.plugin_list as contract
+
+    client = contract.resident_test_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield
+
+
+@pytest.fixture(autouse=True)
+def _meeting_link_ts_core(monkeypatch):
+    """Meeting link platform judgement sole authority is
+    the TS core (dual125 A): inject the explicit resident
+    test transport so meeting-link tests judge through
+    sidecar/src/meeting-link.ts, never a Python copy.
+    Scoped to this core only; other cores keep their own
+    injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.meeting_link as contract
+
+    client = contract.resident_test_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield
+
+
+@pytest.fixture(autouse=True)
+def _project_summary_ts_core(monkeypatch):
+    """Project summary judgement sole authority is
+    the TS core (dual126 A): inject the explicit resident
+    test transport so project-summary tests judge through
+    sidecar/src/project-summary.ts, never a Python copy.
+    Scoped to this core only; other cores keep their own
+    injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.project_summary as contract
+
+    client = contract.resident_test_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield
+
+
+@pytest.fixture(autouse=True)
+def _connect_apps_summary_ts_core(monkeypatch):
+    """Connect-apps summary judgement sole authority is
+    the TS core (dual127 A): inject the explicit resident
+    test transport so connect-apps summary tests judge
+    through sidecar/src/connect-apps-summary.ts, never a
+    Python copy. Scoped to this core only; other cores
+    keep their own injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.connect_apps_summary as contract
+
+    client = contract.resident_test_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield

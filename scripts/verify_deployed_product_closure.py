@@ -738,10 +738,14 @@ def drive_console(rep: Report, password: str, artifact_content: str,
               "%s -- %s" % (browser.kind, browser.source))
 
     try:
-        # 1. load the console from the container (single-port: API serves SPA)
+        # 1. load the console from the container (single-port: API serves SPA).
+        # ui2 现行落地（run 50874819749 实证旧判定过期）：无连模型整屏门、
+        # 无旧连模型整屏门文案——打开即工作台，未配模型只出横幅
+        # 「尚未连接模型，去菜单「连接模型」添加」，左栏员工列表 + 创建员工。
         browser.get(BASE_URL + "/")
-        landed = browser.wait_for_text("先跳过，直接进控制台", 45) or \
-            browser.wait_for_text("新建 Bot", 10)
+        landed = browser.wait_for_text("尚未连接模型", 45) or \
+            browser.wait_for_text("创建员工", 10) or \
+            browser.wait_for_text("全部空间", 10)
         browser.screenshot(str(shot_dir / "01-landing.png"))
         rep.check("console loads from deployed container (no login wall)",
                   landed,
@@ -749,37 +753,31 @@ def drive_console(rep: Report, password: str, artifact_content: str,
         if not landed:
             return out
 
-        # 2. skip the connect-a-model screen when it is shown
-        if "先跳过，直接进控制台" in browser.text():
-            browser.click_text("button", "先跳过，直接进控制台", 15)
-        direct = browser.wait_for_text("新建 Bot", 45)
+        # 2. direct entry: workbench chrome present, no account-wall text
+        body = browser.text()
+        direct = ("创建员工" in body or "全部空间" in body) and \
+            "创建本机账号" not in body and "恢复码" not in body
         browser.screenshot(str(shot_dir / "02-workbench.png"))
         rep.check("direct entry to workbench without account login", direct,
-                  "" if direct else browser.text()[:200].replace("\n", " "))
+                  "" if direct else body[:200].replace("\n", " "))
         if not direct:
             return out
 
-        # 3. prebuilt Jarvis bot chat is open (starter panel / composer)
-        prebuilt = browser.wait_for_text("你好，我是「贾维斯」", 30) or \
-            "贾维斯工作台" in browser.text()
+        # 3. prebuilt Jarvis bot is in the roster / workbench is open
+        prebuilt = browser.wait_for_text("贾维斯", 30)
         rep.check("prebuilt Jarvis bot workbench is open", prebuilt,
                   "" if prebuilt else browser.text()[:200].replace("\n", " "))
 
-        # 4. upload the artifact through the Files page (file manager)
+        # 4. upload the artifact through the chat composer attachment
+        # (ui2 真路径：composer「添加附件」input -> POST /v1/files/upload，
+        # 落 /app/data/workspace；旧 console 文件页 hash 路由已随旧世代删除，run 50874819749 artifact 未落盘即此因)。
         artifact_path = shot_dir / ARTIFACT_NAME
         artifact_path.write_text(artifact_content, encoding="utf-8")
-        browser.get(BASE_URL + "/#/p/Files")
-        files_page = browser.wait_for_text("上传到当前目录", 45)
-        rep.check("files page loads in deployed console", files_page,
-                  "" if files_page else browser.text()[:200].replace("\n", " "))
-        if not files_page:
-            return out
-        browser.set_file_input("input[type=file]", str(artifact_path))
-        browser.click_text("button", "上传", 15)
-        # The page reloads after upload, wiping the "已上传" status text;
-        # the durable signal is the artifact name in the directory listing.
-        listed = browser.wait_for_text(ARTIFACT_NAME, 45)
-        browser.screenshot(str(shot_dir / "03-files-after-upload.png"))
+        browser.set_file_input("#composerDesk input[type=file]",
+                               str(artifact_path))
+        listed = browser.wait_for_text(ARTIFACT_NAME, 45) or \
+            browser.wait_for_text("附件已上传", 10)
+        browser.screenshot(str(shot_dir / "03-after-upload.png"))
         rep.check("artifact uploaded through the UI is listed", listed,
                   ARTIFACT_NAME if listed
                   else browser.text()[:200].replace("\n", " "))
@@ -838,10 +836,17 @@ def assert_audit_tied_to_session(rep: Report, token: Optional[str]) -> bool:
     # Tied to this session: the direct-entry local session and/or the file
     # upload must appear in the audit trail (two independent reads agree).
     corr = [str(e.get("correlation_id")) for e in events if e.get("correlation_id")]
-    sessionish = [e for e in events
-                  if "local_session" in str(e.get("event_type", "")).lower()
-                  or "file" in str(e.get("event_type", "")).lower()
-                  or "upload" in str(e.get("action") or "").lower()]
+    def _sessionish(e: Dict[str, Any]) -> bool:
+        # 审计行形状：event_type 是粗分类（access_allowed 等），会话
+        # 语义在 outcome（local_session_issued）与 details.action
+        # （local_session）里；只查 event_type 恒 0（run 50874819749）。
+        details = e.get("details") if isinstance(e.get("details"), dict) else {}
+        blob = " ".join(str(x or "") for x in (
+            e.get("event_type"), e.get("outcome"), e.get("action"),
+            details.get("action"))).lower()
+        return "local_session" in blob or "file" in blob or "upload" in blob
+
+    sessionish = [e for e in events if _sessionish(e)]
     ok = bool(sessionish) and bool(corr)
     rep.check("audit records are tied to the session", ok,
               "session-related=%d, distinct correlation_ids=%d"
@@ -935,7 +940,6 @@ def main(argv: Optional[List[str]] = None) -> int:
                          "console loads from deployed container (no login wall)",
                          "direct entry to workbench without account login",
                          "prebuilt Jarvis bot workbench is open",
-                         "files page loads in deployed console",
                          "artifact uploaded through the UI is listed",
                          "artifact exists on container filesystem",
                          "artifact content matches exactly",

@@ -140,7 +140,7 @@ if ([Environment]::Is64BitOperatingSystem -and
     exit $LASTEXITCODE
   }
 }
-$SourceDir = Split-Path -Parent $MyInvocation.MyCommand.Path
+$SourceDir = Split-Path -LiteralPath $MyInvocation.MyCommand.Path -Parent
 # 版本号唯一真源是随包 src/version.py 的 APP_VERSION；读不到就明确失败，
 # 绝不静默用旧值装机（此前这里写死 "0.8.0"，与真源 0.6.0 已漂移）。
 $VersionPy = Join-Path $SourceDir "src\version.py"
@@ -155,13 +155,27 @@ $Version = $VersionMatch.Matches[0].Groups[1].Value
 $script:BackupRootOverride = $BackupRoot
 $script:StampedBackupRoot = "__UPGRADE_BACKUP_ROOT__"
 
+# 通配字符字面化（第一百二十七批 C，同 ISS DirNameIssue / NSI 清根
+# 登记口径）：[ ] 与反引号是合法 NTFS 目录名字符，ISS/NSI 面 Win32
+# 调用字面处理、装成无碍；PowerShell -Path 却把 [1] 当字符类、
+# 反引号当转义符，程序/数据/备份目录（或括号用户 profile 的开始
+# 菜单组目录）含这些字符时，清根 Get-ChildItem 会匹配兄弟树删其
+# config\*.lock 等、本树旧件残留混跑，New-Item 建目录/探写与停服
+# Push-Location 解析到兄弟树或失败，安装仍报成功。文件系统 -Path
+# 一律先经本助手转义（清根只转义程序目录段，*.lock 本身保留通配），
+# Push-Location/Split-Path 用 -LiteralPath；合法括号名不拒绝，存量
+# 括号目录安装升级照常。
+function ConvertTo-EscapedPath([string]$Path) {
+  return [System.Management.Automation.WildcardPattern]::Escape($Path)
+}
+
 function Test-WritableDir([string]$Path) {
   try {
     if (-not (Test-Path -LiteralPath $Path)) {
-      New-Item -ItemType Directory -Path $Path -Force | Out-Null
+      New-Item -ItemType Directory -Path (ConvertTo-EscapedPath $Path) -Force | Out-Null
     }
     $probe = Join-Path $Path (".jarvis-write-test-" + [Guid]::NewGuid().ToString("N"))
-    New-Item -ItemType File -Path $probe -Force | Out-Null
+    New-Item -ItemType File -Path (ConvertTo-EscapedPath $probe) -Force | Out-Null
     Remove-Item -LiteralPath $probe -Force
     return $true
   } catch { return $false }
@@ -178,7 +192,21 @@ function Test-SameOrChildDir([string]$Child, [string]$Parent) {
   return ($c -ieq $par) -or $c.StartsWith($par + "\", [System.StringComparison]::OrdinalIgnoreCase)
 }
 
+# 程序目录危险根三面一致（第一百二十五批 C）：本面 24C 护栏与
+# NSI JarvisGuardInstDir 同集，ISS 面此前向导目录页与
+# PrepareToInstall 从无此拒绝（/DIR= 盘根/系统树/用户根/
+# D:\JarvisData 树全放行、[InstallDelete] 整树清子目录、
+# 登记后换面覆盖被本护栏挡死），125C ISS 补
+# IsDangerousProgramDir 同集判定，三面同口径。
 function Assert-SafeInstallDir([string]$Path) {
+  # 相对/盘符相对路径三面一致（第一百二十六批 C，同 ISS 程序/
+  # 数据/备份判定、NSI 护栏查第三字符）：此前先做全路径规范化
+  # 把 -InstallDir Jarvis / D:Jarvis 按安装 cwd 掩盖成绝对
+  # 路径放行，登记却原样相对值，后续升级/卸载按各自 cwd
+  # 解析到另一棵树。原始路径须带盘符绝对，先于规范化查。
+  if ($Path -notmatch '^[A-Za-z]:\\') {
+    throw "不能把 Jarvis 装到这个目录：$Path。程序目录必须是带盘符的绝对路径（默认 D:\Jarvis）；相对路径会按每次运行的工作目录解析，升级/卸载会找到另一棵目录。未改动任何文件。"
+  }
   $full = [System.IO.Path]::GetFullPath($Path).TrimEnd("\")
   $reject = "不能把 Jarvis 装到这个目录：$Path。它可能是数据目录（D:\JarvisData）、盘根、系统目录或用户目录根，卸载/覆盖时会递归删除整个目录。请选一个专用目录（默认 D:\Jarvis）；数据目录仍为 D:\JarvisData，不会被删除。"
   if ($full.Length -le 3 -or $full -notmatch '^[A-Za-z]:\\') { throw $reject }
@@ -232,6 +260,45 @@ function Assert-SafeDataDir([string]$Path) {
   }
 }
 
+# 数据/备份危险根预检（第一百二十四批 C，同 ISS
+# IsDangerousDedicatedDir、NSI 经本预检同享，卸载删数据护栏
+# 同 NSI 95C 精确根集）：程序目录 24C 已拒盘根/系统树/用户
+# 目录根，数据此前只拒 Program Files 树、备份只查名/可写/
+# 嵌套——-DataDir D:\ / %USERPROFILE%（桌面/文档/
+# LOCALAPPDATA/APPDATA/TEMP 本身）/ C:\Windows\... 与同类
+# -BackupRoot 全放行装成，账号库与 Key 写进共享根；卸载删
+# 数据时 NSI 95C 拒绝询问（秘密无受支持干净移除路径），ISS
+# 此前却把整棵共享树摆到 DelTree 确认前。数据与备份必须是
+# 专用目录：盘根/相对路径、Windows 与 System32 树、用户
+# 目录根精确集一律在探写/停服/清根/复制之前零改动拒绝
+# （子目录如桌面\JarvisData 放行）。
+function Assert-SafeDedicatedDir([string]$Path, [string]$Label) {
+  # 相对/盘符相对路径三面一致（第一百二十六批 C，同 ISS
+  # IsDangerousDedicatedDir 盘符相对判定、NSI /DATA=、/BACKUPS=
+  # 经本预检同享）：此前先做全路径规范化把 -DataDir JarvisData /
+  # D:JarvisData 按安装 cwd 掩盖成绝对路径放行，marker/登记
+  # 原样相对值，应用按启动 cwd 解析致数据分裂看似丢失、卸载
+  # 删数据解析到另一棵树。原始路径须带盘符绝对（UNC 子目录
+  # 同 ISS 口径仍放行），先于规范化查。
+  if ($Path -notmatch '^[A-Za-z]:\\' -and $Path -notmatch '^\\\\') {
+    throw "$Label 必须是带盘符的绝对路径：$Path。相对路径会按每次运行的工作目录解析，数据与备份会落到意想不到的位置。未改动任何文件；请改选专用目录（数据默认 D:\JarvisData、备份默认 D:\JarvisBackups）后重试。"
+  }
+  $full = [System.IO.Path]::GetFullPath($Path).TrimEnd("\")
+  $reject = "$Label 不能是盘根、系统目录或用户目录根：$Path。账号、聊天记录与升级备份必须放在专用目录里；放在共享根目录，卸载删除数据或备份保留清理时会连带整棵目录。未改动任何文件；请改选专用目录（数据默认 D:\JarvisData、备份默认 D:\JarvisBackups）后重试。"
+  if ($full.Length -le 3 -or ($full -notmatch '^[A-Za-z]:\\' -and $full -notmatch '^\\\\')) { throw $reject }
+  foreach ($tree in @($env:SystemRoot, (Join-Path $env:SystemRoot "System32"))) {
+    if ($tree -and (Test-SameOrChildDir $full $tree)) { throw $reject }
+  }
+  $exactRoots = @(
+    $env:USERPROFILE,
+    (Join-Path $env:USERPROFILE "Documents"), (Join-Path $env:USERPROFILE "Desktop"),
+    $env:LOCALAPPDATA, $env:APPDATA, $env:TEMP
+  )
+  foreach ($root in $exactRoots) {
+    if ($root -and $full -ieq ([System.IO.Path]::GetFullPath($root).TrimEnd("\"))) { throw $reject }
+  }
+}
+
 function Assert-FreeSpaceMB([string]$Path, [int]$NeededMB) {
   # 与 ISS NEEDED_MB=400 / NEEDED_DATA_MB=100 同口径；盘不可读时不误拦
   # （ISS DriveFreeMB 返回 -1 同样跳过），真写失败仍有后续显性报错。
@@ -250,7 +317,7 @@ function Assert-DirWritablePreflight([string]$Path) {
   # 只在最近的已存在祖先目录里探写（不预先创建目标目录，拒绝时零改动）。
   $probeDir = [System.IO.Path]::GetFullPath($Path).TrimEnd("\")
   while ($probeDir -and -not (Test-Path -LiteralPath $probeDir -PathType Container)) {
-    $parent = Split-Path -Parent $probeDir
+    $parent = Split-Path -LiteralPath $probeDir -Parent
     if (-not $parent -or $parent -eq $probeDir) { $probeDir = ""; break }
     $probeDir = $parent.TrimEnd("\")
   }
@@ -259,7 +326,7 @@ function Assert-DirWritablePreflight([string]$Path) {
   }
   $probe = Join-Path $probeDir (".jarvis-write-test-" + [Guid]::NewGuid().ToString("N"))
   try {
-    New-Item -ItemType File -Path $probe -Force | Out-Null
+    New-Item -ItemType File -Path (ConvertTo-EscapedPath $probe) -Force | Out-Null
     Remove-Item -LiteralPath $probe -Force
   } catch {
     throw "目录不可写：$Path（$($_.Exception.Message)）。未改动任何文件；请改选你有写权限的目录，或右键以管理员身份运行后重试。"
@@ -274,7 +341,7 @@ function Test-UsableNonSystemDrive {
     if ($drive.RootDirectory.FullName -ieq $systemRoot) { continue }
     $probe = Join-Path $drive.RootDirectory.FullName (".jarvis-write-test-" + [Guid]::NewGuid().ToString("N"))
     try {
-      New-Item -ItemType File -Path $probe -Force | Out-Null
+      New-Item -ItemType File -Path (ConvertTo-EscapedPath $probe) -Force | Out-Null
       Remove-Item -LiteralPath $probe -Force
       return $true
     } catch { continue }
@@ -648,6 +715,7 @@ Assert-NotDowngrade $InstallDir
 Assert-DirNameUsable $InstallDir "程序目录"
 Assert-DirNameUsable $DataDir "数据目录"
 Assert-SafeDataDir $DataDir
+Assert-SafeDedicatedDir $DataDir "数据目录"
 if ($DataDir.Length + 1 + 30 -gt 259) {
   throw "数据目录路径过长：$DataDir（数据目录里最深文件还要占用 30 个字符，总长超过 Windows 的 260 个字符上限，首次启动就无法写入）。未改动任何文件；请改选更短的数据目录（默认 D:\JarvisData）。"
 }
@@ -662,6 +730,18 @@ if (-not [System.IO.Path]::IsPathRooted($BackupRoot)) {
   throw "备份目录不可用：$BackupRoot（必须是带盘符的绝对路径，例如 D:\JarvisBackups；相对路径会在自动升级时按当时的工作目录解析）。未改动任何文件；请用 -BackupRoot 指定绝对路径后重试。"
 }
 Assert-DirNameUsable $BackupRoot "备份目录"
+Assert-SafeDedicatedDir $BackupRoot "备份目录"
+# 备份根与程序/数据双向嵌套预检（第一百二十三批 C，同 ISS
+# PrepareToInstall 四向查、NSI 经本预检同享）：此前只查程序/数据
+# 互嵌（122C），备份根在程序/数据树内放行装成——卸载删程序树/
+# 删数据 DelTree 连升级备份一起删，数据快照还会递归含备份根；
+# 程序/数据在备份根内（如数据 D:\JarvisBackups\data + 推导根
+# D:\JarvisBackups）则活树落在备份保留管理树内。四向都在可写
+# 探写与停服/清根/复制之前零改动拒绝。
+if (Test-SameOrChildDir $BackupRoot $InstallDir) { throw "备份目录不能放在程序目录里：$BackupRoot（程序目录 $InstallDir）。卸载或升级清理程序目录时会连备份一起删掉；请用 -BackupRoot 指定程序目录以外的位置（默认 D:\JarvisBackups）。未改动任何文件。" }
+if (Test-SameOrChildDir $BackupRoot $DataDir) { throw "备份目录不能放在数据目录里：$BackupRoot（数据目录 $DataDir）。卸载删除数据时会连备份一起删掉；请用 -BackupRoot 指定数据目录以外的位置（默认 D:\JarvisBackups）。未改动任何文件。" }
+if (Test-SameOrChildDir $InstallDir $BackupRoot) { throw "程序目录不能放在备份目录里：$InstallDir（备份目录 $BackupRoot）。请选一个专用程序目录（默认 D:\Jarvis），或用 -BackupRoot 把备份目录改选到程序目录以外。未改动任何文件。" }
+if (Test-SameOrChildDir $DataDir $BackupRoot) { throw "数据目录不能放在备份目录里：$DataDir（备份目录 $BackupRoot）。请用 -DataDir 指定备份目录以外的位置（默认 D:\JarvisData），或用 -BackupRoot 把备份目录改选到数据目录以外。未改动任何文件。" }
 Assert-DirWritablePreflight $InstallDir
 Assert-DirWritablePreflight $DataDir
 Assert-DirWritablePreflight $BackupRoot
@@ -680,6 +760,9 @@ if (-not $SkipCopy) {
     throw "安装路径过长：$InstallDir（包内最深文件相对路径 $deepestRel 个字符，总长超过 Windows 的 260 个字符上限，安装会在中途失败）。未改动任何文件；请改选更短的目录（例如 D:\Jarvis）。"
   }
 }
+# 程序/数据双向嵌套预检（第一百二十二批 C，同 ISS 向导数据页与
+# PrepareToInstall 双向查）：程序在数据内时卸载删数据连程序一起删，
+# 两向都在预检退出之前零改动拒绝，NSI 经本预检同享。
 if (Test-SameOrChildDir $DataDir $InstallDir) { throw "数据目录不能放在程序目录里：$DataDir（程序目录 $InstallDir）。卸载或升级程序目录时会连带影响数据；请用 -DataDir 指定程序目录以外的位置（默认 D:\JarvisData）。" }
 if (Test-SameOrChildDir $InstallDir $DataDir) { throw "程序目录不能放在数据目录里：$InstallDir（数据目录 $DataDir）。请选一个专用程序目录（默认 D:\Jarvis）。" }
 Write-Host "程序目录：$InstallDir"
@@ -796,7 +879,7 @@ if ($SkipCopy) {
   $installedPython = Join-Path $InstallDir "runtime\python.exe"
   if (Test-Path -LiteralPath $installedPython) {
     Write-Host "检测到已有安装，先停止正在运行的贾维斯…"
-    Push-Location $InstallDir
+    Push-Location -LiteralPath $InstallDir
     try {
       & $installedPython -m src.desktop stop --root $InstallDir --timeout 10 | Out-Null
       $stopCode = $LASTEXITCODE
@@ -809,7 +892,7 @@ if ($SkipCopy) {
     $_.Name -notin @("Install-Jarvis.ps1", "Install-Jarvis.bat") -and $_.Extension -ne ".zip"
   })
   Write-Host "正在复制程序文件…（共 $($copyItems.Count) 项）"
-  New-Item -ItemType Directory -Path $InstallDir -Force | Out-Null
+  New-Item -ItemType Directory -Path (ConvertTo-EscapedPath $InstallDir) -Force | Out-Null
   # 清根失败三面告知（第一百一十二批 C）：本面 Remove-Item 在 Stop 下
   # 删失败抛错中止（显性）；NSI 清根删后逐项复核残留汇总警告继续，
   # ISS 走 [InstallDelete] 原生段，三面同口径不静默混跑。
@@ -833,7 +916,7 @@ if ($SkipCopy) {
     foreach ($clearFile in @(
       "config\production.yaml", "config\docker.env", "config\*.lock"
     )) {
-      Get-ChildItem -Path (Join-Path $InstallDir $clearFile) -Force -ErrorAction SilentlyContinue |
+      Get-ChildItem -Path (Join-Path (ConvertTo-EscapedPath $InstallDir) $clearFile) -Force -ErrorAction SilentlyContinue |
         Remove-Item -Force
     }
   }
@@ -873,7 +956,7 @@ if ($missingFiles.Count -gt 0) {
       $srcFile = Join-Path $SourceDir $rel
       if (Test-Path -LiteralPath $srcFile) {
         $destFile = Join-Path $InstallDir $rel
-        New-Item -ItemType Directory -Path (Split-Path -Parent $destFile) -Force | Out-Null
+        New-Item -ItemType Directory -Path (ConvertTo-EscapedPath (Split-Path -LiteralPath $destFile -Parent)) -Force | Out-Null
         Copy-Item -LiteralPath $srcFile -Destination $destFile -Force
       }
     }
@@ -894,7 +977,7 @@ if ($mismatchedFiles.Count -gt 0 -and -not $SkipCopy -and -not (Test-SameDir $So
     $srcFile = Join-Path $SourceDir $rel
     if (Test-Path -LiteralPath $srcFile) {
       $destFile = Join-Path $InstallDir $rel
-      New-Item -ItemType Directory -Path (Split-Path -Parent $destFile) -Force | Out-Null
+      New-Item -ItemType Directory -Path (ConvertTo-EscapedPath (Split-Path -LiteralPath $destFile -Parent)) -Force | Out-Null
       Copy-Item -LiteralPath $srcFile -Destination $destFile -Force
     }
   }
@@ -1201,7 +1284,7 @@ try {
 $UpgradePublicKey = "__UPGRADE_PUBLIC_KEY__"
 $UpgradeManifestUrl = "__UPGRADE_MANIFEST_URL__"
 try {
-  New-Item -ItemType Directory -Path $BackupRoot -Force | Out-Null
+  New-Item -ItemType Directory -Path (ConvertTo-EscapedPath $BackupRoot) -Force | Out-Null
   [System.Environment]::SetEnvironmentVariable("JARVIS_UPGRADE_BACKUP_ROOT", $BackupRoot, "User")
   $env:JARVIS_UPGRADE_BACKUP_ROOT = $BackupRoot
   $keyStamped = $UpgradePublicKey -and $UpgradePublicKey -notlike "__*__"
@@ -1248,9 +1331,9 @@ try {
 # 说明.txt 指向不存在的目录，首启前与 ISS 装后形态不一致。本段在
 # -PreflightOnly 退出之后，预检零改动口径不变；建失败显性抛错，
 # 不带着不存在的数据目录报安装完成。
-New-Item -ItemType Directory -Path $DataDir -Force | Out-Null
+New-Item -ItemType Directory -Path (ConvertTo-EscapedPath $DataDir) -Force | Out-Null
 foreach ($dataSub in @("config", "workspace", "data", "logs")) {
-  New-Item -ItemType Directory -Path (Join-Path $DataDir $dataSub) -Force | Out-Null
+  New-Item -ItemType Directory -Path (ConvertTo-EscapedPath (Join-Path $DataDir $dataSub)) -Force | Out-Null
 }
 
 # 5. 写 data-dir.txt（UTF-8 带 BOM，供启动器读取）与安装回执
@@ -1386,7 +1469,7 @@ $groupDir = Join-Path ([Environment]::GetFolderPath("Programs")) "Jarvis"
 $groupDirReady = $true
 if (-not $NoStartMenuShortcut) {
   try {
-    New-Item -ItemType Directory -Force -Path $groupDir | Out-Null
+    New-Item -ItemType Directory -Force -Path (ConvertTo-EscapedPath $groupDir) | Out-Null
   } catch {
     # 组目录建失败（第一百一十四批 C）：收集汇总警告、跳过组
     # 链创建，不中止整装（同上方建链失败口径）。

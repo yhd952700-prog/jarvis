@@ -838,12 +838,15 @@ class TestModelDiscovery:
 
         captured: dict = {}
 
-        def _fake_get(url, **kwargs):
+        def _fake_get(method, url, **kwargs):
+            # requests 已退役：产品经 common.http_client.http_request
+            # 单出口（httpx）发请求，测试跟契约 patch 该接缝。
+            assert method == "GET"
             captured["url"] = url
             captured.update(kwargs)
             return response
 
-        monkeypatch.setattr(discovery.requests, "get", _fake_get)
+        monkeypatch.setattr(discovery, "http_request", _fake_get)
         # 目标校验由 TestBaseUrlTargetPolicy 单独覆盖；这里避免测试依赖外网 DNS。
         monkeypatch.setattr(discovery, "assert_safe_runtime_target", lambda *a, **k: None)
         return captured
@@ -869,7 +872,7 @@ class TestModelDiscovery:
         assert body["ok"] is True
         assert body["models"] == ["qwen2.5:3b", "llama3.1:8b"]
         assert captured["url"] == "http://127.0.0.1:1234/v1/models"
-        assert captured["allow_redirects"] is False
+        assert captured["follow_redirects"] is False
         assert captured["headers"]["Authorization"] == "Bearer sk-local-123456"
 
     def test_ollama_uses_api_tags(self, client, admin_headers, monkeypatch):
@@ -984,17 +987,17 @@ class TestModelDiscovery:
         ).json()
         assert body["ok"] is False
         assert body["reason"] == "redirect"
-        assert captured["allow_redirects"] is False
+        assert captured["follow_redirects"] is False
 
     def test_unreachable_endpoint_is_reported(self, client, admin_headers, monkeypatch):
-        import requests as requests_mod
+        import httpx
 
         import src.ai.model_discovery as discovery
 
-        def _boom(url, **kwargs):
-            raise requests_mod.exceptions.ConnectionError("refused")
+        def _boom(method, url, **kwargs):
+            raise httpx.ConnectError("refused")
 
-        monkeypatch.setattr(discovery.requests, "get", _boom)
+        monkeypatch.setattr(discovery, "http_request", _boom)
         body = client.post(
             "/api/v2/model-hub/catalog/discover",
             json={
@@ -1013,11 +1016,11 @@ class TestModelDiscovery:
 
         called = {"n": 0}
 
-        def _fake_get(url, **kwargs):
+        def _fake_get(method, url, **kwargs):
             called["n"] += 1
             return _FakeUpstreamResponse(200, {"data": [{"id": "x"}]})
 
-        monkeypatch.setattr(discovery.requests, "get", _fake_get)
+        monkeypatch.setattr(discovery, "http_request", _fake_get)
         response = client.post(
             "/api/v2/model-hub/catalog/discover",
             json={

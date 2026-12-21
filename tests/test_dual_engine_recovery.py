@@ -11003,7 +11003,18 @@ def test_monitor_base_exception_death_lands_failed_manual_restart():
             and sup.status()["needs_manual_restart"] is True,
             timeout_s=10.0), sup.status()
         assert sup._monitor is not None
-        assert not sup._monitor.is_alive(), sup.status()
+        # The FAILED landing is published from inside the monitor
+        # thread's BaseException handler, before it re-raises and
+        # the thread actually exits -- so the state wait above can
+        # pass while the thread is still unwinding (CI run
+        # 50874636242: state=failed/needs_manual_restart=True with
+        # is_alive() still True). Wait on the death itself, the
+        # same condition the sibling survivor test waits on,
+        # instead of sampling is_alive() once.
+        monitor = sup._monitor
+        assert wait_until(
+            lambda: not monitor.is_alive(), timeout_s=10.0), (
+            sup.status())
         assert sup.pid not in (None, old_pid), sup.status()
         assert "monitor failed" in (
             sup.status()["last_error"] or ""), sup.status()
@@ -11298,4 +11309,732 @@ def test_budget_exhausted_failed_still_reaps_standing_orphan():
         if orphan.poll() is None:
             orphan.kill()
             orphan.wait(timeout=5)
+        sup.stop()
+
+
+def test_monitor_death_beside_running_orphan_still_reaps_orphan():
+    # 122B: an orphan beside the RUNNING child is owned by the
+    # monitor's reap tick (29B), and 121B kept that reap going
+    # when a crash landed budget-exhausted FAILED -- but a
+    # monitor death over the same standing orphan dropped the
+    # owner again. 120B hands a survivor to the cleanup reaper
+    # only for blocked / cleanup ownership or a non-RUNNING
+    # state, because that reaper kills the reported child too
+    # and a live RUNNING child keeps its 117B manual surface;
+    # the orphan beside it is not the serving child, though,
+    # and after the FAILED landing it stood alive and
+    # unsupervised indefinitely (survivor_auto_recovery=False),
+    # where the only recovery -- manual restart -- kills the
+    # healthy serving child along with it, exactly what 29B
+    # removed. Monitor death must hand the orphan (never the
+    # serving child) to an orphan-only reap under the FAILED
+    # truth: no respawn, budget/manual verdict unchanged.
+    import subprocess
+    import sys
+
+    from src.dual_engine.supervisor import _Child
+
+    class _MonitorKill(BaseException):
+        pass
+
+    armed: list[bool] = []
+
+    def observer(state: SupervisorState) -> None:
+        if armed and state is SupervisorState.RUNNING:
+            armed.clear()
+            raise _MonitorKill()
+
+    config = SidecarConfig(
+        startup_timeout_s=10.0, shutdown_grace_s=3.0,
+        request_timeout_s=5.0, max_restarts=5,
+        restart_window_s=30.0, backoff_base_s=0.1,
+        backoff_max_s=1.0, health_probe_interval_s=0.5)
+    sup = SidecarSupervisor(config, on_state_change=observer)
+    sup.start()
+    orphan = subprocess.Popen(
+        [sys.executable, "-c", "import time; time.sleep(60)"],
+        start_new_session=True)
+    try:
+        assert sup.health()["status"] == "ok"
+        real_kill = sup._kill_child
+        held: list[bool] = [True]
+
+        def held_kill(child, wait_s=5.0):
+            # The orphan survives its reap ticks while held
+            # (unkillable/D-state stand-in); every other kill
+            # is the real one.
+            if held and child.proc is orphan:
+                return False
+            return real_kill(child, wait_s=wait_s)
+
+        sup._kill_child = held_kill  # type: ignore[method-assign]
+        with sup._lock:
+            sup._survivors.append(_Child(proc=orphan, token="x"))
+        assert wait_until(
+            lambda: sup.status()["orphaned_pids"] == [orphan.pid]
+            and sup.status()["survivor_auto_recovery"] is True,
+            timeout_s=10.0), sup.status()
+        # Crash the serving child and kill the monitor on the
+        # respawn's RUNNING notify (117B face): the atomic
+        # install already landed RUNNING + the live respawned
+        # child, with the orphan still standing beside it.
+        armed.append(True)
+        sup.kill_child_for_test()
+        assert wait_until(
+            lambda: sup.status()["state"] == "failed"
+            and sup.status()["needs_manual_restart"] is True,
+            timeout_s=10.0), sup.status()
+        serving_pid = sup.pid
+        assert serving_pid is not None, sup.status()
+        assert orphan.poll() is None, sup.status()
+        # The orphan reaper dying in its turn (state already
+        # FAILED over the same live child and orphan) must
+        # hand the orphan to another orphan-only reap, not
+        # escalate to the cleanup reaper that kills the
+        # serving child the first landing preserved.
+        real_reap = sup._reap_orphans
+        reap_kill: list[bool] = [True]
+        reap_died: list[bool] = []
+
+        def killing_reap(generation):
+            if reap_kill:
+                reap_kill.clear()
+                reap_died.append(True)
+                raise _MonitorKill()
+            return real_reap(generation)
+
+        sup._reap_orphans = killing_reap  # type: ignore[method-assign]
+        try:
+            assert wait_until(
+                lambda: bool(reap_died), timeout_s=10.0), \
+                sup.status()
+            # Give a wrongly-started cleanup reaper its tick:
+            # it would kill the serving child while the
+            # orphan is still held.
+            time.sleep(1.5)
+            assert sup.pid == serving_pid, sup.status()
+            assert orphan.poll() is None, sup.status()
+        finally:
+            reap_kill.clear()
+            if "_reap_orphans" in sup.__dict__:
+                del sup.__dict__["_reap_orphans"]
+        # The orphan becomes killable: it must be reaped
+        # automatically under the standing FAILED truth,
+        # without touching the live serving child.
+        held.clear()
+        assert wait_until(
+            lambda: orphan.poll() is not None
+            and sup.status()["orphaned_pids"] == [],
+            timeout_s=15.0), sup.status()
+        assert sup.pid == serving_pid, sup.status()
+        assert sup.status()["state"] == "failed", sup.status()
+        assert sup.status()["needs_manual_restart"] is True
+        # Manual restart is still the recovery surface.
+        assert sup.restart()["status"] == "ok"
+        assert sup.state is SupervisorState.RUNNING
+        assert sup.health()["status"] == "ok"
+        sup.stop()
+        assert wait_until(sup.is_fully_stopped, timeout_s=10.0), (
+            sup.status())
+    finally:
+        armed.clear()
+        if "_kill_child" in sup.__dict__:
+            del sup.__dict__["_kill_child"]
+        if orphan.poll() is None:
+            orphan.kill()
+            orphan.wait(timeout=5)
+        sup.stop()
+
+
+def test_interrupted_install_after_monitor_started_still_reaps_child(
+        monkeypatch):
+    # 123B: 104B lands an interrupted post-spawn install in
+    # FAILED with the cleanup reaper owning the fresh child,
+    # and 106B cleans an interrupted Thread.start() that
+    # never started -- but a Ctrl-C delivered just after the
+    # install monitor really started (the signal lands at
+    # the next bytecode boundary, start() already returned
+    # internally) left a plain monitor standing: the 104B
+    # landing set FAILED and its cleanup start stood down
+    # because a monitor was alive, and that plain monitor
+    # then read FAILED with no survivor and returned. The
+    # fresh child stayed alive and unsupervised
+    # indefinitely under FAILED/manual-restart, where every
+    # other interrupted-install face is reaped
+    # automatically. The started monitor must become the
+    # cleanup reaper for the interrupted install (FAILED
+    # truth preserved, never a respawn), interruption
+    # re-raised untouched.
+    import threading
+
+    real_spawn = SidecarSupervisor._spawn_and_handshake
+    real_start = threading.Thread.start
+    spawned: dict[str, int] = {}
+    armed: list[bool] = []
+
+    def spawn_record(self):
+        child = real_spawn(self)
+        if not spawned:  # first spawn only, not recovery
+            spawned["pid"] = child.proc.pid
+            armed.append(True)
+        return child
+
+    def start_then_interrupt(self):
+        result = real_start(self)
+        if armed and self.name == "dual-engine-sidecar-monitor":
+            armed.clear()
+            raise KeyboardInterrupt()
+        return result
+
+    monkeypatch.setattr(
+        SidecarSupervisor, "_spawn_and_handshake", spawn_record)
+    monkeypatch.setattr(threading.Thread, "start", start_then_interrupt)
+    sup = SidecarSupervisor(SidecarConfig(
+        startup_timeout_s=10.0, shutdown_grace_s=2.0,
+        request_timeout_s=5.0, backoff_base_s=0.1,
+        backoff_max_s=1.0, health_probe_interval_s=0.2,
+        health_probe_timeout_s=2.0))
+    orphan_pid = None
+    try:
+        with pytest.raises(KeyboardInterrupt):
+            sup.start()
+        orphan_pid = spawned["pid"]
+        # The cleanup ownership reaps the fresh child under
+        # the honest FAILED/manual truth; it never stands
+        # alive and unsupervised beside it.
+        assert wait_until(
+            lambda: not _pid_alive(orphan_pid), timeout_s=10.0), (
+            sup.status())
+        assert wait_until(
+            lambda: sup.status()["state"] in ("failed", "stopped")
+            and sup.status()["needs_manual_restart"] is True,
+            timeout_s=5.0), sup.status()
+        # Manual restart is the recovery and never spawns
+        # beside the interrupted install's child.
+        monkeypatch.undo()
+        assert sup.restart()["status"] == "ok"
+        assert sup.health()["status"] == "ok"
+        assert sup.pid not in (None, orphan_pid), sup.status()
+        assert not _pid_alive(orphan_pid)
+        sup.stop()
+        assert wait_until(sup.is_fully_stopped, timeout_s=10.0), (
+            sup.status())
+    finally:
+        armed.clear()
+        monkeypatch.undo()
+        if orphan_pid is not None and _pid_alive(orphan_pid):
+            os.kill(orphan_pid, signal.SIGKILL)
+        sup.stop()
+
+
+def test_failed_notify_base_exception_still_starts_cleanup_reaper(
+        monkeypatch):
+    # 124B: 120B put the monitor-death reaper start in the
+    # FAILED notify's finally, because the state observer is
+    # user code and _notify_state guards Exception only -- a
+    # second BaseException there must not drop survivor
+    # ownership. The manual-start FAILED landings never
+    # learned it: spawn failure (Exception) and interrupted
+    # containment (BaseException, the 120B respawn face on the
+    # manual start) both set FAILED, notify the observer, and
+    # only then start the cleanup reaper, so an observer
+    # raising a BaseException (sys.exit in the callback) on
+    # the FAILED notify left the registered kill survivor
+    # alive and unsupervised indefinitely
+    # (survivor_auto_recovery=False), where the same survivor
+    # on every neighbouring face is reaped automatically
+    # under the FAILED truth. (The stop/install survivor
+    # faces are already backstopped by the 101B/104B outer
+    # landings, whose FAILED re-set is a no-op notify.) The
+    # reaper start belongs in the notify's finally on these
+    # landings too; the observer's BaseException still
+    # propagates untouched.
+    from src.dual_engine.client import SidecarClient
+
+    class _NotifyKill(BaseException):
+        pass
+
+    config = SidecarConfig(
+        startup_timeout_s=10.0, shutdown_grace_s=1.0,
+        request_timeout_s=5.0, max_restarts=5,
+        restart_window_s=30.0, backoff_base_s=0.1,
+        backoff_max_s=1.0, health_probe_interval_s=0.5)
+    armed: list[bool] = []
+
+    def observer(state: SupervisorState) -> None:
+        if armed and state is SupervisorState.FAILED:
+            armed.clear()
+            raise _NotifyKill()
+
+    real_handshake = SidecarClient.handshake
+    for handshake_exc in (RuntimeError("handshake boom"),
+                          _NotifyKill()):
+        # The handshake client fails (plain Exception leg,
+        # then BaseException leg), the spawn containment kill
+        # fails once so the fresh child stands as a registered
+        # survivor, and the FAILED notify kills the landing in
+        # its turn.
+        handshake_armed: list[bool] = [True]
+
+        def failing_handshake(
+                self, _armed=handshake_armed,
+                _exc=handshake_exc, **kwargs):
+            if _armed:
+                _armed.clear()
+                raise _exc
+            return real_handshake(self, **kwargs)
+
+        sup = SidecarSupervisor(config, on_state_change=observer)
+        fresh_pid = None
+        try:
+            monkeypatch.setattr(
+                SidecarClient, "handshake", failing_handshake)
+            real_kill = sup._kill_child
+
+            def unkillable_once(
+                    child, wait_s=5.0, _sup=sup,
+                    _real_kill=real_kill):
+                # Only the spawn containment kill fails; the
+                # node-verify containment before it (diagnostic
+                # seq 0) and every later kill are the real one.
+                if child.diagnostic_seq == 0:
+                    return _real_kill(child, wait_s=wait_s)
+                del _sup.__dict__["_kill_child"]
+                return False
+
+            sup._kill_child = unkillable_once  # type: ignore[method-assign]
+            armed.append(True)
+            with pytest.raises(_NotifyKill):
+                sup.start()
+            assert sup.status()["state"] == "failed", sup.status()
+            fresh_pid = sup.pid
+            assert fresh_pid is not None, sup.status()
+            assert _pid_alive(fresh_pid), sup.status()
+            # The cleanup reaper owns the fresh child under the
+            # preserved FAILED/manual truth; it never stands
+            # alive and unsupervised beside it.
+            assert wait_until(
+                lambda _pid=fresh_pid: not _pid_alive(_pid),
+                timeout_s=10.0), sup.status()
+            assert sup.status()["state"] == "failed", sup.status()
+            assert sup.status()["needs_manual_restart"] is True
+            monkeypatch.undo()
+            assert sup.restart()["status"] == "ok"
+            assert sup.health()["status"] == "ok"
+            assert sup.pid not in (None, fresh_pid), sup.status()
+            sup.stop()
+            assert wait_until(
+                sup.is_fully_stopped, timeout_s=10.0), sup.status()
+        finally:
+            armed.clear()
+            handshake_armed.clear()
+            monkeypatch.undo()
+            if "_kill_child" in sup.__dict__:
+                del sup.__dict__["_kill_child"]
+            if fresh_pid is not None and _pid_alive(fresh_pid):
+                os.kill(fresh_pid, signal.SIGKILL)
+            sup.stop()
+
+
+def test_terminal_stopped_notify_base_exception_not_overwritten():
+    # 125B: 124B put the cleanup-reaper start in the FAILED
+    # notify's finally and 117B's monitor-death landing does
+    # not overwrite a terminal STOPPED/FAILED landing already
+    # made, but the main-thread clean stop never learned the
+    # terminal half: the final STOPPED set lands under the
+    # lock, then the state observer (user code, _notify_state
+    # guards Exception only) raising a BaseException
+    # (sys.exit in the callback) on that notify escaped into
+    # the 101B interrupted-stop landing, which overwrote the
+    # completed STOPPED with FAILED -- child dead, monitor
+    # gone, is_fully_stopped=True, yet state=failed with a
+    # "stop interrupted" last_error, plain start() refused
+    # sidecar_failed, and only a manual restart could clear
+    # a stop that had in fact finished cleanly. The emergency
+    # face landed FAILED+latched instead of STOPPED+latched
+    # the same way. An interruption after the terminal
+    # landing (STOPPED, no survivor standing, no live
+    # monitor) must re-raise untouched without overwriting
+    # it; an interruption inside the drain keeps the 101B
+    # FAILED + cleanup-reaper landing.
+    class _NotifyKill(BaseException):
+        pass
+
+    config = SidecarConfig(
+        startup_timeout_s=10.0, shutdown_grace_s=2.0,
+        request_timeout_s=5.0, max_restarts=5,
+        restart_window_s=30.0, backoff_base_s=0.1,
+        backoff_max_s=1.0, health_probe_interval_s=0.5)
+    armed: list[bool] = []
+
+    def observer(state: SupervisorState) -> None:
+        if armed and state is SupervisorState.STOPPED:
+            armed.clear()
+            raise _NotifyKill()
+
+    for emergency in (False, True):
+        sup = SidecarSupervisor(config, on_state_change=observer)
+        sup.start()
+        try:
+            assert sup.health()["status"] == "ok"
+            armed.append(True)
+            with pytest.raises(_NotifyKill):
+                sup.emergency_stop() if emergency else sup.stop()
+            # The stop itself finished cleanly before the
+            # notify: the terminal truth stands, nothing is
+            # dressed up as a failed stop.
+            assert sup.status()["state"] == "stopped", sup.status()
+            assert sup.pid is None, sup.status()
+            assert sup.status()["orphaned_pids"] == [], sup.status()
+            assert sup.status()["emergency_stopped"] is emergency, (
+                sup.status())
+            assert wait_until(
+                sup.is_fully_stopped, timeout_s=10.0), sup.status()
+            if emergency:
+                # Latched STOPPED recovers by manual restart,
+                # exactly as a clean emergency stop does.
+                assert sup.restart()["status"] == "ok"
+            else:
+                assert sup.status()["last_error"] is None, (
+                    sup.status())
+                # A completed plain stop is an explicit-action
+                # surface: plain start() respawns, it is not
+                # refused as a failed supervisor.
+                sup.start()
+            assert sup.state is SupervisorState.RUNNING
+            assert sup.health()["status"] == "ok"
+            sup.stop()
+            assert wait_until(
+                sup.is_fully_stopped, timeout_s=10.0), sup.status()
+        finally:
+            armed.clear()
+            sup.stop()
+
+
+def test_install_running_notify_monitor_owns_recovery():
+    # 126B: the post-spawn install set RUNNING and notified
+    # the state observer (user code, _notify_state guards
+    # Exception only) BEFORE creating/starting the monitor,
+    # so the one supervision thread did not exist during
+    # that notify. An observer blocking on RUNNING left a
+    # reported-running child with no recovery owner: killed
+    # in that window it rested in derived RESTARTING with
+    # needs_manual_restart=False -- auto recovery promised,
+    # nobody owning it until user code returned. An
+    # observer raising a BaseException (sys.exit in the
+    # callback) on RUNNING escaped into the 104B
+    # interrupted-install landing, which landed FAILED and
+    # handed the healthy, fully installed child to the
+    # cleanup reaper to kill -- plain start() then refused
+    # sidecar_failed over a start that had in fact
+    # completed, where the respawn face preserves the
+    # serving child (117B/122B) and the stop face preserves
+    # its terminal landing (125B). The monitor must stand
+    # before the RUNNING notify, and a completed install
+    # (RUNNING, live child, live monitor) is terminal truth
+    # the interrupted-install landing must not overwrite.
+    import threading
+
+    class _NotifyKill(BaseException):
+        pass
+
+    config = SidecarConfig(
+        startup_timeout_s=10.0, shutdown_grace_s=2.0,
+        request_timeout_s=5.0, max_restarts=5,
+        restart_window_s=30.0, backoff_base_s=0.1,
+        backoff_max_s=1.0, health_probe_interval_s=0.5)
+
+    # Leg A: BaseException on the RUNNING notify.
+    armed: list[bool] = [True]
+
+    def raising_observer(state: SupervisorState) -> None:
+        if armed and state is SupervisorState.RUNNING:
+            armed.clear()
+            raise _NotifyKill()
+
+    sup = SidecarSupervisor(config, on_state_change=raising_observer)
+    try:
+        with pytest.raises(_NotifyKill):
+            sup.start()
+        # The install had completed before the notify: the
+        # healthy child stands supervised, not reaped into
+        # FAILED/manual-restart.
+        assert sup.state is SupervisorState.RUNNING, sup.status()
+        assert sup.pid is not None, sup.status()
+        assert sup.status()["needs_manual_restart"] is False, (
+            sup.status())
+        assert sup.health()["status"] == "ok"
+        sup.stop()
+        assert wait_until(
+            sup.is_fully_stopped, timeout_s=10.0), sup.status()
+    finally:
+        armed.clear()
+        sup.stop()
+
+    # Leg B: observer blocks on the first RUNNING notify;
+    # a crash in that window is the monitor's to recover.
+    entered = threading.Event()
+    release = threading.Event()
+    blocked_once: list[bool] = []
+
+    def blocking_observer(state: SupervisorState) -> None:
+        if state is SupervisorState.RUNNING and not blocked_once:
+            blocked_once.append(True)
+            entered.set()
+            release.wait(timeout=30.0)
+
+    sup = SidecarSupervisor(config, on_state_change=blocking_observer)
+    start_errors: list[BaseException] = []
+
+    def do_start() -> None:
+        try:
+            sup.start()
+        except BaseException as exc:  # noqa: BLE001 - asserted below
+            start_errors.append(exc)
+
+    thread = threading.Thread(target=do_start, daemon=True)
+    try:
+        thread.start()
+        assert entered.wait(timeout=15.0), sup.status()
+        old_pid = sup.pid
+        assert old_pid is not None, sup.status()
+        os.kill(old_pid, signal.SIGKILL)
+        # Recovery completes while the observer is still
+        # blocked in the first RUNNING notify.
+        assert wait_until(
+            lambda: sup.state is SupervisorState.RUNNING
+            and sup.pid not in (None, old_pid),
+            timeout_s=15.0), sup.status()
+        assert sup.health()["status"] == "ok"
+    finally:
+        release.set()
+        thread.join(timeout=15.0)
+        sup.stop()
+    assert not thread.is_alive()
+    # The superseded first start may fail closed retryable
+    # (its child was replaced under it); nothing else may
+    # escape it, and the recovered child stood until stop.
+    assert all(
+        isinstance(exc, SidecarError) for exc in start_errors), (
+        start_errors)
+    assert wait_until(
+        sup.is_fully_stopped, timeout_s=10.0), sup.status()
+
+    # Leg C: the install fence's own terminal STOPPED
+    # landing (emergency latch landed after the spawn
+    # handshake, before install) notified to the same
+    # observer: a BaseException there escaped into the
+    # 104B landing and overwrote STOPPED+latched with
+    # FAILED+latched, the 125B overwrite on the install
+    # face. The landed terminal truth stands.
+    armed_c: list[bool] = [True]
+
+    def fence_observer(state: SupervisorState) -> None:
+        if armed_c and state is SupervisorState.STOPPED:
+            armed_c.clear()
+            raise _NotifyKill()
+
+    sup = SidecarSupervisor(config, on_state_change=fence_observer)
+    real_spawn = sup._spawn_and_handshake
+
+    def spawn_then_latch():
+        child = real_spawn()
+        threading.Thread(
+            target=sup.emergency_stop, daemon=True).start()
+        assert wait_until(
+            lambda: sup.emergency_stopped, timeout_s=10.0)
+        return child
+
+    sup._spawn_and_handshake = spawn_then_latch  # type: ignore[method-assign]
+    try:
+        with pytest.raises(_NotifyKill):
+            sup.start()
+        assert wait_until(
+            lambda: sup.status()["state"] == "stopped"
+            and sup.is_fully_stopped(),
+            timeout_s=10.0), sup.status()
+        assert sup.status()["emergency_stopped"] is True, (
+            sup.status())
+        assert sup.pid is None, sup.status()
+        # Latched STOPPED recovers by manual restart, exactly
+        # as a clean emergency stop does.
+        del sup.__dict__["_spawn_and_handshake"]
+        assert sup.restart()["status"] == "ok"
+        assert sup.state is SupervisorState.RUNNING
+        sup.stop()
+        assert wait_until(
+            sup.is_fully_stopped, timeout_s=10.0), sup.status()
+    finally:
+        armed_c.clear()
+        if "_spawn_and_handshake" in sup.__dict__:
+            del sup.__dict__["_spawn_and_handshake"]
+        sup.stop()
+
+
+def test_failed_notify_blocking_observer_reaper_already_owns_survivor(
+        monkeypatch):
+    # 127B: 124B put the cleanup-reaper start in the FAILED
+    # notify's finally and 120B did the same on the
+    # monitor-death landing, so an observer raising a
+    # BaseException there cannot drop survivor ownership --
+    # but the observer is user code that can also block, and
+    # a finally only runs when it returns. While it blocks
+    # in the FAILED notify, the registered kill survivor
+    # stands alive with no reaper owning it (the 126B
+    # owner-before-notify gap on the FAILED face: install
+    # learned monitor-before-RUNNING-notify, the FAILED
+    # landings still notify before the reaper stands).
+    # The reaper must stand before the FAILED notify runs,
+    # on the manual-start landing and the monitor-death
+    # landing alike; the observer's return / BaseException
+    # semantics are unchanged.
+    import threading
+
+    from src.dual_engine.client import SidecarClient
+
+    class _MonitorKill(BaseException):
+        pass
+
+    config = SidecarConfig(
+        startup_timeout_s=10.0, shutdown_grace_s=1.0,
+        request_timeout_s=5.0, max_restarts=5,
+        restart_window_s=30.0, backoff_base_s=0.1,
+        backoff_max_s=1.0, health_probe_interval_s=0.5)
+    armed: list[bool] = []
+    entered = threading.Event()
+    release = threading.Event()
+
+    def observer(state: SupervisorState) -> None:
+        if armed and state is SupervisorState.FAILED:
+            armed.clear()
+            entered.set()
+            release.wait(timeout=30.0)
+
+    real_handshake = SidecarClient.handshake
+
+    # Leg 1: manual-start spawn failure, containment kill
+    # fails once, fresh child stands as survivor, FAILED
+    # notify blocks -- the reaper must reap it meanwhile.
+    handshake_armed: list[bool] = [True]
+
+    def failing_handshake(self, **kwargs):
+        if handshake_armed:
+            handshake_armed.clear()
+            raise RuntimeError("handshake boom")
+        return real_handshake(self, **kwargs)
+
+    sup = SidecarSupervisor(config, on_state_change=observer)
+    fresh_pid = None
+    start_errors: list[BaseException] = []
+
+    def run_start() -> None:
+        try:
+            sup.start()
+        except BaseException as exc:  # noqa: BLE001
+            start_errors.append(exc)
+
+    try:
+        monkeypatch.setattr(
+            SidecarClient, "handshake", failing_handshake)
+        real_kill = sup._kill_child
+
+        def unkillable_once(child, wait_s=5.0):
+            if child.diagnostic_seq == 0:
+                return real_kill(child, wait_s=wait_s)
+            del sup.__dict__["_kill_child"]
+            return False
+
+        sup._kill_child = unkillable_once  # type: ignore[method-assign]
+        armed.append(True)
+        starter = threading.Thread(target=run_start, daemon=True)
+        starter.start()
+        assert entered.wait(timeout=15.0), sup.status()
+        fresh_pid = sup.pid
+        assert fresh_pid is not None, sup.status()
+        assert sup.status()["state"] == "failed", sup.status()
+        # Observer still blocked in the FAILED notify: the
+        # survivor is already owned and reaped under the
+        # preserved FAILED/manual truth.
+        assert wait_until(
+            lambda: not _pid_alive(fresh_pid),
+            timeout_s=10.0), sup.status()
+        assert sup.status()["state"] == "failed", sup.status()
+        assert sup.status()["needs_manual_restart"] is True
+        release.set()
+        starter.join(timeout=15.0)
+        assert not starter.is_alive()
+        assert len(start_errors) == 1
+        assert isinstance(start_errors[0], SidecarError)
+        monkeypatch.undo()
+        assert sup.restart()["status"] == "ok"
+        assert sup.health()["status"] == "ok"
+        sup.stop()
+        assert wait_until(
+            sup.is_fully_stopped, timeout_s=10.0), sup.status()
+    finally:
+        release.set()
+        armed.clear()
+        handshake_armed.clear()
+        monkeypatch.undo()
+        if "_kill_child" in sup.__dict__:
+            del sup.__dict__["_kill_child"]
+        if fresh_pid is not None and _pid_alive(fresh_pid):
+            os.kill(fresh_pid, signal.SIGKILL)
+        sup.stop()
+
+    # Leg 2: monitor death over a standing survivor (120B
+    # face), FAILED notify blocks in the dying monitor --
+    # the cleanup reaper must already own the survivor.
+    entered.clear()
+    release.clear()
+    handshake_armed.append(True)
+
+    def killing_handshake(self, **kwargs):
+        if handshake_armed:
+            handshake_armed.clear()
+            raise _MonitorKill()
+        return real_handshake(self, **kwargs)
+
+    sup = SidecarSupervisor(config, on_state_change=observer)
+    sup.start()
+    fresh_pid = None
+    try:
+        assert sup.health()["status"] == "ok"
+        monkeypatch.setattr(
+            SidecarClient, "handshake", killing_handshake)
+
+        def unkillable_once2(child, wait_s=5.0):
+            del sup.__dict__["_kill_child"]
+            return False
+
+        sup._kill_child = unkillable_once2  # type: ignore[method-assign]
+        armed.append(True)
+        sup.kill_child_for_test()
+        assert entered.wait(timeout=15.0), sup.status()
+        fresh_pid = sup.pid
+        assert fresh_pid is not None, sup.status()
+        assert sup.status()["state"] == "failed", sup.status()
+        assert wait_until(
+            lambda: not _pid_alive(fresh_pid),
+            timeout_s=10.0), sup.status()
+        assert sup.status()["state"] == "failed", sup.status()
+        assert sup.status()["needs_manual_restart"] is True
+        release.set()
+        monkeypatch.undo()
+        assert wait_until(
+            sup.is_fully_stopped, timeout_s=10.0), sup.status()
+        assert sup.restart()["status"] == "ok"
+        assert sup.health()["status"] == "ok"
+        sup.stop()
+        assert wait_until(
+            sup.is_fully_stopped, timeout_s=10.0), sup.status()
+    finally:
+        release.set()
+        armed.clear()
+        handshake_armed.clear()
+        monkeypatch.undo()
+        if "_kill_child" in sup.__dict__:
+            del sup.__dict__["_kill_child"]
+        if fresh_pid is not None and _pid_alive(fresh_pid):
+            os.kill(fresh_pid, signal.SIGKILL)
         sup.stop()

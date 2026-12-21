@@ -1,4 +1,7 @@
-"""多账号 8 项验收 · CI 入口（一条命令）。
+"""单人 + Space 隔离验收 · CI 入口（一条命令，legacy12 重定向）。
+
+文件名保留 multiuser 以免 CI/护栏登记漂移；契约已是单人：无注册/
+无密码登录、回环 local-session 直达主人，Space 隔离负测保留。
 
 跑法与 CI 用法::
 
@@ -30,26 +33,17 @@ if HERE not in sys.path:
 if REPO not in sys.path:
     sys.path.insert(0, REPO)
 
-import account_tree_e2e as e2e  # noqa: E402
+import single_user_space_e2e as e2e  # noqa: E402
 
 #: 需求项标题（与控制台/交付文档一致）。
 TITLES: Dict[str, str] = {
-    "6.1": "主账号控制所有子账号权限",
-    "6.2": "子账号只控自己的下级、不能越级",
-    "6.3": "Key 不共用：各账号只能用自己的 Key",
-    "6.4": "子账号记忆归自己、主账号可用全部",
-    "6.5": "子账号不能知道自己是子账号",
-    "6.6": "主账号换机/忘密有解法",
-    "6.7": "主账号打包带走全部",
-    "6.8": "本机自助注册直接开通、远程关闭",
+    "S1": "单人入口：无注册/登录墙，local-session 直达主人",
+    "S2": "Space 隔离：记录互不可见，伪造 Space 中性 404",
+    "S3": "主人数据归属：记忆/导出只归主人，无令牌拒绝",
 }
 
 #: 已转交其他线修复的问题：这里只登记“检查项 · 检查名”，不修、不隐瞒。
-KNOWN_ISSUES: Dict[str, str] = {
-    "备份导出排除 · 导出清单记录了排除项": (
-        "已知、已转交：导出质量线修复 export_data_snapshot 的 excluded_protected 计数"
-    ),
-}
+KNOWN_ISSUES: Dict[str, str] = {}
 
 
 def _item_to_requirement() -> Dict[str, str]:
@@ -61,7 +55,7 @@ def _item_to_requirement() -> Dict[str, str]:
 
 
 def summarise(rows: List[Dict[str, Any]]) -> Tuple[Dict[str, Dict[str, Any]], List[str]]:
-    """把逐项结果按 6.1–6.8 归并；返回 ``(分组, 未登记检查项)``。"""
+    """把逐项结果按 S1–S3 归并；返回 ``(分组, 未登记检查项)``。"""
     item_to_requirement = _item_to_requirement()
     groups: Dict[str, Dict[str, Any]] = {
         requirement: {"rows": [], "failed": [], "known": [], "unmapped": False}
@@ -99,7 +93,7 @@ def _mark(verdict: str) -> str:
 
 
 def print_table(groups: Dict[str, Dict[str, Any]]) -> None:
-    print("\n=== 多账号 8 项验收 ===")
+    print("\n=== 单人 + Space 隔离验收 ===")
     print("| 项 | 结论 | 检查 | 失败 | 已知 | 需求 |")
     print("|---|---|---|---|---|---|")
     for requirement in sorted(TITLES):
@@ -129,7 +123,7 @@ def print_failures(groups: Dict[str, Dict[str, Any]]) -> None:
 
 
 def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description="多账号 8 项验收（CI 入口）")
+    parser = argparse.ArgumentParser(description="单人 + Space 隔离验收（CI 入口）")
     parser.add_argument("--port-base", type=int, default=18080,
                         help="固定端口基准（默认 18080；各实例顺序递增）")
     parser.add_argument("--data-root", default=os.path.join(".acceptance", "multiuser"),
@@ -167,7 +161,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         f"{known_total} 已知，{failed_total} 失败"
     )
     if unmapped:
-        print(f"未登记到 6.1–6.8 的检查项：{unmapped}")
+        print(f"未登记到 S1–S3 的检查项：{unmapped}")
 
     os.makedirs(os.path.dirname(json_report) or ".", exist_ok=True)
     with open(json_report, "w", encoding="utf-8") as handle:

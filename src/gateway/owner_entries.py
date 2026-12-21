@@ -14,6 +14,18 @@
 
 overlay（console/theme 双主题）保留同口径的隐藏/合并兜底规则，防
 壳侧（dist）漏网；面板定版（S3-1）以本注册表为唯一数据源。
+
+Dual-engine split (123rd A): the visibility *judgement*
+(internal entries and merged double doors hidden from the
+owner view, include_internal returns all, filtered counts)
+lives ONLY in the TS core ``sidecar/src/owner-entries.ts``
+(IPC ``owner.entries``, global_legacy envelope,
+fail-closed). This module is a thin adapter: it extracts
+typed facts (include_internal boolean, per-entry
+internal/merged booleans) and refills entry dicts locally
+by index. Entry ids, labels, targets and chat hints never
+cross IPC. Core unavailable raises; no visibility verdict
+is fabricated.
 """
 
 from __future__ import annotations
@@ -112,14 +124,41 @@ ENTRIES: List[Dict[str, Any]] = [
 _BY_ID = {e["id"]: e for e in ENTRIES}
 
 
+def resolve_owner_entries(
+        include_internal: bool) -> dict[str, Any]:
+    """Visibility plan from the TS core (123rd A).
+
+    The judgement itself is the TS core's; Python only
+    extracts typed facts and refills entries locally by
+    index. Core unavailable fails closed (raises).
+    """
+    from src.dual_engine.owner_entries import GLOBAL_SPACE, judge
+
+    return judge(
+        "resolve",
+        GLOBAL_SPACE,
+        {
+            "include_internal": bool(include_internal),
+            "entry_facts": [
+                {
+                    "internal": bool(e["internal"]),
+                    "merged": bool(e["merged_into"]),
+                }
+                for e in ENTRIES
+            ],
+        },
+    )
+
+
 def owner_visible_entries() -> List[Dict[str, Any]]:
-    """机主视图口径：过滤 internal 与被合并的双门。"""
-    return [dict(e) for e in ENTRIES
-            if not e["internal"] and not e["merged_into"]]
+    """机主视图口径：过滤 internal 与被合并的双门（TS 唯一权威）。"""
+    plan = resolve_owner_entries(False)
+    return [dict(ENTRIES[i]) for i in plan["visible_indices"]]
 
 
 def all_entries() -> List[Dict[str, Any]]:
-    return [dict(e) for e in ENTRIES]
+    plan = resolve_owner_entries(True)
+    return [dict(ENTRIES[i]) for i in plan["visible_indices"]]
 
 
 @router.get("")
@@ -127,12 +166,12 @@ def list_owner_entries(
     include_internal: bool = False,
     context: AccountContext = Depends(require_account_principal),
 ) -> Dict[str, Any]:
-    items = all_entries() if include_internal else owner_visible_entries()
+    plan = resolve_owner_entries(include_internal)
+    items = [dict(ENTRIES[i]) for i in plan["visible_indices"]]
     return {
         "entries": items,
-        "count": len(items),
-        "total_registered": len(ENTRIES),
-        "internal_filtered": sum(1 for e in ENTRIES if e["internal"]),
-        "merged_filtered": sum(1 for e in ENTRIES
-                               if e["merged_into"] and not e["internal"]),
+        "count": plan["count"],
+        "total_registered": plan["total_registered"],
+        "internal_filtered": plan["internal_filtered"],
+        "merged_filtered": plan["merged_filtered"],
     }

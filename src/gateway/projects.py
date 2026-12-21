@@ -364,7 +364,7 @@ def exists_for(project_id: str, account: str) -> bool:
 
 # ── 目标↔项目 关联（读取真实目标，不发明） ─────────────────────
 
-def _goals_for_project(
+def _raw_goals_for_project(
     project_id: str, viewer: Any = None
 ) -> List[Dict[str, Any]]:
     """返回挂在某项目下的真实目标条目（热集合 + 已归档分片）。
@@ -417,83 +417,307 @@ def _goals_for_project(
         # goal 的标题/计数/产物，容器本身沿账号口径。
         items = [item for item in items
                  if viewer.sees(item) and mgr._goal_space_ok(item, viewer)]
-    summaries = []
-    for item in items:
-        tasks = item.get("tasks", []) or []
-        # ARM1 decision (A): a ``completed_unattributed`` task DID complete -- only
-        # its agent attribution could not be established. This reads the same
-        # ``AIStateManager._goals`` task list as ``ai_management.list_goals``, so
-        # the two counters must agree; counting it as anything other than
-        # completed would under-report real finished work here while the goals
-        # endpoint reports it.
-        completed = sum(
-            1 for t in tasks
-            if t.get("status") in ("completed", "completed_unattributed")
-        )
-        failed = sum(1 for t in tasks if t.get("status") == "failed")
-        summaries.append({
-            "goal_id": item["goal_id"],
-            "state": item["state"],
-            "natural_language": item.get("natural_language", ""),
-            "created_at": item.get("created_at"),
-            "updated_at": item.get("updated_at"),
-            "task_count": len(tasks),
-            "completed_tasks": completed,
-            "failed_tasks": failed,
-            "owner_account_id": project_owner(item),
-            "artifacts": [
-                path for path in (item.get("artifacts") or [])
-                if isinstance(path, str) and path.strip()
-            ],
-            "artifact_owners": (
-                item.get("artifact_owners")
-                if isinstance(item.get("artifact_owners"), dict) else {}
-            ),
-        })
-    return summaries
+    return items
 
 
-def _outputs_for_goals(goals: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
-    """把项目下目标真实写出的产物路径摊平成 ``{path, owner, goal_id}`` 列表。"""
-    outputs: List[Dict[str, Any]] = []
-    seen: set = set()
-    for goal in goals:
-        owners = goal.get("artifact_owners")
-        if not isinstance(owners, dict):
-            owners = {}
-        for raw in goal.get("artifacts") or []:
-            if not isinstance(raw, str):
-                continue
-            path = raw.replace("\\", "/").strip().strip("/")
-            if not path or path in seen:
-                continue
-            seen.add(path)
+# ── 项目汇总判定（双引擎 126A：TS 唯一权威） ──────────────────
+# 任务计数/产物过滤/产出去重与归属选择/最近活动/预览截断/列表排序
+# 只在 sidecar/src/project-summary.ts 判定，Python 旧判定已删。本层只
+# 抽 typed facts（任务状态串、产物形状/去重键/归属存在性、时间戳事实）
+# 并按索引/选择本地回填名称、标题、路径与归属；项目名、目标标题、
+# 产物路径、账号 id 不过 IPC。核心不可用 fail-closed，不编造汇总。
+
+
+def _encode_value(raw: Any) -> dict[str, Any]:
+    """排序键垃圾值的 typed 编码（list/dict/set 比较口径在 TS）。"""
+    if raw is None:
+        return {"t": "none"}
+    if isinstance(raw, bool):
+        return {"t": "bool", "v": raw}
+    if isinstance(raw, int):
+        return {"t": "int", "v": str(raw)}
+    if isinstance(raw, float):
+        if raw != raw:
+            return {"t": "float", "v": "nan"}
+        if raw == float("inf"):
+            return {"t": "float", "v": "inf"}
+        if raw == float("-inf"):
+            return {"t": "float", "v": "-inf"}
+        return {"t": "float", "v": raw}
+    if isinstance(raw, str):
+        return {"t": "str", "v": raw}
+    if isinstance(raw, list):
+        return {"t": "list",
+                "v": [_encode_value(item) for item in raw]}
+    if isinstance(raw, tuple):
+        return {"t": "tuple",
+                "v": [_encode_value(item) for item in raw]}
+    if isinstance(raw, dict):
+        return {"t": "dict", "v": [
+            [_encode_value(k), _encode_value(v)]
+            for k, v in raw.items()]}
+    if isinstance(raw, (set, frozenset)):
+        return {"t": type(raw).__name__,
+                "v": [_encode_value(item) for item in raw]}
+    return {"t": "other", "type_name": type(raw).__name__}
+
+
+def _stamp_fact(raw: Any, *, with_value: bool = False) -> dict[str, Any]:
+    """时间戳 typed fact（不做 float 判定，强转口径在 TS 核心）。"""
+    if raw is None:
+        return {"kind": "none", "truthy": False,
+                "type_name": "NoneType"}
+    if isinstance(raw, bool):
+        return {"kind": "bool", "value": raw, "truthy": raw,
+                "type_name": "bool"}
+    if isinstance(raw, int):
+        return {"kind": "int", "value": str(raw),
+                "truthy": bool(raw), "type_name": "int"}
+    if isinstance(raw, float):
+        if raw != raw:
+            value: Any = "nan"
+        elif raw == float("inf"):
+            value = "inf"
+        elif raw == float("-inf"):
+            value = "-inf"
+        else:
+            value = raw
+        return {"kind": "float", "value": value,
+                "truthy": bool(raw), "type_name": "float"}
+    if isinstance(raw, str):
+        return {"kind": "str", "value": raw,
+                "truthy": bool(raw), "type_name": "str"}
+    fact = {"kind": "other", "truthy": bool(raw),
+            "type_name": type(raw).__name__}
+    if with_value:
+        fact["value"] = _encode_value(raw)
+    return fact
+
+
+def _collection_facts(raw: Any, *, present: bool) -> dict[str, Any]:
+    """集合形状事实：缺失/假值/可迭代条目/不可迭代真值。"""
+    if not present:
+        return {"kind": "missing", "count": 0, "entries": []}
+    if not raw:
+        return {"kind": "falsy", "count": 0, "entries": []}
+    if isinstance(raw, dict):
+        return {"kind": "dict", "count": len(raw),
+                "entries": list(raw.keys())}
+    if isinstance(raw, str):
+        return {"kind": "str", "count": len(raw),
+                "entries": list(raw)}
+    if isinstance(raw, (list, tuple, set, frozenset)):
+        entries = list(raw)
+        return {"kind": "list", "count": len(entries),
+                "entries": entries}
+    return {"kind": "other", "count": 0, "entries": [],
+            "type_name": type(raw).__name__}
+
+
+def _goal_facts(item: dict[str, Any]) -> dict[str, Any]:
+    import hashlib
+
+    tasks = _collection_facts(
+        item.get("tasks", []), present="tasks" in item)
+    task_entries = []
+    for entry in tasks.pop("entries"):
+        if isinstance(entry, dict):
+            status = entry.get("status")
+            task_entries.append({
+                "is_dict": True,
+                "status": status if isinstance(status, str) else None,
+                "type_name": "dict",
+            })
+        else:
+            task_entries.append({
+                "is_dict": False, "status": None,
+                "type_name": type(entry).__name__,
+            })
+    tasks["entries"] = task_entries
+
+    owners = item.get("artifact_owners")
+    owners_map = owners if isinstance(owners, dict) else {}
+    artifacts = _collection_facts(
+        item.get("artifacts"), present=True)
+    if artifacts["kind"] == "missing":
+        artifacts["kind"] = "falsy"
+    artifact_entries = []
+    for entry in artifacts.pop("entries"):
+        if isinstance(entry, str):
+            # 路径规范化是抽取事实（同会议链接正则）：只把去重键
+            # 与形状过 IPC，路径本身本地回填。
+            normalized = entry.replace("\\", "/").strip().strip("/")
+            owner_value = owners_map.get(normalized)
+            artifact_entries.append({
+                "is_str": True,
+                "strip_nonempty": bool(entry.strip()),
+                "normalized_nonempty": bool(normalized),
+                "dedupe_key": hashlib.sha256(
+                    normalized.encode("utf-8")).hexdigest()
+                if normalized else "",
+                "owner_truthy": bool(owner_value),
+                "owner_stripped_nonempty": bool(
+                    str(owner_value).strip()) if owner_value else False,
+            })
+        else:
+            artifact_entries.append({
+                "is_str": False, "strip_nonempty": False,
+                "normalized_nonempty": False, "dedupe_key": "",
+                "owner_truthy": False,
+                "owner_stripped_nonempty": False,
+            })
+    artifacts["entries"] = artifact_entries
+
+    explicit_owner = str(
+        item.get("owner_account_id") or item.get("creator")
+        or "").strip()
+    return {
+        "has_goal_id": "goal_id" in item,
+        "has_state": "state" in item,
+        "tasks": tasks,
+        "artifacts": artifacts,
+        "owners_is_dict": isinstance(owners, dict),
+        "owner_explicit": bool(explicit_owner),
+        "updated": _stamp_fact(item.get("updated_at")),
+        "created": _stamp_fact(item.get("created_at")),
+    }
+
+
+def _normalized_path(raw: str) -> str:
+    return raw.replace("\\", "/").strip().strip("/")
+
+
+def _judge_projects(
+    batch: list[tuple[dict[str, Any], list[dict[str, Any]], bool]],
+    *, sort: bool,
+) -> dict[str, Any]:
+    from src.dual_engine.project_summary import (
+        GLOBAL_SPACE, ProjectSummaryRefusalError, judge)
+
+    params = {
+        "sort": sort,
+        "projects": [
+            {
+                "preview": preview,
+                "updated": _stamp_fact(project.get("updated_at")),
+                "created": _stamp_fact(project.get("created_at"),
+                                       with_value=True),
+                "goals": [_goal_facts(item) for item in goals],
+            }
+            for project, goals, preview in batch
+        ],
+    }
+    try:
+        return judge("summarize", GLOBAL_SPACE, params)
+    except ProjectSummaryRefusalError as exc:
+        if exc.reason.startswith("python_error:"):
+            error_type = exc.reason.split(":", 1)[1]
+            if error_type == "KeyError":
+                raise KeyError(
+                    str(exc).strip("'")) from exc
+            mapped = {
+                "AttributeError": AttributeError,
+                "TypeError": TypeError,
+                "OverflowError": OverflowError,
+            }.get(error_type)
+            if mapped is not None:
+                raise mapped(str(exc)) from exc
+        raise
+
+
+def _goal_summary_out(
+    item: dict[str, Any], judged: dict[str, Any],
+) -> dict[str, Any]:
+    artifacts = item.get("artifacts")
+    entries = list(artifacts) if isinstance(
+        artifacts, (list, tuple, set, frozenset, dict, str)) else []
+    owners = item.get("artifact_owners")
+    return {
+        "goal_id": item["goal_id"],
+        "state": item["state"],
+        "natural_language": item.get("natural_language", ""),
+        "created_at": item.get("created_at"),
+        "updated_at": item.get("updated_at"),
+        "task_count": judged["task_count"],
+        "completed_tasks": judged["completed_tasks"],
+        "failed_tasks": judged["failed_tasks"],
+        "owner_account_id": project_owner(item),
+        "artifacts": [entries[i] for i in judged["artifact_indices"]],
+        "artifact_owners": owners if judged["owners_is_dict"] else {},
+    }
+
+
+def _enrich_projects(
+    projects: list[tuple[dict[str, Any], bool]],
+    viewer: Any = None, *, sort: bool = False,
+) -> list[tuple[dict[str, Any], list[dict[str, Any]]]]:
+    """批量汇总（一次 IPC）：返回 (enriched, goal_summaries) 列表，
+    sort 时按 TS 核心判定顺序。"""
+    batch = [
+        (project,
+         _raw_goals_for_project(project["project_id"], viewer),
+         preview)
+        for project, preview in projects
+    ]
+    return _enrich_batch(batch, sort=sort)
+
+
+def _enrich_batch(
+    batch: list[tuple[dict[str, Any], list[dict[str, Any]], bool]],
+    *, sort: bool,
+) -> list[tuple[dict[str, Any], list[dict[str, Any]]]]:
+    plan = _judge_projects(batch, sort=sort)
+    results: list[tuple[dict[str, Any], list[dict[str, Any]]]] = []
+    for (project, goals, _preview), entry in zip(
+            batch, plan["entries"]):
+        enriched = dict(project)
+        goal_summaries = [
+            _goal_summary_out(item, judged)
+            for item, judged in zip(goals, entry["goals"])
+        ]
+        outputs = []
+        for out in entry["outputs"]:
+            goal = goals[out["goal"]]
+            raw = list(goal.get("artifacts") or [])[out["artifact"]]
+            path = _normalized_path(raw)
+            if out["owner"] == "artifact":
+                owners = goal.get("artifact_owners")
+                owner = str(
+                    (owners if isinstance(owners, dict) else {})
+                    .get(path)).strip()
+            elif out["owner"] == "goal":
+                owner = project_owner(goal)
+            else:
+                owner = _default_account_id()
             outputs.append({
                 "path": path,
-                "owner": str(owners.get(path) or project_owner(goal)).strip()
-                or project_owner(goal),
+                "owner": owner,
                 "goal_id": goal.get("goal_id"),
             })
-    return outputs
+        enriched["goal_count"] = entry["goal_count"]
+        last = entry["last_activity"]
+        if last.get("kind") == "float":
+            value = last.get("value")
+            enriched["last_activity_at"] = (
+                float(value) if isinstance(value, str) else value)
+        else:
+            enriched["last_activity_at"] = None
+        enriched["output_count"] = entry["output_count"]
+        enriched["outputs"] = outputs
+        enriched["outputs_truncated"] = entry["outputs_capped"]
+        results.append((enriched, goal_summaries))
+    return [results[i] for i in plan["order"]]
 
 
-def _last_activity_at(project: Dict[str, Any], goals: List[Dict[str, Any]]) -> Optional[float]:
-    """项目最近一次活动：项目自身更新时间 ∪ 其下目标的创建/更新时间。"""
-    stamps: List[float] = []
-    for raw in (project.get("updated_at"), project.get("created_at")):
-        try:
-            if raw is not None:
-                stamps.append(float(raw))
-        except (TypeError, ValueError):
-            continue
-    for goal in goals:
-        for raw in (goal.get("updated_at"), goal.get("created_at")):
-            try:
-                if raw is not None:
-                    stamps.append(float(raw))
-            except (TypeError, ValueError):
-                continue
-    return max(stamps) if stamps else None
+def _goals_for_project(
+    project_id: str, viewer: Any = None
+) -> list[dict[str, Any]]:
+    """项目下目标摘要（判定在 TS 核心，见 _enrich_batch）。"""
+    goals = _raw_goals_for_project(project_id, viewer)
+    _enriched, summaries = _enrich_batch(
+        [({"project_id": project_id}, goals, False)], sort=False)[0]
+    return summaries
+
 
 
 # ── 请求/响应模型 ──────────────────────────────────────────────
@@ -564,29 +788,6 @@ def _create_project_once(req: ProjectCreateRequest, viewer: Any) -> Dict[str, An
     return project
 
 
-#: 列表里最多预览多少条产出路径（完整列表在项目详情里）。
-OUTPUT_PREVIEW_LIMIT = 20
-
-
-def _enrich_summary(
-    project: Dict[str, Any], viewer: Any, preview: bool
-) -> Dict[str, Any]:
-    """给项目补上"可用性三件套"：关联目标数、最近活动、产出在哪里。"""
-    enriched = dict(project)
-    goals = _goals_for_project(enriched["project_id"], viewer)
-    outputs = _outputs_for_goals(goals)
-    enriched["goal_count"] = len(goals)
-    enriched["last_activity_at"] = _last_activity_at(enriched, goals)
-    enriched["output_count"] = len(outputs)
-    if preview:
-        enriched["outputs"] = outputs[:OUTPUT_PREVIEW_LIMIT]
-        enriched["outputs_truncated"] = len(outputs) > OUTPUT_PREVIEW_LIMIT
-    else:
-        enriched["outputs"] = outputs
-        enriched["outputs_truncated"] = False
-    return enriched
-
-
 @router.get("")
 def list_projects(
     include_archived: bool = Query(False, description="是否包含已归档项目"),
@@ -614,12 +815,11 @@ def list_projects(
     if not include_archived:
         visible = [p for p in visible if not p.get("archived_at")]
 
-    enriched = [_enrich_summary(p, viewer, preview=True) for p in visible]
-    # 最近有活动的排前面；没有活动时间的排最后（不发明顺序）。
-    enriched.sort(
-        key=lambda p: p.get("last_activity_at") or p.get("created_at") or 0,
-        reverse=True,
-    )
+    # 最近有活动的排前面；没有活动时间的排最后（排序判定在 TS 核心）。
+    enriched = [
+        item for item, _goals in _enrich_projects(
+            [(p, True) for p in visible], viewer, sort=True)
+    ]
     for item in enriched:
         item["view_account"] = target
     return {"projects": enriched, "count": len(enriched), "view_account": target}
@@ -635,9 +835,10 @@ def get_project(
     project = store.get(project_id)
     if project is None or not viewer.sees(_visibility_entry(project)):
         raise _not_found()
-    project = _enrich_summary(project, viewer, preview=False)
-    project["goals"] = _goals_for_project(project_id, viewer)
-    project["goal_count"] = len(project["goals"])
+    project, goals = _enrich_projects(
+        [(project, False)], viewer)[0]
+    project["goals"] = goals
+    project["goal_count"] = len(goals)
     return project
 
 
@@ -719,7 +920,7 @@ def delete_project(
         except Exception as exc:  # noqa: BLE001 - 判定故障 fail-closed
             logger.warning("delete_project: space gate failed: %s", exc)
             raise _not_found() from exc
-    linked = _goals_for_project(project_id, viewer)
+    linked = _raw_goals_for_project(project_id, viewer)
     if linked and not force:
         sample = [
             str(goal.get("natural_language") or "")[:120]

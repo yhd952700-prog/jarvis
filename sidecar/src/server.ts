@@ -165,6 +165,12 @@ import { dispatchLedgerJudgement } from "./ledger-judgement.ts";
 import { dispatchDocumentLimits } from "./document-limits.ts";
 import { dispatchMcpPreset } from "./mcp-preset.ts";
 import { dispatchOfflineStatus } from "./offline-status.ts";
+import { dispatchChatNav } from "./chat-nav.ts";
+import { dispatchOwnerEntries } from "./owner-entries.ts";
+import { dispatchPluginList } from "./plugin-list.ts";
+import { dispatchMeetingLink } from "./meeting-link.ts";
+import { dispatchProjectSummary } from "./project-summary.ts";
+import { dispatchConnectAppsSummary } from "./connect-apps-summary.ts";
 import { dispatchRuntime } from "./runtime/runtime-contract.ts";
 
 interface BootConfig {
@@ -563,7 +569,13 @@ async function dispatch(
     case "ledger.judgement":
     case "documents.limits":
     case "mcp.presets":
-    case "offline.status": {
+    case "offline.status":
+    case "chat.nav":
+    case "owner.entries":
+    case "plugins.list":
+    case "meetings.link":
+    case "projects.summary":
+    case "connectapps.summary": {
       // Space layer (final): signed envelope space must match params space.
       if (!envelopeSpaceId || envelopeSpaceId !== params.space_id) {
         throw new RpcError("CONTRACT_INVALID", "space mismatch", 403);
@@ -1285,6 +1297,42 @@ async function dispatch(
                                               })
                                           : method === "offline.status"
                                             ? dispatchOfflineStatus({
+                                                space_id: params.space_id as string,
+                                                method: params.op as string,
+                                                params: params.payload as Record<string, unknown>,
+                                              })
+                                          : method === "chat.nav"
+                                            ? dispatchChatNav({
+                                                space_id: params.space_id as string,
+                                                method: params.op as string,
+                                                params: params.payload as Record<string, unknown>,
+                                              })
+                                          : method === "owner.entries"
+                                            ? dispatchOwnerEntries({
+                                                space_id: params.space_id as string,
+                                                method: params.op as string,
+                                                params: params.payload as Record<string, unknown>,
+                                              })
+                                          : method === "plugins.list"
+                                            ? dispatchPluginList({
+                                                space_id: params.space_id as string,
+                                                method: params.op as string,
+                                                params: params.payload as Record<string, unknown>,
+                                              })
+                                          : method === "meetings.link"
+                                            ? dispatchMeetingLink({
+                                                space_id: params.space_id as string,
+                                                method: params.op as string,
+                                                params: params.payload as Record<string, unknown>,
+                                              })
+                                          : method === "projects.summary"
+                                            ? dispatchProjectSummary({
+                                                space_id: params.space_id as string,
+                                                method: params.op as string,
+                                                params: params.payload as Record<string, unknown>,
+                                              })
+                                          : method === "connectapps.summary"
+                                            ? dispatchConnectAppsSummary({
                                                 space_id: params.space_id as string,
                                                 method: params.op as string,
                                                 params: params.payload as Record<string, unknown>,

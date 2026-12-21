@@ -1418,12 +1418,41 @@ class SidecarSupervisor:
                     retryable=True,
                 )
 
-    def _set_state(self, state: SupervisorState) -> None:
+    def _land_state(self, state: SupervisorState) -> bool:
+        """Land ``state`` without notifying; True when it
+        changed (127B).
+
+        Split from _set_state so a landing whose survivor
+        owner must stand before the observer runs (the
+        FAILED cleanup landings) can land the truth, stand
+        the owner, and only then notify -- the observer is
+        user code that can block, and a finally around the
+        notify (120B/124B) only runs when it returns."""
         with self._lock:
             if self._state is state:
-                return
+                return False
+            if (state is SupervisorState.RUNNING
+                    and self._state
+                    is not SupervisorState.STARTING):
+                # RUNNING lands only from the install's
+                # STARTING (126B): the monitor already
+                # stands by then and may have moved the
+                # truth (crash into RESTARTING, budget
+                # FAILED, a respawned child RUNNING) between
+                # the install's eligibility check and this
+                # landing, and overwriting that truth with
+                # RUNNING over the dead child wedged
+                # recovery behind a derived-RESTARTING
+                # surface with no owner. The respawn face
+                # lands its RUNNING atomically itself (76B)
+                # and never routes through here.
+                return False
             self._state = state
-        self._notify_state(state)
+            return True
+
+    def _set_state(self, state: SupervisorState) -> None:
+        if self._land_state(state):
+            self._notify_state(state)
 
     def _notify_state(self, state: SupervisorState) -> None:
         logger.info("dual-engine sidecar state=%s pid=%s port=%s",
@@ -1807,8 +1836,7 @@ class SidecarSupervisor:
                         f"sidecar child pid={survivor.proc.pid} "
                         "did not die after kill; manual restart "
                         "required")[:300]
-                self._set_state(SupervisorState.FAILED)
-                self._maybe_start_cleanup_monitor(
+                self._land_failed_with_cleanup(
                     generation, preserve_failed=False)
             elif latched:
                 # The queued emergency_stop re-asserts the
@@ -1847,8 +1875,7 @@ class SidecarSupervisor:
                         f"sidecar child pid={survivor.proc.pid} "
                         "did not die after kill; manual restart "
                         "required")[:300]
-                self._set_state(SupervisorState.FAILED)
-                self._maybe_start_cleanup_monitor(
+                self._land_failed_with_cleanup(
                     generation, preserve_failed=False)
             else:
                 self.cold_start_ms = None
@@ -1864,12 +1891,11 @@ class SidecarSupervisor:
             with self._lock:
                 self._last_error = str(
                     getattr(exc, "message", exc))[:300]
-            self._set_state(SupervisorState.FAILED)
             # A spawn-failure kill survivor keeps being reaped
             # automatically (cleanup only, FAILED truth preserved)
             # instead of waiting for a manual restart to notice it
             # eventually died.
-            self._maybe_start_cleanup_monitor(
+            self._land_failed_with_cleanup(
                 generation, preserve_failed=True)
             if isinstance(exc, SidecarError):
                 raise
@@ -1886,7 +1912,6 @@ class SidecarSupervisor:
             with self._lock:
                 self._last_error = str(
                     getattr(exc, "message", exc))[:300]
-            self._set_state(SupervisorState.FAILED)
             # Cleanup reaper twin of the Exception landing
             # above (102B): an interrupted start whose
             # containment registered a kill survivor (verify
@@ -1894,9 +1919,8 @@ class SidecarSupervisor:
             # it, so it stood until a manual restart noticed
             # -- the Exception path already reaps it
             # automatically, FAILED truth preserved.
-            with contextlib.suppress(Exception):
-                self._maybe_start_cleanup_monitor(
-                    generation, preserve_failed=True)
+            self._land_failed_with_cleanup(
+                generation, preserve_failed=True)
             raise
         try:
             self._install_spawned_child(child, generation)
@@ -1920,6 +1944,46 @@ class SidecarSupervisor:
             # reaper owning it, then re-raise untouched; a
             # plain Exception surfaces as the one startup
             # error type, exactly as the spawn segment does.
+            # Terminal twin (126B): an interruption after a
+            # truth already landed inside install is not an
+            # interrupted install -- the observer raising a
+            # BaseException on the completed RUNNING notify
+            # (monitor already standing, 126B order), on the
+            # latched / plain-stop fence's terminal STOPPED
+            # notify, or on a fence / monitor-start FAILED
+            # notify whose survivor already has its reaper
+            # (124B finally) -- yet this landing overwrote
+            # RUNNING with FAILED and reaped the healthy
+            # child, STOPPED+latched with FAILED+latched
+            # (the 125B overwrite on the install face), and
+            # the landed FAILED cause with a canned
+            # interrupted-start error. Re-raise untouched
+            # there; a survivor standing with no live
+            # monitor still takes the FAILED + cleanup
+            # landing below, which is its one owner.
+            with self._lock:
+                monitor_alive = (
+                    self._monitor is not None
+                    and self._monitor.is_alive())
+                survivor_standing = any(
+                    self._survivor_alive(candidate)
+                    for candidate in (
+                        self._child, self._spawning_child,
+                        *self._survivors))
+                landed = (
+                    (self._state is SupervisorState.RUNNING
+                     and self._child is child
+                     and child.proc.poll() is None
+                     and monitor_alive
+                     and not self._cleanup_survivor_only)
+                    or (self._state is SupervisorState.STOPPED
+                        and not survivor_standing
+                        and not monitor_alive)
+                    or (self._state is SupervisorState.FAILED
+                        and (monitor_alive
+                             or not survivor_standing)))
+            if landed:
+                raise
             with self._lock:
                 self._ever_started = True
                 if self._child is None or self._child is child:
@@ -1934,10 +1998,8 @@ class SidecarSupervisor:
                     f"interrupted after spawn: "
                     f"{type(exc).__name__}: {exc}; manual "
                     "restart required")[:300]
-            self._set_state(SupervisorState.FAILED)
-            with contextlib.suppress(Exception):
-                self._maybe_start_cleanup_monitor(
-                    generation, preserve_failed=preserve_failed)
+            self._land_failed_with_cleanup(
+                generation, preserve_failed=preserve_failed)
             if isinstance(exc, Exception):
                 raise SidecarError(
                     ErrorCode.SIDECAR_STARTUP_FAILED,
@@ -2031,8 +2093,7 @@ class SidecarSupervisor:
                         "still held after kill (pump threads "
                         "alive); manual restart required"
                     )[:300]
-                self._set_state(SupervisorState.FAILED)
-                self._maybe_start_cleanup_monitor(
+                self._land_failed_with_cleanup(
                     generation, preserve_failed=False)
             else:
                 self._set_state(SupervisorState.STOPPED)
@@ -2061,8 +2122,7 @@ class SidecarSupervisor:
                         f"sidecar child pid={child.proc.pid} pipes "
                         "still held after kill (pump threads "
                         "alive); manual restart required")[:300]
-                self._set_state(SupervisorState.FAILED)
-                self._maybe_start_cleanup_monitor(
+                self._land_failed_with_cleanup(
                     generation, preserve_failed=False)
             else:
                 self.cold_start_ms = None
@@ -2097,22 +2157,73 @@ class SidecarSupervisor:
             # A manual install is the explicit recovery from
             # a landed pre-first-start stop (71B).
             self._stopped_before_first_start = False
-        self._set_state(SupervisorState.RUNNING)
-        self._monitor = threading.Thread(
+        # The monitor stands before RUNNING is landed and
+        # notified (126B): RUNNING + the observer notify
+        # (user code that can block, and whose BaseException
+        # _notify_state does not guard) ran before the
+        # monitor existed, so a crash in that window rested
+        # in derived RESTARTING with needs_manual_restart=
+        # False and no recovery owner until user code
+        # returned, and an observer BaseException on
+        # RUNNING handed the healthy installed child to the
+        # 104B landing to reap into FAILED. The monitor loop
+        # tolerates the STARTING state until the guarded
+        # RUNNING landing below (a crash first is its
+        # bounded respawn, exactly as after RUNNING).
+        monitor = threading.Thread(
             target=self._monitor_loop,
             args=(generation,),
             name="dual-engine-sidecar-monitor",
             daemon=True,
         )
+        self._monitor = monitor
         try:
-            self._monitor.start()
-        except Exception as exc:
-            # RUNNING without a monitor would never recover from a
-            # crash and would report running until the child died,
-            # then restarting forever with no recovery surface.
+            monitor.start()
+        except BaseException as exc:
+            if monitor.ident is not None and monitor.is_alive():
+                # Started-then-interrupted (123B): a Ctrl-C
+                # delivered just after start() really spawned
+                # the monitor (the signal lands at the next
+                # bytecode boundary) left a plain monitor
+                # standing -- the caller's 104B landing set
+                # FAILED, its cleanup start stood down
+                # because a monitor was alive, and that plain
+                # monitor read FAILED with no survivor and
+                # returned, leaving the fresh child alive and
+                # unsupervised indefinitely where every other
+                # interrupted-install face is reaped. Convert
+                # the started monitor to the cleanup reaper
+                # before the FAILED landing, so it owns the
+                # reap under the preserved truth and never
+                # respawns; an interruption then re-raises
+                # untouched for the caller's landing. The
+                # plain-Exception twin below keeps its kill /
+                # FAILED landing, but must not drop the live
+                # monitor pointer and start a second monitor
+                # beside it.
+                with self._lock:
+                    self._stop_event.clear()
+                    self._cleanup_survivor_only = True
+                    self._cleanup_preserve_failed = (
+                        True if isinstance(exc, Exception)
+                        else not (
+                            self._emergency_stopped
+                            or self._spawn_stop_requested()))
+                    self._recovery_blocked_by_survivor = False
+                if not isinstance(exc, Exception):
+                    raise
+            elif not isinstance(exc, Exception):
+                # Never started (106B) or already exited: the
+                # caller's landing starts the cleanup reaper.
+                raise
+            # An installed child without a monitor would never
+            # recover from a crash and would report running
+            # until it died, then restarting forever with no
+            # recovery surface.
             # Kill the child (survivor stays reported) and land
             # honest FAILED instead.
-            self._monitor = None
+            if monitor.ident is None or not monitor.is_alive():
+                self._monitor = None
             killed = self._kill_child(child)
             if killed:
                 self._join_pump_threads((child,))
@@ -2122,13 +2233,37 @@ class SidecarSupervisor:
                     + ("" if killed else
                        f"; child pid={child.proc.pid} did not die "
                        "after kill"))[:300]
-            self._set_state(SupervisorState.FAILED)
-            self._maybe_start_cleanup_monitor(
+            self._land_failed_with_cleanup(
                 generation, preserve_failed=True)
             raise SidecarError(
                 ErrorCode.SIDECAR_STARTUP_FAILED,
                 f"sidecar monitor failed to start: {exc}",
             ) from exc
+        # Guarded RUNNING landing (126B, 76B respawn twin):
+        # the monitor already stands, so it may have moved
+        # the truth while starting -- a crash into its
+        # bounded respawn (RESTARTING, or a respawned child
+        # already RUNNING) -- and a latch / plain stop
+        # landing in the segment must not be overwritten
+        # with RUNNING either (the caller's completion
+        # fence lands those truths). Land RUNNING only
+        # over this still-live child in the STARTING state
+        # it was installed under; _set_state rechecks the
+        # STARTING origin atomically under the lock, so a
+        # truth the monitor lands between this check and
+        # that landing is never overwritten, and the
+        # notify runs with the monitor already owning
+        # recovery whatever the observer does.
+        with self._lock:
+            eligible = (
+                generation == self._generation
+                and self._state is SupervisorState.STARTING
+                and self._child is child
+                and child.proc.poll() is None
+                and not self._emergency_stopped
+                and not self._spawn_stop_requested())
+        if eligible:
+            self._set_state(SupervisorState.RUNNING)
 
     def stop(self) -> None:
         with self._lifecycle_entrant():
@@ -2300,18 +2435,45 @@ class SidecarSupervisor:
             # cleanup reaper owning any survivor (its landing
             # preserves a pre-stop FAILED truth exactly as
             # the survivor landing below does), then re-raise
-            # the original interruption untouched.
+            # the original interruption untouched. Terminal
+            # twin (125B): an interruption after the clean
+            # STOPPED landing already made -- the observer
+            # raising a BaseException on that notify, user
+            # code _notify_state guards Exception only --
+            # is not an interrupted drain: child dead, no
+            # survivor standing, no live monitor, yet this
+            # landing overwrote STOPPED with FAILED and
+            # plain start() refused sidecar_failed over a
+            # stop that had finished cleanly (the emergency
+            # face landed FAILED+latched for STOPPED+latched
+            # the same way), where the monitor-death landing
+            # already refuses to overwrite its terminal
+            # landing (117B). Re-raise untouched there; a
+            # survivor or a live monitor still standing
+            # keeps the FAILED + cleanup landing below.
             with self._lock:
+                terminal = (
+                    self._state is SupervisorState.STOPPED
+                    and (self._monitor is None
+                         or not self._monitor.is_alive()
+                         or self._monitor
+                         is threading.current_thread())
+                    and not any(
+                        self._survivor_alive(candidate)
+                        for candidate in (
+                            self._child, self._spawning_child,
+                            *self._survivors)))
                 generation = self._generation
+            if terminal:
+                raise
+            with self._lock:
                 self._last_error = (
                     f"sidecar stop interrupted "
                     f"({type(exc).__name__}); manual restart "
                     "required")[:300]
-            self._set_state(SupervisorState.FAILED)
-            with contextlib.suppress(Exception):
-                self._maybe_start_cleanup_monitor(
-                    generation,
-                    preserve_failed=was_failed and preserve_failed)
+            self._land_failed_with_cleanup(
+                generation,
+                preserve_failed=was_failed and preserve_failed)
             raise
 
     def _stop_locked_inner(self, *, preserve_failed: bool = True,
@@ -2457,13 +2619,12 @@ class SidecarSupervisor:
                     else
                     f"sidecar child pid={survivor.proc.pid} did not "
                     "die after kill; manual restart required")[:300]
-            self._set_state(SupervisorState.FAILED)
             # Keep reaping automatically (cleanup only: stop /
             # emergency intent stands, never a respawn) so the
             # survivor's eventual death clears FAILED on its own
             # instead of waiting for a manual restart to retry a
             # kill that may have become possible long before.
-            self._maybe_start_cleanup_monitor(
+            self._land_failed_with_cleanup(
                 generation,
                 preserve_failed=was_failed and preserve_failed)
             return
@@ -5156,6 +5317,39 @@ class SidecarSupervisor:
             raise box["error"]
         return box.get("result")
 
+    def _land_failed_with_cleanup(
+            self, generation: int, *,
+            preserve_failed: bool) -> None:
+        """Land FAILED and hand any survivor to the cleanup
+        reaper before notifying, notify-proof (124B/127B).
+
+        The state observer is user code and _notify_state
+        guards Exception only, so an observer raising a
+        BaseException (sys.exit in the callback) on the FAILED
+        notify escaped every main-thread landing that set
+        FAILED first and started the cleanup reaper second --
+        manual-start spawn failure / interrupted containment,
+        the install fences, the stop landings -- leaving the
+        registered kill survivor alive and unsupervised
+        indefinitely (survivor_auto_recovery=False), where the
+        monitor-death landing already starts its reaper in
+        the notify's finally for exactly this cause (120B).
+        A finally only runs when the observer returns,
+        though: an observer blocking in the FAILED notify
+        left the survivor ownerless for exactly as long
+        (127B, the 126B owner-before-notify gap on the
+        FAILED face). Land the truth, stand the reaper,
+        then notify; the observer's BaseException still
+        propagates untouched once ownership is handed over.
+        """
+        changed = self._land_state(SupervisorState.FAILED)
+        with contextlib.suppress(Exception):
+            self._maybe_start_cleanup_monitor(
+                generation,
+                preserve_failed=preserve_failed)
+        if changed:
+            self._notify_state(SupervisorState.FAILED)
+
     def _maybe_start_cleanup_monitor(
             self, generation: int, *,
             preserve_failed: bool) -> bool:
@@ -5228,6 +5422,67 @@ class SidecarSupervisor:
                 logger.exception(
                     "dual-engine sidecar cleanup monitor "
                     "failed to start; survivor stays "
+                    "manual-restart")
+                return monitor is not None \
+                    and monitor.ident is not None
+            raise
+        return True
+
+    def _maybe_start_orphan_reaper(self, generation: int) -> bool:
+        """Start the monitor as an orphan-only reaper (122B).
+
+        Used where the monitor died over an orphan beside a
+        live RUNNING child: the cleanup reaper above kills
+        the reported child too, so it cannot own that orphan
+        without taking the healthy serving child with it
+        (the 117B manual surface), yet dropping the orphan
+        left it alive and unsupervised until a manual
+        restart killed both -- exactly what the 29B reap
+        tick removed. A plain monitor loop under the FAILED
+        landing already reaps only ``_survivors`` and returns
+        once they are gone, never respawning (121B); it
+        never touches the reported child. False when no
+        orphan stands, a monitor already owns recovery, the
+        generation was fenced, or the emergency latch's own
+        kill actor owns every survivor.
+        """
+        with self._lock:
+            survivors = list(self._survivors)
+            if (self._monitor is not None
+                    and self._monitor.is_alive()):
+                return False
+        if not any(self._survivor_alive(c) for c in survivors):
+            return False
+        # Registration and start share the cleanup try
+        # (113B cleanup-monitor twin): a Ctrl-C between the
+        # pointer landing and the start would leave it
+        # standing over a reaper that never started.
+        monitor: threading.Thread | None = None
+        try:
+            with self._lock:
+                if generation != self._generation \
+                        or self._emergency_stopped:
+                    return False
+                if (self._monitor is not None
+                        and self._monitor.is_alive()):
+                    return False
+                monitor = threading.Thread(
+                    target=self._monitor_loop,
+                    args=(generation,),
+                    name="dual-engine-sidecar-monitor",
+                    daemon=True)
+                self._monitor = monitor
+            monitor.start()
+        except BaseException as exc:
+            if monitor is None or monitor.ident is None:
+                with self._lock:
+                    if monitor is not None \
+                            and self._monitor is monitor:
+                        self._monitor = None
+            if isinstance(exc, Exception):
+                logger.exception(
+                    "dual-engine sidecar orphan reaper "
+                    "failed to start; orphan stays "
                     "manual-restart")
                 return monitor is not None \
                     and monitor.ident is not None
@@ -5603,6 +5858,45 @@ class SidecarSupervisor:
                 reaper_preserve_failed = (
                     self._cleanup_preserve_failed
                     if self._cleanup_survivor_only else True)
+                # Orphan ownership (122B): the exclusion
+                # above is right for the serving child --
+                # the cleanup reaper would kill it -- but
+                # an orphan standing beside that live
+                # RUNNING child was this monitor's reap-tick
+                # ownership (29B), and this landing dropped
+                # it: FAILED/manual-restart over a healthy
+                # child plus a live orphan nobody reaped,
+                # where the only recovery killed both.
+                # Hand the orphan alone to the orphan-only
+                # reaper below (FAILED truth preserved,
+                # serving child untouched, never a respawn);
+                # under the emergency latch its kill actor
+                # already owns every survivor. The FAILED
+                # twin is that reaper dying in its turn:
+                # state already FAILED over the same live
+                # child and orphan, where the cleanup
+                # reaper above would kill the serving child
+                # the first landing preserved. Blocked /
+                # cleanup ownership keeps the cleanup
+                # reaper: there the survivor may be the
+                # reported child itself.
+                orphan_reaper_needed = (
+                    not terminal
+                    and not self._emergency_stopped
+                    and not self._recovery_blocked_by_survivor
+                    and not self._cleanup_survivor_only
+                    and (self._state
+                         is SupervisorState.RUNNING
+                         or (self._state
+                             is SupervisorState.FAILED
+                             and self._child is not None
+                             and self._child.proc.poll()
+                             is None))
+                    and any(
+                        self._survivor_alive(candidate)
+                        for candidate in self._survivors))
+                if orphan_reaper_needed:
+                    reaper_needed = False
                 if not terminal:
                     # No recovery will re-measure these
                     # (49B): the dead child's metrics must
@@ -5618,31 +5912,36 @@ class SidecarSupervisor:
                 # Honest FAILED (needs manual restart),
                 # never stuck RESTARTING with a dead
                 # monitor and no recovery surface. The
-                # reaper starts in the finally (120B): the
-                # FAILED notify is the same user code that
-                # may have killed this thread, and a second
-                # BaseException there must not drop the
-                # survivor ownership again -- the state
-                # itself already landed under the lock
-                # before the notify ran.
-                try:
-                    self._set_state(SupervisorState.FAILED)
-                finally:
-                    if reaper_needed:
-                        with self._lock:
-                            # This dying thread is still the
-                            # registered monitor and reads
-                            # alive to the cleanup start's
-                            # ownership check; clear only our
-                            # own pointer, never a successor's.
-                            if self._monitor is (
-                                    threading.current_thread()):
-                                self._monitor = None
-                        with contextlib.suppress(Exception):
+                # reaper stands before the notify (120B
+                # finally, 127B order): the FAILED notify is
+                # the same user code that may have killed
+                # this thread, and a second BaseException --
+                # or a block -- there must not drop or delay
+                # the survivor ownership again. Land the
+                # truth, stand the reaper, then notify.
+                changed = self._land_state(
+                    SupervisorState.FAILED)
+                if reaper_needed or orphan_reaper_needed:
+                    with self._lock:
+                        # This dying thread is still the
+                        # registered monitor and reads
+                        # alive to the cleanup start's
+                        # ownership check; clear only our
+                        # own pointer, never a successor's.
+                        if self._monitor is (
+                                threading.current_thread()):
+                            self._monitor = None
+                    with contextlib.suppress(Exception):
+                        if reaper_needed:
                             self._maybe_start_cleanup_monitor(
                                 generation,
                                 preserve_failed=(
                                     reaper_preserve_failed))
+                        else:
+                            self._maybe_start_orphan_reaper(
+                                generation)
+                if changed:
+                    self._notify_state(SupervisorState.FAILED)
             if not isinstance(exc, Exception):
                 raise
 

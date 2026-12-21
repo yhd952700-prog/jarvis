@@ -941,11 +941,26 @@ def _audit(
     try:
         from ..kernels.audit import AuditEventType, AuditScope, log_event
 
-        allowed = outcome == "login_success"
+        # local-session 是现行唯一会话入口：签发/主人预建是允许事件，
+        # 不是登录失败（旧映射把 local_session_issued 记成
+        # access_denied/action=login，审计关联恒查不到会话）。
+        allowed = outcome in (
+            "login_success", "local_session_issued",
+            "local_owner_provisioned", "token_refreshed", "logout",
+            "registration_auto_approved_migration",
+        )
         # 给事件一个明确的动作名：界面要回答"谁在什么时候登录了"，
         # 只靠 access_allowed/access_denied 只能说"有人访问过"。
         audit_details = dict(details)
-        audit_details.setdefault("action", "login")
+        audit_details.setdefault(
+            "action",
+            {
+                "local_session_issued": "local_session",
+                "local_owner_provisioned": "local_owner_provisioned",
+                "token_refreshed": "token_refresh",
+                "logout": "logout",
+            }.get(outcome, "login"),
+        )
         # 登录的“对象”就是本人：补上 target，四个字段（谁/何时/对什么/结果）
         # 字面齐全，不必让读者从 principal_id 反推。
         audit_details.setdefault("target", principal or "anonymous")

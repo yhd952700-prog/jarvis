@@ -1395,7 +1395,13 @@ end;
     但随后建子目录失败（实测 WinError 267 / 3）。
 
   用户从向导里选不出可行动的处置办法，所以必须在安装前用中文拒绝。
-  返回空字符串表示没有发现问题。 }
+  返回空字符串表示没有发现问题。
+
+  通配字符字面化（第一百二十七批 C，同 zip PS1 ConvertTo-EscapedPath /
+  NSI 清根登记口径）：[ ] 与反引号是合法 NTFS 目录名字符，本面 Win32
+  调用字面处理、不拒绝（存量括号目录安装升级照常）；唯 PowerShell
+  -Path 把 [1] 当字符类、反引号当转义，PS1 面已转义全部用户目录派生
+  文件系统 -Path，三面同为字面名口径。 }
 function DirNameIssue(const Dir: String): String;
 var
   Head, Part, Stem: String;
@@ -1477,6 +1483,82 @@ begin
     IsSameOrChildDir(Dir, ExpandConstant('{commonpf32}')) or
     IsSameOrChildDir(Dir, ExpandConstant('{commonpf64}')) or
     IsSameOrChildDir(Dir, ExpandConstant('{autopf}'));
+end;
+
+{ 数据/备份危险根判定（第一百二十四批 C，同 zip PS1
+  Assert-SafeDedicatedDir、NSI 经 PS1 -PreflightOnly 同享，卸载
+  删数据护栏同 NSI 95C 精确根集）：程序目录 24C 已拒盘根/系统
+  树/用户目录根，数据此前只拒 Program Files 树、备份只查名/
+  可写/嵌套——/DATA=D:\、/DATA=%USERPROFILE%（桌面/文档/
+  LOCALAPPDATA/APPDATA/TEMP 本身）、/DATA=C:\Windows\... 与
+  同类 /BACKUPS= 全放行装成，账号库与 Key 写进共享根；卸载删
+  数据时 NSI 95C 拒绝询问（秘密无受支持干净移除路径），本面
+  此前却把整棵用户目录/桌面/系统树摆到 DelTree 确认前。数据
+  与备份必须是专用目录：盘根/无盘符、Windows 与 System32 树、
+  用户目录根精确集一律拒绝（子目录如桌面\JarvisData 放行）。
+  相对/盘符相对路径三面一致（第一百二十六批 C，同 zip PS1 两
+  Assert 查原始路径、NSI 护栏查第三字符、/DATA=、/BACKUPS= 经
+  PS1 预检同享）：此前本判定只拒无盘符相对路径，
+  /DATA=D:JarvisData、/BACKUPS=D:JarvisBackups 盘符相对放行，
+  原样登记 marker/注册表/HKCU Environment 后按应用/升级器/
+  卸载器各自 cwd 解析，数据分裂看似丢失、卸载删另一棵树。
+  ExtractFileDrive 对 D:JarvisData 返回 D: 查不出来，须显式查
+  第二字符冒号且第三字符非反斜杠（UNC 第二字符非冒号放行）。 }
+function IsDangerousDedicatedDir(const Dir: String): Boolean;
+var
+  Full: String;
+begin
+  Full := TrimTrailingSlash(Dir);
+  Result :=
+    (Length(Full) <= 3) or
+    (ExtractFileDrive(Full) = '') or
+    ((Copy(Full, 2, 1) = ':') and (Copy(Full, 3, 1) <> '\')) or
+    IsSameOrChildDir(Full, ExpandConstant('{win}')) or
+    IsSameOrChildDir(Full, ExpandConstant('{sys}')) or
+    SameDir(Full, ExpandConstant('{%USERPROFILE}')) or
+    SameDir(Full, ExpandConstant('{userdocs}')) or
+    SameDir(Full, ExpandConstant('{userdesktop}')) or
+    SameDir(Full, ExpandConstant('{localappdata}')) or
+    SameDir(Full, ExpandConstant('{userappdata}')) or
+    SameDir(Full, ExpandConstant('{tmp}'));
+end;
+
+{ 程序目录危险根判定（第一百二十五批 C，同 zip PS1
+  Assert-SafeInstallDir、NSI JarvisGuardInstDir）：24C 程序目录
+  护栏只落另两面，本面向导目录页与 PrepareToInstall 从无此
+  拒绝——/DIR=D:\（数据改选别盘）、/DIR=C:\Windows\...、
+  %USERPROFILE%/桌面/文档/LOCALAPPDATA/APPDATA/TEMP 本身、
+  Program Files 本身、D:\JarvisData 树内（数据改选别处）全
+  放行装成，程序文件散落共享根、InstallDelete 整树清
+  程序目录下 sidecar/go-engine/runtime-node/ui2-workbench 等子目录
+  （共享根下同名用户目录连带删），登记该位置后换面 zip/NSI
+  覆盖升级又被另两面护栏挡死、无受支持升级路径。程序目录
+  必须是专用目录：盘根/相对/盘符相对/UNC、数据目录与
+  Windows/System32 整树、Program Files 与用户目录根精确集
+  一律拒绝（子目录如 Program Files\Jarvis、桌面\Jarvis
+  放行）。 }
+function IsDangerousProgramDir(const Dir: String): Boolean;
+var
+  Full: String;
+begin
+  Full := TrimTrailingSlash(Dir);
+  Result :=
+    (Length(Full) <= 3) or
+    (ExtractFileDrive(Full) = '') or
+    (Copy(Full, 1, 2) = '\\') or
+    (Copy(Full, 3, 1) <> '\') or
+    IsSameOrChildDir(Full, 'D:\JarvisData') or
+    IsSameOrChildDir(Full, ExpandConstant('{win}')) or
+    IsSameOrChildDir(Full, ExpandConstant('{sys}')) or
+    SameDir(Full, ExpandConstant('{commonpf}')) or
+    SameDir(Full, ExpandConstant('{commonpf32}')) or
+    SameDir(Full, ExpandConstant('{commonpf64}')) or
+    SameDir(Full, ExpandConstant('{%USERPROFILE}')) or
+    SameDir(Full, ExpandConstant('{userdocs}')) or
+    SameDir(Full, ExpandConstant('{userdesktop}')) or
+    SameDir(Full, ExpandConstant('{localappdata}')) or
+    SameDir(Full, ExpandConstant('{userappdata}')) or
+    SameDir(Full, ExpandConstant('{tmp}'));
 end;
 
 { 可移动盘 / 网络盘的数据目录提示（非阻断，用户确认后仍可继续）。 }
@@ -1593,6 +1675,19 @@ begin
   Result := True;
   if CurPageID = wpSelectDir then
   begin
+    { 程序目录危险根向导页先拒（第一百二十五批 C，同 zip PS1/
+      NSI 护栏）：盘根/系统树/数据树/用户目录根不放行到下一
+      页，静默 /DIR= 由 PrepareToInstall 同判定兜底。 }
+    if IsDangerousProgramDir(WizardForm.DirEdit.Text) then
+    begin
+      SuppressibleMsgBox('程序目录不能是盘根、系统目录或用户目录根：' + #13#10 +
+        WizardForm.DirEdit.Text + #13#10#13#10 +
+        '它可能是数据目录（D:\JarvisData）、盘根、系统目录或用户目录根，' +
+        '覆盖升级清根与卸载会递归删除其子目录。请选一个专用目录' +
+        '（默认 D:\Jarvis）。', mbError, MB_OK, IDOK);
+      Result := False;
+      Exit;
+    end;
     ResolvedAppDir := WizardForm.DirEdit.Text;
     Exit;
   end;
@@ -1617,11 +1712,36 @@ begin
     Result := False;
     Exit;
   end;
+  { 程序在数据内反向嵌套（第一百二十二批 C，同 zip PS1 预检双向查、
+    NSI 经 PS1 -PreflightOnly 同享）：此前向导与 PrepareToInstall 只查
+    数据在程序内，程序 D:\MyData\Jarvis + 数据 D:\MyData 放行装成，
+    卸载删数据 DelTree 整棵数据目录连程序与卸载器本体一起删、升级
+    清根在数据树内执行。两向都拒绝，零改动。 }
+  if IsSameOrChildDir(WizardForm.DirEdit.Text, Dir) then
+  begin
+    SuppressibleMsgBox('程序目录不能放在数据目录里：' + #13#10 +
+      WizardForm.DirEdit.Text + #13#10#13#10 +
+      '程序目录在数据目录（' + Dir + '）里面，卸载删除数据时会连程序' +
+      '一起删掉。请返回上一步把程序目录改选到数据目录以外的位置' +
+      '（默认 D:\Jarvis），或把数据目录改选到程序目录以外。',
+      mbError, MB_OK, IDOK);
+    Result := False;
+    Exit;
+  end;
   if IsProtectedProgramDir(Dir) then
   begin
     SuppressibleMsgBox('数据目录不能放在 Program Files 里：' + #13#10 + Dir + #13#10#13#10 +
       '那里属于程序目录，卸载、升级或系统清理都可能删掉你的账号与记忆。' +
       '请改选一个普通数据目录（默认 D:\JarvisData）。', mbError, MB_OK, IDOK);
+    Result := False;
+    Exit;
+  end;
+  if IsDangerousDedicatedDir(Dir) then
+  begin
+    SuppressibleMsgBox('数据目录不能是盘根、系统目录或用户目录根：' + #13#10 + Dir + #13#10#13#10 +
+      '账号与聊天记录必须放在专用目录里；放在共享根目录，卸载删除数据时会连带整棵目录。' +
+      '请改选一个专用数据目录（默认 D:\JarvisData）。',
+      mbError, MB_OK, IDOK);
     Result := False;
     Exit;
   end;
@@ -1971,6 +2091,21 @@ begin
   if Dir = '' then
     Exit;
 
+  { 程序目录危险根预检（第一百二十五批 C，同 zip PS1
+    Assert-SafeInstallDir、NSI JarvisGuardInstDir）：向导目录页
+    已先拒，静默 /DIR= 不走向导页，这里是最后一道防线，停服/
+    清根/复制前零改动拒绝。旧版已装进危险根的同目录覆盖同样
+    拒绝（另两面同口径），须先卸载再装到专用目录。 }
+  if IsDangerousProgramDir(Dir) then
+  begin
+    Result := '程序目录不能是盘根、系统目录或用户目录根：' + #13#10 + Dir + #13#10#13#10 +
+      '它可能是数据目录（D:\JarvisData）、盘根、系统目录或用户目录根，' +
+      '覆盖升级清根与卸载会递归删除其子目录。没有写入任何文件。' + #13#10 +
+      '请选一个专用目录（默认 D:\Jarvis）；静默安装请用 /DIR 指定专用程序目录。' +
+      '若旧版已装在这个位置，请先卸载旧版再安装到专用目录。';
+    Exit;
+  end;
+
   { P1：同机第二份安装会与现有副本共用同一条卸载键，卸载任一份都会把键删掉，
     另一份变孤儿。这里在写盘前阻断；同目录覆盖升级放行。
     PrepareToInstall 在交互与静默（/SILENT、/VERYSILENT）安装下都会调用，
@@ -2074,6 +2209,13 @@ begin
       '改选一个普通目录名后重试。';
     Exit;
   end;
+  if IsDangerousDedicatedDir(BackupRoot) then
+  begin
+    Result := '备份目录不能是盘根、系统目录或用户目录根：' + BackupRoot + #13#10#13#10 +
+      '升级备份必须放在专用目录里，备份保留清理只管理这棵树。没有写入任何文件。' +
+      '请用 /BACKUPS=D:\JarvisBackups 改选一个专用备份目录后重试。';
+    Exit;
+  end;
   if not DirCreatable(BackupRoot) then
   begin
     Result := '备份目录不可写：' + BackupRoot + #13#10#13#10 +
@@ -2146,6 +2288,60 @@ begin
     Exit;
   end;
 
+  { 程序在数据内反向嵌套（第一百二十二批 C，同向导数据页与 zip PS1
+    预检双向查、NSI 经 PS1 -PreflightOnly 同享）：静默 /DIR 在 /DATA
+    里面此前放行装成，卸载删数据连程序与卸载器本体一起删。停服/
+    清根/复制前零改动拒绝。 }
+  if IsSameOrChildDir(Dir, ResolvedDataDir) then
+  begin
+    Result := '程序目录不能放在数据目录里：' + #13#10 + Dir + #13#10#13#10 +
+      '程序目录在数据目录（' + ResolvedDataDir + '）里面，卸载删除数据时' +
+      '会连程序一起删掉，升级清根也在数据树内执行。没有写入任何文件。' + #13#10 +
+      '请把程序目录改选到数据目录以外的位置（默认 D:\Jarvis）；' +
+      '静默安装请用 /DIR 指定数据目录以外的专用程序目录。';
+    Exit;
+  end;
+
+  { 备份根与程序/数据双向嵌套（第一百二十三批 C，同 zip PS1 预检
+    四向查、NSI 经 PS1 -PreflightOnly 同享）：此前只查程序/数据
+    互嵌（122C）与备份根名/可写（121C），/BACKUPS= 落在程序/
+    数据树内放行装成，卸载删程序树/删数据 DelTree 连升级备份
+    一起删；程序/数据落在备份根内（如数据在推导根
+    D:\JarvisBackups 下面）则活树在备份保留管理树内。四向都在
+    停服/清根/复制前零改动拒绝。 }
+  if IsSameOrChildDir(BackupRoot, Dir) then
+  begin
+    Result := '备份目录不能放在程序目录里：' + #13#10 + BackupRoot + #13#10#13#10 +
+      '备份目录在程序目录（' + Dir + '）里面，卸载或升级清理程序' +
+      '目录时会连备份一起删掉。没有写入任何文件。' + #13#10 +
+      '请用 /BACKUPS=D:\JarvisBackups 把备份目录改选到程序目录以外。';
+    Exit;
+  end;
+  if IsSameOrChildDir(BackupRoot, ResolvedDataDir) then
+  begin
+    Result := '备份目录不能放在数据目录里：' + #13#10 + BackupRoot + #13#10#13#10 +
+      '备份目录在数据目录（' + ResolvedDataDir + '）里面，卸载删除' +
+      '数据时会连备份一起删掉。没有写入任何文件。' + #13#10 +
+      '请用 /BACKUPS=D:\JarvisBackups 把备份目录改选到数据目录以外。';
+    Exit;
+  end;
+  if IsSameOrChildDir(Dir, BackupRoot) then
+  begin
+    Result := '程序目录不能放在备份目录里：' + #13#10 + Dir + #13#10#13#10 +
+      '程序目录在备份目录（' + BackupRoot + '）里面。没有写入任何文件。' + #13#10 +
+      '请把程序目录改选到备份目录以外的位置（默认 D:\Jarvis）；' +
+      '静默安装请用 /DIR 指定专用程序目录，或用 /BACKUPS 改选备份目录。';
+    Exit;
+  end;
+  if IsSameOrChildDir(ResolvedDataDir, BackupRoot) then
+  begin
+    Result := '数据目录不能放在备份目录里：' + #13#10 + ResolvedDataDir + #13#10#13#10 +
+      '数据目录在备份目录（' + BackupRoot + '）里面。没有写入任何文件。' + #13#10 +
+      '请把数据目录改选到备份目录以外的位置（默认 D:\JarvisData）；' +
+      '静默安装请用 /DATA 指定数据目录，或用 /BACKUPS 改选备份目录。';
+    Exit;
+  end;
+
   if IsProtectedProgramDir(ResolvedDataDir) then
   begin
     Result := '数据目录不能放在 Program Files 里：' + ResolvedDataDir + #13#10#13#10 +
@@ -2155,6 +2351,14 @@ begin
     Exit;
   end;
 
+  if IsDangerousDedicatedDir(ResolvedDataDir) then
+  begin
+    Result := '数据目录不能是盘根、系统目录或用户目录根：' + ResolvedDataDir + #13#10#13#10 +
+      '账号与聊天记录必须放在专用目录里；放在共享根目录，卸载删除数据时会连带整棵目录。' +
+      '没有写入任何文件。请返回上一步改选一个专用数据目录（默认 D:\JarvisData）；' +
+      '静默安装请用 /DATA="D:\JarvisData" 指定。';
+    Exit;
+  end;
   if not DirCreatable(ResolvedDataDir) then
   begin
     Result := '数据目录不可写：' + ResolvedDataDir + #13#10#13#10 +
@@ -3875,6 +4079,19 @@ begin
       Candidates[2] := ExpandConstant('{localappdata}\Jarvis')
     else
       Candidates[2] := '';
+
+    { 危险根候选绝不摆到删除确认前（第一百二十四批 C，同 NSI
+      95C 精确根护栏）：旧版装成或登记/marker 被改指盘根/系统
+      树/用户目录根时，本面此前照常询问并 DelTree 整棵共享树，
+      NSI 面却拒绝询问。危险候选直接剔除并记日志，数据保留。 }
+    for I := 0 to 2 do
+      if (Candidates[I] <> '') and
+         IsDangerousDedicatedDir(Candidates[I]) then
+      begin
+        Log('卸载：数据目录候选是盘根/系统目录/用户目录根，' +
+            '跳过删除询问并保留：' + Candidates[I]);
+        Candidates[I] := '';
+      end;
 
     Listing := '';
     ExistingCount := 0;

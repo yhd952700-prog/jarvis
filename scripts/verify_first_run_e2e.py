@@ -10,7 +10,8 @@
 
 1. 全新空数据目录 + 不预置任何模型配置启动服务；
 2. 记录控制台首页是否可打开、构建产物里是否有“去配置模型”的指引；
-3. 登录（管理员身份由“安装阶段”创建，和 ``start-jarvis.bat`` 走同一函数）；
+3. 无账号直达：回环 ``POST /v1/auth/local-session`` 静默换主人令牌
+   （Hughes 2026-12-15 单人契约；旧密码登录路由已删，顺带断言其 404）；
 4. 通过 ``POST /api/v2/model-hub/catalog`` 填 Key（选 deepseek 预设）并保存
    （新建未测不能直接设默认，与界面同序）；
 5. ``POST /api/v2/model-hub/catalog/{id}/test`` 真实测试连接，测过后
@@ -49,8 +50,6 @@ from typing import Any, Dict, Iterable, Optional, Tuple
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 
-_ADMIN = "first-run-admin"
-_PASSWORD = "first-run-check-passphrase"
 
 
 class Checks:
@@ -87,6 +86,7 @@ def _request(
     body: Optional[Dict[str, Any]] = None,
     token: Optional[str] = None,
     timeout: float = 40.0,
+    headers: Optional[Dict[str, str]] = None,
 ) -> Tuple[int, Any]:
     data = json.dumps(body).encode("utf-8") if body is not None else None
     request = urllib.request.Request(base + path, data=data, method=method)
@@ -95,6 +95,8 @@ def _request(
         request.add_header("Content-Type", "application/json")
     if token:
         request.add_header("Authorization", f"Bearer {token}")
+    for name, value in (headers or {}).items():
+        request.add_header(name, value)
     try:
         with urllib.request.urlopen(request, timeout=timeout) as response:
             raw = response.read()
@@ -133,27 +135,6 @@ def _fresh_env(data_dir: Path, port: int) -> Dict[str, str]:
         }
     )
     return env
-
-
-def _bootstrap_admin(env: Dict[str, str], checks: Checks) -> bool:
-    """安装阶段：和 ``start-jarvis.bat`` 调用的同一个 register_admin。"""
-    os.environ.update(env)
-    if str(REPO_ROOT) not in sys.path:
-        sys.path.insert(0, str(REPO_ROOT))
-    started = time.monotonic()
-    try:
-        from scripts.first_run_wizard import register_admin
-
-        register_admin(_ADMIN, "首次安装自检", _PASSWORD)
-    except Exception as exc:  # pragma: no cover - 真实安装路径失败时给出原文
-        checks.fail("安装阶段创建管理员", f"{type(exc).__name__}: {exc}")
-        return False
-    checks.ok(
-        "安装阶段创建管理员（与 start-jarvis.bat 同一路径）",
-        f"principal={_ADMIN}",
-        (time.monotonic() - started) * 1000,
-    )
-    return True
 
 
 class Gateway:
@@ -261,16 +242,40 @@ def _console_guidance(base: str, checks: Checks) -> None:
         )
 
 
-def _login(base: str, checks: Checks) -> Optional[str]:
+def _local_session(base: str, checks: Checks) -> Optional[str]:
+    """单人契约入口：回环 local-session 静默换主人令牌，无注册/登录墙。
+
+    旧 ``POST /v1/auth/login`` 已随 legacy12 删除（CI 50874825980 登录
+    404 即脚本未跟）；这里顺带断言删除面仍是 404，复活密码登录即红。
+    """
+    status, _ = _request(
+        base, "/v1/auth/login", "POST",
+        {"principal": "owner", "secret": "not-a-real-password"},
+    )
+    if status == 404:
+        checks.ok("无密码登录面（已删除路由保持 404）", "POST /v1/auth/login -> 404")
+    else:
+        checks.fail("无密码登录面（已删除路由保持 404）", f"POST /v1/auth/login -> HTTP {status}")
     started = time.monotonic()
     status, payload = _request(
-        base, "/v1/auth/login", "POST", {"principal": _ADMIN, "secret": _PASSWORD}
+        base, "/v1/auth/local-session", "POST", {"client": "web"},
+        headers={"Origin": base},
     )
     elapsed = (time.monotonic() - started) * 1000
-    if status == 200 and isinstance(payload, dict) and payload.get("access_token"):
-        checks.ok("登录", f"scope={payload.get('scope')} 权限={payload.get('permissions')}", elapsed)
+    if (status == 200 and isinstance(payload, dict)
+            and payload.get("access_token")
+            and payload.get("auth_method") == "local"):
+        checks.ok(
+            "本机会话直达（local-session）",
+            f"principal={payload.get('principal')} auth_method=local "
+            f"needs_model_setup={payload.get('needs_model_setup')}",
+            elapsed,
+        )
         return str(payload["access_token"])
-    checks.fail("登录", f"HTTP {status}: {json.dumps(payload, ensure_ascii=False)[:300]}")
+    checks.fail(
+        "本机会话直达（local-session）",
+        f"HTTP {status}: {json.dumps(payload, ensure_ascii=False)[:300]}",
+    )
     return None
 
 
@@ -466,8 +471,6 @@ def main(argv: Optional[Iterable[str]] = None) -> int:
     try:
         print("[1] 全新空数据目录 + 不预置模型配置启动")
         env = _fresh_env(data_dir, port)
-        if not _bootstrap_admin(env, checks):
-            return 1
         gateway = Gateway(env, data_dir / "gateway.log")
         if not gateway.start(base, checks):
             return 1
@@ -477,8 +480,8 @@ def main(argv: Optional[Iterable[str]] = None) -> int:
         status, health = _request(base, "/v1/health")
         print(f"  /v1/health -> HTTP {status}: {json.dumps(health, ensure_ascii=False)[:220]}")
 
-        print("\n[3] 登录并确认“还没有任何模型”")
-        token = _login(base, checks)
+        print("\n[3] 本机会话直达并确认“还没有任何模型”")
+        token = _local_session(base, checks)
         if not token:
             return 1
         status, models = _request(base, "/api/v2/model-hub/catalog", token=token)
@@ -517,7 +520,7 @@ def main(argv: Optional[Iterable[str]] = None) -> int:
         gateway = Gateway(env, data_dir / "gateway-restart.log")
         if not gateway.start(base, checks):
             return 1
-        token2 = _login(base, checks)
+        token2 = _local_session(base, checks)
         if not token2:
             return 1
         status, models2 = _request(base, "/api/v2/model-hub/catalog", token=token2)

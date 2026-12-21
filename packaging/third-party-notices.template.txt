@@ -2462,6 +2462,130 @@ JARVIS 双引擎随安装包分发 Node sidecar（无状态执行运行时，Pyt
   （80000 例差分对拍 0 不一致）。
   许可证文本：src/integrations/paperclip/LICENSE.txt。
 
++ Paperclip dual-engine chat nav — MIT，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，validator 判定形移植于
+  sidecar/src/chat-nav.ts（上游
+  packages/shared/src/validators/*，
+  上游源码未检出未复制，packages/shared package.json
+  license=MIT，根 LICENSE MIT，无 enterprise/ee 路径）；
+  聊天导航判定（显式打开意图门/目录序首命中页选取/
+  Operations 先于 Overview 防「总览」吞「企业总览」）
+  自 Python gateway/chat_nav.py 移入本核
+  （Python 适配 src/dual_engine/chat_nav.py，
+  仅 typed facts（has_text/open_hint 布尔/逐页短语命中布尔）
+  进 IPC，
+  用户聊天原文/短语表/标题不进本地回填；
+  global_legacy 信封），
+  Python 判定已删、核心不可用 fail-closed
+  （不编造导航结论）
+  （80000 例差分对拍 0 不一致）。
+  许可证文本：src/integrations/paperclip/LICENSE.txt。
+
++ Paperclip dual-engine owner entries — MIT，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，validator 判定形移植于
+  sidecar/src/owner-entries.ts（上游
+  packages/shared/src/validators/*，
+  上游源码未检出未复制，packages/shared package.json
+  license=MIT，根 LICENSE MIT，无 enterprise/ee 路径）；
+  机主条目可见性判定（internal 条目与被合并双门
+  机主视图隐藏、注册表序保持、include_internal 全量、
+  过滤计数）
+  自 Python gateway/owner_entries.py 移入本核
+  （Python 适配 src/dual_engine/owner_entries.py，
+  仅 typed facts（include_internal 布尔/逐条目
+  internal/merged 布尔）
+  进 IPC，
+  条目 id/标签/落点/聊天提示不进本地回填；
+  global_legacy 信封），
+  Python 判定已删、核心不可用 fail-closed
+  （不编造可见性结论）
+  （80000 例差分对拍 0 不一致）。
+  许可证文本：src/integrations/paperclip/LICENSE.txt。
+
++ Paperclip dual-engine plugin list — MIT，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，validator 判定形移植于
+  sidecar/src/plugin-list.ts（上游
+  packages/shared/src/validators/*，
+  上游源码未检出未复制，packages/shared package.json
+  license=MIT，根 LICENSE MIT，无 enterprise/ee 路径）；
+  插件列表可见性判定（activatable/active/builtin
+  任一为真进启用列表、注册表序保持、历史占位隐藏、
+  total/active/hidden 计数）
+  自 Python gateway/plugins.py 移入本核
+  （Python 适配 src/dual_engine/plugin_list.py，
+  仅 typed facts（逐插件 activatable/active/builtin 布尔）
+  进 IPC，
+  插件 id/名/版本/能力/错误不进本地回填；
+  global_legacy 信封），
+  Python 判定已删、核心不可用 fail-closed
+  （不编造插件列表结论）
+  （80000 例差分对拍 0 不一致）。
+  许可证文本：src/integrations/paperclip/LICENSE.txt。
+
++ Paperclip dual-engine meeting link — MIT，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，validator 判定形移植于
+  sidecar/src/meeting-link.ts（上游
+  packages/shared/src/validators/*，
+  上游源码未检出未复制，packages/shared package.json
+  license=MIT，根 LICENSE MIT，无 enterprise/ee 路径）；
+  会议链接平台判定（Meet>Teams>Zoom 优先序与文本位置无关、
+  无链接空平台、join_hint 变体选取、批量计数）
+  自 Python gateway/meetings.py 移入本核
+  （Python 适配 src/dual_engine/meeting_link.py，
+  仅 typed facts（逐事件 meet/teams/zoom 正则命中布尔）
+  进 IPC，
+  location/description/会议 URL 不进本地回填；
+  global_legacy 信封），
+  Python 判定已删、核心不可用 fail-closed
+  （不编造会议链接结论）
+  （80000 例差分对拍 0 不一致）。
+  许可证文本：src/integrations/paperclip/LICENSE.txt。
+
++ Paperclip dual-engine project summary — MIT，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，validator 判定形移植于
+  sidecar/src/project-summary.ts（上游
+  packages/shared/src/validators/*，
+  上游源码未检出未复制，packages/shared package.json
+  license=MIT，根 LICENSE MIT，无 enterprise/ee 路径）；
+  项目汇总判定（目标任务计数含 completed_unattributed 计完成、
+  产物过滤、产出去重首现序与归属选择、最近活动 max 含
+  Python float() 强转、20 条预览截断、列表按最近活动降序稳定排序）
+  自 Python gateway/projects.py 移入本核
+  （Python 适配 src/dual_engine/project_summary.py，
+  仅 typed facts（任务状态串、产物形状/去重键/归属存在性、
+  时间戳事实）进 IPC，
+  项目名/目标标题/产物路径/账号 id 不进本地回填；
+  global_legacy 信封），
+  Python 判定已删、核心不可用 fail-closed
+  （不编造项目汇总）
+  （80000 例差分对拍 0 不一致）。
+  许可证文本：src/integrations/paperclip/LICENSE.txt。
+
++ Paperclip dual-engine connect-apps summary — MIT，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，validator 判定形移植于
+  sidecar/src/connect-apps-summary.ts（上游
+  packages/shared/src/validators/*，
+  上游源码未检出未复制，packages/shared package.json
+  license=MIT，根 LICENSE MIT，无 enterprise/ee 路径）；
+  连接应用汇总判定（九状态零填充计数与未知状态首现序追加、
+  total、needs_attention、异常中心 attention/open incident
+  选取、Activepieces revoked 剔除/connected 优先 probe
+  降级/最新 updated_at 回落含 Python max 平局与 NaN 语义、
+  status_label 回落、verified/can_connect、状态/标签/工具
+  策略目录）
+  自 Python integrations/connect_apps.py 与
+  gateway/connect_apps.py 移入本核
+  （Python 适配 src/dual_engine/connect_apps_summary.py，
+  仅 typed facts（状态串、incident 状态与可见布尔、
+  updated_at 数值事实、probe 布尔）进 IPC，
+  账号 id/label/owner/Space id/凭证引用/incident 原文
+  不进本地按索引回填；凭证/授权判定留 Python；
+  global_legacy 信封），
+  Python 判定已删、核心不可用 fail-closed
+  （不编造连接结论）
+  （80000 例差分对拍 0 不一致）。
+  许可证文本：src/integrations/paperclip/LICENSE.txt。
+
 ## 9. 备份增量引擎随包组件
 
 - restic 0.20.0 — BSD-2-Clause（Copyright (c) 2014, Alexander

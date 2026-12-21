@@ -16,6 +16,19 @@ Google Meet 没有官方 Bot 进会聊天的接口，Teams/Zoom 的 Bot 也要
 
 平台限制说明见 ``docs/meeting-platform-limits.md``，
 ``GET /v1/meetings/platforms`` 返回同一份口径的机器版。
+
+Dual-engine split (125th A): the meeting-link platform
+*judgement* (Meet over Teams over Zoom priority regardless
+of position in the event text, empty platform when no link
+is found, join-hint variant selection, batch counts) lives
+ONLY in the TS core ``sidecar/src/meeting-link.ts`` (IPC
+``meetings.link``, global_legacy envelope, fail-closed).
+This module is a thin adapter: regex extraction stays here,
+typed facts (per-event meet/teams/zoom hit booleans) cross
+IPC, and the meeting URL is refilled locally by the chosen
+platform. Location, description and meeting URLs never
+cross IPC. Core unavailable raises; no meeting link verdict
+is fabricated.
 """
 
 from __future__ import annotations
@@ -52,49 +65,110 @@ def _visible_accounts(context: AccountContext) -> list:
     return ids
 
 
-def _meeting_url(location: str, description: str) -> Dict[str, str]:
-    """从地点/备注里抠会议链接，并认出是哪个平台（抠不到就是空串，不编）。"""
+_LINK_PATTERNS = (
+    (_MEET_RE, "meet"),
+    (_TEAMS_RE, "teams"),
+    (_ZOOM_RE, "zoom"),
+)
+
+_JOIN_HINTS = {
+    "open": "点 meeting_url 进会（浏览器或 Meet 应用打开）。",
+    "missing": "这条日程里没有会议链接：进会链接请找会议组织者要，Jarvis 不编链接。",
+}
+
+
+def _extract_links(location: Any, description: Any) -> dict[str, str]:
+    """正则提取（留 Python）：每平台首个命中 URL 或空串，不做优先判定。"""
     text = f"{location or ''}\n{description or ''}"
-    for pattern, platform in (
-        (_MEET_RE, "meet"),
-        (_TEAMS_RE, "teams"),
-        (_ZOOM_RE, "zoom"),
-    ):
+    found: dict[str, str] = {}
+    for pattern, platform in _LINK_PATTERNS:
         match = pattern.search(text)
-        if match:
-            return {"url": match.group(0), "platform": platform}
-    return {"url": "", "platform": ""}
+        found[platform] = match.group(0) if match else ""
+    return found
 
 
-def _event_out(event: Any) -> Dict[str, Any]:
-    link = _meeting_url(event.location, event.description)
-    return {
-        "id": event.id,
-        "title": event.title,
-        "start": event.start.isoformat(),
-        "end": event.end.isoformat() if event.end else None,
-        "location": event.location,
-        "description": event.description,
-        "source": event.source,
-        "meeting_url": link["url"],
-        "meeting_platform": link["platform"],
-        "bot_attended": False,
-        "bot_note": "Bot 不进会：Meet 没有官方 Bot 进会聊天的接口，会后按记录整理决策。",
-    }
+def _link_plan(pairs: list[Any]) -> list[Any]:
+    """批量链接判定：唯一权威 TS 核（125A），一次 IPC 判整批。
+
+    Python 只抽 typed facts（逐事件 meet/teams/zoom 命中布尔），
+    平台优先序/空平台/join_hint 变体全归 TS；URL 按 TS 选定的
+    平台本地回填，原文与 URL 不过 IPC。核心不可用抛错
+    fail-closed，不编造链接结论。
+    """
+    from src.dual_engine.meeting_link import GLOBAL_SPACE, judge
+
+    extracted = [_extract_links(location, description)
+                 for location, description in pairs]
+    plan = judge(
+        "resolve",
+        GLOBAL_SPACE,
+        {
+            "event_facts": [
+                {
+                    "meet": bool(found["meet"]),
+                    "teams": bool(found["teams"]),
+                    "zoom": bool(found["zoom"]),
+                }
+                for found in extracted
+            ],
+        },
+    )
+    out = []
+    for found, entry in zip(extracted, plan["entries"], strict=True):
+        platform = entry["platform"]
+        out.append((
+            {"url": found[platform] if platform else "",
+             "platform": platform},
+            entry["join_hint"],
+        ))
+    return out
 
 
-def _join_info(event: Any) -> Dict[str, Any]:
+def _meeting_url(location: str, description: str) -> dict[str, str]:
+    """从地点/备注里抠会议链接，并认出是哪个平台（抠不到就是空串，不编）。"""
+    return _link_plan([(location, description)])[0][0]
+
+
+def _outs(events: list[Any], *, join: bool) -> list[dict[str, Any]]:
+    links = _link_plan(
+        [(event.location, event.description) for event in events])
+    out: list[dict[str, Any]] = []
+    for event, (link, join_hint) in zip(events, links, strict=True):
+        row: dict[str, Any] = {
+            "id": event.id,
+            "title": event.title,
+            "start": event.start.isoformat(),
+            "end": event.end.isoformat() if event.end else None,
+            "location": event.location,
+            "description": event.description,
+            "source": event.source,
+            "meeting_url": link["url"],
+            "meeting_platform": link["platform"],
+            "bot_attended": False,
+            "bot_note": "Bot 不进会：Meet 没有官方 Bot 进会聊天的接口，会后按记录整理决策。",
+        }
+        if join:
+            row["agenda"] = event.description or ""
+            row["join_hint"] = _JOIN_HINTS[join_hint]
+        out.append(row)
+    return out
+
+
+def _event_outs(events: list[Any]) -> list[dict[str, Any]]:
+    return _outs(events, join=False)
+
+
+def _event_out(event: Any) -> dict[str, Any]:
+    return _event_outs([event])[0]
+
+
+def _join_infos(events: list[Any]) -> list[dict[str, Any]]:
+    return _outs(events, join=True)
+
+
+def _join_info(event: Any) -> dict[str, Any]:
     """会前进会入口数据：时间、链接、议程（议程就是日程备注，不编）。"""
-    base = _event_out(event)
-    return {
-        **base,
-        "agenda": event.description or "",
-        "join_hint": (
-            "点 meeting_url 进会（浏览器或 Meet 应用打开）。"
-            if base["meeting_url"]
-            else "这条日程里没有会议链接：进会链接请找会议组织者要，Jarvis 不编链接。"
-        ),
-    }
+    return _join_infos([event])[0]
 
 
 # ---------------------------------------------------------------- 会议平台限制（与 docs/meeting-platform-limits.md 同口径）
@@ -250,7 +324,7 @@ def list_meetings(
     events = _calendar_store().list(
         start=start, end=end, account_ids=_visible_accounts(context)
     )
-    return {"meetings": [_event_out(e) for e in events], "count": len(events)}
+    return {"meetings": _event_outs(events), "count": len(events)}
 
 
 @router.get("/upcoming")
@@ -262,7 +336,7 @@ def upcoming_meetings(
     events = _calendar_store().due_events(
         within_minutes=within_minutes, account_ids=_visible_accounts(context)
     )
-    return {"meetings": [_join_info(e) for e in events], "count": len(events)}
+    return {"meetings": _join_infos(events), "count": len(events)}
 
 
 @router.get("/google")
