@@ -1955,3 +1955,22 @@ def _connectivity_status_ts_core(monkeypatch):
     client = contract.oneshot_client()
     monkeypatch.setattr(contract, "default_client", lambda: client)
     yield
+
+@pytest.fixture(autouse=True)
+def _reasoning_params_ts_core(monkeypatch):
+    """Reasoning params judgement sole authority is the TS core
+    (dual69 A): inject the explicit one-shot test transport so
+    reasoning-params/provider tests judge through
+    sidecar/src/reasoning-params.ts, never a Python copy.
+    Scoped to this core only; other cores keep their own
+    injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.reasoning_params as contract
+
+    client = contract.oneshot_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield

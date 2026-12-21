@@ -297,7 +297,20 @@ def _raise_if_global_estop_after_start(supervisor: Any) -> None:
     same state a started sidecar lands in when the stop triggers
     normally; clear-then-manual-restart recovers."""
     if _global_estop_active():
-        supervisor.emergency_stop()
+        # A queued latch can stand down (68B) when a manual
+        # restart entered after it recovered while the global
+        # stop was cleared, only for the stop to re-trigger
+        # before this fence ran: that recovery predates the
+        # standing global stop, so latch fresh (a new
+        # generation the recovery cannot be blessed under)
+        # instead of leaving it running unlatched under the
+        # stop while this fence merely refuses the caller
+        # (69B). A restart cannot recover past the fresh
+        # latch while the global stop stands (entry fence),
+        # so this converges.
+        while not supervisor.emergency_stop():
+            if not _global_estop_active():
+                break
         _raise_if_global_estop()
 
 
@@ -625,8 +638,12 @@ def emergency_stop_default_sidecar() -> dict[str, Any]:
         state = (supervisor.status()["state"]
                  if supervisor is not None else "not_started")
         return {"latched": False, "state": state}
-    supervisor.emergency_stop()
-    return {"latched": True, "state": supervisor.state.value}
+    # Report the latch that actually landed (69B): a queued
+    # stop standing down to a later manual recovery (68B)
+    # must not report latched=True beside state=running.
+    latched = supervisor.emergency_stop()
+    return {"latched": bool(latched),
+            "state": supervisor.state.value}
 
 
 def restart_default_sidecar(*, cancel_event: Any = None) -> dict[str, Any]:
