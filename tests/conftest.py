@@ -2849,3 +2849,23 @@ def _death_diagnosis_ts_core(monkeypatch):
     client = contract.resident_test_client()
     monkeypatch.setattr(contract, "default_client", lambda: client)
     yield
+
+
+@pytest.fixture(autouse=True)
+def _teach_draft_ts_core(monkeypatch):
+    """Teach draft sole authority is the TS core
+    (dual114 A): inject the explicit resident test
+    transport so teach tests judge through
+    sidecar/src/teach-draft.ts, never a Python
+    copy. Scoped to this core only; other cores keep
+    their own injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.teach_draft as contract
+
+    client = contract.resident_test_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield

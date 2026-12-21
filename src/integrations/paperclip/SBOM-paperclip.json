@@ -2294,6 +2294,29 @@
         "src/observability/death_report.py"
       ],
       "wiring_status": "wired default on: death diagnosis judgement"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no verdict fabricated)",
+      "jarvis_path": "src/dual_engine/teach_draft.py",
+      "jarvis_paths": [
+        "src/dual_engine/teach_draft.py",
+        "sidecar/src/teach-draft.ts",
+        "src/tasks/teach.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine 114th batch A (2026-12-21): teach-draft judgement (mouse_move interval/distance merging, adjacent wait merging with stats, typing-run step formation with forced manual-input/approval, pure-move no-step, per-kind step formation, risky key judgement, empty/too-many-steps gates, draft risk selection order) true-ported to TypeScript sole authority sidecar/src/teach-draft.ts (IPC teach.draft, global_legacy envelope guard, fail-closed no fallback); Python src/tasks/teach.py filter_events/summarize_events/draft_risks judgement deleted, adapters only over src/dual_engine/teach_draft.py (redaction stays Python and runs before extraction; only typed facts -- kind categories, numeric conversion outcomes, presence booleans, risky-key and title containment outcomes -- cross IPC; event bodies/typed text/urls/labels/keys/titles never cross). Validator judgement form after packages/shared/src/validators/*; JARVIS criteria preserved verbatim (80000-case differential parity vs deleted Python, 0 mismatches).",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/teach-draft.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/tasks/teach.py"
+      ],
+      "wiring_status": "wired default on: teach draft judgement"
     }
   ],
   "note": "Per-module SBOM registration (source of truth for the ported-upstream components). Merged into the root CycloneDX SBOM docs/compliance/sbom-cyclonedx.json by scripts/generate_sbom.py (ported-components step reads this file); do not hand-edit the generated root inventory.",

@@ -1864,6 +1864,21 @@
       "sbom_component_name": "paperclip/dual-engine-death-diagnosis",
       "type": "upstream_core_port",
       "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/tasks/teach.py filter_events/summarize_events/draft_risks Python judgement deleted (mouse_move interval/distance merging, adjacent wait merging with stats, typing-run step formation with forced manual-input/approval, pure-move no-step, per-kind step formation, risky key judgement, empty/too-many-steps gates, draft risk selection order); functions are now adapters over src/dual_engine/teach_draft.py (redaction stays Python and runs before extraction; only typed facts -- kind categories, numeric conversion outcomes, presence booleans, risky-key and title containment outcomes -- cross IPC; event bodies/typed text/urls/labels/keys/titles never cross), sidecar unavailable fails closed (no fabricated draft)",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-teach-draft",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form after packages/shared/src/validators/*; JARVIS teach-draft criteria moved verbatim (80000-case differential parity vs deleted Python, 0 mismatches).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/teach-draft.ts (IPC teach.draft; Python adapter src/dual_engine/teach_draft.py + src/tasks/teach.py filter_events/summarize_events/draft_risks)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-teach-draft",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
     }
   ],
   "date": "2026-12-19",
