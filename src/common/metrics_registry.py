@@ -27,8 +27,6 @@ import math
 from datetime import date
 from typing import Any, Callable, Dict, List, Optional, Sequence
 
-from .percentile import percentile
-
 __all__ = [
     "METRIC_DEFINITIONS",
     "MIN_FORECAST_SAMPLE",
@@ -136,72 +134,38 @@ def _cycle_hours(task: Dict[str, Any]) -> Optional[float]:
 
 
 def _cycle_stats(tasks: Sequence[Dict[str, Any]]) -> Dict[str, Any]:
-    cycles: List[float] = []
-    excluded = 0
-    for task in tasks:
-        if str(task.get("status") or "") != _COMPLETED:
-            continue
-        hours = _cycle_hours(task)
-        if hours is None:
-            excluded += 1
-        else:
-            cycles.append(hours)
-    if not cycles:
-        return {"sample": 0, "excluded_no_time": excluded,
-                "p50_hours": None, "p90_hours": None, "mean_hours": None}
-    return {
-        "sample": len(cycles),
-        "excluded_no_time": excluded,
-        "p50_hours": _round(percentile(cycles, 50), 4),
-        "p90_hours": _round(percentile(cycles, 90), 4),
-        "mean_hours": _round(sum(cycles) / len(cycles), 4),
-    }
+    """周期统计判定唯一权威 TS 核心
+    （task-dimensions.ts，IPC metrics.task_dimensions）；
+    百分位经 numpy 权威提取 outcome facts，核心不可用
+    fail-closed 上抛，绝不本地猜周期结论。"""
+    from src.dual_engine.task_dimensions import judge_cycle
+
+    return judge_cycle(tasks, _cycle_hours, _COMPLETED)
 
 
 def _completion(tasks: Sequence[Dict[str, Any]]) -> Dict[str, Any]:
-    total = len(tasks)
-    completed = sum(1 for t in tasks if t.get("status") == _COMPLETED)
-    failed = sum(1 for t in tasks if t.get("status") == _FAILED)
-    cancelled = sum(1 for t in tasks if t.get("status") == _CANCELLED)
-    terminal = completed + failed + cancelled
-    return {
-        "total": total,
-        "completed": completed,
-        "failed": failed,
-        "cancelled": cancelled,
-        "terminal": terminal,
-        "open": sum(1 for t in tasks if t.get("status") in _OPEN),
-        # 终态口径完成率；无终态任务记 None，不编 0%/100%。
-        "completion_rate_terminal": _round(completed / terminal, 4) if terminal else None,
-        "completion_rate_all": _round(completed / total, 4) if total else None,
-    }
+    """完成率判定唯一权威 TS 核心（同上）；终态口径，
+    无终态记 None 不编 0%/100%，核心不可用 fail-closed。"""
+    from src.dual_engine.task_dimensions import judge_completion
+
+    return judge_completion(
+        tasks, _COMPLETED, _FAILED, _CANCELLED, _OPEN)
 
 
 def task_dimension_aggregate(tasks: Sequence[Dict[str, Any]]) -> Dict[str, Any]:
-    """任务维度聚合：状态分布、周期 p50/p90、按员工/Space。纯读。"""
-    status_distribution: Dict[str, int] = {}
-    by_assignee: Dict[str, List[Dict[str, Any]]] = {}
-    by_space: Dict[str, List[Dict[str, Any]]] = {}
-    for task in tasks:
-        status = str(task.get("status") or "unknown")
-        status_distribution[status] = status_distribution.get(status, 0) + 1
-        by_assignee.setdefault(_assignee_id(task), []).append(task)
-        space_id = str(task.get("space_id") or "") or "no_space"
-        by_space.setdefault(space_id, []).append(task)
+    """任务维度聚合：状态分布、周期 p50/p90、按员工/Space。纯读。
 
-    def groups(bucket: Dict[str, List[Dict[str, Any]]], key: str) -> List[Dict[str, Any]]:
-        out = []
-        for name in sorted(bucket):
-            rows = bucket[name]
-            out.append({key: name, **_completion(rows), "cycle": _cycle_stats(rows)})
-        return out
+    聚合判定唯一权威 TS 核心（task-dimensions.ts，IPC
+    metrics.task_dimensions）；typed facts（状态类别码/
+    不透明索引与排序 rank/周期小时/percentile outcome）
+    进 IPC，status/assignee/space 原文本地按索引回填；
+    核心不可用 fail-closed 上抛，绝不本地猜聚合结论。
+    """
+    from src.dual_engine.task_dimensions import judge_dimensions
 
-    return {
-        "status_distribution": dict(sorted(status_distribution.items())),
-        "cycle": _cycle_stats(tasks),
-        "by_assignee": groups(by_assignee, "assignee_id"),
-        "by_space": groups(by_space, "space_id"),
-    }
+    return judge_dimensions(
+        tasks, _assignee_id, _cycle_hours,
+        _COMPLETED, _FAILED, _CANCELLED, _OPEN)
 
 
 def _event_day(event: Dict[str, Any]) -> Optional[date]:

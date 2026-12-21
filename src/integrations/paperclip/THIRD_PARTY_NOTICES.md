@@ -1812,3 +1812,15 @@ SOFTWARE.
   refused); JARVIS anomaly-thresholds criteria preserved
   verbatim (80000-case differential parity vs deleted Python, 0
   mismatches).
+
+## Dual-engine 109th batch A: task dimensions core (2026-12-21)
+- sidecar/src/task-dimensions.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE). IPC metrics.task_dimensions
+  with global_legacy envelope guard (payload
+  space_id/task_dimensions_space_id cross-space claim
+  refused); JARVIS task-dimensions criteria preserved
+  verbatim (80000-case differential parity vs deleted Python, 0
+  mismatches).
