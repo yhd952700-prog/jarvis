@@ -13,12 +13,21 @@ when optional dependencies are not fully available.
 - 生产接线：``OTEL_EXPORTER_OTLP_ENDPOINT`` 已设（且未 ``OTEL_SDK_DISABLED``）
   时，首次 ``get_tracer``/``create_span`` 懒初始化——端点未设则不出网
   （egress 默认关），span 走 OTel 全局 provider（宿主已 set 时尊重宿主）。
+- HTTP 真接线（2026-12-21 架构补强片 B）：gateway ``get_app`` 启动时调
+  ``instrument_fastapi_app_from_env``——同 env 门开才 ``setup_tracing`` +
+  ``FastAPIInstrumentor.instrument_app``，请求产生 server span（route/status）；
+  门关则不建 provider、不埋点，零出网零每请求开销。敏感头/凭证永不入
+  span 属性（capture-headers 被强制关，见 ``_NO_HEADER_CAPTURE``）。
+  Opik 只限 LLM 本地评估指标（``src/evaluation/llm_eval.py``，track=False），
+  本模块是唯一追踪权威，HTTP span 不双写 Opik。Collector/Jaeger 服务端
+  不随包（Hughes 2026-12-21 裁定 H 不装），端点由部署环境自备。
 """
 
 import contextlib
 import logging
 import os
 import threading
+import weakref
 from typing import Any, Dict, Optional
 from urllib.parse import urlparse
 
@@ -53,6 +62,27 @@ _tracer_provider = None
 _meter_provider = None
 _env_tracing_attempted = False
 _env_metrics_attempted = False
+# 已埋点的 FastAPI app（弱引用：app 释放即自动摘除）。重复 setup_tracing
+# 换 provider 时据此重埋，shutdown_tracing 据此摘埋点。
+_instrumented_apps: "weakref.WeakSet" = weakref.WeakSet()
+
+# 敏感头名单：即使上游将来改 capture 语义，这些头也只许打码不许原样入 span。
+_SENSITIVE_HEADERS = [
+    "authorization",
+    "proxy-authorization",
+    "cookie",
+    "set-cookie",
+    "x-api-key",
+    "api-key",
+    "x-auth-token",
+    "x-access-token",
+]
+# 强制零头捕获的哨兵：上游 ASGI 中间件对 capture 列表用 ``or env`` 回落
+# （传 [] 等于没传，会去读 OTEL_INSTRUMENTATION_HTTP_CAPTURE_HEADERS_*，
+# env 点名 authorization 就真把凭证写进 span）。传一个含空格、永不可能是
+# 合法 HTTP 头名的哨兵，列表非空堵死 env 回落，又永不匹配真实请求头，
+# 于是 span 属性里一个头都没有。勿改成 []/None。
+_NO_HEADER_CAPTURE = ["x jarvis header capture disabled"]
 
 
 # Tracing utility functions for AI operation tracking
@@ -392,6 +422,10 @@ def setup_tracing(
             old.shutdown()
         except Exception:  # noqa: BLE001
             logger.debug("old tracer provider shutdown failed", exc_info=True)
+    # 已埋点 app 的 tracer 在埋点时绑定旧 provider；换 provider 后必须
+    # 重埋，否则请求 span 全丢进已 shutdown 的旧 provider。
+    if _instrumented_apps:
+        _reinstrument_apps(provider)
     return provider
 
 
@@ -521,6 +555,7 @@ def tracing_status() -> Dict[str, Any]:
         in ("1", "true", "yes"),
         "service_name": os.environ.get("OTEL_SERVICE_NAME", "").strip()
         or _DEFAULT_SERVICE_NAME,
+        "http_instrumented_apps": len(_instrumented_apps),
     }
     if _OTEL_AVAILABLE:
         status["global_provider_type"] = type(trace.get_tracer_provider()).__name__
@@ -532,19 +567,211 @@ def tracing_status() -> Dict[str, Any]:
 def shutdown_tracing() -> None:
     """Flush+shutdown 本模块建的 tracer/meter provider 并清状态（测试/关机用）。
 
+    先摘掉全部已埋点 app 的 HTTP 埋点（关后请求不再产生 span，之后可
+    重新 instrument），再 shutdown provider。幂等：重复调用无副作用。
     OTel 全局 provider 一经 set 不可 unset；清掉本模块引用后 get_tracer
     回落全局 provider，不崩。
     """
     global _tracer_provider, _meter_provider
     global _env_tracing_attempted, _env_metrics_attempted
     with _setup_lock:
+        apps = list(_instrumented_apps)
+        _instrumented_apps.clear()
         tracer_provider, _tracer_provider = _tracer_provider, None
         meter_provider, _meter_provider = _meter_provider, None
         _env_tracing_attempted = False
         _env_metrics_attempted = False
+    for app in apps:
+        _uninstrument_app(app)
     for provider in (tracer_provider, meter_provider):
         if provider is not None:
             try:
                 provider.shutdown()
             except Exception:  # noqa: BLE001
                 logger.debug("provider shutdown failed", exc_info=True)
+
+
+# --- FastAPI HTTP 埋点接线（2026-12-21 架构补强片 B）-----------------------
+# 唯一生产调用方：src/gateway/main.py get_app() -> instrument_fastapi_app_from_env。
+# 前端零参与；Opik 限 LLM 本地评估，不在此双写。
+
+
+# URL 类 span 属性里可能带查询串；上游 redact_url 只打码 4 个签名类参数
+# （AWSAccessKeyId/Signature/sig/X-Goog-Signature），?token=/?api_key=
+# 等凭证会原样进 http.url。hook 里再 scrub 一遍：敏感参数值打码、
+# userinfo 去掉，其余参数保留（排障仍可见非敏感查询）。
+_SENSITIVE_QUERY_MARKERS = (
+    "token",
+    "key",
+    "secret",
+    "password",
+    "passwd",
+    "auth",
+    "signature",
+    "credential",
+    "session",
+)
+_URL_SPAN_ATTRIBUTES = ("http.url", "url.full", "http.target", "url.query")
+
+
+def _scrub_url_value(value: str) -> str:
+    """打码 URL/查询串里的敏感参数值并去掉 userinfo（容错原样返回）。"""
+    try:
+        from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
+
+        if "://" in value or value.startswith("/"):
+            parts = urlsplit(value)
+            netloc = parts.hostname or ""
+            if parts.port:
+                netloc = f"{netloc}:{parts.port}"
+            query = urlencode(
+                [
+                    (
+                        k,
+                        "REDACTED"
+                        if any(m in k.lower() for m in _SENSITIVE_QUERY_MARKERS)
+                        else v,
+                    )
+                    for k, v in parse_qsl(parts.query, keep_blank_values=True)
+                ]
+            )
+            return urlunsplit((parts.scheme, netloc, parts.path, query, ""))
+        # 裸查询串（url.query 属性）
+        return urlencode(
+            [
+                (
+                    k,
+                    "REDACTED"
+                    if any(m in k.lower() for m in _SENSITIVE_QUERY_MARKERS)
+                    else v,
+                )
+                for k, v in parse_qsl(value, keep_blank_values=True)
+            ]
+        )
+    except Exception:  # noqa: BLE001 - 可观测性不得抛
+        return value
+
+
+def _server_request_hook(span, scope) -> None:
+    """请求 span 落属性后、进 app 前：scrub URL 类属性的凭证参数。"""
+    try:
+        attributes = getattr(span, "attributes", None) or {}
+        for key in _URL_SPAN_ATTRIBUTES:
+            value = attributes.get(key)
+            if isinstance(value, str) and ("?" in value or "@" in value):
+                span.set_attribute(key, _scrub_url_value(value))
+    except Exception:  # noqa: BLE001 - 可观测性不得抛
+        logger.debug("span URL scrub failed", exc_info=True)
+
+
+def _uninstrument_app(app) -> None:
+    """摘掉单个 app 的埋点（容错：可观测性不得抛）。"""
+    try:
+        from opentelemetry.instrumentation.fastapi import FastAPIInstrumentor
+
+        FastAPIInstrumentor.uninstrument_app(app)
+    except Exception:  # noqa: BLE001
+        logger.debug("FastAPI uninstrument failed", exc_info=True)
+
+
+def _instrument_app_with_provider(app, provider) -> bool:
+    """把 app 埋到指定 provider 上（调用方持 _setup_lock 并管注册表）。"""
+    try:
+        from opentelemetry.instrumentation.fastapi import FastAPIInstrumentor
+    except ImportError as e:
+        logger.warning(
+            "opentelemetry-instrumentation-fastapi unavailable, "
+            "HTTP tracing disabled: %s",
+            e,
+        )
+        return False
+    try:
+        FastAPIInstrumentor.instrument_app(
+            app,
+            tracer_provider=provider,
+            server_request_hook=_server_request_hook,
+            # 零头捕获（哨兵堵 env 回落）+ 敏感头打码名单双保险：
+            # Authorization/Cookie/API key 等凭证永不入 span 属性。
+            http_capture_headers_server_request=list(_NO_HEADER_CAPTURE),
+            http_capture_headers_server_response=list(_NO_HEADER_CAPTURE),
+            http_capture_headers_sanitize_fields=list(_SENSITIVE_HEADERS),
+            # 只留 server span（route/status）；receive/send 内部 span 是噪音。
+            exclude_spans=["receive", "send"],
+        )
+    except Exception as e:  # noqa: BLE001 - 可观测性不得打断业务
+        logger.warning("FastAPI instrumentation failed: %s", e)
+        return False
+    # 上游 instrument_app 只换 build_middleware_stack 不重建已缓存的
+    # middleware_stack：app 已服务过（shutdown 后重接 / 换 provider 重埋）
+    # 时栈里还是旧的无埋点中间件，必须重建才真生效。启动期埋点时栈为
+    # None，首次请求自然构建，不动它。
+    if getattr(app, "middleware_stack", None) is not None:
+        app.middleware_stack = app.build_middleware_stack()
+    return True
+
+
+def _reinstrument_apps(provider) -> None:
+    """provider 更换后把已埋点 app 全部重埋到新 provider（setup_tracing 用）。"""
+    with _setup_lock:
+        apps = list(_instrumented_apps)
+    for app in apps:
+        _uninstrument_app(app)
+        if not _instrument_app_with_provider(app, provider):
+            with _setup_lock:
+                _instrumented_apps.discard(app)
+
+
+def instrument_fastapi_app(
+    app,
+    *,
+    span_exporter=None,
+    service_name: str | None = None,
+    otlp_endpoint: str | None = None,
+) -> bool:
+    """给 FastAPI app 真埋 HTTP 追踪（显式调用即 opt-in）。
+
+    provider 已建（setup_tracing/env 懒接线/先前埋点）时复用，不重建、
+    不换 exporter；未建时按参数建（``span_exporter`` 注入走同步导出，
+    测试 in-memory 即此路；否则 OTLP exporter 挂 ``otlp_endpoint``）。
+    重复调用幂等：已埋点直接返回 True，不叠中间件、每请求恰一 span。
+    失败（依赖缺失/埋点异常）返回 False 并告警，绝不抛进业务启动。
+    """
+    if not _OTEL_AVAILABLE:
+        logger.debug("OpenTelemetry not available, skipping FastAPI instrumentation")
+        return False
+    with _setup_lock:
+        if app in _instrumented_apps or getattr(
+            app, "_is_instrumented_by_opentelemetry", False
+        ):
+            _instrumented_apps.add(app)
+            return True
+        provider = _tracer_provider
+        if provider is None:
+            provider = setup_tracing(
+                service_name=service_name
+                or os.environ.get("OTEL_SERVICE_NAME", "").strip()
+                or _DEFAULT_SERVICE_NAME,
+                otlp_endpoint=otlp_endpoint
+                or _env_endpoint()
+                or "http://localhost:4317",
+                span_exporter=span_exporter,
+            )
+            if provider is None:
+                return False
+        if not _instrument_app_with_provider(app, provider):
+            return False
+        _instrumented_apps.add(app)
+        return True
+
+
+def instrument_fastapi_app_from_env(app) -> bool:
+    """env 门版接线（gateway 启动用）：端点未设/被禁用则什么都不做。
+
+    ``OTEL_EXPORTER_OTLP_ENDPOINT`` 已设且未 ``OTEL_SDK_DISABLED`` 才
+    setup_tracing + instrument_app；门关时不建 provider、不导入埋点包、
+    不加中间件——零出网、零每请求开销。返回是否已埋点。
+    """
+    endpoint = _env_endpoint()
+    if endpoint is None:
+        return False
+    return instrument_fastapi_app(app, otlp_endpoint=endpoint)
