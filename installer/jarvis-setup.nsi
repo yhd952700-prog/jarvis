@@ -707,6 +707,16 @@ Function un.JarvisCleanDataTraces
     Delete "$JarvisDataDir\run\instance.json"
     Delete "$JarvisDataDir\config\current_url.txt"
     Delete "$JarvisDataDir\.jarvis-startup-probe-*"
+    ; 本机免密登录凭据族（第七十一批 C，同 ISS）：desktop\auto-login.bin
+    ; 是 DPAPI 加密的登录口令、auto-login-consent.json 是免密同意
+    ; 记录，启动时凭此免密直登；.tmp 为写盘中途强杀残件
+    ; （auto-login.tmp 同为 DPAPI 密文）。此前卸载不删这一族，
+    ; 保留数据目录（默认/静默默认）重装即静默恢复免密登录。
+    ; 无条件同删，数据本体其余部分照常保留。
+    Delete "$JarvisDataDir\desktop\auto-login.bin"
+    Delete "$JarvisDataDir\desktop\auto-login.tmp"
+    Delete "$JarvisDataDir\desktop\auto-login-consent.json"
+    Delete "$JarvisDataDir\desktop\auto-login-consent.tmp"
     ; legacy 默认数据目录的上一级痕迹（第三十五批 C，同 ISS）：
     ; bootstrap.log/desktop.json 只在本实例数据目录就是旧默认
     ; %LOCALAPPDATA%\Jarvis\data 时才清，否则属于别的副本。

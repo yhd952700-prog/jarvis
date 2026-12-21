@@ -10,7 +10,11 @@
 # 不含任何模型 Key：Key 由你在首次向导里自己填，加密存在数据目录，安装器不写 Key。
 # 卸载：直接删除程序目录即可，数据目录默认保留（删程序不会删数据）；
 #      HKCU\Environment 的 JARVIS_UPGRADE_* 三个升级环境值请一并删除
-#      （ISS/NSI 卸载器会自动删，zip 面无卸载器）。
+#      （ISS/NSI 卸载器会自动删，zip 面无卸载器）；数据目录里的
+#      desktop\auto-login.bin（DPAPI 加密的本机免密登录口令）与
+#      desktop\auto-login-consent.json（免密同意记录，及同名 .tmp
+#      残件）也请一并删除，否则保留数据重装会静默恢复免密登录
+#      （ISS/NSI 卸载器无条件自动删这一族，第七十一批 C）。
 
 [CmdletBinding()]
 param(
