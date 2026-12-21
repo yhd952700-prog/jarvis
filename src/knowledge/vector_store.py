@@ -163,20 +163,26 @@ def _chunk_index_of(chunk_id: str, metadata: Dict[str, Any]) -> int:
 
 
 def reciprocal_rank_fusion(
-    ranked_lists: Iterable[Iterable[str]], rrf_k: int = 60
+    ranked_lists: Iterable[Iterable[str]], rrf_k: int = 60,
+    *, space_id: Optional[str] = None,
 ) -> List[Tuple[str, float]]:
-    """Fuse ranked id lists; ``1/(k + rank)`` makes small score scales moot."""
-    scores: Dict[str, float] = {}
-    for ranked in ranked_lists:
-        for rank, doc_id in enumerate(ranked, start=1):
-            scores[doc_id] = scores.get(doc_id, 0.0) + 1.0 / (rrf_k + rank)
-    return sorted(scores.items(), key=lambda item: (-item[1], item[0]))
+    """Plain RRF adapter; judgement sole authority is the
+    dual-engine TS core ``sidecar/src/search-fusion.ts``
+    (IPC ``search.fusion``, fifty-ninth A). Chunk ids stay
+    Python single truth (identity-encoded codes + sort
+    ranks cross IPC); core unavailable fails closed."""
+    from src.dual_engine.search_fusion import judge_fusion
+
+    return judge_fusion(
+        "plain", list(ranked_lists), rrf_k, space_id=space_id)
 
 
 def weighted_reciprocal_rank_fusion(
     vector_ranked: Iterable[str],
     lexical_ranked: Iterable[Tuple[str, float]],
     rrf_k: int = 60,
+    *,
+    space_id: Optional[str] = None,
 ) -> List[Tuple[str, float]]:
     """RRF with the lexical list scaled by its normalized BM25 strength.
 
@@ -190,7 +196,8 @@ def weighted_reciprocal_rank_fusion(
         weighted_reciprocal_rank_fusion as _authority,
     )
 
-    return _authority(vector_ranked, lexical_ranked, rrf_k=rrf_k)
+    return _authority(vector_ranked, lexical_ranked, rrf_k=rrf_k,
+                      space_id=space_id)
 
 
 def _metadata_owner(metadata: Optional[Dict[str, Any]]) -> str:
@@ -1363,7 +1370,8 @@ class PersistentVectorStore(SqliteCloseMixin, VectorStore):
 
             if lexical_ids:
                 fused = weighted_reciprocal_rank_fusion(
-                    vector_ids, lexical, rrf_k=rrf_k
+                    vector_ids, lexical, rrf_k=rrf_k,
+                    space_id=space_id,
                 )
                 # Equal fused scores are decided inside the fusion by chunk-id
                 # string order. On a measured tie (both 1/61 ≈ 0.016393) the

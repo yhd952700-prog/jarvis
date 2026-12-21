@@ -292,6 +292,7 @@ METHOD_SCHEMAS: dict[str, dict[str, Any]] = {
     "ops.overview": _op_method(1),
     "ops.daily_summary": _op_method(1),
     "ops.balance_alerts": _op_method(1),
+    "search.fusion": _op_method(1),
     # Runtime contract only (agent.step unwired, fail-closed in
     # sidecar dispatchRuntime; Python mirror guard in
     # src/dual_engine/runtime.py validate_runtime_job).

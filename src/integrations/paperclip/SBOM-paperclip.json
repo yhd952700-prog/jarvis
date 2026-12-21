@@ -1094,6 +1094,31 @@
         "src/ai/ops_console.py"
       ],
       "wiring_status": "wired default on: balance alerts"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated fusion ordering)",
+      "jarvis_path": "src/dual_engine/search_fusion.py",
+      "jarvis_paths": [
+        "src/dual_engine/search_fusion.py",
+        "sidecar/src/search-fusion.ts",
+        "src/common/backend_suggest_a.py",
+        "src/knowledge/vector_store.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine fifty-ninth batch A (2026-12-20): search fusion judgement (weighted reciprocal-rank fusion: vector 1/(k+rank), lexical weight/(k+rank) with weight in (0, 1], rrf_k validation, duplicate accumulation, (-score, id) ordering; plain multi-list RRF with no k validation) true-ported to TypeScript sole authority sidecar/src/search-fusion.ts (IPC search.fusion, Space envelope guard with caller Space or global_legacy bucket, fail-closed no fallback); Python src/common/backend_suggest_a.py + src/knowledge/vector_store.py judgements deleted, adapters only over src/dual_engine/search_fusion.py (chunk ids and document text stay Python; only typed facts -- identity-encoded chunk codes with sort ranks, numeric value facts for rrf_k and lexical weights -- cross IPC, never a chunk id, document text or credential). Validator judgement form after packages/shared/src/validators/*; JARVIS criteria preserved verbatim (80000-case differential parity vs deleted Python, 0 mismatches).",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/search-fusion.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/common/backend_suggest_a.py",
+        "src/knowledge/vector_store.py"
+      ],
+      "wiring_status": "wired default on: search fusion"
     }
   ],
   "note": "Per-module SBOM registration (source of truth for the ported-upstream components). Merged into the root CycloneDX SBOM docs/compliance/sbom-cyclonedx.json by scripts/generate_sbom.py (ported-components step reads this file); do not hand-edit the generated root inventory.",

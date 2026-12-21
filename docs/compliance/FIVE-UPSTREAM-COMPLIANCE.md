@@ -1722,7 +1722,7 @@ International License and credited to NVIDIA where Settings lists it.
 ## Paperclip
 移植包：`src/integrations/paperclip/`
 
-#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `a94c90ebd5741a9150f0174cc906ce89`, 52996 bytes, verbatim)
+#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `a55ed4a948542888349710cdc031805a`, 54087 bytes, verbatim)
 
 ````markdown
 # Third-party notices — Paperclip ports
@@ -2675,9 +2675,28 @@ SOFTWARE.
   core unavailable fails closed (call raises, no fabricated
   alert verdict).
 - LICENSE.txt unchanged verbatim copy.
+## Dual-engine fifty-ninth batch A: search fusion core (2026-12-20)
+- sidecar/src/search-fusion.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE). IPC search.fusion with
+  Space envelope guard (caller Space or global_legacy bucket,
+  payload space_id/search_fusion_space_id cross-space claim
+  refused); JARVIS search-fusion rules preserved verbatim
+  (80000-case differential parity vs deleted Python, 0 mismatches).
+- src/common/backend_suggest_a.py + src/knowledge/vector_store.py:
+  Python judgements deleted, now adapters over
+  src/dual_engine/search_fusion.py; chunk ids and document
+  text stay Python; only typed facts (identity-encoded chunk
+  codes with sort ranks, numeric value facts for rrf_k and
+  lexical weights) cross IPC, never a chunk id, document
+  text or credential; core unavailable fails closed (call
+  raises, no fabricated fusion ordering).
+- LICENSE.txt unchanged verbatim copy.
 ````
 
-#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `07de3be3686159189279045d94a8d3f9`, 92640 bytes, verbatim)
+#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `1c4a9fdf4989e3511309ef1f55ca80bf`, 94698 bytes, verbatim)
 
 ````json
 {
@@ -3776,6 +3795,31 @@ SOFTWARE.
         "src/ai/ops_console.py"
       ],
       "wiring_status": "wired default on: balance alerts"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated fusion ordering)",
+      "jarvis_path": "src/dual_engine/search_fusion.py",
+      "jarvis_paths": [
+        "src/dual_engine/search_fusion.py",
+        "sidecar/src/search-fusion.ts",
+        "src/common/backend_suggest_a.py",
+        "src/knowledge/vector_store.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine fifty-ninth batch A (2026-12-20): search fusion judgement (weighted reciprocal-rank fusion: vector 1/(k+rank), lexical weight/(k+rank) with weight in (0, 1], rrf_k validation, duplicate accumulation, (-score, id) ordering; plain multi-list RRF with no k validation) true-ported to TypeScript sole authority sidecar/src/search-fusion.ts (IPC search.fusion, Space envelope guard with caller Space or global_legacy bucket, fail-closed no fallback); Python src/common/backend_suggest_a.py + src/knowledge/vector_store.py judgements deleted, adapters only over src/dual_engine/search_fusion.py (chunk ids and document text stay Python; only typed facts -- identity-encoded chunk codes with sort ranks, numeric value facts for rrf_k and lexical weights -- cross IPC, never a chunk id, document text or credential). Validator judgement form after packages/shared/src/validators/*; JARVIS criteria preserved verbatim (80000-case differential parity vs deleted Python, 0 mismatches).",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/search-fusion.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/common/backend_suggest_a.py",
+        "src/knowledge/vector_store.py"
+      ],
+      "wiring_status": "wired default on: search fusion"
     }
   ],
   "note": "Per-module SBOM registration (source of truth for the ported-upstream components). Merged into the root CycloneDX SBOM docs/compliance/sbom-cyclonedx.json by scripts/generate_sbom.py (ported-components step reads this file); do not hand-edit the generated root inventory.",

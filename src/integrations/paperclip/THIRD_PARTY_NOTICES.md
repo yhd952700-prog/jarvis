@@ -948,3 +948,22 @@ SOFTWARE.
   core unavailable fails closed (call raises, no fabricated
   alert verdict).
 - LICENSE.txt unchanged verbatim copy.
+## Dual-engine fifty-ninth batch A: search fusion core (2026-12-20)
+- sidecar/src/search-fusion.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE). IPC search.fusion with
+  Space envelope guard (caller Space or global_legacy bucket,
+  payload space_id/search_fusion_space_id cross-space claim
+  refused); JARVIS search-fusion rules preserved verbatim
+  (80000-case differential parity vs deleted Python, 0 mismatches).
+- src/common/backend_suggest_a.py + src/knowledge/vector_store.py:
+  Python judgements deleted, now adapters over
+  src/dual_engine/search_fusion.py; chunk ids and document
+  text stay Python; only typed facts (identity-encoded chunk
+  codes with sort ranks, numeric value facts for rrf_k and
+  lexical weights) cross IPC, never a chunk id, document
+  text or credential; core unavailable fails closed (call
+  raises, no fabricated fusion ordering).
+- LICENSE.txt unchanged verbatim copy.

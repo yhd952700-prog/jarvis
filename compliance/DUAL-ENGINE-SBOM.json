@@ -1036,6 +1036,21 @@
       "sbom_component_name": "paperclip/dual-engine-balance-alerts",
       "type": "upstream_core_port",
       "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/common/backend_suggest_a.py + src/knowledge/vector_store.py Python judgements deleted (weighted reciprocal-rank fusion: vector 1/(k+rank), lexical weight/(k+rank) with weight in (0, 1], rrf_k validation, duplicate accumulation, (-score, id) ordering; plain multi-list RRF with no k validation); modules are now adapters over src/dual_engine/search_fusion.py (chunk ids and document text stay Python single truth; only typed facts -- identity-encoded chunk codes with sort ranks, numeric value facts for rrf_k and lexical weights -- cross IPC, never a chunk id, document text or credential), sidecar unavailable fails closed (call raises), never a fabricated fusion ordering",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-search-fusion",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares MIT, covered by repository root LICENSE (MIT); no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form after packages/shared/src/validators/*; JARVIS search-fusion rules moved verbatim (80000-case differential parity vs deleted Python, 0 mismatches).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/search-fusion.ts (IPC search.fusion; Python adapter src/dual_engine/search_fusion.py + src/common/backend_suggest_a.py + src/knowledge/vector_store.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-search-fusion",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
     }
   ],
   "date": "2026-12-19",

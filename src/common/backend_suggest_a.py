@@ -131,19 +131,21 @@ def weighted_reciprocal_rank_fusion(
     vector_ranked: Iterable[str],
     lexical_ranked: Iterable[Tuple[str, float]],
     rrf_k: int = 60,
+    *,
+    space_id: Any = None,
 ) -> List[Tuple[str, float]]:
-    """Single hybrid-fusion authority (weighted RRF)."""
-    if isinstance(rrf_k, bool) or int(rrf_k) < 1:
-        raise ValueError("rrf_k must be >= 1")
-    scores: Dict[str, float] = {}
-    for rank, chunk_id in enumerate(vector_ranked, start=1):
-        scores[chunk_id] = scores.get(chunk_id, 0.0) + 1.0 / (rrf_k + rank)
-    for rank, (chunk_id, weight) in enumerate(lexical_ranked, start=1):
-        w = float(weight)
-        if not (0.0 < w <= 1.0):
-            raise ValueError("lexical weight must be in (0, 1]")
-        scores[chunk_id] = scores.get(chunk_id, 0.0) + w / (rrf_k + rank)
-    return sorted(scores.items(), key=lambda item: (-item[1], item[0]))
+    """Weighted RRF adapter; judgement sole authority is the
+    dual-engine TS core ``sidecar/src/search-fusion.ts``
+    (IPC ``search.fusion``, fifty-ninth A). Chunk ids stay
+    Python single truth (identity-encoded codes + sort
+    ranks cross IPC, never an id or document text); core
+    unavailable fails closed (raises), never a fabricated
+    ordering or a Python fallback formula."""
+    from src.dual_engine.search_fusion import judge_fusion
+
+    return judge_fusion(
+        "weighted", [vector_ranked, lexical_ranked], rrf_k,
+        space_id=space_id)
 
 
 # ------------------------------------------------------------ content store
