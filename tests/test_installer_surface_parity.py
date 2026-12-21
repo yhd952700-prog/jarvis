@@ -1876,14 +1876,15 @@ def test_cross_face_overlay_refreshes_stale_version_registration() -> None:
     hklm = PS1.split(f'Set-ItemProperty -Path "HKLM:{bs}Software{bs}LIUHAO', 1)[0]
     assert "InstallDir" in hklm.rsplit("try {", 1)[1]
     # PS1 syncs the NSI uninstall entry + both _is1 entries,
-    # same-dir guarded, DisplayName in NSI's own format.
+    # same-dir guarded, DisplayName in the unified AppVerName
+    # format (81C).
     assert (
         f'Uninstall{bs}Jarvis" -Name "DisplayVersion" -Value $Version'
         in PS1
     ), "PS1 覆盖后 HKLM Uninstall Jarvis DisplayVersion 陈旧"
     assert (
         f'Uninstall{bs}Jarvis" -Name "DisplayName" '
-        '-Value "Jarvis $Version"' in PS1
+        '-Value "Jarvis · 贾维斯 $Version"' in PS1
     ), "PS1 覆盖后 HKLM Uninstall Jarvis DisplayName 陈旧"
     is1_sync = PS1.split("foreach ($is1Path in @(", 1)[1].split(
         "# 升级环境下发", 1)[0]
@@ -1908,7 +1909,7 @@ def test_cross_face_overlay_refreshes_stale_version_registration() -> None:
         f"{bs}Uninstall{bs}Jarvis',\n          'DisplayVersion', "
         "'{#AppVersion}')" in post
     ), "ISS 覆盖后 HKLM Uninstall Jarvis DisplayVersion 陈旧"
-    assert "'DisplayName', 'Jarvis {#AppVersion}')" in post, (
+    assert "'DisplayName', 'Jarvis · 贾维斯 {#AppVersion}')" in post, (
         "ISS 覆盖后 HKLM Uninstall Jarvis DisplayName 陈旧"
     )
     assert post.count("'DisplayVersion', '{#AppVersion}')") >= 3, (
@@ -2783,3 +2784,59 @@ def test_uninstall_entry_help_link_all_faces() -> None:
         "ISS 覆盖旧登记未回填 HelpLink（NSI 项与两蜂巢 _is1 项）")
     assert post.count(f"'{url}'") >= 9, (
         "ISS 回填支持链接与发布页 URL 不一致")
+
+
+def test_uninstall_entry_display_name_all_faces() -> None:
+    """Eighty-first C: the same product showed three different
+    names in Apps & Features depending on the installing face.
+    NSI registered DisplayName "Jarvis <version>" (no brand
+    suffix), ISS declared UninstallDisplayName={#AppName} so
+    Inno wrote "Jarvis · 贾维斯" with no version, and the PS1/ISS
+    same-dir syncs refreshed only the NSI entry's DisplayName in
+    NSI's format while never touching the _is1 DisplayName -- a
+    zip overlay left the ISS entry versionless and an ISS
+    overlay kept the NSI entry brandless, so users (and winget
+    listings) could not tell whether the two entries were the
+    same product at the same version.  All faces must register
+    one DisplayName, the AppVerName form "Jarvis · 贾维斯
+    <version>": ISS declares it as UninstallDisplayName, NSI
+    writes it itself, and the PS1 and ISS same-dir syncs
+    backfill it on pre-existing same-dir entries of both faces
+    -- never creating another face's entry.  The zip face owns
+    no entry; its overlay path is the PS1 backfill.
+    """
+    bs = chr(92)
+    uninstall_key = (
+        f"Software{bs}Microsoft{bs}Windows{bs}CurrentVersion"
+        f"{bs}Uninstall{bs}Jarvis"
+    )
+    # ISS declares the AppVerName form so Inno writes it on _is1.
+    assert "UninstallDisplayName={#AppName} {#AppVersion}" in ISS, (
+        "ISS 卸载显示名未带版本号，与 NSI 面不一致")
+    assert "UninstallDisplayName={#AppName}\n" not in ISS, (
+        "ISS 仍声明无版本号的卸载显示名")
+    # NSI registers the same DisplayName on its own entry.
+    assert (
+        f'WriteRegStr HKLM "{uninstall_key}" "DisplayName" '
+        '"Jarvis · 贾维斯 ${VERSION}"'
+    ) in NSI, "NSI 卸载登记显示名缺品牌后缀，与 ISS 面不一致"
+    # PS1 backfills DisplayName inside the same-dir sync for the
+    # NSI entry and the ISS _is1 entries, same format.
+    sync = PS1.split("# 跨面卸载项版本同步", 1)[1].split(
+        "# 升级环境下发", 1)[0]
+    assert sync.count('-Name "DisplayName"') == 2, (
+        "PS1 覆盖旧登记未回填 DisplayName（NSI 项与 _is1 项）")
+    assert sync.count('-Value "Jarvis · 贾维斯 $Version"') == 2, (
+        "PS1 回填显示名与三面统一格式不一致")
+    assert '-Value "Jarvis $Version"' not in sync, (
+        "PS1 仍回填无品牌后缀的旧显示名")
+    # ISS backfills DisplayName in its same-dir sync: the NSI
+    # entry plus both _is1 hives (the hive Inno did not write
+    # this run would otherwise keep the versionless name).
+    post = ISS.split("procedure CurStepChanged", 1)[1].split(
+        "ProgramFallback", 1)[0]
+    assert post.count(
+        "'DisplayName', 'Jarvis · 贾维斯 {#AppVersion}'") >= 3, (
+        "ISS 覆盖旧登记未回填 DisplayName（NSI 项与两蜂巢 _is1 项）")
+    assert "'DisplayName', 'Jarvis {#AppVersion}'" not in post, (
+        "ISS 仍回填无品牌后缀的旧显示名")

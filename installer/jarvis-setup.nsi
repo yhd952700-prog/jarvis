@@ -646,7 +646,13 @@ Section "Jarvis 程序文件" SecMain
   WriteUninstaller "$INSTDIR\Uninstall-Jarvis.exe"
   WriteRegStr HKLM "Software\LIUHAO GLOBAL\Jarvis" "InstallDir" "$INSTDIR"
   WriteRegStr HKLM "Software\LIUHAO GLOBAL\Jarvis" "Version" "${VERSION}"
-  WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis" "DisplayName" "Jarvis ${VERSION}"
+  ; 卸载显示名三面统一（第八十一批 C，同 ISS 面
+  ; UninstallDisplayName 声明）：此前本面写「Jarvis 版本号」无
+  ; 品牌后缀、ISS 面只写 AppName 无版本号，同一产品在应用和
+  ; 功能里两个名字；统一为 AppVerName 式「Jarvis · 贾维斯
+  ; 版本号」。旧登记由 PS1/ISS 换面覆盖同目录同步回填（63C
+  ; 同段），zip 面无卸载器不新建入口。
+  WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis" "DisplayName" "Jarvis · 贾维斯 ${VERSION}"
   WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis" "DisplayVersion" "${VERSION}"
   WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis" "Publisher" "LIUHAO GLOBAL"
   WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis" "UninstallString" '"$INSTDIR\Uninstall-Jarvis.exe"'

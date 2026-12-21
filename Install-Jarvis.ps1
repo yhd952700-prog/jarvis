@@ -899,7 +899,12 @@ try {
   $nsiUninstall = Get-ItemProperty -Path "HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis" -ErrorAction SilentlyContinue
   if ($nsiUninstall -and ($nsiUninstall.InstallLocation -eq $InstallDir -or $nsiUninstall.InstallLocation -eq "$InstallDir\")) {
     Set-ItemProperty -Path "HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis" -Name "DisplayVersion" -Value $Version
-    Set-ItemProperty -Path "HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis" -Name "DisplayName" -Value "Jarvis $Version"
+    # 显示名回填（第八十一批 C，同 NSI 面新登记与 ISS 面
+    # UninstallDisplayName 声明）：此前 NSI 登记显示名无品牌
+    # 后缀、ISS 登记无版本号，同一产品在应用和功能里两个
+    # 名字；统一为 AppVerName 式「Jarvis · 贾维斯 版本号」。
+    # 同目录守卫同上，绝不新建别面入口。
+    Set-ItemProperty -Path "HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis" -Name "DisplayName" -Value "Jarvis · 贾维斯 $Version"
     # 发布者回填（第七十四批 C，同 ISS AppPublisher 与 NSI 登记）：
     # 三面发布者统一 LIUHAO GLOBAL（同签名证书 CN），旧登记的
     # 陈旧 Publisher 换面覆盖时一并刷正；同目录守卫同上。
@@ -946,6 +951,9 @@ try {
     $is1Reg = Get-ItemProperty -Path $is1Path -ErrorAction SilentlyContinue
     if ($is1Reg -and ($is1Reg.InstallLocation -eq $InstallDir -or $is1Reg.InstallLocation -eq "$InstallDir\")) {
       Set-ItemProperty -Path $is1Path -Name "DisplayVersion" -Value $Version
+      # 显示名回填（第八十一批 C）：旧 _is1 登记显示名无版本
+      # 号，与 NSI 面又不一致；同理统一为 AppVerName 式。
+      Set-ItemProperty -Path $is1Path -Name "DisplayName" -Value "Jarvis · 贾维斯 $Version"
       # 发布者回填（第七十四批 C）：旧 ISS 登记 Publisher 为
       # "Jarvis"，与 NSI 面/签名证书的 LIUHAO GLOBAL 不一致，
       # zip/NSI 覆盖此前只刷版本、陈旧发布者永存；同目录守卫同上。

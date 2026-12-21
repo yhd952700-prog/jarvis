@@ -127,7 +127,12 @@ ArchitecturesInstallIn64BitMode=x64compatible
 ; Node 24 与 Python 3.12 要求 Windows 10 / Server 2016（build 10240）起；
 ; 与 Install-Jarvis.ps1 Assert-SupportedEnvironment 同口径（第二十八批 C）。
 MinVersion=10.0.10240
-UninstallDisplayName={#AppName}
+; 卸载显示名三面统一（第八十一批 C）：此前本面只写 AppName 无
+; 版本号、NSI 面写「Jarvis 版本号」无品牌后缀，同一产品在应用
+; 和功能里两个名字；统一为 AppVerName 式「Jarvis · 贾维斯
+; 版本号」，NSI 面自写该值，旧登记由 PS1/ISS 换面覆盖同目录
+; 同步回填（63C 同段），zip 面无卸载器不新建入口。
+UninstallDisplayName={#AppName} {#AppVersion}
 ; 卸载列表里的图标也必须是我们自己的，否则会显示为默认空白图标。
 UninstallDisplayIcon={app}\assets\jarvis.ico
 ; 安装前展示的中文说明：自签名与不自动导入信任、不含模型、数据保留策略。
@@ -2429,7 +2434,7 @@ begin
           'DisplayVersion', '{#AppVersion}');
         RegWriteStringValue(HKLM,
           'Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis',
-          'DisplayName', 'Jarvis {#AppVersion}');
+          'DisplayName', 'Jarvis · 贾维斯 {#AppVersion}');
         { 发布者回填（第七十四批 C，同 AppPublisher 与 NSI 登记）：
           三面发布者统一 LIUHAO GLOBAL（同签名证书 CN），旧登记
           陈旧 Publisher 换面覆盖时一并刷正；同目录守卫同上。 }
@@ -2499,6 +2504,10 @@ begin
          and SameDir(HklmDir, ExpandConstant('{app}')) then
       begin
         RegWriteStringValue(HKCU, UninstallKeyPath, 'DisplayVersion', '{#AppVersion}');
+        { 显示名回填（第八十一批 C）：旧 _is1 登记显示名无版本号，
+          与 NSI 面「Jarvis 版本号」又不一致；统一 AppVerName 式，
+          未被 Inno 本次写入的蜂巢亦经此同目录同步补齐。 }
+        RegWriteStringValue(HKCU, UninstallKeyPath, 'DisplayName', 'Jarvis · 贾维斯 {#AppVersion}');
         { 发布者回填（第七十四批 C）：未被 Inno 本次写入的蜂巢
           可能仍留旧 "Jarvis" Publisher，同目录一并刷正。 }
         RegWriteStringValue(HKCU, UninstallKeyPath, 'Publisher', 'LIUHAO GLOBAL');
@@ -2536,6 +2545,9 @@ begin
          and SameDir(HklmDir, ExpandConstant('{app}')) then
       begin
         RegWriteStringValue(HKLM, UninstallKeyPath, 'DisplayVersion', '{#AppVersion}');
+        { 显示名回填（第八十一批 C）：_is1 登记同理统一为
+          AppVerName 式「Jarvis · 贾维斯 版本号」。 }
+        RegWriteStringValue(HKLM, UninstallKeyPath, 'DisplayName', 'Jarvis · 贾维斯 {#AppVersion}');
         RegWriteStringValue(HKLM, UninstallKeyPath, 'Publisher', 'LIUHAO GLOBAL');
         RegWriteStringValue(HKLM, UninstallKeyPath, 'InstallDate', InstallDateStr);
         if HasEstimatedSize then

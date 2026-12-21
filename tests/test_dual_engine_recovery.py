@@ -7717,3 +7717,126 @@ def test_shutdown_rpc_hang_hard_bounded_stop_and_estop_escalate():
     finally:
         release.set()
         sup.stop()
+
+
+@pytest.mark.skipif(os.name != "posix", reason="setsid descendants are POSIX")
+def test_dead_survivor_live_grandchild_not_hidden_or_dropped(tmp_path):
+    """Regression (81B): survivor aliveness had two truths. The
+    reap paths and is_fully_stopped are process-group/descendant
+    aware, but status() orphaned_pids and _stop_locked's
+    early-return / survivor retention were poll-only. A kill
+    survivor whose own process died while its captured setsid
+    grandchild still lived was hidden from status (running,
+    orphaned=[], needs_manual_restart=False beside a live
+    orphan), dropped from _survivors by a failed stop (the
+    cleanup monitor then landed STOPPED over it), and a plain
+    stop() in STOPPED returned success without sweeping it.
+    One group-aware truth everywhere."""
+    import subprocess
+    import sys
+
+    from src.dual_engine.supervisor import _Child
+
+    class StubProc:
+        pid = 999990
+        stdin = None
+        returncode = None
+
+        def __init__(self):
+            self.alive = True
+
+        def poll(self):
+            return None if self.alive else 0
+
+        def wait(self, timeout=None):
+            if self.alive:
+                raise subprocess.TimeoutExpired("node", timeout)
+            return 0
+
+        def terminate(self):
+            pass
+
+        def kill(self):
+            pass  # unkillable main survivor (D-state model)
+
+    def make_dead_survivor(tag):
+        pid_file = tmp_path / f"gc-{tag}.pid"
+        script = (
+            "import subprocess, sys, time\n"
+            "gc = subprocess.Popen(\n"
+            "    [sys.executable, '-c', 'import time; time.sleep(60)'],\n"
+            "    stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,\n"
+            "    stderr=subprocess.DEVNULL, start_new_session=True)\n"
+            f"open({str(pid_file)!r}, 'w').write(str(gc.pid))\n"
+            "time.sleep(60)\n"
+        )
+        proc = subprocess.Popen(
+            [sys.executable, "-c", script],
+            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL, start_new_session=True)
+        assert wait_until(pid_file.exists, timeout_s=5.0)
+        gc_pid = int(pid_file.read_text(encoding="utf-8"))
+        sup._capture_descendants(proc)
+        assert gc_pid in {
+            pid for pid, _start in sup._descendant_snapshot(proc)}
+        # The survivor's own process dies; the setsid grandchild
+        # it spawned is still alive and captured.
+        proc.kill()
+        proc.wait(timeout=5)
+        assert proc.poll() is not None
+        assert _pid_alive(gc_pid)
+        assert sup._process_group_alive(proc)
+        return proc, gc_pid
+
+    sup = SidecarSupervisor(SidecarConfig(
+        shutdown_grace_s=0.01, health_probe_interval_s=0.2))
+    stub = StubProc()
+    gc_pids = []
+    try:
+        survivor, gc_pid = make_dead_survivor("a")
+        gc_pids.append(gc_pid)
+        sup._child = _Child(proc=stub, token="x" * 64)  # type: ignore[arg-type]
+        sup._survivors = [_Child(proc=survivor, token="y" * 64)]
+        sup._state = SupervisorState.RUNNING
+        sup._ever_started = True
+        # Status must not dress the live orphan up as healthy.
+        status = sup.status()
+        assert status["orphaned_pids"] == [survivor.pid], status
+        assert status["needs_manual_restart"] is True, status
+        assert status["survivor_auto_recovery"] is False, status
+        # A failed emergency stop (unkillable main child, modelled
+        # as in the D-state tests) must retain the dead-proc /
+        # live-grandchild survivor for the cleanup monitor, not
+        # drop it from _survivors by poll alone.
+        sup._kill_child = lambda *args, **kwargs: False  # type: ignore[method-assign]
+        try:
+            assert sup.emergency_stop() is True
+        finally:
+            del sup._kill_child
+        assert sup.state is SupervisorState.FAILED, sup.status()
+        assert [c.proc.pid for c in sup._survivors] == [survivor.pid]
+        assert sup.status()["orphaned_pids"] == [survivor.pid]
+        # Once the main survivor dies, the cleanup monitor sweeps
+        # the retained grandchild and lands honest STOPPED.
+        stub.alive = False
+        assert wait_until(
+            lambda: sup.state is SupervisorState.STOPPED
+            and not _pid_alive(gc_pid) and sup.is_fully_stopped(),
+            timeout_s=10.0), sup.status()
+        assert sup._survivors == []
+        # Plain stop in STOPPED beside a dead-proc / live-
+        # grandchild survivor must sweep it, not return success
+        # over the orphan.
+        survivor2, gc2_pid = make_dead_survivor("b")
+        gc_pids.append(gc2_pid)
+        sup._survivors = [_Child(proc=survivor2, token="z" * 64)]
+        sup.stop()
+        assert not _pid_alive(gc2_pid), "stop() left the grandchild"
+        assert sup._survivors == []
+        assert sup.status()["orphaned_pids"] == []
+        assert sup.is_fully_stopped()
+    finally:
+        stub.alive = False
+        for gc_pid in gc_pids:
+            if _pid_alive(gc_pid):
+                os.kill(gc_pid, signal.SIGKILL)
