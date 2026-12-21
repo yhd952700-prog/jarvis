@@ -133,13 +133,11 @@ def test_ada_not_implemented_single_authority():
 # ---------------------------------------------------------- thread stop
 def test_thread_stop_probe_and_spawn_single_authority():
     from src.common.thread_stop import StoppableThreadMixin
-    from src.desktop.pet import PetFeed
     from src.desktop.tray_state import TrayStatePoller
 
-    assert issubclass(PetFeed, StoppableThreadMixin)
     assert issubclass(TrayStatePoller, StoppableThreadMixin)
     for rel in ("src/common/disk_pressure.py", "src/gateway/memory_watchdog.py",
-                "src/desktop/pet.py", "src/desktop/tray_state.py"):
+                "src/desktop/tray_state.py"):
         assert "while not self._stop.is_set" not in _src(rel) or "def _run" in _src(rel)
     assert _src("src/common/disk_pressure.py").count("_start_probe") == 1
     assert _src("src/gateway/memory_watchdog.py").count("_start_probe") == 1

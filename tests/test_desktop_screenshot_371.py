@@ -31,6 +31,7 @@ from src.ai.desktop_control import service as svc_mod
 from src.ai.governance_control import GovernanceControl
 from src.gateway.main import get_app
 from src.security.jwt_handler import create_access_token
+from tests.auth_fixture import register_response
 
 BOT = "bot-371"
 OTHER_BOT = "bot-371-other"
@@ -61,10 +62,7 @@ def _owner_auth(client) -> dict:
     before the whitelist check, so the tests must call as the real root —
     a plain human token gets 403 ``not_owner`` and never reaches the
     whitelist seam."""
-    resp = client.post(
-        "/v1/accounts/register",
-        json={"principal": OWNER, "password": OWNER_PASSWORD},
-    )
+    resp = register_response(principal=OWNER, password=OWNER_PASSWORD)
     assert resp.status_code in (200, 201), resp.text
     token, _payload = create_access_token(
         OWNER,

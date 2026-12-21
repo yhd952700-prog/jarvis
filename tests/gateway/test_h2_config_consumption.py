@@ -6,6 +6,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from src.workbench.store import _reset_workbench_store
+from tests.auth_fixture import login_response, register_response
 
 OWNER = "boss"
 PASSWORD = "h2-config-consumption-1"
@@ -240,11 +241,9 @@ def client(env):
 
 
 def _headers(client):
-    r = client.post("/v1/accounts/register",
-                    json={"principal": OWNER, "password": PASSWORD})
+    r = register_response(principal=OWNER, password=PASSWORD)
     assert r.status_code == 200, r.text
-    r = client.post("/v1/auth/login",
-                    json={"principal": OWNER, "secret": PASSWORD})
+    r = login_response(principal=OWNER, secret=PASSWORD)
     assert r.status_code == 200, r.text
     return {"Authorization": f"Bearer {r.json()['access_token']}"}
 
@@ -273,7 +272,8 @@ def test_gateway_shared_memory_budget_and_delegate_reject(client):
     r = client.get(f"/v1/workbench/bots/{src['id']}/budget-status", headers=h)
     assert r.status_code == 200, r.text
     assert r.json()["blocks_work"] is False
-    # delegate 名单外（mode=none）网关拒绝 422
+    # delegate 网关面已随遗留清理批5 删除（Hughes 批准）：404；
+    # 进程内 delegate_subtask 判定由上方用例继续钉住。
     r = client.patch(f"/v1/workbench/bots/{reader['id']}", headers=h, json={
         "advanced_config": _cfg(collaboration={
             "mode": "none", "peer_agent_ids": [],
@@ -282,4 +282,4 @@ def test_gateway_shared_memory_budget_and_delegate_reject(client):
     assert r.status_code == 200, r.text
     r = client.post("/v1/a2b/delegate", headers=h, json={
         "from_bot": src["id"], "to_bot": reader["id"], "title": "帮忙查数据"})
-    assert r.status_code == 422, r.text
+    assert r.status_code == 404, r.text

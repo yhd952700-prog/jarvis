@@ -130,24 +130,16 @@ def test_loopback_without_proof_uses_documented_self_service(env):
         code = payload["recovery_code"]
         assert manager.account_root().recovery_hash
 
-        # 同机浏览器直接重置：按契约不要求桌面端令牌。
+        # reset/login HTTP 路由已删（批2）：交接码不能再经 HTTP 换密码。
         reset = client.post(
             "/v1/accounts/recovery/reset",
             json={"recovery_code": code, "password": NEW_PASSWORD},
         )
-        assert reset.status_code == 200, reset.text
-        logged_in = client.post(
+        assert reset.status_code == 404, reset.text
+        assert client.post(
             "/v1/auth/login",
             json={"principal": "alice", "secret": NEW_PASSWORD},
-        )
-        assert logged_in.status_code == 200, logged_in.text
-
-        # 恢复码一次性：成功使用后同一枚码不能再解锁。
-        reused = client.post(
-            "/v1/accounts/recovery/reset",
-            json={"recovery_code": code, "password": NEW_PASSWORD},
-        )
-        assert reused.status_code >= 400, reused.text
+        ).status_code == 404
 
         # 回环判定不得被非回环转发链带出本机：远程来源必须中性 403。
         remote = client.post(
@@ -247,55 +239,9 @@ def test_handoff_token_is_single_use_and_concurrent_only_one_wins(env):
 
 
 def test_reset_token_claim_allows_retry_but_only_one_concurrent_winner(env, monkeypatch):
-    """重置令牌占用后成功才消费：失败可重试，并发只有一个能继续。"""
-    from src.gateway import accounts as accounts_module
+    """重置 HTTP 路由已删；令牌库占用原语仍须并发只有一个赢家。"""
     from src.gateway import local_proof
-    from src.gateway.main import get_app
 
-    real_rotate = accounts_module.rotate_credential
-
-    with TestClient(get_app()) as client:
-        registered = client.post(
-            "/v1/accounts/register",
-            json={"principal": "alice", "password": PASSWORD},
-        )
-        assert registered.status_code == 200, registered.text
-        code = registered.json()["recovery_code"]
-        proof = _reset_proof()
-
-        # 第一次改密失败：令牌必须释放，用户可以原样重试。
-        monkeypatch.setattr(
-            accounts_module,
-            "rotate_credential",
-            lambda principal, secret: (_ for _ in ()).throw(
-                RuntimeError("模拟改密失败")
-            ),
-        )
-        failed = client.post(
-            "/v1/accounts/recovery/reset",
-            headers=proof,
-            json={"recovery_code": code, "password": NEW_PASSWORD},
-        )
-        assert failed.status_code == 500, failed.text
-
-        monkeypatch.setattr(accounts_module, "rotate_credential", real_rotate)
-        retried = client.post(
-            "/v1/accounts/recovery/reset",
-            headers=proof,
-            json={"recovery_code": code, "password": NEW_PASSWORD},
-        )
-        assert retried.status_code == 200, retried.text
-
-        # 成功之后令牌已消费：再拿同一枚令牌必须 403。
-        used = client.post(
-            "/v1/accounts/recovery/reset",
-            headers=proof,
-            json={"recovery_code": code, "password": "thirdpass789"},
-        )
-        assert used.status_code == 403, used.text
-        assert used.json()["code"] == "ACCOUNT_RECOVERY_PROOF_REQUIRED"
-
-    # 令牌库原语的并发占用：8 个线程同一令牌只有一个 True。
     token = local_proof.issue_token(scope=local_proof.SCOPE_RESET)
     results: list[bool] = []
     barrier = threading.Barrier(8)
@@ -315,30 +261,21 @@ def test_reset_token_claim_allows_retry_but_only_one_concurrent_winner(env, monk
 
 
 def test_trusted_launch_first_registration_requires_proof(env, monkeypatch, caplog):
-    """可信启动：首次注册必须带桌面端证明；开发模式只告警、不阻断。"""
+    """首次注册 HTTP 路由已删（批2）：可信启动下带不带证明都只拿到 404。"""
     from src.gateway import local_proof
     from src.gateway.main import get_app
 
-    # TestClient 没有真实 TCP 对端，无法反查 PID；这里模拟“同用户”这一层通过，
-    # 单独验证证明门禁。真实对端身份由下面的 mismatch 测试覆盖。
     monkeypatch.setattr(local_proof, "peer_is_same_user", lambda request: True)
     monkeypatch.setenv(local_proof.TRUSTED_LAUNCH_ENV, "1")
 
     with TestClient(get_app()) as client:
-        refused = client.post(
-            "/v1/accounts/register",
-            json={"principal": "alice", "password": PASSWORD},
-        )
-        assert refused.status_code == 403, refused.text
-        assert refused.json()["code"] == "ACCOUNT_RECOVERY_PROOF_REQUIRED"
-
-        created = client.post(
-            "/v1/accounts/register",
-            json={"principal": "alice", "password": PASSWORD},
-            headers=_handoff(),
-        )
-        assert created.status_code == 200, created.text
-        assert created.json()["account"]["principal"] == "alice"
+        for headers in ({}, _handoff()):
+            refused = client.post(
+                "/v1/accounts/register",
+                json={"principal": "alice", "password": PASSWORD},
+                headers=headers,
+            )
+            assert refused.status_code in (404, 405), refused.text
 
 
 def test_trusted_launch_rejects_other_windows_user_even_with_token(env, monkeypatch):
@@ -350,13 +287,13 @@ def test_trusted_launch_rejects_other_windows_user_even_with_token(env, monkeypa
     monkeypatch.setenv(local_proof.TRUSTED_LAUNCH_ENV, "1")
 
     with TestClient(get_app()) as client:
+        # register 路由已删：404（不再进入对端 SID 判定）。
         refused = client.post(
             "/v1/accounts/register",
             json={"principal": "alice", "password": PASSWORD},
             headers=_handoff(),
         )
-        assert refused.status_code == 403, refused.text
-        assert refused.json()["code"] == "ACCOUNT_LOCAL_USER_MISMATCH"
+        assert refused.status_code in (404, 405), refused.text
 
         local = client.post(
             "/v1/accounts/recovery/local", headers=_handoff()
@@ -366,24 +303,22 @@ def test_trusted_launch_rejects_other_windows_user_even_with_token(env, monkeypa
 
 
 def test_dev_mode_first_registration_warns_but_allows(env, monkeypatch, caplog):
-    """``python -m src.gateway`` 开发用法：无证明也放行，但必须留下告警。"""
-    import logging
-
+    """开发模式同样没有注册 HTTP 面：404，不建号。"""
     from src.gateway.main import get_app
+    from src.kernels.identity import get_identity_manager
 
     monkeypatch.delenv("JARVIS_TRUSTED_LAUNCH", raising=False)
-    with caplog.at_level(logging.WARNING, logger="src.gateway.accounts"):
-        with TestClient(get_app()) as client:
-            created = client.post(
-                "/v1/accounts/register",
-                json={"principal": "alice", "password": PASSWORD},
-            )
-            assert created.status_code == 200, created.text
-    assert any("首次注册未校验桌面端证明" in record.message for record in caplog.records)
+    with TestClient(get_app()) as client:
+        refused = client.post(
+            "/v1/accounts/register",
+            json={"principal": "alice", "password": PASSWORD},
+        )
+        assert refused.status_code in (404, 405), refused.text
+    assert get_identity_manager().account_root() is None
 
 
 def test_half_initialized_completion_needs_proof_and_never_echoes_name(env):
-    """半初始化补全：知道名字也不能接管，必须持有桌面端证明。"""
+    """半初始化补全 HTTP 入口已删：config/register 404 且不回显根名。"""
     from src.gateway.main import get_app
     from src.kernels.identity import get_identity_manager
 
@@ -391,41 +326,17 @@ def test_half_initialized_completion_needs_proof_and_never_echoes_name(env):
 
     with TestClient(get_app()) as client:
         config = client.get("/v1/auth/config")
-        assert config.status_code == 200
-        body = config.json()
-        assert body["initialization"] == {
-            "state": "incomplete",
-            "recoverable": True,
-            "principal": None,
-        }
+        assert config.status_code == 404, config.text
         assert "alice" not in config.text
-
-        # 知道名字 + 只有回环：仍然拒绝。
-        anonymous = client.post(
-            "/v1/accounts/register",
-            json={"principal": "alice", "password": NEW_PASSWORD},
-        )
-        assert anonymous.status_code == 403, anonymous.text
-        assert anonymous.json()["code"] == "ACCOUNT_RECOVERY_PROOF_REQUIRED"
-        assert "alice" not in anonymous.text
-
-        # 有证明但名字不对：中性 409，不泄露根名。
-        wrong = client.post(
-            "/v1/accounts/register",
-            json={"principal": "bobby", "password": NEW_PASSWORD},
-            headers=_handoff(),
-        )
-        assert wrong.status_code == 409, wrong.text
-        assert wrong.json()["code"] == "ACCOUNT_INITIALIZATION_INCOMPLETE"
-        assert "alice" not in wrong.text
-
-        resumed = client.post(
-            "/v1/accounts/register",
-            json={"principal": "alice", "password": NEW_PASSWORD},
-            headers=_handoff(),
-        )
-        assert resumed.status_code == 200, resumed.text
-        assert resumed.json()["resumed"] is True
+        for name, headers in (("alice", {}), ("bobby", _handoff()),
+                              ("alice", _handoff())):
+            refused = client.post(
+                "/v1/accounts/register",
+                json={"principal": name, "password": NEW_PASSWORD},
+                headers=headers,
+            )
+            assert refused.status_code in (404, 405), refused.text
+            assert "alice" not in refused.text
 
 
 @WINDOWS_ONLY
@@ -619,7 +530,7 @@ def test_forged_forwarding_headers_cannot_open_new_recovery_buckets(env):
 
 
 def test_recovery_reset_audits_success_and_failure_with_source(env):
-    """重置成功与失败都写审计：成功记 actor=根账号，失败记匿名 + 目标根账号。"""
+    """reset 路由已删：404 且不产生 account.recovery.reset 审计行。"""
     _make_legacy_root()
     from src.gateway.main import get_app
 
@@ -627,34 +538,14 @@ def test_recovery_reset_audits_success_and_failure_with_source(env):
         local = client.post("/v1/accounts/recovery/local")
         assert local.status_code == 200, local.text
         code = local.json()["recovery_code"]
+        for payload_code in (code, "RC-NOT-A-REAL-CODE"):
+            refused = client.post(
+                "/v1/accounts/recovery/reset",
+                json={"recovery_code": payload_code, "password": NEW_PASSWORD},
+            )
+            assert refused.status_code in (404, 405), refused.text
 
-        ok = client.post(
-            "/v1/accounts/recovery/reset",
-            json={"recovery_code": code, "password": NEW_PASSWORD},
-        )
-        assert ok.status_code == 200, ok.text
-
-        bad = client.post(
-            "/v1/accounts/recovery/reset",
-            json={"recovery_code": "RC-NOT-A-REAL-CODE", "password": NEW_PASSWORD},
-        )
-        assert bad.status_code == 400, bad.text
-        assert bad.json()["code"] == "ACCOUNT_RECOVERY_CODE_INVALID"
-
-    rows = _recovery_audit_rows(env, "account.recovery.reset")
-    assert len(rows) == 2, rows
-    allowed = next(r for r in rows if r["outcome"] == "allowed")
-    denied = next(r for r in rows if r["outcome"] == "denied")
-    assert allowed["principal_id"] == "alice"
-    assert allowed["details"]["actor"] == "alice"
-    assert allowed["details"]["target"] == "alice"
-    assert allowed["details"]["mode"] == "password_reset"
-    assert denied["details"]["actor"] == "anonymous"
-    assert denied["details"]["target"] == "alice"
-    assert denied["details"]["error_code"] == "account_recovery_code_invalid"
-    for row in (allowed, denied):
-        assert row["details"]["source"] == "testclient"
-        assert row["details"]["endpoint"] == "/v1/accounts/recovery/reset"
+    assert _recovery_audit_rows(env, "account.recovery.reset") == []
 
 
 def test_audit_write_failure_is_reported_without_blocking_recovery(
@@ -683,23 +574,13 @@ def test_audit_write_failure_is_reported_without_blocking_recovery(
             payload = local.json()
             assert payload.get("audit_written") is False, payload
             assert "审计未写入" in payload.get("audit_warning", ""), payload
-            code = payload["recovery_code"]
-
-            reset = client.post(
+            assert payload["recovery_code"]
+            # reset 路由已删：审计失败也不改变 404。
+            assert client.post(
                 "/v1/accounts/recovery/reset",
-                json={"recovery_code": code, "password": NEW_PASSWORD},
-            )
-            assert reset.status_code == 200, reset.text
-            body = reset.json()
-            assert body.get("audit_written") is False, body
-            assert "审计未写入" in body.get("audit_warning", ""), body
-
-        # 审计失败不得堵死自救：用新密码能正常登录。
-        logged_in = client.post(
-            "/v1/auth/login",
-            json={"principal": "alice", "secret": NEW_PASSWORD},
-        )
-        assert logged_in.status_code == 200, logged_in.text
+                json={"recovery_code": payload["recovery_code"],
+                      "password": NEW_PASSWORD},
+            ).status_code == 404
 
     messages = [record.getMessage() for record in caplog.records]
     assert any("审计未写入" in message for message in messages), messages

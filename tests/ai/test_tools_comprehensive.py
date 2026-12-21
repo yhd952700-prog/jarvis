@@ -371,35 +371,35 @@ class TestCodeRunnerTool:
     def test_simple_code_execution(self):
         """Test executing simple Python code."""
         runner = CodeRunnerTool()
-        result = runner.execute(code="x = 1 + 1\nresult = x")
+        result = runner.execute(code="x = 1 + 1\nresult = x", space_id="space-code-runner-test")
         assert result.ok is True
         assert result.output["result"] == 2
 
     def test_print_output_capture(self):
         """Test that print output is captured."""
         runner = CodeRunnerTool()
-        result = runner.execute(code="print('hello world')")
+        result = runner.execute(code="print('hello world')", space_id="space-code-runner-test")
         assert result.ok is True
         assert "hello world" in result.output["output"]
 
     def test_allowed_modules(self):
         """Test that allowed modules can be used."""
         runner = CodeRunnerTool()
-        result = runner.execute(code="result = math.sqrt(25)")
+        result = runner.execute(code="result = math.sqrt(25)", space_id="space-code-runner-test")
         assert result.ok is True
         assert result.output["result"] == 5.0
 
     def test_dangerous_import_blocked(self):
         """Test that dangerous imports are blocked."""
         runner = CodeRunnerTool()
-        result = runner.execute(code="import os\nresult = os.getcwd()")
+        result = runner.execute(code="import os\nresult = os.getcwd()", space_id="space-code-runner-test")
         assert result.ok is False
         assert "disallowed" in result.error.lower()
 
     def test_dangerous_function_blocked(self):
         """Test that dangerous functions like eval are blocked."""
         runner = CodeRunnerTool()
-        result = runner.execute(code="result = eval('1+1')")
+        result = runner.execute(code="result = eval('1+1')", space_id="space-code-runner-test")
         assert result.ok is False
 
     def test_recursion_limit(self):
@@ -412,14 +412,14 @@ def recurse(n):
     return recurse(n - 1) + 1
 result = recurse(1000)
 """
-        result = runner.execute(code=code)
+        result = runner.execute(code=code, space_id="space-code-runner-test")
         # Should either fail with recursion error or be limited
         assert result.ok is False or result.output["result"] <= 500
 
     def test_code_syntax_error(self):
         """Test syntax error handling in code runner."""
         runner = CodeRunnerTool()
-        result = runner.execute(code="def broken(:")
+        result = runner.execute(code="def broken(:", space_id="space-code-runner-test")
         assert result.ok is False
 
 

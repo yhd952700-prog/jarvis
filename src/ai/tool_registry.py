@@ -791,6 +791,21 @@ class ToolRouter:
                 error=str(vault_error.get("error") or "保险库取用被拒绝"),
                 output=vault_error,
             )
+        # Space attribution: the trusted space_id argument / bound
+        # runtime scope must reach the tool (python_compute's sandbox
+        # gate reads inputs["space_id"]). It overwrites any
+        # planner/model-supplied value; with no trusted or bound
+        # Space the claim is stripped so unattributed execution
+        # fails closed instead of trusting inputs.
+        from .runtime_scope import resolve_space_id
+
+        resolved_space = resolve_space_id(space_id)
+        if isinstance(exec_inputs, dict):
+            exec_inputs = dict(exec_inputs)
+            if resolved_space:
+                exec_inputs["space_id"] = resolved_space
+            else:
+                exec_inputs.pop("space_id", None)
         finalized = {"done": False}
 
         def _finalize_hook():

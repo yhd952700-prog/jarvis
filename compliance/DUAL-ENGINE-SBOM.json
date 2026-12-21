@@ -1849,6 +1849,51 @@
       "sbom_component_name": "paperclip/dual-engine-memory-sleep",
       "type": "upstream_core_port",
       "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/observability/death_report.py diagnose/_derive_death_kind Python judgement deleted (spawn/planned/clean-exit/signal SIGKILL-known/probable-OOM/unknown, SIGBUS, SIGTERM, other-signal and nonzero-exit log-evidence branches, vanished probable-OOM/unlocated, located/confidence and evidence/follow-up selection, death-kind derivation priority); functions are now adapters over src/dual_engine/death_diagnosis.py (log error-line text extraction stays Python; only typed facts -- death-kind category, presence booleans, exit/signal/RSS numeric facts, base-evidence codes, error-line presence state -- cross IPC; reason/killed_by/spawn_error/log text never cross), sidecar unavailable fails closed (no fabricated diagnosis)",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-death-diagnosis",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form after packages/shared/src/validators/*; JARVIS death-diagnosis criteria moved verbatim (80000-case differential parity vs deleted Python, 0 mismatches).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/death-diagnosis.ts (IPC death.diagnosis; Python adapter src/dual_engine/death_diagnosis.py + src/observability/death_report.py diagnose/_derive_death_kind)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-death-diagnosis",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/tasks/teach.py filter_events/summarize_events/draft_risks Python judgement deleted (mouse_move interval/distance merging, adjacent wait merging with stats, typing-run step formation with forced manual-input/approval, pure-move no-step, per-kind step formation, risky key judgement, empty/too-many-steps gates, draft risk selection order); functions are now adapters over src/dual_engine/teach_draft.py (redaction stays Python and runs before extraction; only typed facts -- kind categories, numeric conversion outcomes, presence booleans, risky-key and title containment outcomes -- cross IPC; event bodies/typed text/urls/labels/keys/titles never cross), sidecar unavailable fails closed (no fabricated draft)",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-teach-draft",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form after packages/shared/src/validators/*; JARVIS teach-draft criteria moved verbatim (80000-case differential parity vs deleted Python, 0 mismatches).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/teach-draft.ts (IPC teach.draft; Python adapter src/dual_engine/teach_draft.py + src/tasks/teach.py filter_events/summarize_events/draft_risks)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-teach-draft",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/tech_ops/log_analysis.py analyze Python judgement deleted (input cap/truncation plan, level normalization WARN->WARNING and unknown->INFO, level counts in first-seen order, error count/rate, clustering by signature with per-cluster level counts and first/last timestamp selection, (-count, signature) ordering capped at 50 clusters, total/dropped-cross-space/cluster-total accounting); function is now an adapter over src/dual_engine/log_cluster.py (parsing/redaction/signature extraction stays Python; only typed facts -- presence, cross-Space comparison outcome, level category code, opaque signature index with sort rank, timestamp truthiness -- cross IPC; log text/signatures/samples/timestamp values/record Space values never cross), sidecar unavailable fails closed (no fabricated cluster report)",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-log-cluster",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form after packages/shared/src/validators/*; JARVIS log-cluster criteria moved verbatim (80000-case differential parity vs deleted Python, 0 mismatches).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/log-cluster.ts (IPC log.cluster; Python adapter src/dual_engine/log_cluster.py + src/tech_ops/log_analysis.py analyze)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-log-cluster",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
     }
   ],
   "date": "2026-12-19",

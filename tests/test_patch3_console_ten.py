@@ -121,7 +121,6 @@ _SRC_LEGACY_REFERENCE_FILES = {
     "src/desktop/assets/pet/README.md",
     "src/desktop/diagnostics.py",
     "src/desktop/native_window.py",
-    "src/desktop/pet.py",
     "src/desktop/repair.py",
     "src/gateway/console_static.py",
     "src/gateway/contract.py",

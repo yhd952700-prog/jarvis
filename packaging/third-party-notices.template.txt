@@ -2262,6 +2262,78 @@ JARVIS 双引擎随安装包分发 Node sidecar（无状态执行运行时，Pyt
   （80000 例差分对拍 0 不一致）。
   许可证文本：src/integrations/paperclip/LICENSE.txt。
 
++ Paperclip dual-engine death diagnosis — MIT，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，validator 判定形移植于
+  sidecar/src/death-diagnosis.ts（上游
+  packages/shared/src/validators/*，
+  上游源码未检出未复制，packages/shared package.json
+  license=MIT，根 LICENSE MIT，无 enterprise/ee 路径）；
+  死亡诊断判定（spawn/planned/clean-exit/信号
+  SIGKILL 已知/疑 OOM/未知、SIGBUS、SIGTERM、
+  其它信号与非零退出日志证据分支、凭空消失
+  疑 OOM/未定位、located/confidence 与
+  evidence/follow_up 选取、死亡类别派生优先级）
+  自 Python observability/death_report.py
+  diagnose/_derive_death_kind 移入本核
+  （Python 适配 src/dual_engine/death_diagnosis.py，
+  日志报错行文本提取留 Python，仅 typed facts
+  （类别/在位布尔/exit/信号/RSS 数值事实/
+  基础证据码/报错行在位）进 IPC，
+  reason/killed_by/spawn_error/日志原文不进；
+  global_legacy 信封），
+  Python 判定已删、核心不可用 fail-closed
+  （不编造诊断）
+  （80000 例差分对拍 0 不一致）。
+  许可证文本：src/integrations/paperclip/LICENSE.txt。
+
++ Paperclip dual-engine teach draft — MIT，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，validator 判定形移植于
+  sidecar/src/teach-draft.ts（上游
+  packages/shared/src/validators/*，
+  上游源码未检出未复制，packages/shared package.json
+  license=MIT，根 LICENSE MIT，无 enterprise/ee 路径）；
+  示教草案判定（mouse_move 间隔/位移合并、
+  相邻 wait 合并与 stats、键入合并成步且强制
+  手动补入/审批、纯移动不成步、各 kind 成步、
+  risky 按键判定、empty/too_many_steps 门、
+  草案风险选取序）
+  自 Python tasks/teach.py
+  filter_events/summarize_events/draft_risks 移入本核
+  （Python 适配 src/dual_engine/teach_draft.py，
+  脱敏收口留 Python 先行，仅 typed facts
+  （kind 类别/数值转换 outcome/在位布尔/
+  risky 与标题含词 outcome）进 IPC，
+  事件本体/键入文本/url/label/key/标题原文不进；
+  global_legacy 信封），
+  Python 判定已删、核心不可用 fail-closed
+  （不编造草案）
+  （80000 例差分对拍 0 不一致）。
+  许可证文本：src/integrations/paperclip/LICENSE.txt。
+
++ Paperclip dual-engine log cluster — MIT，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，validator 判定形移植于
+  sidecar/src/log-cluster.ts（上游
+  packages/shared/src/validators/*，
+  上游源码未检出未复制，packages/shared package.json
+  license=MIT，根 LICENSE MIT，无 enterprise/ee 路径）；
+  日志聚类判定（输入上限/截断 plan、等级归一
+  WARN→WARNING 与未知→INFO、等级计数序、错误数/率、
+  按签名聚类与 first/last 时间戳选取、
+  (-count, 签名) 排序取前 50、total/跨 Space 丢弃/
+  聚类总数核算）
+  自 Python tech_ops/log_analysis.py
+  analyze 移入本核
+  （Python 适配 src/dual_engine/log_cluster.py，
+  解析/脱敏/签名提取留 Python，仅 typed facts
+  （在位/跨 Space 比较结果/等级类别码/
+  签名不透明索引与排序 rank/时间戳真值）进 IPC，
+  日志原文/签名/样本/时间戳/记录 Space 值不进；
+  真实 Space 信封），
+  Python 判定已删、核心不可用 fail-closed
+  （不编造聚类报告）
+  （80000 例差分对拍 0 不一致）。
+  许可证文本：src/integrations/paperclip/LICENSE.txt。
+
 ## 9. 备份增量引擎随包组件
 
 - restic 0.20.0 — BSD-2-Clause（Copyright (c) 2014, Alexander

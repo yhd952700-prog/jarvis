@@ -1861,3 +1861,39 @@ SOFTWARE.
   refused); JARVIS memory-sleep criteria preserved
   verbatim (80000-case differential parity vs deleted Python, 0
   mismatches).
+
+## Dual-engine 113th batch A: death diagnosis core (2026-12-21)
+- sidecar/src/death-diagnosis.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE). IPC death.diagnosis
+  with global_legacy envelope guard (payload
+  space_id/death_diagnosis_space_id cross-space claim
+  refused); JARVIS death-diagnosis criteria preserved
+  verbatim (80000-case differential parity vs deleted Python, 0
+  mismatches).
+
+## Dual-engine 114th batch A: teach draft core (2026-12-21)
+- sidecar/src/teach-draft.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE). IPC teach.draft
+  with global_legacy envelope guard (payload
+  space_id/teach_draft_space_id cross-space claim
+  refused); JARVIS teach-draft criteria preserved
+  verbatim (80000-case differential parity vs deleted Python, 0
+  mismatches).
+
+## Dual-engine 115th batch A: log cluster core (2026-12-21)
+- sidecar/src/log-cluster.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE). IPC log.cluster
+  with real Space envelope guard (payload
+  space_id/log_cluster_space_id cross-space claim
+  refused); JARVIS log-cluster criteria preserved
+  verbatim (80000-case differential parity vs deleted Python, 0
+  mismatches).

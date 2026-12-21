@@ -47,7 +47,6 @@ class.
 
 from __future__ import annotations
 
-import asyncio
 import hashlib
 import hmac
 import json
@@ -1080,25 +1079,9 @@ def authenticate(
         # a different message would let callers probe which accounts exist.
         raise AuthError(401, "账号或密码不正确")
 
-    identity = _human_identity(pid)
-    if identity is None:
-        _audit(
-            "login_denied",
-            pid,
-            {"reason": "not_a_human_identity", "client": client_value},
-        )
-        node = _account_node(pid)
-        if node is not None and node.status != "active":
-            # 停用/删除的账号：登录阶段就拒绝，并给出稳定业务码与中性文案
-            # （不暴露"已被谁停用/为什么"）。
-            raise AuthError(
-                403, {"code": "ACCOUNT_UNAVAILABLE", "message": "该账号当前不可用"}
-            )
-        raise AuthError(
-            403,
-            {"code": "AUTH_NOT_HUMAN", "message": "该账号不是可登录的账号"},
-        )
-
+    # 待批准自动开通必须在人类身份判定之前：pending 身份不是 ACTIVE，
+    # _human_identity 对它回 None，若先判身份会被 ACCOUNT_UNAVAILABLE
+    # 挡死，自动开通永远走不到（2026-12-21 残留复核实测）。
     node = _account_node(pid)
     if node is not None and node.status == "pending_approval":
         # 待批准链已整条去掉（Hughes 2026-12-15 并入 V1.0.0）：旧数据里
@@ -1120,6 +1103,27 @@ def authenticate(
                 )
         except Exception as exc:  # noqa: BLE001 - 开通失败按原状态拒绝，不放行
             logger.warning("本机待批准账号自动开通失败 principal=%s: %s", pid, exc)
+
+    identity = _human_identity(pid)
+    if identity is None:
+        _audit(
+            "login_denied",
+            pid,
+            {"reason": "not_a_human_identity", "client": client_value},
+        )
+        node = _account_node(pid)
+        if node is not None and node.status != "active":
+            # 停用/删除的账号：登录阶段就拒绝，并给出稳定业务码与中性文案
+            # （不暴露"已被谁停用/为什么"）。
+            raise AuthError(
+                403, {"code": "ACCOUNT_UNAVAILABLE", "message": "该账号当前不可用"}
+            )
+        raise AuthError(
+            403,
+            {"code": "AUTH_NOT_HUMAN", "message": "该账号不是可登录的账号"},
+        )
+
+    node = _account_node(pid)
     if node is not None and node.status != "active":
         # 待批准 / 停用 / 删除的账号：登录阶段就拒绝（与上面非人类身份分支
         # 同口径、同业务码、同中性文案）。之前这里只查了“没有人类身份”的
@@ -1452,63 +1456,6 @@ def rotate_credential(principal: str, secret: str, **ownership_kw: Any) -> bool:
 # ---------------------------------------------------------------------------
 # Endpoints
 # ---------------------------------------------------------------------------
-
-
-class LoginRequest(BaseModel):
-    principal: str = Field(..., min_length=1, max_length=128, description="登录主体")
-    secret: str = Field(..., min_length=1, max_length=512, description="凭据")
-    client: str = Field("web", max_length=16, description="desktop | web | mobile")
-    totp_code: Optional[str] = Field(
-        default=None,
-        max_length=64,
-        description="双重验证第二步：验证器 6 位验证码或一张备用码；未开启双重验证的账号忽略",
-    )
-    space_id: Optional[str] = Field(
-        default=None, max_length=200,
-        description="Space 上下文：给定时他 Space 绑定的口令不可用")
-
-
-@router.post("/auth/login", response_model=Dict[str, Any])
-async def auth_login(req: LoginRequest, request: Request) -> Dict[str, Any]:
-    """Exchange ``principal`` + ``secret`` for a bearer <redacted>
-
-    ``authenticate()`` 是同步阻塞调用（PBKDF2 + SQLite + 审计写），这里用
-    ``asyncio.to_thread`` 把它移出事件循环，并用请求级预算
-    （``login_timeout_seconds()``，默认 30 秒）包住等待：满载时线程池排队
-    再久也不会无限挂起，超时回 504「登录超时，请重试」（可重试的错误，
-    不是让用户重启）。``AuthError`` 原样转 HTTPException。
-    """
-    timeout = login_timeout_seconds()
-    peer = str(getattr(request.client, "host", "") or "") if request.client else ""
-    local = peer.strip().lower() != "testclient" and _request_is_local(request)
-    try:
-        return await asyncio.wait_for(
-            asyncio.to_thread(
-                authenticate,
-                req.principal,
-                req.secret,
-                client=req.client,
-                totp_code=req.totp_code,
-                local=local,
-                client_ip=peer,
-                space_id=req.space_id,
-            ),
-            timeout=timeout,
-        )
-    except asyncio.TimeoutError:
-        logger.warning(
-            "evt=auth.login.timeout principal=%s timeout_seconds=%s",
-            str(req.principal or "")[:32],
-            timeout,
-        )
-        raise HTTPException(
-            status_code=504,
-            detail={"code": "LOGIN_TIMEOUT", "message": "登录超时，请重试"},
-        ) from None
-    except AuthError as exc:
-        raise HTTPException(
-            status_code=exc.status_code, detail=exc.detail, headers=exc.headers
-        ) from exc
 
 
 # ---------------------------------------------------------------------------
@@ -1922,126 +1869,3 @@ def _remote_recovery_enabled() -> bool:
         return bool(remote_recovery_enabled())
     except Exception:  # noqa: BLE001
         return False
-
-
-@router.get("/auth/config", response_model=Dict[str, Any])
-def auth_config(request: Request) -> Dict[str, Any]:
-    """What the login page needs to describe the current auth state.
-
-    Public by necessity. It therefore reports *counts and booleans* about the
-    credential store -- never principals, salts or hashes, and never anything
-    echoed back from the caller's own request headers.
-    """
-    from ..kernels.identity import get_identity_manager, is_human_identity
-
-    store = resolve_secret_store()
-    credentials = store.load()
-
-    try:
-        humans = [
-            identity
-            for identity in get_identity_manager().list_identities()
-            if is_human_identity(identity)
-        ]
-    except Exception as exc:  # noqa: BLE001
-        logger.warning("could not enumerate human identities: %s", exc)
-        humans = []
-
-    root_exists = False
-    root_principal: Optional[str] = None
-    recovery_configured = False
-    try:
-        root_node = get_identity_manager().account_root()
-        if root_node is not None:
-            root_exists = True
-            root_principal = root_node.principal
-            recovery_configured = bool(root_node.recovery_hash)
-    except Exception as exc:  # noqa: BLE001 - 状态不明按"已初始化"处理，不放开注册
-        logger.warning("could not read account root: %s", exc)
-        root_exists = True
-
-    # P0-1：根已落盘但**没有凭据**是"初始化停在半路"，不是"已完成"。
-    # 旧实现只看到根存在就报 initialized，用户再注册 409、登录 401，永久锁死。
-    # 只有**确证**根缺少凭据时才标记为可恢复；读状态失败一律按已完成处理，
-    # 避免用异常把注册入口重新打开。
-    initialization_incomplete = (
-        root_principal is not None and root_principal not in credentials
-    )
-
-    eligible = [h for h in humans if h.principal in credentials]
-    secret_configured = bool(credentials)
-    if initialization_incomplete:
-        # 匿名可读的 /auth/config 不能回显根账号名：共享电脑上同机其他账户
-        # 可据此补全注册并接管。这里只给中性描述，名称由用户自己回忆。
-        message = (
-            "初始化未完成：初始账号已创建，但还没有设置登录密码。"
-            "请使用首次注册时填写的名称重新完成初始化（密码可以重新设置）。"
-        )
-    elif not secret_configured:
-        message = (
-            "还没有设置登录密码，目前任何人都无法登录。"
-            "请为需要登录的账号设置密码。"
-        )
-    elif not eligible:
-        message = "还没有可以登录的账号 —— 请为需要登录的账号设置密码。"
-    else:
-        message = f"已登记 {len(humans)} 个账号，其中 {len(eligible)} 个可以登录。"
-
-    return {
-        # 无账号墙：本机回环直达（local-session），远程仍须密码。
-        "auth_required": False,
-        "account_wall": False,
-        "local_session": {
-            "available": local_session_allowed(request),
-            "endpoint": "/v1/auth/local-session",
-        },
-        "methods": ["local", "password"],
-        # Honest: no third-party login is wired up. Reporting these as
-        # available would make the login page lie.
-        "oauth": {"wechat": False, "sms": False},
-        "secret_store": {
-            "configured": secret_configured,
-            "source": os.path.basename(store.path) if store.path else None,
-        },
-        "registered_humans": len(humans),
-        "login_eligible_humans": len(eligible),
-        # 登录页据此决定是否展示"首次初始化"入口：已存在主账号时自助注册根
-        # 一律关闭（后端也会 409 拒绝并写审计），前端不得自行猜测。
-        # 扁平字段是驾驶舱 `AuthConfig` 契约（已上线），嵌套字段是文档 §2.5 契约；
-        # 两个都返回，避免任一消费方读到 undefined 后自己猜。
-        "root_account_exists": root_exists,
-        "registration_open": False,
-        "root": {"exists": root_exists},
-        "registration": {"open": False},
-        # 初始化状态：pending（还没有账号）/ complete / incomplete（可恢复）。
-        # 前端用 ``recoverable`` 决定是展示"首次初始化"还是"补全初始化"。
-        "initialization": {
-            "state": (
-                "incomplete"
-                if initialization_incomplete
-                else ("complete" if root_exists else "pending")
-            ),
-            "recoverable": initialization_incomplete,
-            # 匿名响应永不回显根账号名（避免同机其他账户接管半初始化实例）。
-            "principal": None,
-        },
-        # 恢复码是否**真的**可用：只看"根存在"会在 0.1.0 升级上来的老数据
-        # （recovery_hash 为空串）上撒谎 —— 界面会展示"用恢复码重置"，用户却
-        # 永远拿到无效码。self_service 表示"没有恢复码、但可在本机自助补发"。
-        "recovery": {
-            "available": root_exists and recovery_configured,
-            "self_service": root_exists and not recovery_configured,
-            # 旧明文交接文件迁移过且用户还没换新：登录后应提示重新生成。
-            "rotate_recommended": _recovery_rotate_recommended(),
-            # 本请求是否来自本机（浏览器/已配对的手机中继）：决定登录页能否
-            # 直接展示“在本机生成恢复码”。手机直连局域网时为 false。
-            "local": _request_is_local(request),
-            # 远程重置是否被运维显式开启（JARVIS_ALLOW_REMOTE_RECOVERY）。
-            # 登录页据此给出**真实可用**的自助路径，而不是承诺做不到的事。
-            "remote_allowed": _remote_recovery_enabled(),
-        },
-        "migration": {"allowed": not root_exists},
-        "client_modes": list(CLIENT_MODES),
-        "token": {"ttl_seconds": _ttl_seconds()},
-        "message": message,
-    }

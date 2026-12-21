@@ -7,7 +7,7 @@
 2. data_portability 个人导出同病：collect_bots / collect_memories /
    export_knowledge（自有）/ collect_enterprise_knowledge /
    collect_conversations 只认 owner，本人被移出后仍带走甲数据。
-3. cost metering mock-usage 写面无员工 Space 门（cap 读面二十批
+3. cost metering mock-usage 已删（2026-12-21 遗留清理批1；cap 读面二十批
    已门）：任一已认证成员可给甲 Space 员工写 mock 用量进账本。
 根修收敛 space_guard 单权威（entity/agent/goal_space_member_ok +
 principal_is_root），过滤/中性 404/零副作用；root/成员/legacy
@@ -288,31 +288,3 @@ def test_data_portability_export_space_gate(env, monkeypatch):
     # root 本人 Bot 口径不变
     boss_bots = dp.collect_bots(_ctx("boss", ["boss", "alice", "dave"], True))
     assert {b["id"] for b in boss_bots} == {"bot-boss"}
-
-
-def test_mock_usage_write_space_gate(env, monkeypatch):
-    recorded = []
-    import src.cost.metering as metering
-    monkeypatch.setattr(
-        metering, "record_mock_usage",
-        lambda **kw: recorded.append(kw) or {"recorded": True, **kw})
-    _remove_dave(env)
-    app = FastAPI()
-    app.include_router(cost_metering_api.router)
-    app.dependency_overrides[require_account_principal] = \
-        lambda: _ctx("dave", ["dave"])
-    client = TestClient(app, raise_server_exceptions=False)
-    resp = client.post("/v1/cost/metering/mock-usage",
-                       json={"bot_id": "bot-d", "tokens_in": 10})
-    assert resp.status_code == 404
-    assert recorded == []  # 零副作用
-    resp = client.post("/v1/cost/metering/mock-usage",
-                       json={"bot_id": "bot-d-legacy", "tokens_in": 10})
-    assert resp.status_code == 201
-    assert len(recorded) == 1
-    # root 不限域
-    app.dependency_overrides[require_account_principal] = \
-        lambda: _ctx("boss", ["boss", "alice", "dave"], True)
-    resp = client.post("/v1/cost/metering/mock-usage",
-                       json={"bot_id": "bot-d", "tokens_in": 10})
-    assert resp.status_code == 201

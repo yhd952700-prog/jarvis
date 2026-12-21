@@ -162,7 +162,7 @@ def test_goal_routes_to_python_compute_and_capability_really_computes():
 
     # Real capability proof, no LLM: python_compute with explicit code.
     from src.ai.tools_local import python_compute
-    res = python_compute(code="result = 2+2")
+    res = python_compute(code="result = 2+2", space_id="space-e2e-test")
     assert res.get("success") is True, res
     payload = f"{res.get('result')} {res.get('stdout')}"
     assert "4" in payload, res

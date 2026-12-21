@@ -1,8 +1,9 @@
 """无账号墙回归（Hughes 2026-12-15 并入 V1.0.0）。
 
 打开 -> 直达控制台 -> 连模型（可跳过）-> 第一句聊天，全程无账号屏：
-回环本机会话静默换主人令牌、预建贾维斯 Bot 自动打开、待批准链整条
-去掉、远程仍须已有账号登录、已有数据沿用不重建、审批/围栏保留。
+回环本机会话静默换主人令牌、无系统预建 Bot（Hughes 裁定空列表起步，
+第一个 Bot 由主人自己创建）、待批准链整条去掉、已有数据沿用不重建、
+审批/围栏保留。
 """
 
 from __future__ import annotations
@@ -47,8 +48,9 @@ def env(tmp_path, monkeypatch):
         "_conversation_store",
         conversation_store.ConversationStore(str(base / "conversation_store.db")),
     )
-    if hasattr(workbench_store, "_global_store"):
-        monkeypatch.setattr(workbench_store, "_global_store", None)
+    # 单例是 _store_singleton（LazySingleton），旧 _global_store 名已不存在，
+    # 不复位会串上个用例的 workbench 库（跨文件跑时 Bot 查不到）。
+    workbench_store._reset_workbench_store()
     reset_model_config_store()
     yield values
     reset_model_config_store()
@@ -70,7 +72,7 @@ def _bearer(token: str) -> dict:
     return {"Authorization": f"Bearer {token}"}
 
 
-def test_open_direct_to_console_prebuilt_jarvis_bot_no_account_screen(env):
+def test_open_direct_to_console_empty_bot_list_no_account_screen(env):
     from src.gateway.main import get_app
 
     app = get_app()
@@ -92,18 +94,21 @@ def test_open_direct_to_console_prebuilt_jarvis_bot_no_account_screen(env):
         assert me.status_code == 200, me.text
         assert me.json()["is_root"] is True
 
-        # 预建贾维斯 Bot：列表里恰好一枚，前端据 prebuilt 自动打开聊天。
+        # 无系统预建 Bot（Hughes 裁定）：首次打开列表为空，第一个 Bot
+        # 由主人自己创建（此处建 CEO「贾维斯」，非系统预置）。
         bots = client.get("/v1/workbench/bots", headers=_bearer(token))
         assert bots.status_code == 200, bots.text
-        jarvis = [b for b in bots.json()["bots"] if b["name"] == "贾维斯"]
-        assert len(jarvis) == 1
-        assert jarvis[0]["prebuilt"] is True
-        assert jarvis[0]["pinned"] is True
+        assert bots.json()["bots"] == []
+        created = client.post(
+            "/v1/workbench/bots", json={"name": "贾维斯"}, headers=_bearer(token)
+        )
+        assert created.status_code == 201, created.text
+        jarvis = created.json()["bot"]
 
         # 第一句聊天：跳过连模型也能发，未配模型时如实提示不编假回复。
         chat = client.post(
             "/v1/chat/stream",
-            json={"message": "你好贾维斯", "session_id": f"workbench-{jarvis[0]['id']}"},
+            json={"message": "你好贾维斯", "session_id": f"workbench-{jarvis['id']}"},
             headers=_bearer(token),
         )
         assert chat.status_code == 200, chat.text
@@ -115,7 +120,7 @@ def test_open_direct_to_console_prebuilt_jarvis_bot_no_account_screen(env):
         )
         assert approvals.status_code == 200, approvals.text
 
-        # 第二次打开：同一主人、不重建、Bot 不重复预建。
+        # 第二次打开：同一主人、不重建、自建 Bot 不重复。
         again = client.post("/v1/auth/local-session", json={})
         assert again.status_code == 200, again.text
         assert again.json()["principal"] == body["principal"]
@@ -140,17 +145,20 @@ def test_remote_gets_no_local_session_and_no_pending_registration(env):
             "/v1/accounts/self-register",
             json={"principal": "mallory", "password": "Mallory12345"},
         )
-        assert registered.status_code in (400, 403), registered.text
+        # 注册路由已于遗留清理批2删除（远程可能先被 Host 守卫 400）。
+        assert registered.status_code in (400, 404, 405), registered.text
         # 待批准链整条去掉：不产生待批准账号。
         assert get_identity_manager().get_account("mallory") is None
 
-        config = client.get("/v1/auth/config")
-        assert config.status_code in (200, 400), config.text
-        if config.status_code != 200:
-            config = _local_client(app).get("/v1/auth/config")
-            assert config.status_code == 200, config.text
-        assert config.json()["account_wall"] is False
-        assert config.json()["registration_open"] is False
+    # 本机同样没有注册/登录配置面：self-register 被 GET /{principal}
+    # 模式吞成 405，config 404——都不是可用的注册面。
+    with _local_client(app) as client:
+        assert client.post(
+            "/v1/accounts/self-register",
+            json={"principal": "mallory", "password": "Mallory12345"},
+        ).status_code in (404, 405)
+        assert client.get("/v1/auth/config").status_code == 404
+        assert get_identity_manager().get_account("mallory") is None
 
 
 def test_existing_data_reused_and_pending_migrated(env):

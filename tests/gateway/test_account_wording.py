@@ -16,6 +16,7 @@ from fastapi.testclient import TestClient
 from src.gateway.display import ACCOUNT_HIERARCHY_WORDS, machine_fragments
 from src.gateway.identity import _registry_report
 from src.gateway.main import get_app
+from tests.auth_fixture import ensure_test_principal, self_register_response
 
 #: 响应里可能承载"给用户看的话"的键。
 _USER_TEXT_KEYS = ("detail", "notice", "message", "user_message", "hint")
@@ -62,67 +63,34 @@ def _bearer(token: str) -> dict:
 
 def test_account_user_text_has_no_hierarchy_words(_isolate):
     app = get_app()
-    # 无账号墙后 self-register 只认真实回环对端；合成对端按远程拒绝。
     with TestClient(app, client=("127.0.0.1", 50000)) as client:
-        # 1) 未初始化时的公开自助注册：拒绝文案也必须中性
-        response = client.post(
-            "/v1/accounts/self-register",
-            json={"principal": "early", "password": "earlypass123"},
-        )
-        assert response.status_code == 409, response.text
-        _assert_neutral(response.json())
+        # 1) 注册/自助注册/开关路由已删（批2）：404 文案同样必须中性。
+        for method, path, payload in [
+            ("post", "/v1/accounts/self-register",
+             {"principal": "early", "password": "earlypass123"}),
+            ("post", "/v1/accounts/register",
+             {"principal": "root1", "password": "rootpass123"}),
+            ("patch", "/v1/accounts/self-registration", {"allow": False}),
+            ("get", "/v1/accounts/self-registration", None),
+        ]:
+            response = getattr(client, method)(
+                path, **({"json": payload} if payload is not None else {})
+            )
+            # 单段已删路径被 GET /{principal} 模式吞成 405；GET
+            # self-registration 无令牌先过鉴权门 401。都不是可用入口。
+            assert response.status_code in (401, 404, 405), (path, response.text)
+            _assert_neutral(response.json())
 
-        # 2) 建立根账号并登录
-        response = client.post(
-            "/v1/accounts/register",
-            json={"principal": "root1", "password": "rootpass123"},
-        )
-        assert response.status_code == 200, response.text
-        _assert_neutral(response.json())
-        login = client.post(
-            "/v1/auth/login", json={"principal": "root1", "secret": "rootpass123"}
-        )
-        assert login.status_code == 200, login.text
-        root = _bearer(login.json()["access_token"])
+        # 2) 根 + 自助成员由夹具经身份内核建（最小权限语义不变）。
+        root_body = ensure_test_principal("root1", "rootpass123")
+        _assert_neutral(root_body)
+        member_body = self_register_response(
+            principal="self1", password="selfpass123"
+        ).json()
+        _assert_neutral(member_body)
+        member = _bearer(member_body["access_token"])
 
-        # 3) 关闭开关后的拒绝文案（子账号视角最敏感的一条）
-        assert client.patch(
-            "/v1/accounts/self-registration", json={"allow": False}, headers=root
-        ).status_code == 200
-        response = client.post(
-            "/v1/accounts/self-register",
-            json={"principal": "blocked", "password": "blockedpass1"},
-        )
-        assert response.status_code == 403, response.text
-        _assert_neutral(response.json())
-
-        # 4) 恢复开关，成功注册：返回的 notice 不含层级词
-        assert client.patch(
-            "/v1/accounts/self-registration", json={"allow": True}, headers=root
-        ).status_code == 200
-        response = client.post(
-            "/v1/accounts/self-register",
-            json={"principal": "self1", "password": "selfpass123"},
-        )
-        assert response.status_code == 200, response.text
-        _assert_neutral(response.json())
-        # 无账号墙：本机建号直接 active（待批准链已去掉），登录取令牌。
-        assert response.json()["status"] == "active"
-        member_login = client.post(
-            "/v1/auth/login", json={"principal": "self1", "secret": "selfpass123"}
-        )
-        assert member_login.status_code == 200, member_login.text
-        member = _bearer(member_login.json()["access_token"])
-
-        # 5) 重复注册的拒绝文案
-        response = client.post(
-            "/v1/accounts/self-register",
-            json={"principal": "self1", "password": "selfpass123"},
-        )
-        assert response.status_code == 409, response.text
-        _assert_neutral(response.json())
-
-        # 6) 成员可见的拒绝路径：整树、建号、跨主体读、开关
+        # 3) 成员可见的拒绝路径：建号、开关、跨主体读、审计
         member_denials = [
             ("post", "/v1/accounts", {"json": {"principal": "child1"}}),
             ("patch", "/v1/accounts/self-registration", {"json": {"allow": True}}),
@@ -131,10 +99,10 @@ def test_account_user_text_has_no_hierarchy_words(_isolate):
         ]
         for method, path, kwargs in member_denials:
             response = getattr(client, method)(path, headers=member, **kwargs)
-            assert response.status_code == 404, (path, response.status_code, response.text)
+            assert response.status_code in (404, 405), (path, response.status_code, response.text)
             _assert_neutral(response.json())
 
-        # 7) 成员自己的账号详情（正常响应）同样不带结构词
+        # 4) 成员自己的账号详情（正常响应）同样不带结构词
         response = client.get("/v1/accounts/self1", headers=member)
         assert response.status_code == 200, response.text
         _assert_neutral(response.json())
@@ -144,46 +112,17 @@ _POSITION_FIELDS = ("parent_account_id", "path", "depth")
 
 
 def test_auth_responses_do_not_expose_account_position(_isolate):
-    """登录 / 自述 / 激活都只回答"是不是根"，不下发被谁创建、在第几层。
+    """令牌签发 / 自述只回答"是不是根"，不下发被谁创建、在第几层。
 
-    子账号拿到令牌后能调和所有接口；只要任何一个身份响应里带上
-    ``parent_account_id`` / ``path`` / ``depth``，它就能还原出自己被谁
-    创建、在树的哪一层。这里逐条钉住三个响应形状。
+    登录/激活 HTTP 路由已删；令牌由夹具经 issue_token_for 真实签发，
+    形状与旧登录响应一致，位置字段同样不得出现。
     """
-
     app = get_app()
     with TestClient(app) as client:
-        root_register = client.post(
-            "/v1/accounts/register",
-            json={"principal": "root1", "password": "rootpass123"},
-        )
-        assert root_register.status_code == 200, root_register.text
+        root_body = ensure_test_principal("root1", "rootpass123")
+        child_body = ensure_test_principal("child1", "childpass123")
+        child = _bearer(child_body["access_token"])
 
-        login = client.post(
-            "/v1/auth/login", json={"principal": "root1", "secret": "rootpass123"}
-        )
-        assert login.status_code == 200, login.text
-        root = _bearer(login.json()["access_token"])
-
-        created = client.post(
-            "/v1/accounts", json={"principal": "child1"}, headers=root
-        )
-        assert created.status_code == 200, created.text
-        activation_code = created.json()["activation_code"]
-
-        activated = client.post(
-            "/v1/accounts/activate",
-            json={"principal": "child1", "code": activation_code, "password": "childpass123"},
-        )
-        assert activated.status_code == 200, activated.text
-        child_login = client.post(
-            "/v1/auth/login", json={"principal": "child1", "secret": "childpass123"}
-        )
-        assert child_login.status_code == 200, child_login.text
-        child = _bearer(child_login.json()["access_token"])
-
-        root_body = login.json()
-        child_body = child_login.json()
         assert root_body["is_root"] is True
         assert child_body["is_root"] is False
         for body in (root_body, child_body):
@@ -195,10 +134,6 @@ def test_auth_responses_do_not_expose_account_position(_isolate):
         assert me.json()["is_root"] is False
         for field in _POSITION_FIELDS:
             assert field not in me.json(), (field, me.text)
-
-        # 激活响应只回 token + 账号摘要，同样不得带位置。
-        for field in _POSITION_FIELDS:
-            assert field not in activated.json(), (field, activated.text)
 
 
 def test_registry_warnings_are_plain_chinese_when_integrity_key_is_unset() -> None:

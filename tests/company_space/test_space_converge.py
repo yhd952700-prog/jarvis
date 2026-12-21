@@ -7,6 +7,7 @@ from src.spaces.adapter import (
     ConvergedSpaces, LegacySpaceReadOnly, converge_enabled,
     migrate_legacy_spaces)
 from src.spaces.store import SpaceStore
+from tests.auth_fixture import login_response, register_response
 
 
 @pytest.fixture()
@@ -209,10 +210,8 @@ def client(tmp_path, monkeypatch):
 
 def test_gateway_spaces_adapter_e2e(client):
     pw = "Space-Converge-Test-123!"
-    assert client.post("/v1/accounts/register",
-                       json={"principal": "boss", "password": pw}).status_code == 200
-    r = client.post("/v1/auth/login",
-                    json={"principal": "boss", "secret": pw})
+    assert register_response(principal="boss", password=pw).status_code == 200
+    r = login_response(principal="boss", secret=pw)
     h = {"Authorization": f"Bearer {r.json()['access_token']}"}
     # 建空间落权威：/v1/companies 同步可见同一 Space。
     r = client.post("/v1/spaces", json={"name": "甲空间", "intro": "甲"},

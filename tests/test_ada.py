@@ -14,26 +14,26 @@ from src.ai.ada import ComputeEngine
 
 class TestRunPython:
     def test_executes_and_captures_stdout(self):
-        result = ComputeEngine().run_python("print(2 + 2)")
+        result = ComputeEngine().run_python("print(2 + 2)", space_id="space-ada-test")
         assert result.success is True
         assert result.exit_code == 0
         assert "4" in result.stdout
 
     def test_executes_real_computation(self):
         code = "total = sum(range(1, 11)); print('sum=' + str(total))"
-        result = ComputeEngine().run_python(code)
+        result = ComputeEngine().run_python(code, space_id="space-ada-test")
         assert result.success is True
         assert "sum=55" in result.stdout
 
     def test_real_syntax_error_is_a_failed_execution(self):
         # a genuinely invalid program must fail - proving execution is real
-        result = ComputeEngine().run_python("print(")
+        result = ComputeEngine().run_python("print(", space_id="space-ada-test")
         assert result.success is False
         assert result.exit_code != 0
 
     def test_timeout_enforced_on_infinite_loop(self):
         # an unbounded loop must be killed by the sandbox timeout (success=False)
-        result = ComputeEngine().run_python("while True:\n    pass\n", timeout=2)
+        result = ComputeEngine().run_python("while True:\n    pass\n", timeout=2, space_id="space-ada-test")
         assert result.success is False
         # Killed by a signal -> negative exit code. The exact signal is
         # platform-specific (-9 SIGKILL on Linux CI, -1 elsewhere); the

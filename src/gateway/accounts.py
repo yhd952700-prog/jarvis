@@ -23,22 +23,19 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 from starlette.background import BackgroundTask
 
-from ..common.atomic_write import StorageWriteError
 from ..kernels.identity import _accounts, get_identity_manager
-from . import account_settings, local_proof, recovery_handoff
+from . import local_proof, recovery_handoff
 from .account_context import (
     AccountContext,
     deny,
     from_account_error,
     require_account_principal,
-    require_manage,
     require_visible,
 )
 from .auth import (
     AUDIT_NOT_WRITTEN_MESSAGE,
     audit_failure_snapshot,
     audit_notice_after,
-    issue_token_for,
     resolve_secret_store,
     rotate_credential,
 )
@@ -77,40 +74,13 @@ CODE_CURRENT_PASSWORD_REJECTED = "ACCOUNT_CURRENT_PASSWORD_REJECTED"
 # 请求体
 # --------------------------------------------------------------------------- #
 
-class RegisterRootRequest(BaseModel):
-    principal: str = Field(..., min_length=1, max_length=64)
-    password: str = Field(..., min_length=8, max_length=256)
-    display_name: Optional[str] = Field(None, max_length=80)
-
-
-class CreateMemberRequest(BaseModel):
-    principal: str = Field(..., min_length=1, max_length=64)
-    display_name: Optional[str] = Field(None, max_length=80)
-    role: Optional[str] = Field(None, description="角色预设：viewer / operator / manager")
-    permissions: Optional[List[str]] = None
     # Key 不共用（Hughes 2026-11-14 亲口定，2026-11-15 彻底移除开关）：
     # 创建成员不再接受任何共享授权字段；请求体里即使带上也被忽略。
-
-
-class ActivateRequest(BaseModel):
-    principal: str = Field(..., min_length=1, max_length=64)
-    code: str = Field(..., min_length=4, max_length=64)
-    password: str = Field(..., min_length=8, max_length=256)
 
 
 class PermissionsRequest(BaseModel):
     grant: List[str] = Field(default_factory=list)
     revoke: List[str] = Field(default_factory=list)
-
-
-class StatusRequest(BaseModel):
-    status: str = Field(..., description="active / suspended / deleted")
-    reason: str = Field("", max_length=200)
-
-
-class RecoveryResetRequest(BaseModel):
-    recovery_code: str = Field(..., min_length=4, max_length=64)
-    password: str = Field(..., min_length=8, max_length=256)
 
 
 class BackupExportRequest(BaseModel):
@@ -125,21 +95,6 @@ class BackupExportRequest(BaseModel):
 class BackupImportRequest(BaseModel):
     bundle: Dict[str, Any]
     passphrase: str = Field(..., min_length=8, max_length=256)
-
-
-class SelfRegisterRequest(BaseModel):
-    """自助注册只接受"我是谁"与密码；父子/深度/权限字段一律丢弃。"""
-
-    # 显式 ignore：请求体里出现 parent_id/depth/root_id/permissions 也不生效。
-    model_config = {"extra": "ignore"}
-
-    principal: str = Field(..., min_length=1, max_length=64)
-    password: str = Field(..., min_length=8, max_length=256)
-    display_name: Optional[str] = Field(None, max_length=80)
-
-
-class SelfRegistrationSettingsRequest(BaseModel):
-    allow: bool
 
 
 # --------------------------------------------------------------------------- #
@@ -631,264 +586,6 @@ def _settle_existing_root(
     return response
 
 
-@router.post("/register")
-def register_root(payload: RegisterRootRequest, request: Request) -> Dict[str, Any]:
-    """首个注册者成为唯一根；已完成初始化时 409（并写审计）。
-
-    顺序契约（P0-1）：**先凭据、后身份**。凭据写失败时账号树一个字节都没写，
-    接口 500 之后同一个请求可以原样重试；反过来（先身份后凭据）一旦凭据写
-    失败，根已经落盘 → ``/v1/auth/config`` 认为已初始化、再注册 409、登录
-    401，用户既进不去也重开不了。
-
-    来源契约：**未初始化**（无根 / 根有但无凭据）时只接受本机来源，否则
-    任何能连上网关的人都能抢注成根。已完成初始化的 409 保持中性文案，不向
-    远程透露根账号名。
-    """
-    manager = get_identity_manager()
-    snapshot = audit_failure_snapshot()
-    with _ROOT_INIT_LOCK:
-        root = _kernel_call(manager.account_root)
-        if root is not None:
-            return _settle_existing_root(manager, root, payload, request)
-        # 首次注册 = 认领这台机器上的唯一根：可信启动下必须带桌面端证明。
-        proof = _require_bootstrap_source(request)
-        prior = _credential_record(payload.principal)
-        try:
-            _write_credential(
-                payload.principal,
-                payload.password,
-                message="账号初始化失败，可重新提交完成初始化",
-            )
-            node, recovery_code = _kernel_call(
-                manager.register_root_account,
-                payload.principal,
-                display_name=payload.display_name,
-            )
-        except HTTPException:
-            # 内核在任何拒绝/失败前不落盘身份；把刚写的凭据回滚到提交前的
-            # 样子，保证"凭据与身份要么都成功，要么都不落盘"。
-            _restore_credential(payload.principal, prior)
-            if proof:
-                local_proof.release_token(proof)
-            raise
-        except Exception:
-            if proof:
-                local_proof.release_token(proof)
-            raise
-        if proof:
-            local_proof.consume_token(proof)
-    _clear_local_recovery_file()
-    response = {
-        "account": _public_member(node),
-        "recovery_code": recovery_code,
-        "notice": "恢复码只显示这一次，请离线保存；它没有有效期，但一经使用即失效。",
-    }
-    response.update(audit_notice_after(snapshot, "根账号注册"))
-    return response
-
-
-@router.post("/activate")
-def activate(payload: ActivateRequest) -> Dict[str, Any]:
-    """用一次性激活码设置密码并登录（一次性 + 限时 + 限次）。"""
-    manager = get_identity_manager()
-    snapshot = audit_failure_snapshot()
-    _kernel_call(manager.verify_activation_code, payload.principal, payload.code)
-    if not rotate_credential(payload.principal, payload.password):
-        raise deny(500, "ACCOUNT_CREDENTIAL_WRITE_FAILED", "账号初始化失败")
-    _kernel_call(manager.consume_activation_code, payload.principal)
-    token = issue_token_for(payload.principal, client="web")
-    response = {
-        "token": token["access_token"],
-        "access_token": token["access_token"],
-        "account": _public_member(manager.get_account(payload.principal)),
-    }
-    response.update(audit_notice_after(snapshot, "成员激活"))
-    return response
-
-
-@router.post("/recovery/reset")
-def recovery_reset(payload: RecoveryResetRequest, request: Request) -> Dict[str, Any]:
-    """用恢复码重置**码所属账号**的密码（根或登录页自助注册账号）；改密**成功之后**才消费恢复码。
-
-    顺序契约（P1-6）：先改密、后作废。反序（先消费再改密）在改密失败时会把
-    恢复码一起作废且不能重发，用户彻底锁死。这里与激活流程
-    （``verify_activation_code`` → 改密 → ``consume_activation_code``）同序。
-
-    来源契约：默认只接受本机回环请求（本机浏览器直接重置即可，不再强制
-    桌面端一次性令牌）；可信启动下仍校验调用者与网关是同一个 Windows 账户。
-    远程重置必须显式开启 ``JARVIS_ALLOW_REMOTE_RECOVERY``（默认关闭；开启后
-    任何能访问服务端口、且持有恢复码的来源都可重置根密码，风险自担）。
-    """
-    actor = "anonymous"
-    target = "root"
-    proof = ""
-    try:
-        proof = _require_recovery_source(request)
-        _recovery_http_rate_limit(request, "reset")
-        manager = get_identity_manager()
-        try:
-            principal = _kernel_call(
-                manager.verify_recovery_code, payload.recovery_code
-            )
-            # 校验通过即记录“谁”：后续改密失败也要知道是哪个根账号的恢复请求。
-            actor = target = principal
-            _write_credential(
-                principal,
-                payload.password,
-                message="账号恢复失败，恢复码仍然有效，可重新提交",
-            )
-            _kernel_call(manager.consume_recovery_code, payload.recovery_code)
-        except Exception:
-            # 本次失败不消耗证明：用户改正密码/换正确恢复码后还能重试，
-            # 而并发请求里只有一个能占用成功，不会出现两次重置都成功。
-            if proof:
-                local_proof.release_token(proof)
-            raise
-        # 改密成功后才作废一次性证明：成功一次即失效。
-        if proof:
-            local_proof.consume_token(proof)
-        # 本机交接文件只承载根恢复码；非根账号重置时不能顺手删掉根的那份。
-        root = manager.account_root()
-        if root is not None and root.principal == principal:
-            _clear_local_recovery_file()
-        token = issue_token_for(principal, client="web")
-        written = _recovery_http_audit(
-            request,
-            endpoint="reset",
-            outcome="allowed",
-            actor=actor,
-            target=target,
-            mode="password_reset",
-        )
-        response = {
-            "token": token["access_token"],
-            "access_token": token["access_token"],
-            "account": _public_member(manager.get_account(principal)),
-        }
-        if not written:
-            response["audit_written"] = False
-            response["audit_warning"] = AUDIT_NOT_WRITTEN_MESSAGE
-        return response
-    except HTTPException as exc:
-        if proof:
-            local_proof.release_token(proof)
-        try:
-            root = get_identity_manager().account_root()
-            if root is not None:
-                target = root.principal
-        except Exception:  # noqa: BLE001 - 审计目标查询失败不改变原错误
-            pass
-        _recovery_http_audit(
-            request,
-            endpoint="reset",
-            outcome="denied",
-            actor=actor,
-            target=target,
-            error_code=_http_error_code(exc),
-        )
-        raise
-
-
-@router.post("/self-register")
-def self_register(payload: SelfRegisterRequest, request: Request) -> Dict[str, Any]:
-    """自助注册（仅本机）：无账号墙后远程注册整条关闭，待批准链已去掉。
-
-    Hughes 2026-12-15 并入 V1.0.0：主人打开直达控制台，不需要注册；
-    远程没有注册入口、不产生待批准账号，只能用已有账号登录。本机
-    保留此端点供成员管理/排障建号，直接 ``active`` 开通；上级恒为
-    根账号第 1 层、作用域恒为最小集合。恢复码当场签发、只显示一次。
-    """
-    if not account_settings.allow_self_registration():
-        raise deny(
-            403, _accounts.CODE_SELF_REGISTER_DISABLED, "当前已关闭自助注册"
-        )
-    manager = get_identity_manager()
-    snapshot = audit_failure_snapshot()
-    # testclient 是 TestClient 的合成对端名（初始化本地性判定里算回环），
-    # 但自助注册免批准只认真实回环地址，合成对端按远程口径走批准制，
-    # 既有批准流测试与生产语义都不被测试替身改变。
-    peer = str(getattr(request.client, "host", "") or "") if request.client else ""
-    local = peer.strip().lower() != "testclient" and request_is_local(request)
-    if not local:
-        # 无账号墙（Hughes 2026-12-15）：远程不再有注册入口，也不再产生
-        # 待批准账号；远程访问只能用已有账号登录。主人本机直达控制台，
-        # 不需要先注册。本机保留此端点供成员管理/排障建号，直接开通。
-        raise deny(
-            403,
-            "ACCOUNT_SELF_REGISTER_LOCAL_ONLY",
-            "注册已关闭：请在本机打开贾维斯直达控制台，远程请用已有账号登录。",
-        )
-    initial_status = _accounts.ACCOUNT_STATUS_ACTIVE
-    node = _kernel_call(
-        manager.register_self_service_account,
-        payload.principal,
-        display_name=payload.display_name,
-        initial_status=initial_status,
-    )
-    if not rotate_credential(payload.principal, payload.password):
-        raise deny(500, "ACCOUNT_CREDENTIAL_WRITE_FAILED", "账号初始化失败")
-    recovery_code = ""
-    try:
-        recovery_code = _kernel_call(manager.rotate_recovery_code, payload.principal)
-    except Exception:  # noqa: BLE001 - 账号与凭据已落盘，不能因此把注册判失败
-        # 日志只写主体名，绝不写码本身（明文只允许出现在响应里）。
-        logger.warning(
-            "自助注册后未能签发恢复码 principal=%s，可在设置页补发", payload.principal
-        )
-    notice = (
-        "本机账号已创建，可直接登录。恢复码只显示这一次，"
-        "请离线保存；换机或忘记密码时用它重置。"
-        if recovery_code
-        else "本机账号已创建，可直接登录；恢复码暂未生成，"
-        "可在登录后到「我的 → 恢复码」补发。"
-    )
-    response = {
-        "account": _public_member(node),
-        "status": initial_status,
-        "recovery_code": recovery_code,
-        "notice": notice,
-    }
-    response.update(audit_notice_after(snapshot, "自助注册"))
-    return response
-
-
-@router.get("/self-registration")
-def get_self_registration(
-    context: AccountContext = Depends(require_account_principal),
-) -> Dict[str, Any]:
-    """查询"是否允许自助注册"（仅主账号）。"""
-    if not context.is_root or context.standalone:
-        raise deny(404, _accounts.CODE_SUBTREE_DENIED, _accounts.NEUTRAL_NOT_FOUND_MESSAGE)
-    return {"allow": account_settings.allow_self_registration()}
-
-
-@router.patch("/self-registration")
-def set_self_registration(
-    payload: SelfRegistrationSettingsRequest,
-    context: AccountContext = Depends(require_account_principal),
-) -> Dict[str, Any]:
-    """开关自助注册（仅主账号；持久化，默认开启）。"""
-    if not context.is_root or context.standalone:
-        raise deny(404, _accounts.CODE_SUBTREE_DENIED, _accounts.NEUTRAL_NOT_FOUND_MESSAGE)
-    try:
-        settings = account_settings.set_allow_self_registration(payload.allow)
-    except StorageWriteError as exc:
-        # 磁盘满/只读/被占用：策略没有落盘。必须如实告诉用户"没保存"，
-        # 而不是 500 或假装成功。
-        raise deny(503, "ACCOUNT_SETTINGS_WRITE_FAILED", str(exc)) from exc
-    try:
-        get_identity_manager().record_event(
-            action="account.self_registration.toggle",
-            actor=context.principal,
-            target=context.principal,
-            outcome="allowed",
-            details={"allow": bool(settings.get("allow_self_registration"))},
-        )
-    except Exception:  # noqa: BLE001 - 审计失败不改变策略已生效的事实
-        logger.exception("could not audit self-registration toggle")
-    return {"allow": bool(settings.get("allow_self_registration"))}
-
-
 def _unlink_response_file(path: str) -> None:
     """删流式导出的临时响应文件（失败静默，临时文件不阻塞响应）。"""
     with contextlib.suppress(OSError):
@@ -992,33 +689,6 @@ def backup_import(payload: BackupImportRequest, request: Request) -> Dict[str, A
     else:
         _require_local_or_token(request)
     return _kernel_call(import_bundle, bundle=payload.bundle, passphrase=payload.passphrase)
-
-
-@router.post("/recovery/rotate")
-def recovery_rotate(
-    context: AccountContext = Depends(require_account_principal)
-) -> Dict[str, Any]:
-    """生成/重发**本账号**的恢复码（旧码立即失效）。
-
-    可签发对象：根账号，以及登录页自助注册的账号（``source`` 为
-    ``self_service``）—— 后者没有管理员可代发激活码，不给恢复码就等于
-    "换机或忘记密码后永久进不去"。管理员创建的成员仍由管理员重置密码，
-    这里保持中性拒绝。
-
-    这是"老根账号（0.1.0 时代创建、``recovery_hash`` 为空串）"的正规补发
-    入口：只要还能登录，就能在这里拿到一枚**立刻可用**的新码。响应里没有
-    ``expires_at`` —— 恢复码没有 TTL，返回一个生成时刻会被界面读成"有效期至"，
-    让用户以为它会过期。
-    """
-    manager = get_identity_manager()
-    code = _kernel_call(manager.rotate_recovery_code, context.principal)
-    if context.is_root:
-        # 本机交接文件只承载根恢复码；非根账号重发时不能顺手删掉根的那份。
-        _clear_local_recovery_file()
-    return {
-        "recovery_code": code,
-        "notice": "恢复码只显示这一次，请离线保存；它没有有效期，但一经使用即失效。",
-    }
 
 
 def _recovery_local_handoff_impl(request: Request) -> Dict[str, Any]:
@@ -1154,32 +824,6 @@ def recovery_local_handoff(request: Request) -> Dict[str, Any]:
 # 成员管理
 # --------------------------------------------------------------------------- #
 
-@router.post("")
-def create_member(
-    payload: CreateMemberRequest,
-    context: AccountContext = Depends(require_account_principal),
-) -> Dict[str, Any]:
-    manager = get_identity_manager()
-    if not context.has_scope(_accounts.SCOPE_MANAGE_CHILDREN):
-        raise deny(404, _accounts.CODE_SUBTREE_DENIED, _accounts.NEUTRAL_NOT_FOUND_MESSAGE)
-    snapshot = audit_failure_snapshot()
-    node, activation_code = _kernel_call(
-        manager.create_member_account,
-        context.principal,
-        payload.principal,
-        permissions=payload.permissions,
-        role=payload.role,
-        display_name=payload.display_name,
-    )
-    response = {
-        "account": _public_member(node),
-        "activation_code": activation_code,
-        "notice": "把一次性激活码交给该成员，由其在激活页设置密码。",
-    }
-    response.update(audit_notice_after(snapshot, "创建子账号"))
-    return response
-
-
 @router.get("/{principal}")
 def get_account(
     principal: str, context: AccountContext = Depends(require_account_principal)
@@ -1189,47 +833,6 @@ def get_account(
     if node is None:
         raise deny(404, _accounts.CODE_SUBTREE_DENIED, _accounts.NEUTRAL_NOT_FOUND_MESSAGE)
     return {"account": _public_member(node)}
-
-
-@router.post("/{principal}/activation-code")
-def reissue_activation(
-    principal: str, context: AccountContext = Depends(require_account_principal)
-) -> Dict[str, Any]:
-    require_manage(context, principal)
-    snapshot = audit_failure_snapshot()
-    code, stamp = _kernel_call(
-        get_identity_manager().issue_activation_code, context.principal, principal
-    )
-    response = {"activation_code": code, "expires_at": stamp}
-    response.update(audit_notice_after(snapshot, "重发激活码"))
-    return response
-
-
-@router.patch("/{principal}/status")
-def update_status(
-    principal: str,
-    payload: StatusRequest,
-    context: AccountContext = Depends(require_account_principal),
-) -> Dict[str, Any]:
-    # 根账号是整棵树的锚点：先于"只能管直接下级"的判定给出明确结论。
-    # 只有根查自己时才会走到这里；非根请求根账号仍被 require_visible 挡成 404。
-    if payload.status == "deleted" and context.is_root and principal == context.principal:
-        raise deny(
-            409,
-            _accounts.CODE_DELETE_ROOT_FORBIDDEN,
-            "根账号不可删除",
-        )
-    require_manage(context, principal)
-    snapshot = audit_failure_snapshot()
-    result = _kernel_call(
-        get_identity_manager().set_account_status,
-        context.principal,
-        principal,
-        payload.status,
-        payload.reason,
-    )
-    result.update(audit_notice_after(snapshot, "账号状态变更"))
-    return result
 
 
 @router.get("/{principal}/usage")

@@ -4,6 +4,7 @@ import pytest
 from fastapi.testclient import TestClient
 from src.company_space import CompanySpaceStore, _reset_company_space_store
 from src.workbench.store import _reset_workbench_store
+from tests.auth_fixture import login_response, register_response
 
 PASSWORD = "realfix2-b-pass-123"
 
@@ -120,9 +121,9 @@ def gw(tmp_path, monkeypatch):
     _reset_workbench_store(); _reset_company_space_store(); reset_task_ledger_instances()
 
 def _auth(c):
-    r = c.post("/v1/accounts/register", json={"principal": "boss", "password": PASSWORD})
+    r = register_response(principal="boss", password=PASSWORD)
     assert r.status_code == 200, r.text
-    r = c.post("/v1/auth/login", json={"principal": "boss", "secret": PASSWORD})
+    r = login_response(principal="boss", secret=PASSWORD)
     assert r.status_code == 200, r.text
     return {"Authorization": f"Bearer {r.json()['access_token']}"}
 

@@ -10532,3 +10532,318 @@ def test_interrupted_lifecycle_acquire_grant_releases_level():
 
     for mode in ("start", "restart", "stop", "emergency"):
         run_mode(mode)
+
+
+def test_interrupted_registration_to_start_leaves_no_standing_entry():
+    # 113B: 106B cleaned up a Ctrl-C inside Thread.start()
+    # itself, but every bounded/inflight/aux/cleanup-monitor
+    # registration still lands in its ledger under the lock
+    # and only then enters the try that starts the thread.
+    # A Ctrl-C delivered between registration and that try
+    # (modelled here as raising on the registration lock
+    # segment's exit, entry standing, thread unstarted)
+    # left the ident-None entry standing forever: the
+    # health slot's breaker wedged once its deadline
+    # passed, the decision-call cap leaked a reservation,
+    # is_fully_stopped never read clean again, and the
+    # cleanup monitor pointer/flag pointed at a monitor
+    # that never started with no reaper owning the
+    # survivor. Registration and start must share one
+    # cleanup: an unstarted entry is removed (only when it
+    # truly never started), interruption re-raised.
+    import subprocess
+    import sys
+    import threading
+
+    from src.dual_engine.supervisor import _Child
+
+    class InterruptAfterRegistrationLock:
+        """Real RLock; when armed, the lock segment that
+        leaves a matching unstarted registration standing
+        raises on exit -- a Ctrl-C in the
+        registration-to-start segment."""
+
+        def __init__(self, sup) -> None:
+            self._inner = threading.RLock()
+            self._sup = sup
+            self.armed: str | None = None
+
+        def _registered_unstarted(self) -> bool:
+            sup = self._sup
+            if self.armed == "health":
+                return any(
+                    entry[1].ident is None
+                    and entry[1].name == "dual-engine-health"
+                    for entries in sup._bounded_calls.values()
+                    for entry in entries)
+            if self.armed == "call":
+                return any(
+                    thread.ident is None
+                    and thread.name == "dual-engine-call"
+                    for _child, thread in sup._inflight_calls)
+            if self.armed == "aux":
+                return any(
+                    thread.ident is None
+                    and thread.name == "dual-engine-test-aux"
+                    for thread in sup._aux_threads)
+            if self.armed == "cleanup":
+                return (
+                    sup._monitor is not None
+                    and sup._monitor.ident is None
+                    and sup._cleanup_survivor_only)
+            return False
+
+        def acquire(self, timeout=-1):
+            if timeout == -1:
+                return self._inner.acquire()
+            return self._inner.acquire(timeout=timeout)
+
+        def release(self):
+            self._inner.release()
+
+        def __enter__(self):
+            self.acquire()
+            return self
+
+        def __exit__(self, *exc):
+            fire = (
+                self.armed is not None
+                and self._registered_unstarted())
+            if fire:
+                self.armed = None
+            self.release()
+            if fire:
+                raise KeyboardInterrupt()
+
+    config = SidecarConfig(
+        startup_timeout_s=10.0, shutdown_grace_s=2.0,
+        request_timeout_s=5.0, backoff_base_s=0.1,
+        backoff_max_s=1.0, health_probe_interval_s=0.2,
+        health_probe_timeout_s=2.0)
+    sup = SidecarSupervisor(config)
+    lock = InterruptAfterRegistrationLock(sup)
+    sup._lock = lock  # type: ignore[assignment]
+    sup.start()
+    try:
+        # Bounded control slot (health).
+        lock.armed = "health"
+        with pytest.raises(KeyboardInterrupt):
+            sup.health()
+        assert lock.armed is None
+        assert all(
+            entry[1].ident is not None
+            for entries in sup._bounded_calls.values()
+            for entry in entries), sup._bounded_calls
+        assert sup.health()["status"] == "ok"
+
+        # Decision call in-flight reservation.
+        lock.armed = "call"
+        with pytest.raises(KeyboardInterrupt):
+            sup.call("probe.echo", {"message": "x"})
+        assert lock.armed is None
+        assert wait_until(
+            lambda: not sup._inflight_calls, timeout_s=5.0), (
+            sup._inflight_calls)
+        assert sup.call(
+            "probe.echo", {"message": "y"})["message"] == "y"
+
+        # Auxiliary ledger.
+        lock.armed = "aux"
+        with pytest.raises(KeyboardInterrupt):
+            sup._start_aux_thread(
+                "dual-engine-test-aux", lambda: None)
+        assert lock.armed is None
+        assert all(
+            thread.ident is not None
+            for thread in sup._aux_threads), sup._aux_threads
+
+        sup.stop()
+        assert wait_until(sup.is_fully_stopped, timeout_s=5.0), (
+            sup.status())
+    finally:
+        lock.armed = None
+        sup.stop()
+
+    # Cleanup monitor: pointer and flag cleared, a retry
+    # really starts the reaper that kills the survivor.
+    proc = subprocess.Popen(
+        [sys.executable, "-c", "import time; time.sleep(30)"],
+        start_new_session=True)
+    reaper = SidecarSupervisor(config)
+    reaper_lock = InterruptAfterRegistrationLock(reaper)
+    reaper._lock = reaper_lock  # type: ignore[assignment]
+    reaper._survivors = [_Child(proc=proc, token="")]
+    try:
+        reaper_lock.armed = "cleanup"
+        with pytest.raises(KeyboardInterrupt):
+            reaper._maybe_start_cleanup_monitor(
+                0, preserve_failed=False)
+        assert reaper_lock.armed is None
+        assert reaper._monitor is None
+        assert reaper._cleanup_survivor_only is False
+        assert reaper._maybe_start_cleanup_monitor(
+            0, preserve_failed=False) is True
+        assert wait_until(
+            lambda: proc.poll() is not None, timeout_s=10.0)
+        assert wait_until(
+            reaper.is_fully_stopped, timeout_s=10.0), (
+            reaper.status())
+    finally:
+        reaper_lock.armed = None
+        if proc.poll() is None:
+            proc.kill()
+        reaper.stop()
+
+
+def test_delivery_crash_fence_health_handshake_call():
+    """Regression (114B): 78B fenced a crash landing in the
+    delivery segment of start()/restart()/ensure_running(),
+    but the control/decision surfaces never learned it.
+    health()/handshake() fence estop/plain-stop/cancel after
+    the bounded call returns and then deliver ok, and call()
+    fences superseded then cancel and delivers the verdict --
+    a crash landing in that return segment (after call()'s
+    own superseded fence inside the bounded thread already
+    passed) was handed a healthy verdict / decision over a
+    corpse while the monitor was still in backoff, exactly
+    what the 78B fences refuse one surface over. Delivery
+    must recheck the live child last and fail closed
+    retryable; the monitor's bounded recovery still owns
+    the crash."""
+    # health(): crash in the return segment after the
+    # bounded call (and its internal superseded fence)
+    # already passed.
+    sup = SidecarSupervisor(FAST)
+    sup.start()
+    real_bounded = sup._run_bounded
+    armed = [True]
+
+    def bounded_then_crash(*args, **kwargs):
+        result = real_bounded(*args, **kwargs)
+        if armed[0]:
+            armed[0] = False
+            sup.kill_child_for_test()
+        return result
+
+    sup._run_bounded = bounded_then_crash  # type: ignore[method-assign]
+    try:
+        with pytest.raises(SidecarError) as health_exc:
+            sup.health()
+        assert "superseded" in health_exc.value.message
+        sup._run_bounded = real_bounded  # type: ignore[method-assign]
+        sup.ensure_running(allow_start=False, wait_s=15.0)
+        assert sup.health()["status"] == "ok"
+
+        # handshake(): same return segment, same fence.
+        armed[0] = True
+        sup._run_bounded = bounded_then_crash  # type: ignore[method-assign]
+        with pytest.raises(SidecarError) as handshake_exc:
+            sup.handshake()
+        assert "superseded" in handshake_exc.value.message
+        sup._run_bounded = real_bounded  # type: ignore[method-assign]
+        sup.ensure_running(allow_start=False, wait_s=15.0)
+        assert sup.health()["status"] == "ok"
+
+        # call(): crash after the superseded fence passed,
+        # in the cancel/delivery segment.
+        real_superseded = sup._raise_if_call_superseded
+        armed[0] = True
+
+        def superseded_then_crash(child):
+            real_superseded(child)
+            if armed[0]:
+                armed[0] = False
+                sup.kill_child_for_test()
+
+        sup._raise_if_call_superseded = (  # type: ignore[method-assign]
+            superseded_then_crash)
+        with pytest.raises(SidecarError) as call_exc:
+            sup.call("probe.echo", {"message": "x"})
+        assert "superseded" in call_exc.value.message
+        sup._raise_if_call_superseded = (  # type: ignore[method-assign]
+            real_superseded)
+        sup.ensure_running(allow_start=False, wait_s=15.0)
+        assert sup.call(
+            "probe.echo", {"message": "y"})["message"] == "y"
+    finally:
+        sup.stop()
+
+
+def test_is_fully_stopped_false_while_lifecycle_entry_in_flight():
+    # 115B: is_fully_stopped counted the child, survivors,
+    # spawning child, monitor and every abandoned/in-flight
+    # thread ledger -- but not a lifecycle entry itself. A
+    # start() blocked in its STARTING observer notify (user
+    # code, 109B) has no child, no spawning child and no
+    # monitor yet, and a restart() blocked in the STOPPED
+    # notify of its stop-first segment has just cleared all
+    # three: both read fully stopped while the entry was
+    # still going to spawn, so reset/forget could drop the
+    # supervisor and the child then came up RUNNING outside
+    # supervision beside the replacement default (the
+    # emergency-default face likewise read a first start in
+    # flight as never-started and left it unlatched). A
+    # lifecycle entry in flight on another thread is not
+    # fully stopped; the entry's own thread still reads the
+    # process truth (restart's global-estop fence).
+    import threading
+
+    entered = threading.Event()
+    release = threading.Event()
+    armed: list[SupervisorState] = []
+
+    def observer(state: SupervisorState) -> None:
+        if armed and state is armed[0]:
+            armed.clear()
+            entered.set()
+            release.wait(timeout=15.0)
+
+    sup = SidecarSupervisor(FAST, on_state_change=observer)
+    errors: list[BaseException] = []
+
+    def run(action) -> None:
+        try:
+            action()
+        except BaseException as exc:  # noqa: BLE001 - re-raised below
+            errors.append(exc)
+
+    try:
+        # Leg 1: first start blocked in the STARTING notify.
+        armed.append(SupervisorState.STARTING)
+        starter = threading.Thread(
+            target=run, args=(sup.start,), daemon=True)
+        starter.start()
+        assert entered.wait(timeout=10.0), sup.status()
+        assert sup.status()["state"] == "starting", sup.status()
+        assert not sup.is_fully_stopped(), sup.status()
+        release.set()
+        starter.join(timeout=15.0)
+        assert not starter.is_alive(), sup.status()
+        assert not errors, errors
+        assert sup.health()["status"] == "ok"
+
+        # Leg 2: restart blocked in its stop-first STOPPED
+        # notify -- old child and monitor already cleared,
+        # respawn still ahead of it.
+        entered.clear()
+        release.clear()
+        armed.append(SupervisorState.STOPPED)
+        restarter = threading.Thread(
+            target=run, args=(sup.restart,), daemon=True)
+        restarter.start()
+        assert entered.wait(timeout=10.0), sup.status()
+        assert sup.status()["state"] == "stopped", sup.status()
+        assert sup.pid is None, sup.status()
+        assert not sup.is_fully_stopped(), sup.status()
+        release.set()
+        restarter.join(timeout=15.0)
+        assert not restarter.is_alive(), sup.status()
+        assert not errors, errors
+        assert sup.health()["status"] == "ok"
+
+        sup.stop()
+        assert wait_until(sup.is_fully_stopped, timeout_s=5.0), (
+            sup.status())
+    finally:
+        release.set()
+        sup.stop()

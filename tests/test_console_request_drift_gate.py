@@ -544,7 +544,6 @@ WRITE_CALLS: dict[Site, str] = {
     (('components/SharedThread.tsx', 'POST', '/v1/threads/${thread.thread_id}/message', 'json', frozenset({'bot_name', 'text'}))): 'exact',
     (('components/SharedThread.tsx', 'POST', '/v1/threads/shared', 'json', frozenset({'bot_names', 'title'}))): 'exact',
     (('pages/Approvals.tsx', 'DELETE', '/v1/approvals-center/rules/${ruleId}', 'none', frozenset())): 'empty',
-    (('pages/Approvals.tsx', 'POST', '/v1/a2b/delegate', 'json', frozenset({'from_bot', 'reason', 'title', 'to_bot'}))): 'exact',
     (('pages/Approvals.tsx', 'POST', '/v1/approvals-center/${id}/${action}', 'json', frozenset({'comment'}))): 'exact',
     (('pages/Approvals.tsx', 'POST', '/v1/approvals-center/apply-rules', 'empty', frozenset())): 'empty',
     (('pages/Backup.tsx', 'POST', '/v1/a2a/backup/restore-latest', 'empty', frozenset())): 'empty',
@@ -607,7 +606,9 @@ WRITE_CALLS: dict[Site, str] = {
     (('pages/Routines.tsx', 'POST', '/v1/routines/${r.routine_id}/${r.enabled?"disable":"enable"}', 'empty', frozenset())): 'empty',
     (('pages/Routines.tsx', 'POST', '/v1/routines/${r.routine_id}/run', 'empty', frozenset())): 'empty',
     (('pages/Routines.tsx', 'POST', '/v1/routines/${r.routine_id}/skip-next', 'empty', frozenset())): 'empty',
-    (('pages/Routines.tsx', 'POST', '/v1/routines/import-share', 'json', frozenset({'share'}))): 'exact',
+    # import-share space_id 为可选归属字段（fe14：不传=全局旧行为，
+    # 服务端验 membership）——同 o 批归属字段口径，exact->subset。
+    (('pages/Routines.tsx', 'POST', '/v1/routines/import-share', 'json', frozenset({'share'}))): 'subset',
     (('pages/Routines.tsx', 'POST', '/v1/routines/settings/pause-all', 'json', frozenset({'paused'}))): 'exact',
     (('pages/Settings.tsx', 'POST', '/v1/voice/wake/listening', 'json', frozenset({'enabled'}))): 'exact',
     (('pages/Settings.tsx', 'PUT', '/v1/network/research', 'json', frozenset({'enabled'}))): 'exact',
@@ -618,7 +619,6 @@ WRITE_CALLS: dict[Site, str] = {
     (('pages/TasksE6.tsx', 'POST', '/v1/tasks/batch', 'json', frozenset({'action', 'status', 'task_ids'}))): 'subset',
     (('pages/TasksE6.tsx', 'POST', '/v1/tasks/batch', 'json', frozenset({'action', 'assignee_id', 'assignee_name', 'assignee_type', 'task_ids'}))): 'subset',
     (('pages/TimezoneForm.tsx', 'PUT', '/v1/a2a/settings', 'json', frozenset({'timezone'}))): 'subset',
-    (('pages/Usage.tsx', 'POST', '/v1/a2a/usage/caps', 'json', frozenset({'bot_id', 'cap_usd'}))): 'exact',
     (('pages/VaultSection.tsx', 'DELETE', '/v1/vault/entries/${entry.id}', 'none', frozenset())): 'empty',
     (('pages/VaultSection.tsx', 'PATCH', '/v1/vault/entries/${editing.id}', 'json', frozenset({'agent_id', 'company_id', 'fields', 'label', 'space_id'}))): 'subset',
     (('pages/VaultSection.tsx', 'POST', '/v1/vault/entries', 'json', frozenset({'agent_id', 'company_id', 'fields', 'label', 'space_id', 'type'}))): 'subset',
@@ -637,7 +637,6 @@ WRITE_CALLS: dict[Site, str] = {
     (('pages/Workbench.tsx', 'PATCH', '/v1/workbench/bots/${sel.id}', 'json', frozenset({'name'}))): 'subset',
     (('pages/Workbench.tsx', 'PATCH', '/v1/workbench/groups/${g.id}', 'json', frozenset({'folded'}))): 'subset',
     (('pages/Workbench.tsx', 'PATCH', '/v1/workbench/groups/${groupRenameId}', 'json', frozenset({'name'}))): 'subset',
-    (('pages/Workbench.tsx', 'POST', '/v1/a2b/delegate', 'json', frozenset({'from_bot', 'reason', 'title', 'to_bot'}))): 'exact',
     (('pages/Workbench.tsx', 'POST', '/v1/approvals-center/${a.id||a.approval_id}/${action}', 'empty', frozenset())): 'empty',
     (('pages/Workbench.tsx', 'POST', '/v1/workbench/bots', 'dynamic', frozenset())): 'dynamic',
     (('pages/Workbench.tsx', 'POST', '/v1/workbench/bots', 'json', frozenset({'brief', 'color', 'group_id', 'job', 'name', 'sentence', 'shape'}))): 'subset',
@@ -645,6 +644,17 @@ WRITE_CALLS: dict[Site, str] = {
     (('pages/Workbench.tsx', 'POST', '/v1/workbench/groups', 'json', frozenset({'name'}))): 'exact',
     (('pages/Workbench.tsx', 'POST', '/v1/workbench/groups/reorder', 'json', frozenset({'ids'}))): 'exact',
     (('pages/Workbench.tsx', 'PUT', '/api/v2/agents/${encodeURIComponent(sel.id)}/model-binding', 'dynamic', frozenset())): 'dynamic',
+}
+
+#: 已删后端面的前端写调用点登记（遗留清理批5，Hughes 2026-12-21 批准
+#: 删 a2b delegate / a2a usage）：console-src 仍在发这些请求（界面文件
+#: 由界面负责人线串行清理，本批不动），后端路由已不存在。此表钉死
+#: 「已知已删」集合：调用点消失须同步删登记（覆盖测试变红），后端
+#: 路由复活也变红；绝不把它们混回 WRITE_CALLS 冒充接通。
+REMOVED_WRITE_CALLS: set[Site] = {
+    (('pages/Approvals.tsx', 'POST', '/v1/a2b/delegate', 'json', frozenset({'from_bot', 'reason', 'title', 'to_bot'}))),
+    (('pages/Usage.tsx', 'POST', '/v1/a2a/usage/caps', 'json', frozenset({'bot_id', 'cap_usd'}))),
+    (('pages/Workbench.tsx', 'POST', '/v1/a2b/delegate', 'json', frozenset({'from_bot', 'reason', 'title', 'to_bot'}))),
 }
 
 #: 通用 helper 的变量路径调用点（文件，调用名）：路径是形参，无法静态比对；
@@ -737,10 +747,13 @@ def test_the_gate_is_not_vacuous():
     """
     assert WRITE_CALLS, "对照表是空的 —— 门禁什么也没在守"
     sites, variable = _scan_write_calls()
-    assert set(WRITE_CALLS) == sites, (
+    assert not (set(WRITE_CALLS) & REMOVED_WRITE_CALLS), (
+        "同一调用点同时登记在 WRITE_CALLS 与 REMOVED_WRITE_CALLS"
+    )
+    assert set(WRITE_CALLS) | REMOVED_WRITE_CALLS == sites, (
         "扫描出的写调用点与对照表不一致：\n"
-        f"未登记的新调用：{sorted(sites - set(WRITE_CALLS))}\n"
-        f"已失效的旧登记：{sorted(set(WRITE_CALLS) - sites)}"
+        f"未登记的新调用：{sorted(sites - set(WRITE_CALLS) - REMOVED_WRITE_CALLS)}\n"
+        f"已失效的旧登记：{sorted((set(WRITE_CALLS) | REMOVED_WRITE_CALLS) - sites)}"
     )
     assert variable == VARIABLE_CALL_SITES, (
         "变量路径调用点集合变了：\n"
@@ -753,4 +766,14 @@ def test_the_gate_is_not_vacuous():
     )
     assert ("POST", "/v1/chat/stream") in routes, (
         "路由表里找不到 POST /v1/chat/stream —— 遍历已失明"
+    )
+
+
+@pytest.mark.parametrize("site", sorted(REMOVED_WRITE_CALLS))
+def test_removed_write_calls_backend_route_absent(site: Site):
+    """已删面登记的后端路由必须确实不存在（复活即变红，逼重新登记档位）。"""
+    _rel, method, path_template, _kind, _keys = site
+    assert not _resolve_matches(method, path_template), (
+        f"{method} {path_template} 已在后端复活 —— 请从 "
+        "REMOVED_WRITE_CALLS 移回 WRITE_CALLS 并登记比对档位"
     )

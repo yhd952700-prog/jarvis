@@ -2,13 +2,9 @@
 
 钉住本轮接通的三处挂载与门控：
 
-* 入站接收端（``/v1/slack/events``、``/v1/slack/interactive``）不挂
-  全局人类鉴权：Slack 推送不带 bearer，鉴权靠 X-Slack-Signature +
-  时间戳在端点内验（channels webhook / connection-center 回调同款
-  做法）。有效签名 + 无 bearer → 200；错签名 → 401；重放时间戳 →
-  401；未连接（无 Signing Secret）→ 409。
-* ``url_verification`` 回 challenge；消息事件解析后只回解析结果，
-  不代发任何消息；交互回调解析后只回动作列表。
+* 入站接收端（``/v1/slack/events``、``/v1/slack/interactive``）已随
+  遗留清理批5 删除（Hughes 2026-12-21 批准删 Slack 旧通道）：
+  两路径一律 404。Slack 连接中心发送/历史/连接面保留，下方照测。
 * 发消息是写操作：管理面无 bearer → 401；有 bearer 但没带已批准
   的审批单号 → 403（网关层）；单号未批准 → 403（中央审批门
   fail-closed，方法体不执行）；已批准 → 200 且适配器收到调用。
@@ -22,13 +18,9 @@
 
 from __future__ import annotations
 
-import hashlib
-import hmac
 import json
 import sys
-import time
 from pathlib import Path
-from urllib.parse import urlencode
 
 import pytest
 from fastapi.testclient import TestClient
@@ -36,16 +28,10 @@ from fastapi.testclient import TestClient
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from test_account_backup_endpoint_stream_r1 import PASSWORD
 from test_account_backup_exportfix_r1 import _seed_full
+from tests.auth_fixture import login_response
 
 _FAKE_BOT_TOKEN = "xoxb-fake-bot-token"
 _FAKE_SIGNING_SECRET = "fake-signing-secret"
-
-
-def _slack_signature(secret: str, timestamp: str, body: bytes) -> str:
-    """按 Slack 官方文档算法独立算 v0 签名（不调生产函数）。"""
-    base = f"v0:{timestamp}:{body.decode('utf-8')}".encode("utf-8")
-    digest = hmac.new(secret.encode("utf-8"), base, hashlib.sha256).hexdigest()
-    return f"v0={digest}"
 
 
 
@@ -153,9 +139,7 @@ def _owner_headers(_env):
     _seed_full(_env)
     assert rotate_credential("root1", PASSWORD) is True
     with TestClient(get_app()) as client:
-        login = client.post(
-            "/v1/auth/login", json={"principal": "root1", "secret": PASSWORD}
-        )
+        login = login_response(principal="root1", secret=PASSWORD)
         assert login.status_code == 200, login.text
         return {"Authorization": f"Bearer {login.json()['access_token']}"}
 
@@ -205,150 +189,22 @@ def _fake_slack_client(monkeypatch):
     return adapter, seen
 
 
-def _signed_headers(body: bytes, secret: str = _FAKE_SIGNING_SECRET, timestamp: str | None = None):
-    ts = timestamp if timestamp is not None else str(int(time.time()))
-    return {
-        "X-Slack-Signature": _slack_signature(secret, ts, body),
-        "X-Slack-Request-Timestamp": ts,
-    }
+# ---------------------------------------------------------------- 入站（已删）
 
 
-# ---------------------------------------------------------------- 入站
-
-
-def test_slack_events_url_verification_valid_signature_no_bearer_returns_200(_env, monkeypatch, tmp_path):
-    """断路回归：有效签名 + 无 bearer + url_verification 必须 200 回 challenge。"""
+def test_slack_webhook_routes_removed_return_404(_env, monkeypatch, tmp_path):
+    """批5删 Slack 旧通道：events/interactive 两入站路径一律 404，
+    即使 Slack 已连接也不复活。"""
     from src.gateway.main import get_app
 
-    _env("sl200")
-    _connect_slack(_inject_center(monkeypatch, tmp_path, "sl200"))
-    body = json.dumps({"type": "url_verification", "challenge": "test-challenge-123"}).encode()
+    _env("sl404")
+    _connect_slack(_inject_center(monkeypatch, tmp_path, "sl404"))
     with TestClient(get_app()) as client:
-        resp = client.post("/v1/slack/events", content=body, headers=_signed_headers(body))
-    assert resp.status_code == 200, resp.text
-    assert resp.json().get("challenge") == "test-challenge-123"
+        for path in ("/v1/slack/events", "/v1/slack/interactive"):
+            resp = client.post(path, content=b"{}")
+            assert resp.status_code == 404, (path, resp.text)
 
 
-def test_slack_events_bad_signature_returns_401(_env, monkeypatch, tmp_path):
-    """错签名 → 401，端点内签名校验在跑。"""
-    from src.gateway.main import get_app
-
-    _env("sl401")
-    _connect_slack(_inject_center(monkeypatch, tmp_path, "sl401"))
-    body = json.dumps({"type": "url_verification", "challenge": "x"}).encode()
-    with TestClient(get_app()) as client:
-        resp = client.post(
-            "/v1/slack/events",
-            content=body,
-            headers=_signed_headers(body, secret="wrong-secret"),
-        )
-    assert resp.status_code == 401, resp.text
-    assert "bad_slack_signature" in resp.text
-
-
-def test_slack_events_stale_timestamp_returns_401(_env, monkeypatch, tmp_path):
-    """重放时间戳（10 分钟前）→ 401：5 分钟防重放在跑。"""
-    from src.gateway.main import get_app
-
-    _env("slreplay")
-    _connect_slack(_inject_center(monkeypatch, tmp_path, "slreplay"))
-    body = json.dumps({"type": "url_verification", "challenge": "x"}).encode()
-    stale = str(int(time.time()) - 600)
-    with TestClient(get_app()) as client:
-        resp = client.post(
-            "/v1/slack/events", content=body, headers=_signed_headers(body, timestamp=stale)
-        )
-    assert resp.status_code == 401, resp.text
-
-
-def test_slack_events_not_connected_returns_409_not_401(_env, monkeypatch, tmp_path):
-    """未连接（无 Signing Secret）→ 409（不是 401）：端点自己的检查在跑。"""
-    from src.gateway.main import get_app
-
-    _env("sl409")
-    _inject_center(monkeypatch, tmp_path, "sl409")
-    body = json.dumps({"type": "url_verification", "challenge": "x"}).encode()
-    with TestClient(get_app()) as client:
-        resp = client.post("/v1/slack/events", content=body, headers=_signed_headers(body))
-    assert resp.status_code == 409, resp.text
-    assert "not_configured" in resp.text
-
-
-def test_slack_events_message_parsed_no_send(_env, monkeypatch, tmp_path):
-    """消息事件解析后只回解析结果：handled 为真，文本在位，不触发外发。"""
-    from src.gateway.main import get_app
-
-    _env("slmsg")
-    _connect_slack(_inject_center(monkeypatch, tmp_path, "slmsg"))
-    body = json.dumps(
-        {
-            "type": "event_callback",
-            "event": {
-                "type": "message",
-                "channel": "C123",
-                "user": "U123",
-                "text": "hello",
-                "ts": "123.456",
-            },
-        }
-    ).encode()
-    with TestClient(get_app()) as client:
-        resp = client.post("/v1/slack/events", content=body, headers=_signed_headers(body))
-    assert resp.status_code == 200, resp.text
-    data = resp.json()
-    assert data.get("ok") is True
-    assert data.get("handled") is True
-    assert data["message"]["text"] == "hello"
-    assert data["message"]["channel"] == "C123"
-
-
-def test_slack_interactive_valid_signature_returns_actions(_env, monkeypatch, tmp_path):
-    """交互回调：有效签名 + payload → 200，动作解析在位。"""
-    from src.gateway.main import get_app
-
-    _env("slint")
-    _connect_slack(_inject_center(monkeypatch, tmp_path, "slint"))
-    payload = {
-        "type": "block_actions",
-        "user": {"id": "U1", "username": "alice"},
-        "channel": {"id": "C1", "name": "general"},
-        "actions": [{"action_id": "approve", "value": "ok-1", "block_id": "b1"}],
-    }
-    body = urlencode({"payload": json.dumps(payload)}).encode()
-    with TestClient(get_app()) as client:
-        resp = client.post(
-            "/v1/slack/interactive",
-            content=body,
-            headers={
-                **_signed_headers(body),
-                "Content-Type": "application/x-www-form-urlencoded",
-            },
-        )
-    assert resp.status_code == 200, resp.text
-    actions = resp.json().get("actions")
-    assert isinstance(actions, list) and len(actions) == 1
-    assert actions[0]["action_id"] == "approve"
-    assert actions[0]["value"] == "ok-1"
-
-
-def test_slack_interactive_bad_signature_returns_401(_env, monkeypatch, tmp_path):
-    """交互回调错签名 → 401。"""
-    from src.gateway.main import get_app
-
-    _env("slint401")
-    _connect_slack(_inject_center(monkeypatch, tmp_path, "slint401"))
-    payload = {"type": "block_actions", "actions": []}
-    body = urlencode({"payload": json.dumps(payload)}).encode()
-    with TestClient(get_app()) as client:
-        resp = client.post(
-            "/v1/slack/interactive",
-            content=body,
-            headers={
-                **_signed_headers(body, secret="wrong-secret"),
-                "Content-Type": "application/x-www-form-urlencoded",
-            },
-        )
-    assert resp.status_code == 401, resp.text
 
 
 # ---------------------------------------------------------------- 管理面

@@ -1792,7 +1792,7 @@ International License and credited to NVIDIA where Settings lists it.
 ## Paperclip
 移植包：`src/integrations/paperclip/`
 
-#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `c024a7e019ba5a3839e59499706382f3`, 103879 bytes, verbatim)
+#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `3783bcf750b3c32ebeca77bef8a391fc`, 105582 bytes, verbatim)
 
 ````markdown
 # Third-party notices — Paperclip ports
@@ -3658,9 +3658,45 @@ SOFTWARE.
   refused); JARVIS memory-sleep criteria preserved
   verbatim (80000-case differential parity vs deleted Python, 0
   mismatches).
+
+## Dual-engine 113th batch A: death diagnosis core (2026-12-21)
+- sidecar/src/death-diagnosis.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE). IPC death.diagnosis
+  with global_legacy envelope guard (payload
+  space_id/death_diagnosis_space_id cross-space claim
+  refused); JARVIS death-diagnosis criteria preserved
+  verbatim (80000-case differential parity vs deleted Python, 0
+  mismatches).
+
+## Dual-engine 114th batch A: teach draft core (2026-12-21)
+- sidecar/src/teach-draft.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE). IPC teach.draft
+  with global_legacy envelope guard (payload
+  space_id/teach_draft_space_id cross-space claim
+  refused); JARVIS teach-draft criteria preserved
+  verbatim (80000-case differential parity vs deleted Python, 0
+  mismatches).
+
+## Dual-engine 115th batch A: log cluster core (2026-12-21)
+- sidecar/src/log-cluster.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE). IPC log.cluster
+  with real Space envelope guard (payload
+  space_id/log_cluster_space_id cross-space claim
+  refused); JARVIS log-cluster criteria preserved
+  verbatim (80000-case differential parity vs deleted Python, 0
+  mismatches).
 ````
 
-#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `0e17f3ebdf062d1aede96899963857fa`, 198202 bytes, verbatim)
+#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `634bc6e10680118df25acd58be594f31`, 204281 bytes, verbatim)
 
 ````json
 {
@@ -5936,6 +5972,75 @@ SOFTWARE.
         "src/kernels/memory/sleep.py"
       ],
       "wiring_status": "wired default on: memory sleep clustering judgement"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no verdict fabricated)",
+      "jarvis_path": "src/dual_engine/death_diagnosis.py",
+      "jarvis_paths": [
+        "src/dual_engine/death_diagnosis.py",
+        "sidecar/src/death-diagnosis.ts",
+        "src/observability/death_report.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine 113th batch A (2026-12-21): death-diagnosis judgement (spawn/planned/clean-exit/signal SIGKILL-known/probable-OOM/unknown, SIGBUS, SIGTERM, other-signal and nonzero-exit log-evidence branches, vanished probable-OOM/unlocated, located/confidence and evidence/follow-up selection, death-kind derivation priority) true-ported to TypeScript sole authority sidecar/src/death-diagnosis.ts (IPC death.diagnosis, global_legacy envelope guard, fail-closed no fallback); Python src/observability/death_report.py diagnose/_derive_death_kind judgement deleted, adapters only over src/dual_engine/death_diagnosis.py (log error-line text extraction stays Python; only typed facts -- death-kind category, presence booleans, exit/signal/RSS numeric facts, base-evidence codes, error-line presence state -- cross IPC; reason/killed_by/spawn_error/log text never cross). Validator judgement form after packages/shared/src/validators/*; JARVIS criteria preserved verbatim (80000-case differential parity vs deleted Python, 0 mismatches).",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/death-diagnosis.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/observability/death_report.py"
+      ],
+      "wiring_status": "wired default on: death diagnosis judgement"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no verdict fabricated)",
+      "jarvis_path": "src/dual_engine/teach_draft.py",
+      "jarvis_paths": [
+        "src/dual_engine/teach_draft.py",
+        "sidecar/src/teach-draft.ts",
+        "src/tasks/teach.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine 114th batch A (2026-12-21): teach-draft judgement (mouse_move interval/distance merging, adjacent wait merging with stats, typing-run step formation with forced manual-input/approval, pure-move no-step, per-kind step formation, risky key judgement, empty/too-many-steps gates, draft risk selection order) true-ported to TypeScript sole authority sidecar/src/teach-draft.ts (IPC teach.draft, global_legacy envelope guard, fail-closed no fallback); Python src/tasks/teach.py filter_events/summarize_events/draft_risks judgement deleted, adapters only over src/dual_engine/teach_draft.py (redaction stays Python and runs before extraction; only typed facts -- kind categories, numeric conversion outcomes, presence booleans, risky-key and title containment outcomes -- cross IPC; event bodies/typed text/urls/labels/keys/titles never cross). Validator judgement form after packages/shared/src/validators/*; JARVIS criteria preserved verbatim (80000-case differential parity vs deleted Python, 0 mismatches).",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/teach-draft.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/tasks/teach.py"
+      ],
+      "wiring_status": "wired default on: teach draft judgement"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no verdict fabricated)",
+      "jarvis_path": "src/dual_engine/log_cluster.py",
+      "jarvis_paths": [
+        "src/dual_engine/log_cluster.py",
+        "sidecar/src/log-cluster.ts",
+        "src/tech_ops/log_analysis.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine 115th batch A (2026-12-21): log-cluster judgement (input cap/truncation plan, level normalization WARN->WARNING and unknown->INFO, level counts in first-seen order, error count/rate, clustering by signature with per-cluster level counts and first/last timestamp selection, (-count, signature) ordering capped at 50 clusters, total/dropped-cross-space/cluster-total accounting) true-ported to TypeScript sole authority sidecar/src/log-cluster.ts (IPC log.cluster, real Space envelope guard, fail-closed no fallback); Python src/tech_ops/log_analysis.py analyze judgement deleted, adapter only over src/dual_engine/log_cluster.py (parsing/redaction/signature extraction stays Python; only typed facts -- presence, cross-Space comparison outcome, level category code, opaque signature index with sort rank, timestamp truthiness -- cross IPC; log text/signatures/samples/timestamp values/record Space values never cross). Validator judgement form after packages/shared/src/validators/*; JARVIS criteria preserved verbatim (80000-case differential parity vs deleted Python, 0 mismatches).",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/log-cluster.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/tech_ops/log_analysis.py"
+      ],
+      "wiring_status": "wired default on: log cluster judgement"
     }
   ],
   "note": "Per-module SBOM registration (source of truth for the ported-upstream components). Merged into the root CycloneDX SBOM docs/compliance/sbom-cyclonedx.json by scripts/generate_sbom.py (ported-components step reads this file); do not hand-edit the generated root inventory.",

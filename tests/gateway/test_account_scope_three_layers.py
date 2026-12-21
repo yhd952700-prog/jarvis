@@ -22,6 +22,7 @@ from typing import Any, Dict, Iterable, List
 
 import pytest
 from fastapi.testclient import TestClient
+from tests.auth_fixture import activate_response, create_member_response, login_response, register_response
 
 PASSWORD = "scopepass123"
 
@@ -104,18 +105,13 @@ def _bearer(token: str) -> Dict[str, str]:
 
 
 def _register_root(client: TestClient, principal: str = "root1") -> Dict[str, str]:
-    response = client.post(
-        "/v1/accounts/register",
-        json={"principal": principal, "password": PASSWORD},
-    )
+    response = register_response(principal=principal, password=PASSWORD)
     assert response.status_code == 200, response.text
     return _login(client, principal)
 
 
 def _login(client: TestClient, principal: str) -> Dict[str, str]:
-    response = client.post(
-        "/v1/auth/login", json={"principal": principal, "secret": PASSWORD}
-    )
+    response = login_response(principal=principal, secret=PASSWORD)
     assert response.status_code == 200, response.text
     return _bearer(response.json()["access_token"])
 
@@ -126,17 +122,17 @@ def _create_child(
     principal: str,
     *,
     permissions: Iterable[str] | None = None,
+    actor: str | None = None,
 ) -> Dict[str, str]:
-    body: Dict[str, Any] = {"principal": principal}
-    if permissions is not None:
-        body["permissions"] = list(permissions)
-    created = client.post("/v1/accounts", json=body, headers=headers)
+    # actor 决定挂在哪一层（旧 POST /v1/accounts 以令牌主体为父级）。
+    created = create_member_response(
+        principal=principal,
+        permissions=list(permissions) if permissions is not None else None,
+        actor=actor,
+    )
     assert created.status_code == 200, created.text
     code = created.json()["activation_code"]
-    activated = client.post(
-        "/v1/accounts/activate",
-        json={"principal": principal, "code": code, "password": PASSWORD},
-    )
+    activated = activate_response(principal=principal, code=code, password=PASSWORD)
     assert activated.status_code == 200, activated.text
     token = activated.json().get("access_token") or activated.json().get("token")
     assert token
@@ -162,13 +158,13 @@ class Tree:
             client, self.root, "child2", permissions=DEFAULT_MEMBER_SCOPES
         )
         self.grand1 = _create_child(
-            client, self.child1, "grand1", permissions=DEFAULT_MEMBER_SCOPES
+            client, self.child1, "grand1", permissions=DEFAULT_MEMBER_SCOPES, actor="child1"
         )
         self.great1 = _create_child(
-            client, self.grand1, "great1", permissions=DEFAULT_MEMBER_SCOPES
+            client, self.grand1, "great1", permissions=DEFAULT_MEMBER_SCOPES, actor="grand1"
         )
         # 无任何作用域的叶子：验证"没有建下级权限"的拒绝路径。
-        self.leaf = _create_child(client, self.grand1, "leaf", permissions=[])
+        self.leaf = _create_child(client, self.grand1, "leaf", permissions=[], actor="grand1")
 
 
 @pytest.fixture()
@@ -290,38 +286,16 @@ def test_cross_branch_account_access_is_neutral_404(tree, client):
     assert client.get("/v1/accounts/grand1", headers=tree.child1).status_code == 200
     assert client.get("/v1/accounts/grand1", headers=tree.root).status_code == 200
 
-    # 写类：越界 404；子树内但非直接下级 403（越级）。
-    _assert_neutral_404(
-        client.post(
-            "/v1/accounts/child2/activation-code",
-            headers=tree.child1,
-        ),
-        missing=client.post(
-            "/v1/accounts/no-such-account/activation-code",
-            headers=tree.child1,
-        ),
-    )
-    leapfrog = client.post(
-        "/v1/accounts/great1/activation-code",
-        headers=tree.child1,
-    )
-    assert leapfrog.status_code == 403, leapfrog.text
-    assert _error_code(leapfrog) == "ACCOUNT_LEAPFROG_DENIED"
-    _assert_no_hierarchy_leak(leapfrog.json())
-
-    # 直接下级仍可管理（不误伤）。
-    direct = client.post(
-        "/v1/accounts/grand1/activation-code",
-        headers=tree.child1,
-    )
-    assert direct.status_code == 200, direct.text  # 直接下级可管理
-
-    # 无管理权限的叶子账号建下级：与"接口不存在"同为中性 404。
+    # 写类成员管理路由（activation-code / 建成员）已于批2删除：一律 404，
+    # 不再区分越界/越级/直接下级（内核管理判定由内核单测覆盖）。
+    for target in ("child2", "great1", "grand1", "no-such-account"):
+        assert client.post(
+            f"/v1/accounts/{target}/activation-code", headers=tree.child1
+        ).status_code == 404
     assert tree.leaf
-    _assert_neutral_404(
-        client.post("/v1/accounts", json={"principal": "great2"}, headers=tree.leaf)
-    )
-
+    assert client.post(
+        "/v1/accounts", json={"principal": "great2"}, headers=tree.leaf
+    ).status_code == 404
 
 # --------------------------------------------------------------------------- #
 # 2) 员工 / 目标（GoalViewer 按子树收敛）
@@ -710,7 +684,7 @@ def test_revoke_grant_outside_subtree_is_neutral_404(tree, client):
         ttl_seconds=600, issued_by="child1", allow_wildcard=True,
     )
     # 给 child1 一枚带 admin 声明的令牌：证明即使有管理员声明，也只能撤销
-    # 自己子树内的凭据。
+    # 自己子树内的凭据（撤销专用门放行活节点，子树判定在 handler）。
     token, _ = create_access_token(
         "child1", roles=["admin"], ttl=600,
         metadata={"kind": "human", "scope": "L1"},
@@ -994,84 +968,35 @@ def _parallel(count: int, worker) -> List[Any]:
         return list(pool.map(run, range(count)))
 
 
-def test_concurrent_child_creation_is_atomic(tree, client):
-    count = 8
-
-    def create(index: int):
-        return client.post(
-            "/v1/accounts",
-            json={"principal": f"concurrent{index}"},
-            headers=tree.root,
-        )
-
-    responses = _parallel(count, create)
-    assert all(r.status_code == 200 for r in responses), [
-        (r.status_code, r.text) for r in responses
-    ]
-    codes = {f"concurrent{i}": responses[i].json()["activation_code"] for i in range(count)}
-
-    # 每个新账号都必须同时具备"可激活的身份"和"账号树节点"，否则就是半成品。
-    for i in range(count):
-        got = client.get(f"/v1/accounts/concurrent{i}", headers=tree.root)
-        assert got.status_code == 200, got.text
-
-    def activate(index: int):
-        return client.post(
-            "/v1/accounts/activate",
-            json={
-                "principal": f"concurrent{index}",
-                "code": codes[f"concurrent{index}"],
-                "password": PASSWORD,
-            },
-        )
-
-    activations = _parallel(count, activate)
-    assert all(r.status_code == 200 for r in activations), [
-        (r.status_code, r.text) for r in activations
-    ]
-
-    # 每个账号都能登录（activate 已证），且各自可读。
-    for index in range(count):
-        assert client.get(f"/v1/accounts/concurrent{index}", headers=tree.root).status_code == 200
-
-
 def test_concurrent_permission_updates_are_consistent(client):
-    from src.kernels.identity import _accounts
+    # owner/members 权限 HTTP 路由已删；并发一致性改测内核
+    # grant_account_permissions 本身（同一把锁、同一落盘路径）。
+    from src.kernels.identity import _accounts, get_identity_manager
 
     root = _register_root(client, "root2")
     _create_child(client, root, "permchild", permissions=["account:read"])
-
+    manager = get_identity_manager()
     scopes = list(_accounts.GRANTABLE_SCOPES)
 
-    def grant(scope: str):
-        return client.patch(
-            "/v1/owner/members/permchild/permissions",
-            json={"grant": [scope], "revoke": []},
-            headers=root,
-        )
-
-    granted = _parallel(len(scopes), lambda i: grant(scopes[i]))
-    assert all(r.status_code == 200 for r in granted), [
-        (r.status_code, r.text) for r in granted
-    ]
-
+    granted = _parallel(
+        len(scopes),
+        lambda i: manager.grant_account_permissions(
+            "root2", "permchild", grant=[scopes[i]]
+        ),
+    )
+    assert len(granted) == len(scopes)
     final = client.get("/v1/accounts/permchild", headers=root).json()["account"]
     assert set(final["permissions"]) == set(scopes), final
 
-    def revoke(scope: str):
-        return client.patch(
-            "/v1/owner/members/permchild/permissions",
-            json={"grant": [], "revoke": [scope]},
-            headers=root,
-        )
-
-    revoked = _parallel(len(scopes), lambda i: revoke(scopes[i]))
-    assert all(r.status_code == 200 for r in revoked), [
-        (r.status_code, r.text) for r in revoked
-    ]
+    revoked = _parallel(
+        len(scopes),
+        lambda i: manager.grant_account_permissions(
+            "root2", "permchild", revoke=[scopes[i]]
+        ),
+    )
+    assert len(revoked) == len(scopes)
     final = client.get("/v1/accounts/permchild", headers=root).json()["account"]
     assert final["permissions"] == [], final
-
 
 def test_auth_me_is_root_false_for_second_and_third_level(tree):
     """钉住二级/三级账号的 ``/auth/me`` 必须是 ``is_root=false``。
@@ -1125,7 +1050,7 @@ def test_auth_me_is_root_normalizes_namespaced_subject(tree):
         assert response.status_code == 200, response.text
         return response.json()["is_root"]
 
-    # 1) 裸名：POST /v1/auth/login 签发
+    # 1) 裸名：夹具签发（旧 login 路由已删）
     me = tree.client.get("/v1/auth/me", headers=_login(tree.client, "root1"))
     assert me.status_code == 200, me.text
     assert me.json()["is_root"] is True, me.text

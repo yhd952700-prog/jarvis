@@ -221,172 +221,130 @@ def diagnose(
 ) -> dict[str, Any]:
     """死因诊断：located 要求能说清“什么杀死了进程”并有证据支撑。
 
-    规则（按优先级）：
-    1. 拉起失败 → 定位，拉起错误本身就是死因。
-    2. planned 替换 → 定位，死因即替换原因（调用方传入的 reason）。
-    3. 干净退出 0 → 定位。
-    4. 信号杀死 → 定位（死因是信号本身；killer 未知时照实写 + follow_up）。
-       SIGKILL + RSS 峰值 ≥ 90% 上限 → probable OOM-kill；SIGBUS → probable
-       mmap 写失败（磁盘配额 / 磁盘满，R1 实测根因）。
-    5. 非零退出 + 日志尾有报错行 → 定位（probable，附最后报错行）。
-    6. 非零退出 + 无日志证据 → 未定位。
-    7. 进程凭空消失（无退出信息）→ RSS 峰值 ≥ 90% 上限时 probable OOM-kill，
-       否则未定位。
+    判定唯一权威是 TS 核心 ``sidecar/src/death-diagnosis.ts``
+    （IPC ``death.diagnosis``，dual-engine 113A）；本函数只提取
+    typed facts（类别/在位布尔/数值事实/基础证据码/报错行在位）
+    并按 verdict code 在本地回填 reason / killed_by /
+    spawn_error / 日志报错行原文——这些文本不进 IPC。核心不可用
+    fail-closed 抛错，绝不编造诊断。规则优先级（拉起失败 >
+    planned > 干净退出 > 信号 > 非零退出 > 凭空消失）与
+    SIGKILL+RSS≥90% 上限疑 OOM、SIGBUS 疑 mmap 写失败等口径
+    全在 TS 核心，Python 旧判定已删。
     """
+    from src.dual_engine.death_diagnosis import judge_diagnose
+
     tail = log_tail or []
     sig = signal_name or _signal_name(signal_number)
-    evidence: list[str] = []
-    follow_up: list[str] = []
+    # 基础证据按旧顺序预渲染：格式错误（如心跳年龄非数值）
+    # 在旧位置抛出；其余证据/cause/follow_up 按 verdict code 回填。
+    base_rendered: dict[str, str] = {}
     if rss_peak_kb is not None:
-        evidence.append(f"RSS peak {rss_peak_kb} KB")
+        base_rendered["rss_peak"] = f"RSS peak {rss_peak_kb} KB"
     if rss_limit_kb is not None:
-        evidence.append(f"RSS limit {rss_limit_kb} KB")
+        base_rendered["rss_limit"] = f"RSS limit {rss_limit_kb} KB"
     if heartbeat_age_seconds is not None:
-        evidence.append(f"last heartbeat {heartbeat_age_seconds:.1f}s before death")
+        base_rendered["heartbeat"] = (
+            f"last heartbeat {heartbeat_age_seconds:.1f}s before death")
     if tail:
-        evidence.append(f"log tail {len(tail)} lines captured")
+        base_rendered["log_tail"] = f"log tail {len(tail)} lines captured"
 
-    if spawn_error:
-        return {
-            "located": True,
-            "cause": f"spawn failed: {spawn_error}",
-            "confidence": "certain",
-            "evidence": [*evidence, f"spawn error: {spawn_error}"],
-            "follow_up": ["check the spawn command, interpreter path and permissions"],
-        }
-    if planned:
-        cause = reason or "planned restart (no reason recorded)"
-        return {
-            "located": True,
-            "cause": f"planned restart: {cause}",
-            "confidence": "certain",
-            "evidence": [*evidence, f"planned: {cause}"],
-            "follow_up": [],
-        }
-    if death_kind == "clean_exit" or exit_code == 0:
-        return {
-            "located": True,
-            "cause": "clean exit (code 0)",
-            "confidence": "certain",
-            "evidence": evidence,
-            "follow_up": [],
-        }
-    if signal_number is not None:
-        sig_label = f"{sig} (signal {signal_number})" if sig else f"signal {signal_number}"
-        if signal_number == signal.SIGKILL:
-            if killed_by:
-                return {
-                    "located": True,
-                    "cause": f"killed by SIGKILL (signal 9) from {killed_by}",
-                    "confidence": "certain",
-                    "evidence": [*evidence, f"killed_by: {killed_by}"],
-                    "follow_up": [],
-                }
-            if (
-                rss_peak_kb is not None
-                and rss_limit_kb is not None
-                and rss_peak_kb >= 0.9 * rss_limit_kb
-            ):
-                return {
-                    "located": True,
-                    "cause": (
-                        f"probable OOM-kill: SIGKILL with RSS peak {rss_peak_kb} KB "
-                        f">= 90% of limit {rss_limit_kb} KB"
-                    ),
-                    "confidence": "probable",
-                    "evidence": [*evidence, "no known killer; RSS near limit"],
-                    "follow_up": ["confirm via dmesg / kernel log (oom-killer)"],
-                }
-            return {
-                "located": True,
-                "cause": "killed by SIGKILL (signal 9) from an unknown sender",
-                "confidence": "certain",
-                "evidence": [*evidence, "killer unknown; no in-process fault signature"],
-                "follow_up": [
-                    "identify the SIGKILL sender (operator / watchdog / OOM-killer)",
-                    "check dmesg for oom-killer activity",
-                ],
-            }
-        if signal_number == signal.SIGBUS:
-            return {
-                "located": True,
-                "cause": (
-                    "killed by SIGBUS (signal 7): probable mmap write failure "
-                    "(disk quota exceeded / disk full on a WAL-backed store)"
-                ),
-                "confidence": "probable",
-                "evidence": [*evidence, "SIGBUS is the R1-recorded quota-death signature"],
-                "follow_up": [
-                    "check disk quota (Errno 122) and free space on the data volume",
-                    "check the process log tail for sqlite / mmap write errors",
-                ],
-            }
-        if signal_number == signal.SIGTERM:
-            cause = "terminated by SIGTERM (signal 15)"
-            if killed_by:
-                cause += f" from {killed_by}"
-            else:
-                follow_up.append("identify the SIGTERM sender (operator / supervisor / watchdog)")
-            return {
-                "located": True,
-                "cause": cause,
-                "confidence": "certain",
-                "evidence": [*evidence, f"killed_by: {killed_by or 'unknown'}"],
-                "follow_up": follow_up,
-            }
-        error_line = _last_error_line(tail)
-        cause = f"killed by {sig_label}"
-        if error_line:
-            cause += f"; last log error: {error_line}"
-            evidence.append(f"last log error: {error_line}")
-        return {
-            "located": True,
-            "cause": cause,
-            "confidence": "probable" if error_line else "certain",
-            "evidence": evidence,
-            "follow_up": [],
-        }
-    if exit_code is not None:
-        error_line = _last_error_line(tail)
-        if error_line:
-            return {
-                "located": True,
-                "cause": f"exit code {exit_code}; last log error: {error_line}",
-                "confidence": "probable",
-                "evidence": [*evidence, f"exit code {exit_code}", f"last log error: {error_line}"],
-                "follow_up": [],
-            }
-        return {
-            "located": False,
-            "cause": f"exit code {exit_code} with no log evidence of the root cause",
-            "confidence": "unknown",
-            "evidence": [*evidence, f"exit code {exit_code}", "log tail has no error line"],
-            "follow_up": [
-                "inspect the full process log (not just the last 50 lines)",
-                "reproduce with the same command and capture stderr",
-            ],
-        }
-    if rss_peak_kb is not None and rss_limit_kb is not None and rss_peak_kb >= 0.9 * rss_limit_kb:
-        return {
-            "located": True,
-            "cause": (
-                f"process vanished with no exit status; probable OOM-kill "
-                f"(RSS peak {rss_peak_kb} KB >= 90% of limit {rss_limit_kb} KB)"
-            ),
-            "confidence": "probable",
-            "evidence": [*evidence, "no exit status available (process already gone)"],
-            "follow_up": ["confirm via dmesg / kernel log (oom-killer)"],
-        }
+    verdict = judge_diagnose(
+        death_kind=death_kind,
+        planned=planned,
+        reason_present=bool(reason),
+        killed_by_present=bool(killed_by),
+        spawn_error_present=bool(spawn_error),
+        exit_code=exit_code,
+        signal_number=signal_number,
+        rss_peak_kb=rss_peak_kb,
+        rss_limit_kb=rss_limit_kb,
+        base_evidence=list(base_rendered),
+        extract_error_line=lambda: _last_error_line(tail),
+    )
+    error_line = verdict.get("error_line")
+    planned_cause = reason or "planned restart (no reason recorded)"
+    sig_label = (
+        f"{sig} (signal {signal_number})" if sig
+        else f"signal {signal_number}")
+    cause_by_code = {
+        "spawn_failed": f"spawn failed: {spawn_error}",
+        "planned": f"planned restart: {planned_cause}",
+        "clean_exit": "clean exit (code 0)",
+        "sigkill_known": (
+            f"killed by SIGKILL (signal 9) from {killed_by}"),
+        "sigkill_oom": (
+            f"probable OOM-kill: SIGKILL with RSS peak {rss_peak_kb} KB "
+            f">= 90% of limit {rss_limit_kb} KB"),
+        "sigkill_unknown": (
+            "killed by SIGKILL (signal 9) from an unknown sender"),
+        "sigbus": (
+            "killed by SIGBUS (signal 7): probable mmap write failure "
+            "(disk quota exceeded / disk full on a WAL-backed store)"),
+        "sigterm_known": (
+            f"terminated by SIGTERM (signal 15) from {killed_by}"),
+        "sigterm_unknown": "terminated by SIGTERM (signal 15)",
+        "signal_error": f"killed by {sig_label}; last log error: {error_line}",
+        "signal_plain": f"killed by {sig_label}",
+        "exit_error": f"exit code {exit_code}; last log error: {error_line}",
+        "exit_no_evidence": (
+            f"exit code {exit_code} with no log evidence of the root cause"),
+        "vanished_oom": (
+            "process vanished with no exit status; probable OOM-kill "
+            f"(RSS peak {rss_peak_kb} KB >= 90% of limit {rss_limit_kb} KB)"),
+        "vanished_unknown": (
+            "process vanished with no exit status, no signal and no "
+            "log evidence"),
+    }
+    evidence_by_code = {
+        **base_rendered,
+        "spawn_error": f"spawn error: {spawn_error}",
+        "planned": f"planned: {planned_cause}",
+        "killed_by": f"killed_by: {killed_by}",
+        "oom_no_killer": "no known killer; RSS near limit",
+        "killer_unknown": "killer unknown; no in-process fault signature",
+        "sigbus_signature": "SIGBUS is the R1-recorded quota-death signature",
+        "killed_by_or_unknown": f"killed_by: {killed_by or 'unknown'}",
+        "last_log_error": f"last log error: {error_line}",
+        "exit_code": f"exit code {exit_code}",
+        "log_no_error": "log tail has no error line",
+        "no_exit_status": "no exit status available (process already gone)",
+    }
+    follow_up_by_code = {
+        "spawn_check": (
+            "check the spawn command, interpreter path and permissions"),
+        "oom_dmesg": "confirm via dmesg / kernel log (oom-killer)",
+        "sigkill_sender": (
+            "identify the SIGKILL sender (operator / watchdog / "
+            "OOM-killer)"),
+        "sigkill_dmesg": "check dmesg for oom-killer activity",
+        "quota_check": (
+            "check disk quota (Errno 122) and free space on the "
+            "data volume"),
+        "log_check": (
+            "check the process log tail for sqlite / mmap write errors"),
+        "sigterm_sender": (
+            "identify the SIGTERM sender (operator / supervisor / "
+            "watchdog)"),
+        "inspect_log": (
+            "inspect the full process log (not just the last 50 lines)"),
+        "reproduce": "reproduce with the same command and capture stderr",
+        "vanished_dmesg": (
+            "check dmesg / kernel log for oom-killer or segfault entries"),
+        "vanished_heartbeat": (
+            "check the watchdog log for the last probe result before "
+            "the death"),
+        "vanished_reboot": (
+            "check whether the host rebooted (uptime / btime) around "
+            "the death time"),
+    }
     return {
-        "located": False,
-        "cause": "process vanished with no exit status, no signal and no log evidence",
-        "confidence": "unknown",
-        "evidence": evidence,
-        "follow_up": [
-            "check dmesg / kernel log for oom-killer or segfault entries",
-            "check the watchdog log for the last probe result before the death",
-            "check whether the host rebooted (uptime / btime) around the death time",
-        ],
+        "located": bool(verdict["located"]),
+        "cause": cause_by_code[verdict["cause_code"]],
+        "confidence": verdict["confidence"],
+        "evidence": [evidence_by_code[code]
+                     for code in verdict["evidence_codes"]],
+        "follow_up": [follow_up_by_code[code]
+                      for code in verdict["follow_up_codes"]],
     }
 
 
@@ -397,17 +355,16 @@ def _derive_death_kind(
     signal_number: int | None,
     spawn_error: str | None,
 ) -> str:
-    if spawn_error:
-        return "spawn_failed"
-    if planned:
-        return "planned_restart"
-    if exit_code == 0:
-        return "clean_exit"
-    if signal_number is not None:
-        return "signal"
-    if exit_code is not None:
-        return "exit_nonzero"
-    return "vanished"
+    """死亡类别判定同归 TS 核心（dual-engine 113A）；
+    spawn_error 原文不进 IPC，只传在位布尔。"""
+    from src.dual_engine.death_diagnosis import judge_derive_kind
+
+    return judge_derive_kind(
+        planned=planned,
+        spawn_error_present=bool(spawn_error),
+        exit_code=exit_code,
+        signal_number=signal_number,
+    )
 
 
 def build_report(

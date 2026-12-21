@@ -33,7 +33,7 @@ def _action(capability_id="python_compute", code="result = 1 + 1", scope="L1", i
 def test_local_python_tool_executes_real_code():
     """python_compute runs the code and returns the real computed value."""
     registry = build_local_tool_registry()
-    executor = ActionExecutor(capability_executor=ToolRouter(registry).as_capability_executor())
+    executor = ActionExecutor(capability_executor=ToolRouter(registry).as_capability_executor(space_id="space-local-tool-test"))
 
     result = executor.execute(_action(code="result = sum(i * i for i in range(1, 11))"))
     assert result.success is True
@@ -46,7 +46,7 @@ def test_local_python_tool_executes_real_code():
 def test_local_python_tool_rejects_unsafe_code():
     """The sandbox must reject import/open/eval — not execute it silently."""
     registry = build_local_tool_registry()
-    executor = ActionExecutor(capability_executor=ToolRouter(registry).as_capability_executor())
+    executor = ActionExecutor(capability_executor=ToolRouter(registry).as_capability_executor(space_id="space-local-tool-test"))
 
     result = executor.execute(_action(code="import os; os.system('echo pwned')"))
     assert result.success is False
@@ -57,7 +57,7 @@ def test_local_python_tool_rejects_unsafe_code():
 def test_local_tool_fails_honestly_when_not_registered():
     """Without a registered tool, fail loudly — never pretend success."""
     registry = ToolRegistry()  # default: no local tools
-    executor = ActionExecutor(capability_executor=ToolRouter(registry).as_capability_executor())
+    executor = ActionExecutor(capability_executor=ToolRouter(registry).as_capability_executor(space_id="space-local-tool-test"))
 
     result = executor.execute(_action())
     assert result.success is False
@@ -79,7 +79,7 @@ def test_register_default_local_tools_is_idempotent():
 def test_expression_input_is_evaluated_to_real_value():
     """A bare `expression` is wrapped and really evaluated."""
     registry = build_local_tool_registry()
-    executor = ActionExecutor(capability_executor=ToolRouter(registry).as_capability_executor())
+    executor = ActionExecutor(capability_executor=ToolRouter(registry).as_capability_executor(space_id="space-local-tool-test"))
 
     result = executor.execute(_action(inputs={"expression": "7 * 6"}))
     assert result.success is True
@@ -89,7 +89,7 @@ def test_expression_input_is_evaluated_to_real_value():
 def test_directive_goal_is_extracted_and_executed():
     """A goal carrying a `python:` directive has its payload executed."""
     registry = build_local_tool_registry()
-    executor = ActionExecutor(capability_executor=ToolRouter(registry).as_capability_executor())
+    executor = ActionExecutor(capability_executor=ToolRouter(registry).as_capability_executor(space_id="space-local-tool-test"))
 
     result = executor.execute(
         _action(inputs={"goal": "python: result = sum(range(1, 11))"})
@@ -101,7 +101,7 @@ def test_directive_goal_is_extracted_and_executed():
 def test_empty_execution_is_not_reported_as_success():
     """跑完但没产出答案 = 失败；不能把空结果当成 completed。"""
     registry = build_local_tool_registry()
-    executor = ActionExecutor(capability_executor=ToolRouter(registry).as_capability_executor())
+    executor = ActionExecutor(capability_executor=ToolRouter(registry).as_capability_executor(space_id="space-local-tool-test"))
 
     result = executor.execute(_action(code="128 + 64"))
     assert result.success is False
@@ -111,7 +111,7 @@ def test_empty_execution_is_not_reported_as_success():
 def test_print_only_execution_returns_printed_answer():
     """只 print 不赋值也应把打印内容作为答案返回。"""
     registry = build_local_tool_registry()
-    executor = ActionExecutor(capability_executor=ToolRouter(registry).as_capability_executor())
+    executor = ActionExecutor(capability_executor=ToolRouter(registry).as_capability_executor(space_id="space-local-tool-test"))
 
     result = executor.execute(_action(code="print(128 + 64)"))
     assert result.success is True
@@ -121,7 +121,7 @@ def test_print_only_execution_returns_printed_answer():
 def test_prose_goal_without_code_is_rejected_honestly():
     """Prose is never guessed into Python — the capability asks for code."""
     registry = build_local_tool_registry()
-    executor = ActionExecutor(capability_executor=ToolRouter(registry).as_capability_executor())
+    executor = ActionExecutor(capability_executor=ToolRouter(registry).as_capability_executor(space_id="space-local-tool-test"))
 
     result = executor.execute(_action(inputs={"goal": "calculate the sum of squares"}))
     assert result.success is False

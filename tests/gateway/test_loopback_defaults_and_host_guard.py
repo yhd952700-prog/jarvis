@@ -105,6 +105,7 @@ def test_explicit_wildcard_bind_enables_ip_literal_access(monkeypatch):
 
 
 # ==================== Host / Origin 校验 ====================
+# 写探针用保留端点 POST /v1/auth/logout（原 login 路由已于批2删除）。
 
 
 @pytest.fixture
@@ -137,7 +138,7 @@ def test_loopback_host_with_port_is_accepted(client):
 
 def test_cross_site_write_origin_is_403(client):
     resp = client.post(
-        "/v1/auth/login",
+        "/v1/auth/logout",
         json={"username": "x", "password": "y"},
         headers={"Origin": "http://evil.example.com"},
     )
@@ -147,7 +148,7 @@ def test_cross_site_write_origin_is_403(client):
 
 def test_same_origin_write_is_not_blocked(client):
     resp = client.post(
-        "/v1/auth/login",
+        "/v1/auth/logout",
         json={"username": "x", "password": "y"},
         headers={"Origin": "http://127.0.0.1:8080"},
     )
@@ -157,7 +158,7 @@ def test_same_origin_write_is_not_blocked(client):
 def test_ip_origin_with_other_port_is_403(client):
     """同主机但端口不同不是同源：不能因为主机是 127.0.0.1 就放行。"""
     resp = client.post(
-        "/v1/auth/login",
+        "/v1/auth/logout",
         json={"username": "x", "password": "y"},
         headers={"Origin": "http://127.0.0.1:9999"},
     )
@@ -169,7 +170,7 @@ def test_ip_origin_with_https_scheme_is_403(client):
     """同主机/同端口但协议不同也不是同源。"""
     for origin in ("https://127.0.0.1", "https://127.0.0.1:8080"):
         resp = client.post(
-            "/v1/auth/login",
+            "/v1/auth/logout",
             json={"username": "x", "password": "y"},
             headers={"Origin": origin},
         )
@@ -193,7 +194,7 @@ def test_configured_domain_origin_is_exact_match(monkeypatch, tmp_path):
 
     with TestClient(get_app()) as test_client:
         exact = test_client.post(
-            "/v1/auth/login",
+            "/v1/auth/logout",
             json={"username": "x", "password": "y"},
             headers={"Origin": "https://console.example.com"},
         )
@@ -204,7 +205,7 @@ def test_configured_domain_origin_is_exact_match(monkeypatch, tmp_path):
             "http://console.example.com",
         ):
             resp = test_client.post(
-                "/v1/auth/login",
+                "/v1/auth/logout",
                 json={"username": "x", "password": "y"},
                 headers={"Origin": origin},
             )
@@ -310,7 +311,7 @@ def test_production_loopback_same_port_write_is_allowed(monkeypatch, tmp_path):
             "http://[::1]:8137",
         ):
             response = test_client.post(
-                "/v1/auth/login",
+                "/v1/auth/logout",
                 json={"username": "x", "password": "y"},
                 headers={"Origin": origin},
             )
@@ -318,7 +319,7 @@ def test_production_loopback_same_port_write_is_allowed(monkeypatch, tmp_path):
 
         # 非回环来源继续拒绝，行为不变。
         evil = test_client.post(
-            "/v1/auth/login",
+            "/v1/auth/logout",
             json={"username": "x", "password": "y"},
             headers={"Origin": "http://evil.example"},
         )
@@ -327,7 +328,7 @@ def test_production_loopback_same_port_write_is_allowed(monkeypatch, tmp_path):
 
         # 回环但端口不是本次实际监听端口：仍然 403。
         wrong_port = test_client.post(
-            "/v1/auth/login",
+            "/v1/auth/logout",
             json={"username": "x", "password": "y"},
             headers={"Origin": "http://127.0.0.1:9999"},
         )
@@ -344,7 +345,7 @@ def test_production_loopback_origin_from_remote_peer_is_403(monkeypatch, tmp_pat
         client=("10.0.0.5", 50000),
     ) as test_client:
         response = test_client.post(
-            "/v1/auth/login",
+            "/v1/auth/logout",
             json={"username": "x", "password": "y"},
             headers={"Origin": "http://127.0.0.1:8137"},
         )
@@ -366,13 +367,13 @@ def test_production_same_origin_loopback_allowed_despite_env_port_mismatch(
     ) as test_client:
         for origin in ("http://127.0.0.1:9999", "http://localhost:9999"):
             response = test_client.post(
-                "/v1/auth/login",
+                "/v1/auth/logout",
                 json={"username": "x", "password": "y"},
                 headers={"Origin": origin},
             )
             assert response.status_code != 403, (origin, response.text)
         evil = test_client.post(
-            "/v1/auth/login",
+            "/v1/auth/logout",
             json={"username": "x", "password": "y"},
             headers={"Origin": "http://evil.example"},
         )
@@ -384,7 +385,7 @@ def test_production_same_origin_loopback_allowed_despite_env_port_mismatch(
         client=("10.0.0.5", 50000),
     ) as remote_client:
         response = remote_client.post(
-            "/v1/auth/login",
+            "/v1/auth/logout",
             json={"username": "x", "password": "y"},
             headers={"Origin": "http://127.0.0.1:9999"},
         )
@@ -427,7 +428,7 @@ def test_production_lan_same_origin_write_is_allowed(monkeypatch, tmp_path):
         client=("192.168.1.20", 50000),
     ) as test_client:
         response = test_client.post(
-            "/v1/auth/login",
+            "/v1/auth/logout",
             json={"username": "x", "password": "y"},
             headers={
                 "Origin": "http://192.168.1.20:8137",
@@ -450,7 +451,7 @@ def test_production_lan_cross_site_write_is_still_403(monkeypatch, tmp_path):
     ) as test_client:
         for origin in ("http://evil.example.com", "https://192.168.1.20:8137"):
             response = test_client.post(
-                "/v1/auth/login",
+                "/v1/auth/logout",
                 json={"username": "x", "password": "y"},
                 headers={"Origin": origin},
             )
@@ -459,7 +460,7 @@ def test_production_lan_cross_site_write_is_still_403(monkeypatch, tmp_path):
 
         # 同主机但端口不是本次实际监听端口：也不是同源。
         wrong_port = test_client.post(
-            "/v1/auth/login",
+            "/v1/auth/logout",
             json={"username": "x", "password": "y"},
             headers={"Origin": "http://192.168.1.20:9999"},
         )
@@ -475,7 +476,7 @@ def test_loopback_bind_does_not_open_lan_origin(monkeypatch, tmp_path):
         client=("127.0.0.1", 50000),
     ) as test_client:
         response = test_client.post(
-            "/v1/auth/login",
+            "/v1/auth/logout",
             json={"username": "x", "password": "y"},
             headers={"Origin": "http://192.168.1.20:8137"},
         )
@@ -610,9 +611,14 @@ def test_websocket_routes_must_not_bypass_the_host_guard(client):
 
 
 def test_gateway_websocket_handshake_is_denied_and_the_channel_is_legacy_only(client):
-    """钉住当前真实状态：网关只有 a2a 状态通道一条 WS 路由（经 HostGuard）；
+    """钉住当前真实状态：网关无任何 WS 路由——a2a 状态通道
+    /v1/a2a/ws/status 已随遗留清理批5 删除（Hughes 批准）；
     无鉴权事件通道 /ws/events 已删除（replace9），网关与 legacy 均无。"""
-    assert _websocket_route_paths(client.app.routes) == ["/v1/a2a/ws/status"]
+    assert _websocket_route_paths(client.app.routes) == []
+
+    with pytest.raises(WebSocketDisconnect):
+        with client.websocket_connect("/v1/a2a/ws/status") as websocket:
+            websocket.send_text("ping")
 
     # 无匹配路由时 Starlette 直接发 ``websocket.close``（不 accept）：TestClient
     # 里表现为 ``WebSocketDisconnect``；真实网络栈上是 HTTP 403（见下面的实测）。

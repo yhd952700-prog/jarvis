@@ -79,12 +79,8 @@ def _register_human(principal: str, password: str = PASSWORD, **kwargs):
 
 
 def _login(client: TestClient, principal: str = "xin.hongda", **extra) -> str:
-    response = client.post(
-        "/v1/auth/login",
-        json={"principal": principal, "secret": PASSWORD, **extra},
-    )
-    assert response.status_code == 200, response.text
-    return response.json()["access_token"]
+    # 登录 HTTP 路由已删（批2）；锁屏方案 A：authenticate() 内部保留。
+    return auth.authenticate(principal, PASSWORD, **extra)["access_token"]
 
 
 #: 一个登录后才可用的受保护端点，用作"闸门是否放行"的探针。
@@ -234,25 +230,14 @@ class TestOtherTokenReadersUseTheSameRule:
 
 
 class TestAuthConfigDisclosure:
-    def test_public_config_does_not_leak_server_filesystem_paths(self, client, auth_env):
-        # /v1/auth/config 是公开端点。历史上它一度带上过诊断字段（算法/库版本/
-        # 请求头回显），那些字段在定位完"托管网关改写 Authorization"这一根因后
-        # 已被摘除 —— 公开端点每多一个字段就是多一分暴露面。本用例保留的只是那
-        # 条**不变量**：任何情况下都不得泄露服务端路径。
-        raw = client.get("/v1/auth/config").text
-        assert "site-packages" not in raw
-        assert "library_path" not in raw
+    """GET /v1/auth/config 已随登录面删除（批2）：公开面不再有此端点。"""
 
-    def test_public_config_has_no_diagnostic_or_probe_fields(self, client, auth_env):
-        # 反回潮：诊断/回显字段不得再回到公开端点上。
-        body = client.get("/v1/auth/config").json()
-        assert "diagnostics" not in body
-        assert "request_probe" not in body
-
-    def test_public_config_never_echoes_the_caller_token(self, client, auth_env):
+    def test_config_route_is_gone_and_leaks_nothing(self, client, auth_env):
         _register_human("xin.hongda")
         token = _login(client)
-        text = client.get(
+        response = client.get(
             "/v1/auth/config", headers={STANDARD_TOKEN_HEADER: f"Bearer {token}"}
-        ).text
-        assert token not in text
+        )
+        assert response.status_code == 404, response.text
+        assert token not in response.text
+        assert "site-packages" not in response.text

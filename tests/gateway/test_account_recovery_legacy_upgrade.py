@@ -16,6 +16,7 @@ from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
+from tests.auth_fixture import create_member_response, login_response, register_response
 
 PASSWORD = "initpass123"
 NEW_PASSWORD = "resetpass456"
@@ -76,16 +77,11 @@ def _proof_headers(kind: str = "handoff") -> dict:
 
 
 def _register(client: TestClient, principal: str = "alice", password: str = PASSWORD):
-    return client.post(
-        "/v1/accounts/register",
-        json={"principal": principal, "password": password},
-    )
+    return register_response(principal=principal, password=password)
 
 
 def _login(client: TestClient, principal: str, password: str):
-    return client.post(
-        "/v1/auth/login", json={"principal": principal, "secret": password}
-    )
+    return login_response(principal=principal, secret=password)
 
 
 def _token(client: TestClient, principal: str, password: str) -> str:
@@ -118,77 +114,40 @@ def _local_recovery_file() -> Path:
 
 
 def test_legacy_root_can_reissue_recovery_code_after_login(env):
-    """老根登录后补发 → 新码立刻可用 → 二次失效，且响应不展示有效期。"""
+    """rotate/config/reset HTTP 路由已删（批2）；内核补发恢复码仍可用。"""
     manager = _make_legacy_root()
     from src.gateway.main import get_app
 
     with TestClient(get_app()) as client:
-        config = client.get("/v1/auth/config").json()
-        # 事实一致：根存在，但确实没有恢复码 → available=false，可本机自救。
-        assert config["recovery"]["available"] is False, config
-        assert config["recovery"]["self_service"] is True, config
-
+        assert client.get("/v1/auth/config").status_code == 404
         token = _token(client, "alice", PASSWORD)
-        rotated = client.post("/v1/accounts/recovery/rotate", headers=_bearer(token))
-        assert rotated.status_code == 200, rotated.text
-        body = rotated.json()
-        code = body["recovery_code"]
+        assert client.post(
+            "/v1/accounts/recovery/rotate", headers=_bearer(token)
+        ).status_code == 404
+        assert client.post(
+            "/v1/accounts/recovery/reset",
+            headers=_proof_headers("reset"),
+            json={"recovery_code": WRONG_CODE, "password": NEW_PASSWORD},
+        ).status_code == 404
+        # 内核补发：新码落哈希，明文只返回一次。
+        code = manager.rotate_recovery_code("alice")
         assert code.startswith("RC-")
-        assert "expires_at" not in body, "恢复码没有 TTL，不得展示“有效期至”"
         assert manager.account_root().recovery_hash
-
-        # 补发后 config 必须翻面。
-        after = client.get("/v1/auth/config").json()["recovery"]
-        assert after["available"] is True
-        assert after["self_service"] is False
-
-        # 生成后立刻可用（不需要重新登录、不需要等）。
-        reset = client.post(
-            "/v1/accounts/recovery/reset",
-            headers=_proof_headers("reset"),
-            json={"recovery_code": code, "password": NEW_PASSWORD},
-        )
-        assert reset.status_code == 200, reset.text
-        assert _login(client, "alice", NEW_PASSWORD).status_code == 200
-
-        # 同码二次失效：文档错误码 + 状态码。
-        reused = client.post(
-            "/v1/accounts/recovery/reset",
-            headers=_proof_headers("reset"),
-            json={"recovery_code": code, "password": "thirdpass789"},
-        )
-        assert reused.status_code == 400, reused.text
-        assert reused.json()["code"] == "ACCOUNT_RECOVERY_CODE_INVALID"
 
 
 def test_member_cannot_issue_root_recovery_code(env):
-    """补发入口只对根开放；成员拿不到根恢复码。"""
+    """补发 HTTP 路由已删：成员（与根一样）只拿到 404，根恢复码不变。"""
     manager = _make_legacy_root()
     from src.gateway.main import get_app
 
     with TestClient(get_app()) as client:
-        root_token = _token(client, "alice", PASSWORD)
-        created = client.post(
-            "/v1/accounts", json={"principal": "bob"}, headers=_bearer(root_token)
-        )
+        created = create_member_response(principal="bob", password=MEMBER_PASSWORD)
         assert created.status_code == 200, created.text
-        activation = created.json()["activation_code"]
-
-        activated = client.post(
-            "/v1/accounts/activate",
-            json={
-                "principal": "bob",
-                "code": activation,
-                "password": MEMBER_PASSWORD,
-            },
-        )
-        assert activated.status_code == 200, activated.text
-        bob_token = activated.json()["access_token"]
-
+        bob_token = _token(client, "bob", MEMBER_PASSWORD)
         denied = client.post(
             "/v1/accounts/recovery/rotate", headers=_bearer(bob_token)
         )
-        assert denied.status_code == 403, denied.text
+        assert denied.status_code == 404, denied.text
         assert manager.account_root().recovery_hash == ""
 
 
@@ -215,14 +174,14 @@ def test_local_recovery_handoff_for_forgotten_password(env):
         # 一次性取用即焚：响应返回时交接文件已经不在了。
         assert not _local_recovery_file().exists()
 
+        # reset HTTP 路由已删：交接码不能再经 HTTP 换密码。
         reset = client.post(
             "/v1/accounts/recovery/reset",
             headers=_proof_headers("reset"),
             json={"recovery_code": code, "password": NEW_PASSWORD},
         )
-        assert reset.status_code == 200, reset.text
-        assert not _local_recovery_file().exists(), "码被消费后本机文件必须自动删除"
-        assert _login(client, "alice", NEW_PASSWORD).status_code == 200
+        assert reset.status_code == 404, reset.text
+        assert not _local_recovery_file().exists()
 
 
 def test_local_handoff_refuses_when_a_recovery_code_exists(env):
@@ -244,13 +203,14 @@ def test_local_handoff_refuses_when_a_recovery_code_exists(env):
         assert refused.json()["code"] == "ACCOUNT_RECOVERY_UNAVAILABLE"
         assert manager.account_root().recovery_hash == before
 
-        # 旧码没有被作废，仍然可用。
+        # 旧码没有被作废（哈希不变）；reset 路由已删，HTTP 换密 404。
+        assert manager.account_root().recovery_hash == before
         reset = client.post(
             "/v1/accounts/recovery/reset",
             headers=_proof_headers("reset"),
             json={"recovery_code": code, "password": NEW_PASSWORD},
         )
-        assert reset.status_code == 200, reset.text
+        assert reset.status_code == 404, reset.text
 
 
 def test_local_handoff_write_failure_leaves_account_recoverable(env, monkeypatch):
@@ -284,26 +244,16 @@ def test_local_handoff_write_failure_leaves_account_recoverable(env, monkeypatch
 
 
 def test_recovery_failure_codes_match_docs(env):
-    """连续失败 5 次是 400 ACCOUNT_RECOVERY_CODE_INVALID，第 6 次锁定 429。"""
+    """reset 路由已删：错码不再有 400/429 锁定面，一律 404。"""
     from src.gateway.main import get_app
 
     with TestClient(get_app()) as client:
         registered = _register(client)
         assert registered.status_code == 200, registered.text
-
-        for _ in range(5):
+        for _ in range(6):
             failed = client.post(
                 "/v1/accounts/recovery/reset",
                 headers=_proof_headers("reset"),
                 json={"recovery_code": WRONG_CODE, "password": NEW_PASSWORD},
             )
-            assert failed.status_code == 400, failed.text
-            assert failed.json()["code"] == "ACCOUNT_RECOVERY_CODE_INVALID"
-
-        locked = client.post(
-            "/v1/accounts/recovery/reset",
-            headers=_proof_headers("reset"),
-            json={"recovery_code": WRONG_CODE, "password": NEW_PASSWORD},
-        )
-        assert locked.status_code == 429, locked.text
-        assert locked.json()["code"] == "ACCOUNT_RECOVERY_LOCKED"
+            assert failed.status_code == 404, failed.text

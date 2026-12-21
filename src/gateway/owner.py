@@ -61,11 +61,9 @@ import logging
 from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, Depends, Query
-from pydantic import BaseModel, Field
 
 from ..kernels.identity import _accounts, get_identity_manager
 from .account_context import AccountContext, deny, require_account_principal
-from .accounts import PermissionsRequest, StatusRequest, _kernel_call
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/v1/owner", tags=["owner"])
@@ -323,29 +321,6 @@ def owner_overview(context: AccountContext = Depends(require_owner)) -> Dict[str
     }
 
 
-@router.get("/members")
-def owner_members(context: AccountContext = Depends(require_owner)) -> Dict[str, Any]:
-    """全部成员（整棵子树扁平列表，含 Owner 本人）；没有其他成员时为空列表。"""
-    manager = get_identity_manager()
-    nodes = manager.account_nodes()
-    members = [_member_entry(node) for node in sorted(nodes.values(), key=lambda n: n.principal)]
-    if context.standalone and not members:
-        members = [
-            {
-                "principal": context.principal,
-                "permissions": [],
-                "status": "active",
-                "created_at": "",
-                "is_owner": True,
-            }
-        ]
-    # Owner 读成员列表记一条审计（"谁看了什么"）；读失败不影响本次返回。
-    _audit_owner(
-        "owner.members.read", context.principal, context.principal, "allowed", {}
-    )
-    return {"members": members, "count": len(members)}
-
-
 @router.get("/tasks")
 def owner_tasks(context: AccountContext = Depends(require_owner)) -> Dict[str, Any]:
     """全部任务：Owner 子树内所有账号的目标与任务；没有任务时为空列表。"""
@@ -419,46 +394,8 @@ def owner_audit(
 # --------------------------------------------------------------------------- #
 
 
-class OwnerInviteRequest(BaseModel):
-    principal: str = Field(..., min_length=1, max_length=64)
-    display_name: Optional[str] = Field(None, max_length=80)
-    role: Optional[str] = Field(None, description="角色预设：viewer / operator / manager")
-    permissions: Optional[List[str]] = None
     # Key 不共用（Hughes 2026-11-14 亲口定，2026-11-15 彻底移除开关）：
     # 邀请成员不再接受任何共享授权字段；请求体里即使带上也被忽略。
-
-
-@router.post("/members", status_code=201)
-def owner_invite(
-    payload: OwnerInviteRequest, context: AccountContext = Depends(require_owner)
-) -> Dict[str, Any]:
-    """Owner 邀请/创建普通用户：默认只有自己的最小权限，激活码一次性返回。
-
-    复用账号树的成员创建（``create_member_account``）：重名 409、越级授
-    权 403、防提权判定都在内核里，不在这里另写一份。
-    """
-    manager = get_identity_manager()
-    node, activation_code = _kernel_call(
-        manager.create_member_account,
-        context.principal,
-        payload.principal,
-        permissions=payload.permissions,
-        role=payload.role,
-        display_name=payload.display_name,
-    )
-    written = _audit_owner(
-        "owner.member.create",
-        context.principal,
-        payload.principal,
-        "allowed",
-        {"role": payload.role or "", "permissions": sorted(payload.permissions or [])},
-    )
-    return {
-        "account": _member_entry(node),
-        "activation_code": activation_code,
-        "notice": "把一次性激活码交给该成员，由其在激活页设置密码。",
-        "audit_written": written,
-    }
 
 
 def _refuse_owner_target(context: AccountContext, target: str, action: str) -> None:
@@ -471,58 +408,3 @@ def _refuse_owner_target(context: AccountContext, target: str, action: str) -> N
         {"error_code": CODE_OWNER_PROTECTED.lower()},
     )
     raise deny(403, CODE_OWNER_PROTECTED, "无权执行该操作")
-
-
-@router.patch("/members/{principal}/permissions")
-def owner_update_permissions(
-    principal: str,
-    payload: PermissionsRequest,
-    context: AccountContext = Depends(require_owner),
-) -> Dict[str, Any]:
-    """Owner 改别人权限。目标是 Owner 本人时 403（防自降级/被改）。"""
-    if principal == context.principal:
-        _refuse_owner_target(context, principal, "owner.permission.update.denied")
-    node = _kernel_call(
-        get_identity_manager().grant_account_permissions,
-        context.principal,
-        principal,
-        payload.grant,
-        payload.revoke,
-    )
-    written = _audit_owner(
-        "owner.permission.update",
-        context.principal,
-        principal,
-        "allowed",
-        {"grant": sorted(payload.grant or []), "revoke": sorted(payload.revoke or [])},
-    )
-    return {"account": _member_entry(node), "audit_written": written}
-
-
-@router.patch("/members/{principal}/status")
-def owner_update_status(
-    principal: str,
-    payload: StatusRequest,
-    context: AccountContext = Depends(require_owner),
-) -> Dict[str, Any]:
-    """Owner 停用/恢复/删除别人。目标是 Owner 本人时 403（删 Owner 内核也拒）。"""
-    if principal == context.principal:
-        _refuse_owner_target(context, principal, "owner.status.update.denied")
-    result = _kernel_call(
-        get_identity_manager().set_account_status,
-        context.principal,
-        principal,
-        payload.status,
-        payload.reason,
-    )
-    written = _audit_owner(
-        "owner.status.update",
-        context.principal,
-        principal,
-        "allowed",
-        {"status": payload.status},
-    )
-    if isinstance(result, dict):
-        result["audit_written"] = written
-        return result
-    return {"ok": True, "audit_written": written}

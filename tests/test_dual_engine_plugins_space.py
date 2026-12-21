@@ -175,3 +175,64 @@ def test_ada_and_tools_local_without_space_fail_closed():
 
     out = python_compute(code="result = 2 + 2")
     assert out["success"] is False
+
+
+# --- CI F2: bound-scope resolution, no default Space -------------------
+# Product callers that own an activity bind a runtime scope (goal run,
+# chat turn, system self-check); downstream sandbox execution resolves
+# attribution from that bound scope. Unbound + no explicit id stays
+# fail-closed (above), and a bound scope wins over any input-supplied
+# id so tool inputs cannot re-attribute work to another Space.
+
+def test_resolve_space_id_bound_wins_and_unbound_is_none():
+    from src.ai.runtime_scope import bind_space_scope, resolve_space_id
+
+    assert resolve_space_id() is None
+    assert resolve_space_id("") is None
+    assert resolve_space_id("space-explicit") == "space-explicit"
+    with bind_space_scope(SPACE, agent_id="f2-test",
+                          system_reason="f2 test"):
+        assert resolve_space_id() == SPACE
+        assert resolve_space_id("space-other") == SPACE
+
+
+def test_python_compute_inside_bound_scope_runs():
+    from src.ai.runtime_scope import bind_space_scope
+    from src.ai.tools_local import python_compute
+
+    with bind_space_scope(SPACE, agent_id="f2-test",
+                          system_reason="f2 test"):
+        out = python_compute(code="result = 2 + 2",
+                             space_id="space-spoofed")
+    assert out["success"] is True, out
+    assert out["result"] == "4"
+
+
+def test_router_strips_untrusted_input_space_without_binding():
+    from src.ai.tool_registry import ToolRouter
+    from src.ai.tools_local import build_local_tool_registry
+
+    registry = build_local_tool_registry()
+    # space_id only inside planner/model inputs, no trusted argument
+    # and no bound scope: stripped, sandbox gate fails closed.
+    res = ToolRouter(registry).execute(
+        "python_compute",
+        {"expression": "2+3", "space_id": "space-spoofed"})
+    assert res.success is False
+    assert "missing_space_id" in (res.error or "")
+
+
+def test_ensure_space_scope_refuses_cross_space():
+    from src.ai.runtime_scope import (
+        ScopeSwitchRefused,
+        bind_space_scope,
+        ensure_space_scope,
+    )
+
+    with bind_space_scope(SPACE, agent_id="f2-test",
+                          system_reason="f2 test"):
+        with ensure_space_scope(SPACE, agent_id="f2-test") as scope:
+            assert scope.space == SPACE
+        with pytest.raises(ScopeSwitchRefused):
+            with ensure_space_scope("space-other", agent_id="f2-test"):
+                pass

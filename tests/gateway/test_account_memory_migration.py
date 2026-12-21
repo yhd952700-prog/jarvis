@@ -13,6 +13,7 @@ from typing import Dict
 
 import pytest
 from fastapi.testclient import TestClient
+from tests.auth_fixture import activate_response, create_member_response, login_response, register_response
 
 PASSWORD = "migrationpass123"
 
@@ -75,33 +76,21 @@ def _bearer(token: str) -> Dict[str, str]:
 
 
 def _register_root(client: TestClient, principal: str = "root1") -> Dict[str, str]:
-    response = client.post(
-        "/v1/accounts/register",
-        json={"principal": principal, "password": PASSWORD},
-    )
+    response = register_response(principal=principal, password=PASSWORD)
     assert response.status_code == 200, response.text
     return _login(client, principal)
 
 
 def _login(client: TestClient, principal: str) -> Dict[str, str]:
-    response = client.post(
-        "/v1/auth/login", json={"principal": principal, "secret": PASSWORD}
-    )
+    response = login_response(principal=principal, secret=PASSWORD)
     assert response.status_code == 200, response.text
     return _bearer(response.json()["access_token"])
 
 
 def _create_child(client: TestClient, headers: Dict[str, str], principal: str) -> Dict[str, str]:
-    created = client.post("/v1/accounts", json={"principal": principal}, headers=headers)
+    created = create_member_response(principal=principal)
     assert created.status_code == 200, created.text
-    activated = client.post(
-        "/v1/accounts/activate",
-        json={
-            "principal": principal,
-            "code": created.json()["activation_code"],
-            "password": PASSWORD,
-        },
-    )
+    activated = activate_response(principal=principal, code=created.json()["activation_code"], password=PASSWORD)
     assert activated.status_code == 200, activated.text
     token = activated.json().get("access_token") or activated.json().get("token")
     assert token
