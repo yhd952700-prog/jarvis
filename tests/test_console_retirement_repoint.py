@@ -83,15 +83,16 @@ def test_legacy_console_prefix_hits_are_counted(
         assert client.get("/").status_code == 200
     assert app.state.legacy_console_hits == 2
     observation = legacy_console_observation(app)
-    assert isinstance(observation.pop("observation_started_at"), float)
-    assert observation == {
-        "prefix_hits": 2,
-        "root_fallback_hits": 0,
-        "default_entry": "ui2",
-        "configured_entry": "ui2",
-        "legacy_bundle_present": True,
-        "console_dist_configured": False,
-    }
+    assert isinstance(observation["observation_started_at"], float)
+    assert observation["prefix_hits"] == 2
+    assert observation["root_fallback_hits"] == 0
+    assert observation["total_hits"] == 2
+    assert observation["default_entry"] == "ui2"
+    assert observation["configured_entry"] == "ui2"
+    assert observation["rollback_env_configured"] is False
+    assert observation["legacy_bundle_present"] is True
+    assert observation["console_dist_configured"] is False
+    assert observation["deletion_gate"]["status"] == "blocked_hits"
 
 
 def test_root_legacy_asset_fallback_is_counted_separately(
@@ -112,13 +113,13 @@ def test_root_legacy_asset_fallback_is_counted_separately(
     assert observation["root_fallback_hits"] == 1
 
 
-def test_rollback_deep_link_shell_is_counted(
+def test_rollback_env_removed_deep_link_serves_ui2(
     tmp_path: Path, monkeypatch
 ) -> None:
-    """第八批片C 步2 盲区：回滚模式深链外壳此前不计数。
+    """patch-zero s1：回滚 env 已移除，深链恒 ui2 外壳。
 
-    JARVIS_DEFAULT_ENTRY=console 时未知深链由旧 console 外壳供数，
-    必须计入 root_fallback_hits，否则观察双归零漏深链流量。
+    残留 JARVIS_DEFAULT_ENTRY=console 只进观察
+    rollback_env_configured，绝不把根切回旧 console。
     """
     monkeypatch.setenv("JARVIS_DEFAULT_ENTRY", "console")
     console_dir = tmp_path / "console"
@@ -131,18 +132,19 @@ def test_rollback_deep_link_shell_is_counted(
         assert client.get("/some/deep/route").status_code == 200
     observation = legacy_console_observation(app)
     assert observation["prefix_hits"] == 0
-    assert observation["root_fallback_hits"] == 1
-    assert observation["default_entry"] == "console"
-    assert observation["configured_entry"] == "console"
+    assert observation["root_fallback_hits"] == 0
+    assert observation["default_entry"] == "ui2"
+    assert observation["configured_entry"] == "ui2"
+    assert observation["rollback_env_configured"] is True
 
 
-def test_configured_entry_survives_missing_legacy_bundle(
+def test_rollback_env_residual_visible_when_legacy_missing(
     tmp_path: Path, monkeypatch
 ) -> None:
-    """配了回滚开关但旧包缺失：生效入口回落 ui2，配置意图不丢。
+    """残留回滚 env + 旧包缺失：入口 ui2，残留部署仍可见。
 
-    步2「JARVIS_DEFAULT_ENTRY=console 使用面清零」看 configured_entry；
-    只看 default_entry 会把仍在用回滚开关的部署误读为已清零。
+    回滚 env 已移除不生效；使用面清零看 rollback_env_configured，
+    只看 default_entry 会把仍设该 env 的部署误读为已清零。
     """
     monkeypatch.setenv("JARVIS_DEFAULT_ENTRY", "console")
     ui2_dir = tmp_path / "ui2-workbench"
@@ -157,7 +159,8 @@ def test_configured_entry_survives_missing_legacy_bundle(
     assert observation["prefix_hits"] == 1
     assert observation["root_fallback_hits"] == 0
     assert observation["default_entry"] == "ui2"
-    assert observation["configured_entry"] == "console"
+    assert observation["configured_entry"] == "ui2"
+    assert observation["rollback_env_configured"] is True
 
 
 def test_observation_initialized_without_any_bundle(
@@ -170,15 +173,18 @@ def test_observation_initialized_without_any_bundle(
         app, dist=tmp_path / "missing", ui2_dir=tmp_path / "also-missing"
     )
     observation = legacy_console_observation(app)
-    assert isinstance(observation.pop("observation_started_at"), float)
-    assert observation == {
-        "prefix_hits": 0,
-        "root_fallback_hits": 0,
-        "default_entry": None,
-        "configured_entry": "ui2",
-        "legacy_bundle_present": False,
-        "console_dist_configured": False,
-    }
+    assert isinstance(observation["observation_started_at"], float)
+    assert observation["prefix_hits"] == 0
+    assert observation["root_fallback_hits"] == 0
+    assert observation["total_hits"] == 0
+    assert observation["default_entry"] is None
+    assert observation["configured_entry"] == "ui2"
+    assert observation["legacy_bundle_present"] is False
+    assert observation["console_dist_configured"] is False
+    # 离线未知不算零：双包缺失的双归零不是可删证据。
+    assert observation["offline_unknown"] is True
+    assert observation["deletion_gate"]["ready"] is False
+    assert observation["deletion_gate"]["status"] == "unknown_offline"
     with TestClient(app) as client:
         assert client.get("/console/").status_code == 404
     assert legacy_console_observation(app)["prefix_hits"] == 1

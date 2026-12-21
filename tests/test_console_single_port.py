@@ -258,9 +258,9 @@ class TestStaticCacheControl:
 
     @pytest.fixture
     def cache_client(self, tmp_path, monkeypatch):
-        # 只测旧 console 的缓存分档：默认入口回滚 + ui2 指向不存在，
+        # 只测旧 console 的缓存分档：ui2 指向不存在诚实回落旧包，
         # 不依赖仓库里 ui2-workbench 是否在位。
-        monkeypatch.setenv(DEFAULT_ENTRY_ENV, "console")
+        monkeypatch.delenv(DEFAULT_ENTRY_ENV, raising=False)
         dist = tmp_path / "dist"
         (dist / "assets").mkdir(parents=True)
         (dist / "index.html").write_text(
@@ -375,7 +375,7 @@ class TestNoBuildOutputKeepsApiOnlyBehaviour:
         detail = response.json()["detail"]
         assert detail["code"] == "CONSOLE_NOT_BUILT"
         assert re.search(r"[\u4e00-\u9fff]", detail["message"])
-        assert "node console-src/scripts/stage.mjs" in detail["message"]
+        assert "JARVIS_UI2_DIR" in detail["message"]
 
     def test_the_api_still_works_without_a_bundle(self, monkeypatch, tmp_path):
         monkeypatch.setenv(CONSOLE_DIST_ENV, str(tmp_path / "absent"))
@@ -773,20 +773,20 @@ class TestUi2DefaultEntry:
         assert posted.status_code == 404
         assert posted.headers["content-type"].startswith("application/json")
 
-    def test_rollback_switch_restores_the_legacy_root(
+    def test_rollback_env_removed_root_stays_ui2(
         self, entry_bundles, monkeypatch
     ):
+        # patch-zero s1：回滚 env 已移除，残留值不切根入口。
         ui2, console = entry_bundles
         app, client = _entry_client(monkeypatch, ui2, console, entry="console")
-        assert app.state.default_entry == "console"
+        assert app.state.default_entry == "ui2"
         root = client.get("/")
         assert root.status_code == 200
-        assert "CONSOLE-SHELL" in root.text
+        assert "UI2-SHELL" in root.text
         unknown = client.get("/approvals")
-        assert "CONSOLE-SHELL" in unknown.text
-        # 回滚即旧行为：ui2 资产不进根回落。
-        assert client.get("/shell-asset.js").status_code == 404
-        # /console/* 在回滚模式同样可用。
+        assert "UI2-SHELL" in unknown.text
+        assert client.get("/shell-asset.js").status_code == 200
+        # /console/* 旧前缀观察期仍可用（计数）。
         assert "CONSOLE-SHELL" in client.get("/console/").text
 
     def test_missing_ui2_falls_back_to_console_with_a_warning(

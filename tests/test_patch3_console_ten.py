@@ -159,8 +159,8 @@ def test_src_legacy_reference_surface_only_shrinks() -> None:
 
 
 def test_env_reference_surface_only_shrinks() -> None:
-    """两 env 名引用文件数只许缩：本片迁移后上限 29（基线 33，
-    本守卫文件自身含针计入）。"""
+    """两 env 名引用文件数只许缩：patch-zero s1 回滚 env 移除后
+    上限 27（基线 33→patch3 29→本轮 26 跟踪 + 新守卫文件含针）。"""
     proc = subprocess.run(
         ["git", "grep", "-l", "-E",
          r"JARVIS_CONSOLE_DIST|JARVIS_DEFAULT_ENTRY"],
@@ -173,7 +173,7 @@ def test_env_reference_surface_only_shrinks() -> None:
         if line.strip() and not line.strip().startswith(("console/", "console-src/"))
     ]
     assert files, "env 引用面为空——扫描失效不得假绿"
-    assert len(files) <= 29, f"env 引用面回涨：{len(files)} {sorted(files)}"
+    assert len(files) <= 27, f"env 引用面回涨：{len(files)} {sorted(files)}"
     # 部署/启动面不得再出现（docs 历史与删除批面除外）。
     # launch/smoke 保留清残留 env 的代码（提及针名但不指旧包，
     # 由 test_launchers_and_smoke_do_not_pin_legacy_console 钉住）。
