@@ -7648,3 +7648,72 @@ def test_descendant_capture_prunes_dead_keeps_live_setsid(tmp_path):
         for gc_pid in pids.values():
             if _pid_alive(gc_pid):
                 os.kill(gc_pid, signal.SIGKILL)
+
+
+def test_shutdown_rpc_hang_hard_bounded_stop_and_estop_escalate():
+    """Regression (80B): health/handshake/decision calls and
+    the spawn handshake all abandon a client hung past its
+    deadline (29B/30B/57B), but _shutdown_child called the
+    client directly and trusted the socket deadline alone.
+    A wedged shutdown RPC held the lifecycle lock forever:
+    plain stop never returned, the queued emergency kill
+    behind it never ran, and the 59B escalation poll after
+    the RPC was unreachable. The RPC must be hard-bounded
+    (rpc_timeout + grace, circuit-broken per child) and
+    abandon promptly under the emergency latch, falling
+    through to the pipe-close / signal sweep that kills
+    the real child."""
+    import threading
+
+    config = SidecarConfig(
+        startup_timeout_s=10.0, shutdown_grace_s=1.0,
+        request_timeout_s=5.0, backoff_base_s=0.1,
+        backoff_max_s=1.0, health_probe_interval_s=30.0)
+    sup = SidecarSupervisor(config)
+    sup.start()
+    release = threading.Event()
+    entered = threading.Event()
+    stop_done = threading.Event()
+    estop_done = threading.Event()
+    try:
+        assert sup.health()["status"] == "ok"
+        child = sup._child
+        assert child is not None
+        assert child.client is not None
+
+        def hung_shutdown(method, params, timeout_s=None, **kwargs):
+            entered.set()
+            release.wait(30.0)
+            return {}
+
+        child.client.call = hung_shutdown  # type: ignore[method-assign]
+
+        def do_stop():
+            sup.stop()
+            stop_done.set()
+
+        def do_estop():
+            sup.emergency_stop()
+            estop_done.set()
+
+        stop_thread = threading.Thread(target=do_stop, daemon=True)
+        stop_thread.start()
+        assert entered.wait(5.0), "shutdown RPC never entered"
+        # Emergency stop latches first, its kill queues behind
+        # the lifecycle holder stuck in the hung RPC.
+        estop_thread = threading.Thread(target=do_estop, daemon=True)
+        estop_thread.start()
+        assert stop_done.wait(8.0), (
+            "stop held forever by a hung shutdown RPC")
+        assert estop_done.wait(8.0), (
+            "emergency stop never landed behind the hung RPC")
+        assert sup.emergency_stopped is True
+        assert sup.state is SupervisorState.STOPPED
+        assert sup.is_fully_stopped()
+        # The lifecycle is not wedged: manual restart recovers.
+        release.set()
+        assert sup.restart()["status"] == "ok"
+        assert sup.health()["status"] == "ok"
+    finally:
+        release.set()
+        sup.stop()

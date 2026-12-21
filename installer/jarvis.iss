@@ -84,6 +84,13 @@ AppPublisher={#AppPublisher}
 ; 回填（63C 同段），zip 面无卸载器不新建入口。
 AppPublisherURL=https://yhd952700-prog.github.io/liuhao-release/
 AppUpdatesURL=https://yhd952700-prog.github.io/liuhao-release/
+; 支持链接登记（第八十批 C）：79C 补齐发布者/更新链接后，三面
+; 卸载登记仍都不写 HelpLink，应用和功能详情里支持/帮助无链接，
+; 用户出问题只能自己找发布页。本面声明 AppSupportURL，Inno 自动
+; 写进本面 _is1 登记的 HelpLink；NSI 面自写该值，旧登记由
+; PS1/ISS 换面覆盖同目录同步回填（63C 同段），zip 面无卸载器
+; 不新建入口，三面同一公网发布页 URL。
+AppSupportURL=https://yhd952700-prog.github.io/liuhao-release/
 DefaultDirName=D:\Jarvis
 DefaultGroupName=Jarvis
 ; D 盘可用时：装到 D:\Jarvis + 只写 HKCU，不需要管理员，UAC 不会弹。
@@ -2479,6 +2486,12 @@ begin
         RegWriteStringValue(HKLM,
           'Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis',
           'URLUpdateInfo', 'https://yhd952700-prog.github.io/liuhao-release/');
+        { 支持链接回填（第八十批 C，同 NSI 面新登记与 PS1 同段）：
+          三面卸载登记此前都不写 HelpLink，应用和功能详情里
+          支持/帮助无链接；指向公网发布页。同目录守卫同上。 }
+        RegWriteStringValue(HKLM,
+          'Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis',
+          'HelpLink', 'https://yhd952700-prog.github.io/liuhao-release/');
       end;
       HklmDir := '';
       if RegQueryStringValue(HKCU, UninstallKeyPath,
@@ -2511,6 +2524,11 @@ begin
           'https://yhd952700-prog.github.io/liuhao-release/');
         RegWriteStringValue(HKCU, UninstallKeyPath, 'URLUpdateInfo',
           'https://yhd952700-prog.github.io/liuhao-release/');
+        { 支持链接回填（第八十批 C）：_is1 登记同理补 HelpLink
+          指向公网发布页；未被 Inno 本次写入的蜂巢亦经此同目录
+          同步补齐。 }
+        RegWriteStringValue(HKCU, UninstallKeyPath, 'HelpLink',
+          'https://yhd952700-prog.github.io/liuhao-release/');
       end;
       HklmDir := '';
       if RegQueryStringValue(HKLM, UninstallKeyPath,
@@ -2538,6 +2556,11 @@ begin
         RegWriteStringValue(HKLM, UninstallKeyPath, 'URLInfoAbout',
           'https://yhd952700-prog.github.io/liuhao-release/');
         RegWriteStringValue(HKLM, UninstallKeyPath, 'URLUpdateInfo',
+          'https://yhd952700-prog.github.io/liuhao-release/');
+        { 支持链接回填（第八十批 C）：_is1 登记同理补 HelpLink
+          指向公网发布页；未被 Inno 本次写入的蜂巢亦经此同目录
+          同步补齐。 }
+        RegWriteStringValue(HKLM, UninstallKeyPath, 'HelpLink',
           'https://yhd952700-prog.github.io/liuhao-release/');
       end;
       { 旧 32 位视图登记清理（第七十七批 C）：旧 NSI 装的卸载项

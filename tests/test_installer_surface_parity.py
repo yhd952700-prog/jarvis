@@ -2735,3 +2735,51 @@ def test_uninstall_entry_publisher_update_urls_all_faces() -> None:
             f"ISS 覆盖旧登记未回填 {name}（NSI 项与两蜂巢 _is1 项）")
     assert post.count(f"'{url}'") >= 6, (
         "ISS 回填链接与发布页 URL 不一致")
+
+
+def test_uninstall_entry_help_link_all_faces() -> None:
+    """Eightieth C: the public release page is the declared sole
+    download/install entry (README) and 79C wired it as the
+    publisher/update links, yet no face wrote the standard
+    HelpLink value on its uninstall entry -- Apps & Features /
+    Programs and Features details had no support/help link for
+    the same product however it was installed, and the 63C
+    cross-face sync never backfilled it either.  ISS must declare
+    AppSupportURL (Inno writes HelpLink on its own _is1 entry),
+    NSI must register HelpLink itself, and the PS1 and ISS
+    same-dir syncs must backfill it on pre-existing same-dir
+    entries of both faces -- never creating another face's
+    entry.  The zip face owns no entry; its overlay path is the
+    PS1 backfill.  One URL everywhere: the release page README
+    declares as the sole entry.
+    """
+    url = "https://yhd952700-prog.github.io/liuhao-release/"
+    bs = chr(92)
+    uninstall_key = (
+        f"Software{bs}Microsoft{bs}Windows{bs}CurrentVersion"
+        f"{bs}Uninstall{bs}Jarvis"
+    )
+    # ISS declares the support URL so Inno writes HelpLink.
+    assert f"AppSupportURL={url}" in ISS, (
+        "ISS 未声明 AppSupportURL，_is1 登记无支持链接")
+    # NSI registers HelpLink on its own entry.
+    assert (
+        f'WriteRegStr HKLM "{uninstall_key}" "HelpLink" "{url}"'
+    ) in NSI, "NSI 卸载登记未写 HelpLink，详情无支持链接"
+    # PS1 backfills HelpLink inside the same-dir sync for the
+    # NSI entry and the ISS _is1 entries, same URL.
+    sync = PS1.split("# 跨面卸载项版本同步", 1)[1].split(
+        "# 升级环境下发", 1)[0]
+    assert sync.count('-Name "HelpLink"') == 2, (
+        "PS1 覆盖旧登记未回填 HelpLink（NSI 项与 _is1 项）")
+    assert sync.count(f'-Value "{url}"') >= 6, (
+        "PS1 回填支持链接与发布页 URL 不一致")
+    # ISS backfills HelpLink in its same-dir sync: the NSI entry
+    # plus both _is1 hives (the hive Inno did not write this
+    # run would otherwise keep the missing/stale value).
+    post = ISS.split("procedure CurStepChanged", 1)[1].split(
+        "ProgramFallback", 1)[0]
+    assert post.count("'HelpLink'") >= 3, (
+        "ISS 覆盖旧登记未回填 HelpLink（NSI 项与两蜂巢 _is1 项）")
+    assert post.count(f"'{url}'") >= 9, (
+        "ISS 回填支持链接与发布页 URL 不一致")
