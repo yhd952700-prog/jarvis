@@ -1804,6 +1804,21 @@
       "sbom_component_name": "paperclip/dual-engine-task-dimensions",
       "type": "upstream_core_port",
       "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/common/metrics_registry.py _spend_bucket/_usage_spend/_model_share/_employee_load Python judgement deleted (usage spend bucket known-part with unpriced rows never zero-filled, daily/ISO-week/monthly buckets plus all-rows total, per-model cost share with unknown-price null share, per-employee load with usage rollup, half-even rounding, Python sum() Neumaier compensated total, CPython timsort model order); functions are now adapters over src/dual_engine/usage_spend.py (ledger rows stay Python; only typed facts -- per-row cost/token conversion outcomes, opaque day/week/month/model/assignee indices with sort ranks, task status category booleans -- cross IPC; strings refill locally by index), sidecar unavailable fails closed (no fabricated metrics verdict)",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-usage-spend",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form after packages/shared/src/validators/*; JARVIS usage-spend criteria moved verbatim (80000-case differential parity vs deleted Python, 0 mismatches).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/usage-spend.ts (IPC metrics.usage_spend; Python adapter src/dual_engine/usage_spend.py + src/common/metrics_registry.py functions)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-usage-spend",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
     }
   ],
   "date": "2026-12-19",
