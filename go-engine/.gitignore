@@ -1,0 +1,3 @@
+# CI/local build artifact (dual-engine-contract / ci shard build step);
+# staged into payload from the freshly built binary, never committed.
+bin/

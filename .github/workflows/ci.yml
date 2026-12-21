@@ -105,6 +105,36 @@ jobs:
           # 只装 [tests] 时该组必 ModuleNotFoundError（声明面见 pyproject
           # [migrations] extra，不要裸 pip install alembic）。
 
+      # Go 引擎（CI shard 70 红根因，run 50856932287）：file.sha256
+      # 唯一权威 fail-closed，无二进制时哈希类测试（installer hash
+      # check / cli_extended / skills_surface 等）在 shard 全灭报
+      # GoEngineUnavailable。Dual workflow 有构建步故不爆，shard
+      # job 此前没有。与 dual-engine-contract.yml 同口径：按
+      # go-engine/go.mod 钉版（setup-go 内置缓存），编译本机二进制
+      # 到 go-engine/bin/ 并真跑 hello 验协议，pytest 哈希路径真跑
+      # 引擎不 skip、不回落第二实现。go vet/go test 由 Dual
+      # workflow 拥有，此处不重复 12 份。
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go-engine/go.mod
+
+      - name: Build Go engine (native, for hash-path tests)
+        run: |
+          mkdir -p go-engine/bin
+          cd go-engine
+          go build -trimpath -o bin/jarvis-go-engine .
+          cd ..
+          echo '{"id":1,"method":"engine.hello","space_id":"system","params":{}}' \
+            | ./go-engine/bin/jarvis-go-engine > /tmp/go-engine-hello.json
+          python - <<'PY'
+          import json
+          hello = json.load(open("/tmp/go-engine-hello.json"))
+          result = hello["result"]
+          assert result["protocol"] == 1, result
+          assert "file.sha256" in result["methods"], result
+          print("go-engine hello verified:", result["go_version"])
+          PY
+
       # tests/test_console_single_port.py 的 console_dist fixture 在无构建产物时
       # 直接 pytest.skip。CI 此前从不 build dist，5 个单端口/PWA 用例因此永久
       # skip（据实测量）。在 pytest 之前真实构建 console，让它们跑起来；构建
