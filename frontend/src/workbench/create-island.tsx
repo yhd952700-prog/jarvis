@@ -1,25 +1,48 @@
 // Create-Bot island. Form flow adapted from Rakazo create-bot-dialog and
-// OpenMausBot NewBotDialog (Apache-2.0); JARVIS form stays name / one-line
-// duty / mascot family, advanced settings remain in the profile page.
-// Live path goes through the backend creation-drafts contract via bridge.
+// OpenMausBot NewBotDialog (Apache-2.0); JARVIS form: name / one-line
+// duty / mascot family + 高级设置折叠六组（身份组织/模型与记忆/
+// 技能与应用/安全与审批/协作与通知/预算与限制，默认折叠）。
+// 第一位默认 CEO（名字职责可改、非预置）；身份三选一；创建时下拉
+// 选已有空间与模型（或继承全局默认）。Live path goes through the
+// backend creation-drafts contract via bridge; Hughes 确认才真创建。
 // Styling lives in the single ui2 stylesheet (modal/avgrid/avopt/modal-foot
 // classes shared with the edit form) — no component-local style block.
 import React, { useRef, useState } from "react";
 import { useFocusTrap } from "./a11y";
 import { createRoot } from "react-dom/client";
-import { FormField } from "./form-island";
+import { FormField, FormSelect } from "./form-island";
 
+export interface CreateAdvanced {
+  identity: string; companyId: string; role: string; dept: string;
+  model: string; memoryScope: string; approval: string; budget: string;
+}
 export interface CreateBridge {
   avatars: { id: string; name: string; src: string }[];
+  spaces: { id: string; name: string }[];
+  defaultSpaceId: string;
+  modelGroups: { label: string; options: string[] }[];
   suggestName(): string;
-  onConfirm(form: { name: string; desc: string; avatarId: string }): Promise<void>;
+  onConfirm(form: { name: string; desc: string; avatarId: string;
+    advanced: CreateAdvanced }): Promise<void>;
   onClose(): void;
 }
+
+const GROUPS = ["身份组织", "模型与记忆", "技能与应用",
+  "安全与审批", "协作与通知", "预算与限制"];
 
 function CreateForm({ bridge, first }: { bridge: CreateBridge; first: boolean }) {
   const [name, setName] = useState("");
   const [desc, setDesc] = useState("");
   const [avatarId, setAvatarId] = useState(bridge.avatars[0]?.id ?? "");
+  const [adv, setAdv] = useState<CreateAdvanced>({
+    identity: first ? "chief" : "member",
+    companyId: bridge.spaces.some((s) => s.id === bridge.defaultSpaceId)
+      ? bridge.defaultSpaceId : "",
+    role: "", dept: "", model: "继承全局默认", memoryScope: "private",
+    approval: "ask", budget: "",
+  });
+  const [openGroup, setOpenGroup] = useState(-1);
+  const set = (patch: Partial<CreateAdvanced>) => setAdv({ ...adv, ...patch });
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
   const valid = name.trim().length > 0 && desc.trim().length > 0;
@@ -29,7 +52,7 @@ function CreateForm({ bridge, first }: { bridge: CreateBridge; first: boolean })
     if (!valid || busy) return;
     setBusy(true); setErr("");
     try {
-      await bridge.onConfirm({ name: name.trim(), desc: desc.trim(), avatarId });
+      await bridge.onConfirm({ name: name.trim(), desc: desc.trim(), avatarId, advanced: adv });
     } catch (e: any) {
       setErr("创建失败：" + (e?.message ?? e) + "。可修改后重试。");
       setBusy(false);
@@ -43,6 +66,15 @@ function CreateForm({ bridge, first }: { bridge: CreateBridge; first: boolean })
         onClick={() => bridge.onClose()}>×</button>
       <h3>{first ? "创建第一位 Bot" : "创建一位 AI 员工"}</h3>
       <p className="sub">名字、一句话职责、吉祥物都由你定。</p>
+      <div className="jc-identity-seg" role="radiogroup" aria-label="身份">
+        {([["chief", "CEO"], ["lead", "空间负责人"], ["member", "成员"]] as const).map(
+          ([v, label]) => (
+            <button key={v} type="button" role="radio"
+              aria-checked={adv.identity === v}
+              className={"chip" + (adv.identity === v ? " sel" : "")}
+              onClick={() => set({ identity: v })}>{label}</button>
+          ))}
+      </div>
       <FormField label="名字" htmlFor="fName">
         <input id="fName" value={name} placeholder="例如：小秘"
           onChange={(e) => setName(e.target.value)} />
@@ -81,6 +113,81 @@ function CreateForm({ bridge, first }: { bridge: CreateBridge; first: boolean })
           </button>
         ))}
       </div>
+
+      <details className="adv">
+        <summary>高级设置</summary>
+        {GROUPS.map((g, i) => (
+          <details key={g} className="adv-group" open={openGroup === i}
+            onToggle={(e) => {
+              const open = (e.target as HTMLDetailsElement).open;
+              if (open) setOpenGroup(i);
+              else if (openGroup === i) setOpenGroup(-1);
+            }}>
+            <summary>{g}</summary>
+            {i === 0 && (<>
+              <FormField label="归属空间" htmlFor="fSpace">
+                <FormSelect id="fSpace" aria-label="归属空间" value={adv.companyId}
+                  onValueChange={(v) => set({ companyId: v })}>
+                  <option value="">暂不归属空间</option>
+                  {bridge.spaces.map((s) => (
+                    <option key={s.id} value={s.id}>{s.name}</option>
+                  ))}
+                </FormSelect>
+              </FormField>
+              {bridge.spaces.length === 0
+                ? <p className="field-hint">还没有已建空间，可先暂不归属，建好空间后再移入。</p>
+                : null}
+              <FormField label="职位" htmlFor="fRole">
+                <input id="fRole" value={adv.role}
+                  onChange={(e) => set({ role: e.target.value })} />
+              </FormField>
+              <FormField label="部门（可选）" htmlFor="fDept">
+                <input id="fDept" value={adv.dept} placeholder="直接在空间"
+                  onChange={(e) => set({ dept: e.target.value })} />
+              </FormField>
+              <p className="field-hint">生日就是创建日，创建后不可改。性格连上真模型后由它自己讲述。</p>
+            </>)}
+            {i === 1 && (<>
+              <FormField label="模型" htmlFor="fModel">
+                <FormSelect id="fModel" aria-label="模型" value={adv.model}
+                  onValueChange={(v) => set({ model: v })}>
+                  {bridge.modelGroups.map((gr) => gr.label
+                    ? <optgroup key={gr.label} label={gr.label}>
+                        {gr.options.map((o) => <option key={o} value={o}>{o}</option>)}
+                      </optgroup>
+                    : gr.options.map((o) => <option key={o} value={o}>{o}</option>))}
+                </FormSelect>
+              </FormField>
+              <FormField label="记忆范围" htmlFor="fMemoryScope">
+                <FormSelect id="fMemoryScope" aria-label="记忆范围" value={adv.memoryScope}
+                  onValueChange={(v) => set({ memoryScope: v })}>
+                  <option value="private">私有</option>
+                  <option value="department">部门共享</option>
+                  <option value="global">全局共享</option>
+                </FormSelect>
+              </FormField>
+            </>)}
+            {i === 2 && <p className="field-hint">全部技能默认可用，创建后在技能页按员工关闭。</p>}
+            {i === 3 && (
+              <FormField label="审批" htmlFor="fApproval">
+                <FormSelect id="fApproval" aria-label="审批" value={adv.approval}
+                  onValueChange={(v) => set({ approval: v })}>
+                  <option value="ask">重要动作先经你批准</option>
+                  <option value="auto">全部运行（购买始终问）</option>
+                </FormSelect>
+              </FormField>
+            )}
+            {i === 4 && <p className="field-hint">同空间员工可协作，创建后在员工详情里勾选。总负责人和空间负责人可提创建草稿，你确认后才真创建。</p>}
+            {i === 5 && (
+              <FormField label="每月用量提醒（只提醒不中断，留空不设）" htmlFor="fBudget">
+                <input id="fBudget" inputMode="numeric" value={adv.budget}
+                  placeholder="例如 1000000"
+                  onChange={(e) => set({ budget: e.target.value })} />
+              </FormField>
+            )}
+          </details>
+        ))}
+      </details>
       <div className="modal-foot">
         <button type="button" className="btn-g" onClick={() => bridge.onClose()}>取消</button>
         <button type="button" className="btn-p" disabled={!valid || busy} onClick={() => void confirm()}>

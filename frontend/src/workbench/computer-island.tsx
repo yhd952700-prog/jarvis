@@ -166,17 +166,14 @@ export function ComputerIslandView({ snap, bridge }: { snap: ComputerSnapshot; b
         )}
       </div>
       <div className="jc-comp">
-        <h3>电脑</h3>
-        {!snap.live ? (
-          <div className="st">
-            演示模式：电脑未连接。正式版连接后显示真实画面与任务，授权后可暂停 / 接管 / 恢复。
-            {e && <><br />当前员工：{e.name} · {e.statusLabel}
-              <br />权限：{e.permProfile}<br />审批：{e.approval}</>}
-          </div>
-        ) : snap.loading && !cs ? (
+        {/* 定版紧凑卡：只留当前员工/权限/审批三行；电脑控制细节折叠，
+            不重复说明卡（Hughes 2026-12-19 红框定版）。 */}
+        {e && <div className="st">当前员工：{e.name} · {e.statusLabel}
+          <br />权限：{e.permProfile}<br />审批：{e.approval}</div>}
+        {!snap.live ? null : snap.loading && !cs ? (
           <LoadingSkeleton label="正在读取电脑状态…" rows={2} className="st" />
         ) : (
-          <>
+          <details className="adv"><summary>电脑控制</summary>
             {snap.error && <div className="err" role="alert">{snap.error}</div>}
             <div className="st">
               电脑状态：{cs ? (STATE_LABEL[cs.state] || cs.state) : "stopped"}
@@ -270,7 +267,7 @@ export function ComputerIslandView({ snap, bridge }: { snap: ComputerSnapshot; b
                   {r.at ? " · " + r.at.replace("T", " ").slice(0, 19) : ""}</small>
               </div>
             ))}
-          </>
+          </details>
         )}
         {snap.waiting.map((t, i) => (
           <section className="bc-sec" key={"w" + i}>

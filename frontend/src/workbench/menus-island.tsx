@@ -19,6 +19,9 @@ export interface BotMenuSnap {
   pinned: boolean;
   unread: boolean;
   companyId: string;
+  paused: boolean;
+  model: string;
+  modelGroups: { label: string; options: string[] }[];
   spaces: { id: string; name: string }[];
 }
 
@@ -27,6 +30,7 @@ export interface TypeaheadState { text: string; at: number }
 export interface BotMenuBridge {
   onAction(action: string): void;
   onMove(companyId: string): void;
+  onModel(model: string): void;
   onClose(): void;
   onLayout(): void;
   typeaheadText(prev: TypeaheadState | null, key: string,
@@ -40,11 +44,12 @@ export interface BotMenuBridge {
 function BotMenuView({ snap, bridge }:
   { snap: BotMenuSnap; bridge: BotMenuBridge }) {
   const [showMove, setShowMove] = useState(false);
+  const [showModel, setShowModel] = useState(false);
   const typeahead = useRef<TypeaheadState | null>(null);
   const rootRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => { focusFirstMenuItem(rootRef.current); }, []);
-  useEffect(() => { bridge.onLayout(); }, [showMove]);
+  useEffect(() => { bridge.onLayout(); }, [showMove, showModel]);
 
   function items(): HTMLButtonElement[] {
     return Array.from(rootRef.current
@@ -93,6 +98,24 @@ function BotMenuView({ snap, bridge }:
           </button>
         )}
       </>)}
+      <button type="button" role="menuitem" aria-expanded={showModel}
+        onClick={() => setShowModel(!showModel)}>
+        换模型<span className="chev">›</span>
+      </button>
+      {showModel && snap.modelGroups.flatMap((g) => g.options).map((o) => (
+        <button key={o} type="button" role="menuitem" className="sub"
+          onClick={() => bridge.onModel(o)}>
+          {o}{snap.model === o ? " ✓" : ""}
+        </button>
+      ))}
+      <button type="button" role="menuitem"
+        onClick={() => bridge.onAction("pause")}>
+        {snap.paused ? "恢复员工" : "暂停员工"}
+      </button>
+      <button type="button" role="menuitem"
+        onClick={() => bridge.onAction("archive")}>
+        归档
+      </button>
       <button type="button" role="menuitem"
         onClick={() => bridge.onAction("unread")}>
         {snap.unread ? "标为已读" : "标为未读"}
