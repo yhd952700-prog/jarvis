@@ -945,11 +945,18 @@ if ($NoDesktopShortcut) {
   # 新链会让上次装的桌面链继续留着，取消选择等于没取消。桌面已知
   # 链两名同删（第五十九批 C）：PS1 名 Jarvis.lnk 与 ISS 自有
   # AppName 名「Jarvis · 贾维斯.lnk」，ISS 装后换面 opt-out 不留残。
-  foreach ($staleDesktopName in @("Jarvis.lnk", "Jarvis · 贾维斯.lnk")) {
-    $staleDesktopLink = Join-Path ([Environment]::GetFolderPath("Desktop")) $staleDesktopName
-    if (Test-Path -LiteralPath $staleDesktopLink) {
-      Remove-Item -LiteralPath $staleDesktopLink -Force
-      Write-Host "已按 -NoDesktopShortcut 移除桌面快捷方式：$staleDesktopLink"
+  # 双位置同删（第七十批 C，同 ISS/NSI 口径）：ISS 全机装的桌面
+  # 链在公共桌面，只删用户桌面时全机装后换面 opt-out 原样留着。
+  # 公共位置可能需管理员权限，删不掉不阻断安装（SilentlyContinue）。
+  foreach ($staleDesktopDir in @([Environment]::GetFolderPath("Desktop"), [Environment]::GetFolderPath("CommonDesktopDirectory"))) {
+    foreach ($staleDesktopName in @("Jarvis.lnk", "Jarvis · 贾维斯.lnk")) {
+      $staleDesktopLink = Join-Path $staleDesktopDir $staleDesktopName
+      if (Test-Path -LiteralPath $staleDesktopLink) {
+        Remove-Item -LiteralPath $staleDesktopLink -Force -ErrorAction SilentlyContinue
+        if (-not (Test-Path -LiteralPath $staleDesktopLink)) {
+          Write-Host "已按 -NoDesktopShortcut 移除桌面快捷方式：$staleDesktopLink"
+        }
+      }
     }
   }
 } else {
@@ -1022,6 +1029,28 @@ if ($NoStartMenuShortcut -and (Test-Path -LiteralPath $groupDir) -and
     -not (Get-ChildItem -LiteralPath $groupDir -Force)) {
   Remove-Item -LiteralPath $groupDir -Force
   Write-Host "已按 -NoStartMenuShortcut 移除空的开始菜单组：$groupDir"
+}
+if ($NoStartMenuShortcut) {
+  # 公共开始菜单同集删（第七十批 C，同 ISS/NSI 双位置口径）：
+  # ISS 全机装的顶层/组链在公共 Programs，只删用户位置时全机
+  # 装后换面 opt-out 原样留着。已知链名逐个删、组目录空才删，
+  # 不递归；公共位置可能需管理员权限，删不掉不阻断安装。
+  $commonProgramsDir = [Environment]::GetFolderPath("CommonPrograms")
+  $commonTopLink = Join-Path $commonProgramsDir "Jarvis.lnk"
+  if (Test-Path -LiteralPath $commonTopLink) {
+    Remove-Item -LiteralPath $commonTopLink -Force -ErrorAction SilentlyContinue
+  }
+  $commonGroupDir = Join-Path $commonProgramsDir "Jarvis"
+  foreach ($staleName in $staleGroupLinks) {
+    $staleCommonLink = Join-Path $commonGroupDir $staleName
+    if (Test-Path -LiteralPath $staleCommonLink) {
+      Remove-Item -LiteralPath $staleCommonLink -Force -ErrorAction SilentlyContinue
+    }
+  }
+  if ((Test-Path -LiteralPath $commonGroupDir) -and
+      -not (Get-ChildItem -LiteralPath $commonGroupDir -Force -ErrorAction SilentlyContinue)) {
+    Remove-Item -LiteralPath $commonGroupDir -Force -ErrorAction SilentlyContinue
+  }
 }
 
 Write-Host ""

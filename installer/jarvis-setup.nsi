@@ -756,6 +756,27 @@ Function un.JarvisCleanAutostartOrphan
   ${EndIf}
 FunctionEnd
 
+; 已知快捷方式删除集（第七十批 C 抽宏）：桌面两名（PS1 名 +
+; ISS 自有 AppName 名，第五十九批 C）+ 开始菜单顶层 + 组已知
+; 集逐个删，不整组递归删，用户自加件保留，组目录空了才删。
+; $DESKTOP/$SMPROGRAMS 随 shell 上下文解析，卸载段在 current
+; 与 all 两上下文各执行一遍，覆盖用户+公共双位置。
+!macro JarvisDeleteKnownLinks
+  Delete "$DESKTOP\Jarvis.lnk"
+  Delete "$DESKTOP\Jarvis · 贾维斯.lnk"
+  Delete "$SMPROGRAMS\Jarvis.lnk"
+  Delete "$SMPROGRAMS\Jarvis\Jarvis.lnk"
+  Delete "$SMPROGRAMS\Jarvis\使用说明.lnk"
+  Delete "$SMPROGRAMS\Jarvis\许可证与合规材料（离线）.lnk"
+  Delete "$SMPROGRAMS\Jarvis\收集诊断信息（离线）.lnk"
+  Delete "$SMPROGRAMS\Jarvis\测试证书工具（安装信任）.lnk"
+  Delete "$SMPROGRAMS\Jarvis\测试证书工具（移除信任）.lnk"
+  Delete "$SMPROGRAMS\Jarvis\卸载 Jarvis.lnk"
+  Delete "$SMPROGRAMS\Jarvis\Jarvis · 贾维斯.lnk"
+  Delete "$SMPROGRAMS\Jarvis\卸载 Jarvis · 贾维斯.lnk"
+  RMDir "$SMPROGRAMS\Jarvis"
+!macroend
+
 Section "Uninstall"
   ; 递归删目录前的最后护栏（AUDIT2 A2-04）：先过目录黑名单，再校验
   ; 目录内确有 Jarvis 标志文件；任一不满足即中止卸载、不删任何文件，
@@ -802,25 +823,15 @@ Section "Uninstall"
   ; 数据本体保留；须在删程序树（data-dir.txt marker）之前。
   Call un.JarvisCleanDataTraces
   SetOutPath "$TEMP"
-  Delete "$DESKTOP\Jarvis.lnk"
-  ; ISS 自有桌面链 AppName 名同删（第五十九批 C, 同 ISS 卸载集）:
-  ; ISS 装后 NSI 卸载不删即留孤儿链指向已删程序树。
-  Delete "$DESKTOP\Jarvis · 贾维斯.lnk"
-  Delete "$SMPROGRAMS\Jarvis.lnk"
-  ; ISS 面开始菜单组已知快捷方式逐个删（跨安装面升级后卸载不留孤儿；
-  ; 不整组递归删，用户自加件保留，组目录空了才删）。
-  Delete "$SMPROGRAMS\Jarvis\Jarvis.lnk"
-  Delete "$SMPROGRAMS\Jarvis\使用说明.lnk"
-  Delete "$SMPROGRAMS\Jarvis\许可证与合规材料（离线）.lnk"
-  Delete "$SMPROGRAMS\Jarvis\收集诊断信息（离线）.lnk"
-  Delete "$SMPROGRAMS\Jarvis\测试证书工具（安装信任）.lnk"
-  Delete "$SMPROGRAMS\Jarvis\测试证书工具（移除信任）.lnk"
-  Delete "$SMPROGRAMS\Jarvis\卸载 Jarvis.lnk"
-  ; ISS 自有组链 AppName 两名同集删（第五十九批 C）; 组目录
-  ; RMDir 空才删, 不递归, 用户自加件保留。
-  Delete "$SMPROGRAMS\Jarvis\Jarvis · 贾维斯.lnk"
-  Delete "$SMPROGRAMS\Jarvis\卸载 Jarvis · 贾维斯.lnk"
-  RMDir "$SMPROGRAMS\Jarvis"
+  ; 已知链双 shell 上下文同删（第七十批 C，同 ISS 双位置口径）：
+  ; ISS 全机装的链在公共桌面/公共开始菜单，本面默认 current
+  ; 上下文只删用户位置，全机装后 NSI 卸载即留公共孤儿链。
+  ; current 与 all 各删同一已知集，删完恢复 current（后续
+  ; 注册表/数据痕迹口径按当前用户）。组目录 RMDir 空才删。
+  !insertmacro JarvisDeleteKnownLinks
+  SetShellVarContext all
+  !insertmacro JarvisDeleteKnownLinks
+  SetShellVarContext current
   ; ISS 面写入的 HKCU 升级环境值随卸载删除（同 ISS uninsdeletevalue）；
   ; 只删这三个自有值名，不动用户其它环境变量。
   DeleteRegValue HKCU "Environment" "JARVIS_UPGRADE_BACKUP_ROOT"

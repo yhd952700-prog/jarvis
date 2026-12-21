@@ -102,10 +102,14 @@ def test_nsi_uninstall_removes_upgrade_env_and_group_shortcuts() -> None:
     ):
         assert f'DeleteRegValue HKCU "Environment" "{name}"' in uninstall, name
     # ISS 开始菜单组已知快捷方式逐个删（不整组递归删用户自加件），
-    # 组目录空了才 RMDir。
+    # 组目录空了才 RMDir。70C 起删除集抽 JarvisDeleteKnownLinks
+    # 宏、卸载段双 shell 上下文各执行一遍，断言宏体+双调用。
+    macro = NSI.split("!macro JarvisDeleteKnownLinks", 1)[1].split(
+        "!macroend", 1)[0]
     for lnk in ("Jarvis.lnk", "使用说明.lnk", "卸载 Jarvis.lnk"):
-        assert f'Delete "$SMPROGRAMS\\Jarvis\\{lnk}"' in uninstall, lnk
-    assert 'RMDir "$SMPROGRAMS\\Jarvis"' in uninstall
+        assert f'Delete "$SMPROGRAMS\\Jarvis\\{lnk}"' in macro, lnk
+    assert 'RMDir "$SMPROGRAMS\\Jarvis"' in macro
+    assert uninstall.count("!insertmacro JarvisDeleteKnownLinks") == 2
 
 
 def test_ps1_install_dir_guard_parity() -> None:
@@ -1689,14 +1693,20 @@ def test_known_link_set_includes_iss_appname_variants_all_faces() -> None:
     # NSI uninstall: same desktop pair + group AppName pair, then
     # RMDir (empty only), never RMDir /r on the group.  NSI
     # opt-out delegates to the finish PS1 switches above.
+    # 70C: deletion set lives in the JarvisDeleteKnownLinks macro,
+    # run under both shell contexts from the uninstall section.
     nsi_uninstall = NSI[NSI.index('Section "Uninstall"'):]
+    macro = NSI.split("!macro JarvisDeleteKnownLinks", 1)[1].split(
+        "!macroend", 1)[0]
     for name in desktop:
-        assert f'Delete "$DESKTOP\\{name}"' in nsi_uninstall, name
+        assert f'Delete "$DESKTOP\\{name}"' in macro, name
     for name in group_appname:
         assert f'Delete "$SMPROGRAMS\\Jarvis\\{name}"' \
-            in nsi_uninstall, name
-    assert 'RMDir "$SMPROGRAMS\\Jarvis"' in nsi_uninstall
-    assert 'RMDir /r "$SMPROGRAMS\\Jarvis"' not in nsi_uninstall
+            in macro, name
+    assert 'RMDir "$SMPROGRAMS\\Jarvis"' in macro
+    assert 'RMDir /r "$SMPROGRAMS\\Jarvis"' not in macro
+    assert nsi_uninstall.count(
+        "!insertmacro JarvisDeleteKnownLinks") == 2
     calls = [line for line in NSI.splitlines()
              if "nsExec::ExecToLog" in line
              and "Install-Jarvis.ps1" in line]
@@ -2142,3 +2152,84 @@ def test_iss_allusers_install_no_hkcu_is1_datadir_stub() -> None:
     # Other faces never fabricate an _is1 DataDir stub.
     assert 'WriteRegStr HKCU "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\{8F2B9C1E' not in NSI
     assert '_is1" -Name "DataDir"' not in PS1
+
+
+def test_known_link_deletion_covers_user_and_common_locations() -> None:
+    """Seventieth C: known-link deletion only covered one shell
+    location per face, but links live in two. ISS [Icons] uses
+    {group}/{autodesktop}, which resolve to the common Programs /
+    Public desktop in all-users mode and to the per-user folders
+    otherwise; PS1/NSI-finish links are always per-user. So an
+    all-users ISS install uninstalled by NSI (default current-user
+    shell context) left the common desktop/group links orphaned,
+    a per-user overlay over an all-users install (or the reverse)
+    left the other location's links on ISS uninstall, and PS1/ISS
+    opt-out after an all-users install left the common links in
+    place despite the opt-out. Known-link deletion must cover
+    both user and common locations on every face: same known
+    names, group folder only when empty, never recursive."""
+    desktop = ("Jarvis.lnk", "Jarvis · 贾维斯.lnk")
+    group = (
+        "Jarvis.lnk", "使用说明.lnk", "许可证与合规材料（离线）.lnk",
+        "收集诊断信息（离线）.lnk", "测试证书工具（安装信任）.lnk",
+        "测试证书工具（移除信任）.lnk", "卸载 Jarvis.lnk",
+        "Jarvis · 贾维斯.lnk", "卸载 Jarvis · 贾维斯.lnk",
+    )
+    # ISS uninstall: both desktops, common top link + common
+    # group known set, common group dir only if empty.
+    uninstall_delete = ISS.split("[UninstallDelete]", 1)[1].split(
+        "[UninstallRun]", 1)[0]
+    for const in ("{userdesktop}", "{commondesktop}"):
+        for name in desktop:
+            assert f'Type: files; Name: "{const}\\{name}"' \
+                in uninstall_delete, (const, name)
+    assert 'Type: files; Name: "{commonprograms}\\Jarvis.lnk"' \
+        in uninstall_delete
+    for name in group:
+        assert (f'Type: files; Name: '
+                f'"{{commonprograms}}\\Jarvis\\{name}"') \
+            in uninstall_delete, name
+    assert 'Type: dirifempty; Name: "{commonprograms}\\Jarvis"' \
+        in uninstall_delete
+    assert 'Type: filesandordirs; Name: "{commonprograms}\\Jarvis"' \
+        not in uninstall_delete
+    # ISS opt-out: desktopicon off deletes both desktops;
+    # /NOICONS deletes the common top link and common group set.
+    post = ISS[ISS.index("procedure CurStepChanged"):]
+    post = post[:post.index("\nend;", post.index("ssPostInstall"))]
+    for const in ("{userdesktop}", "{commondesktop}"):
+        for name in desktop:
+            assert f"DeleteFile(ExpandConstant('{const}\\{name}'))" \
+                in post, (const, name)
+    assert "DeleteFile(ExpandConstant('{commonprograms}\\Jarvis.lnk'))" \
+        in post
+    for name in group:
+        assert (f"DeleteFile(ExpandConstant("
+                f"'{{commonprograms}}\\Jarvis\\{name}'))") in post, name
+    # NSI uninstall: same deletion set under both shell contexts,
+    # context restored to current afterwards (data-trace cleanup
+    # and registry work assume the current-user context).
+    nsi_uninstall = NSI[NSI.index('Section "Uninstall"'):]
+    assert nsi_uninstall.count(
+        "!insertmacro JarvisDeleteKnownLinks") == 2
+    first = nsi_uninstall.index("!insertmacro JarvisDeleteKnownLinks")
+    all_ctx = nsi_uninstall.index("SetShellVarContext all")
+    second = nsi_uninstall.index(
+        "!insertmacro JarvisDeleteKnownLinks", first + 1)
+    current_ctx = nsi_uninstall.index("SetShellVarContext current")
+    assert first < all_ctx < second < current_ctx
+    # PS1 opt-out: desktop opt-out also clears the common desktop
+    # pair; start-menu opt-out also clears the common top link,
+    # common group known set and the empty common group folder.
+    # Common locations may need elevation: failures there must
+    # not abort the install (SilentlyContinue on those removals).
+    shortcuts = PS1[PS1.index("# 6. 快捷方式"):]
+    nodesktop = shortcuts[shortcuts.index("if ($NoDesktopShortcut)"):]
+    nodesktop = nodesktop[:nodesktop.index("$topLinks += $desktopLink")]
+    assert 'GetFolderPath("CommonDesktopDirectory")' in nodesktop
+    assert "SilentlyContinue" in nodesktop
+    assert 'GetFolderPath("CommonPrograms")' in shortcuts
+    common_group = shortcuts[
+        shortcuts.index('GetFolderPath("CommonPrograms")'):]
+    assert "$staleGroupLinks" in common_group
+    assert "SilentlyContinue" in common_group
