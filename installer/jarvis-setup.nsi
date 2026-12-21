@@ -86,6 +86,10 @@ VIAddVersionKey "InternalName" "Jarvis-Setup"
 Var JarvisGuardDir
 Var JarvisUninstallRegFailed
 Var JarvisLegacyRegDeleteFailed
+; 卸载期登记删除失败（第一百零七批 C，106C 遗留镜像）：原生与旧
+; 32 位两视图跨面登记、双 hive _is1、自启 Run 值哨兵删除逐个
+; 查错误标志，汇总警告+非零退出，不再静默报成功。
+Var JarvisUninstallRegDeleteFailed
 
 !macro JarvisRejectDirExact DIR MSG
   ${If} $JarvisGuardDir == "${DIR}"
@@ -1028,8 +1032,14 @@ Function un.JarvisCleanAutostartOrphan
   StrCpy $R3 $R0 1 $R1
   ${If} $R2 == $INSTDIR
   ${AndIf} $R3 == "\"
+    ClearErrors
     DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "JarvisAIOS"
-    DetailPrint "已清理指向本安装目录的自启残留 JarvisAIOS。"
+    IfErrors 0 +2
+      StrCpy $JarvisUninstallRegDeleteFailed 1
+    ${IfNot} ${Errors}
+      DetailPrint "已清理指向本安装目录的自启残留 JarvisAIOS。"
+    ${EndIf}
+    ClearErrors
     Return
   ${EndIf}
   StrCpy $R2 $R0 1
@@ -1039,8 +1049,14 @@ Function un.JarvisCleanAutostartOrphan
     StrCpy $R3 $R0 1 $R1
     ${If} $R2 == $INSTDIR
     ${AndIf} $R3 == "\"
+      ClearErrors
       DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "JarvisAIOS"
-      DetailPrint "已清理指向本安装目录的自启残留 JarvisAIOS。"
+      IfErrors 0 +2
+        StrCpy $JarvisUninstallRegDeleteFailed 1
+      ${IfNot} ${Errors}
+        DetailPrint "已清理指向本安装目录的自启残留 JarvisAIOS。"
+      ${EndIf}
+      ClearErrors
     ${EndIf}
   ${EndIf}
 FunctionEnd
@@ -1185,6 +1201,7 @@ Section "Uninstall"
     MessageBox MB_ICONSTOP "卸载已中止：$INSTDIR 里缺少 Jarvis 标志文件（src\__init__.py / Jarvis.bat / ui2-workbench\index.html（或旧 console\index.html）/ Uninstall-Jarvis.exe），无法确认这是 Jarvis 安装目录。$\r$\n未删除任何文件；请人工核对该目录后再手动删除。"
     Abort
   uninstall_guard_ok:
+  StrCpy $JarvisUninstallRegDeleteFailed 0
   SetOutPath "$INSTDIR"
   !insertmacro JarvisStopRunning "卸载已中止：正在运行的贾维斯未能停干净（src.desktop stop 返回 $0），继续删树会留下被锁残骸。$\r$\n未删除任何文件；请先退出托盘图标里的贾维斯，再重新运行卸载。"
   ; 停服后关自启、移除自有测试证书（第二十四批 C，同 ISS [UninstallRun]
@@ -1247,9 +1264,14 @@ Section "Uninstall"
   ReadRegStr $R0 HKCU "Software\LIUHAO GLOBAL\Jarvis" "InstallDir"
   ${If} $R0 == $INSTDIR
   ${OrIf} $R0 == "$INSTDIR\"
+    ClearErrors
     DeleteRegValue HKCU "Software\LIUHAO GLOBAL\Jarvis" "InstallDir"
+    IfErrors 0 +2
+      StrCpy $JarvisUninstallRegDeleteFailed 1
+    ClearErrors
     DeleteRegValue HKCU "Software\LIUHAO GLOBAL\Jarvis" "Version"
     DeleteRegValue HKCU "Software\LIUHAO GLOBAL\Jarvis" "DataDir"
+    ClearErrors
   ${EndIf}
   ; HKLM 卸载键同 ISS/39C 口径（第四十批 C）：InstallLocation 指向
   ; 本目录才整键删。空 InstallLocation 不是本副本证据——残留
@@ -1259,12 +1281,20 @@ Section "Uninstall"
   ReadRegStr $R0 HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis" "InstallLocation"
   ${If} $R0 == $INSTDIR
   ${OrIf} $R0 == "$INSTDIR\"
+    ClearErrors
     DeleteRegKey HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis"
+    IfErrors 0 +2
+      StrCpy $JarvisUninstallRegDeleteFailed 1
+    ClearErrors
   ${ElseIf} $R0 == ""
     ReadRegStr $R1 HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis" "UninstallString"
     ${If} $R1 == '"$INSTDIR\Uninstall-Jarvis.exe"'
     ${OrIf} $R1 == "$INSTDIR\Uninstall-Jarvis.exe"
+      ClearErrors
       DeleteRegKey HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis"
+      IfErrors 0 +2
+        StrCpy $JarvisUninstallRegDeleteFailed 1
+      ClearErrors
     ${EndIf}
   ${EndIf}
   ; ISS 卸载键指向本目录时随卸载清掉（同目录换面升级后卸载不留
@@ -1275,23 +1305,39 @@ Section "Uninstall"
   ReadRegStr $R0 HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\{8F2B9C1E-4C0D-4A57-9D2E-6B1C3A5E7F90}_is1" "InstallLocation"
   ${If} $R0 == $INSTDIR
   ${OrIf} $R0 == "$INSTDIR\"
+    ClearErrors
     DeleteRegKey HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\{8F2B9C1E-4C0D-4A57-9D2E-6B1C3A5E7F90}_is1"
+    IfErrors 0 +2
+      StrCpy $JarvisUninstallRegDeleteFailed 1
+    ClearErrors
   ${ElseIf} $R0 == ""
     ReadRegStr $R1 HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\{8F2B9C1E-4C0D-4A57-9D2E-6B1C3A5E7F90}_is1" "UninstallString"
     ${If} $R1 == '"$INSTDIR\unins000.exe"'
     ${OrIf} $R1 == "$INSTDIR\unins000.exe"
+      ClearErrors
       DeleteRegKey HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\{8F2B9C1E-4C0D-4A57-9D2E-6B1C3A5E7F90}_is1"
+      IfErrors 0 +2
+        StrCpy $JarvisUninstallRegDeleteFailed 1
+      ClearErrors
     ${EndIf}
   ${EndIf}
   ReadRegStr $R0 HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\{8F2B9C1E-4C0D-4A57-9D2E-6B1C3A5E7F90}_is1" "InstallLocation"
   ${If} $R0 == $INSTDIR
   ${OrIf} $R0 == "$INSTDIR\"
+    ClearErrors
     DeleteRegKey HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\{8F2B9C1E-4C0D-4A57-9D2E-6B1C3A5E7F90}_is1"
+    IfErrors 0 +2
+      StrCpy $JarvisUninstallRegDeleteFailed 1
+    ClearErrors
   ${ElseIf} $R0 == ""
     ReadRegStr $R1 HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\{8F2B9C1E-4C0D-4A57-9D2E-6B1C3A5E7F90}_is1" "UninstallString"
     ${If} $R1 == '"$INSTDIR\unins000.exe"'
     ${OrIf} $R1 == "$INSTDIR\unins000.exe"
+      ClearErrors
       DeleteRegKey HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\{8F2B9C1E-4C0D-4A57-9D2E-6B1C3A5E7F90}_is1"
+      IfErrors 0 +2
+        StrCpy $JarvisUninstallRegDeleteFailed 1
+      ClearErrors
     ${EndIf}
   ${EndIf}
   ; HKLM LIUHAO 登记同 HKCU/ISS 口径（第三十九批 C）：InstallDir
@@ -1301,9 +1347,14 @@ Section "Uninstall"
   ReadRegStr $R0 HKLM "Software\LIUHAO GLOBAL\Jarvis" "InstallDir"
   ${If} $R0 == $INSTDIR
   ${OrIf} $R0 == "$INSTDIR\"
+    ClearErrors
     DeleteRegValue HKLM "Software\LIUHAO GLOBAL\Jarvis" "InstallDir"
+    IfErrors 0 +2
+      StrCpy $JarvisUninstallRegDeleteFailed 1
+    ClearErrors
     DeleteRegValue HKLM "Software\LIUHAO GLOBAL\Jarvis" "Version"
     DeleteRegValue HKLM "Software\LIUHAO GLOBAL\Jarvis" "DataDir"
+    ClearErrors
   ${EndIf}
   ; 旧 32 位视图登记同清（第七十七批 C）：旧 NSI 装的卸载项与
   ; HKLM LIUHAO 登记在 WOW6432Node，只清原生视图会留孤儿入口
@@ -1314,20 +1365,33 @@ Section "Uninstall"
   ReadRegStr $R0 HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis" "InstallLocation"
   ${If} $R0 == $INSTDIR
   ${OrIf} $R0 == "$INSTDIR\"
+    ClearErrors
     DeleteRegKey HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis"
+    IfErrors 0 +2
+      StrCpy $JarvisUninstallRegDeleteFailed 1
+    ClearErrors
   ${ElseIf} $R0 == ""
     ReadRegStr $R1 HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis" "UninstallString"
     ${If} $R1 == '"$INSTDIR\Uninstall-Jarvis.exe"'
     ${OrIf} $R1 == "$INSTDIR\Uninstall-Jarvis.exe"
+      ClearErrors
       DeleteRegKey HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis"
+      IfErrors 0 +2
+        StrCpy $JarvisUninstallRegDeleteFailed 1
+      ClearErrors
     ${EndIf}
   ${EndIf}
   ReadRegStr $R0 HKLM "Software\LIUHAO GLOBAL\Jarvis" "InstallDir"
   ${If} $R0 == $INSTDIR
   ${OrIf} $R0 == "$INSTDIR\"
+    ClearErrors
     DeleteRegValue HKLM "Software\LIUHAO GLOBAL\Jarvis" "InstallDir"
+    IfErrors 0 +2
+      StrCpy $JarvisUninstallRegDeleteFailed 1
+    ClearErrors
     DeleteRegValue HKLM "Software\LIUHAO GLOBAL\Jarvis" "Version"
     DeleteRegValue HKLM "Software\LIUHAO GLOBAL\Jarvis" "DataDir"
+    ClearErrors
   ${EndIf}
   SetRegView 64
   ; 整树删同时带走 ISS 面卸载器 unins000.exe/.dat（第六十批 C
@@ -1343,6 +1407,16 @@ Section "Uninstall"
     DetailPrint "警告：程序目录未能完全删除，仍有残留：$INSTDIR"
     ${IfNot} ${Silent}
       MessageBox MB_ICONSTOP "程序目录未能完全删除，仍有残留：$\r$\n$INSTDIR$\r$\n$\r$\n里面可能仍有运行文件与签名工具，切勿以为已卸载干净。请重启电脑后手动删除该目录。"
+    ${EndIf}
+    SetErrorLevel 1
+  ${EndIf}
+  ; 卸载登记残留汇总（第一百零七批 C）：哨兵删除任一失败即显性
+  ; 警告+非零退出（同程序树/快捷方式残留口径），静默不弹框只记
+  ; 日志；登记不会重启自清，须手动删除，孤儿入口指向已删目录。
+  ${If} $JarvisUninstallRegDeleteFailed == 1
+    DetailPrint "警告：以下注册表登记未能删除，应用和功能可能仍显示指向已删目录的孤儿入口，自启残留可能每次登录报错；切勿以为已清除，请手动删除指向 $INSTDIR 的 Jarvis 登记（HKCU/HKLM LIUHAO GLOBAL\\Jarvis、Uninstall\\Jarvis、_is1 卸载键、旧 32 位视图同名登记与 HKCU Run 的 JarvisAIOS）。"
+    ${IfNot} ${Silent}
+      MessageBox MB_ICONSTOP "警告：以下注册表登记未能删除：$\r$\n指向 $INSTDIR 的 Jarvis 登记（HKCU/HKLM LIUHAO GLOBAL\\Jarvis、Uninstall\\Jarvis、_is1 卸载键、旧 32 位视图同名登记与 HKCU Run 的 JarvisAIOS）$\r$\n$\r$\n应用和功能可能仍显示指向已删目录的孤儿入口，自启残留可能每次登录报错；切勿以为已清除，请手动删除以上登记。"
     ${EndIf}
     SetErrorLevel 1
   ${EndIf}

@@ -4425,3 +4425,101 @@ def test_legacy_32bit_cleanup_delete_failure_surfaced_all_faces() -> None:
         "NSI 旧登记删除失败未显性警告")
     assert "Abort" not in region, (
         "NSI 旧登记删除失败不阻断安装（同 PS1 警告继续）")
+
+
+def test_uninstall_registry_delete_failure_surfaced_all_faces() -> None:
+    """107th C: uninstall-time registry delete failure must surface
+    on every face (106C leftover).
+
+    106C surfaced install-time legacy 32-bit cleanup.  The mirror
+    gap: uninstall deletes the cross-face registrations (native
+    HKCU/HKLM LIUHAO values, HKLM Uninstall\\Jarvis, both _is1
+    hives, the WOW6432Node legacy view) and the autostart Run
+    value, discarding every result -- a registry ACL/policy
+    refusal left an orphan Apps & Features entry (and a Run value
+    erroring at every logon) behind a "successful" uninstall;
+    ISS even logged the autostart value as cleaned unconditionally.
+    Only sentinel deletions are tracked (the key/value just read
+    as pointing at this copy): Version/DataDir may legitimately
+    be absent and deleting an absent value reports failure.
+    ISS collects names into UninstallRegResidue and reports once
+    in usPostUninstall (Log always, MsgBox only when not silent,
+    never blocks); NSI sets JarvisUninstallRegDeleteFailed per
+    sentinel and warns once with SetErrorLevel 1 before the
+    data-delete offer; the zip PS1 has no uninstaller, so its
+    manual-uninstall guidance must demand the same confirm-after
+    check for the registry step it already lists.
+    """
+    # PS1 manual guidance: registry step gets confirm-after wording.
+    guide = PS1[:PS1.index("[CmdletBinding()]")]
+    assert "确认登记已完全删除" in guide, (
+        "PS1 手动卸载指引登记删除步缺删后确认，残留孤儿入口无提示")
+    assert "孤儿入口" in guide, (
+        "PS1 手动卸载指引未点明登记残留的孤儿入口后果")
+    # ISS: helper + residue var, reset in InitializeUninstall,
+    # every sentinel tracked, reported once in usPostUninstall.
+    assert "UninstallRegResidue: String;" in ISS, (
+        "ISS 未声明卸载登记残留清单")
+    assert "function TrackUninstallRegDelete(" in ISS, (
+        "ISS 未定义卸载登记删除跟踪函数")
+    init = ISS[ISS.index("function InitializeUninstall"):]
+    init = init[:init.index("procedure CurUninstallStepChanged")]
+    assert "UninstallRegResidue := '';" in init, (
+        "ISS 卸载登记残留清单须在 InitializeUninstall 复位")
+    un = ISS[ISS.index("procedure CleanIs1UninstallKey"):]
+    # 3 CleanIs1 (_is1 key x2 branches + DataDir-only value)
+    # + 7 usUninstall cross-face (HKCU/HKLM/HKLM32 LIUHAO
+    # InstallDir, HKLM + HKLM32 Uninstall\\Jarvis x2 branches)
+    # + 1 autostart Run value = 11 sentinel sites.
+    assert un.count("TrackUninstallRegDelete(") == 11, (
+        "ISS 卸载登记哨兵删除未逐个跟踪，失败静默")
+    assert "TrackUninstallRegDelete(RegDeleteValue(HKLM32" in un, (
+        "ISS 卸载旧 32 位 LIUHAO InstallDir 删除失败未跟踪")
+    assert un.count(
+        "TrackUninstallRegDelete(RegDeleteKeyIncludingSubkeys(HKLM32"
+    ) == 2, "ISS 卸载旧 32 位卸载键两分支删除失败未跟踪"
+    assert un.count(
+        "TrackUninstallRegDelete(RegDeleteKeyIncludingSubkeys(HKLM,"
+    ) == 2, "ISS 卸载原生 HKLM 卸载键两分支删除失败未跟踪"
+    assert "TrackUninstallRegDelete(RegDeleteValue(HKCU," in un, (
+        "ISS 卸载 HKCU 登记/自启值删除失败未跟踪")
+    report = un[un.index("if UninstallRegResidue <> '' then"):]
+    assert "警告：以下注册表登记未能删除" in report, (
+        "ISS 卸载登记删除失败未汇总告知")
+    assert "Log(" in report, "ISS 卸载登记残留须写日志（静默卸载可查）"
+    assert "if not UninstallSilent then" in report, (
+        "ISS 静默卸载登记残留不得弹框、只记日志")
+    assert "孤儿入口" in report, (
+        "ISS 卸载登记残留未点明孤儿入口后果")
+    # NSI: flag var, reset in the Uninstall section before the
+    # autostart sweep, every sentinel ClearErrors+IfErrors,
+    # warned once with SetErrorLevel 1 before the data offer.
+    assert "Var JarvisUninstallRegDeleteFailed" in NSI, (
+        "NSI 未声明卸载登记删除失败标志")
+    sec = NSI[NSI.index('Section "Uninstall"'):]
+    assert "StrCpy $JarvisUninstallRegDeleteFailed 0" in sec, (
+        "NSI 卸载登记删除失败标志须在卸载段复位")
+    assert sec.index(
+        "StrCpy $JarvisUninstallRegDeleteFailed 0") < sec.index(
+        "Call un.JarvisCleanAutostartOrphan"), (
+        "NSI 标志复位须在自启清扫前，免漏记自启删除失败")
+    # 2 autostart + 1 HKCU LIUHAO + 2 HKLM Uninstall\\Jarvis
+    # + 2 HKCU _is1 + 2 HKLM _is1 + 1 HKLM LIUHAO
+    # + 2 legacy-32 Uninstall\\Jarvis + 1 legacy-32 LIUHAO = 13.
+    auto = NSI[NSI.index("Function un.JarvisCleanAutostartOrphan"):]
+    auto = auto[:auto.index("FunctionEnd")]
+    assert auto.count("StrCpy $JarvisUninstallRegDeleteFailed 1") == 2, (
+        "NSI 自启值两分支删除失败未置标志")
+    assert sec.count("StrCpy $JarvisUninstallRegDeleteFailed 1") == 11, (
+        "NSI 卸载登记哨兵删除未逐个置失败标志，失败静默")
+    assert sec.count("ClearErrors") >= 11, (
+        "NSI 卸载登记哨兵删除前未清错误标志，缺值/旧标志会误报")
+    warn = sec[max(0, sec.index("警告：以下注册表登记未能删除") - 200):]
+    warn = warn[:warn.index("Call un.JarvisOfferDeleteData")]
+    assert "DetailPrint" in warn, "NSI 卸载登记残留须记日志"
+    assert "${IfNot} ${Silent}" in warn, (
+        "NSI 静默卸载登记残留不得弹框、只记日志")
+    assert "SetErrorLevel 1" in warn, (
+        "NSI 卸载登记残留须非零退出，同程序树/快捷方式残留口径")
+    assert "孤儿入口" in warn, (
+        "NSI 卸载登记残留未点明孤儿入口后果")
