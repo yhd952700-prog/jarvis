@@ -1722,7 +1722,7 @@ International License and credited to NVIDIA where Settings lists it.
 ## Paperclip
 移植包：`src/integrations/paperclip/`
 
-#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `6e3dfe7ceb68a3bf7da19f6290d1658a`, 61628 bytes, verbatim)
+#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `c3b4b09ff0248a721e14a5857ae57c59`, 62226 bytes, verbatim)
 
 ````markdown
 # Third-party notices — Paperclip ports
@@ -2824,9 +2824,19 @@ SOFTWARE.
   space_id/model_pick_space_id cross-space claim
   refused); JARVIS model-pick rules preserved verbatim
   (80000-case differential parity vs deleted Python, 0 mismatches).
+## Dual-engine seventy-first batch A: routing quality core (2026-12-20)
+- sidecar/src/routing-quality.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE). IPC routing.quality with
+  Space envelope guard (global_legacy bucket, payload
+  space_id/routing_quality_space_id cross-space claim
+  refused); JARVIS routing-quality rules preserved verbatim
+  (80000-case differential parity vs deleted Python, 0 mismatches).
 ````
 
-#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `60035309964c7bff54bbf533bb43e987`, 117558 bytes, verbatim)
+#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `e75dc9910cfb5cd743db7effc4e1feaa`, 119668 bytes, verbatim)
 
 ````json
 {
@@ -4205,6 +4215,29 @@ SOFTWARE.
         "src/ai/auto_pick.py"
       ],
       "wiring_status": "wired default on: model pick"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, record/status raise, no fabricated quality verdict)",
+      "jarvis_path": "src/dual_engine/routing_quality.py",
+      "jarvis_paths": [
+        "src/dual_engine/routing_quality.py",
+        "sidecar/src/routing-quality.ts",
+        "src/ai/routing_quality.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine seventy-first batch A (2026-12-20): routing-quality judgement (light/hard bucketing; trials/successes/escalated counting with escalated never a success; estimated-savings accumulation round(...,6) with a known-turns counter so unknown prices are never reported as zero; 0.8 quality baseline with the Beta-posterior verdict from the rate-judgement core, only a credible regressed verdict stopping downgrade) true-ported to TypeScript sole authority sidecar/src/routing-quality.ts (IPC routing.quality, global_legacy Space envelope guard, fail-closed no fallback); Python src/ai/routing_quality.py judgement deleted, adapter only over src/dual_engine/routing_quality.py (quality ledger file, lock, timestamps and untouched ledger keys stay Python single truth; only typed facts -- grade-is-light/success/escalated booleans, int()/float() conversion-outcome facts -- cross IPC, never user content, a model id/name, a path or a credential). Validator judgement form after packages/shared/src/validators/*; JARVIS criteria preserved verbatim (80000-case differential parity vs deleted Python, 0 mismatches).",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/routing-quality.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/ai/routing_quality.py"
+      ],
+      "wiring_status": "wired default on: routing quality"
     }
   ],
   "note": "Per-module SBOM registration (source of truth for the ported-upstream components). Merged into the root CycloneDX SBOM docs/compliance/sbom-cyclonedx.json by scripts/generate_sbom.py (ported-components step reads this file); do not hand-edit the generated root inventory.",

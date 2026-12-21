@@ -1550,3 +1550,20 @@ JARVIS 双引擎随安装包分发 Node sidecar（无状态执行运行时，Pyt
   不编造选型结论
   （80000 例差分对拍 0 不一致）。
   许可证文本：src/integrations/paperclip/LICENSE.txt。
+- Paperclip dual-engine routing quality — MIT License，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，判定形态移植于
+  sidecar/src/routing-quality.ts（上游
+  packages/shared/src/validators/*，目录级 packages/shared
+  package.json license=MIT、根 LICENSE MIT，无上游根 NOTICE，
+  无 enterprise/ee 路径）；路由质量判定（light/hard 分桶、
+  trials/successes/escalated 计数且升档不算成功、节省估算累积
+  与未知价永不报 0、0.8 质量线只有可信 regressed 才停降级）
+  自 Python ai/routing_quality.py 移入本核
+  （Python 适配 src/dual_engine/routing_quality.py，
+  质量账本文件、锁、时间戳与未触碰账本键留 Python，
+  仅 typed facts 进 IPC，用户内容、model id/name、路径、凭证不进；
+  global_legacy 信封），Python
+  判定已删、核心不可用 fail-closed（record/status 抛错）
+  不编造质量结论
+  （80000 例差分对拍 0 不一致）。
+  许可证文本：src/integrations/paperclip/LICENSE.txt。

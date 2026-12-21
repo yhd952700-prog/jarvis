@@ -1216,6 +1216,21 @@
       "sbom_component_name": "paperclip/dual-engine-model-pick",
       "type": "upstream_core_port",
       "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/ai/routing_quality.py Python judgement deleted (routing-quality judgement (light/hard bucketing; trials/successes/escalated counting with escalated never a success; estimated-savings accumulation round(...,6) with unknown prices never reported as zero; 0.8 quality baseline, only a credible regressed Beta-posterior verdict stops downgrading)); module is now an adapter over src/dual_engine/routing_quality.py (quality ledger file, lock, timestamps and untouched ledger keys stay Python single truth; only typed facts -- grade-is-light/success/escalated booleans, int()/float() conversion-outcome facts for counters and savings -- cross IPC, never user content, a model id/name, a path or credential), sidecar unavailable fails closed (record/status raise; light_allowed keeps its pre-existing fail-open-to-allowed chat contract), never a fabricated quality verdict",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-routing-quality",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares MIT, covered by repository root LICENSE (MIT); no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form after packages/shared/src/validators/*; JARVIS routing-quality rules moved verbatim (80000-case differential parity vs deleted Python, 0 mismatches).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/routing-quality.ts (IPC routing.quality; Python adapter src/dual_engine/routing_quality.py + src/ai/routing_quality.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-routing-quality",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
     }
   ],
   "date": "2026-12-19",

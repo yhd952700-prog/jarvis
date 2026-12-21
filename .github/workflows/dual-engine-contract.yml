@@ -44,6 +44,7 @@ on:
       - "src/ai/connectivity.py"
       - "src/ai/reasoning_params.py"
       - "src/ai/auto_pick.py"
+      - "src/ai/routing_quality.py"
       - "src/ai/evidence_chain.py"
       - "src/gateway/dashboard.py"
       - "src/gateway/usage_summary.py"
@@ -199,6 +200,7 @@ on:
       - "src/ai/connectivity.py"
       - "src/ai/reasoning_params.py"
       - "src/ai/auto_pick.py"
+      - "src/ai/routing_quality.py"
       - "src/ai/evidence_chain.py"
       - "src/gateway/dashboard.py"
       - "src/gateway/usage_summary.py"
@@ -457,6 +459,7 @@ jobs:
             tests/test_dual_engine_connectivity_status.py \
             tests/test_dual_engine_reasoning_params.py \
             tests/test_dual_engine_model_pick.py \
+            tests/test_dual_engine_routing_quality.py \
             tests/test_dual_engine_protocol_jsonschema_equivalence.py \
             tests/test_dual_engine_recovery.py \
             tests/test_dual_engine_routines_schedule.py \
