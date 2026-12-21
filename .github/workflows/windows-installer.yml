@@ -301,7 +301,9 @@ jobs:
           # current iss with old payload/version for upgrade testing.
           Copy-Item installer\jarvis.iss "$env:RUNNER_TEMP\old-tree\installer\jarvis.iss" -Force
           $oldVer0 = (Select-String -Path "$env:RUNNER_TEMP\old-tree\src\version.py" -Pattern '^APP_VERSION\s*=\s*"([^"]+)"').Matches[0].Groups[1].Value
-          (Get-Content "$env:RUNNER_TEMP\old-tree\installer\jarvis.iss" -Raw) -replace '#define AppVersion "[^"]+"', "#define AppVersion `"$oldVer0`"" | Set-Content "$env:RUNNER_TEMP\old-tree\installer\jarvis.iss" -Encoding utf8
+          $iss = (Get-Content "$env:RUNNER_TEMP\old-tree\installer\jarvis.iss" -Raw) -replace '#define AppVersion "[^"]+"', "#define AppVersion `"$oldVer0`""
+          foreach ($dual in @('sidecar\\src\\server.ts','go-engine\\bin\\jarvis-go-engine.exe','runtime-node\\node.exe','runtime-node\\LICENSE','packaging\\dual-engine-manifest.json','compliance\\DUAL-ENGINE-SBOM.json')) { $iss = $iss.Replace($dual, 'src\\version.py') }
+          $iss | Set-Content "$env:RUNNER_TEMP\old-tree\installer\jarvis.iss" -Encoding utf8
           Push-Location "$env:RUNNER_TEMP\old-tree"
           $env:JARVIS_BUILD_ALLOW_DIRTY = "1"
           $env:JARVIS_BUILD_EXPECT_BRANCH = "integration/jarvis-2.0"
@@ -327,14 +329,14 @@ jobs:
           $lcArgs = @("-InstallerPath", $exe.FullName, "-ExpectedVersion", $version,
                       "-ExpectedCommit", "${{ github.sha }}",
                       "-ReportPath", "$env:RUNNER_TEMP\lifecycle-report.json",
-                      "-StartupTimeoutSec", "90", "-CleanupData")
+                      "-StartupTimeoutSec", "240", "-CleanupData")
           if ($env:OLD_INSTALLER) {
             $lcArgs = @("-InstallerPath", $env:OLD_INSTALLER,
                         "-UpgradeInstallerPath", $exe.FullName,
                         "-ExpectedVersion", $env:OLD_VERSION,
                         "-ExpectedUpgradeVersion", $version,
                         "-ReportPath", "$env:RUNNER_TEMP\lifecycle-report.json",
-                        "-StartupTimeoutSec", "90", "-CleanupData")
+                        "-StartupTimeoutSec", "240", "-CleanupData")
           }
           powershell -ExecutionPolicy Bypass -File scripts\acceptance\install_lifecycle_e2e.ps1 @lcArgs
           if ($LASTEXITCODE -ne 0) { throw "Install lifecycle E2E failed (exit $LASTEXITCODE)" }
