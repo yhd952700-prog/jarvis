@@ -65,7 +65,8 @@ def env(tmp_path, monkeypatch):
     monkeypatch.setenv("AUDIT_DB_PATH", str(tmp_path / "audit.db"))
     monkeypatch.setattr(identity_module, "_global_manager", None)
     monkeypatch.setattr(team_store_module, "_team_store", None)
-    monkeypatch.setattr(a2a, "_HUB", a2a.PushHub())
+    from src.kernels.event import EventBus
+    monkeypatch.setattr(a2a, "_HUB", a2a.PushHub(bus=EventBus()))
     _reset_company_space_store()
     _reset_workbench_store()
     reset_task_ledger_instances()

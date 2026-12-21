@@ -1694,6 +1694,17 @@ class WorkflowRuntime:
                     "approval_already_decided",
                     f"该审批已是 {current['status']}，不能重复处理",
                 )
+            if str(current.get("kind") or "") == "ai_gate":
+                # B21 single ledger, separate counting authority: gate
+                # rows live in workflow_approvals but only
+                # ProbationGate.decide may decide them (streak/promotion
+                # counting). Direct engine decision would bypass it.
+                raise StoreError(
+                    409,
+                    "gate_approval_not_decidable_here",
+                    "闸门审批（apr_*）请走 /v1/gate-approvals 决定，"
+                    "本面不直批（试用期计数不绕过）",
+                )
             run_id = str(current["run_id"] or "")
             node_id = str(current["node_id"] or "")
             step_id = str(current["step_id"] or "")

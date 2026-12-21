@@ -636,7 +636,13 @@ PUSH_QUEUE_MAXSIZE = 100
 
 
 class PushHub:
-    """进程内推送总线：总览/小队状态变化时发布，WS 连接订阅。
+    """推送门面（B22 单传输）：发布/订阅/快照全走内核 EventBus，
+    本类不再自持订阅注册表与快照槽——事件以 ``push.<type>`` 进
+    唯一总线（历史/死信/生命周期门同源），快照 pin 在总线槽位，
+    每连接的有界队列只是投递缓冲。``bus`` 可注入（测试隔离），
+    生产默认全局总线。
+
+    进程内推送：总览/小队状态变化时发布，WS 连接订阅。
 
     只有“状态变了”才推；没变化不推空心跳之外的东西。断线后客户端按
     ``PUSH_CONTRACT["fallback"]`` 回落轮询，再连上先拿 snapshot。
@@ -657,12 +663,18 @@ class PushHub:
       ``viewer=None``），任一已认证成员不再全集接收。
     """
 
-    def __init__(self, maxsize: int = PUSH_QUEUE_MAXSIZE) -> None:
-        self._lock = threading.Lock()
+    def __init__(self, maxsize: int = PUSH_QUEUE_MAXSIZE,
+                 bus: Any = None) -> None:
         self._maxsize = max(1, int(maxsize))
-        self._queues: List[Tuple["queue.Queue[Dict[str, Any]]", Any]] = []
-        # 快照/最新事件按 (类型, owner) 分槽：后发布者不覆盖他人。
-        self._last: Dict[Tuple[str, str], Dict[str, Any]] = {}
+        if bus is None:
+            from src.kernels.event import get_event_bus
+
+            bus = get_event_bus()
+        self._bus = bus
+        self._lock = threading.Lock()
+        # queue -> bus subscription id (delivery buffers only; the
+        # subscriber registry itself is the bus's).
+        self._subs: Dict[int, Tuple["queue.Queue[Dict[str, Any]]", str]] = {}
 
     @staticmethod
     def _stripped(event: Dict[str, Any]) -> Dict[str, Any]:
@@ -724,40 +736,30 @@ class PushHub:
         except Exception:  # noqa: BLE001 - fail-closed
             return False
 
+    @staticmethod
+    def _to_push_event(bus_event: Any) -> Optional[Dict[str, Any]]:
+        """Kernel Event -> push dict; non-push channel events -> None."""
+        metadata = getattr(bus_event, "metadata", None) or {}
+        push_type = str(metadata.get("push_type") or "")
+        if not push_type:
+            return None
+        event: Dict[str, Any] = {
+            "type": push_type,
+            "at": str(metadata.get("push_at") or ""),
+            "data": bus_event.data if isinstance(bus_event.data, dict) else {},
+        }
+        audience = metadata.get("audience")
+        if isinstance(audience, dict) and audience:
+            event["_audience"] = audience
+        return event
+
     def subscribe(self, viewer: Any = None) -> "queue.Queue[Dict[str, Any]]":
         q: queue.Queue[Dict[str, Any]] = queue.Queue(maxsize=self._maxsize)
-        with self._lock:
-            self._queues.append((q, viewer))
-        # 只重放快照（overview/team snapshot）：刚连上要先知道当前状态。
-        # notice / updated 是瞬时事件，重放旧的会让客户端看到过时的提醒。
-        # 重放按订阅者受众过滤且每类只给最新可见一份（与轮询同
-        # 口径），他人快照不进本连接队列，root 也不收全部分槽。
-        for event in self._last_visible(viewer).values():
-            if str(event.get("type", "")).endswith(".snapshot"):
-                q.put_nowait(event)
-        return q
 
-    def unsubscribe(self, q: "queue.Queue[Dict[str, Any]]") -> None:
-        with self._lock:
-            self._queues = [(queue_obj, viewer)
-                            for queue_obj, viewer in self._queues
-                            if queue_obj is not q]
-
-    def publish(self, event_type: str, data: Dict[str, Any],
-                audience: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
-        event: Dict[str, Any] = {"type": event_type, "at": _now_iso(),
-                                 "data": data}
-        if audience:
-            event["_audience"] = audience
-        owner_key = str((audience or {}).get("owner") or "")
-        with self._lock:
-            slot = (event_type, owner_key)
-            self._last.pop(slot, None)
-            self._last[slot] = event
-            queues = list(self._queues)
-        for q, viewer in queues:
-            if not self.event_visible(event, viewer):
-                continue
+        def _handler(bus_event: Any) -> None:
+            event = self._to_push_event(bus_event)
+            if event is None or not self.event_visible(event, viewer):
+                return
             try:
                 q.put_nowait(event)
             except queue.Full:
@@ -771,15 +773,57 @@ class PushHub:
                     q.put_nowait(event)
                 except queue.Full:
                     pass
+
+        sub_id = self._bus.subscribe("*", _handler)
+        with self._lock:
+            self._subs[id(q)] = (q, sub_id)
+        # 只重放快照（overview/team snapshot）：刚连上要先知道当前状态。
+        # notice / updated 是瞬时事件，重放旧的会让客户端看到过时的提醒。
+        # 重放按订阅者受众过滤且每类只给最新可见一份（与轮询同
+        # 口径），他人快照不进本连接队列，root 也不收全部分槽。
+        for event in self._last_visible(viewer).values():
+            if str(event.get("type", "")).endswith(".snapshot"):
+                q.put_nowait(event)
+        return q
+
+    def unsubscribe(self, q: "queue.Queue[Dict[str, Any]]") -> None:
+        with self._lock:
+            entry = self._subs.pop(id(q), None)
+        if entry is not None:
+            self._bus.unsubscribe(entry[1])
+
+    def publish(self, event_type: str, data: Dict[str, Any],
+                audience: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+        from src.kernels.event import Event
+
+        event: Dict[str, Any] = {"type": event_type, "at": _now_iso(),
+                                 "data": data}
+        if audience:
+            event["_audience"] = audience
+        bus_event = Event(
+            type=f"push.{event_type}",
+            source="gateway.push",
+            data=data,
+            metadata={
+                "push_type": event_type,
+                "push_at": event["at"],
+                "audience": dict(audience) if audience else {},
+            },
+        )
+        # Pin before publish: a subscriber created mid-publish replays
+        # the snapshot instead of missing it. Slot key keeps the old
+        # (type, owner) separation on the bus itself.
+        owner_key = str((audience or {}).get("owner") or "")
+        self._bus.pin_event(f"push\x00{event_type}\x00{owner_key}", bus_event)
+        self._bus.publish(bus_event)
         return self._stripped(event)
 
     def _last_visible(self, viewer: Any) -> Dict[str, Dict[str, Any]]:
         """每类事件对该订阅者可见的最新一条（进程内形状，带标记）。"""
-        with self._lock:
-            last = list(self._last.values())
         out: Dict[str, Dict[str, Any]] = {}
-        for event in last:
-            if self.event_visible(event, viewer):
+        for bus_event in self._bus.pinned_events():
+            event = self._to_push_event(bus_event)
+            if event is not None and self.event_visible(event, viewer):
                 out[str(event.get("type") or "")] = event
         return out
 

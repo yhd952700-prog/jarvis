@@ -69,7 +69,7 @@ def _wf(tmp_path):
         audit_store=_AuditStub(), persist_path=tmp_path / "ledger.db")
 
 
-# ── 1. 迁移只加列 + 旧行 global_legacy ─────────────────────────
+# ── 1. 旧表迁入单账 + 旧行 global_legacy ─────────────────────────
 
 def test_migration_adds_space_column_legacy_row_kept_invisible_scoped(tmp_path):
     path = tmp_path / "ledger.db"
@@ -90,12 +90,16 @@ def test_migration_adds_space_column_legacy_row_kept_invisible_scoped(tmp_path):
     conn.close()
 
     wf = ApprovalWorkflow(audit_store=_AuditStub(), persist_path=path)
-    cols = [r[1] for r in sqlite3.connect(str(path)).execute(
-        "PRAGMA table_info(ai_gate_approvals)")]
-    assert "space_id" in cols
+    # B21 single ledger: legacy table migrated + dropped; the row
+    # lives in workflow_approvals (kind='ai_gate'), space '' =
+    # global_legacy, never guessed.
+    tables = {r[0] for r in sqlite3.connect(str(path)).execute(
+        "SELECT name FROM sqlite_master WHERE type='table'")}
+    assert "ai_gate_approvals" not in tables
     rows = sqlite3.connect(str(path)).execute(
-        "SELECT approval_id, space_id FROM ai_gate_approvals").fetchall()
-    assert rows == [("apr_legacy00001", None)]  # 不删行、NULL=global_legacy
+        "SELECT approval_id, space_id FROM workflow_approvals"
+        " WHERE kind='ai_gate'").fetchall()
+    assert rows == [("apr_legacy00001", "")]
     # Space 作用域读默认不可见；无作用域内部读仍在（处置面保留）。
     assert wf.pending(space_id="sp-any") == []
     assert wf.get_request("apr_legacy00001", space_id="sp-any") is None
@@ -115,7 +119,7 @@ def test_submit_explicit_space_persisted_and_reloaded(tmp_path):
     assert req.space_id == "sp-explicit"
     assert req.to_dict()["space_id"] == "sp-explicit"
     row = sqlite3.connect(str(tmp_path / "ledger.db")).execute(
-        "SELECT space_id FROM ai_gate_approvals WHERE approval_id=?",
+        "SELECT space_id FROM workflow_approvals WHERE approval_id=?",
         (req.id,)).fetchone()
     assert row == ("sp-explicit",)
     wf2 = _wf(tmp_path)
