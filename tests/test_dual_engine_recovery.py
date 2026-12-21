@@ -8806,3 +8806,102 @@ def test_control_entry_without_child_cannot_bypass_concurrency_cap():
         real_child.client = real_client
         sup.stop()
     assert sup.is_fully_stopped()
+
+
+def test_abandoned_spawn_handshake_and_inflight_call_not_fully_stopped(
+        monkeypatch):
+    # 94B: every hard-bounded wait tracks its abandoned thread
+    # (89B bounded control, 90B abandoned decision) except two:
+    # the spawn handshake thread abandoned at the startup
+    # deadline / stop fence, and the in-flight decision-call
+    # reservation (92B) before its caller abandons it. Both
+    # still hold the (dead) child -- token, client, pipe fds --
+    # yet is_fully_stopped reported clean, so reset/forget
+    # could drop the supervisor over live threads still holding
+    # the child they were meant to keep visible.
+    import threading
+
+    from src.dual_engine.client import SidecarClient
+
+    config = SidecarConfig(
+        startup_timeout_s=2.0, shutdown_grace_s=2.0,
+        request_timeout_s=5.0, health_probe_interval_s=60.0,
+    )
+    sup = SidecarSupervisor(config)
+    release = threading.Event()
+    real_handshake = SidecarClient.handshake
+
+    def hung_handshake(self, timeout_s=None):
+        release.wait(timeout=30)
+        return {}
+
+    monkeypatch.setattr(SidecarClient, "handshake", hung_handshake)
+    try:
+        with pytest.raises(SidecarError):
+            sup.start()
+        # Spawn containment killed the fresh child and landed
+        # FAILED, but the abandoned handshake thread is still
+        # hung holding it: not fully stopped.
+        assert sup.pid is None
+        assert not sup.is_fully_stopped(), (
+            "is_fully_stopped reported clean over the abandoned "
+            "spawn-handshake thread")
+        release.set()
+        assert wait_until(sup.is_fully_stopped, timeout_s=5.0), (
+            "spawn-handshake registry never cleared after the "
+            "thread finished")
+    finally:
+        release.set()
+        monkeypatch.setattr(SidecarClient, "handshake", real_handshake)
+
+    # Manual restart recovers for real once the thread is gone.
+    assert sup.restart()["status"] == "ok"
+    release.clear()
+    entered = threading.Event()
+    real_client = sup._child.client
+    real_await = sup._await_call_thread
+
+    class HungClient:
+        def call(self, method, params=None, timeout_s=None,
+                 cancel_event=None, space_id=None):
+            entered.set()
+            release.wait(timeout=30)
+            return {"status": "ok"}
+
+    def frozen_await(thread, deadline, cancel_event,
+                     stop_generation_at_entry):
+        # Model a caller descheduled inside its bounded wait
+        # while stop() completes: the call is still in flight,
+        # not yet abandoned, when fully-stopped is judged.
+        release.wait(timeout=30)
+        raise SidecarError(
+            ErrorCode.SIDECAR_UNAVAILABLE, "abandoned by test")
+
+    sup._child.client = HungClient()  # type: ignore[assignment]
+    sup._await_call_thread = frozen_await  # type: ignore[method-assign]
+    outcomes = []
+
+    def one():
+        try:
+            sup.call("probe.echo", {}, timeout_s=5.0)
+            outcomes.append("ok")
+        except SidecarError:
+            outcomes.append("error")
+
+    caller = threading.Thread(target=one, daemon=True)
+    try:
+        caller.start()
+        assert entered.wait(timeout=5.0)
+        sup._child.client = real_client
+        sup.stop()
+        assert sup.pid is None
+        assert not sup.is_fully_stopped(), (
+            "is_fully_stopped reported clean over a live "
+            "in-flight decision-call thread")
+    finally:
+        release.set()
+        sup._await_call_thread = real_await  # type: ignore[method-assign]
+        caller.join(timeout=10.0)
+        sup.stop()
+    assert outcomes == ["error"]
+    assert wait_until(sup.is_fully_stopped, timeout_s=5.0)
