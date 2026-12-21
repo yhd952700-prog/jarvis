@@ -8269,3 +8269,121 @@ def test_monitor_capture_cadence_not_bound_to_probe_interval(tmp_path):
         for gc_pid in gc_pids:
             if _pid_alive(gc_pid):
                 os.kill(gc_pid, signal.SIGKILL)
+
+
+@pytest.mark.skipif(os.name != "posix", reason="pid reuse is POSIX")
+def test_dead_root_pid_reuse_never_captures_or_kills_innocent(tmp_path):
+    """Regression (87B): captured descendants are identity-pinned
+    by (pid, starttime) against pid reuse, but the root was not.
+    A dead-proc survivor (captured setsid grandchild still alive)
+    is retained and re-captured/reaped on the monitor cadence
+    (86B) for as long as the grandchild lives; once the root pid
+    is reused by an unrelated session leader, capture walked the
+    innocent leader's tree into _descendants, the reap killpg'd
+    the innocent group and signalled its children individually,
+    and _group_alive read the innocent group as our survivor
+    forever after our grandchild died. The root identity must be
+    pinned like every descendant: a reused root pid is never
+    walked, group-signalled, or read as alive, while the real
+    captured grandchild is still swept."""
+    import subprocess
+    import sys
+
+    from src.dual_engine.supervisor import _Child
+
+    gc_pid_file = tmp_path / "gc.pid"
+    root_script = (
+        "import subprocess, sys, time\n"
+        "gc = subprocess.Popen(\n"
+        "    [sys.executable, '-c', 'import time; time.sleep(60)'],\n"
+        "    stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,\n"
+        "    stderr=subprocess.DEVNULL, start_new_session=True)\n"
+        f"open({str(gc_pid_file)!r}, 'w').write(str(gc.pid))\n"
+        "time.sleep(60)\n"
+    )
+    proc = subprocess.Popen(
+        [sys.executable, "-c", root_script],
+        stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL, start_new_session=True)
+    innocent_child_file = tmp_path / "innocent-child.pid"
+    innocent_script = (
+        "import subprocess, sys, time\n"
+        "kid = subprocess.Popen(\n"
+        "    [sys.executable, '-c', 'import time; time.sleep(60)'],\n"
+        "    stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,\n"
+        "    stderr=subprocess.DEVNULL)\n"
+        f"open({str(innocent_child_file)!r}, 'w')"
+        ".write(str(kid.pid))\n"
+        "time.sleep(60)\n"
+    )
+    innocent = None
+    sup = SidecarSupervisor(SidecarConfig(
+        shutdown_grace_s=0.01, health_probe_interval_s=0.2))
+    gc_pid = innocent_child_pid = None
+    try:
+        assert wait_until(gc_pid_file.exists, timeout_s=5.0)
+        gc_pid = int(gc_pid_file.read_text(encoding="utf-8"))
+        sup._capture_descendants(proc)
+        assert gc_pid in {
+            pid for pid, _start in sup._descendant_snapshot(proc)}
+        # The survivor root dies; its captured setsid grandchild
+        # lives on, so the dead proc stays retained for reaping.
+        proc.kill()
+        proc.wait(timeout=5)
+        assert proc.poll() is not None
+        assert _pid_alive(gc_pid)
+        # Only now can the root pid be reused: the unrelated
+        # session leader necessarily starts after the root died
+        # (a leader spawned beside the root could share its
+        # starttime tick and masquerade as the pinned identity,
+        # which real reuse -- a full pid wrap later -- cannot).
+        time.sleep(0.1)
+        innocent = subprocess.Popen(
+            [sys.executable, "-c", innocent_script],
+            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL, start_new_session=True)
+        assert wait_until(innocent_child_file.exists, timeout_s=5.0)
+        innocent_child_pid = int(
+            innocent_child_file.read_text(encoding="utf-8"))
+        # Model the root pid being reused by that leader: the
+        # retained proc object now names a number that belongs
+        # to the innocent tree (the numeric value itself is
+        # irrelevant; identity is what matters).
+        proc.pid = innocent.pid
+        # Capture on the monitor cadence must not adopt the
+        # innocent tree, and must keep our real grandchild.
+        sup._capture_descendants(proc)
+        captured = {
+            pid for pid, _start in sup._descendant_snapshot(proc)}
+        assert innocent_child_pid not in captured, (
+            "capture adopted a reused root pid's innocent tree: "
+            f"captured={captured} gc={gc_pid} "
+            f"innocent={innocent.pid} kid={innocent_child_pid}")
+        assert innocent.pid not in captured
+        assert gc_pid in captured
+        assert sup._process_group_alive(proc)
+        # The reap kill sweeps our grandchild only: the innocent
+        # leader and its child (same group number) stay alive.
+        assert sup._kill_child(
+            _Child(proc=proc, token="x" * 64)) is True
+        assert wait_until(
+            lambda: not _pid_alive(gc_pid), timeout_s=5.0), (
+            "reap left our captured grandchild alive")
+        assert _pid_alive(innocent.pid), (
+            "reap killed the innocent reused-pid leader")
+        assert _pid_alive(innocent_child_pid), (
+            "reap killed the innocent reused-pid child")
+        # With our grandchild gone the survivor is dead, even
+        # though the innocent group with that number still lives.
+        assert not sup._process_group_alive(proc), (
+            "innocent reused group read as our live survivor")
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait(timeout=5)
+        for pid in (gc_pid, innocent_child_pid):
+            if pid is not None and _pid_alive(pid):
+                os.kill(pid, signal.SIGKILL)
+        if innocent is not None and innocent.poll() is None:
+            innocent.kill()
+            innocent.wait(timeout=5)
