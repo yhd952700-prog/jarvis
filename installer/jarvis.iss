@@ -302,6 +302,11 @@ Root: HKCU; Subkey: "Environment"; ValueType: string; ValueName: "JARVIS_UPGRADE
 #endif
 
 [Icons]
+; 快捷方式创建失败三面告知（第一百一十四批 C）：本面 [Icons]
+; 原生创建、失败显性不静默报成功；zip PS1 逐链 try+保存后
+; 复核、失败收集汇总警告继续不阻断（此前 Save() 抛错中止
+; 整装、NSI 面收尾 Abort），NSI 经收尾 PS1 同口径，三面同
+; 口径：入口缺失警告点名、程序装好不因建链失败报整装失败。
 ; 正常入口一律接「托盘壳」（scripts\jarvis_desktop.py app）：
 ;   * 用 runtime\pythonw.exe，无控制台黑窗口；
 ;   * 点关闭按钮 = 最小化到托盘，网关继续运行；
