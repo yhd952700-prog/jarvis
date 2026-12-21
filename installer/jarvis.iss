@@ -610,7 +610,7 @@ external 'CreateMutexW@kernel32.dll stdcall';
 function CloseHandle(hObject: THandle): Boolean;
 external 'CloseHandle@kernel32.dll stdcall';
 
-{ Inno 的 [Code] 没有内建 GetLastError，只能显式声明。紧跟在 CreateMutexW 之后调用，
+{ Inno 的 Code 没有内建 GetLastError，只能显式声明。紧跟在 CreateMutexW 之后调用，
   才能可靠读到 ERROR_ALREADY_EXISTS。 }
 function GetLastError: Cardinal;
 external 'GetLastError@kernel32.dll stdcall';
@@ -2164,7 +2164,7 @@ begin
   { 覆盖升级先停服（第二十三批 C）：全部校验通过后、写盘前，用已装
     runtime 停掉正在运行的 Jarvis（托盘/网关 + 钉版 node sidecar +
     Go 引擎，src/desktop/stop.py 精确匹配、幂等）。CloseApplications
-    只对将被替换的文件走 Restart Manager，[InstallDelete] 整根清
+    只对将被替换的文件走 Restart Manager，InstallDelete 整根清
     sidecar/go-engine/runtime-node 时孤儿 node.exe/go 二进制锁根
     不在其保证内。首装无旧 runtime 跳过；停不干净返回错误串中止
     （尚未写入任何文件），不带锁硬清。 }
@@ -2472,7 +2472,7 @@ begin
   begin
     MarkerWriteFailed := '';
     { 未注入信任锚覆盖升级清陈旧值（第五十七批 C，同 zip PS1
-      未盖章删值、NSI 经收尾 PS1 同口径）：[Registry] 两项无宏
+      未盖章删值、NSI 经收尾 PS1 同口径）：Registry 两项无宏
       时被预处理剔除、只不写新值，上次带信任锚安装留下的旧
       公钥/旧清单地址会继续生效，自动升级仍指向旧渠道，与
       「没有注入时 source_configured=false」矛盾。两值归安装器
@@ -2498,11 +2498,11 @@ begin
       /NODESKTOP//NOSTARTMENU 经收尾 PS1 的 55C/56C 口径）：
       取消 desktopicon（或 /TASKS=!desktopicon）此前只不建新
       桌面链，上次装的 {autodesktop}\Jarvis.lnk 原样留着，取消
-      等于没取消；/NOICONS 同理只清 [InstallDelete] 的 {group}，
+      等于没取消；/NOICONS 同理只清 InstallDelete 的 {group}，
       PS1 面建的顶层 {userprograms}\Jarvis.lnk 残留。只删与各面
       卸载删除集一致的已知链名；{group} 仍归 InstallDelete 按
       解析组名清，不另删默认组，/GROUP= 验收隔离不受影响。
-      桌面链删除用与 [Icons] 建链同一 {autodesktop} 常量，
+      桌面链删除用与 Icons 建链同一 {autodesktop} 常量，
       lowest/allusers 两种模式都删到建链的那个位置。桌面已知
       链两名同删（第五十九批 C）：PS1 名 Jarvis.lnk 与 ISS 自有
       AppName 名「Jarvis · 贾维斯.lnk」——58C 只删前者，取消
@@ -2511,7 +2511,7 @@ begin
     begin
       TrackStaleLinkDelete(ExpandConstant('{autodesktop}\Jarvis.lnk'));
       TrackStaleLinkDelete(ExpandConstant('{autodesktop}\Jarvis · 贾维斯.lnk'));
-      { 双位置同删（第七十批 C，同 [UninstallDelete]）：上次全机
+      { 双位置同删（第七十批 C，同 UninstallDelete）：上次全机
         装的链在公共桌面、PS1/单用户装的在用户桌面，只删
         {autodesktop} 随本次模式解析的那一处，另一处 opt-out
         后原样留着。无权限删公共位置时 DeleteFile 只返回
@@ -2524,7 +2524,7 @@ begin
     { 桌面链单名去重（第九十三批 C）：本面建 AppName 名桌面链、
       zip/NSI 面建 Jarvis.lnk，两名此前只在 opt-out 时互删，
       正常换面覆盖（桌面链启用）后两条同目标图标并存。组链
-      已有同类去重（[InstallDelete] 整组清、PS1 建组前清已知
+      已有同类去重（InstallDelete 整组清、PS1 建组前清已知
       集），桌面同理：本面启用桌面链时删 PS1 名（用户+公共
       双位置，无权限只返回 False 不阻断），只留本面一条；
       PS1 面启用时对称删本面名（NSI 经收尾 PS1 同口径）。 }
@@ -2552,7 +2552,7 @@ begin
       TrackStaleLinkDelete(ExpandConstant('{commonprograms}\Jarvis\卸载 Jarvis · 贾维斯.lnk'));
       TrackStaleGroupDirDelete(ExpandConstant('{commonprograms}\Jarvis'));
       { 用户组同集删（第九十四批 C）：全机 /NOICONS 时
-        [InstallDelete] {group} 解析到公共组，用户组已知集
+        InstallDelete {group} 解析到公共组，用户组已知集
         此前无人删，取消开始菜单后用户组原样留着；单用户
         时 {group} 已整组清过，此处逐个删为空操作。组名守卫
         保 /GROUP= 验收隔离，不碰真实 Jarvis 组。 }
@@ -2649,7 +2649,7 @@ begin
       删剪枝旧件 + config 下新版已不随包的旧配置（production.yaml
       /docker.env 等，清单由新包提供、已覆盖到 {app}，新版恢复
       的文件不会被误删；关闭剪枝时 enabled=false 空转）。此前
-      本面在 [Run] 裸跑、Inno 忽略退出码，残留被锁/半删时旧
+      本面在 Run 裸跑、Inno 忽略退出码，残留被锁/半删时旧
       配置与新版混跑仍报安装成功，PS1 面却显性警告。改在此
       核对通过后 Exec（同 PS1 核对后顺序；核对失败的损坏树
       不跑，同 PS1 先 throw），校验 Exec 结果与退出码，缺脚本/
@@ -3212,7 +3212,7 @@ end;
 
 { 卸载期空组目录删除（第一百一十八批 C，同 NSI 卸载宏空组
   复核与 zip 手动卸载指引删空组文件夹口径；117C 只修安装期
-  opt-out/去重空组目录）：已知链此前只靠 [UninstallDelete]
+  opt-out/去重空组目录）：已知链此前只靠 UninstallDelete
   的 dirifempty 删组目录，usPostUninstall 复核重试删链后组
   目录变空也无人再删，空删失败更不进残留清单，空 Jarvis
   组残留开始菜单而卸载报成功。空才删，删后仍在且仍空登记
@@ -3251,7 +3251,7 @@ begin
 end;
 
 { 卸载一开始就把「本实例自己的」数据目录读出来：等到 usPostUninstall 时
-  程序目录下的 data-dir.txt 已被 [UninstallDelete] 删掉，读不到就只剩 C 盘默认路径。
+  程序目录下的 data-dir.txt 已被 UninstallDelete 删掉，读不到就只剩 C 盘默认路径。
 
   归属判定（P1）：同一 AppId 全机只有一条卸载键，多副本时键里的 InstallLocation /
   DataDir 会被后装的那份改写。所以只有两种证据能认定数据目录属于本副本：
@@ -3384,7 +3384,7 @@ begin
 end;
 
 { bootstrap.log 轮转族删除（第六十八批 C）：本体 + .1/.2 轮转件 +
-  .lock 写锁 + .rolltmp-* 强杀残件，同 [UninstallDelete] 程序目录
+  .lock 写锁 + .rolltmp-* 强杀残件，同 UninstallDelete 程序目录
   口径。只删文件不动同名目录。 }
 procedure DeleteBootstrapLogFamily(const LogsDir: String);
 var
@@ -3475,7 +3475,7 @@ begin
   begin
     { 停服已在 InitializeUninstall fail-closed 校验（第九十六批 C，
       停不干净中止、零删除）；[UninstallRun] 的 stop 为幂等复跑。 }
-    { 合规材料与运行锁随程序一并移除。删除在 [UninstallDelete] 之前先做一遍：
+    { 合规材料与运行锁随程序一并移除。删除在 UninstallDelete 之前先做一遍：
       被占用时 DeleteFile/DelTree 只返回 False，我们登记到 UninstallResidue 并
       继续删其余项，卸载整体仍然成功（退出码不受影响）。 }
     { 跨面登记清理（第二十五批 C）：只删指向本目录的登记——LIUHAO
@@ -3662,7 +3662,7 @@ begin
         Log('卸载：已清理指向本安装目录的自启残留 JarvisAIOS。');
     end;
     { 升级环境值删后复核（第一百一十批 C，108C 遗留）：三值此前
-      只靠 [Registry] uninsdeletevalue 删除、无复核，未盖章构建
+      只靠 Registry uninsdeletevalue 删除、无复核，未盖章构建
       更不带信任锚两条目，跨面残留从不看；注册表 ACL/策略拒绝
       时旧备份根/旧信任锚仍生效、新进程继续继承、重装可能静默
       指向旧渠道而卸载报成功。残留汇总前逐个复核：仍在的重试
@@ -3681,7 +3681,7 @@ begin
           'HKCU\Environment 的 JARVIS_UPGRADE_MANIFEST_URL 值');
     end;
     { 已知快捷方式删后复核（第一百零二批 C，同第一百/一百零一批 C
-      删后显性化）：已知链此前只靠 [UninstallDelete]/[Icons] 清单
+      删后显性化）：已知链此前只靠 UninstallDelete/Icons 清单
       删除，被锁/无权限（单用户卸载删公共位置）时 Inno 只记日志、
       不进残留清单，死链指向已删程序树而卸载仍报成功。残留清单
       报告前对双位置全集走 TryDeleteOwnedFile 复核：仍在的重试
@@ -3713,7 +3713,7 @@ begin
     TryDeleteOwnedFile(ExpandConstant('{commonprograms}\Jarvis\Jarvis · 贾维斯.lnk'));
     TryDeleteOwnedFile(ExpandConstant('{commonprograms}\Jarvis\卸载 Jarvis · 贾维斯.lnk'));
     { 卸载期空组目录再删（第一百一十八批 C）：已知链复核重试
-      删净后组目录才变空，[UninstallDelete] 的 dirifempty 早
+      删净后组目录才变空，UninstallDelete 的 dirifempty 早
       已跑过；双位置空组目录在此再删一次，仍在且仍空登记
       残留清单点名告知，非空（用户自加件）不删不误报。 }
     TryDeleteOwnedEmptyDir(ExpandConstant('{userprograms}\Jarvis'));
