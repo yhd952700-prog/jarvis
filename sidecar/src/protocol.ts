@@ -301,6 +301,7 @@ export const METHOD_SCHEMAS: Record<
   "skill.manifest": opMethod(1),
   "economy.billing": opMethod(1),
   "usage.report": opMethod(1),
+  "forecast.presentation": opMethod(1),
   // Runtime contract only (agent.step unwired, fail-closed in
   // dispatchRuntime); schema defined once in runtime-contract.ts.
   "runtime.agent": RUNTIME_METHOD_SCHEMA,

@@ -1,0 +1,512 @@
+"""Python calling contract for the dual-engine forecast
+presentation core.
+
+Single-authority split (Hughes dual-engine ruling, 2026-12-19):
+- Forecast presentation judgement (insufficient-sample
+  honesty, forecaster-unavailable honesty, residual-sigma
+  prediction interval, rounding) lives ONLY in the
+  TypeScript core ``sidecar/src/forecast-presentation.ts``,
+  validator judgement form after Paperclip (MIT, commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77,
+  packages/shared/src/validators/*; packages/shared
+  package.json license=MIT, root LICENSE MIT, no
+  enterprise/ee/AGPL/BSL/SSPL paths). This module
+  deliberately does NOT reimplement any of those rules --
+  the former Python judgement in
+  ``src/common/metrics_registry.py`` forecast_presentation
+  was deleted when this contract landed; that function is
+  now a thin adapter over ``judge_presentation`` below.
+  The least-squares forecast stays in the series-forecast
+  core; the presentation core composes its dispatch
+  instead of copying it. An injected forecaster still
+  runs in Python after the core's gate verdict, and its
+  result is captured as typed facts. Series rows stay
+  Python single truth; only typed facts cross IPC --
+  numeric series facts and result facts. The label and
+  trend objects refill locally; no user content, task id
+  or credential crosses.
+- If no transport is available the caller must fail
+  closed: the call raises and no Python fallback
+  decision path runs when the core is down -- no
+  presentation is fabricated.
+
+Space: presentation rows arrive already scope-filtered
+and the metrics endpoint carries no Space binding, so
+calls travel under the ``global_legacy`` bucket. The
+signed envelope and params space must match, and the TS
+core refuses a payload ``space_id`` /
+``forecast_presentation_space_id`` that disagrees.
+
+Transport is injected like the other cores: the
+persistent sidecar host supplies IPC method
+``forecast.presentation``; the default client is
+supervisor-backed (the one supervised sidecar).
+``node_oneshot_transport`` remains an explicit test
+transport only.
+"""
+from __future__ import annotations
+
+import math
+import numbers
+import os
+import re
+from collections.abc import Mapping
+from pathlib import Path
+from typing import Any
+
+from .computer import (
+    ComputerContractError,
+    SidecarUnavailableError,
+    Transport,
+    node_oneshot_transport,
+    require_space_id,
+)
+
+#: Envelope bucket for explicitly unbound calls; mirrors
+#: src.ai.runtime_scope.GLOBAL_SPACE without importing the AI layer.
+GLOBAL_SPACE = "global_legacy"
+
+METHODS = frozenset({"present", "gate", "present_result", "unavailable"})
+
+CORE_PATH = (
+    Path(__file__).resolve().parents[2]
+    / "sidecar"
+    / "src"
+    / "forecast-presentation.ts"
+)
+
+
+class ForecastPresentationContractError(ComputerContractError):
+    """Contract/transport failure. Fail closed on any of these."""
+
+
+class ForecastPresentationRefusalError(
+        ForecastPresentationContractError):
+    """The TS forecast presentation core refused; ``reason``
+    is readable."""
+
+    def __init__(self, reason: str, message: str):
+        self.reason = reason
+        super().__init__(message or reason)
+
+
+def envelope_space_id(space_id: Any) -> str:
+    """Envelope Space for a call: explicit space, else global bucket."""
+    space = str(space_id or "").strip()
+    return space or GLOBAL_SPACE
+
+
+def build_request(
+    method: str,
+    space_id: str,
+    params: Mapping[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Structural contract validation only; semantics are the TS core's."""
+    if method not in METHODS:
+        raise ForecastPresentationContractError(
+            f"unknown forecast presentation method: {method}")
+    return {
+        "method": method,
+        "space_id": require_space_id(space_id),
+        "params": dict(params or {}),
+    }
+
+
+def unwrap_response(response: Mapping[str, Any]) -> Any:
+    if response.get("ok") is True:
+        return response.get("result")
+    error = response.get("error") or {}
+    name = str(error.get("name") or "Error")
+    message = str(
+        error.get("message") or "forecast presentation core refused")
+    reason = error.get("reason")
+    if name == "ForecastPresentationCoreError" \
+            and isinstance(reason, str) and reason:
+        raise ForecastPresentationRefusalError(reason, message)
+    raise ForecastPresentationContractError(f"{name}: {message}")
+
+
+class ForecastPresentationClient:
+    """Typed-ish facade over the contract; every call is one dispatch."""
+
+    def __init__(self, transport: Transport, *, supervisor: Any = None):
+        self._transport = transport
+        self.supervisor = supervisor
+
+    def call(
+        self, method: str, space_id: str,
+        params: Mapping[str, Any] | None = None,
+    ) -> Any:
+        request = build_request(method, space_id, params)
+        try:
+            response = self._transport(request)
+        except ComputerContractError:
+            raise
+        except Exception as exc:  # transport boundary: fail closed, typed
+            raise SidecarUnavailableError(
+                f"forecast presentation sidecar unavailable: {exc}"
+            ) from exc
+        return unwrap_response(response)
+
+
+def sidecar_transport(sidecar: Any) -> Transport:
+    """Adapt the single sidecar supervisor/client to the envelope:
+    IPC ``forecast.presentation`` with op = judgement method. A TS
+    refusal is mapped back to the envelope; transport
+    failure raises and the caller fails closed — never a
+    local decision."""
+
+    def transport(request: dict[str, Any]) -> dict[str, Any]:
+        space_id = str(request.get("space_id") or "")
+        if not space_id:
+            raise SidecarUnavailableError(
+                "forecast presentation op has no IPC envelope "
+                "without a Space"
+            )
+        try:
+            outcome = sidecar.call(
+                "forecast.presentation",
+                {
+                    "space_id": space_id,
+                    "op": request["method"],
+                    "payload": dict(request.get("params") or {}),
+                },
+                space_id=space_id,
+            )
+        except Exception as exc:  # map typed refusal back to envelope
+            message = str(getattr(exc, "message", exc))
+            match = re.match(r"^(\w+)(?:\[([^\]]+)\])?: (.*)$",
+                             message, re.S)
+            if match and match.group(1) == \
+                    "ForecastPresentationCoreError":
+                return {"ok": False, "error": {
+                    "name": "ForecastPresentationCoreError",
+                    "reason": match.group(2),
+                    "message": match.group(3)}}
+            raise SidecarUnavailableError(
+                "forecast presentation sidecar unavailable: "
+                f"{message}") from exc
+        return {"ok": True, "result": outcome["outcome"]}
+
+    return transport
+
+
+def _supervisor_transport(request: dict[str, Any]) -> dict[str, Any]:
+    from src.dual_engine.computer import ensure_default_supervisor
+
+    return sidecar_transport(ensure_default_supervisor())(request)
+
+
+_default_client: ForecastPresentationClient | None = None
+
+
+def default_client() -> ForecastPresentationClient:
+    """Default client on the one supervised sidecar (shared with the
+    other dual-engine cores; no second supervisor, no one-shot
+    default). Node missing / sidecar down raises and the
+    call fails loudly -- never a fabricated verdict."""
+    global _default_client
+    if _default_client is None:
+        from src.dual_engine.computer import default_supervisor
+
+        _default_client = ForecastPresentationClient(
+            _supervisor_transport, supervisor=default_supervisor())
+    return _default_client
+
+
+def default_ts_core_path() -> Path:
+    override = (
+        os.environ.get(
+            "JARVIS_DUAL_ENGINE_FORECAST_PRESENTATION_TS_CORE") or ""
+    ).strip()
+    if override:
+        return Path(override)
+    return CORE_PATH
+
+
+def oneshot_client() -> ForecastPresentationClient:
+    """Explicit one-shot test transport against the in-repo TS core."""
+    return ForecastPresentationClient(
+        node_oneshot_transport(default_ts_core_path()))
+
+
+_resident_client: ForecastPresentationClient | None = None
+
+
+def resident_test_client() -> ForecastPresentationClient:
+    """Explicit resident test transport against the in-repo
+    TS core: one Node driver process per Python process,
+    JSON lines in/out. Metrics tests present two forecasts
+    per report; one-shot spawns per call would misrepresent
+    the production resident sidecar IPC. Production uses
+    the supervised sidecar transport."""
+    global _resident_client
+    if _resident_client is not None:
+        return _resident_client
+    import atexit
+    import json
+    import subprocess
+    import threading
+
+    core_uri = default_ts_core_path().as_uri()
+    driver = (
+        'import { createInterface } from "node:readline";'
+        f'import {{ dispatchForecastPresentation }} from "{core_uri}";'
+        "const rl = createInterface({ input: process.stdin });"
+        "for await (const line of rl) {"
+        "  if (!line.trim()) continue;"
+        "  const req = JSON.parse(line);"
+        "  try {"
+        "    const result = dispatchForecastPresentation(req);"
+        "    process.stdout.write("
+        "JSON.stringify({ ok: true, result }) + '\\n');"
+        "  } catch (error) {"
+        "    process.stdout.write(JSON.stringify({ ok: false,"
+        "      error: { name: error.name, message: error.message,"
+        "               reason: error.reason } }) + '\\n');"
+        "  }"
+        "}"
+    )
+    node = os.environ.get("JARVIS_NODE_BIN") or "node"
+    proc = subprocess.Popen(
+        [node, "--input-type=module", "-e", driver],
+        stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+    atexit.register(proc.terminate)
+    lock = threading.Lock()
+
+    def transport(request: dict[str, Any]) -> dict[str, Any]:
+        with lock:
+            if proc.poll() is not None or proc.stdin is None \
+                    or proc.stdout is None:
+                raise SidecarUnavailableError(
+                    "forecast presentation resident test driver exited")
+            proc.stdin.write(json.dumps(request) + "\n")
+            proc.stdin.flush()
+            line = proc.stdout.readline()
+            if not line:
+                raise SidecarUnavailableError(
+                    "forecast presentation resident test driver closed")
+            return json.loads(line)
+
+    _resident_client = ForecastPresentationClient(transport)
+    return _resident_client
+
+
+_ERROR_CLASSES = {
+    "ValueError": ValueError,
+    "TypeError": TypeError,
+    "OverflowError": OverflowError,
+    "AttributeError": AttributeError,
+    "ZeroDivisionError": ZeroDivisionError,
+    "IndexError": IndexError,
+    "KeyError": KeyError,
+}
+
+_SAFE_INT = 2**53 - 1
+
+
+def _error_fact(exc: Exception) -> dict[str, Any]:
+    return {"t": "error", "error": type(exc).__name__,
+            "message": str(exc)}
+
+
+def _float_fact(value: Any) -> tuple[dict[str, Any], float | None]:
+    """Fact capture: float(value) result or its exact error."""
+    try:
+        converted = float(value)
+    except Exception as exc:
+        return _error_fact(exc), None
+    if math.isfinite(converted):
+        return {"t": "float", "v": converted}, converted
+    repr_text = "nan" if math.isnan(converted) else (
+        "inf" if converted > 0 else "-inf")
+    return {"t": "nonfinite", "repr": repr_text}, converted
+
+
+def _series_facts(values: Any) -> tuple[list[dict[str, Any]], list[float]]:
+    """Fact capture in old order: iterate and float-convert
+    each element, stopping at the first error (the deleted
+    list comprehension did the same)."""
+    facts: list[dict[str, Any]] = []
+    series: list[float] = []
+    try:
+        iterator = iter(values)
+    except Exception as exc:
+        return [_error_fact(exc)], series
+    while True:
+        try:
+            value = next(iterator)
+        except StopIteration:
+            break
+        except Exception as exc:
+            facts.append(_error_fact(exc))
+            break
+        fact, converted = _float_fact(value)
+        facts.append(fact)
+        if converted is None:
+            break
+        series.append(converted)
+    return facts, series
+
+
+def _steps_fact(steps: Any) -> dict[str, Any]:
+    """Fact extraction (non-judgement): step count encoding,
+    refusal repr spelled by the forecast core."""
+    if isinstance(steps, bool):
+        return {"t": "bool", "repr": repr(steps)}
+    if isinstance(steps, int):
+        if abs(steps) <= _SAFE_INT:
+            return {"t": "int", "v": steps}
+        return {"t": "bigint", "text": str(steps)}
+    return {"t": "other", "repr": repr(steps)}
+
+
+def _type_name(value: Any) -> str:
+    cls = type(value)
+    if cls.__module__ in ("builtins", "__main__"):
+        return cls.__name__
+    return f"{cls.__module__}.{cls.__qualname__}"
+
+
+def _element_fact(element: Any) -> dict[str, Any]:
+    """Fact capture for one projected element: rounding
+    conversion fact plus arithmetic operand fact."""
+    if element is None:
+        round_fact: dict[str, Any] = {"t": "none"}
+    else:
+        round_fact, _ = _float_fact(element)
+    if isinstance(element, (bool, numbers.Real)):
+        fact, converted = _float_fact(element)
+        if converted is None:
+            arith = fact
+        elif math.isfinite(converted):
+            arith = {"t": "number", "v": converted}
+        else:
+            arith = {"t": "number", "repr": fact["repr"]}
+    else:
+        arith = {"t": "other", "type_name": _type_name(element)}
+    return {"round": round_fact, "arith": arith}
+
+
+def _attr_float_fact(result: Any, name: str) -> dict[str, Any]:
+    try:
+        value = getattr(result, name)
+    except Exception as exc:
+        return _error_fact(exc)
+    fact, _ = _float_fact(value)
+    return fact
+
+
+def _result_facts(result: Any) -> tuple[dict[str, Any], Any]:
+    """Fact capture in old access order: slope,
+    historical_avg, projected materialization, trend,
+    confidence. Trend object refills locally."""
+    slope = _attr_float_fact(result, "slope")
+    historical = _attr_float_fact(result, "historical_avg")
+    try:
+        projected_items = [_element_fact(item)
+                           for item in result.projected]
+        projected: dict[str, Any] = {"t": "items",
+                                     "items": projected_items}
+    except Exception as exc:
+        projected = _error_fact(exc)
+    trend_obj: Any = None
+    try:
+        trend_obj = result.trend
+        trend: dict[str, Any] = {"t": "present"}
+    except Exception as exc:
+        trend = _error_fact(exc)
+    try:
+        confidence_value = result.confidence
+    except Exception as exc:
+        confidence = _error_fact(exc)
+    else:
+        if confidence_value is None:
+            confidence = {"t": "none"}
+        else:
+            confidence, _ = _float_fact(confidence_value)
+    return {
+        "slope": slope,
+        "historical_avg": historical,
+        "projected": projected,
+        "trend": trend,
+        "confidence": confidence,
+    }, trend_obj
+
+
+def _raise_verdict_error(verdict: dict[str, Any]) -> None:
+    error = verdict.get("error")
+    if error:
+        raise _ERROR_CLASSES.get(error, ValueError)(
+            verdict.get("message")
+            or f"forecast presentation failed: {error}")
+
+
+def _decode(value: Any) -> float | None:
+    return None if value is None else float(value)
+
+
+def judge_presentation(
+    values: Any,
+    *,
+    steps: Any = 7,
+    label: Any = "",
+    forecaster: Any = None,
+) -> dict[str, Any]:
+    """Forecast-presentation verdict from the TS core.
+    Fail closed. Fact extraction only; label/steps/trend
+    refill locally from the verdict."""
+    facts, series = _series_facts(values)
+    trend_obj: Any = None
+    if forecaster is None:
+        verdict = default_client().call(
+            "present", GLOBAL_SPACE,
+            {"values": facts, "steps": _steps_fact(steps)})
+    else:
+        gate = default_client().call(
+            "gate", GLOBAL_SPACE, {"values": facts})
+        _raise_verdict_error(gate)
+        if not gate.get("proceed"):
+            verdict = gate
+        else:
+            try:
+                result = forecaster(series, steps=steps)
+            except Exception as exc:
+                verdict = default_client().call(
+                    "unavailable", GLOBAL_SPACE,
+                    {"values": facts,
+                     "error_type": type(exc).__name__})
+            else:
+                result_facts, trend_obj = _result_facts(result)
+                verdict = default_client().call(
+                    "present_result", GLOBAL_SPACE,
+                    {"values": facts, "result": result_facts})
+    _raise_verdict_error(verdict)
+    base = {"label": label, "sample": verdict["sample"],
+            "steps": steps}
+    status = verdict["status"]
+    if status == "insufficient_sample":
+        return {**base, "status": status,
+                "required_sample": verdict["required_sample"],
+                "projected": None, "interval": None,
+                "note": verdict["note"]}
+    if status == "unavailable":
+        return {**base, "status": status, "projected": None,
+                "interval": None, "note": verdict["note"]}
+    trend = verdict["trend"] if forecaster is None else trend_obj
+    return {
+        **base,
+        "status": status,
+        "trend": trend,
+        "confidence": _decode(verdict["confidence"]),
+        "historical_avg": _decode(verdict["historical_avg"]),
+        "projected": [_decode(v) for v in verdict["projected"]],
+        "interval": [
+            {"step": point["step"],
+             "projected": _decode(point["projected"]),
+             "low": _decode(point["low"]),
+             "high": _decode(point["high"])}
+            for point in verdict["interval"]
+        ],
+        "basis": verdict["basis"],
+    }
