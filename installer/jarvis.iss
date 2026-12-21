@@ -2964,6 +2964,7 @@ var
   Marker: String;
   RegDir: String;
   RegInstall: String;
+  StopCode: Integer;
 begin
   Result := True;
   { 卸载与安装/升级共用同一产品互斥（第二十八批 C）：删树时另一
@@ -2974,6 +2975,30 @@ begin
       MsgBox(DUPLICATE_SETUP_MSG, mbError, MB_OK);
     Result := False;
     Exit;
+  end;
+  { 停服失败中止卸载（第九十六批 C，同 NSI 卸载 JarvisStopRunning
+    Abort 与三面安装/升级停不干净中止口径）：此前本面只在
+    usUninstall 警告后继续删树，静默卸载更跳过该检查
+    （[UninstallRun] stop 忽略退出码），锁文件残骸/能直接登录的
+    残留之上仍报卸载成功。stop 超时后强杀并复查匹配进程与已知
+    端口，仍占用退出码为 1；停不干净在此中止、未删除任何文件，
+    请先退出托盘再重试。runtime 缺失（半删安装）跳过，同 NSI；
+    静默卸载不弹框、同样中止。 }
+  if FileExists(ExpandConstant('{app}\runtime\python.exe')) then
+  begin
+    if (not Exec(ExpandConstant('{app}\runtime\python.exe'),
+            '-m src.desktop stop --root "' + ExpandConstant('{app}') + '" --timeout 10',
+            ExpandConstant('{app}'), SW_HIDE, ewWaitUntilTerminated, StopCode)) or
+       (StopCode <> 0) then
+    begin
+      if not UninstallSilent then
+        MsgBox('卸载已中止：正在运行的贾维斯未能停干净，继续删树会留下被锁残骸。' +
+               #13#10#13#10 +
+               '未删除任何文件。请先退出托盘图标里的贾维斯，再重新运行卸载。',
+               mbError, MB_OK);
+      Result := False;
+      Exit;
+    end;
   end;
   UninstallResidue := '';
   Marker := ReadDataDirMarker(ExpandConstant('{app}') + '\data-dir.txt');
@@ -3097,24 +3122,14 @@ var
   ExistingCount: Integer;
   I, J: Integer;
   Duplicate: Boolean;
-  StopCode: Integer;
   HadCompliance: Boolean;
   CrossRegDir: String;
   AutoCmd: String;
 begin
   if CurUninstallStep = usUninstall then
   begin
-    { 先停进程并**校验结果**：stop 会在超时后强杀，然后检查安装根下是否还有
-      匹配进程、已知端口是否仍在 LISTEN；仍占用时退出码为 1。这里不能静默
-      继续 —— 文件删不掉会留下能直接登录的残骸，至少要让用户知道。 }
-    if (not UninstallSilent) and
-       Exec(ExpandConstant('{app}\runtime\python.exe'),
-            '-m src.desktop stop --root "' + ExpandConstant('{app}') + '" --timeout 10',
-            ExpandConstant('{app}'), SW_HIDE, ewWaitUntilTerminated, StopCode) and
-       (StopCode <> 0) then
-      MsgBox('警告：仍有贾维斯进程或端口占用未释放。' + #13#10#13#10 +
-             '卸载会继续，但部分文件可能删不掉（下次登录仍可能连回旧服务）。' + #13#10 +
-             '建议先手动退出托盘图标，再重新运行卸载。', mbInformation, MB_OK);
+    { 停服已在 InitializeUninstall fail-closed 校验（第九十六批 C，
+      停不干净中止、零删除）；[UninstallRun] 的 stop 为幂等复跑。 }
     { 合规材料与运行锁随程序一并移除。删除在 [UninstallDelete] 之前先做一遍：
       被占用时 DeleteFile/DelTree 只返回 False，我们登记到 UninstallResidue 并
       继续删其余项，卸载整体仍然成功（退出码不受影响）。 }
