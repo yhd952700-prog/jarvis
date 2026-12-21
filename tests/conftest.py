@@ -241,10 +241,22 @@ def _clear_sidecar_emergency_poison() -> None:
     computer_module = sys.modules.get("src.dual_engine.computer")
     if computer_module is None:
         return
-    supervisor = computer_module.peek_default_supervisor()
+    peek = getattr(computer_module, "peek_default_supervisor", None)
+    if not callable(peek):
+        return
+    supervisor = peek()
     if supervisor is None:
         return
-    if supervisor.status()["needs_manual_restart"]:
+    # Duck-type guard: recovery tests inject fake supervisors (no
+    # status()) as the default singleton; teardown of those tests
+    # must not error here. A fake carries no real latch to clear --
+    # monkeypatch restores the real singleton itself. Only a real
+    # supervisor exposing status() can report needs_manual_restart.
+    status = getattr(supervisor, "status", None)
+    if not callable(status):
+        return
+    snapshot = status()
+    if isinstance(snapshot, dict) and snapshot.get("needs_manual_restart"):
         computer_module.reset_default_client()
 
 
