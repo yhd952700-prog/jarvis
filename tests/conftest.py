@@ -2454,3 +2454,22 @@ def _console_contract_ts_core(monkeypatch):
     client = contract.oneshot_client()
     monkeypatch.setattr(contract, "default_client", lambda: client)
     yield
+
+@pytest.fixture(autouse=True)
+def _selfmod_evidence_ts_core(monkeypatch):
+    """Selfmod evidence sole authority is the TS core
+    (dual94 A): inject the explicit one-shot test transport so
+    evidence tests judge through
+    sidecar/src/selfmod-evidence.ts, never a Python copy.
+    Scoped to this core only; other cores keep their own
+    injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.selfmod_evidence as contract
+
+    client = contract.oneshot_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield

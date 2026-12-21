@@ -3456,3 +3456,92 @@ def test_desktop_link_single_name_cross_face_overlay() -> None:
     # finisher, so it inherits the dedupe (no own link code).
     assert "CreateShortCut" not in NSI
     assert "-SkipCopy -SetupMutexHeld" in NSI
+
+
+def test_start_menu_single_location_cross_face_overlay() -> None:
+    """Ninety-fourth C: a normal cross-face overlay leaves the
+    start-menu set in both shell locations.  The ISS face creates
+    the top-level link and Jarvis group under {autoprograms}/
+    {group} -- common Programs in all-users mode, per-user
+    otherwise -- while the zip PS1 face (NSI via its finisher)
+    always creates the per-user set.  Each face only deletes the
+    other location's set on the opt-out path (70C), so an
+    all-users ISS install overlaid by zip/NSI (or a per-user set
+    overlaid by all-users ISS) ends with duplicate top-level
+    links and a merged group holding both name variants, the
+    stale half pointing at the same tree with old metadata.
+    The desktop already dedupes this way (93C); the start menu
+    must do the same: whichever face installs with the start
+    menu enabled removes the known set from the location it did
+    not just create into, keeping exactly one set.  The ISS
+    all-users /NOICONS path also never deleted the per-user
+    group set ([InstallDelete] {group} resolves to the common
+    group there), so opt-out must clear both locations.
+    /GROUP= acceptance installs stay isolated (group-name
+    guard, same as the top-level link creation guard)."""
+    group = (
+        "Jarvis.lnk", "使用说明.lnk", "许可证与合规材料（离线）.lnk",
+        "收集诊断信息（离线）.lnk", "测试证书工具（安装信任）.lnk",
+        "测试证书工具（移除信任）.lnk", "卸载 Jarvis.lnk",
+        "Jarvis · 贾维斯.lnk", "卸载 Jarvis · 贾维斯.lnk",
+    )
+    # Premise: ISS creates mode-dependent, PS1 always per-user.
+    assert 'Name: "{autoprograms}\\Jarvis"' in ISS
+    assert 'Name: "{group}\\{#AppName}"' in ISS
+    assert 'GetFolderPath("Programs")) "Jarvis"' in PS1
+    # ISS normal path: start menu enabled deletes the known set
+    # from the other location (per-user set in all-users mode,
+    # common set otherwise), group-name guarded so /GROUP=
+    # acceptance installs never touch the real Jarvis group.
+    post = ISS[ISS.index("procedure CurStepChanged"):]
+    post = post[:post.index("\nend;", post.index("ssPostInstall"))]
+    assert ("if (not WizardNoIcons) and "
+            "(WizardGroupValue = 'Jarvis') then") in post, (
+        "ISS 开始菜单正常路径未清另一位置已知集，换面覆盖留双套")
+    normal = post[post.index(
+        "if (not WizardNoIcons) and (WizardGroupValue = 'Jarvis') then"):]
+    assert "IsAdminInstallMode" in normal, normal
+    for const in ("{userprograms}", "{commonprograms}"):
+        assert (f"DeleteFile(ExpandConstant('{const}\\Jarvis.lnk'))"
+                in normal), const
+        for name in group:
+            assert (f"DeleteFile(ExpandConstant("
+                    f"'{const}\\Jarvis\\{name}'))") in normal, (
+                const, name)
+        assert (f"RemoveDir(ExpandConstant('{const}\\Jarvis'))"
+                in normal), const
+    # ISS opt-out: /NOICONS clears both locations, including
+    # the per-user group set the all-users {group} clear misses.
+    optout = post[post.index("if WizardNoIcons then"):]
+    optout = optout[:optout.index(
+        "if (not WizardNoIcons) and (WizardGroupValue = 'Jarvis') then")]
+    for name in group:
+        assert (f"DeleteFile(ExpandConstant("
+                f"'{{userprograms}}\\Jarvis\\{name}'))") in optout, name
+    assert "RemoveDir(ExpandConstant('{userprograms}\\Jarvis'))" \
+        in optout
+    # PS1 normal path: the common set is foreign in both modes
+    # (enabled builds the per-user set, opt-out builds none),
+    # so the common cleanup must not be gated on opt-out.
+    shortcuts = PS1[PS1.index("# 6. 快捷方式"):]
+    assert "if ($NoStartMenuShortcut) {\n  $commonProgramsDir" \
+        not in shortcuts, (
+            "PS1 公共开始菜单清理仍只在 opt-out 时执行，"
+            "正常换面覆盖留双套")
+    common = shortcuts[shortcuts.index(
+        'GetFolderPath("CommonPrograms")'):]
+    assert "$commonTopLink" in common, common
+    assert "$staleGroupLinks" in common, common
+    assert "SilentlyContinue" in common, common
+    # NSI face delegates shortcut creation to the same PS1
+    # finisher, so it inherits the dedupe (no own link code).
+    assert "CreateShortCut" not in NSI
+    assert "-SkipCopy -SetupMutexHeld" in NSI
+    # NSI compile premise (94C): ${WordFind} needs its own
+    # include; packaging/build_release.py runs bare makensis
+    # with no injection, so a missing include breaks the NSI
+    # face build outright (86C added the use, not the include).
+    assert "${WordFind}" in NSI
+    assert '!include "WordFunc.nsh"' in NSI, (
+        "NSI 用 ${WordFind} 却未 include WordFunc.nsh，"
+        "裸 makensis 编不过")

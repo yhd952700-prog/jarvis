@@ -395,6 +395,18 @@ class SidecarSupervisor:
         # call-slot bound.
         self._inflight_calls: list[
             tuple[_Child, threading.Thread]] = []
+        # Abandoned auxiliary bounded-wait threads (94B): the
+        # spawn handshake and node-verify reader waits abandon
+        # their thread at the deadline / stop fence exactly as
+        # the bounded control and decision waits do, but those
+        # threads were tracked nowhere -- is_fully_stopped
+        # reported clean over a hung handshake thread still
+        # holding the dead child (token, client, pipe fds), so
+        # reset/forget could drop the supervisor over it.
+        # Self-removing on finish (89B); a thread registered
+        # but not yet started counts as standing, as in the
+        # _run_bounded cap check.
+        self._aux_threads: list[threading.Thread] = []
         # Shared verify+spawn deadline for the in-flight start
         # (None outside it; monitor respawn gets a fresh spawn
         # deadline). An attribute, not a parameter, so the
@@ -729,12 +741,25 @@ class SidecarSupervisor:
             # child -- token, client, pipe fds (90B): dropping
             # the supervisor over them is the same invisible-
             # survivor truth the process check below refuses.
+            # In-flight decision reservations count too (94B):
+            # a caller descheduled inside its bounded wait
+            # while stop() completes has not abandoned yet, so
+            # its live thread stood in neither registry above
+            # and fully-stopped read clean over it. Registered
+            # but not yet started (ident None) is standing, as
+            # in the _run_bounded cap check; the abandoned
+            # spawn-handshake / verify-reader threads stand in
+            # _aux_threads on the same terms.
             abandoned_alive = any(
-                thread.is_alive()
+                thread.is_alive() or thread.ident is None
                 for _child, thread in self._abandoned_calls) or any(
-                entry[1].is_alive()
+                thread.is_alive() or thread.ident is None
+                for _child, thread in self._inflight_calls) or any(
+                entry[1].is_alive() or entry[1].ident is None
                 for entries in self._bounded_calls.values()
-                for entry in entries)
+                for entry in entries) or any(
+                thread.is_alive() or thread.ident is None
+                for thread in self._aux_threads)
         if abandoned_alive:
             return False
         # Group/descendant-aware, not poll-only: a dead child
@@ -3382,6 +3407,40 @@ class SidecarSupervisor:
                 self._survivors.append(child)
         return False
 
+    def _start_aux_thread(
+            self, name: str,
+            target: Callable[[], None]) -> threading.Thread:
+        """Start a bounded-wait auxiliary thread, tracked (94B).
+
+        Registered before start (a registered-but-unstarted
+        thread is standing for is_fully_stopped), self-removing
+        when it finishes (89B), removed if start itself fails
+        so the caller's containment sees the same failure as
+        an untracked start did."""
+        thread: threading.Thread | None = None
+
+        def run() -> None:
+            try:
+                target()
+            finally:
+                with self._lock:
+                    self._aux_threads = [
+                        candidate for candidate in self._aux_threads
+                        if candidate is not thread]
+
+        thread = threading.Thread(target=run, name=name, daemon=True)
+        with self._lock:
+            self._aux_threads.append(thread)
+        try:
+            thread.start()
+        except Exception:
+            with self._lock:
+                self._aux_threads = [
+                    candidate for candidate in self._aux_threads
+                    if candidate is not thread]
+            raise
+        return thread
+
     def _verify_node(self) -> None:
         # A failed re-verify must not leave the previous child's
         # version standing in status as if it were current.
@@ -3462,13 +3521,9 @@ class SidecarSupervisor:
                     return
                 chunks.append(chunk)
 
-        reader = threading.Thread(
-            target=_read_version,
-            name="dual-engine-node-verify",
-            daemon=True,
-        )
         try:
-            reader.start()
+            reader = self._start_aux_thread(
+                "dual-engine-node-verify", _read_version)
         except Exception:
             self._contain_verify_proc(proc)
             raise
@@ -3736,10 +3791,8 @@ class SidecarSupervisor:
                 except BaseException as exc:  # noqa: BLE001
                     handshake_box["error"] = exc
 
-            handshake_thread = threading.Thread(
-                target=_handshake,
-                name="dual-engine-spawn-handshake", daemon=True)
-            handshake_thread.start()
+            handshake_thread = self._start_aux_thread(
+                "dual-engine-spawn-handshake", _handshake)
             handshake_deadline = time.monotonic() + remaining + 0.5
             while handshake_thread.is_alive():
                 self._raise_if_spawn_estop()

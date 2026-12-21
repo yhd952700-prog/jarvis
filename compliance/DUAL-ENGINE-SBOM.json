@@ -1564,6 +1564,21 @@
       "sbom_component_name": "paperclip/dual-engine-console-contract",
       "type": "upstream_core_port",
       "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/selfmod/evidence.py Python judgement deleted (evidence validation: required fields, schema/result/stage enums, edits, fifteen G0-G14 gates in order with status/reason, test exit_code, test/promote approvals, rollback command, diff/content hashes; problem order and checked-field count verbatim, malformed-approvals AttributeError crash shapes as codes); module is now an adapter over src/dual_engine/selfmod_evidence.py (hash computation, document build/write/read and message texts stay Python single truth; only typed facts -- missing-field name enums, enum kinds and presence/match booleans -- cross IPC, never diff text, a proposal id, an approver, a gate reason, a path or a timestamp; problem codes map back locally), sidecar unavailable fails closed with RuntimeError (G10/finalize refuse, no fabricated passing verdict)",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-selfmod-evidence",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form after packages/shared/src/validators/*; JARVIS selfmod-evidence criteria moved verbatim (80000-case differential parity vs deleted Python, 0 mismatches).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/selfmod-evidence.ts (IPC selfmod.evidence; Python adapter src/dual_engine/selfmod_evidence.py + src/selfmod/evidence.py shapes)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-selfmod-evidence",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
     }
   ],
   "date": "2026-12-19",
