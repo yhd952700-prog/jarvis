@@ -1212,6 +1212,40 @@ FunctionEnd
     ${EndIf}
     SetErrorLevel 1
   ${EndIf}
+  ; 空组目录删后复核（第一百一十八批 C，同 ISS usPostUninstall
+  ; 空组再删登记残留与 zip 手动卸载指引删空组文件夹口径；
+  ; 117C 只修安装期）：此前 RMDir 组目录后只复核已知链，链
+  ; 删净但空组目录被锁/无权限（all 上下文公共位置）时空
+  ; Jarvis 组残留开始菜单而卸载报成功、退出码 0。FindFirst
+  ; 查组目录内容：只剩 . 与 .. 即仍空的残留组目录，显性
+  ; 警告+非零退出（静默不弹框只记日志）；非空（已知链残留
+  ; 已在上警告，或用户自加件保留）不重复误报；组目录已删
+  ; 时 FindFirst 无结果、不误报。宏双上下文各执行一遍。
+  StrCpy $R6 0
+  StrCpy $R7 0
+  FindFirst $R9 $R8 "$SMPROGRAMS\Jarvis\*.*"
+  ${DoWhile} $R8 != ""
+    ${If} $R8 == "."
+      StrCpy $R6 1
+    ${ElseIf} $R8 != ".."
+      StrCpy $R7 1
+      ${Break}
+    ${EndIf}
+    FindNext $R9 $R8
+  ${Loop}
+  ${If} $R6 == 1
+  ${OrIf} $R7 == 1
+    FindClose $R9
+  ${EndIf}
+  ClearErrors
+  ${If} $R6 == 1
+  ${AndIf} $R7 == 0
+    DetailPrint "警告：空的 Jarvis 组目录未能删除，仍有残留：$SMPROGRAMS\Jarvis"
+    ${IfNot} ${Silent}
+      MessageBox MB_ICONSTOP "空的 Jarvis 组目录未能删除，仍有残留：$\r$\n$SMPROGRAMS\Jarvis$\r$\n$\r$\n快捷方式已删净，只剩空组目录，切勿以为已清除。请重启电脑后手动删除该空文件夹。"
+    ${EndIf}
+    SetErrorLevel 1
+  ${EndIf}
 !macroend
 
 ; 卸载删数据询问（第九十五批 C，同 ISS usPostUninstall 与
