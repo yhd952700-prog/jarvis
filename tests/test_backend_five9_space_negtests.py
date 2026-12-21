@@ -39,6 +39,9 @@ def env(tmp_path, monkeypatch):
     monkeypatch.setenv("JARVIS_WORKBENCH_DB", str(tmp_path / "workbench.db"))
     monkeypatch.setenv("CONVERSATION_DB_PATH", str(tmp_path / "conv.db"))
     monkeypatch.setenv("JARVIS_DATA_DIR", str(tmp_path / "data"))
+    # 身份库 fail-closed：无完整性键时存盘行重载全被拒，账号树消失
+    # （同 test_cross_account_isolation 残留修复口径）。
+    monkeypatch.setenv("JARVIS_HUMAN_IDENTITIES_INTEGRITY_KEY", "five9-space-negtests-test-key")
     monkeypatch.setenv("JARVIS_A3S_STATE_FILE", str(tmp_path / "a3s.json"))
     monkeypatch.setenv("JARVIS_CONNECTION_CENTER_DB",
                        str(tmp_path / "connection_center.db"))
@@ -210,26 +213,19 @@ def test_calendar_and_whatsapp_member_zero_calls(env):
 
 
 # ------------------------------------------------------------------ usage
-def test_bot_usage_and_cap_read_cross_owner_denied(env):
+def test_bot_usage_routes_removed_all_404(env):
+    """a2a usage 三条已随遗留清理批5 删除（Hughes 批准）：owner、
+    跨 owner、root 一律 404，不泄漏用量/cap。"""
     c = env["client"]
-    # alice 给自己员工设 cap（写面已有 owner 门）。
-    r = c.post("/v1/a2a/usage/caps",
-               json={"bot_id": "bot-a", "cap_usd": 12.5},
-               headers=_auth("alice"))
-    assert r.status_code == 200, r.text
-    # bob（乙 Space）/ carol（甲 viewer 非 owner）读甲员工用量与 cap：
-    # 与写面同门拒绝，不泄漏 cap 数值。
-    for subject in ("bob", "carol"):
+    for subject in ("alice", "bob", "carol", "boss"):
+        r = c.post("/v1/a2a/usage/caps",
+                   json={"bot_id": "bot-a", "cap_usd": 12.5},
+                   headers=_auth(subject))
+        assert r.status_code == 404, (subject, r.text)
         for path in ("/v1/a2a/usage/bot/bot-a", "/v1/a2a/usage/caps/bot-a"):
             r = c.get(path, headers=_auth(subject))
-            assert r.status_code == 403, (subject, path, r.text)
+            assert r.status_code == 404, (subject, path, r.text)
             assert "12.5" not in r.text
-    # 正对照：alice 本人 / root 可读。
-    for subject in ("alice", "boss"):
-        r = c.get("/v1/a2a/usage/caps/bot-a", headers=_auth(subject))
-        assert r.status_code == 200, (subject, r.text)
-        r = c.get("/v1/a2a/usage/bot/bot-a", headers=_auth(subject))
-        assert r.status_code == 200, (subject, r.text)
 
 
 # ------------------------------------------------------------------ voice

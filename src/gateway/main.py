@@ -3901,10 +3901,6 @@ def get_app() -> FastAPI:
         _build_desktop_control_router(_workflow_viewer),
         dependencies=[Depends(_require_human)],
     )
-    # 提示蒸馏一期（S3-3 DISTILL）：范例库机主面，鉴权在端点内做（Owner-only）。
-    from .distill import build_router as _build_distill_router
-
-    app.include_router(_build_distill_router(_workflow_viewer))
     # 治理管控（S3-4 GOV）：正式暂停 / 总急停 / 每 Bot 工具白名单，鉴权在端点内做（Owner-only）。
     from .governance_control import build_router as _build_governance_router
 
@@ -4096,17 +4092,6 @@ def get_app() -> FastAPI:
     app.include_router(a2a_router, dependencies=[Depends(_require_human)])
     _startup_mark("路由：a2a（第二批后端能力）完成")
 
-    # 贾维斯之间协作（V3-V10 下一档 E）：A2A 协议唯一权威 a2a-sdk；
-    # 管理面挂人类闸门，公开面只有 Agent Card 与令牌验入站（只登记
-    # 待批不执行）。对外发送永远审批，批准后才 dispatch。
-    from .federation import public_router as federation_public_router
-    from .federation import router as federation_router
-
-    app.include_router(
-        federation_router, dependencies=[Depends(_require_human)]
-    )
-    app.include_router(federation_public_router)
-    _startup_mark("路由：federation（贾维斯之间协作）完成")
 
     # S3-1 resident pump read-only status surface (consumed by S3-4).
     from ..ai.resident_pump import build_pump_router as _build_pump_router
@@ -4340,14 +4325,6 @@ def get_app() -> FastAPI:
 
     app.include_router(connect_apps_router, dependencies=[Depends(_require_human)])
     app.include_router(connect_apps_callback_router)
-    # Step 1 Slack 小建造（2026-12-02）：Slack 入站接收端（Events API +
-    # 交互回调）不走人类登录：Slack 推送不带 bearer，鉴权靠
-    # X-Slack-Signature + 时间戳在端点内验（与 channels webhook /
-    # connection-center 回调同款做法）；管理面（/v1/connections/slack/*）
-    # 在 a3_connections_router 上，继续要求人类鉴权。
-    from .slack import slack_webhook_router
-
-    app.include_router(slack_webhook_router)
 
     # 0.4.6 E 组：提醒 HTTP API（5-10）。提醒本身是现成的 SQLite 存储 +
     # 网关进程内托管的 LocalScheduler，这里只补操作台要用的 HTTP 入口。

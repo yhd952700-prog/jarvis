@@ -277,20 +277,13 @@ def test_distill_savings_by_route_grade():
     assert unknown["saved_usd"] is None  # 未定价记 unknown，不记 0
 
 
-# ── 网关面 ───────────────────────────────────────────────────────
+# ── 网关面（已删） ───────────────────────────────────────────────
 
 
-def _client(store, root=True):
-    from src.gateway.ai_management import GoalViewer
-    from src.gateway.distill import build_router
+def test_gateway_distill_module_removed():
+    """蒸馏网关面已随遗留清理批5 删除（Hughes 批准）；核心保留。"""
+    import importlib.util
 
-    viewer = (
-        GoalViewer(principal="root", subtree=("root",), is_root=True)
-        if root
-        else GoalViewer(principal="bob", subtree=("bob",))
-    )
-    app = FastAPI()
-    app.include_router(build_router(viewer_dependency=lambda: viewer, store=store))
-    return TestClient(app, raise_server_exceptions=False)
+    assert importlib.util.find_spec("src.gateway.distill") is None
 
 

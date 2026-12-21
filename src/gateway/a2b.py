@@ -1710,16 +1710,3 @@ class BotStatusBody(BaseModel):
     progress: Optional[int] = None
 
 
-@router.post("/delegate")
-def post_delegate(body: DelegateBody, context=Depends(_write_principal)) -> Dict[str, Any]:
-    from ..ai.takeover_gate import DispatchBlockedError
-
-    try:
-        return delegate_subtask(from_bot=body.from_bot, to_bot=body.to_bot,
-                                title=body.title, reason=body.reason,
-                                submitted_by=context.principal,
-                                owner=context.principal)
-    except DispatchBlockedError as exc:
-        raise HTTPException(status_code=423, detail=exc.block)
-    except ValueError as exc:
-        raise HTTPException(status_code=422, detail=str(exc))

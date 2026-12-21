@@ -31,6 +31,7 @@ from types import SimpleNamespace
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from starlette.websockets import WebSocketDisconnect
 
 import src.kernels.identity as identity_module
 import src.team.store as team_store_module
@@ -57,6 +58,9 @@ def env(tmp_path, monkeypatch):
     monkeypatch.setenv("JARVIS_COMPANY_SPACE_DB",
                        str(tmp_path / "company_space.db"))
     monkeypatch.setenv("JARVIS_DATA_DIR", str(tmp_path / "data"))
+    # 身份库 fail-closed：无完整性键时存盘行重载全被拒，账号树消失
+    # （同 test_cross_account_isolation 残留修复口径）。
+    monkeypatch.setenv("JARVIS_HUMAN_IDENTITIES_INTEGRITY_KEY", "five21-space-negtests-test-key")
     monkeypatch.setenv("JARVIS_WORKSPACE_ROOT", str(tmp_path / "ws"))
     monkeypatch.setenv("JARVIS_WORKBENCH_DB", str(tmp_path / "wb.db"))
     monkeypatch.setenv("JARVIS_TASK_LEDGER_DB", str(tmp_path / "ledger.db"))
@@ -139,79 +143,23 @@ def _dump(body) -> str:
     return json.dumps(body, ensure_ascii=False)
 
 
-def test_pushhub_overview_team_polling_owner_space_gated(env):
-    c = env["client"]
-    # alice（成员）发布自己的快照；本人与 root 轮询可见计数+成员名。
-    _as(env, ALICE)
-    a2b.publish_push_refresh(env["holder"]["viewer"][0])
-    for viewer in (ALICE, BOSS):
-        _as(env, viewer)
-        body = c.get("/v1/a2a/overview").json()
-        assert "甲小队机密成员" in _dump(body), body
-        assert body["overview"]["data"]["tasks"]["total"] == 1, body
-    # 祖先非成员与同 Space 另一成员：拿不到甲计数/成员名（各自无
-    # 快照时为空形，不借甲的）。
-    for viewer in (MANAGER, DAVE):
-        _as(env, viewer)
-        body = c.get("/v1/a2a/overview").json()
-        assert "甲小队机密" not in _dump(body), body
-        assert body["overview"] is None and body["team"] is None, body
-    # dave 发布自己的快照不覆盖 alice 的分槽；各自只见自己的。
-    _as(env, DAVE)
-    a2b.publish_push_refresh(env["holder"]["viewer"][0])
-    body = c.get("/v1/a2a/overview").json()
-    assert "乙小队机密成员" in _dump(body), body
-    assert body["overview"]["data"]["tasks"]["total"] == 2, body
-    _as(env, ALICE)
-    body = c.get("/v1/a2a/overview").json()
-    assert "甲小队机密成员" in _dump(body), body
-    assert "乙小队机密" not in _dump(body), body
-    # 被移出成员：旧快照（含甲 Space 计数/成员名）不再回放。
-    assert env["store"].remove_member(env["space_id"], "dave",
-                                       actor="alice")
-    _as(env, DAVE)
-    body = c.get("/v1/a2a/overview").json()
-    assert "乙小队机密" not in _dump(body), body
-    assert body["overview"] is None and body["team"] is None, body
-    # 移出后重新发布：只剩 legacy 计数与本人小队（现算口径不变）。
-    a2b.publish_push_refresh(env["holder"]["viewer"][0])
-    body = c.get("/v1/a2a/overview").json()
-    assert body["overview"]["data"]["tasks"]["total"] == 1, body
-
-
-def test_pushhub_ws_replay_and_live_owner_space_gated(env):
+def test_overview_polling_and_ws_routes_removed(env):
+    """批5删 a2a overview 轮询口与 /ws/status 推送口（Hughes 批准）：
+    任何 viewer（含 root）轮询 404、WS 握手拒绝，快照不再经 HTTP/WS
+    外泄；PushHub 进程内受众门由下方用例继续钉住。"""
     c = env["client"]
     _as(env, ALICE)
     a2b.publish_push_refresh(env["holder"]["viewer"][0])
-    # 祖先非成员连 WS：重放只得空 snapshot，直播收不到 alice 的
-    # 快照（随后 manager 自己发布，先到的必须是自己的）。
-    _as(env, MANAGER)
-    with c.websocket_connect("/v1/a2a/ws/status",
-                             headers={"Authorization": "Bearer x"}) as ws:
-        first = [ws.receive_json(), ws.receive_json()]
-        assert [m["type"] for m in first] == [
-            "overview.snapshot", "team.snapshot"], first
-        assert "甲小队机密" not in _dump(first), first
-        assert first[0]["data"]["tasks"] is None, first
-        assert first[1]["data"]["members"] == [], first
-        a2b.publish_push_refresh("alice")
-        a2b.publish_push_refresh("manager")
-        live = [ws.receive_json(), ws.receive_json()]
-        assert "经理小队成员" in _dump(live), live
-        assert "甲小队机密" not in _dump(live), live
-    # 成员本人连 WS：重放得自己的计数与成员名。
-    _as(env, ALICE)
-    with c.websocket_connect("/v1/a2a/ws/status",
-                             headers={"Authorization": "Bearer x"}) as ws:
-        replay = [ws.receive_json(), ws.receive_json()]
-        assert "甲小队机密成员" in _dump(replay), replay
-    # root 连 WS：可见已发布快照（不回归）。
-    _as(env, BOSS)
-    with c.websocket_connect("/v1/a2a/ws/status",
-                             headers={"Authorization": "Bearer x"}) as ws:
-        replay = [ws.receive_json(), ws.receive_json()]
-        assert "小队成员" in _dump(replay), replay
-        assert "_audience" not in _dump(replay), replay
+    for viewer in (ALICE, MANAGER, BOSS):
+        _as(env, viewer)
+        resp = c.get("/v1/a2a/overview")
+        assert resp.status_code == 404, resp.text
+        assert "甲小队机密" not in resp.text
+        with pytest.raises(WebSocketDisconnect):
+            with c.websocket_connect(
+                    "/v1/a2a/ws/status",
+                    headers={"Authorization": "Bearer x"}):
+                pass
 
 
 def test_pushhub_notice_bot_status_audience_gated(env):

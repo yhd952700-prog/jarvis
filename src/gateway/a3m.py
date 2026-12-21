@@ -1351,13 +1351,6 @@ def http_my_usage_policy(context: AccountContext = Depends(_principal)) -> Dict[
     return usage_policy(context)
 
 
-@router.get("/inbox")
-def http_inbox(
-    status: str = Query("pending"),
-    context: AccountContext = Depends(_principal),
-) -> Dict[str, Any]:
-    """“等你确认”收件箱（第 9 条）：每条写明是哪个子账号、哪个 Bot。"""
-    return list_inbox(context, status=status)
 
 
 # -- 主账号专属：成员名单（待批准注册链已整条去掉，Hughes 2026-12-15） ---- #

@@ -2181,22 +2181,6 @@ def put_settings(body: SettingsBody, context=Depends(_principal)) -> Dict[str, A
         raise HTTPException(status_code=422, detail=str(exc))
 
 
-@router.get("/overview")
-def get_overview_snapshot(context=Depends(_principal)) -> Dict[str, Any]:
-    """推送断线后的轮询回落口：返回最后一次推送的快照；没有就老实说没有。
-
-    与 WS 同口径鉴权（登录的人类账号）：快照含总览/小队状态，轮询口
-    不能比推送口更松，否则关掉 WS 的门、轮询口照样漏。快照按
-    owner/Space 受众过滤（backend-five21）：只回本人/root 可见的
-    分槽，他人快照与被移出后的旧快照一律空形。
-    """
-    last = _HUB.last_events(context)
-    return {
-        "snapshot_available": bool(last),
-        "overview": last.get("overview.snapshot") or last.get("overview.updated"),
-        "team": last.get("team.snapshot") or last.get("team.updated"),
-        "note": "没有快照时 tasks/bots 均为 null/[]，不等同于“没有任务”；请以总览/小队页的真实接口为准。",
-    }
 
 
 def _origin_same_as_host(origin: str, host_header: str) -> bool:
@@ -2276,65 +2260,6 @@ def _ws_viewer(websocket: WebSocket):
         return None
 
 
-@router.websocket("/ws/status")
-async def status_websocket(websocket: WebSocket) -> None:
-    """总览/小队状态推送。先发 snapshot，重连也一样；断了按合同回落轮询。
-
-    握手先验令牌 + Origin（见 ``_ws_viewer``），不过 close 1008，
-    不再只靠 HostGuard + 回环绑定。snapshot 只发给新连接自己，不向
-    全体订阅者广播，也不覆盖总线里已有的真实快照；重放/直播按
-    订阅者 owner/Space 受众过滤（backend-five21），发送时复核
-    成员资格并剥除进程内受众标记。
-    """
-    viewer = _ws_viewer(websocket)
-    if viewer is None:
-        await websocket.close(code=1008)
-        return
-    await websocket.accept()
-    q = _HUB.subscribe(viewer)
-    try:
-        last = _HUB.last_events(viewer)
-        # subscribe 已把总线里现成的 snapshot 重放进本连接队列；缺哪类
-        # 就只给本连接补哪类的空 snapshot（老实空，不编数据）。
-        if "overview.snapshot" not in last and "overview.updated" not in last:
-            await websocket.send_json(
-                {
-                    "type": "overview.snapshot",
-                    "at": _now_iso(),
-                    "data": {"tasks": None, "bots": [], "source": "snapshot"},
-                }
-            )
-        if "team.snapshot" not in last and "team.updated" not in last:
-            await websocket.send_json(
-                {
-                    "type": "team.snapshot",
-                    "at": _now_iso(),
-                    "data": {"members": [], "source": "snapshot"},
-                }
-            )
-        while True:
-            try:
-                event = await asyncio.get_event_loop().run_in_executor(None, q.get, True, 30)
-            except Exception:  # noqa: BLE001 - 30 秒没新事件就发一次心跳
-                try:
-                    await websocket.send_json({"type": "heartbeat", "at": _now_iso()})
-                except Exception:  # noqa: BLE001
-                    break
-                continue
-            if not _HUB.event_visible(event, viewer):
-                continue
-            try:
-                await websocket.send_json(_HUB._stripped(event))
-            except Exception:  # noqa: BLE001
-                break
-            try:
-                incoming = await asyncio.wait_for(websocket.receive_json(), timeout=0.1)
-                if isinstance(incoming, dict) and incoming.get("ping"):
-                    await websocket.send_json({"pong": True})
-            except Exception:  # noqa: BLE001 - 没消息是常态
-                pass
-    finally:
-        _HUB.unsubscribe(q)
 
 
 @router.get("/backup/status")
@@ -2400,27 +2325,10 @@ def post_run_backup_now(context=Depends(_write_principal)) -> Dict[str, Any]:
         raise HTTPException(status_code=409, detail=f"备份没跑成：{exc}") from exc
 
 
-@router.get("/usage/bot/{bot_id}")
-def get_bot_usage(bot_id: str, month: Optional[str] = Query(None),
-                  context=Depends(_principal)) -> Dict[str, Any]:
-    # 读面与写面同门（_require_bot_owner）：跨 owner/Space 不泄漏用量。
-    _require_bot_owner(context, bot_id)
-    return bot_usage_summary(bot_id, month=month)
 
 
-@router.post("/usage/caps")
-def post_cap(body: CapBody, context=Depends(_write_principal)) -> Dict[str, Any]:
-    _require_bot_owner(context, body.bot_id)
-    try:
-        return set_monthly_cap(body.bot_id, body.cap_usd, owner=context.principal)
-    except ValueError as exc:
-        raise HTTPException(status_code=422, detail=str(exc))
 
 
-@router.get("/usage/caps/{bot_id}")
-def get_cap(bot_id: str, context=Depends(_principal)) -> Dict[str, Any]:
-    _require_bot_owner(context, bot_id)
-    return check_monthly_cap(bot_id)
 
 
 def todo_counts(context: Any, request: Optional[Request] = None) -> Dict[str, int]:
