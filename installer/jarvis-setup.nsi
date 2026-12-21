@@ -603,6 +603,9 @@ Section "Jarvis 程序文件" SecMain
   WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis" "UninstallString" '"$INSTDIR\Uninstall-Jarvis.exe"'
   WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis" "DisplayIcon" "$INSTDIR\assets\jarvis.ico"
   WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis" "InstallLocation" "$INSTDIR"
+  ; 跨面版本登记（第六十三批 C）：本面 HKLM Version/DisplayVersion 上面
+  ; 已写新版；ISS _is1 两蜂巢 DisplayVersion 由收尾 PS1 同目录同步刷新，
+  ; ISS/zip 覆盖本面时同理刷新本面 HKLM 版本登记，不留陈旧版号。
   ; 安装收尾（数据目录、快捷方式、首次启动）与 zip 安装共用 Install-Jarvis.ps1；
   ; 升级环境下发亦在收尾 PS1 单一权威（第五十七批 C）：未盖章/半盖章
   ; 覆盖时清陈旧 JARVIS_UPGRADE_PUBLIC_KEY/MANIFEST_URL，同 ISS 无

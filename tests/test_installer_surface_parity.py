@@ -1819,3 +1819,93 @@ def test_data_dir_skeleton_created_all_faces() -> None:
              and "Install-Jarvis.ps1" in line]
     finish = [line for line in calls if "-PreflightOnly" not in line]
     assert len(finish) == 1, finish
+
+
+def test_cross_face_overlay_refreshes_stale_version_registration() -> None:
+    """Sixty-third C: cross-face overlay left HKLM version stale.
+
+    NSI writes HKLM LIUHAO Version and HKLM Uninstall\\Jarvis
+    DisplayName/DisplayVersion.  An ISS or zip overlay of the same
+    dir refreshed only HKCU LIUHAO Version (plus HKLM DataDir,
+    36C/37C), so Apps & Features kept showing the NSI-era version
+    and, when src/version.py is missing, the downgrade guard's
+    registry fallback reads the stale HKLM Uninstall\\Jarvis
+    DisplayVersion before the fresh HKCU LIUHAO Version -- a
+    downgrade to an intermediate version slips through.  The ISS
+    _is1 DisplayVersion in both hives is the same shape after a
+    zip overlay.  Every face must refresh every same-dir version
+    registration it does not own: PS1 (zip + NSI finish) and ISS
+    sync HKLM LIUHAO Version, HKLM Uninstall\\Jarvis
+    DisplayName/DisplayVersion and both _is1 DisplayVersion
+    values, each only when that registration already points at
+    this install dir (never hijack another copy, never create a
+    registration this face does not own).  NSI already writes its
+    HKLM pair fresh and inherits the _is1 refresh via the PS1
+    finisher.
+    """
+    bs = chr(92)
+    # NSI baseline: writes its HKLM version pair fresh.
+    assert (
+        f'WriteRegStr HKLM "Software{bs}LIUHAO GLOBAL{bs}Jarvis" '
+        '"Version"' in NSI
+    )
+    assert (
+        f'WriteRegStr HKLM "Software{bs}Microsoft{bs}Windows'
+        f'{bs}CurrentVersion{bs}Uninstall{bs}Jarvis" '
+        '"DisplayVersion"' in NSI
+    )
+    # PS1 syncs HKLM LIUHAO Version beside the 36C DataDir sync,
+    # under the same same-dir guard.
+    assert (
+        f'Set-ItemProperty -Path "HKLM:{bs}Software{bs}LIUHAO GLOBAL'
+        f'{bs}Jarvis" -Name "Version" -Value $Version' in PS1
+    ), "PS1 覆盖后 HKLM LIUHAO Version 陈旧"
+    hklm = PS1.split(f'Set-ItemProperty -Path "HKLM:{bs}Software{bs}LIUHAO', 1)[0]
+    assert "InstallDir" in hklm.rsplit("try {", 1)[1]
+    # PS1 syncs the NSI uninstall entry + both _is1 entries,
+    # same-dir guarded, DisplayName in NSI's own format.
+    assert (
+        f'Uninstall{bs}Jarvis" -Name "DisplayVersion" -Value $Version'
+        in PS1
+    ), "PS1 覆盖后 HKLM Uninstall Jarvis DisplayVersion 陈旧"
+    assert (
+        f'Uninstall{bs}Jarvis" -Name "DisplayName" '
+        '-Value "Jarvis $Version"' in PS1
+    ), "PS1 覆盖后 HKLM Uninstall Jarvis DisplayName 陈旧"
+    is1_sync = PS1.split("foreach ($is1Path in @(", 1)[1].split(
+        "# 升级环境下发", 1)[0]
+    assert f"HKCU:{bs}Software" in is1_sync
+    assert "_is1" in is1_sync
+    assert f"HKLM:{bs}Software" in is1_sync
+    assert "InstallLocation" in is1_sync
+    assert "$InstallDir" in is1_sync
+    assert '-Name "DisplayVersion" -Value $Version' in is1_sync, (
+        "PS1 须同步两蜂巢 _is1 DisplayVersion"
+    )
+    # ISS syncs the same set in ssPostInstall, product AppId only,
+    # each same-dir guarded.
+    post = ISS.split("procedure CurStepChanged", 1)[1].split(
+        "ProgramFallback", 1)[0]
+    assert (
+        f"RegWriteStringValue(HKLM, 'Software{bs}LIUHAO GLOBAL"
+        f"{bs}Jarvis',\n          'Version', '{{#AppVersion}}')"
+        in post
+    ), "ISS 覆盖后 HKLM LIUHAO Version 陈旧"
+    assert (
+        f"{bs}Uninstall{bs}Jarvis',\n          'DisplayVersion', "
+        "'{#AppVersion}')" in post
+    ), "ISS 覆盖后 HKLM Uninstall Jarvis DisplayVersion 陈旧"
+    assert "'DisplayName', 'Jarvis {#AppVersion}')" in post, (
+        "ISS 覆盖后 HKLM Uninstall Jarvis DisplayName 陈旧"
+    )
+    assert post.count("'DisplayVersion', '{#AppVersion}')") >= 3, (
+        "ISS 须同步 Uninstall Jarvis + 两蜂巢 _is1 DisplayVersion"
+    )
+    assert "IsProductAppId" in post
+    assert post.count("SameDir(HklmDir") >= 3
+    # NSI inherits the _is1 refresh via its PS1 finisher call.
+    calls = [line for line in NSI.splitlines()
+             if "nsExec::ExecToLog" in line
+             and "Install-Jarvis.ps1" in line]
+    finish = [line for line in calls if "-PreflightOnly" not in line]
+    assert len(finish) == 1, finish

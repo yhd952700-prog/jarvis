@@ -6215,3 +6215,62 @@ def test_plain_stop_refuses_ensure_running_wait_and_delivery(
         assert sup.health()["status"] == "ok"
     finally:
         sup.stop()
+
+
+def test_plain_stop_intent_refuses_calls_entered_after_it():
+    """Regression (63B): plain stop refuses callers already
+    queued/in flight when it lands (60B-62B), but a caller
+    entering AFTER the stop intent landed -- while its kill
+    still queues behind a lifecycle holder and the child
+    still reads RUNNING -- captured the new stop generation
+    at entry and was served a decision / healthy verdict /
+    successful ensure past the stop. The stop is already
+    the standing intent for the installed child: entry
+    must refuse promptly with sidecar_stopped, exactly as
+    the emergency latch refuses later callers. A manual
+    restart entered after the stop still recovers (later
+    lifecycle action wins)."""
+    import threading
+
+    config = SidecarConfig(
+        startup_timeout_s=10.0, shutdown_grace_s=2.0,
+        request_timeout_s=5.0, max_restarts=5,
+        restart_window_s=30.0, backoff_base_s=0.1,
+        backoff_max_s=1.0, health_probe_interval_s=60.0)
+    sup = SidecarSupervisor(config)
+    try:
+        sup.start()
+        assert sup.health()["status"] == "ok"
+        with sup._lock:
+            generation_before = sup._stop_generation
+        # Hold the lifecycle lock so stop() records its
+        # intent but its kill queues; child stays RUNNING.
+        sup._lifecycle_lock.acquire()
+        stopper = threading.Thread(target=sup.stop)
+        try:
+            stopper.start()
+            assert wait_until(
+                lambda: sup._stop_generation
+                != generation_before), "stop intent never landed"
+            assert sup.state is SupervisorState.RUNNING
+            for enter in (
+                    lambda: sup.call("health", {}),
+                    sup.health,
+                    sup.handshake,
+                    lambda: sup.ensure_running(
+                        allow_start=False, wait_s=5.0)):
+                with pytest.raises(SidecarError) as exc:
+                    enter()
+                assert "sidecar_stopped" in exc.value.message
+        finally:
+            sup._lifecycle_lock.release()
+            stopper.join(timeout=10.0)
+        assert not stopper.is_alive()
+        assert sup.state is SupervisorState.STOPPED
+        # Later lifecycle action still wins: manual restart
+        # entered after the stop recovers and serves again.
+        assert sup.restart()["status"] == "ok"
+        assert sup.health()["status"] == "ok"
+        assert sup.call("health", {})["status"] == "ok"
+    finally:
+        sup.stop()

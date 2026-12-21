@@ -2131,13 +2131,49 @@ begin
       RegWriteStringValue(HKCU, 'Software\LIUHAO GLOBAL\Jarvis',
         'DataDir', ResolvedDataDir);
       { NSI 面 HKLM 登记指向本目录时同步补 HKLM DataDir（第三十七批
-        C，同 PS1 36C）：否则跨用户 NSI 卸载读到陈旧数据目录。 }
+        C，同 PS1 36C）：否则跨用户 NSI 卸载读到陈旧数据目录。
+        HKLM Version 同目录同步刷新（第六十三批 C，同 PS1）：NSI 装
+        后 ISS 覆盖此前只刷新 HKCU Version，HKLM 陈旧值会在
+        version.py 缺失时被降级守卫 fallback 读到、放行降级。 }
       HklmDir := '';
       if RegQueryStringValue(HKLM, 'Software\LIUHAO GLOBAL\Jarvis',
            'InstallDir', HklmDir)
          and SameDir(HklmDir, ExpandConstant('{app}')) then
+      begin
         RegWriteStringValue(HKLM, 'Software\LIUHAO GLOBAL\Jarvis',
           'DataDir', ResolvedDataDir);
+        RegWriteStringValue(HKLM, 'Software\LIUHAO GLOBAL\Jarvis',
+          'Version', '{#AppVersion}');
+      end;
+      { 跨面卸载项版本同步（第六十三批 C，同 PS1）：NSI 的 HKLM
+        Uninstall\Jarvis 与两蜂巢 _is1 在换面覆盖同目录后此前无人
+        刷新 DisplayVersion（NSI 项连 DisplayName），应用和功能显
+        旧版，降级守卫 fallback 先读 HKLM Uninstall\Jarvis 陈旧值。
+        只刷新已存在且 InstallLocation 指向本目录的登记，绝不新建
+        别面卸载入口、绝不劫持另一份副本。 }
+      HklmDir := '';
+      if RegQueryStringValue(HKLM,
+           'Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis',
+           'InstallLocation', HklmDir)
+         and SameDir(HklmDir, ExpandConstant('{app}')) then
+      begin
+        RegWriteStringValue(HKLM,
+          'Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis',
+          'DisplayVersion', '{#AppVersion}');
+        RegWriteStringValue(HKLM,
+          'Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis',
+          'DisplayName', 'Jarvis {#AppVersion}');
+      end;
+      HklmDir := '';
+      if RegQueryStringValue(HKCU, UninstallKeyPath,
+           'InstallLocation', HklmDir)
+         and SameDir(HklmDir, ExpandConstant('{app}')) then
+        RegWriteStringValue(HKCU, UninstallKeyPath, 'DisplayVersion', '{#AppVersion}');
+      HklmDir := '';
+      if RegQueryStringValue(HKLM, UninstallKeyPath,
+           'InstallLocation', HklmDir)
+         and SameDir(HklmDir, ExpandConstant('{app}')) then
+        RegWriteStringValue(HKLM, UninstallKeyPath, 'DisplayVersion', '{#AppVersion}');
     end;
     { 静默安装时用户看不到向导页；最终位置与选择原因必须落盘可查。
       说明每次安装恒刷新（第六十一批 C，同 PS1 面与 install-info.json

@@ -793,9 +793,38 @@ try {
   $hklmReg = Get-ItemProperty -Path "HKLM:\Software\LIUHAO GLOBAL\Jarvis" -ErrorAction SilentlyContinue
   if ($hklmReg -and ($hklmReg.InstallDir -eq $InstallDir -or $hklmReg.InstallDir -eq "$InstallDir\")) {
     Set-ItemProperty -Path "HKLM:\Software\LIUHAO GLOBAL\Jarvis" -Name "DataDir" -Value $DataDir
+    # HKLM 版本登记同目录同步刷新（第六十三批 C，同 ISS ssPostInstall）：
+    # NSI 装后 zip/ISS 覆盖同目录此前只刷新 HKCU Version，HKLM Version
+    # 陈旧——version.py 缺失时降级守卫 fallback 会读到旧版放行降级。
+    Set-ItemProperty -Path "HKLM:\Software\LIUHAO GLOBAL\Jarvis" -Name "Version" -Value $Version
   }
 } catch {
   Write-Host "警告：写入 HKLM 数据目录登记失败（$($_.Exception.Message)），安装继续；跨用户卸载可能清不到数据痕迹。" -ForegroundColor Yellow
+}
+
+# 跨面卸载项版本同步（第六十三批 C，同 ISS ssPostInstall）：NSI 的
+# HKLM Uninstall\Jarvis 与 ISS 的两蜂巢 _is1 卸载项在换面覆盖同目录
+# 后此前无人刷新 DisplayVersion（NSI 项连 DisplayName 一起），应用和
+# 功能显旧版，version.py 缺失时降级守卫 fallback 先读 HKLM
+# Uninstall\Jarvis 陈旧值、先于 HKCU 新版，可放行降到中间版。只刷
+# 新已存在且 InstallLocation 指向本目录的登记，绝不新建别面的卸载
+# 入口、绝不劫持另一份副本；写失败显性警告，不阻断安装。
+try {
+  $nsiUninstall = Get-ItemProperty -Path "HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis" -ErrorAction SilentlyContinue
+  if ($nsiUninstall -and ($nsiUninstall.InstallLocation -eq $InstallDir -or $nsiUninstall.InstallLocation -eq "$InstallDir\")) {
+    Set-ItemProperty -Path "HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis" -Name "DisplayVersion" -Value $Version
+    Set-ItemProperty -Path "HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis" -Name "DisplayName" -Value "Jarvis $Version"
+  }
+  foreach ($is1Path in @(
+      "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\{8F2B9C1E-4C0D-4A57-9D2E-6B1C3A5E7F90}_is1",
+      "HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\{8F2B9C1E-4C0D-4A57-9D2E-6B1C3A5E7F90}_is1")) {
+    $is1Reg = Get-ItemProperty -Path $is1Path -ErrorAction SilentlyContinue
+    if ($is1Reg -and ($is1Reg.InstallLocation -eq $InstallDir -or $is1Reg.InstallLocation -eq "$InstallDir\")) {
+      Set-ItemProperty -Path $is1Path -Name "DisplayVersion" -Value $Version
+    }
+  }
+} catch {
+  Write-Host "警告：同步跨面卸载项版本登记失败（$($_.Exception.Message)），安装继续；应用和功能可能仍显示旧版本。" -ForegroundColor Yellow
 }
 
 # 升级环境下发（第二十六批 C，同 ISS [Registry]）：备份根始终写入
