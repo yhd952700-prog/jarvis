@@ -484,13 +484,13 @@ class ConnectAppsService(SqlitePathConnectMixin):
                 "该凭证已被撤销，旧凭证不可重新连接；请在服务商处"
                 "生成新凭证后再连。")
         ref = f"connctr/{account['service_id']}/{account['account_id']}"
-        ownership = ({"space_id": account["space_id"],
-                      "company_id": account["company_id"]}
-                     if account["space_id"] else None)
+        # B14 单权威：归属只在 connection_accounts DB 行，vault
+        # 只存凭证材料，不再双写 ownership sidecar；清除存量第二份。
+        self.vault.set(ref, stored)
         try:
-            self.vault.set(ref, stored, ownership=ownership)
-        except TypeError:
-            self.vault.set(ref, stored)
+            self.vault.set_ownership(ref, None)
+        except (AttributeError, TypeError):
+            pass
         now = time.time()
         status = "connected" if verified else "saved_unverified"
         with self._conn() as c:
@@ -1072,11 +1072,8 @@ class ConnectAppsService(SqlitePathConnectMixin):
             raise ToolNotAuthorizedError(decision)
         account = self._require(account_id)
         ref = account["credential_ref"]
-        eff_space = account["space_id"] or ""
-        try:
-            raw = self.vault.get(ref, space_id=eff_space) if ref else None
-        except TypeError:
-            raw = self.vault.get(ref) if ref else None
+        # B14 单权威：三级授权已按 DB 行归属裁定，vault 只存材料。
+        raw = self.vault.get(ref) if ref else None
         if not raw:
             self._open_incident(account_id, "credential_missing",
                                 "vault 中无凭据")
@@ -1163,11 +1160,8 @@ class ConnectAppsService(SqlitePathConnectMixin):
                 "upstream_checked": False, "local_ok": None,
                 "detail": f"status_{account['status']}_not_checked"}}
         ref = account["credential_ref"]
-        eff_space = account["space_id"] or ""
-        try:
-            raw = self.vault.get(ref, space_id=eff_space) if ref else None
-        except TypeError:
-            raw = self.vault.get(ref) if ref else None
+        # B14 单权威：三级授权已按 DB 行归属裁定，vault 只存材料。
+        raw = self.vault.get(ref) if ref else None
         local_ok, detail, kind = True, "local_credential_ok", ""
         if not raw and account["auth_method"] == LOCAL_RUNTIME_AUTH:
             # 无凭据本地运行时：本地面无凭据可查，健康只看注入的
