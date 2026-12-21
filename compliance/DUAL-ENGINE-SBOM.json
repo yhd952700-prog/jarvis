@@ -1489,6 +1489,21 @@
       "sbom_component_name": "paperclip/dual-engine-decision-twin",
       "type": "upstream_core_port",
       "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/ai/memory/working_memory.py Python judgement deleted (working-memory judgement: priority weights / initial activation / decay-rate tables, add capacity eviction order (clear below-threshold non-critical, then force-evict lowest weight*activation with critical protection), decay amount with critical reprieve floor, active threshold filter + weight*activation sort + limit slice, focus/defocus/refresh/chunk activation boosts with caps, promote only to a strictly higher weight, maintenance rehearsal refreshing critical/high only, stats distributions / average / utilization rounding); module is now an adapter over src/dual_engine/working_memory.py (items stay Python single truth; only typed facts -- priority enum facts, activation / decay-rate / capacity / threshold / duration numeric facts, group indices and match booleans -- cross IPC, never content, an item id, a tag, a type name or a source; verdict returns indices / encoded activations mapped back locally, including partial mutations before a refusal), sidecar unavailable fails closed (judged operations raise, nothing added, evicted or fabricated)",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-working-memory",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form after packages/shared/src/validators/*; JARVIS working-memory criteria moved verbatim (80000-case differential parity vs deleted Python, 0 mismatches).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/working-memory.ts (IPC working.memory; Python adapter src/dual_engine/working_memory.py + src/ai/memory/working_memory.py shapes)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-working-memory",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
     }
   ],
   "date": "2026-12-19",

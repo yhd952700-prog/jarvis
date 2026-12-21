@@ -17,6 +17,19 @@ This models Baddeley's working memory model:
   - **Central executive** — attention controller
 
 For our purposes, we simplify to a prioritised buffer with decay.
+
+判定唯一权威是双引擎 TS 核心
+``sidecar/src/working-memory.ts``（IPC ``working.memory``，
+第八十九批 A）；本模块只是适配层，不再保留 Python 判定
+副本——优先级权重/初始激活/衰减率三表、容量淘汰序、衰减
+与 critical 保底、active 过滤排序与 limit 切片、激活增减
+封顶、promote 只升不降、maintenance 选择、stats 分布与
+取整全归 TS。内容、item id、标签、类型名与来源不进 IPC，
+只有优先级枚举事实、激活/衰减率/容量/阈值/时长数值事实、
+分组序号与匹配布尔进；判定回序号/编码激活本地回填，拒绝
+时先回填已发生的部份变更再抛原异常类型。核心不可用时判
+定操作抛错 fail-closed，绝不回落本地判定添加、淘汰或编
+造统计。本模块无 Space 绑定，信封走 global_legacy。
 """
 from __future__ import annotations
 
@@ -34,16 +47,6 @@ class MemoryPriority(str, Enum):
     MEDIUM = "medium"        # Normal — supporting info
     LOW = "low"              # Peripheral — might be dropped
     FLEETING = "fleeting"    # Temporary — decays immediately
-
-
-# Priority weights (higher = stays longer)
-_PRIORITY_WEIGHTS = {
-    MemoryPriority.CRITICAL: 10.0,
-    MemoryPriority.HIGH: 5.0,
-    MemoryPriority.MEDIUM: 2.0,
-    MemoryPriority.LOW: 1.0,
-    MemoryPriority.FLEETING: 0.3,
-}
 
 
 @dataclass
@@ -70,6 +73,38 @@ class WorkingMemoryItem:
     def time_since_access_ms(self) -> float:
         """Time since last access in milliseconds."""
         return (time.time() - self.last_accessed) * 1000
+
+
+def _judge(method: str, params: dict[str, Any]) -> dict[str, Any]:
+    from src.dual_engine.working_memory import GLOBAL_SPACE, default_client
+
+    return default_client().call(method, GLOBAL_SPACE, params)
+
+
+def _raise_refusal(verdict: dict[str, Any], operation: str) -> None:
+    """Re-raise a TS judgement refusal as the builtin the
+    deleted Python judgement raised, after the caller has
+    applied the partial mutations that had already landed."""
+    reason = verdict.get("reason")
+    if reason == "zero_division":
+        raise ZeroDivisionError(
+            f"working memory {operation}: float division by zero")
+    if reason == "attribute_error":
+        raise AttributeError(
+            f"working memory {operation}: attribute access refused")
+    raise TypeError(f"working memory {operation}: type refused")
+
+
+def _duration_fact(now: float, then: Any) -> dict[str, Any]:
+    """Elapsed milliseconds as a numeric fact; a corrupt
+    timestamp crosses as ``other`` so the TS core refuses
+    at the same row the deleted Python arithmetic did."""
+    from src.dual_engine.working_memory import numeric_fact
+
+    try:
+        return numeric_fact((now - then) * 1000)
+    except Exception:  # noqa: BLE001 - encoded, TS refuses in order
+        return {"other": True}
 
 
 class WorkingMemory:
@@ -117,6 +152,70 @@ class WorkingMemory:
         self._chunks: Dict[str, List[str]] = {}  # chunk_id -> [item_ids]
 
     # ------------------------------------------------------------------
+    # Fact building / verdict application (no judgement here)
+    # ------------------------------------------------------------------
+
+    def _decay_params(
+        self, items: list[WorkingMemoryItem], now: float,
+    ) -> dict[str, Any]:
+        from src.dual_engine.working_memory import (
+            numeric_fact,
+            priority_fact,
+        )
+
+        # String activations/threshold compared
+        # lexicographically in the deleted Python; they cross
+        # as batch ranks so the comparison survives without
+        # the string content crossing IPC.
+        strings = sorted({
+            value for value in
+            [item.activation for item in items] + [self.min_activation]
+            if isinstance(value, str)
+        })
+        rank_of = {value: rank for rank, value in enumerate(strings)}
+
+        def activation_fact(value: Any) -> dict[str, Any]:
+            if isinstance(value, str):
+                return {"str_rank": rank_of[value]}
+            return numeric_fact(value)
+
+        return {
+            "capacity": numeric_fact(self.capacity),
+            "min_activation": activation_fact(self.min_activation),
+            "decay_interval_ms": numeric_fact(self.decay_interval_ms),
+            "elapsed_ms": _duration_fact(now, self._last_decay),
+            "rows": [
+                {
+                    "priority": priority_fact(
+                        item.priority, MemoryPriority),
+                    "activation": activation_fact(item.activation),
+                    "decay_rate": numeric_fact(item.decay_rate),
+                    "time_since_ms": _duration_fact(
+                        now, item.last_accessed),
+                }
+                for item in items
+            ],
+        }
+
+    def _apply_decay_verdict(
+        self,
+        items: list[WorkingMemoryItem],
+        verdict: dict[str, Any],
+        now: float,
+    ) -> None:
+        """Apply decay/eviction partials exactly as landed."""
+        for item, encoded in zip(
+                items, verdict.get("activations") or [],
+                strict=False):
+            if encoded is not None:
+                item.activation = float(encoded)
+        for index in (verdict.get("removed_indices") or []) + (
+                verdict.get("evict_indices") or []):
+            self._items.pop(items[index].id, None)
+        if verdict.get("decay_applied"):
+            self._last_decay = now
+
+    # ------------------------------------------------------------------
     # Basic operations
     # ------------------------------------------------------------------
 
@@ -132,16 +231,16 @@ class WorkingMemory:
 
         If at capacity, the lowest priority item is evicted.
         """
-        # First, run decay if needed
-        self._maybe_decay()
+        from src.dual_engine.working_memory import priority_fact
 
-        # Check capacity — evict if needed
-        if len(self._items) >= self.capacity:
-            self._evict_lowest()
-
-        # If still at capacity after eviction, force eviction
-        if len(self._items) >= self.capacity:
-            self._evict_one()
+        items = list(self._items.values())
+        now = time.time()
+        params = self._decay_params(items, now)
+        params["new_priority"] = priority_fact(priority, MemoryPriority)
+        verdict = _judge("add", params)
+        self._apply_decay_verdict(items, verdict, now)
+        if not verdict.get("ok"):
+            _raise_refusal(verdict, "add")
 
         item_id = f"wm_{uuid.uuid4().hex[:8]}"
         item = WorkingMemoryItem(
@@ -151,8 +250,8 @@ class WorkingMemory:
             priority=priority,
             source=source,
             tags=tags or [],
-            activation=self._initial_activation(priority),
-            decay_rate=self._decay_rate_for_priority(priority),
+            activation=float(verdict["initial_activation"]),
+            decay_rate=float(verdict["decay_rate"]),
         )
 
         self._items[item_id] = item
@@ -160,9 +259,26 @@ class WorkingMemory:
 
     def get(self, item_id: str) -> Optional[WorkingMemoryItem]:
         """Get an item and refresh its activation."""
+        from src.dual_engine.working_memory import numeric_fact
+
         item = self._items.get(item_id)
-        if item:
-            self._refresh(item)
+        if item is None:
+            return None
+        verdict = _judge("boost", {
+            "kind": "refresh",
+            "activation": numeric_fact(item.activation),
+            "access_count": numeric_fact(item.access_count),
+        })
+        # Refresh order in the deleted Python: time, count,
+        # then activation -- a refusal at the count or the
+        # activation keeps the earlier side effects.
+        item.last_accessed = time.time()
+        if not verdict.get("ok") and verdict.get("error_step") == "count":
+            _raise_refusal(verdict, "get")
+        item.access_count += 1
+        if not verdict.get("ok"):
+            _raise_refusal(verdict, "get")
+        item.activation = float(verdict["activation"])
         return item
 
     def remove(self, item_id: str) -> bool:
@@ -186,54 +302,74 @@ class WorkingMemory:
 
         Items are refreshed as a side effect (attentional refresh).
         """
-        self._maybe_decay()
+        from src.dual_engine.working_memory import limit_fact
 
-        items = [
-            item for item in self._items.values()
-            if item.activation >= self.min_activation
-        ]
+        items = list(self._items.values())
+        now = time.time()
+        params = self._decay_params(items, now)
+        params["limit"] = limit_fact(limit)
+        verdict = _judge("active", params)
+        self._apply_decay_verdict(items, verdict, now)
+        if not verdict.get("ok"):
+            _raise_refusal(verdict, "active_items")
+        return [items[index] for index in verdict["ordered_indices"]]
 
-        # Sort by priority weight * activation
-        items.sort(
-            key=lambda i: _PRIORITY_WEIGHTS.get(i.priority, 1.0) * i.activation,
-            reverse=True,
-        )
-
-        return items[:limit] if limit else items
+    def _filter(
+        self,
+        mode: str,
+        matches: list[str],
+        query_valid: bool = True,
+    ) -> list[WorkingMemoryItem]:
+        items = list(self._items.values())
+        now = time.time()
+        params = self._decay_params(items, now)
+        for row, match in zip(params["rows"], matches, strict=False):
+            row["match"] = match
+        params["mode"] = mode
+        params["query_valid"] = query_valid
+        verdict = _judge("filter", params)
+        self._apply_decay_verdict(items, verdict, now)
+        if not verdict.get("ok"):
+            _raise_refusal(verdict, mode)
+        return [items[index] for index in verdict["kept_indices"]]
 
     def get_by_type(self, item_type: str) -> List[WorkingMemoryItem]:
         """Get all items of a given type."""
-        self._maybe_decay()
-        return [
-            item for item in self._items.values()
-            if item.item_type == item_type
-            and item.activation >= self.min_activation
-        ]
+        matches = []
+        for item in self._items.values():
+            try:
+                matches.append(
+                    "yes" if item.item_type == item_type else "no")
+            except Exception:  # noqa: BLE001 - TS refuses in order
+                matches.append("error")
+        return self._filter("type", matches)
 
     def get_by_tag(self, tag: str) -> List[WorkingMemoryItem]:
         """Get all items with a given tag."""
-        self._maybe_decay()
-        return [
-            item for item in self._items.values()
-            if tag in item.tags
-            and item.activation >= self.min_activation
-        ]
+        matches = []
+        for item in self._items.values():
+            try:
+                matches.append("yes" if tag in item.tags else "no")
+            except Exception:  # noqa: BLE001 - TS refuses in order
+                matches.append("error")
+        return self._filter("tag", matches)
 
     def search(self, query: str) -> List[WorkingMemoryItem]:
         """Simple text search across item content."""
-        self._maybe_decay()
-        query_lower = query.lower()
-        results = []
-
+        query_valid = isinstance(query, str)
+        matches = []
         for item in self._items.values():
-            if item.activation < self.min_activation:
+            if not query_valid:
+                matches.append("no")
                 continue
-
-            content_str = str(item.content).lower()
-            if query_lower in content_str:
-                results.append(item)
-
-        return results
+            try:
+                matches.append(
+                    "yes"
+                    if query.lower() in str(item.content).lower()
+                    else "no")
+            except Exception:  # noqa: BLE001 - TS refuses in order
+                matches.append("error")
+        return self._filter("search", matches, query_valid=query_valid)
 
     # ------------------------------------------------------------------
     # Attentional operations
@@ -241,34 +377,65 @@ class WorkingMemory:
 
     def focus(self, item_id: str) -> Optional[WorkingMemoryItem]:
         """Focus attention on an item — maximise its activation."""
+        from src.dual_engine.working_memory import numeric_fact
+
         item = self._items.get(item_id)
-        if item:
-            item.activation = min(1.0, item.activation + 0.5)
+        if item is None:
+            return None
+        verdict = _judge("boost", {
+            "kind": "focus",
+            "activation": numeric_fact(item.activation),
+            "access_count": numeric_fact(item.access_count),
+        })
+        if verdict.get("activation") is not None:
+            # Focus order: activation, time, then count.
+            item.activation = float(verdict["activation"])
             item.last_accessed = time.time()
-            item.access_count += 1
+        if not verdict.get("ok"):
+            _raise_refusal(verdict, "focus")
+        item.access_count += 1
         return item
 
     def defocus(self, item_id: str) -> Optional[WorkingMemoryItem]:
         """Defocus an item — reduce its activation."""
+        from src.dual_engine.working_memory import numeric_fact
+
         item = self._items.get(item_id)
-        if item:
-            item.activation = max(0.0, item.activation - 0.3)
+        if item is None:
+            return None
+        verdict = _judge("boost", {
+            "kind": "defocus",
+            "activation": numeric_fact(item.activation),
+        })
+        if not verdict.get("ok"):
+            _raise_refusal(verdict, "defocus")
+        item.activation = float(verdict["activation"])
         return item
 
     def promote(self, item_id: str, new_priority: MemoryPriority) -> bool:
         """Promote an item to a higher priority."""
+        from src.dual_engine.working_memory import (
+            numeric_fact,
+            priority_fact,
+        )
+
         item = self._items.get(item_id)
         if item is None:
             return False
-
-        old_weight = _PRIORITY_WEIGHTS.get(item.priority, 0)
-        new_weight = _PRIORITY_WEIGHTS.get(new_priority, 0)
-
-        if new_weight > old_weight:
+        verdict = _judge("promote", {
+            "priority": priority_fact(item.priority, MemoryPriority),
+            "new_priority": priority_fact(new_priority, MemoryPriority),
+            "activation": numeric_fact(item.activation),
+        })
+        if verdict.get("promoted"):
+            # The deleted Python set the priority before the
+            # activation boost, so it lands even on refusal.
             item.priority = new_priority
-            item.activation = min(1.0, item.activation + 0.2)
-            return True
-        return False
+        if not verdict.get("ok"):
+            _raise_refusal(verdict, "promote")
+        if verdict.get("promoted"):
+            item.activation = float(verdict["activation"])
+        return bool(verdict.get("promoted"))
 
     def chunk(self, item_ids: List[str], chunk_label: str) -> Optional[str]:
         """Group items into a chunk (memory chunking).
@@ -276,20 +443,50 @@ class WorkingMemory:
         Chunking is the cognitive strategy of grouping individual items
         into higher-level units, effectively increasing capacity.
         """
+        from src.dual_engine.working_memory import numeric_fact
+
         # Verify all items exist
         for iid in item_ids:
             if iid not in self._items:
                 return None
 
+        items = [self._items[iid] for iid in item_ids]
+        group_of = {
+            item_id: index
+            for index, item_id in enumerate(self._items)
+        }
+        verdict = _judge("chunk", {
+            "rows": [
+                {
+                    "activation": numeric_fact(item.activation),
+                    "tags_appendable": isinstance(item.tags, list),
+                    "group": group_of[iid],
+                }
+                for iid, item in zip(item_ids, items, strict=False)
+            ],
+        })
         chunk_id = f"chunk_{uuid.uuid4().hex[:6]}"
         self._chunks[chunk_id] = list(item_ids)
 
-        # Boost the items (they get attention from being chunked)
-        for iid in item_ids:
-            if iid in self._items:
-                self._items[iid].tags.append(f"chunk:{chunk_label}")
-                self._items[iid].activation = min(1.0, self._items[iid].activation + 0.1)
-
+        # Boost the items (they get attention from being chunked).
+        # Per item the deleted Python appended the tag before
+        # the boost, so on refusal the error item is tagged
+        # (unless the tag append itself refused) and earlier
+        # items are tagged and boosted.
+        activations = verdict.get("activations") or []
+        error_index = verdict.get("error_index")
+        for position, item in enumerate(items):
+            if not verdict.get("ok") and error_index is not None:
+                if position > error_index:
+                    break
+                if position == error_index:
+                    if verdict.get("reason") != "attribute_error":
+                        item.tags.append(f"chunk:{chunk_label}")
+                    break
+            item.tags.append(f"chunk:{chunk_label}")
+            item.activation = float(activations[position])
+        if not verdict.get("ok"):
+            _raise_refusal(verdict, "chunk")
         return chunk_id
 
     # ------------------------------------------------------------------
@@ -298,34 +495,13 @@ class WorkingMemory:
 
     def decay(self) -> int:
         """Apply decay to all items. Returns number of items removed."""
+        items = list(self._items.values())
         now = time.time()
-        removed = 0
-        to_remove: List[str] = []
-
-        for item_id, item in self._items.items():
-            # Time since last access, in decay intervals
-            time_since = (now - item.last_accessed) * 1000  # ms
-            intervals = time_since / self.decay_interval_ms
-
-            # Activation decreases over time, weighted by decay_rate and priority
-            decay_amount = item.decay_rate * min(intervals, 5.0)  # Cap at 5 intervals
-            item.activation = max(0.0, item.activation - decay_amount)
-
-            # Drop below threshold?
-            if item.activation < self.min_activation:
-                # Critical items get a reprieve (can't drop below LOW)
-                if item.priority == MemoryPriority.CRITICAL:
-                    item.activation = self.min_activation + 0.01
-                else:
-                    to_remove.append(item_id)
-
-        # Remove dead items
-        for item_id in to_remove:
-            del self._items[item_id]
-            removed += 1
-
-        self._last_decay = now
-        return removed
+        verdict = _judge("decay", self._decay_params(items, now))
+        self._apply_decay_verdict(items, verdict, now)
+        if not verdict.get("ok"):
+            _raise_refusal(verdict, "decay")
+        return int(verdict["removed_count"])
 
     def maintenance_rehearsal(self) -> int:
         """Refresh all high-priority items (like mental rehearsal).
@@ -333,12 +509,42 @@ class WorkingMemory:
         This models the "inner voice" that repeats things to keep them
         in working memory. Returns number of items refreshed.
         """
-        refreshed = 0
-        for item in self._items.values():
-            if item.priority in (MemoryPriority.CRITICAL, MemoryPriority.HIGH):
-                self._refresh(item)
-                refreshed += 1
-        return refreshed
+        from src.dual_engine.working_memory import (
+            numeric_fact,
+            priority_fact,
+        )
+
+        items = list(self._items.values())
+        verdict = _judge("maintenance", {
+            "rows": [
+                {
+                    "priority": priority_fact(
+                        item.priority, MemoryPriority),
+                    "activation": numeric_fact(item.activation),
+                    "access_count": numeric_fact(item.access_count),
+                }
+                for item in items
+            ],
+        })
+        activations = verdict.get("activations") or []
+        for index in verdict.get("refreshed_indices") or []:
+            item = items[index]
+            item.last_accessed = time.time()
+            item.access_count += 1
+            item.activation = float(activations[index])
+        if not verdict.get("ok"):
+            # Refresh order per item: time, count, activation;
+            # the error item kept whichever side effects landed
+            # before the refusing step.
+            error_index = verdict.get("error_index")
+            if error_index is not None:
+                item = items[error_index]
+                item.last_accessed = time.time()
+                if verdict.get("error_step") == "count":
+                    _raise_refusal(verdict, "maintenance_rehearsal")
+                item.access_count += 1
+            _raise_refusal(verdict, "maintenance_rehearsal")
+        return len(verdict.get("refreshed_indices") or [])
 
     # ------------------------------------------------------------------
     # Stats
@@ -350,120 +556,76 @@ class WorkingMemory:
 
     @property
     def is_full(self) -> bool:
-        return len(self._items) >= self.capacity
+        from src.dual_engine.working_memory import numeric_fact
+
+        verdict = _judge("is_full", {
+            "count": len(self._items),
+            "capacity": numeric_fact(self.capacity),
+        })
+        if not verdict.get("ok"):
+            _raise_refusal(verdict, "is_full")
+        return bool(verdict["is_full"])
 
     def stats(self) -> Dict[str, Any]:
         """Get working memory statistics."""
-        priority_counts: Dict[str, int] = {}
-        type_counts: Dict[str, int] = {}
-        total_activation = 0.0
-
-        for item in self._items.values():
-            p = item.priority.value
-            priority_counts[p] = priority_counts.get(p, 0) + 1
-
-            t = item.item_type
-            type_counts[t] = type_counts.get(t, 0) + 1
-
-            total_activation += item.activation
-
-        avg_activation = total_activation / max(1, len(self._items))
-
-        return {
-            "item_count": len(self._items),
-            "capacity": self.capacity,
-            "is_full": self.is_full,
-            "utilization": round(len(self._items) / self.capacity, 2),
-            "avg_activation": round(avg_activation, 3),
-            "priority_distribution": priority_counts,
-            "type_distribution": type_counts,
-            "chunks": len(self._chunks),
-        }
-
-    # ------------------------------------------------------------------
-    # Internal helpers
-    # ------------------------------------------------------------------
-
-    def _maybe_decay(self) -> None:
-        """Apply decay if enough time has passed."""
-        now = time.time()
-        elapsed_ms = (now - self._last_decay) * 1000
-        if elapsed_ms >= self.decay_interval_ms:
-            self.decay()
-
-    def _refresh(self, item: WorkingMemoryItem) -> None:
-        """Refresh an item's activation (access = attention)."""
-        item.last_accessed = time.time()
-        item.access_count += 1
-        # Boost activation slightly (attention refreshes memory)
-        item.activation = min(1.0, item.activation + 0.15)
-
-    def _initial_activation(self, priority: MemoryPriority) -> float:
-        """Initial activation level based on priority."""
-        base = {
-            MemoryPriority.CRITICAL: 1.0,
-            MemoryPriority.HIGH: 0.8,
-            MemoryPriority.MEDIUM: 0.6,
-            MemoryPriority.LOW: 0.4,
-            MemoryPriority.FLEETING: 0.2,
-        }
-        return base.get(priority, 0.5)
-
-    def _decay_rate_for_priority(self, priority: MemoryPriority) -> float:
-        """Decay rate — higher priority decays slower."""
-        rates = {
-            MemoryPriority.CRITICAL: 0.02,
-            MemoryPriority.HIGH: 0.05,
-            MemoryPriority.MEDIUM: 0.1,
-            MemoryPriority.LOW: 0.2,
-            MemoryPriority.FLEETING: 0.5,
-        }
-        return rates.get(priority, 0.1)
-
-    def _evict_lowest(self) -> int:
-        """Evict all items below min_activation."""
-        to_remove = [
-            iid for iid, item in self._items.items()
-            if item.activation < self.min_activation
-            and item.priority != MemoryPriority.CRITICAL
-        ]
-        for iid in to_remove:
-            del self._items[iid]
-        return len(to_remove)
-
-    def _evict_one(self) -> bool:
-        """Force-evict the lowest-scoring item."""
-        if not self._items:
-            return False
-
-        # Find the item with lowest priority * activation
-        lowest_id = min(
-            self._items.keys(),
-            key=lambda iid: (
-                _PRIORITY_WEIGHTS.get(self._items[iid].priority, 0)
-                * self._items[iid].activation
-            )
+        from src.dual_engine.working_memory import (
+            numeric_fact,
+            priority_fact,
         )
 
-        # Never evict critical items unless there's no other choice
-        lowest = self._items[lowest_id]
-        if lowest.priority == MemoryPriority.CRITICAL:
-            # Find the next lowest
-            non_critical = [
-                iid for iid, item in self._items.items()
-                if item.priority != MemoryPriority.CRITICAL
-            ]
-            if non_critical:
-                lowest_id = min(
-                    non_critical,
-                    key=lambda iid: (
-                        _PRIORITY_WEIGHTS.get(self._items[iid].priority, 0)
-                        * self._items[iid].activation
-                    )
-                )
-            else:
-                # All are critical — still need to evict one
-                pass  # Keep the originally selected one
-
-        del self._items[lowest_id]
-        return True
+        items = list(self._items.values())
+        # Group indices are structural facts (Python key
+        # equality cannot cross IPC); counting, order and
+        # rounding are the TS core's judgement. Unhashable
+        # keys cross as flags so the core refuses in row
+        # order instead of the adapter raising early.
+        priority_groups: dict[Any, int] = {}
+        type_groups: dict[Any, int] = {}
+        rows = []
+        for item in items:
+            priority_value = getattr(item.priority, "value", None)
+            try:
+                priority_group = priority_groups.setdefault(
+                    priority_value, len(priority_groups))
+                priority_unhashable = False
+            except TypeError:
+                priority_group = -1
+                priority_unhashable = True
+            try:
+                type_group = type_groups.setdefault(
+                    item.item_type, len(type_groups))
+                type_unhashable = False
+            except TypeError:
+                type_group = -1
+                type_unhashable = True
+            rows.append({
+                "priority": priority_fact(item.priority, MemoryPriority),
+                "priority_has_value": hasattr(item.priority, "value"),
+                "priority_group": priority_group,
+                "priority_value_unhashable": priority_unhashable,
+                "type_group": type_group,
+                "type_unhashable": type_unhashable,
+                "activation": numeric_fact(item.activation),
+            })
+        verdict = _judge("stats", {
+            "capacity": numeric_fact(self.capacity),
+            "rows": rows,
+        })
+        if not verdict.get("ok"):
+            _raise_refusal(verdict, "stats")
+        return {
+            "item_count": int(verdict["item_count"]),
+            "capacity": self.capacity,
+            "is_full": bool(verdict["is_full"]),
+            "utilization": float(verdict["utilization"]),
+            "avg_activation": float(verdict["avg_activation"]),
+            "priority_distribution": {
+                items[entry["first_index"]].priority.value: entry["count"]
+                for entry in verdict["priority_counts"]
+            },
+            "type_distribution": {
+                items[entry["first_index"]].item_type: entry["count"]
+                for entry in verdict["type_counts"]
+            },
+            "chunks": len(self._chunks),
+        }

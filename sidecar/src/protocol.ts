@@ -284,6 +284,7 @@ export const METHOD_SCHEMAS: Record<
   "selfupgrade.state": opMethod(1),
   "backup.retention": opMethod(1),
   "decision.twin": opMethod(1),
+  "working.memory": opMethod(1),
   // Runtime contract only (agent.step unwired, fail-closed in
   // dispatchRuntime); schema defined once in runtime-contract.ts.
   "runtime.agent": RUNTIME_METHOD_SCHEMA,
