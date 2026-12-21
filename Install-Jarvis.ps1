@@ -1313,27 +1313,27 @@ if ($NoStartMenuShortcut -and (Test-Path -LiteralPath $groupDir) -and
   Remove-Item -LiteralPath $groupDir -Force
   Write-Host "已按 -NoStartMenuShortcut 移除空的开始菜单组：$groupDir"
 }
-if ($NoStartMenuShortcut) {
-  # 公共开始菜单同集删（第七十批 C，同 ISS/NSI 双位置口径）：
-  # ISS 全机装的顶层/组链在公共 Programs，只删用户位置时全机
-  # 装后换面 opt-out 原样留着。已知链名逐个删、组目录空才删，
-  # 不递归；公共位置可能需管理员权限，删不掉不阻断安装。
-  $commonProgramsDir = [Environment]::GetFolderPath("CommonPrograms")
-  $commonTopLink = Join-Path $commonProgramsDir "Jarvis.lnk"
-  if (Test-Path -LiteralPath $commonTopLink) {
-    Remove-Item -LiteralPath $commonTopLink -Force -ErrorAction SilentlyContinue
+# 公共开始菜单同集删（第七十批 C opt-out、第九十四批 C 扩到
+# 正常路径，同 ISS 双位置口径）：ISS 全机装的顶层/组链在公共
+# Programs，本面恒建用户位置一套（opt-out 时一套不建），公共
+# 集两种模式下都是外来重复——此前只在 opt-out 时删，正常换面
+# 覆盖后顶层双链、组内两名变体并存。已知链名逐个删、组目录
+# 空才删，不递归；公共位置可能需管理员权限，删不掉不阻断安装。
+$commonProgramsDir = [Environment]::GetFolderPath("CommonPrograms")
+$commonTopLink = Join-Path $commonProgramsDir "Jarvis.lnk"
+if (Test-Path -LiteralPath $commonTopLink) {
+  Remove-Item -LiteralPath $commonTopLink -Force -ErrorAction SilentlyContinue
+}
+$commonGroupDir = Join-Path $commonProgramsDir "Jarvis"
+foreach ($staleName in $staleGroupLinks) {
+  $staleCommonLink = Join-Path $commonGroupDir $staleName
+  if (Test-Path -LiteralPath $staleCommonLink) {
+    Remove-Item -LiteralPath $staleCommonLink -Force -ErrorAction SilentlyContinue
   }
-  $commonGroupDir = Join-Path $commonProgramsDir "Jarvis"
-  foreach ($staleName in $staleGroupLinks) {
-    $staleCommonLink = Join-Path $commonGroupDir $staleName
-    if (Test-Path -LiteralPath $staleCommonLink) {
-      Remove-Item -LiteralPath $staleCommonLink -Force -ErrorAction SilentlyContinue
-    }
-  }
-  if ((Test-Path -LiteralPath $commonGroupDir) -and
-      -not (Get-ChildItem -LiteralPath $commonGroupDir -Force -ErrorAction SilentlyContinue)) {
-    Remove-Item -LiteralPath $commonGroupDir -Force -ErrorAction SilentlyContinue
-  }
+}
+if ((Test-Path -LiteralPath $commonGroupDir) -and
+    -not (Get-ChildItem -LiteralPath $commonGroupDir -Force -ErrorAction SilentlyContinue)) {
+  Remove-Item -LiteralPath $commonGroupDir -Force -ErrorAction SilentlyContinue
 }
 
 Write-Host ""

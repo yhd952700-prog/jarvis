@@ -2433,6 +2433,65 @@ begin
       DeleteFile(ExpandConstant('{commonprograms}\Jarvis\Jarvis · 贾维斯.lnk'));
       DeleteFile(ExpandConstant('{commonprograms}\Jarvis\卸载 Jarvis · 贾维斯.lnk'));
       RemoveDir(ExpandConstant('{commonprograms}\Jarvis'));
+      { 用户组同集删（第九十四批 C）：全机 /NOICONS 时
+        [InstallDelete] {group} 解析到公共组，用户组已知集
+        此前无人删，取消开始菜单后用户组原样留着；单用户
+        时 {group} 已整组清过，此处逐个删为空操作。组名守卫
+        保 /GROUP= 验收隔离，不碰真实 Jarvis 组。 }
+      if WizardGroupValue = 'Jarvis' then
+      begin
+        DeleteFile(ExpandConstant('{userprograms}\Jarvis.lnk'));
+        DeleteFile(ExpandConstant('{userprograms}\Jarvis\Jarvis.lnk'));
+        DeleteFile(ExpandConstant('{userprograms}\Jarvis\使用说明.lnk'));
+        DeleteFile(ExpandConstant('{userprograms}\Jarvis\许可证与合规材料（离线）.lnk'));
+        DeleteFile(ExpandConstant('{userprograms}\Jarvis\收集诊断信息（离线）.lnk'));
+        DeleteFile(ExpandConstant('{userprograms}\Jarvis\测试证书工具（安装信任）.lnk'));
+        DeleteFile(ExpandConstant('{userprograms}\Jarvis\测试证书工具（移除信任）.lnk'));
+        DeleteFile(ExpandConstant('{userprograms}\Jarvis\卸载 Jarvis.lnk'));
+        DeleteFile(ExpandConstant('{userprograms}\Jarvis\Jarvis · 贾维斯.lnk'));
+        DeleteFile(ExpandConstant('{userprograms}\Jarvis\卸载 Jarvis · 贾维斯.lnk'));
+        RemoveDir(ExpandConstant('{userprograms}\Jarvis'));
+      end;
+    end;
+    { 开始菜单单位置去重（第九十四批 C）：本面顶层链与组链
+      随模式落公共/用户 Programs，zip/NSI 面恒落用户位置，
+      两套此前只在 opt-out 时互删（70C），正常换面覆盖后
+      顶层双链、组内两名变体并存，旧半套指同一程序树但
+      元数据陈旧。桌面已有同类去重（93C），开始菜单同理：
+      启用时删本次未建的另一位置已知集（组目录空才删、
+      不递归，用户自加件保留；单用户删公共位置无权限时
+      DeleteFile 只返回 False 不阻断）。组名守卫同顶层链
+      创建守卫，/GROUP= 验收安装不碰真实 Jarvis 组。 }
+    if (not WizardNoIcons) and (WizardGroupValue = 'Jarvis') then
+    begin
+      if IsAdminInstallMode then
+      begin
+        DeleteFile(ExpandConstant('{userprograms}\Jarvis.lnk'));
+        DeleteFile(ExpandConstant('{userprograms}\Jarvis\Jarvis.lnk'));
+        DeleteFile(ExpandConstant('{userprograms}\Jarvis\使用说明.lnk'));
+        DeleteFile(ExpandConstant('{userprograms}\Jarvis\许可证与合规材料（离线）.lnk'));
+        DeleteFile(ExpandConstant('{userprograms}\Jarvis\收集诊断信息（离线）.lnk'));
+        DeleteFile(ExpandConstant('{userprograms}\Jarvis\测试证书工具（安装信任）.lnk'));
+        DeleteFile(ExpandConstant('{userprograms}\Jarvis\测试证书工具（移除信任）.lnk'));
+        DeleteFile(ExpandConstant('{userprograms}\Jarvis\卸载 Jarvis.lnk'));
+        DeleteFile(ExpandConstant('{userprograms}\Jarvis\Jarvis · 贾维斯.lnk'));
+        DeleteFile(ExpandConstant('{userprograms}\Jarvis\卸载 Jarvis · 贾维斯.lnk'));
+        RemoveDir(ExpandConstant('{userprograms}\Jarvis'));
+      end
+      else
+      begin
+        DeleteFile(ExpandConstant('{commonprograms}\Jarvis.lnk'));
+        DeleteFile(ExpandConstant('{commonprograms}\Jarvis\Jarvis.lnk'));
+        DeleteFile(ExpandConstant('{commonprograms}\Jarvis\使用说明.lnk'));
+        DeleteFile(ExpandConstant('{commonprograms}\Jarvis\许可证与合规材料（离线）.lnk'));
+        DeleteFile(ExpandConstant('{commonprograms}\Jarvis\收集诊断信息（离线）.lnk'));
+        DeleteFile(ExpandConstant('{commonprograms}\Jarvis\测试证书工具（安装信任）.lnk'));
+        DeleteFile(ExpandConstant('{commonprograms}\Jarvis\测试证书工具（移除信任）.lnk'));
+        DeleteFile(ExpandConstant('{commonprograms}\Jarvis\卸载 Jarvis.lnk'));
+        DeleteFile(ExpandConstant('{commonprograms}\Jarvis\Jarvis · 贾维斯.lnk'));
+        DeleteFile(ExpandConstant('{commonprograms}\Jarvis\卸载 Jarvis · 贾维斯.lnk'));
+        RemoveDir(ExpandConstant('{commonprograms}\Jarvis'));
+      end;
     end;
     { marker 必须 UTF-8（带 BOM）：安装路径可能含中文/非 ASCII 字符，用系统
       ANSI 代码页写会在非中文系统上变成乱码，启动器就找不到数据目录。

@@ -35,6 +35,7 @@
 !include "MUI2.nsh"
 !include "LogicLib.nsh"
 !include "FileFunc.nsh"
+!include "WordFunc.nsh" ; ${WordFind} 拆 VersionMajor/Minor（86C），缺此 include 裸 makensis 编不过（94C）
 !include "WinMessages.nsh"
 
 Name "Jarvis · 贾维斯 ${VERSION}"
