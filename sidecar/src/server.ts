@@ -148,6 +148,7 @@ import { dispatchAggregateResult } from "./aggregate-result.ts";
 import { dispatchSkillUsage } from "./skill-usage.ts";
 import { dispatchSkillManifest } from "./skill-manifest.ts";
 import { dispatchEconomyBilling } from "./economy-billing.ts";
+import { dispatchUsageReport } from "./usage-report.ts";
 import { dispatchRuntime } from "./runtime/runtime-contract.ts";
 
 interface BootConfig {
@@ -529,7 +530,8 @@ async function dispatch(
     case "orchestration.aggregate":
     case "skill.usage":
     case "skill.manifest":
-    case "economy.billing": {
+    case "economy.billing":
+    case "usage.report": {
       // Space layer (final): signed envelope space must match params space.
       if (!envelopeSpaceId || envelopeSpaceId !== params.space_id) {
         throw new RpcError("CONTRACT_INVALID", "space mismatch", 403);
@@ -1149,6 +1151,12 @@ async function dispatch(
                                               })
                                           : method === "economy.billing"
                                             ? dispatchEconomyBilling({
+                                                space_id: params.space_id as string,
+                                                method: params.op as string,
+                                                params: params.payload as Record<string, unknown>,
+                                              })
+                                          : method === "usage.report"
+                                            ? dispatchUsageReport({
                                                 space_id: params.space_id as string,
                                                 method: params.op as string,
                                                 params: params.payload as Record<string, unknown>,

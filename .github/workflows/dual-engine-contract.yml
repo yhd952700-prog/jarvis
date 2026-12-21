@@ -559,6 +559,7 @@ jobs:
             tests/test_dual_engine_skill_usage.py \
             tests/test_dual_engine_skill_manifest.py \
             tests/test_dual_engine_economy_billing.py \
+            tests/test_dual_engine_usage_report.py \
             tests/test_dual_engine_protocol_jsonschema_equivalence.py \
             tests/test_dual_engine_recovery.py \
             tests/test_dual_engine_routines_schedule.py \

@@ -1729,6 +1729,21 @@
       "sbom_component_name": "paperclip/dual-engine-economy-billing",
       "type": "upstream_core_port",
       "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/gateway/usage_summary.py get_report Python judgement deleted (usage-report assembly (previous-window filter, daily/monthly bucketing and order, aggregates, compare deltas, daily average, 30-day forecast rounding with Python Neumaier sum, allocation shares, saving-tip conditions)); endpoint is now an adapter over src/dual_engine/usage_report.py (usage rows stay Python; only typed facts -- usage-grouping event facts, day/month codes with sort ranks, previous-window created-at rank -- cross IPC; bot ids, model names, dates and tip text refill locally; rollup/grouping/forecast judgement composed from the existing usage-grouping/series-forecast cores, not copied), sidecar unavailable fails closed (no fabricated report)",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-usage-report",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form after packages/shared/src/validators/*; JARVIS usage-report criteria moved verbatim (80000-case differential parity vs deleted Python, 0 mismatches).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/usage-report.ts (IPC usage.report; Python adapter src/dual_engine/usage_report.py + src/gateway/usage_summary.py endpoint)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-usage-report",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
     }
   ],
   "date": "2026-12-19",

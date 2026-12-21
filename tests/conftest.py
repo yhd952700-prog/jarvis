@@ -2671,3 +2671,23 @@ def _economy_billing_ts_core(monkeypatch):
     client = contract.resident_test_client()
     monkeypatch.setattr(contract, "default_client", lambda: client)
     yield
+
+
+@pytest.fixture(autouse=True)
+def _usage_report_ts_core(monkeypatch):
+    """Usage report sole authority is the TS core
+    (dual105 A): inject the explicit one-shot test
+    transport so report tests judge through
+    sidecar/src/usage-report.ts, never a Python copy.
+    Scoped to this core only; other cores keep their
+    own injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.usage_report as contract
+
+    client = contract.oneshot_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield
