@@ -40,7 +40,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from enum import Enum
 from pathlib import Path
-from typing import Any, BinaryIO, Dict, List, Optional, Set, Tuple
+from typing import Any, BinaryIO, Dict, List, Optional, Tuple
 
 from src.common.byte_format import ByteFormatError, format_byte_size
 from src.common.sqlite_store import SQLITE_MAGIC as _SQLITE_MAGIC  # noqa: F401 - 旧名保留
@@ -1874,47 +1874,52 @@ class BackupManager:
 
         Returns:
             Number of backups deleted.
+
+        留存判定唯一权威在 TS 核心（双引擎第八十七批 A）：
+        completed/verified 过滤、按时间戳排序、条数/天数
+        双上限、保最新全量真移植
+        ``sidecar/src/backup-retention.ts``（IPC
+        ``backup.retention``，validator 判定形 after
+        Paperclip MIT @76e93e69
+        packages/shared/src/validators/*，上游未检出未
+        复制，enterprise/ee 未碰），Python 旧判定全删，
+        本方法只做适配：注册表/元数据/文件/删除留
+        Python 单真相，只传 typed facts——状态/类型/
+        策略枚举串、时间戳与上限数值事实、保全量布尔，
+        backup_id/路径/checksum/描述不进 IPC，判定回
+        原始序号本地回填 id 删除。核心不可用抛错
+        fail-closed：一份备份都不删。global_legacy
+        信封（进程全局判定）。
         """
+        from src.dual_engine import backup_retention as contract
+
         policy = self.retention_policy
+        backups = list(self.backups.values())
+        timestamps = contract.timestamp_facts(
+            [b.timestamp for b in backups])
+        verdict = contract.default_client().call(
+            "apply",
+            contract.GLOBAL_SPACE,
+            {
+                "entries": [
+                    {
+                        "status": contract.enum_fact(b.status),
+                        "backup_type": contract.enum_fact(b.backup_type),
+                        "timestamp": timestamp,
+                    }
+                    for b, timestamp in zip(backups, timestamps, strict=True)
+                ],
+                "policy_type": contract.enum_fact(policy.policy_type),
+                "max_backups": contract.numeric_fact(policy.max_backups),
+                "max_age_days": contract.numeric_fact(policy.max_age_days),
+                "always_keep_full": bool(policy.always_keep_full),
+                "now": contract.numeric_fact(time.time()),
+            },
+        )
         deleted = 0
-
-        # Get all completed backups sorted by timestamp (oldest first)
-        completed = [
-            b for b in self.backups.values()
-            if b.status in (BackupStatus.COMPLETED, BackupStatus.VERIFIED)
-        ]
-        completed.sort(key=lambda b: b.timestamp)
-
-        backups_to_remove: Set[str] = set()
-
-        # Count-based retention
-        if policy.policy_type in (RetentionPolicyType.COUNT_BASED,
-                                  RetentionPolicyType.BOTH):
-            if len(completed) > policy.max_backups:
-                excess = len(completed) - policy.max_backups
-                for b in completed[:excess]:
-                    backups_to_remove.add(b.backup_id)
-
-        # Time-based retention
-        if policy.policy_type in (RetentionPolicyType.TIME_BASED,
-                                  RetentionPolicyType.BOTH):
-            cutoff = time.time() - (policy.max_age_days * 86400)
-            for b in completed:
-                if b.timestamp < cutoff:
-                    backups_to_remove.add(b.backup_id)
-
-        # Always keep at least one full (non-incremental) archive if configured
-        if policy.always_keep_full:
-            full_backups = [b for b in completed if b.backup_type == BackupType.FULL]
-            if full_backups:
-                newest_full = max(full_backups, key=lambda b: b.timestamp)
-                backups_to_remove.discard(newest_full.backup_id)
-
-        # Actually delete
-        for backup_id in backups_to_remove:
-            self._delete_backup(backup_id)
+        for index in verdict["remove_indices"]:
+            self._delete_backup(backups[index].backup_id)
             deleted += 1
-
         return deleted
 
     def _delete_backup(self, backup_id: str) -> bool:

@@ -130,6 +130,7 @@ import { dispatchAlertRule } from "./alert-rule.ts";
 import { dispatchDeletionProof } from "./deletion-proof.ts";
 import { dispatchBreachWindow } from "./breach-window.ts";
 import { dispatchSelfupgradeState } from "./selfupgrade-state.ts";
+import { dispatchBackupRetention } from "./backup-retention.ts";
 import { dispatchRuntime } from "./runtime/runtime-contract.ts";
 
 interface BootConfig {
@@ -493,7 +494,8 @@ async function dispatch(
     case "alert.rule":
     case "deletion.proof":
     case "breach.window":
-    case "selfupgrade.state": {
+    case "selfupgrade.state":
+    case "backup.retention": {
       // Space layer (final): signed envelope space must match params space.
       if (!envelopeSpaceId || envelopeSpaceId !== params.space_id) {
         throw new RpcError("CONTRACT_INVALID", "space mismatch", 403);
@@ -1005,6 +1007,12 @@ async function dispatch(
                                               })
                                           : method === "selfupgrade.state"
                                             ? dispatchSelfupgradeState({
+                                                space_id: params.space_id as string,
+                                                method: params.op as string,
+                                                params: params.payload as Record<string, unknown>,
+                                              })
+                                          : method === "backup.retention"
+                                            ? dispatchBackupRetention({
                                                 space_id: params.space_id as string,
                                                 method: params.op as string,
                                                 params: params.payload as Record<string, unknown>,

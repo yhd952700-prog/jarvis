@@ -1756,7 +1756,7 @@ International License and credited to NVIDIA where Settings lists it.
 ## Paperclip
 移植包：`src/integrations/paperclip/`
 
-#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `5371cdfcc83f8cb15d37a4da95c03324`, 75098 bytes, verbatim)
+#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `2e6ab82a43c955fcbca651e7d039ea48`, 76758 bytes, verbatim)
 
 ````markdown
 # Third-party notices — Paperclip ports
@@ -3088,9 +3088,39 @@ SOFTWARE.
   转移与崩溃恢复上抛）
   （80000 例差分对拍 0 不一致）。
   许可证文本：src/integrations/paperclip/LICENSE.txt。
+## Dual-engine eighty-seventh batch A: backup retention core (2026-12-20)
+- sidecar/src/backup-retention.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE). IPC backup.retention with
+  Space envelope guard (global_legacy bucket, payload
+  space_id/backup_retention_space_id cross-space claim
+  refused); JARVIS backup retention criteria preserved
+  verbatim (80000-case differential parity vs deleted Python, 0
+  mismatches).
++ Paperclip dual-engine backup retention — MIT，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，validator 判定形移植于
+  sidecar/src/backup-retention.ts（上游
+  packages/shared/src/validators/*，
+  上游源码未检出未复制，packages/shared package.json
+  license=MIT，根 LICENSE MIT，无 enterprise/ee 路径）；
+  备份留存判定（只判 completed/verified、按时间戳
+  CPython timsort 排序含 nan、条数上限删最旧超出份、
+  天数上限删严格过期份、both 取并集、未知策略不删、
+  always_keep_full 保最新全量）
+  自 Python backup/backup_manager.py 移入本核
+  （Python 适配 src/dual_engine/backup_retention.py，
+  备份注册表/元数据/文件/删除留 Python，仅
+  typed facts 进 IPC，backup_id/路径/checksum/
+  描述/父 id 不进；global_legacy 信封），
+  Python 判定已删、核心不可用 fail-closed（清理
+  上抛、一份不删）
+  （80000 例差分对拍 0 不一致）。
+  许可证文本：src/integrations/paperclip/LICENSE.txt。
 ````
 
-#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `e1113f239da26659d8bc745ce25dd67c`, 147335 bytes, verbatim)
+#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `91e7df1eea942a9a7621ecf4054ad887`, 149524 bytes, verbatim)
 
 ````json
 {
@@ -4791,6 +4821,29 @@ SOFTWARE.
         "src/selfupgrade/state.py"
       ],
       "wiring_status": "wired default on: selfupgrade state"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, pruning raises and deletes nothing)",
+      "jarvis_path": "src/dual_engine/backup_retention.py",
+      "jarvis_paths": [
+        "src/dual_engine/backup_retention.py",
+        "sidecar/src/backup-retention.ts",
+        "src/backup/backup_manager.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine eighty-seventh batch A (2026-12-20): backup retention judgement: only completed/verified backups judged, sorted oldest first by timestamp with CPython timsort semantics nan included, count-based retention removes the oldest excess past the cap, time-based removes backups strictly older than now minus max_age_days, both unions the two, an unknown policy type removes nothing, always_keep_full spares the newest full archive true-ported to TypeScript sole authority sidecar/src/backup-retention.ts (IPC backup.retention, global_legacy Space envelope guard, fail-closed no fallback); Python src/backup/backup_manager.py judgement deleted, adapter only over src/dual_engine/backup_retention.py (backup registry, metadata, files and deletion stay Python single truth; only typed facts -- status/backup-type/policy enum strings, timestamp/cap/age/now numeric facts with string/list/tuple timestamps as kind+batch rank, always-keep-full boolean -- cross IPC, never a backup id, file path, checksum, description or parent id). Validator judgement form after packages/shared/src/validators/*; JARVIS criteria preserved verbatim (80000-case differential parity vs deleted Python, 0 mismatches).",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/backup-retention.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/backup/backup_manager.py"
+      ],
+      "wiring_status": "wired default on: backup retention"
     }
   ],
   "note": "Per-module SBOM registration (source of truth for the ported-upstream components). Merged into the root CycloneDX SBOM docs/compliance/sbom-cyclonedx.json by scripts/generate_sbom.py (ported-components step reads this file); do not hand-edit the generated root inventory.",

@@ -1696,6 +1696,29 @@
         "src/selfupgrade/state.py"
       ],
       "wiring_status": "wired default on: selfupgrade state"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, pruning raises and deletes nothing)",
+      "jarvis_path": "src/dual_engine/backup_retention.py",
+      "jarvis_paths": [
+        "src/dual_engine/backup_retention.py",
+        "sidecar/src/backup-retention.ts",
+        "src/backup/backup_manager.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine eighty-seventh batch A (2026-12-20): backup retention judgement: only completed/verified backups judged, sorted oldest first by timestamp with CPython timsort semantics nan included, count-based retention removes the oldest excess past the cap, time-based removes backups strictly older than now minus max_age_days, both unions the two, an unknown policy type removes nothing, always_keep_full spares the newest full archive true-ported to TypeScript sole authority sidecar/src/backup-retention.ts (IPC backup.retention, global_legacy Space envelope guard, fail-closed no fallback); Python src/backup/backup_manager.py judgement deleted, adapter only over src/dual_engine/backup_retention.py (backup registry, metadata, files and deletion stay Python single truth; only typed facts -- status/backup-type/policy enum strings, timestamp/cap/age/now numeric facts with string/list/tuple timestamps as kind+batch rank, always-keep-full boolean -- cross IPC, never a backup id, file path, checksum, description or parent id). Validator judgement form after packages/shared/src/validators/*; JARVIS criteria preserved verbatim (80000-case differential parity vs deleted Python, 0 mismatches).",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/backup-retention.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/backup/backup_manager.py"
+      ],
+      "wiring_status": "wired default on: backup retention"
     }
   ],
   "note": "Per-module SBOM registration (source of truth for the ported-upstream components). Merged into the root CycloneDX SBOM docs/compliance/sbom-cyclonedx.json by scripts/generate_sbom.py (ported-components step reads this file); do not hand-edit the generated root inventory.",

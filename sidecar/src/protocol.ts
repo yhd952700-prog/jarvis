@@ -282,6 +282,7 @@ export const METHOD_SCHEMAS: Record<
   "deletion.proof": opMethod(1),
   "breach.window": opMethod(1),
   "selfupgrade.state": opMethod(1),
+  "backup.retention": opMethod(1),
   // Runtime contract only (agent.step unwired, fail-closed in
   // dispatchRuntime); schema defined once in runtime-contract.ts.
   "runtime.agent": RUNTIME_METHOD_SCHEMA,
