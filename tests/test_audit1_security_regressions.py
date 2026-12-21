@@ -2,7 +2,8 @@
 
 每条都对应审计里「旧实现会失败」的具体场景：
 - B1 一次批准永久可重放、非 shell 批准可借道执行；
-- B2 状态 WS 无令牌/无 Origin、订阅队列无界、新连接广播 snapshot；
+- B2 状态 WS 已随遗留清理批5 删除（Hughes 批准）：握手一律拒绝；
+  PushHub 订阅队列有界（进程内面保留）；
 - I2 登录节流先查后记、并发绕过 5 次上限；
 - I3 refresh 先校验后吊销、并发复用旧 refresh。
 """
@@ -187,68 +188,16 @@ def _ws_client(monkeypatch):
     return TestClient(app, raise_server_exceptions=False)
 
 
-def test_b2_ws_without_token_is_refused(monkeypatch):
-    client = _ws_client(monkeypatch)
-    with pytest.raises(WebSocketDisconnect):
-        with client.websocket_connect("/v1/a2a/ws/status"):
-            pass
-
-
-def test_b2_ws_cross_origin_is_refused_even_with_token(monkeypatch):
+def test_b2_ws_route_removed_handshake_refused_even_with_token(monkeypatch):
+    """批5删 /v1/a2a/ws/status：带好令牌+同源也连不上（路由不存在）。"""
     client = _ws_client(monkeypatch)
     with pytest.raises(WebSocketDisconnect):
         with client.websocket_connect(
             "/v1/a2a/ws/status",
-            headers={
-                "Authorization": "Bearer good-token",
-                "Origin": "https://evil.example.com",
-            },
+            headers={"Authorization": "Bearer good-token",
+                     "Origin": "http://testserver"},
         ):
             pass
-
-
-def test_b2_ws_with_token_connects_and_gets_snapshot(monkeypatch):
-    client = _ws_client(monkeypatch)
-    with client.websocket_connect(
-        "/v1/a2a/ws/status",
-        headers={"Authorization": "Bearer good-token"},
-    ) as ws:
-        first = ws.receive_json()
-        assert first["type"] in ("overview.snapshot", "team.snapshot")
-
-
-def test_b2_ws_query_token_for_browser(monkeypatch):
-    client = _ws_client(monkeypatch)
-    with client.websocket_connect(
-        "/v1/a2a/ws/status?token=good-token",
-        headers={"Origin": "http://testserver"},
-    ) as ws:
-        first = ws.receive_json()
-        assert first["type"] in ("overview.snapshot", "team.snapshot")
-
-
-def test_b2_new_connection_snapshot_not_broadcast(monkeypatch):
-    from src.gateway import a2a
-
-    # 清掉总线旧快照后连两个连接：第二个连接的入场不应给第一个推
-    # 空 snapshot（旧实现 push_overview/push_team 向全体广播）。
-    from src.kernels.event import EventBus
-    monkeypatch.setattr(a2a, "_HUB", a2a.PushHub(bus=EventBus()))
-    client = _ws_client(monkeypatch)
-    headers = {"Authorization": "Bearer good-token"}
-    with client.websocket_connect("/v1/a2a/ws/status", headers=headers) as ws1:
-        assert ws1.receive_json()["type"] == "overview.snapshot"
-        assert ws1.receive_json()["type"] == "team.snapshot"
-        with client.websocket_connect("/v1/a2a/ws/status", headers=headers) as ws2:
-            assert ws2.receive_json()["type"] == "overview.snapshot"
-            assert ws2.receive_json()["type"] == "team.snapshot"
-            # ws1 不应收到 ws2 入场的广播：发 ping，下一条应是 pong。
-            ws1.send_json({"ping": True})
-            # 服务端在事件后才读 ping；先推一条真实事件触发回路。
-            a2a.push_overview({"tasks": {"n": 1}}, snapshot=False)
-            seen = [ws1.receive_json() for _ in range(2)]
-            assert [m.get("type") for m in seen] == ["overview.updated", None]
-            assert seen[1].get("pong") is True
 
 
 # ---------------------------------------------------------------------------

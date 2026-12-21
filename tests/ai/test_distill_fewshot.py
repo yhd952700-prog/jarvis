@@ -255,46 +255,14 @@ def test_gateway_helper_switch_off(store, monkeypatch):
     assert block["used"] is False
 
 
-# ── 机主面（网关） ───────────────────────────────────────────────
+# ── 机主面（网关，已删） ─────────────────────────────────────────
 
 
-def _client(store, root: bool):
-    from src.gateway.ai_management import GoalViewer
-    from src.gateway.distill import build_router
+def test_gateway_distill_module_removed():
+    """蒸馏网关面已随遗留清理批5 删除（Hughes 批准删蒸馏实验面）：
+    src.gateway.distill 不存在；ai/distill 核心保留，上方照测。"""
+    import importlib.util
 
-    viewer = (
-        GoalViewer(principal="root", subtree=("root",), is_root=True)
-        if root
-        else GoalViewer(principal="bob", subtree=("bob",))
-    )
-    app = FastAPI()
-    app.include_router(build_router(viewer_dependency=lambda: viewer, store=store))
-    return TestClient(app, raise_server_exceptions=False)
+    assert importlib.util.find_spec("src.gateway.distill") is None
 
 
-def test_gateway_owner_list_and_delete(store):
-    d.seed_examples(store)
-    client = _client(store, root=True)
-    listed = client.get("/v1/distill/examples")
-    assert listed.status_code == 200
-    body = listed.json()
-    assert body["total"] == 4
-    ex_id = body["examples"][0]["example_id"]
-    detail = client.get(f"/v1/distill/examples/{ex_id}")
-    assert detail.status_code == 200
-    by_cat = client.get("/v1/distill/examples", params={"category": "briefing"})
-    assert by_cat.json()["total"] == 1
-    deleted = client.delete(f"/v1/distill/examples/{ex_id}")
-    assert deleted.status_code == 200
-    assert client.get(f"/v1/distill/examples/{ex_id}").status_code == 404
-    assert client.delete(f"/v1/distill/examples/{ex_id}").status_code == 404
-    assert store.count() == 3
-
-
-def test_gateway_non_owner_forbidden(store):
-    d.seed_examples(store)
-    client = _client(store, root=False)
-    assert client.get("/v1/distill/examples").status_code == 403
-    ex_id = store.list_examples()[0]["example_id"]
-    assert client.delete(f"/v1/distill/examples/{ex_id}").status_code == 403
-    assert store.count() == 4  # 非机主删不动
