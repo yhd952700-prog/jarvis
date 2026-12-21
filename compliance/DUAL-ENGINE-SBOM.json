@@ -1231,6 +1231,21 @@
       "sbom_component_name": "paperclip/dual-engine-routing-quality",
       "type": "upstream_core_port",
       "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/ai/verification.py Python judgement deleted (S78 verification verdict judgement (success-flag extraction precedence success-key truthiness else failed-key inverted else ambiguous; no-criteria verified/failed/unknown mapping; criteria explicit-failure short-circuit before matching; matched-score thresholds >=1.0 verified / >=0.7 partial / else failed; matched count int(round(score*criteria_count)) round-half-even)); module is now an adapter over src/dual_engine/verification_verdict.py (result/criteria/output content, execution-kernel matching, mismatch detail lines, reason text rendering and the S79 experience store stay Python single truth; only typed facts -- is-dict/has-success/success-truthiness/has-failed/failed-truthiness/has-criteria booleans, float() conversion outcome of the kernel score and the criteria count -- cross IPC, never result content, a criteria key/value, an owner name, a path or credential), sidecar unavailable fails closed (verify raises), never a fabricated verdict",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-verification-verdict",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares MIT, covered by repository root LICENSE (MIT); no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form after packages/shared/src/validators/*; JARVIS verification verdict rules moved verbatim (80000-case differential parity vs deleted Python, 0 mismatches).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/verification-verdict.ts (IPC verification.verdict; Python adapter src/dual_engine/verification_verdict.py + src/ai/verification.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-verification-verdict",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
     }
   ],
   "date": "2026-12-19",

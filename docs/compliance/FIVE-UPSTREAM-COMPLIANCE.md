@@ -1722,7 +1722,7 @@ International License and credited to NVIDIA where Settings lists it.
 ## Paperclip
 移植包：`src/integrations/paperclip/`
 
-#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `c3b4b09ff0248a721e14a5857ae57c59`, 62226 bytes, verbatim)
+#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `ebb36ebb1dcd53315ae876fa3da309b4`, 62850 bytes, verbatim)
 
 ````markdown
 # Third-party notices — Paperclip ports
@@ -2834,9 +2834,19 @@ SOFTWARE.
   space_id/routing_quality_space_id cross-space claim
   refused); JARVIS routing-quality rules preserved verbatim
   (80000-case differential parity vs deleted Python, 0 mismatches).
+## Dual-engine seventy-second batch A: verification verdict core (2026-12-20)
+- sidecar/src/verification-verdict.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE). IPC verification.verdict with
+  Space envelope guard (global_legacy bucket, payload
+  space_id/verification_verdict_space_id cross-space claim
+  refused); JARVIS verification verdict rules preserved verbatim
+  (80000-case differential parity vs deleted Python, 0 mismatches).
 ````
 
-#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `e75dc9910cfb5cd743db7effc4e1feaa`, 119668 bytes, verbatim)
+#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `483b08771262219332ccb627343b02c5`, 121967 bytes, verbatim)
 
 ````json
 {
@@ -4238,6 +4248,29 @@ SOFTWARE.
         "src/ai/routing_quality.py"
       ],
       "wiring_status": "wired default on: routing quality"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, verify raises, no fabricated verdict)",
+      "jarvis_path": "src/dual_engine/verification_verdict.py",
+      "jarvis_paths": [
+        "src/dual_engine/verification_verdict.py",
+        "sidecar/src/verification-verdict.ts",
+        "src/ai/verification.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine seventy-second batch A (2026-12-20): S78 verification verdict judgement (success-flag extraction precedence success-key truthiness else failed-key inverted else ambiguous; no-criteria verified/failed/unknown mapping; criteria explicit-failure short-circuit before matching; matched-score thresholds >=1.0 verified / >=0.7 partial / else failed; matched count int(round(score*criteria_count)) round-half-even) true-ported to TypeScript sole authority sidecar/src/verification-verdict.ts (IPC verification.verdict, global_legacy Space envelope guard, fail-closed no fallback); Python src/ai/verification.py judgement deleted, adapter only over src/dual_engine/verification_verdict.py (result/criteria/output content, execution-kernel matching, mismatch detail lines, reason text rendering and the S79 experience store stay Python single truth; only typed facts -- is-dict/has-success/success-truthiness/has-failed/failed-truthiness/has-criteria booleans, float() conversion outcome of the kernel score and the criteria count -- cross IPC, never result content, a criteria key/value, an owner name, a path or a credential). Validator judgement form after packages/shared/src/validators/*; JARVIS criteria preserved verbatim (80000-case differential parity vs deleted Python, 0 mismatches).",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/verification-verdict.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/ai/verification.py"
+      ],
+      "wiring_status": "wired default on: verification verdict"
     }
   ],
   "note": "Per-module SBOM registration (source of truth for the ported-upstream components). Merged into the root CycloneDX SBOM docs/compliance/sbom-cyclonedx.json by scripts/generate_sbom.py (ported-components step reads this file); do not hand-edit the generated root inventory.",

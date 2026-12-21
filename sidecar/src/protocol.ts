@@ -267,6 +267,7 @@ export const METHOD_SCHEMAS: Record<
   "reasoning.params": opMethod(1),
   "model.pick": opMethod(1),
   "routing.quality": opMethod(1),
+  "verification.verdict": opMethod(1),
   // Runtime contract only (agent.step unwired, fail-closed in
   // dispatchRuntime); schema defined once in runtime-contract.ts.
   "runtime.agent": RUNTIME_METHOD_SCHEMA,

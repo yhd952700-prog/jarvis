@@ -15,6 +15,12 @@ S78 Verification Engine
     ``Verifier`` from ``src.kernels.execution`` (Execution Kernel), so the
     four-state verdict is a faithful projection of the kernel's
     ``VerifyResult`` / match-score logic onto S78's vocabulary.
+    The verdict judgement (flag precedence, thresholds, matched
+    count) is the TS core's sole authority
+    (``sidecar/src/verification-verdict.ts``, IPC
+    ``verification.verdict``, dual-engine 72A); this module is
+    the adapter -- typed facts only cross IPC, result/criteria/
+    output content stays Python, core unavailable fails closed.
 
 S79 Experience Engine
     Extracts an ``ExperienceEntry`` from a verified outcome and persists it
@@ -29,6 +35,7 @@ instance while still exercising the real kernel code path.
 
 from __future__ import annotations
 
+import math
 import uuid
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
@@ -54,74 +61,125 @@ class Verdict(str, Enum):
     UNKNOWN = "unknown"
 
 
-# Thresholds (mirror the kernel's partial/off_track cut points).
-_PARTIAL_THRESHOLD = 0.7
+# ---------------------------------------------------------------------------
+# Dual-engine adapter (shape conversion only; judgement is the TS core)
+# ---------------------------------------------------------------------------
+# S78 verdict judgement lives ONLY in
+# sidecar/src/verification-verdict.ts (IPC verification.verdict,
+# global_legacy). The former Python judgement in this module
+# (success-flag precedence, no-criteria mapping, explicit-failure
+# short-circuit, 0.7 partial threshold, matched-count rounding)
+# was deleted; this adapter only encodes typed facts, runs the
+# execution-kernel matching, and renders reason text locally.
+# Result/criteria/output content, criteria keys, mismatch detail
+# lines and owner names never cross IPC. Core unavailable fails
+# closed: the call raises, no verdict is fabricated.
+
+_REASON_TEXT = {
+    "no_criteria_success":
+        "no criteria: result marked successful -> VERIFIED",
+    "no_criteria_failed":
+        "no criteria: result marked failed -> FAILED",
+    "no_criteria_ambiguous":
+        "no criteria and result success is ambiguous -> UNKNOWN",
+    "criteria_failed":
+        "criteria provided but result marked failed -> FAILED",
+}
+
+
+def _verdict_call(method: str, facts: dict[str, Any]) -> dict[str, Any]:
+    from src.dual_engine.verification_verdict import (
+        GLOBAL_SPACE,
+        default_client,
+    )
+
+    return default_client().call(method, GLOBAL_SPACE, facts)
+
+
+def _score_fact(raw: Any) -> dict[str, Any]:
+    """Kernel score -> typed fact: float() conversion outcome."""
+    try:
+        value = float(raw)
+    except Exception as exc:  # noqa: BLE001 - error name is the fact
+        return {"error": type(exc).__name__, "kind": "finite",
+                "value": None, "neg_zero": False}
+    if value != value:
+        kind, num = "nan", None
+    elif value in (float("inf"), float("-inf")):
+        kind, num = ("inf" if value > 0 else "-inf"), None
+    else:
+        kind, num = "finite", value
+    return {"error": None, "kind": kind, "value": num,
+            "neg_zero": value == 0.0 and math.copysign(1.0, value) < 0}
+
+
+def _score_value(fact: Optional[dict[str, Any]]) -> float:
+    if fact is None:
+        return 0.0
+    kind = fact.get("kind")
+    if kind == "nan":
+        return float("nan")
+    if kind == "inf":
+        return float("inf")
+    if kind == "-inf":
+        return float("-inf")
+    if fact.get("neg_zero"):
+        return -0.0
+    return float(fact.get("value") or 0.0)
+
+
+def _verdict_raise(verdict: dict[str, Any]) -> None:
+    error = verdict.get("error")
+    if error:
+        raise {"ValueError": ValueError, "TypeError": TypeError,
+               "OverflowError": OverflowError,
+               "AttributeError": AttributeError}.get(
+                   error, ValueError)(
+                       f"verification verdict conversion failed: {error}")
 
 
 class VerificationEngine:
-    """Maps a result onto a four-state verdict, reusing the Execution Kernel."""
+    """Maps a result onto a four-state verdict, reusing the Execution Kernel.
+
+    The verdict judgement itself is the TS core's sole authority
+    (see adapter note above); matching stays with the kernel
+    ``Verifier`` so criteria/output content never leaves Python.
+    """
 
     def __init__(self, verifier: Optional[Verifier] = None):
         # Reuse the real kernel verifier rather than reimplementing matching.
         self._verifier = verifier or Verifier()
 
-    def _result_success_flag(self, result: Dict[str, Any]) -> Optional[bool]:
-        """Extract an explicit success boolean from a result dict.
-
-        Returns True / False when the result clearly states success, or None
-        when it is ambiguous (used to decide UNKNOWN).
-        """
-        if not isinstance(result, dict):
-            return None
-        if "success" in result:
-            val = result["success"]
-            if isinstance(val, bool):
-                return val
-            # Truthy/falsy coercion for non-bool values.
-            return bool(val)
-        if "failed" in result:
-            return not bool(result["failed"])
-        return None
-
     @observe("verification.verify")
     @audited("p18.verification.verify", module="src.ai.verification")
-    def verify(self, result: Dict[str, Any], criteria: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    def verify(self, result: dict[str, Any], criteria: Optional[dict[str, Any]] = None) -> dict[str, Any]:
         """Verify ``result`` against optional ``criteria``.
 
         Returns a dict: ``{"verdict", "score", "reasons"}``.
-
-        Mapping rules
-        -------------
-        * No criteria + clearly successful result  -> VERIFIED
-        * No criteria + clearly failed result      -> FAILED
-        * No criteria + ambiguous result           -> UNKNOWN
-        * Criteria provided                        -> ratio -> VERIFIED /
-          PARTIAL / FAILED based on the kernel match score
+        Judgement rules are the TS core's (dual-engine 72A);
+        this adapter supplies typed facts and renders reasons.
         """
-        reasons: List[str] = []
+        is_dict = isinstance(result, dict)
+        precheck = _verdict_call("precheck", {
+            "is_dict": is_dict,
+            "has_success": is_dict and "success" in result,
+            "success_truthy": bool(result["success"])
+            if is_dict and "success" in result else False,
+            "has_failed": is_dict and "failed" in result,
+            "failed_truthy": bool(result["failed"])
+            if is_dict and "failed" in result else False,
+            "has_criteria": bool(criteria),
+        })
+        if precheck.get("action") != "match":
+            return {
+                "verdict": Verdict(precheck["verdict"]),
+                "score": _score_value(precheck.get("score")),
+                "reasons": [_REASON_TEXT[precheck["reason_kind"]]],
+            }
 
-        # --- No criteria: rely on the result's own success signal. ---
-        if not criteria:
-            flag = self._result_success_flag(result)
-            if flag is True:
-                reasons.append("no criteria: result marked successful -> VERIFIED")
-                return {"verdict": Verdict.VERIFIED, "score": 1.0, "reasons": reasons}
-            if flag is False:
-                reasons.append("no criteria: result marked failed -> FAILED")
-                return {"verdict": Verdict.FAILED, "score": 0.0, "reasons": reasons}
-            # Neither clearly success nor clearly failed and nothing to match.
-            reasons.append("no criteria and result success is ambiguous -> UNKNOWN")
-            return {"verdict": Verdict.UNKNOWN, "score": 0.0, "reasons": reasons}
-
-        # --- Criteria provided: reuse the kernel Verifier for real matching. ---
-        output = result.get("output", result) if isinstance(result, dict) else result
-        success = self._result_success_flag(result)
-        # A result that explicitly failed is FAILED regardless of criteria match.
-        if success is False:
-            reasons.append("criteria provided but result marked failed -> FAILED")
-            return {"verdict": Verdict.FAILED, "score": 0.0, "reasons": reasons}
-
-        # Build minimal kernel objects so we delegate matching to the kernel.
+        # Criteria provided and not explicitly failed: reuse the
+        # kernel Verifier for real matching (content stays local).
+        output = result.get("output", result) if is_dict else result
         task = Task(
             id="verify",
             goal_id="verify",
@@ -136,24 +194,22 @@ class VerificationEngine:
         )
         vresult = self._verifier.verify(task, action_result, criteria)
 
-        score = float(vresult.score)
-        if score >= 1.0:
-            verdict = Verdict.VERIFIED
-        elif score >= _PARTIAL_THRESHOLD:
-            verdict = Verdict.PARTIAL
-        else:
-            verdict = Verdict.FAILED
-
-        reasons.append(
-            f"criteria matched {int(round(score * len(criteria)))}/{len(criteria)} "
-            f"(score={score:.2f}) -> {verdict.value}"
-        )
+        verdict = _verdict_call("verdict", {
+            "score": _score_fact(vresult.score),
+            "criteria_count": len(criteria),
+        })
+        _verdict_raise(verdict)
+        score = _score_value(verdict.get("score"))
+        outcome = Verdict(verdict["verdict"])
+        reasons = [
+            f"criteria matched {int(verdict['matched_count'])}/"
+            f"{len(criteria)} (score={score:.2f}) -> {outcome.value}"
+        ]
         if vresult.details:
             for key, detail in vresult.details.items():
                 if detail != "match":
                     reasons.append(f"{key}: {detail}")
-
-        return {"verdict": verdict, "score": score, "reasons": reasons}
+        return {"verdict": outcome, "score": score, "reasons": reasons}
 
 
 # ---------------------------------------------------------------------------

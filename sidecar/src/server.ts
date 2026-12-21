@@ -115,6 +115,7 @@ import { dispatchConnectivityStatus } from "./connectivity-status.ts";
 import { dispatchReasoningParams } from "./reasoning-params.ts";
 import { dispatchModelPick } from "./model-pick.ts";
 import { dispatchRoutingQuality } from "./routing-quality.ts";
+import { dispatchVerificationVerdict } from "./verification-verdict.ts";
 import { dispatchRuntime } from "./runtime/runtime-contract.ts";
 
 interface BootConfig {
@@ -463,7 +464,8 @@ async function dispatch(
     case "connectivity.status":
     case "reasoning.params":
     case "model.pick":
-    case "routing.quality": {
+    case "routing.quality":
+    case "verification.verdict": {
       // Space layer (final): signed envelope space must match params space.
       if (!envelopeSpaceId || envelopeSpaceId !== params.space_id) {
         throw new RpcError("CONTRACT_INVALID", "space mismatch", 403);
@@ -885,6 +887,12 @@ async function dispatch(
                                               })
                                           : method === "routing.quality"
                                             ? dispatchRoutingQuality({
+                                                space_id: params.space_id as string,
+                                                method: params.op as string,
+                                                params: params.payload as Record<string, unknown>,
+                                              })
+                                          : method === "verification.verdict"
+                                            ? dispatchVerificationVerdict({
                                                 space_id: params.space_id as string,
                                                 method: params.op as string,
                                                 params: params.payload as Record<string, unknown>,
