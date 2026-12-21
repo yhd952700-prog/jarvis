@@ -4160,6 +4160,59 @@ class SidecarSupervisor:
             if running_changed:
                 self._notify_state(SupervisorState.RUNNING)
             self._capture_descendants(child.proc)
+            if self._global_estop_active():
+                # Global stop landed in the post-install
+                # segment (77B): the pre-install global_stale
+                # verdict above already ran, and unlike a
+                # plain stop / local latch landing here --
+                # whose queued kill stops the installed child
+                # (76B) -- a global stop is only a flag with
+                # no kill actor, so the fresh respawn child
+                # stayed RUNNING under it indefinitely (the
+                # monitor health probe calls the client
+                # directly, no global fence). Fence it here
+                # exactly as global_stale does pre-install:
+                # kill/uninstall, refund the budget and pause
+                # this same bounded recovery until the stop
+                # clears; a kill survivor blocks recovery
+                # for the monitor reap, never respawns beside
+                # it. A manual action superseding this
+                # respawn in the segment owns the truth
+                # instead (stale semantics).
+                with self._lock:
+                    current = (
+                        generation == self._generation
+                        and self._child is child
+                        and not self._emergency_stopped
+                        and (self._child_stop_generation is None
+                             or self._child_stop_generation
+                             == self._stop_generation))
+                if not current:
+                    return False
+                killed = self._kill_child(child)
+                with self._lock:
+                    if (generation != self._generation
+                            or self._child is not child):
+                        return False
+                    self._child = dead
+                    self.cold_start_ms = None
+                    self._node_version = None
+                    if not killed:
+                        if child not in self._survivors:
+                            self._survivors.append(child)
+                        self._last_error = (
+                            f"sidecar child pid={child.proc.pid} "
+                            "did not die after kill; manual "
+                            "restart required")[:300]
+                        self._recovery_blocked_by_survivor = True
+                if not killed:
+                    self._set_state(SupervisorState.FAILED)
+                    return False
+                with self._lock, contextlib.suppress(ValueError):
+                    self._restart_times.remove(attempt_at)
+                attempt = max(0, attempt - 1)
+                self._set_state(SupervisorState.RESTARTING)
+                continue
             return True
         if self._generation_current(generation):
             logger.error(

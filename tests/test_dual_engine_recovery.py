@@ -7393,3 +7393,68 @@ def test_monitor_respawn_install_stop_not_overwritten():
         assert sup.health()["status"] == "ok"
     finally:
         sup.stop()
+
+
+def test_monitor_respawn_install_global_estop_fence():
+    """Regression (77B): 52B pauses monitor respawn under a
+    global emergency stop landing before/during the spawn
+    (global_stale rechecked before install) and 76B made the
+    install atomic against a plain stop / local latch landing
+    in the install segment -- both of those have a queued kill
+    actor that stops the installed child. A global stop is
+    only a flag: landing in the post-install segment
+    (notify/capture, after the global_stale verdict) it left
+    the fresh respawn child RUNNING under the stop forever,
+    the monitor's health probe calling the client directly
+    with no global fence. The respawn must fence the global
+    stop after install too: kill/uninstall the fresh child,
+    refund the budget and pause the same bounded recovery
+    until the stop clears, exactly as the pre-install
+    global_stale branch does."""
+    config = SidecarConfig(
+        startup_timeout_s=10.0, shutdown_grace_s=3.0,
+        request_timeout_s=5.0, max_restarts=5,
+        restart_window_s=30.0, backoff_base_s=0.1,
+        backoff_max_s=1.0, health_probe_interval_s=30.0)
+    active = [False]
+    sup = SidecarSupervisor(
+        config, global_estop_check=lambda: active[0])
+    sup.start()
+    old_pid = sup.pid
+    armed = [False]
+    fired = [False]
+    real_capture = sup._capture_descendants
+
+    def capture_then_global_estop(proc):
+        real_capture(proc)
+        child = sup._child
+        if (armed[0] and not fired[0] and child is not None
+                and proc is child.proc and proc.pid != old_pid):
+            fired[0] = True
+            # Global stop lands in the respawn post-install
+            # segment, after the pre-install global verdict.
+            active[0] = True
+
+    sup._capture_descendants = capture_then_global_estop  # type: ignore[method-assign]
+    try:
+        armed[0] = True
+        sup.kill_child_for_test()
+        assert wait_until(lambda: fired[0], timeout_s=15.0)
+        # Give the monitor its chance to fence the install.
+        time.sleep(0.5)
+        assert sup.pid is None
+        assert sup.status()["state"] == "restarting"
+        assert sup.status()["restarts_in_window"] == 0
+        assert sup.status()["needs_manual_restart"] is False
+        with pytest.raises(SidecarError) as exc:
+            sup.ensure_running(allow_start=False, wait_s=10.0)
+        assert "sidecar_emergency_stopped" in exc.value.message
+        # Clearing the stop resumes the same bounded recovery.
+        active[0] = False
+        sup.ensure_running(allow_start=False, wait_s=15.0)
+        assert sup.state is SupervisorState.RUNNING
+        assert sup.pid not in (None, old_pid)
+        assert sup.health()["status"] == "ok"
+    finally:
+        active[0] = False
+        sup.stop()
