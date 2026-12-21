@@ -35,6 +35,8 @@ jobs:
         run: git config --global core.autocrlf false
 
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0  # old-version upgrade lifecycle needs history
 
       - name: Record runner environment (fixed label, OS build, arch, commit, start)
         shell: pwsh
