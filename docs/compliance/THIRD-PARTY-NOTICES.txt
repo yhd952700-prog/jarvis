@@ -2487,6 +2487,27 @@ JARVIS 双引擎随安装包分发 Node sidecar（无状态执行运行时，Pyt
   （80000 例差分对拍 0 不一致）。
   许可证文本：src/integrations/paperclip/LICENSE.txt。
 
++ Paperclip dual-engine ledger judgement — MIT，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，validator 判定形移植于
+  sidecar/src/ledger-judgement.ts（上游
+  packages/shared/src/validators/*，
+  上游源码未检出未复制，packages/shared package.json
+  license=MIT，根 LICENSE MIT，无 enterprise/ee 路径）；
+  发票草稿判定（金额候选优先序 labeled>bare、max 选取、
+  round half-even 转分、首个日期匹配有效性、商家行选取、
+  分类关键词首命中序/其他回落）与月汇总聚合
+  自 Python calendar_ledger/ledger.py 移入本核
+  （Python 适配 src/dual_engine/ledger_judgement.py，
+  正则提取/float 转换/SQLite 存储/账号过滤留 Python，
+  仅 typed facts（分类命中布尔/金额候选数值/日期数值/
+  商家行在位布尔/分类不透明码与金额数值）进 IPC，
+  OCR 原文/商家/分类名不进；
+  global_legacy 信封），
+  Python 判定已删、核心不可用 fail-closed
+  （不编造金额）
+  （80000 例差分对拍 0 不一致）。
+  许可证文本：src/integrations/paperclip/LICENSE.txt。
+
 ## 9. 备份增量引擎随包组件
 
 - restic 0.20.0 — BSD-2-Clause（Copyright (c) 2014, Alexander

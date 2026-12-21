@@ -5,6 +5,18 @@
 
 金额以**分**存（整数），避免浮点误差。OCR 识别可能错，解析出的金额
 只是\"草稿\"：前端建账时必须能改，记账页标明\"识别结果请核对\"。
+
+双引擎 118A：发票草稿判定（金额候选优先序/max 选取/round
+half-even 转分、首个日期匹配有效性、商家行选取、分类首命中序）
+与月汇总聚合唯一权威在 TS 核心
+sidecar/src/ledger-judgement.ts（IPC ledger.judgement，
+global_legacy 信封），本模块只提取 typed facts（分类命中布尔、
+金额候选数值、日期年月日数值、商家行在位布尔、汇总分类不透明
+码与金额数值）并按索引/码本地回填商家/分类文案——OCR 原文、
+商家、分类名、关键词不进 IPC。关键词表在本模块仅作提取探针；
+优先序/取整/聚合口径已删、只在 TS。核心不可用 fail-closed
+抛错，不编造金额。正则提取、float 转换、SQLite 存储与账号
+过滤留 Python。
 """
 
 from __future__ import annotations
@@ -20,7 +32,7 @@ from src.common.data_paths import resolve_store_path
 from src.common.engines import data_dir
 from src.common.sqlite_store import SqlitePathConnectMixin, ensure_column
 
-#: 默认分类关键词（用户以后可在设置里改；先给一套能用的默认值）。
+#: 分类关键词提取探针表（顺序与 TS 核心首命中序一致；判定只在 TS）。
 CATEGORY_KEYWORDS: Dict[str, tuple] = {
     "餐饮": ("餐", "饭", "面馆", "餐厅", "食堂", "奶茶", "咖啡", "外卖", "火锅", "烧烤"),
     "交通": ("打车", "出租", "地铁", "公交", "加油", "停车", "机票", "火车票", "高速"),
@@ -31,12 +43,27 @@ CATEGORY_KEYWORDS: Dict[str, tuple] = {
 }
 
 
-def guess_category(text: str) -> str:
-    haystack = text or ""
-    for category, keywords in CATEGORY_KEYWORDS.items():
-        if any(kw in haystack for kw in keywords):
-            return category
+def _category_hits(haystack) -> list:
+    """分类命中事实提取（首命中序判定归 TS 核心）。"""
+    return [any(kw in haystack for kw in keywords)
+            for keywords in CATEGORY_KEYWORDS.values()]
+
+
+def _category_name(index) -> str:
+    names = list(CATEGORY_KEYWORDS)
+    if isinstance(index, int) and 0 <= index < len(names):
+        return names[index]
     return "其他"
+
+
+def guess_category(text: str) -> str:
+    from src.dual_engine import ledger_judgement as contract
+
+    haystack = text or ""
+    verdict = contract.judge("guess_category", contract.GLOBAL_SPACE, {
+        "category_hits": _category_hits(haystack),
+    })
+    return _category_name(verdict["category_index"])
 
 
 _DATE_RE = re.compile(
@@ -60,39 +87,60 @@ class ParsedInvoice:
     raw_text: str
 
 
+def _candidate_facts(values) -> list:
+    """金额候选数值事实（float 转换留 Python，选取判定归 TS）。"""
+    facts = []
+    for value in values:
+        number = float(value.replace(",", ""))
+        if number == float("inf"):
+            facts.append({"kind": "inf"})
+        else:
+            facts.append({"kind": "finite", "value": number})
+    return facts
+
+
 def parse_invoice_text(text: str) -> ParsedInvoice:
-    """OCR 文字 -> 发票草稿。解析不出金额时 ``amount_cents`` 为 None。"""
+    """OCR 文字 -> 发票草稿。解析不出金额时 ``amount_cents`` 为 None。
+
+    判定归 TS 核心（ledger.judgement）；本函数只做 typed
+    facts 提取与文案回填，核心不可用 fail-closed。"""
+    from src.dual_engine import ledger_judgement as contract
+
     raw = (text or "").strip()
-    amount_cents: Optional[int] = None
     labeled = _AMOUNT_RE.findall(raw)
-    if labeled:
-        # \"合计/总计\"优先：明确标了合计的数最可能是应记金额。
-        candidates = [float(v.replace(",", "")) for v in labeled]
-        amount_cents = int(round(max(candidates) * 100))
-    else:
-        bare = [float(v.replace(",", "")) for v in _BARE_AMOUNT_RE.findall(raw)]
-        if bare:
-            amount_cents = int(round(max(bare) * 100))
-    occurred: Optional[date] = None
+    bare = _BARE_AMOUNT_RE.findall(raw)
     match = _DATE_RE.search(raw)
-    if match:
-        try:
-            occurred = date(int(match.group(1)), int(match.group(2)), int(match.group(3)))
-        except ValueError:
-            occurred = None
     lines = [line.strip() for line in raw.splitlines() if line.strip()]
+    verdict = contract.judge("parse_invoice", contract.GLOBAL_SPACE, {
+        "labeled": _candidate_facts(labeled),
+        "bare": _candidate_facts(bare),
+        "date": ({"year": int(match.group(1)),
+                  "month": int(match.group(2)),
+                  "day": int(match.group(3))} if match else None),
+        "merchant_lines": [
+            {"has_date": bool(_DATE_RE.search(line)),
+             "has_amount": bool(_AMOUNT_RE.search(line))}
+            for line in lines[:3]
+        ],
+        "category_hits": _category_hits(raw),
+    })
+    if verdict["amount_overflow"]:
+        raise OverflowError("cannot convert float infinity to integer")
+    amount_cents = (int(verdict["amount_cents"])
+                    if verdict["amount_cents"] is not None else None)
+    occurred = None
+    if verdict["occurred_on"] is not None:
+        occurred = date(verdict["occurred_on"]["year"],
+                        verdict["occurred_on"]["month"],
+                        verdict["occurred_on"]["day"])
     merchant = ""
-    for line in lines[:3]:
-        # 商家一般在票头第一行；金额/日期行不算商家。
-        if _DATE_RE.search(line) or _AMOUNT_RE.search(line):
-            continue
-        merchant = line[:30]
-        break
+    if verdict["merchant_index"] >= 0:
+        merchant = lines[verdict["merchant_index"]][:verdict["merchant_max"]]
     return ParsedInvoice(
         amount_cents=amount_cents,
         occurred_on=occurred,
         merchant=merchant,
-        category=guess_category(raw),
+        category=_category_name(verdict["category_index"]),
         raw_text=raw,
     )
 
@@ -244,16 +292,89 @@ class LedgerStore(SqlitePathConnectMixin):
 
     def monthly_summary(self, year: int, month: int,
                         account_ids: Optional[Collection[str]] = None) -> Dict[str, object]:
-        """按月汇总：总支出、笔数、按分类小计（单位：分）。"""
+        """按月汇总：总支出、笔数、按分类小计（单位：分）。
+
+        聚合判定归 TS 核心（ledger.judgement）；本方法只做
+        账号过滤取行、typed facts 提取与分类名回填，核心
+        不可用 fail-closed。"""
+        from src.dual_engine import ledger_judgement as contract
+
         expenses = self.list(year=year, month=month, account_ids=account_ids)
-        by_category: Dict[str, int] = {}
+        codes: Dict[object, int] = {}
+        names: list = []
+        float_codes: set = set()
+        huge_codes: set = set()
+        rows = []
         for expense in expenses:
-            by_category[expense.category] = (
-                by_category.get(expense.category, 0) + expense.amount_cents
-            )
+            if expense.category not in codes:
+                codes[expense.category] = len(names)
+                names.append(expense.category)
+            code = codes[expense.category]
+            fact = _amount_fact(expense.amount_cents,
+                                left_float=code in float_codes)
+            if fact["kind"] != "int":
+                if code in huge_codes:
+                    raise OverflowError(
+                        "int too large to convert to float")
+                float_codes.add(code)
+            elif code in float_codes and not _fits_float(fact):
+                raise OverflowError(
+                    "int too large to convert to float")
+            elif not _fits_float(fact):
+                huge_codes.add(code)
+            rows.append({"category_code": code, "amount": fact})
+        verdict = contract.judge("monthly_summary", contract.GLOBAL_SPACE, {
+            "rows": rows,
+        })
+        if verdict["amount_overflow"]:
+            raise OverflowError("int too large to convert to float")
         return {
             "year": year, "month": month,
-            "total_cents": sum(e.amount_cents for e in expenses),
-            "count": len(expenses),
-            "by_category_cents": by_category,
+            "total_cents": _amount_value(verdict["total"]),
+            "count": verdict["count"],
+            "by_category_cents": {
+                names[row["category_code"]]: _amount_value(row["amount"])
+                for row in verdict["by_category"]
+            },
         }
+
+
+def _amount_fact(value, *, left_float: bool = False) -> dict:
+    """汇总金额数值事实（分类名/原文不进 IPC）。"""
+    if isinstance(value, bool):
+        return {"kind": "int", "value": str(int(value))}
+    if isinstance(value, int):
+        return {"kind": "int", "value": str(value)}
+    if not isinstance(value, float):
+        # 与旧聚合 0 + amount 同形报错，不静默转换异类金额。
+        raise TypeError(
+            "unsupported operand type(s) for +: "
+            f"'{'float' if left_float else 'int'}' and "
+            f"'{type(value).__name__}'")
+    number = float(value)
+    if number != number:
+        return {"kind": "nan"}
+    if number == float("inf"):
+        return {"kind": "inf"}
+    if number == float("-inf"):
+        return {"kind": "neg_inf"}
+    return {"kind": "float", "value": number}
+
+
+def _amount_value(fact):
+    if fact["kind"] == "int":
+        return int(fact["value"])
+    if fact["kind"] == "nan":
+        return float("nan")
+    if fact["kind"] == "inf":
+        return float("inf")
+    if fact["kind"] == "neg_inf":
+        return float("-inf")
+    return float(fact["value"])
+
+def _fits_float(fact) -> bool:
+    try:
+        float(int(fact["value"]))
+    except OverflowError:
+        return False
+    return True
