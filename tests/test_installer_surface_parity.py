@@ -4348,3 +4348,80 @@ def test_uninstall_entry_write_failure_surfaced_all_faces() -> None:
         "NSI 卸载入口写失败未显性警告")
     assert "Abort" not in region, (
         "NSI 卸载入口写失败不阻断安装（同 PS1 警告继续）")
+
+
+def test_legacy_32bit_cleanup_delete_failure_surfaced_all_faces() -> None:
+    """106th C: install-time legacy 32-bit-view cleanup delete
+    failure must surface on every face (105C leftover).
+
+    77C made install clean the same-dir legacy WOW6432Node
+    entries (old NSI uninstall key + HKLM LIUHAO values) so
+    Apps & Features does not keep a duplicate stale entry.
+    The zip PS1 runs that cleanup inside its sync try/catch
+    and warns explicitly.  ISS discarded every delete result
+    and NSI never checked the error flag, so a registry
+    ACL/policy refusal left the duplicate old entry (stale
+    version, second uninstaller) behind a "successful"
+    install.  Only the two sentinel deletions are tracked --
+    the uninstall key (its InstallLocation was just read)
+    and the LIUHAO InstallDir value (just read) -- because
+    Version/DataDir may legitimately be absent and deleting
+    an absent value reports failure; an ACL refusal on the
+    key necessarily fails the sentinel first.  Like the PS1,
+    ISS/NSI must warn once and never block the install.
+    """
+    # PS1 (zip + NSI -SkipCopy finishing): legacy cleanup is
+    # inside the sync try block; the catch warns explicitly
+    # and names the duplicate-entry consequence.
+    assert "DeleteSubKeyTree" in PS1
+    assert "警告：同步跨面卸载项版本登记失败" in PS1
+    assert "重复入口" in PS1, (
+        "PS1 旧登记清理失败警告未点明重复入口后果")
+    # ISS: both sentinel deletions tracked, Version/DataDir
+    # untracked (absent-value false positives), flag reset
+    # before the block, warned once after it: Log always,
+    # MsgBox only when not silent, never InstallVerifyFailed.
+    post = ISS[ISS.index("procedure CurStepChanged"):]
+    post = post[:post.index("procedure CurUninstallStepChanged")]
+    legacy = post[post.index("旧 32 位视图登记清理"):]
+    legacy = legacy[:legacy.index("核心登记写失败汇总警告")]
+    assert legacy.count("TrackLegacyRegDelete(") == 2, (
+        "ISS 旧 32 位登记清理哨兵删除未逐个跟踪，失败静默")
+    assert "TrackLegacyRegDelete(RegDeleteKeyIncludingSubkeys(HKLM32" in legacy, (
+        "ISS 旧卸载键删除失败未跟踪")
+    assert "TrackLegacyRegDelete(RegDeleteValue(HKLM32" in legacy, (
+        "ISS 旧 LIUHAO InstallDir 删除失败未跟踪")
+    assert "LegacyRegDeleteFailed := False" in post, (
+        "ISS 旧登记删除失败标志须在清理前复位")
+    assert post.index("LegacyRegDeleteFailed := False") < post.index(
+        "旧 32 位视图登记清理")
+    assert "if LegacyRegDeleteFailed then" in post, (
+        "ISS 旧登记删除失败未汇总告知")
+    warn = post[post.index("if LegacyRegDeleteFailed then"):]
+    warn = warn[:warn.index("安装位置说明.txt")]
+    assert "警告：清理旧版卸载入口登记失败" in warn, (
+        "ISS 旧登记删除失败未显性警告")
+    assert "Log(" in warn, "ISS 旧登记删除失败须写日志（静默安装可查）"
+    assert "if not WizardSilent then" in warn, (
+        "ISS 静默安装旧登记警告不得弹框、只记日志")
+    assert "InstallVerifyFailed := True" not in warn, (
+        "ISS 旧登记删除失败不阻断安装（同 PS1 警告继续）")
+    # NSI: error flag cleared before each sentinel deletion
+    # (ReadRegStr on a missing value sets it), checked after
+    # each, cleared again after the untracked Version/DataDir
+    # deletions so an absent value cannot pollute downstream,
+    # warned once to the log before the finishing PS1.
+    start = NSI.index("旧 32 位视图登记清理（第七十七批 C）")
+    region = NSI[start:NSI.index("-SkipCopy -SetupMutexHeld", start)]
+    assert "Var JarvisLegacyRegDeleteFailed" in NSI, (
+        "NSI 未声明旧登记删除失败标志")
+    assert region.count("ClearErrors") >= 3, (
+        "NSI 旧登记删除前后未清错误标志，缺值/旧标志会误报或污染下游")
+    assert region.count("IfErrors") >= 2, (
+        "NSI 旧登记哨兵删除后未查错误标志，失败静默")
+    assert region.count("StrCpy $JarvisLegacyRegDeleteFailed 1") == 2, (
+        "NSI 旧登记两哨兵删除须各置失败标志")
+    assert "警告：清理旧版卸载入口登记失败" in region, (
+        "NSI 旧登记删除失败未显性警告")
+    assert "Abort" not in region, (
+        "NSI 旧登记删除失败不阻断安装（同 PS1 警告继续）")

@@ -528,6 +528,15 @@ var
     成功。TrackBackfillRegWrite 逐写跟踪，ssPostInstall 汇总警告
     一次不阻断。 }
   BackfillRegWriteFailed: Boolean;
+  { 旧 32 位视图登记清理删除失败（第一百零六批 C，同 zip PS1
+    catch 警告继续口径）：77C 安装期清同目录旧卸载项与 HKLM
+    LIUHAO 登记此前删除返回值全丢弃，注册表 ACL/策略拒绝时
+    应用和功能留重复旧入口而安装报成功。只跟踪两哨兵删除
+    （刚读到 InstallLocation 的卸载键、刚读到 InstallDir 值），
+    Version/DataDir 可能本就不存在、删不存在的值返 False 会
+    误报；同键 ACL 拒绝时哨兵必先失败。ssPostInstall 汇总
+    警告一次不阻断。 }
+  LegacyRegDeleteFailed: Boolean;
 
 { 卸载键名。AppId 含花括号，而 Pascal 里花括号是注释，所以用 Chr 拼出来。
   花括号必须**左右成对**（123 与 125）：Inno 用 AppId 原样加 "_is1" 做键名。
@@ -2361,6 +2370,14 @@ begin
     BackfillRegWriteFailed := True;
 end;
 
+{ 旧登记哨兵删除跟踪（第一百零六批 C）：只记失败不中断其余
+  清理，同 PS1 catch 前已删部分保留、警告继续口径。 }
+procedure TrackLegacyRegDelete(const Ok: Boolean);
+begin
+  if not Ok then
+    LegacyRegDeleteFailed := True;
+end;
+
 procedure CurStepChanged(CurStep: TSetupStep);
 var
   Marker: TArrayOfString;
@@ -2594,6 +2611,7 @@ begin
       核心七写逐个查返回值汇总，警告一次不阻断（下方汇总处）。 }
     RegWriteFailed := False;
     BackfillRegWriteFailed := False;
+    LegacyRegDeleteFailed := False;
     if not IsAdminInstallMode then
       if not RegWriteStringValue(HKCU, UninstallKeyPath, 'DataDir',
            ResolvedDataDir) then
@@ -2951,21 +2969,23 @@ begin
       { 旧 32 位视图登记清理（第七十七批 C）：旧 NSI 装的卸载项
         与 HKLM LIUHAO 登记在 WOW6432Node，覆盖同目录后不清，
         应用和功能留两个入口、旧项版本陈旧。只删指向本目录的，
-        指向别处绝不动。 }
+        指向别处绝不动。删除失败显性化（第一百零六批 C）：两
+        哨兵删除逐个跟踪汇总警告，Version/DataDir 可能不存在
+        不跟踪免误报（同键 ACL 拒绝时哨兵必先失败）。 }
       HklmDir := '';
       if RegQueryStringValue(HKLM32,
            'Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis',
            'InstallLocation', HklmDir)
          and SameDir(HklmDir, ExpandConstant('{app}')) then
-        RegDeleteKeyIncludingSubkeys(HKLM32,
-          'Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis');
+        TrackLegacyRegDelete(RegDeleteKeyIncludingSubkeys(HKLM32,
+          'Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis'));
       HklmDir := '';
       if RegQueryStringValue(HKLM32, 'Software\LIUHAO GLOBAL\Jarvis',
            'InstallDir', HklmDir)
          and SameDir(HklmDir, ExpandConstant('{app}')) then
       begin
-        RegDeleteValue(HKLM32, 'Software\LIUHAO GLOBAL\Jarvis',
-          'InstallDir');
+        TrackLegacyRegDelete(RegDeleteValue(HKLM32,
+          'Software\LIUHAO GLOBAL\Jarvis', 'InstallDir'));
         RegDeleteValue(HKLM32, 'Software\LIUHAO GLOBAL\Jarvis',
           'Version');
         RegDeleteValue(HKLM32, 'Software\LIUHAO GLOBAL\Jarvis',
@@ -2992,6 +3012,16 @@ begin
       if not WizardSilent then
         MsgBox('警告：同步跨面卸载项版本登记失败，安装继续；应用和' +
           '功能可能仍显示旧版本。', mbError, MB_OK);
+    end;
+    { 旧登记清理删除失败汇总警告（第一百零六批 C）：同 PS1 警告
+      继续不阻断，静默安装只记日志不弹框。 }
+    if LegacyRegDeleteFailed then
+    begin
+      Log('警告：清理旧版卸载入口登记失败，安装继续；应用和功能' +
+        '可能仍显示重复的旧入口。');
+      if not WizardSilent then
+        MsgBox('警告：清理旧版卸载入口登记失败，安装继续；应用和' +
+          '功能可能仍显示重复的旧入口。', mbError, MB_OK);
     end;
     { 静默安装时用户看不到向导页；最终位置与选择原因必须落盘可查。
       说明每次安装恒刷新（第六十一批 C，同 PS1 面与 install-info.json
