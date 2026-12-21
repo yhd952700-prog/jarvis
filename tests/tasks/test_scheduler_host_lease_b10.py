@@ -173,7 +173,8 @@ def test_job_manifest_matches_registration(tmp_path, monkeypatch):
             "jarvis.local.heartbeat", "jarvis.backup.daily",
             "jarvis.retention.daily", "jarvis.email.poll",
             "jarvis.routines.triggers", "jarvis.bot.patrol",
-            "jarvis.routine.fire",
+            "jarvis.routine.fire", "jarvis.memory.sleep.daily",
+            "jarvis.cost_anomaly.daily",
         ]
         groups = optional_job_group_manifest()
         assert [g.key for g in groups] == [

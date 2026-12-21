@@ -2625,7 +2625,8 @@ async def lifespan(app: FastAPI):
 
     # durable 分段恢复（全球扩展第三批分片 A）：JARVIS_DBOS_DURABLE
     # 开启时 launch DBOS 自动重放硬杀遗留的 PENDING 分段并对账
-    # store；未开启时 recover_durable 直接返回、不触 DBOS。
+    # store；未开启时不触 DBOS，但仍对账卡死的非 durable run
+    # （CAP-11：收敛 interrupted_restart，不永久假 running）。
     try:
         from ..workflow.engine import get_workflow_runtime as _get_wf_runtime
 

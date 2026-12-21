@@ -96,6 +96,7 @@ def build_router(viewer_dependency: Optional[Any] = None) -> APIRouter:
             "timing_trigger": scheduler.timing_status(),
             "registered_jobs": scheduler.registered_jobs(),
             "by_status": scheduler.stats(space_id=scope),
+            "queue": scheduler.queue_status(space_id=scope),
             "dead_letters": scheduler.dead_letter_count(space_id=scope),
             "db_path": str(getattr(scheduler, "db_path", "")),
         }

@@ -56,6 +56,11 @@ from src.backup.auto_backup import (
 from src.common.engines import data_dir
 from src.common.env_parse import env_interval_seconds
 from src.data_retention import prune_all, retention_settings
+from src.tasks.cost_anomaly_job import (
+    COST_ANOMALY_JOB,
+    _make_cost_anomaly_handler,
+    seed_cost_anomaly,
+)
 from src.tasks.local_scheduler import LocalScheduler
 from src.tasks.reminder_time import local_timezone
 from src.tasks.reminders import (
@@ -835,6 +840,10 @@ def local_job_manifest() -> tuple:
                      seed_returns_id=False),
         LocalJobSpec(BOT_PATROL_JOB, "_make_bot_patrol_handler",
                      True, "seed_bot_patrol", 6),
+        # CAP-18 成本异常每日扫描：判定/暂停归既有唯一权威，
+        # 本作业只补周期触发（低优先级，见 cost_anomaly_job）。
+        LocalJobSpec(COST_ANOMALY_JOB, "_make_cost_anomaly_handler",
+                     True, "seed_cost_anomaly", 9),
     )
 
 

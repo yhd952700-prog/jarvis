@@ -596,9 +596,13 @@ function opsSchedulerView(){
  if(r.status==="unknown")return{state:"unknown",tag:"未托管",
   text:"本进程未托管本地排程器，队列不在此可见，不以 0 冒充"};
  var dead=Number(r.dead_letters||0);
+ var bp=q.by_priority||{};
+ var prio=(bp.critical||bp.high||bp.medium||bp.low)
+  ?" · 优先级 紧急 "+Number(bp.critical||0)+" / 高 "+Number(bp.high||0)
+   +" / 普通 "+Number(bp.medium||0)+" / 低 "+Number(bp.low||0):"";
  var text="排队 "+Number(q.depth||0)+"（待执行 "+Number(by.pending||0)
   +" · 等待重试 "+Number(by.retry_wait||0)+"）· 在跑 "
-  +Number(by.running||0)+" · 死信 "+dead
+  +Number(by.running||0)+" · 死信 "+dead+prio
   +" · 注册作业 "+(Array.isArray(r.registered_jobs)?r.registered_jobs.length:0)+" 类";
  if(r.running===false||r.status==="stopped")
   return{state:"stopped",tag:"已停止",text:"排程器已停止 · "+text};

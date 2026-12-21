@@ -938,18 +938,83 @@ class WorkflowRuntime:
         self._feed_workflow_retrospective(run_id)
         return "completed"
 
+    def _reconcile_stuck_runs(
+        self, *, durable_recoverable: bool
+    ) -> tuple[List[str], List[Dict[str, str]]]:
+        """CAP-11 重启对账：不可续跑的 pending/running run 不永久卡住。
+
+        非 durable run（未启用/无 Space 身份）进程死后没有 checkpoint
+        可续，旧行为是永远停在 running/pending——工作页假装还在跑。
+        此处如实收敛为 failed/interrupted_restart（结果未知、不自动
+        重跑，避免外部写重复；可人工重发），逐条审计。durable 已启用
+        时 active run 交 DBOS 恢复路径，不在此收敛；未启用时 active
+        run 同样无从续跑，一并收敛。waiting_approval 不动——决定
+        才是它的驱动，重启不丢审批。仅限启动期调用（lifespan），
+        运行中调用会误伤本进程在跑的 plain run。
+        """
+        reconciled: List[str] = []
+        errors: List[Dict[str, str]] = []
+        for status in ("pending", "running"):
+            for _page in range(50):
+                runs = [
+                    run for run in self.store.list_runs(
+                        status=status, limit=200)
+                    if not (durable_recoverable
+                            and self._is_durable_run(run))
+                ]
+                if not runs:
+                    break
+                progressed = False
+                for run in runs:
+                    run_id = str(run["run_id"])
+                    try:
+                        self.store.finish_run(
+                            run_id,
+                            status="failed",
+                            outcome="interrupted",
+                            error="进程重启时运行未完成，结果未知，"
+                                  "未自动重跑（防外部写重复）；可重新发起。",
+                            error_code="interrupted_restart",
+                        )
+                        _audit(
+                            "workflow.run.interrupted_restart",
+                            principal_id=str(run.get("submitted_by") or ""),
+                            outcome="failure",
+                            details={
+                                "run_id": run_id,
+                                "previous_status": status,
+                                "durable_state": str(
+                                    run.get("durable_state") or ""),
+                            },
+                            correlation_id=run_id,
+                        )
+                        reconciled.append(run_id)
+                        progressed = True
+                    except Exception as exc:  # noqa: BLE001
+                        logger.exception(
+                            "stuck run reconcile failed: %s", run_id)
+                        errors.append(
+                            {"run_id": run_id, "error": str(exc)})
+                if not progressed:
+                    break
+        return reconciled, errors
+
     def recover_durable(self) -> Dict[str, Any]:
         """进程重启后恢复 durable 分段（gateway lifespan 调用）。
 
-        未启用直接返回不触 DBOS。启用时先 launch（DBOS 自动
-        重放 PENDING 分段），再对账 store：running/pending 的
-        active run 若分段未在 DBOS 启动（崩溃在启动前）或审批
-        已批准但分段未推进（崩溃在决定提交后），在此重驱/推进。
-        waiting_approval 且审批仍 pending 的 run 不动——决定
-        才是它的驱动。单 run 失败不阻断其余恢复。
+        未启用不触 DBOS，但仍对账卡死的非 durable run（CAP-11）。
+        启用时先 launch（DBOS 自动重放 PENDING 分段），再对账
+        store：running/pending 的 active run 若分段未在 DBOS
+        启动（崩溃在启动前）或审批已批准但分段未推进（崩溃在
+        决定提交后），在此重驱/推进；非 active 的卡死 run 收敛
+        interrupted_restart。waiting_approval 且审批仍 pending
+        的 run 不动——决定才是它的驱动。单 run 失败不阻断其余。
         """
         if not durable_is_enabled():
-            return {"enabled": False, "recovered": [], "errors": []}
+            reconciled, errors = self._reconcile_stuck_runs(
+                durable_recoverable=False)
+            return {"enabled": False, "recovered": [],
+                    "reconciled": reconciled, "errors": errors}
         ensure_durable_launched(
             db_dir=self._durable_db_dir_resolved(),
             body_factory=self._segment_body_factory,
@@ -981,7 +1046,11 @@ class WorkflowRuntime:
                 except Exception as exc:  # noqa: BLE001 - 单 run 不阻断恢复
                     logger.exception("durable recover failed: %s", run_id)
                     errors.append({"run_id": run_id, "error": str(exc)})
-        return {"enabled": True, "recovered": recovered, "errors": errors}
+        reconciled, reconcile_errors = self._reconcile_stuck_runs(
+            durable_recoverable=True)
+        return {"enabled": True, "recovered": recovered,
+                "reconciled": reconciled,
+                "errors": errors + reconcile_errors}
 
     def _reconcile_approved_segment(self, run: Dict[str, Any]) -> bool:
         """审批已批准但分段未推进的崩溃窗对账。
