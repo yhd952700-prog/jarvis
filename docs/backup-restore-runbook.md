@@ -15,6 +15,7 @@
 
 ## 备份（口令路）
 ```bash
+# 注意：backup create 会直接改动数据（新建备份包），执行前先备份/确认数据目录指向正确
 export JARVIS_DATA_DIR='<数据目录>'        # 不设则用平台默认数据目录
 export JARVIS_BACKUP_PASSWORD='<强口令>'   # 不写进包、不写日志；丢失无法恢复，无后门
 python -m src.cli backup create --encrypt --description '灾备 2026-12-17'
@@ -26,9 +27,10 @@ python -m src.cli backup verify <backup_id>   # 带口令时另加 --password
 ## 恢复到新目录（换机/灾后，推荐）
 前置：停掉目标机网关；目标目录必须是**空目录**（非空直接拒绝，防拼接数据）。
 ```bash
+# 注意：backup restore 会直接改动数据（写回全部数据），执行前先备份目标机现有数据
 export JARVIS_BACKUP_PASSWORD='<强口令>'
 python -m src.cli backup restore <backup_id> --target <新数据目录>
-# 然后以 JARVIS_DATA_DIR=<新数据目录> 启动网关，登录核对公司/员工/聊天/任务/审批
+# 然后以 JARVIS_DATA_DIR=<新数据目录> 启动网关，打开工作台核对公司/员工/聊天/任务/审批
 ```
 - 错口令、包损坏/截断/被篡改、包内越界路径：都在写盘前拒绝，目标目录不动。
 - 逐文件 sha256 预检：任一文件对不上整包拒绝，不半恢复。
