@@ -1669,6 +1669,21 @@
       "sbom_component_name": "paperclip/dual-engine-assignment-select",
       "type": "upstream_core_port",
       "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/ai/orchestration.py aggregate Python judgement deleted (orchestration aggregate: per-task completed / cancelled-skipped / failed status, outcome counts, overall completed / failed / partial verdict, per-label and total usage int() conversion, old weird-type error order); module is now an adapter over src/dual_engine/aggregate_result.py (task records, goal text, outputs, errors, model names and the by_label table stay Python single truth; only typed facts -- completed/cancelled booleans, metadata/label/usage shape and error markers, numeric kind/value facts -- cross IPC; verdict statuses and usage integers map back locally), sidecar unavailable fails closed with RuntimeError (no fabricated aggregate outcome)",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-aggregate-result",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form after packages/shared/src/validators/*; JARVIS aggregate-result criteria moved verbatim (80000-case differential parity vs deleted Python, 0 mismatches).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/aggregate-result.ts (IPC orchestration.aggregate; Python adapter src/dual_engine/aggregate_result.py + src/ai/orchestration.py shapes)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-aggregate-result",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
     }
   ],
   "date": "2026-12-19",

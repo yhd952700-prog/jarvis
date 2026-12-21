@@ -334,6 +334,7 @@ METHOD_SCHEMAS: dict[str, dict[str, Any]] = {
     "briefing.speech": _op_method(1),
     "utf16.slice": _op_method(1),
     "assignment.select": _op_method(1),
+    "orchestration.aggregate": _op_method(1),
     # Runtime contract only (agent.step unwired, fail-closed in
     # sidecar dispatchRuntime; Python mirror guard in
     # src/dual_engine/runtime.py validate_runtime_job).

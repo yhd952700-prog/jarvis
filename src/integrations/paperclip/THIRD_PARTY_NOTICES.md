@@ -1716,3 +1716,15 @@ SOFTWARE.
   （RuntimeError，不编造派活）
   （80000 例差分对拍 0 不一致）。
   许可证文本：src/integrations/paperclip/LICENSE.txt。
+
+## Dual-engine 101st batch A: aggregate result core (2026-12-21)
+- sidecar/src/aggregate-result.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE). IPC orchestration.aggregate with
+  global_legacy envelope guard (payload
+  space_id/aggregate_result_space_id cross-space claim
+  refused); JARVIS aggregate-result criteria preserved
+  verbatim (80000-case differential parity vs deleted Python, 0
+  mismatches).

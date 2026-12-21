@@ -383,62 +383,221 @@ def build_synthesis_brief(
     return "\n".join(parts)[:_BRIEF_MAX_CHARS]
 
 
+# Aggregate verdict judgement is the TS core's sole
+# authority (dual-engine 101st batch A, IPC
+# orchestration.aggregate, sidecar/src/aggregate-result.ts):
+# per-task completed / cancelled-skipped / failed status,
+# outcome counts, overall completed / failed / partial,
+# per-label and total usage int() conversion, old
+# weird-type error order. The Python judgement that used
+# to live in aggregate() was deleted; aggregate() below is
+# the adapter: task records, goal text, outputs, errors,
+# model names and the by_label table stay Python single
+# truth, only typed facts cross IPC (completed/cancelled
+# booleans, metadata/label/usage shape and error markers,
+# numeric kind/value facts). Core unavailable fails
+# closed with RuntimeError; no aggregate outcome is
+# fabricated and no Python fallback judgement runs.
+
+_AGGREGATE_ERROR_TYPES = {
+    "attribute": AttributeError,
+    "type": TypeError,
+    "value": ValueError,
+    "overflow": OverflowError,
+    "key": KeyError,
+    "runtime": RuntimeError,
+}
+
+
+def _error_code(exc: Exception) -> str:
+    for code, exc_type in _AGGREGATE_ERROR_TYPES.items():
+        if isinstance(exc, exc_type):
+            return code
+    return "runtime"
+
+
+def _usage_int_fact(value: Any) -> dict[str, str]:
+    """Typed fact for Python int(value); no conversion judgement."""
+    if isinstance(value, bool):
+        return {"kind": "int", "text": str(int(value))}
+    if isinstance(value, int):
+        return {"kind": "int", "text": str(value)}
+    if isinstance(value, float):
+        return {"kind": "float", "text": repr(value)}
+    if isinstance(value, str):
+        return {"kind": "str", "text": value}
+    type_name = type(value).__name__
+    if type_name == "Decimal":
+        return {"kind": "decimal", "text": str(value)}
+    if type_name == "Fraction":
+        return {"kind": "fraction",
+                "text": f"{value.numerator}/{value.denominator}"}
+    return {"kind": "other", "text": ""}
+
+
 def aggregate(
     goal_id: str,
     goal_description: str,
     tasks: Sequence[TaskNode],
     *,
-    synthesis: Optional[str] = None,
-    usage_snapshot: Optional[Dict[str, Any]] = None,
-) -> Dict[str, Any]:
-    """聚合结构（设计 §4.5）：逐项结局 + 总状态 + 用量（按 task:<id> 拆账）。"""
-    by_label = (usage_snapshot or {}).get("by_label", {}) if usage_snapshot else {}
-    items: List[Dict[str, Any]] = []
-    completed = failed = skipped = 0
-    for task in tasks:
-        label = by_label.get(f"task:{task.id}", {})
-        if task.status == TaskStatus.COMPLETED:
-            status = "completed"
-            completed += 1
-        elif task.metadata.get("cancelled"):
-            status = "skipped"
-            skipped += 1
+    synthesis: str | None = None,
+    usage_snapshot: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """聚合结构（设计 §4.5）：逐项结局 + 总状态 + 用量（按 task:<id> 拆账）。
+
+    判定唯一权威是 TS 核心 orchestration.aggregate（见上方
+    适配说明）；核心不可用抛 RuntimeError fail-closed，
+    绝不编造聚合结论。
+    """
+    task_list = list(tasks)
+    usage_error = ""
+    by_label: Any = {}
+    by_label_error = False
+    totals: dict[str, dict[str, str]] = {
+        key: {"kind": "int", "text": "0"}
+        for key in ("tokens_in", "tokens_out", "calls")
+    }
+    usage_get = None
+    try:
+        usage_truthy = bool(usage_snapshot)
+    except Exception as exc:  # noqa: BLE001 - error kind is the fact
+        usage_truthy = False
+        usage_error = _error_code(exc)
+    if usage_truthy:
+        usage_get = getattr(usage_snapshot, "get", None)
+        if not callable(usage_get):
+            usage_error = "attribute"
+            usage_get = None
+    if usage_get is not None:
+        try:
+            by_label = usage_get("by_label", {})
+        except Exception as exc:  # noqa: BLE001 - error kind is the fact
+            usage_error = _error_code(exc)
+            by_label = {}
+        by_label_error = not callable(getattr(by_label, "get", None))
+        for key in totals:
+            try:
+                totals[key] = _usage_int_fact(usage_get(key, 0))
+            except Exception as exc:  # noqa: BLE001 - error kind is the fact
+                totals[key] = {"kind": "error", "text": _error_code(exc)}
+
+    task_facts: list[dict[str, Any]] = []
+    refill: list[dict[str, Any]] = []
+    for task in task_list:
+        fact: dict[str, Any] = {
+            "completed": False,
+            "cancelled": False,
+            "status_error": "",
+            "label_lookup_error": "",
+            "metadata_error": "",
+            "result_error": "",
+            "label_error": False,
+            "model_error": False,
+            "tokens_in": {"kind": "int", "text": "0"},
+            "tokens_out": {"kind": "int", "text": "0"},
+        }
+        local: dict[str, Any] = {
+            "task_id": None, "bot_id": None, "bot_name": None,
+            "output": None, "error": None, "attempts": [],
+            "model": None,
+        }
+        label: Any = {}
+        if not by_label_error and not usage_error:
+            try:
+                label = by_label.get(f"task:{task.id}", {})
+            except Exception as exc:  # noqa: BLE001 - error kind is the fact
+                fact["label_lookup_error"] = _error_code(exc)
+        try:
+            fact["completed"] = bool(task.status == TaskStatus.COMPLETED)
+        except Exception as exc:  # noqa: BLE001 - error kind is the fact
+            fact["status_error"] = _error_code(exc)
+        metadata = task.metadata
+        metadata_get = getattr(metadata, "get", None)
+        if not callable(metadata_get):
+            fact["metadata_error"] = "attribute"
         else:
-            status = "failed"
-            failed += 1
+            try:
+                fact["cancelled"] = bool(metadata_get("cancelled"))
+                local["bot_id"] = metadata_get("bot_id")
+                local["bot_name"] = metadata_get("bot_name")
+                local["attempts"] = metadata_get("attempts", [])
+            except Exception as exc:  # noqa: BLE001 - error kind is the fact
+                fact["metadata_error"] = _error_code(exc)
+        try:
+            local["task_id"] = task.id
+            local["error"] = task.error
+            if task.result is not None:
+                local["output"] = str(task.result)
+        except Exception as exc:  # noqa: BLE001 - error kind is the fact
+            fact["result_error"] = _error_code(exc)
+        label_get = getattr(label, "get", None)
+        if not callable(label_get):
+            fact["label_error"] = True
+        else:
+            for key in ("tokens_in", "tokens_out"):
+                try:
+                    fact[key] = _usage_int_fact(label_get(key, 0))
+                except Exception as exc:  # noqa: BLE001 - fact
+                    fact[key] = {"kind": "error", "text": _error_code(exc)}
+            try:
+                local["model"] = label_get("model")
+            except Exception:  # noqa: BLE001 - error kind is the fact
+                fact["model_error"] = True
+        task_facts.append(fact)
+        refill.append(local)
+
+    from src.dual_engine import aggregate_result as _core
+
+    try:
+        verdict = _core.default_client().call(
+            "aggregate", _core.GLOBAL_SPACE, {
+                "usage_error": usage_error,
+                "by_label_error": by_label_error,
+                "tasks": task_facts,
+                "totals": totals,
+            })
+    except Exception as exc:
+        raise RuntimeError(
+            f"aggregate result core unavailable: {exc}") from exc
+    if not isinstance(verdict, dict):
+        raise RuntimeError("aggregate result core unavailable: bad verdict")
+    error = verdict.get("error")
+    if error:
+        code = str(error.get("code") or "runtime")
+        raise _AGGREGATE_ERROR_TYPES.get(code, RuntimeError)(
+            f"aggregate judgement error: {code}")
+    if "items" not in verdict or "usage_total" not in verdict:
+        raise RuntimeError("aggregate result core unavailable: bad verdict")
+    items: list[dict[str, Any]] = []
+    for local, judged in zip(refill, verdict["items"], strict=True):
         items.append({
-            "task_id": task.id,
-            "bot_id": task.metadata.get("bot_id"),
-            "bot_name": task.metadata.get("bot_name"),
-            "status": status,
-            "output": str(task.result) if task.result is not None else None,
-            "error": task.error,
-            "attempts": task.metadata.get("attempts", []),
+            "task_id": local["task_id"],
+            "bot_id": local["bot_id"],
+            "bot_name": local["bot_name"],
+            "status": judged["status"],
+            "output": local["output"],
+            "error": local["error"],
+            "attempts": local["attempts"],
             "usage": {
-                "tokens_in": int(label.get("tokens_in", 0)),
-                "tokens_out": int(label.get("tokens_out", 0)),
-                "model": label.get("model"),
+                "tokens_in": int(judged["tokens_in"]),
+                "tokens_out": int(judged["tokens_out"]),
+                "model": local["model"],
             },
         })
-    if completed and not failed and not skipped:
-        overall = "completed"
-    elif not completed:
-        overall = "failed"
-    else:
-        overall = "partial"
+    judged_total = verdict["usage_total"]
     return {
         "goal_id": goal_id,
         "goal_description": goal_description,
-        "status": overall,
-        "completed": completed,
-        "failed": failed,
-        "skipped": skipped,
+        "status": verdict["overall"],
+        "completed": verdict["completed"],
+        "failed": verdict["failed"],
+        "skipped": verdict["skipped"],
         "items": items,
         "synthesis": synthesis,
         "usage_total": {
-            "tokens_in": int((usage_snapshot or {}).get("tokens_in", 0)),
-            "tokens_out": int((usage_snapshot or {}).get("tokens_out", 0)),
-            "calls": int((usage_snapshot or {}).get("calls", 0)),
+            "tokens_in": int(judged_total["tokens_in"]),
+            "tokens_out": int(judged_total["tokens_out"]),
+            "calls": int(judged_total["calls"]),
             "by_label": by_label,
         },
     }
