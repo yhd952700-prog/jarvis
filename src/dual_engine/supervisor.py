@@ -2256,12 +2256,17 @@ class SidecarSupervisor:
                 "health", cancel_event=cancel_event,
                 estop_abandon=True,
                 stop_generation=stop_generation_at_entry)
-        # Delivery fence (61B): a plain stop landing during
-        # the bounded call's return segment (its kill still
-        # queued, child still RUNNING) must not deliver a
-        # healthy verdict past the stop; estop already ran
-        # inside the wait, plain stop before cancel as at
-        # the decision-call delivery fence.
+        # Delivery fence (61B plain, 74B estop): a stop
+        # landing during the bounded call's return segment
+        # (its kill still queued, child still RUNNING) must
+        # not deliver a healthy verdict past it. The wait
+        # polls the estop (56B), but the return segment
+        # after it only fenced plain stop then cancel, so a
+        # latch / global stop landing there was still
+        # handed ok -- the call/ensure/restart delivery
+        # fences all re-check the estop. Estop first (its
+        # true reason wins), then plain stop, then cancel.
+        self._raise_if_emergency_inflight()
         self._raise_if_call_stop(stop_generation_at_entry)
         if cancel_event is not None and cancel_event.is_set():
             # Delivery fence (43B): cancel threaded into the
@@ -2310,7 +2315,9 @@ class SidecarSupervisor:
                 "handshake", cancel_event=cancel_event,
                 estop_abandon=True,
                 stop_generation=stop_generation_at_entry)
-        # Delivery fence (61B): health twin above.
+        # Delivery fence (61B plain, 74B estop): health
+        # twin above.
+        self._raise_if_emergency_inflight()
         self._raise_if_call_stop(stop_generation_at_entry)
         if cancel_event is not None and cancel_event.is_set():
             # Delivery fence (43B): cancel threaded into the
