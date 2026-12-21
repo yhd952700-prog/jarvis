@@ -159,7 +159,6 @@ def _is_unsafe_for_plaintext(relpath: str) -> bool:
     return is_protected_state_file(relpath) or name in _CLI_EXTRA_PROTECTED
 
 
-
 def _derive_key(password: str, salt: bytes) -> bytes:
     return PBKDF2HMAC(
         algorithm=hashes.SHA256(),
@@ -1107,7 +1106,6 @@ class BackupManager:
             "exported_at": datetime.utcnow().isoformat(),
             "status": "exported",
         }
-
 
 
 def _archive_reads(path: Path) -> bool:

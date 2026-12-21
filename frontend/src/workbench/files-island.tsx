@@ -45,6 +45,7 @@
 import React from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { EmptyState, ErrorRetry, LoadingSkeleton } from "./state-island";
+import { lazyImport } from "./lazy-chunk";
 
 export type ArtifactKind =
   | "image"
@@ -204,16 +205,18 @@ interface FilePreviewHandle {
   update(props: { kind: string; name: string; url: string }): void;
   unmount(): void;
 }
-let filePreviewModule: Promise<{
+interface FilePreviewModule {
   mount: (
     el: HTMLElement,
     props: { kind: string; name: string; url: string },
   ) => FilePreviewHandle;
-}> | null = null;
-function loadFilePreview() {
+}
+let filePreviewModule: Promise<FilePreviewModule> | null = null;
+function loadFilePreview(): Promise<FilePreviewModule> {
   if (!filePreviewModule) {
-    const url = new URL("assets/file-preview.js", document.baseURI).href;
-    filePreviewModule = import(/* @vite-ignore */ url).catch((err) => {
+    filePreviewModule = lazyImport<FilePreviewModule>(
+      "file-preview.js",
+    ).catch((err) => {
       filePreviewModule = null;
       throw err;
     });
@@ -704,7 +707,8 @@ export function FilesIslandView({
         </div>
       )}
       {snap.preview && <PreviewView preview={snap.preview} bridge={bridge} />}
-      <TrashView live={snap.live} trash={snap.trash} bridge={bridge} />
+      {/* 定版右区无回收站入口（Hughes 2026-12-19 红框定版）：
+          回收站底层接口与 TrashView 保留，入口不在右区呈现。 */}
     </section>
   );
 }

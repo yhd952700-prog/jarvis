@@ -56,7 +56,7 @@ NOTE (2026-10-07, unresolved): the candidate loop below does **not** honour
 in ``SEED_GATES`` or ``ALLOWLIST``, even when an artifact sets it (measured:
 ``AUDIT_DB_PATH`` is set at ``docker-compose.prod.yml:69`` and is still
 reported). The two readings are both defensible: honouring the artifact would
-clear ``JARVIS_WORKSPACE_ROOT`` / ``JARVIS_CONSOLE_DIST`` that only the *CI*
+clear ``JARVIS_WORKSPACE_ROOT`` / the legacy console-dist var that only the *CI*
 workflow sets (not the deployment), which could green-light a real gap; not
 honouring it demands an explicit adjudication the code cannot infer. Left as-is
 rather than silently picking a side -- see task #250.
@@ -324,19 +324,21 @@ SEED_GATES: Tuple[Dict[str, object], ...] = (
         ),
     },
     {
-        "var": "JARVIS_CONSOLE_DIST",
+        "var": "JARVIS_UI2_DIR",
         "expect": "set",
-        "safe": "console_dist",
+        "safe": "ui2_dir",
         "aliases": (),
         "why": (
-            "build output served by the single-port gateway. Unset falls back to "
-            "<repo>/console computed from __file__, which only "
-            "coincides with the image because the Dockerfile COPYs it there; pinning "
-            "it makes the cockpit independent of source-tree layout (a moved "
-            "build would otherwise silently turn the single-port deployment into "
-            "API-only, with a 200-but-chromeless cockpit)"
+            "ui2 workbench (sole frontend authority) served at the root entry "
+            "by the single-port gateway. Unset falls back to "
+            "<repo>/ui2-workbench computed from __file__, which only "
+            "coincides with the image because the Dockerfile COPYs it there; "
+            "pinning it makes the default entry independent of source-tree "
+            "layout. The legacy console rollback bundle is default-resolved "
+            "and no longer pinned by deployment (console retirement, "
+            "config check, patch3 shard 1)"
         ),
-        "refs": ("src/gateway/console_static.py:104",),  # 2026-12-17 重指（原 94 已漂移）
+        "refs": ("src/gateway/console_static.py:318",),
     },
     {
         "var": "JARVIS_WORKSPACE_ROOT",
@@ -1039,7 +1041,7 @@ def scan_artifact_vars(artifacts: Sequence[Path]) -> Dict[str, List[str]]:
         #   os.environ["NAME"] = ...        (subscript assignment)
         #   os.environ.setdefault("NAME", ...)
         # ``scripts/build_cloud_bundle.py`` ships its whole deployment contract
-        # through the second form (JARVIS_CONSOLE_DIST at :128,
+        # through the second form (the legacy console-dist var,
         # JARVIS_HUMAN_IDENTITIES_FILE at :142, JARVIS_AUTH_SECRETS_FILE at :146,
         # JARVIS_KERNEL_POLICY_ENFORCE at :163), and it is a declared artifact
         # (``ARTIFACT_EXTRA_FILES``). Measured on 2026-10-07: without these two
@@ -1147,9 +1149,9 @@ def value_is_safe(rule: str, value: str) -> bool:
     if rule == "path_app_data":
         return _dockerfile_creates_app_data() and (
             value == "/app/data" or value.startswith("/app/data/"))
-    if rule == "console_dist":
-        return (value == "/app/console"
-                and "./console/" in _dockerfile_text())
+    if rule == "ui2_dir":
+        return (value == "/app/ui2-workbench"
+                and "./ui2-workbench/" in _dockerfile_text())
     return False
 
 

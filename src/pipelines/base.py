@@ -414,6 +414,7 @@ class PipelineHooks:
         """Register an on_error callback (fluent style)."""
         return self._fluent("on_error", callback)
 
+
 class DAGNode:
     """A node in the pipeline DAG (Directed Acyclic Graph).
 

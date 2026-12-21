@@ -28,7 +28,6 @@ from .center_status import center_connected, connection_status_dict
 GITHUB_TOKEN_ENV = "JARVIS_GITHUB_TOKEN"
 
 
-
 def is_github_configured(center: Any = None, space_id: Any = None) -> bool:
     """PAT 配了，或连接中心 github 已连接（OAuth 路），即算接通。"""
     return bool(_env(GITHUB_TOKEN_ENV)) or center_connected(center, "github", space_id)
@@ -72,9 +71,8 @@ def _default_client(center: Any = None, space_id: Any = None) -> Any:
     if not token:
         center = center if center is not None else _default_center()
         try:
-            token = (center.owner_access_token("github", space_id=space_id)
-                     if space_id is not None
-                     else center.owner_access_token("github"))
+            from .connect_apps import account_token
+            token = account_token(center, "github", space_id)
         except Exception as exc:
             raise RuntimeError(
                 "GitHub 还没接通：请先把个人访问令牌填进 JARVIS_GITHUB_TOKEN，"

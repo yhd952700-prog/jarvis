@@ -139,7 +139,6 @@ def default_team_db() -> str:
     )
 
 
-
 def _row_to_member(row: sqlite3.Row) -> Dict[str, Any]:
     keys = set(row.keys())
     return {
@@ -231,7 +230,6 @@ class TeamStore(SqliteCloseMixin):
                     f"ALTER TABLE team_members ADD COLUMN {column} TEXT NOT NULL DEFAULT ''"
                 )
         self._conn.commit()
-
 
     # ── 队员 ──
 
@@ -723,8 +721,6 @@ class TeamStore(SqliteCloseMixin):
             "running": running,
             "failed": failed,
         }
-
-
 
 
 _store_singleton: LazySingleton[TeamStore] = LazySingleton(

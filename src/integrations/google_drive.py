@@ -28,7 +28,6 @@ class DriveNotConfiguredError(RuntimeError):
 _client = httpx_client
 
 
-
 class DriveClient:
     """Drive API v3 最小只读客户端；transport 供测试注入假上游。"""
 

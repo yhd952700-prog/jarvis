@@ -530,7 +530,6 @@ class RateLimitManager(ListenerRegistryMixin):
         """
         self._listeners.append(callback)
 
-
     def _notify_listeners(self, result: RateLimitResult) -> None:
         """Notify all registered listeners."""
         for listener in self._listeners:

@@ -48,7 +48,6 @@ class NotConfiguredError(RuntimeError):
     """Google 账号还没接通：token 没配。"""
 
 
-
 def _default_center() -> Any:
     """默认连接中心实例（生产路径；构造失败返回 None，不阻断环境变量后备）。"""
     try:
@@ -65,8 +64,8 @@ def _center_token(service_id: str, center: Any = None, space_id: Any = None) -> 
     if cc is None:
         return None
     try:
-        return (cc.owner_access_token(service_id, space_id=space_id)
-                if space_id is not None else cc.owner_access_token(service_id))
+        from .connect_apps import account_token
+        return account_token(cc, service_id, space_id)
     except Exception:
         return None
 
@@ -90,11 +89,10 @@ def is_google_configured(center: Any = None, space_id: Any = None) -> bool:
     if cc is None:
         return False
     try:
-        entry = (cc.get("gmail", space_id=space_id)
-                 if space_id is not None else cc.get("gmail"))
+        from .connect_apps import account_connected
+        return account_connected(cc, "gmail", space_id)
     except Exception:
         return False
-    return bool(entry and entry.get("status") == "connected")
 
 
 def google_calendar_id() -> str:
@@ -191,7 +189,6 @@ def _require_token(token: Optional[str], center: Any = None, service_id: Optiona
 
 # 唯一权威 src.common.http_client（backend-five14）。
 _client = httpx_client
-
 
 
 # ---------------------------------------------------------------- Gmail

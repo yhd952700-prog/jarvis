@@ -208,6 +208,11 @@ _INSTALL_REQUIRED_ENTRIES = (
     ("runtime-node/LICENSE", "file"),
     ("packaging/dual-engine-manifest.json", "file"),
     ("compliance/DUAL-ENGINE-SBOM.json", "file"),
+    # 增量去重引擎随包三件（B09）：钉版 restic exe + BSD-2 全文 +
+    # 钉版清单，缺一增量备份静默不启用，装后自检必须拦住。
+    ("runtime-restic/restic.exe", "file"),
+    ("runtime-restic/LICENSE", "file"),
+    ("packaging/restic-manifest.json", "file"),
 )
 
 #: index.html 里指向本地的脚本 / 样式 / 图标引用。
@@ -1148,6 +1153,7 @@ def _collect_static_assets(base: Path, service: dict[str, Any]) -> dict[str, Any
             f"缺少 {len(payload['missing'])} 个静态资源，页面可能白屏"
         )
     return payload
+
 
 def _database_failure_state(exc: sqlite3.Error) -> str:
     """区分"文件损坏"与"这次没检查成"（被占用 / 权限不足）。"""

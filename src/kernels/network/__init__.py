@@ -796,6 +796,7 @@ class NetworkBus(Kernel):
                     "failed to close %s adapter: %s", protocol.value, exc
                 )
 
+
 # Global network bus instance
 _global_bus: Optional[NetworkBus] = None
 _global_lock = threading.Lock()

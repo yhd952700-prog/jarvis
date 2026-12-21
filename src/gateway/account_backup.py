@@ -416,7 +416,6 @@ def _bundle_error(exc: Exception) -> _accounts.AccountError:
     return _account_error(400, "BUNDLE_INVALID", "凭据包无效或口令错误")
 
 
-
 def _secret_store():
     from .auth import resolve_secret_store
 

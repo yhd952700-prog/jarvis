@@ -68,8 +68,6 @@ def _pubkey_id_from_pem(pem: str) -> str:
     return hashlib.sha256(pem.encode("utf-8")).hexdigest()[:16]
 
 
-
-
 class LocalRfc3161LikeProvider(Signer, TimestampProvider, KeyLifecycle):
     """Offline, RSA-3072, RFC 3161-shaped, **self-attested** timestamp provider.
 

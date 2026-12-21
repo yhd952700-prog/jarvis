@@ -172,6 +172,8 @@ _DEFAULT_RETENTION_MAX_DELETE = 5_000
 
 
 _env_int = partial(env_int, minimum=0, parse_float=True)
+
+
 def _retention_settings() -> Dict[str, Any]:
     """Resolve the retention policy for this store (env-configurable).
 
@@ -3732,6 +3734,7 @@ class AuditStore(Kernel):
             "lease_identity_mode": _lease_identity_mode(),
             "writer_fence_total": get_writer_fence_total(),
         }
+
 
 # Global audit store instance
 _audit_store: Optional[AuditStore] = None

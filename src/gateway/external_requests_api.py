@@ -119,7 +119,7 @@ def _approval_status(approval_id: str) -> Optional[str]:
 def configure_profile(
         body: ProfileBody,
         ctx: AccountContext = Depends(require_write_account_principal),
-        ) -> Dict[str, Any]:
+) -> Dict[str, Any]:
     require_space_context(ctx, body.space_id, SPACE_WRITE_ROLES)
     return _call(ext.configure_profile, space_id=body.space_id,
                  name=body.name, catalog=body.catalog,
@@ -133,7 +133,7 @@ def configure_profile(
 def request_status(
         space_id: str = Query(...),
         ctx: AccountContext = Depends(require_account_principal),
-        ) -> Dict[str, Any]:
+) -> Dict[str, Any]:
     require_space_context(ctx, space_id)
     return _call(ext.status, space_id=space_id)
 
@@ -142,7 +142,7 @@ def request_status(
 def list_requests(
         space_id: str = Query(...),
         ctx: AccountContext = Depends(require_account_principal),
-        ) -> Dict[str, Any]:
+) -> Dict[str, Any]:
     require_space_context(ctx, space_id)
     rows = _call(ext.list_requests, space_id=space_id)
     return {"requests": rows, "total": len(rows)}
@@ -152,7 +152,7 @@ def list_requests(
 def register_request(
         body: RegisterBody,
         ctx: AccountContext = Depends(require_write_account_principal),
-        ) -> Dict[str, Any]:
+) -> Dict[str, Any]:
     require_space_context(ctx, body.space_id, SPACE_WRITE_ROLES)
     return _call(ext.register_request, space_id=body.space_id,
                  raw_text=body.raw_text, source=body.source)
@@ -162,7 +162,7 @@ def register_request(
 def get_request(
         request_id: str, space_id: str = Query(...),
         ctx: AccountContext = Depends(require_account_principal),
-        ) -> Dict[str, Any]:
+) -> Dict[str, Any]:
     require_space_context(ctx, space_id)
     req = _call(ext.sync_approval_status, request_id,
                 space_id=space_id, approval_lookup=_approval_status) \
@@ -178,7 +178,7 @@ def get_request(
 def request_send_approval(
         request_id: str, body: SpaceBody,
         ctx: AccountContext = Depends(require_write_account_principal),
-        ) -> Dict[str, Any]:
+) -> Dict[str, Any]:
     require_space_context(ctx, body.space_id, SPACE_WRITE_ROLES)
     return _call(
         ext.request_send_approval, request_id, space_id=body.space_id,
@@ -190,7 +190,7 @@ def request_send_approval(
 def update_price(
         request_id: str, body: PriceBody,
         ctx: AccountContext = Depends(require_write_account_principal),
-        ) -> Dict[str, Any]:
+) -> Dict[str, Any]:
     require_space_context(ctx, body.space_id, SPACE_WRITE_ROLES)
     return _call(ext.update_draft_price, request_id,
                  space_id=body.space_id, sku=body.sku,
@@ -201,7 +201,7 @@ def update_price(
 def reschedule_followup(
         request_id: str, body: FollowupBody,
         ctx: AccountContext = Depends(require_write_account_principal),
-        ) -> Dict[str, Any]:
+) -> Dict[str, Any]:
     require_space_context(ctx, body.space_id, SPACE_WRITE_ROLES)
     return _call(ext.reschedule_followup, request_id,
                  space_id=body.space_id,

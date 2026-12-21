@@ -1368,6 +1368,7 @@ class MemoryKernel(Kernel):
                 raise
             return found
 
+
 # Global memory kernel instance
 _global_kernel: Optional[MemoryKernel] = None
 #: 冷会话构造并发化后可能多线程同时首次取内核；不加锁会各自开一个 sqlite
@@ -1451,7 +1452,6 @@ def compress_memory(
         source_tier, target_tier, scope, summarizer, max_entries,
         older_than, target_key, space_id=space_id,
     )
-
 
 
 def store_fact(

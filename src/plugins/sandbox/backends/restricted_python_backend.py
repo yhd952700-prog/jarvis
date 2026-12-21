@@ -334,7 +334,7 @@ class RestrictedPythonBackend(SandboxBackendBase):
                 execution_id=execution_id,
                 success=False,
                 error=f"执行超过 {timeout}s 被终止（子进程已 kill）。"
-                      "注意：死循环靠子进程超时兜底，不是解释器主动打断。",
+                "注意：死循环靠子进程超时兜底，不是解释器主动打断。",
                 status=ExecutionStatus.TIMEOUT,
                 backend_info=info,
             )

@@ -405,15 +405,15 @@ class ComputerLeaseRegistry:
                 space_leases = self.list_for_space(space_id)
             verdict = _decide(self._client, "lease_acquire",
                               str(space_id or ""), {
-                "company_id": company_id, "bot_id": bot_id,
-                "backend_kind": backend_kind, "computer_id": cid,
-                "switch": bool(switch), "now_ms": int(round(now * 1000)),
-                "ttl_ms": None if ttl_seconds is None
-                else int(round(float(ttl_seconds) * 1000)),
-                "desktop_enabled": self.is_space_desktop_enabled(space_id),
-                "existing": existing._snapshot() if existing else None,
-                "space_leases": [l._snapshot() for l in space_leases],
-            })
+                                  "company_id": company_id, "bot_id": bot_id,
+                                  "backend_kind": backend_kind, "computer_id": cid,
+                                  "switch": bool(switch), "now_ms": int(round(now * 1000)),
+                                  "ttl_ms": None if ttl_seconds is None
+                                  else int(round(float(ttl_seconds) * 1000)),
+                                  "desktop_enabled": self.is_space_desktop_enabled(space_id),
+                                  "existing": existing._snapshot() if existing else None,
+                                  "space_leases": [lease._snapshot() for lease in space_leases],
+                              })
             created = existing.created_at if existing else now
             with self._conn:
                 for release_id in verdict["release_ids"]:

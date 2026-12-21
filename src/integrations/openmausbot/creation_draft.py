@@ -55,7 +55,7 @@ DUTY_MAX_CHARS, NAME_MAX_CHARS = 500, 60
 ADVANCED_KEYS = frozenset({
     "department", "parent_agent_id", "provider_model_id",
     "backup_model_id", "skill_ids", "permission_profile_id",
-    "approval_policy_id",
+    "approval_policy_id", "collaboration_role", "memory_scope", "position",
 })
 _PROFILE_KEYS = frozenset({"name", "duty", "avatar_id"}) | ADVANCED_KEYS
 _CONSENT_KEYS = frozenset({"acknowledgeLocalAuto", "acknowledgePeerScope"})
@@ -165,6 +165,10 @@ def _validate_profile(profile: Mapping[str, Any]) -> dict[str, Any]:
     for key in ADVANCED_KEYS - {"skill_ids"}:
         if key in cleaned and cleaned[key] is not None and not isinstance(cleaned[key], str):
             raise ValueError(f"{key} must be a string reference")
+    if cleaned.get("collaboration_role") not in (None, "", "chief", "lead", "member"):
+        raise ValueError("collaboration_role must be chief, lead or member")
+    if cleaned.get("memory_scope") not in (None, "", "private", "department", "global"):
+        raise ValueError("memory_scope must be private, department or global")
     return cleaned
 
 

@@ -33,8 +33,10 @@ from __future__ import annotations
 from src.providers.llm_base import (
     SIMULATION_OPT_IN_ENV as _SIMULATION_OPT_IN_ENV,
     SimulatedStubProvider,
-    simulation_opted_in as _simulation_opted_in,  # noqa: F401 - five13 身份契约再导出
+    simulation_opted_in,
 )
+
+_simulation_opted_in = simulation_opted_in  # five13 身份契约再导出
 
 
 class OpenAIProvider(SimulatedStubProvider):

@@ -1740,3 +1740,99 @@ SOFTWARE.
   refused); JARVIS skill-usage criteria preserved
   verbatim (80000-case differential parity vs deleted Python, 0
   mismatches).
+
+## Dual-engine 103rd batch A: skill manifest core (2026-12-21)
+- sidecar/src/skill-manifest.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE). IPC skill.manifest with
+  global_legacy envelope guard (payload
+  space_id/skill_manifest_space_id cross-space claim
+  refused); JARVIS skill-manifest criteria preserved
+  verbatim (80000-case differential parity vs deleted Python, 0
+  mismatches).
+
+## Dual-engine 104th batch A: economy billing core (2026-12-21)
+- sidecar/src/economy-billing.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE). IPC economy.billing with
+  global_legacy envelope guard (payload
+  space_id/economy_billing_space_id cross-space claim
+  refused); JARVIS economy-billing criteria preserved
+  verbatim (80000-case differential parity vs deleted Python, 0
+  mismatches).
+
+## Dual-engine 105th batch A: usage report core (2026-12-21)
+- sidecar/src/usage-report.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE). IPC usage.report with
+  global_legacy envelope guard (payload
+  space_id/usage_report_space_id cross-space claim
+  refused); JARVIS usage-report criteria preserved
+  verbatim (80000-case differential parity vs deleted Python, 0
+  mismatches).
+
+## Dual-engine 106th batch A: forecast presentation core (2026-12-21)
+- sidecar/src/forecast-presentation.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE). IPC forecast.presentation with
+  global_legacy envelope guard (payload
+  space_id/forecast_presentation_space_id cross-space claim
+  refused); JARVIS forecast-presentation criteria preserved
+  verbatim (80000-case differential parity vs deleted Python, 0
+  mismatches).
+
+## Dual-engine 107th batch A: scenario defaults core (2026-12-21)
+- sidecar/src/scenario-defaults.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE). IPC metrics.scenario_defaults
+  with global_legacy envelope guard (payload
+  space_id/scenario_defaults_space_id cross-space claim
+  refused); JARVIS scenario-defaults criteria preserved
+  verbatim (80000-case differential parity vs deleted Python, 0
+  mismatches).
+
+## Dual-engine 108th batch A: anomaly thresholds core (2026-12-21)
+- sidecar/src/anomaly-thresholds.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE). IPC metrics.anomaly_thresholds
+  with global_legacy envelope guard (payload
+  space_id/anomaly_thresholds_space_id cross-space claim
+  refused); JARVIS anomaly-thresholds criteria preserved
+  verbatim (80000-case differential parity vs deleted Python, 0
+  mismatches).
+
+## Dual-engine 109th batch A: task dimensions core (2026-12-21)
+- sidecar/src/task-dimensions.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE). IPC metrics.task_dimensions
+  with global_legacy envelope guard (payload
+  space_id/task_dimensions_space_id cross-space claim
+  refused); JARVIS task-dimensions criteria preserved
+  verbatim (80000-case differential parity vs deleted Python, 0
+  mismatches).
+
+## Dual-engine 110th batch A: usage spend core (2026-12-21)
+- sidecar/src/usage-spend.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE). IPC metrics.usage_spend
+  with global_legacy envelope guard (payload
+  space_id/usage_spend_space_id cross-space claim
+  refused); JARVIS usage-spend criteria preserved
+  verbatim (80000-case differential parity vs deleted Python, 0
+  mismatches).

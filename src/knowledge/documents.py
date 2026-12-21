@@ -39,7 +39,6 @@ logger = logging.getLogger("jarvis.knowledge.documents")
 _ID_SAFE = re.compile(r"[^A-Za-z0-9_.:-]+")
 
 
-
 def _web_extract_status() -> Dict[str, Any]:
     """网页正文提取状态档（单出口 web_extract，失败诚实报未启用）。"""
     try:

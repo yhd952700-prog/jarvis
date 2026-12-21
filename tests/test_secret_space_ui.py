@@ -254,10 +254,12 @@ def test_connection_center_internal_reads_scoped_by_ownership(tmp_path):
     assert CANARY in (center.credential_for_bot("notion", "bot-x") or "")
     with pytest.raises(Exception):
         center.credential_for_bot("notion", "bot-x", space_id="space-b")
-    # sidecar 归属被改到他空间（不一致）：省略 space_id 也不再不限域
+    # B14 单权威：归属只在 DB 行，vault 不双写 sidecar；存量
+    # sidecar 被改到他空间不再否决 DB 已授权取用，跨 Space
+    # 仍由 DB 归属门拒绝（见下）。
+    assert vault.get_ownership("connctr/notion")["scope"] == "global_legacy"
     vault.set_ownership("connctr/notion", {"space_id": "space-b"})
-    with pytest.raises(Exception):
-        center.owner_access_token("notion")
+    assert center.owner_access_token("notion") == CANARY
     # 给定他 Space 直接不可见
     with pytest.raises(Exception):
         center.owner_access_token("notion", space_id="space-b")

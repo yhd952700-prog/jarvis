@@ -37,7 +37,6 @@ TASK_PREFIXES = ("任务：", "任务:", "记一下：", "记一下:")
 WHATSAPP_TEMPLATE_SID_ENV = "JARVIS_TWILIO_WHATSAPP_TEMPLATE_SID"
 
 
-
 def whatsapp_status() -> Dict[str, Any]:
     """WhatsApp Business 接通状态（给设置页与 ``/v1/connections`` 用）。"""
     from src.ai.channels import is_configured, is_enabled, setup_steps

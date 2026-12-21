@@ -856,5 +856,3 @@ def call_internal_tool_sync(
         "call_internal_tool_sync 不能在已有事件循环里调用，"
         "请改用 await call_internal_tool(...)"
     )
-
-

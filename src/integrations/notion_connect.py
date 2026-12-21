@@ -59,9 +59,8 @@ def _default_client(center: Any = None, space_id: Any = None) -> Any:
     """
     center = center if center is not None else _default_center()
     try:
-        token = (center.owner_access_token("notion", space_id=space_id)
-                 if space_id is not None
-                 else center.owner_access_token("notion"))
+        from .connect_apps import account_token
+        token = account_token(center, "notion", space_id)
     except Exception as exc:
         raise RuntimeError(
             "Notion 还没接通：请先在 Notion 里建一个内部 Integration，"

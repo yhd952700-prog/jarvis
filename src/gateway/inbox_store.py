@@ -193,6 +193,29 @@ def remove_external_message(message_id: str) -> bool:
     return True
 
 
+def update_external_message(message_id: str,
+                            fields: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """原子更新一条外部消息的字段（CAP-02 分诊状态挂消息本体）。
+
+    分诊记录存消息的 ``triage`` 子字段，与消息同一份存储、同一
+    次原子写，不另起第二账本。找不到返回 None；``id`` 不可改。
+    """
+    target = str(message_id or "").strip()
+    if not target:
+        return None
+    with _lock:
+        with _locked():
+            payload = _load_payload()
+            for item in payload["messages"]:
+                if str(item.get("id") or "") == target:
+                    for key, value in fields.items():
+                        if key != "id":
+                            item[key] = value
+                    _write_payload(payload)
+                    return dict(item)
+    return None
+
+
 def mark_external_read(message_id: str) -> bool:
     """把一条外部消息标已读；找不到返回 False。"""
     with _lock:
@@ -240,10 +263,13 @@ def _legacy_hit(messages: List[Dict[str, Any]],
         if str(item.get("id") or "") not in targets:
             continue
         try:
-            ts = parse_iso_datetime(str(item.get("created_at"))).timestamp()
+            ts: float | None = parse_iso_datetime(
+                str(item.get("created_at"))).timestamp()
         except (TypeError, ValueError):
-            return True
-        if now - ts <= DEDUPE_DEFAULT_TTL_SECONDS:
+            # Unparseable legacy timestamp: age unprovable, so the
+            # replay block stays (fail-closed dedupe, not success).
+            ts = None
+        if ts is None or now - ts <= DEDUPE_DEFAULT_TTL_SECONDS:
             return True
     return False
 

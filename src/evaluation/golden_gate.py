@@ -38,6 +38,7 @@ _CANDIDATE_FUNCS = (
     "status",
 )
 
+
 @dataclass(frozen=True)
 class GoldenGateDecision:
     allowed: bool

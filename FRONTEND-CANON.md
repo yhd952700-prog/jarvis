@@ -16,12 +16,16 @@
   前只许修回滚可用性，不许加功能；§1–§3 的 dist 护栏在回滚面存续
   期间继续有效，删除批同批退役护栏与签章。
 - **`/console` 旧前缀处置**：退役观察期保留——`/console/*` 恒服务
-  旧包（缺失诚实 404，不拿 ui2 外壳冒充），命中计数
-  `app.state.legacy_console_hits` + 进程内一次警告；根路径旧资产
-  回落与 `JARVIS_DEFAULT_ENTRY=console` 回滚开关同批观察。删除批
-  前置门：观察归零（或 Hughes 裁定不等归零）+ 打包/安装/升级契约
-  同步完成；删除批把 `/console/*` 改为诚实 404（或 308 到根路径，
-  删除批裁定），不留第二前端。
+  旧包（缺失诚实 404，不拿 ui2 外壳冒充），命中全路径计数
+  （分面/总计/内部外部/客户端版本/最后调用，唯一读法
+  `legacy_console_observation`）；回滚 env `JARVIS_DEFAULT_ENTRY`
+  已移除（patch-zero s1，残留只进观察不生效，回滚只剩 git
+  历史）。删除批前置门：deletion_gate ready（满 30 天观察窗 +
+  旧包在位 + 双归零，离线未知不算零）或 Hughes 裁定不等归零，
+  + 老包升级/安装真机或 CI 证据；步1 落定方案见退役登记
+  patch-zero 分片1 节（主树未提交删除不采纳）。删除批把
+  `/console/*` 改为诚实 404（或 308 到根路径，删除批裁定），
+  不留第二前端。
 - **Design Tokens 唯一权威 = ui2 `:root`（84 变量，2026-12-19 分片 B）**：
   `design/tokens.json` 为其生成镜像（`scripts/generate_design_tokens.py`
   `--check` 守漂移，禁手改）；旧 console `--jarvis-*` 值在

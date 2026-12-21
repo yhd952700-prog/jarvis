@@ -69,7 +69,7 @@ PACKAGE_ROOTS = ("src", "pyproject.toml", "requirements.txt", "oss-registry.yaml
 #: 根级模块（``error_types.py``）、``config/``、启动脚本都在里面，
 #: 否则干净机器 apply 后自检会以 ModuleNotFoundError 失败。
 APP_TREE_DIRS = ("src", "config", "scripts", "console", "ui2-workbench",
-                 "sidecar", "go-engine", "runtime-node", "packaging", "compliance", "assets")
+                 "sidecar", "go-engine", "runtime-node", "runtime-restic", "packaging", "compliance", "assets")
 APP_TREE_ROOT_FILES = (
     "capability-registry.yaml",
     "pyproject.toml",
@@ -148,6 +148,9 @@ REQUIRED_RELEASE_FILES = (
     "runtime-node/LICENSE",
     "packaging/dual-engine-manifest.json",
     "compliance/DUAL-ENGINE-SBOM.json",
+    "runtime-restic/restic.exe",
+    "runtime-restic/LICENSE",
+    "packaging/restic-manifest.json",
 )
 
 # 与 src/upgrade/manager.py 的默认 install_roots / protected_paths 保持一致。

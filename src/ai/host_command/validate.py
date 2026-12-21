@@ -165,7 +165,6 @@ def _under_roots(path: str, roots: List[str]) -> bool:
     return False
 
 
-
 def validate_command(
     command: str,
     *,

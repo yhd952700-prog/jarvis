@@ -1699,6 +1699,126 @@
       "sbom_component_name": "paperclip/dual-engine-skill-usage",
       "type": "upstream_core_port",
       "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/gateway/skill_manifest.py Python judgement deleted (skill permission-manifest judgement (canonical vocabulary check, files/accounts/network access-alias mapping, file-path and network-host rejection order, dedupe + sort, high-risk requires_approval subset, stored declared legacy ordering, install-time approval gate)); module is now an adapter over src/dual_engine/skill_manifest.py (declaration document, file paths, account providers and network hosts stay Python single truth; only typed facts -- declared permission vocabulary strings, access categories, path absolute/dotdot facts, host scheme/slash/at/space facts, declared-row identity indices and sort ranks, requires count and confirmed boolean -- cross IPC; detail rows, labels and error messages refill locally; jsonschema structural validation stays with the mature library in the adapter), sidecar unavailable fails closed with RuntimeError (no fabricated manifest, no unverified-legacy fallback)",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-skill-manifest",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form after packages/shared/src/validators/*; JARVIS skill-manifest criteria moved verbatim (80000-case differential parity vs deleted Python, 0 mismatches).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/skill-manifest.ts (IPC skill.manifest; Python adapter src/dual_engine/skill_manifest.py + src/gateway/skill_manifest.py shapes)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-skill-manifest",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/ai/economy.py Python judgement deleted (economy judgement (BudgetEngine two-phase reservation and block freeze, BillingEngine pricing with cache-ratio prefix table, dict/float price forms, unknown price is None, usage-report rounding and totals, EconomyEngine execute flow)); module is now an adapter over src/dual_engine/economy_billing.py (reservation table, usage aggregates, price table and model names stay Python; only typed facts -- numeric conversion outcomes, cache-prefix hit booleans, price-entry numbers, aggregate-row numbers -- cross IPC; model names, reservation ids and message text refill locally; cache prefix strings mirror the TS table for fact extraction, pinned equal by tests), sidecar unavailable fails closed with RuntimeError (no fabricated cost, no zero-price fallback)",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-economy-billing",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form after packages/shared/src/validators/*; JARVIS economy-billing criteria moved verbatim (80000-case differential parity vs deleted Python, 0 mismatches).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/economy-billing.ts (IPC economy.billing; Python adapter src/dual_engine/economy_billing.py + src/ai/economy.py shapes)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-economy-billing",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/gateway/usage_summary.py get_report Python judgement deleted (usage-report assembly (previous-window filter, daily/monthly bucketing and order, aggregates, compare deltas, daily average, 30-day forecast rounding with Python Neumaier sum, allocation shares, saving-tip conditions)); endpoint is now an adapter over src/dual_engine/usage_report.py (usage rows stay Python; only typed facts -- usage-grouping event facts, day/month codes with sort ranks, previous-window created-at rank -- cross IPC; bot ids, model names, dates and tip text refill locally; rollup/grouping/forecast judgement composed from the existing usage-grouping/series-forecast cores, not copied), sidecar unavailable fails closed (no fabricated report)",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-usage-report",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form after packages/shared/src/validators/*; JARVIS usage-report criteria moved verbatim (80000-case differential parity vs deleted Python, 0 mismatches).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/usage-report.ts (IPC usage.report; Python adapter src/dual_engine/usage_report.py + src/gateway/usage_summary.py endpoint)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-usage-report",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/common/metrics_registry.py forecast_presentation Python judgement deleted (forecast presentation (insufficient-sample honesty, forecaster-unavailable honesty, residual-sigma prediction interval, half-even rounding)); function is now an adapter over src/dual_engine/forecast_presentation.py (series rows stay Python; only typed facts -- numeric series facts, injected-forecaster result facts -- cross IPC; label and trend refill locally; least-squares forecast judgement composed from the existing series-forecast core, not copied), sidecar unavailable fails closed (no fabricated presentation)",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-forecast-presentation",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form after packages/shared/src/validators/*; JARVIS forecast-presentation criteria moved verbatim (80000-case differential parity vs deleted Python, 0 mismatches).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/forecast-presentation.ts (IPC forecast.presentation; Python adapter src/dual_engine/forecast_presentation.py + src/common/metrics_registry.py function)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-forecast-presentation",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/common/metrics_registry.py scenario_defaults Python judgement deleted (scenario defaults (unit cost from known spend per completed task, lead days/sigma from cycle percentiles, defect rate from terminal tasks, volatility as daily-cost coefficient of variation, no-basis fields honestly None, half-even rounding)); function is now an adapter over src/dual_engine/scenario_defaults.py (ledger rows stay Python; only typed aggregate facts -- counts and numeric bucket facts -- cross IPC; assumption text refills locally), sidecar unavailable fails closed (no fabricated defaults)",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-scenario-defaults",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form after packages/shared/src/validators/*; JARVIS scenario-defaults criteria moved verbatim (80000-case differential parity vs deleted Python, 0 mismatches).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/scenario-defaults.ts (IPC metrics.scenario_defaults; Python adapter src/dual_engine/scenario_defaults.py + src/common/metrics_registry.py function)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-scenario-defaults",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/common/metrics_registry.py _anomalies Python judgement deleted (anomaly thresholds (daily known-cost anomaly needs >= 7 days, threshold max(p90, 2 x p50) strictly-over flagging, completed-cycle over-p90 count, employee-load open at-or-over max(5, 2 x median) unrounded, insufficient samples honest, half-even rounding)); function is now an adapter over src/dual_engine/anomaly_thresholds.py (ledger rows stay Python; only typed numeric facts and numpy percentile outcome facts cross IPC; dates and assignee ids refill locally by index), sidecar unavailable fails closed (no fabricated anomaly verdict)",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-anomaly-thresholds",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form after packages/shared/src/validators/*; JARVIS anomaly-thresholds criteria moved verbatim (80000-case differential parity vs deleted Python, 0 mismatches).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/anomaly-thresholds.ts (IPC metrics.anomaly_thresholds; Python adapter src/dual_engine/anomaly_thresholds.py + src/common/metrics_registry.py function)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-anomaly-thresholds",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/common/metrics_registry.py _completion/_cycle_stats/task_dimension_aggregate Python judgement deleted (task completion/cycle/dimension aggregation (terminal-basis completion rate with null rate when no terminal tasks, completed-cycle sample/exclusions with p50/p90 from the numpy percentile authority and mean hours, status distribution, per-assignee/per-Space groups in sorted order, half-even rounding)); functions are now adapters over src/dual_engine/task_dimensions.py (ledger rows stay Python; only typed facts -- status category codes, opaque status/assignee/Space indices with sort ranks, cycle hours, percentile outcome facts -- cross IPC; strings refill locally by index), sidecar unavailable fails closed (no fabricated metrics verdict)",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-task-dimensions",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form after packages/shared/src/validators/*; JARVIS task-dimensions criteria moved verbatim (80000-case differential parity vs deleted Python, 0 mismatches).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/task-dimensions.ts (IPC metrics.task_dimensions; Python adapter src/dual_engine/task_dimensions.py + src/common/metrics_registry.py functions)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-task-dimensions",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/common/metrics_registry.py _spend_bucket/_usage_spend/_model_share/_employee_load Python judgement deleted (usage spend bucket known-part with unpriced rows never zero-filled, daily/ISO-week/monthly buckets plus all-rows total, per-model cost share with unknown-price null share, per-employee load with usage rollup, half-even rounding, Python sum() Neumaier compensated total, CPython timsort model order); functions are now adapters over src/dual_engine/usage_spend.py (ledger rows stay Python; only typed facts -- per-row cost/token conversion outcomes, opaque day/week/month/model/assignee indices with sort ranks, task status category booleans -- cross IPC; strings refill locally by index), sidecar unavailable fails closed (no fabricated metrics verdict)",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-usage-spend",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form after packages/shared/src/validators/*; JARVIS usage-spend criteria moved verbatim (80000-case differential parity vs deleted Python, 0 mismatches).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/usage-spend.ts (IPC metrics.usage_spend; Python adapter src/dual_engine/usage_spend.py + src/common/metrics_registry.py functions)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-usage-spend",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
     }
   ],
   "date": "2026-12-19",

@@ -163,15 +163,15 @@ def _probe_supervised(name: str, label: str) -> Dict[str, Any]:
     if not st:
         return {"state": "ok",
                 "detail": f"{label} 未由内层监管启动（单机形态可为"
-                          "网关内嵌运行）；无状态文件不冒充故障。"}
+                "网关内嵌运行）；无状态文件不冒充故障。"}
     state = str(st.get("state") or "unknown")
     mapped = {"running": "ok", "restarting": "degraded",
               "dead_letter": "down", "stopped": "down"}.get(state, "unknown")
     return {"state": mapped,
             "detail": f"{label} 监管状态 {state}，累计重启 "
-                      f"{st.get('restart_count', 0)} 次"
-                      + (f"，最近原因 {st.get('last_exit_reason')}"
-                         if st.get("last_exit_reason") else ""),
+            f"{st.get('restart_count', 0)} 次"
+            + (f"，最近原因 {st.get('last_exit_reason')}"
+               if st.get("last_exit_reason") else ""),
             "pid": st.get("pid")}
 
 
@@ -187,7 +187,7 @@ def _probe_connectors() -> Dict[str, Any]:
               if k in ("error", "revoked", "expired"))
     return {"state": "degraded" if bad else "ok",
             "detail": f"连接器共 {len(rows)} 项，异常 {bad} 项"
-                      "（异常不自动重连，授权须在连接中心操作）",
+            "（异常不自动重连，授权须在连接中心操作）",
             "counts": counts}
 
 

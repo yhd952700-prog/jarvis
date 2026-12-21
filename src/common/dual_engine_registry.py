@@ -219,7 +219,7 @@ EXISTING_NODE_SURFACES = {
     },
     "activepieces_poc": {
         "evidence": "src/integrations/activepieces/runtime/{package.json,package-lock.json,runner.cjs}，@activepieces/piece-http 0.13.8 锁版，flag 默认关，SpaceContext 重解析+env 净化+审计走连接器权威",
-        "disposition": "既有 Node 子进程先例；Connector 职责落地时并入 sidecar 并删独立子进程路径，未并入前为唯一登记例外",
+        "disposition": "B15 扩面（patch3 分片2）：piece-http 真执行已接生产入口 POST /v1/connect-apps/activepieces/execute（connect_apps 单通道授权/审批/审计，loopback-only，无凭证）；补丁清零分片2（2026-12-21）：runtime npm ci 实装后 piece 实跑测试全过（26 passed，含真子进程执行/审批消费/负测，不再跳过）、api-client 已重生含 execute（1035 ops）；仍为唯一登记 Node 子进程例外，Connector 并入 sidecar 后删独立子进程路径；剩余=正式包随包暂存 node_modules（stage_payload 必备四处同步，触发=打包批）未装时 status/runtime_missing 诚实触发不冒充；扩更多 piece 条件=MIT core 件+版本锁/SBOM/NOTICE+connect_apps  scoped grant+egress 裁定，enterprise/ee 禁碰，不建第二 Workflow 引擎（工作流权威 src/workflow）",
     },
     "skill_runtime_node": {
         "evidence": "src/gateway/skill_runtime.py INTERPRETERS 含 node（用户技能解释器）",
@@ -230,7 +230,7 @@ EXISTING_NODE_SURFACES = {
         "disposition": "外部 MCP server 进程，非 sidecar；连接状态权威仍 connect_apps",
     },
     "ts_sidecar": {
-        "evidence": "sidecar/src/server.ts（TS 单宿主，signed loopback IPC，Node 24.24.0 钉版随包，116 方法契约 parity 锁定（skill.usage+orchestration.aggregate+assignment.select+utf16.slice+briefing.speech+notify.shorten+export.safe_name+voice.subtitle_segments+selfmod.evidence+upgrade.console_contract+upgrade.separation+model.discovery+golden.regression+working.memory+decision.twin+data.retention+job.execute+runtime.agent+review.debate+license.assessment+version.change+intel.proposal+probation.gate+intel.capability+vendor.preset+forecast.series+stats.descriptive+artifacts.report+rate.judgement+evaluation.metrics+evaluation.agreement+ops.token_report+evaluation.report+fleet.status+radar.assessment+cost.anomaly+sizing.estimate+l10k.benchmark+planner.contract+key.limit+governance.dispatch+automation.gate+resource.steward+retention.policy+retention.planning+avatar.presentation+update.channel+update.policy+release.record+compat.matrix+support.ticket+plugin.migration+twa.status+voice.settings+goal.notify+push.ledger+ops.backend_d+ops.overview+ops.daily_summary+ops.balance_alerts+search.fusion+evidence.chain+dashboard.analytics+usage.grouping+ops.drilldown+ops.activity+ops.guard+ops.fleet+rss.status+connectivity.status+reasoning.params+model.pick+routing.quality+verification.verdict+roster.payload+local.model+status.render+health.judgement+benchmark.judgement+layout.ratios+knowledge.gate+verification.checklist+delegation.registry+golden.gate+alert.rule+deletion.proof+breach.window+selfupgrade.state+backup.retention）；B-15 js.syntax_check/信封/禁状态写已收编 job.execute，无第二 sidecar，runtime.agent 只登记契约、agent.step 未接线 fail-closed 如实拒绝（见 RUNTIME_CONTRACT））",
+        "evidence": "sidecar/src/server.ts（TS 单宿主，signed loopback IPC，Node 24.24.0 钉版随包，124 方法契约 parity 锁定（metrics.usage_spend+metrics.task_dimensions+metrics.anomaly_thresholds+metrics.scenario_defaults+forecast.presentation+usage.report+economy.billing+skill.manifest+skill.usage+orchestration.aggregate+assignment.select+utf16.slice+briefing.speech+notify.shorten+export.safe_name+voice.subtitle_segments+selfmod.evidence+upgrade.console_contract+upgrade.separation+model.discovery+golden.regression+working.memory+decision.twin+data.retention+job.execute+runtime.agent+review.debate+license.assessment+version.change+intel.proposal+probation.gate+intel.capability+vendor.preset+forecast.series+stats.descriptive+artifacts.report+rate.judgement+evaluation.metrics+evaluation.agreement+ops.token_report+evaluation.report+fleet.status+radar.assessment+cost.anomaly+sizing.estimate+l10k.benchmark+planner.contract+key.limit+governance.dispatch+automation.gate+resource.steward+retention.policy+retention.planning+avatar.presentation+update.channel+update.policy+release.record+compat.matrix+support.ticket+plugin.migration+twa.status+voice.settings+goal.notify+push.ledger+ops.backend_d+ops.overview+ops.daily_summary+ops.balance_alerts+search.fusion+evidence.chain+dashboard.analytics+usage.grouping+ops.drilldown+ops.activity+ops.guard+ops.fleet+rss.status+connectivity.status+reasoning.params+model.pick+routing.quality+verification.verdict+roster.payload+local.model+status.render+health.judgement+benchmark.judgement+layout.ratios+knowledge.gate+verification.checklist+delegation.registry+golden.gate+alert.rule+deletion.proof+breach.window+selfupgrade.state+backup.retention）；B-15 js.syntax_check/信封/禁状态写已收编 job.execute，无第二 sidecar，runtime.agent 只登记契约、agent.step 未接线 fail-closed 如实拒绝（见 RUNTIME_CONTRACT））",
         "disposition": "双引擎 Node 执行面唯一本体（Runtime/Computer/Connector 落点），非影子路径；agent.step 移植接入同一契约",
     },
     "ui2_foundation": {
@@ -257,7 +257,7 @@ SEQUENCING = [
     "1 本登记+守卫（分片 D 已落地）",
     "2 sidecar 地基（进程守护/RPC 契约/握手/健康，15 批已收敛唯一宿主）",
     "3 核心移植：Computer TS 核心（lifecycle/lease/recovery 已入 sidecar）",
-    "4 核心移植：Connector 收编 activepieces（未完成，POC 仍为登记例外）",
+    "4 核心移植：Connector 收编 activepieces（piece-http 已接生产执行入口 patch3 分片2；并入 sidecar 删独立子进程未完成，仍为登记例外）",
     "5 核心移植：Runtime loop 替换（Python 旧 loop 停写-删除，未完成）",
     "6 Space 层收尾：SpaceContext 信封守卫已执行，隔离路径与跨 Space 统一负测收尾",
 ]

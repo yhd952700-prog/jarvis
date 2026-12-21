@@ -112,7 +112,6 @@ def _registry_path() -> Path:
     return _plugins_root() / "registry.json"
 
 
-
 def _load_registry() -> Dict[str, Any]:
     path = _registry_path()
     if not path.exists():

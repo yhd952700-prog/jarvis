@@ -38,7 +38,6 @@ from src.common.markdown_structure import first_heading, first_paragraph
 from .skill_manifest import SkillManifestError, normalize_permission_manifest
 
 
-
 class SkillImportError(ValueError):
     """导入内容不可解析。消息面向用户，必须能直接展示。"""
 

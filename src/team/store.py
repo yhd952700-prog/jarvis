@@ -104,7 +104,6 @@ class TeamStore(SqlitePathConnectMixin):
                 "ON team_members(owner, agent_id)"
             )
 
-
     # ------------------------------------------------------------------ 任务
     def create_task(self, title: str, created_by: str) -> Dict[str, Any]:
         task_id = f"team-{uuid.uuid4().hex[:12]}"

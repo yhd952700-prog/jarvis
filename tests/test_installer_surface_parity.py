@@ -4,7 +4,7 @@ NSI 与 zip PS1 面必须同口径，否则换安装面升级即残留混跑、�
 * 覆盖升级静态清根集：ISS [InstallDelete] = NSI 清根 = PS1 清根
   （console/assets 旧哈希、ui2-workbench 旧件、config 旧配置、
   双引擎三根）；只清双引擎三根时旧前端/config 残留与新版混跑。
-* 覆盖残留清理脚本 purge_upgrade_residue：ISS [Run] 调用，PS1
+* 覆盖残留清理脚本 purge_upgrade_residue：ISS ssPostInstall 调用，PS1
   （zip 复制面 + NSI -SkipCopy 收尾面）必须同样调用，清 pruned 旧件。
 * NSI 卸载：停服后关自启、移除自有测试证书、删 HKCU 升级环境值、
   删 ISS 开始菜单组已知快捷方式（同 ISS [UninstallRun]/[Registry]），
@@ -71,7 +71,7 @@ def test_ps1_overlay_clears_same_set_before_copy() -> None:
 
 
 def test_ps1_runs_purge_upgrade_residue() -> None:
-    # ISS [Run] 同脚本；PS1 两面（zip / NSI -SkipCopy）共用收尾段调用，
+    # ISS ssPostInstall 同脚本；PS1 两面（zip / NSI -SkipCopy）共用收尾段调用，
     # 须在文件核对通过后、写 data-dir/启动前，失败显性警告不静默。
     assert "purge_upgrade_residue.py" in ISS
     assert "purge_upgrade_residue.py" in PS1, "PS1 未调用覆盖残留清理"
@@ -1607,12 +1607,12 @@ def test_iss_optout_removes_stale_owned_links_like_ps1_nsi() -> None:
     # Desktop opt-out deletes the stale owned desktop link (same
     # {autodesktop} constant the [Icons] entry creates it under).
     assert "WizardIsTaskSelected('desktopicon')" in post
-    assert "DeleteFile(ExpandConstant('{autodesktop}\\Jarvis.lnk'))" \
+    assert "TrackStaleLinkDelete(ExpandConstant('{autodesktop}\\Jarvis.lnk'))" \
         in post
     # No-icons deletes the stale PS1 top-level Programs link; the
     # group is InstallDelete's job, not a second recursive delete.
     assert "WizardNoIcons" in post
-    assert "DeleteFile(ExpandConstant('{userprograms}\\Jarvis.lnk'))" \
+    assert "TrackStaleLinkDelete(ExpandConstant('{userprograms}\\Jarvis.lnk'))" \
         in post
     assert "Type: filesandordirs; Name: \"{group}\"" in ISS
     # PS1/NSI faces keep the 55C/56C behaviour this aligns ISS to:
@@ -1661,7 +1661,7 @@ def test_known_link_set_includes_iss_appname_variants_all_faces() -> None:
     post = post[:post.index("\nend;", post.index("ssPostInstall"))]
     assert "WizardIsTaskSelected('desktopicon')" in post
     for name in desktop:
-        assert f"DeleteFile(ExpandConstant('{{autodesktop}}\\{name}'))" \
+        assert f"TrackStaleLinkDelete(ExpandConstant('{{autodesktop}}\\{name}'))" \
             in post, name
     # ISS uninstall: [UninstallDelete] same desktop pair plus the
     # group AppName pair, group dir only if empty, no recursion.
@@ -1902,7 +1902,7 @@ def test_cross_face_overlay_refreshes_stale_version_registration() -> None:
         "ProgramFallback", 1)[0]
     assert (
         f"RegWriteStringValue(HKLM, 'Software{bs}LIUHAO GLOBAL"
-        f"{bs}Jarvis',\n          'Version', '{{#AppVersion}}')"
+        f"{bs}Jarvis',\n             'Version', '{{#AppVersion}}')"
         in post
     ), "ISS 覆盖后 HKLM LIUHAO Version 陈旧"
     assert (
@@ -2043,10 +2043,10 @@ def test_nsi_required_file_check_does_not_abort_when_present() -> None:
     checks = re.findall(
         r'\$\{IfNot\} \$\{FileExists\} "\$INSTDIR\\([^"]+)"', block
     )
-    assert len(checks) == 16, f"NSI 必备文件结构化核对须 16 项，实测 {checks}"
+    assert len(checks) == 19, f"NSI 必备文件结构化核对须 19 项，实测 {checks}"
     # 每项缺失才弹窗+中止，且 EndIf 收尾（存在时整段跳过继续收尾）。
-    assert block.count("${EndIf}") == 16
-    assert block.count("Abort") == 16
+    assert block.count("${EndIf}") == 19
+    assert block.count("Abort") == 19
     # 哈希清单在位核对同口径，且在写卸载入口/收尾 PS1 之前。
     manifest = '${IfNot} ${FileExists} "$INSTDIR\\install-manifest.json"'
     assert manifest in NSI, "NSI install-manifest.json 核对未结构化"
@@ -2132,8 +2132,8 @@ def test_iss_allusers_install_no_hkcu_is1_datadir_stub() -> None:
     post = ISS.split("if CurStep = ssPostInstall then", 1)[1].split(
         "procedure TryDeleteOwnedFile", 1)[0]
     hkcu_write = (
-        "RegWriteStringValue(HKCU, UninstallKeyPath, 'DataDir',"
-        " ResolvedDataDir);"
+        "RegWriteStringValue(HKCU, UninstallKeyPath, 'DataDir',\n"
+        "           ResolvedDataDir)"
     )
     assert hkcu_write in post
     guard = post.index("if not IsAdminInstallMode then")
@@ -2143,8 +2143,8 @@ def test_iss_allusers_install_no_hkcu_is1_datadir_stub() -> None:
     )
     # HKLM same-dir DataDir record remains for all-users installs.
     assert (
-        "RegWriteStringValue(HKLM, UninstallKeyPath, 'DataDir',"
-        " ResolvedDataDir);" in post
+        "RegWriteStringValue(HKLM, UninstallKeyPath, 'DataDir',\n"
+        "           ResolvedDataDir)" in post
     )
     # Legacy stubs from pre-fix all-users installs are cleaned on
     # uninstall: a DataDir-only _is1 key (no InstallLocation, no
@@ -2203,12 +2203,12 @@ def test_known_link_deletion_covers_user_and_common_locations() -> None:
     post = post[:post.index("\nend;", post.index("ssPostInstall"))]
     for const in ("{userdesktop}", "{commondesktop}"):
         for name in desktop:
-            assert f"DeleteFile(ExpandConstant('{const}\\{name}'))" \
+            assert f"TrackStaleLinkDelete(ExpandConstant('{const}\\{name}'))" \
                 in post, (const, name)
-    assert "DeleteFile(ExpandConstant('{commonprograms}\\Jarvis.lnk'))" \
+    assert "TrackStaleLinkDelete(ExpandConstant('{commonprograms}\\Jarvis.lnk'))" \
         in post
     for name in group:
-        assert (f"DeleteFile(ExpandConstant("
+        assert (f"TrackStaleLinkDelete(ExpandConstant("
                 f"'{{commonprograms}}\\Jarvis\\{name}'))") in post, name
     # NSI uninstall: same deletion set under both shell contexts,
     # context restored to current afterwards (data-trace cleanup
@@ -3432,9 +3432,9 @@ def test_desktop_link_single_name_cross_face_overlay() -> None:
     selected = post[post.index(
         "if WizardIsTaskSelected('desktopicon') then"):]
     selected = selected[:selected.index("if WizardNoIcons then")]
-    assert ("DeleteFile(ExpandConstant('{userdesktop}\\Jarvis.lnk'))"
+    assert ("TrackStaleLinkDelete(ExpandConstant('{userdesktop}\\Jarvis.lnk'))"
             in selected), selected
-    assert ("DeleteFile(ExpandConstant('{commondesktop}\\Jarvis.lnk'))"
+    assert ("TrackStaleLinkDelete(ExpandConstant('{commondesktop}\\Jarvis.lnk'))"
             in selected), selected
     assert "Jarvis · 贾维斯.lnk" not in selected, selected
     # PS1 normal path: desktop link enabled deletes the ISS
@@ -3502,10 +3502,10 @@ def test_start_menu_single_location_cross_face_overlay() -> None:
         "if (not WizardNoIcons) and (WizardGroupValue = 'Jarvis') then"):]
     assert "IsAdminInstallMode" in normal, normal
     for const in ("{userprograms}", "{commonprograms}"):
-        assert (f"DeleteFile(ExpandConstant('{const}\\Jarvis.lnk'))"
+        assert (f"TrackStaleLinkDelete(ExpandConstant('{const}\\Jarvis.lnk'))"
                 in normal), const
         for name in group:
-            assert (f"DeleteFile(ExpandConstant("
+            assert (f"TrackStaleLinkDelete(ExpandConstant("
                     f"'{const}\\Jarvis\\{name}'))") in normal, (
                 const, name)
         assert (f"RemoveDir(ExpandConstant('{const}\\Jarvis'))"
@@ -3516,7 +3516,7 @@ def test_start_menu_single_location_cross_face_overlay() -> None:
     optout = optout[:optout.index(
         "if (not WizardNoIcons) and (WizardGroupValue = 'Jarvis') then")]
     for name in group:
-        assert (f"DeleteFile(ExpandConstant("
+        assert (f"TrackStaleLinkDelete(ExpandConstant("
                 f"'{{userprograms}}\\Jarvis\\{name}'))") in optout, name
     assert "RemoveDir(ExpandConstant('{userprograms}\\Jarvis'))" \
         in optout
@@ -4140,3 +4140,643 @@ def test_uninstall_known_link_delete_failure_surfaced_all_faces() -> None:
             f"zip 手动卸载指引第 4 步未写 {needle}")
     assert header.index(
         "确认快捷方式已完全删除") < header.index("auto-login.bin")
+
+
+def test_purge_upgrade_residue_failure_surfaced_all_faces() -> None:
+    """103rd C: overlay-residue purge failure must surface on
+    every face.
+
+    purge_upgrade_residue deletes pruned old files plus the
+    excluded old config (config/production.yaml, docker.env)
+    that an overlay upgrade would otherwise keep running
+    beside the new tree.  The zip PS1 warns explicitly on a
+    nonzero exit and on a missing script/python (the NSI
+    face inherits that warning through its -SkipCopy PS1
+    finishing step), and the install continues.  The ISS
+    face instead ran the purge as a bare [Run] entry:
+    Inno ignores the exit code there, so a locked residue
+    file or a half-deleted old config survived a
+    "successful" upgrade with no warning at all (the PS1
+    comment itself records ISS ignoring the exit code).
+    Like the PS1, ISS must run the purge after the
+    required-file verification, check both the Exec result
+    and the exit code (missing script/python included),
+    warn explicitly (silent install logs only), and still
+    not block the install.
+    """
+    # PS1 (zip + NSI -SkipCopy finishing): purge after the
+    # hash verification, nonzero/missing both warn, install
+    # continues.
+    purge = PS1.index("purge_upgrade_residue.py")
+    assert PS1.index("文件核对通过") < purge
+    ps1_purge = PS1[purge:PS1.index("# 登记本副本位置到 HKCU")]
+    assert "$LASTEXITCODE -ne 0" in ps1_purge
+    assert ps1_purge.count("覆盖残留清理未完全成功") >= 2, (
+        "PS1 purge 非零与缺脚本两路都须显性警告")
+    # NSI: no own purge; the -SkipCopy PS1 finishing step is
+    # the single authority and its output reaches the log.
+    assert "purge_upgrade_residue.py" not in NSI
+    assert "-SkipCopy -SetupMutexHeld" in NSI
+    # ISS: no bare [Run] purge entry (exit code ignored
+    # there); ssPostInstall Execs it after CheckRequiredFiles
+    # only when verification passed (same order as PS1,
+    # which throws before purging a damaged tree).
+    run_section = ISS.split("\n[Run]\n", 1)[1].split("\n[UninstallDelete]\n", 1)[0]
+    assert "purge_upgrade_residue.py" not in run_section, (
+        "ISS purge 仍在 [Run] 裸跑，退出码被忽略、失败静默")
+    post = ISS[ISS.index("procedure CurStepChanged"):]
+    post = post[:post.index("procedure CurUninstallStepChanged")]
+    assert post.index("CheckRequiredFiles;") < post.index(
+        "purge_upgrade_residue.py"), (
+        "ISS purge 须在装后核对之后（同 PS1 顺序）")
+    iss_purge = post[post.index("CheckRequiredFiles;"):]
+    iss_purge = iss_purge[:iss_purge.index("跨面登记")]
+    assert "if not InstallVerifyFailed then" in iss_purge, (
+        "ISS 核对失败的损坏树不得再跑 purge（同 PS1 先 throw）")
+    assert "FileExists(ExpandConstant(" in iss_purge
+    assert "scripts\\purge_upgrade_residue.py" in iss_purge
+    assert "runtime\\python.exe" in iss_purge
+    assert "ewWaitUntilTerminated" in iss_purge
+    assert "PurgeCode <> 0" in iss_purge, (
+        "ISS purge 退出码未校验，失败静默")
+    assert "覆盖残留清理未完全成功" in iss_purge, (
+        "ISS purge 失败未显性警告（同 PS1 文案口径）")
+    assert "Log(" in iss_purge, "ISS purge 失败须写日志（静默安装可查）"
+    assert "if not WizardSilent then" in iss_purge, (
+        "ISS 静默安装 purge 警告不得弹框、只记日志")
+    assert "InstallVerifyFailed := True" not in iss_purge, (
+        "ISS purge 失败不阻断安装（同 PS1 警告继续），不得置核对失败")
+
+
+def test_core_registration_write_failure_surfaced_all_faces() -> None:
+    """104th C: core cross-face registration write failure must
+    surface on every face.
+
+    The LIUHAO GLOBAL\\Jarvis InstallDir/Version/DataDir values
+    are what the other faces read for second-copy detection,
+    the downgrade-guard fallback and cross-user uninstall
+    trace cleanup.  The zip PS1 warns explicitly when those
+    writes fail and continues (HKCU block and same-dir HKLM
+    block; the NSI face inherits the HKCU warning through its
+    -SkipCopy PS1 finishing step).  The ISS face instead
+    discarded every RegWriteStringValue result in
+    ssPostInstall, and the NSI face never checked the error
+    flag after its HKLM InstallDir/Version writes: a registry
+    ACL/policy refusal left the copy invisible to the other
+    installers (or a stale Version/DataDir in place) behind a
+    "successful" install.  Like the PS1, both faces must check
+    the core writes, warn explicitly (ISS silent install logs
+    only), and still not block the install.
+    """
+    # PS1 (zip + NSI -SkipCopy finishing): HKCU core block and
+    # same-dir HKLM block both warn and continue.
+    assert "警告：写入安装登记失败" in PS1
+    assert "警告：写入 HKLM 数据目录登记失败" in PS1
+    # ISS: ssPostInstall checks the core RegWrite results
+    # (uninstall-key DataDir both hives, HKCU LIUHAO triple,
+    # same-dir HKLM LIUHAO pair) into one failure flag, then
+    # warns once: Log always, MsgBox only when not silent,
+    # and never flips InstallVerifyFailed (warn-and-continue,
+    # same as PS1).
+    post = ISS[ISS.index("procedure CurStepChanged"):]
+    post = post[:post.index("procedure CurUninstallStepChanged")]
+    assert post.count("RegWriteFailed := True") >= 7, (
+        "ISS 核心登记写（卸载键 DataDir 双蜂巢 + HKCU 三值 + "
+        "HKLM 同目录两值）须逐个查 RegWrite 返回值")
+    assert "if RegWriteFailed then" in post, (
+        "ISS 核心登记写失败未汇总告知")
+    warn = post[post.index("if RegWriteFailed then"):]
+    warn = warn[:warn.index("安装位置说明.txt")]
+    assert "警告：写入安装登记失败" in warn, (
+        "ISS 登记写失败未显性警告（同 PS1 文案口径）")
+    assert "Log(" in warn, "ISS 登记写失败须写日志（静默安装可查）"
+    assert "if not WizardSilent then" in warn, (
+        "ISS 静默安装登记警告不得弹框、只记日志")
+    assert "InstallVerifyFailed := True" not in warn, (
+        "ISS 登记写失败不阻断安装（同 PS1 警告继续）")
+    # NSI: error flag cleared before the HKLM core writes and
+    # checked right after them, warning to the log and
+    # continuing into the finishing PS1 (no Abort).
+    core = NSI.index(
+        'WriteRegStr HKLM "Software\\LIUHAO GLOBAL\\Jarvis" '
+        '"InstallDir"')
+    before = NSI[max(0, core - 600):core]
+    assert "ClearErrors" in before, (
+        "NSI 核心登记写前须 ClearErrors，免旧错误标志误报")
+    after = NSI[core:NSI.index("DisplayName", core)]
+    assert "IfErrors" in after, (
+        "NSI HKLM InstallDir/Version 写后未查错误标志，失败静默")
+    assert "警告：写入安装登记失败" in after, (
+        "NSI 登记写失败未显性警告（同 PS1 文案口径）")
+    assert "Abort" not in after, (
+        "NSI 登记写失败不阻断安装（同 PS1 警告继续）")
+
+
+def test_uninstall_entry_write_failure_surfaced_all_faces() -> None:
+    """105th C: uninstall-entry write failure must surface on
+    every face (104C leftover).
+
+    104C covered the core LIUHAO registration writes.  The
+    uninstall-entry family stayed silent on two faces: the
+    ISS cross-face backfill (63C: NSI HKLM Uninstall\\Jarvis
+    plus both _is1 hives, ~58 RegWrite calls incl.
+    DisplayVersion, which the downgrade-guard fallback reads)
+    discarded every result, and the NSI face never checked
+    the error flag across its own HKLM Uninstall\\Jarvis
+    entry writes (DisplayName..NoRepair, incl.
+    UninstallString/QuietUninstallString/InstallLocation).
+    A registry ACL/policy refusal left Apps & Features
+    showing the old version, the downgrade guard reading a
+    stale DisplayVersion, or no uninstall entry at all,
+    behind a "successful" install.  The zip PS1 already
+    warns explicitly from its catch block and continues
+    (the NSI face inherits that for the backfill through
+    its -SkipCopy finishing step, but not for its own
+    entry writes, which happen before the PS1 runs).
+    Like the PS1, ISS must track every backfill write into
+    one flag and warn once (silent install logs only), NSI
+    must check the error flag across its entry writes and
+    warn to the log, and neither may block the install.
+    """
+    # PS1 (zip + NSI -SkipCopy finishing): backfill block
+    # warns explicitly on failure and continues.
+    assert "警告：同步跨面卸载项版本登记失败" in PS1
+    # ISS: every backfill RegWrite in the 63C block (NSI
+    # entry + both _is1 hives) is tracked, none discarded;
+    # the flag is reset before the block and warned once
+    # after it: Log always, MsgBox only when not silent,
+    # never flips InstallVerifyFailed.
+    post = ISS[ISS.index("procedure CurStepChanged"):]
+    post = post[:post.index("procedure CurUninstallStepChanged")]
+    backfill = post[post.index("跨面卸载项版本同步（第六十三批 C"):]
+    backfill = backfill[:backfill.index("旧 32 位视图登记清理")]
+    writes = backfill.count("RegWriteStringValue(") + backfill.count(
+        "RegWriteDWordValue(")
+    assert writes >= 50, "ISS 跨面回填写集异常缩小，测针失效"
+    assert backfill.count("TrackBackfillRegWrite(") == writes, (
+        "ISS 跨面卸载项回填仍有 RegWrite 返回值被丢弃，失败静默")
+    assert "BackfillRegWriteFailed := False" in post, (
+        "ISS 回填失败标志须在回填前复位")
+    assert post.index("BackfillRegWriteFailed := False") < post.index(
+        "跨面卸载项版本同步（第六十三批 C")
+    assert "if BackfillRegWriteFailed then" in post, (
+        "ISS 回填写失败未汇总告知")
+    warn = post[post.index("if BackfillRegWriteFailed then"):]
+    warn = warn[:warn.index("安装位置说明.txt")]
+    assert "警告：同步跨面卸载项版本登记失败" in warn, (
+        "ISS 回填写失败未显性警告（同 PS1 文案口径）")
+    assert "Log(" in warn, "ISS 回填写失败须写日志（静默安装可查）"
+    assert "if not WizardSilent then" in warn, (
+        "ISS 静默安装回填警告不得弹框、只记日志")
+    assert "InstallVerifyFailed := True" not in warn, (
+        "ISS 回填写失败不阻断安装（同 PS1 警告继续）")
+    # NSI: error flag cleared before its own uninstall-entry
+    # writes, checked across them (helpers that may set the
+    # flag -- WordFind/GetTime/GetSize -- must not mask or
+    # fake a write failure), warned once to the log before
+    # the finishing PS1, no Abort.
+    entry = NSI.index(
+        'WriteRegStr HKLM "Software\\Microsoft\\Windows\\'
+        'CurrentVersion\\Uninstall\\Jarvis" "DisplayName"')
+    before = NSI[max(0, entry - 900):entry]
+    assert "ClearErrors" in before, (
+        "NSI 卸载入口写前须 ClearErrors，免旧错误标志误报")
+    region = NSI[entry:NSI.index("-SkipCopy -SetupMutexHeld", entry)]
+    assert region.count("IfErrors") >= 2, (
+        "NSI 卸载入口写后未分段查错误标志，失败静默")
+    assert "警告：写入卸载入口登记失败" in region, (
+        "NSI 卸载入口写失败未显性警告")
+    assert "Abort" not in region, (
+        "NSI 卸载入口写失败不阻断安装（同 PS1 警告继续）")
+
+
+def test_legacy_32bit_cleanup_delete_failure_surfaced_all_faces() -> None:
+    """106th C: install-time legacy 32-bit-view cleanup delete
+    failure must surface on every face (105C leftover).
+
+    77C made install clean the same-dir legacy WOW6432Node
+    entries (old NSI uninstall key + HKLM LIUHAO values) so
+    Apps & Features does not keep a duplicate stale entry.
+    The zip PS1 runs that cleanup inside its sync try/catch
+    and warns explicitly.  ISS discarded every delete result
+    and NSI never checked the error flag, so a registry
+    ACL/policy refusal left the duplicate old entry (stale
+    version, second uninstaller) behind a "successful"
+    install.  Only the two sentinel deletions are tracked --
+    the uninstall key (its InstallLocation was just read)
+    and the LIUHAO InstallDir value (just read) -- because
+    Version/DataDir may legitimately be absent and deleting
+    an absent value reports failure; an ACL refusal on the
+    key necessarily fails the sentinel first.  Like the PS1,
+    ISS/NSI must warn once and never block the install.
+    """
+    # PS1 (zip + NSI -SkipCopy finishing): legacy cleanup is
+    # inside the sync try block; the catch warns explicitly
+    # and names the duplicate-entry consequence.
+    assert "DeleteSubKeyTree" in PS1
+    assert "警告：同步跨面卸载项版本登记失败" in PS1
+    assert "重复入口" in PS1, (
+        "PS1 旧登记清理失败警告未点明重复入口后果")
+    # ISS: both sentinel deletions tracked, Version/DataDir
+    # untracked (absent-value false positives), flag reset
+    # before the block, warned once after it: Log always,
+    # MsgBox only when not silent, never InstallVerifyFailed.
+    post = ISS[ISS.index("procedure CurStepChanged"):]
+    post = post[:post.index("procedure CurUninstallStepChanged")]
+    legacy = post[post.index("旧 32 位视图登记清理"):]
+    legacy = legacy[:legacy.index("核心登记写失败汇总警告")]
+    assert legacy.count("TrackLegacyRegDelete(") == 2, (
+        "ISS 旧 32 位登记清理哨兵删除未逐个跟踪，失败静默")
+    assert "TrackLegacyRegDelete(RegDeleteKeyIncludingSubkeys(HKLM32" in legacy, (
+        "ISS 旧卸载键删除失败未跟踪")
+    assert "TrackLegacyRegDelete(RegDeleteValue(HKLM32" in legacy, (
+        "ISS 旧 LIUHAO InstallDir 删除失败未跟踪")
+    assert "LegacyRegDeleteFailed := False" in post, (
+        "ISS 旧登记删除失败标志须在清理前复位")
+    assert post.index("LegacyRegDeleteFailed := False") < post.index(
+        "旧 32 位视图登记清理")
+    assert "if LegacyRegDeleteFailed then" in post, (
+        "ISS 旧登记删除失败未汇总告知")
+    warn = post[post.index("if LegacyRegDeleteFailed then"):]
+    warn = warn[:warn.index("安装位置说明.txt")]
+    assert "警告：清理旧版卸载入口登记失败" in warn, (
+        "ISS 旧登记删除失败未显性警告")
+    assert "Log(" in warn, "ISS 旧登记删除失败须写日志（静默安装可查）"
+    assert "if not WizardSilent then" in warn, (
+        "ISS 静默安装旧登记警告不得弹框、只记日志")
+    assert "InstallVerifyFailed := True" not in warn, (
+        "ISS 旧登记删除失败不阻断安装（同 PS1 警告继续）")
+    # NSI: error flag cleared before each sentinel deletion
+    # (ReadRegStr on a missing value sets it), checked after
+    # each, cleared again after the untracked Version/DataDir
+    # deletions so an absent value cannot pollute downstream,
+    # warned once to the log before the finishing PS1.
+    start = NSI.index("旧 32 位视图登记清理（第七十七批 C）")
+    region = NSI[start:NSI.index("-SkipCopy -SetupMutexHeld", start)]
+    assert "Var JarvisLegacyRegDeleteFailed" in NSI, (
+        "NSI 未声明旧登记删除失败标志")
+    assert region.count("ClearErrors") >= 3, (
+        "NSI 旧登记删除前后未清错误标志，缺值/旧标志会误报或污染下游")
+    assert region.count("IfErrors") >= 2, (
+        "NSI 旧登记哨兵删除后未查错误标志，失败静默")
+    assert region.count("StrCpy $JarvisLegacyRegDeleteFailed 1") == 2, (
+        "NSI 旧登记两哨兵删除须各置失败标志")
+    assert "警告：清理旧版卸载入口登记失败" in region, (
+        "NSI 旧登记删除失败未显性警告")
+    assert "Abort" not in region, (
+        "NSI 旧登记删除失败不阻断安装（同 PS1 警告继续）")
+
+
+def test_uninstall_registry_delete_failure_surfaced_all_faces() -> None:
+    """107th C: uninstall-time registry delete failure must surface
+    on every face (106C leftover).
+
+    106C surfaced install-time legacy 32-bit cleanup.  The mirror
+    gap: uninstall deletes the cross-face registrations (native
+    HKCU/HKLM LIUHAO values, HKLM Uninstall\\Jarvis, both _is1
+    hives, the WOW6432Node legacy view) and the autostart Run
+    value, discarding every result -- a registry ACL/policy
+    refusal left an orphan Apps & Features entry (and a Run value
+    erroring at every logon) behind a "successful" uninstall;
+    ISS even logged the autostart value as cleaned unconditionally.
+    Only sentinel deletions are tracked (the key/value just read
+    as pointing at this copy): Version/DataDir may legitimately
+    be absent and deleting an absent value reports failure.
+    ISS collects names into UninstallRegResidue and reports once
+    in usPostUninstall (Log always, MsgBox only when not silent,
+    never blocks); NSI sets JarvisUninstallRegDeleteFailed per
+    sentinel and warns once with SetErrorLevel 1 before the
+    data-delete offer; the zip PS1 has no uninstaller, so its
+    manual-uninstall guidance must demand the same confirm-after
+    check for the registry step it already lists.
+    """
+    # PS1 manual guidance: registry step gets confirm-after wording.
+    guide = PS1[:PS1.index("[CmdletBinding()]")]
+    assert "确认登记已完全删除" in guide, (
+        "PS1 手动卸载指引登记删除步缺删后确认，残留孤儿入口无提示")
+    assert "孤儿入口" in guide, (
+        "PS1 手动卸载指引未点明登记残留的孤儿入口后果")
+    # ISS: helper + residue var, reset in InitializeUninstall,
+    # every sentinel tracked, reported once in usPostUninstall.
+    assert "UninstallRegResidue: String;" in ISS, (
+        "ISS 未声明卸载登记残留清单")
+    assert "function TrackUninstallRegDelete(" in ISS, (
+        "ISS 未定义卸载登记删除跟踪函数")
+    init = ISS[ISS.index("function InitializeUninstall"):]
+    init = init[:init.index("procedure CurUninstallStepChanged")]
+    assert "UninstallRegResidue := '';" in init, (
+        "ISS 卸载登记残留清单须在 InitializeUninstall 复位")
+    un = ISS[ISS.index("procedure CleanIs1UninstallKey"):]
+    # 3 CleanIs1 (_is1 key x2 branches + DataDir-only value)
+    # + 7 usUninstall cross-face (HKCU/HKLM/HKLM32 LIUHAO
+    # InstallDir, HKLM + HKLM32 Uninstall\\Jarvis x2 branches)
+    # + 1 autostart Run value + 3 upgrade Environment values
+    # (110C) = 14 sentinel sites.
+    assert un.count("TrackUninstallRegDelete(") == 14, (
+        "ISS 卸载登记哨兵删除未逐个跟踪，失败静默")
+    assert "TrackUninstallRegDelete(RegDeleteValue(HKLM32" in un, (
+        "ISS 卸载旧 32 位 LIUHAO InstallDir 删除失败未跟踪")
+    assert un.count(
+        "TrackUninstallRegDelete(RegDeleteKeyIncludingSubkeys(HKLM32"
+    ) == 2, "ISS 卸载旧 32 位卸载键两分支删除失败未跟踪"
+    assert un.count(
+        "TrackUninstallRegDelete(RegDeleteKeyIncludingSubkeys(HKLM,"
+    ) == 2, "ISS 卸载原生 HKLM 卸载键两分支删除失败未跟踪"
+    assert "TrackUninstallRegDelete(RegDeleteValue(HKCU," in un, (
+        "ISS 卸载 HKCU 登记/自启值删除失败未跟踪")
+    report = un[un.index("if UninstallRegResidue <> '' then"):]
+    assert "警告：以下注册表登记未能删除" in report, (
+        "ISS 卸载登记删除失败未汇总告知")
+    assert "Log(" in report, "ISS 卸载登记残留须写日志（静默卸载可查）"
+    assert "if not UninstallSilent then" in report, (
+        "ISS 静默卸载登记残留不得弹框、只记日志")
+    assert "孤儿入口" in report, (
+        "ISS 卸载登记残留未点明孤儿入口后果")
+    # NSI: flag var, reset in the Uninstall section before the
+    # autostart sweep, every sentinel ClearErrors+IfErrors,
+    # warned once with SetErrorLevel 1 before the data offer.
+    assert "Var JarvisUninstallRegDeleteFailed" in NSI, (
+        "NSI 未声明卸载登记删除失败标志")
+    sec = NSI[NSI.index('Section "Uninstall"'):]
+    assert "StrCpy $JarvisUninstallRegDeleteFailed 0" in sec, (
+        "NSI 卸载登记删除失败标志须在卸载段复位")
+    assert sec.index(
+        "StrCpy $JarvisUninstallRegDeleteFailed 0") < sec.index(
+        "Call un.JarvisCleanAutostartOrphan"), (
+        "NSI 标志复位须在自启清扫前，免漏记自启删除失败")
+    # 2 autostart + 1 HKCU LIUHAO + 2 HKLM Uninstall\\Jarvis
+    # + 2 HKCU _is1 + 2 HKLM _is1 + 1 HKLM LIUHAO
+    # + 2 legacy-32 Uninstall\\Jarvis + 1 legacy-32 LIUHAO
+    # + 3 upgrade Environment values (110C) = 16 (11 in-section
+    # registrations + 3 env here, 2 autostart in its function).
+    auto = NSI[NSI.index("Function un.JarvisCleanAutostartOrphan"):]
+    auto = auto[:auto.index("FunctionEnd")]
+    assert auto.count("StrCpy $JarvisUninstallRegDeleteFailed 1") == 2, (
+        "NSI 自启值两分支删除失败未置标志")
+    assert sec.count("StrCpy $JarvisUninstallRegDeleteFailed 1") == 14, (
+        "NSI 卸载登记哨兵删除未逐个置失败标志，失败静默")
+    assert sec.count("ClearErrors") >= 11, (
+        "NSI 卸载登记哨兵删除前未清错误标志，缺值/旧标志会误报")
+    warn = sec[max(0, sec.index("警告：以下注册表登记未能删除") - 200):]
+    warn = warn[:warn.index("Call un.JarvisOfferDeleteData")]
+    assert "DetailPrint" in warn, "NSI 卸载登记残留须记日志"
+    assert "${IfNot} ${Silent}" in warn, (
+        "NSI 静默卸载登记残留不得弹框、只记日志")
+    assert "SetErrorLevel 1" in warn, (
+        "NSI 卸载登记残留须非零退出，同程序树/快捷方式残留口径")
+    assert "孤儿入口" in warn, (
+        "NSI 卸载登记残留未点明孤儿入口后果")
+
+
+def test_stale_trust_anchor_delete_failure_surfaced_all_faces() -> None:
+    """108th C: stale trust-anchor delete failure must surface.
+
+    57C made an unstamped/half-stamped overwrite clear the old
+    JARVIS_UPGRADE_PUBLIC_KEY / JARVIS_UPGRADE_MANIFEST_URL pair,
+    but no face checked that the clear worked: ISS discarded both
+    RegDeleteValue results, and zip PS1 only had the generic
+    upgrade-environment catch (which claims auto-upgrade may be
+    unconfigured -- the opposite of the real residue).  A registry
+    ACL/policy refusal left the old public key + manifest URL
+    effective behind a "successful" install, auto-upgrade still
+    pointing at the previous channel.  Only values that exist are
+    tracked (deleting an absent value reports failure and would
+    false-alarm on a first install).  ISS tracks both deletes and
+    warns once in ssPostInstall (Log always, MsgBox only when not
+    silent, never blocks); PS1 reads the User values back after
+    deleting and warns by name, and its catch names the stale
+    anchor possibility; NSI delegates environment delivery to the
+    finish PS1 (57C single authority) and must not grow a second
+    Environment deleter at install time.
+    """
+    # ISS: flag declared, reset before the deletes in
+    # ssPostInstall, both deletes existence-guarded and tracked,
+    # warned once alongside the other ssPostInstall summaries.
+    assert "TrustAnchorDeleteFailed: Boolean;" in ISS, (
+        "ISS 未声明旧信任锚清除失败标志")
+    post = ISS[ISS.index("procedure CurStepChanged"):]
+    post = post[:post.index("\nend;", post.index("ssPostInstall"))]
+    assert "TrustAnchorDeleteFailed := False;" in post, (
+        "ISS 旧信任锚清除失败标志须在 ssPostInstall 复位")
+    assert post.index("TrustAnchorDeleteFailed := False;") < post.index(
+        "#ifndef UpgradePublicKey"), (
+        "ISS 标志复位须在删值前，免漏记清除失败")
+    for name in ("JARVIS_UPGRADE_PUBLIC_KEY",
+                 "JARVIS_UPGRADE_MANIFEST_URL"):
+        assert f"RegValueExists(HKCU, 'Environment', '{name}')" in post, (
+            f"ISS 删 {name} 前未查存在，缺值返 False 会误报")
+        assert f"RegDeleteValue(HKCU, 'Environment', '{name}')" in post, name
+    assert post.count("TrustAnchorDeleteFailed := True;") == 2, (
+        "ISS 旧信任锚两值删除失败未逐个置标志，失败静默")
+    warn = post[post.index("if TrustAnchorDeleteFailed then"):]
+    assert "警告：清除旧升级信任锚失败" in warn, (
+        "ISS 旧信任锚清除失败未汇总告知")
+    assert "Log(" in warn, "ISS 旧信任锚残留须写日志（静默安装可查）"
+    assert "if not WizardSilent then" in warn, (
+        "ISS 静默安装旧信任锚残留不得弹框、只记日志")
+    assert "旧渠道" in warn, (
+        "ISS 旧信任锚残留未点明自动升级仍指向旧渠道后果")
+    # zip PS1: after deleting, read both User values back and warn
+    # by name if either survived; the generic catch must also name
+    # the stale-anchor possibility (a throw mid-pair leaves a
+    # mismatched half pair effective).
+    env_block = PS1[PS1.index("# 升级环境下发"):]
+    env_block = env_block[:env_block.index("# 数据目录骨架")]
+    assert "GetEnvironmentVariable" in env_block, (
+        "PS1 删旧信任锚后未回读复核，清除失败静默")
+    assert env_block.index(
+        'SetEnvironmentVariable("JARVIS_UPGRADE_MANIFEST_URL", $null') < \
+        env_block.index("GetEnvironmentVariable"), (
+        "PS1 回读复核须在两值删除之后")
+    assert "警告：清除旧升级信任锚失败" in env_block, (
+        "PS1 旧信任锚清除失败未显性警告")
+    assert "旧渠道" in env_block, (
+        "PS1 旧信任锚残留未点明自动升级仍指向旧渠道后果")
+    catch = env_block[env_block.index("} catch {"):]
+    assert "旧升级信任锚可能仍生效" in catch, (
+        "PS1 升级环境 catch 未点明旧信任锚可能仍生效")
+    # NSI: install-time environment delivery stays delegated to
+    # the finish PS1 (which now surfaces the failure); no second
+    # Environment deleter/writer at install time.
+    install_part = NSI[:NSI.index('Section "Uninstall"')]
+    assert 'DeleteRegValue HKCU "Environment"' not in install_part, (
+        "NSI 安装期不得另删 Environment 值，双权威")
+    assert 'WriteRegStr HKCU "Environment"' not in install_part
+    assert "清除失败由收尾 PS1" in install_part, (
+        "NSI 未登记旧信任锚清除失败经收尾 PS1 告知口径")
+    calls = [line for line in NSI.splitlines()
+             if "nsExec::ExecToLog" in line
+             and "Install-Jarvis.ps1" in line]
+    finish = [line for line in calls if "-PreflightOnly" not in line]
+    assert len(finish) == 1, finish
+
+
+def test_install_stale_link_delete_failure_surfaced_all_faces() -> None:
+    """109th C: install-time stale known-link delete failure must surface.
+
+    Opt-out (58C/70C/94C), single-name dedupe (93C) and single-
+    location dedupe (94C) delete known links that must not exist
+    after install, but no face checked the deletes worked: ISS
+    discarded every DeleteFile result in ssPostInstall ("no
+    permission just returns False, does not block" -- and does not
+    tell), and zip PS1 used SilentlyContinue for the desktop
+    opt-out/dedupe and common-location sets, printing only the
+    successes.  A locked link or a common location the current
+    user cannot write left the shortcut the user explicitly opted
+    out of (or the duplicate stale copy) in place behind a
+    "successful" install.  Only links that exist are tracked
+    (deleting an absent link reports failure and would
+    false-alarm).  ISS tracks each delete and warns once in
+    ssPostInstall (Log always, MsgBox only when not silent, never
+    blocks); PS1 collects residue by re-testing after each
+    SilentlyContinue delete and warns by path before reporting
+    completion; NSI delegates shortcut finishing to the PS1
+    (single authority) and must not grow a second link deleter.
+    """
+    # ISS: flag + existence-guarded tracking helper, reset before
+    # the opt-out deletes, no bare DeleteFile left in the
+    # ssPostInstall known-link cleanup, warned once with the
+    # other ssPostInstall summaries.
+    assert "StaleLinkDeleteFailed: Boolean;" in ISS, (
+        "ISS 未声明旧快捷方式删除失败标志")
+    assert "procedure TrackStaleLinkDelete(const Path: String);" in ISS, (
+        "ISS 未抽旧快捷方式删除跟踪 helper")
+    helper = ISS[ISS.index("procedure TrackStaleLinkDelete"):]
+    helper = helper[:helper.index("\nend;")]
+    assert "FileExists(Path)" in helper, (
+        "ISS 删旧链前未查存在，缺链返 False 会误报")
+    assert "not DeleteFile(Path)" in helper, (
+        "ISS 旧链删除返回值未跟踪，失败静默")
+    assert "StaleLinkDeleteFailed := True;" in helper
+    post = ISS[ISS.index("procedure CurStepChanged"):]
+    post = post[:post.index("SaveStringsToUTF8File")]
+    assert "StaleLinkDeleteFailed := False;" in post, (
+        "ISS 旧链删除失败标志须在 ssPostInstall 复位")
+    assert post.index("StaleLinkDeleteFailed := False;") < post.index(
+        "WizardIsTaskSelected('desktopicon')"), (
+        "ISS 标志复位须在 opt-out 删链前，免漏记删除失败")
+    assert "DeleteFile(ExpandConstant(" not in post, (
+        "ISS ssPostInstall 仍有裸 DeleteFile 删旧链，失败静默")
+    assert post.count("TrackStaleLinkDelete(ExpandConstant(") >= 40, (
+        "ISS opt-out/去重/双位置旧链未逐个跟踪删除")
+    warn = ISS[ISS.index("if StaleLinkDeleteFailed then"):]
+    warn = warn[:warn.index("静默安装时用户看不到向导页")]
+    assert "警告：旧快捷方式未能删除" in warn, (
+        "ISS 旧快捷方式删除失败未汇总告知")
+    assert "Log(" in warn, "ISS 旧链残留须写日志（静默安装可查）"
+    assert "if not WizardSilent then" in warn, (
+        "ISS 静默安装旧链残留不得弹框、只记日志")
+    assert "仍残留" in warn, (
+        "ISS 旧链残留未点明取消/去重未生效后果")
+    # zip PS1: residue collected by re-testing after each
+    # SilentlyContinue delete in the shortcut section, warned by
+    # path before the completion banner; the user-location
+    # opt-out delete must not throw late either (same warn-and-
+    # continue caliber as ISS/common locations).
+    shortcuts = PS1[PS1.index("# 6. 快捷方式"):]
+    assert "$staleLinkResidue = @()" in shortcuts, (
+        "PS1 未建旧快捷方式残留收集")
+    assert shortcuts.count("$staleLinkResidue +=") >= 4, (
+        "PS1 opt-out/去重/公共位置删链后未逐处复核残留")
+    assert "警告：旧快捷方式未能删除" in shortcuts, (
+        "PS1 旧快捷方式删除失败未显性警告")
+    assert shortcuts.index("警告：旧快捷方式未能删除") < shortcuts.index(
+        "安装完成。"), "PS1 旧链残留警告须在报安装完成之前"
+    assert "仍残留" in shortcuts, (
+        "PS1 旧链残留未点明取消/去重未生效后果")
+    # NSI: shortcut finishing stays delegated to the finish PS1
+    # (which now surfaces residue); no second install-time link
+    # deleter in the NSI install section.
+    install_part = NSI[:NSI.index('Section "Uninstall"')]
+    assert "旧快捷方式删除失败由收尾 PS1" in install_part, (
+        "NSI 未登记旧快捷方式删除失败经收尾 PS1 告知口径")
+    # The known-link delete macro is defined before the uninstall
+    # section but only inserted there; install-time link work
+    # stays in the finish PS1.
+    assert install_part.count("!insertmacro JarvisDeleteKnownLinks") == 0, (
+        "NSI 安装期不得另删已知链，双权威")
+
+
+def test_uninstall_upgrade_env_delete_failure_surfaced_all_faces() -> None:
+    """110th C: uninstall-time upgrade-environment delete failure
+    must surface on every face (108C leftover).
+
+    108C surfaced install-time stale trust-anchor clearing and
+    107C surfaced uninstall-time registration deletes, but the
+    three HKCU Environment values (JARVIS_UPGRADE_BACKUP_ROOT /
+    PUBLIC_KEY / MANIFEST_URL) deleted at uninstall were in
+    neither: NSI discarded all three DeleteRegValue results, and
+    ISS relied on [Registry] uninsdeletevalue with no recheck in
+    usPostUninstall (an unstamped ISS build does not even carry
+    the anchor entries, so cross-face residue was never looked
+    at).  A registry ACL/policy refusal left the old backup
+    root and trust anchor effective behind a "successful"
+    uninstall -- new processes keep inheriting them and a
+    reinstall can silently point auto-upgrade at the old
+    channel.  Only values that exist are tracked (deleting an
+    absent value reports failure and would false-alarm).  ISS
+    rechecks all three in usPostUninstall (product AppId only,
+    sandbox GUID must not touch the real values), retries the
+    delete through the 107C tracker and names the env
+    consequence in the summary; NSI existence-guards each
+    delete into the same 107C failure flag and summary; the zip
+    PS1 manual guidance must demand the same confirm-after
+    check for the env step it already lists.
+    """
+    names = ("JARVIS_UPGRADE_BACKUP_ROOT",
+             "JARVIS_UPGRADE_PUBLIC_KEY",
+             "JARVIS_UPGRADE_MANIFEST_URL")
+    # PS1 manual guidance: env step gets confirm-after wording
+    # plus the still-effective consequence.
+    guide = PS1[:PS1.index("[CmdletBinding()]")]
+    assert "确认升级环境值已完全删除" in guide, (
+        "PS1 手动卸载指引升级环境值删除步缺删后确认，残留无提示")
+    assert "旧信任锚" in guide, (
+        "PS1 手动卸载指引未点明环境值残留仍生效后果")
+    assert "仍生效" in guide
+    # ISS: usPostUninstall rechecks all three values, existence-
+    # guarded, product-AppId only, tracked via the 107C helper,
+    # before the residue summary; summary names the env
+    # consequence.
+    un = ISS[ISS.index("procedure CleanIs1UninstallKey"):]
+    post = un[un.index("if CurUninstallStep = usPostUninstall then"):]
+    summary = post.index("if UninstallRegResidue <> '' then")
+    for name in names:
+        assert f"RegValueExists(HKCU, 'Environment', '{name}')" in post, (
+            f"ISS 卸载未复核 {name} 残留，删除失败静默")
+        assert post.index(
+            f"RegValueExists(HKCU, 'Environment', '{name}')") < summary, (
+            f"ISS {name} 复核须在残留汇总报告之前")
+        assert f"RegDeleteValue(HKCU, 'Environment', '{name}')" in post, (
+            f"ISS 卸载未重试删除残留 {name}")
+    assert post.count(
+        "TrackUninstallRegDelete(RegDeleteValue(HKCU, 'Environment'") == 3, (
+        "ISS 卸载三环境值删除失败未逐个跟踪，失败静默")
+    env_block = post[post.index("JARVIS_UPGRADE_BACKUP_ROOT") - 400:summary]
+    assert "IsProductAppId" in env_block, (
+        "ISS 卸载环境值复核未守产品 AppId，沙箱异 GUID 会碰真实值")
+    report = post[summary:]
+    assert "升级环境" in report, (
+        "ISS 卸载登记残留汇总未点明升级环境残留仍生效后果")
+    assert "仍生效" in report
+    # NSI: each env delete existence-guarded (ReadRegStr +
+    # IfErrors skip) and tracked into the 107C flag; no bare
+    # DeleteRegValue left for Environment; summary names the
+    # env values and consequence.
+    sec = NSI[NSI.index('Section "Uninstall"'):]
+    for name in names:
+        assert f'ReadRegStr $R0 HKCU "Environment" "{name}"' in sec, (
+            f"NSI 删 {name} 前未查存在，缺值置错误标志会误报")
+    assert sec.count('DeleteRegValue HKCU "Environment"') == 3
+    env_sec = sec[sec.index('ReadRegStr $R0 HKCU "Environment"'):]
+    env_sec = env_sec[:env_sec.index("SendMessage ${HWND_BROADCAST}")]
+    assert env_sec.count(
+        "StrCpy $JarvisUninstallRegDeleteFailed 1") == 3, (
+        "NSI 卸载三环境值删除失败未逐个置标志，失败静默")
+    assert env_sec.count("ClearErrors") >= 3, (
+        "NSI 卸载环境值删除前未清错误标志，缺值/旧标志会误报")
+    warn = sec[sec.index("警告：以下注册表登记未能删除"):]
+    warn = warn[:warn.index("Call un.JarvisOfferDeleteData")]
+    assert "JARVIS_UPGRADE" in warn, (
+        "NSI 卸载登记残留汇总未点明升级环境残留仍生效后果")
+    assert "仍生效" in warn

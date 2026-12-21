@@ -372,7 +372,6 @@ class DiskPressureMonitor(StoppableThreadMixin):
             self.confirm_successes,
         )
 
-
     def status(self) -> dict:
         """当前状态（诊断/健康接口用；不含任何敏感信息）。"""
         with self._lock:

@@ -85,7 +85,6 @@ def _unknown(reason: str) -> dict[str, Any]:
     return {"status": "unknown", "reason": reason}
 
 
-
 def _collect_gateway() -> dict[str, Any]:
     """本进程存活态：能回这个请求本身即 alive；uptime 用进程启动时刻算。"""
     return {
@@ -111,6 +110,8 @@ def _collect_scheduler(app: Any) -> dict[str, Any]:
             "running": bool(getattr(scheduler, "running", False)),
             "registered_jobs": list(scheduler.registered_jobs()),
             "by_status": dict(scheduler.stats()),
+            "queue": dict(scheduler.queue_status())
+            if callable(getattr(scheduler, "queue_status", None)) else {},
             "dead_letters": int(scheduler.dead_letter_count()),
         }
     except Exception as exc:  # noqa: BLE001 - 单源失败只污染本字段
@@ -126,10 +127,17 @@ def _collect_queue(scheduler_section: dict[str, Any]) -> dict[str, Any]:
     try:
         by_status = scheduler_section.get("by_status") or {}
         depth = int(by_status.get("pending", 0)) + int(by_status.get("retry_wait", 0))
+        queue = scheduler_section.get("queue") or {}
         return {
             "status": "ok",
             "depth": depth,
             "by_status": dict(by_status),
+            # CAP-18：优先级分布与背压容量，前端排程行同源消费；
+            # 旧 section 无 queue 时如实空 dict，不编零分布冒充。
+            "by_priority": dict(queue.get("by_priority") or {}),
+            "active": int(queue.get("active") or 0),
+            "max_queue": int(queue.get("max_queue") or 0),
+            "critical_reserve": int(queue.get("critical_reserve") or 0),
         }
     except Exception as exc:  # noqa: BLE001 - 单源失败只污染本字段
         return _unknown(f"队列深度计算失败：{type(exc).__name__}: {exc}")

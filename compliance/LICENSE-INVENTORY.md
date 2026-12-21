@@ -24,7 +24,7 @@
 | asgiref | 3.13.0 | BSD License | low |
 | attrs | 26.1.0 | MIT | low |
 | authlib | 1.9.5 | BSD-3-Clause | low |
-| av | 14.2.0 | BSD-3-Clause | low |
+| av | 18.1.1 | BSD-3-Clause | low |
 | backoff | 2.2.1 | MIT License | low |
 | bcrypt | 5.0.0 | Apache Software License | low |
 | beartype | 0.23.1 | MIT License | low |
@@ -233,7 +233,7 @@
 | tenacity | 9.1.4 | Apache-2.0 | low |
 | tqdm | 4.70.1 | MPL-2.0 AND MIT | low |
 | trafilatura | 2.4.0 | Apache-2.0 | low |
-| tree-sitter | 0.27.0 | MIT | low |
+| tree-sitter | 0.25.2 | MIT | low |
 | tree-sitter-javascript | 0.25.0 | MIT | low |
 | tree-sitter-typescript | 0.23.2 | MIT | low |
 | truststore | 0.10.5 | MIT | low |

@@ -441,7 +441,6 @@ CREATE TABLE IF NOT EXISTS routine_missed_digests (
 """
 
 
-
 def default_routines_db() -> str:
     from src.tasks._queue_paths import resolve_queue_file
 
@@ -513,7 +512,6 @@ class RoutineStore(SqliteCloseMixin):
                     "ALTER TABLE routines ADD COLUMN space_id TEXT"
                 )
             self._conn.commit()
-
 
     # ── 例程 ──
 
@@ -1017,7 +1015,7 @@ def notify_chat(text: str) -> bool:
 
 
 def audit_routine_event(action: str, *, principal_id: str, outcome: str,
-           details: Dict[str, Any], correlation_id: str) -> None:
+                        details: Dict[str, Any], correlation_id: str) -> None:
     try:
         from src.kernels.audit import AuditEventType, AuditScope, log_event
 

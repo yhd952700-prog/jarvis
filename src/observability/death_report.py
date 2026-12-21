@@ -59,10 +59,8 @@ DEATH_KINDS = (
 PROCESS_KINDS = ("gateway", "runner", "worker", "scheduler", "watchdog", "other")
 
 
-
 def _compact_ts(when: datetime | None = None) -> str:
     return (when or datetime.now(UTC)).strftime("%Y%m%dT%H%M%SZ")
-
 
 
 def _signal_name(number: int | None) -> str | None:

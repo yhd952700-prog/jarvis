@@ -603,7 +603,6 @@ def aggregate(
     }
 
 
-
 def build_preassigned_graph(
     goal_id: str,
     description: str,

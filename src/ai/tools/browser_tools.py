@@ -1165,7 +1165,6 @@ def verify_browser_approval(
 # ----------------------------------------------------------------------
 
 
-
 def _session(session: Any = None) -> BrowserSession:
     return session if isinstance(session, BrowserSession) else get_default_session()
 

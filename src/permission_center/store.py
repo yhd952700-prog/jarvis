@@ -239,8 +239,6 @@ CREATE INDEX IF NOT EXISTS idx_audit_ts ON audit_events(ts);
 """
 
 
-
-
 class PermissionCenterStore:
     def __init__(self, db_path: Optional[str] = None) -> None:
         self.db_path = db_path or default_db_path()

@@ -17,7 +17,7 @@ import os
 import shutil
 import subprocess
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, Optional
 
 _TIMEOUT = 600
 
@@ -113,8 +113,8 @@ def explain(space_id: str, concept: str,
                if needle in str(n.get("label", "")).lower().rstrip("()")
                or needle in str(n.get("id", "")).lower()]
     ids = {n.get("id") for n in matched}
-    links = [l for l in data.get("links", [])
-             if l.get("source") in ids or l.get("target") in ids]
+    links = [link for link in data.get("links", [])
+             if link.get("source") in ids or link.get("target") in ids]
     return {"space_id": space_id, "concept": concept,
             "nodes": matched, "links": links,
             "found": bool(matched)}
@@ -124,7 +124,7 @@ def callers(space_id: str, concept: str,
             base: Optional[Path] = None) -> Dict[str, Any]:
     result = explain(space_id, concept, base)
     ids = {n.get("id") for n in result["nodes"]}
-    result["links"] = [l for l in result["links"]
-                       if l.get("target") in ids
-                       and l.get("relation") == "calls"]
+    result["links"] = [link for link in result["links"]
+                       if link.get("target") in ids
+                       and link.get("relation") == "calls"]
     return result

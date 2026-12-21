@@ -25,7 +25,6 @@ from .interfaces import (
 )
 
 
-
 class ManifestEvidenceAdapter(EvidenceAdapter):
     """Seals / opens manifest evidence using a configured timestamp provider."""
 

@@ -13,6 +13,7 @@ import type {
   RichTextHandle,
   RichTextProps,
 } from "./rich-text";
+import { lazyImport } from "./lazy-chunk";
 
 export type { RichSource };
 
@@ -24,8 +25,7 @@ let richTextModule: Promise<RichTextModule> | null = null;
 
 export function loadRichText(): Promise<RichTextModule> {
   if (!richTextModule) {
-    const url = new URL("assets/rich-text.js", document.baseURI).href;
-    richTextModule = import(/* @vite-ignore */ url) as Promise<RichTextModule>;
+    richTextModule = lazyImport<RichTextModule>("rich-text.js");
     // A failed load must not poison later mounts (e.g. assets
     // become reachable); clear the cache so the next mount retries.
     richTextModule.catch(() => {

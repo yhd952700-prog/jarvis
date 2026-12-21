@@ -36,6 +36,8 @@ _QUOTE_CHARS = str.maketrans("", "", "'\"\\")
 def _names_power_word(text: str) -> bool:
     """A cheap gate before any parsing; quote and backslash pieces (`re"b"oot`) are joined first."""
     return bool(_POWER_WORD_RE.search(text.translate(_QUOTE_CHARS)))
+
+
 _WORD_RE = re.compile(r"""\s*+((?:"(?:[^"\\]|\\.)*+"|'[^']*+'|[^\s"']++)++)""")
 _SYSTEM_BIN_DIRS = frozenset({"", "/bin", "/usr/bin", "/usr/local/bin", "/sbin", "/usr/sbin"})
 # `-G` prints the resolved config, `-V` the version, `-N` runs no command, `-O` sends a control request.

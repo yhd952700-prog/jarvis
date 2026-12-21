@@ -61,7 +61,6 @@ class BundleError(Exception):
         self.status_code = status_code
 
 
-
 def _unb64(text: Any) -> bytes:
     if not isinstance(text, str) or not text:
         raise BundleError("BUNDLE_INVALID", "凭据包无效或口令错误")

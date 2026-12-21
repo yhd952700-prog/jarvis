@@ -350,7 +350,7 @@ async def wait_state(ws, predicate, timeout_s: float) -> dict:
 
 
 async def boot_ui2(ws) -> str | None:
-    """定位 ui2 工作台（根入口优先，JARVIS_DEFAULT_ENTRY=console 时 /ui2/）。
+    """定位 ui2 工作台（根入口优先，其次 /ui2/ 别名）。
 
     找不到 .app 壳即返回 None —— 调用方 fail-closed，绝不把别的表面
     当 ui2 审（2026-12-18 CI 教训：根入口切 ui2 后旧脚本把同一欢迎页

@@ -64,7 +64,7 @@ def _load_tantivy():
 def tantivy_status() -> Dict[str, Any]:
     """检索引擎状态（设置/状态面呈现；不可用如实标，不编造）。"""
     try:
-        tantivy = _load_tantivy()
+        _load_tantivy()
     except FullTextUnavailable as exc:
         return {
             "engine": "tantivy",

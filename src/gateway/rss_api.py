@@ -68,7 +68,7 @@ def rss_status(space_id: str = Query(...),
 def list_subscriptions(
         space_id: str = Query(...),
         ctx: AccountContext = Depends(require_account_principal),
-        ) -> Dict[str, Any]:
+) -> Dict[str, Any]:
     require_space_context(ctx, space_id)
     rows = _call(rss.list_subscriptions, space_id=space_id)
     return {"subscriptions": rows, "total": len(rows)}
@@ -78,7 +78,7 @@ def list_subscriptions(
 def create_subscription(
         body: SubscriptionCreate,
         ctx: AccountContext = Depends(require_write_account_principal),
-        ) -> Dict[str, Any]:
+) -> Dict[str, Any]:
     require_space_context(ctx, body.space_id, SPACE_WRITE_ROLES)
     return _call(rss.add_subscription, space_id=body.space_id,
                  name=body.name, url=body.url,
@@ -90,7 +90,7 @@ def create_subscription(
 def update_subscription(
         sub_id: str, body: SubscriptionUpdate,
         ctx: AccountContext = Depends(require_write_account_principal),
-        ) -> Dict[str, Any]:
+) -> Dict[str, Any]:
     require_space_context(ctx, body.space_id, SPACE_WRITE_ROLES)
     return _call(rss.update_subscription, sub_id, space_id=body.space_id,
                  name=body.name, url=body.url,
@@ -102,7 +102,7 @@ def update_subscription(
 def delete_subscription(
         sub_id: str, space_id: str = Query(...),
         ctx: AccountContext = Depends(require_write_account_principal),
-        ) -> Dict[str, Any]:
+) -> Dict[str, Any]:
     require_space_context(ctx, space_id, SPACE_WRITE_ROLES)
     return _call(rss.delete_subscription, sub_id, space_id=space_id)
 
@@ -111,7 +111,7 @@ def delete_subscription(
 def fetch_subscription(
         sub_id: str, body: FetchBody,
         ctx: AccountContext = Depends(require_write_account_principal),
-        ) -> Dict[str, Any]:
+) -> Dict[str, Any]:
     require_space_context(ctx, body.space_id, SPACE_WRITE_ROLES)
     return _call(rss.fetch_subscription, sub_id, space_id=body.space_id)
 

@@ -287,8 +287,6 @@ def _json_dumps(value: Any) -> str:
         return "null"
 
 
-
-
 def _resolve_assignee(entry: Dict[str, Any]) -> Tuple[str, str, str]:
     """从 goal / step 记录里取负责人：``(type, id, name)``。
 
@@ -688,8 +686,6 @@ class TaskLedger(SqliteTxMixin):
                 self._conn = None
             rollback_file(self._db_path, backup_path)
             self._ensure_schema()
-
-
 
     # ── 写穿透自检 / 补偿 ───────────────────────────────────
 

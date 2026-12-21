@@ -132,5 +132,3 @@ def get_settings(context=Depends(_principal)) -> Dict[str, Any]:
 def put_settings(body: PetSettingsBody, context=Depends(_principal)) -> Dict[str, Any]:
     patch = {k: v for k, v in body.model_dump().items() if v is not None}
     return set_pet_settings(context.principal, patch)
-
-

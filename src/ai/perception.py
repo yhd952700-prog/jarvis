@@ -393,7 +393,6 @@ def _extract_video_frames(data: bytes, max_frames: int):
         from src.common.engines import EngineUnavailableError
         raise EngineUnavailableError(
             "视频解码还没装好（PyAV），无法理解视频。") from exc
-    from PIL import Image
     container = av.open(_io.BytesIO(data))
     stream = next((s for s in container.streams if s.type == "video"),
                   None)

@@ -69,7 +69,6 @@ class SqliteConfirmationBroker(SqliteCloseMixin):
         with self._conn:
             self._conn.executescript(_QUEUE_SCHEMA)
 
-
     # ---------------------------------------------------------------- 签发
     def issue(
         self,
@@ -205,5 +204,3 @@ class SqliteConfirmationBroker(SqliteCloseMixin):
                 expires_at=float(row["expires_at"]),
             ),
         )
-
-

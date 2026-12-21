@@ -8,8 +8,12 @@
   age 继续管导出归档加密。
 - 恢复后必须按清单逐文件 SHA-256 对账才算成功，不只看引擎 rc
   （实测一例高负载恢复缺文件被 rc 淹没）。
-- 二进制随包形态：官方单 exe（Windows zip 13.9MB）；未随包时
-  status 如实报未安装，绝不假装增量已启用。
+- 二进制随包形态（B09 已接通）：官方单 exe 钉版 0.20.0，构建时
+  stage_payload.copy_restic 按 packaging/restic-manifest.json 的
+  官方归档 sha256 校验后解进 runtime-restic/restic.exe（BSD-2
+  全文同目录）；运行期优先认随包路径，其次 JARVIS_RESTIC_BIN，
+  最后系统 PATH。未随包/未安装时 status 如实报未安装，绝不
+  假装增量已启用。
 """
 from __future__ import annotations
 
@@ -24,16 +28,32 @@ RESTIC_VERSION = "0.20.0"
 RESTIC_LICENSE = "BSD-2-Clause"
 
 
+def _bundled_candidates() -> list[Path]:
+    """随包 restic 候选路径（程序根 runtime-restic/，B09）。"""
+    root = Path(__file__).resolve().parents[2]
+    return [root / "runtime-restic" / "restic.exe",
+            root / "runtime-restic" / "restic"]
+
+
 def restic_binary() -> str | None:
-    """随包/系统 restic 路径；找不到返回 None（诚实未安装）。"""
+    """随包/系统 restic 路径；找不到返回 None（诚实未安装）。
+
+    顺序：JARVIS_RESTIC_BIN 显式覆盖 > 随包 runtime-restic >
+    系统 PATH。随包版是 sha256 钉版校验过的官方 0.20.0，
+    系统版版本不受控，只作开发机兜底。
+    """
     env = os.environ.get("JARVIS_RESTIC_BIN", "").strip()
     if env and Path(env).exists():
         return env
+    for candidate in _bundled_candidates():
+        if candidate.is_file():
+            return str(candidate)
     return shutil.which("restic")
 
 
 def incremental_engine_status() -> dict:
     binary = restic_binary()
+    bundled = binary is not None and Path(binary) in _bundled_candidates()
     return {
         "engine": "restic",
         "version": RESTIC_VERSION,
@@ -41,6 +61,7 @@ def incremental_engine_status() -> dict:
         "selected": True,
         "binary_available": binary is not None,
         "binary_path": binary,
+        "bundled": bundled,
         "note": ("增量去重引擎已选 restic；二进制未随包/未安装时增量备份不启用，"
                  "现有 age 全量归档不受影响。" if binary is None else
                  "restic 二进制可用；清单与保留仍由 JARVIS 管。"),

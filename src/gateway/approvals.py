@@ -718,7 +718,7 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
                 status_code=409,
                 detail={"code": "approval_already_decided",
                         "message": f"该审批已是 {approval['status']}，"
-                                   "不能删除或失效"},
+                        "不能删除或失效"},
             )
         if str(approval.get("run_id") or ""):
             raise HTTPException(

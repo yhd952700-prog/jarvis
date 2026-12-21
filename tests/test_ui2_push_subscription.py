@@ -21,6 +21,12 @@ from _ui2_adapter import write_adapter as _write_adapter
 from _ui2_adapter import adapter_text as _adapter_text
 ADAPTER = _adapter_text()  # index 内嵌段（F-02 旧 fork 已删）
 INDEX = (ROOT / "ui2-workbench" / "index.html").read_text(encoding="utf-8")
+# 懒加载拆分后渲染标签在 secondary chunk（settings/skills/profile
+# island 编译产物），宿主钩子仍在 index：合并面等强断言，chunk
+# 本身零后端路径（单接缝不因拆分放宽）。
+SECONDARY = (ROOT / "ui2-workbench" / "assets" /
+             "secondary-islands.js").read_text(encoding="utf-8")
+SURFACE = INDEX + SECONDARY
 
 def _page_code(index):
     """清理版 adapter 内嵌同一文件：剥内嵌 adapter 段与注释后查页面代码。
@@ -53,7 +59,10 @@ def test_adapter_exports_push_methods():
 
 
 def test_index_push_ui_wired_single_seam():
-    for hook in ('"data-jc-card":"push"', "pushSubscribe", "pushUnsubscribe",
+    # push 卡槽位随 settings island 迁 secondary chunk（编译后带空格）
+    assert '"data-jc-card": "push"' in SECONDARY
+    assert "/v1/" not in SECONDARY  # 懒 chunk 同守单接缝
+    for hook in ("pushSubscribe", "pushUnsubscribe",
                  "pushDisableAll", "pushSendTest", "pushLoad",
                  "Notification.requestPermission",
                  "reg.pushManager.subscribe",

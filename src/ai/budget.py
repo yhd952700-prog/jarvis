@@ -130,6 +130,8 @@ def _iso(moment: datetime) -> str:
 def _clean_name(name: str) -> str:
     return clean_required_name(name, label="员工名", limit=_NAME_LIMIT,
                                error=BudgetError)
+
+
 def _optional_int(value: Any, label: str, *, maximum: int) -> Optional[int]:
     if value is None or value == "":
         return None

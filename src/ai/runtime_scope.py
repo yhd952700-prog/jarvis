@@ -23,9 +23,12 @@ default to ``can_administer=False`` (fail-closed).
 from __future__ import annotations
 
 import weakref
+from contextlib import contextmanager
 from contextvars import ContextVar, copy_context
 from dataclasses import dataclass, field, replace
-from typing import Any, Callable, NamedTuple, ParamSpec, TypeVar, cast
+from typing import Any, Callable, Iterator, NamedTuple, Optional, ParamSpec, TypeVar, cast
+
+from .runtime_self_protection import command_deletes_runtime
 
 _P = ParamSpec("_P")
 _R = TypeVar("_R")
@@ -137,7 +140,6 @@ class Scope:
     @property
     def is_global(self) -> bool:
         return self.space == GLOBAL_SPACE
-
 
     def for_turn(self, session: str, turn: str, fence: Fence) -> TurnScope:
         """This scope as one turn of *session*, run under *fence*."""
@@ -330,12 +332,6 @@ def carry(fn: Callable[_P, _R]) -> Callable[_P, _R]:
 # ---------------------------------------------------------------------------
 # JARVIS Space / approval layer (added on the ported Hermes core)
 # ---------------------------------------------------------------------------
-
-from contextlib import contextmanager
-from typing import Iterator, Optional
-
-from .runtime_self_protection import command_deletes_runtime
-
 
 def _audit_bind(space: str, agent_id: str, outcome: str, reason: str) -> None:
     """Capability-layer audit for scope binds (replaces the deleted

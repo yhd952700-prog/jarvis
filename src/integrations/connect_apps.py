@@ -467,6 +467,214 @@ class ConnectAppsService(SqlitePathConnectMixin):
             counts[item["status"]] = counts.get(item["status"], 0) + 1
         return counts
 
+    # -- B14 旧单条目迁移 -------------------------------------------
+    def migrate_legacy_entries(self, *, actor: str = "migration"
+                               ) -> Dict[str, Any]:
+        """旧 connections 单条目 -> connection_accounts 多账号。
+
+        等价迁移：凭证材料从旧 ref 复制到账号 ref 并读回校验、
+        归属 space/company 原样、visible_bots -> tool grant '*'
+        (allow/write，旧可见=可用语义)、status 原样映射
+        (connected/saved_unverified；invalid/not_connected 不迁
+        不冒充)。幂等：同 service+space 的 legacy 账号已存在即
+        跳过。旧条目保留（ui2 旧面未迁前只读投影，不删数据）；
+        撤销指纹命中的凭证拒绝迁移并如实计数。
+        """
+        migrated = skipped = blocked = 0
+        details: List[Dict[str, Any]] = []
+        with self._conn() as c:
+            try:
+                rows = c.execute(
+                    "SELECT * FROM connections ORDER BY service_id"
+                ).fetchall()
+            except Exception:
+                return {"migrated": 0, "skipped": 0, "blocked": 0,
+                        "details": []}
+        for row in rows:
+            service_id = str(row["service_id"])
+            status = str(row["status"] or "")
+            if status not in ("connected", "saved_unverified"):
+                skipped += 1
+                continue
+            label = f"legacy-{service_id}"
+            existing = [a for a in self.list_accounts(
+                service_id=service_id)
+                if a["label"] == label
+                and (a["space_id"] or None) == (row["space_id"] or None)
+                and a["status"] != "revoked"]
+            if existing:
+                skipped += 1
+                continue
+            legacy_ref = row["credential_ref"]
+            material = self.vault.get(legacy_ref) if legacy_ref else None
+            if not material:
+                blocked += 1
+                details.append({"service_id": service_id,
+                                "reason": "credential_missing"})
+                continue
+            fingerprint = credential_fingerprint(
+                service_id, _material_from_stored(material))
+            if self._is_revoked_fingerprint(fingerprint):
+                blocked += 1
+                details.append({"service_id": service_id,
+                                "reason": "revoked_fingerprint"})
+                continue
+            account = self.create_account(
+                service_id, label=label,
+                owner_principal=str(row["agent_id"] or ""),
+                space_id=row["space_id"], company_id=row["company_id"],
+                auth_method=str(row["auth_method"] or ""), actor=actor)
+            ref = f"connctr/{service_id}/{account['account_id']}"
+            self.vault.set(ref, material)
+            if self.vault.get(ref) != material:
+                blocked += 1
+                details.append({"service_id": service_id,
+                                "reason": "vault_verify_failed"})
+                continue
+            try:
+                self.vault.set_ownership(ref, None)
+            except (AttributeError, TypeError):
+                pass
+            with self._conn() as c:
+                self._set_status(
+                    c, account["account_id"], status,
+                    credential_ref=ref,
+                    credential_fingerprint=fingerprint,
+                    scopes=row["scopes"] or "[]",
+                    connected_at=row["connected_at"],
+                    health_detail="" if status == "connected"
+                    else "saved_unverified_upstream_not_verified")
+                self._audit(c, account["account_id"],
+                            "legacy_entry_migrated", actor,
+                            f"service={service_id} from=connections")
+            try:
+                bots = json.loads(row["visible_bots"] or "[]")
+            except (TypeError, ValueError):
+                bots = []
+            for bot in bots:
+                if str(bot).strip():
+                    self.set_tool_grant(
+                        account["account_id"], agent_id=str(bot),
+                        tool_id="*", access="write", policy="allow",
+                        actor=actor)
+            migrated += 1
+            details.append({"service_id": service_id,
+                            "account_id": account["account_id"]})
+        return {"migrated": migrated, "skipped": skipped,
+                "blocked": blocked, "details": details}
+
+    def _account_for_service(self, service_id: str,
+                             space_id: Optional[str] = None
+                             ) -> Optional[Dict[str, Any]]:
+        """服务级账号解析（执行面）：connected 优先；给定 space 时
+        只认本 Space 绑定或显式 space grant，跨 Space 不可见；
+        space_id=None 为 owner 不限域（旧 owner 路径语义）。"""
+        candidates = [a for a in self.list_accounts(
+            service_id=service_id) if a["status"] == "connected"]
+        if space_id is not None:
+            scoped = []
+            for a in candidates:
+                if a["space_id"] == space_id:
+                    scoped.append(a)
+                elif self._space_grant(a["account_id"], space_id):
+                    scoped.append(a)
+            candidates = scoped
+        return candidates[0] if candidates else None
+
+    def credential_material_for_service(
+            self, service_id: str,
+            space_id: Optional[str] = None) -> Optional[str]:
+        account = self._account_for_service(service_id, space_id)
+        if account is None or not account["credential_ref"]:
+            return None
+        return self.vault.get(account["credential_ref"])
+
+    def valid_access_token_for_service(
+            self, service_id: str, *,
+            space_id: Optional[str] = None, actor: str = "owner",
+            token_exchange: Optional[Callable] = None) -> str:
+        """账号面有效 token（旧 owner_access_token 等价）：过期用
+        refresh_token 换新并写回账号 ref；失败置账号 invalid 并
+        抛错，绝不静默返回过期 token。"""
+        from src.integrations.connection_center import TokenRefreshError
+        account = self._account_for_service(service_id, space_id)
+        if account is None:
+            raise TokenRefreshError(
+                f"连接 {service_id} 未处于已连接状态，无有效 token")
+        ref = account["credential_ref"]
+        raw = self.vault.get(ref) if ref else None
+        if not raw:
+            raise TokenRefreshError(
+                f"连接 {service_id} 凭据缺失，无法取 token")
+        try:
+            token = json.loads(raw)
+        except (TypeError, ValueError):
+            token = {"access_token": raw}
+        if not isinstance(token, dict):
+            raise TokenRefreshError(
+                f"连接 {service_id} 凭据损坏，无法取 token")
+        access = str(token.get("access_token") or token.get("api_key")
+                     or token.get("bot_token") or "")
+        expires_at = token.get("expires_at")
+        try:
+            expires_f = float(expires_at) if expires_at is not None else None
+        except (TypeError, ValueError):
+            expires_f = None
+        meta = PROVIDERS.get(service_id, {})
+        if access and expires_f is not None \
+                and expires_f > time.time() + 60:
+            return access
+        refresh = str(token.get("refresh_token") or "")
+        if access and expires_f is None and not refresh \
+                and meta.get("token_non_expiring"):
+            return access
+        if access and expires_f is None and not refresh \
+                and not meta.get("token_url"):
+            return access
+        if not refresh:
+            self._mark_account_invalid(account, actor, "no_refresh_token")
+            raise TokenRefreshError(
+                f"连接 {service_id} access token 已过期且无 "
+                "refresh_token，请重新授权")
+        import os as _os
+        payload = {"grant_type": "refresh_token",
+                   "refresh_token": refresh,
+                   "client_id": _os.environ.get(
+                       meta.get("client_id_env", ""), ""),
+                   "client_secret": _os.environ.get(
+                       meta.get("client_secret_env", ""), "")}
+        try:
+            new_token = token_exchange(payload) if token_exchange \
+                else self.center._default_token_exchange(
+                    meta["token_url"], payload)
+        except Exception as exc:
+            self._mark_account_invalid(account, actor, "exchange_error")
+            raise TokenRefreshError(
+                f"连接 {service_id} refresh 换新失败：{exc}") from exc
+        if not isinstance(new_token, dict) \
+                or not new_token.get("access_token"):
+            self._mark_account_invalid(
+                account, actor, "exchange_no_access_token")
+            raise TokenRefreshError(
+                f"连接 {service_id} refresh 换新失败：响应无 access_token")
+        merged = dict(new_token)
+        merged.setdefault("refresh_token", refresh)
+        if merged.get("expires_in") is not None:
+            try:
+                merged["expires_at"] = time.time() + float(
+                    merged["expires_in"])
+            except (TypeError, ValueError):
+                pass
+        self.vault.set(ref, json.dumps(merged))
+        return str(merged["access_token"])
+
+    def _mark_account_invalid(self, account, actor, detail):
+        with self._conn() as c:
+            self._set_status(c, account["account_id"], "invalid",
+                             health_detail=detail)
+            self._audit(c, account["account_id"], "refresh_failed",
+                        actor, detail)
+
     # -- 连接：API Key / OAuth ----------------------------------------
     def _store_credential(self, account: Dict[str, Any], stored: str,
                           material: str, scopes: List[str],
@@ -484,13 +692,13 @@ class ConnectAppsService(SqlitePathConnectMixin):
                 "该凭证已被撤销，旧凭证不可重新连接；请在服务商处"
                 "生成新凭证后再连。")
         ref = f"connctr/{account['service_id']}/{account['account_id']}"
-        ownership = ({"space_id": account["space_id"],
-                      "company_id": account["company_id"]}
-                     if account["space_id"] else None)
+        # B14 单权威：归属只在 connection_accounts DB 行，vault
+        # 只存凭证材料，不再双写 ownership sidecar；清除存量第二份。
+        self.vault.set(ref, stored)
         try:
-            self.vault.set(ref, stored, ownership=ownership)
-        except TypeError:
-            self.vault.set(ref, stored)
+            self.vault.set_ownership(ref, None)
+        except (AttributeError, TypeError):
+            pass
         now = time.time()
         status = "connected" if verified else "saved_unverified"
         with self._conn() as c:
@@ -1072,11 +1280,8 @@ class ConnectAppsService(SqlitePathConnectMixin):
             raise ToolNotAuthorizedError(decision)
         account = self._require(account_id)
         ref = account["credential_ref"]
-        eff_space = account["space_id"] or ""
-        try:
-            raw = self.vault.get(ref, space_id=eff_space) if ref else None
-        except TypeError:
-            raw = self.vault.get(ref) if ref else None
+        # B14 单权威：三级授权已按 DB 行归属裁定，vault 只存材料。
+        raw = self.vault.get(ref) if ref else None
         if not raw:
             self._open_incident(account_id, "credential_missing",
                                 "vault 中无凭据")
@@ -1163,11 +1368,8 @@ class ConnectAppsService(SqlitePathConnectMixin):
                 "upstream_checked": False, "local_ok": None,
                 "detail": f"status_{account['status']}_not_checked"}}
         ref = account["credential_ref"]
-        eff_space = account["space_id"] or ""
-        try:
-            raw = self.vault.get(ref, space_id=eff_space) if ref else None
-        except TypeError:
-            raw = self.vault.get(ref) if ref else None
+        # B14 单权威：三级授权已按 DB 行归属裁定，vault 只存材料。
+        raw = self.vault.get(ref) if ref else None
         local_ok, detail, kind = True, "local_credential_ok", ""
         if not raw and account["auth_method"] == LOCAL_RUNTIME_AUTH:
             # 无凭据本地运行时：本地面无凭据可查，健康只看注入的
@@ -1317,3 +1519,45 @@ class ConnectAppsService(SqlitePathConnectMixin):
                 "status_counts": counts,
                 "needs_attention": len(attention),
                 "open_incident_count": len(open_incidents)}
+
+
+def service_from_center(center: Any) -> ConnectAppsService:
+    """执行面入口：旧条目先等价迁入账号，再走账号面取用。"""
+    svc = ConnectAppsService(center)
+    try:
+        svc.migrate_legacy_entries(actor="execution-migration")
+    except Exception:  # noqa: BLE001 - 迁移失败账号面如实无连接
+        pass
+    return svc
+
+
+def account_token(center: Any, service_id: str,
+                  space_id: Optional[str] = None) -> str:
+    return service_from_center(center).valid_access_token_for_service(
+        service_id, space_id=space_id)
+
+
+def account_connected(center: Any, service_id: str,
+                      space_id: Optional[str] = None) -> bool:
+    svc = service_from_center(center)
+    return svc._account_for_service(service_id, space_id) is not None
+
+
+def slack_account_credentials(
+        center: Any, space_id: Optional[str] = None
+) -> Optional[Dict[str, str]]:
+    svc = service_from_center(center)
+    raw = svc.credential_material_for_service("slack", space_id)
+    if not raw:
+        return None
+    try:
+        stored = json.loads(raw)
+    except (TypeError, ValueError):
+        return None
+    if not isinstance(stored, dict):
+        return None
+    token = str(stored.get("access_token") or stored.get("bot_token") or "")
+    secret = str(stored.get("signing_secret") or "")
+    if not token or not secret:
+        return None
+    return {"bot_token": token, "signing_secret": secret}

@@ -1124,7 +1124,6 @@ def resolve_provider_with_fallback(
             visible_to=list(key_scope.visible_to),
             allow_unowned=key_scope.allow_unowned,
             allow_owners=list(key_scope.allow_owners),
-            allow_env_fallback=key_scope.is_root,
         )
 
     candidates: List[Optional[str]] = []
@@ -2519,5 +2518,3 @@ def delete_notice_endpoint(notice_id: str, context=Depends(_write_principal)) ->
         if owner and owner != context.principal and not context.is_root:
             raise deny(403, "ACCOUNT_SCOPE_DENIED", "只能删除自己的通知")
     return {"deleted": delete_notice(notice_id)}
-
-

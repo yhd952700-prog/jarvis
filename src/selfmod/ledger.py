@@ -72,7 +72,6 @@ class SelfModLedger(SqliteCloseMixin):
         self._conn.executescript(_SCHEMA)
         self._conn.commit()
 
-
     def create(
         self,
         *,

@@ -144,6 +144,9 @@ INSTALL_ROOTS = (
     "sidecar",
     "go-engine",
     "runtime-node",
+    # 增量去重引擎随包根（B09）：升级包整根携带钉版 restic，
+    # 否则升级后增量备份静默不启用或被白名单整包拒绝。
+    "runtime-restic",
     "packaging",
     "compliance",
     "assets",
@@ -190,6 +193,7 @@ _STRICT_PRUNE_ROOTS = (
     "sidecar",
     "go-engine",
     "runtime-node",
+    "runtime-restic",
 )
 
 #: 上一版安装清单：apply 成功后落 ``<data>/upgrade-state``，下一次升级以它为

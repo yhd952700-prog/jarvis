@@ -86,7 +86,6 @@ def default_workflow_path() -> str:
     )
 
 
-
 def new_approval_id() -> str:
     """Allocate an approval id ahead of the INSERT (Phase 1 item 2).
 
@@ -387,8 +386,6 @@ class WorkflowStore(SqliteTxMixin):
                 (str(SCHEMA_VERSION),),
             )
             conn.commit()
-
-
 
     # ── 定义 ────────────────────────────────────────────────
 

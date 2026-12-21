@@ -57,4 +57,3 @@ def build_test_broker(
         fail_closed_audit=fail_closed_audit,
     )
     return broker
-

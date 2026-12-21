@@ -69,6 +69,14 @@ DUAL_ENGINE_SBOM_REGISTRATION = (
 #: 构建时暂存的官方 Node 发行目录（node.exe + LICENSE，不入库）；
 #: 可用环境变量 JARVIS_NODE_RUNTIME_DIR 覆盖。CI 用 setup-node 钉版暂存。
 NODE_RUNTIME_STAGING_DIR = REPO_ROOT / "packaging" / "node-runtime"
+#: 增量去重引擎 restic 钉版清单 + 构建暂存（官方归档，不入库）；
+#: 可用环境变量 JARVIS_RESTIC_ARCHIVE 覆盖归档路径，下载暂存见
+#: packaging/fetch_restic.py（同清单 sha256 校验）。
+RESTIC_MANIFEST = REPO_ROOT / "packaging" / "restic-manifest.json"
+RESTIC_STAGING_DIR = REPO_ROOT / "packaging" / "restic-runtime"
+RESTIC_LICENSE_TEXT = (
+    REPO_ROOT / "packaging" / "licenses" / "restic-BSD-2-Clause.txt"
+)
 
 #: 上游 wheel **未随包**许可证文本的发行包：构建时把上游 LICENSE 原文补进
 #: ``*.dist-info/licenses/``。key 为 METADATA ``Name`` 的小写形式，
@@ -172,6 +180,11 @@ _INSTALL_REQUIRED_PATHS: tuple[str, ...] = (
     "runtime-node/LICENSE",
     "packaging/dual-engine-manifest.json",
     "compliance/DUAL-ENGINE-SBOM.json",
+    # 增量去重引擎随包必备（B09）：钉版 restic 单 exe + BSD-2 全文 +
+    # 钉版清单，缺一即增量备份静默不启用，装后自检必须拦住。
+    "runtime-restic/restic.exe",
+    "runtime-restic/LICENSE",
+    "packaging/restic-manifest.json",
 )
 
 #: ``config/`` 里绝不进包的东西：凭据、身份登记表、私钥、容器环境变量。
@@ -958,6 +971,84 @@ def copy_ui2_workbench(app_dir: Path) -> int:
         UI2_WORKBENCH_DIR, app_dir / "ui2-workbench",
         extra_ignore=("build-single-file.py", "single-file.html"),
     )
+
+def copy_restic(
+    app_dir: Path,
+    *,
+    require: bool = True,
+    archive_path: Path | None = None,
+    manifest_path: Path | None = None,
+) -> Dict[str, Any]:
+    """把钉版 restic 官方归档校验后解进安装树（B09 二进制随包）。
+
+    真相源是 ``packaging/restic-manifest.json``：版本 0.20.0、
+    BSD-2-Clause、官方归档 sha256 钉版。归档由
+    ``JARVIS_RESTIC_ARCHIVE`` 或 ``packaging/restic-runtime/`` 提供
+    （下载暂存见 fetch_restic.py），本体不入库。Windows payload
+    （``require=True``）缺失或 sha256 不符即中止出包，绝不静默出
+    一个增量备份不启用的包；探测树 ``require=False`` 如实登记
+    skipped-missing、不复制冒充。解出单 exe 落
+    ``runtime-restic/restic.exe``，BSD-2 全文落
+    ``runtime-restic/LICENSE``，钉版清单随包于
+    ``packaging/restic-manifest.json``。
+    """
+    import zipfile
+
+    manifest_file = Path(manifest_path) if manifest_path else RESTIC_MANIFEST
+    try:
+        manifest = json.loads(manifest_file.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise SystemExit(
+            f"packaging/restic-manifest.json 无法解析：{exc}，拒绝出包。"
+        ) from exc
+    archive = (manifest.get("archives") or {}).get("windows_amd64") or {}
+    if manifest.get("version") != "0.20.0" or \
+            manifest.get("license") != "BSD-2-Clause" or \
+            not archive.get("sha256") or not archive.get("member"):
+        raise SystemExit("restic 钉版清单漂移（版本/许可证/哈希），拒绝出包。")
+    if archive_path is None:
+        env = os.environ.get("JARVIS_RESTIC_ARCHIVE", "").strip()
+        archive_path = Path(env) if env else (
+            RESTIC_STAGING_DIR / str(archive.get("file") or ""))
+    archive_path = Path(archive_path)
+    if not archive_path.is_file():
+        if require:
+            raise SystemExit(
+                f"restic 官方归档缺失：{archive_path} 不存在，拒绝出包"
+                "（先跑 python packaging/fetch_restic.py 下载暂存，"
+                "或设 JARVIS_RESTIC_ARCHIVE 指向已校验归档）。")
+        return {"restic_version": manifest["version"],
+                "restic_runtime": "skipped-missing"}
+    digest = hashlib.sha256(archive_path.read_bytes()).hexdigest()
+    if digest != archive["sha256"]:
+        raise SystemExit(
+            f"restic 归档 sha256 不符：实得 {digest}，清单钉版 "
+            f"{archive['sha256']}，拒绝出包。")
+    try:
+        with zipfile.ZipFile(archive_path) as zf:
+            payload = zf.read(archive["member"])
+    except (OSError, KeyError, zipfile.BadZipFile) as exc:
+        raise SystemExit(
+            f"restic 归档内找不到 {archive['member']}：{exc}，拒绝出包。"
+        ) from exc
+    if not RESTIC_LICENSE_TEXT.is_file():
+        raise SystemExit(
+            f"restic 许可证全文缺失：{RESTIC_LICENSE_TEXT}，拒绝出包。")
+    dest_dir = app_dir / "runtime-restic"
+    if dest_dir.is_symlink():
+        raise SystemExit("payload runtime-restic 是符号链接，拒绝出包。")
+    if dest_dir.exists():
+        shutil.rmtree(dest_dir)
+    dest_dir.mkdir(parents=True)
+    (dest_dir / "restic.exe").write_bytes(payload)
+    shutil.copyfile(RESTIC_LICENSE_TEXT, dest_dir / "LICENSE")
+    manifest_dest = app_dir / "packaging" / "restic-manifest.json"
+    manifest_dest.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(manifest_file, manifest_dest)
+    return {"restic_version": manifest["version"],
+            "restic_runtime": "bundled",
+            "restic_sha256": digest}
+
 
 def copy_sidecar(
     app_dir: Path,
@@ -2280,15 +2371,23 @@ def build(out_dir: Path, version: str, prune: bool = True,
         shutil.copy2(source, app_dir / name)
         print(f"      {name} -> 1 个文件")
 
-    print("[3/5] 复制驾驶舱构建产物与脚本")
-    if not (console_src / "index.html").is_file():
+    print("[3/5] 复制工作台与脚本（ui2 必查、旧 console present-only）")
+    # console 十查·测试/打包（patch3 分片1）：ui2 是唯一前端权威且
+    # copy_ui2_workbench 硬门在下；旧 console 只作回滚面 present-only
+    # 入包——默认来源缺席（删树批状态）不得挡 ui2-only 打包，显式
+    # --console-dist 指坏目录仍 fail-closed（操作者意图明确）。
+    console_present = (console_src / "index.html").is_file()
+    if not console_present and console_dist:
         raise SystemExit(
             f"驾驶舱构建产物缺失：{console_src}/index.html\n"
-            "默认来源是仓库根 console/ 正典 dist；如需换源请用 --console-dist 指定。"
+            "显式 --console-dist 指向的目录无 index.html，拒绝出包。"
         )
-    console_count = _copy_tree(console_src, app_dir / "console")
-    print(f"      console  -> {console_count} 个文件（来源 {console_src}）")
-    if console_src == CANONICAL_CONSOLE_DIST:
+    if console_present:
+        console_count = _copy_tree(console_src, app_dir / "console")
+        print(f"      console  -> {console_count} 个文件（来源 {console_src}）")
+    else:
+        print("      console  -> 缺席跳过（ui2-only 包，旧回滚面已退役）")
+    if console_present and console_src == CANONICAL_CONSOLE_DIST:
         # 正典口径：给 payload 副本写 canonical-dist 来源记录，打包端据此
         # 对仓库正典树逐字节验锚。跟踪树本身不写任何文件。
         packaging_dir = str(Path(__file__).resolve().parent)
@@ -2325,13 +2424,19 @@ def build(out_dir: Path, version: str, prune: bool = True,
     )
     stamp_text = json.dumps(console_stamp, ensure_ascii=False, indent=2) + "\n"
     (app_dir / FRONTEND_CONTRACT_RELPATH).write_text(stamp_text, encoding="utf-8")
-    # 过渡镜像：旧校验器只认 console/console-contract.json，两处逐字节一致。
-    (app_dir / CONTRACT_RELPATH).write_text(stamp_text, encoding="utf-8")
+    if console_present:
+        # 过渡镜像：旧校验器只认 console/console-contract.json，
+        # 两处逐字节一致；ui2-only 包无旧面，不写镜像（校验器
+        # ui2-only 形态已实证可验，test_upgrade_console_contract）。
+        (app_dir / CONTRACT_RELPATH).write_text(stamp_text, encoding="utf-8")
     print(
         f"      前端契约签章 -> api_contract={console_stamp['api_contract']}，"
-        f"console {console_stamp['console_files']} 个文件，"
-        f"ui2 {console_stamp['ui2_files']} 个文件"
+        f"console {console_stamp.get('console_files', 0)} 个文件，"
+        f"ui2 {console_stamp.get('ui2_files', 0)} 个文件"
     )
+    restic_info = copy_restic(app_dir)
+    print(f"      restic   -> {restic_info['restic_version']} "
+          f"（{restic_info['restic_runtime']}，runtime-restic/restic.exe）")
     sidecar_info = copy_sidecar(app_dir)
     print(f"      sidecar  -> {sidecar_info['sidecar_files']} 个文件"
           f"（v{sidecar_info['sidecar_version']}）+ runtime-node "

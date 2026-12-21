@@ -37,11 +37,11 @@ _TIME = (
 # 年优先形状：ISO / Y/M/D / 紧凑 YYYYMMDD / 月份名
 _YEARFIRST = re.compile(
     r"^(?:"
-    r"\d{4}[-/]\d{1,2}[-/]\d{1,2}" + _TIME +
-    r"|\d{8}"
-    r"|[A-Za-z]{3,9}\s+\d{1,2}(?:st|nd|rd|th)?,?\s+\d{4}" + _TIME +
-    r"|\d{1,2}(?:st|nd|rd|th)?[- ][A-Za-z]{3,9}[- ,]+\d{4}" + _TIME +
-    r")$"
+    r"\d{4}[-/]\d{1,2}[-/]\d{1,2}" + _TIME
+    + r"|\d{8}"
+    r"|[A-Za-z]{3,9}\s+\d{1,2}(?:st|nd|rd|th)?,?\s+\d{4}" + _TIME
+    + r"|\d{1,2}(?:st|nd|rd|th)?[- ][A-Za-z]{3,9}[- ,]+\d{4}" + _TIME
+    + r")$"
 )
 # 斜杠日优先形状（旧契约 d/m/Y 优先、m/d 回落）
 _DAYFIRST = re.compile(r"^\d{1,2}/\d{1,2}/\d{4}" + _TIME + r"$")

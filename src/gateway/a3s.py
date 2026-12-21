@@ -256,7 +256,8 @@ def add_custom_endpoint(owner: str, name: str, base_url: str, model: str,
         raise ValueError("自定义地址目前只支持 OpenAI 兼容协议")
     endpoint_id = str(uuid.uuid4())
     store = _model_store()
-    encrypted = store._encrypt_secret(endpoint_id, raw_key)
+    # B23：待确认 Key 材料只进 vault，状态文件只留引用。
+    credential_ref = store._store_credential(endpoint_id, raw_key)
     record = {
         "id": endpoint_id,
         "owner": str(owner),
@@ -265,7 +266,7 @@ def add_custom_endpoint(owner: str, name: str, base_url: str, model: str,
         "host": (urlparse(url).hostname or "").lower(),
         "model": clean_model,
         "provider": proto,
-        "api_key_enc": encrypted,
+        "credential_ref": credential_ref,
         "api_key_masked": _mask_key(raw_key),
         "status": "pending",
         "model_config_id": None,
@@ -315,7 +316,11 @@ def confirm_custom_endpoint(owner: str, endpoint_id: str) -> Dict[str, Any]:
         return {**_public_endpoint(record), "message": "这个地址已经确认生效了，不用再点一次。"}
     store = _model_store()
     try:
-        plain = store._decrypt_secret(str(record["id"]), str(record.get("api_key_enc") or ""))
+        if record.get("credential_ref"):
+            plain = store._vault_store().get(str(record["credential_ref"]))
+        else:  # 旧待确认记录的密文字段（迁移前形态，只读兼容）
+            plain = store._decrypt_secret(
+                str(record["id"]), str(record.get("api_key_enc") or ""))
     except ModelConfigError as exc:
         return {"ok": False, "id": str(endpoint_id), "status": "pending",
                 "message": f"确认没成：存着的 Key 解不开了（{exc}）。请删掉这条，重新添加一次。"}
@@ -343,6 +348,11 @@ def confirm_custom_endpoint(owner: str, endpoint_id: str) -> Dict[str, Any]:
     record["model_config_id"] = str(created.get("id") or "")
     record["confirmed_at"] = _now_iso()
     record.pop("api_key_enc", None)
+    if record.pop("credential_ref", None):
+        try:
+            store._vault_store().delete(store._ref_for(str(record["id"])))
+        except Exception:  # noqa: BLE001 - 已确认生效，清理失败只告警
+            pass
     save_state(state)
     return {
         **_public_endpoint(record),

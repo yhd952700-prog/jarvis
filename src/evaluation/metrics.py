@@ -19,10 +19,39 @@ from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
 
-# rouge_score/sacrebleu 延迟导入：sacrebleu 拉 nltk->numpy 链，Windows 冷启动
-# 实测把网关健康门拖过 240s（2026-12-21 runner）；只在真算指标时导入。
-
 from src.common.percentile import percentile as _percentile_value
+
+
+class MetricsDependencyUnavailable(RuntimeError):
+    """文本指标依赖（rouge-score / sacrebleu）未安装或不可用。
+
+    这两个包是 pyproject 核心依赖，但只服务评估指标面：缺包时网关
+    必须能起（2026-12-21 审计 P0-2：硬 import 曾让整个网关起不来），
+    只有真正调用 BLEU/ROUGE 时才如实报错，绝不编分数。缺失状态由
+    ``src.common.dependency_probe`` 在健康面降级列明。
+    """
+
+
+def _load_bleu():
+    try:
+        from sacrebleu.metrics import BLEU
+    except Exception as exc:  # noqa: BLE001 - 缺失即如实报错，不编分数
+        raise MetricsDependencyUnavailable(
+            f"sacrebleu 未安装或不可用（{type(exc).__name__}: {exc}），"
+            "BLEU 指标不可用"
+        ) from exc
+    return BLEU
+
+
+def _load_rouge_scorer():
+    try:
+        from rouge_score import rouge_scorer
+    except Exception as exc:  # noqa: BLE001 - 缺失即如实报错，不编分数
+        raise MetricsDependencyUnavailable(
+            f"rouge-score 未安装或不可用（{type(exc).__name__}: {exc}），"
+            "ROUGE 指标不可用"
+        ) from exc
+    return rouge_scorer
 
 
 class MetricCategory(str, Enum):
@@ -123,9 +152,7 @@ def bleu_score(
             raise ValueError("weights must sum to 1")
     if not reference.strip() or not hypothesis.strip():
         return 0.0
-    from sacrebleu.metrics import BLEU
-
-    metric = BLEU(
+    metric = _load_bleu()(
         lowercase=True,
         smooth_method="exp",
         max_ngram_order=max_n,
@@ -153,9 +180,7 @@ def _rouge(reference: str, hypothesis: str, rouge_type: str) -> Dict[str, float]
     """
     if not reference.strip() or not hypothesis.strip():
         return {"precision": 0.0, "recall": 0.0, "f1": 0.0}
-    from rouge_score import rouge_scorer
-
-    scorer = rouge_scorer.RougeScorer([rouge_type], use_stemmer=False)
+    scorer = _load_rouge_scorer().RougeScorer([rouge_type], use_stemmer=False)
     score = scorer.score(reference, hypothesis)[rouge_type]
     return {
         "precision": float(score.precision),
@@ -427,9 +452,7 @@ def code_bleu(
     hyp_tokens = re.findall(token_pattern, hypothesis)
     if not ref_tokens or not hyp_tokens:
         return 0.0
-    from sacrebleu.metrics import BLEU
-
-    metric = BLEU(
+    metric = _load_bleu()(
         lowercase=False,
         tokenize="none",
         smooth_method="exp",

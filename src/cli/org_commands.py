@@ -20,8 +20,6 @@ from typing import Any, Dict, List, Optional
 from src.common.env_parse import demo_seed_enabled as _demo_seed_enabled
 
 
-
-
 class OrgRole(str, Enum):
     """Organizational role levels."""
     INDIVIDUAL_CONTRIBUTOR = "individual_contributor"

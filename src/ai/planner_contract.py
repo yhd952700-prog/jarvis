@@ -225,7 +225,7 @@ class ExecutableAwareDecomposer:
                 goal_id=getattr(goal, "id", None))
         if status == "input":
             index = verdict.get("task_index")
-            task = (tasks or [])[index] if isinstance(index, int)                 and 0 <= index < len(tasks or []) else None
+            task = (tasks or [])[index] if isinstance(index, int) and 0 <= index < len(tasks or []) else None
             raise PlannerInputError(
                 verdict.get("capability_id"),
                 getattr(task, "name", "<unnamed>"),

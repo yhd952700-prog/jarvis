@@ -33,6 +33,7 @@ BACKEND_KIND_ENV = "JARVIS_AUTOMATION_BACKEND_KIND"
 #: 不冒充真机）。browser / android 未实现不放行。
 SUPPORTED_BACKENDS: Tuple[str, ...] = (BackendKind.NATIVE.value,)
 
+
 @dataclass(frozen=True)
 class GateDecision:
     """闸门判决。``allowed`` 仅在四个闸同时打开时为 True。"""

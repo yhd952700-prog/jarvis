@@ -32,7 +32,7 @@ from .account_context import (
 )
 from .connection_center import get_center
 from .idempotency import idempotent_response
-from .space_guard import effective_space_scope
+from .space_guard import effective_space_scope, require_space_context
 
 router = APIRouter(prefix="/v1/connect-apps", tags=["connect-apps"])
 callback_router = APIRouter(prefix="/v1/connect-apps",
@@ -47,6 +47,12 @@ def get_service() -> ConnectAppsService:
         from .permission_center_api import get_service as _pc
         _service = ConnectAppsService(
             get_center(), permission_service=_pc())
+        # B14：旧单条目一次性等价迁入多账号（幂等；失败不阻断，
+        # 旧条目保留只读投影，计数进审计/日志）。
+        try:
+            _service.migrate_legacy_entries(actor="startup-migration")
+        except Exception:  # noqa: BLE001 - 迁移失败不挡服务
+            pass
     return _service
 
 
@@ -100,6 +106,18 @@ def _list_filters(context: AccountContext, space_id: Optional[str]):
         "is_root": context.is_root,
         "space_id": eff,
     }
+
+
+@router.post("/migrate-legacy")
+def migrate_legacy(context: AccountContext = Depends(
+        require_write_account_principal)) -> Dict[str, Any]:
+    """B14 旧单条目迁多账号（幂等，根账号触发）。"""
+    if not context.is_root:
+        raise HTTPException(403, detail={
+            "code": "root_required",
+            "message": "旧条目迁移仅限根账号触发"})
+    return get_service().migrate_legacy_entries(
+        actor=context.principal)
 
 
 @router.get("/summary")
@@ -195,7 +213,7 @@ def _activepieces_status(context: AccountContext,
 def activepieces_status(
         space_id: Optional[str] = Query(default=None, max_length=200),
         context: AccountContext = Depends(require_account_principal)
-        ) -> Dict[str, Any]:
+) -> Dict[str, Any]:
     return _activepieces_status(context, space_id)
 
 
@@ -237,6 +255,66 @@ def activepieces_connect(
         raise _err(exc) from None
     return {**_activepieces_status(context, body.space_id),
             "account_id": account["account_id"]}
+
+
+def _space_store():
+    from src.company_space import get_company_space_store
+    return get_company_space_store()
+
+
+class ActivepiecesExecuteIn(BaseModel):
+    account_id: str = Field(..., min_length=1, max_length=200)
+    agent_id: str = Field(..., min_length=1, max_length=200)
+    space_id: str = Field(..., min_length=1, max_length=200)
+    method: str = Field(default="GET", max_length=10)
+    url: str = Field(..., min_length=1, max_length=2000)
+    headers: Dict[str, str] = Field(default_factory=dict)
+    query_params: Dict[str, Any] = Field(default_factory=dict)
+    json_body: Optional[Any] = None
+
+
+@router.post("/activepieces/execute")
+def activepieces_execute(
+        body: ActivepiecesExecuteIn,
+        context: AccountContext = Depends(
+            require_write_account_principal)) -> Dict[str, Any]:
+    """B15 扩面：piece-http 真执行生产入口（此前 execute 只有
+    测试调用）。唯一通道仍 connect_apps：L1 账号归属 ->
+    SpaceContext 服务端解析 -> adapter 内 authorize 三级授权+
+    permission_center（写=对外发送敏感恒问）-> loopback-only
+    piece 子进程。不建第二 Workflow 引擎，Activepieces 在此
+    只是连接器 piece 执行面，工作流权威仍 src/workflow。"""
+    _own_account(context, body.account_id)
+    ctx = require_space_context(context, body.space_id)
+    from src.integrations.activepieces.adapter import (
+        ActivepiecesDenied, ActivepiecesPolicyError,
+        ActivepiecesRuntimeError, execute_http_request,
+    )
+    try:
+        result = execute_http_request(
+            get_service(), body.account_id, ctx, store=_space_store(),
+            agent_id=body.agent_id, method=body.method, url=body.url,
+            headers=body.headers, query_params=body.query_params,
+            json_body=body.json_body)
+    except ActivepiecesDenied as exc:
+        raise HTTPException(403, detail={
+            "code": "activepieces_denied", "message": str(exc),
+            "approval_request_id": exc.approval_request_id}) from None
+    except ActivepiecesPolicyError as exc:
+        raise HTTPException(400, detail={
+            "code": "activepieces_policy", "message": str(exc)}) from None
+    except ActivepiecesRuntimeError as exc:
+        raise HTTPException(503, detail={
+            "code": "activepieces_runtime", "message": str(exc)}) from None
+    return {
+        "status": result.status, "headers": result.headers,
+        "body": result.body, "piece": result.piece,
+        "piece_version": result.piece_version,
+        "space_id": result.space_id,
+        "principal_id": result.principal_id,
+        "account_id": result.account_id,
+        "approval_request_id": result.approval_request_id,
+    }
 
 
 class AccountCreateIn(BaseModel):

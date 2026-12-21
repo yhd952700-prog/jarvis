@@ -45,6 +45,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from dataclasses import dataclass as _dataclass
 from datetime import datetime, timedelta, timezone
 from typing import Any, Callable, Dict, List, Optional
 
@@ -56,6 +57,11 @@ from src.backup.auto_backup import (
 from src.common.engines import data_dir
 from src.common.env_parse import env_interval_seconds
 from src.data_retention import prune_all, retention_settings
+from src.tasks.cost_anomaly_job import (
+    COST_ANOMALY_JOB,
+    _make_cost_anomaly_handler,
+    seed_cost_anomaly,
+)
 from src.tasks.local_scheduler import LocalScheduler
 from src.tasks.reminder_time import local_timezone
 from src.tasks.reminders import (
@@ -66,6 +72,14 @@ from src.tasks.reminders import (
 from src.tasks.routines import ROUTINE_FIRE_JOB
 from src.tasks.system_jobs import register_system_jobs, seed_system_jobs
 from src.upgrade.update_check import register_update_check_job, seed_update_check_job
+
+# 清单（local_job_manifest/optional_job_group_manifest）以字符串名在
+# 调用时经模块 globals 解析以下导入函数；显式引用登记，防误删导入。
+_STRING_RESOLVED_HANDLERS = (
+    _make_cost_anomaly_handler, seed_cost_anomaly,
+    register_system_jobs, seed_system_jobs,
+    register_update_check_job, seed_update_check_job,
+)
 
 AuditSink = Callable[[str, str, Dict[str, Any]], None]
 
@@ -789,9 +803,6 @@ async def routine_triggers_poll(
 # 新增周期作业只改清单一行，禁止在 register/seed/build 里再散写。
 # ---------------------------------------------------------------------------
 
-from dataclasses import dataclass as _dataclass
-
-
 @_dataclass(frozen=True)
 class LocalJobSpec:
     name: str
@@ -835,6 +846,10 @@ def local_job_manifest() -> tuple:
                      seed_returns_id=False),
         LocalJobSpec(BOT_PATROL_JOB, "_make_bot_patrol_handler",
                      True, "seed_bot_patrol", 6),
+        # CAP-18 成本异常每日扫描：判定/暂停归既有唯一权威，
+        # 本作业只补周期触发（低优先级，见 cost_anomaly_job）。
+        LocalJobSpec(COST_ANOMALY_JOB, "_make_cost_anomaly_handler",
+                     True, "seed_cost_anomaly", 9),
     )
 
 
@@ -891,7 +906,6 @@ def _seed_retention(scheduler: LocalScheduler) -> int:
     return _seed_daily(
         scheduler, RETENTION_JOB,
         next_daily_retention_run, _retention_job_key)
-
 
 
 def _seed_memory_sleep(scheduler: LocalScheduler) -> int:
@@ -1132,7 +1146,6 @@ def _make_retention_handler(scheduler: LocalScheduler):
         return await retention_daily(scheduler, **payload)
 
     return handler
-
 
 
 def _make_memory_sleep_handler(scheduler: LocalScheduler):

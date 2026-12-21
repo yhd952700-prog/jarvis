@@ -35,7 +35,6 @@ from src.voice.stt import transcribe_audio
 from src.ai.tools.base import tool_fail as _fail, tool_ok as _ok
 
 
-
 def voice_transcribe(
     audio_path: str = "", language: str = "zh", **kwargs: Any
 ) -> Dict[str, Any]:

@@ -58,6 +58,9 @@ NATIVE_COMPONENTS = {
     "zlib": "1.3.2",
     "cpython": "3.12.14",
     "bzip2": "1.0.8",
+    # restic 官方单 exe 随包（generate_sbom.py NATIVE_COMPONENTS 第 8 项，
+    # BSD-2-Clause；2026-12-21 CI D1 补登记，此前 --check 恒报漂移）。
+    "restic": "0.20.0",
 }
 
 #: SBOM 中不来自 requirements 钉的 dev 门禁组件（与 generate_sbom.py
@@ -86,6 +89,9 @@ FRONTEND_COMPONENTS = {
     "@fullcalendar/list": "6.1.15",
     "@fullcalendar/react": "6.1.15",
     "@tanstack/react-table": "8.21.3",
+    # three 3D 引擎（generate_sbom.py FRONTEND_COMPONENTS 第 14 项，
+    # MIT，oss-registry category=frontend 同版；2026-12-21 CI D1 补登记）。
+    "three": "0.187.0",
 }
 
 

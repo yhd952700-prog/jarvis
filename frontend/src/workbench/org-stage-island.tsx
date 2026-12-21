@@ -27,6 +27,7 @@ import {
   jarvisDndAnnouncements,
   useJarvisDndSensors,
 } from "./dnd-shared";
+import { lazyImport } from "./lazy-chunk";
 // Ownership/state badges + ownership picker: cards-island is the
 // single rendering authority (batch4 semantic merge).
 import { OwnBadge, OwnPick, StateBadge } from "./cards-island";
@@ -273,10 +274,7 @@ interface OrgFlowModule {
 let orgFlowModule: Promise<OrgFlowModule> | null = null;
 function loadOrgFlow(): Promise<OrgFlowModule> {
   if (!orgFlowModule) {
-    let base = window.location.pathname.replace(/\/index\.html$/, "/");
-    if (!base.endsWith("/")) base += "/";
-    const url = base + "assets/org-flow.js";
-    orgFlowModule = import(/* @vite-ignore */ url) as Promise<OrgFlowModule>;
+    orgFlowModule = lazyImport<OrgFlowModule>("org-flow.js");
     orgFlowModule.catch(() => { orgFlowModule = null; });
   }
   return orgFlowModule;

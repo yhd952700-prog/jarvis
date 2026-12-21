@@ -101,7 +101,6 @@ def _migrate_peer_tokens(state: Dict[str, Any]) -> None:
             peer["token_wrapped"] = _wrap_peer_token(str(plain))
 
 
-
 def load_state() -> Dict[str, Any]:
     with _LOCK:
         path = _state_path()
@@ -248,7 +247,6 @@ def read_conflicts(limit: int = 50) -> List[Dict[str, Any]]:
         except ValueError:
             continue
     return out
-
 
 
 def client_id() -> int:

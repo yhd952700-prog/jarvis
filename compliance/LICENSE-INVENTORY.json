@@ -125,7 +125,7 @@
       "name": "av",
       "registered": true,
       "risk": "low",
-      "version": "14.2.0"
+      "version": "18.1.1"
     },
     {
       "license": "MIT License",
@@ -1588,7 +1588,7 @@
       "name": "tree-sitter",
       "registered": true,
       "risk": "low",
-      "version": "0.27.0"
+      "version": "0.25.2"
     },
     {
       "license": "MIT",

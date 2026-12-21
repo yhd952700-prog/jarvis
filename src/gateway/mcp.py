@@ -513,8 +513,13 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
             raise HTTPException(status_code=409, detail={
                 "code": "server_disabled",
                 "message": f"MCP server「{name}」处于停用状态，不能调用。"})
-        # 未知员工先 422 unknown_bot（既有契约），再查授权绑定 403。
-        _avatar_bot(payload.bot_id)
+        # 校验顺序调和（stopbleed vs mascot_producers2 两契约并存）：
+        # server 绑了 Space 时分配门先行——未分配（含未知员工）先
+        # 403 mcp_not_allocated，不向未授权者泄露员工是否存在；
+        # 未绑 Space 时未知员工先 422 unknown_bot，再查分配 403。
+        _bound_space = str(cfg.get("space_id") or "").strip()
+        if not _bound_space:
+            _avatar_bot(payload.bot_id)
         # 授权绑定（优先7）：带员工身份的调用必须在 visible_bots 名单
         # 且 Space 相符（实际 Space 以员工注册表为准，不信自报）；
         # 无员工身份 = 机主手动调用（root-only 端点），不受绑定限制。
@@ -531,8 +536,11 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
                 raise HTTPException(status_code=403, detail={
                     "code": "mcp_not_allocated",
                     "message": f"员工 {_claimed} 未被授权使用 MCP server"
-                               f"「{name}」（不在 visible_bots 名单或 "
-                               "Space 不符），拒绝调用。"})
+                    f"「{name}」（不在 visible_bots 名单或 "
+                    "Space 不符），拒绝调用。"})
+        if _bound_space:
+            # 分配门已过（或机主手动）：再查员工存在，未知仍 422。
+            _avatar_bot(payload.bot_id)
         tool_name = (payload.tool or "").strip()
         discovered = (store.load_discovered().get(name) or {}).get("tools", [])
         known = {t.get("name"): t for t in discovered}
@@ -540,7 +548,7 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
             raise HTTPException(status_code=422, detail={
                 "code": "unknown_external_tool",
                 "message": f"工具「{tool_name}」不在 server「{name}」的发现清单里，"
-                           "先 discover 再调用。"})
+                "先 discover 再调用。"})
         from src.mcp_client.bridge import classify_tool
 
         bot_id = _avatar_bot(payload.bot_id)
@@ -734,8 +742,8 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
                     "code": "write_tool_approval_expired" if expired
                     else "write_tool_not_approved",
                     "message": f"审批单当前状态是 {status['status']}"
-                               f"{'（已过决策期限）' if expired else ''}，"
-                               "未获批准前不会执行。",
+                    f"{'（已过决策期限）' if expired else ''}，"
+                    "未获批准前不会执行。",
                     "approval_id": payload.approval_id,
                     "write_status": status["status"]})
             if status["executed"]:
@@ -817,7 +825,7 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
                 raise HTTPException(status_code=403, detail={
                     "code": "mcp_revoked",
                     "message": f"MCP server「{name}」已停用/删除或该员工"
-                               "分配已撤销，写调用拒绝执行，审批单未消费。"})
+                    "分配已撤销，写调用拒绝执行，审批单未消费。"})
             _tool_started(exec_bot, tool_name)
             try:
                 # MCPVaultError 在工具调用前抛出（adapter 连接后、

@@ -107,6 +107,21 @@ def _connect_gmail_bound_a(env):
     center.set_ownership("gmail", space_id=env["a"], owners=["alice"])
 
 
+
+def _approved_send_id(principal):
+    """CAP-02 对外发送恒审批：正对照须带一张已批准的审批单。"""
+    from src.gateway.decision_approval import create_decision_approval
+    from src.workflow.store import get_workflow_store
+
+    created = create_decision_approval(
+        title="发送邮件", operation="connections.gmail.send",
+        reason="five9 正对照", submitted_by=principal,
+        owner_account_id=principal, approvers=[principal])
+    get_workflow_store().decide_approval(
+        created["approval_id"], decision="approved",
+        decided_by=principal)
+    return created["approval_id"]
+
 # ------------------------------------------------------------- connector
 def test_gmail_bound_space_cross_member_zero_calls(env):
     _connect_gmail_bound_a(env)
@@ -128,12 +143,16 @@ def test_gmail_bound_space_cross_member_zero_calls(env):
                headers=_auth("bob"))
     assert r.status_code == 404, r.text
     assert env["calls"] == [], env["calls"]
-    # 正对照：alice 带甲 Space 发送成功，只调用一次；root 省略不限域。
+    # 正对照：alice 带甲 Space + 已批审批单发送成功，只调用一次；
+    # root 省略不限域（同样须带审批单，CAP-02 对外发送恒审批）。
     r = c.post("/v1/connections/gmail/send",
-               json=dict(body, space_id=env["a"]), headers=_auth("alice"))
+               json=dict(body, space_id=env["a"],
+                         approval_id=_approved_send_id("alice")),
+               headers=_auth("alice"))
     assert r.status_code == 200, r.text
     assert len(env["calls"]) == 1
-    r = c.post("/v1/connections/gmail/send", json=body,
+    r = c.post("/v1/connections/gmail/send",
+               json=dict(body, approval_id=_approved_send_id("boss")),
                headers=_auth("boss"))
     assert r.status_code == 200, r.text
     assert len(env["calls"]) == 2
@@ -152,7 +171,8 @@ def test_gmail_env_fallback_not_for_space_members(env):
                    headers=_auth(subject))
         assert r.status_code == 409, (subject, payload, r.text)
     assert env["calls"] == [], env["calls"]
-    r = c.post("/v1/connections/gmail/send", json=body,
+    r = c.post("/v1/connections/gmail/send",
+               json=dict(body, approval_id=_approved_send_id("boss")),
                headers=_auth("boss"))
     assert r.status_code == 200, r.text
     assert len(env["calls"]) == 1

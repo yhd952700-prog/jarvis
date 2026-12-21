@@ -95,5 +95,4 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None,
             )
         return {"deleted": True, "example_id": example_id}
 
-
     return router

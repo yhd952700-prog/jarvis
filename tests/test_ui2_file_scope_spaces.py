@@ -11,6 +11,12 @@ import pathlib
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 INDEX = (ROOT / "ui2-workbench" / "index.html").read_text(encoding="utf-8")
+# 懒加载拆分后渲染标签在 secondary chunk（settings/skills/profile
+# island 编译产物），宿主钩子仍在 index：合并面等强断言，chunk
+# 本身零后端路径（单接缝不因拆分放宽）。
+SECONDARY = (ROOT / "ui2-workbench" / "assets" /
+             "secondary-islands.js").read_text(encoding="utf-8")
+SURFACE = INDEX + SECONDARY
 from _ui2_adapter import adapter_text as _adapter_text
 ADAPTER = _adapter_text()  # index 内嵌段（F-02 旧 fork 已删）
 
@@ -43,8 +49,9 @@ def test_file_card_consumes_scope_spaces_entries():
     assert "（当前空间）" in INDEX
     assert "共享区" in INDEX and "我的私有区" in INDEX
     # 第四批片C：文件卡 React island，设置·通用系统折叠内占位符挂载
-    assert '"data-jc-card":"file"' in INDEX  # settings skeleton slot (bundle)
-    assert "fileCardHTML" not in INDEX
+    # settings 骨架槽位随 settings island 迁 secondary chunk（带空格）
+    assert '"data-jc-card": "file"' in SECONDARY
+    assert "fileCardHTML" not in SURFACE
 
 
 def test_file_card_navigation_preview_download_upload():

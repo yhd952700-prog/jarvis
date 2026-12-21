@@ -9,6 +9,7 @@
 // 消息、房间消息、代码、输入区、data-no-i18n）永不翻译。切回中文即
 // 停观察并由宿主重渲染恢复源文案（宿主 renderSettings 等全量重绘）。
 import i18next from "i18next";
+import { lazyImport } from "./lazy-chunk";
 
 // The English dictionary (~290KB, 4303 entries) ships as the lazy
 // assets/en-dict.js chunk and loads only in English mode, keeping
@@ -87,9 +88,7 @@ function buildIndexes(dict: Record<string, string>): void {
 
 function ensureDict(): Promise<boolean> {
   if (!dictLoad) {
-    let base = window.location.pathname.replace(/\/index\.html$/, "/");
-    if (!base.endsWith("/")) base += "/";
-    dictLoad = import(/* @vite-ignore */ base + "assets/en-dict.js")
+    dictLoad = lazyImport<{ dict: Record<string, string> }>("en-dict.js")
       .then((mod: { dict: Record<string, string> }) => {
         i18next.addResourceBundle("en", "translation", mod.dict, true, true);
         buildIndexes(mod.dict);

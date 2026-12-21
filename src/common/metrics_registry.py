@@ -24,10 +24,7 @@
 from __future__ import annotations
 
 import math
-from datetime import date
 from typing import Any, Callable, Dict, List, Optional, Sequence
-
-from .percentile import percentile
 
 __all__ = [
     "METRIC_DEFINITIONS",
@@ -109,12 +106,6 @@ METRIC_DEFINITIONS: List[Dict[str, Any]] = [
 ]
 
 
-def _round(value: Optional[float], digits: int = 6) -> Optional[float]:
-    if value is None:
-        return None
-    return round(float(value), digits)
-
-
 def _assignee_id(task: Dict[str, Any]) -> str:
     assignee = task.get("assignee") or {}
     if isinstance(assignee, dict):
@@ -136,230 +127,92 @@ def _cycle_hours(task: Dict[str, Any]) -> Optional[float]:
 
 
 def _cycle_stats(tasks: Sequence[Dict[str, Any]]) -> Dict[str, Any]:
-    cycles: List[float] = []
-    excluded = 0
-    for task in tasks:
-        if str(task.get("status") or "") != _COMPLETED:
-            continue
-        hours = _cycle_hours(task)
-        if hours is None:
-            excluded += 1
-        else:
-            cycles.append(hours)
-    if not cycles:
-        return {"sample": 0, "excluded_no_time": excluded,
-                "p50_hours": None, "p90_hours": None, "mean_hours": None}
-    return {
-        "sample": len(cycles),
-        "excluded_no_time": excluded,
-        "p50_hours": _round(percentile(cycles, 50), 4),
-        "p90_hours": _round(percentile(cycles, 90), 4),
-        "mean_hours": _round(sum(cycles) / len(cycles), 4),
-    }
+    """周期统计判定唯一权威 TS 核心
+    （task-dimensions.ts，IPC metrics.task_dimensions）；
+    百分位经 numpy 权威提取 outcome facts，核心不可用
+    fail-closed 上抛，绝不本地猜周期结论。"""
+    from src.dual_engine.task_dimensions import judge_cycle
+
+    return judge_cycle(tasks, _cycle_hours, _COMPLETED)
 
 
 def _completion(tasks: Sequence[Dict[str, Any]]) -> Dict[str, Any]:
-    total = len(tasks)
-    completed = sum(1 for t in tasks if t.get("status") == _COMPLETED)
-    failed = sum(1 for t in tasks if t.get("status") == _FAILED)
-    cancelled = sum(1 for t in tasks if t.get("status") == _CANCELLED)
-    terminal = completed + failed + cancelled
-    return {
-        "total": total,
-        "completed": completed,
-        "failed": failed,
-        "cancelled": cancelled,
-        "terminal": terminal,
-        "open": sum(1 for t in tasks if t.get("status") in _OPEN),
-        # 终态口径完成率；无终态任务记 None，不编 0%/100%。
-        "completion_rate_terminal": _round(completed / terminal, 4) if terminal else None,
-        "completion_rate_all": _round(completed / total, 4) if total else None,
-    }
+    """完成率判定唯一权威 TS 核心（同上）；终态口径，
+    无终态记 None 不编 0%/100%，核心不可用 fail-closed。"""
+    from src.dual_engine.task_dimensions import judge_completion
+
+    return judge_completion(
+        tasks, _COMPLETED, _FAILED, _CANCELLED, _OPEN)
 
 
 def task_dimension_aggregate(tasks: Sequence[Dict[str, Any]]) -> Dict[str, Any]:
-    """任务维度聚合：状态分布、周期 p50/p90、按员工/Space。纯读。"""
-    status_distribution: Dict[str, int] = {}
-    by_assignee: Dict[str, List[Dict[str, Any]]] = {}
-    by_space: Dict[str, List[Dict[str, Any]]] = {}
-    for task in tasks:
-        status = str(task.get("status") or "unknown")
-        status_distribution[status] = status_distribution.get(status, 0) + 1
-        by_assignee.setdefault(_assignee_id(task), []).append(task)
-        space_id = str(task.get("space_id") or "") or "no_space"
-        by_space.setdefault(space_id, []).append(task)
+    """任务维度聚合：状态分布、周期 p50/p90、按员工/Space。纯读。
 
-    def groups(bucket: Dict[str, List[Dict[str, Any]]], key: str) -> List[Dict[str, Any]]:
-        out = []
-        for name in sorted(bucket):
-            rows = bucket[name]
-            out.append({key: name, **_completion(rows), "cycle": _cycle_stats(rows)})
-        return out
+    聚合判定唯一权威 TS 核心（task-dimensions.ts，IPC
+    metrics.task_dimensions）；typed facts（状态类别码/
+    不透明索引与排序 rank/周期小时/percentile outcome）
+    进 IPC，status/assignee/space 原文本地按索引回填；
+    核心不可用 fail-closed 上抛，绝不本地猜聚合结论。
+    """
+    from src.dual_engine.task_dimensions import judge_dimensions
 
-    return {
-        "status_distribution": dict(sorted(status_distribution.items())),
-        "cycle": _cycle_stats(tasks),
-        "by_assignee": groups(by_assignee, "assignee_id"),
-        "by_space": groups(by_space, "space_id"),
-    }
-
-
-def _event_day(event: Dict[str, Any]) -> Optional[date]:
-    raw = str(event.get("created_at") or "")[:10]
-    try:
-        return date.fromisoformat(raw)
-    except ValueError:
-        return None
+    return judge_dimensions(
+        tasks, _assignee_id, _cycle_hours,
+        _COMPLETED, _FAILED, _CANCELLED, _OPEN)
 
 
 def _spend_bucket(rows: Sequence[Dict[str, Any]]) -> Dict[str, Any]:
-    known = 0.0
-    unpriced = 0
-    for row in rows:
-        cost = row.get("cost")
-        if cost is None:
-            unpriced += 1
-        else:
-            known += float(cost)
-    return {
-        "calls": len(rows),
-        "tokens_in": sum(int(r.get("tokens_in") or 0) for r in rows),
-        "tokens_out": sum(int(r.get("tokens_out") or 0) for r in rows),
-        "cost_known_part": _round(known),
-        "cost": _round(known) if unpriced == 0 else None,
-        "cost_complete": unpriced == 0,
-        "unpriced_rows": unpriced,
-    }
+    """花费桶判定唯一权威 TS 核心
+    （usage-spend.ts，IPC metrics.usage_spend）；
+    未定价行绝不按 0 充数，cost 只报已知部分并标
+    cost_complete；核心不可用 fail-closed 上抛，
+    绝不本地猜花费结论。"""
+    from src.dual_engine.usage_spend import judge_bucket
+
+    return judge_bucket(rows)
 
 
 def _usage_spend(events: Sequence[Dict[str, Any]]) -> Dict[str, Any]:
-    daily: Dict[str, List[Dict[str, Any]]] = {}
-    weekly: Dict[str, List[Dict[str, Any]]] = {}
-    monthly: Dict[str, List[Dict[str, Any]]] = {}
-    no_date = 0
-    for event in events:
-        day = _event_day(event)
-        if day is None:
-            no_date += 1
-            continue
-        daily.setdefault(day.isoformat(), []).append(event)
-        iso = day.isocalendar()
-        weekly.setdefault(f"{iso[0]}-W{iso[1]:02d}", []).append(event)
-        monthly.setdefault(day.isoformat()[:7], []).append(event)
-    return {
-        "daily": [{"date": k, **_spend_bucket(v)} for k, v in sorted(daily.items())],
-        "weekly": [{"week": k, **_spend_bucket(v)} for k, v in sorted(weekly.items())],
-        "monthly": [{"month": k, **_spend_bucket(v)} for k, v in sorted(monthly.items())],
-        "rows_without_date": no_date,
-        "total": _spend_bucket(events),
-    }
+    """用量花费日/周/月分桶判定唯一权威 TS 核心
+    （同上）；typed facts（转换 outcome/不透明
+    日期索引与排序 rank）进 IPC，日期字符串本地
+    按索引回填；核心不可用 fail-closed 上抛。"""
+    from src.dual_engine.usage_spend import judge_spend
+
+    return judge_spend(events)
 
 
 def _model_share(events: Sequence[Dict[str, Any]]) -> List[Dict[str, Any]]:
-    by_model: Dict[str, List[Dict[str, Any]]] = {}
-    for event in events:
-        by_model.setdefault(str(event.get("model") or ""), []).append(event)
-    total_known = sum(
-        float(e["cost"]) for e in events if e.get("cost") is not None)
-    out = []
-    for model in sorted(by_model):
-        bucket = _spend_bucket(by_model[model])
-        share = None
-        if bucket["cost_complete"] and total_known > 0:
-            share = _round(bucket["cost_known_part"] / total_known * 100, 2)
-        out.append({
-            "model": model,
-            **bucket,
-            "share_pct": share,
-            "pricing_status": "priced" if bucket["cost_complete"] else "unknown_price",
-        })
-    out.sort(key=lambda item: (-(item["cost_known_part"] or 0), item["model"]))
-    return out
+    """模型成本占比判定唯一权威 TS 核心（同上）；
+    含未定价行的模型占比记 None 并标 unknown_price，
+    模型名本地按索引回填；核心不可用 fail-closed。"""
+    from src.dual_engine.usage_spend import judge_model_share
+
+    return judge_model_share(events)
 
 
 def _employee_load(tasks: Sequence[Dict[str, Any]],
                    events: Sequence[Dict[str, Any]]) -> List[Dict[str, Any]]:
-    load: Dict[str, Dict[str, Any]] = {}
+    """员工负载判定唯一权威 TS 核心（同上）；员工
+    归属经 usage.grouping 权威，assignee id 本地按
+    索引回填；核心不可用 fail-closed 上抛。"""
+    from src.dual_engine.usage_spend import judge_employee_load
 
-    def entry(bot_id: str) -> Dict[str, Any]:
-        return load.setdefault(bot_id, {
-            "assignee_id": bot_id, "open": 0, "running": 0,
-            "completed": 0, "failed": 0, "total_tasks": 0,
-            "usage_rows": [],
-        })
-
-    for task in tasks:
-        row = entry(_assignee_id(task))
-        status = str(task.get("status") or "")
-        row["total_tasks"] += 1
-        if status in _OPEN:
-            row["open"] += 1
-        if status == "running":
-            row["running"] += 1
-        if status == _COMPLETED:
-            row["completed"] += 1
-        if status == _FAILED:
-            row["failed"] += 1
-    # 员工归属判定唯一权威双引擎 TS 核心 usage.grouping
-    # （第六十二批 A）；空归属本地回填 unassigned 标签。
-    from src.dual_engine.usage_grouping import judge_bot_ids
-
-    for event, bot_id in zip(events, judge_bot_ids(list(events))):
-        entry(bot_id or "unassigned")["usage_rows"].append(event)
-    out = []
-    for bot_id in sorted(load):
-        row = load[bot_id]
-        usage = _spend_bucket(row.pop("usage_rows"))
-        out.append({**row, "usage_calls": usage["calls"],
-                    "usage_tokens": usage["tokens_in"] + usage["tokens_out"],
-                    "usage_cost_known_part": usage["cost_known_part"],
-                    "usage_unpriced_rows": usage["unpriced_rows"]})
-    out.sort(key=lambda item: (-item["open"], item["assignee_id"]))
-    return out
+    return judge_employee_load(
+        tasks, events, _assignee_id, _COMPLETED, _FAILED, _OPEN)
 
 
 def _anomalies(spend: Dict[str, Any], tasks: Sequence[Dict[str, Any]],
                load: List[Dict[str, Any]]) -> Dict[str, Any]:
-    daily = spend["daily"]
-    daily_costs = [d["cost_known_part"] or 0.0 for d in daily]
-    if len(daily_costs) >= 7:
-        threshold = max(percentile(daily_costs, 90),
-                        2.0 * percentile(daily_costs, 50))
-        flagged = [d["date"] for d in daily
-                   if (d["cost_known_part"] or 0.0) > threshold]
-        daily_anomaly: Dict[str, Any] = {
-            "status": "ok", "sample_days": len(daily_costs),
-            "threshold_known_cost": _round(threshold),
-            "flagged_dates": flagged,
-        }
-    else:
-        daily_anomaly = {
-            "status": "insufficient_sample", "sample_days": len(daily_costs),
-            "required_days": 7, "threshold_known_cost": None,
-            "flagged_dates": [],
-        }
-    cycles = [h for t in tasks if t.get("status") == _COMPLETED
-              for h in [_cycle_hours(t)] if h is not None]
-    if cycles:
-        p90 = percentile(cycles, 90)
-        cycle_anomaly = {"status": "ok", "sample": len(cycles),
-                         "p90_hours": _round(p90, 4),
-                         "over_p90_count": sum(1 for h in cycles if h > p90)}
-    else:
-        cycle_anomaly = {"status": "insufficient_sample", "sample": 0,
-                         "p90_hours": None, "over_p90_count": 0}
-    opens = [row["open"] for row in load]
-    if opens:
-        load_threshold = max(5.0, 2.0 * percentile(opens, 50))
-        overloaded = [row["assignee_id"] for row in load
-                      if row["open"] >= load_threshold]
-    else:
-        load_threshold, overloaded = None, []
-    return {
-        "daily_cost": daily_anomaly,
-        "cycle": cycle_anomaly,
-        "load": {"threshold_open": load_threshold, "overloaded": overloaded},
-    }
+    """异常阈值判定唯一权威 TS 核心
+    （anomaly-thresholds.ts，IPC metrics.anomaly_thresholds）；
+    百分位经 numpy 权威提取 outcome facts、日期与员工 id
+    本地按索引回填，三段（日花费/周期/负载）按旧序分次
+    判定保错误序；核心不可用 fail-closed 上抛，绝不本地
+    猜异常结论。"""
+    from src.dual_engine.anomaly_thresholds import judge_anomalies
+
+    return judge_anomalies(spend, tasks, load, _cycle_hours, _COMPLETED)
 
 
 def forecast_presentation(values: Sequence[float], *, steps: int = 7,
@@ -368,53 +221,18 @@ def forecast_presentation(values: Sequence[float], *, steps: int = 7,
                           ) -> Dict[str, Any]:
     """预测呈现：样本不足诚实标注；足够时给投影+不确定区间。
 
-    投影唯一权威 ``forecast.forecast_series``；区间由样本对拟合线
-    的残差标准差构造（±1.96σ 预测区间，下限钳 0），口径写在
-    ``basis`` 里可复算。核心不可用时诚实 ``unavailable``，不编造。
+    呈现判定唯一权威 TS 核心（forecast-presentation.ts，
+    IPC forecast.presentation；投影组合既有
+    series-forecast 权威，注入 forecaster 经 gate 后在
+    本地运行、结果事实回核心判定）；核心不可用
+    fail-closed 上抛，绝不本地猜呈现。标签本地回填。
     """
-    series = [float(v) for v in values]
-    base: Dict[str, Any] = {"label": label, "sample": len(series),
-                            "steps": steps}
-    if len(series) < MIN_FORECAST_SAMPLE:
-        return {**base, "status": "insufficient_sample",
-                "required_sample": MIN_FORECAST_SAMPLE,
-                "projected": None, "interval": None,
-                "note": f"样本 {len(series)} 个，少于 {MIN_FORECAST_SAMPLE} 个，"
-                        "不给假预测"}
-    if forecaster is None:
-        from .forecast import forecast_series as forecaster  # noqa: N806
-    try:
-        result = forecaster(series, steps=steps)
-    except Exception as exc:  # 核心不可用诚实标，不回落手写公式
-        return {**base, "status": "unavailable", "projected": None,
-                "interval": None, "note": f"预测核心不可用：{type(exc).__name__}"}
-    n = len(series)
-    slope = float(result.slope)
-    intercept = float(result.historical_avg) - slope * (n - 1) / 2.0
-    residuals = [series[i] - (intercept + slope * i) for i in range(n)]
-    if n > 2:
-        variance = sum(r * r for r in residuals) / (n - 2)
-    else:
-        variance = 0.0
-    sigma = math.sqrt(max(variance, 0.0))
-    x_bar = (n - 1) / 2.0
-    sxx = sum((i - x_bar) ** 2 for i in range(n)) or 1.0
-    interval = []
-    for h, projected in enumerate(result.projected, start=1):
-        x = n - 1 + h
-        half = 1.96 * sigma * math.sqrt(1.0 + 1.0 / n + (x - x_bar) ** 2 / sxx)
-        interval.append({"step": h, "projected": _round(projected),
-                         "low": _round(max(0.0, projected - half)),
-                         "high": _round(projected + half)})
-    return {
-        **base, "status": "ok",
-        "trend": result.trend, "confidence": _round(result.confidence, 4),
-        "historical_avg": _round(result.historical_avg),
-        "projected": [_round(v) for v in result.projected],
-        "interval": interval,
-        "basis": f"{n} 个时间点最小二乘趋势投影（forecast 单出口）；"
-                 "区间=投影±1.96×残差σ 预测区间，下限钳 0",
-    }
+    from src.dual_engine.forecast_presentation import (
+        judge_presentation,
+    )
+
+    return judge_presentation(
+        values, steps=steps, label=label, forecaster=forecaster)
 
 
 def scenario_defaults(tasks: Sequence[Dict[str, Any]],
@@ -424,69 +242,19 @@ def scenario_defaults(tasks: Sequence[Dict[str, Any]],
     只给 ``scenario_sim.ScenarioOption`` 的输入默认值供对比，
     不自动执行任何方案；样本不足的字段记 None 并写明原因，
     绝不编造。敏感动作审批不变（推演面既有 admin 门）。
+
+    默认值判定唯一权威 TS 核心（scenario-defaults.ts，
+    IPC metrics.scenario_defaults）；聚合事实（完成计数、
+    周期百分位、花费桶）按旧序在本地提取、其错误先于判定
+    上抛，假设文案本地回填；核心不可用 fail-closed 上抛，
+    绝不本地猜默认值。
     """
     completion = _completion(tasks)
     cycle = _cycle_stats(tasks)
     spend = _usage_spend(events)
-    daily_costs = [d["cost_known_part"] or 0.0 for d in spend["daily"]]
-    assumptions: List[str] = []
-    defaults: Dict[str, Any] = {"quantity": 1.0, "fixed_cost": 0.0}
+    from src.dual_engine.scenario_defaults import judge_defaults
 
-    completed = completion["completed"]
-    total_known = spend["total"]["cost_known_part"] or 0.0
-    if completed > 0 and total_known > 0:
-        defaults["unit_cost"] = _round(total_known / completed)
-        assumptions.append(
-            f"unit_cost=已知总费用 {total_known} / 已完成任务 {completed}"
-            "（未定价费用不计入，真实单价可能更高）")
-    else:
-        defaults["unit_cost"] = None
-        assumptions.append("unit_cost 无真实依据（无已完成任务或无已知费用），须手填")
-    if cycle["sample"] >= 3 and cycle["p50_hours"] is not None:
-        defaults["lead_days"] = _round(cycle["p50_hours"] / 24.0, 4)
-        spread = (cycle["p90_hours"] - cycle["p50_hours"]) / 24.0
-        # 正态近似：p90-p50 ≈ 1.2816σ。
-        defaults["lead_std_days"] = _round(max(spread, 0.0) / 1.2816, 4)
-        assumptions.append(
-            f"lead_days=完成周期 p50（样本 {cycle['sample']}），"
-            "lead_std_days=(p90-p50)/1.2816 正态近似")
-    else:
-        defaults["lead_days"] = None
-        defaults["lead_std_days"] = None
-        assumptions.append(
-            f"lead_days 周期样本 {cycle['sample']} 个（须 ≥3），须手填")
-    terminal = completion["completed"] + completion["failed"]
-    if terminal > 0:
-        defaults["defect_rate"] = _round(completion["failed"] / terminal, 4)
-        assumptions.append(
-            f"defect_rate=failed/(completed+failed)={completion['failed']}/{terminal}"
-            "（任务失败率近似次品/返工率，口径如实标注）")
-    else:
-        defaults["defect_rate"] = None
-        assumptions.append("defect_rate 无终态任务样本，须手填")
-    if len(daily_costs) >= MIN_FORECAST_SAMPLE:
-        mean = sum(daily_costs) / len(daily_costs)
-        if mean > 0:
-            variance = sum((v - mean) ** 2 for v in daily_costs) / len(daily_costs)
-            defaults["volatility"] = _round(math.sqrt(variance) / mean, 4)
-            assumptions.append(
-                f"volatility=日已知费用变异系数（{len(daily_costs)} 个有量日）")
-        else:
-            defaults["volatility"] = None
-            assumptions.append("volatility 日费用均值为 0，无依据须手填")
-    else:
-        defaults["volatility"] = None
-        assumptions.append(
-            f"volatility 有量日 {len(daily_costs)} 个（须 ≥{MIN_FORECAST_SAMPLE}），须手填")
-    return {
-        "defaults": defaults,
-        "assumptions": assumptions,
-        "basis": {"tasks": completion["total"], "completed": completed,
-                  "usage_rows": len(events),
-                  "unpriced_rows": spend["total"]["unpriced_rows"]},
-        "note": "默认值取真实账本聚合，只供方案对比，不自动执行；"
-                "None 字段须手填，假设逐条显式如上",
-    }
+    return judge_defaults(completion, cycle, spend, events)
 
 
 def compute_metrics(tasks: Sequence[Dict[str, Any]],

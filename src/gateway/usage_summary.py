@@ -170,13 +170,13 @@ def _filter_space_events(events, bot_ids, space_id=None):
             if bot_id in bot_ids]
 
 
-
 def _spend_gate_view() -> Dict[str, Any]:
     try:
         from ..ai.budget import spend_gate_summary
         return spend_gate_summary()
     except Exception as exc:  # noqa: BLE001 - 如实报不可用，不冒充无提醒
         return {"employees": [], "tasks": [], "unavailable": str(exc)}
+
 
 def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIRouter:
     from .approvals import _is_root, _owners_for, _principal
@@ -381,6 +381,7 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
             "tasks_truncated": truncated,
             **result,
         }
+
     @router.get("/spend-gate")
     def get_spend_gate(viewer: Any = Depends(dependency)) -> Dict[str, Any]:
         """花费硬闸总览：接近提醒/到线暂停清单 + 建议默认上限。"""
@@ -430,63 +431,14 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
         events = _iter_window_events(principal, include_callers=include_callers, owners=owners, since=since, visible_space_ids=visible)
         prev_since = _window_since(days * 2)
         prev_all = _iter_window_events(principal, include_callers=include_callers, owners=owners, since=prev_since, visible_space_ids=visible)
-        prev = [e for e in prev_all if str(e.get("created_at") or "") < str(since or "")]
+        # 报表组装判定唯一权威在 TS 核心（usage-report.ts，
+        # IPC usage.report；rollup/分组/预测组合既有
+        # usage-grouping/series-forecast 权威）；核心不可用
+        # fail-closed 上抛，绝不本地猜报表。行抓取与
+        # scope 过滤仍是 Python 单一真相。
+        from src.dual_engine.usage_report import judge_report
 
-        def agg(rows):
-            r = _cost_rollup(rows)
-            return {"calls": len(rows),
-                    "total_tokens": sum(int(e.get("tokens_in") or 0) + int(e.get("tokens_out") or 0) for e in rows),
-                    **r}
-        daily_map: Dict[str, list] = {}
-        monthly_map: Dict[str, list] = {}
-        for e in events:
-            day = str(e.get("created_at") or "")[:10]
-            if day:
-                daily_map.setdefault(day, []).append(e)
-                monthly_map.setdefault(day[:7], []).append(e)
-        daily = [{"date": d, **agg(rows)} for d, rows in sorted(daily_map.items())]
-        monthly = [{"month": m, **agg(rows)} for m, rows in sorted(monthly_map.items())]
-        cur, old = agg(events), agg(prev)
-        active_days = max(1, len(daily))
-        daily_avg_cost = (cur["cost_known_part"] / active_days) if cur["cost_known_part"] else 0.0
-        # 预测唯一权威 src.common.forecast（TS 双引擎最小二乘，V5-V10提前B）：
-        # 删日均×30 手写外推；按日已知费用序列投影未来30天求和。
-        from src.common.forecast import forecast_series
-        _fc = forecast_series([d["cost_known_part"] for d in daily], steps=30)
-        forecast_30d = round(sum(_fc.projected), 6)
-        by_bot, by_model_rows = _group_bots(events), {}
-        for e in events:
-            by_model_rows.setdefault(str(e.get("model") or ""), []).append(e)
-        total_known = cur["cost_known_part"] or 0.0
-
-        def share(rows):
-            return round((_cost_rollup(rows)["cost_known_part"] / total_known * 100), 1) if total_known else None
-        allocation = {
-            "by_bot": [{"bot_id": b["bot_id"], "cost_known_part": b["cost_known_part"],
-                        "share_pct": round(b["cost_known_part"] / total_known * 100, 1) if total_known else None} for b in by_bot],
-            "by_model": [{"model": m, "cost_known_part": _cost_rollup(r)["cost_known_part"], "share_pct": share(r)}
-                         for m, r in sorted(by_model_rows.items())],
-        }
-        tips = []
-        if cur["unknown_models"]:
-            tips.append("未定价模型费用记未知价：" + "、".join(cur["unknown_models"]) + "，先定价才能控成本。")
-        if allocation["by_model"]:
-            top = max(allocation["by_model"], key=lambda x: x["cost_known_part"])
-            if top["share_pct"] and top["share_pct"] >= 50:
-                tips.append(f"模型 {top['model']} 占已知费用 {top['share_pct']}%，可评估换更便宜模型。")
-        if not events:
-            tips.append("窗口内暂无用量，先用起来再谈省钱。")
-        return {"days": days, "current": cur, "previous": old,
-                "compare": {"calls_delta": cur["calls"] - old["calls"],
-                            "tokens_delta": cur["total_tokens"] - old["total_tokens"],
-                            "cost_known_delta": round(cur["cost_known_part"] - old["cost_known_part"], 6)},
-                "daily": daily, "monthly_billing": monthly,
-                "forecast": {"daily_avg_cost_known": round(daily_avg_cost, 6), "next_30d_cost_known": forecast_30d,
-                             "basis": f"窗口内 {active_days} 个有量日已知费用最小二乘趋势投影（趋势 {_fc.trend}，置信 {_fc.confidence}）", "trend": _fc.trend, "confidence": _fc.confidence},
-                "allocation": allocation, "saving_tips": tips,
-                "free_quota": None, "free_quota_note": "未配置免费额度，不编数字；上限见成本上限设置。",
-                "recharge": None, "recharge_note": "未接入支付/充值通道；模型密钥与账单在各渠道后台处理。",
-                "invoice_note": "发票数据即 monthly_billing（按月汇总）；正式发票需渠道后台开具，未接入。"}
+        return judge_report(events, prev_all, since=since, days=days)
 
     @router.get("/llm-eval")
     def get_llm_eval(

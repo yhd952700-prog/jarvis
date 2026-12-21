@@ -158,7 +158,6 @@ def default_state_dir() -> Path:
     return Path(tempfile.gettempdir()) / "jarvis-supervisor"
 
 
-
 def _describe_exit(returncode: int | None) -> str:
     """把 Popen returncode 翻成人话：0 / 非零码 / 信号杀死 / 拉起失败。"""
     if returncode is None:

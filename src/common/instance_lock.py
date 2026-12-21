@@ -207,6 +207,7 @@ class InstanceLock:
         self.release()
         return None
 
+
 def _is_contended(exc: OSError) -> bool:
     """区分「锁被别的进程拿着」与「目录/权限不可用」。
 

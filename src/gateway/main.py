@@ -2625,7 +2625,8 @@ async def lifespan(app: FastAPI):
 
     # durable 分段恢复（全球扩展第三批分片 A）：JARVIS_DBOS_DURABLE
     # 开启时 launch DBOS 自动重放硬杀遗留的 PENDING 分段并对账
-    # store；未开启时 recover_durable 直接返回、不触 DBOS。
+    # store；未开启时不触 DBOS，但仍对账卡死的非 durable run
+    # （CAP-11：收敛 interrupted_restart，不永久假 running）。
     try:
         from ..workflow.engine import get_workflow_runtime as _get_wf_runtime
 
@@ -3651,6 +3652,10 @@ def get_app() -> FastAPI:
     # Space 隔离分目录，唯一权威 src.ai.code_graph，未装 extra 诚实不可用。
     from .code_graph_api import router as code_graph_router
     app.include_router(code_graph_router)
+    # 技术组薄切片（候选入列 2026-12-21）：日志分析/API 调试/数据库
+    # 只读守卫，Space 成员门，唯一权威 src.tech_ops；外发审批门不自批。
+    from .tech_ops_api import router as tech_ops_router
+    app.include_router(tech_ops_router)
     # 通用企业邮箱 IMAP/SMTP（企业应用真操作线）：Space 门 +
     # 发信恒审批，密码只用于本次连接不存储。
     from .enterprise_mail_api import router as enterprise_mail_router
@@ -3809,6 +3814,13 @@ def get_app() -> FastAPI:
     )
     app.include_router(
         _build_inbox_router(_workflow_viewer),
+        dependencies=[Depends(_require_human)],
+    )
+    # CAP-02 外部请求分诊（/v1/inbox/triage*）：分类/草稿/审批发送闭环。
+    from .inbox_triage import build_router as _build_triage_router
+
+    app.include_router(
+        _build_triage_router(_workflow_viewer),
         dependencies=[Depends(_require_human)],
     )
     # G5 (A10)：共享话题（/v1/threads/shared*）——多 Bot 参与者 + 交接。

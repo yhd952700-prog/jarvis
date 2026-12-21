@@ -8,6 +8,7 @@ from __future__ import annotations
 import time
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+
 class Provenance(BaseModel):
     model_config = ConfigDict(extra="forbid")
     source: str
@@ -22,6 +23,7 @@ class Provenance(BaseModel):
         if not v.strip():
             raise ValueError("provenance source required")
         return v
+
 
 def attach(result: dict, source: str, uncertainty: float,
            tool: str = "", space_id: str = "") -> dict:

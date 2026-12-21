@@ -68,8 +68,8 @@ def _default_client(center: Any = None, space_id: Any = None) -> Any:
     """
     center = center if center is not None else _default_center()
     try:
-        creds = (center.slack_credentials(space_id=space_id)
-                 if space_id is not None else center.slack_credentials())
+        from .connect_apps import slack_account_credentials
+        creds = slack_account_credentials(center, space_id)
     except Exception as exc:
         raise RuntimeError(
             "Slack 还没接通：请先在连接中心连 Slack（Bot Token + Signing Secret）。"

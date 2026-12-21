@@ -319,4 +319,3 @@ class MemoryStore(SqliteCloseMixin):
             return self._conn.execute(
                 "SELECT COUNT(*) FROM memory_entries"
             ).fetchone()[0]
-

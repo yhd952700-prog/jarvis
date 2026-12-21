@@ -62,8 +62,11 @@ def prepare_staging(repo: Path, commit: str, lock_dir: Path, staging_root: Path)
         # package-frozen 会检查「最近 180 秒内无写入」，把 overlay 的 mtime 调旧。
         os.utime(dest, (old.timestamp(), old.timestamp()))
 
-    node_modules = repo / "console-src" / "node_modules"
-    staged_modules = staging_root / "console-src" / "node_modules"
+    # 前端门已改指 frontend typecheck/build:islands（退役步5），
+    # staging 须给 frontend 供 node_modules junction；旧源码树
+    # junction 无消费方（console 十查·构建/插件，patch3 分片1）。
+    node_modules = repo / "frontend" / "node_modules"
+    staged_modules = staging_root / "frontend" / "node_modules"
     if node_modules.is_dir() and not staged_modules.exists():
         staged_modules.parent.mkdir(parents=True, exist_ok=True)
         subprocess.run(

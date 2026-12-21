@@ -189,7 +189,7 @@ def assess_pump(
     不可用抛 :class:`BotPatrolUnavailable`，绝不伪造判定。
     """
     outcome = _core_call(
-    "assess_pump",
+        "assess_pump",
         {
             "pump_status": pump_status,
             "queue_status": queue_status,
@@ -218,8 +218,8 @@ def assess_pump(
 def assess_goal(goal, *, now, stall_seconds=GOAL_STALL_SECONDS, space_id=None, client=None):
     """单目标盯守判定（TS 唯一权威 goal_watch）：terminal/overdue/stalled/ok。"""
     def _num(v):
-        return float(v) if isinstance(v,(int,float)) and v==v else None
-    outcome=_core_call("goal_watch",{
+        return float(v) if isinstance(v, (int, float)) and v == v else None
+    outcome = _core_call("goal_watch", {
         "state": str(goal.get("state") or goal.get("status") or ""),
         "due_at": _num(goal.get("due_at")),
         "last_progress_at": _num(goal.get("last_progress_at") or goal.get("updated_at")),
@@ -229,6 +229,7 @@ def assess_goal(goal, *, now, stall_seconds=GOAL_STALL_SECONDS, space_id=None, c
     return {"goal_id": str(goal.get("goal_id") or goal.get("id") or ""),
             "verdict": str(outcome.get("verdict") or ""),
             "reason": str(outcome.get("reason") or "")}
+
 
 def goal_watch_counts(goals=None, *, now=None, stall_seconds=GOAL_STALL_SECONDS, client=None):
     """主动盯守计数面（前端状态行消费）：只回计数，不摊目标名单。
@@ -254,11 +255,11 @@ def _collect_goals():
     """默认目标面：jarvis_goals.json 单一账本只读收集（不另存真相）。"""
     try:
         from src.common.data_paths import workspace_store_path
-        raw=json.loads(Path(workspace_store_path("jarvis_goals.json")).read_text(encoding="utf-8"))
+        raw = json.loads(Path(workspace_store_path("jarvis_goals.json")).read_text(encoding="utf-8"))
     except Exception:
         return []
-    items=raw.values() if isinstance(raw,dict) else raw
-    return [g for g in items if isinstance(g,dict)]
+    items = raw.values() if isinstance(raw, dict) else raw
+    return [g for g in items if isinstance(g, dict)]
 
 
 def _restart_guard(
@@ -355,6 +356,7 @@ async def run_patrol_once(
     radar_scan: Optional[Callable[..., Any]] = None,
     rss_poll: Optional[Callable[..., Any]] = None,
     external_poll: Optional[Callable[..., Any]] = None,
+    contract_poll: Optional[Callable[..., Any]] = None,
 ) -> Dict[str, Any]:
     """跑一轮巡检：判定每个泵 → 护栏内拉起 → 审计 + 通报 → 落盘。
 
@@ -532,7 +534,6 @@ async def run_patrol_once(
             entry["error"] = type(exc).__name__
         report.append(entry)
 
-
     # ── 目标盯守（V3 主动）：同巡检链一轮，判定 TS 唯一权威 ──
     goal_report: List[Dict[str, Any]] = []
     for goal in (goals if goals is not None else _collect_goals()):
@@ -545,7 +546,7 @@ async def run_patrol_once(
                 notifier(
                     f"goal-watch:{entry['goal_id']}:{verdict['verdict']}",
                     f"目标需要你看一眼：{entry['goal_id']}",
-                    f"目标 {entry['goal_id']} 已{'到期未完成' if verdict['verdict']=='overdue' else '长时间无进展'}，巡检已提醒，未代跑、未绕审批。",
+                    f"目标 {entry['goal_id']} 已{'到期未完成' if verdict['verdict'] == 'overdue' else '长时间无进展'}，巡检已提醒，未代跑、未绕审批。",
                     account=(goal.get("owner_account_id") or goal.get("owner") or None),
                 )
                 _audit("patrol.goal_watch", verdict["verdict"], {"goal_id": entry["goal_id"], "reason": verdict["reason"]})
@@ -610,6 +611,24 @@ async def run_patrol_once(
                        exc_info=True)
         ext_report["errors"] += 1
 
+    # ── 合同到期提醒（经营组候选 2026-12-21）：同巡检链一轮 ──
+    # 到期窗口内合同经既有 alert_push 呈现，同到期日只提醒一次；
+    # 只提醒不自动续约、不外发。best-effort 不拖垮巡检。
+    contract_report: Dict[str, Any] = {"due": 0, "notified": 0,
+                                       "errors": 0}
+    try:
+        if contract_poll is None:
+            from src.ai.contract_expiry import (
+                poll_expiries as contract_poll)
+        ctr_out = contract_poll()
+        if asyncio.iscoroutine(ctr_out):
+            ctr_out = await ctr_out
+        for key in contract_report:
+            contract_report[key] = int(ctr_out.get(key) or 0)
+    except Exception:  # noqa: BLE001 - 到期提醒失败不拖垮巡检
+        logger.warning("contract expiry poll failed", exc_info=True)
+        contract_report["errors"] += 1
+
     try:
         _save_state(state, state_path)
     except Exception:  # noqa: BLE001 - 落盘失败只记日志（护栏记忆丢失要在报告里如实标注）
@@ -625,6 +644,7 @@ async def run_patrol_once(
         "radar": radar_report,
         "rss": rss_report,
         "external_requests": ext_report,
+        "contract_expiry": contract_report,
     }
 
 

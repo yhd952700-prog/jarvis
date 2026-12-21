@@ -241,6 +241,7 @@ def verify_deletion_proof(
         "irrecoverable_claim": bool(proof.get("irrecoverable_claim")),
     }
 
+
 def deletion_proof_status(
     *, audit_query_fn: Optional[Callable[..., Any]] = None,
     limit: int = 200,
@@ -264,6 +265,7 @@ def deletion_proof_status(
         "last_tier": str(verdict["last_tier"]),
         "scanned_events": int(verdict["scanned_events"]),
     }
+
 
 __all__ = [
     "SCHEMA",

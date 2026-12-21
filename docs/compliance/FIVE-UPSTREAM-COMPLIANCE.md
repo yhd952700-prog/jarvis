@@ -1792,7 +1792,7 @@ International License and credited to NVIDIA where Settings lists it.
 ## Paperclip
 移植包：`src/integrations/paperclip/`
 
-#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `0ac4c633709249e4fe2009eeca551b53`, 97908 bytes, verbatim)
+#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `ffa092515d92bb0ae96aed49f4e308c5`, 102611 bytes, verbatim)
 
 ````markdown
 # Third-party notices — Paperclip ports
@@ -3537,9 +3537,105 @@ SOFTWARE.
   refused); JARVIS skill-usage criteria preserved
   verbatim (80000-case differential parity vs deleted Python, 0
   mismatches).
+
+## Dual-engine 103rd batch A: skill manifest core (2026-12-21)
+- sidecar/src/skill-manifest.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE). IPC skill.manifest with
+  global_legacy envelope guard (payload
+  space_id/skill_manifest_space_id cross-space claim
+  refused); JARVIS skill-manifest criteria preserved
+  verbatim (80000-case differential parity vs deleted Python, 0
+  mismatches).
+
+## Dual-engine 104th batch A: economy billing core (2026-12-21)
+- sidecar/src/economy-billing.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE). IPC economy.billing with
+  global_legacy envelope guard (payload
+  space_id/economy_billing_space_id cross-space claim
+  refused); JARVIS economy-billing criteria preserved
+  verbatim (80000-case differential parity vs deleted Python, 0
+  mismatches).
+
+## Dual-engine 105th batch A: usage report core (2026-12-21)
+- sidecar/src/usage-report.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE). IPC usage.report with
+  global_legacy envelope guard (payload
+  space_id/usage_report_space_id cross-space claim
+  refused); JARVIS usage-report criteria preserved
+  verbatim (80000-case differential parity vs deleted Python, 0
+  mismatches).
+
+## Dual-engine 106th batch A: forecast presentation core (2026-12-21)
+- sidecar/src/forecast-presentation.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE). IPC forecast.presentation with
+  global_legacy envelope guard (payload
+  space_id/forecast_presentation_space_id cross-space claim
+  refused); JARVIS forecast-presentation criteria preserved
+  verbatim (80000-case differential parity vs deleted Python, 0
+  mismatches).
+
+## Dual-engine 107th batch A: scenario defaults core (2026-12-21)
+- sidecar/src/scenario-defaults.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE). IPC metrics.scenario_defaults
+  with global_legacy envelope guard (payload
+  space_id/scenario_defaults_space_id cross-space claim
+  refused); JARVIS scenario-defaults criteria preserved
+  verbatim (80000-case differential parity vs deleted Python, 0
+  mismatches).
+
+## Dual-engine 108th batch A: anomaly thresholds core (2026-12-21)
+- sidecar/src/anomaly-thresholds.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE). IPC metrics.anomaly_thresholds
+  with global_legacy envelope guard (payload
+  space_id/anomaly_thresholds_space_id cross-space claim
+  refused); JARVIS anomaly-thresholds criteria preserved
+  verbatim (80000-case differential parity vs deleted Python, 0
+  mismatches).
+
+## Dual-engine 109th batch A: task dimensions core (2026-12-21)
+- sidecar/src/task-dimensions.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE). IPC metrics.task_dimensions
+  with global_legacy envelope guard (payload
+  space_id/task_dimensions_space_id cross-space claim
+  refused); JARVIS task-dimensions criteria preserved
+  verbatim (80000-case differential parity vs deleted Python, 0
+  mismatches).
+
+## Dual-engine 110th batch A: usage spend core (2026-12-21)
+- sidecar/src/usage-spend.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE). IPC metrics.usage_spend
+  with global_legacy envelope guard (payload
+  space_id/usage_spend_space_id cross-space claim
+  refused); JARVIS usage-spend criteria preserved
+  verbatim (80000-case differential parity vs deleted Python, 0
+  mismatches).
 ````
 
-#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `0903e86f24654208b300d6ca59308cec`, 178098 bytes, verbatim)
+#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `1ebd430afc3d966f3750055695c79118`, 193970 bytes, verbatim)
 
 ````json
 {
@@ -5585,6 +5681,190 @@ SOFTWARE.
         "src/gateway/skill_library.py"
       ],
       "wiring_status": "wired default on: skill usage aggregation judgement"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed with RuntimeError)",
+      "jarvis_path": "src/dual_engine/skill_manifest.py",
+      "jarvis_paths": [
+        "src/dual_engine/skill_manifest.py",
+        "sidecar/src/skill-manifest.ts",
+        "src/gateway/skill_manifest.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine 103rd batch A (2026-12-21): skill permission-manifest judgement (canonical vocabulary check, files/accounts/network access-alias mapping, file-path and network-host rejection order, dedupe + sort, high-risk requires_approval subset, stored declared legacy ordering, install-time approval gate) true-ported to TypeScript sole authority sidecar/src/skill-manifest.ts (IPC skill.manifest, global_legacy envelope guard, fail-closed no fallback); Python src/gateway/skill_manifest.py judgement deleted, adapter only over src/dual_engine/skill_manifest.py (declaration document, file paths, account providers and network hosts stay Python; only typed facts -- declared permission vocabulary strings, access categories, path absolute/dotdot facts, host scheme/slash/at/space facts, declared-row identity indices and sort ranks, requires count and confirmed boolean -- cross IPC; jsonschema structural validation stays with the mature library in the adapter; permission vocabulary mirrors permission_center CATEGORIES in the TS core, pinned equal by tests). Validator judgement form after packages/shared/src/validators/*; JARVIS criteria preserved verbatim (80000-case differential parity vs deleted Python, 0 mismatches).",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/skill-manifest.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/gateway/skill_manifest.py"
+      ],
+      "wiring_status": "wired default on: skill permission-manifest judgement"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed with RuntimeError)",
+      "jarvis_path": "src/dual_engine/economy_billing.py",
+      "jarvis_paths": [
+        "src/dual_engine/economy_billing.py",
+        "sidecar/src/economy-billing.ts",
+        "src/ai/economy.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine 104th batch A (2026-12-21): economy judgement (BudgetEngine two-phase reservation and block freeze, BillingEngine pricing with cache-ratio prefix table, dict/float price forms, unknown price is None, usage-report rounding and totals, EconomyEngine execute flow) true-ported to TypeScript sole authority sidecar/src/economy-billing.ts (IPC economy.billing, global_legacy envelope guard, fail-closed no fallback); Python src/ai/economy.py judgement deleted, adapter only over src/dual_engine/economy_billing.py (reservation table, usage aggregates, price table and model names stay Python; only typed facts -- numeric conversion outcomes, cache-prefix hit booleans, price-entry numbers, aggregate-row numbers -- cross IPC; model names, reservation ids and message text refill locally; cache prefix strings mirror the TS table for fact extraction, pinned equal by tests). Validator judgement form after packages/shared/src/validators/*; JARVIS criteria preserved verbatim (80000-case differential parity vs deleted Python, 0 mismatches).",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/economy-billing.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/ai/economy.py"
+      ],
+      "wiring_status": "wired default on: economy billing judgement"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed)",
+      "jarvis_path": "src/dual_engine/usage_report.py",
+      "jarvis_paths": [
+        "src/dual_engine/usage_report.py",
+        "sidecar/src/usage-report.ts",
+        "src/gateway/usage_summary.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine 105th batch A (2026-12-21): usage-report assembly judgement (previous-window filter, daily/monthly bucketing and order, aggregates, compare deltas, daily average, 30-day forecast rounding with Python Neumaier sum, allocation shares, saving-tip conditions) true-ported to TypeScript sole authority sidecar/src/usage-report.ts (IPC usage.report, global_legacy envelope guard, fail-closed no fallback); Python src/gateway/usage_summary.py get_report judgement deleted, adapter only over src/dual_engine/usage_report.py (usage rows stay Python; only typed facts -- usage-grouping event facts, day/month codes with sort ranks, previous-window created-at rank -- cross IPC; bot ids, model names, dates and tip text refill locally; rollup/grouping/forecast judgement composed from the existing usage-grouping/series-forecast cores, not copied). Validator judgement form after packages/shared/src/validators/*; JARVIS criteria preserved verbatim (80000-case differential parity vs deleted Python, 0 mismatches).",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/usage-report.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/gateway/usage_summary.py"
+      ],
+      "wiring_status": "wired default on: usage report assembly judgement"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed)",
+      "jarvis_path": "src/dual_engine/forecast_presentation.py",
+      "jarvis_paths": [
+        "src/dual_engine/forecast_presentation.py",
+        "sidecar/src/forecast-presentation.ts",
+        "src/common/metrics_registry.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine 106th batch A (2026-12-21): forecast presentation judgement (insufficient-sample honesty, forecaster-unavailable honesty, residual-sigma prediction interval, half-even rounding) true-ported to TypeScript sole authority sidecar/src/forecast-presentation.ts (IPC forecast.presentation, global_legacy envelope guard, fail-closed no fallback); Python src/common/metrics_registry.py forecast_presentation judgement deleted, adapter only over src/dual_engine/forecast_presentation.py (series rows stay Python; only typed facts -- numeric series facts, injected-forecaster result facts -- cross IPC; label and trend refill locally; least-squares forecast judgement composed from the existing series-forecast core, not copied). Validator judgement form after packages/shared/src/validators/*; JARVIS criteria preserved verbatim (80000-case differential parity vs deleted Python, 0 mismatches).",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/forecast-presentation.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/common/metrics_registry.py"
+      ],
+      "wiring_status": "wired default on: forecast presentation judgement"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed)",
+      "jarvis_path": "src/dual_engine/scenario_defaults.py",
+      "jarvis_paths": [
+        "src/dual_engine/scenario_defaults.py",
+        "sidecar/src/scenario-defaults.ts",
+        "src/common/metrics_registry.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine 107th batch A (2026-12-21): scenario-defaults judgement (unit cost from known spend per completed task, lead days/sigma from cycle percentiles, defect rate from terminal tasks, volatility as daily-cost coefficient of variation, no-basis fields honestly None, half-even rounding) true-ported to TypeScript sole authority sidecar/src/scenario-defaults.ts (IPC metrics.scenario_defaults, global_legacy envelope guard, fail-closed no fallback); Python src/common/metrics_registry.py scenario_defaults judgement deleted, adapter only over src/dual_engine/scenario_defaults.py (ledger rows stay Python; only typed aggregate facts -- counts and numeric bucket facts -- cross IPC; assumption text refills locally). Validator judgement form after packages/shared/src/validators/*; JARVIS criteria preserved verbatim (80000-case differential parity vs deleted Python, 0 mismatches).",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/scenario-defaults.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/common/metrics_registry.py"
+      ],
+      "wiring_status": "wired default on: scenario defaults judgement"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed)",
+      "jarvis_path": "src/dual_engine/anomaly_thresholds.py",
+      "jarvis_paths": [
+        "src/dual_engine/anomaly_thresholds.py",
+        "sidecar/src/anomaly-thresholds.ts",
+        "src/common/metrics_registry.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine 108th batch A (2026-12-21): anomaly-thresholds judgement (daily known-cost anomaly needs >= 7 days, threshold max(p90, 2 x p50) strictly-over flagging, completed-cycle over-p90 count, employee-load open at-or-over max(5, 2 x median) unrounded, insufficient samples honest, half-even rounding) true-ported to TypeScript sole authority sidecar/src/anomaly-thresholds.ts (IPC metrics.anomaly_thresholds, global_legacy envelope guard, fail-closed no fallback); Python src/common/metrics_registry.py _anomalies judgement deleted, adapter only over src/dual_engine/anomaly_thresholds.py (ledger rows stay Python; only typed numeric facts and numpy percentile outcome facts cross IPC; dates and assignee ids refill locally by index). Validator judgement form after packages/shared/src/validators/*; JARVIS criteria preserved verbatim (80000-case differential parity vs deleted Python, 0 mismatches).",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/anomaly-thresholds.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/common/metrics_registry.py"
+      ],
+      "wiring_status": "wired default on: anomaly thresholds judgement"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no verdict fabricated)",
+      "jarvis_path": "src/dual_engine/task_dimensions.py",
+      "jarvis_paths": [
+        "src/dual_engine/task_dimensions.py",
+        "sidecar/src/task-dimensions.ts",
+        "src/common/metrics_registry.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine 109th batch A (2026-12-21): task-dimensions judgement (terminal-basis completion rate with null rate when no terminal tasks, completed-cycle sample/exclusions with p50/p90 from the numpy percentile authority and mean hours, status distribution, per-assignee/per-Space groups in sorted order, half-even rounding) true-ported to TypeScript sole authority sidecar/src/task-dimensions.ts (IPC metrics.task_dimensions, global_legacy envelope guard, fail-closed no fallback); Python src/common/metrics_registry.py _completion/_cycle_stats/task_dimension_aggregate judgement deleted, adapters only over src/dual_engine/task_dimensions.py (ledger rows stay Python; only typed facts -- status category codes, opaque status/assignee/Space indices with sort ranks, cycle hours, percentile outcome facts -- cross IPC; strings refill locally by index). Validator judgement form after packages/shared/src/validators/*; JARVIS criteria preserved verbatim (80000-case differential parity vs deleted Python, 0 mismatches).",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/task-dimensions.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/common/metrics_registry.py"
+      ],
+      "wiring_status": "wired default on: task dimensions judgement"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no verdict fabricated)",
+      "jarvis_path": "src/dual_engine/usage_spend.py",
+      "jarvis_paths": [
+        "src/dual_engine/usage_spend.py",
+        "sidecar/src/usage-spend.ts",
+        "src/common/metrics_registry.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine 110th batch A (2026-12-21): usage-spend judgement (spend bucket known-part with unpriced rows never zero-filled, daily/ISO-week/monthly buckets plus all-rows total, per-model cost share with unknown-price null share, per-employee load with usage rollup, half-even rounding, Python sum() Neumaier compensated total, CPython timsort model order) true-ported to TypeScript sole authority sidecar/src/usage-spend.ts (IPC metrics.usage_spend, global_legacy envelope guard, fail-closed no fallback); Python src/common/metrics_registry.py _spend_bucket/_usage_spend/_model_share/_employee_load judgement deleted, adapters only over src/dual_engine/usage_spend.py (ledger rows stay Python; only typed facts -- per-row cost/token conversion outcomes, opaque day/week/month/model/assignee indices with sort ranks, task status category booleans -- cross IPC; strings refill locally by index). Validator judgement form after packages/shared/src/validators/*; JARVIS criteria preserved verbatim (80000-case differential parity vs deleted Python, 0 mismatches).",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/usage-spend.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/common/metrics_registry.py"
+      ],
+      "wiring_status": "wired default on: usage spend judgement"
     }
   ],
   "note": "Per-module SBOM registration (source of truth for the ported-upstream components). Merged into the root CycloneDX SBOM docs/compliance/sbom-cyclonedx.json by scripts/generate_sbom.py (ported-components step reads this file); do not hand-edit the generated root inventory.",

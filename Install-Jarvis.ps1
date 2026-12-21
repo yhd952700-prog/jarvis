@@ -41,7 +41,16 @@
 #         快捷方式。再删除登记
 #         HKCU\Software\LIUHAO GLOBAL\Jarvis（InstallDir/Version/
 #         DataDir 三值）与 HKCU\Environment 的 JARVIS_UPGRADE_*
-#         三个升级环境值（ISS/NSI 卸载器会自动删这些）；
+#         三个升级环境值（ISS/NSI 卸载器会自动删这些）；删完请
+#         确认登记已完全删除（第一百零七批 C，同 ISS/NSI 卸载
+#         登记残留汇总）：仍有残留说明注册表权限被拒、应用和
+#         功能可能留指向已删目录的孤儿入口，切勿以为已清除，
+#         请手动删除以上登记；
+#         删完请确认升级环境值已完全删除（第一百一十批 C，同
+#         ISS/NSI 卸载环境值复核）：仍有残留说明旧备份根与
+#         旧信任锚仍生效、新进程仍会继承、重装可能静默指向
+#         旧渠道，切勿以为已清除，请手动删除 HKCU\Environment
+#         下 JARVIS_UPGRADE_* 三值；
 #      5) 数据目录里的 desktop\auto-login.bin（DPAPI 加密的本机
 #         免密登录口令）与 desktop\auto-login-consent.json（免密
 #         同意记录，及同名 .tmp 残件）也请一并删除，否则保留数据
@@ -677,7 +686,10 @@ $RequiredFiles = @(
   "runtime-node/node.exe",
   "runtime-node/LICENSE",
   "packaging/dual-engine-manifest.json",
-  "compliance/DUAL-ENGINE-SBOM.json"
+  "compliance/DUAL-ENGINE-SBOM.json",
+  "runtime-restic/restic.exe",
+  "runtime-restic/LICENSE",
+  "packaging/restic-manifest.json"
 )
 # REQUIRED-FILES-LIST-END
 
@@ -787,7 +799,7 @@ if ($SkipCopy) {
       -not (Test-SameOrChildDir $InstallDir $SourceDir)) {
     foreach ($clearDir in @(
       "console\assets", "ui2-workbench", "config\production",
-      "config\external_anchor", "sidecar", "go-engine", "runtime-node"
+      "config\external_anchor", "sidecar", "go-engine", "runtime-node", "runtime-restic"
     )) {
       $clearPath = Join-Path $InstallDir $clearDir
       if (Test-Path -LiteralPath $clearPath) {
@@ -870,10 +882,10 @@ if ($mismatchedFiles.Count -gt 0) {
 }
 Write-Host "文件核对通过：$($RequiredFiles.Count) 项齐全，哈希逐项比对通过。"
 
-# 覆盖残留清理（第二十四批 C，同 ISS [Run]）：按新包 prune-manifest.json
+# 覆盖残留清理（第二十四批 C，同 ISS ssPostInstall）：按新包 prune-manifest.json
 # 删已剪枝旧件 + config 旧配置。zip 复制面与 NSI -SkipCopy 收尾面共用
 # 本段，两面都清；静态清根集已在复制/解压前清过，这里失败不阻断安装
-# （同 ISS 忽略退出码），但显性警告不静默，可重跑脚本补清。
+# （同 ISS 第一百零三批 C 校验退出码），显性警告不静默，可重跑脚本补清。
 $purgeScript = Join-Path $InstallDir "scripts\purge_upgrade_residue.py"
 $purgePython = Join-Path $InstallDir "runtime\python.exe"
 if ((Test-Path -LiteralPath $purgeScript) -and (Test-Path -LiteralPath $purgePython)) {
@@ -890,7 +902,9 @@ if ((Test-Path -LiteralPath $purgeScript) -and (Test-Path -LiteralPath $purgePyt
 # （DataDir 第二十九批 C 扩入，marker 缺失时换面升级/卸载仍认得
 # 本副本数据目录），不伪造
 # 卸载入口（zip 面无卸载器，卸载仍是删程序目录；登记指向已删目录
-# 时各面检测按目录不存在忽略）。写失败显性警告，不阻断安装。
+# 时各面检测按目录不存在忽略）。写失败显性警告，不阻断安装
+# （第一百零四批 C：ISS 核心七写汇总警告、NSI HKLM 两写查错误
+# 标志警告，三面同口径）。
 try {
   New-Item -Path "HKCU:\Software\LIUHAO GLOBAL\Jarvis" -Force | Out-Null
   Set-ItemProperty -Path "HKCU:\Software\LIUHAO GLOBAL\Jarvis" -Name "InstallDir" -Value $InstallDir
@@ -926,7 +940,9 @@ try {
 # 功能显旧版，version.py 缺失时降级守卫 fallback 先读 HKLM
 # Uninstall\Jarvis 陈旧值、先于 HKCU 新版，可放行降到中间版。只刷
 # 新已存在且 InstallLocation 指向本目录的登记，绝不新建别面的卸载
-# 入口、绝不劫持另一份副本；写失败显性警告，不阻断安装。
+# 入口、绝不劫持另一份副本；写失败显性警告，不阻断安装
+# （第一百零五批 C：ISS 回填 58 写逐个跟踪汇总警告、NSI 自有
+# 卸载入口写分段查错误标志警告，三面同口径）。
 try {
   # 大小/日期回填值（第七十五批 C，同 ISS 面 Inno 自动写的
   # EstimatedSize/InstallDate 与 NSI 面新登记）：旧 NSI 登记两值
@@ -1115,7 +1131,8 @@ try {
   # HKLM LIUHAO 登记在 WOW6432Node，覆盖同目录后不清，应用和
   # 功能留两个入口、旧项版本陈旧。显式 Registry32 视图只删指向
   # 本目录的，指向别处绝不动；无管理员权限删不掉时由外层 catch
-  # 显性警告，不阻断安装。
+  # 显性警告，不阻断安装（第一百零六批 C：ISS/NSI 两面同口径
+  # 跟踪哨兵删除失败汇总警告，三面一致）。
   $legacyBase = [Microsoft.Win32.RegistryKey]::OpenBaseKey(
     [Microsoft.Win32.RegistryHive]::LocalMachine,
     [Microsoft.Win32.RegistryView]::Registry32)
@@ -1149,7 +1166,7 @@ try {
     }
   } finally { $legacyBase.Dispose() }
 } catch {
-  Write-Host "警告：同步跨面卸载项版本登记失败（$($_.Exception.Message)），安装继续；应用和功能可能仍显示旧版本。" -ForegroundColor Yellow
+  Write-Host "警告：同步跨面卸载项版本登记失败（$($_.Exception.Message)），安装继续；应用和功能可能仍显示旧版本或重复入口。" -ForegroundColor Yellow
 }
 
 # 升级环境下发（第二十六批 C，同 ISS [Registry]）：备份根始终写入
@@ -1182,13 +1199,22 @@ try {
     [System.Environment]::SetEnvironmentVariable("JARVIS_UPGRADE_MANIFEST_URL", $null, "User")
     Remove-Item Env:JARVIS_UPGRADE_PUBLIC_KEY -ErrorAction SilentlyContinue
     Remove-Item Env:JARVIS_UPGRADE_MANIFEST_URL -ErrorAction SilentlyContinue
-    if ($keyStamped -or $urlStamped) {
+    # 清除失败显性化（第一百零八批 C，同 ISS 跟踪删值汇总警告）：
+    # 注册表 ACL/策略拒绝时旧公钥/旧清单地址可能仍生效、自动
+    # 升级仍指向旧渠道，此前只有通用 catch 且文案称可能未配置
+    # （与残留实情相反）。删后回读 User 值，仍在即按名警告
+    # 继续，不阻断安装。
+    $staleAnchor = @("JARVIS_UPGRADE_PUBLIC_KEY", "JARVIS_UPGRADE_MANIFEST_URL") |
+      Where-Object { [System.Environment]::GetEnvironmentVariable($_, "User") }
+    if ($staleAnchor) {
+      Write-Host "警告：清除旧升级信任锚失败（$($staleAnchor -join '、') 仍在），安装继续；旧公钥/清单地址可能仍生效，自动升级可能仍指向旧渠道，请手动删除 HKCU\Environment 下以上值。" -ForegroundColor Yellow
+    } elseif ($keyStamped -or $urlStamped) {
       Write-Host "警告：升级公钥/清单地址盖章不完整（须成对注入），本次不写入自动升级配置，旧信任锚已清除。" -ForegroundColor Yellow
     }
   }
   Write-Host "已写入升级环境：备份目录 $BackupRoot"
 } catch {
-  Write-Host "警告：写入升级环境失败（$($_.Exception.Message)），安装继续；自动升级/备份根可能未配置，可重跑安装脚本补写。" -ForegroundColor Yellow
+  Write-Host "警告：写入升级环境失败（$($_.Exception.Message)），安装继续；自动升级/备份根可能未配置，旧升级信任锚可能仍生效，可重跑安装脚本补写。" -ForegroundColor Yellow
 }
 
 # 数据目录骨架（第六十二批 C，同 ISS [Dirs]）：数据目录本体 +
@@ -1235,6 +1261,12 @@ $locationNote = @(
 
 # 6. 快捷方式：目标 runtime\pythonw.exe "scripts\jarvis_desktop.py" app（托盘壳，关窗驻留托盘）
 Write-Host "正在创建快捷方式…"
+# 旧快捷方式残留收集（第一百零九批 C，同 ISS 跟踪删链汇总
+# 警告）：opt-out/去重/公共位置删链此前 SilentlyContinue 只
+# 报成功不报残留，链被锁或公共位置无权限时用户明确取消的
+# 快捷方式仍残留而安装报成功。删后复核仍在即收集，报完成
+# 前按路径警告继续不阻断。
+$staleLinkResidue = @()
 $shell = New-Object -ComObject WScript.Shell
 $target = Join-Path $InstallDir "runtime\pythonw.exe"
 $args = "`"$InstallDir\scripts\jarvis_desktop.py`" app"
@@ -1246,8 +1278,12 @@ if ($NoStartMenuShortcut) {
   # opt-out 同步删旧顶层链（已知链名同各面卸载删除集）：只不建
   # 新链会让上次装的开始菜单链继续留着，取消选择等于没取消。
   if (Test-Path -LiteralPath $programsLink) {
-    Remove-Item -LiteralPath $programsLink -Force
-    Write-Host "已按 -NoStartMenuShortcut 移除开始菜单快捷方式：$programsLink"
+    Remove-Item -LiteralPath $programsLink -Force -ErrorAction SilentlyContinue
+    if (Test-Path -LiteralPath $programsLink) {
+      $staleLinkResidue += $programsLink
+    } else {
+      Write-Host "已按 -NoStartMenuShortcut 移除开始菜单快捷方式：$programsLink"
+    }
   }
 } else {
   $topLinks += $programsLink
@@ -1265,7 +1301,9 @@ if ($NoDesktopShortcut) {
       $staleDesktopLink = Join-Path $staleDesktopDir $staleDesktopName
       if (Test-Path -LiteralPath $staleDesktopLink) {
         Remove-Item -LiteralPath $staleDesktopLink -Force -ErrorAction SilentlyContinue
-        if (-not (Test-Path -LiteralPath $staleDesktopLink)) {
+        if (Test-Path -LiteralPath $staleDesktopLink) {
+          $staleLinkResidue += $staleDesktopLink
+        } else {
           Write-Host "已按 -NoDesktopShortcut 移除桌面快捷方式：$staleDesktopLink"
         }
       }
@@ -1283,6 +1321,9 @@ if ($NoDesktopShortcut) {
     $staleAppNameLink = Join-Path $staleDesktopDir "Jarvis · 贾维斯.lnk"
     if (Test-Path -LiteralPath $staleAppNameLink) {
       Remove-Item -LiteralPath $staleAppNameLink -Force -ErrorAction SilentlyContinue
+      if (Test-Path -LiteralPath $staleAppNameLink) {
+        $staleLinkResidue += $staleAppNameLink
+      }
     }
   }
   $topLinks += $desktopLink
@@ -1365,12 +1406,18 @@ $commonProgramsDir = [Environment]::GetFolderPath("CommonPrograms")
 $commonTopLink = Join-Path $commonProgramsDir "Jarvis.lnk"
 if (Test-Path -LiteralPath $commonTopLink) {
   Remove-Item -LiteralPath $commonTopLink -Force -ErrorAction SilentlyContinue
+  if (Test-Path -LiteralPath $commonTopLink) {
+    $staleLinkResidue += $commonTopLink
+  }
 }
 $commonGroupDir = Join-Path $commonProgramsDir "Jarvis"
 foreach ($staleName in $staleGroupLinks) {
   $staleCommonLink = Join-Path $commonGroupDir $staleName
   if (Test-Path -LiteralPath $staleCommonLink) {
     Remove-Item -LiteralPath $staleCommonLink -Force -ErrorAction SilentlyContinue
+    if (Test-Path -LiteralPath $staleCommonLink) {
+      $staleLinkResidue += $staleCommonLink
+    }
   }
 }
 if ((Test-Path -LiteralPath $commonGroupDir) -and
@@ -1378,6 +1425,9 @@ if ((Test-Path -LiteralPath $commonGroupDir) -and
   Remove-Item -LiteralPath $commonGroupDir -Force -ErrorAction SilentlyContinue
 }
 
+if ($staleLinkResidue) {
+  Write-Host "警告：旧快捷方式未能删除（$($staleLinkResidue -join '、') 仍残留），安装继续；已取消或去重的快捷方式仍残留（文件被锁或公共位置无权限），请手动删除以上快捷方式。" -ForegroundColor Yellow
+}
 Write-Host ""
 Write-Host "安装完成。" -ForegroundColor Green
 Write-Host "程序：$InstallDir"

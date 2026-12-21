@@ -69,7 +69,6 @@ FAILURE_MESSAGES: dict[str, str] = {
 }
 
 
-
 _REJECTED_B_DETAIL = (
     "这个地址解析到了运营商保留段，且域名不在可信名单里；"
     "Owner 可在设置里加白名单，或直接手填模型名。"

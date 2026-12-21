@@ -546,5 +546,3 @@ def cloud_backup_overview(
         _public_meta(meta) for meta in list_snapshots(
             actor=context.principal, is_root=context.is_root)]
     return status
-
-

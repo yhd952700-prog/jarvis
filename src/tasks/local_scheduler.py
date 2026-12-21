@@ -36,6 +36,13 @@ APScheduler 的 cron 型 trigger 不进产品，不双跑。
   超时按失败走重试/死信，不会永远停在 running。
 * 队列上限：活动行（pending/running/retry_wait）达到 `max_queue`（默认 5000，
   env `JARVIS_LOCAL_SCHEDULER_MAX_QUEUE`）时 `enqueue` 抛 `QueueFull`。
+* 优先级（CAP-18）：每条 job 带 canonical 四档 `priority`
+  （`src/common/task_priority.py` 唯一语义，与任务台账同档同 aging：
+  每等 4 小时升一档封顶 critical）。claim 序 = 有效档降序 →
+  同 Space 在跑数升序（公平）→ run_at → id；低档靠 aging 不饿死。
+  背压让路：队列满时低/中/高档拒绝入队，critical 另有保留容量
+  （`critical_reserve` = max(1, 10% max_queue)）仍可入队，保留容量
+  用尽同样抛 `QueueFull`——不静默丢弃、不无限堆积。
 * 租约（lease）心跳：**只在 handler 显式调用 `heartbeat()` 时续期**，不再每 tick
   全量刷新；本进程正在执行的 job 不会被自己的周期回收误判为崩溃。
 * 幂等入队：同一 `job_key` 在 active 状态（pending/running/retry_wait）内唯一；
@@ -113,6 +120,13 @@ from src.common.input_guard import (
     normalize_optional_space_id as _validate_space_id,
 )
 from src.common.sqlite_store import SqliteCloseMixin
+from src.common.task_priority import (
+    AGING_PROMOTION_SECONDS,
+    DEFAULT_PRIORITY,
+    PRIORITIES,
+    effective_priority,
+    normalize_priority,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -141,6 +155,7 @@ class JobCancelledError(asyncio.CancelledError):
     ``_execute`` 据 cancel 登记区分「用户取消」与「停机取消」：
     前者绝不 _release 回 pending、绝不写终态（DB 已是 cancelled）。
     """
+
 
 PENDING = "pending"
 RUNNING = "running"
@@ -243,7 +258,8 @@ CREATE TABLE IF NOT EXISTS local_jobs (
     updated_at           TEXT NOT NULL,
     completed_at         TEXT,
     dead_lettered_at     TEXT,
-    space_id             TEXT
+    space_id             TEXT,
+    priority             TEXT NOT NULL DEFAULT 'medium'
 );
 CREATE UNIQUE INDEX IF NOT EXISTS idx_local_jobs_active_key
     ON local_jobs(job_key) WHERE status IN ('pending', 'running', 'retry_wait');
@@ -268,6 +284,8 @@ CREATE INDEX IF NOT EXISTS idx_local_jobs_concurrency
     ON local_jobs(concurrency_key, status);
 CREATE INDEX IF NOT EXISTS idx_local_jobs_space
     ON local_jobs(space_id, status);
+CREATE INDEX IF NOT EXISTS idx_local_jobs_priority
+    ON local_jobs(status, priority, run_at);
 """
 
 #: 旧库缺失、需要 ``ALTER TABLE`` 补上的列（新库建表时已包含）。
@@ -280,6 +298,9 @@ _NEW_COLUMNS: Dict[str, str] = {
     # P1 Q1 fencing 代次令牌：旧库补列后旧行 token 为 NULL，
     # 下一次 claim 即写入新 token；迟到旧 attempt 写带旧 token 被拒。
     "lease_token": "TEXT",
+    # CAP-18 优先级：旧行默认 medium（与台账 v3 同口径），
+    # 不伪造高优先级；新入队由调用方显式声明。
+    "priority": "TEXT NOT NULL DEFAULT 'medium'",
 }
 
 
@@ -361,6 +382,19 @@ def _as_iso(value: Union[None, str, datetime]) -> Optional[str]:
         return _naive_utc(datetime.fromisoformat(value)).isoformat()
     except ValueError as exc:
         raise ValueError(f"run_at must be an ISO datetime or datetime, got {value!r}") from exc
+
+
+def _epoch_of_dt(value: datetime) -> float:
+    aware = value if value.tzinfo is not None else value.replace(
+        tzinfo=timezone.utc)
+    return aware.timestamp()
+
+
+def _epoch_of_iso(value: Any) -> Optional[float]:
+    try:
+        return _epoch_of_dt(datetime.fromisoformat(str(value)))
+    except (TypeError, ValueError):
+        return None
 
 
 def _default_audit(action: str, outcome: str, details: Dict[str, Any]) -> None:
@@ -464,7 +498,7 @@ class LocalScheduler(SqliteCloseMixin, DeadLetterHooksMixin):
         # 定时唤醒间隔 fail-closed：非法值旧手写循环会忙转/永不唤醒，
         # APScheduler IntervalTrigger 亦拒绝——构造期即抛，不带病启动。
         if not (tick_seconds == tick_seconds) or tick_seconds in (
-            float("inf"), float("-inf")) or tick_seconds <= 0:
+                float("inf"), float("-inf")) or tick_seconds <= 0:
             raise ValueError(
                 f"tick_seconds must be finite and > 0, got {tick_seconds!r}")
         self.tick_seconds = float(tick_seconds)
@@ -759,6 +793,34 @@ class LocalScheduler(SqliteCloseMixin, DeadLetterHooksMixin):
 
     # -- producer ---------------------------------------------------------
 
+    @property
+    def critical_reserve(self) -> int:
+        """队列满时只留给 critical 的保留容量（背压让路，CAP-18）。"""
+        return max(1, (self.max_queue + 9) // 10)
+
+    def _check_admission(self, priority: str) -> None:
+        """事务内背压判定：满队列时非 critical 拒绝，critical 用保留容量。
+
+        调用方须已在 BEGIN IMMEDIATE 内（计数与插入同事务防竞态超限）。
+        """
+        active = int(
+            self._conn.execute(
+                "SELECT COUNT(*) FROM local_jobs"
+                " WHERE status IN ('pending','running','retry_wait')"
+            ).fetchone()[0]
+        )
+        limit = self.max_queue
+        if priority == "critical":
+            limit += self.critical_reserve
+        if active >= limit:
+            raise QueueFull(active, limit)
+
+    @staticmethod
+    def _canonical_priority(priority: Any) -> str:
+        if priority is None:
+            return DEFAULT_PRIORITY
+        return normalize_priority(priority, strict=True)
+
     def enqueue(
         self,
         job_name: str,
@@ -775,6 +837,7 @@ class LocalScheduler(SqliteCloseMixin, DeadLetterHooksMixin):
         timeout_seconds: Optional[float] = None,
         reentrant: Optional[bool] = None,
         space_id: Optional[str] = None,
+        priority: Any = None,
     ) -> int:
         """Schedule ``job_name`` for an absolute time or a delay.
 
@@ -792,6 +855,7 @@ class LocalScheduler(SqliteCloseMixin, DeadLetterHooksMixin):
         同步端点 / 工作线程 / CLI 上直接调本方法无此问题。
         """
         _warn_sync_enqueue_on_loop()
+        priority = self._canonical_priority(priority)
         space_id = _validate_space_id(space_id)
         payload_space = (payload or {}).get("space_id")
         if payload_space is not None and _validate_space_id(
@@ -839,6 +903,7 @@ class LocalScheduler(SqliteCloseMixin, DeadLetterHooksMixin):
             timeout,
             1 if flag else 0,
             space_id,
+            priority,
             now_iso,
             now_iso,
         )
@@ -861,21 +926,14 @@ class LocalScheduler(SqliteCloseMixin, DeadLetterHooksMixin):
                         )
                     self._conn.execute("COMMIT")
                     return int(existing[0])
-                active = int(
-                    self._conn.execute(
-                        "SELECT COUNT(*) FROM local_jobs"
-                        " WHERE status IN ('pending','running','retry_wait')"
-                    ).fetchone()[0]
-                )
-                if active >= self.max_queue:
-                    raise QueueFull(active, self.max_queue)
+                self._check_admission(priority)
                 cur = self._conn.execute(
                     "INSERT INTO local_jobs"
                     " (job_key, job_name, payload, status, run_at, attempts,"
                     "  max_attempts, backoff_seconds, backoff_multiplier,"
                     "  max_backoff_seconds, concurrency_key, timeout_seconds,"
-                    "  reentrant, space_id, created_at, updated_at)"
-                    " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    "  reentrant, space_id, priority, created_at, updated_at)"
+                    " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                     params,
                 )
                 self._conn.execute("COMMIT")
@@ -900,6 +958,7 @@ class LocalScheduler(SqliteCloseMixin, DeadLetterHooksMixin):
         timeout_seconds: Optional[float] = None,
         reentrant: Optional[bool] = None,
         space_id: Optional[str] = None,
+        priority: Any = None,
     ) -> int:
         """与 :meth:`enqueue` 同义，但 SQLite 写跑在工作线程，不堵事件循环。
 
@@ -925,6 +984,7 @@ class LocalScheduler(SqliteCloseMixin, DeadLetterHooksMixin):
             timeout_seconds=timeout_seconds,
             reentrant=reentrant,
             space_id=space_id,
+            priority=priority,
         )
 
     def converge_singleton_job(
@@ -937,6 +997,7 @@ class LocalScheduler(SqliteCloseMixin, DeadLetterHooksMixin):
         keep_if: Optional[Callable[[Dict[str, Any]], bool]] = None,
         space_id: Optional[str] = None,
         reentrant: Optional[bool] = None,
+        priority: Any = None,
     ) -> Dict[str, Any]:
         """把某作业的活动行原子收敛为一条链（单例周期作业播种用）。
 
@@ -1054,21 +1115,15 @@ class LocalScheduler(SqliteCloseMixin, DeadLetterHooksMixin):
                     raise JobKeyConflictError(
                         "job_key already active under a different job or space"
                     )
-                active_total = int(
-                    self._conn.execute(
-                        "SELECT COUNT(*) FROM local_jobs"
-                        " WHERE status IN ('pending','running','retry_wait')"
-                    ).fetchone()[0]
-                )
-                if active_total >= self.max_queue:
-                    raise QueueFull(active_total, self.max_queue)
+                self._check_admission(
+                    self._canonical_priority(priority))
                 cur = self._conn.execute(
                     "INSERT INTO local_jobs"
                     " (job_key, job_name, payload, status, run_at, attempts,"
                     "  max_attempts, backoff_seconds, backoff_multiplier,"
                     "  max_backoff_seconds, concurrency_key, timeout_seconds,"
-                    "  reentrant, space_id, created_at, updated_at)"
-                    " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    "  reentrant, space_id, priority, created_at, updated_at)"
+                    " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                     (
                         seed_job_key,
                         job_name,
@@ -1086,6 +1141,7 @@ class LocalScheduler(SqliteCloseMixin, DeadLetterHooksMixin):
                         self.job_timeout_seconds,
                         1 if flag else 0,
                         space_id,
+                        self._canonical_priority(priority),
                         now_iso,
                         now_iso,
                     ),
@@ -1230,7 +1286,8 @@ class LocalScheduler(SqliteCloseMixin, DeadLetterHooksMixin):
                 row = self._conn.execute(
                     "SELECT job_key, job_name, payload, status, max_attempts,"
                     " backoff_seconds, backoff_multiplier, max_backoff_seconds,"
-                    " concurrency_key, timeout_seconds, reentrant, space_id"
+                    " concurrency_key, timeout_seconds, reentrant, space_id,"
+                    " priority"
                     " FROM local_jobs WHERE id = ?" + scope_sql,
                     (int(job_id), *scope_params),
                 ).fetchone()
@@ -1241,21 +1298,15 @@ class LocalScheduler(SqliteCloseMixin, DeadLetterHooksMixin):
                     raise ValueError(
                         f"job {job_id} is {row[3]}, only dead letters can be redriven"
                     )
-                active = int(
-                    self._conn.execute(
-                        "SELECT COUNT(*) FROM local_jobs"
-                        " WHERE status IN ('pending','running','retry_wait')"
-                    ).fetchone()[0]
-                )
-                if active >= self.max_queue:
-                    raise QueueFull(active, self.max_queue)
+                priority = normalize_priority(row[12]) or DEFAULT_PRIORITY
+                self._check_admission(priority)
                 cur = self._conn.execute(
                     "INSERT INTO local_jobs"
                     " (job_key, job_name, payload, status, run_at, attempts,"
                     "  max_attempts, backoff_seconds, backoff_multiplier,"
                     "  max_backoff_seconds, concurrency_key, timeout_seconds,"
-                    "  reentrant, space_id, created_at, updated_at)"
-                    " VALUES (?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    "  reentrant, space_id, priority, created_at, updated_at)"
+                    " VALUES (?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                     (
                         f"{row[0]}:redrive:{uuid.uuid4().hex[:12]}",
                         row[1],
@@ -1270,6 +1321,7 @@ class LocalScheduler(SqliteCloseMixin, DeadLetterHooksMixin):
                         row[9],
                         int(row[10]),
                         row[11],
+                        priority,
                         now,
                         now,
                     ),
@@ -1300,8 +1352,9 @@ class LocalScheduler(SqliteCloseMixin, DeadLetterHooksMixin):
         ``only_job_names`` 非空时只认领这些作业（shedding 时只认领关键作业，
         非关键作业留在队列里，下个 tick 重试——延期，不是丢弃）。
         """
-        now = self._now().isoformat()
-        lease_until = (self._now() + timedelta(seconds=self.lease_seconds)).isoformat()
+        now_dt = self._now()
+        now = now_dt.isoformat()
+        lease_until = (now_dt + timedelta(seconds=self.lease_seconds)).isoformat()
         claimed: List[Dict[str, Any]] = []
         name_filter = ""
         params: List[Any] = [now]
@@ -1309,13 +1362,19 @@ class LocalScheduler(SqliteCloseMixin, DeadLetterHooksMixin):
             placeholders = ",".join("?" for _ in sorted(only_job_names))
             name_filter = f"   AND j.job_name IN ({placeholders})"
             params.extend(sorted(only_job_names))
+        # CAP-18 有效档 SQL 式（task_priority 唯一口径）：基础档 +
+        # aging 升档封顶 3。created_at 为 naive UTC ISO，strftime
+        # 按 UTC 解 epoch；now 同口径换算。
+        aware = now_dt if now_dt.tzinfo is not None else now_dt.replace(
+            tzinfo=timezone.utc)
+        params.extend([aware.timestamp(), AGING_PROMOTION_SECONDS])
         with self._lock:
             self._conn.execute("BEGIN IMMEDIATE")
             try:
                 for _ in range(max(0, limit)):
                     row = self._conn.execute(
                         "SELECT id, job_key, job_name, payload, attempts, max_attempts,"
-                        " timeout_seconds, space_id"
+                        " timeout_seconds, space_id, priority, created_at"
                         " FROM local_jobs j"
                         " WHERE j.status IN ('pending','retry_wait')"
                         "   AND j.run_at <= ?"
@@ -1326,7 +1385,12 @@ class LocalScheduler(SqliteCloseMixin, DeadLetterHooksMixin):
                         "       AND COALESCE(NULLIF(r.concurrency_key, ''), r.job_name)"
                         "         = COALESCE(NULLIF(j.concurrency_key, ''), j.job_name)"
                         "   )"
-                        " ORDER BY (SELECT COUNT(*) FROM local_jobs r2"
+                        " ORDER BY MIN(3,"
+                        "  (CASE j.priority WHEN 'critical' THEN 3"
+                        "   WHEN 'high' THEN 2 WHEN 'low' THEN 0 ELSE 1 END)"
+                        "  + MAX(0, CAST((? - CAST(strftime('%s',"
+                        "      j.created_at) AS REAL)) / ? AS INTEGER))) DESC,"
+                        " (SELECT COUNT(*) FROM local_jobs r2"
                         "  WHERE r2.status = 'running'"
                         "  AND COALESCE(r2.space_id, '') ="
                         "      COALESCE(j.space_id, '')),"
@@ -1360,6 +1424,8 @@ class LocalScheduler(SqliteCloseMixin, DeadLetterHooksMixin):
                             "max_attempts": int(row[5]),
                             "timeout_seconds": float(row[6]) if row[6] is not None else None,
                             "space_id": row[7],
+                            "priority": normalize_priority(row[8])
+                            or DEFAULT_PRIORITY,
                             "lease_token": lease_token,
                         }
                     )
@@ -2075,7 +2141,7 @@ class LocalScheduler(SqliteCloseMixin, DeadLetterHooksMixin):
                 "SELECT id, job_key, job_name, payload, status, run_at, attempts,"
                 " max_attempts, last_error, result, created_at, completed_at,"
                 " dead_lettered_at, concurrency_key, timeout_seconds, reentrant,"
-                " space_id"
+                " space_id, priority"
                 " FROM local_jobs WHERE id = ?" + scope_sql,
                 (job_id, *scope_params),
             ).fetchone()
@@ -2099,6 +2165,12 @@ class LocalScheduler(SqliteCloseMixin, DeadLetterHooksMixin):
             "timeout_seconds": float(row[14]) if row[14] is not None else None,
             "reentrant": bool(row[15]),
             "space_id": row[16],
+            "priority": normalize_priority(row[17]) or DEFAULT_PRIORITY,
+            "effective_priority": effective_priority(
+                row[17],
+                _epoch_of_iso(row[10]),
+                now=_epoch_of_dt(self._now()),
+            ),
         }
 
     def list_jobs(
@@ -2153,6 +2225,33 @@ class LocalScheduler(SqliteCloseMixin, DeadLetterHooksMixin):
             ).fetchall()
         return {str(status): int(count) for status, count in rows}
 
+    def queue_status(self, *, space_id: Any = UNSCOPED) -> Dict[str, Any]:
+        """CAP-18 队列面：活动量/容量/保留容量/优先级分布（Space 收敛）。
+
+        独立方法不混进 stats（既有形状约定，同 shed_status 先例）。
+        by_priority 只数活动行（pending/running/retry_wait），
+        四档恒全键、零不省略，前端不猜缺失档。
+        """
+        scope_sql, scope_params = _scope_clause(space_id)
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT priority, COUNT(*) FROM local_jobs"
+                " WHERE status IN ('pending','running','retry_wait')"
+                + scope_sql
+                + " GROUP BY priority",
+                scope_params,
+            ).fetchall()
+        by_priority = {name: 0 for name in PRIORITIES}
+        for priority, count in rows:
+            key = normalize_priority(priority) or DEFAULT_PRIORITY
+            by_priority[key] += int(count)
+        return {
+            "active": sum(by_priority.values()),
+            "max_queue": self.max_queue,
+            "critical_reserve": self.critical_reserve,
+            "by_priority": by_priority,
+        }
+
     def timing_status(self) -> Dict[str, Any]:
         """定时触发健康面（APScheduler 实况；未 run 时如实未运行）。
 
@@ -2180,4 +2279,3 @@ class LocalScheduler(SqliteCloseMixin, DeadLetterHooksMixin):
             "shed_deferred": int(self._shed_deferred),
             "shedding": 1 if self._shedding else 0,
         }
-

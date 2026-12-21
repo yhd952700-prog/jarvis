@@ -177,7 +177,6 @@ class WrapupStore(SqlitePathConnectMixin):
                     created_at REAL NOT NULL, updated_at REAL NOT NULL)"""
             )
 
-
     def save(
         self,
         event_id: str,

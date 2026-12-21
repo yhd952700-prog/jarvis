@@ -159,13 +159,13 @@ def run_test_field(center: Any, *, service_id: str, operation: str,
         elif service_id == "google-drive":
             token = (center.valid_access_token_for_bot(
 
-                        service_id, bot_id, space_id=space_id,
+                service_id, bot_id, space_id=space_id,
 
-                        actor=actor)
+                actor=actor)
 
-                     if bot_id else center.valid_access_token(
+                if bot_id else center.valid_access_token(
 
-                        service_id, actor=actor, space_id=space_id))
+                service_id, actor=actor, space_id=space_id))
             if drive_client_factory is not None:
                 client = drive_client_factory(token)
             else:

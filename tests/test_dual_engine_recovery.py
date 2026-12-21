@@ -9589,3 +9589,726 @@ def test_interrupted_verify_contains_runtime_never_spawns_beside(
         if verify_pid is not None and _pid_alive(verify_pid):
             os.kill(verify_pid, signal.SIGKILL)
         sup.stop()
+
+
+@pytest.mark.skipif(os.name != "posix", reason="SIGINT queue probe is POSIX")
+def test_interrupted_queued_stop_and_estop_still_kill_child():
+    # 103B: 101B landed a stop interrupted in its drain and
+    # 102B contained an interrupted verify, but a stop /
+    # emergency stop interrupted while still queued behind
+    # the lifecycle lock (Ctrl-C during a concurrent spawn /
+    # restart) lost its kill outright: the intent/latch
+    # landed, callers refused, yet after the holder released
+    # nobody ever killed the child -- it stood RUNNING
+    # (emergency: RUNNING under the latch) indefinitely,
+    # desktop actions outliving the emergency stop. The
+    # queued kill must transfer to a tracked deferred owner
+    # that lands or stands down under the same generation
+    # fences (67B/68B), then re-raise the interruption.
+    import threading
+
+    def run_mode(mode: str) -> None:
+        sup = SidecarSupervisor(SidecarConfig(
+            startup_timeout_s=10.0, shutdown_grace_s=2.0,
+            request_timeout_s=5.0, backoff_base_s=0.1,
+            backoff_max_s=1.0, health_probe_interval_s=0.2,
+            health_probe_timeout_s=2.0))
+        sup.start()
+        old_pid = sup.pid
+        assert old_pid is not None
+        held = threading.Event()
+        release = threading.Event()
+
+        def hold() -> None:
+            sup._lifecycle_lock.acquire()
+            held.set()
+            release.wait(timeout=15.0)
+            sup._lifecycle_lock.release()
+
+        holder = threading.Thread(target=hold, daemon=True)
+        holder.start()
+        assert held.wait(timeout=5.0)
+        timer = threading.Timer(
+            0.5, lambda: os.kill(os.getpid(), signal.SIGINT))
+        try:
+            timer.start()
+            action = (
+                sup.stop if mode == "stop"
+                else sup.emergency_stop)
+            with pytest.raises(KeyboardInterrupt):
+                action()
+            timer.cancel()
+            # Intent/latch landed before the interruption.
+            if mode == "emergency":
+                assert sup.emergency_stopped is True
+            assert _pid_alive(old_pid), "model broken: child died"
+            release.set()
+            holder.join(timeout=5.0)
+            assert not holder.is_alive()
+            # The deferred owner performs the queued kill once
+            # the holder releases: no live child beside the
+            # stopped/latched truth, manual surface standing.
+            assert wait_until(
+                lambda: not _pid_alive(old_pid)
+                and sup.state is SupervisorState.STOPPED,
+                timeout_s=10.0), (mode, sup.status())
+            status = sup.status()
+            assert status["pid"] is None, (mode, status)
+            assert status["needs_manual_restart"] is True, (
+                mode, status)
+            assert status["emergency_stopped"] is (
+                mode == "emergency"), (mode, status)
+            assert wait_until(sup.is_fully_stopped, timeout_s=5.0), (
+                mode, sup.status())
+            # Manual restart is the recovery either way.
+            assert sup.restart()["status"] == "ok"
+            assert sup.health()["status"] == "ok"
+            assert sup.pid not in (None, old_pid), sup.status()
+            assert sup.emergency_stopped is False
+            sup.stop()
+            assert wait_until(sup.is_fully_stopped, timeout_s=5.0)
+        finally:
+            timer.cancel()
+            release.set()
+            holder.join(timeout=5.0)
+            if _pid_alive(old_pid):
+                os.kill(old_pid, signal.SIGKILL)
+            sup.stop()
+
+    for mode in ("stop", "emergency"):
+        run_mode(mode)
+
+
+def test_interrupted_post_spawn_install_lands_failed_no_orphan(
+        monkeypatch):
+    # 104B: 101B landed an interrupted stop, 102B contained an
+    # interrupted verify and 103B transferred an interrupted
+    # queued kill, but _start_locked's post-spawn install
+    # segment (latched / plain-stop fence kill, descendant
+    # capture, monitor start) sat outside every interruption
+    # landing. A Ctrl-C in the latched fence kill left the
+    # supervisor resting in STARTING with the fresh child
+    # alive in no registry (pid=None, orphaned=[]) and manual
+    # restart spawned RUNNING beside the orphan; a Ctrl-C in
+    # the post-install capture rested in STARTING with
+    # needs_manual_restart=False and no monitor. The install
+    # segment must land honest FAILED with the child
+    # registered for the cleanup reaper / manual restart,
+    # then re-raise the interruption untouched.
+    real_spawn = SidecarSupervisor._spawn_and_handshake
+    real_kill = SidecarSupervisor._kill_child
+    real_capture = SidecarSupervisor._capture_descendants
+
+    def run_mode(mode: str) -> None:
+        sup = SidecarSupervisor(SidecarConfig(
+            startup_timeout_s=10.0, shutdown_grace_s=2.0,
+            request_timeout_s=5.0, backoff_base_s=0.1,
+            backoff_max_s=1.0, health_probe_interval_s=0.2,
+            health_probe_timeout_s=2.0))
+        spawned: dict[str, int] = {}
+        armed: list[bool] = []
+
+        def spawn_then_arm(self):
+            child = real_spawn(self)
+            if not spawned:  # first spawn only, not recovery
+                spawned["pid"] = child.proc.pid
+                if mode == "latched":
+                    self._latch_emergency_stop()
+                armed.append(True)
+            return child
+
+        def kill_interrupted(self, child, wait_s=5.0):
+            if armed:
+                armed.clear()
+                raise KeyboardInterrupt()
+            return real_kill(self, child, wait_s)
+
+        def capture_interrupted(proc):
+            if armed:
+                armed.clear()
+                raise KeyboardInterrupt()
+            return real_capture(proc)
+
+        monkeypatch.setattr(
+            SidecarSupervisor, "_spawn_and_handshake",
+            spawn_then_arm)
+        monkeypatch.setattr(
+            SidecarSupervisor, "_kill_child", kill_interrupted)
+        monkeypatch.setattr(
+            SidecarSupervisor, "_capture_descendants",
+            staticmethod(capture_interrupted))
+        orphan_pid = None
+        try:
+            with pytest.raises(KeyboardInterrupt):
+                sup.start()
+            orphan_pid = spawned["pid"]
+            # Honest resting truth, never STARTING: FAILED
+            # stands for manual restart, or the cleanup
+            # reaper already reaped the child into STOPPED
+            # (manual surface either way), and the fresh
+            # child is registered -- reported pid or
+            # orphaned -- never invisible while alive.
+            assert wait_until(
+                lambda: sup.status()["state"]
+                in ("failed", "stopped")
+                and sup.status()["needs_manual_restart"] is True,
+                timeout_s=5.0), (mode, sup.status())
+            assert wait_until(
+                lambda: not _pid_alive(orphan_pid)
+                or sup.pid == orphan_pid
+                or orphan_pid in sup.status()["orphaned_pids"],
+                timeout_s=5.0), (mode, sup.status())
+            assert sup.status()["emergency_stopped"] is (
+                mode == "latched"), (mode, sup.status())
+            # Manual restart is the recovery and must never
+            # spawn beside the still-live fresh child.
+            assert sup.restart()["status"] == "ok"
+            assert sup.health()["status"] == "ok"
+            assert sup.pid not in (None, orphan_pid), (
+                mode, sup.status())
+            assert wait_until(
+                lambda: not _pid_alive(orphan_pid),
+                timeout_s=5.0), (mode, sup.status())
+            status = sup.status()
+            assert status["state"] == "running", (mode, status)
+            assert status["needs_manual_restart"] is False, (
+                mode, status)
+            assert status["orphaned_pids"] == [], (mode, status)
+            sup.stop()
+            assert wait_until(sup.is_fully_stopped, timeout_s=5.0)
+        finally:
+            monkeypatch.undo()
+            if orphan_pid is not None and _pid_alive(orphan_pid):
+                os.kill(orphan_pid, signal.SIGKILL)
+            sup.stop()
+
+    for mode in ("latched", "capture"):
+        run_mode(mode)
+
+
+def test_interrupted_call_slot_recheck_releases_slot(monkeypatch):
+    # 105B: 101B-104B landed interrupted stop / verify /
+    # queued kill / post-spawn install, but call()'s
+    # post-acquire recheck segment sat between acquiring a
+    # call slot and the try/finally that releases it. That
+    # segment calls the user-supplied global-estop probe;
+    # the probe raising (or a Ctrl-C landing there)
+    # leaked the slot forever -- the semaphore is built
+    # only in __init__ and neither stop() nor restart()
+    # resets it, so no recovery path ever returned the
+    # slot and 48 such interruptions wedged every decision
+    # call behind the queue timeout beside a healthy
+    # RUNNING child. The held slot must release on every
+    # exit from the recheck segment, interruption
+    # re-raised untouched.
+    from src.dual_engine.supervisor import _MAX_CONCURRENT_CALLS
+
+    def available_slots(sup) -> int:
+        acquired = 0
+        while sup._call_slots.acquire(blocking=False):
+            acquired += 1
+        for _ in range(acquired):
+            sup._call_slots.release()
+        return acquired
+
+    for mode in ("interrupt", "probe-error"):
+        sup = SidecarSupervisor(SidecarConfig(
+            startup_timeout_s=10.0, shutdown_grace_s=2.0,
+            request_timeout_s=5.0, backoff_base_s=0.1,
+            backoff_max_s=1.0, health_probe_interval_s=0.2,
+            health_probe_timeout_s=2.0))
+        sup.start()
+        try:
+            assert available_slots(sup) == _MAX_CONCURRENT_CALLS
+            probe_calls: list[int] = []
+
+            def flaky_probe(mode=mode,
+                            probe_calls=probe_calls) -> bool:
+                probe_calls.append(1)
+                # Call 1 is call()'s entry fence; call 2 is
+                # the post-acquire recheck, slot in hand.
+                if len(probe_calls) == 2:
+                    if mode == "interrupt":
+                        raise KeyboardInterrupt()
+                    raise RuntimeError("estop probe exploded")
+                return False
+
+            monkeypatch.setattr(
+                sup, "_global_estop_active", flaky_probe)
+            with pytest.raises(
+                    KeyboardInterrupt if mode == "interrupt"
+                    else RuntimeError):
+                sup.call("probe.echo", {"message": "x"})
+            monkeypatch.undo()
+            # No slot leaked, the healthy child still
+            # serves, and manual restart (which cannot
+            # reset the semaphore) keeps the full bound.
+            assert available_slots(sup) == _MAX_CONCURRENT_CALLS, (
+                mode, sup.status())
+            assert sup.call(
+                "probe.echo", {"message": "y"})["message"] == "y"
+            assert sup.restart()["status"] == "ok"
+            assert available_slots(sup) == _MAX_CONCURRENT_CALLS, (
+                mode, sup.status())
+            assert sup.call(
+                "probe.echo", {"message": "z"})["message"] == "z"
+            sup.stop()
+            assert wait_until(sup.is_fully_stopped, timeout_s=5.0)
+        finally:
+            monkeypatch.undo()
+            sup.stop()
+
+
+def test_interrupted_thread_start_leaves_no_standing_registry_entry(
+        monkeypatch):
+    # 106B: every bounded/auxiliary thread is registered
+    # before start, and a registered-but-unstarted thread
+    # (ident None) deliberately counts as standing (94B) --
+    # but the start-failure cleanup in _run_bounded,
+    # _call_client_bounded, _start_aux_thread and the
+    # cleanup monitor caught Exception only. A Ctrl-C
+    # landing in Thread.start() left the unstarted entry
+    # standing forever: the health slot's circuit breaker
+    # wedged once its deadline passed, the decision-call
+    # cap leaked a reservation, is_fully_stopped never
+    # read clean again (reset/forget blocked over a
+    # thread that never ran), and the cleanup monitor
+    # pointer/flag pointed at a monitor that never
+    # started. An interrupted start must remove its
+    # registration (only when the thread truly never
+    # started) and re-raise untouched.
+    import subprocess
+    import sys
+    import threading
+
+    from src.dual_engine.supervisor import _Child
+
+    real_start = threading.Thread.start
+    armed: list[str] = []
+
+    def interrupted_start(self):
+        if armed and self.name == armed[0]:
+            armed.clear()
+            raise KeyboardInterrupt()
+        return real_start(self)
+
+    monkeypatch.setattr(threading.Thread, "start", interrupted_start)
+    config = SidecarConfig(
+        startup_timeout_s=10.0, shutdown_grace_s=2.0,
+        request_timeout_s=5.0, backoff_base_s=0.1,
+        backoff_max_s=1.0, health_probe_interval_s=0.2,
+        health_probe_timeout_s=2.0)
+    sup = SidecarSupervisor(config)
+    sup.start()
+    try:
+        # Bounded control slot (health): no unstarted
+        # entry stands, the healthy child still serves.
+        armed.append("dual-engine-health")
+        with pytest.raises(KeyboardInterrupt):
+            sup.health()
+        assert not armed
+        assert all(
+            entry[1].ident is not None
+            for entries in sup._bounded_calls.values()
+            for entry in entries), sup._bounded_calls
+        assert sup.health()["status"] == "ok"
+
+        # Decision call: the in-flight reservation is
+        # returned, later calls are not capped by a
+        # thread that never ran.
+        armed.append("dual-engine-call")
+        with pytest.raises(KeyboardInterrupt):
+            sup.call("probe.echo", {"message": "x"})
+        assert not armed
+        assert wait_until(
+            lambda: not sup._inflight_calls, timeout_s=5.0), (
+            sup._inflight_calls)
+        assert sup.call(
+            "probe.echo", {"message": "y"})["message"] == "y"
+
+        # Auxiliary ledger: no unstarted aux entry stands.
+        armed.append("dual-engine-test-aux")
+        with pytest.raises(KeyboardInterrupt):
+            sup._start_aux_thread(
+                "dual-engine-test-aux", lambda: None)
+        assert not armed
+        assert all(
+            thread.ident is not None
+            for thread in sup._aux_threads), sup._aux_threads
+
+        sup.stop()
+        assert wait_until(sup.is_fully_stopped, timeout_s=5.0)
+    finally:
+        armed.clear()
+        sup.stop()
+
+    # Cleanup monitor: an interrupted start clears the
+    # monitor pointer and cleanup flag, and a retry
+    # really starts the reaper that kills the survivor.
+    proc = subprocess.Popen(
+        [sys.executable, "-c", "import time; time.sleep(30)"],
+        start_new_session=True)
+    reaper = SidecarSupervisor(config)
+    reaper._survivors = [_Child(proc=proc, token="")]
+    try:
+        armed.append("dual-engine-sidecar-monitor")
+        with pytest.raises(KeyboardInterrupt):
+            reaper._maybe_start_cleanup_monitor(
+                0, preserve_failed=False)
+        assert not armed
+        assert reaper._monitor is None
+        assert reaper._cleanup_survivor_only is False
+        assert reaper._maybe_start_cleanup_monitor(
+            0, preserve_failed=False) is True
+        assert wait_until(
+            lambda: proc.poll() is not None, timeout_s=10.0)
+        assert wait_until(
+            reaper.is_fully_stopped, timeout_s=10.0), (
+            reaper.status())
+    finally:
+        armed.clear()
+        if proc.poll() is None:
+            proc.kill()
+        proc.wait(timeout=5.0)
+        reaper.stop()
+
+
+
+def test_interrupted_post_popen_pin_segment_contains_child(
+        tmp_path, monkeypatch):
+    # 107B: 102B contained an interrupted verify wait and
+    # 104B an interrupted post-spawn install, but the
+    # segment between Popen and the containment try --
+    # root-identity pin (a /proc read) in _verify_node, and
+    # _Child registration + pin in _spawn_and_handshake --
+    # sat outside every containment. A Ctrl-C landing
+    # there left the just-spawned process alive in no
+    # registry the cleanup reaper owns (verify: nowhere at
+    # all, manual restart spawned beside it; spawn: only
+    # _spawning_child, status pid=None orphaned=[] beside
+    # the live orphan until a manual restart happened to
+    # sweep it). Containment must cover everything after
+    # Popen, interruption re-raised untouched.
+    node = shutil.which("node")
+    assert node is not None
+    real_pin = SidecarSupervisor._pin_root_identity
+
+    def run_mode(mode: str) -> None:
+        config = dict(
+            startup_timeout_s=10.0, shutdown_grace_s=2.0,
+            request_timeout_s=5.0, backoff_base_s=0.1,
+            backoff_max_s=1.0, health_probe_interval_s=0.2,
+            health_probe_timeout_s=2.0)
+        if mode == "verify":
+            flag = tmp_path / "verify-slept-once"
+            fake = tmp_path / "fakenode"
+            fake.write_text(
+                "#!/bin/sh\n"
+                'if [ "$1" = "--version" ]; then\n'
+                f"  if [ ! -f {flag} ]; then\n"
+                f"    touch {flag}\n"
+                "    exec sleep 60\n"
+                "  fi\n"
+                "  echo v24.24.0\n"
+                "  exit 0\n"
+                "fi\n"
+                f'exec {node} "$@"\n',
+                encoding="utf-8")
+            fake.chmod(0o755)
+            config["node_executable"] = str(fake)
+        sup = SidecarSupervisor(SidecarConfig(**config))
+        pinned: list = []
+        interrupt_on = 1 if mode == "verify" else 2
+
+        def interrupted_pin(cls, proc):
+            pinned.append(proc)
+            if len(pinned) == interrupt_on:
+                if mode == "verify":
+                    # 108B: the marker must be on disk before
+                    # the pin interrupt kills the runtime --
+                    # containment could win the race against
+                    # the shell's touch, and restart's verify
+                    # then slept again into the 5s verify
+                    # timeout (the 107B flake). Waiting here
+                    # also proves the runtime reached its
+                    # long-lived sleep before containment.
+                    assert wait_until(
+                        flag.exists, timeout_s=5.0), (
+                        mode, proc.pid)
+                raise KeyboardInterrupt()
+            return real_pin(proc)
+
+        monkeypatch.setattr(
+            SidecarSupervisor, "_pin_root_identity",
+            classmethod(interrupted_pin))
+        try:
+            with pytest.raises(KeyboardInterrupt):
+                sup.start()
+            orphan = pinned[interrupt_on - 1]
+            assert wait_until(
+                lambda: orphan.poll() is not None,
+                timeout_s=5.0), (
+                mode, orphan.pid, sup.status())
+            status = sup.status()
+            assert status["state"] == "failed", (mode, status)
+            assert status["pid"] is None, (mode, status)
+            assert status["orphaned_pids"] == [], (mode, status)
+            assert status["needs_manual_restart"] is True, (
+                mode, status)
+            monkeypatch.undo()
+            assert sup.restart()["status"] == "ok", (
+                mode, sup.status())
+            assert sup.health()["status"] == "ok"
+            assert orphan.poll() is not None
+            sup.stop()
+            assert wait_until(sup.is_fully_stopped, timeout_s=5.0)
+        finally:
+            monkeypatch.undo()
+            for proc in pinned:
+                if proc.poll() is None:
+                    proc.kill()
+            sup.stop()
+
+    for mode in ("verify", "spawn"):
+        run_mode(mode)
+
+
+def test_interrupted_containment_registers_survivor_before_kill(
+        tmp_path, monkeypatch):
+    # 108B: 107B contained the pin segment, but containment
+    # itself registered a survivor only after its kill
+    # returned -- a second Ctrl-C inside that kill (the
+    # impatient double-interrupt, or any BaseException in
+    # the kill wait) skipped registration in both faces:
+    # spawn's except handler cleared _spawning_child in its
+    # finally, verify's _contain_verify_proc never landed
+    # the child anywhere. The start landing then found no
+    # survivor for its cleanup reaper, status read FAILED
+    # pid=None orphaned=[] beside the live orphan, and
+    # manual restart spawned beside it. A live containment
+    # target must stand in the survivor registry before
+    # the kill starts, and leave it only on a clean kill.
+    node = shutil.which("node")
+    assert node is not None
+    real_pin = SidecarSupervisor._pin_root_identity
+    real_kill = SidecarSupervisor._kill_child
+
+    def run_mode(mode: str) -> None:
+        config = dict(
+            startup_timeout_s=10.0, shutdown_grace_s=2.0,
+            request_timeout_s=5.0, backoff_base_s=0.1,
+            backoff_max_s=1.0, health_probe_interval_s=0.2,
+            health_probe_timeout_s=2.0)
+        flag = tmp_path / f"verify-slept-once-{mode}"
+        if mode == "verify":
+            fake = tmp_path / "fakenode108"
+            fake.write_text(
+                "#!/bin/sh\n"
+                'if [ "$1" = "--version" ]; then\n'
+                f"  if [ ! -f {flag} ]; then\n"
+                f"    touch {flag}\n"
+                "    exec sleep 60\n"
+                "  fi\n"
+                "  echo v24.24.0\n"
+                "  exit 0\n"
+                "fi\n"
+                f'exec {node} "$@"\n',
+                encoding="utf-8")
+            fake.chmod(0o755)
+            config["node_executable"] = str(fake)
+        sup = SidecarSupervisor(SidecarConfig(**config))
+        pinned: list = []
+        interrupt_on = 1 if mode == "verify" else 2
+        kill_interrupted: list = []
+
+        def interrupted_pin(cls, proc):
+            pinned.append(proc)
+            if len(pinned) == interrupt_on:
+                if mode == "verify":
+                    assert wait_until(
+                        flag.exists, timeout_s=5.0), (
+                        mode, proc.pid)
+                raise KeyboardInterrupt()
+            return real_pin(proc)
+
+        def interrupted_kill(self, child, wait_s=5.0):
+            # One-shot, live targets only: the verify
+            # success sweep kills an already-dead proc and
+            # must pass through to the spawn containment.
+            if not kill_interrupted \
+                    and child.proc.poll() is None:
+                kill_interrupted.append(child.proc)
+                raise KeyboardInterrupt()
+            return real_kill(self, child, wait_s=wait_s)
+
+        monkeypatch.setattr(
+            SidecarSupervisor, "_pin_root_identity",
+            classmethod(interrupted_pin))
+        monkeypatch.setattr(
+            SidecarSupervisor, "_kill_child", interrupted_kill)
+        try:
+            with pytest.raises(KeyboardInterrupt):
+                sup.start()
+            orphan = pinned[interrupt_on - 1]
+            assert kill_interrupted == [orphan], (
+                mode, kill_interrupted, sup.status())
+            # Registered before the kill, so the start
+            # landing's cleanup reaper owns it: it dies
+            # without a manual restart, never standing
+            # invisible beside FAILED.
+            assert wait_until(
+                lambda: orphan.poll() is not None,
+                timeout_s=5.0), (
+                mode, orphan.pid, sup.status())
+            status = sup.status()
+            assert status["state"] == "failed", (mode, status)
+            assert status["orphaned_pids"] == [], (mode, status)
+            assert status["needs_manual_restart"] is True, (
+                mode, status)
+            monkeypatch.undo()
+            assert sup.restart()["status"] == "ok", (
+                mode, sup.status())
+            assert sup.health()["status"] == "ok"
+            assert orphan.poll() is not None
+            sup.stop()
+            assert wait_until(sup.is_fully_stopped, timeout_s=5.0)
+        finally:
+            monkeypatch.undo()
+            for proc in pinned:
+                if proc.poll() is None:
+                    proc.kill()
+            sup.stop()
+
+    for mode in ("verify", "spawn"):
+        run_mode(mode)
+
+
+def test_interrupted_starting_notify_lands_failed_never_wedges():
+    # 109B: 102B/104B landed interruptions in the verify /
+    # spawn / install segments, but _start_locked set
+    # STARTING (and notified the state observer -- user
+    # code that can block) before its try began. A Ctrl-C
+    # in that notify propagated with no landing at all:
+    # the supervisor rested in STARTING with no child, no
+    # monitor and needs_manual_restart=False forever --
+    # ensure_running only timed out, plain start refused
+    # STARTING, and nothing owned recovery. The STARTING
+    # set belongs inside the same landing as every later
+    # segment: honest FAILED, interruption re-raised,
+    # manual restart recovers. Restart face twin: its
+    # stop-first already killed the old child and cleared
+    # the latch, so the wedge stood beside no child at all.
+    def run_mode(mode: str) -> None:
+        armed: list[bool] = []
+
+        def observer(state: SupervisorState) -> None:
+            if armed and state is SupervisorState.STARTING:
+                armed.clear()
+                raise KeyboardInterrupt()
+
+        sup = SidecarSupervisor(
+            SidecarConfig(
+                startup_timeout_s=10.0, shutdown_grace_s=2.0,
+                request_timeout_s=5.0, backoff_base_s=0.1,
+                backoff_max_s=1.0, health_probe_interval_s=0.2,
+                health_probe_timeout_s=2.0),
+            on_state_change=observer)
+        try:
+            if mode == "restart":
+                sup.start()
+                assert sup.health()["status"] == "ok"
+            armed.append(True)
+            action = sup.restart if mode == "restart" else sup.start
+            with pytest.raises(KeyboardInterrupt):
+                action()
+            status = sup.status()
+            assert status["state"] == "failed", (mode, status)
+            assert status["pid"] is None, (mode, status)
+            assert status["needs_manual_restart"] is True, (
+                mode, status)
+            assert sup.restart()["status"] == "ok", (
+                mode, sup.status())
+            assert sup.health()["status"] == "ok"
+            sup.stop()
+            assert wait_until(sup.is_fully_stopped, timeout_s=5.0)
+        finally:
+            sup.stop()
+
+    for mode in ("start", "restart"):
+        run_mode(mode)
+
+
+def test_interrupted_post_acquire_setup_releases_lifecycle_lock():
+    # 110B: 105B released the call slot when the post-acquire
+    # recheck segment was interrupted, but start()/restart()
+    # acquired the lifecycle lock and only then set up the
+    # spawn-stop thread-local before their try/finally began.
+    # A Ctrl-C landing in that setup segment leaked the lock
+    # forever: it is an RLock, so the interrupting thread
+    # itself could still stop/restart, but every other
+    # thread's stop / emergency-stop kill queued behind the
+    # leaked level indefinitely -- the latch landed, callers
+    # refused, and the child kept running under it. The
+    # acquire belongs inside the same try/finally that
+    # releases it, interruption re-raised untouched.
+    import threading
+
+    class _InterruptedLocal:
+        lazy_first_start = False
+
+        def __init__(self) -> None:
+            self._generation = None
+            self.armed = False
+
+        @property
+        def generation(self):
+            return self._generation
+
+        @generation.setter
+        def generation(self, value) -> None:
+            if self.armed:
+                self.armed = False
+                raise KeyboardInterrupt()
+            self._generation = value
+
+    def run_mode(mode: str) -> None:
+        sup = SidecarSupervisor(
+            SidecarConfig(
+                startup_timeout_s=10.0, shutdown_grace_s=2.0,
+                request_timeout_s=5.0, backoff_base_s=0.1,
+                backoff_max_s=1.0, health_probe_interval_s=0.2,
+                health_probe_timeout_s=2.0))
+        local = _InterruptedLocal()
+        sup._spawn_stop_local = local  # type: ignore[assignment]
+        stopper = None
+        try:
+            if mode == "restart":
+                sup.start()
+                assert sup.health()["status"] == "ok"
+            local.armed = True
+            action = sup.restart if mode == "restart" else sup.start
+            with pytest.raises(KeyboardInterrupt):
+                action()
+            # Another thread's stop must still land: a leaked
+            # lifecycle level queues it forever.
+            stopper = threading.Thread(target=sup.stop, daemon=True)
+            stopper.start()
+            stopper.join(timeout=10.0)
+            assert not stopper.is_alive(), (mode, sup.status())
+            assert wait_until(sup.is_fully_stopped, timeout_s=5.0), (
+                mode, sup.status())
+            assert sup.restart()["status"] == "ok", (
+                mode, sup.status())
+            assert sup.health()["status"] == "ok"
+            sup.stop()
+            assert wait_until(sup.is_fully_stopped, timeout_s=5.0)
+        finally:
+            if stopper is not None and stopper.is_alive():
+                # Red-run cleanup: drop the leaked level this
+                # thread owns so the queued stop can land.
+                sup._lifecycle_lock.release()
+                stopper.join(timeout=10.0)
+            sup.stop()
+
+    for mode in ("start", "restart"):
+        run_mode(mode)

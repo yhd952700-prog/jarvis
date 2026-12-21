@@ -54,21 +54,22 @@ def _connect_notion(center, token="ntn_fake-token", visible_bots=None):
     )
 
 
-class _StubCenter:
-    """接通状态测试用假中心：只实现 notion_connect 用到的两个方法。"""
-
-    def __init__(self, entry=None, token="ntn_center-token"):
-        self._entry = entry
-        self._token = token
-
-    def get(self, service_id):
-        return self._entry
-
-    def owner_access_token(self, service_id):
-        if self._token is None:
-            raise TokenRefreshError("not connected")
-        return self._token
-
+def _StubCenter(entry=None, token="__stub_unset__"):
+    """真中心（B14 账号面）：entry 已连接或 token 给定时建旧条目，
+    执行面迁移后账号取用；token=None 表示未接通。"""
+    import tempfile
+    center = ConnectionCenter(
+        path=tempfile.mktemp(suffix=".db"),
+        vault=InMemoryCredentialVault())
+    _explicit = token != "__stub_unset__"
+    if token is not None and (_explicit or (entry is not None and entry.get("status") == "connected")):
+        if not _explicit:
+            token = "ntn_center-token"
+        if "notion" == "notion":
+            center.connect_notion(token=token, validator=lambda t: True)
+        else:
+            _connect_github(center, {"access_token": token})
+    return center
 
 def test_notion_provider_registered(center):
     """PROVIDERS 有 notion：API Key 型、不走 OAuth、默认不过期。"""

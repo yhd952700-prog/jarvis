@@ -83,15 +83,16 @@ def test_legacy_console_prefix_hits_are_counted(
         assert client.get("/").status_code == 200
     assert app.state.legacy_console_hits == 2
     observation = legacy_console_observation(app)
-    assert isinstance(observation.pop("observation_started_at"), float)
-    assert observation == {
-        "prefix_hits": 2,
-        "root_fallback_hits": 0,
-        "default_entry": "ui2",
-        "configured_entry": "ui2",
-        "legacy_bundle_present": True,
-        "console_dist_configured": False,
-    }
+    assert isinstance(observation["observation_started_at"], float)
+    assert observation["prefix_hits"] == 2
+    assert observation["root_fallback_hits"] == 0
+    assert observation["total_hits"] == 2
+    assert observation["default_entry"] == "ui2"
+    assert observation["configured_entry"] == "ui2"
+    assert observation["rollback_env_configured"] is False
+    assert observation["legacy_bundle_present"] is True
+    assert observation["console_dist_configured"] is False
+    assert observation["deletion_gate"]["status"] == "blocked_hits"
 
 
 def test_root_legacy_asset_fallback_is_counted_separately(
@@ -112,13 +113,13 @@ def test_root_legacy_asset_fallback_is_counted_separately(
     assert observation["root_fallback_hits"] == 1
 
 
-def test_rollback_deep_link_shell_is_counted(
+def test_rollback_env_removed_deep_link_serves_ui2(
     tmp_path: Path, monkeypatch
 ) -> None:
-    """第八批片C 步2 盲区：回滚模式深链外壳此前不计数。
+    """patch-zero s1：回滚 env 已移除，深链恒 ui2 外壳。
 
-    JARVIS_DEFAULT_ENTRY=console 时未知深链由旧 console 外壳供数，
-    必须计入 root_fallback_hits，否则观察双归零漏深链流量。
+    残留 JARVIS_DEFAULT_ENTRY=console 只进观察
+    rollback_env_configured，绝不把根切回旧 console。
     """
     monkeypatch.setenv("JARVIS_DEFAULT_ENTRY", "console")
     console_dir = tmp_path / "console"
@@ -131,18 +132,19 @@ def test_rollback_deep_link_shell_is_counted(
         assert client.get("/some/deep/route").status_code == 200
     observation = legacy_console_observation(app)
     assert observation["prefix_hits"] == 0
-    assert observation["root_fallback_hits"] == 1
-    assert observation["default_entry"] == "console"
-    assert observation["configured_entry"] == "console"
+    assert observation["root_fallback_hits"] == 0
+    assert observation["default_entry"] == "ui2"
+    assert observation["configured_entry"] == "ui2"
+    assert observation["rollback_env_configured"] is True
 
 
-def test_configured_entry_survives_missing_legacy_bundle(
+def test_rollback_env_residual_visible_when_legacy_missing(
     tmp_path: Path, monkeypatch
 ) -> None:
-    """配了回滚开关但旧包缺失：生效入口回落 ui2，配置意图不丢。
+    """残留回滚 env + 旧包缺失：入口 ui2，残留部署仍可见。
 
-    步2「JARVIS_DEFAULT_ENTRY=console 使用面清零」看 configured_entry；
-    只看 default_entry 会把仍在用回滚开关的部署误读为已清零。
+    回滚 env 已移除不生效；使用面清零看 rollback_env_configured，
+    只看 default_entry 会把仍设该 env 的部署误读为已清零。
     """
     monkeypatch.setenv("JARVIS_DEFAULT_ENTRY", "console")
     ui2_dir = tmp_path / "ui2-workbench"
@@ -157,7 +159,8 @@ def test_configured_entry_survives_missing_legacy_bundle(
     assert observation["prefix_hits"] == 1
     assert observation["root_fallback_hits"] == 0
     assert observation["default_entry"] == "ui2"
-    assert observation["configured_entry"] == "console"
+    assert observation["configured_entry"] == "ui2"
+    assert observation["rollback_env_configured"] is True
 
 
 def test_observation_initialized_without_any_bundle(
@@ -170,15 +173,18 @@ def test_observation_initialized_without_any_bundle(
         app, dist=tmp_path / "missing", ui2_dir=tmp_path / "also-missing"
     )
     observation = legacy_console_observation(app)
-    assert isinstance(observation.pop("observation_started_at"), float)
-    assert observation == {
-        "prefix_hits": 0,
-        "root_fallback_hits": 0,
-        "default_entry": None,
-        "configured_entry": "ui2",
-        "legacy_bundle_present": False,
-        "console_dist_configured": False,
-    }
+    assert isinstance(observation["observation_started_at"], float)
+    assert observation["prefix_hits"] == 0
+    assert observation["root_fallback_hits"] == 0
+    assert observation["total_hits"] == 0
+    assert observation["default_entry"] is None
+    assert observation["configured_entry"] == "ui2"
+    assert observation["legacy_bundle_present"] is False
+    assert observation["console_dist_configured"] is False
+    # 离线未知不算零：双包缺失的双归零不是可删证据。
+    assert observation["offline_unknown"] is True
+    assert observation["deletion_gate"]["ready"] is False
+    assert observation["deletion_gate"]["status"] == "unknown_offline"
     with TestClient(app) as client:
         assert client.get("/console/").status_code == 404
     assert legacy_console_observation(app)["prefix_hits"] == 1
@@ -234,7 +240,7 @@ def test_step3_packaging_required_entries_stay_in_sync() -> None:
     assert '${OrIf} ${FileExists} "$R0\\console\\index.html"' in nsi
     assert 'IfFileExists "$INSTDIR\\ui2-workbench\\index.html" uninstall_frontend_ok' in nsi
     iss = (root / "installer/jarvis.iss").read_text(encoding="utf-8")
-    assert "SetArrayLength(RequiredFiles, 16);" in iss
+    assert "SetArrayLength(RequiredFiles, 19);" in iss
     assert "'console\\index.html'" not in iss
     # 第九批片B：ui2 静态树随镜像。分片C：Node 构建阶段整删，
     # 构建面脱离旧 console 源码树，旧 dist 只作回滚随包；删树批
@@ -982,8 +988,9 @@ def test_step3_deployment_config_console_pointing_is_locked() -> None:
 
     实测（第十批片C）：根 docker-compose*.yml / Dockerfile /
     Install-Jarvis.ps1 中无人设 JARVIS_DEFAULT_ENTRY=console 回滚；
-    显式 JARVIS_CONSOLE_DIST 只剩 docker-compose.prod.yml 一处
-    （=/app/console，删除批同批移除）。新增显式指旧包或回滚配置
+    显式 JARVIS_CONSOLE_DIST 曾只剩 docker-compose.prod.yml 一处，
+    patch3 分片1 已改钉 JARVIS_UI2_DIR=/app/ui2-workbench，部署
+    显式指旧包清零。新增显式指旧包或回滚配置
     即红，防删除批后部署仍指已删树。.dockerignore 不得拦
     ui2-workbench，否则第九批 Dockerfile COPY ui2 面构建即断。
     """
@@ -1008,17 +1015,18 @@ def test_step3_deployment_config_console_pointing_is_locked() -> None:
         assert "JARVIS_DEFAULT_ENTRY: console" not in text, path
         if "JARVIS_CONSOLE_DIST" in text:
             dist_pointing.append(path.name)
-    assert dist_pointing == ["docker-compose.prod.yml"]
-    # 第十三批片B 扩面：.env.example 模板此前不在 tripwire 内——
-    # JARVIS_CONSOLE_DIST 只许空占位、不得预填旧包路径，更不得
-    # 预设回滚入口（用户照抄模板即指已退役树）。
+    assert dist_pointing == []  # patch3：部署显式指旧包清零
+    # 第十三批片B 扩面：.env.example 模板此前不在 tripwire 内；
+    # patch3 分片1 模板旧包占位已换 ui2 空占位——不得再出现
+    # JARVIS_CONSOLE_DIST 行，更不得预设回滚入口。
     env_example = (root / ".env.example").read_text(
         encoding="utf-8", errors="ignore"
     )
     for line in env_example.splitlines():
         stripped = line.strip()
-        if stripped.startswith("JARVIS_CONSOLE_DIST="):
-            assert stripped == "JARVIS_CONSOLE_DIST=", line
+        assert not stripped.startswith("JARVIS_CONSOLE_DIST="), line
+        if stripped.startswith("JARVIS_UI2_DIR="):
+            assert stripped == "JARVIS_UI2_DIR=", line
         assert not stripped.startswith("JARVIS_DEFAULT_ENTRY="), line
     dockerignore = (root / ".dockerignore").read_text(
         encoding="utf-8", errors="ignore"

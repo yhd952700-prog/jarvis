@@ -21,7 +21,6 @@ _NOT_AVAILABLE = (
 )
 
 
-
 def _not_available() -> Dict[str, Any]:
     """未提供回执唯一判定（backend-five25）：两工具此前逐字复制。"""
     return _fail("not_available", _NOT_AVAILABLE)

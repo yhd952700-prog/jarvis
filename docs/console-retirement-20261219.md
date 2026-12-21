@@ -1240,3 +1240,93 @@ locales/en.json，ui2 作者源单文件 index.html；扩面(b)安全
 删 PHASE1 console-src 白名单+commands，自改只剩后端；
 裁定前守卫锁定现状（test_fe32）。未动固定名/staging/
 releases/latest。
+
+## patch3 分片1 十查余项续清（基线 b59abc0d，分支 patch3/console-ten-20261221）
+
+Hughes 批准「批准所有 JARVIS 路线在仓库里继续 Git、构建、测试、合并，
+大胆干」+「以后这些事情默认同意」。隔离 sparse worktree，旧两树
+缺席正验 present-only。十查未全过，**不硬删 console/console-src**
+（基线仍跟踪 69/106，步1 主树删除未落定不重复不代提交）。
+
+真迁移（守卫 tests/test_patch3_console_ten.py 先红 9 项后绿）：
+配置——部署显式指旧包清零：docker-compose.prod 改钉
+JARVIS_UI2_DIR=/app/ui2-workbench（部署门禁登记同步迁移，
+safe 规则 ui2_dir）、.env.example 占位换 ui2、launch_installed
+钉 ui2+清残留旧包 env、cloud bundle serve.py 钉 ui2、冒烟清
+回滚/旧包 env、升级探针 ui2 优先（legacy-only 沙箱才指旧包）；
+env 引用面 33→29 文件上限守卫（含本守卫自身）。
+插件/事件——出站披露改指 ui2-clean/index.html（经
+/v1/network/egress 渲染登记表），egress 测试 ui2 必查+
+旧页 present-only；selfupgrade staging node_modules junction
+改指 frontend（前端门已改指 frontend，旧 junction 无消费方）。
+测试/打包——stage_payload console present-only（默认缺席
+ui2-only 可打包、显式 --console-dist 坏目录仍 fail-closed、
+签章镜像/打印 ui2-only 不崩）；policy CI 守卫改钉
+frontend-gates（旧断言在分片C 后已红）、主体清单/审批写路径
+ui2 必查+旧页 present-only。
+动态路由——非 GET/HEAD 命中 /console/* 也计数（观察盲区，
+仍保 JSON 404）；归零证据仍待实机观察期，不冒充已归零。
+注册/反射——src 旧面引用文件精确清单守卫（21 文件，只许缩；
+egress/staging 本片迁出）。
+
+十查逐项：动态路由观察中（计数盲区再修，归零待观察期或
+Hughes 裁定）；注册/反射部分→清单守卫钉住（清除条件：清单
+逐个清零）；配置部分推进（部署清零，运行时回滚 env 仍在，
+清除条件：删树批同批移除 resolve 回滚面+余引用）；插件/事件
+推进（披露/staging 迁出，清除条件：egress 登记随删树复核）；
+CSS 主题清零守卫在位；构建推进（CI/打包 present-only，清除
+条件：Dockerfile console COPY+stage 入包随删树批移除+镜像
+冷启实测）；外部兼容部分（探针 ui2 优先、NSI 任一标志、签章
+ui2 必签，清除条件：老包升级真机/CI 实测）；Worker 根 SW
+注销策略已定（分片C）；测试/打包部分（清除条件：旧面专属
+套件随删树批删、其余逐个 present-only/ui2 必查）；回滚已备
+（git 历史+回滚开关存续至删树批）。未动固定名/staging/
+releases/latest，enterprise/ee 未碰，未合并 integration。
+
+## patch-zero 分片1 console 退役（基线 7399d362，分支 patch-zero/s1-console-20261221）
+
+Hughes 批准大胆干、默认同意。隔离 sparse worktree（旧两树缺席
+正验 present-only），主树脏态未碰，未动固定名/staging/releases/
+latest，enterprise/ee 未碰。十查未全过，**不硬删 console/
+console-src**（基线仍跟踪 69/106）。
+
+步1 落定方案（定版，不再悬置）：主树他线 69 文件未提交删除
+**不采纳、不代提交**——未经观察门与十查的删除不落定；删除批
+为单一原子批，前置门全齐后一次执行：① deletion_gate ready
+（满 30 天观察窗 + 旧包在位 + 双归零）或 Hughes 裁定不等归零；
+② 老包升级/安装真机或 CI 冒烟证据；③ 同批删除集 = console/
+69 + console-src/106 + Dockerfile COPY console 行 + stage_payload
+console present-only 面 + JARVIS_CONSOLE_DIST 解析面与余引用 +
+旧面专属测试套件 + FRONTEND-CANON §1–§3 护栏与签章旧址镜像；
+④ /console/* 改诚实 404（保留计数一版）或 308 根路径，删除批
+裁定；⑤ 回滚只剩 git 历史（运行时回滚 env 本片已移除）。
+
+本片真删/真改（守卫 tests/test_patch_zero_s1_console.py 先红
+5 项后绿）：
+- 回滚 env 移除：resolve_default_entry 恒 ui2，残留
+  JARVIS_DEFAULT_ENTRY=console 只警告 + 观察
+  rollback_env_configured 可见、绝不生效；root 候选恒 ui2 优先。
+  桌面 service/smoke/audit 三处已无消费方的 env 引用真删，
+  env 引用文件 29→26（跟踪文件；含新守卫 27，patch3 上限同步）。
+- 观察计数全路径：三条命中路径（旧前缀 GET/非 GET、根回落）
+  收敛唯一计数点 _record_legacy_hit；读数含分面+total 调用
+  次数、internal/external 引用、client_versions 分桶（显式头
+  > UA Jarvis/x.y > unknown，上限 32 桶）、last_hit_at/surface/
+  method/path/client_version；startup 与 api-usage 双读者同源
+  自动带新字段（provider 唯一读法不变）。
+- 离线未知不算零：deletion_gate 四态 unknown_offline（未挂载/
+  旧包缺席）/blocked_hits/blocked_window（<30 天）/ready；
+  offline_unknown 明示，零命中不再冒充可删。
+- 用户面旧树引用真删：无产物 404/资产缺失提示不再指
+  console-src stage 构建，改指 JARVIS_UI2_DIR。
+
+十查逐项：动态路由推进（全路径计数+删除门，归零待观察期）；
+注册/反射部分（src 21 文件清单守卫不变）；配置推进（回滚 env
+移除，JARVIS_CONSOLE_DIST 余面随删除批）；插件/事件清零守卫
+在位；CSS 主题清零守卫在位；构建推进（CI 零旧树引用守卫在位，
+Dockerfile COPY 随删除批+镜像冷启实测）；外部兼容部分（探针
+ui2 优先、NSI 任一标志、签章 ui2 必签，老包真机待测）；Worker
+根 SW 注销策略已定；测试/打包部分（present-only，旧面专属套件
+随删除批删）；回滚已备且收敛为 git 历史（运行时开关已删）。
+剩余清除条件即步1 方案①②：观察满窗双归零或 Hughes 裁定 +
+老包真机/CI 证据，之后原子删除批。
