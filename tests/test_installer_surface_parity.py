@@ -1964,3 +1964,45 @@ def test_nsi_uninstall_broadcasts_environment_change() -> None:
     assert uninstall.index(broadcast) > last_delete, (
         "环境变更广播须在三个值删完之后"
     )
+
+
+def test_iss_postinstall_hash_verify_and_nonzero_exit() -> None:
+    """ISS post-install verification must fail like NSI/zip (65C).
+
+    NSI aborts on a missing required file and the finish PS1 throws
+    on a SHA256 mismatch against install-manifest.json (zip face
+    throws the same way).  ISS CheckRequiredFiles only checked
+    existence and showed a MsgBox, then setup still exited 0 and
+    the postinstall launch could start the broken tree -- a silent
+    ISS deployment reported success on a corrupt/half-quarantined
+    install.  ISS must verify the same manifest (schema/algorithm/
+    per-required-file SHA256 via native GetSHA256OfFile), record
+    the failure, return a nonzero custom exit code, and not launch.
+    """
+    # Baselines: NSI aborts, PS1 throws on hash mismatch/manifest.
+    assert "Abort" in NSI
+    assert "安装后文件哈希不符" in PS1
+    assert "安装哈希清单缺失" in PS1
+    # ISS verifies the shipped manifest, not existence only.
+    check = ISS.split("procedure CheckRequiredFiles;", 1)[1]
+    check = check.split("\nprocedure CurStepChanged", 1)[0] \
+        if "\nprocedure CurStepChanged" in check else check[:6000]
+    assert "install-manifest.json" in check, (
+        "ISS 装后核对未读 install-manifest.json，只验存在查不出"
+        "损坏/错版/被旧文件顶替（NSI/zip 面已验哈希）"
+    )
+    assert "jarvis.install-manifest/1" in check
+    assert "GetSHA256OfFile" in check
+    # Failure is recorded and surfaced as a nonzero exit code, so
+    # silent deployments cannot report success on a broken tree.
+    assert "InstallVerifyFailed" in ISS
+    assert "function GetCustomSetupExitCode" in ISS, (
+        "ISS 核对失败未设自定义非零退出码，静默安装仍报成功"
+    )
+    # A failed verification must not launch the broken tree.
+    launch = [line for line in ISS.splitlines()
+              if "launchnow" in line and "Filename:" in line]
+    assert len(launch) == 1, launch
+    assert "Check: InstallVerifyPassed" in launch[0], (
+        "ISS 核对失败后仍会拉起损坏的程序树"
+    )
