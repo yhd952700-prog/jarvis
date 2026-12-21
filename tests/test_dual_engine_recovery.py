@@ -6395,3 +6395,118 @@ def test_plain_stop_intent_pauses_monitor_respawn_after_crash():
         assert sup.health()["status"] == "ok"
     finally:
         sup.stop()
+
+
+def test_plain_stop_intent_failed_survivor_recovery_not_promised():
+    """Regression (66B): 63B-65B refuse/pause call, ensure,
+    health, start, status and the monitor respawn under a
+    plain stop intent whose kill still queues, but the
+    FAILED survivor-blocked auto-recovery state was in none
+    of their stop-pending state tables. In that window
+    status still promised survivor_auto_recovery with
+    needs_manual_restart=False (health said recovery would
+    resume, while 65B pauses the respawn and the queued
+    stop lands instead), ensure_running entered after the
+    intent waited out its whole wait_s in the FAILED
+    auto-recovery wait and reported a generic timeout, and
+    start() entered after it queued behind the stop instead
+    of refusing promptly. The standing stop must win on
+    every surface; restart entered after it recovers."""
+    import subprocess
+    import threading
+
+    from src.dual_engine.supervisor import _Child
+
+    config = SidecarConfig(
+        startup_timeout_s=10.0, shutdown_grace_s=0.2,
+        request_timeout_s=2.0, max_restarts=5,
+        restart_window_s=30.0, backoff_base_s=0.05,
+        backoff_max_s=0.2, health_probe_interval_s=0.1,
+        health_probe_timeout_s=0.1)
+    sup = SidecarSupervisor(config)
+
+    class StubProc:
+        pid = 999991
+        stdin = None
+        returncode = None
+
+        def __init__(self):
+            self.alive = True
+
+        def poll(self):
+            return None if self.alive else 0
+
+        def wait(self, timeout=None):
+            if self.alive:
+                raise subprocess.TimeoutExpired("node", timeout)
+            return 0
+
+        def terminate(self):
+            pass
+
+        def kill(self):
+            pass  # unkillable survivor (D-state model)
+
+    stub = StubProc()
+    child = _Child(proc=stub, token="x" * 32)  # type: ignore[arg-type]
+    with sup._lock:
+        sup._child = child
+        sup._state = SupervisorState.FAILED
+        sup._ever_started = True
+        sup._recovery_blocked_by_survivor = True
+        sup._child_stop_generation = sup._stop_generation
+        sup._last_error = (
+            f"sidecar child pid={stub.pid} did not die "
+            "after kill; manual restart required")
+        generation_before = sup._stop_generation
+    sup._monitor = threading.Thread(
+        target=sup._monitor_loop, args=(sup._generation,),
+        daemon=True)
+    sup._monitor.start()
+    try:
+        # Auto recovery is genuinely owned before the stop.
+        assert wait_until(
+            lambda: sup.status()["survivor_auto_recovery"])
+        sup._lifecycle_lock.acquire()
+        stopper = threading.Thread(target=sup.stop)
+        try:
+            stopper.start()
+            assert wait_until(
+                lambda: sup._stop_generation
+                != generation_before), "stop intent never landed"
+            status = sup.status()
+            assert status["state"] == "stopping", status
+            assert status["survivor_auto_recovery"] is False, status
+            assert status["needs_manual_restart"] is True, status
+            started = time.monotonic()
+            with pytest.raises(SidecarError) as exc:
+                sup.ensure_running(allow_start=False, wait_s=3.0)
+            assert "sidecar_stopped" in exc.value.message
+            assert time.monotonic() - started < 1.5, (
+                "ensure entered after stop intent waited out "
+                "the FAILED auto-recovery wait")
+            started = time.monotonic()
+            with pytest.raises(SidecarError) as exc:
+                sup.start()
+            assert "sidecar_stopped" in exc.value.message
+            assert time.monotonic() - started < 1.5, (
+                "start entered after stop intent queued "
+                "instead of refusing promptly")
+        finally:
+            sup._lifecycle_lock.release()
+            stopper.join(timeout=20.0)
+        assert not stopper.is_alive()
+        # Queued stop landed over the survivor: honest FAILED
+        # cleanup truth, never a respawn beside it.
+        assert sup.state is SupervisorState.FAILED
+        stub.alive = False
+        assert wait_until(
+            lambda: sup._child is None, timeout_s=10.0), \
+            sup.status()
+        # Later lifecycle action still wins.
+        assert sup.restart()["status"] == "ok"
+        assert sup.status()["state"] == "running"
+        assert sup.health()["status"] == "ok"
+    finally:
+        stub.alive = False
+        sup.stop()
