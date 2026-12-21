@@ -3891,6 +3891,35 @@
     },
     {
       "type": "library",
+      "bom-ref": "pkg:generic/jarvis-dual-engine-openclaw-dual-engine-utf16-slice@66c4daa2e1182e05f4b58a4629e603a9e7b3ce5b",
+      "name": "openclaw/dual-engine-utf16-slice",
+      "version": "66c4daa2e1182e05f4b58a4629e603a9e7b3ce5b",
+      "description": "Dual-engine component registered in compliance/DUAL-ENGINE-SBOM.json (upstream_core_port); bundled via packaging/dual-engine-manifest.json",
+      "purl": "pkg:generic/jarvis-dual-engine-openclaw-dual-engine-utf16-slice@66c4daa2e1182e05f4b58a4629e603a9e7b3ce5b",
+      "properties": [
+        {
+          "name": "liuhao:registration",
+          "value": "compliance/DUAL-ENGINE-SBOM.json"
+        },
+        {
+          "name": "liuhao:dual-engine-type",
+          "value": "upstream_core_port"
+        },
+        {
+          "name": "liuhao:ported-into",
+          "value": "sidecar/src/utf16-slice.ts (IPC utf16.slice; Python adapter src/dual_engine/utf16_slice.py + src/integrations/openclaw/utf16_slice.py shapes)"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ]
+    },
+    {
+      "type": "library",
       "bom-ref": "pkg:generic/jarvis-port-openclaw-sandbox-policy@66c4daa",
       "name": "openclaw/sandbox_policy",
       "version": "66c4daa",
@@ -3991,7 +4020,7 @@
         },
         {
           "name": "liuhao:jarvis-paths",
-          "value": "src/integrations/openclaw/utf16_slice.py"
+          "value": "src/integrations/openclaw/utf16_slice.py; sidecar/src/utf16-slice.ts; src/dual_engine/utf16_slice.py"
         },
         {
           "name": "liuhao:upstream-paths",
@@ -4003,7 +4032,7 @@
         },
         {
           "name": "liuhao:wiring-status",
-          "value": "wired: channels outbound truncation (default on, fail-open)"
+          "value": "wired: channels outbound truncation via TS utf16-slice core (default on, fail-open to original at caller; core unavailable raises)"
         },
         {
           "name": "liuhao:license-file",

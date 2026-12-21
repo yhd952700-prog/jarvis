@@ -1052,8 +1052,10 @@ Section "Uninstall"
   ; 停服后关自启、移除自有测试证书（第二十四批 C，同 ISS [UninstallRun]
   ; 顺序 stop → autostart disable → cert remove）：不关自启，卸载后登录
   ; 自启仍指向已删的 runtime\pythonw.exe；证书只删工具自己装入的
-  ; （所有权记录判定，无记录不动）。两者失败不阻断卸载（同 ISS
-  ; UninstallRun 忽略退出码），但日志显性记录，不静默。
+  ; （所有权记录判定，无记录不动）。关自启失败不阻断（其后有
+  ; 自启孤儿兜底清扫）；移除证书失败中止卸载（第九十九批 C，
+  ; 同 ISS InitializeUninstall 证书校验）：此前只警告继续删树，
+  ; 证书仍被本机信任、移除工具随树被删，卸载仍报成功。
   ${If} ${FileExists} "$INSTDIR\runtime\python.exe"
     nsExec::ExecToLog '"$INSTDIR\runtime\python.exe" -m src.desktop autostart disable --root "$INSTDIR"'
     Pop $0
@@ -1062,10 +1064,15 @@ Section "Uninstall"
     ${EndIf}
   ${EndIf}
   ${If} ${FileExists} "$INSTDIR\signing\trust-jarvis-signing.ps1"
+  ${AndIf} ${FileExists} "$INSTDIR\signing\Jarvis-CodeSigning.cer"
     nsExec::ExecToLog 'powershell -NoProfile -ExecutionPolicy Bypass -File "$INSTDIR\signing\trust-jarvis-signing.ps1" -Action Remove -Yes'
     Pop $0
     ${If} $0 != 0
-      DetailPrint "警告：移除自有测试证书失败（trust-jarvis-signing.ps1 返回 $0），卸载继续。"
+      DetailPrint "卸载已中止：移除自有测试证书失败（trust-jarvis-signing.ps1 返回 $0），证书可能仍被本机信任。未删除任何文件。"
+      ${IfNot} ${Silent}
+        MessageBox MB_ICONSTOP "卸载已中止：移除自有测试证书失败（trust-jarvis-signing.ps1 返回 $0），证书可能仍被本机信任。$\r$\n未删除任何文件；请先运行程序目录 signing 下的「移除测试证书.cmd」确认移除成功，再重新运行卸载。"
+      ${EndIf}
+      Abort
     ${EndIf}
   ${EndIf}
   ; 自启孤儿兜底清扫（第二十九批 C）：autostart disable 尝试之后、

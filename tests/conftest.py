@@ -2549,3 +2549,22 @@ def _briefing_speech_ts_core(monkeypatch):
     client = contract.oneshot_client()
     monkeypatch.setattr(contract, "default_client", lambda: client)
     yield
+
+@pytest.fixture(autouse=True)
+def _utf16_slice_ts_core(monkeypatch):
+    """Utf16 slice sole authority is the TS core
+    (dual99 A): inject the explicit one-shot test transport so
+    utf16 slice tests judge through
+    sidecar/src/utf16-slice.ts, never a Python copy.
+    Scoped to this core only; other cores keep their own
+    injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.utf16_slice as contract
+
+    client = contract.oneshot_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield
