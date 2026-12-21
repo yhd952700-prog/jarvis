@@ -85,6 +85,7 @@ VIAddVersionKey "InternalName" "Jarvis-Setup"
 ; 不改变双安装器分工与证书方案，只加护栏。
 Var JarvisGuardDir
 Var JarvisUninstallRegFailed
+Var JarvisLegacyRegDeleteFailed
 
 !macro JarvisRejectDirExact DIR MSG
   ${If} $JarvisGuardDir == "${DIR}"
@@ -825,20 +826,38 @@ Section "Jarvis 程序文件" SecMain
   ; HKLM LIUHAO 登记在 WOW6432Node，本次原生登记写完后同目录
   ; 的旧项不清，应用和功能留两个入口、旧项版本陈旧。只删指向
   ; 本目录的，指向别处绝不动；清完恢复 64 位视图再跑收尾 PS1。
+  ; 删除失败显性化（第一百零六批 C，同 zip PS1 catch 警告继续）：
+  ; 只查两哨兵删除（刚读到 InstallLocation 的卸载键、刚读到
+  ; InstallDir 值）的错误标志，Version/DataDir 可能不存在不查
+  ; 免误报（同键 ACL 拒绝时哨兵必先失败）；ReadRegStr 缺值亦置
+  ; 错误标志，哨兵删除前先 ClearErrors、删后清标志不污染下游。
+  StrCpy $JarvisLegacyRegDeleteFailed 0
   SetRegView 32
   ReadRegStr $R0 HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis" "InstallLocation"
   ${If} $R0 == $INSTDIR
   ${OrIf} $R0 == "$INSTDIR\"
+    ClearErrors
     DeleteRegKey HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis"
+    IfErrors 0 +2
+      StrCpy $JarvisLegacyRegDeleteFailed 1
+    ClearErrors
   ${EndIf}
   ReadRegStr $R0 HKLM "Software\LIUHAO GLOBAL\Jarvis" "InstallDir"
   ${If} $R0 == $INSTDIR
   ${OrIf} $R0 == "$INSTDIR\"
+    ClearErrors
     DeleteRegValue HKLM "Software\LIUHAO GLOBAL\Jarvis" "InstallDir"
+    IfErrors 0 +2
+      StrCpy $JarvisLegacyRegDeleteFailed 1
+    ClearErrors
     DeleteRegValue HKLM "Software\LIUHAO GLOBAL\Jarvis" "Version"
     DeleteRegValue HKLM "Software\LIUHAO GLOBAL\Jarvis" "DataDir"
+    ClearErrors
   ${EndIf}
   SetRegView 64
+  ${If} $JarvisLegacyRegDeleteFailed == 1
+    DetailPrint "警告：清理旧版卸载入口登记失败，安装继续；应用和功能可能仍显示重复的旧入口。"
+  ${EndIf}
   ; 跨面版本登记（第六十三批 C）：本面 HKLM Version/DisplayVersion 上面
   ; 已写新版；ISS _is1 两蜂巢 DisplayVersion 由收尾 PS1 同目录同步刷新，
   ; ISS/zip 覆盖本面时同理刷新本面 HKLM 版本登记，不留陈旧版号。

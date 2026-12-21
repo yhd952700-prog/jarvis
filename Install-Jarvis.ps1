@@ -1122,7 +1122,8 @@ try {
   # HKLM LIUHAO 登记在 WOW6432Node，覆盖同目录后不清，应用和
   # 功能留两个入口、旧项版本陈旧。显式 Registry32 视图只删指向
   # 本目录的，指向别处绝不动；无管理员权限删不掉时由外层 catch
-  # 显性警告，不阻断安装。
+  # 显性警告，不阻断安装（第一百零六批 C：ISS/NSI 两面同口径
+  # 跟踪哨兵删除失败汇总警告，三面一致）。
   $legacyBase = [Microsoft.Win32.RegistryKey]::OpenBaseKey(
     [Microsoft.Win32.RegistryHive]::LocalMachine,
     [Microsoft.Win32.RegistryView]::Registry32)
@@ -1156,7 +1157,7 @@ try {
     }
   } finally { $legacyBase.Dispose() }
 } catch {
-  Write-Host "警告：同步跨面卸载项版本登记失败（$($_.Exception.Message)），安装继续；应用和功能可能仍显示旧版本。" -ForegroundColor Yellow
+  Write-Host "警告：同步跨面卸载项版本登记失败（$($_.Exception.Message)），安装继续；应用和功能可能仍显示旧版本或重复入口。" -ForegroundColor Yellow
 }
 
 # 升级环境下发（第二十六批 C，同 ISS [Registry]）：备份根始终写入
