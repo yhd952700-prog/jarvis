@@ -29,6 +29,7 @@ OVERRIDE_SRC = (ROOT.parent / "frontend" / "src" / "workbench"
 BOOT_ASSET = ROOT / "assets" / "boot-animation.js"
 LAZY_CHUNKS = [
     "secondary-islands.js", "calendar-island.js", "host-settings.js",
+    "global-search.js",
     "assist.js", "pinyin.js", "en-dict.js", "org-flow.js",
     "file-preview.js", "rich-text.js", "log-viewer.js",
     "xterm-terminal.js", "living-3d.js",

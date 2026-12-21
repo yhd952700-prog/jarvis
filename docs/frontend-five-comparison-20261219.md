@@ -983,7 +983,8 @@ guarantees 层为唯一权威，不双真相。
 
 - select padding-right:34px：竞争源 .modal/.mh/.work-form select 与
   .set-sel/.chip 的 padding 简写特异度更高。只把 padding-right 一条
-  移入 guarantees 层，其余 select 声明（border/min-height 等）仍在
+  移入 guarantees 层（依据：ui2-clean/index.html 层序声明
+  `@layer workbench,guarantees;`），其余 select 声明（border/min-height 等）仍在
   workbench 层受组件规则正常竞争，避免整规则升层改 computed。
 - reduced-motion animation/transition/scroll-behavior 三条：通用
   选择器特异度为零，任何组件声明都胜出，JS matchMedia 加类仍是
