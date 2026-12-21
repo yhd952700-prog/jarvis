@@ -339,15 +339,10 @@ Name: "{autodesktop}\{#AppName}"; Filename: "{app}\runtime\pythonw.exe"; Paramet
 ; 工具显示主体/用途/有效期/SHA-256 指纹并经明确确认后才导入当前用户存储。
 ; 首次双击 Setup 的 SmartScreen/未知发布者提示发生在安装前，属自签名预期行为。
 Filename: "{app}\runtime\pythonw.exe"; Parameters: """{app}\scripts\jarvis_desktop.py"" app"; WorkingDir: "{app}"; Description: "立即启动贾维斯（首次启动会进入向导）"; Flags: postinstall nowait skipifsilent; Tasks: launchnow; Check: InstallVerifyPassed
-; 覆盖升级清理：按 packaging/stage_payload.py 的同一份排除清单，删除程序目录
-; config/ 下“新版已不随包”的旧文件（production.yaml 等）。用 payload 自带运行时
-; 执行，静默等待完成；失败不阻断安装（最坏情况只是残留一个已排除文件）。
-Filename: "{app}\runtime\python.exe"; Parameters: """{app}\scripts\purge_upgrade_residue.py"" --root ""{app}"""; Flags: runhidden waituntilterminated
-; 剪枝旧文件清理：新版 payload 剪掉了 pythonwin/demos/tests 等 1,200+ 个文件
-; （发布形态约 940 个，不含构建机 venv 自带 .pyc），
-; 但 [Files] 只增不删——老用户升级后会留下一批「清单外残留」。清单由**新包**
-; 的 prune-manifest.json 提供（安装时已覆盖到 {app}），因此新版本恢复的文件
-; 不会被误删；新版关闭剪枝时清单 enabled=false，本步骤空转。
+; 覆盖升级残留清理不在 [Run] 裸跑（第一百零三批 C）：[Run] 忽略
+; 退出码，清理失败（旧 config/剪枝残留被锁）会静默报安装成功；
+; 改由 [Code] ssPostInstall 核对通过后 Exec 并校验退出码，失败
+; 显性警告不阻断安装，同 zip PS1 与 NSI 经收尾 PS1 的口径。
 
 [UninstallDelete]
 ; 旧便携版在程序目录里留下的运行目录：安装版已在首次启动时搬走内容，
@@ -2358,6 +2353,7 @@ var
   VersionMajorValue: Integer;
   VersionMinorValue: Integer;
   HasVersionMajorMinor: Boolean;
+  PurgeCode: Integer;
 begin
   if CurStep = ssPostInstall then
   begin
@@ -2515,6 +2511,47 @@ begin
       JsonEscape(GetBackupRoot('')) + '"}';
     SaveStringsToUTF8File(ExpandConstant('{app}') + '\install-info.json', Info, False);
     CheckRequiredFiles;
+    { 覆盖残留清理失败显性化（第一百零三批 C，同 zip PS1 警告
+      继续与 NSI 经收尾 PS1 同口径）：按新包 prune-manifest.json
+      删剪枝旧件 + config 下新版已不随包的旧配置（production.yaml
+      /docker.env 等，清单由新包提供、已覆盖到 {app}，新版恢复
+      的文件不会被误删；关闭剪枝时 enabled=false 空转）。此前
+      本面在 [Run] 裸跑、Inno 忽略退出码，残留被锁/半删时旧
+      配置与新版混跑仍报安装成功，PS1 面却显性警告。改在此
+      核对通过后 Exec（同 PS1 核对后顺序；核对失败的损坏树
+      不跑，同 PS1 先 throw），校验 Exec 结果与退出码，缺脚本/
+      缺运行时同警告；失败不阻断安装、不置核对失败，静默安装
+      只写日志不弹框，可重跑脚本补清。 }
+    if not InstallVerifyFailed then
+    begin
+      PurgeCode := 0;
+      if FileExists(ExpandConstant('{app}\scripts\purge_upgrade_residue.py')) and
+         FileExists(ExpandConstant('{app}\runtime\python.exe')) then
+      begin
+        if (not Exec(ExpandConstant('{app}\runtime\python.exe'),
+                '"' + ExpandConstant('{app}\scripts\purge_upgrade_residue.py') +
+                '" --root "' + ExpandConstant('{app}') + '"',
+                ExpandConstant('{app}'), SW_HIDE,
+                ewWaitUntilTerminated, PurgeCode)) or
+           (PurgeCode <> 0) then
+        begin
+          Log('覆盖残留清理未完全成功：purge_upgrade_residue.py 返回 ' +
+            IntToStr(PurgeCode));
+          if not WizardSilent then
+            MsgBox('警告：覆盖残留清理未完全成功（purge_upgrade_residue.py 返回 ' +
+              IntToStr(PurgeCode) +
+              '），安装继续；旧版残留文件可能仍在程序目录，可重跑该脚本补清。',
+              mbInformation, MB_OK);
+        end;
+      end
+      else
+      begin
+        Log('覆盖残留清理未完全成功：缺 scripts\purge_upgrade_residue.py 或 runtime\python.exe');
+        if not WizardSilent then
+          MsgBox('警告：覆盖残留清理未完全成功（缺 scripts\purge_upgrade_residue.py 或 runtime\python.exe），安装继续。',
+            mbInformation, MB_OK);
+      end;
+    end;
     { 安装器自己回读 marker 时走 ReadDataDirMarker（UTF8Decode + 往返校验），
       能解 UTF-8（带/不带 BOM）与旧版 ANSI；同一份路径另存到卸载键 DataDir
       （REG_SZ，Unicode 原生），供覆盖升级与卸载读取。两处都由同一次解析结果
