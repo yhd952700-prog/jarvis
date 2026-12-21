@@ -2386,6 +2386,29 @@
         "src/ai/inbox_triage.py"
       ],
       "wiring_status": "wired default on: inbox triage judgement"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated amount)",
+      "jarvis_path": "src/dual_engine/ledger_judgement.py",
+      "jarvis_paths": [
+        "src/dual_engine/ledger_judgement.py",
+        "sidecar/src/ledger-judgement.ts",
+        "src/calendar_ledger/ledger.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine 118th batch A (2026-12-21): ledger judgement (labeled amount candidates beating bare ones, max candidate selection, Python round-half-even to cents, first date match validity, merchant line selection with 30-char cap plan, category keyword first-hit order with other fallback, monthly summary aggregation in first-appearance order) true-ported to TypeScript sole authority sidecar/src/ledger-judgement.ts (IPC ledger.judgement, global_legacy envelope guard, fail-closed no fallback); Python src/calendar_ledger/ledger.py judgement deleted, adapter only over src/dual_engine/ledger_judgement.py (regex extraction/float conversion/SQLite storage/account filter stays Python; only typed facts -- category hit booleans, amount candidate numbers, date year/month/day numbers, merchant line presence booleans, opaque category codes with amount numbers -- cross IPC; receipt/merchant/category text never cross). Validator judgement form after packages/shared/src/validators/*; JARVIS criteria preserved verbatim (80000-case differential parity vs deleted Python, 0 mismatches).",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/ledger-judgement.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/calendar_ledger/ledger.py"
+      ],
+      "wiring_status": "wired default on: ledger judgement"
     }
   ],
   "note": "Per-module SBOM registration (source of truth for the ported-upstream components). Merged into the root CycloneDX SBOM docs/compliance/sbom-cyclonedx.json by scripts/generate_sbom.py (ported-components step reads this file); do not hand-edit the generated root inventory.",

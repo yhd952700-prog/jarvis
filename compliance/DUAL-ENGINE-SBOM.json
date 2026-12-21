@@ -1924,6 +1924,21 @@
       "sbom_component_name": "paperclip/dual-engine-inbox-triage",
       "type": "upstream_core_port",
       "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/calendar_ledger/ledger.py Python judgement deleted (labeled amount candidates beating bare ones, max candidate selection, Python round-half-even to cents, first date match validity, merchant line selection with 30-char cap plan, category keyword first-hit order with other fallback, monthly summary aggregation in first-appearance order); module is now the adapter over src/dual_engine/ledger_judgement.py (regex extraction/float conversion/SQLite storage/account filter stays Python; only typed facts -- category hit booleans, amount candidate numbers, date year/month/day numbers, merchant line presence booleans, opaque category codes with amount numbers -- cross IPC; receipt/merchant/category text never cross), sidecar unavailable fails closed (no fabricated amount)",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-ledger-judgement",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form after packages/shared/src/validators/*; JARVIS ledger-judgement criteria moved verbatim (80000-case differential parity vs deleted Python, 0 mismatches).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/ledger-judgement.ts (IPC ledger.judgement; Python adapter src/dual_engine/ledger_judgement.py + src/calendar_ledger/ledger.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-ledger-judgement",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
     }
   ],
   "date": "2026-12-19",

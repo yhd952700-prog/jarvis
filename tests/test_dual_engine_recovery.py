@@ -11013,3 +11013,51 @@ def test_monitor_base_exception_death_lands_failed_manual_restart():
     finally:
         armed.clear()
         sup.stop()
+
+
+def test_deeply_nested_ready_shaped_line_does_not_kill_stdout_pump(
+        tmp_path):
+    # 118B: the stdout pump queues only lines that parse as an
+    # actual ready event (19B), guarding json.loads with
+    # JSONDecodeError only -- but a ready-shaped line nested
+    # deeper than the interpreter recursion limit (well inside
+    # one 64KiB pump chunk) raises RecursionError instead and
+    # killed the pump thread silently. During spawn the real
+    # ready line behind it was never queued, so startup timed
+    # out over a child that had in fact printed ready; after
+    # RUNNING the same death leaves the stdout pipe undrained
+    # (child blocks on write, watchdog burns the restart
+    # budget) and defeats the 95B/97B pipe-holder truth -- a
+    # dead pump reads clean beside an uncaptured descendant
+    # still holding the pipe. A diagnostic line must never
+    # kill the pump: the poison line is noise, the ready line
+    # behind it is received and judged promptly.
+    entry_dir = tmp_path / "src"
+    entry_dir.mkdir()
+    entry = entry_dir / "server.ts"
+    entry.write_text(
+        'import * as readline from "node:readline";\n'
+        'const rl = readline.createInterface({input: process.stdin});\n'
+        'rl.once("line", () => {\n'
+        '  console.log(\'{"event":"ready","x":\''
+        ' + "[".repeat(20000) + "]".repeat(20000) + "}");\n'
+        '  console.log(JSON.stringify({event:"ready",'
+        'host:"127.0.0.1",port:0,pid:process.pid,'
+        'protocol:"x",sidecar_version:"y",'
+        'node_version:process.version}));\n'
+        '});\n'
+        'setTimeout(()=>{}, 30000);\n',
+        encoding="utf-8")
+    sup = SidecarSupervisor(SidecarConfig(
+        server_entry=entry, startup_timeout_s=5.0,
+        shutdown_grace_s=1.0))
+    started = time.monotonic()
+    try:
+        with pytest.raises(SidecarError) as exc:
+            sup.start()
+        # The ready line was received and judged (malformed
+        # port), not buried behind a dead pump until timeout.
+        assert "malformed" in exc.value.message, exc.value.message
+        assert time.monotonic() - started < 5.0
+    finally:
+        sup.stop()
