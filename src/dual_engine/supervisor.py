@@ -5507,6 +5507,40 @@ class SidecarSupervisor:
                                     SupervisorState.FAILED)
                     and self._child is None
                     and not self._survivors)
+                # Survivor ownership (120B): this landing
+                # cleared the blocked / cleanup flags and
+                # started no reaper, so a monitor dying over
+                # a standing kill survivor dropped its one
+                # owner -- the respawn handshake client
+                # raising a BaseException (a death cause
+                # named above) left the containment's
+                # registered fresh child alive and
+                # unsupervised in FAILED/manual-restart
+                # indefinitely, where the manual-start twin
+                # of the same registration gets a cleanup
+                # reaper (102B/104B), and a blocked/cleanup
+                # monitor dying on its FAILED notify lost
+                # the reap it owned. Hand a standing
+                # survivor to the cleanup reaper below
+                # (FAILED truth preserved, never a respawn).
+                # A live RUNNING child keeps the 117B manual
+                # surface and is not reaped: only blocked /
+                # cleanup ownership or a non-RUNNING state
+                # (respawn containment, survivor-blocked
+                # FAILED) counts as survivor ownership.
+                reaper_needed = (
+                    not terminal
+                    and (self._recovery_blocked_by_survivor
+                         or self._cleanup_survivor_only
+                         or self._state
+                         is not SupervisorState.RUNNING)
+                    and any(
+                        self._survivor_alive(candidate)
+                        for candidate in (
+                            self._child, *self._survivors)))
+                reaper_preserve_failed = (
+                    self._cleanup_preserve_failed
+                    if self._cleanup_survivor_only else True)
                 if not terminal:
                     # No recovery will re-measure these
                     # (49B): the dead child's metrics must
@@ -5521,8 +5555,32 @@ class SidecarSupervisor:
             if not terminal:
                 # Honest FAILED (needs manual restart),
                 # never stuck RESTARTING with a dead
-                # monitor and no recovery surface.
-                self._set_state(SupervisorState.FAILED)
+                # monitor and no recovery surface. The
+                # reaper starts in the finally (120B): the
+                # FAILED notify is the same user code that
+                # may have killed this thread, and a second
+                # BaseException there must not drop the
+                # survivor ownership again -- the state
+                # itself already landed under the lock
+                # before the notify ran.
+                try:
+                    self._set_state(SupervisorState.FAILED)
+                finally:
+                    if reaper_needed:
+                        with self._lock:
+                            # This dying thread is still the
+                            # registered monitor and reads
+                            # alive to the cleanup start's
+                            # ownership check; clear only our
+                            # own pointer, never a successor's.
+                            if self._monitor is (
+                                    threading.current_thread()):
+                                self._monitor = None
+                        with contextlib.suppress(Exception):
+                            self._maybe_start_cleanup_monitor(
+                                generation,
+                                preserve_failed=(
+                                    reaper_preserve_failed))
             if not isinstance(exc, Exception):
                 raise
 

@@ -456,7 +456,7 @@ def smoke(payload: Path) -> Tuple[Dict[str, Any], int]:
 
         status, body = _http(
             base + "/v1/auth/local-session", "POST",
-            {"client": "desktop"},
+            {"client": "web"},
         )
         token = ""
         if status == 200:

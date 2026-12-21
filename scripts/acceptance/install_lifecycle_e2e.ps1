@@ -326,10 +326,15 @@ function Test-Login([string]$Base) {
     # 认证类失败（401/403 等）立即返回不掩盖。
     $deadline = (Get-Date).AddSeconds(30)
     while ($true) {
-        $r = Invoke-Http -Url "$Base/v1/auth/login" -Method 'POST' `
-            -Body @{ principal = $script:Principal; secret = $script:Secret }
+        $r = Invoke-Http -Url "$Base/v1/auth/local-session" -Method 'POST' `
+            -Body @{ client = "desktop" }
         if ($r.status -ne 0 -or (Get-Date) -ge $deadline) { break }
         Start-Sleep -Seconds 2
+    }
+    if ($r.status -eq 404) {
+        # 旧版（升级前 2.0.1）无 local-session，走旧登录端点。
+        $r = Invoke-Http -Url "$Base/v1/auth/login" -Method 'POST' `
+            -Body @{ principal = $script:Principal; secret = $script:Secret }
     }
     # 只记状态与响应体（不含口令）：登录失败无证据等于无法定位。
     $body = [string]$r.content

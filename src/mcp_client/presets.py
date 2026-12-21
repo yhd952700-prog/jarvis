@@ -7,7 +7,12 @@
 （``configs/mcp/servers.json``），启停/发现/删除继续走既有
 ``/v1/mcp/servers/*``，不新建第二套注册表。
 
-诚实状态口径（不冒充已连接）：
+状态判定唯一权威在 TS 核心 ``sidecar/src/mcp-preset.ts``
+（dual120 A，IPC ``mcp.presets``，global_legacy 信封）：本模块只
+提取 typed facts（同名匹配/启用真值/工具 dict 与名在位/凭证引用
+成员/目录 id 匹配布尔）并本地回填目录文案与工具名，目录文案、
+服务器名、工具名、凭证引用原文不进 IPC；核心不可用 fail-closed，
+不编造状态。诚实状态口径（不冒充已连接）：
 * ``not_added`` 未添加；``added_disabled`` 已添加未启用；
   ``enabled_undiscovered`` 已启用但尚未发现工具（未真连过）；
   ``connected`` 已启用且发现缓存有工具（真连通过的证据）。
@@ -114,11 +119,22 @@ PRESETS: List[Dict[str, Any]] = [
 _BY_ID = {p["id"]: p for p in PRESETS}
 
 
-def get_preset(preset_id: str) -> Optional[Dict[str, Any]]:
-    return _BY_ID.get(str(preset_id or "").strip())
+def _judge(method: str, params: dict[str, Any]) -> dict[str, Any]:
+    from src.dual_engine import mcp_preset as contract
+
+    return contract.judge(method, contract.GLOBAL_SPACE, params)
 
 
-def _credential_refs() -> Optional[set]:
+def get_preset(preset_id: str) -> dict[str, Any] | None:
+    stripped = str(preset_id or "").strip()
+    plan = _judge("get", {"id_match": [key == stripped for key in _BY_ID]})
+    index = plan["index"]
+    if index < 0:
+        return None
+    return list(_BY_ID.values())[index]
+
+
+def _credential_refs() -> set | None:
     """保险库条目名清单（不读明文）；不可用返回 None=无法确认。"""
     try:
         return set(store._vault().list())
@@ -126,70 +142,124 @@ def _credential_refs() -> Optional[set]:
         return None
 
 
-def preset_status(preset: Dict[str, Any],
-                  servers: List[Dict[str, Any]],
-                  discovered: Dict[str, Any],
-                  credential_refs: Optional[set]) -> Dict[str, Any]:
-    """一条预置 + 真实注册/发现状态 → 前端消费形状（无明文）。"""
-    entry = next((s for s in servers if s.get("name") == preset["name"]),
-                 None)
-    tools = [t.get("name") for t in
-             ((discovered.get(preset["name"]) or {}).get("tools") or [])
-             if isinstance(t, dict) and t.get("name")]
-    if entry is None:
-        status = "not_added"
-    elif not entry.get("enabled"):
-        status = "added_disabled"
-    elif tools:
-        status = "connected"
-    else:
-        status = "enabled_undiscovered"
-    configured: Optional[bool] = None
-    if preset["requires_credential"]:
-        configured = (None if credential_refs is None
-                      else preset["credential_ref"] in credential_refs)
-    return {
+def _status_facts(preset: dict[str, Any],
+                  servers: list[dict[str, Any]],
+                  discovered: dict[str, Any],
+                  credential_refs: set | None):
+    """提取 typed facts（判定归 TS 核心）；回填材料留本地。"""
+    server_match = []
+    server_enabled = []
+    for server in servers:
+        matched = server.get("name") == preset["name"]
+        server_match.append(matched)
+        server_enabled.append(bool(server.get("enabled")))
+        if matched:
+            # Legacy next() short-circuit: entries after the first
+            # same-name match were never touched.
+            break
+    tools_raw = list(
+        (discovered.get(preset["name"]) or {}).get("tools") or [])
+    tool_facts = []
+    for tool in tools_raw:
+        is_dict = isinstance(tool, dict)
+        tool_facts.append({
+            "is_dict": is_dict,
+            "name_present": bool(tool.get("name")) if is_dict else False,
+        })
+    requires_raw = preset["requires_credential"]
+    credential_member = False
+    if requires_raw and credential_refs is not None:
+        credential_member = preset["credential_ref"] in credential_refs
+    refill = {
         "id": preset["id"],
         "name": preset["name"],
         "title": preset["title"],
         "description": preset["description"],
         "transport": preset["transport"],
-        "command_line": " ".join([preset["command"], *preset["args"]]),
-        "status": status,
-        "added": entry is not None,
-        "enabled": bool(entry and entry.get("enabled")),
-        "discovered_tools": tools,
-        "requires_credential": bool(preset["requires_credential"]),
+        "command": preset["command"],
+        "args": [*preset["args"]],
         "credential_env": preset["credential_env"],
         "credential_ref": preset["credential_ref"],
-        "credential_configured": configured,
+        "tools_raw": tools_raw,
+    }
+    facts = {
+        "server_match": server_match,
+        "server_enabled": server_enabled,
+        "tools": tool_facts,
+        "requires_credential": bool(requires_raw),
+        "credential_refs_present": credential_refs is not None,
+        "credential_member": bool(credential_member),
+        "arg_count": len(refill["args"]),
+    }
+    return facts, refill
+
+
+def _refill_status(plan: dict[str, Any],
+                   refill: dict[str, Any]) -> dict[str, Any]:
+    parts = [refill["command"], *refill["args"]]
+    return {
+        "id": refill["id"],
+        "name": refill["name"],
+        "title": refill["title"],
+        "description": refill["description"],
+        "transport": refill["transport"],
+        "command_line": " ".join(parts[i] for i in plan["part_indices"]),
+        "status": plan["status"],
+        "added": plan["added"],
+        "enabled": plan["enabled"],
+        "discovered_tools": [refill["tools_raw"][i].get("name")
+                             for i in plan["tool_indices"]],
+        "requires_credential": plan["requires_credential"],
+        "credential_env": refill["credential_env"],
+        "credential_ref": refill["credential_ref"],
+        "credential_configured": plan["credential_configured"],
     }
 
 
-def list_presets() -> List[Dict[str, Any]]:
+def preset_status(preset: dict[str, Any],
+                  servers: list[dict[str, Any]],
+                  discovered: dict[str, Any],
+                  credential_refs: set | None) -> dict[str, Any]:
+    """一条预置 + 真实注册/发现状态 → 前端消费形状（无明文）。
+
+    四态优先级/工具筛选/凭证三态判定归 TS 核心
+    （sidecar/src/mcp-preset.ts）；此处只提取 facts 并回填。
+    """
+    facts, refill = _status_facts(preset, servers, discovered,
+                                  credential_refs)
+    return _refill_status(_judge("status", facts), refill)
+
+
+def list_presets() -> list[dict[str, Any]]:
     servers = store.load_servers()
     discovered = store.load_discovered()
     refs = _credential_refs()
-    return [preset_status(p, servers, discovered, refs) for p in PRESETS]
+    extracted = [_status_facts(p, servers, discovered, refs)
+                 for p in PRESETS]
+    plan = _judge("list", {"presets": [facts for facts, _ in extracted]})
+    return [_refill_status(item_plan, refill)
+            for item_plan, (_, refill) in zip(plan["plans"], extracted, strict=True)]
 
 
-def install_preset(preset_id: str) -> Dict[str, Any]:
+def install_preset(preset_id: str) -> dict[str, Any]:
     """把预置登记进既有 store（默认停用，启用是机主的下一步）。
 
     未知预置/重名抛 MCPConfigError（人话），网关映射 404/409。
+    env 在位才登记的判定归 TS 核心。
     """
     preset = get_preset(preset_id)
     if preset is None:
         raise store.MCPConfigError(
             f"没有叫「{preset_id}」的预置服务，无法添加。")
-    raw: Dict[str, Any] = {
+    raw: dict[str, Any] = {
         "name": preset["name"],
         "transport": preset["transport"],
         "command": preset["command"],
         "args": list(preset["args"]),
         "enabled": False,
     }
-    if preset["env"]:
-        raw["env"] = dict(preset["env"])
+    env = preset["env"]
+    if _judge("install", {"env_present": bool(env)})["include_env"]:
+        raw["env"] = dict(env)
     entry = store.add_server(raw)
     return entry

@@ -1176,7 +1176,9 @@ def test_app_version_read_line_anchored_both_quotes() -> None:
     All installer faces must line-anchor and accept both."""
     helper = ISS[ISS.index("function InstalledAppVersion"):]
     helper = helper[: helper.index("function PrepareToInstall")]
-    assert "#10 + 'APP_VERSION'" in helper
+    # Chr(10) spelling: the merged installer compile fix
+    # replaced the #10 literal (same line-anchor semantics).
+    assert "Chr(10) + 'APP_VERSION'" in helper
     assert "Pos('APP_VERSION', Raw)" not in helper
     assert PS1.count('\'^APP_VERSION\\s*=\\s*["\'\']([^"\'\']+)["\'\']\'') == 2
 
@@ -5289,3 +5291,48 @@ def test_uninstall_app_tree_untracked_residue_surfaced_all_faces() -> None:
     assert guide.index("确认程序目录已完全删除") < guide.index(
         "第一百一十九批 C") < guide.index("删除桌面与开始菜单"), (
         "zip 指引程序目录残留口径须登记在第 3 步确认门处")
+
+
+def test_setup_mutex_creation_failure_fail_closed_all_faces() -> None:
+    """120C: total mutex-creation failure must not fail open.
+
+    The zip PS1 face throws and stops with zero changes when
+    neither the Global nor the Local setup mutex can be
+    created.  The ISS face only logged and continued without
+    any concurrency protection, and the NSI face silently
+    continued with a zero handle (only the 183 duplicate case
+    was checked): an install/uninstall could then race
+    another installer/uninstaller clearing roots, deleting
+    the tree and writing registration, yet report success.
+    All faces must fail closed before any change, with a
+    message distinct from the duplicate-instance one."""
+    # ISS: creation failure returns False with its own message;
+    # both callers surface that message, not the duplicate one.
+    assert "第一百二十批 C" in ISS, "ISS 互斥创建失败处未登记三面口径"
+    acquire = ISS[ISS.index("function AcquireSetupMutex"):]
+    acquire = acquire[:acquire.index("function DDriveUsable")]
+    assert "跳过并发保护" not in acquire, (
+        "ISS 互斥创建失败仍跳过并发保护继续，fail-open")
+    assert "无法取得安装互斥对象" in acquire, (
+        "ISS 互斥创建失败未点名告知")
+    failed = acquire[acquire.index("无法取得安装互斥对象"):]
+    assert "Result := False" in failed, (
+        "ISS 互斥创建失败未中止，仍无保护继续")
+    assert ISS.count("MsgBox(SetupMutexErrorMsg") == 2, (
+        "ISS 安装/卸载两调用方未用互斥失败专属文案")
+    # NSI: zero handle after both attempts aborts in the macro
+    # shared by install and uninstall.
+    assert "第一百二十批 C" in NSI, "NSI 互斥创建失败处未登记三面口径"
+    macro = NSI[NSI.index("!macro JarvisAcquireSetupMutex"):]
+    macro = macro[:macro.index("!macroend")]
+    assert "无法取得安装互斥对象" in macro, (
+        "NSI 互斥创建失败未点名告知，句柄 0 静默继续")
+    zero = macro[macro.index("${If} $0 == 0", macro.index("183")):]
+    assert "Abort" in zero, "NSI 互斥创建失败未中止，仍无保护继续"
+    assert "未改动任何文件" in zero, "NSI 互斥创建失败未声明零改动"
+    # Zip PS1: already fail-closed; register the shared口径.
+    assert "第一百二十批 C" in PS1, "PS1 互斥处未登记三面口径"
+    enter = PS1[PS1.index("function Enter-SetupMutex"):]
+    enter = enter[:enter.index("\nfunction ", 10)]
+    assert 'throw "无法取得安装互斥对象' in enter, (
+        "PS1 互斥创建失败未中止零改动")
