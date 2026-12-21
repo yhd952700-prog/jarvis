@@ -9,6 +9,8 @@ import uuid
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
+from src.common.sqlite_store import SqlitePathConnectMixin
+
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS team_tasks (
     task_id TEXT PRIMARY KEY,
@@ -77,7 +79,7 @@ def _default_db_path() -> str:
     )
 
 
-class TeamStore:
+class TeamStore(SqlitePathConnectMixin):
     """小队任务库（线程安全、单文件 SQLite）。"""
 
     def __init__(self, path: Optional[str] = None) -> None:
@@ -101,11 +103,6 @@ class TeamStore:
                 "CREATE INDEX IF NOT EXISTS idx_team_members_agent "
                 "ON team_members(owner, agent_id)"
             )
-
-    def _connect(self) -> sqlite3.Connection:
-        conn = sqlite3.connect(self.path, timeout=5.0)
-        conn.row_factory = sqlite3.Row
-        return conn
 
     # ------------------------------------------------------------------ 任务
     def create_task(self, title: str, created_by: str) -> Dict[str, Any]:

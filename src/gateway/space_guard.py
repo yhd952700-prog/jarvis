@@ -81,6 +81,237 @@ def space_principals(context: AccountContext):
     return [context.principal]
 
 
+def viewer_space_principals(viewer, owners=None):
+    """审批面 Space membership 判定用的 principal 集合（单权威）。
+
+    与 ``space_principals`` 同口径（space-tighten）：非 root 祖先
+    账号不得借下属 membership 进 Space——只认本人；root 保留子树
+    管理视图、standalone 零账号保留 owners（含默认账号）既有口径，
+    两者不回退。viewer 为 None 是内部调用，沿 owners 原样。
+    账号归属（owner/approver/子树可见范围）不受本函数影响，
+    调用方仍以 owners 做归属过滤，本集合只喂 membership 判定。"""
+    if viewer is None:
+        return list(owners) if owners is not None else None
+    if getattr(viewer, "is_root", False) or getattr(
+            viewer, "standalone", False):
+        if owners is not None:
+            return list(owners)
+        return sorted({str(viewer.principal),
+                       *[str(p) for p in (viewer.subtree or ()) if p]})
+    return [str(viewer.principal)]
+
+
+def principal_is_root(principal: str) -> bool:
+    """主体是否 root/零账号本地主人（与 account_context standalone
+    同口径）；判定故障按非 root 收窄。账号树已存在时树外主体
+    （无节点 legacy 身份）不是 root——admin 声称不替代活树判定
+    （backend-five24）。脚本令牌 ``human:<name>`` 形先归一。"""
+    try:
+        from ..kernels.identity import get_identity_manager, normalize_principal
+
+        manager = get_identity_manager()
+        node = manager.get_account(
+            normalize_principal(str(principal or "")).strip())
+        return bool(node is not None and node.is_root) or (
+            node is None and not manager.account_nodes())
+    except Exception:  # noqa: BLE001 - fail-closed
+        return False
+
+
+def entity_space_member_ok(principal: str, space_id,
+                           *, is_root: bool = False) -> bool:
+    """实体 Space 成员门（唯一判定，tasks/routines/reminders 共用）。
+
+    实体 space_id 非空时，非 root 调用者须本人是该 Space 成员——
+    owner 命中、子树命中、自报省略都不绕门（审批五六口径）；
+    root 不限域；无 Space 的 legacy/global 实体沿既有 owner 口径，
+    本门不放宽也不收窄。判定故障 fail-closed。"""
+    cleaned = str(space_id or "").strip()
+    if not cleaned or is_root:
+        return True
+    try:
+        from ..company_space import get_company_space_store
+        return get_company_space_store().get_membership(
+            cleaned, str(principal or "")) is not None
+    except Exception:  # noqa: BLE001 - fail-closed
+        return False
+
+
+def agent_space_member_ok(principal: str, agent_id,
+                          *, is_root: bool = False) -> bool:
+    """员工绑定 Space 的成员门（单权威，roster 等集合面共用）。
+
+    员工 Space 由服务端 binding 推导（不靠客户端自报）；未绑员工
+    （global_legacy/本体）沿既有账号口径放行，绑了 Space 的非
+    root 调用者须本人是成员——owner/子树命中不绕门。判定故障
+    fail-closed。"""
+    cleaned = str(agent_id or "").strip()
+    if not cleaned or is_root:
+        return True
+    try:
+        from ..company_space import get_company_space_store
+        binding = get_company_space_store().bot_binding(cleaned)
+    except Exception:  # noqa: BLE001 - fail-closed
+        return False
+    if not binding:
+        return True
+    return entity_space_member_ok(
+        principal, binding.get("space_id"), is_root=is_root)
+
+
+def agent_name_space_member_ok(principal: str, name,
+                               *, is_root: bool = False) -> bool:
+    """员工名 -> Space 成员门（单权威，shared_threads/goals 共用）。
+
+    参与者/指派字段只存员工名时，按唯一名解析到 employee_id /
+    workbench Bot id 再走 ``agent_space_member_ok``；解析不到的
+    自由文本（legacy 参与者名）沿既有口径放行，绑了 Space 的
+    非 root 调用者须本人是成员——owner/子树命中不绕门。"""
+    cleaned = str(name or "").strip()
+    if not cleaned or is_root:
+        return True
+    candidates = []
+    try:
+        from ..ai.employee_store import EmployeeStore
+        for row in EmployeeStore().list_summaries():
+            if str(row.get("name") or "") == cleaned:
+                candidates.append(str(row.get("employee_id") or ""))
+    except Exception:  # noqa: BLE001 - 解析故障不放宽绑定判定
+        pass
+    try:
+        from ..workbench.store import get_workbench_store
+        resolution = get_workbench_store().resolve_bot_ref(cleaned)
+        if getattr(resolution, "agent_id", ""):
+            candidates.append(str(resolution.agent_id))
+    except Exception:  # noqa: BLE001
+        pass
+    return all(agent_space_member_ok(principal, candidate,
+                                     is_root=is_root)
+               for candidate in candidates if candidate)
+
+
+def bot_group_space_member_ok(principal: str, group_id,
+                              *, is_root: bool = False,
+                              workbench=None) -> bool:
+    """员工分组 Space 成员门（单权威，workbench 分组面/同步共用）。
+
+    分组无自身 space_id，组内员工的 Space 绑定即其 Space（同
+    群聊口径）：任一成员员工 space-bound 且调用者非该 Space
+    成员，整组不可见/不可写——祖先借下属 owner、被移出成员
+    owner 本人不绕门；空组/无绑定员工的 legacy 分组沿账号
+    口径，root 不限域。判定故障 fail-closed。"""
+    cleaned = str(group_id or "").strip()
+    if not cleaned or is_root:
+        return True
+    try:
+        store = workbench
+        if store is None:
+            from ..workbench.store import get_workbench_store
+
+            store = get_workbench_store()
+        refs = store.group_member_refs(cleaned)
+    except Exception:  # noqa: BLE001 - fail-closed
+        return False
+    return all(
+        agent_space_member_ok(principal, ref.get("id"))
+        and entity_space_member_ok(principal, ref.get("space_id"))
+        for ref in refs
+    )
+
+
+def goal_space_member_ok(principal: str, item,
+                         *, is_root: bool = False,
+                         employee_id_for_agent=None,
+                         employee_name_for_agent=None) -> bool:
+    """Goal Space 成员门（单权威，goals/projects/org-export 共用）。
+
+    goal 指派给 space-bound 员工时，非 root 调用者须本人是该
+    Space 成员——祖先借下属 owner、被移出成员 owner 本人不绕门；
+    未指派/未绑员工沿账号口径。指派字段的员工解析（agent id ->
+    employee id/name）由调用方注入既有映射，不在此另造解析。"""
+    if is_root or not isinstance(item, dict):
+        return True
+    ids = [item.get("assigned_employee_id"), item.get("avatar_bot_id")]
+    names = [item.get("assigned_employee")]
+    for name in item.get("assigned_employees") or []:
+        names.append(name)
+    for bucket in item.get("employees") or []:
+        if isinstance(bucket, dict):
+            names.append(bucket.get("employee"))
+    agent_ids = [item.get("assigned_agent")]
+    for task in item.get("tasks") or []:
+        if not isinstance(task, dict):
+            continue
+        ids.append(task.get("assigned_employee_id"))
+        names.append(task.get("assigned_employee"))
+        agent_ids.append(task.get("assigned_agent"))
+    for agent_id in agent_ids:
+        if not agent_id:
+            continue
+        # assigned_agent 本身即绑 Space 的 Bot id 时直查绑定
+        # （backend-five23：导出面无员工映射注入时不绕门；未绑
+        # agent 沿既有口径放行）。
+        ids.append(str(agent_id))
+        if employee_id_for_agent is not None:
+            ids.append(employee_id_for_agent(str(agent_id)))
+        if employee_name_for_agent is not None:
+            names.append(employee_name_for_agent(str(agent_id)))
+    return (all(agent_space_member_ok(principal, i) for i in ids if i)
+            and all(agent_name_space_member_ok(principal, n)
+                    for n in names if n))
+
+
+def artifact_goals_space_member_ok(principal: str, goals,
+                                   *, is_root: bool = False) -> bool:
+    """工作区产物 Space 成员门（单权威，导出/文件清单共用）。
+
+    产物本身无 Space 绑定列，归属经引用它的 goal 推导：任一引用
+    goal 对调用者可见（未绑员工/本人仍是成员）即放行；全部引用
+    goal 都指派 space-bound 员工且调用者非成员（被移出 owner
+    本人/祖先）即过滤。无引用 goal 的 legacy 产物沿既有 owner
+    口径，root 不限域。判定仍归 ``goal_space_member_ok``。"""
+    if is_root:
+        return True
+    rows = [g for g in (goals or ()) if isinstance(g, dict)]
+    if not rows:
+        return True
+    return any(goal_space_member_ok(principal, goal) for goal in rows)
+
+
+def viewer_visible_space_ids(viewer):
+    """列表/计数面的允许 Space 清单（单权威，tasks/workflow 共用）。
+
+    内部无 viewer 调用与 root 返回 None 不限域；非 root 只认本人
+    membership 清单（祖先借下属 membership、owner 命中都不进
+    清单）；判定故障 fail-closed 只剩无 Space 行。viewer 为
+    GoalViewer 形状（principal/is_root），不 import 其类型防环。"""
+    if viewer is None or getattr(viewer, "is_root", False):
+        return None
+    try:
+        from ..company_space import get_company_space_store
+        return [str(m.get("space_id") or "")
+                for m in get_company_space_store().list_memberships(
+                    str(getattr(viewer, "principal", "") or ""))]
+    except Exception:  # noqa: BLE001 - fail-closed
+        return []
+
+
+def viewer_visible_space_ids_for_principal(principal: str):
+    """只有 principal 字符串时的可见 Space 清单（单权威）。
+
+    任务台账腿（搜索/导出/总览/搁置/小结等只按 owners 查台账的
+    面）共用：root 不限域 None，非 root 只认本人 membership，
+    被移出成员 owner 本人不绕门。判定仍归
+    ``viewer_visible_space_ids``，此处只补 principal -> viewer
+    形状，不造第二判定。"""
+    from types import SimpleNamespace
+
+    viewer = SimpleNamespace(
+        principal=str(principal or ""),
+        is_root=principal_is_root(str(principal or "")))
+    return viewer_visible_space_ids(viewer)
+
+
 def require_owner_admin(context: AccountContext) -> None:
     """管理面写/读：仅根账号（含零账号本地会话）。"""
     if not context.is_root:

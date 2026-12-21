@@ -45,6 +45,9 @@ allow_licenses:
   # copyleft 传染。RestrictedPython 用它。以 PyPI 官方包形式按原样使用、不修改
   # 且不重新分发其源文件，风险等同 BSD。
   - ZPL-2.1
+  # MIT-CMU（HPND 式宽松许可，无 copyleft）：Pillow 13.0.0 dist-info
+  # License-Expression 实测。原样使用、不修改其源码，风险等同 MIT。
+  - MIT-CMU
 
 # ------------------------------------------------------- 受限许可证（必须 acknowledged）
 restricted_licenses:
@@ -111,28 +114,28 @@ components:
     category: observability
     used: "yes"
     risk: low
-    action: 结构化日志，保持
+    action: 结构化日志唯一权威，保持；2026-12-19 全球扩展第三批分片 C 真接 src/reliability/structured_log.py（删手写 _JsonFormatter），随包版本 26.1.0，SPDX MIT OR Apache-2.0
   - name: prometheus-client
     import_name: prometheus_client
     license: Apache-2.0
     category: observability
     used: "yes"
     risk: low
-    action: 指标暴露，保持
+    action: 指标存储/暴露唯一权威（observability/metrics + reliability/metrics 外壳委托，第十八批分片 A 删手写第二套 exposition），保持
   - name: opentelemetry-api
     import_name: opentelemetry
     license: Apache-2.0
     category: observability
-    used: "partial"
+    used: "yes"
     risk: low
-    action: 已装但仅单点引用，建议补齐 trace 导出
+    action: 唯一追踪权威 src/observability/tracing.py（真 span/导出/current context）；reliability 手写 span 已删改委托（2026-12-19 分片 B），无新依赖
   - name: opentelemetry-sdk
     import_name: opentelemetry
     license: Apache-2.0
     category: observability
-    used: "partial"
+    used: "yes"
     risk: low
-    action: 同上
+    action: 同上（TracerProvider/exporter 由权威层 setup_tracing 真挂载）
   - name: opentelemetry-instrumentation-fastapi
     import_name: opentelemetry
     license: Apache-2.0
@@ -200,25 +203,16 @@ components:
       且与 mcp>=2.0,<3.0 的约束相容。旧注释称“上界受 arize-phoenix 的
       fastmcp-slim<5,>=4 约束”是过期理由——phoenix 已于 0.4.6 移除。
       Apache-2.0，无 copyleft 传染。
-
-  - name: taskiq
-    import_name: taskiq
-    license: MIT
-    category: task-queue
-    used: "yes"
-    risk: low
-    action: >-
-      任务队列与执行（src/tasks/**、src/workers/** 顶层 import AsyncBroker /
-      Receiver / LabelScheduleSource / AckableMessage）。与 src/distribution/msg_bus.py
-      的**事件总线**职责严格分开：taskiq 是「执行这个任务一次」的点对点队列，
-      msg_bus 是「这件事发生了」的广播扇出，界限写在 src/tasks/broker.py 模块文档。
-      默认 broker 是自实现的 SQLite 持久化队列（src/tasks/sqlite_broker.py），
-      **不要求 Redis/Postgres**；Redis broker 仅在显式 JARVIS_TASK_BROKER=redis 且
-      安装可选 extra taskiq-redis 时启用，未安装时抛明确错误、不做静默降级。
-      worker 侧强制审计（AUDIT_DB_PATH 缺失即拒绝启动）。MIT，无 copyleft 约束。
-      补充：单机的时间点执行/指数退避重试/死信不走 taskiq 调度，由自研
-      src/tasks/local_scheduler.py（仅 SQLite + 标准库）负责；taskiq 只做跨进程
-      队列与周期投递，不存在第二套调度器。
+      2026-12-19 MCP 唯一权威批：FastMCP 定为协议/会话/工具发现唯一权威
+      （生产调用点 gateway /v1/mcp/call、外部 call/discover 均真走
+      FastMCP Client；五家上游同走官方 SDK 路线——Hermes MIT 钉
+      mcp==2.3.0、OpenClaw MIT 用 @modelcontextprotocol SDK、OpenMausBot
+      Apache-2.0 用 ext-apps（enterprise/ 未读未碰）、Paperclip MIT/
+      Rakazo Apache-2.0 顶层无 MCP 依赖；本地上游快照仅顶层文件，
+      无 MCP 源码目录可移植）。适配层第二套配置注册表/全局单例/
+      子进程健康检查/资源提示词手写缓存已删，注册唯一权威
+      src/mcp_client/store.py；锁内版本不变（fastmcp-slim==4.0.3、
+      mcp==2.3.0），无需锁再生。
 
   # ---------------- LLM / Agent ----------------
   # ⚠️ 2026-09-13 更正：以下 mem0ai / langgraph 原记为 `used: no`（「声明了但
@@ -235,43 +229,80 @@ components:
     risk: low
     action: 受保护导入于 src/knowledge/memory.py（带 MEM0_AVAILABLE 标志，缺失时降级）。
       是 memory 内核的记忆后端候选；是否升为主线取决于实测收益，勿仅凭"已装"就宣布已接线。
+  - name: graphiti-core
+    import_name: graphiti_core
+    license: Apache-2.0
+    category: ai-memory
+    used: "guarded"
+    risk: low
+    action: >-
+      2026-12-19 触发候选装入分片 A 真装：kernels/memory 唯一权威下的
+      时序知识图谱后端（实体/关系/valid_from/valid_to，group_id=Space
+      作用域 fail-closed），懒导入于 src/kernels/memory/graph.py，
+      导入前强制 GRAPHITI_TELEMETRY_ENABLED=false 零出站。钉死
+      graphiti-core[relate]==1.0.1（实测版）；1.0.1 已删 Kuzu 驱动，
+      falkordblite extra 许可含 SSPL-1.0/AGPL-3.0 严守排除、不装。
+      手写 SemanticMemoryNetwork 已删，不建第二图谱权威。锁/SBOM/
+      许可证清单再生留合并协调员串行。
+  - name: relate-db
+    import_name: relate
+    license: Apache-2.0
+    category: ai-memory
+    used: "guarded"
+    risk: low
+    action: >-
+      Graphiti[relate] 的嵌入式图数据库驱动（relate-db==1.0.1，
+      零核心依赖，win_amd64/cp312 轮在位），进程内落盘、无常驻
+      服务；仅经 src/kernels/memory/graph.py 的 RelateDriver 使用，
+      不作独立记忆权威。
+  - name: neo4j
+    import_name: neo4j
+    license: Apache-2.0
+    category: ai-memory
+    used: "no"
+    risk: low
+    action: >-
+      graphiti-core 核心硬依赖的 Python 驱动，随包入锁；本仓不直连
+      Neo4j 服务（图谱走 relate 嵌入驱动），src 零直接 import。
+      登记以便 SBOM/清单对齐，勿据此宣布已接 Neo4j。
+  - name: cognee
+    import_name: cognee
+    license: Apache-2.0
+    category: ai-memory
+    used: "no"
+    risk: review
+    action: >-
+      2026-12-19 与 Graphiti 同批实测排除（cognee 1.6.17）：wheel
+      25.9MB、52 个核心直依赖（litellm/lancedb/onnxruntime/fastembed/
+      pandas/dlt/fastapi-users/enola-cli/ladybug 等），structlog<26
+      与仓内锁 26.1.0（唯一结构化日志权威）硬冲突，pip 全闭包解析
+      240s 超时未完成，硬依赖 litellm（enterprise 严守对象）。其嵌入
+      图 ladybug/kuzu 本体 MIT 零依赖，但 Cognee 引擎不可轻量嵌入
+      且与 kernels/memory 重复建第二记忆权威——不装、不预装依赖；
+      记忆重选时再评。
   - name: langgraph
     import_name: langgraph
     license: MIT
     category: agent
-    used: "guarded"
+    used: "no"
     risk: low
-    action: 受保护导入于 src/ai/langgraph_workflow.py（带 LANGGRAPH_AVAILABLE 标志）。
-      该模块已裁决为「已评估未采纳」（模块常量 ENGINE_AUTHORITY=experimental），
-      SSOT 权威是手写 DAG src/ai/goal_task_graph.py，详见 Jarvis-O/packages/MAPPING.md。
-      2026-12-17 分片2决策：分阶段采用子集（shadow 先行），
-      src/ai/langgraph_shadow.py flag 默认关真执行 interrupt/checkpoint
-      对比；不晋升权威、不接生产，晋升/移除门见
-      docs/langgraph-decision-20261217.md。实测旧模块因缺
-      langgraph-checkpoint-sqlite 包 LANGGRAPH_AVAILABLE=False。
+    action: 已移除（B-15 2026-12-19：langgraph_workflow/shadow/checkpoint shadow 循环删除，依赖整组移除）。保留登记作历史记录，不随包分发。
   - name: langgraph-checkpoint-sqlite
     import_name: langgraph.checkpoint.sqlite
     license: MIT
     category: agent
-    used: "guarded"
+    used: "no"
     risk: low
-    action: 可选 extra [langgraph-checkpoint] 钉 ==3.2.0，不进运行期
-      依赖。受保护导入于 src/ai/langgraph_checkpoint.py（flag
-      JARVIS_LANGGRAPH_CHECKPOINT_ENABLED 默认关，未装抛
-      CheckpointUnavailableError 不降级）。2026-12-17 分片4子进程
-      重启续跑实测通过（interrupt 跨重启、状态不丢不重、拒绝零
-      执行）；上游 setup 切 WAL 已硬化回 DELETE（no-mmap 章程），
-      invoke 强制 durability=sync。传递依赖 meteorjson/sqlite-vec
-      （原生扩展）Windows 打包未验，晋升生产前先过打包复核。
-      证据 docs/langgraph-checkpoint-20261217.md。
+    action: 已移除（B-15：[langgraph-checkpoint] extra 与 langgraph_checkpoint.py 删除）。保留登记作历史记录，不随包分发。
   - name: langchain
     import_name: langchain
     license: MIT
     category: agent
     used: "no"
     risk: low
-    action: langchain 元包在 src/ 中无直接导入（只用到 langchain_core / langchain_openai，
-      且仅限 langgraph_workflow.py）。去留随 langgraph 一并评估。
+    action: 已移除（2026-12-19 全球扩展第四批分片 A 审计：全仓零 import，
+      只用 langchain_core/langchain_openai；删直接声明并再生 requirements/uv.lock/SBOM）。
+      保留登记作历史记录，不随包分发。
   - name: langfuse
     import_name: langfuse
     license: MIT
@@ -293,6 +324,199 @@ components:
       部署形态（自有服务器常驻 vs 随安装包分发）未定前不接入、不预装
       依赖、不重写适配；定形态后按当时 SDK（OTel 式 observation API）
       新写 exporter 并做 ee/ 功能逐项核查，再改 used 与依赖声明。
+
+  - name: opik
+    import_name: opik
+    license: Apache-2.0
+    category: observability
+    # 2026-12-19 触发候选装入分片 B：只用 SDK 本地启发式评估指标
+    # （src/evaluation/llm_eval.py，track=False + OPIK_TRACK_DISABLE
+    # + OPIK_ANALYTICS_ENABLE=false，分数落用量单一账本、Space
+    # 作用域）；平台服务端须 MySQL/Redis/ClickHouse/ZooKeeper/MinIO
+    # 常驻集群，不装、不造第二追踪权威（OTel 唯一）。实测 2.5.7。
+    used: "yes"
+    risk: low
+    action: >-
+      LLM 评估唯一权威（本地指标面）。锁再生/SBOM/NOTICE 归合并
+      协调员串行；升级须重跑 tests/test_llm_eval_opik.py。
+  - name: sacrebleu
+    import_name: sacrebleu
+    license: Apache-2.0
+    category: observability
+    used: "yes"
+    risk: low
+    action: >-
+      BLEU 文本指标唯一权威（2026-12-20 oss-niche-be 分片 C 真装入；
+      实测 2.6.0，dist-info License-Expression Apache-2.0）。
+      src/evaluation/metrics.py bleu_score/code_bleu 委托 sacrebleu
+      BLEU（13a 分词、截断精度、简短惩罚、NIST exp 平滑；代码面
+      tokenize="none" 预分词流），手写 BLEU 已删。pyproject 生产默认
+      直接声明 sacrebleu>=2.6.0,<3.0.0；ja/ko mecab extras 不装。
+  - name: rouge-score
+    import_name: rouge_score
+    license: Apache-2.0
+    category: observability
+    used: "yes"
+    risk: low
+    action: >-
+      ROUGE 文本指标唯一权威（2026-12-20 oss-niche-be 分片 C 真装入；
+      实测 0.1.2，包内声明 Apache 2.0，Google rouge-opensource 维护、
+      复刻原 Perl ROUGE）。src/evaluation/metrics.py rouge_n/rouge_l
+      委托 RougeScorer(use_stemmer=False)，手写 n-gram 重叠与 LCS
+      动态规划表已删。pyproject 生产默认直接声明
+      rouge-score>=0.1.2,<0.2.0。
+  - name: tabulate
+    import_name: tabulate
+    license: MIT
+    category: observability
+    used: "no"
+    risk: low
+    action: >-
+      sacrebleu 2.6.0 传递依赖（实测 0.10.0，dist-info
+      License-Expression MIT）；src 不直接 import，登记以便
+      SBOM/许可证清单对齐。
+  - name: absl-py
+    import_name: absl
+    license: Apache-2.0
+    category: observability
+    used: "no"
+    risk: low
+    action: >-
+      rouge-score 0.1.2 传递依赖（实测 2.5.1，dist-info
+      License-Expression Apache-2.0）；src 不直接 import，登记以便
+      SBOM/许可证清单对齐。
+  - name: nltk
+    import_name: nltk
+    license: Apache-2.0
+    category: observability
+    used: "no"
+    risk: low
+    action: >-
+      rouge-score 0.1.2 传递依赖（解析实测 3.10.4，Apache-2.0；
+      rouge_score.tokenizers 顶层 import nltk.stem.porter 故随包
+      必装，但 use_stemmer=False 不用词干/语料，不下载 NLTK data）；
+      src 不直接 import，登记以便 SBOM/许可证清单对齐。
+  - name: boto3-stubs
+    import_name: boto3_stubs
+    license: MIT
+    category: observability
+    used: "no"
+    risk: low
+    action: >-
+      2026-12-19 触发候选记忆评估合并随 opik/graphiti 传递依赖入锁
+      （PyPI 元数据许可证实测）；src 零直接 import，不作独立权威，
+      登记以便 SBOM/许可证清单对齐。
+  - name: botocore-stubs
+    import_name: botocore_stubs
+    license: MIT
+    category: observability
+    used: "no"
+    risk: low
+    action: >-
+      2026-12-19 触发候选记忆评估合并随 opik/graphiti 传递依赖入锁
+      （PyPI 元数据许可证实测）；src 零直接 import，不作独立权威，
+      登记以便 SBOM/许可证清单对齐。
+  - name: meteorjson
+    import_name: meteorjson
+    license: MPL-2.0 AND (Apache-2.0 OR MIT)
+    category: observability
+    used: "no"
+    risk: low
+    action: >-
+      2026-12-19 触发候选记忆评估合并随 opik/graphiti 传递依赖入锁
+      （PyPI 元数据许可证实测）；src 零直接 import，不作独立权威，
+      登记以便 SBOM/许可证清单对齐。
+  - name: mypy-boto3-bedrock-runtime
+    import_name: mypy_boto3_bedrock_runtime
+    license: MIT
+    category: observability
+    used: "no"
+    risk: low
+    action: >-
+      2026-12-19 触发候选记忆评估合并随 opik/graphiti 传递依赖入锁
+      （PyPI 元数据许可证实测）；src 零直接 import，不作独立权威，
+      登记以便 SBOM/许可证清单对齐。
+  - name: phonenumberslite
+    import_name: phonenumbers
+    license: Apache-2.0
+    category: observability
+    used: "guarded"
+    risk: low
+    action: >-
+      2026-12-19 触发候选记忆评估合并随 opik 传递依赖入锁（PyPI
+      元数据许可证实测）；其 phonenumbers 模块被
+      src/common/screen_privacy.py 受保护导入（电话号码识别），
+      故 guarded 非 no；不作独立权威。
+  - name: rapidfuzz
+    import_name: rapidfuzz
+    license: MIT
+    category: observability
+    used: "no"
+    risk: low
+    action: >-
+      2026-12-19 触发候选记忆评估合并随 opik/graphiti 传递依赖入锁
+      （PyPI 元数据许可证实测）；src 零直接 import，不作独立权威，
+      登记以便 SBOM/许可证清单对齐。
+  - name: sentry-sdk
+    import_name: sentry_sdk
+    license: MIT
+    category: observability
+    used: "no"
+    risk: low
+    action: >-
+      2026-12-19 触发候选记忆评估合并随 opik/graphiti 传递依赖入锁
+      （PyPI 元数据许可证实测）；src 零直接 import，不作独立权威，
+      登记以便 SBOM/许可证清单对齐。
+  - name: tree-sitter
+    import_name: tree_sitter
+    license: MIT
+    category: observability
+    used: "no"
+    risk: low
+    action: >-
+      2026-12-19 触发候选记忆评估合并随 opik/graphiti 传递依赖入锁
+      （PyPI 元数据许可证实测）；src 零直接 import，不作独立权威，
+      登记以便 SBOM/许可证清单对齐。
+  - name: tree-sitter-javascript
+    import_name: tree_sitter_javascript
+    license: MIT
+    category: observability
+    used: "no"
+    risk: low
+    action: >-
+      2026-12-19 触发候选记忆评估合并随 opik/graphiti 传递依赖入锁
+      （PyPI 元数据许可证实测）；src 零直接 import，不作独立权威，
+      登记以便 SBOM/许可证清单对齐。
+  - name: tree-sitter-typescript
+    import_name: tree_sitter_typescript
+    license: MIT
+    category: observability
+    used: "no"
+    risk: low
+    action: >-
+      2026-12-19 触发候选记忆评估合并随 opik/graphiti 传递依赖入锁
+      （PyPI 元数据许可证实测）；src 零直接 import，不作独立权威，
+      登记以便 SBOM/许可证清单对齐。
+  - name: types-s3transfer
+    import_name: s3transfer
+    license: MIT
+    category: observability
+    used: "no"
+    risk: low
+    action: >-
+      2026-12-19 触发候选记忆评估合并随 opik/graphiti 传递依赖入锁
+      （PyPI 元数据许可证实测）；src 零直接 import，不作独立权威，
+      登记以便 SBOM/许可证清单对齐。
+  - name: uuid6
+    import_name: uuid6
+    license: MIT
+    category: observability
+    used: "no"
+    risk: low
+    action: >-
+      2026-12-19 触发候选记忆评估合并随 opik/graphiti 传递依赖入锁
+      （PyPI 元数据许可证实测）；src 零直接 import，不作独立权威，
+      登记以便 SBOM/许可证清单对齐。
 
   # ---------------- 存储 / 缓存 ----------------
   - name: redis
@@ -342,13 +566,120 @@ components:
       知识库 DOCX 正文与段落样式名（Heading 1..6）提取，供结构化分块生成
       heading_path（src/knowledge/extractors.py）。选 docx2txt 会丢失标题层级，
       mammoth 转 HTML 并引入额外依赖。MIT，无 copyleft 传染。
+  - name: openpyxl
+    import_name: openpyxl
+    license: MIT
+    category: document-parsing
+    used: "yes"
+    risk: low
+    action: >-
+      知识库 XLSX 只读流式提取（src/knowledge/extractors.py 单一出口，
+      全球新缺口分片 A 2026-12-19；企业 KB 手写 zip/XML 表格解析已删）。
+      dist-info 实测 3.1.5 MIT，传递 et-xmlfile MIT。兼 XLSX 生成+公式唯一权威（src/documents/generate.py，后端建议 D 分片 A）。
+  - name: python-pptx
+    import_name: pptx
+    license: MIT
+    category: document-parsing
+    used: "yes"
+    risk: low
+    action: >-
+      知识库 PPTX 幻灯片文本/表格/讲者备注提取，页码同 PDF 口径保留
+      （src/knowledge/extractors.py）。dist-info 实测 1.0.2 MIT，
+      lxml/Pillow 已在树内。兼 PPTX 生成唯一权威（src/documents/generate.py，后端建议 D 分片 A）。
+  - name: odfpy
+    import_name: odf
+    license: Apache-2.0
+    category: document-parsing
+    used: "yes"
+    risk: review
+    acknowledged: >-
+      odfpy 1.4.1 为 Apache-2.0/GPL/LGPL 多许可（dist-info classifiers
+      实测）；本项目选 Apache-2.0、原样使用不修改其源码，故无 copyleft
+      传染。传递 defusedxml（PSFL）使 ODF XML 实体展开被拒。升级时须
+      复核许可选项仍含 Apache-2.0。锁/SBOM 再生归合并协调员。
+    action: 知识库 ODT/ODS/ODP 提取（src/knowledge/extractors.py）。
+  - name: olefile
+    import_name: olefile
+    license: BSD-2-Clause
+    category: document-parsing
+    used: "yes"
+    risk: low
+    action: >-
+      知识库 MSG（Outlook OLE/CFB 容器）读取（src/knowledge/extractors.py）。
+      dist-info 实测 0.47 BSD。主流 extract-msg 为 GPL-3.0 受限不引入；
+      只在 olefile 之上读 MS-OXMSG 文档化的 MAPI 属性流
+      （主题/正文/发件人/附件）。锁/SBOM 再生归合并协调员。
   - name: lxml
     import_name: lxml
     license: BSD-3-Clause
     category: document-parsing
+    used: "yes"
+    risk: low
+    action: "XML 解析唯一权威（2026-12-19 全球扩展第十七批分片 A 真替换 src 内四处标准库 ElementTree.fromstring 不可信 XML 解析，单出口 src/common/xml_parse.py 硬化解析器：resolve_entities=False/no_network/load_dtd=False/huge_tree=False、任何 DOCTYPE 与实体节点 fail-closed 拒绝；随包锁 6.1.3，pyproject 直接声明 lxml>=6.0.0，锁再生留合并协调员只差直接依赖边。此前仅 python-docx 传递依赖、src 零 import）。第二十七批分片 A 扩面为 HTML 文本提取唯一权威（单出口 src/common/html_text.py 委托 lxml.html 硬化解析，删 knowledge/extractors 手写 _HtmlTextParser 回调状态机；声明已在位无需锁再生）。"
+
+  - name: json-repair
+    import_name: json_repair
+    license: MIT
+    category: agent-runtime
+    used: "yes"
+    risk: low
+    action: "LLM 畸形 JSON 修复唯一权威（2026-12-20 小众线 B 分片 A 真装入；实测 0.64.10 MIT、零运行时依赖，单出口 src/common/llm_json.py，删 llm_support 手写扫描与 goal_task_graph 手写正则；pyproject 直接声明 json-repair>=0.64.0,<1.0.0，requirements 锁 0.64.10）。"
+  - name: trafilatura
+    import_name: trafilatura
+    license: Apache-2.0
+    category: document-parsing
+    used: "yes"
+    risk: low
+    action: "网页正文提取唯一权威（2026-12-20 后端新增分片 C 真装入；实测 2.4.0 Apache-2.0，单出口 src/common/web_extract.py：知识库 HTML 入库默认正文 markdown + 标题/作者/日期元数据，失败/过短/超限诚实回落 lxml 全文面并标注 extraction_method；只解析已取得 HTML，不新增抓取面。pyproject 直接声明 trafilatura>=2.4.0,<3.0.0；锁/SBOM/NOTICE 再生归合并协调员，charset-normalizer 锁须抬 >=3.5.3）。"
+  - name: ddgs
+    import_name: ddgs
+    license: MIT
+    category: web-search
+    used: "yes"
+    risk: low
+    action: "通用网页搜索唯一权威（2026-12-20 全球专业工具审计真装入；实测 9.16.1 MIT License-Expression，metasearch 库形态聚合公开搜索引擎，免 Key 无服务器，单出口 src/ai/web_research.py _ddgs provider 默认启用、失败隔离；SearXNG/Firecrawl 均 AGPL-3.0 服务器形态登记不装。pyproject 直接声明 ddgs>=9.0.0,<10.0.0；锁/SBOM/NOTICE 再生归合并协调员）。"
+  - name: primp
+    import_name: primp
+    license: MIT
+    category: web-search
+    used: "yes"
+    risk: low
+    action: "ddgs 9.16.1 传递依赖（实测 2.0.2 MIT，原生 HTTP 客户端约 15MB；src 不直接 import）。锁/SBOM 再生归合并协调员。"
+  - name: zxing-cpp
+    import_name: zxingcpp
+    license: Apache-2.0
+    category: document-parsing
+    used: "yes"
+    risk: low
+    action: "条码/二维码解码唯一权威（2026-12-20 后端新增第二批分片 B 真装入；实测 3.2.2 Apache-2.0，wheel 1.1MiB，单出口 src/common/barcode_decode.py：图片上传解码只回文本+格式，大小/类型/像素限额 fail-closed；生成面仍 segno 不双写，pyzbar 依赖 zbar LGPL 登记不装。pyproject 核心声明 zxing-cpp>=3.0.0,<4.0.0，体积小不设 extra；锁/SBOM 再生归合并协调员）。"
+  - name: pypdfium2
+    import_name: pypdfium2
+    license: BSD-3-Clause AND Apache-2.0
+    category: document-parsing
+    used: "yes"
+    risk: low
+    action: "PDF 页图渲染唯一权威（2026-12-20 后端新增第二批分片 B 真装入；实测 5.15.2，本体 BSD-3-Clause、PDFium Apache-2.0、文档 CC-BY-4.0 不随运行期面，捆绑原生依赖 freetype/harfbuzz/icu/lcms/libpng/libjpeg-turbo/openjpeg/zlib 等均为宽松许可、全文随 wheel dist-info/licenses，musl/libgcc 许可证文件仅构建矩阵文档不在 glibc/Windows 轮子二进制内；wheel 3.8MiB，单出口 src/common/pdf_render.py。分工：文本层 pypdf、渲染 pypdfium2，pdfium 文本 API 不暴露；扫描 PDF 渲染+OCR 与文档预览走此面。pyproject 核心声明 pypdfium2>=5.0.0,<6.0.0；锁/SBOM 再生归合并协调员）。"
+  - name: courlan
+    import_name: courlan
+    license: Apache-2.0
+    category: document-parsing
     used: "no"
     risk: low
-    action: python-docx 的传递依赖（requirements.txt 一并锁定）；src/ 不直接导入。
+    action: "trafilatura 2.4.0 传递依赖（实测 1.5.0 Apache-2.0，URL 清洗；src 不直接 import）。锁/SBOM 再生归合并协调员。"
+  - name: htmldate
+    import_name: htmldate
+    license: Apache-2.0
+    category: document-parsing
+    used: "no"
+    risk: low
+    action: "trafilatura 2.4.0 传递依赖（实测 1.11.0 Apache-2.0，网页日期提取；src 不直接 import）。锁/SBOM 再生归合并协调员。"
+  - name: dateparser
+    import_name: dateparser
+    license: BSD-3-Clause
+    category: document-parsing
+    used: "no"
+    risk: low
+    action: "htmldate 传递依赖（实测 1.5.1 BSD-3-Clause，多语言日期解析；src 不直接 import，其 regex/pytz/tzlocal/dateutil 已在树内）。锁/SBOM 再生归合并协调员。"
 
   # ---------------- 安全 ----------------
   - name: hvac
@@ -358,6 +689,34 @@ components:
     used: "yes"
     risk: low
     action: HashiCorp Vault 客户端，保持
+  - name: keyring
+    import_name: keyring
+    license: MIT
+    category: security
+    used: "yes"
+    risk: low
+    action: "OS 钥匙串唯一权威（2026-12-20 后端新增第二批分片 A 真装入；实测 25.7.0 License-Expression MIT，单出口 src/common/os_keyring.py：生成型 KEK 默认进 OS 钥匙串不落盘，后端不可用诚实回落 master.key 文件并标注，旧库照旧解锁，状态只报后端名/可用性绝不回显明文。pyproject 直接声明 keyring>=25.0.0；此前已在锁内为 py-key-value-aio 传递依赖，锁/SBOM/NOTICE 再生归合并协调员只差直接依赖边）。"
+  - name: secretstorage
+    import_name: secretstorage
+    license: BSD-3-Clause
+    category: security
+    used: "no"
+    risk: low
+    action: "keyring 25.7.0 Linux 传递依赖（实测 3.5.0 License-Expression BSD-3-Clause，Secret Service 客户端；src 不直接 import，已在锁内）。"
+  - name: jeepney
+    import_name: jeepney
+    license: MIT
+    category: security
+    used: "no"
+    risk: low
+    action: "keyring/secretstorage Linux 传递依赖（实测 0.9.0 License-Expression MIT，D-Bus 客户端；src 不直接 import，已在锁内）。"
+  - name: nh3
+    import_name: nh3
+    license: MIT
+    category: security
+    used: "yes"
+    risk: low
+    action: "HTML 清洗唯一权威（2026-12-20 后端新增第二批分片 A 真装入；实测 0.3.8 dist-info License 字段 MIT，上游 MIT OR Apache-2.0，零传递依赖，单出口 src/common/html_sanitize.py：知识/邮件 HTML 摄入前置清洗+富文本白名单清洗，删 XssGuard 手写正则清洗三档，fail-closed。pyproject 直接声明 nh3>=0.3.0,<0.4.0；锁/SBOM/NOTICE 再生归合并协调员）。"
   - name: cryptography
     import_name: cryptography
     license: Apache-2.0 OR BSD-3-Clause
@@ -365,6 +724,27 @@ components:
     used: "yes"
     risk: low
     action: 保持，并纳入定期 CVE 扫描
+  - name: pyrage
+    import_name: pyrage
+    license: MIT
+    category: security
+    used: "yes"
+    risk: low
+    action: "备份加密唯一权威（2026-12-20 备份线真装入 src/backup/age_crypto.py 单出口：pyrage 1.3.0 为 rage/Rust age 实现绑定，age 上游 BSD-3-Clause、pyrage 本体 MIT；新备份 age X25519 加密，旧 LHBAK1/LHBAK2 AES-GCM 只读解密删新写面；pyproject 直接声明、requirements 锁 1.3.0）"
+  - name: restic
+    import_name: restic
+    license: BSD-2-Clause
+    category: security
+    used: "yes"
+    risk: low
+    action: "增量去重引擎二选一胜出（2026-12-20 实测 restic 0.20.0 vs Kopia 0.23.1：首备 4.49MB vs 6.07MB、小改增量 0.84MB vs 4.23MB、Windows 单 exe 40MB vs 53MB、清单语义适配胜；适配层 src/backup/restic_engine.py，JARVIS 管清单保留、仓库密码由 backup.key 种子派生、恢复逐文件哈希对账；B09 二进制随包已接通（2026-12-21）：packaging/restic-manifest.json 钉版官方归档 sha256（win bba9061c…/linux 0ccd9fa7…，官方 SHA256SUMS 实核），stage_payload.copy_restic 校验后解单 exe 进 runtime-restic/restic.exe + BSD-2 全文 runtime-restic/LICENSE，fetch_restic.py 下载暂存同口径校验，必备清单五面同步、升级整根携带；未随包/未安装时状态如实报未安装不启用，正式包未打 formal_package_built=false）"
+  - name: playwright
+    import_name: playwright
+    license: Apache-2.0
+    category: browser-automation
+    used: "yes"
+    risk: low
+    action: 唯一浏览器引擎（browser_tools），升运行期依赖；浏览器二进制走自带 chromium/系统 Edge/Chrome channel
   - name: pywebpush
     import_name: pywebpush
     license: MPL-2.0
@@ -374,9 +754,10 @@ components:
     acknowledged: >-
       MPL-2.0 文件级 copyleft。仅以未修改的 PyPI 轮子使用（WebPusher
       加密），不修改其源码，不触发 MPL 源码公开义务。2026-12-17 替换
-      审计 16 类引入，替代手写 RFC 8291 加密；单维护者风险以
-      JARVIS_WEBPUSH_BACKEND=legacy 回退旧实现一版对冲。
-    action: 保持；src/tasks/webpush.py 函数级导入，随包版本 2.5.0。
+      审计 16 类引入，替代手写 RFC 8291 加密；旧手写 legacy 回退
+      保留一版影子对拍（双向交叉解密已证等价）后，已于 2026-12-19
+      全球扩展第十一批分片 A 删除，pywebpush 为推送加密唯一权威。
+    action: 保持；src/tasks/webpush.py 函数级导入，随包版本 2.5.0，pyproject 直接声明。
   - name: py-vapid
     import_name: py_vapid
     license: MPL-2.0
@@ -386,15 +767,16 @@ components:
     acknowledged: >-
       MPL-2.0 文件级 copyleft。仅以未修改的 PyPI 轮子使用（Vapid02
       RFC 8292 签名），不修改其源码。pywebpush 的依赖，同时被
-      src/tasks/webpush.py 直接导入。
-    action: 保持；随包版本 1.9.6。
+      src/tasks/webpush.py 直接导入，为 VAPID 签名唯一权威（旧手写
+      JWT 已于 2026-12-19 全球扩展第十一批分片 A 删除）。
+    action: 保持；随包版本 1.9.6，pyproject 直接声明（此前仅传递带入）。
   - name: http-ece
     import_name: http_ece
     license: MIT
     category: security
     used: "yes"
     risk: low
-    action: 保持；pywebpush 的加密底座，src/tasks/webpush.py 解密面直接导入，随包版本 1.2.3。
+    action: 保持；pywebpush 的加密底座，src/tasks/webpush.py 解密面直接导入（唯一解密权威，旧手写解密已删），随包版本 1.2.3，pyproject 直接声明（此前仅传递带入）。
   - name: pycasbin
     import_name: casbin
     license: Apache-2.0
@@ -403,47 +785,66 @@ components:
     risk: low
     acknowledged: >-
       Apache Casbin 的 Python 实现（apache/casbin-pycasbin），
-      2026-12-17 P0 影子双跑引入：RBAC with domains
-      （domain=space_id）复算 space_memberships 判定，只对比记录
-      差异、绝不改变现行放行/拒绝（开关 JARVIS_CASBIN_SHADOW，
-      默认开）。policy 由 space_memberships 派生，不另存权威关系；
+      RBAC with domains（domain=space_id）为 Space 唯一判定引擎
+      （B-03：影子层/env 回滚已删，双判证据 360 格全矩阵
+      mismatch=0、4001 次对比 mismatch=0）：与 membership 直判
+      双判取交集，policy 由 space_memberships 派生，不另存权威关系；
       matcher 只用内置模型，不开放用户自定义。传递依赖
       simpleeval（MIT）、wcmatch、bracex 随 requirements 锁定。
-    action: 保持；src/company_space/casbin_shadow.py 惰性导入，随包版本 2.8.0（pyproject 钉死）。
+    action: 保持；src/company_space/casbin_decision.py 惰性导入，随包版本 2.8.0（pyproject 钉死）。
+  - name: pycrdt
+    import_name: pycrdt
+    license: MIT
+    category: sync
+    used: "yes"
+    risk: low
+    acknowledged: >-
+      Yrs（Yjs Rust 实现）的 Python 绑定，跨设备同步冲突合并
+      唯一权威（V3提前线D分片B，2026-12-19）：手写墙钟 LWW
+      全删，CRDT Doc 仅作合并元数据，各 store 仍为当前值
+      唯一真相，不造第二账本。
+    action: 保持；src/sync/engine.py 导入，随包版本 0.14.13。
   - name: simpleeval
     import_name: simpleeval
     license: MIT
     category: security
-    used: "no"
+    used: "yes"
     risk: low
-    action: 保持；pycasbin 传递依赖（requirements 锁定 1.0.8），src/ 零直接 import；许可证实测自已装 dist metadata（License 字段为 MIT）。
+    action: 唯一安全数学求值权威（2026-12-19 全球扩展第七批分片 A：src/common/safe_math.py 单出口，删 CalculatorTool 与 reference_server 两处手写 AST 求值器；pyproject 直接声明 simpleeval>=1.0.0，requirements 锁定 1.0.8、SBOM/清单在册，uv.lock 直接依赖边待合并协调员锁再生）；许可证实测自已装 dist metadata（License 字段为 MIT，SPDX MIT）。
   - name: wcmatch
     import_name: wcmatch
     license: MIT
     category: security
-    used: "no"
+    used: "yes"
     risk: low
-    action: 保持；pycasbin 传递依赖（requirements 锁定 13.0.1），src/ 零直接 import；许可证实测自已装 dist metadata（License-Expression 为 MIT）。
+    action: 唯一受保护路径 glob 权威（2026-12-19 全球扩展第十三批分片 A：src/common/path_glob.py 单出口，删 archive.is_protected 字面前缀/后缀与 separation._protected fnmatch 整串两套手写实现，pathname 语义 * 不跨 /、** 跨层、祖先命中、*.pem 后缀式任意深度、大小写不敏感 fail-closed；pyproject 直接声明 wcmatch>=13.0.0，requirements 锁定 13.0.1、SBOM/清单在册，uv.lock 直接依赖边待合并协调员锁再生）；许可证实测自已装 dist metadata（License-Expression 为 MIT）。
   - name: bracex
     import_name: bracex
     license: MIT
     category: security
-    used: "no"
+    used: "yes"
     risk: low
-    action: 保持；wcmatch 传递依赖（requirements 锁定 3.3），src/ 零直接 import；许可证实测自已装 dist metadata（License-Expression 为 MIT）。
+    action: shell brace 展开唯一权威 src/common/brace_expand.py（2026-12-19 全球扩展第二十二批分片 A 真替换 terminal detection 手写 brace 替代正则，删旧；requirements 锁定 3.3，此前仅 wcmatch 传递依赖、src 零 import；许可证实测自已装 dist metadata License-Expression 为 MIT）。
 
   # ---------------- 序列化 / 性能 ----------------
   - name: orjson
     import_name: orjson
     license: MPL-2.0 AND (Apache-2.0 OR MIT)
     category: performance
-    used: "partial"
+    used: "yes"
     risk: review
     acknowledged: >-
       含 MPL-2.0 成分（文件级 copyleft）。仅作为未修改的第三方轮子使用，
-      不修改其源码，故不触发 MPL 的源码公开义务。
-    action: 实测在本项目负载下无收益（响应体仅数百字节，耗时由 DB/审计计数主导），
-      已搁置启用；待出现大响应体端点且 profiler 指认序列化为瓶颈时再启用
+      不修改其源码，故不触发 MPL 的源码公开义务；分发时保留轮子内
+      LICENSE-MPL-2.0 / LICENSE-APACHE / LICENSE-MIT 许可文本与
+      版权声明（NOTICE 构建期扫描自动列示），不删除不改写。
+      若未来修改 orjson 源码文件，须按 MPL-2.0 §3 公开被修改文件的
+      源码并保留许可声明，届时另行登记评估。
+    action: JSON 序列化主底座（2026-12-19 Hughes 触发候选令分片 C 真装入
+      src/common/json_codec 单出口：dumps 实测约 3 倍于 pydantic-core，
+      扩展类型回落 pydantic-core，解析面仍归 pydantic-core——orjson
+      loads 大整数静默丢精度且实测更慢，不装；pyproject 直接声明
+      orjson>=3.10.0，uv.lock/requirements 锁定 3.13.0，SBOM/清单同步）
 
   # ---------------- LLM 供应商 SDK ----------------
   - name: openai
@@ -493,7 +894,14 @@ components:
     category: config
     used: "yes"
     risk: low
-    action: 保持；注意始终使用 yaml.safe_load
+    action: >-
+      保持；注意始终使用 yaml.safe_load。YAML 解析权威（frontmatter 分界+解析唯一权威为
+      python-frontmatter 单出口 src/common/skill_frontmatter.py，
+      其硬ened handler 委托本包 SafeLoader，含 bool 词 slug 保字面
+      与锚点别名拒绝；gateway/skill_import 与 hermes/skill_draft
+      两处手写分界已于 2026-12-20 小众线 B 分片 B 删除；同批分片 B
+      src/config_manager configs/*.yml 手写 regex 解析已删，改
+      safe_load，与 logging_config/skill_import/gateway 同面）
   - name: packaging
     import_name: packaging
     license: Apache-2.0 OR BSD-2-Clause
@@ -501,8 +909,13 @@ components:
     used: "yes"
     risk: low
     action: >-
-      PEP 440 版本比较（src/upgrade 检查更新、src/kernels/plugin 插件版本）。
-      宽松双许可，无 copyleft 传染。
+      PEP 440 版本比较唯一权威（src/upgrade 检查更新、src/kernels/plugin
+      插件版本；2026-12-19 全球扩展第八批分片B 收敛五处手写版本解析/比较：
+      gateway/skill_import+skill_library（严格数字点分门内委托）、
+      dual_engine/manifest（x.y.z 钉版门内委托）、kernels/capability、
+      plugins/registry；2026-12-19 自研面清查分片A 扩面严格 semver
+      src/common/semver.py 单出口删 upgrade/release_record 手写正则，
+      规范形等值门保 MAJOR.MINOR.PATCH 契约）。宽松双许可，无 copyleft 传染。
   - name: psutil
     import_name: psutil
     license: BSD-3-Clause
@@ -510,8 +923,10 @@ components:
     used: "yes"
     risk: low
     action: >-
-      主机指标采集（src/observability/metrics.py）与受控自改测试进程树的
-      RSS/CPU 监控（src/selfmod/sandbox.py）。BSD-3-Clause，无 copyleft 传染。
+      主机/进程指标采样唯一权威（src/common/system_metrics.py 单出口，
+      全球扩展第二十批分片B 删五处手写 loadavg//proc/getrusage/sysconf/
+      os.times 回退）与受控自改测试进程树的 RSS/CPU 监控
+      （src/selfmod/sandbox.py）。BSD-3-Clause，无 copyleft 传染。
   - name: httpx
     import_name: httpx
     license: BSD-3-Clause
@@ -668,6 +1083,20 @@ components:
     used: "yes"
     risk: low
     action: "src/ 直接 import（bcrypt）；随包实测 5.0.0。"
+  - name: pyotp
+    import_name: pyotp
+    license: MIT
+    category: security
+    used: "yes"
+    risk: low
+    action: "TOTP 唯一权威（第十九批分片 A）：src/common/totp_core.py 单出口全委托，gateway/security 两处手写 RFC 6238 已删；基础依赖直接声明 pyotp>=2.9.0，锁 2.10.0。"
+  - name: segno
+    import_name: segno
+    license: BSD-3-Clause
+    category: security
+    used: "yes"
+    risk: low
+    action: "TOTP 设置二维码 SVG（src/gateway/totp.py qr_svg_data_uri 惰性导入）；基础依赖直接声明 segno>=1.6.0，第十九批分片 A 补登记。"
   - name: certifi
     import_name: certifi
     license: "Mozilla Public License 2.0 (MPL 2.0)"
@@ -686,9 +1115,9 @@ components:
     import_name: charset_normalizer
     license: "MIT"
     category: http
-    used: "no"
+    used: "yes"
     risk: low
-    action: "随包传递依赖（实测 3.5.1）；src/ 无直接 import。"
+    action: "唯一文本字节解码权威（2026-12-19 全球扩展第十批分片 B：src/common/text_decode.py 单出口，删 knowledge HTML/ai-knowledge CSV/world_interface 三处手写 utf-8-sig->gb18030 回退链与纯文本只认 UTF-8；UTF-8/BOM 严格优先、>=32 字节检测 chaos<=0.1 才采信、短样本回 GB18030、二进制 fail-closed；随包锁 3.5.2，pyproject 直接声明 charset-normalizer>=3.0.0，锁再生留合并协调员只差直接依赖边）。"
   - name: click
     import_name: click
     license: "BSD-3-Clause"
@@ -705,11 +1134,25 @@ components:
     action: "随包传递依赖（实测 0.18.0）；src/ 无直接 import。"
   - name: email-validator
     import_name: email_validator
-    license: "The Unlicense (Unlicense)"
+    license: "Unlicense"
     category: security
+    used: "yes"
+    risk: low
+    action: "唯一邮箱语法校验权威（2026-12-19 全球扩展第八批分片 A 真替换 src/security/input_sanitizer.py 手写邮箱正则，check_deliverability=False 不查 DNS；随包锁 2.3.0，pyproject 直接声明 email-validator>=2.0.0，锁再生留合并协调员只差直接依赖边）。"
+  - name: feedparser
+    import_name: feedparser
+    license: "BSD-2-Clause"
+    category: network
+    used: "guarded"
+    risk: low
+    action: "RSS/Atom 解析唯一权威（能力差距分片B 主动监测摄入，src/ai/rss_monitor.py 惰性 import 单出口、缺库 fail-closed 不回落手写解析；锁 6.0.14，pyproject 直接声明 feedparser>=6.0.14,<7.0.0，requirements 手加 pin，uv.lock 再生见分片B日志）。维护活跃（2026-07-30 发布 6.0.14，kurtmckee/feedparser）。"
+  - name: feedparser-sgmllib
+    import_name: feedparser_sgmllib
+    license: "PSF-2.0"
+    category: network
     used: "no"
     risk: low
-    action: "随包传递依赖（实测 2.3.0）；src/ 无直接 import。"
+    action: "feedparser 6.0.14 唯一传递依赖（锁 2.1.0）；src/ 无直接 import。"
   - name: frozenlist
     import_name: frozenlist
     license: "Apache-2.0"
@@ -770,9 +1213,9 @@ components:
     import_name: h11
     license: "MIT License"
     category: http
-    used: "no"
+    used: "yes"
     risk: low
-    action: "随包传递依赖（实测 0.16.0）；src/ 无直接 import。"
+    action: "HTTP/1.1 帧唯一权威（第二十一批分片 B）：src/common/http11_framing.py 单出口真替换 dual-engine sidecar 客户端手拼请求/手拆响应（垃圾状态行/无冒号头行/重复签名头后写胜出/CL+TE 并存/尾随字节旧面照收），外壳只留 HTTP/1.1+Content-Length 定帧契约 fail-closed，缺失不回落手写。pyproject 直接声明 h11>=0.14.0，锁 0.16.0 已在册，锁再生只差直接依赖边归合并协调员。"
   - name: h2
     import_name: h2
     license: "MIT"
@@ -819,9 +1262,9 @@ components:
     import_name: idna
     license: "BSD-3-Clause"
     category: http
-    used: "no"
+    used: "yes"
     risk: low
-    action: "随包传递依赖（实测 3.19）；src/ 无直接 import。"
+    action: "唯一 IDN 主机名归一权威（2026-12-19 全球扩展第十一批分片 B：src/common/idna_host.py 单出口 UTS46，删 ai/net_guard 与 tasks/webpush 两处 stdlib IDNA2003 编解码器——旧映射 faß.de->fass.de 错域名、ς/σ 身份碰撞、ZWJ 静默剥离；IP 字面量直通、非法 fail-closed，调用方错误契约不变；随包锁 3.20，pyproject 直接声明 idna>=3.0.0，锁再生留合并协调员只差直接依赖边）。"
   - name: jiter
     import_name: jiter
     license: "MIT"
@@ -840,9 +1283,9 @@ components:
     import_name: multidict
     license: "Apache License 2.0"
     category: http
-    used: "no"
+    used: "yes"
     risk: low
-    action: "随包传递依赖（实测 6.9.1）；src/ 无直接 import。"
+    action: "大小写不敏感多值 HTTP 头唯一权威（global25-a 单出口 src/common/http_headers.py 委托 CIMultiDict，删 view_as/api_usage 两处手写 lower-dict；锁实测 7.2.1，旧记 6.9.1 已订正）；pyproject 直接声明，锁再生归合并协调员。"
   - name: opentelemetry-exporter-http-transport
     import_name: opentelemetry_exporter_http_transport
     license: "Apache-2.0"
@@ -938,9 +1381,9 @@ components:
     import_name: platformdirs
     license: "MIT"
     category: tooling
-    used: "no"
+    used: "yes"
     risk: low
-    action: "随包传递依赖（实测 4.11.8）；src/ 无直接 import。"
+    action: "平台用户数据基目录唯一权威（2026-12-19 全球扩展第十四批分片 A：src/common/platform_dirs.py 单出口，删 env_compat._platform_base/device_sessions._data_dir/lan_relay._data_dir 三套手写 LOCALAPPDATA/XDG 解析，相对 XDG 忽略、macOS 旧 ~/.local/share 回退保数据；pyproject 直接声明 platformdirs>=4.0.0，requirements 锁定 4.14.5、SBOM/清单在册，uv.lock 直接依赖边待合并协调员锁再生）；许可证实测自已装 dist metadata（License-Expression 为 MIT）。"
   - name: propcache
     import_name: propcache
     license: "Apache Software License"
@@ -959,9 +1402,13 @@ components:
     import_name: pydantic_core
     license: "MIT"
     category: serialization
-    used: "no"
+    used: "yes"
     risk: low
-    action: "随包传递依赖（实测 2.46.5）；src/ 无直接 import。"
+    action: >-
+      JSON 编解码底座（src/common/json_codec 单出口直接 import，
+      pyproject 已直接声明 pydantic-core>=2.50.0、锁 2.50.4
+      requirements:574；第二十六批分片 A 声明审计订正旧 used:no
+      与实盘不符登记）。
   - name: pydantic-settings
     import_name: pydantic_settings
     license: "MIT"
@@ -989,7 +1436,14 @@ components:
     category: runtime-transitive
     used: "yes"
     risk: low
-    action: "src/ 直接 import（dotenv）；随包实测 1.2.3。"
+    action: "src/common/env_file.py 单出口唯一 .env/app.env 文件解析权威（第十六批 B 删 config_manager/app_env_secrets/backup_manager/jwt_handler/upgrade-compat 五处手写 partition/split+strip 引号解析，interpolate=False 密钥字面保真；desktop/service load_dotenv 同一权威）；pyproject 已直接声明 python-dotenv>=1.0.0、锁 1.2.4，随包实测 1.2.4。"
+  - name: python-frontmatter
+    import_name: frontmatter
+    license: "MIT"
+    category: skills
+    used: "yes"
+    risk: low
+    action: "SKILL.md frontmatter 分界+解析唯一权威（2026-12-20 小众成熟开源线 B 分片 B 真装入；实测 1.3.0 wheel METADATA License-Expression: MIT，仅依赖已在册 PyYAML；单出口 src/common/skill_frontmatter.py 硬ened YAML handler：恰好三横线分界、bool 词保字面、锚点别名拒绝；删 gateway/skill_import 与 integrations/hermes/skill_draft 两处手写分界循环，判定语义仍 JARVIS/TS 核心；pyproject 直接声明 python-frontmatter>=1.3.0,<2.0.0，requirements/uv.lock 锁 1.3.0，SBOM/NOTICE 同步本批）。"
   - name: python-multipart
     import_name: python_multipart
     license: "Apache-2.0"
@@ -1001,16 +1455,22 @@ components:
     import_name: requests
     license: "Apache Software License"
     category: http
-    used: "yes"
+    used: "no"
     risk: low
-    action: "src/ 直接 import（requests）；随包实测 2.34.2。"
+    action: >-
+      global29 B16 删生产面：src/ 零直接 import（ai/providers、
+      model_discovery、voice、webpush、link_header 全迁 httpx 单出口
+      src/common/http_client.py；Link 头改 httpx Response.links，
+      重复 rel 折叠语义差已登记）；pyproject 直接声明已删。仅经
+      apprise / requests-toolbelt / requests-oauthlib 等传递依赖在锁
+      （随包实测 2.34.2），登记保留不删锁条目。
   - name: rich
     import_name: rich
     license: "MIT License"
     category: tooling
-    used: "no"
+    used: "yes"
     risk: low
-    action: "随包传递依赖（实测 15.0.0）；src/ 无直接 import。"
+    action: "终端文本表格单元格宽度/截断/填充唯一权威（2026-12-19 全球扩展第二十二批分片 B：src/common/text_table.py 单出口，删 artifacts/cli 手写 east_asian_width 计宽/_pad/_render_table 与 pipelines/sinks 手写 len/ljust/切片截断两处，参差行崩溃/组合字与 ZWJ 宽度误计/ESC 直通终端/CJK 错位/后行新键丢弃 fail-closed 治愈；pyproject 直接声明 rich>=13.0.0，requirements 锁定 15.0.0、uv.lock 在册，uv.lock 直接依赖边待合并协调员锁再生）；第二十五批分片 B 扩面 filesize 单位选取唯一权威（src/common/byte_format.py 单出口，删 artifacts/cli、backup_manager size_human/total_size_human、cli/status_commands、desktop/diagnostics 五处手写 1024 单位循环，NaN/inf/负数/bool/封顶不一致 fail-closed 治愈）；许可证 MIT，随包实测 15.0.0。"
   - name: sniffio
     import_name: sniffio
     license: "Apache Software License"
@@ -1025,20 +1485,79 @@ components:
     used: "yes"
     risk: low
     action: "SSE 帧/心跳/断连层（replace9）：chat/avatar/desktop 三处 EventSourceResponse 直接 import；requirements 锁定 3.7.0。"
-  - name: taskiq-dependencies
-    import_name: taskiq_dependencies
-    license: "MIT"
-    category: task-queue
+  - name: apprise
+    import_name: apprise
+    license: "BSD-2-Clause"
+    category: observability
+    used: "yes"
+    risk: low
+    action: "系统告警多渠道通知唯一权威（be-add 分片B 2026-12-20：src/observability/alerts/notify_channels.py 单出口，删手写 WebhookSink，旧 JARVIS_ALERT_WEBHOOK 迁移 json(s)://）；pyproject 直接声明 apprise>=2.4.0，实测 2.4.0，许可证实测自 dist-info METADATA（BSD-2-Clause）。"
+  - name: requests-oauthlib
+    import_name: requests_oauthlib
+    license: "BSD License"
+    category: observability
     used: "no"
     risk: low
-    action: "元数据无 License 字段；按包内 LICENSE 文本实测为 MIT（门禁以文本判定），taskiq 的传递依赖。"
+    action: "apprise 传递依赖（实测 2.0.0）；src/ 无直接 import，许可证护栏实测 Classifier（BSD License；METADATA License 字段为 ISC，同为宽松许可）。"
+  - name: oauthlib
+    import_name: oauthlib
+    license: "BSD-3-Clause"
+    category: observability
+    used: "no"
+    risk: low
+    action: "apprise/requests-oauthlib 传递依赖（实测 4.0.1）；src/ 无直接 import，许可证实测自 dist-info METADATA（BSD-3-Clause）。"
+  - name: markdown
+    import_name: markdown
+    license: "BSD-3-Clause"
+    category: observability
+    used: "no"
+    risk: low
+    action: "apprise 传递依赖（实测 3.11.4）；src/ 无直接 import（Markdown 结构权威仍 markdown-it-py），许可证实测自 dist-info METADATA License-Expression（BSD-3-Clause）。"
   - name: tenacity
     import_name: tenacity
-    license: "Apache Software License"
+    license: "Apache-2.0"
+    category: util
+    used: "yes"
+    risk: low
+    action: >-
+      src 唯一重试权威（2026-12-19 全球扩展第四批分片 C）：src/resilience/
+      retry.py 改 tenacity Retrying/wait 原语，删手写循环/退避/抖动，
+      保 Retry/with_retry/stats 契约。随包 9.1.4（requirements 锁+SBOM
+      在册），pyproject 直接声明 tenacity>=9.0.0；SPDX Apache-2.0，
+      THIRD-PARTY-NOTICES 构建期由 packaging/third_party_notices.py
+      扫描 payload dist-info 生成（tenacity 已随包，自动列示）。
+      backoff 仅传递依赖，不作第二重试权威。
+  - name: pybreaker
+    import_name: pybreaker
+    license: "BSD-3-Clause"
+    category: util
+    used: "yes"
+    risk: low
+    action: >-
+      熔断判定唯一权威（2026-12-19 trigger 分片A）：单出口
+      src/common/circuit_breaking.py，删 resilience 手写状态机 +
+      model_gateway router/load_balancer 两面。锁 1.4.1
+      （requirements/uv.lock/SBOM 同步），dist-info LICENSE
+      BSD-3-Clause 实测。ProviderHealthRegistry 指数冷却登记剩余。
+  - name: limits
+    import_name: limits
+    license: "MIT"
+    category: util
+    used: "yes"
+    risk: low
+    action: >-
+      限流计数判定唯一权威（2026-12-19 trigger 分片A）：单出口
+      src/common/rate_counting.py，删 gateway/security/resilience
+      三面手写计数。锁 5.8.0（requirements/uv.lock/SBOM 同步），
+      dist-info License-Expression MIT 实测；centisecond 粒度经
+      limits Granularity 扩展点登记。
+  - name: deprecated
+    import_name: deprecated
+    license: "MIT"
     category: util
     used: "no"
     risk: low
-    action: "随包传递依赖（实测 9.1.4）；src/ 无直接 import。"
+    action: "limits 5.8.0 传递依赖（锁 3.0.1，MIT 实测）；src/ 无直接 import。"
   - name: truststore
     import_name: truststore
     license: "MIT"
@@ -1071,9 +1590,9 @@ components:
     import_name: watchfiles
     license: "MIT License"
     category: tooling
-    used: "no"
+    used: "yes"
     risk: low
-    action: "随包传递依赖（实测 1.2.0）；src/ 无直接 import。"
+    action: "机会与风险雷达文件事件唯一权威（awatch，锁 1.3.0，pyproject 直接声明）；事件只作 hint、Go 指纹比对为真相。"
   - name: websockets
     import_name: websockets
     license: "BSD-3-Clause"
@@ -1085,9 +1604,9 @@ components:
     import_name: yarl
     license: "Apache-2.0"
     category: http
-    used: "no"
+    used: "yes"
     risk: low
-    action: "随包传递依赖（实测 1.25.1）；src/ 无直接 import。"
+    action: "唯一 authority URL 校验解析权威（2026-12-19 全球扩展第二十批分片 A 真替换 security/oauth/webpush/upgrade 四处 urlparse 手写校验，src/common/url_parse.py 单出口 fail-closed，IDN 归一仍走 idna_host；随包锁 1.25.1 requirements:1018/uv.lock 在册，pyproject 直接声明 yarl>=1.9.0，锁再生留合并协调员只差直接依赖边）。"
   - name: zstandard
     import_name: zstandard
     license: "BSD-3-Clause"
@@ -1189,11 +1708,11 @@ components:
 
   - name: authlib
     import_name: authlib
-    license: BSD License
+    license: BSD-3-Clause
     category: runtime-transitive
-    used: "no"
+    used: "yes"
     risk: low
-    action: 保持；0.4.6 随包版本 1.9.1，传递依赖。
+    action: "唯一 PKCE S256 code_challenge 计算权威（2026-12-19 全球扩展第十三批分片 B 真替换 model_hub/oauth 手写 sha256+base64url，单出口 src/common/pkce.py 委托 authlib.oauth2.rfc7636.create_s256_code_challenge，非法 verifier fail-closed；BSD-3-Clause dist-info 实测，随包锁 requirements.txt authlib==1.9.5，此前仅 fastmcp-slim 传递依赖、src 零 import；pyproject 已补直接声明 authlib>=1.9.0,<2.0.0，锁再生归合并协调员）。"
 
   - name: backoff
     import_name: backoff
@@ -1237,11 +1756,18 @@ components:
 
   - name: cachetools
     import_name: cachetools
-    license: MIT
-    category: runtime-transitive
-    used: "no"
+    license: "MIT"
+    category: util
+    used: "yes"
     risk: low
-    action: 保持；0.4.6 随包版本 7.1.8，传递依赖。
+    action: >-
+      src 内存层 LRU 排序/淘汰唯一权威（2026-12-19 全球扩展第五批
+      分片 B）：src/performance/cache.py LRUCache 改 cachetools
+      LRUCache 存储，删手写 dict+order list 排序/淘汰，保 per-entry
+      TTL/stats/Batch/MultiTier 契约。随包 8.0.0（requirements 锁+
+      SBOM/清单在册），pyproject 直接声明 cachetools>=7.0.0，锁再生
+      归合并协调员；SPDX MIT，THIRD-PARTY-NOTICES 构建期扫描
+      payload dist-info 自动列示。
 
   - name: caio
     import_name: caio
@@ -1353,7 +1879,7 @@ components:
     category: runtime-transitive
     used: "no"
     risk: low
-    action: 保持；0.4.6 随包版本 0.4.3，传递依赖。
+    action: 已移除（2026-12-19 全球扩展第四批分片 A：langchain/langchain-community 直接声明删除后传递链断开，requirements/uv.lock/SBOM 再生同步）。保留登记作历史记录，不随包分发。
 
   - name: iniconfig
     import_name: iniconfig
@@ -1437,11 +1963,20 @@ components:
 
   - name: jsonpointer
     import_name: jsonpointer
-    license: BSD License
+    license: BSD-3-Clause
     category: runtime-transitive
-    used: "no"
+    used: "yes"
     risk: low
-    action: 保持；0.4.6 随包版本 3.1.1，传递依赖。
+    action: >-
+      唯一点号路径取值遍历权威（2026-12-19 全球扩展第十四批分片 B 真替换三处手写
+      split(".") 遍历 pipelines FileSource/APISource + workflow resolve_field，
+      第十五批分片 B 再收第四处 kernels/policy PolicyCondition._get_nested
+      （旧非 dict 分支对象属性解析致 a.__class__/a.upper 命中 EXISTS，现
+      dict-only fail-closed），
+      单出口 src/common/dot_path.py 逐段委托 resolve_pointer；BSD-3-Clause
+      dist-info License-Expression 实测，随包锁 jsonpointer==3.12（订正旧
+      action 随包版本 3.1.1 误记），pyproject 已补直接声明、锁再生只差直接
+      依赖边留合并协调员。
 
   - name: jsonref
     import_name: jsonref
@@ -1455,9 +1990,9 @@ components:
     import_name: jsonschema
     license: MIT
     category: runtime-transitive
-    used: "no"
+    used: "yes"
     risk: low
-    action: 保持；0.4.6 随包版本 4.26.0，传递依赖。
+    action: 保持；随包版本 4.26.0。2026-12-19 全球扩展第七批分片 B 转正为双引擎 IPC 契约唯一校验权威（src/dual_engine/protocol.py Draft202012Validator，删手写 JSON Schema 子集递归校验器），pyproject 直接声明 jsonschema>=4.0.0，锁再生归合并协调员（只差直接依赖边）。
 
   - name: jsonschema-path
     import_name: jsonschema_path
@@ -1475,21 +2010,13 @@ components:
     risk: low
     action: 保持；0.4.6 随包版本 2025.9.1，传递依赖。
 
-  - name: keyring
-    import_name: keyring
-    license: MIT
-    category: runtime-transitive
-    used: "no"
-    risk: low
-    action: 保持；0.4.6 随包版本 25.7.0，传递依赖。
-
   - name: langchain-classic
     import_name: langchain_classic
     license: MIT License
     category: runtime-transitive
     used: "no"
     risk: low
-    action: 保持；0.4.6 随包版本 1.0.8，传递依赖。
+    action: 已移除（2026-12-19 全球扩展第四批分片 A：langchain/langchain-community 直接声明删除后传递链断开，requirements/uv.lock/SBOM 再生同步）。保留登记作历史记录，不随包分发。
 
   - name: langchain-community
     import_name: langchain_community
@@ -1497,7 +2024,7 @@ components:
     category: runtime-transitive
     used: "no"
     risk: low
-    action: 保持；0.4.6 随包版本 0.4.2，传递依赖。
+    action: 已移除（2026-12-19 全球扩展第四批分片 A：langchain/langchain-community 直接声明删除后传递链断开，requirements/uv.lock/SBOM 再生同步）。保留登记作历史记录，不随包分发。
 
   - name: langchain-core
     import_name: langchain_core
@@ -1529,7 +2056,7 @@ components:
     category: runtime-transitive
     used: "no"
     risk: low
-    action: 保持；0.4.6 随包版本 1.1.2，传递依赖。
+    action: 已移除（2026-12-19 全球扩展第四批分片 A：langchain/langchain-community 直接声明删除后传递链断开，requirements/uv.lock/SBOM 再生同步）。保留登记作历史记录，不随包分发。
 
   - name: langgraph-checkpoint
     import_name: langgraph_checkpoint
@@ -1580,12 +2107,12 @@ components:
     action: 保持；0.4.6 随包版本 1.4.1，传递依赖。
 
   - name: markdown-it-py
-    import_name: markdown_it_py
+    import_name: markdown_it
     license: MIT License
     category: runtime-transitive
-    used: "no"
+    used: "yes"
     risk: low
-    action: 保持；0.4.6 随包版本 4.2.0，传递依赖。
+    action: "Markdown 结构唯一权威（2026-12-19 全球扩展第十五批分片 A：src/common/markdown_structure.py 单出口 CommonMark 顶层标题/首段/分类无序条目，删 gateway/skill_import._heading_of/_first_paragraph 与 gateway/a2a 记忆导入两处手写行扫描，围栏/缩进代码/引用/有序列表不冒充、图片-only 段不作描述；pyproject 直接声明 markdown-it-py>=4.0.0，requirements 锁定 4.3.0、compliance 清单在册，uv.lock 直接依赖边待合并协调员锁再生；订正旧 import_name markdown_it_py 误记与随包版本 4.2.0 误记）；许可证实测自已装 dist-info LICENSE 文件与 Classifier（MIT License）。"
 
   - name: markupsafe
     import_name: markupsafe
@@ -1607,9 +2134,9 @@ components:
     import_name: more_itertools
     license: MIT
     category: runtime-transitive
-    used: "no"
+    used: "yes"
     risk: low
-    action: 保持；0.4.6 随包版本 11.1.0，传递依赖。
+    action: 分批切片唯一权威（2026-12-19 全球扩展第二十四批分片 A，单出口 src/common/chunking.py 委托 chunked，删 audit/local_embedding/sinks/aggregation 四处手写 range+切片分批）；第二十七批分片 B 扩面滑动窗口唯一权威（单出口 src/common/windowing.py 委托 windowed，删 evaluation n-gram/skill_draft shingle/aggregation sliding 三处手写滑动窗口，非法 size/step fail-closed）；锁 11.2.1（requirements/uv.lock 在册，此前传递依赖 used:no、旧 action 随包版本 11.1.0 误记已订正），pyproject 直接声明已在位、无需锁再生。
 
   - name: narwhals
     import_name: narwhals
@@ -1625,7 +2152,7 @@ components:
     category: runtime-transitive
     used: "yes"
     risk: low
-    action: 保持；0.4.6 随包版本 1.26.4，传递依赖。
+    action: 保持；pyproject 直接声明 numpy>=2.5.4,<3.0.0、锁 2.5.4。voice 音频数值计算在用；2026-12-19 全球扩展第十八批分片 B 扩面为余弦相似度唯一权威（src/common/cosine.py 单出口，删 knowledge/vector_store 与 model_gateway/prompt_cache 手写点积/范数循环、收 voice/voiceprint 原 numpy 版；损坏/非有限/维度不一致 fail-closed 0.0）；2026-12-19 全球扩展第二十三批分片 B 扩面为百分位唯一权威（src/common/percentile.py 单出口，删 observability/metrics 延迟摘要 int(p*n)+模块级 round 最近秩、evaluation/metrics 线性插值、pipelines/aggregation nearest-rank ceil 四处手写，numpy method higher/nearest/linear/inverted_cdf brute force 逐值等价，非有限/非数值样本与非法百分位 typed error fail-closed）；2026-12-19 V3学习进化提前线扩面为成功率统计判定唯一权威（src/common/rate_judgement.py 单出口 Beta 后验，进化计数基准守卫与学习成效展示只认判定，删裸 observed>baseline 单独放行，非法计数 fail-closed）；2026-12-19 全球扩展第二十六批分片 B 扩面为描述统计唯一权威（src/common/descriptive_stats.py 单出口，删 ai/ada analyze/detect_anomalies 与 evaluation/human_eval mean_aggregation 三处手写 mean/样本 std/median/z-score，非有限/非数值/bool 样本、非法阈值与结果溢出 typed error fail-closed）。
 
   - name: openapi-pydantic
     import_name: openapi_pydantic
@@ -1683,6 +2210,14 @@ components:
     risk: low
     action: 保持；0.4.6 随包版本 0.6.0，传递依赖。
 
+  - name: pillow
+    import_name: PIL
+    license: MIT-CMU
+    category: media
+    used: "yes"
+    risk: low
+    action: "图片渲染/验盘、托盘占位 ICO 编码、企业知识库图片尺寸与图片格式识别唯一权威（src/media 顶层 import；2026-12-19 全球扩展第十批分片 A 真替换 src/desktop/tray 手写 ICO 编码器、第十七批分片 B 真替换 src/ai/knowledge/text 手写 PNG/GIF/BMP/WebP/JPEG 文件头尺寸解析，VP8L 漏检与截断/伪造/炸弹头编造尺寸 fail-closed 治愈、第二十四批分片 B 扩面 src/common/image_format.py 单出口真替换 workbench 头像校验/desktop_control 画面帧媒体类型/input_sanitizer 上传 MIME 图片段三处手写魔数嗅探并收 knowledge 尺寸面，伪造/截断头 fail-closed；pyproject 直接声明 Pillow>=13.0.0、锁 13.0.0，此前登记册漏登记、LICENSE-INVENTORY 标 UNREGISTERED，第十批补登记）。"
+
   - name: pluggy
     import_name: pluggy
     license: MIT License
@@ -1695,9 +2230,10 @@ components:
     import_name: portalocker
     license: BSD-3-Clause
     category: runtime-transitive
-    used: "no"
+    used: "yes"
     risk: low
-    action: 保持；0.4.6 随包版本 3.2.0，传递依赖。
+    action: 唯一 OS 文件锁原语权威（2026-12-19 全球扩展第六批分片 B 真替换
+      四处手写平台锁分支；随包锁 4.4.2，pyproject 直接声明，锁再生归合并）。
 
   - name: posthog
     import_name: posthog
@@ -1727,9 +2263,14 @@ components:
     import_name: pyasn1
     license: BSD-2-Clause
     category: runtime-transitive
-    used: "no"
+    used: "yes"
     risk: low
-    action: 保持；0.4.6 随包版本 0.6.5，传递依赖。
+    action: >-
+      ASN.1 DER 编解码唯一权威（2026-12-19 全球扩展第二十六批分片 A：
+      src/common/asn1_der 单出口真替换 trusted_timestamp/rfc3161_cms/
+      rfc3161_provider 三套手写 DER，规范 DER 重编码门 fail-closed；
+      随包锁 0.6.5 requirements:538/uv.lock 在册，此前传递依赖
+      used:no，pyproject 直接声明 pyasn1>=0.6.0，锁再生留合并协调员）。
 
   - name: pyasn1-modules
     import_name: pyasn1_modules
@@ -1753,10 +2294,32 @@ components:
     category: agent
     used: "guarded"
     risk: low
-    action: 2026-12-17 分片2试点：可选 extra [pydantic-ai] 钉 ==2.82.0，
-      受保护导入于 src/ai/pydantic_ai_pilot.py（flag 默认关，未装抛
-      PilotUnavailableError）。不用 Logfire/Gateway；晋升运行期依赖须
-      过 docs/langgraph-decision-20261217.md 的 Pydantic AI 门。
+    action: 2026-12-19 全球扩展分片C 试点转正：结构化输出校验权威为
+      src/ai/structured_output.py 的 PlanTaskSpec/TaskPlan（pydantic 本体
+      运行期依赖，llm_decomposer 生产路径消费）；本包保持可选 extra
+      [pydantic-ai] 钉 ==2.82.0，只供 build_plan_agent 以同一 TaskPlan
+      作 output_type，未装抛 StructuredOutputUnavailableError。试点文件
+      pydantic_ai_pilot.py 与 flag 已删。不用 Logfire/Gateway；不晋升
+      运行期依赖的理由见 structured_output 模块文档（避免默认安装背
+      provider SDK/graph 传递依赖，且不造双校验真相）。
+
+  - name: dbos
+    import_name: dbos
+    license: MIT
+    category: workflow
+    used: "guarded"
+    risk: low
+    action: 2026-12-19 全球扩展第二批分片B 试点转正：workflow 唯一
+      durable checkpoint 面 src/workflow/durable.py（engine/store 仍
+      Workflow 唯一权威、task_ledger 仍任务台账唯一权威，DBOS 只补
+      杀进程重启续跑，不双写）；可选 extra [dbos] 钉 ==3.9.0 实测版，
+      JARVIS_DBOS_DURABLE 默认关，未装抛 DurableUnavailableError。
+      试点壳 dbos_pilot.py 与手写 workflow/checkpoint.py 已删。
+      Conductor 专有件（多节点接管/托管控制台）不在 MIT 面、永不
+      配置；SQLite system database 为上游明示 development/testing
+      形态，单机接受、多机立项再评估 Postgres。硬传递依赖
+      psycopg/psycopg-binary 为 LGPL-3.0-only（动态链接；extra 不进
+      默认随包，进随包前须履行 LGPL 义务并保留源码获取途径）。
 
   - name: pydantic-graph
     import_name: pydantic_graph
@@ -1812,15 +2375,31 @@ components:
     category: scheduling
     used: "yes"
     risk: low
-    action: 保持；2026-11 完善第二轮 D-R4 引入（替代手搓 cron 的三处实测分歧），src/tasks/routines.py 与 src/workers/scheduler.py 函数级硬导入，随包版本 7.0.0。
+    action: "cron 表达式校验/匹配/到点唯一权威（2026-11 完善第二轮 D-R4 引入算到点；2026-12-19 全球扩展第十九批分片 B 扩面：删 src/tasks/routines.py 手写字段解析器/名称表/matches 逻辑——双权威探针实测手写面接受 /5、+5、1_0、Unicode 数字等 croniter 拒绝式，例程可创建但 next_after 恒 422 成死例程；校验/匹配全归 croniter，只留恰好 5 段+字段字符集+月/周三字母名形状门，L/#/?/W 扩展与 @daily/6 段不进产品契约，非法 fail-closed RoutineError 422 bad_cron，回绕范围 fri-sun 随唯一权威接受且 matches/next_after 恒一致）；src/tasks/routines.py 与 src/workers/scheduler.py 函数级硬导入，pyproject 已直接声明 croniter>=7.0.0，锁 7.0.0，MIT，锁/SBOM 无需动。"
 
+
+  - name: apscheduler
+    import_name: apscheduler
+    license: MIT
+    category: scheduling
+    used: "yes"
+    risk: low
+    action: "纯定时唤醒唯一权威（2026-12-19 触发候选分片 B，Hughes 令等触发成熟代码装入：src/tasks/timing_trigger.py 单出口 AsyncIOScheduler+IntervalTrigger 唤醒 LocalScheduler tick，删手写 while+wait_for 定时循环；内存 jobstore 只登记一个 tick job、不存任务真相，local_jobs SQLite 单一账本与宿主租约防双跑不变；cron 表达式校验/匹配/到点仍归 croniter，APScheduler cron 型 trigger 不进产品不双跑；tick 抛错 fail-closed 上抛停领，非法间隔构造期拒绝；健康面 /v1/scheduler/stats 与 ready scheduler 检查项带 timing_trigger 实况）；pyproject 直接声明 apscheduler>=3.11.3,<4，uv.lock 再生锁 3.11.3（dist-info License MIT 实测），requirements/SBOM/许可证清单同步。"
+
+  - name: tzlocal
+    import_name: tzlocal
+    license: MIT
+    category: scheduling
+    used: "no"
+    risk: low
+    action: "APScheduler 3.11.3 的传递依赖（本地时区探测；本产品触发器显式 timezone=UTC，不直接 import）；锁 5.4.5，dist-info License-Expression MIT 实测，requirements/SBOM/许可证清单同步。"
   - name: python-dateutil
     import_name: dateutil
     license: BSD-3-Clause
-    category: runtime-transitive
-    used: "no"
+    category: runtime
+    used: "yes"
     risk: low
-    action: 保持；2026-11 起为 croniter 7.0.0 的依赖并已在 requirements 直接声明，随包版本 4.0.0，许可证以其实测元数据 BSD-3-Clause 为准——旧登记的 Apache Software License 是 2.9.0.post0 时期的分类器口径，已不适用。
+    action: "唯一 ISO8601 时间解析权威（2026-12-19 全球扩展第十二批分片 A：src/common/iso_time.py 单出口 dateutil.parser.isoparse，删 src 内 24 处手写 replace Z 后缀 + fromisoformat——旧面拒小写 z 与序数日合法 ISO8601；naive 仍 naive、非法 fail-closed ValueError、调用方错误契约不变）+ 日期串解析唯一权威（同批分片 B：src/common/date_parse.py 单出口委托 dateutil parser，删 DateTimeTool 手写 7 格式 strptime 表，保斜杠日优先契约、残缺日期 fail-closed）；亦为 croniter 7.0.0 的依赖，pyproject 已直接声明 python-dateutil>=2.9.0,<3.0.0（calendar 链 <3 约束），锁 2.9.0.post0，dist-info Dual License（BSD/Apache 分类器），锁/SBOM 无需动。"
 
   - name: python-json-logger
     import_name: pythonjsonlogger
@@ -1828,7 +2407,7 @@ components:
     category: runtime-transitive
     used: "no"
     risk: low
-    action: 保持；0.4.6 随包版本 4.2.0，传递依赖。
+    action: 已移除（2026-12-19 全球扩展第三批分片 C 删直接声明，第四批分片 A uv compile/uv lock 再生移除 requirements/uv.lock pin，SBOM/许可证清单同步；structlog 唯一结构化日志权威）。保留登记作历史记录，不随包分发。
 
   - name: pytz
     import_name: pytz
@@ -1850,17 +2429,17 @@ components:
     import_name: regex
     license: Apache-2.0 AND CNRI-Python
     category: runtime-transitive
-    used: "no"
+    used: "yes"
     risk: low
-    action: 保持；0.4.6 随包版本 2026.9.3，传递依赖。
+    action: 检索分词 Unicode 脚本/属性唯一权威（src/common/search_tokens.py，全球扩展第二十三批分片 A）；随包锁 regex==2026.11.9。
 
   - name: requests-toolbelt
     import_name: requests_toolbelt
     license: Apache Software License
-    category: runtime-transitive
-    used: "no"
+    category: runtime
+    used: "yes"
     risk: low
-    action: 保持；0.4.6 随包版本 1.0.0，传递依赖。
+    action: "src/ 直接 import（requests_toolbelt，单出口 src/common/multipart_form.py）；multipart/form-data 编码唯一权威，2026-12-19 全球扩展第十六批分片 A 真替换五处手拼 multipart（box 上传/新版本、clickup/confluence 附件、wordpress 媒体、验收脚本 http_upload：固定 boundary、filename/content_type 头注入、文件段缺空行严格解析器拒收），随包实测 1.0.0（Apache-2.0，dist-info LICENSE 文件+Classifier 实测），pyproject 直接声明，锁再生留合并协调员（只差直接依赖边）。"
 
   - name: rich-rst
     import_name: rich_rst
@@ -2003,6 +2582,24 @@ components:
   # 与 docs/compliance/caldav-apache-2.0.md）。extras 不随 0.4.6 默认包分发，
   # 随包义务在首次随包时触发；misaki[zh] 的 espeak-ng 是 GPL-3.0 系统组件，
   # 永远不随包分发，只由用户自装。
+  - name: pipecat-ai
+    import_name: pipecat
+    license: BSD-2-Clause
+    category: voice
+    used: "no"
+    risk: low
+    action: >-
+      B08 转 C 登记（2026-12-21 实证）：Pipecat（Daily，BSD-2-Clause）
+      是实时语音管线框架（transport/VAD/turn/打断/STT-LLM-TTS 编排），
+      与现有语音唯一权威整面重复——会话状态机 src/voice/session.py
+      （含全双工打断）、轮次台账 turns.py、VAD vad.py（sherpa Silero）、
+      STT faster-whisper、TTS kokoro/云端 providers.py、唤醒 sherpa KWS
+      均已真接通。装入即第二管线权威双写，只装 extra 不接线即死依赖
+      冒充，故不装不引（pyproject/requirements/src 零引用，守卫
+      tests/test_patch3_b08_b09.py 钉住）。触发条件：出现 WebRTC/
+      电话（Twilio 等）实时语音传输的产品需求且 Hughes 裁定后，以
+      Pipecat 替换 session 管线（删旧单权威、真机麦克风/扬声器验收）
+      才装入，不与现权威并行。
   - name: faster-whisper
     import_name: faster_whisper
     license: MIT
@@ -2028,6 +2625,29 @@ components:
     used: "guarded"
     risk: low
     action: 保持；OCR extra，首选引擎；代码与模型同为 Apache-2.0（见 src/ocr/__init__.py）。
+  - name: llama-cpp-python
+    import_name: llama_cpp
+    license: MIT
+    category: model
+    used: "guarded"
+    risk: low
+    acknowledged: >
+      全球缺口 B（2026-12-19）：llama-cpp-python 与 llama.cpp 本体均
+      MIT。可选 extra local-model，不进运行期依赖；GGUF 权重不进仓、
+      不随包带走，用户自备经 JARVIS_LOCAL_MODEL_PATH 指向。
+    action: 保持；本地小模型离线 extra，权重用户自备。
+  - name: silero-vad
+    import_name: silero_vad
+    license: MIT
+    category: model
+    used: "guarded"
+    risk: low
+    acknowledged: >
+      全球缺口 B（2026-12-19）：Silero VAD 模型 MIT，经 sherpa-onnx
+      VoiceActivityDetector 加载；模型约 2MB 不进仓、不随包带走，
+      落数据目录 voice/vad/ 或 JARVIS_VAD_MODEL_PATH。未下载时如实
+      分档 model_missing 并回落 RMS（明确标注），不冒充真 VAD。
+    action: 保持；全双工打断/说完判定真 VAD，模型按需放置。
   - name: sherpa-onnx
     import_name: sherpa_onnx
     license: Apache-2.0
@@ -2039,6 +2659,50 @@ components:
       2.0.1）；它带的 onnxruntime 是 MIT（pip 元数据）。声纹认人用它提
       说话人特征，不用 torch。
     action: 保持；语音 extra，声纹认人；模型权重见下条（不随包带走）。
+  - name: reportlab
+    import_name: reportlab
+    license: BSD-3-Clause
+    category: document-generation
+    used: "guarded"
+    risk: low
+    action: >-
+      PDF 生成唯一权威（src/documents/generate.py，2026-12-19 后端建议 D
+      分片 A）；许可核 wheel METADATA（BSD license，ReportLab Inc.）。
+  - name: pysubs2
+    import_name: pysubs2
+    license: MIT
+    category: voice
+    used: "guarded"
+    risk: low
+    action: >-
+      SRT/VTT 字幕序列化唯一权威（src/voice/subtitles.py）；许可核 wheel
+      METADATA（MIT）。
+  - name: xlsxwriter
+    import_name: xlsxwriter
+    license: BSD-2-Clause
+    category: document-generation
+    used: "no"
+    risk: low
+    action: python-pptx 传递依赖，src 零直 import；许可核 wheel METADATA。
+  - name: et-xmlfile
+    import_name: et_xmlfile
+    license: MIT
+    category: document-generation
+    used: "no"
+    risk: low
+    action: openpyxl 传递依赖，src 零直 import；许可核 wheel METADATA。
+  - name: av
+    import_name: av
+    license: BSD-3-Clause
+    category: voice
+    used: "guarded"
+    risk: low
+    acknowledged: >-
+      PyAV 本体 BSD-3-Clause；底层 FFmpeg 库 LGPL-2.1+ 动态链接随 wheel
+      分发（与 pyproject 注释、NOTICE 口径一致）。此前已声明运行期依赖
+      但 requirements.txt 未 pin，本批随文档生成锁再生补入 pin。
+    action: >-
+      录音解码/下混/重采样唯一权威（src/voice/audio_decode.py）。
   - name: 3dspeaker-eres2net-base
     import_name: 3dspeaker_speech_eres2net_base_sv_zh-cn_3dspeaker_16k
     license: Apache-2.0
@@ -2217,6 +2881,135 @@ components:
       到缓存目录，不随包分发。
     action: 保持；OCR 模型，首次识别时下载。
 
+  # ---------------- 开发门禁 dev extra（2026-12-20 P0-5 安全扫描）----------------
+  - name: bandit
+    import_name: bandit
+    version: 1.9.4
+    license: "Apache-2.0"
+    category: security
+    used: "yes"
+    risk: low
+    action: "合并门安全扫描 dev extra（能力差距 P0-5 分片A，scripts/security_gate.py 单一入口）；只进开发门禁不进产品运行面、不随安装包分发。Python 静态扫描唯一权威，钉版 ==1.9.4 与 CI security job 同版，HIGH 硬挡。"
+  - name: boolean-py
+    import_name: boolean
+    license: "BSD-2-Clause"
+    category: tooling
+    used: "no"
+    risk: low
+    action: "合并门安全扫描 dev extra（能力差距 P0-5 分片A，scripts/security_gate.py 单一入口）；只进开发门禁不进产品运行面、不随安装包分发。license-expression 传递依赖（实测 5.0）；src/ 无直接 import。"
+  - name: cachecontrol
+    import_name: cachecontrol
+    license: "Apache-2.0"
+    category: tooling
+    used: "no"
+    risk: low
+    action: "合并门安全扫描 dev extra（能力差距 P0-5 分片A，scripts/security_gate.py 单一入口）；只进开发门禁不进产品运行面、不随安装包分发。pip-audit 传递依赖（实测 0.15.0）；src/ 无直接 import。"
+  - name: cyclonedx-python-lib
+    import_name: cyclonedx
+    license: "Apache-2.0"
+    category: tooling
+    used: "no"
+    risk: low
+    action: "合并门安全扫描 dev extra（能力差距 P0-5 分片A，scripts/security_gate.py 单一入口）；只进开发门禁不进产品运行面、不随安装包分发。pip-audit 传递依赖（实测 11.14.0）；src/ 无直接 import。"
+  - name: defusedxml
+    import_name: defusedxml
+    license: "PSF-2.0"
+    category: tooling
+    used: "no"
+    risk: low
+    action: "随包传递依赖（odfpy 链，锁内已有）兼 dev 门禁 py-serializable 传递依赖；此前未登记本片补登；src/ 无直接 import。"
+  - name: filelock
+    import_name: filelock
+    license: "MIT"
+    category: tooling
+    used: "no"
+    risk: low
+    action: "随包传递依赖（锁内已有）兼 dev 门禁 CacheControl[filecache] 传递依赖；此前未登记本片补登；src/ 无直接 import。"
+  - name: license-expression
+    import_name: license_expression
+    license: "Apache-2.0"
+    category: tooling
+    used: "no"
+    risk: low
+    action: "合并门安全扫描 dev extra（能力差距 P0-5 分片A，scripts/security_gate.py 单一入口）；只进开发门禁不进产品运行面、不随安装包分发。cyclonedx-python-lib 传递依赖（实测 30.4.4）；src/ 无直接 import。"
+  - name: msgpack
+    import_name: msgpack
+    license: "Apache-2.0"
+    category: tooling
+    used: "no"
+    risk: low
+    action: "合并门安全扫描 dev extra（能力差距 P0-5 分片A，scripts/security_gate.py 单一入口）；只进开发门禁不进产品运行面、不随安装包分发。CacheControl 传递依赖（实测 1.2.4）；src/ 无直接 import。"
+  - name: packageurl-python
+    import_name: packageurl
+    license: "MIT"
+    category: tooling
+    used: "no"
+    risk: low
+    action: "合并门安全扫描 dev extra（能力差距 P0-5 分片A，scripts/security_gate.py 单一入口）；只进开发门禁不进产品运行面、不随安装包分发。cyclonedx-python-lib 传递依赖（实测 0.17.6）；src/ 无直接 import。"
+  - name: pip
+    import_name: pip
+    license: "MIT"
+    category: tooling
+    used: "no"
+    risk: low
+    action: "合并门安全扫描 dev extra（能力差距 P0-5 分片A，scripts/security_gate.py 单一入口）；只进开发门禁不进产品运行面、不随安装包分发。pip-api 传递依赖（锁 26.3.1）；src/ 无直接 import。"
+  - name: pip-api
+    import_name: pip_api
+    license: "Apache-2.0"
+    category: tooling
+    used: "no"
+    risk: low
+    action: "合并门安全扫描 dev extra（能力差距 P0-5 分片A，scripts/security_gate.py 单一入口）；只进开发门禁不进产品运行面、不随安装包分发。pip-audit 传递依赖（实测 0.0.35）；src/ 无直接 import。"
+  - name: pip-audit
+    import_name: pip_audit
+    version: 2.10.1
+    license: "Apache-2.0"
+    category: security
+    used: "yes"
+    risk: low
+    action: "合并门安全扫描 dev extra（能力差距 P0-5 分片A，scripts/security_gate.py 单一入口）；只进开发门禁不进产品运行面、不随安装包分发。依赖已知漏洞扫描唯一权威，钉版 ==2.10.1 与 CI 同版，审 requirements.txt 锁版集合，有修复版硬挡。"
+  - name: pip-requirements-parser
+    import_name: pip_requirements_parser
+    license: "MIT"
+    category: tooling
+    used: "no"
+    risk: low
+    action: "合并门安全扫描 dev extra（能力差距 P0-5 分片A，scripts/security_gate.py 单一入口）；只进开发门禁不进产品运行面、不随安装包分发。pip-audit 传递依赖（实测 32.0.1）；src/ 无直接 import。"
+  - name: py-serializable
+    import_name: py_serializable
+    license: "Apache-2.0"
+    category: tooling
+    used: "no"
+    risk: low
+    action: "合并门安全扫描 dev extra（能力差距 P0-5 分片A，scripts/security_gate.py 单一入口）；只进开发门禁不进产品运行面、不随安装包分发。cyclonedx-python-lib 传递依赖（实测 2.2.0）；src/ 无直接 import。"
+  - name: pyparsing
+    import_name: pyparsing
+    license: "MIT"
+    category: tooling
+    used: "no"
+    risk: low
+    action: "合并门安全扫描 dev extra（能力差距 P0-5 分片A，scripts/security_gate.py 单一入口）；只进开发门禁不进产品运行面、不随安装包分发。pip-requirements-parser 传递依赖（实测 3.3.4）；src/ 无直接 import。"
+  - name: stevedore
+    import_name: stevedore
+    license: "Apache-2.0"
+    category: tooling
+    used: "no"
+    risk: low
+    action: "合并门安全扫描 dev extra（能力差距 P0-5 分片A，scripts/security_gate.py 单一入口）；只进开发门禁不进产品运行面、不随安装包分发。bandit 传递依赖（实测 5.10.0）；src/ 无直接 import。"
+  - name: tomli
+    import_name: tomli
+    license: "MIT"
+    category: tooling
+    used: "no"
+    risk: low
+    action: "合并门安全扫描 dev extra（能力差距 P0-5 分片A，scripts/security_gate.py 单一入口）；只进开发门禁不进产品运行面、不随安装包分发。pip-audit 传递依赖（锁 2.5.0）；src/ 无直接 import。"
+  - name: tomli-w
+    import_name: tomli_w
+    license: "MIT"
+    category: tooling
+    used: "no"
+    risk: low
+    action: "合并门安全扫描 dev extra（能力差距 P0-5 分片A，scripts/security_gate.py 单一入口）；只进开发门禁不进产品运行面、不随安装包分发。pip-audit 传递依赖（实测 1.2.0）；src/ 无直接 import。"
 # ---------------------------------------------------------------- 非 Python 随包组件
 # 2026-11-13 D-打包补：SBOM / THIRD-PARTY-NOTICES 里的 25 个非 Python 组件
 # （CPython、OpenSSL、SQLite、Tcl/Tk、react 等，含 LGPL-2.1 的 iconv）。
@@ -2393,6 +3186,13 @@ non_python_components:
     shipped: true
     source: https://github.com/nodejs/llhttp
     evidence: aiohttp 3.14.5 内置；vendor/llhttp/LICENSE 为 MIT 全文；版本未标注。
+  - name: uplot
+    version: 1.6.32
+    license: MIT
+    category: frontend
+    shipped: true
+    source: https://github.com/leeoniya/uPlot
+    evidence: 前端 bundle 依赖（设置用量图表，动态导入）；frontend/package.json 实测 1.6.32；全文 packaging/licenses/uPlot-MIT.txt。
   - name: react
     version: 19.2.8
     license: MIT
@@ -2407,6 +3207,20 @@ non_python_components:
     shipped: true
     source: https://github.com/facebook/react
     evidence: 前端 bundle 依赖；console/node_modules/react-dom/package.json 实测 19.2.8；全文 licenses/React-MIT.txt。
+  - name: focus-trap
+    version: 8.2.6
+    license: MIT
+    category: frontend
+    shipped: true
+    source: https://github.com/focus-trap/focus-trap
+    evidence: 前端 bundle 依赖（a11y.tsx 焦点陷阱唯一权威）；frontend/node_modules/focus-trap/package.json 实测 8.2.6，LICENSE 为 MIT 全文。
+  - name: tabbable
+    version: 6.5.3
+    license: MIT
+    category: frontend
+    shipped: true
+    source: https://github.com/focus-trap/tabbable
+    evidence: 前端 bundle 依赖（focus-trap 传递依赖）；frontend/node_modules/tabbable/package.json 实测，LICENSE 为 MIT 全文。
   - name: scheduler
     version: 0.27.0
     license: MIT
@@ -2414,3 +3228,429 @@ non_python_components:
     shipped: true
     source: https://github.com/facebook/react/tree/main/packages/scheduler
     evidence: 前端 bundle 依赖（React 传递依赖）；console/node_modules/scheduler/package.json 实测 0.27.0；全文 licenses/React-MIT.txt。
+  - name: pdfjs-dist
+    version: 6.5.438
+    license: Apache-2.0
+    category: frontend
+    shipped: true
+    source: https://github.com/mozilla/pdf.js
+    evidence: 前端文件预览懒加载 chunk 依赖（PDF 预览渲染（懒加载 chunk file-preview.js + worker 资产））；frontend/node_modules/pdfjs-dist/package.json 实测 6.5.438 / Apache-2.0；全文 licenses/Pdfjs-Apache-2.0.txt。
+  - name: read-excel-file
+    version: 9.3.30
+    license: MIT
+    category: frontend
+    shipped: true
+    source: https://gitlab.com/catamphetamine/read-excel-file
+    evidence: 前端文件预览懒加载 chunk 依赖（.xlsx 表格预览解析（懒加载 chunk））；frontend/node_modules/read-excel-file/package.json 实测 9.3.30 / MIT；全文 licenses/ReadExcelFile-MIT.txt。
+  - name: papaparse
+    version: 5.7.2
+    license: MIT
+    category: frontend
+    shipped: true
+    source: https://github.com/mholt/PapaParse
+    evidence: 前端文件预览懒加载 chunk 依赖（.csv 表格预览解析（懒加载 chunk））；frontend/node_modules/papaparse/package.json 实测 5.7.2 / MIT；全文 licenses/PapaParse-MIT.txt。
+  - name: fflate
+    version: 0.8.4
+    license: MIT
+    category: frontend
+    shipped: true
+    source: https://github.com/101arrowz/fflate
+    evidence: 前端文件预览懒加载 chunk 依赖（read-excel-file 传递依赖（解压））；frontend/node_modules/fflate/package.json 实测 0.8.4 / MIT；全文 licenses/Fflate-MIT.txt。
+  - name: saxen
+    version: 12.1.0
+    license: MIT
+    category: frontend
+    shipped: true
+    source: https://github.com/NiklasPor/saxen
+    evidence: 前端文件预览懒加载 chunk 依赖（read-excel-file 传递依赖（XML 解析））；frontend/node_modules/saxen/package.json 实测 12.1.0 / MIT；全文 licenses/Saxen-MIT.txt。
+  - name: unzipper-esm
+    version: 0.13.3
+    license: MIT
+    category: frontend
+    shipped: true
+    source: https://github.com/ZJONSSON/node-unzipper
+    evidence: 前端文件预览懒加载 chunk 依赖（read-excel-file 传递依赖（解压））；frontend/node_modules/unzipper-esm/package.json 实测 0.13.3 / MIT；全文 licenses/UnzipperEsm-MIT.txt。
+  - name: worker-f
+    version: 0.1.26
+    license: MIT
+    category: frontend
+    shipped: true
+    source: https://gitlab.com/catamphetamine/worker-f
+    evidence: 前端文件预览懒加载 chunk 依赖（read-excel-file 传递依赖）；frontend/node_modules/worker-f/package.json 实测 0.1.26 / MIT；全文 licenses/WorkerF-MIT.txt。
+  - name: "@dnd-kit/core"
+    version: 6.3.1
+    license: MIT
+    category: frontend
+    shipped: true
+    source: https://github.com/clauderic/dnd-kit
+    evidence: 前端 islands bundle 依赖（frontend/package.json 精确锁定）；node_modules/@dnd-kit/core/package.json 实测 6.3.1 / MIT；全文 licenses/dnd-kit-MIT.txt。工作台唯一拖拽权威（任务看板改派/改状态、员工拖到 Space）。
+  - name: "@dnd-kit/accessibility"
+    version: 3.1.1
+    license: MIT
+    category: frontend
+    shipped: true
+    source: https://github.com/clauderic/dnd-kit
+    evidence: "@dnd-kit/core 传递依赖；node_modules 实测 3.1.1 / MIT；全文 licenses/dnd-kit-MIT.txt。"
+  - name: "@dnd-kit/utilities"
+    version: 3.2.2
+    license: MIT
+    category: frontend
+    shipped: true
+    source: https://github.com/clauderic/dnd-kit
+    evidence: "@dnd-kit/core 传递依赖；node_modules 实测 3.2.2 / MIT；全文 licenses/dnd-kit-MIT.txt。"
+  - name: tslib
+    version: 2.9.1
+    license: 0BSD
+    category: frontend
+    shipped: true
+    source: https://github.com/microsoft/tslib
+    evidence: "@dnd-kit/core 传递依赖；node_modules/tslib/package.json 实测 2.9.1 / 0BSD。"
+  - name: "@xyflow/react"
+    version: 12.12.1
+    license: MIT
+    category: frontend
+    shipped: true
+    source: https://github.com/xyflow/xyflow
+    evidence: 前端懒加载 chunk 依赖（组织/工作流图渲染层，ui2-clean/assets/org-flow.js）；frontend/package.json 声明 ^12.12.1、package-lock 实测 12.12.1，node_modules/@xyflow/react/LICENSE 为 MIT 全文（Copyright (c) 2019-2025 webkid GmbH）。
+  - name: "@xyflow/system"
+    version: 0.0.84
+    license: MIT
+    category: frontend
+    shipped: true
+    source: https://github.com/xyflow/xyflow
+    evidence: "@xyflow/react 传递依赖，随 org-flow.js chunk 打包；package-lock 实测 0.0.84，LICENSE 为 MIT 全文。"
+  - name: zustand
+    version: 4.5.7
+    license: MIT
+    category: frontend
+    shipped: true
+    source: https://github.com/pmndrs/zustand
+    evidence: "@xyflow/react 传递依赖，随 org-flow.js chunk 打包；package-lock 实测 4.5.7，LICENSE 为 MIT 全文。"
+  - name: classcat
+    version: 5.0.5
+    license: MIT
+    category: frontend
+    shipped: true
+    source: https://github.com/jorgebucaran/classcat
+    evidence: "@xyflow/react 传递依赖，随 org-flow.js chunk 打包；package-lock 实测 5.0.5，LICENSE 为 MIT 全文。"
+  - name: monaco-editor
+    version: 0.58.0
+    license: MIT
+    category: frontend
+    shipped: true
+    source: https://github.com/microsoft/monaco-editor
+    evidence: 前端懒加载 chunk 依赖（trigger-fe 片B 2026-12-19 只读预览；global28 分片D 2026-12-20 接 PUT /v1/files/content 原地保存面，Space 门+乐观并发服务端裁定，无新依赖）；frontend/package.json 精确声明 0.58.0、package-lock 锁定，node_modules/monaco-editor/package.json 实测 0.58.0 / MIT；产物 ui2-clean/assets/monaco*.js（同步 ui2-workbench/assets/，/ui2/assets/ 按需加载，不进首屏）；全文 licenses/Monaco-MIT.txt。
+  - name: "@xterm/xterm"
+    version: 6.0.0
+    license: MIT
+    category: frontend
+    shipped: true
+    source: https://github.com/xtermjs/xterm.js
+    evidence: 前端懒加载 chunk 依赖（右区终端呈现层，2026-12-19 触发候选装入）；frontend/package.json+package-lock.json 实测 6.0.0，构建落 ui2-clean/assets/xterm-terminal.js 同步 ui2-workbench/assets/，/ui2 同源 dynamic import，首屏零增重；后端仍 argv+逐条审批非 pty，xterm 只呈现真实历史/输出；全文 docs/compliance/licenses/Xterm-MIT.txt。
+  - name: "@xterm/addon-fit"
+    version: 0.11.0
+    license: MIT
+    category: frontend
+    shipped: true
+    source: https://github.com/xtermjs/xterm.js/tree/master/addons/addon-fit
+    evidence: xterm 终端尺寸适配 addon（同上懒加载 chunk）；frontend/package.json+package-lock.json 实测 0.11.0；全文 docs/compliance/licenses/Xterm-MIT.txt。
+  - name: react-easy-crop
+    version: 6.2.5
+    license: MIT
+    category: frontend
+    shipped: true
+    source: https://github.com/ValentinH/react-easy-crop
+    evidence: 前端 islands bundle 依赖（头像裁剪核心）；frontend/node_modules/react-easy-crop/package.json 实测 6.2.5；传递依赖 normalize-wheel 1.0.1 BSD-3-Clause。
+  - name: normalize-wheel
+    version: 1.0.1
+    license: BSD-3-Clause
+    category: frontend
+    shipped: true
+    source: https://www.npmjs.com/package/normalize-wheel
+    evidence: react-easy-crop 传递依赖；frontend/node_modules/normalize-wheel/package.json 实测。
+  - name: "@tanstack/react-virtual"
+    version: 3.15.4
+    license: MIT
+    category: frontend
+    shipped: true
+    source: https://github.com/TanStack/virtual
+    evidence: 前端懒加载 chunk 依赖（日志查看器虚拟滚动唯一权威，2026-12-19 前端新建议 B 片C 装入）；frontend/package.json+package-lock.json 实测 3.15.4，构建落 ui2-clean/assets/log-viewer.js 同步 ui2-workbench/assets/，/ui2 同源 dynamic import，首屏零增重；全文 docs/compliance/licenses/TanStackVirtual-MIT.txt。
+  - name: "@tanstack/virtual-core"
+    version: 3.22.2
+    license: MIT
+    category: frontend
+    shipped: true
+    source: https://github.com/TanStack/virtual
+    evidence: "@tanstack/react-virtual 传递依赖（同上懒加载 chunk）；package-lock.json 实测 3.22.2；全文 docs/compliance/licenses/TanStackVirtual-MIT.txt。"
+  - name: "anser"
+    version: 2.4.0
+    license: MIT
+    category: frontend
+    shipped: true
+    source: https://github.com/IonicaBizau/anser
+    evidence: 前端懒加载 chunk 依赖（日志查看器 ANSI SGR 解析为结构化 spans，文本节点渲染零 innerHTML，2026-12-19 前端新建议 B 片C 装入）；frontend/package.json+package-lock.json 实测 2.4.0，构建落 ui2-clean/assets/log-viewer.js 同步 ui2-workbench/assets/；全文 docs/compliance/licenses/Anser-MIT.txt。
+  - name: react-markdown
+    version: 10.1.0
+    license: MIT
+    category: frontend
+    shipped: true
+    source: https://github.com/remarkjs/react-markdown
+    evidence: 富文本懒加载 chunk ui2-clean/assets/rich-text.js（614,237B/gzip 158,809B）Markdown 唯一权威；frontend/package-lock.json 实测；全文 licenses/ReactMarkdown-MIT.txt。
+  - name: remark-gfm
+    version: 4.0.1
+    license: MIT
+    category: frontend
+    shipped: true
+    source: https://github.com/remarkjs/remark-gfm
+    evidence: 富文本 chunk GFM 表格/任务列表/脚注；全文 licenses/RemarkGfm-MIT.txt。
+  - name: lowlight
+    version: 3.3.0
+    license: MIT
+    category: frontend
+    shipped: true
+    source: https://github.com/wooorm/lowlight
+    evidence: 富文本 chunk 代码高亮（注册子集语法）；全文 licenses/Lowlight-MIT.txt。
+  - name: hast-util-to-jsx-runtime
+    version: 2.3.7
+    license: MIT
+    category: frontend
+    shipped: true
+    source: https://github.com/syntax-tree/hast-util-to-jsx-runtime
+    evidence: 富文本 chunk hast 转 React 节点；全文 licenses/HastUtilToJsxRuntime-MIT.txt。
+  - name: highlight.js
+    version: 11.11.2
+    license: BSD-3-Clause
+    category: frontend
+    shipped: true
+    source: https://github.com/highlightjs/highlight.js
+    evidence: lowlight 语法子集（bash/css/diff/go/java/javascript/json/markdown/python/rust/sql/typescript/xml/yaml）；全文 licenses/HighlightJs-BSD-3-Clause.txt。
+  - name: "@tanstack/react-table"
+    version: 8.21.3
+    license: MIT
+    category: frontend
+    shipped: true
+    source: https://github.com/TanStack/table
+    evidence: 前端 islands bundle 依赖（数据表格唯一权威，2026-12-19 前端新建议 B 片A 装入）；frontend/package.json+package-lock.json 实测 8.21.3；全文 docs/compliance/licenses/TanStackTable-MIT.txt。
+  - name: "@fullcalendar/core"
+    version: 6.1.15
+    license: MIT
+    category: frontend
+    shipped: true
+    source: https://github.com/fullcalendar/fullcalendar
+    evidence: 前端 islands bundle 依赖（日历时间线，2026-12-19 前端新建议 B 片A 装入）；frontend/package.json+package-lock.json 实测 6.1.15；全文 docs/compliance/licenses/FullCalendar-MIT.txt。
+  - name: "@fullcalendar/daygrid"
+    version: 6.1.15
+    license: MIT
+    category: frontend
+    shipped: true
+    source: https://github.com/fullcalendar/fullcalendar
+    evidence: 前端 islands bundle 依赖（日历月视图，2026-12-19 前端新建议 B 片A 装入）；frontend/package.json+package-lock.json 实测 6.1.15；全文 docs/compliance/licenses/FullCalendar-MIT.txt。
+  - name: "@fullcalendar/list"
+    version: 6.1.15
+    license: MIT
+    category: frontend
+    shipped: true
+    source: https://github.com/fullcalendar/fullcalendar
+    evidence: 前端 islands bundle 依赖（日历列表视图，2026-12-19 前端新建议 B 片A 装入）；frontend/package.json+package-lock.json 实测 6.1.15；全文 docs/compliance/licenses/FullCalendar-MIT.txt。
+  - name: "@fullcalendar/react"
+    version: 6.1.15
+    license: MIT
+    category: frontend
+    shipped: true
+    source: https://github.com/fullcalendar/fullcalendar
+    evidence: 前端 islands bundle 依赖（日历 React 绑定，2026-12-19 前端新建议 B 片A 装入）；frontend/package.json+package-lock.json 实测 6.1.15；全文 docs/compliance/licenses/FullCalendar-MIT.txt。
+  - name: uqr
+    version: 0.1.3
+    license: MIT
+    category: frontend
+    shipped: true
+    source: https://github.com/unjs/uqr
+    evidence: 前端懒 chunk 依赖（配对二维码，2026-12-20 fe-additions 装入）；frontend/package.json+package-lock.json 实测 0.1.3；全文 docs/compliance/licenses/Uqr-MIT.txt。
+  - name: copy-to-clipboard
+    version: 4.0.2
+    license: MIT
+    category: frontend
+    shipped: true
+    source: https://github.com/sudodoki/copy-to-clipboard
+    evidence: 前端懒 chunk 依赖（剪贴板唯一权威，2026-12-20 oss-niche-fe 装入）；frontend/package.json+package-lock.json 实测 4.0.2；全文 docs/compliance/licenses/CopyToClipboard-MIT.txt。
+  - name: fuse.js
+    version: 7.5.0
+    license: Apache-2.0
+    category: frontend
+    shipped: true
+    source: https://github.com/krisk/Fuse
+    evidence: 前端懒 chunk 依赖（@提及模糊搜索，2026-12-20 fe-additions 装入）；frontend/package.json+package-lock.json 实测 7.5.0；全文 docs/compliance/licenses/FuseJs-Apache-2.0.txt。
+  - name: diff
+    version: 9.0.0
+    license: BSD-3-Clause
+    category: frontend
+    shipped: true
+    source: https://github.com/kpdecker/jsdiff
+    evidence: 前端懒 chunk 依赖（selfmod 提案 unified diff 解析唯一权威，2026-12-20 fe-additions 第二批装入）；frontend/package.json+package-lock.json 实测 9.0.0；全文 docs/compliance/licenses/Diff-BSD-3-Clause.txt。
+  - name: pinyin-pro
+    version: 3.29.5
+    license: MIT
+    category: frontend
+    shipped: true
+    source: https://github.com/zh-lx/pinyin-pro
+    evidence: 前端懒 chunk 依赖（中文员工名全拼/首字母搜索唯一拼音转换，2026-12-20 fe-additions 第二批装入）；frontend/package.json+package-lock.json 实测 3.29.5；全文 docs/compliance/licenses/PinyinPro-MIT.txt。
+  - name: three
+    version: 0.187.0
+    license: MIT
+    category: frontend
+    shipped: true
+    source: https://github.com/mrdoob/three.js
+    evidence: 前端懒 chunk 依赖（3D Living 办公室二级视图唯一渲染引擎+官方 addons，2026-12-21 Hughes 批准室内版装入）；frontend/package.json 实测 0.187.0；全文 docs/compliance/licenses/ThreeJs-MIT.txt。场景资产 rogue-dev-studio/virtual-3d-agents-office（MIT，上游 kantor-rpg MIT、PolyHaven CC0）登记 ui2-clean/assets/living3d/LICENSE+NOTICE-kantor-rpg.txt。Kenney CC0 官网下载 403 未取到不打包不明镜像；Colyseus 评估不采用（第二同步权威）。
+  # ---------------- be-add2 分片 C（2026-12-20） ----------------
+  - name: tantivy
+    import_name: tantivy
+    license: MIT
+    category: search
+    used: "yes"
+    risk: low
+    action: "全文检索唯一权威（be-add2 分片 C 真装入；实测 0.27.0，PyPI License-Expression MIT，单出口 src/common/fulltext_search.py：企业知识库词法检索权威 + 会话检索，按 Space/owner 物理隔离索引，SQLite 唯一账本、索引派生可重建，FTS5 降级保留并注明；分词仍 search_tokens 唯一权威）。pyproject 直接声明 tantivy>=0.27.0,<0.28.0；锁/SBOM/NOTICE 再生归合并协调员，THIRD-PARTY-NOTICES 构建期扫描 payload dist-info 自动列示。"
+  - name: duckdb
+    import_name: duckdb
+    license: MIT
+    category: data-analysis
+    used: "yes"
+    risk: low
+    action: "只读分析报表引擎（be-add2 分片 C 真装入；实测 2.0.1，PyPI Classifier MIT，extra analytics 分档不进默认包，单出口 src/common/analytics_query.py：权限过滤后的用量行内存聚合日×模型/p95，SQLite 用量账本唯一真相，duckdb 只聚合不落账；未装如实 unavailable）。pyproject analytics extra 声明 duckdb>=2.0.0,<3.0.0；锁/SBOM/NOTICE 再生归合并协调员。"
+  # 清单未登记既有项补登记（be-add2 分片 C）：许可证逐项 PyPI
+  # 该钉版元数据实测（License-Expression/License/Classifier），
+  # 不编造；used 按 src 真实 import。
+  - name: a2a-sdk
+    import_name: a2a
+    license: Apache-2.0
+    category: agent-protocol
+    used: "yes"
+    risk: low
+    action: "Agent2Agent 互联协议唯一权威（pyproject 已声明 a2a-sdk>=1.4.0,<2.0.0，锁 1.4.0）；本轮补登记清清单未登记。"
+  - name: aiologic
+    import_name: aiologic
+    license: ISC
+    category: async
+    used: "no"
+    risk: low
+    action: "随包传递依赖（锁 0.17.1，PyPI Classifier ISC）；src 无直接 import，本轮补登记。"
+  - name: culsans
+    import_name: culsans
+    license: ISC
+    category: async
+    used: "no"
+    risk: low
+    action: "随包传递依赖（锁 0.11.0，PyPI Classifier ISC）；src 无直接 import，本轮补登记。"
+  - name: httpx2-jsfetch
+    import_name: httpx2_jsfetch
+    license: BSD-3-Clause
+    category: http
+    used: "no"
+    risk: low
+    action: "随包传递依赖（锁 1.0）；src 无直接 import，本轮补登记。"
+  - name: json-rpc
+    import_name: jsonrpc
+    license: MIT
+    category: rpc
+    used: "no"
+    risk: low
+    action: "随包传递依赖（锁 1.15.3）；src 无直接 import，本轮补登记。"
+  - name: proto-plus
+    import_name: proto
+    license: Apache-2.0
+    category: rpc
+    used: "no"
+    risk: low
+    action: "google 链传递依赖（锁 1.29.0，PyPI License Apache 2.0）；src 无直接 import，本轮补登记。"
+  - name: pyobjc-core
+    import_name: objc
+    license: MIT
+    category: desktop
+    used: "no"
+    risk: low
+    action: "pywebview macOS 链传递依赖（锁 13.0，平台限定）；src 无直接 import，本轮补登记。"
+  - name: pyobjc-framework-cocoa
+    import_name: Foundation
+    license: MIT
+    category: desktop
+    used: "no"
+    risk: low
+    action: "pywebview macOS 链传递依赖（锁 13.0，平台限定）；src 无直接 import，本轮补登记。"
+  - name: pyobjc-framework-quartz
+    import_name: Quartz
+    license: MIT
+    category: desktop
+    used: "no"
+    risk: low
+    action: "pywebview macOS 链传递依赖（锁 13.0，平台限定）；src 无直接 import，本轮补登记。"
+  - name: pyobjc-framework-security
+    import_name: Security
+    license: MIT
+    category: desktop
+    used: "no"
+    risk: low
+    action: "pywebview macOS 链传递依赖（锁 13.0，平台限定）；src 无直接 import，本轮补登记。"
+  - name: pyobjc-framework-uniformtypeidentifiers
+    import_name: UniformTypeIdentifiers
+    license: MIT
+    category: desktop
+    used: "no"
+    risk: low
+    action: "pywebview macOS 链传递依赖（锁 13.0，平台限定）；src 无直接 import，本轮补登记。"
+  - name: pyobjc-framework-webkit
+    import_name: WebKit
+    license: MIT
+    category: desktop
+    used: "no"
+    risk: low
+    action: "pywebview macOS 链传递依赖（锁 13.0，平台限定）；src 无直接 import，本轮补登记。"
+  - name: qtpy
+    import_name: qtpy
+    license: MIT
+    category: desktop
+    used: "no"
+    risk: low
+    action: "pywebview 链传递依赖（锁 2.4.3）；src 无直接 import，本轮补登记。"
+  - name: sherpa-onnx-core
+    import_name: sherpa_onnx
+    license: Apache-2.0
+    category: voice
+    used: "yes"
+    risk: low
+    action: "sherpa-onnx 引擎本体（锁 2.0.1，含 onnxruntime MIT）；src 经 sherpa_onnx import，本轮补登记。"
+  - name: gitleaks
+    version: 8.24.3
+    license: MIT
+    category: tooling
+    shipped: false
+    source: https://github.com/gitleaks/gitleaks
+    evidence: 开发门禁密钥扫描 Go 二进制（CI security job 钉版下载先报不挡 + .gitleaks.toml + security_gate.py --redact，2026-12-20）；不随包分发。
+  - name: graphifyy
+    import_name: graphify
+    license: Apache-2.0 AND MIT
+    category: code-graph
+    used: "yes"
+    risk: low
+    action: "代码知识图谱唯一权威（2026-12-20 热门审查 POC 通过真集成；实测 0.9.131，CLI 子进程单出口 src/ai/code_graph.py，Space 分目录隔离，不写文档知识库。核心依赖 25 个 tree-sitter 语言包不可拆，裁剪为 pyproject codegraph optional extra 不进默认安装；未装诚实不可用。锁/SBOM 再生归合并协调员）。"
+  - name: headroom-ai
+    import_name: headroom
+    license: Apache-2.0
+    category: context-compression
+    used: "guarded"
+    risk: review
+    acknowledged: "本体 53M/600 文件含 proxy/providers/telemetry/copilot 凭证面/dashboard/tray，声明硬依赖 litellm（69 包）；裁剪式集成：--no-deps 锁版 0.46.0 + 9 最小依赖清单（packaging/headroom-minimal-requirements.txt），import 前 stub finder 封死 proxy/providers/telemetry/dashboard/tray/cli/memory/copilot 真代码，HEADROOM_OFFLINE/BEACON/TELEMETRY/STATELESS 写死，零外连负测，原文 JARVIS 按 Space 隔离自存。proxy/wrap/MCP 位否决，不作第二模型网关。升级须重跑裁剪审 docs/compliance/headroom-trim-audit-20261220.md（依赖面变化负测）。"
+    action: "工具输出上下文压缩唯一引擎（2026-12-20 POC 真跑通过正式集成；单出口 src/ai/context_compression.py，只压结构化 JSON 无损版与日志 Space 隔离版，散文/代码不压；未装诚实不可用回退截断。NOTICE 随 wheel 保留，见 NOTICE.md。锁/SBOM 再生归合并协调员）。"
+  - name: agent-desktop
+    import_name: agent_desktop
+    license: Apache-2.0
+    category: computer-control
+    used: "guarded"
+    risk: review
+    acknowledged: "vercel-labs/agent-desktop 1.4.1 HEAD 433a9ca3；无模型无 Agent 循环，只作观察+动作引擎 CLI 子进程（src/computer/backends/agent_desktop.py），guard/lease/Space/审批留 Jarvis 唯一权威；--headed/MCP 直露/clipboard/sandbox 默认禁，session 按 Space+员工哈希隔离，文本走 stdin 不进 argv。二进制不在位诚实不可用不降级 fake，不随包分发（用户自装或打包位另审签名）。core 测试 2419 过（2 败定性负载抖动+root 绕权限，非 root 复测过），传递依赖 177 包全宽松无 AGPL/SSPL/NC。旧 windows.py 坐标面真机等价验证后删旧。"
+    action: "语义桌面观察/动作唯一引擎候选（2026-12-21 C 轻量适配集成；工厂 native 在位优先、不在位回退 windows）。Windows 真机清单未验（UIA ref/UAC/混合 DPI/中文输入），不冒充真机通过。"
+  - name: tomlkit
+    import_name: tomlkit
+    license: MIT
+    category: context-compression
+    used: "no"
+    risk: low
+    action: "headroom 最小依赖之一（>=0.15.2,<1.0，实装 0.15.3）；src 无直接 import，随 context-compression extra/最小清单声明。"

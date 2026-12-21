@@ -38,6 +38,7 @@ import time
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
+from src.common.singleton import LazySingleton
 
 logger = logging.getLogger("jarvis.ai.ops_console")
 
@@ -172,18 +173,72 @@ class OpsStateStore:
             if auto_recharge is not None:
                 cfg["auto_recharge"] = bool(auto_recharge)
             data["balance"][str(provider)] = cfg
-            return self.balance_config(provider)
+            # _mutate saves after fn returns; reading balance_config
+            # here would return the pre-write file (stale defaults).
+            return {
+                "provider": str(provider),
+                "alert_ratio": float(cfg.get("alert_ratio",
+                                             DEFAULT_ALERT_RATIO)),
+                "spend_cap": cfg.get("spend_cap"),
+                "auto_recharge": bool(cfg.get("auto_recharge", False)),
+            }
         return self._mutate(fn)
 
     def balance_providers(self) -> List[str]:
         return sorted((self._load().get("balance") or {}).keys())
 
+    # chaos drill reports (backend-D) -----------------------------------
+    # 演练报告只进本单账本（同一 JSON 状态文件），不另建第二账本。
+    def record_chaos_drill(self, report: Dict[str, Any]) -> Dict[str, Any]:
+        def fn(data: Dict[str, Any]) -> Dict[str, Any]:
+            history = data.setdefault("chaos_drills", [])
+            if not isinstance(history, list):
+                history = data["chaos_drills"] = []
+            history.append(dict(report))
+            del history[:-20]  # 只留最近 20 份，防账本无限膨胀
+            return dict(report)
+        return self._mutate(fn)
+
+    def last_chaos_drill(self) -> Optional[Dict[str, Any]]:
+        history = self._load().get("chaos_drills") or []
+        if isinstance(history, list) and history and isinstance(history[-1], dict):
+            return dict(history[-1])
+        return None
+
+    def chaos_drill_count(self) -> int:
+        history = self._load().get("chaos_drills") or []
+        return len(history) if isinstance(history, list) else 0
+
+    # self-heal incidents (fault-selfheal) ------------------------------
+    # 自愈事故只进本单账本，不另建第二账本。
+    def record_self_heal(self, incident: Dict[str, Any]) -> Dict[str, Any]:
+        def fn(data: Dict[str, Any]) -> Dict[str, Any]:
+            history = data.setdefault("self_heal_incidents", [])
+            if not isinstance(history, list):
+                history = data["self_heal_incidents"] = []
+            history.append(dict(incident))
+            del history[:-50]
+            return dict(incident)
+        return self._mutate(fn)
+
+    def last_self_heal(self) -> Optional[Dict[str, Any]]:
+        history = self._load().get("self_heal_incidents") or []
+        if isinstance(history, list) and history and isinstance(history[-1], dict):
+            return dict(history[-1])
+        return None
+
+    def self_heal_count(self) -> int:
+        history = self._load().get("self_heal_incidents") or []
+        return len(history) if isinstance(history, list) else 0
+
     # lock (A5) ---------------------------------------------------------
     def lock_record(self) -> Dict[str, Any]:
         rec = self._load().get("lock") or {}
+        cooldown = max(0.0, float(rec.get("cooldown_until") or 0) - time.time())
         return {
             "locked": bool(rec.get("locked", False)),
             "password_set": bool(rec.get("hash")),
+            "unlock_cooldown_seconds": int(cooldown + 0.999) if cooldown else 0,
             # Fingerprint: platform hook only. No real hardware is wired;
             # this is stated honestly wherever the status is surfaced.
             "fingerprint_hook": "platform_hook_only_not_connected",
@@ -197,7 +252,43 @@ class OpsStateStore:
         ).hex()
 
         def fn(data: Dict[str, Any]) -> None:
-            data["lock"] = {"salt": salt, "hash": digest, "locked": False}
+            # Preserve the locked flag: setting/changing a password must
+            # never silently unlock a locked console. Failure counters
+            # reset with the new credential.
+            rec = dict(data.get("lock") or {})
+            data["lock"] = {"salt": salt, "hash": digest,
+                            "locked": bool(rec.get("locked", False))}
+        self._mutate(fn)
+
+    def clear_password(self) -> Dict[str, Any]:
+        def fn(data: Dict[str, Any]) -> None:
+            data["lock"] = {"locked": False}
+        self._mutate(fn)
+        return self.lock_record()
+
+    def note_unlock_failure(self) -> float:
+        """Count a failed unlock; returns cooldown seconds now in force.
+
+        Five consecutive failures start a 60s cooldown during which
+        even the correct password is refused (brute-force brake on a
+        >=6-char credential). Persisted with the lock record so a
+        gateway restart does not reset the brake."""
+        def fn(data: Dict[str, Any]) -> float:
+            rec = dict(data.get("lock") or {})
+            fails = int(rec.get("unlock_fails") or 0) + 1
+            rec["unlock_fails"] = fails
+            if fails >= UNLOCK_FAIL_LIMIT:
+                rec["cooldown_until"] = time.time() + UNLOCK_COOLDOWN_SECONDS
+            data["lock"] = rec
+            return max(0.0, float(rec.get("cooldown_until") or 0) - time.time())
+        return float(self._mutate(fn))
+
+    def reset_unlock_failures(self) -> None:
+        def fn(data: Dict[str, Any]) -> None:
+            rec = dict(data.get("lock") or {})
+            rec.pop("unlock_fails", None)
+            rec.pop("cooldown_until", None)
+            data["lock"] = rec
         self._mutate(fn)
 
     def verify_password(self, password: str) -> bool:
@@ -217,27 +308,24 @@ class OpsStateStore:
             digest.encode("utf-8"), str(rec.get("hash")).encode("utf-8"))
 
     def set_locked(self, locked: bool) -> Dict[str, Any]:
-        def fn(data: Dict[str, Any]) -> Dict[str, Any]:
+        def fn(data: Dict[str, Any]) -> None:
             rec = dict(data.get("lock") or {})
             rec["locked"] = bool(locked)
             data["lock"] = rec
-            return self.lock_record()
-        return self._mutate(fn)
+        self._mutate(fn)
+        return self.lock_record()
 
 
-_store_singleton: Optional[OpsStateStore] = None
+_store_singleton: LazySingleton[OpsStateStore] = LazySingleton(
+    lambda: OpsStateStore())
 
 
 def get_ops_store() -> OpsStateStore:
-    global _store_singleton
-    if _store_singleton is None:
-        _store_singleton = OpsStateStore()
-    return _store_singleton
+    return _store_singleton.get()
 
 
 def set_ops_store(store: Optional[OpsStateStore]) -> None:
-    global _store_singleton
-    _store_singleton = store
+    _store_singleton.set(store)
 
 
 # ---------------------------------------------------------------------------
@@ -331,6 +419,73 @@ def _default_audit_events(limit: int = 500) -> List[Dict[str, Any]]:
 
 
 # ---------------------------------------------------------------------------
+# Ops overview judgement adapter (dual-engine fifty-sixth A): the
+# layer-0 four-number and inbox de-duplication judgement lives ONLY
+# in the TS core sidecar/src/ops-overview.ts; this module keeps the
+# data sources and item id/title/bot id as single truth and passes
+# typed facts only (numeric value facts, is-today booleans, system
+# outcome/event-type strings, bucket counts, identity-encoded id
+# codes) -- never an item id, title, bot id or credential. Core
+# unavailable fails closed (raises); no verdict is fabricated and
+# no Python fallback judgement runs.
+# ---------------------------------------------------------------------------
+
+def _overview_decimal_of_int(value: int) -> str:
+    if value == 0:
+        return "0"
+    sign = "-" if value < 0 else ""
+    rest = abs(value)
+    chunks = []
+    while rest:
+        rest, chunk = divmod(rest, 10 ** 9)
+        chunks.append(chunk)
+    head = str(chunks.pop())
+    return sign + head + "".join(f"{c:09d}" for c in reversed(chunks))
+
+
+def _overview_int_from_decimal(text: str) -> int:
+    sign = -1 if text.startswith("-") else 1
+    digits = text.lstrip("+-").lstrip("0") or "0"
+    value = 0
+    for start in range(0, len(digits), 9):
+        chunk = digits[start:start + 9]
+        value = value * (10 ** len(chunk)) + int(chunk)
+    return sign * value
+
+
+def _overview_fact(value: Any) -> Dict[str, Any]:
+    """Shape conversion: Python value -> typed fact, no judgement."""
+    import math
+
+    if value is None:
+        return {"kind": "null", "value": None, "truthy": False}
+    if isinstance(value, bool):
+        return {"kind": "bool", "value": value, "truthy": value}
+    if isinstance(value, int):
+        return {"kind": "int", "value": _overview_decimal_of_int(value),
+                "truthy": value != 0}
+    if isinstance(value, float):
+        if math.isfinite(value):
+            payload: Any = value
+        else:
+            payload = "nan" if math.isnan(value) else (
+                "inf" if value > 0 else "-inf")
+        return {"kind": "float", "value": payload, "truthy": value != 0.0}
+    if isinstance(value, str):
+        return {"kind": "string", "value": value, "truthy": bool(value)}
+    if isinstance(value, (bytes, bytearray)):
+        return {"kind": "bytes", "value": bytes(value).decode("latin-1"),
+                "truthy": bool(value)}
+    return {"kind": "other", "value": None, "truthy": bool(value)}
+
+
+def _overview_call(method: str, params: Dict[str, Any]) -> Any:
+    from src.dual_engine.ops_overview import GLOBAL_SPACE, default_client
+
+    return default_client().call(method, GLOBAL_SPACE, params)
+
+
+# ---------------------------------------------------------------------------
 # 1. Layer-0 four numbers -- payload has EXACTLY these four keys
 # ---------------------------------------------------------------------------
 
@@ -346,125 +501,245 @@ def layer0(*, pump_status: Optional[Dict[str, Any]] = None,
            day: Optional[date] = None) -> Dict[str, Any]:
     day = day or _today()
     pumps = pump_status if pump_status is not None else _default_pump_status()
-    running = int((pumps.get("counts") or {}).get("running") or 0)
+    running = (pumps.get("counts") or {}).get("running")
     rows = usage_rows if usage_rows is not None else _default_usage_rows()
-    today_rows = [r for r in rows if _row_day(r) == day.isoformat()]
-    today_tokens = sum(int(r.get("total_tokens") or (
-        int(r.get("tokens_in") or 0) + int(r.get("tokens_out") or 0))) for r in today_rows)
+    row_facts = [{
+        "is_today": _row_day(row) == day.isoformat(),
+        "total": _overview_fact(row.get("total_tokens")),
+        "tokens_in": _overview_fact(row.get("tokens_in")),
+        "tokens_out": _overview_fact(row.get("tokens_out")),
+    } for row in rows]
     events = audit_events if audit_events is not None else _default_audit_events()
-    outputs = 0
+    event_facts = []
     for event in events:
-        ts = event.get("timestamp")
         try:
-            event_day = datetime.fromtimestamp(float(ts), tz=timezone.utc).date()
+            event_day = datetime.fromtimestamp(
+                float(event.get("timestamp")), tz=timezone.utc).date()
+            is_today = event_day == day
         except Exception:  # noqa: BLE001
-            continue
-        if event_day == day and str(event.get("outcome") or "") in ("success", "allow", "allowed"):
-            if str(event.get("event_type") or "") not in ("state_change",):
-                outputs += 1
-    if not events:
-        outputs = len(today_rows)
+            is_today = False
+        outcome = event.get("outcome")
+        event_type = event.get("event_type")
+        event_facts.append({
+            "is_today": is_today,
+            "outcome": outcome if isinstance(outcome, str) else "",
+            "event_type": event_type if isinstance(event_type, str) else "",
+        })
     pend = pending if pending is not None else _default_pending()
-    pending_count = sum(len(v) for k, v in pend.items() if k in ("workflow", "gate"))
-    return {
-        "running_bots": running,
-        "today_outputs": outputs,
-        "today_tokens": today_tokens,
-        "pending_approvals": pending_count,
-    }
+    counts = {kind: (len(pend[kind]) if kind in pend else 0)
+              for kind in ("workflow", "gate", "probation")}
+    verdict = _overview_call("layer0", {
+        "running": _overview_fact(running),
+        "rows": row_facts,
+        "events": event_facts,
+        "pending_counts": counts,
+    })
+    error = verdict.get("error")
+    if error:
+        raise {"ValueError": ValueError, "TypeError": TypeError,
+               "OverflowError": OverflowError}.get(error, ValueError)(
+                   f"layer0 numeric conversion failed: {error}")
+    return {key: _overview_int_from_decimal(str(verdict[key]))
+            for key in ("running_bots", "today_outputs", "today_tokens",
+                        "pending_approvals")}
 
 
 # ---------------------------------------------------------------------------
 # 2. Fleet / inbox / unit cost / routing / control
 # ---------------------------------------------------------------------------
 
+# Fleet-view judgement sole authority is the TS core
+# sidecar/src/ops-fleet.ts (dual66 A): this adapter only
+# identity-encodes str() forms to codes with truthiness
+# facts, asks the core for the judged bot_id codes (so
+# pump/store lookups key on the judged id), then passes
+# the looked-up paused/taken-over/probation facts back
+# for the row verdicts, so no bot id, bot name, pump
+# state text, probation level/pending value, current
+# item id or credential crosses IPC. Core unavailable
+# fails closed (raises); no Python fallback judgement
+# runs and no fleet view is fabricated. Bot/pump/store/
+# probation reads and row rendering stay Python.
+
 def fleet_view(*, bots: Optional[List[Dict[str, Any]]] = None,
                pump_status: Optional[Dict[str, Any]] = None,
                store: Optional[OpsStateStore] = None) -> Dict[str, Any]:
+    from src.dual_engine.ops_fleet import GLOBAL_SPACE, default_client
+
     store = store or get_ops_store()
     pumps = (pump_status if pump_status is not None else _default_pump_status()).get("pumps") or {}
-    items: List[Dict[str, Any]] = []
-    for bot in (bots if bots is not None else _default_bots()):
-        bot_id = str(bot.get("bot_id") or bot.get("name") or "")
-        probation: Dict[str, Any] = {}
+    bot_rows = bots if bots is not None else _default_bots()
+    codes: dict[str, int] = {}
+    texts: list[str] = []
+
+    def code_of(text: str) -> int:
+        if text not in codes:
+            codes[text] = len(texts)
+            texts.append(text)
+        return codes[text]
+
+    def fact(value: Any) -> dict[str, Any]:
+        """Shape conversion: truthiness + str-form code, no judgement."""
+        if not value:
+            return {"truthy": False, "code": None}
+        return {"truthy": True, "code": code_of(str(value))}
+
+    empty_code = code_of("")
+    paused_code = code_of("paused")
+    idle_code = code_of("idle")
+    promoted_code = code_of("promoted")
+    encoded = [{"id": fact(bot.get("bot_id")), "name": fact(bot.get("name"))}
+               for bot in bot_rows]
+    ids = default_client().call("fleet_ids", GLOBAL_SPACE, {
+        "bots": encoded, "empty_code": empty_code,
+    })
+    bot_id_codes = ids["bot_id_codes"]
+    facts: list[dict[str, Any]] = []
+    passthrough: list[dict[str, Any]] = []
+    for bot, bot_id_code in zip(bot_rows, bot_id_codes, strict=True):
+        bot_id = texts[bot_id_code]
+        probation: dict[str, Any] = {}
+        probation_error = False
         try:
             from src.ai.probation import probation_state
 
             probation = probation_state(bot)
         except Exception:  # noqa: BLE001
-            probation = {"state": "promoted"}
+            probation_error = True
         pump = pumps.get(bot_id) or {}
-        items.append({
-            "bot_id": bot_id,
-            "name": str(bot.get("name") or bot_id),
-            "state": str(pump.get("state") or ("paused" if store.is_paused(bot_id) else "idle")),
-            "probation_state": str(probation.get("state") or "promoted"),
-            "probation_level": probation.get("level"),
-            "pending_approvals": probation.get("pending_approvals", 0),
+        facts.append({
+            "bot_id_code": bot_id_code,
+            "name": fact(bot.get("name")),
+            "pump_state": fact(pump.get("state")),
             "paused": store.is_paused(bot_id),
             "taken_over": store.takeover_of(bot_id) is not None,
+            "probation_state": fact(probation.get("state")),
+            "probation_error": probation_error,
+        })
+        passthrough.append({"probation": probation, "pump": pump})
+    verdict = default_client().call("fleet_rows", GLOBAL_SPACE, {
+        "rows": facts,
+        "paused_code": paused_code,
+        "idle_code": idle_code,
+        "promoted_code": promoted_code,
+    })
+    items: list[dict[str, Any]] = []
+    for bot_id_code, row, extra in zip(bot_id_codes, verdict["rows"],
+                                       passthrough, strict=True):
+        probation = extra["probation"]
+        pump = extra["pump"]
+        items.append({
+            "bot_id": texts[bot_id_code],
+            "name": texts[row["name_code"]],
+            "state": texts[row["state_code"]],
+            "probation_state": texts[row["probation_state_code"]],
+            "probation_level": (probation.get("level")
+                                if row["level_from_probation"] else None),
+            "pending_approvals": (probation.get("pending_approvals", 0)
+                                  if row["pending_from_probation"] else 0),
+            "paused": row["paused"],
+            "taken_over": row["taken_over"],
             "current_item_id": pump.get("current_item_id"),
         })
-    return {"bots": items, "count": len(items)}
+    return {"bots": items, "count": verdict["count"]}
 
 
 def inbox_view(*, pending: Optional[Dict[str, List[Dict[str, Any]]]] = None) -> Dict[str, Any]:
     pend = pending if pending is not None else _default_pending()
-    items: List[Dict[str, Any]] = []
+    flat: List[Dict[str, Any]] = []
+    entries: List[Dict[str, Any]] = []
+    codes: Dict[str, int] = {}
     for kind in ("workflow", "gate", "probation"):
-        seen = set()
         for entry in pend.get(kind) or []:
-            key = (kind, str(entry.get("id") or ""))
-            if key in seen:
-                continue
-            seen.add(key)
-            items.append({
+            item = {
                 "id": str(entry.get("id") or ""), "kind": kind,
-                "title": str(entry.get("title") or ""), "bot_id": str(entry.get("bot_id") or ""),
+                "title": str(entry.get("title") or ""),
+                "bot_id": str(entry.get("bot_id") or ""),
                 "read_only": True,
-            })
-    # gate and probation describe the same underlying approvals; the
-    # aggregated inbox de-duplicates by id across those two buckets.
-    deduped: List[Dict[str, Any]] = []
-    seen_ids = set()
-    for item in items:
-        if item["kind"] in ("gate", "probation") and item["id"] in seen_ids:
-            continue
-        if item["kind"] in ("gate", "probation"):
-            seen_ids.add(item["id"])
-        deduped.append(item)
-    return {"items": deduped, "count": len(deduped), "read_only": True}
+            }
+            if item["id"] not in codes:
+                codes[item["id"]] = len(codes)
+            entries.append({"kind": kind, "id_code": codes[item["id"]]})
+            flat.append(item)
+    verdict = _overview_call("inbox", {"entries": entries})
+    items = [flat[index] for index in verdict["kept"]]
+    return {"items": items, "count": len(items), "read_only": True}
+
+
+# ---------------------------------------------------------------------------
+# Token report judgement adapter (dual-engine thirtieth A): the
+# aggregation / waste-point / ranking judgement lives ONLY in the TS
+# core sidecar/src/ops-token-report.ts; this module keeps the usage
+# rows as single truth and identity-encodes Bot/model names to
+# integer codes (first-appearance order, plus Bot sort rank) and day
+# strings to lexicographic ranks, so only codes, ranks and numeric
+# facts cross IPC -- never a name, user content or a credential.
+# Core unavailable fails closed (raises); no report is fabricated
+# and no Python fallback judgement runs.
+# ---------------------------------------------------------------------------
+
+def _ops_report_call(method: str, rows: List[Dict[str, Any]],
+                     *, start_day: str = "", end_day: str = "") -> Any:
+    from src.common.descriptive_stats import numeric_element_fact
+    from src.dual_engine.ops_token_report import GLOBAL_SPACE, default_client
+
+    bots: Dict[str, int] = {}
+    models: Dict[str, int] = {}
+    bot_names: List[str] = []
+    model_names: List[str] = []
+    days = sorted({_row_day(r) for r in rows} | {start_day, end_day})
+    day_rank = {day: i for i, day in enumerate(days)}
+    facts = []
+    for row in rows:
+        bot = str(row.get("actor") or "")
+        model = str(row.get("model") or "")
+        if bot not in bots:
+            bots[bot] = len(bot_names)
+            bot_names.append(bot)
+        if model not in models:
+            models[model] = len(model_names)
+            model_names.append(model)
+        facts.append({
+            "bot": bots[bot], "model": models[model],
+            "day_rank": day_rank[_row_day(row)],
+            "total_tokens": numeric_element_fact(
+                row.get("total_tokens"), include_repr=False),
+            "tokens_in": numeric_element_fact(
+                row.get("tokens_in"), include_repr=False),
+            "tokens_out": numeric_element_fact(
+                row.get("tokens_out"), include_repr=False),
+            "cost": numeric_element_fact(
+                row.get("cost"), include_repr=False),
+            "estimated": bool(row.get("estimated")),
+        })
+    bot_sort_rank = {name: i for i, name in enumerate(sorted(bot_names))}
+    for fact in facts:
+        fact["bot_rank"] = bot_sort_rank[bot_names[fact["bot"]]]
+    params: Dict[str, Any] = {"rows": facts}
+    if method == "weekly":
+        params["start_rank"] = day_rank[start_day]
+        params["end_rank"] = day_rank[end_day]
+    result = default_client().call(method, GLOBAL_SPACE, params)
+    return result, bot_names, model_names
+
+
+def _unit_items_out(items: List[Dict[str, Any]],
+                    bot_names: List[str]) -> List[Dict[str, Any]]:
+    return [{
+        "bot_id": bot_names[item["bot"]],
+        "outputs": item["outputs"],
+        "total_tokens": item["total_tokens"],
+        "cost": item["cost"],
+        "cost_complete": item["cost_complete"],
+        "tokens_per_output": item["tokens_per_output"],
+        "cost_per_output": item["cost_per_output"],
+    } for item in items]
 
 
 def unit_cost_view(*, usage_rows: Optional[List[Dict[str, Any]]] = None) -> Dict[str, Any]:
     rows = usage_rows if usage_rows is not None else _default_usage_rows()
-    buckets: Dict[str, Dict[str, Any]] = {}
-    for row in rows:
-        bot = str(row.get("actor") or "")
-        bucket = buckets.setdefault(bot, {
-            "bot_id": bot, "outputs": 0, "total_tokens": 0, "cost": 0.0,
-            "cost_complete": True,
-        })
-        bucket["outputs"] += 1
-        bucket["total_tokens"] += int(row.get("total_tokens") or (
-            int(row.get("tokens_in") or 0) + int(row.get("tokens_out") or 0)))
-        cost = row.get("cost")
-        if cost is None:
-            bucket["cost_complete"] = False
-        else:
-            bucket["cost"] += float(cost)
-    items = []
-    for bucket in buckets.values():
-        outputs = bucket["outputs"] or 1
-        items.append({
-            **bucket,
-            "cost": round(bucket["cost"], 6) if bucket["cost_complete"] else None,
-            "tokens_per_output": round(bucket["total_tokens"] / outputs, 2),
-            "cost_per_output": (
-                round(bucket["cost"] / outputs, 6) if bucket["cost_complete"] else None
-            ),
-        })
-    items.sort(key=lambda item: item["bot_id"])
+    result, bot_names, _ = _ops_report_call("unit_cost", rows)
+    items = _unit_items_out(result["items"], bot_names)
     return {"items": items, "count": len(items)}
 
 
@@ -583,48 +858,112 @@ def _live_pumps() -> Dict[str, Any]:
 # ---------------------------------------------------------------------------
 # 3. A2 balance / quota low-water alerts (warn + flag only, never recharge)
 # ---------------------------------------------------------------------------
+# The aggregation / ratio / threshold judgement lives ONLY in the TS
+# core sidecar/src/balance-alerts.ts (IPC ops.balance_alerts,
+# global_legacy bucket, dual-engine fifty-eighth batch A); this
+# section is the adapter -- the ops state store, usage rows and
+# provider names stay Python single truth, provider names are
+# identity-encoded to integer codes with sort ranks and only typed
+# numeric facts cross IPC, never a provider name or credential.
+# Core unavailable fails closed (call raises); no alert verdict is
+# fabricated and no Python fallback judgement runs.
 
 def balance_alerts(*, store: Optional[OpsStateStore] = None,
                    spends: Optional[Dict[str, Dict[str, Any]]] = None) -> Dict[str, Any]:
+    from src.dual_engine.balance_alerts import GLOBAL_SPACE, default_client
+
     store = store or get_ops_store()
-    spend_map: Dict[str, Dict[str, Any]] = dict(spends or {})
+    configured_names = list(store.balance_providers())
+    names: List[str] = []
+    codes: Dict[str, int] = {}
+
+    def code_of(name: str) -> int:
+        if name not in codes:
+            codes[name] = len(names)
+            names.append(name)
+        return codes[name]
+
+    for name in configured_names:
+        code_of(name)
+    row_facts: list[dict[str, Any]] = []
+    spend_facts: List[Dict[str, Any]] = []
+    local_spend: Dict[int, Any] = {}
     if spends is None:
+        mode = "rows"
         try:
-            rows = _default_usage_rows()
-            by_provider: Dict[str, Dict[str, Any]] = {}
-            for row in rows:
-                provider = str(row.get("provider") or row.get("model") or "unknown")
-                bucket = by_provider.setdefault(provider, {"cost": 0.0, "cost_complete": True})
-                if row.get("cost") is None:
-                    bucket["cost_complete"] = False
-                else:
-                    bucket["cost"] += float(row["cost"])
-            spend_map = by_provider
-        except Exception:  # noqa: BLE001
-            spend_map = {}
-    providers = sorted(set(store.balance_providers()) | set(spend_map.keys()))
-    items: List[Dict[str, Any]] = []
-    for provider in providers:
-        cfg = store.balance_config(provider)
-        spend = spend_map.get(provider) or {}
-        cost = spend.get("cost")
-        cap = cfg.get("spend_cap")
-        ratio = None
-        alert = False
-        if cap and cost is not None and float(cap) > 0:
-            ratio = round(float(cost) / float(cap), 4)
-            alert = ratio >= cfg["alert_ratio"]
-        items.append({
-            "provider": provider,
-            "spend": cost, "spend_cap": cap, "used_ratio": ratio,
-            "alert_ratio": cfg["alert_ratio"], "alert": alert,
-            "pricing_status": "priced" if spend.get("cost_complete", True) and cost is not None else "unknown",
-            # Auto top-up is a flag only: this plane never recharges.
-            "auto_recharge": cfg["auto_recharge"],
-            "auto_recharge_executed": False,
+            for row in _default_usage_rows():
+                provider = str(row.get("provider") or row.get("model")
+                               or "unknown")
+                row_facts.append({
+                    "code": code_of(provider),
+                    "cost": _overview_fact(row.get("cost")),
+                })
+        except Exception:  # noqa: BLE001 - old aggregation failure shape
+            row_facts = []
+    else:
+        mode = "spends"
+        for provider, raw_spend in dict(spends or {}).items():
+            spend = raw_spend or {}
+            cost = spend.get("cost")
+            code = code_of(provider)
+            local_spend[code] = cost
+            spend_facts.append({
+                "code": code,
+                "cost": _overview_fact(cost),
+                "cost_complete_truthy": bool(
+                    spend.get("cost_complete", True)),
+            })
+    rank = {name: index for index, name in enumerate(sorted(names))}
+    for fact in row_facts + spend_facts:
+        fact["rank"] = rank[names[fact["code"]]]
+    configured_facts: List[Dict[str, Any]] = []
+    local_cap: Dict[int, Any] = {}
+    for name in configured_names:
+        cfg = store.balance_config(name)
+        code = codes[name]
+        local_cap[code] = cfg.get("spend_cap")
+        configured_facts.append({
+            "code": code,
+            "rank": rank[name],
+            "alert_ratio": _overview_fact(cfg["alert_ratio"]),
+            "spend_cap": _overview_fact(cfg.get("spend_cap")),
+            "auto_recharge": bool(cfg["auto_recharge"]),
         })
-    return {"items": items, "count": len(items),
-            "alerting": sum(1 for item in items if item["alert"])}
+    verdict = default_client().call("judge", GLOBAL_SPACE, {
+        "mode": mode,
+        "rows": row_facts,
+        "spends": spend_facts,
+        "configured": configured_facts,
+    })
+    error = verdict.get("error")
+    if error:
+        raise {"ValueError": ValueError, "TypeError": TypeError,
+               "OverflowError": OverflowError}.get(error, ValueError)(
+                   f"balance alerts numeric conversion failed: {error}")
+    items: List[Dict[str, Any]] = []
+    for item in verdict["items"]:
+        code = item["code"]
+        if item["spend_source"] == "aggregated":
+            spend_value: Any = float(item["spend"])
+        elif item["spend_source"] == "provided":
+            spend_value = local_spend.get(code)
+        else:
+            spend_value = None
+        items.append({
+            "provider": names[code],
+            "spend": spend_value,
+            "spend_cap": local_cap.get(code),
+            "used_ratio": (float(item["used_ratio"])
+                           if item["used_ratio"] is not None else None),
+            "alert_ratio": float(item["alert_ratio"]),
+            "alert": item["alert"],
+            "pricing_status": item["pricing_status"],
+            # Auto top-up is a flag only: this plane never recharges.
+            "auto_recharge": item["auto_recharge"],
+            "auto_recharge_executed": item["auto_recharge_executed"],
+        })
+    return {"items": items, "count": verdict["count"],
+            "alerting": verdict["alerting"]}
 
 
 # ---------------------------------------------------------------------------
@@ -636,50 +975,172 @@ _DRILL_FIELDS = ("actor", "model", "key_id", "session_id", "correlation_id",
                  "total_tokens", "cost", "pricing_status")
 
 
+def _drill_int_fact(value: Any) -> dict[str, Any]:
+    """Shape conversion: int(value) outcome fact, no judgement.
+
+    Which outcome applies (truthy total vs in/out fallback,
+    limit after a kept row) is judged only in the TS core.
+    """
+    truthy = bool(value)
+    try:
+        converted = int(value)
+    except Exception as exc:  # noqa: BLE001 - error name is the fact
+        return {"truthy": truthy, "value": None,
+                "error": type(exc).__name__}
+    return {"truthy": truthy,
+            "value": _overview_decimal_of_int(converted),
+            "error": None}
+
+
 def drilldown(*, usage_rows: Optional[List[Dict[str, Any]]] = None,
               bot: Optional[str] = None, task: Optional[str] = None,
               model: Optional[str] = None, key_id: Optional[str] = None,
               since: Optional[str] = None, until: Optional[str] = None,
               limit: int = 200) -> Dict[str, Any]:
+    # Drilldown judgement sole authority is the TS core
+    # sidecar/src/ledger-drilldown.ts (dual63 A): this adapter
+    # only identity-encodes actor/session/correlation/model/
+    # key strings to codes, created-at strings to ranks and
+    # token/limit values to int-conversion outcome facts, so
+    # no name, id, timestamp or credential crosses IPC. Core
+    # unavailable fails closed (raises); no Python fallback
+    # judgement runs and no drilldown is fabricated.
+    from collections.abc import Mapping
+    from src.dual_engine.ledger_drilldown import (
+        GLOBAL_SPACE, default_client)
+
     rows = usage_rows if usage_rows is not None else _default_usage_rows()
-    out: List[Dict[str, Any]] = []
-    for row in rows:
-        if bot and str(row.get("actor") or "") != bot:
+    row_list = list(rows)
+    spaces: dict[str, dict[str, int]] = {
+        name: {} for name in ("actor", "task", "model", "key")}
+
+    def code_of(space: str, text: str) -> int:
+        codes = spaces[space]
+        if text not in codes:
+            codes[text] = len(codes)
+        return codes[text]
+
+    def filter_fact(value: Any, space: str) -> dict[str, Any]:
+        if isinstance(value, str):
+            return {"truthy": bool(value), "kind": "str",
+                    "code": code_of(space, value)}
+        return {"truthy": bool(value), "kind": "other", "code": None}
+
+    bot_fact = filter_fact(bot, "actor")
+    task_fact = filter_fact(task, "task")
+    model_fact = filter_fact(model, "model")
+    key_fact = filter_fact(key_id, "key")
+    created_texts = {
+        str(row.get("created_at") or "")
+        for row in row_list if isinstance(row, Mapping)}
+    for bound in (since, until):
+        if isinstance(bound, str):
+            created_texts.add(bound)
+    created_rank = {text: index for index, text in
+                    enumerate(sorted(created_texts))}
+
+    def bound_fact(value: Any) -> dict[str, Any]:
+        if isinstance(value, str):
+            return {"truthy": bool(value), "kind": "str",
+                    "code": created_rank[value]}
+        return {"truthy": bool(value), "kind": "other", "code": None}
+
+    row_facts: list[dict[str, Any]] = []
+    for row in row_list:
+        if not isinstance(row, Mapping):
+            row_facts.append({"bad": type(row).__name__})
             continue
-        if task and task not in (str(row.get("session_id") or ""), str(row.get("correlation_id") or "")):
-            continue
-        if model and str(row.get("model") or "") != model:
-            continue
-        if key_id and str(row.get("key_id") or "") != key_id:
-            continue
-        created = str(row.get("created_at") or "")
-        if since and created < since:
-            continue
-        if until and created > until:
-            continue
+        row_facts.append({
+            "bad": None,
+            "actor_code": code_of(
+                "actor", str(row.get("actor") or "")),
+            "session_code": code_of(
+                "task", str(row.get("session_id") or "")),
+            "correlation_code": code_of(
+                "task", str(row.get("correlation_id") or "")),
+            "model_code": code_of(
+                "model", str(row.get("model") or "")),
+            "key_code": code_of(
+                "key", str(row.get("key_id") or "")),
+            "created_rank": created_rank[
+                str(row.get("created_at") or "")],
+            "total": _drill_int_fact(row.get("total_tokens")),
+            "tokens_in": _drill_int_fact(row.get("tokens_in")),
+            "tokens_out": _drill_int_fact(row.get("tokens_out")),
+        })
+    verdict = default_client().call("judge", GLOBAL_SPACE, {
+        "rows": row_facts,
+        "bot": bot_fact,
+        "task": task_fact,
+        "model": model_fact,
+        "key_id": key_fact,
+        "since": bound_fact(since),
+        "until": bound_fact(until),
+        "limit": _drill_int_fact(limit),
+    })
+    error = verdict.get("error")
+    if error:
+        raise {"ValueError": ValueError, "TypeError": TypeError,
+               "OverflowError": OverflowError,
+               "AttributeError": AttributeError}.get(
+                   error, ValueError)(
+                       f"ledger drilldown conversion failed: {error}")
+    out: list[dict[str, Any]] = []
+    for kept in verdict["items"]:
+        row = row_list[kept["index"]]
         item = {field: row.get(field) for field in _DRILL_FIELDS}
-        item["total_tokens"] = int(row.get("total_tokens") or (
-            int(row.get("tokens_in") or 0) + int(row.get("tokens_out") or 0)))
+        item["total_tokens"] = _overview_int_from_decimal(
+            kept["total_tokens"])
         out.append(item)
-        if len(out) >= max(1, int(limit)):
-            break
-    total_tokens = sum(item["total_tokens"] for item in out)
-    return {"items": out, "count": len(out), "total_tokens": total_tokens,
+    return {"items": out, "count": verdict["count"],
+            "total_tokens": _overview_int_from_decimal(
+                verdict["total_tokens"]),
             "filters": {"bot": bot, "task": task, "model": model,
-                        "key_id": key_id, "since": since, "until": until}}
+                        "key_id": key_id, "since": since,
+                        "until": until}}
+
+
+# Owner-clean / export-format / batch-merge judgement sole
+# authority is the TS core sidecar/src/ops-guard.ts
+# (dual65 A): this adapter only identity-encodes payload
+# key strings to codes, passes the system format string,
+# queue/result counts and the int(max_batch) conversion
+# outcome, so no payload key/value, prompt, result or
+# credential crosses IPC. Core unavailable fails closed
+# (raises); no Python fallback judgement runs and no
+# clean verdict, export or batch decision is fabricated.
+# Payload/drilldown rendering, the prompt queue and the
+# caller stay Python.
+
+def _guard_raise(verdict: dict[str, Any]) -> None:
+    error = verdict.get("error")
+    if error:
+        raise {"ValueError": ValueError, "TypeError": TypeError,
+               "OverflowError": OverflowError,
+               "AttributeError": AttributeError}.get(
+                   error, ValueError)(
+                       f"ops guard conversion failed: {error}")
 
 
 def export_drilldown(fmt: str, **kwargs: Any) -> Dict[str, Any]:
+    from src.dual_engine.ops_guard import GLOBAL_SPACE, default_client
+
     data = drilldown(**kwargs)
-    if str(fmt).lower() == "csv":
+    verdict = default_client().call("export_format", GLOBAL_SPACE, {
+        "fmt_text": str(fmt),
+    })
+    _guard_raise(verdict)
+    if verdict["format"] == "csv":
         buffer = io.StringIO()
         writer = csv.DictWriter(buffer, fieldnames=list(_DRILL_FIELDS))
         writer.writeheader()
         for item in data["items"]:
             writer.writerow({field: item.get(field) for field in _DRILL_FIELDS})
-        return {"format": "csv", "content_type": "text/csv",
+        return {"format": verdict["format"],
+                "content_type": verdict["content_type"],
                 "content": buffer.getvalue(), "count": data["count"]}
-    return {"format": "json", "content_type": "application/json",
+    return {"format": verdict["format"],
+            "content_type": verdict["content_type"],
             "content": json.dumps(data, ensure_ascii=False), "count": data["count"],
             "data": data}
 
@@ -688,20 +1149,106 @@ def export_drilldown(fmt: str, **kwargs: Any) -> Dict[str, Any]:
 # 5. A4 observe / takeover / release + task replay
 # ---------------------------------------------------------------------------
 
+# Observe / replay judgement sole authority is the TS core
+# sidecar/src/ops-activity.ts (dual64 A): this adapter only
+# identity-encodes principal/actor/bot/correlation/task
+# strings to codes, passes the system event_type string or
+# its non-string kind, and captures float(timestamp)
+# conversion outcome facts, so no bot id, principal or
+# correlation id, timestamp, outcome or credential crosses
+# IPC. Core unavailable fails closed (raises); no Python
+# fallback judgement runs and no activity view is fabricated.
+# Pump/store reads and item rendering stay Python.
+
+def _activity_who_fact(value: Any, code_of: Any) -> dict[str, Any]:
+    """Shape conversion: truthiness + str-form code, no judgement."""
+    if not value:
+        return {"truthy": False, "code": None}
+    return {"truthy": True, "code": code_of(str(value))}
+
+
+def _activity_stamp_fact(value: Any) -> dict[str, Any]:
+    """Shape conversion: float(value or 0) outcome fact.
+
+    A falsy timestamp never converts and sorts as 0; which
+    outcome applies, in which order, is judged only in TS.
+    """
+    if not value:
+        return {"truthy": False, "kind": "finite", "value": 0.0,
+                "error": None}
+    try:
+        converted = float(value)
+    except Exception as exc:  # noqa: BLE001 - error name is the fact
+        return {"truthy": True, "kind": "finite", "value": None,
+                "error": type(exc).__name__}
+    if converted != converted:
+        kind, number = "nan", None
+    elif converted in (float("inf"), float("-inf")):
+        kind = "inf" if converted > 0 else "-inf"
+        number = None
+    else:
+        kind, number = "finite", converted
+    return {"truthy": True, "kind": kind, "value": number, "error": None}
+
+
+def _activity_raise(verdict: dict[str, Any]) -> None:
+    error = verdict.get("error")
+    if error:
+        raise {"ValueError": ValueError, "TypeError": TypeError,
+               "OverflowError": OverflowError,
+               "AttributeError": AttributeError}.get(
+                   error, ValueError)(
+                       f"ops activity conversion failed: {error}")
+
+
 def observe_bot(bot_id: str, *, pump_status: Optional[Dict[str, Any]] = None,
                 audit_events: Optional[List[Dict[str, Any]]] = None,
                 store: Optional[OpsStateStore] = None) -> Dict[str, Any]:
+    from collections.abc import Mapping
+
+    from src.dual_engine.ops_activity import GLOBAL_SPACE, default_client
+
     store = store or get_ops_store()
     pumps = (pump_status if pump_status is not None else _default_pump_status()).get("pumps") or {}
     pump = pumps.get(str(bot_id)) or {}
     events = audit_events if audit_events is not None else _default_audit_events(limit=200)
+    event_list = list(events)
+    codes: dict[str, int] = {}
+
+    def code_of(text: str) -> int:
+        if text not in codes:
+            codes[text] = len(codes)
+        return codes[text]
+
+    bot_code = code_of(str(bot_id))
+    empty_code = code_of("")
+    event_facts: list[dict[str, Any]] = []
+    for e in event_list:
+        if not isinstance(e, Mapping):
+            event_facts.append({"bad": type(e).__name__})
+            continue
+        event_type = e.get("event_type")
+        event_facts.append({
+            "bad": None,
+            "principal": _activity_who_fact(e.get("principal_id"), code_of),
+            "actor": _activity_who_fact(e.get("actor"), code_of),
+            "event_type": {
+                "is_str": isinstance(event_type, str),
+                "value": event_type if isinstance(event_type, str) else None,
+            },
+        })
+    verdict = default_client().call("observe", GLOBAL_SPACE, {
+        "bot_code": bot_code, "empty_code": empty_code,
+        "events": event_facts,
+    })
+    _activity_raise(verdict)
     activity = [
-        {"event_type": e.get("event_type"), "outcome": e.get("outcome"),
-         "timestamp": e.get("timestamp"), "correlation_id": e.get("correlation_id")}
-        for e in events
-        if str(e.get("principal_id") or e.get("actor") or "") in (str(bot_id), "")
-        and e.get("event_type") != "state_change"
-    ][:20]
+        {"event_type": event_list[i].get("event_type"),
+         "outcome": event_list[i].get("outcome"),
+         "timestamp": event_list[i].get("timestamp"),
+         "correlation_id": event_list[i].get("correlation_id")}
+        for i in verdict["kept"]
+    ]
     return {
         "bot_id": str(bot_id), "mode": "live",
         "state": pump.get("state"), "current_item_id": pump.get("current_item_id"),
@@ -731,6 +1278,10 @@ def release_bot(bot_id: str, *, actor: str = "owner",
 
 def replay_task(task_id: str, *, audit_events: Optional[List[Dict[str, Any]]] = None) -> Dict[str, Any]:
     """Read-only replay of a finished task from the audit chain."""
+    from collections.abc import Mapping
+
+    from src.dual_engine.ops_activity import GLOBAL_SPACE, default_client
+
     events = audit_events
     if events is None:
         try:
@@ -739,36 +1290,100 @@ def replay_task(task_id: str, *, audit_events: Optional[List[Dict[str, Any]]] = 
             events = list(audit_query(correlation_id=str(task_id), limit=1000))
         except Exception:  # noqa: BLE001
             events = []
+    event_list = list(events)
+    codes: dict[str, int] = {}
+
+    def code_of(text: str) -> int:
+        if text not in codes:
+            codes[text] = len(codes)
+        return codes[text]
+
+    task_code = code_of(str(task_id))
+    event_facts: list[dict[str, Any]] = []
+    for e in event_list:
+        if not isinstance(e, Mapping):
+            event_facts.append({"bad": type(e).__name__})
+            continue
+        event_facts.append({
+            "bad": None,
+            "correlation_code": code_of(str(e.get("correlation_id") or "")),
+            "timestamp": _activity_stamp_fact(e.get("timestamp")),
+        })
+    verdict = default_client().call("replay", GLOBAL_SPACE, {
+        "task_code": task_code,
+        "include_all": audit_events is None,
+        "events": event_facts,
+    })
+    _activity_raise(verdict)
     steps = [
-        {"step": index + 1, "event_type": e.get("event_type"),
-         "outcome": e.get("outcome"), "timestamp": e.get("timestamp"),
-         "principal": e.get("principal_id")}
-        for index, e in enumerate(sorted(events, key=lambda item: float(item.get("timestamp") or 0)))
-        if str(e.get("correlation_id") or "") == str(task_id) or audit_events is None
+        {"step": kept["step"],
+         "event_type": event_list[kept["index"]].get("event_type"),
+         "outcome": event_list[kept["index"]].get("outcome"),
+         "timestamp": event_list[kept["index"]].get("timestamp"),
+         "principal": event_list[kept["index"]].get("principal_id")}
+        for kept in verdict["steps"]
     ]
     return {"task_id": str(task_id), "mode": "replay", "read_only": True,
-            "steps": steps, "count": len(steps)}
+            "steps": steps, "count": verdict["count"]}
 
 
 # ---------------------------------------------------------------------------
 # 6. A5 lock operations
 # ---------------------------------------------------------------------------
 
+UNLOCK_FAIL_LIMIT = 5
+UNLOCK_COOLDOWN_SECONDS = 60
+
+
+class OpsLockRateLimited(PermissionError):
+    """Unlock refused during the post-failure cooldown."""
+
+    def __init__(self, retry_after_seconds: int) -> None:
+        super().__init__("ops-console unlock rate limited")
+        self.retry_after_seconds = int(retry_after_seconds)
+
+
 def lock_status(*, store: Optional[OpsStateStore] = None) -> Dict[str, Any]:
     return (store or get_ops_store()).lock_record()
 
 
-def set_lock_password(password: str, *, actor: str = "owner",
+def set_lock_password(password: str, *, current_password: Optional[str] = None,
+                      actor: str = "owner",
                       store: Optional[OpsStateStore] = None) -> Dict[str, Any]:
     if len(str(password or "")) < 6:
         raise ValueError("password must be at least 6 characters")
-    (store or get_ops_store()).set_password(str(password))
+    store = store or get_ops_store()
+    # Changing an existing password requires proving the current one;
+    # first-time set (no hash on disk) needs none. Without this an
+    # unlocked owner session could silently replace the credential.
+    if store.lock_record()["password_set"] and not store.verify_password(
+            str(current_password or "")):
+        _audit("ops.lock.set_password", actor, outcome="denied")
+        raise PermissionError("current ops-console password required")
+    store.set_password(str(password))
     _audit("ops.lock.set_password", actor)
     return lock_status(store=store)
 
 
+def clear_lock_password(current_password: str, *, actor: str = "owner",
+                        store: Optional[OpsStateStore] = None) -> Dict[str, Any]:
+    store = store or get_ops_store()
+    if not store.verify_password(str(current_password or "")):
+        _audit("ops.lock.clear_password", actor, outcome="denied")
+        raise PermissionError("current ops-console password required")
+    result = store.clear_password()
+    _audit("ops.lock.clear_password", actor)
+    return result
+
+
 def lock_console(*, actor: str = "owner", store: Optional[OpsStateStore] = None) -> Dict[str, Any]:
     store = store or get_ops_store()
+    # Anti-lockout: with no password on disk verify can never succeed,
+    # so locking would brick the ops console until the state file is
+    # hand-edited. Refuse until a password is set.
+    if not store.lock_record()["password_set"]:
+        _audit("ops.lock.lock", actor, outcome="denied")
+        raise ValueError("set an ops-console lock password before locking")
     result = store.set_locked(True)
     _audit("ops.lock.lock", actor)
     return result
@@ -777,9 +1392,15 @@ def lock_console(*, actor: str = "owner", store: Optional[OpsStateStore] = None)
 def unlock_console(password: str, *, actor: str = "owner",
                    store: Optional[OpsStateStore] = None) -> Dict[str, Any]:
     store = store or get_ops_store()
+    cooldown = store.lock_record()["unlock_cooldown_seconds"]
+    if cooldown > 0:
+        _audit("ops.lock.unlock", actor, outcome="denied")
+        raise OpsLockRateLimited(cooldown)
     if not store.verify_password(str(password or "")):
+        store.note_unlock_failure()
         _audit("ops.lock.unlock", actor, outcome="denied")
         raise PermissionError("wrong ops-console password")
+    store.reset_unlock_failures()
     result = store.set_locked(False)
     _audit("ops.lock.unlock", actor)
     return result
@@ -794,56 +1415,41 @@ def weekly_token_report(*, usage_rows: Optional[List[Dict[str, Any]]] = None,
     rows = usage_rows if usage_rows is not None else _default_usage_rows()
     end = week_end or _today()
     start = end - timedelta(days=6)
-    window = [r for r in rows if start.isoformat() <= _row_day(r) <= end.isoformat()]
-    by_model: Dict[str, Dict[str, Any]] = {}
-    by_bot: Dict[str, Dict[str, Any]] = {}
-    estimated = 0
-    for row in window:
-        tokens = int(row.get("total_tokens") or (
-            int(row.get("tokens_in") or 0) + int(row.get("tokens_out") or 0)))
-        for buckets, key in ((by_model, str(row.get("model") or "")),
-                             (by_bot, str(row.get("actor") or ""))):
-            bucket = buckets.setdefault(key, {"name": key, "calls": 0, "total_tokens": 0})
-            bucket["calls"] += 1
-            bucket["total_tokens"] += tokens
-        if row.get("estimated"):
-            estimated += 1
-    waste: List[Dict[str, Any]] = []
-    if window and estimated / max(1, len(window)) > 0.5:
-        waste.append({"point": "estimated_usage_share_high",
-                      "detail": "Over half of this week's usage rows are estimates, not provider-reported usage.",
-                      "correction": "Prefer providers that return real usage so unit costs stay trustworthy."})
-    for bucket in by_bot.values():
-        if bucket["calls"] >= 3 and bucket["total_tokens"] / bucket["calls"] > 20000:
-            waste.append({"point": "high_tokens_per_call", "bot_id": bucket["name"],
-                          "detail": "This Bot averages very large calls.",
-                          "correction": "Send summaries plus on-demand retrieval instead of full context (see docs/ops-context-discipline.md)."})
-    unit = unit_cost_view(usage_rows=window)
+    result, bot_names, model_names = _ops_report_call(
+        "weekly", rows,
+        start_day=start.isoformat(), end_day=end.isoformat())
+    waste = []
+    for point in result["waste_points"]:
+        point = dict(point)
+        if "bot" in point:
+            point["bot_id"] = bot_names[point.pop("bot")]
+        waste.append(point)
     return {
         "week_start": start.isoformat(), "week_end": end.isoformat(),
-        "total_tokens": sum(b["total_tokens"] for b in by_model.values()),
-        "by_model": sorted(by_model.values(), key=lambda b: -b["total_tokens"]),
-        "by_bot": sorted(by_bot.values(), key=lambda b: -b["total_tokens"]),
-        "unit_cost": unit["items"], "waste_points": waste,
+        "total_tokens": result["total_tokens"],
+        "by_model": [{"name": model_names[b["code"]], "calls": b["calls"],
+                      "total_tokens": b["total_tokens"]}
+                     for b in result["by_model"]],
+        "by_bot": [{"name": bot_names[b["code"]], "calls": b["calls"],
+                    "total_tokens": b["total_tokens"]}
+                   for b in result["by_bot"]],
+        "unit_cost": _unit_items_out(result["unit_cost"], bot_names),
+        "waste_points": waste,
     }
 
 
 def bot_ranking(*, usage_rows: Optional[List[Dict[str, Any]]] = None) -> Dict[str, Any]:
     """Output/token ranking + downgrade/retire suggestions. Suggestions
     only -- this function never changes any real Bot."""
-    unit = unit_cost_view(usage_rows=usage_rows)
-    ranked = sorted(unit["items"], key=lambda item: item["tokens_per_output"])
-    suggestions: List[Dict[str, Any]] = []
-    if len(ranked) >= 2:
-        worst = ranked[-1]
-        best = ranked[0]
-        if best["tokens_per_output"] > 0 and worst["tokens_per_output"] >= 3 * best["tokens_per_output"]:
-            suggestions.append({
-                "bot_id": worst["bot_id"], "suggestion": "review_for_downgrade_or_retire",
-                "reason": "Highest tokens per output in the fleet, at least 3x the most efficient Bot.",
-                "automatic_action_taken": False,
-            })
-    return {"ranking": ranked, "suggestions": suggestions,
+    rows = usage_rows if usage_rows is not None else _default_usage_rows()
+    result, bot_names, _ = _ops_report_call("ranking", rows)
+    suggestions = []
+    for item in result["suggestions"]:
+        item = dict(item)
+        item["bot_id"] = bot_names[item.pop("bot")]
+        suggestions.append(item)
+    return {"ranking": _unit_items_out(result["ranking"], bot_names),
+            "suggestions": suggestions,
             "automatic_action_taken": False}
 
 
@@ -856,24 +1462,53 @@ class BatchMerger:
     """
 
     def __init__(self, caller: Callable[[List[str]], List[str]], *, max_batch: int = 8) -> None:
+        from src.dual_engine.ops_guard import GLOBAL_SPACE, default_client
+
         self._caller = caller
-        self._max_batch = max(1, int(max_batch))
+        try:
+            fact: dict[str, Any] = {"value": str(int(max_batch)),
+                                    "error": None}
+        except Exception as exc:  # noqa: BLE001 - error name is the fact
+            fact = {"value": None, "error": type(exc).__name__}
+        verdict = default_client().call("batch_init", GLOBAL_SPACE, {
+            "max_batch": fact,
+        })
+        _guard_raise(verdict)
+        self._max_batch = int(verdict["max_batch"])
         self._queue: List[str] = []
         self.calls_made = 0
 
     def add(self, prompt: str) -> Optional[List[str]]:
+        from src.dual_engine.ops_guard import GLOBAL_SPACE, default_client
+
         self._queue.append(str(prompt))
-        if len(self._queue) >= self._max_batch:
+        verdict = default_client().call("batch_add", GLOBAL_SPACE, {
+            "queue_len": len(self._queue),
+            "max_batch": str(self._max_batch),
+        })
+        _guard_raise(verdict)
+        if verdict["flush"]:
             return self.flush()
         return None
 
     def flush(self) -> List[str]:
-        if not self._queue:
+        from src.dual_engine.ops_guard import GLOBAL_SPACE, default_client
+
+        verdict = default_client().call("batch_flush", GLOBAL_SPACE, {
+            "queue_len": len(self._queue),
+        })
+        _guard_raise(verdict)
+        if verdict["empty"]:
             return []
         batch, self._queue = self._queue, []
         self.calls_made += 1
         results = list(self._caller(list(batch)))
-        if len(results) != len(batch):
+        check = default_client().call("batch_validate", GLOBAL_SPACE, {
+            "batch_size": len(batch),
+            "result_count": len(results),
+        })
+        _guard_raise(check)
+        if not check["ok"]:
             raise ValueError("batch caller must return one result per prompt")
         return results
 
@@ -882,16 +1517,305 @@ class BatchMerger:
         return len(self._queue)
 
 
+# ---------------------------------------------------------------------------
+# Backend-D five-item status (single channel for the settings ops surface)
+# ---------------------------------------------------------------------------
+# 五项 = 文档生成 / 语音深化 / 数据留存与删除 / 成本异常 / 故障演练。
+# 设置运维面只读这一个聚合通道，不再逐项各拉一路、更不写死假状态。
+# 诚实分档：ready / degraded / unavailable / not_configured / not_run /
+# error；探针失败 count=None（读不到），绝不冒充 0。
+
+BACKEND_D_TIERS = ("ready", "degraded", "unavailable",
+                   "not_configured", "not_run", "error")
+
+#: 五项分档判定唯一权威是双引擎 TS 核心
+#: ``sidecar/src/backend-d-status.ts``（IPC ``ops.backend_d``，
+#: global_legacy 桶，第五十五批 A）；本节只是适配层，不再保留
+#: Python 判定副本——探针只采 typed facts（存在/就绪布尔、类别
+#: 天数、告警/异常/未知价计数、扫描系统 tier 串、演练通过/总数），
+#: 标签/来源/人话 detail 文案留 Python 本地回填，bot 名/路径/
+#: 凭证不进 IPC。核心不可用时调用抛错 fail-closed，绝不回落
+#: 本地判定编造状态；单项探针失败仍诚实 error 档、count=None。
+
+
+def _d_item(item_id: str, label: str, tier: str,
+            count: Optional[int], count_label: str, detail: str,
+            source: str) -> Dict[str, Any]:
+    return {"id": item_id, "label": label, "tier": tier,
+            "count": count, "count_label": count_label,
+            "detail": detail, "source": source}
+
+
+def _facts_document_generation() -> Dict[str, Any]:
+    import importlib.util
+
+    formats = [("PDF", "reportlab"), ("演示文稿", "pptx"),
+               ("表格", "openpyxl"), ("文档", "docx")]
+    present = [importlib.util.find_spec(mod) is not None
+               for _name, mod in formats]
+    names = [name for name, _mod in formats]
+    return {"facts": {"present": present},
+            "local": {"present_names": [n for n, ok in zip(names, present, strict=True)
+                                        if ok],
+                      "missing_names": [n for n, ok in zip(names, present, strict=True)
+                                        if not ok]},
+            "source": "installed document libraries (importlib probe)"}
+
+
+def _facts_voice() -> Dict[str, Any]:
+    from src.voice.providers import voice_pipeline_status
+
+    status = voice_pipeline_status()
+    parts = [("识别", bool((status.get("stt") or {}).get("available"))),
+             ("合成", bool((status.get("tts") or {}).get("available"))),
+             ("唤醒", bool((status.get("wake") or {}).get("available")))]
+    return {"facts": {"ready": [ok for _name, ok in parts]},
+            "local": {"ready_names": [n for n, ok in parts if ok],
+                      "missing_names": [n for n, ok in parts if not ok]},
+            "source": "voice_pipeline_status"}
+
+
+def _facts_retention() -> Dict[str, Any]:
+    from src.data_retention import retention_settings
+    from src.reliability.deletion_proof import deletion_proof_status
+
+    settings = retention_settings()
+    values = [int(settings.get(k) or 0) for k in
+              ("conversation_days", "knowledge_days",
+               "workflow_days", "brief_days")]
+    proofs = deletion_proof_status()
+    enabled = bool(settings.get("enabled"))
+    return {"facts": {"enabled": enabled, "category_values": values},
+            "local": {
+                "proof_detail": (
+                    f"删除回执 {proofs['proof_count']} 份"
+                    + (f"（最近分档 {proofs['last_tier']}）"
+                       if proofs["last_tier"] else "")),
+                # 旧口径：max_delete 只在启用分支读，禁用时畸形值不抛错
+                "max_delete": (int(settings.get("max_delete") or 0)
+                               if enabled else 0)},
+            "source": "data_retention + deletion_proof audit ledger"}
+
+
+def _facts_cost_anomaly(store: OpsStateStore) -> Dict[str, Any]:
+    from src.ai.cost_anomaly import scan_cost_anomaly
+
+    view = balance_alerts(store=store)
+    scan = scan_cost_anomaly(_default_usage_rows())
+    anomalies = scan["anomalies"]
+    latest = (max(anomalies,
+                  key=lambda a: (str(a.get("day") or ""),
+                                 str(a.get("bot_id") or "")))
+              if anomalies else None)
+    return {"facts": {
+        "alerting": int(view.get("alerting") or 0),
+        "total": int(view.get("count") or 0),
+        "anomalies": int(scan["counts"]["anomalies"]),
+        "unknown": int(scan["unknown_price_rows"]),
+        "scan_tier": str(scan["tier"]),
+        "scan_bots": int(scan["counts"]["bots"])},
+        "local": {
+        "alerting": int(view.get("alerting") or 0),
+        "total": int(view.get("count") or 0),
+        "anomalies": int(scan["counts"]["anomalies"]),
+        "unknown": int(scan["unknown_price_rows"]),
+        "names": "、".join(a["bot_id"] for a in anomalies),
+        "latest_bot": latest["bot_id"] if latest else "",
+        "latest_day": latest["day"] if latest else ""},
+        "source": "balance_alerts + cost_anomaly scan "
+        "(descriptive-stats core)"}
+
+
+def _facts_chaos(store: OpsStateStore) -> Dict[str, Any]:
+    last = store.last_chaos_drill()
+    if not last:
+        return {"facts": {"has_last": False, "passed": 0, "total": 0},
+                "local": {},
+                "source": "ops ledger chaos_drills"}
+    counts = last.get("counts") or {}
+    return {"facts": {"has_last": True,
+                      "passed": int(counts.get("passed") or 0),
+                      "total": int(counts.get("total") or 0)},
+            "local": {"finished_at": str(last.get("finished_at") or "")[:19],
+                      "drill_count": store.chaos_drill_count()},
+            "source": "ops ledger chaos_drills"}
+
+
+def _backend_d_detail(verdict: Dict[str, Any],
+                      local: Dict[str, Any]) -> str:
+    """detail 文案本地回填：分支选择已由 TS detail_code/parts 裁定。"""
+    code = verdict.get("detail_code")
+    if code == "doc_present":
+        detail = "可生成：" + "、".join(local["present_names"])
+        if verdict.get("show_missing"):
+            detail += "；未装：" + "、".join(local["missing_names"])
+        return detail
+    if code == "doc_none":
+        detail = "尚无可用生成格式"
+        if verdict.get("show_missing"):
+            detail += "；未装：" + "、".join(local["missing_names"])
+        return detail
+    if code == "voice_ready":
+        detail = "可用：" + "、".join(local["ready_names"])
+        if verdict.get("show_missing"):
+            detail += "；未就绪：" + "、".join(local["missing_names"])
+        return detail
+    if code == "voice_none":
+        detail = "语音引擎均未就绪"
+        if verdict.get("show_missing"):
+            detail += "；未就绪：" + "、".join(local["missing_names"])
+        return detail
+    if code == "retention_disabled":
+        return "自动留存清理未启用；" + local["proof_detail"]
+    if code == "retention_enabled":
+        return (f"自动清理已启用，单次上限 {local['max_delete']} 条；"
+                + local["proof_detail"])
+    if code == "cost_not_configured":
+        return "尚无服务纳入余额监控，且无已知价用量可判突增"
+    if code == "cost_monitoring":
+        return "监控中"
+    if code == "cost_parts":
+        parts = []
+        for part in verdict.get("parts") or []:
+            if part == "balance":
+                parts.append(
+                    f"{local['alerting']}/{local['total']} 个服务达余额告警线")
+            elif part == "anomalies":
+                parts.append(
+                    f"{local['anomalies']} 名员工花费突增（{local['names']}）；"
+                    f"最近异常：{local['latest_bot']}（{local['latest_day']}）")
+            elif part == "no_anomaly":
+                parts.append("员工日花费无突增")
+            elif part == "unknown":
+                parts.append(
+                    f"{local['unknown']} 笔未知价不作 0、未纳入判定")
+        return "；".join(parts)
+    if code == "chaos_not_run":
+        return "尚未运行隔离演练（杀进程/断网/磁盘满/数据库锁）"
+    if code == "chaos_last":
+        return (f"最近演练 {local['finished_at']}"
+                f"，共 {local['drill_count']} 份报告"
+                "（隔离替身，真数据零触碰）")
+    return ""
+
+
+def backend_d_status(*, store: Optional[OpsStateStore] = None,
+                     probes: Optional[Dict[str, Callable[[], Dict[str, Any]]]] = None,
+                     ) -> Dict[str, Any]:
+    """后端 D 五项状态计数单通道聚合（设置运维面唯一读口）。"""
+    store = store or get_ops_store()
+    defaults: Dict[str, Callable[[], Dict[str, Any]]] = {
+        "document_generation": _facts_document_generation,
+        "voice": _facts_voice,
+        "retention_deletion": _facts_retention,
+        "cost_anomaly": lambda: _facts_cost_anomaly(store),
+        "chaos_drill": lambda: _facts_chaos(store),
+    }
+    labels = {"document_generation": "文档生成", "voice": "语音",
+              "retention_deletion": "数据留存与删除",
+              "cost_anomaly": "成本异常", "chaos_drill": "故障自愈演练"}
+    facts: Dict[str, Any] = {}
+    locals_: Dict[str, Dict[str, Any]] = {}
+    sources: Dict[str, str] = {}
+    custom_items: Dict[str, Dict[str, Any]] = {}
+    errors: Dict[str, str] = {}
+    for item_id, probe in defaults.items():
+        custom = (probes or {}).get(item_id)
+        try:
+            if custom is not None:
+                item = custom()
+                custom_items[item_id] = item
+                facts[item_id] = {"custom_tier": str(item.get("tier") or "")}
+            else:
+                collected = probe()
+                facts[item_id] = collected["facts"]
+                locals_[item_id] = collected["local"]
+                sources[item_id] = collected["source"]
+        except Exception as exc:  # noqa: BLE001 - 探针失败诚实分档
+            logger.warning("backend-d probe %s failed: %s", item_id, exc)
+            facts[item_id] = {"probe_error": True}
+            errors[item_id] = type(exc).__name__
+    from src.dual_engine import backend_d_status as _core
+
+    outcome = _core.default_client().call(
+        "status", _core.envelope_space_id(None), facts)
+    items: List[Dict[str, Any]] = []
+    for verdict in outcome["items"]:
+        item_id = verdict["id"]
+        if item_id in custom_items:
+            items.append(custom_items[item_id])
+        elif item_id in errors:
+            items.append(_d_item(
+                item_id, labels[item_id], verdict["tier"],
+                verdict["count"], verdict["count_label"],
+                f"状态读取失败：{errors[item_id]}", "probe error"))
+        else:
+            items.append(_d_item(
+                item_id, labels[item_id], verdict["tier"],
+                verdict["count"], verdict["count_label"],
+                _backend_d_detail(verdict, locals_[item_id]),
+                ("balance_alerts + cost_anomaly scan"
+                 if verdict.get("detail_code") == "cost_not_configured"
+                 else sources[item_id])))
+    return {"schema": "jarvis.backend-d-status/v1", "items": items,
+            "counts": outcome["counts"],
+            "channel": "GET /v1/ops/backend-d-status"}
+
+
+def run_and_record_chaos_drill(*, store: Optional[OpsStateStore] = None,
+                               actor: str = "owner") -> Dict[str, Any]:
+    """跑隔离演练、报告入 ops 单账本、审计留痕。"""
+    from src.reliability.chaos_drill import run_chaos_drill
+
+    store = store or get_ops_store()
+    report = run_chaos_drill()
+    store.record_chaos_drill(report)
+    _audit("ops.chaos_drill.run", actor,
+           outcome="success" if report["tier"] == "ready" else "failure",
+           drill_id=report["drill_id"],
+           passed=report["counts"]["passed"],
+           failed=report["counts"]["failed"])
+    return report
+
+
 def assert_owner_clean(payload: Any) -> None:
     """Raise if any forbidden developer-metric key appears anywhere."""
-    if isinstance(payload, dict):
-        for key, value in payload.items():
-            if str(key) in FORBIDDEN_OWNER_KEYS:
-                raise ValueError(f"forbidden owner-facing key: {key}")
-            assert_owner_clean(value)
-    elif isinstance(payload, list):
-        for item in payload:
-            assert_owner_clean(item)
+    from src.dual_engine.ops_guard import GLOBAL_SPACE, default_client
+
+    codes: dict[str, int] = {}
+    entry_keys: list[Any] = []
+
+    def code_of(text: str) -> int:
+        if text not in codes:
+            codes[text] = len(codes)
+        return codes[text]
+
+    def encode(node: Any) -> dict[str, Any]:
+        if isinstance(node, dict):
+            entries = []
+            for key, value in node.items():
+                entry_id = len(entry_keys)
+                entry_keys.append(key)
+                entries.append({"id": entry_id,
+                                "key_code": code_of(str(key)),
+                                "value": encode(value)})
+            return {"kind": "dict", "entries": entries}
+        if isinstance(node, list):
+            return {"kind": "list",
+                    "items": [encode(item) for item in node]}
+        return {"kind": "other"}
+
+    root = encode(payload)
+    verdict = default_client().call("owner_clean", GLOBAL_SPACE, {
+        "root": root,
+        "forbidden_codes": [code_of(name)
+                            for name in FORBIDDEN_OWNER_KEYS],
+    })
+    _guard_raise(verdict)
+    forbidden_entry = verdict.get("forbidden_entry")
+    if forbidden_entry is not None:
+        raise ValueError(
+            f"forbidden owner-facing key: {entry_keys[forbidden_entry]}")
 
 
 __all__ = [
@@ -899,6 +1823,8 @@ __all__ = [
     "assert_owner_clean", "balance_alerts", "bot_ranking", "control_bot",
     "drilldown", "export_drilldown", "fleet_view", "get_ops_store",
     "inbox_view", "layer0", "lock_console", "lock_status", "observe_bot",
+    "clear_lock_password", "OpsLockRateLimited", "BACKEND_D_TIERS",
+    "backend_d_status", "run_and_record_chaos_drill",
     "release_bot", "replay_task", "routing_view", "set_lock_password",
     "set_ops_store", "takeover_bot", "unit_cost_view", "unlock_console",
     "weekly_token_report",

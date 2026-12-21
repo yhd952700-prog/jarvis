@@ -13,7 +13,6 @@ from __future__ import annotations
 
 import json
 import logging
-import os
 import threading
 from typing import Any, Dict
 
@@ -37,13 +36,9 @@ DEFAULT_SETTINGS: Dict[str, Any] = {
 
 
 def _state_path() -> str:
-    from ..common.data_paths import resolve_store_path
+    from ..common.data_paths import data_store_path
 
-    return resolve_store_path(
-        "pet_settings.json",
-        os.path.join("data", "pet_settings.json"),
-        env_var=_STATE_ENV,
-    )
+    return data_store_path("pet_settings.json", env_var=_STATE_ENV)
 
 
 def _clean(raw: Any) -> Dict[str, Any]:
@@ -114,7 +109,7 @@ def wake_status() -> Dict[str, Any]:
 # HTTP 路由（/v1/pet；挂载见 src/gateway/main.py，与 a2a/a2b 一样要人类登录）
 # ---------------------------------------------------------------------------
 
-router = APIRouter(prefix="/v1/pet", tags=["pet"])
+router = APIRouter(prefix="/v1/pet", tags=["pet"], deprecated=True)
 
 
 def _principal(context=Depends(require_account_principal)):
@@ -137,9 +132,3 @@ def get_settings(context=Depends(_principal)) -> Dict[str, Any]:
 def put_settings(body: PetSettingsBody, context=Depends(_principal)) -> Dict[str, Any]:
     patch = {k: v for k, v in body.model_dump().items() if v is not None}
     return set_pet_settings(context.principal, patch)
-
-
-@router.get("/wake")
-def get_wake() -> Dict[str, Any]:
-    """语音唤醒状态：本地引擎未接入就是未接入，不假装能听。"""
-    return wake_status()

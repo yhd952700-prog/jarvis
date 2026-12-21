@@ -8,8 +8,6 @@ templates, webhooks, and statistics.
 
 from __future__ import annotations
 
-import hashlib
-import hmac
 import json
 import time
 from dataclasses import dataclass, field
@@ -24,6 +22,7 @@ from .base_adapter import (
     IntegrationError,
     IntegrationStatus,
     RateLimitError,
+    HmacHexWebhookMixin,
 )
 
 
@@ -229,7 +228,7 @@ class BrevoAccountStats:
     extra: Dict[str, Any] = field(default_factory=dict)
 
 
-class BrevoAdapter(BaseIntegrationAdapter):
+class BrevoAdapter(HmacHexWebhookMixin, BaseIntegrationAdapter):
     """
     Brevo (Sendinblue) integration adapter for Jarvis AI OS.
 
@@ -243,6 +242,8 @@ class BrevoAdapter(BaseIntegrationAdapter):
     - Webhooks
     - Statistics
     """
+
+    _repr_extras = (('account', '_account_email'),)
 
     def __init__(self, config: IntegrationConfig):
         if config.auth_type == AuthType.NONE:
@@ -285,20 +286,8 @@ class BrevoAdapter(BaseIntegrationAdapter):
             self._status = ConnectionStatus.ERROR
             raise self._handle_error(f"Connection error: {e}")
 
-    def disconnect(self) -> bool:
-        self._status = ConnectionStatus.DISCONNECTED
-        self._account_first_name = None
-        self._account_last_name = None
-        self._account_email = None
-        self._cached_contacts = {}
-        self._cached_lists = {}
-        self._webhooks = []
-        self._session = None
-        self._logger.info("Disconnected from Brevo")
-        return True
-
-    def is_connected(self) -> bool:
-        return self._status == ConnectionStatus.CONNECTED
+    _disconnect_label = 'Brevo'
+    _disconnect_resets = {"_account_first_name": None, "_account_last_name": None, "_account_email": None, "_cached_contacts": dict, "_cached_lists": dict, "_webhooks": list, "_session": None}
 
     def get_status(self) -> IntegrationStatus:
         return self._build_status({
@@ -309,14 +298,8 @@ class BrevoAdapter(BaseIntegrationAdapter):
             "webhooks": len(self._webhooks),
         })
 
-    def test_connection(self) -> bool:
-        try:
-            if not self.is_connected():
-                return False
-            result = self._api_call("account")
-            return "email" in result
-        except Exception:
-            return False
+    _probe_args = ('account',)
+    _probe_key = 'email'
 
     # ------------------------------------------------------------------
     # Transactional email
@@ -642,23 +625,23 @@ class BrevoAdapter(BaseIntegrationAdapter):
             "count": result.get("count", 0),
         }
 
-    def add_contact_to_list(self, list_id: int,
-                            emails: List[str]) -> bool:
+    def _list_contact_action(self, action: str, list_id: int,
+                             emails: List[str]) -> bool:
+        """add/remove_contact_from_list 唯一判定（backend-five23）。"""
         self._api_call(
-            f"contacts/lists/{list_id}/contacts/add",
+            f"contacts/lists/{list_id}/contacts/{action}",
             data={"emails": emails},
             http_method="POST",
         )
         return True
 
+    def add_contact_to_list(self, list_id: int,
+                            emails: List[str]) -> bool:
+        return self._list_contact_action("add", list_id, emails)
+
     def remove_contact_from_list(self, list_id: int,
                                  emails: List[str]) -> bool:
-        self._api_call(
-            f"contacts/lists/{list_id}/contacts/remove",
-            data={"emails": emails},
-            http_method="POST",
-        )
-        return True
+        return self._list_contact_action("remove", list_id, emails)
 
     def create_folder(self, name: str) -> BrevoFolder:
         result = self._api_call(
@@ -945,31 +928,6 @@ class BrevoAdapter(BaseIntegrationAdapter):
         self._webhooks = [w for w in self._webhooks if w.id != webhook_id]
         return True
 
-    def verify_webhook(self, request_body: str,
-                       brevo_signature: str,
-                       webhook_secret: str) -> bool:
-        """
-        Verify a Brevo webhook signature.
-
-        Args:
-            request_body: Raw request body.
-            brevo_signature: Brevo-Signature header.
-            webhook_secret: Webhook secret key.
-
-        Returns:
-            True if the webhook is verified.
-        """
-        # Slack 硬化模式：畸形签名（None/bytes/非ASCII/空）返回 False 不抛异常。
-        if not isinstance(request_body, str) or not isinstance(brevo_signature, str) or not brevo_signature or not isinstance(webhook_secret, str) or not webhook_secret:
-            return False
-        expected = hmac.new(
-            webhook_secret.encode("utf-8"),
-            request_body.encode("utf-8"),
-            hashlib.sha256,
-        ).hexdigest()
-        return hmac.compare_digest(
-            brevo_signature.encode("utf-8"), expected.encode("utf-8"))
-
     # ------------------------------------------------------------------
     # Statistics
     # ------------------------------------------------------------------
@@ -1065,10 +1023,3 @@ class BrevoAdapter(BaseIntegrationAdapter):
             raise
         except Exception as e:
             raise self._handle_error(f"Request error: {e}")
-
-    def __repr__(self) -> str:
-        return (
-            f"<BrevoAdapter name={self.config.name} "
-            f"status={self._status.value} "
-            f"account={self._account_email or 'unknown'}>"
-        )

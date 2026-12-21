@@ -107,10 +107,10 @@ here; see ``vector_store`` module documentation.
 """
 
 from __future__ import annotations
+from src.common.env_parse import env_str as _env
 
 import argparse
 import json
-import os
 import sys
 import tempfile
 import time
@@ -455,11 +455,6 @@ class ProviderSpec:
     model: str
     source: str
     note: Optional[str] = None
-
-
-def _env(name: str, default: Optional[str] = None) -> Optional[str]:
-    value = (os.environ.get(name) or "").strip()
-    return value or default
 
 
 def ollama_base_url(base_url: Optional[str] = None) -> str:

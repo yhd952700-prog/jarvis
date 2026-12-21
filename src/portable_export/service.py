@@ -40,6 +40,9 @@ from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from .sentinel import assert_clean
+from src.common.safe_name import safe_file_name as _safe_name
+from src.common.csv_guard import csv_safe_cell as _csv_cell
+from src.common.atomic_write import fsync_directory as _fsync_dir
 
 #: 导出格式标识与版本。格式文档：docs/portable-export-format.md。
 FORMAT_NAME = "jarvis.portable-export"
@@ -203,18 +206,6 @@ def _csv_bytes(header: List[str], rows: List[List[Any]]) -> bytes:
     for row in rows:
         writer.writerow([_csv_cell(value) for value in row])
     return stream.getvalue().encode("utf-8")
-
-
-def _csv_cell(value: Any) -> Any:
-    """防 CSV 公式注入（与 data_portability 同口径）。"""
-    if isinstance(value, str) and value[:1] in ("=", "+", "-", "@", "\t", "\r"):
-        return "'" + value
-    return value
-
-
-def _safe_name(value: Any, fallback: str = "item") -> str:
-    name = re.sub(r"[^0-9A-Za-z_\u4e00-\u9fff.-]+", "-", str(value or "").strip())
-    return name.strip(".-")[:120] or fallback
 
 
 def strip_secret_fields(value: Any, path: str = "") -> Tuple[Any, List[str]]:
@@ -520,19 +511,6 @@ class ExportResult:
     directory: Path
     zip_path: Path
     manifest: Dict[str, Any]
-
-
-def _fsync_dir(path: Path) -> None:
-    try:
-        fd = os.open(str(path), os.O_RDONLY)
-    except OSError:
-        return
-    try:
-        os.fsync(fd)
-    except OSError:
-        pass
-    finally:
-        os.close(fd)
 
 
 def build_zip_bytes(assembled: AssembledExport) -> bytes:

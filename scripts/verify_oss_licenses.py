@@ -149,7 +149,7 @@ _LICENSE_FILE_MARKERS = (
 def _license_from_distinfo(dist_info: Path) -> str:
     """只有 METADATA 缺 License 字段时才用：从随包许可证文本里实测许可证族。
 
-    `taskiq-dependencies 1.5.7` 就是这种情况（元数据无字段，包内有 MIT 文本）。
+    有些包就是这种情况（元数据无字段，包内有许可证文本）。
     这里只做「文本 -> 已知许可证」的机械判定，不臆测。
     """
     texts = []

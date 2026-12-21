@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any, List
 from urllib.parse import urlparse
 
+from src.common.close_context import CloseContextMixin
 from src.tasks._queue_paths import resolve_sqlite_store
 
 
@@ -73,7 +74,7 @@ class ProviderMetric:
     success_rate: float
 
 
-class ProviderMetricsRepository:
+class ProviderMetricsRepository(CloseContextMixin):
     """Small SQLite-backed repository for provider metrics.
 
     Connection-surface consolidation (round 15): a single SQLite connection is
@@ -207,12 +208,6 @@ class ProviderMetricsRepository:
                 conn.close()
             finally:
                 self._conn = None
-
-    def __enter__(self) -> "ProviderMetricsRepository":
-        return self
-
-    def __exit__(self, *exc_info: Any) -> None:
-        self.close()
 
     def __del__(self) -> None:
         try:

@@ -61,7 +61,9 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from src._time import utc_now
 from src.ai.workspace import WorkspaceViolation, resolve_in_workspace, workspace_root
-from src.common.data_paths import resolve_store_path
+from src.common.close_context import CloseContextMixin
+from src.common.data_paths import workspace_store_path
+from src.common.sqlite_store import SqliteCloseMixin
 from src.common.sqlite_no_mmap import apply_no_mmap
 
 __all__ = [
@@ -111,14 +113,7 @@ def default_index_path() -> str:
     ``JARVIS_WORKSPACE_ROOT`` > ``JARVIS_DATA_DIR`` > ``<repo_root>``
     （与执行 journal / 目标历史同一套解析，见 ``src.common.data_paths``）。
     """
-    repo_root = os.path.dirname(
-        os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    )
-    return resolve_store_path(
-        "jarvis_artifacts.db",
-        os.path.join(repo_root, ".jarvis_artifacts.db"),
-        workspace=True,
-    )
+    return workspace_store_path("jarvis_artifacts.db")
 
 
 def rewrite_workspace_paths(
@@ -258,7 +253,7 @@ def _row_to_record(row: sqlite3.Row) -> ArtifactRecord:
     )
 
 
-class ArtifactIndex:
+class ArtifactIndex(SqliteCloseMixin, CloseContextMixin):
     """SQLite 支撑的产物写入观测索引。线程安全（单连接 + RLock）。"""
 
     def __init__(self, db_path: str) -> None:
@@ -506,15 +501,16 @@ class ArtifactIndex:
     # ------------------------------------------------------------------ #
     # 反查
     # ------------------------------------------------------------------ #
-    def artifacts_for_execution(
-        self, execution_id: str, *, latest_only: bool = True
+    def _artifacts_for(
+        self, column: str, value: str, *, latest_only: bool = True
     ) -> List[ArtifactRecord]:
-        """给定一次执行，它产出了哪些文件（默认每条路径只取最新一次写入）。"""
+        """artifacts_for_execution/goal 唯一判定（backend-five22）：
+        列名只来自内部常量绑定；latest_only 每路径只取最新写入。"""
         with self._lock:
             rows = self._conn.execute(
-                "SELECT * FROM artifact_writes WHERE execution_id = ?"
+                f"SELECT * FROM artifact_writes WHERE {column} = ?"
                 " ORDER BY version DESC",
-                (execution_id,),
+                (value,),
             ).fetchall()
         records = [_row_to_record(r) for r in rows]
         if not latest_only:
@@ -527,28 +523,20 @@ class ArtifactIndex:
             seen.add(rec.path)
             out.append(rec)
         return out
+
+    def artifacts_for_execution(
+        self, execution_id: str, *, latest_only: bool = True
+    ) -> List[ArtifactRecord]:
+        """给定一次执行，它产出了哪些文件（默认每条路径只取最新一次写入）。"""
+        return self._artifacts_for(
+            "execution_id", execution_id, latest_only=latest_only)
 
     def paths_for_execution(self, execution_id: str) -> List[str]:
         """只要路径列表（便于和 ``goal_entry["artifacts"]`` 直接对比）。"""
         return [rec.path for rec in self.artifacts_for_execution(execution_id)]
 
     def artifacts_for_goal(self, goal_id: str, *, latest_only: bool = True) -> List[ArtifactRecord]:
-        with self._lock:
-            rows = self._conn.execute(
-                "SELECT * FROM artifact_writes WHERE goal_id = ? ORDER BY version DESC",
-                (goal_id,),
-            ).fetchall()
-        records = [_row_to_record(r) for r in rows]
-        if not latest_only:
-            return records
-        seen: set[str] = set()
-        out: List[ArtifactRecord] = []
-        for rec in records:
-            if rec.path in seen:
-                continue
-            seen.add(rec.path)
-            out.append(rec)
-        return out
+        return self._artifacts_for("goal_id", goal_id, latest_only=latest_only)
 
     def artifacts_for_task(self, task_id: str) -> List[ArtifactRecord]:
         with self._lock:
@@ -661,15 +649,6 @@ class ArtifactIndex:
                 " WHERE execution_id IS NOT NULL"
             ).fetchone()[0]
         return {"writes": int(total), "paths": int(paths), "executions": int(executions)}
-
-    def close(self) -> None:
-        self._conn.close()
-
-    def __enter__(self) -> "ArtifactIndex":
-        return self
-
-    def __exit__(self, *_exc: Any) -> None:
-        self.close()
 
 
 def _default_workspace_root() -> str:

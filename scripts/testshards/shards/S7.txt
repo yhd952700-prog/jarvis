@@ -44,7 +44,6 @@ tests/test_knowledge_live.py
 tests/test_knowledge_memory.py
 tests/test_l10k.py
 tests/test_lan_relay.py
-tests/test_langgraph_workflow.py
 tests/test_lcore.py
 tests/test_load_soak_probe.py
 tests/test_local_tool_execution.py
@@ -63,6 +62,4 @@ tests/test_network_gateway.py
 tests/test_observability.py
 tests/test_ocr_status_round2.py
 tests/test_org_cost_backup.py
-tests/test_organization.py
-tests/test_organization_comprehensive.py
 tests/test_orm_storage.py

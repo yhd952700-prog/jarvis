@@ -76,11 +76,12 @@ Contract
   legacy console bundle (its hashed ``/assets/*`` stay reachable), and an
   unknown path falls back to the ui2 shell. The legacy console keeps its
   own prefix: ``/console/*`` always serves the old bundle, and ``/ui2``
-  stays as the workbench alias (mounted separately). Setting
-  ``JARVIS_DEFAULT_ENTRY=console`` rolls the root entry back to the legacy
-  console exactly as before. If the preferred bundle is missing, the other
-  one serves instead and a warning is logged -- never a silent swap, and
-  no API route is removed or shadowed either way.
+  stays as the workbench alias (mounted separately). The rollback env
+  ``JARVIS_DEFAULT_ENTRY`` was removed (patch-zero s1, 2026-12-21): it
+  no longer rolls the root back, it is only recorded in the retirement
+  observation so residual deployments stay visible. If the ui2 bundle
+  is missing, the legacy bundle serves instead and a warning is logged
+  -- never a silent swap, and no API route is removed or shadowed.
 """
 from __future__ import annotations
 
@@ -89,10 +90,11 @@ import logging
 import os
 import re
 import threading
+import time
 from typing import Optional
 
 from fastapi import FastAPI, Request
-from fastapi.responses import HTMLResponse, JSONResponse
+from fastapi.responses import HTMLResponse, JSONResponse, Response
 
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.staticfiles import StaticFiles
@@ -225,7 +227,7 @@ def _has_entry_page(candidate: Path) -> bool:
     # it worked.
     logger.warning(
         "console build output at %s has no index.html -- not serving it "
-        "(build it with `node console-src/scripts/stage.mjs`)", candidate,
+        "(legacy bundle is retirement-observed; ui2 is the authority)", candidate,
     )
     return False
 
@@ -245,7 +247,7 @@ def resolve_console_dist() -> Optional[Path]:
     1. ``JARVIS_CONSOLE_DIST`` when set -- explicit configuration wins, and
        a bad explicit value is refused (never silently overridden).
     2. The source-tree default, ``console/`` -- the tracked canonical dist
-       (built from ``console-src/`` via ``node console-src/scripts/stage.mjs``).
+       (legacy bundle, retirement-observed; ui2 is the authority).
     3. The installed-payload layout, ``<程序根>/console`` -- v10 走查 V10-F1:
        the desktop service's ``-c`` bootstrap (and any launcher that does not
        set the env var) must still find the console instead of serving the
@@ -316,28 +318,36 @@ def _warm_static_in_thread() -> threading.Thread:
 #: UI/UX 2.0 工作台目录环境覆盖（安装版可指向打包内目录）。
 UI2_DIR_ENV = "JARVIS_UI2_DIR"
 
-#: 默认入口开关：``ui2``（默认，根路径直达 2.0 工作台）或 ``console``
-#: （回滚：根路径恢复旧驾驶舱，行为与切换前一致）。
+#: 已移除的回滚 env 名。只保留名字供观察核销残留部署，绝不生效：
+#: 根入口恒为 ui2（ui2 缺失时的旧包兜底是缺失回落，不是回滚开关）。
 DEFAULT_ENTRY_ENV = "JARVIS_DEFAULT_ENTRY"
 
 
-def resolve_default_entry() -> str:
-    """返回默认入口 ``"ui2"`` 或 ``"console"``。
+def rollback_env_configured() -> bool:
+    """残留部署是否仍设回滚 env（只记录，不生效）。"""
+    return (os.environ.get(DEFAULT_ENTRY_ENV) or "").strip().lower() == "console"
 
-    未设置或 ``ui2`` → 2.0 工作台；``console`` → 回滚旧驾驶舱。无法识别
-    的值不静默吞掉：记警告并按默认 ``ui2`` 处理，避免一个拼写错误把
-    入口悄悄切到谁都没预期的那一侧还无日志可查。
+
+def resolve_default_entry() -> str:
+    """返回默认入口，恒 ``"ui2"``（回滚 env 已移除）。
+
+    残留 ``JARVIS_DEFAULT_ENTRY=console`` 不静默吞掉：记警告并按
+    ui2 处理，观察读数 ``rollback_env_configured`` 同步可见，删除批
+    据此核销仍在设该 env 的部署。无法识别的值同理警告。
     """
     raw = (os.environ.get(DEFAULT_ENTRY_ENV) or "").strip().lower()
-    if raw in ("", "ui2"):
-        return "ui2"
     if raw == "console":
-        return "console"
-    logger.warning(
-        "%s=%r 无法识别（只认 ui2 / console）——默认入口按 ui2 处理",
-        DEFAULT_ENTRY_ENV,
-        raw,
-    )
+        logger.warning(
+            "%s=console 回滚开关已移除——根入口保持 ui2，"
+            "请从部署配置删除该 env",
+            DEFAULT_ENTRY_ENV,
+        )
+    elif raw not in ("", "ui2"):
+        logger.warning(
+            "%s=%r 无法识别（回滚开关已移除）——默认入口按 ui2 处理",
+            DEFAULT_ENTRY_ENV,
+            raw,
+        )
     return "ui2"
 
 
@@ -375,8 +385,7 @@ class _Ui2StaticFiles(StaticFiles):
             # 入口外壳与根入口同口径 no-store：升级后绝不回放旧资产清单
             # （cache_control_for 对 index.html 亦为 no-store）。
             response.headers["Cache-Control"] = "no-store"
-        elif name in ("sw.js", "manifest.webmanifest",
-                      "adapter.js", "rig-engine.js"):
+        elif name in ("sw.js", "manifest.webmanifest", "rig-engine.js"):
             response.headers["Cache-Control"] = "no-cache, must-revalidate"
         if name == "sw.js":
             response.headers["Service-Worker-Allowed"] = "/ui2/"
@@ -388,6 +397,135 @@ def _register_manifest_mime() -> None:
     import mimetypes
 
     mimetypes.add_type("application/manifest+json", ".webmanifest")
+
+
+#: 删除门最短观察窗（秒）：满窗 + 旧包在位 + 双归零才 ready。
+#: 离线未知不算零——旧包缺席/未挂载时零命中只是没在观察，
+#: 绝不构成可删证据（patch-zero s1 步1 落定方案）。
+LEGACY_OBSERVATION_MIN_WINDOW_S = 30 * 24 * 3600
+
+_CLIENT_VERSION_RE = re.compile(r"(?:Jarvis|jarvis)[ /]([0-9]+(?:\.[0-9]+){1,3})")
+_VERSION_VALUE_RE = re.compile(r"^[0-9]+(?:\.[0-9]+){1,3}$")
+_MAX_CLIENT_VERSION_BUCKETS = 32
+_LOOPBACK_HOSTS = frozenset({"127.0.0.1", "::1", "localhost", "testclient"})
+
+
+def _client_version(request: Request) -> str:
+    """客户端版本分桶：显式头优先，其次 UA 中的 Jarvis/x.y，余 unknown。"""
+    for header in ("x-jarvis-client-version", "x-client-version"):
+        raw = (request.headers.get(header) or "").strip()
+        if _VERSION_VALUE_RE.match(raw):
+            return raw
+    match = _CLIENT_VERSION_RE.search(request.headers.get("user-agent") or "")
+    return match.group(1) if match else "unknown"
+
+
+def _is_internal_hit(request: Request) -> bool:
+    """内部引用判定：回环客户端、内部头、或同源旧面 referer。
+
+    外部客户端直达旧入口与内部页面/脚本引用旧入口处置不同
+    （前者等客户端升级，后者改内部引用），观察必须分开计数。
+    """
+    if (request.headers.get("x-jarvis-internal") or "").strip() == "1":
+        return True
+    host = getattr(getattr(request, "client", None), "host", "") or ""
+    if host in _LOOPBACK_HOSTS:
+        return True
+    referer = request.headers.get("referer") or ""
+    return "/console" in referer or referer.rstrip("/").endswith("/ui2")
+
+
+def legacy_console_observation(app: FastAPI) -> dict:
+    """console 退役观察核销读数（步2 删除门唯一读法，全路径）。
+
+    调用次数：``prefix_hits``（``/console/*``，含非 GET）+
+    ``root_fallback_hits``（根路径旧资产供数）= ``total_hits``；
+    内部/外部引用分计 ``internal_hits``/``external_hits``；
+    ``client_versions`` 按客户端版本分桶；最后调用落
+    ``last_hit_at``/``last_hit_surface``/``last_hit_method``/
+    ``last_hit_path``/``last_client_version``。
+    ``configured_entry`` 恒 ui2（回滚 env 已移除），残留部署看
+    ``rollback_env_configured``；``default_entry`` 是实际生效入口
+    （ui2 缺失回落旧包时为 console，与回滚开关无关）。
+    ``legacy_bundle_present`` 区分「旧包在位无人访问」与「旧包
+    缺席、根回落不可能发生」；后者 ``offline_unknown=True``，
+    双归零不证明无人依赖旧入口。``console_dist_configured`` 记录
+    挂载时 ``JARVIS_CONSOLE_DIST`` 是否显式配置（只记布尔）。
+    ``observation_started_at`` 是本进程观察窗起点（首次挂载落定、
+    重挂载不重置）；``deletion_gate`` 综合判定：未挂载/旧包缺席
+    = ``unknown_offline``（离线未知不算零）、有命中 =
+    ``blocked_hits``、观察窗不足 = ``blocked_window``、满窗在位
+    双归零才 ``ready``。Hughes 裁定不等归零是门外裁量，不在此
+    读数内冒充 ready。
+    """
+    state = getattr(app, "state", None)
+    prefix_hits = int(getattr(state, "legacy_console_hits", 0) or 0)
+    root_hits = int(getattr(state, "legacy_console_root_hits", 0) or 0)
+    total_hits = prefix_hits + root_hits
+    bundle_present = bool(getattr(state, "legacy_bundle_present", False))
+    started_at = getattr(
+        state, "legacy_console_observation_started_at", None)
+    # 整秒：双读者（startup/api-usage）同源读数须可逐字相等核销，
+    # 浮点抖动会让同一真相读出两个值。
+    window_s = (
+        int(max(0.0, time.time() - float(started_at)))
+        if started_at is not None else None
+    )
+    offline_unknown = started_at is None or not bundle_present
+    reasons: list = []
+    if started_at is None:
+        status = "unknown_offline"
+        reasons.append("observation_not_mounted")
+    elif not bundle_present:
+        status = "unknown_offline"
+        reasons.append("legacy_bundle_absent_offline_unknown_not_zero")
+    elif total_hits > 0:
+        status = "blocked_hits"
+        reasons.append(f"legacy_hits={total_hits}")
+    elif window_s is None or window_s < LEGACY_OBSERVATION_MIN_WINDOW_S:
+        status = "blocked_window"
+        reasons.append("observation_window_below_minimum")
+    else:
+        status = "ready"
+    if bool(getattr(state, "rollback_env_configured", False)):
+        reasons.append("rollback_env_still_configured_ignored")
+    return {
+        "prefix_hits": prefix_hits,
+        "root_fallback_hits": root_hits,
+        "total_hits": total_hits,
+        "internal_hits": int(
+            getattr(state, "legacy_console_internal_hits", 0) or 0),
+        "external_hits": int(
+            getattr(state, "legacy_console_external_hits", 0) or 0),
+        "client_versions": dict(
+            getattr(state, "legacy_console_client_versions", {}) or {}),
+        "last_hit_at": getattr(state, "legacy_console_last_hit_at", None),
+        "last_hit_surface": getattr(
+            state, "legacy_console_last_hit_surface", None),
+        "last_hit_method": getattr(
+            state, "legacy_console_last_hit_method", None),
+        "last_hit_path": getattr(
+            state, "legacy_console_last_hit_path", None),
+        "last_client_version": getattr(
+            state, "legacy_console_last_client_version", None),
+        "default_entry": getattr(state, "default_entry", None),
+        "configured_entry": getattr(
+            state, "configured_default_entry", None),
+        "rollback_env_configured": bool(
+            getattr(state, "rollback_env_configured", False)),
+        "legacy_bundle_present": bundle_present,
+        "console_dist_configured": bool(
+            getattr(state, "console_dist_configured", False)),
+        "observation_started_at": started_at,
+        "observation_window_s": window_s,
+        "offline_unknown": offline_unknown,
+        "deletion_gate": {
+            "ready": status == "ready",
+            "status": status,
+            "reasons": reasons,
+            "min_window_s": LEGACY_OBSERVATION_MIN_WINDOW_S,
+        },
+    }
 
 
 def mount_console(
@@ -412,9 +550,9 @@ def mount_console(
 
     Default entry (see module contract): ui2 first, legacy console assets
     second, unknown paths to the ui2 shell; ``/console/*`` always the legacy
-    bundle; ``JARVIS_DEFAULT_ENTRY=console`` rolls the root back to the
-    legacy console only. A missing preferred bundle falls back to the other
-    one with a warning -- the swap is logged, never silent.
+    bundle. The rollback env was removed and never rolls the root back.
+    A missing ui2 bundle falls back to the legacy bundle with a warning
+    -- the swap is logged, never silent.
     """
     entry = resolve_default_entry()
     if dist is not None:
@@ -434,10 +572,8 @@ def mount_console(
         if resolved is not None
         else None
     )
-    # ui2 只在默认入口需要它时解析：回滚模式（console）下根路径行为与
-    # 切换前逐字一致，ui2 资产不进根回落（/ui2 别名由 mount_ui2_workbench
-    # 独立挂载，不受影响）；仅当旧 console 本体缺失时才拿 ui2 兜底，
-    # 保证「回滚开关 + 旧包没打」时仍有界面而不是中文 404。
+    # 根入口恒 ui2（回滚 env 已移除）；ui2 缺失时旧 console 兜底
+    # 根路径并计数（缺失回落，不是回滚开关），保证仍有界面。
     ui2_resolved = resolve_ui2_dir(ui2_dir)
     ui2_static = (
         _Ui2StaticFiles(directory=str(ui2_resolved), html=True)
@@ -454,39 +590,23 @@ def mount_console(
             or Path(__file__).resolve().parents[2] / "ui2-workbench",
             UI2_DIR_ENV,
         )
-    if entry == "console" and console_static is None and ui2_static is not None:
-        logger.warning(
-            "默认入口已回滚为 console 但未找到旧 console 构建产物（已检查 "
-            "%s）——回落 ui2 工作台服务根路径；构建方式：执行 node "
-            "console-src/scripts/stage.mjs，或用 %s 指向含 index.html "
-            "的目录后重启",
-            os.environ.get(CONSOLE_DIST_ENV) or DEFAULT_CONSOLE_DIST,
-            CONSOLE_DIST_ENV,
-        )
     if console_static is None and ui2_static is None:
         logger.warning(
-            "未找到控制台构建产物（已检查 %s）且未找到 ui2 工作台——网关仅"
-            "提供 API；浏览器访问非 API 路径会收到中文提示。构建方式：执行 "
-            "node console-src/scripts/stage.mjs 构建，或用 %s / %s 指向含 "
-            "index.html 的目录后重启",
+            "未找到旧 console 构建产物（已检查 %s）且未找到 ui2 工作台——"
+            "网关仅提供 API；浏览器访问非 API 路径会收到中文提示。"
+            "可用 %s / %s 指向含 index.html 的目录后重启",
             os.environ.get(CONSOLE_DIST_ENV) or DEFAULT_CONSOLE_DIST,
             CONSOLE_DIST_ENV,
             UI2_DIR_ENV,
         )
     _register_manifest_mime()
 
-    # 根/未知路径的候选顺序。回滚模式只认旧 console（本体缺失时才 ui2
-    # 兜底，见上）；ui2 模式 ui2 优先、旧 console 资产其次，外壳取
-    # 第一个可用候选。
-    if entry == "ui2":
-        root_candidates = [
-            ("ui2", ui2_static, ui2_resolved),
-            ("console", console_static, resolved),
-        ]
-    elif console_static is not None:
-        root_candidates = [("console", console_static, resolved)]
-    else:
-        root_candidates = [("ui2", ui2_static, ui2_resolved)]
+    # 根/未知路径候选顺序恒 ui2 优先、旧 console 资产其次（计数），
+    # 外壳取第一个可用候选；无回滚模式。
+    root_candidates = [
+        ("ui2", ui2_static, ui2_resolved),
+        ("console", console_static, resolved),
+    ]
     root_candidates = [c for c in root_candidates if c[1] is not None]
     root_dir = root_candidates[0][2] if root_candidates else None
 
@@ -498,9 +618,8 @@ def mount_console(
                 "detail": {
                     "code": "CONSOLE_NOT_BUILT",
                     "message": (
-                        "控制台构建产物不存在：请执行 node console-src/scripts/stage.mjs "
-                        "构建（或用 JARVIS_CONSOLE_DIST / JARVIS_UI2_DIR 指向含 "
-                        "index.html 的目录）后重启网关。"
+                        "界面构建产物不存在：请用 JARVIS_UI2_DIR 指向含 "
+                        "index.html 的 ui2 工作台目录后重启网关。"
                     ),
                 }
             },
@@ -510,8 +629,7 @@ def mount_console(
         """缺失静态资源真 404：绝不用外壳顶上（白屏而日志全绿的故障 6）。"""
         logger.warning(
             'evt=console.asset.missing path=%s method=%s action="缺少'
-            '构建产物：执行 node console-src/scripts/stage.mjs 构建后'
-            '重新部署（或检查 JARVIS_CONSOLE_DIST / JARVIS_UI2_DIR）"',
+            '构建产物：重新部署 ui2 工作台（或检查 JARVIS_UI2_DIR）"',
             path,
             method,
         )
@@ -530,10 +648,10 @@ def mount_console(
     def _serve_ui2_shell(request: Request):
         """根入口的 ui2 外壳：注入 ``<base href="/">`` 后返回。
 
-        ui2 外壳用相对引用（``adapter.js``、``rig/rig-engine.js``、
+        ui2 外壳用相对引用（``rig/rig-engine.js``、
         ``rig/assets/...``），在 ``/ui2/`` 下靠挂载前缀解析；搬到根
         入口后，单段未知路径（如 ``/approvals``）相对解析仍落根，
-        但深层未知路径（``/a/b``）会解析到 ``/a/adapter.js`` 而断。
+        但深层未知路径（``/a/b``）会解析到 ``/a/rig/...`` 而断。
         服务端注入 base 把相对引用钉回根，不改 ``index.html`` 本体
         （``/ui2`` 别名与单文件版不受影响）。外壳一律 ``no-store``：
         升级后必须拿到新外壳，旧外壳会引用旧资产清单。
@@ -572,6 +690,49 @@ def mount_console(
         _mark_first_screen(request)
         return _apply_cache_control(response, cache_path)
 
+    def _record_legacy_hit(surface: str, request: Request) -> None:
+        """旧入口命中唯一计数点（退役观察全路径）。
+
+        分面计数（prefix/root_fallback）+ 内部/外部引用 + 客户端
+        版本分桶 + 最后调用，全部在此落账，三条命中路径（旧前缀
+        GET、旧前缀非 GET、根回落）无一绕过；进程内只警告一次。
+        """
+        state = app.state
+        if surface == "prefix":
+            state.legacy_console_hits = int(
+                getattr(state, "legacy_console_hits", 0) or 0) + 1
+        else:
+            state.legacy_console_root_hits = int(
+                getattr(state, "legacy_console_root_hits", 0) or 0) + 1
+        if _is_internal_hit(request):
+            state.legacy_console_internal_hits = int(
+                getattr(state, "legacy_console_internal_hits", 0) or 0) + 1
+        else:
+            state.legacy_console_external_hits = int(
+                getattr(state, "legacy_console_external_hits", 0) or 0) + 1
+        version = _client_version(request)
+        buckets = dict(
+            getattr(state, "legacy_console_client_versions", {}) or {})
+        if version not in buckets and len(buckets) >= _MAX_CLIENT_VERSION_BUCKETS:
+            version = "other"
+        buckets[version] = int(buckets.get(version, 0) or 0) + 1
+        state.legacy_console_client_versions = buckets
+        state.legacy_console_last_hit_at = time.time()
+        state.legacy_console_last_hit_surface = surface
+        state.legacy_console_last_hit_method = str(
+            request.scope.get("method") or "").upper()
+        state.legacy_console_last_hit_path = str(
+            request.scope.get("path") or "")
+        state.legacy_console_last_client_version = version
+        total = int(getattr(state, "legacy_console_hits", 0) or 0) + int(
+            getattr(state, "legacy_console_root_hits", 0) or 0)
+        if total == 1:
+            logger.warning(
+                "旧 console 入口被访问（退役观察计数开始，surface=%s）；"
+                "ui2 是唯一前端权威，默认入口在根路径",
+                surface,
+            )
+
     async def console_fallback(request: Request, exc: StarletteHTTPException):
         """仅接管"浏览器导航的 404"；其余返回 ``None`` 交给下一个处理器。
 
@@ -583,6 +744,15 @@ def mount_console(
         """
         path = str(request.scope.get("path") or "")
         method = str(request.scope.get("method") or "").upper()
+        # 动态路由观察盲区（patch3 分片1）：非 GET/HEAD 命中旧前缀
+        # 同样证明仍有客户端指着旧入口，删除门双归零不得漏计；
+        # 计数后仍返回 None 保 JSON 404，不拿外壳顶 API 写请求。
+        _rel_early = path.lstrip("/")
+        if exc.status_code == 404 and method not in ("GET", "HEAD") \
+                and (_rel_early == "console"
+                     or _rel_early.startswith("console/")):
+            _record_legacy_hit("prefix", request)
+            return None
         # Only a browser navigation is a client-side route. A non-GET/HEAD
         # request under an unknown path is an API call that missed, and must
         # keep its JSON 404 -- handing it an HTML page would be the same class
@@ -607,7 +777,11 @@ def mount_console(
         rel = path.lstrip("/")
         # /console/* 永远是旧驾驶舱（默认入口切 ui2 后它的保留前缀）。
         # 显式点名旧包而旧包缺失时诚实 404 提示，不拿 ui2 外壳冒充。
+        # 退役观察（docs/console-retirement-20261219.md）：旧前缀命中计数
+        # 落 app.state.legacy_console_hits，进程内只警告一次——删除批以
+        # 观察归零为门，不靠猜测无人再用旧入口。
         if rel == "console" or rel.startswith("console/"):
+            _record_legacy_hit("prefix", request)
             if console_static is None:
                 return _not_built()
             sub = rel[len("console"):].lstrip("/") or "index.html"
@@ -620,16 +794,40 @@ def mount_console(
             return await _try_serve(
                 console_static, "index.html", request, "index.html"
             )
+        # 根 SW 注销策略（十查·Worker 定版）：旧 console 包缺失
+        # （删树批状态）时，根 /sw.js 供自注销脚本——旧注册（scope /）
+        # 更新检查拿到它即清 jarvis-shell-/jarvis-asset- 旧缓存并
+        # unregister，不再回放旧外壳；ui2 SW 在 /ui2/sw.js（scope
+        # /ui2/）独立注册，不受影响。旧包在位时行为不变。
+        if rel == "sw.js" and console_static is None:
+            return Response(
+                content=(
+                    "self.addEventListener('install',function(e){"
+                    "self.skipWaiting();});"
+                    "self.addEventListener('activate',function(e){"
+                    "e.waitUntil(caches.keys().then(function(keys){"
+                    "return Promise.all(keys.filter(function(k){"
+                    "return k.indexOf('jarvis-shell-')===0||"
+                    "k.indexOf('jarvis-asset-')===0;})"
+                    ".map(function(k){return caches.delete(k);}));})"
+                    ".then(function(){return self.registration"
+                    ".unregister();}));});"
+                ),
+                media_type="application/javascript",
+                headers={"Cache-Control": "no-cache, must-revalidate"},
+            )
         if not root_candidates:
             return _not_built()
-        # 根外壳本身：ui2 模式注入 base 后返回（见 _serve_ui2_shell）；
-        # 回滚模式走旧 console 静态文件，与切换前一致。
+        # 根外壳本身：ui2 注入 base 后返回（见 _serve_ui2_shell）；
+        # ui2 缺失回落时走旧 console 静态文件。
         if rel in ("", "index.html") and root_candidates[0][0] == "ui2":
             return _serve_ui2_shell(request)
-        # 先 ui2 静态、再旧 console 资产（回滚模式只有旧 console 一家）。
+        # 先 ui2 静态、再旧 console 资产（根回落计数）。
         for _name, static, _dir in root_candidates:
             served = await _try_serve(static, rel, request, path)
             if served is not None:
+                if _name == "console":
+                    _record_legacy_hit("root_fallback", request)
                 return served
         # A missing static asset is NOT a client-side route. Returning the
         # shell here is what turned "build output incomplete" into a白屏
@@ -641,9 +839,14 @@ def mount_console(
         # 保证升级后拿到的是新的资产引用清单。
         if root_candidates[0][0] == "ui2":
             return _serve_ui2_shell(request)
-        return await _try_serve(
+        # ui2 缺失回落深链外壳同样是旧包在根路径供数：
+        # 此前这条路径不计数，观察双归零会漏掉深链流量（退役步2）。
+        served = await _try_serve(
             root_candidates[0][1], "index.html", request, "index.html"
         )
+        if served is not None:
+            _record_legacy_hit("root_fallback", request)
+        return served
 
     # 链住原有处理器：真实网关这里是 main.py 的结构化／脱敏处理器，裸 FastAPI
     # 这里是框架默认处理器。只“问一句”而不替换，脱敏与 JSON 形状因此完全不变。
@@ -665,16 +868,56 @@ def mount_console(
 
     app.add_exception_handler(StarletteHTTPException, console_http_error_handler)
 
+    # 退役观察计数核销面（步2）：计数进程内单调递增，删除门以
+    # legacy_console_observation() 的 deletion_gate 为准（离线未知
+    # 不算零）。双包都缺失时也必须初始化——否则「未挂载观察」与
+    # 「观察归零」读数无从区分，/console/* 命中诚实 404 的计数也
+    # 无处落。configured_entry 恒 ui2（回滚 env 已移除，残留看
+    # rollback_env_configured），default_entry 为实际生效入口。
+    app.state.legacy_console_hits = int(
+        getattr(app.state, "legacy_console_hits", 0) or 0
+    )
+    app.state.legacy_console_root_hits = int(
+        getattr(app.state, "legacy_console_root_hits", 0) or 0
+    )
+    app.state.legacy_console_internal_hits = int(
+        getattr(app.state, "legacy_console_internal_hits", 0) or 0
+    )
+    app.state.legacy_console_external_hits = int(
+        getattr(app.state, "legacy_console_external_hits", 0) or 0
+    )
+    if not isinstance(
+        getattr(app.state, "legacy_console_client_versions", None), dict
+    ):
+        app.state.legacy_console_client_versions = {}
+    app.state.rollback_env_configured = rollback_env_configured()
+    # 观察窗起点与两计数同寿命：首次挂载落定，重挂载保留原起点，
+    # 否则重挂载会把已观察时长清零、双归零证据被人为缩短。
+    if getattr(app.state, "legacy_console_observation_started_at", None) is None:
+        app.state.legacy_console_observation_started_at = time.time()
+    app.state.configured_default_entry = entry
+    app.state.default_entry = (
+        root_candidates[0][0] if root_candidates else None
+    )
+    app.state.legacy_bundle_present = resolved is not None
+    app.state.console_dist_configured = bool(
+        (os.environ.get(CONSOLE_DIST_ENV) or "").strip()
+    )
+    # 观察核销读法注册到 app.state（同 console_fallback 先例）：消费方
+    # （startup 回环面）经 provider 读同一唯一读法，不必 import 本模块
+    # ——否则退役观察面本身反增树外引用文件（第十二批片B 实测 +1）。
+    app.state.legacy_console_observation_provider = (
+        lambda: legacy_console_observation(app)
+    )
+    app.state.console_dist = str(resolved) if resolved is not None else None
+    app.state.ui2_dir = (
+        str(ui2_resolved) if ui2_resolved is not None else None
+    )
     if root_candidates:
         app.state.console_fallback = console_fallback
         app.state.console_static_warm_thread = _warm_static_in_thread()
         # 诊断面：实际生效的默认入口与两套目录（回落时与配置意图不同，
         # 排障时以这里为准，不靠猜环境变量）。
-        app.state.default_entry = root_candidates[0][0]
-        app.state.console_dist = str(resolved) if resolved is not None else None
-        app.state.ui2_dir = (
-            str(ui2_resolved) if ui2_resolved is not None else None
-        )
         logger.info(
             "default entry %s installed (root from %s, legacy console at "
             "/console/ from %s)",

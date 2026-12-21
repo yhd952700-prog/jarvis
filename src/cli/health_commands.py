@@ -18,11 +18,6 @@ from datetime import datetime, timedelta
 from enum import Enum
 from typing import Any, Dict, List, Optional
 
-try:  # psutil is a declared dependency (requirements.txt / pyproject.toml).
-    import psutil as _psutil
-except ImportError:  # pragma: no cover - degraded environment
-    _psutil = None
-
 # Components below have no live probe wired in this module, so their
 # status must NOT be reported as healthy. They are "unknown" until a
 # real probe is wired for each of them.
@@ -31,37 +26,81 @@ _UNPROBED_MESSAGE = (
     "status is not verified"
 )
 
-# Disk is reported degraded once usage reaches this fraction; the
-# measurement itself (shutil.disk_usage) is real, the threshold is an
-# operational choice, not a measured value.
-_DISK_DEGRADED_USAGE = 0.90
+# Health judgement (overall priority, counts, readiness,
+# liveness, probe tiering incl. the disk usage boundary,
+# history filtering/slicing) is the TypeScript core's sole
+# authority (sidecar/src/health-judgement.ts, IPC
+# health.judgement); this module is the adapter: component
+# registry, probe execution, messages, timestamps and
+# rendering stay Python, only typed facts cross IPC
+# (status enum strings, probe success, measured disk used
+# fraction, history time deltas, limit -- never a
+# component name, message, path, user text or credential).
+# Core unavailable fails closed: the call raises, no
+# health verdict is fabricated.
+
+
+def _status_fact(status: Any) -> Any:
+    """Typed IPC fact for a component status value."""
+    if isinstance(status, HealthStatus):
+        return status.value
+    if status is None or isinstance(status, (str, bool, int)):
+        return status
+    if isinstance(status, float) and status == status and abs(status) != float("inf"):
+        return status
+    return {"unrepresentable_status": True}
+
+
+def _call(method: str, params: dict[str, Any]) -> dict[str, Any]:
+    from src.dual_engine.health_judgement import GLOBAL_SPACE, default_client
+
+    return default_client().call(method, GLOBAL_SPACE, params)
+
+
+def _judge(statuses: list[Any], process_present: bool = False,
+           process_status: Any = None) -> dict[str, Any]:
+    return _call("judge", {
+        "statuses": [_status_fact(st) for st in statuses],
+        "process_present": process_present,
+        "process_status": _status_fact(process_status),
+    })
+
+
+def _probe_status(kind: str, ok: bool,
+                  used_fraction: float | None = None) -> HealthStatus:
+    if used_fraction is None:
+        fraction: Any = None
+    elif used_fraction != used_fraction:
+        fraction = {"special": "nan"}
+    elif used_fraction == float("inf"):
+        fraction = {"special": "inf"}
+    elif used_fraction == float("-inf"):
+        fraction = {"special": "-inf"}
+    else:
+        fraction = used_fraction
+    verdict = _call("probe", {
+        "probe_kind": kind, "ok": ok, "used_fraction": fraction,
+    })
+    return HealthStatus(verdict["status"])
 
 
 def _probe_process() -> ComponentHealth:
-    """Probe the current process (real measurement, psutil or stdlib)."""
+    """Probe the current process (real RSS via psutil sole authority)."""
     started = time.monotonic()
     try:
-        if _psutil is not None:
-            rss_mb = _psutil.Process().memory_info().rss / (1024 * 1024)
-            return ComponentHealth(
-                name="process",
-                status=HealthStatus.HEALTHY,
-                message=f"Process running (RSS {rss_mb:.1f} MB)",
-                response_time_ms=round((time.monotonic() - started) * 1000, 2),
-            )
-        import resource
+        from ..common.system_metrics import process_rss_bytes
 
-        rss_kb = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+        rss_mb = process_rss_bytes() / (1024 * 1024)
         return ComponentHealth(
             name="process",
-            status=HealthStatus.HEALTHY,
-            message=f"Process running (peak RSS {rss_kb / 1024:.1f} MB, psutil unavailable)",
+            status=_probe_status("process", True),
+            message=f"Process running (RSS {rss_mb:.1f} MB)",
             response_time_ms=round((time.monotonic() - started) * 1000, 2),
         )
     except Exception as exc:  # noqa: BLE001 - probe must never raise
         return ComponentHealth(
             name="process",
-            status=HealthStatus.UNKNOWN,
+            status=_probe_status("process", False),
             message=f"Process probe failed: {exc}",
         )
 
@@ -74,14 +113,14 @@ def _probe_disk() -> ComponentHealth:
         used_fraction = usage.used / usage.total if usage.total else 0.0
         return ComponentHealth(
             name="disk",
-            status=HealthStatus.DEGRADED if used_fraction >= _DISK_DEGRADED_USAGE else HealthStatus.HEALTHY,
+            status=_probe_status("disk", True, used_fraction),
             message=f"Disk {used_fraction:.1%} used ({usage.free // (1024 ** 3)} GiB free)",
             response_time_ms=round((time.monotonic() - started) * 1000, 2),
         )
     except Exception as exc:  # noqa: BLE001 - probe must never raise
         return ComponentHealth(
             name="disk",
-            status=HealthStatus.UNKNOWN,
+            status=_probe_status("disk", False),
             message=f"Disk probe failed: {exc}",
         )
 
@@ -123,7 +162,7 @@ class HealthChecker:
     """Health checker for CLI operations.
 
     Only the process itself and the local disk are really probed here
-    (psutil / shutil). The other components have no live check wired in
+    (system_metrics / shutil). The other components have no live check wired in
     this module and are reported as UNKNOWN, never as healthy.
     In production this would integrate with the real health check system
     in src.health.health_check.
@@ -163,19 +202,13 @@ class HealthChecker:
             self._history = self._history[-100:]
 
     def _compute_overall(self) -> HealthStatus:
-        """Compute overall health status from components.
+        """Overall health status from components (TS core verdict).
 
         "unknown" is never reported as "healthy": if any component is
         unprobed, the overall status is at best UNKNOWN.
         """
-        statuses = [c.status for c in self._components.values()]
-        if HealthStatus.UNHEALTHY in statuses:
-            return HealthStatus.UNHEALTHY
-        if HealthStatus.DEGRADED in statuses:
-            return HealthStatus.DEGRADED
-        if HealthStatus.UNKNOWN in statuses:
-            return HealthStatus.UNKNOWN
-        return HealthStatus.HEALTHY
+        verdict = _judge([c.status for c in self._components.values()])
+        return HealthStatus(verdict["overall"])
 
     def run_check(self) -> Dict[str, Any]:
         """Run a full health check on all components.
@@ -215,22 +248,15 @@ class HealthChecker:
         Returns:
             Dict with cached health status.
         """
-        overall = self._compute_overall()
+        verdict = _judge([c.status for c in self._components.values()])
+        counts = verdict["counts"]
         return {
-            "overall_status": overall.value,
+            "overall_status": verdict["overall"],
             "component_count": len(self._components),
-            "healthy_count": sum(
-                1 for c in self._components.values() if c.status == HealthStatus.HEALTHY
-            ),
-            "degraded_count": sum(
-                1 for c in self._components.values() if c.status == HealthStatus.DEGRADED
-            ),
-            "unhealthy_count": sum(
-                1 for c in self._components.values() if c.status == HealthStatus.UNHEALTHY
-            ),
-            "unknown_count": sum(
-                1 for c in self._components.values() if c.status == HealthStatus.UNKNOWN
-            ),
+            "healthy_count": counts["healthy"],
+            "degraded_count": counts["degraded"],
+            "unhealthy_count": counts["unhealthy"],
+            "unknown_count": counts["unknown"],
         }
 
     def list_components(self) -> Dict[str, Any]:
@@ -267,11 +293,27 @@ class HealthChecker:
         entries = list(reversed(self._history))
         if hours:
             cutoff = datetime.utcnow() - timedelta(hours=hours)
-            entries = [
-                e for e in entries
-                if datetime.fromisoformat(e.timestamp) >= cutoff
+            deltas: list[float | None] = [
+                (datetime.fromisoformat(e.timestamp) - cutoff).total_seconds()
+                for e in entries
             ]
-        entries = entries[:limit]
+        else:
+            deltas = [None] * len(entries)
+        import operator
+
+        try:
+            limit_index = operator.index(limit)
+        except TypeError:
+            raise TypeError(
+                "slice indices must be integers or None or have an "
+                "__index__ method"
+            ) from None
+        verdict = _call("history", {
+            "deltas": deltas,
+            "hours_truthy": bool(hours),
+            "limit": limit_index,
+        })
+        entries = [entries[i] for i in verdict["indices"]]
         return {
             "total": len(entries),
             "limit": limit,
@@ -296,7 +338,8 @@ class HealthChecker:
         Returns:
             Dict with liveness status.
         """
-        alive = self._components["process"].status != HealthStatus.UNHEALTHY
+        process_status = self._components["process"].status
+        alive = _judge([], True, process_status)["alive"]
         return {
             "status": "alive" if alive else "dead",
             "alive": alive,
@@ -309,19 +352,14 @@ class HealthChecker:
         Returns:
             Dict with readiness status.
         """
-        ready = all(
-            c.status == HealthStatus.HEALTHY
-            for c in self._components.values()
-        )
-        unready = [
-            name for name, comp in self._components.items()
-            if comp.status != HealthStatus.HEALTHY
-        ]
+        names = list(self._components)
+        verdict = _judge([self._components[n].status for n in names])
+        ready = verdict["ready"]
         return {
             "status": "ready" if ready else "not_ready",
             "ready": ready,
             "checked_at": datetime.utcnow().isoformat(),
-            "unready_components": unready,
+            "unready_components": [names[i] for i in verdict["unready_indices"]],
         }
 
     def set_component_status(

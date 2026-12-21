@@ -103,6 +103,10 @@ def username_fragments() -> List[str]:
 
 
 def main(argv: Optional[List[str]] = None) -> int:
+    # 同 run_multiuser_acceptance：cp1252 stdout 下中文 print 会崩。
+    from src.common.stdio import ensure_utf8_streams
+
+    ensure_utf8_streams()
     parser = argparse.ArgumentParser(description="人可读导出 E2E")
     parser.add_argument("--port-base", type=int, default=27080)
     parser.add_argument("--keep", action="store_true")
@@ -142,14 +146,14 @@ def main(argv: Optional[List[str]] = None) -> int:
         member_token = activated.get("token") or ""
 
         _, root_model = request(
-            "POST", inst.base + "/v1/models",
+            "POST", inst.base + "/api/v2/model-hub/catalog",
             {"name": "root-key", "provider": "mock", "model": "mock-1",
              "api_key": ROOT_KEY, "owner_principal": "root1"},
             token=root_token,
         )
         root_model_id = root_model.get("id") or ""
         _, member_model = request(
-            "POST", inst.base + "/v1/models",
+            "POST", inst.base + "/api/v2/model-hub/catalog",
             {"name": "member-key", "provider": "mock", "model": "mock-1",
              "api_key": MEMBER_KEY, "owner_principal": "member1"},
             token=member_token,

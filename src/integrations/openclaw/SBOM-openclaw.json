@@ -2,11 +2,11 @@
   "modules": [
     {
       "dependencies_introduced": [],
-      "feature_flag": "JARVIS_OPENCLAW_CHANNEL_ENABLED (default off)",
+      "feature_flag": "JARVIS_OPENCLAW_CHANNEL_ENABLED (default on; explicit 0/false/no/off rolls back)",
       "jarvis_path": "src/integrations/openclaw/channel_envelope.py",
       "license": "MIT",
       "license_file": "src/integrations/openclaw/LICENSE.txt (verbatim upstream LICENSE)",
-      "modifications": "Design/contract port only: unified channel envelope, routing-key to session mapping, idempotent dedupe, delivery receipts; no real channel, network, or Runtime wiring.",
+      "modifications": "Design/contract port: unified channel envelope, routing-key to session mapping, bounded LRU claim dedupe (claim/complete/release, completed-only eviction), delivery receipts; default on 2026-12-19, wired into channels inbound dedupe with durable inbox second line; no real channel or network connected by this module.",
       "notice_file": null,
       "port_type": "design/contract port (re-implemented for Jarvis; no upstream code copied)",
       "upstream_paths": [
@@ -16,35 +16,22 @@
       "wired_into": [
         "src/ai/channels.py"
       ],
-      "wiring_status": "wired: channels inbound dedupe (flag default off, fail-open)"
+      "wiring_status": "wired: channels inbound dedupe (default on, fail-open)"
     },
     {
       "dependencies_introduced": [],
-      "feature_flag": "JARVIS_OPENCLAW_BALANCED_JSON_ENABLED (default off)",
-      "jarvis_path": "src/integrations/openclaw/balanced_json.py",
-      "license": "MIT",
-      "license_file": "src/integrations/openclaw/LICENSE.txt (verbatim upstream LICENSE)",
-      "modifications": "Code-level rewrite TypeScript->Python; dataclass result and opener validation; flag gate default off; wired (feature/f-wire) into planner LLM-output parser.",
-      "notice_file": null,
-      "port_type": "rewrite (algorithm/index contract item-by-item; no TS text copied verbatim)",
-      "upstream_paths": [
-        "packages/normalization-core/src/balanced-json.ts"
-      ],
-      "vendored_or_third_party": [],
-      "wired_into": [
-        "src/ai/planner/parser.py"
-      ],
-      "wiring_status": "wired: planner LLM-output parser (flag default off, fail-open to regex path)"
-    },
-    {
-      "dependencies_introduced": [],
-      "feature_flag": "JARVIS_OPENCLAW_UTF16_SLICE_ENABLED (default off)",
+      "feature_flag": "JARVIS_OPENCLAW_UTF16_SLICE_ENABLED (default on; explicit 0/false/no/off rolls back)",
       "jarvis_path": "src/integrations/openclaw/utf16_slice.py",
+      "jarvis_paths": [
+        "src/integrations/openclaw/utf16_slice.py",
+        "sidecar/src/utf16-slice.ts",
+        "src/dual_engine/utf16_slice.py"
+      ],
       "license": "MIT",
       "license_file": "src/integrations/openclaw/LICENSE.txt (verbatim upstream LICENSE)",
-      "modifications": "Code-level rewrite TypeScript->Python on UTF-16 code units (utf-16-le/surrogatepass) to keep JS index contract; flag gate added; not wired into Runtime.",
+      "modifications": "Dual-engine ninety-ninth batch A (2026-12-21): UTF-16-safe slicing/truncation judgement (trailing high-surrogate avoidance, negative indices counted in UTF-16 code units, surrogate pairs never split, math.floor limit, exceeds-limit check, marker reserve and Python rstrip trim, old weird-type error order) true-ported to TypeScript sole authority sidecar/src/utf16-slice.ts (IPC utf16.slice, global_legacy envelope guard, fail-closed no fallback); Python src/integrations/openclaw/utf16_slice.py judgement deleted, adapter only over src/dual_engine/utf16_slice.py (the text itself and UTF-16 encode/decode stay Python single truth; only typed facts -- per-unit surrogate class, per-codepoint unit count and Python-whitespace class, index/limit kind and value -- cross IPC, never the text). Registered port judgement preserved verbatim (80000-case differential parity vs deleted Python, 0 mismatches). Flag gate default on (2026-12-19) and channel fail-open-to-original caller behaviour unchanged.",
       "notice_file": null,
-      "port_type": "rewrite (semantics item-by-item; no TS text copied verbatim)",
+      "port_type": "TypeScript core port (sidecar/src/utf16-slice.ts) + Python adapter; registered port judgement, no verbatim copy",
       "upstream_paths": [
         "packages/normalization-core/src/utf16-slice.ts"
       ],
@@ -52,7 +39,30 @@
       "wired_into": [
         "src/ai/channels.py"
       ],
-      "wiring_status": "wired: channels outbound truncation (flag default off, fail-open)"
+      "wiring_status": "wired: channels outbound truncation via TS utf16-slice core (default on, fail-open to original at caller; core unavailable raises)"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (validation always on; dangerous binds refused, secret env stripped)",
+      "jarvis_path": "src/computer/sandbox_policy.py",
+      "license": "MIT",
+      "license_file": "src/integrations/openclaw/LICENSE.txt (verbatim upstream LICENSE)",
+      "modifications": "Pure algorithms rewritten TS->Python (no TS copied): bind-spec split incl. Windows drive-letter rule, blocked host/home paths and docker.sock, reserved container targets, mount-plan collision/overlap and allowed-roots (Space) confinement, env sanitization (secret names, strict allowlist, NUL/32KiB/base64-credential values), privileged/dangerous-capability/device/unconfined-profile/host-network rejection. No dangerouslyAllow escape hatch carried over.",
+      "notice_file": null,
+      "port_type": "rewrite (algorithm/constants item-by-item; no TS text copied verbatim)",
+      "upstream_paths": [
+        "src/agents/sandbox/bind-spec.ts",
+        "src/agents/sandbox/mount-plan.ts",
+        "src/agents/sandbox/validate-sandbox-security.ts",
+        "src/agents/sandbox/sanitize-env-vars.ts"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/plugins/sandbox/backends/manager.py",
+        "src/plugins/sandbox/backends/base.py",
+        "src/computer/__init__.py"
+      ],
+      "wiring_status": "wired: single validation layer imported directly by plugins/sandbox manager and backends/base validate_backend_execute (the one direct-execute gate every backend -- docker, gvisor, monty, restricted_python, subprocess -- calls, so no backend imports this module itself); re-exported by src/computer/__init__.py; Computer sandbox shares the same layer, execution backends separately registered"
     }
   ],
   "note": "Per-module SBOM registration (source of truth for the ported-upstream components). Merged into the root CycloneDX SBOM docs/compliance/sbom-cyclonedx.json by scripts/generate_sbom.py (ported-components step reads this file); do not hand-edit the generated root inventory.",

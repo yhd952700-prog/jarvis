@@ -128,11 +128,13 @@ def main() -> int:
     for key in list(env):
         if key.startswith("AI_PROVIDER_"):
             del env[key]
+    # 全新安装口径同样清旧包指向 env：宿主残留不得让冒烟测的
+    # 不是发布默认入口（ui2）。回滚 env 已移除、无需再清。
+    env.pop("JARVIS_CONSOLE_DIST", None)
     env.update(
         HOST="127.0.0.1",
         PORT=str(args.port),
         JARVIS_DATA_DIR=data_dir,
-        JARVIS_CONSOLE_DIST=str(ROOT / "console"),
     )
     candidates = [
         args.gateway_python,

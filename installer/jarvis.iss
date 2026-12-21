@@ -56,7 +56,11 @@
 #endif
 
 #define AppName "Jarvis · 贾维斯"
-#define AppPublisher "Jarvis"
+; 发布者唯一口径（第七十四批 C）：与 NSI 登记 Publisher/CompanyName
+; 及签名证书 CN=LIUHAO GLOBAL 一致。此前本面写 "Jarvis"，应用和
+; 功能/winget/Intune 按发布者匹配会把同一产品看成两个厂商；
+; 旧 _is1 登记的陈旧 Publisher 由 PS1/ISS 同目录同步回填。
+#define AppPublisher "LIUHAO GLOBAL"
 ; GUID 只在这里维护一份：AppId 与卸载键路径都从它派生，避免两处写死后不同步
 ; （不同步会让升级读不到 DataDir，进而丢数据目录）。
 ; 沙箱验证会用 /DAppIdGuid=<另一个 GUID> 编译，避免测试安装写进真实产品的
@@ -72,6 +76,41 @@ AppName={#AppName}
 AppVersion={#AppVersion}
 AppVerName={#AppName} {#AppVersion}
 AppPublisher={#AppPublisher}
+; 发布者/更新链接登记（第七十九批 C）：公网发布页是 README 声明的
+; 获取与安装唯一入口，但三面卸载登记此前都不写 URLInfoAbout/
+; URLUpdateInfo，应用和功能详情里发布者网站与更新信息无链接。
+; 本面声明 AppPublisherURL/AppUpdatesURL，Inno 自动写进本面 _is1
+; 登记；NSI 面自写两值，旧登记由 PS1/ISS 换面覆盖同目录同步
+; 回填（63C 同段），zip 面无卸载器不新建入口。
+AppPublisherURL=https://yhd952700-prog.github.io/liuhao-release/
+AppUpdatesURL=https://yhd952700-prog.github.io/liuhao-release/
+; 支持链接登记（第八十批 C）：79C 补齐发布者/更新链接后，三面
+; 卸载登记仍都不写 HelpLink，应用和功能详情里支持/帮助无链接，
+; 用户出问题只能自己找发布页。本面声明 AppSupportURL，Inno 自动
+; 写进本面 _is1 登记的 HelpLink；NSI 面自写该值，旧登记由
+; PS1/ISS 换面覆盖同目录同步回填（63C 同段），zip 面无卸载器
+; 不新建入口，三面同一公网发布页 URL。
+AppSupportURL=https://yhd952700-prog.github.io/liuhao-release/
+; 产品说明登记（第八十二批 C）：链接与显示名补齐后，三面卸载
+; 登记仍都不写 Comments，应用和功能详情里无产品说明。本面声明
+; AppComments，Inno 自动写进本面 _is1 登记的 Comments；NSI 面
+; 自写该值，旧登记由 PS1/ISS 换面覆盖同目录同步回填（63C 同
+; 段），zip 面无卸载器不新建入口，三面同一产品一句话。
+AppComments=Jarvis · 贾维斯 AI 员工平台
+; 联系方式登记（第八十三批 C）：链接、显示名与产品说明补齐后，
+; 三面卸载登记仍都不写 Contact，应用和功能详情里无联系方式。
+; 本面声明 AppContact，Inno 自动写进本面 _is1 登记的 Contact；
+; NSI 面自写该值，旧登记由 PS1/ISS 换面覆盖同目录同步回填
+; （63C 同段），zip 面无卸载器不新建入口，三面同一联系方式
+; （公司邮箱 + WhatsApp）。
+AppContact=info@liuhaoglobal.com · WhatsApp +852 9871 8421
+; 支持电话登记（第八十四批 C）：83C 补 Contact 后，三面卸载
+; 登记仍都不写 HelpTelephone，应用和功能支持信息里支持电话
+; 一栏空白。本面声明 AppSupportPhone，Inno 自动写进本面 _is1
+; 登记的 HelpTelephone；NSI 面自写该值，旧登记由 PS1/ISS
+; 换面覆盖同目录同步回填（63C 同段），zip 面无卸载器不新建
+; 入口，三面同一支持电话（明示 WhatsApp，不冒充语音电话）。
+AppSupportPhone=WhatsApp +852 9871 8421
 DefaultDirName=D:\Jarvis
 DefaultGroupName=Jarvis
 ; D 盘可用时：装到 D:\Jarvis + 只写 HKCU，不需要管理员，UAC 不会弹。
@@ -92,6 +131,9 @@ UsePreviousGroup=no
 ; 与以前一样不出现该页，同时 /GROUP= 能生效，验收安装落在独立组里。
 DisableProgramGroupPage=no
 DisableWelcomePage=no
+; 开始菜单 opt-out（第五十六批 C）：AllowNoIcons=yes 使 /NOICONS
+; 可关开始菜单组；zip PS1 -NoStartMenuShortcut 与 NSI /NOSTARTMENU
+; 同口径（含删旧顶层/组链、空组才删），换面覆盖不重建已取消项。
 AllowNoIcons=yes
 OutputDir={#SetupOutputDir}
 OutputBaseFilename=Jarvis-Setup-{#AppVersion}
@@ -102,10 +144,18 @@ WizardStyle=modern
 ; 写 x64 会被 Inno 6.3+ 当作已弃用的 x64os，把本可运行的 ARM64 机器拒之门外。
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
-UninstallDisplayName={#AppName}
+; Node 24 与 Python 3.12 要求 Windows 10 / Server 2016（build 10240）起；
+; 与 Install-Jarvis.ps1 Assert-SupportedEnvironment 同口径（第二十八批 C）。
+MinVersion=10.0.10240
+; 卸载显示名三面统一（第八十一批 C）：此前本面只写 AppName 无
+; 版本号、NSI 面写「Jarvis 版本号」无品牌后缀，同一产品在应用
+; 和功能里两个名字；统一为 AppVerName 式「Jarvis · 贾维斯
+; 版本号」，NSI 面自写该值，旧登记由 PS1/ISS 换面覆盖同目录
+; 同步回填（63C 同段），zip 面无卸载器不新建入口。
+UninstallDisplayName={#AppName} {#AppVersion}
 ; 卸载列表里的图标也必须是我们自己的，否则会显示为默认空白图标。
 UninstallDisplayIcon={app}\assets\jarvis.ico
-; 安装前展示的中文说明：自签名与自动信任、不含模型、数据保留策略。
+; 安装前展示的中文说明：自签名与不自动导入信任、不含模型、数据保留策略。
 InfoBeforeFile=assets\BEFORE-INSTALL.txt
 ; 图标由构建脚本从前端 PNG 自动转换；缺失时退回默认图标。
 #if FileExists("assets\jarvis.ico")
@@ -133,6 +183,14 @@ VersionInfoCopyright=Copyright (C) 2026 {#AppPublisher}
 VersionInfoProductName={#AppName}
 VersionInfoProductVersion={#AppVersion}
 VersionInfoOriginalFileName=Jarvis-Setup-{#AppVersion}.exe
+; 安装器本体身份三面统一（第八十九批 C）：版本资源此前两面各写各的
+; （本面 Jarvis · 贾维斯/安装程序/Copyright (C) 2026，NSI 面 Jarvis/
+; 安装器/裸公司名且无 OriginalFilename），两面都缺 InternalName；
+; 资源管理器属性/SmartScreen/清单工具按下载面看到两个产品。本面补
+; InternalName，NSI 面对齐 ProductName/FileDescription/LegalCopyright
+; 并补 OriginalFilename（其自身 OutFile 名）/InternalName，zip PS1
+; 横幅与 NSI 窗口标题同统一产品名。
+VersionInfoInternalName=Jarvis-Setup
 
 [Languages]
 Name: "chinesesimplified"; MessagesFile: "ChineseSimplified.isl"
@@ -197,6 +255,13 @@ Type: filesandordirs; Name: "{app}\console\assets"
 ; rig/图标/sw.js 等旧文件残留被根入口或 Service Worker 命中。程序目录内
 ; 无用户数据（数据在 {code:GetDataDir}），清空安全。
 Type: filesandordirs; Name: "{app}\ui2-workbench"
+; 双引擎三根同理（第二十批 C）：sidecar 源码集、Go 引擎二进制、
+; 钉版 Node 运行时都是组装门精确集，覆盖升级前整根清空，避免新版
+; 已删除的旧 TS 核心/旧二进制残留与新版混跑（程序目录无用户数据）。
+Type: filesandordirs; Name: "{app}\sidecar"
+Type: filesandordirs; Name: "{app}\go-engine"
+Type: filesandordirs; Name: "{app}\runtime-node"
+Type: filesandordirs; Name: "{app}\runtime-restic"
 ; 开始菜单组是**固定名字**：上一次安装（包括用 /DIR= 指向临时目录的验收安装）
 ; 留下的快捷方式会原样指向旧目录，点开始菜单就拉起另一份副本、另一个数据目录。
 ; 安装/升级前整组清掉，随后由 [Icons] 按当前 {app} 重新创建。
@@ -219,7 +284,8 @@ Name: "{code:GetBackupRoot}"; Flags: uninsneveruninstall
 ; 清单自带 manifest_signature + 单调 sequence，因此同一份配置可跨版本一直用，
 ; 不再需要每次发布下发清单哈希（JARVIS_UPGRADE_MANIFEST_SHA256 已降级为可选
 ; 首次引导）。取值由构建脚本参数 -UpgradePublicKey / -UpgradeManifestUrl 注入；
-; 没有注入时这两项被预处理剔除，安装后 source_configured=false、检查更新如实
+; 没有注入时这两项被预处理剔除且 ssPostInstall 清陈旧值（第五十七批 C），
+; 安装后 source_configured=false、检查更新如实
 ; 返回 409——绝不写一个必然过期的占位值。
 ; 备份根（JARVIS_UPGRADE_BACKUP_ROOT）始终下发：装完不需要用户手工设任何环境变量。
 ; 卸载时只删这几个值（uninsdeletevalue），不动用户其它环境变量。
@@ -242,36 +308,42 @@ Root: HKCU; Subkey: "Environment"; ValueType: string; ValueName: "JARVIS_UPGRADE
 ; 首启向导已由 jarvis_desktop.py 在拉起网关前完成（没有账号不会硬启动）。
 ; Jarvis.bat 只保留为 --console 排障入口，不作为快捷方式目标。
 ; 三处入口统一引用安装目录里的 jarvis.ico。
+; 快捷方式元数据三面一致（第九十批 C）：每条 [Icons] 链都带
+; WorkingDir/IconFilename/Comment，同 zip PS1 建链（NSI 面走
+; PS1 -SkipCopy 收尾同集）；此前使用说明/许可证/证书工具链
+; 缺图标显通用图标、桌面/卸载链无提示文字，与另两面不一致。
 Name: "{group}\{#AppName}"; Filename: "{app}\runtime\pythonw.exe"; Parameters: """{app}\scripts\jarvis_desktop.py"" app"; WorkingDir: "{app}"; IconFilename: "{app}\assets\jarvis.ico"; Comment: "启动贾维斯（关窗后驻留托盘，服务继续运行）"
-Name: "{group}\使用说明"; Filename: "{app}\START-HERE.txt"
+; 开始菜单顶层链三面一致（第九十一批 C）：zip PS1 建 Programs 顶层
+; Jarvis.lnk（NSI 面走 PS1 收尾同建），本面此前只建组链+桌面链，
+; 同一产品经本面安装开始菜单顶层无入口。本面其余各处早已认这条链
+; （[UninstallDelete] 双位置删、/NOICONS opt-out 扫删），只缺创建。
+; Check 守卫保两条既有口径：/NOICONS 不建；/GROUP=<他名> 验收安装
+; 不碰真实顶层链（组链靠 {group} 天然隔离，顶层链须显式守组名）。
+Name: "{autoprograms}\Jarvis"; Filename: "{app}\runtime\pythonw.exe"; Parameters: """{app}\scripts\jarvis_desktop.py"" app"; WorkingDir: "{app}"; IconFilename: "{app}\assets\jarvis.ico"; Comment: "启动贾维斯（关窗后驻留托盘，服务继续运行）"; Check: StartMenuTopLinkWanted
+Name: "{group}\使用说明"; Filename: "{app}\START-HERE.txt"; WorkingDir: "{app}"; IconFilename: "{app}\assets\jarvis.ico"; Comment: "首次使用说明"
 ; 离线合规入口：不联网也能看许可证全文与声明。打开程序根目录——licenses\、
 ; THIRD-PARTY-NOTICES.txt、sbom-cyclonedx.json 与 LICENSE 都在这一层。
-Name: "{group}\许可证与合规材料（离线）"; Filename: "{sys}\explorer.exe"; Parameters: """{app}"""; Comment: "断网查看 licenses\（19 项全文）、THIRD-PARTY-NOTICES.txt、sbom-cyclonedx.json 与 LICENSE"
+Name: "{group}\许可证与合规材料（离线）"; Filename: "{sys}\explorer.exe"; Parameters: """{app}"""; WorkingDir: "{app}"; IconFilename: "{app}\assets\jarvis.ico"; Comment: "断网查看 licenses\（19 项全文）、THIRD-PARTY-NOTICES.txt、sbom-cyclonedx.json 与 LICENSE"
 ; 离线诊断入口：不启动网关也能出包，服务起不来时用户可直接双击。
 Name: "{group}\收集诊断信息（离线）"; Filename: "{app}\scripts\collect_diagnostics.bat"; WorkingDir: "{app}"; IconFilename: "{app}\assets\jarvis.ico"; Comment: "服务未启动也能采集脱敏诊断包到桌面"
 ; 手机访问：0.1.2 不提供 8090 配对中继（/__relay/pair 无失败限速，6 位码在
 ; 10 分钟有效期内可被穷举），因此不再安装任何手机访问快捷方式。手机端本版
 ; 只走桌面壳里的「允许手机访问」开关（直连 0.0.0.0，登录自带 5 次/300 秒锁定）。
-Name: "{group}\测试证书工具（安装信任）"; Filename: "{app}\signing\信任签名证书.cmd"; WorkingDir: "{app}\signing"; Comment: "内部验证版自签名证书：查看指纹并确认后导入当前用户存储"
-Name: "{group}\测试证书工具（移除信任）"; Filename: "{app}\signing\移除测试证书.cmd"; WorkingDir: "{app}\signing"; Comment: "只移除测试证书工具自己装入的证书，不动此前已存在的同一证书"
-Name: "{group}\卸载 {#AppName}"; Filename: "{uninstallexe}"; IconFilename: "{app}\assets\jarvis.ico"
-Name: "{autodesktop}\{#AppName}"; Filename: "{app}\runtime\pythonw.exe"; Parameters: """{app}\scripts\jarvis_desktop.py"" app"; WorkingDir: "{app}"; IconFilename: "{app}\assets\jarvis.ico"; Tasks: desktopicon
+Name: "{group}\测试证书工具（安装信任）"; Filename: "{app}\signing\信任签名证书.cmd"; WorkingDir: "{app}\signing"; IconFilename: "{app}\assets\jarvis.ico"; Comment: "内部验证版自签名证书：查看指纹并确认后导入当前用户存储"
+Name: "{group}\测试证书工具（移除信任）"; Filename: "{app}\signing\移除测试证书.cmd"; WorkingDir: "{app}\signing"; IconFilename: "{app}\assets\jarvis.ico"; Comment: "只移除测试证书工具自己装入的证书，不动此前已存在的同一证书"
+Name: "{group}\卸载 {#AppName}"; Filename: "{uninstallexe}"; WorkingDir: "{app}"; IconFilename: "{app}\assets\jarvis.ico"; Comment: "卸载贾维斯"
+Name: "{autodesktop}\{#AppName}"; Filename: "{app}\runtime\pythonw.exe"; Parameters: """{app}\scripts\jarvis_desktop.py"" app"; WorkingDir: "{app}"; IconFilename: "{app}\assets\jarvis.ico"; Comment: "启动贾维斯（关窗后驻留托盘，服务继续运行）"; Tasks: desktopicon
 
 [Run]
 ; 证书政策（2026-12-15）：安装不导入任何信任存储、不静默写 Trusted Root。
 ; 需要信任内部测试证书时，用户主动运行开始菜单「测试证书工具（安装信任）」，
 ; 工具显示主体/用途/有效期/SHA-256 指纹并经明确确认后才导入当前用户存储。
 ; 首次双击 Setup 的 SmartScreen/未知发布者提示发生在安装前，属自签名预期行为。
-Filename: "{app}\runtime\pythonw.exe"; Parameters: """{app}\scripts\jarvis_desktop.py"" app"; WorkingDir: "{app}"; Description: "立即启动贾维斯（首次启动会进入向导）"; Flags: postinstall nowait skipifsilent; Tasks: launchnow
-; 覆盖升级清理：按 packaging/stage_payload.py 的同一份排除清单，删除程序目录
-; config/ 下“新版已不随包”的旧文件（production.yaml 等）。用 payload 自带运行时
-; 执行，静默等待完成；失败不阻断安装（最坏情况只是残留一个已排除文件）。
-Filename: "{app}\runtime\python.exe"; Parameters: """{app}\scripts\purge_upgrade_residue.py"" --root ""{app}"""; Flags: runhidden waituntilterminated
-; 剪枝旧文件清理：新版 payload 剪掉了 pythonwin/demos/tests 等 1,200+ 个文件
-; （发布形态约 940 个，不含构建机 venv 自带 .pyc），
-; 但 [Files] 只增不删——老用户升级后会留下一批「清单外残留」。清单由**新包**
-; 的 prune-manifest.json 提供（安装时已覆盖到 {app}），因此新版本恢复的文件
-; 不会被误删；新版关闭剪枝时清单 enabled=false，本步骤空转。
+Filename: "{app}\runtime\pythonw.exe"; Parameters: """{app}\scripts\jarvis_desktop.py"" app"; WorkingDir: "{app}"; Description: "立即启动贾维斯（首次启动会进入向导）"; Flags: postinstall nowait skipifsilent; Tasks: launchnow; Check: InstallVerifyPassed
+; 覆盖升级残留清理不在 [Run] 裸跑（第一百零三批 C）：[Run] 忽略
+; 退出码，清理失败（旧 config/剪枝残留被锁）会静默报安装成功；
+; 改由 [Code] ssPostInstall 核对通过后 Exec 并校验退出码，失败
+; 显性警告不阻断安装，同 zip PS1 与 NSI 经收尾 PS1 的口径。
 
 [UninstallDelete]
 ; 旧便携版在程序目录里留下的运行目录：安装版已在首次启动时搬走内容，
@@ -281,6 +353,62 @@ Type: dirifempty; Name: "{app}\data"
 Type: dirifempty; Name: "{app}\plugins"
 ; 安装时由 [Code] 写下的数据目录 marker（不在安装清单里，卸载器不会自动删）。
 Type: files; Name: "{app}\data-dir.txt"
+Type: files; Name: "{app}\install-info.json"
+; NSI 面卸载器本体（第六十批 C）：NSI 装后 ISS 同目录覆盖再卸载，
+; [Code] 已按同目录守卫删 NSI 卸载注册表入口，但 Uninstall-Jarvis.exe
+; 不在 ISS 安装清单内，不在此显式删就会留孤儿卸载器指向已删程序树
+; （其自身护栏因标志文件已删只会中止）。NSI 卸载 RMDir /r 整树删，
+; ISS unins000.exe/.dat 同样不残留；zip 面无自有卸载器、删整目录。
+Type: files; Name: "{app}\Uninstall-Jarvis.exe"
+; PS1 面建的顶层快捷方式（第三十三批 C）：桌面 + 开始菜单顶层
+; Jarvis.lnk 不在 ISS [Icons] 清单内（桌面链仅 desktopicon 任务
+; 勾选时由 ISS 建），PS1 装后 ISS 覆盖升级再卸载会留孤儿链指向
+; 已删程序树；与 NSI 卸载同集删除。桌面另删 ISS 自有 AppName 名
+; 「Jarvis · 贾维斯.lnk」（第五十九批 C）：desktopicon 未勾选的
+; 覆盖装再卸载时 [Icons] 清单无此链，上次勾选建的会留孤儿。
+Type: files; Name: "{autodesktop}\Jarvis.lnk"
+Type: files; Name: "{autodesktop}\Jarvis · 贾维斯.lnk"
+Type: files; Name: "{userprograms}\Jarvis.lnk"
+; PS1/NSI 面已知开始菜单组快捷方式逐个删（第三十四批 C，同 NSI
+; 卸载同集）：ISS 清单只删自己 [Icons] 建的组链，无组安装覆盖
+; PS1 装后卸载会留孤儿组链指向已删程序树；不整组递归删，用户
+; 自加件保留，组目录空了才删。
+Type: files; Name: "{userprograms}\Jarvis\Jarvis.lnk"
+Type: files; Name: "{userprograms}\Jarvis\使用说明.lnk"
+Type: files; Name: "{userprograms}\Jarvis\许可证与合规材料（离线）.lnk"
+Type: files; Name: "{userprograms}\Jarvis\收集诊断信息（离线）.lnk"
+Type: files; Name: "{userprograms}\Jarvis\测试证书工具（安装信任）.lnk"
+Type: files; Name: "{userprograms}\Jarvis\测试证书工具（移除信任）.lnk"
+Type: files; Name: "{userprograms}\Jarvis\卸载 Jarvis.lnk"
+; ISS 自有组链 AppName 两名同集删（第五十九批 C）：无组覆盖装
+; 后卸载时清单不含上次建的组链，不逐个删即留孤儿；组目录仍
+; 空才删，不递归清用户自加件。
+Type: files; Name: "{userprograms}\Jarvis\Jarvis · 贾维斯.lnk"
+Type: files; Name: "{userprograms}\Jarvis\卸载 Jarvis · 贾维斯.lnk"
+Type: dirifempty; Name: "{userprograms}\Jarvis"
+; 已知链双位置同删（第七十批 C）：[Icons] 的 {group}/{autodesktop}
+; 随安装模式落公共 Programs/Public 桌面（全机）或用户文件夹
+; （单用户），PS1/NSI 收尾链恒在用户位置——上集只删
+; {autodesktop}（随本卸载器模式）+ {userprograms}，全机装后单
+; 用户覆盖卸载（或反之）时另一位置的桌面/组链全成孤儿指向已删
+; 程序树。已知链名在用户+公共双位置同删，组目录仍空才删、
+; 不递归，用户自加件保留；单用户卸载删公共位置无权限时 Inno
+; 只记日志不阻断卸载。
+Type: files; Name: "{userdesktop}\Jarvis.lnk"
+Type: files; Name: "{userdesktop}\Jarvis · 贾维斯.lnk"
+Type: files; Name: "{commondesktop}\Jarvis.lnk"
+Type: files; Name: "{commondesktop}\Jarvis · 贾维斯.lnk"
+Type: files; Name: "{commonprograms}\Jarvis.lnk"
+Type: files; Name: "{commonprograms}\Jarvis\Jarvis.lnk"
+Type: files; Name: "{commonprograms}\Jarvis\使用说明.lnk"
+Type: files; Name: "{commonprograms}\Jarvis\许可证与合规材料（离线）.lnk"
+Type: files; Name: "{commonprograms}\Jarvis\收集诊断信息（离线）.lnk"
+Type: files; Name: "{commonprograms}\Jarvis\测试证书工具（安装信任）.lnk"
+Type: files; Name: "{commonprograms}\Jarvis\测试证书工具（移除信任）.lnk"
+Type: files; Name: "{commonprograms}\Jarvis\卸载 Jarvis.lnk"
+Type: files; Name: "{commonprograms}\Jarvis\Jarvis · 贾维斯.lnk"
+Type: files; Name: "{commonprograms}\Jarvis\卸载 Jarvis · 贾维斯.lnk"
+Type: dirifempty; Name: "{commonprograms}\Jarvis"
 ; ── 卸载不留「能直接登录的残迹」（无条件的运行痕迹，不问用户）──────────────
 ; run\instance.json 含进程 pid 与地址；config\current_url.txt 记录本次控制台地址；
 ; .jarvis-startup-probe-* 是启动探针临时文件；bootstrap.log 可能含异常堆栈与
@@ -288,6 +416,14 @@ Type: files; Name: "{app}\data-dir.txt"
 ; 数据在哪」写在磁盘上，卸载后照原样点两下就能连回账号。
 Type: files; Name: "{app}\run\instance.json"
 Type: files; Name: "{app}\bootstrap.log"
+; bootstrap.log 轮转族同删（第六十八批 C）：兜底日志由
+; RotatingTextWriter(backupCount=2) 写，轮转留 .1/.2、写锁留
+; .lock、轮转中强杀留 .rolltmp-*，只删本体等于把含堆栈/路径的
+; 轮转件留盘、程序目录也删不空。NSI 整树删、zip 删整目录无此漏。
+Type: files; Name: "{app}\bootstrap.log.1"
+Type: files; Name: "{app}\bootstrap.log.2"
+Type: files; Name: "{app}\bootstrap.log.lock"
+Type: files; Name: "{app}\bootstrap.log.rolltmp-*"
 Type: files; Name: "{app}\安装位置说明.txt"
 Type: files; Name: "{app}\.jarvis-startup-probe-*"
 ; ── 应用目录里的自有内容：合规材料与运行锁 ──────────────────────────────
@@ -300,6 +436,14 @@ Type: files; Name: "{app}\THIRD-PARTY-NOTICES.txt"
 Type: files; Name: "{app}\sbom-cyclonedx.json"
 Type: files; Name: "{app}\run\instance.lock"
 Type: dirifempty; Name: "{app}\run"
+; 双引擎三根整根删（第二十一批 C）：卸载器只删安装清单内的文件，
+; sidecar/go-engine/runtime-node 里运行期产生的多余件（缓存/旧件）
+; 不在清单内，不显式整根删就会卸载后残留 node.exe 同目录多余
+; 二进制与旧 TS 核心。程序目录无用户数据（数据在数据目录）。
+Type: filesandordirs; Name: "{app}\sidecar"
+Type: filesandordirs; Name: "{app}\go-engine"
+Type: filesandordirs; Name: "{app}\runtime-node"
+Type: filesandordirs; Name: "{app}\runtime-restic"
 ; 数据目录里的运行痕迹改由 [Code] 按「实例归属」清理，这里不再写死路径：
 ;   * {code:GetDataDir} 在卸载阶段拿不到安装期解析结果（ResolvedDataDir 为空），
 ;     写成常量实际是空路径，一条也删不到；
@@ -346,7 +490,7 @@ const
     Global 对象权限时退回 Local\（覆盖同会话重复双击，也就是真实并发来源）。 }
   SETUP_MUTEX_GLOBAL = 'Global\JarvisSetup-{#AppIdGuid}';
   SETUP_MUTEX_LOCAL = 'Local\JarvisSetup-{#AppIdGuid}';
-  DUPLICATE_SETUP_MSG = '另一个安装/升级正在进行，请稍候。';
+  DUPLICATE_SETUP_MSG = '另一个安装/升级/卸载正在进行，请稍候。';
   ERROR_ALREADY_EXISTS = 183;
 
 var
@@ -363,6 +507,14 @@ var
   { 卸载时删不掉的应用自有文件/目录（被占用、权限不足等），换行分隔；
     usPostUninstall 只写日志并在交互模式下告知，绝不让卸载失败退出。 }
   UninstallResidue: String;
+  { 卸载时删不掉的注册表登记（第一百零七批 C，106C 遗留镜像）：
+    原生 HKCU/HKLM 与旧 32 位视图的跨面登记、双 hive _is1 卸载键、
+    自启 Run 值此前删除返回值全丢弃，注册表 ACL/策略拒绝时应用和
+    功能留孤儿入口、自启每次登录报错而卸载报成功（自启还无条件
+    日志称已清理）。只跟踪哨兵删除（刚读到指向本目录的键/值），
+    Version/DataDir 可能本就不存在不跟踪免误报；usPostUninstall
+    汇总告知一次（静默只记日志），绝不让卸载失败退出。 }
+  UninstallRegResidue: String;
   { 数据目录选择页：默认值来自 ResolvedDataDir；D 盘不可用或原目录不可写时
     为空，用户必须自己选一个可写目录才能继续（不静默回退 C 盘）。 }
   DataDirPage: TInputDirWizardPage;
@@ -373,6 +525,33 @@ var
   NoNonSystemDrive: Boolean;
   { 数据目录页的「沿用了旧账号」提示只弹一次，别每点一次下一步就弹。 }
   ReuseNoticeShown: Boolean;
+  { 装后必备文件/哈希核对失败（第六十五批 C）：置位后
+    GetCustomSetupExitCode 返回非零、postinstall 拉起被
+    Check: InstallVerifyPassed 挡住，静默部署不再报成功。 }
+  InstallVerifyFailed: Boolean;
+  { 跨面卸载项回填写失败（第一百零五批 C，同 zip PS1 catch 警告
+    继续口径）：63C 回填（NSI 卸载项 + 两蜂巢 _is1，含降级守卫
+    fallback 所读 DisplayVersion）此前 58 写返回值全丢弃，注册表
+    ACL/策略拒绝时应用和功能显旧版、降级守卫读陈旧版号而安装报
+    成功。TrackBackfillRegWrite 逐写跟踪，ssPostInstall 汇总警告
+    一次不阻断。 }
+  BackfillRegWriteFailed: Boolean;
+  { 旧 32 位视图登记清理删除失败（第一百零六批 C，同 zip PS1
+    catch 警告继续口径）：77C 安装期清同目录旧卸载项与 HKLM
+    LIUHAO 登记此前删除返回值全丢弃，注册表 ACL/策略拒绝时
+    应用和功能留重复旧入口而安装报成功。只跟踪两哨兵删除
+    （刚读到 InstallLocation 的卸载键、刚读到 InstallDir 值），
+    Version/DataDir 可能本就不存在、删不存在的值返 False 会
+    误报；同键 ACL 拒绝时哨兵必先失败。ssPostInstall 汇总
+    警告一次不阻断。 }
+  LegacyRegDeleteFailed: Boolean;
+  { 旧升级信任锚清除失败（第一百零八批 C，同 zip PS1 删后回读
+    警告继续口径）：57C 未注入/半注入覆盖时 ssPostInstall 删
+    HKCU\Environment 旧公钥/旧清单地址此前返回值全丢弃，注册
+    表 ACL/策略拒绝时旧信任锚继续生效、自动升级仍指向旧渠道
+    而安装报成功。只跟踪删前存在的值（首装缺值删返 False 会
+    误报）；ssPostInstall 汇总警告一次不阻断。 }
+  TrustAnchorDeleteFailed: Boolean;
 
 { 卸载键名。AppId 含花括号，而 Pascal 里花括号是注释，所以用 Chr 拼出来。
   花括号必须**左右成对**（123 与 125）：Inno 用 AppId 原样加 "_is1" 做键名。
@@ -532,15 +711,37 @@ end;
 { 新版安装器在卸载键里同时记录解析后的数据目录（REG_SZ，Unicode 原生，
   中文/空格/emoji 都能无损往返）。升级与卸载优先读它；旧版安装没有这个值，
   才回落到 ANSI marker。 }
-function RegisteredDataDir: String;
+function RegisteredDataDir(const ForDir: String): String;
+var
+  Dir: String;
+  Data: String;
 begin
+  { 只认 InstallLocation 指向本副本的登记（第三十八批 C，同 PS1
+    Get-RegisteredDataDir 29C 守卫）：此前 HKCU/HKLM DataDir 只要
+    存在就沿用，另一份副本的登记数据目录会被升级沿用、卸载误认。
+    逐 hive 核对，HKCU 登记指向别处时不挡 HKLM 本副本登记。 }
   Result := '';
-  if RegQueryStringValue(HKCU, UninstallKeyPath, 'DataDir', Result) and (Result <> '') then
+  if ForDir = '' then
     Exit;
-  Result := '';
-  if RegQueryStringValue(HKLM, UninstallKeyPath, 'DataDir', Result) then
-    Exit;
-  Result := '';
+  Dir := '';
+  Data := '';
+  if RegQueryStringValue(HKCU, UninstallKeyPath, 'InstallLocation', Dir) and
+     (CompareText(RemoveBackslashUnlessRoot(Dir),
+        RemoveBackslashUnlessRoot(ForDir)) = 0) and
+     RegQueryStringValue(HKCU, UninstallKeyPath, 'DataDir', Data) and
+     (Data <> '') then
+    Result := Data
+  else
+  begin
+    Dir := '';
+    Data := '';
+    if RegQueryStringValue(HKLM, UninstallKeyPath, 'InstallLocation', Dir) and
+       (CompareText(RemoveBackslashUnlessRoot(Dir),
+          RemoveBackslashUnlessRoot(ForDir)) = 0) and
+       RegQueryStringValue(HKLM, UninstallKeyPath, 'DataDir', Data) and
+       (Data <> '') then
+      Result := Data;
+  end;
 end;
 
 { 给定路径所在的盘当前是否可访问（老安装的数据目录可能在已被拔掉的 D 盘上）。 }
@@ -723,6 +924,107 @@ begin
     end;
 end;
 
+{ 跨面登记（第二十五批 C）：四安装面共用同一登记集——本面卸载键
+  GUID_is1 的 InstallLocation（HKCU/HKLM）+ LIUHAO GLOBAL\Jarvis
+  的 InstallDir（NSIS 面写 HKLM、zip/ISS 面写 HKCU）。沙箱验收用异
+  AppIdGuid 编译隔离，跨面读/写只对产品 GUID 生效：否则验收临时
+  安装会被真实登记挡住，或把真实登记改指向临时目录。 }
+function IsProductAppId: Boolean;
+begin
+  Result := CompareText('{#AppIdGuid}',
+    '8F2B9C1E-4C0D-4A57-9D2E-6B1C3A5E7F90') = 0;
+end;
+
+{ NSIS/zip 面登记的安装位置（HKLM 优先，再 HKCU），目录须存在。 }
+function CrossFaceInstallDir: String;
+var
+  Dir: String;
+begin
+  Result := '';
+  if not IsProductAppId then
+    Exit;
+  Dir := '';
+  if RegQueryStringValue(HKLM, 'Software\LIUHAO GLOBAL\Jarvis',
+       'InstallDir', Dir) and (Dir <> '') and DirExists(Dir) then
+    Result := Dir
+  else
+  begin
+    Dir := '';
+    if RegQueryStringValue(HKCU, 'Software\LIUHAO GLOBAL\Jarvis',
+         'InstallDir', Dir) and (Dir <> '') and DirExists(Dir) then
+      Result := Dir
+    else
+    begin
+      { NSIS 面 HKLM Uninstall\Jarvis 登记同沿用（第四十四批 C）：
+        43C 守卫已查此键，沿用面不查则 LIUHAO/_is1 登记已失时
+        默认不沿用现存副本、守卫又拒异目录，升级被卡死。 }
+      Dir := '';
+      if RegQueryStringValue(HKLM,
+           'Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis',
+           'InstallLocation', Dir) and (Dir <> '') and
+         DirExists(Dir) then
+        Result := Dir
+      else
+      begin
+        { 旧 32 位视图登记同沿用（第七十七批 C）：旧 NSI 装的
+          HKLM 登记只在 WOW6432Node，本面 64 位安装模式读原生
+          视图查不到，默认不沿用现存副本、守卫又拒异目录。 }
+        Dir := '';
+        if RegQueryStringValue(HKLM32,
+             'Software\LIUHAO GLOBAL\Jarvis',
+             'InstallDir', Dir) and (Dir <> '') and
+           DirExists(Dir) then
+          Result := Dir
+        else
+        begin
+          Dir := '';
+          if RegQueryStringValue(HKLM32,
+               'Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis',
+               'InstallLocation', Dir) and (Dir <> '') and
+             DirExists(Dir) then
+            Result := Dir;
+        end;
+      end;
+    end;
+  end;
+end;
+
+{ 跨面登记的数据目录（第二十九批 C）：zip/NSI 面此前只把数据目录记在
+  程序目录 data-dir.txt marker，marker 缺失时换面升级沿用不到、默认目录
+  冒充，卸载也认不出自有数据目录。LIUHAO 登记集扩到 DataDir（PS1 收尾
+  与本面 ssPostInstall 写）后在此回落；InstallDir 须指向目标程序目录才
+  认，防读到另一份副本的数据目录。沙箱异 GUID 不读真实登记。 }
+function CrossFaceDataDir(const TargetDir: String): String;
+var
+  Dir: String;
+  Data: String;
+begin
+  Result := '';
+  if (TargetDir = '') or (not IsProductAppId) then
+    Exit;
+  Dir := '';
+  Data := '';
+  if RegQueryStringValue(HKCU, 'Software\LIUHAO GLOBAL\Jarvis',
+       'InstallDir', Dir) and
+     (CompareText(RemoveBackslashUnlessRoot(Dir),
+        RemoveBackslashUnlessRoot(TargetDir)) = 0) and
+     RegQueryStringValue(HKCU, 'Software\LIUHAO GLOBAL\Jarvis',
+       'DataDir', Data) and (Data <> '') then
+    Result := Data
+  else
+  begin
+    Dir := '';
+    Data := '';
+    if RegQueryStringValue(HKLM, 'Software\LIUHAO GLOBAL\Jarvis',
+         'InstallDir', Dir) and
+       (CompareText(RemoveBackslashUnlessRoot(Dir),
+          RemoveBackslashUnlessRoot(TargetDir)) = 0) and
+       RegQueryStringValue(HKLM, 'Software\LIUHAO GLOBAL\Jarvis',
+         'DataDir', Data) and (Data <> '') then
+      Result := Data;
+  end;
+end;
+
 { 上一次安装登记的安装位置（HKCU 优先，再 HKLM）。 }
 function PreviousInstallLocation: String;
 var
@@ -733,7 +1035,11 @@ begin
   if RegQueryStringValue(HKCU, UninstallKeyPath, 'InstallLocation', Dir) and DirExists(Dir) then
     Result := Dir
   else if RegQueryStringValue(HKLM, UninstallKeyPath, 'InstallLocation', Dir) and DirExists(Dir) then
-    Result := Dir;
+    Result := Dir
+  else
+    { 换面升级：NSIS/zip 面登记的位置就是上一次安装位置，默认同目录
+      覆盖并沿用其 data-dir.txt，而不是默认装出第二份。 }
+    Result := CrossFaceInstallDir;
 end;
 
 { 读命令行里的 /NAME=value（用于 /DIR、/DATA 与自重拉标记）。 }
@@ -807,12 +1113,17 @@ begin
   PrevInstallDir := PreviousInstallLocation;
   HasPrevInstall := PrevInstallDir <> '';
 
-  { ---- 程序目录：老安装保持原路径；全新安装优先 D:\Jarvis ---- }
+  { ---- 程序目录：显式 /DIR= 优先，其次老安装原路径，全新优先 D:\Jarvis ---- }
+  { 显式目录必须先于沿用解析（第五十四批 C，同 zip PS1 -InstallDir 与
+    NSI /D=）：此前旧登记排在 /DIR= 前，欢迎/就绪/回执文案报的是旧
+    目录，而 Inno 原生 /DIR= 与下方 SideBySide 数据规则认的是显式
+    目录，同一安装两处真相。显式异目录仍由 PrepareToInstall 的
+    ConflictingInstallDir 零改动拒绝（同机一份），不靠吞掉参数。 }
   CmdDir := CmdParamValue('/DIR');
-  if HasPrevInstall then
-    ResolvedAppDir := PrevInstallDir
-  else if CmdDir <> '' then
+  if CmdDir <> '' then
     ResolvedAppDir := CmdDir
+  else if HasPrevInstall then
+    ResolvedAppDir := PrevInstallDir
   else if DDriveUsable then
     ResolvedAppDir := 'D:\Jarvis'
   else
@@ -855,7 +1166,9 @@ begin
   Marker := '';
   if HasPrevInstall then
   begin
-    RegData := RegisteredDataDir;
+    RegData := RegisteredDataDir(PrevInstallDir);
+    if RegData = '' then
+      RegData := CrossFaceDataDir(PrevInstallDir);
     { 旧版 marker 可能是 ANSI / UTF-8 无 BOM / 带 BOM / 带换行，ReadDataDirMarker 全兼容。 }
     Marker := ReadDataDirMarker(PrevInstallDir + '\data-dir.txt');
   end;
@@ -1144,6 +1457,7 @@ procedure InitializeWizard;
 var
   Welcome: String;
   DataPageHint: String;
+  CertTrustHint: String;
 begin
   { UsePreviousAppDir 已把安装目录填成上一次的位置；只有全新安装才由我们替换。 }
   if (not HasPrevInstall) and ProgramFallback then
@@ -1172,16 +1486,27 @@ begin
 
   { 首屏先回答两个最容易让人犹豫的问题：自签名怎么继续、装到哪/数据在哪。
     详细说明仍在 BEFORE-INSTALL.txt（向导会自动展示该页）。 }
+  { 证书工具入口按开始菜单 opt-out 分流（第九十二批 C）：NSI 欢迎页
+    明示 /NOSTARTMENU 时运行安装目录 signing 下的「信任签名证书.cmd」，
+    zip PS1 完成提示亦按 -NoStartMenuShortcut 分流；本面此前两分支
+    无条件指向开始菜单「测试证书工具（安装信任）」，/NOICONS 安装
+    （AllowNoIcons，56C）不建组链，首屏指引指向不存在的快捷方式。 }
+  if WizardNoIcons then
+    CertTrustHint :=
+      '如需本机信任，装完后主动运行安装目录 signing 下的「信任签名证书.cmd」'
+  else
+    CertTrustHint :=
+      '如需本机信任，装完后主动运行开始菜单「测试证书工具（安装信任）」';
   if ResolvedDataDir <> '' then
     Welcome :=
       '本安装包使用项目自签名证书（签名者：LIUHAO GLOBAL），未由公开权威 CA 签发；首次运行 Windows 可能提示「未知发布者」或「Windows 已保护你的电脑」。' + #13#10 +
-      '这是自签名证书的正常现象：点「更多信息」→「仍要运行」即可继续。安装时会自动把签名证书导入本机信任，之后升级不再弹此提示，无需单独装证书。' + #13#10#13#10 +
+      '这是自签名证书的正常现象：点「更多信息」→「仍要运行」即可继续。安装不会自动导入签名证书、也不静默写信任存储；' + CertTrustHint + '，核对 SHA-256 指纹并明确确认后才导入当前用户存储。' + #13#10#13#10 +
       '程序装到：' + DirForDisplay(ResolvedAppDir) + #13#10 +
       '数据放在：' + DirForDisplay(ResolvedDataDir) + '（账号与聊天记录；卸载默认保留）'
   else
     Welcome :=
       '本安装包使用项目自签名证书（签名者：LIUHAO GLOBAL），未由公开权威 CA 签发；首次运行 Windows 可能提示「未知发布者」或「Windows 已保护你的电脑」。' + #13#10 +
-      '这是自签名证书的正常现象：点「更多信息」→「仍要运行」即可继续。安装时会自动把签名证书导入本机信任，之后升级不再弹此提示，无需单独装证书。' + #13#10#13#10 +
+      '这是自签名证书的正常现象：点「更多信息」→「仍要运行」即可继续。安装不会自动导入签名证书、也不静默写信任存储；' + CertTrustHint + '，核对 SHA-256 指纹并明确确认后才导入当前用户存储。' + #13#10#13#10 +
       '程序装到：' + DirForDisplay(ResolvedAppDir) + #13#10 +
       '数据目录：请在「数据目录」页确认（已预填 ' +
       DirForDisplay(DefaultLegacyDataDir) + '，可自行改选）。';
@@ -1208,9 +1533,9 @@ begin
   WizardForm.WelcomeLabel2.Caption := Welcome;
   { 默认高度只够两三行，这里内容更长，按行数放开高度以免被裁切。 }
   if NoNonSystemDrive then
-    WizardForm.WelcomeLabel2.Height := ScaleY(250)
+    WizardForm.WelcomeLabel2.Height := ScaleY(280)
   else
-    WizardForm.WelcomeLabel2.Height := ScaleY(190);
+    WizardForm.WelcomeLabel2.Height := ScaleY(220);
 end;
 
 { 离开「目录选择」与「数据目录」页时校验，并把用户真正填的值写回全局变量。
@@ -1294,7 +1619,9 @@ begin
     end;
   end;
   { 换目录的后果必须说清楚：旧目录**不会搬走也不会删除**，新目录是全新空环境。 }
-  Prev := RegisteredDataDir;
+  Prev := RegisteredDataDir(PrevInstallDir);
+  if Prev = '' then
+    Prev := CrossFaceDataDir(PrevInstallDir);
   if (Prev <> '') and (not SameDir(Prev, Dir)) and DataDirHasUserData(Prev) then
   begin
     if MsgBox('你换了一个新的数据目录：' + #13#10 + Dir + #13#10#13#10 +
@@ -1325,6 +1652,14 @@ end;
 
   因此安装前显式检测：键里登记的安装位置存在、且与本目标目录不同 → 直接拒绝。
   同目录覆盖升级（Dir = 已登记位置）放行。 }
+function IsConflictingDir(const Dir, Target: String): Boolean;
+begin
+  { 登记目录存在且与目标不同即冲突；互为子目录（目标在已有安装内、
+    或已有安装在目标内）同样冲突——清根/卸载会连带另一份。同目录
+    覆盖升级放行。 }
+  Result := (Dir <> '') and DirExists(Dir) and (not SameDir(Dir, Target));
+end;
+
 function ConflictingInstallDir(const Target: String): String;
 var
   Dir: String;
@@ -1332,19 +1667,243 @@ begin
   Result := '';
   Dir := '';
   if RegQueryStringValue(HKCU, UninstallKeyPath, 'InstallLocation', Dir) and
-     (Dir <> '') and
-     DirExists(Dir) and
-     (not SameDir(Dir, Target)) then
+     IsConflictingDir(Dir, Target) then
   begin
     Result := Dir;
     Exit;
   end;
   Dir := '';
   if RegQueryStringValue(HKLM, UninstallKeyPath, 'InstallLocation', Dir) and
-     (Dir <> '') and
-     DirExists(Dir) and
-     (not SameDir(Dir, Target)) then
+     IsConflictingDir(Dir, Target) then
+  begin
     Result := Dir;
+    Exit;
+  end;
+  { 跨面：NSIS（HKLM）/zip（HKCU）登记的副本同样只有一份，
+    装到别处会覆盖其快捷方式/自启/卸载登记（第二十五批 C）。 }
+  if IsProductAppId then
+  begin
+    Dir := '';
+    if RegQueryStringValue(HKLM, 'Software\LIUHAO GLOBAL\Jarvis',
+         'InstallDir', Dir) and IsConflictingDir(Dir, Target) then
+    begin
+      Result := Dir;
+      Exit;
+    end;
+    Dir := '';
+    if RegQueryStringValue(HKCU, 'Software\LIUHAO GLOBAL\Jarvis',
+         'InstallDir', Dir) and IsConflictingDir(Dir, Target) then
+    begin
+      Result := Dir;
+      Exit;
+    end;
+    { NSIS 面 HKLM Uninstall\Jarvis 登记同查（第四十三批 C）：
+      LIUHAO 登记已失而卸载键仍指向另一份现存副本时，第二份
+      安装会覆盖其卸载入口致孤儿。 }
+    Dir := '';
+    if RegQueryStringValue(HKLM,
+         'Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis',
+         'InstallLocation', Dir) and IsConflictingDir(Dir, Target) then
+    begin
+      Result := Dir;
+      Exit;
+    end;
+    { 旧 32 位视图登记同查（第七十七批 C）：旧 NSI 装的 HKLM
+      登记只在 WOW6432Node，只查原生视图会漏掉那份现存副本、
+      装出第二份。 }
+    Dir := '';
+    if RegQueryStringValue(HKLM32, 'Software\LIUHAO GLOBAL\Jarvis',
+         'InstallDir', Dir) and IsConflictingDir(Dir, Target) then
+    begin
+      Result := Dir;
+      Exit;
+    end;
+    Dir := '';
+    if RegQueryStringValue(HKLM32,
+         'Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis',
+         'InstallLocation', Dir) and IsConflictingDir(Dir, Target) then
+      Result := Dir;
+  end;
+end;
+
+{ 降级守卫（第二十八批 C，与 Install-Jarvis.ps1 Assert-NotDowngrade
+  同口径）：升级管理器降级须显式 --allow-same-or-downgrade 并做数据
+  形态兼容降级（src/upgrade/compat.py），安装包覆盖却不查版本——拿
+  旧 Setup 覆盖新版会静默把程序降回去、数据形态留在新版。已装版本
+  以程序目录 src\version.py 的 APP_VERSION 为准（与
+  src/upgrade/versioning.py 同一真源）；树残缺读不到时回退登记
+  Version/DisplayVersion（登记目录须指向本目标才认，跨面登记只对
+  产品 AppId 生效）。版本串无法解析时返回 -2 不误拦修复重装。 }
+function VersionSegmentAt(const V: String; var PosIdx: Integer;
+  var Ok: Boolean): Integer;
+begin
+  Result := 0;
+  Ok := True;
+  if PosIdx > Length(V) then
+    Exit;
+  if (V[PosIdx] < '0') or (V[PosIdx] > '9') then
+  begin
+    Ok := False;
+    Exit;
+  end;
+  while (PosIdx <= Length(V)) and (V[PosIdx] >= '0') and (V[PosIdx] <= '9') do
+  begin
+    { 段溢出守卫（第四十七批 C，同 PS1 Compare-AppVersion）：
+      超 32 位段此前回绕负数误判降级，一律无法解析不误拦。 }
+    if (Result > 214748364) or
+       ((Result = 214748364) and (StrToInt(V[PosIdx]) > 7)) then
+    begin
+      Ok := False;
+      Exit;
+    end;
+    Result := Result * 10 + StrToInt(V[PosIdx]);
+    Inc(PosIdx);
+  end;
+  if PosIdx <= Length(V) then
+  begin
+    if V[PosIdx] = '.' then
+      Inc(PosIdx)
+    else
+      Ok := False;
+  end;
+end;
+
+function CompareAppVersion(const Left, Right: String): Integer;
+var
+  LI, RI, I, LV, RV: Integer;
+  LOk, ROk: Boolean;
+begin
+  Result := 0;
+  { 空串/尾点严格拒绝（第四十七批 C，同 PS1 严格全匹配）：
+    此前 '' 当 0.0.0.0、'2.0.' 当 2.0.0，与 zip 面不一致。 }
+  if (Length(Left) = 0) or (Length(Right) = 0) or
+     (Left[Length(Left)] = '.') or (Right[Length(Right)] = '.') then
+  begin
+    Result := -2;
+    Exit;
+  end;
+  LI := 1;
+  RI := 1;
+  for I := 0 to 3 do
+  begin
+    LV := VersionSegmentAt(Left, LI, LOk);
+    RV := VersionSegmentAt(Right, RI, ROk);
+    if (not LOk) or (not ROk) then
+    begin
+      Result := -2;
+      Exit;
+    end;
+    if (Result = 0) and (LV > RV) then
+      Result := 1
+    else if (Result = 0) and (LV < RV) then
+      Result := -1;
+  end;
+  if (LI <= Length(Left)) or (RI <= Length(Right)) then
+    Result := -2;
+end;
+
+{ 数字版号派生（第八十六批 C）：三面卸载登记此前只有文字
+  DisplayVersion，都不写 Windows Installer 登记标配的数字
+  VersionMajor/VersionMinor，winget/Intune/SCCM 按数字版号
+  做清单检测读不到；63C 同步只刷 DisplayVersion，换面覆盖
+  升级还会留数字版号陈旧。主/次号从 {#AppVersion} 经既有
+  溢出守卫段解析派生（绝不写死），解析不了返回 False、
+  同步跳过不写假数字。本面 _is1 蜂巢由下方同目录同步一并
+  写（同目录守卫内），不依赖 Inno 本体是否自写这两值。 }
+function AppVersionMajorMinor(var Major, Minor: Integer): Boolean;
+var
+  PosIdx: Integer;
+  Ok: Boolean;
+begin
+  Major := 0;
+  Minor := 0;
+  Result := CompareAppVersion('{#AppVersion}', '{#AppVersion}') = 0;
+  if not Result then
+    Exit;
+  PosIdx := 1;
+  Major := VersionSegmentAt('{#AppVersion}', PosIdx, Ok);
+  Result := Ok;
+  if not Result then
+    Exit;
+  Minor := VersionSegmentAt('{#AppVersion}', PosIdx, Ok);
+  Result := Ok;
+end;
+
+function RegisteredVersionFor(const Target: String; RootKey: Integer;
+  const KeyPath, DirValue, VersionValue: String): String;
+var
+  Dir, Ver: String;
+begin
+  Result := '';
+  Dir := '';
+  Ver := '';
+  if RegQueryStringValue(RootKey, KeyPath, DirValue, Dir) and
+     (Dir <> '') and SameDir(Dir, Target) and
+     RegQueryStringValue(RootKey, KeyPath, VersionValue, Ver) then
+    Result := Ver;
+end;
+
+function InstalledAppVersion(const Target: String): String;
+var
+  Raw, Rest, Quote: String;
+  P, Q: Integer;
+begin
+  Result := '';
+  if LoadStringFromFile(Target + '\src\version.py', Raw) then
+  begin
+    { 行锚（第四十九批 C，同 PS1/Python versioning
+      ^APP_VERSION）：此前裸 Pos 命中注释/docstring 里先提及
+      的 APP_VERSION 即误读已装版本，降级守卫误判；单双引号
+      同收（versioning 口径）。 }
+    P := Pos(#10 + 'APP_VERSION', Raw);
+    if P > 0 then
+      Inc(P)
+    else if Copy(Raw, 1, 11) = 'APP_VERSION' then
+      P := 1;
+    if P > 0 then
+    begin
+      Rest := Copy(Raw, P + 11, Length(Raw));
+      P := 1;
+      while (P <= Length(Rest)) and
+            ((Rest[P] = ' ') or (Rest[P] = #9)) do
+        Inc(P);
+      if (P <= Length(Rest)) and (Rest[P] = '=') then
+      begin
+        Inc(P);
+        while (P <= Length(Rest)) and
+              ((Rest[P] = ' ') or (Rest[P] = #9)) do
+          Inc(P);
+        if (P <= Length(Rest)) and
+           ((Rest[P] = '"') or (Rest[P] = '''')) then
+        begin
+          Quote := Rest[P];
+          Rest := Copy(Rest, P + 1, Length(Rest));
+          Q := Pos(Quote, Rest);
+          if Q > 1 then
+            Result := Copy(Rest, 1, Q - 1);
+        end;
+      end;
+    end;
+  end;
+  if Result <> '' then
+    Exit;
+  Result := RegisteredVersionFor(Target, HKCU, UninstallKeyPath,
+    'InstallLocation', 'DisplayVersion');
+  if Result = '' then
+    Result := RegisteredVersionFor(Target, HKLM, UninstallKeyPath,
+      'InstallLocation', 'DisplayVersion');
+  if (Result = '') and IsProductAppId then
+  begin
+    Result := RegisteredVersionFor(Target, HKLM,
+      'Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis',
+      'InstallLocation', 'DisplayVersion');
+    if Result = '' then
+      Result := RegisteredVersionFor(Target, HKLM,
+        'Software\LIUHAO GLOBAL\Jarvis', 'InstallDir', 'Version');
+    if Result = '' then
+      Result := RegisteredVersionFor(Target, HKCU,
+        'Software\LIUHAO GLOBAL\Jarvis', 'InstallDir', 'Version');
+  end;
 end;
 
 { 安装开始前的最后一道关：目录不可写 / 空间不足都给中文、可行动的提示，
@@ -1357,6 +1916,8 @@ var
   Deepest: Integer;
   Issue: String;
   BackupRoot, BackupOverride: String;
+  StopCode: Integer;
+  InstalledVersion: String;
 begin
   Result := '';
   Dir := WizardForm.DirEdit.Text;
@@ -1371,12 +1932,28 @@ begin
   if Conflict <> '' then
   begin
     Result := '这台机器上已经安装了贾维斯：' + #13#10 + Conflict + #13#10#13#10 +
-      '同一个安装标识在同一台机器上只能有一份副本。' +
-      '再装到别的目录会覆盖卸载登记：以后卸载任意一份，另一份就会失去卸载入口' +
+      '同一台机器上只能有一份副本（不论上次用哪个安装包装的）。' +
+      '再装到别的目录会覆盖快捷方式/自启/卸载登记：以后卸载任意一份，另一份就会失去卸载入口' +
       '（程序文件还在，但「应用和功能」里找不到）。' + #13#10#13#10 +
       '请二选一：' + #13#10 +
       '  1) 升级 / 修复：把程序目录改回上面的路径，再点「下一步」；' + #13#10 +
       '  2) 换位置：先卸载现有副本，再安装到 ' + Dir + '。';
+    Exit;
+  end;
+
+  { 降级守卫（第二十八批 C）：已装版本比本包新即拒绝，零改动；
+    同版修复与升级放行。静默安装同样走 PrepareToInstall。 }
+  InstalledVersion := InstalledAppVersion(Dir);
+  if (InstalledVersion <> '') and
+     (CompareAppVersion(InstalledVersion, '{#AppVersion}') = 1) then
+  begin
+    Result := '不能降级安装：这台机器上已装的贾维斯是 ' + InstalledVersion +
+      '，比本安装包的 {#AppVersion} 更新。' + #13#10#13#10 +
+      '直接用旧安装包覆盖会把程序降回去、数据形态却留在新版，' +
+      '旧代码读新数据可能损坏或无法启动。没有写入任何文件。' + #13#10#13#10 +
+      '请改用 ' + InstalledVersion + ' 或更新的安装包升级/修复；' +
+      '确需回退旧版，请在控制台里用升级回滚（带数据兼容降级），' +
+      '不要直接覆盖旧安装包。';
     Exit;
   end;
 
@@ -1549,6 +2126,27 @@ begin
       '静默安装请用 /DATA="D:\JarvisData" 指定。';
     Exit;
   end;
+
+  { 覆盖升级先停服（第二十三批 C）：全部校验通过后、写盘前，用已装
+    runtime 停掉正在运行的 Jarvis（托盘/网关 + 钉版 node sidecar +
+    Go 引擎，src/desktop/stop.py 精确匹配、幂等）。CloseApplications
+    只对将被替换的文件走 Restart Manager，[InstallDelete] 整根清
+    sidecar/go-engine/runtime-node 时孤儿 node.exe/go 二进制锁根
+    不在其保证内。首装无旧 runtime 跳过；停不干净返回错误串中止
+    （尚未写入任何文件），不带锁硬清。 }
+  if FileExists(Dir + '\runtime\python.exe') then
+  begin
+    if (not Exec(Dir + '\runtime\python.exe',
+            '-m src.desktop stop --root "' + Dir + '" --timeout 10',
+            Dir, SW_HIDE, ewWaitUntilTerminated, StopCode)) or
+       (StopCode <> 0) then
+    begin
+      Result := '安装已停止：正在运行的贾维斯未能停干净，继续覆盖升级会撞锁半装。' +
+        #13#10#13#10 +
+        '没有写入任何文件。请先退出托盘图标里的贾维斯，再重新运行安装包。';
+      Exit;
+    end;
+  end;
 end;
 
 procedure CurPageChanged(CurPageID: Integer);
@@ -1577,14 +2175,380 @@ begin
   end;
 end;
 
+
+{ 开始菜单顶层链创建门（第九十一批 C）：/NOICONS 不建；
+  /GROUP=<他名> 的验收隔离安装不碰真实顶层链。 }
+function StartMenuTopLinkWanted: Boolean;
+begin
+  Result := (not WizardNoIcons) and (WizardGroupValue = 'Jarvis');
+end;
+
+{ postinstall 拉起门（第六十五批 C）：核对失败不拉起损坏的树。 }
+function InstallVerifyPassed: Boolean;
+begin
+  Result := not InstallVerifyFailed;
+end;
+
+{ 核对失败的非零退出码（第六十五批 C）：Inno 标准码 0-8 之外取 9；
+  只在安装跑完且本应返回 0 时被调用，静默部署据此判失败，
+  同 NSI Abort / zip PS1 throw 的显性失败口径。 }
+function GetCustomSetupExitCode: Integer;
+begin
+  if InstallVerifyFailed then
+    Result := 9
+  else
+    Result := 0;
+end;
+
+{ 装后必备文件核对（第二十批 C）：与 diagnostics.py
+  _INSTALL_REQUIRED_ENTRIES 单一清单逐项一致（NSI/PS1/stage 同口径，
+  tests/test_installer_required_files.py 钉住五面）。杀毒软件隔离
+  node.exe / Go 引擎二进制等文件时，Inno 复制本身不报错——装后逐项
+  核对并明确提示，避免用户装完才发现双引擎 fail-closed 不可用。
+  第六十五批 C 补哈希与失败语义：此前只验存在、弹窗后仍退出 0
+  并可拉起损坏的树，静默部署报成功；NSI 面缺件 Abort、收尾 PS1
+  与 zip 面按 install-manifest.json 逐项 SHA256 比对后 throw。
+  本面同读随包清单（schema/算法/覆盖/重复/64 位十六进制同 PS1
+  Test-RequiredFileHashes 口径），用 Inno 原生 GetSHA256OfFile
+  逐项比对；任一问题置 InstallVerifyFailed（非零退出 + 不拉起）。
+  清单为打包生成的固定 JSON 形态（indent 2），按条目文本定位；
+  条目缺 sha256 时取到下一条目的值也只会比对不符，fail-closed。 }
+procedure CheckRequiredFiles;
+var
+  RequiredFiles: TArrayOfString;
+  Problems: String;
+  Manifest: String;
+  ManifestOk: Boolean;
+  RelSlash: String;
+  RelPath: String;
+  Needle: String;
+  Rest: String;
+  Expected: String;
+  Actual: String;
+  I, J, P, Q: Integer;
+begin
+  { ; REQUIRED-FILES-CHECK-BEGIN }
+  SetArrayLength(RequiredFiles, 19);
+  RequiredFiles[0] := 'src\__init__.py';
+  RequiredFiles[1] := 'src\gateway\__init__.py';
+  RequiredFiles[2] := 'src\desktop\__init__.py';
+  RequiredFiles[3] := 'config\logging.yaml';
+  RequiredFiles[4] := 'Jarvis.bat';
+  RequiredFiles[5] := 'runtime\python.exe';
+  RequiredFiles[6] := 'runtime\pythonw.exe';
+  RequiredFiles[7] := 'scripts\jarvis_desktop.py';
+  RequiredFiles[8] := 'ui2-workbench\index.html';
+  RequiredFiles[9] := 'START-HERE.txt';
+  RequiredFiles[10] := 'sidecar\src\server.ts';
+  RequiredFiles[11] := 'go-engine\bin\jarvis-go-engine.exe';
+  RequiredFiles[12] := 'runtime-node\node.exe';
+  RequiredFiles[13] := 'runtime-node\LICENSE';
+  RequiredFiles[14] := 'packaging\dual-engine-manifest.json';
+  RequiredFiles[15] := 'compliance\DUAL-ENGINE-SBOM.json';
+  RequiredFiles[16] := 'runtime-restic\restic.exe';
+  RequiredFiles[17] := 'runtime-restic\LICENSE';
+  RequiredFiles[18] := 'packaging\restic-manifest.json';
+  { ; REQUIRED-FILES-CHECK-END }
+  Problems := '';
+  Manifest := '';
+  ManifestOk := LoadStringFromFile(
+    ExpandConstant('{app}') + '\install-manifest.json', Manifest);
+  if not ManifestOk then
+  begin
+    Log('安装哈希清单缺失：install-manifest.json 不在安装目录');
+    Problems := 'install-manifest.json（安装哈希清单缺失）';
+  end
+  else if Pos('"schema": "jarvis.install-manifest/1"', Manifest) = 0 then
+  begin
+    Log('安装哈希清单损坏：schema 不是 jarvis.install-manifest/1');
+    Problems := 'install-manifest.json（schema 不符）';
+    ManifestOk := False;
+  end
+  else if Pos('"algorithm": "sha256"', Manifest) = 0 then
+  begin
+    Log('安装哈希清单损坏：算法不是 sha256');
+    Problems := 'install-manifest.json（算法不是 sha256）';
+    ManifestOk := False;
+  end;
+  for I := 0 to GetArrayLength(RequiredFiles) - 1 do
+  begin
+    if not FileExists(ExpandConstant('{app}') + '\' + RequiredFiles[I]) then
+    begin
+      Log('安装不完整：缺少 ' + RequiredFiles[I]);
+      if Problems <> '' then
+        Problems := Problems + #13#10;
+      Problems := Problems + RequiredFiles[I] + '（缺失）';
+      Continue;
+    end;
+    if not ManifestOk then
+      Continue;
+    RelPath := RequiredFiles[I];
+    RelSlash := '';
+    for J := 1 to Length(RelPath) do
+      if RelPath[J] = '\' then
+        RelSlash := RelSlash + '/'
+      else
+        RelSlash := RelSlash + RelPath[J];
+    Needle := '"path": "' + RelSlash + '"';
+    P := Pos(Needle, Manifest);
+    if P = 0 then
+    begin
+      Log('安装哈希清单损坏：未覆盖必备文件 ' + RelSlash);
+      if Problems <> '' then
+        Problems := Problems + #13#10;
+      Problems := Problems + RequiredFiles[I] + '（清单未覆盖）';
+      Continue;
+    end;
+    Rest := Copy(Manifest, P + Length(Needle), Length(Manifest));
+    if Pos(Needle, Rest) > 0 then
+    begin
+      Log('安装哈希清单损坏：存在重复路径 ' + RelSlash);
+      if Problems <> '' then
+        Problems := Problems + #13#10;
+      Problems := Problems + RequiredFiles[I] + '（清单重复路径）';
+      Continue;
+    end;
+    Q := Pos('"sha256": "', Rest);
+    Expected := '';
+    if Q > 0 then
+      Expected := Lowercase(Copy(Rest, Q + 11, 64));
+    if (Length(Expected) <> 64) or
+       (Copy(Rest, Q + 11 + 64, 1) <> '"') then
+    begin
+      Log('安装哈希清单损坏：' + RelSlash + ' 的 sha256 非法');
+      if Problems <> '' then
+        Problems := Problems + #13#10;
+      Problems := Problems + RequiredFiles[I] + '（清单哈希非法）';
+      Continue;
+    end;
+    for J := 1 to 64 do
+      if Pos(Expected[J], '0123456789abcdef') = 0 then
+        Expected := '';
+    if Expected = '' then
+    begin
+      Log('安装哈希清单损坏：' + RelSlash + ' 的 sha256 非十六进制');
+      if Problems <> '' then
+        Problems := Problems + #13#10;
+      Problems := Problems + RequiredFiles[I] + '（清单哈希非法）';
+      Continue;
+    end;
+    Actual := Lowercase(GetSHA256OfFile(
+      ExpandConstant('{app}') + '\' + RequiredFiles[I]));
+    if Actual <> Expected then
+    begin
+      Log('安装后文件哈希不符：' + RequiredFiles[I] +
+        '（清单 ' + Copy(Expected, 1, 12) + '，实测 ' +
+        Copy(Actual, 1, 12) + '）');
+      if Problems <> '' then
+        Problems := Problems + #13#10;
+      Problems := Problems + RequiredFiles[I] + '（哈希不符）';
+    end;
+  end;
+  if Problems <> '' then
+  begin
+    InstallVerifyFailed := True;
+    if not WizardSilent then
+      MsgBox('安装不完整：以下必备文件缺失或哈希不符：' + #13#10 +
+        Problems + #13#10 +
+        '请用同一个安装包重新安装；若杀毒软件隔离过文件，先从隔离区恢复。',
+        mbError, MB_OK);
+  end;
+end;
+
+{ JSON 字符串转义（第三十二批 C）：install-info.json 路径含反斜杠/
+  引号时不转义即坏 JSON。只转义 \ 与 " 与控制字符，UTF-8 原样。 }
+function JsonEscape(const S: String): String;
+var
+  I: Integer;
+  C: Char;
+begin
+  Result := '';
+  for I := 1 to Length(S) do
+  begin
+    C := S[I];
+    if C = '\' then
+      Result := Result + '\\'
+    else if C = '"' then
+      Result := Result + '\"'
+    else if Ord(C) < 32 then
+      Result := Result + '\u' + IntToHex(Ord(C), 4)
+    else
+      Result := Result + C;
+  end;
+end;
+
+{ 回填单写跟踪（第一百零五批 C）：只记失败不中断其余回填，
+  同 PS1 catch 前已写部分保留、警告继续口径。 }
+procedure TrackBackfillRegWrite(const Ok: Boolean);
+begin
+  if not Ok then
+    BackfillRegWriteFailed := True;
+end;
+
+{ 旧登记哨兵删除跟踪（第一百零六批 C）：只记失败不中断其余
+  清理，同 PS1 catch 前已删部分保留、警告继续口径。 }
+procedure TrackLegacyRegDelete(const Ok: Boolean);
+begin
+  if not Ok then
+    LegacyRegDeleteFailed := True;
+end;
+
 procedure CurStepChanged(CurStep: TSetupStep);
 var
   Marker: TArrayOfString;
+  Info: TArrayOfString;
   Notes: TArrayOfString;
   HklmDir: String;
+  InstallDateStr: String;
+  EstimatedSizeKb: Cardinal;
+  HasEstimatedSize: Boolean;
+  VersionMajorValue: Integer;
+  VersionMinorValue: Integer;
+  HasVersionMajorMinor: Boolean;
+  PurgeCode: Integer;
+  RegWriteFailed: Boolean;
 begin
   if CurStep = ssPostInstall then
   begin
+    { 未注入信任锚覆盖升级清陈旧值（第五十七批 C，同 zip PS1
+      未盖章删值、NSI 经收尾 PS1 同口径）：[Registry] 两项无宏
+      时被预处理剔除、只不写新值，上次带信任锚安装留下的旧
+      公钥/旧清单地址会继续生效，自动升级仍指向旧渠道，与
+      「没有注入时 source_configured=false」矛盾。两值归安装器
+      所有（uninsdeletevalue），无宏即成对删除；
+      ChangesEnvironment=yes 负责广播环境变更。半注入同理：
+      只注入一项时另一项陈旧值与新值拼成错配信任锚。清除失败
+      显性化（第一百零八批 C）：只跟踪删前存在的值，汇总警告
+      见 ssPostInstall 末段。 }
+    TrustAnchorDeleteFailed := False;
+#ifndef UpgradePublicKey
+    if RegValueExists(HKCU, 'Environment', 'JARVIS_UPGRADE_PUBLIC_KEY') and
+       (not RegDeleteValue(HKCU, 'Environment', 'JARVIS_UPGRADE_PUBLIC_KEY')) then
+      TrustAnchorDeleteFailed := True;
+#endif
+#ifndef UpgradeManifestUrl
+    if RegValueExists(HKCU, 'Environment', 'JARVIS_UPGRADE_MANIFEST_URL') and
+       (not RegDeleteValue(HKCU, 'Environment', 'JARVIS_UPGRADE_MANIFEST_URL')) then
+      TrustAnchorDeleteFailed := True;
+#endif
+    { opt-out 同步删旧已知链（第五十八批 C，同 zip PS1
+      -NoDesktopShortcut/-NoStartMenuShortcut 与 NSI
+      /NODESKTOP//NOSTARTMENU 经收尾 PS1 的 55C/56C 口径）：
+      取消 desktopicon（或 /TASKS=!desktopicon）此前只不建新
+      桌面链，上次装的 {autodesktop}\Jarvis.lnk 原样留着，取消
+      等于没取消；/NOICONS 同理只清 [InstallDelete] 的 {group}，
+      PS1 面建的顶层 {userprograms}\Jarvis.lnk 残留。只删与各面
+      卸载删除集一致的已知链名；{group} 仍归 InstallDelete 按
+      解析组名清，不另删默认组，/GROUP= 验收隔离不受影响。
+      桌面链删除用与 [Icons] 建链同一 {autodesktop} 常量，
+      lowest/allusers 两种模式都删到建链的那个位置。桌面已知
+      链两名同删（第五十九批 C）：PS1 名 Jarvis.lnk 与 ISS 自有
+      AppName 名「Jarvis · 贾维斯.lnk」——58C 只删前者，取消
+      desktopicon 后上次 ISS 自己建的桌面链原样留着。 }
+    if not WizardIsTaskSelected('desktopicon') then
+    begin
+      DeleteFile(ExpandConstant('{autodesktop}\Jarvis.lnk'));
+      DeleteFile(ExpandConstant('{autodesktop}\Jarvis · 贾维斯.lnk'));
+      { 双位置同删（第七十批 C，同 [UninstallDelete]）：上次全机
+        装的链在公共桌面、PS1/单用户装的在用户桌面，只删
+        {autodesktop} 随本次模式解析的那一处，另一处 opt-out
+        后原样留着。无权限删公共位置时 DeleteFile 只返回
+        False，不阻断安装。 }
+      DeleteFile(ExpandConstant('{userdesktop}\Jarvis.lnk'));
+      DeleteFile(ExpandConstant('{userdesktop}\Jarvis · 贾维斯.lnk'));
+      DeleteFile(ExpandConstant('{commondesktop}\Jarvis.lnk'));
+      DeleteFile(ExpandConstant('{commondesktop}\Jarvis · 贾维斯.lnk'));
+    end;
+    { 桌面链单名去重（第九十三批 C）：本面建 AppName 名桌面链、
+      zip/NSI 面建 Jarvis.lnk，两名此前只在 opt-out 时互删，
+      正常换面覆盖（桌面链启用）后两条同目标图标并存。组链
+      已有同类去重（[InstallDelete] 整组清、PS1 建组前清已知
+      集），桌面同理：本面启用桌面链时删 PS1 名（用户+公共
+      双位置，无权限只返回 False 不阻断），只留本面一条；
+      PS1 面启用时对称删本面名（NSI 经收尾 PS1 同口径）。 }
+    if WizardIsTaskSelected('desktopicon') then
+    begin
+      DeleteFile(ExpandConstant('{userdesktop}\Jarvis.lnk'));
+      DeleteFile(ExpandConstant('{commondesktop}\Jarvis.lnk'));
+    end;
+    if WizardNoIcons then
+    begin
+      DeleteFile(ExpandConstant('{userprograms}\Jarvis.lnk'));
+      { 公共开始菜单同集删（第七十批 C）：全机装的组链在
+        {commonprograms}，本次单用户 /NOICONS 时 {group} 解析
+        到用户组、InstallDelete 清不到公共组，已知链名逐个删、
+        组目录空才删（RemoveDir 非空自动失败），不递归。 }
+      DeleteFile(ExpandConstant('{commonprograms}\Jarvis.lnk'));
+      DeleteFile(ExpandConstant('{commonprograms}\Jarvis\Jarvis.lnk'));
+      DeleteFile(ExpandConstant('{commonprograms}\Jarvis\使用说明.lnk'));
+      DeleteFile(ExpandConstant('{commonprograms}\Jarvis\许可证与合规材料（离线）.lnk'));
+      DeleteFile(ExpandConstant('{commonprograms}\Jarvis\收集诊断信息（离线）.lnk'));
+      DeleteFile(ExpandConstant('{commonprograms}\Jarvis\测试证书工具（安装信任）.lnk'));
+      DeleteFile(ExpandConstant('{commonprograms}\Jarvis\测试证书工具（移除信任）.lnk'));
+      DeleteFile(ExpandConstant('{commonprograms}\Jarvis\卸载 Jarvis.lnk'));
+      DeleteFile(ExpandConstant('{commonprograms}\Jarvis\Jarvis · 贾维斯.lnk'));
+      DeleteFile(ExpandConstant('{commonprograms}\Jarvis\卸载 Jarvis · 贾维斯.lnk'));
+      RemoveDir(ExpandConstant('{commonprograms}\Jarvis'));
+      { 用户组同集删（第九十四批 C）：全机 /NOICONS 时
+        [InstallDelete] {group} 解析到公共组，用户组已知集
+        此前无人删，取消开始菜单后用户组原样留着；单用户
+        时 {group} 已整组清过，此处逐个删为空操作。组名守卫
+        保 /GROUP= 验收隔离，不碰真实 Jarvis 组。 }
+      if WizardGroupValue = 'Jarvis' then
+      begin
+        DeleteFile(ExpandConstant('{userprograms}\Jarvis.lnk'));
+        DeleteFile(ExpandConstant('{userprograms}\Jarvis\Jarvis.lnk'));
+        DeleteFile(ExpandConstant('{userprograms}\Jarvis\使用说明.lnk'));
+        DeleteFile(ExpandConstant('{userprograms}\Jarvis\许可证与合规材料（离线）.lnk'));
+        DeleteFile(ExpandConstant('{userprograms}\Jarvis\收集诊断信息（离线）.lnk'));
+        DeleteFile(ExpandConstant('{userprograms}\Jarvis\测试证书工具（安装信任）.lnk'));
+        DeleteFile(ExpandConstant('{userprograms}\Jarvis\测试证书工具（移除信任）.lnk'));
+        DeleteFile(ExpandConstant('{userprograms}\Jarvis\卸载 Jarvis.lnk'));
+        DeleteFile(ExpandConstant('{userprograms}\Jarvis\Jarvis · 贾维斯.lnk'));
+        DeleteFile(ExpandConstant('{userprograms}\Jarvis\卸载 Jarvis · 贾维斯.lnk'));
+        RemoveDir(ExpandConstant('{userprograms}\Jarvis'));
+      end;
+    end;
+    { 开始菜单单位置去重（第九十四批 C）：本面顶层链与组链
+      随模式落公共/用户 Programs，zip/NSI 面恒落用户位置，
+      两套此前只在 opt-out 时互删（70C），正常换面覆盖后
+      顶层双链、组内两名变体并存，旧半套指同一程序树但
+      元数据陈旧。桌面已有同类去重（93C），开始菜单同理：
+      启用时删本次未建的另一位置已知集（组目录空才删、
+      不递归，用户自加件保留；单用户删公共位置无权限时
+      DeleteFile 只返回 False 不阻断）。组名守卫同顶层链
+      创建守卫，/GROUP= 验收安装不碰真实 Jarvis 组。 }
+    if (not WizardNoIcons) and (WizardGroupValue = 'Jarvis') then
+    begin
+      if IsAdminInstallMode then
+      begin
+        DeleteFile(ExpandConstant('{userprograms}\Jarvis.lnk'));
+        DeleteFile(ExpandConstant('{userprograms}\Jarvis\Jarvis.lnk'));
+        DeleteFile(ExpandConstant('{userprograms}\Jarvis\使用说明.lnk'));
+        DeleteFile(ExpandConstant('{userprograms}\Jarvis\许可证与合规材料（离线）.lnk'));
+        DeleteFile(ExpandConstant('{userprograms}\Jarvis\收集诊断信息（离线）.lnk'));
+        DeleteFile(ExpandConstant('{userprograms}\Jarvis\测试证书工具（安装信任）.lnk'));
+        DeleteFile(ExpandConstant('{userprograms}\Jarvis\测试证书工具（移除信任）.lnk'));
+        DeleteFile(ExpandConstant('{userprograms}\Jarvis\卸载 Jarvis.lnk'));
+        DeleteFile(ExpandConstant('{userprograms}\Jarvis\Jarvis · 贾维斯.lnk'));
+        DeleteFile(ExpandConstant('{userprograms}\Jarvis\卸载 Jarvis · 贾维斯.lnk'));
+        RemoveDir(ExpandConstant('{userprograms}\Jarvis'));
+      end
+      else
+      begin
+        DeleteFile(ExpandConstant('{commonprograms}\Jarvis.lnk'));
+        DeleteFile(ExpandConstant('{commonprograms}\Jarvis\Jarvis.lnk'));
+        DeleteFile(ExpandConstant('{commonprograms}\Jarvis\使用说明.lnk'));
+        DeleteFile(ExpandConstant('{commonprograms}\Jarvis\许可证与合规材料（离线）.lnk'));
+        DeleteFile(ExpandConstant('{commonprograms}\Jarvis\收集诊断信息（离线）.lnk'));
+        DeleteFile(ExpandConstant('{commonprograms}\Jarvis\测试证书工具（安装信任）.lnk'));
+        DeleteFile(ExpandConstant('{commonprograms}\Jarvis\测试证书工具（移除信任）.lnk'));
+        DeleteFile(ExpandConstant('{commonprograms}\Jarvis\卸载 Jarvis.lnk'));
+        DeleteFile(ExpandConstant('{commonprograms}\Jarvis\Jarvis · 贾维斯.lnk'));
+        DeleteFile(ExpandConstant('{commonprograms}\Jarvis\卸载 Jarvis · 贾维斯.lnk'));
+        RemoveDir(ExpandConstant('{commonprograms}\Jarvis'));
+      end;
+    end;
     { marker 必须 UTF-8（带 BOM）：安装路径可能含中文/非 ASCII 字符，用系统
       ANSI 代码页写会在非中文系统上变成乱码，启动器就找不到数据目录。
       SaveStringsToUTF8File 实测写出 EF BB BF + UTF-8 + CRLF；启动器按
@@ -1594,32 +2558,522 @@ begin
     SetArrayLength(Marker, 1);
     Marker[0] := ResolvedDataDir;
     SaveStringsToUTF8File(ExpandConstant('{app}') + '\data-dir.txt', Marker, False);
+    { 安装回执与 PS1 面同形（第三十二批 C）：此前 ISS 面不写
+      install-info.json，ISS 覆盖 PS1 安装时旧回执（旧版本/旧目录）
+      原样留存、ISS 首装则无回执。rebuild/packaging/built_at 三项
+      是打包盖章参数，ISS 面无盖章通道，如实记 unstamped 不伪造。 }
+    SetArrayLength(Info, 1);
+    Info[0] := '{"version": "' + JsonEscape('{#AppVersion}') +
+      '", "rebuild_head": "unstamped", "packaging_head": "unstamped"' +
+      ', "built_at": "unstamped", "install_dir": "' +
+      JsonEscape(ExpandConstant('{app}')) + '", "data_dir": "' +
+      JsonEscape(ResolvedDataDir) + '", "backup_root": "' +
+      JsonEscape(GetBackupRoot('')) + '"}';
+    SaveStringsToUTF8File(ExpandConstant('{app}') + '\install-info.json', Info, False);
+    CheckRequiredFiles;
+    { 覆盖残留清理失败显性化（第一百零三批 C，同 zip PS1 警告
+      继续与 NSI 经收尾 PS1 同口径）：按新包 prune-manifest.json
+      删剪枝旧件 + config 下新版已不随包的旧配置（production.yaml
+      /docker.env 等，清单由新包提供、已覆盖到 {app}，新版恢复
+      的文件不会被误删；关闭剪枝时 enabled=false 空转）。此前
+      本面在 [Run] 裸跑、Inno 忽略退出码，残留被锁/半删时旧
+      配置与新版混跑仍报安装成功，PS1 面却显性警告。改在此
+      核对通过后 Exec（同 PS1 核对后顺序；核对失败的损坏树
+      不跑，同 PS1 先 throw），校验 Exec 结果与退出码，缺脚本/
+      缺运行时同警告；失败不阻断安装、不置核对失败，静默安装
+      只写日志不弹框，可重跑脚本补清。 }
+    if not InstallVerifyFailed then
+    begin
+      PurgeCode := 0;
+      if FileExists(ExpandConstant('{app}\scripts\purge_upgrade_residue.py')) and
+         FileExists(ExpandConstant('{app}\runtime\python.exe')) then
+      begin
+        if (not Exec(ExpandConstant('{app}\runtime\python.exe'),
+                '"' + ExpandConstant('{app}\scripts\purge_upgrade_residue.py') +
+                '" --root "' + ExpandConstant('{app}') + '"',
+                ExpandConstant('{app}'), SW_HIDE,
+                ewWaitUntilTerminated, PurgeCode)) or
+           (PurgeCode <> 0) then
+        begin
+          Log('覆盖残留清理未完全成功：purge_upgrade_residue.py 返回 ' +
+            IntToStr(PurgeCode));
+          if not WizardSilent then
+            MsgBox('警告：覆盖残留清理未完全成功（purge_upgrade_residue.py 返回 ' +
+              IntToStr(PurgeCode) +
+              '），安装继续；旧版残留文件可能仍在程序目录，可重跑该脚本补清。',
+              mbInformation, MB_OK);
+        end;
+      end
+      else
+      begin
+        Log('覆盖残留清理未完全成功：缺 scripts\purge_upgrade_residue.py 或 runtime\python.exe');
+        if not WizardSilent then
+          MsgBox('警告：覆盖残留清理未完全成功（缺 scripts\purge_upgrade_residue.py 或 runtime\python.exe），安装继续。',
+            mbInformation, MB_OK);
+      end;
+    end;
     { 安装器自己回读 marker 时走 ReadDataDirMarker（UTF8Decode + 往返校验），
       能解 UTF-8（带/不带 BOM）与旧版 ANSI；同一份路径另存到卸载键 DataDir
       （REG_SZ，Unicode 原生），供覆盖升级与卸载读取。两处都由同一次解析结果
       写入，不会分叉。
       只在 Inno 实际使用的卸载键下写（HKCU，或已存在的 HKLM 键），
       避免多造一个卸载器清理不掉的孤立键。 }
-    RegWriteStringValue(HKCU, UninstallKeyPath, 'DataDir', ResolvedDataDir);
-    if RegQueryStringValue(HKLM, UninstallKeyPath, 'InstallLocation', HklmDir) then
-      RegWriteStringValue(HKLM, UninstallKeyPath, 'DataDir', ResolvedDataDir);
-    { 静默安装时用户看不到向导页；最终位置与选择原因必须落盘可查。 }
-    if ProgramFallback or DataFallback then
+    { 全机模式（/ALLUSERS）Inno 卸载登记在 HKLM，HKCU 无条件写
+      DataDir 会造一个只有 DataDir 的孤儿键（第六十九批 C）：
+      RegisteredDataDir 逐 hive 要求 InstallLocation 同目录才认、
+      卸载 CleanIs1UninstallKey 凭 InstallLocation/UninstallString
+      判定，两者皆无的 HKCU 残键读不到也删不掉。HKCU 只在单用户
+      模式写（Inno 本体登记同 hive）；全机模式的 DataDir 由下方
+      HKLM 同目录分支记录。 }
+    { 核心登记写失败显性化（第一百零四批 C，同 zip PS1 警告
+      继续口径）：LIUHAO 登记三值与卸载键 DataDir 是其它安装面
+      第二份检测、降级守卫 fallback 与跨用户卸载痕迹清理所读，
+      此前本面全部 RegWrite 返回值丢弃，注册表 ACL/策略拒绝时
+      副本对其它面不可见或 Version/DataDir 陈旧而安装报成功。
+      核心七写逐个查返回值汇总，警告一次不阻断（下方汇总处）。 }
+    RegWriteFailed := False;
+    BackfillRegWriteFailed := False;
+    LegacyRegDeleteFailed := False;
+    if not IsAdminInstallMode then
+      if not RegWriteStringValue(HKCU, UninstallKeyPath, 'DataDir',
+           ResolvedDataDir) then
+        RegWriteFailed := True;
+    { HKLM 卸载键 DataDir 只补指向本目录的登记（第三十七批 C，同
+      PS1 36C 同目录守卫）：此前 HKLM InstallLocation 只要存在就写，
+      装第二份会劫持第一份的登记数据目录。 }
+    if RegQueryStringValue(HKLM, UninstallKeyPath, 'InstallLocation', HklmDir)
+       and SameDir(HklmDir, ExpandConstant('{app}')) then
+      if not RegWriteStringValue(HKLM, UninstallKeyPath, 'DataDir',
+           ResolvedDataDir) then
+        RegWriteFailed := True;
+    { 跨面登记（第二十五批 C）：与 zip 面同写 HKCU InstallDir，
+      NSIS/zip 面据此检测第二份；沙箱异 GUID 不写，不污染真实登记。 }
+    if IsProductAppId then
     begin
-      SetArrayLength(Notes, 5);
-      if ProgramFallback then
-        Notes[0] := '程序目录因 D 盘不可用已改到：'
+      if not RegWriteStringValue(HKCU, 'Software\LIUHAO GLOBAL\Jarvis',
+           'InstallDir', ExpandConstant('{app}')) then
+        RegWriteFailed := True;
+      if not RegWriteStringValue(HKCU, 'Software\LIUHAO GLOBAL\Jarvis',
+           'Version', '{#AppVersion}') then
+        RegWriteFailed := True;
+      if not RegWriteStringValue(HKCU, 'Software\LIUHAO GLOBAL\Jarvis',
+           'DataDir', ResolvedDataDir) then
+        RegWriteFailed := True;
+      { NSI 面 HKLM 登记指向本目录时同步补 HKLM DataDir（第三十七批
+        C，同 PS1 36C）：否则跨用户 NSI 卸载读到陈旧数据目录。
+        HKLM Version 同目录同步刷新（第六十三批 C，同 PS1）：NSI 装
+        后 ISS 覆盖此前只刷新 HKCU Version，HKLM 陈旧值会在
+        version.py 缺失时被降级守卫 fallback 读到、放行降级。 }
+      HklmDir := '';
+      if RegQueryStringValue(HKLM, 'Software\LIUHAO GLOBAL\Jarvis',
+           'InstallDir', HklmDir)
+         and SameDir(HklmDir, ExpandConstant('{app}')) then
+      begin
+        if not RegWriteStringValue(HKLM, 'Software\LIUHAO GLOBAL\Jarvis',
+             'DataDir', ResolvedDataDir) then
+          RegWriteFailed := True;
+        if not RegWriteStringValue(HKLM, 'Software\LIUHAO GLOBAL\Jarvis',
+             'Version', '{#AppVersion}') then
+          RegWriteFailed := True;
+      end;
+      { 大小/日期回填值（第七十五批 C，同 NSI 面新登记与 PS1
+        同段）：Inno 自动给本面 _is1 登记写 EstimatedSize/
+        InstallDate，旧 NSI 登记两值皆无、未被 Inno 本次写入的
+        蜂巢 _is1 两值陈旧，应用和功能/winget 清单大小与安装
+        日期空白或过期。日期取本次安装日 yyyyMMdd；大小抄 Inno
+        给本面登记写的 EstimatedSize（同程序树，不另走树实测），
+        读不到就不写大小、绝不写 0 冒充。 }
+      InstallDateStr := GetDateTimeString('yyyy-mm-dd', '-', ':');
+      StringChangeEx(InstallDateStr, '-', '', True);
+      if IsAdminInstallMode then
+        HasEstimatedSize := RegQueryDWordValue(HKLM, UninstallKeyPath,
+          'EstimatedSize', EstimatedSizeKb)
       else
-        Notes[0] := '本次安装的程序目录：';
-      Notes[1] := DirForDisplay(ResolvedAppDir);
-      Notes[2] := '数据目录：' + DirForDisplay(ResolvedDataDir);
-      if DataFallback and (DataDirProblem <> '') then
-        Notes[3] := '数据目录说明：' + DataDirProblem
-      else
-        Notes[3] := '数据目录已按上面的位置写入；安装器没有自动回退到 C 盘。';
-      Notes[4] := '数据目录还记录在程序目录下的 data-dir.txt。';
-      SaveStringsToUTF8File(ExpandConstant('{app}') + '\安装位置说明.txt', Notes, False);
+        HasEstimatedSize := RegQueryDWordValue(HKCU, UninstallKeyPath,
+          'EstimatedSize', EstimatedSizeKb);
+      { 数字版号回填值（第八十六批 C，同 NSI 面新登记与 PS1
+        同段）：主/次号从 {#AppVersion} 派生，解析不了下方
+        同步跳过、绝不写假数字。 }
+      HasVersionMajorMinor := AppVersionMajorMinor(
+        VersionMajorValue, VersionMinorValue);
+      { 跨面卸载项版本同步（第六十三批 C，同 PS1）：NSI 的 HKLM
+        Uninstall\Jarvis 与两蜂巢 _is1 在换面覆盖同目录后此前无人
+        刷新 DisplayVersion（NSI 项连 DisplayName），应用和功能显
+        旧版，降级守卫 fallback 先读 HKLM Uninstall\Jarvis 陈旧值。
+        只刷新已存在且 InstallLocation 指向本目录的登记，绝不新建
+        别面卸载入口、绝不劫持另一份副本。 }
+      HklmDir := '';
+      if RegQueryStringValue(HKLM,
+           'Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis',
+           'InstallLocation', HklmDir)
+         and SameDir(HklmDir, ExpandConstant('{app}')) then
+      begin
+        TrackBackfillRegWrite(RegWriteStringValue(HKLM,
+          'Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis',
+          'DisplayVersion', '{#AppVersion}'));
+        TrackBackfillRegWrite(RegWriteStringValue(HKLM,
+          'Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis',
+          'DisplayName', 'Jarvis · 贾维斯 {#AppVersion}'));
+        { 发布者回填（第七十四批 C，同 AppPublisher 与 NSI 登记）：
+          三面发布者统一 LIUHAO GLOBAL（同签名证书 CN），旧登记
+          陈旧 Publisher 换面覆盖时一并刷正；同目录守卫同上。 }
+        TrackBackfillRegWrite(RegWriteStringValue(HKLM,
+          'Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis',
+          'Publisher', 'LIUHAO GLOBAL'));
+        { 大小/日期回填（第七十五批 C）：旧 NSI 登记两值皆无，
+          同目录一并补齐；同目录守卫同上。 }
+        TrackBackfillRegWrite(RegWriteStringValue(HKLM,
+          'Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis',
+          'InstallDate', InstallDateStr));
+        if HasEstimatedSize then
+          TrackBackfillRegWrite(RegWriteDWordValue(HKLM,
+            'Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis',
+            'EstimatedSize', EstimatedSizeKb));
+        { 无修改/修复入口回填（第七十六批 C，同 NSI 面新登记与
+          PS1 同段）：三面都没有 ModifyPath 修改程序，旧 NSI 登记
+          不写 NoModify/NoRepair，应用和功能留一个无处可去的
+          「修改」按钮（回退到 UninstallString 可能拉起卸载器）；
+          同目录守卫同上。 }
+        TrackBackfillRegWrite(RegWriteDWordValue(HKLM,
+          'Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis',
+          'NoModify', 1));
+        TrackBackfillRegWrite(RegWriteDWordValue(HKLM,
+          'Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis',
+          'NoRepair', 1));
+        { 静默卸载登记回填（第七十三批 C，同 NSI 面新登记与 PS1
+          同段）：旧 NSI 登记只有 UninstallString，本面 _is1 入口
+          的 QuietUninstallString 由 Inno 自动写、NSI 入口却没有，
+          winget/Intune 对该入口找不到静默命令。卸载器本体还在
+          才写，绝不指向缺失 exe；同目录守卫同上。 }
+        if FileExists(ExpandConstant('{app}\Uninstall-Jarvis.exe')) then
+          TrackBackfillRegWrite(RegWriteStringValue(HKLM,
+            'Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis',
+            'QuietUninstallString',
+            '"' + ExpandConstant('{app}') +
+            '\Uninstall-Jarvis.exe" /S'));
+        { 使用说明登记回填（第七十八批 C，同 NSI 面新登记与 PS1
+          同段）：三面卸载登记此前都不写 Readme，应用和功能详情
+          里使用说明无入口。START-HERE.txt 是三面必需文件，在位
+          才写、绝不指向缺失文件；同目录守卫同上。 }
+        if FileExists(ExpandConstant('{app}\START-HERE.txt')) then
+          TrackBackfillRegWrite(RegWriteStringValue(HKLM,
+            'Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis',
+            'Readme', ExpandConstant('{app}\START-HERE.txt')));
+        { 发布者/更新链接回填（第七十九批 C，同 NSI 面新登记与
+          PS1 同段）：三面卸载登记此前都不写 URLInfoAbout/
+          URLUpdateInfo，应用和功能详情里发布者网站与更新信息
+          无链接；公网发布页是 README 声明的获取与安装唯一入口。
+          同目录守卫同上。 }
+        TrackBackfillRegWrite(RegWriteStringValue(HKLM,
+          'Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis',
+          'URLInfoAbout', 'https://yhd952700-prog.github.io/liuhao-release/'));
+        TrackBackfillRegWrite(RegWriteStringValue(HKLM,
+          'Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis',
+          'URLUpdateInfo', 'https://yhd952700-prog.github.io/liuhao-release/'));
+        { 支持链接回填（第八十批 C，同 NSI 面新登记与 PS1 同段）：
+          三面卸载登记此前都不写 HelpLink，应用和功能详情里
+          支持/帮助无链接；指向公网发布页。同目录守卫同上。 }
+        TrackBackfillRegWrite(RegWriteStringValue(HKLM,
+          'Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis',
+          'HelpLink', 'https://yhd952700-prog.github.io/liuhao-release/'));
+        { 产品说明回填（第八十二批 C）：三面卸载登记此前都不写
+          Comments，应用和功能详情里无产品说明；三面同一产品
+          一句话。同目录守卫同上。 }
+        TrackBackfillRegWrite(RegWriteStringValue(HKLM,
+          'Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis',
+          'Comments', 'Jarvis · 贾维斯 AI 员工平台'));
+        { 联系方式回填（第八十三批 C）：三面卸载登记此前都不写
+          Contact，应用和功能详情里无联系方式；三面同一联系
+          方式（公司邮箱 + WhatsApp）。同目录守卫同上。 }
+        TrackBackfillRegWrite(RegWriteStringValue(HKLM,
+          'Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis',
+          'Contact', 'info@liuhaoglobal.com · WhatsApp +852 9871 8421'));
+        { 支持电话回填（第八十四批 C）：三面卸载登记此前都不写
+          HelpTelephone，应用和功能支持信息里支持电话一栏空白；
+          三面同一支持电话（明示 WhatsApp）。同目录守卫同上。 }
+        TrackBackfillRegWrite(RegWriteStringValue(HKLM,
+          'Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis',
+          'HelpTelephone', 'WhatsApp +852 9871 8421'));
+        { 卸载图标回填（第八十五批 C）：DisplayIcon 是 NSI 自写、
+          本面以 UninstallDisplayIcon 自写、63C 同步却从不回填
+          的唯一字段，换面覆盖后旧 NSI 登记图标缺失/陈旧、应用
+          和功能显默认空白图标。随包图标在位才写、绝不指向缺失
+          文件；同目录守卫同上，绝不新建别面入口。 }
+        if FileExists(ExpandConstant('{app}\assets\jarvis.ico')) then
+          TrackBackfillRegWrite(RegWriteStringValue(HKLM,
+            'Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis',
+            'DisplayIcon', ExpandConstant('{app}\assets\jarvis.ico')));
+        { 数字版号回填（第八十六批 C）：旧 NSI 登记无
+          VersionMajor/VersionMinor 或换面覆盖后陈旧，与
+          DisplayVersion 同步刷正；同目录守卫同上，绝不
+          新建别面入口。 }
+        if HasVersionMajorMinor then
+        begin
+          TrackBackfillRegWrite(RegWriteDWordValue(HKLM,
+            'Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis',
+            'VersionMajor', VersionMajorValue));
+          TrackBackfillRegWrite(RegWriteDWordValue(HKLM,
+            'Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis',
+            'VersionMinor', VersionMinorValue));
+        end;
+        { 产品语言回填（第八十七批 C，同 NSI 面新登记与 PS1
+          同段）：产品界面中文（本面默认 chinesesimplified、
+          english 仅安装器文案回退），但三面此前都不显式写
+          Language DWORD，旧 NSI 登记缺失、清单语言检测读不
+          到；写 zh-CN 2052，绝不把英文文案回退登记为产品
+          语言。同目录守卫同上，绝不新建别面入口。 }
+        TrackBackfillRegWrite(RegWriteDWordValue(HKLM,
+          'Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis',
+          'Language', 2052));
+        { 安装来源回填（第八十八批 C，同 NSI 面新登记与 PS1
+          同段）：三面卸载登记此前都不写 InstallSource，清
+          单/支持工具读不到这份副本从哪装的；写本安装器源
+          目录 {src}。同目录守卫同上，绝不新建别面入口。 }
+        TrackBackfillRegWrite(RegWriteStringValue(HKLM,
+          'Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis',
+          'InstallSource', ExpandConstant('{src}')));
+      end;
+      HklmDir := '';
+      if RegQueryStringValue(HKCU, UninstallKeyPath,
+           'InstallLocation', HklmDir)
+         and SameDir(HklmDir, ExpandConstant('{app}')) then
+      begin
+        TrackBackfillRegWrite(RegWriteStringValue(HKCU, UninstallKeyPath, 'DisplayVersion', '{#AppVersion}'));
+        { 显示名回填（第八十一批 C）：旧 _is1 登记显示名无版本号，
+          与 NSI 面「Jarvis 版本号」又不一致；统一 AppVerName 式，
+          未被 Inno 本次写入的蜂巢亦经此同目录同步补齐。 }
+        TrackBackfillRegWrite(RegWriteStringValue(HKCU, UninstallKeyPath, 'DisplayName', 'Jarvis · 贾维斯 {#AppVersion}'));
+        { 发布者回填（第七十四批 C）：未被 Inno 本次写入的蜂巢
+          可能仍留旧 "Jarvis" Publisher，同目录一并刷正。 }
+        TrackBackfillRegWrite(RegWriteStringValue(HKCU, UninstallKeyPath, 'Publisher', 'LIUHAO GLOBAL'));
+        { 大小/日期刷新（第七十五批 C）：未被 Inno 本次写入的
+          蜂巢两值陈旧，同目录一并刷正。 }
+        TrackBackfillRegWrite(RegWriteStringValue(HKCU, UninstallKeyPath, 'InstallDate', InstallDateStr));
+        if HasEstimatedSize then
+          TrackBackfillRegWrite(RegWriteDWordValue(HKCU, UninstallKeyPath, 'EstimatedSize', EstimatedSizeKb));
+        { 无修改/修复入口回填（第七十六批 C）：未被 Inno 本次
+          写入的蜂巢 _is1 同理不留死「修改」按钮。 }
+        TrackBackfillRegWrite(RegWriteDWordValue(HKCU, UninstallKeyPath, 'NoModify', 1));
+        TrackBackfillRegWrite(RegWriteDWordValue(HKCU, UninstallKeyPath, 'NoRepair', 1));
+        { 使用说明登记回填（第七十八批 C）：_is1 登记同理补
+          Readme 指向随包 START-HERE.txt，在位才写；本面自有
+          蜂巢登记亦经此同目录同步补齐，Inno 本身不写 Readme。 }
+        if FileExists(ExpandConstant('{app}\START-HERE.txt')) then
+          TrackBackfillRegWrite(RegWriteStringValue(HKCU, UninstallKeyPath, 'Readme',
+            ExpandConstant('{app}\START-HERE.txt')));
+        { 发布者/更新链接回填（第七十九批 C）：_is1 登记同理补
+          URLInfoAbout/URLUpdateInfo 指向公网发布页；未被 Inno
+          本次写入的蜂巢亦经此同目录同步补齐。 }
+        TrackBackfillRegWrite(RegWriteStringValue(HKCU, UninstallKeyPath, 'URLInfoAbout',
+          'https://yhd952700-prog.github.io/liuhao-release/'));
+        TrackBackfillRegWrite(RegWriteStringValue(HKCU, UninstallKeyPath, 'URLUpdateInfo',
+          'https://yhd952700-prog.github.io/liuhao-release/'));
+        { 支持链接回填（第八十批 C）：_is1 登记同理补 HelpLink
+          指向公网发布页；未被 Inno 本次写入的蜂巢亦经此同目录
+          同步补齐。 }
+        TrackBackfillRegWrite(RegWriteStringValue(HKCU, UninstallKeyPath, 'HelpLink',
+          'https://yhd952700-prog.github.io/liuhao-release/'));
+        { 产品说明回填（第八十二批 C）：_is1 登记同理补 Comments
+          产品一句话；未被 Inno 本次写入的蜂巢亦经此同目录
+          同步补齐。 }
+        TrackBackfillRegWrite(RegWriteStringValue(HKCU, UninstallKeyPath, 'Comments', 'Jarvis · 贾维斯 AI 员工平台'));
+        { 联系方式回填（第八十三批 C）：_is1 登记同理补 Contact
+          联系方式；未被 Inno 本次写入的蜂巢亦经此同目录
+          同步补齐。 }
+        TrackBackfillRegWrite(RegWriteStringValue(HKCU, UninstallKeyPath, 'Contact', 'info@liuhaoglobal.com · WhatsApp +852 9871 8421'));
+        { 支持电话回填（第八十四批 C）：_is1 登记同理补
+          HelpTelephone 支持电话；未被 Inno 本次写入的蜂巢亦经
+          此同目录同步补齐。 }
+        TrackBackfillRegWrite(RegWriteStringValue(HKCU, UninstallKeyPath, 'HelpTelephone', 'WhatsApp +852 9871 8421'));
+        { 卸载图标回填（第八十五批 C）：_is1 登记同理补
+          DisplayIcon 指向随包图标，在位才写；未被 Inno 本次
+          写入的蜂巢亦经此同目录同步补齐。 }
+        if FileExists(ExpandConstant('{app}\assets\jarvis.ico')) then
+          TrackBackfillRegWrite(RegWriteStringValue(HKCU, UninstallKeyPath, 'DisplayIcon',
+            ExpandConstant('{app}\assets\jarvis.ico')));
+        { 数字版号回填（第八十六批 C）：_is1 登记同理补
+          VersionMajor/VersionMinor，与 DisplayVersion 同步；
+          未被 Inno 本次写入的蜂巢亦经此同目录同步补齐。 }
+        if HasVersionMajorMinor then
+        begin
+          TrackBackfillRegWrite(RegWriteDWordValue(HKCU, UninstallKeyPath, 'VersionMajor',
+            VersionMajorValue));
+          TrackBackfillRegWrite(RegWriteDWordValue(HKCU, UninstallKeyPath, 'VersionMinor',
+            VersionMinorValue));
+        end;
+        { 产品语言回填（第八十七批 C）：_is1 登记同理补
+          Language zh-CN 2052；本面自有蜂巢亦经此同目录同步
+          补齐，不依赖 Inno 本身是否写该值，未被 Inno 本次
+          写入的蜂巢亦同。 }
+        TrackBackfillRegWrite(RegWriteDWordValue(HKCU, UninstallKeyPath, 'Language', 2052));
+        { 安装来源回填（第八十八批 C）：_is1 登记同理补
+          InstallSource 为本安装器源目录 {src}；本面自有蜂
+          巢亦经此同目录同步补齐，不依赖 Inno 本身是否写该
+          值，未被 Inno 本次写入的蜂巢亦同。 }
+        TrackBackfillRegWrite(RegWriteStringValue(HKCU, UninstallKeyPath,
+          'InstallSource', ExpandConstant('{src}')));
+      end;
+      HklmDir := '';
+      if RegQueryStringValue(HKLM, UninstallKeyPath,
+           'InstallLocation', HklmDir)
+         and SameDir(HklmDir, ExpandConstant('{app}')) then
+      begin
+        TrackBackfillRegWrite(RegWriteStringValue(HKLM, UninstallKeyPath, 'DisplayVersion', '{#AppVersion}'));
+        { 显示名回填（第八十一批 C）：_is1 登记同理统一为
+          AppVerName 式「Jarvis · 贾维斯 版本号」。 }
+        TrackBackfillRegWrite(RegWriteStringValue(HKLM, UninstallKeyPath, 'DisplayName', 'Jarvis · 贾维斯 {#AppVersion}'));
+        TrackBackfillRegWrite(RegWriteStringValue(HKLM, UninstallKeyPath, 'Publisher', 'LIUHAO GLOBAL'));
+        TrackBackfillRegWrite(RegWriteStringValue(HKLM, UninstallKeyPath, 'InstallDate', InstallDateStr));
+        if HasEstimatedSize then
+          TrackBackfillRegWrite(RegWriteDWordValue(HKLM, UninstallKeyPath, 'EstimatedSize', EstimatedSizeKb));
+        { 无修改/修复入口回填（第七十六批 C）：未被 Inno 本次
+          写入的蜂巢 _is1 同理不留死「修改」按钮。 }
+        TrackBackfillRegWrite(RegWriteDWordValue(HKLM, UninstallKeyPath, 'NoModify', 1));
+        TrackBackfillRegWrite(RegWriteDWordValue(HKLM, UninstallKeyPath, 'NoRepair', 1));
+        { 使用说明登记回填（第七十八批 C）：_is1 登记同理补
+          Readme 指向随包 START-HERE.txt，在位才写；本面自有
+          蜂巢登记亦经此同目录同步补齐，Inno 本身不写 Readme。 }
+        if FileExists(ExpandConstant('{app}\START-HERE.txt')) then
+          TrackBackfillRegWrite(RegWriteStringValue(HKLM, UninstallKeyPath, 'Readme',
+            ExpandConstant('{app}\START-HERE.txt')));
+        { 发布者/更新链接回填（第七十九批 C）：_is1 登记同理补
+          URLInfoAbout/URLUpdateInfo 指向公网发布页；未被 Inno
+          本次写入的蜂巢亦经此同目录同步补齐。 }
+        TrackBackfillRegWrite(RegWriteStringValue(HKLM, UninstallKeyPath, 'URLInfoAbout',
+          'https://yhd952700-prog.github.io/liuhao-release/'));
+        TrackBackfillRegWrite(RegWriteStringValue(HKLM, UninstallKeyPath, 'URLUpdateInfo',
+          'https://yhd952700-prog.github.io/liuhao-release/'));
+        { 支持链接回填（第八十批 C）：_is1 登记同理补 HelpLink
+          指向公网发布页；未被 Inno 本次写入的蜂巢亦经此同目录
+          同步补齐。 }
+        TrackBackfillRegWrite(RegWriteStringValue(HKLM, UninstallKeyPath, 'HelpLink',
+          'https://yhd952700-prog.github.io/liuhao-release/'));
+        { 产品说明回填（第八十二批 C）：_is1 登记同理补 Comments
+          产品一句话；未被 Inno 本次写入的蜂巢亦经此同目录
+          同步补齐。 }
+        TrackBackfillRegWrite(RegWriteStringValue(HKLM, UninstallKeyPath, 'Comments', 'Jarvis · 贾维斯 AI 员工平台'));
+        { 联系方式回填（第八十三批 C）：_is1 登记同理补 Contact
+          联系方式；未被 Inno 本次写入的蜂巢亦经此同目录
+          同步补齐。 }
+        TrackBackfillRegWrite(RegWriteStringValue(HKLM, UninstallKeyPath, 'Contact', 'info@liuhaoglobal.com · WhatsApp +852 9871 8421'));
+        { 支持电话回填（第八十四批 C）：_is1 登记同理补
+          HelpTelephone 支持电话；未被 Inno 本次写入的蜂巢亦经
+          此同目录同步补齐。 }
+        TrackBackfillRegWrite(RegWriteStringValue(HKLM, UninstallKeyPath, 'HelpTelephone', 'WhatsApp +852 9871 8421'));
+        { 卸载图标回填（第八十五批 C）：_is1 登记同理补
+          DisplayIcon 指向随包图标，在位才写；未被 Inno 本次
+          写入的蜂巢亦经此同目录同步补齐。 }
+        if FileExists(ExpandConstant('{app}\assets\jarvis.ico')) then
+          TrackBackfillRegWrite(RegWriteStringValue(HKLM, UninstallKeyPath, 'DisplayIcon',
+            ExpandConstant('{app}\assets\jarvis.ico')));
+        { 数字版号回填（第八十六批 C）：_is1 登记同理补
+          VersionMajor/VersionMinor，与 DisplayVersion 同步；
+          未被 Inno 本次写入的蜂巢亦经此同目录同步补齐。 }
+        if HasVersionMajorMinor then
+        begin
+          TrackBackfillRegWrite(RegWriteDWordValue(HKLM, UninstallKeyPath, 'VersionMajor',
+            VersionMajorValue));
+          TrackBackfillRegWrite(RegWriteDWordValue(HKLM, UninstallKeyPath, 'VersionMinor',
+            VersionMinorValue));
+        end;
+        { 产品语言回填（第八十七批 C）：_is1 登记同理补
+          Language zh-CN 2052；本面自有蜂巢亦经此同目录同步
+          补齐，不依赖 Inno 本身是否写该值，未被 Inno 本次
+          写入的蜂巢亦同。 }
+        TrackBackfillRegWrite(RegWriteDWordValue(HKLM, UninstallKeyPath, 'Language', 2052));
+        { 安装来源回填（第八十八批 C）：_is1 登记同理补
+          InstallSource 为本安装器源目录 {src}；本面自有蜂
+          巢亦经此同目录同步补齐，不依赖 Inno 本身是否写该
+          值，未被 Inno 本次写入的蜂巢亦同。 }
+        TrackBackfillRegWrite(RegWriteStringValue(HKLM, UninstallKeyPath,
+          'InstallSource', ExpandConstant('{src}')));
+      end;
+      { 旧 32 位视图登记清理（第七十七批 C）：旧 NSI 装的卸载项
+        与 HKLM LIUHAO 登记在 WOW6432Node，覆盖同目录后不清，
+        应用和功能留两个入口、旧项版本陈旧。只删指向本目录的，
+        指向别处绝不动。删除失败显性化（第一百零六批 C）：两
+        哨兵删除逐个跟踪汇总警告，Version/DataDir 可能不存在
+        不跟踪免误报（同键 ACL 拒绝时哨兵必先失败）。 }
+      HklmDir := '';
+      if RegQueryStringValue(HKLM32,
+           'Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis',
+           'InstallLocation', HklmDir)
+         and SameDir(HklmDir, ExpandConstant('{app}')) then
+        TrackLegacyRegDelete(RegDeleteKeyIncludingSubkeys(HKLM32,
+          'Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis'));
+      HklmDir := '';
+      if RegQueryStringValue(HKLM32, 'Software\LIUHAO GLOBAL\Jarvis',
+           'InstallDir', HklmDir)
+         and SameDir(HklmDir, ExpandConstant('{app}')) then
+      begin
+        TrackLegacyRegDelete(RegDeleteValue(HKLM32,
+          'Software\LIUHAO GLOBAL\Jarvis', 'InstallDir'));
+        RegDeleteValue(HKLM32, 'Software\LIUHAO GLOBAL\Jarvis',
+          'Version');
+        RegDeleteValue(HKLM32, 'Software\LIUHAO GLOBAL\Jarvis',
+          'DataDir');
+      end;
     end;
+    { 核心登记写失败汇总警告（第一百零四批 C）：同 PS1 警告
+      继续不阻断，静默安装只记日志不弹框。 }
+    if RegWriteFailed then
+    begin
+      Log('警告：写入安装登记失败，安装继续；其它安装包可能检测不到' +
+        '这份副本，跨用户卸载可能清不到数据痕迹。');
+      if not WizardSilent then
+        MsgBox('警告：写入安装登记失败，安装继续；其它安装包可能' +
+          '检测不到这份副本，跨用户卸载可能清不到数据痕迹。',
+          mbError, MB_OK);
+    end;
+    { 跨面回填写失败汇总警告（第一百零五批 C）：同 PS1 警告继续
+      不阻断，静默安装只记日志不弹框。 }
+    if BackfillRegWriteFailed then
+    begin
+      Log('警告：同步跨面卸载项版本登记失败，安装继续；应用和功能' +
+        '可能仍显示旧版本。');
+      if not WizardSilent then
+        MsgBox('警告：同步跨面卸载项版本登记失败，安装继续；应用和' +
+          '功能可能仍显示旧版本。', mbError, MB_OK);
+    end;
+    { 旧登记清理删除失败汇总警告（第一百零六批 C）：同 PS1 警告
+      继续不阻断，静默安装只记日志不弹框。 }
+    if LegacyRegDeleteFailed then
+    begin
+      Log('警告：清理旧版卸载入口登记失败，安装继续；应用和功能' +
+        '可能仍显示重复的旧入口。');
+      if not WizardSilent then
+        MsgBox('警告：清理旧版卸载入口登记失败，安装继续；应用和' +
+          '功能可能仍显示重复的旧入口。', mbError, MB_OK);
+    end;
+    { 旧信任锚清除失败汇总警告（第一百零八批 C）：同 PS1 警告
+      继续不阻断，静默安装只记日志不弹框。 }
+    if TrustAnchorDeleteFailed then
+    begin
+      Log('警告：清除旧升级信任锚失败，安装继续；旧公钥/清单地址' +
+        '可能仍生效，自动升级可能仍指向旧渠道。');
+      if not WizardSilent then
+        MsgBox('警告：清除旧升级信任锚失败，安装继续；旧公钥/清单' +
+          '地址可能仍生效，自动升级可能仍指向旧渠道，请手动删除 ' +
+          'HKCU\Environment 下的 JARVIS_UPGRADE_PUBLIC_KEY / ' +
+          'JARVIS_UPGRADE_MANIFEST_URL。', mbError, MB_OK);
+    end;
+    { 静默安装时用户看不到向导页；最终位置与选择原因必须落盘可查。
+      说明每次安装恒刷新（第六十一批 C，同 PS1 面与 install-info.json
+      32C 口径）：此前只在回退时写，回退装后 D 盘恢复再正常覆盖，
+      旧说明仍称程序/数据在回退位置；换面覆盖同理留陈旧说明。 }
+    SetArrayLength(Notes, 5);
+    if ProgramFallback then
+      Notes[0] := '程序目录因 D 盘不可用已改到：'
+    else
+      Notes[0] := '本次安装的程序目录：';
+    Notes[1] := DirForDisplay(ResolvedAppDir);
+    Notes[2] := '数据目录：' + DirForDisplay(ResolvedDataDir);
+    if DataFallback and (DataDirProblem <> '') then
+      Notes[3] := '数据目录说明：' + DataDirProblem
+    else
+      Notes[3] := '数据目录已按上面的位置写入；安装器没有自动回退到 C 盘。';
+    Notes[4] := '数据目录还记录在程序目录下的 data-dir.txt。';
+    SaveStringsToUTF8File(ExpandConstant('{app}') + '\安装位置说明.txt', Notes, False);
   end;
 end;
 
@@ -1656,6 +3110,21 @@ begin
   Result := False;
 end;
 
+{ 卸载登记哨兵删除跟踪（第一百零七批 C）：删不掉登记清单并记
+  日志，返回原结果供调用方决定是否报「已清理」。 }
+function TrackUninstallRegDelete(const Ok: Boolean;
+  const What: String): Boolean;
+begin
+  Result := Ok;
+  if Ok then
+    Exit;
+  Log('卸载：警告：以下注册表登记未能删除：' + What +
+      '，继续清理其余项。');
+  if UninstallRegResidue <> '' then
+    UninstallRegResidue := UninstallRegResidue + #13#10;
+  UninstallRegResidue := UninstallRegResidue + What;
+end;
+
 { 卸载一开始就把「本实例自己的」数据目录读出来：等到 usPostUninstall 时
   程序目录下的 data-dir.txt 已被 [UninstallDelete] 删掉，读不到就只剩 C 盘默认路径。
 
@@ -1670,20 +3139,87 @@ var
   Marker: String;
   RegDir: String;
   RegInstall: String;
+  StopCode: Integer;
+  CertCode: Integer;
 begin
   Result := True;
+  { 卸载与安装/升级共用同一产品互斥（第二十八批 C）：删树时另一
+    安装不得并发写同一棵树，反之亦然。静默卸载不弹框直接退出。 }
+  if not AcquireSetupMutex then
+  begin
+    if not UninstallSilent then
+      MsgBox(DUPLICATE_SETUP_MSG, mbError, MB_OK);
+    Result := False;
+    Exit;
+  end;
+  { 停服失败中止卸载（第九十六批 C，同 NSI 卸载 JarvisStopRunning
+    Abort 与三面安装/升级停不干净中止口径）：此前本面只在
+    usUninstall 警告后继续删树，静默卸载更跳过该检查
+    （[UninstallRun] stop 忽略退出码），锁文件残骸/能直接登录的
+    残留之上仍报卸载成功。stop 超时后强杀并复查匹配进程与已知
+    端口，仍占用退出码为 1；停不干净在此中止、未删除任何文件，
+    请先退出托盘再重试。runtime 缺失（半删安装）跳过，同 NSI；
+    静默卸载不弹框、同样中止。 }
+  if FileExists(ExpandConstant('{app}\runtime\python.exe')) then
+  begin
+    if (not Exec(ExpandConstant('{app}\runtime\python.exe'),
+            '-m src.desktop stop --root "' + ExpandConstant('{app}') + '" --timeout 10',
+            ExpandConstant('{app}'), SW_HIDE, ewWaitUntilTerminated, StopCode)) or
+       (StopCode <> 0) then
+    begin
+      if not UninstallSilent then
+        MsgBox('卸载已中止：正在运行的贾维斯未能停干净，继续删树会留下被锁残骸。' +
+               #13#10#13#10 +
+               '未删除任何文件。请先退出托盘图标里的贾维斯，再重新运行卸载。',
+               mbError, MB_OK);
+      Result := False;
+      Exit;
+    end;
+  end;
+  { 移除自有测试证书失败中止卸载（第九十九批 C，同 NSI 卸载证书
+    Abort 与停服失败中止口径）：此前本面只在 [UninstallRun] 跑
+    移除且忽略退出码，NSI 面只警告继续——移除失败时自签名证书
+    仍被本机信任，移除工具又随程序树被删，卸载仍报成功。工具
+    与 .cer 同在才校验（半删安装跳过，同 NSI）；无所有权记录时
+    工具本身退出 0 不删任何证书。失败在此中止、未删除任何
+    文件，请先手动移除确认成功再重试；静默卸载不弹框、同样
+    中止。[UninstallRun] 的移除为幂等复跑（记录已清退出 0）。 }
+  if FileExists(ExpandConstant('{app}\signing\trust-jarvis-signing.ps1')) and
+     FileExists(ExpandConstant('{app}\signing\Jarvis-CodeSigning.cer')) then
+  begin
+    if (not Exec(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'),
+            '-NoProfile -ExecutionPolicy Bypass -File "' +
+            ExpandConstant('{app}\signing\trust-jarvis-signing.ps1') +
+            '" -Action Remove -Yes',
+            ExpandConstant('{app}\signing'), SW_HIDE,
+            ewWaitUntilTerminated, CertCode)) or
+       (CertCode <> 0) then
+    begin
+      if not UninstallSilent then
+        MsgBox('卸载已中止：移除自有测试证书失败，证书可能仍被本机信任。' +
+               #13#10#13#10 +
+               '未删除任何文件。请先运行程序目录 signing 下的' +
+               '「移除测试证书.cmd」确认移除成功，再重新运行卸载。',
+               mbError, MB_OK);
+      Result := False;
+      Exit;
+    end;
+  end;
   UninstallResidue := '';
+  UninstallRegResidue := '';
   Marker := ReadDataDirMarker(ExpandConstant('{app}') + '\data-dir.txt');
   if Marker = '' then
   begin
     RegInstall := '';
     if not RegQueryStringValue(HKCU, UninstallKeyPath, 'InstallLocation', RegInstall) then
       RegQueryStringValue(HKLM, UninstallKeyPath, 'InstallLocation', RegInstall);
-    RegDir := RegisteredDataDir;
+    RegDir := RegisteredDataDir(ExpandConstant('{app}'));
     if (RegInstall <> '') and
        SameDir(RegInstall, ExpandConstant('{app}')) and
        (RegDir <> '') then
       Marker := RegDir;
+    if Marker = '' then
+      Marker := CrossFaceDataDir(ExpandConstant('{app}'));
   end;
   UninstallDataDirOwned := (Marker <> '') and DirExists(Marker);
   if UninstallDataDirOwned then
@@ -1714,11 +3250,88 @@ begin
     { 16 = FILE_ATTRIBUTE_DIRECTORY；同名目录不动。 }
     if (FindRec.Attributes and 16) = 0 then
     begin
-      if DeleteFile(Dir + '\' + FindRec.Name) then
+      { 删后显性化（第一百零一批 C）：裸 DeleteFile 失败静默，
+        探针残留卸载仍报成功；改走 TryDeleteOwnedFile 登记
+        UninstallResidue，usPostUninstall 点名告知。 }
+      if TryDeleteOwnedFile(Dir + '\' + FindRec.Name) then
         Result := Result + 1;
     end;
   until not FindNext(FindRec);
   FindClose(FindRec);
+end;
+
+{ bootstrap.log 轮转族删除（第六十八批 C）：本体 + .1/.2 轮转件 +
+  .lock 写锁 + .rolltmp-* 强杀残件，同 [UninstallDelete] 程序目录
+  口径。只删文件不动同名目录。 }
+procedure DeleteBootstrapLogFamily(const LogsDir: String);
+var
+  FindRec: TFindRec;
+begin
+  if (LogsDir = '') or (not DirExists(LogsDir)) then
+    Exit;
+  { 删后显性化（第一百零一批 C，同探针）：裸 DeleteFile 失败
+    静默，含堆栈/路径的日志残留卸载仍报成功；改走
+    TryDeleteOwnedFile 登记残留清单点名告知。 }
+  TryDeleteOwnedFile(LogsDir + '\bootstrap.log');
+  TryDeleteOwnedFile(LogsDir + '\bootstrap.log.1');
+  TryDeleteOwnedFile(LogsDir + '\bootstrap.log.2');
+  TryDeleteOwnedFile(LogsDir + '\bootstrap.log.lock');
+  if FindFirst(LogsDir + '\bootstrap.log.rolltmp-*', FindRec) then
+  begin
+    repeat
+      if (FindRec.Attributes and 16) = 0 then
+        TryDeleteOwnedFile(LogsDir + '\' + FindRec.Name);
+    until not FindNext(FindRec);
+    FindClose(FindRec);
+  end;
+end;
+
+{ _is1 卸载键双 hive 同目录清理（第四十五批 C，同 NSI 卸载
+  42C 口径）：Inno 只删本 hive 的卸载键，_is1 双 hive 同指本
+  目录（单用户+全机两装同目录）时另一 hive 留孤儿入口指向已
+  删目录。InstallLocation 指向本目录才整键删；空
+  InstallLocation 不是本副本证据，以 UninstallString 指向本
+  目录 unins000.exe 为据才删，指向别处绝不动。 }
+procedure CleanIs1UninstallKey(RootKey: Integer);
+var
+  Dir: String;
+  UninstallStr: String;
+  DataVal: String;
+  HiveName: String;
+begin
+  { 残留清单点名蜂巢（第一百零七批 C），用户才知道手动删哪处。 }
+  if RootKey = HKCU then
+    HiveName := 'HKCU'
+  else
+    HiveName := 'HKLM';
+  Dir := '';
+  RegQueryStringValue(RootKey, UninstallKeyPath, 'InstallLocation', Dir);
+  if (Dir <> '') and SameDir(Dir, ExpandConstant('{app}')) then
+    TrackUninstallRegDelete(RegDeleteKeyIncludingSubkeys(RootKey, UninstallKeyPath),
+      HiveName + '\' + UninstallKeyPath + ' 卸载键')
+  else if Dir = '' then
+  begin
+    UninstallStr := '';
+    RegQueryStringValue(RootKey, UninstallKeyPath,
+      'UninstallString', UninstallStr);
+    if (UninstallStr = '"' + ExpandConstant('{app}') +
+          '\unins000.exe"') or
+       (UninstallStr = ExpandConstant('{app}') + '\unins000.exe') then
+      TrackUninstallRegDelete(RegDeleteKeyIncludingSubkeys(RootKey, UninstallKeyPath),
+        HiveName + '\' + UninstallKeyPath + ' 卸载键')
+    else if UninstallStr = '' then
+    begin
+      { 旧版全机安装造的 DataDir-only 孤儿键（第六十九批 C）：
+        无 InstallLocation/UninstallString 时 DataDir 任何一面都
+        读不到（RegisteredDataDir 同目录守卫），只删该值不清键内
+        其它内容，不会让另一份副本的入口变孤儿。 }
+      DataVal := '';
+      if RegQueryStringValue(RootKey, UninstallKeyPath,
+           'DataDir', DataVal) and (DataVal <> '') then
+        TrackUninstallRegDelete(RegDeleteValue(RootKey, UninstallKeyPath, 'DataDir'),
+          HiveName + '\' + UninstallKeyPath + ' 的 DataDir 值');
+    end;
+  end;
 end;
 
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
@@ -1728,27 +3341,112 @@ var
   Listing: String;
   Dir: String;
   ExistingCount: Integer;
+  RemainingData: String;
   I, J: Integer;
   Duplicate: Boolean;
-  StopCode: Integer;
   HadCompliance: Boolean;
+  CrossRegDir: String;
+  AutoCmd: String;
 begin
   if CurUninstallStep = usUninstall then
   begin
-    { 先停进程并**校验结果**：stop 会在超时后强杀，然后检查安装根下是否还有
-      匹配进程、已知端口是否仍在 LISTEN；仍占用时退出码为 1。这里不能静默
-      继续 —— 文件删不掉会留下能直接登录的残骸，至少要让用户知道。 }
-    if (not UninstallSilent) and
-       Exec(ExpandConstant('{app}\runtime\python.exe'),
-            '-m src.desktop stop --root "' + ExpandConstant('{app}') + '" --timeout 10',
-            ExpandConstant('{app}'), SW_HIDE, ewWaitUntilTerminated, StopCode) and
-       (StopCode <> 0) then
-      MsgBox('警告：仍有贾维斯进程或端口占用未释放。' + #13#10#13#10 +
-             '卸载会继续，但部分文件可能删不掉（下次登录仍可能连回旧服务）。' + #13#10 +
-             '建议先手动退出托盘图标，再重新运行卸载。', mbInformation, MB_OK);
+    { 停服已在 InitializeUninstall fail-closed 校验（第九十六批 C，
+      停不干净中止、零删除）；[UninstallRun] 的 stop 为幂等复跑。 }
     { 合规材料与运行锁随程序一并移除。删除在 [UninstallDelete] 之前先做一遍：
       被占用时 DeleteFile/DelTree 只返回 False，我们登记到 UninstallResidue 并
       继续删其余项，卸载整体仍然成功（退出码不受影响）。 }
+    { 跨面登记清理（第二十五批 C）：只删指向本目录的登记——LIUHAO
+      InstallDir 双 hive 与 NSIS 卸载键。指向别处是另一份副本的入口，
+      删掉会让它变孤儿；指向本目录不清，卸载后留孤儿入口/残留登记，
+      后续安装会被已删目录误挡。沙箱异 GUID 不碰真实登记。 }
+    if IsProductAppId then
+    begin
+      CrossRegDir := '';
+      if RegQueryStringValue(HKCU, 'Software\LIUHAO GLOBAL\Jarvis',
+           'InstallDir', CrossRegDir) and
+         SameDir(CrossRegDir, ExpandConstant('{app}')) then
+      begin
+        TrackUninstallRegDelete(RegDeleteValue(HKCU, 'Software\LIUHAO GLOBAL\Jarvis',
+            'InstallDir'),
+          'HKCU\Software\LIUHAO GLOBAL\Jarvis 的 InstallDir 值');
+        RegDeleteValue(HKCU, 'Software\LIUHAO GLOBAL\Jarvis', 'Version');
+        RegDeleteValue(HKCU, 'Software\LIUHAO GLOBAL\Jarvis', 'DataDir');
+      end;
+      CrossRegDir := '';
+      if RegQueryStringValue(HKLM, 'Software\LIUHAO GLOBAL\Jarvis',
+           'InstallDir', CrossRegDir) and
+         SameDir(CrossRegDir, ExpandConstant('{app}')) then
+      begin
+        TrackUninstallRegDelete(RegDeleteValue(HKLM, 'Software\LIUHAO GLOBAL\Jarvis',
+            'InstallDir'),
+          'HKLM\Software\LIUHAO GLOBAL\Jarvis 的 InstallDir 值');
+        RegDeleteValue(HKLM, 'Software\LIUHAO GLOBAL\Jarvis', 'Version');
+        RegDeleteValue(HKLM, 'Software\LIUHAO GLOBAL\Jarvis', 'DataDir');
+      end;
+      CrossRegDir := '';
+      if RegQueryStringValue(HKLM,
+           'Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis',
+           'InstallLocation', CrossRegDir) and
+         SameDir(CrossRegDir, ExpandConstant('{app}')) then
+        TrackUninstallRegDelete(RegDeleteKeyIncludingSubkeys(HKLM,
+            'Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis'),
+          'HKLM\Software\Microsoft\Windows\CurrentVersion\' +
+            'Uninstall\Jarvis 卸载键')
+      else if (CrossRegDir = '') and
+         RegQueryStringValue(HKLM,
+           'Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis',
+           'UninstallString', CrossRegDir) and
+         ((CrossRegDir = '"' + ExpandConstant('{app}') +
+             '\Uninstall-Jarvis.exe"') or
+          (CrossRegDir = ExpandConstant('{app}') +
+             '\Uninstall-Jarvis.exe')) then
+        { 空 InstallLocation 不是本副本证据（同 NSI 40C 口径）：
+          旧登记无 InstallLocation 时以 UninstallString 指向本
+          目录卸载器为据才删，指向别处绝不动，不留孤儿入口。 }
+        TrackUninstallRegDelete(RegDeleteKeyIncludingSubkeys(HKLM,
+            'Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis'),
+          'HKLM\Software\Microsoft\Windows\CurrentVersion\' +
+            'Uninstall\Jarvis 卸载键');
+      { 旧 32 位视图登记同清（第七十七批 C）：旧 NSI 装的卸载项
+        与 HKLM LIUHAO 登记在 WOW6432Node，只清原生视图留孤儿
+        入口指向已删目录。只删指向本目录的，空 InstallLocation
+        以 UninstallString 指向本目录卸载器为据，同 40C 口径。 }
+      CrossRegDir := '';
+      if RegQueryStringValue(HKLM32,
+           'Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis',
+           'InstallLocation', CrossRegDir) and
+         SameDir(CrossRegDir, ExpandConstant('{app}')) then
+        TrackUninstallRegDelete(RegDeleteKeyIncludingSubkeys(HKLM32,
+            'Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis'),
+          'HKLM 旧 32 位视图\Software\Microsoft\Windows\' +
+            'CurrentVersion\Uninstall\Jarvis 卸载键')
+      else if (CrossRegDir = '') and
+         RegQueryStringValue(HKLM32,
+           'Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis',
+           'UninstallString', CrossRegDir) and
+         ((CrossRegDir = '"' + ExpandConstant('{app}') +
+             '\Uninstall-Jarvis.exe"') or
+          (CrossRegDir = ExpandConstant('{app}') +
+             '\Uninstall-Jarvis.exe')) then
+        TrackUninstallRegDelete(RegDeleteKeyIncludingSubkeys(HKLM32,
+            'Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis'),
+          'HKLM 旧 32 位视图\Software\Microsoft\Windows\' +
+            'CurrentVersion\Uninstall\Jarvis 卸载键');
+      CrossRegDir := '';
+      if RegQueryStringValue(HKLM32, 'Software\LIUHAO GLOBAL\Jarvis',
+           'InstallDir', CrossRegDir) and
+         SameDir(CrossRegDir, ExpandConstant('{app}')) then
+      begin
+        TrackUninstallRegDelete(RegDeleteValue(HKLM32, 'Software\LIUHAO GLOBAL\Jarvis',
+            'InstallDir'),
+          'HKLM 旧 32 位视图\Software\LIUHAO GLOBAL\Jarvis 的 ' +
+            'InstallDir 值');
+        RegDeleteValue(HKLM32, 'Software\LIUHAO GLOBAL\Jarvis',
+          'Version');
+        RegDeleteValue(HKLM32, 'Software\LIUHAO GLOBAL\Jarvis',
+          'DataDir');
+      end;
+    end;
     HadCompliance :=
       FileExists(ExpandConstant('{app}\THIRD-PARTY-NOTICES.txt')) or
       DirExists(ExpandConstant('{app}\licenses')) or
@@ -1774,21 +3472,103 @@ begin
       .jarvis-startup-probe-* 是启动探针临时文件。归属未确认就一个都不碰。 }
     if UninstallDataDirOwned and DirExists(UninstallDataDir) then
     begin
-      DeleteFile(UninstallDataDir + '\run\instance.json');
-      DeleteFile(UninstallDataDir + '\config\current_url.txt');
+      { 删后显性化（第一百零一批 C，同第一百批 C 免密凭据族）：
+        此前裸 DeleteFile 返回值被忽略、不登记残留，痕迹被锁
+        （桌面壳/杀毒占用）残留时卸载仍报成功，「上次怎么
+        登录、数据在哪」仍写在磁盘上。改走 TryDeleteOwnedFile
+        登记 UninstallResidue 点名告知（静默写日志）。 }
+      TryDeleteOwnedFile(UninstallDataDir + '\run\instance.json');
+      TryDeleteOwnedFile(UninstallDataDir + '\config\current_url.txt');
       DeleteStartupProbes(UninstallDataDir);
+      { 本机免密登录凭据族（第七十一批 C）：desktop\auto-login.bin 是
+        DPAPI 加密的登录口令、auto-login-consent.json 是免密同意记录，
+        启动时 bootstrap 凭此免密直登；.tmp 为写盘中途强杀残件（
+        auto-login.tmp 同为 DPAPI 密文）。此前卸载不删这一族，保留
+        数据目录（默认/静默默认）重装即静默恢复免密登录，与下方
+        「仍需重装后重新登录」承诺矛盾。无条件同删（静默卸载同样，
+        不挂删数据询问）；数据本体其余部分照常保留。 }
+      { 删后显性化（第一百批 C，同 NSI 删后复核与 zip 指引复核门）：
+        此前四处裸 DeleteFile 返回值被忽略、不登记残留，凭据被锁
+        （桌面壳/杀毒占用）残留时卸载仍报成功，保留数据重装即
+        静默恢复免密登录，与下方「仍需重装后重新登录」承诺矛盾。
+        改走 TryDeleteOwnedFile：删不掉登记 UninstallResidue，
+        usPostUninstall 残留清单点名告知（静默卸载写日志）。 }
+      TryDeleteOwnedFile(UninstallDataDir + '\desktop\auto-login.bin');
+      TryDeleteOwnedFile(UninstallDataDir + '\desktop\auto-login.tmp');
+      TryDeleteOwnedFile(UninstallDataDir + '\desktop\auto-login-consent.json');
+      TryDeleteOwnedFile(UninstallDataDir + '\desktop\auto-login-consent.tmp');
       { bootstrap.log 与 desktop.json 在旧默认数据目录的上一级（%LOCALAPPDATA%\Jarvis）。
         只有本实例的数据目录**就是**旧默认位置时才清，否则属于别的副本。 }
       if SameDir(UninstallDataDir, ExpandConstant('{#LegacyDataDir}')) then
       begin
-        DeleteFile(ExpandConstant('{localappdata}\Jarvis\logs\bootstrap.log'));
-        DeleteFile(ExpandConstant('{localappdata}\Jarvis\desktop.json'));
+        DeleteBootstrapLogFamily(ExpandConstant('{localappdata}\Jarvis\logs'));
+        TryDeleteOwnedFile(ExpandConstant('{localappdata}\Jarvis\desktop.json'));
       end;
     end;
   end;
 
   if CurUninstallStep = usPostUninstall then
   begin
+    { _is1 双 hive 同目录清理（第四十五批 C）：沙箱异 GUID 不碰
+      真实登记，本 hive 键 Inno 自删、另一 hive 同指本目录的
+      孤儿入口在此清掉。 }
+    if IsProductAppId then
+    begin
+      CleanIs1UninstallKey(HKCU);
+      CleanIs1UninstallKey(HKLM);
+    end;
+    { 自启孤儿兜底清扫（第二十九批 C）：关自启走 [UninstallRun] 的
+      runtime python autostart disable，runtime 缺失/被杀毒隔离/禁用
+      失败时 HKCU Run 的 JarvisAIOS 仍指向已删程序树，每次登录报错。
+      产品入口已跑完仍在、且命令确实指向本安装目录时才删该值；
+      指向别处（另一份副本）绝不动。静默卸载同样清。 }
+    AutoCmd := '';
+    if RegQueryStringValue(HKCU,
+         'Software\Microsoft\Windows\CurrentVersion\Run',
+         'JarvisAIOS', AutoCmd) and
+       (Pos(Lowercase(ExpandConstant('{app}') + '\'),
+          Lowercase(AutoCmd)) <= 2) and
+       (Pos(Lowercase(ExpandConstant('{app}') + '\'),
+          Lowercase(AutoCmd)) >= 1) then
+    begin
+      if TrackUninstallRegDelete(RegDeleteValue(HKCU,
+             'Software\Microsoft\Windows\CurrentVersion\Run',
+             'JarvisAIOS'),
+           'HKCU\Software\Microsoft\Windows\CurrentVersion\Run ' +
+             '的 JarvisAIOS 自启值') then
+        Log('卸载：已清理指向本安装目录的自启残留 JarvisAIOS。');
+    end;
+    { 已知快捷方式删后复核（第一百零二批 C，同第一百/一百零一批 C
+      删后显性化）：已知链此前只靠 [UninstallDelete]/[Icons] 清单
+      删除，被锁/无权限（单用户卸载删公共位置）时 Inno 只记日志、
+      不进残留清单，死链指向已删程序树而卸载仍报成功。残留清单
+      报告前对双位置全集走 TryDeleteOwnedFile 复核：仍在的重试
+      删除，删不掉登记 UninstallResidue 点名告知（静默写日志）。
+      组目录空删失败属用户自加件保留口径，不在此列。 }
+    TryDeleteOwnedFile(ExpandConstant('{userdesktop}\Jarvis.lnk'));
+    TryDeleteOwnedFile(ExpandConstant('{userdesktop}\Jarvis · 贾维斯.lnk'));
+    TryDeleteOwnedFile(ExpandConstant('{commondesktop}\Jarvis.lnk'));
+    TryDeleteOwnedFile(ExpandConstant('{commondesktop}\Jarvis · 贾维斯.lnk'));
+    TryDeleteOwnedFile(ExpandConstant('{userprograms}\Jarvis.lnk'));
+    TryDeleteOwnedFile(ExpandConstant('{userprograms}\Jarvis\Jarvis.lnk'));
+    TryDeleteOwnedFile(ExpandConstant('{userprograms}\Jarvis\使用说明.lnk'));
+    TryDeleteOwnedFile(ExpandConstant('{userprograms}\Jarvis\许可证与合规材料（离线）.lnk'));
+    TryDeleteOwnedFile(ExpandConstant('{userprograms}\Jarvis\收集诊断信息（离线）.lnk'));
+    TryDeleteOwnedFile(ExpandConstant('{userprograms}\Jarvis\测试证书工具（安装信任）.lnk'));
+    TryDeleteOwnedFile(ExpandConstant('{userprograms}\Jarvis\测试证书工具（移除信任）.lnk'));
+    TryDeleteOwnedFile(ExpandConstant('{userprograms}\Jarvis\卸载 Jarvis.lnk'));
+    TryDeleteOwnedFile(ExpandConstant('{userprograms}\Jarvis\Jarvis · 贾维斯.lnk'));
+    TryDeleteOwnedFile(ExpandConstant('{userprograms}\Jarvis\卸载 Jarvis · 贾维斯.lnk'));
+    TryDeleteOwnedFile(ExpandConstant('{commonprograms}\Jarvis.lnk'));
+    TryDeleteOwnedFile(ExpandConstant('{commonprograms}\Jarvis\Jarvis.lnk'));
+    TryDeleteOwnedFile(ExpandConstant('{commonprograms}\Jarvis\使用说明.lnk'));
+    TryDeleteOwnedFile(ExpandConstant('{commonprograms}\Jarvis\许可证与合规材料（离线）.lnk'));
+    TryDeleteOwnedFile(ExpandConstant('{commonprograms}\Jarvis\收集诊断信息（离线）.lnk'));
+    TryDeleteOwnedFile(ExpandConstant('{commonprograms}\Jarvis\测试证书工具（安装信任）.lnk'));
+    TryDeleteOwnedFile(ExpandConstant('{commonprograms}\Jarvis\测试证书工具（移除信任）.lnk'));
+    TryDeleteOwnedFile(ExpandConstant('{commonprograms}\Jarvis\卸载 Jarvis.lnk'));
+    TryDeleteOwnedFile(ExpandConstant('{commonprograms}\Jarvis\Jarvis · 贾维斯.lnk'));
+    TryDeleteOwnedFile(ExpandConstant('{commonprograms}\Jarvis\卸载 Jarvis · 贾维斯.lnk'));
     { 应用自有残留清单：删不掉的文件已经跳过，其余内容照常清理完。
       静默卸载只写日志；交互模式额外告知，并说明重启后通常会自动清除。 }
     if UninstallResidue <> '' then
@@ -1800,6 +3580,21 @@ begin
                UninstallResidue + #13#10 + #13#10 +
                '卸载已完成，其余内容不受影响；重启后一般会自动清除，' +
                '仍残留时可手动删除。', mbInformation, MB_OK);
+    end;
+    { 卸载登记残留汇总（第一百零七批 C）：文件残留清单之后、
+      静默退出之前报告，静默卸载同样记日志；登记不会重启自清，
+      须点明孤儿入口后果与手动删除，不沿用文件残留的重启口径。 }
+    if UninstallRegResidue <> '' then
+    begin
+      Log('卸载：警告：以下注册表登记未能删除，应用和功能可能仍' +
+          '显示指向已删目录的孤儿入口：' + #13#10 +
+          UninstallRegResidue);
+      if not UninstallSilent then
+        MsgBox('警告：以下注册表登记未能删除：' + #13#10 + #13#10 +
+               UninstallRegResidue + #13#10 + #13#10 +
+               '应用和功能可能仍显示指向已删目录的孤儿入口，自启' +
+               '残留可能每次登录报错；切勿以为已清除，请手动删除' +
+               '以上登记。', mbError, MB_OK);
     end;
     { 静默卸载（/SILENT、/VERYSILENT）无法交互：按安全默认保留数据。 }
     if UninstallSilent then
@@ -1874,6 +3669,7 @@ begin
                 '确定要删除吗？',
                 mbError, MB_YESNO or MB_DEFBUTTON2) = IDYES then
       begin
+        RemainingData := '';
         for I := 0 to 2 do
         begin
           Dir := Candidates[I];
@@ -1887,6 +3683,12 @@ begin
           if Duplicate then
             Continue;
           DelTree(Dir, True, True, True);
+          { 删后复核（第九十七批 C，同 NSI/zip 指引）：DelTree 撞锁
+            文件返回 False 且目录残留，此前返回值被忽略、用户以为
+            JWT 签名密钥/模型主密钥/Key 密文已清除。残留目录登记，
+            循环后显性警告点名。 }
+          if DirExists(Dir) then
+            RemainingData := RemainingData + Dir + #13#10;
           { 只清理 Jarvis 自己的数据根，绝不碰盘符根目录或别的目录。 }
           Parent := ExtractFileDir(TrimTrailingSlash(Dir));
           { 护栏：父目录不是盘符根（'D:\' 只有 3 个字符）。D:\JarvisData 的父目录
@@ -1896,6 +3698,16 @@ begin
               ((ExtractFileName(TrimTrailingSlash(Dir)) = 'data') and
                (ExtractFileName(Parent) = 'Jarvis'))) then
             RemoveDir(Parent);
+        end;
+        if RemainingData <> '' then
+        begin
+          Log('卸载：数据目录未能完全删除，仍有残留：' + #13#10 +
+              RemainingData);
+          MsgBox('数据目录未能完全删除，仍有残留：' + #13#10 + #13#10 +
+                 RemainingData + #13#10 +
+                 '里面可能仍有 JWT 签名密钥、模型主密钥与模型 Key 密文，' +
+                 '切勿以为已清除。请重启电脑后手动删除以上目录。',
+                 mbError, MB_OK);
         end;
       end;
     end;

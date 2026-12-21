@@ -89,14 +89,6 @@ def resolve_config_key(
     return default
 
 
-def _platform_base() -> Path:
-    if os.name == "nt":
-        return Path(os.environ.get("LOCALAPPDATA") or Path.home())
-    return Path(
-        os.environ.get("XDG_DATA_HOME") or (Path.home() / ".local" / "share")
-    )
-
-
 def new_or_legacy_dir(new: Path, legacy: Path) -> Path:
     """新目录优先；新目录不存在、旧目录存在时用旧目录；都没有时用新目录。"""
     if new.exists():
@@ -148,16 +140,26 @@ def platform_data_dir() -> Path:
     explicit = get_env("JARVIS_DATA_DIR")
     if explicit and explicit.strip():
         return Path(explicit.strip()).expanduser().resolve()
-    base = _platform_base()
-    new_dir = (base.joinpath(*NEW_WINDOWS_DATA_SUBDIR) if os.name == "nt"
-               else base / NEW_POSIX_DATA_SUBDIR)
-    legacy_dir = (base.joinpath(*LEGACY_WINDOWS_DATA_SUBDIR)
-                  if os.name == "nt" else base / LEGACY_POSIX_DATA_SUBDIR)
-    if new_dir.exists():
-        return new_dir.resolve()
-    if legacy_dir.exists():
-        return legacy_dir.resolve()
-    return new_dir.resolve()
+    # 平台基目录唯一权威 platformdirs（src.common.platform_dirs 单出口，
+    # 第十四批分片 A 删手写 _platform_base）；macOS 旧 ~/.local/share
+    # 落点作回退候选基目录，数据不丢。
+    from src.common.platform_dirs import legacy_user_data_bases, user_data_base
+
+    def _pair(base: Path) -> Tuple[Path, Path]:
+        if os.name == "nt":
+            return (base.joinpath(*NEW_WINDOWS_DATA_SUBDIR),
+                    base.joinpath(*LEGACY_WINDOWS_DATA_SUBDIR))
+        return base / NEW_POSIX_DATA_SUBDIR, base / LEGACY_POSIX_DATA_SUBDIR
+
+    pairs = [_pair(user_data_base())]
+    pairs += [_pair(base) for base in legacy_user_data_bases()]
+    for new_dir, _legacy_dir in pairs:
+        if new_dir.exists():
+            return new_dir.resolve()
+    for _new_dir, legacy_dir in pairs:
+        if legacy_dir.exists():
+            return legacy_dir.resolve()
+    return pairs[0][0].resolve()
 
 
 def live_data_dirs() -> Tuple[Path, Path]:

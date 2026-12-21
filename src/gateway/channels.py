@@ -18,26 +18,13 @@ from typing import Any, Callable, Dict, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 
-from .approvals import _is_root, _principal
+from .approvals import require_root_principal
+from src.kernels.audit.state_change import make_state_auditor
 
 logger = logging.getLogger(__name__)
 
 
-def _audit(action: str, *, principal_id: str, outcome: str,
-           details: Dict[str, Any], correlation_id: str) -> None:
-    try:
-        from src.kernels.audit import AuditEventType, AuditScope, log_event
-
-        log_event(
-            AuditEventType.STATE_CHANGE,
-            principal_id or "system",
-            AuditScope.L1,
-            outcome,
-            {"action": action, **details},
-            correlation_id=correlation_id,
-        )
-    except Exception:  # noqa: BLE001 - 审计写不进去不能拖垮渠道接口
-        logger.warning("channels audit failed: %s", action)
+_audit = make_state_auditor(logger, "channels")
 
 
 def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIRouter:
@@ -47,12 +34,7 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
     router = APIRouter(prefix="/v1/channels", tags=["channels"])
 
     def _require_root(viewer: Any) -> str:
-        if not _is_root(viewer):
-            raise HTTPException(
-                status_code=403,
-                detail={"code": "not_owner", "message": "只有 Owner 能看渠道配置"},
-            )
-        return _principal(viewer)
+        return require_root_principal(viewer, "只有 Owner 能看渠道配置")
 
     @router.get("")
     def list_channels_endpoint(viewer: Any = Depends(dependency)) -> Dict[str, Any]:
@@ -239,7 +221,7 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
         replier = None
         try:
             sender = make_sender("telegram")
-            replier = lambda text: sender.send_message(message.external_sender_id, text)  # noqa: E731
+            replier = lambda text: sender.send_message(message.reply_target, text)  # noqa: E731
         except Exception:  # noqa: BLE001 - 发不出去就不回执，不影响收消息
             logger.warning("telegram replier unavailable", exc_info=True)
         return {"ok": True, **deliver_inbound(message, replier=replier)}
@@ -283,7 +265,7 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
         replier = None
         try:
             sender = make_sender("whatsapp")
-            replier = lambda text: sender.send_message(message.external_sender_id, text)  # noqa: E731
+            replier = lambda text: sender.send_message(message.reply_target, text)  # noqa: E731
         except Exception:  # noqa: BLE001
             logger.warning("whatsapp replier unavailable", exc_info=True)
         return {"ok": True, **deliver_inbound(message, replier=replier)}

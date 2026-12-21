@@ -122,7 +122,11 @@ def refresh_audit_metrics(with_integrity_check: bool = False) -> Dict[str, Any]:
 
     try:
         failures = int(audit_failure_count())
-        audit_failure_total.set(failures)
+        # Counter 只增不减（prometheus_client 唯一权威）：按增量推进；
+        # 计数源同值幂等、回退（不应发生）不减小也不误报 evidence missing。
+        delta = failures - audit_failure_total.sample()
+        if delta > 0:
+            audit_failure_total.inc(delta)
         status["failures"] = failures
 
         stats = audit_stats() or {}

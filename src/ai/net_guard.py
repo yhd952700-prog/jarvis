@@ -50,6 +50,9 @@ from pathlib import Path
 from typing import Collection, Dict, List, Optional, Set, Tuple
 from urllib.parse import urlparse
 
+from src.common.idna_host import to_ascii_hostname
+from src.common.iso_time import parse_iso_datetime
+
 _logger = logging.getLogger(__name__)
 
 
@@ -140,8 +143,11 @@ def _normalize_host(host: Optional[str]) -> str:
     if not value:
         return value
     try:
-        return value.encode("idna").decode("ascii")
-    except (UnicodeError, ValueError):
+        # IDN 归一唯一权威 idna（UTS46，src/common/idna_host）：
+        # stdlib IDNA2003 会把 faß.de 映射成另一个域名 fass.de，
+        # 白名单比对对象与实际建连域名不一致，已退役。
+        return to_ascii_hostname(value)
+    except ValueError:
         return value
 
 
@@ -313,7 +319,7 @@ def validate_allowlist_entry(entry: object) -> Tuple[Optional[Dict[str, Optional
         if not isinstance(expires_at, str) or not expires_at.strip():
             return None, "expires_at 须为空或日期"
         try:
-            datetime.fromisoformat(expires_at.strip().replace("Z", "+00:00"))
+            parse_iso_datetime(expires_at.strip())
         except ValueError:
             try:
                 date.fromisoformat(expires_at.strip())
@@ -336,7 +342,7 @@ def _entry_expired(entry: Dict[str, Optional[str]], *, now: Optional[datetime] =
         return False
     # nosemgrep: jarvis-swallow-exception-return-success
     try:
-        moment = datetime.fromisoformat(str(raw).replace("Z", "+00:00"))
+        moment = parse_iso_datetime(str(raw))
     except ValueError:
         # nosemgrep: jarvis-swallow-exception-return-success
         try:
@@ -512,11 +518,14 @@ def is_local_ollama(raw: Optional[str]) -> bool:
     return value.endswith("/v1") and value[: -len("/v1")] in local_ollama_urls()
 
 
-def _coerce_address(address):
-    """IPv4-mapped IPv6（``::ffff:127.0.0.1``）按 IPv4 判定。"""
+def coerce_ip_address(address):
+    """IPv4-mapped IPv6（``::ffff:127.0.0.1``）按 IPv4 判定（唯一权威）。"""
     if isinstance(address, ipaddress.IPv6Address) and address.ipv4_mapped:
         return address.ipv4_mapped
     return address
+
+
+_coerce_address = coerce_ip_address
 
 
 def _host_is_loopback(host: Optional[str]) -> bool:

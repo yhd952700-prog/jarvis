@@ -24,9 +24,9 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from ..common.atomic_write import atomic_write_bytes
+from src.common.iso_time import parse_iso_utc_or_none as _parse_time
 from ..common.windows_acl import (
     acl_is_current_user_only,
-    current_user_sid,
     tighten_current_user_only,
 )
 from ..kernels.identity import _accounts, _persistence
@@ -108,13 +108,10 @@ def last_wiped_bytes() -> int:
 # --------------------------------------------------------------------------- #
 
 def dpapi_available() -> bool:
-    if os.name != "nt":
-        return False
-    try:
-        import win32crypt  # noqa: F401
-    except Exception:  # noqa: BLE001 - 缺依赖即视为不可用
-        return False
-    return True
+    """委托唯一权威 ``src.security.encryption.dpapi_available``。"""
+    from ..security.encryption import dpapi_available as _impl
+
+    return _impl()
 
 
 def _dpapi_protect(data: bytes) -> bytes:
@@ -133,10 +130,6 @@ def _dpapi_unprotect(blob: bytes) -> bytes:
 # --------------------------------------------------------------------------- #
 # ACL
 # --------------------------------------------------------------------------- #
-
-def _current_user_sid():
-    return current_user_sid()
-
 
 def _tighten_acl(path: Path) -> bool:
     """去掉继承，只给当前用户；返回“实际生效”而不是“调用没报错”。"""
@@ -297,19 +290,6 @@ def clear_handoff() -> None:
     # 明文码仍会被返回。
     with _handoff_lock:
         _remove(handoff_path())
-
-
-def _parse_time(value: Any) -> Optional[datetime]:
-    text = str(value or "").strip()
-    if not text:
-        return None
-    try:
-        parsed = datetime.fromisoformat(text.replace("Z", "+00:00"))
-    except ValueError:
-        return None
-    if parsed.tzinfo is None:
-        parsed = parsed.replace(tzinfo=timezone.utc)
-    return parsed
 
 
 def _expired(value: Any) -> bool:

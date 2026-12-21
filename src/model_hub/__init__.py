@@ -25,6 +25,7 @@ from .service import (
     redact,
 )
 from .store import DB_ENV_VAR, ModelHubStore, default_db_path
+from .weights import LocalWeightsManager, WeightsError
 
 __all__ = [
     "ADAPTER_DEFAULTS",
@@ -45,6 +46,8 @@ __all__ = [
     "ModelHubStore",
     "NotFoundError",
     "ValidationError",
+    "LocalWeightsManager",
+    "WeightsError",
     "default_db_path",
     "normalize_capabilities",
     "provider_defaults",

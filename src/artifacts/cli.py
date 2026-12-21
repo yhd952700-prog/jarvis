@@ -20,11 +20,13 @@ import json
 import os
 import sqlite3
 import sys
-import unicodedata
 from collections.abc import Sequence
 from typing import Any, Dict, List, Optional
 
 from src.ai.workspace import resolve_in_workspace, workspace_root
+from src.common.byte_format import ByteFormatError, format_byte_size
+from src.common.text_table import render_text_table
+from src.dual_engine.computer import SidecarUnavailableError
 
 from .index import ArtifactIndex, default_index_path
 from .report import (
@@ -39,44 +41,14 @@ from .report import (
 # --------------------------------------------------------------------------- #
 # 排版
 # --------------------------------------------------------------------------- #
-def _display_width(text: str) -> int:
-    """按终端显示宽度计字符数（中文等宽字符记 2）。"""
-    return sum(
-        2 if unicodedata.east_asian_width(ch) in ("W", "F") else 1 for ch in text
-    )
-
-
-def _pad(text: str, width: int) -> str:
-    return text + " " * max(width - _display_width(text), 0)
-
-
-def _render_table(headers: Sequence[str], rows: Sequence[Sequence[str]]) -> str:
-    widths = []
-    for column, header in enumerate(headers):
-        width = _display_width(str(header))
-        for row in rows:
-            width = max(width, _display_width(str(row[column])))
-        widths.append(width)
-    lines = [
-        "  ".join(_pad(str(header), widths[i]) for i, header in enumerate(headers)),
-        "  ".join("-" * widths[i] for i in range(len(headers))),
-    ]
-    for row in rows:
-        lines.append(
-            "  ".join(_pad(str(cell), widths[i]) for i, cell in enumerate(row))
-        )
-    return "\n".join(lines)
-
-
 def _fmt_bytes(value: Optional[int]) -> str:
+    # 字节大小唯一权威 src.common.byte_format（rich）；坏值回既有 "-"
     if value is None:
         return "-"
-    size = float(value)
-    for unit in ("B", "KB", "MB", "GB", "TB"):
-        if size < 1024 or unit == "TB":
-            return f"{int(size)} B" if unit == "B" else f"{size:.1f} {unit}"
-        size /= 1024
-    return f"{size:.1f} TB"
+    try:
+        return format_byte_size(value, decimals=1, integer_bytes=True)
+    except ByteFormatError:
+        return "-"
 
 
 def _emit_json(payload: Dict[str, Any]) -> None:
@@ -194,17 +166,22 @@ def _history_row(state: FileState) -> List[str]:
     ]
 
 
-def _cmd_execution(index: ArtifactIndex, args: argparse.Namespace) -> int:
-    records = index.artifacts_for_execution(
-        args.execution_id, latest_only=not args.all_versions
+def _cmd_by_key(index: ArtifactIndex, args: argparse.Namespace, *,
+                command: str, key_attr: str, lookup: str,
+                empty_text: str, title_text: str) -> int:
+    """execution/goal 唯一判定（backend-five25）：按 key 查记录、
+    JSON/文本两路输出，此前两子命令逐字复制。"""
+    key = getattr(args, key_attr)
+    records = getattr(index, lookup)(
+        key, latest_only=not args.all_versions
     )
     states = states_for_records(index, records)
 
     if args.as_json:
         _emit_json(
             {
-                "command": "execution",
-                "execution_id": args.execution_id,
+                "command": command,
+                key_attr: key,
                 "all_versions": bool(args.all_versions),
                 "artifacts": [state.as_dict() for state in states],
             }
@@ -212,46 +189,34 @@ def _cmd_execution(index: ArtifactIndex, args: argparse.Namespace) -> int:
         return 0
 
     if not states:
-        print(f"执行 {args.execution_id} 没有产物记录。")
+        print(empty_text.format(key=key))
         return 0
-    print(f"执行 {args.execution_id}：{len(states)} 个产物")
+    print(title_text.format(key=key, count=len(states)))
     print(
-        _render_table(
+        render_text_table(
             ["路径", "版本", "大小", "写入时间", "状态", "任务"],
             [_state_row(state) for state in states],
         )
     )
     return 0
+
+
+def _cmd_execution(index: ArtifactIndex, args: argparse.Namespace) -> int:
+    return _cmd_by_key(
+        index, args, command="execution", key_attr="execution_id",
+        lookup="artifacts_for_execution",
+        empty_text="执行 {key} 没有产物记录。",
+        title_text="执行 {key}：{count} 个产物",
+    )
 
 
 def _cmd_goal(index: ArtifactIndex, args: argparse.Namespace) -> int:
-    records = index.artifacts_for_goal(
-        args.goal_id, latest_only=not args.all_versions
+    return _cmd_by_key(
+        index, args, command="goal", key_attr="goal_id",
+        lookup="artifacts_for_goal",
+        empty_text="目标 {key} 没有产物记录。",
+        title_text="目标 {key}：{count} 个产物",
     )
-    states = states_for_records(index, records)
-
-    if args.as_json:
-        _emit_json(
-            {
-                "command": "goal",
-                "goal_id": args.goal_id,
-                "all_versions": bool(args.all_versions),
-                "artifacts": [state.as_dict() for state in states],
-            }
-        )
-        return 0
-
-    if not states:
-        print(f"目标 {args.goal_id} 没有产物记录。")
-        return 0
-    print(f"目标 {args.goal_id}：{len(states)} 个产物")
-    print(
-        _render_table(
-            ["路径", "版本", "大小", "写入时间", "状态", "任务"],
-            [_state_row(state) for state in states],
-        )
-    )
-    return 0
 
 
 def _cmd_file(index: ArtifactIndex, args: argparse.Namespace) -> int:
@@ -293,7 +258,7 @@ def _cmd_file(index: ArtifactIndex, args: argparse.Namespace) -> int:
         f"共 {len(states)} 条写入记录。"
     )
     print(
-        _render_table(
+        render_text_table(
             ["路径", "版本", "大小", "写入时间", "状态", "执行", "任务"],
             [_history_row(state) for state in states[:1]] if not args.history else
             [_history_row(state) for state in states],
@@ -304,7 +269,7 @@ def _cmd_file(index: ArtifactIndex, args: argparse.Namespace) -> int:
         print()
         print("写过这个文件的执行：")
         print(
-            _render_table(
+            render_text_table(
                 ["执行", "目标", "首次写入", "最近写入", "最高版本", "任务"],
                 [
                     [
@@ -351,7 +316,7 @@ def _cmd_usage(index: ArtifactIndex, args: argparse.Namespace) -> int:
     print()
     print("按目录：")
     print(
-        _render_table(
+        render_text_table(
             ["目录", "文件数", "大小"],
             [
                 [entry.directory, str(entry.files), _fmt_bytes(entry.bytes)]
@@ -364,7 +329,7 @@ def _cmd_usage(index: ArtifactIndex, args: argparse.Namespace) -> int:
         print()
         print(f"最大的 {len(summary.largest)} 个产物：")
         print(
-            _render_table(
+            render_text_table(
                 ["路径", "大小", "版本", "写入时间", "状态"],
                 [
                     [
@@ -474,7 +439,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             return _cmd_usage(index, args)
         if args.command == "cleanup":
             return _cmd_cleanup(index, args)
-    except (ValueError, sqlite3.DatabaseError) as exc:
+    except (ValueError, sqlite3.DatabaseError, SidecarUnavailableError) as exc:
         print(f"错误：{exc}", file=sys.stderr)
         return 2
     finally:

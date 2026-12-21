@@ -1,4 +1,8 @@
-"""第二季 V8：多 Bot 协作编排服务。
+"""第二季 V8：多 Bot 协作编排服务（Orchestrator 唯一权威，序6 定版 2026-12-19）。
+
+派活登记唯一面 = src.ai.delegation_registry（Hermes subagents/registry
+模型适配）：每次派活带 space_id/agent 归属登记，跨 Space/环/超深
+fail-closed 拒绝且不换人重试。
 
 语义（设计文档 upgrade2-evidence/v8-design.md）：主 Bot（Lead）把目标分解
 成带依赖的子任务（复用 GoalTaskGraph 引擎），按成员岗位确定性派活，成员
@@ -25,21 +29,18 @@ import threading
 import time
 from typing import Any, Callable, Dict, List, Optional, Sequence
 
-from src.ai.goal_task_graph import TaskNode, TaskStatus
+from src.ai.delegation_registry import REGISTRY as _DELEGATION_REGISTRY
+from src.ai.delegation_registry import DelegationRejected, current_chain, run_with_chain
+from src.ai.goal_task_graph import GoalDefinition, GoalTaskGraph, TaskNode, TaskStatus
 from src.workbench.store import JARVIS_ID
 
-#: task_type → 岗位关键词（成员 Bot 的 job 字段命中任一即算岗位直配）。
-TASK_JOB_KEYWORDS: Dict[str, List[str]] = {
-    "research": ["调研", "市场", "研究", "情报", "搜索"],
-    "writing": ["文案", "编辑", "写作", "撰稿", "内容"],
-    "data": ["数据", "分析", "统计", "表格"],
-    "review": ["审核", "校对", "质检", "审查", "把关"],
-    "tool": ["执行", "助理", "操作", "跑腿"],
-    "general": [],
-}
-
-#: 分解产物的 task_type 收敛域（设计 §3）。
-ORCHESTRATION_TASK_TYPES = tuple(TASK_JOB_KEYWORDS.keys())
+#: 分解产物的 task_type 收敛域（设计 §3）。Contract mirror
+#: for display/validation only -- the job-keyword table and
+#: the selection judgement itself are the TS core's single
+#: authority (dual-engine hundredth A); tests pin this
+#: mirror to the core's judged task types.
+ORCHESTRATION_TASK_TYPES = (
+    "research", "writing", "data", "review", "tool", "general")
 
 _UPSTREAM_EXCERPT_CHARS = 800
 _BRIEF_MAX_CHARS = 6000
@@ -57,17 +58,157 @@ class OrchestrationCancelled(Exception):
     """用户中途喊停后，未开始的任务以此收尾（聚合层呈现为 skipped）。"""
 
 
-def job_matches(task_type: str, job: str) -> bool:
-    keywords = TASK_JOB_KEYWORDS.get(task_type or "general", [])
-    text = str(job or "")
-    return any(kw in text for kw in keywords)
+# Member assignment selection judgement is the TS core's
+# sole authority (dual-engine hundredth batch A, IPC
+# assignment.select, sidecar/src/assignment-select.ts):
+# hidden-pool filter, preassigned kept / preassigned-not-
+# in-pool refused without reassignment, required-skill
+# direct match, task-type job-keyword direct match, single
+# direct hit, Lead chooser stage, reputation-minus-load
+# scoring with order/id tie-break and per-round load
+# accumulation, reason codes. The Python judgement that
+# used to live here (job_matches / skill_matches /
+# _member_load_order / _pick_by_reputation_load /
+# select_assignments body) was deleted; this module is
+# the adapter: task/member records, the Lead chooser
+# callback and metadata writes stay Python single truth,
+# only typed facts cross IPC (member/task indices,
+# identity-encoded bot codes with sort ranks -- bot ids
+# never cross -- job/skills/required-skill/task-type
+# strings, numeric kind/value facts). Two-phase chooser
+# seam: plan returns tasks needing the chooser with
+# candidate indices, Python invokes the callback, select
+# finalizes with the picks as facts. Core unavailable
+# fails closed with RuntimeError; no assignment is
+# fabricated and no Python fallback judgement runs.
+
+_REASON_TEXT = {
+    "preassigned": "预绑定",
+    "preassigned_not_in_pool": "预绑定执行者不在成员池",
+    "direct": "岗位直配",
+    "chooser": "Lead 选人",
+    "fallback_reputation": "信誉负载兜底",
+    "multi_reputation": "岗位多命中·信誉负载",
+    "none": "无可用成员",
+}
 
 
-def _member_load_order(members: Sequence[Dict[str, Any]]) -> List[Dict[str, Any]]:
-    return sorted(
-        members,
-        key=lambda m: (int(m.get("order_index") or 0), str(m.get("id") or "")),
-    )
+def _reputation_fact(value: Any) -> Dict[str, str]:
+    if value is None:
+        return {"kind": "none", "text": ""}
+    if isinstance(value, (bool, int)):
+        return {"kind": "int", "text": str(int(value))}
+    if isinstance(value, float):
+        return {"kind": "float", "text": repr(value)}
+    if isinstance(value, str):
+        return {"kind": "str", "text": value}
+    return {"kind": "other", "text": ""}
+
+
+def _int_fact(value: Any) -> Dict[str, str]:
+    # Old shape: int(value or 0).
+    if not value:
+        return {"kind": "falsy", "text": ""}
+    if isinstance(value, (bool, int)):
+        return {"kind": "int", "text": str(int(value))}
+    if isinstance(value, float):
+        return {"kind": "float", "text": repr(value)}
+    if isinstance(value, str):
+        return {"kind": "str", "text": value}
+    return {"kind": "other", "text": ""}
+
+
+def _member_facts(members: List[Dict[str, Any]]):
+    """Typed facts + identity encoding; no judgement."""
+    from collections.abc import Iterable
+
+    facts: List[Dict[str, Any]] = []
+    id_texts: List[str] = []
+    code_by_id: Dict[str, int] = {}
+    pool_ids: List[str] = []
+    for member in members:
+        hidden = bool(member.get("hidden"))
+        if hidden:
+            facts.append({"hidden": True, "id_code": -1, "id_rank": -1,
+                          "job": "", "skills_kind": "list", "skills": [],
+                          "reputation": {"kind": "none", "text": ""},
+                          "current_load": {"kind": "falsy", "text": ""},
+                          "order_index": {"kind": "falsy", "text": ""}})
+            continue
+        id_text = str(member["id"])
+        if id_text not in code_by_id:
+            code_by_id[id_text] = len(id_texts)
+            id_texts.append(id_text)
+        pool_ids.append(id_text)
+        skills_raw = member.get("skills") or []
+        if isinstance(skills_raw, (list, tuple)):
+            skills_kind = "list"
+            skills = [str(item) for item in skills_raw]
+        elif isinstance(skills_raw, Iterable):
+            skills_kind = "other_iterable"
+            skills = []
+        else:
+            skills_kind = "non_iterable"
+            skills = []
+        facts.append({
+            "hidden": False,
+            "id_code": code_by_id[id_text],
+            "id_rank": -1,  # filled below
+            "job": str(member.get("job") or ""),
+            "skills_kind": skills_kind,
+            "skills": skills,
+            "reputation": _reputation_fact(
+                member.get("reputation_posterior")),
+            "current_load": _int_fact(member.get("current_load")),
+            "order_index": _int_fact(member.get("order_index")),
+        })
+    rank_by_id = {text: rank for rank, text in enumerate(sorted(set(pool_ids)))}
+    for fact, member in zip(facts, members, strict=True):
+        if not fact["hidden"]:
+            fact["id_rank"] = rank_by_id[str(member["id"])]
+    return facts, id_texts, code_by_id
+
+
+def _task_facts(tasks: List[TaskNode],
+                code_by_id: Dict[str, int]) -> List[Dict[str, Any]]:
+    facts: List[Dict[str, Any]] = []
+    for task in tasks:
+        preassigned = str(task.metadata.get("bot_id") or "")
+        raw_type = task.task_type
+        if not raw_type:
+            type_kind, type_text = "falsy", ""
+        elif isinstance(raw_type, str):
+            type_kind, type_text = "str", raw_type
+        else:
+            try:
+                hash(raw_type)
+                type_kind = "other"
+            except TypeError:
+                type_kind = "unhashable"
+            type_text = ""
+        facts.append({
+            "synthesis": task.metadata.get("kind") == "synthesis",
+            "preassigned_code": code_by_id.get(preassigned, -1),
+            "preassigned_truthy": bool(preassigned),
+            "required_skill": str(
+                task.metadata.get("required_skill") or ""),
+            "task_type_kind": type_kind,
+            "task_type": type_text,
+        })
+    return facts
+
+
+def _raise_verdict_error(verdict: Any, invalid_picks: Dict[int, str]) -> None:
+    error = verdict.get("error") if isinstance(verdict, dict) else None
+    if not error:
+        return
+    code = error.get("code")
+    task_index = error.get("task_index")
+    if code == "key":
+        raise KeyError(invalid_picks.get(task_index, ""))
+    raise {"type": TypeError, "value": ValueError,
+           "overflow": OverflowError}.get(code, RuntimeError)(
+               f"assignment select judgement error: {code}")
 
 
 def select_assignments(
@@ -79,40 +220,111 @@ def select_assignments(
     """确定性成员选择（设计 §4.1）。返回 task_id → bot_id（None = 无人可派）。
 
     规则顺序：岗位直配唯一命中 → 直派；多命中/无命中 → chooser 钩子（默认
-    None）→ 当前已派任务最少的成员（平局按 order_index、id）。同一成员在
-    本轮的负载按已派数累计。结果同时写回 task.metadata["bot_id"] 与
-    task.assigned_agent（引擎的预绑定不覆盖口径与此配套）。
+    None）→ 信誉+负载打分（成员可带 reputation_posterior / current_load，
+    缺省中性 0.5/0，此时退化为负载最少者，平局按 order_index、id）。同一
+    成员在本轮的负载按已派数累计。结果同时写回 task.metadata["bot_id"] 与
+    task.assigned_agent（引擎的预绑定不覆盖口径与此配套）。判定唯一权威是
+    TS 核心 assignment.select（见上方适配说明）；核心不可用抛 RuntimeError
+    fail-closed，绝不编造派活。
     """
-    pool = [m for m in members if not m.get("hidden")]
-    load: Dict[str, int] = {str(m["id"]): 0 for m in pool}
+    task_list = list(tasks)
+    member_list = list(members)
+    member_facts, id_texts, code_by_id = _member_facts(member_list)
+    params: Dict[str, Any] = {
+        "members": member_facts,
+        "tasks": _task_facts(task_list, code_by_id),
+        "chooser_present": chooser is not None,
+    }
+    from src.dual_engine import assignment_select as _core
+
+    def _call(method: str, payload: Dict[str, Any]) -> Any:
+        try:
+            return _core.default_client().call(
+                method, _core.GLOBAL_SPACE, payload)
+        except Exception as exc:
+            raise RuntimeError(
+                f"assignment select core unavailable: {exc}") from exc
+
+    invalid_picks: Dict[int, str] = {}
+    plan = _call("plan", params)
+    _raise_verdict_error(plan, invalid_picks)
+    if not isinstance(plan, dict) or "needs" not in plan:
+        raise RuntimeError("assignment select core unavailable: bad verdict")
+    needs = plan["needs"]
+    if needs:
+        picks: Dict[str, Any] = {}
+        for need in needs:
+            task_index = need["task_index"]
+            candidates = [member_list[i] for i in need["candidates"]]
+            picked = chooser(task_list[task_index], candidates)  # type: ignore[misc]
+            if not picked:
+                picks[str(task_index)] = {"kind": "falsy", "code": -1}
+            else:
+                pick_text = str(picked)
+                code = code_by_id.get(pick_text)
+                if code is None:
+                    invalid_picks[task_index] = pick_text
+                    picks[str(task_index)] = {"kind": "invalid", "code": -1}
+                else:
+                    picks[str(task_index)] = {"kind": "code", "code": code}
+        verdict = _call("select", {**params, "picks": picks})
+    else:
+        verdict = plan.get("verdict")
+    _raise_verdict_error(verdict, invalid_picks)
+    if not isinstance(verdict, dict) or "results" not in verdict:
+        raise RuntimeError("assignment select core unavailable: bad verdict")
     assignments: Dict[str, Optional[str]] = {}
-    for task in tasks:
-        if task.metadata.get("kind") == "synthesis":
+    for task, result in zip(task_list, verdict["results"], strict=False):
+        if result.get("skip"):
             continue
-        chosen: Optional[str] = None
-        reason = ""
-        direct = [m for m in pool if job_matches(task.task_type, str(m.get("job") or ""))]
-        if len(direct) == 1:
-            chosen = str(direct[0]["id"])
-            reason = "岗位直配"
-        else:
-            candidates = direct if direct else list(pool)
-            if chooser is not None and candidates:
-                picked = chooser(task, candidates)
-                if picked:
-                    chosen = str(picked)
-                    reason = "Lead 选人"
-            if chosen is None and candidates:
-                ordered = _member_load_order(candidates)
-                chosen = str(min(ordered, key=lambda m: load[str(m["id"])])["id"])
-                reason = "负载兜底" if not direct else "岗位多命中·负载兜底"
+        if result.get("clear"):
+            task.metadata["bot_id"] = None
+            task.assigned_agent = None
+        chosen_code = result.get("chosen_code", -1)
+        chosen: Optional[str] = (
+            id_texts[chosen_code] if isinstance(chosen_code, int)
+            and 0 <= chosen_code < len(id_texts) else None)
         if chosen is not None:
-            load[chosen] += 1
             task.metadata["bot_id"] = chosen
             task.assigned_agent = chosen
-        task.metadata["select_reason"] = reason or "无可用成员"
+        task.metadata["select_reason"] = _REASON_TEXT.get(
+            result.get("reason_code"), "无可用成员")
         assignments[task.id] = chosen
     return assignments
+
+
+def find_substitute(
+    task: TaskNode,
+    members: Sequence[Dict[str, Any]],
+    tried_ids: Sequence[str],
+    lead_id: Optional[str],
+) -> Optional[str]:
+    """换人判定适配：同岗位优先、信誉负载打分，唯一权威 TS 核心。"""
+    member_list = list(members)
+    member_facts, id_texts, code_by_id = _member_facts(member_list)
+    task_fact = _task_facts([task], code_by_id)[0]
+    params: Dict[str, Any] = {
+        "members": member_facts,
+        "tried_codes": [code_by_id[t] for t in tried_ids if t in code_by_id],
+        "lead_code": code_by_id.get(str(lead_id), -1) if lead_id else -1,
+        "task_type_kind": task_fact["task_type_kind"],
+        "task_type": task_fact["task_type"],
+    }
+    from src.dual_engine import assignment_select as _core
+
+    try:
+        verdict = _core.default_client().call(
+            "substitute", _core.GLOBAL_SPACE, params)
+    except Exception as exc:
+        raise RuntimeError(
+            f"assignment select core unavailable: {exc}") from exc
+    _raise_verdict_error(verdict, {})
+    if not isinstance(verdict, dict) or "chosen_code" not in verdict:
+        raise RuntimeError("assignment select core unavailable: bad verdict")
+    code = verdict["chosen_code"]
+    if isinstance(code, int) and 0 <= code < len(id_texts):
+        return id_texts[code]
+    return None
 
 
 def build_brief(
@@ -171,65 +383,256 @@ def build_synthesis_brief(
     return "\n".join(parts)[:_BRIEF_MAX_CHARS]
 
 
+# Aggregate verdict judgement is the TS core's sole
+# authority (dual-engine 101st batch A, IPC
+# orchestration.aggregate, sidecar/src/aggregate-result.ts):
+# per-task completed / cancelled-skipped / failed status,
+# outcome counts, overall completed / failed / partial,
+# per-label and total usage int() conversion, old
+# weird-type error order. The Python judgement that used
+# to live in aggregate() was deleted; aggregate() below is
+# the adapter: task records, goal text, outputs, errors,
+# model names and the by_label table stay Python single
+# truth, only typed facts cross IPC (completed/cancelled
+# booleans, metadata/label/usage shape and error markers,
+# numeric kind/value facts). Core unavailable fails
+# closed with RuntimeError; no aggregate outcome is
+# fabricated and no Python fallback judgement runs.
+
+_AGGREGATE_ERROR_TYPES = {
+    "attribute": AttributeError,
+    "type": TypeError,
+    "value": ValueError,
+    "overflow": OverflowError,
+    "key": KeyError,
+    "runtime": RuntimeError,
+}
+
+
+def _error_code(exc: Exception) -> str:
+    for code, exc_type in _AGGREGATE_ERROR_TYPES.items():
+        if isinstance(exc, exc_type):
+            return code
+    return "runtime"
+
+
+def _usage_int_fact(value: Any) -> dict[str, str]:
+    """Typed fact for Python int(value); no conversion judgement."""
+    if isinstance(value, bool):
+        return {"kind": "int", "text": str(int(value))}
+    if isinstance(value, int):
+        return {"kind": "int", "text": str(value)}
+    if isinstance(value, float):
+        return {"kind": "float", "text": repr(value)}
+    if isinstance(value, str):
+        return {"kind": "str", "text": value}
+    type_name = type(value).__name__
+    if type_name == "Decimal":
+        return {"kind": "decimal", "text": str(value)}
+    if type_name == "Fraction":
+        return {"kind": "fraction",
+                "text": f"{value.numerator}/{value.denominator}"}
+    return {"kind": "other", "text": ""}
+
+
 def aggregate(
     goal_id: str,
     goal_description: str,
     tasks: Sequence[TaskNode],
     *,
-    synthesis: Optional[str] = None,
-    usage_snapshot: Optional[Dict[str, Any]] = None,
-) -> Dict[str, Any]:
-    """聚合结构（设计 §4.5）：逐项结局 + 总状态 + 用量（按 task:<id> 拆账）。"""
-    by_label = (usage_snapshot or {}).get("by_label", {}) if usage_snapshot else {}
-    items: List[Dict[str, Any]] = []
-    completed = failed = skipped = 0
-    for task in tasks:
-        label = by_label.get(f"task:{task.id}", {})
-        if task.status == TaskStatus.COMPLETED:
-            status = "completed"
-            completed += 1
-        elif task.metadata.get("cancelled"):
-            status = "skipped"
-            skipped += 1
+    synthesis: str | None = None,
+    usage_snapshot: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """聚合结构（设计 §4.5）：逐项结局 + 总状态 + 用量（按 task:<id> 拆账）。
+
+    判定唯一权威是 TS 核心 orchestration.aggregate（见上方
+    适配说明）；核心不可用抛 RuntimeError fail-closed，
+    绝不编造聚合结论。
+    """
+    task_list = list(tasks)
+    usage_error = ""
+    by_label: Any = {}
+    by_label_error = False
+    totals: dict[str, dict[str, str]] = {
+        key: {"kind": "int", "text": "0"}
+        for key in ("tokens_in", "tokens_out", "calls")
+    }
+    usage_get = None
+    try:
+        usage_truthy = bool(usage_snapshot)
+    except Exception as exc:  # noqa: BLE001 - error kind is the fact
+        usage_truthy = False
+        usage_error = _error_code(exc)
+    if usage_truthy:
+        usage_get = getattr(usage_snapshot, "get", None)
+        if not callable(usage_get):
+            usage_error = "attribute"
+            usage_get = None
+    if usage_get is not None:
+        try:
+            by_label = usage_get("by_label", {})
+        except Exception as exc:  # noqa: BLE001 - error kind is the fact
+            usage_error = _error_code(exc)
+            by_label = {}
+        by_label_error = not callable(getattr(by_label, "get", None))
+        for key in totals:
+            try:
+                totals[key] = _usage_int_fact(usage_get(key, 0))
+            except Exception as exc:  # noqa: BLE001 - error kind is the fact
+                totals[key] = {"kind": "error", "text": _error_code(exc)}
+
+    task_facts: list[dict[str, Any]] = []
+    refill: list[dict[str, Any]] = []
+    for task in task_list:
+        fact: dict[str, Any] = {
+            "completed": False,
+            "cancelled": False,
+            "status_error": "",
+            "label_lookup_error": "",
+            "metadata_error": "",
+            "result_error": "",
+            "label_error": False,
+            "model_error": False,
+            "tokens_in": {"kind": "int", "text": "0"},
+            "tokens_out": {"kind": "int", "text": "0"},
+        }
+        local: dict[str, Any] = {
+            "task_id": None, "bot_id": None, "bot_name": None,
+            "output": None, "error": None, "attempts": [],
+            "model": None,
+        }
+        label: Any = {}
+        if not by_label_error and not usage_error:
+            try:
+                label = by_label.get(f"task:{task.id}", {})
+            except Exception as exc:  # noqa: BLE001 - error kind is the fact
+                fact["label_lookup_error"] = _error_code(exc)
+        try:
+            fact["completed"] = bool(task.status == TaskStatus.COMPLETED)
+        except Exception as exc:  # noqa: BLE001 - error kind is the fact
+            fact["status_error"] = _error_code(exc)
+        metadata = task.metadata
+        metadata_get = getattr(metadata, "get", None)
+        if not callable(metadata_get):
+            fact["metadata_error"] = "attribute"
         else:
-            status = "failed"
-            failed += 1
+            try:
+                fact["cancelled"] = bool(metadata_get("cancelled"))
+                local["bot_id"] = metadata_get("bot_id")
+                local["bot_name"] = metadata_get("bot_name")
+                local["attempts"] = metadata_get("attempts", [])
+            except Exception as exc:  # noqa: BLE001 - error kind is the fact
+                fact["metadata_error"] = _error_code(exc)
+        try:
+            local["task_id"] = task.id
+            local["error"] = task.error
+            if task.result is not None:
+                local["output"] = str(task.result)
+        except Exception as exc:  # noqa: BLE001 - error kind is the fact
+            fact["result_error"] = _error_code(exc)
+        label_get = getattr(label, "get", None)
+        if not callable(label_get):
+            fact["label_error"] = True
+        else:
+            for key in ("tokens_in", "tokens_out"):
+                try:
+                    fact[key] = _usage_int_fact(label_get(key, 0))
+                except Exception as exc:  # noqa: BLE001 - fact
+                    fact[key] = {"kind": "error", "text": _error_code(exc)}
+            try:
+                local["model"] = label_get("model")
+            except Exception:  # noqa: BLE001 - error kind is the fact
+                fact["model_error"] = True
+        task_facts.append(fact)
+        refill.append(local)
+
+    from src.dual_engine import aggregate_result as _core
+
+    try:
+        verdict = _core.default_client().call(
+            "aggregate", _core.GLOBAL_SPACE, {
+                "usage_error": usage_error,
+                "by_label_error": by_label_error,
+                "tasks": task_facts,
+                "totals": totals,
+            })
+    except Exception as exc:
+        raise RuntimeError(
+            f"aggregate result core unavailable: {exc}") from exc
+    if not isinstance(verdict, dict):
+        raise RuntimeError("aggregate result core unavailable: bad verdict")
+    error = verdict.get("error")
+    if error:
+        code = str(error.get("code") or "runtime")
+        raise _AGGREGATE_ERROR_TYPES.get(code, RuntimeError)(
+            f"aggregate judgement error: {code}")
+    if "items" not in verdict or "usage_total" not in verdict:
+        raise RuntimeError("aggregate result core unavailable: bad verdict")
+    items: list[dict[str, Any]] = []
+    for local, judged in zip(refill, verdict["items"], strict=True):
         items.append({
-            "task_id": task.id,
-            "bot_id": task.metadata.get("bot_id"),
-            "bot_name": task.metadata.get("bot_name"),
-            "status": status,
-            "output": str(task.result) if task.result is not None else None,
-            "error": task.error,
-            "attempts": task.metadata.get("attempts", []),
+            "task_id": local["task_id"],
+            "bot_id": local["bot_id"],
+            "bot_name": local["bot_name"],
+            "status": judged["status"],
+            "output": local["output"],
+            "error": local["error"],
+            "attempts": local["attempts"],
             "usage": {
-                "tokens_in": int(label.get("tokens_in", 0)),
-                "tokens_out": int(label.get("tokens_out", 0)),
-                "model": label.get("model"),
+                "tokens_in": int(judged["tokens_in"]),
+                "tokens_out": int(judged["tokens_out"]),
+                "model": local["model"],
             },
         })
-    if completed and not failed and not skipped:
-        overall = "completed"
-    elif not completed:
-        overall = "failed"
-    else:
-        overall = "partial"
+    judged_total = verdict["usage_total"]
     return {
         "goal_id": goal_id,
         "goal_description": goal_description,
-        "status": overall,
-        "completed": completed,
-        "failed": failed,
-        "skipped": skipped,
+        "status": verdict["overall"],
+        "completed": verdict["completed"],
+        "failed": verdict["failed"],
+        "skipped": verdict["skipped"],
         "items": items,
         "synthesis": synthesis,
         "usage_total": {
-            "tokens_in": int((usage_snapshot or {}).get("tokens_in", 0)),
-            "tokens_out": int((usage_snapshot or {}).get("tokens_out", 0)),
-            "calls": int((usage_snapshot or {}).get("calls", 0)),
+            "tokens_in": int(judged_total["tokens_in"]),
+            "tokens_out": int(judged_total["tokens_out"]),
+            "calls": int(judged_total["calls"]),
             "by_label": by_label,
         },
     }
+
+
+def build_preassigned_graph(
+    goal_id: str,
+    description: str,
+    specs: Sequence[Dict[str, Any]],
+) -> GoalTaskGraph:
+    """已确定执行者的任务图（单任务派活 / 小队子任务迁入编排的入口）。
+
+    specs 每项：id / description / task_type / bot_id（预绑定执行者）/
+    metadata（可选）。不做模型分解、不启 observability 记忆面——分解与
+    执行者选择已由调用方完成，编排只负责登记、执行、聚合唯一权威。
+    """
+    graph = GoalTaskGraph(
+        provider=object(),
+        goal=GoalDefinition(id=goal_id, description=description),
+        enable_observability=False,
+    )
+    nodes = []
+    for spec in specs:
+        metadata = dict(spec.get("metadata") or {})
+        metadata["bot_id"] = str(spec.get("bot_id") or "")
+        nodes.append(TaskNode(
+            id=str(spec["id"]),
+            description=str(spec.get("description") or ""),
+            task_type=str(spec.get("task_type") or "general"),
+            depends_on=list(spec.get("depends_on") or []),
+            assigned_agent=metadata["bot_id"] or None,
+            metadata=metadata,
+        ))
+    graph._store_tasks(goal_id, nodes)
+    return graph
 
 
 class TeamOrchestrator:
@@ -247,6 +650,10 @@ class TeamOrchestrator:
         notify: Optional[Callable[[str, Dict[str, Any]], None]] = None,
         chooser: Optional[Callable[[TaskNode, List[Dict[str, Any]]], Optional[str]]] = None,
         state_path: Optional[str] = None,
+        space_id: str = "",
+        delegation_registry: Any = None,
+        allow_substitute: bool = True,
+        synthesize: bool = True,
     ) -> None:
         self.graph = graph
         self.members = [dict(m) for m in members]
@@ -257,6 +664,14 @@ class TeamOrchestrator:
         self.notify = notify
         self.chooser = chooser
         self.state_path = state_path
+        #: 序6：本编排所属 Space（空 = 由成员 space_id 归属/global_legacy）；
+        #: 每次派活经委派登记唯一面登记，跨 Space/环/超深 fail-closed。
+        self.space_id = str(space_id or "").strip()
+        self.delegation_registry = delegation_registry or _DELEGATION_REGISTRY
+        #: 预绑定执行者场景（单任务派活/小队子任务）不换人、不汇总：
+        #: 失败如实回调用方处置，汇总由调用方自己的账面完成。
+        self.allow_substitute = allow_substitute
+        self.synthesize = synthesize
         self._cancelled = threading.Event()
         self._bot_locks: Dict[str, threading.Lock] = {}
         self._locks_guard = threading.Lock()
@@ -301,6 +716,58 @@ class TeamOrchestrator:
     def _member_brief_for(self, task: TaskNode, handover: Optional[Dict[str, str]] = None) -> str:
         return build_brief(self.graph.tasks, task, handover=handover)
 
+    def _pool_space_error(self) -> Optional[str]:
+        """成员池 Space 一致性（编排权威自守，不靠调用方预检）。
+
+        池内混多个 Space、或成员 Space 与编排 Space 不一致，整单
+        跨 Space 拒绝：space 省略时不得逐个采纳成员 Space 把两边
+        都跑了再汇总混流；space 自报一侧时也不得先跑同侧再拒异侧
+        （零执行）。hidden 成员不进池、不计；空 Space 成员是
+        global_legacy 未绑桶，不构成跨界。
+        """
+        spaces = {
+            str(m.get("space_id") or "").strip()
+            for m in self.members if not m.get("hidden")
+        } - {""}
+        if len(spaces) > 1:
+            return (
+                "跨 Space 派活被拒绝：成员池混了不同 Space"
+                f"（{'、'.join(sorted(spaces))}），跨 Space 派活默认禁止，"
+                "不静默改派。"
+            )
+        if self.space_id and spaces and spaces != {self.space_id}:
+            return (
+                "跨 Space 派活被拒绝：成员属 Space "
+                f"{next(iter(spaces))}，编排 Space 为 {self.space_id}。"
+                "跨 Space 派活默认禁止，不静默改派。"
+            )
+        return None
+
+    def register_dispatch(self, task: TaskNode, bot_id: str) -> Any:
+        """同步预登记一次派活（异步派活的受理门）。
+
+        跨 Space/环/超深在此 fail-closed 抛 DelegationRejected，调用方
+        据此同步拒绝、不建任务、不标忙；登记成功后 _run_one 消费同一
+        记录执行，不重复登记。成员 space 归属与 _run_one 同口径。
+        """
+        pool_error = self._pool_space_error()
+        if pool_error:
+            raise DelegationRejected(pool_error)
+        member = next((m for m in self.members if str(m.get("id")) == bot_id), {})
+        member_space = str(member.get("space_id") or "").strip()
+        record = self.delegation_registry.register(
+            parent_agent_id=self.lead_id,
+            child_agent_id=bot_id,
+            space_id=self.space_id or member_space,
+            child_space_id=member_space or None,
+            goal=self.graph.goal.description if self.graph.goal else "",
+            task_id=str(task.metadata.get("delegation_task_id") or task.id),
+            chain=current_chain(),
+        )
+        task.metadata["_delegation_record"] = record
+        task.metadata["delegation_id"] = record.delegation_id
+        return record
+
     def _run_one(self, task: TaskNode, bot_id: str, brief: str, attempt: int) -> str:
         if self.cap_status is not None and bot_id != self.lead_id:
             status = self.cap_status(bot_id)
@@ -309,12 +776,29 @@ class TeamOrchestrator:
                     f"成员「{task.metadata.get('bot_name') or bot_id}」本月用量已达上限"
                     f"（${status.get('cap_usd')}），这件活先停。要继续，去设置里调高它的上限。"
                 )
-        with self._bot_lock(bot_id):
-            return self.runner(
-                bot_id,
-                brief,
-                idempotency_key=f"{self.graph.goal.id if self.graph.goal else 'goal'}:{task.id}:{attempt}",
-            )
+        record = task.metadata.pop("_delegation_record", None)
+        if record is None or record.child_agent_id != bot_id:
+            if record is not None:
+                self.delegation_registry.finish(
+                    record.delegation_id, status="failed",
+                    error="预登记执行者与实际执行者不一致，作废重登记")
+            record = self.register_dispatch(task, bot_id)
+            task.metadata.pop("_delegation_record", None)
+        try:
+            with self._bot_lock(bot_id):
+                result = run_with_chain(
+                    record.chain,
+                    self.runner,
+                    bot_id,
+                    brief,
+                    idempotency_key=f"{self.graph.goal.id if self.graph.goal else 'goal'}:{task.id}:{attempt}",
+                )
+        except BaseException as exc:
+            self.delegation_registry.finish(
+                record.delegation_id, status="failed", error=str(exc))
+            raise
+        self.delegation_registry.finish(record.delegation_id, status="completed")
+        return result
 
     def _executor(self, agent_id: str, description: str, task: TaskNode) -> str:
         if self._cancelled.is_set():
@@ -342,6 +826,10 @@ class TeamOrchestrator:
             brief = self._member_brief_for(task, handover=handover)
             try:
                 return self._run_one(task, current, brief, attempt_no)
+            except DelegationRejected as exc:
+                attempts.append({"bot_id": current, "bot_name": bot.get("name"),
+                                 "error": str(exc)})
+                raise
             except MemberCapReached:
                 attempts.append({"bot_id": current, "bot_name": bot.get("name"),
                                  "error": "已达月度用量上限（不换人重试）"})
@@ -352,7 +840,7 @@ class TeamOrchestrator:
                 attempts.append({"bot_id": current, "bot_name": bot.get("name"),
                                  "error": str(exc)})
                 tried.append(current)
-                if attempt_no >= 2:
+                if not self.allow_substitute or attempt_no >= 2:
                     raise
                 substitute = self._find_substitute(task, tried)
                 if substitute is None:
@@ -360,14 +848,9 @@ class TeamOrchestrator:
                 current = substitute
 
     def _find_substitute(self, task: TaskNode, tried: List[str]) -> Optional[str]:
-        pool = [m for m in self.members
-                if not m.get("hidden") and str(m["id"]) not in tried
-                and str(m["id"]) != self.lead_id]
-        if not pool:
-            return None
-        same_job = [m for m in pool if job_matches(task.task_type, str(m.get("job") or ""))]
-        candidates = same_job or pool
-        return str(_member_load_order(candidates)[0]["id"])
+        # Judgement (same-job-first + reputation/load) is the
+        # TS core's sole authority; see find_substitute above.
+        return find_substitute(task, self.members, tried, self.lead_id)
 
     def run(
         self,
@@ -381,27 +864,43 @@ class TeamOrchestrator:
         plan = self.plan(goal_id)
         tasks = self.graph.get_tasks_for_goal(goal_id)
         started = time.time()
+        synthesis: Optional[str] = None
+        synthesis_error: Optional[str] = None
+        pool_error = self._pool_space_error()
         with meter_scope() as meter:
-            self.graph.execute_graph(
-                goal_id,
-                self._executor,
-                max_parallel=max_parallel,
-                task_timeout_seconds=task_timeout_seconds,
-                pass_task=True,
-            )
+            if pool_error:
+                # 跨 Space 整单拒绝：成员与汇总 runner 均零调用，
+                # 子任务如实记 failed（不先跑同侧、不汇总混流）。
+                for task in tasks:
+                    if task.metadata.get("kind") == "synthesis":
+                        continue
+                    task.status = TaskStatus.FAILED
+                    task.error = pool_error
+                    task.metadata.setdefault("attempts", []).append(
+                        {"bot_id": task.metadata.get("bot_id"),
+                         "bot_name": task.metadata.get("bot_name"),
+                         "error": pool_error})
+            else:
+                self.graph.execute_graph(
+                    goal_id,
+                    self._executor,
+                    max_parallel=max_parallel,
+                    task_timeout_seconds=task_timeout_seconds,
+                    pass_task=True,
+                )
             # 汇总：Lead 在图外追加一轮（裁决 1）。成员全失败也照样汇总，
             # 如实交代；汇总本身失败则 synthesis=None 并在聚合里注明。
-            synthesis: Optional[str] = None
-            synthesis_error: Optional[str] = None
-            brief = build_synthesis_brief(
-                self.graph.goal.description if self.graph.goal else "", tasks)
-            try:
-                synthesis = self.runner(
-                    self.lead_id, brief,
-                    idempotency_key=f"{goal_id}:synthesis",
-                )
-            except Exception as exc:  # noqa: BLE001 - 汇总失败如实标注，不假装
-                synthesis_error = str(exc)
+            # 跨 Space 整单拒绝时不汇总（零 runner 调用）。
+            if self.synthesize and not pool_error:
+                brief = build_synthesis_brief(
+                    self.graph.goal.description if self.graph.goal else "", tasks)
+                try:
+                    synthesis = self.runner(
+                        self.lead_id, brief,
+                        idempotency_key=f"{goal_id}:synthesis",
+                    )
+                except Exception as exc:  # noqa: BLE001 - 汇总失败如实标注，不假装
+                    synthesis_error = str(exc)
             usage = snapshot(meter)
         result = aggregate(
             goal_id,

@@ -31,7 +31,7 @@ from __future__ import annotations
 
 import hashlib
 import json
-from typing import Callable, Dict, Tuple
+from typing import Callable, Dict, List, Optional, Tuple
 
 # Registry: algorithm identifier -> function returning the hex digest of bytes.
 # Add new algorithms here; never remove one that may exist in persisted data
@@ -43,9 +43,36 @@ HASH_ALGORITHMS: Dict[str, Callable[[bytes], str]] = {
 DEFAULT_HASH_ALG = "sha256"
 
 
-def canonical_bytes(payload: dict) -> bytes:
-    """Deterministic canonical JSON encoding (sorted keys, compact separators)."""
-    return json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
+def sha256_text(text: str, *, errors: str = "strict") -> str:
+    """UTF-8 文本的 sha256 十六进制摘要（唯一权威，backend-five12 B）。
+
+    此前 ai.knowledge.service / automation.confirm /
+    desktop.diagnostics / intel.scanner 各写一份逐字相同的
+    ``_sha256``。入参必须是 str，bytes 照常抛 AttributeError，
+    不擅自兼容两种口径。
+    """
+    return hashlib.sha256(text.encode("utf-8", errors=errors)).hexdigest()
+
+
+def canonical_json_text(value, *, ensure_ascii: bool = False,
+                        default=None) -> str:
+    """规范 JSON 文本唯一权威（backend-five17）：键排序+紧凑分隔。
+
+    ensure_ascii/default 由调用方绑定既有口径（automation 指纹
+    default=str、其余中文直写）；kernels.audit.hashutil 的哈希链
+    口径（ensure_ascii=True）刻意分离，改之失效旧哈希。
+    """
+    return json.dumps(value, ensure_ascii=ensure_ascii, sort_keys=True,
+                      separators=(",", ":"), default=default)
+
+
+def canonical_bytes(payload, *, ensure_ascii: bool = True) -> bytes:
+    """Deterministic canonical JSON encoding (sorted keys, compact separators).
+
+    默认 ensure_ascii=True 为既有哈希链口径；中文直写面经参数绑定。
+    """
+    return canonical_json_text(
+        payload, ensure_ascii=ensure_ascii).encode("utf-8")
 
 
 def compute_hash(alg: str, data: bytes) -> str:
@@ -99,3 +126,72 @@ def verify_by_canon_version(
     if declared_version not in KNOWN_CANON_VERSIONS:
         return (False, "unknown_version")
     return verify_declared_hash(alg, canonical_bytes, expected_hash)
+
+
+class HashChainStoreMixin:
+    """JSON 文件哈希链 store 唯一权威（backend-five19 分片 B）。
+
+    audit / observability / plugins.sandbox /
+    storage.JSONFileBackend 四处（plugins.dependencies 已由 vclose C 删死面）此前逐字复制 ``_build_hash_chain`` 与
+    ``verify_integrity``（仅记录字典属性名不同）。子类以
+    ``_hash_chain_records_attr`` 绑定记录字典，并提供 ``_save()``；
+    规范形（to_dict + prev_hash 入哈希、紧凑 JSON）与 P0-8c
+    fail-closed 口径只此一处：无声明算法拒绝建链、空库 valid、
+    无算法/无链/长度不符/任一环不符一律 False，绝不回落 sha256。
+    observability 的 ``persist=False``（写事务内重建不递归 save）
+    经参数绑定保留；audit 的 observe 装饰保留薄覆写。
+    """
+
+    _hash_chain_records_attr: str = ""
+    _hash_chain: Optional[List[str]]
+    _hash_alg: Optional[str]
+
+    def _chain_records(self) -> Dict:
+        return getattr(self, self._hash_chain_records_attr)
+
+    def _build_hash_chain(self, *, persist: bool = True) -> None:
+        # P0-8c: refuse to (re)build a chain without a declared algorithm.
+        # Defaulting to sha256 is exactly what the containment forbids;
+        # the operator must stamp legacy data via the migration script.
+        if not self._hash_alg:
+            raise ValueError(
+                "cannot build a hash chain without a declared hash_alg; "
+                "run scripts/migrate_p08_hash_alg.py to stamp legacy data"
+            )
+        records = self._chain_records()
+        chain: List[str] = []
+        prev_hash = "genesis"
+        for record_id in sorted(records.keys()):
+            record_dict = records[record_id].to_dict()
+            record_dict["prev_hash"] = prev_hash
+            record_data = json.dumps(
+                record_dict, sort_keys=True, separators=(",", ":"))
+            record_hash = compute_hash(self._hash_alg, record_data.encode())
+            chain.append(record_hash)
+            prev_hash = record_hash
+        self._hash_chain = chain
+        if persist:
+            self._save()  # type: ignore[attr-defined]
+
+    def verify_integrity(self) -> bool:
+        """Verify the hash chain integrity (fail-closed, P0-8c)."""
+        records = self._chain_records()
+        if not records:
+            return True  # Empty or not loaded yet is considered valid
+        if not self._hash_alg or not self._hash_chain:
+            return False
+        chain = self._hash_chain
+        if len(chain) != len(records):
+            return False
+        prev_hash = "genesis"
+        for i, record_id in enumerate(sorted(records.keys())):
+            record_dict = records[record_id].to_dict()
+            record_dict["prev_hash"] = prev_hash
+            record_data = json.dumps(
+                record_dict, sort_keys=True, separators=(",", ":"))
+            ok, _reason = verify_declared_hash(
+                self._hash_alg, record_data.encode(), chain[i])
+            if not ok:
+                return False
+            prev_hash = chain[i]
+        return True

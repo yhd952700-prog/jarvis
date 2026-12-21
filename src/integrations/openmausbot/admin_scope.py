@@ -23,19 +23,23 @@ message containing "lacks the admin scope"; unless_refused asks for a
 route until the server refuses it for admin scope, then answers the
 refused answer without asking again, per route; any other failure
 propagates and is not latched. Modified for Jarvis: feature flag
-(default OFF), Python naming/typing, dict-or-attribute cause reading
-(JS Object(cause) property access), and reset_refused_routes() for
-tests (upstream tests reset the module instead).
+(default ON since core fusion 2026-12-19; explicit 0/false/no/off or
+any unrecognised value disables -- garbage never enables), Python
+naming/typing, dict-or-attribute cause reading, reset helper, and a
+refusal TTL: upstream latches forever, which in the tray would hide
+the approvals queue forever after an admin grant on the same token,
+so a latch expires after REFUSAL_TTL_SECONDS and the route is asked
+again (still never re-asked inside the TTL). Latch store is bounded.
 
-Wired (five-upstream line B) into the desktop tray internal API
-client (``src/desktop/tray_state.py`` approvals-queue polling)
-behind the same default-OFF flag; flag off keeps the legacy
-ask-every-poll behaviour unchanged.
+Wired into the desktop tray approvals-queue polling
+(``src/desktop/tray_state.py``, route key includes gateway base URL
+and token fingerprint); flag off keeps ask-every-poll behaviour.
 """
 
 from __future__ import annotations
 
 import os
+import time
 from collections.abc import Awaitable, Callable
 from typing import TypeVar
 
@@ -43,7 +47,13 @@ ENABLED_ENV = "JARVIS_OPENMAUSBOT_ADMIN_SCOPE_ENABLED"
 
 T = TypeVar("T")
 
-_refused: set[str] = set()
+REFUSAL_TTL_SECONDS = 60.0
+_MAX_LATCHED_ROUTES = 128
+_refused: dict[str, float] = {}
+
+
+def _monotonic() -> float:
+    return time.monotonic()
 
 
 class OpenMausBotAdminScopeDisabled(RuntimeError):
@@ -51,12 +61,8 @@ class OpenMausBotAdminScopeDisabled(RuntimeError):
 
 
 def admin_scope_enabled() -> bool:
-    return (os.environ.get(ENABLED_ENV) or "").strip().lower() in {
-        "1",
-        "true",
-        "yes",
-        "on",
-    }
+    value = (os.environ.get(ENABLED_ENV) or "").strip().lower()
+    return value in {"", "1", "true", "yes", "on"}
 
 
 def _require_enabled() -> None:
@@ -92,14 +98,21 @@ async def unless_refused(
     admin scope; from then on answers ``refused_answer`` without asking
     again. (Upstream doc comment, retained.)"""
     _require_enabled()
-    if route in _refused:
+    now = _monotonic()
+    expiry = _refused.get(route)
+    if expiry is not None and expiry > now:
         return refused_answer
+    if expiry is not None:
+        del _refused[route]
     try:
         return await request()
     except Exception as cause:
         if not lacks_admin_scope(cause):
             raise
-        _refused.add(route)
+        if len(_refused) >= _MAX_LATCHED_ROUTES:
+            oldest = min(_refused, key=_refused.get)
+            del _refused[oldest]
+        _refused[route] = _monotonic() + REFUSAL_TTL_SECONDS
         return refused_answer
 
 

@@ -2,7 +2,7 @@
 
 提醒：日程开始前 N 分钟算\"到点\"，由调用方（定时 tick）查
 :func:`CalendarStore.due_events` 后通知；本模块不自己起调度器，
-不另引 APScheduler——网关已有自己的定时机制，提醒走它。
+不另起调度器——定时唤醒归 LocalScheduler 内的 APScheduler 单出口，提醒走它。
 """
 
 from __future__ import annotations
@@ -16,6 +16,7 @@ from typing import Collection, List, Optional
 
 from src.common.data_paths import resolve_store_path
 from src.common.engines import EngineUnavailableError, data_dir
+from src.common.sqlite_store import SqlitePathConnectMixin, ensure_column
 
 #: caldav 双许可（GPL-3.0-or-later / Apache-2.0）——本项目**按 Apache-2.0 使用**。
 CALDAV_LICENSE_ELECTION = "Apache-2.0"
@@ -54,18 +55,13 @@ def _store_path() -> Path:
     )
 
 
-class CalendarStore:
+class CalendarStore(SqlitePathConnectMixin):
     """日程的本机存储：一个 SQLite 文件，无云端。"""
 
     def __init__(self, path: Optional[Path] = None) -> None:
         self.path = Path(path) if path else _store_path()
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self._init()
-
-    def _connect(self) -> sqlite3.Connection:
-        conn = sqlite3.connect(str(self.path))
-        conn.row_factory = sqlite3.Row
-        return conn
 
     def _init(self) -> None:
         with self._connect() as conn:
@@ -79,9 +75,8 @@ class CalendarStore:
                     created_at TEXT NOT NULL)"""
             )
             # 旧库迁移：补列（旧行 account_id 留空串 = 分账前数据，默认归根）。
-            cols = [r[1] for r in conn.execute("PRAGMA table_info(calendar_events)")]
-            if "account_id" not in cols:
-                conn.execute("ALTER TABLE calendar_events ADD COLUMN account_id TEXT NOT NULL DEFAULT ''")
+            ensure_column(conn, "calendar_events", "account_id",
+                          "TEXT NOT NULL DEFAULT ''")
 
     @staticmethod
     def _to_row(event: CalendarEvent) -> tuple:

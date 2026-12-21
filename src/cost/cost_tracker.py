@@ -8,6 +8,11 @@ Provides comprehensive cost management including:
 - Cost optimization suggestions (waste detection, cheaper alternatives)
 - Simple cost forecasting based on historical data
 - Export to CSV and JSON formats
+
+Budget verdicts (over/utilization/alert thresholds) delegate to
+the single Paperclip budget_policy engine (core-fusion batch2 B);
+duplicate threshold comparisons were deleted. Records,
+aggregation, forecasting and export stay here.
 """
 from __future__ import annotations
 
@@ -121,23 +126,40 @@ class Budget:
     category: Optional[CostCategory] = None
     current_spend: float = 0.0
     alerts_fired: set = field(default_factory=set)
+    space_id: str = ""
+
+    def evaluate(self, warn_percent: int = 80):
+        """Paperclip engine verdict for current spend."""
+        from src.integrations.paperclip.budget_policy import (
+            BudgetScopeType, BudgetWindowKind, evaluate_usd_budget)
+
+        space = str(self.space_id or "").strip()
+        return evaluate_usd_budget(
+            limit_usd=float(self.limit),
+            observed_usd=float(self.current_spend),
+            scope_type=(BudgetScopeType.SPACE if space
+                        else BudgetScopeType.AGENT),
+            scope_id=space or self.name, space_id=space,
+            warn_percent=max(1, min(99, int(warn_percent))),
+            window_kind=BudgetWindowKind.LIFETIME)
 
     @property
     def remaining(self) -> float:
-        """Remaining budget."""
-        return self.limit - self.current_spend
+        """Remaining budget (engine remaining, micro-USD -> USD)."""
+        return self.evaluate().remaining_amount / 1_000_000
 
     @property
     def utilization(self) -> float:
         """Ratio of spent to limit (0.0 - 1.0+)."""
-        if self.limit <= 0:
+        result = self.evaluate()
+        if result.utilization_percent is None:
             return 0.0
-        return self.current_spend / self.limit
+        return result.utilization_percent / 100.0
 
     @property
     def is_over_budget(self) -> bool:
-        """True if current spend exceeds the limit."""
-        return self.current_spend > self.limit
+        """True if current spend exceeds the limit (strictly over)."""
+        return self.evaluate().remaining_amount < 0
 
     def reset(self) -> None:
         """Reset spend and alerts for a new period."""
@@ -297,6 +319,7 @@ class CostTracker:
         limit: float,
         period: AggregationPeriod = AggregationPeriod.MONTHLY,
         category: Optional[CostCategory] = None,
+        space_id: str = "",
     ) -> Budget:
         """Create or update a budget.
 
@@ -314,6 +337,7 @@ class CostTracker:
             limit=limit,
             period=period,
             category=category,
+            space_id=str(space_id or ""),
         )
         self.budgets[name] = budget
         return budget
@@ -340,37 +364,45 @@ class CostTracker:
     # ------------------------------------------------------------------
 
     def _check_budget_alerts(self, budget: Budget) -> None:
-        """Check a budget against alert thresholds and fire alerts."""
+        """Fire alerts per threshold, verdicts from Paperclip engine.
+
+        Each threshold is an engine warn_percent evaluation; the
+        100% threshold fires on remaining <= 0 (at/over limit),
+        lower thresholds on engine warning status.
+        """
         if budget.limit <= 0:
             return
-
-        utilization = budget.current_spend / budget.limit
-
         for threshold in sorted(self.alert_thresholds):
-            if utilization >= threshold and threshold not in budget.alerts_fired:
-                budget.alerts_fired.add(threshold)
-
-                if threshold < 0.75:
-                    level = AlertLevel.INFO
-                elif threshold < 1.0:
-                    level = AlertLevel.WARNING
-                else:
-                    level = AlertLevel.CRITICAL
-
-                pct = threshold * 100
-                alert = CostAlert(
-                    budget_name=budget.name,
-                    level=level,
-                    threshold_pct=pct,
-                    current_spend=budget.current_spend,
-                    budget_limit=budget.limit,
-                    message=(
-                        f"Budget '{budget.name}' has reached {pct:.0f}% of "
-                        f"its {budget.period.value} limit "
-                        f"(${budget.current_spend:.2f} / ${budget.limit:.2f})."
-                    ),
-                )
-                self.alerts.append(alert)
+            if threshold in budget.alerts_fired:
+                continue
+            if threshold >= 1.0:
+                fired = budget.evaluate().remaining_amount <= 0
+            else:
+                result = budget.evaluate(
+                    warn_percent=max(1, min(99, round(threshold * 100))))
+                fired = result.status.value == "warning"
+            if not fired:
+                continue
+            budget.alerts_fired.add(threshold)
+            if threshold < 0.75:
+                level = AlertLevel.INFO
+            elif threshold < 1.0:
+                level = AlertLevel.WARNING
+            else:
+                level = AlertLevel.CRITICAL
+            pct = threshold * 100
+            self.alerts.append(CostAlert(
+                budget_name=budget.name,
+                level=level,
+                threshold_pct=pct,
+                current_spend=budget.current_spend,
+                budget_limit=budget.limit,
+                message=(
+                    f"Budget '{budget.name}' has reached {pct:.0f}% of "
+                    f"its {budget.period.value} limit "
+                    f"(${budget.current_spend:.2f} / ${budget.limit:.2f})."
+                ),
+            ))
 
     def recent_alerts(
         self,
@@ -585,65 +617,25 @@ class CostTracker:
         self,
         period: AggregationPeriod = AggregationPeriod.MONTHLY,
     ) -> CostForecast:
-        """Forecast future costs based on historical data.
+        """Forecast next period via the single forecast authority.
 
-        Uses a simple moving-average approach with trend detection.
-        For production use, replace with a proper time-series model.
-
-        Args:
-            period: Period to forecast for.
-
-        Returns:
-            A ``CostForecast`` with the projection.
+        Delegates to ``src.common.forecast.forecast_series`` (TS
+        dual-engine least squares); the hand-written half-average trend and
+        fixed +/-10% projection were deleted (V5-V10 advance B).
+        Aggregated keys are time-ordered before forecasting.
         """
+        from src.common.forecast import forecast_series
+
         aggregated = self.aggregate(period)
-        values = list(aggregated.values())
-
-        if not values:
-            return CostForecast(
-                period=period,
-                projected_cost=0.0,
-                historical_avg=0.0,
-                trend="stable",
-                confidence=0.0,
-                basis_points=0,
-            )
-
-        avg = sum(values) / len(values)
-
-        # Detect trend by comparing first half to second half
-        if len(values) >= 2:
-            mid = len(values) // 2
-            first_half_avg = sum(values[:mid]) / mid
-            second_half_avg = sum(values[mid:]) / (len(values) - mid)
-
-            if second_half_avg > first_half_avg * 1.1:
-                trend = "increasing"
-            elif second_half_avg < first_half_avg * 0.9:
-                trend = "decreasing"
-            else:
-                trend = "stable"
-        else:
-            trend = "stable"
-
-        # Project next period
-        if trend == "increasing":
-            projected = avg * 1.1
-        elif trend == "decreasing":
-            projected = avg * 0.9
-        else:
-            projected = avg
-
-        # Confidence based on number of data points
-        confidence = min(len(values) / 10.0, 1.0)
-
+        values = [aggregated[k] for k in sorted(aggregated)]
+        result = forecast_series(values, steps=1)
         return CostForecast(
             period=period,
-            projected_cost=round(projected, 2),
-            historical_avg=round(avg, 2),
-            trend=trend,
-            confidence=round(confidence, 2),
-            basis_points=len(values),
+            projected_cost=round(result.projected[0], 2),
+            historical_avg=round(result.historical_avg, 2),
+            trend=result.trend,
+            confidence=round(result.confidence, 2),
+            basis_points=result.basis_points,
         )
 
     # ------------------------------------------------------------------

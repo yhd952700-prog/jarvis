@@ -12,6 +12,10 @@
 D:\Jarvis\                    程序目录（升级时整体替换，不含用户数据）
 │                             D 盘不可用 → %LOCALAPPDATA%\Programs\Jarvis
 ├─ runtime\                  离线 CPython 3.12 运行时 + 第三方发行包（含 tcl/tk 数据）
+├─ sidecar\                  双引擎 Node sidecar（零 npm 依赖，入口 src\server.ts）
+├─ runtime-node\             钉版 Node 24.24.0 运行时（node.exe + 官方 LICENSE）
+├─ packaging\dual-engine-manifest.json  双引擎钉版/升级/回滚清单
+├─ compliance\DUAL-ENGINE-SBOM.json     双引擎 SBOM 登记（bundled）
 ├─ src\                      网关 / 内核源码（含 src\desktop 托盘模块）
 ├─ config\                   配置模板（已剔除凭据与私钥）
 ├─ console\                  驾驶舱构建产物（Vite build 输出）
@@ -46,7 +50,7 @@ D:\JarvisData\                用户数据（卸载默认保留）
 | 内容 | 说明 |
 | --- | --- |
 | Python 3.12 运行时 | 构建机的完整 CPython 安装（标准库 + DLL），收件人无需装 Python |
-| 第三方依赖 | 按网关/桌面壳真实 import 图命中的发行包（数量以构建日志为准；清单见安装目录 `THIRD-PARTY-NOTICES.txt`，由 `packaging/third_party_notices.py` 按实装现场生成；含 cryptography、pydantic、uvicorn、**pywin32** 等） |
+| 双引擎 Node sidecar | `sidecar/`（零 npm 第三方依赖）+ `runtime-node/` 钉版 Node 24.24.0（Rakazo ^24.24；构建时由 `JARVIS_NODE_RUNTIME_DIR`/`packaging/node-runtime/` 暂存官方发行目录，`stage_payload.copy_sidecar` 以 manifest official_sha256 哈希门校验暂存 node.exe 为官方 win-x64 本体（非 exe 靠 --version 字符串冒充一律拒绝）、LICENSE 官方哈希门（CRLF 归一化等价）、sidecar payload 完整性门（源非测试全集 137 文件，含 budget-policy.ts/account-email.ts/member-policy.ts/message-pages.ts/skill-draft.ts/skill-package-plan.ts/workflow-definition.ts/natural-schedule.ts/reminder-time.ts/bot-patrol.ts/audit-reconcile.ts/data-retention.ts/job.ts/knowledge-abstention.ts/license-assessment.ts/version-change.ts/intel-proposal.ts/probation-gate.ts/intel-capability.ts/vendor-preset.ts/series-forecast.ts/descriptive-stats.ts/artifact-report.ts/rate-judgement.ts/evaluation-metrics.ts/agreement-metrics.ts/ops-token-report.ts/evaluation-report.ts/fleet-status.ts/radar-assessment.ts/cost-anomaly.ts/sizing-estimate.ts/l10k-benchmark.ts/planner-contract.ts/key-limit.ts/governance-dispatch.ts/automation-gate.ts/resource-steward.ts/retention-policy.ts/retention-planning.ts/avatar-presentation.ts/update-channel.ts/update-policy.ts/release-record.ts/compat-matrix.ts/support-ticket.ts/plugin-migration.ts/twa-status.ts/voice-settings.ts/goal-notify.ts/push-ledger.ts/backend-d-status.ts/ops-overview.ts/daily-summary.ts/balance-alerts.ts/search-fusion.ts/evidence-chain.ts/dashboard-analytics.ts/usage-grouping.ts/ledger-drilldown.ts/ops-activity.ts/ops-guard.ts/ops-fleet.ts/rss-status.ts/connectivity-status.ts/reasoning-params.ts/model-pick.ts/routing-quality.ts/verification-verdict.ts/roster-payload.ts/local-model.ts/status-render.ts/health-judgement.ts/benchmark-judgement.ts/layout-ratios.ts/knowledge-gate.ts/verification-checklist.ts/delegation-registry.ts/golden-gate.ts/alert-rule.ts/deletion-proof.ts/breach-window.ts/selfupgrade-state.ts/backup-retention.ts/console-contract.ts/selfmod-evidence.ts/subtitle-segments.ts/safe-name.ts/notify-shorten.ts/briefing-speech.ts/utf16-slice.ts/assignment-select.ts/aggregate-result.ts/skill-usage.ts/skill-manifest.ts/economy-billing.ts/usage-report.ts/forecast-presentation.ts/scenario-defaults.ts/anomaly-thresholds.ts/runtime/runtime-contract.ts 等全部 TS 核心，源文件形态精确为登记根文件 + src/**/*.ts、静态导入图只许 node: 内置（逃逸面除外）与 src 内非测试 .ts），缺失/不符中止出包）；`sidecar/src/server.ts`、`go-engine/bin/jarvis-go-engine.exe`、`runtime-node/node.exe`、`runtime-node/LICENSE`、`packaging/dual-engine-manifest.json`、`compliance/DUAL-ENGINE-SBOM.json` 已入 17 项必备文件清单（diagnostics/Install-Jarvis.ps1/NSI/stage_payload 装后四处同步，第八批 C）。总 SBOM/NOTICES 已并入双引擎组件（NOTICES 第 8 节）；manifest bundling.payload_paths 六项（sidecar/、go-engine/bin/jarvis-go-engine.exe、runtime-node/node.exe、runtime-node/LICENSE、packaging/dual-engine-manifest.json、compliance/DUAL-ENGINE-SBOM.json）在 build 必备清单、make_release 升级包必备、verify_payload_clean 交付卫生门、windows CI payload 核查四面齐全（第七批 C 收敛，parity 测试钉死）。组装后完整性由 packaging/dual_engine_payload.py 单一校验复核（官方哈希 + manifest/SBOM 同源且无符号链接（含随包祖先目录）+ 重复 JSON 键拒绝 + SBOM 顶层/组件/文本形态精确与 manifest 版本/哈希/许可/来源对账 + LICENSE 全文哈希 + manifest 校验器复核 + sidecar 整集与源逐字节一致/形态白名单/零测试泄漏/零 node_modules/零非普通文件/package.json 键集精确/.nvmrc 钉版对账 + runtime-node 恰两件无子目录无非普通文件），stage_payload 复制后（复用树目录/目标文件符号链接拒绝、不写穿树外，源 Windows 非法/碰撞路径与空目录/非普通文件拒绝，tsconfig/NOTICE 静态登记件精确，SBOM 组件登记形态/家族许可/date 精确，manifest formal_package_built 如实 false/staged_by 精确/health timeout 上下界，第十四批 C；导入图/形态精确/外层大小写变体/硬链接/NFC-NFD 碰撞/SBOM 组件字段类型精确，第十五批 C；注释/转义/查询说明符与 eval/Function 动态代码逃逸拒绝、随包核心自 server.ts 可达（登记 test-only 除外）、NOTICE 逐核心归属在位、SBOM 组件名重名/paths 相对/ported_into 目标存在/node 专属键精确、随包文件大小上限、尾点尾空格变体与保留名 stem 空格、深嵌套 JSON 登记拒绝，stage 探测树同门复核 SBOM 登记、payload 根链接与畸形暂存件拒绝，第十六批 C；行注释/异形说明符导入与注释夹动态代码、globalThis[eval]/constructor.constructor/process.binding、node:module/https/http2/repl 逃逸面拒绝，SBOM 组件身份/家族/enterprise-ee 路径/未来日期精确且 append 集与总 SBOM 逐件对账，packaging/compliance 精确集（prev 清单过校验器）与组装门 app 根链接拒绝，manifest Node/sidecar 精确钉版，第十七批 C；eval/Function 值形态/可选调用/标签模板/Unicode 转义标识符、globalThis/process 方括号拼接、任意 .constructor/WebAssembly/Reflect 逃逸与 node:wasi/sqlite/v8/sea/test 等逃逸内置拒绝，SBOM 组件身份集精确钉版（协调漂移双过通道关闭），第十八批 C；Go 引擎 win-amd64 二进制暂存 PE 形态门/组装精确集/CI 编译+hello 冒烟/SBOM 身份增登记，第十九批 C）、smoke_payload 核心门、verify_payload_clean、make_release 升级包与 windows CI artifact 核查（sidecar 内容哈希 + LICENSE 与暂存官方件同源且直核 manifest 官方哈希、暂存时 LICENSE 官方哈希门、runtime-node 相对路径精确集）共用（第九至十九批 C）。bundled 为入包登记，未打正式安装包、Windows 真机/CI 实跑未验 || 第三方依赖 | 按网关/桌面壳真实 import 图命中的发行包（数量以构建日志为准；清单见安装目录 `THIRD-PARTY-NOTICES.txt`，由 `packaging/third_party_notices.py` 按实装现场生成；含 cryptography、pydantic、uvicorn、**pywin32** 等） |
 | 桌面壳与托盘 | `src\desktop\**`、`scripts\jarvis_desktop.py`，以及 tkinter + `tcl/tk8.6` 数据目录（托盘与状态窗口依赖） |
 | 驾驶舱静态产物 | `npm run build` 输出，单端口由网关直接服务 |
 | 首次运行向导 | 建管理员、选 Provider、连通性自检 |
@@ -76,9 +80,13 @@ D:\JarvisData\                用户数据（卸载默认保留）
 
 ## 升级发布包（与安装包不同）
 
-`dist\release\jarvis-<版本>.zip` 是升级器用的**源码整包**，只含
-`src/`、`docs/`、`pyproject.toml`、`requirements.txt`、`oss-registry.yaml`
-与包根 `JARVIS_RELEASE.json`；不含运行时、驾驶舱产物、用户数据与任何密钥。
+`dist\release\jarvis-<版本>.zip` 是升级器用的**安装树整包**（make_release
+APP_TREE 口径）：含 `src/`、`config/`、`scripts/`、`console/`、`ui2-workbench/`、
+双引擎 `sidecar/` + `runtime-node/`（钉版 node.exe + LICENSE）、`packaging/`
+（含 dual-engine-manifest.json）、`compliance/`（含 DUAL-ENGINE-SBOM.json）、
+`assets/`、白名单 `docs/`、`pyproject.toml`、`requirements.txt`、
+`oss-registry.yaml` 与包根 `JARVIS_RELEASE.json`；不含 Python 运行时、
+用户数据与任何密钥。升级必备面含 manifest payload 六项，缺一不产出。
 同目录的 `JARVIS_RELEASE.json` 是发布清单（整包 SHA256 + 字节数），
 规范见 [docs/self-upgrade.md](../docs/self-upgrade.md) §2.2。
 
@@ -89,4 +97,4 @@ D:\JarvisData\                用户数据（卸载默认保留）
 不影响安装与升级，详见 `dist\release\dev-path-report.txt`。
 
 ## JARVIS 2.0 工作台（2026-12-17 打包盘点补齐）
-`ui2-workbench/`（index.html + adapter.js + rig/icons/sw.js，约 100 文件 / 4.7MB）随 payload、升级包一并分发，网关同源挂载 `/ui2`；`ui2-workbench/index.html`、`adapter.js` 已入 12 项必备文件清单（diagnostics/Install-Jarvis.ps1/NSI/stage_payload 四处同步）。此前 payload 只带旧 `console/`，安装版 `/ui2` 静默不挂载。单文件工作台由构建脚本同源生成到 `dist/installer/JARVIS-2.0-workbench-single-file.html` 并登记 SHA256SUMS；LGPL 材料复制到 `dist/release-gate/lgpl-sources/` 随交付归档。默认入口已切 ui2：桌面快捷方式开 `/` 直达 2.0 工作台（同源自动接真实后端；P0 调试残留门控后网关同源 `?live=0` 不再关回原型、桌面/手机切换条与原型徽标仅 standalone 单文件预览可见，正式版按视口宽度自动呈现）；旧 console 保留在 `/console/`，`/ui2/` 为同一工作台别名。回滚开关 `JARVIS_DEFAULT_ENTRY=console` 把根入口恢复为旧 console；ui2 目录缺失时诚实回落旧 console 并记日志，不删任何 API。
+`ui2-workbench/`（index.html（adapter 内嵌，F-02 外置旧 fork 已删）+ rig/icons/sw.js，约 100 文件 / 4.7MB）随 payload、升级包一并分发，网关同源挂载 `/ui2`；`ui2-workbench/index.html` 已入 17 项必备文件清单（diagnostics/Install-Jarvis.ps1/NSI/stage_payload 四处同步）。index 唯一源为 `ui2-clean/index.html`，改源后跑 `ui2-clean/sync-workbench.py` 同步副本（F-01，禁手改副本）。此前 payload 只带旧 `console/`，安装版 `/ui2` 静默不挂载。单文件工作台由构建脚本同源生成到 `dist/installer/JARVIS-2.0-workbench-single-file.html` 并登记 SHA256SUMS；LGPL 材料复制到 `dist/release-gate/lgpl-sources/` 随交付归档。默认入口已切 ui2：桌面快捷方式开 `/` 直达 2.0 工作台（同源自动接真实后端；P0 调试残留门控后网关同源 `?live=0` 不再关回原型、桌面/手机切换条与原型徽标仅 standalone 单文件预览可见，正式版按视口宽度自动呈现）；旧 console 保留在 `/console/`，`/ui2/` 为同一工作台别名。回滚开关 `JARVIS_DEFAULT_ENTRY=console` 把根入口恢复为旧 console；ui2 目录缺失时诚实回落旧 console 并记日志，不删任何 API。

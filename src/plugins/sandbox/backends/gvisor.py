@@ -16,9 +16,9 @@ from pathlib import Path
 from .base import (
     SandboxBackendBase,
     SandboxBackendType,
-    SandboxBackendStatus,
     ResourceLimits,
     ExecutionResult,
+    validate_backend_execute,
 )
 
 
@@ -85,11 +85,6 @@ class GVisorBackend(SandboxBackendBase):
         except Exception:
             return "unknown"
 
-    def get_status(self) -> SandboxBackendStatus:
-        if self.is_available():
-            return SandboxBackendStatus.HEALTHY
-        return SandboxBackendStatus.UNAVAILABLE
-
     def get_backend_info(self) -> Dict[str, Any]:
         return {
             "type": self.backend_type.value,
@@ -112,6 +107,7 @@ class GVisorBackend(SandboxBackendBase):
         timeout: Optional[int] = None,
         input_data: Optional[str] = None,
         volumes: Optional[Dict[str, str]] = None,
+        space_id: Optional[str] = None,
     ) -> ExecutionResult:
         """
         Execute a command in a gVisor sandbox.
@@ -121,6 +117,10 @@ class GVisorBackend(SandboxBackendBase):
         """
         start_time = time.time()
         limits = resource_limits or ResourceLimits()
+        rejection, environment, volumes = validate_backend_execute(
+            execution_id, "gvisor", environment, volumes, space_id)
+        if rejection is not None:
+            return rejection
         timeout = timeout or limits.execution_time_limit or 60
 
         # Build runsc command

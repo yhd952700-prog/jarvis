@@ -63,6 +63,8 @@ import threading
 import time
 from typing import Any, Dict, List, Optional
 
+from src.common.windowing import sliding_windows
+
 logger = logging.getLogger(__name__)
 
 AUTO_ENABLED_ENV = "JARVIS_SKILL_DRAFT_AUTO_ENABLED"
@@ -131,13 +133,9 @@ def _limit(env_name: str, default: int) -> int:
 
 
 def _audit(event: Dict[str, Any]) -> None:
-    try:
-        from .skill_runtime import append_audit
+    from .skill_runtime import append_audit_fail_open
 
-        append_audit(event)
-    except Exception:  # noqa: BLE001 - 留痕失败只记日志
-        logger.warning("skill_draft_auto audit failed: %s", event.get("event"),
-                       exc_info=True)
+    append_audit_fail_open(event, source="skill_draft_auto", log=logger)
 
 
 def _normalize_event(event_type: str) -> str:
@@ -197,8 +195,10 @@ def evidence_shingles(texts: Any) -> List[str]:
         normalized = _normalize_evidence(text)
         if len(normalized) < _MIN_EVIDENCE_CHARS:
             continue
-        for index in range(len(normalized) - _SHINGLE_N + 1):
-            gram = normalized[index:index + _SHINGLE_N]
+        # 字符窗口唯一权威 src.common.windowing（more-itertools
+        # windowed），只产完整 3-gram。
+        for gram_chars in sliding_windows(normalized, _SHINGLE_N):
+            gram = "".join(gram_chars)
             hashed = hashlib.sha256(
                 gram.encode("utf-8")).hexdigest()[:16]
             if hashed not in seen:

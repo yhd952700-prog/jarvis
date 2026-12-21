@@ -1,0 +1,5555 @@
+"""Process supervisor for the dual-engine Node sidecar.
+
+Responsibilities (and only these): verify the Node runtime, spawn the
+sidecar on a random loopback port with a fresh per-process token passed
+over the child's stdin pipe (never on disk, never in the environment,
+never in logs), verify the version handshake, health-check, restart on
+crash with bounded exponential backoff, and shut down gracefully.
+
+The sidecar holds no business truth; if it dies, Python state is
+unaffected and the supervisor simply brings up a clean replacement.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import json
+import logging
+import math
+import os
+import queue
+import random
+import secrets
+import signal
+import subprocess
+import sys
+import threading
+import time
+from collections import deque
+from collections.abc import Callable, Iterable
+from dataclasses import dataclass, field
+from enum import StrEnum
+from pathlib import Path
+from typing import Any
+
+from .client import SidecarCancelled, SidecarClient, SidecarTimeout
+from .protocol import (
+    METHOD_SCHEMAS,
+    PINNED_NODE_VERSION,
+    PROTOCOL_VERSION,
+    SIDECAR_VERSION,
+    ErrorCode,
+    SidecarError,
+    is_loopback_host,
+    require_supported_node,
+)
+
+logger = logging.getLogger(__name__)
+
+# signal.SIGKILL does not exist on Windows; SIGTERM there maps to
+# TerminateProcess, which is the forceful kill available.
+_SIGKILL = getattr(signal, "SIGKILL", signal.SIGTERM)
+
+# Environment passed to the child: an allowlist, so credentials present
+# in the parent environment can never leak into the sidecar process.
+_ENV_ALLOWLIST = (
+    "PATH",
+    "PATHEXT",
+    "SystemRoot",
+    "WINDIR",
+    "TEMP",
+    "TMP",
+    "TMPDIR",
+    "LANG",
+    "LC_ALL",
+    "USERPROFILE",
+)
+
+
+# Supervisor-side call concurrency bound, below the sidecar's
+# 64-connection soft cap: legitimate parallel callers past the
+# cap were connection-reset (80 concurrent -> 64 ok, 16 reset).
+# Excess calls queue inside their own deadline instead; health
+# probe / handshake / shutdown use direct connections and keep
+# the headroom between this bound and the server cap.
+_MAX_CONCURRENT_CALLS = 48
+
+# Concurrent health/handshake bound per child/slot (91B): the
+# control plane bypasses the 48-slot decision queue on the
+# 16-connection headroom below the server soft cap, but had no
+# concurrency bound of its own -- the _run_bounded circuit
+# breaker only trips once an earlier thread is past its hard
+# deadline, so a flood inside that window spawned one hung
+# thread + connection per caller, unbounded, eating the
+# headroom and starving the watchdog probe. Half the headroom
+# each for health and handshake; excess callers fail fast like
+# the breaker. The probe/shutdown slots have singleton callers
+# (monitor / lifecycle holder) and stay uncapped so a control
+# flood can never starve them.
+_MAX_CONCURRENT_CONTROL_CALLS = 8
+
+# Generous cap for every supervisor duration bound: absurd finite
+# values (1e308) passed the finite check and then overflowed
+# platform time_t in socket/thread waits — a huge health-probe
+# timeout made every probe raise OverflowError so the watchdog
+# killed the healthy child and burned the restart budget, and a
+# huge shutdown grace made stop() leak OverflowError and stick
+# in STOPPING. One hour is past every legitimate bound here
+# (defaults are seconds; the restart window is a minute).
+_MAX_DURATION_S = 3600.0
+
+
+class SupervisorState(StrEnum):
+    STOPPED = "stopped"
+    STARTING = "starting"
+    RUNNING = "running"
+    RESTARTING = "restarting"
+    FAILED = "failed"
+    STOPPING = "stopping"
+
+
+class _SpawnAbortedByEstop(SidecarError):
+    """An in-flight spawn aborted by an emergency stop (57B).
+
+    Marker subclass so the two spawn callers can land their
+    established semantics instead of the generic spawn-failure
+    ones: manual start/restart latch-stop to STOPPED (the
+    completion-fence truth), monitor recovery refunds the
+    attempt and pauses (52B). Callers outside still see the
+    one SidecarError type with the true estop reason."""
+
+
+class _SpawnAbortedByStop(SidecarError):
+    """An in-flight manual spawn aborted by a plain stop (58B).
+
+    Marker twin of _SpawnAbortedByEstop: _start_locked lands
+    STOPPED without the emergency latch (the explicit stop
+    stands, ensure_running must not lazily resurrect), while
+    callers outside see the one SidecarError type with the
+    true stopped reason."""
+
+
+class _CallAbortedByStop(SidecarError):
+    """A queued / in-flight decision call aborted by a plain
+    stop (60B). Marker so call()'s failure fence does not
+    mask the true stopped reason with the generic
+    superseded one; callers outside see the one
+    SidecarError type."""
+
+
+def compute_backoff(attempt: int, base_s: float, max_s: float) -> float:
+    """Bounded exponential backoff for restart attempt ``attempt`` (>=1)."""
+    if isinstance(attempt, bool) or not isinstance(attempt, int) \
+            or attempt < 1:
+        raise ValueError("attempt must be >= 1")
+    for name, value in (("base_s", base_s), ("max_s", max_s)):
+        if isinstance(value, bool) \
+                or not isinstance(value, (int, float)) \
+                or not math.isfinite(value) or value <= 0 \
+                or value > _MAX_DURATION_S:
+            raise ValueError(
+                f"{name} must be a finite positive number "
+                f"<= {_MAX_DURATION_S:g}")
+    if base_s >= max_s:
+        return float(max_s)
+    # Overflow-safe cap: 2 ** (attempt - 1) itself overflows for
+    # large attempts long before min() can bound the product.
+    if attempt - 1 >= math.ceil(
+            math.log2(max_s) - math.log2(base_s)):
+        return float(max_s)
+    return min(max_s, base_s * (2 ** (attempt - 1)))
+
+
+@dataclass(frozen=True)
+class SidecarConfig:
+    #: None = auto: bundled ``runtime-node/node(.exe)`` beside the
+    #: program root when present (installed payload, pinned 24.24.0),
+    #: else ``node`` from PATH (dev checkout). Explicit value wins.
+    node_executable: str | None = None
+    #: Program root the bundled ``runtime-node/`` is resolved against;
+    #: None = this package's repo/install root. Installed payloads and
+    #: tests point it at their own tree; resolution order is unchanged.
+    program_root: Path | None = None
+    server_entry: Path | None = None  # default: <repo>/sidecar/src/server.ts
+    startup_timeout_s: float = 10.0
+    shutdown_grace_s: float = 5.0
+    request_timeout_s: float = 5.0
+    max_restarts: int = 5
+    restart_window_s: float = 60.0
+    backoff_base_s: float = 0.5
+    backoff_max_s: float = 30.0
+    #: Watchdog health probe (monitor thread): a wedged-but-alive
+    #: child (event loop hung, SIGSTOP) never trips the exit path,
+    #: so liveness is probed for real; consecutive failures kill
+    #: the child into the one bounded crash-recovery path.
+    health_probe_interval_s: float = 5.0
+    health_probe_timeout_s: float = 2.0
+    health_probe_max_failures: int = 3
+
+    def __post_init__(self) -> None:
+        for name in (
+            "startup_timeout_s",
+            "shutdown_grace_s",
+            "request_timeout_s",
+            "restart_window_s",
+            "backoff_base_s",
+            "backoff_max_s",
+            "health_probe_interval_s",
+            "health_probe_timeout_s",
+        ):
+            value = getattr(self, name)
+            # NaN/inf pass a plain ``<= 0`` check (nan comparisons
+            # are False) and then hang every deadline built on
+            # them; a bool/fractional budget is likewise not the
+            # bound the caller wrote. Refuse at this one surface.
+            if isinstance(value, bool) \
+                    or not isinstance(value, (int, float)) \
+                    or not math.isfinite(value) or value <= 0 \
+                    or value > _MAX_DURATION_S:
+                raise ValueError(
+                    f"{name} must be a finite positive number "
+                    f"<= {_MAX_DURATION_S:g}")
+        if isinstance(self.max_restarts, bool) \
+                or not isinstance(self.max_restarts, int) \
+                or self.max_restarts < 0:
+            raise ValueError("max_restarts must be an int >= 0")
+        if isinstance(self.health_probe_max_failures, bool) \
+                or not isinstance(self.health_probe_max_failures, int) \
+                or self.health_probe_max_failures < 1:
+            raise ValueError(
+                "health_probe_max_failures must be an int >= 1")
+        if self.backoff_max_s < self.backoff_base_s:
+            raise ValueError("backoff_max_s must be >= backoff_base_s")
+
+    def resolved_program_root(self) -> Path:
+        if self.program_root is not None:
+            return Path(self.program_root)
+        return Path(__file__).resolve().parents[2]
+
+    def node_resolution(self) -> tuple[str, str]:
+        """The single Node resolution surface: (executable, source).
+
+        Order: explicit ``node_executable`` (operator override) >
+        bundled ``runtime-node/node(.exe)`` under the program root
+        (installed payload) > ``node`` from PATH (dev checkout).
+        Source is ``explicit`` / ``bundled`` / ``system`` and drives
+        the version gate in ``_verify_node``: a bundled runtime must
+        be exactly the pinned version and never silently falls back
+        to a system Node when it is wrong or broken.
+        """
+        if self.node_executable:
+            return self.node_executable, "explicit"
+        root = self.resolved_program_root()
+        for name in ("node.exe", "node"):
+            candidate = root / "runtime-node" / name
+            if candidate.is_file():
+                return str(candidate), "bundled"
+        return "node", "system"
+
+    def resolved_node_executable(self) -> str:
+        return self.node_resolution()[0]
+
+    def resolved_entry(self) -> Path:
+        if self.server_entry is not None:
+            return Path(self.server_entry)
+        return (self.resolved_program_root()
+                / "sidecar" / "src" / "server.ts")
+
+
+@dataclass
+class _Child:
+    proc: subprocess.Popen
+    token: str = field(repr=False)
+    client: SidecarClient | None = None
+    port: int | None = None
+    # Spawn sequence tagging this child's diagnostic lines, so a
+    # startup failure quotes only its own child's output, never a
+    # previous child's residual lines from the shared deque.
+    diagnostic_seq: int = 0
+    # Stdout/stderr pump threads (95B): registered in the aux
+    # ledger like the handshake/verify threads, with the handles
+    # kept here so stop/spawn-containment can join them boundedly
+    # before landing clean -- a pump blocked on a pipe an
+    # uncaptured descendant still holds is the only surface that
+    # knows something lives.
+    pump_threads: tuple[threading.Thread, ...] = ()
+
+
+class SidecarSupervisor:
+    # Guards every proc._descendants set: capture runs on the
+    # monitor / spawn-wait / verify-wait threads while kill paths
+    # snapshot the set for signalling, and an unsynchronized
+    # add during iteration raises RuntimeError mid-kill.
+    _descendant_lock = threading.Lock()
+
+    def __init__(
+        self,
+        config: SidecarConfig | None = None,
+        *,
+        on_state_change: Callable[[SupervisorState], None] | None = None,
+        global_estop_check: Callable[[], bool] | None = None,
+    ) -> None:
+        self._config = config or SidecarConfig()
+        self._on_state_change = on_state_change
+        # Process-wide emergency stop, wired only for the default
+        # supervisor (an explicitly owned supervisor is its owner's
+        # and does not obey it). Checked in the call fence so a
+        # verdict is never delivered under the global stop even
+        # when latching this supervisor failed — every default
+        # transport/facade path shares this one fence instead of
+        # each re-checking after its own call.
+        self._global_estop_check = global_estop_check
+        self._lock = threading.RLock()
+        # Serializes start/stop/restart/emergency_stop: concurrent
+        # first-use callers (budget+lease in parallel) or double
+        # manual-restart clicks must never spawn two children and
+        # orphan one outside supervision. RLock: restart/emergency
+        # nest stop/start on the same thread.
+        self._lifecycle_lock = threading.RLock()
+        self._state = SupervisorState.STOPPED
+        self._child: _Child | None = None
+        self._monitor: threading.Thread | None = None
+        self._stop_event = threading.Event()
+        self._restart_times: deque[float] = deque()
+        self._diagnostics: deque[tuple[int, str]] = deque(maxlen=200)
+        self._spawn_seq = 0
+        self._node_version: str | None = None
+        # Emergency-stop latch (converged shard E): while latched every
+        # call fails closed until restart() clears it.
+        self._emergency_stopped = False
+        self._last_error: str | None = None
+        self._ever_started = False
+        self._cold_start_ms: float | None = None
+        # Lifecycle generation fence: every start/stop invalidates
+        # the previous monitor. A slow crash-respawn that outlives a
+        # manual restart must never install its child over the
+        # restart's child (orphaning it) — stop_event alone cannot
+        # fence this, the next start clears it.
+        self._generation = 0
+        self._health_probe_failures = 0
+        # Sticky once a bundled runtime has been resolved: an
+        # installed payload whose runtime-node/ later disappears
+        # must fail closed, never silently fall back to a system
+        # Node on respawn/restart (resolution alone cannot tell
+        # "dev checkout" from "bundled file deleted mid-run").
+        self._bundled_required = False
+        # Emergency-latch generation: restart() captures it at call
+        # entry and may only clear a latch that already existed
+        # then. A latch set while that restart was queued behind
+        # the lifecycle lock is a later emergency stop and wins —
+        # clearing it would resurrect the sidecar after the stop.
+        self._emergency_generation = 0
+        # Child currently inside _spawn_and_handshake (monitor
+        # respawn or start): stop/emergency must be able to kill
+        # it instead of returning STOPPED while it is still alive
+        # handshaking beside the reported truth.
+        self._spawning_child: _Child | None = None
+        # Children that survived a kill beside a newer child
+        # (stale respawn): kept so status reports them and the
+        # next stop/restart retries the kill instead of orphaning
+        # them outside supervision.
+        self._survivors: list[_Child] = []
+        # Kill-survivor recovery ownership (29B): when a survivor
+        # blocks crash recovery (watchdog kill / descendant sweep /
+        # spawn-failure kill), the monitor keeps retrying the kill
+        # and resumes the same bounded restart budget once the
+        # survivor is gone, instead of exiting into a FAILED that
+        # only a manual restart could clear even after the process
+        # died. Cleanup-only is the stop/emergency twin: retry the
+        # kill until gone, never respawn (stop intent stands).
+        self._recovery_blocked_by_survivor = False
+        self._cleanup_survivor_only = False
+        self._cleanup_preserve_failed = False
+        # Hard-bounded health calls (29B): slot -> in-flight
+        # (child, thread, deadline) entries. A health call hung
+        # past its client deadline must not freeze the monitor
+        # probe or the restart() lifecycle lock forever; the
+        # caller abandons it at the hard deadline and later calls
+        # for the same child fail fast (circuit breaker) instead
+        # of piling up hung threads. One abandoned thread per
+        # child/slot is the bound; a new child gets a fresh slot.
+        # Concurrent health/handshake calls are capped per
+        # child/slot too (91B): the breaker only trips after a
+        # deadline, so a flood inside the window piled up hung
+        # threads unbounded on the control headroom.
+        self._bounded_calls: dict[
+            str, list[tuple[_Child, threading.Thread, float]]] = {}
+        # Abandoned decision-call threads (90B): the control
+        # plane above is circuit-broken per child/slot, but a
+        # decision call abandoned at its hard deadline (or on
+        # cancel/stop) released its call slot with its hung
+        # thread tracked nowhere, so sequential calls against a
+        # client hung past its deadline spawned a fresh hung
+        # thread every time, unbounded, and is_fully_stopped
+        # reported clean over live threads still holding the
+        # dead child. Tracked here, capped per child at the
+        # call-slot bound they escaped, self-removing when the
+        # thread finishes (89B); a respawned child gets a
+        # fresh count, the old entries stand until they finish.
+        # A list, not a set: _Child is an eq-dataclass (unhashable).
+        self._abandoned_calls: list[
+            tuple[_Child, threading.Thread]] = []
+        # In-flight decision-call threads reserving against
+        # that same bound (92B): the 90B cap was checked at
+        # call entry only, so with 47 abandoned threads
+        # standing a wave of 48 concurrent calls all passed
+        # (47 < 48) and abandoned together into 95 hung
+        # threads. A call registers here atomically with the
+        # cap check (91B control-plane twin), moves to
+        # _abandoned_calls if its caller abandons it, and
+        # self-removes when its thread finishes (89B);
+        # abandoned + in-flight per child never exceeds the
+        # call-slot bound.
+        self._inflight_calls: list[
+            tuple[_Child, threading.Thread]] = []
+        # Abandoned auxiliary bounded-wait threads (94B): the
+        # spawn handshake and node-verify reader waits abandon
+        # their thread at the deadline / stop fence exactly as
+        # the bounded control and decision waits do, but those
+        # threads were tracked nowhere -- is_fully_stopped
+        # reported clean over a hung handshake thread still
+        # holding the dead child (token, client, pipe fds), so
+        # reset/forget could drop the supervisor over it.
+        # Self-removing on finish (89B); a thread registered
+        # but not yet started counts as standing, as in the
+        # _run_bounded cap check. The stdout/stderr pump
+        # threads stand here too (95B): a setsid descendant
+        # capture missed inherits the pipe write ends, so
+        # after the child dies both pumps stay blocked in
+        # readline holding the dead child while the orphan
+        # itself stands in no registry -- the pumps are the
+        # only surface that still knows something lives. The
+        # descendant-capture threads stand here as well
+        # (96B): spawn/shutdown abandon theirs after a 2s
+        # join and verify discarded the handle outright, so
+        # a capture loop blocked in its scan (or leaked
+        # beside an unkillable verify survivor, rescanning
+        # forever) held the dead child's proc in no registry
+        # while fully-stopped reported clean over it.
+        self._aux_threads: list[threading.Thread] = []
+        # Shared verify+spawn deadline for the in-flight start
+        # (None outside it; monitor respawn gets a fresh spawn
+        # deadline). An attribute, not a parameter, so the
+        # _verify_node/_spawn_and_handshake signatures stay the
+        # ones existing wrappers/tests already bind to.
+        self._startup_deadline: float | None = None
+        # Plain-stop intent generation (58B): stop() bumps it
+        # before queueing on the lifecycle lock (latch-first
+        # twin), and a manual start/restart captures it at
+        # entry -- a stop landing while that caller is queued
+        # or spawning is the later action and wins, exactly as
+        # the emergency generation fences a queued restart.
+        # The captured value rides a thread-local because the
+        # spawn segments poll on the lifecycle holder's thread
+        # while queued callers must not overwrite its capture;
+        # the monitor thread never sets it (its respawn holds
+        # no lifecycle lock, so _stop_locked kills its spawning
+        # child directly).
+        self._stop_generation = 0
+        # Stop generation the installed child was blessed
+        # under (63B): set only by a manual start/restart
+        # install, never by a monitor respawn (the respawn
+        # inherits it, so a stop intent landing any time
+        # after the manual install stays pending against
+        # every later child until a manual restart entered
+        # after the stop installs a fresh one). Callers
+        # entering after the intent -- kill still queued
+        # behind a lifecycle holder, child still RUNNING --
+        # captured the new generation at entry (60B-62B
+        # fences compare against entry) and were served
+        # past the stop; the pending-intent fence below
+        # refuses them like the emergency latch does.
+        self._child_stop_generation: int | None = None
+        # Emergency generation the installed child was
+        # blessed under (68B): same manual-install-only
+        # rule as the stop blessing above. A restart
+        # entered after an emergency latch is the one
+        # caller allowed to clear it; if it wins the
+        # lifecycle lock ahead of that stop's queued kill
+        # and recovers, the queued emergency_stop must
+        # stand down (67B plain-stop twin) instead of
+        # re-asserting the latch over the recovery.
+        self._child_emergency_generation: int | None = None
+        # Queued plain-stop generation (70B): the latest
+        # stop() intent whose body has not run yet, cleared
+        # by that stop when it lands or stands down (only
+        # if no later stop superseded it). The 63B pending
+        # fence keys on the installed child's blessing, so
+        # before the first install a queued stop was
+        # invisible: start() entered after it won the lock,
+        # spawned RUNNING, and the queued stop stood down
+        # under the fresh blessing (67B) -- the explicit
+        # stop defeated outright, status reading
+        # not_started meanwhile.
+        self._queued_stop_generation: int | None = None
+        # Plain stop landed before the first install (71B):
+        # 70B fences the stop while it still queues and 58B
+        # marks a spawn it aborted, but a stop that simply
+        # lands on a never-started supervisor was erased --
+        # status read not_started again and ensure_running's
+        # lazy first start resurrected past the explicit
+        # stop. This stands until a manual start/restart
+        # install clears it; a queued stop that stands down
+        # to a later recovery (67B) never sets it.
+        self._stopped_before_first_start = False
+        self._spawn_stop_local = threading.local()
+        self._call_slots = threading.BoundedSemaphore(
+            _MAX_CONCURRENT_CALLS)
+
+    # -- introspection ----------------------------------------------------
+
+    @property
+    def state(self) -> SupervisorState:
+        with self._lock:
+            if (self._state is SupervisorState.RUNNING
+                    and (self._child is None
+                         or self._child.proc.poll() is not None)):
+                # Crash window (50B): status() already derives
+                # RESTARTING here; the property reporting RUNNING
+                # over a corpse (pid/port None beside it) was a
+                # second, contradictory truth for facade callers.
+                return SupervisorState.RESTARTING
+            return self._state
+
+    @property
+    def pid(self) -> int | None:
+        # Only a live child's pid, same rule as status(): a dead
+        # child's pid during RESTARTING/FAILED would dress a corpse
+        # up as the running sidecar.
+        with self._lock:
+            if self._child is not None and self._child.proc.poll() is None:
+                return self._child.proc.pid
+            return None
+
+    @property
+    def port(self) -> int | None:
+        with self._lock:
+            if self._child is not None and self._child.proc.poll() is None:
+                return self._child.port
+            return None
+
+    @property
+    def node_version(self) -> str | None:
+        # Same truth as status() (50B): only a live child's
+        # version, plus the STARTING verified / FAILED attempted
+        # diagnostic. Crash-window, RESTARTING and STOPPED (incl.
+        # cleanup-monitor stops that bypass _stop_locked's clear)
+        # report None, never the dead child's version.
+        with self._lock:
+            if (self._child is not None
+                    and self._child.proc.poll() is None) or (
+                    self._state in (SupervisorState.STARTING,
+                                    SupervisorState.FAILED)) or (
+                    not self._ever_started):
+                # Never-started: the verified-runtime diagnostic
+                # from _verify_node is not a dead child's value.
+                return self._node_version
+            return None
+
+    @property
+    def cold_start_ms(self) -> float | None:
+        # Describes the installed live child only (50B): the
+        # facade reads this property directly, so the crash
+        # window must not report the corpse's measurement even
+        # though status() already suppressed it (49B).
+        with self._lock:
+            if (self._child is not None
+                    and self._child.proc.poll() is None):
+                return self._cold_start_ms
+            return None
+
+    @cold_start_ms.setter
+    def cold_start_ms(self, value: float | None) -> None:
+        self._cold_start_ms = value
+
+    def diagnostics(self) -> list[str]:
+        """Recent sidecar stdout/stderr lines, token-redacted."""
+        with self._lock:
+            return [line for _seq, line in self._diagnostics]
+
+    def _diagnostics_for(self, child: _Child) -> list[str]:
+        """Only ``child``'s own diagnostic lines (startup errors
+        must not quote a previous child's residual output)."""
+        with self._lock:
+            return [line for seq, line in self._diagnostics
+                    if seq == child.diagnostic_seq]
+
+    @property
+    def emergency_stopped(self) -> bool:
+        with self._lock:
+            return self._emergency_stopped
+
+    @property
+    def ever_started(self) -> bool:
+        """True once a child has actually come up (sole truth for
+        lazy-first-start vs stopped-after-start; callers must not
+        keep a second started flag beside this)."""
+        with self._lock:
+            return self._ever_started
+
+    def status(self) -> dict[str, Any]:
+        """Honest state snapshot for health surfaces (never spawns).
+
+        The single status truth: ready/system-health/frontend all read
+        this shape instead of re-deriving sidecar state. ``state`` is
+        the supervisor state verbatim; a stopped/failed/emergency
+        sidecar is reported as such, never dressed up as ok.
+        ``needs_manual_restart`` is True exactly when automatic
+        recovery will not happen (emergency latch, FAILED — restart
+        budget exhausted or first start failed — or stopped after
+        having run) and only an explicit restart() recovers. A
+        never-started supervisor reports ``not_started`` (lazy by
+        design, degraded not ok); a failed first start reports
+        ``failed`` with ``last_error``, never ``not_started``."""
+        global_estop = self._global_estop_active()
+        with self._lock:
+            now = time.monotonic()
+            in_window = sum(
+                1 for t in self._restart_times
+                if now - t <= self._config.restart_window_s)
+            state = self._state
+            live_child = (
+                self._child is not None
+                and self._child.proc.poll() is None)
+            crash_window = (
+                state is SupervisorState.RUNNING and not live_child)
+            if crash_window:
+                # Monitor has not flipped state yet; a dead child is
+                # recovering, never reported as running/ok.
+                state = SupervisorState.RESTARTING
+            state_value = state.value
+            # Plain stop intent pending (64B): the kill may
+            # still queue behind a lifecycle holder with the
+            # child RUNNING, but call/ensure/health already
+            # refuse (63B) -- reporting running +
+            # needs_manual_restart=False dressed that window
+            # up as healthy/判定正常 on health surfaces.
+            # The standing truth is stopping, and only an
+            # explicit restart recovers.
+            stop_pending = (
+                (self._queued_stop_unfulfilled_locked()
+                 and self._state in (
+                     SupervisorState.STOPPED,
+                     SupervisorState.STARTING,
+                     SupervisorState.STOPPING))
+                or (self._child_stop_generation is not None
+                    and self._child_stop_generation
+                    != self._stop_generation
+                    and (self._state in (
+                        SupervisorState.RUNNING,
+                        SupervisorState.STARTING,
+                        SupervisorState.RESTARTING,
+                        SupervisorState.STOPPING)
+                        # FAILED survivor-blocked auto recovery
+                        # (66B): the respawn pauses under the
+                        # intent (65B) and the queued stop lands
+                        # instead, so promising auto recovery
+                        # with no manual-restart surface was the
+                        # same healthy lie in FAILED dress.
+                        or (self._state is SupervisorState.FAILED
+                            and self._recovery_blocked_by_survivor))))
+            if stop_pending:
+                state_value = SupervisorState.STOPPING.value
+            if (state is SupervisorState.STOPPED
+                    and not stop_pending
+                    and not self._ever_started
+                    # A landed pre-first-start stop (71B) is
+                    # stopped/manual-restart, not the lazy
+                    # not_started it used to read as.
+                    and not self._stopped_before_first_start
+                    and not self._emergency_stopped
+                    and self._last_error is None):
+                state_value = "not_started"
+            # Group/descendant-aware, not poll-only (81B): a
+            # survivor whose own process died while its captured
+            # setsid grandchild still lived was hidden here --
+            # running, orphaned=[], needs_manual_restart=False
+            # beside a live orphan -- while the reap paths and
+            # is_fully_stopped already counted it alive. One
+            # survivor-aliveness truth everywhere; the /proc
+            # scan only runs while survivors stand.
+            orphaned_pids = [
+                survivor.proc.pid for survivor in self._survivors
+                if self._survivor_alive(survivor)]
+            # Automatic survivor recovery is actually owned by a
+            # live monitor (not merely hoped for): a recovery-
+            # blocked FAILED will respawn under the same restart
+            # budget once the survivor dies, and an orphan beside
+            # a running child will be reaped without restarting
+            # the serving child. Neither needs the manual-restart
+            # surface; cleanup-only after stop/emergency still
+            # does (service stays down by intent).
+            survivor_auto_recovery = bool(
+                self._monitor is not None
+                and self._monitor.is_alive()
+                and not self._emergency_stopped
+                and not global_estop
+                and not stop_pending
+                and (self._recovery_blocked_by_survivor
+                     or (orphaned_pids
+                         and self._state is SupervisorState.RUNNING)))
+            return {
+                "state": state_value,
+                "emergency_stopped": self._emergency_stopped,
+                # A live kill survivor beside the reported child
+                # also needs the manual restart surface (its kill
+                # is retried there): running+orphan used to report
+                # needs_manual_restart=False, so health said
+                # "manual restart" while the settings button —
+                # gated on this flag — never appeared.
+                "needs_manual_restart": bool(
+                    stop_pending
+                    or self._emergency_stopped
+                    or (orphaned_pids
+                        and not survivor_auto_recovery)
+                    or (self._state is SupervisorState.FAILED
+                        and not survivor_auto_recovery)
+                    or ((self._ever_started
+                         or self._stopped_before_first_start)
+                        and self._state
+                        is SupervisorState.STOPPED)),
+                "survivor_auto_recovery": survivor_auto_recovery,
+                # Only a live child's pid: a dead child's pid in
+                # FAILED/RESTARTING would dress a corpse up as the
+                # running sidecar.
+                "pid": (self._child.proc.pid
+                        if self._child is not None
+                        and self._child.proc.poll() is None else None),
+                "health_probe_failures": self._health_probe_failures,
+                # Kill survivors beside the reported child: never
+                # hidden behind a running/ok snapshot.
+                "orphaned_pids": orphaned_pids,
+                # Crash window (49B) / STOPPED stale (50B): the
+                # dead child's version must not stand beside
+                # RESTARTING/STOPPED/pid None (cleanup-monitor
+                # stops bypass _stop_locked's clear). Only a live
+                # child, STARTING (verified) or FAILED (attempted,
+                # pin-gate diagnostic) reports a version -- the
+                # node_version property shares this exact rule.
+                "node_version": (
+                    self._node_version
+                    if live_child or self._state in (
+                        SupervisorState.STARTING,
+                        SupervisorState.FAILED)
+                    or not self._ever_started
+                    else None),
+                "restarts_in_window": in_window,
+                "max_restarts": self._config.max_restarts,
+                "restart_window_s": self._config.restart_window_s,
+                "last_error": self._last_error,
+                # cold_start_ms describes the installed live
+                # child only (49B): no live child, no value --
+                # the crash window and a monitor-death FAILED
+                # otherwise report the corpse's measurement.
+                "cold_start_ms": (self._cold_start_ms if live_child
+                                  else None),
+            }
+
+    def is_fully_stopped(self) -> bool:
+        """True only when no sidecar process or monitor survives:
+        the reported child, kill survivors, an in-flight spawn,
+        the monitor thread and any abandoned call thread are
+        all gone. Reset/forget paths must
+        not drop a supervisor that is not fully stopped, or a live
+        survivor becomes invisible to health and the next start
+        spawns beside it."""
+        with self._lock:
+            candidates = [self._child, self._spawning_child,
+                          *self._survivors]
+            monitor = self._monitor
+            # Abandoned call threads still hold their (dead)
+            # child -- token, client, pipe fds (90B): dropping
+            # the supervisor over them is the same invisible-
+            # survivor truth the process check below refuses.
+            # In-flight decision reservations count too (94B):
+            # a caller descheduled inside its bounded wait
+            # while stop() completes has not abandoned yet, so
+            # its live thread stood in neither registry above
+            # and fully-stopped read clean over it. Registered
+            # but not yet started (ident None) is standing, as
+            # in the _run_bounded cap check; the abandoned
+            # spawn-handshake / verify-reader threads stand in
+            # _aux_threads on the same terms, as do the
+            # stdout/stderr pumps (95B) -- a pump blocked on a
+            # pipe an uncaptured descendant holds is the only
+            # surface that knows the orphan lives -- and the
+            # descendant-capture threads (96B), abandoned
+            # after their bounded join still holding the proc.
+            abandoned_alive = any(
+                thread.is_alive() or thread.ident is None
+                for _child, thread in self._abandoned_calls) or any(
+                thread.is_alive() or thread.ident is None
+                for _child, thread in self._inflight_calls) or any(
+                entry[1].is_alive() or entry[1].ident is None
+                for entries in self._bounded_calls.values()
+                for entry in entries) or any(
+                thread.is_alive() or thread.ident is None
+                for thread in self._aux_threads)
+        if abandoned_alive:
+            return False
+        # Group/descendant-aware, not poll-only: a dead child
+        # whose setsid grandchild survived is not fully stopped,
+        # and dropping the supervisor would orphan it invisibly.
+        if any(c is not None
+               and self._process_group_alive(c.proc)
+               for c in candidates):
+            return False
+        return monitor is None or not monitor.is_alive()
+
+    def ensure_running(
+        self, *, allow_start: bool = True, wait_s: float = 15.0,
+        cancel_event: threading.Event | None = None,
+    ) -> None:
+        """The one recovery判定 every caller shares (fail closed).
+
+        RUNNING returns. STARTING/RESTARTING waits for the monitor's
+        bounded-backoff respawn instead of refusing mid-recovery.
+        STOPPED starts only for lazy first use: ``allow_start`` is
+        honoured only while no child has ever come up, re-checked at
+        the STOPPED decision point — a caller that computed
+        ``allow_start`` before the first start finished and waited
+        out STARTING/STOPPING must not silently respawn (and clear
+        the restart budget) after an explicit stop landed meanwhile.
+        FAILED (restart budget exhausted) and the emergency
+        latch never auto-recover here and never silently reset the
+        restart budget: only explicit restart() recovers."""
+        if isinstance(wait_s, bool) \
+                or not isinstance(wait_s, (int, float)) \
+                or not math.isfinite(wait_s) or wait_s < 0 \
+                or wait_s > _MAX_DURATION_S:
+            # wait_s=nan made every deadline comparison False and
+            # waited in RESTARTING forever; inf likewise never
+            # times out. A zero wait is an honest immediate check.
+            raise ValueError(
+                f"wait_s must be a finite number in "
+                f"[0, {_MAX_DURATION_S:g}]")
+        with self._lock:
+            # Plain stop fence (62B): capture at entry, as
+            # decision calls (60B) and control waits (61B)
+            # do; a stop landing while this recovery wait is
+            # in flight is the later action and wins.
+            stop_generation_at_entry = self._stop_generation
+        deadline = time.monotonic() + wait_s
+        while True:
+            if cancel_event is not None and cancel_event.is_set():
+                # Caller cancelled while waiting out recovery (or
+                # before lazy first start): abandon promptly and
+                # never spawn for a caller that already left
+                # (33B twin of the 32B call-surface cancel).
+                raise SidecarCancelled()
+            with self._lock:
+                emergency = self._emergency_stopped
+                state = self._state
+                recovery_blocked = (
+                    self._recovery_blocked_by_survivor)
+            if emergency:
+                raise SidecarError(
+                    ErrorCode.SIDECAR_UNAVAILABLE,
+                    "sidecar_emergency_stopped: restart required",
+                    retryable=True,
+                )
+            if self._global_estop_active():
+                # Fail fast with the true reason in every state
+                # (52B): RUNNING already refused at its delivery
+                # fence and STOPPED at start()'s entry fence, but
+                # STARTING/RESTARTING/STOPPING waited out the
+                # whole deadline and reported a generic recovery
+                # timeout while the stop -- not slow recovery --
+                # was the blocker. Monitor recovery pauses under
+                # the stop and resumes when it clears.
+                raise SidecarError(
+                    ErrorCode.SIDECAR_UNAVAILABLE,
+                    "sidecar_emergency_stopped: global emergency "
+                    "stop active; 先解除急停，再重启双引擎",
+                    retryable=True,
+                )
+            # Plain stop twin (62B): this wait polled cancel,
+            # the latch and the global stop, but not the
+            # plain-stop intent (58B) -- a caller waiting out
+            # STARTING/RESTARTING/STOPPING (or a dead-child /
+            # survivor-recovery wait) held for its whole
+            # wait_s behind a queued stop and then reported
+            # a generic recovery timeout, while queued calls
+            # and lifecycle entries already refuse promptly
+            # (60B/61B). Estop above keeps precedence.
+            self._raise_if_ensure_stop(stop_generation_at_entry)
+            if (state in (SupervisorState.RUNNING,
+                          SupervisorState.STARTING,
+                          SupervisorState.RESTARTING,
+                          SupervisorState.STOPPING)
+                    # FAILED survivor-blocked auto recovery
+                    # (66B): entered after the intent, this
+                    # wait otherwise sat in the FAILED
+                    # auto-recovery wait for its whole
+                    # wait_s and reported a generic timeout
+                    # while the queued stop -- not slow
+                    # recovery -- was the blocker.
+                    or (state is SupervisorState.FAILED
+                        and recovery_blocked)) \
+                    and self._stop_intent_pending():
+                # Entered after the stop intent landed
+                # (63B): the entry capture includes it, so
+                # the fence above cannot see it -- refuse
+                # instead of waiting out / delivering over
+                # a child already being stopped. STOPPED
+                # lazy first start and FAILED's manual
+                # truth keep their own reasons below.
+                raise SidecarError(
+                    ErrorCode.SIDECAR_UNAVAILABLE,
+                    "sidecar_stopped: stop requested; "
+                    "manual restart required",
+                    retryable=True,
+                )
+            if state is SupervisorState.RUNNING:
+                with self._lock:
+                    child = self._child
+                if child is not None and child.proc.poll() is None:
+                    # Completion fence (start/restart twin): a
+                    # latch landing between the loop-top check
+                    # and this return must not deliver ok under
+                    # the stop; re-check latch/state/child at
+                    # delivery, else loop and fail closed there.
+                    if self._global_estop_active():
+                        raise SidecarError(
+                            ErrorCode.SIDECAR_UNAVAILABLE,
+                            "sidecar_emergency_stopped: global "
+                            "emergency stop active; "
+                            "先解除急停，再重启双引擎",
+                            retryable=True,
+                        )
+                    with self._lock:
+                        if (not self._emergency_stopped
+                                and self._state
+                                is SupervisorState.RUNNING
+                                and self._child is child
+                                and child.proc.poll() is None):
+                            # Delivery fence (62B): a plain
+                            # stop landing during the delivery
+                            # segment (its kill still queued,
+                            # child still RUNNING) must not be
+                            # handed a successful ensure, only
+                            # for the following call to refuse
+                            # (61B health twin); estop ran
+                            # first, plain stop before cancel.
+                            self._raise_if_ensure_stop(
+                                stop_generation_at_entry)
+                            if cancel_event is not None \
+                                    and cancel_event.is_set():
+                                # Delivery fence (44B): cancel
+                                # checked at the loop top, but a
+                                # cancel landing during the
+                                # estop/poll delivery segment was
+                                # still handed a running
+                                # supervisor. Estop ran first, so
+                                # a stop in the same window still
+                                # reports its true reason; only
+                                # this caller's result is
+                                # abandoned as cancelled.
+                                raise SidecarCancelled()
+                            if child.proc.poll() is None:
+                                return
+                            # Crash landing in the delivery
+                            # segment after the poll above
+                            # (78B): returning here handed a
+                            # successful ensure over a corpse
+                            # while the monitor was still in
+                            # backoff. Fall through and loop
+                            # instead -- this caller keeps
+                            # waiting out the
+                            # bounded recovery (deadline and
+                            # every fence rechecked at the
+                            # loop top).
+                    continue
+                # Dead child, monitor has not flipped to RESTARTING
+                # yet: wait for its bounded-backoff respawn.
+                if time.monotonic() >= deadline:
+                    raise SidecarError(
+                        ErrorCode.SIDECAR_UNAVAILABLE,
+                        "sidecar recovery timed out (state=restarting)",
+                        retryable=True,
+                    )
+                time.sleep(0.05)
+                continue
+            if state in (SupervisorState.STARTING,
+                         SupervisorState.RESTARTING,
+                         SupervisorState.STOPPING):
+                if time.monotonic() >= deadline:
+                    raise SidecarError(
+                        ErrorCode.SIDECAR_UNAVAILABLE,
+                        f"sidecar recovery timed out (state={state.value})",
+                        retryable=True,
+                    )
+                time.sleep(0.05)
+                continue
+            if state is SupervisorState.FAILED:
+                with self._lock:
+                    reason = self._last_error
+                    auto_recovery = (
+                        self._recovery_blocked_by_survivor
+                        and self._monitor is not None
+                        and self._monitor.is_alive()
+                        and not self._emergency_stopped)
+                if auto_recovery:
+                    # The monitor is retrying the survivor kill
+                    # and will resume bounded recovery: wait like
+                    # RESTARTING instead of refusing with a manual
+                    # restart instruction that is no longer true.
+                    if time.monotonic() >= deadline:
+                        raise SidecarError(
+                            ErrorCode.SIDECAR_UNAVAILABLE,
+                            "sidecar recovery timed out "
+                            "(state=failed, kill survivor)",
+                            retryable=True,
+                        )
+                    time.sleep(0.05)
+                    continue
+                raise SidecarError(
+                    ErrorCode.SIDECAR_UNAVAILABLE,
+                    # The true cause (first-start failure vs budget
+                    # exhaustion), never a canned budget claim.
+                    f"sidecar_failed: {reason or 'unknown failure'}; "
+                    "manual restart required",
+                    retryable=True,
+                )
+            # STOPPED: lazy first start only. ever_started is
+            # re-checked here, not trusted from the caller's
+            # allow_start snapshot (see docstring). A plain
+            # stop landed before the first start (71B) is
+            # likewise not lazy-resurrected: only an explicit
+            # start()/restart() recovers it.
+            with self._lock:
+                stopped_before_first = (
+                    self._stopped_before_first_start)
+            if not allow_start or self.ever_started \
+                    or stopped_before_first:
+                raise SidecarError(
+                    ErrorCode.SIDECAR_UNAVAILABLE,
+                    "sidecar_stopped: stop requested; "
+                    "manual restart required",
+                    retryable=True,
+                )
+            # Lazy, not explicit: start() re-checks the landed
+            # stop at its own entry, so a stop landing and
+            # completing between the check above and that
+            # entry still refuses instead of resurrecting.
+            # Thread-local, not a start() parameter: existing
+            # wrappers bind start(cancel_event=...) only.
+            previous_lazy = getattr(
+                self._spawn_stop_local, "lazy_first_start", False)
+            self._spawn_stop_local.lazy_first_start = True
+            try:
+                self.start(cancel_event=cancel_event)
+            finally:
+                self._spawn_stop_local.lazy_first_start = (
+                    previous_lazy)
+            # Loop back through the delivery fence instead of
+            # returning ok directly: a latch / global stop /
+            # crash landing right after the lazy start completed
+            # must fail closed here, not report a successful
+            # ensure under the stop or over a corpse.
+            continue
+
+    def __repr__(self) -> str:  # token deliberately excluded
+        return (
+            f"SidecarSupervisor(state={self.state.value!r}, "
+            f"pid={self.pid!r}, port={self.port!r})"
+        )
+
+    def _global_estop_active(self) -> bool:
+        return (self._global_estop_check is not None
+                and self._global_estop_check())
+
+    def _raise_if_global_estop(self) -> None:
+        if self._global_estop_active():
+            raise SidecarError(
+                ErrorCode.SIDECAR_UNAVAILABLE,
+                "sidecar_emergency_stopped: global emergency "
+                "stop active; 先解除急停，再重启双引擎",
+                retryable=True,
+            )
+
+    def _raise_if_emergency_inflight(self) -> None:
+        """Prompt in-flight estop fence (56B), global before
+        local latch as at the delivery fence: queued callers
+        already refuse promptly under a stop (53B call-slot
+        queue, 55B lifecycle queue), but a caller already in
+        flight behind a wedged client waited out its whole
+        timeout + grace in the bounded waits, which polled
+        cancel only (32B/36B) -- the delivery fence refused
+        with the estop reason only at the hard deadline.
+        Abandoning the wait discards the late result exactly
+        as at cancel; a global stop neither latches nor kills
+        here (51B entry semantics), a local latch's queued
+        stop still performs the kill."""
+        self._raise_if_global_estop()
+        if self.emergency_stopped:
+            raise SidecarError(
+                ErrorCode.SIDECAR_UNAVAILABLE,
+                "sidecar_emergency_stopped: restart required",
+                retryable=True,
+            )
+
+    def _raise_if_spawn_estop(self) -> None:
+        """Prompt in-flight spawn estop fence (57B), global
+        before local latch as everywhere: queued callers
+        (53B/55B) and in-flight call/control waits (56B)
+        already refuse promptly under a stop, but the spawn
+        segments (node verify wait, ready wait, spawn
+        handshake) never polled it -- a start/restart holding
+        the lifecycle lock behind a slow pre-ready child kept
+        the fresh process alive under the stop for the whole
+        startup window and emergency_stop's kill queued
+        behind it; a monitor respawn likewise left its fresh
+        process alive under a global stop until ready. Abort
+        with the marker; the spawn containment kills the
+        fresh child, each caller lands its own semantics."""
+        if self._global_estop_active():
+            raise _SpawnAbortedByEstop(
+                ErrorCode.SIDECAR_UNAVAILABLE,
+                "sidecar_emergency_stopped: global emergency "
+                "stop active; 先解除急停，再重启双引擎",
+                retryable=True,
+            )
+        if self.emergency_stopped:
+            raise _SpawnAbortedByEstop(
+                ErrorCode.SIDECAR_UNAVAILABLE,
+                "sidecar_emergency_stopped: restart required",
+                retryable=True,
+            )
+
+    def _spawn_stop_requested(self) -> bool:
+        captured = getattr(
+            self._spawn_stop_local, "generation", None)
+        if captured is None:
+            return False
+        with self._lock:
+            return self._stop_generation != captured
+
+    def _raise_if_spawn_stop(self) -> None:
+        """Prompt in-flight spawn plain-stop fence (58B).
+
+        The spawn segments poll the emergency stop (57B), but
+        a plain stop() recorded no intent: a start/restart
+        holding the lifecycle lock behind a slow pre-ready
+        child kept the fresh process alive for the whole
+        startup window after the stop was requested, and
+        stop()'s kill queued behind the spawn. Poll the stop
+        generation captured at the caller's entry (estop
+        first, so its true reason wins) and abort with the
+        marker; the spawn containment kills the fresh child
+        and _start_locked lands STOPPED without the latch."""
+        if self._spawn_stop_requested():
+            raise _SpawnAbortedByStop(
+                ErrorCode.SIDECAR_UNAVAILABLE,
+                "sidecar_stopped: stop requested during "
+                "startup; manual restart required",
+                retryable=True,
+            )
+
+    def _raise_if_call_stop(self, captured_generation: int) -> None:
+        """Prompt plain-stop fence for decision calls (60B).
+
+        The emergency stop refuses queued calls (53B) and
+        abandons in-flight bounded calls (56B) promptly, but
+        a plain stop() recorded intent only for spawn
+        callers (58B): a call queued behind the saturated
+        slots waited out its whole deadline after the stop
+        landed, and an in-flight call behind a wedged client
+        held its caller and slot for timeout + grace even
+        though the delivery fence would refuse its verdict
+        as superseded either way. The stop generation
+        captured at call entry is the later-action fence,
+        exactly as for spawn; restart()'s internal stop
+        does not bump it, so a call entered after a manual
+        restart is never refused by that restart itself."""
+        with self._lock:
+            requested = self._stop_generation != captured_generation
+        if requested:
+            raise _CallAbortedByStop(
+                ErrorCode.SIDECAR_UNAVAILABLE,
+                "sidecar_stopped: stop requested while call "
+                "in flight; manual restart required",
+                retryable=True,
+            )
+
+    def _raise_if_ensure_stop(
+            self, captured_generation: int) -> None:
+        """Prompt plain-stop fence for ensure_running (62B),
+        the recovery-wait twin of _raise_if_call_stop (60B):
+        the generation captured at ensure entry is the
+        later-action fence, so a stop entered before this
+        ensure never refuses it and restart()'s internal
+        stop (which does not bump the generation) never
+        refuses a wait entered after that restart."""
+        with self._lock:
+            requested = self._stop_generation != captured_generation
+        if requested:
+            raise SidecarError(
+                ErrorCode.SIDECAR_UNAVAILABLE,
+                "sidecar_stopped: stop requested while "
+                "waiting for recovery; manual restart required",
+                retryable=True,
+            )
+
+    def _queued_stop_unfulfilled_locked(self) -> bool:
+        """A stop() intent still queued (70B) that no manual
+        install entered after it has superseded: the queued
+        generation stands ahead of the installed child's
+        blessing, or there is no blessing yet (stop queued
+        before the first install, where the 63B blessing
+        fence cannot see it). Caller holds ``_lock``."""
+        return (
+            self._queued_stop_generation is not None
+            and (self._child_stop_generation is None
+                 or self._child_stop_generation
+                 < self._queued_stop_generation))
+
+    def _stop_intent_pending(self) -> bool:
+        """Plain stop intent newer than the installed
+        child's blessing (63B): the stop was requested
+        after the last manual install and no manual
+        restart entered after it has re-blessed a child
+        yet, so decision/control/ensure callers must
+        refuse even when they entered after the intent
+        landed (their entry capture already includes it,
+        so the 60B-62B entry-generation fences cannot
+        see it) and even while the kill still queues."""
+        with self._lock:
+            return (
+                self._queued_stop_unfulfilled_locked()
+                or (self._child_stop_generation is not None
+                    and self._child_stop_generation
+                    != self._stop_generation))
+
+    def _latch_emergency_stop(self) -> int:
+        """Set the emergency latch (no kill): callers fail closed
+        immediately; the kill itself is emergency_stop()'s queued
+        stop, the lifecycle holder's completion fence, or the
+        next manual restart's stop-first respawn."""
+        with self._lock:
+            self._emergency_stopped = True
+            self._emergency_generation += 1
+            # Preserve a FAILED supervisor's true cause (budget
+            # exhausted / unpinned runtime / entry gone): the
+            # canned latch message must not overwrite why it
+            # failed on health/settings surfaces.
+            if (self._state is not SupervisorState.FAILED
+                    or not self._last_error):
+                self._last_error = "emergency stop latched"
+            return self._emergency_generation
+
+    def _acquire_lifecycle_queued(
+            self, cancel_event: threading.Event | None, *,
+            latch_on_global_estop: bool,
+            stop_generation_at_entry: int,
+            emergency_generation_at_entry: int) -> None:
+        """Acquire the lifecycle lock, polling while queued.
+
+        The call-slot queue polls cancel and the global stop
+        (53B), but this queue polled cancel only (34B/54B): a
+        global stop landing while start()/restart() waited
+        behind a concurrent lifecycle action (spawn + health,
+        up to the startup/request bounds) was ignored until
+        the holder finished, and only then refused. Poll both
+        and refuse promptly with the true reason, never
+        spawning. Restart latch-stops what exists (its entry/
+        queued fence semantics, 51B/53B) -- the latch lands
+        now, the holder's completion fence or the stop's own
+        queued emergency_stop performs the kill; start leaves
+        a running child in place (51B entry semantics: clear
+        the stop and it serves again). Cancel first, as at
+        the post-acquire checks in both callers.
+
+        Plain stop twin (61B): this queue polled the global
+        stop (55B) but not the plain-stop intent (58B), so a
+        start()/restart() queued behind a long holder ignored
+        a plain stop until the holder finished, only then
+        refusing at the post-acquire fence -- while queued
+        calls already refuse promptly (60B). Poll the stop
+        generation captured at the caller's entry too (estop
+        first, so its true reason and restart's latch win)
+        and refuse with the marker; the queued stop then
+        stops what stands.
+
+        Local-latch twin (72B): the same queue polled the
+        global stop and the plain stop but not the local
+        emergency latch, so an entry queued before the latch
+        landed waited out the holder (the latch's own kill
+        queued behind it too) and only refused post-acquire.
+        Poll the emergency generation captured at entry: a
+        latch landing after entry is the later action and
+        refuses promptly, while a restart entered after the
+        latch (generation already includes it) still queues
+        as the manual recovery."""
+        while not self._lifecycle_lock.acquire(timeout=0.05):
+            if cancel_event is not None and cancel_event.is_set():
+                raise SidecarCancelled()
+            if self._global_estop_active():
+                if latch_on_global_estop:
+                    self._latch_emergency_stop()
+                self._raise_if_global_estop()
+                # The stop cleared between the check and the
+                # latch: this caller was still queued under
+                # it, so refuse retryable instead of spawning
+                # on a stale queue decision (53B _refuse tail
+                # twin); the caller re-issues after the clear.
+                raise SidecarError(
+                    ErrorCode.SIDECAR_UNAVAILABLE,
+                    "sidecar_emergency_stopped: global emergency "
+                    "stop active; 先解除急停，再重启双引擎",
+                    retryable=True,
+                )
+            with self._lock:
+                emergency_requested = (
+                    self._emergency_generation
+                    != emergency_generation_at_entry)
+                stop_requested = (
+                    self._stop_generation
+                    != stop_generation_at_entry)
+            if emergency_requested:
+                # Latch landed after this entry queued (72B):
+                # estop before plain stop, as everywhere; the
+                # queued emergency_stop performs the kill and
+                # a restart entered after it recovers.
+                raise SidecarError(
+                    ErrorCode.SIDECAR_UNAVAILABLE,
+                    "sidecar_emergency_stopped: restart required",
+                    retryable=True,
+                )
+            if stop_requested:
+                raise _SpawnAbortedByStop(
+                    ErrorCode.SIDECAR_UNAVAILABLE,
+                    "sidecar_stopped: stop requested while "
+                    "queued; manual restart required",
+                    retryable=True,
+                )
+
+    def _set_state(self, state: SupervisorState) -> None:
+        with self._lock:
+            if self._state is state:
+                return
+            self._state = state
+        self._notify_state(state)
+
+    def _notify_state(self, state: SupervisorState) -> None:
+        logger.info("dual-engine sidecar state=%s pid=%s port=%s",
+                    state.value, self.pid, self.port)
+        if self._on_state_change is not None:
+            try:
+                self._on_state_change(state)
+            except Exception:  # a broken observer must not kill supervision
+                logger.exception("sidecar state observer failed")
+
+    # -- lifecycle ----------------------------------------------------------
+
+    def start(
+        self, *, cancel_event: threading.Event | None = None,
+    ) -> None:
+        if cancel_event is not None and cancel_event.is_set():
+            raise SidecarCancelled()
+        with self._lock:
+            stop_generation_at_entry = self._stop_generation
+            emergency_generation_at_entry = (
+                self._emergency_generation)
+            if self._emergency_stopped:
+                # Entered after the latch (72B): start() is
+                # never the recovery from a standing latch
+                # (restart() is), so refuse at entry like
+                # call/ensure instead of queueing behind the
+                # kill -- where a manual restart winning the
+                # lock race could hand this caller ok over
+                # the recovered child.
+                raise SidecarError(
+                    ErrorCode.SIDECAR_UNAVAILABLE,
+                    "sidecar_emergency_stopped: restart required",
+                    retryable=True,
+                )
+            if getattr(self._spawn_stop_local,
+                       "lazy_first_start", False) and (
+                    self._ever_started
+                    or self._stopped_before_first_start):
+                # ensure_running's lazy first start (71B): a
+                # stop that landed before this entry -- queued
+                # intent is fenced below, landed intent here --
+                # is never resurrected by a lazy caller. An
+                # explicit start() stays the manual recovery.
+                raise SidecarError(
+                    ErrorCode.SIDECAR_UNAVAILABLE,
+                    "sidecar_stopped: stop requested; "
+                    "manual restart required",
+                    retryable=True,
+                )
+            stop_pending_at_entry = (
+                (self._queued_stop_unfulfilled_locked()
+                 and self._state in (
+                     SupervisorState.STOPPED,
+                     SupervisorState.STARTING,
+                     SupervisorState.STOPPING,
+                     # Plain FAILED twin (73B): budget
+                     # exhausted / failed first start with
+                     # no survivor blocking was in neither
+                     # table, so this start queued behind
+                     # the holder and a restart entered
+                     # after the same intent winning the
+                     # lock race handed it ok over the
+                     # recovered child once the queued
+                     # stop stood down (67B). Only the
+                     # queued intent refuses here: after
+                     # the stop lands the queued field
+                     # clears and start keeps FAILED's
+                     # own manual-restart truth below.
+                     SupervisorState.FAILED))
+                or (self._child_stop_generation is not None
+                    and self._child_stop_generation
+                    != self._stop_generation
+                    and (self._state in (
+                        SupervisorState.RUNNING,
+                        SupervisorState.STARTING,
+                        SupervisorState.RESTARTING,
+                        SupervisorState.STOPPING)
+                        # FAILED survivor-blocked twin (66B):
+                        # queueing behind the queued stop only
+                        # to raise FAILED's manual truth after
+                        # it landed; refuse promptly with the
+                        # standing stop reason instead.
+                        or (self._state is SupervisorState.FAILED
+                            and self._recovery_blocked_by_survivor))))
+        if stop_pending_at_entry:
+            # Entered after the plain stop intent landed
+            # (64B), kill still queued: queueing here either
+            # returned ok over the condemned child or, behind
+            # the stop, respawned a fresh child over the
+            # completed stop -- resurrecting what the
+            # explicit stop shut down. Refuse promptly like
+            # call/ensure (63B); restart() entered after the
+            # stop is the manual recovery, and a start after
+            # the stop has completed (STOPPED) stays an
+            # explicit action.
+            raise SidecarError(
+                ErrorCode.SIDECAR_UNAVAILABLE,
+                "sidecar_stopped: stop requested; "
+                "manual restart required",
+                retryable=True,
+            )
+        # Queued fence (54B cancel, 55B global stop; restart
+        # 34B twin): ensure_running's lazy first start blocked
+        # here on the lifecycle lock ignoring cancel, then
+        # spawned for a caller that had already left once the
+        # lock freed; a global stop landing while queued was
+        # likewise ignored until the holder finished. Poll so
+        # a queued start abandons/refuses promptly and never
+        # spawns; a cancel landing during the spawn itself
+        # keeps the delivery-fence semantics (child stays up,
+        # only delivery is abandoned).
+        self._acquire_lifecycle_queued(
+            cancel_event, latch_on_global_estop=False,
+            stop_generation_at_entry=stop_generation_at_entry,
+            emergency_generation_at_entry=(
+                emergency_generation_at_entry))
+        previous = getattr(
+            self._spawn_stop_local, "generation", None)
+        self._spawn_stop_local.generation = (
+            stop_generation_at_entry)
+        try:
+            if cancel_event is not None and cancel_event.is_set():
+                raise SidecarCancelled()
+            if self._spawn_stop_requested():
+                # Plain stop landed while this start queued
+                # (58B): it is the later action and wins --
+                # never spawn for a caller the stop already
+                # superseded. The queued stop then no-ops or
+                # stops what stands.
+                raise _SpawnAbortedByStop(
+                    ErrorCode.SIDECAR_UNAVAILABLE,
+                    "sidecar_stopped: stop requested while "
+                    "queued; manual restart required",
+                    retryable=True,
+                )
+            if self._global_estop_active():
+                # Entry fence (51B): call/ensure and the facade
+                # surfaces already refuse a pre-active global
+                # stop, but direct start() returned ok over a
+                # running child under it and spawned a real
+                # child on a never-started supervisor only for
+                # the completion fence to kill+latch it --
+                # poisoning lazy first start after the stop
+                # clears. Refuse before any spawn; a running
+                # child is left in place (ensure/call twin:
+                # clear the stop and it serves again). A stop
+                # landing mid-spawn keeps the completion fence.
+                # restart() has its own entry fence and calls
+                # _start_locked directly, so its mid-flight
+                # latch semantics are unchanged.
+                raise SidecarError(
+                    ErrorCode.SIDECAR_UNAVAILABLE,
+                    "sidecar_emergency_stopped: global emergency "
+                    "stop active; 先解除急停，再重启双引擎",
+                    retryable=True,
+                )
+            self._start_locked()
+            # Delivery fence (75B): _start_locked fences estop/
+            # plain stop at its own completion segment, but a
+            # cancel landing during the spawn was still
+            # delivered a successful start (the queued fence
+            # above promises only delivery is abandoned, child
+            # stays up), and a latch / plain-stop intent
+            # landing in the return segment after that
+            # completion fence (its kill still queued behind
+            # this lifecycle holder, child RUNNING) likewise.
+            # Restart's final fence (43B) and health/handshake
+            # delivery (74B) already re-check all three; estop
+            # first (latch-stop here, re-entrant), then plain
+            # stop (stop here), then cancel.
+            if self._emergency_stopped or (
+                    self._global_estop_active()):
+                self.emergency_stop()
+                raise SidecarError(
+                    ErrorCode.SIDECAR_UNAVAILABLE,
+                    "sidecar_emergency_stopped: restart required",
+                    retryable=True,
+                )
+            if self._spawn_stop_requested():
+                self._stop_locked()
+                raise _SpawnAbortedByStop(
+                    ErrorCode.SIDECAR_UNAVAILABLE,
+                    "sidecar_stopped: stop requested during "
+                    "startup; manual restart required",
+                    retryable=True,
+                )
+            if cancel_event is not None and cancel_event.is_set():
+                raise SidecarCancelled()
+            with self._lock:
+                superseded = (
+                    self._child is None
+                    or self._child.proc.poll() is not None
+                    or self._state is not SupervisorState.RUNNING)
+                state = self._state
+            if superseded:
+                # Crash landing in the delivery segment after
+                # _start_locked's completion fence (78B):
+                # reporting a successful start over a corpse
+                # while the monitor is still in backoff is
+                # exactly what that fence refuses one segment
+                # earlier. Fail closed retryable;
+                # ensure_running waits out the recovery. A
+                # respawn already installed RUNNING is a live
+                # child and delivers ok.
+                raise SidecarError(
+                    ErrorCode.SIDECAR_UNAVAILABLE,
+                    f"sidecar start superseded while in flight "
+                    f"(state={state.value}); retry",
+                    retryable=True,
+                )
+        finally:
+            self._spawn_stop_local.generation = previous
+            self._lifecycle_lock.release()
+
+    def _start_locked(self) -> None:
+        with self._lock:
+            if self._emergency_stopped:
+                raise SidecarError(
+                    ErrorCode.SIDECAR_UNAVAILABLE,
+                    "sidecar_emergency_stopped: restart required",
+                    retryable=True,
+                )
+            if self._state is SupervisorState.RUNNING and (
+                self._child is not None
+                and self._child.proc.poll() is None
+            ):
+                return
+            if self._state in (SupervisorState.RUNNING,
+                               SupervisorState.STARTING):
+                # RUNNING over a dead child (monitor has not
+                # flipped to RESTARTING yet) or STARTING re-entered
+                # before any child is up: silently returning ok
+                # here dressed a corpse / not-yet-started sidecar
+                # as started and health failed immediately after
+                # (the RESTARTING twin was fixed the same way).
+                # ensure_running() is the waiting path.
+                raise SidecarError(
+                    ErrorCode.SIDECAR_UNAVAILABLE,
+                    "sidecar is restarting after a crash; "
+                    "ensure_running waits for recovery"
+                    if self._state is SupervisorState.RUNNING else
+                    "sidecar is starting; "
+                    "ensure_running waits for recovery",
+                    retryable=True,
+                )
+            if self._state is SupervisorState.RESTARTING:
+                # Crash recovery is the monitor's bounded-backoff
+                # respawn; a plain start() must not silently report
+                # success while no child is running (health would
+                # fail immediately after). ensure_running() is the
+                # waiting path; restart() is explicit manual recovery.
+                raise SidecarError(
+                    ErrorCode.SIDECAR_UNAVAILABLE,
+                    "sidecar is restarting after a crash; "
+                    "ensure_running waits for recovery",
+                    retryable=True,
+                )
+            if self._state is SupervisorState.STOPPING:
+                # STOPPING is never a spawn entry (101B): the
+                # lifecycle lock means a start queued behind a
+                # live stop only runs after it lands STOPPED /
+                # FAILED, so STOPPING here means that stop did
+                # not complete (interrupted drain, re-entrant
+                # observer) with the old child possibly still
+                # alive. Falling through spawned a second child
+                # RUNNING beside it, orphaned=[] -- the old
+                # child invisible outside supervision. Refuse
+                # retryable; restart()'s stop-first recovers.
+                raise SidecarError(
+                    ErrorCode.SIDECAR_UNAVAILABLE,
+                    "sidecar stop did not complete "
+                    "(state=stopping); manual restart required",
+                    retryable=True,
+                )
+            if self._state is SupervisorState.FAILED:
+                # FAILED recovers only via explicit restart()
+                # (which stops first): a plain start — e.g. a
+                # parallel ensure caller that checked STOPPED
+                # before the first start failed — must not silently
+                # retry and clear the restart budget.
+                raise SidecarError(
+                    ErrorCode.SIDECAR_UNAVAILABLE,
+                    f"sidecar_failed: "
+                    f"{self._last_error or 'unknown failure'}; "
+                    "manual restart required",
+                    retryable=True,
+                )
+            self._generation += 1
+            generation = self._generation
+            self._health_probe_failures = 0
+            self._recovery_blocked_by_survivor = False
+            self._cleanup_survivor_only = False
+            self._stop_event.clear()
+            self._restart_times.clear()
+            # cold_start_ms describes the installed child: a new
+            # start attempt (e.g. a manual restart that then fails)
+            # must not keep reporting the previous child's value
+            # beside FAILED/no child.
+            self.cold_start_ms = None
+        self._set_state(SupervisorState.STARTING)
+        try:
+            # One startup deadline for verify + spawn: verifying
+            # first with its own up-to-startup_timeout budget let
+            # a single start take ~2x the configured bound.
+            _started = time.monotonic()
+            self._startup_deadline = (
+                _started + self._config.startup_timeout_s)
+            try:
+                self._verify_node()
+                child = self._spawn_and_handshake()
+            finally:
+                self._startup_deadline = None
+            # cold_start_ms is assigned only once the child is
+            # installed, monitored and past the completion fence
+            # (below): assigning it here left the dead child's
+            # value standing beside FAILED/STOPPED when the latch
+            # or a monitor-start failure killed it right after.
+        except _SpawnAbortedByEstop:
+            # Emergency stop landed mid-spawn and the spawn
+            # aborted promptly (57B), fresh child already
+            # killed by the spawn containment. Land the
+            # completion-fence truth, not generic FAILED:
+            # latched STOPPED, clear-then-restart recovers. A
+            # kill survivor stays honest FAILED with the
+            # cleanup reaper, latched-branch twin below.
+            with self._lock:
+                latched = self._emergency_stopped
+                candidates = [self._child, self._spawning_child,
+                              *self._survivors]
+            survivor = next(
+                (c for c in candidates
+                 if self._survivor_alive(c)), None)
+            if survivor is not None:
+                with self._lock:
+                    self._child = survivor
+                    self._last_error = (
+                        f"sidecar child pid={survivor.proc.pid} "
+                        "did not die after kill; manual restart "
+                        "required")[:300]
+                self._set_state(SupervisorState.FAILED)
+                self._maybe_start_cleanup_monitor(
+                    generation, preserve_failed=False)
+            elif latched:
+                # The queued emergency_stop re-asserts the
+                # latch and no-ops over STOPPED; no installed
+                # child, so its metrics must not stand (48B).
+                self.cold_start_ms = None
+                self._node_version = None
+                self._set_state(SupervisorState.STOPPED)
+            else:
+                # Global stop only: latch-stop whatever stands
+                # exactly as the completion fence below does
+                # (re-entrant on the lifecycle lock).
+                self.emergency_stop()
+            raise
+        except _SpawnAbortedByStop:
+            # Plain stop landed mid-spawn and the spawn aborted
+            # promptly (58B), fresh child already killed by the
+            # spawn containment. Land STOPPED without the
+            # emergency latch; ever_started stands so
+            # ensure_running cannot lazily resurrect a first
+            # start the explicit stop already superseded (the
+            # queued stop then no-ops over STOPPED). A kill
+            # survivor stays honest FAILED with the cleanup
+            # reaper, estop-branch twin above.
+            with self._lock:
+                candidates = [self._child, self._spawning_child,
+                              *self._survivors]
+            survivor = next(
+                (c for c in candidates
+                 if self._survivor_alive(c)), None)
+            if survivor is not None:
+                with self._lock:
+                    self._child = survivor
+                    self._ever_started = True
+                    self._last_error = (
+                        f"sidecar child pid={survivor.proc.pid} "
+                        "did not die after kill; manual restart "
+                        "required")[:300]
+                self._set_state(SupervisorState.FAILED)
+                self._maybe_start_cleanup_monitor(
+                    generation, preserve_failed=False)
+            else:
+                self.cold_start_ms = None
+                self._node_version = None
+                with self._lock:
+                    self._ever_started = True
+                    self._last_error = (
+                        "sidecar stopped during startup; "
+                        "manual restart required")
+                self._set_state(SupervisorState.STOPPED)
+            raise
+        except Exception as exc:
+            with self._lock:
+                self._last_error = str(
+                    getattr(exc, "message", exc))[:300]
+            self._set_state(SupervisorState.FAILED)
+            # A spawn-failure kill survivor keeps being reaped
+            # automatically (cleanup only, FAILED truth preserved)
+            # instead of waiting for a manual restart to notice it
+            # eventually died.
+            self._maybe_start_cleanup_monitor(
+                generation, preserve_failed=True)
+            if isinstance(exc, SidecarError):
+                raise
+            # Malformed ready/handshake fields, broken token pipe,
+            # etc. must surface as the one startup error type, never
+            # as a raw ValueError/KeyError/BrokenPipeError leaking
+            # past callers that fail closed on SidecarError.
+            raise SidecarError(
+                ErrorCode.SIDECAR_STARTUP_FAILED,
+                f"sidecar startup failed: "
+                f"{type(exc).__name__}: {exc}",
+            ) from exc
+        except BaseException as exc:
+            with self._lock:
+                self._last_error = str(
+                    getattr(exc, "message", exc))[:300]
+            self._set_state(SupervisorState.FAILED)
+            # Cleanup reaper twin of the Exception landing
+            # above (102B): an interrupted start whose
+            # containment registered a kill survivor (verify
+            # or spawn) landed FAILED with no reaper owning
+            # it, so it stood until a manual restart noticed
+            # -- the Exception path already reaps it
+            # automatically, FAILED truth preserved.
+            with contextlib.suppress(Exception):
+                self._maybe_start_cleanup_monitor(
+                    generation, preserve_failed=True)
+            raise
+        try:
+            self._install_spawned_child(child, generation)
+        except SidecarError:
+            # Deliberate landed truth (latched / plain-stop
+            # fence, monitor-start failure): already STOPPED
+            # or FAILED with any survivor registered.
+            raise
+        except BaseException as exc:
+            # Interrupted install landing (104B): the spawn
+            # segment above lands verify/spawn interruptions
+            # honestly, but a Ctrl-C (any BaseException) in
+            # the post-spawn install segment -- the latched /
+            # plain-stop fence kill, descendant capture,
+            # monitor start -- rested in STARTING with the
+            # fresh child alive in no registry (pid=None,
+            # orphaned=[]) or installed with no monitor and
+            # needs_manual_restart=False, and manual restart
+            # spawned RUNNING beside the orphan. Register
+            # the child, land honest FAILED with the cleanup
+            # reaper owning it, then re-raise untouched; a
+            # plain Exception surfaces as the one startup
+            # error type, exactly as the spawn segment does.
+            with self._lock:
+                self._ever_started = True
+                if self._child is None or self._child is child:
+                    self._child = child
+                elif child not in self._survivors:
+                    self._survivors.append(child)
+                preserve_failed = not (
+                    self._emergency_stopped
+                    or self._spawn_stop_requested())
+                self._last_error = (
+                    f"sidecar child pid={child.proc.pid} start "
+                    f"interrupted after spawn: "
+                    f"{type(exc).__name__}: {exc}; manual "
+                    "restart required")[:300]
+            self._set_state(SupervisorState.FAILED)
+            with contextlib.suppress(Exception):
+                self._maybe_start_cleanup_monitor(
+                    generation, preserve_failed=preserve_failed)
+            if isinstance(exc, Exception):
+                raise SidecarError(
+                    ErrorCode.SIDECAR_STARTUP_FAILED,
+                    f"sidecar startup failed: "
+                    f"{type(exc).__name__}: {exc}",
+                ) from exc
+            raise
+        # Completion fence (the restart() fence twin): a crash or
+        # an emergency latch landing after RUNNING was set but
+        # before start() returns must not be reported as a
+        # successful start over a corpse / under the stop. A
+        # crash fails closed retryable while the monitor's
+        # bounded recovery proceeds (ensure_running waits); a
+        # latch latch-stops whatever came up.
+        with self._lock:
+            latched = self._emergency_stopped
+            superseded = (
+                self._child is not child
+                or child.proc.poll() is not None
+                or self._state is not SupervisorState.RUNNING)
+            state = self._state
+        if latched or self._global_estop_active():
+            self.emergency_stop()
+            raise SidecarError(
+                ErrorCode.SIDECAR_UNAVAILABLE,
+                "sidecar_emergency_stopped: restart required",
+                retryable=True,
+            )
+        if self._spawn_stop_requested():
+            # Plain stop landed after RUNNING was set but
+            # before start() delivered (58B): reporting a
+            # successful start would resurrect the sidecar
+            # past the stop until the queued stop ran.
+            # Stop here (re-entrant on the lifecycle lock;
+            # the queued stop then no-ops) and fail closed
+            # with the stopped reason.
+            self._stop_locked()
+            raise _SpawnAbortedByStop(
+                ErrorCode.SIDECAR_UNAVAILABLE,
+                "sidecar_stopped: stop requested during "
+                "startup; manual restart required",
+                retryable=True,
+            )
+        if superseded:
+            raise SidecarError(
+                ErrorCode.SIDECAR_UNAVAILABLE,
+                f"sidecar start superseded while in flight "
+                f"(state={state.value}); retry",
+                retryable=True,
+            )
+        self.cold_start_ms = (time.monotonic() - _started) * 1000.0
+
+    def _install_spawned_child(
+            self, child: _Child, generation: int) -> None:
+        """Install a spawned child and start its monitor.
+
+        Split out of _start_locked so the caller can land an
+        interruption in this segment honestly (104B); the
+        deliberate SidecarError fences inside already land
+        their own STOPPED/FAILED truth before raising.
+        """
+        with self._lock:
+            latched = self._emergency_stopped
+            if not latched:
+                self._child = child
+                self._last_error = None
+            self._ever_started = True
+        if latched:
+            # Emergency stop landed while this start was spawning
+            # (latch is set before emergency_stop waits on the
+            # lifecycle lock): never enter RUNNING or serve a
+            # health-ok window under the stop — kill the fresh
+            # child, land STOPPED, fail closed. Same stale check
+            # the monitor respawn path already makes.
+            killed = self._kill_child(child)
+            if not killed or not self._join_pump_threads(
+                    (child,)):
+                # Survivor under the latch (kill survivor, or
+                # pumps blocked on a pipe-holding descendant,
+                # 98B): keep it as the reported child in
+                # honest FAILED so restart() retries before
+                # spawning beside it -- never STOPPED with a
+                # live process hidden from status.
+                with self._lock:
+                    self._child = child
+                    self._last_error = (
+                        f"sidecar child pid={child.proc.pid} did not "
+                        "die after kill; manual restart required"
+                        if not killed else
+                        f"sidecar child pid={child.proc.pid} pipes "
+                        "still held after kill (pump threads "
+                        "alive); manual restart required"
+                    )[:300]
+                self._set_state(SupervisorState.FAILED)
+                self._maybe_start_cleanup_monitor(
+                    generation, preserve_failed=False)
+            else:
+                self._set_state(SupervisorState.STOPPED)
+            raise SidecarError(
+                ErrorCode.SIDECAR_UNAVAILABLE,
+                "sidecar_emergency_stopped: restart required",
+                retryable=True,
+            )
+        if self._spawn_stop_requested():
+            # Plain stop landed after the spawn segments'
+            # last poll but before install (58B completion
+            # fence twin): never enter RUNNING under it --
+            # kill the fresh child and land STOPPED exactly
+            # as the mid-spawn abort does.
+            killed = self._kill_child(child)
+            if not killed or not self._join_pump_threads(
+                    (child,)):
+                with self._lock:
+                    self._child = child
+                    self._ever_started = True
+                    self._last_error = (
+                        f"sidecar child pid={child.proc.pid} did "
+                        "not die after kill; manual restart "
+                        "required"
+                        if not killed else
+                        f"sidecar child pid={child.proc.pid} pipes "
+                        "still held after kill (pump threads "
+                        "alive); manual restart required")[:300]
+                self._set_state(SupervisorState.FAILED)
+                self._maybe_start_cleanup_monitor(
+                    generation, preserve_failed=False)
+            else:
+                self.cold_start_ms = None
+                self._node_version = None
+                with self._lock:
+                    self._ever_started = True
+                    self._last_error = (
+                        "sidecar stopped during startup; "
+                        "manual restart required")
+                self._set_state(SupervisorState.STOPPED)
+            raise _SpawnAbortedByStop(
+                ErrorCode.SIDECAR_UNAVAILABLE,
+                "sidecar_stopped: stop requested during "
+                "startup; manual restart required",
+                retryable=True,
+            )
+        self._capture_descendants(child.proc)
+        with self._lock:
+            # Bless this install under the current stop
+            # generation (63B): a stop intent landing after
+            # this point is pending against the child and
+            # refuses later callers at entry; a manual
+            # restart entered after that stop re-blesses.
+            self._child_stop_generation = self._stop_generation
+            # Emergency twin (68B): only a manual install
+            # blesses; a monitor respawn inherits, so a
+            # queued emergency kill predating the manual
+            # recovery stands down while a fresher latch
+            # (higher generation) still stops.
+            self._child_emergency_generation = (
+                self._emergency_generation)
+            # A manual install is the explicit recovery from
+            # a landed pre-first-start stop (71B).
+            self._stopped_before_first_start = False
+        self._set_state(SupervisorState.RUNNING)
+        self._monitor = threading.Thread(
+            target=self._monitor_loop,
+            args=(generation,),
+            name="dual-engine-sidecar-monitor",
+            daemon=True,
+        )
+        try:
+            self._monitor.start()
+        except Exception as exc:
+            # RUNNING without a monitor would never recover from a
+            # crash and would report running until the child died,
+            # then restarting forever with no recovery surface.
+            # Kill the child (survivor stays reported) and land
+            # honest FAILED instead.
+            self._monitor = None
+            killed = self._kill_child(child)
+            if killed:
+                self._join_pump_threads((child,))
+            with self._lock:
+                self._last_error = (
+                    f"sidecar monitor failed to start: {exc}"
+                    + ("" if killed else
+                       f"; child pid={child.proc.pid} did not die "
+                       "after kill"))[:300]
+            self._set_state(SupervisorState.FAILED)
+            self._maybe_start_cleanup_monitor(
+                generation, preserve_failed=True)
+            raise SidecarError(
+                ErrorCode.SIDECAR_STARTUP_FAILED,
+                f"sidecar monitor failed to start: {exc}",
+            ) from exc
+
+    def stop(self) -> None:
+        # Intent first, before queueing on the lifecycle lock
+        # (58B, latch-first twin): an in-flight manual spawn
+        # polls this generation and aborts promptly instead
+        # of keeping the fresh process alive for the whole
+        # startup window while this stop's kill queues behind
+        # it; a start/restart queued ahead of this stop
+        # refuses at its post-acquire fence. The stop below
+        # then kills whatever stands (or no-ops over the
+        # STOPPED the abort landed).
+        with self._lock:
+            self._stop_generation += 1
+            stop_generation = self._stop_generation
+            self._queued_stop_generation = stop_generation
+        # _stop_queued owns clearing the queued intent: on a
+        # queued interruption it transfers the kill (and the
+        # intent) to a deferred owner instead (103B).
+        self._stop_queued(stop_generation)
+
+    def _defer_interrupted_queued_kill(
+            self, name: str,
+            target: Callable[[], None]) -> None:
+        """Hand an interrupted queued kill to a tracked owner.
+
+        A stop / emergency stop interrupted while still
+        queued behind the lifecycle lock (103B) had already
+        landed its intent/latch -- callers refused -- yet
+        nobody ever performed the kill once the holder
+        released: the child stood RUNNING (emergency:
+        RUNNING under the latch) indefinitely. The deferred
+        owner re-runs the same queued body under the
+        original generation, so the 67B/68B stand-down
+        fences still decide against a recovery restart
+        entered after the intent; tracked as an aux thread
+        (94B), so is_fully_stopped never reads clean while
+        the kill is still pending. A failed thread start
+        leaves the intent standing for the manual surface,
+        exactly the pre-103B truth, never a silent clear.
+        """
+        try:
+            self._start_aux_thread(name, target)
+        except BaseException:
+            # Interrupted start twin (106B): the aux ledger
+            # entry is already removed by _start_aux_thread
+            # when the thread never started, and the caller
+            # re-raises the original queued interruption --
+            # swallowing this second one here keeps that
+            # truth (intent standing, manual surface)
+            # instead of replacing it with no owner at all.
+            logger.exception(
+                "dual-engine sidecar deferred queued kill "
+                "failed to start; intent stays standing")
+
+    def _stop_queued(self, stop_generation: int, *,
+                     deferred: bool = False) -> None:
+        kill_started = False
+        acquired = False
+        transferred = False
+        try:
+            self._lifecycle_lock.acquire()
+            acquired = True
+            with self._lock:
+                # >=, not ==: a second stop queued behind
+                # this one bumps the generation again before
+                # the recovery install, which then blesses
+                # under that later value -- still entered
+                # after this stop, so this stop stands down
+                # and the later stop's own fence decides.
+                superseded = (
+                    self._child_stop_generation is not None
+                    and self._child_stop_generation
+                    >= stop_generation)
+            if superseded:
+                # A manual restart entered after this stop
+                # intent won the lock ahead of the queued
+                # kill and already recovered (67B): its
+                # install is blessed at or after this stop's
+                # generation, which no earlier install can
+                # carry (entered-before spawns abort at the
+                # 58B fence before blessing, monitor respawns
+                # never re-bless, start entered after the
+                # intent refuses, 64B). The restart is the
+                # later lifecycle action and wins, exactly
+                # as this stop would have won over a restart
+                # queued ahead of it; killing the recovered
+                # child here undid a restart that already
+                # reported ok. A fresh stop bumps a new
+                # generation and still stops.
+                return
+            kill_started = True
+            self._stop_locked()
+        except BaseException:
+            if not kill_started and not deferred:
+                # Interrupted while queued (103B): transfer
+                # the kill and the queued intent to the
+                # deferred owner, then re-raise untouched.
+                # An interruption inside the kill itself is
+                # 101B's FAILED landing, never a retry here.
+                transferred = True
+                self._defer_interrupted_queued_kill(
+                    "dual-engine-sidecar-deferred-stop",
+                    lambda: self._stop_queued(
+                        stop_generation, deferred=True))
+            raise
+        finally:
+            if acquired:
+                self._lifecycle_lock.release()
+            if not transferred:
+                with self._lock:
+                    # Clear only our own intent: a later stop
+                    # queued behind this one owns the field
+                    # now and its intent must stay standing
+                    # until its own body lands or stands
+                    # down (70B).
+                    if (self._queued_stop_generation
+                            == stop_generation):
+                        self._queued_stop_generation = None
+
+    def _stop_locked(self, *, preserve_failed: bool = True,
+                     force: bool = False) -> None:
+        with self._lock:
+            was_failed = self._state is SupervisorState.FAILED
+        try:
+            self._stop_locked_inner(
+                preserve_failed=preserve_failed, force=force)
+        except BaseException as exc:
+            # Interrupted stop landing (101B): _start_locked
+            # already lands honest FAILED on BaseException,
+            # but a stop interrupted in its drain (Ctrl-C
+            # during restart's stop-first, plain stop or
+            # emergency force-kill alike) rested in STOPPING
+            # with the old child alive and
+            # needs_manual_restart=False -- no manual surface,
+            # ensure only timing out, and start() spawning
+            # beside the live child. Land FAILED with the
+            # cleanup reaper owning any survivor (its landing
+            # preserves a pre-stop FAILED truth exactly as
+            # the survivor landing below does), then re-raise
+            # the original interruption untouched.
+            with self._lock:
+                generation = self._generation
+                self._last_error = (
+                    f"sidecar stop interrupted "
+                    f"({type(exc).__name__}); manual restart "
+                    "required")[:300]
+            self._set_state(SupervisorState.FAILED)
+            with contextlib.suppress(Exception):
+                self._maybe_start_cleanup_monitor(
+                    generation,
+                    preserve_failed=was_failed and preserve_failed)
+            raise
+
+    def _stop_locked_inner(self, *, preserve_failed: bool = True,
+                           force: bool = False) -> None:
+        with self._lock:
+            if preserve_failed and not self._ever_started:
+                # This stop body is actually landing (a queued
+                # stop standing down to a later recovery never
+                # reaches here, 67B) before any install: the
+                # intent must stand after it completes (71B),
+                # not evaporate back to lazy not_started.
+                # restart()'s internal stop passes
+                # preserve_failed=False and never sets it.
+                self._stopped_before_first_start = True
+            # Group/descendant-aware, not poll-only (81B): a
+            # dead-proc survivor (or reported child) whose
+            # captured setsid grandchild still lived read as
+            # fully stopped here, so stop() returned success
+            # without ever sweeping the orphan.
+            live_candidates = [
+                c for c in (self._child, *self._survivors)
+                if self._survivor_alive(c)]
+            if (self._state is SupervisorState.STOPPED
+                    and not live_candidates
+                    and self._spawning_child is None):
+                return
+            # Fence the current monitor/respawn before anything
+            # else: whatever it spawns from here is stale.
+            self._generation += 1
+            generation = self._generation
+            self._health_probe_failures = 0
+            self._recovery_blocked_by_survivor = False
+            self._cleanup_survivor_only = False
+            child = self._child
+            spawning = self._spawning_child
+            survivors = list(self._survivors)
+            was_failed = self._state is SupervisorState.FAILED
+        self._set_state(SupervisorState.STOPPING)
+        self._stop_event.set()
+        # Kill an in-flight respawn spawn first: returning STOPPED
+        # while it is still handshaking alive (join timeout was
+        # shorter than the startup timeout) left a live orphan
+        # beside the reported truth, and a following restart ran
+        # two children at once. Killing it makes the monitor's
+        # spawn fail fast and exit through the stale fence.
+        spawning_ok = True
+        if spawning is not None and spawning is not child:
+            spawning_ok = self._kill_child(spawning)
+        # Emergency stop force-kills instead of draining: the
+        # sidecar is stateless with nothing to flush, the
+        # in-flight verdict is fenced off either way, and the
+        # graceful path held the lifecycle lock for the server's
+        # 3s drain timer (in-flight call) or ~7s of RPC-timeout +
+        # grace + SIGTERM waits (wedged child) before manual
+        # recovery could even start. Plain stop/restart keep the
+        # graceful drain.
+        shutdown_ok = True
+        if child is not None:
+            shutdown_ok = (self._kill_child(child) if force
+                           else self._shutdown_child(child))
+        survivors_ok = True
+        for survivor in survivors:
+            if survivor is not child and survivor is not spawning:
+                survivors_ok = (
+                    (self._kill_child(survivor) if force
+                     else self._shutdown_child(survivor))
+                    and survivors_ok)
+        monitor = self._monitor
+        if monitor is not None and monitor is not threading.current_thread():
+            # Bound covers a spawn handshake, a health probe and a
+            # kill wait: a shorter join could return STOPPED with
+            # the monitor still about to install/kill a child.
+            monitor.join(timeout=(
+                self._config.startup_timeout_s
+                + self._config.health_probe_timeout_s
+                + self._config.shutdown_grace_s + 7))
+        if monitor is not None and monitor.is_alive() and (
+                monitor is not threading.current_thread()):
+            # Monitor/respawn did not exit inside its bound: honest
+            # FAILED, never STOPPED over a possibly-live spawn.
+            with self._lock:
+                self._last_error = (
+                    "sidecar monitor/respawn did not exit after "
+                    "stop; manual restart required")[:300]
+            self._set_state(SupervisorState.FAILED)
+            return
+        # Pumps join boundedly before any clean landing (95B):
+        # a dead child's pipes EOF at once, but a pump still
+        # blocked after the bound is reading a pipe an
+        # uncaptured descendant holds -- landing STOPPED over
+        # it reported fully-stopped clean beside the live
+        # orphan. Still-alive pumps take the honest FAILED
+        # landing below with the child retained.
+        pumps_ok = self._join_pump_threads(
+            (child, spawning, *survivors))
+        with self._lock:
+            # Survivors standing now, group-aware (81B): the
+            # snapshot above can miss one the monitor appended
+            # during this stop (stale-respawn survivor), and a
+            # poll-only retention dropped a dead-proc survivor
+            # whose captured grandchild still lived -- the
+            # cleanup monitor then landed STOPPED over the
+            # orphan it never knew about.
+            retained = [
+                c for c in self._survivors
+                if self._survivor_alive(c)]
+        if not (shutdown_ok and spawning_ok and survivors_ok
+                and pumps_ok) \
+                or retained:
+            # A child survived SIGKILL (unkillable/D-state): honest
+            # FAILED with the manual-restart surface, survivor kept
+            # so a later stop/restart retries the kill — never
+            # stuck STOPPING, never a second child beside the
+            # survivor, never a raw TimeoutExpired out of stop().
+            candidates = (child, spawning, *survivors, *retained)
+            survivor = next(
+                (c for c in candidates
+                 if c is not None and c.proc.poll() is None),
+                # Descendant-only survivor: the child itself is
+                # dead but its captured grandchild survived the
+                # sweep; keep that child reported so restart
+                # retries the sweep instead of StopIteration.
+                next(
+                    (c for c in candidates
+                     if self._survivor_alive(c)),
+                    next(c for c in candidates if c is not None)))
+            with self._lock:
+                self._child = survivor
+                self._monitor = None
+                self._survivors = [
+                    c for c in self._survivors
+                    if c is not survivor
+                    and self._survivor_alive(c)]
+                # Pump-only failure (95B): every process sweep
+                # read clean, so "did not die" would be the
+                # wrong cause -- the pipes are still held.
+                self._last_error = (
+                    f"sidecar child pid={survivor.proc.pid} pipes "
+                    "still held after stop (pump threads alive); "
+                    "manual restart required"
+                    if not pumps_ok and shutdown_ok and spawning_ok
+                    and survivors_ok and not retained
+                    else
+                    f"sidecar child pid={survivor.proc.pid} did not "
+                    "die after kill; manual restart required")[:300]
+            self._set_state(SupervisorState.FAILED)
+            # Keep reaping automatically (cleanup only: stop /
+            # emergency intent stands, never a respawn) so the
+            # survivor's eventual death clears FAILED on its own
+            # instead of waiting for a manual restart to retry a
+            # kill that may have become possible long before.
+            self._maybe_start_cleanup_monitor(
+                generation,
+                preserve_failed=was_failed and preserve_failed)
+            return
+        with self._lock:
+            self._child = None
+            self._monitor = None
+            # No child is installed after a clean stop: its
+            # cold-start/version must not stand in status as if
+            # current (48B; 20B recovery-clear twin, stop face).
+            self.cold_start_ms = None
+            self._node_version = None
+            self._survivors = [
+                c for c in self._survivors
+                if self._survivor_alive(c)]
+        # A plain stop must not erase FAILED: stopped-after-failed-
+        # first-start used to report needs_manual_restart=False and
+        # let ensure silently retry, contradicting FAILED's
+        # manual-restart-only recovery. Only restart()'s internal
+        # stop clears it (preserve_failed=False).
+        self._set_state(
+            SupervisorState.FAILED
+            if was_failed and preserve_failed
+            else SupervisorState.STOPPED)
+
+    def __enter__(self) -> SidecarSupervisor:
+        self.start()
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        self.stop()
+
+    # -- calls ----------------------------------------------------------------
+
+    def call(
+        self,
+        method: str,
+        params: dict[str, Any] | None = None,
+        *,
+        timeout_s: float | None = None,
+        cancel_event: threading.Event | None = None,
+        space_id: str | None = None,
+        _control: bool = False,
+        _expected_child: _Child | None = None,
+    ) -> dict[str, Any]:
+        if method == "shutdown":
+            # Lifecycle is stop()/restart()/emergency_stop() only.
+            # Delivering the shutdown RPC on this decision surface
+            # (the facade passes raw IPC names through) killed the
+            # child, the monitor respawned it against the restart
+            # budget, and a handful of calls exhausted the budget
+            # into FAILED/manual-restart -- every判定 paused with
+            # no emergency stop involved. The supervisor's own
+            # graceful shutdown calls the client directly and is
+            # unaffected.
+            raise SidecarError(
+                ErrorCode.METHOD_UNKNOWN,
+                "method 'shutdown' is not callable: sidecar "
+                "lifecycle belongs to stop()/restart()/"
+                "emergency_stop(), not the decision surface",
+            )
+        # Default supervisor under the process-wide stop: fail
+        # closed even if latching this supervisor failed and
+        # the child is still alive serving.
+        self._raise_if_global_estop()
+        with self._lock:
+            if self._emergency_stopped:
+                raise SidecarError(
+                    ErrorCode.SIDECAR_UNAVAILABLE,
+                    "sidecar_emergency_stopped: restart required",
+                    retryable=True,
+                )
+            child = self._child
+            state = self._state
+            stop_generation_at_entry = self._stop_generation
+            stop_intent_pending = (
+                self._queued_stop_unfulfilled_locked()
+                or (self._child_stop_generation is not None
+                    and self._child_stop_generation
+                    != self._stop_generation))
+        if stop_intent_pending:
+            # Entered after the plain stop intent landed
+            # (63B), kill still queued and child still
+            # RUNNING: refuse at entry like the latch
+            # above, never serve a decision (or a healthy
+            # control verdict, health/handshake ride this
+            # surface) past the standing stop.
+            raise _CallAbortedByStop(
+                ErrorCode.SIDECAR_UNAVAILABLE,
+                "sidecar_stopped: stop requested; "
+                "manual restart required",
+                retryable=True,
+            )
+        if _expected_child is not None and child is not _expected_child:
+            # The bounded control slot was counted against the
+            # captured child (91B); serving a respawned child
+            # under that slot let a flood straddling a respawn
+            # exceed the new child's cap (93B). Fail closed
+            # retryable; the caller re-enters against the
+            # current child and its own slot.
+            raise SidecarError(
+                ErrorCode.SIDECAR_UNAVAILABLE,
+                f"sidecar call superseded while in flight "
+                f"(state={state.value}); retry",
+                retryable=True,
+            )
+        if child is None or child.client is None or state is not (
+            SupervisorState.RUNNING
+        ):
+            raise SidecarError(
+                ErrorCode.SIDECAR_UNAVAILABLE,
+                f"sidecar is not running (state={state.value})",
+                retryable=True,
+            )
+        timeout = (timeout_s if timeout_s is not None
+                   else self._config.request_timeout_s)
+        if isinstance(timeout, bool) \
+                or not isinstance(timeout, (int, float)) \
+                or not math.isfinite(timeout) or timeout <= 0 \
+                or timeout > _MAX_DURATION_S:
+            # Refused here, before queueing or connecting: an
+            # absurd finite timeout (1e308) overflowed platform
+            # time_t in the client's socket wait and leaked a raw
+            # OverflowError instead of this ValueError.
+            raise ValueError(
+                f"timeout_s must be positive and finite "
+                f"(<= {_MAX_DURATION_S:g})")
+        # Queue for a call slot inside this call's own deadline
+        # instead of opening a connection past the sidecar's
+        # connection cap. Control-plane calls (health/handshake)
+        # bypass the queue on the headroom below the server cap.
+        queue_deadline = None
+        slot_held = False
+        if not _control:
+            queue_deadline = time.monotonic() + timeout
+            while not self._call_slots.acquire(timeout=0.05):
+                # A stop landing while queued (53B): fail fast
+                # with its true reason instead of waiting out
+                # the whole deadline behind wedged slots and
+                # then being sent under the stop when one frees
+                # (only delivery was fenced). Estop before
+                # cancel, as at the delivery fence.
+                self._raise_if_global_estop()
+                if self.emergency_stopped:
+                    raise SidecarError(
+                        ErrorCode.SIDECAR_UNAVAILABLE,
+                        "sidecar_emergency_stopped: restart "
+                        "required",
+                        retryable=True,
+                    )
+                # Plain stop twin (60B): estop first, then the
+                # stop intent, then cancel, as at delivery.
+                self._raise_if_call_stop(
+                    stop_generation_at_entry)
+                if cancel_event is not None \
+                        and cancel_event.is_set():
+                    raise SidecarCancelled()
+                if time.monotonic() >= queue_deadline:
+                    raise SidecarTimeout(
+                        f"sidecar method {method!r} exceeded "
+                        f"{timeout:.3f}s waiting for a call slot")
+            # Slot in hand from here (105B): the recheck
+            # segment below calls the user-supplied
+            # global-estop probe before the try/finally
+            # that releases the slot, so a probe error
+            # or a Ctrl-C landing there leaked the slot
+            # forever -- the semaphore is built only in
+            # __init__ and neither stop() nor restart()
+            # resets it, wedging every later decision
+            # call behind the queue timeout beside a
+            # healthy child. One release point for every
+            # exit from the segment, re-raised untouched;
+            # the refusal branches below no longer release
+            # on their own.
+            slot_held = True
+            try:
+                # The child/state may have moved while queued: never
+                # send on the captured child if it was superseded,
+                # and never send at all under a stop / cancellation
+                # that landed in the acquire window (53B: the local
+                # latch was re-checked here, the global stop and
+                # cancel were not).
+                with self._lock:
+                    emergency = self._emergency_stopped
+                    current = self._child
+                    state = self._state
+                global_estop = self._global_estop_active()
+                with self._lock:
+                    stop_requested = (
+                        self._stop_generation
+                        != stop_generation_at_entry)
+                if global_estop or emergency or stop_requested \
+                        or current is None \
+                        or current.client is None \
+                        or state is not SupervisorState.RUNNING:
+                    raise SidecarError(
+                        ErrorCode.SIDECAR_UNAVAILABLE,
+                        "sidecar_emergency_stopped: global emergency "
+                        "stop active; 先解除急停，再重启双引擎"
+                        if global_estop else
+                        "sidecar_emergency_stopped: restart required"
+                        if emergency else
+                        "sidecar_stopped: stop requested while call "
+                        "in flight; manual restart required"
+                        if stop_requested else
+                        f"sidecar is not running (state={state.value})",
+                        retryable=True,
+                    )
+                if cancel_event is not None and cancel_event.is_set():
+                    raise SidecarCancelled()
+                child = current
+                timeout = max(
+                    0.001, queue_deadline - time.monotonic())
+            except BaseException:
+                self._call_slots.release()
+                raise
+        try:
+            # Control-plane calls are already hard-bounded with
+            # a circuit breaker by health()/handshake()
+            # (_run_bounded); bounding again here would end the
+            # outer thread at the inner deadline and release
+            # the breaker while the client is still wedged.
+            result = (
+                child.client.call(
+                    method, params, timeout_s=timeout,
+                    cancel_event=cancel_event, space_id=space_id)
+                if _control else
+                self._call_client_bounded(
+                    child, method, params, timeout, cancel_event,
+                    space_id, stop_generation_at_entry))
+        except SidecarError as exc:
+            # The fence applies to failures too: an emergency
+            # force-kill / stop / restart landing mid-call breaks
+            # the connection, and the caller must get that true
+            # reason (emergency/superseded, retryable), not a bare
+            # connection-closed error it cannot act on. A caller
+            # cancellation stays a cancellation.
+            if not isinstance(
+                    exc, (SidecarCancelled, _CallAbortedByStop)):
+                self._raise_if_call_superseded(child)
+            raise
+        finally:
+            if slot_held:
+                self._call_slots.release()
+        self._raise_if_call_superseded(child)
+        if cancel_event is not None and cancel_event.is_set():
+            # Delivery fence (42B): the superseded fence above
+            # re-checks estop/stop/restart, but a cancel landing
+            # during that check segment was still delivered the
+            # verdict. Estop/superseded ran first, so a stop in
+            # the same window still reports its true reason;
+            # only this caller's result is abandoned as cancelled.
+            raise SidecarCancelled()
+        return result
+
+    def _call_client_bounded(self, child, method, params, timeout,
+                             cancel_event, space_id,
+                             stop_generation_at_entry):
+        """Hard-bound one decision call past the client deadline.
+
+        health()/handshake() already abandon a wedged client
+        call at request_timeout + grace (29B/30B); the decision
+        surface trusted the client deadline alone, so a client
+        hung past it blocked its caller forever and held its
+        call slot -- 48 such hangs wedged every判定 behind the
+        queue. Run the client call on a daemon thread and
+        abandon it at timeout + grace with SidecarTimeout; the
+        caller's slot is released by call()'s finally, the
+        abandoned thread's late result is discarded, and the
+        server connection cap still bounds the wire. Concurrent
+        legitimate decision calls are the normal case, unlike
+        the control plane, so there is no per-slot breaker --
+        but abandoned threads are capped per child at the
+        call-slot bound (90B): abandoning released the slot
+        with the hung thread tracked nowhere, so sequential
+        calls each spawned another hung thread, unbounded.
+        Past the cap, calls fail fast until abandoned threads
+        actually finish; a respawned child starts fresh.
+        In-flight calls reserve against the cap (92B): the
+        entry check alone let a concurrent wave all pass
+        under a nearly-full abandoned registry and abandon
+        together past the bound, so registration is atomic
+        with the check and abandoning moves the reservation
+        to the abandoned registry instead of adding to it.
+        """
+        box: dict[str, Any] = {}
+        entry: tuple[_Child, threading.Thread] | None = None
+
+        def run() -> None:
+            try:
+                box["result"] = child.client.call(
+                    method,
+                    params,
+                    timeout_s=timeout,
+                    cancel_event=cancel_event,
+                    space_id=space_id,
+                )
+            except BaseException as exc:  # noqa: BLE001 - re-raised
+                box["error"] = exc
+            finally:
+                # Self-remove on finish (89B/90B): a finished
+                # abandoned entry retained the dead child until
+                # some later call pruned it. ``done`` under the
+                # same lock closes the register race -- an
+                # abandon landing as the thread finishes either
+                # registers before this discard or sees done.
+                with self._lock:
+                    box["done"] = True
+                    self._abandoned_calls = [
+                        candidate
+                        for candidate in self._abandoned_calls
+                        if candidate is not entry]
+                    self._inflight_calls = [
+                        candidate
+                        for candidate in self._inflight_calls
+                        if candidate is not entry]
+
+        thread = threading.Thread(
+            target=run, name="dual-engine-call", daemon=True)
+        entry = (child, thread)
+        # Cap check and reservation in the one lock segment
+        # (92B, 91B twin): checking abandoned alone and
+        # registering only at abandon time let a concurrent
+        # wave each pass under the standing count.
+        with self._lock:
+            standing = sum(
+                1 for entry_child, entry_thread
+                in self._abandoned_calls
+                if entry_child is child
+                and entry_thread.is_alive()) + sum(
+                1 for entry_child, _entry_thread
+                in self._inflight_calls
+                if entry_child is child)
+            if standing >= _MAX_CONCURRENT_CALLS:
+                raise SidecarTimeout(
+                    f"sidecar method {method!r} circuit breaker "
+                    f"open: {standing} abandoned/in-flight calls "
+                    "already at the bound")
+            self._inflight_calls.append(entry)
+        try:
+            thread.start()
+        except BaseException:
+            # Interrupted start (106B): a Ctrl-C in
+            # Thread.start() bypassed the Exception-only
+            # cleanup and left the reservation standing
+            # forever -- counted against the cap and
+            # is_fully_stopped although the thread never
+            # ran. Remove only when it truly never
+            # started; a thread that did start self-removes
+            # on finish (89B) and stands until then.
+            if thread.ident is None:
+                with self._lock:
+                    self._inflight_calls = [
+                        candidate
+                        for candidate in self._inflight_calls
+                        if candidate is not entry]
+            raise
+
+        def register_abandoned() -> None:
+            # Move the reservation, never add to it (92B):
+            # the entry leaves _inflight_calls in the same
+            # lock segment that lands it in _abandoned_calls,
+            # so the standing count the cap checks is exact
+            # at every instant. ``done`` (set under this lock
+            # by the finishing thread) closes the race with a
+            # thread finishing as its caller abandons it.
+            with self._lock:
+                if not box.get("done") and not any(
+                        candidate is entry
+                        for candidate in self._abandoned_calls):
+                    self._abandoned_calls.append(entry)
+                self._inflight_calls = [
+                    candidate
+                    for candidate in self._inflight_calls
+                    if candidate is not entry]
+        # Cancellation abandons promptly too (32B): queueing
+        # already honoured cancel_event, but this wait joined
+        # for the full timeout + grace, so a cancelled caller
+        # stayed blocked and held its slot behind a wedged
+        # client. The abandoned thread's late result is
+        # discarded exactly as at the hard deadline.
+        deadline = time.monotonic() + timeout + 0.5
+        try:
+            self._await_call_thread(
+                thread, deadline, cancel_event,
+                stop_generation_at_entry)
+        except BaseException:
+            register_abandoned()
+            raise
+        if thread.is_alive():
+            register_abandoned()
+            raise SidecarTimeout(
+                f"sidecar method {method!r} exceeded "
+                f"{timeout + 0.5:.3f}s hard deadline")
+        if "error" in box:
+            raise box["error"]
+        return box.get("result")
+
+    def _await_call_thread(self, thread, deadline, cancel_event,
+                           stop_generation_at_entry) -> None:
+        while thread.is_alive():
+            # Emergency stop abandons promptly too (56B),
+            # estop before cancel as at the delivery fence:
+            # this wait polled cancel only, so a stop landing
+            # behind a wedged client held the caller (and its
+            # call slot) for the whole timeout + grace before
+            # the delivery fence refused. The abandoned
+            # thread's late result is discarded exactly as at
+            # cancel; call()'s finally releases the slot.
+            self._raise_if_emergency_inflight()
+            # Plain stop twin (60B), estop first as above:
+            # abandoning discards the late result exactly as
+            # at cancel, and call()'s finally releases the
+            # slot for the stop/restart that follows.
+            self._raise_if_call_stop(stop_generation_at_entry)
+            if cancel_event is not None and cancel_event.is_set():
+                raise SidecarCancelled()
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                break
+            thread.join(timeout=min(0.05, remaining))
+
+    def _raise_if_call_superseded(self, child: _Child) -> None:
+        """Completion fence: an emergency stop / explicit stop /
+        manual restart that landed while a call was in flight
+        supersedes its outcome. Without this re-check a decision
+        would be delivered (and acted on) after the latch/stop/
+        new child already took over, and a force-killed call
+        would report a bare connection error. Fail closed
+        retryable; the caller re-decides against current state."""
+        with self._lock:
+            emergency = self._emergency_stopped
+            superseded = (
+                self._child is not child
+                or child.proc.poll() is not None
+                or self._state is not SupervisorState.RUNNING)
+            state = self._state
+        if self._global_estop_active():
+            # Global stop triggered while in flight and latching
+            # this supervisor failed (or has not landed): the
+            # verdict must not be delivered under the stop.
+            raise SidecarError(
+                ErrorCode.SIDECAR_UNAVAILABLE,
+                "sidecar_emergency_stopped: global emergency stop "
+                "active; 先解除急停，再重启双引擎",
+                retryable=True,
+            )
+        if emergency:
+            raise SidecarError(
+                ErrorCode.SIDECAR_UNAVAILABLE,
+                "sidecar_emergency_stopped: restart required",
+                retryable=True,
+            )
+        if self._stop_intent_pending():
+            # Plain stop intent landed while this call was
+            # in flight but it finished before the bounded
+            # wait's next poll (60B), kill still queued and
+            # child still RUNNING so superseded below reads
+            # False: never deliver the verdict past the
+            # standing stop (63B delivery twin).
+            raise _CallAbortedByStop(
+                ErrorCode.SIDECAR_UNAVAILABLE,
+                "sidecar_stopped: stop requested while call "
+                "in flight; manual restart required",
+                retryable=True,
+            )
+        if superseded:
+            raise SidecarError(
+                ErrorCode.SIDECAR_UNAVAILABLE,
+                f"sidecar call superseded while in flight "
+                f"(state={state.value}); retry",
+                retryable=True,
+            )
+
+    def health(self, *, cancel_event: threading.Event | None = None) -> dict[str, Any]:
+        # Hard-bounded: the client deadline bounds the socket
+        # work, but a health call hung past it (wedged client /
+        # parse layer) blocked restart() under the lifecycle
+        # lock indefinitely. Abandon at request_timeout + grace
+        # with a timeout; later calls for the same child fail
+        # fast while the abandoned call is still stuck.
+        if cancel_event is not None and cancel_event.is_set():
+            raise SidecarCancelled()
+        with self._lock:
+            child = self._child
+            state = self._state
+            emergency = self._emergency_stopped
+            stop_intent_pending = (
+                self._queued_stop_unfulfilled_locked()
+                or (self._child_stop_generation is not None
+                    and self._child_stop_generation
+                    != self._stop_generation))
+            # Plain stop fence (61B): capture at entry, as
+            # decision calls do (60B); a stop landing while
+            # this control wait is in flight abandons it
+            # promptly instead of holding the caller for
+            # request_timeout + grace behind a wedged client.
+            stop_generation_at_entry = self._stop_generation
+        if child is None:
+            # No bounded slot exists without a child to count
+            # it against (93B): delegating to call(_control)
+            # here served unbounded on a respawn landing
+            # between capture and delegation, bypassing the
+            # 91B cap with the whole waiting flood. Fail fast
+            # with the same fences call() itself applies, in
+            # the same order -- global estop, latch, plain
+            # stop, then the honest not-running verdict.
+            self._raise_if_global_estop()
+            if emergency:
+                raise SidecarError(
+                    ErrorCode.SIDECAR_UNAVAILABLE,
+                    "sidecar_emergency_stopped: restart required",
+                    retryable=True,
+                )
+            if stop_intent_pending:
+                raise _CallAbortedByStop(
+                    ErrorCode.SIDECAR_UNAVAILABLE,
+                    "sidecar_stopped: stop requested; "
+                    "manual restart required",
+                    retryable=True,
+                )
+            raise SidecarError(
+                ErrorCode.SIDECAR_UNAVAILABLE,
+                f"sidecar is not running (state={state.value})",
+                retryable=True,
+            )
+        result = self._run_bounded(
+            "health", child,
+            lambda: self.call(
+                "health", {},
+                timeout_s=self._config.request_timeout_s,
+                cancel_event=cancel_event,
+                _control=True, _expected_child=child),
+            self._config.request_timeout_s + 0.5,
+            "health", cancel_event=cancel_event,
+            estop_abandon=True,
+            stop_generation=stop_generation_at_entry)
+        # Delivery fence (61B plain, 74B estop): a stop
+        # landing during the bounded call's return segment
+        # (its kill still queued, child still RUNNING) must
+        # not deliver a healthy verdict past it. The wait
+        # polls the estop (56B), but the return segment
+        # after it only fenced plain stop then cancel, so a
+        # latch / global stop landing there was still
+        # handed ok -- the call/ensure/restart delivery
+        # fences all re-check the estop. Estop first (its
+        # true reason wins), then plain stop, then cancel.
+        self._raise_if_emergency_inflight()
+        self._raise_if_call_stop(stop_generation_at_entry)
+        if cancel_event is not None and cancel_event.is_set():
+            # Delivery fence (43B): cancel threaded into the
+            # bounded call, but a cancel landing during its
+            # return segment was still delivered a healthy
+            # verdict. Only this caller's result is abandoned.
+            raise SidecarCancelled()
+        return result
+
+    def handshake(self, *, cancel_event: threading.Event | None = None) -> dict[str, Any]:
+        # Hard-bounded like health() (thirtieth B): handshake is
+        # the other control-plane call and trusted the client
+        # deadline alone, so a wedged handshake hung its caller
+        # (computer-layer startup path) indefinitely and every
+        # retry piled up another hung call. Abandon at
+        # request_timeout + grace; later handshakes for the same
+        # child fail fast while the abandoned call is stuck.
+        # Cancel threaded like health (36B): facade health's
+        # handshake segment must abandon promptly, not wait out
+        # the hard deadline behind a wedged client.
+        if cancel_event is not None and cancel_event.is_set():
+            raise SidecarCancelled()
+        with self._lock:
+            child = self._child
+            state = self._state
+            emergency = self._emergency_stopped
+            stop_intent_pending = (
+                self._queued_stop_unfulfilled_locked()
+                or (self._child_stop_generation is not None
+                    and self._child_stop_generation
+                    != self._stop_generation))
+            # Plain stop fence (61B): capture at entry, as
+            # decision calls do (60B); a stop landing while
+            # this control wait is in flight abandons it
+            # promptly instead of holding the caller for
+            # request_timeout + grace behind a wedged client.
+            stop_generation_at_entry = self._stop_generation
+        if child is None:
+            # No bounded slot exists without a child to count
+            # it against (93B): delegating to call(_control)
+            # here served unbounded on a respawn landing
+            # between capture and delegation, bypassing the
+            # 91B cap with the whole waiting flood. Fail fast
+            # with the same fences call() itself applies, in
+            # the same order -- global estop, latch, plain
+            # stop, then the honest not-running verdict.
+            self._raise_if_global_estop()
+            if emergency:
+                raise SidecarError(
+                    ErrorCode.SIDECAR_UNAVAILABLE,
+                    "sidecar_emergency_stopped: restart required",
+                    retryable=True,
+                )
+            if stop_intent_pending:
+                raise _CallAbortedByStop(
+                    ErrorCode.SIDECAR_UNAVAILABLE,
+                    "sidecar_stopped: stop requested; "
+                    "manual restart required",
+                    retryable=True,
+                )
+            raise SidecarError(
+                ErrorCode.SIDECAR_UNAVAILABLE,
+                f"sidecar is not running (state={state.value})",
+                retryable=True,
+            )
+        result = self._run_bounded(
+            "handshake", child,
+            lambda: self.call(
+                "handshake", {},
+                timeout_s=self._config.request_timeout_s,
+                cancel_event=cancel_event,
+                _control=True, _expected_child=child),
+            self._config.request_timeout_s + 0.5,
+            "handshake", cancel_event=cancel_event,
+            estop_abandon=True,
+            stop_generation=stop_generation_at_entry)
+        # Delivery fence (61B plain, 74B estop): health
+        # twin above.
+        self._raise_if_emergency_inflight()
+        self._raise_if_call_stop(stop_generation_at_entry)
+        if cancel_event is not None and cancel_event.is_set():
+            # Delivery fence (43B): cancel threaded into the
+            # bounded call, but a cancel landing during its
+            # return segment was still delivered a healthy
+            # verdict. Only this caller's result is abandoned.
+            raise SidecarCancelled()
+        return result
+
+    def emergency_stop(self) -> bool:
+        """Kill the child and latch stopped: every later call fails
+        closed until :meth:`restart`. Desktop actions must not
+        outlive the global emergency stop.
+
+        Returns True when this stop's latch is the standing
+        truth, False when it stood down (68B) because a manual
+        restart entered after its latch already recovered --
+        callers reporting the outcome must not claim a latch
+        that never landed (69B)."""
+        # Latch first, before waiting on the lifecycle lock: callers
+        # fail closed immediately even while a concurrent restart is
+        # still spawning; the stop below then kills whatever came up.
+        latch_generation = self._latch_emergency_stop()
+        return self._emergency_stop_queued(latch_generation)
+
+    def _emergency_stop_queued(
+            self, latch_generation: int, *,
+            deferred: bool = False) -> bool:
+        kill_started = False
+        acquired = False
+        try:
+            self._lifecycle_lock.acquire()
+            acquired = True
+            with self._lock:
+                # >=, not ==: a second emergency stop queued
+                # behind this one bumps the generation again
+                # before the recovery install, which then
+                # blesses under that later value -- still
+                # entered after this stop, so this stop
+                # stands down and the later stop's own fence
+                # decides (67B plain-stop twin).
+                superseded = (
+                    self._child_emergency_generation is not None
+                    and self._child_emergency_generation
+                    >= latch_generation)
+            if superseded:
+                # A manual restart entered after this latch
+                # won the lock ahead of the queued kill and
+                # already recovered (68B): its install is
+                # blessed at or after this latch generation,
+                # which no earlier install can carry (a
+                # restart entered before the latch refuses
+                # or aborts before blessing, start/ensure
+                # never install under the latch, monitor
+                # respawns never re-bless). The restart is
+                # the later lifecycle action and wins;
+                # re-asserting the latch and killing the
+                # recovered child here undid a restart that
+                # already reported ok. A fresh emergency
+                # stop bumps a new generation and still
+                # latches and stops.
+                return False
+            # Re-assert inside the lock: a restart queued ahead of
+            # this stop may have cleared the latch while spawning;
+            # this stop is the later lifecycle action and its latch
+            # must be the final truth, not a cleared one that lets
+            # a plain start() resurrect the sidecar. The generation
+            # is NOT bumped again here: the first latch above
+            # already marks this stop as later than any restart
+            # entered before it, and bumping on re-assert made a
+            # manual recovery restart entered after the stop had
+            # already landed (STOPPED + needs_manual_restart)
+            # spuriously refuse when this queued re-assert ran
+            # between its entry capture and lock acquisition.
+            with self._lock:
+                self._emergency_stopped = True
+                if (self._state is not SupervisorState.FAILED
+                        or not self._last_error):
+                    self._last_error = "emergency stop latched"
+            kill_started = True
+            self._stop_locked(force=True)
+            return True
+        except BaseException:
+            if not kill_started and not deferred:
+                # Interrupted while queued (103B plain-stop
+                # twin): transfer the kill to the deferred
+                # owner under the ORIGINAL latch generation
+                # -- bumping a fresh latch there would kill
+                # a recovery restart entered after this
+                # stop instead of standing down to it (68B)
+                # -- then re-raise untouched. An interruption
+                # inside the kill itself is 101B's landing.
+                self._defer_interrupted_queued_kill(
+                    "dual-engine-sidecar-deferred-emergency-stop",
+                    lambda: self._emergency_stop_queued(
+                        latch_generation, deferred=True))
+            raise
+        finally:
+            if acquired:
+                self._lifecycle_lock.release()
+
+    def _refuse_restart_under_global_estop(self) -> None:
+        """Restart's global-estop fence (51B entry, 53B queued).
+
+        Latch-stop what exists and refuse, never respawn under
+        the stop; a never-started / failed-first-start
+        supervisor with nothing alive is not latched
+        (emergency_stop_default_sidecar twin: no lazy-start
+        poisoning, FAILED truth preserved). Re-entrant on the
+        lifecycle lock, so the queued twin can re-run it after
+        acquiring the lock it waited behind."""
+        if not self._global_estop_active():
+            return
+        with self._lock:
+            nothing_alive = (
+                not self._ever_started
+                and self._state in (SupervisorState.STOPPED,
+                                    SupervisorState.FAILED))
+        if not (nothing_alive and self.is_fully_stopped()):
+            self.emergency_stop()
+        self._raise_if_global_estop()
+        # The stop cleared between the check and the latch-stop:
+        # this restart was still entered/queued under it, so
+        # refuse retryable instead of respawning on a stale
+        # entry decision; the caller re-issues after the clear.
+        raise SidecarError(
+            ErrorCode.SIDECAR_UNAVAILABLE,
+            "sidecar_emergency_stopped: global emergency "
+            "stop active; 先解除急停，再重启双引擎",
+            retryable=True,
+        )
+
+    def restart(
+        self, *, cancel_event: threading.Event | None = None,
+    ) -> dict[str, Any]:
+        """Explicit manual recovery: clear the emergency-stop latch
+        and the restart budget, respawn, return health. This is the
+        only path out of FAILED/emergency; ensure_running never does
+        it silently. Serialized on the lifecycle lock: a double
+        click / concurrent restart waits and then restarts the
+        recovered child once more, never two children at once. A
+        caller cancelled while queued behind the lifecycle lock
+        abandons promptly and never respawns / clears the latch
+        for a caller that already left (34B); a global stop
+        landing while queued likewise refuses promptly with
+        the latch set, instead of waiting out the holder (55B)."""
+        if cancel_event is not None and cancel_event.is_set():
+            raise SidecarCancelled()
+        with self._lock:
+            stop_generation_at_entry = self._stop_generation
+        # Entry fence (51B): facade restart refuses a pre-active
+        # global stop before touching the supervisor, but direct
+        # restart() stopped and respawned a fresh child under
+        # the stop before its health fence latch-killed it. A
+        # stop landing mid-restart keeps the in-flight fences
+        # below.
+        self._refuse_restart_under_global_estop()
+        with self._lock:
+            latch_generation_at_entry = self._emergency_generation
+        self._acquire_lifecycle_queued(
+            cancel_event, latch_on_global_estop=True,
+            stop_generation_at_entry=stop_generation_at_entry,
+            emergency_generation_at_entry=(
+                latch_generation_at_entry))
+        previous = getattr(
+            self._spawn_stop_local, "generation", None)
+        self._spawn_stop_local.generation = (
+            stop_generation_at_entry)
+        try:
+            if cancel_event is not None and cancel_event.is_set():
+                raise SidecarCancelled()
+            # Queued twin (53B): a global stop landing while
+            # this restart waited behind the lifecycle lock
+            # bypassed the entry fence above and respawned a
+            # fresh child under the stop, which the health
+            # fence then latch-killed -- poisoning recovery
+            # after the stop cleared. Re-run the same fence
+            # now the lock is held, before clearing any latch.
+            self._refuse_restart_under_global_estop()
+            if self._spawn_stop_requested():
+                # Plain stop landed while this restart queued
+                # (58B): it is the later action and wins --
+                # never clear the latch or respawn past it.
+                # The queued stop then stops what stands; a
+                # restart entered after it recovers.
+                raise _SpawnAbortedByStop(
+                    ErrorCode.SIDECAR_UNAVAILABLE,
+                    "sidecar_stopped: stop requested while "
+                    "queued; manual restart required",
+                    retryable=True,
+                )
+            with self._lock:
+                if (self._emergency_stopped
+                        and self._emergency_generation
+                        != latch_generation_at_entry):
+                    # Emergency stop landed while this restart was
+                    # queued: it is the later action and wins. Only
+                    # a restart entered after the stop may clear
+                    # its latch (the manual recovery order).
+                    raise SidecarError(
+                        ErrorCode.SIDECAR_UNAVAILABLE,
+                        "sidecar_emergency_stopped: restart required",
+                        retryable=True,
+                    )
+                self._emergency_stopped = False
+                self._restart_times.clear()
+            self._stop_locked(preserve_failed=False)
+            self._start_locked()
+            with self._lock:
+                restarted_child = self._child
+            try:
+                # Cancel threaded into the health segment (37B):
+                # a caller cancelled during respawn abandons as
+                # SidecarCancelled instead of waiting out the
+                # health hard deadline / being reported ok.
+                result = self.health(cancel_event=cancel_event)
+            except SidecarError:
+                if self._emergency_stopped or (
+                        self._global_estop_active()):
+                    # Stop landed during this restart (health fence
+                    # refused): latch-stop whatever came up instead
+                    # of leaving it RUNNING unlatched under the
+                    # stop for the caller's post-check to miss —
+                    # the raise path skips that post-check.
+                    self.emergency_stop()
+                raise
+            if self._emergency_stopped or (
+                    self._global_estop_active()):
+                # Emergency stop landed after the health handshake
+                # but before this restart delivered its result:
+                # reporting ok would tell the caller (settings
+                # endpoint) the restart succeeded under the stop.
+                # Latch-stop here (re-entrant on the lifecycle
+                # lock; a queued stop then no-ops) and fail closed.
+                self.emergency_stop()
+                raise SidecarError(
+                    ErrorCode.SIDECAR_UNAVAILABLE,
+                    "sidecar_emergency_stopped: restart required",
+                    retryable=True,
+                )
+            if cancel_event is not None and cancel_event.is_set():
+                # Caller cancelled after the health handshake but
+                # before delivery (38B; 37B threaded cancel into
+                # the health segment only): abandon as cancelled
+                # instead of reporting restart ok to a caller that
+                # already left. The respawned child stays up --
+                # only this call's result is abandoned. The estop
+                # fence above runs first, so a stop landing in the
+                # same window still latch-stops the child.
+                raise SidecarCancelled()
+            with self._lock:
+                superseded = (
+                    self._child is not restarted_child
+                    or restarted_child is None
+                    or restarted_child.proc.poll() is not None
+                    or self._state is not SupervisorState.RUNNING)
+                state = self._state
+            if superseded:
+                # The restarted child crashed (or was superseded)
+                # after the health handshake but before this
+                # restart delivered its result: reporting ok would
+                # tell the caller the restart succeeded over a
+                # corpse while the monitor is still in backoff.
+                # Fail closed retryable; ensure_running waits out
+                # the monitor's bounded recovery.
+                raise SidecarError(
+                    ErrorCode.SIDECAR_UNAVAILABLE,
+                    f"sidecar restart superseded while in flight "
+                    f"(state={state.value}); retry",
+                    retryable=True,
+                )
+            if self._emergency_stopped or (
+                    self._global_estop_active()):
+                # Final delivery fence (43B): an emergency-stop
+                # latch landing during the superseded check
+                # segment above (its stop queues behind this
+                # lifecycle lock) was still reported a successful
+                # restart. Latch-stop and fail closed, estop
+                # first so its true reason wins over cancel.
+                self.emergency_stop()
+                raise SidecarError(
+                    ErrorCode.SIDECAR_UNAVAILABLE,
+                    "sidecar_emergency_stopped: restart required",
+                    retryable=True,
+                )
+            if self._spawn_stop_requested():
+                # Plain stop landed during the health /
+                # superseded segments (58B): reporting restart
+                # ok would resurrect the sidecar past the stop
+                # until the queued stop ran. Stop here
+                # (re-entrant; the queued stop then no-ops)
+                # and fail closed, estop fence above first.
+                self._stop_locked()
+                raise _SpawnAbortedByStop(
+                    ErrorCode.SIDECAR_UNAVAILABLE,
+                    "sidecar_stopped: stop requested during "
+                    "startup; manual restart required",
+                    retryable=True,
+                )
+            if cancel_event is not None and cancel_event.is_set():
+                # Final delivery fence (43B) twin: a cancel
+                # landing during the superseded segment was
+                # still delivered restart ok. The respawned
+                # child stays up; only delivery is abandoned.
+                raise SidecarCancelled()
+            with self._lock:
+                superseded = (
+                    self._child is not restarted_child
+                    or restarted_child is None
+                    or restarted_child.proc.poll() is not None
+                    or self._state is not SupervisorState.RUNNING)
+                state = self._state
+            if superseded:
+                # Crash landing in the final fence segment
+                # after the superseded check above (78B):
+                # reporting restart ok over a corpse while
+                # the monitor is still in backoff is exactly
+                # what that check refuses one segment
+                # earlier. Fail closed retryable;
+                # ensure_running waits out the recovery.
+                raise SidecarError(
+                    ErrorCode.SIDECAR_UNAVAILABLE,
+                    f"sidecar restart superseded while in flight "
+                    f"(state={state.value}); retry",
+                    retryable=True,
+                )
+            return result
+        finally:
+            self._spawn_stop_local.generation = previous
+            self._lifecycle_lock.release()
+
+    def kill_child_for_test(self) -> None:
+        """Hard-kill the child without latching stop (crash drill);
+        the monitor loop respawns it transparently."""
+        with self._lock:
+            child = self._child
+        if child is not None and child.proc.poll() is None:
+            child.proc.kill()
+            try:
+                child.proc.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                pass
+
+    # -- internals --------------------------------------------------------------
+
+    @staticmethod
+    def _child_env() -> dict[str, str]:
+        # One allowlist for every process the supervisor runs
+        # (verify and spawn alike): credentials in the parent
+        # environment never reach a Node runtime, pinned or not.
+        return {k: os.environ[k] for k in _ENV_ALLOWLIST
+                if k in os.environ}
+
+    @staticmethod
+    def _proc_stat(pid: int) -> tuple[str, int, int, int] | None:
+        """(state, ppid, pgrp, starttime) from /proc, or None."""
+        try:
+            with open(f"/proc/{pid}/stat",
+                      encoding="utf-8", errors="replace") as fh:
+                stat = fh.read()
+        except OSError:
+            return None
+        # comm may contain spaces/parens: fields after the last
+        # ')' are state, ppid, pgrp, ..., starttime (field 22).
+        fields = stat.rsplit(")", 1)[-1].split()
+        if len(fields) < 20:
+            return None
+        try:
+            return (fields[0], int(fields[1]), int(fields[2]),
+                    int(fields[19]))
+        except ValueError:
+            return None
+
+    @classmethod
+    def _pin_root_identity(cls, proc: subprocess.Popen) -> None:
+        """Pin the root's starttime right after Popen (87B).
+
+        Captured descendants are identity-pinned against pid
+        reuse, but the root was not: a dead-proc survivor is
+        retained and re-captured/reaped for as long as its
+        captured grandchild lives, and once the root pid was
+        reused by an unrelated session leader, capture walked
+        the innocent tree, the reap killpg'd the innocent
+        group, and the group read as our survivor forever.
+        Called only on a just-spawned proc, whose /proc entry
+        is ours even if it already exited (zombie); capture
+        pins the same way while the root still polls alive."""
+        if os.name != "posix" \
+                or getattr(proc, "_root_starttime", None) is not None:
+            return
+        parsed = cls._proc_stat(proc.pid)
+        if parsed is not None:
+            proc._root_starttime = parsed[3]  # type: ignore[attr-defined]
+
+    @classmethod
+    def _root_pid_reused(cls, proc: subprocess.Popen) -> bool:
+        """True when the dead root's pid now names another
+        process (87B): poll() reaped our root, so a /proc entry
+        at that pid is a reused number unless its starttime
+        matches the pinned root identity. No entry means the
+        number is unclaimed -- an orphan group under it can
+        only be ours (the crash-window sweep still owns it)."""
+        if os.name != "posix" or proc.poll() is None:
+            return False
+        parsed = cls._proc_stat(proc.pid)
+        if parsed is None:
+            return False
+        pin = getattr(proc, "_root_starttime", None)
+        return pin is None or parsed[3] != pin
+
+    @classmethod
+    def _capture_descendants(cls, proc: subprocess.Popen) -> None:
+        """Record the child's descendant tree (pid + starttime).
+
+        A grandchild that called setsid escapes the child's
+        process group, so the group sweep alone left it orphaned
+        while kill/shutdown reported clean. Descendants must be
+        captured while the child lives — after it dies they are
+        reparented and the ppid chain is gone — so capture runs
+        at install, on the monitor's probe cadence, at every
+        kill entry, and throughout the spawn/verify/shutdown
+        waits (a child that spawns a setsid grandchild and then
+        exits on its own during startup was never installed, so
+        kill-entry capture came after reparenting and the orphan
+        survived a clean-reported kill). The walk also roots at
+        every identity-verified captured descendant (85B): a
+        captured setsid grandchild that spawns its own setsid
+        descendant after the child dies (crash-to-sweep window,
+        shutdown SIGTERM window, survivor-reap interval) is
+        invisible from the dead child's pid alone, so the sweep
+        killed the grandchild and reported clean beside the
+        live great-grandchild. Starttime pins identity
+        against pid reuse before any individual signal. Each
+        scan also prunes captured entries it proves dead, so
+        short-lived descendants do not accumulate forever.
+        POSIX /proc only; elsewhere the group sweep is the
+        whole sweep."""
+        if os.name != "posix":
+            return
+        try:
+            entries = os.listdir("/proc")
+        except OSError:
+            return
+        children: dict[int, list[tuple[int, int, str]]] = {}
+        scanned: dict[int, tuple[str, int, int, int] | None] = {}
+        for entry in entries:
+            if not entry.isdigit():
+                continue
+            parsed = cls._proc_stat(int(entry))
+            scanned[int(entry)] = parsed
+            if parsed is None:
+                continue
+            state, ppid, _pgrp, starttime = parsed
+            children.setdefault(ppid, []).append(
+                (int(entry), starttime, state))
+        found: set[tuple[int, int]] = set()
+        # Pin the root identity while it still polls alive
+        # (87B): an unreaped root holds its pid, so this scan's
+        # entry at that pid is ours to pin.
+        root_parsed = scanned.get(proc.pid)
+        pin = getattr(proc, "_root_starttime", None)
+        if pin is None and root_parsed is not None \
+                and proc.poll() is None:
+            pin = root_parsed[3]
+            proc._root_starttime = pin  # type: ignore[attr-defined]
+        # Roots: the child plus every captured descendant this
+        # same scan proves is still the same live process
+        # (85B). A captured grandchild's own descendants stay
+        # discoverable through it after the child dies and
+        # reparents it; a gone/zombie/reused captured pid is
+        # never walked (its tree is not ours to sweep). The
+        # root itself is walked only while it polls alive
+        # (pid held, snapshot children are ours) or this scan
+        # still shows the pinned root alive (it died during
+        # the scan; the snapshot children are still ours) --
+        # a dead root's number may have been reused by an
+        # unrelated leader whose tree must never be adopted
+        # (87B), and a truly dead root's ppid chain is gone
+        # anyway, so nothing of ours is lost by not walking it.
+        walk_root = proc.poll() is None or (
+            pin is not None and root_parsed is not None
+            and root_parsed[3] == pin
+            and root_parsed[0] not in ("Z", "X", "x"))
+        frontier = [proc.pid] if walk_root else []
+        seen = {proc.pid}
+        for pid, starttime in cls._descendant_snapshot(proc):
+            if pid in seen:
+                continue
+            parsed = scanned.get(pid)
+            if parsed is not None and parsed[3] == starttime \
+                    and parsed[0] not in ("Z", "X", "x"):
+                frontier.append(pid)
+                seen.add(pid)
+        # Live members of the child's own process group root
+        # capture too (88B): an in-group grandchild spawned too
+        # late to be captured before the child died was
+        # invisible once the root was dead (ppid chain gone,
+        # snapshot empty), so a setsid descendant it spawned
+        # during the shutdown SIGTERM segment survived a
+        # clean-reported shutdown when it then exited and the
+        # group emptied. A foreign session cannot join the
+        # child's group, so its live members are ours by
+        # construction -- unless the dead root's pid was
+        # reused by an unrelated leader (87B), whose group
+        # must never be adopted. Recording the members also
+        # identity-pins them, so one that later setsids away
+        # stays a captured root for its own tree.
+        root_reused = proc.poll() is not None \
+            and root_parsed is not None \
+            and (pin is None or root_parsed[3] != pin)
+        if not root_reused:
+            for pid, parsed in scanned.items():
+                if pid in seen or parsed is None:
+                    continue
+                state, _ppid, pgrp, starttime = parsed
+                if pgrp == proc.pid \
+                        and state not in ("Z", "X", "x"):
+                    seen.add(pid)
+                    found.add((pid, starttime))
+                    frontier.append(pid)
+        while frontier:
+            parent = frontier.pop()
+            for pid, starttime, state in children.get(parent, []):
+                if pid in seen:
+                    continue
+                seen.add(pid)
+                if state not in ("Z", "X", "x"):
+                    found.add((pid, starttime))
+                frontier.append(pid)
+        with cls._descendant_lock:
+            captured = getattr(proc, "_descendants", None)
+            if captured is None:
+                captured = set()
+                proc._descendants = captured  # type: ignore[attr-defined]
+            # Prune proven-dead entries with this same scan
+            # (79B): capture only ever added, so a long-lived
+            # sidecar spawning short-lived descendants
+            # accumulated every dead (pid, starttime) forever
+            # and each kill/shutdown/reap aliveness check
+            # re-read /proc for the whole dead set. Gone,
+            # zombie, or starttime mismatch (pid reused) is
+            # proven dead; a present-but-unparsable entry is
+            # doubt and stays captured (fail-closed, the
+            # sweep's own identity check still guards it).
+            for pid, starttime in list(captured):
+                if pid not in scanned:
+                    captured.discard((pid, starttime))
+                    continue
+                parsed = scanned[pid]
+                if parsed is not None and (
+                        parsed[3] != starttime
+                        or parsed[0] in ("Z", "X", "x")):
+                    captured.discard((pid, starttime))
+            captured.update(found)
+
+    @classmethod
+    def _descendant_snapshot(
+            cls, proc: subprocess.Popen) -> tuple[tuple[int, int], ...]:
+        with cls._descendant_lock:
+            return tuple(getattr(proc, "_descendants", ()))
+
+    def _start_descendant_capture(
+            self, proc: subprocess.Popen, *,
+            until_stopped: bool = False,
+    ) -> tuple[threading.Event, threading.Thread] | None:
+        """Capture descendants throughout a bounded wait on
+        ``proc`` (spawn handshake / node verify): the wait's own
+        exit paths sweep via the captured set, which only helps
+        if capture happened while the ppid chain still existed.
+        The loop stops itself once the process is dead (after
+        reparenting a scan finds nothing, and a reused pid's
+        tree must never be captured); callers with a surviving
+        process stop it explicitly. Shutdown passes
+        ``until_stopped`` (88B): its sweep continues past the
+        child's death while the group / captured tree lives,
+        and a setsid descendant spawned in that window is only
+        discoverable through its still-live parent. POSIX only,
+        like capture."""
+        if os.name != "posix":
+            return None
+        stop = threading.Event()
+        cls = type(self)
+
+        def _loop() -> None:
+            while not stop.is_set():
+                cls._capture_descendants(proc)
+                if not until_stopped \
+                        and proc.poll() is not None:
+                    return
+                stop.wait(0.05)
+
+        # Registered in the aux ledger (96B, 94/95B twin):
+        # callers abandon this thread after a bounded join
+        # (spawn/shutdown) or at verify exit, and an
+        # unregistered loop blocked in its scan held the
+        # dead child's proc while is_fully_stopped reported
+        # clean. Self-removing on finish; a start failure
+        # removes the registration and propagates exactly
+        # as the untracked start did.
+        thread = self._start_aux_thread(
+            "dual-engine-descendant-capture", _loop)
+        return stop, thread
+
+    @staticmethod
+    def _stop_descendant_capture(
+            capture: tuple[threading.Event, threading.Thread] | None,
+    ) -> None:
+        if capture is None:
+            return
+        stop, thread = capture
+        stop.set()
+        thread.join(timeout=2.0)
+
+    @classmethod
+    def _descendants_alive(cls, proc: subprocess.Popen) -> bool:
+        for pid, starttime in cls._descendant_snapshot(proc):
+            parsed = cls._proc_stat(pid)
+            if parsed is None:
+                continue
+            state, _ppid, _pgrp, current_start = parsed
+            if current_start == starttime \
+                    and state not in ("Z", "X", "x"):
+                return True
+        return False
+
+    @classmethod
+    def _signal_process_group(
+            cls, proc: subprocess.Popen, sig: int) -> None:
+        """Signal the child's whole process group (POSIX) plus
+        every captured descendant individually.
+
+        The child is spawned in its own session precisely so a
+        kill/shutdown can sweep grandchildren it spawned; signalling
+        only the child pid left them orphaned outside supervision
+        after emergency stop / shutdown / spawn-failure kills, and
+        a setsid grandchild escapes even the group. Falls back to
+        the child alone when the group is already gone (or on
+        Windows, where there is no killpg). A dead root whose
+        pid was reused by an unrelated leader (87B) gets no
+        group/root signal at all -- that group is innocent;
+        only the identity-verified captured descendants below
+        are still signalled individually."""
+        cls._capture_descendants(proc)
+        if os.name == "posix":
+            if not cls._root_pid_reused(proc):
+                try:
+                    os.killpg(proc.pid, sig)
+                except (ProcessLookupError, PermissionError,
+                        OSError):
+                    try:
+                        proc.send_signal(sig)
+                    except (OSError, AttributeError):
+                        with contextlib.suppress(
+                                OSError, AttributeError):
+                            if sig == _SIGKILL:
+                                proc.kill()
+                            else:
+                                proc.terminate()
+            for pid, starttime in cls._descendant_snapshot(proc):
+                parsed = cls._proc_stat(pid)
+                if parsed is None or parsed[3] != starttime \
+                        or parsed[0] in ("Z", "X", "x"):
+                    continue
+                with contextlib.suppress(OSError):
+                    os.kill(pid, sig)
+            return
+        try:
+            proc.send_signal(sig)
+        except (OSError, AttributeError):
+            with contextlib.suppress(OSError, AttributeError):
+                if sig == _SIGKILL:
+                    proc.kill()
+                else:
+                    proc.terminate()
+
+    @classmethod
+    def _process_group_alive(cls, proc: subprocess.Popen) -> bool:
+        if proc.poll() is not None \
+                and (cls._descendant_snapshot(proc)
+                     or cls._group_alive(proc)):
+            # Refresh the tree from the captured roots before
+            # any clean verdict on a dead child (85B): a
+            # captured grandchild may have spawned a setsid
+            # descendant since the last capture, and verdicts
+            # with no following signal (status orphaned,
+            # is_fully_stopped, cleanup all-dead landing,
+            # stop early-return) otherwise reported clean
+            # beside it once the grandchild itself died. A
+            # live group with an empty snapshot refreshes too
+            # (88B): its uncaptured in-group grandchild roots
+            # capture now, before it can spawn a setsid
+            # descendant and exit into a clean verdict.
+            cls._capture_descendants(proc)
+        return (cls._group_alive(proc)
+                or cls._descendants_alive(proc))
+
+    @staticmethod
+    def _group_alive(proc: subprocess.Popen) -> bool:
+        if proc.poll() is None:
+            return True
+        if os.name != "posix":
+            return False
+        if SidecarSupervisor._root_pid_reused(proc):
+            # The group under this number belongs to the
+            # unrelated leader that reused the dead root's
+            # pid (87B); reading it as our survivor blocked
+            # recovery forever after our grandchild died.
+            # Captured descendants are judged separately.
+            return False
+        try:
+            os.killpg(proc.pid, 0)
+        except ProcessLookupError:
+            return False
+        except (PermissionError, OSError):
+            return True
+        # killpg(0) also succeeds for a zombie-only group. When
+        # the gateway is PID 1 (container) or a subreaper, an
+        # orphaned grandchild zombie is never reaped, so the group
+        # would report alive forever: kill/shutdown claim a
+        # survivor and manual restart can never clear FAILED
+        # although nothing live remains. On Linux, a group whose
+        # members are all zombies (Z/X) is dead; any doubt (no
+        # /proc, no member found, unparsable) stays alive —
+        # fail-closed, the wait loop re-checks.
+        try:
+            entries = os.listdir("/proc")
+        except OSError:
+            return True
+        found_member = False
+        for entry in entries:
+            if not entry.isdigit():
+                continue
+            parsed = SidecarSupervisor._proc_stat(int(entry))
+            if parsed is None or parsed[2] != proc.pid:
+                continue
+            found_member = True
+            if parsed[0] not in ("Z", "X", "x"):
+                return True
+        return not found_member
+
+    @classmethod
+    def _wait_process_group_dead(
+            cls, proc: subprocess.Popen, timeout_s: float) -> bool:
+        deadline = time.monotonic() + timeout_s
+        while cls._process_group_alive(proc):
+            if time.monotonic() >= deadline:
+                return False
+            time.sleep(0.02)
+        return True
+
+    def _stand_containment_survivor(self, child: _Child) -> None:
+        """Register a live containment target before its kill.
+
+        Containment registered a survivor only after its
+        kill returned (108B): a second Ctrl-C inside that
+        kill skipped registration in both faces -- spawn's
+        except handler cleared _spawning_child in its
+        finally, verify's containment never landed the
+        child anywhere -- so the start landing found no
+        survivor for its cleanup reaper and manual restart
+        spawned beside the live orphan under FAILED
+        pid=None orphaned=[]. Standing first means an
+        interrupted kill leaves the target in the registry
+        every reap/status/stop surface already owns; a
+        clean kill clears the standing entry again. A
+        target already dead with its pumps done stands
+        nowhere: interrupting its no-op kill leaves
+        nothing alive to own.
+        """
+        if not self._survivor_alive(child):
+            return
+        with self._lock:
+            if self._child is not child \
+                    and child not in self._survivors:
+                self._survivors.append(child)
+
+    def _clear_containment_survivor(self, child: _Child) -> None:
+        with self._lock:
+            self._survivors = [
+                candidate for candidate in self._survivors
+                if candidate is not child]
+
+    def _contain_verify_proc(
+            self, proc: subprocess.Popen,
+            reader: threading.Thread | None = None) -> bool:
+        """Kill a node-verify process; register any survivor.
+
+        Every verify exit path used to signal the group, wait
+        only the runtime itself, and ignore the outcome (84B):
+        a setsid grandchild the sweep could not kill
+        (unkillable/D-state) was tracked nowhere -- verify
+        passed and the spawn ran beside the live orphan, or an
+        abort/failure landed STOPPED/FAILED over it with
+        status/is_fully_stopped reporting clean and no cleanup
+        monitor able to reap what it never knew about. One
+        survivor truth with the spawn containment (83B): the
+        survivor stands as the reported child when no live
+        child stands, else as a tracked survivor, so the
+        abort/failure branches land honest FAILED and the
+        cleanup monitor owns the reap. False when a survivor
+        stands; the caller keeps its own error/abort truth.
+
+        The verify reader is that child's pump (99B): a
+        kill-clean sweep (empty group, empty snapshot) over an
+        uncaptured setsid descendant holding the verify stdout
+        pipe read as contained, the reader's bounded join
+        result was discarded, and a clean version line passed
+        verify into a spawn RUNNING beside the live orphan --
+        the 97B/98B pipe-holder truth on the one face that
+        never learned it. A reader still blocked after the
+        bound registers the dead verify child as the survivor
+        (pump_threads carrying the reader, so _survivor_alive
+        holds it until pipe EOF) and verify fails closed."""
+        child = _Child(
+            proc=proc, token="",
+            pump_threads=(reader,) if reader is not None else ())
+        self._stand_containment_survivor(child)
+        if self._kill_child(child, wait_s=2.0) \
+                and self._join_pump_threads((child,)):
+            self._clear_containment_survivor(child)
+            return True
+        with self._lock:
+            # Survivor-aware promotion (108B): a standing
+            # dead-proc pump survivor read group-dead here,
+            # so promoting the verify survivor over it
+            # dropped the pipe holder from every registry.
+            if not self._survivor_alive(self._child):
+                self._child = child
+                self._survivors = [
+                    candidate for candidate in self._survivors
+                    if candidate is not child]
+            elif child not in self._survivors:
+                self._survivors.append(child)
+        return False
+
+    def _start_aux_thread(
+            self, name: str,
+            target: Callable[[], None]) -> threading.Thread:
+        """Start a bounded-wait auxiliary thread, tracked (94B).
+
+        Registered before start (a registered-but-unstarted
+        thread is standing for is_fully_stopped), self-removing
+        when it finishes (89B), removed if start itself fails
+        so the caller's containment sees the same failure as
+        an untracked start did."""
+        thread: threading.Thread | None = None
+
+        def run() -> None:
+            try:
+                target()
+            finally:
+                with self._lock:
+                    self._aux_threads = [
+                        candidate for candidate in self._aux_threads
+                        if candidate is not thread]
+
+        thread = threading.Thread(target=run, name=name, daemon=True)
+        with self._lock:
+            self._aux_threads.append(thread)
+        try:
+            thread.start()
+        except BaseException:
+            # Interrupted start (106B): Exception-only
+            # cleanup left a registered-but-unstarted
+            # thread standing in the ledger forever, so
+            # is_fully_stopped never read clean again.
+            # Remove only when it truly never started; a
+            # started thread self-removes on finish.
+            if thread.ident is None:
+                with self._lock:
+                    self._aux_threads = [
+                        candidate
+                        for candidate in self._aux_threads
+                        if candidate is not thread]
+            raise
+        return thread
+
+    @staticmethod
+    def _pump_threads_alive(
+            children: Iterable[_Child | None]) -> bool:
+        """Any pump of these children still standing (95B):
+        alive, or registered but not yet started (94B terms)."""
+        seen: set[int] = set()
+        for child in children:
+            if child is None or id(child) in seen:
+                continue
+            seen.add(id(child))
+            if any(thread.is_alive() or thread.ident is None
+                   for thread in child.pump_threads):
+                return True
+        return False
+
+    @classmethod
+    def _survivor_alive(cls, child: _Child | None) -> bool:
+        """One survivor truth (98B): group/descendant-alive
+        (81B), or a dead child whose pumps still stand --
+        blocked on pipes an uncaptured descendant holds
+        (95B), the only surface that knows it lives. A live
+        child's pumps run normally, so pump-alive counts
+        only once the child itself is dead. Every retention,
+        landing, reap and spawn-beside verdict reads this,
+        never the group sweep alone: the manual spawn path
+        retained nothing over a pipe-holding orphan and
+        restart() spawned RUNNING beside it (97B held only
+        the automatic respawn)."""
+        return child is not None and (
+            cls._process_group_alive(child.proc)
+            or (child.proc.poll() is not None
+                and cls._pump_threads_alive((child,))))
+
+    def _join_pump_threads(
+            self, children: Iterable[_Child | None],
+            timeout_s: float = 1.0) -> bool:
+        """Bounded join of the children's pumps (95B); True
+        when every pump finished. A dead child's pipes EOF
+        and its pumps exit at once, so the normal stop /
+        containment landing pays nothing; a pump still alive
+        at the bound is blocked on a pipe some descendant
+        still holds and the caller must not land clean over
+        it. Never joins the current thread or an unstarted
+        one (join before start raises)."""
+        children = list(children)
+        deadline = time.monotonic() + timeout_s
+        seen: set[int] = set()
+        for child in children:
+            if child is None or id(child) in seen:
+                continue
+            seen.add(id(child))
+            for thread in child.pump_threads:
+                if thread is threading.current_thread() \
+                        or thread.ident is None:
+                    continue
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    break
+                thread.join(timeout=remaining)
+        return not self._pump_threads_alive(children)
+
+    def _verify_node(self) -> None:
+        # A failed re-verify must not leave the previous child's
+        # version standing in status as if it were current.
+        self._node_version = None
+        executable, source = self._config.node_resolution()
+        if self._bundled_required and source != "bundled":
+            raise SidecarError(
+                ErrorCode.SIDECAR_STARTUP_FAILED,
+                "bundled Node runtime missing; refusing to fall "
+                "back to system Node",
+            )
+        if source == "bundled":
+            self._bundled_required = True
+        verify_timeout = min(5.0, self._config.startup_timeout_s)
+        if self._startup_deadline is not None:
+            verify_timeout = min(
+                verify_timeout,
+                self._startup_deadline - time.monotonic())
+            if verify_timeout <= 0:
+                raise SidecarError(
+                    ErrorCode.SIDECAR_STARTUP_FAILED,
+                    "sidecar did not become ready before startup "
+                    "timeout",
+                )
+        # Bounded verify read: capture_output read a flooding
+        # runtime's --version output whole into memory (and into
+        # the parse error) before any check. A version line is
+        # tiny; anything past the cap is a corrupt/fake runtime
+        # and is refused, its process group swept.
+        kwargs: dict[str, Any] = {}
+        if sys.platform == "win32":
+            kwargs["creationflags"] = subprocess.CREATE_NEW_PROCESS_GROUP
+        else:
+            kwargs["start_new_session"] = True
+        try:
+            proc = subprocess.Popen(
+                [executable, "--version"],
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.DEVNULL,
+                env=self._child_env(),
+                **kwargs,
+            )
+        except OSError as exc:
+            raise SidecarError(
+                ErrorCode.SIDECAR_STARTUP_FAILED,
+                f"cannot execute Node runtime ({source}) "
+                f"{executable!r}: {exc}",
+            ) from None
+        try:
+            self._pin_root_identity(proc)
+        except BaseException:
+            # Interrupted post-Popen pin (107B): the pin's
+            # /proc read sat between Popen and the capture
+            # containment below, so a Ctrl-C there left the
+            # verify runtime alive in no registry at all --
+            # 102B's backstop never ran, status showed
+            # FAILED pid=None orphaned=[] beside the live
+            # orphan, and manual restart spawned beside it.
+            # Contain exactly as the capture-start failure
+            # below does, then re-raise untouched.
+            self._contain_verify_proc(proc)
+            raise
+        # Capture descendants during the verify wait: a fake
+        # runtime that spawns a setsid grandchild and exits
+        # cleanly with a valid version line otherwise passed
+        # verify and left the grandchild orphaned (the post-exit
+        # sweep below can only reap what capture recorded while
+        # the ppid chain existed). The handle is kept and the
+        # loop stopped on every exit path (96B): discarding it
+        # leaked the 50ms scan loop forever beside an
+        # unkillable verify survivor, one more per failed
+        # verify, in no registry -- the survivor's tree is
+        # the cleanup/monitor periodic capture's from here
+        # (86B), and a loop outliving its bounded join stands
+        # in the aux ledger, honest.
+        try:
+            capture = self._start_descendant_capture(proc)
+        except BaseException:
+            self._contain_verify_proc(proc)
+            raise
+        try:
+            return self._verify_node_captured(
+                proc, executable, source, verify_timeout)
+        except BaseException:
+            # Interrupted verify backstop (102B): the captured
+            # body contains with its reader where it can, but
+            # an interruption before the reader exists (or in
+            # a segment it does not cover) must not leave the
+            # verify runtime alive in no registry for manual
+            # restart to spawn beside. Already-registered
+            # survivors stand; a clean containment re-run over
+            # a dead proc is a no-op.
+            with self._lock:
+                registered = any(
+                    c is not None and c.proc is proc
+                    for c in (self._child, *self._survivors))
+            if not registered:
+                self._contain_verify_proc(proc)
+            raise
+        finally:
+            self._stop_descendant_capture(capture)
+
+    def _verify_node_captured(
+            self, proc: subprocess.Popen, executable: str,
+            source: str, verify_timeout: float) -> None:
+        cap = 8192
+        chunks: list[bytes] = []
+        overflow: list[bool] = []
+
+        def _read_version() -> None:
+            assert proc.stdout is not None
+            total = 0
+            while True:
+                chunk = proc.stdout.read1(4096)
+                if not chunk:
+                    return
+                total += len(chunk)
+                if total > cap:
+                    # Keep draining/discarding to EOF (100B):
+                    # returning here stopped the one pump
+                    # whose blocked state is the survivor
+                    # truth (99B), so a fake runtime flooding
+                    # past the cap beside an uncaptured
+                    # setsid descendant holding this pipe was
+                    # contained kill-clean with the reader
+                    # already exited -- the live orphan stood
+                    # in no registry and manual restart
+                    # spawned beside it. Discarding keeps
+                    # memory bounded exactly as the cap did;
+                    # a pipe holder keeps this reader blocked
+                    # and the survivor stands until EOF, as
+                    # every spawn pump already does.
+                    if not overflow:
+                        overflow.append(True)
+                    continue
+                chunks.append(chunk)
+
+        try:
+            reader = self._start_aux_thread(
+                "dual-engine-node-verify", _read_version)
+        except BaseException:
+            self._contain_verify_proc(proc)
+            raise
+        try:
+            deadline = time.monotonic() + verify_timeout
+            while proc.poll() is None and not overflow:
+                if time.monotonic() >= deadline:
+                    break
+                try:
+                    # Emergency stop aborts the verify wait too
+                    # (57B): the spawn behind it must never start
+                    # under the stop, and the lifecycle holder
+                    # must not sit out the verify bound first.
+                    self._raise_if_spawn_estop()
+                    self._raise_if_spawn_stop()
+                except (_SpawnAbortedByEstop,
+                        _SpawnAbortedByStop):
+                    # A survivor registers here (84B) so the abort
+                    # branch lands FAILED + cleanup reap instead
+                    # of STOPPED over the orphan.
+                    self._contain_verify_proc(proc, reader)
+                    raise
+                time.sleep(0.01)
+            if overflow:
+                contained = self._contain_verify_proc(proc, reader)
+                raise SidecarError(
+                    ErrorCode.SIDECAR_STARTUP_FAILED,
+                    f"Node runtime --version output exceeds {cap} "
+                    "bytes; refusing corrupt/fake runtime"
+                    + ("" if contained else
+                       f"; child pid={proc.pid} did not die after "
+                       "kill; manual restart required"),
+                )
+            if proc.poll() is None:
+                contained = self._contain_verify_proc(proc, reader)
+                raise SidecarError(
+                    ErrorCode.SIDECAR_STARTUP_FAILED,
+                    f"cannot execute Node runtime ({source}) "
+                    f"{executable!r}: --version timed out after "
+                    f"{verify_timeout:g} seconds"
+                    + ("" if contained else
+                       f"; child pid={proc.pid} did not die after "
+                       "kill; manual restart required"),
+                )
+            # The runtime exited; sweep any grandchild still holding
+            # the pipe (it would otherwise outlive the verify) and
+            # give the reader a bounded moment to drain. A sweep
+            # survivor fails verify closed (84B): passing here
+            # spawned the real child beside the live orphan, which
+            # no report or reaper owned.
+            contained = self._contain_verify_proc(proc, reader)
+            if not contained:
+                raise SidecarError(
+                    ErrorCode.SIDECAR_STARTUP_FAILED,
+                    f"Node runtime --version child pid={proc.pid} "
+                    "did not die after kill; manual restart "
+                    "required",
+                )
+            if proc.returncode != 0:
+                raise SidecarError(
+                    ErrorCode.SIDECAR_STARTUP_FAILED,
+                    "Node runtime --version failed",
+                )
+            version_text = b"".join(chunks).decode(
+                "utf-8", errors="replace").strip()
+            if len(version_text) > 128:
+                raise SidecarError(
+                    ErrorCode.SIDECAR_STARTUP_FAILED,
+                    "Node runtime --version output is not a version "
+                    f"line ({len(version_text)} chars); refusing "
+                    "corrupt/fake runtime",
+                )
+            version = require_supported_node(version_text)
+            if source == "bundled" and version != PINNED_NODE_VERSION:
+                # Fail-closed: the bundled runtime is the pinned supply
+                # chain; a wrong bundled Node means a corrupt/wrong
+                # payload, never a reason to silently use system Node.
+                pin = ".".join(str(part) for part in PINNED_NODE_VERSION)
+                found = ".".join(str(part) for part in version)
+                raise SidecarError(
+                    ErrorCode.NODE_VERSION_UNSUPPORTED,
+                    f"bundled Node must be exactly v{pin} (pinned), "
+                    f"found v{found} at {executable!r}; "
+                    "refusing to fall back to system Node",
+                )
+            self._node_version = "v" + ".".join(
+                str(part) for part in version)
+        except BaseException:
+            # Interrupted verify containment (102B):
+            # 101B landed an interrupted stop and the
+            # spawn containment already covers an
+            # interrupted spawn, but a Ctrl-C in this
+            # wait propagated straight out, leaving the
+            # verify runtime alive in no registry
+            # (FAILED, pid=None, orphaned=[]) for manual
+            # restart to spawn beside. Contain with the
+            # reader (the 99B pipe-holder truth) and
+            # register any survivor, then re-raise the
+            # original interruption untouched. Paths that
+            # already contained and registered stand; a
+            # clean re-run over a dead proc is a no-op.
+            with self._lock:
+                registered = any(
+                    c is not None and c.proc is proc
+                    for c in (self._child,
+                              *self._survivors))
+            if not registered:
+                self._contain_verify_proc(proc, reader)
+            raise
+
+    def _spawn_and_handshake(self) -> _Child:
+        # Never spawn a fresh process under a stop that landed
+        # after the caller's entry/backoff fence (57B): the
+        # ready/handshake waits below poll it too, but the
+        # process must not come up under the stop at all when
+        # the fence can still refuse before Popen.
+        self._raise_if_spawn_estop()
+        self._raise_if_spawn_stop()
+        executable, source = self._config.node_resolution()
+        if self._bundled_required and source != "bundled":
+            raise SidecarError(
+                ErrorCode.SIDECAR_STARTUP_FAILED,
+                "bundled Node runtime missing; refusing to fall "
+                "back to system Node",
+            )
+        if source == "bundled":
+            self._bundled_required = True
+        entry = self._config.resolved_entry()
+        if not entry.is_file():
+            raise SidecarError(
+                ErrorCode.SIDECAR_STARTUP_FAILED,
+                f"sidecar entry not found: {entry}",
+            )
+        # One overall spawn deadline: startup_timeout_s bounds
+        # ready + handshake together, not each phase with a fresh
+        # budget (a spawn taking ~2x the configured bound blew
+        # the ensure/restart-endpoint budgets built on it). The
+        # start path shares its verify+spawn deadline via
+        # _startup_deadline; monitor respawn gets a fresh one.
+        deadline = self._startup_deadline
+        if deadline is None:
+            deadline = time.monotonic() + self._config.startup_timeout_s
+        token = secrets.token_hex(32)
+        env = self._child_env()
+        kwargs: dict[str, Any] = {}
+        if sys.platform == "win32":
+            kwargs["creationflags"] = subprocess.CREATE_NEW_PROCESS_GROUP
+        else:
+            kwargs["start_new_session"] = True
+        try:
+            proc = subprocess.Popen(
+                [executable, str(entry)],
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                bufsize=1,
+                cwd=str(entry.parent.parent),
+                env=env,
+                **kwargs,
+            )
+        except OSError as exc:
+            raise SidecarError(
+                ErrorCode.SIDECAR_STARTUP_FAILED,
+                f"cannot spawn sidecar: {exc}",
+            ) from None
+        child = _Child(proc=proc, token=token)
+        ready_queue: queue.Queue[str] = queue.Queue(maxsize=100)
+        capture = None
+        spawned = False
+        try:
+            # Registration + root pin are inside the
+            # containment try (107B): they sat between Popen
+            # and it, so a Ctrl-C in the lock wait or the
+            # pin's /proc read left the live child in no
+            # registry the cleanup reaper owns (only
+            # _spawning_child at best, status pid=None
+            # orphaned=[] beside the orphan) until a manual
+            # restart happened to sweep it. Everything after
+            # Popen is contained, interruption re-raised.
+            with self._lock:
+                self._spawn_seq += 1
+                child.diagnostic_seq = self._spawn_seq
+                self._spawning_child = child
+            self._pin_root_identity(proc)
+            # Capture descendants throughout the spawn wait: a
+            # child that spawns a setsid grandchild and exits on
+            # its own before ready was never installed, so the
+            # spawn-failure kill captured after reparenting and
+            # reported clean over the orphan. On success the
+            # install/monitor capture takes over from here.
+            capture = self._start_descendant_capture(proc)
+            # Pump setup is inside the containment try: a thread
+            # start failure after Popen used to leak the live
+            # child outside supervision, invisible in status
+            # (pid=None, orphaned=[]) with _spawning_child stale.
+            # Pumps register in the aux ledger (95B, 94B twin):
+            # untracked, a pump blocked on a pipe an uncaptured
+            # setsid descendant holds read fully-stopped clean
+            # over the live orphan. Handles land on the child
+            # as each pump starts so containment/stop can join
+            # them boundedly before landing clean.
+            child.pump_threads = (self._start_aux_thread(
+                "dual-engine-sidecar-stdout",
+                lambda: self._pump_stdout(child, ready_queue)),)
+            child.pump_threads = (
+                *child.pump_threads,
+                self._start_aux_thread(
+                    "dual-engine-sidecar-stderr",
+                    lambda: self._pump_stderr(child)))
+            assert proc.stdin is not None
+            # Token travels only over this pipe: not argv, not env, not disk.
+            proc.stdin.write(
+                json.dumps({"token": token, "host": "127.0.0.1", "port": 0})
+                + "\n"
+            )
+            proc.stdin.flush()
+            ready = self._await_ready(child, ready_queue, deadline)
+            host = ready["host"]
+            port = ready["port"]
+            if (not isinstance(host, str)
+                    or not isinstance(port, int)
+                    or isinstance(port, bool)
+                    or not 1 <= port <= 65535):
+                # No repr of untrusted ready fields: the child
+                # knows the boot token and could echo it here into
+                # the error / last_error / status surface.
+                raise SidecarError(
+                    ErrorCode.SIDECAR_STARTUP_FAILED,
+                    "sidecar ready line host/port malformed",
+                )
+            if not is_loopback_host(host) or ready["pid"] != proc.pid:
+                raise SidecarError(
+                    ErrorCode.SIDECAR_STARTUP_FAILED,
+                    "sidecar ready line failed loopback/pid verification",
+                )
+            if ready["protocol"] != PROTOCOL_VERSION or (
+                ready["sidecar_version"] != SIDECAR_VERSION
+            ):
+                raise SidecarError(
+                    ErrorCode.CONTRACT_VERSION_MISMATCH,
+                    "sidecar version handshake mismatch",
+                )
+            ready_version = require_supported_node(
+                str(ready["node_version"]))
+            # The ready line is the actual child's version: status
+            # reports it on every spawn (first start and monitor
+            # respawn alike), never a stale pinned claim. Formatted
+            # from the parsed tuple, never the raw ready field —
+            # raw child-supplied text must not reach status.
+            self._node_version = "v" + ".".join(
+                str(part) for part in ready_version)
+            if source == "bundled" and ready_version != PINNED_NODE_VERSION:
+                # Same exact-pin gate as _verify_node, applied to
+                # the respawn path too: a bundled runtime swapped
+                # mid-run must not come back up unpinned after a
+                # crash while status still claims the pin. The
+                # spawn failure counts against the restart budget
+                # and lands FAILED with this true cause.
+                pin = ".".join(str(part) for part in PINNED_NODE_VERSION)
+                found = ".".join(str(part) for part in ready_version)
+                raise SidecarError(
+                    ErrorCode.NODE_VERSION_UNSUPPORTED,
+                    f"bundled Node must be exactly v{pin} (pinned), "
+                    f"found v{found}; refusing to "
+                    "run an unpinned bundled runtime",
+                )
+            child.port = int(port)
+            child.client = SidecarClient(
+                host,
+                int(port),
+                token,
+                default_timeout_s=self._config.request_timeout_s,
+            )
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise SidecarError(
+                    ErrorCode.SIDECAR_STARTUP_FAILED,
+                    "sidecar did not become ready before startup timeout",
+                )
+            # Hard-bounded handshake segment (57B): the direct
+            # client call trusted its socket deadline alone and
+            # never polled the stop, so a wedged handshake (or
+            # a stop landing behind one) held the lifecycle
+            # holder / monitor past the startup bound with the
+            # fresh process alive under the stop. Abandon at
+            # remaining + grace exactly as the control-plane
+            # bounded waits do; the spawn containment kills the
+            # child, breaking the abandoned thread's socket.
+            handshake_box: dict[str, Any] = {}
+
+            def _handshake() -> None:
+                try:
+                    handshake_box["result"] = (
+                        child.client.handshake(  # type: ignore[union-attr]
+                            timeout_s=remaining))
+                except BaseException as exc:  # noqa: BLE001
+                    handshake_box["error"] = exc
+
+            handshake_thread = self._start_aux_thread(
+                "dual-engine-spawn-handshake", _handshake)
+            handshake_deadline = time.monotonic() + remaining + 0.5
+            while handshake_thread.is_alive():
+                self._raise_if_spawn_estop()
+                self._raise_if_spawn_stop()
+                handshake_remaining = (
+                    handshake_deadline - time.monotonic())
+                if handshake_remaining <= 0:
+                    break
+                handshake_thread.join(
+                    timeout=min(0.05, handshake_remaining))
+            if handshake_thread.is_alive():
+                raise SidecarError(
+                    ErrorCode.SIDECAR_STARTUP_FAILED,
+                    "sidecar did not become ready before startup "
+                    "timeout",
+                )
+            if "error" in handshake_box:
+                raise handshake_box["error"]
+            handshake = handshake_box.get("result")
+            if handshake["sidecar_version"] != SIDECAR_VERSION or (
+                handshake["pid"] != proc.pid
+            ) or not set(METHOD_SCHEMAS).issubset(handshake["methods"]):
+                raise SidecarError(
+                    ErrorCode.CONTRACT_VERSION_MISMATCH,
+                    "sidecar handshake content mismatch",
+                )
+            spawned = True
+            return child
+        except BaseException:
+            # Stand before the kill (108B): a second Ctrl-C
+            # inside it skipped the survivor registration
+            # below and the finally cleared _spawning_child,
+            # leaving the live child in no registry for the
+            # start landing's cleanup reaper.
+            self._stand_containment_survivor(child)
+            killed = self._kill_child(child)
+            if killed and self._join_pump_threads((child,)):
+                # Pumps EOF-exit once the pipes close (95B):
+                # join boundedly so the FAILED landing that
+                # follows does not race a still-exiting pump
+                # in is_fully_stopped.
+                self._clear_containment_survivor(child)
+            else:
+                # Spawn failed and a survivor stands -- the
+                # child survived the kill, or it died while
+                # an uncaptured descendant holds its pipes
+                # and the pumps stay blocked (98B): keep it
+                # reported (installed when no live child
+                # stands, else a tracked survivor) so no
+                # later spawn runs beside it unnoticed.
+                # Survivor-aware, not poll/group-only (83B,
+                # 81B truth): installing over a standing
+                # survivor dropped it from every report
+                # while its orphan lived.
+                with self._lock:
+                    if not self._survivor_alive(self._child):
+                        self._child = child
+                        self._survivors = [
+                            candidate
+                            for candidate in self._survivors
+                            if candidate is not child]
+                    elif child not in self._survivors:
+                        self._survivors.append(child)
+            raise
+        finally:
+            # Last-chance registry (108B): an interruption
+            # inside the except handler before it stood the
+            # survivor (its lock wait) still leaves a live
+            # unregistered child here -- stand it before
+            # clearing _spawning_child, the one registry it
+            # had. Success and clean-kill exits stand
+            # nothing: the install / the corpse owns it.
+            if not spawned:
+                self._stand_containment_survivor(child)
+            with self._lock:
+                if self._spawning_child is child:
+                    self._spawning_child = None
+            self._stop_descendant_capture(capture)
+
+    def _await_ready(
+        self, child: _Child, ready_queue: queue.Queue[str],
+        deadline: float,
+    ) -> dict[str, Any]:
+        while True:
+            # Emergency stop aborts the ready wait promptly
+            # (57B): this loop polled exit/deadline only, so
+            # the fresh process stayed alive under the stop
+            # until ready or the startup timeout. The spawn
+            # containment kills it on the way out.
+            self._raise_if_spawn_estop()
+            self._raise_if_spawn_stop()
+            if child.proc.poll() is not None:
+                raise SidecarError(
+                    ErrorCode.SIDECAR_STARTUP_FAILED,
+                    f"sidecar exited during startup "
+                    f"(code={child.proc.returncode}); "
+                    f"diagnostics: {self._diagnostics_for(child)[-5:]}",
+                )
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise SidecarError(
+                    ErrorCode.SIDECAR_STARTUP_FAILED,
+                    "sidecar did not become ready before startup timeout",
+                )
+            try:
+                line = ready_queue.get(timeout=min(0.1, remaining))
+            except queue.Empty:
+                continue
+            try:
+                payload = json.loads(line)
+            except json.JSONDecodeError:
+                continue  # non-JSON stdout is diagnostic noise, keep waiting
+            if isinstance(payload, dict) and payload.get("event") == "ready":
+                for key in ("host", "port", "pid", "protocol",
+                            "sidecar_version", "node_version"):
+                    if key not in payload:
+                        raise SidecarError(
+                            ErrorCode.SIDECAR_STARTUP_FAILED,
+                            f"sidecar ready line missing {key!r}",
+                        )
+                return payload
+
+    def _record_diagnostic(self, child: _Child, line: str) -> None:
+        redacted = line.rstrip("\n")
+        if child.token:
+            redacted = redacted.replace(child.token, "[redacted]")
+            # Chunked pumps can split an echoed token across the
+            # 64KiB boundary: the first chunk ends with a token
+            # prefix and the next begins with the remaining
+            # suffix, so whole-string replacement misses both
+            # halves. Redact any >=8-char fragment at either edge.
+            token = child.token
+            # Cheap gate first: a >=8-char edge fragment means the
+            # line's first/last 8 chars occur inside the token.
+            # Without it, flood lines each paid ~2*len(token)
+            # slice+compare rounds and could bury the ready line
+            # behind diagnostic redaction under load.
+            if len(redacted) >= 8 and (
+                    redacted[-8:] in token
+                    or redacted[:8] in token):
+                for size in range(
+                        min(len(token) - 1, len(redacted)), 7, -1):
+                    if redacted.endswith(token[:size]):
+                        redacted = redacted[:-size] + "[redacted]"
+                        break
+                for size in range(
+                        min(len(token) - 1, len(redacted)), 7, -1):
+                    if redacted.startswith(token[-size:]):
+                        redacted = "[redacted]" + redacted[size:]
+                        break
+        # Truncate after redaction (a token straddling the cut
+        # must not leak a fragment): one huge line from a wedged
+        # child must not pin unbounded memory in the deque.
+        if len(redacted) > 1000:
+            redacted = redacted[:1000] + "...[truncated]"
+        with self._lock:
+            self._diagnostics.append((child.diagnostic_seq, redacted))
+
+    def _pump_stdout(
+        self, child: _Child, ready_queue: queue.Queue[str]
+    ) -> None:
+        assert child.proc.stdout is not None
+        # Bounded chunks, not whole lines: one huge newline-less
+        # line was read whole into memory before diagnostic
+        # truncation. A ready line is far below the chunk cap.
+        for line in iter(
+                lambda: child.proc.stdout.readline(65536), ""):
+            self._record_diagnostic(child, line)
+            # Only actual ready events enter the ready queue:
+            # queueing every stdout line (18B), then every
+            # ready-shaped line ({"x":"ready"}), let a flooding
+            # child fill the bounded queue and bury its own
+            # ready line until the startup timeout killed it.
+            # Noise stays diagnostic-only; _await_ready still
+            # validates the queued ready event's fields.
+            if '"ready"' not in line:
+                continue
+            try:
+                payload = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            if isinstance(payload, dict) \
+                    and payload.get("event") == "ready":
+                with contextlib.suppress(queue.Full):
+                    ready_queue.put_nowait(line)
+
+    def _pump_stderr(self, child: _Child) -> None:
+        assert child.proc.stderr is not None
+        for line in iter(
+                lambda: child.proc.stderr.readline(65536), ""):
+            self._record_diagnostic(child, line)
+
+    def _estop_escalation_requested(self) -> bool:
+        """Emergency latch or global stop active (59B drain poll)."""
+        return self.emergency_stopped or self._global_estop_active()
+
+    def _shutdown_child(self, child: _Child) -> bool:
+        """Graceful-then-forceful shutdown; False if still alive.
+
+        Never raises for an unkillable child: the caller lands in
+        honest FAILED instead of leaking TimeoutExpired/OSError
+        and sticking in STOPPING with no recovery surface.
+
+        Emergency escalation (59B): this graceful path holds the
+        lifecycle lock (plain stop / restart stop-first), so an
+        emergency stop landing mid-drain latched first but its
+        kill queued behind the whole shutdown grace (default 5s,
+        configurable to 3600s) plus the SIGTERM wait while the
+        wedged child stayed alive under the stop -- the drain
+        twin of the spawn abort (57B). Poll the latch / global
+        stop in every wait segment and escalate to the force
+        kill the emergency path would have run; the queued
+        emergency_stop then re-asserts over the landed STOPPED.
+        The shutdown RPC is hard-bounded like every other
+        client call (80B) and abandons promptly under the
+        latch / global stop, so the escalation check after
+        it is always reachable.
+
+        Descendant capture runs throughout this wait (82B),
+        like the spawn/verify bounded waits: entry capture
+        alone missed a setsid descendant spawned during the
+        drain grace (an in-flight computer action), which
+        reparented when the child exited and survived a
+        clean-reported shutdown outside the group sweep."""
+        try:
+            capture = self._start_descendant_capture(
+                child.proc, until_stopped=True)
+        except Exception:
+            # Degraded to the entry capture in the drain
+            # below; shutdown itself must still sweep what
+            # is known rather than leak the child.
+            logger.exception(
+                "dual-engine shutdown descendant capture "
+                "failed to start")
+            capture = None
+        try:
+            return self._shutdown_child_drain(child)
+        finally:
+            self._stop_descendant_capture(capture)
+
+    def _shutdown_child_drain(self, child: _Child) -> bool:
+        proc = child.proc
+        self._capture_descendants(proc)
+        if self._estop_escalation_requested():
+            return self._kill_child(child)
+        if proc.poll() is None and child.client is not None:
+            # Hard-bound the shutdown RPC (80B): health,
+            # handshake, decision calls and the spawn
+            # handshake all abandon a client hung past its
+            # deadline, but this direct call trusted the
+            # socket deadline alone -- a wedged client held
+            # the lifecycle lock (and the queued emergency
+            # kill behind it) forever, and the 59B
+            # escalation poll after the RPC was unreachable.
+            # Abandon at rpc_timeout + grace exactly as the
+            # control-plane waits do, promptly under an
+            # emergency/global stop; the pipe-close / signal
+            # sweep below then kills the child, breaking the
+            # abandoned thread's socket. Fall through on any
+            # RPC failure, as before.
+            rpc_timeout = min(
+                2.0, self._config.shutdown_grace_s)
+            with contextlib.suppress(SidecarError):
+                self._run_bounded(
+                    "shutdown", child,
+                    lambda: child.client.call(  # type: ignore[union-attr]
+                        "shutdown", {}, timeout_s=rpc_timeout),
+                    rpc_timeout + 0.5, "shutdown",
+                    estop_abandon=True)
+        # Closing stdin is the parent-death fence: the sidecar shuts
+        # itself down gracefully when its stdin reaches EOF.
+        try:
+            if proc.stdin is not None and not proc.stdin.closed:
+                proc.stdin.close()
+        except OSError:
+            pass
+        if self._estop_escalation_requested():
+            return self._kill_child(child)
+        deadline = time.monotonic() + self._config.shutdown_grace_s
+        while proc.poll() is None:
+            if self._estop_escalation_requested():
+                return self._kill_child(child)
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                break
+            try:
+                proc.wait(timeout=min(0.05, remaining))
+            except subprocess.TimeoutExpired:
+                continue
+        if proc.poll() is not None \
+                and not self._process_group_alive(proc):
+            return True
+        # Child exited gracefully but a grandchild it spawned
+        # is still in its process group: sweep the group
+        # instead of reporting a clean shutdown over an orphan.
+        if self._estop_escalation_requested():
+            return self._kill_child(child)
+        for sig, wait_s in ((signal.SIGTERM, 2),
+                            (_SIGKILL, 5)):
+            self._signal_process_group(proc, sig)
+            seg_deadline = time.monotonic() + wait_s
+            while self._process_group_alive(proc):
+                if sig != _SIGKILL \
+                        and self._estop_escalation_requested():
+                    break  # escalate to SIGKILL now (59B)
+                remaining = seg_deadline - time.monotonic()
+                if remaining <= 0:
+                    break
+                time.sleep(min(0.02, remaining))
+            if not self._process_group_alive(proc):
+                return True
+        logger.error("sidecar pid=%s did not die after kill", proc.pid)
+        return not self._process_group_alive(proc)
+
+    def _kill_child(self, child: _Child,
+                    wait_s: float = 5.0) -> bool:
+        """Kill and report whether the child actually died.
+
+        Callers must not assume death: a survivor (unkillable /
+        D-state) respawned beside or hidden behind STOPPED is an
+        orphan outside supervision."""
+        proc = child.proc
+        try:
+            if proc.stdin is not None and not proc.stdin.closed:
+                proc.stdin.close()
+        except OSError:
+            pass
+        if self._process_group_alive(proc):
+            # Whole group, not just the child: grandchildren the
+            # sidecar spawned must not survive the kill as orphans.
+            self._signal_process_group(proc, _SIGKILL)
+            if not self._wait_process_group_dead(proc, wait_s):
+                logger.error(
+                    "sidecar pid=%s did not die after kill", proc.pid)
+        return not self._process_group_alive(proc)
+
+    # -- survivor reaping / bounded health (29B) ----------------------
+
+    def _run_bounded(self, slot: str, child: _Child,
+                     fn: Callable[[], Any], timeout_s: float,
+                     label: str,
+                     cancel_event: threading.Event | None = None,
+                     estop_abandon: bool = False,
+                     stop_generation: int | None = None) -> Any:
+        """Run ``fn`` with a hard deadline the caller can abandon.
+
+        Python cannot kill a hung thread, so the bound is: the
+        caller stops waiting at the deadline and raises
+        SidecarTimeout, and while that abandoned thread is still
+        stuck past its deadline, later calls for the same child
+        in the same slot fail fast instead of piling up hung
+        threads (circuit breaker). A different child (respawn)
+        gets a fresh slot; the abandoned daemon thread's result
+        is discarded whenever it eventually returns. Concurrent
+        health/handshake calls are additionally capped per
+        child/slot (91B): the breaker alone only trips after a
+        deadline, so a flood inside the window piled up hung
+        threads unbounded on the control headroom.
+        """
+        now = time.monotonic()
+        box: dict[str, Any] = {}
+        entry: tuple[_Child, threading.Thread, float] | None = None
+
+        def run() -> None:
+            try:
+                box["result"] = fn()
+            except BaseException as exc:  # noqa: BLE001 - re-raised
+                box["error"] = exc
+            finally:
+                # The entry removes itself when its thread
+                # finishes (89B): finished entries were only
+                # pruned by the next call in the same slot, so
+                # health/handshake/shutdown/probe entries
+                # retained the dead child -- its token and its
+                # stdout/stderr pipe fds -- indefinitely after
+                # stop(), and concurrent control calls
+                # accumulated finished entries until a later
+                # same-slot call happened to prune them. While
+                # the thread is hung the entry stands and the
+                # circuit breaker above is unchanged.
+                with self._lock:
+                    entries = self._bounded_calls.get(slot, [])
+                    self._bounded_calls[slot] = [
+                        candidate for candidate in entries
+                        if candidate is not entry]
+
+        thread = threading.Thread(
+            target=run, name=f"dual-engine-{label}", daemon=True)
+        entry = (child, thread, now + timeout_s)
+        # Breaker, concurrency cap and registration in the one
+        # lock segment (91B): checking the cap and appending in
+        # separate segments let a concurrent flood all pass the
+        # check before any of them registered.
+        with self._lock:
+            entries = [
+                candidate
+                for candidate in self._bounded_calls.get(slot, [])
+                if candidate[1].is_alive()
+                or candidate[1].ident is None]
+            self._bounded_calls[slot] = entries
+            if any(entry_child is child and now >= deadline
+                   for entry_child, _thread, deadline in entries):
+                raise SidecarTimeout(
+                    f"sidecar {label} call still hung past its "
+                    "hard deadline; circuit breaker open")
+            if slot in ("health", "handshake"):
+                in_flight = sum(
+                    1 for entry_child, _thread, _deadline
+                    in entries if entry_child is child)
+                if in_flight >= _MAX_CONCURRENT_CONTROL_CALLS:
+                    raise SidecarTimeout(
+                        f"sidecar {label} call circuit breaker "
+                        f"open: {in_flight} concurrent calls "
+                        "already in flight")
+            entries.append(entry)
+        try:
+            thread.start()
+        except BaseException:
+            # Interrupted start (106B): Exception-only
+            # cleanup left the unstarted entry standing
+            # forever -- ident None counts as standing
+            # (94B), so once its deadline passed the
+            # slot's circuit breaker wedged every later
+            # health/handshake/shutdown beside a healthy
+            # child. Remove only when it truly never
+            # started; a started thread self-removes.
+            if thread.ident is None:
+                with self._lock:
+                    entries = self._bounded_calls.get(slot, [])
+                    self._bounded_calls[slot] = [
+                        entry for entry in entries
+                        if entry[1] is not thread]
+            raise
+        # Cancellation abandons promptly too (36B), exactly as
+        # at the hard deadline: the abandoned thread's late
+        # result is discarded, and its breaker entry only trips
+        # later calls once past the deadline (a cancelled call
+        # whose client honours cancel exits promptly anyway).
+        # Caller-facing control calls also abandon promptly
+        # under an emergency stop (56B, decision-call twin),
+        # estop before cancel; the watchdog health probe does
+        # not opt in -- its failure counting/kill semantics
+        # under a stop are unchanged. Plain stop twin (61B):
+        # the same caller-facing waits abandon promptly when
+        # the stop generation captured at health/handshake
+        # entry moves (60B decision-call twin), estop first;
+        # the probe passes no generation and is unchanged.
+        deadline = time.monotonic() + timeout_s
+        while thread.is_alive():
+            if estop_abandon:
+                self._raise_if_emergency_inflight()
+            if stop_generation is not None:
+                self._raise_if_call_stop(stop_generation)
+            if cancel_event is not None and cancel_event.is_set():
+                raise SidecarCancelled()
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                break
+            thread.join(timeout=min(0.05, remaining))
+        if thread.is_alive():
+            raise SidecarTimeout(
+                f"sidecar {label} exceeded {timeout_s:.3f}s "
+                "hard deadline")
+        if "error" in box:
+            raise box["error"]
+        return box.get("result")
+
+    def _maybe_start_cleanup_monitor(
+            self, generation: int, *,
+            preserve_failed: bool) -> bool:
+        """Start the monitor as a cleanup-only survivor reaper.
+
+        Used where a kill survivor outlived a stop/emergency/
+        failed-start and no monitor is running any more. The
+        reaper retries the kill on the probe tick and lands
+        STOPPED (or back in FAILED when preserving a failed
+        start's truth) once every survivor is actually gone; it
+        never respawns. False when nothing survives or a monitor
+        already owns recovery.
+        """
+        with self._lock:
+            candidates = [self._child, *self._survivors]
+            if (self._monitor is not None
+                    and self._monitor.is_alive()):
+                return False
+        if not any(self._survivor_alive(c)
+                   for c in candidates):
+            return False
+        with self._lock:
+            if generation != self._generation:
+                return False
+            if (self._monitor is not None
+                    and self._monitor.is_alive()):
+                return False
+            self._stop_event.clear()
+            self._cleanup_survivor_only = True
+            self._cleanup_preserve_failed = preserve_failed
+            self._recovery_blocked_by_survivor = False
+            monitor = threading.Thread(
+                target=self._monitor_loop, args=(generation,),
+                name="dual-engine-sidecar-monitor", daemon=True)
+            self._monitor = monitor
+        try:
+            monitor.start()
+        except BaseException as exc:
+            # Interrupted start (106B): Exception-only
+            # cleanup left _monitor pointing at a monitor
+            # that never started with the cleanup flag
+            # standing. Clear both only when it truly
+            # never started (a started monitor owns the
+            # reap); a plain failure keeps the logged
+            # manual-restart truth, an interruption
+            # re-raises untouched after the cleanup.
+            if monitor.ident is None:
+                with self._lock:
+                    if self._monitor is monitor:
+                        self._monitor = None
+                    self._cleanup_survivor_only = False
+            if isinstance(exc, Exception):
+                logger.exception(
+                    "dual-engine sidecar cleanup monitor "
+                    "failed to start; survivor stays "
+                    "manual-restart")
+                return monitor.ident is not None
+            raise
+        return True
+
+    def _reap_orphans(self, generation: int) -> None:
+        """Retry the kill of survivors beside the reported child.
+
+        Short wait per attempt: an unkillable orphan must not
+        stall the monitor's probe tick for the full kill wait.
+        """
+        with self._lock:
+            survivors = list(self._survivors)
+        for survivor in survivors:
+            if self._process_group_alive(survivor.proc):
+                self._kill_child(survivor, wait_s=0.25)
+        with self._lock:
+            if generation != self._generation:
+                return
+            self._survivors = [
+                c for c in self._survivors
+                if self._survivor_alive(c)]
+            if (not self._survivors
+                    and self._state is SupervisorState.RUNNING
+                    and not self._health_probe_failures
+                    and self._last_error
+                    and "did not die" in self._last_error):
+                self._last_error = None
+
+    def _survivors_all_dead(self, child: _Child | None) -> bool:
+        with self._lock:
+            candidates = [child, *self._survivors]
+        return not any(
+            c is not None and self._process_group_alive(c.proc)
+            for c in candidates)
+
+    def _reap_blocked_survivor(self, child: _Child | None) -> bool:
+        """One reap attempt on the recovery-blocking survivor(s);
+        True when every candidate process group is dead."""
+        with self._lock:
+            candidates = [child, *self._survivors]
+        seen: set[int] = set()
+        for candidate in candidates:
+            if candidate is None or id(candidate) in seen:
+                continue
+            seen.add(id(candidate))
+            if self._process_group_alive(candidate.proc):
+                self._kill_child(candidate, wait_s=0.25)
+        with self._lock:
+            self._survivors = [
+                c for c in self._survivors
+                if self._survivor_alive(c)]
+        return self._survivors_all_dead(child)
+
+    def _generation_current(self, generation: int) -> bool:
+        with self._lock:
+            return generation == self._generation
+
+    def _monitor_loop(self, generation: int) -> None:
+        next_probe = time.monotonic() + self._config.health_probe_interval_s
+        # Descendant capture runs on its own short cadence
+        # (86B), not the health-probe interval: capture was
+        # bound to the probe tick (default 5s, configurable to
+        # an hour, first capture one full interval after
+        # install), so a setsid grandchild spawned after
+        # install whose child crashed inside that window was
+        # reparented before any capture recorded it and the
+        # respawn ran beside a live orphan no surface showed.
+        # Survivor trees had no periodic capture between reap
+        # ticks at all, losing the next generation the same
+        # way when a captured grandchild spawned its own
+        # descendant and then died inside the reap interval
+        # (the 85B captured roots only help while the root
+        # still lives). The /proc scan is sub-millisecond on
+        # a typical host; 0.25s keeps the spawn-to-crash
+        # window two orders below the default probe interval
+        # without the spawn wait's 0.05s busy cadence.
+        capture_interval = min(
+            self._config.health_probe_interval_s, 0.25)
+        next_capture = time.monotonic()
+        next_reap = time.monotonic()
+        try:
+            while self._generation_current(generation):
+                with self._lock:
+                    child = self._child
+                    state = self._state
+                    survivors = list(self._survivors)
+                    blocked = self._recovery_blocked_by_survivor
+                    cleanup = self._cleanup_survivor_only
+                    emergency = self._emergency_stopped
+                if child is None and not survivors:
+                    return
+                now = time.monotonic()
+                if now >= next_capture:
+                    # Keep every supervised tree current while
+                    # its root chain still exists (86B): the
+                    # reported child and each survivor, in
+                    # every state -- a crash, a reap tick or a
+                    # cleanup landing must never be the first
+                    # capture after a descendant spawned.
+                    next_capture = now + capture_interval
+                    seen: set[int] = set()
+                    for candidate in (child, *survivors):
+                        if candidate is None \
+                                or id(candidate) in seen:
+                            continue
+                        seen.add(id(candidate))
+                        self._capture_descendants(candidate.proc)
+                # Orphans beside the reported child: reap on the
+                # probe tick without touching the serving child,
+                # instead of leaving them for a manual restart
+                # that would kill the healthy child too.
+                if (survivors and not blocked
+                        and state is not SupervisorState.STOPPING
+                        and now >= next_reap):
+                    next_reap = (
+                        now + self._config.health_probe_interval_s)
+                    self._reap_orphans(generation)
+                    continue
+                if state is SupervisorState.FAILED:
+                    if not cleanup and (emergency or not blocked):
+                        # Cleanup-only reaping continues under the
+                        # emergency latch (killing the survivor is
+                        # the stop's intent; it never respawns).
+                        # Blocked recovery pauses under the latch.
+                        # FAILED is manual-restart-only when no
+                        # survivor blocks recovery (budget
+                        # exhausted / first start failed): if the
+                        # survivor later dies on its own, this
+                        # monitor must not silently respawn and
+                        # clear that truth. Blocked/cleanup FAILED
+                        # is different: the monitor owns the reap.
+                        return
+                    if not self._survivors_all_dead(child):
+                        if now < next_reap:
+                            self._stop_event.wait(0.05)
+                            continue
+                        next_reap = (
+                            now
+                            + self._config.health_probe_interval_s)
+                        self._reap_blocked_survivor(child)
+                        continue
+                    # Every survivor is gone.
+                    if self._pump_threads_alive(
+                            (child, *survivors)):
+                        # Pumps still blocked on a held pipe
+                        # (95B): the process sweep is clean but
+                        # something still holds the child's
+                        # pipes -- keep owning the cleanup
+                        # landing until EOF, never land STOPPED
+                        # over the live pipe holder. The
+                        # blocked-recovery resume waits on the
+                        # same truth (97B): respawning here ran
+                        # a fresh child beside the pipe-holding
+                        # orphan status could not show.
+                        self._stop_event.wait(0.05)
+                        continue
+                    if cleanup:
+                        with self._lock:
+                            if generation != self._generation:
+                                return
+                            preserve = (
+                                self._cleanup_preserve_failed)
+                            self._cleanup_survivor_only = False
+                            self._recovery_blocked_by_survivor = False
+                            self._child = None
+                            self._survivors = []
+                            self._monitor = None
+                            if not preserve:
+                                self._last_error = None
+                        # Stop intent stands: honest STOPPED, no
+                        # respawn. A preserved failed start goes
+                        # back to FAILED (manual restart truth)
+                        # with no live pid beside it.
+                        self._set_state(
+                            SupervisorState.FAILED if preserve
+                            else SupervisorState.STOPPED)
+                        return
+                    if emergency or self._global_estop_active():
+                        # Reaped under an emergency/global stop:
+                        # do not respawn into it. Recovery resumes
+                        # when it clears (blocked flag stays set);
+                        # the latch's own stop fences this monitor
+                        # by generation in the meantime.
+                        self._stop_event.wait(0.05)
+                        continue
+                    with self._lock:
+                        if generation != self._generation:
+                            return
+                        self._recovery_blocked_by_survivor = False
+                        self._survivors = []
+                        if (self._child is not child
+                                and self._child is not None):
+                            # Spawn-failure survivor was the
+                            # reported child; normalize back to
+                            # the dead child _restart fences on,
+                            # or the respawn would read as stale.
+                            self._child = child
+                    # Resume the same bounded crash recovery the
+                    # survivor blocked (same restart budget: a
+                    # survivor that keeps recurring still ends
+                    # in budget-exhausted FAILED/manual).
+                    if child is None or not self._restart(
+                            child, generation):
+                        with self._lock:
+                            again = (
+                                self._recovery_blocked_by_survivor)
+                        if again:
+                            next_reap = time.monotonic()
+                            continue
+                        return
+                    next_probe = (
+                        time.monotonic()
+                        + self._config.health_probe_interval_s)
+                    continue
+                if child is None:
+                    return
+                if child.proc.poll() is None:
+                    if (state is SupervisorState.RUNNING
+                            and time.monotonic() >= next_probe):
+                        next_probe = (time.monotonic()
+                                      + self._config.health_probe_interval_s)
+                        if self._probe_health(child, generation):
+                            continue  # wedged child killed: recover below
+                    self._stop_event.wait(0.05)
+                    continue
+                if not self._generation_current(generation):
+                    return
+                logger.warning(
+                    "dual-engine sidecar exited unexpectedly pid=%s code=%s",
+                    child.proc.pid,
+                    child.proc.returncode,
+                )
+                if not self._restart(child, generation):
+                    with self._lock:
+                        again = (
+                            self._recovery_blocked_by_survivor)
+                    if again:
+                        # A survivor blocked this recovery: stay
+                        # and reap it instead of exiting into a
+                        # manual-restart-only FAILED.
+                        next_reap = time.monotonic()
+                        continue
+                    return
+                next_probe = (time.monotonic()
+                              + self._config.health_probe_interval_s)
+        except Exception as exc:  # monitor must never die silently
+            logger.exception("dual-engine sidecar monitor failed")
+            with self._lock:
+                if generation != self._generation:
+                    return
+                # No recovery will re-measure these (49B): the
+                # dead child's metrics must not stand beside
+                # the honest FAILED below.
+                self.cold_start_ms = None
+                self._node_version = None
+                self._last_error = f"sidecar monitor failed: {exc}"[:300]
+                self._recovery_blocked_by_survivor = False
+                self._cleanup_survivor_only = False
+            # Honest FAILED (needs manual restart), never stuck
+            # RESTARTING with a dead monitor and no recovery surface.
+            self._set_state(SupervisorState.FAILED)
+
+    def _probe_health(self, child: _Child, generation: int) -> bool:
+        """Watchdog probe; True when the wedged child was killed.
+
+        A live-but-unresponsive child (hung event loop) never trips
+        the exit path and would report running/healthy forever while
+        every call times out. Consecutive probe failures kill it
+        into the one bounded crash-recovery path (same restart
+        budget); a success resets the count."""
+        assert child.client is not None
+        try:
+            # Hard-bounded off the monitor thread: a health call
+            # hung past its own timeout froze the monitor itself
+            # (no failure counted, wedged child never killed).
+            # An overrunning probe counts as a failure here; the
+            # abandoned thread is circuit-broken per child.
+            self._run_bounded(
+                "health-probe", child,
+                lambda: child.client.health(  # type: ignore[union-attr]
+                    timeout_s=self._config.health_probe_timeout_s),
+                self._config.health_probe_timeout_s + 0.5,
+                "health probe")
+        except Exception as exc:
+            with self._lock:
+                if generation != self._generation or self._child is not child:
+                    return False
+                self._health_probe_failures += 1
+                failures = self._health_probe_failures
+                self._last_error = (
+                    f"health probe failed "
+                    f"({failures}/{self._config.health_probe_max_failures}): "
+                    f"{getattr(exc, 'message', exc)}")[:300]
+            logger.warning(
+                "dual-engine sidecar health probe failed %s/%s pid=%s",
+                failures, self._config.health_probe_max_failures,
+                child.proc.pid)
+            if failures < self._config.health_probe_max_failures:
+                return False
+            logger.error(
+                "dual-engine sidecar wedged (health probe x%s), "
+                "killing pid=%s for bounded restart",
+                failures, child.proc.pid)
+            if not self._kill_child(child):
+                # Survivor: respawning beside it would orphan it
+                # while status reported the new child running ok.
+                # Honest FAILED (same truth as the stop path); the
+                # survivor stays the reported pid and manual
+                # restart retries the kill before any new spawn.
+                with self._lock:
+                    self._last_error = (
+                        f"sidecar child pid={child.proc.pid} did not "
+                        "die after kill; manual restart required"
+                    )[:300]
+                    # The monitor owns the reap and resumes
+                    # bounded recovery once the survivor dies.
+                    self._recovery_blocked_by_survivor = True
+                self._set_state(SupervisorState.FAILED)
+                return False
+            return True
+        with self._lock:
+            if generation == self._generation and self._child is child:
+                if self._health_probe_failures:
+                    self._health_probe_failures = 0
+                    self._last_error = None
+        return False
+
+    def _restart(self, dead: _Child, generation: int) -> bool:
+        """Restart after a crash; False when budget exhausted or stopping."""
+        with self._lock:
+            # No child is installed during recovery: the dead
+            # child's cold-start/version must not stand in status
+            # as if current (the respawn re-measures both; a
+            # pin-gate failure re-reports the attempted version).
+            self.cold_start_ms = None
+            self._node_version = None
+        if self._process_group_alive(dead.proc):
+            # The crashed child's grandchildren (same group or
+            # setsid-escaped, captured while it lived) must not
+            # run beside the respawn as orphans. Sweep before
+            # respawning; a survivor is honest FAILED, the same
+            # truth as a kill survivor on the stop path.
+            self._signal_process_group(dead.proc, _SIGKILL)
+            if not self._wait_process_group_dead(dead.proc, 5):
+                if self._generation_current(generation):
+                    with self._lock:
+                        self._last_error = (
+                            f"sidecar child pid={dead.proc.pid} "
+                            "descendant did not die after kill; "
+                            "manual restart required")[:300]
+                        self._recovery_blocked_by_survivor = True
+                    self._set_state(SupervisorState.FAILED)
+                return False
+        # Pipe-holder gate (97B): the group sweep above reads
+        # clean over an uncaptured setsid descendant that
+        # inherited the dead child's pipe write ends (empty
+        # group, empty snapshot) -- the blocked pumps are the
+        # only surface that knows it lives (95B), and stop /
+        # cleanup landings already wait on them. Automatic
+        # respawn never checked, so the monitor ran a fresh
+        # child RUNNING beside the orphan (orphaned=[],
+        # needs_manual_restart=False) with the old pumps
+        # ownerless in the aux ledger. Join boundedly first
+        # (a normal crash EOFs at once); pumps still blocked
+        # hold this same bounded recovery as a survivor
+        # block, and the monitor resumes it once they EOF.
+        if not self._join_pump_threads((dead,)):
+            if self._generation_current(generation):
+                with self._lock:
+                    self._last_error = (
+                        f"sidecar child pid={dead.proc.pid} pipes "
+                        "still held after crash (pump threads "
+                        "alive); recovery held until pipe EOF"
+                    )[:300]
+                    self._recovery_blocked_by_survivor = True
+                self._set_state(SupervisorState.FAILED)
+            return False
+        self._set_state(SupervisorState.RESTARTING)
+        attempt = 0
+
+        def budget_exhausted() -> bool:
+            now = time.monotonic()
+            with self._lock:
+                while self._restart_times and (
+                    now - self._restart_times[0]
+                    > self._config.restart_window_s
+                ):
+                    self._restart_times.popleft()
+                return (
+                    len(self._restart_times)
+                    >= self._config.max_restarts)
+
+        def estop_paused() -> bool:
+            # Pause recovery under an emergency/global stop
+            # (52B): 51B fenced direct start/restart entry, but
+            # this monitor respawn spawned a fresh process under
+            # a pre-active global stop when the local latch had
+            # not landed. The blocked-survivor branch already
+            # pauses the same way; clearing the stop resumes
+            # this same bounded recovery. False when fenced by
+            # a stop/restart generation change instead. A plain
+            # stop intent pending against the crashed child
+            # pauses identically (65B): its kill may still
+            # queue behind a lifecycle holder, but respawning
+            # installed a fresh child RUNNING under the
+            # explicit stop -- the queued stop then fences
+            # this monitor by generation, and only a restart
+            # entered after it recovers.
+            while (self.emergency_stopped
+                   or self._global_estop_active()
+                   or self._stop_intent_pending()):
+                if self._stop_event.wait(0.05):
+                    return False
+                if not self._generation_current(generation):
+                    return False
+            return self._generation_current(generation)
+
+        while self._generation_current(generation):
+            if budget_exhausted():
+                break
+            if not estop_paused():
+                return False
+            if budget_exhausted():
+                break
+            attempt_at = time.monotonic()
+            with self._lock:
+                self._restart_times.append(attempt_at)
+            attempt += 1
+            delay = compute_backoff(
+                attempt,
+                self._config.backoff_base_s,
+                self._config.backoff_max_s,
+            )
+            delay += random.uniform(0, delay * 0.25)  # jitter, still bounded
+            if self._stop_event.wait(delay):
+                return False
+            if not self._generation_current(generation):
+                return False
+            if (self.emergency_stopped
+                    or self._global_estop_active()
+                    or self._stop_intent_pending()):
+                # Stop landed during backoff: refund this attempt
+                # and pause at the loop top, so no budget entry
+                # ages beside a paused recovery that has not
+                # actually spawned anything yet.
+                with self._lock, contextlib.suppress(ValueError):
+                    self._restart_times.remove(attempt_at)
+                attempt = max(0, attempt - 1)
+                continue
+            _respawn_started = time.monotonic()
+            # Capture the stop generation for this respawn
+            # spawn (65B): the monitor thread never set it, so
+            # the 58B spawn segments could not see a plain
+            # stop landing mid-respawn and kept the fresh
+            # process alive for the whole startup window.
+            with self._lock:
+                self._spawn_stop_local.generation = (
+                    self._stop_generation)
+            try:
+                child = self._spawn_and_handshake()
+            except Exception as exc:
+                # Any spawn/handshake failure (not only SidecarError:
+                # malformed ready/handshake fields raise KeyError /
+                # ValueError) counts against the budget; the monitor
+                # must not die leaving RESTARTING forever.
+                message = str(getattr(exc, "message", exc))
+                with self._lock:
+                    # A superseded respawn (stop killed its spawn)
+                    # must not overwrite the current truth's error.
+                    if generation == self._generation:
+                        self._last_error = message[:300]
+                    candidate = (
+                        self._child
+                        if self._child is not None
+                        and self._child is not dead else None)
+                # Group-aware, not poll-only (83B, 81B truth):
+                # a failed respawn whose own process died while
+                # its captured setsid grandchild survived the
+                # containment kill read as no survivor here, so
+                # the monitor kept respawning beside the live
+                # orphan (status orphaned=[], the survivor is
+                # the reported child) instead of landing the
+                # survivor-blocked FAILED below for the reap.
+                # Pump-alive is a survivor too (97B): a failed
+                # respawn whose group died while an uncaptured
+                # descendant holds its pipes read as no
+                # survivor here and the loop respawned beside
+                # the orphan. Containment already joined the
+                # pumps boundedly, so a pump still standing is
+                # blocked, not draining.
+                survivor = (
+                    candidate is not None
+                    and (self._process_group_alive(candidate.proc)
+                         or self._pump_threads_alive(
+                             (candidate,))))
+                survivor_pid = (
+                    candidate.proc.pid if survivor else None)
+                logger.warning(
+                    "dual-engine sidecar restart attempt %s failed: %s",
+                    attempt,
+                    message,
+                )
+                if isinstance(exc, (_SpawnAbortedByEstop,
+                                    _SpawnAbortedByStop)) \
+                        and not survivor:
+                    # Stop aborted this respawn mid-spawn
+                    # (57B): refund the attempt and pause at
+                    # the loop top exactly as the post-spawn
+                    # global-stale fence does (52B) -- the
+                    # stop, not a spawn failure, aborted it,
+                    # and counting it would exhaust the budget
+                    # into FAILED/manual-restart under a stop
+                    # that later clears. A kill survivor falls
+                    # through to the blocked-survivor truth
+                    # below instead of respawning beside it.
+                    with self._lock, contextlib.suppress(
+                            ValueError):
+                        self._restart_times.remove(attempt_at)
+                    attempt = max(0, attempt - 1)
+                    continue
+                if survivor and self._generation_current(generation):
+                    # Spawn failed and its child survived the kill:
+                    # another attempt would run beside it. Honest
+                    # FAILED; manual restart retries the kill.
+                    with self._lock:
+                        self._last_error = (
+                            f"sidecar child pid={survivor_pid} did "
+                            "not die after kill; manual restart "
+                            "required")[:300]
+                        self._recovery_blocked_by_survivor = True
+                    self._set_state(SupervisorState.FAILED)
+                    return False
+                continue
+            with self._lock:
+                stale = (generation != self._generation
+                         or self._child is not dead
+                         or self._emergency_stopped
+                         or (self._child_stop_generation
+                             is not None
+                             and self._child_stop_generation
+                             != self._stop_generation))
+            global_stale = not stale and self._global_estop_active()
+            if global_stale:
+                # Stop landed mid-spawn (52B): never install the
+                # fresh child running under it. Kill it, refund
+                # this attempt's budget (the stop, not a spawn
+                # failure, aborted it) and pause at the loop top
+                # until the stop clears. A kill survivor blocks
+                # recovery like the spawn-failure twin: the
+                # monitor reaps it and resumes after the clear,
+                # never respawns beside it.
+                # Pump-alive blocks the refund-respawn too
+                # (97B): a group-clean kill whose pipes an
+                # uncaptured descendant still holds is a
+                # survivor block, not a clean abort.
+                if self._kill_child(child) \
+                        and self._join_pump_threads((child,)):
+                    with self._lock, contextlib.suppress(ValueError):
+                        self._restart_times.remove(attempt_at)
+                    attempt = max(0, attempt - 1)
+                    continue
+                with self._lock:
+                    if child not in self._survivors:
+                        self._survivors.append(child)
+                    self._last_error = (
+                        f"sidecar child pid={child.proc.pid} did "
+                        "not die after kill; manual restart "
+                        "required")[:300]
+                    self._recovery_blocked_by_survivor = True
+                self._set_state(SupervisorState.FAILED)
+                return False
+            # Atomic install (76B): the stale verdict above, the
+            # child install and RUNNING used to land in separate
+            # segments, and this monitor holds no lifecycle lock
+            # -- a plain stop completing in the install segment
+            # (fresh child killed, STOPPED landed, stop()
+            # returned) was overwritten by the RUNNING set after
+            # it, leaving running over no child with the monitor
+            # exited and status stopping forever. Recheck stale
+            # and land install + RUNNING in the one lock segment:
+            # a stop landing before it fences the install (the
+            # stale branch kills the fresh child), a stop landing
+            # after it stops the installed child, and neither is
+            # overwritten after it returned.
+            with self._lock:
+                stale = (generation != self._generation
+                         or self._child is not dead
+                         or self._emergency_stopped
+                         or (self._child_stop_generation
+                             is not None
+                             and self._child_stop_generation
+                             != self._stop_generation))
+                running_changed = False
+                if not stale:
+                    self._child = child
+                    self._last_error = None
+                    self._health_probe_failures = 0
+                    self._recovery_blocked_by_survivor = False
+                    # cold_start_ms describes the installed child,
+                    # not the first child this supervisor ever ran.
+                    self.cold_start_ms = (
+                        time.monotonic() - _respawn_started) * 1000.0
+                    running_changed = (
+                        self._state is not SupervisorState.RUNNING)
+                    self._state = SupervisorState.RUNNING
+            if stale:
+                # A manual restart/stop superseded this respawn
+                # while it spawned: kill the stale child, never
+                # overwrite the current one and orphan it. A
+                # survivor stays tracked/reported and the next
+                # stop/restart retries its kill.
+                killed = self._kill_child(child)
+                if not killed or not self._join_pump_threads(
+                        (child,)):
+                    # Kill survivor, or pumps blocked on a
+                    # pipe-holding descendant (98B): tracked
+                    # either way, never dropped beside the
+                    # manual truth that superseded this spawn.
+                    with self._lock:
+                        if child not in self._survivors:
+                            self._survivors.append(child)
+                        self._last_error = (
+                            f"stale sidecar child pid={child.proc.pid} "
+                            "did not die after kill; manual restart "
+                            "required"
+                            if not killed else
+                            f"stale sidecar child "
+                            f"pid={child.proc.pid} pipes still "
+                            "held after kill (pump threads "
+                            "alive); manual restart required"
+                        )[:300]
+                return False
+            if running_changed:
+                self._notify_state(SupervisorState.RUNNING)
+            self._capture_descendants(child.proc)
+            if self._global_estop_active():
+                # Global stop landed in the post-install
+                # segment (77B): the pre-install global_stale
+                # verdict above already ran, and unlike a
+                # plain stop / local latch landing here --
+                # whose queued kill stops the installed child
+                # (76B) -- a global stop is only a flag with
+                # no kill actor, so the fresh respawn child
+                # stayed RUNNING under it indefinitely (the
+                # monitor health probe calls the client
+                # directly, no global fence). Fence it here
+                # exactly as global_stale does pre-install:
+                # kill/uninstall, refund the budget and pause
+                # this same bounded recovery until the stop
+                # clears; a kill survivor blocks recovery
+                # for the monitor reap, never respawns beside
+                # it. A manual action superseding this
+                # respawn in the segment owns the truth
+                # instead (stale semantics).
+                with self._lock:
+                    current = (
+                        generation == self._generation
+                        and self._child is child
+                        and not self._emergency_stopped
+                        and (self._child_stop_generation is None
+                             or self._child_stop_generation
+                             == self._stop_generation))
+                if not current:
+                    return False
+                killed = self._kill_child(child)
+                # Pump-blocked is a survivor too (98B):
+                # refunding and respawning beside a
+                # pipe-holding descendant is the 97B orphan
+                # on the global-stop face.
+                pumps_ok = killed and self._join_pump_threads(
+                    (child,))
+                with self._lock:
+                    if (generation != self._generation
+                            or self._child is not child):
+                        if not pumps_ok and child not in (
+                                self._survivors):
+                            self._survivors.append(child)
+                        return False
+                    self._child = dead
+                    self.cold_start_ms = None
+                    self._node_version = None
+                    if not pumps_ok:
+                        if child not in self._survivors:
+                            self._survivors.append(child)
+                        self._last_error = (
+                            f"sidecar child pid={child.proc.pid} "
+                            "did not die after kill; manual "
+                            "restart required"
+                            if not killed else
+                            f"sidecar child pid={child.proc.pid} "
+                            "pipes still held after kill (pump "
+                            "threads alive); recovery held "
+                            "until pipe EOF")[:300]
+                        self._recovery_blocked_by_survivor = True
+                if not pumps_ok:
+                    self._set_state(SupervisorState.FAILED)
+                    return False
+                with self._lock, contextlib.suppress(ValueError):
+                    self._restart_times.remove(attempt_at)
+                attempt = max(0, attempt - 1)
+                self._set_state(SupervisorState.RESTARTING)
+                continue
+            return True
+        if self._generation_current(generation):
+            logger.error(
+                "dual-engine sidecar restart budget exhausted "
+                "(%s restarts per %ss)",
+                self._config.max_restarts,
+                self._config.restart_window_s,
+            )
+            with self._lock:
+                # Keep the true last failure beside the budget
+                # verdict: overwriting it hid why every respawn
+                # failed (unpinned/missing bundled runtime, entry
+                # gone) behind a canned budget claim.
+                previous = self._last_error
+                budget = (
+                    "restart budget exhausted "
+                    f"({self._config.max_restarts} restarts per "
+                    f"{self._config.restart_window_s:g}s)")
+                self._last_error = (
+                    f"{previous[:200]}; {budget}"
+                    if previous
+                    and "budget exhausted" not in previous
+                    else budget)[:300]
+                self._recovery_blocked_by_survivor = False
+            self._set_state(SupervisorState.FAILED)
+        return False

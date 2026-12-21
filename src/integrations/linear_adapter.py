@@ -7,8 +7,6 @@ teams, cycles, milestones, comments, attachments, workflow states, and search.
 
 from __future__ import annotations
 
-import hashlib
-import hmac
 import json
 import time
 from dataclasses import dataclass, field
@@ -23,6 +21,7 @@ from .base_adapter import (
     IntegrationError,
     IntegrationStatus,
     RateLimitError,
+    HmacHexWebhookMixin,
 )
 
 
@@ -178,7 +177,7 @@ class LinearWorkflowState:
     extra: Dict[str, Any] = field(default_factory=dict)
 
 
-class LinearAdapter(BaseIntegrationAdapter):
+class LinearAdapter(HmacHexWebhookMixin, BaseIntegrationAdapter):
     """
     Linear integration adapter for Jarvis AI OS.
 
@@ -191,6 +190,8 @@ class LinearAdapter(BaseIntegrationAdapter):
     - Search
     - GraphQL API access
     """
+
+    _repr_extras = (('user', '_user_name'), ('org', '_org_name'))
 
     def __init__(self, config: IntegrationConfig):
         """
@@ -264,32 +265,8 @@ class LinearAdapter(BaseIntegrationAdapter):
             self._status = ConnectionStatus.ERROR
             raise self._handle_error(f"Connection error: {e}")
 
-    def disconnect(self) -> bool:
-        """
-        Disconnect from Linear (clear session state).
-
-        Returns:
-            Always returns True.
-        """
-        self._status = ConnectionStatus.DISCONNECTED
-        self._user_id = None
-        self._user_name = None
-        self._org_id = None
-        self._org_name = None
-        self._cached_issues = {}
-        self._cached_teams = {}
-        self._session = None
-        self._logger.info("Disconnected from Linear")
-        return True
-
-    def is_connected(self) -> bool:
-        """
-        Check if connected to Linear API.
-
-        Returns:
-            True if status is CONNECTED.
-        """
-        return self._status == ConnectionStatus.CONNECTED
+    _disconnect_label = 'Linear'
+    _disconnect_resets = {"_user_id": None, "_user_name": None, "_org_id": None, "_org_name": None, "_cached_issues": dict, "_cached_teams": dict, "_session": None}
 
     def get_status(self) -> IntegrationStatus:
         """
@@ -307,22 +284,10 @@ class LinearAdapter(BaseIntegrationAdapter):
             "cached_teams": len(self._cached_teams),
         })
 
-    def test_connection(self) -> bool:
-        """
-        Test the Linear API connection.
-
-        Returns:
-            True if connection is working.
-        """
-        try:
-            if not self.is_connected():
-                return False
-            query = "query { viewer { id } }"
-            result = self._graphql(query)
-            viewer = result.get("data", {}).get("viewer", {})
-            return "id" in viewer
-        except Exception:
-            return False
+    _probe_method = '_graphql'
+    _probe_args = ('query { viewer { id } }',)
+    _probe_path = ('data', 'viewer')
+    _probe_key = 'id'
 
     # ------------------------------------------------------------------
     # Issues
@@ -1121,31 +1086,6 @@ class LinearAdapter(BaseIntegrationAdapter):
     # Webhook verification
     # ------------------------------------------------------------------
 
-    def verify_webhook(self, request_body: str,
-                       signature: str,
-                       secret: str) -> bool:
-        """
-        Verify a Linear webhook signature.
-
-        Args:
-            request_body: Raw request body.
-            signature: X-Linear-Signature header value.
-            secret: Webhook signing secret.
-
-        Returns:
-            True if the webhook is verified.
-        """
-        # Slack 硬化模式：畸形签名（None/bytes/非ASCII/空）返回 False 不抛异常。
-        if not isinstance(request_body, str) or not isinstance(signature, str) or not signature or not isinstance(secret, str) or not secret:
-            return False
-        expected = hmac.new(
-            secret.encode("utf-8"),
-            request_body.encode("utf-8"),
-            hashlib.sha256,
-        ).hexdigest()
-        return hmac.compare_digest(
-            signature.encode("utf-8"), expected.encode("utf-8"))
-
     # ------------------------------------------------------------------
     # Internal GraphQL helper
     # ------------------------------------------------------------------
@@ -1237,11 +1177,3 @@ class LinearAdapter(BaseIntegrationAdapter):
             raise
         except Exception as e:
             raise self._handle_error(f"Request error: {e}")
-
-    def __repr__(self) -> str:
-        return (
-            f"<LinearAdapter name={self.config.name} "
-            f"status={self._status.value} "
-            f"user={self._user_name or 'unknown'} "
-            f"org={self._org_name or 'unknown'}>"
-        )

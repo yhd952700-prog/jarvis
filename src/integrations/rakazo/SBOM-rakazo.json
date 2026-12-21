@@ -2,13 +2,13 @@
   "modules": [
     {
       "dependencies_introduced": [],
-      "feature_flag": "JARVIS_RAKAZO_LAYOUT_ENABLED (default off)",
+      "feature_flag": "JARVIS_RAKAZO_LAYOUT_ENABLED (default on; explicit off/garbage disables)",
       "jarvis_path": "src/integrations/rakazo/layout_ratios.py",
       "license": "Apache-2.0",
       "license_file": "src/integrations/rakazo/LICENSE.txt (verbatim upstream LICENSE)",
-      "modifications": "Design/contract port only: three-zone ratio rules re-implemented as pure Python presentation arithmetic; wired into the backend read-only GET /v1/workbench/layout-config endpoint (flag default off); no employee/session state, no Runtime wiring, frontend untouched.",
+      "modifications": "Dual-engine seventy-eighth batch A: Python judgement deleted; adapter over sidecar/src/layout-ratios.ts (IPC layout.ratios, Rakazo Apache-2.0 @1cf4ae3 design/contract paths apps/web/src/pages/Shell.tsx, shell/chat/chat-column.tsx, pages/shell/resizable-side-panel.tsx) via src/dual_engine/layout_ratios.py. Flag value code points, decimal-string int width facts and truthiness booleans only cross IPC (no employee/session state, user text or credential); env reading/HTTP surface/rendering stay Python; core unavailable fails closed, never a fabricated layout.",
       "notice_file": "src/integrations/rakazo/NOTICE.txt (verbatim upstream NOTICE)",
-      "port_type": "design/contract port (re-implemented for Jarvis; no upstream code copied)",
+      "port_type": "dual-engine TS core port (design/contract semantics in sidecar; Python adapter only)",
       "upstream_paths": [
         "apps/web/src/pages/Shell.tsx",
         "shell/chat/chat-column.tsx",
@@ -18,7 +18,7 @@
       "wired_into": [
         "src/gateway/workbench.py"
       ],
-      "wiring_status": "wired: GET /v1/workbench/layout-config read-only layout config/resolution in src/gateway/workbench.py (flag JARVIS_RAKAZO_LAYOUT_ENABLED default off; flag off returns enabled=false with null config/layout, current layout untouched; ui2-workbench frontend untouched)"
+      "wiring_status": "wired: GET /v1/workbench/layout-config read-only via TS layout-ratios core (flag default on, fail-closed; frontend consumes layout in ui2-clean/index.html)"
     },
     {
       "dependencies_introduced": [],
@@ -26,16 +26,17 @@
       "jarvis_path": "src/integrations/rakazo/email_typo.py",
       "license": "Apache-2.0",
       "license_file": "src/integrations/rakazo/LICENSE.txt (verbatim upstream LICENSE)",
-      "modifications": "Code-level rewrite TypeScript->Python; flag gate added; wired default-ON into POST /v1/companies/{company_id}/member-email/check via src/company_space/email_policy.py (advisory suggestion, fail-open).",
+      "modifications": "Dual-engine sixth batch: Python judgement deleted; adapter over sidecar/src/account-email.ts (IPC account.email, Rakazo Apache-2.0 @1cf4ae3 packages/core/src/account/email-typo.ts) via src/dual_engine/account_email.py. Flag gate retained; wired default-ON into POST /v1/companies/{company_id}/member-email/check via src/company_space/email_policy.py (advisory suggestion; core unavailable reports honest unknown, never fabricated).",
       "notice_file": "src/integrations/rakazo/NOTICE.txt (verbatim upstream NOTICE)",
-      "port_type": "rewrite (algorithm/constants item-by-item; no TS text copied verbatim)",
+      "port_type": "true TS port in sidecar (upstream judgement verbatim); Python adapter only, no Python decision rules",
       "upstream_paths": [
         "packages/core/src/account/email-typo.ts"
       ],
       "vendored_or_third_party": [],
       "wired_into": [
         "src/company_space/email_policy.py",
-        "src/gateway/company_space_api.py"
+        "src/gateway/company_space_api.py",
+        "sidecar/src/account-email.ts"
       ],
       "wiring_status": "wired: POST /v1/companies/{company_id}/member-email/check via email_policy.py (flag default on, advisory, fail-open)"
     },
@@ -45,9 +46,9 @@
       "jarvis_path": "src/integrations/rakazo/organization_domains.py",
       "license": "Apache-2.0",
       "license_file": "src/integrations/rakazo/LICENSE.txt (verbatim upstream LICENSE)",
-      "modifications": "Code-level rewrite TypeScript->Python; MESSAGING_EMAIL_SUFFIX constant read from signup-policy.ts line 20; flag gate added; wired default-ON into POST /v1/companies/{company_id}/allowed-domains/validate and member-email/check via src/company_space/email_policy.py (advisory, fail-open).",
+      "modifications": "Dual-engine sixth batch: Python judgement deleted; adapter over sidecar/src/account-email.ts (IPC account.email, Rakazo Apache-2.0 @1cf4ae3 packages/core/src/account/organization-domains.ts + signup-policy.ts MESSAGING_EMAIL_SUFFIX) via src/dual_engine/account_email.py. Flag gate retained; MAX cap is a contract mirror pinned to the TS core by test. Wired default-ON into allowed-domains validate + member-email check (advisory; core unavailable reports honest unknown).",
       "notice_file": "src/integrations/rakazo/NOTICE.txt (verbatim upstream NOTICE)",
-      "port_type": "rewrite (semantics item-by-item; no TS text copied verbatim)",
+      "port_type": "true TS port in sidecar (upstream judgement verbatim); Python adapter only, no Python decision rules",
       "upstream_paths": [
         "packages/core/src/account/organization-domains.ts",
         "packages/core/src/account/signup-policy.ts"
@@ -55,9 +56,163 @@
       "vendored_or_third_party": [],
       "wired_into": [
         "src/company_space/email_policy.py",
-        "src/gateway/company_space_api.py"
+        "src/gateway/company_space_api.py",
+        "sidecar/src/account-email.ts"
       ],
       "wiring_status": "wired: POST /v1/companies/{company_id}/allowed-domains/validate and member-email/check via email_policy.py (flag default on, advisory, fail-open)"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (default on; no flag)",
+      "jarvis_path": "src/integrations/rakazo/message_pages.py",
+      "license": "Apache-2.0",
+      "license_file": "src/integrations/rakazo/LICENSE.txt (verbatim upstream LICENSE)",
+      "modifications": "Dual-engine eighth batch: Python judgement deleted; adapter over sidecar/src/message-pages.ts (IPC message.pages, Rakazo Apache-2.0 @1cf4ae3 apps/api/src/threads/thread-message-pages.ts loadMessagePage, directory licence apps/api/package.json Apache-2.0) via src/dual_engine/message_pages.py. Row content never crosses IPC (skeleton judged, Python fills text blocks by seq); caller principal isolation/SQL pre-limit retained; core unavailable fails closed, never a fabricated empty page; peer-run filtering has no Jarvis equivalent and is not faked.",
+      "notice_file": "src/integrations/rakazo/NOTICE.txt (verbatim upstream NOTICE)",
+      "port_type": "dual-engine TS core port (upstream TS semantics in sidecar; Python adapter only)",
+      "upstream_paths": [
+        "apps/api/src/threads/thread-message-pages.ts"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/ai/conversation_store.py"
+      ],
+      "wiring_status": "wired: GET /v1/chat/history page_size/before/around_seq cursor page via TS message-pages core (default on, fail-closed), frontend loadHistory consumes olderCursor"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (default on; no flag)",
+      "jarvis_path": "src/integrations/rakazo/computer_status.py",
+      "license": "Apache-2.0",
+      "license_file": "src/integrations/rakazo/LICENSE.txt (verbatim upstream LICENSE)",
+      "modifications": "toComputerStatus state normalisation/takeover-privacy transplanted in upstream ComputerStatus format; computer row derived from real desktop/browser/terminal state, no lease fabricated.",
+      "notice_file": "src/integrations/rakazo/NOTICE.txt (verbatim upstream NOTICE)",
+      "port_type": "code-level rewrite TypeScript->Python (upstream format/semantics; no TS text copied verbatim)",
+      "upstream_paths": [
+        "apps/api/src/computers/computer-status.ts"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/gateway/desktop_control.py"
+      ],
+      "wiring_status": "wired: GET /v1/desktop-control/bots/{id}/computer status (default on), frontend computer panel consumes it"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (local desktop default OFF per Space; explicit per-Space opt-in in the registry)",
+      "jarvis_path": "src/computer/lease.py",
+      "license": "Apache-2.0",
+      "license_file": "src/integrations/rakazo/LICENSE.txt (verbatim upstream LICENSE)",
+      "modifications": "Dual-engine (Hughes 2026-12-19): Python registry is the single persistent truth (SQLite leases + per-Space desktop switch, fence/TTL, Space/company/Bot isolation); lifecycle transition decisions moved to the Node sidecar Rakazo core (computer-sidecar-rakazo module) -- the Python transition table and pure recovery/claim functions were deleted, not duplicated. Sidecar unavailable fails closed. No cloud/cua backend enabled.",
+      "notice_file": "src/integrations/rakazo/NOTICE.txt (verbatim upstream NOTICE)",
+      "port_type": "dual-engine: Python persistence + TS transition engine",
+      "upstream_paths": [
+        "packages/adapters/src/computers/computer-execution-lease.ts",
+        "packages/adapters/src/computers/computer-lifecycle.ts",
+        "packages/adapters/src/computers/computer-recovery.ts",
+        "packages/adapters/src/computers/computer-idle.ts",
+        "packages/adapters/src/computers/computer-wake.ts",
+        "packages/adapters/src/computers/computer-replacement.ts",
+        "packages/adapters/src/computers/bot-computer-switch.ts"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/ai/desktop_control/service.py",
+        "src/automation/gate.py"
+      ],
+      "wiring_status": "wired: desktop session start/execute assert lease + per-Space switch (default off); automation gate checks the same registry; transition/wake/idle/replace verdicts come from the Node sidecar and are persisted here"
+    },
+    {
+      "component_name": "computer-sidecar-rakazo",
+      "dependencies_introduced": [],
+      "feature_flag": "none (sidecar always supervised; unavailable = fail closed; local desktop still default OFF per Space)",
+      "jarvis_path": "src/dual_engine/supervisor.py",
+      "jarvis_paths": [
+        "src/dual_engine/supervisor.py",
+        "src/dual_engine/client.py",
+        "src/dual_engine/protocol.py",
+        "sidecar/src/protocol.ts",
+        "sidecar/src/server.ts",
+        "sidecar/src/computer-lease.ts",
+        "sidecar/src/computer-recovery.ts",
+        "sidecar/src/computer-idle.ts",
+        "sidecar/src/approval/approval.ts",
+        "src/dual_engine/computer.py",
+        "sidecar/package.json",
+        "sidecar/src/computer-lifecycle.ts",
+        "sidecar/src/screen-lease.ts"
+      ],
+      "license": "Apache-2.0",
+      "license_file": "src/integrations/rakazo/LICENSE.txt (verbatim upstream LICENSE)",
+      "modifications": "Converged single sidecar (backend five-fusion batch 4): Rakazo lease/recovery/idle-wake TS cores run in the one Node sidecar (sidecar/, HMAC loopback IPC supervised by src.dual_engine.supervisor); the second stdio sidecar (src/computer/sidecar + sidecar_client.py) and its duplicate lifecycle/execution-lease/idle/recovery copies were deleted. Python registry persists verdicts (single state truth, sidecar stateless); Space/always-ask re-validation (approval/approval.ts) guards requests.",
+      "notice_file": "src/integrations/rakazo/NOTICE.txt (verbatim upstream NOTICE)",
+      "port_type": "source port (TS, runs in Node sidecar)",
+      "upstream_paths": [
+        "packages/adapters/src/computers/computer-lifecycle.ts",
+        "packages/adapters/src/computers/computer-execution-lease.ts",
+        "packages/adapters/src/computers/computer-recovery.ts",
+        "packages/adapters/src/computers/computer-idle.ts",
+        "packages/adapters/src/computers/computer-wake.ts",
+        "packages/adapters/src/computers/computer-replacement.ts",
+        "packages/core/src/computers/computer-state.ts",
+        "packages/core/src/node/screen-lease.ts"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/computer/lease.py",
+        "src/dual_engine/computer.py"
+      ],
+      "wiring_status": "wired: ComputerLeaseRegistry transition/wake/idle_sweep/replace and damage_recovery/is_abandoned_claim call the single supervised sidecar (default registry auto-wires supervisor; system.idle_sweep system op); stopped/emergency-stopped sidecar fails closed (integration tests tests/computer/test_computer_sidecar_dual_engine.py, Node tests sidecar/src/*.test.ts + sidecar/src/approval/approval.test.ts) + converged shard E surface computer.lifecycle/approval.face on same sidecar (semantic union 2026-12-19)"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed 503)",
+      "jarvis_path": "src/dual_engine/natural_schedule.py",
+      "jarvis_paths": [
+        "src/dual_engine/natural_schedule.py",
+        "sidecar/src/natural-schedule.ts",
+        "src/tasks/natural_schedule.py"
+      ],
+      "license": "Apache-2.0",
+      "license_file": "src/integrations/rakazo/LICENSE.txt (verbatim upstream LICENSE)",
+      "modifications": "Dual-engine twelfth batch (2026-12-19): natural-language schedule judgement true-ported to TypeScript sole authority sidecar/src/natural-schedule.ts (IPC routines.natural, Space envelope guard, fail-closed 503 no fallback; unrecognised text keeps ValueError 422); Python src/tasks/natural_schedule.py judgement deleted including the _fields_cron bypass, adapter only over src/dual_engine/natural_schedule.py. Schedule judgement form after packages/core/src/routines/schedule.ts; preset cron construction reuses routines-schedule.ts cronFromPreset; bilingual grammar/descriptions/hints preserved verbatim (86-case differential parity vs deleted Python).",
+      "notice_file": "src/integrations/rakazo/NOTICE.txt (verbatim upstream NOTICE)",
+      "port_type": "TypeScript core port (sidecar/src/natural-schedule.ts) + Python adapter; schedule judgement form, JARVIS grammar moved verbatim",
+      "upstream_paths": [
+        "packages/core/src/routines/schedule.ts"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/tasks/natural_schedule.py",
+        "src/gateway/routines.py",
+        "src/gateway/workbench.py"
+      ],
+      "wiring_status": "wired default on: routine create/update + staged creation-draft natural-language schedule judgement"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed 503)",
+      "jarvis_path": "src/dual_engine/reminder_time.py",
+      "jarvis_paths": [
+        "src/dual_engine/reminder_time.py",
+        "sidecar/src/reminder-time.ts",
+        "src/tasks/reminder_time.py"
+      ],
+      "license": "Apache-2.0",
+      "license_file": "src/integrations/rakazo/LICENSE.txt (verbatim upstream LICENSE)",
+      "modifications": "Dual-engine thirteenth batch (2026-12-19): reminder natural-language time judgement true-ported to TypeScript sole authority sidecar/src/reminder-time.ts (IPC reminders.parse, Space envelope guard, fail-closed 503 no fallback; ambiguous text keeps NeedsClarification 422); Python src/tasks/reminder_time.py judgement deleted, adapter only over src/dual_engine/reminder_time.py (local_timezone environment resolution stays as shape/seam). Schedule judgement form after packages/core/src/routines/schedule.ts; wall-clock conversion reuses routines-schedule.ts wallTime/instantOfWallTime (DST gap resolves to gap end, registered deviation from Python ZoneInfo fold=0); Chinese grammar/clarification questions preserved verbatim (400-case differential parity vs deleted Python, 0 mismatches).",
+      "notice_file": "src/integrations/rakazo/NOTICE.txt (verbatim upstream NOTICE)",
+      "port_type": "TypeScript core port (sidecar/src/reminder-time.ts) + Python adapter; schedule judgement form, JARVIS grammar moved verbatim",
+      "upstream_paths": [
+        "packages/core/src/routines/schedule.ts"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/tasks/reminder_time.py",
+        "src/tasks/reminders.py",
+        "src/gateway/reminders.py"
+      ],
+      "wiring_status": "wired default on: reminder create (validated space_id) + update (reminder current space_id) natural-language time judgement; unbound chat-tool/teach/service calls travel under global_legacy bucket"
     }
   ],
   "note": "Per-module SBOM registration (source of truth for the ported-upstream components). Merged into the root CycloneDX SBOM docs/compliance/sbom-cyclonedx.json by scripts/generate_sbom.py (ported-components step reads this file); do not hand-edit the generated root inventory.",

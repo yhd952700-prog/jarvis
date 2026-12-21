@@ -1,0 +1,586 @@
+// Typed IPC contract for the JARVIS dual-engine Node sidecar.
+//
+// This is the TypeScript half of the single IPC contract; the Python
+// half lives in src/dual_engine/protocol.py and must mirror the
+// constants, schemas and error codes defined here. Zero third-party
+// dependencies: only node:crypto. Types are erasable so Node >= 24 can
+// run this file directly without a build step.
+//
+// Upstream provenance: adapted broker form only -- deny-by-default
+// method allowlist after OpenMausBot Permission Broker (Apache-2.0,
+// server/agent-tool-policy.ts, server/drivers/permission-command.ts)
+// and OpenClaw tool policy (MIT, src/agents/cli-runner/tool-policy.ts).
+// Neither upstream signs IPC between runtimes, so the HMAC/nonce/
+// loopback fence is the JARVIS seam; no upstream code is copied and
+// OpenMausBot enterprise/ was not consulted. space_id is reserved for
+// the later Space layer: signed, but not trusted for authorization
+// until that layer and its negative tests land.
+
+import { createHash, createHmac, timingSafeEqual } from "node:crypto";
+
+import { RUNTIME_METHOD_SCHEMA } from "./runtime/runtime-contract.ts";
+
+export const PROTOCOL_VERSION = 1;
+export const SIDECAR_VERSION = "1.0.0";
+export const MIN_NODE_MAJOR = 24;
+// Mirror of src/dual_engine/protocol.py: runtime tolerance floor is
+// >=24.16.0 <25; the bundled Node pin is 24.24.0 (Rakazo ^24.24),
+// see packaging/dual-engine-manifest.json. A dev machine below the
+// pin (local v24.22.1) still runs, the gap is registered, not hidden.
+export const MIN_NODE_VERSION: readonly [number, number, number] = [24, 16, 0];
+export const MAX_NODE_VERSION_EXCLUSIVE: readonly [number, number, number] = [25, 0, 0];
+export const PINNED_NODE_VERSION: readonly [number, number, number] = [24, 24, 0];
+export const RPC_PATH = "/rpc";
+export const MAX_BODY_BYTES = 1024 * 1024;
+export const TIMESTAMP_WINDOW_MS = 30_000;
+export const SIGNATURE_HEADER = "x-jarvis-signature";
+const SIGNATURE_PREFIX = "v1=";
+
+export type ErrorCode =
+  | "CONTRACT_INVALID"
+  | "CONTRACT_VERSION_MISMATCH"
+  | "METHOD_UNKNOWN"
+  | "AUTH_SIGNATURE_INVALID"
+  | "AUTH_TIMESTAMP_SKEW"
+  | "AUTH_REPLAY"
+  | "AUTH_TOKEN_MISSING"
+  | "NETWORK_NON_LOOPBACK"
+  | "REQUEST_TOO_LARGE"
+  | "REQUEST_TIMEOUT"
+  | "REQUEST_CANCELLED"
+  | "SIDECAR_UNAVAILABLE"
+  | "SIDECAR_STARTUP_FAILED"
+  | "NODE_VERSION_UNSUPPORTED"
+  | "INTERNAL";
+
+export class RpcError extends Error {
+  code: ErrorCode;
+  status: number;
+  retryable: boolean;
+
+  constructor(
+    code: ErrorCode,
+    message: string,
+    status: number,
+    retryable: boolean = false,
+  ) {
+    super(message);
+    this.code = code;
+    this.status = status;
+    this.retryable = retryable;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// JSON schemas (mirrored in src/dual_engine/protocol.py)
+// ---------------------------------------------------------------------------
+
+export interface Schema {
+  type?: string;
+  const?: unknown;
+  enum?: unknown[];
+  required?: string[];
+  properties?: Record<string, Schema>;
+  additionalProperties?: boolean;
+  items?: Schema;
+  minItems?: number;
+  maxItems?: number;
+  minLength?: number;
+  maxLength?: number;
+  pattern?: string;
+  minimum?: number;
+  maximum?: number;
+}
+
+const EMPTY_PARAMS: Schema = {
+  type: "object",
+  properties: {},
+  additionalProperties: false,
+};
+
+
+// Op-dispatch methods share one params/result shape: {space_id, op,
+// payload} -> {outcome}. space_id may be empty only for
+// computer.lifecycle/approval.face, whose guard then refuses with
+// space_missing (backend-five3 negative semantics); the other op
+// methods keep minLength 1.
+function opMethod(spaceMinLength: number): { params: Schema; result: Schema } {
+  return {
+    params: {
+      type: "object",
+      required: ["space_id", "op", "payload"],
+      properties: {
+        space_id: { type: "string", minLength: spaceMinLength, maxLength: 128 },
+        op: { type: "string", minLength: 1, maxLength: 64 },
+        payload: { type: "object" },
+      },
+      additionalProperties: false,
+    },
+    result: {
+      type: "object",
+      required: ["outcome"],
+      properties: { outcome: { type: "object" } },
+      additionalProperties: false,
+    },
+  };
+}
+
+export const METHOD_SCHEMAS: Record<
+  string,
+  { params: Schema; result: Schema }
+> = {
+  handshake: {
+    params: EMPTY_PARAMS,
+    result: {
+      type: "object",
+      required: [
+        "protocol",
+        "sidecar_version",
+        "node_version",
+        "pid",
+        "methods",
+        "stateless",
+        "uptime_ms",
+      ],
+      properties: {
+        protocol: { const: PROTOCOL_VERSION },
+        sidecar_version: { type: "string", pattern: "^\\d+\\.\\d+\\.\\d+$" },
+        node_version: { type: "string", pattern: "^v\\d+\\.\\d+\\.\\d+$" },
+        pid: { type: "integer", minimum: 1 },
+        methods: {
+          type: "array",
+          items: { type: "string", minLength: 1 },
+          minItems: 1,
+        },
+        stateless: { const: true },
+        uptime_ms: { type: "integer", minimum: 0 },
+      },
+      additionalProperties: false,
+    },
+  },
+  health: {
+    params: EMPTY_PARAMS,
+    result: {
+      type: "object",
+      required: ["status", "uptime_ms", "in_flight", "rss_bytes"],
+      properties: {
+        status: { enum: ["ok"] },
+        uptime_ms: { type: "integer", minimum: 0 },
+        in_flight: { type: "integer", minimum: 0 },
+        rss_bytes: { type: "integer", minimum: 0 },
+      },
+      additionalProperties: false,
+    },
+  },
+  "probe.echo": {
+    params: {
+      type: "object",
+      required: ["message"],
+      properties: {
+        message: { type: "string", maxLength: 4096 },
+        delay_ms: { type: "integer", minimum: 0, maximum: 10_000 },
+      },
+      additionalProperties: false,
+    },
+    result: {
+      type: "object",
+      required: ["message", "delay_ms"],
+      properties: {
+        message: { type: "string", maxLength: 4096 },
+        delay_ms: { type: "integer", minimum: 0, maximum: 10_000 },
+      },
+      additionalProperties: false,
+    },
+  },
+  "computer.recovery": opMethod(1),
+  "computer.idle": opMethod(1),
+  "security.sandbox_validate": opMethod(1),
+  "security.tool_policy": opMethod(1),
+  "computer.lease": opMethod(1),
+  "approval.validate": opMethod(1),
+  "routines.schedule": opMethod(1),
+  "routines.natural": opMethod(1),
+  "budget.policy": opMethod(1),
+  "account.email": opMethod(1),
+  "member.policy": opMethod(1),
+  "message.pages": opMethod(1),
+  "skill.draft": opMethod(1),
+  "skill.package": opMethod(1),
+  "workflow.definition": opMethod(1),
+  "reminders.parse": opMethod(1),
+  "bot.patrol": opMethod(1),
+  "audit.reconcile": opMethod(1),
+  "data.retention": opMethod(1),
+  "knowledge.abstention": opMethod(1),
+  "review.debate": opMethod(1),
+  "license.assessment": opMethod(1),
+  "version.change": opMethod(1),
+  "intel.proposal": opMethod(1),
+  "probation.gate": opMethod(1),
+  "intel.capability": opMethod(1),
+  "vendor.preset": opMethod(1),
+  "forecast.series": opMethod(1),
+  "stats.descriptive": opMethod(1),
+  "artifacts.report": opMethod(1),
+  "rate.judgement": opMethod(1),
+  "evaluation.metrics": opMethod(1),
+  "evaluation.agreement": opMethod(1),
+  "ops.token_report": opMethod(1),
+  "evaluation.report": opMethod(1),
+  "fleet.status": opMethod(1),
+  "radar.assessment": opMethod(1),
+  "cost.anomaly": opMethod(1),
+  "sizing.estimate": opMethod(1),
+  "l10k.benchmark": opMethod(1),
+  "planner.contract": opMethod(1),
+  "key.limit": opMethod(1),
+  "governance.dispatch": opMethod(1),
+  "automation.gate": opMethod(1),
+  "resource.steward": opMethod(1),
+  "retention.policy": opMethod(1),
+  "retention.planning": opMethod(1),
+  "avatar.presentation": opMethod(1),
+  "update.channel": opMethod(1),
+  "update.policy": opMethod(1),
+  "release.record": opMethod(1),
+  "compat.matrix": opMethod(1),
+  "support.ticket": opMethod(1),
+  "plugin.migration": opMethod(1),
+  "twa.status": opMethod(1),
+  "voice.settings": opMethod(1),
+  "goal.notify": opMethod(1),
+  "push.ledger": opMethod(1),
+  "ops.backend_d": opMethod(1),
+  "ops.overview": opMethod(1),
+  "ops.daily_summary": opMethod(1),
+  "ops.balance_alerts": opMethod(1),
+  "search.fusion": opMethod(1),
+  "evidence.chain": opMethod(1),
+  "dashboard.analytics": opMethod(1),
+  "usage.grouping": opMethod(1),
+  "ops.drilldown": opMethod(1),
+  "ops.activity": opMethod(1),
+  "ops.guard": opMethod(1),
+  "ops.fleet": opMethod(1),
+  "rss.status": opMethod(1),
+  "connectivity.status": opMethod(1),
+  "reasoning.params": opMethod(1),
+  "model.pick": opMethod(1),
+  "routing.quality": opMethod(1),
+  "verification.verdict": opMethod(1),
+  "roster.payload": opMethod(1),
+  "local.model": opMethod(1),
+  "status.render": opMethod(1),
+  "health.judgement": opMethod(1),
+  "benchmark.judgement": opMethod(1),
+  "layout.ratios": opMethod(1),
+  "knowledge.gate": opMethod(1),
+  "verification.checklist": opMethod(1),
+  "delegation.registry": opMethod(1),
+  "golden.gate": opMethod(1),
+  "alert.rule": opMethod(1),
+  "deletion.proof": opMethod(1),
+  "breach.window": opMethod(1),
+  "selfupgrade.state": opMethod(1),
+  "backup.retention": opMethod(1),
+  "decision.twin": opMethod(1),
+  "working.memory": opMethod(1),
+  "golden.regression": opMethod(1),
+  "model.discovery": opMethod(1),
+  "upgrade.separation": opMethod(1),
+  "upgrade.console_contract": opMethod(1),
+  "selfmod.evidence": opMethod(1),
+  "voice.subtitle_segments": opMethod(1),
+  "export.safe_name": opMethod(1),
+  "notify.shorten": opMethod(1),
+  "briefing.speech": opMethod(1),
+  "utf16.slice": opMethod(1),
+  "assignment.select": opMethod(1),
+  "orchestration.aggregate": opMethod(1),
+  "skill.usage": opMethod(1),
+  "skill.manifest": opMethod(1),
+  "economy.billing": opMethod(1),
+  "usage.report": opMethod(1),
+  "forecast.presentation": opMethod(1),
+  "metrics.scenario_defaults": opMethod(1),
+  "metrics.anomaly_thresholds": opMethod(1),
+  // Runtime contract only (agent.step unwired, fail-closed in
+  // dispatchRuntime); schema defined once in runtime-contract.ts.
+  "runtime.agent": RUNTIME_METHOD_SCHEMA,
+  "computer.lifecycle": opMethod(0),
+  "approval.face": opMethod(0),
+  "system.idle_sweep": {
+    // System op: no Space of its own (sweeps every Space's idle leases;
+    // decision in computer-lease.ts lease_idle_sweep). Signed envelope
+    // carries no space_id; params must not claim one either.
+    params: {
+      type: "object",
+      required: ["payload"],
+      properties: {
+        payload: { type: "object" },
+      },
+      additionalProperties: false,
+    },
+    result: {
+      type: "object",
+      required: ["outcome"],
+      properties: { outcome: { type: "object" } },
+      additionalProperties: false,
+    },
+  },
+  "system.lease_pure": {
+    // Pure lease helpers (damage/abandoned) with no Space; op whitelist
+    // enforced in server dispatch.
+    params: {
+      type: "object",
+      required: ["op", "payload"],
+      properties: {
+        op: { type: "string", minLength: 1, maxLength: 64 },
+        payload: { type: "object" },
+      },
+      additionalProperties: false,
+    },
+    result: {
+      type: "object",
+      required: ["outcome"],
+      properties: { outcome: { type: "object" } },
+      additionalProperties: false,
+    },
+  },
+  // Stateless job execution absorbed from the governance B-15 job
+  // contract (takeover shard D): immutable envelope, capability
+  // allowlist (js.syntax_check), no state written. space_id optional
+  // passthrough; a claimed Space must be carried in the signed
+  // envelope and match it (enforced in server dispatch, same guard
+  // as the payload-space ops).
+  "job.execute": {
+    params: {
+      type: "object",
+      required: ["bot_id", "task_id", "session_id", "idempotency_key",
+        "capability", "deadline_ms"],
+      properties: {
+        bot_id: { type: "string", minLength: 1, maxLength: 128 },
+        task_id: { type: "string", minLength: 1, maxLength: 128 },
+        session_id: { type: "string", minLength: 1, maxLength: 128 },
+        idempotency_key: { type: "string", minLength: 1, maxLength: 128 },
+        capability: { type: "string", minLength: 1, maxLength: 64 },
+        deadline_ms: { type: "number", minimum: 0 },
+        space_id: { type: "string", minLength: 1, maxLength: 128 },
+        payload: { type: "object" },
+      },
+      additionalProperties: false,
+    },
+    result: {
+      type: "object",
+      required: ["task_id", "idempotency_key", "capability", "output",
+        "elapsed_ms", "state_written"],
+      properties: {
+        task_id: { type: "string", minLength: 1 },
+        idempotency_key: { type: "string", minLength: 1 },
+        capability: { type: "string", minLength: 1 },
+        output: { type: "object" },
+        elapsed_ms: { type: "integer", minimum: 0 },
+        state_written: { const: false },
+      },
+      additionalProperties: false,
+    },
+  },
+  shutdown: {
+    params: EMPTY_PARAMS,
+    result: {
+      type: "object",
+      required: ["status"],
+      properties: { status: { enum: ["shutting_down"] } },
+      additionalProperties: false,
+    },
+  },
+};
+
+
+// State-write methods do not exist in this contract (B-15 anti
+// double-write): task/session/approval truth lives only in Python.
+// Receiving one is a double-write attempt and fails closed with an
+// explicit message, never a silent unknown-method shrug. Mirrored
+// in src/dual_engine/protocol.py (parity test locks the set).
+export const FORBIDDEN_STATE_WRITE_METHODS: ReadonlySet<string> = new Set([
+  "state.write", "task.create", "task.update", "task.delete",
+  "session.create", "session.update", "session.delete",
+  "approval.decide", "approval.create",
+]);
+
+export const REQUEST_ENVELOPE_SCHEMA: Schema = {
+  type: "object",
+  required: ["protocol", "id", "method", "params", "timestamp_ms", "nonce"],
+  properties: {
+    protocol: { const: PROTOCOL_VERSION },
+    id: { type: "string", minLength: 1, maxLength: 128 },
+    method: { type: "string", minLength: 1, maxLength: 128 },
+    params: { type: "object" },
+    timestamp_ms: { type: "integer", minimum: 0 },
+    nonce: { type: "string", minLength: 16, maxLength: 128 },
+    space_id: { type: "string", minLength: 1, maxLength: 128 },
+  },
+  additionalProperties: false,
+};
+
+function typeMatches(expected: string, value: unknown): boolean {
+  switch (expected) {
+    case "object":
+      return typeof value === "object" && value !== null && !Array.isArray(value);
+    case "array":
+      return Array.isArray(value);
+    case "string":
+      return typeof value === "string";
+    case "boolean":
+      return typeof value === "boolean";
+    case "integer":
+      return typeof value === "number" && Number.isInteger(value);
+    case "number":
+      return typeof value === "number" && Number.isFinite(value);
+    case "null":
+      return value === null;
+    default:
+      return false;
+  }
+}
+
+export function validate(schema: Schema, value: unknown, path: string = "$"): void {
+  const fail = (reason: string): never => {
+    throw new RpcError("CONTRACT_INVALID", `${path}: ${reason}`, 400);
+  };
+  if (schema.const !== undefined && value !== schema.const) {
+    fail(`must equal ${JSON.stringify(schema.const)}`);
+  }
+  if (schema.enum !== undefined && !schema.enum.includes(value)) {
+    fail(`must be one of ${JSON.stringify(schema.enum)}`);
+  }
+  if (schema.type !== undefined && !typeMatches(schema.type, value)) {
+    fail(`must be of type ${schema.type}`);
+  }
+  if (typeMatches("object", value)) {
+    const obj = value as Record<string, unknown>;
+    // Own-property checks throughout: `in` walks the prototype
+    // chain, so unknown fields named constructor/__proto__ passed
+    // additionalProperties:false (Python jsonschema rejects them).
+    for (const key of schema.required ?? []) {
+      if (!Object.hasOwn(obj, key)) fail(`missing required field '${key}'`);
+    }
+    const properties = schema.properties ?? {};
+    if (schema.additionalProperties === false) {
+      for (const key of Object.keys(obj)) {
+        if (!Object.hasOwn(properties, key)) {
+          fail(`unknown field '${key}'`);
+        }
+      }
+    }
+    for (const [key, subschema] of Object.entries(properties)) {
+      if (Object.hasOwn(obj, key)) {
+        validate(subschema, obj[key], `${path}.${key}`);
+      }
+    }
+  }
+  if (Array.isArray(value)) {
+    if (schema.minItems !== undefined && value.length < schema.minItems) {
+      fail("too few items");
+    }
+    if (schema.maxItems !== undefined && value.length > schema.maxItems) {
+      fail("too many items");
+    }
+    if (schema.items !== undefined) {
+      value.forEach((item, index) =>
+        validate(schema.items as Schema, item, `${path}[${index}]`),
+      );
+    }
+  }
+  if (typeof value === "string") {
+    if (schema.minLength !== undefined && value.length < schema.minLength) {
+      fail("string too short");
+    }
+    if (schema.maxLength !== undefined && value.length > schema.maxLength) {
+      fail("string too long");
+    }
+    if (schema.pattern !== undefined && !new RegExp(schema.pattern).test(value)) {
+      fail("string does not match required pattern");
+    }
+  }
+  if (typeof value === "number") {
+    if (schema.minimum !== undefined && value < schema.minimum) {
+      fail("number below minimum");
+    }
+    if (schema.maximum !== undefined && value > schema.maximum) {
+      fail("number above maximum");
+    }
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Signing
+// ---------------------------------------------------------------------------
+
+function hmacHex(token: string, message: string): string {
+  return createHmac("sha256", token).update(message, "utf8").digest("hex");
+}
+
+function bodyDigest(body: Buffer): string {
+  return createHash("sha256").update(body).digest("hex");
+}
+
+export function verifyRequestSignature(
+  token: string,
+  body: Buffer,
+  timestampMs: number,
+  nonce: string,
+  headerValue: string | undefined,
+): boolean {
+  if (!headerValue) return false;
+  const message = `POST\n${RPC_PATH}\n${timestampMs}\n${nonce}\n${bodyDigest(body)}`;
+  const expected = Buffer.from(SIGNATURE_PREFIX + hmacHex(token, message), "utf8");
+  const actual = Buffer.from(headerValue.trim(), "utf8");
+  return expected.length === actual.length && timingSafeEqual(expected, actual);
+}
+
+export function signResponse(
+  token: string,
+  requestId: string,
+  body: Buffer,
+): string {
+  const message = `RESPONSE\n${requestId}\n${bodyDigest(body)}`;
+  return SIGNATURE_PREFIX + hmacHex(token, message);
+}
+
+// ---------------------------------------------------------------------------
+// Environment fences
+// ---------------------------------------------------------------------------
+
+export function isLoopbackAddress(address: string | undefined): boolean {
+  if (!address) return false;
+  const normalized = address.startsWith("::ffff:")
+    ? address.slice("::ffff:".length)
+    : address;
+  return normalized === "::1" || /^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(normalized);
+}
+
+export function nodeMajor(version: string): number {
+  const match = /^v(\d+)\.\d+\.\d+$/.exec(version.trim());
+  return match ? Number(match[1]) : 0;
+}
+
+export function parseNodeVersion(
+  version: string,
+): [number, number, number] | null {
+  const match = /^v(\d+)\.(\d+)\.(\d+)$/.exec(version.trim());
+  return match
+    ? [Number(match[1]), Number(match[2]), Number(match[3])]
+    : null;
+}
+
+export function isSupportedNodeVersion(version: string): boolean {
+  const parsed = parseNodeVersion(version);
+  if (!parsed) return false;
+  const cmp = (a: readonly number[], b: readonly number[]): number =>
+    a[0] - b[0] || a[1] - b[1] || a[2] - b[2];
+  return (
+    cmp(parsed, MIN_NODE_VERSION) >= 0 &&
+    cmp(parsed, MAX_NODE_VERSION_EXCLUSIVE) < 0
+  );
+}

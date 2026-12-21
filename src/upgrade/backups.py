@@ -790,7 +790,13 @@ def backup_code(app_root: Path, roots: Sequence[str], dest_dir: Path) -> CodeBac
     )
 
 
-def restore_code(app_root: Path, backup_dir: Path, trash_root: Path) -> int:
+def restore_code(
+    app_root: Path,
+    backup_dir: Path,
+    trash_root: Path,
+    *,
+    strict_roots: Sequence[str] = (),
+) -> int:
     """Replace install roots with the backed-up versions.
 
     Current roots are moved (not deleted) into ``trash_root`` first, so a
@@ -800,6 +806,11 @@ def restore_code(app_root: Path, backup_dir: Path, trash_root: Path) -> int:
     内容已经一致的成员直接跳过（不去碰被占用的句柄），最后清掉备份清单之外
     的文件。这样即使升级中断在被占用文件上，回滚仍能补回完整的旧版本，而不是
     留下“一半新、一半旧”的树。
+
+    ``strict_roots`` 是精确集根（console/ui2/双引擎三根，整根由构建
+    产物决定、无用户数据）：不在备份清单内的 strict 根是升级带入的
+    新根，回滚时整根移入回收区，不留新根与旧版混跑；原地恢复时
+    其点文件/缓存不享受通用豁免（豁免只保护 config/.env 类用户件）。
     """
     manifest_path = backup_dir / "code-backup.json"
     zip_path = backup_dir / "code.zip"
@@ -812,6 +823,11 @@ def restore_code(app_root: Path, backup_dir: Path, trash_root: Path) -> int:
     if _sha256(zip_path) != str(manifest.get("sha256", "")).lower():
         raise RollbackError("代码备份 ZIP 哈希不符，拒绝回滚")
     roots = [safe_relpath(str(item)) for item in manifest.get("roots", [])]
+    strict = [safe_relpath(str(item)) for item in strict_roots]
+    # 备份清单外的 strict 根：旧版没有这根，当前树里的是升级带入的
+    # 新根。只移走不解压（备份里没有它的旧版内容可恢复）。
+    extra_roots = [root for root in strict if root not in roots]
+    all_roots = roots + extra_roots
     trash = trash_root / uuid.uuid4().hex
     trash.mkdir(parents=True, exist_ok=False)
     moved: List[tuple[Path, Path]] = []
@@ -819,7 +835,7 @@ def restore_code(app_root: Path, backup_dir: Path, trash_root: Path) -> int:
     left_in_place: dict[str, Path] = {}
 
     try:
-        for root_name in roots:
+        for root_name in all_roots:
             current = app_root / root_name
             existed_before[root_name] = current.exists()
             if not existed_before[root_name]:
@@ -848,8 +864,13 @@ def restore_code(app_root: Path, backup_dir: Path, trash_root: Path) -> int:
                 with archive.open(info, "r") as src:
                     _atomic_stream_copy(src, target)
                 restored += 1
+            # extra_roots 移不走时原地清净：其文件全不在备份清单内，
+            # prune 后整根为空；删不掉（被占用）即报回滚不完整。
             prune_failures = _prune_unlisted(
-                app_root, roots, {rel for rel, _info in members}
+                app_root,
+                all_roots,
+                {rel for rel, _info in members},
+                strict_roots=strict,
             )
         if prune_failures:
             raise RollbackError(
@@ -878,7 +899,7 @@ def restore_code(app_root: Path, backup_dir: Path, trash_root: Path) -> int:
             except OSError as cleanup_exc:
                 blocked.add(original)
                 failures.append(f"半成品目录清理失败：{original}（{cleanup_exc}）")
-        for root_name in roots:
+        for root_name in all_roots:
             if root_name not in existed_before:
                 # 移动阶段还没轮到它就中断了：这个目录从未被动过，不能删。
                 continue
@@ -970,9 +991,19 @@ def _zip_member_matches(
 
 
 def _prune_unlisted(
-    app_root: Path, roots: Sequence[str], listed: set[str]
+    app_root: Path,
+    roots: Sequence[str],
+    listed: set[str],
+    *,
+    strict_roots: Sequence[str] = (),
 ) -> List[str]:
-    """删掉安装根里备份清单之外的文件（升级中断留下的新版本残留）。"""
+    """删掉安装根里备份清单之外的文件（升级中断留下的新版本残留）。
+
+    点文件/unins/__pycache__ 豁免只适用于非 strict 根（保护
+    config/.env、卸载器等）；strict 精确集根无用户数据，
+    sidecar/.nvmrc 类残留必须清掉才算回滚完整。
+    """
+    strict = set(strict_roots)
     failures: List[str] = []
     for root_name in roots:
         target = app_root / root_name
@@ -986,7 +1017,9 @@ def _prune_unlisted(
                 continue
             parts = rel.split("/")
             name = parts[-1]
-            if "__pycache__" in parts or name.startswith((".", "unins")):
+            if root_name not in strict and (
+                "__pycache__" in parts or name.startswith((".", "unins"))
+            ):
                 continue
             try:
                 path.unlink()

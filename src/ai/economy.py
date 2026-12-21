@@ -5,33 +5,167 @@ Economy layer for Jarvis AI OS (MASTER-SPEC 74-76).
 §75 Budget Engine          - reserve / consume / release, with block/unblock freeze.
 §76 Billing Engine         - per-model token cost accounting + usage reports.
 
-This module builds the *economy* abstraction on top of those kernels:
-- BudgetEngine owns a soft $-budget with explicit two-phase reservation:
-      reserve() holds money but does NOT charge it;
-      consume() converts a reservation into a real charge;
-      release() cancels a reservation.
-  This mirrors ResourceQuotaManager.allocate()/commit()/release() semantics but is
-  a self-contained, dependency-free budget (no Redis / no global singleton) so the
-  economy layer can be unit-tested and composed freely.
-- BillingEngine computes cost as total_tokens / 1000 * price_per_1k (a
-  self-contained pricing model; no Redis, no global singleton).
-- EconomyEngine composes BudgetEngine + BillingEngine: reserve the estimated cost,
-  record real usage, then consume. Over-budget or blocked => rejected, never faked.
+Judgement sole authority is the dual-engine TS core
+``sidecar/src/economy-billing.ts`` (IPC ``economy.billing``,
+global_legacy bucket, dual-engine 104th batch A): budget
+reservation/freeze verdicts, billing pricing (cache-ratio
+prefix table, dict/float price forms, unknown price is
+None never zero), usage-report rounding/totals and the
+EconomyEngine execute flow all judge there; the former
+Python judgement in this module was deleted. This module
+is the adapter: reservation table, usage aggregates,
+price table and model names stay Python single truth;
+only typed facts cross IPC (numeric conversion outcomes,
+cache-prefix hit booleans, price-entry numbers,
+aggregate-row numbers), and model names, reservation ids
+and message text refill locally. Core unavailable fails
+closed with RuntimeError: no fabricated cost, no
+zero-price fallback, no Python fallback judgement.
 
 NO FAKE AI: all arithmetic is real; reservations are real; rejections are real.
 """
 
 from __future__ import annotations
 
+import math
 import uuid
-from typing import Dict, List, Optional, Union
+from typing import Any
 
 from .observability import observe
 
 # Pricing entry: a float means "cost per 1K tokens (input+output)"; a dict
 # {"input": x, "output": y} gives separate input/output prices per 1K tokens.
-PriceEntry = Union[float, Dict[str, float]]
-PriceTable = Dict[str, PriceEntry]
+PriceEntry = float | dict[str, float]
+PriceTable = dict[str, PriceEntry]
+
+
+def _encode_number(value: float) -> dict[str, Any]:
+    if math.isnan(value):
+        return {"status": "ok", "value": "nan"}
+    if math.isinf(value):
+        return {"status": "ok", "value": "inf" if value > 0 else "-inf"}
+    if value == 0 and math.copysign(1.0, value) < 0:
+        return {"status": "ok", "value": "-0"}
+    return {"status": "ok", "value": value}
+
+
+def _decode_number(fact: Any) -> float:
+    value = fact.get("value") if isinstance(fact, dict) else None
+    if value == "nan":
+        return float("nan")
+    if value == "inf":
+        return float("inf")
+    if value == "-inf":
+        return float("-inf")
+    if value == "-0":
+        return -0.0
+    return float(value)
+
+
+def _num_fact(value: Any) -> dict[str, Any]:
+    """Typed fact for a value Python arithmetic would judge
+    directly: numbers carry their float value, None and
+    other types carry only their type name (the TS core
+    refuses them with the old TypeError shape; Decimal /
+    Fraction / str amounts are a registered tightening)."""
+    if isinstance(value, (bool, int, float)):
+        try:
+            return _encode_number(float(value))
+        except OverflowError as exc:
+            return {"status": "error", "exc": "OverflowError",
+                    "message": str(exc)}
+    if value is None:
+        return {"status": "none", "type_name": "NoneType"}
+    return {"status": "other", "type_name": type(value).__name__}
+
+
+def _float_fact(value: Any) -> dict[str, Any]:
+    """float() conversion outcome as a fact (fact extraction,
+    not judgement): the TS core decides when the conversion
+    error fires, the adapter re-raises it verbatim."""
+    try:
+        return _encode_number(float(value))
+    except Exception as exc:  # noqa: BLE001 - captured as fact
+        return {"status": "error", "exc": type(exc).__name__,
+                "message": str(exc)}
+
+
+def _int_fact(value: Any) -> dict[str, Any]:
+    try:
+        return _encode_number(float(int(value)))
+    except Exception as exc:  # noqa: BLE001 - captured as fact
+        return {"status": "error", "exc": type(exc).__name__,
+                "message": str(exc)}
+
+
+def _cache_fact(value: Any) -> dict[str, Any]:
+    # Old clamp input: max(0, int(cache or 0)); the clamp
+    # itself judges in the TS core.
+    try:
+        return _encode_number(float(int(value or 0)))
+    except Exception as exc:  # noqa: BLE001 - captured as fact
+        return {"status": "error", "exc": type(exc).__name__,
+                "message": str(exc)}
+
+
+_EXC_TYPES = {
+    "TypeError": TypeError,
+    "ValueError": ValueError,
+    "OverflowError": OverflowError,
+}
+
+
+def _raise_fact(fact: dict[str, Any]) -> None:
+    exc_type = _EXC_TYPES.get(str(fact.get("exc")), TypeError)
+    raise exc_type(str(fact.get("message") or ""))
+
+
+def _call(method: str, params: dict[str, Any]) -> dict[str, Any]:
+    from src.dual_engine.economy_billing import (
+        GLOBAL_SPACE,
+        default_client,
+    )
+
+    try:
+        result = default_client().call(method, GLOBAL_SPACE, params)
+    except Exception as exc:  # core unavailable: fail closed
+        raise RuntimeError(
+            f"economy billing core unavailable: {exc}") from exc
+    return result
+
+
+def _raise_verdict_error(
+    verdict: dict[str, Any], facts: dict[str, dict[str, Any]],
+) -> None:
+    error = verdict.get("error")
+    if not error:
+        return
+    code = error.get("code")
+    if code == "total_negative":
+        raise ValueError("budget total must be >= 0")
+    if code == "total_type":
+        raise TypeError(
+            "'<' not supported between instances of "
+            f"'{error.get('type_name')}' and 'int'")
+    if code == "amount_type":
+        raise TypeError(
+            "'<=' not supported between instances of "
+            f"'{error.get('type_name')}' and 'int'")
+    if code == "tokens_out_type":
+        if error.get("form") == "dict":
+            raise TypeError(
+                "unsupported operand type(s) for /: "
+                f"'{error.get('type_name')}' and 'float'")
+        raise TypeError(
+            "unsupported operand type(s) for +: 'int' and "
+            f"'{error.get('type_name')}'")
+    if code == "agg_type":
+        raise TypeError(
+            "unsupported operand type(s) for +: 'float' and "
+            f"'{error.get('type_name')}'")
+    if code == "fact_error":
+        _raise_fact(facts[str(error.get("field"))])
+    raise RuntimeError(f"economy billing core refused: {error}")
 
 
 class BudgetEngine:
@@ -39,31 +173,45 @@ class BudgetEngine:
 
     Invariant: remaining() == total - consumed. Reserved money is "promised" but
     not yet charged, so reserve() does NOT change remaining(); only consume() does.
+    Verdicts judge in the TS economy core; the reservation
+    table stays here.
     """
 
     def __init__(self, total: float):
-        if total < 0:
-            raise ValueError("budget total must be >= 0")
-        self._total = float(total)
+        verdict = _call("budget_init", {"total": _num_fact(total)})
+        _raise_verdict_error(verdict, {})
+        self._total = _decode_number(verdict["total"])
         self._consumed = 0.0
-        self._reserved: Dict[str, float] = {}
+        self._reserved: dict[str, float] = {}
         self._blocked = False
+
+    def _report(self) -> dict[str, Any]:
+        return _call("budget_report", {
+            "total": _encode_number(self._total),
+            "consumed": _encode_number(self._consumed),
+            "reserved_values": [
+                _encode_number(v) for v in self._reserved.values()],
+            "blocked": self._blocked,
+        })
 
     # --- reservation lifecycle ------------------------------------------------
     @observe("budget.reserve")
-    def reserve(self, amount: float) -> Optional[str]:
+    def reserve(self, amount: float) -> str | None:
         """Hold `amount` of budget. Returns a reservation id, or None if refused.
 
         Refused when: engine is blocked, amount is not positive, or there is not
         enough free budget (total - consumed - reserved_sum).
         """
-        if self._blocked:
-            return None
-        if amount is None or amount <= 0:
-            return None
-        reserved_sum = sum(self._reserved.values())
-        available = self._total - self._consumed - reserved_sum
-        if amount > available:
+        verdict = _call("budget_reserve", {
+            "blocked": self._blocked,
+            "amount": _num_fact(amount),
+            "total": _encode_number(self._total),
+            "consumed": _encode_number(self._consumed),
+            "reserved_values": [
+                _encode_number(v) for v in self._reserved.values()],
+        })
+        _raise_verdict_error(verdict, {})
+        if not verdict.get("accepted"):
             return None
         rid = f"res-{uuid.uuid4().hex[:12]}"
         self._reserved[rid] = float(amount)
@@ -71,10 +219,11 @@ class BudgetEngine:
 
     def consume(self, reservation_id: str) -> bool:
         """Convert a reservation into a real charge. Returns True on success."""
-        if reservation_id not in self._reserved:
-            return False
-        if self._blocked:
-            # frozen: cannot finalize charges while blocked (reservation kept)
+        verdict = _call("budget_consume", {
+            "exists": reservation_id in self._reserved,
+            "blocked": self._blocked,
+        })
+        if not verdict.get("accepted"):
             return False
         amount = self._reserved.pop(reservation_id)
         self._consumed += amount
@@ -82,7 +231,10 @@ class BudgetEngine:
 
     def release(self, reservation_id: str) -> bool:
         """Cancel a reservation, returning the held money. True if it existed."""
-        if reservation_id not in self._reserved:
+        verdict = _call("budget_release", {
+            "exists": reservation_id in self._reserved,
+        })
+        if not verdict.get("accepted"):
             return False
         del self._reserved[reservation_id]
         return True
@@ -102,18 +254,24 @@ class BudgetEngine:
     # --- queries ---------------------------------------------------------------
     def remaining(self) -> float:
         """Money not yet charged (reserved money is still available to charge)."""
-        return self._total - self._consumed
+        return _decode_number(self._report()["remaining"])
 
     def reserved_total(self) -> float:
-        return sum(self._reserved.values())
+        verdict = self._report()
+        if not verdict.get("reserved_count"):
+            return 0  # old sum([]) is int 0
+        return _decode_number(verdict["reserved"])
 
-    def usage_report(self) -> Dict[str, float]:
+    def usage_report(self) -> dict[str, float]:
+        verdict = self._report()
         return {
-            "total": self._total,
-            "reserved": self.reserved_total(),
-            "consumed": self._consumed,
-            "remaining": self.remaining(),
-            "blocked": 1.0 if self._blocked else 0.0,
+            "total": _decode_number(verdict["total"]),
+            "reserved": (
+                _decode_number(verdict["reserved"])
+                if verdict.get("reserved_count") else 0),
+            "consumed": _decode_number(verdict["consumed"]),
+            "remaining": _decode_number(verdict["remaining"]),
+            "blocked": float(verdict["blocked"]),
         }
 
 
@@ -127,44 +285,125 @@ class BillingEngine:
     ``pricing_status="unknown"`` / ``暂无价格``，并且 ``total_cost`` 只汇总
     已知模型；``total_cost_complete=False`` 告诉调用方"这个合计不是全部"。
     token 用量仍然照记（用量是真实的，只是价格未知）。
+    Pricing judgement lives in the TS economy core; the
+    price table, usage aggregates and model names stay here.
     """
 
     UNKNOWN_COST_MESSAGE = "该模型暂无价格数据，未计入成本"
 
+    #: Cache-ratio prefix strings, mirrored for fact
+    #: extraction only (which prefixes the model name hits);
+    #: the ratios and first-hit judgement live in the TS
+    #: core, pinned equal by tests (contract mirror).
+    _CACHE_PREFIXES = (
+        "deepseek-v4-pro",
+        "deepseek",
+        "gpt-4o",
+        "gpt-4.1",
+        "grok",
+        "claude",
+        "kimi",
+        "moonshot",
+    )
+
     def __init__(self, price_table: PriceTable):
         self._price_table: PriceTable = dict(price_table)
-        self._usage: Dict[str, Dict[str, float]] = {}
-
-    # --- pricing (shared by record + estimate) --------------------------------
-    #: S3-5 缓存定价比率（缓存读价 / 缓存写价，相对未命中输入价）。
-    #: 口径来自 S3-4 评估 §3 逐家核实（2026-11-22 官方价目）：读多为
-    #: 0.1×；gpt-4o 0.5×、gpt-4.1 0.25×、grok 0.25×（$0.50/$2.00）；
-    #: DeepSeek 命中价为未命中 1/50（flash）–1/30（pro）；写只有
-    #: Anthropic（5m TTL 1.25×）与 Moonshot K3（5m 与未命中同价）等
-    #: 显式收费，其余厂商写 token 实际不会出现在其 usage 里，比率
-    #: 仅作兜底。键为模型名前缀匹配，未命中用默认 (0.1, 1.25)。
-    CACHE_PRICE_RATIOS = (
-        ("deepseek-v4-pro", 1.0 / 30.0, 1.0),
-        ("deepseek", 1.0 / 50.0, 1.0),
-        ("gpt-4o", 0.5, 1.0),
-        ("gpt-4.1", 0.25, 1.0),
-        ("grok", 0.25, 1.0),
-        ("claude", 0.1, 1.25),
-        ("kimi", 0.1, 1.0),
-        ("moonshot", 0.1, 1.0),
-    )
-    DEFAULT_CACHE_READ_RATIO = 0.1
-    DEFAULT_CACHE_WRITE_RATIO = 1.25
+        self._usage: dict[str, dict[str, float]] = {}
 
     @classmethod
-    def cache_ratios(cls, model: str) -> "tuple[float, float]":
-        """按模型名前缀给 (缓存读比率, 缓存写比率)；价格表 dict 形可
-        用 ``cached_input`` / ``cache_write`` 显式覆盖（见 ``_price``）。"""
+    def _prefix_hits(cls, model: Any) -> list[bool]:
         name = str(model or "").lower()
-        for prefix, read_ratio, write_ratio in cls.CACHE_PRICE_RATIOS:
-            if name.startswith(prefix):
-                return read_ratio, write_ratio
-        return cls.DEFAULT_CACHE_READ_RATIO, cls.DEFAULT_CACHE_WRITE_RATIO
+        return [name.startswith(prefix) for prefix in cls._CACHE_PREFIXES]
+
+    @classmethod
+    def cache_ratios(cls, model: str) -> tuple[float, float]:
+        """按模型名前缀给 (缓存读比率, 缓存写比率)；价格表 dict 形可
+        用 ``cached_input`` / ``cache_write`` 显式覆盖（见 ``_price``）。
+        Ratio judgement in the TS economy core."""
+        verdict = _call("cache_ratios", {
+            "prefix_hits": cls._prefix_hits(model),
+        })
+        return float(verdict["read_ratio"]), float(verdict["write_ratio"])
+
+    def _price_params(
+        self,
+        model: str,
+        tokens_in: int,
+        tokens_out: int,
+        cache_read: int = 0,
+        cache_write: int = 0,
+    ):
+        entry = self._price_table.get(model)
+        facts: dict[str, dict[str, Any]] = {
+            "cache_read": _cache_fact(cache_read),
+            "cache_write": _cache_fact(cache_write),
+            "tokens_in": _int_fact(tokens_in),
+        }
+        params: dict[str, Any] = {
+            "prefix_hits": self._prefix_hits(model),
+            "tokens_in": facts["tokens_in"],
+            "tokens_out": _num_fact(tokens_out),
+            "cache_read": facts["cache_read"],
+            "cache_write": facts["cache_write"],
+        }
+        if entry is None:
+            params["entry_kind"] = "missing"
+        elif isinstance(entry, dict):
+            params["entry_kind"] = "dict"
+            cells: dict[str, Any] = {}
+            for field in ("input", "output", "cached_input", "cache_write"):
+                if field in entry:
+                    fact = _float_fact(entry[field])
+                    facts[f"entry_{field}"] = fact
+                    cells[field] = {"present": True, "fact": fact}
+                else:
+                    cells[field] = {"present": False}
+            params["entry"] = cells
+        else:
+            params["entry_kind"] = "number"
+            facts["entry"] = _float_fact(entry)
+            params["entry"] = facts["entry"]
+        return params, facts
+
+    def _price_verdict(
+        self,
+        model: str,
+        tokens_in: int,
+        tokens_out: int,
+        cache_read: int = 0,
+        cache_write: int = 0,
+    ) -> dict[str, Any]:
+        params, facts = self._price_params(
+            model, tokens_in, tokens_out, cache_read, cache_write)
+        verdict = _call("price", params)
+        _raise_verdict_error(verdict, facts)
+        verdict["_facts"] = facts
+        return verdict
+
+    def estimate_costs(self, rows) -> list[float | None]:
+        """Batch estimate_cost: one TS core call for many
+        (model, tokens_in, tokens_out, cache_read,
+        cache_write) rows, same verdicts in row order.
+        Ledger reports price thousands of rows; per-row IPC
+        would make the report latency linear in spawns."""
+        params_rows = []
+        facts_rows = []
+        for row in rows:
+            model, tokens_in, tokens_out = row[0], row[1], row[2]
+            cache_read = row[3] if len(row) > 3 else 0
+            cache_write = row[4] if len(row) > 4 else 0
+            params, facts = self._price_params(
+                model, tokens_in, tokens_out, cache_read, cache_write)
+            params_rows.append(params)
+            facts_rows.append(facts)
+        verdict = _call("price_batch", {"rows": params_rows})
+        costs: list[float | None] = []
+        for row_verdict, facts in zip(verdict["rows"], facts_rows, strict=True):
+            _raise_verdict_error(row_verdict, facts)
+            costs.append(
+                None if row_verdict.get("unknown")
+                else _decode_number(row_verdict["cost"]))
+        return costs
 
     def _price(
         self,
@@ -174,37 +413,11 @@ class BillingEngine:
         cache_read: int = 0,
         cache_write: int = 0,
     ):
-        entry = self._price_table.get(model)
-        if entry is None:
+        verdict = self._price_verdict(
+            model, tokens_in, tokens_out, cache_read, cache_write)
+        if verdict.get("unknown"):
             return None, True
-        cache_read = max(0, int(cache_read or 0))
-        cache_write = max(0, int(cache_write or 0))
-        # tokens_in 是总输入（含缓存读+写）；未缓存部分按全价计。
-        uncached_in = max(0, int(tokens_in) - cache_read - cache_write)
-        if isinstance(entry, dict):
-            in_p = float(entry.get("input", 0.0))
-            out_p = float(entry.get("output", 0.0))
-            read_ratio, write_ratio = self.cache_ratios(model)
-            cached_p = float(entry.get("cached_input", in_p * read_ratio))
-            write_p = float(entry.get("cache_write", in_p * write_ratio))
-            cost = (
-                (uncached_in / 1000.0) * in_p
-                + (cache_read / 1000.0) * cached_p
-                + (cache_write / 1000.0) * write_p
-                + (tokens_out / 1000.0) * out_p
-            )
-            return cost, False
-        # float: cost per 1K tokens over total tokens；缓存读/写按相对
-        # 输入价的比率折算（float 形无输入/输出拆分，比率为近似口径，
-        # 与 S3-5 裁定书的「定价口径」一节一致留痕）。
-        price = float(entry)
-        read_ratio, write_ratio = self.cache_ratios(model)
-        cost = (
-            ((uncached_in + tokens_out) / 1000.0) * price
-            + (cache_read / 1000.0) * price * read_ratio
-            + (cache_write / 1000.0) * price * write_ratio
-        )
-        return cost, False
+        return _decode_number(verdict["cost"]), False
 
     def estimate_cost(
         self,
@@ -213,13 +426,78 @@ class BillingEngine:
         tokens_out: int,
         cache_read: int = 0,
         cache_write: int = 0,
-    ) -> Optional[float]:
+    ) -> float | None:
         """Pure cost estimate - no accounting side effects.
 
         未知价格返回 ``None``（**不是 0.0**）：0 元会被误读成"免费"。
         """
         cost, _ = self._price(model, tokens_in, tokens_out, cache_read, cache_write)
         return cost
+
+    def ledger_report(self, rows) -> dict[str, object]:
+        """Price + aggregate + report many usage rows in one
+        TS core call (ledger reports; same verdicts and
+        float accumulation order as per-row record_usage
+        replay, model names stay local as identity indices).
+        Rows are (model, tokens_in, tokens_out[, cache_read,
+        cache_write])."""
+        rows = list(rows)
+        identities: dict[Any, int] = {}
+        models: list[Any] = []
+        params_rows = []
+        facts_rows = []
+        for row in rows:
+            model, tokens_in, tokens_out = row[0], row[1], row[2]
+            cache_read = row[3] if len(row) > 3 else 0
+            cache_write = row[4] if len(row) > 4 else 0
+            if model not in identities:
+                identities[model] = len(models)
+                models.append(model)
+            params, facts = self._price_params(
+                model, tokens_in, tokens_out, cache_read, cache_write)
+            params_rows.append({
+                "identity": identities[model],
+                "price": params,
+                "agg_tokens_in": _num_fact(tokens_in),
+                "agg_tokens_out": _num_fact(tokens_out),
+            })
+            facts_rows.append(facts)
+        verdict = _call("ledger_report", {"rows": params_rows})
+        error = verdict.get("error")
+        if error:
+            row_facts = facts_rows[int(error.get("row") or 0)]
+            _raise_verdict_error(verdict, row_facts)
+        models_out: dict[str, dict[str, object]] = {}
+        for row_verdict in verdict["models"]:
+            unknown = bool(row_verdict["unknown"])
+            models_out[models[int(row_verdict["identity"])]] = {
+                "tokens_in": _decode_number(row_verdict["tokens_in"]),
+                "tokens_out": _decode_number(row_verdict["tokens_out"]),
+                "tokens_cache_read": _decode_number(
+                    row_verdict["tokens_cache_read"]),
+                "tokens_cache_write": _decode_number(
+                    row_verdict["tokens_cache_write"]),
+                "total_tokens": _decode_number(
+                    row_verdict["total_tokens"]),
+                "cost": None if unknown else float(row_verdict["cost"]),
+                "pricing_status": row_verdict["pricing_status"],
+                "message": self.UNKNOWN_COST_MESSAGE if unknown else "",
+            }
+        unknown_models = [
+            models[int(index)] for index in verdict["unknown_identities"]]
+        return {
+            "models": models_out,
+            "total_tokens": (
+                _decode_number(verdict["total_tokens"])
+                if verdict.get("model_count") else 0),
+            "total_cost": (
+                float(verdict["total_cost"])
+                if verdict.get("known_count") else 0),
+            "total_cost_complete": bool(verdict["total_cost_complete"]),
+            "unknown_models": unknown_models,
+            "message": self.UNKNOWN_COST_MESSAGE if unknown_models else "",
+            "model_count": int(verdict["model_count"]),
+        }
 
     def has_price(self, model: str) -> bool:
         """Whether this model has a price entry."""
@@ -233,11 +511,13 @@ class BillingEngine:
         tokens_out: int,
         cache_read: int = 0,
         cache_write: int = 0,
-    ) -> Dict[str, Union[float, str, bool, None]]:
+    ) -> dict[str, float | str | bool | None]:
         """Record one usage event, aggregate it, and return its cost breakdown."""
-        cost, unknown = self._price(
-            model, tokens_in, tokens_out, cache_read, cache_write
-        )
+        verdict = self._price_verdict(
+            model, tokens_in, tokens_out, cache_read, cache_write)
+        unknown = bool(verdict.get("unknown"))
+        cost = None if unknown else _decode_number(verdict["cost"])
+        facts = verdict.pop("_facts")
         agg = self._usage.setdefault(
             model,
             {
@@ -252,8 +532,15 @@ class BillingEngine:
         )
         agg["tokens_in"] += tokens_in
         agg["tokens_out"] += tokens_out
-        agg["tokens_cache_read"] += max(0, int(cache_read or 0))
-        agg["tokens_cache_write"] += max(0, int(cache_write or 0))
+        # Cache clamps judged in the TS core; a deferred
+        # conversion error fires here, in the old mutation
+        # order (unknown-price path).
+        if verdict.get("cache_read") is None:
+            _raise_fact(facts["cache_read"])
+        agg["tokens_cache_read"] += verdict["cache_read"]
+        if verdict.get("cache_write") is None:
+            _raise_fact(facts["cache_write"])
+        agg["tokens_cache_write"] += verdict["cache_write"]
         agg["total_tokens"] += tokens_in + tokens_out
         if unknown:
             agg["unknown"] = 1.0
@@ -264,45 +551,57 @@ class BillingEngine:
             "model": model,
             "tokens_in": tokens_in,
             "tokens_out": tokens_out,
-            "tokens_cache_read": max(0, int(cache_read or 0)),
-            "tokens_cache_write": max(0, int(cache_write or 0)),
+            "tokens_cache_read": verdict["cache_read"],
+            "tokens_cache_write": verdict["cache_write"],
             # 未知价格明确返回 None，而不是 0.0
             "cost": None if unknown else cost,
             "unknown_model": unknown,
-            "pricing_status": "unknown" if unknown else "priced",
+            "pricing_status": verdict["pricing_status"],
             "message": self.UNKNOWN_COST_MESSAGE if unknown else "",
         }
 
-    def usage_report(self) -> Dict[str, object]:
-        models: Dict[str, Dict[str, object]] = {}
-        unknown_models: List[str] = []
-        for model, agg in self._usage.items():
-            unknown = bool(agg.get("unknown"))
-            if unknown:
-                unknown_models.append(model)
-            models[model] = {
+    def usage_report(self) -> dict[str, object]:
+        return self._report_from(list(self._usage.items()))
+
+    def _report_from(self, models) -> dict[str, object]:
+        verdict = _call("usage_report", {
+            "rows": [
+                {
+                    "cost": _num_fact(agg.get("cost")),
+                    "total_tokens": _num_fact(agg.get("total_tokens")),
+                    "unknown": bool(agg.get("unknown")),
+                }
+                for _model, agg in models
+            ],
+        })
+        row_verdicts = verdict["rows"]
+        models_out: dict[str, dict[str, object]] = {}
+        for (model, agg), row in zip(models, row_verdicts, strict=True):
+            unknown = bool(row["unknown"])
+            models_out[model] = {
                 "tokens_in": agg["tokens_in"],
                 "tokens_out": agg["tokens_out"],
                 "tokens_cache_read": agg.get("tokens_cache_read", 0.0),
                 "tokens_cache_write": agg.get("tokens_cache_write", 0.0),
                 "total_tokens": agg["total_tokens"],
-                "cost": None if unknown else round(agg["cost"], 6),
-                "pricing_status": "unknown" if unknown else "priced",
+                "cost": None if unknown else float(row["cost"]),
+                "pricing_status": row["pricing_status"],
                 "message": self.UNKNOWN_COST_MESSAGE if unknown else "",
             }
-        total_tokens = sum(a["total_tokens"] for a in self._usage.values())
-        # 合计只含已知价格模型；未知模型以 None 展示，绝不当 0 元参与合计。
-        total_cost = sum(
-            agg["cost"] for agg in self._usage.values() if not agg.get("unknown")
-        )
+        unknown_models = [
+            models[index][0] for index in verdict["unknown_indices"]]
         return {
-            "models": models,
-            "total_tokens": total_tokens,
-            "total_cost": round(total_cost, 6),
-            "total_cost_complete": not unknown_models,
+            "models": models_out,
+            "total_tokens": (
+                _decode_number(verdict["total_tokens"])
+                if verdict.get("model_count") else 0),
+            "total_cost": (
+                float(verdict["total_cost"])
+                if verdict.get("known_count") else 0),
+            "total_cost_complete": bool(verdict["total_cost_complete"]),
             "unknown_models": unknown_models,
             "message": self.UNKNOWN_COST_MESSAGE if unknown_models else "",
-            "model_count": len(self._usage),
+            "model_count": int(verdict["model_count"]),
         }
 
 
@@ -314,18 +613,27 @@ class EconomyEngine:
         self._billing = billing
 
     @observe("economy.execute")
-    def execute(self, model: str, tokens_in: int, tokens_out: int) -> Dict[str, object]:
+    def execute(self, model: str, tokens_in: int, tokens_out: int) -> dict[str, object]:
         """Run one model call through budget + billing.
 
         Flow: estimate cost -> reserve -> record usage -> consume the reservation.
         Returns ok=True with the realized cost, or ok=False when blocked /
         over-budget (reservation refused). Nothing is faked.
+        Flow judgement in the TS economy core.
         """
-        if self._budget.blocked:
+        plan = _call("execute_plan", {
+            "blocked": self._budget.blocked,
+            "estimated_unknown": None,
+        })
+        if plan.get("action") == "blocked":
             return {"ok": False, "status": "blocked", "model": model}
 
         estimated = self._billing.estimate_cost(model, tokens_in, tokens_out)
-        if estimated is None:
+        plan = _call("execute_plan", {
+            "blocked": False,
+            "estimated_unknown": estimated is None,
+        })
+        if plan.get("action") == "unknown_price":
             # 未知价格：不预留、不扣费（0 元会骗过预算闸门），但用量照记，
             # 并把"暂无价格"明确返回给调用方。
             record = self._billing.record_usage(model, tokens_in, tokens_out)
@@ -343,7 +651,8 @@ class EconomyEngine:
             }
 
         rid = self._budget.reserve(estimated)
-        if rid is None:
+        outcome = _call("execute_outcome", {"reserved": rid is not None})
+        if outcome.get("action") == "over_budget":
             return {
                 "ok": False,
                 "status": "over_budget",

@@ -42,6 +42,82 @@ jobs:
           python -m pip install uv==0.13.13
           uv --version
 
+      # 双引擎随包 Node 钉版 24.24.0（Rakazo ^24.24，与
+      # packaging/dual-engine-manifest.json / .nvmrc 同一钉版面）：
+      # setup-node 装钉版，再把 node.exe + 官方 LICENSE 暂存到
+      # packaging/node-runtime/ 供 stage_payload.copy_sidecar 校验入包。
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24.24.0"
+
+      - name: Stage pinned Node runtime for dual-engine sidecar
+        shell: pwsh
+        run: |
+          # Fail early, before the venv/payload build: the staged
+          # runtime must be exactly the pin and byte-identical to the
+          # official win-x64/node.exe registered in the manifest
+          # (stage_payload re-verifies at payload time; this is the
+          # same single manifest authority, checked at staging).
+          $manifest = Get-Content packaging\dual-engine-manifest.json -Raw | ConvertFrom-Json
+          $pin = $manifest.node.version
+          $version = (node --version).Trim()
+          if ($version -ne "v$pin") { throw "Node $version != pinned v$pin" }
+          $nodeExe = (Get-Command node).Source
+          $nodeDir = Split-Path $nodeExe
+          New-Item -ItemType Directory -Force packaging\node-runtime | Out-Null
+          Copy-Item $nodeExe packaging\node-runtime\node.exe
+          Copy-Item (Join-Path $nodeDir "LICENSE") packaging\node-runtime\LICENSE
+          $expected = $manifest.node.official_sha256.'win-x64/node.exe'
+          $actual = (Get-FileHash packaging\node-runtime\node.exe -Algorithm SHA256).Hash.ToLower()
+          if ($actual -ne $expected) { throw "staged node.exe SHA256 $actual != official $expected" }
+          # LICENSE 全文哈希门（第十一批 C）：此前暂存只验存在，
+          # 截断/改尾的假全文可进 payload。登记值读 manifest 单一
+          # 权威，CRLF 归一化等价（与 stage_payload/组装门同口径）。
+          $licenseBytes = [System.IO.File]::ReadAllBytes((Resolve-Path packaging\node-runtime\LICENSE))
+          $normalized = [System.Text.Encoding]::UTF8.GetBytes(
+            [System.Text.Encoding]::UTF8.GetString($licenseBytes).Replace("`r`n", "`n"))
+          $sha = [System.Security.Cryptography.SHA256]::Create()
+          $licenseActual = [System.BitConverter]::ToString(
+            $sha.ComputeHash($normalized)).Replace("-", "").ToLower()
+          $licenseExpected = $manifest.node.license_sha256
+          if ($licenseActual -ne $licenseExpected) {
+            throw "staged LICENSE SHA256 (CRLF-normalized) $licenseActual != official $licenseExpected"
+          }
+          Write-Host "Staged Node $version, official SHA256 + LICENSE hash verified"
+          Get-ChildItem packaging\node-runtime
+
+      # The pinned runtime must actually run the sidecar cores on
+      # Windows before it is bundled (zero-dependency node:test).
+      - name: Sidecar tests on pinned Node
+        shell: pwsh
+        run: node --test "sidecar/src/**/*.test.ts"
+
+      # Go 引擎随包二进制（第十九批 C）：file.sha256 唯一权威、
+      # fail-closed 无回落，此前 CI 不编译、payload 不带二进制，
+      # 装完哈希判定全灭。按 go-engine/go.mod 钉版编译 win-amd64
+      # 到 go-engine/bin/ 供 stage_payload PE 形态门暂存，并真跑
+      # engine.hello（协议 1 + file.sha256 方法）后才许入包。
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go-engine/go.mod
+
+      - name: Build and smoke Go engine (win-amd64)
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force go-engine\bin | Out-Null
+          Push-Location go-engine
+          go vet ./...
+          go test ./...
+          go build -trimpath -o bin\jarvis-go-engine.exe .
+          Pop-Location
+          $hello = '{"id":1,"method":"engine.hello","space_id":"system","params":{}}' |
+            & go-engine\bin\jarvis-go-engine.exe | ConvertFrom-Json
+          if ($hello.result.protocol -ne 1) { throw "go-engine protocol != 1" }
+          if ($hello.result.methods -notcontains "file.sha256") {
+            throw "go-engine methods missing file.sha256"
+          }
+          Write-Host "go-engine hello verified: $($hello.result.go_version)"
+
       - name: Install Inno Setup 6
         shell: pwsh
         run: |
@@ -71,7 +147,6 @@ jobs:
           Get-Content dist\installer\SHA256SUMS.txt
           # ui2 随包必备文件核查（与 build 脚本 requiredEntries 同口径）
           foreach ($p in @("dist\payload\app\ui2-workbench\index.html",
-                           "dist\payload\app\ui2-workbench\adapter.js",
                            "dist\payload\app\ui2-workbench\sw.js",
                            "dist\payload\app\ui2-workbench\rig\rig-engine.js",
                            "dist\payload\app\ui2-workbench\rig\assets\rig-00\base.png",
@@ -88,9 +163,103 @@ jobs:
                            "dist\payload\app\ui2-workbench\rig\assets\rig-11\base.png",
                            "dist\payload\app\ui2-workbench\rig\assets\rig-12\base.png",
                            "dist\payload\app\ui2-workbench\rig\assets\rig-13\base.png",
-                           "dist\payload\app\ui2-workbench\rig\assets\rig-14\base.png")) {
+                           "dist\payload\app\ui2-workbench\rig\assets\rig-14\base.png",
+                           "dist\payload\app\sidecar\src\server.ts",
+                           "dist\payload\app\go-engine\bin\jarvis-go-engine.exe",
+                           "dist\payload\app\compliance\DUAL-ENGINE-SBOM.json",
+                           "dist\payload\app\runtime-node\node.exe",
+                           "dist\payload\app\runtime-node\LICENSE",
+                           "dist\payload\app\packaging\dual-engine-manifest.json")) {
             if (-not (Test-Path $p)) { throw "Missing payload file: $p" }
           }
+          # sidecar payload 集 == 源非测试集（第七批 C）：逐个点名
+          # TS 核心必漏新文件，整集比对与 stage_payload 同门。
+          $srcRoot = (Resolve-Path sidecar).Path
+          $payRoot = (Resolve-Path dist\payload\app\sidecar).Path
+          $srcSet = Get-ChildItem sidecar -Recurse -File |
+            Where-Object { $_.Name -notlike "*.test.ts" -and $_.FullName -notmatch "node_modules" } |
+            ForEach-Object { $_.FullName.Substring($srcRoot.Length + 1) } | Sort-Object
+          $paySet = Get-ChildItem dist\payload\app\sidecar -Recurse -File |
+            ForEach-Object { $_.FullName.Substring($payRoot.Length + 1) } | Sort-Object
+          if (Compare-Object $srcSet $paySet) {
+            throw "sidecar payload set != source non-test set"
+          }
+          Write-Host "sidecar payload set verified: $($paySet.Count) files"
+          # Sidecar 内容同源（第十批 C）：此前 artifact 核查只比
+          # 集名，payload 内 TS 核心被删改/损坏（集名不变）可静默
+          # 进 artifact；逐文件哈希与源比对，与本地组装后单一
+          # 校验同口径。
+          foreach ($rel in $paySet) {
+            $srcHash = (Get-FileHash (Join-Path $srcRoot $rel) -Algorithm SHA256).Hash
+            $payHash = (Get-FileHash (Join-Path $payRoot $rel) -Algorithm SHA256).Hash
+            if ($srcHash -ne $payHash) {
+              throw "sidecar payload content != source: $rel"
+            }
+          }
+          Write-Host "sidecar payload content verified against source"
+          # Payload 本体哈希核查（第八批 C）：此前只验存在，payload
+          # node.exe 损坏/顶替与 manifest 漂移可静默进 artifact。
+          # 期望值只读 manifest 单一权威，不硬编码副本。
+          $payloadManifest = Get-Content dist\payload\app\packaging\dual-engine-manifest.json -Raw | ConvertFrom-Json
+          $expectedExe = $payloadManifest.node.official_sha256.'win-x64/node.exe'
+          $actualExe = (Get-FileHash dist\payload\app\runtime-node\node.exe -Algorithm SHA256).Hash.ToLower()
+          if ($actualExe -ne $expectedExe) { throw "payload node.exe SHA256 $actualExe != official $expectedExe" }
+          $srcManifestHash = (Get-FileHash packaging\dual-engine-manifest.json -Algorithm SHA256).Hash
+          $payManifestHash = (Get-FileHash dist\payload\app\packaging\dual-engine-manifest.json -Algorithm SHA256).Hash
+          if ($srcManifestHash -ne $payManifestHash) { throw "payload dual-engine-manifest.json != source manifest" }
+          # SBOM 同源 + runtime-node 精确集（第九批 C）：此前 SBOM
+          # 只验存在、runtime-node 多余二进制不拦，artifact 可带
+          # 漂移登记或未登记运行时文件静默出包。
+          $srcSbomHash = (Get-FileHash compliance\DUAL-ENGINE-SBOM.json -Algorithm SHA256).Hash
+          $paySbomHash = (Get-FileHash dist\payload\app\compliance\DUAL-ENGINE-SBOM.json -Algorithm SHA256).Hash
+          if ($srcSbomHash -ne $paySbomHash) { throw "payload DUAL-ENGINE-SBOM.json != source registration" }
+          # 相对路径精确集（第十二批 C）：此前只比文件名，
+          # 子目录里的同名件与顶层件在集名上不可区分。
+          $runtimeRoot = (Resolve-Path dist\payload\app\runtime-node).Path
+          $runtimeSet = Get-ChildItem dist\payload\app\runtime-node -Recurse -File |
+            ForEach-Object { $_.FullName.Substring($runtimeRoot.Length + 1) } | Sort-Object
+          if (Compare-Object @("LICENSE", "node.exe") $runtimeSet) {
+            throw "runtime-node payload set != node.exe + LICENSE"
+          }
+          $runtimeDirs = Get-ChildItem dist\payload\app\runtime-node -Recurse -Directory
+          if ($runtimeDirs) {
+            throw "runtime-node payload contains subdirectories"
+          }
+          # go-engine 精确集（第十九批 C）：多余二进制/子目录
+          # 不随 artifact 静默出包，与组装门同口径。
+          $goRoot = (Resolve-Path dist\payload\app\go-engine).Path
+          $goSet = Get-ChildItem dist\payload\app\go-engine -Recurse -File |
+            ForEach-Object { $_.FullName.Substring($goRoot.Length + 1) } | Sort-Object
+          if (Compare-Object @("bin\jarvis-go-engine.exe") $goSet) {
+            throw "go-engine payload set != bin/jarvis-go-engine.exe"
+          }
+          $goHash = (Get-FileHash dist\payload\app\go-engine\bin\jarvis-go-engine.exe -Algorithm SHA256).Hash
+          $stagedGoHash = (Get-FileHash go-engine\bin\jarvis-go-engine.exe -Algorithm SHA256).Hash
+          if ($goHash -ne $stagedGoHash) {
+            throw "payload go-engine binary != CI-built binary"
+          }
+          # LICENSE 同源（第十批 C）：此前只验存在，payload LICENSE
+          # 与暂存的官方件不一致（假冒/截断）可进 artifact。
+          $stagedLicenseHash = (Get-FileHash packaging\node-runtime\LICENSE -Algorithm SHA256).Hash
+          $payloadLicenseHash = (Get-FileHash dist\payload\app\runtime-node\LICENSE -Algorithm SHA256).Hash
+          if ($stagedLicenseHash -ne $payloadLicenseHash) {
+            throw "payload runtime-node LICENSE != staged official LICENSE"
+          }
+          # Payload LICENSE 直核 manifest 官方哈希（第十二批 C）：
+          # 此前只与暂存件同源（暂存时已核哈希，传递成立）；
+          # artifact 面直读 payload manifest 登记再核一遍，
+          # CRLF 归一化与暂存门同口径。
+          $payloadLicenseBytes = [System.IO.File]::ReadAllBytes(
+            (Resolve-Path dist\payload\app\runtime-node\LICENSE))
+          $payloadNormalized = [System.Text.Encoding]::UTF8.GetBytes(
+            [System.Text.Encoding]::UTF8.GetString($payloadLicenseBytes).Replace("`r`n", "`n"))
+          $payloadSha = [System.Security.Cryptography.SHA256]::Create()
+          $payloadLicenseActual = [System.BitConverter]::ToString(
+            $payloadSha.ComputeHash($payloadNormalized)).Replace("-", "").ToLower()
+          if ($payloadLicenseActual -ne $payloadManifest.node.license_sha256) {
+            throw "payload LICENSE SHA256 (CRLF-normalized) $payloadLicenseActual != official $($payloadManifest.node.license_sha256)"
+          }
+          Write-Host "payload node.exe official SHA256 + manifest/SBOM identity + runtime-node exact set + LICENSE identity/hash verified"
 
       # 安装生命周期实装（P0 线4）：payload 冒烟 13 步测的是未安装的 payload，
       # 这里把刚编译的 exe 真装到隔离目录，跑全新装/快捷方式实启/版本 Commit/

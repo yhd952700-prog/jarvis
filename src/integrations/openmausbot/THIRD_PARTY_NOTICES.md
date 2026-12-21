@@ -41,7 +41,13 @@ WebRTC, Simple Icons, Lobe Icons, models.dev, OpenCode, Puppeteer,
 Hermes Agent, MiniMock, Lucide, noVNC, Vexa, Open Bot Avatar).
 None of those components, and no upstream code, is included in this
 package; the upstream NOTICE is reproduced in full as NOTICE.txt
-in this package.
+in this package. The NOTICE also records the Google Antigravity ACP
+integration adaptation statement (release/installation/profile
+adaptation); no Antigravity/ACP driver code is included here, and
+any future ACP-driver port must retain that statement. The upstream
+commercial license-validation code (server/license-*.ts) is not
+ported, not borrowed from, and never registered as a usable port;
+the enterprise/ carve-out above likewise stays excluded.
 
 ## Modification record
 
@@ -94,3 +100,68 @@ in this package.
 - LICENSE.txt / NOTICE.txt: verbatim copies of the upstream root
   LICENSE / NOTICE (true copies, license text only; md5 re-verified
   against upstream this batch).
+
+## Core fusion (2026-12-19, supersedes creation_draft/admin_scope above)
+- creation_draft.py: now a code-level rewrite of upstream
+  src/lib/bot-creation-draft.ts @ a6a2b8b (BotCreationDraft:
+  template profile/memory/skills/routines, consent split from
+  profile in patch(), export(), dispose(), created-bot operations
+  refused), replacing and deleting the earlier Jarvis design-port
+  flat draft. Jarvis boundary adaptations are listed in the module
+  docstring. Wired into draft/patch/confirm/discard endpoints,
+  flag default ON.
+- admin_scope.py: flag default ON (explicit off/garbage disables);
+  refusal latch gains a 60s TTL and bounded store (upstream latches
+  forever) so an admin grant becomes visible in the tray; route key
+  includes gateway base URL + token fingerprint.
+- No new dependencies; enterprise/ still never read or copied.
+
+## Core fusion batch 2 (2026-12-19)
+- activity.py: code-level rewrite of
+  packages/phone-protocol/src/activity.ts + server/activity.ts
+  label derivation @ a6a2b8b (ActivityRow/ActivityOutcome),
+  wired into workbench bots list + activity endpoint + frontend.
+  enterprise/ still never read or copied; no new dependencies.
+
+## Backend-five Event Bus (2026-12-19)
+- src/kernels/event/__init__.py + src/gateway/events.py: stream
+  cursor/heartbeat (server/host/event-stream-cursor.ts), SSE fanout
+  backpressure/ephemeral-drop (server/sse-fanout.ts), bounded queue/
+  listener isolation/drop stats (server/harness/bus.ts), event feed
+  frame shape (server/routes/event-feed.ts) @ a6a2b8b, rewritten
+  TS->Python. JARVIS Space/approval layer on top; duplicate
+  workflow/event_bus and distribution/msg_bus+bus_backends deleted.
+  No new dependencies; enterprise/ never read or copied.
+
+## Backend-five batch 3 shard E: dual-engine Node sidecar (2026-12-19)
+- sidecar/src/approval/{computer-asks,computer-ask,
+  safety-floor,safety-floor-gate}.ts + sidecar/src/security/permission-command.ts
+  (converged into the single top-level sidecar, shard E 2026-12-19): source port
+  of server/computer-asks.ts, packages/phone-protocol/src/computer-ask.ts,
+  server/drivers/permission-command.ts, server/safety-floor.ts and
+  server/safety-floor-gate.ts @ a6a2b8b, running as the approval face
+  of the Node sidecar (Apache-2.0; modified files marked in their
+  headers, section 4(b)). enterprise/ and license-* not read, not
+  ported. LICENSE.txt / NOTICE.txt unchanged verbatim copies.
+
+## Backend five-fusion batch 4: sidecar convergence (2026-12-19)
+- The shard-E approval face above now lives in the single dual-engine
+  sidecar at sidecar/src/approval/ (approval.validate IPC op);
+  permission-command single copy at sidecar/src/security/.
+  src/computer/sidecar deleted. enterprise/ still excluded.
+
+## Dual-engine tenth batch A: skill package plan core (2026-12-19)
+- sidecar/src/skill-package-plan.ts: port of
+  electron/skill-folder-plan.mjs
+  @ a6a2b8b4fdf373ea6032f90d59f5c62b00feaa11 (Apache-2.0; root
+  LICENSE Apache-2.0, LICENSING.md states everything outside
+  enterprise/ is Apache-2.0, enterprise/ never read or used; root
+  NOTICE). IPC skill.package with Space envelope guard (unbound
+  principal-scoped callers travel under global_legacy, payload
+  cross-space claim refused); JARVIS whole-package refusal, suffix
+  whitelist and install limits in TS.
+- src/gateway/skill_install.py: Python judgement deleted, now
+  adapter over src/dual_engine/skill_package.py; extraction and
+  streaming counters enforce the TS plan limits; core unavailable
+  fails closed 503, never a fabricated plan.
+- LICENSE.txt / NOTICE.txt unchanged verbatim copies.

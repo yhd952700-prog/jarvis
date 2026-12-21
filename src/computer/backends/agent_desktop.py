@@ -1,0 +1,258 @@
+"""agent-desktop 轻量适配：只作观察+动作引擎（C 轻量适配，2026-12-21）。
+
+上游 vercel-labs/agent-desktop 1.4.1（HEAD 433a9ca3，Apache-2.0）：
+无模型、无 Agent 循环，snapshot 无障碍树 + 元素 ref fail-closed +
+动作回读验证，headless 默认。Jarvis 只经 CLI 子进程用其观察/动作
+引擎；guard/lease/Space 开关/审批/审计全留 Jarvis 唯一权威，本
+适配器不作任何判定、不直露 MCP、不启用 --headed 物理输入、
+clipboard/sandbox provider 默认禁。session 名由 Space+员工哈希派生，
+不同 Space 不共享 snapshot 命名空间。二进制不在位时如实不可用
+（fail-closed），绝不降级 fake；旧 windows.py 坐标面在真机等价
+验证前保留为回退，等价后删旧（见 JOURNAL-agent-desktop-audit）。
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import re
+import shutil
+import subprocess
+import threading
+import time
+from typing import Any, Callable, Dict, List, Optional, Sequence
+
+from ...automation.contracts import (
+    ActionCapability,
+    ActionRequest,
+    ActionResult,
+    AutomationError,
+    BackendKind,
+    Observation,
+    Reversibility,
+    TargetScope,
+)
+from .windows import ALLOWED_APPS
+
+#: 只读类（观察，不改桌面状态）。
+READ_ACTIONS = frozenset({"snapshot", "find", "get", "list_windows", "foreground"})
+#: 写类（改桌面状态；审批在 Jarvis 审批中心，本适配器不放行判定）。
+WRITE_ACTIONS = frozenset({"click_ref", "type_ref", "select_ref", "scroll_ref",
+                           "open", "focus", "close"})
+ALLOWED_ACTIONS = READ_ACTIONS | WRITE_ACTIONS
+_REVERSIBLE = frozenset({"focus", "foreground", "snapshot", "find", "get",
+                         "list_windows"})
+#: 永禁面：物理输入/MCP 直露/剪贴板/任意脚本/强制关闭。
+FORBIDDEN_PARAMS = frozenset({"headed", "mcp", "clipboard", "sandbox",
+                              "eval", "force", "script"})
+_REF_RE = re.compile(r"^@[\w.-]+:e\d+$")
+_TIMEOUT_S = 30.0
+
+
+def find_agent_desktop_binary(explicit: Optional[str] = None) -> Optional[str]:
+    """二进制发现：显式 > 环境变量 > PATH。在位才算可用，不下载不打包。"""
+    candidate = explicit or os.environ.get("JARVIS_AGENT_DESKTOP_BIN") or ""
+    if candidate:
+        return candidate if os.path.isfile(candidate) and os.access(candidate, os.X_OK) else None
+    return shutil.which("agent-desktop")
+
+
+class AgentDesktopBackend:
+    """CLI 子进程引擎适配器。runner 可注入（测试用假 CLI），生产走 subprocess。"""
+
+    kind = BackendKind.NATIVE
+    is_real_backend = True
+
+    def __init__(self, *, binary: Optional[str] = None,
+                 space_id: str = "", employee_id: str = "",
+                 runner: Optional[Callable[..., Any]] = None,
+                 timeout_s: float = _TIMEOUT_S) -> None:
+        self._binary = find_agent_desktop_binary(binary)
+        digest = hashlib.sha256(
+            f"{space_id}\x00{employee_id}".encode()).hexdigest()[:16]
+        self._session = f"jarvis-{digest}"
+        self._runner = runner
+        self._timeout_s = timeout_s
+        self._lock = threading.Lock()
+        self._revision = 0
+        self._focus: Optional[str] = None
+
+    @property
+    def available(self) -> bool:
+        return self._binary is not None
+
+    @property
+    def session(self) -> str:
+        return self._session
+
+    def _require_binary(self) -> str:
+        if not self._binary:
+            raise AutomationError(
+                "native_backend_unavailable",
+                "agent-desktop 二进制不在位（未执行任何操作，不降级 fake）")
+        return self._binary
+
+    def _run_cli(self, args: Sequence[str],
+                 stdin_text: Optional[str] = None) -> Dict[str, Any]:
+        """跑一条白名单 CLI 命令，解析 JSON stdout；超时杀进程如实失败。"""
+        binary = self._require_binary()
+        argv: List[str] = [binary, *args, "--session", self._session]
+        if any(a in ("--headed", "--mcp", "clipboard", "sandbox") for a in argv):
+            raise AutomationError("forbidden_surface", "永禁面不许进入 CLI 参数")
+        if self._runner is not None:
+            proc = self._runner(argv, input=stdin_text, timeout=self._timeout_s)
+            stdout, returncode = proc.stdout, proc.returncode
+        else:
+            try:
+                proc = subprocess.run(  # noqa: S603 - 白名单 argv，无 shell
+                    argv, input=stdin_text, capture_output=True, text=True,
+                    timeout=self._timeout_s)
+            except subprocess.TimeoutExpired as exc:
+                raise AutomationError(
+                    "agent_desktop_timeout", "agent-desktop 命令超时已杀") from exc
+            stdout, returncode = proc.stdout, proc.returncode
+        try:
+            payload = json.loads(stdout or "{}")
+        except (ValueError, TypeError):
+            payload = {}
+        if returncode != 0:
+            code = str(payload.get("code") or payload.get("error")
+                       or f"exit_{returncode}")
+            raise AutomationError(code, f"agent-desktop 失败：{code}")
+        return payload if isinstance(payload, dict) else {"result": payload}
+
+    # ------------------------------------------------------------------ 看
+    def observe(self, scope: TargetScope = TargetScope.SCREEN) -> Observation:
+        payload = self._run_cli(["snapshot"])
+        elements = payload.get("elements") or payload.get("nodes") or []
+        count = len(elements) if isinstance(elements, list) else 0
+        with self._lock:
+            self._revision += 1
+            revision = self._revision
+        # 只回计数与结构摘要，不回控件文本（私人桌面内容走现有审计口径）。
+        return Observation(
+            focus=self._focus, scope=scope, captured_at=time.time(),
+            summary={"element_count": count, "revision": revision},
+            backend="agent-desktop", elements_supported=True)
+
+    def read_foreground_elements(self) -> Dict[str, Any]:
+        try:
+            obs = self.observe(TargetScope.WINDOW)
+        except AutomationError as exc:
+            return {"supported": False, "count": 0, "reason": exc.reason}
+        return {"supported": True,
+                "count": int(obs.summary.get("element_count", 0)), "reason": ""}
+
+    # ------------------------------------------------------------------ 能力
+    def capability(self, request: ActionRequest) -> ActionCapability:
+        action = str(request.action or "").strip().lower()
+        if action not in ALLOWED_ACTIONS:
+            return ActionCapability(action=action or "<empty>",
+                                    reversibility=Reversibility.IRREVERSIBLE,
+                                    reason="unsupported_action")
+        if action in _REVERSIBLE:
+            return ActionCapability(action=action,
+                                    reversibility=Reversibility.REVERSIBLE,
+                                    reason="read_or_focus_only")
+        return ActionCapability(action=action,
+                                reversibility=Reversibility.IRREVERSIBLE,
+                                reason="desktop_write_cannot_be_undone")
+
+    # ------------------------------------------------------------------ 做
+    def execute(self, request: ActionRequest) -> ActionResult:
+        action = str(request.action or "").strip().lower()
+        if action not in ALLOWED_ACTIONS:
+            return self._failed(request, "unsupported_action")
+        bad = FORBIDDEN_PARAMS & {str(k).lower() for k in request.params}
+        if bad:
+            return self._failed(request, f"forbidden_param:{sorted(bad)[0]}")
+        try:
+            detail = self._dispatch(action, request)
+        except AutomationError as exc:
+            return self._failed(request, exc.reason)
+        with self._lock:
+            self._revision += 1
+            revision = self._revision
+        return ActionResult(
+            status="executed", action=request.action, ok=True,
+            observation=self._observe_best_effort(),
+            detail={"detail": detail, "revision": revision,
+                    "backend": "agent-desktop"})
+
+    def _dispatch(self, action: str, request: ActionRequest) -> str:
+        params = request.params
+        if action in ("snapshot", "list_windows", "foreground"):
+            self.observe()
+            return "snapshot_taken"
+        if action in ("find", "get"):
+            ref = self._ref(request)
+            self._run_cli([action, ref])
+            return f"{action}_done"
+        if action == "open":
+            app = str(params.get("app") or request.target_ref or "").strip().lower()
+            spec = ALLOWED_APPS.get(app)
+            if spec is None or not spec.get("exe"):
+                raise AutomationError("app_not_allowed", "程序不在白名单")
+            self._run_cli(["launch", spec["exe"]])
+            self._focus = spec["label"]
+            return "app_opened"
+        if action in ("focus", "close"):
+            ref = self._ref(request)
+            self._run_cli([action, ref])
+            if action == "close":
+                self._focus = None
+            return f"{action}_applied"
+        if action == "click_ref":
+            self._run_cli(["click", self._ref(request)])
+            return "click_applied"
+        if action == "select_ref":
+            self._run_cli(["select", self._ref(request)])
+            return "select_applied"
+        if action == "scroll_ref":
+            dy = int(params.get("dy") or 0)
+            self._run_cli(["scroll", self._ref(request), "--dy", str(dy)])
+            return "scroll_applied"
+        if action == "type_ref":
+            text = str(params.get("text") or "")
+            # 文本走 stdin 不进 argv（进程列表可见面不泄输入）。
+            self._run_cli(["type", self._ref(request), "--stdin"],
+                          stdin_text=text)
+            return "type_applied"
+        raise AutomationError("unsupported_action", action)
+
+    def _ref(self, request: ActionRequest) -> str:
+        ref = str(request.params.get("ref") or request.target_ref or "").strip()
+        if not _REF_RE.match(ref):
+            raise AutomationError(
+                "invalid_ref", "元素 ref 须为 @snapshot:eN 形，裸坐标/裸 @eN 拒")
+        return ref
+
+    def rollback(self, *, request: ActionRequest,
+                 result: ActionResult) -> ActionResult:
+        if not result.ok:
+            return self._failed(request, "rollback_of_failed_action")
+        return self._failed(request, "action_not_reversible")
+
+    # -- DesktopBackend 坐标面：语义引擎不提供物理键鼠，如实拒绝 ----------
+    def mouse_position(self):
+        raise AutomationError("unsupported_action",
+                              "agent-desktop headless 无物理指针面")
+    mouse_move = mouse_click = mouse_scroll = key_press = key_text = \
+        screenshot = mouse_position
+
+    def _observe_best_effort(self) -> Optional[Observation]:
+        try:
+            return self.observe(TargetScope.WINDOW)
+        except AutomationError:
+            return Observation(focus=self._focus, scope=TargetScope.WINDOW,
+                               captured_at=time.time(), backend="agent-desktop")
+
+    def _failed(self, request: ActionRequest, error: str) -> ActionResult:
+        return ActionResult(status="failed", action=request.action, ok=False,
+                            error=error,
+                            observation=self._observe_best_effort())
+
+
+__all__ = ["ALLOWED_ACTIONS", "READ_ACTIONS", "WRITE_ACTIONS",
+           "FORBIDDEN_PARAMS", "AgentDesktopBackend",
+           "find_agent_desktop_binary"]

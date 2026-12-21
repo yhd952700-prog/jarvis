@@ -1,0 +1,248 @@
+"""环境变量解析唯一权威（backend-five11 分片D 收敛）。
+
+此前同一判断散在多处逐字重复：env 数值解析（disk_pressure /
+load_shed / memory_watchdog）、默认开的开关判断（disk_pressure /
+load_shed / memory_watchdog / kernels.plugin / knowledge.embedding /
+integrations 五家端口 enabled）、NO_PROXY 方括号条目清理
+（media.providers / voice.stt）。本模块是唯一实现，各处保留原名
+委托，语义逐字等价：
+
+* 数值：空/未设/非法一律回落默认值，绝不抛。
+* 开关：未设/空串回落 ``default``；显式 ``0/false/no/off``
+  （大小写不敏感、去空白）才关，其余非空值视为开。
+  注意 ``src.data_retention._env_flag`` 语义不同（显式空串=关），
+  刻意不并入本权威。
+* NO_PROXY：只删含 ``[`` 的条目，其余原样保留；无变化不回写。
+
+本模块只读 ``os.environ`` 本名，不做旧名回退（旧名回退的唯一
+权威是 ``src.common.env_compat.get_env``，两件事不混）。
+"""
+from __future__ import annotations
+
+import logging
+import os
+
+#: 显式关闭值（开关判断唯一口径）。
+OFF_VALUES = ("0", "false", "no", "off")
+
+
+def env_str(name: str, default: str | None = "") -> str | None:
+    """env 字符串唯一判定：去空白，空/未设回落 default。"""
+    value = (os.environ.get(name) or "").strip()
+    return value or default
+
+
+def truthy_in(value, values) -> bool:
+    """开关词表唯一判定：str(value or "") 去空白小写后查表。
+
+    词表由调用方绑定（startup_profile 同表；automation gate
+    装配闸词表已随判定移入 TS 核 automation-gate、
+    tasks.reminders 多 enabled）；sensitive_routing/firewall
+    语义不同刻意分离。
+    """
+    return str(value or "").strip().lower() in values
+
+
+def env_int(name: str, default: int, *, minimum: int | None = None,
+            maximum: int | None = None, clamp_default: bool = False,
+            empty_clamps_default: bool = False,
+            parse_float: bool = False,
+            warn_logger: logging.Logger | None = None,
+            warn_message: str | None = None) -> int:
+    """env 整数唯一判定（backend-five17 收 jarvis/providers/
+    kernels.audit/logging_config 四份）。
+
+    空/非法回落 default；minimum/maximum clamp 已解析值。
+    clamp_default：默认也 clamp（jarvis）；empty_clamps_default：
+    仅空值走默认时 clamp、非法不 clamp（providers）；
+    parse_float：int(float()) 口径（kernels.audit）。
+    warn_logger：非法值 warning 一次（auth TTL 两处，
+    backend-five22；文案与原 auth 版逐字一致）；warn_message
+    绑定文案差（scheduler_host 握手次数中文版，backend-five24，
+    %-格式 (name, raw, default)）。
+    process_supervisor 的 fail-fast 版刻意分离。
+    """
+    raw = (os.environ.get(name) or "").strip()
+    if not raw:
+        value = default
+        return _clamp_env_int(value, minimum, maximum) \
+            if (clamp_default or empty_clamps_default) else value
+    try:
+        value = int(float(raw)) if parse_float else int(raw)
+    except ValueError:
+        if warn_logger is not None:
+            warn_logger.warning(
+                warn_message or "%s=%r is not a number -- using %d",
+                name, raw, default)
+        return _clamp_env_int(default, minimum, maximum) \
+            if clamp_default else default
+    return _clamp_env_int(value, minimum, maximum)
+
+
+def _clamp_env_int(value: int, minimum: int | None,
+                   maximum: int | None) -> int:
+    if minimum is not None:
+        value = max(minimum, value)
+    if maximum is not None:
+        value = min(maximum, value)
+    return value
+
+
+def env_float(name: str, default: float) -> float:
+    try:
+        return float((os.environ.get(name) or "").strip() or default)
+    except ValueError:
+        return default
+
+
+def env_positive_float(name: str, default: float, *,
+                       logger: logging.Logger | None = None) -> float:
+    """env 正数秒数唯一判定（backend-five19）。
+
+    temp_sweep 两处与 tasks._queue_paths 此前逐字复制：空/未设回
+    默认（不告警）；非法或非正回默认并 warning 一次。告警 logger
+    由调用方绑定（绑模块名），判定只此一处。与 env_float 的静默
+    回落口径不同，刻意分离。
+    """
+    raw = (os.environ.get(name) or "").strip()
+    if not raw:
+        return default
+    log = logger or logging.getLogger(__name__)
+    try:
+        value = float(raw)
+    except ValueError:
+        log.warning("%s=%r 不是合法秒数，使用默认 %.0fs", name, raw, default)
+        return default
+    if value <= 0:
+        log.warning("%s=%r 必须为正数，使用默认 %.0fs", name, raw, default)
+        return default
+    return value
+
+
+def env_interval_seconds(name: str, default: float,
+                         minimum: float) -> float:
+    """env 间隔秒数 fail-fast 唯一判定（backend-five21）。
+
+    local_handlers 四个 interval 此前逐字复制：未设/空回默认；
+    非法或低于 minimum 直接抛 ValueError（配置错误不静默回落，
+    与 env_float/env_positive_float 的回落口径刻意分离）。
+    """
+    raw = os.environ.get(name)
+    if not raw:
+        return default
+    try:
+        value = float(raw)
+    except ValueError as exc:
+        raise ValueError(
+            f"{name} must be a number, got {raw!r}"
+        ) from exc
+    if value < minimum:
+        raise ValueError(f"{name} must be >= {minimum:g}s")
+    return value
+
+
+def env_clamped_float(name: str, default: float, minimum: float, *,
+                      logger: logging.Logger | None = None) -> float:
+    """env 秒数 warning+下限 clamp 唯一判定（backend-five22）。
+
+    gateway/main 五个调度/预热秒数此前逐字复制：空/未设回默认
+    （不告警）；非法回默认并 warning 一次；合法值 clamp 到
+    minimum（负数不回落、只钳下限）。与 env_float 静默回落、
+    env_positive_float 非正回落、env_interval_seconds fail-fast
+    三口径刻意分离。告警 logger 由调用方绑定（绑模块名）。
+    """
+    raw = (os.environ.get(name) or "").strip()
+    if raw:
+        try:
+            return max(minimum, float(raw))
+        except ValueError:
+            log = logger or logging.getLogger(__name__)
+            log.warning("%s=%r 不是数字，按默认 %gs", name, raw, default)
+    return default
+
+
+def env_hour(name: str, default: int) -> int:
+    """env 整点小时唯一判定（backend-five23）：content_patrol /
+    morning_brief / daily_summary 此前各写一份——空/非法/越界
+    （不在 0..23）一律回落 default，绝不 clamp 到 23。"""
+    raw = (os.environ.get(name) or "").strip()
+    if raw:
+        try:
+            value = int(raw)
+        except ValueError:
+            return default
+        if 0 <= value <= 23:
+            return value
+    return default
+
+
+def env_failfast_int(name: str, default: int, minimum: int,
+                     *, minimum_suffix: str = "") -> int:
+    """env 整数 fail-fast 唯一判定（backend-five23）：local_scheduler
+    并发/队列与 system_jobs 恢复间隔此前各写一份——未设/空回默认；
+    非法或低于 minimum 直接抛 ValueError（配置错误不静默回落，
+    与 env_int 回落口径刻意分离）。minimum_suffix 绑定文案差
+    （system_jobs 的 "s, got N"）。"""
+    raw = os.environ.get(name)
+    if not raw:
+        return default
+    try:
+        value = int(raw)
+    except ValueError as exc:
+        raise ValueError(f"{name} must be an integer, got {raw!r}") from exc
+    if value < minimum:
+        suffix = minimum_suffix.format(value=value) if minimum_suffix else ""
+        raise ValueError(f"{name} must be >= {minimum}{suffix}")
+    return value
+
+
+def env_flag(name: str, default: bool = True) -> bool:
+    raw = (os.environ.get(name) or "").strip().lower()
+    if not raw:
+        return default
+    return raw not in OFF_VALUES
+
+
+def sanitize_no_proxy_env() -> None:
+    """删掉 NO_PROXY 里带方括号的 IPv6 条目（如 [fd8b:...::1]）。
+
+    本机沙箱的 NO_PROXY 含这类条目，Python 的代理旁路解析会把它当
+    host:port 读，报 ``ValueError: Invalid port: ':1]'``，httpx /
+    faster-whisper 出网即炸。用户机器上一般没这类条目；只删含
+    ``[`` 的条目，其余原样保留。
+    """
+    for name in ("NO_PROXY", "no_proxy"):
+        raw = os.environ.get(name)
+        if not raw:
+            continue
+        parts = raw.split(",")
+        kept = [part for part in parts if "[" not in part]
+        if len(kept) != len(parts):
+            os.environ[name] = ",".join(kept)
+
+
+def demo_seed_enabled() -> bool:
+    """演示种子数据 opt-in 唯一判定：``JARVIS_DEMO_SEED`` 精确等于 "1"。
+
+    此前 cli 的 cost/org/solution 三处各写一份逐字相同判断。
+    语义刻意不放宽：``true``/``" 1"``/旧名 ``LIUHAO_DEMO_SEED``
+    均不算开（旧名回退是 env_compat 的事，不在此合并），
+    演示数据绝不默认混入生产面状态。
+    """
+    return os.environ.get("JARVIS_DEMO_SEED") == "1"
+
+
+__all__ = [
+    "OFF_VALUES",
+    "env_str",
+    "truthy_in",
+    "demo_seed_enabled",
+    "env_flag",
+    "env_float",
+    "env_int",
+    "env_clamped_float",
+    "env_interval_seconds",
+    "env_hour",
+    "env_failfast_int",
+    "sanitize_no_proxy_env",
+]

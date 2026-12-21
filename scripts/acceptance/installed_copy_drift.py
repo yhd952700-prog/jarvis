@@ -12,8 +12,9 @@
 --------
 * ``src/desktop/*.py``：托盘壳、DPI、窗口尺寸、服务生命周期；
 * ``scripts/first_run_gui.py``、``scripts/launch_installed.py``：首启与安装入口；
-* 前端 ``assets/index-*.js``：源码取 ``console/assets``，
-  安装副本取 ``<install>/console/assets``。
+* 前端：``ui2-workbench/index.html``（唯一前端权威，必比）；
+  旧 ``console/assets/index-*.js`` 只在任一侧在位时比对
+  （console 退役步1 删除落定后两侧缺席不算差异）。
 
 用法
 ----
@@ -37,7 +38,11 @@ REPO = Path(__file__).resolve().parents[2]
 #: 源码与安装副本的相对路径一致的两个入口脚本。
 SCRIPT_FILES = ("scripts/first_run_gui.py", "scripts/launch_installed.py")
 
-#: 前端构建产物的相对位置：源码是 vite 输出目录，安装副本是 payload 的 console。
+#: 前端权威入口（ui2-workbench，源码与安装副本同相对路径，必比）。
+UI2_INDEX = "ui2-workbench/index.html"
+
+#: 旧前端构建产物的相对位置：源码是 vite 输出目录，安装副本是 payload
+#: 的 console。console 退役后只作回滚面，任一侧在位才比对。
 FRONTEND_SOURCE = Path("console/assets")
 FRONTEND_INSTALL = Path("console/assets")
 
@@ -82,14 +87,18 @@ def _compare_desktop(source_root: Path, install_root: Path) -> list[dict[str, st
     ]
 
 
-def _compare_frontend(source_root: Path, install_root: Path) -> dict[str, str]:
+def _compare_frontend(
+    source_root: Path, install_root: Path
+) -> dict[str, str] | None:
+    """旧 console 同源行：任一侧在位才比，两侧缺席（退役落定）返回
+    None 不计差异——旧包不再是前端同源的前置。"""
     source_files = sorted((source_root / FRONTEND_SOURCE).glob("index-*.js"))
     install_files = sorted((install_root / FRONTEND_INSTALL).glob("index-*.js"))
     label = "console/assets/index-*.js"
+    if not source_files and not install_files:
+        return None
     if not source_files:
-        if install_files:
-            return _row(label, "diff", "仅安装有（源码缺少前端构建产物，先构建 console）")
-        return _row(label, "diff", "两侧都没有前端构建产物（先构建 console）")
+        return _row(label, "diff", "仅安装有（源码缺少前端构建产物，先构建 console）")
     if not install_files:
         return _row(label, "diff", "仅源码有（安装副本缺少前端构建产物）")
     source_map = {path.name: _sha256(path) for path in source_files}
@@ -106,7 +115,11 @@ def _compare_frontend(source_root: Path, install_root: Path) -> dict[str, str]:
 def _check(source_root: Path, install_root: Path) -> list[dict[str, str]]:
     rows = _compare_desktop(source_root, install_root)
     rows.extend(_compare_file(source_root, install_root, rel) for rel in SCRIPT_FILES)
-    rows.append(_compare_frontend(source_root, install_root))
+    # ui2 为唯一前端权威：入口必比，装旧 ui2 不得被旧包同源掩盖。
+    rows.append(_compare_file(source_root, install_root, UI2_INDEX))
+    legacy = _compare_frontend(source_root, install_root)
+    if legacy is not None:
+        rows.append(legacy)
     return rows
 
 

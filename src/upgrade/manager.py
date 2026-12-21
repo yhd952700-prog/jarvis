@@ -137,6 +137,18 @@ INSTALL_ROOTS = (
     "scripts",
     "console",
     "ui2-workbench",
+    # 双引擎随包根：sidecar 源码 + Go 引擎二进制 + 钉版 Node 运行时 +
+    # 钉版清单/SBOM 登记，升级包必须整根携带，否则升级后双引擎新旧
+    # 混跑或被白名单整包拒绝（第二十批 C：go-engine 此前漏登，带
+    # 二进制的升级包会被 validate_release_zip 整包拒绝、备份亦不含）。
+    "sidecar",
+    "go-engine",
+    "runtime-node",
+    # 增量去重引擎随包根（B09）：升级包整根携带钉版 restic，
+    # 否则升级后增量备份静默不启用或被白名单整包拒绝。
+    "runtime-restic",
+    "packaging",
+    "compliance",
     "assets",
     "docs",
     "capability-registry.yaml",
@@ -168,7 +180,17 @@ _STALE_PRESERVE = (
 #: 清理旧文件时不碰的后缀：密钥/锁文件，以及无需清理的字节码缓存。
 _STALE_SKIP_SUFFIX = (".pyc", ".pyo", ".lock", ".pem", ".key", ".crt")
 #: 完全由构建产物决定的安装根：旧文件必须清干净（旧哈希前端资源会让自检回滚）。
-_STRICT_PRUNE_ROOTS = ("console", "ui2-workbench")
+# 双引擎三根同理：组装门精确集（sidecar 非测试全集、go-engine 仅
+# bin 二进制、runtime-node 仅 node.exe+LICENSE），整根由构建产物
+# 决定、无用户数据，升级后旧件必须清干净防新旧混跑（第二十批 C）。
+_STRICT_PRUNE_ROOTS = (
+    "console",
+    "ui2-workbench",
+    "sidecar",
+    "go-engine",
+    "runtime-node",
+    "runtime-restic",
+)
 
 #: 上一版安装清单：apply 成功后落 ``<data>/upgrade-state``，下一次升级以它为
 #: 唯一删除依据。用户自建文件不在我方任何清单里，因此不会被升级删掉。
@@ -2069,7 +2091,7 @@ class UpgradeManager:
         path: Path,
     ) -> None:
         """按当前判据决定一个旧文件：删掉，还是保留并记录。"""
-        if not self._stale_candidate(rel):
+        if not self._stale_candidate(rel, strict=strict):
             # 受保护路径、运行期生成文件、密钥与字节码缓存：既不删也不报告。
             return
         if strict:
@@ -2144,11 +2166,17 @@ class UpgradeManager:
             return None
         return str(path)
 
-    def _stale_candidate(self, rel: str) -> bool:
+    def _stale_candidate(self, rel: str, *, strict: bool = False) -> bool:
         if is_protected(rel, self.config.protected_paths):
             return False
         if rel in _STALE_PRESERVE:
             return False
+        if strict:
+            # 精确集根（console/ui2/双引擎三根）整根由构建产物决定、
+            # 无用户数据：点文件（sidecar/.nvmrc）与锁/缓存后缀旧件
+            # 不得靠通用豁免残留，否则新版移除的件与新版混跑。
+            # 受保护/保留清单仍在上方先行拦截。
+            return True
         name = rel.rsplit("/", 1)[-1]
         if name.startswith("unins") or name.startswith("."):
             return False
@@ -2302,6 +2330,9 @@ class UpgradeManager:
             self.config.app_root,
             backup_dir,
             trash_root=backup_dir / "rollback-trash",
+            # 精确集根不在旧备份清单内时整根移走（回滚到无双引擎
+            # 根的旧版不留新根混跑）；原地回滚时点文件不豁免。
+            strict_roots=_STRICT_PRUNE_ROOTS,
         )
         restore_data(self.config.app_root, self.config.data_dir, backup_dir)
 

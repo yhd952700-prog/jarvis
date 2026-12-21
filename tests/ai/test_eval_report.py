@@ -3,7 +3,11 @@
 覆盖：空集、成功率/均值、三率、Top 失败、窗口过滤、按 goal 汇总、markdown、从 Evaluator 读回。
 """
 
+import os
+import shutil
 from datetime import datetime, timedelta, timezone
+
+import pytest
 
 from src.ai.eval_report import (
     build_evaluation_report,
@@ -11,6 +15,18 @@ from src.ai.eval_report import (
     render_report_markdown,
     to_metrics,
 )
+
+
+@pytest.fixture(autouse=True)
+def _ts_core(monkeypatch):
+    """Route eval report calls to the one-shot TS core."""
+    import src.dual_engine.eval_report as contract
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        pytest.skip("node not on PATH")
+    client = contract.oneshot_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+
 from src.kernels.evaluation import (
     EvaluationOutcome,
     EvaluationResult,

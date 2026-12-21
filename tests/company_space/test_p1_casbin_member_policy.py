@@ -16,11 +16,22 @@ from fastapi.testclient import TestClient
 from src.common.principal_names import is_reserved_role_principal
 from src.company_space import (SPACE_ADMIN_ROLES, CompanySpaceStore,
                                IsolationError, _reset_company_space_store)
-from src.company_space import casbin_shadow
+from src.company_space import casbin_decision
 from src.company_space.member_policy import (
     MEMBER_MANAGER_ROLES, MemberPolicyError, validate_company_delete,
     validate_member_grant, validate_member_removal)
 from src.workbench.store import _reset_workbench_store
+
+
+@pytest.fixture(autouse=True)
+def _member_policy_ts_core(monkeypatch):
+    # 判定唯一权威在 TS 核（dual-engine 第七批 A）：注入 one-shot
+    # 真核 transport，矩阵/网关两面都跑真判定，不 mock 裁定。
+    from src.company_space import member_policy as _mp
+    from src.dual_engine.member_policy import oneshot_client
+
+    client = oneshot_client()
+    monkeypatch.setattr(_mp, "_core_client", lambda: client)
 
 PASSWORD = "test-password-123"
 
@@ -40,56 +51,55 @@ def test_member_policy_manager_roles_match_store():
 
 def test_member_policy_grant_matrix():
     # 正常：owner 授 owner、admin 加 member 均放行
-    validate_member_grant("owner", "alice", "owner", target_exists=True)
-    validate_member_grant("admin", "alice", "member", target_exists=True)
-    validate_member_grant("admin", "alice", "admin", target_exists=True)
+    validate_member_grant("owner", "alice", "owner", space_id="s1", target_exists=True)
+    validate_member_grant("admin", "alice", "member", space_id="s1", target_exists=True)
+    validate_member_grant("admin", "alice", "admin", space_id="s1", target_exists=True)
     # admin 授 owner 拒
     with pytest.raises(MemberPolicyError) as ei:
-        validate_member_grant("admin", "alice", "owner", target_exists=True)
+        validate_member_grant("admin", "alice", "owner", space_id="s1", target_exists=True)
     assert ei.value.status == 403
     # 不存在 principal 拒
     with pytest.raises(MemberPolicyError) as ei:
         validate_member_grant("owner", "ghost", "member",
-                              target_exists=False)
+                              space_id="s1", target_exists=False)
     assert ei.value.status == 404
     # role: 保留名拒（即使"存在"）
     with pytest.raises(MemberPolicyError) as ei:
         validate_member_grant("owner", "role:admin", "viewer",
-                              target_exists=True)
+                              space_id="s1", target_exists=True)
     assert ei.value.status == 422
     # admin 改 owner 成员拒；owner 改 owner 放行
     with pytest.raises(MemberPolicyError):
         validate_member_grant("admin", "boss", "member",
-                              target_exists=True, existing_role="owner")
+                              space_id="s1", target_exists=True, existing_role="owner")
     validate_member_grant("owner", "boss", "member",
-                          target_exists=True, existing_role="owner")
+                          space_id="s1", target_exists=True, existing_role="owner")
     # member/viewer 不能管成员
     with pytest.raises(MemberPolicyError):
         validate_member_grant("member", "alice", "member",
-                              target_exists=True)
+                              space_id="s1", target_exists=True)
 
 
 def test_member_policy_removal_and_company_delete():
-    validate_member_removal("admin", "alice", existing_role="member")
+    validate_member_removal("admin", "alice", space_id="s1", existing_role="member")
     with pytest.raises(MemberPolicyError):
-        validate_member_removal("admin", "boss", existing_role="owner")
-    validate_member_removal("owner", "boss", existing_role="owner")
-    validate_company_delete("owner")
+        validate_member_removal("admin", "boss", space_id="s1", existing_role="owner")
+    validate_member_removal("owner", "boss", space_id="s1", existing_role="owner")
+    validate_company_delete("owner", space_id="s1")
     with pytest.raises(MemberPolicyError) as ei:
-        validate_company_delete("admin")
+        validate_company_delete("admin", space_id="s1")
     assert ei.value.status == 403
 
 
 # ------------------------------------------------------------ store/Casbin
 @pytest.fixture()
 def store(tmp_path, monkeypatch):
-    monkeypatch.delenv("JARVIS_CASBIN_ENFORCE", raising=False)
-    casbin_shadow.reset_shadow_state()
+    casbin_decision.reset_decision_cache()
     s = CompanySpaceStore(tmp_path / "cs.db")
     a = s.create_company("公司A", "boss")
     yield s, a
     s.close()
-    casbin_shadow.reset_shadow_state()
+    casbin_decision.reset_decision_cache()
 
 
 def _insert_legacy_member(store, space_id, principal, role):
@@ -116,10 +126,10 @@ def test_collision_principal_viewer_cannot_pass_admin_owner_gates(
             s.resolve_space_context(a["space_id"], evil, required)
     # Casbin 单路同样不放行（principal: 前缀结构性隔离）
     memberships = s.list_memberships(evil)
-    assert casbin_shadow.casbin_decide(
+    assert casbin_decision.casbin_decide(
         memberships, a["space_id"], evil, ("admin",),
         ("owner", "admin", "member", "viewer")) is False
-    assert casbin_shadow.casbin_decide(
+    assert casbin_decision.casbin_decide(
         memberships, a["space_id"], evil, ("viewer",),
         ("owner", "admin", "member", "viewer")) is True
 
@@ -171,12 +181,12 @@ def client(tmp_path, monkeypatch):
     import src.kernels.identity as m
     monkeypatch.setattr(m, "_global_manager", None)
     _reset_workbench_store(); _reset_company_space_store()
-    casbin_shadow.reset_shadow_state()
+    casbin_decision.reset_decision_cache()
     from src.gateway.main import get_app
     with TestClient(get_app()) as c:
         yield c
     _reset_workbench_store(); _reset_company_space_store()
-    casbin_shadow.reset_shadow_state()
+    casbin_decision.reset_decision_cache()
 
 
 def _login(c, principal):

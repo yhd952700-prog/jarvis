@@ -25,6 +25,7 @@ from fastapi import Request, Response
 from fastapi.responses import JSONResponse
 
 from ..logging_config import log_event
+from ..common.rate_counting import RateCounter, get_rate_counter, validate_bucket_params
 
 #: Paths limited by default, in addition to whatever ``server.rate_limit.paths``
 #: configures. Config can *extend* this set but can never shrink it, so a
@@ -33,7 +34,7 @@ DEFAULT_PROTECTED_PATHS: Tuple[str, ...] = (
     "/v1/auth/login",
     "/v1/chat",
     "/v1/goals",
-    "/v1/models",
+    "/api/v2/model-hub/catalog",
     "/v1/knowledge",
     "/v1/events",
     "/v1/audit",
@@ -218,7 +219,7 @@ _identity_check_rejected_total = 0
 _IDENTITY_SCOPE_KEY = "jarvis.identity"
 
 
-#: 生成类路径单独成桶。控制面（``/v1/models``、``/v1/accounts`` 等）与聊天
+#: 生成类路径单独成桶。控制面（``/api/v2/model-hub/catalog``、``/v1/accounts`` 等）与聊天
 #: 共用同一个 principal 桶时，根账号连调 8 次模型管理接口就把聊天额度从 99
 #: 挤到 91 —— 管理操作会直接吃掉对话配额，这里按"路径族"拆开。
 CHAT_PATH_PREFIXES: Tuple[str, ...] = ("/v1/chat", "/v1/goals", "/v1/ai")
@@ -294,69 +295,43 @@ def resolve_client_ip(peer_host: str, forwarded_for: Optional[str],
 
 
 class TokenBucket:
-    """
-    Thread-safe Token Bucket rate limiter.
+    """限流计数壳（trigger 分片A）：判定唯一权威 limits。
 
-    Attributes:
-        capacity: Maximum tokens (burst size)
-        refill_rate: Tokens per second refill rate
-        tokens: Current token count
-        last_refill: 单调时钟锚点（只用来算"过了多久"）
-        last_refill_epoch: 墙钟锚点（只用来对外报 reset）
-        lock: Thread safety lock
+    经 src.common.rate_counting 单出口；capacity=burst、窗口=
+    capacity/refill_rate 的 moving window（语义迁移见 rate_counting）。
+    保留 capacity/refill_rate/tokens/last_used/try_consume 契约。
     """
 
-    def __init__(self, capacity: int, refill_rate: float):
+    def __init__(self, capacity: int, refill_rate: float, _counter=None, _key=None):
+        validate_bucket_params(capacity, refill_rate)
         self.capacity = capacity
-        self.refill_rate = refill_rate  # tokens per second
-        self.tokens = float(capacity)
-        # 用单调时钟算 elapsed：系统时间被往回拨时 elapsed 不会变成负数
-        # （旧实现用墙钟，回拨 1 小时直接把 tokens 加成 -3550，登录 429 约 59 分钟）。
-        self.last_refill = time.monotonic()
-        # reset 是给客户端看的 epoch 秒，必须用墙钟；与 elapsed 用的钟分开存。
-        self.last_refill_epoch = time.time()
-        self.last_used = self.last_refill_epoch
+        self.refill_rate = refill_rate
+        self._counter = _counter or get_rate_counter()
+        self._key = _key or f"gateway-bucket:{uuid.uuid4().hex}"
+        self.last_used = time.time()
         self.lock = threading.Lock()
 
-    def _refill(self, now: float) -> None:
-        """按单调时钟的 elapsed 补充令牌；永不让桶变成负数。"""
-        elapsed = now - self.last_refill
-        if elapsed > 0:
-            self.tokens = min(self.capacity, self.tokens + elapsed * self.refill_rate)
-        # 防御：无论 elapsed 因何种原因非正，tokens 都钳在 [0, capacity]。
-        self.tokens = max(0.0, self.tokens)
-        self.last_refill = now
+    @property
+    def tokens(self) -> float:
+        return float(self._counter.bucket_remaining(
+            self._key, capacity=self.capacity, refill_rate=self.refill_rate))
 
     def try_consume(self, n: int = 1) -> Tuple[bool, Dict[str, any]]:
-        """
-        Try to consume n tokens from the bucket.
-
-        Returns:
-            (allowed, info_dict) tuple
-            info_dict contains: remaining, reset, limit
-        """
         with self.lock:
-            self._refill(time.monotonic())
-            wall_now = time.time()
-            self.last_used = wall_now
-
-            allowed = self.tokens >= n
-
-            if allowed:
-                self.tokens -= n
-
-            # reset = 真实恢复时刻（epoch 秒），不再固定写 now+1：
-            #  * 允许：桶重新装满的时间；
-            #  * 拒绝：攒够这次请求所需令牌的时间。
-            deficit = (self.capacity if allowed else n) - self.tokens
-            wait_s = max(0.0, deficit) / self.refill_rate if self.refill_rate > 0 else 0.0
+            self.last_used = time.time()
+            hit = self._counter.hit_bucket(
+                self._key, capacity=self.capacity,
+                refill_rate=self.refill_rate, cost=n)
             info = {
                 "limit": self.capacity,
-                "remaining": int(self.tokens) if allowed else 0,
-                "reset": int(math.ceil(wall_now + wait_s)),
+                "remaining": int(hit.remaining) if hit.allowed else 0,
+                "reset": int(math.ceil(hit.reset_time)),
             }
+            return hit.allowed, info
 
-            return allowed, info
+    def clear(self) -> None:
+        self._counter.clear_bucket(
+            self._key, capacity=self.capacity, refill_rate=self.refill_rate)
 
 
 class RateLimiter:
@@ -388,6 +363,7 @@ class RateLimiter:
         idle_ttl_seconds: float = 600.0,
     ):
         self._buckets: Dict[str, TokenBucket] = {}
+        self._counter = RateCounter(namespace="jarvis-gateway")
         self._lock = threading.Lock()
         self._default_capacity = default_capacity
         self._default_rate = default_rate
@@ -416,7 +392,9 @@ class RateLimiter:
             and bucket.tokens >= bucket.capacity
         ]
         for key in stale:
-            self._buckets.pop(key, None)
+            bucket = self._buckets.pop(key, None)
+            if bucket is not None:
+                bucket.clear()
         if len(self._buckets) < self._max_buckets:
             return
         # Still over the cap: drop the oldest buckets regardless of fill level.
@@ -424,11 +402,18 @@ class RateLimiter:
         for key in sorted(
             self._buckets.keys(), key=lambda k: self._buckets[k].last_used
         )[:max(1, over)]:
-            self._buckets.pop(key, None)
+            bucket = self._buckets.pop(key, None)
+            if bucket is not None:
+                bucket.clear()
 
     def bucket_count(self) -> int:
         with self._lock:
             return len(self._buckets)
+
+    def snapshot(self) -> dict:
+        snap = self._counter.snapshot()
+        snap["active_buckets"] = self.bucket_count()
+        return snap
 
     def _identity(
         self, request: Request, trusted_proxies: Iterable[str] = ()
@@ -504,7 +489,8 @@ class RateLimiter:
                     break  # Use highest-priority matching scope
 
             if key_id not in self._buckets:
-                self._buckets[key_id] = TokenBucket(capacity, rate)
+                self._buckets[key_id] = TokenBucket(
+                    capacity, rate, _counter=self._counter, _key=key_id)
 
             return self._buckets[key_id]
 

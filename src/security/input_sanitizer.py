@@ -16,6 +16,11 @@ from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any, Optional
 
+from email_validator import EmailNotValidError
+from email_validator import validate_email as validate_email_address
+
+from src.common.url_parse import UrlParseError, parse_absolute_url
+
 
 # ---------------------------------------------------------------------------
 # Enums
@@ -216,14 +221,9 @@ class XssGuard:
     XSS attacks in web applications.
     """
 
-    # Dangerous HTML tags that can execute scripts
-    _DANGEROUS_TAGS = {
-        "script", "iframe", "object", "embed", "form", "input", "button",
-        "textarea", "select", "option", "link", "style", "meta", "base",
-        "svg", "math", "video", "audio", "img",  # img can have onload
-    }
-
-    # Dangerous event handler attributes
+    # 检测面（detect）保留事件属性枚举；清洗面已归 nh3 单出口
+    # src/common/html_sanitize，手写黑名单清洗不再存在。
+    # Dangerous event handler attributes (detection only)
     _DANGEROUS_ATTRIBUTES = {
         "onload", "onerror", "onclick", "onmouseover", "onmouseout",
         "onfocus", "onblur", "onchange", "onsubmit", "onkeydown",
@@ -243,9 +243,6 @@ class XssGuard:
     _JS_URI_PATTERN = re.compile(
         r"(?i)(javascript|vbscript|data):.*", re.IGNORECASE
     )
-
-    # Pattern for HTML tags
-    _TAG_PATTERN = re.compile(r"<(/?)(\w+)([^>]*)>", re.DOTALL)
 
     def detect(self, input_str: str) -> list[str]:
         """Detect potential XSS patterns in input.
@@ -291,86 +288,27 @@ class XssGuard:
         input_str: str,
         level: SanitizationLevel = SanitizationLevel.STRICT,
     ) -> str:
-        """Sanitize HTML content to prevent XSS.
+        """Sanitize HTML via the nh3 single outlet (html_sanitize).
 
-        Args:
-            input_str: Input HTML string.
-            level: Sanitization strictness level.
-
-        Returns:
-            Sanitized string.
+        手写正则清洗三档已删（be-add2 分片 A）：正则读不懂 HTML
+        树，黑名单枚举必然漏 svg/math/form 上下文。STRICT 剥全部
+        标签且脚本内容不进文本，MODERATE 白名单保留安全富文本，
+        LENIENT 纯文本转义。nh3 缺失 fail-closed 抛
+        HtmlSanitizeError，不回落手写。
         """
         if not input_str:
             return input_str
+        from src.common.html_sanitize import (
+            clean_html_fragment,
+            escape_html_text,
+            strip_html_to_text,
+        )
 
         if level == SanitizationLevel.STRICT:
-            # Strip all HTML tags
-            return self._strip_all_tags(input_str)
-
+            return strip_html_to_text(input_str)
         if level == SanitizationLevel.MODERATE:
-            # Remove dangerous tags and attributes, keep safe ones
-            return self._remove_dangerous_tags(input_str)
-
-        # LENIENT: just encode everything
-        return html.escape(input_str)
-
-    def _strip_all_tags(self, input_str: str) -> str:
-        """Remove all HTML tags from input."""
-        # Remove script and style blocks completely (with content)
-        result = re.sub(
-            r"<\s*(script|style)[^>]*>.*?<\s*/\s*\1\s*>",
-            "",
-            input_str,
-            flags=re.DOTALL | re.IGNORECASE,
-        )
-        # Remove all remaining tags
-        result = re.sub(r"<[^>]*>", "", result)
-        return result
-
-    def _remove_dangerous_tags(self, input_str: str) -> str:
-        """Remove only dangerous HTML tags, keep safe ones."""
-
-        def replace_tag(match: re.Match[str]) -> str:
-            closing = match.group(1)
-            tag_name = match.group(2).lower()
-            attrs = match.group(3)
-
-            if tag_name in self._DANGEROUS_TAGS:
-                return ""
-
-            # Remove dangerous attributes
-            cleaned_attrs = self._clean_attributes(attrs)
-            return f"<{closing}{tag_name}{cleaned_attrs}>"
-
-        result = self._TAG_PATTERN.sub(replace_tag, input_str)
-        return result
-
-    def _clean_attributes(self, attrs: str) -> str:
-        """Remove dangerous attributes from an HTML tag's attribute string."""
-        # Remove event handlers
-        for attr in self._DANGEROUS_ATTRIBUTES:
-            attrs = re.sub(
-                rf"\s+{attr}\s*=\s*(['\"]).*?\1",
-                "",
-                attrs,
-                flags=re.IGNORECASE | re.DOTALL,
-            )
-            attrs = re.sub(
-                rf"\s+{attr}\s*=\s*[^'\"\s]+",
-                "",
-                attrs,
-                flags=re.IGNORECASE,
-            )
-
-        # Remove javascript: URIs in href/src/etc
-        attrs = re.sub(
-            r"(href|src|action|data|formaction)\s*=\s*(['\"])javascript:.*?\2",
-            r"\1=\2#\2",
-            attrs,
-            flags=re.IGNORECASE,
-        )
-
-        return attrs
+            return clean_html_fragment(input_str)
+        return escape_html_text(input_str)
 
     def encode_for_html(self, input_str: str) -> str:
         """Encode a string for safe inclusion in HTML content.
@@ -385,7 +323,7 @@ class XssGuard:
 
         More aggressive than HTML content encoding.
         """
-        return html.escape(input_str, quote=True)
+        return self.encode_for_html(input_str)
 
     def encode_for_javascript(self, input_str: str) -> str:
         """Encode a string for safe inclusion in JavaScript string context.
@@ -692,18 +630,13 @@ class PathTraversalGuard:
 class InputValidator:
     """Comprehensive input validation utilities."""
 
-    _EMAIL_PATTERN = re.compile(
-        r"^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$"
-    )
-    _URL_PATTERN = re.compile(
-        r"^https?://"  # scheme
-        r"([a-zA-Z0-9]([a-zA-Z0-9-]*[a-zA-Z0-9])?\.)+"  # domain
-        r"[a-zA-Z]{2,}"  # TLD
-        r"(:\d{1,5})?"  # port
-        r"(/[^\s]*)?"  # path
-        r"$",
-        re.IGNORECASE,
-    )
+    # 邮箱语法判定唯一权威是 email-validator（2026-12-19 全球扩展第八批
+    # 分片 A 真替换手写 _EMAIL_PATTERN 正则：旧正则误收尾随换行/双点/
+    # 首尾点/连字符首尾域标签，误拒 RFC 合法 unicode/atext 字符）。
+    # check_deliverability=False 只验语法、不查 DNS 不出网。
+    # URL 校验解析唯一权威是 yarl（src/common/url_parse 单出口，
+    # 全球扩展第二十批分片 A 真替换手写校验与未用正则：
+    # 旧面收坏端口/空格主机/换行注入/非规范 IP）。
     _USERNAME_PATTERN = re.compile(r"^[a-zA-Z0-9_-]{3,64}$")
     _UUID_PATTERN = re.compile(
         r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
@@ -803,7 +736,9 @@ class InputValidator:
         if not result.is_valid:
             return result
 
-        if not self._EMAIL_PATTERN.match(email):
+        try:
+            validate_email_address(email, check_deliverability=False)
+        except EmailNotValidError:
             result.is_valid = False
             result.status = ValidationStatus.INVALID
             result.errors.append("Invalid email format")
@@ -824,24 +759,20 @@ class InputValidator:
         allowed = allowed_schemes or ["http", "https"]
 
         try:
-            parsed = urllib.parse.urlparse(url)
-            if parsed.scheme not in allowed:
-                result.errors.append(f"URL scheme '{parsed.scheme}' not allowed")
-                result.is_valid = False
-                result.status = ValidationStatus.INVALID
-            if not parsed.netloc:
+            parse_absolute_url(url, allowed_schemes=allowed)
+        except UrlParseError as exc:
+            if exc.reason == "scheme_not_allowed":
+                result.errors.append(f"URL scheme '{exc.scheme}' not allowed")
+            elif exc.reason == "missing_host":
                 result.errors.append("URL is missing host")
-                result.is_valid = False
-                result.status = ValidationStatus.INVALID
-            # Check for javascript: scheme (bypassed urlparse)
-            if url.lower().startswith("javascript:"):
-                result.errors.append("javascript: URLs are not allowed")
-                result.is_valid = False
-                result.status = ValidationStatus.BLOCKED
-        except Exception:
-            result.errors.append("Invalid URL format")
+            else:
+                result.errors.append("Invalid URL format")
             result.is_valid = False
             result.status = ValidationStatus.INVALID
+        if url.lower().startswith("javascript:"):
+            result.errors.append("javascript: URLs are not allowed")
+            result.is_valid = False
+            result.status = ValidationStatus.BLOCKED
 
         return result
 
@@ -1050,15 +981,20 @@ class FileUploadSecurity:
                         f"Filename contains dangerous extension in middle: .{part}"
                     )
 
-        # Magic byte check for common formats
+        # Content/extension match check: PDF by magic bytes, images by
+        # the Pillow sole authority (src/common/image_format.py).
         if ext == ".pdf" and not content.startswith(b"%PDF"):
             warnings.append("File has .pdf extension but doesn't start with PDF magic bytes")
-        if ext in (".png",) and not content.startswith(b"\x89PNG\r\n\x1a\n"):
-            warnings.append("File has .png extension but doesn't have PNG magic bytes")
-        if ext in (".jpg", ".jpeg") and not content.startswith(b"\xff\xd8\xff"):
-            warnings.append("File has .jpg extension but doesn't have JPEG magic bytes")
-        if ext == ".gif" and not content[:6] in (b"GIF87a", b"GIF89a"):
-            warnings.append("File has .gif extension but doesn't have GIF magic bytes")
+        _image_ext_formats = {".png": "PNG", ".jpg": "JPEG", ".jpeg": "JPEG", ".gif": "GIF"}
+        if ext in _image_ext_formats:
+            from src.common.image_format import probe_image
+
+            probe = probe_image(content, allowed_formats={_image_ext_formats[ext]})
+            if probe is None:
+                warnings.append(
+                    f"File has {ext} extension but is not a valid "
+                    f"{_image_ext_formats[ext]} image"
+                )
 
         # Check for embedded scripts in SVG
         if ext == ".svg":
@@ -1078,15 +1014,19 @@ class FileUploadSecurity:
         )
 
     def _detect_mime_type(self, content: bytes, extension: str) -> Optional[str]:
-        """Detect MIME type from file content (basic magic byte detection)."""
-        if content.startswith(b"\x89PNG\r\n\x1a\n"):
-            return "image/png"
-        if content.startswith(b"\xff\xd8\xff"):
-            return "image/jpeg"
-        if content[:6] in (b"GIF87a", b"GIF89a"):
-            return "image/gif"
-        if content.startswith(b"RIFF") and content[8:12] == b"WEBP":
-            return "image/webp"
+        """Detect MIME type from file content.
+
+        Images go through the Pillow sole authority
+        (src/common/image_format.py probe_image); forged/truncated
+        image headers are not reported as image/*.
+        """
+        from src.common.image_format import probe_image
+
+        probe = probe_image(
+            content, allowed_formats={"PNG", "JPEG", "GIF", "WEBP"}
+        )
+        if probe is not None:
+            return probe.media_type
         if content.startswith(b"%PDF"):
             return "application/pdf"
         if content.startswith(b"PK\x03\x04"):

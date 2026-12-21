@@ -36,10 +36,10 @@ import logging
 import os
 import tempfile
 import threading
-from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
-from src.common.data_paths import resolve_store_path
+from src.common.data_paths import workspace_store_path
+from src._time import utc_now_iso_aware_seconds as _now
 
 logger = logging.getLogger(__name__)
 
@@ -372,6 +372,27 @@ CHAT_TOOL_GRADES: Dict[str, Dict[str, Any]] = {
         "source_kind": "plugin",
         "default_enabled": True,
     },
+    "jarvis.browser.wait": {
+        "grade": "B",
+        "permissions": ["network"],
+        "confirm": "none",
+        "source_kind": "plugin",
+        "default_enabled": True,
+    },
+    "jarvis.browser.tabs": {
+        "grade": "B",
+        "permissions": ["network"],
+        "confirm": "none",
+        "source_kind": "plugin",
+        "default_enabled": True,
+    },
+    "jarvis.browser.select": {
+        "grade": "B",
+        "permissions": ["exec"],
+        "confirm": "none",
+        "source_kind": "plugin",
+        "default_enabled": True,
+    },
     "jarvis.browser.submit": {
         "grade": "C",
         "permissions": ["exec"],
@@ -574,20 +595,9 @@ WEB_SEARCH_TOOL_ID = "jarvis.web.search"
 _WRITE_LOCK = threading.RLock()
 
 
-def _now() -> str:
-    return datetime.now(timezone.utc).isoformat(timespec="seconds")
-
-
 def settings_path() -> str:
     """开关文件的绝对路径（与 SkillStore 同一套解析规则）。"""
-    repo_root = os.path.dirname(
-        os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    )
-    return resolve_store_path(
-        SETTINGS_FILENAME,
-        os.path.join(repo_root, f".{SETTINGS_FILENAME}"),
-        workspace=True,
-    )
+    return workspace_store_path(SETTINGS_FILENAME)
 
 
 def grade_for(tool_id: str) -> Dict[str, Any]:

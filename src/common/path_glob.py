@@ -1,0 +1,75 @@
+"""受保护路径 glob 唯一权威（wcmatch）。
+
+2026-12-19 全球扩展第十三批分片 A 真替换：此前两套手写实现语义不一致——
+``src.upgrade.archive.is_protected`` 只认字面前缀 + ``*.pem`` 后缀
+（``dat*`` / ``data/*.pem`` / ``secrets/**`` 配置 glob 静默无效、大小写
+敏感致 Windows 上 ``DATA/`` / ``CERT.PEM`` 可绕过），
+``src.upgrade.separation._protected`` 用 fnmatch 整串（``*`` 跨 ``/``，
+``data/*.pem`` 误覆盖 ``data/a/b.pem``，且 ``dat*`` 在审计面覆盖
+``data2/secret`` 而归档写入/陈旧清理并不保护）。两面现共用本单出口，
+审计与执行同义。
+
+wcmatch（MIT，随包锁 requirements.txt wcmatch==13.0.1、SBOM/清单在册，
+此前仅 pycasbin 传递依赖、src 零 import）为唯一 glob 判定原语，
+本模块只收紧到受保护路径契约：
+
+* pathname 语义：``*`` / ``?`` / ``[...]`` 不跨 ``/``，``**`` 跨层；
+* 祖先目录命中即保护（``data`` 覆盖 ``data/state.db``，
+  ``data/*`` 覆盖 ``data/sub/x``）；
+* ``*.pem`` 后缀式（无 ``/`` 且以 ``*.`` 开头）任意深度匹配任一路径段
+  （保旧 archive ``endswith`` + separation fnmatch 的共同契约）；
+* 无 ``/`` 的其余模式锚定顶层段（``data`` 不覆盖 ``src/data/x``，
+  ``.env`` 不覆盖 ``config/.env``，保旧契约）；
+* 大小写不敏感 fail-closed（Windows 文件系统大小写不敏感，
+  POSIX 上至多多保护，绝不少保护）；点文件可被 ``*`` 匹配；
+* 空模式跳过；空/``.`` 相对路径不命中。花括号不展开（字面量，
+  保旧两套实现契约，不引入 brace 语义）。
+"""
+
+from __future__ import annotations
+
+from typing import Iterable
+
+from wcmatch import glob as _wcmatch_glob
+
+_FLAGS = _wcmatch_glob.GLOBSTAR | _wcmatch_glob.IGNORECASE | _wcmatch_glob.DOTGLOB
+
+
+def _normalise(value: object) -> str:
+    text = str(value).strip().replace("\\", "/")
+    while text.startswith("./"):
+        text = text[2:]
+    return text.strip("/")
+
+
+def protected_path_match(relpath: str, patterns: Iterable[str]) -> bool:
+    """``relpath``（POSIX 相对路径）是否被任一受保护模式覆盖。"""
+    rel = _normalise(relpath)
+    if not rel or rel == ".":
+        return False
+    parts = [part for part in rel.split("/") if part not in ("", ".")]
+    if not parts:
+        return False
+    ancestors = ["/".join(parts[: i + 1]) for i in range(len(parts))]
+    for pattern in patterns:
+        pat = _normalise(pattern)
+        if not pat:
+            continue
+        if "/" not in pat and pat.startswith("*."):
+            # 后缀式任意深度：任一路径段命中即保护。
+            if any(
+                _wcmatch_glob.globmatch(part, pat, flags=_FLAGS) for part in parts
+            ):
+                return True
+            continue
+        if "/" not in pat:
+            # 平名/单段 glob 锚定顶层段（祖先命中语义的顶层特例）。
+            if _wcmatch_glob.globmatch(parts[0], pat, flags=_FLAGS):
+                return True
+            continue
+        if any(
+            _wcmatch_glob.globmatch(ancestor, pat, flags=_FLAGS)
+            for ancestor in ancestors
+        ):
+            return True
+    return False

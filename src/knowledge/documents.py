@@ -1,8 +1,8 @@
 """Live knowledge base (ingest + retrieval over the persisted vector store).
 
 The vector store is the process-level singleton, so a restart keeps the
-corpus: SQLite locally by default (``PersistentVectorStore``), Qdrant when
-one is reachable and selected (see ``vector_store.select_vector_backend``).
+corpus: local SQLite (``PersistentVectorStore``) is the only vector
+backend (B-12 定版，see ``vector_store.select_vector_backend``).
 The embedding provider is the configured one when available; with no
 external embedding service the chain tries the in-process local ONNX
 semantic engine next (``embedding.build_embedding_provider_with_local_fallback``;
@@ -33,11 +33,21 @@ from .embedding import (
     build_embedding_provider_with_local_fallback,
 )
 from .vector_store import get_vector_store
-from . import vector_store as vector_store_module
 
 logger = logging.getLogger("jarvis.knowledge.documents")
 
 _ID_SAFE = re.compile(r"[^A-Za-z0-9_.:-]+")
+
+
+def _web_extract_status() -> Dict[str, Any]:
+    """网页正文提取状态档（单出口 web_extract，失败诚实报未启用）。"""
+    try:
+        from src.common.web_extract import web_extract_status
+
+        return web_extract_status()
+    except Exception:  # pragma: no cover - 状态面永不抛
+        return {"engine": "trafilatura", "enabled": False,
+                "version": None, "fallback": "lxml-fulltext"}
 
 
 class IngestCancelled(Exception):
@@ -469,10 +479,10 @@ class KnowledgeDocumentService:
 
         Honest-backend fields (the console's knowledge page reads this):
 
-        * ``vector_backend`` -- ``"local_sqlite"`` or ``"qdrant"``: where the
-          vectors actually live;
-        * ``qdrant_reachable`` -- whether a Qdrant server answers at the
-          configured address right now (cached 60 s);
+        * ``vector_backend`` -- always ``"local_sqlite"`` (B-12 定版
+          唯一后端）;
+        * ``qdrant_reachable`` -- 兼容字段恒 False（Qdrant 后端已
+          退役，不再探测；保留键名防控制台旧版读不到字段）;
         * ``embedding_mode`` -- ``"configured"`` for a real embedding
           provider, ``"local_model"`` for the in-process local ONNX
           semantic engine, ``"local_hashing_fallback"`` when no external
@@ -511,7 +521,7 @@ class KnowledgeDocumentService:
             logger.error("knowledge status: vector store unavailable (%s)", exc)
             reason = reason or f"向量库不可用：{type(exc).__name__}"
 
-        qdrant_reachable = vector_store_module.probe_qdrant_cached()
+        qdrant_reachable = False  # B-12: Qdrant 后端退役，兼容字段
         if local_fallback:
             embedding_mode = "local_hashing_fallback"
         elif local_model:
@@ -549,20 +559,16 @@ class KnowledgeDocumentService:
             )
 
         if reason is None:
-            if local_fallback and vector_backend == "local_sqlite":
+            if local_fallback:
                 message = (
                     "知识库已启用（本地向量：哈希向量，非语义模型；"
-                    "向量库为本机 SQLite，未使用 Qdrant）"
+                    "向量库为本机 SQLite）"
                 )
-            elif local_fallback:
-                message = "知识库已启用（本地向量：哈希向量，非语义模型）"
             elif local_model:
                 message = (
                     f"知识库已启用（本地语义模型 {model}："
                     "向量在本机生成，不出本机）"
                 )
-            elif vector_backend == "qdrant":
-                message = "知识库已启用（向量库：Qdrant）"
             else:
                 message = "知识库已启用"
         elif reason.startswith("知识库未启用") or reason.startswith("向量库不可用"):
@@ -590,6 +596,9 @@ class KnowledgeDocumentService:
             "qdrant_reachable": qdrant_reachable,
             "embedding_mode": embedding_mode,
             "semantic": semantic,
+            # 网页正文提取档（Trafilatura 分片 C）：计数-only 呈现
+            # 「正文提取已启用 / 回落全文」，不摊文档名单。
+            "web_extract": _web_extract_status(),
         }
 
     # -- write -------------------------------------------------------------
@@ -1103,6 +1112,7 @@ class KnowledgeDocumentService:
             getattr(embedder, "name", None),
             getattr(embedder, "model", None),
             pinned=pinned,
+            space_id=(scope.space_id or None) if scope is not None else None,
         )
         query_vector = embedder.embed([query])[0]
         store_filter = scope.store_kwargs() if scope is not None else {}
@@ -1249,20 +1259,23 @@ class KnowledgeDocumentService:
             ),
         }
 
-    def document_owner(self, document_id: str) -> Optional[str]:
-        """文档归属账号；``None`` 表示文档不存在，``""`` 表示无归属历史数据。"""
+    def _document_chunk_field(
+        self, document_id: str, field: str
+    ) -> Optional[str]:
+        """文档首块字段读唯一判定（backend-five24）：不存在回 None。"""
         chunks = self._store().get_document_chunks(document_id)
         if not chunks:
             return None
-        return str(chunks[0].get("owner_account_id") or "").strip()
+        return str(chunks[0].get(field) or "").strip()
+
+    def document_owner(self, document_id: str) -> Optional[str]:
+        """文档归属账号；``None`` 表示文档不存在，``""`` 表示无归属历史数据。"""
+        return self._document_chunk_field(document_id, "owner_account_id")
 
     def document_space(self, document_id: str) -> Optional[str]:
         """文档所属 Space；``None`` 表示文档不存在，``""`` 表示
         global_legacy（归属不明，未回填前不进任何 Space）。"""
-        chunks = self._store().get_document_chunks(document_id)
-        if not chunks:
-            return None
-        return str(chunks[0].get("space_id") or "").strip()
+        return self._document_chunk_field(document_id, "space_id")
 
     def document_chunks(
         self, document_id: str, scope: Optional[KnowledgeScope] = None

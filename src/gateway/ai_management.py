@@ -22,15 +22,9 @@ import shutil
 import threading
 import time
 import uuid
-from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Callable, Dict, Iterator, List, Optional, Set, Tuple
 from _thread import start_new_thread as _start_new_thread
-
-if os.name == "nt":  # pragma: no cover - platform split
-    import msvcrt
-else:  # pragma: no cover - platform split
-    import fcntl
 
 if TYPE_CHECKING:  # pragma: no cover - import-time only, avoids any gateway<->ai cycle
     # 员工模型已搬到 src/ai（曾经在 src/gateway），类型块里的旧路径是
@@ -51,8 +45,10 @@ from .idempotency import IdempotencyConflict, idempotent_response, run_idempoten
 # Used to turn a produced file's absolute path into a workspace-relative,
 # honest artifact reference (never inventing a path that isn't real).
 from src.ai.workspace import workspace_root
-from src.common.atomic_write import describe_storage_failure
-from src.common.data_paths import resolve_store_path
+from src.common.atomic_write import describe_storage_failure, exclusive_file_lock
+from src.common.data_paths import workspace_store_path
+from src.common.singleton import SingletonMixin
+from src.common.json_codec import json_safe_inputs
 # 真实信任决议：雇佣前先查信任内核的撤销注册表。``src.kernels.trust`` 不反向
 # import ``src.gateway``，故此处取顶层 import 无循环风险（已验证）。
 from src.kernels.trust import get_trust_manager
@@ -172,6 +168,10 @@ class GoalCreateRequest(BaseModel):
         None, max_length=128,
         description="客户端请求 id（同一请求重发时保持不变，用于短窗口去重）",
     )
+    priority: Optional[str] = Field(
+        None, max_length=32,
+        description="任务优先级 critical/high/medium/low（别名 urgent/normal）；缺省 medium，重要先做调度",
+    )
 
     @field_validator("natural_language")
     @classmethod
@@ -191,6 +191,19 @@ class GoalCreateRequest(BaseModel):
         if value is None:
             return value
         return normalize_required_name(value, "客户端请求 id", max_chars=128)
+
+    @field_validator("priority")
+    @classmethod
+    def _check_priority(cls, value: Optional[str]) -> Optional[str]:
+        if value is None:
+            return value
+        from src.common.task_priority import normalize_priority
+
+        normalized = normalize_priority(value)
+        if normalized is None:
+            raise ValueError(
+                "未知优先级；可选 critical/high/medium/low（别名 urgent/normal）")
+        return normalized
 
 
 class GoalSummary(BaseModel):
@@ -361,6 +374,10 @@ class AssignTaskRequest(BaseModel):
         True,
         description="true: 立即返回 running 并可轮询逐任务进度；false: 同步执行到终态",
     )
+    priority: Optional[str] = Field(
+        None, max_length=32,
+        description="任务优先级 critical/high/medium/low（别名 urgent/normal）；缺省 medium",
+    )
 
     @field_validator("employee_name")
     @classmethod
@@ -380,6 +397,19 @@ class AssignTaskRequest(BaseModel):
     @classmethod
     def _check_instruction(cls, value: str) -> str:
         return normalize_required_text(value, "任务说明", max_chars=2000)
+
+    @field_validator("priority")
+    @classmethod
+    def _check_priority(cls, value: Optional[str]) -> Optional[str]:
+        if value is None:
+            return value
+        from src.common.task_priority import normalize_priority
+
+        normalized = normalize_priority(value)
+        if normalized is None:
+            raise ValueError(
+                "未知优先级；可选 critical/high/medium/low（别名 urgent/normal）")
+        return normalized
 
 
 class GoalWorkError(Exception):
@@ -419,23 +449,6 @@ def _http_from_goal_error(exc: GoalWorkError) -> HTTPException:
         status_code=exc.status_code,
         detail={"code": exc.code, "message": exc.detail},
     )
-
-
-def _verified_principal(
-    x_jarvis_token: Optional[str] = Header(None),
-    authorization: Optional[str] = Header(None),
-) -> str:
-    """已校验令牌的 ``sub``（审计与归属用），复用策略模块那**同一道**校验。
-
-    刻意在函数体内导入：``policy`` 会牵连 gateway 包初始化，而本模块需要能被
-    独立加载（回归测试就是这么直接加载它的）。依赖声明只需要函数对象，不需要
-    执行体，因此延迟导入既安全又保证只有一套令牌校验实现。
-    """
-    from src.gateway.policy import _human_claims, require_bearer_payload
-
-    payload = require_bearer_payload(x_jarvis_token, authorization)
-    subject, _metadata = _human_claims(payload)
-    return subject
 
 
 # ─── 账号归属（任务 / 子任务 / 产物 / 审计） ─────────────────────
@@ -668,61 +681,24 @@ def _audit_employee_action(
 # 为什么需要：``_save_goals`` 是"整份快照写盘"。同进程多线程靠 ``_persist_lock``
 # 串行；多 worker / 多进程同时写同一个 goals 文件时，后写者会把先写者的
 # 新目标整份覆盖掉（经典 lost update）。这里在**读-改-写**期间持有操作系统
-# 级排他锁（Windows ``msvcrt`` / POSIX ``fcntl``），并在写之前把磁盘上已有、
-# 内存里没有的条目合并进来 —— 谁的写入都不会消失。
+# 级排他锁（common.exclusive_file_lock，portalocker 唯一 OS 文件锁原语），
+# 并在写之前把磁盘上已有、内存里没有的条目合并进来 —— 谁的写入都不会消失。
+# 本模块原有一份与 common 几乎逐字重复的手写锁实现，2026-12-19 全球扩展
+# 第六批分片 B 删除，改委托唯一出口。
 
 _GOALS_LOCK_TIMEOUT_SECONDS = 15.0
 
 #: 进程级共享锁：覆盖**所有** ``AIStateManager`` 实例（单例被测试重置、
-#: 或同进程存在多个历史实例时仍只有一个写者）。Windows 的 ``msvcrt``
-#: region lock 是进程级的，同进程内二次加锁会失败，所以进程内必须先串行。
+#: 或同进程存在多个历史实例时仍只有一个写者）。Windows region lock 是
+#: 进程级的，同进程内二次加锁会失败，所以进程内必须先串行。
 _GOALS_PERSIST_LOCK = threading.Lock()
 
 
-@contextmanager
 def _exclusive_file_lock(
     lock_path: str, timeout: float = _GOALS_LOCK_TIMEOUT_SECONDS
-) -> Iterator[None]:
+):
     """对 ``lock_path`` 持有排他锁；超时抛 ``TimeoutError``（不静默续写）。"""
-    directory = os.path.dirname(os.path.abspath(lock_path))
-    if directory:
-        os.makedirs(directory, exist_ok=True)
-    handle = open(lock_path, "a+b")
-    acquired = False
-    try:
-        # msvcrt 的 region lock 需要一个可锁的字节；空文件先写一个占位字节。
-        handle.seek(0)
-        if handle.read(1) == b"":
-            handle.write(b"0")
-            handle.flush()
-        deadline = time.time() + timeout
-        while True:
-            try:
-                handle.seek(0)
-                if os.name == "nt":
-                    msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
-                else:  # pragma: no cover - POSIX path
-                    fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
-                acquired = True
-                break
-            except OSError:
-                if time.time() >= deadline:
-                    raise TimeoutError(
-                        f"goals 文件锁等待超时（{timeout:.0f}s）：{lock_path}"
-                    )
-                time.sleep(0.02)
-        yield
-    finally:
-        if acquired:
-            try:
-                handle.seek(0)
-                if os.name == "nt":
-                    msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
-                else:  # pragma: no cover - POSIX path
-                    fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
-            except OSError:
-                pass
-        handle.close()
+    return exclusive_file_lock(lock_path, timeout, description="goals 文件")
 
 
 class EmployeeSummary(BaseModel):
@@ -741,7 +717,7 @@ class EmployeeSummary(BaseModel):
 
 # ─── 状态管理器（单例） ──────────────────────────────────────
 
-class AIStateManager:
+class AIStateManager(SingletonMixin):
     """Goal / Employee 状态管理单例。
 
     线程安全，供 FastAPI 端点调用。
@@ -751,16 +727,7 @@ class AIStateManager:
     """
 
     _instance: Optional["AIStateManager"] = None
-    _lock = threading.Lock()
     _init_lock = threading.RLock()
-
-    def __new__(cls) -> "AIStateManager":
-        if cls._instance is None:
-            with cls._lock:
-                if cls._instance is None:
-                    cls._instance = super().__new__(cls)
-                    cls._instance._initialized = False
-        return cls._instance
 
     def __init__(self) -> None:
         if self._initialized:
@@ -845,14 +812,16 @@ class AIStateManager:
         if self._runtime is None:
             try:
                 from src.ai.agent_runtime import AgentRuntime
-                from src.ai.lcore import LCore
+                from src.ai.tool_registry import ToolRouter, executable_capabilities
+                from src.ai.tools_local import build_local_tool_registry
                 from src.kernels.execution._journal import ExecutionJournal
                 # Wire the REAL local-tool executor (RestrictedPython compute +
                 # workspace-contained file writes) so goals actually execute
                 # instead of taking the simulated path. Fail-closed: with no
                 # executor the Execution Kernel refuses (never reports success
                 # for work it did not do).
-                _lcore = LCore(scope="L1", register_local_tools=True)
+                _registry = build_local_tool_registry()
+                _router = ToolRouter(_registry)
                 # Crash recovery: attach a durable, append-only journal so a
                 # goal mid-flight when the process died can resume already-
                 # completed tasks on restart (journal keyed by goal id). The
@@ -873,8 +842,8 @@ class AIStateManager:
                     artifact_index = None
                 self._runtime = AgentRuntime(
                     scope="L1",
-                    capability_executor=_lcore.capability_executor(),
-                    executable_capabilities=_lcore.executable_capabilities(),
+                    capability_executor=_router.as_capability_executor(),
+                    executable_capabilities=executable_capabilities(_registry),
                     journal=journal,
                     artifact_index=artifact_index,
                     # Model-first decomposition + summary synthesis. Disable via
@@ -898,7 +867,7 @@ class AIStateManager:
                     # local capability registry, so a NAMED employee's tasks
                     # are genuinely credited to it. Ids outside the pool stay
                     # unresolvable (fail-closed).
-                    self._shared_capability_executor = _lcore.capability_executor()
+                    self._shared_capability_executor = _router.as_capability_executor()
                     self._refresh_agent_pool()
                 except Exception as _exc:  # pragma: no cover - best effort
                     logger.debug("AIStateManager: agent id injection skipped: %s", _exc)
@@ -1196,14 +1165,7 @@ class AIStateManager:
         ``JARVIS_WORKSPACE_ROOT`` > ``JARVIS_DATA_DIR`` > repo-root fallback
         (see ``src.common.data_paths``).
         """
-        repo_root = os.path.dirname(
-            os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-        )
-        return resolve_store_path(
-            "jarvis_goals.json",
-            os.path.join(repo_root, ".jarvis_goals.json"),
-            workspace=True,
-        )
+        return workspace_store_path("jarvis_goals.json")
 
     # ── Goal archive (bounded hot set + append-only shards) ──
 
@@ -1902,6 +1864,20 @@ class AIStateManager:
             return
         try:
             ledger.sync_goal(entry, default_owner=default_account_id())
+            # 进 reviewing 自动选同 Space 非作者审查 Bot 派活
+            # （分片 B）；无可用者如实停 reviewing 留痕，不造假通过，
+            # 派活故障不拖垮投影热路径。
+            if str(entry.get("state") or "").strip().lower() in (
+                    "reviewing", "verifying", "pending_review"):
+                try:
+                    from .review_orchestration import assign_reviewer
+
+                    assign_reviewer(
+                        str(entry.get("goal_id") or ""), ledger=ledger)
+                except Exception:  # noqa: BLE001 - 留痕/日志即可
+                    logger.warning(
+                        "auto reviewer assign failed goal=%s",
+                        entry.get("goal_id"), exc_info=True)
         except Exception as exc:  # noqa: BLE001 - 台账缺一条，不能中断执行
             self._ledger_projection_failures += 1
             self._ledger_last_error = f"{type(exc).__name__}: {exc}"
@@ -2129,6 +2105,7 @@ class AIStateManager:
         owner_account_id: str = "",
         probation_approval_id: Optional[str] = None,
         avatar_bot_id: str = "",
+        priority: Optional[str] = None,
     ) -> Dict[str, Any]:
         """创建并执行一个 Goal，返回执行结果。
 
@@ -2142,6 +2119,12 @@ class AIStateManager:
         - ``background=True``：在后台线程跑，立即返回 ``state:"running"``，
           供自主工作者场景与取消演示使用（``POST /v1/goals/{id}/stop`` 可干净中止）。
         """
+        from src.common.task_priority import normalize_priority
+
+        if priority is not None and normalize_priority(priority) is None:
+            raise ValueError(
+                f"未知优先级：{priority}；可选 critical/high/medium/low")
+        priority_value = normalize_priority(priority)
         # Fail fast on a project that is not visible to the submitting account.
         # 挂目标必须校验目标项目属于调用者可见范围：成员不能把自己的目标
         # 挂到主账号（或同级账号）的项目上；越权与不存在同为中性文案。
@@ -2227,6 +2210,7 @@ class AIStateManager:
                 "assigned_agent": pinned_agent,
                 "assigned_employee": self._employee_name_for_agent(pinned_agent),
                 "assigned_employee_id": self._employee_id_for_agent(pinned_agent),
+                "priority": priority_value,
             }
             self._stamp_owner(running_entry, owner)
             self._stamp_goal_completed_at(running_entry)
@@ -2263,6 +2247,7 @@ class AIStateManager:
                     "raise_on_persist": False,
                     "notify_outcome": True,
                     "avatar_bot_id": avatar_id,
+                    "priority": priority_value,
                 },
                 name=f"goal-{goal_id}",
                 # 非 daemon：解释器退出时会等这条线程收尾落盘。daemon 线程在
@@ -2282,7 +2267,7 @@ class AIStateManager:
         entry = self._run_bound_goal(
             goal_id, natural_language, scope, plan_mode, verification_criteria, True,
             project_id, pinned_agent, owner, raise_on_persist=True,
-            avatar_bot_id=avatar_id,
+            avatar_bot_id=avatar_id, priority=priority_value,
         )
         # Register the link once the goal exists (sync path).
         self._link_goal_to_project(project_id, goal_id)
@@ -2329,6 +2314,7 @@ class AIStateManager:
         raise_on_persist: bool = True,
         notify_outcome: bool = False,
         avatar_bot_id: str = "",
+        priority: Optional[str] = None,
     ) -> Dict[str, Any]:
         """后台/同步执行单个 Goal 并维护 Employee 绑定状态（BUSY/IDLE + 计数）。
 
@@ -2430,6 +2416,16 @@ class AIStateManager:
                 entry = self._result_to_dict(result, natural_language, scope)
                 entry["project_id"] = project_id
                 entry["assigned_agent"] = pinned_agent
+            # 优先级随 entry 落盘并投影台账；没显式给就沿用既有
+            # entry（重试路径），都没有则台账落 medium。
+            if priority:
+                entry["priority"] = priority
+            else:
+                with self._goal_lock:
+                    _prior_priority = (self._goals.get(goal_id) or {}).get(
+                        "priority")
+                if _prior_priority:
+                    entry["priority"] = _prior_priority
             # 归属沿用提交时的值（后台路径由 ``running_entry`` 携带）；绝不因为
             # 执行线程拿不到请求上下文就把目标改挂到别的账号。
             if employee_persist_error:
@@ -2856,6 +2852,7 @@ class AIStateManager:
         owner_account_id: str = "",
         employee_name: Optional[str] = None,
         viewer: Optional[GoalViewer] = None,
+        priority: Optional[str] = None,
     ) -> Dict[str, Any]:
         """把一件事直接指派给指定员工执行（不经"一句话自动拆解"入口）。
 
@@ -2916,6 +2913,7 @@ class AIStateManager:
             background=background,
             pinned_agent=agent.id,
             owner_account_id=owner_account_id or principal,
+            priority=priority,
         )
         # create_and_execute_goal 返回的就是已入库的活字典：这里补的两个新键
         # 必须持锁写，否则与另一线程的 _save_goals deepcopy 撞上
@@ -3043,7 +3041,8 @@ class AIStateManager:
         tasks = list(entry.get("tasks") or []) if entry else []
         if entry is None:
             raise GoalWorkError(404, "goal_not_found", f"目标不存在：{goal_id}")
-        if viewer is not None and not viewer.owns(entry):
+        if viewer is not None and not (
+                viewer.owns(entry) and self._goal_space_ok(entry, viewer)):
             raise GoalWorkError(404, "goal_not_found", f"目标不存在：{goal_id}")
         owner = owner_of_entry(entry)
         target = next((t for t in tasks if t.get("id") == task_id), None)
@@ -3387,7 +3386,9 @@ class AIStateManager:
             if viewer is not None:
                 raise GoalWorkError(404, "goal_not_found", f"目标不存在：{goal_id}")
             raise ValueError(f"Goal {goal_id} not found")
-        if viewer is not None and not viewer.owns(prior_entry):
+        if viewer is not None and not (
+                viewer.owns(prior_entry)
+                and self._goal_space_ok(prior_entry, viewer)):
             # 别人的目标：与不存在完全同一响应（404 + 同一文案）。
             raise GoalWorkError(404, "goal_not_found", f"目标不存在：{goal_id}")
 
@@ -3463,7 +3464,8 @@ class AIStateManager:
         summaries = [
             self._goal_summary(item)
             for item in items
-            if viewer is None or viewer.sees(item)
+            if viewer is None or (viewer.sees(item)
+                                  and self._goal_space_ok(item, viewer))
         ]
         # 已完成并归档的目标仍然出现在列表里（读路径兼容）：用归档索引里的小
         # 摘要合并，而不是把历史全量读回内存。
@@ -3471,7 +3473,9 @@ class AIStateManager:
         for goal_id, summary in self._load_archived_summaries().items():
             if goal_id in active_ids:
                 continue
-            if viewer is not None and not viewer.sees(summary):
+            if viewer is not None and not (
+                    viewer.sees(summary)
+                    and self._goal_space_ok(summary, viewer)):
                 continue
             merged = dict(summary)
             merged.setdefault("archived", True)
@@ -3499,7 +3503,8 @@ class AIStateManager:
             if viewer is not None:
                 raise GoalWorkError(404, "goal_not_found", f"目标不存在：{goal_id}")
             raise ValueError(f"Goal {goal_id} not found")
-        if viewer is not None and not viewer.sees(item):
+        if viewer is not None and not (
+                viewer.sees(item) and self._goal_space_ok(item, viewer)):
             raise GoalWorkError(404, "goal_not_found", f"目标不存在：{goal_id}")
         item = self._attach_employee_attribution(item)
         # 产物是磁盘事实，不是历史快照：文件被删/被清空后，读取时不能再列出。
@@ -3533,7 +3538,8 @@ class AIStateManager:
             if viewer is not None:
                 raise GoalWorkError(404, "goal_not_found", f"目标不存在：{goal_id}")
             raise ValueError(f"Goal {goal_id} not found")
-        if viewer is not None and not viewer.owns(item):
+        if viewer is not None and not (
+                viewer.owns(item) and self._goal_space_ok(item, viewer)):
             raise GoalWorkError(404, "goal_not_found", f"目标不存在：{goal_id}")
 
         # Ask the runtime to abort any live execution for this goal. Retry
@@ -3689,12 +3695,8 @@ class AIStateManager:
     def _normalise_artifact_path(path: str) -> str:
         return str(path or "").replace("\\", "/").strip().strip("/")
 
-    def artifact_owner_index(self) -> Dict[str, Set[str]]:
-        """``工作区相对路径 -> {所属账号}`` 的索引（内存 ∪ 磁盘）。
-
-        只用已知产物：目标条目里的 ``artifacts`` 是"真实写出且落在工作区内"的
-        路径。没有归属记录的文件不在此索引里，下载时按"公共文件"处理 ——
-        既不假装是某人的产物，也不会误挡通用文件浏览。
+    def _artifact_goal_entries(self) -> Dict[str, Any]:
+        """产物索引的 goal 条目集（内存 ∪ 磁盘，owner/goal 两索引共用）。
 
         读磁盘是为了同机多 worker：另一个进程刚产生的产物，本进程内存里还
         没有，但下载判定必须立刻生效。
@@ -3704,6 +3706,34 @@ class AIStateManager:
         for gid, entry in self._read_goals_file(self._goals_path).items():
             if gid not in entries:
                 entries[gid] = entry
+        return entries
+
+    def artifact_goal_index(self) -> Dict[str, List[Dict[str, Any]]]:
+        """``工作区相对路径 -> [引用它的 goal 条目]`` 索引。
+
+        产物无 Space 绑定列，Space 归属经引用 goal 的指派员工推导
+        （backend-five24）；判定归 space_guard 单权威，本索引只供
+        条目形状，不另造判定。"""
+        index: Dict[str, List[Dict[str, Any]]] = {}
+        for entry in self._artifact_goal_entries().values():
+            if not isinstance(entry, dict):
+                continue
+            for path in entry.get("artifacts") or []:
+                if not isinstance(path, str):
+                    continue
+                normalised = self._normalise_artifact_path(path)
+                if normalised:
+                    index.setdefault(normalised, []).append(entry)
+        return index
+
+    def artifact_owner_index(self) -> Dict[str, Set[str]]:
+        """``工作区相对路径 -> {所属账号}`` 的索引（内存 ∪ 磁盘）。
+
+        只用已知产物：目标条目里的 ``artifacts`` 是"真实写出且落在工作区内"的
+        路径。没有归属记录的文件不在此索引里，下载时按"公共文件"处理 ——
+        既不假装是某人的产物，也不会误挡通用文件浏览。
+        """
+        entries = self._artifact_goal_entries()
         index: Dict[str, Set[str]] = {}
         for entry in entries.values():
             if not isinstance(entry, dict):
@@ -3886,17 +3916,53 @@ class AIStateManager:
     def _employee_owner_entry(self, emp: "Employee") -> Dict[str, Any]:
         return {"owner_account_id": self._employee_owner(emp)}
 
-    def _employee_visible(self, emp: "Employee", viewer: Optional[GoalViewer]) -> bool:
-        """读：根账号看整棵树；成员只看自己的员工。"""
+    def _employee_space_ok(self, emp: "Employee",
+                           viewer: Optional[GoalViewer]) -> bool:
+        """十七批实体成员门：绑了 Space 的员工非 root 调用者须本人
+        是成员——祖先借下属 owner、被移出成员 owner 本人不绕门
+        （space_guard.agent_space_member_ok 单权威，与 roster 同
+        口径）；未绑员工沿账号口径，内部 viewer=None 与 standalone
+        本地单用户不回退。"""
         if viewer is None:
             return True
-        return viewer.sees(self._employee_owner_entry(emp))
+        from .space_guard import agent_space_member_ok
+
+        agent_id = emp.stable_id() if hasattr(emp, "stable_id") else (
+            getattr(emp, "employee_id", "") or "")
+        return agent_space_member_ok(
+            viewer.principal, agent_id,
+            is_root=bool(viewer.is_root or viewer.standalone))
+
+    def _employee_visible(self, emp: "Employee", viewer: Optional[GoalViewer]) -> bool:
+        """读：根账号看整棵树；成员只看自己的员工；Space 绑定员工
+        另须本人是该 Space 成员（十七批）。"""
+        if viewer is None:
+            return True
+        return (viewer.sees(self._employee_owner_entry(emp))
+                and self._employee_space_ok(emp, viewer))
 
     def _employee_writable(self, emp: "Employee", viewer: Optional[GoalViewer]) -> bool:
-        """写：只允许改自己的员工（根账号对子树员工只读）。"""
+        """写：只允许改自己的员工（根账号对子树员工只读）；被移出
+        Space 的 owner 本人同样不可写（十七批）。"""
         if viewer is None:
             return True
-        return viewer.owns(self._employee_owner_entry(emp))
+        return (viewer.owns(self._employee_owner_entry(emp))
+                and self._employee_space_ok(emp, viewer))
+
+    def _goal_space_ok(self, item: Dict[str, Any],
+                       viewer: Optional[GoalViewer]) -> bool:
+        """Goal Space 成员门：判定单权威在
+        space_guard.goal_space_member_ok（十九批收敛，projects/
+        org-export 共用同一判定）；内部 viewer=None 与 standalone
+        本地不回退。"""
+        if viewer is None or viewer.is_root or viewer.standalone:
+            return True
+        from .space_guard import goal_space_member_ok
+
+        return goal_space_member_ok(
+            viewer.principal, item,
+            employee_id_for_agent=self._employee_id_for_agent,
+            employee_name_for_agent=self._employee_name_for_agent)
 
     def _visible_employee(
         self, name: str, viewer: Optional[GoalViewer]
@@ -4052,12 +4118,12 @@ class AIStateManager:
         catalog: List[Dict[str, Any]] = []
         seen: Set[str] = set()
         try:
-            from src.ai.lcore import LCore
             from src.ai.tool_registry import ToolStatus
+            from src.ai.tools_local import build_local_tool_registry
 
-            lcore = LCore(scope="L1", register_local_tools=True)
-            for tool in lcore.tools._tools.values():
-                if lcore.tools._status.get(tool.tool_id) != ToolStatus.ACTIVE:
+            registry = build_local_tool_registry()
+            for tool in registry._tools.values():
+                if registry._status.get(tool.tool_id) != ToolStatus.ACTIVE:
                     continue
                 if tool.capability in seen:
                     continue
@@ -4462,15 +4528,24 @@ class AIStateManager:
         principal = str(principal or "").strip()
         if not principal:
             return {"goals": 0, "archived_goals": 0}
+        # Space 绑定 goal 被移出成员不连带销毁（backend-five24）；
+        # 判定归 _goal_space_ok -> space_guard 单权威，root/legacy
+        # 不限域、成员在位照删。
+        from .space_guard import principal_is_root
+
+        viewer = GoalViewer(
+            principal=principal, subtree=(principal,),
+            is_root=principal_is_root(principal), standalone=False)
         with self._goal_lock:
             owned_ids = {
                 str(gid)
                 for gid, entry in self._goals.items()
                 if isinstance(entry, dict)
                 and explicit_owner_of_entry(entry) == principal
+                and self._goal_space_ok(entry, viewer)
             }
             if dry_run:
-                archived = self._count_archived_goals(principal)
+                archived = self._count_archived_goals(principal, viewer)
                 return {"goals": len(owned_ids), "archived_goals": archived}
             for gid in owned_ids:
                 self._goals.pop(gid, None)
@@ -4495,7 +4570,7 @@ class AIStateManager:
                         except OSError:
                             pass
                         raise
-        removed_archived = self._purge_archived_goals(principal)
+        removed_archived = self._purge_archived_goals(principal, viewer)
         with self._goal_lock:
             for gid in owned_ids:
                 self._archived_summaries.pop(gid, None)
@@ -4537,7 +4612,7 @@ class AIStateManager:
         self._agent_map_cache = None
         return True
 
-    def _count_archived_goals(self, principal: str) -> int:
+    def _count_archived_goals(self, principal: str, viewer=None) -> int:
         """归档分片里属于该账号的目标条数（full 族为准，index 族不重复计）。"""
         count = 0
         base = self._goals_archive_paths()[0]
@@ -4547,11 +4622,13 @@ class AIStateManager:
                     entry = json.loads(line)
                 except json.JSONDecodeError:
                     continue
-                if isinstance(entry, dict) and explicit_owner_of_entry(entry) == principal:
+                if (isinstance(entry, dict)
+                        and explicit_owner_of_entry(entry) == principal
+                        and self._goal_space_ok(entry, viewer)):
                     count += 1
         return count
 
-    def _purge_archived_goals(self, principal: str) -> int:
+    def _purge_archived_goals(self, principal: str, viewer=None) -> int:
         """重写归档分片，滤掉属于该账号的行（full + index 两族，含 .gz）。
 
         分片是追加写，平时不重写；只有显式擦除才重写。写临时文件 + 原子
@@ -4569,7 +4646,9 @@ class AIStateManager:
                     except json.JSONDecodeError:
                         kept.append(line)
                         continue
-                    if isinstance(entry, dict) and explicit_owner_of_entry(entry) == principal:
+                    if (isinstance(entry, dict)
+                            and explicit_owner_of_entry(entry) == principal
+                            and self._goal_space_ok(entry, viewer)):
                         dropped += 1
                     else:
                         kept.append(line)
@@ -4868,15 +4947,8 @@ class AIStateManager:
             "created_at": time.time(),
         }
 
-    @staticmethod
-    def _json_safe_inputs(value: Any) -> Dict[str, Any]:
-        """任务 inputs 会随 goals JSON 落盘，必须可序列化。"""
-        if not isinstance(value, dict):
-            return {}
-        try:
-            return json.loads(json.dumps(value, ensure_ascii=False, default=str))
-        except (TypeError, ValueError):
-            return {str(k): str(v) for k, v in value.items()}
+    # 唯一权威 src.common.json_codec.json_safe_inputs（backend-five12 B）。
+    _json_safe_inputs = staticmethod(json_safe_inputs)
 
     @staticmethod
     def _artifact_still_exists(artifact: Any) -> bool:
@@ -5028,37 +5100,6 @@ class AIStateManager:
 
 # ─── REST 端点 ───────────────────────────────────────────────
 
-#: 历史内存幂等缓存（已由 gateway/idempotency.py 落库回放取代，
-#: 保留函数仅供旧导入兼容，端点不再使用）：旧实现重启丢失、无载荷
-#: 指纹（同 id 异载荷回旧结果）、并发 check-then-run 竞态。
-GOAL_IDEMPOTENCY_TTL_SECONDS = 3600
-_GOAL_IDEMPOTENCY_LOCK = threading.Lock()
-_GOAL_IDEMPOTENCY_CACHE: Dict[Tuple[str, str], Tuple[float, Dict[str, Any]]] = {}
-
-
-def _goal_idempotency_get(key: Tuple[str, str]) -> Optional[Dict[str, Any]]:
-    now = time.monotonic()
-    with _GOAL_IDEMPOTENCY_LOCK:
-        cached = _GOAL_IDEMPOTENCY_CACHE.get(key)
-        if cached is None:
-            return None
-        if now - cached[0] > GOAL_IDEMPOTENCY_TTL_SECONDS:
-            _GOAL_IDEMPOTENCY_CACHE.pop(key, None)
-            return None
-        return copy.deepcopy(cached[1])
-
-
-def _goal_idempotency_put(key: Tuple[str, str], result: Dict[str, Any]) -> None:
-    if not isinstance(result, dict):
-        return
-    now = time.monotonic()
-    with _GOAL_IDEMPOTENCY_LOCK:
-        for stale_key, (stamp, _payload) in list(_GOAL_IDEMPOTENCY_CACHE.items()):
-            if now - stamp > GOAL_IDEMPOTENCY_TTL_SECONDS:
-                _GOAL_IDEMPOTENCY_CACHE.pop(stale_key, None)
-        _GOAL_IDEMPOTENCY_CACHE[key] = (now, copy.deepcopy(result))
-
-
 @router.get("/goals")
 def list_goals(viewer: Optional[GoalViewer] = Depends(_goal_viewer)) -> Dict[str, Any]:
     """列出**当前账号可见**的 Goal 及其状态（别人的目标连计数都不进入）。
@@ -5143,6 +5184,7 @@ def _create_goal_once(
             project_id=req.project_id,
             pinned_agent=pinned_agent,
             owner_account_id=viewer.principal if viewer is not None else "",
+            priority=req.priority,
         )
         return result
     except GoalWorkError as exc:
@@ -5244,6 +5286,18 @@ def stop_goal(
         ) from exc
 
 
+def _idempotent_post(viewer, idempotency_key, path, req, status_code, once):
+    """幂等 POST 唯一判定（backend-five24）。
+
+    assign/delegate/hire/batch/adopt 五处此前逐字复制 principal
+    提取 + idempotent_response 组装；path/status/once 由路由绑定。
+    """
+    viewer2 = _as_viewer(viewer)
+    return idempotent_response(
+        viewer2.principal if viewer2 is not None else "",
+        idempotency_key, "POST", path, req.model_dump(), status_code, once)
+
+
 @router.post("/goals/assign", status_code=201)
 def assign_goal(
     req: AssignTaskRequest,
@@ -5251,10 +5305,8 @@ def assign_goal(
     idempotency_key: Optional[str] = Header(None, alias="Idempotency-Key"),
 ) -> Dict[str, Any]:
     """指派任务（Idempotency-Key 同键同体只派一次，回放原结果）。"""
-    viewer2 = _as_viewer(viewer)
-    return idempotent_response(
-        viewer2.principal if viewer2 is not None else "",
-        idempotency_key, "POST", "/v1/goals/assign", req.model_dump(), 201,
+    return _idempotent_post(
+        viewer, idempotency_key, "/v1/goals/assign", req, 201,
         lambda: _assign_goal_once(req, viewer))
 
 
@@ -5288,6 +5340,7 @@ def _assign_goal_once(
             principal=viewer.principal if viewer is not None else "",
             owner_account_id=viewer.principal if viewer is not None else "",
             viewer=viewer,
+            priority=req.priority,
         )
         return entry
     except GoalWorkError as exc:
@@ -5400,7 +5453,7 @@ def list_employee_capabilities() -> Dict[str, Any]:
 #
 # 队员是贾维斯的“手下”（5 个角色，按需出现，没派过活时列表为空），
 # Hughes 只跟贾维斯一个人说话；这里没有任何“给某队员派活”的入口，
-# 派活只走聊天主循环里的队长拆解（C 组接线时调 MultiAgentTeam.delegate_async）。
+# 派活只走聊天主循环里的队长拆解（调 team_service.dispatch，编排唯一权威 TeamOrchestrator）。
 # 队员任务与进度数字的唯一来源是 src/ai/team_store.py，前端只展示。
 
 
@@ -5424,13 +5477,31 @@ def get_team(
     """
     viewer = _as_viewer(viewer)
     _team_viewer_or_404(viewer)
+    from src.ai.team_service import get_team_service
     from src.ai.team_store import get_team_store
 
     store = get_team_store()
     return {
         "members": store.list_members(),
         "summary": store.team_summary(),
+        # V4 组队实况：每角色队员数/在跑/扩编上限（动态扩编真状态）。
+        "formation": get_team_service().team_formation(),
     }
+
+
+@router.get("/proactive/goal-watch")
+def proactive_goal_watch(
+    viewer: Optional[GoalViewer] = Depends(_goal_viewer),
+) -> Dict[str, Any]:
+    """主动盯守状态（计数-only）：overdue/stalled/ok 数，不摊名单。
+
+    判定唯一权威 = bot_patrol.assess_goal（TS goal_watch）；成员门与
+    团队面同一 root 门（非根 404，不透露存在）。"""
+    viewer = _as_viewer(viewer)
+    _team_viewer_or_404(viewer)
+    from src.ai.bot_patrol import goal_watch_counts
+
+    return {"counts": goal_watch_counts()}
 
 
 @router.get("/team/members/tasks")
@@ -5481,7 +5552,7 @@ def cancel_team_task(
     viewer: Optional[GoalViewer] = Depends(_goal_viewer),
 ) -> Dict[str, Any]:
     """叫停一条在跑的队员任务：记录标已取消；后台晚归的结果不再采用
-    （team_store 的终态守卫 + collaboration 的终态守卫双重拦住）。"""
+    （team_store 的终态守卫 + team_service 的终态守卫双重拦住）。"""
     viewer = _as_viewer(viewer)
     _team_viewer_or_404(viewer)
     from src.ai.team_service import get_team_service
@@ -5526,11 +5597,8 @@ def delegate_team_task(
     idempotency_key: Optional[str] = Header(None, alias="Idempotency-Key"),
 ) -> Dict[str, Any]:
     """队长派活（Idempotency-Key 同键同体只派一次，回放原结果）。"""
-    viewer2 = _as_viewer(viewer)
-    return idempotent_response(
-        viewer2.principal if viewer2 is not None else "",
-        idempotency_key, "POST", "/v1/team/delegate",
-        payload.model_dump(), 200,
+    return _idempotent_post(
+        viewer, idempotency_key, "/v1/team/delegate", payload, 200,
         lambda: _delegate_team_task_once(payload, viewer))
 
 
@@ -5577,7 +5645,7 @@ def _delegate_team_task_once(
     ):
         raise HTTPException(
             status_code=409,
-            detail="这名队员正在忙，第二次派活不并行抢占。请等它做完或先叫停。",
+            detail="这个角色的队员已达扩编上限且全在忙，不并行抢占。请等一件做完或先叫停。",
         )
     return {"delegation": result}
 
@@ -5771,10 +5839,8 @@ def hire_employee(
     idempotency_key: Optional[str] = Header(None, alias="Idempotency-Key"),
 ) -> Dict[str, Any]:
     """雇佣员工（Idempotency-Key 同键同体回放原员工；无键同名仍 409）。"""
-    viewer2 = _as_viewer(viewer)
-    return idempotent_response(
-        viewer2.principal if viewer2 is not None else "",
-        idempotency_key, "POST", "/v1/employees", req.model_dump(), 201,
+    return _idempotent_post(
+        viewer, idempotency_key, "/v1/employees", req, 201,
         lambda: _hire_employee_once(req, viewer))
 
 
@@ -5846,11 +5912,9 @@ def hire_employees_batch(
     idempotency_key: Optional[str] = Header(None, alias="Idempotency-Key"),
 ) -> Dict[str, Any]:
     """批量雇佣（Idempotency-Key 同键同体回放原批结果与原状态码）。"""
-    viewer2 = _as_viewer(viewer)
-    return idempotent_response(
-        viewer2.principal if viewer2 is not None else "",
-        idempotency_key, "POST", "/v1/employees/batch", req.model_dump(),
-        201, lambda: _hire_employees_batch_once(req, viewer))
+    return _idempotent_post(
+        viewer, idempotency_key, "/v1/employees/batch", req, 201,
+        lambda: _hire_employees_batch_once(req, viewer))
 
 
 def _hire_employees_batch_once(
@@ -5907,11 +5971,9 @@ def adopt_employee(
     idempotency_key: Optional[str] = Header(None, alias="Idempotency-Key"),
 ) -> Dict[str, Any]:
     """取用员工副本（Idempotency-Key 同键同体只复制一份，回放原结果）。"""
-    viewer2 = _as_viewer(viewer)
-    return idempotent_response(
-        viewer2.principal if viewer2 is not None else "",
-        idempotency_key, "POST", "/v1/employees/adopt", req.model_dump(),
-        201, lambda: _adopt_employee_once(req, viewer))
+    return _idempotent_post(
+        viewer, idempotency_key, "/v1/employees/adopt", req, 201,
+        lambda: _adopt_employee_once(req, viewer))
 
 
 def _adopt_employee_once(

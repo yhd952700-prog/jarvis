@@ -14,8 +14,9 @@ execSync('npm run build',{stdio:'inherit'});
 // current dist; after a rebuild that changes hashed asset names, update
 // VERSION/PRECACHE_ASSETS in public/sw.js before promoting (same manual
 // alignment step as before, now in the source tree).
-// Theme overlay remains canonical in console/theme/ per FRONTEND-CANON.md
-// and is copied verbatim.
+// Theme overlay source of truth is console-src/theme/ (F-04); the
+// console/theme/ tree is a generated copy (sync-theme.mjs). Stage
+// copies from source, never back from the old dist.
 mkdirSync(next+'/theme',{recursive:true});
-cpSync(cons+'/theme',next+'/theme',{recursive:true});
+cpSync(root+'console-src/theme',next+'/theme',{recursive:true});
 console.log('staged console-next/');

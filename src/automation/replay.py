@@ -11,17 +11,13 @@
 """
 
 from __future__ import annotations
+from src.common.hash_chain import sha256_text as _sha256_text
 
-import hashlib
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Tuple
 
 from ..kernels.audit import AuditEventType, AuditStore
 from .contracts import CONSECUTIVE_FAILURE_LIMIT
-
-
-def _sha256_text(value: str) -> str:
-    return hashlib.sha256(value.encode("utf-8")).hexdigest()
 
 
 def _digest_sha256(value: Any) -> Optional[str]:

@@ -18,22 +18,297 @@ dependencies = [
     "anthropic>=0.25.0",
     "httpx>=0.27.0",
     "pydantic>=2.7.0",
+    # pydantic-core：Rust 引擎 JSON 编解码底座（2026-12-19 Hughes
+    # 引擎令，src/common/json_codec 单出口真替换 stdlib json 热面；
+    # MIT，随包锁 2.50.4、SBOM/许可清单在册，此前仅 pydantic
+    # 传递依赖、src 零直接 import）。锁再生只差直接依赖边。
+    "pydantic-core>=2.50.0",
+    # orjson：JSON 序列化主底座（2026-12-19 Hughes 触发候选令分片 C
+    # 真装入 src/common/json_codec 单出口，dumps 实测约 3 倍于
+    # pydantic-core；解析面仍归 pydantic-core，orjson loads 大整数
+    # 静默丢精度且实测更慢，不装。MPL-2.0 AND (Apache-2.0 OR MIT)，
+    # 仅未修改轮子、文件级义务登记 oss-registry；此前已出锁零 import）。
+    "orjson>=3.10.0",
     "pydantic-settings>=2.3.0",
+    # structlog：src 唯一结构化日志权威（2026-12-19 全球扩展第三批分片 C
+    # 真替换手写 reliability._JsonFormatter；MIT OR Apache-2.0，随包 26.1.0）。
+    # python-json-logger 第二结构化日志声明零 import 已删，requirements/
+    # uv.lock 锁 pin 与 SBOM 已于 2026-12-19 全球扩展第四批分片 A 再生移除。
     "structlog>=24.1.0",
-    "python-json-logger>=2.0.7",
+    # tenacity：src 唯一重试权威（2026-12-19 全球扩展第四批分片 C 真替换
+    # 手写 src/resilience/retry.py 循环/退避/抖动；Apache-2.0，随包锁
+    # requirements.txt tenacity==9.1.4、SBOM 在册，此前仅传递依赖+
+    # libs/jarvis-core 声明、src 零 import。锁文件再生归第四批分片 A/
+    # 合并时，本片不碰锁文件。backoff 仍只是传递依赖，不作第二重试权威。
+    "tenacity>=9.0.0",
+    # pybreaker：熔断判定唯一权威（2026-12-19 trigger 分片A 真装入
+    # 删 src/resilience/circuit_breaker 手写状态机 + model_gateway
+    # router/load_balancer 两面，单出口 src/common/circuit_breaking.py；
+    # BSD-3-Clause，锁 1.4.1）。ProviderHealthRegistry 指数冷却语义
+    # 不同登记剩余。backoff 仍不作第二重试权威，熔断不与重试混同。
+    "pybreaker>=1.4.0,<2.0.0",
+    # limits：限流计数判定唯一权威（2026-12-19 trigger 分片A 真装入
+    # 删 gateway/security/resilience 三面手写计数，单出口
+    # src/common/rate_counting.py；MIT，锁 5.8.0，传递 deprecated
+    # MIT/packaging/typing-extensions）。token bucket 映射 moving
+    # window（burst/长期速率不变、恢复粒度迁移登记）；http_limits
+    # 请求体大小非计数语义不经此出口。
+    "limits>=5.0.0,<6.0.0",
+    # cachetools：内存层 LRU 排序/淘汰唯一权威（2026-12-19 全球扩展第五批
+    # 分片 B 真替换 src/performance/cache.py 手写 dict+order list；MIT，
+    # 随包锁 requirements.txt cachetools==8.0.0、SBOM/清单在册，此前仅
+    # 传递依赖、src 零 import）。锁文件再生归合并协调员（与分片 A SBOM
+    # 面同批串行），本片只改声明、不碰锁文件。
+    "cachetools>=7.0.0",
+    # portalocker：唯一 OS 文件锁原语权威（2026-12-19 全球扩展第六批分片 B
+    # 真替换四处手写平台锁分支 instance_lock/atomic_write/coordination/
+    # ai_management；BSD-3-Clause，随包锁 requirements.txt portalocker==4.4.2、
+    # SBOM 在册，此前仅传递依赖、src 零 import）。锁文件再生归合并协调员
+    # （只差直接依赖边），本片只改声明、不碰锁文件。
+    "portalocker>=3.0.0",
+    # simpleeval：唯一安全数学求值权威（2026-12-19 全球扩展第七批分片 A
+    # 真替换两处手写 AST 求值器 CalculatorTool/reference_server；MIT，
+    # 随包锁 requirements.txt simpleeval==1.0.8、SBOM/清单在册，此前仅
+    # pycasbin 传递依赖、src 零 import）。锁文件再生归合并协调员
+    # （只差直接依赖边），本片只改声明、不碰锁文件。
+    "simpleeval>=1.0.0",
+    # jsonschema：双引擎 IPC 契约唯一校验权威（2026-12-19 全球扩展第七批
+    # 分片 B 真替换 src/dual_engine/protocol.py 手写 JSON Schema 子集递归
+    # 校验器；MIT，随包锁 requirements.txt jsonschema==4.26.0、SBOM 在册，
+    # 此前仅传递依赖、src 零 import）。锁文件再生归合并协调员（只差直接
+    # 依赖边），本片只改声明、不碰锁文件。
+    "jsonschema>=4.0.0",
+    # email-validator：唯一邮箱语法校验权威（2026-12-19 全球扩展第八批
+    # 分片 A 真替换 src/security/input_sanitizer.py 手写邮箱正则；
+    # Unlicense，随包锁 requirements.txt email-validator==2.3.0、
+    # SBOM/清单在册，此前仅传递依赖、src 零 import）。
+    # check_deliverability=False 只验语法不查 DNS。锁文件再生归合并
+    # 协调员（只差直接依赖边），本片只改声明、不碰锁文件。
+    "email-validator>=2.0.0",
+    # charset-normalizer：唯一文本字节解码权威（2026-12-19 全球扩展第十批
+    # 分片 B 真替换三处手写 utf-8-sig->gb18030 回退链 + 纯文本只认 UTF-8，
+    # 单出口 src/common/text_decode.py；MIT，随包锁 requirements.txt
+    # charset-normalizer==3.5.2、SBOM/清单在册，此前仅 requests 传递依赖、
+    # src 零 import）。锁文件再生归合并协调员（只差直接依赖边），本片只改
+    # 声明、不碰锁文件。
+    "charset-normalizer>=3.0.0",
+    # idna：唯一 IDN 主机名归一权威（2026-12-19 全球扩展第十一批
+    # 分片 B 真替换两处 stdlib IDNA2003 编解码器 net_guard/webpush，
+    # 单出口 src/common/idna_host.py；BSD-3-Clause，随包锁
+    # requirements.txt idna==3.20、SBOM/清单在册，此前仅传递依赖、
+    # src 零 import）。锁文件再生归合并协调员（只差直接依赖边），
+    # 本片只改声明、不碰锁文件。
+    "idna>=3.0.0",
+    # wcmatch：受保护路径 glob 唯一权威（2026-12-19 全球扩展第十三批
+    # 分片 A 真替换两套手写实现 archive.is_protected 字面前缀/后缀 +
+    # separation._protected fnmatch 整串，单出口 src/common/path_glob.py；
+    # MIT，随包锁 requirements.txt wcmatch==13.0.1、SBOM/清单在册，
+    # 此前仅 pycasbin 传递依赖、src 零 import）。锁文件再生归合并
+    # 协调员（只差直接依赖边），本片只改声明、不碰锁文件。
+    "wcmatch>=13.0.0",
+    # authlib：唯一 PKCE S256 code_challenge 计算权威（2026-12-19
+    # 全球扩展第十三批分片 B 真替换 model_hub/oauth 手写
+    # sha256+base64url，单出口 src/common/pkce.py；BSD-3-Clause，
+    # 随包锁 requirements.txt authlib==1.9.5、SBOM 在册，此前仅
+    # fastmcp-slim 传递依赖、src 零 import）。锁文件再生归合并
+    # 协调员（只差直接依赖边），本片只改声明、不碰锁文件。
+    "authlib>=1.9.0,<2.0.0",
+    # pycrdt：跨设备同步冲突合并唯一权威（2026-12-19 V3 提前线 D
+    # 分片 B 真替换 src/sync/engine.py 手写墙钟 LWW；Yrs Rust 绑定，
+    # MIT，abi3 wheel。Automerge Python 绑定停在 0.1.2、Yjs 仅 JS
+    # 均不采用）。此前不在锁内：requirements.txt 已手加 pin
+    # pycrdt==0.14.13，uv.lock/SBOM/NOTICE 再生归合并协调员。
+    "pycrdt>=0.12.0",
+    # a2a-sdk：Agent2Agent 互联协议唯一权威（2026-12-19 V3-V10 下一档 E
+    # 贾维斯之间协作；官方 a2a-python，Apache-2.0，锁 1.4.0）。Agent Card
+    # 构建/解析与 SendMessage 类型只认 SDK protobuf 类型，禁止手写协议
+    # schema 第二实现。enterprise/ee 不涉及。
+    "a2a-sdk>=1.4.0,<2.0.0",
+    # platformdirs：平台用户数据基目录唯一权威（2026-12-19 全球扩展
+    # 第十四批分片 A 真替换三套手写 LOCALAPPDATA/XDG 基目录解析
+    # env_compat/device_sessions/lan_relay，单出口
+    # src/common/platform_dirs.py；MIT，随包锁
+    # requirements.txt platformdirs==4.14.5、SBOM/清单在册，此前仅
+    # 传递依赖、src 零 import）。锁文件再生归合并协调员（只差直接
+    # 依赖边），本片只改声明、不碰锁文件。
+    "platformdirs>=4.0.0",
+    # jsonpointer：点号路径取值唯一遍历权威（2026-12-19 全球扩展
+    # 第十四批分片 B 真替换三处手写 split(".") 遍历 pipelines
+    # FileSource/APISource + workflow resolve_field，单出口
+    # src/common/dot_path.py；BSD-3-Clause，随包锁 requirements.txt
+    # jsonpointer==3.12、SBOM 在册，此前仅 jsonschema 链传递依赖、
+    # src 零 import）。锁文件再生归合并协调员（只差直接依赖边），
+    # 本片只改声明、不碰锁文件。
+    "jsonpointer>=3.0",
+    # markdown-it-py：Markdown 结构唯一权威（2026-12-19 全球扩展
+    # 第十五批分片 A 真替换 gateway/skill_import 标题/首段与
+    # gateway/a2a 记忆导入分类/条目两处手写行扫描，单出口
+    # src/common/markdown_structure.py；MIT，随包锁 requirements.txt
+    # markdown-it-py==4.3.0、compliance 清单在册，此前仅 rich 链
+    # 传递依赖、src 零 import）。锁文件再生归合并协调员（只差直接
+    # 依赖边），本片只改声明、不碰锁文件。
+    "markdown-it-py>=4.0.0",
+    # requests-toolbelt：multipart/form-data 编码唯一权威（2026-12-19
+    # 全球扩展第十六批分片 A 真替换五处手拼 multipart box/clickup/
+    # confluence/wordpress 适配器+验收脚本，单出口
+    # src/common/multipart_form.py；Apache-2.0，随包锁 requirements.txt
+    # requests-toolbelt==1.0.0、compliance 清单在册，此前仅 requests
+    # 链传递依赖、src 零 import）。锁文件再生归合并协调员（只差直接
+    # 依赖边），本片只改声明、不碰锁文件。
+    "requests-toolbelt>=1.0.0",
+    # lxml：XML 解析唯一权威（2026-12-19 全球扩展第十七批分片 A 真替换
+    # src 内四处标准库 ElementTree.fromstring 不可信 XML 解析，单出口
+    # src/common/xml_parse.py 硬化解析器；BSD-3-Clause，随包锁
+    # requirements.txt lxml==6.1.3、compliance 清单在册，此前仅
+    # python-docx 传递依赖、src 零 import）。第二十七批分片 A 扩面为
+    # HTML 文本提取唯一权威（单出口 src/common/html_text.py 委托
+    # lxml.html，删 knowledge/extractors 手写回调状态机；声明已在位，
+    # 无需锁再生）。
+    "lxml>=6.0.0",
+    # trafilatura：网页正文提取唯一权威（2026-12-20 后端新增分片 C
+    # 真装入；Apache-2.0，实测 2.4.0，单出口
+    # src/common/web_extract.py：文章页正文 markdown + 标题/作者/
+    # 日期元数据，失败/过短/超限诚实回落 lxml 全文面并标注；
+    # 只解析已取得 HTML，不新增抓取面）。传递依赖 courlan/htmldate
+    # 同为 Apache-2.0、dateparser BSD-3-Clause（新入树），lxml>=6.1.3
+    # 与 charset-normalizer/urllib3/certifi/dateutil/regex/pytz/
+    # tzlocal 已在树内（charset-normalizer 锁 3.5.2 须随锁再生抬到
+    # >=3.5.3）。锁/SBOM/NOTICE 再生归合并协调员。
+    "trafilatura>=2.4.0,<3.0.0",
+    # ddgs：通用网页搜索唯一权威（2026-12-20 全球专业工具审计真装入；
+    # MIT，实测 9.16.1，metasearch 库形态聚合 Bing/Brave/DuckDuckGo
+    # 等公开引擎，免 Key 无服务器，单出口 src/ai/web_research.py
+    # _ddgs provider 默认启用、失败隔离诚实报错。SearXNG/Firecrawl
+    # 均 AGPL-3.0 自托管服务器，许可证+单机形态双不合登记不装。
+    # 传递依赖 primp MIT（原生 HTTP 客户端）、click/lxml 已在树内。
+    # 锁/SBOM/NOTICE 再生归合并协调员）。
+    "ddgs>=9.0.0,<10.0.0",
+    # nh3：HTML 清洗唯一权威（2026-12-20 后端新增第二批分片 A
+    # 真装入；MIT，实测 0.3.8 dist-info License 字段，上游
+    # MIT OR Apache-2.0，零传递依赖，单出口
+    # src/common/html_sanitize.py：知识/邮件 HTML 摄入前置清洗 +
+    # 富文本白名单清洗，删 XssGuard 手写正则清洗三档，
+    # fail-closed 不回落手写）。锁/SBOM/NOTICE 再生归合并协调员。
+    "nh3>=0.3.0,<0.4.0",
+    # tantivy：全文检索唯一权威（2026-12-20 be-add2 分片 C 真装入；
+    # MIT，实测 0.27.0，Rust 引擎绑定，单出口
+    # src/common/fulltext_search.py：企业知识库词法检索权威 +
+    # 会话检索，按 Space/owner 物理隔离索引，SQLite 仍唯一账本、
+    # 索引派生可重建；FTS5 降级保留并在响应注明。分词仍归
+    # search_tokens 唯一权威）。锁/SBOM/NOTICE 再生归合并协调员。
+    "tantivy>=0.27.0,<0.28.0",
     # 启动器 scripts/start_jarvis.py 用它把仓库根 .env 载入进程环境
+    # json-repair：LLM 畸形 JSON 修复唯一权威（2026-12-20 小众成熟
+    # 开源线 B 分片 A 真装入，单出口 src/common/llm_json.py，删
+    # llm_support 手写围栏/raw_decode 扫描 + goal_task_graph 手写
+    # 正则提取；MIT，实测 0.64.10，零运行时依赖纯 Python wheel，
+    # 上游要求只钉主版本故 <1.0.0；锁/SBOM/NOTICE 同步本片）。
+    "json-repair>=0.64.0,<1.0.0",    # python-frontmatter：SKILL.md frontmatter 分界+解析唯一权威
+    # （2026-12-20 小众成熟开源线 B 分片 B 真装入；MIT，实测 1.3.0
+    # wheel METADATA License-Expression: MIT，仅依赖已在册 PyYAML；
+    # 单出口 src/common/skill_frontmatter.py 硬ened YAML handler：
+    # 恰好三横线分界、bool 词保字面、锚点别名拒绝；删
+    # gateway/skill_import 与 hermes/skill_draft 两处手写分界循环，
+    # 判定语义仍 JARVIS/TS 核心。锁/SBOM/NOTICE 同步本批）。
+    "python-frontmatter>=1.3.0,<2.0.0",    # 启动器 scripts/start_jarvis.py 用它把仓库根 .env 载入进程环境
     # （SECRET_KEY / APP_ENV 对网关可见），失败时回退到已导出的环境变量。
     # requirements.txt 早已锁进该包，这里补齐声明，避免"能 import 却未声明"。
+    # 另为 .env/app.env 文件解析唯一权威（2026-12-19 全球扩展第十六批
+    # 分片 B：src/common/env_file.py 单出口删五处手写解析，
+    # interpolate=False；BSD-3-Clause，锁 1.2.4 已在册、无需锁再生）。
     "python-dotenv>=1.0.0",
+    # prometheus-client：指标存储/暴露唯一权威（observability/metrics 与
+    # 2026-12-19 全球扩展第十八批分片 A 起 reliability/metrics 外壳均委托
+    # 它，手写第二套 Prometheus exposition 已删；Apache-2.0，锁 0.26.0
+    # requirements/uv.lock/SBOM 在册，声明已在位无需锁再生）。
     "prometheus-client>=0.19.0",
-    # cron 计算（例程 CronSchedule.next_after 与 workers 调度器的 cron
-    # 排期）：完善第二轮 D-R4 引入。手搓实现经差分探针实测有三处真
-    # 分歧（单值带步长语义错、闰日表达式被 366 天扫描上限误拒、稀疏
-    # 表达式约 0.76s 的分钟扫描），换成熟实现；croniter 为 MIT，
-    # 其依赖 python-dateutil 为 BSD-3-Clause，均为宽松许可证。
+    # cron 唯一权威（例程 CronSchedule 校验/匹配/到点与 workers 调度器
+    # 排期）：完善第二轮 D-R4 引入算到点（手搓三处真分歧：单值带步长
+    # 语义错、闰日被 366 天扫描上限误拒、稀疏表达式约 0.76s 分钟扫描）；
+    # 2026-12-19 全球扩展第十九批分片 B 扩面删手写字段解析/matches
+    # （双权威分歧：手写面接受 /5、+5、1_0、Unicode 数字等 croniter
+    # 拒绝式，例程可创建但 next_after 恒 422 成死例程），校验/匹配全归
+    # croniter，只留 5 段形状门；croniter 为 MIT，其依赖 python-dateutil
+    # 为 BSD-3-Clause，均为宽松许可证，声明已在位无需锁再生。
     "croniter>=7.0.0",
+    # APScheduler：纯定时唤醒唯一权威（2026-12-19 触发候选分片 B，
+    # Hughes 令等触发成熟代码装入；src/tasks/timing_trigger.py 单出口
+    # AsyncIOScheduler+IntervalTrigger 唤醒 LocalScheduler tick，删手写
+    # 定时循环；内存 jobstore 只登记一个 tick job、不存任务真相，
+    # local_jobs SQLite 单一账本不变；cron 计算仍 croniter，APScheduler
+    # cron 型 trigger 不进产品不双跑。MIT，锁 3.11.3，其依赖 tzlocal
+    # 同为 MIT；<4 防 4.x 重写版未经审查自动进入）。
+    "apscheduler>=3.11.3,<4",
+    # yarl：authority URL 校验解析唯一权威（2026-12-19 全球扩展第二十批
+    # 分片 A 真替换 security/oauth/webpush/upgrade 四处 urlparse 手写
+    # 校验，单出口 src/common/url_parse.py fail-closed；Apache-2.0，
+    # 随包锁 requirements.txt yarl==1.25.1、uv.lock 在册，此前仅
+    # aiohttp 链传递依赖、src 零 import）。锁文件再生归合并协调员
+    # （只差直接依赖边），本片只改声明、不碰锁文件。
+    "yarl>=1.9.0",
+    # h11：HTTP/1.1 帧唯一权威（2026-12-19 全球扩展第二十一批分片 B
+    # 真替换 dual-engine sidecar 客户端手拼请求/手拆响应，单出口
+    # src/common/http11_framing.py fail-closed；MIT，随包锁
+    # requirements.txt h11==0.16.0、uv.lock 在册，此前仅
+    # httpcore/uvicorn 传递依赖、src 零 import）。锁文件再生归合并
+    # 协调员（只差直接依赖边），本片只改声明、不碰锁文件。
+    "h11>=0.14.0",
+    # bracex：shell brace 展开唯一权威（2026-12-19 全球扩展第二十二批
+    # 分片 A 真替换 terminal detection 手写 brace 替代正则，单出口
+    # src/common/brace_expand.py fail-closed；MIT，随包锁
+    # requirements.txt bracex==3.3、uv.lock 在册，此前仅 wcmatch
+    # 传递依赖、src 零 import）。锁文件再生归合并协调员
+    # （只差直接依赖边），本片只改声明、不碰锁文件。
+    "bracex>=3.0",
+    # rich：终端文本表格单元格宽度/截断/填充唯一权威（2026-12-19 全球
+    # 扩展第二十二批分片 B 真替换 artifacts/cli 手写 east_asian_width
+    # 计宽与 pipelines/sinks 手写 len/ljust/切片截断，单出口
+    # src/common/text_table.py fail-closed；第二十五批分片 B 扩面
+    # filesize 单位选取唯一权威，删五处手写 1024 单位循环，单出口
+    # src/common/byte_format.py fail-closed；MIT，随包锁
+    # requirements.txt rich==15.0.0、uv.lock 在册，此前仅传递依赖、
+    # src 零 import）。锁文件再生归合并协调员（只差直接依赖边），
+    # 本片只改声明、不碰锁文件。
+    "rich>=13.0.0",
+    # regex：检索分词 Unicode 脚本/属性唯一权威（2026-12-19 全球扩展
+    # 第二十三批分片 A 真替换 knowledge/text 与 conversation_store
+    # 两套手写 CJK/ASCII 分词正则，单出口 src/common/search_tokens.py
+    # fail-closed；Apache-2.0 AND CNRI-Python，随包锁
+    # requirements.txt regex==2026.11.9、uv.lock 在册，此前仅传递
+    # 依赖、src 零 import）。锁文件再生归合并协调员（只差直接依赖
+    # 边），本片只改声明、不碰锁文件。
+    "regex>=2024.0.0",
+    # more-itertools：分批切片唯一权威（2026-12-19 全球扩展第二十四批
+    # 分片 A 真替换 audit/local_embedding/sinks/aggregation 四处手写
+    # range+切片分批，单出口 src/common/chunking.py fail-closed；
+    # 第二十七批分片 B 扩面滑动窗口唯一权威，单出口
+    # src/common/windowing.py 委托 windowed，删 evaluation n-gram/
+    # skill_draft shingle/aggregation sliding 三处手写滑动窗口；MIT，
+    # 随包锁 requirements.txt more-itertools==11.2.1、uv.lock 在册，
+    # 此前仅传递依赖、src 零 import）。锁文件再生归合并协调员（只差
+    # 直接依赖边），本片只改声明、不碰锁文件。
+    "more-itertools>=10.0.0",
+    # multidict：大小写不敏感多值 HTTP 头唯一权威（2026-12-19 全球
+    # 扩展第二十五批分片 A 真替换 view_as/api_usage 两处手写
+    # lower-dict，单出口 src/common/http_headers.py fail-closed；
+    # Apache-2.0，随包锁 requirements.txt multidict==7.2.1、uv.lock
+    # 在册，此前仅 aiohttp/yarl 链传递依赖、src 零 import）。锁文件
+    # 再生归合并协调员（只差直接依赖边），本片只改声明、不碰锁文件。
+    "multidict>=6.0.0",
+    # pyasn1：ASN.1 DER 编解码唯一权威（2026-12-19 全球扩展第二十六批
+    # 分片 A 真替换 trusted_timestamp/rfc3161_cms/rfc3161_provider
+    # 三套手写 DER，单出口 src/common/asn1_der.py fail-closed；
+    # BSD-2-Clause，随包锁 requirements.txt pyasn1==0.6.5、uv.lock
+    # 在册，此前仅传递依赖、src 零 import）。锁文件再生归合并
+    # 协调员（只差直接依赖边），本片只改声明、不碰锁文件。
+    "pyasn1>=0.6.0",
     # 上限 <3.0.0 来自 calendar extra：caldav → recurring-ical-events 要求
     # python-dateutil<3.0.0；dateutil 4.x 虽已发布但与该链冲突，绝不抬到 >=4.0.0。
+    # dateutil.parser.isoparse 另为唯一 ISO8601 时间解析权威（2026-12-19
+    # 全球扩展第十二批分片 A 真替换 src 内 24 处手写 replace("Z",...)
+    # + fromisoformat，单出口 src/common/iso_time.py；BSD-3-Clause，
+    # 随包锁 requirements.txt python-dateutil==2.9.0.post0、SBOM 在册，
+    # 此前 src 零 import）。声明已在位、锁/SBOM 无需动。
     "python-dateutil>=2.9.0,<3.0.0",
     # SQLAlchemy asyncio（ext.asyncio）运行期硬依赖 greenlet：干净环境只按
     # 本声明安装时缺它会让知识库等 async DB 收集/导入直接失败（0.4.6 体检
@@ -64,17 +339,42 @@ dependencies = [
     "hypothesis>=6.100",
     "pyyaml>=6.0.1",
     # PyCasbin（Apache-2.0）：Space membership 正式判定
-    # （src/company_space/casbin_shadow.py，RBAC with domains，
+    # （src/company_space/casbin_decision.py，RBAC with domains，
     # domain=space_id，policy 由 space_memberships 派生；默认正式
-    # 判定，JARVIS_CASBIN_ENFORCE=0 回滚旧直判+影子双跑，缺包/
+    # 判定（双判交集，无 env 回滚），缺包/
     # 异常 fail-closed）。钉死 ==2.8.0 为全矩阵实测版本，
-    # 升级须重跑 tests/company_space/test_casbin_shadow.py 全矩阵。
+    # 升级须重跑 tests/company_space/test_casbin_decision.py 全矩阵。
     "pycasbin==2.8.0",
     "mem0ai>=2.0.20",
-    "langgraph>=0.2.0",
-    "langchain>=0.3.0",
-    "langchain-openai>=0.2.0",
-    "langchain-community>=0.3.0",
+    # Graphiti 时序知识图谱（2026-12-19 触发候选装入分片 A 真装）：
+    # kernels/memory 唯一权威下的图谱后端（实体/关系/valid_from/
+    # valid_to，Space group 隔离），src/kernels/memory/graph.py 懒导入。
+    # Apache-2.0；[relate] extra 带 relate-db==1.0.1 嵌入驱动
+    # （Apache-2.0、零核心依赖、win_amd64 轮在位，单机进程内落盘，
+    # 无 Neo4j/FalkorDB 常驻服务；falkordblite 含 SSPL/AGPL 已排除，
+    # Cognee 同批实测排除见 oss-registry）。核心硬依赖 neo4j 驱动
+    # （Apache-2.0）随包入锁，本仓不直连 Neo4j 服务。钉死 ==1.0.1
+    # 为实测版本（relate extra 亦钉 relate-db==1.0.1），升级须重跑
+    # tests/kernels/memory/test_temporal_graph.py。锁/SBOM/清单再生
+    # 留合并协调员串行，本片只改声明、不碰锁文件。
+    "graphiti-core[relate]==1.0.1",
+    # opik：LLM 评估唯一权威（2026-12-19 触发候选装入分片 B；
+    # Apache-2.0 全仓无 ee 分裂，实测 2.5.7）。只用 SDK 本地启发式
+    # 指标（src/evaluation/llm_eval.py，track=False + 关分析上报，
+    # 分数落用量单一账本、Space 作用域）；Opik/Langfuse 平台服务端
+    # 均须常驻集群（MySQL/ClickHouse 等）不装，OTel 仍唯一追踪
+    # 权威。锁再生（uv.lock/requirements/SBOM）归合并协调员串行，
+    # 本片只改声明、不碰锁文件（与历批同口径）。
+    "opik>=2.5.0,<3.0.0",
+    # sacrebleu + rouge-score：文本生成指标唯一权威（2026-12-20
+    # oss-niche-be 分片 C 真装入；实测 sacrebleu 2.6.0 / rouge-score
+    # 0.1.2，均 Apache-2.0）。src/evaluation/metrics.py 的 bleu_score /
+    # code_bleu 委托 sacrebleu，rouge_n / rouge_l 委托 rouge-score
+    # （use_stemmer=False）；手写 BLEU/ROUGE/LCS 已删。生产默认依赖
+    # （非 extra）；传递 tabulate/absl-py/nltk 已登记 oss-registry。
+    "sacrebleu>=2.6.0,<3.0.0",
+    "rouge-score>=0.1.2,<0.2.0",
+    # langgraph/langchain* 已于 B-15 整组移除（shadow 循环已删，src/ 零 import）。
     # langfuse 已于 2026-12-17（P0-2）从依赖中移除：唯一引用方是未接线的
     # 遗留包 src/adapters/observability/（自标 LEGACY/NOT WIRED，且用的是
     # 已移除的旧 SDK API），该包已整包删除，src/ 内 langfuse 零 import。
@@ -109,17 +409,51 @@ dependencies = [
     # 该约束来源已不存在；钉死只为“用实测过的版本”，放宽须先跑通 MCP 测试。
     "fastmcp-slim[client,server]==4.0.3",
     "hvac>=2.0.0",
+    # cryptography（Apache-2.0/BSD）：技能分享包 Ed25519 签名/验签唯一
+    # 权威（src/gateway/skill_share.py，V3 提前线 D 分片 C 删手写市场
+    # md5/哈希链面）；声明已在位、锁 50.0.2，无需锁再生。
     "cryptography>=42.0.0",
-    # Web Push 加密/VAPID（2026-12-17 替换审计 16 类）：手写 RFC 8291/
-    # 8292 协议换成熟实现 pywebpush（MPL-2.0，文件级 copyleft，未修改
-    # 其源码；传递 py-vapid MPL-2.0 / http-ece MIT）。旧手写实现保留
-    # 一版，JARVIS_WEBPUSH_BACKEND=legacy 可回退。pywebpush 2.5 要求
-    # cryptography>=47（requirements 已锁 50.0.2，满足）。
+    # pyrage（MIT，rage/Rust age 实现绑定）：备份加密唯一权威
+    # （2026-12-20 备份线真装入 src/backup/age_crypto.py 单出口，
+    # 新备份 age 加密、旧 LHBAK1/LHBAK2 只读解密删新写面；
+    # age 上游 BSD-3-Clause，pyrage 本体 MIT，锁 1.3.0）。
+    "pyrage>=1.3.0,<2.0.0",
+    # Playwright（Apache-2.0）：唯一浏览器自动化引擎（browser_tools /
+    # desktop 面共用），此前只在 deploy-closure extra，产品运行时
+    # 浏览器工具会因缺包不可用，现升运行期依赖。驱动包本身不带
+    # 浏览器二进制：启动依次试自带 chromium → 系统 Edge → Chrome
+    # channel（见 browser_tools._launch），Windows 无自带 chromium
+    # 时走系统 Edge。oss-registry 已登记。
+    "playwright>=1.44",
+    # Web Push 加密/VAPID（2026-12-17 替换审计 16 类，2026-12-19
+    # 全球扩展第十一批分片 A 删旧）：手写 RFC 8291/8292 协议换成熟
+    # 实现 pywebpush（MPL-2.0，文件级 copyleft，未修改其源码）为
+    # 唯一权威，旧手写 legacy 回退已删除（保留一版影子对拍已证
+    # 等价）。py-vapid（MPL-2.0，VAPID 签名）与 http-ece（MIT，
+    # 演练解密）是 src/tasks/webpush.py 直接 lazy import，此前只靠
+    # pywebpush 传递带入，现补直接声明（锁 requirements.txt 已有
+    # py-vapid==1.9.6 / http-ece==1.2.3，锁再生只差直接依赖边，
+    # 归合并协调员）。pywebpush 2.5 要求 cryptography>=47
+    # （requirements 已锁 50.0.2，满足）。
     "pywebpush>=2.5.0",
+    "py-vapid>=1.9.0",
+    "http-ece>=1.2.0",
     # TOTP 设置二维码：segno 是纯 Python 库（BSD-3-Clause，合规可进包），
     # 无 Pillow 也能输出 SVG；缺失时惰性导入失败，前端退到手动输入密钥
     # （见 src/gateway/totp.py qr_svg_data_uri），绝不因此拦住设置。
     "segno>=1.6.0",
+    # zxing-cpp：条码/二维码解码唯一权威（2026-12-20 后端新增第二批
+    # 分片 B 真装入；Apache-2.0，实测 3.2.2，wheel 1.1MiB，单出口
+    # src/common/barcode_decode.py，结果只回文本+格式；生成面仍 segno
+    # 不双写，pyzbar 依赖 zbar LGPL 登记不装）。体积评估：原生轮子
+    # 约 2MB 安装体积、生产 API 路径，入核心依赖不设 extra 分档；
+    # 懒导入，缺失时端点 503 不编结果。锁/SBOM 再生归合并协调员。
+    "zxing-cpp>=3.0.0,<4.0.0",
+    # TOTP 唯一权威（第十九批分片 A）：pyotp 此前只在 [security] extra，
+    # gateway/security 两处手写 RFC 6238 并存。升基础依赖，单出口
+    # src/common/totp_core.py 全委托、删手写 HMAC 回退（锁已有 2.10.0，
+    # 锁再生只差直接依赖边，归合并协调员）。
+    "pyotp>=2.9.0",
     # 密码散列是核心路径（src/security/encryption.py 主路径用 bcrypt；
     # 缺失时才退到 PBKDF2-SHA256），不是可选项：2026-11-13 D 组门禁
     # NO-GO 修复轮把它从 [security] extra 加回基础依赖——新包默认不含
@@ -129,8 +463,7 @@ dependencies = [
     # redis 是 config 里的必填项；qdrant-client 此前只靠传递依赖"碰巧可 import"。
     "redis>=5.0.0",
     "qdrant-client>=1.9.0",
-    # 异步引擎回归测试用 sqlite+aiosqlite 驱动；此前只靠 arize-phoenix /
-    # langgraph-checkpoint-sqlite 传递带入，任一上游去掉它测试就会挂。
+    # 异步引擎回归测试用 sqlite+aiosqlite 驱动（直接声明，不靠传递带入）。
     "aiosqlite>=0.20.0",
     # RestrictedPython：受限执行面（src/plugins/sandbox/backends/restricted_python_backend.py）。
     # 放在**运行期依赖**而非 extras：tests/test_sandbox_restricted_python.py 会真起
@@ -139,17 +472,17 @@ dependencies = [
     # 成本可接受：189KiB 纯 Python，运行期零传递依赖。
     # 许可证 ZPL-2.1（OSI 批准、BSD 同类、无 copyleft 传染），已登记 oss-registry.yaml。
     "RestrictedPython>=8.0",
-    # ---- 以下 4 个是 src/ 的**直接 import**，此前只靠上游传递依赖"碰巧可 import"。
+    # ---- 以下 3 个是 src/ 的**直接 import**，此前只靠上游传递依赖"碰巧可 import"。
     # 由 scripts/verify_dependency_declaration_surface.py 机械化守住：任何 src/ 里
     # 直接 import（含函数内 lazy import）却没在下面声明的第三方包，都会让该门禁变红。
     # 此前 mcp / qdrant-client / aiosqlite 已按同样理由补过；这 4 个是同一批漏网的。
     # 全部只设下界、不设上界，与 requirements.txt 现有锁定解析结果相容。
     #
-    # requests：生产 webhook 告警投递面 src/observability/alerts/sinks.py 的
-    #   `requests.post`，以及 src/ai/providers.py 的 5 处 provider 调用。此前只在
-    #   requirements.txt 里被 hvac / langsmith / opentelemetry 传递带入 —— 生产
-    #   投递面靠传递依赖是运气，不是声明。
-    "requests>=2.28.0",
+    # requests：global29 B16 已删直接声明——src/ 生产面零 import
+    #   （ai/providers、model_discovery、voice、webpush、link_header
+    #   全迁 httpx 单出口 src/common/http_client.py）。requests 仅经
+    #   apprise / requests-toolbelt / requests-oauthlib 等传递依赖
+    #   在锁，oss-registry used:no 登记保留。
     # sqlalchemy：src/integrations/{orm_models,storage}.py 与 src/knowledge/db.py
     #   在**模块顶层** from sqlalchemy import ...（含 ext.asyncio / orm）。
     "sqlalchemy>=2.0.0",
@@ -160,8 +493,31 @@ dependencies = [
     # （chat/avatar/desktop）的帧/心跳/断连层，替代手搓帧
     # （replace9）。此前仅为传递依赖，现为直接 import 须显式声明。
     "sse-starlette>=3.4.0",
+    # apprise（BSD-2-Clause，oss-registry 已登记）：系统告警多渠道
+    # 通知唯一权威（src/observability/alerts/notify_channels.py），
+    # 替换手写单 webhook sink；旧 JARVIS_ALERT_WEBHOOK 自动迁移为
+    # json(s):// 渠道。传递依赖 requests/urllib3/click/PyYAML/certifi
+    # 已在册，新增 requests-oauthlib(ISC)/oauthlib(BSD-3)/markdown
+    # (BSD-3) 同步登记。be-add 分片B 2026-12-20。
+    "apprise>=2.4.0",
+    # keyring：OS 钥匙串唯一权威（2026-12-20 后端新增第二批
+    # 分片 A 真装入；MIT，实测 25.7.0 License-Expression，单出口
+    # src/common/os_keyring.py：生成型 KEK 默认进 Windows
+    # Credential Manager/macOS Keychain/Linux Secret Service，
+    # 不再与密文同目录落 master.key；后端不可用诚实回落文件，
+    # 旧库照旧解锁）。此前已在锁内（py-key-value-aio 传递
+    # keyring==25.7.0，jaraco.*/jeepney/SecretStorage/
+    # pywin32-ctypes 均宽松许可在册），锁再生只差直接依赖边，
+    # 归合并协调员。
+    "keyring>=25.0.0",
     # packaging：src/kernels/plugin/__init__.py 顶层 from packaging.version import
-    #   Version/InvalidVersion（插件版本解析）。
+    #   Version/InvalidVersion（插件版本解析）；src/gateway/skill_import.py
+    #   顶层 from packaging.specifiers import SpecifierSet（技能依赖约束唯一
+    #   判定权威，PEP 440 区间，Apache-2.0 OR BSD-2-Clause）。
+    # packaging（Apache-2.0/BSD）：src/kernels/plugin/__init__.py 顶层
+    #   from packaging.version import Version/InvalidVersion（插件版本
+    #   解析）；技能分享包版本归一/兼容 SpecifierSet 亦归它
+    #   （src/gateway/skill_share.py），不再手写版本比较。
     "packaging>=23.0",
     #
     # ---- 以下 4 个同样是直接 import，但**藏在函数体里**（含 try: 内的缩进块），
@@ -171,22 +527,16 @@ dependencies = [
     #   此前只靠 mcp → pyjwt 传递带入：一个安全边界依赖上游 SDK 的传递链，
     #   是这 4 个里最不该靠运气的一个。
     "pyjwt>=2.15.0",
-    # langchain-core：src/ai/langgraph_workflow.py（messages / runnables）。
-    #   已声明了 langchain / langchain-openai / langchain-community，但
-    #   langchain-core 是本仓**直接 import** 的那个包。
-    "langchain-core>=0.3.0",
-    # psutil：src/observability/metrics.py（主机指标采集）。
+    # psutil：主机/进程指标采样唯一权威（2026-12-19 全球扩展第二十批
+    # 分片 B 扩面：src/common/system_metrics.py 单出口删五处手写回退
+    # resource_steward/system_health/memory_watchdog/metrics/
+    # health_commands 的 loadavg//proc/getrusage/sysconf/os.times 解析；
+    # BSD-3-Clause，锁 requirements.txt psutil==7.2.2 在册，声明已在位
+    # 无需锁再生）。
     "psutil>=5.9.0",
     # pydantic-monty-client（import pydantic_monty）：
     #   src/plugins/sandbox/backends/monty_backend.py —— 受限执行后端。
     "pydantic-monty-client>=0.0.20",
-    # taskiq：src/tasks/{broker,sqlite_broker,registry}.py 与 src/workers/*
-    #   顶层 import（AsyncBroker / Receiver / LabelScheduleSource）。supervisor
-    #   默认拉起 worker + scheduler，缺它队列整段不工作 => 运行期硬依赖。
-    #   MIT，已登记 oss-registry.yaml；requirements.txt 锁定 0.13.0。
-    #   只设下界：本仓用到的 AsyncBroker/kick/listen + AckableMessage 在 0.11+
-    #   已稳定；上界留给上游（若未来破坏这些原语，测试会先红）。
-    "taskiq>=0.11.0",
     # ---- 知识库文件导入（src/knowledge/extractors.py）----
     # pypdf：PDF 文本层提取 + 逐页页码。BSD-3-Clause（PyPI 元数据实测
     #   License-Expression，无 copyleft）。选择它而不是 pymupdf（AGPL，本项目
@@ -196,10 +546,37 @@ dependencies = [
     # python-docx：DOCX 正文与段落 **样式名**（Heading 1..6），正好是结构化
     #   分块需要的标题层级。MIT（包元数据实测 License）。docx2txt 会丢层级，
     #   mammoth 转 HTML 并引入额外依赖。其传递依赖 lxml 为 BSD-3-Clause。
-    # HTML 走标准库 html.parser，不新增第三方依赖，因此不增加许可证面。
+    # HTML 文本提取走 src/common/html_text.py 单出口（lxml.html，
+    # 第二十七批分片 A 真替换手写解析器，lxml 声明见上）。
     # 三者均已登记 oss-registry.yaml；requirements.txt 已锁定实测版本。
     "pypdf>=5.0.0",
+    # pypdfium2：PDF 页图渲染唯一权威（2026-12-20 后端新增第二批
+    # 分片 B 真装入；本体 BSD-3-Clause、PDFium Apache-2.0、文档
+    # CC-BY-4.0 不随运行期面，捆绑原生依赖均为宽松许可、全文随
+    # wheel dist-info/licenses；实测 5.15.2，wheel 3.8MiB，单出口
+    # src/common/pdf_render.py）。分工：文本层 pypdf、渲染 pypdfium2，
+    # pdfium 文本 API 不暴露不双写；扫描 PDF 渲染+OCR、文档预览走
+    # 此面。体积评估：安装约 8MB、知识摄入生产路径，入核心依赖不
+    # 设 extra 分档；懒导入缺失 503。锁/SBOM 再生归合并协调员。
+    "pypdfium2>=5.0.0,<6.0.0",
     "python-docx>=1.1.0",
+    # ---- 文档全格式解析（全球新缺口分片 A，2026-12-19；单一提取出口
+    # src/knowledge/extractors.py，企业 KB 手写 XLSX 解析已删）----
+    # openpyxl：XLSX 只读流式提取。MIT（dist-info 实测 3.1.5；传递
+    #   et-xmlfile MIT）。python-pptx：PPTX 幻灯片/表格/讲者备注。
+    #   MIT（实测 1.0.2；lxml/Pillow 已在树内）。
+    # odfpy：ODT/ODS/ODP。Apache-2.0/GPL/LGPL 多许可中选 Apache-2.0
+    #   原样使用不改源码（实测 1.4.1；传递 defusedxml PSFL，ODF XML
+    #   实体展开被拒）。olefile：MSG 的 OLE/CFB 容器读取，BSD-2-Clause
+    #   （实测 0.47）；主流 extract-msg 为 GPL-3.0 受限不引入，只在其上
+    #   读 MS-OXMSG 文档化的 MAPI 属性流。EML 走标准库 email（PSF-2.0）。
+    #   Apache Tika 需 JVM，按引擎审计维持触发式不引入。
+    # 四者均已登记 oss-registry.yaml；uv.lock/requirements/SBOM 再生归
+    # 合并协调员串行（与既有批次同口径），本片只改声明、不碰锁文件。
+    "openpyxl>=3.1.0",
+    "python-pptx>=1.0.0",
+    "odfpy>=1.4.0",
+    "olefile>=0.47",
     # ---- 2026-11-08 依赖门禁实测漏网的两个直接 import（先报后批后补声明）----
     #
     # anyio：src/gateway/main.py:1432 在启动预热里直接 ``import anyio``
@@ -237,19 +614,79 @@ dependencies = [
     #   他不会、也不该让他弄；模型文件仍按需下载，不随包带走）。
     #   因此放运行期依赖而不是 extras（与 pywebview 同款道理）。
     "sherpa-onnx>=2.0.1",
+    # PyAV：录音解码/下混/重采样唯一权威（2026-12-19 V3 多模态提前线
+    # 分片 A 真替换四份手写 wav 解码+线性插值重采样与两份 ffmpeg
+    # 子进程解码，单出口 src/voice/audio_decode.py，fail-closed 不回退
+    # 手写）。BSD-3-Clause（底层 FFmpeg 库 LGPL-2.1+ 动态链接随 wheel
+    # 分发，NOTICE/SBOM 再生归合并协调员）。此前在 voice extra 声明
+    # （faster-whisper 解码路）但 src 零直 import；唤醒/声纹已是随包
+    # 正式功能，其解码权威与 sherpa 同理必须随包，故升运行期依赖，
+    # voice extra 不再重复声明。钉 14.x：faster-whisper 1.2.1 + av 19
+    # 不兼容（metadata_errors 参数被删，见 src/voice/stt.py 兜底路）。
+    "av>=14,<15",
     # ---- Pillow / numpy：src/ 直接 import，此前只靠传递依赖"碰巧可 import" ----
     # Pillow（import PIL）：src/media/providers.py:32 顶层
     #   `from PIL import Image, ImageDraw, ImageFont`（程序化渲染 + 图片验盘），
-    #   src/media/video.py:17 顶层 `from PIL import Image`。uv.lock 此前已锁
+    #   src/media/video.py:17 顶层 `from PIL import Image`，
+    #   src/ai/knowledge/text.py 图片尺寸唯一权威（第十七批分片 B 删手写
+    #   文件头解析，惰性 import、坏图 fail-closed）；src/common/
+    #   image_format.py 图片格式识别唯一权威（第二十四批分片 B 删
+    #   workbench 头像/desktop_control 画面帧/input_sanitizer 上传检测
+    #   三处手写魔数嗅探，伪造头 fail-closed，knowledge 尺寸面收同一
+    #   单出口）。uv.lock 此前已锁
     #   pillow 13.0.0 作传递依赖，但 pyproject 从未声明 —— 干净环境按声明
     #   安装时缺它会让媒体面收集/导入直接失败（testshard 157 项
     #   ModuleNotFoundError: No module named 'PIL' 实证）。
     # numpy：src/voice/{wake,voiceprint,tts,session,stt}.py 的函数体 lazy import
     #   `import numpy as np`（唤醒/声纹/TTS 的音频数值计算）。同样只靠传递依赖。
+    #   src/common/cosine.py 余弦相似度唯一权威（第十八批分片 B 删
+    #   vector_store/prompt_cache 手写循环、收 voiceprint 版，惰性
+    #   import、损坏向量 fail-closed 0.0）；src/common/percentile.py
+    #   百分位唯一权威（第二十三批分片 B 删 observability 延迟摘要/
+    #   最近秩、evaluation 线性插值、pipelines nearest-rank 四处
+    #   手写，method higher/nearest/linear/inverted_cdf 逐值等价，
+    #   非有限样本 typed error，惰性 import）；src/common/
+    #   descriptive_stats.py 描述统计唯一权威（第二十六批分片 B 删
+    #   ai/ada analyze/detect_anomalies 与 evaluation/human_eval
+    #   mean_aggregation 三处手写 mean/样本 std/median/z-score，
+    #   非有限样本/非法阈值/结果溢出 typed error，惰性 import）。
+    #   声明已在位、无需锁再生。
     # 版本范围与锁定版一致（pillow 13.0.0 / numpy 2.5.4），上界写法仿照
     #   python-dateutil 的 >=2.9.0,<3.0.0。
     "Pillow>=13.0.0,<14.0.0",
     "numpy>=2.5.4,<3.0.0",
+    # watchfiles（MIT，锁 1.3.0）：机会与风险雷达文件事件唯一权威
+    # （src/ai/opportunity_radar.py collect_file_changes awatch 事件
+    # 驱动，事件只作 hint、Go 指纹比对为真相）。此前只作 uvicorn
+    # 传递依赖、src 零 import，本线提升为直接声明，禁靠传递依赖。
+    "watchfiles>=1.3.0,<2.0.0",
+    # phonenumberslite：屏幕隐私区电话号码判定唯一权威（2026-12-19
+    # 下一档 B 真装入；Apache-2.0，Google libphonenumber 官方 lite
+    # 版，实测 5.3M vs 全量 46M；src/common/screen_privacy.py 单
+    # 出口 PhoneNumberMatcher+is_valid_number，不手写电话正则）。
+    # 此前不在锁内：requirements.txt 已手加 pin
+    # phonenumberslite==9.0.45，uv.lock/SBOM/NOTICE 再生归合并协调员。
+    "phonenumberslite>=9.0.0",
+    # 文档生成成熟核心（2026-12-19 后端建议 D 分片 A，Hughes 全部批准；
+    # 单出口 src/documents/generate.py，此前仓内无文档生成面、只有解析面，
+    # 无手写旧面可删）。选型核许可：
+    #   reportlab BSD-3-Clause（PDF 生成唯一权威）；
+    #   openpyxl MIT（XLSX 生成+公式唯一权威；解析面仍走既有
+    #     zipfile+xml_parse，不双写解析）；
+    #   python-pptx MIT（PPTX 生成唯一权威）；
+    #   pysubs2 MIT（SRT/VTT 字幕序列化唯一权威，语音深化分片 A）。
+    # uv.lock/requirements.txt/SBOM/NOTICE 同批再生登记。
+    "reportlab>=4.0.0,<5.0.0",
+    "openpyxl>=3.1.0,<4.0.0",
+    "python-pptx>=1.0.0,<2.0.0",
+    "pysubs2>=1.7.0,<2.0.0",
+    # feedparser（BSD-2-Clause，锁 6.0.14；传递 feedparser-sgmllib
+    # PSF-2.0）：RSS/Atom 解析唯一权威（能力差距分片B 主动监测摄入，
+    # src/ai/rss_monitor.py 单出口，禁手写 feed 解析；2026-07-30
+    # 发布、维护活跃、纯 Python）。此前不在锁内：requirements.txt
+    # 已手加 pin feedparser==6.0.14 + feedparser-sgmllib==2.1.0，
+    # uv.lock 再生见本线日志（失败则归合并协调员）。
+    "feedparser>=6.0.14,<7.0.0",
 ]
 
 # 测试/验证专用依赖（不进运行期依赖，避免 lupa 这种需要编译的扩展拖慢/拖垮
@@ -275,6 +712,20 @@ tests = [
     "pytest-cov>=4.1.0",
     "pytest-xdist>=3.0.0",
 ]
+# 合并门安全扫描工具（能力差距 P0-5，2026-12-20 分片A）：只进开发门禁，
+# 不进运行期 dependencies、不进 requirements.txt，产品运行面零新增。
+# bandit（Apache-2.0）扫 src/ Python 静态、pip-audit（Apache-2.0）审
+# requirements.txt 锁版集合已知漏洞，单一入口 scripts/security_gate.py
+# （密钥面复用 src/common/leak_scan 单出口，不引 gitleaks 二进制，评估
+# 证据见该脚本 docstring）。钉死版本与 CI security job 既有钉版同版：
+# 此前两者只在 CI 里 pip install / uv tool run 钉版、未进声明面，CI 注释
+# 自认「长期应进 dev 依赖组随 lock 一起锁」，本 extra 即该正式化。升级
+# 须 dev extra / security_gate.py 钉版常量 / CI 三处同改并重跑合并门。
+# 本地装：pip install -e .[dev]；未装时门禁回落 uv tool run 钉版隔离跑。
+dev = [
+    "bandit==1.9.4",
+    "pip-audit==2.10.1",
+]
 # 第三个协调后端（etcd）：**不需要额外的 pip 包**。实现走 etcd v3 的 HTTP/JSON
 # gateway（src/distribution/coordination.py 的 _EtcdHttpAdapter，复用运行期已声明的
 # requests），所以这里刻意**不设 [etcd] extra**。原先声明的 etcd3>=0.12.0 已移除：
@@ -291,7 +742,7 @@ tests = [
 # Playwright 是唯一浏览器栈（替换审计 B 第 11 类）：原第二套浏览器驱动
 # 依赖已删除，desktop_control 与本门禁都只走 Playwright。
 deploy-closure = [
-    "playwright>=1.44",
+    # playwright 已升运行期依赖（唯一浏览器引擎），此处不再重复声明。
 ]
 # scripts/ops/audit_console_readability.py 的 WebSocket 客户端（读审计控制台
 # 实时事件流）。**可选**：这条运维脚本把 websockets 当可选导入（缺了就打印
@@ -300,16 +751,42 @@ deploy-closure = [
 ops = [
     "websockets>=12.0",
 ]
-# 密码散列与 TOTP 的强实现。**可选**（惰性 import + 优雅降级）：
-# src/security/encryption.py 的 argon2 主路径缺失时退到 PBKDF2-SHA256，
-# src/security/authentication.py 的 pyotp 缺失时退到手写 HMAC-SHA1 TOTP。
-# 兜底让开发机不装也能跑，但"装没装"必须是声明过的选择而不是环境运气 ——
-# 生产部署想要 argon2id / RFC 6238 真实现时显式 `pip install -e .[security]`。
+# 密码散列的强实现。**可选**（惰性 import + 优雅降级）：
+# src/security/encryption.py 的 argon2 主路径缺失时退到 PBKDF2-SHA256。
+# pyotp 已于第十九批分片 A 升基础依赖（TOTP 唯一权威，不再手写回退）。
 # bcrypt 不在这里：2026-11-13 D 组修复轮把它加回了基础依赖（见上），
 # 因为密码哈希是核心路径、PBKDF2 只是回退。
 security = [
     "argon2-cffi>=23.1.0",
-    "pyotp>=2.9.0",
+]
+# 代码知识图谱 Graphify（2026-12-20 热门审查 POC 通过）：核心依赖含
+# 25 个 tree-sitter 语言包不可拆（实查 graphifyy 0.9.131 元数据），
+# 故裁剪为 optional extra 不进默认安装；src.ai.code_graph 子进程调用，
+# 未装诚实 available=False。Apache-2.0 + MIT 双许可文件实查。
+codegraph = [
+    "graphifyy>=0.9.0,<1.0.0",
+]
+# 工具输出上下文压缩 headroom（2026-12-20 POC 真跑通过裁剪式集成）：
+# headroom-ai==0.46.0（Apache-2.0）声明硬依赖 litellm，全量解析
+# 69 包，compress 管线实测不需要 litellm/ast-grep-cli/hf-xet。
+# 故本体绝不进本 extra（声明即拉 litellm 全家桶，与 model_hub
+# 冲突），改走 packaging/headroom-minimal-requirements.txt 显式
+# 最小依赖清单锁版 + scripts/install_context_compression.py
+# （本体 --no-deps + 下列 9 项，与清单同步；约束抄 0.46.0
+# METADATA 实查）。src.ai.context_compression 单出口，离线写死、
+# 禁止子包 stub 裁剪、Space 隔离原文存储；未装诚实 available=False
+# 回退原文截断。升级须重跑裁剪审
+# docs/compliance/headroom-trim-audit-20261220.md。
+context-compression = [
+    "opentelemetry-api>=1.45.2,<1.46",
+    "tiktoken>=0.5.0",
+    "pydantic>=2.0.0",
+    "click>=8.5.0",
+    "rich>=13.0.0",
+    "pyyaml>=6.0",
+    "tomlkit>=0.15.2,<1.0",
+    "truststore>=0.10.0",
+    "filelock>=4.2.1",
 ]
 # src/ai/providers.py `GoogleProvider.generate()` 惰性导入 `google.genai`
 # （google-genai 新 SDK）。旧版 `google-generativeai` 已从依赖面移除：它把
@@ -356,40 +833,33 @@ migrations = [
 postgres = [
     "psycopg[binary]>=3.2,<4.0",
 ]
-# Redis 任务队列后端（**可选，默认关闭**）：默认 broker 是本地 SQLite
-# （src/tasks/sqlite_broker.py，不需要 Redis/Postgres）。只有显式设置
-# JARVIS_TASK_BROKER=redis 时才需要此 extra；未安装时 build_broker() 抛
-# 明确错误而不是静默降级。taskiq-redis 1.1.0 要求 redis>=6,<7。
-taskiq-redis = [
-    "taskiq-redis>=1.1.0",
-]
-# DBOS pilot（**可选，默认关闭**）：只做「杀进程重启续跑」验证
-# （src/resilience/dbos_pilot.py，见其模块文档）。dbos 3.4.0 的
-# psycopg[binary] 是硬 pip 依赖，但 SQLite system database 模式不需要
-# Postgres 服务，App 有 aiosqlite，本地可跑通。不放进运行期依赖：
-# 不为一个试点拖慢生产安装。
+# DBOS 持久续跑（**可选增强，默认关闭**，2026-12-19 全球扩展第二批
+# 分片 B 试点转正）：workflow 唯一 durable checkpoint 面
+# src/workflow/durable.py（engine/store 仍是 Workflow 唯一权威，
+# DBOS 只补杀进程重启续跑；试点壳与手写 checkpoint.py 已删）。
+# MIT（wheel LICENSE 实读，Copyright DBOS, Inc.）；钉死 ==3.9.0 为
+# 杀进程重启续跑+Space 负测实测版，升级须重跑
+# tests/workflow/test_durable_dbos.py。硬传递依赖 psycopg[binary]
+# 为 LGPL-3.0-only（登记 oss-registry.yaml）；SQLite system
+# database 模式不需要 Postgres 服务（上游明示 SQLite 为
+# development/testing 形态，单机接受此边界）；Conductor 专有件
+# 永不接入。不进运行期依赖：默认安装不背传递依赖。
 dbos = [
-    "dbos>=3.4.0,<4.0",
+    "dbos==3.9.0",
 ]
-# Pydantic AI pilot（**可选，默认关闭**）：类型化单 Agent 适配层试点
-# （src/ai/pydantic_ai_pilot.py，flag JARVIS_PYDANTIC_AI_PILOT_ENABLED
-# 默认关）。MIT（仓 LICENSE 实读，2026-12-17）；钉死 ==2.82.0 为实装
-# 实测版本（TestModel/FunctionModel 结构化输出+延迟审批闭环），上游
-# v2 小版本节奏快，升级须重跑 tests/test_pydantic_ai_pilot.py。
-# 不进运行期依赖：不为试点加重生产安装；不用 Logfire/Gateway。
+# Pydantic AI 结构化输出（**可选增强**，2026-12-19 分片C 试点转正）：
+# 校验唯一真相是 src/ai/structured_output.py 的 PlanTaskSpec/TaskPlan
+# （pydantic 本体已是运行期依赖，默认计划校验路径不依赖本 extra）；
+# 本 extra 只供 build_plan_agent 把同一 TaskPlan 交给 Pydantic AI
+# output_type 在模型调用内校验。MIT（仓 LICENSE 实读，2026-12-17）；
+# 钉死 ==2.82.0 为实装实测版本，上游 v2 小版本节奏快，升级须重跑
+# tests/test_structured_output.py。不进运行期依赖：slim 带 provider
+# SDK/graph 传递依赖，默认安装不为校验背整套 Agent 框架；不用
+# Logfire/Gateway。
 pydantic-ai = [
     "pydantic-ai-slim==2.82.0",
 ]
-# LangGraph 持久 checkpoint 实测（**可选，默认关闭**）：
-# src/ai/langgraph_checkpoint.py，flag JARVIS_LANGGRAPH_CHECKPOINT_ENABLED
-# 默认关。MIT（PyPI 元数据 + wheel LICENSE 实读，2026-12-17）；钉死
-# ==3.2.0 为子进程重启续跑实测版本，升级须重跑
-# tests/test_langgraph_checkpoint.py。传递依赖新增 meteorjson /
-# sqlite-vec（原生扩展，Windows 打包未验）——晋升生产前须先过打包
-# 复核，故不进运行期依赖。证据 docs/langgraph-checkpoint-20261217.md。
-langgraph-checkpoint = [
-    "langgraph-checkpoint-sqlite==3.2.0",
-]
+# langgraph-checkpoint extra 已随 B-15 shadow 删除。
 # 0.4.6 F 组（语音 / OCR / 日历记账）：全部**可选 extra**，不进运行期依赖。
 # 基础包不拉模型、不拉重框架；缺了时各端点返回 503 + 安装提示，不编结果。
 # 许可证（已核实，见 docs/voice-ocr-calendar-mobile.md）：
@@ -404,9 +874,8 @@ langgraph-checkpoint = [
 # 需手动下到 <数据目录>/voice/kokoro/；RapidOCR 模型首次识别自动下载。
 voice = [
     "faster-whisper>=1.2.1,<2.0",
-    # PyAV 钉死 14.x：faster-whisper 1.2.1 + av 19 不兼容（`metadata_errors`
-    # 参数被删，文件路径转写抛 TypeError；见 src/voice/stt.py 的 wav 兜底）。
-    "av>=14,<15",
+    # PyAV 已升运行期依赖（解码唯一权威，见 dependencies 里 sherpa
+    # 旁的注释），此处不再重复声明。
     "kokoro-onnx>=0.4.0",
     "misaki[zh]>=0.9.0",
     # 语音唤醒（0.4.6 语音段）：vosk Apache-2.0、sounddevice MIT。
@@ -438,6 +907,25 @@ calendar = [
 knowledge = [
     "onnxruntime>=1.20",
     "tokenizers>=0.20",
+]
+# 本地小模型离线推理（全球缺口 B）：**可选 extra**，不进运行期依赖
+# （原生轮子体积大，云端/无本地模型用户不该被拖）。llama-cpp-python
+# MIT（llama.cpp 本体 MIT）；GGUF 权重不进仓、不随包带走，用户自备
+# 小模型文件经 JARVIS_LOCAL_MODEL_PATH 指向。未装/未下模型时
+# src/ai/local_model.py 如实分档（engine_missing/model_missing），
+# Ollama 路仍走既有 provider 归一面，不立第二模型权威。
+local-model = [
+    "llama-cpp-python>=0.3",
+]
+# 只读分析报表（2026-12-20 be-add2 分片 C）：duckdb MIT 实测
+# 2.0.1，extra 分档不进默认包；单出口
+# src/common/analytics_query.py 对权限过滤后的用量行做内存
+# 聚合（日×模型/p95），SQLite 用量账本仍唯一真相，duckdb
+# 只聚合不落账、不立第二账本。未装时用量页 analytics 如实
+# unavailable，其余数字不受影响。锁/SBOM/NOTICE 再生归
+# 合并协调员（extra 钉版随锁再生）。
+analytics = [
+    "duckdb>=2.0.0,<3.0.0",
 ]
 
 [project.scripts]

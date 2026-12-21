@@ -1,0 +1,49 @@
+"""Terminal 配置（适配 Hermes terminal_backends/config.py 的本地面）。
+
+云后端（daytona/modal/vercel）、docker/ssh 远程面不在本权威内启用：
+配置里没有它们的开关，传了也拒绝（fail-closed），启用须 Hughes 裁定。
+"""
+from __future__ import annotations
+
+import os
+from dataclasses import dataclass
+
+ENV_VAR = "JARVIS_BOT_TERMINAL_ENABLED"
+SHELL_ENV = "JARVIS_AUTOMATION_SHELL_ENABLED"
+APPROVAL_KIND = "bot_terminal"
+MAX_TIMEOUT_SECONDS = 30.0
+DEFAULT_TIMEOUT_SECONDS = 15.0
+MAX_OUTPUT_BYTES = 65536
+MAX_COMMAND_CHARS = 2000
+MAX_ACTIVE_SESSIONS_PER_BOT = 4
+MAX_HISTORY_ENTRIES = 50
+_TRUE_VALUES = frozenset({"true", "1", "yes", "on"})
+LOCAL_BACKEND = "local"
+
+
+def _flag(name: str, env=None) -> bool:
+    raw = (env or os.environ).get(name, "")
+    return str(raw or "").strip().lower() in _TRUE_VALUES
+
+
+def terminal_enabled(env=None) -> bool:
+    """Per-bot 终端 flag，默认关（本机桌面控制默认关、逐 Space 开的下层闸）。"""
+    return _flag(ENV_VAR, env)
+
+
+def is_shell_enabled(env=None) -> bool:
+    """Owner shell 通道 flag，默认关。"""
+    return _flag(SHELL_ENV, env)
+
+
+@dataclass(frozen=True)
+class TerminalConfig:
+    backend: str = LOCAL_BACKEND
+    max_timeout_seconds: float = MAX_TIMEOUT_SECONDS
+    max_output_bytes: int = MAX_OUTPUT_BYTES
+
+    def __post_init__(self):
+        if self.backend != LOCAL_BACKEND:
+            raise ValueError(
+                f"terminal backend not enabled: {self.backend!r} "
+                "(cloud/docker/ssh backends require a separate ruling)")

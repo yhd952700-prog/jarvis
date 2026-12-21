@@ -111,9 +111,10 @@ jobs:
       # 本身失败会让本步骤红，而不是悄悄退回 skip。
       # No console build step here: the gateway serves the tracked
       # repo-root console/ dist (wb generation, canonical), so the
-      # single-port tests run against it with no build. console-src is
-      # type-checked and built in the build job; the staged output
-      # (console-next/) is exercised by the console-readability job.
+      # single-port tests run against it with no build. The current
+      # frontend (frontend/) is built and type-checked in the
+      # frontend-gates job; the legacy dist is exercised as-is by
+      # the console-readability job.
 
       # 收集完整性门只在 shard 0 跑一次（它自带全量 collect）；其余分片
       # 的收集错误会在 ci_pytest_shard.py 的全量收集阶段同样硬失败。
@@ -299,8 +300,8 @@ jobs:
       # 原因见该行注释——shell=True 为显式 opt-in、默认关闭、经授权契约保护，非意外
       # 漏洞。要收紧只需删掉那行 nosec，该 HIGH 即重新阻断。lint job 处仅作全量采集。
       - name: Install Bandit (gate dependency, pinned)
-        # bandit 不在 uv.lock 声明面：钉版（与 lint/ci-cd 同版），升级须改
-        # 三处并重跑门禁；长期应进 dev 依赖组随 lock 一起锁。
+        # bandit 钉版已进 pyproject dev extra + uv.lock（2026-12-20 能力第二轮
+        # 分片A 语义合并）；CI 仍 pip 钉版装同版，升级须改 dev extra/lock/CI 三处。
         run: python -m pip install --quiet "bandit==1.9.4"
 
       - name: Bandit security gate (HIGH only, blocking)
@@ -334,17 +335,56 @@ jobs:
           # 全传递闭包的钉版清单，pip-audit --no-deps 只审清单本身、不再解析。
           # pip 本身不在清单内，runner 自带老 pip 的无关告警自然消失。
           uv export --frozen --no-dev --no-emit-project --no-hashes -o /tmp/audit-requirements.txt
-          # 非阻断式：与 Trivy(--exit-code 0) / Bandit(|| true) 口径一致 —— pip-audit
-          # 命中漏洞即 exit 1，故必须兜底。待 CI 连跑两轮稳定为 0 后可去掉 `|| true`。
-          # 注：pip-audit 2.10.1 **没有** --exit-code 参数（实测），不要照搬别的工具写法。
+          # 硬门（2026-12-20 转正）：命中未登记漏洞即 exit 1 阻断。
+          # --disable-pip 必加：否则 pip-audit 试装全集、死在 av sdist 构建
+          #（实测），|| true 曾把这个错误冒充成「扫过」。钉版清单直接审。
+          # 基线忽略 orjson 3.13.0 四条 PYSEC（无修复版；loads 两条不可达，
+          # 见 scripts/security_gate.py PIP_AUDIT_IGNORE），升级 orjson 时复查删除。
+          # 注：pip-audit 2.10.1 **没有** --exit-code 参数（实测）。
           uv tool run --from "pip-audit==2.10.1" pip-audit -r /tmp/audit-requirements.txt \
-            --no-deps --progress-spinner off | tee pip-audit-results.txt || true
+            --no-deps --disable-pip --progress-spinner off \
+            --ignore-vuln PYSEC-2026-4403 --ignore-vuln PYSEC-2026-4404 \
+            --ignore-vuln PYSEC-2026-4405 --ignore-vuln PYSEC-2026-4406 \
+            | tee pip-audit-results.txt
 
       - name: Upload pip-audit Results
         uses: actions/upload-artifact@v4
         with:
           name: pip-audit-results
           path: pip-audit-results.txt
+          if-no-files-found: ignore
+
+      # Gitleaks 密钥扫描（2026-12-20 安全门转硬门）：钉版二进制，硬门阻断；
+      # 既有 87 处误报（测试夹具/占位符，src 零处）登记 .gitleaks-baseline.json
+      #（Secret 全 REDACTED），新泄漏即失败。--redact 永不回显密钥值。
+      - name: Install Gitleaks (pinned)
+        run: |
+          curl -sSfL https://github.com/gitleaks/gitleaks/releases/download/v8.24.3/gitleaks_8.24.3_linux_x64.tar.gz | tar -xz gitleaks
+          sudo install -m 0755 gitleaks /usr/local/bin/gitleaks
+          gitleaks version
+
+      - name: Gitleaks secret scan (blocking, baseline-registered)
+        run: |
+          gitleaks detect --no-git --redact --config .gitleaks.toml \
+            --baseline-path .gitleaks-baseline.json \
+            --report-format json --report-path gitleaks-results.json
+
+      - name: Upload Gitleaks Results
+        uses: actions/upload-artifact@v4
+        with:
+          name: gitleaks-results
+          path: gitleaks-results.json
+          if-no-files-found: ignore
+
+      # 统一安全门报告进合并记录（硬门：三扫描任一命中/缺工具/自检未抓假钥即失败）。
+      - name: Security gate summary (blocking)
+        run: python scripts/security_gate.py --hard --self-test-fake-secret
+
+      - name: Upload Security Gate Report
+        uses: actions/upload-artifact@v4
+        with:
+          name: security-gate-report
+          path: security-gate-report/
           if-no-files-found: ignore
 
   # Observability validation job
@@ -983,7 +1023,7 @@ jobs:
   #
   # WHAT verify_deployment_gate_vars REPORTS HERE: now a per-push gate, and its
   # exit 1 is a TRUE verdict, not a host gap. Measured 2026-10-07: 11 findings --
-  # unclassified gate-variable candidates (JARVIS_CONSOLE_DIST,
+  # unclassified gate-variable candidates (console dist env,
   # JARVIS_WORKSPACE_ROOT) plus unarmed seed gates. They are open human
   # decisions about that script's SEED_GATES/ALLOWLIST tables; moving them there
   # is the fix, not loosening this job. Gitignored local artifacts (.env,
@@ -1464,9 +1504,8 @@ jobs:
           echo "$GITHUB_WORKSPACE/.venv/bin" >> "$GITHUB_PATH"
 
       - name: Quick Health Check
-        # RBACManager 不在包根导出面（包根只有 authorization.RbacManager；
-        # legacy RBACManager 已删，真实类在 src.security.rbac 子模块）。
-        run: python -c "from src.security import RbacManager, VaultTransitCrypto; from src.security.rbac import RBACManager; from src.security.abac import ABACEngine; from src.security.rotation import KeyRotationManager, KeyType; from src.integrations.storage import StorageManager, Repository; from src.integrations.vault import VaultClient; from src.plugins.sandbox.backends import SandboxBackendManager; print('All modules load OK')"
+        # B-05：旧 rbac/authorization/abac 引擎已删，包根不再导出 RbacManager。
+        run: python -c "from src.security import VaultTransitCrypto; from src.security.rotation import KeyRotationManager, KeyType; from src.integrations.storage import StorageManager, Repository; from src.integrations.vault import VaultClient; from src.plugins.sandbox.backends import SandboxBackendManager; print('All modules load OK')"
 
   # Build Verification
   build:
@@ -1493,50 +1532,10 @@ jobs:
           echo "$GITHUB_WORKSPACE/.venv/bin" >> "$GITHUB_PATH"
 
       - name: Quick Import Check
-        # RBACManager / CryptoAuditLogger 均不在包根导出面（见
+        # CryptoAuditLogger 不在包根导出面（见
         # src/security/__init__.py：audit_logger 自 2026-11-12 起不从包根
         # 再导出），必须走子模块路径。
-        run: python -c "from src.security import RbacManager, VaultTransitCrypto; from src.security.rbac import RBACManager; from src.security.audit_logger import CryptoAuditLogger; from src.security.abac import ABACEngine; from src.security.rotation import KeyRotationManager, KeyType; from src.integrations.storage import StorageManager, Repository; from src.integrations.vault import VaultClient; from src.plugins.sandbox.backends import SandboxBackendManager; print('All major modules import successfully')"
-
-      # The console (console-src) was never built in CI, so a broken
-      # TypeScript change could reach main unnoticed. Round 76 wires the
-      # 审批中心 panel into the Policy endpoints; tsc is the only thing that
-      # proves the client contract still type-checks against the JSON it reads.
-      # (FULLMARKS P2 consoleos: the frozen os generation is deleted;
-      # the canonical source is console-src/, the shipped dist is
-      # the tracked repo-root console/.)
-      - name: Set up Node
-        uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-          cache: npm
-          cache-dependency-path: console-src/package-lock.json
-
-      - name: Install console dependencies
-        working-directory: console-src
-        run: npm ci
-
-      - name: Type-check and build the console
-        working-directory: console-src
-        run: npm run build
-
-      # Stage the console (verify stage.mjs): vite outDir is ../console-next,
-      # and stage.mjs copies the theme + PWA files from the tracked console/
-      # into console-next/. Promotion to console/ is a coordinator step after
-      # full verification, never a CI write.
-      - name: Stage the console (verify stage.mjs)
-        working-directory: console-src
-        run: node scripts/stage.mjs
-
-      # No lint step in CI: console-src/package.json has a lint script
-      # (`tsc --noEmit`, FULLMARKS Step2-Early E1 §12-1 G6 A(a)) but it is
-      # run by the self-mod gate G6, not as a CI step.
-      # No vitest step: the os generation's 52 files / 566 vitest tests were
-      # deleted with the os tree; console-src/package.json has a test script
-      # (`node --test ../tests/preflight_logic.test.mjs`, E1 §12-1 G6 A(a),
-      # run by gate G6, not as a CI step) covering the two salvaged pure
-      # modules (see tests/preflight_logic.test.mjs and
-      # tests/gateway/test_login_page_copy.py).
+        run: python -c "from src.security import VaultTransitCrypto; from src.security.audit_logger import CryptoAuditLogger; from src.security.rotation import KeyRotationManager, KeyType; from src.integrations.storage import StorageManager, Repository; from src.integrations.vault import VaultClient; from src.plugins.sandbox.backends import SandboxBackendManager; print('All major modules import successfully')"
 
       # The frozen os-generation console source must stay deleted, and no
       # build/packaging script may reference it again.
@@ -1644,30 +1643,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Set up Node
-        uses: actions/setup-node@v4
-        with:
-          # package.json has no `engines` field; pin to 22 to match the Build
-          # Verification job above.
-          node-version: '22'
-          cache: npm
-          cache-dependency-path: console-src/package-lock.json
-
+      # No Node build: ui2 is the sole frontend authority (built and
+      # type-checked in frontend-gates); the legacy console audit
+      # surface is the tracked console/ dist served as-is.
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-
-      - name: Install frontend deps
-        working-directory: console-src
-        run: npm ci
-
-      - name: Build console SPA
-        # stage.mjs builds (vite outDir ../console-next) and copies the theme
-        # + PWA files from the tracked console/ into console-next/; the
-        # gateway below is pointed at console-next/ directly.
-        working-directory: console-src
-        run: node scripts/stage.mjs
 
       - name: Install uv (pinned)
         uses: astral-sh/setup-uv@v6
@@ -1734,7 +1716,6 @@ jobs:
           JARVIS_HUMAN_IDENTITIES_INTEGRITY_KEY: ci-ephemeral-integrity-key
           JARVIS_HUMAN_IDENTITIES_FILE: ${{ runner.temp }}/jarvis/human_identities.json
           JARVIS_AUTH_SECRETS_FILE: ${{ runner.temp }}/jarvis/ci_auth_secrets.json
-          JARVIS_CONSOLE_DIST: ${{ github.workspace }}/console-next
         run: |
           python -m uvicorn src.gateway.main:app --host 127.0.0.1 --port 8099 --log-level warning &
           echo $! > /tmp/gw.pid
@@ -1776,6 +1757,55 @@ jobs:
           path: /tmp/audit-out
           if-no-files-found: ignore
 
+  # 前端常驻门（fe-suggest-d 分片A，2026-12-19）：性能预算 + 视觉回归。
+  # 唯一权威 scripts/frontend_gates.py + frontend/gates/perf-budget.json +
+  # frontend/gates/visual-baseline/（manifest 登记哈希）。超预算、新增视觉
+  # 差异、基线未登记改动一律红，并经 gate-check needs 阻断合并。
+  # Playwright 复用 deploy-closure extra 锁版（仓内唯一浏览器栈），
+  # Pillow 为核心依赖；不引入第二套像素对比/预算工具。
+  frontend-gates:
+    name: Frontend Gates (perf budget + visual regression)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Build islands (canonical, fresh bundle for budget + shots)
+        working-directory: frontend
+        run: |
+          npm ci
+          npm run build:islands
+          npm run typecheck
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install uv (pinned)
+        uses: astral-sh/setup-uv@v6
+        with:
+          version: "0.13.13"
+      - name: Install Python deps (locked, Playwright via deploy-closure)
+        run: |
+          uv sync --frozen --no-dev --extra deploy-closure
+          echo "$GITHUB_WORKSPACE/.venv/bin" >> "$GITHUB_PATH"
+          .venv/bin/python -m playwright install --with-deps chromium
+      - name: Performance budget gate (fail-closed)
+        run: python scripts/frontend_gates.py budget
+      - name: Visual regression gate (desktop 1440 + mobile 390)
+        run: python scripts/frontend_gates.py visual --shots-dir /tmp/frontend-gate-shots
+      - name: Upload gate screenshots on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: frontend-gate-screenshots
+          path: /tmp/frontend-gate-shots
+          if-no-files-found: ignore
+
 # Go/No-go gate: Only deploy when P0 gates pass.
 # Actual image build + deploy is owned by ci-cd.yml (the CD pipeline),
 # so ci.yml intentionally contains no deploy jobs to avoid duplicate
@@ -1783,7 +1813,7 @@ jobs:
   gate-check:
     name: P0 Gate Check
     runs-on: ubuntu-latest
-    needs: [test, security, observability, lockfile]
+    needs: [test, security, observability, lockfile, frontend-gates]
     # 已修复：原先这里额外追加了 `&& github.ref_name == github.event.repository.default_branch`。
     # 由于默认分支（wip/liuhao-x-evolve）与工作分支（p36）不同，该条件**恒不成立**，
     # 导致这道 P0 Go/No-Go 聚合门禁声明了却从未执行——即「连红都不报」，比报红严重得多。
@@ -1842,6 +1872,13 @@ jobs:
         with:
           upstream-name: lockfile
           upstream-result: ${{ needs.lockfile.result }}
+
+      # 前端常驻门红/取消同样不许静默 SKIP P0 聚合门。
+      - name: CRITICAL-5 gate watchdog (frontend-gates)
+        uses: ./.github/actions/ci-gate-watchdog
+        with:
+          upstream-name: frontend-gates
+          upstream-result: ${{ needs.frontend-gates.result }}
 
       - name: Set up Python
         # 上游红时 watchdog 先失败, 本步仍须真跑留证据(门结论不变)。

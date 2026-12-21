@@ -15,11 +15,10 @@ from dataclasses import dataclass, field
 from enum import Enum
 from abc import ABC, abstractmethod
 
-from .memory_system import MemoryService, Memory, MemoryType  # noqa: F401  (re-export)
 
 #: mem0（及其传递依赖 openai / qdrant_client）**按需**导入，绝不在模块导入期拉起。
 #: 实测：冷进程 ``import src.knowledge.memory`` 曾因这条链花 8.4 秒，而所有
-#: 真实调用方（``src/ai/goal_task_graph.py``、``src/ai/langgraph_workflow.py``、
+#: 真实调用方（``src/ai/goal_task_graph.py``、
 #: ``src/ai/employee.py``）用的都是 ``use_mem0=False`` —— 于是"点了执行才卡 8 秒"
 #: 的代价买回来一个根本不会用到的后端。缓存三种结果（可用类 / 不可用 / 未探明），
 #: 同一进程只探明一次。
@@ -73,10 +72,9 @@ except ImportError:
         return _decorator
 
 
-# --- Memory System refactor (DB-backed MemoryService) ---
-# Completed 2026-09-15. Kept separate from the Mem0-compatible MemoryManager
-# API above so existing callers (src/ai/*) and tests/test_knowledge_memory.py
-# keep working. Re-exported at the top of this module for convenience.
+# 旧 DB-backed MemoryService（memory_system/db/contracts）已于
+# 2026-12-19 退役删除：无生产写入方、仅 re-export 与测试引用；
+# agent 运行记忆唯一权威为 kernels/memory（B-11）。
 
 
 class MemoryTier(Enum):
@@ -713,31 +711,6 @@ class MemoryManager:
             stats["total"] += len(items)
         return stats
 
-    @observe("memory.consolidate")
-    def consolidate(self) -> Dict[str, int]:
-        """
-        Memory consolidation: promote important working/episodic memories
-        to semantic/procedural tiers based on access patterns and importance.
-        """
-        promoted = 0
-        # Promote high-importance working memories to episodic
-        working = self.get_tier_memories(MemoryTier.WORKING)
-        for item in working:
-            if item.importance > 0.7 or item.access_count > 5:
-                item.tier = MemoryTier.EPISODIC
-                self.backend.update(item)
-                promoted += 1
-
-        # Promote high-access episodic to semantic
-        episodic = self.get_tier_memories(MemoryTier.EPISODIC)
-        for item in episodic:
-            if item.importance > 0.8 or item.access_count > 20:
-                item.tier = MemoryTier.SEMANTIC
-                self.backend.update(item)
-                promoted += 1
-
-        return {"promoted": promoted}
-
     def export_memories(self, tier: Optional[MemoryTier] = None) -> List[Dict[str, Any]]:
         """Export memories for backup/migration"""
         items = []
@@ -821,8 +794,7 @@ if __name__ == "__main__":
     stats = mm.get_stats()
     print(f"\nMemory stats: {stats}")
 
-    # Consolidation
-    result = mm.consolidate()
-    print(f"\nConsolidation: {result}")
+    # 记忆整理唯一权威在 kernels/memory 睡眠整理
+    # （MemoryKernel.sleep_consolidate），此处不再自带手写晋升面。
 
     print("\n✅ MemoryManager test passed")

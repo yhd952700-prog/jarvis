@@ -1,0 +1,295 @@
+"""熔断判定唯一权威（trigger 分片A，2026-12-19 Hughes 令装入）。
+
+底座 pybreaker 1.4.1（BSD-3-Clause，dist-info LICENSE 实测）：状态机、
+连续失败计数、半开成功阈值、冷却后半开全部委托 pybreaker，本模块只做
+适配外壳——参数校验、expected_exceptions 过滤、原异常透传、状态名归一、
+监听转发与健康面快照。禁止再手写熔断状态机第二实现。
+
+语义迁移登记：closed 状态一次成功清零连续失败计数（pybreaker 语义；
+model_gateway router/load_balancer 旧实现为递减 1，现统一清零）。
+ProviderHealthRegistry（指数冷却+全冷却仍全试）语义不同，未并入，
+登记剩余另行立项。
+
+fail-closed：参数非法抛 ValueError；pybreaker 缺失抛 RuntimeError，
+不回落手写状态机。
+"""
+
+from __future__ import annotations
+
+import math
+import threading
+import time
+import weakref
+from typing import Any, Callable, Optional
+
+__all__ = ["BreakerCore", "BreakerShellMixin", "BreakerUnavailable",
+           "breaker_snapshot"]
+
+
+class BreakerUnavailable(RuntimeError):
+    """熔断打开期间的拒绝（适配层统一异常，壳层再翻译为自有类型）。"""
+
+    def __init__(self, name: str = "circuit_breaker"):
+        self.name = name
+        super().__init__(f"Circuit breaker '{name}' is OPEN. Calls are rejected.")
+
+
+class _Excluded(Exception):
+    """非 expected 异常的包装：pybreaker exclude 之，不计数不重置。"""
+
+    def __init__(self, original: BaseException):
+        self.original = original
+        super().__init__(str(original))
+
+
+_registry: "weakref.WeakSet[BreakerCore]" = weakref.WeakSet()
+_registry_lock = threading.Lock()
+
+_STATE_NAMES = {
+    "CircuitClosedState": "closed",
+    "CircuitOpenState": "open",
+    "CircuitHalfOpenState": "half_open",
+    "closed": "closed",
+    "open": "open",
+    "half-open": "half_open",
+    "half_open": "half_open",
+}
+
+
+def _state_name(state: Any) -> str:
+    if isinstance(state, str):
+        raw = state
+    else:
+        raw = getattr(state, "name", None) or type(state).__name__
+    return _STATE_NAMES.get(str(raw), str(raw).lower())
+
+
+def _check_positive_int(name: str, value: Any) -> int:
+    if isinstance(value, bool) or not isinstance(value, int) or value < 1:
+        raise ValueError(f"{name} must be a positive int")
+    return value
+
+
+class BreakerCore:
+    """pybreaker 适配核心：判定唯一权威在 pybreaker，本类只做外壳。"""
+
+    def __init__(
+        self,
+        *,
+        fail_max: int = 5,
+        reset_timeout: float = 30.0,
+        success_threshold: int = 1,
+        expected_exceptions: tuple = (Exception,),
+        name: str = "default",
+        on_state_change: Optional[Callable[[str, str], None]] = None,
+    ):
+        _check_positive_int("fail_max", fail_max)
+        _check_positive_int("success_threshold", success_threshold)
+        if (isinstance(reset_timeout, bool)
+                or not isinstance(reset_timeout, (int, float))
+                or not math.isfinite(float(reset_timeout))
+                or float(reset_timeout) <= 0):
+            raise ValueError("reset_timeout must be a positive number")
+        if (not isinstance(expected_exceptions, tuple)
+                or not expected_exceptions
+                or not all(isinstance(e, type) and issubclass(e, BaseException)
+                           for e in expected_exceptions)):
+            raise ValueError("expected_exceptions must be a non-empty tuple of exception types")
+        try:
+            import pybreaker
+        except Exception as exc:  # fail-closed，不回落手写状态机
+            raise RuntimeError("pybreaker unavailable for circuit breaking") from exc
+
+        self.name = str(name)
+        self.fail_max = fail_max
+        self.reset_timeout = float(reset_timeout)
+        self.success_threshold = success_threshold
+        self._expected = expected_exceptions
+        self._on_state_change = on_state_change
+        self._opened_at: Optional[float] = None
+        self._lock = threading.RLock()
+        core = self
+
+        class _Listener(pybreaker.CircuitBreakerListener):
+            def state_change(self, cb, old_state, new_state):  # noqa: ANN001
+                old, new = _state_name(old_state), _state_name(new_state)
+                if new == "open":
+                    core._opened_at = time.monotonic()
+                if old != new and core._on_state_change is not None:
+                    try:
+                        core._on_state_change(old, new)
+                    except Exception:  # noqa: BLE001 监听失败不反噬熔断
+                        pass
+
+        self._cb = pybreaker.CircuitBreaker(
+            fail_max=fail_max,
+            reset_timeout=float(reset_timeout),
+            success_threshold=success_threshold,
+            exclude=[_Excluded],
+            listeners=[_Listener()],
+            name=self.name,
+            throw_new_error_on_trip=False,
+        )
+        self._pybreaker_error = pybreaker.CircuitBreakerError
+        with _registry_lock:
+            _registry.add(self)
+
+    # -- 状态呈现（迁移判定仍归 pybreaker：到期调其 half_open） ----------
+    @property
+    def state(self) -> str:
+        with self._lock:
+            current = _state_name(self._cb.current_state)
+            if (current == "open" and self._opened_at is not None
+                    and time.monotonic() - self._opened_at >= self.reset_timeout):
+                self._cb.half_open()
+                current = _state_name(self._cb.current_state)
+            return current
+
+    @property
+    def fail_counter(self) -> int:
+        return int(self._cb.fail_counter)
+
+    @property
+    def success_counter(self) -> int:
+        return int(self._cb.success_counter)
+
+    def can_execute(self) -> bool:
+        return self.state != "open"
+
+    # -- 调用 ------------------------------------------------------------
+    def call(self, func: Callable, *args: Any, **kwargs: Any) -> Any:
+        executed = []
+
+        def _inner():
+            executed.append(True)
+            try:
+                return func(*args, **kwargs)
+            except BaseException as exc:
+                if isinstance(exc, self._expected):
+                    raise
+                raise _Excluded(exc) from exc
+
+        try:
+            return self._cb.call(_inner)
+        except _Excluded as wrapped:
+            raise wrapped.original
+        except self._pybreaker_error:
+            if executed:  # func 自身抛的同名异常，原样透传
+                raise
+            raise BreakerUnavailable(self.name) from None
+
+    # -- 记账式外壳（router/load_balancer：结果已发生，只记账） ----------
+    def record_failure(self) -> None:
+        with self._lock:
+            if self.state == "open":
+                # 已打开期间再失败：续冷却（旧 router/LB 语义），
+                # 迁移判定仍由 pybreaker open() 执行。
+                self._cb.open()
+                self._opened_at = time.monotonic()
+                return
+            try:
+                self.call(_raise_counted)
+            except _CountedFailure:
+                pass
+
+    def record_success(self) -> None:
+        with self._lock:
+            if self.state == "open":
+                return  # 冷却未到期时的成功不关闸（旧语义）
+            self.call(lambda: None)
+
+    def reset(self) -> None:
+        with self._lock:
+            self._cb.close()
+            self._opened_at = None
+
+
+class _CountedFailure(Exception):
+    pass
+
+
+def _raise_counted():
+    raise _CountedFailure()
+
+
+def breaker_snapshot() -> dict:
+    """健康面快照：只读计数，不摊内部对象。"""
+    with _registry_lock:
+        cores = list(_registry)
+    counts = {"closed": 0, "open": 0, "half_open": 0}
+    open_names = []
+    for core in cores:
+        try:
+            state = core.state
+        except Exception:  # noqa: BLE001 健康面不因单核失败中断
+            continue
+        if state in counts:
+            counts[state] += 1
+        if state == "open" and len(open_names) < 20:
+            open_names.append(core.name)
+    return {
+        "authority": "pybreaker",
+        "total": sum(counts.values()),
+        **counts,
+        "open_names": open_names,
+    }
+
+
+class BreakerShellMixin:
+    """熔断壳属性面唯一权威（backend-five20 分片 B）。
+
+    model_gateway router.CircuitBreaker 与 load_balancer.
+    EndpointCircuitBreaker 此前各写一份相同的 state 映射
+    （closed/open/half_open -> 各自枚举）、state setter
+    （CLOSED 清零 / OPEN 按阈值记失败）、failure_count /
+    success_count 兼容赋值面。判定仍归 BreakerCore/pybreaker；
+    本 mixin 只收壳属性。子类声明 ``_breaker_state_enum`` 与
+    ``_breaker_open_threshold()``，可选 ``_on_breaker_reset()``
+    钩子（load_balancer 清半开簿记）。
+    """
+
+    _core: BreakerCore
+    _breaker_state_enum: Any
+
+    def _breaker_open_threshold(self) -> int:  # pragma: no cover
+        raise NotImplementedError
+
+    def _on_breaker_reset(self) -> None:
+        """CLOSED 赋值后的子类簿记清理（缺省无）。"""
+
+    @property
+    def state(self) -> Any:
+        enum = self._breaker_state_enum
+        return {
+            "closed": enum.CLOSED,
+            "open": enum.OPEN,
+            "half_open": enum.HALF_OPEN,
+        }[self._core.state]
+
+    @state.setter
+    def state(self, value: Any) -> None:
+        enum = self._breaker_state_enum
+        if value == enum.CLOSED:
+            self._core.reset()
+            self._on_breaker_reset()
+        elif value == enum.OPEN:
+            for _ in range(self._breaker_open_threshold()):
+                self._core.record_failure()
+
+    @property
+    def failure_count(self) -> int:
+        return self._core.fail_counter
+
+    @failure_count.setter
+    def failure_count(self, value: int) -> None:
+        # 兼容旧赋值面：只接受清零（判定归 pybreaker，不手写计数）。
+        if value == 0:
+            self._core.reset()
+
+    @property
+    def success_count(self) -> int:
+        return self._core.success_counter
+
+    @success_count.setter
+    def success_count(self, value: int) -> None:
+        pass  # 判定归 pybreaker，旧赋值面保留为无操作

@@ -474,3 +474,55 @@ def test_file_manifest_round_trip_and_duplicate_rejection(tmp_path: Path) -> Non
     duplicated = entries + [entries[0]]
     with pytest.raises(Exception):
         normalize_entries(duplicated, context="t")
+
+
+def test_dual_engine_strict_prune_removes_dotfiles_and_lock_suffixes(
+    tmp_path: Path,
+) -> None:
+    """双引擎三根是精确集：点文件/锁后缀旧件不得靠通用豁免残留混跑。
+
+    sidecar/.nvmrc 是真实随包点文件；新版若移除它（或留下 .lock/
+    .pyc 类旧件），通用 _stale_candidate 的点文件/后缀豁免此前让
+    strict prune 跳过它们，精确集在升级面破功。非 strict 根的
+    点文件（如 config/.env）仍受保护、不删。
+    """
+    app_root = _setup_app(tmp_path / "app")
+    for rel in (
+        "sidecar/src/server.ts",
+        "sidecar/.nvmrc",
+        "sidecar/stale.lock",
+        "go-engine/bin/jarvis-go-engine.exe",
+        "go-engine/bin/.stale",
+        "runtime-node/node.exe",
+        "runtime-node/stale.pyc",
+        "config/.env",
+    ):
+        path = app_root / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("x", encoding="utf-8")
+
+    release_dir = tmp_path / "releases"
+    release_dir.mkdir()
+    manager = _manager(app_root, release_dir)
+    try:
+        pruned = manager._prune_stale_files(
+            [
+                "sidecar/src/server.ts",
+                "go-engine/bin/jarvis-go-engine.exe",
+                "runtime-node/node.exe",
+                "pyproject.toml",
+            ]
+        )
+    finally:
+        manager.close()
+
+    for rel in (
+        "sidecar/.nvmrc",
+        "sidecar/stale.lock",
+        "go-engine/bin/.stale",
+        "runtime-node/stale.pyc",
+    ):
+        assert not (app_root / rel).exists(), f"strict 根旧件残留：{rel}"
+        assert rel in pruned["deleted"]
+    assert (app_root / "sidecar/src/server.ts").is_file()
+    assert (app_root / "config/.env").is_file(), "非 strict 根点文件被误删"

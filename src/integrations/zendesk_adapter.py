@@ -266,16 +266,8 @@ class ZendeskAdapter(BaseIntegrationAdapter):
             self._status = ConnectionStatus.ERROR
             raise self._handle_error(f"Connection error: {e}")
 
-    def disconnect(self) -> bool:
-        """Disconnect from Zendesk."""
-        self._status = ConnectionStatus.DISCONNECTED
-        self._current_user_id = None
-        self._session = None
-        self._logger.info("Disconnected from Zendesk")
-        return True
-
-    def is_connected(self) -> bool:
-        return self._status == ConnectionStatus.CONNECTED
+    _disconnect_label = 'Zendesk'
+    _disconnect_resets = {"_current_user_id": None, "_session": None}
 
     def get_status(self) -> IntegrationStatus:
         return self._build_status({
@@ -283,14 +275,8 @@ class ZendeskAdapter(BaseIntegrationAdapter):
             "subdomain": self._subdomain,
         })
 
-    def test_connection(self) -> bool:
-        try:
-            if not self.is_connected():
-                return False
-            result = self._api_call("GET", "users/me")
-            return "user" in result
-        except Exception:
-            return False
+    _probe_args = ('GET', 'users/me')
+    _probe_key = 'user'
 
     # ------------------------------------------------------------------
     # Tickets
@@ -473,11 +459,7 @@ class ZendeskAdapter(BaseIntegrationAdapter):
 
     def delete_ticket(self, ticket_id: int) -> bool:
         """Delete a ticket. Returns True on success."""
-        try:
-            self._api_call("DELETE", f"tickets/{ticket_id}")
-            return True
-        except Exception:
-            return False
+        return self._delete_bool(f"tickets/{ticket_id}")
 
     def get_ticket_count(self, status: Optional[TicketStatus] = None,
                          view_id: Optional[int] = None) -> int:
@@ -633,11 +615,7 @@ class ZendeskAdapter(BaseIntegrationAdapter):
 
     def delete_attachment(self, attachment_id: int) -> bool:
         """Delete an attachment. Returns True on success."""
-        try:
-            self._api_call("DELETE", f"attachments/{attachment_id}")
-            return True
-        except Exception:
-            return False
+        return self._delete_bool(f"attachments/{attachment_id}")
 
     # ------------------------------------------------------------------
     # Users
@@ -711,11 +689,7 @@ class ZendeskAdapter(BaseIntegrationAdapter):
 
     def delete_user(self, user_id: int) -> bool:
         """Delete a user. Returns True on success."""
-        try:
-            self._api_call("DELETE", f"users/{user_id}")
-            return True
-        except Exception:
-            return False
+        return self._delete_bool(f"users/{user_id}")
 
     def search_users(self, query: str,
                      role: Optional[UserRole] = None,
@@ -787,11 +761,7 @@ class ZendeskAdapter(BaseIntegrationAdapter):
 
     def delete_organization(self, org_id: int) -> bool:
         """Delete an organization. Returns True on success."""
-        try:
-            self._api_call("DELETE", f"organizations/{org_id}")
-            return True
-        except Exception:
-            return False
+        return self._delete_bool(f"organizations/{org_id}")
 
     # ------------------------------------------------------------------
     # Search
@@ -1083,29 +1053,6 @@ class ZendeskAdapter(BaseIntegrationAdapter):
         credentials = f"{username}:{password}".encode("utf-8")
         encoded = base64.b64encode(credentials).decode("utf-8")
         return f"Basic {encoded}"
-
-    def _api_call(self, method: str, path: str,
-                  params: Optional[Dict[str, Any]] = None,
-                  json_body: Optional[Dict[str, Any]] = None,
-                  _retry_count: int = 0) -> Any:
-        """Make a Zendesk API call with retry."""
-        try:
-            return self._make_request(method, path, params, json_body)
-        except RateLimitError as e:
-            if _retry_count < self.config.max_retries:
-                wait_time = min(e.retry_after, 60)
-                if wait_time <= 0:
-                    wait_time = 2 ** _retry_count
-                self._logger.info(
-                    "Rate limited, retrying in %.1fs (attempt %d/%d)",
-                    wait_time, _retry_count + 1, self.config.max_retries,
-                )
-                time.sleep(wait_time)
-                return self._api_call(
-                    method, path, params, json_body,
-                    _retry_count=_retry_count + 1,
-                )
-            raise
 
     def _make_request(self, method: str, path: str,
                       params: Optional[Dict[str, Any]],

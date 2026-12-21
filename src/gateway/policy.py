@@ -300,9 +300,10 @@ def _account_revocation_precheck(payload) -> None:
         )
 
 
-#: Roles/permissions that authorise a write. Same vocabulary as the model
-#: management gate (``models.require_model_admin``), so there is one answer to
-#: "who is an administrator" rather than two that can drift apart.
+#: Roles/permissions that authorise a write. The single vocabulary for
+#: "who is an administrator" (``admin_claim_ok`` below); the model
+#: management gate delegates here rather than keeping its own table
+#: (backend-five25, dead ``models.require_model_admin`` deleted).
 _WRITE_ROLES = frozenset({"admin", "administrator", "owner"})
 
 #: Highest human sovereignty scope. The seeded local human carries no
@@ -398,12 +399,35 @@ def _human_claims(payload) -> tuple[str, dict]:
 
 def _is_admin_claim(payload, metadata: dict) -> bool:
     scope = str(metadata.get("scope") or "")
-    if scope not in _KNOWN_SCOPES:
+    # Absent scope is not promoted to L0, but an explicit admin
+    # role/permission is itself the claim (the old models/upgrade
+    # gates accepted it; backend-five25 single authority keeps
+    # that, live-root gate in admin_claim_ok still applies).
+    # Unknown non-empty scope stays fail-closed.
+    if scope and scope not in _KNOWN_SCOPES:
         return False
     claims = _claim_set(getattr(payload, "roles", None)) | _claim_set(
         getattr(payload, "permissions", None)
     )
     return bool(claims & _WRITE_ROLES) or scope in _WRITE_SCOPES
+
+
+def admin_claim_ok(payload) -> bool:
+    """admin 声称唯一判定（backend-five25 单权威）。
+
+    声称（admin/administrator/owner 角色或权限、或 L0 主权范围）
+    还须活树 root：树外 legacy 身份与非 root stale 声称不放行
+    （backend-five24 口径，``space_guard.principal_is_root``）；
+    无树 standalone 与 root 不变。require_admin_principal /
+    require_write_principal / models.require_model_manager 共用，
+    不再各写一份声称表。"""
+    metadata = getattr(payload, "metadata", None)
+    metadata = metadata if isinstance(metadata, dict) else {}
+    if not _is_admin_claim(payload, metadata):
+        return False
+    from .space_guard import principal_is_root
+
+    return principal_is_root(str(getattr(payload, "sub", "") or ""))
 
 
 def require_human_principal(payload=Depends(require_bearer_payload)) -> str:
@@ -428,9 +452,15 @@ def require_admin_principal(payload=Depends(require_bearer_payload)) -> str:
     Used by actions that genuinely change governance state (issuing/revoking
     approval grants, kernel lifecycle, plugin activation) rather than by
     ordinary business operations.
+
+    声称不是活树判定（backend-five24）：账号树内成员正常签发拿不到
+    admin 声称，但树外 legacy 身份（admin/owner 权限、无账号节点）
+    登录仍签得出——有树时还须活节点为 root（space_guard 单权威，
+    与 account_context「树外主体非 root」同口径）；无树 standalone
+    legacy 与 root 不变。
     """
-    subject, metadata = _human_claims(payload)
-    if not _is_admin_claim(payload, metadata):
+    subject, _metadata = _human_claims(payload)
+    if not admin_claim_ok(payload):
         raise HTTPException(
             status_code=403,
             detail=(
@@ -463,23 +493,26 @@ def principal_may_write(principal: str) -> bool:
     account node** (not on token claims, so a permission change bites
     on the next request without waiting for re-login):
 
-    * no account node (legacy / standalone deployment) -- the caller is
-      its own independent root (same convention as ``AccountContext``);
+    * no account node and no account tree (legacy / standalone
+      deployment) -- the caller is its own independent root (same
+      convention as ``AccountContext``); a tree exists but the caller
+      is outside it -- not root, no write (backend-five24);
     * root node -- implicitly holds every grantable scope;
     * member node -- holds one of :data:`_WRITE_PERMISSION_SCOPES`.
 
     The identity kernel being momentarily unavailable fails closed
-    (``False``); callers that already hold an administrative token claim
-    pass through :func:`require_write_principal` before reaching here.
+    (``False``).
     """
     try:
-        from ..kernels.identity import get_identity_manager
+        from ..kernels.identity import get_identity_manager, normalize_principal
 
-        node = get_identity_manager().get_account(str(principal or "").strip())
+        manager = get_identity_manager()
+        node = manager.get_account(
+            normalize_principal(str(principal or "")).strip())
+        if node is None:
+            return not manager.account_nodes()
     except Exception:  # noqa: BLE001 - identity unavailable -> fail closed
         return False
-    if node is None:
-        return True
     if node.is_root:
         return True
     return bool(node.held_scopes() & _WRITE_PERMISSION_SCOPES)
@@ -501,8 +534,10 @@ def require_write_principal(payload=Depends(require_bearer_payload)) -> str:
     (scope L0 via :func:`_is_admin_claim`, or the root node via
     :func:`principal_may_write`).
     """
-    subject, metadata = _human_claims(payload)
-    if _is_admin_claim(payload, metadata):
+    subject, _metadata = _human_claims(payload)
+    # admin 声称须活树 root（admin_claim_ok 单权威）；非 root 声称
+    # 落到活节点写作用域判定，不直接放行。
+    if admin_claim_ok(payload):
         return subject
     if principal_may_write(subject):
         return subject

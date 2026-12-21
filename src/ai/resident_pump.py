@@ -31,9 +31,9 @@ Semantics (spec section 5, first four items only):
 
 Reuse, not reinvention: DispatchQueue (gateway/a2a), TaskLedger
 (gateway/task_ledger), budget (ai/budget), decision approvals
-(gateway/decision_approval). RuntimeLoop/AgentPolicy/AgentMemory
-semantics stay in runtime_loop.py; this pump is the async suspension
-layer that module's docstring said was not yet implemented.
+(gateway/decision_approval). Runtime scope binding (Space/agent/actor) is the Hermes-ported
+core in runtime_scope.py; this pump binds it around every item
+execution and enforces its approval floor.
 """
 
 from __future__ import annotations
@@ -105,6 +105,7 @@ class ResidentPump:
         poll_interval: float = 0.5,
         approval_poll_interval: float = 0.2,
         owner_account_id: str = "",
+        space_id: str = "",
     ) -> None:
         self.bot_id = str(bot_id)
         if queue is None:
@@ -126,6 +127,9 @@ class ResidentPump:
         self.poll_interval = float(poll_interval)
         self.approval_poll_interval = float(approval_poll_interval)
         self.owner_account_id = owner_account_id
+        #: Space this pump serves; empty = global_legacy bucket. An item
+        #: naming a different Space is refused, never executed cross-Space.
+        self.space_id = str(space_id or "").strip()
 
         self.state = "idle"  # idle|running|suspended|stopped
         self.stop_reason: Optional[str] = None
@@ -229,6 +233,7 @@ class ResidentPump:
             "error": None if error is None else str(error),
             "technical_detail": None if detail is None else __import__("json").dumps(detail, ensure_ascii=False, default=str),
             "tasks": item.get("tasks") or [],
+            "priority": item.get("priority"),
             "assignee_id": self.bot_id,
             "assignee_name": self.employee_name,
         }
@@ -338,9 +343,20 @@ class ResidentPump:
     async def _execute(self, item: Dict[str, Any], route: str) -> Dict[str, Any]:
         if self.executor is None:
             raise RuntimeError("no executor bound")
-        out = self.executor(item, route)
-        if inspect.isawaitable(out):
-            out = await out
+        from .runtime_scope import bind_space_scope
+
+        item_space = str(item.get("space_id") or "").strip()
+        if item_space and self.space_id and item_space != self.space_id:
+            raise RuntimeError(
+                f"cross-Space item refused: pump serves {self.space_id!r}, "
+                f"item belongs to {item_space!r}")
+        with bind_space_scope(item_space or self.space_id,
+                              agent_id=self.bot_id,
+                              actor_id=self.owner_account_id or None,
+                              system_reason="resident pump item"):
+            out = self.executor(item, route)
+            if inspect.isawaitable(out):
+                out = await out
         if isinstance(out, dict):
             return out
         return {"status": "completed", "output": out}
@@ -369,6 +385,17 @@ class ResidentPump:
         self._sync_ledger(item, "executing")
         if gid:
             self._tracked[gid] = "running"
+        # Approval floor (Hermes runtime_self_protection): deleting the
+        # interpreter/venv this runtime runs from is never approvable.
+        from .runtime_scope import approval_floor_block
+
+        floor = approval_floor_block(str(item.get("command") or ""))
+        if floor:
+            self._sync_ledger(item, "failed", error=f"approval floor: {floor}",
+                              detail={"stop_reason": "approval_floor"})
+            if gid:
+                self._tracked[gid] = "failed"
+            return "failed"
         tried: List[Dict[str, Any]] = []
         for attempt, route in enumerate(ROUTE_SEQUENCE, start=1):
             try:
@@ -475,7 +502,24 @@ class ResidentPump:
                 item: Optional[Dict[str, Any]] = None
                 level = self._pressure_level()
                 if self._deferred and level != "strained":
-                    item = self._deferred.pop(0)
+                    # deferred 恢复同样按调度序（有效优先级含
+                    # aging、同档 FIFO），不按 defer 先后硬排。
+                    from src.common.task_priority import priority_sort_key
+
+                    def _deferred_key(it: Dict[str, Any]) -> tuple:
+                        epoch = it.get("_submitted_epoch")
+                        if epoch is None:
+                            epoch = it.get("created_at_epoch")
+                        try:
+                            epoch = float(epoch) if epoch is not None else None
+                        except (TypeError, ValueError):
+                            epoch = None
+                        return priority_sort_key(
+                            it.get("priority"), epoch,
+                            str(it.get("id") or ""))
+
+                    item = min(self._deferred, key=_deferred_key)
+                    self._deferred.remove(item)
                     claimed = False
                 else:
                     if level == "strained":
@@ -555,11 +599,7 @@ def build_pump_router() -> Any:
     """FastAPI router for the read-only status surface (S3-4 consumes it)."""
     from fastapi import APIRouter
 
-    router = APIRouter()
-
-    @router.get("/v1/resident-pump/status")
-    def resident_pump_status() -> Dict[str, Any]:
-        return get_pump_status()
+    router = APIRouter(deprecated=True)
 
     return router
 

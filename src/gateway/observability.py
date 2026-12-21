@@ -168,6 +168,11 @@ async def subsystem_readiness(request: Request) -> JSONResponse:
                 {key: value for key, value in subsystem.items()
                  if key not in ("user_message", "technical_detail", "status_label", "display_name")}
             ))
+        # tracing 状态（OTel 唯一权威）：诊断面可读 span 是否真导出，
+        # 只含布尔/类型名，不含端点等配置值。
+        from ..observability.tracing import tracing_status
+
+        body["tracing"] = tracing_status()
         body["status_label"] = status_label(body.get("status"))
         body["user_message"] = (
             "全部子系统运行正常" if report.ready
@@ -279,6 +284,29 @@ def list_alert_rules() -> Dict[str, Any]:
     }
 
 
+@router.get("/observability/api-usage", dependencies=[Depends(require_admin_principal)])
+def api_usage_observation(request: Request) -> Dict[str, Any]:
+    """196 候选 + legacy 面运行时调用观察统计（管理员）。
+
+    只含路由模板计数/零调用清单/观察窗，不含原始路径、载荷与凭证。
+    删除仍走观察后分批删门（零调用证据 + 回归 + Hughes 批准）。
+    """
+    from ..observability.api_usage import get_store, registered_ops
+
+    candidate, legacy = registered_ops(request.app.routes)
+    snapshot = get_store().snapshot(candidate, legacy)
+    # console 退役步2 观察证据与 196/legacy 面同面核销（fe26 片B）：
+    # 双计数此前只有回环 /v1/startup 一个读者，管理员证据面看不到，
+    # 删除门证据两面分离。经挂载时注册的 app.state provider 读同一
+    # 唯一读法（同 startup 先例），本模块零旧包服务模块引用、不增
+    # 退役引用面；未挂载如实 None，不编造双归零。
+    provider = getattr(
+        request.app.state, "legacy_console_observation_provider", None)
+    snapshot["legacy_console_observation"] = (
+        provider() if callable(provider) else None)
+    return snapshot
+
+
 @router.get("/observability/metrics", dependencies=[Depends(require_human_principal)])
 def observability_metrics() -> Dict[str, Any]:
     """Read-only snapshot of the 6 real metric values feeding the alert engine.
@@ -290,12 +318,29 @@ def observability_metrics() -> Dict[str, Any]:
     """
     try:
         from ..observability.metrics import get_metric_collector
+        from ..observability.tracing import tracing_status
 
         snapshot = get_metric_collector().collect_snapshot()
+        tracing = tracing_status()
+        # 系统告警通知状态（Apprise 单一权威）：计数-only，渠道 URL
+        # 含凭证绝不摊（notify_status 只报计数/类型/投递分档）。
+        from ..observability.alerts.notify_channels import notify_status
+
+        notify = notify_status()
+        # 条码解码/PDF 渲染状态（zxing-cpp/pypdfium2 单出口）：
+        # 计数-only，只报引擎可用与版本，不摊文件/结果内容。
+        from src.common.barcode_decode import barcode_status
+        from src.common.pdf_render import pdf_render_status
+
+        media_tools = {
+            "barcode": barcode_status(),
+            "pdf_render": pdf_render_status(),
+        }
     except Exception as exc:  # noqa: BLE001 - never 500 on observability read
         logger.warning("metric snapshot failed: %s", exc, exc_info=True)
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="指标采集暂时不可用，本次读取没有完成。请稍后重试。",
         )
-    return {"metrics": snapshot}
+    return {"metrics": snapshot, "tracing": tracing, "notify": notify,
+            "media_tools": media_tools}

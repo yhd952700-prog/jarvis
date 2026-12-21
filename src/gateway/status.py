@@ -57,6 +57,8 @@ from fastapi import APIRouter, Depends, Request
 from fastapi.responses import JSONResponse
 
 from ..version import APP_VERSION
+from src.common.data_paths import data_dir_or_default as _data_dir
+from src.common.iso_time import parse_iso_datetime
 from .health import (
     _PROCESS_START,
     ProbeTimeout,
@@ -81,14 +83,6 @@ _STATUS_PROBE_TIMEOUT_SECONDS = 10.0
 def _unknown(reason: str) -> dict[str, Any]:
     """取不到数据源时的统一形状：状态 unknown + 原因，不伪装。"""
     return {"status": "unknown", "reason": reason}
-
-
-def _data_dir() -> Path:
-    """数据根目录，与备份页（``src/gateway/a2a.py``）同口径。"""
-    from ..common.data_paths import data_root
-
-    root = data_root()
-    return Path(root) if root else Path("data")
 
 
 def _collect_gateway() -> dict[str, Any]:
@@ -116,6 +110,8 @@ def _collect_scheduler(app: Any) -> dict[str, Any]:
             "running": bool(getattr(scheduler, "running", False)),
             "registered_jobs": list(scheduler.registered_jobs()),
             "by_status": dict(scheduler.stats()),
+            "queue": dict(scheduler.queue_status())
+            if callable(getattr(scheduler, "queue_status", None)) else {},
             "dead_letters": int(scheduler.dead_letter_count()),
         }
     except Exception as exc:  # noqa: BLE001 - 单源失败只污染本字段
@@ -131,10 +127,17 @@ def _collect_queue(scheduler_section: dict[str, Any]) -> dict[str, Any]:
     try:
         by_status = scheduler_section.get("by_status") or {}
         depth = int(by_status.get("pending", 0)) + int(by_status.get("retry_wait", 0))
+        queue = scheduler_section.get("queue") or {}
         return {
             "status": "ok",
             "depth": depth,
             "by_status": dict(by_status),
+            # CAP-18：优先级分布与背压容量，前端排程行同源消费；
+            # 旧 section 无 queue 时如实空 dict，不编零分布冒充。
+            "by_priority": dict(queue.get("by_priority") or {}),
+            "active": int(queue.get("active") or 0),
+            "max_queue": int(queue.get("max_queue") or 0),
+            "critical_reserve": int(queue.get("critical_reserve") or 0),
         }
     except Exception as exc:  # noqa: BLE001 - 单源失败只污染本字段
         return _unknown(f"队列深度计算失败：{type(exc).__name__}: {exc}")
@@ -210,12 +213,12 @@ def _supervisor_state_dir() -> Path:
 def _parse_iso8601(value: Any) -> datetime | None:
     """解析 ISO 8601 时间串（报告的 ``died_at``）；解析失败返回 None。
 
-    与 ``death_report._parse_iso`` 同口径（``Z`` 后缀转 ``+00:00``）。
+    与 ``death_report._parse_iso`` 同口径（iso_time 单出口）。
     """
     if not value or not isinstance(value, str):
         return None
     try:
-        return datetime.fromisoformat(value.replace("Z", "+00:00"))
+        return parse_iso_datetime(value)
     except ValueError:
         return None
 

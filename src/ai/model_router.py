@@ -49,6 +49,7 @@ from src.model_gateway import (
     RegisteredModel,
     RouteResult,
 )
+from src.models.registry import registry_price_per_1k as _registry_price
 
 logger = logging.getLogger("jarvis.ai.model_router")
 
@@ -632,25 +633,6 @@ def _chat_provider_chain(
     return FailoverProvider(providers, labels=labels)
 
 
-def _registry_price(model_name: Optional[str]) -> Optional[float]:
-    """模型注册表里的每 1K token 估算价（与用量账本同一个价格源）。
-
-    未定价/注册表不可用返回 None——调用方必须按「价格未知」处理，
-    绝不拿 0 元当便宜（与 account_usage 的 BUDGET_GUARD 口径一致）。
-    """
-    if not model_name:
-        return None
-    try:
-        from src.models.registry import get_model_registry
-
-        metadata = get_model_registry().get_model(str(model_name))
-        if metadata is None:
-            return None
-        return float(metadata.estimated_cost_per_1k)
-    except Exception:  # noqa: BLE001 - 注册表故障按未定价处理
-        return None
-
-
 def light_mapping_status(
     *,
     visible_to: Optional[List[str]] = None,
@@ -791,12 +773,12 @@ def resolve_light_first_chain(
     return FailoverProvider(providers, labels=labels)
 
 
-def _build_sensitive_local_provider(status, *, visible_to=None, allow_unowned=False, allow_owners=None, allow_env_fallback=True):
+def _build_sensitive_local_provider(status, *, visible_to=None, allow_unowned=False, allow_owners=None):
     """Build ONLY a local Ollama provider for a sensitive task."""
     profiles = catalog_from_store(visible_to=visible_to, allow_unowned=allow_unowned, allow_owners=allow_owners)
     for prof in profiles.values():
         if prof.tier == ModelTier.LOCAL and str(prof.provider).lower() == ProviderType.OLLAMA:
-            return resolve_provider(prof.model_id, visible_to=visible_to, allow_unowned=allow_unowned, allow_owners=allow_owners, allow_env_fallback=allow_env_fallback)
+            return resolve_provider(prof.model_id, visible_to=visible_to, allow_unowned=allow_unowned, allow_owners=allow_owners)
     model = status.models[0] if status.models else "qwen2.5:3b"
     return ProviderFactory.create_provider(ProviderType.OLLAMA, name="jarvis-assistant", model=model, api_key="[REDACTED]")
 
@@ -808,7 +790,6 @@ def provider_for_task(
     visible_to: Optional[List[str]] = None,
     allow_unowned: bool = False,
     allow_owners: Optional[List[str]] = None,
-    allow_env_fallback: bool = True,
     light_first: bool = False,
     sensitivity: Any = None,
     metadata: Optional[Dict[str, Any]] = None,
@@ -837,7 +818,7 @@ def provider_for_task(
             record_audit({"event": "sensitive_task_held", "status": SensitiveTaskHeldError.status, "ollama_state": status.state.value, "task_type": task_type})
             raise SensitiveTaskHeldError(status)
         record_audit({"event": "sensitive_task_routed_local", "ollama_state": status.state.value, "model": status.models[0] if status.models else None, "task_type": task_type})
-        return _build_sensitive_local_provider(status, visible_to=visible_to, allow_unowned=allow_unowned, allow_owners=allow_owners, allow_env_fallback=allow_env_fallback)
+        return _build_sensitive_local_provider(status, visible_to=visible_to, allow_unowned=allow_unowned, allow_owners=allow_owners)
     if model_id:
         logger.info("model routing skipped: explicit model_id=%s", model_id)
         return resolve_provider(
@@ -845,7 +826,6 @@ def provider_for_task(
             visible_to=visible_to,
             allow_unowned=allow_unowned,
             allow_owners=allow_owners,
-            allow_env_fallback=allow_env_fallback,
         )
 
     if _routing_disabled():
@@ -854,7 +834,6 @@ def provider_for_task(
             visible_to=visible_to,
             allow_unowned=allow_unowned,
             allow_owners=allow_owners,
-            allow_env_fallback=allow_env_fallback,
         )
 
     # 聊天必须与界面上「设为默认」一致：默认模型先跑，失败按顺序依次回落。
@@ -898,7 +877,6 @@ def provider_for_task(
             visible_to=visible_to,
             allow_unowned=allow_unowned,
             allow_owners=allow_owners,
-            allow_env_fallback=allow_env_fallback,
         )
 
     selected = result.selected_model
@@ -907,7 +885,6 @@ def provider_for_task(
         visible_to=visible_to,
         allow_unowned=allow_unowned,
         allow_owners=allow_owners,
-        allow_env_fallback=allow_env_fallback,
     )
     # 非聊天任务以前只拿到单个路由结果：主模型一挂整个任务就挂。把路由
     # 自带的 fallback_models 也解析成 FailoverProvider 链（与聊天链同一套
@@ -928,7 +905,6 @@ def provider_for_task(
                         visible_to=visible_to,
                         allow_unowned=allow_unowned,
                         allow_owners=allow_owners,
-                        allow_env_fallback=False,
                     )
                 except Exception as exc:  # noqa: BLE001 - 备用项不可解析只跳过
                     logger.info(
@@ -986,23 +962,13 @@ def get_provider_for_task(task_type: Optional[str] = None, **overrides: Any) -> 
         )
         return get_provider()
 
-    provider = provider_type_for(result)
-    configured = (os.environ.get("AI_PROVIDER_TYPE") or ProviderType.MOCK).lower()
-    if provider == configured:
-        return get_provider()
-
-    model = result.selected_model.model_name
-    key = (
-        os.environ.get(f"AI_PROVIDER_{provider.upper()}_KEY")
-        or os.environ.get("AI_PROVIDER_KEY", "")
-    )
-    if provider not in (ProviderType.MOCK, ProviderType.OLLAMA):
-        if not key or key == "[REDACTED]":
-            raise RuntimeError(
-                f"model router selected provider {provider!r} but no API key is "
-                f"configured; set AI_PROVIDER_{provider.upper()}_KEY (fail-closed)."
-            )
-    name = os.environ.get("AI_PROVIDER_NAME", "jarvis-assistant")
-    return ProviderFactory.create_provider(
-        provider, name=name, model=model, api_key=key or "[REDACTED]"
-    )
+    # B23 env 兜底真清：路由选中的模型只从注册表取凭证；
+    # 不在注册表即 fail-closed，绝不读 AI_PROVIDER_*_KEY 顶上。
+    try:
+        return resolve_provider(result.selected_model.model_id)
+    except Exception as exc:
+        raise RuntimeError(
+            f"model router selected {result.selected_model.model_id!r} "
+            "but it is not in the model registry; configure it in "
+            "model management (fail-closed, no env key fallback)."
+        ) from exc

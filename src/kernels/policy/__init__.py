@@ -25,12 +25,13 @@ ENFORCEMENT (hard-deny) is a SEPARATE, deployment-controlled concern:
 - Provide audit trail for all decisions
 """
 from __future__ import annotations
-from src.kernels._base import KernelLifecycle, KernelStateError, is_servable
+from src.kernels._base import Kernel, KernelLifecycle, is_servable
 from src.kernels._crosscutting import kernel_action
 
 from dataclasses import dataclass, field
 from datetime import datetime
 from src._time import utc_now
+from src.common.dot_path import MISSING, resolve_dot_path
 from enum import Enum
 from typing import Any, Dict, List, Optional
 import threading
@@ -192,7 +193,7 @@ INTERNAL_SERVICE_ALLOWED_ACTIONS: frozenset = frozenset({
     "policy.evaluate",
     "policy.unregister_rule",
     # identity: the kernel creates working identities for agents it spawns
-    # (agent_factory / jarvis / network_gateway) and seeds child identities.
+    # (agent_bindings / jarvis / network_gateway) and seeds child identities.
     # Operational identity lifecycle, NOT a permission grant -- the created
     # identity carries only the scope the caller assigns; the service's own
     # authority still comes solely from this allow-list (grant/revoke
@@ -245,6 +246,7 @@ INTERNAL_SERVICE_DENIED_ACTIONS: frozenset = frozenset({
     # require_human_principal, so default_deny + human_sovereignty is exactly
     # the intended gate.
     "memory.auto_cleanup",
+    "memory.sleep_consolidate",
     "memory.delete_by_key_prefix",
     # 精确删除单条记忆（画像纠正）同样是不可逆的用户数据删除，且外部入口
     # 只有 require_human_principal 的 DELETE /v1/profile/facts|preferences/{key}；
@@ -390,19 +392,20 @@ class PolicyCondition:
         return missing
 
     def _get_nested(self, obj: Dict[str, Any], path: str) -> Any:
-        """Get nested attribute using dot notation."""
-        keys = path.split('.')
-        current = obj
-        for key in keys:
-            if isinstance(current, dict):
-                current = current.get(key)
-            elif hasattr(current, key):
-                current = getattr(current, key)
-            else:
-                return None
-            if current is None:
-                return None
-        return current
+        """Get nested value using dot notation (dict-only).
+
+        Traversal is owned by the jsonpointer sole authority via
+        ``src.common.dot_path.resolve_dot_path`` (global-expansion
+        batch 15 shard B; the previous hand-written loop was the
+        fourth ``split(".")`` traversal in src). Its non-dict branch
+        resolved object attributes, so ``a.__class__`` / ``a.upper``
+        matched EXISTS against scalar context values -- attribute
+        leakage in a policy decision point. Contexts are plain dicts,
+        so non-dict values now fail closed as missing. Present
+        ``None`` and missing both read as ``None``, as before.
+        """
+        value = resolve_dot_path(obj, path)
+        return None if value is MISSING else value
 
 
 @dataclass
@@ -572,7 +575,7 @@ def _rule_matches(rule: "PolicyRule", context: Dict[str, Any]) -> bool:
     return rule.matches(context)
 
 
-class PolicyEngine:
+class PolicyEngine(Kernel):
     """Policy evaluation engine (ABAC) -- the system's policy DECISION POINT.
 
     This engine evaluates registered rules and returns an ALLOW/DENY verdict
@@ -1379,22 +1382,6 @@ class PolicyEngine:
                 },
                 "by_scope": {s.value: sum(1 for r in self._rules.values() if r.scope == s) for s in PolicyScope},
             }
-
-    def initialize(self) -> None:
-        self.lifecycle = KernelLifecycle.READY
-
-    def shutdown(self) -> None:
-        self.lifecycle = KernelLifecycle.STOPPED
-
-    def pause(self) -> None:
-        if self.lifecycle not in (KernelLifecycle.READY, KernelLifecycle.UNINITIALIZED):
-            raise KernelStateError(f"cannot pause from {self.lifecycle}")
-        self.lifecycle = KernelLifecycle.PAUSED
-
-    def resume(self) -> None:
-        if self.lifecycle is not KernelLifecycle.PAUSED:
-            raise KernelStateError(f"cannot resume from {self.lifecycle}")
-        self.lifecycle = KernelLifecycle.READY
 
 
 # Global policy engine instance

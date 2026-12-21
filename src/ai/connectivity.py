@@ -22,6 +22,16 @@ Auto-recovery: ``ConnectivityMonitor.status()`` re-probes when the cached
 result is older than ``max_age_seconds`` (default 30 s), so a restored
 link flips the mode back to ``online`` without a restart or a manual
 toggle.
+
+Dual-engine split (sixty-eighth A): the connectivity *judgement*
+(probe result shaping, cache freshness, probe target choice) lives
+ONLY in the TS core ``sidecar/src/connectivity-status.ts`` (IPC
+``connectivity.status``, global_legacy envelope, fail-closed). This
+module is the adapter: the probe callable / TCP socket, monotonic
+timing, cache state, env values and exception text stay Python
+single truth; only typed facts cross IPC. Core unavailable raises --
+no online/offline verdict is fabricated, and a core failure on the
+default TCP probe path propagates instead of masquerading as offline.
 """
 
 from __future__ import annotations
@@ -30,8 +40,8 @@ import os
 import socket
 import threading
 import time
-from datetime import datetime, timezone
 from typing import Any, Callable, Dict, Optional
+from src._time import utc_now_iso_z as _now_iso
 
 DEFAULT_PROBE_HOST = "1.1.1.1"
 DEFAULT_PROBE_PORT = 443
@@ -39,18 +49,80 @@ DEFAULT_TIMEOUT_SECONDS = 3.0
 DEFAULT_MAX_AGE_SECONDS = 30.0
 
 
-def _now_iso() -> str:
-    return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+# ---------------------------------------------------------------------------
+# Connectivity judgement adapter (dual-engine sixty-eighth A): shape
+# conversion only below -- float kind/value facts, truthiness, and the
+# int(port) conversion outcome. Every decision over those facts is the
+# TS core's; the Python judgement was deleted.
+# ---------------------------------------------------------------------------
+
+def _conn_num_fact(value: float) -> dict[str, Any]:
+    if value != value:
+        return {"kind": "nan", "value": None}
+    if value in (float("inf"), float("-inf")):
+        return {"kind": "inf" if value > 0 else "-inf", "value": None}
+    return {"kind": "finite", "value": value}
+
+
+def _conn_probe_facts(has_probe: bool, failed: bool, truthy: bool,
+                      elapsed_ms: float) -> dict[str, Any]:
+    return {
+        "has_probe": has_probe,
+        "outcome": {"kind": "error" if failed else "ok", "truthy": truthy},
+        "elapsed_ms": _conn_num_fact(elapsed_ms),
+    }
+
+
+def _conn_cache_facts(force: Any, has_last: bool, age: float,
+                      max_age: float) -> dict[str, Any]:
+    return {
+        "force": bool(force),
+        "has_last": has_last,
+        "age": _conn_num_fact(age),
+        "max_age": _conn_num_fact(max_age),
+    }
+
+
+def _conn_target_facts(host_raw: Any, port_raw: Any) -> dict[str, Any]:
+    if port_raw:
+        try:
+            port_fact: dict[str, Any] = {
+                "truthy": True, "value": str(int(port_raw)), "error": None}
+        except Exception as exc:  # noqa: BLE001 - error name is the fact
+            port_fact = {"truthy": True, "value": None,
+                         "error": type(exc).__name__}
+    else:
+        port_fact = {"truthy": False, "value": None, "error": None}
+    return {"host_truthy": bool(host_raw), "port": port_fact}
+
+
+def _conn_raise(verdict: dict[str, Any]) -> None:
+    error = verdict.get("error")
+    if error:
+        raise {"ValueError": ValueError, "TypeError": TypeError,
+               "OverflowError": OverflowError}.get(
+                   error, ValueError)(
+                       f"connectivity conversion failed: {error}")
+
+
+def _conn_call(method: str, facts: dict[str, Any]) -> dict[str, Any]:
+    from src.dual_engine.connectivity_status import (
+        GLOBAL_SPACE,
+        default_client,
+    )
+
+    return default_client().call(method, GLOBAL_SPACE, facts)
 
 
 def _default_probe(timeout: float = DEFAULT_TIMEOUT_SECONDS) -> bool:
     """TCP connect to the configured probe target. True = reachable."""
-    host = os.environ.get("JARVIS_CONNECTIVITY_PROBE_HOST") or DEFAULT_PROBE_HOST
-    try:
-        port = int(os.environ.get("JARVIS_CONNECTIVITY_PROBE_PORT") or DEFAULT_PROBE_PORT)
-    except ValueError:
-        port = DEFAULT_PROBE_PORT
-    sock = socket.create_connection((host, port), timeout=timeout)
+    host_raw = os.environ.get("JARVIS_CONNECTIVITY_PROBE_HOST")
+    port_raw = os.environ.get("JARVIS_CONNECTIVITY_PROBE_PORT")
+    verdict = _conn_call("target", _conn_target_facts(host_raw, port_raw))
+    _conn_raise(verdict)
+    host = host_raw if verdict["host_from"] == "env" else DEFAULT_PROBE_HOST
+    sock = socket.create_connection(
+        (host, int(verdict["port"])), timeout=timeout)
     try:
         return True
     finally:
@@ -61,7 +133,7 @@ def probe_connectivity(
     *,
     timeout: float = DEFAULT_TIMEOUT_SECONDS,
     probe: Optional[Callable[[], bool]] = None,
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     """Run one connectivity probe and return a self-describing result.
 
     ``probe`` is an injectable callable returning True when online
@@ -69,27 +141,32 @@ def probe_connectivity(
     The result never claims more than the probe established.
     """
     started = time.monotonic()
-    online = False
-    detail = ""
+    failed = False
+    truthy = False
+    exc: Optional[Exception] = None
     try:
-        if probe is not None:
-            online = bool(probe())
-            method = "injected"
-        else:
-            online = bool(_default_probe(timeout=timeout))
-            method = "tcp"
-    except Exception as exc:  # noqa: BLE001 - a failed probe is offline, not an error
-        online = False
-        method = "injected" if probe is not None else "tcp"
-        detail = f"probe failed: {exc}"
-    latency_ms = int((time.monotonic() - started) * 1000)
-    if not detail:
-        detail = "reachable" if online else "unreachable"
+        truthy = (bool(probe()) if probe is not None
+                  else bool(_default_probe(timeout=timeout)))
+    except Exception as err:  # noqa: BLE001 - a failed probe is offline
+        from src.dual_engine.computer import ComputerContractError
+
+        if probe is None and isinstance(err, ComputerContractError):
+            raise  # core down is not an offline verdict: fail closed
+        failed = True
+        exc = err
+    elapsed_ms = (time.monotonic() - started) * 1000
+    verdict = _conn_call(
+        "probe",
+        _conn_probe_facts(probe is not None, failed, truthy, elapsed_ms))
+    _conn_raise(verdict)
+    detail_kind = verdict["detail_kind"]
+    detail = (f"probe failed: {exc}" if detail_kind == "failed"
+              else detail_kind)
     return {
-        "online": online,
-        "method": method,
+        "online": verdict["online"],
+        "method": verdict["method"],
         "detail": detail,
-        "latency_ms": latency_ms,
+        "latency_ms": verdict["latency_ms"],
         "checked_at": _now_iso(),
     }
 
@@ -118,12 +195,11 @@ class ConnectivityMonitor:
         """
         with self._lock:
             now = time.monotonic()
-            if (
-                not force
-                and self._last is not None
-                and (now - self._last_monotonic) < self._max_age_seconds
-            ):
-                return dict(self._last)
+            verdict = _conn_call("cache", _conn_cache_facts(
+                force, self._last is not None,
+                now - self._last_monotonic, self._max_age_seconds))
+            if verdict["use_cache"]:
+                return dict(self._last)  # type: ignore[arg-type]
             result = probe_connectivity(timeout=self._timeout, probe=self._probe)
             self._last = result
             self._last_monotonic = now

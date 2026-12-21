@@ -1,12 +1,33 @@
-"""E18 品牌一致性 + tokens 单一来源测试。"""
+"""E18 品牌一致性 + Design Tokens 唯一权威测试（2026-12-19 收敛）。
 
+唯一权威 = ui2-clean/index.html :root（84 变量）；
+design/tokens.json 是其生成镜像；旧 console --jarvis-* 值冻结不变。
+"""
 from __future__ import annotations
 
 import importlib.util
 import json
+import re
 from pathlib import Path
 
+import pytest
+
 ROOT = Path(__file__).resolve().parents[2]
+
+LEGACY = {
+    "--jarvis-accent": "#E8821E",
+    "--jarvis-accent-ink": "#A8540D",
+    "--jarvis-bg": "#FFFFFF",
+    "--jarvis-card": "#F5F5F5",
+    "--jarvis-glacier": "#7FB8D8",
+    "--jarvis-ink": "#1A1A1A",
+    "--jarvis-ink-2": "#5C5C5C",
+    "--jarvis-line": "#E5E5E5",
+    "--jarvis-rail": "#F5F5F5",
+    "--jarvis-space": "16px",
+    "--jarvis-radius": "12px",
+    "--jarvis-font": '-apple-system,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif',
+}
 
 
 def _generator():
@@ -18,37 +39,59 @@ def _generator():
     return module
 
 
+def _root_vars(css: str) -> dict:
+    block = css[css.index(":root{"):]
+    block = block[:block.index("}")]
+    return {n: v.strip() for n, v in re.findall(r"(--[a-zA-Z0-9-]+)\s*:\s*([^;}]+);?", block)}
+
+
 def test_brand_lockup_unchanged_everywhere():
     brand = json.loads((ROOT / "src" / "brand.json").read_text(encoding="utf-8"))
     lockup = f"{brand['name_en']} · {brand['name_zh']}"
     assert lockup == "Jarvis · 贾维斯"
     assert (ROOT / "README.md").read_text(encoding="utf-8").splitlines()[0] == f"# {lockup}"
-    # 无账号墙后锁文在工作台侧栏（Workbench.tsx wb-rail），不在 App.tsx。
-    assert lockup in (ROOT / "console-src" / "src" / "pages" / "Workbench.tsx").read_text(encoding="utf-8")
+    # console 退役步6：旧面 present-only——整面缺席跳过旧 lockup
+    # 核对（ui2 主面品牌由 brand.json/README/design 面钉住），
+    # 旧面在位残缺照报。
+    workbench = ROOT / "console-src" / "src" / "pages" / "Workbench.tsx"
+    if (ROOT / "console-src").is_dir():
+        assert lockup in workbench.read_text(encoding="utf-8")
     assert lockup in (ROOT / "design" / "VISUAL-SPEC.md").read_text(encoding="utf-8")
     site = (ROOT / "design" / "site" / "index.html").read_text(encoding="utf-8")
     assert f"<title>{lockup}</title>" in site
     assert "未发布" in site  # 骨架只本地预览，不冒充已上线
 
 
-def test_tokens_css_and_site_match_single_source():
+def test_tokens_json_is_generated_mirror_of_ui2_root():
     gen = _generator()
-    tokens = gen.load_tokens()
+    html = (ROOT / "ui2-clean" / "index.html").read_text(encoding="utf-8")
+    tokens = gen.extract_ui2_tokens(html)
+    assert len(tokens) == 84
+    assert tokens["--paper"] == "#f4efe4"
+    assert tokens["--ink"] == "#26231c"
+    assert tokens["--ease-out"] == "cubic-bezier(.22,1,.36,1)"
+    mirror = (ROOT / "design" / "tokens.json").read_text(encoding="utf-8")
+    assert mirror == gen.render_tokens_json(tokens)
+    assert json.loads(mirror)["tokens"] == tokens
+    assert gen.main(["--check"]) == 0
+
+
+@pytest.mark.skipif(
+    not (ROOT / "console-src").is_dir(),
+    reason="旧 console 面已退役缺席，冻结 token 旧面核对 present-only 跳过",
+)
+def test_legacy_console_tokens_frozen_unchanged():
     css = (ROOT / "console-src" / "src" / "styles" / "tokens.css").read_text(encoding="utf-8")
-    assert css == gen.render_css(tokens)
+    assert _root_vars(css) == LEGACY
     site = (ROOT / "design" / "site" / "index.html").read_text(encoding="utf-8")
-    assert site == gen.render_site(site, tokens)
-    # 控制台确实 import 了生成物（不是摆设文件）
+    assert _root_vars(site) == LEGACY
+    assert "TOKENS:START" not in site
+    assert "TOKENS:END" not in site
     main_tsx = (ROOT / "console-src" / "src" / "main.tsx").read_text(encoding="utf-8")
     assert "./styles/tokens.css" in main_tsx
-
-
-def test_token_values_match_wave3_canon():
-    tokens = _generator().load_tokens()
-    assert tokens["color"]["accent"] == "#E8821E"
-    assert tokens["color"]["glacier"] == "#7FB8D8"
-    assert tokens["space"] == "16px"
-    assert tokens["radius"] == "12px"
     spec = (ROOT / "design" / "VISUAL-SPEC.md").read_text(encoding="utf-8")
-    for value in tokens["color"].values():
-        assert value in spec  # 规范文档与 tokens 实测一致
+    assert "ui2-clean/index.html" in spec
+    assert "唯一权威" in spec
+    for value in LEGACY.values():
+        if value.startswith("#"):
+            assert value in spec  # 冻结值登记与实盘一致

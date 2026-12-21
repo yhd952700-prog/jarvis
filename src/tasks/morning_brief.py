@@ -30,7 +30,6 @@ U4 简报汇总的是例程结果 / 提醒 / 日程 / 待审批；本模块按�
 from __future__ import annotations
 
 import asyncio
-import json
 import logging
 import os
 import time
@@ -42,7 +41,10 @@ from typing import Any, Callable, Dict, List, Optional
 from zoneinfo import ZoneInfo
 
 from src.common.engines import data_dir
+from src.common.env_parse import env_hour
+from src.tasks.reminder_time import register_daily_job, seed_daily_job
 from src.tasks.briefing import BRIEFING_TIMEZONE
+from src.tasks.dated_archive import DatedArchive
 
 logger = logging.getLogger("jarvis.tasks.morning_brief")
 
@@ -386,52 +388,14 @@ def default_archive_dir() -> Path:
     return data_dir() / "morning_briefs"
 
 
-class MorningBriefArchive:
+class MorningBriefArchive(DatedArchive):
     """简报按日存档 + 运行记录：``YYYY-MM-DD.md`` 与 ``runs.jsonl``。"""
 
     def __init__(self, root: Optional[Path] = None) -> None:
-        self.root = Path(root) if root is not None else default_archive_dir()
+        super().__init__(root, default_archive_dir)
 
-    def save_brief(self, date_str: str, text: str) -> Path:
-        self.root.mkdir(parents=True, exist_ok=True)
-        path = self.root / f"{date_str}.md"
-        path.write_text(text, encoding="utf-8")
-        return path
-
-    def load_brief(self, date_str: str) -> Optional[str]:
-        path = self.root / f"{date_str}.md"
-        if not path.exists():
-            return None
-        return path.read_text(encoding="utf-8")
-
-    def list_dates(self) -> List[str]:
-        if not self.root.exists():
-            return []
-        return sorted(
-            path.stem for path in self.root.glob("*.md") if path.is_file()
-        )
-
-    def record_run(self, record: Dict[str, Any]) -> Path:
-        self.root.mkdir(parents=True, exist_ok=True)
-        path = self.root / "runs.jsonl"
-        with path.open("a", encoding="utf-8") as handle:
-            handle.write(json.dumps(record, ensure_ascii=False) + "\n")
-        return path
-
-    def list_runs(self, limit: int = 50) -> List[Dict[str, Any]]:
-        path = self.root / "runs.jsonl"
-        if not path.exists():
-            return []
-        rows: List[Dict[str, Any]] = []
-        for line in path.read_text(encoding="utf-8").splitlines():
-            line = line.strip()
-            if not line:
-                continue
-            try:
-                rows.append(json.loads(line))
-            except json.JSONDecodeError:
-                continue
-        return rows[-limit:]
+    save_brief = DatedArchive.save
+    load_brief = DatedArchive.load
 
 
 # ==================== 生成 + 投递 + 留痕 ====================
@@ -517,32 +481,14 @@ def run_morning_brief(
 
 
 def brief_hour() -> int:
-    raw = (os.environ.get(BRIEF_HOUR_ENV) or "").strip()
-    if raw:
-        try:
-            value = int(raw)
-        except ValueError:
-            value = DEFAULT_BRIEF_HOUR
-        if 0 <= value <= 23:
-            return value
-    return DEFAULT_BRIEF_HOUR
+    return env_hour(BRIEF_HOUR_ENV, DEFAULT_BRIEF_HOUR)
 
 
 def next_morning_brief_run(now: Optional[datetime] = None) -> datetime:
     """下一个本地时间简报整点（aware datetime；入队时排程器自转 UTC 存库）。"""
-    from src.tasks.reminder_time import local_timezone
+    from src.tasks.reminder_time import next_local_hour_run
 
-    tz = local_timezone()
-    current = now or datetime.now(timezone.utc)
-    if current.tzinfo is None:
-        current = current.replace(tzinfo=timezone.utc)
-    current = current.astimezone(tz)
-    target = current.replace(
-        hour=brief_hour(), minute=0, second=0, microsecond=0
-    )
-    if target <= current:
-        target += timedelta(days=1)
-    return target
+    return next_local_hour_run(brief_hour(), now)
 
 
 def morning_brief_job_key(run_at: datetime) -> str:
@@ -579,24 +525,13 @@ async def execute_morning_brief(scheduler: Any, **payload: Any) -> Dict[str, Any
 
 
 def register_morning_brief_jobs(scheduler: Any) -> List[str]:
-    """注册晨间简报处理器；生成是只读汇总 + 按日存档覆盖，聊天投递不可
-    重复，故不标 reentrant（崩溃后进死信留痕，不冒双份简报）。"""
-
-    async def handler(**payload: Any) -> Dict[str, Any]:
-        return await execute_morning_brief(scheduler, **payload)
-
-    scheduler.register(MORNING_BRIEF_JOB, handler)
-    return scheduler.registered_jobs()
+    """注册每日作业处理器（唯一判定 register_daily_job，backend-five23）；
+    只读+按日存档覆盖、聊天投递不可重复，故不标 reentrant。"""
+    return register_daily_job(scheduler, MORNING_BRIEF_JOB, execute_morning_brief)
 
 
 def seed_morning_brief_jobs(
     scheduler: Any, *, now: Optional[datetime] = None
 ) -> int:
-    """预约下一次晨间简报（不是立刻跑）；同一天重复调用幂等。"""
-    run_at = next_morning_brief_run(now or scheduler.now())
-    return scheduler.enqueue(
-        MORNING_BRIEF_JOB,
-        run_at=run_at,
-        job_key=morning_brief_job_key(run_at),
-        payload={},
-    )
+    """预约下一次每日作业（不是立刻跑）；同一天重复调用幂等。"""
+    return seed_daily_job(scheduler, MORNING_BRIEF_JOB, next_morning_brief_run, morning_brief_job_key, now)

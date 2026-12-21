@@ -19,8 +19,9 @@ from typing import Any, Callable, Dict, List, Optional
 from fastapi import APIRouter, Body, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 
+from src._time import epoch_local_text_or_none as _iso
+from src.common.coded_error import CodedError
 from src.workflow.definition import (
-    DefinitionError,
     NODE_TYPES,
     NODE_TYPE_LABELS,
     builtin_submit_approve_execute_archive,
@@ -28,7 +29,7 @@ from src.workflow.definition import (
 )
 from src.workflow.engine import get_workflow_runtime
 from src.workflow.scheduler import get_workflow_scheduler
-from src.workflow.store import StoreError, get_workflow_store
+from src.workflow.store import get_workflow_store
 
 logger = logging.getLogger(__name__)
 
@@ -86,26 +87,63 @@ def _is_root(viewer: Any) -> bool:
     return bool(real is not None and real.is_root)
 
 
+def _run_space_ok(viewer: Any, run: Dict[str, Any]) -> bool:
+    """运行 Space 成员门（space_guard 单权威）：space-bound 运行
+    非 root 调用者须本人是该 Space 成员——owner/祖先子树命中、
+    被移出成员都不绕门；root/内部无 viewer 不限域，无 Space
+    运行口径不变（routines/tasks 同口径）。"""
+    from .ai_management import _as_viewer
+    from .space_guard import entity_space_member_ok
+
+    real = _as_viewer(viewer)
+    if real is None:
+        return True
+    return entity_space_member_ok(
+        real.principal, run.get("space_id"), is_root=real.is_root)
+
+
+def _definition_space_id(record: Dict[str, Any]) -> str:
+    definition = record.get("definition") or {}
+    return str(definition.get("space_id") or "").strip()
+
+
+def _definition_space_ok(viewer: Any, record: Dict[str, Any]) -> bool:
+    """定义 Space 成员门（与运行同一单权威）：space-bound 定义
+    非 root 调用者须本人是该 Space 成员，owner/子树命中不绕门；
+    无 Space 定义沿既有 owner 口径。"""
+    return _run_space_ok(viewer, {"space_id": _definition_space_id(record)})
+
+
+def _claim_space(viewer: Any, payload: Dict[str, Any],
+                 fallback: str = "") -> str:
+    """保存/新建时认领 Space 绑定：payload 自报或沿用既有绑定。
+
+    非成员自报他 Space 与不存在同形 404（不泄漏存在性）；
+    返回经成员门确认的 space_id（空 = 无 Space 定义）。
+    """
+    claimed = str(payload.pop("space_id", "") or "").strip() or fallback
+    if claimed and not _run_space_ok(viewer, {"space_id": claimed}):
+        raise HTTPException(
+            status_code=404,
+            detail={"code": "workflow_not_found", "message": "流程不存在"},
+        )
+    return claimed
+
+
+def _visible_space_ids(viewer: Any):
+    from .ai_management import _as_viewer
+    from .space_guard import viewer_visible_space_ids
+
+    return viewer_visible_space_ids(_as_viewer(viewer))
+
+
 def _http_from(exc: Exception) -> HTTPException:
-    if isinstance(exc, DefinitionError):
-        return HTTPException(status_code=exc.status_code, detail=exc.detail())
-    if isinstance(exc, StoreError):
-        return HTTPException(status_code=exc.status_code, detail=exc.detail())
+    if isinstance(exc, CodedError):
+        return exc.http_exception()
     status_code = int(getattr(exc, "status_code", 500) or 500)
     code = str(getattr(exc, "code", "workflow_failed") or "workflow_failed")
     message = str(getattr(exc, "detail", None) or getattr(exc, "message", "") or exc)
     return HTTPException(status_code=status_code, detail={"code": code, "message": message})
-
-
-def _iso(value: Any) -> Optional[str]:
-    if value in (None, ""):
-        return None
-    try:
-        from datetime import datetime
-
-        return datetime.fromtimestamp(float(value)).strftime("%Y-%m-%d %H:%M:%S")
-    except (TypeError, ValueError, OSError):
-        return None
 
 
 def _stamp_times(item: Dict[str, Any]) -> Dict[str, Any]:
@@ -145,6 +183,9 @@ def _definition_summary(record: Dict[str, Any]) -> Dict[str, Any]:
         "nodes": nodes,
         "edges": definition.get("edges") or [],
         "variables": definition.get("variables") or {},
+        # 图编辑往返凭据：schema/space 绑定随定义下发，前端只透传。
+        "schema_version": int(definition.get("schema_version") or 1),
+        "space_id": str(definition.get("space_id") or ""),
     }
     return _stamp_times(item)
 
@@ -164,6 +205,8 @@ def _run_summary(run: Dict[str, Any]) -> Dict[str, Any]:
             "inputs": run.get("inputs") or {},
             "owner_account_id": run.get("owner_account_id", ""),
             "submitted_by": run.get("submitted_by", ""),
+            "space_id": run.get("space_id", ""),
+            "durable_state": run.get("durable_state", ""),
             "current_node_id": run.get("current_node_id"),
             "error": run.get("error"),
             "error_code": run.get("error_code"),
@@ -211,7 +254,7 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
     def _require_definition(def_id: str, viewer: Any) -> Dict[str, Any]:
         record = _store().get_definition(def_id)
         owners = _owners_for(viewer)
-        if record is None or (owners is not None and record.get("owner_account_id") not in owners):
+        if record is None or (owners is not None and record.get("owner_account_id") not in owners) or not _definition_space_ok(viewer, record):
             raise HTTPException(
                 status_code=404,
                 detail={"code": "workflow_not_found", "message": f"流程不存在：{def_id}"},
@@ -221,7 +264,7 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
     def _require_run(run_id: str, viewer: Any) -> Dict[str, Any]:
         run = _store().get_run(run_id)
         owners = _owners_for(viewer)
-        if run is None or (owners is not None and run.get("owner_account_id") not in owners):
+        if run is None or (owners is not None and run.get("owner_account_id") not in owners) or not _run_space_ok(viewer, run):
             raise HTTPException(
                 status_code=404,
                 detail={"code": "run_not_found", "message": f"运行实例不存在：{run_id}"},
@@ -232,7 +275,9 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
 
     @router.get("/summary")
     def workflow_summary(viewer: Any = Depends(dependency)) -> Dict[str, Any]:
-        return _store().summary(owners=_owners_for(viewer))
+        return _store().summary(
+            owners=_owners_for(viewer),
+            visible_space_ids=_visible_space_ids(viewer))
 
     @router.get("/node-types")
     def node_types(viewer: Any = Depends(dependency)) -> Dict[str, Any]:
@@ -262,7 +307,8 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
             limit=limit,
             offset=offset,
         )
-        return {"definitions": [_definition_summary(record) for record in records]}
+        visible = [r for r in records if _definition_space_ok(viewer, r)]
+        return {"definitions": [_definition_summary(record) for record in visible]}
 
     @router.post("/definitions", status_code=201)
     def create_definition(
@@ -272,10 +318,14 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
         principal = _viewer_identity(viewer)
         owners = _owners_for(viewer)
         owner = principal or (owners[0] if owners else "")
+        space_id = _claim_space(viewer, payload)
         try:
             definition = normalise_definition(
-                payload, owner_account_id=owner, created_by=principal
+                payload, owner_account_id=owner, created_by=principal,
+                space_id=space_id or None,
             )
+            if space_id:
+                definition["space_id"] = space_id
             record = _store().create_definition(
                 definition, owner_account_id=owner, created_by=principal
             )
@@ -295,13 +345,26 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
         viewer: Any = Depends(dependency),
     ) -> Dict[str, Any]:
         record = _require_definition(def_id, viewer)
+        expected = payload.pop("expected_version", None)
+        if expected is not None and (
+                isinstance(expected, bool)
+                or not isinstance(expected, int) or expected < 1):
+            raise HTTPException(status_code=400, detail={
+                "code": "invalid_expected_version",
+                "message": "expected_version 必须是正整数版本号"})
+        space_id = _claim_space(
+            viewer, payload, fallback=_definition_space_id(record))
         try:
             definition = normalise_definition(
                 payload,
                 owner_account_id=str(record.get("owner_account_id") or ""),
                 created_by=str(record.get("created_by") or ""),
+                space_id=space_id or None,
             )
-            updated = _store().update_definition(def_id, definition)
+            if space_id:
+                definition["space_id"] = space_id
+            updated = _store().update_definition(
+                def_id, definition, expected_version=expected)
         except Exception as exc:  # noqa: BLE001
             raise _http_from(exc)
         return {"definition": _definition_summary(updated)}
@@ -329,12 +392,16 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
         source = copy.deepcopy(record.get("definition") or {})
         source["name"] = (payload.name if payload and payload.name else f"{record.get('name', '')}（副本）")
         principal = _viewer_identity(viewer)
+        space_id = _claim_space(viewer, source)
         try:
             definition = normalise_definition(
                 source,
                 owner_account_id=str(record.get("owner_account_id") or ""),
                 created_by=principal or str(record.get("created_by") or ""),
+                space_id=space_id or None,
             )
+            if space_id:
+                definition["space_id"] = space_id
             created = _store().create_definition(
                 definition,
                 owner_account_id=str(record.get("owner_account_id") or ""),
@@ -363,13 +430,18 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
         viewer: Any = Depends(dependency),
     ) -> Dict[str, Any]:
         raw = payload.get("definition") if isinstance(payload.get("definition"), dict) else payload
+        raw = dict(raw)
         principal = _viewer_identity(viewer)
         owners = _owners_for(viewer)
         owner = principal or (owners[0] if owners else "")
+        space_id = _claim_space(viewer, raw)
         try:
             definition = normalise_definition(
-                raw, owner_account_id=owner, created_by=principal
+                raw, owner_account_id=owner, created_by=principal,
+                space_id=space_id or None,
             )
+            if space_id:
+                definition["space_id"] = space_id
             record = _store().create_definition(
                 definition, owner_account_id=owner, created_by=principal
             )
@@ -390,13 +462,27 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
         inputs = dict(body.inputs or {})
         # 归属键只认服务端盖章：先剥掉客户端自带的，再按 bot_id
         # 确证写入（普通 workflow 节点审批的 awaiting 生产者）。
-        for key in ("from_bot", "bot_id", "agent_id", "employee_id"):
+        # Space 同理：客户端 inputs 里的 space 键剥除，durable
+        # 身份只认员工记录的 space_id 服务端盖章，防冒充他 Space。
+        for key in ("from_bot", "bot_id", "agent_id", "employee_id",
+                    "space_id", "space"):
             inputs.pop(key, None)
+        space_id = ""
         if str(body.bot_id or "").strip():
-            from src.avatar_state_adapters import resolve_known_bot_id
+            from src.avatar_state_adapters import (
+                resolve_bot_space_id,
+                resolve_known_bot_id,
+            )
 
             resolved = resolve_known_bot_id(body.bot_id)
             if not resolved:
+                raise HTTPException(status_code=422, detail={
+                    "code": "unknown_bot",
+                    "message": f"没有这位员工：{body.bot_id}，不能把流程派给他。"})
+            space_id = resolve_bot_space_id(resolved)
+            # 自报他 Space 员工派活不绕成员门：非成员与未知员工
+            # 同形 422，不泄漏员工/Space 存在性，零运行落库。
+            if not _run_space_ok(viewer, {"space_id": space_id}):
                 raise HTTPException(status_code=422, detail={
                     "code": "unknown_bot",
                     "message": f"没有这位员工：{body.bot_id}，不能把流程派给他。"})
@@ -409,6 +495,7 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
                 inputs=inputs,
                 submitted_by=_viewer_identity(viewer),
                 owner_account_id=str(record.get("owner_account_id") or ""),
+                space_id=space_id,
             )
         except Exception as exc:  # noqa: BLE001
             raise _http_from(exc)
@@ -430,6 +517,7 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
             status=status,
             limit=limit,
             offset=offset,
+            visible_space_ids=_visible_space_ids(viewer),
         )
         return {"runs": [_run_summary(run) for run in runs]}
 
@@ -442,6 +530,36 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
             for approval in _store().list_approvals(run_id=run_id, limit=50)
         ]
         return {"run": _run_summary(run), "steps": steps, "approvals": approvals}
+
+    @router.get("/runs/{run_id}/recovery-status")
+    def get_run_recovery_status(
+        run_id: str,
+        space_id: Optional[str] = Query(default=None, max_length=200),
+        workflow_id: Optional[str] = Query(default=None, max_length=400),
+        viewer: Any = Depends(dependency),
+    ) -> Dict[str, Any]:
+        """运行恢复状态只读出口（工作页消费 durable 契约，唯一出口）。
+
+        可见范围与运行详情同口径（看不见与不存在同为 404）。
+        Space 只认 run 记录的服务端盖章（engine recovery_status），
+        归属账号不是 Space、绝不冒充；无 Space 身份如实 no_space。
+        客户端 space_id/workflow_id 只作一致性校验，不符中性 404。
+        """
+        run = _require_run(run_id, viewer)
+        not_found = HTTPException(
+            status_code=404,
+            detail={"code": "run_not_found",
+                    "message": f"运行实例不存在：{run_id}"})
+        server_space = str(run.get("space_id") or "")
+        if space_id is not None and space_id != server_space:
+            raise not_found
+        try:
+            status = _runtime().recovery_status(run_id)
+        except Exception as exc:  # noqa: BLE001
+            raise _http_from(exc)
+        if workflow_id is not None and workflow_id != str(status.get("workflow_id") or ""):
+            raise not_found
+        return status
 
     @router.post("/runs/{run_id}/cancel")
     def cancel_run(

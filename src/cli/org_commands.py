@@ -11,21 +11,13 @@ from __future__ import annotations
 
 import argparse
 import json
-import os
 import uuid
 from dataclasses import dataclass, field
 from datetime import datetime
 from enum import Enum
 from typing import Any, Dict, List, Optional
 
-
-def _demo_seed_enabled() -> bool:
-    """Demo seed data is opt-in only (env JARVIS_DEMO_SEED=1).
-
-    Without it the organization starts empty; sample employees must
-    never be mixed into production-facing state by default.
-    """
-    return os.environ.get("JARVIS_DEMO_SEED") == "1"
+from src.common.env_parse import demo_seed_enabled as _demo_seed_enabled
 
 
 class OrgRole(str, Enum):

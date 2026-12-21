@@ -448,32 +448,6 @@ def _isolate_human_identity_store_env(monkeypatch, tmp_path):
     )
     monkeypatch.setenv("JARVIS_LOG_DIR", str(tmp_path / "data" / "logs"))
     monkeypatch.setattr(identity_module, "_global_manager", None)
-    # RBAC 也有两个进程级单例：``src.security.rbac._default_rbac``（安全包门面
-    # ``get_rbac_manager``）与 ``src.security.rbac_store._rbac_store``（RBAC 内核）。
-    # 两者都在**首次调用时**绑定 ``store_path``，并一直服务到进程结束；只要在
-    # 数据根生效前（或某个用例清空 ``JARVIS_DATA_DIR`` 后）触发过一次首次调用，
-    # 余下所有用例都会沿用那条路径写盘。按用例复位，等于把“调用时求值”落到
-    # 每一个用例，而不是全进程只求值一次。
-    import src.security.rbac as rbac_module
-    import src.security.rbac_store as rbac_store_module
-
-    monkeypatch.setattr(rbac_module, "_default_rbac", None)
-    monkeypatch.setattr(rbac_store_module, "_rbac_store", None)
-    # 会话存储也是模块级单例：``src.ai.conversation_store._conversation_store``
-    # 在首次 ``get_conversation_store()`` 时按当时的 ``JARVIS_DATA_DIR`` 绑定
-    # 库路径，之后永不重解析。若不按用例复位，先跑用例创建的 store 会一直
-    # 服务后续用例，``read_history`` 就从错误的库读（断言 0 == N）。
-    import src.ai.conversation_store as conversation_store_module
-
-    monkeypatch.setattr(conversation_store_module, "_conversation_store", None)
-    # 首次解析会把旧位置 ``~/.jarvis/rbac.json`` 迁移到数据根；测试若让它指向
-    # 真实用户目录，每个用例都会把开发者机器上那份真实库复制进 tmp，并带着真实
-    # 角色运行（既污染断言结果，也把真实库当测试夹具）。这里按用例指到 tmp。
-    monkeypatch.setattr(
-        rbac_module,
-        "_legacy_store_path",
-        lambda: tmp_path / "legacy-home" / ".liuhao" / "rbac.json",
-    )
 
 
 @pytest.fixture(autouse=True)
@@ -1494,3 +1468,1286 @@ __all__ = [
     "pytest_addoption",
     "loopback_inference_server",
 ]
+
+@pytest.fixture(autouse=True)
+def _avatar_presentation_ts_core(monkeypatch):
+    """Avatar presentation judgement sole authority is the TS core
+    (dual44 A): inject the explicit one-shot test transport so
+    avatar/API tests judge through
+    sidecar/src/avatar-presentation.ts, never a Python copy.
+    Scoped to this core only; other cores keep their own
+    injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.avatar_presentation as contract
+
+    client = contract.oneshot_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield
+
+
+@pytest.fixture(autouse=True)
+def _update_channel_ts_core(monkeypatch):
+    """Update channel judgement sole authority is the TS core
+    (dual45 A): inject the explicit one-shot test transport so
+    upgrade tests judge through sidecar/src/update-channel.ts,
+    never a Python copy. Scoped to this core only; other cores
+    keep their own injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.update_channel as contract
+
+    client = contract.oneshot_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield
+
+
+@pytest.fixture(autouse=True)
+def _update_policy_ts_core(monkeypatch):
+    """Update policy judgement sole authority is the TS core
+    (dual46 A): inject the explicit one-shot test transport so
+    upgrade tests judge through sidecar/src/update-policy.ts,
+    never a Python copy. Scoped to this core only; other cores
+    keep their own injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.update_policy as contract
+
+    client = contract.oneshot_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield
+
+
+@pytest.fixture(autouse=True)
+def _release_record_ts_core(monkeypatch):
+    """Release record judgement sole authority is the TS core
+    (dual47 A): inject the explicit one-shot test transport so
+    upgrade tests judge through sidecar/src/release-record.ts,
+    never a Python copy. Scoped to this core only; other cores
+    keep their own injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.release_record as contract
+
+    client = contract.oneshot_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield
+
+
+@pytest.fixture(autouse=True)
+def _compat_matrix_ts_core(monkeypatch):
+    """Compat matrix judgement sole authority is the TS core
+    (dual48 A): inject the explicit one-shot test transport so
+    upgrade tests judge through sidecar/src/compat-matrix.ts,
+    never a Python copy. Scoped to this core only; other cores
+    keep their own injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.compat_matrix as contract
+
+    client = contract.oneshot_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield
+
+
+@pytest.fixture(autouse=True)
+def _support_ticket_ts_core(monkeypatch):
+    """Support ticket judgement sole authority is the TS core
+    (dual49 A): inject the explicit one-shot test transport so
+    support tests judge through sidecar/src/support-ticket.ts,
+    never a Python copy. Scoped to this core only; other cores
+    keep their own injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.support_ticket as contract
+
+    client = contract.oneshot_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield
+
+
+@pytest.fixture(autouse=True)
+def _plugin_migration_ts_core(monkeypatch):
+    """Plugin migration judgement sole authority is the TS core
+    (dual50 A): inject the explicit one-shot test transport so
+    plugin migration tests judge through
+    sidecar/src/plugin-migration.ts, never a Python copy.
+    Scoped to this core only; other cores keep their own
+    injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.plugin_migration as contract
+
+    client = contract.oneshot_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield
+
+
+@pytest.fixture(autouse=True)
+def _twa_status_ts_core(monkeypatch):
+    """TWA status judgement sole authority is the TS core
+    (dual51 A): inject the explicit one-shot test transport so
+    TWA status tests judge through sidecar/src/twa-status.ts,
+    never a Python copy. Scoped to this core only; other cores
+    keep their own injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.twa_status as contract
+
+    client = contract.oneshot_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield
+
+
+@pytest.fixture(autouse=True)
+def _voice_settings_ts_core(monkeypatch):
+    """Voice settings judgement sole authority is the TS core
+    (dual52 A): inject the explicit one-shot test transport so
+    voice settings tests judge through
+    sidecar/src/voice-settings.ts, never a Python copy.
+    Scoped to this core only; other cores keep their own
+    injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.voice_settings as contract
+
+    client = contract.oneshot_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield
+
+
+@pytest.fixture(autouse=True)
+def _goal_notify_ts_core(monkeypatch):
+    """Goal notify judgement sole authority is the TS core
+    (dual53 A): inject the explicit one-shot test transport so
+    goal notify tests judge through
+    sidecar/src/goal-notify.ts, never a Python copy.
+    Scoped to this core only; other cores keep their own
+    injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.goal_notify as contract
+
+    client = contract.oneshot_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield
+
+
+@pytest.fixture(autouse=True)
+def _push_ledger_ts_core(monkeypatch):
+    """Push ledger judgement sole authority is the TS core
+    (dual54 A): inject the explicit one-shot test transport so
+    push ledger tests judge through
+    sidecar/src/push-ledger.ts, never a Python copy.
+    Scoped to this core only; other cores keep their own
+    injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.push_ledger as contract
+
+    client = contract.oneshot_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield
+
+
+@pytest.fixture(autouse=True)
+def _backend_d_status_ts_core(monkeypatch):
+    """Backend-D status judgement sole authority is the TS core
+    (dual55 A): inject the explicit one-shot test transport so
+    backend-d tests judge through
+    sidecar/src/backend-d-status.ts, never a Python copy.
+    Scoped to this core only; other cores keep their own
+    injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.backend_d_status as contract
+
+    client = contract.oneshot_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield
+
+
+@pytest.fixture(autouse=True)
+def _ops_overview_ts_core(monkeypatch):
+    """Ops overview judgement sole authority is the TS core
+    (dual56 A): inject the explicit one-shot test transport so
+    layer0/inbox tests judge through
+    sidecar/src/ops-overview.ts, never a Python copy.
+    Scoped to this core only; other cores keep their own
+    injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.ops_overview as contract
+
+    client = contract.oneshot_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield
+
+
+@pytest.fixture(autouse=True)
+def _daily_summary_ts_core(monkeypatch):
+    """Daily summary judgement sole authority is the TS core
+    (dual57 A): inject the explicit one-shot test transport so
+    daily summary tests judge through
+    sidecar/src/daily-summary.ts, never a Python copy.
+    Scoped to this core only; other cores keep their own
+    injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.daily_summary as contract
+
+    client = contract.oneshot_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield
+
+
+@pytest.fixture(autouse=True)
+def _balance_alerts_ts_core(monkeypatch):
+    """Balance alerts judgement sole authority is the TS core
+    (dual58 A): inject the explicit one-shot test transport so
+    balance alert tests judge through
+    sidecar/src/balance-alerts.ts, never a Python copy.
+    Scoped to this core only; other cores keep their own
+    injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.balance_alerts as contract
+
+    client = contract.oneshot_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield
+
+
+@pytest.fixture(autouse=True)
+def _search_fusion_ts_core(monkeypatch):
+    """Search fusion judgement sole authority is the TS core
+    (dual59 A): inject the explicit one-shot test transport so
+    hybrid-search fusion tests judge through
+    sidecar/src/search-fusion.ts, never a Python copy.
+    Scoped to this core only; other cores keep their own
+    injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.search_fusion as contract
+
+    client = contract.oneshot_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield
+
+
+@pytest.fixture(autouse=True)
+def _evidence_chain_ts_core(monkeypatch):
+    """Evidence chain judgement sole authority is the TS core
+    (dual60 A): inject the explicit one-shot test transport so
+    evidence tests judge through
+    sidecar/src/evidence-chain.ts, never a Python copy.
+    Scoped to this core only; other cores keep their own
+    injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.evidence_chain as contract
+
+    client = contract.oneshot_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield
+
+
+@pytest.fixture(autouse=True)
+def _dashboard_analytics_ts_core(monkeypatch):
+    """Dashboard analytics judgement sole authority is the TS core
+    (dual61 A): inject the explicit one-shot test transport so
+    dashboard tests judge through
+    sidecar/src/dashboard-analytics.ts, never a Python copy.
+    Scoped to this core only; other cores keep their own
+    injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.dashboard_analytics as contract
+
+    client = contract.oneshot_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield
+
+
+@pytest.fixture(autouse=True)
+def _usage_grouping_ts_core(monkeypatch):
+    """Usage grouping judgement sole authority is the TS core
+    (dual62 A): inject the explicit one-shot test transport so
+    usage tests judge through
+    sidecar/src/usage-grouping.ts, never a Python copy.
+    Scoped to this core only; other cores keep their own
+    injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.usage_grouping as contract
+
+    client = contract.oneshot_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield
+
+@pytest.fixture(autouse=True)
+def _ledger_drilldown_ts_core(monkeypatch):
+    """Ledger drilldown judgement sole authority is the TS core
+    (dual63 A): inject the explicit one-shot test transport so
+    ops drilldown tests judge through
+    sidecar/src/ledger-drilldown.ts, never a Python copy.
+    Scoped to this core only; other cores keep their own
+    injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.ledger_drilldown as contract
+
+    client = contract.oneshot_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield
+
+@pytest.fixture(autouse=True)
+def _ops_activity_ts_core(monkeypatch):
+    """Ops activity judgement sole authority is the TS core
+    (dual64 A): inject the explicit one-shot test transport so
+    ops observe/replay tests judge through
+    sidecar/src/ops-activity.ts, never a Python copy.
+    Scoped to this core only; other cores keep their own
+    injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.ops_activity as contract
+
+    client = contract.oneshot_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield
+
+@pytest.fixture(autouse=True)
+def _ops_guard_ts_core(monkeypatch):
+    """Ops guard judgement sole authority is the TS core
+    (dual65 A): inject the explicit one-shot test transport so
+    ops owner-clean/export/batch tests judge through
+    sidecar/src/ops-guard.ts, never a Python copy.
+    Scoped to this core only; other cores keep their own
+    injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.ops_guard as contract
+
+    client = contract.oneshot_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield
+
+@pytest.fixture(autouse=True)
+def _ops_fleet_ts_core(monkeypatch):
+    """Ops fleet judgement sole authority is the TS core
+    (dual66 A): inject the explicit one-shot test transport so
+    ops fleet-view tests judge through
+    sidecar/src/ops-fleet.ts, never a Python copy.
+    Scoped to this core only; other cores keep their own
+    injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.ops_fleet as contract
+
+    client = contract.oneshot_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield
+
+@pytest.fixture(autouse=True)
+def _rss_status_ts_core(monkeypatch):
+    """RSS view judgement sole authority is the TS core
+    (dual67 A): inject the explicit one-shot test transport so
+    RSS entries/status tests judge through
+    sidecar/src/rss-status.ts, never a Python copy.
+    Scoped to this core only; other cores keep their own
+    injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.rss_status as contract
+
+    client = contract.oneshot_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield
+
+@pytest.fixture(autouse=True)
+def _connectivity_status_ts_core(monkeypatch):
+    """Connectivity judgement sole authority is the TS core
+    (dual68 A): inject the explicit one-shot test transport so
+    connectivity probe/monitor tests judge through
+    sidecar/src/connectivity-status.ts, never a Python copy.
+    Scoped to this core only; other cores keep their own
+    injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.connectivity_status as contract
+
+    client = contract.oneshot_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield
+
+@pytest.fixture(autouse=True)
+def _reasoning_params_ts_core(monkeypatch):
+    """Reasoning params judgement sole authority is the TS core
+    (dual69 A): inject the explicit one-shot test transport so
+    reasoning-params/provider tests judge through
+    sidecar/src/reasoning-params.ts, never a Python copy.
+    Scoped to this core only; other cores keep their own
+    injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.reasoning_params as contract
+
+    client = contract.oneshot_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield
+
+@pytest.fixture(autouse=True)
+def _model_pick_ts_core(monkeypatch):
+    """Model pick judgement sole authority is the TS core
+    (dual70 A): inject the explicit one-shot test transport so
+    auto-pick tests judge through
+    sidecar/src/model-pick.ts, never a Python copy.
+    Scoped to this core only; other cores keep their own
+    injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.model_pick as contract
+
+    client = contract.oneshot_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield
+
+
+@pytest.fixture(autouse=True)
+def _routing_quality_ts_core(monkeypatch):
+    """Routing quality judgement sole authority is the TS core
+    (dual71 A): inject the explicit one-shot test transport so
+    routing-quality tests judge through
+    sidecar/src/routing-quality.ts, never a Python copy.
+    Scoped to this core only; other cores keep their own
+    injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.routing_quality as contract
+
+    client = contract.oneshot_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield
+
+
+@pytest.fixture(autouse=True)
+def _verification_verdict_ts_core(monkeypatch):
+    """Verification verdict judgement sole authority is the TS core
+    (dual72 A): inject the explicit one-shot test transport so
+    verification tests judge through
+    sidecar/src/verification-verdict.ts, never a Python copy.
+    Scoped to this core only; other cores keep their own
+    injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.verification_verdict as contract
+
+    client = contract.oneshot_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield
+
+
+@pytest.fixture(autouse=True)
+def _roster_payload_ts_core(monkeypatch):
+    """Roster payload judgement sole authority is the TS core
+    (dual73 A): inject the explicit one-shot test transport so
+    roster tests judge through
+    sidecar/src/roster-payload.ts, never a Python copy.
+    Scoped to this core only; other cores keep their own
+    injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.roster_payload as contract
+
+    client = contract.oneshot_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield
+
+
+@pytest.fixture(autouse=True)
+def _local_model_ts_core(monkeypatch):
+    """Local model judgement sole authority is the TS core
+    (dual74 A): inject the explicit one-shot test transport so
+    local-model tests judge through
+    sidecar/src/local-model.ts, never a Python copy.
+    Scoped to this core only; other cores keep their own
+    injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.local_model as contract
+
+    client = contract.oneshot_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield
+
+
+@pytest.fixture(autouse=True)
+def _status_render_ts_core(monkeypatch):
+    """Status render judgement sole authority is the TS core
+    (dual75 A): inject the explicit one-shot test transport so
+    status-render tests judge through
+    sidecar/src/status-render.ts, never a Python copy.
+    Scoped to this core only; other cores keep their own
+    injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.status_render as contract
+
+    client = contract.oneshot_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield
+
+
+@pytest.fixture(autouse=True)
+def _health_judgement_ts_core(monkeypatch):
+    """Health judgement sole authority is the TS core
+    (dual76 A): inject the explicit one-shot test transport so
+    health tests judge through
+    sidecar/src/health-judgement.ts, never a Python copy.
+    Scoped to this core only; other cores keep their own
+    injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.health_judgement as contract
+
+    client = contract.oneshot_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield
+
+
+@pytest.fixture(autouse=True)
+def _benchmark_judgement_ts_core(monkeypatch):
+    """Benchmark judgement sole authority is the TS core
+    (dual77 A): inject the explicit one-shot test transport so
+    benchmark tests judge through
+    sidecar/src/benchmark-judgement.ts, never a Python copy.
+    Scoped to this core only; other cores keep their own
+    injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.benchmark_judgement as contract
+
+    client = contract.oneshot_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield
+
+
+@pytest.fixture(autouse=True)
+def _layout_ratios_ts_core(monkeypatch):
+    """Layout ratios sole authority is the TS core
+    (dual78 A): inject the explicit one-shot test transport so
+    layout tests judge through
+    sidecar/src/layout-ratios.ts, never a Python copy.
+    Scoped to this core only; other cores keep their own
+    injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.layout_ratios as contract
+
+    client = contract.oneshot_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield
+
+
+@pytest.fixture(autouse=True)
+def _knowledge_gate_ts_core(monkeypatch):
+    """Knowledge gate sole authority is the TS core
+    (dual79 A): inject the explicit one-shot test transport so
+    knowledge-context tests judge through
+    sidecar/src/knowledge-gate.ts, never a Python copy.
+    Scoped to this core only; other cores keep their own
+    injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.knowledge_gate as contract
+
+    client = contract.oneshot_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield
+
+
+@pytest.fixture(autouse=True)
+def _verification_checklist_ts_core(monkeypatch):
+    """Verification checklist sole authority is the TS core
+    (dual80 A): inject the explicit one-shot test transport so
+    verification tests judge through
+    sidecar/src/verification-checklist.ts, never a Python copy.
+    Scoped to this core only; other cores keep their own
+    injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.verification_checklist as contract
+
+    client = contract.oneshot_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield
+
+
+@pytest.fixture(autouse=True)
+def _delegation_registry_ts_core(monkeypatch):
+    """Delegation registry sole authority is the TS core
+    (dual81 A): inject the explicit one-shot test transport so
+    delegation tests judge through
+    sidecar/src/delegation-registry.ts, never a Python copy.
+    Scoped to this core only; other cores keep their own
+    injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.delegation_registry as contract
+
+    client = contract.oneshot_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield
+
+
+@pytest.fixture(autouse=True)
+def _golden_gate_ts_core(monkeypatch):
+    """Golden gate sole authority is the TS core
+    (dual82 A): inject the explicit one-shot test transport so
+    golden gate tests judge through
+    sidecar/src/golden-gate.ts, never a Python copy.
+    Scoped to this core only; other cores keep their own
+    injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.golden_gate as contract
+
+    client = contract.oneshot_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield
+
+
+@pytest.fixture(autouse=True)
+def _alert_rule_ts_core(monkeypatch):
+    """Alert rule sole authority is the TS core
+    (dual83 A): inject the explicit one-shot test transport so
+    alert tests judge through
+    sidecar/src/alert-rule.ts, never a Python copy.
+    Scoped to this core only; other cores keep their own
+    injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.alert_rule as contract
+
+    client = contract.oneshot_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield
+
+
+@pytest.fixture(autouse=True)
+def _deletion_proof_ts_core(monkeypatch):
+    """Deletion proof sole authority is the TS core
+    (dual84 A): inject the explicit one-shot test transport so
+    deletion proof tests judge through
+    sidecar/src/deletion-proof.ts, never a Python copy.
+    Scoped to this core only; other cores keep their own
+    injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.deletion_proof as contract
+
+    client = contract.oneshot_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield
+
+
+
+@pytest.fixture(autouse=True)
+def _breach_window_ts_core(monkeypatch):
+    """Breach window sole authority is the TS core
+    (dual85 A): inject the explicit one-shot test transport so
+    breach window tests judge through
+    sidecar/src/breach-window.ts, never a Python copy.
+    Scoped to this core only; other cores keep their own
+    injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.breach_window as contract
+
+    client = contract.oneshot_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield
+
+
+@pytest.fixture(autouse=True)
+def _selfupgrade_state_ts_core(monkeypatch):
+    """Self-upgrade state sole authority is the TS core
+    (dual86 A): inject the explicit one-shot test transport so
+    self-upgrade state tests judge through
+    sidecar/src/selfupgrade-state.ts, never a Python copy.
+    Scoped to this core only; other cores keep their own
+    injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.selfupgrade_state as contract
+
+    client = contract.oneshot_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield
+
+
+@pytest.fixture(autouse=True)
+def _backup_retention_ts_core(monkeypatch):
+    """Backup retention sole authority is the TS core
+    (dual87 A): inject the explicit one-shot test transport so
+    backup retention tests judge through
+    sidecar/src/backup-retention.ts, never a Python copy.
+    Scoped to this core only; other cores keep their own
+    injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.backup_retention as contract
+
+    client = contract.oneshot_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield
+
+
+@pytest.fixture(autouse=True)
+def _decision_twin_ts_core(monkeypatch):
+    """Decision twin sole authority is the TS core
+    (dual88 A): inject the explicit one-shot test transport so
+    decision twin tests judge through
+    sidecar/src/decision-twin.ts, never a Python copy.
+    Scoped to this core only; other cores keep their own
+    injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.decision_twin as contract
+
+    client = contract.oneshot_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield
+
+
+@pytest.fixture(autouse=True)
+def _working_memory_ts_core(monkeypatch):
+    """Working memory sole authority is the TS core
+    (dual89 A): inject the explicit one-shot test transport so
+    working memory tests judge through
+    sidecar/src/working-memory.ts, never a Python copy.
+    Scoped to this core only; other cores keep their own
+    injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.working_memory as contract
+
+    client = contract.oneshot_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield
+
+
+@pytest.fixture(autouse=True)
+def _golden_regression_ts_core(monkeypatch):
+    """Golden regression sole authority is the TS core
+    (dual90 A): inject the explicit one-shot test transport so
+    golden regression tests judge through
+    sidecar/src/golden-regression.ts, never a Python copy.
+    Scoped to this core only; other cores keep their own
+    injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.golden_regression as contract
+
+    client = contract.oneshot_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield
+
+
+@pytest.fixture(autouse=True)
+def _model_discovery_ts_core(monkeypatch):
+    """Model discovery sole authority is the TS core
+    (dual91 A): inject the explicit one-shot test transport so
+    model discovery tests judge through
+    sidecar/src/model-discovery.ts, never a Python copy.
+    Scoped to this core only; other cores keep their own
+    injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.model_discovery as contract
+
+    client = contract.oneshot_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield
+
+
+
+@pytest.fixture(autouse=True)
+def _separation_audit_ts_core(monkeypatch):
+    """Separation audit sole authority is the TS core
+    (dual92 A): inject the explicit one-shot test transport so
+    separation tests judge through
+    sidecar/src/separation-audit.ts, never a Python copy.
+    Scoped to this core only; other cores keep their own
+    injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.separation_audit as contract
+
+    client = contract.oneshot_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield
+
+@pytest.fixture(autouse=True)
+def _console_contract_ts_core(monkeypatch):
+    """Console contract sole authority is the TS core
+    (dual93 A): inject the explicit one-shot test transport so
+    console contract tests judge through
+    sidecar/src/console-contract.ts, never a Python copy.
+    Scoped to this core only; other cores keep their own
+    injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.console_contract as contract
+
+    client = contract.oneshot_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield
+
+@pytest.fixture(autouse=True)
+def _selfmod_evidence_ts_core(monkeypatch):
+    """Selfmod evidence sole authority is the TS core
+    (dual94 A): inject the explicit one-shot test transport so
+    evidence tests judge through
+    sidecar/src/selfmod-evidence.ts, never a Python copy.
+    Scoped to this core only; other cores keep their own
+    injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.selfmod_evidence as contract
+
+    client = contract.oneshot_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield
+
+@pytest.fixture(autouse=True)
+def _subtitle_segments_ts_core(monkeypatch):
+    """Subtitle segments sole authority is the TS core
+    (dual95 A): inject the explicit one-shot test transport so
+    subtitle tests judge through
+    sidecar/src/subtitle-segments.ts, never a Python copy.
+    Scoped to this core only; other cores keep their own
+    injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.subtitle_segments as contract
+
+    client = contract.oneshot_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield
+
+@pytest.fixture(autouse=True)
+def _safe_name_ts_core(monkeypatch):
+    """Safe name sole authority is the TS core
+    (dual96 A): inject the explicit one-shot test transport so
+    export file-name tests judge through
+    sidecar/src/safe-name.ts, never a Python copy.
+    Scoped to this core only; other cores keep their own
+    injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.safe_name as contract
+
+    client = contract.oneshot_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield
+
+@pytest.fixture(autouse=True)
+def _notify_shorten_ts_core(monkeypatch):
+    """Notify shorten sole authority is the TS core
+    (dual97 A): inject the explicit one-shot test transport so
+    notification text tests judge through
+    sidecar/src/notify-shorten.ts, never a Python copy.
+    Scoped to this core only; other cores keep their own
+    injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.notify_shorten as contract
+
+    client = contract.oneshot_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield
+
+@pytest.fixture(autouse=True)
+def _briefing_speech_ts_core(monkeypatch):
+    """Briefing speech sole authority is the TS core
+    (dual98 A): inject the explicit one-shot test transport so
+    briefing speech tests judge through
+    sidecar/src/briefing-speech.ts, never a Python copy.
+    Scoped to this core only; other cores keep their own
+    injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.briefing_speech as contract
+
+    client = contract.oneshot_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield
+
+@pytest.fixture(autouse=True)
+def _utf16_slice_ts_core(monkeypatch):
+    """Utf16 slice sole authority is the TS core
+    (dual99 A): inject the explicit one-shot test transport so
+    utf16 slice tests judge through
+    sidecar/src/utf16-slice.ts, never a Python copy.
+    Scoped to this core only; other cores keep their own
+    injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.utf16_slice as contract
+
+    client = contract.oneshot_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield
+
+
+@pytest.fixture(autouse=True)
+def _assignment_select_ts_core(monkeypatch):
+    """Assignment select sole authority is the TS core
+    (dual100 A): inject the explicit one-shot test transport so
+    assignment select tests judge through
+    sidecar/src/assignment-select.ts, never a Python copy.
+    Scoped to this core only; other cores keep their own
+    injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.assignment_select as contract
+
+    client = contract.oneshot_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield
+
+
+@pytest.fixture(autouse=True)
+def _aggregate_result_ts_core(monkeypatch):
+    """Aggregate result sole authority is the TS core
+    (dual101 A): inject the explicit one-shot test transport so
+    aggregate tests judge through
+    sidecar/src/aggregate-result.ts, never a Python copy.
+    Scoped to this core only; other cores keep their own
+    injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.aggregate_result as contract
+
+    client = contract.oneshot_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield
+
+
+@pytest.fixture(autouse=True)
+def _skill_usage_ts_core(monkeypatch):
+    """Skill usage sole authority is the TS core
+    (dual102 A): inject the explicit one-shot test transport so
+    usage tests judge through
+    sidecar/src/skill-usage.ts, never a Python copy.
+    Scoped to this core only; other cores keep their own
+    injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.skill_usage as contract
+
+    client = contract.oneshot_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield
+
+
+@pytest.fixture(autouse=True)
+def _skill_manifest_ts_core(monkeypatch):
+    """Skill manifest sole authority is the TS core
+    (dual103 A): inject the explicit one-shot test transport so
+    manifest tests judge through
+    sidecar/src/skill-manifest.ts, never a Python copy.
+    Scoped to this core only; other cores keep their own
+    injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.skill_manifest as contract
+
+    client = contract.oneshot_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield
+
+
+@pytest.fixture(autouse=True)
+def _economy_billing_ts_core(monkeypatch):
+    """Economy billing sole authority is the TS core
+    (dual104 A): inject the explicit resident test transport
+    (production is the resident sidecar; ledger reports
+    price thousands of rows, one-shot spawns would blow
+    the usage-summary latency bound in tests only) so
+    economy tests judge through
+    sidecar/src/economy-billing.ts, never a Python copy.
+    Scoped to this core only; other cores keep their own
+    injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.economy_billing as contract
+
+    client = contract.resident_test_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield
+
+
+@pytest.fixture(autouse=True)
+def _usage_report_ts_core(monkeypatch):
+    """Usage report sole authority is the TS core
+    (dual105 A): inject the explicit one-shot test
+    transport so report tests judge through
+    sidecar/src/usage-report.ts, never a Python copy.
+    Scoped to this core only; other cores keep their
+    own injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.usage_report as contract
+
+    client = contract.oneshot_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield
+
+
+@pytest.fixture(autouse=True)
+def _forecast_presentation_ts_core(monkeypatch):
+    """Forecast presentation sole authority is the TS core
+    (dual106 A): inject the explicit resident test
+    transport so presentation tests judge through
+    sidecar/src/forecast-presentation.ts, never a Python
+    copy. Scoped to this core only; other cores keep
+    their own injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.forecast_presentation as contract
+
+    client = contract.resident_test_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield
+
+
+@pytest.fixture(autouse=True)
+def _scenario_defaults_ts_core(monkeypatch):
+    """Scenario defaults sole authority is the TS core
+    (dual107 A): inject the explicit resident test
+    transport so defaults tests judge through
+    sidecar/src/scenario-defaults.ts, never a Python
+    copy. Scoped to this core only; other cores keep
+    their own injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.scenario_defaults as contract
+
+    client = contract.resident_test_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield
+
+
+@pytest.fixture(autouse=True)
+def _anomaly_thresholds_ts_core(monkeypatch):
+    """Anomaly thresholds sole authority is the TS core
+    (dual108 A): inject the explicit resident test
+    transport so anomaly tests judge through
+    sidecar/src/anomaly-thresholds.ts, never a Python
+    copy. Scoped to this core only; other cores keep
+    their own injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.anomaly_thresholds as contract
+
+    client = contract.resident_test_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield

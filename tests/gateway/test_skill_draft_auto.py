@@ -195,7 +195,7 @@ def test_failure_never_raises(env):
 
 def test_team_task_completion_wiring_and_failure_isolation(env, monkeypatch):
     """真实漏斗：队员任务完成触发产出；产出故障时任务照常 done。"""
-    from src.ai.collaboration import MultiAgentTeam, Role
+    from src.ai.team_service import TeamService
     from src.ai.team_store import TeamStore
 
     class _Provider:
@@ -203,17 +203,14 @@ def test_team_task_completion_wiring_and_failure_isolation(env, monkeypatch):
             return "先导出流水\n再逐笔核对差异并记录"
 
     def run_one(title):
-        team = MultiAgentTeam(
-            name="t", provider=_Provider(),
-            team_store=TeamStore(str(env["tmp"] / f"{title}.db")))
-        manager = team.hire(Role.MANAGER)
-        team.hire(Role.RESEARCHER)
-        accepted = team.delegate_async(manager, Role.RESEARCHER, title)
+        store = TeamStore(str(env["tmp"] / f"{title}.db"))
+        service = TeamService(provider=_Provider(), store=store)
+        accepted = service.dispatch("principal-1", "researcher", title)
         assert accepted["status"] == "accepted"
         deadline = time.time() + 10
         record = None
         while time.time() < deadline:
-            record = team.get_team_task(accepted["task_id"])
+            record = store.get_task(accepted["task_id"])
             if record and record["status"] in ("done", "failed"):
                 break
             time.sleep(0.05)

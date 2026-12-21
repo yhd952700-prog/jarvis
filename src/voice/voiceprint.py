@@ -38,23 +38,27 @@ from __future__ import annotations
 
 import base64
 import hashlib
-import io
-import json
 import logging
 import os
 import secrets
-import shutil
-import subprocess
-import tempfile
 import threading
 import urllib.request
-import wave
-from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
-from src.common.atomic_write import atomic_write_bytes, atomic_write_text
+from src.common.atomic_write import (
+    atomic_write_bytes,
+    delete_principal_record,
+    get_principal_record,
+    load_principals_store,
+    put_principal_record,
+    save_principals_store,
+)
+from src.common.cosine import cosine_similarity as _cosine_authority
 from src.common.engines import EngineUnavailableError, data_dir
+from src.voice.sherpa_probe import sherpa_available as _sherpa_available
+from src.common.fs_permissions import chmod_owner_only as _secure_chmod
+from src._time import utc_now_iso_aware as _now_iso
 
 try:  # numpy 是 onnxruntime 的依赖，正常都有；没有时调用方如实报错。
     import numpy as np
@@ -178,9 +182,9 @@ def _require_numpy() -> Any:
 def decode_audio(data: bytes, filename: str = "recording.wav") -> Any:
     """录音字节 -> 16kHz 单声道 float32 样本（[-1, 1]）。
 
-    wav 直接用标准库解；mp3/m4a/webm/ogg/flac 等走本机 ffmpeg（沙箱与
-    多数 Linux 有；Hughes 的 Windows 若没装 ffmpeg，传 wav 就行，界面
-    会明说）。太短、太长、太轻、太大的录音直接报原因，不拿去提特征。
+    全部格式走唯一解码权威 ``src.voice.audio_decode``（PyAV，随包
+    依赖，不再依赖本机 ffmpeg 二进制）。太短、太长、太轻、太大的
+    录音直接报原因，不拿去提特征。
     """
     npy = _require_numpy()
     suffix = Path(filename or "recording.wav").suffix.lower()
@@ -188,12 +192,11 @@ def decode_audio(data: bytes, filename: str = "recording.wav") -> Any:
         raise ValueError("录音是空的，请重新录一段再发。")
     if len(data) > MAX_AUDIO_BYTES:
         raise ValueError(f"录音太大（{len(data) // (1024 * 1024)}MB），单条上限 25MB，请分段发。")
-    if suffix == ".wav":
-        samples = _decode_wav(data)
-    elif suffix in {".mp3", ".m4a", ".ogg", ".webm", ".flac", ".aac", ".opus"}:
-        samples = _decode_with_ffmpeg(data, suffix)
-    else:
-        raise ValueError(f"不支持的录音格式：{suffix or '（没写后缀）'}；请传 wav，或装好 ffmpeg 后再传 mp3 / webm。")
+    if suffix not in {".wav", ".mp3", ".m4a", ".ogg", ".webm", ".flac", ".aac", ".opus"}:
+        raise ValueError(f"不支持的录音格式：{suffix or '（没写后缀）'}；请传 wav / mp3 / m4a / webm / ogg / flac。")
+    from src.voice.audio_decode import decode_to_16k_mono
+
+    samples = decode_to_16k_mono(data)
     seconds = len(samples) / 16000
     if seconds < MIN_CLIP_SECONDS:
         raise ValueError(f"录音太短（{seconds:.1f} 秒），至少录 1 秒再试。")
@@ -205,80 +208,9 @@ def decode_audio(data: bytes, filename: str = "recording.wav") -> Any:
     return samples
 
 
-def _decode_wav(data: bytes) -> Any:
-    npy = _require_numpy()
-    try:
-        with wave.open(io.BytesIO(data), "rb") as wav:
-            channels = wav.getnchannels()
-            width = wav.getsampwidth()
-            rate = wav.getframerate()
-            frames = wav.readframes(wav.getnframes())
-    except (wave.Error, EOFError) as exc:
-        raise ValueError(f"这段 wav 录音读不出来：{exc}，请重新录一段。") from exc
-    if width == 2:
-        audio = npy.frombuffer(frames, dtype="<i2").astype(npy.float32) / 32768.0
-    elif width == 1:
-        audio = (npy.frombuffer(frames, dtype=npy.uint8).astype(npy.float32) - 128.0) / 128.0
-    elif width == 4:
-        audio = npy.frombuffer(frames, dtype="<i4").astype(npy.float32) / 2147483648.0
-    else:
-        raise ValueError(f"不支持的 wav 位宽：{width * 8} 位，请用 16 位录音。")
-    if channels > 1:
-        audio = audio.reshape(-1, channels).mean(axis=1).astype(npy.float32)
-    if rate != 16000:
-        audio = _resample(audio, rate, 16000)
-    return npy.ascontiguousarray(audio, dtype=npy.float32)
-
-
-def _resample(audio: Any, src_rate: int, dst_rate: int) -> Any:
-    npy = _require_numpy()
-    if src_rate == dst_rate or len(audio) == 0:
-        return audio
-    target_len = max(1, int(round(len(audio) * dst_rate / src_rate)))
-    idx = npy.linspace(0, len(audio) - 1, target_len)
-    return npy.interp(idx, npy.arange(len(audio)), audio).astype(npy.float32)
-
-
-def _decode_with_ffmpeg(data: bytes, suffix: str) -> Any:
-    npy = _require_numpy()
-    ffmpeg = shutil.which("ffmpeg")
-    if ffmpeg is None:
-        raise EngineUnavailableError(
-            "这段录音不是 wav，需要 ffmpeg 才能解码，但本机没装 ffmpeg。",
-            "请传 wav 格式的录音，或在本机装好 ffmpeg 后再试（Windows 去 ffmpeg 官网下）。",
-        )
-    with tempfile.NamedTemporaryFile(suffix=suffix, delete=False) as tmp:
-        tmp.write(data)
-        tmp_name = tmp.name
-    try:
-        proc = subprocess.run(
-            [ffmpeg, "-v", "error", "-i", tmp_name, "-ar", "16000", "-ac", "1",
-             "-f", "s16le", "-"],
-            capture_output=True, timeout=60,
-        )
-    except subprocess.TimeoutExpired as exc:
-        raise ValueError("解码这段录音超时（60 秒），请换一段短一点的再试。") from exc
-    finally:
-        try:
-            os.unlink(tmp_name)
-        except OSError:
-            pass
-    if proc.returncode != 0 or not proc.stdout:
-        raise ValueError("这段录音解不出来（格式不对或文件坏了），请重新录一段。")
-    return (npy.frombuffer(proc.stdout, dtype="<i2").astype(npy.float32) / 32768.0)
-
-
 # --------------------------------------------------------------------------- #
 # 特征提取（sherpa-onnx 3D-Speaker ERes2Net-Base）
 # --------------------------------------------------------------------------- #
-
-
-def _sherpa_available() -> bool:
-    try:
-        import sherpa_onnx  # noqa: F401
-    except Exception:
-        return False
-    return True
 
 
 def _get_extractor() -> Any:
@@ -325,14 +257,13 @@ def _extract_embedding_from_samples(samples: Any, sample_rate: int = 16000) -> A
 
 
 def cosine_similarity(a: Any, b: Any) -> float:
-    """两段归一化向量的余弦相似度（-1..1；1 = 同一个人方向完全一致）。"""
-    npy = _require_numpy()
-    va = npy.asarray(a, dtype=npy.float64)
-    vb = npy.asarray(b, dtype=npy.float64)
-    denom = float(npy.linalg.norm(va) * npy.linalg.norm(vb))
-    if denom == 0.0:
-        return 0.0
-    return float(va @ vb / denom)
+    """两段归一化向量的余弦相似度（-1..1；1 = 同一个人方向完全一致）。
+
+    唯一权威 src.common.cosine（numpy，第十八批分片 B 收三套实现）：
+    维度不一致/损坏/非有限一律 0.0 fail-closed——声纹判定 0 分即
+    不匹配，绝不因损坏向量抛错或返回 NaN 误判。
+    """
+    return _cosine_authority(a, b)
 
 
 # --------------------------------------------------------------------------- #
@@ -377,13 +308,6 @@ def _pairwise_intra(embeddings: Sequence[Any]) -> List[float]:
 # --------------------------------------------------------------------------- #
 # 加密存储（复用 totp.py 的 AES-GCM 模式：密钥文件 0600、AAD 绑账号与用途）
 # --------------------------------------------------------------------------- #
-
-
-def _secure_chmod(path: str) -> None:
-    try:
-        os.chmod(path, 0o600)
-    except OSError:
-        pass  # Windows 上 0600 没有同等语义：不阻断，文件仍在数据目录内。
 
 
 def _load_or_create_key() -> bytes:
@@ -451,55 +375,32 @@ def _empty_record() -> Dict[str, Any]:
 
 
 def _load_store() -> Dict[str, Any]:
-    path = Path(store_path())
-    if not path.is_file():
-        return {"version": 1, "principals": {}}
-    try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
-        raise ValueError(f"声纹记录文件损坏，拒绝读写：{exc}") from exc
-    if not isinstance(data, dict) or not isinstance(data.get("principals"), dict):
-        raise ValueError("声纹记录文件格式不对，拒绝读写")
-    return data
+    return load_principals_store(
+        store_path(), label="声纹", error_type=ValueError)
 
 
 def _save_store(data: Dict[str, Any]) -> None:
-    path = Path(store_path())
-    path.parent.mkdir(parents=True, exist_ok=True)
-    atomic_write_text(str(path), json.dumps(data, ensure_ascii=False))
-    _secure_chmod(str(path))
+    save_principals_store(store_path(), data)
 
 
 def _get_record(principal: str) -> Dict[str, Any]:
-    data = _load_store()
-    raw = data["principals"].get(principal)
-    record = _empty_record()
-    if isinstance(raw, dict):
-        for key in record:
-            if key in raw:
-                record[key] = raw[key]
-    return record
+    return get_principal_record(
+        store_path(), principal, _empty_record(),
+        label="声纹", error_type=ValueError)
 
 
 def _put_record(principal: str, record: Dict[str, Any]) -> None:
     with _store_lock:
-        data = _load_store()
-        data["principals"][principal] = record
-        _save_store(data)
+        put_principal_record(
+            store_path(), principal, record,
+            label="声纹", error_type=ValueError)
 
 
 def _delete_record(principal: str) -> bool:
     with _store_lock:
-        data = _load_store()
-        if principal not in data["principals"]:
-            return False
-        del data["principals"][principal]
-        _save_store(data)
-        return True
-
-
-def _now_iso() -> str:
-    return datetime.now(timezone.utc).isoformat()
+        return delete_principal_record(
+            store_path(), principal,
+            label="声纹", error_type=ValueError)
 
 
 # --------------------------------------------------------------------------- #

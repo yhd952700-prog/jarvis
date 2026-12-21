@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from ..common.sqlite_no_mmap import apply_no_mmap
+from src.common.sqlite_store import SqliteCloseMixin
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS upgrade_records (
@@ -37,7 +38,7 @@ CREATE INDEX IF NOT EXISTS ix_upgrade_records_kind
 """
 
 
-class UpgradeLedger:
+class UpgradeLedger(SqliteCloseMixin):
     def __init__(self, path: str | Path) -> None:
         self.path = Path(path)
         self.path.parent.mkdir(parents=True, exist_ok=True)
@@ -48,10 +49,6 @@ class UpgradeLedger:
         self._conn.execute("PRAGMA synchronous=NORMAL")
         self._conn.executescript(_SCHEMA)
         self._conn.commit()
-
-    def close(self) -> None:
-        with self._lock:
-            self._conn.close()
 
     def record(
         self,

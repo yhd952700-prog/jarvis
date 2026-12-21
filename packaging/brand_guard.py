@@ -43,9 +43,21 @@ REPO_SURFACES = (
 #: payload 内逐字核对的固定产物（相对 app 根目录）。
 #: BEFORE-INSTALL.txt 不在 payload 里，由安装器从 installer/assets 直接复制，
 #: 因此只在 REPO_SURFACES 校验。
+#: 前端固定面以 ui2-workbench 为唯一必备（console 退役步3，第十六批片B）：
+#: 此前只硬要求旧 console 三件，步1 删除落定后 ui2 齐全的 payload 也被
+#: 品牌门挡下，且 ui2 三件不在固定核对面。ui2 文件无主名 lockup 字面
+#: （实测），只查禁词/版本，不硬造 lockup 要求。
 PAYLOAD_SURFACES = (
     "START-HERE.txt",
     "THIRD-PARTY-NOTICES.txt",
+    "ui2-workbench/index.html",
+    "ui2-workbench/manifest.webmanifest",
+    "ui2-workbench/sw.js",
+)
+
+#: 旧 console 回滚面固定产物：在位才逐字核对（lockup 照查），缺失不算
+#: 违规——删除批随树一并移除本表，防回滚包品牌字面无人核。
+LEGACY_PAYLOAD_SURFACES = (
     "console/index.html",
     "console/manifest.webmanifest",
     "console/sw.js",
@@ -73,7 +85,17 @@ FORBIDDEN = (
 )
 
 #: 仓库全量品牌扫描的目录：安装器、文档、前端、后端、打包脚本。
-REPO_SCAN_DIRS = ("installer", "docs", "console-src", "src", "packaging")
+#: ui2-clean/frontend 为现行前端作者源（第十六批片B 补扫，此前只扫
+#: console-src 旧源码，ui2 禁词无人扫）；console-src 保留至删树批。
+REPO_SCAN_DIRS = (
+    "installer",
+    "docs",
+    "console-src",
+    "ui2-clean",
+    "frontend",
+    "src",
+    "packaging",
+)
 
 #: 仓库扫描跳过：构建产物、依赖、缓存。
 REPO_SKIP_PARTS = ("node_modules", "dist", "__pycache__", ".venv", ".git", "dist-mid")
@@ -109,7 +131,7 @@ def brand_lockup() -> str:
 
 def app_version() -> str:
     text = _read(REPO_ROOT / "src" / "version.py")
-    match = re.search(r'APP_VERSION\s*=\s*"([^"]+)"', text)
+    match = re.search(r'^APP_VERSION\s*=\s*["\']([^"\']+)["\']', text, re.M)
     if not match:
         raise SystemExit("无法从 src/version.py 读取 APP_VERSION")
     return match.group(1)
@@ -235,7 +257,7 @@ def _repo_allowed(rel: str) -> bool:
 
 
 def _scan_repo_tree(root: Path) -> list[str]:
-    """扫描 installer/、docs/、console-src/、src/、packaging/ 的全部文本。"""
+    """扫描 REPO_SCAN_DIRS 各目录的全部文本（含 ui2 作者源）。"""
     violations: list[str] = []
     for dirname in REPO_SCAN_DIRS:
         base = root / dirname
@@ -356,6 +378,17 @@ def scan(
             if rel in (
                 "START-HERE.txt",
                 "THIRD-PARTY-NOTICES.txt",
+            ):
+                violations += _check_lockup(rel, text, lockup)
+        # 旧 console 回滚面：在位才核对（含 lockup），缺失不违规。
+        for rel in LEGACY_PAYLOAD_SURFACES:
+            path = payload / rel
+            if not path.is_file():
+                continue
+            text = _read(path)
+            checked.add(rel)
+            violations += _check_forbidden(rel, text, version)
+            if rel in (
                 "console/index.html",
                 "console/manifest.webmanifest",
             ):

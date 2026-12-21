@@ -27,15 +27,14 @@ function IdleLockSection(){
    账号四项。Key 只显示“是否已配 / 加密姿态”，绝不显示明文；四项均链到
    对应详情页（第三层系统管理，不放首页）。 */
 function SettingsOverview(){
- const models=useApi("/v1/models"); const logs=useApi("/v1/settings/logs");
+ const models=useApi("/api/v2/model-hub/models"); const hubDefault=useApi("/api/v2/model-hub/global-default"); const logs=useApi("/v1/settings/logs");
  const usageAgg=useApi("/v1/system/settings"); const me=useApi("/v1/auth/me");
  const usage:any=usageAgg.data?{loading:false,error:usageAgg.error,data:(usageAgg.data as any)?.usage}:usageAgg;
  const m:any=models.data; const l:any=logs.data; const a:any=me.data;
- const def=m&&Array.isArray(m.models)?m.models.find((x:any)=>x.id===m.default_id||x.model===m.default_id||x.name===m.default_id):null;
- const enc=m?.encryption;
+ const def=(hubDefault.data as any)?.model||null;
  const fmtBytes=(n:number)=>n>=1073741824?(n/1073741824).toFixed(1)+" GB":n>=1048576?(n/1048576).toFixed(0)+" MB":n>=1024?(n/1024).toFixed(0)+" KB":String(n)+" 字节";
  return <section className="wb-settings-overview" aria-label="系统设置总览"><h2>总览</h2><div className="wb-overview-grid">
-  <div className="wb-overview-cell"><h3>模型 Key</h3>{models.loading?<p role="status">正在加载…</p>:models.error?<p className="wb-notice" role="alert">{models.error}</p>:<><p>已配置 {m?.count??0} 个模型{def?`（默认：${def.display_name||def.model||def.name}）`:""}</p><p>密钥存储：{enc?(enc.protection||enc.source||"未知"):"未知"}（Key 不在此显示明文）</p></>}<p><a href="#/p/ModelManager">去模型管理</a></p></div>
+  <div className="wb-overview-cell"><h3>模型 Key</h3>{models.loading?<p role="status">正在加载…</p>:models.error?<p className="wb-notice" role="alert">{models.error}</p>:<><p>已配置 {Array.isArray(m?.models)?m.models.length:0} 个模型{def?`（默认：${def.display_name||def.upstream_model_id}）`:""}</p><p>密钥存储：加密保存在这台机器上（页面只给引用状态，Key 不显示明文）</p></>}<p><a href="#/p/ModelManager">去模型管理</a></p></div>
   <div className="wb-overview-cell"><h3>日志</h3>{logs.loading?<p role="status">正在加载…</p>:logs.error?<p className="wb-notice" role="alert">{logs.error}</p>:<><p>保留 {l?.retention_days??"—"} 天，上限 {typeof l?.max_total_bytes==="number"?fmtBytes(l.max_total_bytes):"—"}</p><p>当前日志 {typeof l?.total_bytes==="number"?fmtBytes(l.total_bytes):"—"}</p></>}<p><a href="#/p/SystemDiagnostics">去系统状态</a></p></div>
   <div className="wb-overview-cell"><h3>用量</h3>{usage.loading?<p role="status">正在加载…</p>:usage.error?<p className="wb-notice" role="alert">{usage.error}</p>:<DataView data={usage.data}/>}<p><a href="#/p/usage">去用量与成本</a></p></div>
   <div className="wb-overview-cell"><h3>账号</h3>{me.loading?<p role="status">正在加载…</p>:me.error?<p className="wb-notice" role="alert">{me.error}</p>:<><p>{a?.display_name||a?.principal||"—"}{a?.principal&&a?.display_name?`（${a.principal}）`:""}</p><p>{a?.is_owner?"机主账号":a?.is_root?"根账号":"成员账号"}</p></>}</div>
@@ -58,6 +57,22 @@ function LanguageSection(){
   <button type="button" className="wb-primary-btn" aria-pressed={lang==="zh"} disabled={lang==="zh"} onClick={()=>setLang("zh")}>中文</button>
   <button type="button" className="wb-primary-btn" aria-pressed={lang==="en"} disabled={lang==="en"} onClick={()=>setLang("en")}>English</button>
   <span role="status">{msg3}</span></div></section>}
+/* 跨设备同步（V3 提前线 D 分片 B）：状态/对端/冲突真显示，单通道
+   /v1/sync/*（lib/api），不加一级入口。合并权威 pycrdt CRDT，
+   冲突在此留痕可见，不静默覆盖。 */
+function SyncSection(){
+ const s=useApi("/v1/sync/status"); const [msg,setMsg]=React.useState("");
+ const d:any=s.data;
+ const toggle=async()=>{try{await api("/v1/sync/enable",{method:"POST",body:JSON.stringify({enabled:!d?.enabled})});setMsg(d?.enabled?"多端同步已关闭":"多端同步已开启");location.reload()}catch{setMsg("同步开关未成功，请稍后重试")}};
+ const run=async(peer:string)=>{try{const r:any=await api("/v1/sync/run",{method:"POST",body:JSON.stringify({peer})});setMsg(`与「${peer}」同步完成：拉取应用 ${r?.pull_report?.applied??0} 项、冲突 ${r?.pull_report?.conflict_count??0} 项`)}catch{setMsg(`与「${peer}」同步未成功，请确认对端已开机且地址正确`)}};
+ return <section id="settings-sync" aria-label="跨设备同步"><h2>跨设备同步</h2>
+ {s.loading?<div className="wb-empty" role="status">正在加载…</div>:s.error?<div className="wb-notice" role="alert">{s.error}</div>:<>
+ <p>状态：{d?.enabled?"已开启":"已关闭（默认关）"}；本机节点 {d?.node_id||"—"}；合并引擎 {d?.merge_engine||"—"}；已跟踪实体 {d?.tracked_entities??0} 个；已签发配对令牌 {d?.pairing_tokens_issued??0} 个。</p>
+ <p>离线队列：{d?.offline_queue?`排队中 ${d.offline_queue.queued_total??0} 个任务（待执行 ${d.offline_queue.pending??0}、待分配 ${d.offline_queue.pending_assignment??0}），执行中 ${d.offline_queue.running??0} 个；断网关机不丢，同步到另一台可续跑。`:"暂时读不到任务台账。"}</p>
+ {Array.isArray(d?.peers)&&d.peers.length>0?<table className="wb-table"><thead><tr><th>设备</th><th>地址</th><th>上次同步</th><th>操作</th></tr></thead><tbody>{d.peers.map((p:any,i:number)=><tr key={i}><td>{p.name||"未命名设备"}</td><td>{p.base_url||"—"}</td><td>{p.last_sync_at||"从未"}</td><td><button className="wb-primary-btn" disabled={!d?.enabled} onClick={()=>run(p.name)}>立即同步</button></td></tr>)}</tbody></table>:<p>暂无已配对设备。</p>}
+ {Array.isArray(d?.recent_conflicts)&&d.recent_conflicts.length>0?<><h3>最近同步冲突（已按 CRDT 收敛并留痕）</h3><ul>{d.recent_conflicts.map((c:any,i:number)=><li key={i}>{c.at||""} {c.kind||""}/{c.id||""}：{c.reason||""}</li>)}</ul></>:<p>暂无同步冲突。</p>}
+ <div className="wb-page-actions"><button className="wb-primary-btn" onClick={toggle}>{d?.enabled?"关闭多端同步":"开启多端同步"}</button><span role="status">{msg}</span></div>
+ </>}</section>}
 export default function Settings(){
  const aggUsage=useApi("/v1/system/settings");
  const s=useApi("/v1/a2a/settings"); const wake=useApi("/v1/voice/wake/status"); const voice=useApi("/v1/voice/settings");
@@ -90,6 +105,7 @@ export default function Settings(){
  <p className="a3-sub">夜间模式是定时变暗（亮度滤镜），不是第二套深色主题——P1-1 单浅色主题不变。</p>
  <div className="a3-row"><label><input type="checkbox" aria-label="敏感信息打码" checked={e4store.maskSecrets} onChange={e=>{e4store.setMaskSecrets(e.target.checked);setMsg(e.target.checked?"敏感信息打码已开：聊天里显示的 Key/手机号/卡号会被打码（仅显示层，原文不动）。":"敏感信息打码已关。")}}/> 敏感信息打码</label></div>
  <p className="a3-sub">打码只作用于显示层：API Key（sk-…）、手机号、银行卡号在聊天记录里显示为掩码，原始消息文本与发送内容不动。</p></section>
+ <SyncSection/>
  <IdleLockSection/>
  <section id="settings-models"><h2>模型与 Key</h2><p>在本页的模型管理中填写与更换密钥。</p></section>
  <section id="settings-usage"><h2>用量</h2><DataView data={(aggUsage.data as any)?.usage}/></section>

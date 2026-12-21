@@ -21,11 +21,14 @@ The sequence implemented here is the standard one:
 from __future__ import annotations
 
 from contextlib import contextmanager
+import json
 import os
 import tempfile
 import time
 from pathlib import Path
-from typing import Iterator
+from typing import Any, Callable, Dict, Iterator
+
+import portalocker
 
 #: ``os.replace`` 在 Windows 上会因目标文件正被别的句柄打开而失败
 #: （WinError 5 / sharing violation）。这是**瞬态**冲突，短重试即可跨过；
@@ -234,15 +237,15 @@ def exclusive_file_lock(
     *,
     description: str = "文件",
 ) -> Iterator[None]:
-    """跨进程排他锁（Windows ``msvcrt`` / POSIX ``fcntl``）。
+    """跨进程排他锁（portalocker 唯一 OS 文件锁原语权威）。
 
     ``threading.Lock`` 只覆盖同一进程内的线程；多个 worker / 多个网关进程
     同时做「读全量 → 改 → 整份覆盖」时，后写者仍会覆盖先写者。这里用操作
     系统级文件锁真正串行化写事务。锁文件本身可长期存在（内容无意义），
     进程退出时由内核释放，不会留下僵尸锁。
 
-    Windows 的 ``msvcrt`` region lock 需要一个可锁的字节，空文件先写占位
-    字节；锁冲突不是错误，而是在 ``timeout`` 内轮询重试。
+    Windows region lock 需要一个可锁的字节，空文件先写占位字节；锁冲突
+    不是错误，而是在 ``timeout`` 内轮询重试。
     """
     lock_path = os.fspath(lock_path)
     directory = os.path.dirname(os.path.abspath(lock_path))
@@ -267,18 +270,12 @@ def exclusive_file_lock(
         deadline = time.monotonic() + timeout
         while True:
             try:
-                handle.seek(0)
-                if os.name == "nt":
-                    import msvcrt
-
-                    msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
-                else:  # pragma: no cover - POSIX path
-                    import fcntl
-
-                    fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+                portalocker.lock(
+                    handle, portalocker.LOCK_EX | portalocker.LOCK_NB
+                )
                 acquired = True
                 break
-            except OSError as exc:
+            except (portalocker.LockException, OSError) as exc:
                 if time.monotonic() >= deadline:
                     raise TimeoutError(
                         f"{description}写锁等待超时（{timeout:.0f}s）：{lock_path}"
@@ -288,21 +285,13 @@ def exclusive_file_lock(
     finally:
         if acquired:
             try:
-                handle.seek(0)
-                if os.name == "nt":
-                    import msvcrt
-
-                    msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
-                else:  # pragma: no cover - POSIX path
-                    import fcntl
-
-                    fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
-            except OSError:
+                portalocker.unlock(handle)
+            except (portalocker.LockException, OSError):
                 pass
         handle.close()
 
 
-def _fsync_directory(directory: Path) -> None:
+def fsync_directory(directory: Path) -> None:
     """Best-effort durability for the rename itself."""
     try:
         fd = os.open(str(directory), os.O_RDONLY)
@@ -378,10 +367,237 @@ def atomic_write_bytes(path: str | os.PathLike[str], data: bytes) -> None:
         if isinstance(exc, OSError) and not isinstance(exc, StorageWriteError):
             raise StorageWriteError(describe_storage_failure(exc, target)) from exc
         raise
-    _fsync_directory(target.parent)
+    fsync_directory(target.parent)
     _cleanup_orphan_temps(target)
 
 
 def atomic_write_text(path: str | os.PathLike[str], text: str, encoding: str = "utf-8") -> None:
     """Replace ``path`` with ``text`` atomically."""
     atomic_write_bytes(path, text.encode(encoding))
+
+
+def atomic_write_json(
+    path: str | os.PathLike[str],
+    payload: Any,
+    *,
+    trailing_newline: bool = False,
+) -> None:
+    """JSON 原子落盘唯一权威（backend-five11 分片D 收敛）。
+
+    此前 kernels.plugin / mcp_client.store / upgrade.orchestrator /
+    gateway.skill_runtime 各写一份临时文件+fsync+replace（plugin 那份
+    还缺 fsync 与建目录）。统一走 atomic_write_bytes：建目录、fsync、
+    目录 fsync、存储故障转 StorageWriteError（OSError 子类，既有
+    ``except OSError`` 分支不变）。格式口径不变：ensure_ascii=False、
+    indent=2；mcp_client 的尾随换行由参数保留。
+    """
+    text = json.dumps(payload, ensure_ascii=False, indent=2)
+    if trailing_newline:
+        text += "\n"
+    atomic_write_text(path, text)
+
+
+def load_json_state(
+    path: str | os.PathLike[str],
+    default_factory: Callable[[], Dict[str, Any]],
+) -> Dict[str, Any]:
+    """读 JSON 状态文件并与默认状态合并（唯一权威，backend-five10 D）。
+
+    此前 gateway a2a/a2b/a3m/a3s 各写一份逐字相同的 load_state。
+    不存在/损坏/非 dict 时返回默认空状态（不编数据）；存在时以默认
+    为底、文件内容覆盖（新字段自动补齐）。
+    """
+    try:
+        raw = json.loads(read_text_with_retry(path))
+    except (OSError, ValueError):
+        return default_factory()
+    if not isinstance(raw, dict):
+        return default_factory()
+    merged = default_factory()
+    merged.update(raw)
+    return merged
+
+
+def load_principals_store(
+    path: str | os.PathLike[str],
+    *,
+    label: str,
+    error_type: Callable[[str], Exception],
+) -> Dict[str, Any]:
+    """principals 记录库 fail-closed 读唯一权威（backend-five24）。
+
+    gateway.totp 与 voice.voiceprint 此前逐字复制：文件不存在回
+    空库，损坏/格式不对抛调用方绑定的错误类型（绝不回空库冒充
+    无记录——那会把已注册凭据静默抹掉）。与 load_json_state 的
+    损坏回默认口径刻意分离。
+    """
+    target = Path(path)
+    if not target.is_file():
+        return {"version": 1, "principals": {}}
+    try:
+        data = json.loads(target.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise error_type(f"{label}记录文件损坏，拒绝读写：{exc}") from exc
+    if not isinstance(data, dict) or not isinstance(data.get("principals"), dict):
+        raise error_type(f"{label}记录文件格式不对，拒绝读写")
+    return data
+
+
+def save_principals_store(
+    path: str | os.PathLike[str],
+    data: Dict[str, Any],
+    *,
+    error_type: Callable[[str], Exception] | None = None,
+    error_label: str = "",
+) -> None:
+    """principals 记录库落盘唯一权威（backend-five25，补 five24 读侧）。
+
+    gateway.totp 与 voice.voiceprint 此前逐字复制：建目录、原子写、
+    收紧权限。``error_type`` 给定时 OSError 转调用方绑定错误
+    （totp 的 TotpStoreError 口径），不给时原样上抛（voiceprint 口径）。
+    """
+    from src.common.fs_permissions import chmod_owner_only
+
+    target = Path(path)
+    try:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        atomic_write_text(str(target), json.dumps(data, ensure_ascii=False))
+        chmod_owner_only(str(target))
+    except OSError as exc:
+        if error_type is None:
+            raise
+        raise error_type(f"无法保存{error_label}记录：{exc}") from exc
+
+
+def get_principal_record(
+    path: str | os.PathLike[str],
+    principal: str,
+    empty: Dict[str, Any],
+    *,
+    label: str,
+    error_type: Callable[[str], Exception],
+) -> Dict[str, Any]:
+    """读一条 principals 记录（不存在返回空记录合并副本）。"""
+    from src.common.json_codec import merge_known_fields
+
+    data = load_principals_store(path, label=label, error_type=error_type)
+    return merge_known_fields(data["principals"].get(principal), empty)
+
+
+def put_principal_record(
+    path: str | os.PathLike[str],
+    principal: str,
+    record: Dict[str, Any],
+    *,
+    label: str,
+    error_type: Callable[[str], Exception],
+    save_error_type: Callable[[str], Exception] | None = None,
+    save_error_label: str = "",
+) -> None:
+    """写一条 principals 记录（读-改-写，损坏库 fail-closed 不覆盖）。"""
+    data = load_principals_store(path, label=label, error_type=error_type)
+    data["principals"][principal] = record
+    save_principals_store(
+        path, data, error_type=save_error_type, error_label=save_error_label)
+
+
+def delete_principal_record(
+    path: str | os.PathLike[str],
+    principal: str,
+    *,
+    label: str,
+    error_type: Callable[[str], Exception],
+    save_error_type: Callable[[str], Exception] | None = None,
+    save_error_label: str = "",
+) -> bool:
+    """删一条 principals 记录；原本不存在回 False 且不落盘。"""
+    data = load_principals_store(path, label=label, error_type=error_type)
+    if principal not in data["principals"]:
+        return False
+    del data["principals"][principal]
+    save_principals_store(
+        path, data, error_type=save_error_type, error_label=save_error_label)
+    return True
+
+
+def save_json_state(
+    path: str | os.PathLike[str],
+    state: Dict[str, Any],
+    *,
+    lock: Any,
+    description: str,
+) -> None:
+    """JSON 状态落盘唯一权威：进程内锁 + 跨进程文件锁 + 原子写。"""
+    with lock:
+        with exclusive_file_lock(f"{path}.lock", description=description):
+            atomic_write_text(
+                path,
+                json.dumps(state, ensure_ascii=False, indent=2, sort_keys=True),
+            )
+
+
+class JsonDocumentStoreMixin:
+    """版本化 JSON 文档 store 唯一权威（backend-five19 分片 B）。
+
+    gateway.skill_store / skill_bindings 此前逐字复制
+    _empty/_load/_write_document（仅文档键、空值类型、中文标签与
+    异常类不同）。子类以类属性绑定：``_document_key``、
+    ``_document_empty_value``（list/dict 工厂）、``_document_label``、
+    ``_document_shape``、``_document_error``，并提供 ``VERSION`` 与
+    ``path``。口径只此一处：文件不存在回空文档；形状不可识别立即
+    抛错；瞬时占用/半截文件短重试（3 次）后抛错——绝不返回空库
+    假装没数据（与 load_json_state 的 fail-open 空状态口径不同，
+    刻意分离）。写入走 atomic_write_json 唯一权威。
+    """
+
+    VERSION: int
+    path: str
+    _document_key: str = ""
+    _document_empty_value: Callable[[], Any] = dict
+    _document_label: str = ""
+    _document_shape: str = ""
+    _document_error: type = RuntimeError
+    _document_read_attempts: int = 3
+
+    def _empty_document(self) -> Dict[str, Any]:
+        return {"version": self.VERSION,
+                self._document_key: self._document_empty_value()}
+
+    def _load_document(self, *, strict: bool = True) -> Dict[str, Any]:
+        """读取整份文档；读不懂就抛错，绝不返回"空库"假装没数据。"""
+        if not os.path.exists(self.path):
+            return self._empty_document()
+        last_error: BaseException | None = None
+        for _ in range(self._document_read_attempts):
+            try:
+                with open(self.path, "r", encoding="utf-8") as handle:
+                    raw = json.load(handle)
+                if not isinstance(raw, dict) or not isinstance(
+                    raw.get(self._document_key),
+                    type(self._document_empty_value()),
+                ):
+                    raise self._document_error(
+                        f"{self._document_label}格式不可识别：{self.path}"
+                        f"（期望 {self._document_shape} 结构）。"
+                    )
+                return raw
+            except (OSError, json.JSONDecodeError) as exc:
+                last_error = exc
+                continue
+        raise self._document_error(
+            f"{self._document_label}读取失败：{self.path}（{last_error}）。"
+            "本次操作未执行。"
+        )
+
+    def _write_document(self, document: Dict[str, Any]) -> None:
+        from src._time import utc_now_iso_z
+
+        document["version"] = self.VERSION
+        document["updated_at"] = utc_now_iso_z()
+        try:
+            atomic_write_json(self.path, document)
+        except OSError as exc:
+            raise self._document_error(
+                f"{self._document_label}写入失败：{self.path}（{exc}）。"
+                "本次修改没有落盘。"
+            ) from exc

@@ -31,7 +31,7 @@ production consumers, so shipping them as seeded grants was dead
 configuration; they were removed from both the seed table
 (``src/kernels/security/__init__.py::_seed_default_rules``) and this registry.
 ``research:read`` stays registered-but-unseeded so its real call site
-(``src/ai/vhl_benchmark.py``) remains visible rather than silently denied.
+remains visible rather than silently denied.
 
 Historical context for the cut: most of A's permissions had no counterpart in
 B. B's 44 actions are all *effectful* kernel operations, while A was dominated
@@ -124,7 +124,7 @@ PERMISSION_MAP: Dict[str, PermissionMapping] = {
         "research:read", None, (), "read",
         "读研究成果。**A 侧没有任何种子规则** ⇒ 永远判 deny（fail-closed）；"
         "B 侧 44 个动作里也没有 research.* ⇒ 同样无对应。"
-        "这条是被 src/ai/vhl_benchmark.py:182 的生产调用点逼出来的："
+        "这条是被历史生产调用点逼出来的："
         "它登记在这里是为了让这个洞**可见**，而不是让它安静地被拒。",
     ),
     # The entry above is deliberately registered while unseeded: leaving it

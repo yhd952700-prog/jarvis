@@ -9,10 +9,11 @@ affect other services.
 
 import time
 import threading
-import functools
 from dataclasses import dataclass
 from typing import Callable, Any, Optional, Dict
 from collections import deque
+
+from src.resilience.decorator import CallDecoratorMixin
 
 
 class BulkheadFullError(Exception):
@@ -95,7 +96,7 @@ class BulkheadConfig:
     name: str = "default"
 
 
-class Bulkhead:
+class Bulkhead(CallDecoratorMixin):
     """Bulkhead pattern implementation for service isolation.
 
     Limits the number of concurrent calls to a service, with an optional
@@ -147,15 +148,6 @@ class Bulkhead:
         self._metrics = BulkheadMetrics()
         self._lock = threading.Lock()
         self._condition = threading.Condition(self._lock)
-
-    @property
-    def config(self) -> BulkheadConfig:
-        """Get the bulkhead configuration.
-
-        Returns:
-            BulkheadConfig instance.
-        """
-        return self._config
 
     @property
     def metrics(self) -> BulkheadMetrics:
@@ -335,20 +327,6 @@ class Bulkhead:
             self._queue.clear()
             self._metrics.reset()
             self._condition.notify_all()
-
-    def __call__(self, func: Callable) -> Callable:
-        """Use bulkhead as a decorator.
-
-        Args:
-            func: The function to wrap.
-
-        Returns:
-            Wrapped function with bulkhead protection.
-        """
-        @functools.wraps(func)
-        def wrapper(*args: Any, **kwargs: Any) -> Any:
-            return self.call(func, *args, **kwargs)
-        return wrapper
 
     def __enter__(self) -> "Bulkhead":
         """Enter the context manager.

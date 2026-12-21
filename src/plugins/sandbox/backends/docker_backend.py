@@ -12,9 +12,9 @@ from typing import Dict, Any, Optional, List
 from .base import (
     SandboxBackendBase,
     SandboxBackendType,
-    SandboxBackendStatus,
     ResourceLimits,
     ExecutionResult,
+    validate_backend_execute,
 )
 
 
@@ -52,11 +52,6 @@ class DockerBackend(SandboxBackendBase):
         except (subprocess.TimeoutExpired, FileNotFoundError, OSError):
             return False
 
-    def get_status(self) -> SandboxBackendStatus:
-        if self.is_available():
-            return SandboxBackendStatus.HEALTHY
-        return SandboxBackendStatus.UNAVAILABLE
-
     def get_version(self) -> str:
         if self._version_cache:
             return self._version_cache
@@ -91,9 +86,17 @@ class DockerBackend(SandboxBackendBase):
         timeout: Optional[int] = None,
         input_data: Optional[str] = None,
         volumes: Optional[Dict[str, str]] = None,
+        space_id: Optional[str] = None,
     ) -> ExecutionResult:
         start_time = time.time()
         limits = resource_limits or ResourceLimits()
+        # Same single validation layer as the manager (direct callers
+        # must not bypass it): real Space binding fail-closed,
+        # dangerous binds refused, secret-shaped env stripped.
+        rejection, environment, volumes = validate_backend_execute(
+            execution_id, "docker", environment, volumes, space_id)
+        if rejection is not None:
+            return rejection
         timeout = timeout or limits.execution_time_limit or 60
 
         container_name = f"jarvis_sandbox_{execution_id[:12]}"
@@ -201,3 +204,23 @@ class DockerBackend(SandboxBackendBase):
             return True
         except Exception:
             return False
+
+    def cleanup_all(self) -> None:
+        # Was missing: the abstract method made DockerBackend
+        # uninstantiable, so the manager silently registered no
+        # docker backend at all. Remove only our own containers.
+        try:
+            listed = subprocess.run(
+                [self._docker_cli, "ps", "-aq",
+                 "--filter", "name=jarvis_sandbox_"],
+                capture_output=True, timeout=10, text=True,
+            )
+            ids = [line.strip() for line in listed.stdout.splitlines()
+                   if line.strip()]
+            if ids:
+                subprocess.run(
+                    [self._docker_cli, "rm", "-f", *ids],
+                    capture_output=True, timeout=10,
+                )
+        except Exception:
+            pass

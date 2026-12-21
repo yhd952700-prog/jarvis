@@ -7,9 +7,6 @@ field types, views, formulas, attachments, and webhooks.
 
 from __future__ import annotations
 
-import hashlib
-import hmac
-import json
 import time
 from dataclasses import dataclass, field
 from enum import Enum
@@ -22,7 +19,7 @@ from .base_adapter import (
     IntegrationConfig,
     IntegrationError,
     IntegrationStatus,
-    RateLimitError,
+    HmacHexWebhookMixin,
 )
 
 
@@ -157,7 +154,7 @@ class AirtableSort:
     direction: AirtableSortDirection = AirtableSortDirection.ASC
 
 
-class AirtableAdapter(BaseIntegrationAdapter):
+class AirtableAdapter(HmacHexWebhookMixin, BaseIntegrationAdapter):
     """
     Airtable integration adapter for Jarvis AI OS.
 
@@ -170,6 +167,8 @@ class AirtableAdapter(BaseIntegrationAdapter):
     - Attachments
     - Webhooks
     """
+
+    _repr_extras = (('user', '_user_email'),)
 
     def __init__(self, config: IntegrationConfig):
         if config.auth_type == AuthType.NONE:
@@ -208,19 +207,8 @@ class AirtableAdapter(BaseIntegrationAdapter):
             self._status = ConnectionStatus.ERROR
             raise self._handle_error(f"Connection error: {e}")
 
-    def disconnect(self) -> bool:
-        self._status = ConnectionStatus.DISCONNECTED
-        self._user_id = None
-        self._user_email = None
-        self._cached_bases = {}
-        self._cached_tables = {}
-        self._webhooks = []
-        self._session = None
-        self._logger.info("Disconnected from Airtable")
-        return True
-
-    def is_connected(self) -> bool:
-        return self._status == ConnectionStatus.CONNECTED
+    _disconnect_label = 'Airtable'
+    _disconnect_resets = {"_user_id": None, "_user_email": None, "_cached_bases": dict, "_cached_tables": dict, "_webhooks": list, "_session": None}
 
     def get_status(self) -> IntegrationStatus:
         return self._build_status({
@@ -231,14 +219,8 @@ class AirtableAdapter(BaseIntegrationAdapter):
             "webhooks": len(self._webhooks),
         })
 
-    def test_connection(self) -> bool:
-        try:
-            if not self.is_connected():
-                return False
-            result = self._api_call("meta/whoami")
-            return "id" in result
-        except Exception:
-            return False
+    _probe_args = ('meta/whoami',)
+    _probe_key = 'id'
 
     # ------------------------------------------------------------------
     # Bases and tables
@@ -592,22 +574,23 @@ class AirtableAdapter(BaseIntegrationAdapter):
     # ------------------------------------------------------------------
 
     @staticmethod
-    def build_formula_and(*formulas: str) -> str:
-        """Build an AND formula from multiple conditions."""
+    def _build_formula_join(operator: str, formulas) -> str:
+        """AND/OR 公式拼接唯一判定（backend-five23）。"""
         if len(formulas) == 0:
             return ""
         if len(formulas) == 1:
             return formulas[0]
-        return f"AND({', '.join(formulas)})"
+        return f"{operator}({', '.join(formulas)})"
+
+    @staticmethod
+    def build_formula_and(*formulas: str) -> str:
+        """Build an AND formula from multiple conditions."""
+        return AirtableAdapter._build_formula_join("AND", formulas)
 
     @staticmethod
     def build_formula_or(*formulas: str) -> str:
         """Build an OR formula from multiple conditions."""
-        if len(formulas) == 0:
-            return ""
-        if len(formulas) == 1:
-            return formulas[0]
-        return f"OR({', '.join(formulas)})"
+        return AirtableAdapter._build_formula_join("OR", formulas)
 
     @staticmethod
     def build_formula_equals(field: str, value: str) -> str:
@@ -767,31 +750,6 @@ class AirtableAdapter(BaseIntegrationAdapter):
             extra=result,
         )
 
-    def verify_webhook(self, request_body: str,
-                       x_airtable_content_hash: str,
-                       webhook_secret: str) -> bool:
-        """
-        Verify an Airtable webhook signature.
-
-        Args:
-            request_body: Raw request body.
-            x_airtable_content_hash: X-Airtable-Content-Hash header.
-            webhook_secret: Webhook signing secret.
-
-        Returns:
-            True if the webhook is verified.
-        """
-        # Slack 硬化模式：畸形签名（None/bytes/非ASCII/空）返回 False 不抛异常。
-        if not isinstance(request_body, str) or not isinstance(x_airtable_content_hash, str) or not x_airtable_content_hash or not isinstance(webhook_secret, str) or not webhook_secret:
-            return False
-        expected = hmac.new(
-            webhook_secret.encode("utf-8"),
-            request_body.encode("utf-8"),
-            hashlib.sha256,
-        ).hexdigest()
-        return hmac.compare_digest(
-            x_airtable_content_hash.encode("utf-8"), expected.encode("utf-8"))
-
     # ------------------------------------------------------------------
     # Internal API call helper
     # ------------------------------------------------------------------
@@ -800,72 +758,6 @@ class AirtableAdapter(BaseIntegrationAdapter):
                   params: Optional[Dict[str, Any]] = None,
                   data: Optional[Dict[str, Any]] = None,
                   http_method: str = "GET") -> Dict[str, Any]:
-        self._check_rate_limit()
-        self._mark_request()
-
-        url = self._build_url(path)
-        if params:
-            from urllib.parse import urlencode
-            url = f"{url}?{urlencode(params)}"
-
-        headers = {
-            "Authorization": f"Bearer {self.config.access_token or self.config.api_key or ''}",
-            "Content-Type": "application/json",
-            "Accept": "application/json",
-        }
-
-        body = json.dumps(data) if data else None
-        self._log_request(http_method, url, headers, body)
-
-        try:
-            import urllib.request
-            import urllib.error
-
-            req = urllib.request.Request(
-                url,
-                data=body.encode("utf-8") if body else None,
-                headers=headers,
-                method=http_method,
-            )
-
-            with urllib.request.urlopen(
-                req, timeout=self.config.timeout
-            ) as response:
-                response_body = response.read().decode("utf-8")
-                self._log_response(
-                    http_method, url, response.status, response_body
-                )
-                return json.loads(response_body)
-
-        except urllib.error.HTTPError as e:
-            response_body = e.read().decode("utf-8", errors="replace")
-            self._log_response(http_method, url, e.code, response_body)
-            if e.code == 429:
-                self._rate_limit_hits += 1
-                raise RateLimitError(
-                    "Rate limited by Airtable",
-                    retry_after=30,
-                    adapter_name=self.config.name,
-                )
-            if e.code in (401, 403):
-                raise self._handle_error(
-                    "Authentication failed: invalid Airtable token",
-                    status_code=e.code,
-                    response_body=response_body,
-                )
-            raise self._handle_error(
-                f"HTTP error {e.code}: {e.reason}",
-                status_code=e.code,
-                response_body=response_body,
-            )
-        except (IntegrationError, RateLimitError):
-            raise
-        except Exception as e:
-            raise self._handle_error(f"Request error: {e}")
-
-    def __repr__(self) -> str:
-        return (
-            f"<AirtableAdapter name={self.config.name} "
-            f"status={self._status.value} "
-            f"user={self._user_email or 'unknown'}>"
-        )
+        return self._path_json_api_call(
+            path, params, data, http_method,
+            label="Airtable", rate_limit_retry_after=30)

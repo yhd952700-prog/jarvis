@@ -17,22 +17,19 @@ created_by)``：``employee_id`` 是不可变 Agent ID（关联键），
 
 from __future__ import annotations
 
-import json
 import logging
-import os
-import tempfile
 import threading
 import uuid
-from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
-from src.common.data_paths import resolve_store_path
+from src.common.name_clean import clean_required_name
+from src.common.data_paths import workspace_store_path
+from src._time import utc_now_iso_z as _now
+from src.common.atomic_write import JsonDocumentStoreMixin
 
 logger = logging.getLogger(__name__)
 
 _PROCESS_WRITE_LOCK = threading.Lock()
-_READ_ATTEMPTS = 3
-
 _EMPLOYEE_LIMIT = 120
 _ACTOR_LIMIT = 120
 
@@ -45,17 +42,9 @@ class SkillBindingConflict(ValueError):
     """绑定请求本身不合法（例如员工不存在）。"""
 
 
-def _now() -> str:
-    return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
-
-
 def _clean_name(value: Any, label: str, limit: int) -> str:
-    text = str(value or "").strip()
-    if not text:
-        raise SkillBindingConflict(f"{label}不能为空。")
-    if len(text) > limit:
-        raise SkillBindingConflict(f"{label}最多 {limit} 个字符。")
-    return text
+    return clean_required_name(value, label=label, limit=limit,
+                               error=SkillBindingConflict)
 
 
 def _row_matches_employee(
@@ -77,10 +66,15 @@ def _row_matches_employee(
     return bool(target and row_id == target)
 
 
-class SkillBindingStore:
+class SkillBindingStore(JsonDocumentStoreMixin):
     """绑定表读写。实例很轻，每个请求 new 一个即可。"""
 
     VERSION = 1
+    _document_key = "bindings"
+    _document_empty_value = list
+    _document_label = "技能绑定表"
+    _document_shape = "version/bindings"
+    _document_error = SkillBindingError
 
     def __init__(self, path: Optional[str] = None) -> None:
         self.path = path or self._default_store_path()
@@ -88,80 +82,11 @@ class SkillBindingStore:
 
     @staticmethod
     def _default_store_path() -> str:
-        repo_root = os.path.dirname(
-            os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-        )
-        return resolve_store_path(
-            "jarvis_skill_bindings.json",
-            os.path.join(repo_root, ".jarvis_skill_bindings.json"),
-            workspace=True,
-        )
+        return workspace_store_path("jarvis_skill_bindings.json")
 
     # ------------------------------------------------------------------ #
     # Low-level IO
     # ------------------------------------------------------------------ #
-    def _empty_document(self) -> Dict[str, Any]:
-        return {"version": self.VERSION, "bindings": []}
-
-    def _load_document(self) -> Dict[str, Any]:
-        if not os.path.exists(self.path):
-            return self._empty_document()
-        last_error: Optional[BaseException] = None
-        for _ in range(_READ_ATTEMPTS):
-            try:
-                with open(self.path, "r", encoding="utf-8") as handle:
-                    raw = json.load(handle)
-                if not isinstance(raw, dict) or not isinstance(
-                    raw.get("bindings"), list
-                ):
-                    raise SkillBindingError(
-                        f"技能绑定表格式不可识别：{self.path}"
-                        "（期望 version/bindings 结构）。"
-                    )
-                return raw
-            except (OSError, json.JSONDecodeError) as exc:  # 瞬时占用 / 半截文件
-                last_error = exc
-                continue
-        raise SkillBindingError(
-            f"技能绑定表读取失败：{self.path}（{last_error}）。本次操作未执行。"
-        )
-
-    def _write_document(self, document: Dict[str, Any]) -> None:
-        directory = os.path.dirname(os.path.abspath(self.path))
-        os.makedirs(directory, exist_ok=True)
-        document["version"] = self.VERSION
-        document["updated_at"] = _now()
-        payload = json.dumps(document, ensure_ascii=False, indent=2)
-        handle = None
-        tmp_path = ""
-        try:
-            fd, tmp_path = tempfile.mkstemp(
-                prefix=".skill-bindings-", suffix=".tmp", dir=directory
-            )
-            handle = os.fdopen(fd, "w", encoding="utf-8")
-            handle.write(payload)
-            handle.flush()
-            os.fsync(handle.fileno())
-            handle.close()
-            handle = None
-            os.replace(tmp_path, self.path)
-            tmp_path = ""
-        except OSError as exc:
-            raise SkillBindingError(
-                f"技能绑定表写入失败：{self.path}（{exc}）。本次修改没有落盘。"
-            ) from exc
-        finally:
-            if handle is not None:
-                try:
-                    handle.close()
-                except OSError:  # pragma: no cover
-                    pass
-            if tmp_path and os.path.exists(tmp_path):
-                try:
-                    os.unlink(tmp_path)
-                except OSError:  # pragma: no cover
-                    pass
-
     # ------------------------------------------------------------------ #
     # Queries
     # ------------------------------------------------------------------ #

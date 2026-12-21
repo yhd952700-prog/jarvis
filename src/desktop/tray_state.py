@@ -40,6 +40,8 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import quote
 from urllib.request import Request, urlopen
 
+from src.common.thread_stop import StoppableThreadMixin
+
 from .tray import STATE_ERROR, STATE_IDLE, STATE_WAITING, STATE_WORKING
 
 logger = logging.getLogger(__name__)
@@ -279,15 +281,15 @@ class _AdminScopeRefusal(Exception):
 def _pending_approvals_request(
     base_url: str, token: str, *, timeout: float = HTTP_TIMEOUT
 ) -> tuple[int, dict[str, Any] | None]:
-    """读审批队列；flag 开时经 admin_scope 闩锁，403 后不再重复问。
+    """读审批队列；经 admin_scope 闩锁，403 后 TTL 内不再重复问。
 
-    flag ``JARVIS_OPENMAUSBOT_ADMIN_SCOPE_ENABLED`` 默认关：关时与
-    接线前完全一致（每轮都真请求）。开时用 ``unless_refused``：
-    首次 403 后本会话（按令牌指纹区分，换账号登录即重新问）直接
-    答 ``(403, None)`` 不再发请求，``pending_approvals`` 保持 None
-    的语义不变；非 403 结果（200/401/网络失败 0）不闩锁、照常
-    返回。import 失败或当前线程已有事件循环时 fail-open 回落直连
-    请求，绝不拖垮托盘轮询。
+    flag ``JARVIS_OPENMAUSBOT_ADMIN_SCOPE_ENABLED`` 默认开（显式关
+    或垃圾值关）：关时每轮真请求。开时首次 403 后按
+    (网关 base_url, 令牌指纹) 闩锁 60 秒——换账号/换网关即重新
+    问，管理员授权后至多 60 秒恢复可见，绝不永久看不到审批；
+    ``pending_approvals`` 保持 None 语义不变。非 403 不闩锁。
+    import 失败/已有事件循环时（尚未发请求）回落直连；闩锁路径
+    已发请求后异常绝不重发（防渠道重复请求），答 ``(0, None)``。
     """
     try:
         from src.integrations.openmausbot.admin_scope import (
@@ -317,19 +319,14 @@ def _pending_approvals_request(
         return status, body
 
     route_key = (
-        f"{APPROVALS_PENDING_PATH}"
+        f"{base_url.rstrip('/')}{APPROVALS_PENDING_PATH}"
         f"#{hashlib.sha256(token.encode('utf-8')).hexdigest()[:12]}"
     )
     try:
         return asyncio.run(unless_refused(route_key, _ask, (403, None)))
-    except Exception:  # noqa: BLE001 - 闩锁路径异常回落直连，不拖垮轮询
-        logger.warning(
-            "admin_scope latch failed; falling back to direct request",
-            exc_info=True,
-        )
-        return _request_json(
-            base_url, APPROVALS_PENDING_PATH, token, timeout=timeout
-        )
+    except Exception:  # noqa: BLE001 - 已发请求，绝不重发；下轮再试
+        logger.warning("admin_scope latch failed", exc_info=True)
+        return 0, None
 
 
 # ---------------------------------------------------------------------- #
@@ -436,7 +433,7 @@ def fetch_snapshot(
     }
 
 
-class TrayStatePoller:
+class TrayStatePoller(StoppableThreadMixin):
     """后台轮询托盘状态；暂停期间负责把"新来的员工"一并暂停。"""
 
     def __init__(
@@ -465,13 +462,7 @@ class TrayStatePoller:
         self._pause_retry_at: dict[str, float] = {}
 
     def start(self) -> None:
-        if self._thread is not None and self._thread.is_alive():
-            return
-        self._stop.clear()
-        self._thread = threading.Thread(
-            target=self._run, name="jarvis-tray-state", daemon=True
-        )
-        self._thread.start()
+        self._spawn_thread("jarvis-tray-state", self._run, clear_stop=True)
 
     def stop(self) -> None:
         self._stop.set()

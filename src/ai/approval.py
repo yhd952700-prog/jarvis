@@ -62,6 +62,9 @@ class ApprovalRequest:
     decided_at: Optional[datetime] = None
     decided_by: Optional[str] = None
     reason: Optional[str] = None
+    # B-06 Space 归属：写入时服务端解析（显式或 requester 的 bot
+    # 绑定）；None=global_legacy/未绑定，Space 作用域读默认不可见。
+    space_id: Optional[str] = None
 
     def to_dict(self) -> Dict[str, Any]:
         return {
@@ -75,36 +78,79 @@ class ApprovalRequest:
             "decided_at": self.decided_at.isoformat() if self.decided_at else None,
             "decided_by": self.decided_by,
             "reason": self.reason,
+            "space_id": self.space_id,
         }
 
 
-# ─── S3-4 GATE：apr_* 统一台账落盘 ─────────────────────────────
+# ─── B21 单账收敛：apr_* 落 workflow_approvals ─────────────────
 #
-# 此前 ApprovalWorkflow 是纯进程内内存态：重启后未决 apr_* 丢失，
-# 而 probation 记录里的 pending 条目残影还在（计数可能高估、闸门面
-# 只能 404）。现统一落到既有台账：与 WorkflowStore 同一个 SQLite
-# 库文件（``default_workflow_path()``），同库新增 ``ai_gate_approvals``
-# 表——不新造数据库引擎、不另起文件。落盘口径：
-# * 生产默认（未注入 audit_store）自动启用落盘；
-# * 显式传 ``persist_path`` 时按该路径落盘（测试/隔离用）；
-# * 注入了 audit_store 的测试实例默认不落盘（保持既有测试语义），
-#   除非同时传 persist_path。
+# 此前 ApprovalWorkflow 未决单落同库第二张表 ai_gate_approvals
+# （S3-4），与 workflow_approvals 并存成多账。现真收敛：闸门单
+# 直接写唯一待决账 workflow_approvals（kind='ai_gate'，字段映射
+# subject->title / action->operation+action_text /
+# requester->submitted_by+agent_id / risk_level->risk_level /
+# 决定理由->comment），旧表行在首次打开时同事务迁入并 DROP，
+# 不双写、不留第二账。决定仍只走 ProbationGate.decide 计数入口：
+# 引擎 apply_approval_decision 对 kind='ai_gate' 拒直批（409），
+# 审批中心只读聚合（can_decide=False），计数不被绕过。
+# 落盘口径不变：生产默认启用；显式 persist_path 按该路径；
+# 注入 audit_store 的测试实例默认不落盘，除非同时传 persist_path。
 # 决策仍先写 audit kernel（证据先于状态），再同步落盘更新。
 
-_PERSIST_SCHEMA = """
-CREATE TABLE IF NOT EXISTS ai_gate_approvals (
-    approval_id TEXT PRIMARY KEY,
-    subject     TEXT NOT NULL DEFAULT '',
-    action      TEXT NOT NULL DEFAULT '',
-    requester   TEXT NOT NULL DEFAULT '',
-    risk_level  TEXT NOT NULL DEFAULT 'LOW',
-    status      TEXT NOT NULL DEFAULT 'pending',
-    created_at  TEXT NOT NULL DEFAULT '',
-    decided_at  TEXT,
-    decided_by  TEXT,
-    reason      TEXT
-);
-"""
+#: workflow_approvals.kind for probation-gate rows (single ledger).
+AI_GATE_KIND = "ai_gate"
+
+
+def _epoch(value: Any) -> float:
+    """ISO text / epoch -> epoch float; unparseable -> now (legacy rows
+    always carried ISO created_at; never fabricate ordering)."""
+    if isinstance(value, (int, float)):
+        return float(value)
+    try:
+        return datetime.fromisoformat(str(value)).timestamp()
+    except (TypeError, ValueError):
+        return datetime.now(timezone.utc).timestamp()
+
+
+def _from_epoch(value: Any) -> datetime:
+    try:
+        return datetime.fromtimestamp(float(value), tz=timezone.utc)
+    except (TypeError, ValueError, OSError):
+        return datetime.now(timezone.utc)
+
+
+def approval_space_visible(
+    space_id: Optional[str], principals: Any,
+    roles: Optional[Any] = None,
+) -> bool:
+    """Space 判定面唯一实现（B-06）：带 space_id 的单，principals
+    任一须在该 Space 有 membership（memberships 唯一可见性权威，
+    roles 给定时角色须命中，如决定面 owner/admin）；无公司库/
+    非成员/异常一律 False（fail-closed）。space_id 为空
+    （global_legacy/未绑定）返回 True——其可见性由调用方既有账号
+    口径决定，本函数不放宽也不收窄 legacy。"""
+    space_id = str(space_id or "").strip()
+    if not space_id:
+        return True
+    principals = [str(x) for x in (principals or []) if str(x or "")]
+    if not principals:
+        return False
+    try:
+        from src.company_space import company_space_store_if_exists
+
+        store = company_space_store_if_exists()
+        if store is None:
+            return False
+        for principal in principals:
+            membership = store.get_membership(space_id, principal)
+            if membership is None:
+                continue
+            if not roles or membership.get("role") in roles:
+                return True
+        return False
+    except Exception:  # noqa: BLE001 - 判定不可用 fail-closed
+        logger.warning("approval space visibility check failed", exc_info=True)
+        return False
 
 
 def _default_persist_path() -> str:
@@ -142,19 +188,67 @@ class ApprovalWorkflow:
     # -- 落盘（既有台账同库） ------------------------------------
 
     def _persist_conn(self) -> sqlite3.Connection:
+        # Ensure the single-ledger schema via WorkflowStore (its
+        # migrations own workflow_approvals), then use a short-lived
+        # connection for CAS writes, as before.
+        from src.workflow.store import WorkflowStore
+
         path = Path(self._persist_path or "")
         path.parent.mkdir(parents=True, exist_ok=True)
+        if getattr(self, "_ledger_store", None) is None:
+            self._ledger_store = WorkflowStore(str(path))
         conn = sqlite3.connect(str(path), timeout=10.0)
-        conn.execute(_PERSIST_SCHEMA)
+        self._migrate_legacy_gate_table(conn)
         return conn
+
+    @staticmethod
+    def _migrate_legacy_gate_table(conn: sqlite3.Connection) -> None:
+        """Move legacy ai_gate_approvals rows into workflow_approvals
+        and drop the old table, in one transaction. INSERT OR IGNORE:
+        a row already migrated (same approval_id) wins; nothing is
+        guessed -- missing space_id stays '' (global_legacy)."""
+        exists = conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table'"
+            " AND name='ai_gate_approvals'").fetchone()
+        if not exists:
+            return
+        cols = {r[1] for r in conn.execute(
+            "PRAGMA table_info(ai_gate_approvals)")}
+        space_expr = "space_id" if "space_id" in cols else "''"
+        rows = conn.execute(
+            "SELECT approval_id, subject, action, requester, risk_level,"
+            " status, created_at, decided_at, decided_by, reason,"
+            f" {space_expr} FROM ai_gate_approvals").fetchall()
+        for row in rows:
+            created = _epoch(row[6])
+            decided = _epoch(row[7])
+            conn.execute(
+                "INSERT OR IGNORE INTO workflow_approvals"
+                " (approval_id, run_id, step_id, node_id, def_id, title,"
+                "  operation, reason, approvers_json, status, submitted_by,"
+                "  owner_account_id, decided_by, comment, created_at,"
+                "  expires_at, decided_at, updated_at, kind, proposer,"
+                "  action_text, source, ref_id, space_id, agent_id,"
+                "  risk_level)"
+                " VALUES (?,'','','','ai-gate',?,?,'','[]',?,?, '',?,?,?,"
+                "         NULL,?,?, 'ai_gate',?,?, 'ai_gate','',?,?,?)",
+                (row[0], row[1] or "", row[2] or "", row[5] or "pending",
+                 row[3] or "", row[8] or "", row[9] or "", created,
+                 decided, decided or created, row[3] or "", row[2] or "",
+                 row[10] or "", row[3] or "", row[4] or "LOW"),
+            )
+        conn.execute("DROP TABLE ai_gate_approvals")
+        conn.commit()
 
     def _load_persisted(self) -> None:
         try:
             with self._persist_lock, self._persist_conn() as conn:
                 rows = conn.execute(
-                    "SELECT approval_id, subject, action, requester, risk_level,"
-                    " status, created_at, decided_at, decided_by, reason"
-                    " FROM ai_gate_approvals"
+                    "SELECT approval_id, title, operation, submitted_by,"
+                    " risk_level, status, created_at, decided_at,"
+                    " decided_by, comment, space_id"
+                    " FROM workflow_approvals WHERE kind=?",
+                    (AI_GATE_KIND,),
                 ).fetchall()
         except Exception:  # noqa: BLE001 - 台账读不出按空集启动，不假装有单
             logger.warning("approval ledger load failed", exc_info=True)
@@ -166,38 +260,52 @@ class ApprovalWorkflow:
                 continue
             req = ApprovalRequest(
                 id=row[0], subject=row[1], action=row[2], requester=row[3],
-                risk_level=row[4], status=status,
-                created_at=datetime.fromisoformat(row[6]) if row[6] else datetime.now(timezone.utc),
-                decided_at=datetime.fromisoformat(row[7]) if row[7] else None,
-                decided_by=row[8], reason=row[9],
+                risk_level=row[4] or "LOW", status=status,
+                created_at=_from_epoch(row[6]),
+                decided_at=_from_epoch(row[7]) if row[7] else None,
+                decided_by=row[8] or None, reason=row[9] or None,
+                space_id=row[10] or None,
             )
             self._requests[req.id] = req
 
     def _persist_insert(self, req: ApprovalRequest) -> None:
         if not self._persist_path:
             return
+        created = req.created_at.timestamp()
         with self._persist_lock, self._persist_conn() as conn:
             conn.execute(
-                "INSERT INTO ai_gate_approvals VALUES (?,?,?,?,?,?,?,?,?,?)",
-                (req.id, req.subject, req.action, req.requester, req.risk_level,
-                 req.status.value, req.created_at.isoformat(),
-                 req.decided_at.isoformat() if req.decided_at else None,
-                 req.decided_by, req.reason),
+                "INSERT INTO workflow_approvals"
+                " (approval_id, run_id, step_id, node_id, def_id, title,"
+                "  operation, reason, approvers_json, status, submitted_by,"
+                "  owner_account_id, decided_by, comment, created_at,"
+                "  expires_at, decided_at, updated_at, kind, proposer,"
+                "  action_text, source, ref_id, space_id, agent_id,"
+                "  risk_level)"
+                " VALUES (?,'','','','ai-gate',?,?,'','[]',?,?, '',?,?,?,"
+                "         NULL,?,?, 'ai_gate',?,?, 'ai_gate','',?,?,?)",
+                (req.id, req.subject, req.action, req.status.value,
+                 req.requester, req.decided_by or "", req.reason or "",
+                 created,
+                 req.decided_at.timestamp() if req.decided_at else None,
+                 created, req.requester, req.action,
+                 req.space_id or "", req.requester, req.risk_level),
             )
             conn.commit()
 
     def _persist_update(self, req: ApprovalRequest) -> None:
         if not self._persist_path:
             return
+        decided = req.decided_at.timestamp() if req.decided_at else None
         with self._persist_lock, self._persist_conn() as conn:
             # CAS：只有账面仍 pending 才允许落决定。行数 0 = 账面已被
             # 他人决定/行缺失，本次决定不得生效（fail-closed）。
             cursor = conn.execute(
-                "UPDATE ai_gate_approvals SET status=?, decided_at=?,"
-                " decided_by=?, reason=? WHERE approval_id=? AND status='pending'",
-                (req.status.value,
-                 req.decided_at.isoformat() if req.decided_at else None,
-                 req.decided_by, req.reason, req.id),
+                "UPDATE workflow_approvals SET status=?, decided_at=?,"
+                " decided_by=?, comment=?, updated_at=?"
+                " WHERE approval_id=? AND kind=? AND status='pending'",
+                (req.status.value, decided, req.decided_by or "",
+                 req.reason or "", decided or req.created_at.timestamp(),
+                 req.id, AI_GATE_KIND),
             )
             if cursor.rowcount != 1:
                 conn.rollback()
@@ -206,9 +314,18 @@ class ApprovalWorkflow:
                 )
             conn.commit()
 
-    def get_request(self, request_id: str) -> Optional[ApprovalRequest]:
-        """按 id 取一条审批（含已决）；不存在返回 None（诚实口径）。"""
-        return self._requests.get(request_id)
+    @staticmethod
+    def _in_scope(req: ApprovalRequest, space_id: Optional[str]) -> bool:
+        # space_id=None 为内部无作用域读；给定作用域时须全等，
+        # global_legacy（None）永不匹配任何 Space（默认不可见）。
+        return space_id is None or req.space_id == space_id
+
+    def get_request(
+        self, request_id: str, space_id: Optional[str] = None
+    ) -> Optional[ApprovalRequest]:
+        """按 id 取一条审批（含已决）；不存在/跨 Space 返回 None。"""
+        req = self._requests.get(request_id)
+        return req if req is not None and self._in_scope(req, space_id) else None
 
     @observe("approval.submit")
     def submit(
@@ -217,14 +334,29 @@ class ApprovalWorkflow:
         action: str,
         requester: str,
         risk_level: str = "LOW",
+        space_id: Optional[str] = None,
     ) -> ApprovalRequest:
-        """提交一条审批请求，进入 PENDING。"""
+        """提交一条审批请求，进入 PENDING。
+
+        Space 归属写入时定版：显式 space_id 优先，否则服务端按
+        requester 的 bot 绑定解析（resolve_bot_space，绑定为唯一
+        权威）；解析不到为 None（global_legacy 口径），不猜测。
+        """
+        resolved_space = str(space_id or "").strip() or None
+        if resolved_space is None:
+            try:
+                from src.company_space import resolve_bot_space
+
+                resolved_space = resolve_bot_space(requester)
+            except Exception:  # noqa: BLE001 - 解析失败按未绑定，不假装
+                resolved_space = None
         req = ApprovalRequest(
             id=f"apr_{uuid.uuid4().hex[:12]}",
             subject=subject,
             action=action,
             requester=requester,
             risk_level=risk_level,
+            space_id=resolved_space,
         )
         # F1 fail-closed：先落盘、后入内存。落盘失败抛 503 语义错误，
         # 单不成立（不入内存、不推送），重启与账面一致，不留无痕单。
@@ -251,12 +383,18 @@ class ApprovalWorkflow:
         return req
 
     @observe("approval.approve")
-    def approve(self, request_id: str, approver: str, reason: str = "") -> Optional[ApprovalRequest]:
-        return self._decide(request_id, approver, ApprovalStatus.APPROVED, reason, "allow")
+    def approve(
+        self, request_id: str, approver: str, reason: str = "",
+        space_id: Optional[str] = None,
+    ) -> Optional[ApprovalRequest]:
+        return self._decide(request_id, approver, ApprovalStatus.APPROVED, reason, "allow", space_id)
 
     @observe("approval.reject")
-    def reject(self, request_id: str, approver: str, reason: str = "") -> Optional[ApprovalRequest]:
-        return self._decide(request_id, approver, ApprovalStatus.REJECTED, reason, "deny")
+    def reject(
+        self, request_id: str, approver: str, reason: str = "",
+        space_id: Optional[str] = None,
+    ) -> Optional[ApprovalRequest]:
+        return self._decide(request_id, approver, ApprovalStatus.REJECTED, reason, "deny", space_id)
 
     def _decide(
         self,
@@ -265,11 +403,13 @@ class ApprovalWorkflow:
         status: ApprovalStatus,
         reason: str,
         outcome: str,
+        space_id: Optional[str] = None,
     ) -> Optional[ApprovalRequest]:
         # 全程串行：查 pending→审计→落盘→推进内存不可交错，
         # 并发双 decide 恰一成功、审计不双写。
         with self._state_lock:
-            return self._decide_locked(request_id, approver, status, reason, outcome)
+            return self._decide_locked(
+                request_id, approver, status, reason, outcome, space_id)
 
     def _decide_locked(
         self,
@@ -278,10 +418,11 @@ class ApprovalWorkflow:
         status: ApprovalStatus,
         reason: str,
         outcome: str,
+        space_id: Optional[str] = None,
     ) -> Optional[ApprovalRequest]:
         req = self._requests.get(request_id)
-        if req is None:
-            return None  # 未知请求：诚实返回 None
+        if req is None or not self._in_scope(req, space_id):
+            return None  # 未知/跨 Space：诚实返回 None，决定零生效
         if req.status != ApprovalStatus.PENDING:
             return None  # 已决策：拒绝重复审批
 
@@ -303,6 +444,7 @@ class ApprovalWorkflow:
                 outcome=outcome,
                 details={
                     "approval_id": request_id,
+                    "space_id": req.space_id,
                     "subject": req.subject,
                     "action": req.action,
                     "reason": reason,
@@ -360,10 +502,11 @@ class ApprovalWorkflow:
                 try:
                     with self._persist_lock, self._persist_conn() as conn:
                         cursor = conn.execute(
-                            "UPDATE ai_gate_approvals SET status='pending',"
-                            " decided_at=NULL, decided_by=NULL, reason=NULL"
-                            " WHERE approval_id=? AND status IN ('approved','rejected')",
-                            (request_id,),
+                            "UPDATE workflow_approvals SET status='pending',"
+                            " decided_at=NULL, decided_by='', comment=''"
+                            " WHERE approval_id=? AND kind=?"
+                            " AND status IN ('approved','rejected')",
+                            (request_id, AI_GATE_KIND),
                         )
                         if cursor.rowcount != 1:
                             conn.rollback()
@@ -379,9 +522,16 @@ class ApprovalWorkflow:
             req.reason = None
             return True
 
-    def status(self, request_id: str) -> Optional[str]:
-        req = self._requests.get(request_id)
+    def status(
+        self, request_id: str, space_id: Optional[str] = None
+    ) -> Optional[str]:
+        req = self.get_request(request_id, space_id=space_id)
         return req.status.value if req else None
 
-    def pending(self) -> List[ApprovalRequest]:
-        return [r for r in self._requests.values() if r.status == ApprovalStatus.PENDING]
+    def pending(
+        self, space_id: Optional[str] = None
+    ) -> List[ApprovalRequest]:
+        return [
+            r for r in self._requests.values()
+            if r.status == ApprovalStatus.PENDING and self._in_scope(r, space_id)
+        ]

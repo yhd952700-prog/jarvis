@@ -173,6 +173,22 @@ class TestGatewayPipeline:
         monkeypatch.setattr(gateway_voice, "get_tts_provider", lambda: _FakeTts())
         app = FastAPI()
         app.include_router(gateway_voice.router)
+        # speak/status 带 AccountContext（Space 服务端验 membership，
+        # 生产由 _require_human 同 bearer 挂载）；裸路由注入根上下文。
+        from src.gateway.account_context import (
+            AccountContext,
+            require_account_principal,
+        )
+        from src.kernels.identity import _accounts
+
+        node = _accounts.AccountNode(
+            principal="jarvis", parent_id=None, depth=0, root_id="jarvis"
+        )
+        app.dependency_overrides[require_account_principal] = (
+            lambda: AccountContext(
+                principal="jarvis", node=node, subtree=("jarvis",)
+            )
+        )
         return TestClient(app)
 
     def test_audio_file_in_text_and_wav_out(self, monkeypatch):

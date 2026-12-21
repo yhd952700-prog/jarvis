@@ -34,7 +34,7 @@ Usage
 -----
     python scripts/migrate_p08_hash_alg.py              # dry run (default)
     python scripts/migrate_p08_hash_alg.py --apply      # actually migrate
-    python scripts/migrate_p08_hash_alg.py --apply data/plugins/marketplace/plugins.json
+    python scripts/migrate_p08_hash_alg.py --apply data/<chain-store>.json
 
 Exit code is 0 in all reporting cases; it is 1 only on an I/O error.
 """

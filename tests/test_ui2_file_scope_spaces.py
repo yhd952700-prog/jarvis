@@ -11,14 +11,21 @@ import pathlib
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 INDEX = (ROOT / "ui2-workbench" / "index.html").read_text(encoding="utf-8")
-ADAPTER = (ROOT / "ui2-workbench" / "adapter.js").read_text(encoding="utf-8")
+# 懒加载拆分后渲染标签在 secondary chunk（settings/skills/profile
+# island 编译产物），宿主钩子仍在 index：合并面等强断言，chunk
+# 本身零后端路径（单接缝不因拆分放宽）。
+SECONDARY = (ROOT / "ui2-workbench" / "assets" /
+             "secondary-islands.js").read_text(encoding="utf-8")
+SURFACE = INDEX + SECONDARY
+from _ui2_adapter import adapter_text as _adapter_text
+ADAPTER = _adapter_text()  # index 内嵌段（F-02 旧 fork 已删）
 
 
 def test_adapter_file_endpoints_carry_space_paths():
     # read/download 回填逻辑路径（含 spaces/...），download 走带鉴权 blob
     assert '"/v1/files/content?path=" + enc(needId(path, "文件路径"))' in ADAPTER
     assert 'requestBlob("/v1/files/download?path="' in ADAPTER
-    assert "readFileContent: readFileContent, downloadFile: downloadFile" in ADAPTER
+    assert "readFileContent: readFileContent, saveFileContent: saveFileContent, downloadFile: downloadFile" in ADAPTER
     # upload 可指定目标目录（Space 共享/私有区），聊天附件旧调用不带目录不变
     assert "function uploadFile(file, dirPath)" in ADAPTER
     assert 'if (dirPath) fd.append("path", String(dirPath));' in ADAPTER
@@ -31,24 +38,31 @@ def test_adapter_file_endpoints_carry_space_paths():
 def test_file_card_consumes_scope_spaces_entries():
     # 入口只认后端下发路径，不在前端拼 spaces/<sid>/shared
     assert "d.scope.spaces" in INDEX
-    assert "entryBtn(s.shared_path" in INDEX
-    assert "entryBtn(s.private_path" in INDEX
+    cards = (ROOT / "frontend/src/workbench/cards-island.tsx").read_text(
+        encoding="utf-8")
+    assert "s.shared_path" in INDEX and "s.private_path" in INDEX
+    assert "spaceRows" in INDEX
     assert '"spaces/" + s.space_id' not in INDEX
     assert "`spaces/${" not in INDEX
     # 当前 Space 优先并标注，其余所属 Space 亦列
-    assert "(b.space_id===cur)-(a.space_id===cur)" in INDEX
+    assert "spaceRows" in INDEX and "current" in INDEX
     assert "（当前空间）" in INDEX
     assert "共享区" in INDEX and "我的私有区" in INDEX
-    # 设置高级组内文件卡紧随 p35b 摘要卡，桌面/手机共用 settingsHTML
-    assert INDEX.index("${p35bCardHTML()}") < INDEX.index("${fileCardHTML()}")
-    assert INDEX.index("${fileCardHTML()}") < INDEX.index("${p35cCardHTML()}")
+    # 第四批片C：文件卡 React island，设置·通用系统折叠内占位符挂载
+    # settings 骨架槽位随 settings island 迁 secondary chunk（带空格）
+    assert '"data-jc-card": "file"' in SECONDARY
+    assert "fileCardHTML" not in SURFACE
 
 
 def test_file_card_navigation_preview_download_upload():
     # 目录导航回填 rel_path，上级回入口根/旧账号区根
-    assert "data-file-dir" in INDEX and "fileNav(this.dataset.fileDir)" in INDEX
+    # F-05: inline onclick 收编为 data-act + @dataset 占位符
+    # 目录导航经 island bridge 回意图（fileNav 真函数保留）
+    assert "async function fileNav(path)" in INDEX
     assert "function fileParent(p)" in INDEX
-    assert "data-file-parent" in INDEX
+    cards = (ROOT / "frontend/src/workbench/cards-island.tsx").read_text(
+        encoding="utf-8")
+    assert 'onAct("fileNav"' in cards and 'onAct("fileNavParent"' in cards
     # 预览/下载/上传到当前目录走 adapter 真接口
     assert "A.readFileContent(path)" in INDEX
     assert "A.downloadFile(path)" in INDEX

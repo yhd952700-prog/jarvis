@@ -223,7 +223,7 @@ class TestAPISource:
         mock_resp.json.return_value = [{"id": 1}, {"id": 2}]
         mock_resp.content = b"[{}]"
         mock_resp.raise_for_status.return_value = None
-        with patch("requests.request", return_value=mock_resp):
+        with patch("src.pipelines.sources.http_request", return_value=mock_resp):
             src = APISource(url="http://example.com/api")
             out = src.process(None, ctx)
         assert len(out) == 2
@@ -234,13 +234,13 @@ class TestAPISource:
         mock_resp.json.return_value = {"data": {"items": [{"id": 9}]}}
         mock_resp.content = b"{}"
         mock_resp.raise_for_status.return_value = None
-        with patch("requests.request", return_value=mock_resp):
+        with patch("src.pipelines.sources.http_request", return_value=mock_resp):
             src = APISource(url="http://example.com/api", data_key="data.items")
             out = src.process(None, ctx)
         assert out == [{"id": 9}]
 
     def test_http_error_raises_pipeline_error(self, ctx):
-        with patch("requests.request", side_effect=RuntimeError("boom")):
+        with patch("src.pipelines.sources.http_request", side_effect=RuntimeError("boom")):
             src = APISource(url="http://example.com/api")
             with pytest.raises(PipelineError):
                 src.process(None, ctx)
@@ -488,9 +488,9 @@ class TestDatabaseSink:
 
 class TestAPISink:
     def test_batch_post(self, records, ctx):
-        mock_resp = MagicMock(ok=True)
+        mock_resp = MagicMock(status_code=200)
         mock_resp.raise_for_status.return_value = None
-        with patch("requests.request", return_value=mock_resp) as m:
+        with patch("src.pipelines.sinks.http_request", return_value=mock_resp) as m:
             sink = APISink(url="http://example.com/collect", batch_mode=True)
             written_sink_out = sink.process(records, ctx)
         assert m.called
@@ -498,7 +498,7 @@ class TestAPISink:
         assert written_sink_out == records
 
     def test_failure_raises(self, records, ctx):
-        with patch("requests.request", side_effect=RuntimeError("net down")):
+        with patch("src.pipelines.sinks.http_request", side_effect=RuntimeError("net down")):
             sink = APISink(url="http://example.com/collect")
             with pytest.raises(PipelineError):
                 sink.process(records, ctx)

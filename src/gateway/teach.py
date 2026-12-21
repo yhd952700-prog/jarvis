@@ -22,17 +22,15 @@ from typing import Any, Callable, Dict, List, Optional
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
+from src.common.coded_error import CodedError
 from src.tasks.routines import RoutineError, get_routine_store
 from src.tasks.teach import TeachService
 
 logger = logging.getLogger(__name__)
 
 
-def _http_error(exc: RoutineError) -> HTTPException:
-    return HTTPException(
-        status_code=exc.status_code,
-        detail={"code": exc.code, "message": exc.message},
-    )
+# CodedError.http_exception 唯一权威（backend-five18 分片 B）
+_http_error = CodedError.http_exception
 
 
 class RecordingStartRequest(BaseModel):
@@ -60,11 +58,19 @@ class DraftConfirmRequest(BaseModel):
     trigger_type: str = Field(default="schedule", max_length=20)
     schedule: str = Field(default="0 9 * * *", max_length=100)
     timezone: str = Field(default="Asia/Shanghai", max_length=100)
+    # fe13/teach-retry: optional Space ownership for the confirmed
+    # routine, validated server-side exactly like POST /v1/routines
+    # (member-only, neutral 404, never silently global).
+    space_id: Optional[str] = Field(default=None, max_length=200)
 
 
 def build_router(viewer_dependency: Optional[Callable[..., Any]] = None,
                  service: Optional[TeachService] = None) -> APIRouter:
-    from .approvals import _is_root, _no_viewer, _owners_for, _principal
+    from .approvals import (
+        _no_viewer,
+        _owners_for,
+        require_root_principal,
+    )
 
     dependency = viewer_dependency or _no_viewer
     router = APIRouter(prefix="/v1/teach", tags=["teach"])
@@ -77,12 +83,7 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None,
         return _service
 
     def _require_root(viewer: Any) -> str:
-        if not _is_root(viewer):
-            raise HTTPException(
-                status_code=403,
-                detail={"code": "not_owner", "message": "只有 Owner 能用示教模式"},
-            )
-        return _principal(viewer)
+        return require_root_principal(viewer, "只有 Owner 能用示教模式")
 
     def _require_draft(draft_id: str, viewer: Any) -> Dict[str, Any]:
         try:
@@ -173,11 +174,15 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None,
                 status_code=422,
                 detail={"code": "bad_trigger", "message": f"没有这种触发器：{payload.trigger_type}"},
             )
+        from .routines import _validated_space_id
+
+        space_id = _validated_space_id(payload.space_id, owner)
         try:
             result = _svc().confirm_draft(
                 draft_id, owner_account_id=owner,
                 trigger_type=payload.trigger_type,
                 schedule=payload.schedule, timezone_name=payload.timezone,
+                space_id=space_id,
             )
         except RoutineError as exc:
             raise _http_error(exc)

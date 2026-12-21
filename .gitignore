@@ -218,3 +218,9 @@ console-src/node_modules/
 # Prometheus scrape token files (contents = JARVIS_METRICS_TOKEN)
 .metrics_token
 infra/observability/.metrics_token
+
+frontend/dist-islands/
+# 双引擎钉版 Node 运行时构建暂存（官方发行目录，不入库）
+packaging/node-runtime/
+# restic 官方归档构建暂存（fetch_restic.py 下载校验，不入库）
+packaging/restic-runtime/

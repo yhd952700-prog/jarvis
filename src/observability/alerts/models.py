@@ -3,6 +3,15 @@ Advanced Alert Models for Jarvis AI OS
 
 Defines the data model for alert events, thresholds, and notification channels.
 Provides standardized alert types, severity levels, and alert state management.
+
+判定唯一权威是 TS 核心 ``sidecar/src/alert-rule.ts``（双引擎 83 批 A，
+Python 旧判定已删）：阈值算子真值表、enabled 门、批量转移判定
+（缺指标跳过不恢复、新触发派发+入历史、持续触发只刷新、恢复/禁用/
+未知算子在 store 在位且曾 firing 时自动恢复）只在 TS。本模块只做
+适配：抽类型化事实过 IPC（算子枚举串/数值事实/布尔标志，规则 id、
+名称、指标名、消息文案、tags、receiver 绝不过 IPC），按裁定做本地
+副作用（告警构造/store 派发与恢复/历史登记）。核心不可用
+fail-closed：不编造告警、不编造恢复（批量返回空、firing 状态不动）。
 """
 
 from dataclasses import dataclass, field
@@ -12,6 +21,36 @@ from datetime import datetime
 import logging
 
 logger = logging.getLogger(__name__)
+
+
+def _num_fact(value: Any) -> dict[str, Any]:
+    """数值事实编码（不判定）：有限值直传，nan/inf 用标记保 Python
+    比较语义过 JSON；非数值抛 TypeError（与旧比较抛错同面）。"""
+    import math
+    from numbers import Real
+
+    if isinstance(value, Real):  # bool 是 Real 子类，同旧比较语义
+        number = float(value)
+    else:
+        try:
+            number = float(value)  # Decimal 等可转数值
+        except (TypeError, ValueError):
+            raise TypeError(
+                f"alert metric value must be numeric, got {type(value).__name__}"
+            ) from None
+        if isinstance(value, str):
+            raise TypeError("alert metric value must be numeric, got str")
+    if math.isnan(number):
+        return {"special": "nan"}
+    if math.isinf(number):
+        return {"special": "inf" if number > 0 else "-inf"}
+    return {"value": number}
+
+
+def _alert_core_call(method: str, facts: dict[str, Any]) -> Any:
+    from src.dual_engine.alert_rule import GLOBAL_SPACE, default_client
+
+    return default_client().call(method, GLOBAL_SPACE, facts)
 
 
 class AlertSeverity(Enum):
@@ -57,19 +96,26 @@ class AlertThreshold:
         Check if current value triggers the threshold.
 
         Returns:
-            None: value within threshold
+            None: unknown operator (never fires) or core unavailable
             True: value exceeds threshold
             False: value below threshold
+
+        判定唯一权威 TS 核心（alert-rule.ts check）；核心不可用
+        fail-closed 返回 None，绝不编造触发。
         """
-        operators = {
-            "gt": current_value > self.value,
-            "gte": current_value >= self.value,
-            "lt": current_value < self.value,
-            "lte": current_value <= self.value,
-            "eq": current_value == self.value,
-            "ne": current_value != self.value,
-        }
-        return operators.get(self.operator)
+        try:
+            verdict = _alert_core_call("check", {
+                "operator": self.operator,
+                "threshold": _num_fact(self.value),
+                "current": _num_fact(current_value),
+            })
+        except TypeError:
+            raise
+        except Exception as exc:  # 核心不可用：fail-closed
+            logger.error("alert threshold check core unavailable: %s", exc)
+            return None
+        triggered = verdict.get("triggered") if isinstance(verdict, dict) else None
+        return triggered if isinstance(triggered, bool) else None
 
     def to_dict(self) -> Dict[str, Any]:
         return {
@@ -161,44 +207,50 @@ class AlertRule:
     receiver: str = "console"  # 告警接收渠道
     enabled: bool = True
 
+    def _build_alert(self, current_metric: float) -> Alert:
+        """本地构造告警（文案/身份留 Python，不判定）。alert id
+        确定性等于 rule id：一规则一活跃告警，持续越界刷新同一条，
+        不每 tick 造新 id 冲 store 与通知出口。"""
+        return Alert(
+            id=self.id,
+            alert_type=self.alert_type,
+            name=self.name,
+            severity=self.severity,
+            message=f"{self.name}: {self.metric_name} = {current_metric} exceeds threshold {self.threshold.value} ({self.threshold.operator})",
+            source="observability.alerting",
+            metric_name=self.metric_name,
+            threshold=self.threshold,
+            state=AlertState.FIRING,
+            tags=self.tags,
+        )
+
     def evaluate(self, current_metric: float, history: List[float] = None) -> Optional[Alert]:
         """
         Evaluate alert rule against current metric value.
 
         Returns:
             Alert if threshold crossed, None otherwise
+
+        判定唯一权威 TS 核心（alert-rule.ts evaluate：enabled 门 +
+        算子真值表）；核心不可用 fail-closed 返回 None。
         """
-        if not self.enabled:
+        try:
+            enabled = bool(self.enabled)
+            verdict = _alert_core_call("evaluate", {
+                "enabled": enabled,
+                "operator": self.threshold.operator,
+                # 禁用时旧判定不读数值：哑事实保非数值不抛错语义，
+                # TS enabled 门在读数值事实前短路。
+                "threshold": _num_fact(self.threshold.value) if enabled else {"value": 0},
+                "current": _num_fact(current_metric) if enabled else {"value": 0},
+            })
+        except TypeError:
+            raise
+        except Exception as exc:  # 核心不可用：fail-closed，不编告警
+            logger.error("alert rule evaluate core unavailable: %s", exc)
             return None
-
-        # Check threshold
-        triggered = self.threshold.check(current_metric)
-
-        if triggered is None:
-            # Within threshold - reset consecutive count conceptually
-            return None
-
-        if triggered:
-            # Value is outside threshold. The alert id is DETERMINISTIC and
-            # equals the rule id: one rule maps to one active alert, so repeated
-            # evaluation of a sustained breach overwrites the same alert instead
-            # of stamping a new random id every tick (which would storm the
-            # store and the notification sink). Recovery auto-resolves it.
-            alert = Alert(
-                id=self.id,
-                alert_type=self.alert_type,
-                name=self.name,
-                severity=self.severity,
-                message=f"{self.name}: {self.metric_name} = {current_metric} exceeds threshold {self.threshold.value} ({self.threshold.operator})",
-                source="observability.alerting",
-                metric_name=self.metric_name,
-                threshold=self.threshold,
-                state=AlertState.FIRING,
-                tags=self.tags,
-            )
-            return alert
-
-        # Value returned to normal - could resolve if currently firing
+        if isinstance(verdict, dict) and verdict.get("triggered") is True:
+            return self._build_alert(current_metric)
         return None
 
     def to_dict(self) -> Dict[str, Any]:
@@ -280,14 +332,12 @@ class AlertManager:
         """
         Evaluate all rules against current metrics.
 
-        Honest closed loop (blocker #3):
-        - A breach produces ONE persisted, firing alert (id == rule id).
-        - A breach that persists across ticks REFRESHES that alert but does NOT
-          re-dispatch to the sink, so a sustained incident cannot storm the
-          store or the webhook with duplicates.
-        - When the metric returns below threshold, a previously-firing alert for
-          that rule is AUTO-RESOLVED, so the operator view reflects reality
-          instead of showing a stale permanent firing alert.
+        转移判定唯一权威 TS 核心（alert-rule.ts evaluate_batch）：
+        缺指标跳过（不自动恢复）；新触发派发+入历史；持续触发只
+        刷新不重派；恢复/禁用/未知算子在 store 在位且曾 firing
+        时自动恢复。本模块只抽事实、按裁定做本地副作用（告警
+        构造、store 派发/恢复、历史登记）。核心不可用
+        fail-closed：返回空、不派发不恢复，firing 状态不动。
 
         Args:
             metrics: Dict of metric_name -> current_value
@@ -295,10 +345,9 @@ class AlertManager:
         Returns:
             List of NEWLY triggered alerts (transitions into firing only).
         """
-        new_alerts = []
-
-        # Read the currently-firing set ONCE so we can tell a new episode from an
-        # already-firing one within this pass.
+        rules = list(self.rules.values())
+        # Read the currently-firing set ONCE so we can tell a new episode
+        # from an already-firing one within this pass.
         try:
             from .store import get_alert_store
             store = get_alert_store()
@@ -307,50 +356,61 @@ class AlertManager:
             store = None
             firing_ids = set()
 
-        for rule in self.rules.values():
-            if rule.metric_name not in metrics:
-                continue
+        facts = []
+        for rule in rules:
+            present = rule.metric_name in metrics
+            readable = present and bool(rule.enabled)
+            facts.append({
+                "enabled": bool(rule.enabled),
+                "operator": rule.threshold.operator,
+                # 缺指标/禁用时旧判定不读数值：哑事实保不抛错语义。
+                "threshold": _num_fact(rule.threshold.value) if readable else {"value": 0},
+                "current": _num_fact(metrics[rule.metric_name]) if readable else None,
+                "metric_present": present,
+                "already_firing": rule.id in firing_ids,
+                "store_present": store is not None,
+            })
+        try:
+            verdict = _alert_core_call("evaluate_batch", {"rules": facts})
+            verdicts = verdict.get("verdicts") if isinstance(verdict, dict) else None
+            if not isinstance(verdicts, list) or len(verdicts) != len(rules):
+                raise ValueError("alert rule core returned malformed verdicts")
+        except TypeError:
+            raise
+        except Exception as exc:  # 核心不可用：fail-closed，不编造转移
+            logger.error("alert evaluate_all core unavailable: %s", exc)
+            return []
 
-            current_value = metrics[rule.metric_name]
-            alert = rule.evaluate(current_value)
-
-            if alert is not None:
-                already_firing = alert.id in firing_ids
+        new_alerts = []
+        for rule, item in zip(rules, verdicts, strict=True):
+            outcome = item.get("outcome") if isinstance(item, dict) else None
+            if outcome in ("new_firing", "refresh_firing"):
+                alert = rule._build_alert(metrics[rule.metric_name])
                 # Manager registry: keep the latest view in memory.
                 self.alerts[alert.id] = alert
-
-                # CLOSE THE LOOP: persist + dispatch. On a NEW firing episode we
-                # deliver to the sink (console/webhook); on an already-firing
-                # breach we persist a refresh but do NOT re-page. Without the
-                # dispatch guard the engine would spam the sink every 15s.
                 try:
                     from .store import emit_alert
 
-                    emit_alert(alert, dispatch=not already_firing)
+                    emit_alert(alert, dispatch=bool(item.get("dispatch")))
                 except Exception as _emit_exc:  # noqa: BLE001 - never mask alert
                     from src.common.atomic_write import is_storage_failure
 
-                    # 磁盘满/只读是环境故障：中文提示一句即可，别每 15s 打一次英文堆栈。
                     logger.error(
                         "告警未能保存 %s (%s)：%s",
                         alert.id, alert.metric_name, _emit_exc,
                         exc_info=not is_storage_failure(_emit_exc),
                     )
-
-                if not already_firing:
+                if item.get("history"):
                     self.alert_history.append(alert)
                     new_alerts.append(alert)
-            else:
-                # Metric recovered below threshold -> auto-resolve a previously
-                # firing alert for this rule so it stops showing as firing.
-                if store is not None and rule.id in firing_ids:
-                    try:
-                        store.resolve_alert(rule.id)
-                        if rule.id in self.alerts:
-                            self.alerts[rule.id].state = AlertState.RESOLVED
-                    except Exception:  # noqa: BLE001 - resolve must never raise
-                        pass
-
+            elif outcome == "auto_resolve" and store is not None:
+                try:
+                    store.resolve_alert(rule.id)
+                    if rule.id in self.alerts:
+                        self.alerts[rule.id].state = AlertState.RESOLVED
+                except Exception:  # noqa: BLE001 - resolve must never raise
+                    pass
+            # skip_missing / idle: no local effect (judged in TS core).
         return new_alerts
 
     def resolve_alert(self, alert_id: str) -> bool:

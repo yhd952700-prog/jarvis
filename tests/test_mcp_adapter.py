@@ -40,58 +40,11 @@ class TestMCPAdapter:
         assert adapter.servers == {}
         assert adapter.sessions == {}
     
-    def test_add_server(self, tmp_path):
-        """Test adding server configuration."""
-        adapter = MCPAdapter(str(tmp_path / "servers.json"))
-        config = MCPServerConfig(
-            name="test-server",
-            command="echo",
-            args=["hello"],
-            env={"TEST": "value"},
-            enabled=True
-        )
-        adapter.add_server(config)
-        assert "test-server" in adapter.servers
-        assert adapter.servers["test-server"].command == "echo"
-    
-    def test_remove_server(self, tmp_path):
-        """Test removing server configuration."""
-        adapter = MCPAdapter(str(tmp_path / "servers.json"))
-        config = MCPServerConfig(
-            name="test-server",
-            command="echo",
-            args=["hello"]
-        )
-        adapter.add_server(config)
-        assert adapter.remove_server("test-server") is True
-        assert "test-server" not in adapter.servers
-        assert adapter.remove_server("nonexistent") is False
-    
-    def test_save_load_config(self):
-        """Test saving and loading configuration."""
-        with tempfile.TemporaryDirectory() as tmpdir:
-            config_path = Path(tmpdir) / "servers.json"
-            adapter = MCPAdapter(str(config_path))
-            
-            config = MCPServerConfig(
-                name="test-server",
-                command="npx",
-                args=["-y", "@modelcontextprotocol/server-filesystem", "./data"],
-                env={"TEST": "value"},
-                enabled=True
-            )
-            adapter.add_server(config)
-            
-            # Create new adapter and load
-            adapter2 = MCPAdapter(str(config_path))
-            adapter2.load_config()
-            
-            assert "test-server" in adapter2.servers
-            assert adapter2.servers["test-server"].command == "npx"
-            assert adapter2.servers["test-server"].args == ["-y", "@modelcontextprotocol/server-filesystem", "./data"]
-            assert adapter2.servers["test-server"].env == {"TEST": "value"}
-            assert adapter2.servers["test-server"].enabled is True
-    
+    def test_no_second_registry(self):
+        """注册唯一权威是 mcp_client.store，适配层无第二套配置表。"""
+        for dead in ("load_config", "save_config", "add_server", "remove_server"):
+            assert not hasattr(MCPAdapter, dead)
+
     def test_server_config_dataclass(self):
         """Test MCPServerConfig dataclass."""
         config = MCPServerConfig(
@@ -224,7 +177,7 @@ class TestMCPStdioTransport:
     """stdio 路径回归：旧能力（子进程 server）不能退化。"""
 
     async def test_stdio_connect_list_call_disconnect(self, tmp_path, stdio_server_script):
-        adapter = MCPAdapter(str(tmp_path / "servers.json"))
+        adapter = MCPAdapter()
         adapter.servers["local"] = MCPServerConfig(
             name="local",
             command=sys.executable,
@@ -251,7 +204,7 @@ class TestMCPHttpTransport:
     """远程传输：真实本地 FastMCP server + 失败分类。"""
 
     async def test_streamable_http_connect_and_call(self, tmp_path, fastmcp_http_url):
-        adapter = MCPAdapter(str(tmp_path / "servers.json"))
+        adapter = MCPAdapter()
         adapter.servers["remote"] = MCPServerConfig(
             name="remote", transport="http", url=fastmcp_http_url, timeout=15.0
         )
@@ -267,7 +220,7 @@ class TestMCPHttpTransport:
         assert adapter.sessions == {}
 
     async def test_headers_are_passed_to_transport(self, tmp_path):
-        adapter = MCPAdapter(str(tmp_path / "servers.json"))
+        adapter = MCPAdapter()
         config = MCPServerConfig(
             name="remote",
             transport="http",
@@ -294,7 +247,7 @@ class TestMCPHttpTransport:
     ):
         server, url = _start_plain_http(behavior)
         try:
-            adapter = MCPAdapter(str(tmp_path / "servers.json"))
+            adapter = MCPAdapter()
             adapter.servers["remote"] = MCPServerConfig(
                 name="remote", transport="http", url=url, timeout=1.5
             )
@@ -306,10 +259,9 @@ class TestMCPHttpTransport:
             server.shutdown()
 
     async def test_disallowed_stdio_command_is_rejected_without_executing(self, tmp_path):
-        adapter = MCPAdapter(str(tmp_path / "servers.json"))
-        adapter.add_server(
-            MCPServerConfig(name="bad", command="curl", args=["http://example.com"])
-        )
+        adapter = MCPAdapter()
+        adapter.servers["bad"] = MCPServerConfig(
+            name="bad", command="curl", args=["http://example.com"])
         assert await adapter.connect_server("bad") is False
         error = adapter.get_connection_error("bad")
         assert error is not None
@@ -356,21 +308,12 @@ class TestMCPAdapterSwitch:
         monkeypatch.delenv(MCP_ADAPTER_ENABLED_ENV, raising=False)
         assert mcp_module.is_adapter_enabled() is False
 
-    async def test_initialize_mcp_does_not_connect_when_disabled(
-        self, tmp_path, monkeypatch, caplog
-    ):
-        monkeypatch.delenv(MCP_ADAPTER_ENABLED_ENV, raising=False)
-        caplog.set_level(logging.INFO)
-        mcp_module._adapter = None
-        config = tmp_path / "servers.json"
-        config.write_text('{"servers": []}', encoding="utf-8")
-
-        adapter = await mcp_module.initialize_mcp(str(config))
-        assert adapter.sessions == {}
-        assert any(
-            "MCP 适配层未启用" in record.message for record in caplog.records
-        )
-        mcp_module._adapter = None
+    def test_no_global_singleton_entrypoints(self):
+        # 全局单例/initialize 死面已删（2026-12-19 唯一权威批）；
+        # 开关关闭时聊天/网关面 fail-closed 由 authz/full-chain 覆盖。
+        for dead in ("initialize_mcp", "get_mcp_adapter", "shutdown_mcp",
+                     "run_health_checks"):
+            assert not hasattr(mcp_module, dead)
 
 
 if __name__ == "__main__":

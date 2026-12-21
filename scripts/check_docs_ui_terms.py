@@ -22,7 +22,12 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+# ui2 是唯一前端权威（FRONTEND-CANON §0）：作者源必查 fail-closed；
+# console-src 是退役回滚面，只在位才查（present-only），步1/8 删除
+# 落定后本门不得因旧面缺席而红（fe26 片B，console 退役步3）。
+UI2_AUTHOR_SOURCE = ROOT / "ui2-clean" / "index.html"
 FRONTEND_SRC = ROOT / "console-src" / "src"
+LEGACY_THEME_DIR = ROOT / "console-src" / "theme"
 BACKEND_SRC = ROOT / "src"
 QUICKSTART = ROOT / "docs" / "knowledge_base" / "getting-started" / "quickstart.md"
 
@@ -43,7 +48,8 @@ USER_DOCS = [
     ROOT / "docs" / "tutorials" / "build_your_first_agent.md",
 ]
 
-# 文档里允许提到的界面名词；必须能在 console-src/src 找到。
+# 文档里允许提到的界面名词；必须能在现行前端面找到（ui2 作者源
+# 必查 + 旧 console-src 在位才查）。
 # 词表按 console-src 实有词剪裁（FULLMARKS P2 consoleos 线）：以下 15 个 os 专属词
 # 已删除——在 console-src/src 中 0 命中：创建员工、自由对话、直接对话、＋新会话、
 # 单独指派一个任务、派给它、目标与任务、测试连接、设为默认、生成新的恢复码、
@@ -61,6 +67,22 @@ REQUIRED_UI_TERMS = [
     "成员与权限",
     "工作区文件",
 ]
+
+# fe26 片B 实测（基线 6b75ecf2）：10 词旧面全在（console-src/src
+# ts/tsx 7 词 + theme/*.js 补齐恢复码/下载恢复材料/成员与权限），
+# ui2 作者源只有总览/贾维斯/备份与恢复/工作区文件 4 词。以下 6 词
+# 是文档名词与 ui2 改名的已登记漂移：旧面在位时靠旧面过门，步8
+# 删树后本门逐词报出，删除批须同批同步文档词表（改 ui2 实有词
+# 或删文档教学），不许静默放行、也不许现在假装 ui2 已覆盖。
+# 任一词迁入 ui2 或自旧面消失，本登记即过期、门会报出须更新。
+LEGACY_ONLY_UI_TERMS = frozenset({
+    "我的员工",
+    "系统设置",
+    "模型管理",
+    "恢复码",
+    "下载恢复材料",
+    "成员与权限",
+})
 
 # 由后端返回、但会直接显示在界面上的文案；允许在后端源码中找到。
 REQUIRED_BACKEND_TERMS = {
@@ -105,7 +127,7 @@ BANNED_TERMS = {
         "allow_line_contains": ["已失效", "旧文档", "旧版", "未挂载"],
     },
     "/v1/providers/models": {
-        "reason": "实际路由是 /v1/models/providers",
+        "reason": "实际路由是 /api/v2/model-hub/catalog/providers",
         "allow_line_contains": ["已失效", "旧文档", "旧版"],
     },
     '"status": "healthy"': {"reason": '实际返回 status: "ok"'},
@@ -117,8 +139,8 @@ BANNED_TERMS = {
 REQUIRED_ROUTES = {
     "/v1/health",
     "/v1/ready",
-    "/v1/models",
-    "/v1/models/providers",
+    "/api/v2/model-hub/catalog",
+    "/api/v2/model-hub/catalog/providers",
     "/v1/employees",
     "/v1/employees/{employee_id}",
     "/v1/goals",
@@ -229,14 +251,65 @@ def diag_source_vocab() -> set[str]:
     return set(re.findall(r"[A-Za-z_][A-Za-z0-9_]*", text))
 
 
-def iter_frontend_files():
-    for path in FRONTEND_SRC.rglob("*"):
+def iter_frontend_files(root: Path = ROOT):
+    for path in (root / "console-src" / "src").rglob("*"):
         if path.suffix not in {".ts", ".tsx"}:
             continue
         name = path.name
         if ".test." in name or ".spec." in name or "__tests__" in path.parts:
             continue
         yield path
+
+
+def frontend_surfaces(root: Path = ROOT) -> dict:
+    """界面名词核查面：ui2 必查、旧 console 在位才查（步3 present-only）。
+
+    返回 {ui2_text, legacy_text（旧面整树缺席为 None）, failures}。
+    ui2 作者源缺失/为空 fail-closed——旧 console 在位也不许顶替
+    权威。旧面在位（含残缺）照查：src ts/tsx + theme/*.js（恢复码
+    等界面串只在 theme 面）；整树缺席只标注，不报目录为空。
+    """
+    failures: list[str] = []
+    ui2_path = root / "ui2-clean" / "index.html"
+    ui2_text = read_text(ui2_path)
+    if not ui2_text:
+        failures.append(f"ui2 作者源缺失或为空：{ui2_path}")
+    legacy_root = root / "console-src"
+    if not legacy_root.is_dir():
+        return {"ui2_text": ui2_text, "legacy_text": None,
+                "failures": failures}
+    parts = [read_text(p) for p in iter_frontend_files(root)]
+    theme_dir = legacy_root / "theme"
+    if theme_dir.is_dir():
+        parts.extend(read_text(p) for p in sorted(theme_dir.glob("*.js")))
+    return {"ui2_text": ui2_text, "legacy_text": "\n".join(parts),
+            "failures": failures}
+
+
+def ui_term_failures(root: Path = ROOT) -> tuple[list[str], str]:
+    """REQUIRED_UI_TERMS 逐词核查；返回 (failures, 并集文本供引号报告)。"""
+    surfaces = frontend_surfaces(root)
+    failures = list(surfaces["failures"])
+    ui2_text = surfaces["ui2_text"]
+    legacy_text = surfaces["legacy_text"]
+    for term in REQUIRED_UI_TERMS:
+        in_ui2 = term in ui2_text
+        in_legacy = legacy_text is not None and term in legacy_text
+        if in_ui2 and term in LEGACY_ONLY_UI_TERMS:
+            failures.append(
+                f"界面名词已迁入 ui2，LEGACY_ONLY_UI_TERMS 登记过期须更新：{term}")
+        elif not in_ui2 and not in_legacy:
+            if term in LEGACY_ONLY_UI_TERMS and legacy_text is None:
+                failures.append(
+                    f"界面名词只在已删除的旧 console 面、ui2 无此词，"
+                    f"文档词表须同步：{term}")
+            else:
+                failures.append(f"界面名词在前端找不到：{term}")
+        elif not in_ui2 and term not in LEGACY_ONLY_UI_TERMS:
+            failures.append(
+                f"界面名词只在旧 console 面且未登记漂移：{term}")
+    union = ui2_text + "\n" + (legacy_text or "")
+    return failures, union
 
 
 def main() -> int:
@@ -248,14 +321,10 @@ def main() -> int:
     failures: list[str] = []
     reports: list[str] = []
 
-    frontend_text = "\n".join(read_text(p) for p in iter_frontend_files())
-    if not frontend_text:
-        failures.append(f"前端源码目录为空或不存在：{FRONTEND_SRC}")
-
-    for term in REQUIRED_UI_TERMS:
-        if term not in frontend_text:
-            failures.append(f"界面名词在前端找不到：{term}")
-        elif args.verbose:
+    term_failures, frontend_text = ui_term_failures(ROOT)
+    failures.extend(term_failures)
+    if args.verbose and not term_failures:
+        for term in REQUIRED_UI_TERMS:
             print(f"[OK] 前端存在：{term}")
 
     for term, root in REQUIRED_BACKEND_TERMS.items():

@@ -9,7 +9,7 @@
 1.  记忆导入（JSON/Markdown）→ 主线记忆（``src/gateway/account_memory.py``）
 2.  Muse Wonder 预设（在 ``src/gateway/models.py`` 里加预设，本模块只给价目说明）
 3.  备份可见性＋一键恢复＋恢复演练＋异地入口（接线 ``BackupManager``）
-4.  语义搜索空壳决定（删 ``src/api/knowledge_api.py`` 的空壳端点，见 docs）
+4.  语义搜索空壳决定（旧知识脚手架空壳端点已删、脚手架本身 backend-five11 删除，见 docs）
 5.  总览/小队状态推送 WebSocket 事件合同
 6.  设置：语言＋时区（默认中文 / America/Tijuana）
 7.  文件两人同改排队（文件级写锁）
@@ -37,11 +37,13 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import logging
 import os
 import queue
 import re
+import secrets
 import shutil
 import socket
 import sqlite3
@@ -53,10 +55,17 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
-from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, UploadFile, WebSocket
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, WebSocket
 from pydantic import BaseModel, Field
 
+from src.common.data_paths import data_dir_or_default as _data_dir
+
 from .account_context import deny, require_account_principal, require_write_account_principal
+
+from src.common.markdown_structure import categorized_bullet_items
+from src.common.task_priority import (
+    DEFAULT_PRIORITY, normalize_priority, priority_sort_key)
+from src._time import utc_now_iso_aware as _now_iso
 
 logger = logging.getLogger(__name__)
 
@@ -178,13 +187,9 @@ _state_lock = threading.Lock()
 # ---------------------------------------------------------------------------
 
 def _state_path() -> str:
-    from ..common.data_paths import resolve_store_path
+    from ..common.data_paths import data_store_path
 
-    return resolve_store_path(
-        "a2a_state.json",
-        os.path.join("data", "a2a_state.json"),
-        env_var=_STATE_ENV,
-    )
+    return data_store_path("a2a_state.json", env_var=_STATE_ENV)
 
 
 def _default_state() -> Dict[str, Any]:
@@ -206,33 +211,17 @@ def _default_state() -> Dict[str, Any]:
 
 def load_state() -> Dict[str, Any]:
     """读状态文件；不存在/损坏时返回默认空状态（不编数据）。"""
-    from ..common.atomic_write import read_text_with_retry
+    from ..common.atomic_write import load_json_state
 
-    try:
-        raw = json.loads(read_text_with_retry(_state_path()))
-    except (OSError, ValueError):
-        return _default_state()
-    if not isinstance(raw, dict):
-        return _default_state()
-    merged = _default_state()
-    merged.update(raw)
-    return merged
+    return load_json_state(_state_path(), _default_state)
 
 
 def save_state(state: Dict[str, Any]) -> None:
-    from ..common.atomic_write import atomic_write_text, exclusive_file_lock
+    from ..common.atomic_write import save_json_state
 
-    path = _state_path()
-    with _state_lock:
-        with exclusive_file_lock(f"{path}.lock", description="A2a 状态"):
-            atomic_write_text(
-                path,
-                json.dumps(state, ensure_ascii=False, indent=2, sort_keys=True),
-            )
-
-
-def _now_iso() -> str:
-    return datetime.now(timezone.utc).isoformat()
+    save_json_state(
+        _state_path(), state, lock=_state_lock, description="A2a 状态"
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -263,6 +252,19 @@ def _clean_read_keys(value: Any) -> List[str]:
     return [k[:_READ_KEY_MAX_LEN] for k in keys[-_READ_KEYS_LIMIT:]]
 
 
+def _valid_timezone(name: str) -> bool:
+    """时区名合法性归 stdlib ``zoneinfo`` 唯一判定（与 routines
+    ``resolve_timezone`` 同权威、tzdata 已在锁）；手写白名单/正则
+    判 IANA 名必漏必错，不再另写一套。"""
+    try:
+        from zoneinfo import ZoneInfo
+
+        ZoneInfo(name)
+    except Exception:  # noqa: BLE001 - 不认识的时区名一律不合法
+        return False
+    return True
+
+
 def get_account_settings(account_id: str) -> Dict[str, Any]:
     """账号设置；没存过就返回默认值（语言中文、时区 America/Tijuana）。
 
@@ -271,9 +273,12 @@ def get_account_settings(account_id: str) -> Dict[str, Any]:
     """
     stored = load_state().get("settings", {}).get(str(account_id) or "", {})
     theme = stored.get("theme")
+    stored_tz = str(stored.get("timezone") or DEFAULT_TIMEZONE)
     return {
         "language": str(stored.get("language") or DEFAULT_LANGUAGE),
-        "timezone": str(stored.get("timezone") or DEFAULT_TIMEZONE),
+        # 存量坏时区（写入校验上线前落盘的任意字符串）回落默认，
+        # 不把会让下游 ZoneInfo 崩掉的值继续往外递。
+        "timezone": stored_tz if _valid_timezone(stored_tz) else DEFAULT_TIMEZONE,
         "daily_digest_enabled": bool(stored.get("daily_digest_enabled", True)),
         "cost_routing_enabled": bool(stored.get("cost_routing_enabled", True)),
         "theme": theme if theme in ("light", "dark") else None,
@@ -298,7 +303,12 @@ def set_account_settings(account_id: str, **fields: Any) -> Dict[str, Any]:
             raise ValueError("语言只支持 zh（中文）或 en（英文）")
         current["language"] = lang
     if "timezone" in fields and fields["timezone"] is not None:
-        current["timezone"] = str(fields["timezone"]).strip() or DEFAULT_TIMEZONE
+        tz_name = str(fields["timezone"]).strip() or DEFAULT_TIMEZONE
+        if not _valid_timezone(tz_name):
+            raise ValueError(
+                "时区看不懂：请用 IANA 时区名（例如 Asia/Shanghai、America/Tijuana）"
+            )
+        current["timezone"] = tz_name
     if "daily_digest_enabled" in fields and fields["daily_digest_enabled"] is not None:
         current["daily_digest_enabled"] = bool(fields["daily_digest_enabled"])
     if "cost_routing_enabled" in fields and fields["cost_routing_enabled"] is not None:
@@ -370,18 +380,14 @@ def parse_memory_import(content: bytes, filename: str = "") -> Tuple[List[Dict[s
                 "tags": [str(t) for t in (item.get("tags") or []) if str(t).strip()],
             })
         return entries, "json", errors
-    entries = []
-    category = ""
-    for line in text.splitlines():
-        stripped = line.strip()
-        if stripped.startswith("#"):
-            category = stripped.lstrip("#").strip()
-            continue
-        if stripped.startswith(("- ", "* ")):
-            body = stripped[2:].strip()
-            if body:
-                entries.append({"text": body, "source": "import",
-                                "tags": [category] if category else []})
+    # Markdown 结构（标题分类/无序条目）唯一权威：
+    # src.common.markdown_structure（markdown-it-py CommonMark），
+    # 围栏内 #/- 不冒充、行内标记去净。
+    entries = [
+        {"text": body, "source": "import",
+         "tags": [category] if category else []}
+        for category, body in categorized_bullet_items(text)
+    ]
     if not entries:
         errors.append("Markdown 里没有找到可导入的条目（用“- 内容”每行一条，# 标题可作分类）")
     return entries, "markdown", errors
@@ -630,40 +636,131 @@ PUSH_QUEUE_MAXSIZE = 100
 
 
 class PushHub:
-    """进程内推送总线：总览/小队状态变化时发布，WS 连接订阅。
+    """推送门面（B22 单传输）：发布/订阅/快照全走内核 EventBus，
+    本类不再自持订阅注册表与快照槽——事件以 ``push.<type>`` 进
+    唯一总线（历史/死信/生命周期门同源），快照 pin 在总线槽位，
+    每连接的有界队列只是投递缓冲。``bus`` 可注入（测试隔离），
+    生产默认全局总线。
+
+    进程内推送：总览/小队状态变化时发布，WS 连接订阅。
 
     只有“状态变了”才推；没变化不推空心跳之外的东西。断线后客户端按
     ``PUSH_CONTRACT["fallback"]`` 回落轮询，再连上先拿 snapshot。
+
+    受众过滤（backend-five21）：事件打 owner/Space 标记
+    （``_audience``，只在进程内队列/快照槽里，外发前剥除），
+    投递/重放/轮询按订阅者可见 Space 过滤——判定收敛
+    ``space_guard.viewer_visible_space_ids`` /
+    ``agent_space_member_ok`` 单权威，不造第二判定：
+
+    - owner 标记事件（总览/小队快照、通知、Bot 状态、预算）只给
+      owner 本人（且其标记 Space 仍在本人可见清单内，被移出后
+      旧快照不回放）与 root；祖先非成员、同 Space 另一成员都
+      拿不到他人的计数/成员名，快照按 owner 分槽不互相覆盖。
+    - 只有 Space/Bot 标记的事件（任务/审批生命周期）只给该
+      Space 成员与 root；未绑 Space 的 Bot 事件不广播给成员。
+    - 无标记事件只给 root 与进程内订阅者（``viewer=None``；
+      avatar 适配层已收为内核 push.* 单订阅，不再订本队列），
+      任一已认证成员不再全集接收。
     """
 
-    def __init__(self, maxsize: int = PUSH_QUEUE_MAXSIZE) -> None:
-        self._lock = threading.Lock()
+    def __init__(self, maxsize: int = PUSH_QUEUE_MAXSIZE,
+                 bus: Any = None) -> None:
         self._maxsize = max(1, int(maxsize))
-        self._queues: List["queue.Queue[Dict[str, Any]]"] = []
-        self._last: Dict[str, Dict[str, Any]] = {}
+        if bus is None:
+            from src.kernels.event import get_event_bus
 
-    def subscribe(self) -> "queue.Queue[Dict[str, Any]]":
+            bus = get_event_bus()
+        self._bus = bus
+        self._lock = threading.Lock()
+        # queue -> bus subscription id (delivery buffers only; the
+        # subscriber registry itself is the bus's).
+        self._subs: Dict[int, Tuple["queue.Queue[Dict[str, Any]]", str]] = {}
+
+    @staticmethod
+    def _stripped(event: Dict[str, Any]) -> Dict[str, Any]:
+        """外发形状：剥除进程内受众标记。"""
+        return {k: v for k, v in event.items() if k != "_audience"}
+
+    def event_visible(self, event: Dict[str, Any], viewer: Any) -> bool:
+        """事件对订阅者是否可见（投递/重放/轮询/发送时共用）。
+
+        viewer=None 是进程内可信订阅者；root
+        不限域；其余按受众标记 + space_guard 单权威判定，判定
+        故障 fail-closed。成员资格每次现查：连接期间被移出
+        Space 后，排队中的旧事件发送时复核同样被拦。"""
+        if viewer is None or getattr(viewer, "is_root", False):
+            return True
+        audience = event.get("_audience")
+        if not isinstance(audience, dict) or not audience:
+            return False
+        owner = str(audience.get("owner") or "")
+        space_ids = [str(s) for s in (audience.get("space_ids") or [])
+                     if str(s or "")]
+        bot_id = str(audience.get("bot_id") or "")
+        principal = str(getattr(viewer, "principal", "") or "")
+        if not principal:
+            return False
+        try:
+            from .space_guard import (agent_space_member_ok,
+                                      viewer_visible_space_ids)
+
+            if owner:
+                if principal != owner:
+                    return False
+            elif space_ids:
+                visible = viewer_visible_space_ids(viewer)
+                if visible is None:
+                    return True
+                if not set(space_ids) <= set(visible):
+                    return False
+            elif bot_id:
+                # 只有 Bot 标记：须是该 Bot 绑定 Space 的成员；
+                # 未绑 Space 的 legacy Bot 事件不广播给成员。
+                from ..company_space import get_company_space_store
+
+                binding = get_company_space_store().bot_binding(bot_id)
+                if not binding:
+                    return False
+                if not agent_space_member_ok(principal, bot_id):
+                    return False
+                return True
+            else:
+                return False
+            if space_ids:
+                visible = viewer_visible_space_ids(viewer)
+                if visible is not None and not set(space_ids) <= set(visible):
+                    return False
+            if bot_id and not agent_space_member_ok(principal, bot_id):
+                return False
+            return True
+        except Exception:  # noqa: BLE001 - fail-closed
+            return False
+
+    @staticmethod
+    def _to_push_event(bus_event: Any) -> Optional[Dict[str, Any]]:
+        """Kernel Event -> push dict; non-push channel events -> None."""
+        metadata = getattr(bus_event, "metadata", None) or {}
+        push_type = str(metadata.get("push_type") or "")
+        if not push_type:
+            return None
+        event: Dict[str, Any] = {
+            "type": push_type,
+            "at": str(metadata.get("push_at") or ""),
+            "data": bus_event.data if isinstance(bus_event.data, dict) else {},
+        }
+        audience = metadata.get("audience")
+        if isinstance(audience, dict) and audience:
+            event["_audience"] = audience
+        return event
+
+    def subscribe(self, viewer: Any = None) -> "queue.Queue[Dict[str, Any]]":
         q: queue.Queue[Dict[str, Any]] = queue.Queue(maxsize=self._maxsize)
-        with self._lock:
-            self._queues.append(q)
-            # 只重放快照（overview/team snapshot）：刚连上要先知道当前状态。
-            # notice / updated 是瞬时事件，重放旧的会让客户端看到过时的提醒。
-            for event in self._last.values():
-                if str(event.get("type", "")).endswith(".snapshot"):
-                    q.put_nowait(event)
-        return q
 
-    def unsubscribe(self, q: "queue.Queue[Dict[str, Any]]") -> None:
-        with self._lock:
-            if q in self._queues:
-                self._queues.remove(q)
-
-    def publish(self, event_type: str, data: Dict[str, Any]) -> Dict[str, Any]:
-        event = {"type": event_type, "at": _now_iso(), "data": data}
-        with self._lock:
-            self._last[event_type] = event
-            queues = list(self._queues)
-        for q in queues:
+        def _handler(bus_event: Any) -> None:
+            event = self._to_push_event(bus_event)
+            if event is None or not self.event_visible(event, viewer):
+                return
             try:
                 q.put_nowait(event)
             except queue.Full:
@@ -677,31 +774,129 @@ class PushHub:
                     q.put_nowait(event)
                 except queue.Full:
                     pass
-        return event
 
-    def last_events(self) -> Dict[str, Dict[str, Any]]:
-        """每类事件的最新一条（新连接补 snapshot 用，只发给它自己）。"""
+        sub_id = self._bus.subscribe("*", _handler)
         with self._lock:
-            return dict(self._last)
+            self._subs[id(q)] = (q, sub_id)
+        # 只重放快照（overview/team snapshot）：刚连上要先知道当前状态。
+        # notice / updated 是瞬时事件，重放旧的会让客户端看到过时的提醒。
+        # 重放按订阅者受众过滤且每类只给最新可见一份（与轮询同
+        # 口径），他人快照不进本连接队列，root 也不收全部分槽。
+        for event in self._last_visible(viewer).values():
+            if str(event.get("type", "")).endswith(".snapshot"):
+                q.put_nowait(event)
+        return q
+
+    def unsubscribe(self, q: "queue.Queue[Dict[str, Any]]") -> None:
+        with self._lock:
+            entry = self._subs.pop(id(q), None)
+        if entry is not None:
+            self._bus.unsubscribe(entry[1])
+
+    def publish(self, event_type: str, data: Dict[str, Any],
+                audience: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+        from src.kernels.event import Event
+
+        event: Dict[str, Any] = {"type": event_type, "at": _now_iso(),
+                                 "data": data}
+        if audience:
+            event["_audience"] = audience
+        bus_event = Event(
+            type=f"push.{event_type}",
+            source="gateway.push",
+            data=data,
+            metadata={
+                "push_type": event_type,
+                "push_at": event["at"],
+                "audience": dict(audience) if audience else {},
+            },
+        )
+        # Pin before publish: a subscriber created mid-publish replays
+        # the snapshot instead of missing it. Slot key keeps the old
+        # (type, owner) separation on the bus itself.
+        owner_key = str((audience or {}).get("owner") or "")
+        self._bus.pin_event(f"push\x00{event_type}\x00{owner_key}", bus_event)
+        self._bus.publish(bus_event)
+        return self._stripped(event)
+
+    def _last_visible(self, viewer: Any) -> Dict[str, Dict[str, Any]]:
+        """每类事件对该订阅者可见的最新一条（进程内形状，带标记）。"""
+        out: Dict[str, Dict[str, Any]] = {}
+        for bus_event in self._bus.pinned_events():
+            event = self._to_push_event(bus_event)
+            if event is not None and self.event_visible(event, viewer):
+                out[str(event.get("type") or "")] = event
+        return out
+
+    def last_events(self, viewer: Any = None) -> Dict[str, Dict[str, Any]]:
+        """每类事件对该订阅者可见的最新一条（外发形状，已剥标记）。
+
+        viewer=None 为进程内/root 视角；HTTP/WS 端点必须传真实
+        订阅者，否则他人快照会经轮询/重放泄漏。"""
+        return {kind: self._stripped(event)
+                for kind, event in self._last_visible(viewer).items()}
 
 
 _HUB = PushHub()
 
 
+def _push_audience(data: Dict[str, Any], *, owner: str = "",
+                   space_ids: Optional[Sequence[str]] = None,
+                   bot_id: str = "") -> Optional[Dict[str, Any]]:
+    """受众标记：显式参数优先，缺省从生产者 payload 的
+    owner/space_id/bot_id 字段取（notice/budget/task 事件自带）；
+    全空即无标记事件（只给 root/进程内）。"""
+    resolved_owner = str(owner or data.get("owner") or "")
+    resolved_spaces = [str(s) for s in (space_ids or []) if str(s or "")]
+    if not resolved_spaces and str(data.get("space_id") or ""):
+        resolved_spaces = [str(data["space_id"])]
+    resolved_bot = str(bot_id or data.get("bot_id") or "")
+    if not resolved_owner and not resolved_spaces and not resolved_bot:
+        return None
+    return {"owner": resolved_owner, "space_ids": resolved_spaces,
+            "bot_id": resolved_bot}
+
+
 def publish_push(event_type: str, event: Optional[Dict[str, Any]] = None,
-                 data: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+                 data: Optional[Dict[str, Any]] = None, *,
+                 owner: str = "",
+                 space_ids: Optional[Sequence[str]] = None,
+                 bot_id: str = "") -> Dict[str, Any]:
     if event is not None and data is None:
         payload = dict(event.get("data") or {})
-        return _HUB.publish(str(event.get("type") or event_type), payload)
-    return _HUB.publish(event_type, data or {})
+        return _HUB.publish(
+            str(event.get("type") or event_type), payload,
+            audience=_push_audience(payload, owner=owner,
+                                    space_ids=space_ids, bot_id=bot_id))
+    payload = data or {}
+    return _HUB.publish(
+        event_type, payload,
+        audience=_push_audience(payload, owner=owner,
+                                space_ids=space_ids, bot_id=bot_id))
 
 
-def push_overview(data: Dict[str, Any], *, snapshot: bool = False) -> Dict[str, Any]:
-    return _HUB.publish("overview.snapshot" if snapshot else "overview.updated", data)
+def _push_topic(topic: str, data: Dict[str, Any], *, snapshot: bool = False,
+                owner: str = "",
+                space_ids: Optional[Sequence[str]] = None) -> Dict[str, Any]:
+    """topic 推送唯一判定（backend-five25）：overview/team 此前逐字
+    复制 snapshot/updated 事件名+audience 组装。"""
+    return _HUB.publish(
+        f"{topic}.snapshot" if snapshot else f"{topic}.updated", data,
+        audience=_push_audience(data, owner=owner, space_ids=space_ids))
 
 
-def push_team(data: Dict[str, Any], *, snapshot: bool = False) -> Dict[str, Any]:
-    return _HUB.publish("team.snapshot" if snapshot else "team.updated", data)
+def push_overview(data: Dict[str, Any], *, snapshot: bool = False,
+                  owner: str = "",
+                  space_ids: Optional[Sequence[str]] = None) -> Dict[str, Any]:
+    return _push_topic("overview", data, snapshot=snapshot, owner=owner,
+                       space_ids=space_ids)
+
+
+def push_team(data: Dict[str, Any], *, snapshot: bool = False,
+              owner: str = "",
+              space_ids: Optional[Sequence[str]] = None) -> Dict[str, Any]:
+    return _push_topic("team", data, snapshot=snapshot, owner=owner,
+                       space_ids=space_ids)
 
 
 # ---------------------------------------------------------------------------
@@ -770,16 +965,45 @@ FILE_WRITE_QUEUE = FileWriteQueue()
 # 第 9 项：邀请链接（有效期＋一次性）
 # ---------------------------------------------------------------------------
 
+def _invite_digest(token: str) -> str:
+    """邀请 token 落盘只存 sha256 摘要（与 cross_device 配对码/
+    device_secret 同口径：明文永不落盘，状态文件泄露也换不回链接）。"""
+    return hashlib.sha256(str(token).encode("utf-8")).hexdigest()
+
+
+def _find_invite(state: Dict[str, Any], token: str) -> Optional[Dict[str, Any]]:
+    """按摘要找邀请；存量明文键记录就地迁移为摘要键并抹掉明文字段。
+
+    迁移只在持有人出示 token 时发生（查/核销路径），迁移后明文
+    不再出现在状态文件里；返回的记录不含 token 字段。
+    """
+    invites = state.setdefault("invites", {})
+    digest = _invite_digest(token)
+    invite = invites.get(digest)
+    if invite is not None:
+        return invite
+    legacy = invites.pop(str(token), None)
+    if legacy is None:
+        return None
+    legacy.pop("token", None)
+    invites[digest] = legacy
+    save_state(state)
+    return legacy
+
+
 def create_invite(principal: str, *, created_by: str, ttl_days: int = DEFAULT_INVITE_TTL_DAYS,
                   role: str = "viewer") -> Dict[str, Any]:
-    """建一条邀请链接记录：默认 7 天有效，可配；用过即失效。"""
+    """建一条邀请链接记录：默认 7 天有效，可配；用过即失效。
+
+    token 明文只在本次返回值里出现一次（给调用方拼链接），落盘
+    只存 sha256 摘要键，记录本身不含 token。
+    """
     days = int(ttl_days)
     if days < 1 or days > 90:
         raise ValueError("邀请链接有效期只能在 1 到 90 天之间")
     now = time.time()
-    token = uuid.uuid4().hex
+    token = secrets.token_urlsafe(32)
     invite = {
-        "token": token,
         "principal": str(principal),
         "role": str(role),
         "created_by": str(created_by),
@@ -789,14 +1013,17 @@ def create_invite(principal: str, *, created_by: str, ttl_days: int = DEFAULT_IN
         "used_at": None,
     }
     state = load_state()
-    state.setdefault("invites", {})[token] = invite
+    state.setdefault("invites", {})[_invite_digest(token)] = invite
     save_state(state)
-    return invite
+    return {**invite, "token": token}
 
 
 def invite_status(token: str) -> Dict[str, Any]:
-    """查一条邀请链接：过期/用过都给人话，不返回“能用”的假象。"""
-    invite = load_state().get("invites", {}).get(str(token))
+    """查一条邀请链接：过期/用过都给人话，不返回“能用”的假象。
+
+    返回的 invite 不回吐 token（出示者本就持有，凭证不二次外发）。
+    """
+    invite = _find_invite(load_state(), str(token))
     if invite is None:
         return {"ok": False, "state": "not_found",
                 "message": "这个邀请链接不存在，可能是链接复制错了，请让 Owner 重新发一个。"}
@@ -825,7 +1052,7 @@ def redeem_invite(token: str) -> Dict[str, Any]:
     if not status["ok"]:
         return status
     state = load_state()
-    invite = state.get("invites", {}).get(str(token))
+    invite = _find_invite(state, str(token))
     if invite is None:  # 并发下被删了也按“不存在”老实说
         return {"ok": False, "state": "not_found",
                 "message": "这个邀请链接不存在，可能是链接复制错了，请让 Owner 重新发一个。"}
@@ -897,7 +1124,6 @@ def resolve_provider_with_fallback(
             visible_to=list(key_scope.visible_to),
             allow_unowned=key_scope.allow_unowned,
             allow_owners=list(key_scope.allow_owners),
-            allow_env_fallback=key_scope.is_root,
         )
 
     candidates: List[Optional[str]] = []
@@ -918,11 +1144,15 @@ def _usage_db_path() -> str:
     return db_path()
 
 
-def bot_usage_summary(bot_id: str, *, month: Optional[str] = None) -> Dict[str, Any]:
+def bot_usage_summary(bot_id: str, *, month: Optional[str] = None,
+                      space_id: Optional[str] = None) -> Dict[str, Any]:
     """某 Bot 的真实用量：按实际 token 与厂商价目算；没调用就是 0。
 
     未定价的模型 ``cost`` 为 null 且明确列出，绝不按 0 元充数。
-    ``month`` 为 ``YYYY-MM``，默认本月（UTC）。
+    ``month`` 为 ``YYYY-MM``，默认本月（UTC）。``space_id`` 给定时
+    只算该 Space 的行（软预算评估用，员工迁 Space 后旧 Space
+    用量不计入新 Space，legacy 不进）；不给保持旧口径（硬 cap
+    核算不漏算）。
     """
     from .account_usage import _billing_report, _price_table
 
@@ -937,10 +1167,24 @@ def bot_usage_summary(bot_id: str, *, month: Optional[str] = None) -> Dict[str, 
             # （``chat.py`` 记账时 actor 是聊天的那个人、session_id 才是
             # ``workbench-<bot_id>``；只按 actor 算，Bot 聊天的用量永远是 0，
             # 上限也就永远拦不住 —— 本轮 item 6 的归属修复）。
+            # 老库可能还没补 space 列（本函数直连 sqlite 不走
+            # account_usage._connect）：缺列时 Space 过滤无行可算，
+            # 不报错、不把无归属行算进 Space。
+            columns = {str(r[1]) for r in conn.execute(
+                "PRAGMA table_info(account_usage_events)")}
+            space_clause = ""
+            params = [bot, f"workbench-{bot}", target_month]
+            if space_id is not None:
+                if "space_id" in columns:
+                    space_clause = " AND space_id = ?"
+                    params.append(str(space_id or ""))
+                else:
+                    space_clause = " AND 0"
             cur = conn.execute(
                 "SELECT model, tokens_in, tokens_out FROM account_usage_events "
-                "WHERE (actor = ? OR session_id = ?) AND substr(created_at, 1, 7) = ?",
-                (bot, f"workbench-{bot}", target_month),
+                "WHERE (actor = ? OR session_id = ?) "
+                f"AND substr(created_at, 1, 7) = ?{space_clause}",
+                tuple(params),
             )
             rows = [(str(r[0] or "unknown"), int(r[1] or 0), int(r[2] or 0)) for r in cur.fetchall()]
             calls = len(rows)
@@ -950,6 +1194,7 @@ def bot_usage_summary(bot_id: str, *, month: Optional[str] = None) -> Dict[str, 
     return {
         "bot_id": bot,
         "month": target_month,
+        "space_id": (str(space_id or "") if space_id is not None else None),
         "calls": calls,
         "tokens_in": sum(t[1] for t in rows),
         "tokens_out": sum(t[2] for t in rows),
@@ -978,77 +1223,6 @@ def set_monthly_cap(bot_id: str, cap_usd: Optional[float], *, owner: str = "") -
     return {"bot_id": str(bot_id), "cap_usd": cap_usd}
 
 
-def _paperclip_budget_view(
-    bot_id: str, cap_usd: float, summary: Dict[str, Any]
-) -> Optional[Dict[str, Any]]:
-    """Paperclip budget_policy 只读评估接线（五家融合 B 线）。
-
-    flag ``JARVIS_PAPERCLIP_BUDGET_ENABLED`` 默认关：关时返回 None，
-    调用方不加任何键，汇总结构与接线前逐字一致。开时把现有每 Bot
-    月上限 + 本月真实费用换算成 billed_cents 评估一遍，附软提醒
-    视图。Hughes 定版预算只软提醒、绝不硬拦截：``hard_stop_enabled``
-    恒为 False，评估结果不参与 ``capped``/``warning`` 判定、不发
-    通知、不写任何状态；超限也只报 warning + notify 建议。费用
-    未知（未定价模型，cost 为 None）时不评估——不拿 0 充数。
-    import/评估失败一律 fail-open 返回 None，不拖垮用量汇总。
-    """
-    cost = summary.get("cost")
-    if cost is None:
-        return None
-    try:
-        from ..integrations.paperclip.budget_policy import (
-            BudgetPolicy,
-            BudgetScopeType,
-            budget_enabled,
-            evaluate_budget,
-        )
-
-        if not budget_enabled():
-            return None
-        policy = BudgetPolicy(
-            scope_type=BudgetScopeType.AGENT,
-            scope_id=str(bot_id),
-            amount=max(0, round(float(cap_usd) * 100)),
-            warn_percent=int(WARNING_RATIO * 100),
-            hard_stop_enabled=False,
-        )
-        result = evaluate_budget(
-            policy,
-            max(0, round(float(cost) * 100)),
-            unpriced_event_count=len(summary.get("unknown_models") or []),
-        )
-    except Exception:  # noqa: BLE001 - 只读评估 fail-open，不拖垮汇总
-        logger.warning(
-            "paperclip budget_policy evaluation failed; omitting view",
-            exc_info=True,
-        )
-        return None
-    return {
-        "source": "paperclip_budget_policy",
-        "read_only": True,
-        "hard_stop_enabled": False,
-        "scope_type": result.scope_type.value,
-        "scope_id": result.scope_id,
-        "metric": result.metric.value,
-        "window_kind": result.window_kind.value,
-        "amount_cents": result.amount,
-        "observed_cents": result.observed_amount,
-        "remaining_cents": result.remaining_amount,
-        "utilization_percent": result.utilization_percent,
-        "warn_percent": result.warn_percent,
-        "status": result.status.value,
-        "threshold_type": (
-            result.threshold_type.value if result.threshold_type else None
-        ),
-        "unpriced_event_count": result.unpriced_event_count,
-        "recommended_action": result.recommended_action,
-        "window_start": (
-            result.window_start.isoformat() if result.window_start else None
-        ),
-        "window_end": result.window_end.isoformat() if result.window_end else None,
-    }
-
-
 def bot_cap_status(bot_id: str, *, month: Optional[str] = None) -> Dict[str, Any]:
     """查某 Bot 本月是否到上限：纯计算，**不发任何通知**。
 
@@ -1063,20 +1237,33 @@ def bot_cap_status(bot_id: str, *, month: Optional[str] = None) -> Dict[str, Any
     if cap is None:
         return {"bot_id": str(bot_id), "capped": False, "cap_usd": None,
                 "warning": False, "usage_ratio": None, "warning_ratio": WARNING_RATIO, **summary}
+    # 判定唯一引擎 Paperclip budget_policy（batch2 B，旧自研
+    # reached/ratio 比较已删）：用户自设月上限 hard_stop 语义，
+    # 未定价以 unpriced_event_count 进引擎产软警告、绝不因缺价
+    # 硬拦；capped 只由已知费用达限决定。软预算通知/审批仍走
+    # config_consumption.check_budget_alert（blocks_work 恒 False）。
+    from ..integrations.paperclip.budget_policy import (
+        BudgetScopeType, evaluation_view, evaluate_usd_budget)
+    from .account_usage import _default_space_resolver
+
     cost = summary.get("cost")
-    reached = cost is not None and float(cost) >= float(cap["cap_usd"])
-    ratio = None
-    if cost is not None and float(cap["cap_usd"]) > 0:
-        ratio = float(cost) / float(cap["cap_usd"])
-    warning = bool(ratio is not None and ratio >= WARNING_RATIO and not reached)
-    status = {"bot_id": str(bot_id), "capped": bool(reached), "cap_usd": cap["cap_usd"],
-              "warning": warning, "usage_ratio": ratio, "warning_ratio": WARNING_RATIO, **summary}
-    # Paperclip 只读软提醒视图（flag 默认关，关时不加键、结构不变；
-    # 开时也绝不改 capped/warning，见 _paperclip_budget_view）。
-    budget_view = _paperclip_budget_view(str(bot_id), float(cap["cap_usd"]), summary)
-    if budget_view is not None:
-        status["budget_policy"] = budget_view
-    return status
+    result = evaluate_usd_budget(
+        limit_usd=float(cap["cap_usd"]),
+        observed_usd=float(cost) if cost is not None else 0.0,
+        scope_type=BudgetScopeType.AGENT, scope_id=str(bot_id),
+        space_id=_default_space_resolver(str(bot_id)),
+        warn_percent=max(1, min(99, round(WARNING_RATIO * 100))),
+        hard_stop_enabled=True,
+        unpriced_event_count=len(summary.get("unknown_models") or []))
+    # cap 0 at zero spend is reached (legacy), upstream zero idle stays ok
+    reached = cost is not None and result.remaining_amount <= 0
+    ratio = (result.utilization_percent / 100.0
+             if cost is not None and result.utilization_percent is not None
+             else None)
+    warning = bool(result.status.value == "warning" and not reached)
+    return {"bot_id": str(bot_id), "capped": bool(reached), "cap_usd": cap["cap_usd"],
+            "warning": warning, "usage_ratio": ratio, "warning_ratio": WARNING_RATIO,
+            "evaluation": evaluation_view(result), **summary}
 
 
 def check_monthly_cap(bot_id: str, *, month: Optional[str] = None) -> Dict[str, Any]:
@@ -1179,6 +1366,9 @@ class DispatchQueue:
 
     队列满了也不丢任务：多出来的进“溢出区”（落盘在 a2a 状态里），
     前面空出位置就接着派；状态页如实显示排队数与溢出数，并给人话提示。
+    调度序 = 有效优先级（含 aging，task_priority 唯一口径）
+    降序、同档 FIFO：resident_pump 经 start_next 真消费此序，
+    不是展示排序。溢出区补位同样按调度序挑下一件。
     """
 
     def __init__(self, max_concurrency: int = DISPATCH_MAX_CONCURRENCY,
@@ -1192,7 +1382,16 @@ class DispatchQueue:
     def submit(self, task: Dict[str, Any]) -> Dict[str, Any]:
         item = dict(task)
         item.setdefault("id", str(uuid.uuid4()))
+        item["priority"] = (normalize_priority(item.get("priority"))
+                            or DEFAULT_PRIORITY)
         item["submitted_at"] = _now_iso()
+        # aging 计时锚：调用方给了 created_at_epoch（真任务创建时间）
+        # 就沿用，否则以提交时刻计。内部字段不改对外 id/状态口径。
+        try:
+            item["_submitted_epoch"] = float(
+                item.get("created_at_epoch") or time.time())
+        except (TypeError, ValueError):
+            item["_submitted_epoch"] = time.time()
         with self._lock:
             if len(self._queued) >= self.max_queue:
                 state = load_state()
@@ -1204,18 +1403,34 @@ class DispatchQueue:
                     "message": "派活太多了，你的任务已排进溢出区等着，不会丢；前面空出来就接着派。",
                 }
             self._queued.append(item)
-            position = len(self._queued)
+            ordered = sorted(self._queued, key=self._sort_key)
+            position = [str(x.get("id")) for x in ordered].index(
+                str(item["id"])) + 1
         return {"id": item["id"], "state": "queued", "position": position,
                 "message": f"已排队，前面还有 {position - 1} 个任务。" if position > 1 else "已排队，马上就派。"}
 
+    @staticmethod
+    def _sort_key(item: Dict[str, Any]) -> tuple:
+        epoch = item.get("_submitted_epoch")
+        if epoch is None:
+            epoch = item.get("created_at_epoch")
+        try:
+            epoch = float(epoch) if epoch is not None else None
+        except (TypeError, ValueError):
+            epoch = None
+        return priority_sort_key(item.get("priority"), epoch,
+                                 str(item.get("id") or ""))
+
     def start_next(self) -> Optional[Dict[str, Any]]:
-        """取下一个任务开始跑（调用方执行完要调 finish）。并发满了返回 None。"""
+        """按调度序取下一件开始跑（有效优先级降序、同档 FIFO；
+        调用方执行完要调 finish）。并发满了返回 None。"""
         if _governance_dispatch_blocked():
             return None
         with self._lock:
             if len(self._running) >= self.max_concurrency or not self._queued:
                 return None
-            item = self._queued.popleft()
+            item = min(self._queued, key=self._sort_key)
+            self._queued.remove(item)
             self._running[item["id"]] = item
             return item
 
@@ -1240,11 +1455,14 @@ class DispatchQueue:
             done = self._running.pop(str(task_id), None)
             if done is None:
                 return None
-            # 溢出区有任务就补进主队列，顺序不变。
+            # 溢出区有任务就补进主队列：按调度序挑下一件
+            # （重要先做，aging 同口径），不按落盘先后硬排。
             state = load_state()
             overflow = state.get("dispatch_overflow", [])
             if overflow and len(self._queued) < self.max_queue:
-                self._queued.append(overflow.pop(0))
+                nxt = min(overflow, key=self._sort_key)
+                overflow.remove(nxt)
+                self._queued.append(nxt)
                 save_state(state)
             return done
 
@@ -1359,12 +1577,6 @@ def humanize_error(text: str) -> Dict[str, Any]:
 # 第 3 项：备份可见性＋一键恢复＋演练＋异地入口
 # ---------------------------------------------------------------------------
 
-def _data_dir() -> Path:
-    from ..common.data_paths import data_root
-
-    root = data_root()
-    return Path(root) if root else Path("data")
-
 
 def backup_status() -> Dict[str, Any]:
     """备份页要看得到的东西：每日自动备份跑没跑、最近一次什么时候、多大。
@@ -1375,6 +1587,53 @@ def backup_status() -> Dict[str, Any]:
 
     status = auto_backup_status(_data_dir())
     latest = status.get("latest")
+    # 设置 ops 行计数（单通道复用本状态面）：备份加密/同步传输/浏览器
+    # 引擎如实分档，不摊名单、不含任何令牌材料。单项失败降级为未知，
+    # 不拖垮备份状态本身。
+    protection: Dict[str, Any] = {}
+    try:
+        listing = list_local_backups()
+        items = listing["backups"] + listing["snapshots"]
+        protection["backup_encrypted"] = sum(
+            1 for item in items if item.get("encrypted"))
+        protection["backup_plain"] = len(items) - protection["backup_encrypted"]
+        protection["backup_age"] = sum(
+            1 for item in items if item.get("encryption_format") == "age")
+        protection["backup_legacy"] = sum(
+            1 for item in items if item.get("encryption_format") == "legacy-lhbak")
+    except Exception:  # noqa: BLE001
+        protection["backup_encrypted"] = None
+        protection["backup_plain"] = None
+        protection["backup_age"] = None
+        protection["backup_legacy"] = None
+    try:
+        from ..sync import state as _sync_state
+
+        sync = _sync_state.load_state()
+        peers = sync.get("peers") or []
+        protection.update({
+            "sync_enabled": bool(sync.get("enabled")),
+            "sync_peers": len(peers),
+            "sync_token_wrapped": sum(
+                1 for peer in peers if peer.get("token_wrapped")),
+            "sync_token_plaintext": sum(
+                1 for peer in peers
+                if peer.get("token") and not peer.get("token_wrapped")),
+            "sync_transport": "x25519-hkdf-aes256gcm",
+        })
+    except Exception:  # noqa: BLE001
+        protection.update({
+            "sync_enabled": None, "sync_peers": None,
+            "sync_token_wrapped": None, "sync_token_plaintext": None,
+            "sync_transport": "x25519-hkdf-aes256gcm",
+        })
+    try:
+        from src.ai.tools.browser_tools import browser_sessions_summary
+
+        protection["browser"] = browser_sessions_summary()
+    except Exception:  # noqa: BLE001
+        protection["browser"] = {"engine": "playwright",
+                                 "engine_available": None}
     return {
         "auto_backup_hour": 3,
         "retention_days": 7,
@@ -1389,6 +1648,7 @@ def backup_status() -> Dict[str, Any]:
             "每日自动备份还没跑过一次（每天本地时间 03:00 跑，跑完这里会显示时间）。"
         ),
         "offsite": load_state().get("offsite", {}),
+        "protection": protection,
     }
 
 
@@ -1569,10 +1829,15 @@ def restore_backup_by_id(backup_id: str, *, collection: str = "auto") -> Dict[st
 
 
 def run_restore_drill() -> Dict[str, Any]:
-    """恢复演练：校验最近备份（校验和＋解开），跑通/跑不通都如实记一条。"""
-    outcome = restore_latest_backup(dry_run=True)
+    """恢复演练：真恢复最近备份到临时目录并对账，跑通/跑不通都如实记一条。"""
+    from ..backup.auto_backup import run_temp_restore_drill
+
+    outcome = run_temp_restore_drill(_data_dir())
     record = {"at": _now_iso(), "ok": bool(outcome.get("ok")),
               "backup_id": outcome.get("backup_id"),
+              "encryption_format": outcome.get("encryption_format"),
+              "restored_files": outcome.get("restored_files"),
+              "restored_bytes": outcome.get("restored_bytes"),
               "message": outcome.get("message", "")}
     state = load_state()
     state.setdefault("drills", []).append(record)
@@ -1771,15 +2036,14 @@ MAINLINE = {
     "knowledge": {
         "mainline": "src/api/routes/knowledge.py（网关挂载的 /v1/knowledge，真实 RAG 管线）",
         "deprecated": [
-            "src/api/knowledge_api.py：未挂进网关的旧壳，语义搜索端点已删，只留文档说明；"
-            "不要再往里面加功能。",
+            "旧 src/api 知识脚手架已删（backend-five11）；知识面唯一权威是主线。",
         ],
     },
     "memory": {
         "mainline": "src/gateway/account_memory.py（按账号隔离的 sqlite 记忆，主线）",
         "deprecated": [
-            "src/api/memory_api.py：LEGACY 内存脚手架，未挂进网关，只留给旧测试；不要再往里面加功能。",
-            "src/knowledge/memory.py / memory_system.py：知识库内部的记忆组件，"
+            "旧 src/api 记忆脚手架已删（backend-five11）；记忆面唯一权威是主线。",
+            "src/knowledge/memory.py：知识库内部的记忆组件（旧 memory_system 已退役删除），"
             "只作为 RAG 内部使用，不再作为面向用户的第二套记忆入口；新记忆一律走主线。",
         ],
     },
@@ -1790,7 +2054,7 @@ MAINLINE = {
 # HTTP 路由（/v1/a2a；挂载见 src/gateway/main.py）
 # ---------------------------------------------------------------------------
 
-router = APIRouter(prefix="/v1/a2a", tags=["a2a"])
+router = APIRouter(prefix="/v1/a2a", tags=["a2a"], deprecated=True)
 
 
 def _principal(context=Depends(require_account_principal)):
@@ -1823,6 +2087,16 @@ def _require_bot_owner(context, bot_id: str) -> None:
     visible = list(context.subtree or ()) or [context.principal]
     if owner not in visible:
         raise deny(403, "ACCOUNT_SCOPE_DENIED", "无权操作他人的 Bot")
+    # Space 成员门（backend-five20，space_guard 单权威）：owner/祖先
+    # 命中不绕门——space-bound 员工的用量/额度对非成员中性 404，
+    # 与不存在同形零副作用；legacy 员工沿 owner 口径不变。
+    from .space_guard import agent_space_member_ok
+
+    if not agent_space_member_ok(context.principal, bot_id,
+                                 is_root=context.is_root):
+        raise HTTPException(404, detail={
+            "code": "company_or_space_not_found",
+            "message": "找不到该员工/Space"})
 
 
 # 哨兵：区分 PUT 里“没传 theme”（不动）与“传了 null”（清掉手动主题）。
@@ -1907,39 +2181,16 @@ def put_settings(body: SettingsBody, context=Depends(_principal)) -> Dict[str, A
         raise HTTPException(status_code=422, detail=str(exc))
 
 
-@router.post("/memory/import")
-async def import_memory_file(file: UploadFile = File(...),
-                             context=Depends(_principal)) -> Dict[str, Any]:
-    content = await file.read()
-    return import_memories(content, file.filename or "import", context.principal)
-
-
-@router.post("/memory/import-json")
-def import_memory_json(body: MemoryImportJsonBody,
-                       context=Depends(_principal)) -> Dict[str, Any]:
-    return import_memories(body.content.encode("utf-8"), body.filename, context.principal)
-
-
-@router.get("/memory/recall")
-def recall_memory(q: str = Query("", description="聊天关键词"),
-                  limit: int = Query(5, ge=1, le=20),
-                  context=Depends(_principal)) -> Dict[str, Any]:
-    return {"query": q, "entries": recall_memories(context.principal, q, limit)}
-
-
-@router.get("/push/contract")
-def get_push_contract() -> Dict[str, Any]:
-    return PUSH_CONTRACT
-
-
 @router.get("/overview")
 def get_overview_snapshot(context=Depends(_principal)) -> Dict[str, Any]:
     """推送断线后的轮询回落口：返回最后一次推送的快照；没有就老实说没有。
 
     与 WS 同口径鉴权（登录的人类账号）：快照含总览/小队状态，轮询口
-    不能比推送口更松，否则关掉 WS 的门、轮询口照样漏。
+    不能比推送口更松，否则关掉 WS 的门、轮询口照样漏。快照按
+    owner/Space 受众过滤（backend-five21）：只回本人/root 可见的
+    分槽，他人快照与被移出后的旧快照一律空形。
     """
-    last = _HUB.last_events()
+    last = _HUB.last_events(context)
     return {
         "snapshot_available": bool(last),
         "overview": last.get("overview.snapshot") or last.get("overview.updated"),
@@ -1948,7 +2199,50 @@ def get_overview_snapshot(context=Depends(_principal)) -> Dict[str, Any]:
     }
 
 
-def _ws_authorized(websocket: WebSocket) -> bool:
+def _origin_same_as_host(origin: str, host_header: str) -> bool:
+    """Origin 与 Host 是否同源；解析判定归 yarl 唯一权威
+    （``src/common/url_parse``），不再手写 urlparse 切 netloc。
+
+    旧手写面只比 netloc 字符串：scheme 不查（ftp://同host 可过）、
+    带 path/query/userinfo 的伪 Origin 可过、默认端口显式/隐式、
+    IDN unicode/punycode、尾点同源反被误拒。现口径：Origin 必须是
+    RFC 6454 序列化形 ``http(s)://host[:port]``（无 userinfo/path/
+    query/fragment），Host 头按同一权威解析，host_ascii 与有效
+    端口（默认端口归一）全等才算同源；任一解析失败 fail-closed。
+    """
+    from src.common.url_parse import UrlParseError, parse_absolute_url
+
+    try:
+        parsed_origin = parse_absolute_url(
+            origin, allowed_schemes=("http", "https")
+        )
+        if (
+            parsed_origin.has_userinfo
+            or parsed_origin.has_fragment
+            or parsed_origin.query_string
+            or parsed_origin.path not in ("", "/")
+        ):
+            return False
+        host = str(host_header or "").strip()
+        if not host:
+            return False
+        parsed_host = parse_absolute_url(f"{parsed_origin.scheme}://{host}")
+        if (
+            parsed_host.has_userinfo
+            or parsed_host.has_fragment
+            or parsed_host.query_string
+            or parsed_host.path not in ("", "/")
+        ):
+            return False
+    except UrlParseError:
+        return False
+    return (
+        parsed_origin.host_ascii == parsed_host.host_ascii
+        and parsed_origin.port == parsed_host.port
+    )
+
+
+def _ws_viewer(websocket: WebSocket):
     """WS 握手鉴权：令牌必验，Origin 若带必须与 Host 同源。
 
     令牌走与 HTTP 相同的三头（X-Jarvis-Token / X-Liuhao-Token /
@@ -1957,14 +2251,15 @@ def _ws_authorized(websocket: WebSocket) -> bool:
     实现（含账号撤销/离席锁预检）并要求 human 主体，与 HTTP 端点同
     口径。Origin：跨站页面直连回环端口时 Origin 是外站来源、与 Host
     不一致 → 拒绝；无 Origin 的本机客户端（桌宠）靠令牌放行。
+    通过返回订阅者账号上下文（PushHub 受众过滤用，含 root/
+    standalone 口径，与 HTTP require_account_principal 同源），
+    不过返回 None。
     """
     origin = str(websocket.headers.get("origin") or "").strip()
-    if origin:
-        from urllib.parse import urlparse
-
-        host = str(websocket.headers.get("host") or "").strip().lower()
-        if urlparse(origin).netloc.lower() != host:
-            return False
+    if origin and not _origin_same_as_host(
+        origin, str(websocket.headers.get("host") or "")
+    ):
+        return None
     from .policy import _human_claims, require_bearer_payload
 
     query_token = str(websocket.query_params.get("token") or "").strip()
@@ -1976,26 +2271,29 @@ def _ws_authorized(websocket: WebSocket) -> bool:
             or (f"Bearer {query_token}" if query_token else None),
         )
         _human_claims(payload)
+        return require_account_principal(payload)
     except Exception:  # noqa: BLE001 - 无令牌/假令牌/非人类一律拒绝握手
-        return False
-    return True
+        return None
 
 
 @router.websocket("/ws/status")
 async def status_websocket(websocket: WebSocket) -> None:
     """总览/小队状态推送。先发 snapshot，重连也一样；断了按合同回落轮询。
 
-    握手先验令牌 + Origin（见 ``_ws_authorized``），不过 close 1008，
+    握手先验令牌 + Origin（见 ``_ws_viewer``），不过 close 1008，
     不再只靠 HostGuard + 回环绑定。snapshot 只发给新连接自己，不向
-    全体订阅者广播，也不覆盖总线里已有的真实快照。
+    全体订阅者广播，也不覆盖总线里已有的真实快照；重放/直播按
+    订阅者 owner/Space 受众过滤（backend-five21），发送时复核
+    成员资格并剥除进程内受众标记。
     """
-    if not _ws_authorized(websocket):
+    viewer = _ws_viewer(websocket)
+    if viewer is None:
         await websocket.close(code=1008)
         return
     await websocket.accept()
-    q = _HUB.subscribe()
+    q = _HUB.subscribe(viewer)
     try:
-        last = _HUB.last_events()
+        last = _HUB.last_events(viewer)
         # subscribe 已把总线里现成的 snapshot 重放进本连接队列；缺哪类
         # 就只给本连接补哪类的空 snapshot（老实空，不编数据）。
         if "overview.snapshot" not in last and "overview.updated" not in last:
@@ -2023,8 +2321,10 @@ async def status_websocket(websocket: WebSocket) -> None:
                 except Exception:  # noqa: BLE001
                     break
                 continue
+            if not _HUB.event_visible(event, viewer):
+                continue
             try:
-                await websocket.send_json(event)
+                await websocket.send_json(_HUB._stripped(event))
             except Exception:  # noqa: BLE001
                 break
             try:
@@ -2100,62 +2400,11 @@ def post_run_backup_now(context=Depends(_write_principal)) -> Dict[str, Any]:
         raise HTTPException(status_code=409, detail=f"备份没跑成：{exc}") from exc
 
 
-@router.get("/backup/drills")
-def get_restore_drills(context=Depends(_principal)) -> Dict[str, Any]:
-    return {"drills": load_state().get("drills", [])}
-
-
-@router.post("/backup/offsite")
-def post_offsite(body: OffsiteBody, context=Depends(_principal)) -> Dict[str, Any]:
-    try:
-        return set_offsite_target(body.target)
-    except ValueError as exc:
-        raise HTTPException(status_code=422, detail=str(exc))
-
-
-@router.post("/backup/offsite/trigger")
-def post_offsite_trigger(context=Depends(_principal)) -> Dict[str, Any]:
-    outcome = trigger_offsite_backup()
-    if not outcome.get("ok"):
-        raise HTTPException(status_code=409, detail=outcome.get("message", "异地备份没成功"))
-    return outcome
-
-
-@router.post("/invites")
-def post_invite(body: InviteBody, context=Depends(_principal)) -> Dict[str, Any]:
-    """邀请链接入口已停用（Hughes 2026-11-14 新规矩：注册改走自助注册＋
-    主账号批准，不再发邀请链接）。
-
-    只关 HTTP 入口：底层的 ``create_invite`` / ``invite_status`` /
-    ``redeem_invite`` 函数保留不动（历史数据与单测仍可用），随时可恢复。
-    """
-    raise HTTPException(
-        status_code=410,
-        detail={"code": "INVITE_DISABLED", "message": "邀请链接已停用，请走注册＋批准。"},
-    )
-
-
-@router.get("/invites/{token}")
-def get_invite(token: str) -> Dict[str, Any]:
-    """邀请链接查询入口已停用（同上，只关入口，不删底层函数）。"""
-    raise HTTPException(
-        status_code=410,
-        detail={"code": "INVITE_DISABLED", "message": "邀请链接已停用，请走注册＋批准。"},
-    )
-
-
-@router.post("/invites/{token}/redeem")
-def post_redeem_invite(token: str) -> Dict[str, Any]:
-    """邀请链接兑换入口已停用（同上，只关入口，不删底层函数）。"""
-    raise HTTPException(
-        status_code=410,
-        detail={"code": "INVITE_DISABLED", "message": "邀请链接已停用，请走注册＋批准。"},
-    )
-
-
 @router.get("/usage/bot/{bot_id}")
 def get_bot_usage(bot_id: str, month: Optional[str] = Query(None),
                   context=Depends(_principal)) -> Dict[str, Any]:
+    # 读面与写面同门（_require_bot_owner）：跨 owner/Space 不泄漏用量。
+    _require_bot_owner(context, bot_id)
     return bot_usage_summary(bot_id, month=month)
 
 
@@ -2170,37 +2419,8 @@ def post_cap(body: CapBody, context=Depends(_write_principal)) -> Dict[str, Any]
 
 @router.get("/usage/caps/{bot_id}")
 def get_cap(bot_id: str, context=Depends(_principal)) -> Dict[str, Any]:
+    _require_bot_owner(context, bot_id)
     return check_monthly_cap(bot_id)
-
-
-@router.get("/plugins/lazy-status")
-def get_plugins_lazy_status(ids: str = Query("", description="逗号分隔的插件 id"),
-                            context=Depends(_principal)) -> Dict[str, Any]:
-    wanted = [p.strip() for p in ids.split(",") if p.strip()]
-    return {"plugins": list_plugin_lazy_status(wanted),
-            "note": "核心插件启动时加载，其余用时再加载；加载失败不拖垮启动，界面会老实显示未加载。"}
-
-
-@router.post("/plugins/{plugin_id}/ensure-loaded")
-def post_ensure_plugin(plugin_id: str, context=Depends(_write_principal)) -> Dict[str, Any]:
-    def _loader() -> None:
-        from ..plugins.registry import get_plugin_registry
-
-        if not get_plugin_registry().plugin_exists(plugin_id):
-            raise RuntimeError(f"注册表里没有这个插件：{plugin_id}")
-
-    return ensure_plugin_loaded(plugin_id, _loader)
-
-
-@router.get("/dispatch/status")
-def get_dispatch_status(context=Depends(_principal)) -> Dict[str, Any]:
-    return DISPATCH_QUEUE.status()
-
-
-@router.post("/dispatch/submit")
-def post_dispatch(body: DispatchBody, context=Depends(_write_principal)) -> Dict[str, Any]:
-    return DISPATCH_QUEUE.submit({"title": body.title, "bot_id": body.bot_id,
-                                  "payload": body.payload, "owner": context.principal})
 
 
 def todo_counts(context: Any, request: Optional[Request] = None) -> Dict[str, int]:
@@ -2235,7 +2455,7 @@ def todo_counts(context: Any, request: Optional[Request] = None) -> Dict[str, in
         is_root=bool(context.is_root and not context.standalone),
         standalone=bool(context.standalone),
     )
-    approvals_pending = pending_approval_count(_owners_for(viewer))
+    approvals_pending = pending_approval_count(_owners_for(viewer), viewer)
 
     notifications_unacked = len(list_notices(context.principal, only_unacked=True))
     return {
@@ -2298,59 +2518,3 @@ def delete_notice_endpoint(notice_id: str, context=Depends(_write_principal)) ->
         if owner and owner != context.principal and not context.is_root:
             raise deny(403, "ACCOUNT_SCOPE_DENIED", "只能删除自己的通知")
     return {"deleted": delete_notice(notice_id)}
-
-
-@router.get("/startup-check")
-def get_startup_check(context=Depends(_principal)) -> Dict[str, Any]:
-    checks = run_startup_checks()
-    return {
-        "checks": checks,
-        "overall": "fail" if any(c["status"] == "fail" for c in checks)
-                   else ("not_configured" if any(c["status"] == "not_configured" for c in checks) else "pass"),
-        "note": "每项只有三种老实状态：通过 / 失败 / 未配；“没检查”不会写成“通过”。",
-    }
-
-
-@router.get("/errors/humanize")
-def get_human_error(text: str = Query(""), context=Depends(_principal)) -> Dict[str, Any]:
-    return humanize_error(text)
-
-
-@router.get("/recovery/entry")
-def get_recovery_entry(context=Depends(_principal)) -> Dict[str, Any]:
-    return recovery_entry()
-
-
-@router.post("/recovery/reminder-ack")
-def post_recovery_ack(context=Depends(_principal)) -> Dict[str, Any]:
-    return ack_recovery_reminder(context.principal)
-
-
-@router.get("/sync/state")
-def get_sync_state(context=Depends(_principal)) -> Dict[str, Any]:
-    return sync_state(context.principal)
-
-
-@router.post("/sync/record")
-def post_sync_record(body: SyncBody, context=Depends(_principal)) -> Dict[str, Any]:
-    return record_sync(context.principal, body.device_id, base_version=body.base_version)
-
-
-@router.post("/digest/ensure")
-def post_digest_ensure(context=Depends(_principal)) -> Dict[str, Any]:
-    return ensure_morning_digest(context.principal, created_by=context.principal)
-
-
-@router.get("/digest/today")
-def get_digest_today(context=Depends(_principal)) -> Dict[str, Any]:
-    return {"text": build_daily_digest_text(context.principal)}
-
-
-@router.get("/routines/missed-rule")
-def get_missed_rule() -> Dict[str, Any]:
-    return {"rule": MISSED_RUN_RULE}
-
-
-@router.get("/mainline")
-def get_mainline() -> Dict[str, Any]:
-    return MAINLINE

@@ -20,8 +20,11 @@ from dataclasses import dataclass, field
 from enum import Enum, auto
 from typing import Any, Callable, Dict, List, Optional, Set
 
+from src.common.circuit_breaking import BreakerCore, BreakerShellMixin
+
 from .model_registry_extended import (
     Capability,
+    ModelDictMixin,
     ModelTier,
     ModelStatus,
     RegisteredModelExtended,
@@ -127,67 +130,60 @@ class CircuitBreakerState(Enum):
     HALF_OPEN = auto()
 
 
-@dataclass
-class CircuitBreaker:
-    """Circuit breaker for a model endpoint.
+class CircuitBreaker(BreakerShellMixin):
+    """模型端点熔断壳（trigger 分片A）：判定唯一权威 pybreaker。
 
-    Attributes:
-        model_id: Model identifier
-        state: Current circuit breaker state
-        failure_count: Consecutive failure count
-        failure_threshold: Threshold to open circuit
-        success_threshold: Successes needed to close circuit (half-open)
-        reset_timeout: Time in seconds before trying again
-        last_failure_time: Timestamp of last failure
-        last_success_time: Timestamp of last success
+    经 src.common.circuit_breaking BreakerCore 单出口；保留
+    record_success/record_failure/can_send_request/state 契约。
+    语义迁移：closed 成功清零连续失败（旧递减 1）。
     """
 
-    model_id: str
-    state: CircuitBreakerState = CircuitBreakerState.CLOSED
-    failure_count: int = 0
-    failure_threshold: int = 5
-    success_count: int = 0
-    success_threshold: int = 3
-    reset_timeout: float = 30.0
-    last_failure_time: float = 0.0
-    last_success_time: float = 0.0
+    _breaker_state_enum = CircuitBreakerState
+
+    def _breaker_open_threshold(self) -> int:
+        return self.failure_threshold
+
+    def __init__(
+        self,
+        model_id: str,
+        state: CircuitBreakerState = CircuitBreakerState.CLOSED,
+        failure_count: int = 0,
+        failure_threshold: int = 5,
+        success_count: int = 0,
+        success_threshold: int = 3,
+        reset_timeout: float = 30.0,
+        last_failure_time: float = 0.0,
+        last_success_time: float = 0.0,
+    ):
+        self.model_id = model_id
+        self.failure_threshold = failure_threshold
+        self.success_threshold = success_threshold
+        self.reset_timeout = reset_timeout
+        self.last_failure_time = last_failure_time
+        self.last_success_time = last_success_time
+        self._core = BreakerCore(
+            fail_max=failure_threshold,
+            reset_timeout=reset_timeout,
+            success_threshold=success_threshold,
+            name=f"model:{model_id}",
+        )
+        if state == CircuitBreakerState.OPEN or failure_count >= failure_threshold:
+            for _ in range(failure_threshold):
+                self._core.record_failure()
 
     def record_failure(self) -> None:
-        """Record a failure event."""
-        self.failure_count += 1
         self.last_failure_time = time.time()
-        if self.state == CircuitBreakerState.HALF_OPEN:
-            self.state = CircuitBreakerState.OPEN
-        elif self.failure_count >= self.failure_threshold:
-            self.state = CircuitBreakerState.OPEN
+        self._core.record_failure()
 
     def record_success(self) -> None:
-        """Record a success event."""
         self.last_success_time = time.time()
-        if self.state == CircuitBreakerState.HALF_OPEN:
-            self.success_count += 1
-            if self.success_count >= self.success_threshold:
-                self.state = CircuitBreakerState.CLOSED
-                self.failure_count = 0
-                self.success_count = 0
-        elif self.state == CircuitBreakerState.CLOSED:
-            self.failure_count = max(0, self.failure_count - 1)
+        self._core.record_success()
 
     def can_send_request(self) -> bool:
-        """Check if a request can be sent to this model."""
-        if self.state == CircuitBreakerState.CLOSED:
-            return True
-        if self.state == CircuitBreakerState.OPEN:
-            if time.time() - self.last_failure_time >= self.reset_timeout:
-                self.state = CircuitBreakerState.HALF_OPEN
-                self.success_count = 0
-                return True
-            return False
-        # HALF_OPEN - allow limited requests
-        return self.success_count < self.success_threshold
+        return self._core.can_execute()
 
 
-class SmartRouter:
+class SmartRouter(ModelDictMixin):
     """Enhanced smart model router with multiple strategies.
 
     Supports:
@@ -202,6 +198,9 @@ class SmartRouter:
         router = SmartRouter(registry)
         decision = router.route(RoutingRequest(task_type=TaskType.CODE_GENERATION))
     """
+
+    get_model = ModelDictMixin.get
+    list_models = ModelDictMixin.list_all
 
     def __init__(
         self,
@@ -253,25 +252,6 @@ class SmartRouter:
         self._models.pop(model_id, None)
         self._circuit_breakers.pop(model_id, None)
         self._load_counters.pop(model_id, None)
-
-    def get_model(self, model_id: str) -> Optional[RegisteredModelExtended]:
-        """Get a model by ID.
-
-        Args:
-            model_id: Model identifier
-
-        Returns:
-            The model if found, None otherwise
-        """
-        return self._models.get(model_id)
-
-    def list_models(self) -> List[RegisteredModelExtended]:
-        """List all registered models.
-
-        Returns:
-            List of all registered models
-        """
-        return list(self._models.values())
 
     # ------------------------------------------------------------------
     # Rules engine
@@ -731,19 +711,24 @@ class SmartRouter:
         decision.metadata["failed_model"] = failed_model_id
         return decision
 
+    def _record_outcome(self, model_id: str, *, success: bool) -> None:
+        """record_success/failure 唯一判定（backend-five25）：熔断记账
+        + 负载计数递减（不 below 0），此前两路逐字复制。"""
+        cb = self._circuit_breakers.get(model_id)
+        if cb:
+            cb.record_success() if success else cb.record_failure()
+        if model_id in self._load_counters:
+            self._load_counters[model_id] = max(
+                0, self._load_counters[model_id] - 1
+            )
+
     def record_success(self, model_id: str) -> None:
         """Record a successful request for a model.
 
         Args:
             model_id: Model identifier
         """
-        cb = self._circuit_breakers.get(model_id)
-        if cb:
-            cb.record_success()
-        if model_id in self._load_counters:
-            self._load_counters[model_id] = max(
-                0, self._load_counters[model_id] - 1
-            )
+        self._record_outcome(model_id, success=True)
 
     def record_failure(self, model_id: str) -> None:
         """Record a failed request for a model.
@@ -751,13 +736,7 @@ class SmartRouter:
         Args:
             model_id: Model identifier
         """
-        cb = self._circuit_breakers.get(model_id)
-        if cb:
-            cb.record_failure()
-        if model_id in self._load_counters:
-            self._load_counters[model_id] = max(
-                0, self._load_counters[model_id] - 1
-            )
+        self._record_outcome(model_id, success=False)
 
     # ------------------------------------------------------------------
     # Statistics

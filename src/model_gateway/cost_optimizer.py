@@ -19,6 +19,8 @@ from enum import Enum
 from typing import Any, Dict, List, Optional, Tuple
 from uuid import uuid4
 
+from .provider_normalization import Pricing, UnpricedModelError, estimate_cost
+
 
 class BudgetPeriod(str, Enum):
     """Budget tracking periods."""
@@ -250,16 +252,13 @@ class CostOptimizer:
 
     def get_model_cost(
         self, model_id: str
-    ) -> Tuple[float, float]:
+    ) -> Optional[Tuple[float, float]]:
         """Get the cost configuration for a model.
 
-        Args:
-            model_id: Model identifier
-
-        Returns:
-            Tuple of (cost_per_1k_input, cost_per_1k_output)
+        Returns ``None`` when the model is unpriced — unpriced is never
+        reported as a (0.0, 0.0) price.
         """
-        return self._model_cost_per_1k.get(model_id, (0.0, 0.0))
+        return self._model_cost_per_1k.get(model_id)
 
     def calculate_cost(
         self,
@@ -277,13 +276,21 @@ class CostOptimizer:
         Returns:
             Total cost in dollars
         """
-        input_cost, output_cost = self._model_cost_per_1k.get(
-            model_id, (0.0, 0.0)
+        configured = self._model_cost_per_1k.get(model_id)
+        pricing = (
+            None
+            if configured is None
+            else Pricing(input_per_1k=configured[0], output_per_1k=configured[1])
         )
-        return (
-            input_tokens / 1000.0 * input_cost
-            + output_tokens / 1000.0 * output_cost
-        )
+        try:
+            return estimate_cost(
+                pricing, input_tokens=input_tokens, output_tokens=output_tokens
+            )
+        except UnpricedModelError as exc:
+            raise UnpricedModelError(
+                f"model '{model_id}' has no pricing configured; "
+                "refusing to cost it as 0"
+            ) from exc
 
     # ------------------------------------------------------------------
     # Usage tracking
@@ -516,16 +523,10 @@ class CostOptimizer:
         Returns:
             Cost projection details
         """
-        input_cost, output_cost = self._model_cost_per_1k.get(
-            model_id, (0.0, 0.0)
-        )
-
         total_input = num_requests * avg_input_tokens
         total_output = num_requests * avg_output_tokens
-        total_cost = (
-            total_input / 1000.0 * input_cost
-            + total_output / 1000.0 * output_cost
-        )
+        # Unpriced models raise (never projected as costing 0).
+        total_cost = self.calculate_cost(model_id, total_input, total_output)
 
         return {
             "model_id": model_id,

@@ -57,7 +57,6 @@ from src.avatar_state_adapters import (
     ensure_adapters_attached,
     get_avatar_engine,
     get_feature_config,
-    validate_avatar_id,
 )
 from src.gateway.account_context import (
     AccountContext,
@@ -76,6 +75,23 @@ HEARTBEAT_SECONDS = 15.0
 
 def _principals(context: AccountContext) -> List[str]:
     return list(context.subtree) if context.subtree else [context.principal]
+
+
+def _space_ok(context: AccountContext, bot_id: str) -> bool:
+    """Space 成员门（十九批，space_guard.agent_space_member_ok
+    单权威）：绑了 Space 的员工非 root 调用者须本人是成员——
+    祖先借下属 owner、被移出成员 owner 本人不绕门；未绑员工沿
+    子树口径，root/standalone 本地不回退。"""
+    from src.gateway.space_guard import agent_space_member_ok
+
+    return agent_space_member_ok(
+        context.principal, bot_id,
+        is_root=bool(context.is_root or context.standalone))
+
+
+def _visible_bots(context: AccountContext,
+                  bots: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    return [b for b in bots if _space_ok(context, str(b.get("id") or ""))]
 
 
 def _employee_item(bot: Dict[str, Any]) -> Dict[str, Any]:
@@ -175,7 +191,8 @@ def _jarvis_item(context: AccountContext,
     """
     engine = get_avatar_engine()
     if bots is None:
-        bots = get_workbench_store().list_bots(_principals(context))
+        bots = _visible_bots(
+            context, get_workbench_store().list_bots(_principals(context)))
     chief = next((b for b in bots if _is_chief_bot(b)), None)
     candidates = [(JARVIS_AGENT_ID, engine.snapshot(JARVIS_AGENT_ID))]
     if chief is not None:
@@ -238,7 +255,7 @@ def _jarvis_item(context: AccountContext,
 def _snapshot_payload(context: AccountContext) -> Dict[str, Any]:
     ensure_adapters_attached()
     store = get_workbench_store()
-    bots = store.list_bots(_principals(context))
+    bots = _visible_bots(context, store.list_bots(_principals(context)))
     employees = [_employee_item(bot) for bot in bots]
     jarvis = _jarvis_item(context, bots)
     return {
@@ -274,7 +291,7 @@ def get_snapshot_one(
         return {"type": "avatar_state.snapshot", "seq": item["seq"],
                 "employee": item, "jarvis": item}
     bot = get_workbench_store().get_bot(_principals(context), bot_id)
-    if bot is None:
+    if bot is None or not _space_ok(context, bot_id):
         raise HTTPException(status_code=404, detail="找不到该内容")
     item = _employee_item(bot)
     return {"type": "avatar_state.snapshot", "seq": item["seq"],
@@ -322,6 +339,9 @@ def put_avatar_id(
     jarvis-family-00 只许 chief/JARVIS 本体；非法值 422；Bot 不可见 404。
     """
     store = get_workbench_store()
+    if store.get_bot(_principals(context), bot_id) is None or not _space_ok(
+            context, bot_id):
+        raise HTTPException(status_code=404, detail="找不到该内容")
     try:
         bot = store.set_bot_avatar_id(
             _principals(context), bot_id, body.avatar_id)
@@ -431,7 +451,7 @@ def stream_avatar_state(
                     _principals(context), snap.agent_id)
             except Exception:  # noqa: BLE001
                 bot = None
-            if bot is None:
+            if bot is None or not _space_ok(context, snap.agent_id):
                 return
             visible_ids.add(snap.agent_id)
             avatar_by_bot[snap.agent_id] = _employee_item(bot)
@@ -477,6 +497,17 @@ def stream_avatar_state(
             bot = get_workbench_store().get_bot(
                 _principals(context), snap.agent_id
             )
+            if bot is not None and not _space_ok(context, snap.agent_id):
+                # 连接期间被移出 Space：立即停止推送该员工并清可见集。
+                visible_ids.discard(snap.agent_id)
+                avatar_by_bot.pop(snap.agent_id, None)
+                with _listeners_lock:
+                    _listener_visible.get(id(events), set()).discard(
+                        snap.agent_id)
+                if snap.agent_id in chief_ids:
+                    chief_ids.clear()
+                    _push_jarvis()
+                return
             if bot is not None:
                 base = _employee_item(bot)
                 avatar_by_bot[snap.agent_id] = base

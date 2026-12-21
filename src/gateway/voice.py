@@ -22,9 +22,9 @@ from src.common.engines import EngineUnavailableError
 from src.voice.settings import (
     DEFAULT_INTERRUPT_COOLDOWN_MS,
     DEFAULT_INTERRUPT_MIN_MS,
-    SILENCE_OPTIONS_MS,
     load_voice_settings,
     save_voice_settings,
+    validate_voice_settings,
 )
 from src.voice.providers import (
     TtsBudgetExceededError,
@@ -42,6 +42,7 @@ from .account_context import (
     require_write_account_principal,
 )
 from .policy import require_write_principal
+from .space_guard import require_space_context
 
 router = APIRouter(prefix="/v1/voice", tags=["voice"])
 
@@ -59,19 +60,37 @@ def _require_self(context: AccountContext) -> str:
     return context.principal
 
 
+def _validated_voice_space_id(context: AccountContext, space_id: str) -> str:
+    """Space 后加层：带 space_id 必须服务端验 membership（非成员中性
+    404，不泄漏存在性，绝不静默降全局）；空/global 归一未绑。"""
+    space = str(space_id or "").strip()
+    if not space or space == "global":
+        return ""
+    require_space_context(context, space)
+    return space
+
+
 class SpeakRequest(BaseModel):
     text: str = Field(..., min_length=1, max_length=2000)
     voice: str = Field(default=DEFAULT_VOICE)
+    #: 可选 Space 归属（服务端验 membership；不带=未绑，判定恒账户总额）。
+    space_id: str = Field(default="", max_length=200)
     #: 语速倍率 0.5–2.0，默认 1.0（正常语速）；合成时生效，音调不变。
     speed: float = Field(default=1.0, ge=0.5, le=2.0)
 
 
 @router.get("/status")
-def voice_status() -> Dict[str, Any]:
+def voice_status(
+    space_id: str = "",
+    context: AccountContext = Depends(require_account_principal),
+) -> Dict[str, Any]:
     # 大升级 U3：状态走 provider 抽象（本机默认 / 云端显式配置），
     # note 按实际 provider 说实话——配了云端就不许再写"不送上云"。
-    pipeline = voice_pipeline_status()
+    pipeline = voice_pipeline_status(
+        space_id=_validated_voice_space_id(context, space_id)
+    )
     cloud = any(value == "openai" for value in pipeline["providers"].values())
+    settings = load_voice_settings()
     return {
         "stt": pipeline["stt"],
         "tts": pipeline["tts"],
@@ -79,6 +98,13 @@ def voice_status() -> Dict[str, Any]:
         "providers": pipeline["providers"],
         "session": pipeline.get("session"),
         "ready": pipeline["ready"],
+        # 全双工打断消费面（下一档 B）：打断阈值唯一权威
+        # src/voice/settings.py，经 status 单通道给前端真显，
+        # 不另起第二状态面；语音核心归全球新缺口线，本线不双做。
+        "interrupt": {
+            "interrupt_min_ms": settings["interrupt_min_ms"],
+            "interrupt_cooldown_ms": settings["interrupt_cooldown_ms"],
+        },
         "note": (
             "已配置云端语音引擎：录音/文字会发到所配置的云端服务。"
             if cloud
@@ -122,11 +148,22 @@ async def voice_transcribe(
 
 
 @router.post("/speak")
-async def voice_speak(body: SpeakRequest) -> Response:
+async def voice_speak(
+    body: SpeakRequest,
+    context: AccountContext = Depends(require_account_principal),
+) -> Response:
+    space_id = _validated_voice_space_id(context, body.space_id)
     try:
-        result = await asyncio.to_thread(
-            get_tts_provider().synthesize, body.text, body.voice, body.speed
-        )
+        if space_id:
+            result = await asyncio.to_thread(
+                lambda: get_tts_provider().synthesize(
+                    body.text, body.voice, body.speed, space_id=space_id
+                )
+            )
+        else:
+            result = await asyncio.to_thread(
+                get_tts_provider().synthesize, body.text, body.voice, body.speed
+            )
     except TtsBudgetExceededError as exc:
         # 成本上限拒绝：429 + 上限/已花/本次预估全数报出，不只说“超了”。
         raise HTTPException(
@@ -166,7 +203,7 @@ async def voice_speak(body: SpeakRequest) -> Response:
         "X-TTS-Chars": str(result.chars),
     }
     if result.engine == "openai-audio":
-        budget = tts_cloud_budget_status()
+        budget = tts_cloud_budget_status(space_id=space_id)
         headers["X-TTS-Daily-Spent-USD"] = f"{budget['spent_today_usd']:.6f}"
         headers["X-TTS-Monthly-Spent-USD"] = f"{budget['spent_this_month_usd']:.6f}"
     return Response(
@@ -246,7 +283,11 @@ def update_voice_settings(
     # router-level human gate only proved authentication, not write role.)
     _: str = Depends(require_write_principal),
 ) -> Dict[str, Any]:
-    if body.min_silence_duration_ms not in SILENCE_OPTIONS_MS:
+    if validate_voice_settings(
+        min_silence_duration_ms=body.min_silence_duration_ms,
+        interrupt_min_ms=body.interrupt_min_ms,
+        interrupt_cooldown_ms=body.interrupt_cooldown_ms,
+    ) == "silence":
         raise HTTPException(
             status_code=400,
             detail="静音阈值只能是 400 / 600 / 800 / 1200（毫秒）。",
@@ -471,9 +512,158 @@ async def wake_check_endpoint(file: UploadFile = File(...)) -> Dict[str, Any]:
 
 
 @router.get("/turns")
-def list_voice_turns(conversation_id: str = "") -> Dict[str, Any]:
-    """查一个会话最近的语音轮次诊断记录（验收对表用）。"""
+def list_voice_turns(
+    conversation_id: str = "",
+    context: AccountContext = Depends(require_account_principal),
+) -> Dict[str, Any]:
+    """查一个会话最近的语音轮次诊断记录（验收对表用）。
+
+    轮次含转写全文且无 owner 记录（backend-five22）：只给 root，
+    非 root 中性空形，不泄漏他人会话转写/计数。"""
+    if not context.is_root:
+        return {"turns": [], "count": 0}
     from src.voice.turns import list_turns
 
     turns = list_turns(conversation_id)
     return {"turns": turns, "count": len(turns)}
+
+
+# ---- 语音深化（2026-12-19 后端建议 D 分片 A）----
+# 说话人分离 sherpa-onnx 唯一权威（模型缺失诚实 503，不猜）；
+# 实时字幕段 faster-whisper 真实段界 + pysubs2 出 SRT/VTT；
+# 翻译走既有模型网关唯一权威（未配置真实模型诚实 503，不编）。
+# 三面同走人类主权闸门（挂载层）+ 写账号 + Space membership 校验。
+
+
+def _voice_deep_error(exc: Exception) -> HTTPException:
+    if isinstance(exc, EngineUnavailableError):
+        return HTTPException(
+            status_code=503,
+            detail={"message": exc.detail, "install_hint": exc.install_hint},
+        )
+    if isinstance(exc, ValueError):
+        return HTTPException(status_code=400, detail=str(exc))
+    logger.warning("voice deep failed: %s", exc, exc_info=True)
+    return HTTPException(
+        status_code=502, detail="语音处理失败，请重新录一段再试。"
+    )
+
+
+@router.get("/deep/status")
+def voice_deep_status(
+    context: AccountContext = Depends(require_account_principal),
+) -> Dict[str, Any]:
+    """语音深化可用状态：分离/字幕/翻译各报各的，不合并造假。"""
+    from src.voice.diarization import diarization_status
+    from src.voice.stt import stt_status
+
+    stt = stt_status()
+    return {
+        "diarization": diarization_status(),
+        "subtitles": {
+            "available": bool(stt.get("faster_whisper_installed")),
+            "engine": "faster-whisper+pysubs2",
+            "note": "字幕段来自 faster-whisper 真实段界，SRT/VTT 由 pysubs2 生成。",
+        },
+        "translation": {
+            "tier": "model-gateway",
+            "note": "翻译走已配置的真实模型（员工绑定/全局默认）；未配置时诚实不可用，离线翻译未装不宣称。",
+        },
+    }
+
+
+@router.post("/transcribe/segments")
+async def voice_transcribe_segments(
+    file: UploadFile = File(...),
+    language: str = "zh",
+    diarize: bool = False,
+    context: AccountContext = Depends(require_write_account_principal),
+) -> Dict[str, Any]:
+    """录音 -> 带时间戳字幕段 + SRT/VTT；diarize=true 时附说话人。"""
+    from src.voice.diarization import assign_speakers, diarize_audio
+    from src.voice.stt import transcribe_segments
+    from src.voice.subtitles import segments_to_srt, segments_to_vtt
+
+    data = await file.read()
+    try:
+        result = await asyncio.to_thread(
+            transcribe_segments, data, file.filename or "recording.webm", language
+        )
+        segments = result.segments
+        if diarize:
+            turns = await asyncio.to_thread(diarize_audio, data)
+            segments = assign_speakers(segments, turns)
+        return {
+            "text": result.text,
+            "language": result.language,
+            "engine": result.engine,
+            "model": result.model,
+            "segments": [
+                {
+                    "start": seg.start, "end": seg.end, "text": seg.text.strip(),
+                    "speaker": seg.speaker,
+                }
+                for seg in segments
+            ],
+            "srt": segments_to_srt(segments),
+            "vtt": segments_to_vtt(segments),
+        }
+    except Exception as exc:  # noqa: BLE001 - 统一人话映射
+        raise _voice_deep_error(exc) from exc
+
+
+@router.post("/diarize")
+async def voice_diarize(
+    file: UploadFile = File(...),
+    num_speakers: int = -1,
+    context: AccountContext = Depends(require_write_account_principal),
+) -> Dict[str, Any]:
+    """录音 -> 说话人轮次（sherpa-onnx；模型缺失 503 不猜）。"""
+    from src.voice.diarization import diarize_audio
+
+    data = await file.read()
+    try:
+        turns = await asyncio.to_thread(diarize_audio, data, num_speakers)
+    except Exception as exc:  # noqa: BLE001
+        raise _voice_deep_error(exc) from exc
+    return {
+        "engine": "sherpa-onnx",
+        "turns": [
+            {"start": t.start, "end": t.end, "speaker": t.speaker}
+            for t in turns
+        ],
+        "speaker_count": len({t.speaker for t in turns}),
+    }
+
+
+class TranslateRequest(BaseModel):
+    text: str = Field(..., min_length=1, max_length=5000)
+    target_language: str = Field(..., min_length=1, max_length=50)
+    source_language: str = Field(default="auto", max_length=50)
+    agent_id: str = Field(default="", max_length=200)
+    space_id: str = Field(default="", max_length=200)
+
+
+@router.post("/translate")
+async def voice_translate(
+    body: TranslateRequest,
+    context: AccountContext = Depends(require_write_account_principal),
+) -> Dict[str, Any]:
+    """文本翻译（模型网关档；凭证只经 Model Hub 引用，不出网关）。"""
+    from src.voice.translate import translate_text
+
+    _validated_voice_space_id(context, body.space_id)
+    try:
+        result = await asyncio.to_thread(
+            translate_text,
+            body.text, body.target_language, body.source_language, body.agent_id,
+        )
+    except Exception as exc:  # noqa: BLE001
+        raise _voice_deep_error(exc) from exc
+    return {
+        "text": result.text,
+        "source_language": result.source_language,
+        "target_language": result.target_language,
+        "tier": result.tier,
+        "model": result.model,
+    }

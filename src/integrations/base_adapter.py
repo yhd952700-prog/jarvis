@@ -9,13 +9,15 @@ and request/response logging.
 from __future__ import annotations
 
 import functools
+import hashlib
+import hmac
 import inspect
 import logging
 import time
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import Any, Dict, Optional
+from typing import Any, Callable, ClassVar, Dict, Optional, Tuple
 from urllib.parse import urljoin
 
 
@@ -250,25 +252,31 @@ class BaseIntegrationAdapter(ABC):
         """
         ...
 
-    @abstractmethod
+    # disconnect 声明面（backend-five20 分片 B）：27 个适配器此前
+    # 各写一份相同的断开判定（状态置 DISCONNECTED、逐字段重置
+    # 身份/缓存/session、打日志、回 True），只差字段清单与日志名。
+    # 判定收基类唯一权威，适配器只声明数据：_disconnect_resets
+    # 值可为字面量或 dict/list 工厂（每次断开新建容器，不共享）。
+    _disconnect_label: ClassVar[Optional[str]] = None
+    _disconnect_resets: ClassVar[Dict[str, Any]] = {}
+
     def disconnect(self) -> bool:
-        """
-        Close connection to the integration service.
+        """Close connection: reset declared session state, return True."""
+        self._status = ConnectionStatus.DISCONNECTED
+        for field_name, reset in self._disconnect_resets.items():
+            setattr(self, field_name, reset() if callable(reset) else reset)
+        if self._disconnect_label:
+            self._logger.info(
+                f"Disconnected from {self._disconnect_label}")
+        return True
 
-        Returns:
-            True if disconnection was successful.
-        """
-        ...
-
-    @abstractmethod
     def is_connected(self) -> bool:
-        """
-        Check whether the adapter is currently connected.
+        """Check whether the adapter is currently connected.
 
-        Returns:
-            True if connected, False otherwise.
+        唯一权威：27 个适配器此前逐字复制
+        ``return self._status == ConnectionStatus.CONNECTED``。
         """
-        ...
+        return self._status == ConnectionStatus.CONNECTED
 
     @abstractmethod
     def get_status(self) -> IntegrationStatus:
@@ -280,15 +288,101 @@ class BaseIntegrationAdapter(ABC):
         """
         ...
 
-    @abstractmethod
-    def test_connection(self) -> bool:
-        """
-        Test the connection to the integration service.
+    def _connect_via_token(self) -> bool:
+        """Token-only connect 唯一权威（backend-five14）。
 
-        Returns:
-            True if the connection test passes.
+        google_sheets / meta_social 此前各写一份逐字相同的
+        connect（只验 token 可取，不联网探活）；其余适配器 connect
+        带真实探活与身份回填，语义不同，保留各自实现。
         """
-        ...
+        self._status = ConnectionStatus.CONNECTING
+        try:
+            self._token()
+        except IntegrationError:
+            self._status = ConnectionStatus.ERROR
+            raise
+        self._status = ConnectionStatus.CONNECTED
+        self._connected_at = time.time()
+        return True
+
+    def _test_connection_via_token(self) -> bool:
+        """Token-only test_connection 唯一权威（同上）。"""
+        try:
+            self._token()
+            return True
+        except Exception:
+            return False
+
+    def _probe_connection(self, probe: Callable[[], Any]) -> bool:
+        """探活型 test_connection 唯一权威（backend-five15）。
+
+        25 个适配器此前逐字复制同一判定：未连接不探活、探活抛任何
+        异常回 False、探活结果真值即结论。各适配器只保留自己的
+        探活端点与成功键（lambda 内，连接门通过后才求值）。
+        """
+        try:
+            if not self.is_connected():
+                return False
+            return bool(probe())
+        except Exception:
+            return False
+
+    @staticmethod
+    def _verify_hmac_hex(body: Any, signature: Any, secret: Any) -> bool:
+        """HMAC-SHA256 hex 签名校验唯一权威（backend-five15）。
+
+        airtable/asana/brevo/dropbox/linear 此前逐字复制同一判定
+        （Slack 硬化口径：畸形签名/空密钥返回 False 不抛异常，常量
+        时间比较）。figma/pagerduty/shopify/stripe 签名形态不同
+        （时间戳/版本前缀/base64），刻意分离保留各自实现。
+        """
+        if (
+            not isinstance(body, str)
+            or not isinstance(signature, str)
+            or not signature
+            or not isinstance(secret, str)
+            or not secret
+        ):
+            return False
+        expected = hmac.new(
+            secret.encode("utf-8"),
+            body.encode("utf-8"),
+            hashlib.sha256,
+        ).hexdigest()
+        return hmac.compare_digest(
+            signature.encode("utf-8"), expected.encode("utf-8"))
+
+    # test_connection 声明面（backend-five20 分片 B）：27 个适配器
+    # 此前各写一份薄包装，只差探活端点/成功键。探活判定已在
+    # _probe_connection / _test_connection_via_token 单权威，本处
+    # 再收声明：适配器只声明数据，基类组装探活。未声明探活面
+    # 的子类调用即 NotImplementedError（不假成功）。
+    _probe_via_token: ClassVar[bool] = False
+    _probe_method: ClassVar[str] = "_api_call"
+    _probe_args: ClassVar[Optional[Tuple[Any, ...]]] = None
+    _probe_kwargs: ClassVar[Optional[Dict[str, Any]]] = None
+    _probe_path: ClassVar[Tuple[str, ...]] = ()
+    _probe_key: ClassVar[Optional[str]] = None
+    _probe_truthy_key: ClassVar[Optional[str]] = None
+
+    def test_connection(self) -> bool:
+        """Test the connection via the declared probe spec."""
+        if self._probe_via_token:
+            return self._test_connection_via_token()
+        if self._probe_args is None:
+            raise NotImplementedError(
+                f"{type(self).__name__} does not declare a connection probe")
+
+        def probe() -> Any:
+            result = getattr(self, self._probe_method)(
+                *self._probe_args, **(self._probe_kwargs or {}))
+            for key in self._probe_path:
+                result = result.get(key, {})
+            if self._probe_truthy_key is not None:
+                return result.get(self._probe_truthy_key, False)
+            return self._probe_key in result
+
+        return self._probe_connection(probe)
 
     # ------------------------------------------------------------------
     # Common utility methods
@@ -347,6 +441,143 @@ class BaseIntegrationAdapter(ABC):
         credential source.
         """
         return False
+
+    def _api_call(self, method: str, path: str,
+                  params: Optional[Dict[str, Any]] = None,
+                  json_body: Optional[Dict[str, Any]] = None,
+                  _retry_count: int = 0) -> Any:
+        """API call with automatic retry on rate limits（唯一权威）。
+
+        github/gitlab/hubspot/jira/notion/shopify/trello/zendesk 八个
+        适配器此前逐字复制此委托；各自只保留 ``_make_request`` 传输面。
+        签名/目标不同的 salesforce/discord/slack/wordpress 与 path 式
+        适配器刻意分离，保留各自 ``_api_call``。
+        """
+        return self._call_with_rate_limit_retry(
+            lambda: self._make_request(method, path, params, json_body),
+            _retry_count,
+        )
+
+    def _call_bool(self, method: str, path: str, **kwargs: Any) -> bool:
+        """单次 _api_call 成功 True / 任何异常 False 唯一判定。
+
+        backend-five21 收 delete_* 29 处；five22 泛化收其余纯单调用
+        面 22 处（remove_*/assign_*/update_*/trigger_*/带 params 的
+        wordpress delete_* 等此前漏网逐字复制）。带日志的变体
+        （jira delete_attachment）刻意分离，不走本权威。
+        """
+        try:
+            self._api_call(method, path, **kwargs)
+            return True
+        except Exception:
+            return False
+
+    def _delete_bool(self, path: str) -> bool:
+        """DELETE 版 _call_bool（backend-five21 公开面保留）。"""
+        return self._call_bool("DELETE", path)
+
+    def _path_json_api_call(self, path: str,
+                            params: Optional[Dict[str, Any]] = None,
+                            data: Optional[Dict[str, Any]] = None,
+                            http_method: str = "GET", *,
+                            label: str,
+                            rate_limit_retry_after: int) -> Dict[str, Any]:
+        """path 式 Bearer JSON API 调用唯一实现（backend-five21）。
+
+        airtable/asana 两份 ``_api_call`` 此前逐字复制（仅 label 与
+        429 retry_after 不同）；其余 path 式适配器 auth/签名不同
+        刻意分离（five11 登记不变）。错误映射与原实现逐字等价。
+        """
+        import json as _json
+
+        self._check_rate_limit()
+        self._mark_request()
+
+        url = self._build_url(path)
+        if params:
+            from urllib.parse import urlencode
+            url = f"{url}?{urlencode(params)}"
+
+        headers = {
+            "Authorization": f"Bearer {self.config.access_token or self.config.api_key or ''}",
+            "Content-Type": "application/json",
+            "Accept": "application/json",
+        }
+
+        body = _json.dumps(data) if data else None
+        self._log_request(http_method, url, headers, body)
+
+        try:
+            import urllib.error
+            import urllib.request
+
+            req = urllib.request.Request(
+                url,
+                data=body.encode("utf-8") if body else None,
+                headers=headers,
+                method=http_method,
+            )
+
+            with urllib.request.urlopen(
+                req, timeout=self.config.timeout
+            ) as response:
+                response_body = response.read().decode("utf-8")
+                self._log_response(
+                    http_method, url, response.status, response_body
+                )
+                return _json.loads(response_body)
+
+        except urllib.error.HTTPError as e:
+            response_body = e.read().decode("utf-8", errors="replace")
+            self._log_response(http_method, url, e.code, response_body)
+            if e.code == 429:
+                self._rate_limit_hits += 1
+                raise RateLimitError(
+                    f"Rate limited by {label}",
+                    retry_after=rate_limit_retry_after,
+                    adapter_name=self.config.name,
+                )
+            if e.code in (401, 403):
+                raise self._handle_error(
+                    f"Authentication failed: invalid {label} token",
+                    status_code=e.code,
+                    response_body=response_body,
+                )
+            raise self._handle_error(
+                f"HTTP error {e.code}: {e.reason}",
+                status_code=e.code,
+                response_body=response_body,
+            )
+        except (IntegrationError, RateLimitError):
+            raise
+        except Exception as e:
+            raise self._handle_error(f"Request error: {e}")
+
+    def _call_with_rate_limit_retry(self, call, _retry_count: int = 0):
+        """限流重试唯一权威（backend-five11 分片D 收敛）。
+
+        github/gitlab/hubspot/jira/notion/shopify/trello/zendesk 八个
+        适配器的 ``_api_call`` 此前逐字重复同一重试判断（salesforce /
+        wordpress 同判断、调用目标不同）。判断只此一处：RateLimitError
+        且未超 ``config.max_retries`` 时等 ``min(retry_after, 60)``
+        （<=0 时指数退避 ``2 ** _retry_count``）后重试，超限原样抛。
+        """
+        try:
+            return call()
+        except RateLimitError as e:
+            if _retry_count < self.config.max_retries:
+                wait_time = min(e.retry_after, 60)
+                if wait_time <= 0:
+                    wait_time = 2 ** _retry_count
+                self._logger.info(
+                    "Rate limited, retrying in %.1fs (attempt %d/%d)",
+                    wait_time, _retry_count + 1, self.config.max_retries,
+                )
+                time.sleep(wait_time)
+                return self._call_with_rate_limit_retry(
+                    call, _retry_count=_retry_count + 1
+                )
+            raise
 
     def _check_rate_limit(self) -> None:
         """
@@ -572,8 +803,34 @@ class BaseIntegrationAdapter(ABC):
             extra=extra or {},
         )
 
+    #: __repr__ 附加字段（标签, 属性名）清单，子类绑定（backend-five19）：
+    #: 11 个适配器此前逐字复制同一 __repr__ 仅 user/account 属性名
+    #: 不同。medium（@username 计算）/stripe（live/test 计算）刻意
+    #: 分离保留覆写。
+    _repr_extras: tuple = ()
+
     def __repr__(self) -> str:
+        extras = "".join(
+            f" {label}={getattr(self, attr, None) or 'unknown'}"
+            for label, attr in self._repr_extras
+        )
         return (
             f"<{self.__class__.__name__} name={self.config.name} "
-            f"status={self._status.value}>"
+            f"status={self._status.value}{extras}>"
         )
+
+
+class HmacHexWebhookMixin:
+    """HMAC-SHA256 hex webhook 校验面唯一权威（backend-five19）。
+
+    airtable/asana/brevo/dropbox/linear 此前各保留一份逐字相同的
+    verify_webhook 薄包装（仅厂商参数名不同，调用方全位置传参）。
+    判定走 BaseIntegrationAdapter._verify_hmac_hex 唯一权威；
+    figma/pagerduty/shopify/stripe 签名形态不同，刻意分离不继承
+    本 mixin，避免给无关适配器扩厂商 API 面。
+    """
+
+    def verify_webhook(self, request_body: str, signature: str,
+                       secret: str) -> bool:
+        """Verify a webhook HMAC-SHA256 hex signature (fail-closed)."""
+        return self._verify_hmac_hex(request_body, signature, secret)  # type: ignore[attr-defined]

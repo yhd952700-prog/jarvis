@@ -8,7 +8,8 @@
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-ADAPTER = (ROOT / "ui2-workbench" / "adapter.js").read_text(encoding="utf-8")
+from _ui2_adapter import adapter_text as _adapter_text
+ADAPTER = _adapter_text()  # index 内嵌段（F-02 旧 fork 已删）
 INDEX = (ROOT / "ui2-workbench" / "index.html").read_text(encoding="utf-8")
 
 

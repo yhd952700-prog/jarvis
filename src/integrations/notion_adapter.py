@@ -228,18 +228,8 @@ class NotionAdapter(BaseIntegrationAdapter):
             self._status = ConnectionStatus.ERROR
             raise self._handle_error(f"Connection error: {e}")
 
-    def disconnect(self) -> bool:
-        """Disconnect from Notion."""
-        self._status = ConnectionStatus.DISCONNECTED
-        self._workspace_name = None
-        self._workspace_id = None
-        self._bot_id = None
-        self._session = None
-        self._logger.info("Disconnected from Notion")
-        return True
-
-    def is_connected(self) -> bool:
-        return self._status == ConnectionStatus.CONNECTED
+    _disconnect_label = 'Notion'
+    _disconnect_resets = {"_workspace_name": None, "_workspace_id": None, "_bot_id": None, "_session": None}
 
     def get_status(self) -> IntegrationStatus:
         return self._build_status({
@@ -249,14 +239,8 @@ class NotionAdapter(BaseIntegrationAdapter):
             "notion_version": self._notion_version,
         })
 
-    def test_connection(self) -> bool:
-        try:
-            if not self.is_connected():
-                return False
-            result = self._api_call("GET", "users/me")
-            return "id" in result
-        except Exception:
-            return False
+    _probe_args = ('GET', 'users/me')
+    _probe_key = 'id'
 
     # ------------------------------------------------------------------
     # Database operations
@@ -572,11 +556,7 @@ class NotionAdapter(BaseIntegrationAdapter):
 
     def delete_block(self, block_id: str) -> bool:
         """Delete (archive) a block. Returns True on success."""
-        try:
-            self._api_call("DELETE", f"blocks/{block_id}")
-            return True
-        except Exception:
-            return False
+        return self._delete_bool(f"blocks/{block_id}")
 
     def append_paragraph(self, page_id: str, text: str,
                          color: str = "default") -> List[NotionBlock]:
@@ -886,29 +866,6 @@ class NotionAdapter(BaseIntegrationAdapter):
     # ------------------------------------------------------------------
     # Internal API helper
     # ------------------------------------------------------------------
-
-    def _api_call(self, method: str, path: str,
-                  params: Optional[Dict[str, Any]] = None,
-                  json_body: Optional[Dict[str, Any]] = None,
-                  _retry_count: int = 0) -> Any:
-        """Make a Notion API call with retry on rate limits."""
-        try:
-            return self._make_request(method, path, params, json_body)
-        except RateLimitError as e:
-            if _retry_count < self.config.max_retries:
-                wait_time = min(e.retry_after, 60)
-                if wait_time <= 0:
-                    wait_time = 2 ** _retry_count
-                self._logger.info(
-                    "Rate limited, retrying in %.1fs (attempt %d/%d)",
-                    wait_time, _retry_count + 1, self.config.max_retries,
-                )
-                time.sleep(wait_time)
-                return self._api_call(
-                    method, path, params, json_body,
-                    _retry_count=_retry_count + 1,
-                )
-            raise
 
     def _make_request(self, method: str, path: str,
                       params: Optional[Dict[str, Any]],

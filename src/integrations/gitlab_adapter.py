@@ -249,17 +249,8 @@ class GitlabAdapter(BaseIntegrationAdapter):
             self._status = ConnectionStatus.ERROR
             raise self._handle_error(f"Connection error: {e}")
 
-    def disconnect(self) -> bool:
-        """Disconnect from GitLab."""
-        self._status = ConnectionStatus.DISCONNECTED
-        self._user_id = None
-        self._username = None
-        self._session = None
-        self._logger.info("Disconnected from GitLab")
-        return True
-
-    def is_connected(self) -> bool:
-        return self._status == ConnectionStatus.CONNECTED
+    _disconnect_label = 'GitLab'
+    _disconnect_resets = {"_user_id": None, "_username": None, "_session": None}
 
     def get_status(self) -> IntegrationStatus:
         return self._build_status({
@@ -269,14 +260,8 @@ class GitlabAdapter(BaseIntegrationAdapter):
             "rate_limit_limit": self._rate_limit_limit,
         })
 
-    def test_connection(self) -> bool:
-        try:
-            if not self.is_connected():
-                return False
-            result = self._api_call("GET", "user")
-            return "id" in result
-        except Exception:
-            return False
+    _probe_args = ('GET', 'user')
+    _probe_key = 'id'
 
     # ------------------------------------------------------------------
     # Project management
@@ -361,13 +346,7 @@ class GitlabAdapter(BaseIntegrationAdapter):
 
     def delete_project(self, project_id_or_path: str) -> bool:
         """Delete a project. Returns True on success."""
-        try:
-            self._api_call(
-                "DELETE", f"projects/{self._encode_path(project_id_or_path)}",
-            )
-            return True
-        except Exception:
-            return False
+        return self._delete_bool(f"projects/{self._encode_path(project_id_or_path)}")
 
     # ------------------------------------------------------------------
     # Issues
@@ -682,25 +661,25 @@ class GitlabAdapter(BaseIntegrationAdapter):
         )
         return self._parse_pipeline(data, project_id_or_path)
 
-    def cancel_pipeline(self, project_id_or_path: str,
-                        pipeline_id: int) -> GitlabPipeline:
-        """Cancel a running pipeline."""
+    def _pipeline_action(self, action: str, project_id_or_path: str,
+                         pipeline_id: int) -> GitlabPipeline:
+        """cancel/retry_pipeline 唯一判定（backend-five23）。"""
         data = self._api_call(
             "POST",
             (f"projects/{self._encode_path(project_id_or_path)}"
-             f"/pipelines/{pipeline_id}/cancel"),
+             f"/pipelines/{pipeline_id}/{action}"),
         )
         return self._parse_pipeline(data, project_id_or_path)
+
+    def cancel_pipeline(self, project_id_or_path: str,
+                        pipeline_id: int) -> GitlabPipeline:
+        """Cancel a running pipeline."""
+        return self._pipeline_action("cancel", project_id_or_path, pipeline_id)
 
     def retry_pipeline(self, project_id_or_path: str,
                        pipeline_id: int) -> GitlabPipeline:
         """Retry failed jobs in a pipeline."""
-        data = self._api_call(
-            "POST",
-            (f"projects/{self._encode_path(project_id_or_path)}"
-             f"/pipelines/{pipeline_id}/retry"),
-        )
-        return self._parse_pipeline(data, project_id_or_path)
+        return self._pipeline_action("retry", project_id_or_path, pipeline_id)
 
     def list_pipeline_jobs(self, project_id_or_path: str,
                            pipeline_id: int,
@@ -999,31 +978,6 @@ class GitlabAdapter(BaseIntegrationAdapter):
     # ------------------------------------------------------------------
     # Internal API helper
     # ------------------------------------------------------------------
-
-    def _api_call(self, method: str, path: str,
-                  params: Optional[Dict[str, Any]] = None,
-                  json_body: Optional[Dict[str, Any]] = None,
-                  _retry_count: int = 0) -> Any:
-        """
-        Make a GitLab API call with retry on rate limits.
-        """
-        try:
-            return self._make_request(method, path, params, json_body)
-        except RateLimitError as e:
-            if _retry_count < self.config.max_retries:
-                wait_time = min(e.retry_after, 60)
-                if wait_time <= 0:
-                    wait_time = 2 ** _retry_count
-                self._logger.info(
-                    "Rate limited, retrying in %.1fs (attempt %d/%d)",
-                    wait_time, _retry_count + 1, self.config.max_retries,
-                )
-                time.sleep(wait_time)
-                return self._api_call(
-                    method, path, params, json_body,
-                    _retry_count=_retry_count + 1,
-                )
-            raise
 
     def _make_request(self, method: str, path: str,
                       params: Optional[Dict[str, Any]],

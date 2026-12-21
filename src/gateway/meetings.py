@@ -21,7 +21,6 @@ Google Meet 没有官方 Bot 进会聊天的接口，Teams/Zoom 的 Bot 也要
 from __future__ import annotations
 
 import re
-import sqlite3
 import threading
 import time
 from datetime import datetime
@@ -32,6 +31,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 
 from .account_context import AccountContext, require_account_principal
+from src.common.sqlite_store import SqlitePathConnectMixin
 from src.calendar_ledger.calendar_store import CalendarStore
 
 router = APIRouter(prefix="/v1/meetings", tags=["meetings"])
@@ -157,7 +157,7 @@ def _wrapups_path() -> str:
     )
 
 
-class WrapupStore:
+class WrapupStore(SqlitePathConnectMixin):
     """会后整理记录库（本机 SQLite，不落仓库）。"""
 
     def __init__(self, path: Optional[str] = None) -> None:
@@ -176,11 +176,6 @@ class WrapupStore:
                     bot_attended INTEGER NOT NULL DEFAULT 0,
                     created_at REAL NOT NULL, updated_at REAL NOT NULL)"""
             )
-
-    def _connect(self) -> sqlite3.Connection:
-        conn = sqlite3.connect(self.path, timeout=5.0)
-        conn.row_factory = sqlite3.Row
-        return conn
 
     def save(
         self,
@@ -274,13 +269,21 @@ def upcoming_meetings(
 def google_meetings(
     time_min: str = "",
     time_max: str = "",
+    space_id: Optional[str] = Query(default=None, max_length=200),
     context: AccountContext = Depends(require_account_principal),
 ) -> Dict[str, Any]:
-    """Google 日历上的会议（含 Meet 链接）。没配 Google 账号时 409，不编会议。"""
-    from src.integrations.google_workspace import GoogleCalendarClient, NotConfiguredError
+    """Google 日历上的会议（含 Meet 链接）。没配 Google 账号时 409，不编会议。
 
+    Space 门与 connections 日历面同一口径（backend-five10）：带
+    space_id 服务端验 membership（非成员中性 404），成员省略只见
+    global 条目，绑 Space 的中心条目不得经本面旁路借用。
+    """
+    from src.integrations.google_workspace import GoogleCalendarClient, NotConfiguredError
+    from .space_guard import effective_space_scope
+
+    eff_space = effective_space_scope(context, space_id)
     try:
-        client = GoogleCalendarClient()
+        client = GoogleCalendarClient(space_id=eff_space)
     except NotConfiguredError as exc:
         raise HTTPException(
             status_code=409,

@@ -14,7 +14,8 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Query
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 from ..company_space import (SPACE_ADMIN_ROLES, SPACE_ROLES,
-                             DuplicateCompanyName, IsolationError,
+                             SPACE_WRITE_ROLES,
+                             DuplicateCompanyName, IsolationError, OFFICE_TEMPLATES,
                              get_company_space_store)
 from ..company_space.member_policy import (
     MemberPolicyError, validate_company_delete, validate_member_grant,
@@ -93,6 +94,16 @@ class RecordCreate(BaseModel):
     bot_id: str = Field(default="", max_length=128)
 
 
+class OfficeLayoutUpdate(BaseModel):
+    layout: Dict[str, Any] = Field(default_factory=dict)
+    expected_version: int = Field(ge=1)
+    template: Optional[str] = Field(default=None, max_length=32)
+
+
+class OfficeTemplateCopy(BaseModel):
+    source_company_id: str = Field(min_length=1, max_length=128)
+
+
 class MemberCreate(BaseModel):
     principal_id: str = Field(min_length=1, max_length=128)
     role: str = Field(default="member", max_length=32)
@@ -168,7 +179,7 @@ def delete_company(company_id: str, ctx: AccountContext = Depends(require_write_
         raise _404()
     sctx = require_space_context(ctx, comp["space_id"])
     try:
-        validate_company_delete(sctx.role)
+        validate_company_delete(sctx.role, space_id=comp["space_id"])
     except MemberPolicyError as e:
         raise _policy_http(e)
     try:
@@ -187,6 +198,66 @@ def company_space(company_id: str, ctx: AccountContext = Depends(require_account
     if not c:
         raise _404()
     return {"space": store.get_space(c["space_id"], _owners(ctx))}
+
+
+@router.get("/office-templates")
+def office_templates(ctx: AccountContext = Depends(require_account_principal)):
+    return {"templates": OFFICE_TEMPLATES}
+
+
+@router.get("/companies/{company_id}/office")
+def get_office(company_id: str, ctx: AccountContext = Depends(require_account_principal)):
+    store = get_company_space_store()
+    _visible_company(company_id, ctx)
+    office = store.ensure_office(company_id, ctx.principal)
+    if not office:
+        raise _404()
+    return {"office": office}
+
+
+@router.post("/companies/{company_id}/office/ensure")
+def ensure_office(company_id: str, ctx: AccountContext = Depends(require_write_account_principal)):
+    """初始化恢复/重试入口：幂等，绝不建第二间。"""
+    store = get_company_space_store()
+    _visible_company(company_id, ctx)
+    office = store.ensure_office(company_id, ctx.principal)
+    if not office:
+        raise _404()
+    return {"office": office}
+
+
+@router.put("/companies/{company_id}/office/layout")
+def update_office_layout(company_id: str, body: OfficeLayoutUpdate,
+                         ctx: AccountContext = Depends(require_write_account_principal)):
+    store = get_company_space_store()
+    _visible_company(company_id, ctx)
+    store.ensure_office(company_id, ctx.principal)
+    try:
+        office = store.update_office_layout(
+            company_id, body.layout, body.expected_version,
+            ctx.principal, template=body.template)
+    except IsolationError:
+        raise HTTPException(409, detail={"code": "office_version_conflict",
+                                         "message": "办公室布局已被更新，请刷新后重试"})
+    except ValueError as e:
+        raise HTTPException(422, detail=str(e))
+    if not office:
+        raise _404()
+    return {"office": office}
+
+
+@router.post("/companies/{company_id}/office/copy-template")
+def copy_office_template(company_id: str, body: OfficeTemplateCopy,
+                         ctx: AccountContext = Depends(require_write_account_principal)):
+    """只复制设计布局；源/目标公司都须对调用者可见。"""
+    store = get_company_space_store()
+    _visible_company(company_id, ctx)
+    _visible_company(body.source_company_id, ctx)
+    office = store.copy_office_template(
+        body.source_company_id, company_id, ctx.principal)
+    if not office:
+        raise _404()
+    return {"office": office}
 
 
 @router.get("/company-spaces")
@@ -228,7 +299,7 @@ def create_record(space_id: str, body: RecordCreate, ctx: AccountContext = Depen
     """写 record：Idempotency-Key 同键同体回放原 record_id；同文无键合法重复。"""
     store = get_company_space_store()
     # space-tighten: viewer 只读, 写 record 须 member+ (root 等效 owner)。
-    require_space_context(ctx, space_id, ("owner", "admin", "member"))
+    require_space_context(ctx, space_id, SPACE_WRITE_ROLES)
 
     def _do():
         try:
@@ -270,7 +341,7 @@ def add_member(space_id: str, body: MemberCreate,
     # owner 仅 owner（admin 授 owner 403）。
     try:
         validate_member_grant(
-            sctx.role, body.principal_id, body.role,
+            sctx.role, body.principal_id, body.role, space_id=space_id,
             target_exists=_principal_exists(ctx, body.principal_id))
     except MemberPolicyError as e:
         raise _policy_http(e)
@@ -302,7 +373,7 @@ def patch_member(space_id: str, principal_id: str, body: MemberPatch,
     existing = store.get_membership(space_id, principal_id)
     try:
         validate_member_grant(
-            sctx.role, principal_id, body.role,
+            sctx.role, principal_id, body.role, space_id=space_id,
             target_exists=existing is not None,
             existing_role=(existing or {}).get("role"))
     except MemberPolicyError as e:
@@ -325,7 +396,7 @@ def remove_member(space_id: str, principal_id: str,
     existing = store.get_membership(space_id, principal_id)
     try:
         validate_member_removal(
-            sctx.role, principal_id,
+            sctx.role, principal_id, space_id=space_id,
             existing_role=(existing or {}).get("role"))
     except MemberPolicyError as e:
         raise _policy_http(e)
@@ -362,8 +433,10 @@ def validate_company_allowed_domains(company_id: str, body: AllowedDomainsValida
 
     建议性校验：非法域名逐条回报、不 422 阻断；保存与否由调用方决定。
     """
-    _visible_company(company_id, ctx)
-    return {"company_id": company_id, **validate_allowed_domains(body.domains)}
+    company = _visible_company(company_id, ctx)
+    return {"company_id": company_id,
+            **validate_allowed_domains(
+                body.domains, space_id=company.get("space_id") or "")}
 
 
 @router.post("/companies/{company_id}/member-email/check")
@@ -374,6 +447,8 @@ def check_company_member_email(company_id: str, body: MemberEmailCheck,
     typo 只给 suggestion、域名不匹配只回报 matches=False，均 200
     不阻断；端口关闭/故障时 suggestion=None、matches=None。
     """
-    _visible_company(company_id, ctx)
+    company = _visible_company(company_id, ctx)
     return {"company_id": company_id,
-            **check_member_email(body.email, body.allowed_domains)}
+            **check_member_email(
+                body.email, body.allowed_domains,
+                space_id=company.get("space_id") or "")}

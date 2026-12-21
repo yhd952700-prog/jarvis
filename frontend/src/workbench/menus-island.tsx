@@ -1,0 +1,186 @@
+// Bot context menu + bottom apps popover island. Structured
+// rendering follows the modal-island pattern (batch 5): the host
+// (adapter/store) stays the single business-state authority, this
+// island renders a structured snapshot and emits intents back
+// through bridge callbacks into the existing single adapter
+// channel. Keyboard typeahead logic stays in the single
+// JarvisClean.ui utility (OpenMausBot port, Apache-2.0) and is
+// passed in through the bridge — not reimplemented here.
+// Styling lives in the single ui2 stylesheet (jc-menu/apps-pop
+// classes) — no component-local style block, no HTML-string
+// channel, no second state authority: showMove/typeahead are
+// transient view state only.
+import React, { useEffect, useRef, useState } from "react";
+import { createRoot } from "react-dom/client";
+import { flushSync } from "react-dom";
+import { menuKeyDown, focusFirstMenuItem, menuFocusRestore } from "./a11y";
+
+export interface BotMenuSnap {
+  pinned: boolean;
+  unread: boolean;
+  companyId: string;
+  paused: boolean;
+  model: string;
+  modelGroups: { label: string; options: string[] }[];
+  spaces: { id: string; name: string }[];
+}
+
+export interface TypeaheadState { text: string; at: number }
+
+export interface BotMenuBridge {
+  onAction(action: string): void;
+  onMove(companyId: string): void;
+  onModel(model: string): void;
+  onClose(): void;
+  onLayout(): void;
+  typeaheadText(prev: TypeaheadState | null, key: string,
+    at: number): TypeaheadState;
+  typeaheadMatch(labels: string[], focused: number,
+    text: string): number | null;
+  isTypeaheadKey(e: { key: string; ctrlKey: boolean;
+    metaKey: boolean; altKey: boolean }): boolean;
+}
+
+function BotMenuView({ snap, bridge }:
+  { snap: BotMenuSnap; bridge: BotMenuBridge }) {
+  const [showMove, setShowMove] = useState(false);
+  const [showModel, setShowModel] = useState(false);
+  const typeahead = useRef<TypeaheadState | null>(null);
+  const rootRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => { focusFirstMenuItem(rootRef.current); }, []);
+  useEffect(() => { bridge.onLayout(); }, [showMove, showModel]);
+
+  function items(): HTMLButtonElement[] {
+    return Array.from(rootRef.current
+      ?.querySelectorAll<HTMLButtonElement>("button:not([disabled])")
+      ?? []);
+  }
+  function onKeyDown(e: React.KeyboardEvent) {
+    if (menuKeyDown(e, bridge.onClose)) return;
+    const list = items();
+    if (!list.length) return;
+    const cur = list.indexOf(document.activeElement as HTMLButtonElement);
+    if (bridge.isTypeaheadKey(e)) {
+      typeahead.current = bridge.typeaheadText(
+        typeahead.current, e.key, Date.now());
+      const hit = bridge.typeaheadMatch(
+        list.map((b) => b.textContent ?? ""), cur,
+        typeahead.current.text);
+      if (hit != null) list[hit].focus();
+    }
+  }
+
+  return (
+    <div ref={rootRef} onKeyDown={onKeyDown}>
+      <button type="button" role="menuitem"
+        onClick={() => bridge.onAction("pin")}>
+        {snap.pinned ? "取消置顶" : "置顶"}
+      </button>
+      <button type="button" role="menuitem" aria-expanded={showMove}
+        onClick={() => setShowMove(!showMove)}>
+        移至<span className="chev">›</span>
+      </button>
+      {showMove && (<>
+        <button type="button" role="menuitem" className="sub"
+          onClick={() => bridge.onMove("")}>
+          暂不归属空间
+        </button>
+        {snap.spaces.map((c) => (
+          <button key={c.id} type="button" role="menuitem"
+            className="sub" onClick={() => bridge.onMove(c.id)}>
+            {c.name}{snap.companyId === c.id ? " ✓" : ""}
+          </button>
+        ))}
+        {!snap.spaces.length && (
+          <button type="button" role="menuitem" className="sub" disabled>
+            还没有空间，先建空间
+          </button>
+        )}
+      </>)}
+      <button type="button" role="menuitem" aria-expanded={showModel}
+        onClick={() => setShowModel(!showModel)}>
+        换模型<span className="chev">›</span>
+      </button>
+      {showModel && snap.modelGroups.flatMap((g) => g.options).map((o) => (
+        <button key={o} type="button" role="menuitem" className="sub"
+          onClick={() => bridge.onModel(o)}>
+          {o}{snap.model === o ? " ✓" : ""}
+        </button>
+      ))}
+      <button type="button" role="menuitem"
+        onClick={() => bridge.onAction("pause")}>
+        {snap.paused ? "恢复员工" : "暂停员工"}
+      </button>
+      <button type="button" role="menuitem"
+        onClick={() => bridge.onAction("archive")}>
+        归档
+      </button>
+      <button type="button" role="menuitem"
+        onClick={() => bridge.onAction("unread")}>
+        {snap.unread ? "标为已读" : "标为未读"}
+      </button>
+      <button type="button" role="menuitem"
+        onClick={() => bridge.onAction("window")}>
+        新窗口打开
+      </button>
+      <button type="button" role="menuitem"
+        onClick={() => bridge.onAction("compare")}>
+        分屏对比
+      </button>
+      <button type="button" role="menuitem"
+        onClick={() => bridge.onAction("print")}>
+        打印 / 导出 PDF
+      </button>
+      <button type="button" role="menuitem"
+        onClick={() => bridge.onAction("copy")}>
+        复制对话 ID
+      </button>
+      <div className="sep"></div>
+      <button type="button" role="menuitem"
+        onClick={() => bridge.onAction("hide")}>
+        从侧边栏隐藏
+      </button>
+      <button type="button" role="menuitem" className="danger"
+        onClick={() => bridge.onAction("delete")}>
+        删除
+      </button>
+    </div>
+  );
+}
+
+export function mountBotMenu(el: HTMLElement, snap: BotMenuSnap,
+  bridge: BotMenuBridge) {
+  const restore = menuFocusRestore(el);
+  const root = createRoot(el);
+  flushSync(() => root.render(<BotMenuView snap={snap} bridge={bridge} />));
+  return () => { root.unmount(); restore(); };
+}
+
+// Bottom 连接应用/工具/技能 popover: host owns placement and
+// outside-click dismissal via the single JarvisClean.onClick
+// channel; the island renders the three entries and emits the pick.
+export function mountAppsPop(el: HTMLElement,
+  bridge: { onPick(key: string): void; onClose?: () => void }) {
+  const entries: [string, string][] = [["apps", "连接应用"],
+    ["tools", "工具"], ["skills", "技能"]];
+  function View() {
+    const ref = useRef<HTMLDivElement>(null);
+    useEffect(() => { focusFirstMenuItem(ref.current); }, []);
+    return (
+      <div ref={ref} role="menu" aria-label="连接应用、工具与技能"
+        onKeyDown={(e) => menuKeyDown(e, bridge.onClose)}>
+        {entries.map(([key, label]) => (
+          <button key={key} type="button" role="menuitem"
+            onClick={() => bridge.onPick(key)}>
+            {label}
+          </button>
+        ))}
+      </div>
+    );
+  }
+  const restore = menuFocusRestore(el);
+  const root = createRoot(el);
+  flushSync(() => root.render(<View />));
+  return () => { root.unmount(); restore(); };
+}

@@ -17,7 +17,6 @@ import logging
 import time
 import uuid
 from abc import ABC, abstractmethod
-from collections import deque
 from dataclasses import dataclass, field
 from enum import Enum, auto
 from typing import (
@@ -31,6 +30,8 @@ from typing import (
     Set,
     TypeVar,
 )
+
+from src.common.topo_sort import TopoCycleError, topological_order
 
 logger = logging.getLogger(__name__)
 
@@ -222,6 +223,16 @@ class PipelineStage(ABC, Generic[T, R]):
         """Current status of this stage."""
         return self._status
 
+    @property
+    def stats(self) -> Any:
+        """Statistics from the most recent operation.
+
+        唯一权威（backend-five20 分片 B）：BaseSink/BaseSource/
+        BaseTransform 此前各写一份相同的 stats 属性（返回各自
+        ``_stats``）；统计类型仍归各基类初始化。
+        """
+        return self._stats
+
     @abstractmethod
     def process(self, data: T, context: PipelineContext) -> R:
         """Process the input data and return output.
@@ -373,69 +384,35 @@ class PipelineHooks:
             except Exception as e:
                 logger.error(f"Hook callback '{hook_name}' failed: {e}")
 
-    def on_start(self, callback: Callable[[PipelineContext], None]) -> "PipelineHooks":
-        """Register an on_start callback (fluent style).
-
-        Args:
-            callback: Callback receiving the pipeline context.
-
-        Returns:
-            Self for chaining.
-        """
-        self.register("on_start", callback)
+    def _fluent(self, hook_name: str, callback) -> "PipelineHooks":
+        """on_* 流式注册唯一判定（backend-five23）：五处此前逐字
+        复制 register+return self。"""
+        self.register(hook_name, callback)
         return self
+
+    def on_start(self, callback: Callable[[PipelineContext], None]) -> "PipelineHooks":
+        """Register an on_start callback (fluent style)."""
+        return self._fluent("on_start", callback)
 
     def on_stage_start(
         self, callback: Callable[[str, PipelineContext], None]
     ) -> "PipelineHooks":
-        """Register an on_stage_start callback (fluent style).
-
-        Args:
-            callback: Callback receiving (stage_name, context).
-
-        Returns:
-            Self for chaining.
-        """
-        self.register("on_stage_start", callback)
-        return self
+        """Register an on_stage_start callback (fluent style)."""
+        return self._fluent("on_stage_start", callback)
 
     def on_stage_end(
         self, callback: Callable[[str, Any, PipelineContext], None]
     ) -> "PipelineHooks":
-        """Register an on_stage_end callback (fluent style).
-
-        Args:
-            callback: Callback receiving (stage_name, result, context).
-
-        Returns:
-            Self for chaining.
-        """
-        self.register("on_stage_end", callback)
-        return self
+        """Register an on_stage_end callback (fluent style)."""
+        return self._fluent("on_stage_end", callback)
 
     def on_end(self, callback: Callable[[PipelineResult], None]) -> "PipelineHooks":
-        """Register an on_end callback (fluent style).
-
-        Args:
-            callback: Callback receiving the pipeline result.
-
-        Returns:
-            Self for chaining.
-        """
-        self.register("on_end", callback)
-        return self
+        """Register an on_end callback (fluent style)."""
+        return self._fluent("on_end", callback)
 
     def on_error(self, callback: Callable[[PipelineError, PipelineContext], None]) -> "PipelineHooks":
-        """Register an on_error callback (fluent style).
-
-        Args:
-            callback: Callback receiving (error, context).
-
-        Returns:
-            Self for chaining.
-        """
-        self.register("on_error", callback)
-        return self
+        """Register an on_error callback (fluent style)."""
+        return self._fluent("on_error", callback)
 
 
 class DAGNode:
@@ -582,45 +559,39 @@ class Pipeline:
         """
         if not self._nodes:
             return
-
-        # Kahn's algorithm for topological sort
-        in_degree = {nid: len(node.predecessors) for nid, node in self._nodes.items()}
-        queue = deque([nid for nid, deg in in_degree.items() if deg == 0])
-        visited_count = 0
-
-        while queue:
-            current = queue.popleft()
-            visited_count += 1
-            for succ in self._nodes[current].successors:
-                in_degree[succ] -= 1
-                if in_degree[succ] == 0:
-                    queue.append(succ)
-
-        if visited_count != len(self._nodes):
-            raise ValueError(f"Cycle detected in pipeline '{self.name}' DAG")
+        # 环判定唯一权威 src.common.topo_sort（graphlib）；
+        # 旧手写 Kahn 已删，错误文案不变。
+        try:
+            topological_order(
+                list(self._nodes),
+                {nid: list(node.predecessors) for nid, node in self._nodes.items()},
+            )
+        except TopoCycleError as exc:
+            raise ValueError(
+                f"Cycle detected in pipeline '{self.name}' DAG"
+            ) from exc
 
     def topological_order(self) -> List[str]:
         """Return node IDs in topological order.
 
         Returns:
             List of node IDs in valid execution order.
+
+        Raises:
+            ValueError: If a cycle is detected (旧面静默返部分序，
+            现 fail-closed 与 _validate_no_cycles 同口径）。
         """
         if not self._nodes:
             return []
-
-        in_degree = {nid: len(node.predecessors) for nid, node in self._nodes.items()}
-        queue = deque(sorted([nid for nid, deg in in_degree.items() if deg == 0]))
-        result = []
-
-        while queue:
-            current = queue.popleft()
-            result.append(current)
-            for succ in sorted(self._nodes[current].successors):
-                in_degree[succ] -= 1
-                if in_degree[succ] == 0:
-                    queue.append(succ)
-
-        return result
+        try:
+            return topological_order(
+                list(self._nodes),
+                {nid: list(node.predecessors) for nid, node in self._nodes.items()},
+            )
+        except TopoCycleError as exc:
+            raise ValueError(
+                f"Cycle detected in pipeline '{self.name}' DAG"
+            ) from exc
 
     # --- Execution ---
 

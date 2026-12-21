@@ -8,8 +8,6 @@ and Paper docs.
 
 from __future__ import annotations
 
-import hashlib
-import hmac
 import json
 import time
 from dataclasses import dataclass, field
@@ -24,6 +22,7 @@ from .base_adapter import (
     IntegrationError,
     IntegrationStatus,
     RateLimitError,
+    HmacHexWebhookMixin,
 )
 
 
@@ -156,7 +155,7 @@ class DropboxSearchResult:
     highlights: List[Dict[str, Any]] = field(default_factory=list)
 
 
-class DropboxAdapter(BaseIntegrationAdapter):
+class DropboxAdapter(HmacHexWebhookMixin, BaseIntegrationAdapter):
     """
     Dropbox integration adapter for Jarvis AI OS.
 
@@ -170,6 +169,8 @@ class DropboxAdapter(BaseIntegrationAdapter):
     - Users and teams
     - Paper docs
     """
+
+    _repr_extras = (('user', '_user_name'),)
 
     def __init__(self, config: IntegrationConfig):
         if config.auth_type == AuthType.NONE:
@@ -219,20 +220,8 @@ class DropboxAdapter(BaseIntegrationAdapter):
             self._status = ConnectionStatus.ERROR
             raise self._handle_error(f"Connection error: {e}")
 
-    def disconnect(self) -> bool:
-        self._status = ConnectionStatus.DISCONNECTED
-        self._user_account_id = None
-        self._user_email = None
-        self._user_name = None
-        self._team_id = None
-        self._team_name = None
-        self._cached_metadata = {}
-        self._session = None
-        self._logger.info("Disconnected from Dropbox")
-        return True
-
-    def is_connected(self) -> bool:
-        return self._status == ConnectionStatus.CONNECTED
+    _disconnect_label = 'Dropbox'
+    _disconnect_resets = {"_user_account_id": None, "_user_email": None, "_user_name": None, "_team_id": None, "_team_name": None, "_cached_metadata": dict, "_session": None}
 
     def get_status(self) -> IntegrationStatus:
         return self._build_status({
@@ -244,14 +233,8 @@ class DropboxAdapter(BaseIntegrationAdapter):
             "cached_metadata": len(self._cached_metadata),
         })
 
-    def test_connection(self) -> bool:
-        try:
-            if not self.is_connected():
-                return False
-            result = self._api_call("users/get_current_account")
-            return "account_id" in result
-        except Exception:
-            return False
+    _probe_args = ('users/get_current_account',)
+    _probe_key = 'account_id'
 
     # ------------------------------------------------------------------
     # File metadata
@@ -825,31 +808,6 @@ class DropboxAdapter(BaseIntegrationAdapter):
     # Webhook verification
     # ------------------------------------------------------------------
 
-    def verify_webhook(self, request_body: str,
-                       signature: str,
-                       app_secret: str) -> bool:
-        """
-        Verify a Dropbox webhook signature.
-
-        Args:
-            request_body: Raw request body.
-            signature: X-Dropbox-Signature header value.
-            app_secret: App secret key.
-
-        Returns:
-            True if the webhook is verified.
-        """
-        # Slack 硬化模式：畸形签名（None/bytes/非ASCII/空）返回 False 不抛异常。
-        if not isinstance(request_body, str) or not isinstance(signature, str) or not signature or not isinstance(app_secret, str) or not app_secret:
-            return False
-        expected = hmac.new(
-            app_secret.encode("utf-8"),
-            request_body.encode("utf-8"),
-            hashlib.sha256,
-        ).hexdigest()
-        return hmac.compare_digest(
-            signature.encode("utf-8"), expected.encode("utf-8"))
-
     # ------------------------------------------------------------------
     # Internal API call helper
     # ------------------------------------------------------------------
@@ -915,10 +873,3 @@ class DropboxAdapter(BaseIntegrationAdapter):
             raise
         except Exception as e:
             raise self._handle_error(f"Request error: {e}")
-
-    def __repr__(self) -> str:
-        return (
-            f"<DropboxAdapter name={self.config.name} "
-            f"status={self._status.value} "
-            f"user={self._user_name or 'unknown'}>"
-        )

@@ -18,13 +18,15 @@ import os
 import sqlite3
 import threading
 import time
-import uuid
-from contextlib import contextmanager
 from datetime import datetime, timedelta
-from typing import Any, Dict, Iterator, List, Optional, Sequence
+from typing import Any, Dict, List, Optional, Sequence
 
-from src.common.data_paths import resolve_store_path
+from src.common.ids import prefixed_id as _new_id
+from src.common.coded_error import CodedError
+from src.common.data_paths import repo_root, resolve_store_path
+from src.common.json_codec import loads_or as _loads
 from src.common.sqlite_no_mmap import apply_no_mmap
+from src.common.sqlite_store import SqliteTxMixin
 
 logger = logging.getLogger(__name__)
 
@@ -52,34 +54,27 @@ STEP_STATUSES = (
     "cancelled",
 )
 
-APPROVAL_STATUSES = ("pending", "approved", "rejected", "expired", "superseded")
-TERMINAL_APPROVAL_STATUSES = frozenset({"approved", "rejected", "expired", "superseded"})
+APPROVAL_STATUSES = (
+    "pending", "approved", "rejected", "expired", "superseded", "invalidated",
+)
+TERMINAL_APPROVAL_STATUSES = frozenset(
+    {"approved", "rejected", "expired", "superseded", "invalidated"}
+)
 
 
-class StoreError(Exception):
+class StoreError(CodedError):
     """存储层稳定错误（API 层翻译成 HTTP）。"""
-
-    def __init__(self, status_code: int, code: str, message: str) -> None:
-        super().__init__(message)
-        self.status_code = status_code
-        self.code = code
-        self.message = message
-
-    def detail(self) -> Dict[str, str]:
-        return {"code": self.code, "message": self.message}
 
 
 def default_workflow_path() -> str:
-    repo_root = os.path.dirname(
-        os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    )
+    root = repo_root()
     # 缺省库文件放 <root>/data/：容器镜像里 /app 根目录属 root 不可写（USER app），
     # /app/data 已预建并赋权（见 Dockerfile）；桌面/开发布局同样存在 data/。
     # 直接落根上的旧布局（.<文件名>）若已存在则继续沿用，避免已有数据被静默遗弃。
     # CI 证据：Build Verification 曾因 /app/.jarvis_workflows.db 建不了文件而
     # sqlite3.OperationalError: unable to open database file（2026-11-12 定位）。
-    modern = os.path.join(repo_root, "data", WORKFLOW_FILENAME)
-    legacy = os.path.join(repo_root, f".{WORKFLOW_FILENAME}")
+    modern = str(root / "data" / WORKFLOW_FILENAME)
+    legacy = str(root / f".{WORKFLOW_FILENAME}")
     fallback = (
         legacy if os.path.exists(legacy) and not os.path.exists(modern) else modern
     )
@@ -89,10 +84,6 @@ def default_workflow_path() -> str:
         env_var=WORKFLOW_ENV_VAR,
         workspace=True,
     )
-
-
-def _new_id(prefix: str, length: int = 12) -> str:
-    return f"{prefix}_{uuid.uuid4().hex[:length]}"
 
 
 def new_approval_id() -> str:
@@ -110,15 +101,6 @@ def _dumps(value: Any) -> str:
         return json.dumps(value, ensure_ascii=False, default=str)
     except (TypeError, ValueError):
         return json.dumps(str(value), ensure_ascii=False)
-
-
-def _loads(text: Any, fallback: Any) -> Any:
-    if text is None or text == "":
-        return fallback
-    try:
-        return json.loads(text)
-    except (TypeError, ValueError):
-        return fallback
 
 
 def _row(row: Optional[sqlite3.Row]) -> Optional[Dict[str, Any]]:
@@ -162,6 +144,10 @@ CREATE TABLE IF NOT EXISTS workflow_runs (
     variables_json     TEXT NOT NULL DEFAULT '{}',
     owner_account_id   TEXT NOT NULL DEFAULT '',
     submitted_by       TEXT NOT NULL DEFAULT '',
+    space_id           TEXT NOT NULL DEFAULT '',
+    durable_state      TEXT NOT NULL DEFAULT '',
+    durable_segment    INTEGER NOT NULL DEFAULT 0,
+    durable_segment_start TEXT NOT NULL DEFAULT '',
     current_node_id    TEXT,
     outcome            TEXT NOT NULL DEFAULT '',
     error              TEXT,
@@ -184,6 +170,7 @@ CREATE TABLE IF NOT EXISTS workflow_steps (
     seq          INTEGER NOT NULL DEFAULT 0,
     status       TEXT NOT NULL,
     attempt      INTEGER NOT NULL DEFAULT 1,
+    retryable    INTEGER,
     inputs_json  TEXT NOT NULL DEFAULT '{}',
     outputs_json TEXT NOT NULL DEFAULT '{}',
     error        TEXT,
@@ -226,7 +213,10 @@ CREATE TABLE IF NOT EXISTS workflow_approvals (
     superseded_by    TEXT NOT NULL DEFAULT '',
     space_id         TEXT NOT NULL DEFAULT '',
     agent_id         TEXT NOT NULL DEFAULT '',
-    amount           REAL
+    amount           REAL,
+    risk_level       TEXT NOT NULL DEFAULT '',
+    summary_json     TEXT NOT NULL DEFAULT '{}',
+    consumed_at      REAL
 );
 CREATE INDEX IF NOT EXISTS idx_wf_approvals_status ON workflow_approvals(status, created_at);
 CREATE INDEX IF NOT EXISTS idx_wf_approvals_run ON workflow_approvals(run_id);
@@ -279,7 +269,7 @@ def _next_daily_due(at: str, now: float) -> float:
     return candidate.timestamp()
 
 
-class WorkflowStore:
+class WorkflowStore(SqliteTxMixin):
     """流程定义 / 运行实例 / 步骤 / 审批 / 触发器 的唯一存储。"""
 
     def __init__(self, db_path: Optional[str] = None) -> None:
@@ -322,6 +312,35 @@ class WorkflowStore:
             # 旧库迁移必须在建表脚本之前：_SCHEMA 里有引用新列的索引
             # （idx_wf_approvals_kind），先 ALTER 补列，脚本才能跑通。
             # 新库上表还不存在，跳过迁移（建表时新列已有）。
+            # durable 接线列（2026-12-19 全球扩展第三批分片 A）：run 的
+            # Space 身份与 durable 登记是业务真相，落 store；DBOS 只记
+            # 步骤凭据。旧行 space 为空 = 无 Space 身份，如实不用
+            # durable，绝不回填伪造。steps.retryable 供 checkpoint
+            # 提交窗崩溃后按原语义决定重试与否。
+            for table, columns in (
+                (
+                    "workflow_runs",
+                    (
+                        ("space_id", "TEXT NOT NULL DEFAULT ''"),
+                        ("durable_state", "TEXT NOT NULL DEFAULT ''"),
+                        ("durable_segment", "INTEGER NOT NULL DEFAULT 0"),
+                        ("durable_segment_start", "TEXT NOT NULL DEFAULT ''"),
+                    ),
+                ),
+                ("workflow_steps", (("retryable", "INTEGER"),)),
+            ):
+                exists = conn.execute(
+                    "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?",
+                    (table,),
+                ).fetchone()
+                if not exists:
+                    continue
+                have = {
+                    str(row[1]) for row in conn.execute(f"PRAGMA table_info({table})")
+                }
+                for column, ddl in columns:
+                    if column not in have:
+                        conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {ddl}")
             table_exists = conn.execute(
                 "SELECT 1 FROM sqlite_master WHERE type='table'"
                 " AND name='workflow_approvals'"
@@ -347,6 +366,14 @@ class WorkflowStore:
                     ("space_id", "TEXT NOT NULL DEFAULT ''"),
                     ("agent_id", "TEXT NOT NULL DEFAULT ''"),
                     ("amount", "REAL"),
+                    # B21: ai gate rows share this ledger (kind=ai_gate);
+                    # risk_level is their gate field, old rows blank.
+                    ("risk_level", "TEXT NOT NULL DEFAULT ''"),
+                    # B21 remainder: host-command rows share this ledger
+                    # (kind=host_command); summary_json is their request
+                    # fingerprint, consumed_at their one-shot marker.
+                    ("summary_json", "TEXT NOT NULL DEFAULT '{}'"),
+                    ("consumed_at", "REAL"),
                 ):
                     if column not in existing:
                         conn.execute(
@@ -359,29 +386,6 @@ class WorkflowStore:
                 (str(SCHEMA_VERSION),),
             )
             conn.commit()
-
-    @contextmanager
-    def _tx(self) -> Iterator[sqlite3.Connection]:
-        with self._lock:
-            conn = self._connection()
-            try:
-                conn.execute("BEGIN IMMEDIATE")
-                yield conn
-                conn.commit()
-            except Exception:
-                try:
-                    conn.rollback()
-                except sqlite3.Error:  # pragma: no cover - 连接已坏
-                    pass
-                raise
-
-    def close(self) -> None:
-        with self._lock:
-            if self._conn is not None:
-                try:
-                    self._conn.close()
-                finally:
-                    self._conn = None
 
     # ── 定义 ────────────────────────────────────────────────
 
@@ -419,8 +423,14 @@ class WorkflowStore:
         return self.get_definition(def_id) or {}
 
     def update_definition(
-        self, def_id: str, definition: Dict[str, Any]
+        self, def_id: str, definition: Dict[str, Any],
+        *, expected_version: Optional[int] = None,
     ) -> Dict[str, Any]:
+        """更新定义；expected_version 给定时原子乐观并发校验。
+
+        版本不符抛 409 ``workflow_version_conflict`` 且零写入——
+        图编辑保存不静默覆盖别人（或员工）刚保存的新版。
+        """
         now = time.time()
         with self._tx() as conn:
             current = conn.execute(
@@ -428,13 +438,19 @@ class WorkflowStore:
             ).fetchone()
             if current is None:
                 raise StoreError(404, "workflow_not_found", f"流程不存在：{def_id}")
+            if expected_version is not None and int(current["version"]) != int(expected_version):
+                raise StoreError(
+                    409, "workflow_version_conflict",
+                    f"流程已被修改（当前版本 {int(current['version'])}，"
+                    f"你编辑的是版本 {int(expected_version)}）；"
+                    "请重新加载后再改，保存未覆盖新内容。")
             payload = dict(definition)
             payload["owner_account_id"] = current["owner_account_id"]
             payload["created_by"] = current["created_by"]
             version = int(current["version"]) + 1
-            conn.execute(
+            cursor = conn.execute(
                 "UPDATE workflow_defs SET name=?, description=?, enabled=?, version=?,"
-                " definition_json=?, updated_at=? WHERE def_id=?",
+                " definition_json=?, updated_at=? WHERE def_id=? AND version=?",
                 (
                     payload.get("name", ""),
                     payload.get("description", ""),
@@ -443,8 +459,13 @@ class WorkflowStore:
                     _dumps(payload),
                     now,
                     def_id,
+                    int(current["version"]),
                 ),
             )
+            if cursor.rowcount != 1:  # 并发竞态下版本已被推进
+                raise StoreError(
+                    409, "workflow_version_conflict",
+                    "流程已被修改；请重新加载后再改，保存未覆盖新内容。")
         self.sync_triggers(def_id, payload)
         return self.get_definition(def_id) or {}
 
@@ -522,6 +543,8 @@ class WorkflowStore:
         inputs: Dict[str, Any],
         owner_account_id: str,
         submitted_by: str,
+        space_id: str = "",
+        durable_state: str = "",
     ) -> Dict[str, Any]:
         run_id = _new_id("run", 12)
         now = time.time()
@@ -530,9 +553,9 @@ class WorkflowStore:
             conn.execute(
                 "INSERT INTO workflow_runs(run_id, def_id, def_version, definition_json, name,"
                 " status, trigger_type, trigger_payload_json, inputs_json, variables_json,"
-                " owner_account_id, submitted_by, current_node_id, outcome, error, error_code,"
-                " created_at, started_at, finished_at, updated_at)"
-                " VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                " owner_account_id, submitted_by, space_id, durable_state, current_node_id,"
+                " outcome, error, error_code, created_at, started_at, finished_at, updated_at)"
+                " VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 (
                     run_id,
                     def_id,
@@ -546,6 +569,8 @@ class WorkflowStore:
                     _dumps(variables),
                     owner_account_id,
                     submitted_by,
+                    str(space_id or ""),
+                    str(durable_state or ""),
                     None,
                     "",
                     None,
@@ -557,6 +582,30 @@ class WorkflowStore:
                 ),
             )
         return self.get_run(run_id) or {}
+
+    def set_run_durable_segment(
+        self, run_id: str, *, segment: int, segment_start: str
+    ) -> None:
+        """登记当前 durable 分段与段首节点（审批通过推进分段时写）。
+
+        分段号与段首是业务真相：进程重启后据此重驱未在 DBOS 启动
+        的分段；已启动分段的段首以 DBOS workflow 参数为准，两者
+        由同一写入点保持一致。
+        """
+        with self._tx() as conn:
+            conn.execute(
+                "UPDATE workflow_runs SET durable_segment=?,"
+                " durable_segment_start=?, updated_at=? WHERE run_id=?",
+                (int(segment), str(segment_start or ""), time.time(), run_id),
+            )
+
+    def set_run_durable_state(self, run_id: str, durable_state: str) -> None:
+        with self._tx() as conn:
+            conn.execute(
+                "UPDATE workflow_runs SET durable_state=?, updated_at=?"
+                " WHERE run_id=?",
+                (str(durable_state or ""), time.time(), run_id),
+            )
 
     def get_run(self, run_id: str) -> Optional[Dict[str, Any]]:
         with self._lock:
@@ -572,6 +621,20 @@ class WorkflowStore:
         item["trigger_payload"] = _loads(item.pop("trigger_payload_json"), {})
         return item
 
+    @staticmethod
+    def _visible_space_clause(visible_space_ids):
+        """Space 成员门 SQL 子句（与 task_ledger 同形）：None 不限域；
+        清单内 Space + 无 Space 行可见，其余 space-bound 行不进
+        列表/计数——owner/子树命中不绕成员门。"""
+        if visible_space_ids is None:
+            return None, []
+        allowed = list(dict.fromkeys(
+            str(i) for i in visible_space_ids if str(i)))
+        if not allowed:
+            return "(space_id IS NULL OR space_id = '')", []
+        return ("(space_id IS NULL OR space_id = '' OR space_id IN "
+                f"({','.join('?' for _ in allowed)}))"), allowed
+
     def list_runs(
         self,
         *,
@@ -580,6 +643,7 @@ class WorkflowStore:
         status: Optional[str] = None,
         limit: int = 50,
         offset: int = 0,
+        visible_space_ids: Optional[Sequence[str]] = None,
     ) -> List[Dict[str, Any]]:
         clauses: List[str] = []
         params: List[Any] = []
@@ -595,6 +659,11 @@ class WorkflowStore:
         if status:
             clauses.append("status = ?")
             params.append(status)
+        space_clause, space_params = self._visible_space_clause(
+            visible_space_ids)
+        if space_clause:
+            clauses.append(space_clause)
+            params.extend(space_params)
         where = f" WHERE {' AND '.join(clauses)}" if clauses else ""
         params.extend([limit, offset])
         with self._lock:
@@ -621,12 +690,26 @@ class WorkflowStore:
                 (now, current_node_id, now, run_id),
             )
 
-    def set_run_node(self, run_id: str, node_id: Optional[str]) -> None:
+    def _update_run_node(
+        self, run_id: str, node_id: Optional[str], *, status: Optional[str] = None
+    ) -> None:
+        """run 当前节点写唯一判定（backend-five24）。"""
         with self._tx() as conn:
-            conn.execute(
-                "UPDATE workflow_runs SET current_node_id=?, updated_at=? WHERE run_id=?",
-                (node_id, time.time(), run_id),
-            )
+            if status is None:
+                conn.execute(
+                    "UPDATE workflow_runs SET current_node_id=?, updated_at=?"
+                    " WHERE run_id=?",
+                    (node_id, time.time(), run_id),
+                )
+            else:
+                conn.execute(
+                    "UPDATE workflow_runs SET status=?, current_node_id=?,"
+                    " updated_at=? WHERE run_id=?",
+                    (status, node_id, time.time(), run_id),
+                )
+
+    def set_run_node(self, run_id: str, node_id: Optional[str]) -> None:
+        self._update_run_node(run_id, node_id)
 
     def update_run_variables(self, run_id: str, variables: Dict[str, Any]) -> None:
         with self._tx() as conn:
@@ -636,12 +719,7 @@ class WorkflowStore:
             )
 
     def set_run_waiting_approval(self, run_id: str, node_id: str) -> None:
-        with self._tx() as conn:
-            conn.execute(
-                "UPDATE workflow_runs SET status='waiting_approval', current_node_id=?,"
-                " updated_at=? WHERE run_id=?",
-                (node_id, time.time(), run_id),
-            )
+        self._update_run_node(run_id, node_id, status="waiting_approval")
 
     def finish_run(
         self,
@@ -685,9 +763,9 @@ class WorkflowStore:
                 step_id = str(existing["step_id"])
                 conn.execute(
                     "UPDATE workflow_steps SET status='running', attempt=?, inputs_json=?,"
-                    " outputs_json='{}', error=NULL, error_code=NULL, started_at=?,"
-                    " finished_at=NULL, duration_ms=NULL, updated_at=?, name=?, node_type=?"
-                    " WHERE step_id=?",
+                    " outputs_json='{}', error=NULL, error_code=NULL, retryable=NULL,"
+                    " started_at=?, finished_at=NULL, duration_ms=NULL, updated_at=?,"
+                    " name=?, node_type=? WHERE step_id=?",
                     (
                         attempt,
                         _dumps(inputs),
@@ -728,6 +806,7 @@ class WorkflowStore:
         outputs: Optional[Dict[str, Any]] = None,
         error: Optional[str] = None,
         error_code: Optional[str] = None,
+        retryable: Optional[bool] = None,
     ) -> Dict[str, Any]:
         if status not in STEP_STATUSES:
             raise StoreError(400, "invalid_status", f"未知步骤状态：{status}")
@@ -746,12 +825,13 @@ class WorkflowStore:
             )
             conn.execute(
                 "UPDATE workflow_steps SET status=?, outputs_json=?, error=?, error_code=?,"
-                " finished_at=?, duration_ms=?, updated_at=? WHERE step_id=?",
+                " retryable=?, finished_at=?, duration_ms=?, updated_at=? WHERE step_id=?",
                 (
                     status,
                     _dumps(outputs or {}),
                     error,
                     error_code,
+                    None if retryable is None else (1 if retryable else 0),
                     now,
                     duration_ms,
                     now,
@@ -1019,6 +1099,18 @@ class WorkflowStore:
                     "approval_already_decided",
                     f"该审批已是 {row['status']}，不能重复处理",
                 )
+            if str(row["kind"] or "") in ("ai_gate", "host_command"):
+                # B21 single ledger, separate decision authorities:
+                # gate rows only via ProbationGate.decide (counting),
+                # host-command rows only via ApprovalInterface
+                # (fingerprint + one-shot consume). Direct store
+                # decision would bypass both; engine guard is the
+                # first line, this is the backstop for direct callers.
+                raise StoreError(
+                    409,
+                    "approval_not_decidable_here",
+                    "该审批须走其专属决定入口，本面不直批",
+                )
             expires_at = row["expires_at"]
             if expires_at is not None and float(expires_at) <= now:
                 # F4：expired 必须真落盘。旧写法在 _tx 内 UPDATE 后
@@ -1127,6 +1219,124 @@ class WorkflowStore:
                 " comment=?, updated_at=? WHERE approval_id=?",
                 (superseded_by, comment, now, approval_id),
             )
+        return self.get_approval(approval_id) or {}
+
+    def _disposable_approval_row(
+        self,
+        conn: sqlite3.Connection,
+        approval_id: str,
+        *,
+        actor: str,
+        owners: Optional[Sequence[str]],
+        space_id: Optional[str],
+    ) -> sqlite3.Row:
+        """删除/失效的共同门（fail-closed，事务内复核）：
+
+        * actor 必填（403）：无身份处置不执行；
+        * owners 给定时卡 owner 不在其中 → 404（与不存在同形，不泄漏
+          他人卡的存在）；owners=None 只供已在上层完成 owner 门的
+          内部调用方；
+        * space_id 给定时与卡的 space_id 不符 → 404（跨 Space 同形）；
+        * 非 pending（已决定/已失效/已执行）→ 409，已决定卡不可删改；
+        * run 绑定卡 → 409（删了运行永远停在 waiting_approval，取消
+          运行走 cancel_pending_approvals）；plan 卡 → 409（删了计划
+          永远停在 pending_approval）。
+        """
+        if not str(actor or "").strip():
+            raise StoreError(403, "approval_actor_required",
+                             "删除/失效审批必须有明确操作者")
+        row = conn.execute(
+            "SELECT * FROM workflow_approvals WHERE approval_id=?",
+            (approval_id,),
+        ).fetchone()
+        if row is None or (
+            owners is not None
+            and str(row["owner_account_id"] or "") not in {
+                str(owner) for owner in owners}
+        ) or (
+            space_id is not None
+            and str(row["space_id"] or "") != str(space_id or "")
+        ):
+            raise StoreError(404, "approval_not_found",
+                             f"审批不存在：{approval_id}")
+        if row["status"] != "pending":
+            raise StoreError(
+                409, "approval_already_decided",
+                f"该审批已是 {row['status']}，不能删除或失效")
+        if str(row["run_id"] or ""):
+            raise StoreError(
+                409, "approval_bound_to_run",
+                "该审批绑定工作流运行，不能单独删除或失效；请取消运行")
+        if str(row["kind"] or "") == "plan":
+            raise StoreError(
+                409, "approval_bound_to_plan",
+                "该审批绑定计划，不能单独删除或失效；请处理计划本身")
+        return row
+
+    def delete_approval(
+        self,
+        approval_id: str,
+        *,
+        actor: str,
+        owners: Optional[Sequence[str]] = None,
+        space_id: Optional[str] = None,
+        reason: str = "",
+    ) -> Dict[str, Any]:
+        """真删除一张 pending 审批卡，返回删除前快照（供审计留痕）。
+
+        门见 :meth:`_disposable_approval_row`。删除后决定漏斗
+        ``apply_approval_decision`` 对该 id 404，绝不执行。审计由
+        调用方在删除前写（write-ahead fail-closed，同 card_created
+        口径）；本方法只做状态事务，不写审计链。
+        """
+        with self._tx() as conn:
+            row = self._disposable_approval_row(
+                conn, approval_id, actor=actor, owners=owners,
+                space_id=space_id)
+            snapshot = dict(row)
+            snapshot["approvers"] = _loads(snapshot.pop("approvers_json"), [])
+            snapshot["targets"] = _loads(snapshot.pop("targets_json"), [])
+            cursor = conn.execute(
+                "DELETE FROM workflow_approvals"
+                " WHERE approval_id=? AND status='pending'",
+                (approval_id,),
+            )
+            if int(cursor.rowcount or 0) != 1:
+                raise StoreError(409, "approval_already_decided",
+                                 "该审批状态已变化，不能删除")
+        snapshot["deleted_by"] = str(actor)
+        snapshot["delete_reason"] = str(reason or "")
+        return snapshot
+
+    def invalidate_approval(
+        self,
+        approval_id: str,
+        *,
+        actor: str,
+        owners: Optional[Sequence[str]] = None,
+        space_id: Optional[str] = None,
+        reason: str = "",
+    ) -> Dict[str, Any]:
+        """把 pending 卡置终态 ``invalidated``（保留记录可查）。
+
+        门与删除相同；失效后决定漏斗 409。decided_by/decided_at 记
+        失效操作者与时刻（不是批准/拒绝结论，status 明示区别），
+        comment 记失效原因。审计由调用方先行（同 delete 口径）。
+        """
+        now = time.time()
+        with self._tx() as conn:
+            self._disposable_approval_row(
+                conn, approval_id, actor=actor, owners=owners,
+                space_id=space_id)
+            cursor = conn.execute(
+                "UPDATE workflow_approvals SET status='invalidated',"
+                " decided_by=?, comment=?, decided_at=?, updated_at=?"
+                " WHERE approval_id=? AND status='pending'",
+                (str(actor), str(reason or ""), now, now, approval_id),
+            )
+            if int(cursor.rowcount or 0) != 1:
+                raise StoreError(409, "approval_already_decided",
+                                 "该审批状态已变化，不能失效")
         return self.get_approval(approval_id) or {}
 
     def cancel_pending_approvals(self, run_id: str, *, comment: str = "") -> int:
@@ -1419,7 +1629,9 @@ class WorkflowStore:
 
     # ── 概览 ────────────────────────────────────────────────
 
-    def summary(self, *, owners: Optional[Sequence[str]] = None) -> Dict[str, Any]:
+    def summary(self, *, owners: Optional[Sequence[str]] = None,
+                visible_space_ids: Optional[Sequence[str]] = None
+                ) -> Dict[str, Any]:
         run_clauses: List[str] = []
         approval_clauses: List[str] = []
         params_runs: List[Any] = []
@@ -1436,6 +1648,13 @@ class WorkflowStore:
             approval_clauses.append(f"owner_account_id IN ({placeholders})")
             params_runs.extend(owners)
             params_approvals.extend(owners)
+        space_clause, space_params = self._visible_space_clause(
+            visible_space_ids)
+        if space_clause:
+            run_clauses.append(space_clause)
+            approval_clauses.append(space_clause)
+            params_runs.extend(space_params)
+            params_approvals.extend(space_params)
         run_where = f" WHERE {' AND '.join(run_clauses)}" if run_clauses else ""
         approval_where = f" WHERE {' AND '.join(approval_clauses)}" if approval_clauses else ""
         with self._lock:
@@ -1452,7 +1671,15 @@ class WorkflowStore:
                 + "status='pending'",
                 params_approvals,
             ).fetchone()
-            defs_row = conn.execute("SELECT COUNT(*) AS n FROM workflow_defs").fetchone()
+            if owners is not None:
+                placeholders = ",".join("?" for _ in owners)
+                defs_row = conn.execute(
+                    "SELECT COUNT(*) AS n FROM workflow_defs "
+                    f"WHERE owner_account_id IN ({placeholders})",
+                    list(owners)).fetchone()
+            else:
+                defs_row = conn.execute(
+                    "SELECT COUNT(*) AS n FROM workflow_defs").fetchone()
         return {
             "definitions": int(defs_row["n"]) if defs_row is not None else 0,
             "runs": counts,

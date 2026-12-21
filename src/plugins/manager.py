@@ -295,35 +295,54 @@ class PluginManager:
 
     # ==================== Plugin Lifecycle ====================
 
-    async def initialize_plugin(self, plugin_name: str) -> bool:
-        """
-        Initialize a loaded plugin.
-
-        Called once after loading, before start.
-        """
+    async def _lifecycle_plugin(
+        self, plugin_name: str, action: str, *, stage: str,
+        status: "PluginStatus", stamp_attr: str, done_word: str,
+        ensure_initialized: bool = False,
+    ) -> bool:
+        """initialize/start/stop 唯一判定（backend-five25）：未加载回
+        False、成功打时间戳+状态+清错+存盘、失败记友好错误，此前
+        三路逐字复制（start 的先初始化前置保留）。"""
         if plugin_name not in self._plugins:
             print(f"Plugin {plugin_name} not loaded")
             return False
 
         plugin = self._plugins[plugin_name]
 
+        if ensure_initialized and plugin.status != PluginStatus.INITIALIZED:
+            result = await self.initialize_plugin(plugin_name)
+            if not result:
+                return False
+
         try:
-            await plugin.initialize()
-            plugin.initialized_at = __import__('time').time()
-            self._status[plugin_name] = PluginStatus.INITIALIZED
+            await getattr(plugin, action)()
+            setattr(plugin, stamp_attr, __import__('time').time())
+            self._status[plugin_name] = status
             self._errors.pop(plugin_name, None)
 
             self._save_state()
-            print(f"Plugin {plugin_name} initialized successfully")
+            print(f"Plugin {plugin_name} {done_word} successfully")
             return True
 
         except Exception as e:
-            message = _friendly_plugin_error(plugin_name, e, "初始化")
+            message = _friendly_plugin_error(plugin_name, e, stage)
             plugin.error = message
             self._status[plugin_name] = PluginStatus.ERROR
             self._errors[plugin_name] = message
-            print(f"Failed to initialize plugin {plugin_name}: {message}")
+            print(f"Failed to {action} plugin {plugin_name}: {message}")
             return False
+
+    async def initialize_plugin(self, plugin_name: str) -> bool:
+        """
+        Initialize a loaded plugin.
+
+        Called once after loading, before start.
+        """
+        return await self._lifecycle_plugin(
+            plugin_name, "initialize", stage="初始化",
+            status=PluginStatus.INITIALIZED, stamp_attr="initialized_at",
+            done_word="initialized",
+        )
 
     async def start_plugin(self, plugin_name: str) -> bool:
         """
@@ -331,35 +350,11 @@ class PluginManager:
 
         Begins plugin operation/execution.
         """
-        if plugin_name not in self._plugins:
-            print(f"Plugin {plugin_name} not loaded")
-            return False
-
-        plugin = self._plugins[plugin_name]
-
-        # Ensure initialized
-        if plugin.status != PluginStatus.INITIALIZED:
-            result = await self.initialize_plugin(plugin_name)
-            if not result:
-                return False
-
-        try:
-            await plugin.start()
-            plugin.started_at = __import__('time').time()
-            self._status[plugin_name] = PluginStatus.STARTED
-            self._errors.pop(plugin_name, None)
-
-            self._save_state()
-            print(f"Plugin {plugin_name} started successfully")
-            return True
-
-        except Exception as e:
-            message = _friendly_plugin_error(plugin_name, e, "启动")
-            plugin.error = message
-            self._status[plugin_name] = PluginStatus.ERROR
-            self._errors[plugin_name] = message
-            print(f"Failed to start plugin {plugin_name}: {message}")
-            return False
+        return await self._lifecycle_plugin(
+            plugin_name, "start", stage="启动",
+            status=PluginStatus.STARTED, stamp_attr="started_at",
+            done_word="started", ensure_initialized=True,
+        )
 
     async def stop_plugin(self, plugin_name: str) -> bool:
         """
@@ -367,29 +362,11 @@ class PluginManager:
 
         Gracefully stops plugin execution.
         """
-        if plugin_name not in self._plugins:
-            print(f"Plugin {plugin_name} not loaded")
-            return False
-
-        plugin = self._plugins[plugin_name]
-
-        try:
-            await plugin.stop()
-            plugin.stopped_at = __import__('time').time()
-            self._status[plugin_name] = PluginStatus.STOPPED
-            self._errors.pop(plugin_name, None)
-
-            self._save_state()
-            print(f"Plugin {plugin_name} stopped successfully")
-            return True
-
-        except Exception as e:
-            message = _friendly_plugin_error(plugin_name, e, "停止")
-            plugin.error = message
-            self._status[plugin_name] = PluginStatus.ERROR
-            self._errors[plugin_name] = message
-            print(f"Failed to stop plugin {plugin_name}: {message}")
-            return False
+        return await self._lifecycle_plugin(
+            plugin_name, "stop", stage="停止",
+            status=PluginStatus.STOPPED, stamp_attr="stopped_at",
+            done_word="stopped",
+        )
 
     async def reload_plugin(self, plugin_name: str) -> bool:
         """

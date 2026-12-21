@@ -12,7 +12,7 @@
 2. 记录控制台首页是否可打开、构建产物里是否有“去配置模型”的指引；
 3. 登录（管理员身份由“安装阶段”创建，和 ``start-jarvis.bat`` 走同一函数）；
 4. 通过 ``POST /v1/models`` 填 Key（选 deepseek 预设）并保存；
-5. ``POST /v1/models/{id}/test`` 真实测试连接；
+5. ``POST /api/v2/model-hub/catalog/{id}/test`` 真实测试连接；
 6. ``POST /v1/chat`` 立刻发起真实对话（不重启）；
 7. 杀掉进程、用同一数据目录重启，再对话一次（证明 Key 仍在、无需重填）；
 8. 用错误 Key 测试连接，确认提示能说清是“Key 无效”而不是笼统失败。
@@ -277,7 +277,7 @@ def _add_model(
         "is_default": True,
     }
     started = time.monotonic()
-    status, payload = _request(base, "/v1/models", "POST", body, token)
+    status, payload = _request(base, "/api/v2/model-hub/catalog", "POST", body, token)
     elapsed = (time.monotonic() - started) * 1000
     if status not in (200, 201) or not isinstance(payload, dict):
         checks.fail("填写 Key 并保存", f"HTTP {status}: {json.dumps(payload, ensure_ascii=False)[:300]}")
@@ -295,7 +295,7 @@ def _add_model(
 
 def _probe_saved(base: str, token: str, model_id: str, checks: Checks) -> bool:
     started = time.monotonic()
-    status, payload = _request(base, f"/v1/models/{model_id}/test", "POST", None, token)
+    status, payload = _request(base, f"/api/v2/model-hub/catalog/{model_id}/test", "POST", None, token)
     elapsed = (time.monotonic() - started) * 1000
     ok = status == 200 and isinstance(payload, dict) and payload.get("ok") is True
     if ok:
@@ -352,7 +352,7 @@ def _wrong_key_probe(
         "timeout": 20,
     }
     started = time.monotonic()
-    status, payload = _request(base, "/v1/models/test", "POST", body, token)
+    status, payload = _request(base, "/api/v2/model-hub/catalog/test", "POST", body, token)
     elapsed = (time.monotonic() - started) * 1000
     if status != 200 or not isinstance(payload, dict):
         checks.fail("错误 Key 的提示", f"HTTP {status}: {json.dumps(payload, ensure_ascii=False)[:300]}")
@@ -446,14 +446,14 @@ def main(argv: Optional[Iterable[str]] = None) -> int:
         token = _login(base, checks)
         if not token:
             return 1
-        status, models = _request(base, "/v1/models", token=token)
+        status, models = _request(base, "/api/v2/model-hub/catalog", token=token)
         count = len(models.get("models") or []) if isinstance(models, dict) else -1
         if status == 200 and count == 0:
-            checks.ok("空模型状态可查询", "GET /v1/models -> 0 个模型（未预置）")
+            checks.ok("空模型状态可查询", "GET /api/v2/model-hub/catalog -> 0 个模型（未预置）")
         else:
             checks.fail("空模型状态可查询", f"HTTP {status}, models={count}")
 
-        status, presets = _request(base, "/v1/models/presets", token=token)
+        status, presets = _request(base, "/api/v2/model-hub/presets", token=token)
         preset = {}
         if status == 200 and isinstance(presets, dict):
             preset = next(
@@ -484,7 +484,7 @@ def main(argv: Optional[Iterable[str]] = None) -> int:
         token2 = _login(base, checks)
         if not token2:
             return 1
-        status, models2 = _request(base, "/v1/models", token=token2)
+        status, models2 = _request(base, "/api/v2/model-hub/catalog", token=token2)
         kept = (
             status == 200
             and isinstance(models2, dict)
@@ -492,7 +492,7 @@ def main(argv: Optional[Iterable[str]] = None) -> int:
         )
         (checks.ok if kept else checks.fail)(
             "重启后模型配置仍在",
-            "GET /v1/models -> 1 个模型" if kept else f"HTTP {status}: {json.dumps(models2, ensure_ascii=False)[:200]}",
+            "GET /api/v2/model-hub/catalog -> 1 个模型" if kept else f"HTTP {status}: {json.dumps(models2, ensure_ascii=False)[:200]}",
         )
         _chat(base, token2, "first-run-session-after-restart", checks, "真实对话（重启后）")
 

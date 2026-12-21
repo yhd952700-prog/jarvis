@@ -15,10 +15,10 @@ from ..ai.tool_registry import Tool
 from ..tasks._queue_paths import resolve_sqlite_store
 from .audit import AutomationAudit
 from .confirm import SqliteConfirmationBroker
-from .contracts import AutomationError, BackendKind
+from .contracts import BackendKind
 from .estop import EmergencyStop, get_emergency_stop
 from .gate import AutomationGate, GateDecision
-from .guard import Guard
+from ..computer.guard import Guard
 from .sessions import AutomationSessionRegistry, get_session_registry
 
 TICKET_DB_ENV = "JARVIS_AUTOMATION_TICKET_DB"
@@ -65,6 +65,7 @@ def get_confirmation_broker() -> SqliteConfirmationBroker:
 def build_automation_tools(
     principal: str,
     *,
+    space_id: str = "",
     metadata: Optional[Dict[str, Any]] = None,
     gate: Optional[AutomationGate] = None,
     registry: Optional[AutomationSessionRegistry] = None,
@@ -74,8 +75,10 @@ def build_automation_tools(
 ) -> List[Tool]:
     """按闸门判决返回工具列表。关闭时必须是空列表（不是"注册但拒绝"）。"""
 
+    # 本机桌面控制默认关、逐 Space 开：缺 space_id 时 Space 闸关闭，
+    # 工具列表为空（fail-closed），与三重闸同一语义。
     decision: GateDecision = (gate or AutomationGate()).evaluate(
-        principal, metadata=metadata
+        principal, metadata=metadata, space_id=space_id
     )
     if not decision.allowed:
         return []
@@ -94,16 +97,19 @@ def build_automation_tools(
         return json.dumps(payload, ensure_ascii=False, default=str)
 
     def open_session(backend: str = "", **kwargs: Any) -> str:
-        """打开自动化会话（fake 或 native 后端）。"""
+        """打开自动化会话（native 真后端；fake 仅测试注入不经此面）。"""
         requested = str(backend or kwargs.get("backend") or decision.backend_kind.value)
         if requested != decision.backend_kind.value:
             return _json({"status": "error", "error": "backend_not_allowed"})
-        from .backends import create_backend
+        from ..computer.backends import (
+            ComputerBackendUnavailable,
+            create_computer_backend,
+        )
 
         try:
-            backend_impl = create_backend(BackendKind(requested))
-        except AutomationError as exc:
-            return _json({"status": "error", "error": exc.reason})
+            backend_impl = create_computer_backend(BackendKind(requested))
+        except ComputerBackendUnavailable as exc:
+            return _json({"status": "error", "error": str(exc)})
         # 允许清单由运维配置，绝不接受模型自带参数；默认空 → 不能执行任何目标。
         session = registry.open(
             principal=principal,
@@ -154,11 +160,11 @@ def build_automation_tools(
             tool_id="jarvis.automation.session.open",
             name="automation.session.open",
             version="1.0.0",
-            description="打开自动化会话（fake / native 后端，默认无允许目标）",
+            description="打开自动化会话（native 真后端，默认无允许目标）",
             capability="automation.session.open",
             schema={
                 "type": "object",
-                "properties": {"backend": {"type": "string", "default": "fake"}},
+                "properties": {"backend": {"type": "string", "default": "native"}},
             },
             fn=open_session,
             risk="MEDIUM",

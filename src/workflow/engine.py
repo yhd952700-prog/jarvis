@@ -21,7 +21,9 @@
 
 from __future__ import annotations
 
+import contextvars
 import logging
+import os
 import re
 import threading
 import time
@@ -35,6 +37,16 @@ from .definition import (
     outgoing_edges,
     resolve_field,
     start_node_id,
+)
+from .durable import (
+    DurableSpaceError,
+    DurableUnavailableError,
+    cancel_durable_segment,
+    ensure_durable_launched,
+    is_enabled as durable_is_enabled,
+    is_valid_id as durable_is_valid_id,
+    recovery_status as durable_recovery_status,
+    run_durable_segment,
 )
 from .store import (
     StoreError,
@@ -473,6 +485,13 @@ class _RunContext:
     def __init__(self, run: Dict[str, Any]) -> None:
         self.run = run
         self.run_id = str(run["run_id"])
+        # durable 身份只认 store 里服务端盖章的 space_id，不认 inputs。
+        self.space_id = str(run.get("space_id") or "")
+        self.durable = False
+        self.checkpoint: Optional[Callable[..., Dict[str, Any]]] = None
+        self.durable_sleep: Optional[Callable[[float], None]] = None
+        self.visits: Dict[str, int] = {}
+        self.visits_lock = threading.Lock()
         self.definition = run["definition"]
         self.by_id = {node["id"]: node for node in self.definition.get("nodes", [])}
         self.variables = run.get("variables") or {}
@@ -490,6 +509,11 @@ class _RunContext:
         with self.seq_lock:
             self.seq += 1
             return self.seq
+
+    def next_visit(self, node_id: str) -> int:
+        with self.visits_lock:
+            self.visits[node_id] = self.visits.get(node_id, 0) + 1
+            return self.visits[node_id]
 
 
 def _render(template: str, context: Dict[str, Any]) -> str:
@@ -533,9 +557,11 @@ class WorkflowRuntime:
         *,
         sleep: Callable[[float], None] = time.sleep,
         max_steps: int = 500,
+        durable_db_dir: Optional[str] = None,
     ) -> None:
         self.store = store or get_workflow_store()
         self.bridge = bridge or GatewayExecutionBridge()
+        self._durable_db_dir = durable_db_dir
         self._sleep = sleep
         self._max_steps = max_steps
         self._locks: Dict[str, threading.RLock] = {}
@@ -559,7 +585,22 @@ class WorkflowRuntime:
         submitted_by: str = "",
         owner_account_id: str = "",
         background: bool = True,
+        space_id: str = "",
     ) -> Dict[str, Any]:
+        # Space 身份由服务端入口盖章传入（gateway/scheduler 从员工
+        # 记录解析），客户端 inputs 里的 space 键不作数。durable
+        # 登记在建 run 时定版：启用+合法 Space 才 active；启用但
+        # 无/非法 Space 如实登记 no_space/invalid_space 走非
+        # durable，绝不伪造 Space；未启用登记为空、行为不变。
+        space_id = str(space_id or "").strip()
+        durable_state = ""
+        if durable_is_enabled():
+            if not space_id:
+                durable_state = "no_space"
+            elif not durable_is_valid_id(space_id):
+                durable_state = "invalid_space"
+            else:
+                durable_state = "active"
         definition = definition_record.get("definition") or {}
         if not definition_record.get("enabled", True):
             raise StoreError(409, "workflow_disabled", "流程已停用，不能运行")
@@ -573,7 +614,22 @@ class WorkflowRuntime:
             owner_account_id=owner_account_id
             or str(definition_record.get("owner_account_id") or ""),
             submitted_by=submitted_by,
+            space_id=space_id if durable_state != "invalid_space" else "",
+            durable_state=durable_state,
         )
+        if durable_state in ("no_space", "invalid_space"):
+            _audit(
+                "workflow.durable.skipped",
+                principal_id=submitted_by,
+                outcome="failure",
+                details={
+                    "run_id": run["run_id"],
+                    "definition": run.get("name", ""),
+                    "durable_state": durable_state,
+                    "reason": "无合法 Space 身份，如实不用 durable，不伪造 Space",
+                },
+                correlation_id=run["run_id"],
+            )
         if background:
             thread = threading.Thread(
                 target=self._advance_thread,
@@ -645,7 +701,27 @@ class WorkflowRuntime:
                 self._locks[run_id] = lock
             return lock
 
+    def _durable_db_dir_resolved(self) -> str:
+        if self._durable_db_dir:
+            return self._durable_db_dir
+        env_dir = os.environ.get("JARVIS_DBOS_DB_DIR", "").strip()
+        if env_dir:
+            return env_dir
+        return os.path.join(
+            os.path.dirname(os.path.abspath(self.store.path)), "dbos-workflow"
+        )
+
+    def _is_durable_run(self, run: Dict[str, Any]) -> bool:
+        return str(run.get("durable_state") or "") == "active"
+
     def _advance_run(self, run_id: str, start_node_id_value: str) -> None:
+        run = self.store.get_run(run_id)
+        if run is not None and self._is_durable_run(run):
+            self._advance_run_durable(run, start_node_id_value)
+            return
+        self._advance_run_plain(run_id, start_node_id_value)
+
+    def _advance_run_plain(self, run_id: str, start_node_id_value: str) -> None:
         with self._lock_for(run_id):
             run = self.store.get_run(run_id)
             if run is None:
@@ -706,6 +782,429 @@ class WorkflowRuntime:
             finally:
                 self._cancelled.discard(run_id)
 
+    # ── durable 分段（DBOS checkpoint，store 仍是业务真相） ──
+
+    def _advance_run_durable(
+        self, run: Dict[str, Any], start_node_id_value: str
+    ) -> None:
+        """驱动当前分段：启动/重驱 DBOS 分段 workflow 并等结局。
+
+        分段 body 负责 store 收尾（完成/失败/等待），本方法只
+        翻译结局：waiting/completed 正常返回；NodeFailure 已由
+        body 落 store 后重抛，此处确认终态即返回；durable 层
+        本身不可用（开关关/依赖缺失/Space 不符）如实把 run
+        置失败，绝不静默降级为非 durable 继续跑。
+        """
+        run_id = str(run["run_id"])
+        if run["status"] in TERMINAL_RUN_STATUSES:
+            return
+        segment = int(run.get("durable_segment") or 0)
+        # 段首登记先于 DBOS 启动落 store：崩溃在启动前，恢复据此重驱。
+        self.store.set_run_durable_segment(
+            run_id, segment=segment, segment_start=start_node_id_value
+        )
+        try:
+            run_durable_segment(
+                space_id=str(run.get("space_id") or ""),
+                run_id=run_id,
+                segment=segment,
+                start_node_id=start_node_id_value,
+                db_dir=self._durable_db_dir_resolved(),
+                body_factory=self._segment_body_factory,
+                body=self._make_segment_body(
+                    str(run.get("space_id") or ""), run_id, segment,
+                    start_node_id_value,
+                ),
+            )
+        except _AwaitApproval:
+            return
+        except (NodeFailure, RunCancelled):
+            current = self.store.get_run(run_id)
+            if current is not None and current["status"] in TERMINAL_RUN_STATUSES:
+                return
+            raise
+        except (DurableUnavailableError, DurableSpaceError) as exc:
+            logger.error("workflow durable unavailable for %s: %s", run_id, exc)
+            self._finish_failed(
+                run_id,
+                NodeFailure(
+                    f"durable 持久续跑不可用，拒绝静默降级：{exc}",
+                    code="durable_unavailable",
+                    retryable=False,
+                ),
+            )
+            return
+
+    def _segment_body_factory(
+        self, space_id: str, run_id: str, segment: int, start_node_id: str
+    ) -> Callable[..., str]:
+        return self._make_segment_body(space_id, run_id, segment, start_node_id)
+
+    def _make_segment_body(
+        self, space_id: str, run_id: str, segment: int, start_node_id: str
+    ) -> Callable[..., str]:
+        def body(checkpoint: Any, durable_sleep: Any) -> str:
+            return self._run_segment_body(
+                space_id, run_id, segment, start_node_id,
+                checkpoint=checkpoint, durable_sleep=durable_sleep,
+            )
+
+        return body
+
+    def _run_segment_body(
+        self,
+        space_id: str,
+        run_id: str,
+        segment: int,
+        start_node_id: str,
+        *,
+        checkpoint: Any,
+        durable_sleep: Any,
+    ) -> str:
+        """分段遍历本体：首跑与硬杀恢复重放走同一代码。
+
+        重放时已完成 attempt 凭 DBOS checkpoint 跳过；store
+        收尾只在 run 非终态时做，崩溃在收尾后、checkpoint 前
+        重放不会重复审计/事件。Space 与 store 记录不符直接
+        拒绝（跨 Space 续跑负测），不执行任何节点。
+        """
+        run = self.store.get_run(run_id)
+        if run is None:
+            raise StoreError(404, "run_not_found", f"运行实例不存在：{run_id}")
+        if str(run.get("space_id") or "") != space_id or not space_id:
+            raise DurableSpaceError(
+                f"分段 Space {space_id!r} 与 run 记录 "
+                f"{run.get('space_id')!r} 不符，拒绝跨 Space 续跑"
+            )
+        if run["status"] in TERMINAL_RUN_STATUSES:
+            return str(run["status"])
+        ctx = _RunContext(run)
+        ctx.durable = True
+        ctx.checkpoint = checkpoint
+        ctx.durable_sleep = durable_sleep
+        ctx.cancelled = run_id in self._cancelled
+        first_start = run.get("started_at") is None
+        self.store.mark_run_running(run_id, current_node_id=start_node_id)
+        if first_start:
+            _audit(
+                "workflow.run.started",
+                principal_id=run.get("submitted_by", ""),
+                outcome="success",
+                details={
+                    "run_id": run_id,
+                    "definition": run.get("name", ""),
+                    "definition_id": run.get("def_id", ""),
+                    "trigger": run.get("trigger_type", "manual"),
+                    "space_id": space_id,
+                    "durable_segment": segment,
+                },
+                correlation_id=run_id,
+            )
+        try:
+            self._walk(ctx, start_node_id)
+        except _AwaitApproval:
+            # 审批待办与 waiting_approval 状态已在 attempt 内落
+            # store；分段正常结束，不把审批吞进 checkpoint 异常。
+            return "waiting_approval"
+        except RunCancelled as exc:
+            current = self.store.get_run(run_id)
+            if current is None or current["status"] not in TERMINAL_RUN_STATUSES:
+                self._finish_cancelled(
+                    run_id, str(exc) or "运行已取消", code="cancelled"
+                )
+            raise
+        except NodeFailure as exc:
+            current = self.store.get_run(run_id)
+            if current is None or current["status"] not in TERMINAL_RUN_STATUSES:
+                self._finish_failed(run_id, exc)
+            raise
+        current = self.store.get_run(run_id)
+        if current is not None and current["status"] in TERMINAL_RUN_STATUSES:
+            return str(current["status"])
+        self.store.finish_run(run_id, status="completed", outcome="completed")
+        _audit(
+            "workflow.run.completed",
+            principal_id=run.get("submitted_by", ""),
+            outcome="success",
+            details={"run_id": run_id, "definition": run.get("name", "")},
+            correlation_id=run_id,
+        )
+        _publish_event(
+            "workflow.run.completed",
+            {"run_id": run_id, "definition_id": run.get("def_id", ""),
+             **_approval_avatar_attribution(run)},
+            correlation_id=run_id,
+        )
+        self._feed_workflow_retrospective(run_id)
+        return "completed"
+
+    def _reconcile_stuck_runs(
+        self, *, durable_recoverable: bool
+    ) -> tuple[List[str], List[Dict[str, str]]]:
+        """CAP-11 重启对账：不可续跑的 pending/running run 不永久卡住。
+
+        非 durable run（未启用/无 Space 身份）进程死后没有 checkpoint
+        可续，旧行为是永远停在 running/pending——工作页假装还在跑。
+        此处如实收敛为 failed/interrupted_restart（结果未知、不自动
+        重跑，避免外部写重复；可人工重发），逐条审计。durable 已启用
+        时 active run 交 DBOS 恢复路径，不在此收敛；未启用时 active
+        run 同样无从续跑，一并收敛。waiting_approval 不动——决定
+        才是它的驱动，重启不丢审批。仅限启动期调用（lifespan），
+        运行中调用会误伤本进程在跑的 plain run。
+        """
+        reconciled: List[str] = []
+        errors: List[Dict[str, str]] = []
+        for status in ("pending", "running"):
+            for _page in range(50):
+                runs = [
+                    run for run in self.store.list_runs(
+                        status=status, limit=200)
+                    if not (durable_recoverable
+                            and self._is_durable_run(run))
+                ]
+                if not runs:
+                    break
+                progressed = False
+                for run in runs:
+                    run_id = str(run["run_id"])
+                    try:
+                        self.store.finish_run(
+                            run_id,
+                            status="failed",
+                            outcome="interrupted",
+                            error="进程重启时运行未完成，结果未知，"
+                                  "未自动重跑（防外部写重复）；可重新发起。",
+                            error_code="interrupted_restart",
+                        )
+                        _audit(
+                            "workflow.run.interrupted_restart",
+                            principal_id=str(run.get("submitted_by") or ""),
+                            outcome="failure",
+                            details={
+                                "run_id": run_id,
+                                "previous_status": status,
+                                "durable_state": str(
+                                    run.get("durable_state") or ""),
+                            },
+                            correlation_id=run_id,
+                        )
+                        reconciled.append(run_id)
+                        progressed = True
+                    except Exception as exc:  # noqa: BLE001
+                        logger.exception(
+                            "stuck run reconcile failed: %s", run_id)
+                        errors.append(
+                            {"run_id": run_id, "error": str(exc)})
+                if not progressed:
+                    break
+        return reconciled, errors
+
+    def recover_durable(self) -> Dict[str, Any]:
+        """进程重启后恢复 durable 分段（gateway lifespan 调用）。
+
+        未启用不触 DBOS，但仍对账卡死的非 durable run（CAP-11）。
+        启用时先 launch（DBOS 自动重放 PENDING 分段），再对账
+        store：running/pending 的 active run 若分段未在 DBOS
+        启动（崩溃在启动前）或审批已批准但分段未推进（崩溃在
+        决定提交后），在此重驱/推进；非 active 的卡死 run 收敛
+        interrupted_restart。waiting_approval 且审批仍 pending
+        的 run 不动——决定才是它的驱动。单 run 失败不阻断其余。
+        """
+        if not durable_is_enabled():
+            reconciled, errors = self._reconcile_stuck_runs(
+                durable_recoverable=False)
+            return {"enabled": False, "recovered": [],
+                    "reconciled": reconciled, "errors": errors}
+        ensure_durable_launched(
+            db_dir=self._durable_db_dir_resolved(),
+            body_factory=self._segment_body_factory,
+        )
+        recovered: List[str] = []
+        errors: List[Dict[str, str]] = []
+        for status in ("pending", "running", "waiting_approval"):
+            for run in self.store.list_runs(status=status, limit=200):
+                if not self._is_durable_run(run):
+                    continue
+                run_id = str(run["run_id"])
+                try:
+                    if self._reconcile_approved_segment(run):
+                        recovered.append(run_id)
+                        continue
+                    if status == "waiting_approval":
+                        continue
+                    start = str(run.get("durable_segment_start") or "") or (
+                        start_node_id(run["definition"])
+                    )
+                    thread = threading.Thread(
+                        target=self._advance_thread,
+                        args=(run_id, start),
+                        name=f"workflow-{run_id}-recover",
+                        daemon=True,
+                    )
+                    thread.start()
+                    recovered.append(run_id)
+                except Exception as exc:  # noqa: BLE001 - 单 run 不阻断恢复
+                    logger.exception("durable recover failed: %s", run_id)
+                    errors.append({"run_id": run_id, "error": str(exc)})
+        reconciled, reconcile_errors = self._reconcile_stuck_runs(
+            durable_recoverable=True)
+        return {"enabled": True, "recovered": recovered,
+                "reconciled": reconciled,
+                "errors": errors + reconcile_errors}
+
+    def _reconcile_approved_segment(self, run: Dict[str, Any]) -> bool:
+        """审批已批准但分段未推进的崩溃窗对账。
+
+        apply_approval_decision 在决定提交后、推进分段前崩溃时，
+        run 停在审批节点、审批已 approved。此处补齐 step/variables
+        并推进到下一分段；正常等待（pending）与已推进（当前节点
+        非审批节点）返回 False 不动。
+        """
+        run_id = str(run["run_id"])
+        node_id = str(run.get("current_node_id") or "")
+        node = node_by_id(run["definition"], node_id) if node_id else None
+        if node is None or node["type"] not in APPROVAL_NODE_TYPES:
+            return False
+        approvals = [
+            item for item in self.store.list_approvals(run_id=run_id, limit=50)
+            if str(item.get("node_id") or "") == node_id
+        ]
+        approved = [a for a in approvals if a.get("status") == "approved"]
+        if not approved:
+            return False
+        approval = approved[-1]
+        outputs = {
+            "outcome": "approved",
+            "approval_id": approval["approval_id"],
+            "decided_by": approval.get("decided_by", ""),
+            "comment": approval.get("comment", ""),
+            "decided_at": approval.get("decided_at"),
+        }
+        variables = run.get("variables") or {}
+        if not isinstance(variables.get("steps"), dict):
+            variables["steps"] = {}
+        variables["steps"][node_id] = outputs
+        self.store.update_run_variables(run_id, variables)
+        step = self.store.get_step_by_node(run_id, node_id)
+        if step is not None and step["status"] != "completed":
+            self.store.finish_step(step["step_id"], status="completed", outputs=outputs)
+        next_id = _next_node_id(run["definition"], node, variables)
+        if next_id is None:
+            self.store.finish_run(run_id, status="completed", outcome="completed")
+            self._feed_workflow_retrospective(run_id)
+            return True
+        segment = int(run.get("durable_segment") or 0) + 1
+        self.store.set_run_durable_segment(
+            run_id, segment=segment, segment_start=next_id
+        )
+        self.store.mark_run_running(run_id, current_node_id=next_id)
+        thread = threading.Thread(
+            target=self._advance_thread,
+            args=(run_id, next_id),
+            name=f"workflow-{run_id}-reconcile",
+            daemon=True,
+        )
+        thread.start()
+        return True
+
+    def _assert_run_space(
+        self, run: Dict[str, Any], claimed_space_id: str
+    ) -> None:
+        claimed = str(claimed_space_id or "").strip()
+        if claimed and claimed != str(run.get("space_id") or ""):
+            raise DurableSpaceError(
+                f"run {run['run_id']} 不属于 Space {claimed!r}，"
+                "拒绝跨 Space 读取/续跑"
+            )
+
+    def recovery_status(
+        self, run_id: str, *, space_id: str = ""
+    ) -> Dict[str, Any]:
+        """run 级恢复状态（工作页契约的 engine 入口）。
+
+        Space 只认 store 记录；调用方声明的 space 与记录不符
+        直接拒绝。无 Space 身份的 run 如实报 no_space（未用
+        durable），不编 checkpoint 状态。
+        """
+        run = self.store.get_run(run_id)
+        if run is None:
+            raise StoreError(404, "run_not_found", f"运行实例不存在：{run_id}")
+        self._assert_run_space(run, space_id)
+        run_space = str(run.get("space_id") or "")
+        base: Dict[str, Any] = {
+            "run_id": run_id,
+            "space_id": run_space,
+            "run_status": run.get("status", ""),
+            "durable_state": str(run.get("durable_state") or ""),
+            "durable_enabled": durable_is_enabled(),
+            "segment": int(run.get("durable_segment") or 0),
+            "workflow_id": None,
+        }
+        if not self._is_durable_run(run):
+            state = (
+                "no_space"
+                if base["durable_state"] in ("no_space", "invalid_space")
+                else "disabled"
+            )
+            return {**base, "state": state}
+        status = durable_recovery_status(
+            space_id=run_space,
+            run_id=run_id,
+            db_dir=self._durable_db_dir_resolved(),
+        )
+        state = status["state"]
+        # store 是业务真相：run 已终态而 DBOS 分段状态还停在
+        # pending/not_started 只是 SUCCESS 落盘滞后（body 先写
+        # store 再返回），以 run 终态为准，不向工作页报假 pending。
+        if run["status"] in TERMINAL_RUN_STATUSES and state in (
+            "pending", "not_started",
+        ):
+            state = str(run["status"])
+        return {
+            **base,
+            "workflow_id": status["workflow_id"],
+            "segment": status.get("segment"),
+            "state": state,
+        }
+
+    def resume_run(
+        self, run_id: str, *, space_id: str = ""
+    ) -> Dict[str, Any]:
+        """手动重驱 durable run 当前分段（跨 Space 拒绝）。
+
+        只对 active durable 且非终态、非等待审批的 run 有效；
+        其余如实 409，不假装续跑。重驱幂等：已完成 attempt
+        凭 checkpoint 跳过。
+        """
+        run = self.store.get_run(run_id)
+        if run is None:
+            raise StoreError(404, "run_not_found", f"运行实例不存在：{run_id}")
+        self._assert_run_space(run, space_id)
+        if not self._is_durable_run(run):
+            raise StoreError(
+                409, "not_durable",
+                "该运行未启用 durable（无 Space 身份或未开启），不能 durable 续跑",
+            )
+        if run["status"] in TERMINAL_RUN_STATUSES:
+            raise StoreError(409, "run_finished", f"运行已结束（{run['status']}）")
+        if run["status"] == "waiting_approval":
+            if self._reconcile_approved_segment(run):
+                return self.store.get_run(run_id) or run
+            raise StoreError(
+                409, "waiting_approval", "运行在等审批决定，决定后自动续跑"
+            )
+        start = str(run.get("durable_segment_start") or "") or start_node_id(
+            run["definition"]
+        )
+        thread = threading.Thread(
+            target=self._advance_thread,
+            args=(run_id, start),
+            name=f"workflow-{run_id}-resume",
+            daemon=True,
+        )
+        thread.start()
+        return self.store.get_run(run_id) or run
+
     # ── 遍历 ────────────────────────────────────────────────
 
     def _walk(self, ctx: _RunContext, node_id: Optional[str]) -> None:
@@ -716,6 +1215,10 @@ class WorkflowRuntime:
                 raise NodeFailure("流程执行步数超过上限，疑似死循环", code="too_many_steps", retryable=False)
             if ctx.cancelled or ctx.run_id in self._cancelled:
                 raise RunCancelled("运行已取消")
+            if ctx.durable:
+                current = self.store.get_run(ctx.run_id)
+                if current is not None and current["status"] == "cancelled":
+                    raise RunCancelled("运行已取消")
             node = ctx.by_id.get(node_id)
             if node is None:
                 raise NodeFailure(f"节点不存在：{node_id}", code="invalid_graph", retryable=False)
@@ -735,67 +1238,174 @@ class WorkflowRuntime:
             node_id = _next_node_id(ctx.definition, node, ctx.variables)
 
     def _execute_with_retry(self, ctx: _RunContext, node: Dict[str, Any]) -> Dict[str, Any]:
+        """节点 attempt 循环：durable 与非 durable 共用同一实现。
+
+        每次 attempt 的结局先落成标记 dict（completed / failed /
+        waiting_approval / cancelled），循环再按标记决定重试、
+        挂起或抛出。durable 时 attempt 经 DBOS checkpoint 执行，
+        标记即 checkpoint 记录——恢复重放时已完成 attempt 直接
+        返回标记，不重跑节点；审批标记不抛进 step，审批语义
+        （_AwaitApproval）在循环层原样保留。非 durable 时直调，
+        行为与接线前一致。
+        """
         config = node.get("config") or {}
         retry = config.get("retry") if isinstance(config.get("retry"), dict) else {}
         max_attempts = max(1, min(5, int(retry.get("max_attempts") or 1)))
         backoff = max(0, min(120, int(retry.get("backoff_seconds") or 0)))
+        visit = ctx.next_visit(str(node["id"]))
         last_error: Optional[NodeFailure] = None
         for attempt in range(1, max_attempts + 1):
-            step = self.store.begin_step(
-                ctx.run_id,
-                node=node,
-                seq=ctx.next_seq(),
-                inputs=self._step_inputs(ctx, node),
-                attempt=attempt,
-            )
-            try:
-                outputs = self._execute_node(ctx, node, step)
-            except _AwaitApproval:
-                # 步骤已在 _request_approval 里落成 waiting_approval（先落步骤再建待办，
-                # 否则审批刚出现就被处理时会把 rejected 覆盖回 waiting）。
-                raise
-            except RunCancelled:
-                self.store.finish_step(step["step_id"], status="cancelled", error="运行已取消")
-                raise
-            except NodeFailure as exc:
-                self.store.finish_step(
-                    step["step_id"],
-                    status="failed",
-                    error=exc.message,
-                    error_code=exc.code,
+            inputs = self._step_inputs(ctx, node)
+            if ctx.durable and ctx.checkpoint is not None:
+                key = f"{node['id']}#{visit}#{attempt}"
+                marker = ctx.checkpoint(
+                    key,
+                    lambda: self._attempt_once(ctx, node, attempt, inputs),
                 )
-                last_error = exc
-                if not exc.retryable or attempt >= max_attempts:
-                    raise
-                _audit(
-                    "workflow.step.retry",
-                    principal_id=ctx.run.get("submitted_by", ""),
-                    outcome="failure",
-                    details={
-                        "run_id": ctx.run_id,
-                        "node_id": node["id"],
-                        "attempt": attempt,
-                        "error": exc.message,
-                    },
-                    correlation_id=ctx.run_id,
-                )
-                if backoff:
-                    self._sleep(backoff)
-                continue
-            except Exception as exc:  # noqa: BLE001 - 未预期异常也要落到步骤上
-                failure = NodeFailure(f"节点执行异常：{exc}", code="node_exception", retryable=False)
-                self.store.finish_step(
-                    step["step_id"],
-                    status="failed",
-                    error=failure.message,
-                    error_code=failure.code,
-                )
-                raise failure
             else:
-                return self.store.finish_step(
-                    step["step_id"], status="completed", outputs=outputs
-                ).get("outputs", outputs)
+                marker = self._attempt_once(ctx, node, attempt, inputs)
+            status = str(marker.get("status") or "")
+            if status == "completed":
+                return dict(marker.get("outputs") or {})
+            if status == "waiting_approval":
+                raise _AwaitApproval(
+                    str(marker.get("approval_id") or ""),
+                    str(marker.get("step_id") or ""),
+                    str(marker.get("node_id") or node["id"]),
+                )
+            if status == "cancelled":
+                raise RunCancelled(str(marker.get("message") or "运行已取消"))
+            failure = NodeFailure(
+                str(marker.get("message") or "节点执行失败"),
+                code=str(marker.get("code") or "node_failed"),
+                retryable=bool(marker.get("retryable", True)),
+            )
+            last_error = failure
+            if not failure.retryable or attempt >= max_attempts:
+                raise failure
+            _audit(
+                "workflow.step.retry",
+                principal_id=ctx.run.get("submitted_by", ""),
+                outcome="failure",
+                details={
+                    "run_id": ctx.run_id,
+                    "node_id": node["id"],
+                    "attempt": attempt,
+                    "error": failure.message,
+                },
+                correlation_id=ctx.run_id,
+            )
+            if backoff:
+                if ctx.durable and ctx.durable_sleep is not None:
+                    ctx.durable_sleep(backoff)
+                else:
+                    self._sleep(backoff)
         raise last_error or NodeFailure("节点执行失败", code="node_failed")
+
+    def _attempt_once(
+        self,
+        ctx: _RunContext,
+        node: Dict[str, Any],
+        attempt: int,
+        inputs: Dict[str, Any],
+    ) -> Dict[str, Any]:
+        """单次 attempt：落 step 记录、执行节点、落结局标记。
+
+        durable 时先查 store 幂等：同 inputs 的已完成/已失败/
+        等审批 step 直接返回记录结局——关掉「step 已落 store、
+        checkpoint 未提交」崩溃窗的重跑/重复审批。store 是
+        业务真相，checkpoint 只是凭据，两处任一在位都不重跑。
+        """
+        if ctx.durable:
+            existing = self.store.get_step_by_node(ctx.run_id, str(node["id"]))
+            if existing is not None and existing.get("inputs") == inputs:
+                if existing["status"] == "completed":
+                    return {
+                        "status": "completed",
+                        "outputs": dict(existing.get("outputs") or {}),
+                    }
+                if existing["status"] == "failed" and int(
+                    existing.get("attempt") or 0
+                ) == attempt:
+                    retryable = existing.get("retryable")
+                    return {
+                        "status": "failed",
+                        "message": str(existing.get("error") or "节点执行失败"),
+                        "code": str(existing.get("error_code") or "node_failed"),
+                        "retryable": True if retryable is None else bool(retryable),
+                    }
+                if existing["status"] == "waiting_approval":
+                    pending = [
+                        item
+                        for item in self.store.list_approvals(
+                            run_id=ctx.run_id, limit=50
+                        )
+                        if str(item.get("node_id") or "") == str(node["id"])
+                        and item.get("status") == "pending"
+                    ]
+                    if pending:
+                        return {
+                            "status": "waiting_approval",
+                            "approval_id": pending[-1]["approval_id"],
+                            "step_id": existing["step_id"],
+                            "node_id": str(node["id"]),
+                        }
+        step = self.store.begin_step(
+            ctx.run_id,
+            node=node,
+            seq=ctx.next_seq(),
+            inputs=inputs,
+            attempt=attempt,
+        )
+        try:
+            outputs = self._execute_node(ctx, node, step)
+        except _AwaitApproval as exc:
+            # 步骤已在 _request_approval 里落成 waiting_approval（先落步骤再建待办，
+            # 否则审批刚出现就被处理时会把 rejected 覆盖回 waiting）。
+            return {
+                "status": "waiting_approval",
+                "approval_id": exc.approval_id,
+                "step_id": exc.step_id,
+                "node_id": exc.node_id,
+            }
+        except RunCancelled as exc:
+            self.store.finish_step(step["step_id"], status="cancelled", error="运行已取消")
+            return {"status": "cancelled", "message": str(exc) or "运行已取消"}
+        except NodeFailure as exc:
+            self.store.finish_step(
+                step["step_id"],
+                status="failed",
+                error=exc.message,
+                error_code=exc.code,
+                retryable=exc.retryable,
+            )
+            return {
+                "status": "failed",
+                "message": exc.message,
+                "code": exc.code,
+                "retryable": exc.retryable,
+            }
+        except Exception as exc:  # noqa: BLE001 - 未预期异常也要落到步骤上
+            failure = NodeFailure(f"节点执行异常：{exc}", code="node_exception", retryable=False)
+            self.store.finish_step(
+                step["step_id"],
+                status="failed",
+                error=failure.message,
+                error_code=failure.code,
+                retryable=False,
+            )
+            return {
+                "status": "failed",
+                "message": failure.message,
+                "code": failure.code,
+                "retryable": False,
+            }
+        return {
+            "status": "completed",
+            "outputs": self.store.finish_step(
+                step["step_id"], status="completed", outputs=outputs
+            ).get("outputs", outputs),
+        }
 
     def _step_inputs(self, ctx: _RunContext, node: Dict[str, Any]) -> Dict[str, Any]:
         config = node.get("config") or {}
@@ -899,6 +1509,18 @@ class WorkflowRuntime:
         if not operation:
             operation = f"运行流程「{ctx.definition.get('name', '')}」到节点「{node.get('name', '')}」"
         reason = str(config.get("reason") or "").strip() or "流程在此节点需要人工确认，未通过则终止。"
+        # 同 run+node 已有 pending 待办则复用，绝不重复创建：
+        # durable checkpoint 提交窗崩溃重放、非 durable 重入都走此闸。
+        pending = [
+            item
+            for item in self.store.list_approvals(run_id=ctx.run_id, limit=50)
+            if str(item.get("node_id") or "") == str(node["id"])
+            and item.get("status") == "pending"
+        ]
+        if pending:
+            approval = pending[-1]
+            self.store.set_run_waiting_approval(ctx.run_id, node["id"])
+            raise _AwaitApproval(approval["approval_id"], step["step_id"], node["id"])
         approval = self.store.create_approval(
             run_id=ctx.run_id,
             step_id=step["step_id"],
@@ -911,6 +1533,7 @@ class WorkflowRuntime:
             submitted_by=str(ctx.run.get("submitted_by") or ""),
             owner_account_id=str(ctx.run.get("owner_account_id") or ""),
             timeout_seconds=int(config.get("timeout_seconds") or 0),
+            space_id=ctx.space_id,
         )
         self.store.set_run_waiting_approval(ctx.run_id, node["id"])
         _audit(
@@ -962,7 +1585,18 @@ class WorkflowRuntime:
         )
         try:
             with ThreadPoolExecutor(max_workers=min(8, len(targets))) as pool:
-                futures = [pool.submit(self._run_branch, ctx, target) for target in targets]
+                if ctx.durable:
+                    # DBOS step 上下文经 contextvar 传播到分支线程，
+                    # 否则分支内 checkpoint 找不到分段上下文。
+                    futures = [
+                        pool.submit(
+                            contextvars.copy_context().run,
+                            self._run_branch, ctx, target,
+                        )
+                        for target in targets
+                    ]
+                else:
+                    futures = [pool.submit(self._run_branch, ctx, target) for target in targets]
                 for future in futures:
                     results.append(future.result())
         except Exception as exc:  # noqa: BLE001
@@ -1129,6 +1763,29 @@ class WorkflowRuntime:
                     "approval_already_decided",
                     f"该审批已是 {current['status']}，不能重复处理",
                 )
+            if str(current.get("kind") or "") == "ai_gate":
+                # B21 single ledger, separate counting authority: gate
+                # rows live in workflow_approvals but only
+                # ProbationGate.decide may decide them (streak/promotion
+                # counting). Direct engine decision would bypass it.
+                raise StoreError(
+                    409,
+                    "gate_approval_not_decidable_here",
+                    "闸门审批（apr_*）请走 /v1/gate-approvals 决定，"
+                    "本面不直批（试用期计数不绕过）",
+                )
+            if str(current.get("kind") or "") == "host_command":
+                # B21 remainder: host-command rows live in the same
+                # ledger but only ApprovalInterface may decide them
+                # (request fingerprint + one-shot consume + no
+                # self-approval). Direct engine decision would mint
+                # a grant the broker never fingerprint-matches.
+                raise StoreError(
+                    409,
+                    "host_approval_not_decidable_here",
+                    "主机命令审批请走主机命令批准入口决定，"
+                    "本面不直批（指纹/一次性消费不绕过）",
+                )
             run_id = str(current["run_id"] or "")
             node_id = str(current["node_id"] or "")
             step_id = str(current["step_id"] or "")
@@ -1242,6 +1899,44 @@ class WorkflowRuntime:
                             "skill draft decision error stamp failed: %s",
                             approval_id,
                         )
+            # V3-V10 收口分片 B：review escalate 裁决回落任务账本
+            # （批准=完成/拒绝=打回 running，清 human_hold）；进化
+            # 高风险 deploy 发布门裁决回落 EvolutionEngine（批准才
+            # 真应用，拒绝不应用）。决定与审计已提交，应用失败只
+            # 留痕不回滚审批（同 skill_draft 先例），任务/实验保持
+            # 原态可重试，绝不假装已推进。
+            _kind = str(current.get("kind") or "")
+            _ref = str(current.get("ref_id") or "")
+            if _kind in ("review_escalation", "task_review") and _ref:
+                try:
+                    from src.gateway.review_orchestration import (
+                        apply_escalation_decision,
+                    )
+
+                    result["review_escalation"] = apply_escalation_decision(
+                        _ref, decision=decision, decided_by=decided_by,
+                        approval_id=approval_id, comment=comment,
+                        space_id=str(current.get("space_id") or ""))
+                except Exception as exc:  # noqa: BLE001 - 留痕不回滚决定
+                    logger.exception(
+                        "review escalation apply failed: %s", approval_id)
+                    result["review_escalation_error"] = (
+                        f"{type(exc).__name__}: {exc}")
+            if _kind == "evolution_deploy" and _ref:
+                try:
+                    from src.gateway.evolution_api import (
+                        apply_deploy_gate_decision,
+                    )
+
+                    result["evolution_deploy"] = apply_deploy_gate_decision(
+                        _ref, decision=decision, decided_by=decided_by,
+                        approval_id=approval_id, comment=comment)
+                except Exception as exc:  # noqa: BLE001 - 留痕不回滚决定
+                    logger.exception(
+                        "evolution deploy gate apply failed: %s",
+                        approval_id)
+                    result["evolution_deploy_error"] = (
+                        f"{type(exc).__name__}: {exc}")
             return result
         run = self.store.get_run(run_id)
         if run is None:
@@ -1296,6 +1991,12 @@ class WorkflowRuntime:
             result["audit"] = audit
             return result
         self.store.mark_run_running(run_id, current_node_id=next_id)
+        if self._is_durable_run(run):
+            self.store.set_run_durable_segment(
+                run_id,
+                segment=int(run.get("durable_segment") or 0) + 1,
+                segment_start=next_id,
+            )
         thread = threading.Thread(
             target=self._advance_thread,
             args=(run_id, next_id),
@@ -1406,6 +2107,15 @@ class WorkflowRuntime:
         _publish_event(
             "workflow.run.cancelled", {"run_id": run_id, "reason": reason}, correlation_id=run_id
         )
+        if self._is_durable_run(run) and durable_is_enabled():
+            # store 已是取消真相；DBOS 分段取消是 best-effort，
+            # 在途 attempt 返回后 body 终态守卫也不会覆写。
+            cancel_durable_segment(
+                space_id=str(run.get("space_id") or ""),
+                run_id=run_id,
+                segment=int(run.get("durable_segment") or 0),
+                db_dir=self._durable_db_dir_resolved(),
+            )
         return self.store.get_run(run_id) or run
 
     # ── 失败收尾 ────────────────────────────────────────────

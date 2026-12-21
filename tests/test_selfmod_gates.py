@@ -24,7 +24,7 @@ from src.selfmod.gates import (
     _execute,
     console_build_gate,
     packaging_dry_run_gate,
-    verify_console_provenance,
+    verify_frontend_build,
 )
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -148,30 +148,24 @@ def test_drill_workspace_without_spec_marks_all_gates_skip(tmp_path: Path) -> No
 
 
 # ----------------------------------------------------------------------
-# G6：只放行控制台构建 + 产物同源校验；G7：打包面继续关闭
+# G6：只放行现行前端构建 + 产物在位校验；G7：打包面继续关闭
 # ----------------------------------------------------------------------
 def _console_repo(tmp_path: Path, build_body: str) -> Path:
-    """造一个带最小控制台与真实 provenance 模块的临时仓库。"""
+    """造一个带最小 frontend 的临时仓库（console 退役改指）。"""
     root = _repo(tmp_path)
-    console = root / "console-src"
-    console.mkdir(parents=True)
-    (console / "package.json").write_text(
+    frontend = root / "frontend"
+    frontend.mkdir(parents=True)
+    (frontend / "package.json").write_text(
         json.dumps(
             {
-                "name": "demo-console",
+                "name": "demo-frontend",
                 "version": "1.2.3",
-                "scripts": {"build": "node build.js", "test": "node -e \"process.exit(0)\"", "lint": "node -e \"process.exit(0)\""},  # 0.4.6 G6 扩为 build+test+lint 三连，fixture 须齐三脚本
+                "scripts": {"build:islands": "node build.js", "typecheck": "node -e \"process.exit(0)\""},
             }
         ),
         encoding="utf-8",
     )
-    (console / "build.js").write_text(build_body, encoding="utf-8")
-    packaging = root / "packaging"
-    packaging.mkdir()
-    shutil.copy2(
-        REPO_ROOT / "packaging" / "console_provenance.py",
-        packaging / "console_provenance.py",
-    )
+    (frontend / "build.js").write_text(build_body, encoding="utf-8")
     return root
 
 
@@ -181,47 +175,38 @@ def _cmd_runner(root: Path):
     )
 
 
-# fixture 的 build.js 在 console-src 内执行（npm --prefix 的 cwd），
-# 故产物写到上级目录 console-next/（与真实 vite outDir 一致）。
+# fixture 的 build.js 在 frontend 内执行（npm --prefix 的 cwd），
+# 故产物写到上级目录 ui2-clean/（与真实 build:islands 一致）。
 _BUILD_OK = (
     "const fs=require('fs');"
-    "fs.mkdirSync('../console-next',{recursive:true});"
-    "fs.writeFileSync('../console-next/index.html','<html>ok</html>');"
-    "fs.writeFileSync('../console-next/app.js','console.log(1)');"
+    "fs.mkdirSync('../ui2-clean/assets',{recursive:true});"
+    "fs.writeFileSync('../ui2-clean/index.html','<html>ok</html>');"
+    "fs.writeFileSync('../ui2-clean/assets/app.js','console.log(1)');"
 )
 _BUILD_EMPTY = "console.log('no dist produced');"
 
 
-def test_g6_passes_console_build_when_provenance_matches(tmp_path: Path) -> None:
+def test_g6_passes_frontend_build_when_output_present(tmp_path: Path) -> None:
     root = _console_repo(tmp_path, _BUILD_OK)
 
     gate = console_build_gate(
-        ["console-src/src/App.tsx"], root, _cmd_runner(root)
+        ["frontend/src/workbench/locales/en.json"], root, _cmd_runner(root)
     )
 
     assert gate.status == "pass", gate.reason
-    meta = json.loads(
-        (root / "console-next" / "console-build.json").read_text(
-            encoding="utf-8"
-        )
-    )
-    assert meta["schema"] == "jarvis.console-build/1"
-    assert meta["source_sha256"]
-    assert meta["files_sha256"]
-    assert meta["command"] == "node console-src/scripts/stage.mjs"
-    ok, reason = verify_console_provenance(root)
+    ok, reason = verify_frontend_build(root)
     assert ok, reason
 
 
-def test_g6_fails_when_build_produces_no_dist(tmp_path: Path) -> None:
+def test_g6_fails_when_build_produces_no_output(tmp_path: Path) -> None:
     root = _console_repo(tmp_path, _BUILD_EMPTY)
 
     gate = console_build_gate(
-        ["console-src/src/App.tsx"], root, _cmd_runner(root)
+        ["frontend/src/workbench/locales/en.json"], root, _cmd_runner(root)
     )
 
     assert gate.status == "fail"
-    assert "console-next/index.html" in gate.reason
+    assert "ui2-clean/index.html" in gate.reason
 
 
 def test_g6_skips_when_no_frontend_change(tmp_path: Path) -> None:
@@ -250,7 +235,7 @@ def test_g7_rejects_packaging_artifact_paths() -> None:
 
 def test_g7_skips_frontend_change_because_packaging_face_untouched() -> None:
     """前端改动只归 G6；G7 不得因此变成整条提案的总闸。"""
-    gate = packaging_dry_run_gate(["console-src/src/App.tsx"])
+    gate = packaging_dry_run_gate(["frontend/src/workbench/x.tsx"])
     assert gate.status == "skip"
     assert gate.not_applicable is True
     assert "不适用" in gate.reason

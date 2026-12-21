@@ -68,7 +68,7 @@ def _emit_exec_alert(
     )
     # Real dispatch: write to the alerts store (AlertStore.emit_alert). That
     # call now persists the alert AND delivers it through the configured sink(s)
-    # (console log + webhook when JARVIS_ALERT_WEBHOOK is set). No stub — the
+    # (console log + Apprise notify when JARVIS_NOTIFY_URLS / legacy JARVIS_ALERT_WEBHOOK is set). No stub — the
     # store path is what actually persists and pages. The console log is emitted
     # by ConsoleLogSink so every alert (not just execution ones) is surfaced.
     emit_alert(alert)

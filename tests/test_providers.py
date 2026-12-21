@@ -4,9 +4,8 @@
 - 无 ``AI_PROVIDER_TYPE``（os.environ 与 .env 均无）时默认 MockProvider
   （不触发假 key 网络调用）
 - 默认 model 为 ``mock-model``（非占位符 ``[REDACTED]``）
-- 显式指定 type 时仍按 env 生效（openai -> OpenAIProvider）
-- ``.env`` 文件兜底：os.environ 未设置时经 ConfigManager 读 ``.env``
-  （优先级：os.environ > .env > 默认；见 ``_provider_env``）
+- B23 env 兜底真清：env/.env 只作一次性迁移源迁入注册表后生效，
+  运行期不直读 env 凭证（迁移标记防删后复活）
 - ``OpenAIProvider`` 的 ``OPENAI_BASE_URL`` / ``OPENAI_PROXY`` 同样走
   ``_provider_env``（回归：原先只读 os.environ，写在 ``.env`` 里不生效）
 - ``AI_PROVIDER_TIMEOUT`` 可选覆盖超时；非法值回落默认并打印提示
@@ -69,6 +68,7 @@ def test_get_provider_default_model_not_placeholder(monkeypatch):
 
 def test_get_provider_respects_explicit_type(monkeypatch):
     _isolate(monkeypatch, env={"AI_PROVIDER_TYPE": "openai", "AI_PROVIDER_MODEL": "gpt-4o-mini"})
+    monkeypatch.setenv("JARVIS_MODEL_CONFIG_MIGRATE", "1")
     from src.ai.providers import OpenAIProvider, get_provider, reset_provider
 
     reset_provider()
@@ -123,7 +123,7 @@ def test_provider_env_config_manager_unavailable(monkeypatch):
 
 
 def test_get_provider_reads_dotenv(monkeypatch):
-    """.env 兜底端到端：os.environ 未设置时按 .env 的 ollama 配置实例化。"""
+    """.env 迁移端到端：os.environ 未设置时 .env 配置迁入注册表后实例化。"""
     _isolate(
         monkeypatch,
         dotenv={
@@ -131,6 +131,7 @@ def test_get_provider_reads_dotenv(monkeypatch):
             "AI_PROVIDER_MODEL": "qwen2.5:3b",
         },
     )
+    monkeypatch.setenv("JARVIS_MODEL_CONFIG_MIGRATE", "1")
     from src.ai.providers import OllamaProvider, get_provider, reset_provider
 
     reset_provider()
@@ -259,9 +260,8 @@ def test_openai_redirect_maps_to_neutral_error(monkeypatch):
 def test_ollama_redirect_is_not_followed(monkeypatch):
     """Ollama 路径同样不跟随重定向，且错误消息中性。"""
     _isolate(monkeypatch)
-    import requests
-
     from src.ai.providers import OllamaProvider, ProviderHTTPError
+    from src.common import http_client
 
     captured = {}
 
@@ -269,18 +269,19 @@ def test_ollama_redirect_is_not_followed(monkeypatch):
         status_code = 302
         text = "Found: http://169.254.169.254/latest/meta-data/"
 
-    def _fake_post(url, **kwargs):
+    def _fake_post(method, url, **kwargs):
         captured["url"] = url
         captured.update(kwargs)
         return _Response()
 
-    monkeypatch.setattr(requests, "post", _fake_post)
+    monkeypatch.setattr(http_client, "http_request", _fake_post)
     p = OllamaProvider(
         name="o", model="qwen2.5:3b", base_url="http://127.0.0.1:11434", timeout=5
     )
     with pytest.raises(ProviderHTTPError) as exc_info:
         p.generate("hi")
-    assert captured["allow_redirects"] is False
+    assert captured["follow_redirects"] is False
+    assert captured["trust_env"] is False
     assert "重定向" in str(exc_info.value)
     assert "169.254" not in str(exc_info.value)
 
@@ -349,9 +350,8 @@ def test_openai_public_endpoint_still_generates(monkeypatch):
 def test_ollama_successful_response_still_returned(monkeypatch):
     """Ollama 正常 200 不受重定向策略影响，仍照常返回正文。"""
     _isolate(monkeypatch)
-    import requests
-
     from src.ai.providers import OllamaProvider
+    from src.common import http_client
 
     captured = {}
 
@@ -362,29 +362,31 @@ def test_ollama_successful_response_still_returned(monkeypatch):
         def json(self):
             return {"response": "pong", "prompt_eval_count": 1, "eval_count": 1}
 
-    def _fake_post(url, **kwargs):
+    def _fake_post(method, url, **kwargs):
         captured["url"] = url
         captured.update(kwargs)
         return _Response()
 
-    monkeypatch.setattr(requests, "post", _fake_post)
+    monkeypatch.setattr(http_client, "http_request", _fake_post)
     p = OllamaProvider(
         name="o", model="qwen2.5:3b", base_url="http://127.0.0.1:11434", timeout=5
     )
     assert p.generate("ping") == "pong"
-    assert captured["allow_redirects"] is False
+    assert captured["follow_redirects"] is False
 
 
 def test_provider_timeout_env_applied(monkeypatch):
-    """``AI_PROVIDER_TIMEOUT`` 可选覆盖默认超时（慢上游需要更久）。"""
+    """``AI_PROVIDER_TIMEOUT`` 随 env 迁移入记录（慢上游需要更久）。"""
     _isolate(
         monkeypatch,
         env={
             "AI_PROVIDER_TYPE": "openai",
+            "AI_PROVIDER_MODEL": "gpt-4o-mini",
             "AI_PROVIDER_KEY": "sk-test",
             "AI_PROVIDER_TIMEOUT": "240",
         },
     )
+    monkeypatch.setenv("JARVIS_MODEL_CONFIG_MIGRATE", "1")
     from src.ai.providers import get_provider, reset_provider
 
     reset_provider()
@@ -396,15 +398,17 @@ def test_provider_timeout_env_applied(monkeypatch):
 
 def test_provider_timeout_env_invalid_keeps_default(monkeypatch, caplog):
     """非法值不静默改行为：回落类默认超时，并在日志里留下提示（不抛异常）。"""
-    caplog.set_level("WARNING", logger="jarvis.ai.providers")
+    caplog.set_level("WARNING")
     _isolate(
         monkeypatch,
         env={
             "AI_PROVIDER_TYPE": "openai",
+            "AI_PROVIDER_MODEL": "gpt-4o-mini",
             "AI_PROVIDER_KEY": "sk-test",
             "AI_PROVIDER_TIMEOUT": "not-a-number",
         },
     )
+    monkeypatch.setenv("JARVIS_MODEL_CONFIG_MIGRATE", "1")
     from src.ai.providers import get_provider, reset_provider
 
     reset_provider()

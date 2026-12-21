@@ -3,7 +3,9 @@
 This module sits on top of the existing Security and Trust kernels and adds
 the *governance* surface that the master spec requires:
 
-§70 Trust Engine       -> ReputationEngine (reputation ranking + delegation rec)
+§70 Trust Engine       -> 信誉/选人唯一权威已迁任务市场（task_ledger 投影 +
+                          rate_judgement + TeamOrchestrator 选人）；本模块
+                          不再手写 reputation ranking（2026-12-19 删旧）
 §71 Threat Model       -> ThreatCategory / ThreatFinding / ThreatDetector
 §72 Security Chain     -> SecurityChain (detect -> block -> audit)
 §82 Emergency Control  -> EmergencyControl (kill-switch)
@@ -26,7 +28,6 @@ from enum import Enum
 from typing import Any, Callable, Dict, List, Optional
 
 from src.kernels.security import get_security_engine
-from src.kernels.trust import get_trust_manager, TrustScope
 from .observability import observe
 
 
@@ -403,43 +404,6 @@ class EmergencyControl:
 
 
 # ---------------------------------------------------------------------------
-# §70 Trust Engine : reputation ranking + delegation recommendation
-# ---------------------------------------------------------------------------
-class ReputationEngine:
-    """Reputation services built on the Trust Kernel (§70)."""
-
-    def __init__(self, trust_manager=None):
-        self._trust = trust_manager or get_trust_manager()
-
-    def rank(self, agent_ids: List[str]) -> List[str]:
-        """Return *agent_ids* sorted by trust score descending, excluding any
-        revoked agent. Agents with no stored score sort as 0.0."""
-        scored: List[tuple] = []
-        for aid in agent_ids:
-            if self._trust.is_revoked(aid):
-                continue
-            score = self._trust.get_score(aid, TrustScope.L0)
-            value = score.score if score is not None else 0.0
-            scored.append((aid, value))
-        scored.sort(key=lambda t: (-t[1], t[0]))
-        return [aid for aid, _ in scored]
-
-    def recommend(
-        self, agent_ids: List[str], task_difficulty: str = "medium"
-    ) -> Optional[str]:
-        """Recommend the highest-trust, non-revoked agent for a task.
-
-        *task_difficulty* is retained for transparency; the deterministic rule
-        is "highest trust score among non-revoked agents". Returns None when no
-        eligible agent remains.
-        """
-        ranked = self.rank(agent_ids)
-        if not ranked:
-            return None
-        return ranked[0]
-
-
-# ---------------------------------------------------------------------------
 # Module-level singletons
 # ---------------------------------------------------------------------------
 _global_emergency: Optional[EmergencyControl] = None
@@ -464,8 +428,3 @@ def get_threat_detector() -> ThreatDetector:
 def get_security_chain() -> SecurityChain:
     """Convenience factory for a SecurityChain bound to the global kernels."""
     return SecurityChain()
-
-
-def get_reputation_engine() -> ReputationEngine:
-    """Convenience factory for a ReputationEngine bound to the Trust Kernel."""
-    return ReputationEngine()

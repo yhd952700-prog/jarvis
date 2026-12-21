@@ -7,7 +7,8 @@
 写同一份 SQLite（对话、审计、模型配置、提醒队列）。SQLite 一个库只能容一个
 写者，两个进程同时写——表现是随机的 ``database is locked``、审计链写坏、提醒重复，而且用户完全看不出根因。
 
-这里用**操作系统级文件锁**（Windows ``msvcrt`` / POSIX ``fcntl``）：
+这里用**操作系统级文件锁**（portalocker 为唯一 OS 文件锁原语权威，
+2026-12-19 全球扩展第六批分片 B 真替换手写平台分支）：
 进程活着就持有，进程被杀/崩溃时由内核自动释放，不会留下"僵尸锁"。
 
 两个锁文件：
@@ -23,9 +24,10 @@ from __future__ import annotations
 
 import json
 import os
-import sys
 from pathlib import Path
 from typing import Any, Dict, Optional
+
+import portalocker
 
 from .env_compat import get_env
 
@@ -123,10 +125,13 @@ class InstanceLock:
         try:
             if os.fstat(fd).st_size == 0:
                 os.write(fd, b"0")
-            self._lock_fd(fd)
-        except OSError as exc:
+            portalocker.lock(fd, portalocker.LOCK_EX | portalocker.LOCK_NB)
+        except portalocker.AlreadyLocked as exc:
             os.close(fd)
-            if _is_contended(exc):
+            raise InstanceLockBusy(self.read_holder()) from exc
+        except (portalocker.LockException, OSError) as exc:
+            os.close(fd)
+            if isinstance(exc, OSError) and _is_contended(exc):
                 raise InstanceLockBusy(self.read_holder()) from exc
             raise InstanceGuardUnavailable(
                 f"无法锁定 {self._lock_path}（{exc}）。已拒绝启动，避免两个进程"
@@ -139,8 +144,8 @@ class InstanceLock:
         if fd is None:
             return
         try:
-            self._unlock_fd(fd)
-        except OSError:
+            portalocker.unlock(fd)
+        except (portalocker.LockException, OSError):
             pass
         try:
             os.close(fd)
@@ -202,39 +207,13 @@ class InstanceLock:
         self.release()
         return None
 
-    # ------------------------------------------------------------------
-    # OS 原语
-    # ------------------------------------------------------------------
-    @staticmethod
-    def _lock_fd(fd: int) -> None:
-        if sys.platform == "win32":
-            import msvcrt
-
-            os.lseek(fd, 0, os.SEEK_SET)
-            msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
-        else:
-            import fcntl
-
-            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-
-    @staticmethod
-    def _unlock_fd(fd: int) -> None:
-        if sys.platform == "win32":
-            import msvcrt
-
-            os.lseek(fd, 0, os.SEEK_SET)
-            msvcrt.locking(fd, msvcrt.LK_UNLCK, 1)
-        else:
-            import fcntl
-
-            fcntl.flock(fd, fcntl.LOCK_UN)
-
 
 def _is_contended(exc: OSError) -> bool:
     """区分「锁被别的进程拿着」与「目录/权限不可用」。
 
-    Windows ``msvcrt.locking`` 在锁冲突时抛 ``OSError``，``errno`` 是 13
-    （EACCES），``winerror`` 是 33；POSIX ``flock`` 是 EAGAIN/EWOULDBLOCK。
+    锁冲突本身由 portalocker 翻译成 ``AlreadyLocked``；这里只兜占位字节
+    写入等裸 ``OSError``（Windows 上写被锁字节抛 EACCES/winerror 33，
+    POSIX 上是 EAGAIN/EWOULDBLOCK）。
     """
     winerror = getattr(exc, "winerror", None)
     if winerror in (32, 33):

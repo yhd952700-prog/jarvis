@@ -8,24 +8,137 @@
 #      数据放到 D:\JarvisData（无 D 盘时 %LOCALAPPDATA%\Jarvis\data），
 #      建桌面 / 开始菜单快捷方式；首次启动弹出设置向导（数据目录、管理员账号、模型）。
 # 不含任何模型 Key：Key 由你在首次向导里自己填，加密存在数据目录，安装器不写 Key。
-# 卸载：直接删除程序目录即可，数据目录默认保留（删程序不会删数据）。
+# 卸载：zip 面无卸载器，手动卸载请按 ISS/NSI 卸载器的同序做
+#      （第七十二批 C），数据目录默认保留（删程序不会删数据）：
+#      1) 先退出托盘里的贾维斯停服（第九十六批 C，同 ISS/NSI
+#         卸载器停不干净中止口径）：托盘/网关停不干净时不要
+#         继续删程序目录，锁文件残骸会留下能直接登录的残留；
+#         先退出托盘确认停干净，再在程序目录里运行
+#         runtime\python.exe -m src.desktop autostart disable
+#         --root <程序目录> 关闭开机自启（HKCU Run 的 JarvisAIOS
+#         值指向程序目录里的 pythonw.exe，不关则每次登录报错）；
+#      2) 运行程序目录 signing\移除测试证书.cmd 移除自有测试证书
+#         （只删工具自己装入的；工具与所有权记录都在程序目录里，
+#         删掉程序目录后就无法再干净移除，证书会一直被信任）；
+#         移除后请确认测试证书已移除（工具报告完成，第九十九批 C，
+#         同 ISS/NSI 卸载器移除失败中止口径）：移除失败时不要删除
+#         程序目录——证书仍被本机信任，先处理失败原因并重试移除
+#         成功，再继续第 3 步；
+#      3) 先记下程序目录 data-dir.txt 里的数据目录位置（第 6 步
+#         要用），再直接删除程序目录；删完请确认程序目录已完全删除
+#         （第九十八批 C，同 ISS 残留清单/NSI 删后复核）：目录仍在
+#         说明有文件被锁、运行文件与签名工具可能残留，切勿以为
+#         已卸载干净，请重启电脑后手动删除该目录；
+#      4) 删除桌面与开始菜单里指向已删程序目录的快捷方式：
+#         桌面 Jarvis.lnk 与「Jarvis · 贾维斯.lnk」两名（用户
+#         桌面与公共桌面）、开始菜单顶层 Jarvis.lnk 与 Jarvis
+#         组已知链（用户开始菜单与公共开始菜单，第一百零
+#         二批 C，同 ISS/NSI 已知链双位置同删）；删完请
+#         确认快捷方式已完全删除（同 ISS 残留清单/NSI 删
+#         后复核）：仍
+#         有残留说明文件被锁或无权限、死链仍指向已删程序
+#         目录，切勿以为已清除，请重启电脑后手动删除以上
+#         快捷方式。再删除登记
+#         HKCU\Software\LIUHAO GLOBAL\Jarvis（InstallDir/Version/
+#         DataDir 三值）与 HKCU\Environment 的 JARVIS_UPGRADE_*
+#         三个升级环境值（ISS/NSI 卸载器会自动删这些）；删完请
+#         确认登记已完全删除（第一百零七批 C，同 ISS/NSI 卸载
+#         登记残留汇总）：仍有残留说明注册表权限被拒、应用和
+#         功能可能留指向已删目录的孤儿入口，切勿以为已清除，
+#         请手动删除以上登记；
+#      5) 数据目录里的 desktop\auto-login.bin（DPAPI 加密的本机
+#         免密登录口令）与 desktop\auto-login-consent.json（免密
+#         同意记录，及同名 .tmp 残件）也请一并删除，否则保留数据
+#         重装会静默恢复免密登录（ISS/NSI 卸载器无条件自动删
+#         这一族，第七十一批 C）；删完请确认这一族已完全删除
+#         （第一百批 C，同 ISS 残留清单/NSI 删后复核）：仍有
+#         残留说明文件被锁、保留数据重装会静默恢复免密登录，
+#         切勿以为已清除，请重启电脑后手动删除该族文件；
+#         数据目录里的运行痕迹也请一并删除（第一百零一批 C，
+#         ISS/NSI 卸载器无条件自动删）：run\instance.json
+#         （含 pid 与地址）、config\current_url.txt（上次
+#         控制台地址）、.jarvis-startup-probe-*（启动探针）；
+#         数据目录就是 %LOCALAPPDATA%\Jarvis\data 时，再删
+#         上一级的 logs\bootstrap.log 轮转族（本体/.1/.2/
+#         .lock/.rolltmp-*，可能含堆栈与路径）与 desktop.json
+#         （上次选中的数据目录）。删完请确认运行痕迹已完全删除
+#         （同 ISS 残留清单/NSI 删后复核）：仍有残留说明
+#         文件被锁、「上次怎么登录、数据在哪」仍写在磁盘上，
+#         切勿以为已清除，请重启电脑后手动删除以上文件；
+#      6) 是否同时删除数据目录由你决定（第九十五批 C，同
+#         ISS/NSI 卸载询问）：默认保留、重装可继续使用；要
+#         干净移除时，先核对第 3 步记下的数据目录确属这份
+#         副本（里面有账号库、JWT 签名密钥、模型主密钥与
+#         模型 Key 密文），连续两次确认后再整目录删除，
+#         删后永久无法恢复。删完请确认数据目录已完全删除
+#         （第九十七批 C，同 ISS/NSI 删后复核）：目录仍在说明
+#         有文件被锁、密钥/Key 密文可能残留，切勿以为已清除，
+#         请重启电脑后手动删除该目录。
 
 [CmdletBinding()]
 param(
   [string]$InstallDir = "",
   [string]$DataDir = "",
+  # 显式备份根（第五十一批 C，同 ISS /BACKUPS= 最高优先级）：
+  # 不给时认构建盖章的备份根，再不给才按数据盘推导。
+  [string]$BackupRoot = "",
   [switch]$NoLaunch,
-  [switch]$SkipCopy
+  # 不建桌面快捷方式（第五十五批 C，同 ISS desktopicon 任务取消 /
+  # /TASKS=!desktopicon 与 NSI /NODESKTOP）：此前 zip/NSI 面桌面链
+  # 无条件创建，用户删掉的桌面链每次升级都被重建、静默部署无从
+  # 关闭；开始菜单顶层与 Jarvis 组链不受影响。
+  [switch]$NoDesktopShortcut,
+  # 不建开始菜单快捷方式（第五十六批 C，同 ISS AllowNoIcons 的
+  # /NOICONS 与 NSI /NOSTARTMENU）：此前 zip/NSI 面开始菜单顶层链
+  # 与 Jarvis 组链无条件重建，用户在 ISS 面取消开始菜单后换面
+  # 覆盖升级即被重建、静默部署无从关闭；桌面链不受影响。
+  [switch]$NoStartMenuShortcut,
+  [switch]$SkipCopy,
+  # NSIS 面已持有产品安装互斥时声明，避免收尾脚本与父安装器自撞。
+  [switch]$SetupMutexHeld,
+  # 只跑写盘前预检（目录护栏/数据目录解析/路径长/可写/空间/备份根）
+  # 后零改动退出：NSIS 面在停服/清根/解压前以 -SkipCopy 调用本模式，
+  # 数据目录解析与预检口径与收尾面单一权威，不在 NSIS 里重实现一份。
+  [switch]$PreflightOnly
 )
 $ErrorActionPreference = "Stop"
+# 注册表视图（第七十七批 C）：产品 x64-only，ISS 面以 64 位安装模式、
+# zip 面以 64 位 PowerShell 登记原生 64 位视图；NSI 面拉起的
+# powershell 经 System32 重定向是 32 位，其 HKLM 读写全落
+# WOW6432Node，与另两面互相看不见。64 位 OS 上本进程是 32 位时
+# 经 Sysnative 自重拉 64 位 PowerShell（转发已绑定参数与退出码），
+# 在任何登记读写之前；32 位 OS 不重拉，由环境预检显性拒绝。
+if ([Environment]::Is64BitOperatingSystem -and
+    -not [Environment]::Is64BitProcess) {
+  $sysnativePs = Join-Path $env:SystemRoot "Sysnative\WindowsPowerShell\v1.0\powershell.exe"
+  if (Test-Path -LiteralPath $sysnativePs) {
+    $forward = @()
+    foreach ($bound in $PSBoundParameters.GetEnumerator()) {
+      if ($bound.Value -is [System.Management.Automation.SwitchParameter]) {
+        if ($bound.Value.IsPresent) { $forward += "-$($bound.Key)" }
+      } else {
+        $forward += "-$($bound.Key)"
+        $forward += [string]$bound.Value
+      }
+    }
+    & $sysnativePs -NoProfile -ExecutionPolicy Bypass -File $MyInvocation.MyCommand.Path @forward
+    exit $LASTEXITCODE
+  }
+}
 $SourceDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 # 版本号唯一真源是随包 src/version.py 的 APP_VERSION；读不到就明确失败，
 # 绝不静默用旧值装机（此前这里写死 "0.8.0"，与真源 0.6.0 已漂移）。
 $VersionPy = Join-Path $SourceDir "src\version.py"
 if (-not (Test-Path -LiteralPath $VersionPy)) { throw "找不到版本号唯一真源：$VersionPy" }
-$VersionMatch = Select-String -LiteralPath $VersionPy -Pattern '^APP_VERSION\s*=\s*"([^"]+)"' | Select-Object -First 1
+$VersionMatch = Select-String -LiteralPath $VersionPy -Pattern '^APP_VERSION\s*=\s*["'']([^"'']+)["'']' | Select-Object -First 1
 if (-not $VersionMatch) { throw "无法从 $VersionPy 解析 APP_VERSION（版本号唯一真源缺失）" }
 $Version = $VersionMatch.Matches[0].Groups[1].Value
+# 备份根优先级（第五十一批 C，同 ISS GetBackupRoot）：显式
+# -BackupRoot（/BACKUPS=）> 构建盖章值（-UpgradeBackupRoot 宏）
+# > 数据盘推导。此前 zip/NSI 面无此两级，换面覆盖 ISS 自定义
+# 备份根安装时会静默改回推导值并覆盖环境登记，旧备份成孤儿。
+$script:BackupRootOverride = $BackupRoot
+$script:StampedBackupRoot = "__UPGRADE_BACKUP_ROOT__"
 
 function Test-WritableDir([string]$Path) {
   try {
@@ -39,8 +152,396 @@ function Test-WritableDir([string]$Path) {
   } catch { return $false }
 }
 
+# 目录护栏（第二十四批 C，与 NSI JarvisGuardInstDir / ISS PrepareToInstall
+# 同口径）：显式 -InstallDir/-DataDir 不得绕过。程序目录绝不能是盘根、
+# 数据目录树（D:\JarvisData）、系统树，或程序文件/用户目录根（卸载与
+# 覆盖清根是递归删，装进这些目录等于删整树）；数据与程序互为子目录
+# 同样拒绝（卸载/清根会连带数据）。拒绝发生在停服/清根/复制之前，零改动。
+function Test-SameOrChildDir([string]$Child, [string]$Parent) {
+  $c = [System.IO.Path]::GetFullPath($Child).TrimEnd("\")
+  $par = [System.IO.Path]::GetFullPath($Parent).TrimEnd("\")
+  return ($c -ieq $par) -or $c.StartsWith($par + "\", [System.StringComparison]::OrdinalIgnoreCase)
+}
+
+function Assert-SafeInstallDir([string]$Path) {
+  $full = [System.IO.Path]::GetFullPath($Path).TrimEnd("\")
+  $reject = "不能把 Jarvis 装到这个目录：$Path。它可能是数据目录（D:\JarvisData）、盘根、系统目录或用户目录根，卸载/覆盖时会递归删除整个目录。请选一个专用目录（默认 D:\Jarvis）；数据目录仍为 D:\JarvisData，不会被删除。"
+  if ($full.Length -le 3 -or $full -notmatch '^[A-Za-z]:\\') { throw $reject }
+  foreach ($tree in @("D:\JarvisData", $env:SystemRoot, (Join-Path $env:SystemRoot "System32"))) {
+    if ($tree -and (Test-SameOrChildDir $full $tree)) { throw $reject }
+  }
+  $exactRoots = @(
+    $env:ProgramFiles, ${env:ProgramFiles(x86)}, $env:USERPROFILE,
+    (Join-Path $env:USERPROFILE "Documents"), (Join-Path $env:USERPROFILE "Desktop"),
+    $env:LOCALAPPDATA, $env:APPDATA, $env:TEMP
+  )
+  foreach ($root in $exactRoots) {
+    if ($root -and $full -ieq ([System.IO.Path]::GetFullPath($root).TrimEnd("\"))) { throw $reject }
+  }
+}
+
+# 写盘前预检（第二十六批 C，与 ISS PrepareToInstall 同口径）：保留名/
+# 尾点尾空格、数据目录护栏、路径长、可写、空间、备份根推导全部在
+# 停服/清根/复制之前判定，拒绝时零改动。此前 zip 面先停服清根、复制
+# 中途才因空间/路径/源缺件失败，正在运行的旧版已被破坏。
+function Assert-DirNameUsable([string]$Path, [string]$Label) {
+  # 用原始路径分段（GetFullPath 会规范化尾点/尾空格，查不出来）。
+  $rest = $Path
+  if ($rest -match '^[A-Za-z]:\\') { $rest = $rest.Substring(3) }
+  $reserved = @("CON", "PRN", "AUX", "NUL",
+    "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9",
+    "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9")
+  foreach ($segment in $rest.Split("\")) {
+    if (-not $segment -or $segment -eq "." -or $segment -eq "..") { continue }
+    if ($segment.EndsWith(".") -or $segment.EndsWith(" ")) {
+      throw "$Label 不可用：$Path（「$segment」以点或空格结尾，Windows 会自动去掉，记录的路径会对不上）。请改选普通目录名（默认 D:\Jarvis / D:\JarvisData）。"
+    }
+    $stem = ($segment.Split("."))[0].ToUpperInvariant()
+    if ($reserved -contains $stem) {
+      throw "$Label 不可用：$Path（「$segment」是 Windows 保留设备名，不能用作目录名）。请改选普通目录名（默认 D:\Jarvis / D:\JarvisData）。"
+    }
+  }
+}
+
+function Assert-SafeDataDir([string]$Path) {
+  # 与 ISS IsProtectedProgramDir 同口径：数据不得落在 Program Files 树
+  # （含非管理员 autopf 的 %LOCALAPPDATA%\Programs），卸载/升级会被连带清理。
+  $protected = @(
+    $env:ProgramFiles, ${env:ProgramFiles(x86)},
+    (Join-Path $env:LOCALAPPDATA "Programs")
+  )
+  foreach ($tree in $protected) {
+    if ($tree -and (Test-SameOrChildDir $Path $tree)) {
+      throw "数据目录不能放在 Program Files 里：$Path。那里属于程序目录，卸载、升级或系统清理都可能删掉你的账号与记忆；请改选普通数据目录（默认 D:\JarvisData）。"
+    }
+  }
+}
+
+function Assert-FreeSpaceMB([string]$Path, [int]$NeededMB) {
+  # 与 ISS NEEDED_MB=400 / NEEDED_DATA_MB=100 同口径；盘不可读时不误拦
+  # （ISS DriveFreeMB 返回 -1 同样跳过），真写失败仍有后续显性报错。
+  $freeMB = -1
+  try {
+    $root = [System.IO.Path]::GetPathRoot([System.IO.Path]::GetFullPath($Path))
+    $drive = [System.IO.DriveInfo]::new($root)
+    if ($drive.IsReady) { $freeMB = [math]::Floor($drive.AvailableFreeSpace / 1MB) }
+  } catch { $freeMB = -1 }
+  if ($freeMB -ge 0 -and $freeMB -lt $NeededMB) {
+    throw "磁盘空间不足：$Path 所在盘只剩 $freeMB MB，安装至少需要 $NeededMB MB。未改动任何文件；请清理空间或改选其他目录后重试。"
+  }
+}
+
+function Assert-DirWritablePreflight([string]$Path) {
+  # 只在最近的已存在祖先目录里探写（不预先创建目标目录，拒绝时零改动）。
+  $probeDir = [System.IO.Path]::GetFullPath($Path).TrimEnd("\")
+  while ($probeDir -and -not (Test-Path -LiteralPath $probeDir -PathType Container)) {
+    $parent = Split-Path -Parent $probeDir
+    if (-not $parent -or $parent -eq $probeDir) { $probeDir = ""; break }
+    $probeDir = $parent.TrimEnd("\")
+  }
+  if (-not $probeDir) {
+    throw "目录不可写：$Path（所在盘或父目录不存在）。未改动任何文件；请改选可写目录（默认 D:\Jarvis / D:\JarvisData）。"
+  }
+  $probe = Join-Path $probeDir (".jarvis-write-test-" + [Guid]::NewGuid().ToString("N"))
+  try {
+    New-Item -ItemType File -Path $probe -Force | Out-Null
+    Remove-Item -LiteralPath $probe -Force
+  } catch {
+    throw "目录不可写：$Path（$($_.Exception.Message)）。未改动任何文件；请改选你有写权限的目录，或右键以管理员身份运行后重试。"
+  }
+}
+
+function Test-UsableNonSystemDrive {
+  $systemRoot = [System.IO.Path]::GetPathRoot($env:SystemRoot)
+  foreach ($drive in [System.IO.DriveInfo]::GetDrives()) {
+    if ($drive.DriveType -ne [System.IO.DriveType]::Fixed) { continue }
+    if (-not $drive.IsReady) { continue }
+    if ($drive.RootDirectory.FullName -ieq $systemRoot) { continue }
+    $probe = Join-Path $drive.RootDirectory.FullName (".jarvis-write-test-" + [Guid]::NewGuid().ToString("N"))
+    try {
+      New-Item -ItemType File -Path $probe -Force | Out-Null
+      Remove-Item -LiteralPath $probe -Force
+      return $true
+    } catch { continue }
+  }
+  return $false
+}
+
+function Get-UpgradeBackupRoot([string]$DataDirPath) {
+  # 显式/盖章备份根先行（第五十一批 C，同 ISS 优先级）：两者都须是
+  # 绝对盘符路径且不是盘根，写盘前预检阶段判定，拒绝时零改动。
+  # 显式值同 ISS /BACKUPS= 可落系统盘；盖章值同 ISS 宏，落系统盘
+  # 且本机有可用非系统盘时拒绝（NSI 收尾已解压时只警告不半装，
+  # 预检面仍拒绝）。
+  foreach ($candidate in @($script:BackupRootOverride, $script:StampedBackupRoot)) {
+    if (-not $candidate -or $candidate -like "__*__") { continue }
+    if ($candidate -notmatch '^[A-Za-z]:\\' -or $candidate.TrimEnd("\").Length -le 3) {
+      throw "备份目录不可用：$candidate（必须是绝对路径且不能是盘根，例如 D:\JarvisBackups）。未改动任何文件。"
+    }
+    $isOverride = ($candidate -eq $script:BackupRootOverride)
+    if (-not $isOverride) {
+      $candidateRoot = [System.IO.Path]::GetPathRoot([System.IO.Path]::GetFullPath($candidate))
+      $systemRoot = [System.IO.Path]::GetPathRoot($env:SystemRoot)
+      if (($candidateRoot -ieq $systemRoot) -and (Test-UsableNonSystemDrive)) {
+        if ($PreflightOnly -or -not $SkipCopy) {
+          throw "备份目录默认会落在系统盘，安装已停止（未改动任何文件）：构建盖章的备份根是 $candidate。本产品要求备份不占系统盘；请用 -BackupRoot 指定非系统盘目录（例如 D:\JarvisBackups）后重试。"
+        }
+        Write-Host "警告：构建盖章的备份根在系统盘（$candidate）且本机有可用非系统盘，本次照用；建议用 -BackupRoot 改到非系统盘后重跑安装。" -ForegroundColor Yellow
+      }
+    }
+    return $candidate.TrimEnd("\")
+  }
+  # 与 ISS GetBackupRoot/PrepareToInstall 同口径：数据盘 \JarvisBackups；
+  # 数据在系统盘且有可用非系统盘时拒绝（备份不占系统盘）；整机无可用
+  # 非系统盘时与数据一起放 %LOCALAPPDATA%\Jarvis\backups。
+  $dataRoot = [System.IO.Path]::GetPathRoot([System.IO.Path]::GetFullPath($DataDirPath))
+  if (-not $dataRoot) { throw "备份目录无法确定：数据目录 $DataDirPath 没有可用盘符。未改动任何文件。" }
+  $systemRoot = [System.IO.Path]::GetPathRoot($env:SystemRoot)
+  if ($dataRoot -ine $systemRoot) { return (Join-Path $dataRoot "JarvisBackups") }
+  if (Test-UsableNonSystemDrive) {
+    if ($SkipCopy) {
+      # NSIS 面文件已解压，此时拒绝只会半装；显性警告并回退
+      # %LOCALAPPDATA%\Jarvis\backups，用户可改数据目录后重跑补正。
+      Write-Host "警告：数据目录在系统盘且本机有可用非系统盘，备份目录本次回退到 %LOCALAPPDATA%\Jarvis\backups；建议把数据目录改到非系统盘（例如 D:\JarvisData）后重跑安装。" -ForegroundColor Yellow
+      return (Join-Path $env:LOCALAPPDATA "Jarvis\backups")
+    }
+    throw "备份目录默认会落在系统盘，安装已停止（未改动任何文件）：数据目录在 $DataDirPath。本产品要求备份不占系统盘；请把数据目录改到非系统盘（例如 D:\JarvisData，用 -DataDir 指定）后重试。"
+  }
+  return (Join-Path $env:LOCALAPPDATA "Jarvis\backups")
+}
+
+function Enter-SetupMutex {
+  # 与 ISS SETUP_MUTEX_GLOBAL/LOCAL 同名互斥（第二十六批 C）：并发双装
+  # 只有第一个能继续，第二个零改动拒绝，避免两份安装竞态清根/写登记。
+  foreach ($name in @(
+    "Global\JarvisSetup-{8F2B9C1E-4C0D-4A57-9D2E-6B1C3A5E7F90}",
+    "Local\JarvisSetup-{8F2B9C1E-4C0D-4A57-9D2E-6B1C3A5E7F90}"
+  )) {
+    try {
+      $created = $false
+      $mutex = [System.Threading.Mutex]::new($false, $name, [ref]$created)
+      if (-not $created) {
+        $mutex.Dispose()
+        throw "另一个安装/升级正在进行，请稍候。未改动任何文件。"
+      }
+      return $mutex
+    } catch [System.UnauthorizedAccessException] { continue }
+  }
+  throw "无法取得安装互斥对象，安装已停止。未改动任何文件；请稍候重试。"
+}
+
+# 跨面第二份安装冲突（第二十五批 C，与 ISS ConflictingInstallDir /
+# NSI JarvisRejectSecondCopy 同口径）：四安装面共用同一登记集——
+# ISS 卸载键 {GUID}_is1 的 InstallLocation（HKCU/HKLM）+ LIUHAO
+# GLOBAL\Jarvis 的 InstallDir（NSI 写 HKLM、zip/ISS 写 HKCU）。
+# 登记目录存在且与目标不同（含互为子目录）即拒绝：再装一份会覆盖
+# 快捷方式/自启/卸载登记，另一份变孤儿。拒绝在停服/清根/复制前，
+# 零改动；同目录覆盖升级放行，默认目录先沿用登记位置。
+function Test-SameDir([string]$Left, [string]$Right) {
+  $l = [System.IO.Path]::GetFullPath($Left).TrimEnd("\")
+  $r = [System.IO.Path]::GetFullPath($Right).TrimEnd("\")
+  return $l -ieq $r
+}
+
+function Get-RegisteredInstallDirs {
+  $dirs = @()
+  $sources = @(
+    @("HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\{8F2B9C1E-4C0D-4A57-9D2E-6B1C3A5E7F90}_is1", "InstallLocation"),
+    @("HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\{8F2B9C1E-4C0D-4A57-9D2E-6B1C3A5E7F90}_is1", "InstallLocation"),
+    @("HKLM:\Software\LIUHAO GLOBAL\Jarvis", "InstallDir"),
+    @("HKCU:\Software\LIUHAO GLOBAL\Jarvis", "InstallDir"),
+    # NSIS 面 HKLM Uninstall\Jarvis 登记同查（第四十三批 C）：
+    # LIUHAO 登记已失而卸载键仍指向另一份现存副本时，第二份
+    # 安装会覆盖其卸载入口致孤儿。
+    @("HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis", "InstallLocation")
+  )
+  foreach ($source in $sources) {
+    $value = (Get-ItemProperty -Path $source[0] -Name $source[1] -ErrorAction SilentlyContinue).($source[1])
+    if ($value) { $dirs += [string]$value }
+  }
+  # 旧 32 位视图登记同查（第七十七批 C）：旧 NSI 装的 HKLM 登记
+  # 只在 WOW6432Node，本进程已重拉 64 位、HKLM: 读原生视图查不
+  # 到那份现存副本，第二份守卫会放行装出第二份。显式 Registry32
+  # 视图读 LIUHAO InstallDir 与 Uninstall\Jarvis InstallLocation。
+  try {
+    $legacyBase = [Microsoft.Win32.RegistryKey]::OpenBaseKey(
+      [Microsoft.Win32.RegistryHive]::LocalMachine,
+      [Microsoft.Win32.RegistryView]::Registry32)
+    try {
+      foreach ($legacy in @(
+          @("Software\LIUHAO GLOBAL\Jarvis", "InstallDir"),
+          @("Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis", "InstallLocation"))) {
+        $legacyKey = $legacyBase.OpenSubKey($legacy[0])
+        if ($legacyKey) {
+          try {
+            $legacyValue = $legacyKey.GetValue($legacy[1])
+            if ($legacyValue) { $dirs += [string]$legacyValue }
+          } finally { $legacyKey.Dispose() }
+        }
+      }
+    } finally { $legacyBase.Dispose() }
+  } catch { }
+  return ,$dirs
+}
+
+function Get-RegisteredDataDir([string]$ForInstallDir) {
+  foreach ($hive in @("HKCU:", "HKLM:")) {
+    $key = "$hive\Software\Microsoft\Windows\CurrentVersion\Uninstall\{8F2B9C1E-4C0D-4A57-9D2E-6B1C3A5E7F90}_is1"
+    $props = Get-ItemProperty -Path $key -ErrorAction SilentlyContinue
+    if ($props -and $props.InstallLocation -and $props.DataDir -and
+        (Test-SameDir ([string]$props.InstallLocation) $ForInstallDir)) {
+      return [string]$props.DataDir
+    }
+  }
+  # 跨面登记 DataDir（第二十九批 C）：zip/NSI 面此前只把数据目录记在
+  # 程序目录 data-dir.txt marker，marker 缺失时换面升级沿用不到、默认
+  # 目录冒充。LIUHAO 登记集扩到 DataDir 后在此回落，InstallDir 须
+  # 指向本目标才认，防读到另一份副本的数据目录。
+  foreach ($hive in @("HKCU:", "HKLM:")) {
+    $props = Get-ItemProperty -Path "$hive\Software\LIUHAO GLOBAL\Jarvis" -ErrorAction SilentlyContinue
+    if ($props -and $props.InstallDir -and $props.DataDir -and
+        (Test-SameDir ([string]$props.InstallDir) $ForInstallDir)) {
+      return [string]$props.DataDir
+    }
+  }
+  return ""
+}
+
+# 数据目录确有用户数据的标记集（第五十三批 C，与 ISS
+# DataDirHasUserData 逐项同集）：显式 -DataDir//DATA= 指向空/新目录
+# 时靠它判定要不要沿用本程序目录记录的老数据目录，标记集漂移即
+# 三面「什么算用户数据」不一致。
+function Test-DataDirHasUserData([string]$Path) {
+  if (-not $Path -or -not (Test-Path -LiteralPath $Path -PathType Container)) {
+    return $false
+  }
+  foreach ($marker in @(
+      "config\human_identities.json",
+      "config\auth_secrets.json",
+      "workspace\jarvis_employees.json",
+      "memory_store.db",
+      "conversation_store.db",
+      "audit_store.db")) {
+    if (Test-Path -LiteralPath (Join-Path $Path $marker) -PathType Leaf) {
+      return $true
+    }
+  }
+  return $false
+}
+
+function Assert-NoSecondCopy([string]$Target) {
+  foreach ($existing in (Get-RegisteredInstallDirs)) {
+    if ((Test-Path -LiteralPath $existing -PathType Container) -and
+        -not (Test-SameDir $existing $Target)) {
+      throw "这台机器上已经安装了贾维斯：$existing。同一台机器只能有一份副本，再装到 $Target 会覆盖快捷方式/自启/卸载登记，另一份会失去卸载入口。未改动任何文件。请二选一：1) 升级/修复：把程序目录改回上面的路径（默认即沿用）；2) 换位置：先卸载现有副本，再安装到 $Target。"
+    }
+  }
+}
+
+# 降级守卫（第二十八批 C，与 ISS PrepareToInstall 同口径）：升级管理器
+# 降级须显式 --allow-same-or-downgrade 并做数据形态兼容降级
+# （src/upgrade/compat.py），安装包覆盖却不查版本——拿旧 Setup/zip
+# 覆盖新版会静默把程序降回去、数据形态留在新版，旧代码读新形态可能
+# 损坏或首启失败。已装版本以程序目录 src/version.py 的 APP_VERSION
+# 为准（与 src/upgrade/versioning.py 同一真源）；树残缺读不到时回退
+# 登记 Version/DisplayVersion（登记目录须指向本目标才认）。已装更新
+# 即在停服/清根/复制前拒绝零改动；同版修复与升级放行；版本串无法
+# 解析时不误拦修复重装（只拦确证的降级）。
+function Compare-AppVersion([string]$Left, [string]$Right) {
+  $parse = {
+    param([string]$Text)
+    # 严格全匹配（第四十六批 C，同 ISS CompareAppVersion）：此前
+    # 前缀解析把 '2.0.3rc1' 当 2.0.3、五段版截前四段，同一已装树
+    # zip/NSI 面拦降级、ISS 面放行；尾随杂质一律无法解析不误拦。
+    if ($Text -notmatch '^(\d+(?:\.\d+){0,3})\z') { return $null }
+    # 尾换行严格拒绝（第四十八批 C）：.NET $ 亦匹配尾换行前，
+    # '2.0\n' 此前 zip 面可解析、ISS 面 -2；改 \z 全串锚定。
+    # 段溢出守卫（第四十七批 C，同 ISS CompareAppVersion）：超
+    # 32 位段此前 [int] 转换抛错崩安装器，一律无法解析不误拦。
+    $segments = @()
+    foreach ($part in $Matches[1].Split(".")) {
+      $value = [long]0
+      if (-not [long]::TryParse($part, [ref]$value) -or
+          $value -gt 2147483647) { return $null }
+      $segments += [int]$value
+    }
+    return ,$segments
+  }
+  $l = & $parse $Left
+  $r = & $parse $Right
+  if ($null -eq $l -or $null -eq $r) { return $null }
+  for ($i = 0; $i -lt 4; $i++) {
+    $lv = if ($i -lt $l.Count) { $l[$i] } else { 0 }
+    $rv = if ($i -lt $r.Count) { $r[$i] } else { 0 }
+    if ($lv -gt $rv) { return 1 }
+    if ($lv -lt $rv) { return -1 }
+  }
+  return 0
+}
+
+function Assert-NotDowngrade([string]$Target) {
+  $installed = ""
+  $versionPy = Join-Path $Target "src\version.py"
+  if (Test-Path -LiteralPath $versionPy -PathType Leaf) {
+    $match = Select-String -LiteralPath $versionPy -Pattern '^APP_VERSION\s*=\s*["'']([^"'']+)["'']' |
+      Select-Object -First 1
+    if ($match) { $installed = $match.Matches[0].Groups[1].Value }
+  }
+  if (-not $installed) {
+    $sources = @(
+      @("HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\{8F2B9C1E-4C0D-4A57-9D2E-6B1C3A5E7F90}_is1", "InstallLocation", "DisplayVersion"),
+      @("HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\{8F2B9C1E-4C0D-4A57-9D2E-6B1C3A5E7F90}_is1", "InstallLocation", "DisplayVersion"),
+      @("HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis", "InstallLocation", "DisplayVersion"),
+      @("HKLM:\Software\LIUHAO GLOBAL\Jarvis", "InstallDir", "Version"),
+      @("HKCU:\Software\LIUHAO GLOBAL\Jarvis", "InstallDir", "Version")
+    )
+    foreach ($source in $sources) {
+      $props = Get-ItemProperty -Path $source[0] -ErrorAction SilentlyContinue
+      if ($props -and $props.($source[1]) -and $props.($source[2]) -and
+          (Test-SameDir ([string]$props.($source[1])) $Target)) {
+        $installed = [string]$props.($source[2])
+        break
+      }
+    }
+  }
+  if (-not $installed) { return }
+  $cmp = Compare-AppVersion $installed $Version
+  if ($null -ne $cmp -and $cmp -gt 0) {
+    throw "不能降级安装：这台机器上已装的贾维斯是 $installed，比本安装包的 $Version 更新。直接用旧安装包覆盖会把程序降回去、数据形态却留在新版，旧代码读新数据可能损坏或无法启动。未改动任何文件。请改用 $installed 或更新的安装包升级/修复；确需回退旧版，请在控制台里用升级回滚（带数据兼容降级），不要直接覆盖旧安装包。"
+  }
+}
+
+# 环境预检（第二十八批 C，与 ISS ArchitecturesAllowed/MinVersion 同
+# 口径）：payload 为 win-x64（ARM64 靠 x64 模拟），Node 24 与
+# Python 3.12 要求 Windows 10 / Server 2016（build 10240）起。此前
+# zip/NSI 面不查，32 位/Win8 机器装完才发现 runtime 跑不起来。
+# NSI 面经 -PreflightOnly 在解压前同享本守卫。32 位 PowerShell 在
+# x64 上 PROCESSOR_ARCHITECTURE=x86，须认 PROCESSOR_ARCHITEW6432。
+function Assert-SupportedEnvironment {
+  $arch = $env:PROCESSOR_ARCHITEW6432
+  if (-not $arch) { $arch = $env:PROCESSOR_ARCHITECTURE }
+  if ($arch -notin @("AMD64", "ARM64")) {
+    throw "这台机器的处理器架构不受支持：$arch。贾维斯需要 64 位 Windows（x64，或 ARM64 的 x64 模拟）；32 位 Windows 无法运行随包的 runtime。未改动任何文件。"
+  }
+  $build = 0
+  $currentBuild = (Get-ItemProperty -Path "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion" -Name "CurrentBuildNumber" -ErrorAction SilentlyContinue).CurrentBuildNumber
+  if ($currentBuild -and [int]::TryParse([string]$currentBuild, [ref]$build)) {
+    if ($build -lt 10240) {
+      throw "Windows 版本过旧：当前 build $build，贾维斯需要 Windows 10 / Server 2016（build 10240）或更新版本（随包 Node 24 与 Python 3.12 的运行下限）。未改动任何文件；请升级 Windows 后重试。"
+    }
+    return
+  }
+  if ([System.Environment]::OSVersion.Version.Major -lt 10) {
+    throw "Windows 版本过旧：贾维斯需要 Windows 10 / Server 2016（build 10240）或更新版本（随包 Node 24 与 Python 3.12 的运行下限）。未改动任何文件；请升级 Windows 后重试。"
+  }
+}
+
+# 并发互斥最先取得（同 ISS InitializeSetup）：第二份并发安装零改动拒绝。
+if (-not $SetupMutexHeld) { $script:SetupMutex = Enter-SetupMutex }
+
 Write-Host ""
-Write-Host "Jarvis $Version 安装器" -ForegroundColor Cyan
+# 横幅产品名三面统一（第八十九批 C，同 ISS/NSI 安装器版本资源与窗口标题）。
+Write-Host "Jarvis · 贾维斯 $Version 安装程序" -ForegroundColor Cyan
 Write-Host "来源目录：$SourceDir"
 
 # -SkipCopy：NSIS 安装器已把文件解压到程序目录时用——跳过复制，
@@ -48,11 +549,69 @@ Write-Host "来源目录：$SourceDir"
 if ($SkipCopy -and -not $PSBoundParameters.ContainsKey('InstallDir')) { $InstallDir = $SourceDir }
 # 1. 程序目录：默认 D:\Jarvis；无 D 盘（或不可写）时回退 %LOCALAPPDATA%\Programs\Jarvis
 if (-not $InstallDir) {
+  # 默认先沿用任一安装面登记的位置（换面升级同目录覆盖，不装第二份）；
+  # 登记目录已不存在（卸载残留）不沿用。护栏与冲突检测随后照常执行，
+  # 沿用不绕过 Assert-SafeInstallDir。
+  foreach ($registered in (Get-RegisteredInstallDirs)) {
+    if (Test-Path -LiteralPath $registered -PathType Container) {
+      $InstallDir = $registered
+      Write-Host "检测到已有安装，沿用程序目录：$InstallDir" -ForegroundColor Yellow
+      break
+    }
+  }
+}
+if (-not $InstallDir) {
   $dRoot = "D:\Jarvis"
   if (Test-WritableDir "D:\") { $InstallDir = $dRoot }
   else { $InstallDir = Join-Path $env:LOCALAPPDATA "Programs\Jarvis" }
 }
 # 2. 数据目录：已有 D:\JarvisData 且内有文件时优先沿用（升级不丢数据）；否则默认 D:\JarvisData，无 D 盘时回退
+if ($DataDir) {
+  # 显式 -DataDir（NSI /DATA= 同走此面）指向空/新目录、而本程序目录
+  # 记录的数据目录（data-dir.txt marker → 注册表 DataDir，须指向本
+  # 程序目录）确有用户数据时，沿用老目录（第五十三批 C，同 ISS
+  # CmdData 规则）：此前 zip/NSI 面显式值无条件胜出，升级时误传空
+  # 目录即新开空库、老账号/聊天成孤儿（「升级完东西全没了」）。
+  # 显式目录本身确有用户数据、或无老数据可保护时尊重显式选择。
+  if (-not (Test-DataDirHasUserData $DataDir)) {
+    $recordedData = ""
+    $markerPath = Join-Path $InstallDir "data-dir.txt"
+    if (Test-Path -LiteralPath $markerPath -PathType Leaf) {
+      $recordedData = (Get-Content -LiteralPath $markerPath -Raw -Encoding UTF8).Trim()
+    }
+    if (-not $recordedData -or -not (Test-DataDirHasUserData $recordedData)) {
+      $registeredData = Get-RegisteredDataDir $InstallDir
+      if ($registeredData -and (Test-DataDirHasUserData $registeredData)) {
+        $recordedData = $registeredData
+      }
+    }
+    if ($recordedData -and (Test-DataDirHasUserData $recordedData) -and
+        -not (Test-SameDir $recordedData $DataDir)) {
+      Write-Host "沿用已有数据目录：$recordedData（显式指定的 $DataDir 没有已有用户数据）" -ForegroundColor Yellow
+      $DataDir = $recordedData
+    }
+  }
+}
+if (-not $DataDir) {
+  # 同目录换面升级先沿用已有数据目录：程序目录内 data-dir.txt 标记
+  # 优先，其次 ISS 卸载键登记的 DataDir（须指向本程序目录）；都不
+  # 存在才走默认。绝不用默认 D:\JarvisData 覆盖自定义数据目录。
+  $markerPath = Join-Path $InstallDir "data-dir.txt"
+  if (Test-Path -LiteralPath $markerPath -PathType Leaf) {
+    $marker = (Get-Content -LiteralPath $markerPath -Raw -Encoding UTF8).Trim()
+    if ($marker) {
+      $DataDir = $marker
+      Write-Host "沿用已有数据目录（data-dir.txt）：$DataDir" -ForegroundColor Yellow
+    }
+  }
+  if (-not $DataDir) {
+    $registeredData = Get-RegisteredDataDir $InstallDir
+    if ($registeredData) {
+      $DataDir = $registeredData
+      Write-Host "沿用已有数据目录（注册表 DataDir）：$DataDir" -ForegroundColor Yellow
+    }
+  }
+}
 if (-not $DataDir) {
   $dData = "D:\JarvisData"
   if ((Test-Path -LiteralPath $dData) -and @(Get-ChildItem -LiteralPath $dData -Force).Count -gt 0) {
@@ -61,9 +620,48 @@ if (-not $DataDir) {
   } elseif (Test-WritableDir "D:\") { $DataDir = $dData }
   else { $DataDir = Join-Path $env:LOCALAPPDATA "Jarvis\data" }
 }
-if ($InstallDir.TrimEnd("\") -eq $DataDir.TrimEnd("\")) { throw "程序目录与数据目录不能相同：$InstallDir" }
+Assert-SafeInstallDir $InstallDir
+Assert-NoSecondCopy $InstallDir
+# 环境与降级守卫（第二十八批 C）：与目录护栏同在停服/清根/复制之前，
+# 且在 -PreflightOnly 退出之前，NSI 面解压前同享，拒绝时零改动。
+Assert-SupportedEnvironment
+Assert-NotDowngrade $InstallDir
+# 写盘前预检（第二十六批 C，同 ISS PrepareToInstall 顺序在停服之前）：
+# 保留名/尾点尾空格、数据护栏、数据路径长、备份根推导、可写、空间、
+# 程序路径长（按源树最深相对路径实测）全部先判定，拒绝时零改动。
+Assert-DirNameUsable $InstallDir "程序目录"
+Assert-DirNameUsable $DataDir "数据目录"
+Assert-SafeDataDir $DataDir
+if ($DataDir.Length + 1 + 30 -gt 259) {
+  throw "数据目录路径过长：$DataDir（数据目录里最深文件还要占用 30 个字符，总长超过 Windows 的 260 个字符上限，首次启动就无法写入）。未改动任何文件；请改选更短的数据目录（默认 D:\JarvisData）。"
+}
+$BackupRoot = Get-UpgradeBackupRoot $DataDir
+Assert-DirWritablePreflight $InstallDir
+Assert-DirWritablePreflight $DataDir
+Assert-DirWritablePreflight $BackupRoot
+# 数据盘空间全程查（第二十七批 C）：此前在 -SkipCopy 守卫内，NSI 面
+# 连收尾都不查数据盘，数据盘满时解压清根后首启才失败。程序盘 400
+# 只在复制面查（NSI 面由 DriveSpace 在解压前预检同口径）。
+Assert-FreeSpaceMB $DataDir 100
+if (-not $SkipCopy) {
+  Assert-FreeSpaceMB $InstallDir 400
+  $deepestRel = 0
+  foreach ($srcFile in (Get-ChildItem -LiteralPath $SourceDir -Recurse -Force -File -ErrorAction SilentlyContinue)) {
+    $relLen = $srcFile.FullName.Length - $SourceDir.TrimEnd("\").Length - 1
+    if ($relLen -gt $deepestRel) { $deepestRel = $relLen }
+  }
+  if ($deepestRel -gt 0 -and $InstallDir.TrimEnd("\").Length + 1 + $deepestRel -gt 259) {
+    throw "安装路径过长：$InstallDir（包内最深文件相对路径 $deepestRel 个字符，总长超过 Windows 的 260 个字符上限，安装会在中途失败）。未改动任何文件；请改选更短的目录（例如 D:\Jarvis）。"
+  }
+}
+if (Test-SameOrChildDir $DataDir $InstallDir) { throw "数据目录不能放在程序目录里：$DataDir（程序目录 $InstallDir）。卸载或升级程序目录时会连带影响数据；请用 -DataDir 指定程序目录以外的位置（默认 D:\JarvisData）。" }
+if (Test-SameOrChildDir $InstallDir $DataDir) { throw "程序目录不能放在数据目录里：$InstallDir（数据目录 $DataDir）。请选一个专用程序目录（默认 D:\Jarvis）。" }
 Write-Host "程序目录：$InstallDir"
 Write-Host "数据目录：$DataDir"
+if ($PreflightOnly) {
+  Write-Host "写盘前预检通过（PreflightOnly，未改动任何文件）。"
+  return
+}
 
 # 3. 复制程序文件（跳过安装脚本自身与 zip 包；数据目录绝不动）
 # REQUIRED-FILES-LIST-BEGIN（与 src/desktop/diagnostics.py 的 _INSTALL_REQUIRED_ENTRIES 逐项一致；改动须同步四处，见 tests/test_installer_required_files.py）
@@ -76,10 +674,17 @@ $RequiredFiles = @(
   "runtime/python.exe",
   "runtime/pythonw.exe",
   "scripts/jarvis_desktop.py",
-  "console/index.html",
   "ui2-workbench/index.html",
-  "ui2-workbench/adapter.js",
-  "START-HERE.txt"
+  "START-HERE.txt",
+  "sidecar/src/server.ts",
+  "go-engine/bin/jarvis-go-engine.exe",
+  "runtime-node/node.exe",
+  "runtime-node/LICENSE",
+  "packaging/dual-engine-manifest.json",
+  "compliance/DUAL-ENGINE-SBOM.json",
+  "runtime-restic/restic.exe",
+  "runtime-restic/LICENSE",
+  "packaging/restic-manifest.json"
 )
 # REQUIRED-FILES-LIST-END
 
@@ -144,20 +749,86 @@ function Test-RequiredFileHashes([string]$Root) {
 if ($SkipCopy) {
   Write-Host "安装器已解压，跳过复制。"
 } else {
+  # 源文件预检（第二十六批 C）：必备文件+哈希先在来源目录核完，
+  # 源缺件/损坏（解压不完整、杀毒隔离）时零改动拒绝——绝不先停服
+  # 清根毁掉正在运行的旧版，复制完才发现源本身不完整。
+  Write-Host "源文件预检：核对来源目录必备文件与哈希…"
+  $sourceMissing = @(Test-RequiredFiles $SourceDir)
+  if ($sourceMissing.Count -gt 0) {
+    throw "安装来源不完整：缺少 $($sourceMissing.Count) 个必备文件（$($sourceMissing -join '；')）。未改动任何文件，现有安装不受影响；请重新解压完整的安装包（检查杀毒软件隔离区）后重试。"
+  }
+  $sourceMismatched = @(Test-RequiredFileHashes $SourceDir)
+  if ($sourceMismatched.Count -gt 0) {
+    $sourceDetails = @($sourceMismatched | ForEach-Object { "$($_.Path)（清单 $($_.Expected)…，实测 $($_.Actual)…）" })
+    throw "安装来源文件哈希不符（共 $($sourceMismatched.Count) 个）：$($sourceDetails -join '；')。未改动任何文件，现有安装不受影响；文件可能损坏或被旧文件顶替，请重新解压完整的安装包后重试。"
+  }
+  # 覆盖复制前先停服（第二十三批 C，同 NSI/ISS 口径）：Jarvis 运行时
+  # 钉版 node.exe/go 二进制被锁，清双引擎根/复制撞锁会新旧混跑或半装。
+  # 用已装 runtime 调 src.desktop stop（幂等，精确匹配本安装根进程）；
+  # 首装无旧 runtime 跳过；停不干净 fail-closed 中止（尚未改动文件）。
+  # SkipCopy 面不走这里（NSIS 已在解压前停服）。
+  $installedPython = Join-Path $InstallDir "runtime\python.exe"
+  if (Test-Path -LiteralPath $installedPython) {
+    Write-Host "检测到已有安装，先停止正在运行的贾维斯…"
+    Push-Location $InstallDir
+    try {
+      & $installedPython -m src.desktop stop --root $InstallDir --timeout 10 | Out-Null
+      $stopCode = $LASTEXITCODE
+    } finally { Pop-Location }
+    if ($stopCode -ne 0) {
+      throw "正在运行的贾维斯未能停干净（src.desktop stop 返回 $stopCode），继续覆盖会撞锁半装。未改动任何文件；请先退出托盘图标里的贾维斯，再重新运行安装。"
+    }
+  }
   $copyItems = @(Get-ChildItem -LiteralPath $SourceDir -Force | Where-Object {
     $_.Name -notin @("Install-Jarvis.ps1", "Install-Jarvis.bat") -and $_.Extension -ne ".zip"
   })
   Write-Host "正在复制程序文件…（共 $($copyItems.Count) 项）"
   New-Item -ItemType Directory -Path $InstallDir -Force | Out-Null
-  $copied = 0
-  foreach ($item in $copyItems) {
-    Copy-Item -LiteralPath $item.FullName -Destination $InstallDir -Recurse -Force
-    $copied++
-    if (($copied % 200 -eq 0) -and ($copied -lt $copyItems.Count)) {
-      Write-Host "  已复制 $copied / $($copyItems.Count) 项…"
+  # OVERLAY-CLEAR-BEGIN（第二十四批 C，清根集与 ISS [InstallDelete]/NSI 同集）
+  # 覆盖复制只写新清单里的文件：新版已删除的旧 TS 核心/旧 Go 二进制/
+  # runtime-node 多余件、旧 console\assets 哈希件、ui2-workbench 旧件与
+  # config 旧配置不清就会残留与新版混跑，组装门精确集破功。
+  # 只在复制面清（SkipCopy 时文件已由 NSIS 解压并清过根）；来源与程序
+  # 目录互为子目录时绝不清（那会删掉正要复制的来源本身）。
+  if (-not (Test-SameOrChildDir $SourceDir $InstallDir) -and
+      -not (Test-SameOrChildDir $InstallDir $SourceDir)) {
+    foreach ($clearDir in @(
+      "console\assets", "ui2-workbench", "config\production",
+      "config\external_anchor", "sidecar", "go-engine", "runtime-node", "runtime-restic"
+    )) {
+      $clearPath = Join-Path $InstallDir $clearDir
+      if (Test-Path -LiteralPath $clearPath) {
+        Remove-Item -LiteralPath $clearPath -Recurse -Force
+      }
+    }
+    foreach ($clearFile in @(
+      "config\production.yaml", "config\docker.env", "config\*.lock"
+    )) {
+      Get-ChildItem -Path (Join-Path $InstallDir $clearFile) -Force -ErrorAction SilentlyContinue |
+        Remove-Item -Force
     }
   }
-  Write-Host "复制完成：$copied 项 → $InstallDir"
+  # OVERLAY-CLEAR-END
+  # 同目录重跑修复（第六十七批 C，同 ISS/NSI 同目录重装口径）：
+  # NSI 收尾失败提示让用户在程序目录里双击 Install-Jarvis.bat
+  # 重试、zip 直接解压进程序目录运行，来源即程序目录且没带
+  # -SkipCopy。此前复制循环无守卫，Copy-Item 把每项拷到自己
+  # 身上报错，ErrorActionPreference=Stop 下停服后当场中止、
+  # 收尾永不完成。文件已在位，跳过复制；停服已在上方执行，
+  # 装后必备+哈希核对与收尾照常。
+  if (Test-SameDir $SourceDir $InstallDir) {
+    Write-Host "来源目录即程序目录，跳过复制（同目录修复，文件已在位）。"
+  } else {
+    $copied = 0
+    foreach ($item in $copyItems) {
+      Copy-Item -LiteralPath $item.FullName -Destination $InstallDir -Recurse -Force
+      $copied++
+      if (($copied % 200 -eq 0) -and ($copied -lt $copyItems.Count)) {
+        Write-Host "  已复制 $copied / $($copyItems.Count) 项…"
+      }
+    }
+    Write-Host "复制完成：$copied 项 → $InstallDir"
+  }
 }
 
 # 4. 装后自检：按必备文件清单逐项核对（存在性 + 哈希）；缺失 / 哈希不符时
@@ -185,7 +856,9 @@ if ($missingFiles.Count -gt 0) {
 }
 Write-Host "正在校验文件哈希…（清单 install-manifest.json，共 $($RequiredFiles.Count) 项）"
 $mismatchedFiles = @(Test-RequiredFileHashes $InstallDir)
-if ($mismatchedFiles.Count -gt 0 -and -not $SkipCopy) {
+# 同目录重跑时源文件即目标文件，哈希不符重拷是自拷报错，
+# 跳过重拷直接走下方显性哈希不符抛出（第六十七批 C）。
+if ($mismatchedFiles.Count -gt 0 -and -not $SkipCopy -and -not (Test-SameDir $SourceDir $InstallDir)) {
   $mismatchPaths = @($mismatchedFiles | ForEach-Object { $_.Path })
   Write-Host "哈希不符 $($mismatchedFiles.Count) 个文件，正在从来源目录重拷一次：$($mismatchPaths -join ', ')" -ForegroundColor Yellow
   foreach ($rel in $mismatchPaths) {
@@ -204,6 +877,353 @@ if ($mismatchedFiles.Count -gt 0) {
 }
 Write-Host "文件核对通过：$($RequiredFiles.Count) 项齐全，哈希逐项比对通过。"
 
+# 覆盖残留清理（第二十四批 C，同 ISS ssPostInstall）：按新包 prune-manifest.json
+# 删已剪枝旧件 + config 旧配置。zip 复制面与 NSI -SkipCopy 收尾面共用
+# 本段，两面都清；静态清根集已在复制/解压前清过，这里失败不阻断安装
+# （同 ISS 第一百零三批 C 校验退出码），显性警告不静默，可重跑脚本补清。
+$purgeScript = Join-Path $InstallDir "scripts\purge_upgrade_residue.py"
+$purgePython = Join-Path $InstallDir "runtime\python.exe"
+if ((Test-Path -LiteralPath $purgeScript) -and (Test-Path -LiteralPath $purgePython)) {
+  & $purgePython $purgeScript --root $InstallDir | Out-Null
+  if ($LASTEXITCODE -ne 0) {
+    Write-Host "警告：覆盖残留清理未完全成功（purge_upgrade_residue.py 返回 $LASTEXITCODE），安装继续；可重跑该脚本补清。" -ForegroundColor Yellow
+  }
+} else {
+  Write-Host "警告：覆盖残留清理未完全成功（缺 scripts\purge_upgrade_residue.py 或 runtime\python.exe），安装继续。" -ForegroundColor Yellow
+}
+
+# 登记本副本位置到 HKCU（第二十五批 C）：zip 面此前不写注册表，
+# 对 ISS/NSI 的第二份检测不可见。写 InstallDir/Version/DataDir
+# （DataDir 第二十九批 C 扩入，marker 缺失时换面升级/卸载仍认得
+# 本副本数据目录），不伪造
+# 卸载入口（zip 面无卸载器，卸载仍是删程序目录；登记指向已删目录
+# 时各面检测按目录不存在忽略）。写失败显性警告，不阻断安装
+# （第一百零四批 C：ISS 核心七写汇总警告、NSI HKLM 两写查错误
+# 标志警告，三面同口径）。
+try {
+  New-Item -Path "HKCU:\Software\LIUHAO GLOBAL\Jarvis" -Force | Out-Null
+  Set-ItemProperty -Path "HKCU:\Software\LIUHAO GLOBAL\Jarvis" -Name "InstallDir" -Value $InstallDir
+  Set-ItemProperty -Path "HKCU:\Software\LIUHAO GLOBAL\Jarvis" -Name "Version" -Value $Version
+  Set-ItemProperty -Path "HKCU:\Software\LIUHAO GLOBAL\Jarvis" -Name "DataDir" -Value $DataDir
+} catch {
+  Write-Host "警告：写入安装登记失败（$($_.Exception.Message)），安装继续；其它安装包可能检测不到这份副本。" -ForegroundColor Yellow
+}
+
+# NSI 面 HKLM 登记补 DataDir（第三十六批 C）：NSI 收尾前写 HKLM
+# InstallDir/Version、卸载按 HKLM DataDir 清本副本数据痕迹，但
+# 此前无人写 HKLM DataDir（PS1/ISS 只写 HKCU），该分支是死的，
+# 跨用户卸载（管理员 HKCU 是另一蜂巢）会留 instance.json 等
+# 痕迹。仅当 HKLM 登记已指向本安装目录时补写，绝不劫持另一份
+# 副本的登记；写失败显性警告，不阻断安装（zip 面无 HKLM 登记
+# 时整段跳过）。
+try {
+  $hklmReg = Get-ItemProperty -Path "HKLM:\Software\LIUHAO GLOBAL\Jarvis" -ErrorAction SilentlyContinue
+  if ($hklmReg -and ($hklmReg.InstallDir -eq $InstallDir -or $hklmReg.InstallDir -eq "$InstallDir\")) {
+    Set-ItemProperty -Path "HKLM:\Software\LIUHAO GLOBAL\Jarvis" -Name "DataDir" -Value $DataDir
+    # HKLM 版本登记同目录同步刷新（第六十三批 C，同 ISS ssPostInstall）：
+    # NSI 装后 zip/ISS 覆盖同目录此前只刷新 HKCU Version，HKLM Version
+    # 陈旧——version.py 缺失时降级守卫 fallback 会读到旧版放行降级。
+    Set-ItemProperty -Path "HKLM:\Software\LIUHAO GLOBAL\Jarvis" -Name "Version" -Value $Version
+  }
+} catch {
+  Write-Host "警告：写入 HKLM 数据目录登记失败（$($_.Exception.Message)），安装继续；跨用户卸载可能清不到数据痕迹。" -ForegroundColor Yellow
+}
+
+# 跨面卸载项版本同步（第六十三批 C，同 ISS ssPostInstall）：NSI 的
+# HKLM Uninstall\Jarvis 与 ISS 的两蜂巢 _is1 卸载项在换面覆盖同目录
+# 后此前无人刷新 DisplayVersion（NSI 项连 DisplayName 一起），应用和
+# 功能显旧版，version.py 缺失时降级守卫 fallback 先读 HKLM
+# Uninstall\Jarvis 陈旧值、先于 HKCU 新版，可放行降到中间版。只刷
+# 新已存在且 InstallLocation 指向本目录的登记，绝不新建别面的卸载
+# 入口、绝不劫持另一份副本；写失败显性警告，不阻断安装
+# （第一百零五批 C：ISS 回填 58 写逐个跟踪汇总警告、NSI 自有
+# 卸载入口写分段查错误标志警告，三面同口径）。
+try {
+  # 大小/日期回填值（第七十五批 C，同 ISS 面 Inno 自动写的
+  # EstimatedSize/InstallDate 与 NSI 面新登记）：旧 NSI 登记两值
+  # 皆无、旧 ISS 登记换面覆盖后陈旧，应用和功能/winget 清单
+  # 大小与安装日期空白或过期。日期取本次安装日 yyyyMMdd，
+  # 大小实测程序树 KB（DWORD）；只写下方同目录守卫内的已存在
+  # 登记，绝不新建别面入口。
+  $installDate = Get-Date -Format "yyyyMMdd"
+  $installSizeSum = (Get-ChildItem -LiteralPath $InstallDir -Recurse -File -ErrorAction SilentlyContinue |
+    Measure-Object -Property Length -Sum).Sum
+  if (-not $installSizeSum) { $installSizeSum = 0 }
+  $estimatedSizeKb = [int][Math]::Ceiling($installSizeSum / 1KB)
+  # 数字版号回填值（第八十六批 C，同 NSI 面新登记）：三面
+  # 卸载登记此前只有文字 DisplayVersion，都不写数字
+  # VersionMajor/VersionMinor，winget/Intune/SCCM 按数字
+  # 版号做清单检测读不到；63C 同步只刷 DisplayVersion，
+  # 换面覆盖升级还会留数字版号陈旧。主/次号从 $Version
+  # （version.py 真源）派生，TryParse 防大段溢出抛错
+  # （47C 口径），解析不了就不写、绝不写假数字；只写下方
+  # 同目录守卫内的已存在登记，绝不新建别面入口。
+  $versionParts = $Version -split '\.'
+  $versionMajor = 0
+  $versionMinor = 0
+  $hasVersionMajorMinor = ($versionParts.Count -ge 2 -and
+    $versionParts[0] -match '^\d+$' -and $versionParts[1] -match '^\d+$' -and
+    [int]::TryParse($versionParts[0], [ref]$versionMajor) -and
+    [int]::TryParse($versionParts[1], [ref]$versionMinor))
+  $nsiUninstall = Get-ItemProperty -Path "HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis" -ErrorAction SilentlyContinue
+  if ($nsiUninstall -and ($nsiUninstall.InstallLocation -eq $InstallDir -or $nsiUninstall.InstallLocation -eq "$InstallDir\")) {
+    Set-ItemProperty -Path "HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis" -Name "DisplayVersion" -Value $Version
+    # 显示名回填（第八十一批 C，同 NSI 面新登记与 ISS 面
+    # UninstallDisplayName 声明）：此前 NSI 登记显示名无品牌
+    # 后缀、ISS 登记无版本号，同一产品在应用和功能里两个
+    # 名字；统一为 AppVerName 式「Jarvis · 贾维斯 版本号」。
+    # 同目录守卫同上，绝不新建别面入口。
+    Set-ItemProperty -Path "HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis" -Name "DisplayName" -Value "Jarvis · 贾维斯 $Version"
+    # 发布者回填（第七十四批 C，同 ISS AppPublisher 与 NSI 登记）：
+    # 三面发布者统一 LIUHAO GLOBAL（同签名证书 CN），旧登记的
+    # 陈旧 Publisher 换面覆盖时一并刷正；同目录守卫同上。
+    Set-ItemProperty -Path "HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis" -Name "Publisher" -Value "LIUHAO GLOBAL"
+    Set-ItemProperty -Path "HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis" -Name "InstallDate" -Value $installDate
+    Set-ItemProperty -Path "HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis" -Name "EstimatedSize" -Value $estimatedSizeKb
+    # 无修改/修复入口回填（第七十六批 C，同 NSI 面新登记）：三面
+    # 都没有 ModifyPath 修改程序，旧 NSI 登记不写 NoModify/
+    # NoRepair，应用和功能留一个无处可去的「修改」按钮（回退到
+    # UninstallString 可能拉起卸载器）；同目录守卫同上。
+    Set-ItemProperty -Path "HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis" -Name "NoModify" -Value 1
+    Set-ItemProperty -Path "HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis" -Name "NoRepair" -Value 1
+    # 静默卸载登记回填（第七十三批 C，同 NSI 面新登记与 ISS 面
+    # Inno 自动写的 QuietUninstallString）：旧 NSI 登记只有
+    # UninstallString，换面覆盖只刷版本/名称的话 winget/Intune
+    # 仍找不到静默命令。卸载器本体还在才写，绝不指向缺失 exe；
+    # 同目录守卫同上，绝不新建别面入口。
+    if (Test-Path -LiteralPath (Join-Path $InstallDir "Uninstall-Jarvis.exe")) {
+      Set-ItemProperty -Path "HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis" -Name "QuietUninstallString" -Value "`"$InstallDir\Uninstall-Jarvis.exe`" /S"
+    }
+    # 使用说明登记回填（第七十八批 C，同 NSI 面新登记）：三面
+    # 卸载登记此前都不写 Readme，应用和功能详情里使用说明无
+    # 入口。START-HERE.txt 是三面必需文件，在位才写、绝不指向
+    # 缺失文件；同目录守卫同上，绝不新建别面入口。
+    if (Test-Path -LiteralPath (Join-Path $InstallDir "START-HERE.txt")) {
+      Set-ItemProperty -Path "HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis" -Name "Readme" -Value (Join-Path $InstallDir "START-HERE.txt")
+    }
+    # 发布者/更新链接回填（第七十九批 C，同 NSI 面新登记与 ISS 面
+    # AppPublisherURL/AppUpdatesURL 声明）：三面卸载登记此前都不写
+    # URLInfoAbout/URLUpdateInfo，应用和功能详情里发布者网站与
+    # 更新信息无链接；公网发布页是 README 声明的获取与安装唯一
+    # 入口。同目录守卫同上，绝不新建别面入口。
+    Set-ItemProperty -Path "HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis" -Name "URLInfoAbout" -Value "https://yhd952700-prog.github.io/liuhao-release/"
+    Set-ItemProperty -Path "HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis" -Name "URLUpdateInfo" -Value "https://yhd952700-prog.github.io/liuhao-release/"
+    # 支持链接回填（第八十批 C，同 NSI 面新登记与 ISS 面
+    # AppSupportURL 声明）：三面卸载登记此前都不写 HelpLink，
+    # 应用和功能详情里支持/帮助无链接；指向公网发布页。
+    # 同目录守卫同上，绝不新建别面入口。
+    Set-ItemProperty -Path "HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis" -Name "HelpLink" -Value "https://yhd952700-prog.github.io/liuhao-release/"
+    # 产品说明回填（第八十二批 C，同 NSI 面新登记与 ISS 面
+    # AppComments 声明）：三面卸载登记此前都不写 Comments，
+    # 应用和功能详情里无产品说明；三面同一产品一句话。
+    # 同目录守卫同上，绝不新建别面入口。
+    Set-ItemProperty -Path "HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis" -Name "Comments" -Value "Jarvis · 贾维斯 AI 员工平台"
+    # 联系方式回填（第八十三批 C，同 NSI 面新登记与 ISS 面
+    # AppContact 声明）：三面卸载登记此前都不写 Contact，
+    # 应用和功能详情里无联系方式；三面同一联系方式（公司
+    # 邮箱 + WhatsApp）。同目录守卫同上，绝不新建别面入口。
+    Set-ItemProperty -Path "HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis" -Name "Contact" -Value "info@liuhaoglobal.com · WhatsApp +852 9871 8421"
+    # 支持电话回填（第八十四批 C，同 NSI 面新登记与 ISS 面
+    # AppSupportPhone 声明）：三面卸载登记此前都不写
+    # HelpTelephone，应用和功能支持信息里支持电话一栏空白；
+    # 三面同一支持电话（明示 WhatsApp，不冒充语音电话）。
+    # 同目录守卫同上，绝不新建别面入口。
+    Set-ItemProperty -Path "HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis" -Name "HelpTelephone" -Value "WhatsApp +852 9871 8421"
+    # 卸载图标回填（第八十五批 C，同 NSI 面新登记与 ISS 面
+    # UninstallDisplayIcon 声明）：DisplayIcon 是两面自有登记都
+    # 写、63C 同步却从不回填的唯一字段，换面覆盖后旧登记图标
+    # 缺失/陈旧、应用和功能显默认空白图标。随包图标在位才写、
+    # 绝不指向缺失文件；同目录守卫同上，绝不新建别面入口。
+    if (Test-Path -LiteralPath (Join-Path $InstallDir "assets\jarvis.ico")) {
+      Set-ItemProperty -Path "HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis" -Name "DisplayIcon" -Value (Join-Path $InstallDir "assets\jarvis.ico")
+    }
+    # 数字版号回填（第八十六批 C）：旧 NSI 登记无
+    # VersionMajor/VersionMinor 或换面覆盖后陈旧，与
+    # DisplayVersion 同步刷正；同目录守卫同上。
+    if ($hasVersionMajorMinor) {
+      Set-ItemProperty -Path "HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis" -Name "VersionMajor" -Value $versionMajor
+      Set-ItemProperty -Path "HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis" -Name "VersionMinor" -Value $versionMinor
+    }
+    # 产品语言回填（第八十七批 C，同 NSI 面新登记）：产品界面
+    # 中文，但三面此前都不显式写 Language DWORD，旧 NSI 登记
+    # 缺失、清单语言检测读不到；写 zh-CN 2052。同目录守卫同
+    # 上，绝不新建别面入口。
+    Set-ItemProperty -Path "HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis" -Name "Language" -Value 2052
+    # 安装来源回填（第八十八批 C，同 NSI 面新登记）：三面
+    # 卸载登记此前都不写 InstallSource，清单/支持工具读不
+    # 到这份副本从哪装的。zip 面本脚本在解压源目录运行，
+    # $PSScriptRoot 即真源；-SkipCopy 是 NSI 收尾面、本脚本
+    # 在安装目录运行，$PSScriptRoot 是安装目录本身，回填会
+    # 覆盖 NSI 刚写的 $EXEDIR 真源，故该面绝不回填。同目录
+    # 守卫同上，绝不新建别面入口。
+    if (-not $SkipCopy -and $PSScriptRoot) {
+      Set-ItemProperty -Path "HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis" -Name "InstallSource" -Value $PSScriptRoot
+    }
+  }
+  foreach ($is1Path in @(
+      "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\{8F2B9C1E-4C0D-4A57-9D2E-6B1C3A5E7F90}_is1",
+      "HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\{8F2B9C1E-4C0D-4A57-9D2E-6B1C3A5E7F90}_is1")) {
+    $is1Reg = Get-ItemProperty -Path $is1Path -ErrorAction SilentlyContinue
+    if ($is1Reg -and ($is1Reg.InstallLocation -eq $InstallDir -or $is1Reg.InstallLocation -eq "$InstallDir\")) {
+      Set-ItemProperty -Path $is1Path -Name "DisplayVersion" -Value $Version
+      # 显示名回填（第八十一批 C）：旧 _is1 登记显示名无版本
+      # 号，与 NSI 面又不一致；同理统一为 AppVerName 式。
+      Set-ItemProperty -Path $is1Path -Name "DisplayName" -Value "Jarvis · 贾维斯 $Version"
+      # 发布者回填（第七十四批 C）：旧 ISS 登记 Publisher 为
+      # "Jarvis"，与 NSI 面/签名证书的 LIUHAO GLOBAL 不一致，
+      # zip/NSI 覆盖此前只刷版本、陈旧发布者永存；同目录守卫同上。
+      Set-ItemProperty -Path $is1Path -Name "Publisher" -Value "LIUHAO GLOBAL"
+      Set-ItemProperty -Path $is1Path -Name "InstallDate" -Value $installDate
+      Set-ItemProperty -Path $is1Path -Name "EstimatedSize" -Value $estimatedSizeKb
+      # 无修改/修复入口回填（第七十六批 C）：_is1 登记同理不留
+      # 死「修改」按钮；同目录守卫同上。
+      Set-ItemProperty -Path $is1Path -Name "NoModify" -Value 1
+      Set-ItemProperty -Path $is1Path -Name "NoRepair" -Value 1
+      # 使用说明登记回填（第七十八批 C）：_is1 登记同理补
+      # Readme 指向随包 START-HERE.txt，在位才写。
+      if (Test-Path -LiteralPath (Join-Path $InstallDir "START-HERE.txt")) {
+        Set-ItemProperty -Path $is1Path -Name "Readme" -Value (Join-Path $InstallDir "START-HERE.txt")
+      }
+      # 发布者/更新链接回填（第七十九批 C）：_is1 登记同理补
+      # URLInfoAbout/URLUpdateInfo 指向公网发布页。
+      Set-ItemProperty -Path $is1Path -Name "URLInfoAbout" -Value "https://yhd952700-prog.github.io/liuhao-release/"
+      Set-ItemProperty -Path $is1Path -Name "URLUpdateInfo" -Value "https://yhd952700-prog.github.io/liuhao-release/"
+      # 支持链接回填（第八十批 C）：_is1 登记同理补 HelpLink
+      # 指向公网发布页。
+      Set-ItemProperty -Path $is1Path -Name "HelpLink" -Value "https://yhd952700-prog.github.io/liuhao-release/"
+      # 产品说明回填（第八十二批 C）：_is1 登记同理补 Comments
+      # 产品一句话。
+      Set-ItemProperty -Path $is1Path -Name "Comments" -Value "Jarvis · 贾维斯 AI 员工平台"
+      # 联系方式回填（第八十三批 C）：_is1 登记同理补 Contact
+      # 联系方式。
+      Set-ItemProperty -Path $is1Path -Name "Contact" -Value "info@liuhaoglobal.com · WhatsApp +852 9871 8421"
+      # 支持电话回填（第八十四批 C）：_is1 登记同理补
+      # HelpTelephone 支持电话。
+      Set-ItemProperty -Path $is1Path -Name "HelpTelephone" -Value "WhatsApp +852 9871 8421"
+      # 卸载图标回填（第八十五批 C）：_is1 登记同理补
+      # DisplayIcon 指向随包图标，在位才写。
+      if (Test-Path -LiteralPath (Join-Path $InstallDir "assets\jarvis.ico")) {
+        Set-ItemProperty -Path $is1Path -Name "DisplayIcon" -Value (Join-Path $InstallDir "assets\jarvis.ico")
+      }
+      # 数字版号回填（第八十六批 C）：_is1 登记同理补
+      # VersionMajor/VersionMinor，与 DisplayVersion 同步。
+      if ($hasVersionMajorMinor) {
+        Set-ItemProperty -Path $is1Path -Name "VersionMajor" -Value $versionMajor
+        Set-ItemProperty -Path $is1Path -Name "VersionMinor" -Value $versionMinor
+      }
+      # 产品语言回填（第八十七批 C）：_is1 登记同理补 Language
+      # zh-CN 2052，未被 Inno 本次写入的蜂巢亦经此补齐。
+      Set-ItemProperty -Path $is1Path -Name "Language" -Value 2052
+      # 安装来源回填（第八十八批 C）：_is1 登记同理补
+      # InstallSource 为 zip 源目录；-SkipCopy 收尾面同理
+      # 不回填（$PSScriptRoot 为安装目录本身，非真源）。
+      if (-not $SkipCopy -and $PSScriptRoot) {
+        Set-ItemProperty -Path $is1Path -Name "InstallSource" -Value $PSScriptRoot
+      }
+    }
+  }
+  # 旧 32 位视图登记清理（第七十七批 C）：旧 NSI 装的卸载项与
+  # HKLM LIUHAO 登记在 WOW6432Node，覆盖同目录后不清，应用和
+  # 功能留两个入口、旧项版本陈旧。显式 Registry32 视图只删指向
+  # 本目录的，指向别处绝不动；无管理员权限删不掉时由外层 catch
+  # 显性警告，不阻断安装（第一百零六批 C：ISS/NSI 两面同口径
+  # 跟踪哨兵删除失败汇总警告，三面一致）。
+  $legacyBase = [Microsoft.Win32.RegistryKey]::OpenBaseKey(
+    [Microsoft.Win32.RegistryHive]::LocalMachine,
+    [Microsoft.Win32.RegistryView]::Registry32)
+  try {
+    $legacyUninstall = $legacyBase.OpenSubKey(
+      "Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis")
+    if ($legacyUninstall) {
+      try {
+        $legacyLoc = [string]$legacyUninstall.GetValue("InstallLocation")
+      } finally { $legacyUninstall.Dispose() }
+      if ($legacyLoc -eq $InstallDir -or $legacyLoc -eq "$InstallDir\") {
+        $legacyBase.DeleteSubKeyTree(
+          "Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis", $false)
+      }
+    }
+    $legacyLiuhao = $legacyBase.OpenSubKey(
+      "Software\LIUHAO GLOBAL\Jarvis")
+    if ($legacyLiuhao) {
+      try {
+        $legacyDir = [string]$legacyLiuhao.GetValue("InstallDir")
+      } finally { $legacyLiuhao.Dispose() }
+      if ($legacyDir -eq $InstallDir -or $legacyDir -eq "$InstallDir\") {
+        $legacyLiuhao = $legacyBase.OpenSubKey(
+          "Software\LIUHAO GLOBAL\Jarvis", $true)
+        try {
+          $legacyLiuhao.DeleteValue("InstallDir", $false)
+          $legacyLiuhao.DeleteValue("Version", $false)
+          $legacyLiuhao.DeleteValue("DataDir", $false)
+        } finally { $legacyLiuhao.Dispose() }
+      }
+    }
+  } finally { $legacyBase.Dispose() }
+} catch {
+  Write-Host "警告：同步跨面卸载项版本登记失败（$($_.Exception.Message)），安装继续；应用和功能可能仍显示旧版本或重复入口。" -ForegroundColor Yellow
+}
+
+# 升级环境下发（第二十六批 C，同 ISS [Registry]）：备份根始终写入
+# HKCU\Environment，装完不需要用户手工设环境变量；公钥/清单地址只认
+# 打包盖章值（packaging/inject_installer_version.py 注入），未盖章
+# 不写占位、自动升级如实未配置（同 ISS 无注入宏）。SetEnvironmentVariable
+# 的 User 目标会广播环境变更，新启动进程（含本次拉起的托盘壳）可读到。
+$UpgradePublicKey = "__UPGRADE_PUBLIC_KEY__"
+$UpgradeManifestUrl = "__UPGRADE_MANIFEST_URL__"
+try {
+  New-Item -ItemType Directory -Path $BackupRoot -Force | Out-Null
+  [System.Environment]::SetEnvironmentVariable("JARVIS_UPGRADE_BACKUP_ROOT", $BackupRoot, "User")
+  $env:JARVIS_UPGRADE_BACKUP_ROOT = $BackupRoot
+  $keyStamped = $UpgradePublicKey -and $UpgradePublicKey -notlike "__*__"
+  $urlStamped = $UpgradeManifestUrl -and $UpgradeManifestUrl -notlike "__*__"
+  if ($keyStamped -and $urlStamped) {
+    [System.Environment]::SetEnvironmentVariable("JARVIS_UPGRADE_PUBLIC_KEY", $UpgradePublicKey, "User")
+    [System.Environment]::SetEnvironmentVariable("JARVIS_UPGRADE_MANIFEST_URL", $UpgradeManifestUrl, "User")
+    $env:JARVIS_UPGRADE_PUBLIC_KEY = $UpgradePublicKey
+    $env:JARVIS_UPGRADE_MANIFEST_URL = $UpgradeManifestUrl
+  } else {
+    # 未盖章/半盖章覆盖升级清陈旧信任锚（第五十七批 C，同 ISS
+    # 无注入宏 ssPostInstall 删值）：只不写新值会让上次带信任锚
+    # 安装留下的旧公钥/旧清单地址继续生效，自动升级仍指向旧
+    # 渠道，与「未盖章如实未配置」矛盾。两值归安装器所有
+    # （ISS uninsdeletevalue/NSI 卸载同删），此处成对删除；
+    # SetEnvironmentVariable $null 与写入同通道广播环境变更，
+    # 进程副本一并清，本次拉起的托盘壳不继承陈旧对。
+    [System.Environment]::SetEnvironmentVariable("JARVIS_UPGRADE_PUBLIC_KEY", $null, "User")
+    [System.Environment]::SetEnvironmentVariable("JARVIS_UPGRADE_MANIFEST_URL", $null, "User")
+    Remove-Item Env:JARVIS_UPGRADE_PUBLIC_KEY -ErrorAction SilentlyContinue
+    Remove-Item Env:JARVIS_UPGRADE_MANIFEST_URL -ErrorAction SilentlyContinue
+    # 清除失败显性化（第一百零八批 C，同 ISS 跟踪删值汇总警告）：
+    # 注册表 ACL/策略拒绝时旧公钥/旧清单地址可能仍生效、自动
+    # 升级仍指向旧渠道，此前只有通用 catch 且文案称可能未配置
+    # （与残留实情相反）。删后回读 User 值，仍在即按名警告
+    # 继续，不阻断安装。
+    $staleAnchor = @("JARVIS_UPGRADE_PUBLIC_KEY", "JARVIS_UPGRADE_MANIFEST_URL") |
+      Where-Object { [System.Environment]::GetEnvironmentVariable($_, "User") }
+    if ($staleAnchor) {
+      Write-Host "警告：清除旧升级信任锚失败（$($staleAnchor -join '、') 仍在），安装继续；旧公钥/清单地址可能仍生效，自动升级可能仍指向旧渠道，请手动删除 HKCU\Environment 下以上值。" -ForegroundColor Yellow
+    } elseif ($keyStamped -or $urlStamped) {
+      Write-Host "警告：升级公钥/清单地址盖章不完整（须成对注入），本次不写入自动升级配置，旧信任锚已清除。" -ForegroundColor Yellow
+    }
+  }
+  Write-Host "已写入升级环境：备份目录 $BackupRoot"
+} catch {
+  Write-Host "警告：写入升级环境失败（$($_.Exception.Message)），安装继续；自动升级/备份根可能未配置，旧升级信任锚可能仍生效，可重跑安装脚本补写。" -ForegroundColor Yellow
+}
+
+# 数据目录骨架（第六十二批 C，同 ISS [Dirs]）：数据目录本体 +
+# config/workspace/data/logs 四子目录每次安装建齐（已存在不动内容，
+# 卸载默认保留同 ISS uninsneveruninstall）。此前 zip/NSI 面只建备份
+# 根，数据目录本体从不建，data-dir.txt/install-info.json/安装位置
+# 说明.txt 指向不存在的目录，首启前与 ISS 装后形态不一致。本段在
+# -PreflightOnly 退出之后，预检零改动口径不变；建失败显性抛错，
+# 不带着不存在的数据目录报安装完成。
+New-Item -ItemType Directory -Path $DataDir -Force | Out-Null
+foreach ($dataSub in @("config", "workspace", "data", "logs")) {
+  New-Item -ItemType Directory -Path (Join-Path $DataDir $dataSub) -Force | Out-Null
+}
+
 # 5. 写 data-dir.txt（UTF-8 带 BOM，供启动器读取）与安装回执
 [System.IO.File]::WriteAllText((Join-Path $InstallDir "data-dir.txt"), $DataDir, (New-Object System.Text.UTF8Encoding($true)))
 # 构建溯源三项是打包时参数，由 packaging/inject_installer_version.py 在 staging
@@ -217,10 +1237,22 @@ if ($PackagingHead -like "__*__") { $PackagingHead = "unstamped" }
 if ($BuiltAt -like "__*__") { $BuiltAt = "unstamped" }
 $info = [ordered]@{
   version = $Version; rebuild_head = $RebuildHead; packaging_head = $PackagingHead
-  built_at = $BuiltAt; install_dir = $InstallDir; data_dir = $DataDir
+  built_at = $BuiltAt; install_dir = $InstallDir; data_dir = $DataDir; backup_root = $BackupRoot
 }
 ($info | ConvertTo-Json) | Out-File -LiteralPath (Join-Path $InstallDir "install-info.json") -Encoding utf8
 Write-Host "已写入安装信息：data-dir.txt、install-info.json"
+# 安装位置说明与 ISS 面同形恒刷新（第六十一批 C）：此前只有 ISS 回退装
+# 才写此说明，zip/NSI 面从不写——回退装无说明可查，ISS 装后换面覆盖
+# 又留陈旧说明指错目录。每次安装按当前目录重写（UTF-8 带 BOM，同
+# data-dir.txt）；卸载 ISS [UninstallDelete]/NSI 整树删/zip 删整目录。
+$locationNote = @(
+  "本次安装的程序目录：",
+  $InstallDir,
+  "数据目录：$DataDir",
+  "数据目录已按上面的位置写入。",
+  "数据目录还记录在程序目录下的 data-dir.txt。"
+) -join "`r`n"
+[System.IO.File]::WriteAllText((Join-Path $InstallDir "安装位置说明.txt"), $locationNote + "`r`n", (New-Object System.Text.UTF8Encoding($true)))
 
 # 6. 快捷方式：目标 runtime\pythonw.exe "scripts\jarvis_desktop.py" app（托盘壳，关窗驻留托盘）
 Write-Host "正在创建快捷方式…"
@@ -228,15 +1260,143 @@ $shell = New-Object -ComObject WScript.Shell
 $target = Join-Path $InstallDir "runtime\pythonw.exe"
 $args = "`"$InstallDir\scripts\jarvis_desktop.py`" app"
 $icon = Join-Path $InstallDir "assets\jarvis.ico"
-foreach ($link in @(
-  (Join-Path ([Environment]::GetFolderPath("Desktop")) "Jarvis.lnk"),
-  (Join-Path ([Environment]::GetFolderPath("Programs")) "Jarvis.lnk")
-)) {
+$desktopLink = Join-Path ([Environment]::GetFolderPath("Desktop")) "Jarvis.lnk"
+$programsLink = Join-Path ([Environment]::GetFolderPath("Programs")) "Jarvis.lnk"
+$topLinks = @()
+if ($NoStartMenuShortcut) {
+  # opt-out 同步删旧顶层链（已知链名同各面卸载删除集）：只不建
+  # 新链会让上次装的开始菜单链继续留着，取消选择等于没取消。
+  if (Test-Path -LiteralPath $programsLink) {
+    Remove-Item -LiteralPath $programsLink -Force
+    Write-Host "已按 -NoStartMenuShortcut 移除开始菜单快捷方式：$programsLink"
+  }
+} else {
+  $topLinks += $programsLink
+}
+if ($NoDesktopShortcut) {
+  # opt-out 同步删旧桌面链（已知链名与各面卸载删除集一致）：只不建
+  # 新链会让上次装的桌面链继续留着，取消选择等于没取消。桌面已知
+  # 链两名同删（第五十九批 C）：PS1 名 Jarvis.lnk 与 ISS 自有
+  # AppName 名「Jarvis · 贾维斯.lnk」，ISS 装后换面 opt-out 不留残。
+  # 双位置同删（第七十批 C，同 ISS/NSI 口径）：ISS 全机装的桌面
+  # 链在公共桌面，只删用户桌面时全机装后换面 opt-out 原样留着。
+  # 公共位置可能需管理员权限，删不掉不阻断安装（SilentlyContinue）。
+  foreach ($staleDesktopDir in @([Environment]::GetFolderPath("Desktop"), [Environment]::GetFolderPath("CommonDesktopDirectory"))) {
+    foreach ($staleDesktopName in @("Jarvis.lnk", "Jarvis · 贾维斯.lnk")) {
+      $staleDesktopLink = Join-Path $staleDesktopDir $staleDesktopName
+      if (Test-Path -LiteralPath $staleDesktopLink) {
+        Remove-Item -LiteralPath $staleDesktopLink -Force -ErrorAction SilentlyContinue
+        if (-not (Test-Path -LiteralPath $staleDesktopLink)) {
+          Write-Host "已按 -NoDesktopShortcut 移除桌面快捷方式：$staleDesktopLink"
+        }
+      }
+    }
+  }
+} else {
+  # 桌面链单名去重（第九十三批 C）：本面建 Jarvis.lnk、ISS 面
+  # 建 AppName 名「Jarvis · 贾维斯.lnk」，两名此前只在 opt-out
+  # 时互删，正常换面覆盖后两条同目标图标并存。组链已有同类
+  # 去重（建组前清已知集含 AppName 两名），桌面同理：启用
+  # 桌面链时删 ISS 名（用户+公共双位置，公共位置可能需管理
+  # 员权限，删不掉不阻断安装，同 opt-out 口径），只留本面
+  # 一条；ISS 面启用时对称删本面名。NSI 经本收尾同口径。
+  foreach ($staleDesktopDir in @([Environment]::GetFolderPath("Desktop"), [Environment]::GetFolderPath("CommonDesktopDirectory"))) {
+    $staleAppNameLink = Join-Path $staleDesktopDir "Jarvis · 贾维斯.lnk"
+    if (Test-Path -LiteralPath $staleAppNameLink) {
+      Remove-Item -LiteralPath $staleAppNameLink -Force -ErrorAction SilentlyContinue
+    }
+  }
+  $topLinks += $desktopLink
+}
+foreach ($link in $topLinks) {
   $sc = $shell.CreateShortcut($link)
   $sc.TargetPath = $target; $sc.Arguments = $args; $sc.WorkingDirectory = $InstallDir
   $sc.IconLocation = $icon; $sc.Description = "启动贾维斯（关窗后驻留托盘，服务继续运行）"
   $sc.Save()
   Write-Host "已创建快捷方式：$link"
+}
+# 开始菜单 Jarvis 组（第三十批 C，与 ISS [Icons] {group} 集对齐；
+# 此前 PS1/NSI 收尾只建桌面+Programs 顶层两链，离线说明/合规/诊断/
+# 证书工具入口缺位，而 NSI 卸载却按组集删除）。目标缺失不建坏链：
+# zip 源树可能无 signing/，卸载链只在卸载器实存时建（NSI 收尾前
+# 已 WriteUninstaller，ISS 跨面覆盖时 unins000.exe 在位）。
+$groupDir = Join-Path ([Environment]::GetFolderPath("Programs")) "Jarvis"
+if (-not $NoStartMenuShortcut) {
+  New-Item -ItemType Directory -Force -Path $groupDir | Out-Null
+}
+$groupLinks = @(
+  @{ Name = "Jarvis.lnk"; Target = $target; Args = $args; Work = $InstallDir; Icon = $icon; Desc = "启动贾维斯（关窗后驻留托盘，服务继续运行）" },
+  @{ Name = "使用说明.lnk"; Target = (Join-Path $InstallDir "START-HERE.txt"); Args = ""; Work = $InstallDir; Icon = $icon; Desc = "首次使用说明" },
+  @{ Name = "许可证与合规材料（离线）.lnk"; Target = (Join-Path $env:SystemRoot "explorer.exe"); Args = "`"$InstallDir`""; Work = $InstallDir; Icon = $icon; Desc = "断网查看 licenses、THIRD-PARTY-NOTICES.txt、sbom-cyclonedx.json 与 LICENSE" },
+  @{ Name = "收集诊断信息（离线）.lnk"; Target = (Join-Path $InstallDir "scripts\collect_diagnostics.bat"); Args = ""; Work = $InstallDir; Icon = $icon; Desc = "服务未启动也能采集脱敏诊断包到桌面" },
+  @{ Name = "测试证书工具（安装信任）.lnk"; Target = (Join-Path $InstallDir "signing\信任签名证书.cmd"); Args = ""; Work = (Join-Path $InstallDir "signing"); Icon = $icon; Desc = "内部验证版自签名证书：查看指纹并确认后导入当前用户存储" },
+  @{ Name = "测试证书工具（移除信任）.lnk"; Target = (Join-Path $InstallDir "signing\移除测试证书.cmd"); Args = ""; Work = (Join-Path $InstallDir "signing"); Icon = $icon; Desc = "只移除测试证书工具自己装入的证书，不动此前已存在的同一证书" }
+)
+foreach ($uninstaller in @("Uninstall-Jarvis.exe", "unins000.exe")) {
+  $uninstallerPath = Join-Path $InstallDir $uninstaller
+  if (Test-Path -LiteralPath $uninstallerPath) {
+    $groupLinks += @{ Name = "卸载 Jarvis.lnk"; Target = $uninstallerPath; Args = ""; Work = $InstallDir; Icon = $icon; Desc = "卸载贾维斯" }
+    break
+  }
+}
+# 建组前先删已知组链集（第三十一批 C，与 ISS [InstallDelete] 整组清
+# 同口径、与 NSI 卸载删除集一致）：新版不再随包的目标（如 zip 源无
+# signing/ 时跳过建的证书链）旧链不留坏孤儿；只删已知链名，不递归
+# 清组目录，用户自放文件不动。
+$staleGroupLinks = @(
+  "Jarvis.lnk", "使用说明.lnk", "许可证与合规材料（离线）.lnk",
+  "收集诊断信息（离线）.lnk", "测试证书工具（安装信任）.lnk",
+  "测试证书工具（移除信任）.lnk", "卸载 Jarvis.lnk",
+  # ISS 自有组链 AppName 两名同集清（第五十九批 C）：-NoStartMenuShortcut
+  # 时删净、正常重建前亦清旧, 不与新建 Jarvis.lnk 并存成双链;
+  # 组目录仍空才删, 不递归清用户自加件。
+  "Jarvis · 贾维斯.lnk", "卸载 Jarvis · 贾维斯.lnk"
+)
+foreach ($staleName in $staleGroupLinks) {
+  $staleLink = Join-Path $groupDir $staleName
+  if (Test-Path -LiteralPath $staleLink) {
+    Remove-Item -LiteralPath $staleLink -Force
+  }
+}
+foreach ($entry in $groupLinks) {
+  # opt-out 时上方已知组链集已删净（与建组前清旧链同一步），
+  # 这里一律不重建；组目录只在空了时删，用户自放文件保留。
+  if ($NoStartMenuShortcut) { break }
+  if (-not (Test-Path -LiteralPath $entry.Target)) { continue }
+  $link = Join-Path $groupDir $entry.Name
+  $sc = $shell.CreateShortcut($link)
+  $sc.TargetPath = $entry.Target; $sc.Arguments = $entry.Args
+  $sc.WorkingDirectory = $entry.Work; $sc.IconLocation = $entry.Icon
+  $sc.Description = $entry.Desc
+  $sc.Save()
+  Write-Host "已创建快捷方式：$link"
+}
+if ($NoStartMenuShortcut -and (Test-Path -LiteralPath $groupDir) -and
+    -not (Get-ChildItem -LiteralPath $groupDir -Force)) {
+  Remove-Item -LiteralPath $groupDir -Force
+  Write-Host "已按 -NoStartMenuShortcut 移除空的开始菜单组：$groupDir"
+}
+# 公共开始菜单同集删（第七十批 C opt-out、第九十四批 C 扩到
+# 正常路径，同 ISS 双位置口径）：ISS 全机装的顶层/组链在公共
+# Programs，本面恒建用户位置一套（opt-out 时一套不建），公共
+# 集两种模式下都是外来重复——此前只在 opt-out 时删，正常换面
+# 覆盖后顶层双链、组内两名变体并存。已知链名逐个删、组目录
+# 空才删，不递归；公共位置可能需管理员权限，删不掉不阻断安装。
+$commonProgramsDir = [Environment]::GetFolderPath("CommonPrograms")
+$commonTopLink = Join-Path $commonProgramsDir "Jarvis.lnk"
+if (Test-Path -LiteralPath $commonTopLink) {
+  Remove-Item -LiteralPath $commonTopLink -Force -ErrorAction SilentlyContinue
+}
+$commonGroupDir = Join-Path $commonProgramsDir "Jarvis"
+foreach ($staleName in $staleGroupLinks) {
+  $staleCommonLink = Join-Path $commonGroupDir $staleName
+  if (Test-Path -LiteralPath $staleCommonLink) {
+    Remove-Item -LiteralPath $staleCommonLink -Force -ErrorAction SilentlyContinue
+  }
+}
+if ((Test-Path -LiteralPath $commonGroupDir) -and
+    -not (Get-ChildItem -LiteralPath $commonGroupDir -Force -ErrorAction SilentlyContinue)) {
+  Remove-Item -LiteralPath $commonGroupDir -Force -ErrorAction SilentlyContinue
 }
 
 Write-Host ""
@@ -245,6 +1405,11 @@ Write-Host "程序：$InstallDir"
 Write-Host "数据：$DataDir（卸载默认保留）"
 Write-Host "首次启动会弹出设置向导：数据目录 → 管理员账号 → 模型（可跳过，稍后在控制台设置里配）。"
 Write-Host "检查更新：控制台设置里可查；升级包用 src\upgrade（检查 / 下载 / 校验 / 备份 / 应用 / 回滚）。"
+if ($NoStartMenuShortcut) {
+  Write-Host "证书：安装不会自动导入签名证书、也不静默写信任存储；如需本机信任，主动运行安装目录 signing 下的「信任签名证书.cmd」，核对 SHA-256 指纹并明确确认后才导入当前用户存储。"
+} else {
+  Write-Host "证书：安装不会自动导入签名证书、也不静默写信任存储；如需本机信任，主动运行开始菜单「测试证书工具（安装信任）」，核对 SHA-256 指纹并明确确认后才导入当前用户存储。"
+}
 if (-not $NoLaunch) {
   Write-Host "正在启动贾维斯…"
   Start-Process -FilePath $target -ArgumentList $args -WorkingDirectory $InstallDir

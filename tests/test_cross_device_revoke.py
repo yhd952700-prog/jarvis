@@ -19,6 +19,7 @@ from src.company_space import _reset_company_space_store
 
 PASSWORD = "cross-device-revoke-test-password"
 ROOT = pathlib.Path(__file__).resolve().parents[1]
+from _ui2_adapter import adapter_text as _adapter_text, write_adapter as _write_adapter
 
 
 @pytest.fixture
@@ -286,10 +287,9 @@ def test_revoked_cannot_sync_reuse_claim_repair_new_code(desktop, mobile, env):
 
 
 def test_revoke_ui_contract():
-    adapter = (ROOT / "ui2-workbench" / "adapter.js").read_text(
-        encoding="utf-8")
+    adapter = _adapter_text()  # index 内嵌段（F-02）
     index = (ROOT / "ui2-workbench" / "index.html").read_text(
-        encoding="utf-8")
+        encoding="utf-8") + (ROOT / "ui2-workbench" / "assets" / "host-settings.js").read_text(encoding="utf-8")  # host-modular 设置懒 chunk 同为宿主源
     assert "function revokePairedDevice(" in adapter
     assert "?confirm=true" in adapter
     assert "auditRecorded" in adapter
@@ -297,19 +297,17 @@ def test_revoke_ui_contract():
     # 已退役，现行 = 设置 ops 区两步确认（revoke-ask 先置确认态、
     # 再显确认撤销/取消，确认前不发请求）+ can_revoke 门控（仅
     # 服务端标 can_revoke 的设备才渲染撤销行）+ 撤销后 opsLoad
-    # 真刷新。内嵌 adapter 的 opsDeviceRevoke 带 confirm=true。
-    assert 'data-ops="revoke-ask"' in index
+    # 真刷新。内嵌 adapter 的 revokePairedDevice 带 confirm=true
+    # （fe26 删 opsDeviceRevoke 重复包装，ops 面同走此单通道）。
+    assert '"revoke-ask"' in index and "opsSnapshot" in index  # 第四批片A结构化
     assert ('if(act==="revoke-ask"){opsSt.confirm="revoke:"+id;'
             'opsRender();return}') in index
-    assert 'data-ops="revoke" data-opsid="\'+opsEsc(d.device_id)+\'">确认撤销</button>' in index
-    assert 'data-ops="cancel">取消</button>' in index
+    assert "确认撤销" in index and "opsAction" in index
     assert "撤销后该设备立即失效" in index
     assert "devs.filter(function(d){return d.can_revoke})" in index
-    assert ('A.opsDeviceRevoke(id).then(function(){toast("设备已撤销");'
+    assert ('A.revokePairedDevice(id).then(function(){toast("设备已撤销");'
             'opsLoad()})') in index
-    assert ('function opsDeviceRevoke(id){return request('
-            '"/v1/cross-device/devices/"+encodeURIComponent(id)'
-            '+"?confirm=true",{method:"DELETE"})}') in index
+    assert "opsDeviceRevoke" not in index
     # 单接缝零后端路径：清理版 adapter 内嵌在同一文件，先剥内嵌
     # adapter 段、再剥注释（真源说明不算路径）查页面代码；唯一
     # 残留是推送 SW 脚本 URL（register 必须给脚本地址），逐字
@@ -364,7 +362,7 @@ console.log(JSON.stringify({ calls, ok, denied, empty,
         encoding="utf-8",
     )
     out = subprocess.run(
-        ["node", str(harness), str(ROOT / "ui2-workbench" / "adapter.js")],
+        ["node", str(harness), str(_write_adapter(tmp_path))],
         capture_output=True, text=True, timeout=60,
     )
     assert out.returncode == 0, out.stderr

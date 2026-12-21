@@ -13,7 +13,8 @@ SRC = INDEX.read_text(encoding="utf-8")
 
 def test_suggestion_chips_send_directly_not_fill_only():
     assert "fillComposer" not in SRC
-    assert "onclick=\"sendSuggestion('${t}')\"" in SRC
+    # F-05: inline onclick 收编为 data-act 委托，参数经 JarvisClean.arg 转义
+    assert 'data-act="sendSuggestion" data-args="[${JarvisClean.arg(t)}]"' in SRC
     assert "function sendSuggestion(t){" in SRC
     assert "sendCore(t)}" in SRC
 

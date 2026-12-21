@@ -1,31 +1,31 @@
-"""成员管理授权的单一校验口径（P1 第 6 项收敛，2026-12-18）。
+"""成员管理授权校验适配器（判定唯一权威在 TS 双引擎核）。
 
-此前两套成员管理 API 授权不一致：主面 /v1/spaces 只限创建者/根账号
-加人、且只能拉自己子树里的人、角色只许 member/admin；company-spaces
-面 admin 可加任意字符串 principal 并授 owner、admin 可删公司。
+P1 第 6 项收敛口径（两面共用、取更严一侧）不变，判定本身已移入
+``sidecar/src/member-policy.ts``（Rakazo organizations
+canManageOrganizationMembers/canDeleteOrganization 形态，
+Apache-2.0 @1cf4ae3；JARVIS 规则：加成员 actor 须 owner/admin、
+target 须真实存在（存在性由调用方按各自可见口径判定后传入）、
+``role:`` 前缀保留名新加拒绝、授 owner/改删既有 owner/删公司
+仅 owner）。本模块只做适配：组装角色快照、经
+``src/dual_engine/member_policy.py`` 调 TS 核、把拒绝裁定映射回
+``MemberPolicyError``（status/code/message 不变，两面各自映射
+响应形状；主面存在性拒绝仍走中性 404，不泄露账号存在性）。
 
-收敛后两面共用本模块同一校验函数，口径取更严一侧：
-- 加成员：actor 须 owner/admin；target principal 必须真实存在
-  （存在性由调用方按各自可见口径判定后传入）；``role:`` 前缀保留名
-  一律拒绝（Casbin 命名空间碰撞，见 common/principal_names.py）。
-- 授 owner：仅 owner（admin 授 owner 拒绝，防 admin 自我提权链）。
-- 改/删既有 owner 成员：仅 owner（admin 不得降级/移除 owner）。
-- 删公司：仅 owner（admin 删公司拒绝；主面删空间本就只限
-  创建者/根账号，company-spaces 面与之同口径）。
-
-本模块只做判定、不碰 DB/HTTP：拒绝抛 MemberPolicyError，携带建议
-HTTP 状态与稳定错误码，两面各自映射响应形状（主面存在性拒绝仍走
-中性 404，不泄露账号存在性）。
+Space：每次调用必须带被管理的真实 ``space_id``（信封与 params
+一致、payload 跨 Space 认领被 TS 核拒绝）；成员授权无
+global_legacy 桶，无 Space 即拒。sidecar 不可用时 fail-closed
+抛 503 ``member_policy_unavailable``，绝不伪造放行、无 Python
+回落判定。
 """
 from __future__ import annotations
 
-from typing import Optional
+from typing import Any, Optional
 
-from ..common.principal_names import is_reserved_role_principal
+from .roles import SPACE_ADMIN_ROLES
 
-#: 可管理成员的 actor 角色（与 store.SPACE_ADMIN_ROLES 同值；
-#: 此处独立定义避免 member_policy -> store 循环依赖，测试锁定一致）。
-MEMBER_MANAGER_ROLES = ("owner", "admin")
+#: 可管理成员的 actor 角色 = SPACE_ADMIN_ROLES（唯一真相 .roles，
+#: B-04；TS 核 MEMBER_MANAGER_ROLES 与之由双侧测试钉等）。
+MEMBER_MANAGER_ROLES = SPACE_ADMIN_ROLES
 
 
 class MemberPolicyError(PermissionError):
@@ -38,57 +38,77 @@ class MemberPolicyError(PermissionError):
         self.message = message
 
 
+def _core_client() -> Any:
+    """The one supervised sidecar client for the member policy core."""
+    from src.dual_engine.member_policy import default_client
+
+    return default_client()
+
+
+def _judge(method: str, space_id: str, params: dict[str, Any]) -> None:
+    """One TS dispatch; refusal verdict -> MemberPolicyError.
+
+    Transport/contract failure (core down, Space missing/mismatch)
+    fails closed as 503 — member management is refused, never
+    silently allowed.
+    """
+    space = str(space_id or "").strip()
+    if not space:
+        raise MemberPolicyError(
+            503, "member_policy_unavailable",
+            "成员管理授权判定不可用：缺少 Space 上下文，已拒绝。")
+    try:
+        verdict = _core_client().call(
+            method, space, {**params, "space_id": space})
+    except Exception as exc:
+        raise MemberPolicyError(
+            503, "member_policy_unavailable",
+            "成员管理授权判定暂不可用，已拒绝，请稍后重试。") from exc
+    if not isinstance(verdict, dict) or "allowed" not in verdict:
+        raise MemberPolicyError(
+            503, "member_policy_unavailable",
+            "成员管理授权判定返回异常，已拒绝。")
+    if verdict.get("allowed") is True:
+        return
+    raise MemberPolicyError(
+        int(verdict.get("status") or 403),
+        str(verdict.get("code") or "member_policy_refused"),
+        str(verdict.get("message") or "成员管理授权拒绝。"))
+
+
 def validate_member_grant(actor_role: str, target_principal: str,
                           target_role: str, *,
+                          space_id: str,
                           target_exists: bool,
                           existing_role: Optional[str] = None) -> None:
     """加成员 / 改成员角色的统一校验。全部通过才返回 None。
 
     existing_role 为 target 当前角色（加成员时 None，改角色时传入）：
-    既有 owner 只能由 owner 改动。
+    既有 owner 只能由 owner 改动。判定在 TS 核，本函数只适配。
     """
-    target = str(target_principal or "").strip()
-    # 保留名只拒新加；存量同名成员仍可改角色/移除清理（靠
-    # Casbin principal: 前缀+双判交集兜底，不借名越权）。
-    if not target or (existing_role is None
-                      and is_reserved_role_principal(target)):
-        raise MemberPolicyError(
-            422, "reserved_principal",
-            "账号名无效：role: 前缀为系统保留，不能作为成员账号。")
-    if actor_role not in MEMBER_MANAGER_ROLES:
-        raise MemberPolicyError(
-            403, "space_admin_required",
-            "只有 Space 的 owner/admin 能管理成员。")
-    if not target_exists:
-        raise MemberPolicyError(
-            404, "principal_not_found", "找不到该账号。")
-    if target_role == "owner" and actor_role != "owner":
-        raise MemberPolicyError(
-            403, "owner_grant_requires_owner",
-            "只有 owner 能授予 owner 角色。")
-    if existing_role == "owner" and actor_role != "owner":
-        raise MemberPolicyError(
-            403, "owner_member_requires_owner",
-            "只有 owner 能修改 owner 成员的角色。")
+    _judge("validate_member_grant", space_id, {
+        "actor_role": str(actor_role or ""),
+        "target_principal": str(target_principal or ""),
+        "target_role": str(target_role or ""),
+        "target_exists": bool(target_exists),
+        "existing_role": existing_role,
+    })
 
 
 def validate_member_removal(actor_role: str, target_principal: str,
-                            *, existing_role: Optional[str]) -> None:
+                            *, space_id: str,
+                            existing_role: Optional[str]) -> None:
     """移除成员的统一校验：owner/admin 可移除普通成员，
     移除 owner 仅 owner（最后一位 owner 的保护在 store 层）。"""
-    if actor_role not in MEMBER_MANAGER_ROLES:
-        raise MemberPolicyError(
-            403, "space_admin_required",
-            "只有 Space 的 owner/admin 能管理成员。")
-    if existing_role == "owner" and actor_role != "owner":
-        raise MemberPolicyError(
-            403, "owner_member_requires_owner",
-            "只有 owner 能移除 owner 成员。")
+    _judge("validate_member_removal", space_id, {
+        "actor_role": str(actor_role or ""),
+        "target_principal": str(target_principal or ""),
+        "existing_role": existing_role,
+    })
 
 
-def validate_company_delete(actor_role: str) -> None:
+def validate_company_delete(actor_role: str, *, space_id: str) -> None:
     """删公司仅 owner（admin 删公司拒绝，两面同口径）。"""
-    if actor_role != "owner":
-        raise MemberPolicyError(
-            403, "company_delete_requires_owner",
-            "只有 owner 能删除公司。")
+    _judge("validate_company_delete", space_id, {
+        "actor_role": str(actor_role or ""),
+    })

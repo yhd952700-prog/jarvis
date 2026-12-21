@@ -221,16 +221,8 @@ class GitHubAdapter(BaseIntegrationAdapter):
             self._status = ConnectionStatus.ERROR
             raise self._handle_error(f"Connection error: {e}")
 
-    def disconnect(self) -> bool:
-        """Disconnect from GitHub."""
-        self._status = ConnectionStatus.DISCONNECTED
-        self._username = None
-        self._session = None
-        self._logger.info("Disconnected from GitHub")
-        return True
-
-    def is_connected(self) -> bool:
-        return self._status == ConnectionStatus.CONNECTED
+    _disconnect_label = 'GitHub'
+    _disconnect_resets = {"_username": None, "_session": None}
 
     def get_status(self) -> IntegrationStatus:
         return self._build_status({
@@ -240,14 +232,8 @@ class GitHubAdapter(BaseIntegrationAdapter):
             "rate_limit_reset_timestamp": self._rate_limit_reset,
         })
 
-    def test_connection(self) -> bool:
-        try:
-            if not self.is_connected():
-                return False
-            result = self._api_call("GET", "user")
-            return "login" in result
-        except Exception:
-            return False
+    _probe_args = ('GET', 'user')
+    _probe_key = 'login'
 
     # ------------------------------------------------------------------
     # Repository management
@@ -316,11 +302,7 @@ class GitHubAdapter(BaseIntegrationAdapter):
 
     def delete_repository(self, repo: str) -> bool:
         """Delete a repository. Returns True on success."""
-        try:
-            self._api_call("DELETE", f"repos/{repo}")
-            return True
-        except Exception:
-            return False
+        return self._delete_bool(f"repos/{repo}")
 
     # ------------------------------------------------------------------
     # Issues
@@ -604,15 +586,11 @@ class GitHubAdapter(BaseIntegrationAdapter):
         if inputs:
             payload["inputs"] = inputs
 
-        try:
-            self._api_call(
-                "POST",
-                f"repos/{repo}/actions/workflows/{workflow_id}/dispatches",
-                json_body=payload,
-            )
-            return True
-        except Exception:
-            return False
+        return self._call_bool(
+            "POST",
+            f"repos/{repo}/actions/workflows/{workflow_id}/dispatches",
+            json_body=payload,
+        )
 
     def list_workflow_runs(self, repo: str,
                            status: Optional[str] = None,
@@ -639,11 +617,8 @@ class GitHubAdapter(BaseIntegrationAdapter):
 
     def cancel_workflow_run(self, repo: str, run_id: int) -> bool:
         """Cancel a workflow run. Returns True on success."""
-        try:
-            self._api_call("POST", f"repos/{repo}/actions/runs/{run_id}/cancel")
-            return True
-        except Exception:
-            return False
+        return self._call_bool(
+            "POST", f"repos/{repo}/actions/runs/{run_id}/cancel")
 
     # ------------------------------------------------------------------
     # Commits, branches, releases
@@ -837,33 +812,6 @@ class GitHubAdapter(BaseIntegrationAdapter):
     # ------------------------------------------------------------------
     # Internal API helper with retry logic
     # ------------------------------------------------------------------
-
-    def _api_call(self, method: str, path: str,
-                  params: Optional[Dict[str, Any]] = None,
-                  json_body: Optional[Dict[str, Any]] = None,
-                  _retry_count: int = 0) -> Any:
-        """
-        Make a GitHub API call with automatic retry on rate limits.
-
-        Implements exponential backoff for rate limit errors.
-        """
-        try:
-            return self._make_request(method, path, params, json_body)
-        except RateLimitError as e:
-            if _retry_count < self.config.max_retries:
-                wait_time = min(e.retry_after, 60)
-                if wait_time <= 0:
-                    wait_time = 2 ** _retry_count
-                self._logger.info(
-                    "Rate limited, retrying in %.1fs (attempt %d/%d)",
-                    wait_time, _retry_count + 1, self.config.max_retries,
-                )
-                time.sleep(wait_time)
-                return self._api_call(
-                    method, path, params, json_body,
-                    _retry_count=_retry_count + 1,
-                )
-            raise
 
     def _make_request(self, method: str, path: str,
                       params: Optional[Dict[str, Any]],

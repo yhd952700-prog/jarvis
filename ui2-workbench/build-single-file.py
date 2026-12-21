@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 """Build the self-contained single-file workbench HTML.
 
-The clean-baseline index.html is self-contained (adapter inlined, no
-external scripts); the legacy shape referencing adapter.js and
-rig/rig-engine.js as separate files is still inlined when present.
+The clean-baseline index.html is self-contained (adapter embedded, no
+external adapter script; F-02 removed the external adapter fork).
+rig/rig-engine.js is still inlined when referenced as a separate file.
 The file handed to
 Hughes is opened standalone, where those siblings do not exist and the
-page fails to boot. This script inlines both scripts and strips the
+page fails to boot. This script inlines that script and strips the
 PWA manifest/icon/service-worker references (absolute /ui2/ paths that
 only exist when served), producing one file that opens anywhere.
 """
@@ -55,21 +55,14 @@ def build(version: str = "", commit: str = "", branch: str = "") -> str:
     # (Hughes 2026-12-17). Marker must precede the adapter logic;
     # explicit ?live=1 / ?api=<loopback> can still reach a real backend.
     marker = "<script>window.__JARVIS_STANDALONE__=true;</script>\n"
-    if '<script src="adapter.js"></script>' in html:
-        html = inline(html, "adapter.js", HERE / "adapter.js")
-        anchor = "<script>\n/* JARVIS 2.0"
-        if anchor not in html:
-            raise SystemExit("adapter inline anchor missing, cannot mark standalone")
-        html = html.replace(anchor, marker + anchor, 1)
-    else:
-        # 清理版基线 index 自包含（adapter 已内嵌、零外部 script）：
-        # standalone 标记注入地基 script 之前，模式判定仍只在 adapter 内。
-        anchor = "<script>\n/* JarvisClean 地基"
-        if html.count(anchor) != 1:
-            raise SystemExit("clean foundation anchor missing, cannot mark standalone")
-        if "__JARVIS_STANDALONE__=true" in html:
-            raise SystemExit("source index must stay gateway version, no standalone marker")
-        html = html.replace(anchor, marker + anchor, 1)
+    # 清理版基线 index 自包含（adapter 已内嵌、零外部 adapter script）：
+    # standalone 标记注入地基 script 之前，模式判定仍只在 adapter 内。
+    anchor = "<script>\n/* JarvisClean 地基"
+    if html.count(anchor) != 1:
+        raise SystemExit("clean foundation anchor missing, cannot mark standalone")
+    if "__JARVIS_STANDALONE__=true" in html:
+        raise SystemExit("source index must stay gateway version, no standalone marker")
+    html = html.replace(anchor, marker + anchor, 1)
     if '<script src="rig/rig-engine.js"></script>' in html:
         html = inline(html, "rig/rig-engine.js", HERE / "rig" / "rig-engine.js")
     # PWA bits only exist when served under /ui2/; standalone they 404.

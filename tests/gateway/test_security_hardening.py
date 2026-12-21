@@ -58,7 +58,7 @@ class TestPermissionModel:
     def test_l1_human_cannot_write_models(self, client):
         headers = _token(scope="L1")
         resp = client.post(
-            "/v1/models",
+            "/api/v2/model-hub/catalog",
             headers=headers,
             json={"name": "x", "provider": "mock", "model": "m", "timeout": 5},
         )
@@ -343,7 +343,7 @@ class TestGatewayGuards:
             server.server_close()
 
     def test_presets_never_contain_keys(self, client):
-        resp = client.get("/v1/models/presets", headers=_token(roles=["admin"]))
+        resp = client.get("/api/v2/model-hub/presets", headers=_token(roles=["admin"]))
         assert resp.status_code == 200
         presets = resp.json()["presets"]
         providers = {p["provider"] for p in presets}
@@ -354,7 +354,7 @@ class TestGatewayGuards:
     def test_saving_private_base_url_is_refused(self, client):
         headers = _token(roles=["admin"])
         resp = client.post(
-            "/v1/models",
+            "/api/v2/model-hub/catalog",
             headers=headers,
             json={
                 "name": "ssrf",
@@ -369,7 +369,7 @@ class TestGatewayGuards:
     def test_local_ollama_base_url_is_allowed(self, client):
         headers = _token(roles=["admin"])
         resp = client.post(
-            "/v1/models",
+            "/api/v2/model-hub/catalog",
             headers=headers,
             json={
                 "name": "ollama-local",

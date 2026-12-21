@@ -1,12 +1,16 @@
 """同步状态：节点身份、配对端、增量水位、墓碑与冲突留痕。
 
-状态文件 ``<data>/sync/state.json``（0600）。配对令牌在本机只存 SHA-256
-哈希；发起方保存的对端令牌属于凭据，同样只落在本机状态文件里，不进日志、
-不进 git。同步总开关默认关（``enabled: false``）——用户显式开启才跑。
+状态文件 ``<data>/sync/state.json``（0600）。本机签发的配对令牌只存
+SHA-256 哈希；发起方保存的对端令牌是凭据，落盘前经机器绑定包装
+（Windows DPAPI 用户级，非 Windows 显式 RAW 降级，与 backup.key 同一
+权威 ``src.security.encryption.wrap_machine_bound``），状态文件里绝不
+出现明文令牌；旧版明文 ``token`` 字段在下一次保存时迁移为包装形态
+并删除。同步总开关默认关（``enabled: false``）——用户显式开启才跑。
 """
 from __future__ import annotations
 
 import hashlib
+import hmac
 import json
 import os
 import secrets
@@ -15,6 +19,8 @@ import time
 import uuid
 from pathlib import Path
 from typing import Any, Dict, List, Optional
+
+from ..common.iso_time import iso_order_key
 
 _LOCK = threading.RLock()
 
@@ -41,13 +47,58 @@ def _default_state() -> Dict[str, Any]:
         "owner": "",
         # 我方签发的配对令牌（只存哈希）：对端拿明文令牌来交换时校验。
         "pairing_token_hashes": [],
-        # 我方保存的对端：{name, base_url, token(明文凭据，仅本机), last_sync_at, watermark}
+        # 我方保存的对端：{name, base_url, token_wrapped(机器绑定凭据), last_sync_at, watermark}
         "peers": [],
         # 已删除实体的墓碑：{kind: {entity_id: deleted_at_iso}}
         "tombstones": {},
         # 设置实体的本地版本戳（与文件 mtime 取大者为准）
         "settings_stamp": "",
+        # CRDT 合并元数据：{"<owner>:<kind>:<id>": base64 update}。
+        # 只是合并账本（同墓碑/sent_shas 类），当前值真相仍在各 store；
+        # 丢失时由 store 当前值重建 Doc，降级为新因果起点，不丢数据。
+        "crdt_docs": {},
     }
+
+
+#: 对端令牌机器绑定熵：与备份/模型密钥互不通用。
+PEER_TOKEN_PURPOSE = b"jarvis-sync-peer-v1"
+
+
+def _wrap_peer_token(token: str) -> str:
+    from ..security.encryption import wrap_machine_bound
+
+    return wrap_machine_bound(
+        str(token).encode("utf-8"), purpose=PEER_TOKEN_PURPOSE
+    ).decode("ascii")
+
+
+def peer_token(peer: Dict[str, Any]) -> str:
+    """对端令牌明文（仅内存）：解包装形态；旧明文形态兼容读一次，
+    下一次 save_state 即迁移删除。解不开抛 ValueError（fail-closed，
+    不把包装文本当令牌用）。"""
+    wrapped = str(peer.get("token_wrapped") or "")
+    if wrapped:
+        from ..security.encryption import (
+            MachineBoundKeyError, unwrap_machine_bound,
+        )
+
+        try:
+            plain, _mode = unwrap_machine_bound(
+                wrapped, purpose=PEER_TOKEN_PURPOSE)
+        except (MachineBoundKeyError, ValueError) as exc:
+            raise ValueError(
+                "对端令牌在本机解不开（可能换了机器或用户），"
+                "请重新登记该对端") from exc
+        return plain.decode("utf-8")
+    return str(peer.get("token") or "")
+
+
+def _migrate_peer_tokens(state: Dict[str, Any]) -> None:
+    """保存前把旧明文 token 迁移为 token_wrapped 并删明文字段。"""
+    for peer in state.get("peers") or []:
+        plain = peer.pop("token", None)
+        if plain and not peer.get("token_wrapped"):
+            peer["token_wrapped"] = _wrap_peer_token(str(plain))
 
 
 def load_state() -> Dict[str, Any]:
@@ -66,6 +117,7 @@ def load_state() -> Dict[str, Any]:
 
 
 def save_state(state: Dict[str, Any]) -> None:
+    _migrate_peer_tokens(state)
     with _LOCK:
         path = _state_path()
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -99,7 +151,10 @@ def verify_pairing_token(token: str) -> bool:
     if not token:
         return False
     state = load_state()
-    return hash_token(token) in set(state.get("pairing_token_hashes") or [])
+    digest = hash_token(token)
+    return any(
+        hmac.compare_digest(digest, str(stored))
+        for stored in state.get("pairing_token_hashes") or [])
 
 
 def set_enabled(enabled: bool) -> Dict[str, Any]:
@@ -116,7 +171,8 @@ def add_peer(name: str, base_url: str, token: str) -> Dict[str, Any]:
         {
             "name": str(name or "peer"),
             "base_url": str(base_url or "").rstrip("/"),
-            "token": str(token or ""),
+            "token_wrapped": _wrap_peer_token(str(token or ""))
+            if token else "",
             "last_sync_at": "",
             "watermark": "",
         }
@@ -145,7 +201,7 @@ def record_tombstone(kind: str, entity_id: str, deleted_at: str) -> None:
     state = load_state()
     tombs = state.setdefault("tombstones", {})
     bucket = tombs.setdefault(kind, {})
-    if deleted_at >= str(bucket.get(entity_id) or ""):
+    if iso_order_key(deleted_at) >= iso_order_key(bucket.get(entity_id)):
         bucket[entity_id] = deleted_at
     save_state(state)
 
@@ -154,14 +210,29 @@ def tombstones(kind: str) -> Dict[str, str]:
     return dict((load_state().get("tombstones") or {}).get(kind) or {})
 
 
-def log_conflict(record: Dict[str, Any]) -> None:
-    """冲突留痕：追加到 conflicts.jsonl，永不覆盖、永不静默。"""
+_CONFLICT_IDENTITY = (
+    "kind", "id", "reason", "local_sha256", "remote_sha256",
+    "turn", "role", "from_node",
+)
+
+
+def log_conflict(record: Dict[str, Any]) -> bool:
+    """冲突留痕：追加到 conflicts.jsonl，永不覆盖、永不静默。
+
+    同一冲突重放（每轮同步都撞同一分叉）只留痕一次：按身份字段
+    与既有留痕去重，返回是否新写入。报告层计数不受影响。
+    """
+    identity = tuple(record.get(k) for k in _CONFLICT_IDENTITY)
+    for existing in read_conflicts(1000):
+        if tuple(existing.get(k) for k in _CONFLICT_IDENTITY) == identity:
+            return False
     record = {"at": time.strftime("%Y-%m-%dT%H:%M:%S%z"), **record}
     path = sync_dir() / "conflicts.jsonl"
     with _LOCK:
         path.parent.mkdir(parents=True, exist_ok=True)
         with path.open("a", encoding="utf-8") as fh:
             fh.write(json.dumps(record, ensure_ascii=False) + "\n")
+    return True
 
 
 def read_conflicts(limit: int = 50) -> List[Dict[str, Any]]:
@@ -176,3 +247,33 @@ def read_conflicts(limit: int = 50) -> List[Dict[str, Any]]:
         except ValueError:
             continue
     return out
+
+
+def client_id() -> int:
+    """本机 CRDT client id：由 node_id 确定性派生，跨重启稳定。
+
+    稳定 client id 避免每次对账都新增一个 client 使 state vector
+    无界膨胀；两台设备 node_id 不同，client id 天然不同。
+    """
+    node = str(load_state().get("node_id") or "")
+    digest = hashlib.sha256(node.encode("utf-8")).digest()
+    return int.from_bytes(digest[:6], "big") or 1
+
+
+def crdt_doc(key: str) -> Optional[str]:
+    return (load_state().get("crdt_docs") or {}).get(key)
+
+
+def crdt_docs() -> Dict[str, str]:
+    return dict(load_state().get("crdt_docs") or {})
+
+
+def save_crdt_docs(docs: Dict[str, str]) -> None:
+    """批量落盘 CRDT Doc（collect/merge 一轮只写一次状态文件）。"""
+    if not docs:
+        return
+    state = load_state()
+    merged = dict(state.get("crdt_docs") or {})
+    merged.update(docs)
+    state["crdt_docs"] = merged
+    save_state(state)

@@ -42,8 +42,9 @@ from ..common.atomic_write import (
     exclusive_file_lock,
     read_text_with_retry,
 )
-from ..common.data_paths import resolve_store_path
-from ..common.input_guard import normalize_required_name, reject_unsafe_text
+from ..common.data_paths import workspace_store_path
+from ..common.singleton import SingletonMixin
+from ..common.input_guard import validate_description_field, validate_name_field
 from ..kernels.identity import _accounts
 from .account_context import deny
 from .idempotency import idempotent_response
@@ -65,7 +66,7 @@ def _name_key(name: Any) -> str:
     return str(name or "").strip().casefold()
 
 
-class ProjectStore:
+class ProjectStore(SingletonMixin):
     """项目元数据存储单例（与 AIStateManager._goals 同源、同约束）。
 
     线程安全，供 FastAPI 端点与执行内核调用。项目是人类主权创建、可读可删的
@@ -73,15 +74,6 @@ class ProjectStore:
     """
 
     _instance: Optional["ProjectStore"] = None
-    _lock = threading.Lock()
-
-    def __new__(cls) -> "ProjectStore":
-        if cls._instance is None:
-            with cls._lock:
-                if cls._instance is None:
-                    cls._instance = super().__new__(cls)
-                    cls._instance._initialized = False
-        return cls._instance
 
     def __init__(self) -> None:
         if self._initialized:
@@ -94,14 +86,7 @@ class ProjectStore:
     @staticmethod
     def _default_path() -> str:
         """默认项目库位置（与 _goals 同源：WORKSPACE_ROOT > DATA_DIR > 仓库根）。"""
-        repo_root = os.path.dirname(
-            os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-        )
-        return resolve_store_path(
-            "jarvis_projects.json",
-            os.path.join(repo_root, ".jarvis_projects.json"),
-            workspace=True,
-        )
+        return workspace_store_path("jarvis_projects.json")
 
     def _read_disk(self, path: str) -> Optional[Dict[str, Dict[str, Any]]]:
         """锁内重读磁盘；文件不存在返回 ``{}``，读不动/不是对象返回 ``None``。"""
@@ -426,8 +411,12 @@ def _goals_for_project(
 
     if viewer is not None:
         # 项目详情里的目标摘要同样按账号可见性过滤：分享一个项目容器，
-        # 不等于把别人挂在里面的目标内容一起公开。
-        items = [item for item in items if viewer.sees(item)]
+        # 不等于把别人挂在里面的目标内容一起公开。Space 门同十八批
+        # goals 面（space_guard.goal_space_member_ok 单权威，经
+        # _goal_space_ok）：祖先非成员/被移出成员不见 space-bound
+        # goal 的标题/计数/产物，容器本身沿账号口径。
+        items = [item for item in items
+                 if viewer.sees(item) and mgr._goal_space_ok(item, viewer)]
     summaries = []
     for item in items:
         tasks = item.get("tasks", []) or []
@@ -521,21 +510,14 @@ class ProjectCreateRequest(BaseModel):
     @field_validator("name")
     @classmethod
     def _validate_name(cls, value: str) -> str:
-        cleaned = str(value or "").strip()
-        if not cleaned:
-            raise ValueError("项目名称不能为空")
-        normalize_required_name(cleaned, "项目名称", max_chars=MAX_PROJECT_NAME)
-        return cleaned
+        return validate_name_field(
+            value, "项目名称", max_chars=MAX_PROJECT_NAME)
 
     @field_validator("description")
     @classmethod
     def _validate_description(cls, value: str) -> str:
-        cleaned = str(value or "")
-        if len(cleaned) > MAX_PROJECT_DESCRIPTION:
-            raise ValueError(f"项目描述最多 {MAX_PROJECT_DESCRIPTION} 个字")
-        if cleaned:
-            reject_unsafe_text(cleaned, "项目描述")
-        return cleaned
+        return validate_description_field(
+            value, "项目描述", max_chars=MAX_PROJECT_DESCRIPTION)
 
 
 # ── REST 端点 ─────────────────────────────────────────────────
@@ -717,6 +699,26 @@ def delete_project(
     if project is None or not viewer.owns(_visibility_entry(project)):
         raise _not_found()
     goal_ids = list(project.get("goal_ids", []) or [])
+    # Space 门内的关联 goal 对调用者不可见时，删除会解除其项目
+    # 关联（对 Space 实体的副作用）——中性 404 零副作用，成员/
+    # root 沿既有影响面口径。
+    if goal_ids:
+        try:
+            from .ai_management import AIStateManager
+
+            _mgr = AIStateManager()
+            with _mgr._goal_lock:
+                _entries = [dict(e) for e in _mgr._goals.values()
+                            if isinstance(e, dict)
+                            and e.get("project_id") == project_id]
+            if any(viewer.sees(e) and not _mgr._goal_space_ok(e, viewer)
+                   for e in _entries):
+                raise _not_found()
+        except HTTPException:
+            raise
+        except Exception as exc:  # noqa: BLE001 - 判定故障 fail-closed
+            logger.warning("delete_project: space gate failed: %s", exc)
+            raise _not_found() from exc
     linked = _goals_for_project(project_id, viewer)
     if linked and not force:
         sample = [

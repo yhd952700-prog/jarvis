@@ -41,6 +41,9 @@ subtraction; deploy permissions are real and enforced, never simulated.
 
 from __future__ import annotations
 
+import hashlib
+import json
+import os
 import time
 import uuid
 from dataclasses import dataclass, field
@@ -49,6 +52,7 @@ from typing import Dict, List, Optional
 
 from .observability import observe
 from .audit import audited
+from ..common.rate_judgement import judge_rate
 
 
 class ExperimentStatus(Enum):
@@ -60,6 +64,40 @@ class ExperimentStatus(Enum):
     APPLIED = "APPLIED"
     ROLLED_BACK = "ROLLED_BACK"
     REJECTED = "REJECTED"
+
+
+class RiskTier(Enum):
+    """Hughes approval tiers for self-modification (2026-12-19).
+
+    LOW: preference/memory adaptation - may auto-approve once benchmarked
+    and improved. MEDIUM: skill/workflow changes - need a named approver
+    distinct from the proposer, after a passing benchmark. HIGH: core code,
+    security/permissions, data deletion, money, external operations and
+    production upgrades - need explicit owner approval on top of benchmark.
+    """
+
+    LOW = "low"
+    MEDIUM = "medium"
+    HIGH = "high"
+
+
+_CATEGORY_TIER = {
+    "preference": RiskTier.LOW,
+    "memory": RiskTier.LOW,
+    "skill": RiskTier.MEDIUM,
+    "workflow": RiskTier.MEDIUM,
+    "core_code": RiskTier.HIGH,
+    "security": RiskTier.HIGH,
+    "data_delete": RiskTier.HIGH,
+    "money": RiskTier.HIGH,
+    "external": RiskTier.HIGH,
+    "production_upgrade": RiskTier.HIGH,
+}
+
+
+def tier_for_category(category: str) -> RiskTier:
+    """Unknown categories fail closed to HIGH (never silently low-risk)."""
+    return _CATEGORY_TIER.get((category or "").strip().lower(), RiskTier.HIGH)
 
 
 # States from which an experiment can still be terminated by rejection.
@@ -99,6 +137,23 @@ class Experiment:
     proposed_change: str
     observed_metric: Optional[float] = None
     approver: Optional[str] = None
+    #: 计数基准的统计判定（rate_judgement 唯一权威）；有判定只认判定，
+    #: 裸 observed>baseline 不再单独放行（小样本噪声不算改进）。
+    judgement: Optional[Dict[str, object]] = None
+    category: str = "skill"
+    proposer: Optional[str] = None
+    owner_approved: bool = False
+    #: 高风险 deploy 发布门待办（workflow_approvals kind=evolution_deploy）：
+    #: pending 时绝不应用，owner 在审批面批准后才真应用（分片 B）。
+    deploy_gate_approval_id: Optional[str] = None
+    deploy_gate_status: str = ""  # "" | pending | approved | rejected
+    #: 沙盒演练结果（selfmod.sandbox.run_isolated 唯一隔离面）；
+    #: medium/high deploy 须演练通过，low 偏好类豁免（分级不变）。
+    rehearsal: Optional[Dict[str, object]] = None
+
+    @property
+    def tier(self) -> RiskTier:
+        return tier_for_category(self.category)
     history: List[Dict[str, object]] = field(default_factory=list)
     created_at: float = field(default_factory=time.time)
 
@@ -108,9 +163,15 @@ class Experiment:
         return self.observed_metric is not None
 
     def is_improved(self) -> bool:
-        """True only when the observed metric is strictly better than baseline."""
+        """True only on real improvement.
+
+        计数基准（judgement 在位）：只认统计判定 verdict == improved，
+        样本不足/不显著一律 False。标量基准（旧路径）：严格大于基线。
+        """
         if self.observed_metric is None:
             return False
+        if self.judgement is not None:
+            return self.judgement.get("verdict") == "improved"
         return self.observed_metric > self.baseline_metric
 
     def improvement(self) -> Optional[float]:
@@ -123,8 +184,88 @@ class Experiment:
 class EvolutionEngine:
     """§80 Evolution Engine - guarded, audited self-improvement pipeline."""
 
-    def __init__(self) -> None:
+    def __init__(self, store_path: Optional[str] = None,
+                 deploy_gate_creator=None,
+                 golden_status_provider=None) -> None:
         self._experiments: Dict[str, Experiment] = {}
+        self._store_path = store_path
+        #: 高风险 deploy 待办建单口（gateway 注入 workflow_approvals
+        #: 建卡）；未注入时高风险 deploy fail-closed，绝不直改生产。
+        self._deploy_gate_creator = deploy_gate_creator
+        # 黄金回归门状态注入点（测试用）；生产 None=走 golden_gate 适配层
+        # 调分片 A 的 golden_regression 契约函数，判定不另造。
+        self._golden_status_provider = golden_status_provider
+        if store_path:
+            self._load()
+
+    # --- persistence (sole store; atomic write via common面) -------------
+    def _load(self) -> None:
+        try:
+            with open(self._store_path, encoding="utf-8") as fh:
+                rows = json.load(fh)
+        except (OSError, ValueError):
+            return
+        for row in rows if isinstance(rows, list) else []:
+            try:
+                exp = Experiment(
+                    id=row["id"], description=row["description"],
+                    status=ExperimentStatus(row["status"]),
+                    baseline_metric=float(row["baseline_metric"]),
+                    proposed_change=row["proposed_change"],
+                    observed_metric=row.get("observed_metric"),
+                    approver=row.get("approver"),
+                    category=row.get("category", "skill"),
+                    proposer=row.get("proposer"),
+                    owner_approved=bool(row.get("owner_approved")),
+                    deploy_gate_approval_id=row.get("deploy_gate_approval_id"),
+                    deploy_gate_status=str(row.get("deploy_gate_status") or ""),
+                    rehearsal=row.get("rehearsal"),
+                    judgement=row.get("judgement"),
+                    history=list(row.get("history") or []),
+                    created_at=float(row.get("created_at") or time.time()),
+                )
+            except (KeyError, ValueError, TypeError):
+                continue
+            self._experiments[exp.id] = exp
+
+    def _save(self) -> None:
+        if not self._store_path:
+            return
+        from ..common.atomic_write import atomic_write_text
+
+        rows = [{
+            "id": e.id, "description": e.description,
+            "status": e.status.value, "baseline_metric": e.baseline_metric,
+            "proposed_change": e.proposed_change,
+            "observed_metric": e.observed_metric, "approver": e.approver,
+            "category": e.category, "proposer": e.proposer,
+            "owner_approved": e.owner_approved, "judgement": e.judgement,
+            "deploy_gate_approval_id": e.deploy_gate_approval_id,
+            "deploy_gate_status": e.deploy_gate_status,
+            "rehearsal": e.rehearsal,
+            "history": e.history,
+            "created_at": e.created_at,
+        } for e in self._experiments.values()]
+        parent = os.path.dirname(self._store_path)
+        if parent:
+            os.makedirs(parent, exist_ok=True)
+        atomic_write_text(self._store_path, json.dumps(rows, ensure_ascii=False))
+
+    def list_experiments(self) -> List[Dict[str, object]]:
+        """Count/summary surface for API + frontend (no proposed_change body)."""
+        return [{
+            "id": e.id, "description": e.description,
+            "status": e.status.value, "category": e.category,
+            "tier": e.tier.value, "baseline_metric": e.baseline_metric,
+            "observed_metric": e.observed_metric,
+            "improvement": e.improvement(), "approver": e.approver,
+            "owner_approved": e.owner_approved, "created_at": e.created_at,
+            "deploy_gate_approval_id": e.deploy_gate_approval_id,
+            "deploy_gate_status": e.deploy_gate_status,
+            "rehearsed": bool(e.rehearsal and e.rehearsal.get("passed")),
+            "replay_ok": self.replay(e.id)["ok"],
+        } for e in sorted(self._experiments.values(),
+                          key=lambda x: x.created_at)]
 
     # --- audit helper ---------------------------------------------------------
     @staticmethod
@@ -133,14 +274,112 @@ class EvolutionEngine:
         rec.update(details)
         return rec
 
+    @staticmethod
+    def _chain_hash(prev_hash: str, rec: Dict[str, object]) -> str:
+        from ..common.json_codec import dumps_json
+
+        body = {k: v for k, v in rec.items() if k != "hash"}
+        return hashlib.sha256(
+            (prev_hash + dumps_json(body)).encode("utf-8")).hexdigest()
+
     def _record(self, exp: Experiment, event: str, **details: object) -> None:
-        exp.history.append(self._event(event, **details))
+        rec = self._event(event, **details)
+        rec["seq"] = len(exp.history)
+        rec["prev_hash"] = exp.history[-1].get("hash", "") if exp.history else ""
+        rec["hash"] = self._chain_hash(str(rec["prev_hash"]), rec)
+        exp.history.append(rec)
+        self._save()
+
+    def replay(self, experiment_id: str) -> Dict[str, object]:
+        """决策回放：验哈希链并折叠事件重建状态，与账本比对。
+
+        任一事件被篡改/删除/重排，链断裂 ok=False。旧账本无链
+        事件（hash 缺失）如实标 legacy，不冒充已验证。
+        """
+        exp = self._get(experiment_id)
+        state: Dict[str, object] = {"status": None, "approver": None,
+                                    "owner_approved": False,
+                                    "observed_metric": None,
+                                    "rehearsed": False}
+        prev = ""
+        for i, rec in enumerate(exp.history):
+            if "hash" not in rec:
+                return {"id": exp.id, "ok": False, "legacy": True,
+                        "events": len(exp.history), "state": state}
+            if rec.get("seq") != i or rec.get("prev_hash") != prev:
+                return {"id": exp.id, "ok": False, "legacy": False,
+                        "broken_at": i, "events": len(exp.history),
+                        "state": state}
+            if self._chain_hash(prev, rec) != rec["hash"]:
+                return {"id": exp.id, "ok": False, "legacy": False,
+                        "broken_at": i, "events": len(exp.history),
+                        "state": state}
+            prev = str(rec["hash"])
+            ev = rec.get("event")
+            if ev == "proposed":
+                state["status"] = "PROPOSED"
+            elif ev in ("benchmarked", "benchmarked_counts"):
+                state["status"] = "RUNNING"
+                if "observed_metric" in rec:
+                    state["observed_metric"] = rec["observed_metric"]
+            elif ev == "rehearsed":
+                state["rehearsed"] = bool(rec.get("passed"))
+            elif ev == "approved":
+                state["status"] = "APPROVED"
+                state["approver"] = rec.get("approver")
+            elif ev == "deployed":
+                state["status"] = "APPLIED"
+            elif ev == "rolled_back":
+                state["status"] = "ROLLED_BACK"
+            elif ev == "rejected":
+                state["status"] = "REJECTED"
+        ok = (state["status"] == exp.status.value
+              and state["approver"] == exp.approver
+              and state["rehearsed"] == bool(
+                  exp.rehearsal and exp.rehearsal.get("passed")))
+        return {"id": exp.id, "ok": ok, "legacy": False,
+                "events": len(exp.history), "state": state,
+                "head_hash": prev}
+
+    def rehearse(self, experiment_id: str, command, cwd: str,
+                 timeout_seconds: float = 120.0) -> Dict[str, object]:
+        """沙盒演练：委托 selfmod.sandbox.run_isolated 唯一隔离面。
+
+        改自己前先在隔离进程试；结果入账本，medium/high deploy
+        须最近一次演练通过。命令不经 shell（command_from）。
+        """
+        from ..selfmod.models import ResourceLimits
+        from ..selfmod.sandbox import command_from, run_isolated
+
+        exp = self._get(experiment_id)
+        if exp.status in _TERMINAL:
+            raise ValueError(f"cannot rehearse a {exp.status.value} experiment")
+        argv = command_from(command)
+        result = run_isolated(
+            argv, cwd=cwd,
+            limits=ResourceLimits(timeout_seconds=float(timeout_seconds)))
+        passed = result.passed
+        exp.rehearsal = {
+            "passed": passed, "returncode": result.returncode,
+            "timed_out": result.timed_out,
+            "limit_reason": result.limit_reason,
+            "duration_seconds": result.duration_seconds,
+            "command": argv, "ts": time.time(),
+        }
+        self._record(exp, "rehearsed", passed=passed,
+                     returncode=result.returncode,
+                     timed_out=result.timed_out, command=argv)
+        return {"experiment_id": exp.id, "passed": passed,
+                "returncode": result.returncode,
+                "timed_out": result.timed_out,
+                "duration_seconds": result.duration_seconds}
 
     # --- lifecycle ------------------------------------------------------------
     @observe("evolution.propose")
     @audited("p19.evolution.propose", module="src.ai.evolution")
     def propose(
-        self, description: str, baseline_metric: float, proposed_change: str
+        self, description: str, baseline_metric: float, proposed_change: str,
+        category: str = "skill", proposer: Optional[str] = None,
     ) -> str:
         """Register a new improvement proposal. Status -> PROPOSED.
 
@@ -155,15 +394,19 @@ class EvolutionEngine:
             status=ExperimentStatus.PROPOSED,
             baseline_metric=float(baseline_metric),
             proposed_change=proposed_change,
+            category=(category or "skill").strip().lower(),
+            proposer=proposer,
         )
+        self._experiments[exp_id] = exp
         self._record(
             exp,
             "proposed",
             description=description,
             baseline_metric=float(baseline_metric),
             proposed_change=proposed_change,
+            category=(category or "skill").strip().lower(),
+            proposer=proposer,
         )
-        self._experiments[exp_id] = exp
         return exp_id
 
     @observe("evolution.benchmark")
@@ -195,8 +438,42 @@ class EvolutionEngine:
             "improved": exp.is_improved(),
         }
 
+    @observe("evolution.benchmark_counts")
+    def benchmark_counts(
+        self, experiment_id: str, successes: int, trials: int
+    ) -> Dict[str, object]:
+        """计数基准：成功/试验计数经 rate_judgement 统计判定。
+
+        baseline_metric 须为 [0,1] 基线率。判定 insufficient/
+        inconclusive/regressed 时 is_improved() 为 False，approve/
+        deploy 守卫自动拒绝——小样本噪声不能把改动送上生产。
+        """
+        exp = self._get(experiment_id)
+        if exp.status in (ExperimentStatus.APPLIED, ExperimentStatus.ROLLED_BACK,
+                          ExperimentStatus.REJECTED):
+            raise ValueError(f"cannot benchmark a {exp.status.value} experiment")
+        judgement = judge_rate(successes, trials, exp.baseline_metric)
+        exp.judgement = judgement
+        exp.observed_metric = judgement["rate"] if judgement["rate"] is not None else 0.0
+        exp.status = ExperimentStatus.RUNNING
+        self._record(
+            exp, "benchmarked_counts",
+            successes=successes, trials=trials,
+            verdict=judgement["verdict"],
+            prob_above_baseline=judgement["prob_above_baseline"],
+        )
+        return {
+            "experiment_id": exp.id,
+            "baseline": exp.baseline_metric,
+            "observed": exp.observed_metric,
+            "improvement": exp.improvement(),
+            "improved": exp.is_improved(),
+            "judgement": judgement,
+        }
+
     @audited("p19.evolution.approve", module="src.ai.evolution")
-    def approve(self, experiment_id: str, approver: str) -> bool:
+    def approve(self, experiment_id: str, approver: str,
+                owner_approved: bool = False) -> bool:
         """Approve a benchmarked, improved experiment. Status -> APPROVED.
 
         Returns False (and does NOT approve) unless the experiment has been
@@ -219,7 +496,21 @@ class EvolutionEngine:
             self._record(exp, "approve_rejected", reason="terminal_state",
                          state=exp.status.value)
             return False
+        tier = exp.tier
+        if tier is RiskTier.HIGH and not owner_approved:
+            self._record(exp, "approve_rejected",
+                         reason="high_tier_needs_owner_approval",
+                         category=exp.category)
+            return False
+        if tier is RiskTier.MEDIUM and exp.proposer and approver == exp.proposer:
+            self._record(exp, "approve_rejected",
+                         reason="medium_tier_needs_distinct_approver")
+            return False
+        if not approver:
+            self._record(exp, "approve_rejected", reason="no_approver")
+            return False
         exp.approver = approver
+        exp.owner_approved = bool(owner_approved)
         exp.status = ExperimentStatus.APPROVED
         self._record(
             exp,
@@ -260,6 +551,56 @@ class EvolutionEngine:
                 exp, "deploy_rejected", reason="not_improved", improvement=exp.improvement()
             )
             return False
+        if exp.tier is RiskTier.HIGH and not exp.owner_approved:
+            self._record(exp, "deploy_rejected",
+                         reason="high_tier_needs_owner_approval")
+            return False
+        if exp.tier is not RiskTier.LOW and not (
+                exp.rehearsal and exp.rehearsal.get("passed")):
+            self._record(exp, "deploy_rejected",
+                         reason="sandbox_rehearsal_not_passed")
+            return False
+        # 黄金任务回归门（Hughes 2026-12-19）：基线已设且最近运行
+        # blocked/无最近通过 -> fail-closed 拒绝 deploy；无基线放行
+        # 但 deployed 事件如实登记 golden_gate=no_baseline（未验）。
+        # 顺序：沙盒演练门（上）-> 黄金门 -> 高风险发布门，任一未过
+        # 不应用；黄金未过不建发布门单。
+        from ..evaluation.golden_gate import check_golden_gate
+
+        golden = check_golden_gate(
+            "evolution deploy",
+            status_provider=self._golden_status_provider)
+        if not golden.allowed:
+            self._record(exp, "deploy_rejected",
+                         reason="golden_regression_blocked",
+                         golden_gate=golden.to_dict())
+            return False
+        if exp.tier is RiskTier.HIGH and exp.deploy_gate_status != "approved":
+            # 高风险/核心类 deploy 不再只改状态：生成 selfupgrade/
+            # 发布门待办单（workflow_approvals），owner 批准后经
+            # apply_deploy_gate_decision 才真应用；未批准绝不应用，
+            # 绝不绕发布门直改生产代码。低风险自动，中风险过演练门。
+            if exp.deploy_gate_status == "pending" and exp.deploy_gate_approval_id:
+                self._record(exp, "deploy_gate_pending",
+                             approval_id=exp.deploy_gate_approval_id)
+                return False
+            if self._deploy_gate_creator is None:
+                self._record(exp, "deploy_gate_unavailable",
+                             reason="no_deploy_gate_creator")
+                return False
+            created = self._deploy_gate_creator(exp)
+            approval_id = str(
+                created.get("approval_id") if isinstance(created, dict)
+                else created or "")
+            if not approval_id:
+                self._record(exp, "deploy_gate_unavailable",
+                             reason="gate_creator_returned_no_approval")
+                return False
+            exp.deploy_gate_approval_id = approval_id
+            exp.deploy_gate_status = "pending"
+            self._record(exp, "deploy_gate_requested",
+                         approval_id=approval_id, category=exp.category)
+            return False
         exp.status = ExperimentStatus.APPLIED
         self._record(
             exp,
@@ -268,8 +609,83 @@ class EvolutionEngine:
             baseline_metric=exp.baseline_metric,
             observed_metric=exp.observed_metric,
             improvement=exp.improvement(),
+            deploy_gate_approval_id=exp.deploy_gate_approval_id,
+            golden_gate=golden.to_dict(),
         )
         return True
+
+    def apply_deploy_gate_decision(
+        self, experiment_id: str, *, decision: str,
+        decided_by: str = "", approval_id: str = "", comment: str = "",
+    ) -> Dict[str, object]:
+        """发布门裁决回落（workflow_approvals 决定漏斗调用）。
+
+        批准才真应用（APPLIED + 账本落痕，rollback 可回滚）；
+        拒绝不应用（保持 APPROVED，gate=rejected，可重新请求）。
+        approval_id 与待办不符/非 pending/非 APPROVED 一律不应用。
+        """
+        exp = self._get(experiment_id)
+        decision_value = str(decision or "").strip().lower()
+        if decision_value not in ("approved", "rejected"):
+            raise ValueError(f"unknown decision: {decision_value}")
+        if exp.deploy_gate_status != "pending" or (
+                approval_id and approval_id != exp.deploy_gate_approval_id):
+            self._record(exp, "deploy_gate_decision_rejected",
+                         reason="gate_not_pending_or_mismatch",
+                         approval_id=approval_id)
+            return {"id": exp.id, "applied": False,
+                    "status": exp.status.value,
+                    "deploy_gate_status": exp.deploy_gate_status}
+        if decision_value == "rejected":
+            exp.deploy_gate_status = "rejected"
+            self._record(exp, "deploy_gate_rejected",
+                         approval_id=approval_id, decided_by=decided_by,
+                         comment=comment)
+            return {"id": exp.id, "applied": False,
+                    "status": exp.status.value,
+                    "deploy_gate_status": exp.deploy_gate_status}
+        if exp.status != ExperimentStatus.APPROVED or not exp.is_improved():
+            self._record(exp, "deploy_gate_decision_rejected",
+                         reason="not_approved_or_not_improved",
+                         approval_id=approval_id)
+            return {"id": exp.id, "applied": False,
+                    "status": exp.status.value,
+                    "deploy_gate_status": exp.deploy_gate_status}
+        if not (exp.rehearsal and exp.rehearsal.get("passed")):
+            self._record(exp, "deploy_gate_decision_rejected",
+                         reason="sandbox_rehearsal_not_passed",
+                         approval_id=approval_id)
+            return {"id": exp.id, "applied": False,
+                    "status": exp.status.value,
+                    "deploy_gate_status": exp.deploy_gate_status}
+        # 批准复核黄金门：建单后回归转 blocked 时批准也不应用，
+        # 防绕过（与演练复核同法）；gate 保持 pending 可重试。
+        from ..evaluation.golden_gate import check_golden_gate
+
+        golden = check_golden_gate(
+            "evolution deploy",
+            status_provider=self._golden_status_provider)
+        if not golden.allowed:
+            self._record(exp, "deploy_gate_decision_rejected",
+                         reason="golden_regression_blocked",
+                         approval_id=approval_id,
+                         golden_gate=golden.to_dict())
+            return {"id": exp.id, "applied": False,
+                    "status": exp.status.value,
+                    "deploy_gate_status": exp.deploy_gate_status}
+        exp.owner_approved = True
+        exp.deploy_gate_status = "approved"
+        exp.status = ExperimentStatus.APPLIED
+        self._record(exp, "deployed", approver=decided_by or exp.approver,
+                     baseline_metric=exp.baseline_metric,
+                     observed_metric=exp.observed_metric,
+                     improvement=exp.improvement(),
+                     deploy_gate_approval_id=approval_id,
+                     golden_gate=golden.to_dict(),
+                     via="selfupgrade_release_gate")
+        return {"id": exp.id, "applied": True,
+                "status": exp.status.value,
+                "deploy_gate_status": exp.deploy_gate_status}
 
     def monitor(self, experiment_id: str, metric: float) -> Dict[str, object]:
         """Observe the production metric after deployment. Records history.
@@ -313,6 +729,7 @@ class EvolutionEngine:
             "rolled_back",
             baseline_metric=exp.baseline_metric,
             observed_metric=exp.observed_metric,
+            deploy_gate_approval_id=exp.deploy_gate_approval_id,
         )
         return True
 

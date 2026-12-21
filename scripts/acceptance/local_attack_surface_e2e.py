@@ -348,7 +348,7 @@ def create_model(
 ) -> Tuple[int, Any]:
     return request(
         "POST",
-        inst.base + "/v1/models",
+        inst.base + "/api/v2/model-hub/catalog",
         {
             "name": name,
             "provider": "openai",
@@ -364,21 +364,21 @@ def update_model(
     inst: Instance, token: str, model_id: str, payload: Dict[str, Any]
 ) -> Tuple[int, Any]:
     return request(
-        "PUT", f"{inst.base}/v1/models/{model_id}", payload, token=token
+        "PUT", f"{inst.base}/api/v2/model-hub/catalog/{model_id}", payload, token=token
     )
 
 
 def get_model(inst: Instance, token: str, model_id: str) -> Tuple[int, Any]:
-    return request("GET", f"{inst.base}/v1/models/{model_id}", token=token)
+    return request("GET", f"{inst.base}/api/v2/model-hub/catalog/{model_id}", token=token)
 
 
 def probe(inst: Instance, token: str, payload: Dict[str, Any]) -> Tuple[int, Any]:
-    return request("POST", inst.base + "/v1/models/test", payload, token=token)
+    return request("POST", inst.base + "/api/v2/model-hub/catalog/test", payload, token=token)
 
 
 def probe_saved(inst: Instance, token: str, model_id: str) -> Tuple[int, Any]:
     return request(
-        "POST", f"{inst.base}/v1/models/{model_id}/test", {}, token=token
+        "POST", f"{inst.base}/api/v2/model-hub/catalog/{model_id}/test", {}, token=token
     )
 
 

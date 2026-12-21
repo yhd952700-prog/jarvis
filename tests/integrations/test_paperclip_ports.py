@@ -1,4 +1,4 @@
-"""Paperclip budget-policy port tests (F line, flag default off)."""
+"""Paperclip budget-policy port tests (core-fusion B, default on)."""
 
 from datetime import datetime, timezone
 
@@ -29,10 +29,15 @@ def agent_policy(**kwargs):
     return BudgetPolicy(**kwargs)
 
 
-def test_flag_default_off_blocks_evaluation(monkeypatch):
+def test_flag_default_on_evaluation_runs(monkeypatch):
+    # Core-fusion B: engine default on; env switch gates only the
+    # true action (approval), explicit enabled=False still raises.
     monkeypatch.delenv("JARVIS_PAPERCLIP_BUDGET_ENABLED", raising=False)
+    assert evaluate_budget(agent_policy(), 100, now=NOW).status is BudgetStatus.OK
+    monkeypatch.setenv("JARVIS_PAPERCLIP_BUDGET_ENABLED", "0")
+    assert evaluate_budget(agent_policy(), 100, now=NOW).status is BudgetStatus.OK
     with pytest.raises(PaperclipBudgetDisabled):
-        evaluate_budget(agent_policy(), 100, now=NOW)
+        evaluate_budget(agent_policy(), 100, now=NOW, enabled=False)
 
 
 def test_flag_env_enables_evaluation(monkeypatch):
@@ -78,13 +83,14 @@ def test_over_limit_without_hard_stop_is_warning_only():
 
 
 def test_zero_amount_policy():
-    policy = BudgetPolicy(scope_type="global", amount=0, hard_stop_enabled=True)
+    policy = BudgetPolicy(scope_type="space", scope_id="sp1", amount=0,
+                          hard_stop_enabled=True)
     idle = evaluate_budget(policy, 0, now=NOW, enabled=True)
     assert idle.status is BudgetStatus.OK
     assert idle.utilization_percent is None
     spent = evaluate_budget(policy, 1, now=NOW, enabled=True)
     assert spent.status is BudgetStatus.HARD_STOP
-    assert spent.scope_id == "global"
+    assert spent.scope_id == "sp1" and spent.space_id == "sp1"
 
 
 def test_unpriced_usage_block_policy():
@@ -96,9 +102,12 @@ def test_unpriced_usage_block_policy():
 
 
 def test_unpriced_usage_allow_policy():
+    # Jarvis soft mode: allow = never blocked, but surfaced as a
+    # soft warning (never silently ok, never counted as 0).
     result = evaluate_budget(agent_policy(), 100, unpriced_event_count=3, now=NOW, enabled=True)
     assert result.unpriced_usage_blocked is False
-    assert result.status is BudgetStatus.OK
+    assert result.status is BudgetStatus.WARNING
+    assert result.recommended_action == "request_approval_unpriced_usage"
 
 
 def test_inactive_policy_never_warns():

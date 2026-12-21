@@ -32,16 +32,7 @@ from src.common.engines import data_dir
 from src.media.providers import generate_image as _gen_image
 from src.media.providers import media_out_dir
 from src.media.video import image_to_video as _image_to_video
-
-
-def _ok(payload: Dict[str, Any]) -> Dict[str, Any]:
-    out = {"success": True}
-    out.update(payload)
-    return out
-
-
-def _fail(status: str, error: str) -> Dict[str, Any]:
-    return {"success": False, "status": status, "error": error}
+from src.ai.tools.base import tool_fail as _fail, tool_ok as _ok
 
 
 def _resolve_out_path(out_path: str, kind: str, suffix: str) -> Path:

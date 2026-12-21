@@ -1,0 +1,1805 @@
+{
+  "components": [
+    {
+      "compatibility": "钉版 24.24.0 满足 Rakazo ^24.24、OpenClaw >=24.16<25、Paperclip >=24.11。本机系统 Node 实测 v24.22.1，钉版 24.24.0 已另行实装于开发机 tools 目录供测试真跑，系统版差距登记于 packaging/dual-engine-manifest.json node.local_gap；payload 构建以 official_sha256 哈希门校验暂存 node.exe 为官方本体（非 exe 拒绝、LICENSE 官方哈希门（CRLF 归一化等价）），组装后 smoke/verify/make_release/windows CI 以 dual_engine_payload 单一校验复核，缺失/不符中止出包。Windows 真机/CI 实跑未验。",
+      "license": "MIT",
+      "license_note": "Node.js 本体 MIT；其捆绑依赖（OpenSSL/V8/ICU 等）各有许可，入包时须随 Node 官方 LICENSE 全文一并分发并逐件登记，不得只写 MIT 一行了事。",
+      "license_sha256": "0d3371e921ea91519c5fb046f169eb2fb3ac3a9cee53d06a7e87604425dc491b",
+      "name": "node",
+      "official_sha256": {
+        "node-v24.24.0-win-x64.zip": "97cde0e6f2bfc44422cdb37ea507ca06f257b8bd70852ee532d44684e46561fc",
+        "win-arm64/node.exe": "d195496fd982b3eb399836039a4e94a110c887aa500d33ac3e4c0a4f347de096",
+        "win-x64/node.exe": "48d1892809ac34d21aed7b21b3fbf6d6a4273b34a6637215e02f2d8fcefcb38e"
+      },
+      "payload_path": "runtime-node/node.exe (+ runtime-node/LICENSE)",
+      "pinned_in": "packaging/dual-engine-manifest.json",
+      "sbom_action": "append",
+      "sbom_component_name": "node",
+      "shasums_url": "https://nodejs.org/dist/v24.24.0/SHASUMS256.txt",
+      "source": "https://nodejs.org/dist/v24.24.0/",
+      "type": "runtime",
+      "version": "24.24.0"
+    },
+    {
+      "candidate_scope": "computer lifecycle/recovery/lease（packages/adapters/src/computers/）",
+      "delete_old": "src/computer/lease.py Python 判定规则已删（fence/过期/claim/续租/heldBy/状态图/桌面门），只留登记/持久化/调用面，sidecar 不可用 fail-closed 不回落",
+      "existing_sbom": "src/integrations/rakazo/SBOM-rakazo.json",
+      "license": "Apache-2.0",
+      "license_file": "src/integrations/rakazo/LICENSE.txt",
+      "name": "rakazo",
+      "notice_file": "src/integrations/rakazo/NOTICE.txt",
+      "notice_note": "上游 NOTICE 明示 Grok Bot 导入适配 OpenMausBot shared/grok-import.ts（Apache-2.0）；移植相关件须连带保留该 NOTICE 链。OpenMausBot enterprise/ 禁读禁碰，不在本登记范围。",
+      "paths": [
+        "packages/adapters/src/computers/computer-execution-lease.ts",
+        "packages/adapters/src/computers/computer-recovery.ts",
+        "packages/core/src/computers/computer-state.ts",
+        "packages/adapters/src/computers/computer-lifecycle.ts",
+        "packages/adapters/src/computers/computer-replacement.ts",
+        "packages/core/src/node/screen-lease.ts"
+      ],
+      "ported_into": [
+        "sidecar/src/computer-lease.ts",
+        "sidecar/src/computer-recovery.ts",
+        "sidecar/src/computer-idle.ts"
+      ],
+      "sbom_action": "append",
+      "sbom_component_name": "rakazo/dual-engine-computer-recovery",
+      "type": "upstream_core_port",
+      "version": "1cf4ae3349e602973d8212eb30edb941a26698b3"
+    },
+    {
+      "license": "PSF-2.0",
+      "name": "cpython",
+      "note": "总 SBOM native 组件 cpython 3.12.14 已登记（scripts/generate_sbom.py NATIVE_COMPONENTS），union 不重复追加。",
+      "pinned_in": "packaging/dual-engine-manifest.json",
+      "sbom_action": "already_registered_native",
+      "sbom_component_name": "cpython",
+      "type": "runtime",
+      "version": "3.12.14"
+    },
+    {
+      "license": "Proprietary",
+      "name": "jarvis-node-sidecar",
+      "note": "JARVIS 自有 sidecar，零 npm 第三方依赖（sidecar/package.json 无 dependencies）；随包路径 sidecar/，入口 sidecar/src/server.ts。33 方法契约含 knowledge.abstention、runtime.agent、review.debate、license.assessment 与 version.change（sidecar/src/runtime/runtime-contract.ts 零依赖契约面，agent.step 未接线 fail-closed；OpenClaw agent-core vendor 未触发、未入包、未登记组件，触发条件见 dual_engine_registry.RUNTIME_CONTRACT）。",
+      "sbom_action": "append",
+      "sbom_component_name": "jarvis-node-sidecar",
+      "type": "first_party",
+      "version": "1.0.0"
+    },
+    {
+      "delete_old": "none",
+      "license": "Apache-2.0",
+      "name": "openmausbot",
+      "notice_note": "enterprise/ 禁读禁碰未读；license-* 商业授权代码不移植",
+      "paths": [
+        "server/drivers/permission-command.ts",
+        "server/safety-floor.ts",
+        "server/agent-tool-policy.ts",
+        "server/computer-asks.ts",
+        "packages/phone-protocol/src/computer-ask.ts",
+        "server/safety-floor-gate.ts"
+      ],
+      "ported_into": [
+        "src/dual_engine/gate.py",
+        "sidecar/src/approval/ (computer-asks/computer-ask/safety-floor/safety-floor-gate, approval.validate op)",
+        "sidecar/src/security/permission-command.ts"
+      ],
+      "sbom_action": "append",
+      "sbom_component_name": "openmausbot/dual-engine-permission-command",
+      "type": "upstream_security_port",
+      "version": "a6a2b8b4fdf373ea6032f90d59f5c62b00feaa11"
+    },
+    {
+      "delete_old": "src/computer/sandbox_policy.py Python decision logic and src/dual_engine/gate.py tool-policy/sandbox scatter deleted; Python keeps contract adapters only",
+      "license": "MIT",
+      "name": "openclaw",
+      "not_ported": "mount-plan container-engine reconciliation (inspect/exec mountinfo), OpenClaw config/session plumbing, dangerouslyAllow* escape hatches",
+      "paths": [
+        "src/agents/sandbox/validate-sandbox-security.ts",
+        "src/agents/sandbox/network-mode.ts",
+        "src/agents/sandbox/mount-plan.ts",
+        "src/agents/sandbox/mount-plan.prepare.ts",
+        "src/agents/sandbox/tool-policy.ts",
+        "src/agents/sandbox/host-paths.ts",
+        "src/agents/sandbox/podman-init-mount.ts",
+        "src/agents/sandbox/bind-spec.ts",
+        "src/agents/sandbox/sanitize-env-vars.ts",
+        "src/agents/glob-pattern.ts",
+        "src/agents/tool-policy-shared.ts"
+      ],
+      "ported_into": "sidecar/src/security/ (single TS authority; IPC security.sandbox_validate/security.tool_policy)",
+      "sbom_action": "append",
+      "sbom_component_name": "openclaw/dual-engine-bind-spec",
+      "type": "upstream_security_port",
+      "version": "66c4daa2e1182e05f4b58a4629e603a9e7b3ce5b"
+    },
+    {
+      "delete_old": "none",
+      "license": "MIT",
+      "name": "hermes-agent",
+      "paths": [
+        "approval/detection/patterns.py",
+        "approval/detection/fetch_exec.py",
+        "approval/floors.py"
+      ],
+      "ported_into": "src/dual_engine/gate.py",
+      "sbom_action": "append",
+      "sbom_component_name": "hermes/dual-engine-command-hardline",
+      "type": "upstream_security_port",
+      "version": "f475d8c5e7f7a21dfeaa53317d5c4215e6bcc785"
+    },
+    {
+      "delete_old": "none; B-06 approval ledger convergence separate shard",
+      "license": "MIT",
+      "name": "paperclip",
+      "paths": [
+        "server/src/services/tool-access-policy.ts",
+        "server/src/services/approvals.ts"
+      ],
+      "ported_into": "src/dual_engine/gate.py (audit-event shape only; DB store not ported - second truth)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-governance-form",
+      "type": "upstream_governance_model",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/computer/lease.py idle_sweep/wake decision rules + DEFAULT_IDLE_SECONDS deleted; registry persists TS decision only",
+      "license": "Apache-2.0",
+      "license_file": "src/integrations/rakazo/LICENSE.txt",
+      "name": "rakazo-computer-idle-wake",
+      "notice_file": "src/integrations/rakazo/NOTICE.txt",
+      "notice_note": "上游 NOTICE 的 OpenMausBot grok-import 适配声明不适用于本件（未移植该代码）；enterprise/ 不涉及。",
+      "paths": [
+        "packages/adapters/src/computers/computer-idle.ts",
+        "packages/adapters/src/computers/computer-wake.ts",
+        "packages/core/src/computers/computer-state.ts"
+      ],
+      "ported_into": "sidecar/src/computer-idle.ts",
+      "sbom_action": "append",
+      "sbom_component_name": "rakazo/dual-engine-computer-idle-wake",
+      "type": "upstream_core_port",
+      "version": "1cf4ae3349e602973d8212eb30edb941a26698b3"
+    },
+    {
+      "delete_old": "src/tasks/natural_schedule.py preset cron construction (_cron helper + representable-shape constructions) deleted, delegates to TS cron_from_preset fail-closed; routines.py uneven-interval advance phase judgement moved to TS next_uneven_run (fail-closed, no croniter fallback for interval-shaped schedules). Calendar cron matching stays croniter (MIT): upstream delegates it to croner and the sidecar is zero-third-party-dependency, registered deviation not a second copy. Fourth batch: routines.py dispatch judgement (decide_missed_run/in_execution_window/condition_allows + _window_minutes) deleted, delegates to TS missed_run/execution_window/condition_allows fail-closed (skip/refuse, no Python fallback); croniter interval length remains a snapshot input.",
+      "license": "Apache-2.0",
+      "license_file": "src/integrations/rakazo/LICENSE.txt",
+      "name": "rakazo-routines-schedule",
+      "notice_file": "src/integrations/rakazo/NOTICE.txt",
+      "notice_note": "上游 NOTICE 的 OpenMausBot grok-import 适配声明不适用于本件（未移植该代码）；croner 日历匹配未移植（零第三方依赖契约），zoneOffset 以 Intl 接缝替代 CronDate，算法不变。",
+      "paths": [
+        "packages/core/src/routines/schedule.ts",
+        "packages/core/src/routines/routine-dispatch.ts",
+        "packages/core/src/primitives/time.ts"
+      ],
+      "ported_into": "sidecar/src/routines-schedule.ts (IPC routines.schedule; Python adapter src/dual_engine/routines.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "rakazo/dual-engine-routines-schedule",
+      "type": "upstream_core_port",
+      "version": "1cf4ae3349e602973d8212eb30edb941a26698b3"
+    },
+    {
+      "delete_old": "src/integrations/paperclip/budget_policy.py Python judgement deleted (policy validator bounds, window bounds, status/threshold/unpriced evaluation, incident suggestion, recommended action, incident-resolution validation, USD->micro conversion); module is now shapes/adapter over src/dual_engine/budget.py, sidecar unavailable fail-closed no fallback, never a fabricated ok",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-budget-policy",
+      "notice_note": "Upstream NOTICE none at repository root at the pinned commit; no enterprise/ee paths in the ported directories (whole tree MIT at pin). DB/admission/reservation orchestration not ported; Python persistence/approval remains single truth.",
+      "paths": [
+        "packages/shared/src/types/budget.ts",
+        "packages/shared/src/validators/budget.ts",
+        "packages/shared/src/constants.ts",
+        "server/src/services/budgets.ts"
+      ],
+      "ported_into": "sidecar/src/budget-policy.ts (IPC budget.policy; Python adapter src/dual_engine/budget.py + src/integrations/paperclip/budget_policy.py shapes)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-budget-policy",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/integrations/rakazo/email_typo.py + organization_domains.py + src/company_space/email_policy.py Python judgement deleted (known-domain/com-typo tables, edit distance, domain regex/caps/messaging exclusion, whole-domain match, check aggregation dedupe/invalid/cap/valid/unknown-match); modules are now flag/adapter/unknown-shape over src/dual_engine/account_email.py, sidecar unavailable reports checked=False/matches=None, never a fabricated verdict",
+      "license": "Apache-2.0",
+      "license_file": "src/integrations/rakazo/LICENSE.txt",
+      "name": "rakazo-account-email",
+      "notice_note": "Directory-level licence: packages/core/package.json declares Apache-2.0, covered by repository root LICENSE/NOTICE (bundled src/integrations/rakazo/LICENSE.txt + NOTICE.txt); no enterprise/ee/AGPL/BSL/SSPL paths in packages/core/src/account. Advisory only: typo suggestion and domain mismatch are reported, never enforced; Python company/Space membership remains single truth.",
+      "paths": [
+        "packages/core/src/account/email-typo.ts",
+        "packages/core/src/account/organization-domains.ts",
+        "packages/core/src/account/signup-policy.ts"
+      ],
+      "ported_into": "sidecar/src/account-email.ts (IPC account.email; Python adapter src/dual_engine/account_email.py + rakazo/email_typo.py + organization_domains.py + company_space/email_policy.py shapes)",
+      "sbom_action": "append",
+      "sbom_component_name": "rakazo/dual-engine-account-email",
+      "type": "upstream_core_port",
+      "version": "1cf4ae3349e602973d8212eb30edb941a26698b3"
+    },
+    {
+      "delete_old": "src/company_space/member_policy.py Python judgement deleted (manager role set, reserved role: principal refusal for new members, target-existence/owner-grant/owner-member/company-delete refusal matrix with status/code/message); module is now adapter over src/dual_engine/member_policy.py, sidecar unavailable fails closed 503 member_policy_unavailable, never a fabricated allow",
+      "license": "Apache-2.0",
+      "license_file": "src/integrations/rakazo/LICENSE.txt",
+      "name": "rakazo-member-policy",
+      "notice_note": "Directory-level licence: packages/core/package.json declares Apache-2.0, covered by repository root LICENSE/NOTICE (bundled src/integrations/rakazo/LICENSE.txt + NOTICE.txt); no enterprise/ee/AGPL/BSL/SSPL paths in packages/core/src/account. Form ported (canManageOrganizationMembers/canDeleteOrganization); JARVIS stricter P1 rules (viewer never manages, owner-only grant/change/remove/delete, reserved role: prefix) judged in this core; Python membership persistence/existence visibility remains single truth.",
+      "paths": [
+        "packages/core/src/account/organizations.ts"
+      ],
+      "ported_into": "sidecar/src/member-policy.ts (IPC member.policy; Python adapter src/dual_engine/member_policy.py + src/company_space/member_policy.py shapes)",
+      "sbom_action": "append",
+      "sbom_component_name": "rakazo/dual-engine-member-policy",
+      "type": "upstream_core_port",
+      "version": "1cf4ae3349e602973d8212eb30edb941a26698b3"
+    },
+    {
+      "delete_old": "src/integrations/rakazo/message_pages.py Python judgement deleted (before exclusive cursor + page_size+1 probe, around half-window/coveredThroughSeq, olderCursor, role mapping, ThreadMessage skeleton, page-size bound); module is now adapter over src/dual_engine/message_pages.py, row content never crosses IPC (skeleton in, Python fills text blocks by seq), sidecar unavailable fails closed MessagePageError 503, never a fabricated empty page",
+      "license": "Apache-2.0",
+      "license_file": "src/integrations/rakazo/LICENSE.txt",
+      "name": "rakazo-message-pages",
+      "notice_note": "Directory-level licence: apps/api/package.json declares Apache-2.0, covered by repository root LICENSE/NOTICE (bundled src/integrations/rakazo/LICENSE.txt + NOTICE.txt); no enterprise/ee/AGPL/BSL/SSPL paths in apps/api/src/threads. Prisma/peer-run orchestration not ported (no peer runs in JARVIS transcript store, not faked); Python store/principal isolation remains single truth.",
+      "paths": [
+        "apps/api/src/threads/thread-message-pages.ts"
+      ],
+      "ported_into": "sidecar/src/message-pages.ts (IPC message.pages; Python adapter src/dual_engine/message_pages.py + src/integrations/rakazo/message_pages.py shapes)",
+      "sbom_action": "append",
+      "sbom_component_name": "rakazo/dual-engine-message-pages",
+      "type": "upstream_core_port",
+      "version": "1cf4ae3349e602973d8212eb30edb941a26698b3"
+    },
+    {
+      "delete_old": "src/integrations/hermes/skill_draft.py Python judgement deleted (frontmatter validation rules, seven risk-scan patterns, approve/reject state rules); module is now adapter over src/dual_engine/skill_draft.py, YAML syntax parsing stays Python PyYAML shape extraction, draft IDs/content hash minted in Python, sidecar unavailable fails closed SkillDraftCoreError 503, never a fabricated clean scan/valid document/approval; draft-chain fail-open validation deleted",
+      "license": "MIT",
+      "license_file": "src/integrations/hermes/LICENSE.txt",
+      "name": "hermes-skill-draft",
+      "notice_note": "Directory-level licence: repository root LICENSE is MIT and covers tools/; no enterprise/ee/AGPL/BSL/SSPL paths in tools/skill_manager_tool.py; no upstream root NOTICE at the pinned commit. Skill enablement/approval orchestration not ported (Jarvis approval flow stays single truth); Python YAML shape extraction retained.",
+      "paths": [
+        "tools/skill_manager_tool.py"
+      ],
+      "ported_into": "sidecar/src/skill-draft.ts (IPC skill.draft; Python adapter src/dual_engine/skill_draft.py + src/integrations/hermes/skill_draft.py shapes)",
+      "sbom_action": "append",
+      "sbom_component_name": "hermes/dual-engine-skill-draft",
+      "type": "upstream_core_port",
+      "version": "f475d8c5e7f7a21dfeaa53317d5c4215e6bcc785"
+    },
+    {
+      "delete_old": "src/gateway/skill_install.py Python judgement deleted (entry path normalization, suffix whitelist/blocklist, Windows reserved names, entry/per-file/total limits, single-file/upload classification); module is now adapter over src/dual_engine/skill_package.py, archive/filesystem extraction and streaming byte counters stay Python enforcement of the TS plan limits, sidecar unavailable fails closed SkillPackageCoreError 503, never a fabricated plan; skills.py upload read cap derives from TS package_limits",
+      "license": "Apache-2.0",
+      "license_file": "src/integrations/openmausbot/LICENSE.txt",
+      "name": "openmausbot-skill-package-plan",
+      "notice_note": "Directory-level licence: root LICENSE Apache-2.0 and LICENSING.md states everything outside enterprise/ is Apache-2.0 (enterprise/ carve-out never read or used); root package.json license=Apache-2.0; root NOTICE covers the tree. JARVIS whole-package refusal replaces upstream skip-and-continue; hidden/generated segment skipping not adopted.",
+      "paths": [
+        "electron/skill-folder-plan.mjs"
+      ],
+      "ported_into": "sidecar/src/skill-package-plan.ts (IPC skill.package; Python adapter src/dual_engine/skill_package.py + src/gateway/skill_install.py extraction)",
+      "sbom_action": "append",
+      "sbom_component_name": "openmausbot/dual-engine-skill-package-plan",
+      "type": "upstream_core_port",
+      "version": "a6a2b8b4fdf373ea6032f90d59f5c62b00feaa11"
+    },
+    {
+      "delete_old": "src/workflow/definition.py Python judgement deleted (node/edge/condition/trigger normalisation, branch constraints, Kahn DAG cycle check, parallel-branch approval refusal); module is now adapter over src/dual_engine/workflow_definition.py (shape constants, graph query helpers, runtime condition evaluation over live variables, builtin template), sidecar unavailable fails closed DefinitionError 503 workflow_definition_unavailable, never a fabricated definition",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-workflow-definition",
+      "notice_note": "Directory-level licence: repository root LICENSE MIT covers packages/shared/src/validators/*; no enterprise/ee/AGPL/BSL/SSPL paths; no upstream root NOTICE at the pinned commit. Validator form only; JARVIS node types, limits and error codes/messages preserved verbatim.",
+      "paths": [
+        "packages/shared/src/validators/"
+      ],
+      "ported_into": "sidecar/src/workflow-definition.ts (IPC workflow.definition; Python adapter src/dual_engine/workflow_definition.py + src/workflow/definition.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-workflow-definition",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/tasks/natural_schedule.py Python judgement deleted (bilingual natural-language grammar, period words, weekday lists, monthly/weekend/hourly-minute shapes, descriptions/refusal hints, and the _fields_cron bypass that constructed cron outside the TS core); module is now adapter over src/dual_engine/natural_schedule.py, unrecognised text keeps ValueError 422 semantics, sidecar unavailable fails closed 503 natural_schedule_unavailable, never a fabricated cron",
+      "license": "Apache-2.0",
+      "license_file": "src/integrations/rakazo/LICENSE.txt",
+      "name": "rakazo-natural-schedule",
+      "notice_file": "src/integrations/rakazo/NOTICE.txt",
+      "notice_note": "Directory-level licence: packages/core/package.json declares Apache-2.0, covered by repository root LICENSE and NOTICE; no enterprise/ee/AGPL/BSL/SSPL paths. Schedule judgement form after packages/core/src/routines/schedule.ts; preset cron construction reuses routines-schedule.ts cronFromPreset (no second copy); bilingual grammar/descriptions/hints are JARVIS judgement moved verbatim.",
+      "paths": [
+        "packages/core/src/routines/schedule.ts"
+      ],
+      "ported_into": "sidecar/src/natural-schedule.ts (IPC routines.natural; Python adapter src/dual_engine/natural_schedule.py + src/tasks/natural_schedule.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "rakazo/dual-engine-natural-schedule",
+      "type": "upstream_core_port",
+      "version": "1cf4ae3349e602973d8212eb30edb941a26698b3"
+    },
+    {
+      "delete_old": "src/tasks/reminder_time.py Python judgement deleted (Chinese reminder grammar: relative delay, daily/weekly repeat, absolute/month-day dates, relative day, weekday prefixes, period words, Chinese numerals, lead-time phrase, title extraction, clarification questions); module is now adapter over src/dual_engine/reminder_time.py (local_timezone environment resolution stays as shape/seam), ambiguous text keeps NeedsClarification 422 semantics, sidecar unavailable fails closed 503 reminder_time_unavailable, never a fabricated run time",
+      "license": "Apache-2.0",
+      "license_file": "src/integrations/rakazo/LICENSE.txt",
+      "name": "rakazo-reminder-time",
+      "notice_file": "src/integrations/rakazo/NOTICE.txt",
+      "notice_note": "Directory-level licence: root package.json declares Apache-2.0, covered by repository root LICENSE and NOTICE; no enterprise/ee/AGPL/BSL/SSPL paths. Schedule judgement form after packages/core/src/routines/schedule.ts; wall-clock conversion reuses routines-schedule.ts wallTime/instantOfWallTime (no second copy; DST gap resolves to gap end, registered deviation from Python ZoneInfo fold=0); Chinese grammar/clarification questions are JARVIS judgement moved verbatim (400-case differential parity vs deleted Python, 0 mismatches).",
+      "paths": [
+        "packages/core/src/routines/schedule.ts"
+      ],
+      "ported_into": "sidecar/src/reminder-time.ts (IPC reminders.parse; Python adapter src/dual_engine/reminder_time.py + src/tasks/reminder_time.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "rakazo/dual-engine-reminder-time",
+      "type": "upstream_core_port",
+      "version": "1cf4ae3349e602973d8212eb30edb941a26698b3"
+    },
+    {
+      "delete_old": "src/ai/bot_patrol.py Python judgement deleted (stall criteria protected/terminal/ok/stalled with loop_dead/never_started/stopped_with_pending_work/no_progress reasons, progress-snapshot fingerprint, restart guardrail window cap/probation stricter cap/escalation window/exponential backoff); module is now adapter over src/dual_engine/bot_patrol.py (persisted patrol state, pumps, audit and notifications stay Python single truth), sidecar unavailable fails closed (patrol error entry, nothing restarted, bot_patrol_unavailable), never a fabricated verdict",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-bot-patrol",
+      "notice_note": "Directory-level licence: packages/db/package.json and packages/shared/package.json declare MIT, covered by repository root LICENSE (MIT); no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Heartbeat watchdog decision form after packages/db/src/schema/heartbeat_run_watchdog_decisions.ts and doc/TASK-WATCHDOG.md; JARVIS stall/guardrail rules moved verbatim (341-case differential parity vs deleted Python, 0 mismatches); progress-snapshot fingerprint keeps the exact Python json+sha256 byte form so persisted patrol_state.json snapshots stay comparable.",
+      "paths": [
+        "packages/db/src/schema/heartbeat_run_watchdog_decisions.ts",
+        "doc/TASK-WATCHDOG.md"
+      ],
+      "ported_into": "sidecar/src/bot-patrol.ts (IPC bot.patrol; Python adapter src/dual_engine/bot_patrol.py + src/ai/bot_patrol.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-bot-patrol",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/workflow/audit_reconciliation.py Python judgement deleted (gap classification missing/duplicate/mismatched/orphan decided events, missing expired/requested/card_created events, chain integrity/coverage holes, severities, messages, totals and counts); module is now adapter over src/dual_engine/audit_reconcile.py (store queries, event matching, chain verification execution and report file stay Python single truth), sidecar unavailable fails closed (nightly job raises and retries, no zero-gap report fabricated), never a fabricated verdict",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-audit-reconcile",
+      "notice_note": "Directory-level licence: packages/shared/package.json and packages/db/package.json declare MIT, covered by repository root LICENSE (MIT); no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Approval decision/validator form after packages/shared/src/validators/approval.ts and packages/db/src/schema/approvals.ts; JARVIS gap rules moved verbatim (300-case differential parity vs deleted Python, 0 mismatches).",
+      "paths": [
+        "packages/shared/src/validators/approval.ts",
+        "packages/db/src/schema/approvals.ts"
+      ],
+      "ported_into": "sidecar/src/audit-reconcile.ts (IPC audit.reconcile; Python adapter src/dual_engine/audit_reconcile.py + src/workflow/audit_reconciliation.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-audit-reconcile",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/data_retention.py Python judgement deleted (environment settings validation with exact messages, four cutoff values, brief file/run expiry classification); module is now adapter over src/dual_engine/data_retention.py (env/path shape extraction, SQLite deletes, file deletes and daily schedule stay Python single truth), sidecar unavailable fails closed (daily job raises and retries, nothing deleted), never a fabricated verdict",
+      "license": "MIT",
+      "license_file": "src/integrations/hermes/LICENSE.txt",
+      "name": "hermes-data-retention",
+      "notice_note": "Directory-level licence: repository root LICENSE is MIT and covers tools/; no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Bounded-memory retention judgement form after tools/memory_tool.py and tools/memory_tool_store.py; JARVIS retention rules moved verbatim (320-case differential parity vs deleted Python, 0 mismatches).",
+      "paths": [
+        "tools/memory_tool.py",
+        "tools/memory_tool_store.py"
+      ],
+      "ported_into": "sidecar/src/data-retention.ts (IPC data.retention; Python adapter src/dual_engine/data_retention.py + src/data_retention.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "hermes/dual-engine-data-retention",
+      "type": "upstream_core_port",
+      "version": "f475d8c5e7f7a21dfeaa53317d5c4215e6bcc785"
+    },
+    {
+      "delete_old": "src/knowledge/abstention.py Python judgement deleted (calibrated profiles, operator declaration completeness, env threshold parsing, absolute floor/cross-document gap/strong match/lexical rescue/degenerate zero-vector decision, reason vocabulary, calibration metadata); module is now adapter over src/dual_engine/knowledge_abstention.py (env shape extraction, embedding, vector/FTS search and hit assembly stay Python single truth; chunk ids/scores only cross IPC, never content), sidecar unavailable fails closed (search raises), never a fabricated verdict",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-knowledge-abstention",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares MIT, covered by repository root LICENSE (MIT); no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form after packages/shared/src/validators/*; JARVIS abstention rules moved verbatim (488-case differential parity vs deleted Python, 0 mismatches).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/knowledge-abstention.ts (IPC knowledge.abstention; Python adapter src/dual_engine/knowledge_abstention.py + src/knowledge/abstention.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-knowledge-abstention",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/intel/licenses.py Python judgement deleted (restrictive-first LICENSE detection, evidence phrase, raw SHA-256, runtime blacklist, non-OSI refusal, copyleft note obligation, unknown refusal, exact reason texts); module is now adapter over src/dual_engine/license_assessment.py (GitHub fetching, candidate/proposal assembly and persistence stay Python single truth; public LICENSE text crosses IPC, never user content), sidecar unavailable fails closed (scan raises), never a fabricated allowed verdict",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-license-assessment",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares MIT, covered by repository root LICENSE (MIT); no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form after packages/shared/src/validators/*; JARVIS licence rules moved verbatim (717-case differential parity vs deleted Python, 0 mismatches).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/license-assessment.ts (IPC license.assessment; Python adapter src/dual_engine/license_assessment.py + src/intel/licenses.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-license-assessment",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/ai/blackboard.py in-memory blackboard deleted (zero production callers; review opinions must not land in a second ledger) with its test file; Python task_ledger is the single review truth (reviewing gate + review_verdict events), sidecar unavailable fails closed 503, task stays reviewing, never a fabricated pass",
+      "license": "Apache-2.0",
+      "name": "agno-review-debate",
+      "notice_note": "Judge schema/aggregation after Agno libs/agno/agno/eval/agent_as_judge.py (Apache-2.0) + fence_untrusted from scorer/_fence.py; debate consensus protocol after MassGen public protocol only, no code. Critique contract is the separate crewai-review-debate component. No enterprise/ee/AGPL/BSL/SSPL; Agno Runtime not ported. Licence text in sidecar/NOTICE.md.",
+      "paths": [
+        "libs/agno/agno/eval/agent_as_judge.py",
+        "libs/agno/agno/scorer/_fence.py"
+      ],
+      "ported_into": "sidecar/src/review-debate.ts (IPC review.debate; Python adapter src/dual_engine/review_debate.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "agno/dual-engine-review-debate",
+      "type": "upstream_core_port",
+      "version": "913d32f069ad1f7762e12e010662a1cb4a6b2aa8"
+    },
+    {
+      "license": "MIT",
+      "name": "crewai-review-debate",
+      "notice_note": "Critique contract after CrewAI lib/crewai/src/crewai/tasks/llm_guardrail.py + lib/crewai/src/crewai/utilities/guardrail.py (MIT); judge schema/aggregation is the separate agno-review-debate component, debate consensus protocol after MassGen public protocol only, no code. No enterprise/ee/AGPL/BSL/SSPL; CrewAI Runtime not ported. Licence text in sidecar/NOTICE.md.",
+      "paths": [
+        "lib/crewai/src/crewai/tasks/llm_guardrail.py",
+        "lib/crewai/src/crewai/utilities/guardrail.py"
+      ],
+      "ported_into": "sidecar/src/review-debate.ts (IPC review.debate; Python adapter src/dual_engine/review_debate.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "crewai/dual-engine-review-debate",
+      "type": "upstream_core_port",
+      "version": "bb07bbc1418718aea632550b16b7ec3194f1f46e"
+    },
+    {
+      "delete_old": "src/intel/changes.py Python judgement deleted (first capture is not a change, failed fetch never creates or poisons a change, release failure compares commits only, legacy snapshot tag compat, exact reason texts); module is now adapter over src/dual_engine/version_change.py (GitHub fetching, snapshot/change persistence and report assembly stay Python single truth; version/tag/commit are public repository metadata crossing IPC, never user content), sidecar unavailable fails closed (scan raises), never a fabricated change verdict",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-version-change",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares MIT, covered by repository root LICENSE (MIT); no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form after packages/shared/src/validators/*; JARVIS version-change rules moved verbatim (7488-case differential parity vs deleted Python, 0 mismatches; 144 integer-valued-float JSON-ambiguity cases registered in the core header).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/version-change.ts (IPC version.change; Python adapter src/dual_engine/version_change.py + src/intel/changes.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-version-change",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/ai/resource_steward.py Python judgement deleted (pressure level thresholds, owner-activity window, hysteresis state machine, task-weight normalisation, run/slow/defer throttle mapping); module is now the adapter over src/dual_engine/resource_steward.py (psutil sampling, activity timestamps, sample cache and hysteresis state storage stay Python single truth; only cpu/mem percentages, owner-signal ages, hysteresis state and task-weight kind+value cross IPC, never a path, never a timestamp), sampling failure stays conservatively normal without fabricated numbers, sidecar unavailable fails closed (level=strained, throttle=defer, reason=core_unavailable), never a fabricated calm verdict",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-resource-steward",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares MIT, covered by repository root LICENSE (MIT); no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form after packages/shared/src/validators/*; JARVIS resource-steward rules moved verbatim (2000-case differential parity vs deleted Python, 0 mismatches).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/resource-steward.ts (IPC resource.steward; Python adapter src/dual_engine/resource_steward.py + src/ai/resource_steward.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-resource-steward",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/kernels/retention/policy.py Python judgement deleted (no-delete/archive-only/configurable dispatch, legal hold first, immutable originals never deleted, derivative horizon purge); module is now the adapter over src/dual_engine/retention_policy.py (record/hold registries, archival target, metrics and manager hard guard stay Python single truth; only policy kind, under-hold boolean, lifecycle state, configured mode, record class, age in days and delete horizon cross IPC, never a record id, hold id, timestamp or path), sidecar unavailable fails closed (keep, reason=core_unavailable), never a fabricated archive or delete verdict",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-retention-policy",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares MIT, covered by repository root LICENSE (MIT); no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form after packages/shared/src/validators/*; JARVIS retention-policy rules moved verbatim (2000-case differential parity vs deleted Python, 0 mismatches).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/retention-policy.ts (IPC retention.policy; Python adapter src/dual_engine/retention_policy.py + src/kernels/retention/policy.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-retention-policy",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/kernels/retention/config.py + capacity.py Python judgement deleted (JARVIS_RETENTION_POLICY spec parse, capacity estimate/headroom, threshold warnings); modules are now adapters over src/dual_engine/retention_planning.py (environment read, record registry, CapacityReport state and warning accumulation stay Python single truth; only operator config spec string, record count, average record bytes, storage limit, headroom ratio and warn ratio cross IPC, never a record id, hold id, timestamp, path or record content), sidecar unavailable fails closed (parse NO_DELETE safe default, estimate raises, check_thresholds warns core_unavailable), never a fabricated delete horizon or capacity number",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-retention-planning",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares MIT, covered by repository root LICENSE (MIT); no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form after packages/shared/src/validators/*; JARVIS retention-planning rules moved verbatim (1272-case differential parity vs deleted Python, 0 mismatches).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/retention-planning.ts (IPC retention.planning; Python adapter src/dual_engine/retention_planning.py + src/kernels/retention/config.py + src/kernels/retention/capacity.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-retention-planning",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/avatar_state/presentation.py Python judgement deleted (14-mascot x 13-state badge/animation/reduced-motion mapping, collaborating activity badge, per-state detail keys); module is now the adapter over src/dual_engine/avatar_presentation.py (avatar identity, state engine, STATE_LABELS_ZH label authority and detail values stay Python single truth; only mascot index, state enum and collaborating boolean cross IPC batched, never an avatar_id, bot id, waiting prompt, blocked reason or waiting-on name), sidecar unavailable fails closed (call raises), never a fabricated presentation",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-avatar-presentation",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares MIT, covered by repository root LICENSE (MIT); no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form after packages/shared/src/validators/*; JARVIS avatar-presentation rules moved verbatim (4680-case differential parity vs deleted Python, 0 mismatches).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/avatar-presentation.ts (IPC avatar.presentation; Python adapter src/dual_engine/avatar_presentation.py + src/avatar_state/presentation.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-avatar-presentation",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/upgrade/channels.py Python judgement deleted (stable/testing normalisation, legacy manifest channel inference, PEP 440 prerelease detection, per-channel release eligibility); module is now the adapter over src/dual_engine/update_channel.py (release manifest, signature verification, download and install stay Python single truth; only channel value, version string and explicit manifest channel value cross IPC batched, never a manifest URL, signature, file path or credential), sidecar unavailable fails closed (call raises), never a fabricated channel verdict",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-update-channel",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares MIT, covered by repository root LICENSE (MIT); no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form after packages/shared/src/validators/*; JARVIS update-channel rules moved verbatim (4679-case differential parity vs deleted Python, 0 mismatches).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/update-channel.ts (IPC update.channel; Python adapter src/dual_engine/update_channel.py + src/upgrade/channels.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-update-channel",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/upgrade/autoupdate.py Python judgement deleted (off/notify/auto normalisation, allow-unsigned truthy table, three-phase auto-update decision); module is now the adapter over src/dual_engine/update_policy.py (release manifest, signature verification, download and install stay Python single truth; only operator policy value, allow-unsigned value, check status enum, has-release and signature-verified booleans cross IPC, never a version string, manifest URL, signature, file path or credential), sidecar unavailable fails closed (call raises), never a fabricated policy verdict",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-update-policy",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares MIT, covered by repository root LICENSE (MIT); no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form after packages/shared/src/validators/*; JARVIS update-policy rules moved verbatim (1066-case differential parity vs deleted Python, 0 mismatches).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/update-policy.ts (IPC update.policy; Python adapter src/dual_engine/update_policy.py + src/upgrade/autoupdate.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-update-policy",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/upgrade/release_record.py Python judgement deleted (version-step classification, commit/sha256 shape, required fields, change entries, acceptance-12/eight-piece completeness); module is now the adapter over src/dual_engine/release_record.py (record, acceptance/eight-piece texts, strict semver parsing via packaging and CLI stay Python single truth; only version strings with parsed triples, commit and sha256 strings, per-field empty booleans, change-entry count and acceptance boolean arrays cross IPC, never a record field value, change text, file path or credential), sidecar unavailable fails closed (call raises), never a fabricated valid record",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-release-record",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares MIT, covered by repository root LICENSE (MIT); no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form after packages/shared/src/validators/*; JARVIS release-record rules moved verbatim (16903-case differential parity vs deleted Python, 0 mismatches).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/release-record.ts (IPC release.record; Python adapter src/dual_engine/release_record.py + src/upgrade/release_record.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-release-record",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/integrations/openclaw/utf16_slice.py Python judgement deleted (UTF-16-safe slicing/truncation: trailing high-surrogate avoidance, negative indices counted in UTF-16 code units, surrogate pairs never split, math.floor limit, exceeds-limit check, marker reserve and Python rstrip trim, old weird-type error order); module is now an adapter over src/dual_engine/utf16_slice.py (the text itself and UTF-16 encode/decode stay Python single truth; only typed facts -- per-unit surrogate class, per-codepoint unit count and Python-whitespace class, index/limit kind and value -- cross IPC, never the text; unit ranges map back locally), sidecar unavailable fails closed with RuntimeError (no fabricated slicing result; channel caller keeps documented fail-open-to-original)",
+      "license": "MIT",
+      "license_file": "src/integrations/openclaw/LICENSE.txt",
+      "name": "openclaw-utf16-slice",
+      "notice_note": "UTF-16 slice port after OpenClaw packages/normalization-core/src/utf16-slice.ts (path as registered in src/integrations/openclaw/SBOM-openclaw.json; upstream source not checked out or copied), covered by repository root LICENSE MIT (bundled src/integrations/openclaw/LICENSE.txt); no enterprise/ee/AGPL/BSL/SSPL paths. Registered port judgement moved verbatim (80000-case differential parity vs deleted Python, 0 mismatches).",
+      "paths": [
+        "packages/normalization-core/src/utf16-slice.ts"
+      ],
+      "ported_into": "sidecar/src/utf16-slice.ts (IPC utf16.slice; Python adapter src/dual_engine/utf16_slice.py + src/integrations/openclaw/utf16_slice.py shapes)",
+      "sbom_action": "append",
+      "sbom_component_name": "openclaw/dual-engine-utf16-slice",
+      "type": "upstream_core_port",
+      "version": "66c4daa2e1182e05f4b58a4629e603a9e7b3ce5b"
+    },
+    {
+      "license": "Proprietary",
+      "name": "jarvis-go-engine",
+      "note": "JARVIS 自有 Go 引擎（go-engine/，仅 Go 标准库 BSD-3 静态链入），file.sha256 唯一权威、无状态判定侧车；随包路径 go-engine/bin/jarvis-go-engine.exe，CI 按 go-engine/go.mod 编译 win-amd64，stage PE 形态门 + 组装精确集 + Windows engine.hello 冒烟。",
+      "sbom_action": "append",
+      "sbom_component_name": "jarvis-go-engine",
+      "type": "first_party",
+      "version": "1.0.0"
+    },
+    {
+      "delete_old": "src/intel/proposals.py Python judgement deleted (licence not adoptable never adoptable/borrow only, missing/fake adopt, partial adapt, no gap borrow, effort/risk/summary texts); module is now adapter over src/dual_engine/intel_proposal.py (GitHub fetching, gap analysis, proposal persistence and report assembly stay Python single truth; candidate name/repo, licence conclusion and gap statuses are public repository metadata crossing IPC, never user content), sidecar unavailable fails closed (scan raises), never a fabricated proposal",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-intel-proposal",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares MIT, covered by repository root LICENSE (MIT); no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form after packages/shared/src/validators/*; JARVIS intel-proposal rules moved verbatim (2867-case differential parity vs deleted Python, 0 mismatches).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/intel-proposal.ts (IPC intel.proposal; Python adapter src/dual_engine/intel_proposal.py + src/intel/proposals.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-intel-proposal",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/ai/probation.py Python judgement deleted (three states/levels, required approval streak, high-risk kinds, allow/needs-approval/deny decisions and reasons, counter/promotion transitions, manual demotion streak reset, legacy record reads promoted, history trim); module is now adapter over src/dual_engine/probation_gate.py (Bot record, approval workflow submit/decide, pending bookkeeping, history events, audit and persistence stay Python single truth; state/counters/action kind-risk enums/pending statuses cross IPC, never bot key/summary/approver/reason), sidecar unavailable fails closed (nothing allowed/submitted/counted, no Bot created without its probation record)",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-probation-gate",
+      "notice_note": "Directory-level licence: packages/shared and packages/db package.json declare MIT, covered by repository root LICENSE (MIT); no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Approval decision/validator form after packages/shared/src/validators/approval.ts and packages/db/src/schema/approvals.ts; JARVIS probation rules moved verbatim (2469-case differential parity vs deleted Python, 0 mismatches).",
+      "paths": [
+        "packages/shared/src/validators/approval.ts",
+        "packages/db/src/schema/approvals.ts"
+      ],
+      "ported_into": "sidecar/src/probation-gate.ts (IPC probation.gate; Python adapter src/dual_engine/probation_gate.py + src/ai/probation.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-probation-gate",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/intel/capabilities.py Python judgement deleted (capability-map four-state parsing, candidate topic relevance matching with stopword fence, full gap records with exact note texts); module is now adapter over src/dual_engine/intel_capability.py (capability-map file reading, GitHub fetching, gap persistence and report assembly stay Python single truth; candidate name/description/topics/repo and in-repo capability map text cross IPC, never user content or credentials), sidecar unavailable fails closed (scan raises), never a fabricated gap record",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-intel-capability",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares MIT, covered by repository root LICENSE (MIT); no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form after packages/shared/src/validators/*; JARVIS intel-capability rules moved verbatim (4822-case differential parity vs deleted Python, 0 mismatches).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/intel-capability.ts (IPC intel.capability; Python adapter src/dual_engine/intel_capability.py + src/intel/capabilities.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-intel-capability",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/ai/vendor_presets.py Python judgement deleted (vendor preset validation: no api_key judged on key-name presence, https base_url with built-in local-Ollama exception, supported provider names, cross-table id uniqueness, compat keys, model names with volcengine_ark exception, custom-preset registration planning); module is now adapter over src/dual_engine/vendor_preset.py (preset tables, custom overlay file reading/writing and gateway endpoint stay Python single truth; preset ids/labels/base_urls/model names cross IPC, an api_key value never does), sidecar unavailable fails closed (validation raises, registration refused before any overlay write), never a fabricated problem list",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-vendor-preset",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares MIT, covered by repository root LICENSE (MIT); no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form after packages/shared/src/validators/*; JARVIS vendor-preset rules moved verbatim (5300-case differential parity vs deleted Python, 0 mismatches).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/vendor-preset.ts (IPC vendor.preset; Python adapter src/dual_engine/vendor_preset.py + src/ai/vendor_presets.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-vendor-preset",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/common/forecast.py Python judgement deleted (series forecast: sample/step validation with exact refusal texts, least-squares fit, non-negative projection, trend classification from slope relative to mean, confidence from R-squared scaled by sample size, empty/single-sample zero-confidence contract; numpy least squares removed); module is now adapter over src/dual_engine/series_forecast.py (series sources -- cost ledger, usage summary, opportunity radar, CLI -- stay Python single truth; only numeric samples and step count cross IPC, string sample content never does), sidecar unavailable fails closed (forecast raises), never a fabricated projection",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-series-forecast",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares MIT, covered by repository root LICENSE (MIT); no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form after packages/shared/src/validators/*; JARVIS series-forecast rules moved verbatim (4299-case differential parity vs deleted Python, 0 mismatches; exact 1% trend boundary follows the stated rule, the deleted numpy SVD fit rounded either way there).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/series-forecast.ts (IPC forecast.series; Python adapter src/dual_engine/series_forecast.py + src/common/forecast.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-series-forecast",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/common/descriptive_stats.py Python judgement deleted (descriptive statistics: sample/threshold validation with exact refusal texts, summary count/mean/median/sample-std/min/max/sum, (mean, sample-std) pair, z-score outlier indices, empty/single-sample zero contract, max-abs scaling with result-overflow refusal; numpy mean/median/std removed); module is now adapter over src/dual_engine/descriptive_stats.py (sample sources -- ada analysis, opportunity radar, human-eval aggregation -- stay Python single truth; only numeric samples and threshold cross IPC, string sample content never does), sidecar unavailable fails closed (statistics call raises), never a fabricated summary",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-descriptive-stats",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares MIT, covered by repository root LICENSE (MIT); no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form after packages/shared/src/validators/*; JARVIS descriptive-stats rules moved verbatim (3132-case differential parity vs deleted Python, 0 mismatches, floats bitwise identical).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/descriptive-stats.ts (IPC stats.descriptive; Python adapter src/dual_engine/descriptive_stats.py + src/common/descriptive_stats.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-descriptive-stats",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/artifacts/report.py Python judgement deleted (artifact report: latest write observation per workspace+path, workspace usage aggregation, cleanup suggestion classification -- failed/cancelled execution leftovers, version pileup, duplicate content, stale records -- execution outcome classification and final reclaimable-first sort); module is now adapter over src/dual_engine/artifact_report.py (artifact index, filesystem verification, journal reading and text assembly stay Python single truth; only encoded facts -- integer ids with string-sort ranks, versions, sizes, existence and status enums -- cross IPC, never a file path, hash value, execution id or file content), sidecar unavailable fails closed (report call raises), never a fabricated usage summary or suggestion list; suggestions never delete anything",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-artifact-report",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares MIT, covered by repository root LICENSE (MIT); no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form after packages/shared/src/validators/*; JARVIS artifact-report rules moved verbatim (2700-case differential parity vs deleted Python, 0 mismatches).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/artifact-report.ts (IPC artifacts.report; Python adapter src/dual_engine/artifact_report.py + src/artifacts/report.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-artifact-report",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/common/rate_judgement.py Python judgement deleted (success-rate judgement: count/baseline validation with exact refusal texts, Beta-posterior mean, 95% credible interval, P(rate > baseline) on a deterministic grid, improved/regressed/inconclusive/insufficient verdict); module is now adapter over src/dual_engine/rate_judgement.py (count sources -- evolution benchmarks, skill approval counts, team task projections, routing-quality ledger -- stay Python single truth; only the two counts and the baseline number cross IPC, never user content or a credential), sidecar unavailable fails closed (judgement call raises RuntimeError), never a fabricated verdict",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-rate-judgement",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares MIT, covered by repository root LICENSE (MIT); no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form after packages/shared/src/validators/*; JARVIS rate-judgement rules moved verbatim (3808-case differential parity vs deleted Python, 0 mismatches).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/rate-judgement.ts (IPC rate.judgement; Python adapter src/dual_engine/rate_judgement.py + src/common/rate_judgement.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-rate-judgement",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/evaluation/metrics.py Python judgement deleted (numeric evaluation metrics: pass@k, accuracy, precision/recall/F1 binary/macro/micro/weighted, AUC-ROC, recall@k, precision@k, MRR, NDCG@k with zero contracts); module is now adapter over src/dual_engine/evaluation_metrics.py (evaluation data stays Python single truth; labels/items identity-encoded to integer codes in Python, only codes/counts/scores/averaging enum cross IPC, never label text, user content or a credential; text metrics BLEU/ROUGE/toxicity stay Python), sidecar unavailable fails closed (metrics call raises RuntimeError), never a fabricated score",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-evaluation-metrics",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares MIT, covered by repository root LICENSE (MIT); no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form after packages/shared/src/validators/*; JARVIS evaluation-metrics rules moved verbatim (6235-case differential parity vs deleted Python, 0 mismatches).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/evaluation-metrics.ts (IPC evaluation.metrics; Python adapter src/dual_engine/evaluation_metrics.py + src/evaluation/metrics.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-evaluation-metrics",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/evaluation/human_eval.py Python judgement deleted (inter-annotator agreement: Cohen's kappa, Fleiss' kappa, Krippendorff's alpha interval form, majority-vote consensus with zero contracts); module is now adapter over src/dual_engine/agreement_metrics.py (annotation data stays Python single truth; labels identity-encoded to integer codes in first-appearance order in Python, only codes and numeric ratings cross IPC, never label text, user content or a credential; mean aggregation stays in the descriptive-stats core), sidecar unavailable fails closed (agreement call raises RuntimeError), never a fabricated score",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-agreement-metrics",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares MIT, covered by repository root LICENSE (MIT); no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form after packages/shared/src/validators/*; JARVIS agreement-metrics rules moved verbatim (4700-case differential parity vs deleted Python, 0 mismatches).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/agreement-metrics.ts (IPC evaluation.agreement; Python adapter src/dual_engine/agreement_metrics.py + src/evaluation/human_eval.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-agreement-metrics",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/ai/ops_console.py Python judgement deleted (ops token report: per-Bot unit-cost buckets, weekly aggregation with waste points, fleet ranking / downgrade suggestion); module is now adapter over src/dual_engine/ops_token_report.py (usage rows stay Python single truth; Bot/model names identity-encoded to integer codes and day strings to lexicographic ranks in Python, only codes, ranks and numeric facts cross IPC, never a name, user content or a credential), sidecar unavailable fails closed (report call raises), never a fabricated report",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-ops-token-report",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares MIT, covered by repository root LICENSE (MIT); no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form after packages/shared/src/validators/*; JARVIS ops-token-report rules moved verbatim (1800-case differential parity vs deleted Python, 0 mismatches).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/ops-token-report.ts (IPC ops.token_report; Python adapter src/dual_engine/ops_token_report.py + src/ai/ops_console.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-ops-token-report",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/ai/eval_report.py Python judgement deleted (evaluation report: window filter, outcome/feedback-type distributions, success/avg-score/replan/escalation/human-checkpoint rates, top failure feedback, per-goal rollup, healthy flag); module is now adapter over src/dual_engine/eval_report.py (evaluation history stays Python single truth; feedback text and goal ids identity-encoded to integer codes and timestamps to epoch facts in Python, only codes, epochs, scores and flags cross IPC, never feedback text, a goal id, user content or a credential), sidecar unavailable fails closed (report call raises), never a fabricated report",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-evaluation-report",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares MIT, covered by repository root LICENSE (MIT); no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form after packages/shared/src/validators/*; JARVIS evaluation-report rules moved verbatim (1500-case differential parity vs deleted Python, 0 mismatches).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/evaluation-report.ts (IPC evaluation.report; Python adapter src/dual_engine/eval_report.py + src/ai/eval_report.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-evaluation-report",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/ai/fleet_status.py Python judgement deleted (fleet status aggregation: bots by probation state, routines by flag, circuits cooling down, headline running/active/queued/cooling); module is now adapter over src/dual_engine/fleet_status.py (every source store stays Python single truth; bot/routine/circuit identities never cross IPC, only probation-state and ledger-status integer codes, flags and typed counts, never a name, an id, user content or a credential; degraded section crosses as null and counts zero in headline), sidecar unavailable fails closed (fleet call raises), never a fabricated view",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-fleet-status",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares MIT, covered by repository root LICENSE (MIT); no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form after packages/shared/src/validators/*; JARVIS fleet-status rules moved verbatim (2000-case differential parity vs deleted Python, 0 mismatches).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/fleet-status.ts (IPC fleet.status; Python adapter src/dual_engine/fleet_status.py + src/ai/fleet_status.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-fleet-status",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/ai/opportunity_radar.py Python judgement deleted (radar verdicts: series favourable/adverse/watch, schedule overlap pairs, file disappeared/changed/event, goal overdue/stalled conversion); module is now adapter over src/dual_engine/radar_assessment.py (signal ledger, fingerprinting, forecast/z-score cores, finding construction and plan text stay Python single truth; signal labels, Space ids, goal ids and file paths never cross IPC, only integer codes, interval indices with epoch facts, flags and the confidence number, never a name, an id, user content or a credential), sidecar unavailable fails closed (assessment raises, scan records an error finding), never a fabricated verdict",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-radar-assessment",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares MIT, covered by repository root LICENSE (MIT); no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form after packages/shared/src/validators/*; JARVIS radar-assessment rules moved verbatim (3100-case differential parity vs deleted Python, 0 mismatches).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/radar-assessment.ts (IPC radar.assessment; Python adapter src/dual_engine/radar_assessment.py + src/ai/opportunity_radar.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-radar-assessment",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/ai/cost_anomaly.py Python judgement deleted (per-bot anomaly/normal/insufficient_data tiers, overall not_configured/degraded/ready tier); module is now adapter over src/dual_engine/cost_anomaly.py (usage-row aggregation, report construction and ops single-ledger pause stay Python single truth; bot identities and day strings never cross IPC, only integer bot indices, daily cost series and known/unknown row counts, never a name, an id, user content or a credential), statistics delegated inside TS to descriptive-stats core, sidecar unavailable fails closed (scan raises, probe error tier, scan_and_pause pauses nobody), never a fabricated verdict",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-cost-anomaly",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares MIT, covered by repository root LICENSE (MIT); no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form after packages/shared/src/validators/*; JARVIS cost-anomaly rules moved verbatim (2000-case differential parity vs deleted Python, 0 mismatches).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/cost-anomaly.ts (IPC cost.anomaly; Python adapter src/dual_engine/cost_anomaly.py + src/ai/cost_anomaly.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-cost-anomaly",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/benchmarks/sizing.py Python judgement deleted (total events, storage bytes with 2x SQLite overhead, sustained eps, usable ceiling, single-writer bottleneck verdict); module is now adapter over src/dual_engine/sizing_estimate.py (benchmark harness measurement and CLI surface stay Python single truth; only numeric facts cross IPC, never a name, an id, user content or a credential), sidecar unavailable fails closed (estimate raises), never a fabricated projection",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-sizing-estimate",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares MIT, covered by repository root LICENSE (MIT); no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form after packages/shared/src/validators/*; JARVIS sizing-estimate rules moved verbatim (2001-case differential parity vs deleted Python, 0 mismatches).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/sizing-estimate.ts (IPC sizing.estimate; Python adapter src/dual_engine/sizing_estimate.py + src/benchmarks/sizing.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-sizing-estimate",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/ai/l10k.py Python judgement deleted (register validation, record anti-cheat verdict order, VHL ratio, baseline aggregation with main/held-out isolation); module is now adapter over src/dual_engine/l10k_benchmark.py (registry state, id allocation and audit trail stay Python single truth; only level codes, flags and numeric facts cross IPC, never a task name, an id, user content or a credential), sidecar unavailable fails closed (call raises), never a fabricated verdict",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-l10k-benchmark",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares MIT, covered by repository root LICENSE (MIT); no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form after packages/shared/src/validators/*; JARVIS l10k-benchmark rules moved verbatim (2000-case differential parity vs deleted Python, 0 mismatches).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/l10k-benchmark.ts (IPC l10k.benchmark; Python adapter src/dual_engine/l10k_benchmark.py + src/ai/l10k.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-l10k-benchmark",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/ai/planner_contract.py Python judgement deleted (capability-existence layer, required-input layer, default input-requirements table, fail-open introspection verdict); module is now adapter over src/dual_engine/planner_contract.py (decomposition, registry introspection and error surface stay Python single truth; only capability ids, required-input key names and input presence flags cross IPC, never a task name, a goal id, an input value, user content or a credential), sidecar unavailable fails closed (decompose raises), never a fabricated passing verdict",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-planner-contract",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares MIT, covered by repository root LICENSE (MIT); no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form after packages/shared/src/validators/*; JARVIS planner-contract rules moved verbatim (2000-case differential parity vs deleted Python, 0 mismatches).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/planner-contract.ts (IPC planner.contract; Python adapter src/dual_engine/planner_contract.py + src/ai/planner_contract.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-planner-contract",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/ai/key_limits.py Python judgement deleted (revoked / model scope / period spend cap, two-phase spend read); module is now adapter over src/dual_engine/key_limit.py (limit store, spend ledger read, limit_exceeded status write + audit and detail wording stay Python single truth; only status enum, allowed model ids, requested model id, cap/cost numbers and period days cross IPC, never a config id, never Key material, never user content), sidecar unavailable fails closed (a Key with a limit row is blocked KEY_LIMIT_EVALUATION_UNAVAILABLE; no limit row never reaches the core), never a fabricated allowed verdict",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-key-limit",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares MIT, covered by repository root LICENSE (MIT); no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form after packages/shared/src/validators/*; JARVIS key-limit rules moved verbatim (2000-case differential parity vs deleted Python, 0 mismatches).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/key-limit.ts (IPC key.limit; Python adapter src/dual_engine/key_limit.py + src/ai/key_limits.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-key-limit",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/ai/governance_control.py Python judgement deleted (data-level dispatch channel/cloud fallback + tool risk category/high-risk); module is now adapter over src/dual_engine/governance_dispatch.py (persisted governance state, audit chain and credential scrubbing stay Python single truth; only the level string and the tool name cross IPC, never user content, never credentials, never a Bot key), sidecar unavailable fails closed (classify/tool-category raise 503 GovernanceError, whitelist default denies, explicit whitelist/emergency stop never reach the core), never a fabricated dispatch/category verdict",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-governance-dispatch",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares MIT, covered by repository root LICENSE (MIT); no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form after packages/shared/src/validators/*; JARVIS governance-dispatch rules moved verbatim (2000-case differential parity vs deleted Python, 0 mismatches).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/governance-dispatch.ts (IPC governance.dispatch; Python adapter src/dual_engine/governance_dispatch.py + src/ai/governance_control.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-governance-dispatch",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/automation/gate.py + src/automation/observe.py Python judgement deleted (assembly/backend/principal/Space four gates + observation enable/human principal); modules are now adapters over src/dual_engine/automation_gate.py (config/env reading, identity resolution, Space membership and per-Space desktop switch stay Python single truth, gathered in old short-circuit order; only env config values, backend names, principal presence+kind and Space presence+member/desktop booleans cross IPC, never a principal name, never a space_id), sidecar unavailable fails closed (allowed=false, reason=core_unavailable), never a fabricated open gate",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-automation-gate",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares MIT, covered by repository root LICENSE (MIT); no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form after packages/shared/src/validators/*; JARVIS automation-gate rules moved verbatim (2000-case differential parity vs deleted Python, 0 mismatches).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/automation-gate.ts (IPC automation.gate; Python adapter src/dual_engine/automation_gate.py + src/automation/gate.py + src/automation/observe.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-automation-gate",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/upgrade/compat_matrix.py Python judgement deleted (eight surfaces present, note/evidence non-empty); module is now the adapter over src/dual_engine/compat_matrix.py (MATRIX table and markdown rendering stay Python single truth; only surface enum values and note/evidence empty booleans cross IPC, never a component/note/evidence text, file path or credential), sidecar unavailable fails closed (call raises), never a fabricated valid matrix",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-compat-matrix",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares MIT, covered by repository root LICENSE (MIT); no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form after packages/shared/src/validators/*; JARVIS compat-matrix rules moved verbatim (6147-case differential parity vs deleted Python, 0 mismatches).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/compat-matrix.ts (IPC compat.matrix; Python adapter src/dual_engine/compat_matrix.py + src/upgrade/compat_matrix.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-compat-matrix",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/support/tickets.py Python judgement deleted (create validation/caps/default category, list status validation/filter/order, transition table); module is now the adapter over src/dual_engine/support_ticket.py (JSON store, ticket ids, timestamps and history assembly stay Python single truth; only subject/category empty booleans, status enum values and created_at string-sort ranks cross IPC, never a subject/body/category/reporter text, ticket id, file path or credential), sidecar unavailable fails closed (call raises), never a fabricated ticket verdict",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-support-ticket",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares MIT, covered by repository root LICENSE (MIT); no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form after packages/shared/src/validators/*; JARVIS support-ticket rules moved verbatim (3121-case differential parity vs deleted Python, 0 mismatches).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/support-ticket.ts (IPC support.ticket; Python adapter src/dual_engine/support_ticket.py + src/support/tickets.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-support-ticket",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/gateway/plugin_migration.py Python judgement deleted (blocker order: declared-network credential gate, third-party hard dependency, subprocess, fixed-path write, stateful data; migratable notes selection); module is now the adapter over src/dual_engine/plugin_migration.py (AST analysis, inventory and conversion stay Python single truth; only presence booleans cross IPC, never a plugin name, import/call/attribute name, source text, file path or credential), sidecar unavailable fails closed (call raises), never a fabricated migratability verdict",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-plugin-migration",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares MIT, covered by repository root LICENSE (MIT); no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form after packages/shared/src/validators/*; JARVIS plugin-migration rules moved verbatim (4896-case differential parity vs deleted Python, 0 mismatches).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/plugin-migration.ts (IPC plugin.migration; Python adapter src/dual_engine/plugin_migration.py + src/gateway/plugin_migration.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-plugin-migration",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/twa/status.py Python judgement deleted (manifest display and required-icon matching, host/assetlinks placeholder verdicts, next-step selection order, ready_to_build); module is now the adapter over src/dual_engine/twa_status.py (file reads, JSON parsing and user-facing texts stay Python single truth; only presence/marker booleans and icon sizes/purpose cross IPC, never a host value, fingerprint value, package id, file path or keystore material), sidecar unavailable fails closed (call raises), never a fabricated readiness verdict",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-twa-status",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares MIT, covered by repository root LICENSE (MIT); no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form after packages/shared/src/validators/*; JARVIS twa-status rules moved verbatim (1527-case differential parity vs deleted Python, 0 mismatches).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/twa-status.ts (IPC twa.status; Python adapter src/dual_engine/twa_status.py + src/twa/status.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-twa-status",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/voice/settings.py Python judgement deleted (silence-threshold option membership, interrupt duration/cooldown ranges, stored-value sanitisation on load, JARVIS_VAD_MIN_SILENCE_MS environment override verdict); module is now the adapter over src/dual_engine/voice_settings.py (file reads/writes, JSON parsing and user-facing error texts stay Python single truth; only typed facts -- value kind plus numeric value -- and the raw environment string cross IPC, never a file path, audio, transcript or credential), sidecar unavailable fails closed (call raises), never a fabricated tuning verdict",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-voice-settings",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares MIT, covered by repository root LICENSE (MIT); no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form after packages/shared/src/validators/*; JARVIS voice-settings rules moved verbatim (24161-case differential parity vs deleted Python, 0 mismatches).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/voice-settings.ts (IPC voice.settings; Python adapter src/dual_engine/voice_settings.py + src/voice/settings.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-voice-settings",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/tasks/goal_notify.py Python judgement deleted (failed-subtask counting, real-artifact counting, state normalisation, five-outcome branch selection); module is now the adapter over src/dual_engine/goal_notify.py (goal text, artifact paths, needs-artifact text scan, notification wording and delivery stay Python single truth; only typed facts -- value kinds, numeric values, system state/status enum strings and presence booleans -- cross IPC, never a goal id, goal text, artifact path or credential), sidecar unavailable fails closed (call raises), never a fabricated notification verdict",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-goal-notify",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares MIT, covered by repository root LICENSE (MIT); no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form after packages/shared/src/validators/*; JARVIS goal-notify rules moved verbatim (303072-case differential parity vs deleted Python, 0 mismatches).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/goal-notify.ts (IPC goal.notify; Python adapter src/dual_engine/goal_notify.py + src/tasks/goal_notify.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-goal-notify",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/tasks/push_ledger.py Python judgement deleted (once-only dedup gate, blank-account no-broadcast, sender-result status classification with Python int() conversion quirks, ledger shape normalisation); module is now the adapter over src/dual_engine/push_ledger.py (kind, item id, notification text, url, tag, account, sending, ledger file IO and entry assembly stay Python single truth; only typed facts -- presence booleans, value kinds, numeric values and the sender system reason string -- cross IPC, never an item id, title, body, url, tag, account or credential), sidecar unavailable fails closed (nothing sent, dedup slot not burned), never a fabricated push verdict",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-push-ledger",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares MIT, covered by repository root LICENSE (MIT); no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form after packages/shared/src/validators/*; JARVIS push-ledger rules moved verbatim (20863-case differential parity vs deleted Python, 0 mismatches).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/push-ledger.ts (IPC push.ledger; Python adapter src/dual_engine/push_ledger.py + src/tasks/push_ledger.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-push-ledger",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/ai/ops_console.py Python judgement deleted (backend-D five-item honest tiers for document generation, voice, retention/deletion, cost anomaly and chaos drill: tier, count, count label, detail branch selection, aggregate tier counts); module is now the adapter over src/dual_engine/backend_d_status.py (probes, labels, sources and user-facing detail strings stay Python single truth; only typed facts -- presence/ready booleans, category day values, alert/anomaly/unknown counts, the cost scan system tier string and drill pass/total counts -- cross IPC, never a bot name, file path or credential), sidecar unavailable fails closed (call raises), never a fabricated status verdict",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-backend-d-status",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares MIT, covered by repository root LICENSE (MIT); no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form after packages/shared/src/validators/*; JARVIS backend-d-status rules moved verbatim (91769-case differential parity vs deleted Python, 0 mismatches).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/backend-d-status.ts (IPC ops.backend_d; Python adapter src/dual_engine/backend_d_status.py + src/ai/ops_console.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-backend-d-status",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/ai/ops_console.py Python judgement deleted (layer-0 four numbers: running bots, today outputs, today tokens, pending approvals with Python int(value or 0) quirks, total-vs-in+out token branch, audit-event output count with empty-events fallback, workflow+gate-only pending sum; aggregated inbox de-duplication within bucket then across gate/probation); module is now the adapter over src/dual_engine/ops_overview.py (data sources and item id/title/bot id stay Python single truth; only typed facts -- numeric value facts, is-today booleans, system outcome/event-type strings, bucket counts and identity-encoded id codes -- cross IPC, never an item id, title, bot id or credential), sidecar unavailable fails closed (call raises), never a fabricated overview verdict",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-ops-overview",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares MIT, covered by repository root LICENSE (MIT); no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form after packages/shared/src/validators/*; JARVIS ops-overview rules moved verbatim (80000-case differential parity vs deleted Python, 0 mismatches).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/ops-overview.ts (IPC ops.overview; Python adapter src/dual_engine/ops_overview.py + src/ai/ops_console.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-ops-overview",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/tasks/daily_summary.py Python judgement deleted (daily summary judgement (target-day outputs and token total with int(total or (in+out)) conversion quirks, worked-bot selection, done/blocked audit-event classification with caller blocked labels merged into the sorted unique set, human event-name selection through the owner label table capped at ten)); module is now the adapter over src/dual_engine/daily_summary.py (data sources, archive/scheduler, owner-text rendering and bot names stay Python single truth; only typed facts -- is-target-day booleans, numeric value facts, identity-encoded bot codes with sort ranks, system outcome/event-type strings -- cross IPC, never a bot name, item id/title, audit principal or credential), sidecar unavailable fails closed (call raises), never a fabricated summary verdict",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-daily-summary",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares MIT, covered by repository root LICENSE (MIT); no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form after packages/shared/src/validators/*; JARVIS daily-summary rules moved verbatim (80000-case differential parity vs deleted Python, 0 mismatches).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/daily-summary.ts (IPC ops.daily_summary; Python adapter src/dual_engine/daily_summary.py + src/tasks/daily_summary.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-daily-summary",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/ai/ops_console.py Python judgement deleted (balance alerts judgement (usage-row spend aggregation by provider with whole-map emptying on conversion error, provider union ordering, used_ratio round(cost/cap, 4) half-even with cap/cost gates, alert threshold, pricing status, alerting count; auto-recharge flag only, never executed)); module is now the adapter over src/dual_engine/balance_alerts.py (ops state store, usage rows and provider names stay Python single truth; only typed facts -- identity-encoded provider codes with sort ranks, numeric value facts for cost / spend cap / alert ratio, cost-complete truthiness boolean, auto-recharge flag -- cross IPC, never a provider name or credential), sidecar unavailable fails closed (call raises), never a fabricated alert verdict",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-balance-alerts",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares MIT, covered by repository root LICENSE (MIT); no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form after packages/shared/src/validators/*; JARVIS balance-alerts rules moved verbatim (80000-case differential parity vs deleted Python, 0 mismatches).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/balance-alerts.ts (IPC ops.balance_alerts; Python adapter src/dual_engine/balance_alerts.py + src/ai/ops_console.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-balance-alerts",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/common/backend_suggest_a.py + src/knowledge/vector_store.py Python judgements deleted (weighted reciprocal-rank fusion: vector 1/(k+rank), lexical weight/(k+rank) with weight in (0, 1], rrf_k validation, duplicate accumulation, (-score, id) ordering; plain multi-list RRF with no k validation); modules are now adapters over src/dual_engine/search_fusion.py (chunk ids and document text stay Python single truth; only typed facts -- identity-encoded chunk codes with sort ranks, numeric value facts for rrf_k and lexical weights -- cross IPC, never a chunk id, document text or credential), sidecar unavailable fails closed (call raises), never a fabricated fusion ordering",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-search-fusion",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares MIT, covered by repository root LICENSE (MIT); no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form after packages/shared/src/validators/*; JARVIS search-fusion rules moved verbatim (80000-case differential parity vs deleted Python, 0 mismatches).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/search-fusion.ts (IPC search.fusion; Python adapter src/dual_engine/search_fusion.py + src/common/backend_suggest_a.py + src/knowledge/vector_store.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-search-fusion",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/ai/evidence_chain.py Python judgements deleted (evidence chain judgement (source trust-tier classification by host/provider, claim guard: no valid evidence never supported, numeric value must appear verbatim in a valid excerpt, same-topic differing values conflict side by side, run status and counts)); module is now an adapter over src/dual_engine/evidence_chain.py (claim text, excerpts, values, topics, URLs and ids stay Python single truth; only typed facts -- hostname without path/query/credential, provider name, per-source valid/stance/excerpt-contains-value booleans, identity-encoded topic/value codes with value sort ranks -- cross IPC, never claim or excerpt text or a credential), sidecar unavailable fails closed (call raises), never a fabricated evidence verdict",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-evidence-chain",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares MIT, covered by repository root LICENSE (MIT); no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form after packages/shared/src/validators/*; JARVIS evidence-chain rules moved verbatim (80000-case differential parity vs deleted Python, 0 mismatches).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/evidence-chain.ts (IPC evidence.chain; Python adapter src/dual_engine/evidence_chain.py + src/ai/evidence_chain.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-evidence-chain",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/gateway/dashboard.py Python judgements deleted (dashboard analytics judgement (analytics window clamp 1..90 days after int() conversion, per-day audit-event buckets total/allowed/denied with state_change counted only as noise, sampled<actual truncation flag; event breakdown partition of type:outcome keys, noise exclusion, int(count or 0) conversion quirks, stable count-descending order, total_events int(or 0))); module is now an adapter over src/dual_engine/dashboard_analytics.py (audit rows, dates and principals stay Python single truth; only typed facts -- bucket index per event, system event_type/outcome strings, breakdown key strings and numeric value facts -- cross IPC, never an audit payload, principal id or credential), sidecar unavailable fails closed (call raises), never a fabricated chart aggregation",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-dashboard-analytics",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares MIT, covered by repository root LICENSE (MIT); no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form after packages/shared/src/validators/*; JARVIS dashboard-analytics rules moved verbatim (80000-case differential parity vs deleted Python, 0 mismatches).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/dashboard-analytics.ts (IPC dashboard.analytics; Python adapter src/dual_engine/dashboard_analytics.py + src/gateway/dashboard.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-dashboard-analytics",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/gateway/usage_summary.py + src/common/metrics_registry.py Python judgements deleted (usage grouping judgement (task-key derivation precedence correlation_task > goal_session > chat_session > correlation > unknown, cost rollup with unpriced-model collection and round(..., 6) half-even, per-task and per-bot grouping with dominant-model tie-break by name order, cost-descending order with unpriced groups sinking last, workbench-session bot attribution, per-model grouping and call counts)); modules are now adapters over src/dual_engine/usage_grouping.py (usage rows stay Python single truth; only typed facts -- identity-encoded task/bot/model candidate codes with sort ranks, classification booleans and numeric value facts -- cross IPC, never a task id, bot id, model name, session/correlation id or credential), sidecar unavailable fails closed (call raises), never a fabricated usage grouping",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-usage-grouping",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares MIT, covered by repository root LICENSE (MIT); no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form after packages/shared/src/validators/*; JARVIS usage-grouping rules moved verbatim (80000-case differential parity vs deleted Python, 0 mismatches).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/usage-grouping.ts (IPC usage.grouping; Python adapter src/dual_engine/usage_grouping.py + src/gateway/usage_summary.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-usage-grouping",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/ai/ops_console.py Python judgement deleted (ledger drilldown judgement (bot/task/model/key filter precedence, created-at string window, total-tokens fallback int(total or (int(in or 0)+int(out or 0))), kept-row limit max(1,int(limit)) evaluated only after a kept row, kept total)); module is now an adapter over src/dual_engine/ledger_drilldown.py (usage rows stay Python single truth; only typed facts -- identity-encoded actor/session/correlation/model/key codes, created-at lexicographic rank and int-conversion outcome facts for token fields and limit -- cross IPC, never an actor name, session/correlation/key id, model name, timestamp or credential), sidecar unavailable fails closed (call raises), never a fabricated drilldown",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-ledger-drilldown",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares MIT, covered by repository root LICENSE (MIT); no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form after packages/shared/src/validators/*; JARVIS ledger-drilldown rules moved verbatim (80000-case differential parity vs deleted Python, 0 mismatches).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/ledger-drilldown.ts (IPC ops.drilldown; Python adapter src/dual_engine/ledger_drilldown.py + src/ai/ops_console.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-ledger-drilldown",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/ai/ops_console.py Python judgement deleted (ops activity judgement (observe principal/actor/empty fallback match, state_change exclusion, 20-item cap after full scan; replay stable float(timestamp or 0) sort, correlation filter after sort, step numbers keeping sorted position)); module is now an adapter over src/dual_engine/ops_activity.py (audit events, pump status and ops store stay Python single truth; only typed facts -- identity-encoded principal/actor/bot/correlation/task codes, system event_type string or non-string kind, float-conversion outcome facts -- cross IPC, never a bot id, principal/correlation id, timestamp, outcome or credential), sidecar unavailable fails closed (call raises), never a fabricated activity view",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-ops-activity",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares MIT, covered by repository root LICENSE (MIT); no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form after packages/shared/src/validators/*; JARVIS ops-activity rules moved verbatim (80000-case differential parity vs deleted Python, 0 mismatches).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/ops-activity.ts (IPC ops.activity; Python adapter src/dual_engine/ops_activity.py + src/ai/ops_console.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-ops-activity",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/ai/ops_console.py Python judgement deleted (ops guard judgement (owner-clean first forbidden key in DFS pre-order, dict key before value, only dict/list traversed; export-format str(fmt).lower()==csv else json; batch-merge max(1,int(max_batch)) clamp, flush at max_batch, empty flush no-op, one result per prompt)); module is now an adapter over src/dual_engine/ops_guard.py (payload, drilldown rows, prompt queue and caller stay Python single truth; only typed facts -- identity-encoded payload key codes with forbidden key codes, system format string, queue/result counts, int(max_batch) conversion outcome -- cross IPC, never a payload key/value, prompt, result or credential), sidecar unavailable fails closed (call raises), never a fabricated clean verdict, export or batch decision",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-ops-guard",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares MIT, covered by repository root LICENSE (MIT); no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form after packages/shared/src/validators/*; JARVIS ops-guard rules moved verbatim (80000-case differential parity vs deleted Python, 0 mismatches).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/ops-guard.ts (IPC ops.guard; Python adapter src/dual_engine/ops_guard.py + src/ai/ops_console.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-ops-guard",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/ai/ops_console.py Python judgement deleted (ops fleet judgement (bot_id falls back to name then empty; display name falls back to bot_id; pump state falls back to paused/idle by the store paused fact; probation state falls back to promoted; probation lookup failure means promoted with no level and zero pending; row count)); module is now an adapter over src/dual_engine/ops_fleet.py (bot records, pump status, ops store and probation lookup stay Python single truth; only typed facts -- truthiness plus identity-encoded codes of the str() forms, paused/taken-over/probation-error booleans -- cross IPC, never a bot id, bot name, pump state text, probation level/pending value, current item id or credential), sidecar unavailable fails closed (call raises), never a fabricated fleet view",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-ops-fleet",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares MIT, covered by repository root LICENSE (MIT); no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form after packages/shared/src/validators/*; JARVIS ops-fleet rules moved verbatim (80000-case differential parity vs deleted Python, 0 mismatches).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/ops-fleet.ts (IPC ops.fleet; Python adapter src/dual_engine/ops_fleet.py + src/ai/ops_console.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-ops-fleet",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/ai/rss_monitor.py Python judgement deleted (RSS view judgement (entries Space filter, descending stable sort by float(published_at or 0)/float(fetched_at or 0), rows[:max(int(limit),0)] if limit else []; status Space-filtered subscription/enabled/failing counts, first-load entry count, latest pick with title gate and published-or-fetched latest_at)); module is now an adapter over src/dual_engine/rss_status.py (the subscription/entry ledger stays Python single truth; only typed facts -- identity-encoded Space/last_status codes, enabled/has-title/published-truthiness booleans, float-conversion outcome facts, int(limit) conversion outcome -- cross IPC, never an entry title, url, guid, subscription name, Space id or credential), sidecar unavailable fails closed (call raises), never a fabricated RSS view",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-rss-status",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares MIT, covered by repository root LICENSE (MIT); no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form after packages/shared/src/validators/*; JARVIS rss-status rules moved verbatim (80000-case differential parity vs deleted Python, 0 mismatches).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/rss-status.ts (IPC rss.status; Python adapter src/dual_engine/rss_status.py + src/ai/rss_monitor.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-rss-status",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/ai/connectivity.py Python judgement deleted (connectivity judgement (probe result shaping online/method/detail-kind/int(elapsed_ms) latency; monitor cache freshness not-force/has-last/age<max_age; probe target env-host-else-default and int(env port or default) ValueError fallback)); module is now an adapter over src/dual_engine/connectivity_status.py (probe callable/TCP socket, monotonic timing, cache state, env values and exception text stay Python single truth; only typed facts -- has-probe/outcome-kind/truthiness booleans, elapsed/age/max-age float-kind facts, host truthiness, int(port) conversion outcome -- cross IPC, never a host name, port text, exception text or credential), sidecar unavailable fails closed (call raises, core failure on default TCP path propagates not masked as offline), never a fabricated online/offline verdict",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-connectivity-status",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares MIT, covered by repository root LICENSE (MIT); no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form after packages/shared/src/validators/*; JARVIS connectivity-status rules moved verbatim (80000-case differential parity vs deleted Python, 0 mismatches).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/connectivity-status.ts (IPC connectivity.status; Python adapter src/dual_engine/connectivity_status.py + src/ai/connectivity.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-connectivity-status",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/ai/reasoning_params.py Python judgement deleted (reasoning-depth parameter judgement (exact hard-grade gate; per-provider model-family support and parameter mapping for OpenAI/Anthropic/Google/DeepSeek/Moonshot/Ollama; compact ledger label)); module is now an adapter over src/dual_engine/reasoning_params.py (provider classes, request-body construction and usage accounting stay Python single truth; only typed facts -- str(value or \"\") forms of provider/model/grade, public vendor catalogue metadata -- cross IPC, never user content, a principal name or credential), sidecar unavailable fails closed (call raises), never a fabricated params/label verdict",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-reasoning-params",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares MIT, covered by repository root LICENSE (MIT); no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form after packages/shared/src/validators/*; JARVIS reasoning-params rules moved verbatim (80000-case differential parity vs deleted Python, 0 mismatches).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/reasoning-params.ts (IPC reasoning.params; Python adapter src/dual_engine/reasoning_params.py + src/ai/reasoning_params.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-reasoning-params",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/ai/auto_pick.py Python judgement deleted (auto-pick judgement (pinned grade normalising to hard; light cheapest-priced/first-unpriced pick; hard default/reference no downgrade; reference fallback most-expensive-priced/first/none; savings estimation with unknown price never zero; empty-pool verdict)); module is now an adapter over src/dual_engine/model_pick.py (user text, difficulty grading, token estimation, candidate discovery, model config store and model id/name stay Python single truth; only typed facts -- difficulty enum, estimated token count, per-candidate price conversion facts -- cross IPC, never user text, a model id/name, a path or credential), sidecar unavailable fails closed (call raises), never a fabricated pick verdict",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-model-pick",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares MIT, covered by repository root LICENSE (MIT); no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form after packages/shared/src/validators/*; JARVIS model-pick rules moved verbatim (80000-case differential parity vs deleted Python, 0 mismatches).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/model-pick.ts (IPC model.pick; Python adapter src/dual_engine/model_pick.py + src/ai/auto_pick.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-model-pick",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/ai/routing_quality.py Python judgement deleted (routing-quality judgement (light/hard bucketing; trials/successes/escalated counting with escalated never a success; estimated-savings accumulation round(...,6) with unknown prices never reported as zero; 0.8 quality baseline, only a credible regressed Beta-posterior verdict stops downgrading)); module is now an adapter over src/dual_engine/routing_quality.py (quality ledger file, lock, timestamps and untouched ledger keys stay Python single truth; only typed facts -- grade-is-light/success/escalated booleans, int()/float() conversion-outcome facts for counters and savings -- cross IPC, never user content, a model id/name, a path or credential), sidecar unavailable fails closed (record/status raise; light_allowed keeps its pre-existing fail-open-to-allowed chat contract), never a fabricated quality verdict",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-routing-quality",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares MIT, covered by repository root LICENSE (MIT); no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form after packages/shared/src/validators/*; JARVIS routing-quality rules moved verbatim (80000-case differential parity vs deleted Python, 0 mismatches).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/routing-quality.ts (IPC routing.quality; Python adapter src/dual_engine/routing_quality.py + src/ai/routing_quality.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-routing-quality",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/ai/verification.py Python judgement deleted (S78 verification verdict judgement (success-flag extraction precedence success-key truthiness else failed-key inverted else ambiguous; no-criteria verified/failed/unknown mapping; criteria explicit-failure short-circuit before matching; matched-score thresholds >=1.0 verified / >=0.7 partial / else failed; matched count int(round(score*criteria_count)) round-half-even)); module is now an adapter over src/dual_engine/verification_verdict.py (result/criteria/output content, execution-kernel matching, mismatch detail lines, reason text rendering and the S79 experience store stay Python single truth; only typed facts -- is-dict/has-success/success-truthiness/has-failed/failed-truthiness/has-criteria booleans, float() conversion outcome of the kernel score and the criteria count -- cross IPC, never result content, a criteria key/value, an owner name, a path or credential), sidecar unavailable fails closed (verify raises), never a fabricated verdict",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-verification-verdict",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares MIT, covered by repository root LICENSE (MIT); no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form after packages/shared/src/validators/*; JARVIS verification verdict rules moved verbatim (80000-case differential parity vs deleted Python, 0 mismatches).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/verification-verdict.ts (IPC verification.verdict; Python adapter src/dual_engine/verification_verdict.py + src/ai/verification.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-verification-verdict",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/ai/roster_payload.py Python judgement deleted (dashboard roster aggregation judgement (capability-registry kernel to display domain and layer phase to display band grouping with Python phase-number parsing incl. Unicode digit quirks; provider required-env catalogue, configured/is-mock/active-mock judgement and registered/configured counts; roster totals)); module is now an adapter over src/dual_engine/roster_payload.py (registry file/YAML, employee store, provider registry and env presence reads, provider instance and all rendering stay Python single truth; only typed facts -- public kernel/provider-type strings, registry phase text, env presence booleans, honesty-mode typed fact and counts -- cross IPC, never an employee name/id, a key value, a model name, a path or credential), sidecar unavailable fails closed (load_registry/provider_status/build raise), never a fabricated roster verdict",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-roster-payload",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares MIT, covered by repository root LICENSE (MIT); no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form after packages/shared/src/validators/*; JARVIS roster payload rules moved verbatim (80000-case differential parity vs deleted Python, 0 mismatches).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/roster-payload.ts (IPC roster.payload; Python adapter src/dual_engine/roster_payload.py + src/ai/roster_payload.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-roster-payload",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/ai/local_model.py Python judgement deleted (local small-model backend availability judgement (stub test-double always available; llama_cpp engine-missing/model-missing/available tiering; ollama probe-state to tier mapping with daemon-unreachable fallback; status total tier and ready flag; default-backend pick; generate routing empty-prompt/explicit/unknown/no-local-model verdicts)); module is now an adapter over src/dual_engine/local_model.py (package/model-file probes, ollama daemon probe, model path/name, prompt text, probe message text and all execution stay Python single truth; only typed facts -- presence booleans, probe-state enum string, requested backend name -- cross IPC, never a model path, a model name, prompt content or credential), sidecar unavailable fails closed (available_backends/status/generate raise), never a fabricated availability verdict",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-local-model",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares MIT, covered by repository root LICENSE (MIT); no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form after packages/shared/src/validators/*; JARVIS local model rules moved verbatim (80000-case differential parity vs deleted Python, 0 mismatches).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/local-model.ts (IPC local.model; Python adapter src/dual_engine/local_model.py + src/ai/local_model.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-local-model",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/cli/status_commands.py Python judgement deleted (CLI status human-reading judgement (uptime decomposition and day/hour/minute/second tier with Python floor-divmod negative quirk and int(inf/nan) error kinds; per-section known/unknown mode with gateway-alive asymmetry; backup time source/encrypted label; unknown-fields presence)); module is now an adapter over src/dual_engine/status_render.py (status payload, rendering text, paths, pids, backup ids, diagnosis text and time/byte formatting stay Python single truth; only typed facts -- section status enum buckets, float() conversion outcomes for the two uptimes, presence booleans -- cross IPC, never a path, an id, user text or credential), sidecar unavailable fails closed (render raises), never a fabricated render verdict",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-status-render",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares MIT, covered by repository root LICENSE (MIT); no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form after packages/shared/src/validators/*; JARVIS status render rules moved verbatim (80000-case differential parity vs deleted Python, 0 mismatches).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/status-render.ts (IPC status.render; Python adapter src/dual_engine/status_render.py + src/cli/status_commands.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-status-render",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/cli/health_commands.py Python judgement deleted (CLI health judgement (overall status priority unhealthy>degraded>unknown>healthy, per-status counts, readiness and unready indices, liveness from process status, process/disk probe tiering with disk 0.90 usage boundary, history hours filtering and limit slicing with Python slice semantics)); module is now an adapter over src/dual_engine/health_judgement.py (component registry, probe execution, messages, timestamps and rendering stay Python single truth; only typed facts -- status enum strings, probe success booleans, measured disk used fraction, history time deltas and limit -- cross IPC, never a component name, a message, a path, user text or credential), sidecar unavailable fails closed (health calls raise), never a fabricated health verdict",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-health-judgement",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares MIT, covered by repository root LICENSE (MIT); no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form after packages/shared/src/validators/*; JARVIS health judgement rules moved verbatim (80000-case differential parity vs deleted Python, 0 mismatches).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/health-judgement.ts (IPC health.judgement; Python adapter src/dual_engine/health_judgement.py + src/cli/health_commands.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-health-judgement",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/cli/benchmark_commands.py Python judgement deleted (CLI benchmark judgement (list type/status filtering, started_at descending stable order and Python pagination slicing, compare missing order/empty error/best/fastest/winner, report type filtering with average and per-type aggregation, baseline presence)); module is now an adapter over src/dual_engine/benchmark_judgement.py (run registry, baseline mutation, timestamps and rendering stay Python single truth; only typed facts -- type/status enum strings, score/duration numbers, started_at code points, presence booleans and indices -- cross IPC, never a run id, a name, metrics, a description, user text or credential), sidecar unavailable fails closed (benchmark calls raise), never a fabricated benchmark verdict",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-benchmark-judgement",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares MIT, covered by repository root LICENSE (MIT); no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form after packages/shared/src/validators/*; JARVIS benchmark judgement rules moved verbatim (80000-case differential parity vs deleted Python, 0 mismatches).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/benchmark-judgement.ts (IPC benchmark.judgement; Python adapter src/dual_engine/benchmark_judgement.py + src/cli/benchmark_commands.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-benchmark-judgement",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/integrations/rakazo/layout_ratios.py Python judgement deleted (three-zone layout judgement (feature-flag wordlist, roster-width clamp, mobile/desktop resolution with panel overlay before roster collapse before chat squeezed below its floor, contract constants)); module is now an adapter over src/dual_engine/layout_ratios.py (env reading, HTTP surface and rendering stay Python single truth; only typed facts -- flag value code points, decimal-string int width facts with kind tags, truthiness booleans -- cross IPC, never employee/session state, user text or credential), sidecar unavailable fails closed (layout calls raise), never a fabricated layout verdict",
+      "license": "Apache-2.0",
+      "license_file": "src/integrations/rakazo/LICENSE.txt",
+      "name": "rakazo-layout-ratios",
+      "notice_note": "Design/contract port after Rakazo apps/web/src/pages/Shell.tsx, shell/chat/chat-column.tsx, pages/shell/resizable-side-panel.tsx (paths as registered in src/integrations/rakazo/SBOM-rakazo.json; upstream source not checked out or copied), covered by repository root LICENSE/NOTICE (bundled src/integrations/rakazo/LICENSE.txt + NOTICE.txt); no enterprise/ee/AGPL/BSL/SSPL paths. JARVIS layout judgement rules moved verbatim (80000-case differential parity vs deleted Python, 0 mismatches).",
+      "paths": [
+        "apps/web/src/pages/Shell.tsx",
+        "shell/chat/chat-column.tsx",
+        "pages/shell/resizable-side-panel.tsx"
+      ],
+      "ported_into": "sidecar/src/layout-ratios.ts (IPC layout.ratios; Python adapter src/dual_engine/layout_ratios.py + src/integrations/rakazo/layout_ratios.py shapes)",
+      "sbom_action": "append",
+      "sbom_component_name": "rakazo/dual-engine-layout-ratios",
+      "type": "upstream_core_port",
+      "version": "1cf4ae3349e602973d8212eb30edb941a26698b3"
+    },
+    {
+      "delete_old": "src/gateway/knowledge_context.py Python judgement deleted (gateway knowledge-injection gate: authoritative verdict normalization, legacy union signals, score-anomaly veto, gateway score gate with Python sort/qualified filtering, env threshold parsing and zero-threshold escape); module is now an adapter over src/dual_engine/knowledge_gate.py (service search, Space scoping, env reading, text assembly, citation sources, logging and rendering stay Python single truth; only typed facts -- status/reason enum code points, score facts with kind tags, marker truthiness booleans, env code points and indices -- cross IPC, never the query, fragment text, a document id, user text or credential), sidecar unavailable fails closed (no injection, no fabricated verdict)",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-knowledge-gate",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares MIT, covered by repository root LICENSE (MIT); no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form after packages/shared/src/validators/*; JARVIS knowledge-gate rules moved verbatim (80000-case differential parity vs deleted Python, 0 mismatches).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/knowledge-gate.ts (IPC knowledge.gate; Python adapter src/dual_engine/knowledge_gate.py + src/gateway/knowledge_context.py shapes)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-knowledge-gate",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/gateway/verification.py Python judgement deleted (delivery-verification checklist: seven items derived from landed evidence, manual check only filling pending and never overriding passed/failed evidence, summary counts, check action); module is now an adapter over src/dual_engine/verification_checklist.py (workflow/audit stores, chain verification execution, item labels/sources, evidence text, actor/comment rendering and timestamps stay Python single truth; only typed facts -- status enum strings, timestamp facts, event action strings, counts and indices -- cross IPC, never a run id, a step name, evidence text, the checking actor, a comment, user text or credential), sidecar unavailable fails closed (checklist calls raise, no fabricated verdict)",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-verification-checklist",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares MIT, covered by repository root LICENSE (MIT); no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form after packages/shared/src/validators/*; JARVIS verification-checklist rules moved verbatim (80000-case differential parity vs deleted Python, 0 mismatches).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/verification-checklist.ts (IPC verification.checklist; Python adapter src/dual_engine/verification_checklist.py + src/gateway/verification.py shapes)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-verification-checklist",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/ai/delegation_registry.py Python judgement deleted (delegation admission: missing parent/child attribution, parent/child Space mismatch even when the declared Space is empty, declared-Space mismatch checked parent before child, Space derivation declared -> parent -> child -> unbound bucket, cycle, depth cap, spawn pause last); module is now an adapter over src/dual_engine/delegation_registry.py (active/recent tables, the lock, the chain contextvar, ids, goal/task text, timestamps and error-message rendering stay Python single truth; only typed facts -- presence booleans, Space equality booleans, cycle booleans, chain length, depth cap and the spawn-paused flag -- cross IPC, never an agent id, a Space id, the goal, the task id or credential), sidecar unavailable fails closed (register raises DelegationRejected, no fabricated admission verdict)",
+      "license": "MIT",
+      "license_file": "src/integrations/hermes/LICENSE.txt",
+      "name": "hermes-delegation-registry",
+      "notice_note": "Directory-level licence: repository root LICENSE is MIT and covers agent/; no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Registry model after agent/subagents/registry.py + agent/delegation_registry.py (active table, bounded FIFO recent table, spawn pause, ancestor depth cap); JARVIS delegation admission rules moved verbatim (80000-case differential parity vs deleted Python, 0 mismatches).",
+      "paths": [
+        "agent/subagents/registry.py",
+        "agent/delegation_registry.py"
+      ],
+      "ported_into": "sidecar/src/delegation-registry.ts (IPC delegation.registry; Python adapter src/dual_engine/delegation_registry.py + src/ai/delegation_registry.py shapes)",
+      "sbom_action": "append",
+      "sbom_component_name": "hermes/dual-engine-delegation-registry",
+      "type": "upstream_core_port",
+      "version": "f475d8c5e7f7a21dfeaa53317d5c4215e6bcc785"
+    },
+    {
+      "delete_old": "src/evaluation/golden_gate.py Python judgement deleted (golden gate normalisation: bool verdict, empty/unknown shape fail-closed, no-baseline registered-unverified allow even when blocked, blocked before allowed=False, last-run blocked before last-run passed, baseline derivation baseline_set -> has_baseline -> baseline presence -> baseline_score presence, baseline-set-without-a-pass fail-closed, passed/allowed fallthrough, unknown last); module is now an adapter over src/dual_engine/golden_gate.py (golden ledger, status provider, shape extraction, detail/reason text and context stay Python single truth; only typed facts -- raw-kind enum, state/status enum strings, tri-state flags and presence booleans -- cross IPC, never detail/reason free text, a score, a timestamp, a case name or credential; verdict carries reason_code + use_detail and Python renders the exact message locally), sidecar unavailable fails closed (gate returns unknown/blocked, no fabricated passed/no-baseline verdict)",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-golden-gate",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form after packages/shared/src/validators/*; JARVIS golden gate normalisation rules moved verbatim (80000-case differential parity vs deleted Python, 0 mismatches).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/golden-gate.ts (IPC golden.gate; Python adapter src/dual_engine/golden_gate.py + src/evaluation/golden_gate.py shapes)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-golden-gate",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/observability/alerts/models.py Python judgement deleted (metric alert-rule judgement: threshold operator truth table gt/gte/lt/lte/eq/ne with unknown operator -> null, enabled gate, batch transitions -- missing metric skips with no auto-resolve, new breach dispatches and enters history, sustained breach only refreshes, recovered/disabled/unknown-operator auto-resolves only with store present and alert firing); module is now an adapter over src/dual_engine/alert_rule.py (rule registry, alert construction with name/metric/message/tags, alert store and notification dispatch stay Python single truth; only typed facts -- operator enum string, numeric threshold/current facts, enabled/metric-present/already-firing/store-present booleans -- cross IPC, never a rule id, name, metric name, message text, tag, receiver or credential), sidecar unavailable fails closed (no fabricated alert, no fabricated recovery, firing state untouched)",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-alert-rule",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form after packages/shared/src/validators/*; JARVIS alert-rule criteria moved verbatim (80000-case differential parity vs deleted Python, 0 mismatches).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/alert-rule.ts (IPC alert.rule; Python adapter src/dual_engine/alert_rule.py + src/observability/alerts/models.py shapes)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-alert-rule",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/reliability/deletion_proof.py Python judgement deleted (deletion-receipt judgement: residual tiering (unknown when the residual map is absent or any category is unmeasured, present when any measured category is positive, zero otherwise, irrecoverable claim only on residual zero), verification reason aggregation in fixed order (schema, digest, Space binding, principal binding, audit event presence/lookup/digest/proof-id/hash), status aggregation (proof filtering, per-tier counts, latest tier)); module is now an adapter over src/dual_engine/deletion_proof.py (proof construction with ids/source/actor/principal/Space text/counts/retained notes, canonical-JSON digesting, audit ledger write/lookup/query and return shaping stay Python single truth; only typed facts -- schema string, residual value facts, digest/binding/audit match booleans, audit action/tier enum strings -- cross IPC, never a proof id, digest, audit event id/hash, Space id, principal, actor/source text, count or retained note), sidecar unavailable fails closed (no proof issued, verification not-ok, status raises)",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-deletion-proof",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form after packages/shared/src/validators/*; JARVIS deletion-proof criteria moved verbatim (80000-case differential parity vs deleted Python, 0 mismatches).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/deletion-proof.ts (IPC deletion.proof; Python adapter src/dual_engine/deletion_proof.py + src/reliability/deletion_proof.py shapes)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-deletion-proof",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/compliance/breach.py Python judgement deleted (breach notification judgement: deadline derivation (unset 0.0 sentinel including False and -0.0 computes detected_at plus the framework window, GDPR 72 hours / HIPAA 60 days; explicit deadline kept untouched), window membership (unknown breach outside, known breach inside only while now < notification_deadline strictly)); module is now an adapter over src/dual_engine/breach_window.py (breach records and manager tables with ids, descriptions, data/PHI categories, subject counts, officer text and notification state stay Python single truth; only typed facts -- detected_at / notification_deadline / window_seconds / now numeric facts and a found boolean -- cross IPC, never a breach id, description, data/PHI category, subject count or officer text), sidecar unavailable fails closed (record construction and window queries raise)",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-breach-window",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form after packages/shared/src/validators/*; JARVIS breach-window criteria moved verbatim (80000-case differential parity vs deleted Python, 0 mismatches).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/breach-window.ts (IPC breach.window; Python adapter src/dual_engine/breach_window.py + src/compliance/breach.py shapes)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-breach-window",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/selfupgrade/state.py Python judgement deleted (self-upgrade state-machine judgement: twelve known states / six transient states, crash recovery counts one failure for a transient snapshot, failure increments the consecutive-failure counter and locks at the cap (LOCKED at or past it, FAILED below, journal event follows), success DONE cleared, unlock requires a reason and lands IDLE cleared, enter refuses unknown states); module is now an adapter over src/dual_engine/selfupgrade_state.py (snapshot persistence, history, journal and known-good records stay Python single truth; only typed facts -- state enum string, consecutive-failure/cap numeric facts, detail/reason presence booleans -- cross IPC, never an attempt id, last-error/detail/reason text, history entry or path), sidecar unavailable fails closed (transitions and recovery raise)",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-selfupgrade-state",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form after packages/shared/src/validators/*; JARVIS selfupgrade-state criteria moved verbatim (80000-case differential parity vs deleted Python, 0 mismatches).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/selfupgrade-state.ts (IPC selfupgrade.state; Python adapter src/dual_engine/selfupgrade_state.py + src/selfupgrade/state.py shapes)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-selfupgrade-state",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/backup/backup_manager.py Python judgement deleted (backup retention judgement: only completed/verified backups judged, sorted oldest first by timestamp with CPython timsort semantics nan included, count-based retention removes the oldest excess past the cap, time-based removes backups strictly older than now minus max_age_days, both unions the two, an unknown policy type removes nothing, always_keep_full spares the newest full archive); module is now an adapter over src/dual_engine/backup_retention.py (backup registry, metadata, files and deletion stay Python single truth; only typed facts -- status/backup-type/policy enum strings, timestamp/cap/age/now numeric facts with string/list/tuple timestamps as kind+batch rank, always-keep-full boolean -- cross IPC, never a backup id, file path, checksum, description or parent id; verdict returns original entry indices mapped back locally), sidecar unavailable fails closed (pruning raises, deletes nothing)",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-backup-retention",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form after packages/shared/src/validators/*; JARVIS backup-retention criteria moved verbatim (80000-case differential parity vs deleted Python, 0 mismatches).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/backup-retention.ts (IPC backup.retention; Python adapter src/dual_engine/backup_retention.py + src/backup/backup_manager.py shapes)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-backup-retention",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/ai/decision_twin.py Python judgement deleted (decision-twin entry judgement: add gate order consent exactly True, then known kind set, then non-empty stripped entry, then 500-char cap; delete by id match with clear-key only when emptied; clear count; summary three-kind counts with unknown kinds in total only and unhashable stored kind refusing); module is now an adapter over src/dual_engine/decision_twin.py (memory-kernel ledger rows stay Python single truth; only typed facts -- consent-is-true boolean, kind enum fact, stripped entry length, per-row kind enum facts and id-match booleans -- cross IPC, never entry text, an entry id or relationship content; verdict returns reasons / kept row indices mapped back locally), sidecar unavailable fails closed (add/delete/clear/summary raise, nothing recorded or deleted)",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-decision-twin",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form after packages/shared/src/validators/*; JARVIS decision-twin criteria moved verbatim (80000-case differential parity vs deleted Python, 0 mismatches).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/decision-twin.ts (IPC decision.twin; Python adapter src/dual_engine/decision_twin.py + src/ai/decision_twin.py shapes)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-decision-twin",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/ai/memory/working_memory.py Python judgement deleted (working-memory judgement: priority weights / initial activation / decay-rate tables, add capacity eviction order (clear below-threshold non-critical, then force-evict lowest weight*activation with critical protection), decay amount with critical reprieve floor, active threshold filter + weight*activation sort + limit slice, focus/defocus/refresh/chunk activation boosts with caps, promote only to a strictly higher weight, maintenance rehearsal refreshing critical/high only, stats distributions / average / utilization rounding); module is now an adapter over src/dual_engine/working_memory.py (items stay Python single truth; only typed facts -- priority enum facts, activation / decay-rate / capacity / threshold / duration numeric facts, group indices and match booleans -- cross IPC, never content, an item id, a tag, a type name or a source; verdict returns indices / encoded activations mapped back locally, including partial mutations before a refusal), sidecar unavailable fails closed (judged operations raise, nothing added, evicted or fabricated)",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-working-memory",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form after packages/shared/src/validators/*; JARVIS working-memory criteria moved verbatim (80000-case differential parity vs deleted Python, 0 mismatches).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/working-memory.ts (IPC working.memory; Python adapter src/dual_engine/working_memory.py + src/ai/memory/working_memory.py shapes)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-working-memory",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/evaluation/golden_regression.py Python judgement deleted (golden-regression judgement: case-set validation order, status baseline-score typing with blocked/reasons recompute, run verdict -- missing outputs, scorer unavailable/failed, invalid score, weighted score, must-pass failures, regression against baseline minus tolerance, no-baseline, blocked and baseline eligibility, generation-failure verdict, baseline-setting eligibility, provider presence/mock and empty-answer refusal); module is now an adapter over src/dual_engine/golden_regression.py (case set, outputs, scorer and ledger stay Python single truth; only typed facts -- metric enum facts, id group indices, numeric facts, must-pass/presence/match booleans -- cross IPC, never a prompt, reference, regex, output, model name or ledger text; verdict returns indices / reason codes / scores mapped back locally), sidecar unavailable fails closed (construction/status/run/baseline raise, no fabricated score, pass or baseline)",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-golden-regression",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form after packages/shared/src/validators/*; JARVIS golden-regression criteria moved verbatim (80000-case differential parity vs deleted Python, 0 mismatches).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/golden-regression.ts (IPC golden.regression; Python adapter src/dual_engine/golden_regression.py + src/evaluation/golden_regression.py shapes)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-golden-regression",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/ai/model_discovery.py Python judgement deleted (model-list discovery judgement: request-target path selection per provider (ollama /api/tags, anthropic/google/OpenAI-compatible version-suffix rules), auth header-name selection, timeout clamp, failure reason/detail selection including rejected-target class-B special detail, HTTP status classification, response shape and item parsing (google methods filter and models/ prefix strip, ollama name|model, generic id), dedup preserving order, empty-list verdict ollama local_model_missing vs unsupported); module is now an adapter over src/dual_engine/model_discovery.py (base URL, API key, HTTP request, target safety check, provider normalisation, upstream-error classifier and failure texts stay Python single truth; only typed facts -- provider enum, base suffix match booleans, key presence, status code, item shape/presence/match booleans and dedup group indices -- cross IPC, never a base URL, a model name, a key or response text; verdict returns paths / reason codes / kept indices mapped back locally), sidecar unavailable fails closed (no request sent, manual-entry failure returned, no fabricated model list)",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-model-discovery",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form after packages/shared/src/validators/*; JARVIS model-discovery criteria moved verbatim (80000-case differential parity vs deleted Python, 0 mismatches).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/model-discovery.ts (IPC model.discovery; Python adapter src/dual_engine/model_discovery.py + src/ai/model_discovery.py shapes)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-model-discovery",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/upgrade/separation.py Python judgement deleted (program/data separation judgement: data dir equal to or containing the program dir invalid, data inside portable only when protected_paths covers it otherwise invalid, data outside separated, state/backup inside likewise need protected coverage, layout from data check only, ok requires every check); module is now an adapter over src/dual_engine/separation_audit.py (path resolution, relative-path/protected-glob facts via wcmatch sole authority and detail texts stay Python single truth; only typed facts -- equality/containment/presence/protected booleans -- cross IPC, never a path, relative path or protected pattern; verdict returns layout/check codes mapped back locally), sidecar unavailable fails closed (ok=False/layout=invalid, upgrade apply gate refuses, no fabricated separated verdict)",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-separation-audit",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form after packages/shared/src/validators/*; JARVIS separation-audit criteria moved verbatim (80000-case differential parity vs deleted Python, 0 mismatches).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/separation-audit.ts (IPC upgrade.separation; Python adapter src/dual_engine/separation_audit.py + src/upgrade/separation.py shapes)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-separation-audit",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/upgrade/console_contract.py Python judgement deleted (frontend/backend contract stamp judgement: build_stamp signs each present surface and refuses when both empty, verify order index/mirror/stamp/schema/declared-vs-backend/console surface/declared-absent/ui2 surface/unsigned ui2/version-last, health running contract, installed applicability, entry selection); module is now an adapter over src/dual_engine/console_contract.py (file/zip IO, SHA256 fingerprints, ast backend-contract extraction, stamp parsing and message texts stay Python single truth; only typed facts -- presence/equality/match booleans and entry-kind enums -- cross IPC, never a path, fingerprint, contract version, release version or stamp text; verdict returns codes mapped back locally), sidecar unavailable fails closed with FrontendContractError (upgrade/self-check refuse, no fabricated matching verdict)",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-console-contract",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form after packages/shared/src/validators/*; JARVIS console-contract criteria moved verbatim (80000-case differential parity vs deleted Python, 0 mismatches).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/console-contract.ts (IPC upgrade.console_contract; Python adapter src/dual_engine/console_contract.py + src/upgrade/console_contract.py shapes)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-console-contract",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/selfmod/evidence.py Python judgement deleted (evidence validation: required fields, schema/result/stage enums, edits, fifteen G0-G14 gates in order with status/reason, test exit_code, test/promote approvals, rollback command, diff/content hashes; problem order and checked-field count verbatim, malformed-approvals AttributeError crash shapes as codes); module is now an adapter over src/dual_engine/selfmod_evidence.py (hash computation, document build/write/read and message texts stay Python single truth; only typed facts -- missing-field name enums, enum kinds and presence/match booleans -- cross IPC, never diff text, a proposal id, an approver, a gate reason, a path or a timestamp; problem codes map back locally), sidecar unavailable fails closed with RuntimeError (G10/finalize refuse, no fabricated passing verdict)",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-selfmod-evidence",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form after packages/shared/src/validators/*; JARVIS selfmod-evidence criteria moved verbatim (80000-case differential parity vs deleted Python, 0 mismatches).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/selfmod-evidence.ts (IPC selfmod.evidence; Python adapter src/dual_engine/selfmod_evidence.py + src/selfmod/evidence.py shapes)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-selfmod-evidence",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/voice/subtitles.py Python judgement deleted (subtitle segment cleaning: empty-text skip before time validation, field conversion error order, 0 <= start < end validity, stable (start, end) sort with Python tuple/NaN order, speaker label number, millisecond round-half-even with NaN/infinity failure shapes); module is now an adapter over src/dual_engine/subtitle_segments.py (segment extraction, subtitle text, pysubs2 serialization and message texts stay Python single truth; only typed facts -- text presence, time values with nan/inf kinds, conversion-error markers, speaker integer -- cross IPC, never subtitle text; codes map back locally), sidecar unavailable fails closed with RuntimeError (subtitle export refuses, no fabricated output)",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-subtitle-segments",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form after packages/shared/src/validators/*; JARVIS subtitle-segments criteria moved verbatim (80000-case differential parity vs deleted Python, 0 mismatches).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/subtitle-segments.ts (IPC voice.subtitle_segments; Python adapter src/dual_engine/subtitle_segments.py + src/voice/subtitles.py shapes)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-subtitle-segments",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/common/safe_name.py Python judgement deleted (export file-name sanitization: leading/trailing Python-whitespace strip, non-allowed run collapse to one dash, leading/trailing dot/dash strip, 120-codepoint truncation, empty-name fallback, Windows reserved first-segment guard); module is now an adapter over src/dual_engine/safe_name.py (the file name itself, fallback text and export packaging stay Python single truth; only typed facts -- per-codepoint class, reserved-symbol code, guard flag -- cross IPC, never the name or fallback; kept indices map back locally), sidecar unavailable fails closed with RuntimeError (export refuses, no fabricated file name)",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-safe-name",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form after packages/shared/src/validators/*; JARVIS safe-name criteria moved verbatim (80000-case differential parity vs deleted Python, 0 mismatches).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/safe-name.ts (IPC export.safe_name; Python adapter src/dual_engine/safe_name.py + src/common/safe_name.py shapes)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-safe-name",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/tasks/notify_text.py Python judgement deleted (notification text shortening: Python-whitespace split collapse to single spaces, whole-value return at or under the limit, limit-1 truncation with trailing-space strip and ellipsis, zero/negative limit slice quirks, float/other limit TypeError order); module is now an adapter over src/dual_engine/notify_shorten.py (the notification text itself and push delivery stay Python single truth; only typed facts -- per-codepoint whitespace class, limit kind/value -- cross IPC, never the text; kept indices map back locally), sidecar unavailable fails closed with RuntimeError (notification refuses, no fabricated text)",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-notify-shorten",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form after packages/shared/src/validators/*; JARVIS notify-shorten criteria moved verbatim (80000-case differential parity vs deleted Python, 0 mismatches).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/notify-shorten.ts (IPC notify.shorten; Python adapter src/dual_engine/notify_shorten.py + src/tasks/notify_text.py shapes)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-notify-shorten",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/tasks/briefing_speech.py Python judgement deleted (briefing read-aloud cleaning/chunking: markdown link label kept, URL removal, line-start list-marker removal, markdown mark removal, whitespace collapse/strip, sentence punctuation split, max_chars hard-cut/packing, float/other max TypeError order; max<1 old infinite loop guarded fail-closed); module is now an adapter over src/dual_engine/briefing_speech.py (the briefing text itself, TTS synthesis and broadcast state stay Python single truth; only typed facts -- per-codepoint class, max kind/value -- cross IPC, never the text; kept indices map back locally), sidecar unavailable fails closed with RuntimeError (no fabricated speech text)",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-briefing-speech",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form after packages/shared/src/validators/*; JARVIS briefing-speech criteria moved verbatim (80000-case differential parity vs deleted Python, 0 mismatches).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/briefing-speech.ts (IPC briefing.speech; Python adapter src/dual_engine/briefing_speech.py + src/tasks/briefing_speech.py shapes)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-briefing-speech",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/ai/orchestration.py Python judgement deleted (member assignment selection: hidden-pool filter, preassigned kept / preassigned-not-in-pool refused without reassignment, required-skill direct match, task-type job-keyword direct match, single direct hit, Lead chooser stage, reputation-minus-load scoring with order/id tie-break and per-round load accumulation, substitute-on-failure pick, reason codes, old weird-type error order); module is now an adapter over src/dual_engine/assignment_select.py (task/member records, the Lead chooser callback and metadata writes stay Python single truth; only typed facts -- member/task indices, identity-encoded bot codes with sort ranks (bot ids never cross IPC), job/skills/required-skill/task-type strings, numeric kind/value facts -- cross IPC; chosen codes map back locally), sidecar unavailable fails closed with RuntimeError (no fabricated assignment)",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-assignment-select",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form after packages/shared/src/validators/*; JARVIS assignment-select criteria moved verbatim (80000-case differential parity vs deleted Python, 0 mismatches).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/assignment-select.ts (IPC assignment.select; Python adapter src/dual_engine/assignment_select.py + src/ai/orchestration.py shapes)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-assignment-select",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/ai/orchestration.py aggregate Python judgement deleted (orchestration aggregate: per-task completed / cancelled-skipped / failed status, outcome counts, overall completed / failed / partial verdict, per-label and total usage int() conversion, old weird-type error order); module is now an adapter over src/dual_engine/aggregate_result.py (task records, goal text, outputs, errors, model names and the by_label table stay Python single truth; only typed facts -- completed/cancelled booleans, metadata/label/usage shape and error markers, numeric kind/value facts -- cross IPC; verdict statuses and usage integers map back locally), sidecar unavailable fails closed with RuntimeError (no fabricated aggregate outcome)",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-aggregate-result",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form after packages/shared/src/validators/*; JARVIS aggregate-result criteria moved verbatim (80000-case differential parity vs deleted Python, 0 mismatches).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/aggregate-result.ts (IPC orchestration.aggregate; Python adapter src/dual_engine/aggregate_result.py + src/ai/orchestration.py shapes)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-aggregate-result",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/gateway/skill_library.py usage_stats Python judgement deleted (skill usage aggregation: audit-row start / finish / approval_requested counts, ok / failed split, last_run_at / last_status conditional update, unknown-event zero buckets, empty-skill and malformed-line skips, old non-dict row error order, -runs_started / skill_id sort and totals); module is now an adapter over src/dual_engine/skill_usage.py (audit files, skill ids, skill names and status text stay Python single truth; only typed facts -- row kind, opaque skill index and sort rank, event category, status_ok boolean, ts sort rank -- cross IPC; bucket row indices map back locally), sidecar unavailable fails closed with RuntimeError (no fabricated usage aggregation)",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-skill-usage",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form after packages/shared/src/validators/*; JARVIS skill-usage criteria moved verbatim (80000-case differential parity vs deleted Python, 0 mismatches).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/skill-usage.ts (IPC skill.usage; Python adapter src/dual_engine/skill_usage.py + src/gateway/skill_library.py shapes)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-skill-usage",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/gateway/skill_manifest.py Python judgement deleted (skill permission-manifest judgement (canonical vocabulary check, files/accounts/network access-alias mapping, file-path and network-host rejection order, dedupe + sort, high-risk requires_approval subset, stored declared legacy ordering, install-time approval gate)); module is now an adapter over src/dual_engine/skill_manifest.py (declaration document, file paths, account providers and network hosts stay Python single truth; only typed facts -- declared permission vocabulary strings, access categories, path absolute/dotdot facts, host scheme/slash/at/space facts, declared-row identity indices and sort ranks, requires count and confirmed boolean -- cross IPC; detail rows, labels and error messages refill locally; jsonschema structural validation stays with the mature library in the adapter), sidecar unavailable fails closed with RuntimeError (no fabricated manifest, no unverified-legacy fallback)",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-skill-manifest",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form after packages/shared/src/validators/*; JARVIS skill-manifest criteria moved verbatim (80000-case differential parity vs deleted Python, 0 mismatches).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/skill-manifest.ts (IPC skill.manifest; Python adapter src/dual_engine/skill_manifest.py + src/gateway/skill_manifest.py shapes)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-skill-manifest",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/ai/economy.py Python judgement deleted (economy judgement (BudgetEngine two-phase reservation and block freeze, BillingEngine pricing with cache-ratio prefix table, dict/float price forms, unknown price is None, usage-report rounding and totals, EconomyEngine execute flow)); module is now an adapter over src/dual_engine/economy_billing.py (reservation table, usage aggregates, price table and model names stay Python; only typed facts -- numeric conversion outcomes, cache-prefix hit booleans, price-entry numbers, aggregate-row numbers -- cross IPC; model names, reservation ids and message text refill locally; cache prefix strings mirror the TS table for fact extraction, pinned equal by tests), sidecar unavailable fails closed with RuntimeError (no fabricated cost, no zero-price fallback)",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-economy-billing",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form after packages/shared/src/validators/*; JARVIS economy-billing criteria moved verbatim (80000-case differential parity vs deleted Python, 0 mismatches).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/economy-billing.ts (IPC economy.billing; Python adapter src/dual_engine/economy_billing.py + src/ai/economy.py shapes)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-economy-billing",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/gateway/usage_summary.py get_report Python judgement deleted (usage-report assembly (previous-window filter, daily/monthly bucketing and order, aggregates, compare deltas, daily average, 30-day forecast rounding with Python Neumaier sum, allocation shares, saving-tip conditions)); endpoint is now an adapter over src/dual_engine/usage_report.py (usage rows stay Python; only typed facts -- usage-grouping event facts, day/month codes with sort ranks, previous-window created-at rank -- cross IPC; bot ids, model names, dates and tip text refill locally; rollup/grouping/forecast judgement composed from the existing usage-grouping/series-forecast cores, not copied), sidecar unavailable fails closed (no fabricated report)",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-usage-report",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form after packages/shared/src/validators/*; JARVIS usage-report criteria moved verbatim (80000-case differential parity vs deleted Python, 0 mismatches).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/usage-report.ts (IPC usage.report; Python adapter src/dual_engine/usage_report.py + src/gateway/usage_summary.py endpoint)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-usage-report",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/common/metrics_registry.py forecast_presentation Python judgement deleted (forecast presentation (insufficient-sample honesty, forecaster-unavailable honesty, residual-sigma prediction interval, half-even rounding)); function is now an adapter over src/dual_engine/forecast_presentation.py (series rows stay Python; only typed facts -- numeric series facts, injected-forecaster result facts -- cross IPC; label and trend refill locally; least-squares forecast judgement composed from the existing series-forecast core, not copied), sidecar unavailable fails closed (no fabricated presentation)",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-forecast-presentation",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form after packages/shared/src/validators/*; JARVIS forecast-presentation criteria moved verbatim (80000-case differential parity vs deleted Python, 0 mismatches).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/forecast-presentation.ts (IPC forecast.presentation; Python adapter src/dual_engine/forecast_presentation.py + src/common/metrics_registry.py function)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-forecast-presentation",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/common/metrics_registry.py scenario_defaults Python judgement deleted (scenario defaults (unit cost from known spend per completed task, lead days/sigma from cycle percentiles, defect rate from terminal tasks, volatility as daily-cost coefficient of variation, no-basis fields honestly None, half-even rounding)); function is now an adapter over src/dual_engine/scenario_defaults.py (ledger rows stay Python; only typed aggregate facts -- counts and numeric bucket facts -- cross IPC; assumption text refills locally), sidecar unavailable fails closed (no fabricated defaults)",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-scenario-defaults",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form after packages/shared/src/validators/*; JARVIS scenario-defaults criteria moved verbatim (80000-case differential parity vs deleted Python, 0 mismatches).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/scenario-defaults.ts (IPC metrics.scenario_defaults; Python adapter src/dual_engine/scenario_defaults.py + src/common/metrics_registry.py function)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-scenario-defaults",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/common/metrics_registry.py _anomalies Python judgement deleted (anomaly thresholds (daily known-cost anomaly needs >= 7 days, threshold max(p90, 2 x p50) strictly-over flagging, completed-cycle over-p90 count, employee-load open at-or-over max(5, 2 x median) unrounded, insufficient samples honest, half-even rounding)); function is now an adapter over src/dual_engine/anomaly_thresholds.py (ledger rows stay Python; only typed numeric facts and numpy percentile outcome facts cross IPC; dates and assignee ids refill locally by index), sidecar unavailable fails closed (no fabricated anomaly verdict)",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-anomaly-thresholds",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form after packages/shared/src/validators/*; JARVIS anomaly-thresholds criteria moved verbatim (80000-case differential parity vs deleted Python, 0 mismatches).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/anomaly-thresholds.ts (IPC metrics.anomaly_thresholds; Python adapter src/dual_engine/anomaly_thresholds.py + src/common/metrics_registry.py function)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-anomaly-thresholds",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    }
+  ],
+  "date": "2026-12-19",
+  "formal_package_built": false,
+  "note": "双引擎组件已并入总 SBOM（scripts/generate_sbom.py dual_engine_components 从本文件派生，union 去重：cpython 已由 native 登记不重复，五家 dual-engine 移植件与 src/integrations 逐模块登记为不同组件名不重复）与 NOTICES 第 8 节；sidecar + 钉版 Node 运行时已入安装包清单（stage_payload copy_sidecar、install 必备清单含 manifest payload 六项（sidecar/src/server.ts + go-engine/bin/jarvis-go-engine.exe + runtime-node/node.exe + runtime-node/LICENSE + packaging/dual-engine-manifest.json + compliance/DUAL-ENGINE-SBOM.json））。bundled 指清单/组装机制入包登记，本片未打正式安装包、未发布。 收敛并集（2026-12-19）：backend-five4 与 dual-engine 分片E 两套收敛语义合并为唯一顶层 sidecar/ + src/dual_engine/ supervisor，computer.lease/approval.validate/system.* 与 computer.lifecycle/approval.face 同进程共存，判定各一份。",
+  "notices": "packaging/third-party-notices.template.txt section 8 (generated THIRD-PARTY-NOTICES.txt); sidecar/NOTICE.md",
+  "registration": "dual-engine",
+  "root_sbom": "docs/compliance/sbom-cyclonedx.json",
+  "status": "bundled",
+  "vulnerability_handling": {
+    "gate": "src/dual_engine/gate.py（Space/审批/凭证门）+ src/dual_engine/manifest.py（版本锁定校验）",
+    "policy": "双引擎统一补丁：Node/Python 任一出安全更新，走 manifest 升级顺序（停 sidecar→升 Python→升 sidecar→健康门），健康门失败回滚上一清单；禁止只升单引擎造成版本漂移。"
+  }
+}

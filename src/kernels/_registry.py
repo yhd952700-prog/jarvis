@@ -257,6 +257,40 @@ def snapshot() -> Dict[str, Dict[str, Any]]:
     return out
 
 
+def _drive_all(method: str, result_key: str) -> Dict[str, Any]:
+    """已存在实例 lifecycle 驱动唯一判定（backend-five24）。
+
+    initialize/shutdown/pause/resume 此前四份逐字复制：只对已存在
+    实例操作（不创建），不存在记 skipped/no_canonical，驱动异常
+    如实记 errors 不吞。method/result_key 由公开名绑定。
+    """
+    done: List[str] = []
+    skipped_not_present: List[str] = []
+    no_canonical: List[str] = []
+    errors: List[Dict[str, str]] = []
+
+    for entry in KERNEL_ENTRIES:
+        inst = entry.accessor()  # 不创建
+        if inst is None:
+            if entry.reason:
+                no_canonical.append(entry.name)
+            else:
+                skipped_not_present.append(entry.name)
+            continue
+        try:
+            getattr(inst, method)()
+            done.append(entry.name)
+        except Exception as exc:  # 如实记录，不静默
+            errors.append({"name": entry.name, "error": str(exc)})
+
+    return {
+        result_key: done,
+        "skipped_not_present": skipped_not_present,
+        "no_canonical_instance": no_canonical,
+        "errors": errors,
+    }
+
+
 def initialize_all() -> Dict[str, Any]:
     """对**已存在**的实例调用 ``initialize()``（不创建任何实例）。
 
@@ -266,60 +300,12 @@ def initialize_all() -> Dict[str, Any]:
     - ``no_canonical_instance``：context / execution，设计上就没有规范单例。
     - ``errors``：驱动时抛出的异常（如实记录，不吞掉）。
     """
-    initialized: List[str] = []
-    skipped_not_present: List[str] = []
-    no_canonical: List[str] = []
-    errors: List[Dict[str, str]] = []
-
-    for entry in KERNEL_ENTRIES:
-        inst = entry.accessor()  # 不创建
-        if inst is None:
-            if entry.reason:
-                no_canonical.append(entry.name)
-            else:
-                skipped_not_present.append(entry.name)
-            continue
-        try:
-            inst.initialize()
-            initialized.append(entry.name)
-        except Exception as exc:  # 如实记录，不静默
-            errors.append({"name": entry.name, "error": str(exc)})
-
-    return {
-        "initialized": initialized,
-        "skipped_not_present": skipped_not_present,
-        "no_canonical_instance": no_canonical,
-        "errors": errors,
-    }
+    return _drive_all("initialize", "initialized")
 
 
 def shutdown_all() -> Dict[str, Any]:
     """对称地 ``shutdown()`` 已存在的实例（不创建任何实例）。"""
-    shut_down: List[str] = []
-    skipped_not_present: List[str] = []
-    no_canonical: List[str] = []
-    errors: List[Dict[str, str]] = []
-
-    for entry in KERNEL_ENTRIES:
-        inst = entry.accessor()  # 不创建
-        if inst is None:
-            if entry.reason:
-                no_canonical.append(entry.name)
-            else:
-                skipped_not_present.append(entry.name)
-            continue
-        try:
-            inst.shutdown()
-            shut_down.append(entry.name)
-        except Exception as exc:  # 如实记录，不静默
-            errors.append({"name": entry.name, "error": str(exc)})
-
-    return {
-        "shutdown": shut_down,
-        "skipped_not_present": skipped_not_present,
-        "no_canonical_instance": no_canonical,
-        "errors": errors,
-    }
+    return _drive_all("shutdown", "shutdown")
 
 
 def pause_all() -> Dict[str, Any]:
@@ -333,31 +319,7 @@ def pause_all() -> Dict[str, Any]:
     其它状态调用会抛 ``KernelStateError``，这类非法转换会被如实记录到 ``errors``
     而不是被吞掉或伪造成 PAUSED。
     """
-    paused: List[str] = []
-    skipped_not_present: List[str] = []
-    no_canonical: List[str] = []
-    errors: List[Dict[str, str]] = []
-
-    for entry in KERNEL_ENTRIES:
-        inst = entry.accessor()  # 不创建
-        if inst is None:
-            if entry.reason:
-                no_canonical.append(entry.name)
-            else:
-                skipped_not_present.append(entry.name)
-            continue
-        try:
-            inst.pause()
-            paused.append(entry.name)
-        except Exception as exc:  # 如实记录（含非法转换的 KernelStateError），不静默
-            errors.append({"name": entry.name, "error": str(exc)})
-
-    return {
-        "paused": paused,
-        "skipped_not_present": skipped_not_present,
-        "no_canonical_instance": no_canonical,
-        "errors": errors,
-    }
+    return _drive_all("pause", "paused")
 
 
 def resume_all() -> Dict[str, Any]:
@@ -367,31 +329,7 @@ def resume_all() -> Dict[str, Any]:
     UNINITIALIZED / STOPPED 等状态调用会抛 ``KernelStateError``，如实记入
     ``errors``。
     """
-    resumed: List[str] = []
-    skipped_not_present: List[str] = []
-    no_canonical: List[str] = []
-    errors: List[Dict[str, str]] = []
-
-    for entry in KERNEL_ENTRIES:
-        inst = entry.accessor()  # 不创建
-        if inst is None:
-            if entry.reason:
-                no_canonical.append(entry.name)
-            else:
-                skipped_not_present.append(entry.name)
-            continue
-        try:
-            inst.resume()
-            resumed.append(entry.name)
-        except Exception as exc:  # 如实记录（含非法转换的 KernelStateError），不静默
-            errors.append({"name": entry.name, "error": str(exc)})
-
-    return {
-        "resumed": resumed,
-        "skipped_not_present": skipped_not_present,
-        "no_canonical_instance": no_canonical,
-        "errors": errors,
-    }
+    return _drive_all("resume", "resumed")
 
 
 def uninitialized_but_present() -> List[str]:

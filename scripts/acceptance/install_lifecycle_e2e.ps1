@@ -344,6 +344,19 @@ foreach ($rel in @('runtime\python.exe', 'runtime\pythonw.exe', 'scripts\jarvis_
                    'install-manifest.json', 'data-dir.txt', 'unins000.exe')) {
     if (-not (Test-Path -LiteralPath (Join-Path $InstallDir $rel))) { $problems += "缺 $rel" }
 }
+# 双引擎随包六件（第二十批 C）：manifest payload_paths 六项在安装树
+# 里的代表件，真安装后逐项核对——此前 L01 不验，Inno 漏装/隔离
+# 双引擎文件时生命周期 E2E 仍报 PASS。
+# DUAL-ENGINE-REQUIRED-BEGIN
+foreach ($rel in @('sidecar\src\server.ts',
+                   'go-engine\bin\jarvis-go-engine.exe',
+                   'runtime-node\node.exe',
+                   'runtime-node\LICENSE',
+                   'packaging\dual-engine-manifest.json',
+                   'compliance\DUAL-ENGINE-SBOM.json')) {
+    if (-not (Test-Path -LiteralPath (Join-Path $InstallDir $rel))) { $problems += "缺双引擎件 $rel" }
+}
+# DUAL-ENGINE-REQUIRED-END
 $marker = ''
 $markerPath = Join-Path $InstallDir 'data-dir.txt'
 if (Test-Path -LiteralPath $markerPath) {
@@ -497,7 +510,7 @@ $problems = @()
 $versionSources = @{}
 $versionPy = Join-Path $InstallDir 'src\version.py'
 if (Test-Path -LiteralPath $versionPy) {
-    $m = Select-String -LiteralPath $versionPy -Pattern '^APP_VERSION\s*=\s*"([^"]+)"' |
+    $m = Select-String -LiteralPath $versionPy -Pattern '^APP_VERSION\s*=\s*["'']([^"'']+)["'']' |
         Select-Object -First 1
     if ($m) { $versionSources['src/version.py'] = $m.Matches[0].Groups[1].Value }
 }
@@ -594,6 +607,15 @@ Set-Content -LiteralPath $oldAsset -Value '// old build' -Encoding UTF8
 $oldConfig = Join-Path $InstallDir 'config\production.yaml'
 New-Item -ItemType Directory -Path (Split-Path $oldConfig) -Force | Out-Null
 Set-Content -LiteralPath $oldConfig -Value 'lifecycle: old' -Encoding UTF8
+# 双引擎旧件（第二十一批 C）：覆盖升级整根清后不得残留混跑。
+$dualStale = @('sidecar\src\lifecycle-stale.ts',
+               'go-engine\bin\lifecycle-stale.exe',
+               'runtime-node\lifecycle-stale.dll')
+foreach ($rel in $dualStale) {
+    $stalePath = Join-Path $InstallDir $rel
+    New-Item -ItemType Directory -Path (Split-Path $stalePath) -Force | Out-Null
+    Set-Content -LiteralPath $stalePath -Value 'lifecycle stale' -Encoding UTF8
+}
 
 $upgrade = Invoke-Installer $UpgradeInstallerPath
 $problems = @()
@@ -601,6 +623,11 @@ if ($upgrade.timedOut) { $problems += "覆盖升级超时 >${InstallTimeoutSec}s
 elseif ($upgrade.exit -ne 0) { $problems += "覆盖升级退出码 $($upgrade.exit)" }
 if (Test-Path -LiteralPath $oldAsset) { $problems += '旧哈希前端资产升级后残留（缓存旧 HTML 风险）' }
 if (Test-Path -LiteralPath $oldConfig) { $problems += '旧 config\production.yaml 升级后残留' }
+foreach ($rel in $dualStale) {
+    if (Test-Path -LiteralPath (Join-Path $InstallDir $rel)) {
+        $problems += "双引擎旧件升级后残留：$rel"
+    }
+}
 if (-not (Test-Path -LiteralPath $sentinelPath) -or
     (Get-Content -LiteralPath $sentinelPath -Raw -Encoding UTF8) -ne $script:SentinelText) {
     $problems += '哨兵用户文件升级后丢失/被改'
@@ -758,6 +785,15 @@ function Invoke-Uninstall {
         -TimeoutSec $UninstallTimeoutSec
 }
 
+# 双引擎运行期多余件（第二十一批 C）：不在安装清单内，卸载整根删后不得残留。
+$dualStaleUninstall = @('sidecar\src\lifecycle-stale.ts',
+                        'go-engine\bin\lifecycle-stale.exe',
+                        'runtime-node\lifecycle-stale.dll')
+foreach ($rel in $dualStaleUninstall) {
+    $stalePath = Join-Path $InstallDir $rel
+    New-Item -ItemType Directory -Path (Split-Path $stalePath) -Force | Out-Null
+    Set-Content -LiteralPath $stalePath -Value 'lifecycle stale' -Encoding UTF8
+}
 $problems = @()
 $uninstall = Invoke-Uninstall
 if ($null -eq $uninstall) { $problems += '缺 unins000.exe' }
@@ -771,6 +807,11 @@ if (Test-Path -LiteralPath (Join-Path $InstallDir 'scripts\jarvis_desktop.py')) 
     $problems += '卸载后入口脚本残留'
 }
 if (Find-Shortcut) { $problems += '卸载后快捷方式残留' }
+foreach ($rel in $dualStaleUninstall) {
+    if (Test-Path -LiteralPath (Join-Path $InstallDir $rel)) {
+        $problems += "卸载后双引擎多余件残留：$rel"
+    }
+}
 $groupDir = Join-Path $env:APPDATA "Microsoft\Windows\Start Menu\Programs\$StartMenuGroup"
 if ((Test-Path -LiteralPath $groupDir) -and
     (Get-ChildItem -LiteralPath $groupDir -Recurse -File -ErrorAction SilentlyContinue)) {

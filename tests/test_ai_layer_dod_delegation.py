@@ -13,7 +13,7 @@
 
 根因不是"下沉这条路断了"，而是**传递性满足只对真的调用了被装饰内核动作的操作成立**：
 编排/算法类模块（collaboration / perception / organization / enoch / world_interface /
-evolution / l10k / hardening / conversation_store / tool_registry）一个内核动作都不调，
+evolution / hardening / conversation_store / tool_registry）一个内核动作都不调，
 因此在端到端意义上完全没有审计。
 
 Round 60 据此补齐：新增 ``src/ai/audit.py``（能力层审计助手，与 ``src/ai/observability.py``
@@ -166,8 +166,8 @@ def test_personal_context_delegates_audit_to_memory_kernel(tmp_path):
     assert "memory.store" in _actions_in(_recent_events())
 
 
-def test_lcore_delegation_audits_capability_registration(monkeypatch):
-    """P9 L-Core：构造时经能力内核注册内置能力 -> ``capability.register`` 审计事件。
+def test_capability_registry_delegation_audits_registration(monkeypatch):
+    """P9 Capability：能力内核注册内置能力 -> ``capability.register`` 审计事件。
 
     为什么要重置全局注册表：能力注册对 `get_capability_registry()` 的**全局单例**
     是幂等的——调用方在调 `register()` 之前就查重，所以同一进程里只有**首次**
@@ -180,11 +180,11 @@ def test_lcore_delegation_audits_capability_registration(monkeypatch):
 
     monkeypatch.setattr(capability_kernel, "_global_registry", None)
 
-    from src.ai.lcore import LCore
+    from src.kernels.capability import get_capability_registry
 
     before = _total_events()
-    LCore()
-    assert _total_events() > before, "lcore 未触发任何审计"
+    get_capability_registry()
+    assert _total_events() > before, "capability registry 未触发任何审计"
     assert "capability.register" in _actions_in(_recent_events())
 
 
@@ -273,27 +273,21 @@ def test_capability_audit_fail_loud_not_fatal(monkeypatch):
 
 @pytest.fixture(scope="module")
 def backfill_cases(tmp_path_factory):
-    """Round 60 的 22 个注入点的 (label, expected_action, callable)。
+    """Round 60 的注入点（org/enoch 已删）的 (label, expected_action, callable)。
 
     每个 case **自带前置条件**（不依赖执行顺序）：
     工具生命周期用例用独立的 ToolRegistry 走完必要的前置步骤。
     """
     from src.ai.ada import ComputeEngine
-    from src.ai.agent_factory import (
-        AgentMemory,
-        AgentPolicy,
-        AgentRuntimeService,
-    )
-    from src.ai.collaboration import AgentMessage, MessageBus, MessageKind
+    from src.ai.agent_bindings import AgentMemory
+    from src.kernels.event import publish_event
     from src.ai.conversation_store import ConversationStore
     from src.ai.employee import Agent
-    from src.ai.enoch import create_mission
     from src.ai.evolution import EvolutionEngine
     from src.ai.l10k import L10KRegistry
-    from src.ai.organization import Organization
     from src.ai.perception import TextPerceiver
     from src.ai.providers import MockProvider
-    from src.ai.runtime_loop import RuntimeLoop
+    from src.ai.runtime_scope import bind_space_scope, current_scope
     from src.ai.tool_registry import Tool, ToolRegistry
     from src.ai.verification import VerificationEngine
     from src.ai.world_interface import FilesystemAdapter, WorldInterface, WorldRequest
@@ -301,8 +295,6 @@ def backfill_cases(tmp_path_factory):
     tmp = tmp_path_factory.mktemp("dod_backfill")
     conv_db = str(tmp / "dod_conv.db")
     conv = ConversationStore(db_path=conv_db)
-    bus = MessageBus()
-    org = Organization("dod-org")
     world = WorldInterface(
         adapters=[FilesystemAdapter()],
         authorize=lambda _r: True,
@@ -330,16 +322,16 @@ def backfill_cases(tmp_path_factory):
             return True
         return reg.revoke(tid)
 
+    def _bind_scope_case():
+        with bind_space_scope("dod-space", agent_id="dod-a"):
+            assert current_scope().space == "dod-space"
+        return True
+
     return [
-        ("P3 agent_runtime.start", "p3.agent_runtime.start",
-         lambda: AgentRuntimeService(agent=_agent()).start()),
-        ("P3 runtime_loop.step", "p3.runtime_loop.step",
-         lambda: RuntimeLoop(
-             runtime=AgentRuntimeService(agent=_agent()),
-             bus=MessageBus(),
-             policy=AgentPolicy(principal="dod-a"),
-             memory=AgentMemory(principal="dod-a"),
-         ).step()),
+        ("P3 agent_memory.store", "memory.store",
+         lambda: AgentMemory(principal="dod-a").store("dod_p3", {"x": 1})),
+        ("P3 runtime_scope.bind", "p3.runtime_scope.bind",
+         lambda: _bind_scope_case()),
         ("P5 conversation.append", "p5.conversation.append",
          lambda: conv.append("dod-p", 1, "user", "hi")),
         ("P9 tool.register", "p9.tool.register", lambda: _tool_case("register", 1)),
@@ -347,18 +339,12 @@ def backfill_cases(tmp_path_factory):
         ("P9 tool.activate", "p9.tool.activate", lambda: _tool_case("activate", 3)),
         ("P9 tool.suspend", "p9.tool.suspend", lambda: _tool_case("suspend", 4)),
         ("P9 tool.revoke", "p9.tool.revoke", lambda: _tool_case("revoke", 5)),
-        ("P10 bus.send", "p10.bus.send",
-         lambda: bus.send(AgentMessage("dod-m", "a", "b", MessageKind.TELL, {"x": 1}))),
+        ("P10 event.publish", "event.publish",
+         lambda: publish_event("dod.p10", "dod", {"x": 1})),
         ("P11 perception.perceive", "p11.perception.perceive",
          lambda: TextPerceiver().perceive("dod probe")),
         ("P11 ada.run_python", "p11.ada.run_python",
          lambda: ComputeEngine().run_python("1 + 1")),
-        ("P12 organization.create_goal", "p12.organization.create_goal",
-         lambda: org.create_goal("dod goal")),
-        ("P12 organization.create_department", "p12.organization.create_department",
-         lambda: org.create_department("dod dept")),
-        ("P13 enoch.create_mission", "p13.enoch.create_mission",
-         lambda: create_mission("dod mission")),
         ("P15 world.execute", "p15.world.execute",
          lambda: world.execute(WorldRequest(adapter="filesystem", action="read",
                                             params={"path": conv_db}))),

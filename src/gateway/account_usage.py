@@ -16,7 +16,7 @@ import sqlite3
 import threading
 from typing import Any, Dict, Iterable, List, Optional
 
-from ..common.data_paths import resolve_store_path
+from ..common.data_paths import data_store_path
 
 logger = logging.getLogger(__name__)
 
@@ -37,7 +37,9 @@ CREATE TABLE IF NOT EXISTS account_usage_events (
     tokens_out    INTEGER NOT NULL DEFAULT 0,
     estimated     INTEGER NOT NULL DEFAULT 1,
     session_id    TEXT NOT NULL DEFAULT '',
-    correlation_id TEXT NOT NULL DEFAULT ''
+    correlation_id TEXT NOT NULL DEFAULT '',
+    space_id      TEXT NOT NULL DEFAULT '',
+    legacy_registered_at TEXT
 )
 """
 _lock = threading.Lock()
@@ -87,12 +89,7 @@ def usage_health() -> Dict[str, Any]:
 def db_path() -> str:
     """用量账本落盘路径：``JARVIS_ACCOUNT_USAGE_DB`` > ``JARVIS_WORKSPACE_ROOT``
     > ``JARVIS_DATA_DIR`` > ``data/account_usage.sqlite3``。"""
-    return resolve_store_path(
-        "account_usage.sqlite3",
-        os.path.join("data", "account_usage.sqlite3"),
-        env_var=_ENV_DB,
-        workspace=True,
-    )
+    return data_store_path("account_usage.sqlite3", env_var=_ENV_DB, workspace=True)
 
 
 def _connect() -> sqlite3.Connection:
@@ -157,6 +154,34 @@ def _connect() -> sqlite3.Connection:
             "CREATE INDEX IF NOT EXISTS idx_usage_actor "
             "ON account_usage_events(actor)"
         )
+        # Core-fusion batch2 B: space_id 列（用量归属 Space）+
+        # legacy_registered_at（global_legacy 认领登记）。旧行
+        # space_id='' = 归属未定，以本次迁移时刻登记，30 天认领
+        # 窗口从登记起算（global_legacy 口径，逾期默认不可见、
+        # 绝不删）；归属判定/认领走 migrate_usage_to_space /
+        # claim_legacy_usage。alembic 008 同步版本化。
+        if "space_id" not in columns:
+            connection.execute(
+                "ALTER TABLE account_usage_events "
+                "ADD COLUMN space_id TEXT NOT NULL DEFAULT ''"
+            )
+        if "legacy_registered_at" not in columns:
+            connection.execute(
+                "ALTER TABLE account_usage_events "
+                "ADD COLUMN legacy_registered_at TEXT"
+            )
+        connection.execute(
+            "CREATE INDEX IF NOT EXISTS idx_usage_space "
+            "ON account_usage_events(space_id)"
+        )
+        from src._time import utc_now
+
+        connection.execute(
+            "UPDATE account_usage_events SET legacy_registered_at = ? "
+            "WHERE space_id = '' AND (legacy_registered_at IS NULL "
+            "OR legacy_registered_at = '')",
+            (utc_now().isoformat(),),
+        )
         connection.commit()
         _initialised[path] = True
     return connection
@@ -177,11 +202,21 @@ def record_usage(
     key_id: str = "",
     tokens_cache_read: int = 0,
     tokens_cache_write: int = 0,
+    space_id: str = "",
 ) -> bool:
-    """写一条用量事件。失败只记日志，**不阻断**对话主链路。"""
+    """写一条用量事件。失败只记日志，**不阻断**对话主链路。
+
+    ``space_id`` 是本次调用所属 Space 的不可变 id；无 Space 上下文
+    如实写 ``''``（global_legacy，写入时刻登记认领窗口），绝不编造
+    归属。``'global'`` 不是 Space id（只代表当前 Space 内共享），
+    归一为 legacy 防假归属。
+    """
     actor_id = str(actor or "").strip()
     owner_id = str(key_owner or actor_id).strip()
     correlation = str(correlation_id or "").strip()
+    space = str(space_id or "").strip()
+    if space == "global":
+        space = ""
     if not actor_id:
         _note_write_failure(ValueError("usage row rejected: actor is empty"))
         logger.error("account usage row rejected: actor is empty")
@@ -208,8 +243,9 @@ def record_usage(
                 "INSERT INTO account_usage_events "
                 "(created_at, actor, key_owner, model, tokens_in, tokens_out, "
                 " estimated, session_id, correlation_id, route_grade, reasoning, key_id, "
-                " tokens_cache_read, tokens_cache_write) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                " tokens_cache_read, tokens_cache_write, space_id, "
+                " legacy_registered_at) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (
                     utc_now().isoformat(),
                     actor_id,
@@ -225,6 +261,8 @@ def record_usage(
                     str(key_id or ""),
                     max(0, int(tokens_cache_read or 0)),
                     max(0, int(tokens_cache_write or 0)),
+                    space,
+                    None if space else utc_now().isoformat(),
                 ),
             )
         _note_write_success()
@@ -307,74 +345,11 @@ def _billing_report(
     from ..ai.economy import BillingEngine
 
     billing = BillingEngine(_price_table(models))
-    # R2 修复（usage 端点延迟随账本线性增长）：旧实现逐行重放
-    # ``BillingEngine.record_usage``，该方法带 ``@observe``，每行都走一遍
-    # 日志脱敏正则格式化链，1,513 行单次汇总触发 3,026 次日志格式化
-    # （约占单次调用 98% 耗时）。这里改走单遍无副作用计算：
-    # ``estimate_cost`` 是与 ``record_usage`` 共用 ``_price`` 的纯函数，
-    # 逐行算价、按模型聚合——每行成本的浮点累加顺序与旧实现完全一致，
-    # 报表数值逐项不变，但不再产生任何逐行日志。
-    aggregates: Dict[str, Dict[str, float]] = {}
-    for usage in usages:
-        # 兼容旧三元组调用方（如 a2a 的 Bot 用量汇总）：缺缓存两元按 0。
-        model, tokens_in, tokens_out = usage[0], usage[1], usage[2]
-        cache_read = usage[3] if len(usage) > 3 else 0
-        cache_write = usage[4] if len(usage) > 4 else 0
-        cost = billing.estimate_cost(
-            model, tokens_in, tokens_out,
-            cache_read=cache_read, cache_write=cache_write,
-        )
-        agg = aggregates.setdefault(
-            model,
-            {
-                "tokens_in": 0.0,
-                "tokens_out": 0.0,
-                "tokens_cache_read": 0.0,
-                "tokens_cache_write": 0.0,
-                "total_tokens": 0.0,
-                "cost": 0.0,
-                "unknown": 0.0,
-            },
-        )
-        agg["tokens_in"] += tokens_in
-        agg["tokens_out"] += tokens_out
-        agg["tokens_cache_read"] += max(0, int(cache_read or 0))
-        agg["tokens_cache_write"] += max(0, int(cache_write or 0))
-        agg["total_tokens"] += tokens_in + tokens_out
-        if cost is None:
-            agg["unknown"] = 1.0
-        else:
-            agg["cost"] += float(cost)
-    # 报表组装与 ``BillingEngine.usage_report`` 逐字段同构（键、取整、
-    # 未知模型口径一致），调用方拿到的结构与数值不变。
-    models_report: Dict[str, Dict[str, Any]] = {}
-    unknown_models: List[str] = []
-    for model, agg in aggregates.items():
-        unknown = bool(agg.get("unknown"))
-        if unknown:
-            unknown_models.append(model)
-        models_report[model] = {
-            "tokens_in": agg["tokens_in"],
-            "tokens_out": agg["tokens_out"],
-            "tokens_cache_read": agg.get("tokens_cache_read", 0.0),
-            "tokens_cache_write": agg.get("tokens_cache_write", 0.0),
-            "total_tokens": agg["total_tokens"],
-            "cost": None if unknown else round(agg["cost"], 6),
-            "pricing_status": "unknown" if unknown else "priced",
-            "message": BillingEngine.UNKNOWN_COST_MESSAGE if unknown else "",
-        }
-    total_cost = sum(
-        agg["cost"] for agg in aggregates.values() if not agg.get("unknown")
-    )
-    return {
-        "models": models_report,
-        "total_tokens": sum(a["total_tokens"] for a in aggregates.values()),
-        "total_cost": round(total_cost, 6),
-        "total_cost_complete": not unknown_models,
-        "unknown_models": unknown_models,
-        "message": BillingEngine.UNKNOWN_COST_MESSAGE if unknown_models else "",
-        "model_count": len(aggregates),
-    }
+    # 定价+聚合+报表判定唯一权威是双引擎 TS 核心
+    # （economy.billing ledger_report，dual104 A）：整表一次
+    # IPC，浮点累加顺序与逐行 record_usage 重放一致，报表
+    # 延迟不随账本行数线性增长（R2 口径不变）。
+    return billing.ledger_report(list(usages))
 
 
 def _usage_tuple(row: Any) -> "tuple[str, int, int, int, int]":
@@ -404,11 +379,49 @@ def _cost_fields(report: Dict[str, Any]) -> Dict[str, Any]:
     }
 
 
+def _space_clause(space_id: Optional[str],
+                  visible_space_ids: Optional[Iterable[str]] = None,
+                  ) -> "tuple[List[str], List[Any]]":
+    """Space 过滤子句。
+
+    给定 ``space_id``：精确匹配该 Space，global_legacy 不进
+    （fail-closed 防串读，调用方已验 membership）。未给定且
+    ``visible_space_ids`` 为 None（旧口径/内部根面）：已归属行
+    恒可见，global_legacy 按认领窗口（登记 30 天内可见、逾期
+    默认不可见，数据保留、认领清单仍可查）——
+    ``src.common.global_legacy`` 单一规则。给定可见清单（十六
+    批成员省略 space_id）：已归属行只认清单内 Space（被移出
+    成员本人行不进计数），global_legacy 仍按认领窗口。
+    """
+    if space_id is not None:
+        return ["space_id = ?"], [str(space_id or "").strip()]
+    from ..common.global_legacy import legacy_sql_visible_clause
+
+    if visible_space_ids is None:
+        clause, params = legacy_sql_visible_clause(
+            "space_id", "legacy_registered_at")
+        return [clause], list(params)
+    _clause, params = legacy_sql_visible_clause(
+        "space_id", "legacy_registered_at")
+    legacy = ("(space_id = '' AND (legacy_registered_at IS NULL"
+              " OR legacy_registered_at = ''"
+              " OR legacy_registered_at >= ?))")
+    visible = [str(s or "").strip() for s in visible_space_ids
+               if str(s or "").strip()]
+    if not visible:
+        return [legacy], list(params)
+    placeholders = ",".join(["?"] * len(visible))
+    return [f"(space_id IN ({placeholders}) OR {legacy})"], [
+        *visible, *params]
+
+
 def usage_summary(
     principal: str,
     *,
     include_callers: bool = False,
     owners: Optional[Iterable[str]] = None,
+    space_id: Optional[str] = None,
+    visible_space_ids: Optional[Iterable[str]] = None,
 ) -> Dict[str, Any]:
     """返回某账号可见的用量。
 
@@ -444,6 +457,9 @@ def usage_summary(
         # 成员侧只统计本人发起的调用；借用记录仍留在账本里供根账号核对。
         clauses.append("actor = ?")
         params.append(pid)
+    space_clauses, space_params = _space_clause(space_id, visible_space_ids)
+    clauses.extend(space_clauses)
+    params.extend(space_params)
     where = (" WHERE " + " AND ".join(clauses)) if clauses else ""
     params_t = tuple(params)
 
@@ -485,6 +501,7 @@ def usage_summary(
             params_t,
         ).fetchone()
         by_key_owner = _grouped(connection, "key_owner")
+        by_space = _grouped(connection, "space_id")
         route_buckets = _grouped(connection, "route_grade")
         by_reasoning = _grouped(connection, "reasoning")
         by_actor = _grouped(connection, "actor") if include_callers else None
@@ -508,7 +525,12 @@ def usage_summary(
         "tokens_cache_write": int(totals["tokens_cache_write"] or 0),
     }
     summary["total_tokens"] = summary["tokens_in"] + summary["tokens_out"]
+    summary["space_id"] = (
+        str(space_id or "").strip() if space_id is not None else None)
     summary["by_key_owner"] = by_key_owner
+    # 按 Space 拆账（'' = global_legacy 未认领）；给定 space_id 时
+    # 只有该 Space 一档，旧口径含认领窗口内 legacy。
+    summary["by_space"] = by_space
     # 第二季 V9：按路由分级拆账（light/hard/pinned/''=未分级旧行），每档带
     # 与总量同一口径的成本字段；未定价模型 cost=None 如实透传。
     by_route: List[Dict[str, Any]] = []
@@ -570,6 +592,8 @@ def usage_events(
     until: Optional[str] = None,
     limit: int = 50,
     offset: int = 0,
+    space_id: Optional[str] = None,
+    visible_space_ids: Optional[Iterable[str]] = None,
 ) -> Dict[str, Any]:
     """按行返回用量明细（逐笔对账用），权限与 ``usage_summary`` 同一套规则。
 
@@ -627,6 +651,9 @@ def usage_events(
     if until_value:
         clauses.append("created_at <= ?")
         params.append(until_value)
+    space_clauses, space_params = _space_clause(space_id, visible_space_ids)
+    clauses.extend(space_clauses)
+    params.extend(space_params)
     where = (" WHERE " + " AND ".join(clauses)) if clauses else ""
 
     with _lock, _connect() as connection:
@@ -659,17 +686,23 @@ def usage_events(
     page_billing = BillingEngine(
         _price_table(str(row["model"] or "") for row in rows)
     )
+    page_costs = page_billing.estimate_costs([
+        (
+            str(row["model"] or "") or "unknown",
+            int(row["tokens_in"] or 0),
+            int(row["tokens_out"] or 0),
+            int(row["tokens_cache_read"] or 0) if "tokens_cache_read" in row.keys() else 0,
+            int(row["tokens_cache_write"] or 0) if "tokens_cache_write" in row.keys() else 0,
+        )
+        for row in rows
+    ])
     events: List[Dict[str, Any]] = []
-    for row in rows:
+    for row, cost in zip(rows, page_costs):
         model = str(row["model"] or "")
         tokens_in = int(row["tokens_in"] or 0)
         tokens_out = int(row["tokens_out"] or 0)
         cache_read = int(row["tokens_cache_read"] or 0) if "tokens_cache_read" in row.keys() else 0
         cache_write = int(row["tokens_cache_write"] or 0) if "tokens_cache_write" in row.keys() else 0
-        cost = page_billing.estimate_cost(
-            model or "unknown", tokens_in, tokens_out,
-            cache_read=cache_read, cache_write=cache_write,
-        )
         events.append(
             {
                 "id": int(row["id"]),
@@ -688,6 +721,9 @@ def usage_events(
                 "route_grade": str(row["route_grade"] or "") if "route_grade" in row.keys() else "",
                 "reasoning": str(row["reasoning"] or "") if "reasoning" in row.keys() else "",
                 "key_id": str(row["key_id"] or "") if "key_id" in row.keys() else "",
+                "space_id": str(row["space_id"] or "") if "space_id" in row.keys() else "",
+                "global_legacy": not (
+                    str(row["space_id"] or "") if "space_id" in row.keys() else ""),
                 "cost": None if cost is None else round(float(cost), 6),
                 "pricing_status": "unknown" if cost is None else "priced",
                 "message": BillingEngine.UNKNOWN_COST_MESSAGE if cost is None else "",
@@ -704,6 +740,8 @@ def usage_events(
             "correlation_id": str(correlation_id) if correlation_id else None,
             "since": since_value,
             "until": until_value,
+            "space_id": (
+                str(space_id or "").strip() if space_id is not None else None),
         },
         "total": total,
         "limit": limit_value,
@@ -723,7 +761,8 @@ def key_usage_summary(key_id: str, *, days: Optional[int] = None) -> Dict[str, A
     （限额周期窗口与 30 天花费都走这里）。成本口径与 ``usage_summary``
     完全一致——未定价模型 ``cost=None``、``pricing_status="unknown"``，
     绝不按 0 元汇报。账本里没有这把 Key 的行时返回零调用 + cost=None
-    （没有任何用量记录不等于"已确认免费"）。
+    （没有任何用量记录不等于"已确认免费"）。限额核算不套
+    global_legacy 逾期不可见（展示口径才套），防漏算漏拦。
     """
     kid = str(key_id or "").strip()
     result: Dict[str, Any] = {
@@ -783,3 +822,207 @@ def key_usage_summary(key_id: str, *, days: Optional[int] = None) -> Dict[str, A
     )
     result["unknown_models"] = report["unknown_models"]
     return result
+
+
+# Core-fusion batch2 B: 用量 Space 归属迁移 / 认领 / 回滚
+
+
+def _usage_totals(connection: sqlite3.Connection) -> Dict[str, int]:
+    columns = {
+        str(row[1]) for row in connection.execute(
+            "PRAGMA table_info(account_usage_events)").fetchall()
+    }
+    cache_read = "COALESCE(SUM(tokens_cache_read),0)" \
+        if "tokens_cache_read" in columns else "0"
+    cache_write = "COALESCE(SUM(tokens_cache_write),0)" \
+        if "tokens_cache_write" in columns else "0"
+    row = connection.execute(
+        "SELECT COUNT(*), COALESCE(SUM(tokens_in),0),"
+        " COALESCE(SUM(tokens_out),0),"
+        f" {cache_read}, {cache_write} FROM account_usage_events"
+    ).fetchone()
+    return {
+        "calls": int(row[0] or 0),
+        "tokens_in": int(row[1] or 0),
+        "tokens_out": int(row[2] or 0),
+        "tokens_cache_read": int(row[3] or 0),
+        "tokens_cache_write": int(row[4] or 0),
+    }
+
+
+def _bot_id_of_row(actor: str, session_id: str) -> str:
+    session = str(session_id or "")
+    if session.startswith("workbench-") and len(session) > len("workbench-"):
+        return session[len("workbench-"):]
+    return str(actor or "")
+
+
+def _default_space_resolver(bot_id: str) -> str:
+    """bot_id -> 当前 Space id；查不到/无 Space 返回 ''（legacy）。"""
+    if not bot_id:
+        return ""
+    try:
+        from ..workbench.store import get_workbench_store
+
+        bot = get_workbench_store().get_bot_unscoped(str(bot_id))
+    except Exception:  # noqa: BLE001 - 解析失败按 legacy，不编造归属
+        logger.warning("usage space resolver failed for %s", bot_id,
+                       exc_info=True)
+        return ""
+    if not bot:
+        return ""
+    space = str(bot.get("space_id") or "").strip()
+    return "" if space == "global" else space
+
+
+def migrate_usage_to_space(resolver=None, *, backup: bool = True) -> Dict[str, Any]:
+    """存量无 Space 用量迁 Space：备份（补列前）/归属/对账/幂等。
+
+    归属：session workbench-<bot_id> 或 actor=bot_id 经 resolver
+    唯一解析；解析不到留 global_legacy 并登记认领窗口（已登记
+    不刷新）。已归属行不动，只改归属列绝不删行；对账不守恒
+    抛错，调用方用备份回滚。备份含用量明细与原库同级敏感，
+    路径只回进程内调用方。
+    """
+    from src._time import utc_now
+
+    resolve = resolver or _default_space_resolver
+    path = db_path()
+    backup_path: Optional[str] = None
+    before: Dict[str, int] = {
+        "calls": 0, "tokens_in": 0, "tokens_out": 0,
+        "tokens_cache_read": 0, "tokens_cache_write": 0}
+    with _lock:
+        if os.path.exists(path):
+            with sqlite3.connect(path) as raw:
+                if raw.execute(
+                        "SELECT 1 FROM sqlite_master WHERE type='table' "
+                        "AND name='account_usage_events'").fetchone():
+                    before = _usage_totals(raw)
+                if backup:
+                    stamp = utc_now().strftime("%Y%m%dT%H%M%S%f")
+                    backup_path = f"{path}.bak-space-migration-{stamp}"
+                    with sqlite3.connect(backup_path) as dest:
+                        raw.backup(dest)
+        connection = _connect()
+        try:
+            rows = connection.execute(
+                "SELECT id, actor, session_id FROM account_usage_events "
+                "WHERE space_id = ''").fetchall()
+            bot_space: Dict[str, str] = {}
+            attributed = 0
+            for row in rows:
+                bot_id = _bot_id_of_row(row["actor"], row["session_id"])
+                if bot_id not in bot_space:
+                    try:
+                        resolved = str(resolve(bot_id) or "").strip()
+                    except Exception:  # noqa: BLE001
+                        logger.warning("usage space resolver raised for %s",
+                                       bot_id, exc_info=True)
+                        resolved = ""
+                    bot_space[bot_id] = "" if resolved == "global" else resolved
+                if bot_space[bot_id]:
+                    connection.execute(
+                        "UPDATE account_usage_events SET space_id = ?, "
+                        "legacy_registered_at = NULL WHERE id = ?",
+                        (bot_space[bot_id], int(row["id"])))
+                    attributed += 1
+            connection.execute(
+                "UPDATE account_usage_events SET legacy_registered_at = ? "
+                "WHERE space_id = '' AND (legacy_registered_at IS NULL "
+                "OR legacy_registered_at = '')",
+                (utc_now().isoformat(),))
+            legacy = int(connection.execute(
+                "SELECT COUNT(*) FROM account_usage_events "
+                "WHERE space_id = ''").fetchone()[0])
+            after = _usage_totals(connection)
+            connection.commit()
+        finally:
+            connection.close()
+    if before != after:
+        raise RuntimeError(
+            f"usage space migration reconcile failed: {before} != {after}; "
+            f"restore backup {backup_path}")
+    return {"backup_path": backup_path, "before": before, "after": after,
+            "attributed": attributed, "legacy": legacy}
+
+
+def rollback_usage_space_migration(backup_path: str) -> Dict[str, Any]:
+    """回滚：整文件恢复迁移备份（备份保留不删，清初始化缓存）。"""
+    path = os.path.abspath(db_path())
+    backup = os.path.abspath(str(backup_path or ""))
+    if not backup or not os.path.exists(backup):
+        raise FileNotFoundError(f"usage migration backup not found: {backup}")
+    if os.path.dirname(backup) != os.path.dirname(path):
+        raise ValueError("usage migration backup must sit beside the ledger")
+    with _lock:
+        with sqlite3.connect(backup) as source:
+            totals = _usage_totals(source)
+            with sqlite3.connect(path) as dest:
+                source.backup(dest)
+        _initialised.pop(path, None)
+        _initialised.pop(db_path(), None)
+    return {"restored_from": backup, "totals": totals}
+
+
+def list_legacy_usage(limit: int = 200) -> Dict[str, Any]:
+    """global_legacy 认领清单（含逾期默认不可见行，绝不删）。"""
+    from ..common.global_legacy import legacy_deadline, legacy_visible
+
+    limit_value = max(1, min(int(limit or 200), 1000))
+    with _lock, _connect() as connection:
+        total = int(connection.execute(
+            "SELECT COUNT(*) FROM account_usage_events WHERE space_id = ''"
+        ).fetchone()[0])
+        rows = connection.execute(
+            "SELECT id, created_at, actor, key_owner, model, tokens_in, "
+            "tokens_out, session_id, correlation_id, legacy_registered_at "
+            "FROM account_usage_events WHERE space_id = '' "
+            "ORDER BY id DESC LIMIT ?", (limit_value,)).fetchall()
+    items = []
+    for row in rows:
+        registered = row["legacy_registered_at"]
+        deadline = legacy_deadline(registered)
+        items.append({
+            "id": int(row["id"]),
+            "created_at": str(row["created_at"] or ""),
+            "actor": str(row["actor"] or ""),
+            "key_owner": str(row["key_owner"] or ""),
+            "model": str(row["model"] or ""),
+            "tokens_in": int(row["tokens_in"] or 0),
+            "tokens_out": int(row["tokens_out"] or 0),
+            "session_id": str(row["session_id"] or ""),
+            "correlation_id": str(row["correlation_id"] or ""),
+            "global_legacy": True,
+            "legacy_registered_at": registered,
+            "claim_deadline": deadline.isoformat() if deadline else None,
+            "visible_by_default": legacy_visible("", registered),
+        })
+    return {"count": total, "items": items,
+            "note": "登记满 30 天未认领默认不可见；数据保留，认领后恢复，绝不自动删除。"}
+
+
+def claim_legacy_usage(space_id: str, *, actor: Optional[str] = None,
+                       session_id: Optional[str] = None) -> Dict[str, Any]:
+    """认领 legacy 用量到 Space（只改归属；须给选择器防整表误认领）。"""
+    space = str(space_id or "").strip()
+    if not space or space == "global":
+        raise ValueError("claim target space_id must be a real Space id")
+    clauses = ["space_id = ''"]
+    params: List[Any] = []
+    if actor:
+        clauses.append("actor = ?")
+        params.append(str(actor))
+    if session_id:
+        clauses.append("session_id = ?")
+        params.append(str(session_id))
+    if len(clauses) == 1:
+        raise ValueError("claim requires an actor or session_id selector")
+    with _lock, _connect() as connection:
+        cursor = connection.execute(
+            "UPDATE account_usage_events SET space_id = ?, "
+            "legacy_registered_at = NULL WHERE " + " AND ".join(clauses),
+            [space, *params])
+        claimed = int(cursor.rowcount or 0)
+        connection.commit()
+    return {"space_id": space, "claimed": claimed}

@@ -34,13 +34,11 @@ TeachRecorder.record_hook 与 TeachService.record_hook 即按此签名的
 from __future__ import annotations
 
 import hashlib
-import json
 import logging
 import os
 import sqlite3
 import threading
 import time
-import uuid
 from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence
 
 from src.tasks.routines import (
@@ -51,7 +49,11 @@ from src.tasks.routines import (
     validate_plan_steps,
 )
 
+from src.common.ids import prefixed_id as _new_id
 from ..common.sqlite_no_mmap import apply_no_mmap
+from src.common.json_codec import dumps_json as _dumps
+from src.common.sqlite_store import SqliteCloseMixin
+from src.common.json_codec import loads_or as _loads
 
 logger = logging.getLogger(__name__)
 
@@ -144,23 +146,6 @@ def _notify_correction(draft: Dict[str, Any], action: str) -> None:
         _correction_hook(draft, action)
     except Exception:  # noqa: BLE001 - 纠错衔接失败不能拖垮示教主链
         logger.warning("teach correction hook failed", exc_info=True)
-
-
-def _new_id(prefix: str) -> str:
-    return f"{prefix}_{uuid.uuid4().hex[:12]}"
-
-
-def _dumps(value: Any) -> str:
-    return json.dumps(value, ensure_ascii=False)
-
-
-def _loads(text: Any, fallback: Any) -> Any:
-    if text is None or text == "":
-        return fallback
-    try:
-        return json.loads(text)
-    except (TypeError, ValueError):
-        return fallback
 
 
 def validate_event(raw: Any) -> Dict[str, Any]:
@@ -506,7 +491,7 @@ def default_teach_db() -> str:
     return os.path.join(os.path.dirname(os.path.abspath(base)), "teach.db")
 
 
-class TeachStore:
+class TeachStore(SqliteCloseMixin):
     def __init__(self, db_path: Optional[str] = None) -> None:
         self._db_path = str(db_path or default_teach_db())
         directory = os.path.dirname(os.path.abspath(self._db_path))
@@ -521,14 +506,6 @@ class TeachStore:
         with self._lock:
             self._conn.executescript(_SCHEMA)
             self._conn.commit()
-
-    def close(self) -> None:
-        with self._lock:
-            if self._conn is not None:
-                try:
-                    self._conn.close()
-                finally:
-                    self._conn = None
 
     # 会话
     def create_session(self, *, owner_account_id: str, name: str, note: str = "") -> Dict[str, Any]:
@@ -553,6 +530,28 @@ class TeachStore:
         item = dict(row)
         item["filter"] = _loads(item.pop("filter_json"), {})
         return item
+
+    def list_sessions(self, *, owner_account_id: str,
+                      status: Optional[str] = None) -> List[Dict[str, Any]]:
+        """按 owner 列录制会话（新→旧）；status 过滤可选。
+
+        fe30/console：DesktopController record_hook 接线按 owner 查
+        进行中录制用——事件落库共享，跨 TeachService 实例可见。
+        """
+        sql = "SELECT * FROM teach_sessions WHERE owner_account_id=?"
+        params: List[Any] = [owner_account_id]
+        if status is not None:
+            sql += " AND status=?"
+            params.append(status)
+        sql += " ORDER BY started_at DESC, session_id DESC"
+        with self._lock:
+            rows = self._conn.execute(sql, params).fetchall()
+        items = []
+        for row in rows:
+            item = dict(row)
+            item["filter"] = _loads(item.pop("filter_json"), {})
+            items.append(item)
+        return items
 
     def update_session(self, session_id: str, **fields: Any) -> Dict[str, Any]:
         allowed = {"name", "note", "status", "stopped_at", "raw_count",
@@ -779,6 +778,44 @@ class TeachService:
         """服务级 record_hook（与 TeachRecorder.record_hook 同签名口径）。"""
         return self.recorder_for(session_id).record_hook(event)
 
+    def active_recording(self, owner_account_id: str) -> Optional[Dict[str, Any]]:
+        """owner 最新进行中录制；无则 None（不造假会话）。"""
+        owner = str(owner_account_id or "").strip()
+        if not owner:
+            return None
+        sessions = self.store.list_sessions(
+            owner_account_id=owner, status="recording")
+        return sessions[0] if sessions else None
+
+    def record_hook_for_owner(
+            self, owner_account_id: str) -> Callable[[Dict[str, Any]], Optional[Dict[str, Any]]]:
+        """给 DesktopController 的 record_hook：事件喂 owner 进行中录制。
+
+        fe30/console 接线：此前 controller 契约在位但生产
+        DesktopSessionService 建 controller 未传 record_hook，钩子
+        在服务层断线。无进行中录制时如实丢弃返回 None（不造事件、
+        不拖垮桌面动作）；录制中途停止后下个事件自动不再喂入。
+        机主真实输入钩子（Windows 真机）仍待真机，本钩子只接
+        桌面会话已执行动作这一事件源，不冒充真机录制。
+        """
+        owner = str(owner_account_id or "").strip()
+
+        def _hook(event: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+            if not owner:
+                return None
+            session = self.active_recording(owner)
+            if session is None:
+                return None
+            try:
+                return self.ingest_event(session["session_id"], event)
+            except RoutineError:
+                logger.warning(
+                    "teach record_hook ingest failed session=%s",
+                    session.get("session_id"), exc_info=True)
+                return None
+
+        return _hook
+
     def ingest_event(self, session_id: str, raw_event: Any) -> Dict[str, Any]:
         session = self.store.get_session(session_id)
         if session is None:
@@ -866,7 +903,8 @@ class TeachService:
 
     def confirm_draft(self, draft_id: str, *, owner_account_id: str,
                       trigger_type: str = "schedule", schedule: str = "0 9 * * *",
-                      timezone_name: str = "Asia/Shanghai") -> Dict[str, Any]:
+                      timezone_name: str = "Asia/Shanghai",
+                      space_id: Optional[str] = None) -> Dict[str, Any]:
         """机主确认：草案 → 正式例程（走 RoutineStore 既有路径）。
 
         生成的例程是 create_plan 动作：例程到点只建草稿计划等机主批，
@@ -894,6 +932,7 @@ class TeachService:
             plan_steps=steps,
             first_run_pending=True,
             source="teach",
+            space_id=space_id,
         )
         updated = self.store.update_draft(
             draft_id, status=DRAFT_CONFIRMED, routine_id=routine["routine_id"]

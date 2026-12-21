@@ -26,7 +26,7 @@ from .contracts import (
 )
 from .estop import EmergencyStop, HotkeyRegistrar, HotkeyRegistration, get_emergency_stop
 from .gate import AutomationGate, GateDecision
-from .guard import ActionRule, Guard, ParamConstraint, target_matches
+from ..computer.guard import ActionRule, Guard, ParamConstraint, target_matches
 from .hotkey_windows import WindowsHotkeyRegistrar, configure_from_env, hotkey_enabled
 from .observe import (
     FakeWindowObserver,

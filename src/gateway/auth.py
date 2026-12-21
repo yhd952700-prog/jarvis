@@ -48,7 +48,6 @@ class.
 from __future__ import annotations
 
 import asyncio
-import base64
 import hashlib
 import hmac
 import json
@@ -65,6 +64,8 @@ from typing import Any, Dict, Iterator, List, Optional, Tuple
 from fastapi import APIRouter, Body, Depends, Header, HTTPException, Request
 from pydantic import BaseModel, Field
 
+from src.common.base64_codec import b64_decode as _unb64, b64_encode as _b64
+from src.common.env_parse import env_int as _env_int
 from src.common.atomic_write import (
     atomic_write_text,
     exclusive_file_lock,
@@ -74,7 +75,7 @@ from src.common.atomic_write import (
 from .account_context import AccountContext, require_account_principal
 from .policy import extract_bearer_token, require_bearer_payload
 
-router = APIRouter(prefix="/v1", tags=["auth"])
+router = APIRouter(prefix="/v1", tags=["auth"], deprecated=True)
 logger = logging.getLogger(__name__)
 
 # ---------------------------------------------------------------------------
@@ -233,14 +234,6 @@ class AuthError(Exception):
 # ---------------------------------------------------------------------------
 # Credential hashing (stdlib only -- the kernel line stays dependency-free)
 # ---------------------------------------------------------------------------
-
-
-def _b64(raw: bytes) -> str:
-    return base64.b64encode(raw).decode("ascii")
-
-
-def _unb64(text: str) -> bytes:
-    return base64.b64decode(text.encode("ascii"))
 
 
 def hash_credential(
@@ -985,30 +978,16 @@ def _audit(
 
 
 def _ttl_seconds() -> int:
-    raw = os.environ.get(AUTH_TTL_ENV)
-    if not raw:
-        return DEFAULT_TTL_SECONDS
-    try:
-        value = int(float(raw))
-    except (TypeError, ValueError):
-        logger.warning("%s=%r is not a number -- using %d", AUTH_TTL_ENV, raw, DEFAULT_TTL_SECONDS)
-        return DEFAULT_TTL_SECONDS
-    return max(MIN_TTL_SECONDS, min(MAX_TTL_SECONDS, value))
+    return _env_int(AUTH_TTL_ENV, DEFAULT_TTL_SECONDS,
+                    minimum=MIN_TTL_SECONDS, maximum=MAX_TTL_SECONDS,
+                    parse_float=True, warn_logger=logger)
 
 
 def _refresh_ttl_seconds() -> int:
-    raw = os.environ.get(AUTH_REFRESH_TTL_ENV)
-    if not raw:
-        return DEFAULT_REFRESH_TTL_SECONDS
-    try:
-        value = int(float(raw))
-    except (TypeError, ValueError):
-        logger.warning(
-            "%s=%r is not a number -- using %d",
-            AUTH_REFRESH_TTL_ENV, raw, DEFAULT_REFRESH_TTL_SECONDS,
-        )
-        return DEFAULT_REFRESH_TTL_SECONDS
-    return max(MIN_REFRESH_TTL_SECONDS, min(MAX_REFRESH_TTL_SECONDS, value))
+    return _env_int(AUTH_REFRESH_TTL_ENV, DEFAULT_REFRESH_TTL_SECONDS,
+                    minimum=MIN_REFRESH_TTL_SECONDS,
+                    maximum=MAX_REFRESH_TTL_SECONDS,
+                    parse_float=True, warn_logger=logger)
 
 
 _HUMAN_ID_PREFIX = "human:"
@@ -1632,14 +1611,31 @@ def local_session_allowed(request: Request) -> bool:
         return False
     origin = str(request.headers.get("origin") or "").strip()
     if origin:
-        from urllib.parse import urlsplit
+        # Origin 判定归 yarl 唯一权威（src/common/url_parse，与
+        # main/a2a 同法）：RFC 6454 序列化形，userinfo 伪 Origin
+        # （http://127.0.0.1@evil.example）、ftp 同 host、path/
+        # query/fragment、坏端口一律 fail-closed，不再手写 urlsplit。
+        from ..common.url_parse import UrlParseError, parse_absolute_url
 
-        parts = urlsplit(origin)
-        if parts.scheme not in ("http", "https"):
+        try:
+            parts = parse_absolute_url(
+                origin, allowed_schemes=("http", "https")
+            )
+        except UrlParseError:
             return False
-        if not _loopback_host_value(parts.hostname or ""):
+        if (
+            parts.has_userinfo
+            or parts.has_fragment
+            or parts.query_string
+            or parts.path not in ("", "/")
+        ):
             return False
-        if host_port and parts.port and str(parts.port) != host_port:
+        if not _loopback_host_value(parts.host_ascii):
+            return False
+        # 端口按有效值比（缺省端口显式化）：Origin 无显式端口时
+        # 有效端口是 80/443，与 Host 显式端口不一致同样拒绝，
+        # 不因「没写端口」绕过端口一致约束。
+        if host_port and str(parts.port) != host_port:
             return False
     try:
         from .local_proof import peer_is_same_user
@@ -1654,10 +1650,21 @@ def local_session_allowed(request: Request) -> bool:
 def _model_configured() -> bool:
     """是否已有启用模型（决定前端是否展示唯一关卡「连模型」一屏）。"""
     try:
-        from ..ai.model_config import env_model_configured, get_model_config_store
+        from ..ai.model_config import get_model_config_store
 
         if any(m.get("enabled") for m in get_model_config_store().list_models()):
             return True
+        # B23：env 只作一次性迁移源——触发迁移后以注册表为准，
+        # 不再因 env 已配置就假报已配置（迁移跳过/失败即未配置）。
+        try:
+            from ..ai.providers import _migrate_env_once
+
+            _migrate_env_once()
+            if any(m.get("enabled")
+                   for m in get_model_config_store().list_models()):
+                return True
+        except Exception:  # noqa: BLE001 - 迁移触发失败按未配置
+            pass
         # W3：Model Hub 已设全局默认（工作台连接模型页）同样算已配置，
         # 否则连完模型横幅仍提示「尚未连接模型」。
         try:
@@ -1667,9 +1674,7 @@ def _model_configured() -> bool:
                 return True
         except Exception:  # noqa: BLE001 - Model Hub 探测失败不阻塞
             pass
-        # env 已配好真实模型（迁移被跳过/失败时记录可能还没生成）：
-        # 实际能真聊就不提示连模型（验收 D1）。
-        return env_model_configured()
+        return False
     except Exception:  # noqa: BLE001 - 探测失败按未配置处理，可跳过不阻塞
         return False
 
@@ -1760,43 +1765,6 @@ def _require_owner(
     from .owner import require_owner
 
     return require_owner(context)
-
-
-@router.post("/auth/throttle/unlock", response_model=Dict[str, Any])
-def auth_throttle_unlock(
-    req: ThrottleUnlockRequest,
-    context: AccountContext = Depends(_require_owner),
-) -> Dict[str, Any]:
-    """Owner 专属：解除某账号的登录节流（只清该账号）。
-
-    不走密码校验，所以不受节流本身影响；只清请求里那一个账号的计数，
-    不清全站。解锁写审计 ``throttle.unlocked``；审计写失败时操作照常
-    完成，响应里带 ``audit_written=false`` + ``audit_warning``。
-    """
-    pid = str(req.principal or "").strip()
-    had = throttle_failure_count(pid)
-    _clear_failures(pid.lower())
-    written = _audit(
-        "throttle_unlocked",
-        pid,
-        {
-            "action": "throttle.unlocked",
-            "target": pid,
-            "unlocked_by": getattr(context, "principal", ""),
-            "cleared_failures": had,
-        },
-        event_type="LOGIN_THROTTLE_UNLOCKED",
-    )
-    response: Dict[str, Any] = {
-        "principal": pid,
-        "unlocked": True,
-        "cleared_failures": had,
-    }
-    if not written:
-        logger.warning("审计未写入：节流解锁已完成但未留下审计记录 principal=%s", pid)
-        response["audit_written"] = False
-        response["audit_warning"] = AUDIT_NOT_WRITTEN_MESSAGE
-    return response
 
 
 @router.get("/auth/me", response_model=Dict[str, Any])
@@ -1924,65 +1892,6 @@ def auth_logout(
         principal = ""
     _audit("logout", principal, {"revoked": revoked, "refresh_revoked": refresh_revoked})
     return {"logged_out": True, "revoked": revoked, "refresh_revoked": refresh_revoked}
-
-
-@router.post("/auth/logout-all", response_model=Dict[str, Any])
-def auth_logout_all(
-    body: Optional[Dict[str, Any]] = Body(default=None),
-    x_jarvis_token: Optional[str] = Header(None),
-    authorization: Optional[str] = Header(None),
-) -> Dict[str, Any]:
-    """一键踢掉其他所有登录：吊销本账号除当前这次登录外的全部令牌。
-
-    当前 access 令牌（与请求体里带的 refresh 令牌，如果有的话）不受影响，
-    继续能用；别的电脑/手机上的登录会被吊销，下次请求即 401。
-    只覆盖本服务启动后签发的令牌（追踪索引只记这些），响应里如实说明
-    这个范围，不假装覆盖了全部历史令牌。
-    """
-    token = extract_bearer_token(x_jarvis_token, authorization)
-    if not token:
-        raise HTTPException(status_code=401, detail="登录信息已失效，请重新登录")
-    refresh_token: Optional[str] = None
-    if isinstance(body, dict):
-        raw = body.get("refresh_token")
-        refresh_token = str(raw).strip() if raw else None
-    try:
-        from ..security import get_jwt_handler
-
-        handler = get_jwt_handler()
-        try:
-            payload = handler.decode_signature_only(token, verify_exp=False)
-        except Exception as exc:  # noqa: BLE001 - 验不过的令牌不能当"当前登录"
-            logger.warning("logout-all rejected unverifiable token: %s", exc)
-            raise HTTPException(status_code=401, detail="登录信息已失效，请重新登录")
-        principal = str(getattr(payload, "sub", "") or "")
-        keep = {str(getattr(payload, "jti", "") or "")}
-        if refresh_token:
-            try:
-                refresh_payload = handler.decode_signature_only(
-                    refresh_token, verify_exp=False
-                )
-                if str(getattr(refresh_payload, "sub", "") or "") == principal:
-                    keep.add(str(getattr(refresh_payload, "jti", "") or ""))
-            except Exception:  # noqa: BLE001 - 坏的 refresh 不阻断主操作
-                pass
-        keep.discard("")
-        revoked = handler.revoke_all_user_tokens_except(principal, keep)
-    except HTTPException:
-        raise
-    except Exception as exc:  # noqa: BLE001
-        logger.error("logout-all revoke failed: %s", exc)
-        raise HTTPException(
-            status_code=503,
-            detail="踢掉其他登录失败：吊销服务暂时不可用，其他登录还在，请稍后重试",
-        ) from exc
-    _audit("logout_all", principal, {"revoked": revoked})
-    return {
-        "logged_out_others": True,
-        "revoked": revoked,
-        "kept_current": True,
-        "scope_note": "仅覆盖本服务启动后签发的令牌；更早签发的令牌不在追踪范围内。",
-    }
 
 
 def _recovery_rotate_recommended() -> bool:

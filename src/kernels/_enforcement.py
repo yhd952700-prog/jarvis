@@ -66,8 +66,9 @@ from __future__ import annotations
 
 import logging
 import os
-import threading
-from typing import Dict, FrozenSet, Optional, Tuple
+from typing import Dict, FrozenSet, Optional
+
+from src.common.singleton import ReloadableCache
 
 logger = logging.getLogger("jarvis.kernel.enforcement")
 
@@ -94,8 +95,8 @@ EXEMPT_ACTIONS: Dict[str, str] = {
     ),
 }
 
-_lock = threading.RLock()
-_cache: Optional[Tuple[str, FrozenSet[str]]] = None
+_cache: ReloadableCache[FrozenSet[str]] = ReloadableCache()
+reload = _cache.reload
 
 
 def parse_spec(spec: str) -> FrozenSet[str]:
@@ -161,24 +162,10 @@ def parse_spec(spec: str) -> FrozenSet[str]:
     return frozenset(selected)
 
 
-def reload() -> None:
-    """Drop the parsed-spec cache (call after changing the environment)."""
-    global _cache
-    with _lock:
-        _cache = None
-
-
 def enforced_actions() -> FrozenSet[str]:
     """The set of actions currently selected for enforcement (empty = off)."""
-    global _cache
     spec = os.environ.get(ENV_VAR, "")
-    with _lock:
-        if _cache is not None and _cache[0] == spec:
-            return _cache[1]
-    resolved = parse_spec(spec)
-    with _lock:
-        _cache = (spec, resolved)
-    return resolved
+    return _cache.get(spec, lambda: parse_spec(spec))
 
 
 def is_enforced(action: str, tier: Optional[str] = None) -> bool:

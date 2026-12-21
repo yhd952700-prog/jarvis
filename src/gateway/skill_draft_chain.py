@@ -23,9 +23,11 @@
 * flag ``JARVIS_SKILL_DRAFT_CHAIN_ENABLED`` 默认开，显式
   ``0/false/no/off`` 关：关时回旧行为（草稿进队列、admin 直批），
   不建卡、不跑 Hermes 校验。
-* fail-open 不阻断主流程：校验模块故障、建卡故障、审计故障都只
-  留痕，草稿留在待审队列未生效状态，任务/对话主流程照常；
-  生产者入口 :func:`maybe_produce_skill_draft` 永不抛异常。
+* 校验 fail-closed（双引擎第九批 A）：校验核心（TS
+  sidecar/src/skill-draft.ts）不可用时草稿拒收，绝不以扫描缺席
+  伪造通过；建卡/审计故障仍只留痕不阻断，草稿留在待审队列
+  未生效状态，生产者入口 :func:`maybe_produce_skill_draft`
+  永不抛异常（拒收同样只留痕）。
 * allow-always 指纹含 action_text+targets，两者都带 skill_id，
   一张草稿的常驻规则命中不了其他草稿，不存在批量自动批准。
 
@@ -39,8 +41,8 @@ from __future__ import annotations
 import hashlib
 import logging
 import os
-import time
 from typing import Any, Dict, List, Optional
+from src._time import utc_now_iso_z_seconds as _now
 
 logger = logging.getLogger(__name__)
 
@@ -67,19 +69,11 @@ class SkillDraftValidationError(ValueError):
         self.errors = list(errors)
 
 
-def _now() -> str:
-    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
-
-
 def _audit(event: Dict[str, Any]) -> None:
     """技能审计留痕，fail-open：审计故障不阻断草稿链主流程。"""
-    try:
-        from .skill_runtime import append_audit
+    from .skill_runtime import append_audit_fail_open
 
-        append_audit(event)
-    except Exception:  # noqa: BLE001 - 留痕失败只记日志
-        logger.warning("skill_draft_chain audit failed: %s", event.get("event"),
-                       exc_info=True)
+    append_audit_fail_open(event, source="skill_draft_chain", log=logger)
 
 
 def _invalidate_chat_cache() -> None:
@@ -97,8 +91,8 @@ def validate_draft(store: Any, draft: Dict[str, Any]) -> Dict[str, Any]:
 
     verdict: {errors: 硬错误列表, risk_findings, blocked: bool,
               slug, content_sha256, validation_status}
-    Hermes 模块本身故障（非格式 ValueError）时 fail-open：
-    errors 为空、validation_status=error_fail_open，分级口径仍生效。
+    校验核心不可用（非格式 ValueError）时 fail-closed 拒收：
+    validation_status=rejected，绝不伪造扫描通过（第九批 A）。
     """
     content = str(draft.get("content") or "")
     verdict: Dict[str, Any] = {
@@ -122,10 +116,12 @@ def validate_draft(store: Any, draft: Dict[str, Any]) -> Dict[str, Any]:
         verdict["errors"].append(f"格式校验未过：{exc}")
         verdict["validation_status"] = "rejected"
         return verdict
-    except Exception as exc:  # noqa: BLE001 - 校验模块故障 fail-open
-        logger.warning("skill_draft_chain hermes validation unavailable: %s", exc)
-        verdict["validation_status"] = "error_fail_open"
+    except Exception as exc:  # noqa: BLE001 - 校验核心不可用 fail-closed
+        logger.warning("skill_draft_chain skill validation unavailable: %s", exc)
+        verdict["errors"].append(f"技能校验核心不可用，草稿拒收：{exc}")
+        verdict["validation_status"] = "rejected"
         verdict["validation_error"] = f"{type(exc).__name__}: {exc}"
+        return verdict
 
     # 重名查重：与已注册技能（非待审草稿）同名或同 slug 一律拒收；
     # 与待审草稿同名走 submit_draft 去重（返回已有），不在此报错。
@@ -165,8 +161,13 @@ def _create_approval_card(
     submitted_by: str,
     owner_account_id: str,
     approval_store: Any = None,
+    space_id: str = "",
 ) -> Dict[str, Any]:
-    """在已有审批链建一张 skill_draft 待办（审计先行，失败不建卡）。"""
+    """在已有审批链建一张 skill_draft 待办（审计先行，失败不建卡）。
+
+    ``space_id`` 绑定卡的 Space（草稿暂存确认传 Bot 的 Space），
+    删除/失效的 Space 断言门据此核对；无 Space 上下文如实为空。
+    """
     skill_id = str(record.get("id") or "")
     metadata = record.get("metadata") or {}
     # 审计先行（与 approvals.py 建卡同口径）：审计写不进去就不建卡，
@@ -221,7 +222,66 @@ def _create_approval_card(
         source="skill_draft",
         ref_id=skill_id,
         approval_id=approval_id,
+        space_id=str(space_id or ""),
     )
+
+
+def delete_skill_approval_card(
+    approval_id: str,
+    *,
+    actor: str,
+    owners: Any = None,
+    space_id: Any = None,
+    reason: str = "skill draft rollback",
+    approval_store: Any = None,
+) -> Dict[str, Any]:
+    """真删除一张 skill_draft 审批卡（审计先行 fail-closed）。
+
+    回滚路径专用：先写 ``workflow.approval.card_deleted`` 审计，
+    写不进去抛错且卡不动（调用方据此保留 skill 记录，卡绝不
+    指向已删技能）；再经 store 门删除（pending-only、owner/Space
+    门、已决定 409）。返回审计 receipt。
+    """
+    if approval_store is None:
+        from src.workflow.store import get_workflow_store
+
+        approval_store = get_workflow_store()
+    card = approval_store.get_approval(approval_id)
+    if card is None or (
+        owners is not None
+        and str(card.get("owner_account_id") or "") not in {
+            str(owner) for owner in owners}
+    ) or (
+        space_id is not None
+        and str(card.get("space_id") or "") != str(space_id or "")
+    ):
+        raise ValueError(f"审批不存在：{approval_id}")
+    if card.get("status") != "pending" or card.get("run_id") or (
+            card.get("kind") == "plan"):
+        raise ValueError(
+            f"审批 {approval_id} 状态 {card.get('status')} 不可删除")
+    from src.workflow.engine import _audit as _workflow_audit
+
+    audit = _workflow_audit(
+        "workflow.approval.card_deleted",
+        principal_id=actor,
+        outcome="success",
+        details={
+            "approval_id": approval_id,
+            "kind": card.get("kind", ""),
+            "ref_id": card.get("ref_id", ""),
+            "space_id": card.get("space_id", ""),
+            "owner_account_id": card.get("owner_account_id", ""),
+            "reason": reason,
+        },
+        correlation_id=approval_id,
+    )
+    if not audit.get("ok"):
+        raise RuntimeError(f"审计事件写失败：{audit.get('error')}")
+    approval_store.delete_approval(
+        approval_id, actor=actor, owners=owners, space_id=space_id,
+        reason=reason)
+    return audit.get("receipt") or {}
 
 
 def submit_chain_draft(
@@ -232,6 +292,7 @@ def submit_chain_draft(
     owner_account_id: str = "",
     approval_store: Any = None,
     extra_metadata: Optional[Dict[str, Any]] = None,
+    space_id: str = "",
 ) -> Dict[str, Any]:
     """校验 → 待审队列 → 审批卡。返回落盘记录（metadata 带链状态）。
 
@@ -319,6 +380,7 @@ def submit_chain_draft(
             submitted_by=submitted_by,
             owner_account_id=owner,
             approval_store=approval_store,
+            space_id=space_id,
         )
     except Exception as exc:  # noqa: BLE001 - 建卡失败 fail-open
         logger.warning("skill_draft_chain card creation failed for %s: %s",
@@ -463,6 +525,7 @@ __all__ = [
     "SkillDraftValidationError",
     "apply_approval_decision_to_draft",
     "chain_enabled",
+    "delete_skill_approval_card",
     "maybe_produce_skill_draft",
     "submit_chain_draft",
     "validate_draft",

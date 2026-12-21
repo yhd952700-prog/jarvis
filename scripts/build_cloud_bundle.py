@@ -15,8 +15,9 @@ Three things in the repository root make it unpublishable as-is:
    Installing that inside a sandbox is slow and fragile.
 3. ``node_modules``, ``.git`` and a previous build output are pure weight.
 
-So this script produces ``deploy/cloud/``: the source tree, the built console,
-and a **requirements list derived from the gateway's actual import graph**
+So this script produces ``deploy/cloud/``: the source tree, the ui2
+workbench (plus the legacy console rollback bundle when present), and a
+**requirements list derived from the gateway's actual import graph**
 rather than a hand-maintained list that drifts the moment someone adds an
 import.
 
@@ -107,9 +108,39 @@ CONFIG_EXCLUDES = (
 #: it from the old os-generation dist path made
 #: the deployed link answer ``/`` with a 404 while every API route worked --
 #: the bundle was uploaded without its frontend. A plain name survives, and
-#: ``serve.py`` points the gateway at it via ``JARVIS_CONSOLE_DIST``.
+#: The gateway default-resolves it at ``<bundle>/console``; serve.py
+#: pins only the ui2 default entry (console retirement, config check).
 CONSOLE_DIST_SRC = REPO_ROOT / "console"
 CONSOLE_DIST_REL = Path("console")
+
+#: ui2 workbench (the only frontend authority; see FRONTEND-CANON.md).
+#: Copied beside ``src/`` so the gateway's default resolution
+#: (``<root>/ui2-workbench``, ``src/gateway/console_static.py``) finds it
+#: inside the bundle. Without it the bundle root entry can only fall back
+#: to the legacy console and ``/ui2`` never mounts -- and the portable
+#: ``start-jarvis.bat`` shipped in the same bundle already requires
+#: ``ui2-workbench\index.html``, so the bundle blocked its own launcher.
+UI2_WORKBENCH_SRC = REPO_ROOT / "ui2-workbench"
+UI2_WORKBENCH_REL = Path("ui2-workbench")
+
+
+def _frontend_gate_error(
+    ui2_src: Path = UI2_WORKBENCH_SRC,
+) -> str | None:
+    """ui2 is the hard gate; the legacy console is rollback-only.
+
+    Returns an error message when the ui2 entry page is missing, else
+    ``None``. The legacy ``console/`` tree is copied only when present
+    (see :func:`build`): after the console retirement deletion lands, a
+    ui2-complete tree must still build.
+    """
+    if (ui2_src / "index.html").is_file():
+        return None
+    return (
+        f"!! ui2 工作台缺失：{ui2_src}/index.html\n"
+        "   发布包会变成纯 API（链接打开是 404）。\n"
+        "   先同步 ui2-workbench（ui2-clean 作者源 + islands 构建）。"
+    )
 
 #: Entry point written into the bundle. It sets the console location and then
 #: defers to the gateway's own PORT-aware runner, so the start command needs no
@@ -123,9 +154,10 @@ Why this file exists
 --------------------
 The publishing uploader drops conventional build-output directories, so the
 built console ships in a plain ``console/`` directory instead of ``dist/``.
-The gateway finds it through ``JARVIS_CONSOLE_DIST`` -- set here rather than in
-a start command, because that does not depend on the host running the command
-through a shell.
+The gateway default-resolves the legacy bundle at ``<bundle>/console``;
+serve.py pins the ui2 default entry (``JARVIS_UI2_DIR``) here rather than
+in a start command, because that does not depend on the host running the
+command through a shell.
 
 Everything else (port, host, logging level) comes from the environment;
 see ``src/gateway/__main__.py``.
@@ -136,9 +168,9 @@ import sys
 BUNDLE_ROOT = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, BUNDLE_ROOT)
 
-_console = os.path.join(BUNDLE_ROOT, "console")
-if os.path.isdir(_console):
-    os.environ.setdefault("JARVIS_CONSOLE_DIST", _console)
+_ui2 = os.path.join(BUNDLE_ROOT, "ui2-workbench")
+if os.path.isdir(_ui2):
+    os.environ.setdefault("JARVIS_UI2_DIR", _ui2)
 
 # Point the kernel at the bundled identity registry + credential store.
 #
@@ -625,13 +657,9 @@ def _write_portable_assets(out_dir: Path) -> None:
 
 
 def build(out_dir: Path, portable: bool = False) -> int:
-    if not (CONSOLE_DIST_SRC / "index.html").is_file():
-        print(
-            f"!! 驾驶舱构建产物缺失：{CONSOLE_DIST_SRC}/index.html\n"
-            "   发布包会变成纯 API（链接打开是 404）。\n"
-            "   先执行：cd console-src && npm ci && node scripts/stage.mjs",
-            file=sys.stderr,
-        )
+    gate_error = _frontend_gate_error()
+    if gate_error is not None:
+        print(gate_error, file=sys.stderr)
         return 1
 
     print("=" * 66)
@@ -689,10 +717,19 @@ def build(out_dir: Path, portable: bool = False) -> int:
             print(f"      !! 缺少根文件 {name}", file=sys.stderr)
             return 1
 
-    print("[3/3] 复制驾驶舱构建产物 + 写入口脚本")
-    console_target = out_dir / CONSOLE_DIST_REL
-    console_count = _copy_tree(CONSOLE_DIST_SRC, console_target)
-    print(f"      dist     -> {console_count} 个文件  →  {CONSOLE_DIST_REL}/")
+    print("[3/3] 复制前端（ui2 工作台 + 旧 console 回滚面）+ 写入口脚本")
+    ui2_count = _copy_tree(UI2_WORKBENCH_SRC, out_dir / UI2_WORKBENCH_REL)
+    print(f"      ui2      -> {ui2_count} 个文件  →  {UI2_WORKBENCH_REL}/")
+    if (CONSOLE_DIST_SRC / "index.html").is_file():
+        console_count = _copy_tree(
+            CONSOLE_DIST_SRC, out_dir / CONSOLE_DIST_REL
+        )
+        print(
+            f"      dist     -> {console_count} 个文件  →  {CONSOLE_DIST_REL}/"
+            "（回滚面）"
+        )
+    else:
+        print("      dist     -> 旧 console 缺席，只带 ui2（回滚面已退役）")
     demo = None if portable else _write_demo_account(out_dir)
     launcher_source = _LAUNCHER.replace(LLM_PLACEHOLDER, _render_llm_block(portable=portable))
     launcher_source = launcher_source.replace(JWT_PLACEHOLDER, _render_jwt_block())
@@ -758,7 +795,7 @@ def build(out_dir: Path, portable: bool = False) -> int:
     print(f"  文件总数      {total}")
     print(f"  依赖数        {len(requirements)}")
     print(f"  启动命令      python {LAUNCHER_NAME}   (读取 $PORT，默认 8080)")
-    print(f"  驾驶舱        同端口，来自 {CONSOLE_DIST_REL}/")
+    print(f"  工作台        同端口，来自 {UI2_WORKBENCH_REL}/")
     print()
     print("  本地自测      cd 本目录 && PORT=8080 python serve.py")
     return 0

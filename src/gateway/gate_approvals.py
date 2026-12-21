@@ -15,12 +15,19 @@ S3-2 手机批文通道推送到机主手机，深链是 ``/?approval=<apr_id>``
   计数、放权、审计、history 全在里面），或无 Bot 记录承载时走
   ``ApprovalWorkflow.approve/reject`` 既有决策函数。本模块不写任何
   第二套决策/计数逻辑。
-* **持久化边界（如实标注）**：``ApprovalWorkflow`` 是进程内内存态
-  （既有边界，S3-4 统一台账收口）；本面与提交方同进程才查得到待批，
-  进程重启后未决 ``apr_*`` 随 workflow 一起消失——但员工试用期记录里
-  的 pending 条目仍在，重启后凭单重试会被闸门按「未知审批」诚实拒绝，
-  不会假装已批。员工记录的计数变更经 ``AIStateManager._save_employee``
-  落盘，与派活闸门的落盘口径一致。
+* **持久化（S3-4 + P0 F1 已落盘，B21 单账收敛）**：``ApprovalWorkflow``
+  未决单落唯一账 ``workflow_approvals``（kind='ai_gate'；旧
+  ai_gate_approvals 表首次打开迁入后删除），
+  submit 先落盘后入内存、decide CAS 落盘失败回滚为 pending 并 503，
+  进程重启后未决 ``apr_*`` 仍在且可批（重建 gate 即恢复，见
+  ``tests/test_s3_4_gate.py`` / ``tests/test_p0_approval_ledger.py``
+  重启恢复测试）。员工记录的计数变更经
+  ``AIStateManager._save_employee`` 落盘，与闸门落盘同成同败（F3）。
+* **Space 口径（B-06）**：apr 单带 space_id（写入时按 bot 绑定
+  解析）时，可见/可决再叠加 membership 判定
+  （``approval_space_visible`` 唯一实现）——viewer owners 无该
+  Space 成员一律 404，跨 Space 列表零泄漏；global_legacy
+  （space_id 为空）沿既有账号口径处置，不进 Space 作用域视图。
 * **账号口径**：与既有审批面一致——不可见（含他人账号）一律 404
   不暴露存在与否；可见但无处置权（非归属账号）403；重复处置 409。
   员工归属/可见/可写判定复用 ``AIStateManager`` 的既有助手
@@ -112,17 +119,40 @@ def build_router(
                 return req
         return None
 
+    def _space_visible(viewer: Any, req: Any) -> bool:
+        """B-06：带 space_id 的单须 viewer 本人在该 Space 有
+        membership（第十三批：非 root 祖先不借下属 membership，
+        判定集合收敛 space_guard.viewer_space_principals 单权威；
+        root/standalone 既有口径不回退）；legacy 单不收窄
+        （账号口径在 _visible 判定）。"""
+        space_id = str(getattr(req, "space_id", "") or "")
+        if not space_id:
+            return True
+        from ..ai.approval import approval_space_visible
+        from .approvals import _owners_for
+        from .space_guard import viewer_space_principals
+
+        return approval_space_visible(
+            space_id,
+            viewer_space_principals(viewer, _owners_for(viewer) or []))
+
     def _visible(
         manager: Any, viewer: Any, req: Any, carrier_emp: Optional[Any]
     ) -> bool:
-        """可见性：有承载员工按员工可见口径；无承载按默认账号归属口径。"""
+        """可见性：账号口径（承载员工/默认账号）AND Space membership。"""
         from .ai_management import _as_viewer
 
         real = _as_viewer(viewer)
         if real is None:
             return True  # 内部/测试调用：与既有面一致，不做可见性过滤
+        if not _space_visible(viewer, req):
+            return False
         if carrier_emp is not None:
             return manager._visible_employee(carrier_emp.name, viewer) is not None
+        if str(getattr(req, "space_id", "") or ""):
+            # 无承载的 Space 单：membership 即归属口径，替代默认
+            # 账号口径（成员不必是默认账号子树才看得见自己 Space）。
+            return True
         from .approvals import _owners_for
         from .ai_management import default_account_id
 
@@ -131,14 +161,30 @@ def build_router(
             return True
         return default_account_id() in owners
 
-    def _writable(manager: Any, viewer: Any, carrier_emp: Optional[Any]) -> bool:
+    def _writable(
+        manager: Any, viewer: Any, carrier_emp: Optional[Any],
+        req: Any = None,
+    ) -> bool:
         from .ai_management import _as_viewer
 
         real = _as_viewer(viewer)
         if real is None:
             return True
+        if req is not None and str(getattr(req, "space_id", "") or ""):
+            # 决定面更严：principal 本人须 Space owner/admin
+            # （子树可见不等于可决）；standalone 单机机主沿既有口径。
+            from ..ai.approval import approval_space_visible
+            from ..company_space.roles import SPACE_ADMIN_ROLES
+
+            if not real.standalone and not approval_space_visible(
+                str(req.space_id), [real.principal],
+                roles=SPACE_ADMIN_ROLES,
+            ):
+                return False
         if carrier_emp is not None:
             return bool(manager._employee_writable(carrier_emp, viewer))
+        if req is not None and str(getattr(req, "space_id", "") or ""):
+            return True  # 上方已验 principal 为 Space owner/admin
         # 无承载的机器级审批：归属默认账号，与可见性同一归属判定。
         from .approvals import _owners_for
         from .ai_management import default_account_id
@@ -155,7 +201,7 @@ def build_router(
         entry: Optional[Dict[str, Any]],
         can_decide: bool,
     ) -> Dict[str, Any]:
-        from ..ai.probation import REQUIRED_STREAK
+        from ..ai.probation import required_streak
         from ..tasks.approval_push import approval_deep_link
 
         item: Dict[str, Any] = {
@@ -166,6 +212,7 @@ def build_router(
             "action": str(getattr(req, "action", "") or ""),
             "risk_level": str(getattr(req, "risk_level", "") or ""),
             "status": req.status.value if getattr(req, "status", None) else "pending",
+            "space_id": str(getattr(req, "space_id", "") or "") or None,
             "created_at": req.created_at.isoformat()
             if getattr(req, "created_at", None) is not None
             else None,
@@ -182,7 +229,7 @@ def build_router(
             item["probation"] = {
                 "state": str(record.get("state") or ""),
                 "approved_streak": int(record.get("approved_streak") or 0),
-                "required_streak": REQUIRED_STREAK,
+                "required_streak": required_streak(),
                 "total_approved": int(record.get("total_approved") or 0),
                 "total_rejected": int(record.get("total_rejected") or 0),
             }
@@ -199,9 +246,9 @@ def build_router(
         carrier_emp, record, entry = _find_carrier(manager, approval_id)
         req = _request_of(gate, approval_id)
         if req is None:
-            # 不在 pending() 里：按 workflow 状态区分三种诚实结果——
-            # 从未存在 → 404；已决 → 409；员工记录里有 pending 条目但
-            # workflow 已无此单（进程重启、内存态边界）→ 404 不假装可批。
+            # 不在 pending() 里：按 workflow 状态区分诚实结果——
+            # 从未存在 → 404；已决 → 409。未决单已落盘，重启后仍在
+            # pending() 里，不存在「重启丢单」分支。
             status = gate.workflow.status(approval_id)
             if status is None:
                 raise _http(404, "approval_not_found", f"审批不存在：{approval_id}")
@@ -231,7 +278,7 @@ def build_router(
                     carrier_emp,
                     record,
                     entry,
-                    _writable(manager, viewer, carrier_emp),
+                    _writable(manager, viewer, carrier_emp, req),
                 )
             )
         return {"approvals": items, "pending": len(items)}
@@ -245,7 +292,7 @@ def build_router(
         return {
             "approval": _item(
                 req, carrier_emp, record, entry,
-                _writable(manager, viewer, carrier_emp),
+                _writable(manager, viewer, carrier_emp, req),
             )
         }
 
@@ -296,7 +343,7 @@ def build_router(
         gate = _gate()
         manager = _manager()
         req, carrier_emp, record, entry = _locate(approval_id, viewer)
-        if not _writable(manager, viewer, carrier_emp):
+        if not _writable(manager, viewer, carrier_emp, req):
             raise _http(403, "not_an_approver", "你不在本审批的审批人范围内")
         real = _as_viewer(viewer)
         approver = str(real.principal or "") if real is not None else "owner"

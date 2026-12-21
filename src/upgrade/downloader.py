@@ -14,7 +14,6 @@ from __future__ import annotations
 
 import base64
 import binascii
-import hashlib
 import http.client
 import os
 import shutil
@@ -27,6 +26,8 @@ from typing import Optional
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ed25519
+
+from src.common.file_hash import sha256_file as _sha256_file
 
 from .errors import ChecksumMismatch, ManifestError, SignatureError
 from .models import DownloadResult, ReleaseInfo
@@ -41,14 +42,6 @@ _CHUNK = 1024 * 1024
 # Ed25519 verification needs the whole message in memory. Refuse to pretend to
 # verify artifacts larger than this instead of risking an OOM.
 _MAX_IN_MEMORY_SIGNATURE_BYTES = 512 * 1024 * 1024
-
-
-def _sha256_file(path: Path) -> str:
-    digest = hashlib.sha256()
-    with open(path, "rb") as handle:
-        for chunk in iter(lambda: handle.read(_CHUNK), b""):
-            digest.update(chunk)
-    return digest.hexdigest()
 
 
 def _artifact_filename(release: ReleaseInfo, location: str) -> str:

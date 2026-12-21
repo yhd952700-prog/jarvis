@@ -17,6 +17,8 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any, Optional
 
+from src.common.data_paths import repo_root as app_root
+
 logger = logging.getLogger(__name__)
 
 #: 仓库/安装根相对路径：蛋形吉祥物 ICO（安装器/快捷方式同款）。
@@ -29,16 +31,12 @@ ICON_FALLBACKS = (
     Path("src") / "desktop" / "assets" / "tray" / "idle.ico",
     Path("packaging") / "assets" / "jarvis-app.ico",
 )
-#: splash 页吉祥物全身像（控制台同款原图，不重画不简化）。
+#: splash 页吉祥物全身像（原图字节一致迁入 desktop assets，不重画
+#: 不简化；console 退役步7，docs/console-retirement-20261219.md。
+#: src 整树随包，安装树同路径可达，不再依赖旧 console 树）。
 MASCOT_PNG_CANDIDATES = (
-    Path("console") / "jarvis-soft-companion.png",
-    Path("console-src") / "public" / "jarvis-soft-companion.png",
+    Path("src") / "desktop" / "assets" / "jarvis-soft-companion.png",
 )
-
-
-def app_root() -> Path:
-    """程序根：src/desktop/window_icon.py -> 上两级。"""
-    return Path(__file__).resolve().parents[2]
 
 
 def mascot_icon_path(root: Optional[Path] = None) -> Optional[Path]:

@@ -2,7 +2,7 @@
 
 Expanded CLI with comprehensive command modules for agent management,
 memory operations, health checks, cost tracking, backup management,
-plugin management, organization structure, solution templates,
+organization structure, solution templates,
 benchmarking, and an interactive shell.
 
 Callable via ``python -m src.cli``.
@@ -53,11 +53,6 @@ from src.cli.org_commands import (
     OrgManager,
     handle_org_command,
     register_org_commands,
-)
-from src.cli.plugin_commands import (
-    PluginManager,
-    handle_plugin_command,
-    register_plugin_commands,
 )
 from src.cli.shell_commands import (
     ShellSession,
@@ -115,7 +110,6 @@ def build_parser() -> argparse.ArgumentParser:
     register_health_commands(sub)
     register_cost_commands(sub)
     register_backup_commands(sub)
-    register_plugin_commands(sub)
     register_org_commands(sub)
     register_solution_commands(sub)
     register_benchmark_commands(sub)
@@ -234,8 +228,6 @@ def main(argv: Optional[List[str]] = None) -> int:
         return handle_cost_command(args, CostManager())
     if args.command == "backup":
         return handle_backup_command(args, BackupManager())
-    if args.command == "plugin":
-        return handle_plugin_command(args, PluginManager())
     if args.command == "org":
         return handle_org_command(args, OrgManager())
     if args.command == "solution":

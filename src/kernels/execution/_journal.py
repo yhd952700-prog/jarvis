@@ -76,13 +76,15 @@ import hashlib
 import json
 import sqlite3
 import threading
-import uuid
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Dict, Iterable, List, Optional, Set, Tuple
 
 from src._time import utc_now
+from src.common.ids import new_uuid as new_execution_id  # noqa: F401
+from ...common.close_context import CloseContextMixin
 from ...common.sqlite_no_mmap import apply_no_mmap
+from ...common.sqlite_store import SqliteCloseMixin
 
 
 _SCHEMA = """
@@ -129,10 +131,6 @@ class JournalEvent:
     task_name: Optional[str]
     ts: str
     payload: Dict[str, Any]
-
-
-def new_execution_id() -> str:
-    return str(uuid.uuid4())
 
 
 def make_idempotency_key(execution_id: str, task_name: str) -> str:
@@ -219,7 +217,7 @@ def _parse_iso(value: Optional[str]) -> Optional[datetime]:
         return None
 
 
-class ExecutionJournal:
+class ExecutionJournal(SqliteCloseMixin, CloseContextMixin):
     """Append-only 的执行事件日志， backed by SQLite。
 
     用法::
@@ -711,15 +709,6 @@ class ExecutionJournal:
         return out
 
     # -- lifecycle -------------------------------------------------------
-
-    def close(self) -> None:
-        self._conn.close()
-
-    def __enter__(self) -> "ExecutionJournal":
-        return self
-
-    def __exit__(self, *_exc: Any) -> None:
-        self.close()
 
 
 def derive_state(events: Iterable[JournalEvent]) -> Dict[str, Any]:

@@ -43,14 +43,24 @@ def test_committed_sbom_is_real_cyclonedx():
     assert "cyclonedx-py" in tool_names
     root = data.get("metadata", {}).get("component", {})
     assert root.get("name") == "jarvis-ai-os"
-    # 200 个 requirements 钉（2026-12-17 打包盘点实测；此前 196 计数
-    # 未随 requirements 增长同步，SBOM 本体已为 221=200+7+14）+ 7 个 native 组件：5 个 lxml 静态链入
-    # （libiconv/libxml2/libxslt/libexslt/zlib，2026-12-12 LGPL 核实后
-    # 补入）+ cpython/bzip2（runtime 整树随包，2026-12-13 核查后补入，
-    # 见 scripts/generate_sbom.py NATIVE_COMPONENTS）+ 14 个五家上游
-    # 移植模块组件（Hermes/Paperclip/OpenClaw/Rakazo/OpenMausBot，
-    # 2026-12-17 并入根清单，源登记 src/integrations/<家>/SBOM-<家>.json）。
-    assert len(data.get("components", [])) == 221
+    # 组件总数派生核对（不写死，防登记增长后计数过期：本断言曾停在
+    # 221 而实盘已 225）：requirements 钉 + native 组件（5 个 lxml
+    # 静态链入 libiconv/libxml2/libxslt/libexslt/zlib + cpython/bzip2，
+    # 见 scripts/generate_sbom.py NATIVE_COMPONENTS）+ 五家上游移植
+    # 模块组件（源登记 src/integrations/<家>/SBOM-<家>.json）+
+    # dual-engine 组件（源登记 compliance/DUAL-ENGINE-SBOM.json
+    # append 项）+ frontend 组件（FRONTEND_COMPONENTS 表，verify 与
+    # oss-registry.yaml frontend 登记交叉核）。canonical-write
+    # 四项同 generate() 全步序 native -> ported -> dual-engine ->
+    # frontend，任一登记漂移都红。
+    gen = _load_script()
+    expected = (len(gen.parse_requirements(gen.REQUIREMENTS))
+                + len(gen.NATIVE_COMPONENTS)
+                + len(gen.ported_components())
+                + len(gen.dual_engine_components())
+                + len(gen.frontend_components())
+                + len(gen.dev_gate_components()))
+    assert len(data.get("components", [])) == expected
     by_name = {c["name"]: c for c in data["components"]}
     assert by_name["libiconv"]["version"] == "1.17.1"
     assert by_name["libxml2"]["version"] == "2.11.9"
@@ -92,10 +102,36 @@ def test_fresh_generation_matches_committed(tmp_path):
     assert first.read_bytes() == SBOM.read_bytes()
 
 
+def test_verify_fails_when_frontend_component_tampered(tmp_path):
+    """frontend 类别是真门禁：改一件前端包版本 verify 必红
+    （2026-12-19 前 13 件手追加进 SBOM 无类别，verify rc=1；
+    归类后篡改/缺失/与 oss-registry 漂移都红）。"""
+    gen = _load_script()
+    data = json.loads(SBOM.read_text(encoding="utf-8"))
+    for component in data["components"]:
+        if component["name"] == "@fullcalendar/core":
+            component["version"] = "0.0.0"
+    tampered = tmp_path / "sbom.json"
+    tampered.write_text(json.dumps(data), encoding="utf-8")
+    assert gen.verify(tampered) == 1
+
+
 def test_parse_requirements_counts():
     gen = _load_script()
     req = gen.parse_requirements(ROOT / "requirements.txt")
-    assert len(req) == 200
+    # 223（be-add 分片B 2026-12-20：apprise+markdown+oauthlib+
+    # requests-oauthlib 4 件入 requirements，219→223；SBOM 同批
+    # 脚本再生对齐）
+    assert len(req) == 247
+    assert req["apprise"] == "2.4.0"
+    assert req["a2a-sdk"] == "1.4.0"
+    assert req["phonenumberslite"] == "9.0.45"
+    assert "taskiq" not in req
+    assert "langgraph" not in req
+    assert "langchain-core" not in req
+    assert "python-json-logger" not in req
+    assert "langchain" not in req
+    assert "langchain-community" not in req
     assert req["fastapi"].startswith("0.162")
 
 
@@ -108,6 +144,8 @@ def test_canonical_write_is_lf_only_and_idempotent(tmp_path):
     candidate.write_bytes(SBOM.read_bytes())
     gen.append_native_components(candidate)
     gen.append_ported_components(candidate)
+    gen.append_dual_engine_components(candidate)
+    gen.append_frontend_components(candidate)
     assert b"\r" not in candidate.read_bytes()
     assert candidate.read_bytes() == SBOM.read_bytes()
 
@@ -129,6 +167,8 @@ def test_canonical_write_normalizes_crlf_and_ordering(tmp_path):
         .replace("\n", "\r\n").encode("utf-8"))
     gen.append_native_components(candidate)
     gen.append_ported_components(candidate)
+    gen.append_dual_engine_components(candidate)
+    gen.append_frontend_components(candidate)
     assert candidate.read_bytes() == SBOM.read_bytes()
 
 
@@ -178,6 +218,8 @@ def test_canonical_write_strips_root_component_licenses(tmp_path):
         .encode("utf-8"))
     gen.append_native_components(candidate)
     gen.append_ported_components(candidate)
+    gen.append_dual_engine_components(candidate)
+    gen.append_frontend_components(candidate)
     assert candidate.read_bytes() == SBOM.read_bytes()
     rewritten = json.loads(candidate.read_text(encoding="utf-8"))
     assert "licenses" not in rewritten["metadata"]["component"]

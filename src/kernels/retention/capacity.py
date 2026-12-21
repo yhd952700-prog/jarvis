@@ -1,5 +1,19 @@
 """HD-06 — capacity-planning hooks.
 
+Judgement sole authority (dual-engine forty-third batch A):
+the estimate / threshold judgement lives ONLY in the
+TypeScript core ``sidecar/src/retention-planning.ts`` (IPC
+``retention.planning``); the Python judgement that used to
+live here was deleted and this module is now the adapter
+over ``src/dual_engine/retention_planning.py``. Only typed
+facts cross IPC -- record count, average record bytes,
+storage limit, headroom ratio, warn ratio; never a record
+id, hold id, timestamp, path or record content. The
+CapacityReport state and warning accumulation stay Python
+single truth. Core unavailable fails closed: estimate
+raises (no fabricated numbers), check_thresholds warns
+core_unavailable (never a silent all-clear).
+
 Capacity planning is *observability + warning only*. It estimates storage and
 emits threshold warnings so operators can grow storage **before** a problem --
 it NEVER triggers deletion. This is deliberate: the safe-default subsystem must
@@ -8,6 +22,7 @@ not delete data to make room.
 
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass, field
 from typing import List
 
@@ -34,6 +49,9 @@ class CapacityReport:
         }
 
 
+logger = logging.getLogger(__name__)
+
+
 class CapacityEstimator:
     """Estimates capacity and warns; never deletes or mutates records."""
 
@@ -43,17 +61,21 @@ class CapacityEstimator:
         avg_record_bytes: int,
         storage_limit_bytes: int = 0,
     ) -> CapacityReport:
-        count = len(records)
-        estimated = count * max(avg_record_bytes, 1)
-        headroom = 1.0
-        if storage_limit_bytes > 0:
-            used = min(estimated, storage_limit_bytes)
-            headroom = max(0.0, (storage_limit_bytes - used) / storage_limit_bytes)
+        from src.dual_engine.retention_planning import (
+            GLOBAL_SPACE,
+            default_client,
+        )
+
+        verdict = default_client().call("estimate", GLOBAL_SPACE, {
+            "record_count": len(records),
+            "avg_record_bytes": avg_record_bytes,
+            "storage_limit_bytes": storage_limit_bytes,
+        })
         return CapacityReport(
-            record_count=count,
-            estimated_bytes=estimated,
-            storage_limit_bytes=storage_limit_bytes,
-            headroom_ratio=headroom,
+            record_count=int(verdict["record_count"]),
+            estimated_bytes=int(verdict["estimated_bytes"]),
+            storage_limit_bytes=int(verdict["storage_limit_bytes"]),
+            headroom_ratio=float(verdict["headroom_ratio"]),
         )
 
     def check_thresholds(
@@ -62,15 +84,29 @@ class CapacityEstimator:
         """Return warnings when headroom drops below ``warn_at_ratio``.
 
         Purely advisory. The caller decides what (if anything) to do; this hook
-        performs no destructive action.
+        performs no destructive action. Core unavailable warns
+        ``core_unavailable`` instead of a silent all-clear.
         """
-        warnings: List[str] = []
-        if report.storage_limit_bytes > 0 and report.headroom_ratio < warn_at_ratio:
-            warnings.append(
-                f"retention storage headroom low: {report.headroom_ratio:.2%} "
-                f"remaining (warn at {warn_at_ratio:.0%})"
-            )
-        if report.record_count == 0:
-            warnings.append("no retained records to estimate")
+        from src.dual_engine.retention_planning import (
+            GLOBAL_SPACE,
+            default_client,
+        )
+
+        try:
+            verdict = default_client().call(
+                "check_thresholds", GLOBAL_SPACE, {
+                    "record_count": report.record_count,
+                    "storage_limit_bytes": report.storage_limit_bytes,
+                    "headroom_ratio": report.headroom_ratio,
+                    "warn_at_ratio": warn_at_ratio,
+                })
+            warnings = [str(w) for w in verdict["warnings"]]
+        except Exception:
+            logger.warning(
+                "retention capacity: TS core unavailable; "
+                "warning core_unavailable", exc_info=True)
+            warnings = [
+                "core_unavailable: retention capacity judgement "
+                "unavailable, headroom not verified"]
         report.warnings.extend(warnings)
         return warnings

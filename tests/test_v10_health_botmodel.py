@@ -66,7 +66,7 @@ def reader_headers():
 
 def _create_mock_model(client, admin_headers, name="g4-mock"):
     response = client.post(
-        "/v1/models",
+        "/api/v2/model-hub/catalog",
         json={"name": name, "provider": "mock", "model": "mock-model", "timeout": 10},
         headers=admin_headers,
     )
@@ -88,7 +88,7 @@ def _create_employee(client, admin_headers, name="g4-bot"):
 
 
 def test_system_health_requires_auth(client):
-    """未登录 -> 401（与 /v1/models/local 同口径：控制台面）。"""
+    """未登录 -> 401（与 /api/v2/model-hub/catalog/local 同口径：控制台面）。"""
     assert client.get("/v1/system/health").status_code == 401
 
 
@@ -128,8 +128,8 @@ def test_system_health_shape_and_real_values(client, reader_headers):
     assert 0.0 < body["memory_percent"] <= 100.0
 
 
-def test_system_health_proc_fallback_without_psutil(client, reader_headers, monkeypatch):
-    """psutil 缺失时 /proc 回退仍给出真值（Linux）。"""
+def test_system_health_unavailable_without_psutil(client, reader_headers, monkeypatch):
+    """psutil 唯一权威缺失时如实报 -1.0，不回落手写解析编数。"""
     monkeypatch.setitem(sys.modules, "psutil", None)
     import src.gateway.system_health as system_health
 
@@ -137,16 +137,17 @@ def test_system_health_proc_fallback_without_psutil(client, reader_headers, monk
     response = client.get("/v1/system/health", headers=reader_headers)
     assert response.status_code == 200, response.text
     body = response.json()
-    assert 0.0 <= body["cpu_percent"] <= 100.0
-    assert 0.0 < body["memory_percent"] <= 100.0
+    assert body["cpu_percent"] == -1.0
+    assert body["memory_percent"] == -1.0
 
 
-def test_proc_cpu_memory_helpers_return_real_ranges():
-    """底层 /proc 采样本身是真测量（非 mock、非常量）。"""
-    from src.gateway.system_health import _cpu_via_proc, _memory_via_proc
+def test_cpu_memory_helper_returns_real_ranges():
+    """底层 psutil 采样本身是真测量（非 mock、非常量）。"""
+    from src.gateway.system_health import _cpu_memory
 
-    assert 0.0 <= _cpu_via_proc() <= 100.0
-    assert 0.0 < _memory_via_proc() <= 100.0
+    cpu, memory = _cpu_memory()
+    assert 0.0 <= cpu <= 100.0
+    assert 0.0 < memory <= 100.0
 
 
 # --------------------------------------------------------------------------- #

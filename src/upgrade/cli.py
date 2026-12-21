@@ -19,12 +19,14 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from .compat import CompatLevel, assess_rollback
+from .compat_matrix import MATRIX, render_markdown, validate_matrix
 from .dataguard import capture_table_inventory
 from .dataversion import target_data_schema
 from .downloader import cleanup_download
 from .errors import UpgradeError
 from .manager import UpgradeConfig, UpgradeManager
 from .models import CheckStatus
+from .release_record import ReleaseRecord, ReleaseRecordError, bump_kind
 from .selfcheck import SelfCheckConfig, run_self_check
 from .sources import build_source
 from .startup_probe import StartupCheckConfig
@@ -164,6 +166,30 @@ def _build_parser() -> argparse.ArgumentParser:
         "--target-version",
         default=None,
         help="回滚目标版本（默认当前安装版本；低于 0.1.2 才需要降级）",
+    )
+    p_compat = sub.add_parser(
+        "compat-matrix",
+        parents=[common],
+        help="校验并输出兼容矩阵 snapshot（发布八件套 #5）",
+    )
+    p_compat.add_argument(
+        "--out",
+        default=None,
+        metavar="PATH",
+        help="把 snapshot markdown 写到该路径（父目录必须存在）",
+    )
+    p_record = sub.add_parser(
+        "release-record",
+        parents=[common],
+        help="校验每版 RECORD.json（semver/12 验收/八件套，fail-closed）",
+    )
+    p_record.add_argument("--record", required=True, metavar="PATH",
+                          help="RECORD.json 路径")
+    p_record.add_argument(
+        "--previous-version",
+        default=None,
+        metavar="X.Y.Z",
+        help="上一版号；给出时校验步进不跳号不倒退",
     )
     return parser
 
@@ -323,6 +349,69 @@ def main(argv: Optional[List[str]] = None) -> int:
             effective = result.get("after", before)
             lock_out = bool(effective.get("legacy_would_lock_out"))
             return 4 if lock_out else 0
+
+        if args.command == "compat-matrix":
+            # 八件套 #5 的唯一生成入口：矩阵先校验（八面齐全+证据非空）
+            # 才渲染，校验不过不产出 snapshot。
+            validate_matrix()
+            snapshot = render_markdown()
+            payload: Dict[str, Any] = {
+                "surfaces": [row.surface.value for row in MATRIX],
+                "snapshot": snapshot,
+            }
+            if args.out:
+                out_path = Path(args.out)
+                if not out_path.parent.is_dir():
+                    print(f"失败：snapshot 父目录不存在：{out_path.parent}",
+                          file=sys.stderr)
+                    return 1
+                out_path.write_text(snapshot, encoding="utf-8")
+                payload["out"] = str(out_path)
+            _emit(args, payload)
+            return 0
+
+        if args.command == "release-record":
+            # RECORD.json 唯一校验入口：模板占位/验收八件套未全过/
+            # tag 与 version 不一致/步进跳号一律拒绝，不落正式记录。
+            try:
+                raw = json.loads(
+                    Path(args.record).read_text(encoding="utf-8"))
+                if not isinstance(raw, dict):
+                    raise ReleaseRecordError("record must be a JSON object")
+                if not isinstance(raw.get("changes"), list) or not all(
+                        isinstance(c, str) and c.strip()
+                        for c in raw["changes"]):
+                    raise ReleaseRecordError(
+                        "changes must be a non-empty list of strings")
+                record = ReleaseRecord(
+                    version=str(raw.get("version") or ""),
+                    commit=str(raw.get("commit") or ""),
+                    changes=list(raw["changes"]),
+                    dependencies=str(raw.get("dependencies") or ""),
+                    schema=str(raw.get("schema") or ""),
+                    api=str(raw.get("api") or ""),
+                    compatibility=str(raw.get("compatibility") or ""),
+                    build_time=str(raw.get("build_time") or ""),
+                    sha256=str(raw.get("sha256") or ""),
+                    tests=str(raw.get("tests") or ""),
+                    baseline_trusted=bool(raw.get("baseline_trusted")),
+                    acceptance_12=dict(raw.get("acceptance_12") or {}),
+                    eight_pieces=dict(raw.get("eight_pieces") or {}),
+                )
+                record.validate()
+                tag = raw.get("tag")
+                if tag is not None and str(tag) != f"v{record.version}":
+                    raise ReleaseRecordError(
+                        f"tag {tag!r} != v{record.version}")
+                bump = (bump_kind(args.previous_version, record.version)
+                        if args.previous_version else None)
+            except (OSError, ValueError) as exc:
+                print(f"失败：release record 无效：{exc}", file=sys.stderr)
+                return 1
+            _emit(args, {"valid": True, "version": record.version,
+                         "commit": record.commit, "bump": bump,
+                         "baseline_trusted": record.baseline_trusted})
+            return 0
 
         if args.command == "rollback":
             manager = _manager(args)

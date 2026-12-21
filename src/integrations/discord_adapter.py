@@ -246,19 +246,8 @@ class DiscordAdapter(BaseIntegrationAdapter):
             self._status = ConnectionStatus.ERROR
             raise self._handle_error(f"Connection error: {e}")
 
-    def disconnect(self) -> bool:
-        """Disconnect from Discord."""
-        self._status = ConnectionStatus.DISCONNECTED
-        self._bot_user_id = None
-        self._bot_username = None
-        self._application_id = None
-        self._session = None
-        self._logger.info("Disconnected from Discord")
-        return True
-
-    def is_connected(self) -> bool:
-        """Check if connected to Discord."""
-        return self._status == ConnectionStatus.CONNECTED
+    _disconnect_label = 'Discord'
+    _disconnect_resets = {"_bot_user_id": None, "_bot_username": None, "_application_id": None, "_session": None}
 
     def get_status(self) -> IntegrationStatus:
         """Get current adapter status."""
@@ -269,15 +258,8 @@ class DiscordAdapter(BaseIntegrationAdapter):
             "webhook_count": len(self._webhooks),
         })
 
-    def test_connection(self) -> bool:
-        """Test Discord API connection."""
-        try:
-            if not self.is_connected():
-                return False
-            result = self._api_call("GET", "users/@me")
-            return "id" in result
-        except Exception:
-            return False
+    _probe_args = ('GET', 'users/@me')
+    _probe_key = 'id'
 
     # ------------------------------------------------------------------
     # Message sending
@@ -360,14 +342,7 @@ class DiscordAdapter(BaseIntegrationAdapter):
 
     def delete_message(self, channel_id: str, message_id: str) -> bool:
         """Delete a message. Returns True on success."""
-        try:
-            self._api_call(
-                "DELETE",
-                f"channels/{channel_id}/messages/{message_id}",
-            )
-            return True
-        except Exception:
-            return False
+        return self._delete_bool(f"channels/{channel_id}/messages/{message_id}")
 
     def get_channel_messages(self, channel_id: str, limit: int = 50,
                              around: Optional[str] = None,
@@ -514,11 +489,7 @@ class DiscordAdapter(BaseIntegrationAdapter):
         else:
             path = f"applications/{self._application_id}/commands/{command_id}"
 
-        try:
-            self._api_call("DELETE", path)
-            return True
-        except Exception:
-            return False
+        return self._call_bool("DELETE", path)
 
     def parse_interaction(self, payload: Dict[str, Any]) -> DiscordInteraction:
         """
@@ -577,15 +548,11 @@ class DiscordAdapter(BaseIntegrationAdapter):
             "data": data,
         }
 
-        try:
-            self._api_call(
-                "POST",
-                f"interactions/{interaction.id}/{interaction.token}/callback",
-                json_body=payload,
-            )
-            return True
-        except Exception:
-            return False
+        return self._call_bool(
+            "POST",
+            f"interactions/{interaction.id}/{interaction.token}/callback",
+            json_body=payload,
+        )
 
     # ------------------------------------------------------------------
     # Server / guild management

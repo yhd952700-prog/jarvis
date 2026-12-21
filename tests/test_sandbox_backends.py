@@ -53,8 +53,7 @@ class TestSubprocessBackend:
     def test_execute_simple_command(self):
         result = self.backend.execute(
             execution_id="test-001",
-            command=["echo", "hello world"],
-        )
+            command=["echo", "hello world"], space_id="space-test")
         assert result.success is True
         assert result.exit_code == 0
         assert "hello world" in result.stdout
@@ -63,8 +62,7 @@ class TestSubprocessBackend:
     def test_execute_failing_command(self):
         result = self.backend.execute(
             execution_id="test-002",
-            command=["false"],  # exits with code 1
-        )
+            command=["false"], space_id="space-test")  # exits with code 1
         assert result.success is False
         assert result.exit_code == 1
 
@@ -74,8 +72,7 @@ class TestSubprocessBackend:
             # `sleep` is not an external command on Windows (no sleep.exe on PATH),
             # so block inside the current interpreter instead; still a real 10s sleep.
             command=[sys.executable, "-c", "import time; time.sleep(10)"],
-            timeout=2,
-        )
+            timeout=2, space_id="space-test")
         assert result.success is False
         assert "timed out" in (result.error or "").lower()
 
@@ -84,8 +81,7 @@ class TestSubprocessBackend:
             execution_id="test-004",
             # 原写死 "python" 别名在无该别名的机器上起不来（环境伪影），改用当前解释器
             command=[sys.executable, "-c", "import os; print(os.environ.get('TEST_VAR', 'not_set'))"],
-            environment={"TEST_VAR": "injected"},
-        )
+            environment={"TEST_VAR": "injected"}, space_id="space-test")
         assert result.success is True
         assert "injected" in result.stdout
 
@@ -93,8 +89,7 @@ class TestSubprocessBackend:
         result = self.backend.execute(
             execution_id="test-005",
             command=[sys.executable, "-c", "import sys; print(sys.stdin.read().strip())"],
-            input_data="test input",
-        )
+            input_data="test input", space_id="space-test")
         assert result.success is True
         assert "test input" in result.stdout
 
@@ -107,8 +102,7 @@ class TestSubprocessBackend:
         result = self.backend.execute(
             execution_id="test-006",
             command=["echo", "test"],
-            resource_limits=limits,
-        )
+            resource_limits=limits, space_id="space-test")
         assert result.success is True
 
     @pytest.mark.skipif(not IS_UNIX, reason="RLIMIT_AS is Unix-only")
@@ -120,8 +114,7 @@ class TestSubprocessBackend:
         result = self.backend.execute(
             execution_id="test-006-memcap",
             command=["echo", "test"],
-            resource_limits=limits,
-        )
+            resource_limits=limits, space_id="space-test")
         assert result.success is False
 
     def test_execute_with_working_directory(self):
@@ -130,24 +123,21 @@ class TestSubprocessBackend:
         result = self.backend.execute(
             execution_id="test-007",
             command=["echo", "test"],
-            working_directory=tmpdir,
-        )
+            working_directory=tmpdir, space_id="space-test")
         assert result.success is True
 
     def test_cleanup(self):
         execution_id = f"test-{uuid.uuid4().hex[:8]}"
         self.backend.execute(
             execution_id=execution_id,
-            command=["echo", "test"],
-        )
+            command=["echo", "test"], space_id="space-test")
         result = self.backend.cleanup(execution_id)
         assert result is True
 
     def test_result_structure(self):
         result = self.backend.execute(
             execution_id="test-structure",
-            command=["echo", "structure_test"],
-        )
+            command=["echo", "structure_test"], space_id="space-test")
         assert hasattr(result, "execution_id")
         assert hasattr(result, "success")
         assert hasattr(result, "exit_code")
@@ -161,8 +151,7 @@ class TestSubprocessBackend:
     def test_result_to_dict_and_back(self):
         result = self.backend.execute(
             execution_id="test-dict",
-            command=["echo", "dict_test"],
-        )
+            command=["echo", "dict_test"], space_id="space-test")
         d = result.to_dict()
         restored = ExecutionResult.from_dict(d)
         assert restored.execution_id == result.execution_id
@@ -237,7 +226,7 @@ class TestSandboxBackendManager:
     def test_execute_simple(self):
         result = self.manager.execute(
             execution_id="mgr-test-001",
-            command=["echo", "manager_test"],
+            command=["echo", "manager_test"], space_id="space-test",
         )
         assert result.success is True
         assert "manager_test" in result.stdout
@@ -246,7 +235,7 @@ class TestSandboxBackendManager:
         execution_id = "mgr-test-002"
         self.manager.execute(
             execution_id=execution_id,
-            command=["echo", "history_test"],
+            command=["echo", "history_test"], space_id="space-test",
         )
         cached = self.manager.get_execution_result(execution_id)
         assert cached is not None
@@ -255,7 +244,7 @@ class TestSandboxBackendManager:
     def test_get_stats(self):
         self.manager.execute(
             execution_id="mgr-stats-001",
-            command=["echo", "stats"],
+            command=["echo", "stats"], space_id="space-test",
         )
         stats = self.manager.get_stats()
         assert "total_executions" in stats

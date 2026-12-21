@@ -27,7 +27,7 @@ import json
 import os
 from typing import Any, Dict, List, Optional
 
-from .skill_import import parse_version_parts, resolve_source_tier
+from .skill_import import parse_strict_version, resolve_source_tier
 from .skill_runtime import audit_dir, data_root
 from .skill_store import SkillStore
 
@@ -151,13 +151,10 @@ def scan_catalog() -> List[Dict[str, Any]]:
 
 def compare_versions(installed: str, available: str) -> Optional[int]:
     """-1/0/1 比较；任一版本缺失或不可解析返回 None（不猜）。"""
-    left = parse_version_parts(installed or "")
-    right = parse_version_parts(available or "")
+    left = parse_strict_version(installed or "")
+    right = parse_strict_version(available or "")
     if left is None or right is None:
         return None
-    width = max(len(left), len(right))
-    left += (0,) * (width - len(left))
-    right += (0,) * (width - len(right))
     return (left > right) - (left < right)
 
 
@@ -201,11 +198,25 @@ def catalog_with_install_state(
 # ---------------------------------------------------------------------- #
 # 用量统计（数据源：运行时审计日志）
 # ---------------------------------------------------------------------- #
-def usage_stats() -> Dict[str, Any]:
-    """按技能聚合审计日志，返回用量面。审计目录不存在时返回空聚合。"""
-    per_skill: Dict[str, Dict[str, Any]] = {}
+_JSON_ERROR = object()
+
+
+def usage_stats() -> dict[str, Any]:
+    """按技能聚合审计日志，返回用量面。审计目录不存在时返回空聚合。
+
+    聚合判定唯一权威是 TS 核心 ``skill.usage``
+    （sidecar/src/skill-usage.ts，双引擎 102 批 A）：计数、
+    ok/failed、last_run_at/last_status 条件更新、未知事件
+    建桶、空 skill/坏 JSON 行跳过、非 dict 行旧
+    AttributeError 序、排序与总计全归 TS；本模块只读审计
+    文件、编码 typed facts（行类别/技能不透明索引与排序
+    rank/事件类别/status_ok/ts 排序 rank），skill_id/
+    skill_name/status 原文不进 IPC、本地回填。核心不可用
+    抛 RuntimeError fail-closed，绝不编造用量。
+    """
+    outcomes: list[Any] = []
     root = audit_dir()
-    files: List[str] = []
+    files: list[str] = []
     if os.path.isdir(root):
         files = sorted(
             name for name in os.listdir(root) if name.startswith("audit-")
@@ -219,51 +230,96 @@ def usage_stats() -> Dict[str, Any]:
             continue
         for line in lines:
             try:
-                row = json.loads(line)
+                outcomes.append(json.loads(line))
             except json.JSONDecodeError:
-                continue
-            skill_id = str(row.get("skill_id") or "")
-            if not skill_id:
-                continue
-            bucket = per_skill.setdefault(
-                skill_id,
-                {
-                    "skill_id": skill_id,
-                    "skill_name": row.get("skill_name") or "",
-                    "runs_started": 0,
-                    "runs_finished": 0,
-                    "runs_ok": 0,
-                    "runs_failed": 0,
-                    "approval_requests": 0,
-                    "last_run_at": "",
-                    "last_status": "",
-                },
-            )
+                outcomes.append(_JSON_ERROR)
+    return _aggregate_usage_rows(outcomes)
+
+
+def _aggregate_usage_rows(outcomes: list[Any]) -> dict[str, Any]:
+    """编码审计行事实调 TS 核心聚合，本地回填 id/名称/状态。"""
+    skill_ids: list[str] = []
+    skill_index: dict[str, int] = {}
+    row_skill: list[str] = []
+    ts_values: list[str] = []
+    for row in outcomes:
+        if not isinstance(row, dict):
+            row_skill.append("")
+            continue
+        skill_id = str(row.get("skill_id") or "")
+        row_skill.append(skill_id)
+        if skill_id:
+            if skill_id not in skill_index:
+                skill_index[skill_id] = len(skill_ids)
+                skill_ids.append(skill_id)
+            ts_values.append(str(row.get("ts") or ""))
+    skill_order = {
+        skill_id: rank for rank, skill_id in enumerate(sorted(skill_ids))
+    }
+    ts_rank = {ts: rank for rank, ts in enumerate(sorted(set(ts_values)))}
+    facts: list[dict[str, Any]] = []
+    for row, skill_id in zip(outcomes, row_skill, strict=True):
+        if row is _JSON_ERROR:
+            facts.append({"kind": "skip"})
+        elif not isinstance(row, dict):
+            facts.append({"kind": "error", "code": "attribute"})
+        elif not skill_id:
+            facts.append({
+                "kind": "row", "skill": -1, "skill_order": -1,
+                "event": "other", "status_ok": False, "ts_rank": -1,
+            })
+        else:
             event = str(row.get("event") or "")
-            ts = str(row.get("ts") or "")
-            if event == "start":
-                bucket["runs_started"] += 1
-                if ts >= bucket["last_run_at"]:
-                    bucket["last_run_at"] = ts
-            elif event == "finish":
-                bucket["runs_finished"] += 1
-                status = str(row.get("status") or "")
-                if status == "ok":
-                    bucket["runs_ok"] += 1
-                else:
-                    bucket["runs_failed"] += 1
-                if ts >= bucket["last_run_at"]:
-                    bucket["last_run_at"] = ts
-                    bucket["last_status"] = status
-            elif event == "approval_requested":
-                bucket["approval_requests"] += 1
-    skills = sorted(
-        per_skill.values(), key=lambda b: (-b["runs_started"], b["skill_id"])
-    )
+            facts.append({
+                "kind": "row",
+                "skill": skill_index[skill_id],
+                "skill_order": skill_order[skill_id],
+                "event": event if event in (
+                    "start", "finish", "approval_requested") else "other",
+                "status_ok": str(row.get("status") or "") == "ok",
+                "ts_rank": ts_rank[str(row.get("ts") or "")],
+            })
+    from src.dual_engine import skill_usage as _core
+
+    try:
+        verdict = _core.default_client().call(
+            "aggregate", _core.GLOBAL_SPACE, {"rows": facts})
+    except Exception as exc:  # noqa: BLE001 - fail closed, never fabricate
+        raise RuntimeError(
+            f"skill usage core unavailable: {exc}") from exc
+    if not isinstance(verdict, dict):
+        raise RuntimeError("skill usage core unavailable: bad verdict")
+    error = verdict.get("error")
+    if error:
+        # Old judgement: a non-dict JSON row raised AttributeError
+        # at row.get(...) in sequence.
+        bad = outcomes[int(error["row_index"])]
+        raise AttributeError(
+            f"'{type(bad).__name__}' object has no attribute 'get'")
+    skills: list[dict[str, Any]] = []
+    for bucket in verdict.get("skills") or []:
+        first = outcomes[int(bucket["first_row"])]
+        last_run_row = int(bucket["last_run_row"])
+        last_status_row = int(bucket["last_status_row"])
+        skills.append({
+            "skill_id": skill_ids[int(bucket["skill"])],
+            "skill_name": first.get("skill_name") or "",
+            "runs_started": int(bucket["runs_started"]),
+            "runs_finished": int(bucket["runs_finished"]),
+            "runs_ok": int(bucket["runs_ok"]),
+            "runs_failed": int(bucket["runs_failed"]),
+            "approval_requests": int(bucket["approval_requests"]),
+            "last_run_at": (
+                str(outcomes[last_run_row].get("ts") or "")
+                if last_run_row >= 0 else ""),
+            "last_status": (
+                str(outcomes[last_status_row].get("status") or "")
+                if last_status_row >= 0 else ""),
+        })
     return {
         "source": "skill_runtime audit jsonl (start/finish/approval_requested)",
-        "total_runs_started": sum(b["runs_started"] for b in skills),
-        "total_runs_finished": sum(b["runs_finished"] for b in skills),
+        "total_runs_started": int(verdict["total_runs_started"]),
+        "total_runs_finished": int(verdict["total_runs_finished"]),
         "skills": skills,
     }
 

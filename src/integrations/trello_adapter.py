@@ -262,17 +262,8 @@ class TrelloAdapter(BaseIntegrationAdapter):
             self._status = ConnectionStatus.ERROR
             raise self._handle_error(f"Connection error: {e}")
 
-    def disconnect(self) -> bool:
-        """Disconnect from Trello."""
-        self._status = ConnectionStatus.DISCONNECTED
-        self._member_id = None
-        self._username = None
-        self._session = None
-        self._logger.info("Disconnected from Trello")
-        return True
-
-    def is_connected(self) -> bool:
-        return self._status == ConnectionStatus.CONNECTED
+    _disconnect_label = 'Trello'
+    _disconnect_resets = {"_member_id": None, "_username": None, "_session": None}
 
     def get_status(self) -> IntegrationStatus:
         return self._build_status({
@@ -280,14 +271,8 @@ class TrelloAdapter(BaseIntegrationAdapter):
             "username": self._username,
         })
 
-    def test_connection(self) -> bool:
-        try:
-            if not self.is_connected():
-                return False
-            result = self._api_call("GET", "members/me")
-            return "id" in result
-        except Exception:
-            return False
+    _probe_args = ('GET', 'members/me')
+    _probe_key = 'id'
 
     # ------------------------------------------------------------------
     # Boards
@@ -363,11 +348,7 @@ class TrelloAdapter(BaseIntegrationAdapter):
 
     def delete_board(self, board_id: str) -> bool:
         """Delete a board. Returns True on success."""
-        try:
-            self._api_call("DELETE", f"boards/{board_id}")
-            return True
-        except Exception:
-            return False
+        return self._delete_bool(f"boards/{board_id}")
 
     # ------------------------------------------------------------------
     # Lists
@@ -551,11 +532,7 @@ class TrelloAdapter(BaseIntegrationAdapter):
 
     def delete_card(self, card_id: str) -> bool:
         """Delete a card. Returns True on success."""
-        try:
-            self._api_call("DELETE", f"cards/{card_id}")
-            return True
-        except Exception:
-            return False
+        return self._delete_bool(f"cards/{card_id}")
 
     def add_card_comment(self, card_id: str, text: str) -> Dict[str, Any]:
         """Add a comment to a card."""
@@ -625,11 +602,7 @@ class TrelloAdapter(BaseIntegrationAdapter):
 
     def delete_checklist(self, checklist_id: str) -> bool:
         """Delete a checklist. Returns True on success."""
-        try:
-            self._api_call("DELETE", f"checklists/{checklist_id}")
-            return True
-        except Exception:
-            return False
+        return self._delete_bool(f"checklists/{checklist_id}")
 
     def add_check_item(self, checklist_id: str, name: str,
                        pos: str = "bottom",
@@ -669,14 +642,7 @@ class TrelloAdapter(BaseIntegrationAdapter):
     def delete_check_item(self, checklist_id: str,
                           check_item_id: str) -> bool:
         """Delete a checklist item. Returns True on success."""
-        try:
-            self._api_call(
-                "DELETE",
-                f"checklists/{checklist_id}/checkItems/{check_item_id}",
-            )
-            return True
-        except Exception:
-            return False
+        return self._delete_bool(f"checklists/{checklist_id}/checkItems/{check_item_id}")
 
     # ------------------------------------------------------------------
     # Labels
@@ -706,32 +672,19 @@ class TrelloAdapter(BaseIntegrationAdapter):
 
     def delete_label(self, label_id: str) -> bool:
         """Delete a label. Returns True on success."""
-        try:
-            self._api_call("DELETE", f"labels/{label_id}")
-            return True
-        except Exception:
-            return False
+        return self._delete_bool(f"labels/{label_id}")
 
     def add_label_to_card(self, card_id: str, label_id: str) -> bool:
         """Add a label to a card. Returns True on success."""
-        try:
-            self._api_call(
-                "POST", f"cards/{card_id}/idLabels",
-                params={"value": label_id},
-            )
-            return True
-        except Exception:
-            return False
+        return self._call_bool(
+            "POST", f"cards/{card_id}/idLabels",
+            params={"value": label_id},
+        )
 
     def remove_label_from_card(self, card_id: str, label_id: str) -> bool:
         """Remove a label from a card. Returns True on success."""
-        try:
-            self._api_call(
-                "DELETE", f"cards/{card_id}/idLabels/{label_id}",
-            )
-            return True
-        except Exception:
-            return False
+        return self._call_bool(
+            "DELETE", f"cards/{card_id}/idLabels/{label_id}")
 
     # ------------------------------------------------------------------
     # Members
@@ -774,35 +727,21 @@ class TrelloAdapter(BaseIntegrationAdapter):
     def remove_member_from_board(self, board_id: str,
                                  member_id: str) -> bool:
         """Remove a member from a board. Returns True on success."""
-        try:
-            self._api_call(
-                "DELETE", f"boards/{board_id}/members/{member_id}",
-            )
-            return True
-        except Exception:
-            return False
+        return self._call_bool(
+            "DELETE", f"boards/{board_id}/members/{member_id}")
 
     def add_member_to_card(self, card_id: str, member_id: str) -> bool:
         """Add a member to a card. Returns True on success."""
-        try:
-            self._api_call(
-                "POST", f"cards/{card_id}/idMembers",
-                params={"value": member_id},
-            )
-            return True
-        except Exception:
-            return False
+        return self._call_bool(
+            "POST", f"cards/{card_id}/idMembers",
+            params={"value": member_id},
+        )
 
     def remove_member_from_card(self, card_id: str,
                                 member_id: str) -> bool:
         """Remove a member from a card. Returns True on success."""
-        try:
-            self._api_call(
-                "DELETE", f"cards/{card_id}/idMembers/{member_id}",
-            )
-            return True
-        except Exception:
-            return False
+        return self._call_bool(
+            "DELETE", f"cards/{card_id}/idMembers/{member_id}")
 
     # ------------------------------------------------------------------
     # Actions / Activity
@@ -912,11 +851,7 @@ class TrelloAdapter(BaseIntegrationAdapter):
 
     def delete_webhook(self, webhook_id: str) -> bool:
         """Delete a webhook. Returns True on success."""
-        try:
-            self._api_call("DELETE", f"webhooks/{webhook_id}")
-            return True
-        except Exception:
-            return False
+        return self._delete_bool(f"webhooks/{webhook_id}")
 
     def verify_webhook_callback(self, callback_url: str) -> bool:
         """
@@ -1108,29 +1043,6 @@ class TrelloAdapter(BaseIntegrationAdapter):
     # ------------------------------------------------------------------
     # Internal API helper
     # ------------------------------------------------------------------
-
-    def _api_call(self, method: str, path: str,
-                  params: Optional[Dict[str, Any]] = None,
-                  json_body: Optional[Dict[str, Any]] = None,
-                  _retry_count: int = 0) -> Any:
-        """Make a Trello API call with retry."""
-        try:
-            return self._make_request(method, path, params, json_body)
-        except RateLimitError as e:
-            if _retry_count < self.config.max_retries:
-                wait_time = min(e.retry_after, 60)
-                if wait_time <= 0:
-                    wait_time = 2 ** _retry_count
-                self._logger.info(
-                    "Rate limited, retrying in %.1fs (attempt %d/%d)",
-                    wait_time, _retry_count + 1, self.config.max_retries,
-                )
-                time.sleep(wait_time)
-                return self._api_call(
-                    method, path, params, json_body,
-                    _retry_count=_retry_count + 1,
-                )
-            raise
 
     def _make_request(self, method: str, path: str,
                       params: Optional[Dict[str, Any]],

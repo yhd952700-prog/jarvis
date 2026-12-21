@@ -7,6 +7,15 @@ decided event (the #27-3 loss) cannot be forged or backfilled — the state
 store remains the source of truth for what was decided, and the gap stays
 visible until an operator dispositions it.
 
+Gap classification judgement (kinds, severities, messages, totals,
+counts, chain integrity/coverage holes) is the TypeScript core
+``sidecar/src/audit-reconcile.ts`` (dual-engine fifteenth batch A,
+Paperclip approval decision/validator form); the Python judgement was
+deleted. This module is the adapter: store queries, event matching,
+chain verification execution and the report file stay Python single
+truth. Sidecar unavailable fails closed: the nightly job raises and
+retries — no zero-gap report is ever fabricated.
+
 Gap kinds:
   * ``missing_decided_event`` (CRITICAL) — state says approved/rejected,
     the chain has no ``workflow.approval.decided`` event. The #27-3 case.
@@ -26,9 +35,11 @@ Gap kinds:
     ``workflow.approval.card_created`` event.
   * ``chain_integrity_failed`` (CRITICAL) — ``verify_audit_integrity``
     reports the chain broken.
+  * ``chain_coverage_gap`` (warning) — checkpoints exist but do not
+    cover the chain tail.
 
 Run as ``python -m src.workflow.audit_reconciliation`` (nightly cron) or
-via the ``audit_reconciliation_nightly`` taskiq task (03:30 daily).
+via the ``jarvis.system.audit_reconciliation`` LocalScheduler job (03:30 UTC daily).
 Exit code: 0 = no critical gaps, 2 = critical gaps found, 1 = error.
 """
 from __future__ import annotations
@@ -54,6 +65,16 @@ CRITICAL_KINDS = frozenset(
 )
 
 _PAGE_SIZE = 500
+
+# Payload event-group key -> audit action. Shape only: which events
+# belong to which group is the query seam; what their presence or
+# absence means is the TS core's judgement.
+_EVENT_GROUPS = {
+    "decided": DECIDED_ACTION,
+    "expired": EXPIRED_ACTION,
+    "requested": REQUESTED_ACTION,
+    "card_created": CARD_CREATED_ACTION,
+}
 
 
 def _events_for_approval(audit_store, approval_id: str, run_id: str, action: str) -> List[Dict[str, Any]]:
@@ -90,13 +111,15 @@ def _events_for_approval(audit_store, approval_id: str, run_id: str, action: str
     return found
 
 
-def _event_ref(event: Dict[str, Any]) -> Dict[str, Any]:
+def _event_fact(event: Dict[str, Any]) -> Dict[str, Any]:
+    """The event facts the TS core judges on (ref fields + decision)."""
     return {
         "event_id": event.get("event_id"),
         "seq": event.get("seq"),
         "event_hash": event.get("event_hash"),
         "timestamp": event.get("timestamp"),
         "correlation_id": event.get("correlation_id"),
+        "decision": (event.get("details") or {}).get("decision"),
     }
 
 
@@ -114,15 +137,46 @@ def _iter_approvals(workflow_store, status: str) -> List[Dict[str, Any]]:
     return out
 
 
+def _approval_fact(audit_store, approval: Dict[str, Any]) -> Dict[str, Any]:
+    """One approval row + its matched events, as core input facts.
+
+    The row's ``space_id`` deliberately does not cross: the nightly
+    run is global and travels under the ``global_legacy`` bucket.
+    """
+    approval_id = str(approval.get("approval_id") or "")
+    run_id = str(approval.get("run_id") or "")
+    return {
+        "approval_id": approval.get("approval_id"),
+        "run_id": approval.get("run_id"),
+        "status": approval.get("status"),
+        "decided_by": approval.get("decided_by"),
+        "decided_at": approval.get("decided_at"),
+        "kind": str(approval.get("kind") or ""),
+        "events": {
+            group: [
+                _event_fact(event)
+                for event in _events_for_approval(
+                    audit_store, approval_id, run_id, action
+                )
+            ]
+            for group, action in _EVENT_GROUPS.items()
+        },
+    }
+
+
 def reconcile_approval_audit(
     workflow_store=None,
     audit_store=None,
+    *,
+    client=None,
+    space_id: str = "",
 ) -> Dict[str, Any]:
     """Compare decisions vs audit rows. Pure read-only; returns the report.
 
     ``workflow_store`` / ``audit_store`` default to the process singletons
     (``get_workflow_store`` / ``get_audit_store``). Tests inject tmp-backed
-    stores.
+    stores. Gap classification is the TS audit-reconcile core; core
+    unavailable raises (fail closed) instead of fabricating a report.
     """
     if workflow_store is None:
         from src.workflow.store import get_workflow_store
@@ -132,208 +186,74 @@ def reconcile_approval_audit(
         from src.kernels.audit import get_audit_store
 
         audit_store = get_audit_store()
+    if client is None:
+        from src.dual_engine.audit_reconcile import default_client
+
+        client = default_client()
+    from src.dual_engine.audit_reconcile import envelope_space_id
 
     generated_at = time.time()
-    gaps: List[Dict[str, Any]] = []
-    totals = {"decided": 0, "pending": 0, "expired": 0, "checked": 0}
 
-    def _gap(severity: str, kind: str, approval: Dict[str, Any],
-             message: str, events: Optional[List[Dict[str, Any]]] = None) -> None:
-        gaps.append(
-            {
-                "severity": severity,
-                "kind": kind,
-                "approval_id": approval.get("approval_id"),
-                "run_id": approval.get("run_id"),
-                "status": approval.get("status"),
-                "decision": approval.get("status")
-                if approval.get("status") in ("approved", "rejected")
-                else None,
-                "decided_by": approval.get("decided_by"),
-                "decided_at": approval.get("decided_at"),
-                "message": message,
-                "events": [_event_ref(e) for e in (events or [])],
-            }
-        )
-
-    # -- decided approvals: exactly one matching decided event is required.
     decided: List[Dict[str, Any]] = []
     for status in ("approved", "rejected"):
         decided.extend(_iter_approvals(workflow_store, status))
-    totals["decided"] = len(decided)
-    for approval in decided:
-        approval_id = str(approval.get("approval_id") or "")
-        run_id = str(approval.get("run_id") or "")
-        events = _events_for_approval(audit_store, approval_id, run_id, DECIDED_ACTION)
-        if not events:
-            _gap(
-                "critical", "missing_decided_event", approval,
-                "状态库显示已决定（%s），审计链内无 workflow.approval.decided "
-                "事件（#27-3 类缺口，不可补插，以状态库为准）。"
-                % approval.get("status"),
-            )
-            continue
-        if len(events) > 1:
-            _gap(
-                "warning", "duplicate_decided_events", approval,
-                "审计链内有 %d 条决定事件（应恰好 1 条；多余的为崩溃重试残留）。"
-                % len(events),
-                events,
-            )
-        for event in events:
-            event_decision = (event.get("details") or {}).get("decision")
-            if event_decision and event_decision != approval.get("status"):
-                _gap(
-                    "critical", "decision_mismatch", approval,
-                    "审计链决定事件的 decision=%r 与状态库 %r 不一致。"
-                    % (event_decision, approval.get("status")),
-                    [event],
-                )
+    approvals = {
+        "decided": [_approval_fact(audit_store, a) for a in decided],
+        "pending": [
+            _approval_fact(audit_store, a)
+            for a in _iter_approvals(workflow_store, "pending")
+        ],
+        "expired": [
+            _approval_fact(audit_store, a)
+            for a in _iter_approvals(workflow_store, "expired")
+        ],
+    }
 
-    # -- pending approvals: no decided event may exist yet.
-    pending = _iter_approvals(workflow_store, "pending")
-    totals["pending"] = len(pending)
-    for approval in pending:
-        approval_id = str(approval.get("approval_id") or "")
-        run_id = str(approval.get("run_id") or "")
-        events = _events_for_approval(audit_store, approval_id, run_id, DECIDED_ACTION)
-        if events:
-            _gap(
-                "warning", "orphan_decided_event", approval,
-                "审批仍 pending，但审计链内已有 %d 条决定事件（写前审计行已落、"
-                "状态提交前进程崩溃；可原样重试决定，重试会复用该行）。"
-                % len(events),
-                events,
-            )
-
-    # -- expired approvals: expired event expected; a decided event is an orphan.
-    expired = _iter_approvals(workflow_store, "expired")
-    totals["expired"] = len(expired)
-    for approval in expired:
-        approval_id = str(approval.get("approval_id") or "")
-        run_id = str(approval.get("run_id") or "")
-        expired_events = _events_for_approval(
-            audit_store, approval_id, run_id, EXPIRED_ACTION
-        )
-        if not expired_events:
-            _gap(
-                "warning", "missing_expired_event", approval,
-                "状态库显示已过期，审计链内无 workflow.approval.expired 事件。",
-            )
-        decided_events = _events_for_approval(
-            audit_store, approval_id, run_id, DECIDED_ACTION
-        )
-        if decided_events:
-            _gap(
-                "warning", "orphan_decided_event", approval,
-                "审批已过期，但审计链内有 %d 条决定事件（写前审计行残留）。"
-                % len(decided_events),
-                decided_events,
-            )
-
-    # -- creation events (best-effort provenance, warning only).
-    for approval in decided + pending + expired:
-        approval_id = str(approval.get("approval_id") or "")
-        run_id = str(approval.get("run_id") or "")
-        kind = str(approval.get("kind") or "")
-        if kind == "action_card":
-            created = _events_for_approval(
-                audit_store, approval_id, run_id, CARD_CREATED_ACTION
-            )
-            if not created:
-                _gap(
-                    "warning", "missing_card_created_event", approval,
-                    "确认卡审批在审计链内无 workflow.approval.card_created 事件。",
-                )
-        elif kind == "workflow" and run_id:
-            requested = _events_for_approval(
-                audit_store, approval_id, run_id, REQUESTED_ACTION
-            )
-            if not requested:
-                _gap(
-                    "warning", "missing_requested_event", approval,
-                    "工作流审批在审计链内无 workflow.approval.requested 事件。",
-                )
-
-    totals["checked"] = totals["decided"] + totals["pending"] + totals["expired"]
-
-    # -- chain integrity (best-effort; a failure to verify is itself a gap).
-    chain: Dict[str, Any] = {"verified": None, "events": None}
+    # Chain facts: verification execution stays Python; whether the
+    # facts are gaps is the core's judgement. A failure to verify is
+    # itself reported in the chain section, never silently skipped.
     try:
         ok, count = audit_store.verify_integrity()
-        chain["verified"] = bool(ok)
-        chain["events"] = int(count)
-        if not ok:
-            gaps.append(
-                {
-                    "severity": "critical",
-                    "kind": "chain_integrity_failed",
-                    "approval_id": None,
-                    "run_id": None,
-                    "status": None,
-                    "decision": None,
-                    "decided_by": None,
-                    "decided_at": None,
-                    "message": "审计链完整性校验失败（verify_audit_integrity=False），"
-                    "链本身不可信，需立即处理。",
-                    "events": [],
-                }
-            )
+        chain_verify: Dict[str, Any] = {
+            "verified": bool(ok),
+            "events": int(count),
+        }
     except Exception as exc:  # noqa: BLE001 - verification failure must not kill the run
-        chain["verified"] = None
-        chain["error"] = f"{type(exc).__name__}: {exc}"
+        chain_verify = {
+            "verified": None,
+            "events": None,
+            "error": f"{type(exc).__name__}: {exc}",
+        }
     try:
         coverage = audit_store.verification_coverage()
-        chain["coverage"] = {
+        chain_coverage: Dict[str, Any] = {
             "tail_seq": coverage.get("tail_seq"),
             "covered_through": coverage.get("covered_through"),
             "uncovered_events": coverage.get("uncovered_events"),
             "coverage_ratio": coverage.get("coverage_ratio"),
+            "checkpoint_count": coverage.get("checkpoint_count"),
         }
-        if (coverage.get("uncovered_events") or 0) > 0 and (
-            coverage.get("checkpoint_count") or 0
-        ) > 0:
-            # Checkpoints exist but do not cover the tail: a real hole
-            # (e.g. the R3 pruner-eats-checkpoint bug). A fresh chain with
-            # zero checkpoints reports uncovered_events == tail_seq — that
-            # is "not yet checkpoint-verified", not a gap; the full
-            # verify_integrity() above is the strong check for it.
-            gaps.append(
-                {
-                    "severity": "warning",
-                    "kind": "chain_coverage_gap",
-                    "approval_id": None,
-                    "run_id": None,
-                    "status": None,
-                    "decision": None,
-                    "decided_by": None,
-                    "decided_at": None,
-                    "message": "审计链校验覆盖存在 %s 个未覆盖事件（已有 %s 个检查点）。"
-                    % (
-                        coverage.get("uncovered_events"),
-                        coverage.get("checkpoint_count"),
-                    ),
-                    "events": [],
-                }
-            )
     except Exception as exc:  # noqa: BLE001 - coverage failure must not kill the run
-        chain["coverage_error"] = f"{type(exc).__name__}: {exc}"
+        chain_coverage = {"error": f"{type(exc).__name__}: {exc}"}
 
-    critical = [g for g in gaps if g["severity"] == "critical"]
-    warning = [g for g in gaps if g["severity"] == "warning"]
+    verdict = client.call(
+        "reconcile",
+        envelope_space_id(space_id),
+        {
+            "approvals": approvals,
+            "chain_verify": chain_verify,
+            "chain_coverage": chain_coverage,
+        },
+    )
     return {
         "generated_at": generated_at,
         "generated_at_text": datetime.fromtimestamp(
             generated_at, tz=timezone.utc
         ).strftime("%Y-%m-%d %H:%M:%S UTC"),
-        "totals": totals,
-        "gaps": gaps,
-        "counts": {
-            "total": len(gaps),
-            "critical": len(critical),
-            "warning": len(warning),
-        },
-        "chain": chain,
+        "totals": verdict["totals"],
+        "gaps": verdict["gaps"],
+        "counts": verdict["counts"],
+        "chain": verdict["chain"],
     }
 
 

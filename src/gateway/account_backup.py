@@ -51,6 +51,8 @@ from .account_context import (
 from .account_context import (
     require_account_principal as _require_account_principal,
 )
+from src.common.base64_codec import b64_encode as _b64
+from src._time import utc_now_iso as _now_iso
 
 #: 备份与登录令牌的边界：导出只读，不轮换本机签名密钥。
 _TOKEN_POLICY: Dict[str, Any] = {
@@ -414,16 +416,6 @@ def _bundle_error(exc: Exception) -> _accounts.AccountError:
     return _account_error(400, "BUNDLE_INVALID", "凭据包无效或口令错误")
 
 
-def _now_iso() -> str:
-    from src._time import utc_now
-
-    return utc_now().isoformat()
-
-
-def _b64(raw: bytes) -> str:
-    return base64.b64encode(raw).decode("ascii")
-
-
 def _secret_store():
     from .auth import resolve_secret_store
 
@@ -440,6 +432,66 @@ def _artifact_owner_index() -> Dict[str, Any]:
     from .ai_management import AIStateManager
 
     return AIStateManager().artifact_owner_index()
+
+
+def _artifact_goal_index() -> Dict[str, Any]:
+    from .ai_management import AIStateManager
+
+    return AIStateManager().artifact_goal_index()
+
+
+def _files_space_ok(principals, include_public, owners, goals) -> bool:
+    """files 产物 Space 成员门（backend-five24，space_guard 单权威）。
+
+    产物无 Space 绑定列，归属经引用 goal 推导；整树导出不限域，
+    self 导出任一归属 actor 对引用 goal 可见即放行，被移出成员
+    owner 本人不绕门。"""
+    if include_public:
+        return True
+    from .space_guard import artifact_goals_space_member_ok, principal_is_root
+
+    allowed = {str(x) for x in principals if x}
+    actors = [str(o) for o in (owners or ()) if str(o) in allowed]
+    if not actors and len(allowed) == 1:
+        actors = list(allowed)
+    return any(
+        artifact_goals_space_member_ok(
+            actor, goals, is_root=principal_is_root(actor))
+        for actor in actors)
+
+
+def _export_space_ok(principals, include_public, *, space_id="",
+                     agent_ids=(), goal=None, owner="",
+                     group_id="") -> bool:
+    """导出 Space 成员门（backend-five23，space_guard 单权威）。
+
+    scope=self 只认 owner 此前把被移出成员名下甲 Space 绑定数据
+    全文打进迁移包；整树 include_public（root scope=all）与
+    root/standalone 本人不限域，成员在位/legacy 无绑定不变。
+    actor 取行 owner（在 principals 内）或唯一 principal。"""
+    if include_public:
+        return True
+    principals = [str(x) for x in principals if x]
+    actor = str(owner or "")
+    if actor not in principals:
+        actor = principals[0] if len(principals) == 1 else ""
+    if not actor:
+        return False
+    from .space_guard import (agent_space_member_ok,
+                              bot_group_space_member_ok,
+                              entity_space_member_ok,
+                              goal_space_member_ok, principal_is_root)
+    is_root = principal_is_root(actor)
+    if group_id and not bot_group_space_member_ok(
+            actor, group_id, is_root=is_root):
+        return False
+    if goal is not None and not goal_space_member_ok(
+            actor, goal, is_root=is_root):
+        return False
+    if not entity_space_member_ok(actor, space_id, is_root=is_root):
+        return False
+    return all(agent_space_member_ok(actor, agent_id, is_root=is_root)
+               for agent_id in agent_ids if agent_id)
 
 
 def _collect_employees(
@@ -466,7 +518,11 @@ def _collect_employees(
         owner = str(record.get("owner_account_id") or "")
         # 空归属 = 0.1.0 历史员工，只有根账号本人导出时才视为自己的；
         # 否则成员 self 导出会把根账号的员工一起带走。
-        if owner in allowed or (not owner and legacy is not None):
+        if (owner in allowed or (not owner and legacy is not None)) and \
+                _export_space_ok(
+                    principals, include_public, owner=owner or legacy or "",
+                    agent_ids=(record.get("employee_id"),
+                               record.get("id"))):
             filtered.append(record)
     return filtered
 
@@ -511,6 +567,8 @@ _MEMORY_TABLES: Dict[str, Tuple[str, ...]] = {
     # 不进任何 Space（fail-closed，见 _restore_memory）。
     "account_memory_entries": (
         "id", "owner", "text", "source", "tags", "created_at", "space_id",
+        # B-11：认领登记时刻随备份带走，恢复后 30 天窗口不重置/不丢失。
+        "legacy_registered_at",
     ),
     "account_memory_custody": ("owner", "enabled", "updated_at", "updated_by"),
 }
@@ -523,6 +581,8 @@ _KERNEL_MEMORY_TABLES: Dict[str, Tuple[str, ...]] = {
         "key_hash", "entry_id", "key", "value", "tier", "scope", "created_at",
         "expires_at", "tags", "correlation_id", "access_count",
         "last_accessed", "provenance",
+        # B-11：Space 归属 + 认领登记时刻随备份带走。
+        "space_id", "legacy_registered_at",
     ),
 }
 _PERSONAL_CONTEXT_TABLES: Dict[str, Tuple[str, ...]] = {
@@ -842,6 +902,40 @@ def _read_json_store(path: str, *, label: str) -> Dict[str, Any]:
     return data
 
 
+def _conversation_space_gate(principals, include_public):
+    """会话行 Space 门（backend-five23）：注册表 space_id/归属员工
+    绑定甲 Space 且 owner 已被移出时，会话全文不进迁移包；
+    无注册行（legacy）沿既有 owner 口径。注册表按 owner 一次
+    预载、逐会话判定缓存——逐行查库会把流式导出峰值打回去。"""
+    if include_public:
+        return lambda row: True
+    registry = {}
+    try:
+        from ..ai.conversation_store import get_conversation_store
+        store = get_conversation_store()
+        for owner in principals:
+            for item in store.list_chat_sessions(owner_principal=str(owner)):
+                registry[str(item.get("session_id") or "")] = item
+    except Exception:  # noqa: BLE001 - 注册表读不到按无绑定旧口径
+        registry = {}
+    verdicts = {}
+
+    def _ok(row) -> bool:
+        principal_id = str(row.get("principal_id") or "")
+        if principal_id in verdicts:
+            return verdicts[principal_id]
+        owner = _conversation_owner(principal_id, principals)
+        item = registry.get(principal_id)
+        verdict = bool(owner) and (item is None or _export_space_ok(
+            principals, include_public, owner=owner,
+            space_id=item.get("space_id"),
+            agent_ids=(item.get("agent_id"),)))
+        verdicts[principal_id] = verdict
+        return verdict
+
+    return _ok
+
+
 def _collect_goals(
     principals: Sequence[str],
     include_public: bool,
@@ -857,7 +951,10 @@ def _collect_goals(
         if not isinstance(record, dict):
             continue
         owner = str(record.get("owner_account_id") or "")
-        if include_public or owner in allowed or (not owner and legacy is not None):
+        if (include_public or owner in allowed
+                or (not owner and legacy is not None)) and _export_space_ok(
+                    principals, include_public, goal=record,
+                    owner=owner or legacy or ""):
             selected_goals[goal_id] = record
     return {
         "payload": selected_goals,
@@ -885,6 +982,9 @@ def _collect_knowledge(
                 metadata = {}
         owner = str(metadata.get("owner_account_id") or "")
         if not include_public and owner not in allowed:
+            continue
+        if not _export_space_ok(principals, include_public, owner=owner,
+                                space_id=metadata.get("space_id")):
             continue
         vectors.append(row)
         document_id = str(metadata.get("document_id") or "")
@@ -928,15 +1028,26 @@ def _collect_workbench(
             return rows
         return [row for row in rows if str(row.get("owner") or "") in allowed]
 
-    groups = _owned("bot_groups")
-    bots = _owned("bots")
-    chats = _owned("group_chats")
+    # 分组/群聊无 space 列（backend-five25）：组内/群内 space-bound
+    # 员工即其 Space，被移出成员 self 导出不带甲分组/群聊名。
+    groups = [row for row in _owned("bot_groups") if _export_space_ok(
+        principals, include_public, owner=str(row.get("owner") or ""),
+        group_id=str(row.get("id") or ""))]
+    bots = [row for row in _owned("bots") if _export_space_ok(
+        principals, include_public, owner=str(row.get("owner") or ""),
+        agent_ids=(row.get("id"),))]
+    all_members = _snapshot_existing_columns(
+        path, "group_chat_members", _WORKBENCH_TABLES["group_chat_members"])
+    chat_bot_ids = {}
+    for row in all_members:
+        chat_bot_ids.setdefault(str(row.get("chat_id") or ""), []).append(
+            row.get("bot_id"))
+    chats = [row for row in _owned("group_chats") if _export_space_ok(
+        principals, include_public, owner=str(row.get("owner") or ""),
+        agent_ids=tuple(chat_bot_ids.get(str(row.get("id") or ""), ())))]
     chat_ids = {str(row.get("id") or "") for row in chats}
     members = [
-        row
-        for row in _snapshot_existing_columns(
-            path, "group_chat_members", _WORKBENCH_TABLES["group_chat_members"]
-        )
+        row for row in all_members
         if str(row.get("chat_id") or "") in chat_ids
     ]
     routines = _owned("jarvis_routines")
@@ -1020,7 +1131,12 @@ def _collect_knowledge_enterprise(
     )
     if not include_public:
         documents = [
-            row for row in documents if str(row.get("owner") or "") in allowed
+            row for row in documents
+            if str(row.get("owner") or "") in allowed
+            and _export_space_ok(
+                principals, include_public,
+                owner=str(row.get("owner") or ""),
+                space_id=row.get("space_id"))
         ]
     document_ids = {str(row.get("id") or "") for row in documents}
     versions = [
@@ -1050,7 +1166,10 @@ def _collect_knowledge_enterprise(
             or row.get("system")
             or str(row.get("created_by") or "") in allowed
             or str(row.get("id") or "") in referenced_category_ids
-        ):
+        ) and (row.get("system") or _export_space_ok(
+                principals, include_public,
+                owner=str(row.get("created_by") or ""),
+                space_id=row.get("space_id"))):
             categories.append(row)
 
     memory_path = _kb_memory_db_path()
@@ -1059,7 +1178,13 @@ def _collect_knowledge_enterprise(
     )
     if not include_public:
         memories = [
-            row for row in memories if str(row.get("owner") or "") in allowed
+            row for row in memories
+            if str(row.get("owner") or "") in allowed
+            and _export_space_ok(
+                principals, include_public,
+                owner=str(row.get("owner") or ""),
+                space_id=row.get("space_id"),
+                agent_ids=(row.get("employee_id"),))
         ]
     memory_ids = {str(row.get("id") or "") for row in memories}
     revisions = [
@@ -1152,6 +1277,9 @@ def _collect_stores(
             memory_db_path(), "account_memory_entries",
             _MEMORY_TABLES["account_memory_entries"])
         if str(row.get("owner") or "") in allowed
+        and _export_space_ok(principals, include_public,
+                             owner=str(row.get("owner") or ""),
+                             space_id=row.get("space_id"))
     ]
     custody = [
         row for row in _snapshot_existing_columns(
@@ -1163,9 +1291,11 @@ def _collect_stores(
     conversation_rows = _snapshot_tables(
         get_conversation_store().db_path, _CONVERSATION_TABLES
     )
+    _conv_gate = _conversation_space_gate(principals, include_public)
     turns = [
         row for row in conversation_rows.get("conversation_turns", [])
         if _conversation_owner(str(row.get("principal_id") or ""), principals)
+        and _conv_gate(row)
     ]
     conversation_owners = sorted(
         {
@@ -1184,6 +1314,10 @@ def _collect_stores(
         kernel_rows = [
             row for row in kernel_rows
             if _kernel_row_owner(row, principals)
+            and _export_space_ok(
+                principals, include_public,
+                owner=_kernel_row_owner(row, principals) or "",
+                space_id=row.get("space_id"))
         ]
     profile_rows = _snapshot_tables(
         _personal_context_db_path(), _PERSONAL_CONTEXT_TABLES
@@ -1383,6 +1517,9 @@ def _stream_stores_sections(fh, principals, include_public, *, diff=None):
         owner = str(row.get("owner") or "")
         if owner not in allowed:
             return False
+        if not _export_space_ok(principals, include_public, owner=owner,
+                                space_id=row.get("space_id")):
+            return False
         if diff is not None and not diff.keep(
             "stores", "account_memory_entries", row
         ):
@@ -1422,12 +1559,15 @@ def _stream_stores_sections(fh, principals, include_public, *, diff=None):
 
     # --- conversations：conversation_turns ---
     conv_owners = set()
+    _conv_gate = _conversation_space_gate(principals, include_public)
 
     def _turn_keep(row):
         owner = _conversation_owner(
             str(row.get("principal_id") or ""), principals
         )
         if not owner:
+            return False
+        if not _conv_gate(row):
             return False
         if diff is not None and not diff.keep(
             "stores", "conversation_turns", row
@@ -1454,7 +1594,12 @@ def _stream_stores_sections(fh, principals, include_public, *, diff=None):
             return diff is None or diff.keep(
                 "stores", "kernel_memory_entries", row
             )
-        if not _kernel_row_owner(row, principals):
+        kernel_owner = _kernel_row_owner(row, principals)
+        if not kernel_owner:
+            return False
+        if not _export_space_ok(principals, include_public,
+                                owner=kernel_owner,
+                                space_id=row.get("space_id")):
             return False
         return diff is None or diff.keep(
             "stores", "kernel_memory_entries", row
@@ -1836,6 +1981,7 @@ def _collect_files(
 
     root = workspace_root()
     index = _artifact_owner_index()
+    goal_index = {} if include_public else _artifact_goal_index()
     allowed = set(principals)
     entries: List[Dict[str, Any]] = []
     skipped: List[str] = []
@@ -1862,6 +2008,9 @@ def _collect_files(
             owners = set(index.get(rel, set()))
             if not include_public:
                 if not owners or not (owners & allowed):
+                    continue
+                if not _files_space_ok(principals, include_public, owners,
+                                       goal_index.get(rel)):
                     continue
             try:
                 stat = os.stat(absolute)
@@ -1923,6 +2072,7 @@ def _stream_files_value(fh, *, principals, include_public, diff=None):
 
     root = workspace_root()
     index = _artifact_owner_index()
+    goal_index = {} if include_public else _artifact_goal_index()
     allowed = set(principals)
     skipped: List[str] = []
     total = 0
@@ -1946,6 +2096,9 @@ def _stream_files_value(fh, *, principals, include_public, diff=None):
             owners = set(index.get(rel, set()))
             if not include_public:
                 if not owners or not (owners & allowed):
+                    continue
+                if not _files_space_ok(principals, include_public, owners,
+                                       goal_index.get(rel)):
                     continue
             try:
                 stat = os.stat(absolute)
@@ -2061,7 +2214,10 @@ def _stream_goals_value(fh, principals, include_public, *, legacy_owner=None, di
         if not isinstance(record, dict):
             continue
         owner = str(record.get("owner_account_id") or "")
-        if include_public or owner in allowed or (not owner and legacy is not None):
+        if (include_public or owner in allowed
+                or (not owner and legacy is not None)) and _export_space_ok(
+                    principals, include_public, goal=record,
+                    owner=owner or legacy or ""):
             if diff is not None and not diff.keep(
                 "goals", "goals", {"goal_id": goal_id, "record": record}
             ):
@@ -2114,6 +2270,9 @@ def _stream_knowledge_value(fh, principals, include_public, *, diff=None):
                     metadata = {}
             owner = str(metadata.get("owner_account_id") or "")
             if not include_public and owner not in allowed:
+                continue
+            if not _export_space_ok(principals, include_public, owner=owner,
+                                    space_id=metadata.get("space_id")):
                 continue
             document_id = str(metadata.get("document_id") or "")
             if not document_id:
@@ -2207,11 +2366,37 @@ def _stream_workbench_value(fh, principals, include_public, *, diff=None):
     """
     allowed = set(principals)
     path = _workbench_db_path()
+    # 群聊成员预读（小表）：群聊 Space 门按群内员工绑定判定，
+    # 与 _collect_workbench 同口径（backend-five25）。
+    chat_bot_ids = {}
+    for row in _iter_existing_rows(
+            path, "group_chat_members",
+            _WORKBENCH_TABLES["group_chat_members"]):
+        chat_bot_ids.setdefault(str(row.get("chat_id") or ""), []).append(
+            row.get("bot_id"))
 
     def _owned_rows(table):
         for row in _iter_existing_rows(path, table, _WORKBENCH_TABLES[table]):
-            if include_public or str(row.get("owner") or "") in allowed:
-                yield row
+            if not (include_public
+                    or str(row.get("owner") or "") in allowed):
+                continue
+            if table == "bots" and not _export_space_ok(
+                    principals, include_public,
+                    owner=str(row.get("owner") or ""),
+                    agent_ids=(row.get("id"),)):
+                continue
+            if table == "bot_groups" and not _export_space_ok(
+                    principals, include_public,
+                    owner=str(row.get("owner") or ""),
+                    group_id=str(row.get("id") or "")):
+                continue
+            if table == "group_chats" and not _export_space_ok(
+                    principals, include_public,
+                    owner=str(row.get("owner") or ""),
+                    agent_ids=tuple(chat_bot_ids.get(
+                        str(row.get("id") or ""), ()))):
+                continue
+            yield row
 
     fh.write(b'{"groups": [')
     groups_count = 0
@@ -2366,6 +2551,10 @@ def _stream_knowledge_enterprise_value(fh, principals, include_public, *, diff=N
     ):
         if not include_public and str(row.get("owner") or "") not in allowed:
             continue
+        if not _export_space_ok(principals, include_public,
+                                owner=str(row.get("owner") or ""),
+                                space_id=row.get("space_id")):
+            continue
         document_ids.add(str(row.get("id") or ""))
         category_id = str(row.get("category_id") or "")
         if category_id:
@@ -2375,6 +2564,11 @@ def _stream_knowledge_enterprise_value(fh, principals, include_public, *, diff=N
         memory_path, "lt_memories", _KB_MEMORY_TABLES["lt_memories"]
     ):
         if not include_public and str(row.get("owner") or "") not in allowed:
+            continue
+        if not _export_space_ok(principals, include_public,
+                                owner=str(row.get("owner") or ""),
+                                space_id=row.get("space_id"),
+                                agent_ids=(row.get("employee_id"),)):
             continue
         memory_ids.add(str(row.get("id") or ""))
     # 第二遍：按 JSON 键顺序流式写出。
@@ -2390,6 +2584,11 @@ def _stream_knowledge_enterprise_value(fh, principals, include_public, *, diff=N
             or str(row.get("created_by") or "") in allowed
             or str(row.get("id") or "") in referenced_category_ids
         ):
+            continue
+        if not row.get("system") and not _export_space_ok(
+                principals, include_public,
+                owner=str(row.get("created_by") or ""),
+                space_id=row.get("space_id")):
             continue
         if diff is not None and not diff.keep(
             "knowledge_enterprise", "kb_categories", row
@@ -2408,6 +2607,10 @@ def _stream_knowledge_enterprise_value(fh, principals, include_public, *, diff=N
         kb_path, "kb_documents", _KB_ENTERPRISE_TABLES["kb_documents"]
     ):
         if not include_public and str(row.get("owner") or "") not in allowed:
+            continue
+        if not _export_space_ok(principals, include_public,
+                                owner=str(row.get("owner") or ""),
+                                space_id=row.get("space_id")):
             continue
         if diff is not None and not diff.keep(
             "knowledge_enterprise", "kb_documents", row
@@ -2469,6 +2672,11 @@ def _stream_knowledge_enterprise_value(fh, principals, include_public, *, diff=N
         memory_path, "lt_memories", _KB_MEMORY_TABLES["lt_memories"]
     ):
         if not include_public and str(row.get("owner") or "") not in allowed:
+            continue
+        if not _export_space_ok(principals, include_public,
+                                owner=str(row.get("owner") or ""),
+                                space_id=row.get("space_id"),
+                                agent_ids=(row.get("employee_id"),)):
             continue
         if diff is not None and not diff.keep(
             "knowledge_enterprise", "lt_memories", row
@@ -3855,14 +4063,17 @@ def _restore_memory(memory: Any) -> Dict[str, int]:
                 str(row.get("created_at") or ""),
                 # 旧备份无 space_id → ''（global_legacy），绝不猜 Space。
                 str(row.get("space_id") or "").strip(),
+                # 登记时刻原样落回；旧包无此字段留空，下次连接登记。
+                row.get("legacy_registered_at") or None,
             )
             if not values[0] or not values[1] or not values[2]:
                 report["skipped"] += 1
                 continue
             cursor = connection.execute(
                 "INSERT OR IGNORE INTO account_memory_entries "
-                "(id, owner, text, source, tags, created_at, space_id) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                "(id, owner, text, source, tags, created_at, space_id,"
+                " legacy_registered_at) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
                 values,
             )
             if cursor.rowcount:
@@ -3976,10 +4187,25 @@ def _restore_kernel_memory(kernel_memory: Any) -> Dict[str, int]:
                 created_at TEXT NOT NULL, expires_at TEXT,
                 tags TEXT, correlation_id TEXT NOT NULL,
                 access_count INTEGER NOT NULL DEFAULT 0,
-                last_accessed TEXT, provenance TEXT
+                last_accessed TEXT, provenance TEXT,
+                space_id TEXT NOT NULL DEFAULT '',
+                legacy_registered_at TEXT
             );
             """
         )
+        # 存量本机库补列（幂等，只加列不改数据）。
+        _cols = {
+            r[1] for r in connection.execute("PRAGMA table_info(memory_entries)")
+        }
+        if "space_id" not in _cols:
+            connection.execute(
+                "ALTER TABLE memory_entries ADD COLUMN space_id"
+                " TEXT NOT NULL DEFAULT ''"
+            )
+        if "legacy_registered_at" not in _cols:
+            connection.execute(
+                "ALTER TABLE memory_entries ADD COLUMN legacy_registered_at TEXT"
+            )
         for row in rows:
             if not isinstance(row, dict):
                 report["skipped"] += 1
@@ -3995,7 +4221,8 @@ def _restore_kernel_memory(kernel_memory: Any) -> Dict[str, int]:
                 "INSERT OR IGNORE INTO memory_entries "
                 "(key_hash, entry_id, key, value, tier, scope, created_at, "
                 " expires_at, tags, correlation_id, access_count, last_accessed,"
-                " provenance) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                " provenance, space_id, legacy_registered_at)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (
                     key_hash, entry_id, key, value,
                     str(row.get("tier") or "PERSISTENT"),
@@ -4007,6 +4234,8 @@ def _restore_kernel_memory(kernel_memory: Any) -> Dict[str, int]:
                     int(row.get("access_count") or 0),
                     row.get("last_accessed"),
                     row.get("provenance"),
+                    str(row.get("space_id") or "").strip(),
+                    row.get("legacy_registered_at") or None,
                 ),
             )
             if cursor.rowcount:
@@ -4915,7 +5144,7 @@ def import_bundle_for_account(
 # /backup/import；这里绝不碰它）
 # --------------------------------------------------------------------------- #
 
-router = APIRouter(prefix="/v1/accounts", tags=["accounts"])
+router = APIRouter(prefix="/v1/accounts", tags=["accounts"], deprecated=True)
 
 
 class _ExistingImportRequest(BaseModel):

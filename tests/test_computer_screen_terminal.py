@@ -15,7 +15,8 @@ from fastapi.testclient import TestClient
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 INDEX = (ROOT / "ui2-workbench" / "index.html").read_text(encoding="utf-8")
-ADAPTER = (ROOT / "ui2-workbench" / "adapter.js").read_text(encoding="utf-8")
+from _ui2_adapter import adapter_text as _adapter_text
+ADAPTER = _adapter_text()  # index 内嵌段（F-02 旧 fork 已删）
 PNG_1PX = bytes.fromhex(
     "89504e470d0a1a0a0000000d4948445200000001000000010806000000"
     "1f15c4890000000a49444154789c6360000000020001e221bc33000000"
@@ -43,29 +44,34 @@ class MemoryApprovalStore:
 
 
 def _client(tmp_path, *, terminal_enabled=True, real_frame=False):
-    from src.ai.desktop_control.fake_backend import (
-        FakeBrowserBackend, FakeDesktopBackend)
+    from src.computer.backends.fake import FakeComputerBackend
     from src.ai.desktop_control.service import DesktopSessionService
-    from src.ai.desktop_control.terminal import BotTerminalService
+    from src.computer.terminal import BotTerminalService
     from src.gateway.ai_management import GoalViewer
     from src.gateway.desktop_control import build_router
 
     if real_frame:
-        class RealImageDesktopBackend(FakeDesktopBackend):
+        class RealImageDesktopBackend(FakeComputerBackend):
+            is_real_backend = True
             def screenshot(self):
                 return PNG_1PX
         desktop = RealImageDesktopBackend()
-        # 类名含 Fake 会被判非真机；改名模拟真机后端身份
-        desktop.__class__.__name__ = "WindowsDesktopBackend"
     else:
-        desktop = FakeDesktopBackend()
+        desktop = FakeComputerBackend()
+    from src.computer.lease import ComputerLeaseRegistry
+
+    registry = ComputerLeaseRegistry(str(tmp_path / "leases.db"))
+    registry.set_space_desktop_enabled("space-test", True,
+                                       company_id="co-test")
     svc = DesktopSessionService(
         whitelist_check=lambda bot, tool: True,
-        backend_factory=lambda: (desktop, FakeBrowserBackend()),
-        lock_root=tmp_path)
+        backend_factory=lambda: (desktop, FakeComputerBackend()),
+        lock_root=tmp_path, computer_registry=registry)
     store = MemoryApprovalStore()
-    term = BotTerminalService(workflow_store=store,
-                              enabled=lambda: terminal_enabled)
+    term = BotTerminalService(
+        workflow_store=store, enabled=lambda: terminal_enabled,
+        workspace_root=str(tmp_path / 'term-ws'),
+        space_resolver=lambda bot: 'space-test')
     owner = GoalViewer(principal="root", subtree=("root",), is_root=True)
     app = FastAPI()
     app.include_router(build_router(viewer_dependency=lambda: owner,
@@ -81,7 +87,7 @@ def _start_terminal(c, bot="bot-1"):
 
 def test_terminal_flag_default_off_honest(tmp_path, monkeypatch):
     monkeypatch.delenv("JARVIS_BOT_TERMINAL_ENABLED", raising=False)
-    from src.ai.desktop_control.terminal import terminal_enabled
+    from src.computer.terminal import terminal_enabled
 
     assert terminal_enabled() is False
     c, _ = _client(tmp_path, terminal_enabled=False)
@@ -181,7 +187,8 @@ def test_terminal_timeout_and_output_cap(tmp_path):
 def test_screen_stream_honest_409_and_real_frames(tmp_path):
     c, _ = _client(tmp_path)
     sid = c.post("/v1/desktop-control/sessions",
-                 json={"bot_key": "bot-1"}).json()["session"]["session_id"]
+                 json={"bot_key": "bot-1", "space_id": "space-test",
+                       "company_id": "co-test"}).json()["session"]["session_id"]
     r = c.get(f"/v1/desktop-control/sessions/{sid}/screen/stream",
               params={"max_frames": 2, "interval_ms": 200})
     assert r.status_code == 409  # Linux/fake 不造假画面流
@@ -192,7 +199,8 @@ def test_screen_stream_honest_409_and_real_frames(tmp_path):
 
     c2, _ = _client(tmp_path / "b", real_frame=True)
     sid2 = c2.post("/v1/desktop-control/sessions",
-                   json={"bot_key": "bot-1"}).json()["session"]["session_id"]
+                   json={"bot_key": "bot-1", "space_id": "space-test",
+                       "company_id": "co-test"}).json()["session"]["session_id"]
     r = c2.get(f"/v1/desktop-control/sessions/{sid2}/screen/stream",
                params={"max_frames": 2, "interval_ms": 200})
     assert r.status_code == 200, r.text

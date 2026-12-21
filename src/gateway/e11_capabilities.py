@@ -21,7 +21,9 @@ from urllib.parse import urlparse
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel, Field
 
-from ..kernels.identity import _accounts, get_identity_manager
+from src.integrations.connection_center import PROVIDERS as _CONNECTOR_CONTRACT
+
+from ..kernels.identity import get_identity_manager
 from .account_context import (
     AccountContext,
     deny,
@@ -31,7 +33,7 @@ from .account_context import (
 
 logger = logging.getLogger(__name__)
 
-accounts_router = APIRouter(prefix="/v1/accounts", tags=["accounts"])
+accounts_router = APIRouter(prefix="/v1/accounts", tags=["accounts"], deprecated=True)
 privacy_router = APIRouter(prefix="/v1/privacy", tags=["privacy"])
 connection_router = APIRouter(
     prefix="/v1/connection-center", tags=["connection-center"]
@@ -48,90 +50,6 @@ class DeleteAccountRequest(BaseModel):
     erase_data: bool = Field(
         True, description="注销时一并删除个人数据（默认是）"
     )
-
-
-@accounts_router.post("/me/delete-account")
-def delete_my_account(
-    payload: DeleteAccountRequest,
-    # 自助权利：只读成员也能注销自己（confirm+当前密码双重确认）。
-    context: AccountContext = Depends(require_account_principal),
-) -> Dict[str, Any]:
-    """注销自己的账号：删数据（可选）→ 状态置 deleted → 删凭据 → 吊销令牌。
-
-    根账号是账号树锚点，不可自助注销（须先转移/处理整棵树）；
-    仍有下级账号时拒绝，避免下级账号失去管理者。审计/用量账本保留
-    并如实说明（与 account_erasure 口径一致）。
-    """
-    if not payload.confirm:
-        raise deny(
-            400, "ACCOUNT_DELETE_CONFIRM_REQUIRED",
-            "注销账号不可逆，请显式确认（confirm: true）。",
-        )
-    if context.is_root:
-        raise deny(
-            409, _accounts.CODE_DELETE_ROOT_FORBIDDEN,
-            "根账号是账号树锚点，不能自助注销；请先处理整棵账号树。",
-        )
-    if len(context.subtree) > 1:
-        raise deny(
-            409, _accounts.CODE_DELETE_HAS_CHILDREN,
-            "该账号仍有关联的其他账号，请先处理关联账号。",
-        )
-    # 有登录凭据时必须验当前密码：令牌被盗不能静默注销。
-    try:
-        from .auth import resolve_secret_store, verify_credential
-
-        record = resolve_secret_store().credential_for(context.principal)
-    except Exception:  # noqa: BLE001 - 凭据后端不可用时不放行注销
-        record = None
-        raise deny(503, "ACCOUNT_DELETE_UNAVAILABLE", "凭据校验暂不可用，请稍后重试。")
-    if record and not verify_credential(payload.current_password or "", record):
-        raise deny(400, "ACCOUNT_CURRENT_PASSWORD_REJECTED", "当前密码不正确")
-
-    erased: Dict[str, Any] = {}
-    if payload.erase_data:
-        from .account_erasure import erase_my_data
-
-        erased = erase_my_data(context, dry_run=False).get("deleted") or {}
-    manager = get_identity_manager()
-    deleted = manager.delete_own_account(context.principal)
-    if not deleted:
-        raise deny(409, "ACCOUNT_DELETE_FAILED", "账号注销失败，账号状态未变更。")
-    # 删除登录凭据（best-effort，失败如实标注，不假装已删）。
-    credential_removed = False
-    try:
-        from .auth import resolve_secret_store
-
-        credential_removed = bool(
-            resolve_secret_store().remove_credential(context.principal)
-        )
-    except Exception:  # noqa: BLE001
-        logger.warning("delete account: credential removal failed", exc_info=True)
-    manager.record_event(
-        action="account.self_delete",
-        actor=context.principal,
-        target=context.principal,
-        outcome="allowed",
-        details={
-            "erase_data": bool(payload.erase_data),
-            "erased": erased,
-            "credential_removed": credential_removed,
-        },
-    )
-    return {
-        "ok": True,
-        "principal": context.principal,
-        "status": "deleted",
-        "erased": erased,
-        "credential_removed": credential_removed,
-        "retained": {
-            "audit_events": "审计事件保留（只记动作与条数，不记内容）。",
-            "usage_ledger": "用量账本保留（计费与审计记录，不含对话内容）。",
-            "backups": "已生成的备份包内数据随备份保留期自然过期，"
-                       "注销不单独抹除备份包（保留制度待定稿公布）。",
-        },
-        "notice": "账号已注销，当前登录凭据已失效。",
-    }
 
 
 # --------------------------------------------------------------------------- #
@@ -247,15 +165,6 @@ def restore_items(
     )
     result["not_restorable"] = ["conversations", "goals", "employees", "bots"]
     return result
-
-
-@accounts_router.post("/restore/items")
-def restore_items_endpoint(
-    payload: RestoreItemsRequest,
-    # 自助权利：恢复只写本人账号，只读成员亦可。
-    context: AccountContext = Depends(require_account_principal),
-) -> Dict[str, Any]:
-    return restore_items(context, payload)
 
 
 # --------------------------------------------------------------------------- #
@@ -393,33 +302,24 @@ def egress_with_custom(
 # 4. 第三方告知 / 服务商侧吊销 / Key 被吊销发现 / 渠道连接中心
 # --------------------------------------------------------------------------- #
 
-#: 渠道类连接（WhatsApp/Telegram/X）：连接中心条目与撤销路径。
+#: B28：渠道/吊销契约唯一权威是 integrations.connection_center.PROVIDERS；
+#: 此处只派生视图，禁第二份字面登记（守卫 test_patch2_b23_b28）。
 CHANNEL_SERVICES: Dict[str, Dict[str, Any]] = {
-    "whatsapp": {
-        "display_name": "WhatsApp（Twilio Business）",
-        "auth_method": "api_key",
-        "revoke_path": "连接中心撤销删本地凭据；Twilio 侧请在 Twilio 控制台吊销 Auth Token",
-        "provider_revoke_supported": False,
-    },
-    "telegram": {
-        "display_name": "Telegram Bot",
-        "auth_method": "bot_token",
-        "revoke_path": "连接中心撤销删本地凭据并停用渠道；Bot Token 请在 @BotFather 吊销",
-        "provider_revoke_supported": False,
-    },
-    "x": {
-        "display_name": "X（Twitter）",
-        "auth_method": "oauth_authorization_code",
-        "revoke_path": "连接中心撤销删本地凭据；X 侧请在 X 设置的已授权应用中撤销",
-        "provider_revoke_supported": False,
-    },
+    service_id: {
+        "display_name": meta["display_name"],
+        "auth_method": meta["auth_method"],
+        "revoke_path": meta["revoke_path"],
+        "provider_revoke_supported": meta["provider_revoke_supported"],
+    }
+    for service_id, meta in _CONNECTOR_CONTRACT.items()
+    if meta.get("channel")
 }
 
-#: 有官方吊销端点的 OAuth 服务商（尝试服务商侧吊销，失败如实返回）。
+#: 有官方吊销端点的 OAuth 服务商（派生自契约 revoke_url）。
 PROVIDER_REVOKE_URLS: Dict[str, str] = {
-    "google-drive": "https://oauth2.googleapis.com/revoke",
-    "gmail": "https://oauth2.googleapis.com/revoke",
-    "github": "https://api.github.com/applications/{client_id}/grant",
+    service_id: meta["revoke_url"]
+    for service_id, meta in _CONNECTOR_CONTRACT.items()
+    if meta.get("revoke_url")
 }
 
 
@@ -491,13 +391,9 @@ def provider_side_revoke(
     try:
         from src.integrations.connection_center import vault_id_for
 
-        # secret-space-ui 收敛：按条目归属读 vault，不不限域取凭据
-        own = entry.get("ownership") or {}
-        try:
-            raw = center.vault.get(
-                vault_id_for(service_id), space_id=own.get("space_id") or "")
-        except TypeError:  # 旧式注入 vault 无 space_id kwarg
-            raw = center.vault.get(vault_id_for(service_id))
+        # B14 单权威：条目状态/归属以 DB 行为准，vault 只存材料，
+        # 存量 sidecar 不再否决吊销取用。
+        raw = center.vault.get(vault_id_for(service_id))
         token = str(raw or "")
     except Exception:  # noqa: BLE001
         token = ""

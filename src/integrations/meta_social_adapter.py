@@ -16,14 +16,12 @@
 
 from __future__ import annotations
 
-import time
 from typing import Any, Callable, Dict, Optional
 
 from .approval_gate import WriteApprovalGate, decision_approval_checker
 from .base_adapter import (
     AuthType,
     BaseIntegrationAdapter,
-    ConnectionStatus,
     IntegrationConfig,
     IntegrationError,
     IntegrationStatus,
@@ -143,23 +141,9 @@ class MetaSocialAdapter(BaseIntegrationAdapter):
     # ------------------------------------------------------------------
 
     def connect(self) -> bool:
-        self._status = ConnectionStatus.CONNECTING
-        try:
-            self._token()
-        except IntegrationError:
-            self._status = ConnectionStatus.ERROR
-            raise
-        self._status = ConnectionStatus.CONNECTED
-        self._connected_at = time.time()
-        return True
+        return self._connect_via_token()
 
-    def disconnect(self) -> bool:
-        self._status = ConnectionStatus.DISCONNECTED
-        self._vault_cache = None
-        return True
-
-    def is_connected(self) -> bool:
-        return self._status == ConnectionStatus.CONNECTED
+    _disconnect_resets = {"_vault_cache": None}
 
     def get_status(self) -> IntegrationStatus:
         return self._build_status({
@@ -169,12 +153,7 @@ class MetaSocialAdapter(BaseIntegrationAdapter):
             "approval_channel": self._approval_gate.has_channel,
         })
 
-    def test_connection(self) -> bool:
-        try:
-            self._token()
-            return True
-        except Exception:
-            return False
+    _probe_via_token = True
 
     # ------------------------------------------------------------------
     # HTTP plumbing（token 走 access_token 参数是 Graph API 的官方口径；

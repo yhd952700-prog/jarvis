@@ -3,16 +3,51 @@
 聚合，不另起第二套审批账：
 
 * **工作流审批（``workflow_approvals``）是唯一可决账**：列表/汇总/
-  决定全部读 ``src.workflow.store``，决定只走既有
+  决定全部读 ``src.workflow.store`` 并叠 Space membership 门
+  （``approval_space_gate_visible`` 唯一判定，owner/approver 命中
+  不放行跨 Space，root 全见），决定只走既有
   ``WorkflowRuntime.apply_approval_decision``；计数口径只准调用
   ``approvals.pending_approval_count``，不另写一份 SQL/查询。
 * **闸门审批（``apr_*``，``/v1/gate-approvals``）是第二处分散点**：
-  它是进程内内存态（``ApprovalWorkflow``），无 run_id、无 workflow
-  store 行、决定走 ``ProbationGate.decide``/``ApprovalWorkflow``——
-  本面只在注入 ``gate_factory`` 时把它**只读聚合**进列表/汇总
+  未决单已并入唯一账 ``workflow_approvals``（kind='ai_gate'，
+  B21 真收敛：旧 ai_gate_approvals 表迁入后删除；带 space_id），
+  但无 run_id，决定须走
+  ``ProbationGate.decide`` 唯一计数/放权入口——本面只在注入
+  ``gate_factory`` 时把它**只读聚合**进列表/汇总
   （``origin="gate"``，``can_decide=False``），决定仍须走
   ``/v1/gate-approvals``（本面收到 ``apr_*`` 的决定请求一律 409，
-  不假装能批）。未注入 gate 时本面只有工作流账，如实不拼凑。
+  不复制承载员工定位逻辑、不假装能批）。聚合叠加 Space
+  membership 判定：带 space_id 的单仅该 Space 成员可见，账号
+  子树含默认账号不再全见（B-06 泄漏面收敛）。未注入 gate 时本面只有
+  工作流账，如实不拼凑。
+* **五账定版（B-06，工程内定）**：待决唯一权威 =
+  ``workflow_approvals``（唯一带 Space/agent/amount 且被前端
+  审批中心可决读的账；decision_approval / MCP 写流 / integrations
+  闸门已全部汇入此账）；档位与逐项策略权威 = permission_center；
+  其余账不另起待决权威——试用期闸门单已并入 workflow_approvals
+  （kind='ai_gate'，决定入口与计数仍绑 ProbationGate、引擎拒
+  直批，中心只读聚合不双写）、permission_center ``approval_requests``（聊天卡
+  一次性消费/认领语义与 workflow 节点语义不同；已只读聚合进
+  中心 ``origin="permission_center"``/``can_decide=False``，决定
+  仍走 ``/api/v2/approval-requests`` 唯一决定面、本面 409 不
+  双写。可见性 fail-closed：root（PC 唯一决定权威）全见，非
+  root 仅 space 绑单且 membership 命中可见，NULL-space 通用单
+  对非 root 默认不可见——owners 含默认账号不放行跨账号泄漏。
+  通用单写入 Space 回填已落地（backend-five6 分片 D：写面按 bot
+  绑定解析，成员聚合扩至已回填通用单；无绑定 legacy 仍默认不可见）。
+  B21 余账续清（2026-12-21 分片 A）：主机命令单已真并入唯一账
+  ``workflow_approvals``（kind='host_command'，与 workflow 同库；
+  旧 ``host_command_approvals`` 表迁入后 DROP 不双写；决定仍只走
+  ApprovalInterface 指纹/一次性消费/禁自批入口，引擎与 store
+  拒直批 409，本面不聚合不双计）。其余登记转 C 候选（承重证据，
+  不冒充清零）：pc ``approval_requests``+``approval_claims``
+  （聊天卡认领租约状态机，claim+consume 同库 BEGIN IMMEDIATE
+  原子、参数指纹/resource/Space 绑定，拆账破 at-most-once）、
+  pc ``agent_approvals``（逐员工审批策略绑定配置，PK agent_id
+  upsert，非审批实例）、``_sovereignty`` grants（内存短 TTL
+  能力凭据，重启丢 = fail-closed 须重批，故意不持久化，落账
+  即变 fail-open）、常驻规则文件 ``approvals_center_rules.json``
+  （allow-always 站立规则，非审批实例，入账会冒充待决单）。
 * **常驻允许规则（allow-always）不复用主机命令白名单**：
   ``host_command_allowlist`` 是 program/subcommands/arg_patterns
   的命令白名单（Owner 专属、文件型、管“能跑什么”），与审批的
@@ -62,6 +97,7 @@ from fastapi import APIRouter, Body, Depends, Header, HTTPException, Query
 
 from src.workflow.engine import get_workflow_runtime
 from .idempotency import idempotent_response
+from src.common.iso_time import parse_iso_datetime
 from src.workflow.store import (
     APPROVAL_STATUSES,
     TERMINAL_APPROVAL_STATUSES,
@@ -76,7 +112,10 @@ from .approvals import (
     _is_root,
     _owners_for,
     _principal,
+    approval_audit_event,
+    approval_space_gate_visible,
     classify_reversibility,
+    filter_approvals_space_gate,
     pending_approval_count,
 )
 
@@ -255,6 +294,7 @@ def build_router(
     viewer_dependency: Optional[Callable[..., Any]] = None,
     rules_file: Optional[str] = None,
     gate_factory: Optional[Callable[[], Any]] = None,
+    pc_factory: Optional[Callable[[], Any]] = None,
 ) -> APIRouter:
     dependency = viewer_dependency or _no_viewer
     _rules_file = rules_path(rules_file)
@@ -276,6 +316,8 @@ def build_router(
     def _can_decide(approval: Dict[str, Any], viewer: Any) -> bool:
         if _is_root(viewer):
             return True
+        if not approval_space_gate_visible(approval, viewer):
+            return False
         principal = _principal(viewer)
         if not principal:
             return False
@@ -289,7 +331,7 @@ def build_router(
         owners = _owners_for(viewer)
         if approval is None or (
             owners is not None and approval.get("owner_account_id") not in owners
-        ):
+        ) or not approval_space_gate_visible(approval, viewer, owners):
             raise HTTPException(
                 status_code=404,
                 detail={"code": "approval_not_found", "message": f"审批不存在：{approval_id}"},
@@ -309,13 +351,27 @@ def build_router(
             logger.warning("approvals-center gate pending unavailable", exc_info=True)
             return []
         owners = _owners_for(viewer)
-        if owners is not None and not _is_root(viewer):
-            from .ai_management import default_account_id
-
-            if default_account_id() not in owners:
-                return []
         items: List[Dict[str, Any]] = []
         for req in requests or []:
+            # B-06 Space 判定：带 space_id 的单仅成员可见（账号子树
+            # 含默认账号不放行跨 Space）；legacy 单沿旧口径——owners
+            # 含默认账号或 root 才聚合。owners=None 为内部调用全见。
+            req_space = str(getattr(req, "space_id", "") or "")
+            if owners is not None:
+                if req_space:
+                    from src.ai.approval import approval_space_visible
+                    from .space_guard import viewer_space_principals
+
+                    # 第十三批：非 root 祖先不借下属 membership 聚合。
+                    if not approval_space_visible(
+                            req_space,
+                            viewer_space_principals(viewer, owners)):
+                        continue
+                elif not _is_root(viewer):
+                    from .ai_management import default_account_id
+
+                    if default_account_id() not in owners:
+                        continue
             status = getattr(req, "status", None)
             status_value = status.value if status is not None and hasattr(status, "value") else str(status or "pending")
             created = getattr(req, "created_at", None)
@@ -353,9 +409,130 @@ def build_router(
                 "ref_id": "",
                 "superseded_by": "",
                 "risk_level": str(getattr(req, "risk_level", "") or ""),
+                "space_id": req_space or None,
             }
             items.append(item)
         return items
+
+    def _pc_pending(viewer: Any) -> List[Dict[str, Any]]:
+        """只读聚合 PC 待批（approval_requests）；未注入/读失败按空集。
+
+        唯一账仍是 permission_center，本面不写、不决。可见性
+        fail-closed：内部调用（owners=None）与 root 全见（root 是
+        PC 唯一决定权威，聚合即为其处置视图）；非 root 仅
+        space_id 非空且 membership 命中（复用 B-06
+        approval_space_visible 唯一判定），NULL-space 通用单默认
+        不可见——无绑定 legacy 单不聚合给非 root（回填单按成员聚合），
+        owners 含默认账号不放行。过期 pending 不聚合（决定面
+        懒过期语义不变，存量行不删）。
+        """
+        if pc_factory is None:
+            return []
+        try:
+            svc = pc_factory()
+            if svc is None:
+                return []
+            rows = svc.list_approval_requests(status="pending")
+        except Exception:  # noqa: BLE001 - PC 读失败不阻断中心列表
+            logger.warning("approvals-center pc pending unavailable", exc_info=True)
+            return []
+        owners = _owners_for(viewer)
+        root = _is_root(viewer)
+        from datetime import datetime, timezone
+
+        now_iso = datetime.now(timezone.utc).isoformat()
+        items: List[Dict[str, Any]] = []
+        for row in rows or []:
+            expires_at = str(row.get("expires_at") or "")
+            if expires_at and expires_at < now_iso:
+                continue
+            req_space = str(row.get("space_id") or "")
+            if owners is not None and not root:
+                if not req_space:
+                    continue
+                from src.ai.approval import approval_space_visible
+                from .space_guard import viewer_space_principals
+
+                # 第十三批：非 root 祖先不借下属 membership 聚合。
+                if not approval_space_visible(
+                        req_space, viewer_space_principals(viewer, owners)):
+                    continue
+            created_ts = None
+            created_raw = str(row.get("created_at") or "")
+            if created_raw:
+                try:
+                    created_ts = parse_iso_datetime(created_raw).timestamp()
+                except ValueError:
+                    created_ts = None
+            expires_ts = None
+            if expires_at:
+                try:
+                    expires_ts = parse_iso_datetime(expires_at).timestamp()
+                except ValueError:
+                    expires_ts = None
+            items.append({
+                "approval_id": str(row.get("request_id") or ""),
+                "run_id": "",
+                "step_id": "",
+                "node_id": "",
+                "def_id": "",
+                "title": str(row.get("title") or ""),
+                "operation": str(row.get("action") or ""),
+                "reason": str(row.get("detail") or ""),
+                "approvers": [],
+                "status": str(row.get("status") or "pending"),
+                "submitted_by": str(row.get("agent_id") or ""),
+                "owner_account_id": "",
+                "decided_by": "",
+                "comment": "",
+                "created_at": created_ts,
+                "expires_at": expires_ts,
+                "decided_at": None,
+                "kind": str(row.get("category") or "permission"),
+                "proposer": str(row.get("agent_id") or ""),
+                "agent_id": str(row.get("agent_id") or ""),
+                "impact": "",
+                "consequence": "",
+                "targets": [str(row["resource"])] if row.get("resource") else [],
+                "action_text": str(row.get("action") or ""),
+                "origin": "permission_center",
+                "ref_id": str(row.get("request_id") or ""),
+                "superseded_by": "",
+                "risk_level": "reserved" if row.get("reserved") else "",
+                "space_id": req_space or None,
+            })
+        return items
+
+    def _readonly_origin(approval_id: str, viewer: Any) -> Optional[str]:
+        """只读聚合单（gate/PC）命中返回 origin；决定面据此 409。"""
+        if gate_factory is not None and any(
+            str(item.get("approval_id") or "") == approval_id
+            for item in _gate_pending(viewer)
+        ):
+            return "gate"
+        if pc_factory is not None and any(
+            str(item.get("approval_id") or "") == approval_id
+            for item in _pc_pending(viewer)
+        ):
+            return "permission_center"
+        return None
+
+    def _readonly_decide_409(origin: str) -> HTTPException:
+        if origin == "gate":
+            return HTTPException(
+                status_code=409,
+                detail={
+                    "code": "gate_approval_not_decidable_here",
+                    "message": "闸门审批（apr_*）请走 /v1/gate-approvals 决定，本面只做只读聚合",
+                },
+            )
+        return HTTPException(
+            status_code=409,
+            detail={
+                "code": "pc_approval_not_decidable_here",
+                "message": "权限中心审批请走 /api/v2/approval-requests 决定，本面只做只读聚合",
+            },
+        )
 
     def _enrich(approval: Dict[str, Any], viewer: Any, rules: Sequence[Dict[str, Any]]) -> Dict[str, Any]:
         """与 approvals._enrich 同字段 + 中心扩展字段。
@@ -378,7 +555,7 @@ def build_router(
         # 聚合来源另用 origin 字段，绝不覆盖原 source 列。
         source = str(approval.get("origin") or "workflow")
         item["origin"] = source
-        if source == "gate":
+        if source in ("gate", "permission_center"):
             item["run"] = None
         else:
             run = _store().get_run(str(approval.get("run_id") or ""))
@@ -393,42 +570,17 @@ def build_router(
                 }
             else:
                 item["run"] = None
-        matched = _match_rule(rules, approval) if source != "gate" else None
+        matched = (_match_rule(rules, approval)
+                   if source not in ("gate", "permission_center") else None)
         item["matched_rule"] = matched
         item["can_decide"] = (
             approval.get("status") == "pending"
-            and source != "gate"
+            and source not in ("gate", "permission_center")
             and _can_decide(approval, viewer)
         )
         return item
 
-    def _audit_event(
-        action: str,
-        *,
-        principal_id: str,
-        outcome: str,
-        details: Dict[str, Any],
-        correlation_id: str,
-    ) -> Dict[str, Any]:
-        """Write an approvals-center audit event; return whether it landed.
-
-        Delegates to the engine's fail-closed ``_audit`` (Phase 1 item 2):
-        transient failures are retried with backoff, an ultimate failure is
-        escalated to the durable alert file + an ERROR log. These are
-        secondary telemetry (the canonical decided event is fail-closed
-        inside ``apply_approval_decision``), so callers do not branch on
-        the return value — the point is that a failure is no longer a
-        warning-only swallow.
-        """
-        from src.workflow.engine import _audit as _workflow_audit
-
-        return _workflow_audit(
-            action,
-            principal_id=principal_id,
-            outcome=outcome,
-            details=details,
-            correlation_id=correlation_id,
-        )
+    _audit_event = approval_audit_event
 
     def _decide(
         approval_id: str,
@@ -440,17 +592,9 @@ def build_router(
     ) -> Dict[str, Any]:
         # 闸门单（apr_*）只在 gate 聚合里可见、store 里没有：先判 gate，
         # 免得它落进 404（“没有”与“在另一账上不可决”是两回事）。
-        if gate_factory is not None and any(
-            str(item.get("approval_id") or "") == approval_id
-            for item in _gate_pending(viewer)
-        ):
-            raise HTTPException(
-                status_code=409,
-                detail={
-                    "code": "gate_approval_not_decidable_here",
-                    "message": "闸门审批（apr_*）请走 /v1/gate-approvals 决定，本面只做只读聚合",
-                },
-            )
+        readonly = _readonly_origin(approval_id, viewer)
+        if readonly is not None:
+            raise _readonly_decide_409(readonly)
         approval = _require_approval(approval_id, viewer)
         if approval["status"] in TERMINAL_APPROVAL_STATUSES:
             raise HTTPException(
@@ -574,8 +718,10 @@ def build_router(
     @router.get("/summary")
     def center_summary(viewer: Any = Depends(dependency)) -> Dict[str, Any]:
         owners = _owners_for(viewer)
-        pending_count = pending_approval_count(owners)
-        pending = _store().list_approvals(status="pending", owners=owners, limit=200)
+        pending_count = pending_approval_count(owners, viewer)
+        pending = filter_approvals_space_gate(
+            _store().list_approvals(status="pending", owners=owners, limit=200),
+            viewer, owners)
         now = time.time()
         overdue = 0
         soon = 0
@@ -592,7 +738,9 @@ def build_router(
         by_kind: Dict[str, int] = {}
         by_reversibility: Dict[str, int] = {}
         for status in APPROVAL_STATUSES:
-            rows = _store().list_approvals(status=status, owners=owners, limit=200)
+            rows = filter_approvals_space_gate(
+                _store().list_approvals(status=status, owners=owners, limit=200),
+                viewer, owners)
             by_status[status] = len(rows)
             for row in rows:
                 kind = str(row.get("kind") or "workflow")
@@ -604,6 +752,7 @@ def build_router(
             1 for item in pending if _match_rule(rules, item) is not None
         )
         gate_pending = _gate_pending(viewer)
+        pc_pending = _pc_pending(viewer)
         return {
             "pending": pending_count,
             "overdue": overdue,
@@ -614,6 +763,7 @@ def build_router(
             "matched_pending": matched_pending,
             "rules": len(rules),
             "gate_pending": len(gate_pending),
+            "pc_pending": len(pc_pending),
         }
 
     # ── 常驻规则：列出 / 撤销（定义在 /{id} 之前，免得被当成 id）──
@@ -669,13 +819,12 @@ def build_router(
                 _runtime().expire_overdue()
             except Exception:  # noqa: BLE001 - 过期扫描失败不阻断查看
                 logger.exception("approvals-center expire before list failed")
-        approvals = _store().list_approvals(
-            status=status,
-            owners=_owners_for(viewer),
-            run_id=run_id,
-            limit=limit,
-            offset=offset,
-        )
+        owners = _owners_for(viewer)
+        approvals = filter_approvals_space_gate(
+            _store().list_approvals(
+                status=status, owners=owners, run_id=run_id,
+                limit=limit + offset, offset=0),
+            viewer, owners)[offset:offset + limit]
         if kind:
             approvals = [item for item in approvals if str(item.get("kind") or "") == kind]
         rules = _rules()
@@ -683,6 +832,9 @@ def build_router(
         if (status is None or status == "pending") and not run_id and not kind:
             enriched.extend(
                 _enrich(item, viewer, rules) for item in _gate_pending(viewer)
+            )
+            enriched.extend(
+                _enrich(item, viewer, rules) for item in _pc_pending(viewer)
             )
         groups: List[Dict[str, Any]] = []
         by_key: Dict[str, Dict[str, Any]] = {}
@@ -704,7 +856,7 @@ def build_router(
         return {
             "groups": groups,
             "total": len(enriched),
-            "pending": pending_approval_count(_owners_for(viewer)),
+            "pending": pending_approval_count(_owners_for(viewer), viewer),
             "status": status,
         }
 
@@ -718,9 +870,11 @@ def build_router(
         rules = _rules()
         if not rules:
             return {"approved": [], "approved_ids": [], "skipped": [], "matched": 0}
-        pending = _store().list_approvals(
-            status="pending", owners=_owners_for(viewer), limit=200
-        )
+        owners = _owners_for(viewer)
+        pending = filter_approvals_space_gate(
+            _store().list_approvals(
+                status="pending", owners=owners, limit=200),
+            viewer, owners)
         approved: List[Dict[str, Any]] = []
         approved_ids: List[str] = []
         skipped: List[Dict[str, Any]] = []
@@ -809,17 +963,9 @@ def build_router(
         # 403 且不落决定（Hughes 仍可 allow-once 逐件批准）。
         # 规则落盘在决定之前：落盘失败则决定不发生、规则不生效；
         # 决定失败则回滚刚建的规则，不留孤儿常驻规则。
-        if gate_factory is not None and any(
-            str(item.get("approval_id") or "") == approval_id
-            for item in _gate_pending(viewer)
-        ):
-            raise HTTPException(
-                status_code=409,
-                detail={
-                    "code": "gate_approval_not_decidable_here",
-                    "message": "闸门审批（apr_*）请走 /v1/gate-approvals 决定，本面只做只读聚合",
-                },
-            )
+        readonly = _readonly_origin(approval_id, viewer)
+        if readonly is not None:
+            raise _readonly_decide_409(readonly)
         approval = _require_approval(approval_id, viewer)
         if approval["status"] in TERMINAL_APPROVAL_STATUSES:
             raise HTTPException(

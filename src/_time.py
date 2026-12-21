@@ -88,6 +88,53 @@ def utc_now() -> datetime:
     return datetime.now(timezone.utc).replace(tzinfo=None)
 
 
+def utc_now_iso() -> str:
+    """``utc_now().isoformat()`` 唯一出口（naive UTC 口径同 utc_now）。"""
+    return utc_now().isoformat()
+
+
+def utc_now_iso_aware() -> str:
+    """Aware UTC ISO 全精度（``...+00:00``）唯一出口（backend-five15）。
+
+    此前 a2a/a2b/a3m/a3s/tickets/voiceprint/workbench/mcp_client 等
+    各写一份 ``datetime.now(timezone.utc).isoformat()``。与 naive 版
+    :func:`utc_now_iso` 的落盘/上送格式不同，不可混用，故分开登记。
+    """
+    return datetime.now(timezone.utc).isoformat()
+
+
+def utc_now_iso_z() -> str:
+    """Aware UTC ISO 全精度 Z 后缀唯一出口（backend-five15）。"""
+    return utc_now_iso_aware().replace("+00:00", "Z")
+
+
+def utc_now_iso_aware_seconds() -> str:
+    """Aware UTC ISO 秒精度（``...+00:00``）唯一出口（backend-five15）。"""
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+def local_now_iso_ms() -> str:
+    """Local naive ISO with millisecond precision, no tz suffix.
+
+    Sole authority (backend-five16) for the preview_server /
+    tools_local ``_now_iso`` copies. Local-time format differs from
+    every UTC variant above; do not mix.
+    """
+    return time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime()) + (
+        f".{int(time.time() * 1000) % 1000:03d}"
+    )
+
+
+def utc_now_iso_z_seconds() -> str:
+    """Aware UTC ISO 秒精度 Z 后缀唯一出口（backend-five15）。
+
+    与 ``strftime("%Y-%m-%dT%H:%M:%SZ", gmtime())`` 及
+    ``replace(microsecond=0).isoformat().replace("+00:00", "Z")``
+    输出逐字一致。
+    """
+    return utc_now_iso_aware_seconds().replace("+00:00", "Z")
+
+
 def stable_utc_now() -> datetime:
     """``utc_now()`` 的防跳变版本：忽略大幅墙钟改动，按单调时钟推进。
 
@@ -103,4 +150,24 @@ __all__ = [
     "stable_now_epoch",
     "stable_utc_now",
     "utc_now",
+    "utc_now_iso",
+    "utc_now_iso_aware",
+    "utc_now_iso_aware_seconds",
+    "utc_now_iso_z",
+    "utc_now_iso_z_seconds",
 ]
+
+
+def epoch_local_text_or_none(value) -> str | None:
+    """epoch 秒 -> 本地 ``YYYY-MM-DD HH:MM:SS`` 文本唯一出口（backend-five24）。
+
+    gateway.approvals._text_time 与 gateway.workflow._iso 此前逐字
+    复制：None/空串/非法一律回 None，合法值按本地时区格式化
+    （与 UTC 版 iso 出口口径不同，不可混用）。
+    """
+    if value in (None, ""):
+        return None
+    try:
+        return datetime.fromtimestamp(float(value)).strftime("%Y-%m-%d %H:%M:%S")
+    except (TypeError, ValueError, OSError):
+        return None

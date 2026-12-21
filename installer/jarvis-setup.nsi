@@ -34,8 +34,11 @@
 
 !include "MUI2.nsh"
 !include "LogicLib.nsh"
+!include "FileFunc.nsh"
+!include "WordFunc.nsh" ; ${WordFind} 拆 VersionMajor/Minor（86C），缺此 include 裸 makensis 编不过（94C）
+!include "WinMessages.nsh"
 
-Name "Jarvis ${VERSION}"
+Name "Jarvis · 贾维斯 ${VERSION}"
 OutFile "../dist/Jarvis-${VERSION}-Setup.exe"
 InstallDir "D:\Jarvis"
 RequestExecutionLevel admin
@@ -44,20 +47,28 @@ ShowInstDetails show
 ShowUninstDetails show
 
 VIProductVersion "${VERSION}.0"
-VIAddVersionKey "ProductName" "Jarvis"
+; 安装器本体身份三面统一（第八十九批 C，同 ISS [VersionInfo]）：
+; 此前本面 ProductName=Jarvis、FileDescription=Jarvis 版本号 安装器、
+; LegalCopyright=裸公司名且无 OriginalFilename/InternalName，与 ISS
+; 面 Jarvis · 贾维斯/安装程序/Copyright (C) 2026 不一致，资源管理
+; 器属性/SmartScreen/清单工具按下载面看到两个产品，改名后也溯源
+; 不到原文件名。OriginalFilename 取本面自身 OutFile 名。
+VIAddVersionKey "ProductName" "Jarvis · 贾维斯"
 VIAddVersionKey "ProductVersion" "${VERSION}"
 VIAddVersionKey "CompanyName" "LIUHAO GLOBAL"
-VIAddVersionKey "FileDescription" "Jarvis ${VERSION} 安装器"
-VIAddVersionKey "LegalCopyright" "LIUHAO GLOBAL"
+VIAddVersionKey "FileDescription" "Jarvis · 贾维斯 安装程序"
+VIAddVersionKey "LegalCopyright" "Copyright (C) 2026 LIUHAO GLOBAL"
 VIAddVersionKey "FileVersion" "${VERSION}.0"
+VIAddVersionKey "OriginalFilename" "Jarvis-${VERSION}-Setup.exe"
+VIAddVersionKey "InternalName" "Jarvis-Setup"
 
 !define MUI_ABORTWARNING
 !define MUI_ICON "../dist/Jarvis-${VERSION}/assets/jarvis.ico"
 !define MUI_UNICON "../dist/Jarvis-${VERSION}/assets/jarvis.ico"
-!define MUI_WELCOMEPAGE_TITLE "安装 Jarvis ${VERSION}"
-!define MUI_WELCOMEPAGE_TEXT "将把 Jarvis（贾维斯）装到你的电脑上。$\r$\n$\r$\n安装完成后首次启动会弹出设置向导：数据目录 → 管理员账号 → 模型（模型 Key 由你自己填，安装器里没有 Key）。"
-!define MUI_FINISHPAGE_TITLE "Jarvis ${VERSION} 已安装"
-!define MUI_FINISHPAGE_TEXT "安装完成，Jarvis 正在启动。$\r$\n$\r$\n桌面与开始菜单里都有 Jarvis 快捷方式；关窗口后服务驻留托盘继续运行。数据目录默认在 D:\JarvisData，卸载时默认保留。"
+!define MUI_WELCOMEPAGE_TITLE "安装 Jarvis · 贾维斯 ${VERSION}"
+!define MUI_WELCOMEPAGE_TEXT "将把 Jarvis（贾维斯）装到你的电脑上。$\r$\n$\r$\n安装完成后首次启动会弹出设置向导：数据目录 → 管理员账号 → 模型（模型 Key 由你自己填，安装器里没有 Key）。$\r$\n$\r$\n本安装包使用项目自签名证书（签名者：LIUHAO GLOBAL），Windows 可能提示「未知发布者」，点「更多信息」→「仍要运行」即可。安装不会自动导入签名证书、也不静默写信任存储；如需本机信任，装完后主动运行开始菜单「测试证书工具（安装信任）」（/NOSTARTMENU 安装则运行安装目录 signing 下的「信任签名证书.cmd」），核对 SHA-256 指纹并明确确认后才导入当前用户存储。"
+!define MUI_FINISHPAGE_TITLE "Jarvis · 贾维斯 ${VERSION} 已安装"
+!define MUI_FINISHPAGE_TEXT "安装完成。$\r$\n$\r$\n快捷方式按安装选择创建（开始菜单/桌面均可取消）；关窗口后服务驻留托盘继续运行。数据目录默认在 D:\JarvisData，卸载时默认保留。"
 
 !insertmacro MUI_PAGE_WELCOME
 !insertmacro MUI_PAGE_DIRECTORY
@@ -73,6 +84,12 @@ VIAddVersionKey "FileVersion" "${VERSION}.0"
 ; 卸载侧共用下面两个宏拦截；卸载侧另加标志文件校验（见 Uninstall 段）。
 ; 不改变双安装器分工与证书方案，只加护栏。
 Var JarvisGuardDir
+Var JarvisUninstallRegFailed
+Var JarvisLegacyRegDeleteFailed
+; 卸载期登记删除失败（第一百零七批 C，106C 遗留镜像）：原生与旧
+; 32 位两视图跨面登记、双 hive _is1、自启 Run 值哨兵删除逐个
+; 查错误标志，汇总警告+非零退出，不再静默报成功。
+Var JarvisUninstallRegDeleteFailed
 
 !macro JarvisRejectDirExact DIR MSG
   ${If} $JarvisGuardDir == "${DIR}"
@@ -134,98 +151,1039 @@ Var JarvisGuardDir
   !insertmacro JarvisRejectDirExact "$TEMP" "${MSG}"
 !macroend
 
+; ---- 停服宏（第二十三批 C）----
+; 覆盖升级清双引擎三根 / 卸载删整树之前，先用已装 runtime 停掉正在运行的
+; Jarvis（托盘/网关 + 钉版 node sidecar + Go 引擎，src/desktop/stop.py
+; 精确匹配、幂等）：进程在跑时 node.exe/go 二进制被锁，RMDir /r 静默
+; 失败、File /r 撞锁，新旧混跑或半装。无旧装（首装）跳过；停不干净
+; fail-closed 中止（尚未改动任何文件），不带锁硬清。同 ISS
+; CloseApplications + 卸载 stop 口径。调用前须 SetOutPath "$INSTDIR"
+; （-m src.desktop 以安装根为 cwd 找包）。
+!macro JarvisStopRunning MSG
+  ${If} ${FileExists} "$INSTDIR\runtime\python.exe"
+    nsExec::ExecToLog '"$INSTDIR\runtime\python.exe" -m src.desktop stop --root "$INSTDIR" --timeout 10'
+    Pop $0
+    ${If} $0 != 0
+      MessageBox MB_ICONSTOP "${MSG}"
+      Abort
+    ${EndIf}
+  ${EndIf}
+!macroend
+
+; ---- 跨面第二份安装冲突宏（第二十五批 C）----
+; 与 ISS ConflictingInstallDir / Install-Jarvis.ps1 Assert-NoSecondCopy
+; 同口径：四安装面共用同一登记集——ISS 卸载键 {GUID}_is1 的
+; InstallLocation（HKCU/HKLM）+ LIUHAO GLOBAL\Jarvis 的 InstallDir
+; （本面写 HKLM、zip/ISS 写 HKCU）。登记目录存在且与 $INSTDIR 不同
+; （含互为子目录）即拒绝：再装一份会覆盖快捷方式/自启/卸载登记，
+; 另一份变孤儿。目录页与 Section 双设防（静默 /D= 不走目录页），
+; Section 内在停服/清根/解压之前拒绝，零改动；同目录升级放行，
+; .onInit 默认先沿用登记位置。
+Var JarvisExistingDir
+Var JarvisTargetDir
+
+!macro JarvisCheckRegistered ROOT KEY VALUE
+  ReadRegStr $JarvisExistingDir ${ROOT} "${KEY}" "${VALUE}"
+  ${If} $JarvisExistingDir != ""
+    ; 去尾随反斜杠后比较（ISS InstallLocation 常带尾斜杠），
+    ; 盘根长度 3 不动；NSIS 字符串比较大小写不敏感，同 Windows 规则。
+    StrLen $R1 $JarvisExistingDir
+    ${If} $R1 > 3
+      StrCpy $R2 $JarvisExistingDir 1 -1
+      ${If} $R2 == "\"
+        IntOp $R1 $R1 - 1
+        StrCpy $JarvisExistingDir $JarvisExistingDir $R1
+      ${EndIf}
+    ${EndIf}
+    ${If} $JarvisExistingDir != $JarvisTargetDir
+    ${AndIf} ${FileExists} "$JarvisExistingDir\*.*"
+      MessageBox MB_ICONSTOP "这台机器上已经安装了贾维斯：$JarvisExistingDir$\r$\n同一台机器只能有一份副本，再装到 $INSTDIR 会覆盖快捷方式/自启/卸载登记，另一份会失去卸载入口。$\r$\n未改动任何文件。请二选一：$\r$\n  1) 升级 / 修复：把程序目录改回上面的路径（默认即沿用）；$\r$\n  2) 换位置：先卸载现有副本（或删除该残留目录），再安装到 $INSTDIR。"
+      Abort
+    ${EndIf}
+  ${EndIf}
+!macroend
+
+!macro JarvisRejectSecondCopy
+  StrCpy $JarvisTargetDir $INSTDIR
+  StrLen $R1 $JarvisTargetDir
+  ${If} $R1 > 3
+    StrCpy $R2 $JarvisTargetDir 1 -1
+    ${If} $R2 == "\"
+      IntOp $R1 $R1 - 1
+      StrCpy $JarvisTargetDir $JarvisTargetDir $R1
+    ${EndIf}
+  ${EndIf}
+  !insertmacro JarvisCheckRegistered HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\{8F2B9C1E-4C0D-4A57-9D2E-6B1C3A5E7F90}_is1" "InstallLocation"
+  !insertmacro JarvisCheckRegistered HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\{8F2B9C1E-4C0D-4A57-9D2E-6B1C3A5E7F90}_is1" "InstallLocation"
+  !insertmacro JarvisCheckRegistered HKLM "Software\LIUHAO GLOBAL\Jarvis" "InstallDir"
+  !insertmacro JarvisCheckRegistered HKCU "Software\LIUHAO GLOBAL\Jarvis" "InstallDir"
+  ; 本面 HKLM Uninstall\Jarvis 登记同查（第四十三批 C）：LIUHAO
+  ; 登记已失而卸载键仍指向另一份现存副本时，第二份安装会覆盖其
+  ; 卸载入口致孤儿。
+  !insertmacro JarvisCheckRegistered HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis" "InstallLocation"
+  ; 旧 32 位视图登记同查（第七十七批 C）：本面此前未切
+  ; SetRegView 64，旧 NSI 装的 HKLM 登记全在 WOW6432Node；
+  ; 只查原生视图会漏掉那份现存副本、装出第二份。查完恢复
+  ; 64 位视图（Abort 时进程即退，无须恢复）。
+  SetRegView 32
+  !insertmacro JarvisCheckRegistered HKLM "Software\LIUHAO GLOBAL\Jarvis" "InstallDir"
+  !insertmacro JarvisCheckRegistered HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis" "InstallLocation"
+  SetRegView 64
+!macroend
+
+; .onInit 沿用登记位置：登记目录三件齐全才沿用（防盲目沿用错装进
+; 数据目录的旧值，历史教训）；不齐全不沿用，但冲突宏仍会挡住
+; 装到别处，用户改回登记目录修复或先卸载/删残留。
+!macro JarvisAdoptIfValid ROOT KEY VALUE
+  ReadRegStr $R0 ${ROOT} "${KEY}" "${VALUE}"
+  ${If} $R0 != ""
+    ${If} ${FileExists} "$R0\src\__init__.py"
+    ${AndIf} ${FileExists} "$R0\runtime\pythonw.exe"
+      ; 前端标志任一即可：旧安装只有 console\index.html（外部兼容
+      ; 识别保留），新安装以 ui2-workbench\index.html 为标志
+      ; （console 退役步3 原子批，必备清单已去 console 项）。
+      ${If} ${FileExists} "$R0\ui2-workbench\index.html"
+      ${OrIf} ${FileExists} "$R0\console\index.html"
+        StrCpy $INSTDIR $R0
+        Return
+      ${EndIf}
+    ${EndIf}
+  ${EndIf}
+!macroend
+
+
+; ---- 写盘前预检（第二十六批 C，同 ISS PrepareToInstall）----
+; 路径长：INSTDIR + 1 + 包内最深相对路径（ISS MaxPayloadPathLen 默认
+; 160）不得超过 259，否则复制中途失败半装。保留名/尾点尾空格段：
+; Win32 会静默改名或报英文错误，须在停服/清根/解压前中文拒绝
+; （ISS DirNameIssue 同集 CON/PRN/AUX/NUL/COM1-9/LPT1-9）。
+Var JarvisSetupMutexHandle
+Var JarvisDataDirOpt
+Var JarvisBackupRootOpt
+Var JarvisDataArg
+Var JarvisBackupArg
+Var JarvisLaunchArg
+Var JarvisDesktopArg
+Var JarvisStartMenuArg
+Var JarvisInstDirOpt
+
+Function JarvisCheckInstDirLength
+  StrLen $R0 $INSTDIR
+  IntOp $R0 $R0 + 161
+  ${If} $R0 > 259
+    MessageBox MB_ICONSTOP "安装路径过长：$INSTDIR$\r$\n包内最深文件路径加上当前目录超过 Windows 的 260 个字符上限，安装会在中途失败。$\r$\n未改动任何文件；请改选更短的目录（例如 D:\Jarvis）。"
+    Abort
+  ${EndIf}
+FunctionEnd
+
+Function JarvisCheckDirName
+  StrCpy $JarvisGuardDir $INSTDIR
+  StrLen $R9 $JarvisGuardDir
+  StrCpy $R8 3
+  JarvisDirNameSegmentLoop:
+    ${If} $R8 > $R9
+      Return
+    ${EndIf}
+    StrCpy $R7 $R8
+    JarvisDirNameScanLoop:
+      ${If} $R7 >= $R9
+        Goto JarvisDirNameSegmentDone
+      ${EndIf}
+      StrCpy $R6 $JarvisGuardDir 1 $R7
+      ${If} $R6 == "\"
+        Goto JarvisDirNameSegmentDone
+      ${EndIf}
+      IntOp $R7 $R7 + 1
+      Goto JarvisDirNameScanLoop
+    JarvisDirNameSegmentDone:
+    IntOp $R6 $R7 - $R8
+    ${If} $R6 > 0
+      StrCpy $R5 $JarvisGuardDir $R6 $R8
+      StrCpy $R4 $R5 1 -1
+      ${If} $R4 == "."
+      ${OrIf} $R4 == " "
+        MessageBox MB_ICONSTOP "安装路径不可用：$INSTDIR$\r$\n目录段「$R5」以点或空格结尾，Windows 会自动去掉，记录的路径会对不上。$\r$\n未改动任何文件；请改选普通目录名（例如 D:\Jarvis）。"
+        Abort
+      ${EndIf}
+      ; 段名主干（第一个点之前）查保留设备名
+      StrCpy $R3 $R5
+      StrCpy $R2 0
+      JarvisDirNameStemLoop:
+        ${If} $R2 >= $R6
+          Goto JarvisDirNameStemDone
+        ${EndIf}
+        StrCpy $R4 $R5 1 $R2
+        ${If} $R4 == "."
+          StrCpy $R3 $R5 $R2
+          Goto JarvisDirNameStemDone
+        ${EndIf}
+        IntOp $R2 $R2 + 1
+        Goto JarvisDirNameStemLoop
+      JarvisDirNameStemDone:
+      ${If} $R3 == "CON"
+      ${OrIf} $R3 == "PRN"
+      ${OrIf} $R3 == "AUX"
+      ${OrIf} $R3 == "NUL"
+      ${OrIf} $R3 == "COM1"
+      ${OrIf} $R3 == "COM2"
+      ${OrIf} $R3 == "COM3"
+      ${OrIf} $R3 == "COM4"
+      ${OrIf} $R3 == "COM5"
+      ${OrIf} $R3 == "COM6"
+      ${OrIf} $R3 == "COM7"
+      ${OrIf} $R3 == "COM8"
+      ${OrIf} $R3 == "COM9"
+      ${OrIf} $R3 == "LPT1"
+      ${OrIf} $R3 == "LPT2"
+      ${OrIf} $R3 == "LPT3"
+      ${OrIf} $R3 == "LPT4"
+      ${OrIf} $R3 == "LPT5"
+      ${OrIf} $R3 == "LPT6"
+      ${OrIf} $R3 == "LPT7"
+      ${OrIf} $R3 == "LPT8"
+      ${OrIf} $R3 == "LPT9"
+        MessageBox MB_ICONSTOP "安装路径不可用：$INSTDIR$\r$\n目录段「$R5」是 Windows 保留设备名，不能用作目录名。$\r$\n未改动任何文件；请改选普通目录名（例如 D:\Jarvis）。"
+        Abort
+      ${EndIf}
+    ${EndIf}
+    IntOp $R8 $R7 + 1
+    Goto JarvisDirNameSegmentLoop
+FunctionEnd
+
+; 并发互斥单一实现（第二十六批 C 安装侧、第二十八批 C 扩到卸载侧，
+; 与 ISS SETUP_MUTEX_GLOBAL/LOCAL、Install-Jarvis.ps1
+; Enter-SetupMutex 同名）：安装/升级/卸载只有一个能继续，第二个零
+; 改动退出，避免竞态清根/删树/写登记。Global 拿不到权限时退回
+; Local（同 ISS）。句柄保留到进程退出由系统回收；收尾 PS1 以
+; -SetupMutexHeld 声明已持锁，不自撞。
+!macro JarvisAcquireSetupMutex
+  System::Call 'kernel32::CreateMutexW(i 0, i 0, w "Global\JarvisSetup-{8F2B9C1E-4C0D-4A57-9D2E-6B1C3A5E7F90}") i .r0'
+  System::Call 'kernel32::GetLastError() i .r1'
+  ${If} $0 == 0
+    System::Call 'kernel32::CreateMutexW(i 0, i 0, w "Local\JarvisSetup-{8F2B9C1E-4C0D-4A57-9D2E-6B1C3A5E7F90}") i .r0'
+    System::Call 'kernel32::GetLastError() i .r1'
+  ${EndIf}
+  StrCpy $JarvisSetupMutexHandle $0
+  ${If} $1 == 183
+    MessageBox MB_ICONSTOP "另一个安装/升级/卸载正在进行，请稍候。$\r$\n未改动任何文件。"
+    Abort
+  ${EndIf}
+!macroend
+
+Function un.onInit
+  ; 注册表视图（第七十七批 C）：NSIS 桩是 32 位，默认 HKLM
+  ; 读写落 WOW6432Node，与 ISS 面（64 位安装模式）/zip 面
+  ; （64 位 PowerShell）的原生登记互相看不见——第二份守卫、
+  ; 沿用、卸载清理全盲。产品 x64-only，本面全程原生 64 位
+  ; 视图；旧 32 位视图登记在守卫/沿用/清理处同目录守卫下
+  ; 显式查清（SetRegView 32 段），查清后恢复 64。
+  SetRegView 64
+  !insertmacro JarvisAcquireSetupMutex
+FunctionEnd
+
 Function .onInit
-  ; 无 D 盘时安装目录回退到 %LOCALAPPDATA%\Programs\Jarvis（与 Install-Jarvis.ps1 同口径）
+  SetRegView 64
+  !insertmacro JarvisAcquireSetupMutex
+  ; 显式数据/备份目录命令行（第五十三批 C，同 ISS /DATA= /BACKUPS=
+  ; 与 zip PS1 -DataDir/-BackupRoot）：此前 NSI 面两者都不解析，静默
+  ; 安装无法选数据目录、盖章备份根也无法单次覆盖，换面即丢选择权。
+  ; 解析后拼成参数串，预检与收尾两次 PS1 调用同享（只传一处会预检
+  ; 一个目录、装进另一个）；合法性/沿用老数据判定在 PS1 单一权威。
+  ${GetOptions} $CMDLINE "/DATA=" $JarvisDataDirOpt
+  ClearErrors
+  ${GetOptions} $CMDLINE "/BACKUPS=" $JarvisBackupRootOpt
+  ClearErrors
+  StrCpy $JarvisDataArg ""
+  ${If} $JarvisDataDirOpt != ""
+    StrCpy $JarvisDataArg ' -DataDir "$JarvisDataDirOpt"'
+  ${EndIf}
+  StrCpy $JarvisBackupArg ""
+  ${If} $JarvisBackupRootOpt != ""
+    StrCpy $JarvisBackupArg ' -BackupRoot "$JarvisBackupRootOpt"'
+  ${EndIf}
+  ; 静默安装不拉起 GUI（同 ISS [Run] skipifsilent）：此前 /S 静默装
+  ; 完仍由收尾 PS1 弹托盘/向导，无人值守场景被挂住/留孤儿进程。
+  StrCpy $JarvisLaunchArg ""
+  ${If} ${Silent}
+    StrCpy $JarvisLaunchArg " -NoLaunch"
+  ${EndIf}
+  ; 桌面链/启动显式 opt-out（第五十五批 C，同 ISS desktopicon/
+  ; launchnow 任务取消与 zip PS1 -NoDesktopShortcut/-NoLaunch）：
+  ; 此前 NSI 面两者都无开关——桌面链由收尾 PS1 无条件创建（用户
+  ; 删掉的桌面链每次升级重建），非静默脚本安装也无法抑制启动。
+  ; GetOptions 精确旗标判定：值须为空串，/NODESKTOPFOO 这类带
+  ; 后缀的写法值非空不命中；旗标须放在 /D= 之前（/D= 按约定
+  ; 是末参，其后整段都是目录值）。
+  StrCpy $JarvisDesktopArg ""
+  ${GetOptions} $CMDLINE "/NODESKTOP" $R0
+  ${IfNot} ${Errors}
+  ${AndIf} $R0 == ""
+    StrCpy $JarvisDesktopArg " -NoDesktopShortcut"
+  ${EndIf}
+  ClearErrors
+  ${GetOptions} $CMDLINE "/NOLAUNCH" $R0
+  ${IfNot} ${Errors}
+  ${AndIf} $R0 == ""
+    StrCpy $JarvisLaunchArg " -NoLaunch"
+  ${EndIf}
+  ClearErrors
+  ; 开始菜单显式 opt-out（第五十六批 C，同 ISS AllowNoIcons 的
+  ; /NOICONS 与 zip PS1 -NoStartMenuShortcut）：此前 NSI 面无开
+  ; 关，开始菜单顶层链与 Jarvis 组链由收尾 PS1 无条件重建，
+  ; 用户在 ISS 面取消开始菜单后换面覆盖即被重建。精确旗标判
+  ; 定同 /NODESKTOP，旗标须在 /D= 之前。
+  StrCpy $JarvisStartMenuArg ""
+  ${GetOptions} $CMDLINE "/NOSTARTMENU" $R0
+  ${IfNot} ${Errors}
+  ${AndIf} $R0 == ""
+    StrCpy $JarvisStartMenuArg " -NoStartMenuShortcut"
+  ${EndIf}
+  ClearErrors
+  ; 显式程序目录 /D= 优先（第五十四批 C，同 ISS /DIR= 与 zip PS1
+  ; -InstallDir）：NSIS 原生 /D= 本应定 $INSTDIR，但下方沿用登记
+  ; （命中即 Return）与无 D 盘回退都无条件改写 $INSTDIR，静默
+  ; /S /D=E:\Jarvis 此前被静默吞掉、装进登记/默认目录，第二份
+  ; 守卫也看不到请求目录。/D= 按 NSIS 约定是最后一个参数、值不
+  ; 加引号且可含空格，故取最后一个 " /D=" 之后的整段余串（不用
+  ; GetOptions，它会在空格处截断带空格路径）；显式值在此定版后
+  ; 直接 Return 跳过沿用/回退，危险目录/第二份仍由 Section 内
+  ; JarvisGuardInstDir + JarvisRejectSecondCopy 零改动拒绝。
+  StrCpy $JarvisInstDirOpt ""
+  StrCpy $R6 $CMDLINE 3
+  ${If} $R6 == "/D="
+    StrCpy $JarvisInstDirOpt $CMDLINE "" 3
+  ${EndIf}
+  StrLen $R9 $CMDLINE
+  StrCpy $R8 0
+  JarvisInstDirScan:
+    StrCpy $R6 $CMDLINE 4 $R8
+    ${If} $R6 == " /D="
+      IntOp $R5 $R8 + 4
+      StrCpy $JarvisInstDirOpt $CMDLINE "" $R5
+    ${EndIf}
+    IntOp $R8 $R8 + 1
+    ${If} $R8 < $R9
+      Goto JarvisInstDirScan
+    ${EndIf}
+  JarvisInstDirTrim:
+    StrCpy $R6 $JarvisInstDirOpt 1 -1
+    ${If} $R6 == " "
+      StrLen $R5 $JarvisInstDirOpt
+      IntOp $R5 $R5 - 1
+      StrCpy $JarvisInstDirOpt $JarvisInstDirOpt $R5
+      Goto JarvisInstDirTrim
+    ${EndIf}
+  ${If} $JarvisInstDirOpt != ""
+    StrCpy $INSTDIR $JarvisInstDirOpt
+    Return
+  ${EndIf}
+  ; 先沿用任一安装面登记的有效安装位置（第二十五批 C）：本面 HKLM
+  ; InstallDir、zip/ISS 的 HKCU InstallDir、ISS 卸载键 InstallLocation
+  ; 双 hive，任一三件齐全即默认同目录升级。必须在无 D 盘回退之前，
+  ; 否则 D 盘消失时回退 %LOCALAPPDATA% 会装出第二份。
+  !insertmacro JarvisAdoptIfValid HKLM "Software\LIUHAO GLOBAL\Jarvis" "InstallDir"
+  !insertmacro JarvisAdoptIfValid HKCU "Software\LIUHAO GLOBAL\Jarvis" "InstallDir"
+  !insertmacro JarvisAdoptIfValid HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\{8F2B9C1E-4C0D-4A57-9D2E-6B1C3A5E7F90}_is1" "InstallLocation"
+  !insertmacro JarvisAdoptIfValid HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\{8F2B9C1E-4C0D-4A57-9D2E-6B1C3A5E7F90}_is1" "InstallLocation"
+  ; 本面 HKLM Uninstall\Jarvis 登记同沿用（第四十四批 C）：43C 守卫
+  ; 已查此键，沿用面不查则 LIUHAO/_is1 登记已失时默认不沿用现存
+  ; 副本、守卫又拒异目录，升级被卡死。
+  !insertmacro JarvisAdoptIfValid HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis" "InstallLocation"
+  ; 旧 32 位视图登记同沿用（第七十七批 C）：旧 NSI 装的 HKLM
+  ; 登记只在 WOW6432Node，原生视图查不到即默认不沿用、守卫
+  ; 又拒异目录，升级被卡死。沿用命中时宏内 Return 跳过下方
+  ; 恢复行，.onVerifyInstDir 与 Section 段首再切 64 兜底。
+  SetRegView 32
+  !insertmacro JarvisAdoptIfValid HKLM "Software\LIUHAO GLOBAL\Jarvis" "InstallDir"
+  !insertmacro JarvisAdoptIfValid HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis" "InstallLocation"
+  SetRegView 64
+  ; 无登记有效安装：无 D 盘时回退 %LOCALAPPDATA%\Programs\Jarvis
+  ; （与 Install-Jarvis.ps1 同口径），否则默认 D:\Jarvis。
   System::Call 'kernel32::GetDriveType(t "D:\") i .r0'
   ${If} $0 == 1
     StrCpy $INSTDIR "$LOCALAPPDATA\Programs\Jarvis"
-    Return
+  ${Else}
+    StrCpy $INSTDIR "D:\Jarvis"
   ${EndIf}
-  ; 注册表旧 InstallDir 只有确为有效安装（三件齐全）时才沿用，否则回退默认 D:\Jarvis。
-  ; 0.8.0 真机首装失败的根因之一：InstallDirRegKey 会盲目沿用旧值（包括曾被错装进
-  ; 数据目录 D:\JarvisData 的旧值）；不再使用该指令，改手动校验。
-  ReadRegStr $R0 HKLM "Software\LIUHAO GLOBAL\Jarvis" "InstallDir"
-  ${If} $R0 != ""
-    IfFileExists "$R0\src\__init__.py" 0 invalid_old_dir
-    IfFileExists "$R0\runtime\pythonw.exe" 0 invalid_old_dir
-    IfFileExists "$R0\console\index.html" 0 invalid_old_dir
-    StrCpy $INSTDIR $R0
-    Return
-  ${EndIf}
-  invalid_old_dir:
-  StrCpy $INSTDIR "D:\Jarvis"
 FunctionEnd
 
 Function .onVerifyInstDir
+  ; 沿用旧 32 位登记命中时 .onInit 可能停在 32 位视图，目录页
+  ; 守卫前先恢复原生视图（第七十七批 C）。
+  SetRegView 64
   ; 程序目录绝不能是数据目录（与 Install-Jarvis.ps1 的同名保护同口径），
   ; 也不能是盘根/系统目录/用户目录根：在解压之前拦住，避免程序文件被
   ; 解进危险目录、卸载时 RMDir /r 递归删整树（AUDIT2 A2-04）。
   !insertmacro JarvisGuardInstDir "不能把 Jarvis 装到这个目录：$INSTDIR$\r$\n它可能是数据目录（D:\JarvisData）、盘根、系统目录或用户目录根，卸载时会递归删除整个目录。$\r$\n请选一个专用目录（默认 D:\Jarvis）；数据目录仍为 D:\JarvisData，不会被删除。"
+  Call JarvisCheckDirName
+  Call JarvisCheckInstDirLength
+  ; 已有另一份安装时改选异目录当场拒绝（第二十五批 C），不进解压。
+  !insertmacro JarvisRejectSecondCopy
 FunctionEnd
 
 Section "Jarvis 程序文件" SecMain
+  SetRegView 64
+  ; 双引擎三根覆盖升级前整根清空（第二十一批 C，同 ISS [InstallDelete]）：
+  ; File /r 只覆盖新清单里的文件，新版已删除的旧 TS 核心/旧 Go 二进制/
+  ; runtime-node 多余件不清就会残留与新版混跑，组装门精确集破功。
+  ; 递归删前先过目录护栏：静默安装 /D= 不走目录页 .onVerifyInstDir，
+  ; 不能让清根成为绕过护栏删危险目录的通道。程序目录无用户数据。
+  !insertmacro JarvisGuardInstDir "不能把 Jarvis 装到这个目录：$INSTDIR$\r$\n它可能是数据目录（D:\JarvisData）、盘根、系统目录或用户目录根。$\r$\n请选一个专用目录（默认 D:\Jarvis）；数据目录仍为 D:\JarvisData，不会被删除。"
+  ; 跨面第二份冲突在停服/清根/解压前拒绝（第二十五批 C，零改动）：
+  ; 静默 /D= 不走目录页，这里是唯一设防入口。
+  !insertmacro JarvisRejectSecondCopy
+  ; 写盘前预检（第二十六批 C，同 ISS PrepareToInstall）：保留名/
+  ; 路径长/磁盘空间（400 MB，同 ISS NEEDED_MB）在停服/清根/解压前
+  ; 判定，拒绝时零改动——空间不足时绝不先清根再解压中途失败。
+  Call JarvisCheckDirName
+  Call JarvisCheckInstDirLength
+  ${DriveSpace} "$INSTDIR" "/D=F /S=M" $R0
+  ${If} $R0 < 400
+    MessageBox MB_ICONSTOP "磁盘空间不足：安装大约需要 400 MB，所选目录 $INSTDIR 所在盘当前只剩 $R0 MB。$\r$\n未改动任何文件；请清理空间或改选其他目录后重试。"
+    Abort
+  ${EndIf}
+  ; 数据目录预检（第二十七批 C，补第二十六批剩余；第二十八批 C
+  ; 同享降级守卫与架构/OS 环境预检，口径在 PS1 单一权威）：数据目录解析
+  ; （data-dir.txt marker → 注册表 DataDir → 默认）与全套写盘前预检
+  ; （数据护栏/路径长/可写/数据盘 100 MB/备份根）只在
+  ; Install-Jarvis.ps1 一处实现，NSIS 不重写一份以免口径漂移。把
+  ; 收尾 PS1 与版本真源临时抽到 $PLUGINSDIR 先跑 -PreflightOnly，
+  ; 失败在停服/清根/解压前中止零改动——此前数据目录不安全/数据盘
+  ; 满时先清根解压、收尾才拒绝，旧版已毁且半装。同 ISS
+  ; PrepareToInstall / zip PS1 写盘前预检口径。
+  InitPluginsDir
+  SetOutPath "$PLUGINSDIR\jarvis-preflight"
+  File "../dist/Jarvis-${VERSION}/Install-Jarvis.ps1"
+  SetOutPath "$PLUGINSDIR\jarvis-preflight\src"
+  File "../dist/Jarvis-${VERSION}/src/version.py"
+  nsExec::ExecToLog 'powershell -NoProfile -ExecutionPolicy Bypass -File "$PLUGINSDIR\jarvis-preflight\Install-Jarvis.ps1" -SkipCopy -PreflightOnly -SetupMutexHeld -InstallDir "$INSTDIR"$JarvisDataArg$JarvisBackupArg'
+  Pop $0
+  ${If} $0 != 0
+    MessageBox MB_ICONSTOP "安装已中止：写盘前预检未通过（Install-Jarvis.ps1 -PreflightOnly 返回 $0，原因见上方日志）。$\r$\n未改动任何文件，现有安装不受影响；请按日志提示处理（数据目录/磁盘空间/目录权限）后重试。"
+    Abort
+  ${EndIf}
+  SetOutPath "$INSTDIR"
+  !insertmacro JarvisStopRunning "安装已中止：正在运行的贾维斯未能停干净（src.desktop stop 返回 $0），继续覆盖会撞锁半装。$\r$\n未改动任何文件；请先退出托盘图标里的贾维斯，再重新运行安装包。"
+  ; 覆盖清根集与 ISS [InstallDelete] / Install-Jarvis.ps1 同集（第二十四批 C）：
+  ; 只清双引擎三根时，旧 console\assets 哈希件、ui2-workbench 旧件与
+  ; config 旧配置（production.yaml 等）会残留与新版混跑。程序目录无用户数据。
+  RMDir /r "$INSTDIR\console\assets"
+  RMDir /r "$INSTDIR\ui2-workbench"
+  RMDir /r "$INSTDIR\config\production"
+  RMDir /r "$INSTDIR\config\external_anchor"
+  Delete "$INSTDIR\config\production.yaml"
+  Delete "$INSTDIR\config\docker.env"
+  Delete "$INSTDIR\config\*.lock"
+  RMDir /r "$INSTDIR\sidecar"
+  RMDir /r "$INSTDIR\go-engine"
+  RMDir /r "$INSTDIR\runtime-node"
+  RMDir /r "$INSTDIR\runtime-restic"
   SetOutPath "$INSTDIR"
   File /r "../dist/Jarvis-${VERSION}/*.*"
+  ; 核对用 LogicLib 结构化判定（第六十六批 C）：此前 IfFileExists +2
+  ; 相对跳转存在时跳过弹窗正落 Abort、缺失时弹窗后也 Abort，解压后
+  ; 必中止、收尾永不执行；相对跳转落点靠数指令，禁用。
   ; REQUIRED-FILES-CHECK-BEGIN（与 src/desktop/diagnostics.py 的 _INSTALL_REQUIRED_ENTRIES 逐项一致；改动须同步四处，见 tests/test_installer_required_files.py）
-  IfFileExists "$INSTDIR\src\__init__.py" +2 0
-  MessageBox MB_ICONSTOP "安装不完整：缺少 src/__init__.py。$\r$\n请用同一个安装包重新安装；若杀毒软件隔离过文件，先从隔离区恢复。"
-  Abort
-  IfFileExists "$INSTDIR\src\gateway\__init__.py" +2 0
-  MessageBox MB_ICONSTOP "安装不完整：缺少 src/gateway/__init__.py。$\r$\n请用同一个安装包重新安装；若杀毒软件隔离过文件，先从隔离区恢复。"
-  Abort
-  IfFileExists "$INSTDIR\src\desktop\__init__.py" +2 0
-  MessageBox MB_ICONSTOP "安装不完整：缺少 src/desktop/__init__.py。$\r$\n请用同一个安装包重新安装；若杀毒软件隔离过文件，先从隔离区恢复。"
-  Abort
-  IfFileExists "$INSTDIR\config\logging.yaml" +2 0
-  MessageBox MB_ICONSTOP "安装不完整：缺少 config/logging.yaml。$\r$\n请用同一个安装包重新安装；若杀毒软件隔离过文件，先从隔离区恢复。"
-  Abort
-  IfFileExists "$INSTDIR\Jarvis.bat" +2 0
-  MessageBox MB_ICONSTOP "安装不完整：缺少 Jarvis.bat。$\r$\n请用同一个安装包重新安装；若杀毒软件隔离过文件，先从隔离区恢复。"
-  Abort
-  IfFileExists "$INSTDIR\runtime\python.exe" +2 0
-  MessageBox MB_ICONSTOP "安装不完整：缺少 runtime/python.exe。$\r$\n请用同一个安装包重新安装；若杀毒软件隔离过文件，先从隔离区恢复。"
-  Abort
-  IfFileExists "$INSTDIR\runtime\pythonw.exe" +2 0
-  MessageBox MB_ICONSTOP "安装不完整：缺少 runtime/pythonw.exe。$\r$\n请用同一个安装包重新安装；若杀毒软件隔离过文件，先从隔离区恢复。"
-  Abort
-  IfFileExists "$INSTDIR\scripts\jarvis_desktop.py" +2 0
-  MessageBox MB_ICONSTOP "安装不完整：缺少 scripts/jarvis_desktop.py。$\r$\n请用同一个安装包重新安装；若杀毒软件隔离过文件，先从隔离区恢复。"
-  Abort
-  IfFileExists "$INSTDIR\console\index.html" +2 0
-  MessageBox MB_ICONSTOP "安装不完整：缺少 console/index.html。$\r$\n请用同一个安装包重新安装；若杀毒软件隔离过文件，先从隔离区恢复。"
-  Abort
-  IfFileExists "$INSTDIR\START-HERE.txt" +2 0
-  MessageBox MB_ICONSTOP "安装不完整：缺少 START-HERE.txt。$\r$\n请用同一个安装包重新安装；若杀毒软件隔离过文件，先从隔离区恢复。"
-  Abort
-  IfFileExists "$INSTDIR\ui2-workbench\index.html" +2 0
-  MessageBox MB_ICONSTOP "安装不完整：缺少 ui2-workbench/index.html。$\r$\n请用同一个安装包重新安装；若杀毒软件隔离过文件，先从隔离区恢复。"
-  Abort
-  IfFileExists "$INSTDIR\ui2-workbench\adapter.js" +2 0
-  MessageBox MB_ICONSTOP "安装不完整：缺少 ui2-workbench/adapter.js。$\r$\n请用同一个安装包重新安装；若杀毒软件隔离过文件，先从隔离区恢复。"
-  Abort
+  ${IfNot} ${FileExists} "$INSTDIR\src\__init__.py"
+    MessageBox MB_ICONSTOP "安装不完整：缺少 src/__init__.py。$\r$\n请用同一个安装包重新安装；若杀毒软件隔离过文件，先从隔离区恢复。"
+    Abort
+  ${EndIf}
+  ${IfNot} ${FileExists} "$INSTDIR\src\gateway\__init__.py"
+    MessageBox MB_ICONSTOP "安装不完整：缺少 src/gateway/__init__.py。$\r$\n请用同一个安装包重新安装；若杀毒软件隔离过文件，先从隔离区恢复。"
+    Abort
+  ${EndIf}
+  ${IfNot} ${FileExists} "$INSTDIR\src\desktop\__init__.py"
+    MessageBox MB_ICONSTOP "安装不完整：缺少 src/desktop/__init__.py。$\r$\n请用同一个安装包重新安装；若杀毒软件隔离过文件，先从隔离区恢复。"
+    Abort
+  ${EndIf}
+  ${IfNot} ${FileExists} "$INSTDIR\config\logging.yaml"
+    MessageBox MB_ICONSTOP "安装不完整：缺少 config/logging.yaml。$\r$\n请用同一个安装包重新安装；若杀毒软件隔离过文件，先从隔离区恢复。"
+    Abort
+  ${EndIf}
+  ${IfNot} ${FileExists} "$INSTDIR\Jarvis.bat"
+    MessageBox MB_ICONSTOP "安装不完整：缺少 Jarvis.bat。$\r$\n请用同一个安装包重新安装；若杀毒软件隔离过文件，先从隔离区恢复。"
+    Abort
+  ${EndIf}
+  ${IfNot} ${FileExists} "$INSTDIR\runtime\python.exe"
+    MessageBox MB_ICONSTOP "安装不完整：缺少 runtime/python.exe。$\r$\n请用同一个安装包重新安装；若杀毒软件隔离过文件，先从隔离区恢复。"
+    Abort
+  ${EndIf}
+  ${IfNot} ${FileExists} "$INSTDIR\runtime\pythonw.exe"
+    MessageBox MB_ICONSTOP "安装不完整：缺少 runtime/pythonw.exe。$\r$\n请用同一个安装包重新安装；若杀毒软件隔离过文件，先从隔离区恢复。"
+    Abort
+  ${EndIf}
+  ${IfNot} ${FileExists} "$INSTDIR\scripts\jarvis_desktop.py"
+    MessageBox MB_ICONSTOP "安装不完整：缺少 scripts/jarvis_desktop.py。$\r$\n请用同一个安装包重新安装；若杀毒软件隔离过文件，先从隔离区恢复。"
+    Abort
+  ${EndIf}
+  ${IfNot} ${FileExists} "$INSTDIR\START-HERE.txt"
+    MessageBox MB_ICONSTOP "安装不完整：缺少 START-HERE.txt。$\r$\n请用同一个安装包重新安装；若杀毒软件隔离过文件，先从隔离区恢复。"
+    Abort
+  ${EndIf}
+  ${IfNot} ${FileExists} "$INSTDIR\ui2-workbench\index.html"
+    MessageBox MB_ICONSTOP "安装不完整：缺少 ui2-workbench/index.html。$\r$\n请用同一个安装包重新安装；若杀毒软件隔离过文件，先从隔离区恢复。"
+    Abort
+  ${EndIf}
+  ${IfNot} ${FileExists} "$INSTDIR\sidecar\src\server.ts"
+    MessageBox MB_ICONSTOP "安装不完整：缺少 sidecar/src/server.ts。$\r$\n请用同一个安装包重新安装；若杀毒软件隔离过文件，先从隔离区恢复。"
+    Abort
+  ${EndIf}
+  ${IfNot} ${FileExists} "$INSTDIR\go-engine\bin\jarvis-go-engine.exe"
+    MessageBox MB_ICONSTOP "安装不完整：缺少 go-engine/bin/jarvis-go-engine.exe。$\r$\n请用同一个安装包重新安装；若杀毒软件隔离过文件，先从隔离区恢复。"
+    Abort
+  ${EndIf}
+  ${IfNot} ${FileExists} "$INSTDIR\runtime-node\node.exe"
+    MessageBox MB_ICONSTOP "安装不完整：缺少 runtime-node/node.exe。$\r$\n请用同一个安装包重新安装；若杀毒软件隔离过文件，先从隔离区恢复。"
+    Abort
+  ${EndIf}
+  ${IfNot} ${FileExists} "$INSTDIR\runtime-node\LICENSE"
+    MessageBox MB_ICONSTOP "安装不完整：缺少 runtime-node/LICENSE。$\r$\n请用同一个安装包重新安装；若杀毒软件隔离过文件，先从隔离区恢复。"
+    Abort
+  ${EndIf}
+  ${IfNot} ${FileExists} "$INSTDIR\packaging\dual-engine-manifest.json"
+    MessageBox MB_ICONSTOP "安装不完整：缺少 packaging/dual-engine-manifest.json。$\r$\n请用同一个安装包重新安装；若杀毒软件隔离过文件，先从隔离区恢复。"
+    Abort
+  ${EndIf}
+  ${IfNot} ${FileExists} "$INSTDIR\compliance\DUAL-ENGINE-SBOM.json"
+    MessageBox MB_ICONSTOP "安装不完整：缺少 compliance/DUAL-ENGINE-SBOM.json。$\r$\n请用同一个安装包重新安装；若杀毒软件隔离过文件，先从隔离区恢复。"
+    Abort
+  ${EndIf}
+  ${IfNot} ${FileExists} "$INSTDIR\runtime-restic\restic.exe"
+    MessageBox MB_ICONSTOP "安装不完整：缺少 runtime-restic/restic.exe。$\r$\n请用同一个安装包重新安装；若杀毒软件隔离过文件，先从隔离区恢复。"
+    Abort
+  ${EndIf}
+  ${IfNot} ${FileExists} "$INSTDIR\runtime-restic\LICENSE"
+    MessageBox MB_ICONSTOP "安装不完整：缺少 runtime-restic/LICENSE。$\r$\n请用同一个安装包重新安装；若杀毒软件隔离过文件，先从隔离区恢复。"
+    Abort
+  ${EndIf}
+  ${IfNot} ${FileExists} "$INSTDIR\packaging\restic-manifest.json"
+    MessageBox MB_ICONSTOP "安装不完整：缺少 packaging/restic-manifest.json。$\r$\n请用同一个安装包重新安装；若杀毒软件隔离过文件，先从隔离区恢复。"
+    Abort
+  ${EndIf}
   ; REQUIRED-FILES-CHECK-END
   ; 随包哈希清单必须在位（缺失 = 安装包不完整，哈希无从比对，显性失败）。
   ; NSIS 无原生 SHA256（不引入第三方 Crypto 插件），逐项哈希比对由下面
   ; 调用的 Install-Jarvis.ps1 -SkipCopy（Test-RequiredFileHashes）执行。
-  IfFileExists "$INSTDIR\install-manifest.json" +2 0
-  MessageBox MB_ICONSTOP "安装不完整：缺少 install-manifest.json（安装哈希清单）。$\r$\n请用同一个安装包重新安装。"
-  Abort
-  ; 安装收尾（数据目录、快捷方式、首次启动）与 zip 安装共用 Install-Jarvis.ps1
-  nsExec::ExecToLog 'powershell -NoProfile -ExecutionPolicy Bypass -File "$INSTDIR\Install-Jarvis.ps1" -SkipCopy'
+  ${IfNot} ${FileExists} "$INSTDIR\install-manifest.json"
+    MessageBox MB_ICONSTOP "安装不完整：缺少 install-manifest.json（安装哈希清单）。$\r$\n请用同一个安装包重新安装。"
+    Abort
+  ${EndIf}
+  ; 卸载入口与跨面登记在收尾 PS1 之前写（第二十七批 C）：收尾失败
+  ; 半装时用户仍有卸载入口清理残树，其它安装面也能检测到这份副本；
+  ; 此前登记在收尾之后，半装无卸载入口且对第二份检测不可见。
+  WriteUninstaller "$INSTDIR\Uninstall-Jarvis.exe"
+  ; 核心登记写失败显性化（第一百零四批 C，同 zip PS1 警告继续
+  ; 口径）：HKLM InstallDir/Version 是其它安装面第二份检测与
+  ; 降级守卫 fallback 所读，此前写后从不查错误标志，注册表
+  ; ACL/策略拒绝时副本对其它面不可见或 Version 陈旧而安装报
+  ; 成功。写前清标志、写后查标志，警告进日志不阻断（HKCU
+  ; 三值由收尾 PS1 写并同口径警告）。
+  ClearErrors
+  WriteRegStr HKLM "Software\LIUHAO GLOBAL\Jarvis" "InstallDir" "$INSTDIR"
+  WriteRegStr HKLM "Software\LIUHAO GLOBAL\Jarvis" "Version" "${VERSION}"
+  IfErrors 0 +2
+    DetailPrint "警告：写入安装登记失败，安装继续；其它安装包可能检测不到这份副本，跨用户卸载可能清不到数据痕迹。"
+  ClearErrors
+  ; 卸载显示名三面统一（第八十一批 C，同 ISS 面
+  ; UninstallDisplayName 声明）：此前本面写「Jarvis 版本号」无
+  ; 品牌后缀、ISS 面只写 AppName 无版本号，同一产品在应用和
+  ; 功能里两个名字；统一为 AppVerName 式「Jarvis · 贾维斯
+  ; 版本号」。旧登记由 PS1/ISS 换面覆盖同目录同步回填（63C
+  ; 同段），zip 面无卸载器不新建入口。
+  ; 卸载入口写失败显性化（第一百零五批 C，104C 遗留，同 zip PS1
+  ; catch 警告继续口径）：本面 HKLM 卸载入口写（DisplayName..
+  ; NoRepair，含 UninstallString/InstallLocation 与降级守卫
+  ; fallback 所读 DisplayVersion）此前从不查错误标志，注册表
+  ; ACL/策略拒绝时应用和功能显旧版/无卸载入口而安装报成功。
+  ; 分段清/查错误标志汇总（WordFind/GetTime/GetSize 可能置标志，
+  ; 不得掩盖或误报写失败），警告进日志不阻断。
+  StrCpy $JarvisUninstallRegFailed 0
+  ClearErrors
+  WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis" "DisplayName" "Jarvis · 贾维斯 ${VERSION}"
+  WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis" "DisplayVersion" "${VERSION}"
+  IfErrors 0 +2
+    StrCpy $JarvisUninstallRegFailed 1
+  ClearErrors
+  ; 数字版号登记（第八十六批 C）：三面卸载登记此前只有文字
+  ; DisplayVersion，都不写 Windows Installer 登记标配的数字
+  ; VersionMajor/VersionMinor，winget/Intune/SCCM 按数字版号
+  ; 做清单检测时同产品读不到版号。主/次号从 ${VERSION} 派生
+  ; （版本真源注入值，绝不写死、升版不陈旧），收尾 PS1 之前
+  ; 写齐（27C 半装入口完整）；旧登记由 PS1/ISS 换面覆盖同
+  ; 目录同步回填（63C 同段只刷 DisplayVersion 会留数字版号
+  ; 陈旧），zip 面无卸载器不新建入口。
+  ${WordFind} "${VERSION}" "." "+1" $R2
+  ${WordFind} "${VERSION}" "." "+2" $R3
+  ClearErrors
+  WriteRegDWORD HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis" "VersionMajor" $R2
+  WriteRegDWORD HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis" "VersionMinor" $R3
+  ; 产品语言登记（第八十七批 C）：产品界面中文（本面仅
+  ; SimpChinese、ISS 默认 chinesesimplified、zip PS1 中文），
+  ; 但三面此前都不显式写标准 Language DWORD，清单/库存工具
+  ; 按语言检测同产品读不到。写 zh-CN 2052，收尾 PS1 之前写
+  ; 齐（27C 半装入口完整）；旧登记由 PS1/ISS 换面覆盖同目录
+  ; 同步回填（63C 同段），zip 面无卸载器不新建入口。
+  WriteRegDWORD HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis" "Language" 2052
+  ; 安装来源登记（第八十八批 C）：三面卸载登记此前都不写
+  ; 标准 InstallSource，清单/支持工具读不到这份副本从哪装
+  ; 的。写安装器所在目录 $EXEDIR，收尾 PS1 之前写齐（27C
+  ; 半装入口完整）；收尾 PS1 在 $INSTDIR 运行、其
+  ; $PSScriptRoot 是安装目录本身，-SkipCopy 面绝不回填此值
+  ; 覆盖真源。旧登记由 PS1（zip 源目录）/ISS（{src}）换面
+  ; 覆盖同目录同步回填，zip 面无卸载器不新建入口。
+  WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis" "InstallSource" "$EXEDIR"
+  WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis" "Publisher" "LIUHAO GLOBAL"
+  WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis" "UninstallString" '"$INSTDIR\Uninstall-Jarvis.exe"'
+  ; 静默卸载登记（第七十三批 C，同 ISS 面 Inno 自动写的
+  ; QuietUninstallString）：本面卸载器本身支持 /S，但手写登记
+  ; 此前只有 UninstallString，winget/Intune/脚本读
+  ; QuietUninstallString 找不到静默命令即回退交互卸载器，
+  ; 无人值守卸载挂在确认页。旧登记由 PS1/ISS 换面覆盖同目录
+  ; 同步回填（63C 同段），zip 面无卸载器不新建入口。
+  WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis" "QuietUninstallString" '"$INSTDIR\Uninstall-Jarvis.exe" /S'
+  ; 卸载图标登记（第八十五批 C）：本面与 ISS 面自有登记都写
+  ; DisplayIcon，但 63C 跨面同步此前从不回填，换面覆盖同目录
+  ; 后旧登记图标缺失/陈旧、应用和功能显默认空白图标；旧登记
+  ; 由 PS1/ISS 换面覆盖同目录同步回填（图标在位才写），zip
+  ; 面无卸载器不新建入口。
+  WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis" "DisplayIcon" "$INSTDIR\assets\jarvis.ico"
+  ; 使用说明登记（第七十八批 C）：START-HERE.txt 是三面必需文件、
+  ; 开始菜单「使用说明」链也指向它，但三面卸载登记此前都不写
+  ; Readme，应用和功能/控制面板详情里使用说明无入口，用户只能
+  ; 靠开始菜单链找。旧登记由 PS1/ISS 换面覆盖同目录同步回填
+  ; （63C 同段），zip 面无卸载器不新建入口。
+  WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis" "Readme" "$INSTDIR\START-HERE.txt"
+  ; 发布者/更新链接登记（第七十九批 C，同 ISS 面 AppPublisherURL/
+  ; AppUpdatesURL 声明）：公网发布页是 README 声明的获取与安装
+  ; 唯一入口，但三面卸载登记此前都不写 URLInfoAbout/
+  ; URLUpdateInfo，应用和功能详情里发布者网站与更新信息无链接。
+  ; 旧登记由 PS1/ISS 换面覆盖同目录同步回填（63C 同段），zip 面
+  ; 无卸载器不新建入口。
+  WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis" "URLInfoAbout" "https://yhd952700-prog.github.io/liuhao-release/"
+  WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis" "URLUpdateInfo" "https://yhd952700-prog.github.io/liuhao-release/"
+  ; 支持链接登记（第八十批 C，同 ISS 面 AppSupportURL 声明）：
+  ; 79C 补齐发布者/更新链接后，三面卸载登记仍都不写 HelpLink，
+  ; 应用和功能详情里支持/帮助无链接。旧登记由 PS1/ISS 换面覆盖
+  ; 同目录同步回填（63C 同段），zip 面无卸载器不新建入口。
+  WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis" "HelpLink" "https://yhd952700-prog.github.io/liuhao-release/"
+  ; 产品说明登记（第八十二批 C，同 ISS 面 AppComments 声明）：
+  ; 链接与显示名补齐后，三面卸载登记仍都不写 Comments，应用
+  ; 和功能详情里无产品说明。旧登记由 PS1/ISS 换面覆盖同目录
+  ; 同步回填（63C 同段），zip 面无卸载器不新建入口。
+  WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis" "Comments" "Jarvis · 贾维斯 AI 员工平台"
+  ; 联系方式登记（第八十三批 C，同 ISS 面 AppContact 声明）：
+  ; 链接、显示名与产品说明补齐后，三面卸载登记仍都不写
+  ; Contact，应用和功能详情里无联系方式。旧登记由 PS1/ISS
+  ; 换面覆盖同目录同步回填（63C 同段），zip 面无卸载器不
+  ; 新建入口，三面同一联系方式（公司邮箱 + WhatsApp）。
+  WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis" "Contact" "info@liuhaoglobal.com · WhatsApp +852 9871 8421"
+  ; 支持电话登记（第八十四批 C，同 ISS 面 AppSupportPhone
+  ; 声明）：83C 补 Contact 后，三面卸载登记仍都不写
+  ; HelpTelephone，应用和功能支持信息里支持电话一栏空白。
+  ; 旧登记由 PS1/ISS 换面覆盖同目录同步回填（63C 同段），
+  ; zip 面无卸载器不新建入口，三面同一支持电话（明示
+  ; WhatsApp，不冒充语音电话）。
+  WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis" "HelpTelephone" "WhatsApp +852 9871 8421"
+  WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis" "InstallLocation" "$INSTDIR"
+  IfErrors 0 +2
+    StrCpy $JarvisUninstallRegFailed 1
+  ClearErrors
+  ; 大小/日期登记（第七十五批 C，同 ISS 面 Inno 自动写的
+  ; EstimatedSize/InstallDate）：手写登记此前两值皆无，应用和
+  ; 功能/winget/Intune 清单里 ISS 装的有大小与安装日期、NSI 装
+  ; 的同产品两栏空白；换面覆盖的 63C 同步此前也不回填。日期取
+  ; 安装日 yyyyMMdd（GetTime 本地时，月/日补零），大小实测程序
+  ; 树 KB（GetSize，收尾 PS1 只加快捷方式/标记，误差可忽略，
+  ; 本就是 Estimated）。旧登记由 PS1/ISS 换面覆盖同目录同步
+  ; 回填（63C 同段），zip 面无卸载器不新建入口。
+  ${GetTime} "" "L" $R2 $R3 $R4 $R5 $R6 $R7 $R8
+  ${If} $R3 < 10
+    StrCpy $R3 "0$R3"
+  ${EndIf}
+  ${If} $R2 < 10
+    StrCpy $R2 "0$R2"
+  ${EndIf}
+  ClearErrors
+  WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis" "InstallDate" "$R4$R3$R2"
+  IfErrors 0 +2
+    StrCpy $JarvisUninstallRegFailed 1
+  ClearErrors
+  ${GetSize} "$INSTDIR" "/S=0K" $R2 $R3 $R4
+  ClearErrors
+  WriteRegDWORD HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis" "EstimatedSize" $R2
+  ; 无修改/修复入口登记（第七十六批 C）：三面都没有 ModifyPath
+  ; 修改程序，本面手写登记此前不写 NoModify/NoRepair，应用和
+  ; 功能给 NSI 入口留一个无修改程序可去的「修改」按钮（Windows
+  ; 回退到 UninstallString，点修改可能拉起卸载器），ISS 入口则
+  ; 只有卸载。两 DWORD 写 1 与产品实际形态一致；旧登记由
+  ; PS1/ISS 换面覆盖同目录同步回填（63C 同段），zip 面无卸载
+  ; 器不新建入口。
+  WriteRegDWORD HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis" "NoModify" 1
+  WriteRegDWORD HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis" "NoRepair" 1
+  IfErrors 0 +2
+    StrCpy $JarvisUninstallRegFailed 1
+  ClearErrors
+  ${If} $JarvisUninstallRegFailed == 1
+    DetailPrint "警告：写入卸载入口登记失败，安装继续；应用和功能可能仍显示旧版本或没有卸载入口。"
+  ${EndIf}
+  ; 旧 32 位视图登记清理（第七十七批 C）：旧 NSI 装的卸载项与
+  ; HKLM LIUHAO 登记在 WOW6432Node，本次原生登记写完后同目录
+  ; 的旧项不清，应用和功能留两个入口、旧项版本陈旧。只删指向
+  ; 本目录的，指向别处绝不动；清完恢复 64 位视图再跑收尾 PS1。
+  ; 删除失败显性化（第一百零六批 C，同 zip PS1 catch 警告继续）：
+  ; 只查两哨兵删除（刚读到 InstallLocation 的卸载键、刚读到
+  ; InstallDir 值）的错误标志，Version/DataDir 可能不存在不查
+  ; 免误报（同键 ACL 拒绝时哨兵必先失败）；ReadRegStr 缺值亦置
+  ; 错误标志，哨兵删除前先 ClearErrors、删后清标志不污染下游。
+  StrCpy $JarvisLegacyRegDeleteFailed 0
+  SetRegView 32
+  ReadRegStr $R0 HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis" "InstallLocation"
+  ${If} $R0 == $INSTDIR
+  ${OrIf} $R0 == "$INSTDIR\"
+    ClearErrors
+    DeleteRegKey HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis"
+    IfErrors 0 +2
+      StrCpy $JarvisLegacyRegDeleteFailed 1
+    ClearErrors
+  ${EndIf}
+  ReadRegStr $R0 HKLM "Software\LIUHAO GLOBAL\Jarvis" "InstallDir"
+  ${If} $R0 == $INSTDIR
+  ${OrIf} $R0 == "$INSTDIR\"
+    ClearErrors
+    DeleteRegValue HKLM "Software\LIUHAO GLOBAL\Jarvis" "InstallDir"
+    IfErrors 0 +2
+      StrCpy $JarvisLegacyRegDeleteFailed 1
+    ClearErrors
+    DeleteRegValue HKLM "Software\LIUHAO GLOBAL\Jarvis" "Version"
+    DeleteRegValue HKLM "Software\LIUHAO GLOBAL\Jarvis" "DataDir"
+    ClearErrors
+  ${EndIf}
+  SetRegView 64
+  ${If} $JarvisLegacyRegDeleteFailed == 1
+    DetailPrint "警告：清理旧版卸载入口登记失败，安装继续；应用和功能可能仍显示重复的旧入口。"
+  ${EndIf}
+  ; 跨面版本登记（第六十三批 C）：本面 HKLM Version/DisplayVersion 上面
+  ; 已写新版；ISS _is1 两蜂巢 DisplayVersion 由收尾 PS1 同目录同步刷新，
+  ; ISS/zip 覆盖本面时同理刷新本面 HKLM 版本登记，不留陈旧版号。
+  ; 安装收尾（数据目录、快捷方式、首次启动）与 zip 安装共用 Install-Jarvis.ps1；
+  ; 升级环境下发亦在收尾 PS1 单一权威（第五十七批 C）：未盖章/半盖章
+  ; 覆盖时清陈旧 JARVIS_UPGRADE_PUBLIC_KEY/MANIFEST_URL，同 ISS 无
+  ; 注入宏 ssPostInstall 删值，NSI 不另写 HKCU Environment 免双权威。
+  ; 清除失败由收尾 PS1 删后回读警告（第一百零八批 C，同 ISS 跟踪
+  ; 删值汇总警告）：旧信任锚残留时自动升级仍指向旧渠道，不静默。
+  nsExec::ExecToLog 'powershell -NoProfile -ExecutionPolicy Bypass -File "$INSTDIR\Install-Jarvis.ps1" -SkipCopy -SetupMutexHeld$JarvisDataArg$JarvisBackupArg$JarvisDesktopArg$JarvisStartMenuArg$JarvisLaunchArg'
   Pop $0
   ${If} $0 != 0
     MessageBox MB_ICONSTOP "安装收尾失败（Install-Jarvis.ps1 返回 $0）。程序文件已解压到 $INSTDIR，可以手动双击 Install-Jarvis.bat 重试。"
     Abort
   ${EndIf}
-  WriteUninstaller "$INSTDIR\Uninstall-Jarvis.exe"
-  WriteRegStr HKLM "Software\LIUHAO GLOBAL\Jarvis" "InstallDir" "$INSTDIR"
-  WriteRegStr HKLM "Software\LIUHAO GLOBAL\Jarvis" "Version" "${VERSION}"
-  WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis" "DisplayName" "Jarvis ${VERSION}"
-  WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis" "DisplayVersion" "${VERSION}"
-  WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis" "Publisher" "LIUHAO GLOBAL"
-  WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis" "UninstallString" '"$INSTDIR\Uninstall-Jarvis.exe"'
-  WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis" "DisplayIcon" "$INSTDIR\assets\jarvis.ico"
 SectionEnd
+
+Var JarvisDataDir
+
+; 卸载清自有数据目录运行痕迹（第二十七批 C，同 ISS
+; CurUninstallStepChanged）：run\instance.json（含 pid/地址）、
+; config\current_url.txt、.jarvis-startup-probe-* 留着等于把「上次
+; 怎么登录」写在磁盘上。只清本副本自有数据目录：注册表 DataDir 且
+; 其 InstallLocation 指向本目录优先（Unicode 原生，中文路径准确），
+; 否则程序目录 data-dir.txt marker（UTF-8 BOM 按 ANSI 读入为三字符
+; 前缀，剥掉后用；中文路径 marker 在此面可能乱码而删不到，注册表
+; 面覆盖 ISS 装过的副本，如实登记）。数据本体一律保留。
+Function un.JarvisCleanDataTraces
+  StrCpy $JarvisDataDir ""
+  ReadRegStr $R0 HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\{8F2B9C1E-4C0D-4A57-9D2E-6B1C3A5E7F90}_is1" "InstallLocation"
+  ${If} $R0 == $INSTDIR
+  ${OrIf} $R0 == "$INSTDIR\"
+    ReadRegStr $JarvisDataDir HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\{8F2B9C1E-4C0D-4A57-9D2E-6B1C3A5E7F90}_is1" "DataDir"
+  ${EndIf}
+  ${If} $JarvisDataDir == ""
+    ReadRegStr $R0 HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\{8F2B9C1E-4C0D-4A57-9D2E-6B1C3A5E7F90}_is1" "InstallLocation"
+    ${If} $R0 == $INSTDIR
+    ${OrIf} $R0 == "$INSTDIR\"
+      ReadRegStr $JarvisDataDir HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\{8F2B9C1E-4C0D-4A57-9D2E-6B1C3A5E7F90}_is1" "DataDir"
+    ${EndIf}
+  ${EndIf}
+  ; 跨面登记 DataDir（第二十九批 C）：zip/NSI 面收尾 PS1 把数据目录
+  ; 写进 LIUHAO 登记（Unicode 原生），中文数据路径不再靠 marker 的
+  ; ANSI 读入猜。InstallDir 指向本目录才认，防清到另一份副本痕迹。
+  ${If} $JarvisDataDir == ""
+    ReadRegStr $R0 HKCU "Software\LIUHAO GLOBAL\Jarvis" "InstallDir"
+    ${If} $R0 == $INSTDIR
+    ${OrIf} $R0 == "$INSTDIR\"
+      ReadRegStr $JarvisDataDir HKCU "Software\LIUHAO GLOBAL\Jarvis" "DataDir"
+    ${EndIf}
+  ${EndIf}
+  ${If} $JarvisDataDir == ""
+    ReadRegStr $R0 HKLM "Software\LIUHAO GLOBAL\Jarvis" "InstallDir"
+    ${If} $R0 == $INSTDIR
+    ${OrIf} $R0 == "$INSTDIR\"
+      ReadRegStr $JarvisDataDir HKLM "Software\LIUHAO GLOBAL\Jarvis" "DataDir"
+    ${EndIf}
+  ${EndIf}
+  ${If} $JarvisDataDir == ""
+  ${AndIf} ${FileExists} "$INSTDIR\data-dir.txt"
+    FileOpen $R0 "$INSTDIR\data-dir.txt" r
+    FileRead $R0 $JarvisDataDir
+    FileClose $R0
+    StrCpy $R1 $JarvisDataDir 1 1
+    StrCpy $R2 $JarvisDataDir 1 4
+    ${If} $R1 != ":"
+    ${AndIf} $R2 == ":"
+      StrCpy $JarvisDataDir $JarvisDataDir "" 3
+    ${EndIf}
+    JarvisTrimDataDir:
+      StrCpy $R1 $JarvisDataDir 1 -1
+      ${If} $R1 == "$\r"
+      ${OrIf} $R1 == "$\n"
+        StrLen $R2 $JarvisDataDir
+        IntOp $R2 $R2 - 1
+        StrCpy $JarvisDataDir $JarvisDataDir $R2
+        Goto JarvisTrimDataDir
+      ${EndIf}
+  ${EndIf}
+  StrLen $R0 $JarvisDataDir
+  ${If} $R0 > 3
+  ${AndIf} ${FileExists} "$JarvisDataDir\*.*"
+    Delete "$JarvisDataDir\run\instance.json"
+    Delete "$JarvisDataDir\config\current_url.txt"
+    Delete "$JarvisDataDir\.jarvis-startup-probe-*"
+    ; 删后复核（第一百零一批 C，同第一百批 C 免密凭据族）：
+    ; 此前三处 Delete 后不复核，痕迹被锁（桌面壳/杀毒占用）
+    ; 残留时卸载仍报成功、退出码 0，「上次怎么登录、数据在
+    ; 哪」仍写在磁盘上。任一残留即显性警告+非零退出；静默
+    ; 卸载不弹框、只记日志。
+    ${If} ${FileExists} "$JarvisDataDir\run\instance.json"
+    ${OrIf} ${FileExists} "$JarvisDataDir\config\current_url.txt"
+    ${OrIf} ${FileExists} "$JarvisDataDir\.jarvis-startup-probe-*"
+      DetailPrint "警告：运行痕迹未能完全删除，仍有残留：$JarvisDataDir（run\instance.json / config\current_url.txt / .jarvis-startup-probe-*）"
+      ${IfNot} ${Silent}
+        MessageBox MB_ICONSTOP "运行痕迹未能完全删除，仍有残留：$\r$\n$JarvisDataDir$\r$\n（run\instance.json / config\current_url.txt / .jarvis-startup-probe-*）$\r$\n$\r$\n里面记录上次控制台地址与数据位置，切勿以为已清除。请重启电脑后手动删除以上文件。"
+      ${EndIf}
+      SetErrorLevel 1
+    ${EndIf}
+    ; 本机免密登录凭据族（第七十一批 C，同 ISS）：desktop\auto-login.bin
+    ; 是 DPAPI 加密的登录口令、auto-login-consent.json 是免密同意
+    ; 记录，启动时凭此免密直登；.tmp 为写盘中途强杀残件
+    ; （auto-login.tmp 同为 DPAPI 密文）。此前卸载不删这一族，
+    ; 保留数据目录（默认/静默默认）重装即静默恢复免密登录。
+    ; 无条件同删，数据本体其余部分照常保留。
+    Delete "$JarvisDataDir\desktop\auto-login.bin"
+    Delete "$JarvisDataDir\desktop\auto-login.tmp"
+    Delete "$JarvisDataDir\desktop\auto-login-consent.json"
+    Delete "$JarvisDataDir\desktop\auto-login-consent.tmp"
+    ; 删后复核（第一百批 C，同 ISS 残留清单与 zip 指引复核门）：
+    ; 此前四处 Delete 后不复核，凭据被锁（桌面壳/杀毒占用）残留
+    ; 时卸载仍报成功、退出码 0，保留数据目录（默认/静默默认）
+    ; 重装即静默恢复免密登录。任一残留即显性警告+非零退出；
+    ; 静默卸载不弹框、只记日志。
+    ${If} ${FileExists} "$JarvisDataDir\desktop\auto-login.bin"
+    ${OrIf} ${FileExists} "$JarvisDataDir\desktop\auto-login.tmp"
+    ${OrIf} ${FileExists} "$JarvisDataDir\desktop\auto-login-consent.json"
+    ${OrIf} ${FileExists} "$JarvisDataDir\desktop\auto-login-consent.tmp"
+      DetailPrint "警告：本机免密登录凭据未能完全删除，仍有残留：$JarvisDataDir\desktop\auto-login*"
+      ${IfNot} ${Silent}
+        MessageBox MB_ICONSTOP "本机免密登录凭据未能完全删除，仍有残留：$\r$\n$JarvisDataDir\desktop\auto-login*$\r$\n$\r$\n保留数据目录重装会静默恢复免密登录，切勿以为已清除。请重启电脑后手动删除该族文件。"
+      ${EndIf}
+      SetErrorLevel 1
+    ${EndIf}
+    ; legacy 默认数据目录的上一级痕迹（第三十五批 C，同 ISS）：
+    ; bootstrap.log/desktop.json 只在本实例数据目录就是旧默认
+    ; %LOCALAPPDATA%\Jarvis\data 时才清，否则属于别的副本。
+    ${If} $JarvisDataDir == "$LOCALAPPDATA\Jarvis\data"
+    ${OrIf} $JarvisDataDir == "$LOCALAPPDATA\Jarvis\data\"
+      Delete "$LOCALAPPDATA\Jarvis\logs\bootstrap.log"
+      ; bootstrap.log 轮转族同删（第六十八批 C，同 ISS）：.1/.2
+      ; 轮转件、.lock 写锁、.rolltmp-* 强杀残件，只删本体留堆栈/路径。
+      Delete "$LOCALAPPDATA\Jarvis\logs\bootstrap.log.1"
+      Delete "$LOCALAPPDATA\Jarvis\logs\bootstrap.log.2"
+      Delete "$LOCALAPPDATA\Jarvis\logs\bootstrap.log.lock"
+      Delete "$LOCALAPPDATA\Jarvis\logs\bootstrap.log.rolltmp-*"
+      Delete "$LOCALAPPDATA\Jarvis\desktop.json"
+      ; 删后复核（第一百零一批 C，同上）：bootstrap.log 族与
+      ; desktop.json 被锁残留时卸载仍报成功，含堆栈/路径的
+      ; 日志与上次数据目录记录仍留盘。任一残留即显性警告+
+      ; 非零退出；静默卸载不弹框、只记日志。
+      ${If} ${FileExists} "$LOCALAPPDATA\Jarvis\logs\bootstrap.log"
+      ${OrIf} ${FileExists} "$LOCALAPPDATA\Jarvis\logs\bootstrap.log.1"
+      ${OrIf} ${FileExists} "$LOCALAPPDATA\Jarvis\logs\bootstrap.log.2"
+      ${OrIf} ${FileExists} "$LOCALAPPDATA\Jarvis\logs\bootstrap.log.lock"
+      ${OrIf} ${FileExists} "$LOCALAPPDATA\Jarvis\logs\bootstrap.log.rolltmp-*"
+      ${OrIf} ${FileExists} "$LOCALAPPDATA\Jarvis\desktop.json"
+        DetailPrint "警告：运行痕迹未能完全删除，仍有残留：$LOCALAPPDATA\Jarvis（logs\bootstrap.log* / desktop.json）"
+        ${IfNot} ${Silent}
+          MessageBox MB_ICONSTOP "运行痕迹未能完全删除，仍有残留：$\r$\n$LOCALAPPDATA\Jarvis$\r$\n（logs\bootstrap.log* / desktop.json）$\r$\n$\r$\n里面可能仍有含堆栈/路径的日志与上次数据目录记录，切勿以为已清除。请重启电脑后手动删除以上文件。"
+        ${EndIf}
+        SetErrorLevel 1
+      ${EndIf}
+    ${EndIf}
+  ${EndIf}
+FunctionEnd
+
+; 自启孤儿兜底清扫（第二十九批 C，同 ISS usPostUninstall）：关自启
+; 走 runtime python 的 autostart disable，runtime 缺失/被杀毒隔离/
+; 禁用失败时 HKCU Run 的 JarvisAIOS 仍指向已删程序树，每次登录
+; 报错。产品入口尝试后仍在、且命令确实指向本安装目录（带引号或
+; 不带）时才删该值；指向别处（另一份副本）绝不动。
+Function un.JarvisCleanAutostartOrphan
+  ReadRegStr $R0 HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "JarvisAIOS"
+  ${If} $R0 == ""
+    Return
+  ${EndIf}
+  StrLen $R1 $INSTDIR
+  StrCpy $R2 $R0 $R1
+  StrCpy $R3 $R0 1 $R1
+  ${If} $R2 == $INSTDIR
+  ${AndIf} $R3 == "\"
+    ClearErrors
+    DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "JarvisAIOS"
+    IfErrors 0 +2
+      StrCpy $JarvisUninstallRegDeleteFailed 1
+    ${IfNot} ${Errors}
+      DetailPrint "已清理指向本安装目录的自启残留 JarvisAIOS。"
+    ${EndIf}
+    ClearErrors
+    Return
+  ${EndIf}
+  StrCpy $R2 $R0 1
+  ${If} $R2 == '"'
+    StrCpy $R2 $R0 $R1 1
+    IntOp $R1 $R1 + 1
+    StrCpy $R3 $R0 1 $R1
+    ${If} $R2 == $INSTDIR
+    ${AndIf} $R3 == "\"
+      ClearErrors
+      DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "JarvisAIOS"
+      IfErrors 0 +2
+        StrCpy $JarvisUninstallRegDeleteFailed 1
+      ${IfNot} ${Errors}
+        DetailPrint "已清理指向本安装目录的自启残留 JarvisAIOS。"
+      ${EndIf}
+      ClearErrors
+    ${EndIf}
+  ${EndIf}
+FunctionEnd
+
+; 已知快捷方式删除集（第七十批 C 抽宏）：桌面两名（PS1 名 +
+; ISS 自有 AppName 名，第五十九批 C）+ 开始菜单顶层 + 组已知
+; 集逐个删，不整组递归删，用户自加件保留，组目录空了才删。
+; $DESKTOP/$SMPROGRAMS 随 shell 上下文解析，卸载段在 current
+; 与 all 两上下文各执行一遍，覆盖用户+公共双位置。
+!macro JarvisDeleteKnownLinks
+  Delete "$DESKTOP\Jarvis.lnk"
+  Delete "$DESKTOP\Jarvis · 贾维斯.lnk"
+  Delete "$SMPROGRAMS\Jarvis.lnk"
+  Delete "$SMPROGRAMS\Jarvis\Jarvis.lnk"
+  Delete "$SMPROGRAMS\Jarvis\使用说明.lnk"
+  Delete "$SMPROGRAMS\Jarvis\许可证与合规材料（离线）.lnk"
+  Delete "$SMPROGRAMS\Jarvis\收集诊断信息（离线）.lnk"
+  Delete "$SMPROGRAMS\Jarvis\测试证书工具（安装信任）.lnk"
+  Delete "$SMPROGRAMS\Jarvis\测试证书工具（移除信任）.lnk"
+  Delete "$SMPROGRAMS\Jarvis\卸载 Jarvis.lnk"
+  Delete "$SMPROGRAMS\Jarvis\Jarvis · 贾维斯.lnk"
+  Delete "$SMPROGRAMS\Jarvis\卸载 Jarvis · 贾维斯.lnk"
+  RMDir "$SMPROGRAMS\Jarvis"
+  ; 删后复核（第一百零二批 C，同 ISS 残留清单与 zip 指引复核门）：
+  ; 此前十二处 Delete 后不复核，已知链被锁/无权限（all 上下文
+  ; 公共位置）残留时卸载仍报成功、退出码 0，死链指向已删程序
+  ; 树。任一残留即显性警告+非零退出；静默卸载不弹框、只记日志。
+  ; 宏在 current/all 双上下文各执行一遍，双位置同覆盖。
+  ${If} ${FileExists} "$DESKTOP\Jarvis.lnk"
+  ${OrIf} ${FileExists} "$DESKTOP\Jarvis · 贾维斯.lnk"
+  ${OrIf} ${FileExists} "$SMPROGRAMS\Jarvis.lnk"
+  ${OrIf} ${FileExists} "$SMPROGRAMS\Jarvis\Jarvis.lnk"
+  ${OrIf} ${FileExists} "$SMPROGRAMS\Jarvis\使用说明.lnk"
+  ${OrIf} ${FileExists} "$SMPROGRAMS\Jarvis\许可证与合规材料（离线）.lnk"
+  ${OrIf} ${FileExists} "$SMPROGRAMS\Jarvis\收集诊断信息（离线）.lnk"
+  ${OrIf} ${FileExists} "$SMPROGRAMS\Jarvis\测试证书工具（安装信任）.lnk"
+  ${OrIf} ${FileExists} "$SMPROGRAMS\Jarvis\测试证书工具（移除信任）.lnk"
+  ${OrIf} ${FileExists} "$SMPROGRAMS\Jarvis\卸载 Jarvis.lnk"
+  ${OrIf} ${FileExists} "$SMPROGRAMS\Jarvis\Jarvis · 贾维斯.lnk"
+  ${OrIf} ${FileExists} "$SMPROGRAMS\Jarvis\卸载 Jarvis · 贾维斯.lnk"
+    DetailPrint "警告：快捷方式未能完全删除，仍有残留：$DESKTOP / $SMPROGRAMS（Jarvis.lnk / Jarvis · 贾维斯.lnk / Jarvis 组已知链）"
+    ${IfNot} ${Silent}
+      MessageBox MB_ICONSTOP "快捷方式未能完全删除，仍有残留：$\r$\n$DESKTOP$\r$\n$SMPROGRAMS$\r$\n（Jarvis.lnk / Jarvis · 贾维斯.lnk / Jarvis 组已知链）$\r$\n$\r$\n死链仍指向已删程序目录，切勿以为已清除。请重启电脑后手动删除以上快捷方式。"
+    ${EndIf}
+    SetErrorLevel 1
+  ${EndIf}
+!macroend
+
+; 卸载删数据询问（第九十五批 C，同 ISS usPostUninstall 与
+; BEFORE-INSTALL 承诺）：此前只有 ISS 面问「是否同时删除数据」
+; （默认否、连续两次确认、静默保留），本面卸载静默保留且从不
+; 询问，想干净移除账号库/JWT 与模型主密钥/Key 密文的用户无
+; 受支持路径。数据目录复用 un.JarvisCleanDataTraces 已解析的
+; 本副本自有目录（注册表优先、marker 兜底，删程序树前读好）；
+; 归属未解析/静默/目录不存在一律不问、保留。护栏防篡改
+; marker 把递归删指向程序树、系统/用户根或程序树父目录。
+Function un.JarvisOfferDeleteData
+  ${If} ${Silent}
+    Return
+  ${EndIf}
+  ${If} $JarvisDataDir == ""
+    Return
+  ${EndIf}
+  StrLen $R0 $JarvisDataDir
+  ${If} $R0 <= 3
+    Return
+  ${EndIf}
+  ; 去尾随反斜杠再比护栏（登记值可能带尾斜杠，盘根已挡）。
+  StrCpy $R1 $JarvisDataDir 1 -1
+  ${If} $R1 == "\"
+    IntOp $R0 $R0 - 1
+    StrCpy $JarvisDataDir $JarvisDataDir $R0
+  ${EndIf}
+  ${IfNot} ${FileExists} "$JarvisDataDir\*.*"
+    Return
+  ${EndIf}
+  ${If} $JarvisDataDir == $INSTDIR
+  ${OrIf} $JarvisDataDir == "$INSTDIR\"
+  ${OrIf} $JarvisDataDir == $WINDIR
+  ${OrIf} $JarvisDataDir == $SYSDIR
+  ${OrIf} $JarvisDataDir == $PROGRAMFILES
+  ${OrIf} $JarvisDataDir == $PROGRAMFILES64
+  ${OrIf} $JarvisDataDir == $PROFILE
+  ${OrIf} $JarvisDataDir == $DOCUMENTS
+  ${OrIf} $JarvisDataDir == $DESKTOP
+  ${OrIf} $JarvisDataDir == $LOCALAPPDATA
+  ${OrIf} $JarvisDataDir == $APPDATA
+  ${OrIf} $JarvisDataDir == $TEMP
+    Return
+  ${EndIf}
+  ; 数据目录是程序树父目录（或反之嵌套）同样不问：安装护栏
+  ; 本就拒绝互为子目录，出现即登记/marker 已被篡改。
+  StrLen $R0 $JarvisDataDir
+  StrCpy $R1 $INSTDIR $R0
+  StrCpy $R2 $INSTDIR 1 $R0
+  ${If} $R1 == $JarvisDataDir
+  ${AndIf} $R2 == "\"
+    Return
+  ${EndIf}
+  StrLen $R0 $INSTDIR
+  StrCpy $R1 $JarvisDataDir $R0
+  StrCpy $R2 $JarvisDataDir 1 $R0
+  ${If} $R1 == $INSTDIR
+  ${AndIf} $R2 == "\"
+    Return
+  ${EndIf}
+  MessageBox MB_YESNO|MB_ICONEXCLAMATION|MB_DEFBUTTON2 "是否同时删除数据目录？$\r$\n$\r$\n$JarvisDataDir$\r$\n$\r$\n里面可能有：账号库/会话库/模型库、JWT 签名密钥、模型主密钥、账号口令校验材料、模型 Key 密文、对话历史与审计记录。$\r$\n$\r$\n选择「否」= 全部保留，以后重装可直接继续使用（仍需重装后重新登录）。$\r$\n选择「是」= 进入二次确认，确认后永久删除，无法恢复。" IDYES jarvis_data_second_confirm
+  Return
+  jarvis_data_second_confirm:
+  MessageBox MB_YESNO|MB_ICONSTOP|MB_DEFBUTTON2 "二次确认：将永久删除数据目录，且无法恢复。$\r$\n$\r$\n$JarvisDataDir$\r$\n$\r$\n确定要删除吗？" IDYES jarvis_data_delete
+  Return
+  jarvis_data_delete:
+  RMDir /r "$JarvisDataDir"
+  ; 删后复核（第九十七批 C）：RMDir /r 撞锁文件只留残骸不报错，
+  ; 此前无条件打印「已删除」，JWT 签名密钥/模型主密钥/Key 密文
+  ; 残留之上用户以为秘密已清除。目录仍在即显性警告+非零退出，
+  ; 成功文案只在确已消失时打印（同 ISS/zip 指引复核口径）。
+  ${If} ${FileExists} "$JarvisDataDir\*.*"
+    DetailPrint "警告：数据目录未能完全删除，仍有残留：$JarvisDataDir"
+    MessageBox MB_ICONSTOP "数据目录未能完全删除，仍有残留：$\r$\n$JarvisDataDir$\r$\n$\r$\n里面可能仍有 JWT 签名密钥、模型主密钥与模型 Key 密文，切勿以为已清除。请重启电脑后手动删除该目录。"
+    SetErrorLevel 1
+    Return
+  ${EndIf}
+  DetailPrint "已按两次确认删除数据目录：$JarvisDataDir"
+FunctionEnd
 
 Section "Uninstall"
   ; 递归删目录前的最后护栏（AUDIT2 A2-04）：先过目录黑名单，再校验
@@ -234,17 +1192,237 @@ Section "Uninstall"
   !insertmacro JarvisGuardInstDir "卸载已中止：安装目录 $INSTDIR 是数据目录、盘根、系统目录或用户目录根，拒绝递归删除。$\r$\n未删除任何文件；请人工核对该目录后再手动处理。"
   IfFileExists "$INSTDIR\src\__init__.py" 0 uninstall_guard_fail
   IfFileExists "$INSTDIR\Jarvis.bat" 0 uninstall_guard_fail
+  ; 前端标志任一即可（旧安装 console、新安装 ui2；步3 原子批后
+  ; 新包不再必备 console，守卫不得把 ui2-only 安装挡在卸载外）。
+  IfFileExists "$INSTDIR\ui2-workbench\index.html" uninstall_frontend_ok 0
   IfFileExists "$INSTDIR\console\index.html" 0 uninstall_guard_fail
+  uninstall_frontend_ok:
   IfFileExists "$INSTDIR\Uninstall-Jarvis.exe" 0 uninstall_guard_fail
   Goto uninstall_guard_ok
   uninstall_guard_fail:
-    MessageBox MB_ICONSTOP "卸载已中止：$INSTDIR 里缺少 Jarvis 标志文件（src\__init__.py / Jarvis.bat / console\index.html / Uninstall-Jarvis.exe），无法确认这是 Jarvis 安装目录。$\r$\n未删除任何文件；请人工核对该目录后再手动删除。"
+    MessageBox MB_ICONSTOP "卸载已中止：$INSTDIR 里缺少 Jarvis 标志文件（src\__init__.py / Jarvis.bat / ui2-workbench\index.html（或旧 console\index.html）/ Uninstall-Jarvis.exe），无法确认这是 Jarvis 安装目录。$\r$\n未删除任何文件；请人工核对该目录后再手动删除。"
     Abort
   uninstall_guard_ok:
-  Delete "$DESKTOP\Jarvis.lnk"
-  Delete "$SMPROGRAMS\Jarvis.lnk"
-  DeleteRegKey HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis"
-  DeleteRegKey HKLM "Software\LIUHAO GLOBAL\Jarvis"
+  StrCpy $JarvisUninstallRegDeleteFailed 0
+  SetOutPath "$INSTDIR"
+  !insertmacro JarvisStopRunning "卸载已中止：正在运行的贾维斯未能停干净（src.desktop stop 返回 $0），继续删树会留下被锁残骸。$\r$\n未删除任何文件；请先退出托盘图标里的贾维斯，再重新运行卸载。"
+  ; 停服后关自启、移除自有测试证书（第二十四批 C，同 ISS [UninstallRun]
+  ; 顺序 stop → autostart disable → cert remove）：不关自启，卸载后登录
+  ; 自启仍指向已删的 runtime\pythonw.exe；证书只删工具自己装入的
+  ; （所有权记录判定，无记录不动）。关自启失败不阻断（其后有
+  ; 自启孤儿兜底清扫）；移除证书失败中止卸载（第九十九批 C，
+  ; 同 ISS InitializeUninstall 证书校验）：此前只警告继续删树，
+  ; 证书仍被本机信任、移除工具随树被删，卸载仍报成功。
+  ${If} ${FileExists} "$INSTDIR\runtime\python.exe"
+    nsExec::ExecToLog '"$INSTDIR\runtime\python.exe" -m src.desktop autostart disable --root "$INSTDIR"'
+    Pop $0
+    ${If} $0 != 0
+      DetailPrint "警告：关闭自启失败（src.desktop autostart disable 返回 $0），卸载继续；如登录仍自启贾维斯，请在任务管理器启动项里禁用。"
+    ${EndIf}
+  ${EndIf}
+  ${If} ${FileExists} "$INSTDIR\signing\trust-jarvis-signing.ps1"
+  ${AndIf} ${FileExists} "$INSTDIR\signing\Jarvis-CodeSigning.cer"
+    nsExec::ExecToLog 'powershell -NoProfile -ExecutionPolicy Bypass -File "$INSTDIR\signing\trust-jarvis-signing.ps1" -Action Remove -Yes'
+    Pop $0
+    ${If} $0 != 0
+      DetailPrint "卸载已中止：移除自有测试证书失败（trust-jarvis-signing.ps1 返回 $0），证书可能仍被本机信任。未删除任何文件。"
+      ${IfNot} ${Silent}
+        MessageBox MB_ICONSTOP "卸载已中止：移除自有测试证书失败（trust-jarvis-signing.ps1 返回 $0），证书可能仍被本机信任。$\r$\n未删除任何文件；请先运行程序目录 signing 下的「移除测试证书.cmd」确认移除成功，再重新运行卸载。"
+      ${EndIf}
+      Abort
+    ${EndIf}
+  ${EndIf}
+  ; 自启孤儿兜底清扫（第二十九批 C）：autostart disable 尝试之后、
+  ; 删树之前，只删命令指向本安装目录的 Run 值。
+  Call un.JarvisCleanAutostartOrphan
+  ; 停服后清自有数据目录运行痕迹（第二十七批 C，同 ISS 顺序），
+  ; 数据本体保留；须在删程序树（data-dir.txt marker）之前。
+  Call un.JarvisCleanDataTraces
+  SetOutPath "$TEMP"
+  ; 已知链双 shell 上下文同删（第七十批 C，同 ISS 双位置口径）：
+  ; ISS 全机装的链在公共桌面/公共开始菜单，本面默认 current
+  ; 上下文只删用户位置，全机装后 NSI 卸载即留公共孤儿链。
+  ; current 与 all 各删同一已知集，删完恢复 current（后续
+  ; 注册表/数据痕迹口径按当前用户）。组目录 RMDir 空才删。
+  !insertmacro JarvisDeleteKnownLinks
+  SetShellVarContext all
+  !insertmacro JarvisDeleteKnownLinks
+  SetShellVarContext current
+  ; ISS 面写入的 HKCU 升级环境值随卸载删除（同 ISS uninsdeletevalue）；
+  ; 只删这三个自有值名，不动用户其它环境变量。
+  DeleteRegValue HKCU "Environment" "JARVIS_UPGRADE_BACKUP_ROOT"
+  DeleteRegValue HKCU "Environment" "JARVIS_UPGRADE_PUBLIC_KEY"
+  DeleteRegValue HKCU "Environment" "JARVIS_UPGRADE_MANIFEST_URL"
+  ; 删值后广播环境变更（第六十四批 C，同 ISS ChangesEnvironment=yes
+  ; 卸载广播与 PS1 SetEnvironmentVariable User 目标写入/删除广播）：
+  ; 此前裸 DeleteRegValue 不广播，Explorer 与已运行进程的环境块里
+  ; JARVIS_UPGRADE_*（陈旧备份根/信任锚公钥/清单地址）留到注销才
+  ; 清，卸载后从 Explorer 拉起的进程仍继承旧信任锚。/TIMEOUT 防
+  ; 某个顶层窗口挂死拖住卸载器。
+  SendMessage ${HWND_BROADCAST} ${WM_SETTINGCHANGE} 0 "STR:Environment" /TIMEOUT=5000
+  ; 登记只删指向本目录的（第二十五批 C）：登记指向别处说明那是另一份
+  ; 副本/残留的入口，删掉会让它变孤儿。HKCU InstallDir 是 zip/ISS 面
+  ; 登记，指向本目录时随卸载清掉，不留指向已删目录的残留登记。
+  ReadRegStr $R0 HKCU "Software\LIUHAO GLOBAL\Jarvis" "InstallDir"
+  ${If} $R0 == $INSTDIR
+  ${OrIf} $R0 == "$INSTDIR\"
+    ClearErrors
+    DeleteRegValue HKCU "Software\LIUHAO GLOBAL\Jarvis" "InstallDir"
+    IfErrors 0 +2
+      StrCpy $JarvisUninstallRegDeleteFailed 1
+    ClearErrors
+    DeleteRegValue HKCU "Software\LIUHAO GLOBAL\Jarvis" "Version"
+    DeleteRegValue HKCU "Software\LIUHAO GLOBAL\Jarvis" "DataDir"
+    ClearErrors
+  ${EndIf}
+  ; HKLM 卸载键同 ISS/39C 口径（第四十批 C）：InstallLocation 指向
+  ; 本目录才整键删。空 InstallLocation 不是本副本证据——残留
+  ; UninstallString 可能指向另一份副本，此前空值即整键删会把它
+  ; 整份抹掉；旧版无 InstallLocation 的本面登记以 UninstallString
+  ; 指向本目录卸载器为据照删。
+  ReadRegStr $R0 HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis" "InstallLocation"
+  ${If} $R0 == $INSTDIR
+  ${OrIf} $R0 == "$INSTDIR\"
+    ClearErrors
+    DeleteRegKey HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis"
+    IfErrors 0 +2
+      StrCpy $JarvisUninstallRegDeleteFailed 1
+    ClearErrors
+  ${ElseIf} $R0 == ""
+    ReadRegStr $R1 HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis" "UninstallString"
+    ${If} $R1 == '"$INSTDIR\Uninstall-Jarvis.exe"'
+    ${OrIf} $R1 == "$INSTDIR\Uninstall-Jarvis.exe"
+      ClearErrors
+      DeleteRegKey HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis"
+      IfErrors 0 +2
+        StrCpy $JarvisUninstallRegDeleteFailed 1
+      ClearErrors
+    ${EndIf}
+  ${EndIf}
+  ; ISS 卸载键指向本目录时随卸载清掉（同目录换面升级后卸载不留
+  ; 孤儿入口）；指向别处绝不动。空 InstallLocation 同 40C/41C
+  ; 口径（第四十二批 C）：旧登记无 InstallLocation 时以
+  ; UninstallString 指向本目录 ISS 卸载器 unins000.exe 为据
+  ; 才删，空值本身不是本副本证据。
+  ReadRegStr $R0 HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\{8F2B9C1E-4C0D-4A57-9D2E-6B1C3A5E7F90}_is1" "InstallLocation"
+  ${If} $R0 == $INSTDIR
+  ${OrIf} $R0 == "$INSTDIR\"
+    ClearErrors
+    DeleteRegKey HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\{8F2B9C1E-4C0D-4A57-9D2E-6B1C3A5E7F90}_is1"
+    IfErrors 0 +2
+      StrCpy $JarvisUninstallRegDeleteFailed 1
+    ClearErrors
+  ${ElseIf} $R0 == ""
+    ReadRegStr $R1 HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\{8F2B9C1E-4C0D-4A57-9D2E-6B1C3A5E7F90}_is1" "UninstallString"
+    ${If} $R1 == '"$INSTDIR\unins000.exe"'
+    ${OrIf} $R1 == "$INSTDIR\unins000.exe"
+      ClearErrors
+      DeleteRegKey HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\{8F2B9C1E-4C0D-4A57-9D2E-6B1C3A5E7F90}_is1"
+      IfErrors 0 +2
+        StrCpy $JarvisUninstallRegDeleteFailed 1
+      ClearErrors
+    ${EndIf}
+  ${EndIf}
+  ReadRegStr $R0 HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\{8F2B9C1E-4C0D-4A57-9D2E-6B1C3A5E7F90}_is1" "InstallLocation"
+  ${If} $R0 == $INSTDIR
+  ${OrIf} $R0 == "$INSTDIR\"
+    ClearErrors
+    DeleteRegKey HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\{8F2B9C1E-4C0D-4A57-9D2E-6B1C3A5E7F90}_is1"
+    IfErrors 0 +2
+      StrCpy $JarvisUninstallRegDeleteFailed 1
+    ClearErrors
+  ${ElseIf} $R0 == ""
+    ReadRegStr $R1 HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\{8F2B9C1E-4C0D-4A57-9D2E-6B1C3A5E7F90}_is1" "UninstallString"
+    ${If} $R1 == '"$INSTDIR\unins000.exe"'
+    ${OrIf} $R1 == "$INSTDIR\unins000.exe"
+      ClearErrors
+      DeleteRegKey HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\{8F2B9C1E-4C0D-4A57-9D2E-6B1C3A5E7F90}_is1"
+      IfErrors 0 +2
+        StrCpy $JarvisUninstallRegDeleteFailed 1
+      ClearErrors
+    ${EndIf}
+  ${EndIf}
+  ; HKLM LIUHAO 登记同 HKCU/ISS 口径（第三十九批 C）：InstallDir
+  ; 指向本目录才删三值。空 InstallDir 不是本副本证据——残留
+  ; DataDir/Version 可能是另一份副本的残缺登记，此前空值即整键
+  ; DeleteRegKey 会把它整份抹掉。
+  ReadRegStr $R0 HKLM "Software\LIUHAO GLOBAL\Jarvis" "InstallDir"
+  ${If} $R0 == $INSTDIR
+  ${OrIf} $R0 == "$INSTDIR\"
+    ClearErrors
+    DeleteRegValue HKLM "Software\LIUHAO GLOBAL\Jarvis" "InstallDir"
+    IfErrors 0 +2
+      StrCpy $JarvisUninstallRegDeleteFailed 1
+    ClearErrors
+    DeleteRegValue HKLM "Software\LIUHAO GLOBAL\Jarvis" "Version"
+    DeleteRegValue HKLM "Software\LIUHAO GLOBAL\Jarvis" "DataDir"
+    ClearErrors
+  ${EndIf}
+  ; 旧 32 位视图登记同清（第七十七批 C）：旧 NSI 装的卸载项与
+  ; HKLM LIUHAO 登记在 WOW6432Node，只清原生视图会留孤儿入口
+  ; 指向已删目录。只删指向本目录的（空 InstallLocation 以
+  ; UninstallString 指向本目录卸载器为据，同 40C 口径），清完
+  ; 恢复 64 位视图。
+  SetRegView 32
+  ReadRegStr $R0 HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis" "InstallLocation"
+  ${If} $R0 == $INSTDIR
+  ${OrIf} $R0 == "$INSTDIR\"
+    ClearErrors
+    DeleteRegKey HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis"
+    IfErrors 0 +2
+      StrCpy $JarvisUninstallRegDeleteFailed 1
+    ClearErrors
+  ${ElseIf} $R0 == ""
+    ReadRegStr $R1 HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis" "UninstallString"
+    ${If} $R1 == '"$INSTDIR\Uninstall-Jarvis.exe"'
+    ${OrIf} $R1 == "$INSTDIR\Uninstall-Jarvis.exe"
+      ClearErrors
+      DeleteRegKey HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis"
+      IfErrors 0 +2
+        StrCpy $JarvisUninstallRegDeleteFailed 1
+      ClearErrors
+    ${EndIf}
+  ${EndIf}
+  ReadRegStr $R0 HKLM "Software\LIUHAO GLOBAL\Jarvis" "InstallDir"
+  ${If} $R0 == $INSTDIR
+  ${OrIf} $R0 == "$INSTDIR\"
+    ClearErrors
+    DeleteRegValue HKLM "Software\LIUHAO GLOBAL\Jarvis" "InstallDir"
+    IfErrors 0 +2
+      StrCpy $JarvisUninstallRegDeleteFailed 1
+    ClearErrors
+    DeleteRegValue HKLM "Software\LIUHAO GLOBAL\Jarvis" "Version"
+    DeleteRegValue HKLM "Software\LIUHAO GLOBAL\Jarvis" "DataDir"
+    ClearErrors
+  ${EndIf}
+  SetRegView 64
+  ; 整树删同时带走 ISS 面卸载器 unins000.exe/.dat（第六十批 C
+  ; 对称口径）：ISS 卸载删 NSI 面 Uninstall-Jarvis.exe 见其
+  ; [UninstallDelete]，换面覆盖后卸载不留对方卸载器孤儿。
   RMDir /r "$INSTDIR"
-  ; 数据目录（默认 D:\JarvisData）有意保留，不删除。
+  ; 程序树删后复核（第九十八批 C，同 ISS UninstallResidue 残留
+  ; 清单告知与 zip 指引复核）：RMDir /r 撞锁文件只留残骸不报错，
+  ; 而快捷方式与注册表登记在此之前已删，残留（runtime/signing/
+  ; data-dir.txt）成无入口孤儿，此前卸载仍报成功、退出码 0。
+  ; 目录仍在即显性警告+非零退出；静默卸载不弹框、只记日志。
+  ${If} ${FileExists} "$INSTDIR\*.*"
+    DetailPrint "警告：程序目录未能完全删除，仍有残留：$INSTDIR"
+    ${IfNot} ${Silent}
+      MessageBox MB_ICONSTOP "程序目录未能完全删除，仍有残留：$\r$\n$INSTDIR$\r$\n$\r$\n里面可能仍有运行文件与签名工具，切勿以为已卸载干净。请重启电脑后手动删除该目录。"
+    ${EndIf}
+    SetErrorLevel 1
+  ${EndIf}
+  ; 卸载登记残留汇总（第一百零七批 C）：哨兵删除任一失败即显性
+  ; 警告+非零退出（同程序树/快捷方式残留口径），静默不弹框只记
+  ; 日志；登记不会重启自清，须手动删除，孤儿入口指向已删目录。
+  ${If} $JarvisUninstallRegDeleteFailed == 1
+    DetailPrint "警告：以下注册表登记未能删除，应用和功能可能仍显示指向已删目录的孤儿入口，自启残留可能每次登录报错；切勿以为已清除，请手动删除指向 $INSTDIR 的 Jarvis 登记（HKCU/HKLM LIUHAO GLOBAL\\Jarvis、Uninstall\\Jarvis、_is1 卸载键、旧 32 位视图同名登记与 HKCU Run 的 JarvisAIOS）。"
+    ${IfNot} ${Silent}
+      MessageBox MB_ICONSTOP "警告：以下注册表登记未能删除：$\r$\n指向 $INSTDIR 的 Jarvis 登记（HKCU/HKLM LIUHAO GLOBAL\\Jarvis、Uninstall\\Jarvis、_is1 卸载键、旧 32 位视图同名登记与 HKCU Run 的 JarvisAIOS）$\r$\n$\r$\n应用和功能可能仍显示指向已删目录的孤儿入口，自启残留可能每次登录报错；切勿以为已清除，请手动删除以上登记。"
+    ${EndIf}
+    SetErrorLevel 1
+  ${EndIf}
+  ; 数据目录默认保留（第九十五批 C）：交互卸载在此询问是否
+  ; 同时删除（默认否、两次确认），静默卸载直接保留，同 ISS。
+  Call un.JarvisOfferDeleteData
 SectionEnd

@@ -171,29 +171,8 @@ class MediumAdapter(BaseIntegrationAdapter):
             self._status = ConnectionStatus.ERROR
             raise self._handle_error(f"Connection error: {e}")
 
-    def disconnect(self) -> bool:
-        """
-        Disconnect from Medium (clear session state).
-
-        Returns:
-            Always returns True.
-        """
-        self._status = ConnectionStatus.DISCONNECTED
-        self._user = None
-        self._publications = []
-        self._cached_posts = {}
-        self._session = None
-        self._logger.info("Disconnected from Medium")
-        return True
-
-    def is_connected(self) -> bool:
-        """
-        Check if connected to Medium API.
-
-        Returns:
-            True if status is CONNECTED.
-        """
-        return self._status == ConnectionStatus.CONNECTED
+    _disconnect_label = 'Medium'
+    _disconnect_resets = {"_user": None, "_publications": list, "_cached_posts": dict, "_session": None}
 
     def get_status(self) -> IntegrationStatus:
         """
@@ -209,20 +188,8 @@ class MediumAdapter(BaseIntegrationAdapter):
             "cached_posts": len(self._cached_posts),
         })
 
-    def test_connection(self) -> bool:
-        """
-        Test the Medium API connection.
-
-        Returns:
-            True if connection is working.
-        """
-        try:
-            if not self.is_connected():
-                return False
-            result = self._api_call("me")
-            return "data" in result
-        except Exception:
-            return False
+    _probe_args = ('me',)
+    _probe_key = 'data'
 
     # ------------------------------------------------------------------
     # User info

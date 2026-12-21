@@ -18,7 +18,11 @@ from typing import Any, Callable, Dict, List, Optional
 from fastapi import APIRouter, Body, Depends, Header, HTTPException, Request
 from pydantic import BaseModel, Field
 
-from src.tasks.natural_schedule import parse_natural_schedule
+from src.common.coded_error import CodedError
+from src.tasks.natural_schedule import (
+    NaturalScheduleUnavailable,
+    parse_natural_schedule,
+)
 from src.tasks.routines import (
     ACTION_AGENT_GOAL,
     ACTION_CHAT_MESSAGE,
@@ -35,6 +39,7 @@ from src.tasks.routines import (
     CronSchedule,
     RoutineError,
     RoutineRunner,
+    audit_routine_event as _audit,
     email_trigger_status,
     generate_webhook_secret,
     get_routine_store,
@@ -44,7 +49,11 @@ from src.tasks.routines import (
     validate_trigger_config,
     validate_window,
 )
-from .approvals import _is_root, _owners_for, _principal
+from .approvals import (
+    _owners_for,
+    _principal,
+    require_root_principal,
+)
 from .idempotency import idempotent_response
 
 logger = logging.getLogger(__name__)
@@ -118,28 +127,8 @@ def _validated_space_id(space_id: Optional[str], principal: str) -> Optional[str
     return cleaned
 
 
-def _http_error(exc: RoutineError) -> HTTPException:
-    return HTTPException(
-        status_code=exc.status_code,
-        detail={"code": exc.code, "message": exc.message},
-    )
-
-
-def _audit(action: str, *, principal_id: str, outcome: str,
-           details: Dict[str, Any], correlation_id: str) -> None:
-    try:
-        from src.kernels.audit import AuditEventType, AuditScope, log_event
-
-        log_event(
-            AuditEventType.STATE_CHANGE,
-            principal_id or "system",
-            AuditScope.L1,
-            outcome,
-            {"action": action, **details},
-            correlation_id=correlation_id,
-        )
-    except Exception:  # noqa: BLE001 - 审计写不进去不能拖垮例程接口
-        logger.warning("routine audit failed: %s", action)
+# CodedError.http_exception 唯一权威（backend-five18 分片 B）
+_http_error = CodedError.http_exception
 
 
 # 请求模型放模块级：FastAPI 要在模块全局解析到它们。
@@ -189,6 +178,9 @@ class RoutineImportShareRequest(BaseModel):
     model_config = {"extra": "allow"}
 
     share: Dict[str, Any] = Field(default_factory=dict)
+    # fe14: 导入归属 Space（显式传才归属，服务端验 membership，
+    # 跨 Space/不存在中性 404，绝不静默降全局；不传=全局旧行为）。
+    space_id: Optional[str] = Field(default=None, max_length=200)
 
 
 class RoutineUpdateRequest(BaseModel):
@@ -221,12 +213,24 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
     def _store():
         return get_routine_store()
 
+    def _routine_space_ok(viewer: Any, routine: Dict[str, Any]) -> bool:
+        # 实体 Space 成员门：space-bound 例程非成员不可见——owner
+        # 子树命中（上级/被移出成员）不绕门；root/内部调用不限域。
+        from .ai_management import _as_viewer
+        from .space_guard import entity_space_member_ok
+
+        real = _as_viewer(viewer)
+        if real is None:
+            return True
+        return entity_space_member_ok(
+            real.principal, routine.get("space_id"), is_root=real.is_root)
+
     def _require_routine(routine_id: str, viewer: Any) -> Dict[str, Any]:
         routine = _store().get_routine(routine_id)
         owners = _owners_for(viewer)
         if routine is None or (
             owners is not None and routine.get("owner_account_id") not in owners
-        ):
+        ) or not _routine_space_ok(viewer, routine):
             raise HTTPException(
                 status_code=404,
                 detail={"code": "routine_not_found", "message": f"例程不存在：{routine_id}"},
@@ -234,12 +238,7 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
         return routine
 
     def _require_root(viewer: Any) -> str:
-        if not _is_root(viewer):
-            raise HTTPException(
-                status_code=403,
-                detail={"code": "not_owner", "message": "只有 Owner 能管理例程"},
-            )
-        return _principal(viewer)
+        return require_root_principal(viewer, "只有 Owner 能管理例程")
 
     @router.post("", status_code=201)
     def create_routine(payload: RoutineCreateRequest, request: Request,
@@ -303,7 +302,13 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
         schedule_text = (payload.schedule_text or "").strip()
         if trigger_type == TRIGGER_SCHEDULE and schedule_text:
             try:
-                parsed = parse_natural_schedule(schedule_text)
+                parsed = parse_natural_schedule(
+                    schedule_text, space_id=space_id)
+            except NaturalScheduleUnavailable as exc:
+                raise HTTPException(
+                    status_code=503,
+                    detail={"code": exc.code, "message": str(exc)},
+                )
             except ValueError as exc:
                 raise HTTPException(
                     status_code=422,
@@ -421,10 +426,12 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
     def list_routines(space_id: Optional[str] = None,
                       viewer: Any = Depends(dependency)) -> Dict[str, Any]:
         # Space 隔离：带 space_id 只列该 Space 的例程（先验成员，
-        # 非成员中性 404）；不带 = 全部空间（含全局）旧口径。
+        # 非成员中性 404）；不带时 space-bound 例程仍过实体成员门
+        # （owner 子树命中不绕门），全局例程沿 owner 口径。
         validated = _validated_space_id(space_id, _principal(viewer))
-        routines = _store().list_routines(
+        routines = [r for r in _store().list_routines(
             owners=_owners_for(viewer), limit=200, space_id=validated)
+            if _routine_space_ok(viewer, r)]
         for _r in routines:  # E6 507 spend view per routine
             try:
                 _r["spend"] = routine_spend(_store(), _r)
@@ -454,10 +461,17 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
     @router.get("/summary")
     def routines_summary(viewer: Any = Depends(dependency)) -> Dict[str, Any]:
         owners = _owners_for(viewer)
-        routines = _store().list_routines(owners=owners, limit=500)
-        failures = _store().recent_failures(
+        routines = [r for r in _store().list_routines(owners=owners, limit=500)
+                    if _routine_space_ok(viewer, r)]
+
+        def _failure_visible(failure: Dict[str, Any]) -> bool:
+            routine = _store().get_routine(
+                str(failure.get("routine_id") or ""))
+            return routine is not None and _routine_space_ok(viewer, routine)
+
+        failures = [f for f in _store().recent_failures(
             owners=owners, since=time.time() - 24 * 3600, limit=200
-        )
+        ) if _failure_visible(f)]
         return {
             "total": len(routines),
             "enabled": sum(1 for item in routines if item.get("enabled")),
@@ -533,7 +547,14 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
         schedule_description = ""
         if payload.schedule_text is not None and (payload.schedule_text or "").strip():
             try:
-                parsed = parse_natural_schedule(payload.schedule_text)
+                parsed = parse_natural_schedule(
+                    payload.schedule_text,
+                    space_id=current.get("space_id"))
+            except NaturalScheduleUnavailable as exc:
+                raise HTTPException(
+                    status_code=503,
+                    detail={"code": exc.code, "message": str(exc)},
+                )
             except ValueError as exc:
                 raise HTTPException(
                     status_code=422,
@@ -763,6 +784,7 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
             cost_period=str(share.get("cost_period") or "day"),
             confirm_duplicate=True,
             e6=share.get("e6") if isinstance(share.get("e6"), dict) else {},
+            space_id=payload.space_id,
         )
         return create_routine(create, request, viewer)
 

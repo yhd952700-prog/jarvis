@@ -125,7 +125,7 @@ def _onboard(client, headers, **overrides):
         "api_key": SENTINEL,
     }
     body.update(overrides)
-    return client.post("/v1/models/onboard", json=body, headers=headers)
+    return client.post("/api/v2/model-hub/catalog/onboard", json=body, headers=headers)
 
 
 def _windows(text: str, size: int = 8):
@@ -186,7 +186,7 @@ def test_onboard_bad_key_not_saved(client, admin_headers):
     # 人话报错：给下一步动作，不甩错误码/上游原文。
     assert "Key" in data["detail"]
     assert "401" not in data["detail"]
-    listing = client.get("/v1/models", headers=admin_headers)
+    listing = client.get("/api/v2/model-hub/catalog", headers=admin_headers)
     assert listing.json()["count"] == 0
 
 
@@ -205,7 +205,7 @@ def test_onboard_with_price_registers_pricing(client, admin_headers):
 
 def test_custom_preset_then_onboard(client, admin_headers):
     resp = client.post(
-        "/v1/models/presets/custom",
+        "/api/v2/model-hub/presets/custom",
         json={
             "id": "newvendor",
             "label": "NewVendor",
@@ -216,7 +216,7 @@ def test_custom_preset_then_onboard(client, admin_headers):
         headers=admin_headers,
     )
     assert resp.status_code == 200, resp.text
-    presets = client.get("/v1/models/presets", headers=admin_headers).json()["presets"]
+    presets = client.get("/api/v2/model-hub/presets", headers=admin_headers).json()["presets"]
     assert any(p["id"] == "newvendor" for p in presets)
     resp = _onboard(
         client, admin_headers, name="NewVendor Key", preset_id="newvendor", model=None
@@ -255,7 +255,7 @@ def test_limits_scope_cap_revoke(client, admin_headers):
 
     # 模型范围：把范围改成不含本模型 → 显式解析 403、目录剔除。
     resp = client.put(
-        f"/v1/models/{config_id}/limits",
+        f"/api/v2/model-hub/catalog/{config_id}/limits",
         json={"allowed_models": ["other-model"]},
         headers=admin_headers,
     )
@@ -269,7 +269,7 @@ def test_limits_scope_cap_revoke(client, admin_headers):
 
     # 恢复范围，记一笔已定价用量：2000 tokens × 0.5/1K = 1.0。
     client.put(
-        f"/v1/models/{config_id}/limits",
+        f"/api/v2/model-hub/catalog/{config_id}/limits",
         json={"allowed_models": ["stub-model"]},
         headers=admin_headers,
     )
@@ -283,7 +283,7 @@ def test_limits_scope_cap_revoke(client, admin_headers):
         correlation_id="s3-3-test-1",
     )
     status = client.get(
-        f"/v1/models/{config_id}/key-status", headers=admin_headers
+        f"/api/v2/model-hub/catalog/{config_id}/key-status", headers=admin_headers
     ).json()
     assert status["spend_30d"]["cost"] == pytest.approx(1.0)
     assert status["spend_30d"]["pricing_status"] == "priced"
@@ -291,14 +291,14 @@ def test_limits_scope_cap_revoke(client, admin_headers):
 
     # 花费上限 0.5 < 已花 1.0 → 路由拦截 + 状态落 limit_exceeded。
     client.put(
-        f"/v1/models/{config_id}/limits",
+        f"/api/v2/model-hub/catalog/{config_id}/limits",
         json={"spend_cap": 0.5},
         headers=admin_headers,
     )
     block = evaluate_key(config_id, "stub-model")
     assert block is not None and block["code"] == "KEY_SPEND_LIMIT_EXCEEDED"
     status = client.get(
-        f"/v1/models/{config_id}/key-status", headers=admin_headers
+        f"/api/v2/model-hub/catalog/{config_id}/key-status", headers=admin_headers
     ).json()
     assert status["limit_status"] == "limit_exceeded"
     with pytest.raises(ModelConfigError) as excinfo:
@@ -306,10 +306,10 @@ def test_limits_scope_cap_revoke(client, admin_headers):
     assert excinfo.value.code == "KEY_SPEND_LIMIT_EXCEEDED"
 
     # 单独吊销：状态 revoked + 配置禁用，解析直接落空。
-    resp = client.post(f"/v1/models/{config_id}/revoke", headers=admin_headers)
+    resp = client.post(f"/api/v2/model-hub/catalog/{config_id}/revoke", headers=admin_headers)
     assert resp.status_code == 200, resp.text
     status = client.get(
-        f"/v1/models/{config_id}/key-status", headers=admin_headers
+        f"/api/v2/model-hub/catalog/{config_id}/key-status", headers=admin_headers
     ).json()
     assert status["limit_status"] == "revoked"
     assert status["enabled"] is False
@@ -333,7 +333,7 @@ def test_unknown_price_spend_is_none_not_zero(client, admin_headers):
         correlation_id="s3-3-test-unknown",
     )
     status = client.get(
-        f"/v1/models/{config_id}/key-status", headers=admin_headers
+        f"/api/v2/model-hub/catalog/{config_id}/key-status", headers=admin_headers
     ).json()
     assert status["spend_30d"]["cost"] is None
     assert status["spend_30d"]["pricing_status"] == "unknown"
@@ -360,17 +360,17 @@ def test_zero_leak_across_endpoints_logs_and_backup(
         config_id = onboard.json()["model"]["id"]
         responses = [
             onboard,
-            client.get("/v1/models", headers=admin_headers),
-            client.get(f"/v1/models/{config_id}", headers=admin_headers),
-            client.get(f"/v1/models/{config_id}/key-status", headers=admin_headers),
+            client.get("/api/v2/model-hub/catalog", headers=admin_headers),
+            client.get(f"/api/v2/model-hub/catalog/{config_id}", headers=admin_headers),
+            client.get(f"/api/v2/model-hub/catalog/{config_id}/key-status", headers=admin_headers),
             client.put(
-                f"/v1/models/{config_id}/limits",
+                f"/api/v2/model-hub/catalog/{config_id}/limits",
                 json={"spend_cap": 9.0},
                 headers=admin_headers,
             ),
-            client.post(f"/v1/models/{config_id}/revoke", headers=admin_headers),
-            client.get("/v1/models/presets", headers=admin_headers),
-            client.get("/v1/models/providers", headers=admin_headers),
+            client.post(f"/api/v2/model-hub/catalog/{config_id}/revoke", headers=admin_headers),
+            client.get("/api/v2/model-hub/presets", headers=admin_headers),
+            client.get("/api/v2/model-hub/catalog/providers", headers=admin_headers),
         ]
         account_usage.record_usage(
             actor="model-admin",

@@ -12,7 +12,6 @@ schema 与备份格式。
 from __future__ import annotations
 
 import json
-import os
 import threading
 from typing import Any, Dict, Optional
 
@@ -33,13 +32,9 @@ _lock = threading.Lock()
 
 
 def _settings_path() -> str:
-    from ..common.data_paths import resolve_store_path
+    from ..common.data_paths import data_store_path
 
-    return resolve_store_path(
-        "account_settings.json",
-        os.path.join("data", "account_settings.json"),
-        env_var=SETTINGS_FILE_ENV,
-    )
+    return data_store_path("account_settings.json", env_var=SETTINGS_FILE_ENV)
 
 
 def load_settings() -> Dict[str, Any]:
@@ -55,18 +50,24 @@ def allow_self_registration() -> bool:
     return bool(load_settings().get(_KEY, DEFAULT_ALLOW_SELF_REGISTRATION))
 
 
-def set_allow_self_registration(allow: bool) -> Dict[str, Any]:
-    """持久化开关，返回写入后的完整策略。"""
+def _set_setting(key: str, value: Any) -> Dict[str, Any]:
+    """策略键持久化唯一判定（backend-five23）：两 setter 此前逐字
+    复制锁+读改写；返回写入后的完整策略，不覆盖其他键。"""
     path = _settings_path()
     with _lock:
         with exclusive_file_lock(f"{path}.lock", description="账号策略"):
             settings = load_settings()
-            settings[_KEY] = bool(allow)
+            settings[key] = value
             atomic_write_text(
                 path,
                 json.dumps(settings, ensure_ascii=False, indent=2, sort_keys=True),
             )
     return settings
+
+
+def set_allow_self_registration(allow: bool) -> Dict[str, Any]:
+    """持久化开关，返回写入后的完整策略。"""
+    return _set_setting(_KEY, bool(allow))
 
 
 #: 离席锁闲置超时（秒）的设置键；0 = 关闭闲置锁。取值域与夹取见
@@ -87,13 +88,4 @@ def idle_lock_timeout_seconds() -> Optional[int]:
 
 def set_idle_lock_timeout_seconds(seconds: int) -> Dict[str, Any]:
     """持久化闲置超时，返回写入后的完整策略。"""
-    path = _settings_path()
-    with _lock:
-        with exclusive_file_lock(f"{path}.lock", description="账号策略"):
-            settings = load_settings()
-            settings[_IDLE_LOCK_TIMEOUT_KEY] = int(seconds)
-            atomic_write_text(
-                path,
-                json.dumps(settings, ensure_ascii=False, indent=2, sort_keys=True),
-            )
-    return settings
+    return _set_setting(_IDLE_LOCK_TIMEOUT_KEY, int(seconds))

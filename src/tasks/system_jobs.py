@@ -1,7 +1,6 @@
-"""系统周期作业：recovery_scan + audit_reconciliation（taskiq 退役第一步）。
+"""系统周期作业：recovery_scan + audit_reconciliation。
 
-2026-12-17 裁定（REPORT-taskiq-eval）：taskiq 面只剩这两个系统周期作业，
-迁到 LocalScheduler 单权威。本模块是迁移后的唯一实现，**不 import taskiq**：
+LocalScheduler 单权威唯一实现（B-09：taskiq 已删）：
 
 * ``jarvis.system.recovery_scan`` —— 每 ``JARVIS_RECOVERY_SCAN_INTERVAL``
   秒（默认 300）扫描执行 journal。job_key 按时间 slot 派生
@@ -9,10 +8,9 @@
   seed 同 slot 返回同一行，不产生第二条链；handler 先排下一 slot 再
   干活，失败重试时同 slot 入队被去重，不断链不双链。
 * ``jarvis.system.audit_reconciliation`` —— 每日 **03:30 UTC**（沿用
-  taskiq cron 的 UTC 语义，不是 retention 的本地 03:30）。job_key 按
+  UTC 语义，不是 retention 的本地 03:30）。job_key 按
   目标日期派生；handler 先排下一天再干活。pending 行在停机期间错过
-  03:30 时，重启后立即补跑一次（taskiq cron 形态是等次日——对夜
-  对账是改进，明示于 docs/taskiq-retire-step1.md）。
+  03:30 时，重启后立即补跑一次。
 
 两作业 ``space_id=NULL``（系统/全局），网关队列面对非 root 隐藏；
 root cancel 掉 pending 链行 = 暂停该作业直至下次 seed（重启）。
@@ -20,22 +18,20 @@ root cancel 掉 pending 链行 = 暂停该作业直至下次 seed（重启）。
 last_error → 可 redrive。审计 fail-closed 不变：审计写失败 = 作业
 失败进重试/死信，绝不「悄悄跑完不留痕」。
 
-投递开关 ``JARVIS_TASKIQ_LEGACY``：默认（未设/0）只走 LocalScheduler，
-``src/workers/scheduler.py`` 不投 taskiq；设为 ``1`` 才恢复旧 taskiq
-投递且本地链不 seed、已存在的本地链行只续排不执行——任一时刻只有
-一个投递方，不双投。taskiq 代码/依赖第一步不删（浸泡后第二步删）；
-worker 仍消费 taskiq 队列，存量行靠它排空（见 docs 说明）。
+无投递开关：恒走 LocalScheduler 自续排（旧 JARVIS_TASKIQ_LEGACY
+env 已删，设了也不改变行为）。
 """
 
 from __future__ import annotations
 
 import asyncio
-import os
 import uuid
 from datetime import datetime, timedelta, timezone
-from typing import TYPE_CHECKING, Any, Dict, List, Mapping, Optional
+from typing import TYPE_CHECKING, Any, Dict, List, Optional
 
-from src.kernels.audit import AuditEventType, AuditScope, log_event
+from src.common.env_parse import env_failfast_int
+from src.workers._support import PRINCIPAL as _PRINCIPAL  # noqa: F401 - 旧名保留
+from src.workers._support import audit as _audit
 from src.tasks.journal import get_execution_journal
 
 if TYPE_CHECKING:  # pragma: no cover - 类型标注专用，避免运行时耦合
@@ -43,8 +39,10 @@ if TYPE_CHECKING:  # pragma: no cover - 类型标注专用，避免运行时耦�
 
 RECOVERY_SCAN_JOB = "jarvis.system.recovery_scan"
 AUDIT_RECONCILIATION_JOB = "jarvis.system.audit_reconciliation"
+REDTEAM_SELFCHECK_JOB = "jarvis.system.redteam_selfcheck"
 RECOVERY_SCAN_KEY_PREFIX = RECOVERY_SCAN_JOB
 AUDIT_RECONCILIATION_KEY_PREFIX = AUDIT_RECONCILIATION_JOB
+REDTEAM_SELFCHECK_KEY_PREFIX = REDTEAM_SELFCHECK_JOB
 
 DEFAULT_RECOVERY_INTERVAL_SECONDS = 300
 MIN_RECOVERY_INTERVAL_SECONDS = 5
@@ -52,50 +50,20 @@ MIN_RECOVERY_INTERVAL_SECONDS = 5
 AUDIT_RECONCILIATION_HOUR_UTC = 3
 AUDIT_RECONCILIATION_MINUTE_UTC = 30
 
-_PRINCIPAL = "jarvis-worker"
-_LEGACY_TRUE = {"1", "true", "yes", "on"}
-
-
-def taskiq_legacy_enabled(env: Optional[Mapping[str, str]] = None) -> bool:
-    """``JARVIS_TASKIQ_LEGACY=1`` 才走旧 taskiq 投递；默认 LocalScheduler。"""
-    raw = (os.environ if env is None else env).get("JARVIS_TASKIQ_LEGACY", "")
-    return raw.strip().lower() in _LEGACY_TRUE
+REDTEAM_SELFCHECK_HOUR_UTC = 4
+REDTEAM_SELFCHECK_MINUTE_UTC = 10
 
 
 def recovery_interval_seconds() -> int:
-    raw = os.environ.get("JARVIS_RECOVERY_SCAN_INTERVAL")
-    if not raw:
-        return DEFAULT_RECOVERY_INTERVAL_SECONDS
-    try:
-        interval = int(raw)
-    except ValueError as exc:
-        raise ValueError(
-            f"JARVIS_RECOVERY_SCAN_INTERVAL must be an integer, got {raw!r}"
-        ) from exc
-    if interval < MIN_RECOVERY_INTERVAL_SECONDS:
-        raise ValueError(
-            f"JARVIS_RECOVERY_SCAN_INTERVAL must be >= "
-            f"{MIN_RECOVERY_INTERVAL_SECONDS}s, got {interval}"
-        )
-    return interval
-
-
-def _audit(action: str, outcome: str, details: Dict[str, Any],
-           correlation_id: Optional[str] = None) -> None:
-    # 审计失败 = 作业失败，绝不吞异常（fail-closed，与迁移前一致）。
-    log_event(
-        AuditEventType.STATE_CHANGE,
-        _PRINCIPAL,
-        AuditScope.L1,
-        outcome,
-        details={"action": action, **details},
-        correlation_id=correlation_id,
-    )
+    return env_failfast_int(
+        "JARVIS_RECOVERY_SCAN_INTERVAL",
+        DEFAULT_RECOVERY_INTERVAL_SECONDS,
+        MIN_RECOVERY_INTERVAL_SECONDS,
+        minimum_suffix="s, got {value}")
 
 
 # ---------------------------------------------------------------- 作业本体
-# 本体不依赖 taskiq Context：correlation id 由调用方传（本地链用 uuid，
-# 旧 taskiq 投递同样生成 uuid），审计事件名与迁移前逐字一致。
+# correlation id 由调用方传（本地链用 uuid），审计事件名逐字稳定。
 
 
 async def run_recovery_scan(
@@ -228,23 +196,36 @@ def recovery_slot_start(slot: int, interval_seconds: int) -> datetime:
     return datetime.fromtimestamp(slot * interval_seconds, tz=timezone.utc)
 
 
-def next_audit_reconciliation_run(now: Optional[datetime] = None) -> datetime:
-    """下一个 03:30 **UTC**（aware）；恰在 03:30 时取次日。"""
+def _next_utc_run(hour: int, minute: int, now: Optional[datetime] = None) -> datetime:
+    """下一个 HH:MM **UTC** 唯一判定（backend-five23）：审计对账
+    03:30 与红队自检 04:10 此前逐字复制；恰在整点取次日。"""
     current = _as_utc(now) if now is not None else datetime.now(timezone.utc)
     target = current.replace(
-        hour=AUDIT_RECONCILIATION_HOUR_UTC,
-        minute=AUDIT_RECONCILIATION_MINUTE_UTC,
-        second=0,
-        microsecond=0,
-    )
+        hour=hour, minute=minute, second=0, microsecond=0)
     if target <= current:
         target += timedelta(days=1)
     return target
 
 
+def next_audit_reconciliation_run(now: Optional[datetime] = None) -> datetime:
+    """下一个 03:30 **UTC**（aware）；恰在 03:30 时取次日。"""
+    return _next_utc_run(
+        AUDIT_RECONCILIATION_HOUR_UTC, AUDIT_RECONCILIATION_MINUTE_UTC, now)
+
+
 def audit_reconciliation_job_key(run_at: datetime) -> str:
     """按目标日期（UTC）派生：seed 与自续排同 key，不会同一天跑两次。"""
     return f"{AUDIT_RECONCILIATION_KEY_PREFIX}:{_as_utc(run_at).date().isoformat()}"
+
+
+def next_redteam_selfcheck_run(now: Optional[datetime] = None) -> datetime:
+    """下一个 04:10 **UTC**（aware）；恰在 04:10 时取次日。"""
+    return _next_utc_run(
+        REDTEAM_SELFCHECK_HOUR_UTC, REDTEAM_SELFCHECK_MINUTE_UTC, now)
+
+
+def redteam_selfcheck_job_key(run_at: datetime) -> str:
+    return f"{REDTEAM_SELFCHECK_KEY_PREFIX}:{_as_utc(run_at).date().isoformat()}"
 
 
 async def _enqueue_recovery_slot(
@@ -269,8 +250,7 @@ async def recovery_scan_local(
     """跑一次恢复扫描；先排下一 slot 再干活（retention 先例）。
 
     失败时本行由排程器退避重试，下一 slot 已在队（重试时重复入队被
-    job_key 去重），不断链。legacy 开关打开时只续排不执行，避免与
-    taskiq 投递双跑；开关拨回后链自动恢复执行。
+    job_key 去重），不断链。
     """
     interval = (
         recovery_interval_seconds()
@@ -290,13 +270,6 @@ async def recovery_scan_local(
         next_slot = max(next_slot, int(slot) + 1)
     next_run_at = recovery_slot_start(next_slot, interval)
     await _enqueue_recovery_slot(scheduler, next_slot, interval, next_run_at)
-    if taskiq_legacy_enabled():
-        scheduler.audit_event(
-            "local_scheduler.recovery_scan",
-            "skipped",
-            {"reason": "taskiq_legacy", "scheduler_owner": scheduler.owner},
-        )
-        return {"status": "skipped_legacy", "next_run_at": next_run_at.isoformat()}
     result = await run_recovery_scan(older_than_seconds=0.0)
     return {**result, "next_run_at": next_run_at.isoformat()}
 
@@ -335,19 +308,52 @@ async def audit_reconciliation_local(
         reentrant=True,
         space_id=None,
     )
-    if taskiq_legacy_enabled():
-        scheduler.audit_event(
-            "local_scheduler.audit_reconciliation",
-            "skipped",
-            {"reason": "taskiq_legacy", "scheduler_owner": scheduler.owner},
-        )
-        return {"status": "skipped_legacy", "next_run_at": next_run_at.isoformat()}
     result = await run_audit_reconciliation()
     return {**result, "next_run_at": next_run_at.isoformat()}
 
 
+async def redteam_selfcheck_local(
+    scheduler: "LocalScheduler",
+    target_date: Optional[str] = None,
+    **_: Any,
+) -> Dict[str, Any]:
+    """跑一次自我红队安检；先排下一天 04:10 UTC 再干活，失败不断链。
+
+    只进程内打自有权威（security.redteam_selfcheck），发现自动建
+    修复任务进单一账本。安检自身 error 如实抛给排程器重试/死信，
+    不冒充通过。
+    """
+    next_run_at = next_redteam_selfcheck_run(scheduler.now())
+    if target_date:
+        try:
+            own = datetime.fromisoformat(str(target_date)).date()
+        except ValueError:
+            own = None
+        if own is not None:
+            own_next = datetime(
+                own.year, own.month, own.day,
+                REDTEAM_SELFCHECK_HOUR_UTC, REDTEAM_SELFCHECK_MINUTE_UTC,
+                tzinfo=timezone.utc,
+            ) + timedelta(days=1)
+            next_run_at = max(next_run_at, own_next)
+    await scheduler.enqueue_async(
+        REDTEAM_SELFCHECK_JOB,
+        run_at=next_run_at,
+        job_key=redteam_selfcheck_job_key(next_run_at),
+        payload={"target_date": next_run_at.date().isoformat()},
+        reentrant=True,
+        space_id=None,
+    )
+    from src.security.redteam_selfcheck import run_selfcheck
+
+    result = await asyncio.to_thread(run_selfcheck)
+    if result["state"] == "error":
+        raise RuntimeError(f"redteam selfcheck error: {result['errors']}")
+    return {**result, "next_run_at": next_run_at.isoformat()}
+
+
 def register_system_jobs(scheduler: "LocalScheduler") -> List[str]:
-    """注册两系统作业（幂等）。两作业只读/写报告文件，可重入。"""
+    """注册系统作业（幂等）。作业只读/写报告文件，可重入。"""
     async def _recovery(interval_seconds: Optional[float] = None,
                         slot: Optional[int] = None, **payload: Any) -> Dict[str, Any]:
         return await recovery_scan_local(
@@ -360,21 +366,26 @@ def register_system_jobs(scheduler: "LocalScheduler") -> List[str]:
             scheduler, target_date=target_date, **payload
         )
 
+    async def _redteam(target_date: Optional[str] = None,
+                       **payload: Any) -> Dict[str, Any]:
+        return await redteam_selfcheck_local(
+            scheduler, target_date=target_date, **payload
+        )
+
     # 同名作业默认串行（concurrency_key=job_name），不会自己跟自己重叠。
     scheduler.register(RECOVERY_SCAN_JOB, _recovery, reentrant=True)
     scheduler.register(AUDIT_RECONCILIATION_JOB, _audit, reentrant=True)
-    return [RECOVERY_SCAN_JOB, AUDIT_RECONCILIATION_JOB]
+    scheduler.register(REDTEAM_SELFCHECK_JOB, _redteam, reentrant=True)
+    return [RECOVERY_SCAN_JOB, AUDIT_RECONCILIATION_JOB,
+            REDTEAM_SELFCHECK_JOB]
 
 
 def seed_system_jobs(scheduler: "LocalScheduler") -> List[int]:
-    """播种两条链（幂等）；legacy 模式不 seed，taskiq 是唯一投递方。
+    """播种两条链（幂等）。
 
-    recovery 首行排在当前 slot 立即执行（沿用 taskiq interval 首 tick
-    立即投递的启动恢复扫描语义），同 slot 重复 seed 返回同一行；
+    recovery 首行排在当前 slot 立即执行（启动恢复扫描语义），同 slot 重复 seed 返回同一行；
     audit 排到下一个 03:30 UTC，job_key 按日期派生。
     """
-    if taskiq_legacy_enabled():
-        return []
     interval = recovery_interval_seconds()
     now = scheduler.now()
     slot = recovery_slot(now, interval)
@@ -395,4 +406,13 @@ def seed_system_jobs(scheduler: "LocalScheduler") -> List[int]:
         reentrant=True,
         space_id=None,
     )
-    return [recovery_id, audit_id]
+    redteam_run_at = next_redteam_selfcheck_run(now)
+    redteam_id = scheduler.enqueue(
+        REDTEAM_SELFCHECK_JOB,
+        run_at=redteam_run_at,
+        job_key=redteam_selfcheck_job_key(redteam_run_at),
+        payload={"target_date": redteam_run_at.date().isoformat()},
+        reentrant=True,
+        space_id=None,
+    )
+    return [recovery_id, audit_id, redteam_id]

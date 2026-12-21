@@ -18,7 +18,7 @@ mention can neither satisfy nor violate it.
 - Provide complete audit trail for all permission operations
 """
 from __future__ import annotations
-from src.kernels._base import KernelLifecycle, KernelStateError
+from src.kernels._base import Kernel, KernelLifecycle
 
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -447,7 +447,7 @@ class AuditEntry:
     correlation_id: str = field(default_factory=lambda: str(uuid.uuid4()))
 
 
-class IdentityManager:
+class IdentityManager(Kernel):
     """Manages agent identities, permissions, and audit trails."""
     lifecycle: KernelLifecycle = KernelLifecycle.UNINITIALIZED
 
@@ -539,6 +539,16 @@ class IdentityManager:
             )
         self._seed_human_identities()
         self._bootstrap_account_tree()
+        # External-writer refresh (deployed-stack run 50614740055): the
+        # documented operator bootstrap registers the first human via
+        # scripts/register_human_identity.py in ANOTHER process while the
+        # gateway is already running. This singleton seeded at construction
+        # and never re-read the store, so the new human stayed invisible
+        # (login_eligible_humans=0, login refused) until a restart nobody
+        # documented. Track the store fingerprint; get_identity_manager()
+        # merge-refreshes when it changes.
+        self._refreshing_from_store = False
+        self._store_fingerprint = self._compute_store_fingerprint()
 
     # ------------------------------------------------------------------ #
     # PHASE 3.6 / A1: the single guarded writer
@@ -835,7 +845,7 @@ class IdentityManager:
                 ),
             }
 
-    def _seed_human_identities(self) -> int:
+    def _seed_human_identities(self, *, refresh: bool = False):
         """Load registered humans from the configured store.
 
         Returns how many were loaded. **An unconfigured store means zero
@@ -859,9 +869,10 @@ class IdentityManager:
         # on a side channel rather than mutating a public dict.
         entries = store.load_all(include_extended=True)
         if not entries:
-            return 0
+            return 0, set()
 
         loaded = 0
+        principals = set()
         for entry in entries:
             principal_as_supplied = str(entry.get(_persistence.FIELD_PRINCIPAL) or "").strip()
             principal = normalize_principal(principal_as_supplied).strip()
@@ -899,10 +910,36 @@ class IdentityManager:
                     store.location, principal_as_supplied, HUMAN_ID_PREFIX,
                 )
                 continue
+            principals.add(principal)
             with self._lock:
                 # Deduplicate against BOTH key spaces. Checking only
                 # ``_principal_index`` is the bug this closes.
                 identity_id = f"{HUMAN_ID_PREFIX}{principal}"
+                if refresh and identity_id in self._identities:
+                    # Merge-refresh: the row is the same human this manager
+                    # already holds. Apply the stored facts (an external
+                    # permission/scope/trust change must take effect) and
+                    # move on -- this is not a duplicate registration.
+                    incumbent = self._identities[identity_id]
+                    if incumbent.namespace == NAMESPACE_HUMAN:
+                        incumbent.permissions = set(
+                            entry.get(_persistence.FIELD_PERMISSIONS) or [])
+                        try:
+                            incumbent.scope = IdentityScope(
+                                entry.get(_persistence.FIELD_SCOPE)
+                                or IdentityScope.L0.value)
+                        except ValueError:
+                            incumbent.scope = IdentityScope.L0
+                        try:
+                            incumbent.trust_score = max(0.0, min(1.0, float(
+                                entry.get(_persistence.FIELD_TRUST_SCORE,
+                                          SEEDED_HUMAN_TRUST_SCORE))))
+                        except (TypeError, ValueError):
+                            incumbent.trust_score = SEEDED_HUMAN_TRUST_SCORE
+                        display_name = entry.get(_persistence.FIELD_DISPLAY_NAME)
+                        if display_name:
+                            incumbent.metadata[METADATA_DISPLAY_NAME_KEY] = display_name
+                        continue
                 if principal in self._principal_index or identity_id in self._identities:
                     self._audit(
                         identity_id=identity_id,
@@ -1006,7 +1043,89 @@ class IdentityManager:
                 "loaded %d registered human identities from %s (%s)",
                 loaded, store.location, store.backend_name,
             )
-        return loaded
+        return loaded, principals
+
+    # ------------------------------------------------------------------ #
+    # External-writer refresh: operator CLI writes, running gateway reads
+    # ------------------------------------------------------------------ #
+    def _compute_store_fingerprint(self):
+        """(mtime_ns, size) of the registry store (+ SQLite WAL), or None.
+
+        The WAL matters: an external writer's commit may live only there
+        until a checkpoint. ``-shm`` is excluded -- readers mutate it.
+        """
+        location = getattr(self._store, "location", "") or ""
+        if not location:
+            return None
+        parts = []
+        for path in (location, location + "-wal"):
+            try:
+                st = os.stat(path)
+                parts.append((st.st_mtime_ns, st.st_size))
+            except OSError:
+                parts.append(None)
+        return tuple(parts)
+
+    def refresh_from_store_if_changed(self) -> bool:
+        """Merge-reload humans/account tree if the store changed on disk.
+
+        Additive merge, never a rebuild: in-memory agent identities (bots
+        created at runtime) are untouched, existing humans get their stored
+        facts re-applied, newly registered humans are admitted through the
+        same integrity-checked seed path, and seeded humans whose rows were
+        removed externally are dropped. Removal only runs when the load
+        admitted at least one row, so a transient read error (which loads
+        zero) cannot wipe every human. Returns True when a refresh ran.
+        """
+        if getattr(self, "_refreshing_from_store", False):
+            return False
+        fingerprint = self._compute_store_fingerprint()
+        if fingerprint is None or fingerprint == getattr(
+                self, "_store_fingerprint", None):
+            return False
+        with self._lock:
+            if self._refreshing_from_store:
+                return False
+            self._refreshing_from_store = True
+            try:
+                _loaded, principals = self._seed_human_identities(refresh=True)
+                if principals:
+                    location = getattr(self._store, "location", "")
+                    for identity in list(self._human_identities()):
+                        seeded_from = (identity.metadata or {}).get("seeded_from")
+                        if seeded_from == location and \
+                                identity.principal not in principals:
+                            self._identities.pop(identity.id, None)
+                            if self._principal_index.get(identity.principal) == identity.id:
+                                self._principal_index.pop(identity.principal, None)
+                            self._audit(
+                                identity_id=identity.id,
+                                operation="revoke",
+                                scope=identity.scope,
+                                result="allowed",
+                                reason=("human identity removed from registry "
+                                        "store by an external writer"),
+                            )
+                self._bootstrap_account_tree()
+                # Bootstrap re-derives refusals from scratch each run; keep
+                # the diagnostic list deduplicated across refreshes.
+                seen = set()
+                deduped = []
+                for refusal in self._registry_refusals:
+                    if refusal not in seen:
+                        seen.add(refusal)
+                        deduped.append(refusal)
+                self._registry_refusals = deduped
+                logger.info(
+                    "identity registry refreshed from %s after external write "
+                    "(%d human(s) admitted)",
+                    getattr(self._store, "location", ""), len(principals))
+                return True
+            finally:
+                self._refreshing_from_store = False
+                # Recompute AFTER any account-node persists the bootstrap
+                # just wrote, or our own write would retrigger a refresh.
+                self._store_fingerprint = self._compute_store_fingerprint()
 
     def _persist_human_identity(self, identity: AgentIdentity) -> bool:
         """Write ``identity`` through to the store so it survives a restart.
@@ -2868,22 +2987,6 @@ class IdentityManager:
                 },
             }
 
-    def initialize(self) -> None:
-        self.lifecycle = KernelLifecycle.READY
-
-    def shutdown(self) -> None:
-        self.lifecycle = KernelLifecycle.STOPPED
-
-    def pause(self) -> None:
-        if self.lifecycle not in (KernelLifecycle.READY, KernelLifecycle.UNINITIALIZED):
-            raise KernelStateError(f"cannot pause from {self.lifecycle}")
-        self.lifecycle = KernelLifecycle.PAUSED
-
-    def resume(self) -> None:
-        if self.lifecycle is not KernelLifecycle.PAUSED:
-            raise KernelStateError(f"cannot resume from {self.lifecycle}")
-        self.lifecycle = KernelLifecycle.READY
-
 
 # Global identity manager instance
 _global_manager: Optional[IdentityManager] = None
@@ -2909,6 +3012,13 @@ def get_identity_manager() -> IdentityManager:
             ):
                 _global_manager = IdentityManager()
                 _global_manager.initialize()  # 存在即 READY：构造完成即视为就绪
+    # An operator CLI may have registered/revoked a human in another
+    # process since this singleton seeded (deployed-stack run
+    # 50614740055). Cheap stat; merge-refresh only on change.
+    try:
+        _global_manager.refresh_from_store_if_changed()
+    except Exception:  # noqa: BLE001 - refresh failure must not break reads
+        logger.exception("identity registry refresh failed; serving last known state")
     return _global_manager
 
 

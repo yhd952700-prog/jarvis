@@ -6,17 +6,17 @@
       "jarvis_path": "src/integrations/openmausbot/creation_draft.py",
       "license": "Apache-2.0",
       "license_file": "src/integrations/openmausbot/LICENSE.txt (verbatim upstream LICENSE)",
-      "modifications": "Design/contract port only: one-sentence draft plus Jarvis confirmation gate. Wired feature/openmaus-wire into src/gateway/workbench.py draft/confirm/discard endpoints; confirmation calls the real Bot creation path (_create_bot -> WorkbenchStore.create_bot) via injected callback; flag defaults ON.",
+      "modifications": "Core fusion 2026-12-19: upstream BotCreationDraft template/consent/patch/export/dispose replaces the Jarvis design-port flat draft (deleted). Jarvis boundary: profile whitelist, secrets rejected recursively, autoApprove refused; memory/skills/routines staging applied at confirm (batch2 shard D: skills via existing approval chain pending, routines via existing routines backend bound to new Bot/Space, failure rolls back), confirmation gate + atomic claim retained. Wired draft/patch/confirm/discard endpoints; flag default ON.",
       "notice_file": "src/integrations/openmausbot/NOTICE.txt (verbatim upstream NOTICE)",
-      "port_type": "design/contract port (re-implemented for Jarvis; no upstream code copied)",
+      "port_type": "rewrite (BotCreationDraft staging core TS->Python; no TS text copied verbatim)",
       "upstream_paths": [
-        "DESIGN.md creation flow (New bot + /setup interview), as registered in F-line preparation docs"
+        "src/lib/bot-creation-draft.ts"
       ],
       "vendored_or_third_party": [],
       "wired_into": [
         "src/gateway/workbench.py"
       ],
-      "wiring_status": "wired: workbench Bot creation draft/confirm/discard endpoints (flag default on)"
+      "wiring_status": "wired: workbench Bot creation draft/patch/confirm/discard endpoints (flag default on)"
     },
     {
       "dependencies_introduced": [],
@@ -38,11 +38,11 @@
     },
     {
       "dependencies_introduced": [],
-      "feature_flag": "JARVIS_OPENMAUSBOT_ADMIN_SCOPE_ENABLED (default off)",
+      "feature_flag": "JARVIS_OPENMAUSBOT_ADMIN_SCOPE_ENABLED (default on; explicit off/garbage disables)",
       "jarvis_path": "src/integrations/openmausbot/admin_scope.py",
       "license": "Apache-2.0",
       "license_file": "src/integrations/openmausbot/LICENSE.txt (verbatim upstream LICENSE)",
-      "modifications": "Code-level rewrite TypeScript->Python; flag gate and test reset helper added; enterprise/ never checked out/read/copied; not wired into Runtime.",
+      "modifications": "Code-level rewrite TS->Python; flag gate, test reset, 60s refusal TTL + bounded latch (upstream latches forever; TTL prevents hiding approvals after admin grant); enterprise/ never read/copied.",
       "notice_file": "src/integrations/openmausbot/NOTICE.txt (verbatim upstream NOTICE)",
       "port_type": "rewrite (semantics item-by-item; no TS text copied verbatim)",
       "upstream_paths": [
@@ -52,7 +52,115 @@
       "wired_into": [
         "src/desktop/tray_state.py"
       ],
-      "wiring_status": "wired: tray approvals polling latch (flag default off)"
+      "wiring_status": "wired: tray approvals polling latch keyed by gateway+token (flag default on)"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (default on; no flag)",
+      "jarvis_path": "src/integrations/openmausbot/activity.py",
+      "license": "Apache-2.0",
+      "license_file": "src/integrations/openmausbot/LICENSE.txt (verbatim upstream LICENSE)",
+      "notice_file": "src/integrations/openmausbot/NOTICE.txt (verbatim upstream NOTICE)",
+      "modifications": "ActivityRow/ActivityOutcome format and tool-label derivation transplanted; rows built only from real avatar-engine events, Space filtering in caller. enterprise/ never read.",
+      "port_type": "code-level rewrite TypeScript->Python (upstream format/semantics; no TS text copied verbatim)",
+      "upstream_paths": [
+        "packages/phone-protocol/src/activity.ts",
+        "server/activity.ts"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/gateway/workbench.py"
+      ],
+      "wiring_status": "wired: GET /v1/workbench/bots activity injection + GET /v1/workbench/bots/{id}/activity (default on)"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (default on, single Event Bus authority)",
+      "jarvis_path": "src/kernels/event/__init__.py",
+      "jarvis_paths": [
+        "src/kernels/event/__init__.py",
+        "src/gateway/events.py"
+      ],
+      "component_name": "event_stream",
+      "license": "Apache-2.0",
+      "license_file": "src/integrations/openmausbot/LICENSE.txt (verbatim upstream LICENSE)",
+      "modifications": "Backend-five shard B 2026-12-19: stream cursor/heartbeat/backpressure/replay semantics ported TS->Python into the single JARVIS Event Bus; JARVIS layer adds company/space/agent/task attribution, space-bound fail-closed subscriptions, approval-authority delivery. Deleted duplicate workflow/event_bus.py and orphan distribution/msg_bus.py+bus_backends.py. enterprise/ never read/copied.",
+      "notice_file": "src/integrations/openmausbot/NOTICE.txt (verbatim upstream NOTICE)",
+      "port_type": "rewrite (semantics item-by-item; no TS text copied verbatim)",
+      "upstream_paths": [
+        "server/host/event-stream-cursor.ts",
+        "server/sse-fanout.ts",
+        "server/harness/bus.ts",
+        "server/routes/event-feed.ts"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/gateway/events.py",
+        "ui2-clean/index.html",
+        "ui2-workbench/index.html"
+      ],
+      "wiring_status": "wired: /v1/events/stream SSE + frontend eventStream consumer (default on)"
+    },
+    {
+      "component_name": "computer-sidecar-openmausbot",
+      "dependencies_introduced": [],
+      "feature_flag": "none (approval face always on in sidecar; safety floor bound enabled there; Python approval remains outer gate)",
+      "jarvis_path": "src/dual_engine/supervisor.py",
+      "jarvis_paths": [
+        "sidecar/src/approval/dispatch.ts",
+        "sidecar/src/approval/computer-asks.ts",
+        "sidecar/src/approval/computer-ask.ts",
+        "sidecar/src/security/permission-command.ts",
+        "sidecar/src/approval/safety-floor.ts",
+        "sidecar/src/approval/safety-floor-gate.ts",
+        "src/dual_engine/computer.py",
+        "sidecar/src/approval/approval.ts",
+        "sidecar/src/approval/approval-dispatch.ts"
+      ],
+      "license": "Apache-2.0",
+      "license_file": "src/integrations/openmausbot/LICENSE.txt (verbatim upstream LICENSE)",
+      "modifications": "True TS port in the single Node sidecar approval face (sidecar/src/approval/, converged batch 4; approval.validate IPC op): safety-floor and phone-protocol computer-ask verbatim; permission-command single copy in sidecar/src/security/ (duplicate deleted); safety-floor-gate logic verbatim with decision log injected; ComputerAsks class body verbatim with store/notify/card deps injected, zod presence schema hand-validated. enterprise/ and license-* not read, not ported.",
+      "notice_file": "src/integrations/openmausbot/NOTICE.txt (verbatim upstream NOTICE)",
+      "port_type": "source port (TS, runs in Node sidecar)",
+      "upstream_paths": [
+        "server/computer-asks.ts",
+        "packages/phone-protocol/src/computer-ask.ts",
+        "server/drivers/permission-command.ts",
+        "server/safety-floor.ts",
+        "server/safety-floor-gate.ts",
+        "server/lent-computers.ts",
+        "server/waiting-on-person.ts"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/computer/lease.py",
+        "src/dual_engine/computer.py"
+      ],
+      "wiring_status": "wired: sidecar JSON-RPC approval.* / asks.* methods; answersAlone/safety-floor and always-ask/Space re-validation guard every transition request (dual engine) + converged shard E surface computer.lifecycle/approval.face on same sidecar (semantic union 2026-12-19)"
+    },
+    {
+      "component_name": "skill-package-plan",
+      "dependencies_introduced": [],
+      "feature_flag": null,
+      "jarvis_path": "src/dual_engine/skill_package.py",
+      "jarvis_paths": [
+        "src/dual_engine/skill_package.py",
+        "sidecar/src/skill-package-plan.ts",
+        "src/gateway/skill_install.py"
+      ],
+      "license": "Apache-2.0",
+      "license_file": "src/integrations/openmausbot/LICENSE.txt (verbatim upstream LICENSE)",
+      "modifications": "Dual-engine tenth batch: true TS port in the single Node sidecar (sidecar/src/skill-package-plan.ts, IPC skill.package): unsafeFileNameProblem/skillFilePathProblem/planSkillFolder limits and duplicate/clash detection; JARVIS whole-package refusal, suffix whitelist and 2000/8MiB/32MiB/depth-10/path-240 limits moved from Python skill_install.py (judgement deleted); Python extraction/streaming counters enforce TS plan limits; core unavailable fails closed 503. enterprise/ never read or used.",
+      "notice_file": "src/integrations/openmausbot/NOTICE.txt (verbatim upstream NOTICE)",
+      "port_type": "dual-engine TS core port (upstream semantics in sidecar; Python adapter only)",
+      "upstream_paths": [
+        "electron/skill-folder-plan.mjs"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/gateway/skill_install.py"
+      ],
+      "wiring_status": "wired: skill package install staging (zip/directory/single/export plan judgement via TS core, fail-closed)"
     }
   ],
   "note": "Per-module SBOM registration (source of truth for the ported-upstream components). Merged into the root CycloneDX SBOM docs/compliance/sbom-cyclonedx.json by scripts/generate_sbom.py (ported-components step reads this file); do not hand-edit the generated root inventory.",

@@ -31,6 +31,12 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from .skill_import import DEFAULT_LIMITS, resolve_source_tier
 from .skill_store import SkillStore
+from src.common.atomic_write import atomic_write_json as _atomic_write
+from src.common.iso_time import parse_iso_or_none as _parse_iso
+from src._time import utc_now_iso_z as _now
+from src.common.file_hash import sha256_file as _sha256_file
+# 公开名再导出（供 skills.py 安装校验复用，backend-five16 单权威）。
+from src.common.file_hash import sha256_file  # noqa: F401
 
 logger = logging.getLogger(__name__)
 
@@ -70,20 +76,6 @@ class SkillRunRefused(SkillRuntimeError):
     """闸门拒绝了本次运行（未授权 / 包被改动 / 脚本不存在）。"""
 
 
-def _now() -> str:
-    return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
-
-
-def _parse_iso(value: Any) -> Optional[datetime]:
-    text = str(value or "").strip()
-    if not text:
-        return None
-    try:
-        return datetime.fromisoformat(text.replace("Z", "+00:00"))
-    except ValueError:
-        return None
-
-
 def data_root() -> str:
     return os.path.dirname(os.path.abspath(SkillStore().path))
 
@@ -110,36 +102,6 @@ def approvals_path() -> str:
 
 def latest_path() -> str:
     return os.path.join(runs_dir(), "latest.json")
-
-
-def _atomic_write(path: str, payload: Any) -> None:
-    directory = os.path.dirname(os.path.abspath(path))
-    os.makedirs(directory, exist_ok=True)
-    import tempfile
-
-    handle = None
-    tmp_path = ""
-    try:
-        fd, tmp_path = tempfile.mkstemp(prefix=".skill-rt-", suffix=".tmp", dir=directory)
-        handle = os.fdopen(fd, "w", encoding="utf-8")
-        handle.write(json.dumps(payload, ensure_ascii=False, indent=2))
-        handle.flush()
-        os.fsync(handle.fileno())
-        handle.close()
-        handle = None
-        os.replace(tmp_path, path)
-        tmp_path = ""
-    finally:
-        if handle is not None:
-            try:
-                handle.close()
-            except OSError:  # pragma: no cover
-                pass
-        if tmp_path and os.path.exists(tmp_path):
-            try:
-                os.unlink(tmp_path)
-            except OSError:  # pragma: no cover
-                pass
 
 
 def _load_json(path: str, default: Any) -> Any:
@@ -452,6 +414,19 @@ def append_audit(event: Dict[str, Any]) -> None:
             handle.write(line)
             handle.flush()
             os.fsync(handle.fileno())
+
+
+def append_audit_fail_open(event: Dict[str, Any], *, source: str, log) -> None:
+    """技能审计留痕 fail-open 唯一判定（backend-five24）。
+
+    skill_draft_auto/chain 此前逐字复制：留痕失败只记日志，
+    不阻断草稿链主流程。source/log 由调用方绑定（绑模块名）。
+    """
+    try:
+        append_audit(event)
+    except Exception:  # noqa: BLE001 - 留痕失败只记日志
+        log.warning("%s audit failed: %s", source, event.get("event"),
+                    exc_info=True)
 
 
 def read_audit(skill_id: str, limit: int = 100) -> List[Dict[str, Any]]:
@@ -1484,21 +1459,6 @@ def read_run(run_id: str) -> Optional[Dict[str, Any]]:
         return _load_json(path, None)
     except (OSError, json.JSONDecodeError):
         return None
-
-
-def _sha256_file(path: str) -> str:
-    import hashlib
-
-    digest = hashlib.sha256()
-    with open(path, "rb") as handle:
-        for chunk in iter(lambda: handle.read(1024 * 256), b""):
-            digest.update(chunk)
-    return digest.hexdigest()
-
-
-def sha256_file(path: str) -> str:
-    """公开的脚本哈希计算（供 ``skills.py`` 的安装校验复用）。"""
-    return _sha256_file(path)
 
 
 # ---------------------------------------------------------------------- #

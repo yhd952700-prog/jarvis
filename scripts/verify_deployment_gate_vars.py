@@ -56,7 +56,7 @@ NOTE (2026-10-07, unresolved): the candidate loop below does **not** honour
 in ``SEED_GATES`` or ``ALLOWLIST``, even when an artifact sets it (measured:
 ``AUDIT_DB_PATH`` is set at ``docker-compose.prod.yml:69`` and is still
 reported). The two readings are both defensible: honouring the artifact would
-clear ``JARVIS_WORKSPACE_ROOT`` / ``JARVIS_CONSOLE_DIST`` that only the *CI*
+clear ``JARVIS_WORKSPACE_ROOT`` / the legacy console-dist var that only the *CI*
 workflow sets (not the deployment), which could green-light a real gap; not
 honouring it demands an explicit adjudication the code cannot infer. Left as-is
 rather than silently picking a side -- see task #250.
@@ -324,19 +324,21 @@ SEED_GATES: Tuple[Dict[str, object], ...] = (
         ),
     },
     {
-        "var": "JARVIS_CONSOLE_DIST",
+        "var": "JARVIS_UI2_DIR",
         "expect": "set",
-        "safe": "console_dist",
+        "safe": "ui2_dir",
         "aliases": (),
         "why": (
-            "build output served by the single-port gateway. Unset falls back to "
-            "<repo>/console computed from __file__, which only "
-            "coincides with the image because the Dockerfile COPYs it there; pinning "
-            "it makes the cockpit independent of source-tree layout (a moved "
-            "build would otherwise silently turn the single-port deployment into "
-            "API-only, with a 200-but-chromeless cockpit)"
+            "ui2 workbench (sole frontend authority) served at the root entry "
+            "by the single-port gateway. Unset falls back to "
+            "<repo>/ui2-workbench computed from __file__, which only "
+            "coincides with the image because the Dockerfile COPYs it there; "
+            "pinning it makes the default entry independent of source-tree "
+            "layout. The legacy console rollback bundle is default-resolved "
+            "and no longer pinned by deployment (console retirement, "
+            "config check, patch3 shard 1)"
         ),
-        "refs": ("src/gateway/console_static.py:104",),  # 2026-12-17 重指（原 94 已漂移）
+        "refs": ("src/gateway/console_static.py:318",),
     },
     {
         "var": "JARVIS_WORKSPACE_ROOT",
@@ -399,11 +401,12 @@ ALLOWLIST: Dict[str, str] = {
         "artifact sets today; unset yields a localhost default. Becomes a real "
         "gate the moment redis is selected as the backend -- reclassify then."
     ),
-    "JARVIS_DBOS_PILOT": (
-        "explicit opt-in for the DBOS crash-recovery pilot. Unset means the "
-        "pilot is disabled and run_pilot() raises instead of running "
-        "(fail-closed); only '1'/'true'/'yes'/'on' enables it, and nothing "
-        "shipped selects it today."
+    "JARVIS_DBOS_DURABLE": (
+        "explicit opt-in for the DBOS durable-resume enhancement "
+        "(src/workflow/durable.py). Unset means disabled and "
+        "run_durable_steps() raises instead of running (fail-closed); "
+        "only '1'/'true'/'yes'/'on' enables it, and nothing shipped "
+        "selects it today."
     ),
     "JARVIS_INTEL_ALLOW_NETWORK": (
         "opt-in for outbound GitHub calls in the intel scanner. Unset means "
@@ -420,17 +423,6 @@ ALLOWLIST: Dict[str, str] = {
     "JARVIS_MODEL_ROUTER": (
         "model-router strategy selection with a documented default strategy; "
         "absence changes routing behaviour, not whether a safety control "
-        "applies."
-    ),
-    "JARVIS_REDIS_URL": (
-        "connection string read only when JARVIS_TASK_BROKER=redis. Unset then "
-        "raises an explicit configuration error instead of silently falling "
-        "back to an in-process broker (fail-closed); no artifact selects redis "
-        "today, so this is not a shipped gate."
-    ),
-    "JARVIS_TASK_QUEUE": (
-        "queue name for the sqlite/memory task broker; unset falls back to the "
-        "literal 'default' queue. It labels a queue, not whether a control "
         "applies."
     ),
     "LOCALAPPDATA": (
@@ -659,17 +651,6 @@ ALLOWLIST: Dict[str, str] = {
         "record_mock_usage raises PermissionError; only '1' allows "
         "writing mock:-prefixed usage rows. The unset branch refuses."
     ),
-    "JARVIS_QDRANT_COLLECTION": (
-        "Qdrant collection name override "
-        "(src/knowledge/qdrant_store.py:181). Unset uses the default "
-        "collection. Naming a collection is not a safety control; the "
-        "store is only used when Qdrant is selected."
-    ),
-    "JARVIS_QDRANT_TIMEOUT": (
-        "Qdrant request timeout seconds "
-        "(src/knowledge/qdrant_store.py:189). Unset defaults to 10s. A "
-        "timeout knob, never a safety switch."
-    ),
     "JARVIS_STT_MODEL": (
         "speech-to-text model name override (src/voice/stt.py:61). Unset "
         "uses the default model. Selecting a local transcription model "
@@ -693,19 +674,20 @@ ALLOWLIST: Dict[str, str] = {
         "source, not a permissive branch."
     ),
     "QDRANT_API_KEY": (
-        "API key for the optional Qdrant server "
-        "(src/knowledge/qdrant_store.py:105). Unset sends no key; the "
-        "store is only used when Qdrant is selected, and absence grants "
-        "nothing."
+        "API key for the optional Qdrant server used by the mem0 "
+        "memory adapter (src/knowledge/memory.py). Unset sends no "
+        "key; absence grants nothing."
     ),
     "QDRANT_HOST": (
-        "Qdrant server host (src/knowledge/qdrant_store.py:100). Unset "
-        "defaults to localhost. Connection target for an optional "
-        "backend, not a safety control."
+        "Qdrant server host for the mem0 memory adapter "
+        "(src/knowledge/memory.py). Unset defaults to localhost. "
+        "Connection target for an optional backend, not a safety "
+        "control."
     ),
     "QDRANT_PORT": (
-        "Qdrant server port (src/knowledge/qdrant_store.py:102). Unset "
-        "defaults to the Qdrant default port. Connection target only."
+        "Qdrant server port for the mem0 memory adapter "
+        "(src/knowledge/memory.py). Unset defaults to the Qdrant "
+        "default port. Connection target only."
     ),
     "SystemRoot": (
         "Windows system-root hint used to locate powershell.exe for "
@@ -1059,7 +1041,7 @@ def scan_artifact_vars(artifacts: Sequence[Path]) -> Dict[str, List[str]]:
         #   os.environ["NAME"] = ...        (subscript assignment)
         #   os.environ.setdefault("NAME", ...)
         # ``scripts/build_cloud_bundle.py`` ships its whole deployment contract
-        # through the second form (JARVIS_CONSOLE_DIST at :128,
+        # through the second form (the legacy console-dist var,
         # JARVIS_HUMAN_IDENTITIES_FILE at :142, JARVIS_AUTH_SECRETS_FILE at :146,
         # JARVIS_KERNEL_POLICY_ENFORCE at :163), and it is a declared artifact
         # (``ARTIFACT_EXTRA_FILES``). Measured on 2026-10-07: without these two
@@ -1167,9 +1149,9 @@ def value_is_safe(rule: str, value: str) -> bool:
     if rule == "path_app_data":
         return _dockerfile_creates_app_data() and (
             value == "/app/data" or value.startswith("/app/data/"))
-    if rule == "console_dist":
-        return (value == "/app/console"
-                and "./console/" in _dockerfile_text())
+    if rule == "ui2_dir":
+        return (value == "/app/ui2-workbench"
+                and "./ui2-workbench/" in _dockerfile_text())
     return False
 
 

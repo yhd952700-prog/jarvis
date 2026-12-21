@@ -46,6 +46,8 @@ from starlette.exceptions import HTTPException as StarletteHTTPException  # noqa
 # 拉起 encryption / authentication / authorization 全家（importtime 实测
 # 累计约 1.8s），而本模块顶层并不直接用它：唯一的 ``get_jwt_handler``
 # 使用点在 lifespan 内，已改为函数内惰性导入（与相邻 api_keys 的写法一致）。
+from ..common.env_parse import env_clamped_float  # noqa: E402
+from ..common.json_codec import deep_merge as _deep_merge  # noqa: E402
 from ..common.input_guard import (  # noqa: E402
     body_model_from_field,
     field_label_from_info,
@@ -53,6 +55,7 @@ from ..common.input_guard import (  # noqa: E402
     trim_for_error,
 )
 from ..brand import BRAND_LOCKUP  # noqa: E402
+from ..common.startup_manifest import startup_thread  # noqa: E402
 from ..version import APP_VERSION  # noqa: E402
 # 注意：``..observability.tracing``（OpenTelemetry SDK，实测约 0.3s）**不在**
 # 顶层导入 —— 追踪只服务可观测性，不属于"登录/对话/模型配置"的就绪条件。
@@ -126,17 +129,39 @@ def hostname_of(value: str) -> str:
     return text.split(":", 1)[0]
 
 
-def _origin_hostname(origin: str) -> str:
-    """从 Origin URL 取主机名；非法/``null`` 返回空串。"""
-    from urllib.parse import urlsplit
+def _parse_origin(origin: str):
+    """Origin 严格解析单出口：判定归 yarl 唯一权威
+    （``src/common/url_parse``，与 a2a WS Origin 同法），不再手写
+    urlsplit 切分。Origin 必须是 RFC 6454 序列化形
+    ``http(s)://host[:port]``：带 userinfo 的伪 Origin
+    （``http://127.0.0.1@evil.example``）、ftp 等非 http(s) scheme、
+    path/query/fragment、坏端口/非规范 IP 一律 fail-closed 返回
+    ``None``；配置白名单常见的尾随 ``/`` 保留兼容。IDN 归一为
+    A-label（``host_ascii``），与浏览器实际发送的 Host/Origin 一致。
+    """
+    from ..common.url_parse import UrlParseError, parse_absolute_url
 
+    raw = (origin or "").strip()
+    if not raw:
+        return None
     try:
-        parsed = urlsplit((origin or "").strip())
-    except ValueError:
-        return ""
-    if parsed.scheme not in ("http", "https"):
-        return ""
-    return (parsed.hostname or "").lower()
+        parsed = parse_absolute_url(raw, allowed_schemes=("http", "https"))
+    except UrlParseError:
+        return None
+    if (
+        parsed.has_userinfo
+        or parsed.has_fragment
+        or parsed.query_string
+        or parsed.path not in ("", "/")
+    ):
+        return None
+    return parsed
+
+
+def _origin_hostname(origin: str) -> str:
+    """从 Origin URL 取主机名（A-label）；非法/``null`` 返回空串。"""
+    parsed = _parse_origin(origin)
+    return parsed.host_ascii if parsed is not None else ""
 
 
 def canonical_origin(origin: str) -> str:
@@ -146,25 +171,13 @@ def canonical_origin(origin: str) -> str:
     跨站。只比主机名会让 ``http://127.0.0.1:9999``、``https://127.0.0.1``
     这类"同主机"来源绕过写方法守卫，等于没有校验。
     """
-    from urllib.parse import urlsplit
-
-    raw = (origin or "").strip()
-    if not raw:
+    parsed = _parse_origin(origin)
+    if parsed is None:
         return ""
-    try:
-        parsed = urlsplit(raw)
-        scheme = (parsed.scheme or "").lower()
-        host = (parsed.hostname or "").lower()
-        port = parsed.port
-    except ValueError:
-        return ""
-    if scheme not in ("http", "https") or not host:
-        return ""
-    if port is None:
-        port = 443 if scheme == "https" else 80
+    host = parsed.host_ascii
     if ":" in host:  # IPv6 字面量在拼接时还原方括号
         host = f"[{host}]"
-    return f"{scheme}://{host}:{port}"
+    return f"{parsed.scheme}://{host}:{parsed.port}"
 
 
 def resolve_listen_port() -> int | None:
@@ -215,18 +228,12 @@ def loopback_origin_allowed(
     """
     if not listen_port or not _is_loopback_address(client_host):
         return False
-    from urllib.parse import urlsplit
-
-    try:
-        parsed = urlsplit((origin or "").strip())
-        port = parsed.port
-    except ValueError:
+    parsed = _parse_origin(origin)
+    if parsed is None or parsed.scheme != "http":
         return False
-    if (parsed.scheme or "").lower() != "http":
+    if parsed.host_ascii not in _LOOPBACK_ORIGIN_HOSTS:
         return False
-    if (parsed.hostname or "").lower() not in _LOOPBACK_ORIGIN_HOSTS:
-        return False
-    return port == listen_port
+    return parsed.port == listen_port
 
 
 def development_loopback_origins() -> list:
@@ -404,16 +411,6 @@ def resolve_trusted_hosts(allow_origins: list, production: bool) -> list:
     return [h for h in dict.fromkeys(hosts) if h]
 
 
-def _deep_merge(base: Dict[str, Any], override: Dict[str, Any]) -> Dict[str, Any]:
-    merged = dict(base)
-    for key, value in (override or {}).items():
-        if isinstance(value, dict) and isinstance(merged.get(key), dict):
-            merged[key] = _deep_merge(merged[key], value)
-        else:
-            merged[key] = value
-    return merged
-
-
 def _read_yaml(path: Path) -> Dict[str, Any]:
     if not path.is_file():
         return {}
@@ -482,14 +479,14 @@ def _normalize_plugins_config(
 
     非法值记日志并回退默认，绝不静默忽略、绝不崩启动：
     - ``dir``：非空字符串，否则默认 ``"src/plugins"``；
-    - ``auto_start`` / ``marketplace_enabled`` / ``sandbox.enabled``：
+    - ``auto_start`` / ``sandbox.enabled``：
       布尔（字符串按 true/false 词表解析）；
     - ``sandbox.timeout_seconds``：正整数秒，否则默认 30。
     已移除的键（``signature_verification`` / ``memory_limit_mb`` /
     ``cpu_limit``）若仍出现，记一条 warning 说明其已被移除且不生效——
     签名校验没有实现过，内存/CPU 上限无法在进程内强制执行。
     """
-    removed = [key for key in ("signature_verification",) if key in plugins_cfg]
+    removed = [key for key in ("signature_verification", "marketplace_enabled") if key in plugins_cfg]
     removed += [
         key for key in ("memory_limit_mb", "cpu_limit") if key in sandbox_cfg
     ]
@@ -544,9 +541,6 @@ def _normalize_plugins_config(
     return {
         "dir": dir_value,
         "auto_start": _as_bool(plugins_cfg.get("auto_start"), True),
-        "marketplace_enabled": _as_bool(
-            plugins_cfg.get("marketplace_enabled"), False
-        ),
         "sandbox": {
             "enabled": _as_bool(sandbox_cfg.get("enabled"), True),
             "timeout_seconds": _as_timeout(
@@ -581,7 +575,7 @@ def _load_runtime_config_uncached() -> Dict[str, Any]:
 
     # 插件配置切片（R5-10）：此前 plugins.* 只存在于 YAML，没有任何代码
     # 读取；现在归一化后返回，供发现（dir/auto_start）、沙箱（sandbox.*）、
-    # 市场（marketplace_enabled）真正消费。非法值记日志并回退默认。
+    # 沙箱真正消费（手写市场已删，技能分享见 skill_share）。非法值记日志并回退默认。
     plugins_cfg = (
         document.get("plugins") if isinstance(document.get("plugins"), dict) else {}
     )
@@ -660,7 +654,7 @@ def _load_runtime_config_uncached() -> Dict[str, Any]:
         "environment": environment,
         "production": production,
         "http_docs": http_docs,
-        # 插件配置切片（R5-10）：dir / auto_start / marketplace_enabled /
+        # 插件配置切片（R5-10）：dir / auto_start /
         # sandbox{enabled, timeout_seconds}，非法值已归一化并记日志。
         "plugins": plugins,
         # Host 头白名单（防 DNS rebinding）；不含 ``*``。
@@ -1206,26 +1200,17 @@ class HostGuardMiddleware:
         """
         if not _is_loopback_address(client_host):
             return False
-        from urllib.parse import urlsplit
-
-        try:
-            parsed = urlsplit((origin or "").strip())
-            origin_port = parsed.port
-        except ValueError:
+        parsed = _parse_origin(origin)
+        if parsed is None or parsed.scheme != "http":
             return False
-        if (parsed.scheme or "").lower() != "http":
+        if parsed.host_ascii not in _LOOPBACK_ORIGIN_HOSTS:
             return False
-        if (parsed.hostname or "").lower() not in _LOOPBACK_ORIGIN_HOSTS:
+        # Host 头按同一 yarl 权威解析（带 userinfo/path 的伪 Host、
+        # 坏端口一律 fail-closed）；缺省端口即 http 默认 80。
+        host = _parse_origin(f"http://{(raw_host or '').strip()}")
+        if host is None or host.host_ascii not in _LOOPBACK_ORIGIN_HOSTS:
             return False
-        host = hostname_of(raw_host)
-        if host not in _LOOPBACK_ORIGIN_HOSTS:
-            return False
-        # Host 头端口：显式写出才有；缺省即 http 默认 80。
-        host_port = 80
-        tail = (raw_host or "").strip().rsplit(":", 1)
-        if len(tail) == 2 and tail[1].isdigit():
-            host_port = int(tail[1])
-        return (origin_port or 80) == host_port
+        return parsed.port == host.port
 
     def _lan_origin_allowed(self, origin: str, raw_host: str) -> bool:
         """对外绑定时，放行「本机 LAN IP + 实际端口」的同源写请求。
@@ -1322,8 +1307,7 @@ class HostGuardMiddleware:
         await self.app(scope, receive, send)
 
 
-# ==================== Routers ====================
-
+# ==================== Routers =============
 # Health router —— 用 health.py 的真实实现，**不要**在这里另建一个同名 router。
 #
 # 这里曾经声明 ``health_router = APIRouter(prefix="/v1")`` 并在 lifespan 里挂两个
@@ -1340,8 +1324,7 @@ from .health import health_router  # noqa: E402
 api_router = APIRouter(prefix="/v1", tags=["api"])
 
 
-# ==================== Startup/Shutdown ====================
-
+# ==================== Startup/Shutdown =============
 
 def _enforce_startup_data_gate() -> None:
     """启动门禁：数据目录由更高 schema 版本写入时拒绝启动。
@@ -1396,26 +1379,14 @@ def _scheduler_retry_budget_seconds() -> float:
     预算内循环阻塞解除即成功，不必重拉网关。``JARVIS_SCHEDULER_RETRY_S``
     可覆盖（0 = 不重试，保持 R4 行为：一次失败即报 unhealthy）。
     """
-    raw = (os.environ.get("JARVIS_SCHEDULER_RETRY_S") or "").strip()
-    if raw:
-        try:
-            return max(0.0, float(raw))
-        except ValueError:
-            logger.warning("JARVIS_SCHEDULER_RETRY_S=%r 不是数字，按默认 300s", raw)
-    return 300.0
+    return env_clamped_float("JARVIS_SCHEDULER_RETRY_S", 300.0, 0.0,
+                             logger=logger)
 
 
 def _scheduler_retry_pause_seconds() -> float:
     """两次重试启动之间的等待（秒），默认 5s。``JARVIS_SCHEDULER_RETRY_PAUSE_S`` 可覆盖。"""
-    raw = (os.environ.get("JARVIS_SCHEDULER_RETRY_PAUSE_S") or "").strip()
-    if raw:
-        try:
-            return max(0.0, float(raw))
-        except ValueError:
-            logger.warning(
-                "JARVIS_SCHEDULER_RETRY_PAUSE_S=%r 不是数字，按默认 5s", raw
-            )
-    return 5.0
+    return env_clamped_float("JARVIS_SCHEDULER_RETRY_PAUSE_S", 5.0, 0.0,
+                             logger=logger)
 
 
 def _start_scheduler_with_retry(
@@ -1611,6 +1582,17 @@ async def lifespan(app: FastAPI):
         _reset_degraded()
     except Exception:  # noqa: BLE001
         pass
+
+    # 196/legacy 运行时调用观察时钟：启动即建库写 observation_started_at，
+    # 零登记面流量时观察窗也如实走动（惰性建库曾致时钟永不启动，
+    # 2026-12-20 分片 A 审计）。fail-open，失败只告警不阻断启动。
+    try:
+        from ..observability.api_usage import start_observation
+
+        if not start_observation():
+            logger.warning("api usage observation clock failed to start")
+    except Exception:  # noqa: BLE001 - 观察绝不阻断启动
+        logger.warning("api usage observation start failed", exc_info=True)
 
     # Initialize security managers
     from ..security.api_keys import get_api_key_manager as _get_key_mgr
@@ -2206,8 +2188,10 @@ async def lifespan(app: FastAPI):
                 # Interruptible wait so shutdown is responsive.
                 _metrics_stop.wait(15.0)
 
+        _spec = startup_thread("metrics_evaluator")
         _metrics_thread = threading.Thread(
-            target=_metrics_evaluator, name="metrics-evaluator", daemon=True
+            target=_metrics_evaluator, name=_spec.thread_name,
+            daemon=_spec.daemon
         )
         _metrics_thread.start()
         app.state.metrics_evaluator_thread = _metrics_thread
@@ -2414,13 +2398,8 @@ async def lifespan(app: FastAPI):
     # ``JARVIS_WARMUP_GRACE_S`` 秒（默认 10s，没有浏览器打开时兜底）。
     # 设为 0 恢复"就绪后立刻预热"的旧行为（用于 A/B）。
     def _warmup_grace_seconds() -> float:
-        raw = (os.environ.get("JARVIS_WARMUP_GRACE_S") or "").strip()
-        if raw:
-            try:
-                return max(0.0, float(raw))
-            except ValueError:
-                logger.warning("JARVIS_WARMUP_GRACE_S=%r 不是数字，按默认 10s", raw)
-        return 10.0
+        return env_clamped_float("JARVIS_WARMUP_GRACE_S", 10.0, 0.0,
+                                 logger=logger)
 
     def _start_local_scheduler() -> None:
         """在网关事件循环里托管本地排程器，并把失败如实上报。
@@ -2499,15 +2478,8 @@ async def lifespan(app: FastAPI):
         这里给它一个比对话链更长的窗口，等登录框渲染完再起；提醒是分钟级
         节奏，晚几秒无感。``JARVIS_SCHEDULER_GRACE_S`` 可覆盖，0 = 旧行为。
         """
-        raw = (os.environ.get("JARVIS_SCHEDULER_GRACE_S") or "").strip()
-        if raw:
-            try:
-                return max(0.0, float(raw))
-            except ValueError:
-                logger.warning(
-                    "JARVIS_SCHEDULER_GRACE_S=%r 不是数字，按默认 8s", raw
-                )
-        return 8.0
+        return env_clamped_float("JARVIS_SCHEDULER_GRACE_S", 8.0, 0.0,
+                                 logger=logger)
 
     def _scheduler_start_timeout_seconds() -> float:
         """后台启动线程的总预算（含宽限窗口）。
@@ -2516,15 +2488,8 @@ async def lifespan(app: FastAPI):
         "启动中"。超过本阈值即视为启动超时并报 unhealthy。
         ``JARVIS_SCHEDULER_START_TIMEOUT_S`` 可覆盖（秒，默认 60）。
         """
-        raw = (os.environ.get("JARVIS_SCHEDULER_START_TIMEOUT_S") or "").strip()
-        if raw:
-            try:
-                return max(1.0, float(raw))
-            except ValueError:
-                logger.warning(
-                    "JARVIS_SCHEDULER_START_TIMEOUT_S=%r 不是数字，按默认 60s", raw
-                )
-        return 60.0
+        return env_clamped_float("JARVIS_SCHEDULER_START_TIMEOUT_S", 60.0, 1.0,
+                                 logger=logger)
 
     def _deferred_background() -> None:
         grace = _warmup_grace_seconds()
@@ -2562,8 +2527,10 @@ async def lifespan(app: FastAPI):
     app.state.scheduler_start_deadline = (
         time.monotonic() + app.state.scheduler_start_timeout_s
     )
+    _spec = startup_thread("local_scheduler_host")
     _sched_thread = threading.Thread(
-        target=_deferred_scheduler, name="local-scheduler-host", daemon=True
+        target=_deferred_scheduler, name=_spec.thread_name,
+        daemon=_spec.daemon
     )
     _sched_thread.start()
     app.state.scheduler_host_thread = _sched_thread
@@ -2585,8 +2552,10 @@ async def lifespan(app: FastAPI):
     except Exception:  # noqa: BLE001 - 汇总失败不能阻断网关启动
         logger.exception("missed routines digest failed")
 
+    _spec = startup_thread("chat_stack_warmup")
     _warm_thread = threading.Thread(
-        target=_deferred_background, name="chat-stack-warmup", daemon=True
+        target=_deferred_background, name=_spec.thread_name,
+        daemon=_spec.daemon
     )
     _warm_thread.start()
     app.state.chat_warmup_thread = _warm_thread
@@ -2653,6 +2622,17 @@ async def lifespan(app: FastAPI):
         _get_wf_scheduler()
     except Exception:  # noqa: BLE001 - 调度器失败不能阻断网关
         logger.warning("workflow scheduler start failed", exc_info=True)
+
+    # durable 分段恢复（全球扩展第三批分片 A）：JARVIS_DBOS_DURABLE
+    # 开启时 launch DBOS 自动重放硬杀遗留的 PENDING 分段并对账
+    # store；未开启时不触 DBOS，但仍对账卡死的非 durable run
+    # （CAP-11：收敛 interrupted_restart，不永久假 running）。
+    try:
+        from ..workflow.engine import get_workflow_runtime as _get_wf_runtime
+
+        _get_wf_runtime().recover_durable()
+    except Exception:  # noqa: BLE001 - 恢复失败不能阻断网关启动
+        logger.warning("workflow durable recovery failed", exc_info=True)
 
     # FULLMARKS 泄漏修复 Phase 1：网关内内存看门狗。>1GB flush（gc +
     # malloc_trim），>1.2GB（连续两次采样确认）写检查点标记 + SIGTERM
@@ -2864,8 +2844,7 @@ async def lifespan(app: FastAPI):
     logger.info("Gateway shutdown complete")
 
 
-# ==================== FastAPI Application ====================
-
+# ==================== FastAPI Application =============
 def describe_exception(exc: BaseException, limit: int = 300) -> str:
     """把异常压成一句**可读且真实**的话（供 500 响应体使用）。
 
@@ -3090,8 +3069,7 @@ def get_app() -> FastAPI:
             runtime["environment"],
         )
 
-    # ==================== Middleware ====================
-
+    # ==================== Middleware =============
     # 恢复码重置后一并关双重验证的窄钩子（任务 4(a)）：必须最先注册 = 最内层。
     # 后注册的中间件在外层，GZip 在外层会把响应体压成 gzip，钩子就读不到原始
     # JSON；最内层时下游直接就是路由，拿到的是恢复接口原样返回的 JSONResponse
@@ -3153,7 +3131,7 @@ def get_app() -> FastAPI:
 
     # E19 授权中间件：默认关（JARVIS_LICENSE_REQUIRED 未设时逐请求零影响）；
     # 商业构建开启后许可证 expired/revoked/invalid/missing 一律 403，
-    # 健康检查与 /v1/license/*、/v1/commerce/* 豁免（查状态/换证之路不堵）。
+    # 健康检查与 /v1/license/* 豁免（查状态/换证之路不堵）。
     from src.licensing.middleware import LicenseGateMiddleware
 
     app.add_middleware(LicenseGateMiddleware)
@@ -3231,15 +3209,13 @@ def get_app() -> FastAPI:
         ", ".join(runtime["trusted_hosts"]),
     )
 
-    # ==================== 请求来源中间件（本机 / 局域网手机） ====================
-    # 只有「回环 + 中继共享密钥」才被标记为 lan；手机伪造不了 relay.secret。
+    # ==================== 请求来源中间件（本机 / 局域网手机） =============    # 只有「回环 + 中继共享密钥」才被标记为 lan；手机伪造不了 relay.secret。
     # 单独成函数是为了让测试能装同一个中间件，不必启动整个网关。
     from .device_sessions import install_origin_middleware
 
     install_origin_middleware(app)
 
-    # ==================== Request logging middleware ====================
-
+    # ==================== Request logging middleware =============
     @app.middleware("http")
     async def logging_middleware(request: Request, call_next):
         start_time = time.time()
@@ -3308,6 +3284,19 @@ def get_app() -> FastAPI:
             except Exception as exc:  # pragma: no cover - never fail a request
                 logger.warning(f"http metrics instrumentation failed: {exc}")
 
+        # B-19/B-01/13/14/17 运行时调用观察：只记登记面路由模板计数
+        # （不记原始路径/载荷/凭证），为观察后分批删积累零调用证据。
+        # 与上方 record_http_request 同点喂入，失败绝不影响请求。
+        try:
+            from ..observability.api_usage import record_api_usage
+
+            record_api_usage(
+                request.method, request.scope, response.status_code,
+                request.headers,
+            )
+        except Exception as exc:  # pragma: no cover - never fail a request
+            logger.warning(f"api usage observation failed: {exc}")
+
         logger.info(
             f"{request.method} {request.url.path} "
             f"{response.status_code} {process_time:.4f}s "
@@ -3316,8 +3305,7 @@ def get_app() -> FastAPI:
 
         return response
 
-    # ==================== Metrics recording middleware ====================
-    # Feeds the REAL alert-engine emitters (MetricCollector) with live per-
+    # ==================== Metrics recording middleware =============    # Feeds the REAL alert-engine emitters (MetricCollector) with live per-
     # request data: status class counters + a bounded latency window. This is
     # what makes error_rate_percent and latency_p99_ms real. It must NEVER
     # break the request, hence the guard + internal swallow.
@@ -3360,8 +3348,7 @@ def get_app() -> FastAPI:
         OverloadGuardMiddleware, max_in_flight=_max_in_flight, shedder=_shedder
     )
 
-    # ==================== Exception handlers ====================
-
+    # ==================== Exception handlers =============
     # 账号面／策略面用 ``HTTPException(detail={"code","message"})`` 表达稳定错误码。
     # 默认 FastAPI 只吐 ``{"detail": {...}}``，驾驶舱读的是顶层 ``code``；这里把
     # 结构化错误**同时**摊到顶层（``code`` / ``message`` / ``detail``），非结构化
@@ -3570,8 +3557,7 @@ def get_app() -> FastAPI:
             },
         )
 
-    # ==================== Include routers ====================
-
+    # ==================== Include routers =============
     _startup_mark("中间件注册完成，开始注册路由")
 
     # 鉴权闸门：单个依赖实例，供下面所有"登录后才能用"的路由复用。
@@ -3617,7 +3603,7 @@ def get_app() -> FastAPI:
     app.include_router(health_router)
 
     # 宿主健康（B15）：控制台健康条的 CPU / 内存 / 磁盘 / 网关状态出口。
-    # 与 /v1/models/local 同口径——控制台面、需登录；k8s 探针仍走上面
+    # 与 /api/v2/model-hub/catalog/local 同口径——控制台面、需登录；k8s 探针仍走上面
     # 未鉴权的 /v1/health 与 /v1/ready。
     from .system_health import router as system_health_router
 
@@ -3636,6 +3622,54 @@ def get_app() -> FastAPI:
     # 公开；/v1/production/preflight 内部自带 require_human_principal 闸门。
     from .observability import router as observability_router
     app.include_router(observability_router)
+
+    # Evolution Center（V5-V10提前）：自改代码提案/基准/分级审批/部署/回滚，
+    # 管理员面，唯一权威 src.ai.evolution。
+    from .evolution_api import router as evolution_router
+    app.include_router(evolution_router)
+    from .golden_api import router as golden_router
+    app.include_router(golden_router)
+
+    # 记忆睡眠整理状态（V3-V10前五项之二）：管理员只读计数，
+    # 唯一权威 kernels/memory，整理只由夜间系统作业触发。
+    from .memory_sleep_api import router as memory_sleep_router
+    app.include_router(memory_sleep_router)
+
+    # 机会与风险雷达（V3-V10前五项之三）：信号登记/扫描/计数状态，
+    # 管理员面，唯一权威 src.ai.opportunity_radar，挂巡检链不造第二调度。
+    from .radar_api import router as radar_router
+    app.include_router(radar_router)
+    # RSS/Atom 订阅监测（能力差距分片B）：Space 成员门，唯一权威
+    # src.ai.rss_monitor（feedparser 解析），挂巡检链不造第二调度。
+    from .rss_api import router as rss_router
+    app.include_router(rss_router)
+    # 深度研究证据链（能力建议第1项）：Space 成员门，唯一权威
+    # src.ai.evidence_chain，复用 web_research/web_extract 不造第二
+    # 研究系统；无证据结论守卫不标 supported。
+    from .evidence_api import router as evidence_router
+    app.include_router(evidence_router)
+    # 代码知识图谱（Graphify 成熟开源，2026 热门审查 POC 通过）：
+    # Space 隔离分目录，唯一权威 src.ai.code_graph，未装 extra 诚实不可用。
+    from .code_graph_api import router as code_graph_router
+    app.include_router(code_graph_router)
+    # 通用企业邮箱 IMAP/SMTP（企业应用真操作线）：Space 门 +
+    # 发信恒审批，密码只用于本次连接不存储。
+    from .enterprise_mail_api import router as enterprise_mail_router
+    app.include_router(enterprise_mail_router)
+    # 企业应用生产面（项目 Jira/CRM HubSpot/客服 Zendesk）：Space 门 +
+    # 写恒审批，令牌只用于本次连接不存储，未连诚实标注。
+    from .enterprise_apps_api import router as enterprise_apps_router
+    app.include_router(enterprise_apps_router)
+    # 通用外部请求处理（能力扩展第二轮分片C）：登记/目录匹配/草稿/
+    # 跟进/发送审批门，Space 成员门，唯一权威
+    # src.ai.external_requests；发送只建审批、批准只标待发送，不外发。
+    from .external_requests_api import router as external_requests_router
+    app.include_router(external_requests_router)
+    # 情景推演+决策孪生（V3-V10下一档D）：蒙特卡洛多方案对比 +
+    # 决策风格/关系图（同意门、可查可删），管理员面，唯一权威
+    # src.common.scenario_sim / src.ai.decision_twin。
+    from .simulation_api import router as simulation_router
+    app.include_router(simulation_router)
     _startup_mark("路由：health / observability 完成")
 
     # 系统自生成运行状态（Phase 4 status 线）：GET /v1/status，只读。
@@ -3644,6 +3678,8 @@ def get_app() -> FastAPI:
     from .status import status_router
 
     app.include_router(status_router)
+    from .be_suggest_c import router as be_suggest_c_router
+    app.include_router(be_suggest_c_router, dependencies=[Depends(_require_human)])
     _startup_mark("路由：status 完成")
 
     # 一键诊断包：版本/提交号/系统架构/安装方式/脱敏数据目录/健康与自检/日志尾部。
@@ -3735,16 +3771,18 @@ def get_app() -> FastAPI:
         dependencies=[Depends(_require_human)],
     )
     # 操作台阶段：审批中心聚合 + 三档语义（/v1/approvals-center），
-    # 闸门待批只读聚合进中心（apr_* 决定仍走 /v1/gate-approvals）。
+    # 闸门/PC 待批只读聚合进中心（决定仍走各自唯一决定面）。
     from ..ai.probation import get_default_gate as _approvals_center_gate
     from .approvals_center import build_router as _build_approvals_center_router
+    from .permission_center_api import get_service as _approvals_center_pc
     from .inbox import build_router as _build_inbox_router
     from .usage_summary import build_router as _build_usage_summary_router
     from .verification import build_router as _build_verification_router
 
     app.include_router(
         _build_approvals_center_router(
-            _workflow_viewer, gate_factory=_approvals_center_gate
+            _workflow_viewer, gate_factory=_approvals_center_gate,
+            pc_factory=_approvals_center_pc,
         ),
         dependencies=[Depends(_require_human)],
     )
@@ -3772,6 +3810,13 @@ def get_app() -> FastAPI:
     )
     app.include_router(
         _build_inbox_router(_workflow_viewer),
+        dependencies=[Depends(_require_human)],
+    )
+    # CAP-02 外部请求分诊（/v1/inbox/triage*）：分类/草稿/审批发送闭环。
+    from .inbox_triage import build_router as _build_triage_router
+
+    app.include_router(
+        _build_triage_router(_workflow_viewer),
         dependencies=[Depends(_require_human)],
     )
     # G5 (A10)：共享话题（/v1/threads/shared*）——多 Bot 参与者 + 交接。
@@ -3936,8 +3981,8 @@ def get_app() -> FastAPI:
     app.include_router(networks_router, dependencies=[Depends(_require_settings_owner)])
 
     # 模型管理面（模型配置中心）：界面新增/编辑/删除/设为默认 + 连通性测试。
-    # 读端点对所有已登录人类开放；写端点由 router 内的 require_model_admin
-    # 单独校验收敛（admin 权限或 L0 人类主权）。密钥只以脱敏形式返回。
+    # 读端点对所有已登录人类开放；写端点由 router 内的 require_model_manager
+    # 单独校验收敛（admin 声称活树 root 或 model:manage）。密钥只以脱敏形式返回。
     from .models import router as models_router
     app.include_router(models_router, dependencies=[Depends(_require_human)])
     _startup_mark("路由：models（模型配置中心）完成")
@@ -4023,6 +4068,18 @@ def get_app() -> FastAPI:
     app.include_router(a2a_router, dependencies=[Depends(_require_human)])
     _startup_mark("路由：a2a（第二批后端能力）完成")
 
+    # 贾维斯之间协作（V3-V10 下一档 E）：A2A 协议唯一权威 a2a-sdk；
+    # 管理面挂人类闸门，公开面只有 Agent Card 与令牌验入站（只登记
+    # 待批不执行）。对外发送永远审批，批准后才 dispatch。
+    from .federation import public_router as federation_public_router
+    from .federation import router as federation_router
+
+    app.include_router(
+        federation_router, dependencies=[Depends(_require_human)]
+    )
+    app.include_router(federation_public_router)
+    _startup_mark("路由：federation（贾维斯之间协作）完成")
+
     # S3-1 resident pump read-only status surface (consumed by S3-4).
     from ..ai.resident_pump import build_pump_router as _build_pump_router
 
@@ -4094,11 +4151,13 @@ def get_app() -> FastAPI:
 
     # E11 §5 授权（Wave 5 D 线）：共享知识库导出授权、组织级管理员导出
     # （独立端点/专门权限/审计，与个人导出分开）、待归属区认领。
+    from .org_export import export_router as export_claim_router
     from .org_export import knowledge_router as org_knowledge_router
-    from .org_export import router as org_export_router
 
-    app.include_router(org_export_router, dependencies=[Depends(_require_human)])
     app.include_router(org_knowledge_router, dependencies=[Depends(_require_human)])
+    # global_legacy 认领面（二十五批分片 D）：/v1/export 查无主+
+    # 认领给账号；旧 /v1/accounts/unassigned 两接口 2026-12-20 批删。
+    app.include_router(export_claim_router, dependencies=[Depends(_require_human)])
     _startup_mark("路由：org export（E11 §5 授权）完成")
 
     # E11 五项（Wave 5 D 线）：账号注销、按条目/时间点恢复、传输预告、
@@ -4204,7 +4263,23 @@ def get_app() -> FastAPI:
     from .voice import router as f_voice_router
 
     app.include_router(f_voice_router, dependencies=[Depends(_require_human)])
+
+    # 文档生成（2026-12-19 后端建议 D 分片 A）：reportlab/openpyxl/
+    # python-pptx 成熟核心单出口，同走人类主权闸门。
+    from .documents import router as documents_router
+
+    app.include_router(documents_router, dependencies=[Depends(_require_human)])
     app.include_router(f_ocr_router, dependencies=[Depends(_require_human)])
+    # be-add2 分片 B：条码解码（zxing-cpp）/ PDF 页图渲染（pypdfium2）；
+    # 路由内另做 owner+Space 门（space_id 服务端验成员）。
+    from .media_tools import router as media_tools_router
+
+    app.include_router(media_tools_router, dependencies=[Depends(_require_human)])
+    # 多模态理解（2026-12-20）：图/屏幕/语音/视频统一感知面，
+    # 同走人类主权闸门；引擎缺失如实标不可用不编造。
+    from .multimodal import router as multimodal_router
+
+    app.include_router(multimodal_router, dependencies=[Depends(_require_human)])
     app.include_router(f_calendar_router, dependencies=[Depends(_require_human)])
     app.include_router(f_ledger_router, dependencies=[Depends(_require_human)])
 

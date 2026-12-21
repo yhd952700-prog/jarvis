@@ -15,6 +15,8 @@ import time
 from collections import deque
 from typing import Any, Dict, Optional
 
+from src.common.percentile import percentile
+
 
 # Create custom registry
 REGISTRY = CollectorRegistry()
@@ -181,16 +183,14 @@ def _latency_summary(samples: deque) -> Dict[str, Any]:
             "max_ms": 0.0,
         }
 
-    def _percentile(p: float) -> float:
-        index = min(count - 1, max(0, int(p * count)))
-        return round(float(ordered[index]), 3)
-
+    # 百分位归 src.common.percentile 单出口（numpy higher，与旧
+    # int(p*n) 索引逐值等价）；非有限样本 typed error 不编造。
     return {
         "count": count,
         "avg_ms": round(sum(ordered) / count, 3),
-        "p50_ms": _percentile(0.50),
-        "p95_ms": _percentile(0.95),
-        "p99_ms": _percentile(0.99),
+        "p50_ms": round(percentile(ordered, 50, method="higher"), 3),
+        "p95_ms": round(percentile(ordered, 95, method="higher"), 3),
+        "p99_ms": round(percentile(ordered, 99, method="higher"), 3),
         "max_ms": round(float(ordered[-1]), 3),
     }
 
@@ -571,84 +571,62 @@ jarvis_executor_fence_install_failures_total = Counter(
 )
 
 
-def set_fence_installed(installed: bool) -> None:
-    """Set the executor-fence installation gauge (1 attached / 0 not attached)."""
+def _safe_metric(fn) -> None:
+    """fence 指标包装唯一判定（backend-five22）：指标永不抛异常。"""
     try:
-        jarvis_executor_fence_installed.set(1 if installed else 0)
+        fn()
     except Exception:  # pragma: no cover - metrics must never raise
         pass
+
+
+def set_fence_installed(installed: bool) -> None:
+    """Set the executor-fence installation gauge (1 attached / 0 not attached)."""
+    _safe_metric(lambda: jarvis_executor_fence_installed.set(1 if installed else 0))
 
 
 def record_fence_install_failure() -> None:
     """Count one failed attempt to attach the default executor fence."""
-    try:
-        jarvis_executor_fence_install_failures_total.inc()
-    except Exception:  # pragma: no cover - metrics must never raise
-        pass
+    _safe_metric(lambda: jarvis_executor_fence_install_failures_total.inc())
 
 
 def record_fence_denial(reason: str) -> None:
     """Record one executor-fence denial, labelled by its reason class name."""
-    try:
-        executor_fence_denials_total.labels(reason=reason).inc()
-    except Exception:  # pragma: no cover - metrics must never raise
-        pass
+    _safe_metric(lambda: executor_fence_denials_total.labels(reason=reason).inc())
 
 
 def observe_fence_enforce(duration: float) -> None:
     """Record the latency of a single enforce() call."""
-    try:
-        executor_fence_enforce_seconds.observe(duration)
-    except Exception:  # pragma: no cover - metrics must never raise
-        pass
+    _safe_metric(lambda: executor_fence_enforce_seconds.observe(duration))
 
 
 def set_fence_active_leases(n: int) -> None:
     """Set the gauge of currently-active executor leases."""
-    try:
-        executor_fence_active_leases.set(int(n))
-    except Exception:  # pragma: no cover - metrics must never raise
-        pass
+    _safe_metric(lambda: executor_fence_active_leases.set(int(n)))
 
 
 def set_fence_epoch(epoch: int) -> None:
     """Set the gauge of the current executor-fence era/epoch."""
-    try:
-        executor_fence_epoch.set(int(epoch))
-    except Exception:  # pragma: no cover - metrics must never raise
-        pass
+    _safe_metric(lambda: executor_fence_epoch.set(int(epoch)))
 
 
 def record_fence_heartbeat_failure() -> None:
     """Record one executor-fence heartbeat failure."""
-    try:
-        executor_fence_heartbeat_failures_total.inc()
-    except Exception:  # pragma: no cover - metrics must never raise
-        pass
+    _safe_metric(lambda: executor_fence_heartbeat_failures_total.inc())
 
 
 def record_fence_backend_error() -> None:
     """Record one coordination-backend failure that forced a fail-closed deny."""
-    try:
-        executor_fence_backend_errors_total.inc()
-    except Exception:  # pragma: no cover - metrics must never raise
-        pass
+    _safe_metric(lambda: executor_fence_backend_errors_total.inc())
 
 
 def record_fence_renew_failure() -> None:
     """Record one executor-fence renew() failure."""
-    try:
-        executor_fence_renew_failures_total.inc()
-    except Exception:  # pragma: no cover - metrics must never raise
-        pass
+    _safe_metric(lambda: executor_fence_renew_failures_total.inc())
 
 
 def record_coordinator_admission_contention() -> None:
     """Record one coordinator admission-section contention event."""
-    try:
-        coordinator_admission_contention_total.inc()
-    except Exception:  # pragma: no cover - metrics must never raise
-        pass
+    _safe_metric(lambda: coordinator_admission_contention_total.inc())
 
 
 # ============================================================
@@ -754,57 +732,14 @@ def generate_metrics() -> bytes:
 # below are the HONEST emitters: every value is measured from the real process
 # / OS / audit store. No value is invented or hard-coded to "look healthy".
 #
-# ``psutil`` is used when importable (it is the cleanest cross-platform source
-# for RSS and CPU); when it is absent we fall back to dependency-free
-# platform calls. psutil is never added to requirements.
+# psutil is the sole authority for RSS/CPU sampling via
+# src/common/system_metrics (global-expansion batch 20 shard B deleted the
+# handwritten platform fallbacks, which reported
+# peak RSS as current and process CPU as host CPU).
 
 
-def _percentile(values: list, quantile: float) -> float:
-    """Return the ``quantile`` (0..1) percentile of a list of floats.
-
-    Pure-python, no numpy. Returns 0.0 for an empty list. Uses the
-    "nearest-rank" style index so the 99th percentile of a non-empty window is
-    always a real member of the window (never an interpolated fake).
-    """
-    if not values:
-        return 0.0
-    ordered = sorted(values)
-    if quantile <= 0.0:
-        return float(ordered[0])
-    if quantile >= 1.0:
-        return float(ordered[-1])
-    idx = int(round(quantile * (len(ordered) - 1)))
-    idx = max(0, min(len(ordered) - 1, idx))
-    return float(ordered[idx])
-
-
-def _system_memory_total_bytes() -> float:
-    """Best-effort total system RAM in bytes, dependency-free.
-
-    Tries sysconf (POSIX) first; callers may also short-circuit via psutil.
-    Returns 0.0 if it cannot be determined (caller then reports best-effort).
-    """
-    try:
-        import os
-
-        page_size = os.sysconf("SC_PAGE_SIZE")  # type: ignore[attr-defined]
-        phys_pages = os.sysconf("SC_PHYS_PAGES")  # type: ignore[attr-defined]
-        if page_size and phys_pages:
-            return float(page_size * phys_pages)
-    except (ValueError, OSError, AttributeError):
-        pass
-    # Windows / fallback: parse /proc/meminfo if present.
-    try:
-        with open("/proc/meminfo", "r", encoding="utf-8") as fh:
-            for line in fh:
-                if line.startswith("MemTotal:"):
-                    # e.g. "MemTotal:       16384256 kB"
-                    parts = line.split()
-                    if len(parts) >= 2:
-                        return float(parts[1]) * 1024.0
-    except (OSError, ValueError):
-        pass
-    return 0.0
+# 百分位归 src.common.percentile 单出口（numpy nearest，与旧 round
+# 最近秩逐值等价：p99 恒为窗内真实成员、绝不插值编造；空窗回 0.0）。
 
 
 class MetricCollector:
@@ -879,57 +814,32 @@ class MetricCollector:
     # -- measurement helpers (each wrapped so one bad source can't sink all) -
 
     def _memory_usage_percent(self) -> float:
-        """Process RSS / system RAM * 100. Real, never faked."""
-        try:
-            import psutil  # type: ignore
+        """Process RSS / system RAM * 100. Real, never faked.
 
-            rss = psutil.Process().memory_info().rss
-            total = psutil.virtual_memory().total
-            if total > 0:
-                return float(rss) / float(total) * 100.0
-        except Exception:
-            pass
-        # Dependency-free fallback (POSIX). On platforms without psutil and
-        # without sysconf, return 0.0 honestly (source genuinely unavailable)
-        # rather than inventing a number.
+        psutil sole authority (common.system_metrics); unavailable -> 0.0
+        honestly rather than inventing a number.
+        """
         try:
-            import resource  # type: ignore
+            from ..common.system_metrics import process_memory_percent
 
-            rss_kb = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss  # type: ignore
-            total = _system_memory_total_bytes()
-            if total > 0 and rss_kb > 0:
-                # ru_maxrss is KB on Linux/Unix.
-                return float(rss_kb) * 1024.0 / total * 100.0
+            return process_memory_percent()
         except Exception:
-            pass
-        return 0.0
+            return 0.0
 
     def _cpu_usage_percent(self) -> float:
-        """Process/Host CPU usage percent. Real, never faked."""
-        try:
-            import psutil  # type: ignore
+        """Host CPU usage percent. Real, never faked.
 
-            # interval=None => % since the previous call; the 15s loop makes
-            # this a meaningful rolling average while staying non-blocking for
-            # the synchronous /v1/observability/metrics endpoint.
-            return float(psutil.cpu_percent())
-        except Exception:
-            pass
-        # Dependency-free fallback: sample os.times() twice ~0.1s apart.
+        interval=None => % since the previous call; the 15s loop makes
+        this a meaningful rolling average while staying non-blocking for
+        the synchronous /v1/observability/metrics endpoint. psutil sole
+        authority (common.system_metrics); unavailable -> 0.0.
+        """
         try:
-            import os
+            from ..common.system_metrics import cpu_percent
 
-            t0 = os.times()  # type: ignore[attr-defined]
-            time.sleep(0.1)
-            t1 = os.times()  # type: ignore[attr-defined]
-            utime = t1.user - t0.user
-            stime = t1.system - t0.system
-            wall = (t1.elapsed - t0.elapsed) if hasattr(t1, "elapsed") else 0.1
-            if wall > 0:
-                return (utime + stime) / wall * 100.0
+            return cpu_percent()
         except Exception:
-            pass
-        return 0.0
+            return 0.0
 
     def _error_rate_percent(self) -> float:
         with self._lock:
@@ -940,7 +850,7 @@ class MetricCollector:
     def _latency_p99_ms(self) -> float:
         with self._lock:
             window = list(self._latencies)
-        return _percentile(window, 0.99) * 1000.0
+        return percentile(window, 99, method="nearest") * 1000.0
 
     def _service_heartbeat_interval(self) -> float:
         now = time.time()

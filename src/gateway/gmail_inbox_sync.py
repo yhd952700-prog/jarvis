@@ -42,7 +42,8 @@ def _to_iso(value: Any) -> Any:
     return parsed.isoformat()
 
 
-def _gmail_record(message: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+def _gmail_record(message: Dict[str, Any], *, space_id: Any = None,
+                  owner_account_id: str = "") -> Optional[Dict[str, Any]]:
     gmail_id = str(message.get("id") or "").strip()
     if not gmail_id:
         return None
@@ -59,6 +60,14 @@ def _gmail_record(message: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         "created_at": _to_iso(message.get("date")),
         "read": False,
         "source_account": sender,
+        "attachments": __import__(
+            "src.gateway.be_suggest_c", fromlist=["email_attachment_meta"]
+        ).email_attachment_meta(message),
+        # 归属戳（backend-five10）：同步者 + 生效 Space，收件箱按此
+        # 过滤；无戳老条目按 global_legacy 口径，不伪造归属。
+        **({"space_id": str(space_id)} if space_id else {}),
+        **({"owner_account_id": owner_account_id}
+           if owner_account_id else {}),
     }
 
 
@@ -67,6 +76,8 @@ def sync_gmail_inbox(
     client: Any = None,
     center: Any = None,
     max_results: int = 10,
+    space_id: Any = None,
+    owner_account_id: str = "",
 ) -> Dict[str, Any]:
     """同步一次 Gmail 未读邮件进收件箱外部存储。
 
@@ -81,10 +92,11 @@ def sync_gmail_inbox(
     )
     from . import inbox_store
 
-    if not is_google_configured(center):
+    if not is_google_configured(center, space_id=space_id):
         return {"status": "not_connected", "synced": 0, "total": 0}
     try:
-        gmail = client if client is not None else GmailClient(center=center)
+        gmail = client if client is not None else GmailClient(
+            center=center, space_id=space_id)
         recent = gmail.list_recent_unread(max_results=max_results)
     except NotConfiguredError:
         return {"status": "not_connected", "synced": 0, "total": 0}
@@ -96,7 +108,8 @@ def sync_gmail_inbox(
     for message in recent or []:
         if not isinstance(message, dict):
             continue
-        record = _gmail_record(message)
+        record = _gmail_record(message, space_id=space_id,
+                               owner_account_id=owner_account_id)
         if record is None:
             continue
         total += 1

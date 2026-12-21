@@ -148,6 +148,42 @@ class ExecutionResult:
         return cls(**{k: v for k, v in data.items() if k in cls.__init__.__code__.co_varnames})
 
 
+def validate_backend_execute(execution_id, backend_name, environment,
+                             volumes, space_id):
+    """Single direct-execute Space gate for every sandbox backend.
+
+    Direct callers must not bypass the manager: the same
+    ``validate_sandbox_security`` authority (TS security core via
+    src.computer.sandbox_policy) decides, with the caller's real
+    space_id -- missing/blank fails closed as REJECTED
+    (``missing_space_id``) before anything runs, dangerous binds are
+    refused and secret-shaped env vars stripped. Returns
+    ``(rejection_or_None, environment, volumes)``.
+    """
+    from src.computer.sandbox_policy import (
+        SandboxPolicyError, validate_sandbox_security)
+
+    try:
+        plan = validate_sandbox_security({
+            "binds": [f"{host}:{guest}"
+                      for host, guest in (volumes or {}).items()],
+            "env": dict(environment or {}),
+        }, space_id=space_id)
+    except SandboxPolicyError as exc:
+        return ExecutionResult(
+            execution_id=execution_id, success=False,
+            error=f"sandbox policy rejected: {exc.reason}: {exc}",
+            status=ExecutionStatus.REJECTED,
+            backend_info={"backend": backend_name,
+                          "policy_reason": exc.reason},
+        ), environment, volumes
+    environment = plan["env"] or None
+    if volumes:
+        volumes = {m.host_path: m.container_path
+                   for m in plan["mounts"]}
+    return None, environment, volumes
+
+
 class SandboxBackendBase(ABC):
     """
     Abstract base class for all sandbox backends.
@@ -156,7 +192,7 @@ class SandboxBackendBase(ABC):
     - execute: Run a command in the sandbox
     - is_available: Check if the backend is usable
     - get_backend_info: Return metadata about this backend
-    - cleanup: Tear down resources
+    - cleanup / cleanup_all: Tear down resources
     """
 
     @property
@@ -179,10 +215,48 @@ class SandboxBackendBase(ABC):
         """
         ...
 
-    @abstractmethod
     def get_status(self) -> SandboxBackendStatus:
-        """Return health status of this backend."""
-        ...
+        """Health status唯一权威（backend-five18 分片 B）。
+
+        六个后端此前各写一份等价判定（is_available / _unavailable_reason
+        / 恒 HEALTHY / 恒 UNAVAILABLE 均与 is_available 同值）。状态
+        只由 is_available 决定，不留第二判定；cleanup/cleanup_all
+        仍抽象，强制各后端显式声明回收语义，不许默认假成功。
+        """
+        if self.is_available():
+            return SandboxBackendStatus.HEALTHY
+        return SandboxBackendStatus.UNAVAILABLE
+
+    @staticmethod
+    def _extract_source(command: List[str]) -> Optional[str]:
+        """从 argv 里取出 Python 源码（唯一权威，backend-five12 B）。
+
+        接受的形状：``[<python>, "-c", <code>]``（对齐 subprocess
+        后端的习惯写法）。其它形状明确不支持 —— 不猜、不"尽力
+        解析"，猜错就等于执行了别的东西。此前 monty /
+        restricted_python 两后端各写一份逐字相同实现。
+        """
+        if len(command) >= 3 and command[1] == "-c":
+            return command[2]
+        return None
+
+    _unavailable_default = "backend is unavailable"
+
+    def _unavailable_result(self, execution_id: str) -> ExecutionResult:
+        """后端不可用结果唯一判定（backend-five24）。
+
+        monty/restricted_python 此前逐字复制，差异仅默认文案
+        （类属性绑定）；探测原因在位时优先报原因。
+        """
+        return ExecutionResult(
+            execution_id=execution_id,
+            success=False,
+            exit_code=None,
+            error=getattr(self, "_unavailable_reason", None)
+            or self._unavailable_default,
+            status=ExecutionStatus.BACKEND_UNAVAILABLE,
+            backend_info=self.get_backend_info(),
+        )
 
     @abstractmethod
     def execute(
@@ -195,9 +269,15 @@ class SandboxBackendBase(ABC):
         timeout: Optional[int] = None,
         input_data: Optional[str] = None,
         volumes: Optional[Dict[str, str]] = None,
+        space_id: Optional[str] = None,
     ) -> ExecutionResult:
         """
         Execute a command inside the sandbox.
+
+        ``space_id`` is the caller's real Space: every backend
+        validates it fail-closed via ``validate_backend_execute``
+        before running; missing/blank is REJECTED, never executed
+        unattributed.
 
         Args:
             execution_id: Unique identifier for this execution

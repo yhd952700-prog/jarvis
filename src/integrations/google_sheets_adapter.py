@@ -18,7 +18,6 @@ access token、同一个环境变量 ``JARVIS_GOOGLE_ACCESS_TOKEN``，不另起
 
 from __future__ import annotations
 
-import time
 from typing import Any, Dict, List, Optional, Sequence
 from urllib.parse import quote
 
@@ -26,7 +25,6 @@ from .approval_gate import WriteApprovalGate, decision_approval_checker
 from .base_adapter import (
     AuthType,
     BaseIntegrationAdapter,
-    ConnectionStatus,
     IntegrationConfig,
     IntegrationError,
     IntegrationStatus,
@@ -119,22 +117,7 @@ class GoogleSheetsAdapter(BaseIntegrationAdapter):
     # ------------------------------------------------------------------
 
     def connect(self) -> bool:
-        self._status = ConnectionStatus.CONNECTING
-        try:
-            self._token()
-        except IntegrationError:
-            self._status = ConnectionStatus.ERROR
-            raise
-        self._status = ConnectionStatus.CONNECTED
-        self._connected_at = time.time()
-        return True
-
-    def disconnect(self) -> bool:
-        self._status = ConnectionStatus.DISCONNECTED
-        return True
-
-    def is_connected(self) -> bool:
-        return self._status == ConnectionStatus.CONNECTED
+        return self._connect_via_token()
 
     def get_status(self) -> IntegrationStatus:
         return self._build_status({
@@ -144,12 +127,7 @@ class GoogleSheetsAdapter(BaseIntegrationAdapter):
             "approval_channel": self._approval_gate.has_channel,
         })
 
-    def test_connection(self) -> bool:
-        try:
-            self._token()
-            return True
-        except Exception:
-            return False
+    _probe_via_token = True
 
     # ------------------------------------------------------------------
     # HTTP  plumbing

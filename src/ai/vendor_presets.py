@@ -26,11 +26,18 @@
 的端点；例外（Grok / Muse Wonder / 杰夫AI）只做预设、未拿真 Key
 跑通 T1–T7，正式“已验证”仍需 Hughes 的真 Key 实测；预设永不带 Key、
 端点必须是 https（本地 Ollama 除外）。
+
+校验判定唯一权威是双引擎 TS 核心 ``sidecar/src/vendor-preset.ts``
+（IPC ``vendor.preset``，Paperclip validators 形态）；本模块只保留
+预设表、overlay 文件读写与事实提取适配，Python 判定已删除。
+api_key 值永不进 IPC——事实提取只送键名，判定只看存在性。
+核心不可用 fail-closed：校验上抛、注册拒绝且不落盘，绝不本地
+猜一份问题清单。
 """
 
 from __future__ import annotations
 
-from typing import Dict, List, Optional
+from typing import Any, Dict, List, Optional
 
 #: Built-in provider presets. Only defaults for base_url/model -- never keys.
 #: The console fills the form from these; a preset is not a credential source.
@@ -177,6 +184,32 @@ def find_preset(preset_id: str) -> Optional[Dict[str, Optional[str]]]:
     return None
 
 
+def _provider_facts(provider_presets) -> list:
+    """事实提取（非判定）：只送键名 + 被判字段，api_key 值永不进 IPC。"""
+    return [
+        {
+            "name": name,
+            "keys": list(preset.keys()),
+            "base_url": preset.get("base_url"),
+            "model": preset.get("model"),
+        }
+        for name, preset in provider_presets.items()
+    ]
+
+
+def _compat_facts(compat_presets) -> list:
+    """事实提取（非判定）：只送键名 + 被判字段，api_key 值永不进 IPC。"""
+    return [
+        {
+            "keys": list(item.keys()),
+            "id": item.get("id"),
+            "base_url": item.get("base_url"),
+            "model": item.get("model"),
+        }
+        for item in compat_presets
+    ]
+
+
 def validate_vendor_presets(
     provider_presets: Optional[Dict[str, Dict[str, Optional[str]]]] = None,
     compat_presets: Optional[List[Dict[str, Optional[str]]]] = None,
@@ -184,16 +217,13 @@ def validate_vendor_presets(
 ) -> List[str]:
     """校验预设表：返回问题清单（空 = 通过）。
 
-    规则（新厂商加一行之前先对一遍）：
-
-    1. 每条预设都没有 ``api_key`` 字段（预设永不带 Key）；
-    2. ``base_url`` 是 https（本地 Ollama 的 ``http://127.0.0.1`` 除外）；
-    3. 内置 6 家的 ``provider`` 必须在 ``SUPPORTED_PROVIDERS`` 里；
-       兼容预设一律走 ``provider=openai`` 适配器（调用方在
-       ``/models/presets`` 里写死），所以这里只校验它们有 id/label/
-       base_url/model 四个键，不校验 provider 名；
-    4. id 不重复；model 名非空（方舟是例外：模型名填接入点 ID，
-       预设里留空并在 hint 里说明）。
+    判定唯一权威是 TS 核心 ``sidecar/src/vendor-preset.ts``
+    （规则：预设永不带 ``api_key``；``base_url`` 是 https，本地
+    Ollama ``http://127.0.0.1`` 除外且仅限内置表；内置 provider
+    必须在 ``SUPPORTED_PROVIDERS`` 里；id 两表不重复；兼容预设
+    须有 label/base_url/model 键；model 名非空，方舟例外）。
+    本函数只做事实提取与适配；核心不可用上抛（fail-closed），
+    绝不本地猜一份问题清单。
     """
     provider_presets = (
         _PROVIDER_PRESETS if provider_presets is None else provider_presets
@@ -205,40 +235,18 @@ def validate_vendor_presets(
         from .model_config import SUPPORTED_PROVIDERS
 
         supported_providers = SUPPORTED_PROVIDERS
-    problems: List[str] = []
-    seen: set = set()
-    for name, preset in provider_presets.items():
-        if name in seen:
-            problems.append(f"内置预设 id 重复：{name}")
-        seen.add(name)
-        if "api_key" in preset:
-            problems.append(f"预设 {name} 带 api_key（预设永不带 Key）")
-        base_url = str(preset.get("base_url") or "")
-        if base_url and not base_url.startswith("https://") and not base_url.startswith("http://127.0.0.1"):
-            problems.append(f"预设 {name} 的 base_url 不是 https：{base_url}")
-        if name not in supported_providers:  # type: ignore[operator]
-            problems.append(f"预设 {name} 的 provider 不在 SUPPORTED_PROVIDERS 里")
-        if not str(preset.get("model") or "").strip():
-            problems.append(f"预设 {name} 没有默认模型名")
-    for item in compat_presets:
-        preset_id = str(item.get("id") or "")
-        if not preset_id:
-            problems.append("兼容预设有空 id")
-            continue
-        if preset_id in seen:
-            problems.append(f"兼容预设 id 重复：{preset_id}")
-        seen.add(preset_id)
-        if "api_key" in item:
-            problems.append(f"预设 {preset_id} 带 api_key（预设永不带 Key）")
-        for key in ("label", "base_url", "model"):
-            if key not in item:
-                problems.append(f"预设 {preset_id} 缺少 {key}")
-        base_url = str(item.get("base_url") or "")
-        if base_url and not base_url.startswith("https://"):
-            problems.append(f"预设 {preset_id} 的 base_url 不是 https：{base_url}")
-        if preset_id != "volcengine_ark" and not str(item.get("model") or "").strip():
-            problems.append(f"预设 {preset_id} 没有默认模型名")
-    return problems
+    from src.dual_engine.vendor_preset import GLOBAL_SPACE, default_client
+
+    result = default_client().call(
+        "validate",
+        GLOBAL_SPACE,
+        {
+            "provider_presets": _provider_facts(provider_presets),
+            "compat_presets": _compat_facts(compat_presets),
+            "supported_providers": list(supported_providers),  # type: ignore[arg-type]
+        },
+    )
+    return list(result["problems"])
 
 
 __all__ = [
@@ -266,17 +274,12 @@ _CUSTOM_PRESETS_ENV = "JARVIS_VENDOR_PRESETS_FILE"
 
 
 def _custom_presets_path():
-    import os
     from pathlib import Path
 
-    from src.common.data_paths import resolve_store_path
+    from src.common.data_paths import data_store_path
 
     return Path(
-        resolve_store_path(
-            "vendor_presets_custom.json",
-            os.path.join("data", "vendor_presets_custom.json"),
-            env_var=_CUSTOM_PRESETS_ENV,
-        )
+        data_store_path("vendor_presets_custom.json", env_var=_CUSTOM_PRESETS_ENV)
     )
 
 
@@ -309,36 +312,98 @@ def all_compat_presets() -> List[Dict[str, Optional[str]]]:
     return [dict(item) for item in _OPENAI_COMPATIBLE_PRESETS] + load_custom_presets()
 
 
+def provider_presets_payload() -> Dict[str, Any]:
+    """厂商预设只读面唯一构建（B23：Model Hub 等价面，旧
+    ``GET /v1/models/presets`` 已删）。只填默认 ``base_url`` 与模型名，
+    **不预填任何密钥**；含运行时注册的兼容预设 overlay。"""
+    from .model_config import PROVIDERS_WITHOUT_KEY
+
+    presets: List[Dict[str, Any]] = [
+        {
+            "id": name,
+            "provider": name,
+            **preset,
+            "requires_api_key": name not in PROVIDERS_WITHOUT_KEY,
+            "api_key": None,
+        }
+        for name, preset in _PROVIDER_PRESETS.items()
+    ]
+    presets.append(
+        {
+            "id": "openai_compatible",
+            "provider": "openai",
+            "label": "OpenAI 兼容（自定义端点）",
+            "base_url": None,
+            "model": "",
+            "requires_api_key": True,
+            "api_key": None,
+            "custom": True,
+        }
+    )
+    for item in all_compat_presets():
+        presets.append(
+            {
+                "id": item["id"],
+                "provider": "openai",
+                "label": item["label"],
+                "base_url": item["base_url"],
+                "model": item["model"],
+                "requires_api_key": True,
+                "api_key": None,
+                "custom": True,
+                "hint": item["hint"],
+            }
+        )
+    return {
+        "presets": presets,
+        "note": (
+            "预设仅用于填写端点与模型名，不是白名单；保存后均可编辑或删除。"
+            "API Key 必须由用户自行输入。"
+        ),
+    }
+
+
 def register_custom_preset(item: Dict[str, Optional[str]]) -> Dict[str, Optional[str]]:
     """注册一家新厂商预设：校验口径与内置表完全一致，不过校验不落盘。
 
-    规则同 :func:`validate_vendor_presets`（无 Key、https、id 不与任何
-    已知预设/内置厂商重名、label/base_url/model 齐全）。落盘用原子写。
-    返回落盘后的预设 dict（带 ``custom_runtime=True`` 标记的是调用方视角，
-    存储里不写这个标记）。
+    判定（候选规范化、无 Key、id 非空、不与内置厂商重名、合并表
+    校验）唯一权威是 TS 核心 ``sidecar/src/vendor-preset.ts`` 的
+    ``register_plan``；本函数只读 overlay、提取事实、按核心裁定
+    落盘。判定拒绝仍抛 ``ValueError``（网关 400 契约不变）；核心
+    不可用上抛且不落盘（fail-closed）。返回落盘后的预设 dict。
     """
     import json
 
     from src.common.atomic_write import atomic_write_bytes
+    from src.dual_engine.vendor_preset import (
+        GLOBAL_SPACE,
+        VendorPresetRefusalError,
+        default_client,
+    )
 
-    candidate = {
-        "id": str(item.get("id") or "").strip(),
-        "label": str(item.get("label") or "").strip(),
-        "base_url": str(item.get("base_url") or "").strip(),
-        "model": str(item.get("model") or "").strip(),
-        "hint": str(item.get("hint") or "").strip(),
-    }
-    if "api_key" in item:
-        raise ValueError("预设永不带 Key：请去掉 api_key 字段，Key 在接入时单独填。")
-    if not candidate["id"]:
-        raise ValueError("预设 id 不能为空")
-    if candidate["id"] in _PROVIDER_PRESETS:
-        raise ValueError(f"预设 id 与内置厂商重名：{candidate['id']}")
+    from .model_config import SUPPORTED_PROVIDERS
+
     existing = load_custom_presets()
-    merged = [dict(x) for x in _OPENAI_COMPATIBLE_PRESETS] + existing + [candidate]
-    problems = validate_vendor_presets(compat_presets=merged)
-    if problems:
-        raise ValueError("；".join(problems))
+    try:
+        result = default_client().call(
+            "register_plan",
+            GLOBAL_SPACE,
+            {
+                "item_keys": list(item.keys()),
+                "item": {
+                    key: item.get(key)
+                    for key in ("id", "label", "base_url", "model", "hint")
+                },
+                "provider_presets": _provider_facts(_PROVIDER_PRESETS),
+                "compat_presets": _compat_facts(
+                    [dict(x) for x in _OPENAI_COMPATIBLE_PRESETS] + existing
+                ),
+                "supported_providers": list(SUPPORTED_PROVIDERS),
+            },
+        )
+    except VendorPresetRefusalError as exc:
+        raise ValueError(str(exc)) from exc
+    candidate = dict(result["candidate"])
     existing.append(candidate)
     path = _custom_presets_path()
     atomic_write_bytes(

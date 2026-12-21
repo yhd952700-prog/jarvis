@@ -1,24 +1,28 @@
 """单进程本地排程器：定时执行 / 失败重试（指数退避）/ 死信。
 
-## 与 taskiq 的边界（不写两套调度逻辑）
+## 边界（唯一调度权威，B-09：taskiq 已删）
 
-| | taskiq（`src/tasks/sqlite_broker.py` + `src/workers/scheduler.py`） | 本模块 `LocalScheduler` |
-|---|---|---|
-| 范围 | 跨进程 / 多 worker 的任务队列与周期投递 | **单机本地**的时间点 / 延迟 / 重试 |
-| 触发 | 外部 `kick`、或 `LabelScheduleSource` 的固定 interval | `run_at` 绝对时间 / `delay_seconds` |
-| 重试 | 队列层不重试（重新投递靠 ack 语义） | 本模块内建指数退避 + 上限 + 死信 |
-| 状态 | `task_queue`（pending/running，ack 即删） | `local_jobs`（pending/running/retry_wait/completed/dead，**永久可查**） |
-
-一句话：**跨进程投递用 taskiq；需要「几点几分做什么 / 失败后退避重试 / 耗尽进死信」
-用本模块。** 不要把本模块的 `run_at` 调度搬到 taskiq 里重写，也不要用本模块
-承担跨机分发。
+单机时间点 / 延迟 / 周期自续排 / 失败指数退避重试 / 死信全归本
+模块；事件广播归 msg_bus，不用本模块做 pub/sub，也不用事件总线
+排队跑任务。状态 `local_jobs`（pending/running/retry_wait/
+completed/dead，永久可查）——单一账本。纯定时唤醒（tick 节奏）
+归 APScheduler（src/tasks/timing_trigger.py 单出口，内存 jobstore
+只登记一个 tick job、不存任务真相，2026-12-19 触发候选分片 B
+删手写定时循环）；cron 表达式校验/匹配/到点仍归 croniter，
+APScheduler 的 cron 型 trigger 不进产品，不双跑。
 
 ## 可靠性
 
 * 所有状态落 SQLite（WAL + `BEGIN IMMEDIATE` 原子领取），不用内存字典。
 * 进程重启：启动时 `recover_expired_leases(force=True)` 立刻把上一个进程留下的
-  `running` 行放回 `retry_wait`（本模块假设「单机单进程独占这个库」），到期后
-  继续执行 —— 不会因为重启丢任务；运行期间另按租约过期周期性回收。
+  `running` 行放回 `retry_wait`，到期后继续执行 —— 不会因为重启丢任务；
+  运行期间另按租约过期周期性回收。
+* 宿主租约（治理 B-10）：`run()` 先在库内单行表
+  `local_scheduler_host_lease` 抢租约（token fencing，tick 续期，
+  退出释放）才允许 force 回收与领任务；另一宿主持有未过期租约、
+  续期发现租约已失、或租约库操作失败，一律 fail-closed 不跑——
+  文件锁（scheduler_host）按实例根互斥，DB 租约按库互斥，
+  不同实例根指向同一库也防双跑。
 * **默认不可重入**（TOOL-04）：handler 真正开始前写 `exec_started_at`；崩溃恢复
   时如果该标记已存在且任务没显式声明 `reentrant=True`，直接进死信而**不再重跑**，
   避免同一副作用执行两次。只有明确幂等的 handler 才允许恢复重试。
@@ -32,6 +36,13 @@
   超时按失败走重试/死信，不会永远停在 running。
 * 队列上限：活动行（pending/running/retry_wait）达到 `max_queue`（默认 5000，
   env `JARVIS_LOCAL_SCHEDULER_MAX_QUEUE`）时 `enqueue` 抛 `QueueFull`。
+* 优先级（CAP-18）：每条 job 带 canonical 四档 `priority`
+  （`src/common/task_priority.py` 唯一语义，与任务台账同档同 aging：
+  每等 4 小时升一档封顶 critical）。claim 序 = 有效档降序 →
+  同 Space 在跑数升序（公平）→ run_at → id；低档靠 aging 不饿死。
+  背压让路：队列满时低/中/高档拒绝入队，critical 另有保留容量
+  （`critical_reserve` = max(1, 10% max_queue)）仍可入队，保留容量
+  用尽同样抛 `QueueFull`——不静默丢弃、不无限堆积。
 * 租约（lease）心跳：**只在 handler 显式调用 `heartbeat()` 时续期**，不再每 tick
   全量刷新；本进程正在执行的 job 不会被自己的周期回收误判为崩溃。
 * 幂等入队：同一 `job_key` 在 active 状态（pending/running/retry_wait）内唯一；
@@ -103,6 +114,19 @@ from typing import Any, Awaitable, Callable, Dict, List, Optional, Union
 
 from src._time import utc_now
 from src.common.sqlite_no_mmap import apply_no_mmap
+from src.common.dead_letter import DeadLetterHook, DeadLetterHooksMixin
+from src.common.env_parse import env_failfast_int
+from src.common.input_guard import (
+    normalize_optional_space_id as _validate_space_id,
+)
+from src.common.sqlite_store import SqliteCloseMixin
+from src.common.task_priority import (
+    AGING_PROMOTION_SECONDS,
+    DEFAULT_PRIORITY,
+    PRIORITIES,
+    effective_priority,
+    normalize_priority,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -132,6 +156,7 @@ class JobCancelledError(asyncio.CancelledError):
     前者绝不 _release 回 pending、绝不写终态（DB 已是 cancelled）。
     """
 
+
 PENDING = "pending"
 RUNNING = "running"
 RETRY_WAIT = "retry_wait"
@@ -148,11 +173,13 @@ DEFAULT_BACKOFF_SECONDS = 2.0
 DEFAULT_BACKOFF_MULTIPLIER = 2.0
 DEFAULT_MAX_BACKOFF_SECONDS = 300.0
 DEFAULT_LEASE_SECONDS = 60.0
+#: 宿主租约时长：tick 续期（节流至约 1/3 时长一写），进程被杀后
+#: 最多等这么久另一宿主可接管（文件锁先释放时通常更快）。
+DEFAULT_HOST_LEASE_SECONDS = 30.0
 DEFAULT_TICK_SECONDS = 0.5
 
 Handler = Callable[..., Awaitable[Any]]
 AuditSink = Callable[[str, str, Dict[str, Any]], None]
-DeadLetterHook = Callable[[Dict[str, Any]], None]
 
 #: 负载 shedding 时仍须执行的作业名（提醒类：到点必须响，延期等于丢提醒）。
 #: 与 ``src/tasks/reminders.py`` 的 ``REMINDER_FIRE_JOB`` /
@@ -165,6 +192,14 @@ CRITICAL_SCHEDULER_JOBS = frozenset(
 )
 
 
+class SchedulerHostLeaseBusy(RuntimeError):
+    """另一宿主持有未过期的 DB 宿主租约：本进程 fail-closed 不跑。"""
+
+
+class SchedulerHostLeaseLost(RuntimeError):
+    """运行中续期发现宿主租约已失（被接管/被清）：立即停领新任务。"""
+
+
 class JobKeyConflictError(PermissionError):
     """同 job_key 已有活动 job 但归属不同：不泄漏既有 id、不重复建。"""
 
@@ -173,14 +208,6 @@ class JobKeyConflictError(PermissionError):
 #: 全局 job）严格区分。缺省哨兵只给系统代码与 root 管理面用；
 #: 面向成员的入口必须显式传服务端校验过的 Space 字符串。
 UNSCOPED = object()
-
-
-def _validate_space_id(space_id: Optional[str]) -> Optional[str]:
-    if space_id is None:
-        return None
-    if not isinstance(space_id, str) or not space_id.strip():
-        raise ValueError("space_id must be a non-empty string or None")
-    return space_id.strip()
 
 
 def _scope_clause(space_id: Any, column: str = "space_id") -> tuple[str, tuple]:
@@ -231,7 +258,8 @@ CREATE TABLE IF NOT EXISTS local_jobs (
     updated_at           TEXT NOT NULL,
     completed_at         TEXT,
     dead_lettered_at     TEXT,
-    space_id             TEXT
+    space_id             TEXT,
+    priority             TEXT NOT NULL DEFAULT 'medium'
 );
 CREATE UNIQUE INDEX IF NOT EXISTS idx_local_jobs_active_key
     ON local_jobs(job_key) WHERE status IN ('pending', 'running', 'retry_wait');
@@ -239,6 +267,13 @@ CREATE INDEX IF NOT EXISTS idx_local_jobs_due
     ON local_jobs(status, run_at);
 CREATE INDEX IF NOT EXISTS idx_local_jobs_name
     ON local_jobs(job_name, status);
+CREATE TABLE IF NOT EXISTS local_scheduler_host_lease (
+    id           INTEGER PRIMARY KEY CHECK (id = 1),
+    owner        TEXT NOT NULL,
+    token        TEXT NOT NULL,
+    heartbeat_at TEXT NOT NULL,
+    expires_at   TEXT NOT NULL
+);
 """
 
 #: 建表之后才能建（引用新增列）。**不能**并进 ``_SCHEMA``：旧库上
@@ -249,6 +284,8 @@ CREATE INDEX IF NOT EXISTS idx_local_jobs_concurrency
     ON local_jobs(concurrency_key, status);
 CREATE INDEX IF NOT EXISTS idx_local_jobs_space
     ON local_jobs(space_id, status);
+CREATE INDEX IF NOT EXISTS idx_local_jobs_priority
+    ON local_jobs(status, priority, run_at);
 """
 
 #: 旧库缺失、需要 ``ALTER TABLE`` 补上的列（新库建表时已包含）。
@@ -261,6 +298,9 @@ _NEW_COLUMNS: Dict[str, str] = {
     # P1 Q1 fencing 代次令牌：旧库补列后旧行 token 为 NULL，
     # 下一次 claim 即写入新 token；迟到旧 attempt 写带旧 token 被拒。
     "lease_token": "TEXT",
+    # CAP-18 优先级：旧行默认 medium（与台账 v3 同口径），
+    # 不伪造高优先级；新入队由调用方显式声明。
+    "priority": "TEXT NOT NULL DEFAULT 'medium'",
 }
 
 
@@ -280,34 +320,14 @@ def default_scheduler_db() -> str:
 
 
 def default_max_concurrency() -> int:
-    raw = os.environ.get("JARVIS_LOCAL_SCHEDULER_CONCURRENCY")
-    if not raw:
-        return DEFAULT_MAX_CONCURRENCY
-    try:
-        value = int(raw)
-    except ValueError as exc:
-        raise ValueError(
-            f"JARVIS_LOCAL_SCHEDULER_CONCURRENCY must be an integer, got {raw!r}"
-        ) from exc
-    if value < 1:
-        raise ValueError("JARVIS_LOCAL_SCHEDULER_CONCURRENCY must be >= 1")
-    return value
+    return env_failfast_int(
+        "JARVIS_LOCAL_SCHEDULER_CONCURRENCY", DEFAULT_MAX_CONCURRENCY, 1)
 
 
 def default_max_queue() -> int:
     """``JARVIS_LOCAL_SCHEDULER_MAX_QUEUE`` (default 5000, min 1)."""
-    raw = os.environ.get("JARVIS_LOCAL_SCHEDULER_MAX_QUEUE")
-    if not raw:
-        return DEFAULT_MAX_QUEUE
-    try:
-        value = int(raw)
-    except ValueError as exc:
-        raise ValueError(
-            f"JARVIS_LOCAL_SCHEDULER_MAX_QUEUE must be an integer, got {raw!r}"
-        ) from exc
-    if value < 1:
-        raise ValueError("JARVIS_LOCAL_SCHEDULER_MAX_QUEUE must be >= 1")
-    return value
+    return env_failfast_int(
+        "JARVIS_LOCAL_SCHEDULER_MAX_QUEUE", DEFAULT_MAX_QUEUE, 1)
 
 
 def default_job_timeout_seconds() -> float:
@@ -362,6 +382,19 @@ def _as_iso(value: Union[None, str, datetime]) -> Optional[str]:
         return _naive_utc(datetime.fromisoformat(value)).isoformat()
     except ValueError as exc:
         raise ValueError(f"run_at must be an ISO datetime or datetime, got {value!r}") from exc
+
+
+def _epoch_of_dt(value: datetime) -> float:
+    aware = value if value.tzinfo is not None else value.replace(
+        tzinfo=timezone.utc)
+    return aware.timestamp()
+
+
+def _epoch_of_iso(value: Any) -> Optional[float]:
+    try:
+        return _epoch_of_dt(datetime.fromisoformat(str(value)))
+    except (TypeError, ValueError):
+        return None
 
 
 def _default_audit(action: str, outcome: str, details: Dict[str, Any]) -> None:
@@ -421,7 +454,7 @@ def _warn_sync_enqueue_on_loop() -> None:
     )
 
 
-class LocalScheduler:
+class LocalScheduler(SqliteCloseMixin, DeadLetterHooksMixin):
     """SQLite-backed, single-machine scheduler with retry and dead letters."""
 
     def __init__(
@@ -432,6 +465,7 @@ class LocalScheduler:
         max_queue: Optional[int] = None,
         job_timeout_seconds: Optional[float] = None,
         lease_seconds: float = DEFAULT_LEASE_SECONDS,
+        host_lease_seconds: float = DEFAULT_HOST_LEASE_SECONDS,
         tick_seconds: float = DEFAULT_TICK_SECONDS,
         owner: Optional[str] = None,
         now_fn: Callable[[], datetime] = utc_now,
@@ -455,7 +489,23 @@ class LocalScheduler:
         if self.job_timeout_seconds <= 0:
             raise ValueError("job_timeout_seconds must be > 0")
         self.lease_seconds = lease_seconds
-        self.tick_seconds = tick_seconds
+        if host_lease_seconds <= 0:
+            raise ValueError("host_lease_seconds must be > 0")
+        self.host_lease_seconds = float(host_lease_seconds)
+        #: 本实例当前持有的宿主租约 token（None = 未持有）。
+        self._host_lease_token: Optional[str] = None
+        self._host_lease_renewed_at: Optional[datetime] = None
+        # 定时唤醒间隔 fail-closed：非法值旧手写循环会忙转/永不唤醒，
+        # APScheduler IntervalTrigger 亦拒绝——构造期即抛，不带病启动。
+        if not (tick_seconds == tick_seconds) or tick_seconds in (
+                float("inf"), float("-inf")) or tick_seconds <= 0:
+            raise ValueError(
+                f"tick_seconds must be finite and > 0, got {tick_seconds!r}")
+        self.tick_seconds = float(tick_seconds)
+        #: APScheduler 定时触发器（run() 期间在位；单一账本不变）。
+        self._trigger = None
+        #: tick 抛错（宿主租约丢失等）经触发器回调登记，run() 上抛。
+        self._tick_error = None
         self.owner = owner or f"{socket.gethostname()}:{os.getpid()}:{uuid.uuid4().hex[:8]}"
         self._now = now_fn
         self._audit_sink = audit_sink or _default_audit
@@ -545,6 +595,116 @@ class LocalScheduler:
                 "解除只读/清理磁盘空间后重试，或手动执行 ALTER TABLE 补列。"
             )
 
+    # -- host lease (B-10) -------------------------------------------------
+    # 单行表 + token fencing：抢租约与 force 回收/领任务的先后是
+    # 硬约束——没拿到租约绝不回收别人的 running 行。全部方法同步
+    # 跑在工作线程（run/_tick 经 _db_write 调用），与其它库写同锁。
+
+    def _acquire_host_lease(self) -> str:
+        """抢 DB 宿主租约；被占/库错一律抛错（fail-closed）。"""
+        now = self._now()
+        expires = now + timedelta(seconds=self.host_lease_seconds)
+        token = uuid.uuid4().hex
+        with self._lock:
+            try:
+                self._conn.execute("BEGIN IMMEDIATE")
+                row = self._conn.execute(
+                    "SELECT owner, token, expires_at"
+                    " FROM local_scheduler_host_lease WHERE id = 1"
+                ).fetchone()
+                if row is not None and row[1] != self._host_lease_token:
+                    try:
+                        held_until = datetime.fromisoformat(str(row[2]))
+                    except ValueError:
+                        held_until = None  # 损坏行按已过期处理，可接管
+                    if held_until is not None and held_until > now:
+                        self._conn.execute("ROLLBACK")
+                        raise SchedulerHostLeaseBusy(
+                            "本地排程器已有宿主在运行"
+                            f"（owner={row[0]}，租约至 {row[2]}）；"
+                            "本进程不重复运行，提醒由该宿主触发")
+                self._conn.execute(
+                    "INSERT INTO local_scheduler_host_lease"
+                    " (id, owner, token, heartbeat_at, expires_at)"
+                    " VALUES (1, ?, ?, ?, ?)"
+                    " ON CONFLICT(id) DO UPDATE SET owner=excluded.owner,"
+                    " token=excluded.token,"
+                    " heartbeat_at=excluded.heartbeat_at,"
+                    " expires_at=excluded.expires_at",
+                    (self.owner, token, now.isoformat(),
+                     expires.isoformat()))
+                self._conn.execute("COMMIT")
+            except SchedulerHostLeaseBusy:
+                raise
+            except sqlite3.Error as exc:
+                with contextlib.suppress(sqlite3.Error):
+                    self._conn.execute("ROLLBACK")
+                raise RuntimeError(
+                    "本地排程器未启动：无法获取宿主租约"
+                    f"（{exc}），为防双跑 fail-closed 不运行") from exc
+        self._host_lease_token = token
+        self._host_lease_renewed_at = now
+        return token
+
+    def _renew_host_lease_if_due(self) -> None:
+        """tick 续期（节流）；租约已失/库错抛错停领新任务。"""
+        token = self._host_lease_token
+        if token is None:
+            raise SchedulerHostLeaseLost(
+                "本地排程器未持有宿主租约，停领新任务（fail-closed）")
+        now = self._now()
+        renewed = self._host_lease_renewed_at
+        if renewed is not None and (now - renewed).total_seconds() \
+                < self.host_lease_seconds / 3.0:
+            return
+        expires = now + timedelta(seconds=self.host_lease_seconds)
+        with self._lock:
+            try:
+                cur = self._conn.execute(
+                    "UPDATE local_scheduler_host_lease"
+                    " SET heartbeat_at = ?, expires_at = ?"
+                    " WHERE id = 1 AND token = ?",
+                    (now.isoformat(), expires.isoformat(), token))
+            except sqlite3.Error as exc:
+                raise SchedulerHostLeaseLost(
+                    f"宿主租约续期失败（{exc}），停领新任务"
+                    "（fail-closed）") from exc
+            if cur.rowcount != 1:
+                raise SchedulerHostLeaseLost(
+                    "宿主租约已被其它宿主接管，停领新任务"
+                    "（fail-closed）")
+        self._host_lease_renewed_at = now
+
+    def _release_host_lease(self) -> None:
+        """释放本实例租约（token 条件删；失败只记日志，靠过期兜底）。"""
+        token = self._host_lease_token
+        self._host_lease_token = None
+        self._host_lease_renewed_at = None
+        if token is None:
+            return
+        with self._lock:
+            try:
+                self._conn.execute(
+                    "DELETE FROM local_scheduler_host_lease"
+                    " WHERE id = 1 AND token = ?", (token,))
+            except sqlite3.Error:
+                logger.exception(
+                    "local scheduler host lease release failed; "
+                    "lease will expire on its own")
+
+    def host_lease_status(self) -> Optional[Dict[str, Any]]:
+        """当前宿主租约行（无租约返回 None）；只读观测面。"""
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT owner, heartbeat_at, expires_at"
+                " FROM local_scheduler_host_lease WHERE id = 1"
+            ).fetchone()
+        if row is None:
+            return None
+        return {"owner": row[0], "heartbeat_at": row[1],
+                "expires_at": row[2],
+                "held_by_self": self._host_lease_token is not None}
+
     # -- registration -----------------------------------------------------
 
     def register(
@@ -563,12 +723,6 @@ class LocalScheduler:
 
     def registered_jobs(self) -> List[str]:
         return sorted(self._handlers)
-
-    def on_dead_letter(self, hook: DeadLetterHook) -> None:
-        """注册死信回调（如提醒服务把重试耗尽的提醒标成 missed）。"""
-        if not callable(hook):
-            raise ValueError("on_dead_letter() needs a callable")
-        self._dead_letter_hooks.append(hook)
 
     def set_load_shed_fn(self, fn: Optional[Callable[[], bool]]) -> None:
         """注入/清除 shedding 信号函数（托管者调用；None = 不 shed）。"""
@@ -639,6 +793,34 @@ class LocalScheduler:
 
     # -- producer ---------------------------------------------------------
 
+    @property
+    def critical_reserve(self) -> int:
+        """队列满时只留给 critical 的保留容量（背压让路，CAP-18）。"""
+        return max(1, (self.max_queue + 9) // 10)
+
+    def _check_admission(self, priority: str) -> None:
+        """事务内背压判定：满队列时非 critical 拒绝，critical 用保留容量。
+
+        调用方须已在 BEGIN IMMEDIATE 内（计数与插入同事务防竞态超限）。
+        """
+        active = int(
+            self._conn.execute(
+                "SELECT COUNT(*) FROM local_jobs"
+                " WHERE status IN ('pending','running','retry_wait')"
+            ).fetchone()[0]
+        )
+        limit = self.max_queue
+        if priority == "critical":
+            limit += self.critical_reserve
+        if active >= limit:
+            raise QueueFull(active, limit)
+
+    @staticmethod
+    def _canonical_priority(priority: Any) -> str:
+        if priority is None:
+            return DEFAULT_PRIORITY
+        return normalize_priority(priority, strict=True)
+
     def enqueue(
         self,
         job_name: str,
@@ -655,6 +837,7 @@ class LocalScheduler:
         timeout_seconds: Optional[float] = None,
         reentrant: Optional[bool] = None,
         space_id: Optional[str] = None,
+        priority: Any = None,
     ) -> int:
         """Schedule ``job_name`` for an absolute time or a delay.
 
@@ -672,6 +855,7 @@ class LocalScheduler:
         同步端点 / 工作线程 / CLI 上直接调本方法无此问题。
         """
         _warn_sync_enqueue_on_loop()
+        priority = self._canonical_priority(priority)
         space_id = _validate_space_id(space_id)
         payload_space = (payload or {}).get("space_id")
         if payload_space is not None and _validate_space_id(
@@ -719,6 +903,7 @@ class LocalScheduler:
             timeout,
             1 if flag else 0,
             space_id,
+            priority,
             now_iso,
             now_iso,
         )
@@ -741,21 +926,14 @@ class LocalScheduler:
                         )
                     self._conn.execute("COMMIT")
                     return int(existing[0])
-                active = int(
-                    self._conn.execute(
-                        "SELECT COUNT(*) FROM local_jobs"
-                        " WHERE status IN ('pending','running','retry_wait')"
-                    ).fetchone()[0]
-                )
-                if active >= self.max_queue:
-                    raise QueueFull(active, self.max_queue)
+                self._check_admission(priority)
                 cur = self._conn.execute(
                     "INSERT INTO local_jobs"
                     " (job_key, job_name, payload, status, run_at, attempts,"
                     "  max_attempts, backoff_seconds, backoff_multiplier,"
                     "  max_backoff_seconds, concurrency_key, timeout_seconds,"
-                    "  reentrant, space_id, created_at, updated_at)"
-                    " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    "  reentrant, space_id, priority, created_at, updated_at)"
+                    " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                     params,
                 )
                 self._conn.execute("COMMIT")
@@ -780,6 +958,7 @@ class LocalScheduler:
         timeout_seconds: Optional[float] = None,
         reentrant: Optional[bool] = None,
         space_id: Optional[str] = None,
+        priority: Any = None,
     ) -> int:
         """与 :meth:`enqueue` 同义，但 SQLite 写跑在工作线程，不堵事件循环。
 
@@ -805,6 +984,7 @@ class LocalScheduler:
             timeout_seconds=timeout_seconds,
             reentrant=reentrant,
             space_id=space_id,
+            priority=priority,
         )
 
     def converge_singleton_job(
@@ -817,6 +997,7 @@ class LocalScheduler:
         keep_if: Optional[Callable[[Dict[str, Any]], bool]] = None,
         space_id: Optional[str] = None,
         reentrant: Optional[bool] = None,
+        priority: Any = None,
     ) -> Dict[str, Any]:
         """把某作业的活动行原子收敛为一条链（单例周期作业播种用）。
 
@@ -934,21 +1115,15 @@ class LocalScheduler:
                     raise JobKeyConflictError(
                         "job_key already active under a different job or space"
                     )
-                active_total = int(
-                    self._conn.execute(
-                        "SELECT COUNT(*) FROM local_jobs"
-                        " WHERE status IN ('pending','running','retry_wait')"
-                    ).fetchone()[0]
-                )
-                if active_total >= self.max_queue:
-                    raise QueueFull(active_total, self.max_queue)
+                self._check_admission(
+                    self._canonical_priority(priority))
                 cur = self._conn.execute(
                     "INSERT INTO local_jobs"
                     " (job_key, job_name, payload, status, run_at, attempts,"
                     "  max_attempts, backoff_seconds, backoff_multiplier,"
                     "  max_backoff_seconds, concurrency_key, timeout_seconds,"
-                    "  reentrant, space_id, created_at, updated_at)"
-                    " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    "  reentrant, space_id, priority, created_at, updated_at)"
+                    " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                     (
                         seed_job_key,
                         job_name,
@@ -966,6 +1141,7 @@ class LocalScheduler:
                         self.job_timeout_seconds,
                         1 if flag else 0,
                         space_id,
+                        self._canonical_priority(priority),
                         now_iso,
                         now_iso,
                     ),
@@ -1110,7 +1286,8 @@ class LocalScheduler:
                 row = self._conn.execute(
                     "SELECT job_key, job_name, payload, status, max_attempts,"
                     " backoff_seconds, backoff_multiplier, max_backoff_seconds,"
-                    " concurrency_key, timeout_seconds, reentrant, space_id"
+                    " concurrency_key, timeout_seconds, reentrant, space_id,"
+                    " priority"
                     " FROM local_jobs WHERE id = ?" + scope_sql,
                     (int(job_id), *scope_params),
                 ).fetchone()
@@ -1121,21 +1298,15 @@ class LocalScheduler:
                     raise ValueError(
                         f"job {job_id} is {row[3]}, only dead letters can be redriven"
                     )
-                active = int(
-                    self._conn.execute(
-                        "SELECT COUNT(*) FROM local_jobs"
-                        " WHERE status IN ('pending','running','retry_wait')"
-                    ).fetchone()[0]
-                )
-                if active >= self.max_queue:
-                    raise QueueFull(active, self.max_queue)
+                priority = normalize_priority(row[12]) or DEFAULT_PRIORITY
+                self._check_admission(priority)
                 cur = self._conn.execute(
                     "INSERT INTO local_jobs"
                     " (job_key, job_name, payload, status, run_at, attempts,"
                     "  max_attempts, backoff_seconds, backoff_multiplier,"
                     "  max_backoff_seconds, concurrency_key, timeout_seconds,"
-                    "  reentrant, space_id, created_at, updated_at)"
-                    " VALUES (?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    "  reentrant, space_id, priority, created_at, updated_at)"
+                    " VALUES (?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                     (
                         f"{row[0]}:redrive:{uuid.uuid4().hex[:12]}",
                         row[1],
@@ -1150,6 +1321,7 @@ class LocalScheduler:
                         row[9],
                         int(row[10]),
                         row[11],
+                        priority,
                         now,
                         now,
                     ),
@@ -1180,8 +1352,9 @@ class LocalScheduler:
         ``only_job_names`` 非空时只认领这些作业（shedding 时只认领关键作业，
         非关键作业留在队列里，下个 tick 重试——延期，不是丢弃）。
         """
-        now = self._now().isoformat()
-        lease_until = (self._now() + timedelta(seconds=self.lease_seconds)).isoformat()
+        now_dt = self._now()
+        now = now_dt.isoformat()
+        lease_until = (now_dt + timedelta(seconds=self.lease_seconds)).isoformat()
         claimed: List[Dict[str, Any]] = []
         name_filter = ""
         params: List[Any] = [now]
@@ -1189,13 +1362,19 @@ class LocalScheduler:
             placeholders = ",".join("?" for _ in sorted(only_job_names))
             name_filter = f"   AND j.job_name IN ({placeholders})"
             params.extend(sorted(only_job_names))
+        # CAP-18 有效档 SQL 式（task_priority 唯一口径）：基础档 +
+        # aging 升档封顶 3。created_at 为 naive UTC ISO，strftime
+        # 按 UTC 解 epoch；now 同口径换算。
+        aware = now_dt if now_dt.tzinfo is not None else now_dt.replace(
+            tzinfo=timezone.utc)
+        params.extend([aware.timestamp(), AGING_PROMOTION_SECONDS])
         with self._lock:
             self._conn.execute("BEGIN IMMEDIATE")
             try:
                 for _ in range(max(0, limit)):
                     row = self._conn.execute(
                         "SELECT id, job_key, job_name, payload, attempts, max_attempts,"
-                        " timeout_seconds, space_id"
+                        " timeout_seconds, space_id, priority, created_at"
                         " FROM local_jobs j"
                         " WHERE j.status IN ('pending','retry_wait')"
                         "   AND j.run_at <= ?"
@@ -1206,7 +1385,16 @@ class LocalScheduler:
                         "       AND COALESCE(NULLIF(r.concurrency_key, ''), r.job_name)"
                         "         = COALESCE(NULLIF(j.concurrency_key, ''), j.job_name)"
                         "   )"
-                        " ORDER BY j.run_at, j.id LIMIT 1",
+                        " ORDER BY MIN(3,"
+                        "  (CASE j.priority WHEN 'critical' THEN 3"
+                        "   WHEN 'high' THEN 2 WHEN 'low' THEN 0 ELSE 1 END)"
+                        "  + MAX(0, CAST((? - CAST(strftime('%s',"
+                        "      j.created_at) AS REAL)) / ? AS INTEGER))) DESC,"
+                        " (SELECT COUNT(*) FROM local_jobs r2"
+                        "  WHERE r2.status = 'running'"
+                        "  AND COALESCE(r2.space_id, '') ="
+                        "      COALESCE(j.space_id, '')),"
+                        " j.run_at, j.id LIMIT 1",
                         tuple(params),
                     ).fetchone()
                     if row is None:
@@ -1236,6 +1424,8 @@ class LocalScheduler:
                             "max_attempts": int(row[5]),
                             "timeout_seconds": float(row[6]) if row[6] is not None else None,
                             "space_id": row[7],
+                            "priority": normalize_priority(row[8])
+                            or DEFAULT_PRIORITY,
                             "lease_token": lease_token,
                         }
                     )
@@ -1789,6 +1979,9 @@ class LocalScheduler:
         return int(row[0]) if row else 0
 
     async def _tick(self) -> None:
+        # 宿主租约续期先行：已失即抛错停领（run() 收尾释放/排空），
+        # 绝不在无租约状态下继续 claim。
+        await self._db_write(self._renew_host_lease_if_due)
         self._ticks += 1
         # 不再每 tick 全量续租：租约只由 handler 显式 heartbeat() 续。
         # 每 30 个 tick 扫一次**别人**的过期租约（本进程的行不会被回收）。
@@ -1832,27 +2025,81 @@ class LocalScheduler:
             task.add_done_callback(self._active.discard)
 
     async def run(self) -> None:
-        """Run until :meth:`stop` is called. Call after registering handlers."""
+        """Run until :meth:`stop` is called. Call after registering handlers.
+
+        B-10：先抢 DB 宿主租约才回收/领任务；抢不到（另一宿主在跑）
+        抛 :class:`SchedulerHostLeaseBusy`、库错抛 RuntimeError，
+        一律 fail-closed 不跑。运行中租约丢失抛
+        :class:`SchedulerHostLeaseLost` 停领新任务。退出（正常/异常/
+        取消）排空在途写后释放租约。
+        """
+        if self._running:
+            raise SchedulerHostLeaseBusy(
+                "本地排程器已在本实例运行，不重复 run()")
+        await self._db_write(self._acquire_host_lease)
         self._running = True
         self._stop.clear()
-        # 启动即回收上一个进程崩溃时留下的 running 行（force：不等租约）。
-        # 库操作走工作线程：run() 跑在网关事件循环上，同步回收会堵首屏。
-        await self._db_write(self.recover_expired_leases, force=True)
-        while self._running:
-            await self._tick()
-            with contextlib.suppress(TimeoutError):
-                await asyncio.wait_for(self._stop.wait(), timeout=self.tick_seconds)
-        if self._active:
-            for task in list(self._active):
-                task.cancel()
-            await asyncio.gather(*list(self._active), return_exceptions=True)
-        # 排空在途库写再返回：被取消的 _execute 可能留下一个已提交、仍
-        # 在工作线程里落盘的终态写（_complete / _fail / _dead_letter）；
-        # 不等它落盘就 close() 会撞上半截写，作业还可能被误读为未完成。
-        if self._inflight_writes:
-            await asyncio.gather(
-                *list(self._inflight_writes), return_exceptions=True
-            )
+        self._tick_error = None
+        # tick 在途跟踪：stop 时等当前 tick 收尾再释放宿主租约，
+        # 防 tick 的 claim 落在租约释放之后与新宿主并发领任务
+        # （旧串行循环天然无此竞态，触发器化后显式补上）。
+        tick_idle = asyncio.Event()
+        tick_idle.set()
+        try:
+            # 启动即回收上一个进程崩溃时留下的 running 行（force：不等
+            # 租约）——已持宿主租约，回收的必是死宿主的行。
+            # 库操作走工作线程：run() 跑在网关事件循环上，同步回收堵首屏。
+            await self._db_write(self.recover_expired_leases, force=True)
+            # 纯定时唤醒归 APScheduler（timing_trigger 单出口）：首 tick
+            # 立即触发、其后等间隔、max_instances=1+coalesce 不重叠不
+            # 积压。触发器启动失败（未装/配置错）上抛 fail-closed，
+            # 绝不回落手写循环；tick 抛错经回调登记后在此上抛停领。
+            from .timing_trigger import TickTrigger
+
+            def _on_tick_error(exc: BaseException) -> None:
+                if self._tick_error is None:
+                    self._tick_error = exc
+                self._running = False
+                self._stop.set()
+
+            async def _guarded_tick() -> None:
+                tick_idle.clear()
+                try:
+                    await self._tick()
+                finally:
+                    tick_idle.set()
+
+            trigger = TickTrigger(
+                self.tick_seconds, _guarded_tick, on_error=_on_tick_error)
+            self._trigger = trigger
+            trigger.start(asyncio.get_running_loop())
+            await self._stop.wait()
+            if self._tick_error is not None:
+                raise self._tick_error
+        finally:
+            self._running = False
+            if self._trigger is not None:
+                with contextlib.suppress(Exception):
+                    self._trigger.shutdown()
+                self._trigger = None
+            if not tick_idle.is_set():
+                with contextlib.suppress(Exception):
+                    await asyncio.wait_for(
+                        asyncio.shield(tick_idle.wait()), timeout=5.0)
+            if self._active:
+                for task in list(self._active):
+                    task.cancel()
+                await asyncio.gather(
+                    *list(self._active), return_exceptions=True)
+            # 排空在途库写再返回：被取消的 _execute 可能留下一个已
+            # 提交、仍在工作线程里落盘的终态写；不等它落盘就
+            # close() 会撞上半截写，作业还可能被误读为未完成。
+            if self._inflight_writes:
+                await asyncio.gather(
+                    *list(self._inflight_writes), return_exceptions=True
+                )
+            with contextlib.suppress(Exception):
+                await self._db_write(self._release_host_lease)
 
     @property
     def running(self) -> bool:
@@ -1894,7 +2141,7 @@ class LocalScheduler:
                 "SELECT id, job_key, job_name, payload, status, run_at, attempts,"
                 " max_attempts, last_error, result, created_at, completed_at,"
                 " dead_lettered_at, concurrency_key, timeout_seconds, reentrant,"
-                " space_id"
+                " space_id, priority"
                 " FROM local_jobs WHERE id = ?" + scope_sql,
                 (job_id, *scope_params),
             ).fetchone()
@@ -1918,6 +2165,12 @@ class LocalScheduler:
             "timeout_seconds": float(row[14]) if row[14] is not None else None,
             "reentrant": bool(row[15]),
             "space_id": row[16],
+            "priority": normalize_priority(row[17]) or DEFAULT_PRIORITY,
+            "effective_priority": effective_priority(
+                row[17],
+                _epoch_of_iso(row[10]),
+                now=_epoch_of_dt(self._now()),
+            ),
         }
 
     def list_jobs(
@@ -1972,6 +2225,50 @@ class LocalScheduler:
             ).fetchall()
         return {str(status): int(count) for status, count in rows}
 
+    def queue_status(self, *, space_id: Any = UNSCOPED) -> Dict[str, Any]:
+        """CAP-18 队列面：活动量/容量/保留容量/优先级分布（Space 收敛）。
+
+        独立方法不混进 stats（既有形状约定，同 shed_status 先例）。
+        by_priority 只数活动行（pending/running/retry_wait），
+        四档恒全键、零不省略，前端不猜缺失档。
+        """
+        scope_sql, scope_params = _scope_clause(space_id)
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT priority, COUNT(*) FROM local_jobs"
+                " WHERE status IN ('pending','running','retry_wait')"
+                + scope_sql
+                + " GROUP BY priority",
+                scope_params,
+            ).fetchall()
+        by_priority = {name: 0 for name in PRIORITIES}
+        for priority, count in rows:
+            key = normalize_priority(priority) or DEFAULT_PRIORITY
+            by_priority[key] += int(count)
+        return {
+            "active": sum(by_priority.values()),
+            "max_queue": self.max_queue,
+            "critical_reserve": self.critical_reserve,
+            "by_priority": by_priority,
+        }
+
+    def timing_status(self) -> Dict[str, Any]:
+        """定时触发健康面（APScheduler 实况；未 run 时如实未运行）。
+
+        单独的方法不混进 stats（既有形状约定）；触发器只唤醒 tick，
+        任务真相仍在 local_jobs 账本，本面不另建计数真相。
+        """
+        if self._trigger is not None:
+            return self._trigger.status()
+        return {
+            "engine": "apscheduler",
+            "version": "",
+            "running": False,
+            "interval_seconds": self.tick_seconds,
+            "job_count": 0,
+            "next_run_time": None,
+        }
+
     def shed_status(self) -> Dict[str, int]:
         """负载 shedding 可见性（FULLMARKS Phase 2）：延期累计数与当前态。
 
@@ -1982,7 +2279,3 @@ class LocalScheduler:
             "shed_deferred": int(self._shed_deferred),
             "shedding": 1 if self._shedding else 0,
         }
-
-    def close(self) -> None:
-        with self._lock:
-            self._conn.close()

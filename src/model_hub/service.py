@@ -20,11 +20,17 @@ resolve 命中悬空/停用/禁用引用时抛 ``BindingInvalidError`` 明确报
 from __future__ import annotations
 
 import sqlite3
-import uuid
 from typing import Any, Callable, Dict, List, Optional
 
+from src.model_gateway.provider_normalization import (
+    UnknownProviderError,
+    normalize_provider_id,
+)
 from src.security.secret_store import SecretStore
 from src.security.secret_store import ownership_view as _ownership_view
+
+from src.common.ids import new_uuid as _new_id
+from src.common.require_agent import RequireAgentMixin
 
 from .store import ModelHubStore, utc_now_iso
 
@@ -32,6 +38,7 @@ from .store import ModelHubStore, utc_now_iso
 KNOWN_ADAPTER_TYPES = (
     "openai", "anthropic", "google_gemini", "openrouter", "deepseek", "ollama",
     "lm_studio", "vllm", "openai_compatible", "custom_endpoint",
+    "local_weights",
 )
 PROTOCOLS = ("openai_chat", "anthropic_messages", "gemini_generate", "ollama", "custom")
 AUTH_KINDS = ("api_key", "subscription_oauth", "none")
@@ -52,7 +59,7 @@ CONNECTION_CONFIG_FIELDS = (
     "adapter_type", "protocol", "base_url", "auth_kind", "is_mock",
     "oauth_config",
 )
-MODEL_SOURCES = ("discovered", "manual", "subscription")
+MODEL_SOURCES = ("discovered", "manual", "subscription", "local_weights")
 CAPABILITY_SOURCES = ("provider", "manual", "unknown")
 BINDING_MODES = ("inherit_global", "independent")
 FALLBACK_POLICIES = ("on_error", "on_rate_limit", "never")
@@ -63,8 +70,8 @@ FALLBACK_POLICIES = ("on_error", "on_rate_limit", "never")
 ADAPTER_DEFAULTS = {
     "openai": ("openai_chat", "https://api.openai.com/v1"),
     "anthropic": ("anthropic_messages", "https://api.anthropic.com"),
-    "google_gemini": ("gemini_generate",
-                      "https://generativelanguage.googleapis.com"),
+    "google": ("gemini_generate",
+               "https://generativelanguage.googleapis.com"),
     "openrouter": ("openai_chat", "https://openrouter.ai/api/v1"),
     # DeepSeek 官方 API 为 OpenAI 兼容（Hughes 批准进常用列表；无官方订阅授权，只走 API Key）
     "deepseek": ("openai_chat", "https://api.deepseek.com"),
@@ -73,13 +80,22 @@ ADAPTER_DEFAULTS = {
     "vllm": ("openai_chat", "http://127.0.0.1:8000/v1"),
     "openai_compatible": ("openai_chat", None),
     "custom_endpoint": ("custom", None),
+    # 本地模型权重（global29B）：无基址无凭证，登记不等于已连接
+    "local_weights": ("custom", None),
 }
 
 
 def provider_defaults(adapter_type: Optional[str]):
-    """(默认协议, 默认 Base URL)；未知类型回 (openai_chat, None)。"""
-    return ADAPTER_DEFAULTS.get(
-        (adapter_type or "").strip().lower(), ("openai_chat", None))
+    """(默认协议, 默认 Base URL)；未知类型回 (openai_chat, None)。
+
+    adapter_type 经唯一归一核心 canonicalize（google_gemini/Gemini
+    -> google、LM-Studio -> lm_studio）；ADAPTER_DEFAULTS 只按
+    canonical id 键控，不再自维护折叠/别名。"""
+    try:
+        canonical = normalize_provider_id(adapter_type or "")
+    except UnknownProviderError:
+        return ("openai_chat", None)
+    return ADAPTER_DEFAULTS.get(canonical, ("openai_chat", None))
 
 
 # SPEC §2.4 已知能力键；capabilities JSON 全开放（可加任意键），
@@ -129,10 +145,6 @@ class BindingInvalidError(ModelHubError):
     """绑定指向已删除/停用/禁用模型，或无可用模型配置。绝不静默换模型。"""
 
     code = "binding_invalid"
-
-
-def _new_id() -> str:
-    return str(uuid.uuid4())
 
 
 def _require(value: Any, field: str) -> Any:
@@ -188,7 +200,9 @@ def normalize_capabilities(capabilities: Optional[Dict[str, Any]]) -> Dict[str, 
     return caps
 
 
-class ModelHubService:
+class ModelHubService(RequireAgentMixin):
+    _agent_not_found_error = NotFoundError
+
     def __init__(
         self,
         store: Optional[ModelHubStore] = None,
@@ -202,23 +216,6 @@ class ModelHubService:
         # bots 表（或固定 jarvis）。None = 默认注册表（按环境解析
         # workbench 库，只读）；测试注入指向临时库的注册表。
         self._agent_exists = agent_exists
-
-    def _require_agent(self, agent_id: str) -> str:
-        """校验员工在权威注册表存在，不存在抛 agent_not_found。
-
-        绝不给不存在的员工建绑定行（悬空绑定会让 resolve 误以为
-        已配置）；删除绑定（delete_binding）是清理悬空行的出口，
-        不走此校验。
-        """
-        from src.workbench.agent_registry import (
-            AgentNotFoundError,
-            require_agent,
-        )
-
-        try:
-            return require_agent(agent_id, self._agent_exists)
-        except AgentNotFoundError as exc:
-            raise NotFoundError(str(exc), code=exc.code) from exc
 
     # ------------------------------------------------------------------ #
     # Secret 空间归属（secret-space）：账号行 space/company/agent 列 +
@@ -243,6 +240,40 @@ class ModelHubService:
             return True
         owner_space = str(account.get("space_id") or "")
         return not owner_space or owner_space == space_id
+
+    def _require_provider_visible(self, provider_id: str,
+                                  space_id: Optional[str]) -> Dict[str, Any]:
+        """写面 Space 门控（与读面 get_provider 同口径）：给定 Space
+        且供应商全部账号属其他 Space 时中性 provider_not_found，
+        调用方须在任何 mutation/审计/删凭证之前调用，拒绝零副作用。
+        space_id=None 为 Owner 不限域（既有行为）。"""
+        provider = self.store.get_provider(provider_id)
+        if provider is None:
+            raise NotFoundError(f"供应商不存在: {provider_id}",
+                                code="provider_not_found")
+        if space_id is not None:
+            accounts = self.store.list_accounts(provider_id)
+            if accounts and not any(
+                    self._account_visible(a, space_id) for a in accounts):
+                raise NotFoundError(f"供应商不存在: {provider_id}",
+                                    code="provider_not_found")
+        return provider
+
+    def _require_model_visible(self, model_pk: str,
+                               space_id: Optional[str]) -> Dict[str, Any]:
+        """模型写面 Space 门控：模型不存在或其供应商在该 Space
+        不可见时中性 model_not_found（不泄漏跨 Space 存在性）。"""
+        model = self.store.get_model(model_pk)
+        if model is None:
+            raise NotFoundError(f"模型不存在: {model_pk}",
+                                code="model_not_found")
+        if space_id is not None:
+            try:
+                self._require_provider_visible(model["provider_id"], space_id)
+            except NotFoundError:
+                raise NotFoundError(f"模型不存在: {model_pk}",
+                                    code="model_not_found") from None
+        return model
 
     @staticmethod
     def _validate_ownership(space_id, company_id, agent_id):
@@ -304,15 +335,16 @@ class ModelHubService:
         }
         from src.security.secret_store import ownership_view
         public["ownership"] = ownership_view(self._ownership_of(account))
-        # F-wire (Paperclip account_handle, flag
-        # JARVIS_PAPERCLIP_ACCOUNT_HANDLE_ENABLED, default OFF): when
-        # explicitly enabled, expose the canonical handle for the account
-        # id -- the form proven safe as a directory segment / secret-key
-        # segment (credential_ref is built from this id), or None for a
-        # legacy/foreign id that is not handle-safe. Advisory only: it
-        # never renames, normalises, or rejects an existing account, and
-        # flag off (default) the public view is byte-identical to before;
-        # rollback = unset the env var.
+        # Paperclip account_handle (core-fusion B: default ON,
+        # JARVIS_PAPERCLIP_ACCOUNT_HANDLE_ENABLED=0 rolls back):
+        # expose the canonical handle for the account id -- the form
+        # proven safe as a directory segment / secret-key segment
+        # (credential_ref is built from this id), or None for a
+        # legacy/foreign id that is not handle-safe. Advisory only:
+        # it never renames, normalises, or rejects an existing
+        # account; flag off the public view is byte-identical to
+        # pre-wire. The handle is the account id itself, never a
+        # credential_ref or secret.
         # F-soak hardening: fail open (field simply absent) on any port
         # error, including import failure -- listing accounts must never
         # break because an advisory port did.
@@ -462,12 +494,12 @@ class ModelHubService:
 
     def update_provider(self, provider_id: str,
                         changes: Optional[Dict[str, Any]] = None,
-                        actor: str = "owner", **kw: Any) -> Dict[str, Any]:
+                        actor: str = "owner",
+                        space_id: Optional[str] = None,
+                        **kw: Any) -> Dict[str, Any]:
         changes = {**(changes or {}), **kw}
         _reject_immutable(changes, ("provider_id", "created_at"))
-        provider = self.store.get_provider(provider_id)
-        if provider is None:
-            raise NotFoundError(f"供应商不存在: {provider_id}", code="provider_not_found")
+        provider = self._require_provider_visible(provider_id, space_id)
         api_key = changes.pop("api_key", None)  # write-only，不进 DB 明文字段
         allowed = {"display_name", "adapter_type", "protocol", "base_url",
                    "auth_kind", "is_mock", "oauth_config"}
@@ -531,10 +563,9 @@ class ModelHubService:
         })
         return True
 
-    def delete_provider(self, provider_id: str, actor: str = "owner") -> Dict[str, Any]:
-        provider = self.store.get_provider(provider_id)
-        if provider is None:
-            raise NotFoundError(f"供应商不存在: {provider_id}", code="provider_not_found")
+    def delete_provider(self, provider_id: str, actor: str = "owner",
+                        space_id: Optional[str] = None) -> Dict[str, Any]:
+        provider = self._require_provider_visible(provider_id, space_id)
         model_pks = {m["model_pk"] for m in self.store.list_models(provider_id)}
         invalidated = [
             b["agent_id"] for b in self.store.list_bindings()
@@ -596,8 +627,8 @@ class ModelHubService:
                         ownership: Optional[Dict[str, str]] = None) -> Dict[str, Any]:
         now = utc_now_iso()
         account_id = _new_id()
-        # F-wire (Paperclip account_handle, default OFF; see
-        # _account_public): when enabled, the id about to be embedded in
+        # Paperclip account_handle (default ON; see _account_public):
+        # the id about to be embedded in
         # the credential_ref secret key must be handle-safe, fail-closed
         # before any row/secret exists. Generated ids already satisfy
         # this; the guard pins the invariant if id generation changes.
@@ -884,9 +915,9 @@ class ModelHubService:
         enabled: bool = True,
         source: str = "manual",
         actor: str = "owner",
+        space_id: Optional[str] = None,
     ) -> Dict[str, Any]:
-        if self.store.get_provider(provider_id) is None:
-            raise NotFoundError(f"供应商不存在: {provider_id}", code="provider_not_found")
+        self._require_provider_visible(provider_id, space_id)
         _require(upstream_model_id, "upstream_model_id")
         _check_enum(capability_source, CAPABILITY_SOURCES, "capability_source")
         _check_enum(source, MODEL_SOURCES, "source")
@@ -923,16 +954,20 @@ class ModelHubService:
         })
         return self._model_public(model)
 
-    def get_model(self, model_pk: str) -> Dict[str, Any]:
-        model = self.store.get_model(model_pk)
-        if model is None:
-            raise NotFoundError(f"模型不存在: {model_pk}", code="model_not_found")
-        return self._model_public(model)
+    def get_model(self, model_pk: str,
+                  space_id: Optional[str] = None) -> Dict[str, Any]:
+        return self._model_public(
+            self._require_model_visible(model_pk, space_id))
 
     def list_models(self, provider_id: Optional[str] = None,
                     capability: Optional[str] = None,
-                    q: Optional[str] = None) -> List[Dict[str, Any]]:
+                    q: Optional[str] = None,
+                    space_id: Optional[str] = None) -> List[Dict[str, Any]]:
         models = self.store.list_models(provider_id)
+        if space_id is not None:
+            visible = {p["provider_id"]
+                       for p in self.list_providers(space_id=space_id)}
+            models = [m for m in models if m["provider_id"] in visible]
         if capability:
             models = [m for m in models if m["capabilities"].get(capability)]
         if q:
@@ -944,12 +979,12 @@ class ModelHubService:
 
     def update_model(self, model_pk: str,
                      changes: Optional[Dict[str, Any]] = None,
-                     actor: str = "owner", **kw: Any) -> Dict[str, Any]:
+                     actor: str = "owner",
+                     space_id: Optional[str] = None,
+                     **kw: Any) -> Dict[str, Any]:
         changes = {**(changes or {}), **kw}
         _reject_immutable(changes, ("model_pk", "provider_id", "created_at"))
-        model = self.store.get_model(model_pk)
-        if model is None:
-            raise NotFoundError(f"模型不存在: {model_pk}", code="model_not_found")
+        model = self._require_model_visible(model_pk, space_id)
         allowed = {"upstream_model_id", "display_name", "account_id", "capabilities",
                    "capability_source", "context_length", "pricing", "enabled", "source"}
         unknown = set(changes) - allowed
@@ -979,10 +1014,9 @@ class ModelHubService:
         })
         return self._model_public(updated)  # type: ignore[arg-type]
 
-    def delete_model(self, model_pk: str, actor: str = "owner") -> Dict[str, Any]:
-        model = self.store.get_model(model_pk)
-        if model is None:
-            raise NotFoundError(f"模型不存在: {model_pk}", code="model_not_found")
+    def delete_model(self, model_pk: str, actor: str = "owner",
+                     space_id: Optional[str] = None) -> Dict[str, Any]:
+        model = self._require_model_visible(model_pk, space_id)
         invalidated = [
             b["agent_id"] for b in self.store.list_bindings()
             if model_pk in (b["default_model_pk"], b["fallback_model_pk"])
@@ -1006,21 +1040,30 @@ class ModelHubService:
     # ------------------------------------------------------------------ #
     # 全局默认 / 员工绑定
     # ------------------------------------------------------------------ #
-    def _validate_model_ref(self, model_pk: Optional[str], field: str) -> None:
-        if model_pk is not None and self.store.get_model(model_pk) is None:
+    def _validate_model_ref(self, model_pk: Optional[str], field: str,
+                            space_id: Optional[str] = None) -> None:
+        if model_pk is None:
+            return
+        if space_id is not None:
+            # 跨 Space 引用与不存在同形中性 404，不泄漏存在性。
+            self._require_model_visible(model_pk, space_id)
+            return
+        if self.store.get_model(model_pk) is None:
             raise ValidationError(f"{field} 指向不存在的模型: {model_pk}",
                                   code="model_not_found")
 
     def set_global_default(self, model_pk: Optional[str],
                            fallback_model_pk: Any = ...,
-                           actor: str = "owner") -> Dict[str, Any]:
+                           actor: str = "owner",
+                           space_id: Optional[str] = None) -> Dict[str, Any]:
         """全局默认+全局备用。fallback 省略=保持原备用，None=清除。
 
         备用不能与默认同一模型（换了等于没换，明确拒绝不静默接受）。
         """
-        self._validate_model_ref(model_pk, "global_default")
+        self._validate_model_ref(model_pk, "global_default", space_id)
         if fallback_model_pk is not ...:
-            self._validate_model_ref(fallback_model_pk, "global_fallback")
+            self._validate_model_ref(fallback_model_pk, "global_fallback",
+                                     space_id)
             if fallback_model_pk and fallback_model_pk == model_pk:
                 raise ValidationError(
                     "全局备用模型不能与全局默认模型相同",
@@ -1058,17 +1101,19 @@ class ModelHubService:
         fallback_policy: str = "on_error",
         task_rules: Optional[List[Dict[str, Any]]] = None,
         actor: str = "owner",
+        space_id: Optional[str] = None,
     ) -> Dict[str, Any]:
         _require(agent_id, "agent_id")
         _check_enum(mode, BINDING_MODES, "mode")
         _check_enum(fallback_policy, FALLBACK_POLICIES, "fallback_policy")
-        self._validate_model_ref(default_model_pk, "default_model_pk")
-        self._validate_model_ref(fallback_model_pk, "fallback_model_pk")
+        self._validate_model_ref(default_model_pk, "default_model_pk", space_id)
+        self._validate_model_ref(fallback_model_pk, "fallback_model_pk", space_id)
         rules = []
         for rule in task_rules or []:
             if not isinstance(rule, dict) or not rule.get("task_type") or not rule.get("model_pk"):
                 raise ValidationError("task_rules 每项须含 task_type 与 model_pk")
-            self._validate_model_ref(rule["model_pk"], "task_rules.model_pk")
+            self._validate_model_ref(rule["model_pk"], "task_rules.model_pk",
+                                     space_id)
             rules.append({"task_type": str(rule["task_type"]), "model_pk": rule["model_pk"]})
         agent_id = self._require_agent(agent_id)
         existing = self.store.get_binding(agent_id)
@@ -1241,6 +1286,82 @@ class ModelHubService:
                 code="missing_credential",
             )
         return chosen
+
+    def resolve_cheap_light(self, agent_id: str, message: str = "",
+                            space_id: Optional[str] = None) -> Dict[str, Any]:
+        """简单活便宜路由（model_hub 内唯一选型）：grade=light 且有
+        已定价、已启用、Space 可见且比当前默认便宜的模型才降档；
+        无价不猜、硬活不降、质量线跌破不降；其余原样 resolve。"""
+        from src.ai.cost_routing import grade_turn
+        base = self.resolve(agent_id, space_id=space_id)
+        if grade_turn(message=message) != "light":
+            base["cheap_routing"] = {"applied": False, "reason": "hard_task"}
+            return base
+        try:
+            from src.ai.routing_quality import light_allowed
+            if not light_allowed():
+                base["cheap_routing"] = {"applied": False, "reason": "quality_gate"}
+                return base
+        except Exception:  # noqa: BLE001
+            pass
+
+        def price(model: Dict[str, Any]) -> Optional[float]:
+            pricing = model.get("pricing") or {}
+            vals = [pricing.get(k) for k in ("input_per_1m", "output_per_1m",
+                                             "input_per_1k", "output_per_1k",
+                                             "per_1k", "cost_per_1k")]
+            nums = [float(v) for v in vals if isinstance(v, (int, float))]
+            return sum(nums) if nums else None
+        models = [m for m in self.list_models(space_id=space_id)
+                  if m.get("enabled") and price(m) is not None]
+        if not models:
+            base["cheap_routing"] = {"applied": False, "reason": "no_priced_model"}
+            return base
+        cheapest = min(models, key=lambda m: price(m))
+        base_model = next((m for m in self.list_models(space_id=space_id)
+                           if m["model_pk"] == base.get("model_pk")), None)
+        base_price = price(base_model) if base_model else None
+        if cheapest["model_pk"] == base.get("model_pk") or (
+                base_price is not None and price(cheapest) >= base_price):
+            base["cheap_routing"] = {"applied": False, "reason": "already_cheapest"}
+            return base
+        resolved = self._resolve_model_pk(cheapest["model_pk"], "轻活便宜路由",
+                                          space_id=space_id)
+        resolved.update({"agent_id": agent_id, "task_type": None,
+                         "selection": "cheap_light", "fallback_policy": "never",
+                         "fallback": None, "fallback_error": None,
+                         "cheap_routing": {"applied": True,
+                                           "from_model_pk": base.get("model_pk"),
+                                           "price": price(cheapest),
+                                           "base_price": base_price}})
+        return resolved
+
+    def resolve_explicit_model(self, model_pk: str,
+                               agent_id: Optional[str] = None
+                               ) -> Dict[str, Any]:
+        """显式选中的 Hub 模型（聊天 composer pk:<model_pk>）解析。
+
+        与 resolve 同一失效语义：删/停用/缺凭证原样抛
+        BindingInvalidError，绝不静默换模型；agent 给定时按其
+        Space 门控凭证可见性（与 resolve 同口径）。
+        """
+        _require(model_pk, "model_pk")
+        space_id = None
+        if agent_id:
+            try:
+                from src.company_space.store import resolve_bot_space
+                space_id = resolve_bot_space(agent_id)
+            except Exception:  # noqa: BLE001
+                space_id = None
+        resolved = self._resolve_model_pk(model_pk, "显式选中",
+                                          space_id=space_id)
+        resolved["agent_id"] = agent_id
+        resolved["task_type"] = None
+        resolved["selection"] = "explicit"
+        resolved["fallback_policy"] = "never"
+        resolved["fallback"] = None
+        resolved["fallback_error"] = None
+        return resolved
 
     def resolve(self, agent_id: str, task_type: Optional[str] = None,
                 space_id: Optional[str] = None) -> Dict[str, Any]:

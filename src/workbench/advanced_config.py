@@ -387,26 +387,133 @@ def skill_enabled(config: Any, skill_name: str) -> bool:
     return str(skill_name or "") not in (st.get("disabled_skills") or [])
 
 
+def _usd_to_cents(value: float) -> int:
+    """USD -> cents, HALF_UP (banker's rounding misjudges x.xx5)."""
+    from decimal import ROUND_HALF_UP, Decimal
+
+    return int((Decimal(str(value)) * 100).quantize(
+        Decimal("1"), rounding=ROUND_HALF_UP))
+
+
 def budget_status(config: Any, *, spent_usd: Optional[float],
-                  tokens_used: Optional[int] = None) -> Dict[str, Any]:
-    """预算软提醒：只提醒不中断（never blocks）。"""
+                  tokens_used: Optional[int] = None,
+                  agent_id: str = "", space_id: str = "",
+                  unpriced_event_count: int = 0) -> Dict[str, Any]:
+    """预算软提醒：只提醒不中断（never blocks）。
+
+    Core-fusion B：判定唯一引擎是 Paperclip budget_policy
+    （evaluate_budget）；本函数只是把员工高级设置
+    （soft_limit_usd / warn_at_ratio / monthly_token_limit）换算成
+    Paperclip policy 的适配层，旧自研阈值判定已删。Hughes 边界：
+    无硬性预算上限，hard_stop_enabled 恒 False，超限只产
+    over_soft_limit 级别 + 审批建议，blocks_work 恒 False。
+    未定价费用（spent_usd 为 None 且有未定价调用）产
+    unpriced_usage 级别，不静默 ok、不拿 0 充数。
+    """
+    from ..integrations.paperclip.budget_policy import (
+        BudgetMetric,
+        BudgetPolicy,
+        BudgetScopeType,
+        evaluate_budget,
+    )
+
     bud = (config or {}).get("budget") or {}
     soft = bud.get("soft_limit_usd")
-    ratio = float(bud.get("warn_at_ratio") or 0.8)
-    level = "ok"
-    if soft and spent_usd is not None:
-        if spent_usd >= soft:
-            level = "over_soft_limit"
-        elif spent_usd >= soft * ratio:
-            level = "near_soft_limit"
+    try:
+        soft = float(soft) if soft is not None else None
+    except (TypeError, ValueError):
+        soft = None
+    try:
+        ratio = float(bud.get("warn_at_ratio") or 0.8)
+    except (TypeError, ValueError):
+        ratio = 0.8
+    warn_percent = max(1, min(99, round(ratio * 100)))
     token_limit = bud.get("monthly_token_limit")
-    if token_limit and tokens_used is not None and tokens_used >= token_limit:
-        level = "over_soft_limit"
+    try:
+        token_limit = int(token_limit) if token_limit is not None else None
+    except (TypeError, ValueError):
+        token_limit = None
+    scope_id = str(agent_id or "").strip() or "unbound-agent"
+    space = str(space_id or "").strip()
+
+    def _policy(amount: int, metric: BudgetMetric) -> BudgetPolicy:
+        return BudgetPolicy(
+            scope_type=BudgetScopeType.AGENT,
+            scope_id=scope_id,
+            space_id=space,
+            amount=max(0, amount),
+            metric=metric,
+            warn_percent=warn_percent,
+            hard_stop_enabled=False,
+        )
+
+    def _view(result: Any, *, observed_unknown: bool = False) -> Dict[str, Any]:
+        return {
+            "source": "paperclip_budget_policy",
+            "status": result.status.value,
+            "threshold_type": (
+                result.threshold_type.value if result.threshold_type else None),
+            "scope_type": result.scope_type.value,
+            "scope_id": result.scope_id,
+            "space_id": result.space_id,
+            "metric": result.metric.value,
+            "window_kind": result.window_kind.value,
+            "amount_cents": result.amount,
+            "observed_cents": None if observed_unknown else result.observed_amount,
+            "remaining_cents": None if observed_unknown else result.remaining_amount,
+            "utilization_percent": (
+                None if observed_unknown else result.utilization_percent),
+            "warn_percent": result.warn_percent,
+            "hard_stop_enabled": False,
+            "unpriced_event_count": result.unpriced_event_count,
+            "recommended_action": result.recommended_action,
+            "window_start": (
+                result.window_start.isoformat() if result.window_start else None),
+            "window_end": (
+                result.window_end.isoformat() if result.window_end else None),
+        }
+
+    level = "ok"
+    evaluation: Optional[Dict[str, Any]] = None
+    if soft is not None and spent_usd is not None:
+        result = evaluate_budget(
+            _policy(_usd_to_cents(soft), BudgetMetric.BILLED_CENTS),
+            max(0, _usd_to_cents(float(spent_usd))),
+            unpriced_event_count=max(0, int(unpriced_event_count or 0)),
+        )
+        evaluation = _view(result)
+        if result.observed_amount >= result.amount and (
+                result.amount > 0 or result.observed_amount > 0):
+            level = "over_soft_limit"
+        elif result.status.value == "warning":
+            level = "near_soft_limit"
+    elif soft is not None and int(unpriced_event_count or 0) > 0:
+        # 费用未知：评估只为产出未定价软提醒，observed 不拿 0 充数。
+        result = evaluate_budget(
+            _policy(_usd_to_cents(soft), BudgetMetric.BILLED_CENTS),
+            0,
+            unpriced_event_count=int(unpriced_event_count),
+        )
+        evaluation = _view(result, observed_unknown=True)
+        level = "unpriced_usage"
+    if token_limit is not None and tokens_used is not None:
+        token_result = evaluate_budget(
+            _policy(token_limit, BudgetMetric.TOKENS),
+            max(0, int(tokens_used)),
+        )
+        if evaluation is None:
+            evaluation = _view(token_result)
+        if int(tokens_used) >= token_limit and (
+                token_limit > 0 or int(tokens_used) > 0):
+            level = "over_soft_limit"
+            if soft is None:
+                evaluation = _view(token_result)
     return {
         "level": level,
         "soft_only": True,
         "blocks_work": False,
         "spent_usd": spent_usd,
         "soft_limit_usd": soft,
+        "evaluation": evaluation,
         "note": "预算为软提醒：达到阈值只通知 Hughes，不中断员工工作",
     }

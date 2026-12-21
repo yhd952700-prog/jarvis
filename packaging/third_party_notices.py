@@ -119,6 +119,35 @@ PORTED_UPSTREAM_MARKERS: Tuple[str, ...] = (
     "src/integrations/rakazo/NOTICE.txt",
     "src/integrations/openmausbot/LICENSE.txt",
     "src/integrations/openmausbot/NOTICE.txt",
+    # Backend-five batch1 ports living outside src/integrations/<house>/:
+    # Hermes provider normalization core + OpenMausBot Event Bus core.
+    # Markers keep section 7 from silently dropping them again.
+    "provider_normalization.py",
+    "src/kernels/event/__init__.py",
+    "message_pages.py",
+    "computer_status.py",
+    "activity.py",
+)
+
+
+#: 第 8 节双引擎随包组件标记（模板手工章节）：任一缺失即构建失败。
+#: 登记真相源 compliance/DUAL-ENGINE-SBOM.json（bundled）+
+#: packaging/dual-engine-manifest.json（Node 钉版 24.24.0）。
+DUAL_ENGINE_MARKERS: Tuple[str, ...] = (
+    "## 8. 双引擎（Node sidecar）随包组件",
+    "Node.js 24.24.0",
+    "runtime-node/node.exe",
+    "runtime-node/LICENSE",
+    "jarvis-node-sidecar 1.0.0",
+    "jarvis-go-engine 1.0.0",
+    "Agno dual-engine review debate",
+    "913d32f069ad1f7762e12e010662a1cb4a6b2aa8",
+    "CrewAI dual-engine review debate",
+    "bb07bbc1418718aea632550b16b7ec3194f1f46e",
+    "go-engine/bin/jarvis-go-engine.exe",
+    "sidecar/src/server.ts",
+    "compliance/DUAL-ENGINE-SBOM.json",
+    "packaging/dual-engine-manifest.json",
 )
 
 
@@ -377,6 +406,9 @@ def _validate(text: str, app_dir: Path, items: List[Distribution]) -> None:
     for marker in PORTED_UPSTREAM_MARKERS:
         if marker not in text:
             problems.append(f"声明中缺少五家上游移植标记：{marker}")
+    for marker in DUAL_ENGINE_MARKERS:
+        if marker not in text:
+            problems.append(f"声明中缺少双引擎随包标记：{marker}")
     if problems:
         raise SystemExit("第三方许可声明校验失败：\n  - " + "\n  - ".join(problems))
 

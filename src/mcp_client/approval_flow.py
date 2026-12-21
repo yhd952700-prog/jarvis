@@ -30,6 +30,7 @@ S3-3 只留了网关 ``confirm=true`` 落点。本模块把写类调用建成正
 """
 
 from __future__ import annotations
+from src.common.state_audit import state_change_audit
 
 import logging
 import threading
@@ -49,18 +50,9 @@ Executor = Callable[[str, str, Dict[str, Any]], str]
 
 
 def _audit(action: str, principal: str, outcome: str, details: Dict[str, Any]) -> None:
-    try:
-        from src.kernels.audit import AuditEventType, AuditScope, get_audit_store
-
-        get_audit_store().log_event(
-            event_type=AuditEventType.STATE_CHANGE,
-            principal_id=principal or "system",
-            scope=AuditScope.L1,
-            outcome=outcome,
-            details={"action": action, **details},
-        )
-    except Exception:  # noqa: BLE001 - 审计写不进只记日志，不假装留痕
-        logger.warning("mcp approval-flow audit failed: %s", action, exc_info=True)
+    state_change_audit(action, principal, outcome, details,
+                       fallback_principal="system",
+                       log_label="mcp approval-flow audit failed", logger=logger)
 
 
 def _store(store: Any = None) -> Any:

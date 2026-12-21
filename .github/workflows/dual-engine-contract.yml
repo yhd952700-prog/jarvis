@@ -1,0 +1,586 @@
+name: Dual-Engine Contract (pinned Node)
+
+# 双引擎契约门（2026-12-19 第五批 B）：此前 sidecar node:test 只在
+# 手动/tag 触发的 windows-installer 里跑，PR CI 的 pytest 分片无
+# Node 时 sidecar 集成测整组 skip——契约漂移可以静默合入。本工作流
+# 在相关路径变更时用钉版 Node 24.24.0（packaging/dual-engine-
+# manifest.json 单一权威，.nvmrc 同值）真跑 TS 核心 + Python 契约/
+# 暂存哈希门测试。只验证，不出包、不发布。
+
+on:
+  push:
+    paths:
+      - "sidecar/**"
+      - "go-engine/**"
+      - "src/common/go_engine.py"
+      - "src/dual_engine/**"
+      - "src/computer/lease.py"
+      - "src/gateway/skill_install.py"
+      - "src/gateway/skills.py"
+      - "src/workflow/definition.py"
+      - "src/tasks/natural_schedule.py"
+      - "src/tasks/reminder_time.py"
+      - "src/ai/bot_patrol.py"
+      - "src/workflow/audit_reconciliation.py"
+      - "src/data_retention.py"
+      - "src/knowledge/abstention.py"
+      - "src/gateway/tasks_api.py"
+      - "src/gateway/task_ledger.py"
+      - "src/intel/licenses.py"
+      - "src/intel/changes.py"
+      - "src/intel/proposals.py"
+      - "src/ai/probation.py"
+      - "src/intel/capabilities.py"
+      - "src/ai/vendor_presets.py"
+      - "src/common/forecast.py"
+      - "src/common/descriptive_stats.py"
+      - "src/artifacts/report.py"
+      - "src/artifacts/cli.py"
+      - "src/common/rate_judgement.py"
+      - "src/evaluation/metrics.py"
+      - "src/evaluation/human_eval.py"
+      - "src/ai/ops_console.py"
+      - "src/ai/rss_monitor.py"
+      - "src/ai/connectivity.py"
+      - "src/ai/reasoning_params.py"
+      - "src/ai/auto_pick.py"
+      - "src/ai/routing_quality.py"
+      - "src/ai/verification.py"
+      - "src/ai/roster_payload.py"
+      - "src/ai/local_model.py"
+      - "src/cli/status_commands.py"
+      - "src/cli/health_commands.py"
+      - "src/cli/benchmark_commands.py"
+      - "src/integrations/rakazo/layout_ratios.py"
+      - "src/gateway/knowledge_context.py"
+      - "src/gateway/verification.py"
+      - "src/ai/delegation_registry.py"
+      - "src/evaluation/golden_gate.py"
+      - "src/observability/alerts/models.py"
+      - "src/reliability/deletion_proof.py"
+      - "src/compliance/breach.py"
+      - "src/selfupgrade/state.py"
+      - "src/backup/backup_manager.py"
+      - "src/ai/decision_twin.py"
+      - "src/ai/memory/working_memory.py"
+      - "src/evaluation/golden_regression.py"
+      - "src/ai/model_discovery.py"
+      - "src/upgrade/separation.py"
+      - "src/upgrade/console_contract.py"
+      - "src/selfmod/evidence.py"
+      - "src/voice/subtitles.py"
+      - "src/common/safe_name.py"
+      - "src/tasks/notify_text.py"
+      - "src/tasks/briefing_speech.py"
+      - "src/ai/orchestration.py"
+      - "src/gateway/skill_library.py"
+      - "src/gateway/skill_manifest.py"
+      - "src/ai/economy.py"
+      - "src/gateway/account_usage.py"
+      - "src/integrations/openclaw/utf16_slice.py"
+      - "src/ai/evidence_chain.py"
+      - "src/gateway/dashboard.py"
+      - "src/gateway/usage_summary.py"
+      - "src/common/metrics_registry.py"
+      - "src/common/backend_suggest_a.py"
+      - "src/knowledge/vector_store.py"
+      - "src/tasks/daily_summary.py"
+      - "src/ai/eval_report.py"
+      - "src/ai/fleet_status.py"
+      - "src/ai/opportunity_radar.py"
+      - "src/ai/cost_anomaly.py"
+      - "src/benchmarks/sizing.py"
+      - "src/ai/l10k.py"
+      - "src/ai/planner_contract.py"
+      - "src/ai/key_limits.py"
+      - "src/ai/governance_control.py"
+      - "src/automation/gate.py"
+      - "src/automation/observe.py"
+      - "src/ai/resource_steward.py"
+      - "src/kernels/retention/policy.py"
+      - "src/kernels/retention/config.py"
+      - "src/kernels/retention/capacity.py"
+      - "src/avatar_state/presentation.py"
+      - "src/upgrade/channels.py"
+      - "src/upgrade/autoupdate.py"
+      - "src/upgrade/release_record.py"
+      - "src/upgrade/compat_matrix.py"
+      - "src/support/tickets.py"
+      - "src/gateway/plugin_migration.py"
+      - "src/twa/status.py"
+      - "src/voice/settings.py"
+      - "src/tasks/goal_notify.py"
+      - "src/tasks/push_ledger.py"
+      - "src/reliability/self_heal.py"
+      - "packaging/dual-engine-manifest.json"
+      - "packaging/stage_payload.py"
+      - "packaging/toolchain.py"
+      - "compliance/DUAL-ENGINE-SBOM.json"
+      - ".nvmrc"
+      - ".github/workflows/dual-engine-contract.yml"
+      - ".github/workflows/windows-installer.yml"
+      - "tests/test_dual_engine_*.py"
+      - "tests/test_sidecar_convergence.py"
+      - "tests/test_installer_required_files.py"
+      - "tests/test_installer_surface_parity.py"
+      - "tests/test_inject_installer_version.py"
+      - "packaging/inject_installer_version.py"
+      - "tests/test_toolchain_pins.py"
+      - "tests/test_installer_hash_check.py"
+      - "tests/test_packaging_ui2_workbench.py"
+      - "tests/computer/test_computer_sidecar_dual_engine.py"
+      - "docs/compliance/sbom-cyclonedx.json"
+      - "docs/compliance/THIRD-PARTY-NOTICES.txt"
+      - "packaging/third-party-notices.template.txt"
+      - "packaging/PAYLOAD-CONTENT.md"
+      - "packaging/TOOLCHAIN.md"
+      - "packaging/build_windows_installer.ps1"
+      - "packaging/make_release.py"
+      - "packaging/verify_payload_clean.py"
+      - "packaging/third_party_notices.py"
+      - "installer/jarvis-setup.nsi"
+      - "Install-Jarvis.ps1"
+      - "src/desktop/diagnostics.py"
+      - "src/desktop/stop.py"
+      - "scripts/generate_sbom.py"
+      - "installer/jarvis.iss"
+      - "packaging/smoke_payload.py"
+      - "packaging/dual_engine_payload.py"
+      - "packaging/build_release.py"
+      - "packaging/prepare_release_venv.ps1"
+      - "src/upgrade/manager.py"
+      - "src/upgrade/backups.py"
+      - "pyproject.toml"
+      - "uv.lock"
+      - "src/common/install_manifest.py"
+      - "src/common/dual_engine_registry.py"
+      - "src/common/governance_authority.py"
+      - "src/observability/api_usage.py"
+      - "tests/governance/test_dual_engine_registry.py"
+      - "tests/governance/test_authority_registry.py"
+      - "tests/governance/test_ts_runtime_contract.py"
+      - "src/dual_engine/runtime.py"
+      - "src/upgrade/archive.py"
+      - "packaging/build_info.py"
+      - "scripts/acceptance/install_lifecycle_e2e.ps1"
+      - "tests/test_packaging_version_authority_equivalence.py"
+      - "ui2-clean/**"
+      - "ui2-workbench/**"
+      - "requirements.txt"
+      - "src/integrations/*/SBOM-*.json"
+      - "src/integrations/*/LICENSE.txt"
+      - "src/integrations/*/NOTICE.txt"
+      - "src/integrations/*/THIRD_PARTY_NOTICES.md"
+      - "packaging/licenses/**"
+      - "src/company_space/member_policy.py"
+      - "src/company_space/email_policy.py"
+      - "src/company_space/roles.py"
+      - "src/integrations/rakazo/email_typo.py"
+      - "src/integrations/rakazo/organization_domains.py"
+      - "src/integrations/rakazo/message_pages.py"
+      - "src/integrations/paperclip/budget_policy.py"
+      - "src/integrations/hermes/skill_draft.py"
+      - "src/automation/estop.py"
+      - "src/common/loopback.py"
+      - "src/computer/__init__.py"
+      - "src/computer/sandbox_policy.py"
+      - "src/gateway/health.py"
+      - "src/gateway/system_health.py"
+      - "src/tasks/routines.py"
+      - "tests/conftest.py"
+      - "scripts/license_inventory.py"
+      - "compliance/LICENSE-INVENTORY.json"
+      - "compliance/LICENSE-INVENTORY.md"
+      - "tests/w5_platform/test_e21_license_inventory.py"
+      - "installer/assets/BEFORE-INSTALL.txt"
+      - "src/common/http11_framing.py"
+      - "src/common/principal_names.py"
+      - "src/computer/guard.py"
+      - "scripts/jarvis_desktop.py"
+  pull_request:
+    paths:
+      - "sidecar/**"
+      - "go-engine/**"
+      - "src/common/go_engine.py"
+      - "src/dual_engine/**"
+      - "src/computer/lease.py"
+      - "src/gateway/skill_install.py"
+      - "src/gateway/skills.py"
+      - "src/workflow/definition.py"
+      - "src/tasks/natural_schedule.py"
+      - "src/tasks/reminder_time.py"
+      - "src/ai/bot_patrol.py"
+      - "src/workflow/audit_reconciliation.py"
+      - "src/data_retention.py"
+      - "src/knowledge/abstention.py"
+      - "src/gateway/tasks_api.py"
+      - "src/gateway/task_ledger.py"
+      - "src/intel/licenses.py"
+      - "src/intel/changes.py"
+      - "src/intel/proposals.py"
+      - "src/ai/probation.py"
+      - "src/intel/capabilities.py"
+      - "src/ai/vendor_presets.py"
+      - "src/common/forecast.py"
+      - "src/common/descriptive_stats.py"
+      - "src/artifacts/report.py"
+      - "src/artifacts/cli.py"
+      - "src/common/rate_judgement.py"
+      - "src/evaluation/metrics.py"
+      - "src/evaluation/human_eval.py"
+      - "src/ai/ops_console.py"
+      - "src/ai/rss_monitor.py"
+      - "src/ai/connectivity.py"
+      - "src/ai/reasoning_params.py"
+      - "src/ai/auto_pick.py"
+      - "src/ai/routing_quality.py"
+      - "src/ai/verification.py"
+      - "src/ai/roster_payload.py"
+      - "src/ai/local_model.py"
+      - "src/cli/status_commands.py"
+      - "src/cli/health_commands.py"
+      - "src/cli/benchmark_commands.py"
+      - "src/integrations/rakazo/layout_ratios.py"
+      - "src/gateway/knowledge_context.py"
+      - "src/gateway/verification.py"
+      - "src/ai/delegation_registry.py"
+      - "src/evaluation/golden_gate.py"
+      - "src/observability/alerts/models.py"
+      - "src/reliability/deletion_proof.py"
+      - "src/compliance/breach.py"
+      - "src/selfupgrade/state.py"
+      - "src/backup/backup_manager.py"
+      - "src/ai/decision_twin.py"
+      - "src/ai/memory/working_memory.py"
+      - "src/evaluation/golden_regression.py"
+      - "src/ai/model_discovery.py"
+      - "src/upgrade/separation.py"
+      - "src/upgrade/console_contract.py"
+      - "src/selfmod/evidence.py"
+      - "src/voice/subtitles.py"
+      - "src/common/safe_name.py"
+      - "src/tasks/notify_text.py"
+      - "src/tasks/briefing_speech.py"
+      - "src/ai/orchestration.py"
+      - "src/gateway/skill_library.py"
+      - "src/gateway/skill_manifest.py"
+      - "src/ai/economy.py"
+      - "src/gateway/account_usage.py"
+      - "src/integrations/openclaw/utf16_slice.py"
+      - "src/ai/evidence_chain.py"
+      - "src/gateway/dashboard.py"
+      - "src/gateway/usage_summary.py"
+      - "src/common/metrics_registry.py"
+      - "src/common/backend_suggest_a.py"
+      - "src/knowledge/vector_store.py"
+      - "src/tasks/daily_summary.py"
+      - "src/ai/eval_report.py"
+      - "src/ai/fleet_status.py"
+      - "src/ai/opportunity_radar.py"
+      - "src/ai/cost_anomaly.py"
+      - "src/benchmarks/sizing.py"
+      - "src/ai/l10k.py"
+      - "src/ai/planner_contract.py"
+      - "src/ai/key_limits.py"
+      - "src/ai/governance_control.py"
+      - "src/automation/gate.py"
+      - "src/automation/observe.py"
+      - "src/ai/resource_steward.py"
+      - "src/kernels/retention/policy.py"
+      - "src/kernels/retention/config.py"
+      - "src/kernels/retention/capacity.py"
+      - "src/avatar_state/presentation.py"
+      - "src/upgrade/channels.py"
+      - "src/upgrade/autoupdate.py"
+      - "src/upgrade/release_record.py"
+      - "src/upgrade/compat_matrix.py"
+      - "src/support/tickets.py"
+      - "src/gateway/plugin_migration.py"
+      - "src/twa/status.py"
+      - "src/voice/settings.py"
+      - "src/tasks/goal_notify.py"
+      - "src/tasks/push_ledger.py"
+      - "src/reliability/self_heal.py"
+      - "packaging/dual-engine-manifest.json"
+      - "packaging/stage_payload.py"
+      - "packaging/toolchain.py"
+      - "compliance/DUAL-ENGINE-SBOM.json"
+      - ".nvmrc"
+      - ".github/workflows/dual-engine-contract.yml"
+      - ".github/workflows/windows-installer.yml"
+      - "tests/test_dual_engine_*.py"
+      - "tests/test_sidecar_convergence.py"
+      - "tests/test_installer_required_files.py"
+      - "tests/test_installer_surface_parity.py"
+      - "tests/test_inject_installer_version.py"
+      - "packaging/inject_installer_version.py"
+      - "tests/test_toolchain_pins.py"
+      - "tests/test_installer_hash_check.py"
+      - "tests/test_packaging_ui2_workbench.py"
+      - "tests/computer/test_computer_sidecar_dual_engine.py"
+      - "docs/compliance/sbom-cyclonedx.json"
+      - "docs/compliance/THIRD-PARTY-NOTICES.txt"
+      - "packaging/third-party-notices.template.txt"
+      - "packaging/PAYLOAD-CONTENT.md"
+      - "packaging/TOOLCHAIN.md"
+      - "packaging/build_windows_installer.ps1"
+      - "packaging/make_release.py"
+      - "packaging/verify_payload_clean.py"
+      - "packaging/third_party_notices.py"
+      - "installer/jarvis-setup.nsi"
+      - "Install-Jarvis.ps1"
+      - "src/desktop/diagnostics.py"
+      - "src/desktop/stop.py"
+      - "scripts/generate_sbom.py"
+      - "installer/jarvis.iss"
+      - "packaging/smoke_payload.py"
+      - "packaging/dual_engine_payload.py"
+      - "packaging/build_release.py"
+      - "packaging/prepare_release_venv.ps1"
+      - "src/upgrade/manager.py"
+      - "src/upgrade/backups.py"
+      - "pyproject.toml"
+      - "uv.lock"
+      - "src/common/install_manifest.py"
+      - "src/common/dual_engine_registry.py"
+      - "src/common/governance_authority.py"
+      - "src/observability/api_usage.py"
+      - "tests/governance/test_dual_engine_registry.py"
+      - "tests/governance/test_authority_registry.py"
+      - "tests/governance/test_ts_runtime_contract.py"
+      - "src/dual_engine/runtime.py"
+      - "src/upgrade/archive.py"
+      - "packaging/build_info.py"
+      - "scripts/acceptance/install_lifecycle_e2e.ps1"
+      - "tests/test_packaging_version_authority_equivalence.py"
+      - "ui2-clean/**"
+      - "ui2-workbench/**"
+      - "requirements.txt"
+      - "src/integrations/*/SBOM-*.json"
+      - "src/integrations/*/LICENSE.txt"
+      - "src/integrations/*/NOTICE.txt"
+      - "src/integrations/*/THIRD_PARTY_NOTICES.md"
+      - "packaging/licenses/**"
+      - "src/company_space/member_policy.py"
+      - "src/company_space/email_policy.py"
+      - "src/company_space/roles.py"
+      - "src/integrations/rakazo/email_typo.py"
+      - "src/integrations/rakazo/organization_domains.py"
+      - "src/integrations/rakazo/message_pages.py"
+      - "src/integrations/paperclip/budget_policy.py"
+      - "src/integrations/hermes/skill_draft.py"
+      - "src/automation/estop.py"
+      - "src/common/loopback.py"
+      - "src/computer/__init__.py"
+      - "src/computer/sandbox_policy.py"
+      - "src/gateway/health.py"
+      - "src/gateway/system_health.py"
+      - "src/tasks/routines.py"
+      - "tests/conftest.py"
+      - "scripts/license_inventory.py"
+      - "compliance/LICENSE-INVENTORY.json"
+      - "compliance/LICENSE-INVENTORY.md"
+      - "tests/w5_platform/test_e21_license_inventory.py"
+      - "installer/assets/BEFORE-INSTALL.txt"
+      - "src/common/http11_framing.py"
+      - "src/common/principal_names.py"
+      - "src/computer/guard.py"
+      - "scripts/jarvis_desktop.py"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  contract:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      PYTHONUTF8: "1"
+      PYTHONIOENCODING: utf-8
+    steps:
+      - uses: actions/checkout@v4
+
+      # 钉版与 manifest/.nvmrc 同一值；parity 测试核五处钉版面一致，
+      # 这里再实测运行时恰为钉版（setup-node 装错版即红）。
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24.24.0"
+
+      - name: Verify pinned Node runtime
+        run: |
+          pin="$(python3 -c "import json; print(json.load(open('packaging/dual-engine-manifest.json'))['node']['version'])")"
+          test "$(node --version)" = "v$pin"
+          test "$(cat .nvmrc)" = "$pin"
+          node --version
+
+      - name: Sidecar cores on pinned Node (zero-dependency node:test)
+        run: node --test "sidecar/src/**/*.test.ts"
+
+      # Go 引擎（第十九批 C）：file.sha256 唯一权威 fail-closed，
+      # 无二进制时哈希类测试（installer hash check）在 CI 全灭；
+      # 按 go.mod 编译本机二进制到 go-engine/bin/ 并跑 go test，
+      # pytest 哈希路径真跑引擎不 skip。
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go-engine/go.mod
+
+      - name: Build Go engine (native, for hash-path tests)
+        run: |
+          mkdir -p go-engine/bin
+          cd go-engine
+          go vet ./...
+          go test ./...
+          go build -trimpath -o bin/jarvis-go-engine .
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install uv (pinned, same as ci.yml)
+        uses: astral-sh/setup-uv@v6
+        with:
+          version: "0.13.13"
+
+      - name: Install Dependencies (locked)
+        run: |
+          uv sync --frozen --no-dev --extra tests
+          echo "$GITHUB_WORKSPACE/.venv/bin" >> "$GITHUB_PATH"
+
+      # Node 在 PATH 上：sidecar 集成测真起进程执行，不 skip。
+      - name: Contract parity + sidecar + staging hash gate tests
+        run: |
+          python -m pytest -q -p no:cacheprovider \
+            tests/test_dual_engine_account_email.py \
+            tests/test_dual_engine_budget_policy.py \
+            tests/test_dual_engine_computer_contract.py \
+            tests/test_dual_engine_computer_idle.py \
+            tests/test_dual_engine_contract_parity.py \
+            tests/test_dual_engine_gate.py \
+            tests/test_dual_engine_member_policy.py \
+            tests/test_dual_engine_message_pages.py \
+            tests/test_dual_engine_node_bundle.py \
+            tests/test_dual_engine_pack_sbom.py \
+            tests/test_dual_engine_plugins_space.py \
+            tests/test_dual_engine_skill_draft.py \
+            tests/test_dual_engine_skill_package.py \
+            tests/test_dual_engine_workflow_definition.py \
+            tests/test_dual_engine_natural_schedule.py \
+            tests/test_dual_engine_reminder_time.py \
+            tests/test_dual_engine_bot_patrol.py \
+            tests/test_dual_engine_audit_reconcile.py \
+            tests/test_dual_engine_data_retention.py \
+            tests/test_dual_engine_knowledge_abstention.py \
+            tests/test_dual_engine_review_debate.py \
+            tests/test_dual_engine_license_assessment.py \
+            tests/test_dual_engine_version_change.py \
+            tests/test_dual_engine_intel_proposal.py \
+            tests/test_dual_engine_probation_gate.py \
+            tests/test_dual_engine_intel_capability.py \
+            tests/test_dual_engine_vendor_preset.py \
+            tests/test_dual_engine_series_forecast.py \
+            tests/test_dual_engine_descriptive_stats.py \
+            tests/test_dual_engine_artifact_report.py \
+            tests/test_dual_engine_rate_judgement.py \
+            tests/test_dual_engine_evaluation_metrics.py \
+            tests/test_dual_engine_agreement_metrics.py \
+            tests/test_dual_engine_ops_token_report.py \
+            tests/test_dual_engine_eval_report.py \
+            tests/test_dual_engine_fleet_status.py \
+            tests/test_dual_engine_radar_assessment.py \
+            tests/test_dual_engine_cost_anomaly.py \
+            tests/test_dual_engine_sizing_estimate.py \
+            tests/test_dual_engine_l10k_benchmark.py \
+            tests/test_dual_engine_planner_contract.py \
+            tests/test_dual_engine_key_limit.py \
+            tests/test_dual_engine_governance_dispatch.py \
+            tests/test_dual_engine_automation_gate.py \
+            tests/test_dual_engine_resource_steward.py \
+            tests/test_dual_engine_retention_policy.py \
+            tests/test_dual_engine_retention_planning.py \
+            tests/test_dual_engine_avatar_presentation.py \
+            tests/test_dual_engine_update_channel.py \
+            tests/test_dual_engine_update_policy.py \
+            tests/test_dual_engine_release_record.py \
+            tests/test_dual_engine_compat_matrix.py \
+            tests/test_dual_engine_support_ticket.py \
+            tests/test_dual_engine_plugin_migration.py \
+            tests/test_dual_engine_twa_status.py \
+            tests/test_dual_engine_voice_settings.py \
+            tests/test_dual_engine_goal_notify.py \
+            tests/test_dual_engine_push_ledger.py \
+            tests/test_dual_engine_backend_d_status.py \
+            tests/test_dual_engine_ops_overview.py \
+            tests/test_dual_engine_daily_summary.py \
+            tests/test_dual_engine_balance_alerts.py \
+            tests/test_dual_engine_search_fusion.py \
+            tests/test_dual_engine_evidence_chain.py \
+            tests/test_dual_engine_dashboard_analytics.py \
+            tests/test_dual_engine_usage_grouping.py \
+            tests/test_dual_engine_ledger_drilldown.py \
+            tests/test_dual_engine_ops_activity.py \
+            tests/test_dual_engine_ops_guard.py \
+            tests/test_dual_engine_ops_fleet.py \
+            tests/test_dual_engine_rss_status.py \
+            tests/test_dual_engine_connectivity_status.py \
+            tests/test_dual_engine_reasoning_params.py \
+            tests/test_dual_engine_model_pick.py \
+            tests/test_dual_engine_routing_quality.py \
+            tests/test_dual_engine_verification_verdict.py \
+            tests/test_dual_engine_roster_payload.py \
+            tests/test_dual_engine_local_model.py \
+            tests/test_dual_engine_status_render.py \
+            tests/test_dual_engine_health_judgement.py \
+            tests/test_dual_engine_benchmark_judgement.py \
+            tests/test_dual_engine_layout_ratios.py \
+            tests/test_dual_engine_knowledge_gate.py \
+            tests/test_dual_engine_verification_checklist.py \
+            tests/test_dual_engine_delegation_registry.py \
+            tests/test_dual_engine_golden_gate.py \
+            tests/test_dual_engine_alert_rule.py \
+            tests/test_dual_engine_deletion_proof.py \
+            tests/test_dual_engine_breach_window.py \
+            tests/test_dual_engine_selfupgrade_state.py \
+            tests/test_dual_engine_backup_retention.py \
+            tests/test_dual_engine_decision_twin.py \
+            tests/test_dual_engine_working_memory.py \
+            tests/test_dual_engine_golden_regression.py \
+            tests/test_dual_engine_model_discovery.py \
+            tests/test_dual_engine_separation_audit.py \
+            tests/test_dual_engine_console_contract.py \
+            tests/test_dual_engine_selfmod_evidence.py \
+            tests/test_dual_engine_subtitle_segments.py \
+            tests/test_dual_engine_safe_name.py \
+            tests/test_dual_engine_notify_shorten.py \
+            tests/test_dual_engine_briefing_speech.py \
+            tests/test_dual_engine_utf16_slice.py \
+            tests/test_dual_engine_assignment_select.py \
+            tests/test_dual_engine_aggregate_result.py \
+            tests/test_dual_engine_skill_usage.py \
+            tests/test_dual_engine_skill_manifest.py \
+            tests/test_dual_engine_economy_billing.py \
+            tests/test_dual_engine_usage_report.py \
+            tests/test_dual_engine_forecast_presentation.py \
+            tests/test_dual_engine_scenario_defaults.py \
+            tests/test_dual_engine_anomaly_thresholds.py \
+            tests/test_dual_engine_protocol_jsonschema_equivalence.py \
+            tests/test_dual_engine_recovery.py \
+            tests/test_dual_engine_routines_schedule.py \
+            tests/test_dual_engine_security.py \
+            tests/test_dual_engine_sidecar.py \
+            tests/test_dual_engine_space_final.py \
+            tests/test_go_engine_file_hash.py \
+            tests/test_sidecar_convergence.py \
+            tests/governance/test_dual_engine_registry.py \
+            tests/governance/test_authority_registry.py \
+            tests/governance/test_ts_runtime_contract.py \
+            tests/test_installer_required_files.py \
+            tests/test_installer_surface_parity.py \
+            tests/test_inject_installer_version.py \
+            tests/test_desktop_stop_dual_engine.py \
+            tests/test_toolchain_pins.py \
+            tests/test_installer_hash_check.py \
+            tests/test_packaging_ui2_workbench.py \
+            tests/computer/test_computer_sidecar_dual_engine.py \
+            tests/test_packaging_version_authority_equivalence.py \
+            tests/w5_platform/test_e21_license_inventory.py

@@ -181,21 +181,18 @@ def _apply_space_context(
 ) -> KnowledgeScope:
     """把经服务端校验的 Space 上下文并入账号 scope（fail-closed）。
 
-    ``space_id=None``（未传）= 旧账号口径；``""`` = 只看
-    global_legacy；非空必须过 ``require_space_context``
-    （membership 权威校验，根账号子树等效 owner，非成员中性 404），
-    客户端自报 Space 不构成上下文。
+    收敛 space_guard ``effective_space_scope`` 单权威：
+    ``space_id=None``（未传）成员只看 global_legacy、根不限域
+    （owner 命中不绕成员门）；``""`` = 只看 global_legacy；
+    非空服务端验 membership（根子树等效 owner，非成员中性
+    404），客户端自报 Space 不构成上下文。
     """
-    if space_id is None:
-        return scope
-    cleaned = str(space_id).strip()
-    if cleaned:
-        from src.gateway.space_guard import require_space_context
-
-        require_space_context(context, cleaned)
+    cleaned = None if space_id is None else str(space_id).strip()
     from dataclasses import replace
 
-    return replace(scope, space_id=cleaned)
+    from src.gateway.space_guard import effective_space_scope
+
+    return replace(scope, space_id=effective_space_scope(context, cleaned))
 
 
 def _scope_from_account_context(context: Any) -> KnowledgeScope:
@@ -681,29 +678,9 @@ async def knowledge_upload_document(
         return result
 
 
-class IngestJobRequest(BaseModel):
-    text: str = Field(..., min_length=1, max_length=200_000)
-    doc_id: Optional[str] = Field(default=None, max_length=128)
-    metadata: Dict[str, Any] = Field(default_factory=dict)
-
-    @field_validator("text")
-    @classmethod
-    def _check_text(cls, value: str) -> str:
-        return normalize_required_text(value, "文档内容", max_chars=200_000)
-
-    @field_validator("doc_id")
-    @classmethod
-    def _check_doc_id(cls, value: Optional[str]) -> Optional[str]:
-        if value is None:
-            return value
-        return normalize_required_name(value, "文档 id", max_chars=128)
-
-    @field_validator("metadata")
-    @classmethod
-    def _check_metadata(cls, value: Dict[str, Any]) -> Dict[str, Any]:
-        if value:
-            ensure_json_serializable(value, "metadata")
-        return value
+class IngestJobRequest(IngestRequest):
+    """异步入库请求：字段/校验与 IngestRequest 逐字相同，继承单权威
+    （backend-five18 分片 B），不留第二份校验判定。"""
 
 
 #: 上传文件名 / 显式文档 id 的上限。文件名会同时写进 ``source`` 元数据，

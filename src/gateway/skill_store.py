@@ -17,25 +17,20 @@
 
 from __future__ import annotations
 
-import json
 import logging
-import os
 import re
-import tempfile
 import threading
 import uuid
-from datetime import datetime, timezone
 from typing import Any, Dict, Iterable, List, Optional
 
-from src.common.data_paths import resolve_store_path
+from src.common.data_paths import workspace_store_path
+from src._time import utc_now_iso_z as _now
+from src.common.atomic_write import JsonDocumentStoreMixin
 
 logger = logging.getLogger(__name__)
 
 #: 同进程内所有 ``SkillStore`` 实例共享的写锁（每个请求都 new 一个 store）。
 _PROCESS_WRITE_LOCK = threading.Lock()
-
-#: Windows 上 ``os.replace`` 与读取瞬时冲突时的短重试次数。
-_READ_ATTEMPTS = 3
 
 #: 技能名与说明的长度上限（防止有人把整篇文档塞进名字里）。
 _NAME_LIMIT = 80
@@ -62,10 +57,6 @@ class SkillNotFound(LookupError):
 
 class SkillConflict(ValueError):
     """与既有记录冲突（例如同名技能已存在）。"""
-
-
-def _now() -> str:
-    return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
 
 
 def normalize_name(value: Any) -> str:
@@ -142,10 +133,15 @@ def normalize_dependencies(values: Any) -> List[Dict[str, str]]:
     return out[:20]
 
 
-class SkillStore:
+class SkillStore(JsonDocumentStoreMixin):
     """技能清单的读写。实例很轻，每个请求 new 一个即可（无进程级缓存）。"""
 
     VERSION = 1
+    _document_key = "skills"
+    _document_empty_value = dict
+    _document_label = "技能库"
+    _document_shape = "version/skills"
+    _document_error = SkillStoreError
 
     def __init__(self, path: Optional[str] = None) -> None:
         self.path = path or self._default_store_path()
@@ -153,80 +149,11 @@ class SkillStore:
 
     @staticmethod
     def _default_store_path() -> str:
-        repo_root = os.path.dirname(
-            os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-        )
-        return resolve_store_path(
-            "jarvis_skills.json",
-            os.path.join(repo_root, ".jarvis_skills.json"),
-            workspace=True,
-        )
+        return workspace_store_path("jarvis_skills.json")
 
     # ------------------------------------------------------------------ #
     # Low-level IO
     # ------------------------------------------------------------------ #
-    def _empty_document(self) -> Dict[str, Any]:
-        return {"version": self.VERSION, "skills": {}}
-
-    def _load_document(self, *, strict: bool = True) -> Dict[str, Any]:
-        """读取整份文档；读不懂就抛错，绝不返回"空库"假装没数据。"""
-        if not os.path.exists(self.path):
-            return self._empty_document()
-        last_error: Optional[BaseException] = None
-        for _ in range(_READ_ATTEMPTS):
-            try:
-                with open(self.path, "r", encoding="utf-8") as handle:
-                    raw = json.load(handle)
-                if not isinstance(raw, dict) or not isinstance(
-                    raw.get("skills"), dict
-                ):
-                    raise SkillStoreError(
-                        f"技能库格式不可识别：{self.path}（期望 version/skills 结构）。"
-                    )
-                return raw
-            except (OSError, json.JSONDecodeError) as exc:  # 瞬时占用 / 半截文件
-                last_error = exc
-                continue
-        raise SkillStoreError(
-            f"技能库读取失败：{self.path}（{last_error}）。本次操作未执行。"
-        )
-
-    def _write_document(self, document: Dict[str, Any]) -> None:
-        directory = os.path.dirname(os.path.abspath(self.path))
-        os.makedirs(directory, exist_ok=True)
-        document["version"] = self.VERSION
-        document["updated_at"] = _now()
-        payload = json.dumps(document, ensure_ascii=False, indent=2)
-        handle = None
-        tmp_path = ""
-        try:
-            fd, tmp_path = tempfile.mkstemp(
-                prefix=".skills-", suffix=".tmp", dir=directory
-            )
-            handle = os.fdopen(fd, "w", encoding="utf-8")
-            handle.write(payload)
-            handle.flush()
-            os.fsync(handle.fileno())
-            handle.close()
-            handle = None
-            os.replace(tmp_path, self.path)
-            tmp_path = ""
-        except OSError as exc:
-            raise SkillStoreError(
-                f"技能库写入失败：{self.path}（{exc}）。本次修改没有落盘。"
-            ) from exc
-        finally:
-            if handle is not None:
-                try:
-                    handle.close()
-                except OSError:  # pragma: no cover - 关闭失败无处可退
-                    pass
-            if tmp_path and os.path.exists(tmp_path):
-                try:
-                    os.unlink(tmp_path)
-                except OSError:  # pragma: no cover
-                    pass
-
     # ------------------------------------------------------------------ #
     # Queries
     # ------------------------------------------------------------------ #
@@ -264,6 +191,7 @@ class SkillStore:
         dependencies: Any = None,
         capabilities: Any = None,
         declared_permissions: Iterable[str] = (),
+        permission_manifest: Any = None,
         declared_risk: Any = "",
         content: Optional[str] = None,
         origin: Optional[str] = None,
@@ -313,6 +241,10 @@ class SkillStore:
                     "dependencies": normalize_dependencies(dependencies),
                     "capabilities": clean_caps,
                     "declared_permissions": _normalize_str_list(declared_permissions),
+                    "permission_manifest": (
+                        dict(permission_manifest)
+                        if isinstance(permission_manifest, dict) else {}
+                    ),
                     "declared_risk": str(declared_risk or "").strip().lower(),
                     "content": content,
                     "origin": origin,
@@ -389,6 +321,8 @@ class SkillStore:
         description: Any = None,
         source_tier: Any = None,
         category: Any = None,
+        declared_permissions: Any = None,
+        permission_manifest: Any = None,
     ) -> Dict[str, Any]:
         """升级后同步包级字段（版本/作者/依赖/说明）。
 
@@ -414,6 +348,11 @@ class SkillStore:
                     record["source_tier"] = str(source_tier or "").strip().lower()
                 if category is not None:
                     record["category"] = str(category or "").strip()[:40]
+                if declared_permissions is not None:
+                    record["declared_permissions"] = _normalize_str_list(
+                        declared_permissions)
+                if isinstance(permission_manifest, dict):
+                    record["permission_manifest"] = dict(permission_manifest)
                 record["updated_at"] = _now()
                 document["skills"][skill_id] = record
                 self._write_document(document)

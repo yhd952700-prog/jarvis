@@ -26,8 +26,8 @@
 """
 
 from __future__ import annotations
+from src.common.env_parse import env_str as _env
 
-import os
 from typing import Any, Callable, Dict, Optional
 
 #: 收到消息里“办事”的触发前缀（Owner 亲口说的才算；别人发来的不认）。
@@ -35,10 +35,6 @@ TASK_PREFIXES = ("任务：", "任务:", "记一下：", "记一下:")
 
 #: 模板消息 Content SID（可选；只判断配了没有）。
 WHATSAPP_TEMPLATE_SID_ENV = "JARVIS_TWILIO_WHATSAPP_TEMPLATE_SID"
-
-
-def _env(name: str) -> str:
-    return (os.environ.get(name) or "").strip()
 
 
 def whatsapp_status() -> Dict[str, Any]:
@@ -134,6 +130,14 @@ def handle_owner_task_message(
             title = text[len(prefix):].strip()
             if not title:
                 return deliver_inbound(message, replier=replier)
+            # 先投递后建草稿：webhook 重投被去重丢弃时绝不重复建
+            # 草稿（旧顺序草稿在去重前创建，重投必重复，2026-12-19
+            # 预检）。草稿创建失败时消息已进聊天，用户可重发。
+            outcome = deliver_inbound(
+                message, chat_sink=chat_sink, replier=None
+            )
+            if outcome.get("kind") == "duplicate_dropped":
+                return {**outcome, "draft_id": ""}
             draft_store = store
             if draft_store is None:
                 from .task_drafts import TaskDraftStore
@@ -146,9 +150,6 @@ def handle_owner_task_message(
                 external_ref=f"whatsapp:{getattr(message, 'message_id', '') or ''}",
                 from_label=str(getattr(message, "sender_label", "") or ""),
                 account_id=account_id,
-            )
-            outcome = deliver_inbound(
-                message, chat_sink=chat_sink, replier=None
             )
             if replier is not None:
                 try:

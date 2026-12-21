@@ -1,5 +1,5 @@
 """
-Tool Registry & Router — MASTER-SPEC Phase 9 (L-Core) / §40-41.
+Tool Registry & Router — MASTER-SPEC Phase 9 / §40-41.
 
 Bridges the Execution Kernel's ``capability_id``-based planning to *real* tool
 execution. The Execution Kernel's ``ActionExecutor`` simulates capability calls
@@ -16,9 +16,10 @@ Only ACTIVE tools are executable.
 """
 
 from __future__ import annotations
+from src.common.hash_chain import sha256_text
+from functools import partial
 
 import contextvars
-import hashlib
 import json
 import logging
 import os
@@ -29,6 +30,7 @@ from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any, Callable, Dict, List, Mapping, Optional
 
+from ..integrations.hermes.arg_coercion import coerce_tool_args
 from ..kernels.execution import ActionResult
 from .observability import observe
 from .audit import audited
@@ -77,8 +79,7 @@ def tool_timeout_seconds() -> float:
     return max(1.0, min(600.0, value))
 
 
-def _sha256_text(value: str) -> str:
-    return hashlib.sha256(value.encode("utf-8", errors="replace")).hexdigest()
+_sha256_text = partial(sha256_text, errors="replace")
 
 
 def _param_digest(value: Any) -> Any:
@@ -526,6 +527,13 @@ class ToolRegistry:
             )
             return ActionResult(action_id=tool_id, success=False, error=error)
 
+        # Hermes 参数强制转换（core fusion 2026-12-19）：schema 引导修复
+        # 模型发出的字符串型参数（"42"->42 等），只修无歧义项；聊天路径
+        # 已在审批闸之前转换（批准所见=执行所用），此处幂等复核供非聊天
+        # 调用方。转换不增删字段，权限/schema/enum 校验随后照常执行，
+        # 审计记录的是转换后真正执行的入参。
+        safe_inputs = coerce_tool_args(tool.schema, safe_inputs)
+
         # ---- 聊天工具开关（技能页 B 栏）：关了的工具执行层直接拒绝 ----
         # 注册闸（make_tools）只管“新会话看不到它”；已经拿到旧工具表的会话、
         # MCP 等旁路仍可能调到这里，执行闸是第二道。只拦分档表里登记在案的
@@ -898,3 +906,23 @@ class ToolRouter:
             return envelope
 
         return run
+
+
+def executable_capabilities(registry: ToolRegistry) -> Callable[[], set]:
+    """Zero-arg provider of capabilities with an ACTIVE tool in ``registry``.
+
+    Sole definition (moved from the deleted LCore bridge, backend-five
+    batch 4): planner contract checks the same capability namespace the
+    router routes by. Broken introspection returns empty rather than
+    rejecting every goal; execution itself still fails closed.
+    """
+    def _provide() -> set:
+        try:
+            return {
+                t.capability
+                for t in registry._tools.values()
+                if registry._status.get(t.tool_id) == ToolStatus.ACTIVE
+            }
+        except Exception:  # noqa: BLE001
+            return set()
+    return _provide

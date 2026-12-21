@@ -13,12 +13,12 @@ into the same verify/audit path the rest of the system uses.
 
 GENUINE enforcement (as of p36-wi-safety)
 -----------------------------------------
-* **Shell actions are NOT executed by a direct ``subprocess.run``.** They are
+* **Shell actions are NOT executed by a direct process call.** They are
   routed through the ``HostCommandBroker`` pipeline, which applies the global
   default-DENY enablement gate (``JARVIS_HOST_COMMAND_ENABLED``), the capability
   / policy, human approval escalation, and fail-closed audit *before* any command
-  runs. This closes the gap where ``ShellAdapter.execute`` bypassed the safe
-  pipeline.
+  runs on the sole LocalEnvironment face. This closes the gap where a bare
+  shell adapter bypassed the safe pipeline.
 * **Filesystem scope is bound fail-closed for the autonomous actor.** An
   ``actor="autonomous"`` interface using ``FilesystemAdapter(root=None)`` is
   denied (full-disk exposure); a bounded ``root`` (or a human/legacy actor) keeps
@@ -31,16 +31,14 @@ GENUINE enforcement (as of p36-wi-safety)
 
 from __future__ import annotations
 
-import codecs
 import glob
 import os
-import shlex
-import subprocess
 import uuid
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Callable, Dict, List, Optional
 
+from ..common.text_decode import TextDecodeError, decode_text_bytes
 from ..kernels.execution import ActionResult
 from .observability import observe as _observe
 from .audit import audited
@@ -148,30 +146,27 @@ def _decode_text_bytes(raw: bytes, path: str) -> str:
     """把文件字节按文本解码；非文本/不可识别编码给出中文可操作错误。
 
     之前固定 ``encoding="utf-8"``：GBK 编码的中文文件直接抛 UnicodeDecodeError，
-    二进制文件则可能读成乱码喂给模型。这里先识别 BOM/UTF-16，再按 UTF-8、
-    GB18030 依次尝试；含 NUL 且不是 UTF-16 的按二进制拒绝。
+    二进制文件则可能读成乱码喂给模型。编码判定委托唯一权威
+    ``src/common/text_decode``（charset-normalizer，全球扩展第十批分片 B
+    真替换手写 utf-8-sig->gb18030 回退链：Big5/Shift_JIS 不再静默乱码）；
+    含 NUL 且不是 UTF-16 BOM 的按二进制拒绝（本面契约不变）。
     """
     if not raw:
         return ""
-    if raw.startswith(codecs.BOM_UTF16_LE) or raw.startswith(codecs.BOM_UTF16_BE):
-        try:
-            return raw.decode("utf-16")
-        except UnicodeDecodeError:
-            pass
-    if b"\x00" in raw:
+    if b"\x00" in raw and not (
+        raw.startswith(b"\xff\xfe") or raw.startswith(b"\xfe\xff")
+    ):
         raise ValueError(
             f"{path} 不是文本文件（含二进制/NUL 字节），无法按文本读取；"
             "请改用能解析该格式的工具，或先转换为 UTF-8 文本。"
         )
-    for encoding in ("utf-8-sig", "gb18030"):
-        try:
-            return raw.decode(encoding)
-        except UnicodeDecodeError:
-            continue
-    raise ValueError(
-        f"{path} 编码无法识别（既不是 UTF-8 也不是 GB18030）；"
-        "请先把文件转换成 UTF-8 编码后重试。"
-    )
+    try:
+        return decode_text_bytes(raw)
+    except TextDecodeError:
+        raise ValueError(
+            f"{path} 编码无法识别（既不是 UTF-8 也不是 GB18030）；"
+            "请先把文件转换成 UTF-8 编码后重试。"
+        ) from None
 
 
 class FilesystemAdapter(WorldAdapter):
@@ -179,7 +174,7 @@ class FilesystemAdapter(WorldAdapter):
 
     ⚠️ 路径约束默认**关闭**（``root=None``）
     --------------------------------------
-    保持历史行为：既有调用方（``e2e_demo`` / ``hardening`` / ``vhl_benchmark``）
+    保持历史行为：既有调用方（``hardening`` 等）
     各自在 ``WorldInterface`` 的 ``authorize`` 回调里圈地，且那套圈地是
     **「只约束写、读一律放行」**。因此 ``root=None`` 时 ``read``/``list`` 可及全盘。
 
@@ -270,59 +265,6 @@ class FilesystemAdapter(WorldAdapter):
         raise ValueError(f"filesystem has no execute action {action!r}")
 
 
-class ShellAdapter(WorldAdapter):
-    """Run a command against the outside world (locally testable).
-
-    执行契约（2026-09-13 收紧）：**默认不经 shell**，入参字符串先走 ``shlex``
-    分词再以 argv 列表执行，从而关闭命令注入面 —— 旧实现把整串command
-    直接拼进 shell 命令行，而该字符串在 autonomous 场景下由上层决策产生，
-    属于真实的命令注入面。
-
-    若确实需要管道 / 重定向 / glob 等必须由 shell 解释的语法，调用方须显式
-    传 ``params={"shell": True}``：这等于明确接管注入风险，因此在 autonomous
-    路径上还应再过一层人工授权（见 ``WorldInterface`` 的 ``authorize`` 回调）。
-
-    注意：``WorldInterface`` 自 p36-wi-safety 起不再直接调用本方法执行命令，而是
-    经由 ``HostCommandBroker`` 管线（全局默认-DENY 的 ``JARVIS_HOST_COMMAND_ENABLED``
-    闸门 + 策略 + 人工审批 + fail-closed 审计）派发；本 ``ShellAdapter.execute`` 仅作为
-    该管线内部 executor 的真实执行体。也就是说，裸 ``ShellAdapter.execute`` 仍会直接
-    跑命令（单测可用），但任何经 ``WorldInterface`` 的 shell 动作都先过闸门。
-    """
-
-    name = "shell"
-    SUPPORTED_ACTIONS = frozenset({"run"})
-
-    def observe(self, request: WorldRequest) -> Any:
-        raise ValueError("shell adapter is execute-only")
-
-    def execute(self, request: WorldRequest) -> Any:
-        if request.action != "run":
-            raise ValueError(f"shell has no execute action {request.action!r}")
-        command = request.params.get("command", "")
-        use_shell = bool(request.params.get("shell", False))
-        if use_shell:
-            argv: Any = command
-        else:
-            argv = shlex.split(command)
-            if not argv:
-                raise ValueError("shell run requires a non-empty command")
-        completed = subprocess.run(
-            argv,
-            # nosec B602  # shell=True 仅当调用方显式传 params={"shell": True} 时触发；
-            # 默认走 shlex.split 分词、不经 shell，命令注入面已关闭。Autonomous
-            # 路径还需经 authorize 回调授权（见 ShellAdapter 类 docstring 契约）。
-            # 属有意为之的 opt-in 能力，非意外漏洞 —— 故精确抑制此单行，而非整类跳过。
-            shell=use_shell,
-            capture_output=True,
-            text=True,
-        )
-        return {
-            "stdout": completed.stdout,
-            "stderr": completed.stderr,
-            "returncode": completed.returncode,
-        }
-
-
 class WorldInterface:
     """§37 WORLD ACTION CONTRACT over registered adapters."""
 
@@ -365,7 +307,13 @@ class WorldInterface:
 
     # ------------------------------------------------------------- §37 contract
     def validate(self, request: WorldRequest) -> bool:
-        """Validate the request: known adapter + supported action."""
+        """Validate the request: known adapter + supported action.
+
+        Shell has no adapter object: it routes through the broker to the
+        sole LocalEnvironment execution face (old shell adapter deleted).
+        """
+        if request.adapter == "shell":
+            return request.action == "run"
         adapter = self.adapters.get(request.adapter)
         if adapter is None:
             return False
@@ -453,11 +401,11 @@ class WorldInterface:
     @_observe("world_interface.execute")
     @audited("p15.world.execute", module="src.ai.world_interface")
     def execute(self, request: WorldRequest) -> ActionResult:
-        """validate -> authorize -> [shell: HostCommandBroker] -> adapter.execute.
+        """validate -> authorize -> [shell: HostCommandBroker -> LocalEnvironment].
 
         Shell actions are routed through the ``HostCommandBroker`` pipeline (global
-        default-DENY enablement gate + policy + approval + fail-closed audit), NOT
-        run by a direct ``subprocess.run``. Filesystem/other adapters go through the
+        default-DENY enablement gate + policy + approval + fail-closed audit) to
+        the sole LocalEnvironment execution face. Filesystem/other adapters go through the
         executor fence below.
 
         The executor fence wrapper around non-shell actions provides EXECUTOR-IDENTITY
@@ -533,8 +481,7 @@ class WorldInterface:
         The broker enforces the global default-DENY enablement gate
         (``JARVIS_HOST_COMMAND_ENABLED``), the capability/policy, human approval
         escalation, and fail-closed audit BEFORE any command runs. This replaces
-        the previous direct ``subprocess.run`` path in ``ShellAdapter`` that
-        bypassed the safe pipeline. The action's audit record is produced by this
+        the previous direct process path that bypassed the safe pipeline. The action's audit record is produced by this
         ``WorldInterface``'s ``@audited`` wrapper; the broker's own audit sink is a
         no-op here to avoid double-writes (inject a broker with a real sink via
         ``host_command_broker=`` for broker-level fail-closed audit).
@@ -573,7 +520,10 @@ class WorldInterface:
         captured: dict = {}
 
         def _executor(req):
-            result = self._shell_run(req)
+            from .host_command.local_executor import (
+                local_environment_executor)
+
+            result = local_environment_executor(req)
             captured["result"] = result
             return result
 
@@ -590,33 +540,6 @@ class WorldInterface:
         self._host_command_broker = broker
         return broker
 
-    @staticmethod
-    def _shell_run(req) -> dict:
-        """Real shell execution used by the broker's executor (subprocess)."""
-        command = req.command
-        use_shell = bool(req.use_shell)
-        if use_shell:
-            argv = command
-        else:
-            argv = shlex.split(command)
-            if not argv:
-                raise ValueError("shell run requires a non-empty command")
-        completed = subprocess.run(
-            argv,
-            # nosec B602  # 与上方 _shell_run 同一契约：shell=True 只在调用方显式
-            # 传 params={"shell": True} 时触发，默认 shlex.split 不经 shell；
-            # 且必须穿过 HostCommandBroker 的能力目录 + 策略授权。属 opt-in 能力，
-            # 精确抑制此单行而非整类跳过。
-            shell=use_shell,
-            capture_output=True,
-            text=True,
-        )
-        return {
-            "stdout": completed.stdout,
-            "stderr": completed.stderr,
-            "returncode": completed.returncode,
-        }
-
     def _world_to_host_cmd(self, request) -> "HostCommandRequest":
         from .host_command.models import HostCommandRequest
 
@@ -631,6 +554,12 @@ class WorldInterface:
             ),
             correlation_id=request.correlation_id,
             metadata=dict(request.metadata or {}),
+            space_id=str(request.params.get("space_id")
+                         or request.metadata.get("space_id") or ""),
+            bot_key=str(request.params.get("bot_key")
+                        or request.metadata.get("bot_key") or ""),
+            secret_names=list(request.params.get("secret_names") or []),
+            timeout_seconds=request.params.get("timeout_seconds"),
         )
 
     def verify(self, result: ActionResult) -> bool:

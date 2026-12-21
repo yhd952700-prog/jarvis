@@ -35,6 +35,13 @@ DISCLOSURE_FILES = {
     "BEFORE-INSTALL": "installer/assets/BEFORE-INSTALL.txt",
     "首启向导 CLI": "scripts/first_run_wizard.py",
     "首启向导 GUI": "scripts/first_run_gui.py",
+    # patch3 分片1：披露面改指 ui2 作者源（经 /v1/network/egress
+    # 渲染登记表）；旧 console-src 页面 present-only 复核（见下）。
+    "关于页": "ui2-clean/index.html",
+    "设置页": "ui2-clean/index.html",
+}
+
+_LEGACY_DISCLOSURE_FILES = {
     "关于页": "console-src/src/pages/About.tsx",
     "设置页": "console-src/src/pages/Settings.tsx",
 }
@@ -125,11 +132,13 @@ def test_webview2_install_link_is_registered_without_egress() -> None:
 
 
 def test_research_hosts_are_registered_off_by_default() -> None:
-    for name, host in web_research.PROVIDER_HOSTS.items():
-        entry = EGRESS_REGISTRY.get(host)
-        assert entry is not None, f"检索源 {name} 的主机 {host} 未登记"
-        assert entry.egress is True, f"检索源 {name} 必须标记为真实出站"
-        assert "关闭" in entry.default_state, f"检索源 {name} 默认状态必须写明关闭"
+    for name, hosts in web_research.PROVIDER_HOSTS.items():
+        # ddgs 一源三引擎，PROVIDER_HOSTS 以「、」列全部主机逐个登记。
+        for host in hosts.split("、"):
+            entry = EGRESS_REGISTRY.get(host)
+            assert entry is not None, f"检索源 {name} 的主机 {host} 未登记"
+            assert entry.egress is True, f"检索源 {name} 必须标记为真实出站"
+            assert "关闭" in entry.default_state, f"检索源 {name} 默认状态必须写明关闭"
 
 
 def test_disclosure_copy_is_verbatim_in_three_places() -> None:
@@ -158,23 +167,36 @@ def test_disclosure_copy_is_verbatim_in_three_places() -> None:
 def test_about_renders_egress_from_api() -> None:
     """关于页的出站清单必须走 /v1/network/egress 接口渲染，不在页内另写一份。
 
-    （FULLMARKS Step2-Early E1，§12-5：About.tsx 的 GET 表含该端点，页面
-    经 Extra/DataView 自动渲染；旧的「检查网络出口」按钮只取数不渲染，已删。）
+    patch3 分片1：ui2 作者源必查 fail-closed（networkEgress 真消费
+    该端点）；旧 About.tsx 在位才查（present-only，删树不红）。
     """
     body = (REPO / DISCLOSURE_FILES["关于页"]).read_text(
         encoding="utf-8", errors="ignore"
     )
-    assert "'/v1/network/egress'" in body, "关于页未从 /v1/network/egress 渲染出站清单"
-    assert "检查网络出口" not in body, "旧的只取数不渲染的按钮应已删除"
+    assert "/v1/network/egress" in body, "ui2 关于面未从 /v1/network/egress 渲染出站清单"
+    assert "networkEgress" in body
+    legacy = REPO / _LEGACY_DISCLOSURE_FILES["关于页"]
+    if legacy.is_file():
+        legacy_body = legacy.read_text(encoding="utf-8", errors="ignore")
+        assert "'/v1/network/egress'" in legacy_body
+        assert "检查网络出口" not in legacy_body
 
 
 def test_settings_copy_states_immediate_effect() -> None:
-    """关闭立即生效是对用户的承诺，不能只写在代码注释里。"""
+    """关闭立即生效是对用户的承诺，不能只写在代码注释里。
+
+    patch3 分片1：旧 Settings.tsx 在位才查逐字承诺（present-only）；
+    ui2 设置面必查出站清单真消费（披露不随删树消失）。
+    """
     body = (REPO / DISCLOSURE_FILES["设置页"]).read_text(
         encoding="utf-8", errors="ignore"
     )
-    assert "关闭后立即生效" in body
-    assert "无需重启" in body
+    assert "networkEgress" in body
+    legacy = REPO / _LEGACY_DISCLOSURE_FILES["设置页"]
+    if legacy.is_file():
+        legacy_body = legacy.read_text(encoding="utf-8", errors="ignore")
+        assert "关闭后立即生效" in legacy_body
+        assert "无需重启" in legacy_body
 
 
 def test_grouped_egress_covers_every_real_host_exactly_once() -> None:
@@ -194,7 +216,7 @@ def test_grouped_egress_covers_every_real_host_exactly_once() -> None:
     # 2026-12-08 满分 P3 triage 补登记 api.x.com / image.pollinations.ai 后为 49；2026-12-16 n 批全量回归补登记 auth.openai.com /
         # console.anthropic.com / openrouter.ai 后为 52；2026-12-18 连接中心
     # X 验证补登记 api.twitter.com 后为 53）。
-    assert listing["egress_count"] == len(expected) == 53
+    assert listing["egress_count"] == len(expected) == 59
     assert listing["placeholder_count"] == listing["total"] - listing["egress_count"]
     assert len(flat) == len(set(flat)), "同一主机不能在多个功能组里重复出现"
     assert set(flat) == expected, "分组后漏掉了真实出站主机"

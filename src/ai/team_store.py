@@ -27,12 +27,14 @@ import os
 import sqlite3
 import threading
 import time
-import uuid
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence
 
+from src.common.ids import prefixed_id as _new_id
 from src.common.data_paths import resolve_store_path
 from src.common.sqlite_no_mmap import apply_no_mmap
+from src.common.sqlite_store import SqliteCloseMixin
+from src.common.singleton import LazySingleton
 
 # 固定队形（7-3 §3）：队长 + 4 个固定角色，每角色默认 1 名队员。
 TEAM_ROLES = ("manager", "researcher", "analyst", "reminder", "coder")
@@ -137,10 +139,6 @@ def default_team_db() -> str:
     )
 
 
-def _new_id(prefix: str) -> str:
-    return f"{prefix}_{uuid.uuid4().hex[:12]}"
-
-
 def _row_to_member(row: sqlite3.Row) -> Dict[str, Any]:
     keys = set(row.keys())
     return {
@@ -186,7 +184,7 @@ def _row_to_task(row: sqlite3.Row) -> Dict[str, Any]:
     }
 
 
-class TeamStore:
+class TeamStore(SqliteCloseMixin):
     """队伍、队员任务与队内消息的 SQLite 存取。"""
 
     def __init__(self, db_path: Optional[str] = None) -> None:
@@ -233,21 +231,13 @@ class TeamStore:
                 )
         self._conn.commit()
 
-    def close(self) -> None:
-        with self._lock:
-            if self._conn is not None:
-                try:
-                    self._conn.close()
-                finally:
-                    self._conn = None
-
     # ── 队员 ──
 
     def ensure_member(self, role: str, agent_id: Optional[str] = None) -> Dict[str, Any]:
         """按需建一条队员记录（已有就直接返回，不覆盖）。
 
-        队员只在这里出现：派活（create_task / create_held_task）、雇佣
-        （MultiAgentTeam 里 hire 出来的，绑到角色上）。全新库里没有
+        队员只在这里出现：派活（create_task / create_held_task）时按需建
+        （执行者绑到角色上）。全新库里没有
         队员是正常的——空白开局，不预摆。
         """
         if role not in TEAM_ROLES:
@@ -420,17 +410,19 @@ class TeamStore:
             self._conn.commit()
             return self.get_task(task_id)
 
-    def reject_task(self, task_id: str, reason: str = "") -> Dict[str, Any]:
-        """Hughes 拒绝：任务标 rejected，什么都没执行；队员回空闲。"""
+    def _terminate_task(self, task_id: str, status: str,
+                        default_reason: str, reason: str) -> Dict[str, Any]:
+        """reject/cancel 唯一判定（backend-five22）：终态守卫、标状态、
+        队员回空闲；status/default_reason 只来自内部常量绑定。"""
         now = time.time()
         with self._lock:
             task = self.get_task(task_id)
             if task["status"] in TERMINAL_TASK_STATUSES:
                 return task
             self._conn.execute(
-                "UPDATE team_tasks SET status = 'rejected',"
+                "UPDATE team_tasks SET status = ?,"
                 " error = ?, ended_at = ? WHERE task_id = ?",
-                (reason or "Hughes 拒绝了", now, task_id),
+                (status, reason or default_reason, now, task_id),
             )
             self._conn.execute(
                 "UPDATE team_members SET status = 'idle', updated_at = ? WHERE role = ?",
@@ -438,6 +430,10 @@ class TeamStore:
             )
             self._conn.commit()
             return self.get_task(task_id)
+
+    def reject_task(self, task_id: str, reason: str = "") -> Dict[str, Any]:
+        """Hughes 拒绝：任务标 rejected，什么都没执行；队员回空闲。"""
+        return self._terminate_task(task_id, "rejected", "Hughes 拒绝了", reason)
 
     def mark_interrupted(self, task_id: str, reason: str) -> Dict[str, Any]:
         """重启恢复：上次网关退出前还在跑的任务标失败、写清中断原因。
@@ -647,23 +643,8 @@ class TeamStore:
 
     def cancel_task(self, task_id: str, reason: str = "") -> Dict[str, Any]:
         """叫停：记录标已取消；队员回空闲。正在跑的那一次调用结束后
-        结果不再采用（见 collaboration.delegate_async 的终态守卫）。"""
-        now = time.time()
-        with self._lock:
-            task = self.get_task(task_id)
-            if task["status"] in TERMINAL_TASK_STATUSES:
-                return task
-            self._conn.execute(
-                "UPDATE team_tasks SET status = 'cancelled',"
-                " error = ?, ended_at = ? WHERE task_id = ?",
-                (reason or "已叫停", now, task_id),
-            )
-            self._conn.execute(
-                "UPDATE team_members SET status = 'idle', updated_at = ? WHERE role = ?",
-                (now, task["role"]),
-            )
-            self._conn.commit()
-            return self.get_task(task_id)
+        结果不再采用（见 team_service 派活的终态守卫）。"""
+        return self._terminate_task(task_id, "cancelled", "已叫停", reason)
 
     # ── 队内消息 ──
 
@@ -742,24 +723,14 @@ class TeamStore:
         }
 
 
-_store: Optional[TeamStore] = None
-_store_lock = threading.Lock()
+_store_singleton: LazySingleton[TeamStore] = LazySingleton(
+    lambda: TeamStore(), close_on_reset=True)
 
 
 def get_team_store() -> TeamStore:
-    global _store
-    with _store_lock:
-        if _store is None:
-            _store = TeamStore()
-        return _store
+    return _store_singleton.get()
 
 
 def reset_team_store() -> None:
     """测试用：丢掉单例（调用方负责删库文件或换 JARVIS_TEAM_DB）。"""
-    global _store
-    with _store_lock:
-        if _store is not None:
-            try:
-                _store.close()
-            finally:
-                _store = None
+    _store_singleton.reset()

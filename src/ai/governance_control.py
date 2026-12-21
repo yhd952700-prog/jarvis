@@ -41,20 +41,16 @@ import uuid
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
+from src.common.coded_error import CodedError
+
 logger = logging.getLogger("jarvis.ai.governance_control")
 
 STATE_FILENAME = "governance_control.json"
 REDACTED = "【凭据已移除】"
 
 
-class GovernanceError(Exception):
+class GovernanceError(CodedError):
     """Governance refusal with an HTTP-ish status and a stable code."""
-
-    def __init__(self, status_code: int, code: str, message: str) -> None:
-        super().__init__(message)
-        self.status_code = status_code
-        self.code = code
-        self.message = message
 
 
 def _audit(action: str, *, details: Dict[str, Any], outcome: str = "success") -> None:
@@ -203,68 +199,77 @@ def sanitize_prompt_parts(parts: Sequence[Any]) -> Tuple[str, List[Dict[str, Any
     return "\n".join(cleaned), all_findings
 
 
-#: Data classification levels (治理文书二). Sensitive work follows the
-#: S3-3 rule: local Ollama first, hold-and-report when unavailable,
-#: never auto-fallback to cloud.
+#: Data classification levels (治理文书二). Contract mirror for
+#: display/validation only -- the dispatch judgement itself is
+#: the TS core's single authority (dual-engine thirty-ninth A);
+#: tests pin this mirror to the core's judged levels.
 DATA_LEVELS = ("public", "internal", "sensitive")
 
 
+def _governance_core_call(method: str, params: Dict[str, Any]) -> Any:
+    """One governance dispatch judgement via the TS core.
+
+    Fail closed: core unavailable/refused raises GovernanceError
+    503 -- no fabricated cloud fallback, no fabricated general
+    tool category, no Python fallback formula (deleted).
+    """
+    from src.dual_engine import governance_dispatch as contract
+
+    try:
+        return contract.default_client().call(
+            method, contract.GLOBAL_SPACE, params)
+    except Exception as exc:  # noqa: BLE001 - fail closed, typed
+        raise GovernanceError(
+            503, "GOVERNANCE_DISPATCH_UNAVAILABLE",
+            "治理判定核心此刻不可用，已按安全口径拒绝派发/工具判定；"
+            "核心恢复后自动恢复判定。",
+        ) from exc
+
+
 def classify_dispatch(level: Any) -> Dict[str, Any]:
-    """Dispatch rule for one data level."""
-    lvl = str(level or "internal").strip().lower()
-    if lvl not in DATA_LEVELS:
-        lvl = "internal"
-    if lvl == "sensitive":
-        return {
-            "level": lvl,
-            "channel": "trusted_local_only",
-            "model_policy": "local_ollama_only",
-            "cloud_fallback": False,
-            "credentials_in_context": False,
-        }
-    if lvl == "public":
-        return {
-            "level": lvl,
-            "channel": "any",
-            "model_policy": "any_routed_model",
-            "cloud_fallback": True,
-            "credentials_in_context": False,
-        }
-    return {
-        "level": lvl,
-        "channel": "trusted",
-        "model_policy": "routed_model",
-        "cloud_fallback": True,
-        "credentials_in_context": False,
-    }
+    """Dispatch rule for one data level (TS core sole authority).
 
+    Sensitive work follows the S3-3 rule: local Ollama first,
+    hold-and-report when unavailable, never auto-fallback to
+    cloud. Only the level string crosses IPC.
+    """
+    verdict = _governance_core_call(
+        "classify_dispatch",
+        {"level": level if level is None or isinstance(level, str)
+         else str(level)})
+    if not isinstance(verdict, dict) or "level" not in verdict:
+        raise GovernanceError(
+            503, "GOVERNANCE_DISPATCH_UNAVAILABLE",
+            "治理判定核心返回了无法识别的裁定，已按安全口径拒绝。")
+    return verdict
 
-# ---------------------------------------------------------------------------
-# Per-Bot tool whitelist (B3)
-# ---------------------------------------------------------------------------
 
 #: High-risk tool categories: never on a Bot's list by default; the
-#: Owner adds them one by one (定版第八节 B3).
+#: Owner adds them one by one (定版第八节 B3). Contract mirror for
+#: the whitelist display surface; the category judgement is the
+#: TS core's, tests pin this mirror to the core.
 HIGH_RISK_CATEGORIES = frozenset({"external_send", "file_delete", "computer_control"})
-
-_TOOL_CATEGORY_RULES: Tuple[Tuple[str, "re.Pattern[str]"], ...] = (
-    ("external_send", re.compile(r"(send|publish|post|forward|email|message|notify|webhook)", re.I)),
-    ("file_delete", re.compile(r"(delete|remove|unlink|rmdir|trash|purge)", re.I)),
-    ("computer_control", re.compile(r"(computer|desktop|mouse|keyboard|click|type_text|screenshot|host_command|shell|exec|gui)", re.I)),
-)
 
 
 def tool_category(tool_name: Any) -> str:
-    """Classify a tool name into a risk category (deterministic)."""
-    name = str(tool_name or "")
-    for category, pattern in _TOOL_CATEGORY_RULES:
-        if pattern.search(name):
-            return category
-    return "general"
+    """Classify a tool name into a risk category (TS core)."""
+    verdict = _governance_core_call(
+        "tool_category", {"tool_name": str(tool_name or "")})
+    if not isinstance(verdict, dict) or "category" not in verdict:
+        raise GovernanceError(
+            503, "GOVERNANCE_DISPATCH_UNAVAILABLE",
+            "治理判定核心返回了无法识别的裁定，已按安全口径拒绝。")
+    return str(verdict["category"])
 
 
 def is_high_risk_tool(tool_name: Any) -> bool:
-    return tool_category(tool_name) in HIGH_RISK_CATEGORIES
+    verdict = _governance_core_call(
+        "tool_category", {"tool_name": str(tool_name or "")})
+    if not isinstance(verdict, dict) or "high_risk" not in verdict:
+        raise GovernanceError(
+            503, "GOVERNANCE_DISPATCH_UNAVAILABLE",
+            "治理判定核心返回了无法识别的裁定，已按安全口径拒绝。")
+    return bool(verdict["high_risk"])
 
 
 # ---------------------------------------------------------------------------
@@ -690,7 +695,12 @@ class GovernanceControl:
         entry = (state.get("tool_whitelists") or {}).get(str(bot_key))
         if entry is not None:
             return str(tool_name) in set(entry)
-        return not is_high_risk_tool(tool_name)
+        try:
+            return not is_high_risk_tool(tool_name)
+        except GovernanceError:
+            # Judgement core down: default surface denies rather
+            # than fabricating a general-tool verdict.
+            return False
 
     def grant_tool(self, bot_key: str, tool_name: str, *, actor: str = "",
                    owner: bool = False) -> Dict[str, Any]:
@@ -703,6 +713,9 @@ class GovernanceControl:
                 "reason": "grant_requires_owner"})
             raise GovernanceError(403, "TOOL_GRANT_REQUIRES_OWNER",
                                   "只有机主能给 Bot 增加工具授权")
+        # Classify before mutating: core down must not leave a
+        # half-granted whitelist behind a raised audit step.
+        category = tool_category(tool_name)
         with self._lock:
             state = self._load()
             whitelists = state.setdefault("tool_whitelists", {})
@@ -712,7 +725,7 @@ class GovernanceControl:
             self._save(state)
         self._audit("governance.tool_granted", details={
             "bot_key": bot_key, "tool": tool_name, "actor": actor,
-            "category": tool_category(tool_name)})
+            "category": category})
         return self.list_whitelist(bot_key)
 
     def revoke_tool(self, bot_key: str, tool_name: str, *, actor: str = "",

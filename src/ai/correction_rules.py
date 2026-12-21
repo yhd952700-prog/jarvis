@@ -40,12 +40,12 @@ from __future__ import annotations
 
 import json
 import logging
-import os
 import threading
 import time
 import uuid
 from typing import Any, Dict, List, Optional
 
+from src.common.state_audit import state_change_audit
 from src.common.atomic_write import (
     StorageWriteError,
     atomic_write_bytes,
@@ -54,7 +54,7 @@ from src.common.atomic_write import (
 from src.common.data_paths import (
     effective_store_read_path,
     legacy_store_filename,
-    resolve_store_path,
+    workspace_store_path,
 )
 
 logger = logging.getLogger("jarvis.ai.correction_rules")
@@ -91,15 +91,7 @@ class CorrectionRuleStoreError(RuntimeError):
 
 
 def default_path() -> str:
-    repo_root = os.path.dirname(
-        os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    )
-    return resolve_store_path(
-        _FILENAME,
-        os.path.join(repo_root, f".{_FILENAME}"),
-        workspace=True,
-        env_var="JARVIS_CORRECTION_RULES_DB",
-    )
+    return workspace_store_path(_FILENAME, env_var="JARVIS_CORRECTION_RULES_DB")
 
 
 def legacy_default_path() -> str:
@@ -108,14 +100,8 @@ def legacy_default_path() -> str:
     显式环境变量 ``JARVIS_CORRECTION_RULES_DB`` 已设时，旧名解析返回同一
     显式路径（legacy == new），回退自然失效——显式路径由调用方负责。
     """
-    repo_root = os.path.dirname(
-        os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    )
-    legacy_name = legacy_store_filename(_FILENAME)
-    return resolve_store_path(
-        legacy_name,
-        os.path.join(repo_root, f".{legacy_name}"),
-        workspace=True,
+    return workspace_store_path(
+        legacy_store_filename(_FILENAME),
         env_var="JARVIS_CORRECTION_RULES_DB",
     )
 
@@ -132,18 +118,9 @@ def normalise_scope(bot: Any) -> str:
 
 def _audit(action: str, principal: str, outcome: str, details: Dict[str, Any]) -> None:
     """审计留痕（与 probation 同口径：best effort，失败只记日志不伪造）。"""
-    try:
-        from src.kernels.audit import AuditEventType, AuditScope, get_audit_store
-
-        get_audit_store().log_event(
-            event_type=AuditEventType.STATE_CHANGE,
-            principal_id=principal or "owner",
-            scope=AuditScope.L1,
-            outcome=outcome,
-            details={"action": action, **details},
-        )
-    except Exception:  # noqa: BLE001 - 审计不可用不阻断机制本身，但不假装成功
-        logger.warning("correction rule audit failed: %s", action, exc_info=True)
+    state_change_audit(action, principal, outcome, details,
+                       fallback_principal="owner",
+                       log_label="correction rule audit failed", logger=logger)
 
 
 def _normalise_rule(raw: Any) -> Optional[Dict[str, Any]]:

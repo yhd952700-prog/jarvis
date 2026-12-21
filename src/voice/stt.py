@@ -23,6 +23,7 @@ from pathlib import Path
 from typing import Optional
 
 from src.common.engines import EngineUnavailableError, data_dir
+from src.common.env_parse import sanitize_no_proxy_env as _sanitize_no_proxy
 from src.voice.settings import vad_min_silence_ms
 
 #: 单条录音上限：25MB，约 25 分钟 16kHz 单声道 wav；再长请分段发。
@@ -54,6 +55,31 @@ class TranscribeResult:
     text: str
     language: str
     engine: str  # "faster-whisper" | "whisper.cpp"
+    model: str
+
+
+@dataclass(frozen=True)
+class TranscriptSegment:
+    """带时间戳的一段转写（实时字幕/说话人对齐的共同货币）。
+
+    ``start``/``end`` 为秒（模型真实输出）；``speaker`` 为说话人
+    分离结果的编号，未分离时为 ``None``——绝不猜说话人。
+    """
+
+    start: float
+    end: float
+    text: str
+    speaker: Optional[int] = None
+
+
+@dataclass(frozen=True)
+class SegmentedTranscribeResult:
+    """分段转写结果：段列表 + 全文（段文本拼接，与整段转写同口径）。"""
+
+    segments: tuple
+    text: str
+    language: str
+    engine: str
     model: str
 
 
@@ -138,24 +164,6 @@ def transcribe_audio(data: bytes, filename: str, language: str = "zh") -> Transc
     raise EngineUnavailableError("语音识别还没装好，无法把录音转成文字。", _WHISPER_CPP_HINT)
 
 
-def _sanitize_no_proxy() -> None:
-    """删掉 NO_PROXY 里带方括号的 IPv6 条目（如 [fd8b:...::1]）。
-
-    本机沙箱的 NO_PROXY 含这类条目，Python 的代理旁路解析会把它当
-    host:port 读，报 ``ValueError: Invalid port: ':1]'``，导致
-    faster-whisper 连 HF Hub 查模型都失败。用户机器上一般没这类条目；
-    这里只删含 '[' 的条目，其余原样保留。只在转写时做，不动别的路。
-    """
-    for name in ("NO_PROXY", "no_proxy"):
-        raw = os.environ.get(name)
-        if not raw:
-            continue
-        parts = raw.split(",")
-        kept = [part for part in parts if "[" not in part]
-        if len(kept) != len(parts):
-            os.environ[name] = ",".join(kept)
-
-
 def _model_load_error(exc: Exception, model_name: str) -> EngineUnavailableError:
     """模型下载/加载失败 → 人话 503（验收 D3）。
 
@@ -196,7 +204,36 @@ def _model_load_error(exc: Exception, model_name: str) -> EngineUnavailableError
     return EngineUnavailableError(detail, hint)
 
 
+def transcribe_segments(
+    data: bytes, filename: str, language: str = "zh"
+) -> SegmentedTranscribeResult:
+    """录音字节 -> 带时间戳分段（字幕/说话人对齐用）。
+
+    只有 faster-whisper 路给得出真实段级时间戳；whisper.cpp 后路
+    当前以 ``--no-timestamps`` 调用、拿不到段界——诚实报不可用，
+    绝不按字数均分时间冒充字幕段。
+    """
+    suffix = _check_audio(data, filename)
+    lang = (language or "zh").strip() or "zh"
+    if not _faster_whisper_available():
+        raise EngineUnavailableError(
+            "带时间戳的字幕段需要 faster-whisper 引擎，当前没装好。",
+            _FASTER_WHISPER_HINT,
+        )
+    return _transcribe_faster_whisper_segments(data, suffix, lang)
+
+
 def _transcribe_faster_whisper(data: bytes, suffix: str, language: str) -> TranscribeResult:
+    result = _transcribe_faster_whisper_segments(data, suffix, language)
+    return TranscribeResult(
+        text=result.text, language=result.language,
+        engine=result.engine, model=result.model,
+    )
+
+
+def _transcribe_faster_whisper_segments(
+    data: bytes, suffix: str, language: str
+) -> SegmentedTranscribeResult:
     from faster_whisper import WhisperModel
 
     _sanitize_no_proxy()
@@ -226,7 +263,8 @@ def _transcribe_faster_whisper(data: bytes, suffix: str, language: str) -> Trans
                 vad_parameters={"min_silence_duration_ms": vad_min_silence_ms(), "speech_pad_ms": 400},
                 condition_on_previous_text=False,
             )
-            text = "".join(seg.text for seg in segments).strip()
+            collected = _collect_segments(segments)
+            text = "".join(seg.text for seg in collected).strip()
         except TypeError as exc:
             # faster-whisper 1.2.1 的文件解码走 PyAV；实测 av 19 会因
             # ``metadata_errors`` 参数被删而抛 TypeError。wav 可以不走 av：
@@ -239,11 +277,14 @@ def _transcribe_faster_whisper(data: bytes, suffix: str, language: str) -> Trans
                     "且这段录音不是 wav（只有 wav 能绕开 PyAV 解码）。请把"
                     " PyAV 降到 14.x，或先把录音转成 wav 再发。"
                 ) from exc
-            text, lang = _transcribe_wav_array(model, tmp_path, language)
-            return TranscribeResult(
-                text=text, language=lang, engine="faster-whisper", model=model_name,
+            collected, lang = _transcribe_wav_array(model, tmp_path, language)
+            return SegmentedTranscribeResult(
+                segments=tuple(collected),
+                text="".join(seg.text for seg in collected).strip(),
+                language=lang, engine="faster-whisper", model=model_name,
             )
-        return TranscribeResult(
+        return SegmentedTranscribeResult(
+            segments=tuple(collected),
             text=text,
             language=info.language or language,
             engine="faster-whisper",
@@ -256,27 +297,26 @@ def _transcribe_faster_whisper(data: bytes, suffix: str, language: str) -> Trans
             pass
 
 
+def _collect_segments(segments) -> list:
+    """faster-whisper 段生成器 -> TranscriptSegment 列表（真实段界）。"""
+    collected = []
+    for seg in segments:
+        text = str(getattr(seg, "text", "") or "")
+        if not text.strip():
+            continue
+        start = max(0.0, float(getattr(seg, "start", 0.0) or 0.0))
+        end = max(start, float(getattr(seg, "end", start) or start))
+        collected.append(TranscriptSegment(start=start, end=end, text=text))
+    return collected
+
+
 def _transcribe_wav_array(model, wav_path: str, language: str) -> tuple:
-    """wav 文件 -> (文字, 语言)：标准库解码 + 线性重采样到 16k，绕开 PyAV。"""
-    import wave
+    """wav 文件 -> (段列表, 语言)：唯一解码权威出 16k 数组喂模型，绕开
+    faster-whisper 内部 PyAV 路径（av 19 metadata_errors 不兼容时）。
+    旧手写标准库解码 + 线性插值已删。"""
+    from src.voice.audio_decode import decode_to_16k_mono
 
-    import numpy as np
-
-    with wave.open(wav_path, "rb") as wav:
-        sample_rate = wav.getframerate()
-        channels = wav.getnchannels()
-        width = wav.getsampwidth()
-        frames = wav.readframes(wav.getnframes())
-    if width != 2:
-        raise RuntimeError("只支持 16-bit PCM wav 的备用解码。")
-    pcm = np.frombuffer(frames, dtype=np.int16).astype(np.float32) / 32768.0
-    if channels > 1:
-        pcm = pcm.reshape(-1, channels).mean(axis=1)
-    if sample_rate != 16000:
-        target_len = int(len(pcm) * 16000 / sample_rate)
-        pcm = np.interp(
-            np.linspace(0, len(pcm), target_len), np.arange(len(pcm)), pcm
-        ).astype(np.float32)
+    pcm = decode_to_16k_mono(Path(wav_path).read_bytes())
     segments, info = model.transcribe(
         pcm,
         language=language,
@@ -284,8 +324,7 @@ def _transcribe_wav_array(model, wav_path: str, language: str) -> tuple:
         vad_parameters={"min_silence_duration_ms": vad_min_silence_ms(), "speech_pad_ms": 400},
         condition_on_previous_text=False,
     )
-    text = "".join(seg.text for seg in segments).strip()
-    return text, info.language or language
+    return _collect_segments(segments), info.language or language
 
 
 def _transcribe_whisper_cpp(

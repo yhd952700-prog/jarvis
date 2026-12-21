@@ -24,6 +24,7 @@ from ..model_hub.service import (PROTOCOLS, BindingInvalidError,
                                  ModelHubError, ModelHubService,
                                  provider_defaults)
 from .account_context import AccountContext, require_account_principal
+from .golden_gate_http import enforce_golden_gate
 from .idempotency import idempotent_response
 from .space_guard import (own_bot_ids, require_agent_admin,
                           require_agent_read, require_existing_space,
@@ -293,6 +294,80 @@ def _notify_provider_connection(svc: ModelHubService, provider_id: str,
     _apply_provider_connection(_provider_bound_agents(svc, provider_id), ok)
 
 
+class AutoPickRequest(BaseModel):
+    task_text: str = Field(min_length=1, max_length=2000)
+    context: str = Field(default="", max_length=2000)
+
+
+class AutoPickSettingsRequest(BaseModel):
+    enabled: bool
+
+
+@router.get("/api/v2/model-hub/presets")
+def provider_presets(context: AccountContext = Depends(require_account_principal)) -> Dict[str, Any]:
+    """厂商预设只读面（B23 等价面：旧 GET /v1/models/presets 已删，
+    预设表唯一源 src.ai.vendor_presets，永不带 Key）。"""
+    _ = context  # 读面：已登录人类可读（旧面同口径），写面才 owner。
+    from ..ai.vendor_presets import provider_presets_payload
+
+    return provider_presets_payload()
+
+
+class CustomPresetPayload(BaseModel):
+    id: str = Field(..., min_length=1, max_length=64)
+    label: str = Field(..., min_length=1, max_length=128)
+    base_url: str = Field(..., max_length=512)
+    model: str = Field(..., min_length=1, max_length=128)
+    hint: Optional[str] = Field("", max_length=512)
+
+
+@router.post("/api/v2/model-hub/presets/custom")
+def register_preset(body: CustomPresetPayload,
+                    context: AccountContext = Depends(require_account_principal)) -> Dict[str, Any]:
+    """新厂商预设注册（B23 等价面：旧 POST /v1/models/presets/custom
+    已删；校验与内置表同源，预设永不带 Key）。"""
+    require_owner_admin(context)
+    from ..ai.vendor_presets import register_custom_preset
+
+    try:
+        preset = register_custom_preset(body.model_dump())
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return {"preset": {**preset, "provider": "openai", "requires_api_key": True}}
+
+
+@router.post("/api/v2/model-hub/auto-pick")
+def auto_pick(body: AutoPickRequest,
+              context: AccountContext = Depends(require_account_principal)) -> Dict[str, Any]:
+    """自动选模型试算（B23 等价面：旧 POST /v1/models/auto-pick 已删；
+    选型判定仍 TS 核心 model.pick 唯一权威，只试算不调用模型）。"""
+    _ = context  # 试算读面：已登录人类可试算（旧面同口径）。
+    from ..ai.auto_pick import pick_model
+
+    return pick_model(body.task_text, context=body.context or None)
+
+
+@router.get("/api/v2/model-hub/auto-pick/settings")
+def get_auto_pick_settings_endpoint(
+    context: AccountContext = Depends(require_account_principal),
+) -> Dict[str, Any]:
+    _ = context
+    from ..ai.auto_pick import get_auto_pick_settings
+
+    return get_auto_pick_settings()
+
+
+@router.put("/api/v2/model-hub/auto-pick/settings")
+def put_auto_pick_settings_endpoint(
+    body: AutoPickSettingsRequest,
+    context: AccountContext = Depends(require_account_principal),
+) -> Dict[str, Any]:
+    require_owner_admin(context)
+    from ..ai.auto_pick import set_auto_pick_settings
+
+    return set_auto_pick_settings(bool(body.enabled))
+
+
 @router.get("/api/v2/model-hub/subscription-presets")
 def subscription_presets(context: AccountContext = Depends(require_account_principal)) -> Dict[str, Any]:
     require_owner_admin(context)
@@ -543,9 +618,15 @@ def get_provider(provider_id: str,
 
 
 @router.patch("/api/v2/model-hub/providers/{provider_id}")
-def patch_provider(provider_id: str, body: ProviderPatch, context: AccountContext = Depends(require_account_principal)) -> Dict[str, Any]:
+def patch_provider(provider_id: str, body: ProviderPatch, space_id: Optional[str] = Query(default=None, max_length=200), context: AccountContext = Depends(require_account_principal)) -> Dict[str, Any]:
     require_owner_admin(context)
+    require_existing_space(space_id)
     svc = get_service()
+    # 写面 Space 门控前置：跨 Space 中性 404，字段/status/凭证零落库。
+    try:
+        svc.get_provider(provider_id, space_id=space_id)
+    except ModelHubError as exc:
+        raise _err(exc)
     data = {k: v for k, v in body.model_dump().items() if v is not None}
     api_key = data.pop("api_key", None)
     status = data.pop("status", None)
@@ -568,9 +649,10 @@ def patch_provider(provider_id: str, body: ProviderPatch, context: AccountContex
     try:
         was_connected = svc.get_provider(provider_id)["status"] == "connected"
         if data:
-            svc.update_provider(provider_id, data)
+            svc.update_provider(provider_id, data, space_id=space_id)
         if api_key or ownership_fields:
-            accounts = svc.list_accounts(provider_id)
+            # Space 作用域内只动可见账号，绝不覆盖其他 Space 账号凭证。
+            accounts = svc.list_accounts(provider_id, space_id=space_id)
             if api_key:
                 svc.set_credential(accounts[0]["account_id"], api_key,
                                    **ownership_fields)
@@ -589,12 +671,13 @@ def patch_provider(provider_id: str, body: ProviderPatch, context: AccountContex
 
 
 @router.delete("/api/v2/model-hub/providers/{provider_id}")
-def delete_provider(provider_id: str, context: AccountContext = Depends(require_account_principal)) -> Dict[str, Any]:
+def delete_provider(provider_id: str, space_id: Optional[str] = Query(default=None, max_length=200), context: AccountContext = Depends(require_account_principal)) -> Dict[str, Any]:
     require_owner_admin(context)
+    require_existing_space(space_id)
     svc = get_service()
     bound = _provider_bound_agents(svc, provider_id)
     try:
-        result = svc.delete_provider(provider_id)
+        result = svc.delete_provider(provider_id, space_id=space_id)
     except ModelHubError as exc:
         raise _err(exc)
     _apply_provider_connection(bound, False)
@@ -715,19 +798,23 @@ def discover(provider_id: str, persist: bool = True, space_id: Optional[str] = Q
 
 
 @router.get("/api/v2/model-hub/providers/{provider_id}/models")
-def list_provider_models(provider_id: str, context: AccountContext = Depends(require_account_principal)) -> Dict[str, Any]:
+def list_provider_models(provider_id: str, space_id: Optional[str] = Query(default=None, max_length=200), context: AccountContext = Depends(require_account_principal)) -> Dict[str, Any]:
     require_owner_admin(context)
-    return {"models": get_service().list_models(provider_id=provider_id)}
+    require_existing_space(space_id)
+    return {"models": get_service().list_models(
+        provider_id=provider_id, space_id=space_id)}
 
 
 @router.post("/api/v2/model-hub/providers/{provider_id}/models", status_code=201)
-def create_model(provider_id: str, body: ModelCreate, context: AccountContext = Depends(require_account_principal), idempotency_key: Optional[str] = Header(None, alias="Idempotency-Key")) -> Dict[str, Any]:
+def create_model(provider_id: str, body: ModelCreate, space_id: Optional[str] = Query(default=None, max_length=200), context: AccountContext = Depends(require_account_principal), idempotency_key: Optional[str] = Header(None, alias="Idempotency-Key")) -> Dict[str, Any]:
     """建模型（Idempotency-Key 同键同体只建一个，回放原模型）。"""
     require_owner_admin(context)
+    require_existing_space(space_id)
 
     def _do():
         try:
-            return get_service().create_model(provider_id, **body.model_dump())
+            return get_service().create_model(
+                provider_id, space_id=space_id, **body.model_dump())
         except ModelHubError as exc:
             raise _err(exc)
     return idempotent_response(
@@ -737,29 +824,33 @@ def create_model(provider_id: str, body: ModelCreate, context: AccountContext = 
 
 
 @router.patch("/api/v2/model-hub/models/{model_pk}")
-def patch_model(model_pk: str, body: ModelPatch, context: AccountContext = Depends(require_account_principal)) -> Dict[str, Any]:
+def patch_model(model_pk: str, body: ModelPatch, space_id: Optional[str] = Query(default=None, max_length=200), context: AccountContext = Depends(require_account_principal)) -> Dict[str, Any]:
     require_owner_admin(context)
+    require_existing_space(space_id)
     data = {k: v for k, v in body.model_dump().items() if v is not None}
     try:
-        return get_service().update_model(model_pk, data)
+        return get_service().update_model(model_pk, data, space_id=space_id)
     except ModelHubError as exc:
         raise _err(exc)
 
 
 @router.delete("/api/v2/model-hub/models/{model_pk}")
-def delete_model(model_pk: str, context: AccountContext = Depends(require_account_principal)) -> Dict[str, Any]:
+def delete_model(model_pk: str, space_id: Optional[str] = Query(default=None, max_length=200), context: AccountContext = Depends(require_account_principal)) -> Dict[str, Any]:
     require_owner_admin(context)
+    require_existing_space(space_id)
     try:
-        return get_service().delete_model(model_pk)
+        return get_service().delete_model(model_pk, space_id=space_id)
     except ModelHubError as exc:
         raise _err(exc)
 
 
 @router.get("/api/v2/model-hub/models")
 def list_models(capability: Optional[str] = None,
-                q: Optional[str] = None, context: AccountContext = Depends(require_account_principal)) -> Dict[str, Any]:
+                q: Optional[str] = None, space_id: Optional[str] = Query(default=None, max_length=200), context: AccountContext = Depends(require_account_principal)) -> Dict[str, Any]:
     require_owner_admin(context)
-    return {"models": get_service().list_models(capability=capability, q=q)}
+    require_existing_space(space_id)
+    return {"models": get_service().list_models(
+        capability=capability, q=q, space_id=space_id)}
 
 
 @router.get("/api/v2/model-hub/global-default")
@@ -769,13 +860,16 @@ def get_global_default(context: AccountContext = Depends(require_account_princip
 
 
 @router.put("/api/v2/model-hub/global-default")
-def put_global_default(body: GlobalDefaultPut, context: AccountContext = Depends(require_account_principal)) -> Dict[str, Any]:
+def put_global_default(body: GlobalDefaultPut, space_id: Optional[str] = Query(default=None, max_length=200), context: AccountContext = Depends(require_account_principal)) -> Dict[str, Any]:
     require_owner_admin(context)
+    require_existing_space(space_id)
+    # 换模型门：黄金回归 blocked 时拒绝切换（无基线未验放行登记）。
+    enforce_golden_gate("换全局默认模型")
     fallback = (body.fallback_model_pk
                 if "fallback_model_pk" in body.model_fields_set else ...)
     try:
         return get_service().set_global_default(
-            body.model_pk, fallback_model_pk=fallback)
+            body.model_pk, fallback_model_pk=fallback, space_id=space_id)
     except ModelHubError as exc:
         raise _err(exc)
 
@@ -827,8 +921,10 @@ def put_binding(agent_id: str, body: BindingPut,
                 space_id: Optional[str] = Query(default=None, max_length=128),
                 context: AccountContext = Depends(require_account_principal)) -> Dict[str, Any]:
     require_agent_admin(context, agent_id, space_id)
+    enforce_golden_gate("换员工模型绑定")
     try:
-        return get_service().set_binding(agent_id, **body.model_dump())
+        return get_service().set_binding(
+            agent_id, space_id=space_id, **body.model_dump())
     except ModelHubError as exc:
         raise _err(exc)
 
@@ -855,3 +951,138 @@ def resolve(agent_id: str, task_type: Optional[str] = None,
         raise _err(exc)
     except ModelHubError as exc:
         raise _err(exc)
+
+
+# --------------------------------------------------------------------- #
+# 本地模型权重管理（全球融合29分片B）：权重目录登记/续传/校验/删除/
+# 清理 + 登记为 model_hub 本地 provider 可选。管理面仅根账号
+# （require_owner_admin），带 ?space_id=/body space_id 时 Space 必须
+# 真实存在（require_existing_space），跨 Space 权重不可见（404）。
+# --------------------------------------------------------------------- #
+_weights_manager = None
+
+
+def get_weights_manager():
+    global _weights_manager
+    with _lock:
+        if _weights_manager is None:
+            from ..model_hub.weights import LocalWeightsManager
+            _weights_manager = LocalWeightsManager()
+        return _weights_manager
+
+
+def _weights_err(exc) -> HTTPException:
+    status = 404 if exc.code == "weight_not_found" else 400
+    return HTTPException(status_code=status, detail=exc.to_envelope())
+
+
+class WeightsRegister(BaseModel):
+    path: str
+    space_id: Optional[str] = None
+
+
+class WeightsDownload(BaseModel):
+    url: str
+    filename: str
+    expected_sha256: Optional[str] = None
+    expected_size: Optional[int] = None
+    space_id: Optional[str] = None
+
+
+class WeightsSpace(BaseModel):
+    space_id: Optional[str] = None
+
+
+class WeightsRegisterProvider(BaseModel):
+    weight_id: Optional[str] = None
+    space_id: Optional[str] = None
+
+
+def _weights_gate(context, space_id):
+    require_owner_admin(context)
+    require_existing_space(space_id)
+
+
+@router.get("/api/v2/model-hub/local-weights")
+def list_local_weights(space_id: Optional[str] = Query(default=None, max_length=200),
+                       context: AccountContext = Depends(require_account_principal)) -> Dict[str, Any]:
+    _weights_gate(context, space_id)
+    mgr = get_weights_manager()
+    return {"weights": mgr.list(space_id), "summary": mgr.summary(space_id)}
+
+
+@router.post("/api/v2/model-hub/local-weights/scan")
+def scan_local_weights(body: WeightsSpace,
+                       context: AccountContext = Depends(require_account_principal)) -> Dict[str, Any]:
+    _weights_gate(context, body.space_id)
+    return get_weights_manager().scan(body.space_id)
+
+
+@router.post("/api/v2/model-hub/local-weights/register", status_code=201)
+def register_local_weight(body: WeightsRegister,
+                          context: AccountContext = Depends(require_account_principal)) -> Dict[str, Any]:
+    from ..model_hub.weights import WeightsError
+    _weights_gate(context, body.space_id)
+    try:
+        return get_weights_manager().register_local(body.path, body.space_id)
+    except WeightsError as exc:
+        raise _weights_err(exc)
+
+
+@router.post("/api/v2/model-hub/local-weights/download", status_code=201)
+def download_local_weight(body: WeightsDownload,
+                          context: AccountContext = Depends(require_account_principal)) -> Dict[str, Any]:
+    from ..model_hub.weights import WeightsError
+    _weights_gate(context, body.space_id)
+    try:
+        return get_weights_manager().download(
+            body.url, body.filename,
+            expected_sha256=body.expected_sha256,
+            expected_size=body.expected_size, space_id=body.space_id)
+    except WeightsError as exc:
+        raise _weights_err(exc)
+
+
+@router.post("/api/v2/model-hub/local-weights/cleanup")
+def cleanup_local_weights(body: WeightsSpace,
+                          context: AccountContext = Depends(require_account_principal)) -> Dict[str, Any]:
+    _weights_gate(context, body.space_id)
+    return get_weights_manager().cleanup(body.space_id)
+
+
+@router.post("/api/v2/model-hub/local-weights/register-provider")
+def register_local_weights_provider(body: WeightsRegisterProvider,
+                                    context: AccountContext = Depends(require_account_principal)) -> Dict[str, Any]:
+    from ..model_hub.weights import WeightsError
+    _weights_gate(context, body.space_id)
+    try:
+        return get_weights_manager().register_provider(
+            get_service(), weight_id=body.weight_id, space_id=body.space_id)
+    except WeightsError as exc:
+        raise _weights_err(exc)
+    except ModelHubError as exc:
+        raise _err(exc)
+
+
+@router.post("/api/v2/model-hub/local-weights/{weight_id}/verify")
+def verify_local_weight(weight_id: str,
+                        space_id: Optional[str] = Query(default=None, max_length=200),
+                        context: AccountContext = Depends(require_account_principal)) -> Dict[str, Any]:
+    from ..model_hub.weights import WeightsError
+    _weights_gate(context, space_id)
+    try:
+        return get_weights_manager().verify(weight_id, space_id)
+    except WeightsError as exc:
+        raise _weights_err(exc)
+
+
+@router.delete("/api/v2/model-hub/local-weights/{weight_id}")
+def delete_local_weight(weight_id: str,
+                        space_id: Optional[str] = Query(default=None, max_length=200),
+                        context: AccountContext = Depends(require_account_principal)) -> Dict[str, Any]:
+    from ..model_hub.weights import WeightsError
+    _weights_gate(context, space_id)
+    try:
+        return get_weights_manager().delete(weight_id, space_id)
+    except WeightsError as exc:
+        raise _weights_err(exc)

@@ -11,7 +11,8 @@
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-ADAPTER = (ROOT / "ui2-workbench" / "adapter.js").read_text(encoding="utf-8")
+from _ui2_adapter import adapter_text as _adapter_text
+ADAPTER = _adapter_text()  # index 内嵌段（F-02 旧 fork 已删）
 INDEX = (ROOT / "ui2-workbench" / "index.html").read_text(encoding="utf-8")
 
 
@@ -37,11 +38,11 @@ def test_advcfg_normalizes_nested_wrong_types():
 
 
 def test_pick_open_create_self_heal_retry():
-    # 等强重定向：旧 deepHealState/__ocHeal 已退役，现行 bot-click
-    # guard 包裹 pick/openCreate——抛错不锁页、明示可重试、renderAll
-    # 自愈重渲，任一坏 Bot/渲染不得锁死页面。
-    assert '["pick","openCreate"].forEach(function(name){' in INDEX
-    assert "window[name]=function(){try{return orig.apply(this,arguments)}" in INDEX
+    # 等强重定向：旧 deepHealState/__ocHeal 已退役；F-06 后 bot-click
+    # guard 并回 pick/openCreate 原函数 try/catch——抛错不锁页、明示
+    # 可重试、renderAll 自愈重渲，任一坏 Bot/渲染不得锁死页面。
+    assert 'catch(e){_btnErr("切换员工",e);try{renderAll()}catch(_){}}' in INDEX
+    assert 'catch(e){_btnErr("打开创建",e);try{renderAll()}catch(_){}}' in INDEX
     assert "页面未锁定，可重试或切换其他员工" in INDEX
     assert "try{renderAll()}catch(_){}" in INDEX
 
@@ -80,7 +81,7 @@ def test_p0_top_level_init_never_kills_script():
     # 等强重定向（清理版入口）：旧 normalizeWelcome/applyTheme/
     # cpickEnhanceAll 不存在；现行主脚本顶层 init 逐个 try 包裹，
     # 任一抛错只记 console 不杀后续 init 与按钮绑定。
-    for fn in ("migrateIds", "migrateAvatars", "navHTML",
+    for fn in ("migrateIds", "migrateAvatars", "renderNav",
                "renderAll", "setMobile", "liveBoot"):
         assert f'try{{{fn}()' in INDEX or f'try{{{fn}(' in INDEX, fn
     # 每个 init 失败都留痕，不静默吞
@@ -101,13 +102,16 @@ def test_p0_migration_backup_idempotent_no_delete():
 
 def test_p0_kind_whitelist_preserves_legacy():
     # 等强重定向:现行 KIND 白名单只认已知 kind 走卡片渲染,未知/
-    # 旧 kind 落回普通气泡且原文 esc(m.text) 保留,不丢消息。
+    # 旧 kind 落回普通气泡不丢消息。Hermes 移植后 Bot 气泡走
+    # mdHTML(转义优先,原始 HTML 不放行),kind 卡与用户气泡仍
+    # esc(m.text) 原文保留。
     assert "const KIND={task:" in INDEX
     assert 'approval:["审批请求","kind-approval"]' in INDEX
-    body = INDEX.split("function msgsHTML(e){", 1)[1].split(
-        "function decideApproval", 1)[0]
-    assert "if(m.kind&&KIND[m.kind])" in body
-    assert body.count("esc(m.text)") >= 3
+    # 聊天渲染已迁 React island：kind 白名单经 kindLabels 传入，未知 kind 落气泡
+    assert "function msgsHTML" not in INDEX
+    assert "kindLabels:KIND" in INDEX
+    isl = (ROOT / "frontend/src/workbench/islands.tsx").read_text(encoding="utf-8")
+    assert "snap.kindLabels[m.kind]" in isl
 
 
 def test_p0_button_error_distinguishes_cause():

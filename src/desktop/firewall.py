@@ -19,14 +19,12 @@ import os
 import subprocess
 from typing import Any
 
+from ._platform import no_window_flags as _no_window_flags
+
 #: 明确写死的策略：本工具永不自动修改防火墙。
 AUTO_MODIFY_FIREWALL = False
 
 _DISCLAIMER = "本工具只读检测，绝不修改防火墙或安全软件设置，也不请求管理员权限。"
-
-
-def _no_window_flags() -> int:
-    return getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0
 
 
 def _run_powershell(script: str, timeout: float = 20.0) -> tuple[str | None, str | None]:
@@ -70,29 +68,33 @@ def _parse_list(text: str | None) -> tuple[list[dict[str, Any]], str | None]:
     return [item for item in data if isinstance(item, dict)], None
 
 
+def _query_list(script: str) -> tuple[list[dict[str, Any]], str | None]:
+    """PowerShell 列表查询唯一判定（backend-five23）：profiles/
+    networks/listeners 此前逐字复制 run+parse_list 取首元。"""
+    out, err = _run_powershell(script)
+    return _parse_list(out)[0], err
+
+
 def _query_profiles() -> tuple[list[dict[str, Any]], str | None]:
-    out, err = _run_powershell(
+    return _query_list(
         "@(Get-NetFirewallProfile -ErrorAction SilentlyContinue | "
         "Select-Object Name,Enabled) | ConvertTo-Json -Compress"
     )
-    return _parse_list(out)[0], err
 
 
 def _query_networks() -> tuple[list[dict[str, Any]], str | None]:
-    out, err = _run_powershell(
+    return _query_list(
         "@(Get-NetConnectionProfile -ErrorAction SilentlyContinue | "
         "Select-Object Name,NetworkCategory,InterfaceAlias) | ConvertTo-Json -Compress"
     )
-    return _parse_list(out)[0], err
 
 
 def _query_listeners(port: int) -> tuple[list[dict[str, Any]], str | None]:
-    out, err = _run_powershell(
+    return _query_list(
         "@(Get-NetTCPConnection -State Listen -ErrorAction SilentlyContinue | "
         f"Where-Object {{ $_.LocalPort -eq {int(port)} }} | "
         "Select-Object LocalAddress,LocalPort,OwningProcess) | ConvertTo-Json -Compress"
     )
-    return _parse_list(out)[0], err
 
 
 def _query_allow_rule(port: int) -> tuple[bool | None, str | None]:

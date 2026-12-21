@@ -53,7 +53,6 @@ PAYLOAD_SOURCE_DIRS: Tuple[str, ...] = (
 
 UI2_REQUIRED: Tuple[str, ...] = (
     "ui2-workbench/index.html",
-    "ui2-workbench/adapter.js",
     "ui2-workbench/rig/rig-engine.js",
     "ui2-workbench/sw.js",
     "ui2-workbench/manifest.webmanifest",
@@ -335,9 +334,6 @@ def stamp(
             "entry": "ui2-workbench/index.html",
             "bytes": index_path.stat().st_size if index_path.is_file() else None,
             "sha256": report["ui2_sha256"].get("ui2-workbench/index.html"),
-            "adapter_sha256": report["ui2_sha256"].get(
-                "ui2-workbench/adapter.js"
-            ),
             "single_file_md5": report["single_file_md5"],
             "single_file_sha256": report["single_file_sha256"],
         },
@@ -587,7 +583,6 @@ def release_manifest(
             "entry": frontend.get("entry", "ui2-workbench/index.html"),
             "bytes": frontend.get("bytes"),
             "sha256": frontend.get("sha256"),
-            "adapter_sha256": frontend.get("adapter_sha256"),
             "single_file": "JARVIS-工作台-真后端版.html",
             "single_file_sha256": frontend.get("single_file_sha256"),
         },
@@ -636,7 +631,7 @@ def verify_release_dir(release_dir: Path, *, require_accepted: bool = True) -> D
     if manifest.get("branch") != "integration/jarvis-2.0":
         problems.append(f"branch 必须是 integration/jarvis-2.0，实际 {manifest.get('branch')!r}")
     frontend = manifest.get("frontend") or {}
-    for field in ("sha256", "adapter_sha256", "single_file_sha256"):
+    for field in ("sha256", "single_file_sha256"):
         if not frontend.get(field):
             problems.append(f"frontend.{field} 缺失")
     for artifact in manifest.get("artifacts") or []:

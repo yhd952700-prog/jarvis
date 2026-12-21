@@ -11,12 +11,13 @@
 
 from __future__ import annotations
 
-import sqlite3
 import threading
 import time
 import uuid
 from pathlib import Path
 from typing import Any, Dict, List, Optional
+
+from src.common.sqlite_store import SqlitePathConnectMixin
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS task_drafts (
@@ -49,7 +50,7 @@ def _default_db_path() -> str:
     )
 
 
-class TaskDraftStore:
+class TaskDraftStore(SqlitePathConnectMixin):
     """待办草稿库（线程安全、单文件 SQLite）。"""
 
     def __init__(self, path: Optional[str] = None) -> None:
@@ -58,11 +59,6 @@ class TaskDraftStore:
         self._lock = threading.Lock()
         with self._connect() as conn:
             conn.executescript(_SCHEMA)
-
-    def _connect(self) -> sqlite3.Connection:
-        conn = sqlite3.connect(self.path, timeout=5.0)
-        conn.row_factory = sqlite3.Row
-        return conn
 
     def create(
         self,
@@ -113,6 +109,26 @@ class TaskDraftStore:
                 ).fetchall()
         return [dict(r) for r in rows]
 
+    def _transition(self, draft_id: str, status: str,
+                    account_ids: Optional[List[str]] = None) -> Optional[Dict[str, Any]]:
+        """草稿状态迁移唯一判定（backend-five23）：confirm/dismiss
+        此前逐字复制——不存在/非本人账号回 None、非 draft 原样
+        返回、只改状态与 updated_at。"""
+        draft = self.get(draft_id)
+        if draft is None:
+            return None
+        if account_ids is not None and draft.get("account_id") not in account_ids:
+            return None
+        if draft["status"] != "draft":
+            return draft
+        with self._lock, self._connect() as conn:
+            conn.execute(
+                "UPDATE task_drafts SET status=?, updated_at=?"
+                " WHERE draft_id=?",
+                (status, time.time(), draft_id),
+            )
+        return self.get(draft_id)
+
     def confirm(self, draft_id: str, *, account_ids: Optional[List[str]] = None) -> Optional[Dict[str, Any]]:
         """确认一条草稿：只改状态为 confirmed 并返回它。
 
@@ -120,36 +136,10 @@ class TaskDraftStore:
         与“建任务”两步在调用方审计里各留一条记录，草稿本身不直接碰
         任务库。
         """
-        draft = self.get(draft_id)
-        if draft is None:
-            return None
-        if account_ids is not None and draft.get("account_id") not in account_ids:
-            return None
-        if draft["status"] != "draft":
-            return draft
-        with self._lock, self._connect() as conn:
-            conn.execute(
-                "UPDATE task_drafts SET status='confirmed', updated_at=?"
-                " WHERE draft_id=?",
-                (time.time(), draft_id),
-            )
-        return self.get(draft_id)
+        return self._transition(draft_id, "confirmed", account_ids)
 
     def dismiss(self, draft_id: str, *, account_ids: Optional[List[str]] = None) -> Optional[Dict[str, Any]]:
-        draft = self.get(draft_id)
-        if draft is None:
-            return None
-        if account_ids is not None and draft.get("account_id") not in account_ids:
-            return None
-        if draft["status"] != "draft":
-            return draft
-        with self._lock, self._connect() as conn:
-            conn.execute(
-                "UPDATE task_drafts SET status='dismissed', updated_at=?"
-                " WHERE draft_id=?",
-                (time.time(), draft_id),
-            )
-        return self.get(draft_id)
+        return self._transition(draft_id, "dismissed", account_ids)
 
 
 def draft_out(draft: Dict[str, Any]) -> Dict[str, Any]:

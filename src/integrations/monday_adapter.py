@@ -208,6 +208,8 @@ class MondayAdapter(BaseIntegrationAdapter):
     - GraphQL API access
     """
 
+    _repr_extras = (('user', '_user_name'),)
+
     def __init__(self, config: IntegrationConfig):
         if config.auth_type == AuthType.NONE:
             config.auth_type = AuthType.API_KEY
@@ -263,20 +265,8 @@ class MondayAdapter(BaseIntegrationAdapter):
             self._status = ConnectionStatus.ERROR
             raise self._handle_error(f"Connection error: {e}")
 
-    def disconnect(self) -> bool:
-        self._status = ConnectionStatus.DISCONNECTED
-        self._user_id = None
-        self._user_name = None
-        self._user_email = None
-        self._account_id = None
-        self._cached_boards = {}
-        self._cached_items = {}
-        self._session = None
-        self._logger.info("Disconnected from Monday.com")
-        return True
-
-    def is_connected(self) -> bool:
-        return self._status == ConnectionStatus.CONNECTED
+    _disconnect_label = 'Monday.com'
+    _disconnect_resets = {"_user_id": None, "_user_name": None, "_user_email": None, "_account_id": None, "_cached_boards": dict, "_cached_items": dict, "_session": None}
 
     def get_status(self) -> IntegrationStatus:
         return self._build_status({
@@ -288,16 +278,10 @@ class MondayAdapter(BaseIntegrationAdapter):
             "cached_items": len(self._cached_items),
         })
 
-    def test_connection(self) -> bool:
-        try:
-            if not self.is_connected():
-                return False
-            query = "query { me { id } }"
-            result = self._graphql(query)
-            me = result.get("data", {}).get("me", {})
-            return "id" in me
-        except Exception:
-            return False
+    _probe_method = '_graphql'
+    _probe_args = ('query { me { id } }',)
+    _probe_path = ('data', 'me')
+    _probe_key = 'id'
 
     # ------------------------------------------------------------------
     # Boards
@@ -1170,10 +1154,3 @@ class MondayAdapter(BaseIntegrationAdapter):
             raise
         except Exception as e:
             raise self._handle_error(f"Request error: {e}")
-
-    def __repr__(self) -> str:
-        return (
-            f"<MondayAdapter name={self.config.name} "
-            f"status={self._status.value} "
-            f"user={self._user_name or 'unknown'}>"
-        )

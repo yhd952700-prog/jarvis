@@ -44,7 +44,7 @@ from .auth import (
 )
 
 logger = logging.getLogger(__name__)
-router = APIRouter(prefix="/v1/accounts", tags=["accounts"])
+router = APIRouter(prefix="/v1/accounts", tags=["accounts"], deprecated=True)
 
 #: 首启初始化在**进程内**串行：两个并发的首次注册请求若各自先写凭据，
 #: 后写者会覆盖先写者的密码；内核的单根判定只能保证"只建一个根"，
@@ -161,11 +161,6 @@ def _kernel_call(fn, *args, **kwargs):
 def _public_member(node: _accounts.AccountNode) -> Dict[str, Any]:
     """**不含** parent_id/depth/root_id —— 成员与根看到同一形状。"""
     return _accounts.public_member(node)
-
-
-def _require_scope(context: AccountContext, scope: str, *, code: str) -> None:
-    if not context.has_scope(scope):
-        raise deny(404, code, _accounts.NEUTRAL_NOT_FOUND_MESSAGE)
 
 
 def _credential_record(principal: str) -> Optional[Dict[str, Any]]:
@@ -1221,8 +1216,13 @@ def account_usage(
             principal, include_callers=True, owners=owners
         )
     # 成员：只看自己 Key 的额度消耗；响应里没有 by_actor（不暴露调用者）。
+    # 十六批：已归属行只认本人 membership 清单，被移出成员本人
+    # 甲 Space 行不进计数（space_guard 单权威）。
+    from .space_guard import viewer_visible_space_ids
+
     return usage_summary(
-        principal, include_callers=False, owners=(context.principal,)
+        principal, include_callers=False, owners=(context.principal,),
+        visible_space_ids=viewer_visible_space_ids(context),
     )
 
 
@@ -1268,6 +1268,8 @@ def account_usage_events(
                 "USAGE_TIME_INVALID",
                 "时间格式无效，请使用 ISO 8601（例如 2026-11-08T00:00:00Z）",
             ) from None
+    from .space_guard import viewer_visible_space_ids
+
     try:
         return usage_events(
             principal,
@@ -1280,6 +1282,7 @@ def account_usage_events(
             until=until,
             limit=limit,
             offset=offset,
+            visible_space_ids=viewer_visible_space_ids(context),
         )
     except ValueError:
         raise deny(
@@ -1292,18 +1295,3 @@ def account_usage_events(
 # --------------------------------------------------------------------------- #
 # 迁移（运维）
 # --------------------------------------------------------------------------- #
-
-@router.post("/migrate")
-def migrate(context: AccountContext = Depends(require_account_principal)) -> Dict[str, Any]:
-    if not context.is_root or context.standalone:
-        raise deny(404, _accounts.CODE_SUBTREE_DENIED, _accounts.NEUTRAL_NOT_FOUND_MESSAGE)
-    return _kernel_call(get_identity_manager().migrate_account_tree)
-
-
-@router.post("/migrate/rollback")
-def migrate_rollback(
-    context: AccountContext = Depends(require_account_principal)
-) -> Dict[str, Any]:
-    if not context.is_root or context.standalone:
-        raise deny(404, _accounts.CODE_SUBTREE_DENIED, _accounts.NEUTRAL_NOT_FOUND_MESSAGE)
-    return _kernel_call(get_identity_manager().rollback_account_tree)

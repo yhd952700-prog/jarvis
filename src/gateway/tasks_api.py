@@ -1,9 +1,8 @@
 """任务台账 HTTP 接口（``/v1/tasks*``）。
 
-为什么放在 ``src/gateway/`` 而不是直接用 ``src/api/tasks_api.py``
+为什么放在 ``src/gateway/``（旧 ``src/api`` 任务 scaffold 已删）
 ==============================================================
-``src/api/tasks_api.py`` 是 LEGACY 内存 scaffold（未被网关挂载，且
-``tests/test_api_extended.py`` 仍在导入它）。本模块是**真正挂在网关上的**
+旧 ``src/api`` 任务内存 scaffold 已删（backend-five11）。本模块是**真正挂在网关上的**
 任务台账接口：由 ``ai_management.router.include_router`` 编进既有的 ``/v1``
 路由，因此：
 
@@ -20,10 +19,12 @@
 * ``GET  /v1/tasks/{task_id}/runs``      执行记录（最新在前）
 * ``POST /v1/tasks/{task_id}/retry``     失败重试（委托现有 ``retry_task``）
 * ``POST /v1/tasks/{task_id}/takeover``  人工接管（执行中 409）
+* ``POST /v1/tasks/{task_id}/material-supplied`` 缺材料补齐解除受阻
 * ``POST /v1/tasks/{task_id}/subtasks``  新建子任务
 * ``PATCH /v1/tasks/{task_id}/subtasks/{step_key}``  改子任务（改名/改状态/改负责人）
 * ``DELETE /v1/tasks/{task_id}/subtasks/{step_key}`` 删子任务
-* ``POST /v1/tasks/batch``               批量改状态 / 批量派活 / 批量删除 / 批量移桶
+* ``PATCH /v1/tasks/{task_id}/priority``  改优先级（critical/high/medium/low）
+* ``POST /v1/tasks/batch``               批量改状态 / 批量派活 / 批量删除 / 批量移桶 / 批量改优先级
 * ``GET  /v1/tasks/ledger/status``       台账概览 + 落后自检（仅根账号）
 * ``POST /v1/tasks/ledger/migrate``      幂等迁移（仅根账号）
 * ``POST /v1/tasks/ledger/repair``       写穿透失败后的补偿（仅根账号）
@@ -38,8 +39,10 @@ from typing import Any, Callable, Dict, List, Optional
 from fastapi import APIRouter, Body, Depends, Header, HTTPException, Query
 from pydantic import BaseModel, Field
 
+from src.common.coded_error import CodedError
+
 from .idempotency import idempotent_response
-from .task_ledger import ALL_STATUSES, LedgerError, get_task_ledger
+from .task_ledger import ALL_STATUSES, PRIORITIES, LedgerError, get_task_ledger
 
 logger = logging.getLogger(__name__)
 
@@ -52,8 +55,26 @@ class RetryRequest(BaseModel):
     reason: Optional[str] = Field(default=None, max_length=500)
 
 
+class ReviewVote(BaseModel):
+    reviewer_id: str = Field(min_length=1, max_length=128)
+    score: Optional[int] = Field(default=None, ge=1, le=10)
+    passed: bool
+    reason: str = Field(min_length=1, max_length=2000)
+
+
+class ReviewRequest(BaseModel):
+    # author_id 已弃用为判定输入：作者以账本 assignee 服务端真值
+    # 为准（客户端自报可绕自审门）；字段保留仅兼容旧调用方。
+    author_id: str = Field(default="", max_length=128)
+    votes: List[ReviewVote] = Field(..., min_length=1, max_length=50)
+
+
 class TakeoverRequest(BaseModel):
     reason: Optional[str] = Field(default=None, max_length=500)
+
+
+class MaterialSuppliedRequest(BaseModel):
+    bot_id: str = Field(default="", max_length=128)
 
 
 class CreateSubtaskRequest(BaseModel):
@@ -76,12 +97,13 @@ class UpdateSubtaskRequest(BaseModel):
 
 class BatchTasksRequest(BaseModel):
     task_ids: List[str] = Field(..., min_length=1, max_length=200, description="要批量操作的任务 id")
-    action: str = Field(..., description="set_status（批量改状态）/ assign（批量派活）/ delete（批量删除）/ set_deferred（批量移桶：进行中 ↔ 以后再说）")
+    action: str = Field(..., description="set_status（批量改状态）/ assign（批量派活）/ delete（批量删除）/ set_deferred（批量移桶）/ set_priority（批量改优先级）")
     status: Optional[str] = Field(default=None, description="set_status 用：七态之一")
     assignee_type: Optional[str] = Field(default=None, description="assign 用：human/employee/agent")
     assignee_id: Optional[str] = Field(default=None)
     assignee_name: Optional[str] = Field(default=None)
     deferred: Optional[bool] = Field(default=None, description="set_deferred 用：true=移到以后再说，false=移回进行中")
+    priority: Optional[str] = Field(default=None, max_length=32, description="set_priority 用：critical/high/medium/low（别名 urgent/normal）")
 
 
 #: 台账七态 -> task.lifecycle event（吉祥物适配层映射见
@@ -124,6 +146,21 @@ def _emit_task_lifecycle(task_id: str, status: str, *, title: str = "",
         logger.warning("task lifecycle emit failed", exc_info=True)
 
 
+def _task_space_member_ok(viewer: Any, task: Dict[str, Any]) -> bool:
+    """任务 Space 成员门（backend-five10）：任务 space_id 非空时，
+    非 root 调用者须本人是该 Space 成员——owner 命中/自报省略
+    都不绕门（审批五六同口径）；root/内部调用不限域。判定故障
+    fail-closed。"""
+    from .ai_management import _as_viewer
+    from .space_guard import entity_space_member_ok
+
+    real = _as_viewer(viewer)
+    if real is None:
+        return True
+    return entity_space_member_ok(
+        real.principal, task.get("space_id"), is_root=real.is_root)
+
+
 def _visible_task_or_none(ledger, viewer: Any, task_id: str) -> Optional[Dict[str, Any]]:
     """可见性收敛的单条取任务：不可见与不存在都返回 None（不抛 404，批量汇总用）。"""
     task = ledger.get_task(task_id)
@@ -133,6 +170,8 @@ def _visible_task_or_none(ledger, viewer: Any, task_id: str) -> Optional[Dict[st
 
     real = _as_viewer(viewer)
     if real is not None and not real.sees(task):
+        return None
+    if not _task_space_member_ok(viewer, task):
         return None
     return task
 
@@ -149,8 +188,7 @@ def _no_viewer() -> None:  # pragma: no cover - 仅在没有鉴权依赖时兜�
     return None
 
 
-def _http_from_ledger(exc: LedgerError) -> HTTPException:
-    return HTTPException(status_code=exc.status_code, detail=exc.detail())
+_http_from_ledger = CodedError.http_exception
 
 
 def _http_from_goal(exc: BaseException) -> HTTPException:
@@ -200,6 +238,11 @@ def _require_visible(ledger, viewer: Any, task_id: str) -> Dict[str, Any]:
 def _require_visible_space(ledger, viewer: Any, task_id: str, space_id) -> Dict[str, Any]:
     """fullaudit-F3：可见性 + Space 上下文双门；跨 Space 与不存在同形 404。"""
     task = _require_visible(ledger, viewer, task_id)
+    if not _task_space_member_ok(viewer, task):
+        raise HTTPException(
+            status_code=404,
+            detail={"code": "task_not_found", "message": f"任务不存在：{task_id}"},
+        )
     if space_id and task.get("space_id") != space_id:
         raise HTTPException(
             status_code=404,
@@ -292,6 +335,7 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
         assignee_name: Optional[str] = Query(default=None),
         goal_id: Optional[str] = Query(default=None),
         deferred: Optional[bool] = Query(default=None, description="true=只看以后再说，false=只看进行中"),
+        priority: Optional[str] = Query(default=None, max_length=32, description="按优先级过滤 critical/high/medium/low"),
         limit: int = Query(default=20, ge=1, le=200),
         offset: int = Query(default=0, ge=0),
         sort_by: str = Query(default="created_at"),
@@ -321,6 +365,9 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
             if owners is not None and not store.get_space(space_id, owners):
                 raise HTTPException(404, detail={"code": "company_or_space_not_found", "message": "找不到该 Space"})
             _ledger().backfill_space_ids()
+        from .ai_management import _as_viewer as _av2
+        from .space_guard import viewer_visible_space_ids
+        _visible_spaces = viewer_visible_space_ids(_av2(viewer))
         try:
             result = _ledger().list_tasks(
                 status=status,
@@ -330,9 +377,11 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
                 goal_id=goal_id,
                 owners=_owners_for(viewer),
                 deferred=deferred,
+                priority=priority,
                 limit=limit,
                 offset=offset,
                 space_id=space_id,
+                visible_space_ids=_visible_spaces,
                 sort_by=sort_by,
                 sort_order=sort_order,
             )
@@ -351,7 +400,7 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
         viewer: Any = Depends(dependency),
     ) -> Dict[str, Any]:
         ledger = _ledger()
-        _task = _require_visible(ledger, viewer, task_id)
+        _task = _require_visible_space(ledger, viewer, task_id, space_id)
         if space_id and _task.get("space_id") != space_id:
             # 跨 Space 单查与不存在同形 404（既有口径，不泄露存在性）。
             raise HTTPException(
@@ -477,6 +526,134 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
             "task": ledger.get_task(task_id),
         }
 
+    @router.post("/{task_id}/review")
+    def review_task_endpoint(
+        task_id: str,
+        req: ReviewRequest = Body(...),
+        space_id: Optional[str] = Query(default=None, max_length=128),
+        viewer: Any = Depends(dependency),
+    ) -> Dict[str, Any]:
+        """Peer-review verdict (V4): TS review core judges, ledger applies.
+
+        Judgement lives only in sidecar/src/review-debate.ts
+        (Agno judge aggregation + CrewAI guardrail contract form);
+        sidecar unavailable fails closed 503 and the task stays
+        reviewing -- never a fabricated pass. Review is a quality
+        gate, not approval: sensitive actions still always-ask.
+        """
+        from src.dual_engine.computer import SidecarUnavailableError
+        from src.dual_engine.review_debate import (
+            ReviewDebateContractError,
+            default_client,
+        )
+
+        ledger = _ledger()
+        task = _require_visible_space(ledger, viewer, task_id, space_id)
+        task_space = str(task.get("space_id") or "")
+        if not task_space:
+            raise HTTPException(
+                status_code=409,
+                detail={"code": "task_space_missing",
+                        "message": "任务未绑定 Space，不能审查"},
+            )
+        # 独立性强制门在账本（唯一实现）：判定前预检自审/跨
+        # Space 审查者/非 reviewing，拒绝零副作用、不烧判定核；
+        # author 取账本 assignee 真值，绝不信客户端自报。
+        reviewers = [vote.reviewer_id for vote in req.votes]
+        try:
+            ledger.assert_review_independence(
+                task_id, space_id=task_space, reviewers=reviewers)
+        except LedgerError as exc:
+            raise _http_from_ledger(exc) from exc
+        author_id = str((task.get("assignee") or {}).get("id") or "")
+        try:
+            outcome = default_client().call(
+                "judge_stats", task_space,
+                {
+                    "author_id": author_id,
+                    "votes": [vote.model_dump() for vote in req.votes],
+                },
+            )
+        except SidecarUnavailableError as exc:
+            raise HTTPException(
+                status_code=503,
+                detail={"code": "review_core_unavailable",
+                        "message": f"审查判定核不可用，任务保持待审核：{exc}"},
+            ) from exc
+        except ReviewDebateContractError as exc:
+            raise HTTPException(
+                status_code=400,
+                detail={"code": "review_refused", "message": str(exc)},
+            ) from exc
+        try:
+            updated = ledger.record_review_verdict(
+                task_id, space_id=task_space,
+                verdict=str(outcome.get("verdict") or ""),
+                reviewers=[str(r) for r in outcome.get("reviewers", [])],
+                detail={
+                    "pass_rate": outcome.get("pass_rate"),
+                    "avg_score": outcome.get("avg_score"),
+                    "std_dev_score": outcome.get("std_dev_score"),
+                    "count": outcome.get("count"),
+                },
+            )
+        except LedgerError as exc:
+            raise _http_from_ledger(exc) from exc
+        _emit_task_lifecycle(
+            task_id, str(updated.get("status") or ""),
+            title=str(task.get("title") or ""),
+            assignee=task.get("assignee"),
+            event="review_verdict")
+        response: Dict[str, Any] = {
+            "task_id": task_id, "review": outcome, "task": updated,
+            "review_approval": updated.get("review_approval")}
+        if str(outcome.get("verdict") or "") == "escalate":
+            # escalate/human_hold 汇入 workflow_approvals 既有审批面
+            # （单一审批权威）；建卡失败如实回错误字段，任务保持
+            # reviewing+human_hold，不造假已汇入。
+            from .ai_management import _as_viewer, default_account_id
+            from .review_orchestration import escalate_to_approval
+
+            real = _as_viewer(viewer)
+            owner = str(task.get("owner_account_id") or "") or (
+                real.principal if real is not None
+                else default_account_id())
+            try:
+                card = escalate_to_approval(
+                    task_id, ledger=ledger, owner_account_id=owner,
+                    submitted_by=real.principal if real is not None else "",
+                    detail={"reviewers": outcome.get("reviewers", [])})
+                response["approval"] = {
+                    "approval_id": card.get("approval_id"),
+                    "kind": card.get("kind"), "status": card.get("status")}
+            except Exception as exc:  # noqa: BLE001 - 如实回错不造假
+                logger.warning("review escalate approval failed",
+                               exc_info=True)
+                response["approval_error"] = f"{type(exc).__name__}: {exc}"
+        return response
+
+    @router.post("/{task_id}/review/assign")
+    def assign_reviewer_endpoint(
+        task_id: str,
+        space_id: Optional[str] = Query(default=None, max_length=128),
+        viewer: Any = Depends(dependency),
+    ) -> Dict[str, Any]:
+        """自动选同 Space 非作者审查 Bot 派活（进 reviewing 时的编排）。
+
+        无可用审查者如实 assigned=False 停 reviewing，不造假通过；
+        跨 Space 中性 404（可见性+Space 双门在前）。
+        """
+        from .review_orchestration import assign_reviewer
+
+        ledger = _ledger()
+        _require_visible_space(ledger, viewer, task_id, space_id)
+        try:
+            result = assign_reviewer(task_id, ledger=ledger)
+        except LedgerError as exc:
+            raise _http_from_ledger(exc) from exc
+        return {"task_id": task_id, "review_assignment": result,
+                "task": ledger.get_task(task_id)}
+
     @router.post("/{task_id}/takeover")
     def takeover_task(
         task_id: str,
@@ -503,6 +680,59 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
         except LedgerError as exc:
             raise _http_from_ledger(exc) from exc
         return {"task": task}
+
+    @router.patch("/{task_id}/priority")
+    def set_task_priority(
+        task_id: str,
+        req: Dict[str, Any] = Body(...),
+        space_id: Optional[str] = Query(default=None, max_length=128),
+        viewer: Any = Depends(dependency),
+    ) -> Dict[str, Any]:
+        """改任务优先级：重要先做的调度输入。
+
+        Space 门沿既有口径：可见性 + Space 成员双门，跨 Space
+        与不存在同形 404；非法档位 400 不落盘。
+        """
+        from .ai_management import _as_viewer
+
+        ledger = _ledger()
+        _require_visible_space(ledger, viewer, task_id, space_id)
+        real = _as_viewer(viewer)
+        try:
+            task = ledger.set_priority(
+                task_id, priority=req.get("priority"),
+                actor=real.principal if real is not None else "")
+        except LedgerError as exc:
+            raise _http_from_ledger(exc) from exc
+        return {"task": task}
+
+    @router.post("/{task_id}/material-supplied")
+    def material_supplied_task(
+        task_id: str,
+        req: Optional[MaterialSuppliedRequest] = Body(default=None),
+        viewer: Any = Depends(dependency),
+    ) -> Dict[str, Any]:
+        """缺材料补齐：解除 waiting_material 受阻（正式任务面）。
+
+        自旧 ``/v1/a2b/tasks/{id}/material-supplied`` 迁移
+        （2026-12-20 api196 剩余 7）：受阻记录以 task_id 为键、
+        未必在台账内，故不做台账可见性门；仍须操作员身份，
+        解除逻辑唯一走 ``a2b.resolve_missing_material`` 单权威，
+        无在等记录如实回 not_waiting 不冒充。
+        """
+        from .ai_management import _as_viewer
+        from .a2b import resolve_missing_material
+
+        body = req or MaterialSuppliedRequest()
+        real = _as_viewer(viewer)
+        if real is None:
+            raise HTTPException(
+                status_code=401,
+                detail={"code": "principal_required",
+                        "message": "补材料需要操作员身份"},
+            )
+        return resolve_missing_material(
+            task_id, owner=real.principal, bot_id=body.bot_id)
 
     # ── 手动子任务 ────────────────────────────────────────────
 
@@ -621,10 +851,10 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
         from .ai_management import _as_viewer
 
         action = str(req.action or "").strip()
-        if action not in ("set_status", "assign", "delete", "set_deferred"):
+        if action not in ("set_status", "assign", "delete", "set_deferred", "set_priority"):
             raise HTTPException(
                 status_code=400,
-                detail={"code": "invalid_batch_action", "message": "action 只能是 set_status / assign / delete / set_deferred"},
+                detail={"code": "invalid_batch_action", "message": "action 只能是 set_status / assign / delete / set_deferred / set_priority"},
             )
         if action == "set_status":
             if req.status is None or str(req.status).strip().lower() not in ALL_STATUSES:
@@ -637,6 +867,15 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
                 status_code=400,
                 detail={"code": "deferred_required", "message": "批量移桶要指定 deferred（true=以后再说，false=进行中）"},
             )
+        if action == "set_priority":
+            from src.common.task_priority import normalize_priority
+
+            if normalize_priority(req.priority) is None:
+                raise HTTPException(
+                    status_code=400,
+                    detail={"code": "invalid_priority",
+                            "message": f"未知优先级：{req.priority}；可选 {', '.join(PRIORITIES)}"},
+                )
         if action == "assign" and not (req.assignee_id or req.assignee_name):
             raise HTTPException(
                 status_code=400,
@@ -660,6 +899,27 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
                     ledger.set_task_status(
                         task_id, status=new_status, actor=actor
                     )
+                    if new_status == "reviewing":
+                        # 进 reviewing 自动选审查 Bot 派活；无可用者
+                        # 如实停 reviewing（结果随批量项回），不造假。
+                        from .review_orchestration import assign_reviewer
+
+                        try:
+                            assignment = assign_reviewer(
+                                task_id, ledger=ledger)
+                        except Exception as exc:  # noqa: BLE001
+                            assignment = {
+                                "assigned": False,
+                                "reason": "assign_failed",
+                                "message": f"{type(exc).__name__}: {exc}"}
+                        results.append({
+                            "task_id": task_id, "status": "ok",
+                            "review_assignment": assignment})
+                        _emit_task_lifecycle(
+                            task_id, new_status,
+                            title=str(task.get("title") or ""),
+                            assignee=task.get("assignee"))
+                        continue
                     _emit_task_lifecycle(
                         task_id, new_status,
                         title=str(task.get("title") or ""),
@@ -683,6 +943,10 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
                 elif action == "set_deferred":
                     ledger.set_deferred(
                         task_id, deferred=bool(req.deferred), actor=actor
+                    )
+                elif action == "set_priority":
+                    ledger.set_priority(
+                        task_id, priority=req.priority, actor=actor
                     )
                 else:
                     summary = ledger.delete_task(task_id)

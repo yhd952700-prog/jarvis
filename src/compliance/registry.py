@@ -15,6 +15,8 @@ from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any, Callable, Optional
 
+from src.common.listeners import ListenerRegistryMixin
+
 
 # ---------------------------------------------------------------------------
 # Enums
@@ -157,7 +159,7 @@ class DashboardData:
 # ---------------------------------------------------------------------------
 
 
-class ComplianceRegistry:
+class ComplianceRegistry(ListenerRegistryMixin):
     """Central registry for all compliance frameworks and controls.
 
     Provides cross-framework control mapping, unified status tracking,
@@ -176,15 +178,22 @@ class ComplianceRegistry:
 
     # ---- Framework Registration ----
 
+    def _set_framework(
+        self, framework: ComplianceFramework, *, active: bool
+    ) -> None:
+        """框架开关唯一判定（backend-five25）：register/unregister
+        此前逐字复制状态+活动日志。"""
+        self._frameworks[framework] = active
+        action = "framework_registered" if active else "framework_unregistered"
+        self._log_activity(action, {"framework": framework.value})
+
     def register_framework(self, framework: ComplianceFramework) -> None:
         """Register a compliance framework as active."""
-        self._frameworks[framework] = True
-        self._log_activity("framework_registered", {"framework": framework.value})
+        self._set_framework(framework, active=True)
 
     def unregister_framework(self, framework: ComplianceFramework) -> None:
         """Unregister a compliance framework."""
-        self._frameworks[framework] = False
-        self._log_activity("framework_unregistered", {"framework": framework.value})
+        self._set_framework(framework, active=False)
 
     def is_framework_active(self, framework: ComplianceFramework) -> bool:
         """Check if a framework is active."""
@@ -631,14 +640,6 @@ class ComplianceRegistry:
     def add_listener(self, callback: Callable[[dict[str, Any]], None]) -> None:
         """Add a listener for compliance events."""
         self._listeners.append(callback)
-
-    def remove_listener(self, callback: Callable[[dict[str, Any]], None]) -> bool:
-        """Remove a listener. Returns True if found."""
-        try:
-            self._listeners.remove(callback)
-            return True
-        except ValueError:
-            return False
 
     def get_activity_log(self, limit: int = 50) -> list[dict[str, Any]]:
         """Get recent activity log entries."""

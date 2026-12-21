@@ -148,7 +148,7 @@ def create_models(inst: e2e.Instance, tokens: Dict[str, str]) -> Dict[str, str]:
     model_ids: Dict[str, str] = {}
     for index, principal in enumerate(PRINCIPALS, start=1):
         status, body = e2e.request(
-            "POST", inst.base + "/v1/models",
+            "POST", inst.base + "/api/v2/model-hub/catalog",
             {
                 "name": f"scale-{principal}-key",
                 "provider": "mock",
@@ -530,7 +530,7 @@ def http_view(
 
     view["models"] = {}
     for principal in PRINCIPALS:
-        status, body = e2e.request("GET", inst.base + "/v1/models", token=tokens[principal])
+        status, body = e2e.request("GET", inst.base + "/api/v2/model-hub/catalog", token=tokens[principal])
         view["models"][principal] = sorted(
             f"{item.get('name')}:{item.get('api_key_status')}"
             for item in body.get("models") or []

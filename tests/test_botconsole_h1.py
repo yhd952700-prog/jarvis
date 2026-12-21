@@ -14,7 +14,8 @@ from fastapi.testclient import TestClient
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 INDEX = (ROOT / "ui2-workbench" / "index.html").read_text(encoding="utf-8")
-ADAPTER = (ROOT / "ui2-workbench" / "adapter.js").read_text(encoding="utf-8")
+from _ui2_adapter import adapter_text as _adapter_text
+ADAPTER = _adapter_text()  # index 内嵌段（F-02 旧 fork 已删）
 
 PNG_1PX = bytes.fromhex(
     "89504e470d0a1a0a0000000d4948445200000001000000010806000000"
@@ -23,7 +24,9 @@ PNG_1PX = bytes.fromhex(
 
 
 class RealImageDesktopBackend:
-    """真图后端替身：screenshot 回真 PNG 字节（非 Fake* 命名）。"""
+    """真图后端替身：screenshot 回真 PNG 字节，显式 is_real_backend。"""
+
+    is_real_backend = True
 
     def screenshot(self):
         return PNG_1PX
@@ -52,10 +55,16 @@ def _client(tmp_path, backend_factory):
     from src.gateway.ai_management import GoalViewer
     from src.gateway.desktop_control import build_router
 
+    from src.computer.lease import ComputerLeaseRegistry
+
+    registry = ComputerLeaseRegistry(str(tmp_path / "leases.db"))
+    registry.set_space_desktop_enabled("space-test", True,
+                                       company_id="co-test")
     svc = DesktopSessionService(
         whitelist_check=lambda bot, tool: True,
         backend_factory=backend_factory,
         lock_root=tmp_path,
+        computer_registry=registry,
     )
     owner = GoalViewer(principal="root", subtree=("root",), is_root=True)
     app = FastAPI()
@@ -64,29 +73,30 @@ def _client(tmp_path, backend_factory):
 
 
 def test_desktop_screen_fake_backend_honest_409(tmp_path):
-    from src.ai.desktop_control.fake_backend import (
-        FakeBrowserBackend, FakeDesktopBackend)
+    from src.computer.backends.fake import FakeComputerBackend
 
-    c, _ = _client(tmp_path, lambda: (FakeDesktopBackend(), FakeBrowserBackend()))
+    c, _ = _client(tmp_path, lambda: (FakeComputerBackend(), FakeComputerBackend()))
     sid = c.post("/v1/desktop-control/sessions",
-                 json={"bot_key": "bot-1"}).json()["session"]["session_id"]
+                 json={"bot_key": "bot-1", "space_id": "space-test",
+                       "company_id": "co-test"}).json()["session"]["session_id"]
     r = c.get(f"/v1/desktop-control/sessions/{sid}/screen")
     assert r.status_code == 409
     assert r.json()["detail"]["code"] == "screen_unavailable"
     assert "不显示假画面" in r.json()["detail"]["message"]
     # session_status 带 backend 真假标记
     sess = c.get(f"/v1/desktop-control/sessions/{sid}").json()["session"]
-    assert sess["desktop_backend"] == "FakeDesktopBackend"
+    assert sess["desktop_backend"] == "FakeComputerBackend"
     assert sess["desktop_backend_real"] is False
     assert sess["browser_backend_real"] is False
 
 
 def test_desktop_screen_real_image_bytes(tmp_path):
-    from src.ai.desktop_control.fake_backend import FakeBrowserBackend
+    from src.computer.backends.fake import FakeComputerBackend
 
-    c, _ = _client(tmp_path, lambda: (RealImageDesktopBackend(), FakeBrowserBackend()))
+    c, _ = _client(tmp_path, lambda: (RealImageDesktopBackend(), FakeComputerBackend()))
     sid = c.post("/v1/desktop-control/sessions",
-                 json={"bot_key": "bot-1"}).json()["session"]["session_id"]
+                 json={"bot_key": "bot-1", "space_id": "space-test",
+                       "company_id": "co-test"}).json()["session"]["session_id"]
     r = c.get(f"/v1/desktop-control/sessions/{sid}/screen")
     assert r.status_code == 200
     assert r.headers["content-type"].startswith("image/png")
@@ -95,13 +105,12 @@ def test_desktop_screen_real_image_bytes(tmp_path):
 
 
 def test_bot_computer_summary_terminal_honest(tmp_path):
-    from src.ai.desktop_control.fake_backend import (
-        FakeBrowserBackend, FakeDesktopBackend)
+    from src.computer.backends.fake import FakeComputerBackend
     from src.ai.tools.browser_tools import close_all_bot_sessions
 
     close_all_bot_sessions()
-    c, _ = _client(tmp_path, lambda: (FakeDesktopBackend(), FakeBrowserBackend()))
-    c.post("/v1/desktop-control/sessions", json={"bot_key": "bot-9"})
+    c, _ = _client(tmp_path, lambda: (FakeComputerBackend(), FakeComputerBackend()))
+    c.post("/v1/desktop-control/sessions", json={"bot_key": "bot-9", "space_id": "space-test", "company_id": "co-test"})
     body = c.get("/v1/desktop-control/bots/bot-9/computer").json()
     assert body["bot_key"] == "bot-9"
     assert len(body["desktop_sessions"]) == 1
@@ -201,22 +210,31 @@ def test_adapter_h1_endpoints_exported():
     ):
         assert path in ADAPTER, path
     for name in (
-        "computerSummary", "startDesktopSession", "desktopScreenUrl",
-        "browserNavigate", "browserClose", "browserScreenUrl",
-        "artifactDownloadUrl", "artifactText",
+        "computerSummary", "desktopOpen", "desktopScreen",
+        "browserNavigate", "browserClose", "browserScreen",
+        "readFileContent", "downloadFile",
     ):
         assert f"{name}: {name}" in ADAPTER, name
+    # Duplicate download channel deleted (fe3): downloadFile is single.
+    assert "artifactDownloadUrl" not in ADAPTER
+    # fe25 单权威：无 Space 门的旧桌面通道整删，不得回潮
+    for gone in ("startDesktopSession", "desktopScreenUrl",
+                 "browserScreenUrl"):
+        assert gone not in ADAPTER, gone
 
 
 def test_frontend_computer_and_results_wiring():
     # 段界定到 botconsole 本 script:其后 B/C 组尾段脚本含推送 SW
     # 注册 URL(/v1/push/sw.js,单接缝唯一例外),不属本段
     g1 = INDEX.split('id="botconsole-g1-js"', 1)[1].split('</script>', 1)[0]
+    # Computer surface is the computer island (batch2B); results are
+    # the files island (fe3). Old string markers must stay deleted.
     for marker in (
-        "浏览器画面(真截图)", "打开网页", "关闭浏览器", "启动桌面会话",
-        "刷新画面", "art-view", "art-dl", "browser-open",
+        "renderFilesIsland", "readFileContent", "downloadFile",
         "派工已真阻断", "不放假画面",
     ):
         assert marker in g1, marker
+    for gone in ("art-view", "art-dl", "resultsHTML", "browser-open"):
+        assert gone not in g1, gone
     # 页面零后端路径字符串（adapter 单接缝口径不变）
     assert "/v1/" not in g1 and "/api/v2/" not in g1

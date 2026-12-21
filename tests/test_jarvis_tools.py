@@ -361,9 +361,10 @@ def test_chat_tool_loop_terminates_at_max_rounds():
     p = AlwaysToolProvider()
     a = make_assistant(name="tool-maxround", provider=p)
     result = a.chat("查状态")
-    # 最终回复是最后一次工具调用 JSON（诚实返回，不伪造成功文本）
+    # 第七批分片A 单管线收敛：与流式同口径，MAX_TOOL_ROUNDS 次工具执行
+    # + 末轮强制纯文本生成（旧非流式末轮把工具 JSON 当回复已退役）。
     assert result["status"] == "completed"
-    assert p.calls == lh_module.MAX_TOOL_ROUNDS
+    assert p.calls == lh_module.MAX_TOOL_ROUNDS + 1
 
 
 # ---------------------------------------------------------------------- #

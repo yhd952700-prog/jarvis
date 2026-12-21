@@ -1,7 +1,9 @@
 """V2(c)：Web Push——加密往返、开关口径、订阅门禁、失效清理、JWT 验签。
 
-2026-12-17 替换审计 16 类：默认后端 pywebpush，legacy 手写实现保留
-一版回退；本文件含新旧影子对拍（双向交叉解密 + VAPID 头一致性）。
+2026-12-17 替换审计 16 类默认后端 pywebpush；2026-12-19 全球扩展
+第十一批分片 A 删除保留一版的 legacy 手写实现，pywebpush/py-vapid/
+http-ece 为唯一权威（等价/负测见
+tests/test_pywebpush_sole_authority_equivalence.py）。
 """
 
 from __future__ import annotations
@@ -49,7 +51,8 @@ def test_encrypt_decrypt_roundtrip():
 
 
 def test_vapid_jwt_verifies_with_public_key():
-    token = webpush._vapid_jwt("https://push.example.com")
+    header = webpush._vapid_authorization("https://push.example.com")
+    token = header[len("vapid t="):].partition(",")[0]
     head_b64, claims_b64, sig_b64 = token.split(".")
     decode = lambda s: base64.urlsafe_b64decode(s + "=" * (-len(s) % 4))
     claims = json.loads(decode(claims_b64))
@@ -127,7 +130,7 @@ def test_account_isolation():
     assert hits == ["https://fcm.googleapis.com/fcm/send/abc"]
 
 
-# ── 替换审计 16 类：pywebpush 默认后端 + legacy 回退 + 影子对拍 ──────────
+# ── pywebpush 唯一后端（旧手写 legacy 已删） ─────────────────────────────
 
 
 def test_default_backend_is_pywebpush(monkeypatch):
@@ -136,60 +139,50 @@ def test_default_backend_is_pywebpush(monkeypatch):
     assert webpush.push_status("owner1")["backend"] == "pywebpush"
 
 
-def test_shadow_cross_decrypt_new_and_legacy():
-    """影子对拍：新加密→旧解密、旧加密→新解密，双向都须还原明文。"""
+def test_encrypt_header_shape_and_roundtrip():
+    """aes128gcm 头同构：salt 16B + rs=4096 + idlen=65（未压缩点）。"""
     ua_key, sub = _ua_subscription()
     payload = json.dumps(webpush.REMINDER_PUSH, ensure_ascii=False).encode()
     p256dh, auth = sub["keys"]["p256dh"], sub["keys"]["auth"]
 
-    new_body = webpush._encrypt_payload_pywebpush(
-        payload, sub["endpoint"], p256dh, auth
-    )
-    assert webpush.REMINDER_PUSH["body"].encode() not in new_body
-    assert webpush._decrypt_payload_legacy(new_body, ua_key, auth) == payload
-    assert webpush.decrypt_payload(new_body, ua_key, auth) == payload
+    body = webpush._encrypt_payload_pywebpush(payload, sub["endpoint"], p256dh, auth)
+    assert webpush.REMINDER_PUSH["body"].encode() not in body
+    assert webpush.decrypt_payload(body, ua_key, auth) == payload
 
-    old_body = webpush._encrypt_payload_legacy(payload, p256dh, auth)
-    assert webpush.decrypt_payload(old_body, ua_key, auth) == payload
-    assert webpush._decrypt_payload_legacy(old_body, ua_key, auth) == payload
-
-    # aes128gcm 头同构：salt 16B + rs=4096 + idlen=65（未压缩点）
     import struct
 
-    for body in (new_body, old_body):
-        assert struct.unpack(">I", body[16:20])[0] == 4096
-        assert body[20] == 65
-        assert len(body) == len(new_body)
+    assert struct.unpack(">I", body[16:20])[0] == 4096
+    assert body[20] == 65
 
 
-def test_vapid_authorization_both_backends_same_key():
-    """两路 Authorization 的 k 都是存量 VAPID 公钥，JWT 都能验签。"""
+def test_vapid_authorization_same_key():
+    """Authorization 的 k 是存量 VAPID 公钥，JWT 能验签。"""
 
     def decode(s):
         return base64.urlsafe_b64decode(s + "=" * (-len(s) % 4))
+
     public = serialization.load_pem_private_key(
         webpush._key_path().read_bytes()
         if webpush._key_path().is_file()
         else _seed_vapid_key(),
         password=None,
     ).public_key()
-    for backend in (webpush.BACKEND_PYWEBPUSH, webpush.BACKEND_LEGACY):
-        header = webpush._vapid_authorization("https://push.example.com", backend)
-        assert header.startswith("vapid t=")
-        token, _, k = header[len("vapid t="):].partition(",")
-        k = k.strip().removeprefix("k=")
-        assert k == webpush.vapid_public_key()  # 存量订阅无需重订
-        head_b64, claims_b64, sig_b64 = token.split(".")
-        claims = json.loads(decode(claims_b64))
-        assert claims["aud"] == "https://push.example.com"
-        assert claims["sub"] == webpush.vapid_subject()
-        raw_sig = decode(sig_b64)
-        r, s = int.from_bytes(raw_sig[:32], "big"), int.from_bytes(raw_sig[32:], "big")
-        public.verify(
-            encode_dss_signature(r, s),
-            f"{head_b64}.{claims_b64}".encode(),
-            ec.ECDSA(hashes.SHA256()),
-        )
+    header = webpush._vapid_authorization("https://push.example.com")
+    assert header.startswith("vapid t=")
+    token, _, k = header[len("vapid t="):].partition(",")
+    k = k.strip().removeprefix("k=")
+    assert k == webpush.vapid_public_key()  # 存量订阅无需重订
+    head_b64, claims_b64, sig_b64 = token.split(".")
+    claims = json.loads(decode(claims_b64))
+    assert claims["aud"] == "https://push.example.com"
+    assert claims["sub"] == webpush.vapid_subject()
+    raw_sig = decode(sig_b64)
+    r, s = int.from_bytes(raw_sig[:32], "big"), int.from_bytes(raw_sig[32:], "big")
+    public.verify(
+        encode_dss_signature(r, s),
+        f"{head_b64}.{claims_b64}".encode(),
+        ec.ECDSA(hashes.SHA256()),
+    )
 
 
 def _seed_vapid_key() -> bytes:
@@ -197,12 +190,12 @@ def _seed_vapid_key() -> bytes:
     return webpush._key_path().read_bytes()
 
 
-def test_legacy_backend_flag_send_flow(monkeypatch):
-    """flag 回退：legacy 路径发送全流程与旧口径一致（含 ", k=" 格式）。"""
+def test_legacy_backend_flag_no_longer_switches(monkeypatch):
+    """旧 flag 已删：设 legacy 只告警，发送仍走 pywebpush 全流程。"""
     monkeypatch.setenv(webpush.BACKEND_ENV, "legacy")
-    assert webpush.push_backend() == webpush.BACKEND_LEGACY
+    assert webpush.push_backend() == webpush.BACKEND_PYWEBPUSH
     webpush.set_push_enabled(True)
-    assert webpush.push_status("owner1")["backend"] == "legacy"
+    assert webpush.push_status("owner1")["backend"] == "pywebpush"
     ua_key, sub = _ua_subscription()
     webpush.add_subscription("owner1", sub)
     seen = {}
@@ -213,8 +206,8 @@ def test_legacy_backend_flag_send_flow(monkeypatch):
 
     result = webpush.send_push(webpush.REMINDER_PUSH, account="owner1", poster=poster)
     assert result["sent"] == 1
-    assert ", k=" in seen["headers"]["Authorization"]
-    plain = webpush._decrypt_payload_legacy(seen["body"], ua_key, sub["keys"]["auth"])
+    assert ",k=" in seen["headers"]["Authorization"]
+    plain = webpush.decrypt_payload(seen["body"], ua_key, sub["keys"]["auth"])
     assert json.loads(plain.decode()) == webpush.REMINDER_PUSH
 
 
@@ -243,9 +236,10 @@ def test_vapid_subject_env_injection(monkeypatch):
 
 
 def test_vapid_jwt_carries_env_subject(monkeypatch):
-    """env 设的联系方式真的进 JWT sub（legacy 路径可解码核对）。"""
+    """env 设的联系方式真的进 JWT sub（Authorization 头可解码核对）。"""
     monkeypatch.setenv(webpush.VAPID_SUBJECT_ENV, "ops@example.org")
-    token = webpush._vapid_jwt_legacy("https://push.example.com")
+    header = webpush._vapid_authorization("https://push.example.com")
+    token = header[len("vapid t="):].partition(",")[0]
     claims_b64 = token.split(".")[1]
     claims = json.loads(
         base64.urlsafe_b64decode(claims_b64 + "=" * (-len(claims_b64) % 4))

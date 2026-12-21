@@ -15,6 +15,60 @@ from datetime import datetime
 from enum import Enum
 from typing import Any, Dict, List, Optional
 
+# Benchmark judgement (list filtering/order/pagination,
+# compare best/fastest/winner, report aggregation,
+# baseline presence) is the TypeScript core's sole
+# authority (sidecar/src/benchmark-judgement.ts, IPC
+# benchmark.judgement); this module is the adapter: run
+# registry, baseline mutation, timestamps and rendering
+# stay Python, only typed facts cross IPC (type/status
+# enum strings, score/duration numbers, started_at code
+# points, presence booleans, indices -- never a run id,
+# name, metrics, description, user text or credential).
+# Core unavailable fails closed: the call raises, no
+# benchmark verdict is fabricated.
+
+
+def _num_fact(value: Any) -> Any:
+    """Typed IPC fact for a Python float (inf/nan marked)."""
+    number = float(value)
+    if number != number:
+        return {"special": "nan"}
+    if number == float("inf"):
+        return {"special": "inf"}
+    if number == float("-inf"):
+        return {"special": "-inf"}
+    return number
+
+
+def _num_out(value: Any) -> Any:
+    if isinstance(value, dict):
+        return {"nan": float("nan"), "inf": float("inf"),
+                "-inf": float("-inf"), "int-zero": 0}[value["special"]]
+    return float(value)
+
+
+def _call(method: str, params: dict) -> dict:
+    from src.dual_engine.benchmark_judgement import GLOBAL_SPACE, default_client
+
+    return default_client().call(method, GLOBAL_SPACE, params)
+
+
+def _run_fact(run: BenchmarkRun) -> dict:
+    started = run.started_at or ""
+    return {
+        "type": run.benchmark_type.value,
+        "status": run.status.value,
+        "started": [ord(ch) for ch in started]
+        if isinstance(started, str) else [],
+        "score": _num_fact(run.score),
+        "duration": _num_fact(run.duration_ms),
+    }
+
+
+def _filter_fact(value: Any) -> tuple:
+    return (bool(value), value if isinstance(value, str) else None)
+
 
 class BenchmarkStatus(str, Enum):
     """Benchmark run status."""
@@ -58,7 +112,7 @@ class BenchmarkManager:
     A fake score is worse than a missing feature, so ``run_benchmark`` now
     fails explicitly and the listing surfaces only runs that actually exist
     (none, unless a runner registers them). The real evaluation machinery
-    lives in ``src/evaluation/benchmark_runner.py`` and
+    lives in ``src/evaluation/golden_regression.py`` and
     ``src/benchmarks/sizing.py``; neither is driven by this argparse surface.
     """
 
@@ -85,7 +139,7 @@ class BenchmarkManager:
             "`benchmark run` is not implemented: this CLI has no wired "
             "benchmark harness (no dataset, no eval function, no target model). "
             "The old scores were derived from hash(name), not measured. Use "
-            "src/evaluation/benchmark_runner.py or src/benchmarks/sizing.py "
+            "src/evaluation/golden_regression.py or src/benchmarks/sizing.py "
             "directly for real benchmarking."
         )
 
@@ -108,29 +162,33 @@ class BenchmarkManager:
             Dict with paginated benchmark list.
         """
         runs = list(self._runs.values())
-        if benchmark_type:
-            runs = [r for r in runs if r.benchmark_type.value == benchmark_type]
-        if status:
-            runs = [r for r in runs if r.status.value == status]
-        runs.sort(key=lambda r: r.started_at or "", reverse=True)
-        total = len(runs)
-        runs = runs[offset: offset + limit]
+        type_truthy, type_filter = _filter_fact(benchmark_type)
+        status_truthy, status_filter = _filter_fact(status)
+        verdict = _call("list", {
+            "runs": [_run_fact(r) for r in runs],
+            "type_filter_truthy": type_truthy,
+            "type_filter": type_filter,
+            "status_filter_truthy": status_truthy,
+            "status_filter": status_filter,
+            "limit": limit,
+            "offset": offset,
+        })
         return {
-            "total": total,
+            "total": verdict["total"],
             "limit": limit,
             "offset": offset,
             "items": [
                 {
-                    "run_id": r.run_id,
-                    "name": r.name,
-                    "type": r.benchmark_type.value,
-                    "status": r.status.value,
-                    "score": r.score,
-                    "duration_ms": r.duration_ms,
-                    "started_at": r.started_at,
-                    "baseline": r.baseline,
+                    "run_id": runs[i].run_id,
+                    "name": runs[i].name,
+                    "type": runs[i].benchmark_type.value,
+                    "status": runs[i].status.value,
+                    "score": runs[i].score,
+                    "duration_ms": runs[i].duration_ms,
+                    "started_at": runs[i].started_at,
+                    "baseline": runs[i].baseline,
                 }
-                for r in runs
+                for i in verdict["indices"]
             ],
         }
 
@@ -146,23 +204,32 @@ class BenchmarkManager:
         Raises:
             ValueError: If any run not found.
         """
-        runs = []
-        for rid in run_ids:
-            run = self._runs.get(rid)
-            if not run:
-                raise ValueError(f"Benchmark run not found: {rid}")
-            runs.append(run)
-
-        comparison = {
+        slots = [self._runs.get(rid) for rid in run_ids]
+        verdict = _call("compare", {
+            "slots": [
+                {"present": run is not None,
+                 "score": _num_fact(run.score) if run else None,
+                 "duration": _num_fact(run.duration_ms) if run else None}
+                for run in slots
+            ],
+        })
+        if verdict.get("error") == "not_found":
+            raise ValueError(
+                "Benchmark run not found: "
+                f"{run_ids[verdict['missing_index']]}")
+        if verdict.get("error") == "empty":
+            raise ValueError("max() iterable argument is empty")
+        runs = [run for run in slots if run is not None]
+        return {
             "run_ids": run_ids,
             "score_comparison": {r.run_id: r.score for r in runs},
-            "duration_comparison_ms": {r.run_id: r.duration_ms for r in runs},
+            "duration_comparison_ms": {
+                r.run_id: r.duration_ms for r in runs},
             "metrics": {r.run_id: r.metrics for r in runs},
-            "best_score": max(r.score for r in runs),
-            "fastest_ms": min(r.duration_ms for r in runs),
-            "winner": max(runs, key=lambda r: r.score).run_id,
+            "best_score": _num_out(verdict["best_score"]),
+            "fastest_ms": _num_out(verdict["fastest_ms"]),
+            "winner": runs[verdict["winner_index"]].run_id,
         }
-        return comparison
 
     def generate_report(
         self,
@@ -182,8 +249,9 @@ class BenchmarkManager:
         """
         if run_id:
             run = self._runs.get(run_id)
-            if not run:
+            if not _call("baseline", {"present": run is not None})["present"]:
                 raise ValueError(f"Benchmark run not found: {run_id}")
+            assert run is not None
             return {
                 "format": format,
                 "generated_at": datetime.utcnow().isoformat(),
@@ -200,24 +268,21 @@ class BenchmarkManager:
             }
 
         runs = list(self._runs.values())
-        if benchmark_type:
-            runs = [r for r in runs if r.benchmark_type.value == benchmark_type]
+        type_truthy, type_filter = _filter_fact(benchmark_type)
+        verdict = _call("report", {
+            "runs": [_run_fact(r) for r in runs],
+            "type_filter_truthy": type_truthy,
+            "type_filter": type_filter,
+        })
         return {
             "format": format,
             "generated_at": datetime.utcnow().isoformat(),
-            "total_runs": len(runs),
-            "avg_score": sum(r.score for r in runs) / len(runs) if runs else 0,
+            "total_runs": verdict["total_runs"],
+            "avg_score": _num_out(verdict["avg_score"]),
             "by_type": {
-                bt.value: {
-                    "count": sum(1 for r in runs if r.benchmark_type == bt),
-                    "avg_score": (
-                        sum(r.score for r in runs if r.benchmark_type == bt)
-                        / sum(1 for r in runs if r.benchmark_type == bt)
-                        if any(r.benchmark_type == bt for r in runs)
-                        else 0
-                    ),
-                }
-                for bt in BenchmarkType
+                btype: {"count": row["count"],
+                        "avg_score": _num_out(row["avg_score"])}
+                for btype, row in verdict["by_type"].items()
             },
         }
 
@@ -232,7 +297,7 @@ class BenchmarkManager:
         """
         if benchmark_type:
             baseline = self._baselines.get(benchmark_type)
-            if not baseline:
+            if not _call("baseline", {"present": baseline is not None})["present"]:
                 return {"baseline": None, "type": benchmark_type}
             return {
                 "type": benchmark_type,
@@ -269,8 +334,9 @@ class BenchmarkManager:
             ValueError: If run not found.
         """
         run = self._runs.get(run_id)
-        if not run:
+        if not _call("baseline", {"present": run is not None})["present"]:
             raise ValueError(f"Benchmark run not found: {run_id}")
+        assert run is not None
         # Unset existing baseline for this type
         old_baseline = self._baselines.get(run.benchmark_type.value)
         if old_baseline:

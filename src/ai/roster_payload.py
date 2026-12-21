@@ -11,6 +11,14 @@
    作为 ``real_employees`` 透出；``totals.employees`` 只数真实员工，不再把模块算作员工。
 3. ``provider_status`` 仍取自 ``src.ai.providers`` 的真实类。
 
+名册聚合判定（注册表 domain/band 分组与 phase 解析、provider
+required-env 目录与 configured/is_mock/active 判定及计数、totals）
+是 TS 核心 ``sidecar/src/roster-payload.ts``（IPC ``roster.payload``，
+dual-engine 73A）的唯一权威；本模块只做适配：读注册表文件/YAML、
+员工存储、provider 注册表与环境变量在位布尔、provider 实例，
+并渲染名称/id/模型/时间。员工名/id、密钥值、模型名、路径与凭证
+不进 IPC。核心不可用 fail-closed 抛错，不编造名册判定。
+
 ``gateway/roster.py`` 的 ``@router.get`` 薄包装仅调用 ``build_roster_payload()``。
 """
 
@@ -20,7 +28,7 @@ import logging
 import pathlib
 import threading
 import time
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any
 
 logger = logging.getLogger(__name__)
 
@@ -30,88 +38,13 @@ _REPO_ROOT = pathlib.Path(__file__).resolve().parents[2]
 #: 权威能力注册表（14 kernel + 14 能力层）。
 REGISTRY_PATH = _REPO_ROOT / "capability-registry.yaml"
 
-# ---------------------------------------------------------------------------
-# 展示分组（presentation grouping）—— 分组名是**呈现用标签**，不是注册表字段。
-# 每条 kernel 的真实归属见其 ``kernel`` 字段；此处只决定它落在哪个展示域。
-# ---------------------------------------------------------------------------
-DOMAIN_BY_KERNEL: Dict[str, str] = {
-    "context": "cognition",
-    "memory": "cognition",
-    "event": "cognition",
-    "capability": "cognition",
-    "execution": "execution",
-    "resource": "execution",
-    "plugin": "execution",
-    "network": "execution",
-    "policy": "governance",
-    "security": "governance",
-    "audit": "governance",
-    "identity": "trust",
-    "trust": "trust",
-    "evaluation": "trust",
-}
-
-DOMAIN_LABELS: Dict[str, str] = {
-    "cognition": "认知内核",
-    "execution": "执行内核",
-    "governance": "治理内核",
-    "trust": "信任内核",
-}
-
-#: 能力层按 Phase 归入阶段带（同样是展示分组）。
-BAND_BY_PHASE: Dict[int, str] = {
-    9: "loop",
-    10: "loop",
-    11: "loop",
-    12: "org",
-    13: "org",
-    14: "org",
-    15: "world",
-    16: "world",
-    17: "world",
-    18: "evo",
-    19: "evo",
-    20: "evo",
-    21: "evo",
-}
-
-BAND_LABELS: Dict[str, str] = {
-    "loop": "内核闭环",
-    "org": "组织与任务",
-    "world": "世界与治理",
-    "evo": "验证与进化",
-}
-
-#: 每个 provider 需要的密钥环境变量（``AI_PROVIDER_KEY`` 是所有 provider 的通用兜底，
-#: 见 ``BaseProvider.__init__``）。``mock``/``ollama`` 不需要云端密钥。
-PROVIDER_KEY_ENVS: Dict[str, Tuple[str, ...]] = {
-    "mock": (),
-    "openai": ("OPENAI_API_KEY",),
-    "anthropic": ("ANTHROPIC_API_KEY",),
-    "google": ("GOOGLE_API_KEY",),
-    "ollama": ("OLLAMA_BASE_URL",),
-    "moonshot": ("MOONSHOT_API_KEY",),
-    "deepseek": ("DEEPSEEK_API_KEY",),
-}
-
-#: provider 的展示名（仅用于界面标签；类型串本身来自注册表）。
-PROVIDER_LABELS: Dict[str, str] = {
-    "mock": "模拟服务（内置）",
-    "openai": "OpenAI",
-    "anthropic": "Anthropic Claude",
-    "google": "Google Gemini",
-    "ollama": "Ollama（本地）",
-    "moonshot": "Moonshot Kimi",
-    "deepseek": "DeepSeek",
-}
-
-#: provider"会不会返回编造结果"由 :func:`src.ai.providers.provider_mode_for` 唯一
-#: 裁决（它读 ``NON_REAL_PROVIDER_TYPES``）。本模块**不**再自带一份清单：两处各写
-#: 一遍 judgement 就会各自演化，最后名册说 mock 而 ``/v1/health`` 说 real，
-#: 那时界面该信谁就没有答案了。
+# provider"会不会返回编造结果"由 :func:`src.ai.providers.provider_mode_for` 唯一
+# 裁决（它读 ``NON_REAL_PROVIDER_TYPES``）。本模块**不**再自带一份清单：两处各写
+# 一遍 judgement 就会各自演化，最后名册说 mock 而 ``/v1/health`` 说 real，
+# 那时界面该信谁就没有答案了。
 
 # 注册表解析结果缓存：(mtime, payload)。文件小但每轮轮询都读没必要。
-_cache: Optional[Tuple[float, Dict[str, Any]]] = None
+_cache: tuple[float, dict[str, Any]] | None = None
 
 #: ``EmployeeStore`` 类型对象在首次使用时解析并缓存。
 #: 首次 ``from .employee_store import EmployeeStore`` 会连带导入 provider /
@@ -120,6 +53,18 @@ _cache: Optional[Tuple[float, Dict[str, Any]]] = None
 _employee_store_class: Any = None
 _employee_store_failed = False
 _employee_store_lock = threading.Lock()
+
+
+def _roster_call(method: str, facts: dict[str, Any]) -> dict[str, Any]:
+    from src.dual_engine.roster_payload import GLOBAL_SPACE, default_client
+
+    return default_client().call(method, GLOBAL_SPACE, facts)
+
+
+def _typed_str(value: Any) -> dict[str, Any]:
+    if isinstance(value, str):
+        return {"kind": "str", "value": value}
+    return {"kind": "other", "value": None}
 
 
 def _employee_store() -> Any:
@@ -155,14 +100,7 @@ def prewarm_employee_store() -> bool:
     return True
 
 
-def _phase_number(raw: Any) -> Optional[int]:
-    """``"Phase 9"`` → ``9``；解析不出来时返回 None（不猜）。"""
-    text = str(raw or "")
-    digits = "".join(ch for ch in text if ch.isdigit())
-    return int(digits) if digits else None
-
-
-def load_registry() -> Dict[str, Any]:
+def load_registry() -> dict[str, Any]:
     """读取 ``capability-registry.yaml``。失败时返回带 ``error`` 的空壳。"""
     global _cache
 
@@ -194,43 +132,98 @@ def load_registry() -> Dict[str, Any]:
             "layers": [],
         }
 
-    kernels: List[Dict[str, Any]] = []
-    for entry in block.get("capabilities") or []:
-        kernel = str(entry.get("kernel") or "")
-        domain = DOMAIN_BY_KERNEL.get(kernel, "other")
+    # 收集 typed facts（公开 kernel 名 / phase 文本 / test_count 真值）；
+    # 收集期异常按序登记位置，TS 判定与 phase 解析错误同序裁决后回抛。
+    kernel_rows: list[dict[str, Any]] = []
+    kernel_facts: list[dict[str, Any]] = []
+    layer_rows: list[dict[str, Any]] = []
+    layer_facts: list[dict[str, Any]] = []
+    error_stage: str | None = None
+    error_index: int | None = None
+    captured: BaseException | None = None
+
+    for index, entry in enumerate(block.get("capabilities") or []):
+        try:
+            kernel = str(entry.get("kernel") or "")
+            kernel_facts.append({"kernel": kernel})
+            kernel_rows.append(
+                {
+                    "id": entry.get("id"),
+                    "legacy_id": entry.get("legacy_id"),
+                    "name": entry.get("name"),
+                    "kernel": kernel,
+                    "kind": entry.get("kind"),
+                    "status": entry.get("status"),
+                    "scope": entry.get("scope"),
+                    "source": entry.get("source"),
+                }
+            )
+        except Exception as exc:
+            error_stage, error_index, captured = "kernel", index, exc
+            break
+
+    if captured is None:
+        for index, entry in enumerate(block.get("capability-layers") or []):
+            fact: dict[str, Any] = {"phase_text": "", "tests_truthy": False}
+            try:
+                fact["phase_text"] = str(entry.get("phase") or "")
+                layer_facts.append(fact)
+                row = {
+                    "id": entry.get("id"),
+                    "name": entry.get("name"),
+                    "module": entry.get("module"),
+                    "phase": entry.get("phase"),
+                    "status": entry.get("status"),
+                }
+                tests_value = entry.get("test_count")
+                fact["tests_truthy"] = bool(tests_value)
+                row["_tests_value"] = tests_value
+                layer_rows.append(row)
+            except Exception as exc:
+                if fact not in layer_facts:
+                    layer_facts.append(fact)
+                error_stage, error_index, captured = "layer", index, exc
+                break
+
+    verdict = _roster_call(
+        "registry",
+        {
+            "kernels": kernel_facts,
+            "layers": layer_facts,
+            "error_stage": error_stage,
+            "error_index": error_index,
+        },
+    )
+    if verdict.get("error") == "ValueError":
+        digits = verdict.get("error_digits") or ""
+        raise ValueError(
+            f"invalid literal for int() with base 10: {digits!r}")
+    if verdict.get("error") == "python" and captured is not None:
+        raise captured
+
+    kernels: list[dict[str, Any]] = []
+    for row, judged in zip(kernel_rows, verdict["kernels"], strict=False):
         kernels.append(
             {
-                "id": entry.get("id"),
-                "legacy_id": entry.get("legacy_id"),
-                "name": entry.get("name"),
-                "kernel": kernel,
-                "kind": entry.get("kind"),
-                "status": entry.get("status"),
-                "scope": entry.get("scope"),
-                "source": entry.get("source"),
-                "domain": domain,
-                "domain_label": DOMAIN_LABELS.get(domain, "其他"),
+                **row,
+                "domain": judged["domain"],
+                "domain_label": judged["domain_label"],
             }
         )
 
-    layers: List[Dict[str, Any]] = []
-    for entry in block.get("capability-layers") or []:
-        phase_no = _phase_number(entry.get("phase"))
-        band = BAND_BY_PHASE.get(phase_no, "other") if phase_no is not None else "other"
+    layers: list[dict[str, Any]] = []
+    for row, judged in zip(layer_rows, verdict["layers"], strict=False):
+        tests_value = row.pop("_tests_value")
         layers.append(
             {
-                "id": entry.get("id"),
-                "name": entry.get("name"),
-                "module": entry.get("module"),
-                "phase": entry.get("phase"),
-                "status": entry.get("status"),
-                "tests": entry.get("test_count") or 0,
-                "band": band,
-                "band_label": BAND_LABELS.get(band, "其他"),
+                **row,
+                "tests": tests_value if judged["tests_use_value"] else 0,
+                "band": judged["band"],
+                "band_label": judged["band_label"],
             }
         )
 
-    payload: Dict[str, Any] = {
+    payload: dict[str, Any] = {
         "available": True,
         "version": block.get("version"),
         "declared_totals": {
@@ -239,20 +232,14 @@ def load_registry() -> Dict[str, Any]:
         },
         "kernels": kernels,
         "layers": layers,
-        "domains": [
-            {"key": key, "label": label}
-            for key, label in DOMAIN_LABELS.items()
-        ],
-        "bands": [
-            {"key": key, "label": label}
-            for key, label in BAND_LABELS.items()
-        ],
+        "domains": verdict["domains"],
+        "bands": verdict["bands"],
     }
     _cache = (mtime, payload)
     return payload
 
 
-def provider_status() -> Dict[str, Any]:
+def provider_status() -> dict[str, Any]:
     """真实 provider 面：已注册的类 + 当前生效的 provider + 密钥是否就位。
 
     ``active`` 额外携带 **诚实性判据**（``mode`` / ``simulated``），取自
@@ -295,7 +282,7 @@ def provider_status() -> Dict[str, Any]:
         honesty = {}
 
     active_type = _provider_env("AI_PROVIDER_TYPE", "mock")
-    active: Dict[str, Any] = {
+    active: dict[str, Any] = {
         "type": active_type,
         # 这两个字段是"前端能不能如实告知真人"的前提，不是可选装饰。
         "mode": honesty.get("mode"),
@@ -312,37 +299,71 @@ def provider_status() -> Dict[str, Any]:
         logger.warning("active provider status failed: %s", exc, exc_info=True)
         active["error"] = "服务商状态暂时读不到，请稍后重试。"
 
-    items: List[Dict[str, Any]] = []
-    for provider_type in registered:
-        required = PROVIDER_KEY_ENVS.get(provider_type, ())
-        keys_present = [name for name in required if _provider_env(name)]
-        # mock / 本地 ollama 无需密钥即视为就绪；云端 provider 需密钥或通用兜底键。
-        generic_key = bool(_provider_env("AI_PROVIDER_KEY"))
-        if not required or provider_type == "ollama":
-            configured = True
-        else:
-            configured = bool(keys_present) or generic_key
+    catalogue = _roster_call(
+        "provider_catalogue",
+        {"types": [_typed_str(provider_type) for provider_type in registered]},
+    )
+
+    item_facts: list[dict[str, Any]] = []
+    error_index: int | None = None
+    captured: BaseException | None = None
+    for index, provider_type in enumerate(registered):
+        required = list(catalogue["items"][index]["required_env"])
+        try:
+            keys_present = [name for name in required if _provider_env(name)]
+            # mock / 本地 ollama 无需密钥即视为就绪；云端 provider 需密钥或通用兜底键。
+            # （configured 判定本身在 TS 核心，这里只送在位布尔。）
+            generic_key = bool(_provider_env("AI_PROVIDER_KEY"))
+            equals_active = provider_type == active.get("type")
+            is_mock = provider_mode_for(provider_type) == "mock"
+        except Exception as exc:
+            error_index, captured = index, exc
+            break
+        item_facts.append(
+            {
+                **_typed_str(provider_type),
+                "required_env": required,
+                "keys_present": keys_present,
+                "generic_key": generic_key,
+                "equals_active": bool(equals_active),
+                "is_mock": bool(is_mock),
+            }
+        )
+
+    verdict = _roster_call(
+        "providers",
+        {
+            "items": item_facts,
+            "mode": _typed_str(honesty.get("mode")),
+            "error_index": error_index,
+        },
+    )
+    if verdict.get("error") == "python" and captured is not None:
+        raise captured
+
+    items: list[dict[str, Any]] = []
+    for provider_type, fact, judged in zip(registered, item_facts,
+                                           verdict["items"], strict=False):
         items.append(
             {
                 "type": provider_type,
-                "label": PROVIDER_LABELS.get(provider_type, provider_type),
+                "label": judged["label"]
+                if judged["label"] is not None
+                else provider_type,
                 "registered": True,
-                "configured": configured,
-                "active": provider_type == active.get("type"),
-                "required_env": list(required),
+                "configured": judged["configured"],
+                "active": judged["active"],
+                "required_env": list(fact["required_env"]),
                 # 逐项的诚实性判据。`configured` 只说明"环境变量齐了"，这一项才
                 # 说明"调用出去会不会得到假结果"—— 两者不可互相替代，界面必须分开显示。
-                "is_mock": provider_mode_for(provider_type) == "mock",
-                "is_active_provider_mock": (
-                    provider_type == active.get("type")
-                    and honesty.get("mode") == "mock"
-                ),
+                "is_mock": judged["is_mock"],
+                "is_active_provider_mock": judged["is_active_provider_mock"],
             }
         )
 
     return {
-        "registered_count": len(registered),
-        "configured_count": sum(1 for item in items if item["configured"]),
+        "registered_count": verdict["registered_count"],
+        "configured_count": verdict["configured_count"],
         "active": active,
         "items": items,
         # 顶层再放一份，供只想问"现在整个系统是不是假的"的调用方一次取到，
@@ -369,7 +390,7 @@ def prewarm_roster_payload() -> bool:
     return ok
 
 
-def _build_real_employees() -> List[Dict[str, Any]]:
+def _build_real_employees() -> list[dict[str, Any]]:
     """从 ``EmployeeStore`` 重建真实持久化员工列表。
 
     返回对象形如::
@@ -398,7 +419,7 @@ def _build_real_employees() -> List[Dict[str, Any]]:
         return []
 
 
-def build_roster_payload() -> Dict[str, Any]:
+def build_roster_payload() -> dict[str, Any]:
     """构建名册响应 dict（无 fastapi 依赖，供端点与验证脚本共用）。
 
     关键契约变化（相对旧版）：
@@ -428,19 +449,24 @@ def build_roster_payload() -> Dict[str, Any]:
     layers = registry.get("layers") or []
     real_employees = _build_real_employees()
 
+    verdict = _roster_call(
+        "totals",
+        {
+            "kernels": len(kernels),
+            "layers": len(layers),
+            "employees": len(real_employees),
+            "available_truthy": bool(registry.get("available")),
+        },
+    )
+
     return {
         "generated_at": time.time(),
         "source": str(REGISTRY_PATH.name),
-        "available": bool(registry.get("available")),
+        "available": verdict["available"],
         "error": registry.get("error"),
         "version": registry.get("version"),
         "declared_totals": registry.get("declared_totals", {}),
-        "totals": {
-            "kernels": len(kernels),
-            "layers": len(layers),
-            "registry_entries": len(kernels) + len(layers),
-            "employees": len(real_employees),
-        },
+        "totals": verdict["totals"],
         "real_employees": real_employees,
         "kernels": kernels,
         "layers": layers,

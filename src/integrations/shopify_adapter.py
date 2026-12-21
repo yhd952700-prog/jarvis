@@ -15,6 +15,8 @@ from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any, Dict, List, Optional, Tuple
 
+from src.common.link_header import LinkHeaderError, link_query_param
+
 from .base_adapter import (
     AuthType,
     BaseIntegrationAdapter,
@@ -267,18 +269,8 @@ class ShopifyAdapter(BaseIntegrationAdapter):
             self._status = ConnectionStatus.ERROR
             raise self._handle_error(f"Connection error: {e}")
 
-    def disconnect(self) -> bool:
-        """Disconnect from Shopify."""
-        self._status = ConnectionStatus.DISCONNECTED
-        self._shop_name = None
-        self._shop_email = None
-        self._shop_domain = None
-        self._session = None
-        self._logger.info("Disconnected from Shopify")
-        return True
-
-    def is_connected(self) -> bool:
-        return self._status == ConnectionStatus.CONNECTED
+    _disconnect_label = 'Shopify'
+    _disconnect_resets = {"_shop_name": None, "_shop_email": None, "_shop_domain": None, "_session": None}
 
     def get_status(self) -> IntegrationStatus:
         return self._build_status({
@@ -287,14 +279,8 @@ class ShopifyAdapter(BaseIntegrationAdapter):
             "api_version": self._api_version,
         })
 
-    def test_connection(self) -> bool:
-        try:
-            if not self.is_connected():
-                return False
-            result = self._api_call("GET", "shop.json")
-            return "shop" in result
-        except Exception:
-            return False
+    _probe_args = ('GET', 'shop.json')
+    _probe_key = 'shop'
 
     # ------------------------------------------------------------------
     # Products
@@ -386,11 +372,7 @@ class ShopifyAdapter(BaseIntegrationAdapter):
 
     def delete_product(self, product_id: int) -> bool:
         """Delete a product. Returns True on success."""
-        try:
-            self._api_call("DELETE", f"products/{product_id}.json")
-            return True
-        except Exception:
-            return False
+        return self._delete_bool(f"products/{product_id}.json")
 
     # ------------------------------------------------------------------
     # Variants
@@ -450,13 +432,7 @@ class ShopifyAdapter(BaseIntegrationAdapter):
 
     def delete_variant(self, product_id: int, variant_id: int) -> bool:
         """Delete a variant. Returns True on success."""
-        try:
-            self._api_call(
-                "DELETE", f"products/{product_id}/variants/{variant_id}.json",
-            )
-            return True
-        except Exception:
-            return False
+        return self._delete_bool(f"products/{product_id}/variants/{variant_id}.json")
 
     # ------------------------------------------------------------------
     # Collections
@@ -530,25 +506,17 @@ class ShopifyAdapter(BaseIntegrationAdapter):
     def add_product_to_collection(self, collection_id: int,
                                   product_id: int) -> bool:
         """Add a product to a custom collection."""
-        try:
-            self._api_call(
-                "PUT", "collects.json",
-                json_body={"collect": {
-                    "collection_id": collection_id,
-                    "product_id": product_id,
-                }},
-            )
-            return True
-        except Exception:
-            return False
+        return self._call_bool(
+            "PUT", "collects.json",
+            json_body={"collect": {
+                "collection_id": collection_id,
+                "product_id": product_id,
+            }},
+        )
 
     def remove_product_from_collection(self, collect_id: int) -> bool:
         """Remove a product from a collection (by collect ID)."""
-        try:
-            self._api_call("DELETE", f"collects/{collect_id}.json")
-            return True
-        except Exception:
-            return False
+        return self._call_bool("DELETE", f"collects/{collect_id}.json")
 
     # ------------------------------------------------------------------
     # Orders
@@ -963,11 +931,7 @@ class ShopifyAdapter(BaseIntegrationAdapter):
 
     def delete_webhook(self, webhook_id: int) -> bool:
         """Delete a webhook. Returns True on success."""
-        try:
-            self._api_call("DELETE", f"webhooks/{webhook_id}.json")
-            return True
-        except Exception:
-            return False
+        return self._delete_bool(f"webhooks/{webhook_id}.json")
 
     def verify_webhook(self, body: bytes, hmac_header: str) -> bool:
         """
@@ -1183,46 +1147,19 @@ class ShopifyAdapter(BaseIntegrationAdapter):
             )
 
     def _parse_link_header(self, link_header: str) -> Optional[str]:
-        """Parse Shopify's Link header to get next page_info."""
+        """Parse Shopify's Link header to get next page_info.
+
+        Link 头解析唯一权威 src.common.link_header（httpx
+        Response.links，global29 B16 迁）；旧手写 split(",")/rel 子串判定已删
+        （URL 含逗号/unquoted rel/多值 rel 全漏检）。坏头回既有
+        ``None`` 契约（无下一页），不猜测。
+        """
         if not link_header:
             return None
-
-        # Link header format: <url>; rel="next", <url>; rel="previous"
-        parts = link_header.split(",")
-        for part in parts:
-            if 'rel="next"' in part:
-                # Extract URL and find page_info param
-                url_part = part.strip().split(";")[0].strip().strip("<>")
-                if "page_info=" in url_part:
-                    from urllib.parse import urlparse, parse_qs
-                    parsed = urlparse(url_part)
-                    params = parse_qs(parsed.query)
-                    if "page_info" in params:
-                        return params["page_info"][0]
-        return None
-
-    def _api_call(self, method: str, path: str,
-                  params: Optional[Dict[str, Any]] = None,
-                  json_body: Optional[Dict[str, Any]] = None,
-                  _retry_count: int = 0) -> Any:
-        """Make a Shopify API call with retry on rate limits."""
         try:
-            return self._make_request(method, path, params, json_body)
-        except RateLimitError as e:
-            if _retry_count < self.config.max_retries:
-                wait_time = min(e.retry_after, 60)
-                if wait_time <= 0:
-                    wait_time = 2 ** _retry_count
-                self._logger.info(
-                    "Rate limited, retrying in %.1fs (attempt %d/%d)",
-                    wait_time, _retry_count + 1, self.config.max_retries,
-                )
-                time.sleep(wait_time)
-                return self._api_call(
-                    method, path, params, json_body,
-                    _retry_count=_retry_count + 1,
-                )
-            raise
+            return link_query_param(link_header, "next", "page_info")
+        except LinkHeaderError:
+            return None
 
     def _make_request(self, method: str, path: str,
                       params: Optional[Dict[str, Any]],

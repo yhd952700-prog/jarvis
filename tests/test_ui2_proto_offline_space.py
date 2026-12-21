@@ -14,13 +14,13 @@ import importlib.util
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-ADAPTER = ROOT / "ui2-workbench" / "adapter.js"
+from _ui2_adapter import adapter_text as _adapter_text
 INDEX = ROOT / "ui2-workbench" / "index.html"
 BUILDER = ROOT / "ui2-workbench" / "build-single-file.py"
 
 
 def _adapter() -> str:
-    return ADAPTER.read_text(encoding="utf-8")
+    return _adapter_text()  # index 内嵌段（F-02 旧 fork 已删）
 
 
 def test_standalone_never_auto_live():

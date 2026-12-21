@@ -94,7 +94,7 @@ function Resolve-Version {
     if (-not (Test-Path $versionPy)) {
         throw "找不到版本号唯一真源：$versionPy"
     }
-    $match = Select-String -Path $versionPy -Pattern '^APP_VERSION\s*=\s*"([^"]+)"' |
+    $match = Select-String -Path $versionPy -Pattern '^APP_VERSION\s*=\s*["'']([^"'']+)["'']' |
         Select-Object -First 1
     if (-not $match) {
         throw "无法从 $versionPy 解析 APP_VERSION（版本号唯一真源缺失）"
@@ -237,7 +237,7 @@ Write-Step "组装 payload（源码 + 配置 + 驾驶舱 + 离线运行时）"
 if ($LASTEXITCODE -ne 0) { throw "payload 组装失败（exit $LASTEXITCODE）" }
 
 Write-Step "安装树入口完整性（升级会删掉新版缺失的旧文件）"
-$requiredEntries = @("Jarvis.bat", "START-HERE.txt", "assets\jarvis.ico", "ui2-workbench\index.html", "ui2-workbench\adapter.js", "build-info.json", "build-manifest.json", "ui2-workbench\sw.js", "ui2-workbench\manifest.webmanifest", "ui2-workbench\icons\icon-192.png", "ui2-workbench\rig\rig-engine.js", "ui2-workbench\rig\assets\rig-00\base.png", "ui2-workbench\rig\assets\rig-01\base.png", "ui2-workbench\rig\assets\rig-02\base.png", "ui2-workbench\rig\assets\rig-03\base.png", "ui2-workbench\rig\assets\rig-04\base.png", "ui2-workbench\rig\assets\rig-05\base.png", "ui2-workbench\rig\assets\rig-06\base.png", "ui2-workbench\rig\assets\rig-07\base.png", "ui2-workbench\rig\assets\rig-08\base.png", "ui2-workbench\rig\assets\rig-09\base.png", "ui2-workbench\rig\assets\rig-10\base.png", "ui2-workbench\rig\assets\rig-11\base.png", "ui2-workbench\rig\assets\rig-12\base.png", "ui2-workbench\rig\assets\rig-13\base.png", "ui2-workbench\rig\assets\rig-14\base.png")
+$requiredEntries = @("Jarvis.bat", "START-HERE.txt", "assets\jarvis.ico", "ui2-workbench\index.html", "build-info.json", "build-manifest.json", "ui2-workbench\sw.js", "ui2-workbench\manifest.webmanifest", "ui2-workbench\icons\icon-192.png", "ui2-workbench\rig\rig-engine.js", "ui2-workbench\rig\assets\rig-00\base.png", "ui2-workbench\rig\assets\rig-01\base.png", "ui2-workbench\rig\assets\rig-02\base.png", "ui2-workbench\rig\assets\rig-03\base.png", "ui2-workbench\rig\assets\rig-04\base.png", "ui2-workbench\rig\assets\rig-05\base.png", "ui2-workbench\rig\assets\rig-06\base.png", "ui2-workbench\rig\assets\rig-07\base.png", "ui2-workbench\rig\assets\rig-08\base.png", "ui2-workbench\rig\assets\rig-09\base.png", "ui2-workbench\rig\assets\rig-10\base.png", "ui2-workbench\rig\assets\rig-11\base.png", "ui2-workbench\rig\assets\rig-12\base.png", "ui2-workbench\rig\assets\rig-13\base.png", "ui2-workbench\rig\assets\rig-14\base.png", "sidecar\src\server.ts", "go-engine\bin\jarvis-go-engine.exe", "runtime-node\node.exe", "runtime-node\LICENSE", "packaging\dual-engine-manifest.json", "compliance\DUAL-ENGINE-SBOM.json")
 $missingEntries = @()
 foreach ($rel in $requiredEntries) {
     if (-not (Test-Path (Join-Path $PayloadApp $rel) -PathType Leaf)) { $missingEntries += $rel }
@@ -553,7 +553,8 @@ if ($SkipSigning) {
     }
 }
 
-# 把信任脚本与公钥证书随安装包一起放到产物目录，方便交付后一步信任。
+# 把信任脚本与公钥证书随安装包一起放到产物目录，方便交付后由用户主动
+# 运行独立工具、核对指纹并明确确认后导入（安装本身绝不自动导入）。
 foreach ($name in @("Jarvis-CodeSigning.cer", "trust-jarvis-signing.ps1", "信任签名证书.cmd", "移除测试证书.cmd")) {
     $source = Join-Path $Root "signing\$name"
     if (Test-Path $source) {

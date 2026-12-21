@@ -514,7 +514,7 @@ def activate_member(instance: Instance, principal: str, code: str, password: str
 
 def create_mock_key(instance: Instance, token: str, name: str) -> str:
     status, body, _ = call(
-        instance, "POST", "/v1/models",
+        instance, "POST", "/api/v2/model-hub/catalog",
         token=token,
         payload={
             "name": name,
@@ -803,7 +803,7 @@ def run_item3(ev: Evidence, instance: Instance, state: Dict[str, Any]) -> None:
     state["worker_b_model"] = worker_b_model
     ev.check(
         "3", "三个账号各自创建 Key",
-        "POST /v1/models ×3（boss / workerA / workerB）",
+        "POST /api/v2/model-hub/catalog ×3（boss / workerA / workerB）",
         "三把 Key 都有 id", "三把 Key 都有 id" if all((boss_model, worker_a_model, worker_b_model)) else "有缺失",
         ok=all((boss_model, worker_a_model, worker_b_model)),
         response={"boss": bool(boss_model), "workerA": bool(worker_a_model), "workerB": bool(worker_b_model)},
@@ -862,10 +862,10 @@ def run_item3(ev: Evidence, instance: Instance, state: Dict[str, Any]) -> None:
         response=detail_b,
     )
 
-    status, models, _ = call(instance, "GET", "/v1/models", token=worker_b)
+    status, models, _ = call(instance, "GET", "/api/v2/model-hub/catalog", token=worker_b)
     ids = [item.get("id") for item in models.get("models", [])] if isinstance(models, dict) else []
     ev.check(
-        "3", "workerB 的模型列表不含主账号 Key", "GET /v1/models (workerB)",
+        "3", "workerB 的模型列表不含主账号 Key", "GET /api/v2/model-hub/catalog (workerB)",
         "列表不含 boss 的 model_id", "不含" if boss_model not in ids else "包含",
         ok=boss_model not in ids, response={"model_ids": ids},
     )
@@ -1324,11 +1324,11 @@ def run_item6_and_import(
         boss_model = state.get("boss_model") or ""
         worker_a_model = state.get("worker_a_model") or ""
         worker_b_model = state.get("worker_b_model") or ""
-        status, models, _ = call(instance_b, "GET", "/v1/models", token=new_token)
+        status, models, _ = call(instance_b, "GET", "/api/v2/model-hub/catalog", token=new_token)
         ids = [item.get("id") for item in models.get("models", [])] if isinstance(models, dict) else []
         ev.check(
             "B2", "Key 归属随包迁移：主账号能看到三把 Key 的归属行",
-            "GET /v1/models (boss @ B)",
+            "GET /api/v2/model-hub/catalog (boss @ B)",
             "HTTP 200 且三把 Key 归属行都在（boss / workerA / workerB）",
             f"HTTP {status} 且 {ids}",
             ok=status == 200 and boss_model in ids
@@ -1339,14 +1339,14 @@ def run_item6_and_import(
         )
 
         if worker_b_b:
-            status, models_b, _ = call(instance_b, "GET", "/v1/models", token=worker_b_b)
+            status, models_b, _ = call(instance_b, "GET", "/api/v2/model-hub/catalog", token=worker_b_b)
             ids_b = (
                 [item.get("id") for item in models_b.get("models", [])]
                 if isinstance(models_b, dict) else []
             )
             ev.check(
                 "B2", "Key 归属随包迁移：workerB 的列表仍看不到主账号 Key",
-                "GET /v1/models (workerB @ B)",
+                "GET /api/v2/model-hub/catalog (workerB @ B)",
                 "不含主账号 Key", f"{ids_b}",
                 ok=status == 200 and boss_model not in ids_b,
                 response={"model_ids": ids_b},

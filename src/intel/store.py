@@ -28,6 +28,7 @@ from src.intel.models import (
 )
 
 from ..common.sqlite_no_mmap import apply_no_mmap
+from src.common.sqlite_store import SqliteCloseMixin
 
 _PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 DEFAULT_DB_PATH = os.path.join(_PROJECT_ROOT, "data", "intel", "osi_intel.db")
@@ -163,7 +164,7 @@ def _ensure_columns(conn: sqlite3.Connection, table: str, columns: dict[str, str
             conn.execute(f"ALTER TABLE {table} ADD COLUMN {name} {declaration}")
 
 
-class IntelStore:
+class IntelStore(SqliteCloseMixin):
     """``osi_*`` 表的读写入口。"""
 
     def __init__(self, db_path: str | None = None):
@@ -205,11 +206,27 @@ class IntelStore:
             cursor = self._conn.execute(sql, params)
             return [dict(row) for row in cursor.fetchall()]
 
-    def close(self) -> None:
-        with self._lock:
-            if self._conn is not None:
-                self._conn.close()
-                self._conn = None
+    def _list_by_repo(self, table: str,
+                      repo_url: str | None = None) -> list[dict[str, Any]]:
+        """osi_* 六表 list_* 唯一判定（backend-five22）：表名只来自
+        本类内部常量绑定，repo_url 给定则过滤、否则全表按 id。"""
+        if repo_url is None:
+            return self._fetch_rows(f"SELECT * FROM {table} ORDER BY id")
+        return self._fetch_rows(
+            f"SELECT * FROM {table} WHERE repo_url = ? ORDER BY id",
+            (repo_url,),
+        )
+
+    def _latest_by_repo(self, table: str, repo_url: str,
+                        extra_where: str = "") -> dict[str, Any] | None:
+        """latest_* 唯一判定（backend-five23）：表名/附加条件只来自
+        内部常量绑定，按 id 倒序取一行。"""
+        rows = self._fetch_rows(
+            f"SELECT * FROM {table} WHERE repo_url = ?{extra_where} "
+            "ORDER BY id DESC LIMIT 1",
+            (repo_url,),
+        )
+        return rows[0] if rows else None
 
     # ------------------------------------------------------------------ #
     # osi_candidates
@@ -300,11 +317,7 @@ class IntelStore:
         return rows[-limit:] if limit else rows
 
     def latest_snapshot(self, repo_url: str) -> dict[str, Any] | None:
-        rows = self._fetch_rows(
-            "SELECT * FROM osi_snapshots WHERE repo_url = ? ORDER BY id DESC LIMIT 1",
-            (repo_url,),
-        )
-        return rows[0] if rows else None
+        return self._latest_by_repo("osi_snapshots", repo_url)
 
     def latest_comparable_snapshot(self, repo_url: str) -> dict[str, Any] | None:
         """最近一次**可用于版本比较**的快照。
@@ -312,17 +325,10 @@ class IntelStore:
         抓取失败（``not_fetched`` / ``partial`` 且没有版本与提交）的行不能作为
         比较基线，否则一次断网就会被误判成「版本从 v1.0.0 变成 None」。
         """
-        rows = self._fetch_rows(
-            """
-            SELECT * FROM osi_snapshots
-            WHERE repo_url = ?
-              AND fetch_status != 'not_fetched'
-              AND (version IS NOT NULL OR commit_sha IS NOT NULL)
-            ORDER BY id DESC LIMIT 1
-            """,
-            (repo_url,),
-        )
-        return rows[0] if rows else None
+        return self._latest_by_repo(
+            "osi_snapshots", repo_url,
+            " AND fetch_status != 'not_fetched'"
+            " AND (version IS NOT NULL OR commit_sha IS NOT NULL)")
 
     # ------------------------------------------------------------------ #
     # osi_licenses
@@ -353,11 +359,7 @@ class IntelStore:
             return int(cursor.lastrowid)
 
     def list_licenses(self, repo_url: str | None = None) -> list[dict[str, Any]]:
-        if repo_url is None:
-            return self._fetch_rows("SELECT * FROM osi_licenses ORDER BY id")
-        return self._fetch_rows(
-            "SELECT * FROM osi_licenses WHERE repo_url = ? ORDER BY id", (repo_url,)
-        )
+        return self._list_by_repo("osi_licenses", repo_url)
 
     # ------------------------------------------------------------------ #
     # osi_advisories
@@ -391,11 +393,7 @@ class IntelStore:
             return int(cursor.lastrowid)
 
     def list_advisories(self, repo_url: str | None = None) -> list[dict[str, Any]]:
-        if repo_url is None:
-            return self._fetch_rows("SELECT * FROM osi_advisories ORDER BY id")
-        return self._fetch_rows(
-            "SELECT * FROM osi_advisories WHERE repo_url = ? ORDER BY id", (repo_url,)
-        )
+        return self._list_by_repo("osi_advisories", repo_url)
 
     # ------------------------------------------------------------------ #
     # osi_gap_analysis
@@ -421,11 +419,7 @@ class IntelStore:
             return int(cursor.lastrowid)
 
     def list_gaps(self, repo_url: str | None = None) -> list[dict[str, Any]]:
-        if repo_url is None:
-            return self._fetch_rows("SELECT * FROM osi_gap_analysis ORDER BY id")
-        return self._fetch_rows(
-            "SELECT * FROM osi_gap_analysis WHERE repo_url = ? ORDER BY id", (repo_url,)
-        )
+        return self._list_by_repo("osi_gap_analysis", repo_url)
 
     # ------------------------------------------------------------------ #
     # osi_proposals
@@ -455,11 +449,7 @@ class IntelStore:
             return int(cursor.lastrowid)
 
     def list_proposals(self, repo_url: str | None = None) -> list[dict[str, Any]]:
-        if repo_url is None:
-            return self._fetch_rows("SELECT * FROM osi_proposals ORDER BY id")
-        return self._fetch_rows(
-            "SELECT * FROM osi_proposals WHERE repo_url = ? ORDER BY id", (repo_url,)
-        )
+        return self._list_by_repo("osi_proposals", repo_url)
 
     # ------------------------------------------------------------------ #
     # osi_provenance
@@ -487,11 +477,7 @@ class IntelStore:
             return int(cursor.lastrowid)
 
     def list_provenance(self, repo_url: str | None = None) -> list[dict[str, Any]]:
-        if repo_url is None:
-            return self._fetch_rows("SELECT * FROM osi_provenance ORDER BY id")
-        return self._fetch_rows(
-            "SELECT * FROM osi_provenance WHERE repo_url = ? ORDER BY id", (repo_url,)
-        )
+        return self._list_by_repo("osi_provenance", repo_url)
 
     # ------------------------------------------------------------------ #
     # osi_changes
@@ -521,18 +507,10 @@ class IntelStore:
             return int(cursor.lastrowid)
 
     def list_changes(self, repo_url: str | None = None) -> list[dict[str, Any]]:
-        if repo_url is None:
-            return self._fetch_rows("SELECT * FROM osi_changes ORDER BY id")
-        return self._fetch_rows(
-            "SELECT * FROM osi_changes WHERE repo_url = ? ORDER BY id", (repo_url,)
-        )
+        return self._list_by_repo("osi_changes", repo_url)
 
     def latest_change(self, repo_url: str) -> dict[str, Any] | None:
-        rows = self._fetch_rows(
-            "SELECT * FROM osi_changes WHERE repo_url = ? ORDER BY id DESC LIMIT 1",
-            (repo_url,),
-        )
-        return rows[0] if rows else None
+        return self._latest_by_repo("osi_changes", repo_url)
 
     # ------------------------------------------------------------------ #
     # 只读诊断

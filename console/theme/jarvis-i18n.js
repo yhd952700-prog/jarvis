@@ -1157,6 +1157,27 @@
     "控制台页面": "Console page",
     "（无标题）": "(Untitled)",
     "（无预览文本）": "(No preview text)",
+    /* fe25 merge: offline-sync Settings strings (integration sync) */
+    "跨设备同步": "Cross-device sync",
+    "开启多端同步": "Turn on multi-device sync",
+    "关闭多端同步": "Turn off multi-device sync",
+    "多端同步已开启": "Multi-device sync is on",
+    "多端同步已关闭": "Multi-device sync is off",
+    "同步开关未成功，请稍后重试": "Sync toggle failed, please retry later",
+    "已开启": "On",
+    "已关闭（默认关）": "Off (default)",
+    "上次同步": "Last sync",
+    "从未": "Never",
+    "立即同步": "Sync now",
+    "离线队列：": "Offline queue:",
+    "个。": " items.",
+    "暂无同步冲突。": "No sync conflicts.",
+    "最近同步冲突（已按 CRDT 收敛并留痕）": "Recent sync conflicts (converged via CRDT, logged)",
+    "暂无已配对设备。": "No paired devices yet.",
+    "未命名设备": "Unnamed device",
+    "设备": "Device",
+    "地址": "Address",
+    "暂时读不到任务台账。": "Task ledger unavailable for now.",
   };
   window.JARVIS_I18N_DICT = DICT;
   /* reverse map so the overlays can still find the shell's real
@@ -1167,6 +1188,9 @@
 
   /* anchored patterns for counted / composite strings */
   var PATTERNS = [
+    [/^与「(.+)」同步完成：拉取应用 (\d+) 项、冲突 (\d+) 项$/, function (m) { return "Sync with \u201c" + m[1] + "\u201d done: pulled " + m[2] + " item(s), " + m[3] + " conflict(s)"; }],
+    [/^与「(.+)」同步未成功，请确认对端已开机且地址正确$/, function (m) { return "Sync with \u201c" + m[1] + "\u201d failed — check the peer is on and the address is right"; }],
+    [/^排队中 (\d+) 个任务（待执行 (\d+)、待分配 (\d+)），执行中 (\d+) 个；断网关机不丢，同步到另一台可续跑。$/, function (m) { return m[1] + " task(s) queued (" + m[2] + " pending, " + m[3] + " unassigned), " + m[4] + " running; safe offline, resumes on another device after sync."; }],
     [/^停止请求中：已接线执行面已拦新任务与工具调用，(\d+) 项在途操作尚未确认停止，等机主解除。$/, function (m) { return "Stop requested: wired surfaces are blocking new tasks and tool calls; " + m[1] + " in-flight operation(s) not yet confirmed stopped; waiting for the owner to clear it."; }],
     [/^快捷键 Ctrl\/⌘\+(.+)（584）$/, function (m) { return "Shortcut Ctrl/⌘+" + m[1] + " (584)"; }],
     [/^(\d+) 小时$/, function (m) { return m[1] + (m[1] === "1" ? " hour" : " hours"); }],
@@ -1435,9 +1459,8 @@
   function boot() {
     ensureSwitch();
     applyI18n();
-    if (document.body && window.MutationObserver && !obs) {
-      obs = new MutationObserver(schedule);
-      obs.observe(document.body, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ["placeholder", "aria-label", "title"] });
+    if (document.body && window.__jarvisObserve && !obs) {
+      obs = window.__jarvisObserve(document.body, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ["placeholder", "aria-label", "title"] }, schedule);
     }
     /* belt-and-braces: surfaces the shell re-renders on its own polls
        can outrun the mutation debounce; a slow periodic re-apply keeps

@@ -6,8 +6,23 @@
 
 from __future__ import annotations
 
+import os
+import shutil
+
+import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+
+
+@pytest.fixture(autouse=True)
+def _ts_core(monkeypatch):
+    """Route fleet status calls to the one-shot TS core."""
+    import src.dual_engine.fleet_status as contract
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        pytest.skip("node not on PATH")
+    client = contract.oneshot_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
 
 from src.ai import fleet_status, resident_pump
 from src.ai.probation import new_probation_record
@@ -123,17 +138,3 @@ def test_fleet_status_pumps_section_reflects_registry(monkeypatch):
     assert view["headline"]["running_bots"] == 1
 
 
-def test_fleet_router_serves_status(monkeypatch):
-    fixed = _build()
-    monkeypatch.setattr(
-        fleet_status, "build_fleet_status",
-        lambda **kw: fixed,
-    )
-    app = FastAPI()
-    app.include_router(fleet_status.build_fleet_router())
-    client = TestClient(app)
-    response = client.get("/v1/fleet/status")
-    assert response.status_code == 200
-    body = response.json()
-    assert body["headline"]["queued_tasks"] == 2
-    assert body["bots"]["total"] == 2

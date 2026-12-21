@@ -63,18 +63,11 @@ def post_kernels_shutdown(_: str = Depends(require_admin_principal)) -> Dict[str
     return shutdown_all()
 
 
-@kernels_router.post("/kernels/{name}/pause")
-def post_kernels_pause(
-    name: str, _: str = Depends(require_admin_principal)
+def _drive_kernel_lifecycle(
+    name: str, action: str, done_key: str, no_instance_reason: str
 ) -> Dict[str, Any]:
-    """暂停指定内核。合法前置：READY / UNINITIALIZED。
-
-    诚实失败语义：
-    - 未知内核 -> 404。
-    - factory-only（context / execution，无规范单例）-> 409 + 原因。
-    - 实例尚不存在（惰性单例未被使用）-> 409 + 原因。
-    - 非法状态转换（如已 PAUSED 再 pause）-> 409 + 内核的 KernelStateError 原文。
-    """
+    """pause/resume 唯一判定（backend-five25）：未知 404、factory-only/
+    无实例 409、非法转换 409+原文，此前两端点逐字复制。"""
     entry = get_entry(name)
     if entry is None:
         raise HTTPException(
@@ -82,7 +75,7 @@ def post_kernels_pause(
             detail={"error": "unknown_kernel", "name": name},
         )
     if entry.reason:
-        # factory-only：没有进程级规范单例可暂停；如实说明，不伪造成 PAUSED。
+        # factory-only：没有进程级规范单例可驱动；如实说明，不伪造成功。
         raise HTTPException(
             status_code=409,
             detail={
@@ -98,11 +91,11 @@ def post_kernels_pause(
             detail={
                 "error": "no_instance_present",
                 "name": name,
-                "reason": "该模块已登记但尚未启用。请先在运维页完成初始化后再试。",
+                "reason": no_instance_reason,
             },
         )
     try:
-        inst.pause()
+        getattr(inst, action)()
     except KernelStateError as exc:
         current = getattr(inst, "lifecycle", None)
         raise HTTPException(
@@ -119,8 +112,26 @@ def post_kernels_pause(
     return {
         "name": name,
         "lifecycle": getattr(inst, "lifecycle", None).value,
-        "paused": True,
+        done_key: True,
     }
+
+
+@kernels_router.post("/kernels/{name}/pause")
+def post_kernels_pause(
+    name: str, _: str = Depends(require_admin_principal)
+) -> Dict[str, Any]:
+    """暂停指定内核。合法前置：READY / UNINITIALIZED。
+
+    诚实失败语义：
+    - 未知内核 -> 404。
+    - factory-only（context / execution，无规范单例）-> 409 + 原因。
+    - 实例尚不存在（惰性单例未被使用）-> 409 + 原因。
+    - 非法状态转换（如已 PAUSED 再 pause）-> 409 + 内核的 KernelStateError 原文。
+    """
+    return _drive_kernel_lifecycle(
+        name, "pause", "paused",
+        "该模块已登记但尚未启用。请先在运维页完成初始化后再试。",
+    )
 
 
 @kernels_router.post("/kernels/{name}/resume")
@@ -132,46 +143,7 @@ def post_kernels_resume(
     失败语义与 pause 对称（未知 -> 404；factory-only / 无实例 -> 409；非法转换
     -> 409 + KernelStateError 原文）。
     """
-    entry = get_entry(name)
-    if entry is None:
-        raise HTTPException(
-            status_code=404,
-            detail={"error": "unknown_kernel", "name": name},
-        )
-    if entry.reason:
-        raise HTTPException(
-            status_code=409,
-            detail={
-                "error": "factory_only_no_canonical_instance",
-                "name": name,
-                "reason": entry.reason,
-            },
-        )
-    inst = entry.accessor()  # 不创建
-    if inst is None:
-        raise HTTPException(
-            status_code=409,
-            detail={
-                "error": "no_instance_present",
-                "name": name,
-                "reason": "该模块已登记但尚未启用，无法恢复。请先在运维页完成初始化后再试。",
-            },
-        )
-    try:
-        inst.resume()
-    except KernelStateError as exc:
-        current = getattr(inst, "lifecycle", None)
-        raise HTTPException(
-            status_code=409,
-            detail={
-                "error": "illegal_state_transition",
-                "name": name,
-                "current": getattr(current, "value", current),
-                "detail": str(exc),
-            },
-        )
-    return {
-        "name": name,
-        "lifecycle": getattr(inst, "lifecycle", None).value,
-        "resumed": True,
-    }
+    return _drive_kernel_lifecycle(
+        name, "resume", "resumed",
+        "该模块已登记但尚未启用，无法恢复。请先在运维页完成初始化后再试。",
+    )

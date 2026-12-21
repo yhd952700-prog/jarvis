@@ -30,10 +30,12 @@ import re
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Tuple
 
-try:  # PyYAML 已是项目依赖；缺失时按"没有 frontmatter"退化，而不是崩掉导入。
-    import yaml
-except Exception:  # pragma: no cover - 依赖缺失的环境
-    yaml = None  # type: ignore[assignment]
+from packaging.specifiers import InvalidSpecifier, SpecifierSet
+from packaging.version import Version
+
+from src.common.markdown_structure import first_heading, first_paragraph
+
+from .skill_manifest import SkillManifestError, normalize_permission_manifest
 
 
 class SkillImportError(ValueError):
@@ -53,7 +55,7 @@ _SCRIPT_REF_RE = re.compile(
 _MAPPED_KEYS = (
     "name", "description", "license", "allowed-tools", "metadata", "runtime",
     "author", "dependencies", "version", "capabilities", "source_tier",
-    "category", "categories",
+    "category", "categories", "permissions",
 )
 
 #: 来源分级（S3-3 外部技能包安全）：包来自哪里决定执行策略。
@@ -90,44 +92,79 @@ def resolve_source_tier(declared: str, *, record_source: str) -> str:
 #: 技能包最多声明多少条依赖（V7 包格式）；超出多半是把能力清单误填进依赖。
 MAX_DEPENDENCIES = 20
 
-#: 依赖版本约束只支持 ``>=x.y.z``（最低版本）或空（任意版本）。
-_DEP_CONSTRAINT_RE = re.compile(r"^>=\s*(\d+(?:\.\d+){0,3})$")
-_DEP_TEXT_RE = re.compile(r"^([^<>=\s][^<>]*?)\s*(?:>=\s*(\d+(?:\.\d+){0,3}))?$")
+#: 技能版本严格门：只认数字点分（``1.2.0``），预发布/本地段/v 前缀不猜。
+#: 解析与比较本身委托 packaging.Version（src 唯一版本权威），本门只收紧
+#: 接受面，不再手写 split/int/补零比较。
+_STRICT_VERSION_RE = re.compile(r"^[0-9]+(?:\.[0-9]+)*$")
+
+#: 依赖约束的唯一判定权威是 ``packaging.specifiers.SpecifierSet``
+#: （PEP 440；packaging 已是直接依赖，Apache-2.0 OR BSD-2-Clause）。
+#: 分享包可声明完整区间（``>=1.0,<2.0`` / ``~=1.4`` / ``==1.2.*`` /
+#: ``!=1.5``），不再只有手写正则的 ``>=最低版本``。本层只收紧接受面：
+#: 约束内每个版本仍须过上面的严格门（``==x.*`` 的前缀除外），
+#: ``===`` 任意字符串相等与环境 marker 不接受——技能版本面没有这些语义。
+_DEP_OPERATORS = (">=", "<=", "~=", "==", "!=", ">", "<")
+_CONSTRAINT_HINT = "（支持 >=、<、==、~= 等版本区间，如 >=1.0,<2.0）"
+
+
+def parse_constraint(constraint: str) -> Optional[SpecifierSet]:
+    """把约束串解析为 ``SpecifierSet``；空串为任意版本，解析不了返回 None。"""
+    text = str(constraint or "").strip()
+    if not text:
+        return SpecifierSet()
+    if any(not segment.strip() for segment in text.split(",")):
+        return None
+    try:
+        specifiers = SpecifierSet(text)
+    except InvalidSpecifier:
+        return None
+    if not len(specifiers):
+        return None
+    for specifier in specifiers:
+        if specifier.operator not in _DEP_OPERATORS:
+            return None
+        version = specifier.version
+        if version.endswith(".*"):
+            if specifier.operator not in ("==", "!="):
+                return None
+            version = version[:-2]
+        if not _STRICT_VERSION_RE.match(version):
+            return None
+    return specifiers
+
+
+def parse_strict_version(value: str) -> Optional[Version]:
+    """严格门内解析为 ``packaging.Version``；门外/解析不了返回 None（不猜）。"""
+    text = str(value or "").strip()
+    if not _STRICT_VERSION_RE.match(text):
+        return None
+    return Version(text)
 
 
 def parse_version_parts(value: str) -> Optional[Tuple[int, ...]]:
     """把 ``1.2.0`` 解析成可比较的元组；解析不了返回 None（不猜）。"""
-    text = str(value or "").strip()
-    if not text:
-        return None
-    parts: List[int] = []
-    for chunk in text.split("."):
-        if not chunk.isdigit():
-            return None
-        parts.append(int(chunk))
-    return tuple(parts)
+    parsed = parse_strict_version(value)
+    return parsed.release if parsed is not None else None
 
 
 def version_satisfies(installed: str, constraint: str) -> Optional[bool]:
-    """已装版本是否满足 ``>=`` 约束。任一侧解析不了返回 None（未知，不装作满足）。"""
-    want = _DEP_CONSTRAINT_RE.match(str(constraint or "").strip())
-    if not want:
-        return None if str(constraint or "").strip() else True
-    have_parts = parse_version_parts(installed)
-    want_parts = parse_version_parts(want.group(1))
-    if have_parts is None or want_parts is None:
+    """已装版本是否满足约束区间。任一侧解析不了返回 None（未知，不装作满足）。"""
+    if not str(constraint or "").strip():
+        return True
+    specifiers = parse_constraint(constraint)
+    have = parse_strict_version(installed)
+    if specifiers is None or have is None:
         return None
-    width = max(len(have_parts), len(want_parts))
-    have_parts = have_parts + (0,) * (width - len(have_parts))
-    want_parts = want_parts + (0,) * (width - len(want_parts))
-    return have_parts >= want_parts
+    return specifiers.contains(have, prereleases=False)
 
 
 def normalize_dependencies(raw: Any) -> List[Dict[str, str]]:
-    """把清单里的依赖声明收敛成 ``[{name, version}]``（version 为 ``>=x`` 或空）。
+    """把清单里的依赖声明收敛成 ``[{name, version}]``（version 为约束串或空）。
 
-    接受三种写法：``"技能名"``、``"技能名>=1.2.0"``、
-    ``{"name": "技能名", "version": ">=1.2.0"}``（version 也可写 min_version）。
+    接受三种写法：``"技能名"``、``"技能名>=1.2,<2.0"``、
+    ``{"name": "技能名", "version": ">=1.2,<2.0"}``（version 也可写
+    min_version，裸版本号按 ``>=`` 最低版本收敛，旧语义不变）。
+    约束串落盘为 SpecifierSet 规范形（单个 ``>=x`` 与旧版逐字一致）。
     形状不对直接报错：依赖解析不了就等于没法核对，绝不静默丢弃或放行。
     """
     if raw is None:
@@ -140,35 +177,44 @@ def normalize_dependencies(raw: Any) -> List[Dict[str, str]]:
         name = ""
         constraint = ""
         if isinstance(item, str):
-            match = _DEP_TEXT_RE.match(item.strip())
-            if not match:
+            text = item.strip()
+            cut = min(
+                (text.find(op) for op in ("<", ">", "=", "!", "~") if op in text),
+                default=-1,
+            )
+            if cut >= 0:
+                name, constraint = text[:cut].strip(), text[cut:].strip()
+            else:
+                name = text
+            if any(ch in name for ch in ",;"):
                 raise SkillImportError(f"依赖声明无法解析：「{item}」。")
-            name = match.group(1).strip()
-            if match.group(2):
-                constraint = f">={match.group(2)}"
         elif isinstance(item, dict):
             name = _as_text(item.get("name"))
             raw_version = _as_text(item.get("version")) or _as_text(
                 item.get("min_version")
             )
             if raw_version:
-                if raw_version.startswith(">="):
+                if raw_version[0] in "<>=!~":
                     constraint = raw_version
                 elif parse_version_parts(raw_version) is not None:
                     constraint = f">={raw_version}"
                 else:
                     raise SkillImportError(
                         f"依赖「{name}」的版本约束无法解析：「{raw_version}」"
-                        "（只支持 >=最低版本）。"
+                        f"{_CONSTRAINT_HINT}。"
                     )
         else:
             raise SkillImportError(f"依赖声明无法解析：{item!r}。")
         if not name:
             raise SkillImportError("依赖声明缺少技能名。")
-        if constraint and not _DEP_CONSTRAINT_RE.match(constraint):
-            raise SkillImportError(
-                f"依赖「{name}」的版本约束无法解析：「{constraint}」（只支持 >=最低版本）。"
-            )
+        if constraint:
+            specifiers = parse_constraint(constraint)
+            if specifiers is None:
+                raise SkillImportError(
+                    f"依赖「{name}」的版本约束无法解析：「{constraint}」"
+                    f"{_CONSTRAINT_HINT}。"
+                )
+            constraint = str(specifiers)
         key = name.casefold()
         if key in seen:
             continue
@@ -230,6 +276,7 @@ class ImportedSkill:
     dependencies: List[Dict[str, str]] = field(default_factory=list)
     capabilities: List[str] = field(default_factory=list)
     permissions: List[str] = field(default_factory=list)
+    permission_manifest: Dict[str, Any] = field(default_factory=dict)
     declared_risk: str = ""
     content: Optional[str] = None
     format: str = "agent-skill"
@@ -400,34 +447,19 @@ def _report(
 
 
 def split_frontmatter(text: str) -> Tuple[Dict[str, Any], str, bool]:
-    """拆出 YAML frontmatter。
+    """拆出 YAML frontmatter（委托 python-frontmatter 单出口）。
 
-    返回 ``(frontmatter, body, found)``。``found=False`` 表示没有 frontmatter
-    或 YAML 不可解析 —— 调用方据此走"普通 Markdown"路径，并把这个事实写进
-    import_report，而不是把整篇正文当成 YAML 猜。
+    返回 ``(frontmatter, body, found)``。``found=False`` 表示没有
+    frontmatter 或不可解析 —— 调用方据此走"普通 Markdown"路径，
+    并把这个事实写进 import_report，而不是把整篇正文当成 YAML 猜。
+    分界+解析唯一权威见 ``src/common/skill_frontmatter.py``。
     """
-    stripped = text.lstrip("\ufeff")
-    if not stripped.startswith("---"):
+    from src.common.skill_frontmatter import parse_skill_frontmatter
+
+    result = parse_skill_frontmatter(text)
+    if result.status != "ok" or result.data is None:
         return {}, text, False
-    lines = stripped.splitlines()
-    if not lines or lines[0].strip() != "---":
-        return {}, text, False
-    end = None
-    for index in range(1, len(lines)):
-        if lines[index].strip() in ("---", "..."):
-            end = index
-            break
-    if end is None or yaml is None:
-        return {}, text, False
-    raw = "\n".join(lines[1:end])
-    try:
-        data = yaml.safe_load(raw)
-    except Exception:
-        return {}, text, False
-    if not isinstance(data, dict):
-        return {}, text, False
-    body = "\n".join(lines[end + 1:])
-    return {str(k): v for k, v in data.items()}, body, True
+    return result.data, result.body, True
 
 
 def _as_text(value: Any) -> str:
@@ -466,32 +498,6 @@ def _filename_stem(filename: str) -> str:
     if "." in base:
         base = base.rsplit(".", 1)[0]
     return base.strip()
-
-
-def _heading_of(body: str) -> str:
-    for line in body.splitlines():
-        stripped = line.strip()
-        if stripped.startswith("#"):
-            candidate = stripped.lstrip("#").strip()
-            if candidate:
-                return candidate
-    return ""
-
-
-def _first_paragraph(body: str) -> str:
-    paragraph: List[str] = []
-    for line in body.splitlines():
-        stripped = line.strip()
-        if not stripped:
-            if paragraph:
-                break
-            continue
-        if stripped.startswith("#"):
-            if paragraph:
-                break
-            continue
-        paragraph.append(stripped)
-    return " ".join(paragraph).strip()
 
 
 def _detect_scripts(text: str) -> Tuple[bool, List[str]]:
@@ -551,7 +557,7 @@ def _resolve_name(
             note=f"frontmatter 未提供 name，已按目录名「{directory}」兜底。",
         )
         return directory, "directory"
-    heading = _heading_of(body)
+    heading = first_heading(body)
     if heading:
         _report(
             report,
@@ -600,7 +606,7 @@ def parse_agent_skill(filename: str, text: str) -> ImportedSkill:
     name, name_source = _resolve_name(
         frontmatter_name=raw_name, filename=filename, body=body, report=report
     )
-    description = _as_text(frontmatter.get("description")) or _first_paragraph(body)
+    description = _as_text(frontmatter.get("description")) or first_paragraph(body)
     if not description:
         _report(
             report,
@@ -720,6 +726,22 @@ def parse_agent_skill(filename: str, text: str) -> ImportedSkill:
             note="包未声明来源分级，安装时按第三方（third_party）保守处理。",
         )
 
+    try:
+        permission_manifest = normalize_permission_manifest(
+            frontmatter.get("permissions")
+            if frontmatter.get("permissions") is not None
+            else metadata.get("permissions")
+        )
+    except SkillManifestError as exc:
+        raise SkillImportError(str(exc)) from exc
+    if permission_manifest["permissions"]:
+        _report(
+            report,
+            field_name="permissions",
+            value=permission_manifest["permissions"],
+            status="mapped",
+            note="权限清单已按权限中心词表校验；高风险声明装前须显式确认，声明不等于授权。",
+        )
     runtime = normalize_runtime(frontmatter.get("runtime"))
     if runtime:
         entrypoints = runtime.get("entrypoints") or []
@@ -783,6 +805,8 @@ def parse_agent_skill(filename: str, text: str) -> ImportedSkill:
         import_report=report,
         runtime=runtime,
         capabilities=capabilities,
+        permissions=list(permission_manifest["permissions"]),
+        permission_manifest=permission_manifest,
         source_tier=source_tier,
         category=category,
     )
@@ -835,7 +859,13 @@ def parse_json_manifest(filename: str, text: str) -> ImportedSkill:
     if not isinstance(version, (str, int, float)):
         raise SkillImportError("技能 JSON 的 version 必须是字符串。")
     capabilities = document.get("capabilities") or []
-    permissions = document.get("permissions") or []
+    try:
+        permission_manifest = normalize_permission_manifest(
+            document.get("permissions")
+        )
+    except SkillManifestError as exc:
+        raise SkillImportError(str(exc)) from exc
+    permissions = list(permission_manifest["permissions"])
     declared_risk = document.get("risk") or ""
     if not isinstance(declared_risk, str):
         raise SkillImportError("技能 JSON 的 risk 必须是字符串。")
@@ -946,7 +976,8 @@ def parse_json_manifest(filename: str, text: str) -> ImportedSkill:
         author=author,
         dependencies=dependencies,
         capabilities=list(capabilities) if isinstance(capabilities, (list, tuple)) else [],
-        permissions=list(permissions) if isinstance(permissions, (list, tuple)) else [],
+        permissions=permissions,
+        permission_manifest=permission_manifest,
         declared_risk=declared_risk,
         content=None,
         format="jarvis-json",

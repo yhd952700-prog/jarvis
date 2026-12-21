@@ -26,6 +26,14 @@ from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
 from src._time import utc_now
+from src.common.fulltext_search import (
+    FullTextUnavailable,
+    ScopedFullTextIndex,
+    fingerprint_of,
+    tantivy_status,
+)
+from src.common.hash_chain import sha256_text as _sha256
+from src.common.iso_time import parse_iso_datetime
 
 from .store import (
     knowledge_db_path,
@@ -137,10 +145,6 @@ class Viewer:
 # ---------------------------------------------------------------------------
 
 
-def _sha256(text: str) -> str:
-    return hashlib.sha256(text.encode("utf-8")).hexdigest()
-
-
 def _owner_slug(owner: str) -> str:
     return hashlib.sha256(owner.encode("utf-8")).hexdigest()[:16]
 
@@ -212,14 +216,13 @@ def _normalize_expiry(value: Any) -> Optional[str]:
     text = str(value or "").strip()
     if not text:
         return None
-    candidate = text.replace("Z", "+00:00")
     try:
         from datetime import date, datetime, time
 
-        if re.fullmatch(r"\d{4}-\d{2}-\d{2}", candidate):
-            parsed = datetime.combine(date.fromisoformat(candidate), time(23, 59, 59))
+        if re.fullmatch(r"\d{4}-\d{2}-\d{2}", text):
+            parsed = datetime.combine(date.fromisoformat(text), time(23, 59, 59))
         else:
-            parsed = datetime.fromisoformat(candidate)
+            parsed = parse_iso_datetime(text)
             if parsed.tzinfo is not None:
                 parsed = parsed.astimezone(tz=None).replace(tzinfo=None)
     except ValueError as exc:
@@ -768,6 +771,138 @@ def _index_chunks(
     return inserted
 
 
+# ---------------------------------------------------------------------------
+# tantivy 词法检索（唯一权威；FTS5 降级保留）
+#
+# SQLite 是唯一账本；tantivy 索引按 Space 物理隔离、派生可重建。
+# 候选 chunk_id 回 SQLite 按可见性 + Space 交集过滤后才呈现，
+# 索引不作授权判定。同步两路：账本提交后增量 upsert/delete，
+# 检索前指纹核对兜底整 Space 重建（删除/改名/离线变更不留
+# 幽灵命中）。tantivy 不可用时调用方回落 FTS5 并在响应注明。
+# ---------------------------------------------------------------------------
+
+def _tantivy_root() -> Path:
+    import os
+
+    explicit = (os.environ.get("JARVIS_KNOWLEDGE_TANTIVY_DIR") or "").strip()
+    if explicit:
+        return Path(explicit).expanduser().resolve()
+    return Path(knowledge_db_path()).expanduser().resolve().parent / "tantivy_kb"
+
+
+def _space_fingerprint(connection: sqlite3.Connection, space_id: str) -> str:
+    row = connection.execute(
+        "SELECT COUNT(*) AS n, COALESCE(MAX(d.updated_at), '') AS latest,"
+        " COALESCE(SUM(LENGTH(c.text) + LENGTH(d.title)), 0) AS total_len"
+        " FROM kb_chunks c JOIN kb_documents d ON d.id = c.document_id"
+        " WHERE d.status = 'active' AND c.version = d.current_version"
+        " AND d.space_id = ?",
+        (space_id,),
+    ).fetchone()
+    return fingerprint_of([space_id, row["n"], row["latest"], row["total_len"]])
+
+
+def _space_index(
+    connection: sqlite3.Connection, space_id: str
+) -> ScopedFullTextIndex:
+    """取该 Space 索引；指纹与账本不一致时整 Space 重建。"""
+    index = ScopedFullTextIndex(_tantivy_root(), space_id)
+    fingerprint = _space_fingerprint(connection, space_id)
+    if index.fingerprint != fingerprint:
+        rows = connection.execute(
+            "SELECT c.id AS chunk_id, c.document_id AS document_id,"
+            " c.text AS text, d.title AS title"
+            " FROM kb_chunks c JOIN kb_documents d ON d.id = c.document_id"
+            " WHERE d.status = 'active' AND c.version = d.current_version"
+            " AND d.space_id = ?",
+            (space_id,),
+        ).fetchall()
+        index.rebuild(
+            (
+                {
+                    "doc_id": row["chunk_id"],
+                    "group_id": row["document_id"],
+                    "title": row["title"],
+                    "body": row["text"],
+                }
+                for row in rows
+            ),
+            fingerprint,
+        )
+    return index
+
+
+def _tantivy_candidates(
+    connection: sqlite3.Connection,
+    viewer: Viewer,
+    query: str,
+    limit: int,
+) -> Optional[List[Tuple[str, float]]]:
+    """tantivy 候选 [(chunk_id, score)]；不可用返回 None（降级）。
+
+    带 Space 上下文只开该 Space 索引；无上下文（旧账号口径）
+    逐个 Space 索引合并，呈现前仍经 SQLite 可见性交集过滤。
+    """
+    try:
+        if viewer.space_id is not None:
+            spaces = [str(viewer.space_id).strip()]
+        else:
+            spaces = [
+                str(row["space_id"] or "")
+                for row in connection.execute(
+                    "SELECT DISTINCT space_id FROM kb_documents"
+                    " WHERE status = 'active'"
+                ).fetchall()
+            ]
+        merged: Dict[str, float] = {}
+        for space_id in spaces:
+            index = _space_index(connection, space_id)
+            hits, _total = index.search(query, limit=limit)
+            for chunk_id, score in hits:
+                if score > merged.get(chunk_id, 0.0):
+                    merged[chunk_id] = score
+        return sorted(merged.items(), key=lambda item: -item[1])[:limit]
+    except FullTextUnavailable as exc:
+        logger.warning("enterprise kb: tantivy unavailable, FTS5 fallback: %s", exc)
+        return None
+
+
+def _sync_tantivy_document(document_id: str) -> None:
+    """账本提交后增量同步一篇文档到其 Space 索引（失败只记日志，
+    指纹兜底会在下一次检索时整 Space 重建，不否决入库）。"""
+    try:
+        with open_knowledge() as connection:
+            document = _document_row(connection, document_id)
+            space_id = str(document.get("space_id") or "")
+            index = ScopedFullTextIndex(_tantivy_root(), space_id)
+            if document.get("status") != "active":
+                index.delete_group(
+                    document_id, _space_fingerprint(connection, space_id))
+                return
+            rows = connection.execute(
+                "SELECT id, text FROM kb_chunks"
+                " WHERE document_id = ? AND version = ?",
+                (document_id, int(document.get("current_version") or 0)),
+            ).fetchall()
+            index.upsert_group(
+                document_id,
+                [
+                    {
+                        "doc_id": row["id"],
+                        "group_id": document_id,
+                        "title": document.get("title") or "",
+                        "body": row["text"],
+                    }
+                    for row in rows
+                ],
+                _space_fingerprint(connection, space_id),
+            )
+    except Exception as exc:  # noqa: BLE001 - 同步失败不否决账本写入
+        logger.warning(
+            "enterprise kb: tantivy sync failed document=%s: %s",
+            document_id, exc)
+
+
 def _mirror_to_vector_index(
     viewer: Viewer,
     document_id: str,
@@ -1138,6 +1273,7 @@ def _ingest_extracted_impl(
             )
         _index_chunks(connection, document_id, version, clean_title, chunks)
         connection.commit()
+        _sync_tantivy_document(document_id)
         stored = _document_row(connection, document_id)
         summary = _doc_summary(
             stored,
@@ -1180,10 +1316,14 @@ def list_documents(
         )
         rank_map: Dict[str, float] = {}
         match_map: Dict[str, Dict[str, Any]] = {}
+        retrieval_mode = "tantivy_bm25"
         if q.strip():
-            rank_map, match_map = _document_rank_map(connection, viewer, q, where, params)
+            rank_map, match_map, retrieval_mode = _document_rank_map(
+                connection, viewer, q, where, params)
             if not rank_map:
-                return {"documents": [], "total": 0, "limit": limit, "offset": offset, "query": q}
+                return {"documents": [], "total": 0, "limit": limit,
+                        "offset": offset, "query": q,
+                        "retrieval": {"mode": retrieval_mode}}
             placeholders = ", ".join(f":id{index}" for index in range(len(rank_map)))
             where = f"{where} AND d.id IN ({placeholders})"
             for index, document_id in enumerate(rank_map):
@@ -1220,7 +1360,7 @@ def list_documents(
             "limit": limit,
             "offset": offset,
             "query": q,
-            "retrieval": {"mode": "fts5_bm25"} if q.strip() else None,
+            "retrieval": {"mode": retrieval_mode} if q.strip() else None,
         }
 
 
@@ -1230,11 +1370,52 @@ def _document_rank_map(
     query: str,
     where: str,
     params: Dict[str, Any],
-) -> Tuple[Dict[str, float], Dict[str, Dict[str, Any]]]:
-    """返回 {document_id: 归一化分数} 与 {document_id: 最佳命中片段}。"""
+) -> Tuple[Dict[str, float], Dict[str, Dict[str, Any]], str]:
+    """返回 ({document_id: 分数}, {document_id: 最佳片段}, mode)。
+
+    tantivy 为词法检索权威；不可用降级 FTS5；两者无命中再
+    LIKE 兜底。mode 如实标实际走的引擎。
+    """
+    candidates = _tantivy_candidates(connection, viewer, query, 2000)
+    if candidates:
+        score_by_chunk = dict(candidates)
+        placeholders = ", ".join(
+            f":chk{index}" for index in range(len(candidates)))
+        chunk_params = {
+            f"chk{index}": chunk_id
+            for index, (chunk_id, _score) in enumerate(candidates)
+        }
+        rows = connection.execute(
+            "SELECT c.id AS chunk_id, c.document_id AS document_id,"
+            " c.text AS text, c.heading_path AS heading_path, c.page AS page"
+            " FROM kb_chunks c JOIN kb_documents d ON d.id = c.document_id"
+            f" WHERE c.id IN ({placeholders}) AND {where}"
+            " AND c.version = d.current_version",
+            {**params, **chunk_params},
+        ).fetchall()
+        scores: Dict[str, float] = {}
+        matches: Dict[str, Dict[str, Any]] = {}
+        for row in sorted(
+                rows, key=lambda r: -score_by_chunk.get(r["chunk_id"], 0.0)):
+            document_id = row["document_id"]
+            raw = score_by_chunk.get(row["chunk_id"], 0.0)
+            score = round(raw / (raw + 1.0), 4) if raw > 0 else 0.0
+            if score > scores.get(document_id, 0.0):
+                scores[document_id] = score
+            if document_id not in matches:
+                matches[document_id] = {
+                    "excerpt": excerpt(row["text"], query),
+                    "heading_path": row["heading_path"] or "",
+                    "page": row["page"],
+                }
+        if scores:
+            return scores, matches, "tantivy_bm25"
+    if candidates is not None:
+        scores, matches = _like_rank_map(connection, viewer, query, where, params)
+        return scores, matches, "like_fallback"
     expression = fts_query(query)
     if expression is None:
-        return {}, {}
+        return {}, {}, "like_fallback"
     sql = (
         "SELECT c.document_id AS document_id, c.text AS text, c.heading_path AS heading_path,"
         " c.page AS page, bm25(kb_chunk_fts, 1.0, 3.0) AS rank"
@@ -1247,9 +1428,11 @@ def _document_rank_map(
     try:
         rows = connection.execute(sql, {**params, "expr": expression}).fetchall()
     except sqlite3.OperationalError:
-        return _like_rank_map(connection, viewer, query, where, params)
+        scores, matches = _like_rank_map(connection, viewer, query, where, params)
+        return scores, matches, "like_fallback"
     if not rows:
-        return _like_rank_map(connection, viewer, query, where, params)
+        scores, matches = _like_rank_map(connection, viewer, query, where, params)
+        return scores, matches, "like_fallback"
     scores: Dict[str, float] = {}
     matches: Dict[str, Dict[str, Any]] = {}
     for row in rows:
@@ -1263,7 +1446,7 @@ def _document_rank_map(
                 "heading_path": row["heading_path"] or "",
                 "page": row["page"],
             }
-    return scores, matches
+    return scores, matches, "fts5_bm25"
 
 
 def _like_rank_map(
@@ -1341,10 +1524,47 @@ def search(
             project_id=project_id or None,
             include_expired=include_expired,
         )
-        expression = fts_query(text)
+        # tantivy 词法检索权威；不可用（candidates=None）降级
+        # FTS5，tantivy 可用但无候选再 LIKE 兜底。mode/note
+        # 如实标实际引擎，不冒充。
+        candidates = _tantivy_candidates(
+            connection, viewer, text, max(top_k * 20, 200))
+        tantivy_scores: Dict[str, float] = {}
         mode = "fts5_bm25"
         rows: List[sqlite3.Row] = []
-        if expression is not None:
+        if candidates:
+            tantivy_scores = dict(candidates)
+            placeholders = ", ".join(
+                f":chk{index}" for index in range(len(candidates)))
+            chunk_params = {
+                f"chk{index}": chunk_id
+                for index, (chunk_id, _score) in enumerate(candidates)
+            }
+            fetched = connection.execute(
+                "SELECT c.id AS chunk_id, c.document_id AS document_id,"
+                " c.text AS text, c.heading_path AS heading_path,"
+                " c.page AS page, c.version AS version, d.title AS title,"
+                " d.owner AS owner, d.space_id AS space_id,"
+                " d.category_id AS category_id, d.source_type AS source_type,"
+                " d.source_ref AS source_ref,"
+                " d.origin_filename AS origin_filename,"
+                " d.expires_at AS expires_at,"
+                " d.expiry_notice_days AS expiry_notice_days,"
+                " NULL AS rank, 0.0 AS score"
+                " FROM kb_chunks c"
+                " JOIN kb_documents d ON d.id = c.document_id"
+                f" WHERE c.id IN ({placeholders}) AND {where}"
+                " AND c.version = d.current_version",
+                {**params, **chunk_params},
+            ).fetchall()
+            rows = sorted(
+                fetched,
+                key=lambda r: -tantivy_scores.get(r["chunk_id"], 0.0),
+            )[:top_k]
+            if rows:
+                mode = "tantivy_bm25"
+        expression = fts_query(text)
+        if not rows and candidates is None and expression is not None:
             sql = (
                 "SELECT c.id AS chunk_id, c.document_id AS document_id, c.text AS text,"
                 " c.heading_path AS heading_path, c.page AS page, c.version AS version,"
@@ -1367,10 +1587,10 @@ def search(
             except sqlite3.OperationalError:
                 rows = []
                 mode = "like_fallback"
-        else:
+        elif not rows and candidates is None:
             mode = "like_fallback"
         if not rows:
-            if mode == "fts5_bm25":
+            if mode in ("fts5_bm25", "tantivy_bm25"):
                 mode = "like_fallback"
             rows, _ = _like_hits(connection, viewer, text, where, params, top_k)
         categories = _category_map(_category_rows(connection))
@@ -1379,7 +1599,10 @@ def search(
             state, days = expiry_state(
                 row["expires_at"], int(row["expiry_notice_days"] or 30)
             )
-            if "rank" in row.keys() and row["rank"] is not None:
+            if row["chunk_id"] in tantivy_scores:
+                raw = tantivy_scores[row["chunk_id"]]
+                score = round(raw / (raw + 1.0), 4) if raw > 0 else 0.0
+            elif "rank" in row.keys() and row["rank"] is not None:
                 score = _normalize_score(-float(row["rank"]))
             else:
                 score = float(row["score"] or 0.0)
@@ -1424,9 +1647,12 @@ def search(
                 "reason": reason,
                 "top_score": hits[0]["score"] if hits else None,
                 "note": (
-                    "词法检索（FTS5 + 中文 bigram + BM25），不是语义相似度"
+                    "词法检索（tantivy + 中文 bigram + BM25），不是语义相似度"
+                    if mode == "tantivy_bm25"
+                    else "tantivy 不可用，已降级为 FTS5 中文 bigram BM25"
+                    " 词法检索，不是语义相似度"
                     if mode == "fts5_bm25"
-                    else "FTS5 不可用或未命中，已降级为关键词匹配"
+                    else "全文索引未命中，已降级为关键词匹配"
                 ),
             },
         }
@@ -1634,6 +1860,7 @@ def update_document(
             f"UPDATE kb_documents SET {', '.join(updates)} WHERE id = ?", params
         )
         connection.commit()
+        _sync_tantivy_document(document_id)
         stored = _document_row(connection, document_id)
         return _doc_summary(
             stored,
@@ -1659,6 +1886,7 @@ def delete_document(viewer: Viewer, document_id: str) -> Dict[str, Any]:
         )
         connection.execute("DELETE FROM kb_chunks WHERE document_id = ?", (document_id,))
         connection.commit()
+        _sync_tantivy_document(document_id)
         # 同步清掉入库时建的向量镜像（enterprise:<document_id>），否则
         # knowledge_vectors 里留孤儿 chunk，语义检索还能搜到已删文档
         # （2026-11-12 审计核实第 15 条）。镜像失败只记日志、不否决删除，
@@ -1813,7 +2041,7 @@ def status_counts(viewer: Viewer) -> Dict[str, Any]:
             "expired": expiring["counts"]["expired"],
             "expiring": expiring["counts"]["expiring"],
             "store": knowledge_db_path(),
-            "retrieval": "fts5_bm25",
+            "retrieval": tantivy_status(),
             "supported_types": sorted(item.lstrip(".") for item in SUPPORTED_SUFFIXES),
         }
 

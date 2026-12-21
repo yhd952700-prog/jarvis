@@ -151,7 +151,8 @@ CREATE TABLE IF NOT EXISTS lt_memories (
     expires_at  TEXT,
     created_at  TEXT NOT NULL,
     updated_at  TEXT NOT NULL,
-    deleted_at  TEXT
+    deleted_at  TEXT,
+    legacy_registered_at TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_lt_memories_owner ON lt_memories(owner);
 CREATE INDEX IF NOT EXISTS idx_lt_memories_project ON lt_memories(project_id);
@@ -323,6 +324,25 @@ def ensure_memory_schema(connection: sqlite3.Connection) -> None:
     with _schema_lock:
         connection.executescript(_MEMORY_SCHEMA)
         _ensure_space_columns(connection, ("lt_memories",))
+        # B-11 迁移（幂等、只加列不改数据）：存量 global_legacy
+        # 以本次迁移时刻登记，30 天认领窗口从登记起算，逾期默认
+        # 不可见、绝不自动删除。回滚：旧代码忽略新列。
+        columns = {
+            row[1]
+            for row in connection.execute("PRAGMA table_info(lt_memories)")
+        }
+        if columns and "legacy_registered_at" not in columns:
+            connection.execute(
+                "ALTER TABLE lt_memories ADD COLUMN legacy_registered_at TEXT"
+            )
+        if columns:
+            connection.execute(
+                "UPDATE lt_memories SET legacy_registered_at = ?"
+                " WHERE space_id = ''"
+                " AND (legacy_registered_at IS NULL"
+                "      OR legacy_registered_at = '')",
+                (now_iso(),),
+            )
         connection.commit()
 
 

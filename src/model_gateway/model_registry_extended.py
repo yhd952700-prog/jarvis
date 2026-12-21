@@ -331,7 +331,26 @@ class RegisteredModelExtended:
         )
 
 
-class ModelRegistryExtended:
+class ModelDictMixin:
+    """模型字典查询唯一权威（backend-five20 分片 B）。
+
+    ModelRegistryExtended 与 router.SmartRouter 此前各写一份
+    相同的 get/list（持 ``_models`` 字典按 id 取、列全部）。
+    注册/索引/路由判定仍归各自，本 mixin 只收查询面。
+    """
+
+    _models: Dict[str, "RegisteredModelExtended"]
+
+    def get(self, model_id: str) -> Optional["RegisteredModelExtended"]:
+        """Get a model by ID, or None if not registered."""
+        return self._models.get(model_id)
+
+    def list_all(self) -> List["RegisteredModelExtended"]:
+        """List all registered models."""
+        return list(self._models.values())
+
+
+class ModelRegistryExtended(ModelDictMixin):
     """Extended model registry with rich metadata management.
 
     Supports:
@@ -379,17 +398,6 @@ class ModelRegistryExtended:
         if model:
             self._remove_from_indexes(model)
 
-    def get(self, model_id: str) -> Optional[RegisteredModelExtended]:
-        """Get a model by ID.
-
-        Args:
-            model_id: Model identifier
-
-        Returns:
-            The model if found, None otherwise
-        """
-        return self._models.get(model_id)
-
     def update(self, model: RegisteredModelExtended) -> None:
         """Update an existing model.
 
@@ -412,71 +420,44 @@ class ModelRegistryExtended:
     # Index management
     # ------------------------------------------------------------------
 
+    def _index_specs(self, model: RegisteredModelExtended):
+        """四索引 (索引表, 键集) 唯一清单（backend-five18 分片 B）。
+
+        此前 _update_indexes/_remove_from_indexes 各把 provider/
+        capability/tier/status 四段逐字复制一遍。
+        """
+        return (
+            (self._provider_index, (model.provider,)),
+            (self._capability_index, tuple(model.capabilities)),
+            (self._tier_index, (model.tier,)),
+            (self._status_index, (model.status,)),
+        )
+
     def _update_indexes(self, model: RegisteredModelExtended) -> None:
         """Add model to all indexes."""
-        # Provider index
-        if model.provider not in self._provider_index:
-            self._provider_index[model.provider] = []
-        if model.model_id not in self._provider_index[model.provider]:
-            self._provider_index[model.provider].append(model.model_id)
-
-        # Capability index
-        for cap in model.capabilities:
-            if cap not in self._capability_index:
-                self._capability_index[cap] = []
-            if model.model_id not in self._capability_index[cap]:
-                self._capability_index[cap].append(model.model_id)
-
-        # Tier index
-        if model.tier not in self._tier_index:
-            self._tier_index[model.tier] = []
-        if model.model_id not in self._tier_index[model.tier]:
-            self._tier_index[model.tier].append(model.model_id)
-
-        # Status index
-        if model.status not in self._status_index:
-            self._status_index[model.status] = []
-        if model.model_id not in self._status_index[model.status]:
-            self._status_index[model.status].append(model.model_id)
+        for index, keys in self._index_specs(model):
+            for key in keys:
+                bucket = index.setdefault(key, [])
+                if model.model_id not in bucket:
+                    bucket.append(model.model_id)
 
     def _remove_from_indexes(self, model: RegisteredModelExtended) -> None:
         """Remove model from all indexes."""
-        if model.provider in self._provider_index:
-            self._provider_index[model.provider] = [
-                mid for mid in self._provider_index[model.provider]
-                if mid != model.model_id
-            ]
-
-        for cap in model.capabilities:
-            if cap in self._capability_index:
-                self._capability_index[cap] = [
-                    mid for mid in self._capability_index[cap]
-                    if mid != model.model_id
-                ]
-
-        if model.tier in self._tier_index:
-            self._tier_index[model.tier] = [
-                mid for mid in self._tier_index[model.tier]
-                if mid != model.model_id
-            ]
-
-        if model.status in self._status_index:
-            self._status_index[model.status] = [
-                mid for mid in self._status_index[model.status]
-                if mid != model.model_id
-            ]
+        for index, keys in self._index_specs(model):
+            for key in keys:
+                if key in index:
+                    index[key] = [
+                        mid for mid in index[key] if mid != model.model_id
+                    ]
 
     # ------------------------------------------------------------------
     # Query and filtering
     # ------------------------------------------------------------------
 
-    def list_all(self) -> List[RegisteredModelExtended]:
-        """List all registered models.
-
-        Returns:
-            List of all models
-        """
-        return list(self._models.values())
+    def _models_from_index(self, index, key) -> List[RegisteredModelExtended]:
+        """索引 -> 模型列表唯一判定（backend-five24）。"""
+        model_ids = index.get(key, [])
+        return [self._models[mid] for mid in model_ids]
 
     def filter_by_capability(
         self, capability: Capability
@@ -489,8 +470,7 @@ class ModelRegistryExtended:
         Returns:
             List of models with the capability
         """
-        model_ids = self._capability_index.get(capability, [])
-        return [self._models[mid] for mid in model_ids]
+        return self._models_from_index(self._capability_index, capability)
 
     def filter_by_tier(
         self, tier: ModelTier
@@ -503,8 +483,7 @@ class ModelRegistryExtended:
         Returns:
             List of models in the tier
         """
-        model_ids = self._tier_index.get(tier, [])
-        return [self._models[mid] for mid in model_ids]
+        return self._models_from_index(self._tier_index, tier)
 
     def filter_by_status(
         self, status: ModelStatus
@@ -517,8 +496,7 @@ class ModelRegistryExtended:
         Returns:
             List of models with the status
         """
-        model_ids = self._status_index.get(status, [])
-        return [self._models[mid] for mid in model_ids]
+        return self._models_from_index(self._status_index, status)
 
     def filter_by_provider(
         self, provider: str
@@ -531,8 +509,7 @@ class ModelRegistryExtended:
         Returns:
             List of models from the provider
         """
-        model_ids = self._provider_index.get(provider, [])
-        return [self._models[mid] for mid in model_ids]
+        return self._models_from_index(self._provider_index, provider)
 
     def query(
         self,

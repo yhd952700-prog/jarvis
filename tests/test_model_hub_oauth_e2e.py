@@ -27,6 +27,7 @@ from src.model_hub.service import ModelHubService
 from src.security.secret_store import InMemorySecretStore
 from src.workbench.agent_registry import WorkbenchAgentRegistry
 from src.workbench.store import WorkbenchStore
+from _ui2_adapter import adapter_text as _adapter_text
 
 ACCESS_1 = "at-FAKE-access-1"
 ACCESS_2 = "at-FAKE-access-2"
@@ -432,7 +433,7 @@ def test_custom_validation_and_preset_defaults(client):
 
 def test_frontend_oauth_contract_static():
     root = Path(__file__).resolve().parent.parent / "ui2-workbench"
-    adapter = (root / "adapter.js").read_text(encoding="utf-8")
+    adapter = _adapter_text()  # index 内嵌段（F-02）
     index = (root / "index.html").read_text(encoding="utf-8")
     for needle in ("oidcDiscover", "refreshOAuth", "base_url", "protocol"):
         assert needle in adapter
@@ -509,7 +510,7 @@ def test_callback_only_code_state_completes_without_frontend_pending(
 def test_frontend_oauth_callback_in_page_contract_static():
     """回跳页内完成契约：同页跳转、scrub、常驻提示、落模型页、自动发现。"""
     root = Path(__file__).resolve().parent.parent / "ui2-workbench"
-    adapter = (root / "adapter.js").read_text(encoding="utf-8")
+    adapter = _adapter_text()  # index 内嵌段（F-02）
     index = (root / "index.html").read_text(encoding="utf-8")
     # 同页跳转官方授权，不再新窗口打开授权页。
     assert "location.assign(r.authorizationUrl)" in index

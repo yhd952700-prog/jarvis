@@ -5,8 +5,11 @@ G2 把六组配置落了后端；本模块让四组配置真被消费：
   过滤，越权条目不进结果（chat 注入与跨 Bot 检索共用）。
 - 通知偏好：completed/blocked/approval/budget 四类开关在发送点
   过滤（a2a.push_notice 带 bot_id 时走 notification_allowed）。
-- 预算主动推送：用量记账后/状态端点评估 budget_status，超阈值
-  主动推事件 + 通知；软提醒不中断，同月同级同上限去重。
+- 预算主动推送：用量记账后/状态端点经 Paperclip budget_policy
+  引擎评估（advanced_config.budget_status 适配层），超阈值主动推
+  事件 + 通知，over/未定价再真建审批待办（Hughes 拍板是否调软
+  上限；不授权任何敏感/花费动作）；软提醒不中断，同 owner/Space/
+  员工/月/级/上限去重，旧去重键兼容不重发。
 - delegate 协作判定：只允许协作名单内同 Space 员工（双向配置
   都放行），每次读最新配置，撤销即失效。
 
@@ -15,6 +18,7 @@ G2 把六组配置落了后端；本模块让四组配置真被消费：
 from __future__ import annotations
 
 import logging
+import threading
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
@@ -174,6 +178,53 @@ def notify_bot_event(
 # 预算主动推送（软提醒不中断 + 同月去重）
 # ---------------------------------------------------------------------------
 
+_budget_alert_lock = threading.Lock()
+
+
+def _create_budget_approval(owner: str, bot: Dict[str, Any],
+                            status: Dict[str, Any], month: str) -> str:
+    """over/未定价真建审批待办（现有审批中心，非第二套账）。
+
+    approvers=[owner]：员工永不自批；理由明示本待办不授权任何
+    敏感/保留/花费动作，批准只是 Hughes 知悉/决定调软上限，
+    员工工作全程不中断（blocks_work 恒 False）。
+    """
+    from .decision_approval import create_decision_approval
+
+    name = str(bot.get("name") or bot.get("id") or "")
+    spent = status.get("spent_usd")
+    soft = status.get("soft_limit_usd")
+    if status["level"] == "unpriced_usage":
+        operation = "budget.unpriced_usage"
+        title = f"预算软提醒：{name} 有未定价模型用量"
+        reason = (
+            f"{month} 有未定价模型调用，费用未知（不按 0 元算），"
+            f"软上限 ${soft} 无法评估是否超限。请 Hughes 知悉并决定"
+            "是否补价目或调整软上限。只是软提醒，员工继续工作不受"
+            "影响；本待办不授权任何付款/购买/合同/支出/凭证等敏感"
+            "或保留动作，敏感动作仍逐项恒问。")
+    else:
+        operation = "budget.soft_limit_exceeded"
+        title = f"预算软提醒：{name} 本月已超过软上限"
+        reason = (
+            f"{month} 已花 ${spent}，超过软上限 ${soft}。请 Hughes "
+            "知悉并决定是否调整软上限。只是软提醒，无硬性预算上限，"
+            "员工继续工作不受影响；本待办不授权任何付款/购买/合同/"
+            "支出/凭证等敏感或保留动作，敏感动作仍逐项恒问。")
+    created = create_decision_approval(
+        title=title,
+        operation=operation,
+        reason=reason,
+        submitted_by=str(bot.get("id") or ""),
+        owner_account_id=str(owner),
+        approvers=[str(owner)],
+        space_id=str(bot.get("space_id") or ""),
+        agent_id=str(bot.get("id") or ""),
+        amount=float(spent) if isinstance(spent, (int, float)) else None,
+    )
+    return str(created["approval_id"])
+
+
 def check_budget_alert(
     owner: str,
     bot: Dict[str, Any],
@@ -181,26 +232,45 @@ def check_budget_alert(
     month: Optional[str] = None,
     usage: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
-    """评估员工预算并在超阈值时主动推送（事件 + 通知）。
+    """评估员工预算并在超阈值时主动推送（事件 + 通知 + 审批）。
 
-    - 只提醒不中断：返回 blocks_work 恒 False，聊天热路径不因
-      本函数拦截（硬上限是 a2a caps 的独立机制）。
-    - 去重：同员工同月同级别同上限只推一次（a2a state 记账）；
-      near -> over 升级再推一次；改上限后重新评估可再推。
-    - 通知偏好 budget 关掉时不发通知（事件仍推给工作台状态面，
-      前端据此显示软提醒条；通知过滤只管打扰 Hughes 的那条）。
+    - 只提醒不中断：blocks_work 恒 False，聊天热路径不因本函数
+      拦截（硬上限是 a2a caps 的独立机制，本函数不碰）。
+    - 归属/新鲜度：按 owner 重读员工行（调用方 dict 可能过期或
+      跨账号伪造）；查不到或已归档不推送不建审批。配置以最新
+      行准，撤销/调上限即时生效。
+    - 去重：同 owner/Space/员工/月/级别/软上限只推一次（a2a
+      state 记账）；near -> over 升级再推；改上限/迁 Space/次月
+      重新评估。旧版去重键（无 owner/Space）命中时不重发通知，
+      只补建审批并迁移记录。
+    - 审批：over_soft_limit / unpriced_usage 真建审批待办
+      （flag JARVIS_PAPERCLIP_BUDGET_ENABLED 默认开，显式关只
+      软通知不建审批=回滚）；通知偏好 budget 关时不发通知也不
+      建审批（尊重偏好，不以待办绕过）；审批建失败记
+      approval_error，下次检查只补审批不重发通知。
+    - 并发：推送段串行化，同员工并发检查只产一份通知/审批。
     """
-    from ..workbench.advanced_config import budget_status
+    from ..integrations.paperclip.budget_policy import budget_enabled
+    from ..workbench.advanced_config import budget_status, notification_allowed
     from .a2a import bot_usage_summary, load_state, publish_push, save_state
 
     bot_id = str((bot or {}).get("id") or "")
     target_month = month or datetime.now(timezone.utc).strftime("%Y-%m")
-    if usage is None:
-        usage = bot_usage_summary(bot_id, month=target_month)
+    fresh = _bot_of(owner, bot_id) if bot_id else None
+    if usage is None and fresh is not None:
+        # 软预算按员工当前 Space 算用量：迁 Space 前的旧 Space
+        # 用量不计入新 Space 评估（legacy 不进，fail-closed）。
+        usage = bot_usage_summary(
+            bot_id, month=target_month,
+            space_id=str(fresh.get("space_id") or ""))
+    usage = usage or {}
     status = budget_status(
-        (bot or {}).get("advanced_config"),
+        (fresh or {}).get("advanced_config") if fresh else None,
         spent_usd=usage.get("cost"),
         tokens_used=usage.get("total_tokens"),
+        agent_id=bot_id,
+        space_id=str((fresh or {}).get("space_id") or ""),
+        unpriced_event_count=len(usage.get("unknown_models") or []),
     )
     result: Dict[str, Any] = {
         "bot_id": bot_id,
@@ -210,47 +280,110 @@ def check_budget_alert(
         "alert_pushed": False,
         "alert_deduplicated": False,
         "notice_suppressed": False,
+        "approval_id": None,
+        "approval_error": None,
     }
+    if fresh is None:
+        result["level"] = "ok"
+        result["evaluation"] = None
+        result["skipped_reason"] = "bot_not_found_for_owner"
+        return result
+    if fresh.get("archived"):
+        result["skipped_reason"] = "bot_archived"
+        return result
     if status["level"] == "ok" or not bot_id:
         return result
-    dedup_key = (
-        f"{bot_id}:{target_month}:{status['level']}:"
-        f"{status.get('soft_limit_usd')}"
-    )
-    state = load_state()
-    alerts = state.setdefault("budget_alerts", {})
-    if dedup_key in alerts:
-        result["alert_deduplicated"] = True
-        return result
-    name = str((bot or {}).get("name") or bot_id)
-    spent = status.get("spent_usd")
+
+    space_id = str(fresh.get("space_id") or "")
     soft = status.get("soft_limit_usd")
-    if status["level"] == "over_soft_limit":
-        title = f"预算软提醒：{name} 本月已超过软上限"
-        body = (f"本月已花 ${spent}，软上限 ${soft}。只是提醒，"
-                "员工继续工作不受影响；要调整去高级设置改预算。")
-    else:
-        title = f"预算软提醒：{name} 本月花费接近软上限"
-        body = (f"本月已花 ${spent}，软上限 ${soft}。只是提醒，"
-                "员工继续工作不受影响。")
-    publish_push("budget.alert", data={
-        "bot_id": bot_id, "month": target_month, "level": status["level"],
-        "spent_usd": spent, "soft_limit_usd": soft,
-        "blocks_work": False, "title": title, "body": body,
-    })
-    notice = notify_bot_event(owner, bot_id, "budget", title, body)
-    result["notice_suppressed"] = bool(notice.get("suppressed"))
-    # 通知写入改了同一份 a2a state：重读再记去重，防旧快照覆盖通知。
-    state = load_state()
-    alerts = state.setdefault("budget_alerts", {})
-    alerts[dedup_key] = {
-        "pushed_at": datetime.now(timezone.utc).isoformat(),
-        "level": status["level"],
-        "notice_suppressed": result["notice_suppressed"],
+    dedup_key = (
+        f"{owner}:{space_id}:{bot_id}:{target_month}:"
+        f"{status['level']}:{soft}"
+    )
+    legacy_keys = {
+        f"{bot_id}:{target_month}:{status['level']}:{soft}",
+        f"{bot_id}:{target_month}:{status['level']}:"
+        f"{int(soft) if isinstance(soft, float) and soft.is_integer() else soft}",
     }
-    save_state(state)
-    result["alert_pushed"] = True
-    return result
+    wants_approval = status["level"] in ("over_soft_limit", "unpriced_usage")
+
+    def _maybe_approve(record: Dict[str, Any]) -> None:
+        """按 flag/偏好补建审批；结果写回 result 与去重记录。"""
+        if not wants_approval or record.get("approval_id"):
+            result["approval_id"] = record.get("approval_id")
+            return
+        if not budget_enabled():
+            return
+        if not notification_allowed(fresh.get("advanced_config"), "budget"):
+            return
+        try:
+            approval_id = _create_budget_approval(
+                owner, fresh, status, target_month)
+        except Exception as exc:  # noqa: BLE001 - 审批失败不拖垮提醒
+            logger.warning("budget approval creation failed: %s",
+                           bot_id, exc_info=True)
+            result["approval_error"] = f"{type(exc).__name__}: {exc}"
+            record["approval_error"] = result["approval_error"]
+            return
+        record["approval_id"] = approval_id
+        record.pop("approval_error", None)
+        result["approval_id"] = approval_id
+
+    with _budget_alert_lock:
+        state = load_state()
+        alerts = state.setdefault("budget_alerts", {})
+        existing = alerts.get(dedup_key)
+        legacy_key = next((k for k in legacy_keys if k in alerts), None)
+        if existing is not None or legacy_key is not None:
+            record = dict(existing or alerts[legacy_key])
+            result["alert_deduplicated"] = True
+            result["notice_suppressed"] = bool(
+                record.get("notice_suppressed"))
+            _maybe_approve(record)
+            alerts[dedup_key] = record
+            save_state(state)
+            return result
+
+        name = str(fresh.get("name") or bot_id)
+        spent = status.get("spent_usd")
+        if status["level"] == "over_soft_limit":
+            title = f"预算软提醒：{name} 本月已超过软上限"
+            body = (f"本月已花 ${spent}，软上限 ${soft}。只是提醒，"
+                    "员工继续工作不受影响；已建审批待办请 Hughes "
+                    "决定是否调整软上限。")
+        elif status["level"] == "unpriced_usage":
+            title = f"预算软提醒：{name} 有未定价模型用量"
+            body = ("本月有未定价模型调用，费用未知（不按 0 元算），"
+                    f"软上限 ${soft} 无法评估。只是提醒，员工继续"
+                    "工作不受影响；已建审批待办请 Hughes 知悉。")
+        else:
+            title = f"预算软提醒：{name} 本月花费接近软上限"
+            body = (f"本月已花 ${spent}，软上限 ${soft}。只是提醒，"
+                    "员工继续工作不受影响。")
+        publish_push("budget.alert", data={
+            "bot_id": bot_id, "space_id": space_id, "month": target_month,
+            "level": status["level"], "spent_usd": spent,
+            "soft_limit_usd": soft, "blocks_work": False,
+            "title": title, "body": body,
+        }, owner=str(owner))
+        notice = notify_bot_event(owner, bot_id, "budget", title, body)
+        result["notice_suppressed"] = bool(notice.get("suppressed"))
+        record = {
+            "pushed_at": datetime.now(timezone.utc).isoformat(),
+            "level": status["level"],
+            "notice_suppressed": result["notice_suppressed"],
+            "space_id": space_id,
+            "owner": str(owner),
+        }
+        _maybe_approve(record)
+        # 通知/审批写入改了同一份 a2a state：重读再记去重，
+        # 防旧快照覆盖通知（锁内串行，仍防跨进程写）。
+        state = load_state()
+        alerts = state.setdefault("budget_alerts", {})
+        alerts[dedup_key] = record
+        save_state(state)
+        result["alert_pushed"] = True
+        return result
 
 
 def check_budget_alert_for_session(

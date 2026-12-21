@@ -1,10 +1,8 @@
-"""Rakazo layout_ratios backend wiring tests (flag default OFF).
+"""Rakazo layout_ratios backend wiring tests (flag default ON).
 
-Proves GET /v1/workbench/layout-config is a real callable backend
-path (full app via TestClient): flag off (the default) returns
-enabled=false with null config/layout so the current layout is
-untouched; flag on returns the contract constants and, given a
-viewport width, the resolve_layout three-zone resolution.
+GET /v1/workbench/layout-config: default on returns contract
+constants + resolution; explicit off returns enabled=false with
+null config/layout (rollback switch).
 """
 import pytest
 from fastapi.testclient import TestClient
@@ -57,7 +55,8 @@ def test_layout_config_requires_auth(client):
     assert r.status_code in (401, 403), r.text
 
 
-def test_layout_config_flag_default_off_unchanged(client):
+def test_layout_config_flag_explicit_off_unchanged(client, monkeypatch):
+    monkeypatch.setenv(ENV, "0")
     h = _auth(client)
     r = client.get(PATH, params={"viewport_width": 1440}, headers=h)
     assert r.status_code == 200, r.text

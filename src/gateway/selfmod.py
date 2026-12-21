@@ -6,11 +6,10 @@
 
 * **一次只改一个小地方**：一个提案只含一个文件、内容 ≤ 20KB；
 * **先只允许改前端文案/样式类非关键文件**（一期 allowlist，见
-  ``is_phase1_allowed``）：``console-src/src/`` 下的
-  ``.css / .scss / .less`` 与文案 ``.json``；二档（7-6 Step 2，见
-  ``is_phase2_allowed``）再放开前端展示层 A1–A3：``components/`` 与
-  ``pages/`` 下的 ``.tsx``（凭据/密钥/权限门控文件除外）、
-  ``lib/`` 下逐个审计过的纯函数模块；其它一律拒绝；
+  ``is_phase1_allowed``）：现行前端 ``frontend/src/`` 下的
+  ``.css / .scss / .less`` 与文案 ``.json``（console 退役改指，
+  旧 旧 console 源码树 白名单整删）；二档 tsx 展示层已关闭
+  （``is_phase2_allowed`` 恒 False，fe32 实测推荐）；其它一律拒绝；
 * **禁区永久不动**：``src/security``、``src/identity``、
   ``src/gateway/auth.py``、``src/selfmod`` 等由 ``PathPolicy`` 拦死，
   本网关的 allowlist 是第二道更窄的闸；
@@ -41,20 +40,23 @@ from .policy import require_human_principal
 
 logger = logging.getLogger(__name__)
 
+# retain 正式面（2026-12-20 api196 剩余 7 复核）：自改提案
+# 列表/详情/确认链为工作台真消费的唯一正式面，无替代面，
+# 不再标 deprecated、不进 196 删除候选。
 router = APIRouter(prefix="/v1/selfmod", tags=["selfmod"])
 
-#: 一期 allowlist：前端文案/样式类非关键文件。
-PHASE1_ROOT = "console-src/src/"
+#: 一期 allowlist：现行前端（frontend/ islands 构建层）文案/样式类
+#: 非关键文件。console 退役改指（分片C）：旧 旧 console 源码树 白名单整删，
+#: 实测 frontend 作者样式面为零、文案面仅 locales/en.json。
+PHASE1_ROOT = "frontend/src/"
 PHASE1_STYLE_EXTS = frozenset({".css", ".scss", ".less"})
 PHASE1_COPY_DIRS = ("locales/", "i18n/", "copy/")
 MAX_PHASE1_CONTENT_BYTES = 20 * 1024
 
-#: 一期默认测试命令：控制台构建（在自改命令白名单里）。前端样式/文案
-#: 改坏了构建会先失败，不会带着坏产物进合入。
-#: 注（7-6 Step 2）：提案只能带一条测试命令，故默认仍为构建；
-#: test 与 lint 由门禁 G6 在副本阶段一并跑（第 1 步已落地），
-#: 三条命令全部通过才进入合入确认。
-DEFAULT_TEST_COMMAND = "npm --prefix console-src run build"
+#: 一期默认测试命令：现行前端 islands 构建（在自改命令白名单里）。
+#: 文案/样式改坏了构建会先失败，不会带着坏产物进合入；typecheck
+#: 由门禁 G6 在副本阶段一并跑，两条命令全部通过才进入合入确认。
+DEFAULT_TEST_COMMAND = "npm --prefix frontend run build:islands"
 
 
 def is_phase1_allowed(path: str) -> bool:
@@ -73,97 +75,14 @@ def is_phase1_allowed(path: str) -> bool:
     return False
 
 
-#: 二档 allowlist（7-6 Step 2：A1–A3 前端展示层）。放宽只能缩小禁区之外的
-#: “可改集合”，禁区本身（``src/selfmod/paths.py`` 与 ``src/selfmod/gates.py``
-#: 的两份禁区清单）一字不动；任何提案沾到禁区仍由服务层 PathPolicy 与门禁
-#: G0 整份拒绝，不做拆分应用。diff 上限 T1（≤12 文件 / ≤800 行 / 单文件
-#: ≤400 行）保持不变。
-PHASE2_COMPONENTS_PREFIX = "console-src/src/components/"
-PHASE2_PAGES_PREFIX = "console-src/src/pages/"
-
-#: A1 排除项：components/ 与 pages/ 下含凭据/密钥/令牌/权限门控的文件，
-#: 按设计 §3.1“任何含密钥、令牌、鉴权头的文件”逐个核对后排除——
-#: MyAccountSecurity.tsx（凭据页守卫外壳）、Backup.tsx（备份密码字段）、
-#: Members.tsx（建成员密码字段）、MembersPermissions.tsx（权限矩阵与守卫）、
-#: Allowlist.tsx（主机命令白名单，Owner 安全门）。
-#: （FULLMARKS P2 consoleos 线：os 世代的 Login.tsx / ApprovalCenter.tsx /
-#:  AccountChrome.tsx / AccountSecurity.tsx / MyKeys.tsx / Recovery.tsx /
-#:  PermissionMatrix.tsx 与 components/ui.tsx 在 console-src 中不存在，
-#:  已随 os 树删除；components/ModelManager.tsx 的 apiKey 录入在 console-src
-#:  的 pages/ModelManager.tsx 中亦不存在，故不再排除。）
-PHASE2_A1_EXCLUDED = frozenset(
-    {
-        "console-src/src/pages/MyAccountSecurity.tsx",
-        "console-src/src/pages/Backup.tsx",
-        "console-src/src/pages/Members.tsx",
-        "console-src/src/pages/MembersPermissions.tsx",
-        "console-src/src/pages/Allowlist.tsx",
-    }
-)
-
-#: A2：src 根下的展示用 .ts 常量/文案模块（逐个审计：只含常量/文案）。
-#: （FULLMARKS P2 consoleos 线：唯一的 A2 项 brand.ts 只存在于已删除的 os
-#:  世代源码树，console-src 无 brand.ts；白名单暂时为空，以后新增的 .ts
-#:  文件默认拒绝，需人工审计后逐个加进白名单。
-#:  FULLMARKS Step2-Early E1（§12-6）重审计 2026-12-09：src 根现有 .ts
-#:  逐个不通过——api.ts 与 apiFaces.ts 均 import authHeaders（鉴权导入），
-#:  auth.ts 是鉴权本身，vite-env.d.ts 只有类型声明、无运行时内容，
-#:  hooks.tsx 不属 .ts 常量/文案类；A2 仍为空。）
-PHASE2_A2_TS = frozenset()
-
-#: A3：lib/ 下纯函数模块白名单（逐个文件开档审计：不 import 鉴权/请求/
-#: 权限模块，不联网、不写文件、不读写本地存储；只有 type-only 导入的
-#: 标注在 tests/test_selfmod_phase2_allowlist.py 里）。
-#: 未进白名单的 lib 文件一律拒绝——例如 lib/auth.ts、lib/api.ts、
-#: lib/accountCaps.ts（设计点名排除）、lib/assistant.ts（读本地存储的
-#: 名字）、lib/mobileRuntime.ts（装 DOM 监听与横幅）。
-#: （FULLMARKS P2 consoleos 线：os 世代的 19 个 A3 模块中只有 preflightLogic.ts
-#:  随纯逻辑搬迁进入 console-src/src/lib/（逐字未动，零 import，已审计纯函数）；
-#:  其余 18 个在 console-src 中不存在；console-src/lib/ 仅有的另两个文件
-#:  api.ts 与 ui.tsx 均不符合纯函数审计标准（鉴权/请求导入），故不在白名单。
-#:  白名单重新审计前保持只有 preflightLogic.ts 一项。
-#:  FULLMARKS Step2-Early E1（§12-6）重审计 2026-12-09：lib/ 现有 4 文件
-#:  逐个审计——uiCopyGate.ts 通过（零 import，纯 BANNED_UI_PATTERNS 常量
-#:  数据，不联网、不写文件、不读写本地存储），加回白名单；api.ts 仍不通过
-#:  （import authHeaders），ui.tsx 仍不通过（import React 的渲染组件，
-#:  含 location.reload）；白名单现为 preflightLogic.ts + uiCopyGate.ts
-#:  两项。注：上文提及的 tests/test_selfmod_phase2_allowlist.py 在本基底
-#:  不存在（无任何测试钉住白名单内容），审计表见 E1 工作笔记。）
-PHASE2_A3_LIB = frozenset(
-    {
-        "console-src/src/lib/preflightLogic.ts",
-        "console-src/src/lib/uiCopyGate.ts",
-    }
-)
-
-#: A1–A3 共同排除：入口与路由/挂载/权限门控（设计 §3.1 排除项）。
-PHASE2_EXCLUDED_ROOT = frozenset(
-    {
-        "console-src/src/main.tsx",
-        "console-src/src/App.tsx",
-    }
-)
-
-
 def is_phase2_allowed(path: str) -> bool:
-    """二档是否允许自改改这个文件：前端展示层 A1–A3，且不在排除项里。"""
-    rel = str(path or "").replace("\\", "/").strip().lstrip("/")
-    if not rel.startswith(PHASE1_ROOT):
-        return False
-    if rel in PHASE2_EXCLUDED_ROOT:
-        return False
-    if rel in PHASE2_A2_TS or rel in PHASE2_A3_LIB:
-        return True
-    if rel in PHASE2_A1_EXCLUDED:
-        return False
-    for prefix in (PHASE2_COMPONENTS_PREFIX, PHASE2_PAGES_PREFIX):
-        if rel.startswith(prefix):
-            rest = rel[len(prefix):]
-            # A1 只放单层目录下的 .tsx；测试文件（*.test.tsx）是测试，
-            # 按禁区 §2.8 一律不放；子目录下的文件默认拒绝。
-            if "/" in rest or ".test." in rest:
-                return False
-            return rest.endswith(".tsx")
+    """二档（前端展示层 tsx）已关闭。
+
+    fe32 实测：frontend/src 无作者样式面、文案面仅 locales/en.json，
+    放 tsx 即触约 40 个逻辑文件含凭据/权限面，安全收益近零；旧
+    旧 console 源码树 二档白名单随退役改指整删，不迁到现行源码。重开须
+    逐文件审计 + 显式裁定。
+    """
     return False
 
 

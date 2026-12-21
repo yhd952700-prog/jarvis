@@ -15,6 +15,21 @@ from src.benchmarks.sizing import (
 )
 
 
+@pytest.fixture(autouse=True)
+def _sizing_ts_core(monkeypatch):
+    """estimate_sizing judgement is the TS core (35A); explicit
+    one-shot test transport, never a Python fallback formula."""
+    import os
+    import shutil
+
+    import src.dual_engine.sizing_estimate as contract
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        pytest.skip("node not on PATH")
+    client = contract.oneshot_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+
+
 def test_benchmark_audit_append():
     conn = sqlite3.connect(":memory:")
     r = benchmark_audit_append(conn, 300, commit_per_event=True)

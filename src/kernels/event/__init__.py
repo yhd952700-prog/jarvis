@@ -1,4 +1,16 @@
-"""Event Kernel — Unified Event Bus + Correlation IDs
+"""Event Kernel — the single Event Bus authority (B-16 convergence).
+
+Stream core ported from OpenMausBot a6a2b8b (Apache-2.0, enterprise/
+excluded): server/host/event-stream-cursor.ts (stream-id:seq cursor,
+heartbeat bounds), server/sse-fanout.ts (backpressure disconnect,
+ephemeral-drop, heartbeat), server/harness/bus.ts (bounded queue,
+listener isolation, drop stats). JARVIS layer on top: company/space/
+agent/task attribution, space-bound subscriptions fail-closed, and
+approval events only to approval-authority subscribers. The former
+workflow/event_bus, distribution/msg_bus and ai/collaboration
+MessageBus duplicates are deleted; this is the sole event bus.
+
+Unified Event Bus + Correlation IDs
 
 The Event Kernel provides a unified event bus for inter-kernel
 communication and cross-cutting concerns. All events carry correlation
@@ -13,9 +25,9 @@ IDs for end-to-end traceability.
 """
 from __future__ import annotations
 from src.kernels._base import (
+    Kernel,
     KernelLifecycle,
     KernelNotServableError,
-    KernelStateError,
     is_servable,
 )
 
@@ -25,10 +37,42 @@ from src._time import utc_now
 from enum import Enum
 from typing import Any, Callable, Dict, List, Optional, Set
 from collections import defaultdict
+import math
 import uuid
 import threading
 
+from src.common.ids import new_uuid as create_correlation_id  # noqa: F401
 from src.kernels._crosscutting import kernel_action
+
+
+# --- Ported verbatim-semantics: OpenMausBot event-stream-cursor.ts ---
+def stream_cursor_seq(stream_id, raw):
+    """Seq in a `<stream id>:<seq>` cursor; None if missing/malformed/foreign."""
+    value = raw[0] if isinstance(raw, (list, tuple)) and raw else raw
+    if not value or not isinstance(value, str):
+        return None
+    parts = value.split(":")
+    if len(parts) != 2 or parts[0] != stream_id:
+        return None
+    try:
+        parsed = int(parts[1])
+    except ValueError:
+        return None
+    if str(parsed) != parts[1].lstrip("+") and not (
+            parts[1].isdigit()):
+        return None
+    return parsed if 0 <= parsed <= 9007199254740991 else None
+
+
+def stream_heartbeat_ms(configured):
+    """Heartbeat ms within Node's 1..2^31-1 timer range, else 15000."""
+    try:
+        ms = float(configured)
+    except (TypeError, ValueError):
+        return 15000
+    if math.isfinite(ms) and 1 <= ms <= 2147483647:
+        return math.floor(ms)
+    return 15000
 
 
 class EventScope(str, Enum):
@@ -64,10 +108,37 @@ class Event:
     timestamp: datetime = field(default_factory=utc_now)
     metadata: Dict[str, Any] = field(default_factory=dict)
     tags: Set[str] = field(default_factory=set)
+    # JARVIS attribution (Space layer): explicit, or lifted from a dict
+    # payload/metadata at construction so existing publishers are covered.
+    company_id: Optional[str] = None
+    space_id: Optional[str] = None
+    agent_id: Optional[str] = None
+    task_id: Optional[str] = None
+    seq: int = 0  # assigned by the bus on publish (stream order)
+    stream_id: str = ""
 
     def __post_init__(self):
         if self.causation_id is None:
             self.causation_id = self.correlation_id
+        for name in ("company_id", "space_id", "agent_id", "task_id"):
+            if getattr(self, name) is None:
+                for src in (self.data, self.metadata):
+                    if isinstance(src, dict) and src.get(name):
+                        setattr(self, name, str(src[name]))
+                        break
+
+    @property
+    def cursor(self) -> str:
+        return f"{self.stream_id}:{self.seq}" if self.stream_id else ""
+
+    @property
+    def is_approval(self) -> bool:
+        # push.approval.* is the PushHub facade channel on this bus
+        # (B22); it must not slip past the approval-authority gate by
+        # carrying a channel prefix.
+        return self.type.startswith("approval.") or \
+            self.type.startswith("workflow.approval.") or \
+            self.type.startswith("push.approval.")
 
     def with_correlation(self, correlation_id: str) -> "Event":
         """Create a new event with same correlation chain."""
@@ -81,6 +152,8 @@ class Event:
             priority=self.priority,
             metadata=self.metadata.copy(),
             tags=self.tags.copy(),
+            company_id=self.company_id, space_id=self.space_id,
+            agent_id=self.agent_id, task_id=self.task_id,
         )
         return new_event
 
@@ -96,12 +169,24 @@ class Subscription:
     correlation_filter: Optional[str] = None
     created_at: datetime = field(default_factory=utc_now)
     active: bool = True
+    # Space binding: set = tenant view, fail-closed. Unset = system-internal
+    # subscriber (kernels/alerts/avatar), the pre-existing trusted plane.
+    space_id: Optional[str] = None
+    company_id: Optional[str] = None
+    approval_authority: bool = False
 
     def matches(self, event: Event) -> bool:
         """Check if event matches this subscription."""
         if not self.active:
             return False
         if self.event_type != "*" and self.event_type != event.type:
+            return False
+        if self.space_id is not None and event.space_id != self.space_id:
+            return False
+        if self.company_id is not None and event.company_id != self.company_id:
+            return False
+        if (self.space_id is not None and event.is_approval
+                and not self.approval_authority):
             return False
 
         # Scope check: subscription scope must be >= event scope
@@ -139,14 +224,17 @@ class DeadLetterEntry:
         self.resolved = False
 
 
-class EventBus:
+class EventBus(Kernel):
     """Unified event bus with correlation ID tracking."""
     lifecycle: KernelLifecycle = KernelLifecycle.UNINITIALIZED
 
-    def __init__(self):
+    def __init__(self, max_history: int = 10000):
+        self.stream_id = uuid.uuid4().hex[:8]
+        self._seq = 0
+        self._evicted_total = 0
         self._subscriptions: Dict[str, List[Subscription]] = defaultdict(list)
         self._event_history: List[Event] = []
-        self._max_history = 10000
+        self._max_history = max(1, int(max_history))
         # 长跑实测 RSS +24.5MB/h：`_event_history` 有上限，但它旁边的
         # `_correlation_index` 没有——每条事件都按 correlation_id 再挂一份强引用，
         # 历史被裁掉后旧 Event（含 payload）仍被索引钉住，等于"只增不删"。
@@ -156,6 +244,11 @@ class EventBus:
         self._dead_letters: List[DeadLetterEntry] = []
         self._lock = threading.RLock()
         self._correlation_index: Dict[str, List[Event]] = defaultdict(list)
+        # Pinned latest-by-key slots (B22): snapshot channels (push
+        # overview/team) need "latest per (type, owner)" replay that
+        # survives history eviction. The slot lives on the bus -- the
+        # single transport -- not in a second hub registry.
+        self._pinned: Dict[str, Event] = {}
 
     def _append_dead_letter(self, entry: DeadLetterEntry) -> None:
         """记录死信并保持有界（调用方已持有 ``self._lock``）。"""
@@ -189,10 +282,14 @@ class EventBus:
                     f"EventBus.publish refused: event bus is {self.lifecycle.value}"
                 )
 
+            self._seq += 1
+            event.seq = self._seq
+            event.stream_id = self.stream_id
             # Store in history
             self._event_history.append(event)
             if len(self._event_history) > self._max_history:
                 evicted = self._event_history[: len(self._event_history) - self._max_history]
+                self._evicted_total += len(evicted)
                 self._event_history = self._event_history[-self._max_history:]
                 # 同步从相关性索引里摘掉被淘汰的事件；否则索引会永远钉住旧
                 # Event（payload 全在内存里），RSS 只增不降（长跑 +24.5MB/h）。
@@ -248,7 +345,10 @@ class EventBus:
         handler: Callable[[Event], None],
         scope: EventScope = EventScope.L0,
         filters: Optional[Dict[str, Any]] = None,
-        correlation_id: Optional[str] = None
+        correlation_id: Optional[str] = None,
+        space_id: Optional[str] = None,
+        company_id: Optional[str] = None,
+        approval_authority: bool = False,
     ) -> str:
         """Subscribe to events. Returns subscription ID."""
         sub = Subscription(
@@ -258,6 +358,8 @@ class EventBus:
             scope=scope,
             filters=filters or {},
             correlation_filter=correlation_id,
+            space_id=space_id, company_id=company_id,
+            approval_authority=approval_authority,
         )
         with self._lock:
             self._subscriptions[event_type].append(sub)
@@ -309,6 +411,25 @@ class EventBus:
         """Get full event chain for a correlation ID."""
         with self._lock:
             return list(self._correlation_index.get(correlation_id, []))
+
+    def replay_since(self, cursor) -> List[Event]:
+        """Retained events after `cursor`; foreign/malformed = resync all."""
+        seq = stream_cursor_seq(self.stream_id, cursor)
+        with self._lock:
+            if seq is None:
+                return list(self._event_history)
+            return [e for e in self._event_history if e.seq > seq]
+
+    def pin_event(self, key: str, event: Event) -> None:
+        """Pin ``event`` as the latest for ``key`` (snapshot replay)."""
+        with self._lock:
+            self._pinned.pop(str(key), None)
+            self._pinned[str(key)] = event
+
+    def pinned_events(self) -> List[Event]:
+        """All pinned latest events, oldest pin first."""
+        with self._lock:
+            return list(self._pinned.values())
 
     def get_dead_letters(self, unresolved_only: bool = True) -> List[DeadLetterEntry]:
         """Get dead letter events."""
@@ -367,23 +488,10 @@ class EventBus:
                 "dead_letters_total": len(self._dead_letters),
                 "dead_letters_unresolved": len([dl for dl in self._dead_letters if not dl.resolved]),
                 "correlation_chains": len(self._correlation_index),
+                "stream_id": self.stream_id,
+                "last_seq": self._seq,
+                "evicted_total": self._evicted_total,
             }
-
-    def initialize(self) -> None:
-        self.lifecycle = KernelLifecycle.READY
-
-    def shutdown(self) -> None:
-        self.lifecycle = KernelLifecycle.STOPPED
-
-    def pause(self) -> None:
-        if self.lifecycle not in (KernelLifecycle.READY, KernelLifecycle.UNINITIALIZED):
-            raise KernelStateError(f"cannot pause from {self.lifecycle}")
-        self.lifecycle = KernelLifecycle.PAUSED
-
-    def resume(self) -> None:
-        if self.lifecycle is not KernelLifecycle.PAUSED:
-            raise KernelStateError(f"cannot resume from {self.lifecycle}")
-        self.lifecycle = KernelLifecycle.READY
 
 
 # Global event bus instance
@@ -412,7 +520,11 @@ def publish_event(
     scope: EventScope = EventScope.L0,
     priority: EventPriority = EventPriority.NORMAL,
     metadata: Optional[Dict[str, Any]] = None,
-    tags: Optional[Set[str]] = None
+    tags: Optional[Set[str]] = None,
+    company_id: Optional[str] = None,
+    space_id: Optional[str] = None,
+    agent_id: Optional[str] = None,
+    task_id: Optional[str] = None,
 ) -> str:
     """Publish an event with convenience parameters."""
     event = Event(
@@ -425,6 +537,8 @@ def publish_event(
         priority=priority,
         metadata=metadata or {},
         tags=tags or set(),
+        company_id=company_id, space_id=space_id,
+        agent_id=agent_id, task_id=task_id,
     )
     return get_event_bus().publish(event)
 
@@ -443,8 +557,3 @@ def subscribe_event(
 def get_event_chain(correlation_id: str) -> List[Event]:
     """Get full event chain for correlation ID."""
     return get_event_bus().get_correlation_chain(correlation_id)
-
-
-def create_correlation_id() -> str:
-    """Generate a new correlation ID."""
-    return str(uuid.uuid4())

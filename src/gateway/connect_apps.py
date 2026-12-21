@@ -32,7 +32,7 @@ from .account_context import (
 )
 from .connection_center import get_center
 from .idempotency import idempotent_response
-from .space_guard import effective_space_scope
+from .space_guard import effective_space_scope, require_space_context
 
 router = APIRouter(prefix="/v1/connect-apps", tags=["connect-apps"])
 callback_router = APIRouter(prefix="/v1/connect-apps",
@@ -47,6 +47,12 @@ def get_service() -> ConnectAppsService:
         from .permission_center_api import get_service as _pc
         _service = ConnectAppsService(
             get_center(), permission_service=_pc())
+        # B14：旧单条目一次性等价迁入多账号（幂等；失败不阻断，
+        # 旧条目保留只读投影，计数进审计/日志）。
+        try:
+            _service.migrate_legacy_entries(actor="startup-migration")
+        except Exception:  # noqa: BLE001 - 迁移失败不挡服务
+            pass
     return _service
 
 
@@ -102,6 +108,18 @@ def _list_filters(context: AccountContext, space_id: Optional[str]):
     }
 
 
+@router.post("/migrate-legacy")
+def migrate_legacy(context: AccountContext = Depends(
+        require_write_account_principal)) -> Dict[str, Any]:
+    """B14 旧单条目迁多账号（幂等，根账号触发）。"""
+    if not context.is_root:
+        raise HTTPException(403, detail={
+            "code": "root_required",
+            "message": "旧条目迁移仅限根账号触发"})
+    return get_service().migrate_legacy_entries(
+        actor=context.principal)
+
+
 @router.get("/summary")
 def summary(space_id: Optional[str] = Query(default=None, max_length=200),
             context: AccountContext = Depends(require_account_principal)
@@ -135,6 +153,168 @@ def list_accounts(service_id: Optional[str] = Query(default=None),
     accounts = get_service().list_accounts(
         service_id=service_id, status=status, **filters)
     return {"accounts": accounts, "count": len(accounts)}
+
+
+def _activepieces_status(context: AccountContext,
+                         space_id: Optional[str]) -> Dict[str, Any]:
+    """Activepieces 真状态（连接应用面消费）：connected 只在
+    账号 connected 且版本锁 probe 当下通过时成立；账号已
+    connected 但 probe 失败如实报 degraded（不写库、不冒充）；
+    无可见账号报 not_connected。可见范围复用账号列表口径，
+    他人/他 Space 账号不可见。"""
+    from src.integrations.activepieces.adapter import (
+        PIECE_NAME, PIECE_VERSION, SERVICE_ID, TOOL_ID,
+        runtime_available,
+    )
+
+    filters = _list_filters(context, space_id)
+    accounts = get_service().list_accounts(
+        service_id=SERVICE_ID, **filters)
+    probe_ok = runtime_available()
+    visible = [a for a in accounts if a["status"] != "revoked"]
+    if any(a["status"] == "connected" for a in visible):
+        status = "connected" if probe_ok else "degraded"
+    elif visible:
+        status = max(visible, key=lambda a: a["updated_at"])["status"]
+    else:
+        status = "not_connected"
+    return {
+        "service_id": SERVICE_ID,
+        "piece": PIECE_NAME,
+        "piece_version": PIECE_VERSION,
+        "runtime_available": probe_ok,
+        "status": status,
+        "status_label": ACCOUNT_STATUS_LABELS.get(status, status),
+        "verified": status == "connected",
+        "can_connect": status != "connected",
+        # 执行授权面如实呈现：员工工具授权 + permission_center
+        # 权限轴/审批档位，写操作对外发送敏感恒问，无直执行入口。
+        "authorization": {
+            "tool_id": TOOL_ID,
+            "permission_category": "external_mcp",
+            "read_action": "use_authorized_account",
+            "write_action": "call_tool",
+            "write_operation_type": "external_send",
+            "sensitive_write_always_asks": True,
+            "requires_employee_tool_grant": True,
+            "direct_execution": False,
+            "label": "员工须获工具授权；写操作（对外发送）"
+                     "始终须先批准，无授权不执行",
+        },
+        "accounts": [{
+            "account_id": a["account_id"], "label": a["label"],
+            "status": a["status"], "space_id": a["space_id"],
+            "auth_method": a["auth_method"],
+        } for a in accounts],
+    }
+
+
+@router.get("/activepieces/status")
+def activepieces_status(
+        space_id: Optional[str] = Query(default=None, max_length=200),
+        context: AccountContext = Depends(require_account_principal)
+) -> Dict[str, Any]:
+    return _activepieces_status(context, space_id)
+
+
+class ActivepiecesConnectIn(BaseModel):
+    space_id: Optional[str] = None
+    company_id: Optional[str] = None
+    label: str = Field(default="", max_length=200)
+
+
+@router.post("/activepieces/connect")
+def activepieces_connect(
+        body: ActivepiecesConnectIn,
+        context: AccountContext = Depends(
+            require_write_account_principal)) -> Dict[str, Any]:
+    """连接 Activepieces 本地运行时（唯一通道 connect_apps）：
+    probe 验版本锁成功才 connected，失败如实 degraded 并开
+    异常单；不存假凭据。非主人须绑定自己 Space（与建账号
+    同口径），Space 归属服务端校验。"""
+    from src.integrations.activepieces.adapter import (
+        ActivepiecesDenied, connect_piece_account,
+    )
+
+    if not context.is_root and not str(body.space_id or "").strip():
+        raise HTTPException(403, detail={
+            "code": "owner_required",
+            "message": "非主人账号连接须绑定自己的 Space，"
+                       "不能创建全局条目。"})
+    if body.space_id:
+        effective_space_scope(context, body.space_id)
+    try:
+        account = connect_piece_account(
+            get_service(), owner_principal=context.principal,
+            space_id=body.space_id, company_id=body.company_id,
+            label=body.label, actor=context.principal)
+    except ActivepiecesDenied as exc:
+        raise HTTPException(403, detail={
+            "code": "activepieces_denied", "message": str(exc)}) from None
+    except Exception as exc:
+        raise _err(exc) from None
+    return {**_activepieces_status(context, body.space_id),
+            "account_id": account["account_id"]}
+
+
+def _space_store():
+    from src.company_space import get_company_space_store
+    return get_company_space_store()
+
+
+class ActivepiecesExecuteIn(BaseModel):
+    account_id: str = Field(..., min_length=1, max_length=200)
+    agent_id: str = Field(..., min_length=1, max_length=200)
+    space_id: str = Field(..., min_length=1, max_length=200)
+    method: str = Field(default="GET", max_length=10)
+    url: str = Field(..., min_length=1, max_length=2000)
+    headers: Dict[str, str] = Field(default_factory=dict)
+    query_params: Dict[str, Any] = Field(default_factory=dict)
+    json_body: Optional[Any] = None
+
+
+@router.post("/activepieces/execute")
+def activepieces_execute(
+        body: ActivepiecesExecuteIn,
+        context: AccountContext = Depends(
+            require_write_account_principal)) -> Dict[str, Any]:
+    """B15 扩面：piece-http 真执行生产入口（此前 execute 只有
+    测试调用）。唯一通道仍 connect_apps：L1 账号归属 ->
+    SpaceContext 服务端解析 -> adapter 内 authorize 三级授权+
+    permission_center（写=对外发送敏感恒问）-> loopback-only
+    piece 子进程。不建第二 Workflow 引擎，Activepieces 在此
+    只是连接器 piece 执行面，工作流权威仍 src/workflow。"""
+    _own_account(context, body.account_id)
+    ctx = require_space_context(context, body.space_id)
+    from src.integrations.activepieces.adapter import (
+        ActivepiecesDenied, ActivepiecesPolicyError,
+        ActivepiecesRuntimeError, execute_http_request,
+    )
+    try:
+        result = execute_http_request(
+            get_service(), body.account_id, ctx, store=_space_store(),
+            agent_id=body.agent_id, method=body.method, url=body.url,
+            headers=body.headers, query_params=body.query_params,
+            json_body=body.json_body)
+    except ActivepiecesDenied as exc:
+        raise HTTPException(403, detail={
+            "code": "activepieces_denied", "message": str(exc),
+            "approval_request_id": exc.approval_request_id}) from None
+    except ActivepiecesPolicyError as exc:
+        raise HTTPException(400, detail={
+            "code": "activepieces_policy", "message": str(exc)}) from None
+    except ActivepiecesRuntimeError as exc:
+        raise HTTPException(503, detail={
+            "code": "activepieces_runtime", "message": str(exc)}) from None
+    return {
+        "status": result.status, "headers": result.headers,
+        "body": result.body, "piece": result.piece,
+        "piece_version": result.piece_version,
+        "space_id": result.space_id,
+        "principal_id": result.principal_id,
+        "account_id": result.account_id,
+        "approval_request_id": result.approval_request_id,
+    }
 
 
 class AccountCreateIn(BaseModel):
@@ -330,24 +510,47 @@ class AuthorizeIn(BaseModel):
 def authorize(account_id: str, body: AuthorizeIn,
               context: AccountContext = Depends(
                   require_account_principal)) -> Dict[str, Any]:
-    """三级权限裁定（只回裁定，永不回凭证）。"""
-    _own_account(context, account_id)
+    """三级权限裁定（只回裁定，永不回凭证）。Activepieces
+    piece 账号同口径：写操作对外发送敏感恒问、必经员工工具
+    授权面，预检裁定不冒充可直执行。"""
+    account = _own_account(context, account_id)
     if body.space_id:
         effective_space_scope(context, body.space_id)
+    from src.integrations.activepieces.adapter import (
+        SERVICE_ID as _AP_SERVICE_ID,
+    )
+    is_piece = account.get("service_id") == _AP_SERVICE_ID
     try:
         return get_service().authorize(
             account_id, agent_id=body.agent_id, tool_id=body.tool_id,
             operation=body.operation, space_id=body.space_id,
             principal=context.principal, is_root=context.is_root,
             create_approval=body.create_approval,
-            actor=context.principal)
+            actor=context.principal,
+            operation_type=("external_send"
+                            if is_piece and body.operation == "write"
+                            else None),
+            require_permission_center=is_piece)
     except Exception as exc:
         raise _err(exc) from None
 
 
 def _upstream_probe(account, raw):
     """真实上游探活（有验证端点的服务）；无能力/无法确认返
-    None，健康检查按本地口径处理，不升格不降级。"""
+    None，健康检查按本地口径处理，不升格不降级。
+
+    Activepieces 本地运行时无凭据：探活即版本锁 probe
+    （runtime_available），通过才保持/升 connected，失败降
+    degraded——绝不以本地无凭据检查冒充已验证。"""
+    from src.integrations.activepieces.adapter import (
+        SERVICE_ID as _AP_SERVICE_ID, runtime_available,
+    )
+
+    if account.get("service_id") == _AP_SERVICE_ID:
+        ok = runtime_available()
+        return (True, "local_runtime_probe_ok", "") if ok else (
+            False, "local_runtime_probe_failed",
+            "local_runtime_probe_failed")
     import json as _json
     try:
         material = str(_json.loads(raw or "{}").get("access_token") or "")

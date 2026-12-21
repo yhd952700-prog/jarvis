@@ -52,6 +52,8 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from error_types import ProviderError
 
+from src.common.json_codec import deep_merge as _merge
+
 from .chunker import chunk_text
 from .vector_store import tokenize_for_index
 
@@ -76,16 +78,6 @@ def _read_yaml(path: Path) -> Dict[str, Any]:
         return document if isinstance(document, dict) else {}
     except Exception:  # noqa: BLE001 - config must never break embedding selection
         return {}
-
-
-def _merge(base: Dict[str, Any], override: Dict[str, Any]) -> Dict[str, Any]:
-    merged = dict(base)
-    for key, value in (override or {}).items():
-        if isinstance(value, dict) and isinstance(merged.get(key), dict):
-            merged[key] = _merge(merged[key], value)
-        else:
-            merged[key] = value
-    return merged
 
 
 def local_ollama_settings() -> Tuple[str, str]:
@@ -541,8 +533,9 @@ LOCAL_FALLBACK_ENV = "JARVIS_KNOWLEDGE_LOCAL_FALLBACK"
 
 def local_embedding_fallback_enabled() -> bool:
     """Whether the local hashing fallback is allowed (default: yes)."""
-    raw = (os.environ.get(LOCAL_FALLBACK_ENV) or "").strip().lower()
-    return raw not in {"0", "false", "no", "off"}
+    from src.common.env_parse import env_flag
+
+    return env_flag(LOCAL_FALLBACK_ENV)
 
 
 def build_embedding_provider_with_local_fallback() -> object:

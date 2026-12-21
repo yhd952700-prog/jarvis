@@ -57,7 +57,12 @@ SECRET_PATTERN = re.compile(rb"(?<![A-Za-z0-9_\-])sk-[A-Za-z0-9_\-]{20,}")
 #: 密钥扫描的排除前缀。``runtime/`` 是 CPython 标准库与第三方发行包的原样副本，
 #: 其中的字面串来自上游（如 SPDX 标识、psutil 的示例），不是本项目产物，
 #: 也不可能被本项目写入密钥；对它们做密钥扫描只会制造误报。
-SECRET_SCAN_SKIP_PREFIXES = ("runtime/",)
+#: ``runtime-node/`` 同理是官方 Node 发行本体（第九批 C）：此前
+#: node.exe 二进制被整文件读入做密钥正则扫描——上游二进制字面串
+#: 可误报、且每次卫生门白读近百 MB；其完整性由下方双引擎哈希门
+#: 认版，不靠密钥扫描。
+SECRET_SCAN_SKIP_PREFIXES = ("runtime/", "runtime-node/", "go-engine/",
+                             "runtime-restic/")
 
 #: 可选的外部精确针（把本轮用过、已作废的真实 Key 直接钉死），避免把它
 #: 写进仓库本身。设置 ``JARVIS_KEY_NEEDLE`` 后额外按字面匹配。
@@ -90,6 +95,15 @@ REQUIRED_INSTALL_FILES = (
     "scripts/purge_upgrade_residue.py",  # 合并清理入口
     "scripts/collect_diagnostics.bat",     # 离线诊断入口
     "THIRD-PARTY-NOTICES.txt",             # 第三方许可证索引
+    "sidecar/src/server.ts",               # 双引擎 sidecar 入口
+    "go-engine/bin/jarvis-go-engine.exe",  # Go 引擎 win-amd64 二进制
+    "runtime-node/node.exe",               # 钉版 Node 24.24.0 运行时
+    "runtime-node/LICENSE",                # Node 官方 LICENSE 全文
+    "packaging/dual-engine-manifest.json", # 双引擎钉版清单
+    "compliance/DUAL-ENGINE-SBOM.json",    # 双引擎 SBOM 登记（bundled）
+    "runtime-restic/restic.exe",           # 钉版 restic 0.20.0 增量引擎
+    "runtime-restic/LICENSE",              # restic BSD-2-Clause 全文
+    "packaging/restic-manifest.json",      # restic 钉版清单（sha256）
 )
 
 #: 剪枝清单与运行期守卫（``stage_payload._prune_payload`` 产出）。
@@ -177,6 +191,19 @@ def check(app_root: Path) -> List[Tuple[str, str]]:
     for rel in REQUIRED_INSTALL_FILES:
         if not (app_root / rel).is_file():
             problems.append(("缺少交付内容", rel))
+
+    # 3b) 双引擎随包完整性（第九批 C）：此前本门对双引擎只验五件
+    # 存在——冒烟/清理之后 node.exe 被损坏或顶替、manifest 改哈希
+    # 配对、sidecar 测试文件泄漏、runtime-node 多余二进制随包，
+    # 卫生门全放行。组装后完整性走 dual_engine_payload 单一校验
+    # （官方哈希 + manifest/SBOM 同源 + LICENSE 形态 + 随包集形态）。
+    packaging_dir = Path(__file__).resolve().parent
+    if str(packaging_dir) not in sys.path:
+        sys.path.insert(0, str(packaging_dir))
+    from dual_engine_payload import check_dual_engine_payload
+
+    for detail in check_dual_engine_payload(app_root):
+        problems.append(("双引擎随包不完整", detail))
 
     # 4) 剪枝清单与实际树必须自洽：清单说删掉的文件不许再出现，守卫必须随包。
     #    老版本安装树没有清单，只在其存在时校验，避免把历史安装判成脏。

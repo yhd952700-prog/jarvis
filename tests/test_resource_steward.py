@@ -3,12 +3,24 @@
 from __future__ import annotations
 
 import os
+import shutil
 import time
 
 import pytest
 
 from src.ai import resource_steward as steward
 from src.backup import auto_backup
+
+
+@pytest.fixture(autouse=True)
+def _ts_core(monkeypatch):
+    # 判定唯一权威在 TS 核（第四十一批 A）：注入 one-shot 测试传输。
+    import src.dual_engine.resource_steward as contract
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        pytest.skip("node not on PATH")
+    client = contract.oneshot_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
 
 
 @pytest.fixture(autouse=True)
@@ -42,22 +54,34 @@ def test_pressure_fields_and_normal_level(monkeypatch):
     "cpu,mem,expected",
     [
         (10, 20, "normal"),
-        (steward.CPU_BUSY_PCT, 20, "busy"),
-        (10, steward.MEM_BUSY_PCT, "busy"),
-        (steward.CPU_STRAINED_PCT, 20, "strained"),
-        (10, steward.MEM_STRAINED_PCT, "strained"),
+        (70, 20, "busy"),       # CPU_BUSY_PCT（TS 核阈值）
+        (10, 80, "busy"),       # MEM_BUSY_PCT
+        (90, 20, "strained"),   # CPU_STRAINED_PCT
+        (10, 92, "strained"),   # MEM_STRAINED_PCT
         (69, 79, "normal"),
     ],
 )
-def test_raw_level_thresholds(cpu, mem, expected):
-    assert steward._raw_level(cpu, mem, False) == expected
+def test_raw_level_thresholds(monkeypatch, cpu, mem, expected):
+    # 原始等级经 pressure() 两次采样确认（迟滞）后读 level。
+    _mock_sample(monkeypatch, cpu, mem)
+    steward.pressure()
+    assert steward.pressure()["level"] == expected
 
 
-def test_owner_active_raises_level_one_notch():
+def test_owner_active_raises_level_one_notch(monkeypatch):
     # 机主活跃 + 中等占用 -> 上调一级；机主不在场则不上调。
-    assert steward._raw_level(50, 20, False) == "normal"
-    assert steward._raw_level(50, 20, True) == "busy"
-    assert steward._raw_level(75, 20, True) == "strained"
+    _mock_sample(monkeypatch, 50, 20)
+    steward.pressure()
+    assert steward.pressure()["level"] == "normal"
+    steward._reset_for_tests()
+    steward.note_owner_activity()
+    steward.pressure()
+    assert steward.pressure()["level"] == "busy"
+    steward._reset_for_tests()
+    _mock_sample(monkeypatch, 75, 20)
+    steward.note_owner_activity()
+    steward.pressure()
+    assert steward.pressure()["level"] == "strained"
 
 
 def test_hysteresis_requires_consecutive_samples(monkeypatch):
@@ -81,8 +105,9 @@ def test_sampling_failure_falls_back_to_normal(monkeypatch):
     assert "unavailable" in info["reason"]
 
 
-def test_stdlib_sampler_returns_plausible_values():
-    cpu, mem = steward._sample_stdlib()
+def test_sampler_returns_plausible_values():
+    cpu, mem, source = steward._sample_system()
+    assert source == "psutil"
     assert 0.0 <= cpu <= 100.0
     assert 0.0 <= mem <= 100.0
 
@@ -103,22 +128,23 @@ def test_cache_reuses_sample_within_ttl(monkeypatch):
 
 # --- 机主活跃（近似判定） -------------------------------------------------------
 
-def test_note_owner_activity_marks_active():
-    assert steward._owner_active() is False
+def test_note_owner_activity_marks_active(monkeypatch):
+    _mock_sample(monkeypatch, 10, 20)
+    assert steward.pressure()["owner_active"] is False
     steward.note_owner_activity()
-    assert steward._owner_active() is True
     info = steward.pressure()
     assert info["owner_active"] is True
 
 
-def test_activity_file_mtime_marks_active(tmp_path):
+def test_activity_file_mtime_marks_active(tmp_path, monkeypatch):
+    _mock_sample(monkeypatch, 10, 20)
     marker = tmp_path / "owner-activity"
     marker.touch()
     steward.set_activity_file(marker)
-    assert steward._owner_active() is True
+    assert steward.pressure()["owner_active"] is True
     old = time.time() - 3600
     os.utime(marker, (old, old))
-    assert steward._owner_active() is False
+    assert steward.pressure()["owner_active"] is False
 
 
 # --- throttle_decision 映射 -----------------------------------------------------

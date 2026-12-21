@@ -60,10 +60,11 @@ class CalculatorTool(BaseTool):
         ),
     ]
 
-    # Allowed names in the expression
-    _ALLOWED_NAMES = {
-        "pi": math.pi,
-        "e": math.e,
+    # Allowed constants/functions in the expression. Evaluation itself is
+    # delegated to the sole safe-math authority (simpleeval via
+    # src.common.safe_math); no hand-rolled AST evaluator lives here.
+    _CONSTANTS = {"pi": math.pi, "e": math.e}
+    _FUNCTIONS = {
         "sin": math.sin,
         "cos": math.cos,
         "tan": math.tan,
@@ -87,88 +88,12 @@ class CalculatorTool(BaseTool):
     }
 
     def _execute(self, expression: str) -> Any:
-        """Evaluate a math expression safely using AST (no eval/exec)."""
-        import ast
+        """Evaluate a math expression via the simpleeval authority."""
+        from src.common.safe_math import evaluate_math_expression
 
-        expr = expression.strip()
-        if not expr:
-            raise ValueError("Empty expression")
-
-        # Reject anything that doesn't look like a math expression early.
-        dangerous = ["import", "__", "open(", "eval(", "exec(", "compile(",
-                     "globals", "locals", "os.", "sys.", "subprocess", "lambda"]
-        for pattern in dangerous:
-            if pattern in expr.lower():
-                raise ValueError(f"Expression contains disallowed pattern: {pattern}")
-
-        try:
-            tree = ast.parse(expr, mode="eval")
-        except SyntaxError as e:
-            raise ValueError(f"Syntax error in expression: {e}")
-
-        def _eval_node(node: ast.AST) -> Any:
-            if isinstance(node, ast.Expression):
-                return _eval_node(node.body)
-            if isinstance(node, ast.Constant):
-                if isinstance(node.value, (int, float, complex)):
-                    return node.value
-                raise ValueError(f"Unsupported constant type: {type(node.value).__name__}")
-            if isinstance(node, ast.Name):
-                if node.id in self._ALLOWED_NAMES:
-                    return self._ALLOWED_NAMES[node.id]
-                raise ValueError(f"Unknown name: {node.id}")
-            if isinstance(node, ast.UnaryOp):
-                operand = _eval_node(node.operand)
-                if isinstance(node.op, ast.UAdd):
-                    return +operand
-                if isinstance(node.op, ast.USub):
-                    return -operand
-                raise ValueError(f"Unsupported unary operator: {type(node.op).__name__}")
-            if isinstance(node, ast.BinOp):
-                left = _eval_node(node.left)
-                right = _eval_node(node.right)
-                op = node.op
-                if isinstance(op, ast.Add):
-                    return left + right
-                if isinstance(op, ast.Sub):
-                    return left - right
-                if isinstance(op, ast.Mult):
-                    return left * right
-                if isinstance(op, ast.Div):
-                    if right == 0:
-                        raise ValueError("Division by zero")
-                    return left / right
-                if isinstance(op, ast.FloorDiv):
-                    if right == 0:
-                        raise ValueError("Division by zero")
-                    return left // right
-                if isinstance(op, ast.Mod):
-                    if right == 0:
-                        raise ValueError("Modulo by zero")
-                    return left % right
-                if isinstance(op, ast.Pow):
-                    return left ** right
-                raise ValueError(f"Unsupported binary operator: {type(op).__name__}")
-            if isinstance(node, ast.Call):
-                if not isinstance(node.func, ast.Name):
-                    raise ValueError("Only direct function calls are allowed")
-                func_name = node.func.id
-                if func_name not in self._ALLOWED_NAMES:
-                    raise ValueError(f"Unknown function: {func_name}")
-                func = self._ALLOWED_NAMES[func_name]
-                args = [_eval_node(a) for a in node.args]
-                if node.keywords:
-                    raise ValueError("Keyword arguments are not allowed")
-                return func(*args)
-            raise ValueError(f"Unsupported expression element: {type(node).__name__}")
-
-        try:
-            result = _eval_node(tree)
-        except ZeroDivisionError:
-            raise ValueError("Division by zero")
-        except (ValueError, TypeError) as e:
-            raise ValueError(str(e))
-
+        result = evaluate_math_expression(
+            expression, functions=self._FUNCTIONS, names=self._CONSTANTS
+        )
         return {
             "expression": expression,
             "result": result,
@@ -399,9 +324,16 @@ class CodeRunnerTool(BaseTool):
             min_value=0.1,
             max_value=30.0,
         ),
+        ParameterSchema(
+            name="space_id",
+            type=str,
+            description="Caller's real Space id (required by the sandbox gate)",
+            required=False,
+        ),
     ]
 
-    def _execute(self, code: str, timeout: float = 5.0) -> Any:
+    def _execute(self, code: str, timeout: float = 5.0,
+                 space_id: str = "") -> Any:
         """Execute Python code via the RestrictedPython backend.
 
         The backend provides capability isolation (no import / open / eval /
@@ -430,6 +362,7 @@ class CodeRunnerTool(BaseTool):
             execution_id=execution_id,
             command=[sys.executable, "-c", code],
             timeout=max(1, int(timeout)),
+            space_id=space_id or None,
         )
 
         if not exec_result.success:
@@ -760,22 +693,11 @@ class DateTimeTool(BaseTool):
 
     @staticmethod
     def _parse_date(date_str: str) -> datetime:
-        """Parse a date string with multiple format support."""
-        formats = [
-            "%Y-%m-%d %H:%M:%S",
-            "%Y-%m-%d",
-            "%Y/%m/%d",
-            "%d/%m/%Y",
-            "%m/%d/%Y",
-            "%Y-%m-%dT%H:%M:%S",
-            "%Y%m%d",
-        ]
-        for fmt in formats:
-            try:
-                return datetime.strptime(date_str, fmt)
-            except ValueError:
-                continue
-        raise ValueError(f"Could not parse date: {date_str}")
+        """Parse a date string (dateutil sole authority, see
+        src/common/date_parse.py; legacy slash day-first contract kept)."""
+        from src.common.date_parse import parse_date_string
+
+        return parse_date_string(date_str)
 
 
 # ======================================================================

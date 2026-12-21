@@ -218,7 +218,7 @@ class TestModelPricingVisibility:
         assert pricing_status("_comment")["priced"] is False
 
     def test_create_response_marks_a_new_model_unpriced(self, client, admin_headers):
-        response = client.post("/v1/models", headers=admin_headers, json={
+        response = client.post("/api/v2/model-hub/catalog", headers=admin_headers, json={
             "name": "brand-new", "provider": "mock", "model": "never-priced", "timeout": 10,
         })
         assert response.status_code == 200, response.text
@@ -227,7 +227,7 @@ class TestModelPricingVisibility:
         assert "未定价" in body["pricing"]["note"]
 
     def test_listed_models_carry_pricing(self, client, reader_headers):
-        response = client.get("/v1/models", headers=reader_headers)
+        response = client.get("/api/v2/model-hub/catalog", headers=reader_headers)
         assert response.status_code == 200
         for model in response.json()["models"]:
             assert "pricing" in model

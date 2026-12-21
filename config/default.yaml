@@ -162,10 +162,6 @@ security:
   encryption:
     algorithm: AES-256-GCM
     master_key_env: JARVIS_ENCRYPTION_MASTER_KEY
-  rbac:
-    enabled: true
-    storage_path: data/security/rbac.json
-    default_role: viewer            # viewer / operator / admin
   tls:
     enabled: false                  # 生产由 Nginx 终结 TLS；应用内默认关闭
     cert_path: certs/server.crt
@@ -412,7 +408,6 @@ resilience:
 # -----------------------------------------------------------------------------
 plugins:
   dir: src/plugins
-  marketplace_enabled: false
   auto_start: true
   sandbox:
     enabled: true

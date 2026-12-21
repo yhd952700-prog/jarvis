@@ -183,7 +183,8 @@ def test_connection_center_ownership_isolation(center, monkeypatch):
         visible_bots=["bot-a"])
     assert entry["ownership"]["space_id"] == "space-a"
     assert CANARY not in json.dumps(entry)
-    assert center.vault.get_ownership("connctr/github")["space_id"] == "space-a"
+    # B14 单权威：归属只在 DB 行，vault 不双写 sidecar
+    assert center.vault.get_ownership("connctr/github")["scope"] == "global_legacy"
     # legacy 条目
     legacy = center.connect_slack(bot_token="xoxb-" + CANARY,
                                   signing_secret=CANARY,

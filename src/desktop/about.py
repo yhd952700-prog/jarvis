@@ -12,7 +12,6 @@
 from __future__ import annotations
 
 import importlib.metadata as metadata
-import os
 import platform
 import re
 import subprocess
@@ -23,16 +22,12 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+from ._platform import no_window_flags as _no_window_flags
 from . import DATA_DIR, LOG_DIR, REPO_ROOT, diagnostics_dir
 from ..brand import BRAND_LOCKUP
 
 APP_NAME = BRAND_LOCKUP
 _PACKAGE_NAME = "jarvis-ai-os"
-
-
-def _no_window_flags() -> int:
-    """Windows 下运行 git 等子进程时避免闪出控制台窗口。"""
-    return getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0
 
 
 def _package_version(root: Path) -> str | None:
@@ -118,10 +113,19 @@ def _build_info(root: Path) -> dict[str, Any]:
 
 
 def _build_time(root: Path) -> tuple[str | None, str]:
-    """构建时间优先取随包 build-info，其次驾驶舱产物、git、pyproject。"""
+    """构建时间优先取随包 build-info，其次 ui2 工作台、旧 console、git、pyproject。
+
+    ui2 是唯一前端权威（docs/console-retirement-20261219.md）；旧
+    console 只作回滚面保留期间的回落，退役删除批同批移除该回落。
+    """
     value = _build_info(root).get("build_time_utc")
     if isinstance(value, str) and value:
         return value, "build_info"
+    ui2_index = root / "ui2-workbench" / "index.html"
+    if ui2_index.is_file():
+        value = _iso_mtime(ui2_index)
+        if value:
+            return value, "ui2_workbench"
     dist_index = root / "console" / "index.html"
     if dist_index.is_file():
         value = _iso_mtime(dist_index)

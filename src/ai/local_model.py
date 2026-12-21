@@ -23,6 +23,18 @@ when the network is gone. This harness is deliberately small:
 No large model is downloaded by this module, and no host is bought.
 The one live verification (a small open model, single Q&A) is recorded
 in the Wave 4 execution notes, not hidden inside a test.
+
+Backend availability judgement (stub/llama_cpp/ollama tiering, status
+total tier and ready flag, default-backend pick, generate routing
+empty-prompt / explicit / unknown / no-local-model verdicts) is the
+TS core ``sidecar/src/local-model.ts`` (IPC ``local.model``,
+dual-engine 74A) sole authority; this module is the adapter: package
+and model-file probes, the ollama daemon probe, model path/name,
+prompt text, probe message text and all execution stay Python.
+Model paths, model names, prompt content and credentials never cross
+IPC (only presence booleans, the probe-state enum string and the
+requested backend name). Core unavailable fails closed: the call
+raises, no availability verdict is fabricated.
 """
 
 from __future__ import annotations
@@ -47,6 +59,12 @@ class LocalModelError(RuntimeError):
         self.code = code
 
 
+def _local_model_call(method: str, facts: dict[str, Any]) -> dict[str, Any]:
+    from src.dual_engine.local_model import GLOBAL_SPACE, default_client
+
+    return default_client().call(method, GLOBAL_SPACE, facts)
+
+
 class LocalModelHarness:
     """Load / generate / unload for small local models."""
 
@@ -67,91 +85,93 @@ class LocalModelHarness:
         self._loaded_backend: Optional[str] = None
         self._loaded_model: Optional[str] = None
 
-    # -- availability ---------------------------------------------------
-    def available_backends(self) -> List[Dict[str, Any]]:
-        """Per-backend availability with a reason for each verdict."""
-        backends: List[Dict[str, Any]] = [
-            {
-                "backend": "stub",
-                "available": True,
-                "model": "stub-echo",
-                "detail": "deterministic test double; labelled stub in every response",
-            }
-        ]
-        # llama_cpp: package present AND a model file present.
+    # -- availability (TS sole authority; adapter below) -----------------
+    def _assess(self) -> Any:
+        """Probe facts in Python, judgement in the TS core.
+
+        Returns (verdict, rendered backend rows). Model path/name and
+        probe message text are rendered here from the verdict's
+        model_source / detail_kind and never cross IPC.
+        """
         spec = importlib.util.find_spec("llama_cpp")
-        if spec is None:
-            backends.append(
-                {
-                    "backend": "llama_cpp",
-                    "available": False,
-                    "model": None,
-                    "detail": "llama_cpp package is not installed",
-                }
-            )
-        elif not self._model_path or not os.path.isfile(self._model_path):
-            backends.append(
-                {
-                    "backend": "llama_cpp",
-                    "available": False,
-                    "model": None,
-                    "detail": (
-                        "no GGUF model file configured "
-                        f"(set {MODEL_PATH_ENV} to a local .gguf file)"
-                    ),
-                }
-            )
-        else:
-            backends.append(
-                {
-                    "backend": "llama_cpp",
-                    "available": True,
-                    "model": self._model_path,
-                    "detail": "llama_cpp installed and model file present",
-                }
-            )
-        # ollama: probe the local daemon (no network beyond loopback).
+        model_file_present = bool(self._model_path) and os.path.isfile(
+            self._model_path)
+        probe_ok = True
+        probe_state: Optional[str] = None
+        probe_has_models = False
+        probe_first_model: Any = None
+        probe_message = ""
+        probe_error = ""
         try:
             from src.ai.sensitive_routing import probe_ollama
 
             probe = probe_ollama(base_url=self._ollama_base_url)
             state = probe.state.value
-            backends.append(
-                {
-                    "backend": "ollama",
-                    "available": state == "available",
-                    "model": (
-                        probe.models[0]
-                        if getattr(probe, "models", None)
-                        else self._ollama_model
-                    ),
-                    "detail": probe.message,
-                }
-            )
+            probe_state = state if isinstance(state, str) else None
+            models = getattr(probe, "models", None)
+            probe_has_models = bool(models)
+            probe_first_model = models[0] if models else None
+            probe_message = probe.message
         except Exception as exc:  # noqa: BLE001 - probe failure is unavailability
-            backends.append(
-                {
-                    "backend": "ollama",
-                    "available": False,
-                    "model": None,
-                    "detail": f"ollama probe failed: {exc}",
-                }
-            )
-        return backends
+            probe_ok = False
+            probe_error = str(exc)
+        verdict = _local_model_call("assess", {
+            "llama_spec_present": spec is not None,
+            "llama_model_file_present": model_file_present,
+            "ollama_probe_ok": probe_ok,
+            "ollama_state": probe_state,
+            "ollama_has_models": probe_has_models,
+        })
+        model_by_source = {
+            "stub_echo": "stub-echo",
+            "llama_path": self._model_path,
+            "probe_first": probe_first_model,
+            "configured": self._ollama_model,
+            "none": None,
+        }
+        detail_by_kind = {
+            "stub_detail": (
+                "deterministic test double; labelled stub in every response"),
+            "llama_engine_missing": (
+                "llama_cpp package is not installed "
+                "(install the local-model extra: llama-cpp-python, MIT)"),
+            "llama_model_missing": (
+                "no GGUF model file configured "
+                f"(set {MODEL_PATH_ENV} to a local .gguf file)"),
+            "llama_available": "llama_cpp installed and model file present",
+            "ollama_probe_message": probe_message,
+            "ollama_probe_failed": f"ollama probe failed: {probe_error}",
+        }
+        rows = [
+            {
+                "backend": row["backend"],
+                "tier": row["tier"],
+                "available": row["available"],
+                "model": model_by_source[row["model_source"]],
+                "detail": detail_by_kind[row["detail_kind"]],
+            }
+            for row in verdict["backends"]
+        ]
+        return verdict, rows
+
+    def available_backends(self) -> List[Dict[str, Any]]:
+        """Per-backend availability with a reason for each verdict."""
+        return self._assess()[1]
 
     def has_real_backend(self) -> bool:
         """True when at least one non-stub backend can answer."""
-        return any(
-            b["backend"] != "stub" and b["available"]
-            for b in self.available_backends()
-        )
+        return bool(self._assess()[0]["ready"])
 
     def status(self) -> Dict[str, Any]:
+        verdict, backends = self._assess()
+        ready = bool(verdict["ready"])
         return {
+            "tier": verdict["status_tier"],
+            "offline_ready": ready,
             "loaded_backend": self._loaded_backend,
             "loaded_model": self._loaded_model,
-            "backends": self.available_backends(),
-            "has_real_backend": self.has_real_backend(),
+            "backends": backends,
+            "has_real_backend": ready,
         }
 
     # -- llama_cpp lifecycle ---------------------------------------------
@@ -205,9 +225,37 @@ class LocalModelHarness:
     ) -> Dict[str, Any]:
         """One local Q&A. Never silently substitutes the stub for a real model."""
         text = (prompt or "").strip()
-        if not text:
+        route = _local_model_call("route", {
+            "prompt_empty": not text,
+            "requested_backend": backend if isinstance(backend, str) else None,
+            "requested_non_string": bool(backend)
+            and not isinstance(backend, str),
+            "pick_computed": False,
+            "pick_backend": None,
+        })
+        if route["needs_pick"]:
+            pick = self._assess()[0]["pick"]
+            route = _local_model_call("route", {
+                "prompt_empty": not text,
+                "requested_backend": (
+                    backend if isinstance(backend, str) else None),
+                "requested_non_string": bool(backend)
+                and not isinstance(backend, str),
+                "pick_computed": True,
+                "pick_backend": pick,
+            })
+        if route["error_code"] == "empty_prompt":
             raise LocalModelError("prompt is empty", code="empty_prompt")
-        chosen = backend or self._pick_default_backend()
+        if route["error_code"] == "no_local_model":
+            raise LocalModelError(
+                "no local model backend is available "
+                "(install llama_cpp + a small GGUF model, or run Ollama locally)",
+                code="no_local_model",
+            )
+        if route["error_code"] == "unknown_backend":
+            raise LocalModelError(
+                f"unknown local backend {backend!r}", code="unknown_backend")
+        chosen = route["chosen"]
         started = time.monotonic()
         if chosen == "stub":
             return {
@@ -219,20 +267,18 @@ class LocalModelHarness:
             }
         if chosen == "ollama":
             return self._generate_ollama(text, max_tokens, started)
-        if chosen == "llama_cpp":
-            return self._generate_llama_cpp(text, max_tokens, started)
-        raise LocalModelError(f"unknown local backend {chosen!r}", code="unknown_backend")
+        return self._generate_llama_cpp(text, max_tokens, started)
 
     def _pick_default_backend(self) -> str:
         """First available real backend; raises instead of falling back to stub."""
-        for entry in self.available_backends():
-            if entry["backend"] != "stub" and entry["available"]:
-                return str(entry["backend"])
-        raise LocalModelError(
-            "no local model backend is available "
-            "(install llama_cpp + a small GGUF model, or run Ollama locally)",
-            code="no_local_model",
-        )
+        pick = self._assess()[0]["pick"]
+        if not pick:
+            raise LocalModelError(
+                "no local model backend is available "
+                "(install llama_cpp + a small GGUF model, or run Ollama locally)",
+                code="no_local_model",
+            )
+        return str(pick)
 
     def _generate_ollama(
         self, prompt: str, max_tokens: int, started: float

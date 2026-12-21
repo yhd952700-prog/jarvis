@@ -53,6 +53,7 @@ from src.kernels.memory import (
     MemoryTier,
     get_memory_kernel,
 )
+from .runtime_scope import bind_space_scope
 from src.kernels.event import (
     Event,
     EventScope,
@@ -266,8 +267,12 @@ class AgentRuntime:
         artifact_index: Any = None,
         enable_model_planning: bool = False,
         model_generator: Optional[Callable[[str], str]] = None,
+        space_id: str = "",
     ) -> None:
         self.scope = scope
+        #: B-11：运行记忆所属 Space；空 = global_legacy 桶（不进
+        #: 任何 Space，学习指令也不跨 Space 生效）。
+        self.space_id = str(space_id or "").strip()
         self.engine = ExecutionEngine(
             scope=scope,
             capability_executor=capability_executor,
@@ -304,6 +309,7 @@ class AgentRuntime:
                 self.engine.decomposer,
                 generator=self._model_generator,
                 capability_provider=provider,
+                space_id=self.space_id,
             )
             self.engine.decomposer = self._llm_decomposer
 
@@ -345,7 +351,20 @@ class AgentRuntime:
     # ------------------------------------------------------------------ #
     # Public entry point
     # ------------------------------------------------------------------ #
-    def run_goal(
+    def run_goal(self, goal_text: str, *args: Any, **kwargs: Any) -> AgentRunResult:
+        """Run one goal under the bound runtime Space scope (Hermes core).
+
+        The scope is bound for the whole run so every downstream reader
+        (memory, events, tools) sees the same Space/agent; a run attempted
+        inside a different Space's scope is refused fail-closed
+        (``ScopeSwitchRefused``) before any planning or execution.
+        """
+        agent_id = kwargs.get("pinned_agent") or kwargs.get("avatar_agent_id") or "jarvis"
+        with bind_space_scope(self.space_id, agent_id=str(agent_id),
+                              system_reason="agent goal run"):
+            return self._run_goal_bound(goal_text, *args, **kwargs)
+
+    def _run_goal_bound(
         self,
         goal_text: str,
         *,
@@ -874,7 +893,9 @@ class AgentRuntime:
 
         # Collect all semantic/learning memories at this scope and higher.
         try:
-            all_entries = self.memory.scope_filter(mem_scope)
+            all_entries = self.memory.scope_filter(
+                mem_scope, space_id=self.space_id or None
+            )
         except Exception:
             return None  # memory unavailable => don't block (availability)
 
@@ -959,6 +980,7 @@ class AgentRuntime:
             self.memory.store(
                 key, episodic, tier=MemoryTier.MID_TERM, scope=scope,
                 tags={"episodic", "agent_run"},
+                space_id=self.space_id or None,
             )
             written.append(key)
         except Exception as exc:
@@ -975,6 +997,7 @@ class AgentRuntime:
                 self.memory.store(
                     k2, learn, tier=MemoryTier.MID_TERM, scope=scope,
                     tags={"semantic", "learning"},
+                    space_id=self.space_id or None,
                 )
                 written.append(k2)
             except Exception as exc:

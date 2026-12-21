@@ -3,7 +3,7 @@
 证明：未批准草稿绝不生效（disabled + 注入不到）；Hughes 在已有
 审批链批准后注册为可用 Skill（员工默认可用、disabled_skills 可关）；
 拒绝留痕；格式/重名校验拒收；D 级/风险命中 blocked 永不可批；
-flag 关回旧队列；建卡/生产故障 fail-open 不阻断主流程。
+flag 关回旧队列；校验核心故障 fail-closed 拒收、建卡/生产故障 fail-open。
 """
 
 from __future__ import annotations
@@ -249,25 +249,24 @@ def test_producer_fail_open_never_raises(env):
     assert result is None
 
 
-def test_validation_module_failure_fail_open(env, monkeypatch):
+def test_validation_core_failure_fail_closed(env, monkeypatch):
+    # 双引擎第九批 A：校验核心不可用 fail-closed 拒收，绝不以
+    # 扫描缺席伪造通过进待审队列（旧 error_fail_open 已删除）。
     import src.integrations.hermes.skill_draft as hermes
 
     def boom(text):
-        raise RuntimeError("hermes port broken")
+        raise RuntimeError("skill draft core down")
 
     monkeypatch.setattr(hermes, "parse_skill_markdown", boom)
     draft = build_skill_draft(
         task_title="会议纪要", result_text="先记结论\n再列待办"
     )
-    record = submit_chain_draft(
-        env["skills"], draft,
-        submitted_by="employee-1", owner_account_id="hughes",
-        approval_store=env["workflow"],
-    )
-    # 校验故障不阻断、不生效：草稿待审 + 审批卡照建，批准才生效。
-    assert record["enabled"] is False
-    assert record["metadata"]["validation_status"] == "error_fail_open"
-    assert record["metadata"]["approval_id"]
+    with pytest.raises(SkillDraftValidationError):
+        submit_chain_draft(
+            env["skills"], draft,
+            submitted_by="employee-1", owner_account_id="hughes",
+            approval_store=env["workflow"],
+        )
 
 
 # ---------------------------------------------------------------------- #

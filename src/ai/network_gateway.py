@@ -65,22 +65,21 @@ from src._time import utc_now
 # ---------------------------------------------------------------------------
 # Protocol adapters: A2A and MCP
 # ---------------------------------------------------------------------------
-class A2AAdapter(ProtocolAdapter):
-    """Agent-to-Agent protocol adapter.
+class _LocalDeliveryAdapter(ProtocolAdapter):
+    """A2A/MCP 本地投递唯一判定（backend-five24）。
 
-    Mirrors ``InternalAdapter``: register a handler per destination and
-    ``send()`` will serialize the message, deserialize it, and deliver the
-    reconstructed message to the registered handler. If no real external
-    transport is configured and no local handler exists for the
-    destination, ``send()`` honestly returns ``False``.
+    两适配器此前逐字复制 register/_real_transport/send/receive，
+    差异仅默认 config 与未实现文案的协议名（类属性绑定）。
     """
+
+    _transport_label = ""
 
     def __init__(self, config: Optional[AdapterConfig] = None):
         if config is None:
             config = AdapterConfig(
-                name="a2a",
-                protocol=ProtocolType.A2A,
-                endpoint="a2a://inproc",
+                name=self._default_name,
+                protocol=self._default_protocol,
+                endpoint=self._default_endpoint,
                 config={},
             )
         super().__init__(config)
@@ -104,7 +103,9 @@ class A2AAdapter(ProtocolAdapter):
         # implement a live wire here, so an enabled-but-unreachable transport
         # must fail honestly rather than claim success.
         if self._real_transport_configured():
-            message.metadata["error"] = "real A2A transport not implemented in this build"
+            message.metadata["error"] = (
+                f"real {self._transport_label} transport not implemented "
+                "in this build")
             message.status = MessageStatus.FAILED
             return False
 
@@ -133,59 +134,32 @@ class A2AAdapter(ProtocolAdapter):
         return None
 
 
-class MCPAdapter(ProtocolAdapter):
+class A2AAdapter(_LocalDeliveryAdapter):
+    """Agent-to-Agent protocol adapter.
+
+    Mirrors ``InternalAdapter``: register a handler per destination and
+    ``send()`` will serialize the message, deserialize it, and deliver the
+    reconstructed message to the registered handler. If no real external
+    transport is configured and no local handler exists for the
+    destination, ``send()`` honestly returns ``False``.
+    """
+
+    _default_name = "a2a"
+    _default_protocol = ProtocolType.A2A
+    _default_endpoint = "a2a://inproc"
+    _transport_label = "A2A"
+
+
+class MCPAdapter(_LocalDeliveryAdapter):
     """Model Context Protocol adapter.
 
     Same honest delivery contract as ``A2AAdapter``.
     """
 
-    def __init__(self, config: Optional[AdapterConfig] = None):
-        if config is None:
-            config = AdapterConfig(
-                name="mcp",
-                protocol=ProtocolType.MCP,
-                endpoint="mcp://inproc",
-                config={},
-            )
-        super().__init__(config)
-        self._handlers: Dict[str, Callable[[Message], None]] = {}
-        self._transport: Dict[str, Any] = (config.config or {}).get("transport") or {}
-
-    def register_handler(self, destination: str, handler: Callable[[Message], None]) -> None:
-        """Register a delivery handler for a destination."""
-        self._handlers[destination] = handler
-
-    def _real_transport_configured(self) -> bool:
-        return bool(self._transport.get("enabled")) and bool(self._transport.get("endpoint"))
-
-    def send(self, message: Message) -> bool:
-        raw = self.serialize(message)
-
-        if self._real_transport_configured():
-            message.metadata["error"] = "real MCP transport not implemented in this build"
-            message.status = MessageStatus.FAILED
-            return False
-
-        handler = self._handlers.get(message.destination)
-        if handler is None:
-            message.metadata["error"] = "transport not configured"
-            message.status = MessageStatus.FAILED
-            return False
-
-        try:
-            delivered = self.deserialize(raw)
-            delivered.status = MessageStatus.DELIVERED
-            delivered.delivered_at = utc_now()
-            handler(delivered)
-            message.status = MessageStatus.DELIVERED
-            message.delivered_at = delivered.delivered_at
-            return True
-        except Exception:
-            message.status = MessageStatus.FAILED
-            return False
-
-    def receive(self) -> Optional[Message]:
-        return None
+    _default_name = "mcp"
+    _default_protocol = ProtocolType.MCP
+    _default_endpoint = "mcp://inproc"
+    _transport_label = "MCP"
 
 
 # ---------------------------------------------------------------------------

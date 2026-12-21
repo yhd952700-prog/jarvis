@@ -18,10 +18,13 @@ Aggregators:
 from __future__ import annotations
 
 import logging
-import math
 from collections import deque
 from dataclasses import dataclass
 from typing import Any, Callable, Deque, Dict, List, Optional, Tuple, Union
+
+from src.common.chunking import chunked_batches
+from src.common.percentile import percentile
+from src.common.windowing import sliding_windows
 
 from .base import PipelineContext, PipelineError, PipelineStage
 
@@ -118,14 +121,15 @@ class BaseAggregator(PipelineStage[Records, Records]):
         return values
 
 
-class SumAggregator(BaseAggregator):
-    """Compute the sum of numeric fields.
+class _FieldAggregator(BaseAggregator):
+    """field/group_by/output_field 初始化唯一判定（backend-five24）。
 
-    Attributes:
-        field: Field name to sum.
-        group_by: Optional field to group by before summing.
-        output_field: Name of the output field (default: '{field}_sum').
+    Sum/Average 此前逐字复制 __init__，差异仅默认名与输出后缀
+    （类属性绑定）。
     """
+
+    _default_name = ""
+    _output_suffix = ""
 
     def __init__(
         self,
@@ -135,10 +139,23 @@ class SumAggregator(BaseAggregator):
         name: Optional[str] = None,
         description: Optional[str] = None,
     ) -> None:
-        super().__init__(name=name or "SumAggregator", description=description)
+        super().__init__(name=name or self._default_name, description=description)
         self.field = field
         self.group_by = group_by
-        self.output_field = output_field or f"{field}_sum"
+        self.output_field = output_field or f"{field}_{self._output_suffix}"
+
+
+class SumAggregator(_FieldAggregator):
+    """Compute the sum of numeric fields.
+
+    Attributes:
+        field: Field name to sum.
+        group_by: Optional field to group by before summing.
+        output_field: Name of the output field (default: '{field}_sum').
+    """
+
+    _default_name = "SumAggregator"
+    _output_suffix = "sum"
 
     def aggregate(self, records: Records, context: PipelineContext) -> Records:
         """Compute sum of the field."""
@@ -194,7 +211,7 @@ class SumAggregator(BaseAggregator):
         return result
 
 
-class AverageAggregator(BaseAggregator):
+class AverageAggregator(_FieldAggregator):
     """Compute the average (mean) of numeric fields.
 
     Attributes:
@@ -203,18 +220,8 @@ class AverageAggregator(BaseAggregator):
         output_field: Name of the output field (default: '{field}_avg').
     """
 
-    def __init__(
-        self,
-        field: str,
-        group_by: Optional[str] = None,
-        output_field: Optional[str] = None,
-        name: Optional[str] = None,
-        description: Optional[str] = None,
-    ) -> None:
-        super().__init__(name=name or "AverageAggregator", description=description)
-        self.field = field
-        self.group_by = group_by
-        self.output_field = output_field or f"{field}_avg"
+    _default_name = "AverageAggregator"
+    _output_suffix = "avg"
 
     def aggregate(self, records: Records, context: PipelineContext) -> Records:
         """Compute average of the field."""
@@ -546,24 +553,19 @@ class PercentileAggregator(BaseAggregator):
         self.percentiles = percentiles or [25, 50, 75, 90, 95, 99]
         self.group_by = group_by
 
-    def _compute_percentile(self, sorted_values: List[float], p: float) -> float:
-        """Compute a percentile using nearest-rank method."""
-        if not sorted_values:
-            return 0.0
-        n = len(sorted_values)
-        rank = math.ceil(p / 100.0 * n)
-        rank = max(1, min(rank, n))
-        return sorted_values[rank - 1]
+    # 百分位归 src.common.percentile 单出口（numpy inverted_cdf
+    # nearest-rank，与旧 ceil 取秩逐值等价；空集回 0.0，非法
+    # 百分位 typed error 不再静默钳制）。
 
     def aggregate(self, records: Records, context: PipelineContext) -> Records:
         """Compute percentiles."""
         if self.group_by:
             return self._grouped_percentiles(records)
         else:
-            values = sorted(self._extract_numeric_values(records, self.field))
+            values = self._extract_numeric_values(records, self.field)
             result: Record = {"count": len(values)}
             for p in self.percentiles:
-                val = self._compute_percentile(values, p)
+                val = percentile(values, p, method="inverted_cdf")
                 result[f"p{p}"] = val
                 self._results.append(
                     AggregationResult(
@@ -593,13 +595,12 @@ class PercentileAggregator(BaseAggregator):
 
         result: Records = []
         for key, values in groups.items():
-            sorted_vals = sorted(values)
             group_result: Record = {
                 self.group_by: key,
                 "count": len(values),
             }
             for p in self.percentiles:
-                val = self._compute_percentile(sorted_vals, p)
+                val = percentile(values, p, method="inverted_cdf")
                 group_result[f"p{p}"] = val
                 self._results.append(
                     AggregationResult(
@@ -705,7 +706,11 @@ class WindowedAggregator(BaseAggregator):
         self.field = field
         self.window_type = window_type
         self.window_size = window_size
-        self.slide = slide or (window_size if window_type == "tumbling" else 1)
+        # 显式 slide=0/False 保留原值交滑动窗口权威 fail-closed，
+        # 不再被 or 静默改写成默认值。
+        self.slide = slide if slide is not None else (
+            window_size if window_type == "tumbling" else 1
+        )
         self.agg_func_name = agg_func
         self.key_field = key_field
 
@@ -727,14 +732,24 @@ class WindowedAggregator(BaseAggregator):
         """Compute windowed aggregations."""
         values = self._extract_numeric_values(records, self.field)
 
+        # sliding 配置先经唯一权威校验（调用点即时），空记录
+        # 也不掩盖非法 window_size/slide。
+        sliding = None
+        if self.window_type == "sliding":
+            sliding = sliding_windows(
+                values, self.window_size, step=self.slide
+            )
+
         if not values:
             return []
 
         result: Records = []
 
         if self.window_type == "tumbling":
-            for i in range(0, len(values), self.window_size):
-                window = values[i: i + self.window_size]
+            for window_index, window in enumerate(
+                chunked_batches(values, self.window_size)
+            ):
+                i = window_index * self.window_size
                 agg_val = self._agg_func(window)
                 self._results.append(
                     AggregationResult(
@@ -753,8 +768,12 @@ class WindowedAggregator(BaseAggregator):
                     }
                 )
         elif self.window_type == "sliding":
-            for i in range(0, len(values) - self.window_size + 1, self.slide):
-                window = values[i: i + self.window_size]
+            # 滑动窗口唯一权威 src.common.windowing（more-itertools
+            # windowed）；非法 window_size/slide fail-closed，
+            # 不再造空窗/错窗或静默零窗。
+            for window_index, window_tuple in enumerate(sliding):
+                i = window_index * self.slide
+                window = list(window_tuple)
                 agg_val = self._agg_func(window)
                 self._results.append(
                     AggregationResult(

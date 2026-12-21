@@ -377,19 +377,8 @@ class StripeAdapter(BaseIntegrationAdapter):
             self._status = ConnectionStatus.ERROR
             raise self._handle_error(f"Connection error: {e}")
 
-    def disconnect(self) -> bool:
-        self._status = ConnectionStatus.DISCONNECTED
-        self._account_id = None
-        self._account_email = None
-        self._livemode = False
-        self._cached_customers = {}
-        self._cached_products = {}
-        self._session = None
-        self._logger.info("Disconnected from Stripe")
-        return True
-
-    def is_connected(self) -> bool:
-        return self._status == ConnectionStatus.CONNECTED
+    _disconnect_label = 'Stripe'
+    _disconnect_resets = {"_account_id": None, "_account_email": None, "_livemode": False, "_cached_customers": dict, "_cached_products": dict, "_session": None}
 
     def get_status(self) -> IntegrationStatus:
         return self._build_status({
@@ -401,14 +390,8 @@ class StripeAdapter(BaseIntegrationAdapter):
             "webhook_configured": bool(self._webhook_secret),
         })
 
-    def test_connection(self) -> bool:
-        try:
-            if not self.is_connected():
-                return False
-            result = self._api_call("balance")
-            return "object" in result
-        except Exception:
-            return False
+    _probe_args = ('balance',)
+    _probe_key = 'object'
 
     # ------------------------------------------------------------------
     # Customers

@@ -175,22 +175,9 @@ class TestMemoryManager:
         assert stats["by_tier"]["semantic"] == 2
         assert stats["by_tier"]["episodic"] == 1
 
-    def test_consolidation(self):
-        # Add working memory with high importance
-        self.mm.remember(
-            "High importance working memory",
-            tier=MemoryTier.WORKING,
-            importance=0.9
-        )
-
-        # Add episodic with high access count (simulate)
-        items = self.mm.get_tier_memories(MemoryTier.EPISODIC)
-        if items:
-            items[0].access_count = 25
-            self.mm.update_memory(items[0])
-
-        result = self.mm.consolidate()
-        assert "promoted" in result
+    def test_no_local_consolidation_surface(self):
+        # 记忆整理唯一权威在 kernels/memory 睡眠整理；此处手写晋升面已删。
+        assert not hasattr(self.mm, "consolidate")
 
     def test_export_memories(self):
         self.mm.remember("Export test", tier=MemoryTier.SEMANTIC, tags=["export"])
@@ -265,7 +252,6 @@ class TestMem0IsNotImportedOnTheDefaultPath:
             "import src.knowledge.memory as memory\n"
             "memory.create_memory_manager(user_id='probe', use_mem0=False)\n"
             "import src.ai.goal_task_graph  # noqa: F401\n"
-            "import src.ai.langgraph_workflow  # noqa: F401\n"
             "for name in ('mem0', 'qdrant_client', 'openai'):\n"
             "    assert name not in sys.modules, f'{name} was imported'\n"
             "print('ok')\n"

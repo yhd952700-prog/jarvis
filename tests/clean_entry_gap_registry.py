@@ -1,12 +1,19 @@
 """清理版入口功能缺口登记（2026-12-18 全量回归 108 红分诊）。
 
-2.0.2 入口 = ui2-clean 逐字副本（936aaa39）。以下用例钉旧
-ui2-workbench 入口的内部标识/单接缝纪律，或对应功能面（插件卡、
-推送 UI、设备绑定、跨设备配对、pages35 卡、botconsole 抽屉等）
-尚未在清理版重接。断言不删不降：登记为 strict xfail，功能重接
-后 XPASS(strict) 会逼删登记行。逐项缺口见
-JOURNAL-installer-p0-20261218 全量回归节。
+断言不删不降：缺口登记为 strict xfail，功能重接后 XPASS(strict)
+会逼删登记行。
+
+2026-12-19 治理分片（governance/xfail-legacy-20261219）核销
+F-02 登记的 A 组 19 项 + B 组 5 项，登记清空：
+A 组：旧 fork 功能已在 ui2-clean 源 index 内嵌 adapter 重接
+（observeBot/files-download、幂等键/confirmBotDraft、跨刷新
+pending、?api 回环硬化、?live=0 正式版门控、avatar 00、
+waitingTasks、pages35 接线、testConnection、push 映射等），
+等强断言全过。
+B 组：5 项均为真缺口（顶栏员工资料入口、电脑区未连接文案、
+草稿原型文案、连Notion 标签、推送原型标签），已在页面修回，
+断言未删未降。
+此后新缺口仍按此机制登记，禁止删断言蒙混。
 """
 
-# 第二批四组（A/B/C/D）合并后 41 项全部真实现，登记清空。
 CLEAN_ENTRY_GAP_NODEIDS = frozenset()

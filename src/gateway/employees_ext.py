@@ -29,6 +29,8 @@ from typing import Any, Callable, Dict, List, Optional
 
 from fastapi import APIRouter, Body, Depends, HTTPException
 from pydantic import BaseModel, Field
+from src.common.name_clean import clean_required_name
+from src._time import utc_now_iso_z as _now_iso
 
 logger = logging.getLogger(__name__)
 
@@ -78,6 +80,10 @@ class BudgetUpdateRequest(BaseModel):
     cost_limit: Optional[float] = None
     period: Optional[str] = None
     reset_usage: bool = False
+    warn_ratio: Optional[float] = None
+    task_calls_limit: Optional[int] = None
+    task_tokens_limit: Optional[int] = None
+    task_cost_limit: Optional[float] = None
 
 
 class BotModelRequest(BaseModel):
@@ -134,19 +140,9 @@ def _require(viewer: Any) -> Optional[str]:
     return str(getattr(real, "principal", "") or "")
 
 
-def _now_iso() -> str:
-    return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
-
-
 def _clean_name(value: Any, label: str = "员工名") -> str:
-    text = str(value or "").strip()
-    if not text:
-        raise ValueError(f"{label}不能为空。")
-    if len(text) > _NAME_LIMIT:
-        raise ValueError(f"{label}最多 {_NAME_LIMIT} 个字符。")
-    if any(ord(ch) < 32 for ch in text):
-        raise ValueError(f"{label}不能包含控制字符。")
-    return text
+    return clean_required_name(value, label=label, limit=_NAME_LIMIT,
+                               error=ValueError, reject_control=True)
 
 
 def _unique_name(manager: Any, desired: str) -> str:
@@ -991,6 +987,26 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
         except BudgetStoreError as exc:
             raise _http(500, "employee_budget_store_write_failed", str(exc)) from exc
         return {"employee": emp.name, "removed": removed, "configured": False}
+
+    @router.post("/{name}/budget/release")
+    def release_budget(name: str, req: Dict[str, Any],
+                       viewer: Any = Depends(dependency)) -> Dict[str, Any]:
+        """到线暂停后放行：追加临时额度（extra_cost/calls/tokens, hours）。"""
+        from ..ai.budget import BudgetError, BudgetStoreError, grant_employee_budget_release
+        _require(viewer)
+        emp = _writable_or_404(_manager(), name, viewer)
+        try:
+            return grant_employee_budget_release(
+                emp.name, extra_cost=float(req.get("extra_cost") or 0),
+                extra_calls=int(req.get("extra_calls") or 0),
+                extra_tokens=int(req.get("extra_tokens") or 0),
+                hours=float(req.get("hours") or 24),
+                reason=str(req.get("reason") or ""),
+                agent_id=str(getattr(emp, "employee_id", "") or ""))
+        except BudgetError as exc:
+            raise _http(400, "invalid_budget_release", str(exc)) from exc
+        except BudgetStoreError as exc:
+            raise _http(500, "employee_budget_store_write_failed", str(exc)) from exc
 
     # ── 每 Bot 模型（B11）─────────────────────────────────────
     @router.get("/{name}/model")

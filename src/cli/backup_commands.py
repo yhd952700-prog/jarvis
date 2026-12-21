@@ -39,6 +39,8 @@ from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.hazmat.primitives.kdf.pbkdf2 import PBKDF2HMAC
 
+from src.common.base64_codec import b64_encode as _b64
+from src.common.file_hash import sha256_file as _sha256_file
 from src.backup.backup_manager import (
     BackupManager as _FileBackupManager,
     BackupMetadata,
@@ -155,10 +157,6 @@ def _is_unsafe_for_plaintext(relpath: str) -> bool:
     """明文备份绝不允许打包的凭据/密钥文件。"""
     name = str(relpath or "").replace("\\", "/").rsplit("/", 1)[-1].lower()
     return is_protected_state_file(relpath) or name in _CLI_EXTRA_PROTECTED
-
-
-def _b64(raw: bytes) -> str:
-    return base64.b64encode(raw).decode("ascii")
 
 
 def _derive_key(password: str, salt: bytes) -> bytes:
@@ -1108,14 +1106,6 @@ class BackupManager:
             "exported_at": datetime.utcnow().isoformat(),
             "status": "exported",
         }
-
-
-def _sha256_file(path: Path) -> str:
-    sha256 = hashlib.sha256()
-    with open(path, "rb") as fh:
-        for chunk in iter(lambda: fh.read(8192), b""):
-            sha256.update(chunk)
-    return sha256.hexdigest()
 
 
 def _archive_reads(path: Path) -> bool:

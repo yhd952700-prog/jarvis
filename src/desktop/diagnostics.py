@@ -16,7 +16,6 @@
 from __future__ import annotations
 
 import contextlib
-import hashlib
 import importlib.metadata as metadata
 import json
 import logging
@@ -36,6 +35,9 @@ from typing import Any
 from urllib.parse import urlsplit, urlunsplit
 
 from ..brand import BRAND_LOCKUP
+from ..common.byte_format import ByteFormatError, format_byte_size
+from ..common.sqlite_store import SQLITE_MAGIC as _SQLITE_MAGIC
+from ..common.hash_chain import sha256_text as _sha256
 from ..common.install_manifest import verify_install_hashes
 from ..common.leak_scan import (
     LOG_MEMBER_ALIAS_NOTE,
@@ -151,13 +153,12 @@ _NEXT_STEPS = {
     "port_conflict": "在任务管理器结束占用该端口的程序后重试；不确定是哪个程序时，生成诊断包，ports.json 会写明进程名和 PID。",
     "model_key_invalid": "打开「系统设置 → 模型与 Key」，重新填写 Key 并点「测试」。",
     "model_network_unreachable": "检查网络、代理和防火墙，确认能访问模型服务地址后重试。",
-    "console_assets_missing": "重新安装以补齐 console 目录；不要只复制可执行文件。",
+    "console_assets_missing": "重新安装以补齐 ui2-workbench 目录；不要只复制可执行文件。",
     "database_corrupt": "先备份数据目录，再把损坏的数据库文件改名或移走，重启后会自动重建空库。",
     "disk_space_low": "清理磁盘释放空间，或把数据目录换到其它剩余空间充足的卷后重启。",
 }
 
 #: SQLite 只按文件头识别，不按扩展名 —— 改名的库同样是数据库。
-_SQLITE_MAGIC = b"SQLite format 3\x00"
 _SQLITE_SIDECARS = ("-wal", "-shm", "-journal")
 
 #: 安装完整性清单：``source`` 模式只要求源码；安装版额外要求运行时与驾驶舱产物。
@@ -172,7 +173,10 @@ _CORE_REQUIRED_ENTRIES = (
 _INSTALLED_REQUIRED_ENTRIES = (
     ("Jarvis.bat", "file"),
     ("runtime/python.exe", "file"),
-    ("console/index.html", "file"),
+    # ui2 是唯一前端权威、默认入口；旧 console 为回滚面，第三十一批
+    # 步3 原子批已从五处必备清单同步移除其条目（回滚面在位与否不
+    # 再挡安装完整性；docs/console-retirement-20261219.md 步3）。
+    ("ui2-workbench/index.html", "file"),
 )
 
 #: 安装器装后自检的单一来源：安装版必须齐全的文件（相对程序根）。
@@ -193,10 +197,22 @@ _INSTALL_REQUIRED_ENTRIES = (
     ("runtime/python.exe", "file"),
     ("runtime/pythonw.exe", "file"),
     ("scripts/jarvis_desktop.py", "file"),
-    ("console/index.html", "file"),
     ("ui2-workbench/index.html", "file"),
-    ("ui2-workbench/adapter.js", "file"),
     ("START-HERE.txt", "file"),
+    ("sidecar/src/server.ts", "file"),
+    ("go-engine/bin/jarvis-go-engine.exe", "file"),
+    ("runtime-node/node.exe", "file"),
+    # 双引擎随包三件（第八批 C）：缺 LICENSE/钉版清单/SBOM 登记
+    # 此前装后自检仍报完整，与 build/make_release/verify/windows CI
+    # 四面（第七批 C）不一致；装后四面同齐 manifest payload 六项。
+    ("runtime-node/LICENSE", "file"),
+    ("packaging/dual-engine-manifest.json", "file"),
+    ("compliance/DUAL-ENGINE-SBOM.json", "file"),
+    # 增量去重引擎随包三件（B09）：钉版 restic exe + BSD-2 全文 +
+    # 钉版清单，缺一增量备份静默不启用，装后自检必须拦住。
+    ("runtime-restic/restic.exe", "file"),
+    ("runtime-restic/LICENSE", "file"),
+    ("packaging/restic-manifest.json", "file"),
 )
 
 #: index.html 里指向本地的脚本 / 样式 / 图标引用。
@@ -798,7 +814,7 @@ def _collect_integrity(base: Path) -> dict[str, Any]:
         if not any(item.startswith(f"{parent}/") for parent in missing if parent != item)
     ]
     # 安装版额外做"存在性 + 哈希"：按随包 install-manifest.json 逐项比对
-    # 12 项必备文件的 SHA256（清单缺失 / 损坏 / 覆盖不全即显性失败，不静默
+    # 16 项必备文件的 SHA256（清单缺失 / 损坏 / 覆盖不全即显性失败，不静默
     # 跳过）。源码模式没有随包清单，hash_check 为 None，不参与判定。
     hash_check = None
     if mode == "installed":
@@ -845,6 +861,7 @@ def _collect_installation(
         "key_files": {
             "launcher_bat": (base / "Jarvis.bat").is_file(),
             "data_dir_marker": (base / "data-dir.txt").is_file(),
+            "ui2_index": (base / "ui2-workbench" / "index.html").is_file(),
             "console_index": (base / "console" / "index.html").is_file(),
         },
         "integrity": _collect_integrity(base),
@@ -974,6 +991,60 @@ def _console_dist_dir(base: Path) -> Path:
     return base / "console"
 
 
+def _ui2_dir(base: Path) -> Path:
+    """ui2 工作台目录：与桌面服务 ``JARVIS_UI2_DIR`` 覆盖同一契约。"""
+    configured = (os.environ.get("JARVIS_UI2_DIR") or "").strip()
+    if configured:
+        return Path(configured).expanduser()
+    return base / "ui2-workbench"
+
+
+def _surface_assets(dist: Path, prefix: str) -> dict[str, Any]:
+    """单前端面静态资源采集：index 引用逐个核文件在位。
+
+    ``prefix`` 为诊断包里的相对面名（``ui2-workbench`` / ``console``），
+    missing/referenced 一律带前缀，两个面的同名文件不混。
+    """
+    index_present = (dist / "index.html").is_file()
+    references: list[str] = []
+    if index_present:
+        try:
+            html = (dist / "index.html").read_text(
+                encoding="utf-8", errors="replace"
+            )[:_MAX_INDEX_BYTES]
+        except OSError:
+            html = ""
+        for match in _ASSET_REF_RE.finditer(html):
+            relative = _local_asset_path(dist, match.group(1))
+            if relative and relative not in references:
+                references.append(relative)
+    missing: list[str] = []
+    if not index_present:
+        missing.append(f"{prefix}/index.html")
+    referenced: list[dict[str, Any]] = []
+    for relative in references[:_MAX_STATIC_ASSETS]:
+        target = dist / relative
+        entry: dict[str, Any] = {
+            "path": f"{prefix}/{relative}",
+            "exists": target.is_file(),
+        }
+        try:
+            entry["bytes"] = target.stat().st_size if entry["exists"] else None
+        except OSError:
+            entry["bytes"] = None
+        if not entry["exists"]:
+            missing.append(f"{prefix}/{relative}")
+        referenced.append(entry)
+    return {
+        "dist_dir": mask_user_path(str(dist)),
+        "dist_exists": dist.is_dir(),
+        "index_present": index_present,
+        "referenced": referenced,
+        "missing": missing,
+        "complete": index_present and not missing,
+    }
+
+
 def _local_asset_path(dist: Path, reference: str) -> str | None:
     """把 index.html 里的引用归一成本地相对路径；外部 URL / 锚点一律忽略。"""
     value = reference.strip().split("#", 1)[0].split("?", 1)[0]
@@ -1007,71 +1078,80 @@ def _http_head(url: str, timeout: float = 1.0) -> dict[str, Any]:
 
 
 def _collect_static_assets(base: Path, service: dict[str, Any]) -> dict[str, Any]:
-    """静态资源可达性：先查文件是否存在，服务在跑时再补一次 HEAD 探测。
+    """静态资源可达性：ui2 为必查主面，旧 console 在位才查。
 
-    白屏的典型真因是 index.html 还在、它引用的 ``/assets/main-*.js`` 不在（404）。
+    白屏的典型真因是 index.html 还在、它引用的资源不在（404）。
+    ui2 是唯一前端权威（默认入口）：ui2 缺失即白屏，旧包在位也
+    不顶替；旧 console 为回滚面，整树缺席（退役步1 落定态）只
+    标注不报缺失，在位但残缺仍报（回滚面不放松）。
     """
-    dist = _console_dist_dir(base)
+    ui2 = _surface_assets(_ui2_dir(base), "ui2-workbench")
+    legacy_dist = _console_dist_dir(base)
+    legacy_present = legacy_dist.is_dir()
+    legacy = (
+        _surface_assets(legacy_dist, "console")
+        if legacy_present
+        else {
+            "dist_dir": mask_user_path(str(legacy_dist)),
+            "dist_exists": False,
+            "index_present": False,
+            "referenced": [],
+            "missing": [],
+            "complete": False,
+        }
+    )
+    missing = [*ui2["missing"], *legacy["missing"]]
     payload: dict[str, Any] = {
-        "dist_dir": mask_user_path(str(dist)),
-        "dist_exists": dist.is_dir(),
-        "index_present": (dist / "index.html").is_file(),
-        "referenced": [],
-        "missing": [],
-        "complete": False,
+        # 顶层字段为 ui2 主面（旧读者兼容）；两面明细在 ui2/legacy_console。
+        "dist_dir": ui2["dist_dir"],
+        "dist_exists": ui2["dist_exists"],
+        "index_present": ui2["index_present"],
+        "referenced": [*ui2["referenced"], *legacy["referenced"]],
+        "missing": missing,
+        "complete": ui2["complete"] and (not legacy_present or legacy["complete"]),
         "http_checked": False,
         "http": [],
+        "ui2": ui2,
+        "legacy_console": {
+            **legacy,
+            "present": legacy_present,
+            "configured": bool((os.environ.get(_CONSOLE_DIST_ENV) or "").strip()),
+        },
         "note": (
-            "只读取 index.html 里的本地引用并检查文件是否存在；服务可达时再补一次 HEAD 探测。"
+            "只读取 index.html 里的本地引用并检查文件是否存在；"
+            "ui2 必查、旧 console 在位才查；服务可达时再补一次 HEAD 探测。"
         ),
     }
-    references: list[str] = []
-    if payload["index_present"]:
-        try:
-            html = (dist / "index.html").read_text(encoding="utf-8", errors="replace")[
-                :_MAX_INDEX_BYTES
-            ]
-        except OSError:
-            html = ""
-        for match in _ASSET_REF_RE.finditer(html):
-            relative = _local_asset_path(dist, match.group(1))
-            if relative and relative not in references:
-                references.append(relative)
-    else:
-        payload["missing"].append("index.html")
-
-    for relative in references[:_MAX_STATIC_ASSETS]:
-        target = dist / relative
-        entry: dict[str, Any] = {"path": relative, "exists": target.is_file()}
-        try:
-            entry["bytes"] = target.stat().st_size if entry["exists"] else None
-        except OSError:
-            entry["bytes"] = None
-        if not entry["exists"]:
-            payload["missing"].append(relative)
-        payload["referenced"].append(entry)
 
     service_url = service.get("base_url") if service else None
-    if service_url and references:
+    if service_url:
+        legacy_refs = [
+            item["path"].removeprefix("console/")
+            for item in legacy["referenced"][:_MAX_STATIC_ASSETS]
+        ]
         checked: list[dict[str, Any]] = []
-        for url_path in ["/", *[f"/{item}" for item in references[:_MAX_STATIC_ASSETS]]]:
+        for url_path in ["/", "/ui2/", *[f"/{item}" for item in legacy_refs]]:
             result = _http_head(f"{service_url}{url_path}")
             result["path"] = url_path
             checked.append(result)
-            if url_path != "/" and result.get("status") == 404:
-                relative = url_path.lstrip("/")
+            if url_path[1:] in legacy_refs and result.get("status") == 404:
+                relative = f"console{url_path}"
                 if relative not in payload["missing"]:
                     payload["missing"].append(relative)
         payload["http_checked"] = True
         payload["http"] = checked
+        payload["complete"] = payload["complete"] and not payload["missing"]
 
-    payload["complete"] = payload["index_present"] and not payload["missing"]
     if payload["complete"]:
-        payload["verdict"] = "驾驶舱静态资源齐全"
-    elif not payload["dist_exists"] or not payload["index_present"]:
-        payload["verdict"] = "找不到驾驶舱构建产物（index.html），页面会白屏或 404"
+        payload["verdict"] = "工作台静态资源齐全"
+    elif not ui2["index_present"]:
+        payload["verdict"] = (
+            "找不到 ui2 工作台入口（ui2-workbench/index.html），页面会白屏或 404"
+        )
     else:
-        payload["verdict"] = f"缺少 {len(payload['missing'])} 个静态资源，页面可能白屏"
+        payload["verdict"] = (
+            f"缺少 {len(payload['missing'])} 个静态资源，页面可能白屏"
+        )
     return payload
 
 
@@ -1278,6 +1358,7 @@ def _collect_startup_check(
             databases.append({"path": "data", "open": None, "message": "数据目录无法遍历"})
 
     dist = _console_dist_dir(base)
+    ui2_dist = _ui2_dir(base)
     provider = provider_summary()
     free_value = _free_bytes_with_seam(data_dir)
 
@@ -1305,9 +1386,11 @@ def _collect_startup_check(
             actions.append(
                 f"{item['path']} 打不开：先备份数据目录，再修复权限或把损坏文件隔离后重启"
             )
-    if not (dist / "index.html").is_file():
+    # ui2 是默认入口：只有 ui2 缺失才给补装动作；旧 console 缺席
+    # （退役步1 落定态）不误报，console_index 字段保留供旧读者。
+    if not (ui2_dist / "index.html").is_file():
         actions.append(
-            "驾驶舱构建产物缺失：用同一个安装包覆盖安装（补齐 console 目录），不要只复制可执行文件"
+            "工作台构建产物缺失：用同一个安装包覆盖安装（补齐 ui2-workbench 目录），不要只复制可执行文件"
         )
 
     return {
@@ -1331,6 +1414,8 @@ def _collect_startup_check(
         "db_open": all(item["open"] is not False for item in databases),
         "console_dist": display_path(dist, tail=3),
         "console_index": (dist / "index.html").is_file(),
+        "ui2_dir": display_path(ui2_dist, tail=3),
+        "ui2_index": (ui2_dist / "index.html").is_file(),
         "provider": provider["provider"],
         "model": provider["model"],
         "key_fp": provider["key_fp"],
@@ -1552,13 +1637,15 @@ def _probe_port(url: Any) -> int | None:
 
 
 def format_bytes(size: int | float) -> str:
-    """把字节数变成用户能读的大小（诊断包提示用）。"""
-    value = float(max(size, 0))
-    for unit in ("B", "KB", "MB", "GB"):
-        if value < 1024 or unit == "GB":
-            return f"{value:.0f} {unit}" if unit == "B" else f"{value:.1f} {unit}"
-        value /= 1024
-    return f"{value:.1f} GB"
+    """把字节数变成用户能读的大小（诊断包提示用）。
+
+    字节大小唯一权威 ``src.common.byte_format``（rich）；坏值回
+    既有钳零文案 ``0 B``，绝不崩溃或印 ``nan GB``。
+    """
+    try:
+        return format_byte_size(size, decimals=1, integer_bytes=True)
+    except ByteFormatError:
+        return "0 B"
 
 
 def service_guidance(
@@ -2138,10 +2225,6 @@ def _build_diagnosis(
     }
 
 
-def _sha256(text: str) -> str:
-    return hashlib.sha256(text.encode("utf-8")).hexdigest()
-
-
 def _summary_value(value: Any, limit: int = 160) -> str:
     """把证据值压成一行，避免 SUMMARY.txt 里出现大段 JSON。"""
     if isinstance(value, str):
@@ -2290,7 +2373,7 @@ def _build_summary(
             f"（{'、'.join(str(item) for item in missing[:5])}），打开会白屏"
         )
         action = "用同一个安装包覆盖安装一次（不要只复制可执行文件）。"
-        extra_actions.append("源码运行时重新构建驾驶舱（console 目录下执行 npm run build）")
+        extra_actions.append("源码运行时确认 ui2-workbench 同步副本齐全（作者源 ui2-clean 同步生成，勿手改副本）")
         chosen = checks.get("console_assets_missing")
     elif status("installation_incomplete") == "detected":
         missing = (installation.get("integrity") or {}).get("missing") or []
@@ -2400,6 +2483,7 @@ def _build_summary(
         f"port_bindable={startup_check.get('port_bindable')}, "
         f"port_state={startup_check.get('port_state')}, "
         f"db_open={startup_check.get('db_open')}, "
+        f"ui2_index={startup_check.get('ui2_index')}, "
         f"console_index={startup_check.get('console_index')}"
         + (f", data_free_bytes={free}" if isinstance(free, int) else "")
     )

@@ -19,9 +19,16 @@ from __future__ import annotations
 import sqlite3
 from typing import Any, Dict, List, Optional, Sequence
 
+from src.common.global_legacy import (
+    legacy_deadline,
+    legacy_sql_visible_clause,
+    legacy_visible,
+)
+
 from .service import (
     Viewer,
     _MAX_TITLE,
+    _clean_identifier,
     _clean_title,
     _normalize_expiry,
     _now,
@@ -37,10 +44,8 @@ _MAX_IDENTIFIER = 200
 
 
 def _clean_optional(value: Any, field: str, limit: int = _MAX_IDENTIFIER) -> str:
-    text = str(value or "").strip()
-    if len(text) > limit:
-        raise invalid(f"{field} 过长（上限 {limit} 字符）")
-    return text
+    # 判定唯一权威 service._clean_identifier（backend-five16），此处只给默认上限。
+    return _clean_identifier(value, field, limit)
 
 
 def _normalize_scope(value: Any, default: str = "personal") -> str:
@@ -106,6 +111,20 @@ def _memory_view(
         "updated_at": row.get("updated_at"),
         "revision": _revision_count(connection, row["id"]),
         "can_write": viewer.can_write(row["owner"], row.get("space_id")),
+        "space_scope": "space" if (row.get("space_id") or "") else "global_legacy",
+        "legacy_registered_at": (
+            row.get("legacy_registered_at")
+            if not (row.get("space_id") or "") else None
+        ),
+        "claim_deadline": (
+            legacy_deadline(row.get("legacy_registered_at")).isoformat()
+            if not (row.get("space_id") or "")
+            and legacy_deadline(row.get("legacy_registered_at")) else None
+        ),
+        "overdue": bool(
+            not (row.get("space_id") or "")
+            and not legacy_visible("", row.get("legacy_registered_at"))
+        ),
     }
 
 
@@ -150,8 +169,9 @@ def create_memory(
         connection.execute(
             "INSERT INTO lt_memories"
             " (id, owner, space_id, project_id, employee_id, scope, title, content,"
-            "  source, source_ref, tags, confidence, expires_at, created_at, updated_at)"
-            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "  source, source_ref, tags, confidence, expires_at, created_at, updated_at,"
+            "  legacy_registered_at)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (
                 memory_id,
                 viewer.principal,
@@ -168,6 +188,7 @@ def create_memory(
                 _normalize_expiry(expires_at),
                 stamp,
                 stamp,
+                stamp if not viewer.write_space_id else None,
             ),
         )
         connection.execute(
@@ -195,6 +216,11 @@ def get_memory(viewer: Viewer, memory_id: str) -> Dict[str, Any]:
         if row.get("deleted_at") or not _can_read(
             viewer, row["owner"], row["scope"], row.get("space_id")
         ):
+            raise not_found()
+        if not str(viewer.space_id or "") and not legacy_visible(
+            row.get("space_id"), row.get("legacy_registered_at")
+        ):
+            # 逾期未认领默认不可见（旧口径同）；认领清单仍可查可认。
             raise not_found()
         view = _memory_view(connection, row, viewer)
         view["revisions"] = [
@@ -238,6 +264,12 @@ def list_memories(
     if viewer.space_id is not None:
         clauses.append("m.space_id = :space_id")
         params["space_id"] = str(viewer.space_id).strip()
+    if not str(viewer.space_id or ""):
+        clause, clause_params = legacy_sql_visible_clause(
+            "m.space_id", "m.legacy_registered_at"
+        )
+        clauses.append(clause.replace("?", ":legacy_cutoff"))
+        params["legacy_cutoff"] = clause_params[0]
     if project_id:
         clauses.append("m.project_id = :project")
         params["project"] = project_id
@@ -461,14 +493,70 @@ def _memory_visibility_clause(viewer: Viewer) -> tuple[str, Dict[str, Any]]:
     if viewer.space_id is not None:
         where += " AND m.space_id = :space_id"
         params["space_id"] = str(viewer.space_id).strip()
+    if not str(viewer.space_id or ""):
+        clause, clause_params = legacy_sql_visible_clause(
+            "m.space_id", "m.legacy_registered_at"
+        )
+        where += f" AND {clause.replace('?', ':legacy_cutoff')}"
+        params["legacy_cutoff"] = clause_params[0]
     return where, params
+
+
+def list_global_legacy(viewer: Viewer, *, limit: int = 200) -> List[Dict[str, Any]]:
+    """认领清单（企业长期记忆域）：本人（主账号含子树）全部
+    global_legacy，含逾期默认不可见的；数据绝不自动删除。"""
+    owners = viewer.owners
+    slots = ", ".join("?" for _ in owners)
+    with open_memory() as connection:
+        rows = connection.execute(
+            "SELECT * FROM lt_memories"
+            f" WHERE deleted_at IS NULL AND space_id = '' AND owner IN ({slots})"
+            " ORDER BY created_at DESC LIMIT ?",
+            (*owners, max(1, int(limit))),
+        ).fetchall()
+        items = []
+        for row in rows:
+            view = _memory_view(connection, dict(row), viewer)
+            view["kind"] = "lt_memory"
+            items.append(view)
+        return items
+
+
+def claim_global_legacy(
+    viewer: Viewer, memory_id: str, space_id: str
+) -> Optional[Dict[str, Any]]:
+    """把一条 global_legacy 企业长期记忆认领到 ``space_id`` 恢复可见。
+
+    只改归属不改内容；owner 须在 viewer 可见子树内（主账号可代
+    子树认领，成员只能认自己的）。不存在/已认领/越权返回 None。
+    Space 本身的可见性由网关层校验（require_space_context 口径）。
+    """
+    target = str(space_id or "").strip()
+    if not target:
+        raise invalid("认领必须指定目标 Space")
+    owners = viewer.owners
+    slots = ", ".join("?" for _ in owners)
+    with open_memory() as connection:
+        cursor = connection.execute(
+            "UPDATE lt_memories SET space_id = ?, updated_at = ?"
+            f" WHERE id = ? AND space_id = '' AND deleted_at IS NULL"
+            f" AND owner IN ({slots})",
+            (target, _now(), str(memory_id), *owners),
+        )
+        if cursor.rowcount == 0:
+            connection.rollback()
+            return None
+        connection.commit()
+        return _memory_view(connection, _memory_row(connection, str(memory_id)), viewer)
 
 
 __all__ = [
     "MEMORY_SCOPES",
+    "claim_global_legacy",
     "create_memory",
     "delete_memory",
     "get_memory",
+    "list_global_legacy",
     "list_memories",
     "memory_views",
     "update_memory",

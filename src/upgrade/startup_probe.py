@@ -375,10 +375,16 @@ def _child_env(
         pass
     env["JARVIS_DATA_DIR"] = str(data_dir)
     env["JARVIS_SELF_CHECK"] = "1"
+    ui2_dir = sandbox / "ui2-workbench"
     console_dir = sandbox / "console"
-    if (console_dir / "index.html").is_file():
-        # 安装树把前端放在 <app_root>/console；自检沙箱里也要让网关指向它，
-        # 否则只会起 API，验证不到“升级后界面能打开”。
+    if (ui2_dir / "index.html").is_file():
+        # 默认入口是 ui2（唯一前端权威）：自检沙箱里指向沙箱 ui2，
+        # 验证“升级后默认界面能打开”；旧包由网关默认解析同根
+        # console/，不再显式指旧包（console 十查·配置/外部兼容）。
+        env["JARVIS_UI2_DIR"] = str(ui2_dir)
+    elif (console_dir / "index.html").is_file():
+        # legacy-only 沙箱（老包升级兼容）：无 ui2 时才显式指旧包，
+        # 否则只会起 API，验证不到界面能打开。
         env["JARVIS_CONSOLE_DIST"] = str(console_dir)
     env.update({str(key): str(value) for key, value in config.env.items()})
     return env

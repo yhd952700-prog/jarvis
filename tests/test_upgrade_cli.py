@@ -498,3 +498,81 @@ def test_api_manager_uses_the_same_resolution(
         assert manager.config.data_dir == env_dir.resolve()
     finally:
         manager.close()
+
+
+# --- backend-five9 shard A: compat_matrix / release_record 真接线 CLI ---
+# 两模块此前只有测试动态加载（orphan 登记）；唯一消费面是本 CLI：
+# compat-matrix 生成八件套 #5 snapshot，release-record 校验 RECORD.json。
+
+def test_cli_compat_matrix_emits_eight_surfaces(capsys):
+    assert main(["compat-matrix", "--json"]) == 0
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["surfaces"] == [
+        "plugin", "connector", "provider", "db",
+        "api", "config", "credential", "signing",
+    ]
+    for surface in payload["surfaces"]:
+        assert surface in payload["snapshot"]
+
+
+def test_cli_compat_matrix_out_writes_snapshot_and_refuses_bad_dir(
+        tmp_path, capsys):
+    out = tmp_path / "compat-snapshot.md"
+    assert main(["compat-matrix", "--out", str(out)]) == 0
+    text = out.read_text(encoding="utf-8")
+    assert "| plugin |" in text and "| signing |" in text
+    capsys.readouterr()
+    missing = tmp_path / "nope" / "compat-snapshot.md"
+    assert main(["compat-matrix", "--out", str(missing)]) != 0
+    assert not missing.exists()
+
+
+def _full_record(**over):
+    from src.upgrade.release_record import (
+        PRE_RELEASE_ACCEPTANCE_12, RELEASE_EIGHT_PIECES,
+    )
+    record = {
+        "version": "2.0.1", "commit": "ccc01700", "tag": "v2.0.1",
+        "changes": ["orphan clearance"], "dependencies": "uv.lock",
+        "schema": "alembic head", "api": "openapi unchanged",
+        "compatibility": "compat-snapshot.md",
+        "build_time": "2026-12-19T22:30:00-08:00", "sha256": "a" * 64,
+        "tests": "pytest green", "baseline_trusted": False,
+        "acceptance_12": {i: True for i in PRE_RELEASE_ACCEPTANCE_12},
+        "eight_pieces": {p: True for p in RELEASE_EIGHT_PIECES},
+    }
+    record.update(over)
+    return record
+
+
+def test_cli_release_record_accepts_complete_record(tmp_path, capsys):
+    path = tmp_path / "RECORD.json"
+    path.write_text(json.dumps(_full_record()), encoding="utf-8")
+    assert main(["release-record", "--record", str(path),
+                 "--previous-version", "2.0.0", "--json"]) == 0
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["valid"] is True
+    assert payload["version"] == "2.0.1"
+    assert payload["bump"] == "PATCH"
+
+
+def test_cli_release_record_rejects_incomplete_and_template(tmp_path):
+    # 验收/八件套未全过、占位模板、tag 不一致、跳号、缺文件：全拒。
+    cases = [
+        _full_record(acceptance_12={}),
+        _full_record(eight_pieces={}),
+        _full_record(version="X.Y.Z", commit="<git hash>", sha256="<64 hex>"),
+        _full_record(tag="v9.9.9"),
+        _full_record(sha256="xyz"),
+    ]
+    for i, record in enumerate(cases):
+        path = tmp_path / f"RECORD-{i}.json"
+        path.write_text(json.dumps(record), encoding="utf-8")
+        assert main(["release-record", "--record", str(path)]) != 0, i
+    good = tmp_path / "RECORD.json"
+    good.write_text(json.dumps(_full_record()), encoding="utf-8")
+    # 2.0.0 -> 2.0.1 是 PATCH；声称上一版 1.9.0 即跳号，必须拒。
+    assert main(["release-record", "--record", str(good),
+                 "--previous-version", "1.9.0"]) != 0
+    assert main(["release-record", "--record",
+                 str(tmp_path / "missing.json")]) != 0

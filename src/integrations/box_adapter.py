@@ -14,6 +14,7 @@ from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any, Dict, List, Optional
 
+from src.common.multipart_form import MultipartField, encode_multipart_form
 from .base_adapter import (
     AuthType,
     BaseIntegrationAdapter,
@@ -254,6 +255,8 @@ class BoxAdapter(BaseIntegrationAdapter):
     - Users and groups
     """
 
+    _repr_extras = (('user', '_user_name'),)
+
     def __init__(self, config: IntegrationConfig):
         if config.auth_type == AuthType.NONE:
             config.auth_type = AuthType.BEARER_TOKEN
@@ -295,20 +298,8 @@ class BoxAdapter(BaseIntegrationAdapter):
             self._status = ConnectionStatus.ERROR
             raise self._handle_error(f"Connection error: {e}")
 
-    def disconnect(self) -> bool:
-        self._status = ConnectionStatus.DISCONNECTED
-        self._user_id = None
-        self._user_name = None
-        self._user_login = None
-        self._enterprise_id = None
-        self._cached_files = {}
-        self._cached_folders = {}
-        self._session = None
-        self._logger.info("Disconnected from Box")
-        return True
-
-    def is_connected(self) -> bool:
-        return self._status == ConnectionStatus.CONNECTED
+    _disconnect_label = 'Box'
+    _disconnect_resets = {"_user_id": None, "_user_name": None, "_user_login": None, "_enterprise_id": None, "_cached_files": dict, "_cached_folders": dict, "_session": None}
 
     def get_status(self) -> IntegrationStatus:
         return self._build_status({
@@ -320,14 +311,8 @@ class BoxAdapter(BaseIntegrationAdapter):
             "cached_folders": len(self._cached_folders),
         })
 
-    def test_connection(self) -> bool:
-        try:
-            if not self.is_connected():
-                return False
-            result = self._api_call("users/me")
-            return "id" in result
-        except Exception:
-            return False
+    _probe_args = ('users/me',)
+    _probe_key = 'id'
 
     # ------------------------------------------------------------------
     # File upload/download
@@ -343,37 +328,21 @@ class BoxAdapter(BaseIntegrationAdapter):
         self._mark_request()
 
         url = f"{self._upload_url}/files/content"
-        boundary = "----JarvisBoxBoundary7MA4YWxkTrZu0gW"
-
-        # Build multipart form body
-        parts = []
-        # attributes part
         attributes = json.dumps({
             "name": name,
             "parent": {"id": parent_id},
             "description": description,
         })
-        parts.append(f"--{boundary}")
-        parts.append('Content-Disposition: form-data; name="attributes"')
-        parts.append("Content-Type: application/json")
-        parts.append("")
-        parts.append(attributes)
-
-        # file part
-        parts.append(f"--{boundary}")
-        parts.append(
-            f'Content-Disposition: form-data; name="file"; filename="{name}"'
-        )
-        parts.append("Content-Type: application/octet-stream")
-        parts.append("")
-
-        body = "\r\n".join(parts).encode("utf-8")
-        body += file_data
-        body += f"\r\n--{boundary}--\r\n".encode("utf-8")
+        body, multipart_content_type = encode_multipart_form([
+            MultipartField("attributes", attributes,
+                           content_type="application/json"),
+            MultipartField("file", file_data, filename=name,
+                           content_type="application/octet-stream"),
+        ])
 
         headers = {
             "Authorization": f"Bearer {self.config.access_token or self.config.api_key or ''}",
-            "Content-Type": f"multipart/form-data; boundary={boundary}",
+            "Content-Type": multipart_content_type,
         }
         if content_md5:
             headers["Content-MD5"] = content_md5
@@ -410,29 +379,19 @@ class BoxAdapter(BaseIntegrationAdapter):
         self._mark_request()
 
         url = f"{self._upload_url}/files/{file_id}/content"
-        boundary = "----JarvisBoxBoundary7MA4YWxkTrZu0gW"
-
-        parts = []
+        fields = []
         if name:
-            attributes = json.dumps({"name": name})
-            parts.append(f"--{boundary}")
-            parts.append('Content-Disposition: form-data; name="attributes"')
-            parts.append("Content-Type: application/json")
-            parts.append("")
-            parts.append(attributes)
-
-        parts.append(f"--{boundary}")
-        parts.append('Content-Disposition: form-data; name="file"; filename="file"')
-        parts.append("Content-Type: application/octet-stream")
-        parts.append("")
-
-        body = "\r\n".join(parts).encode("utf-8")
-        body += file_data
-        body += f"\r\n--{boundary}--\r\n".encode("utf-8")
+            fields.append(MultipartField(
+                "attributes", json.dumps({"name": name}),
+                content_type="application/json"))
+        fields.append(MultipartField(
+            "file", file_data, filename="file",
+            content_type="application/octet-stream"))
+        body, multipart_content_type = encode_multipart_form(fields)
 
         headers = {
             "Authorization": f"Bearer {self.config.access_token or self.config.api_key or ''}",
-            "Content-Type": f"multipart/form-data; boundary={boundary}",
+            "Content-Type": multipart_content_type,
         }
         if content_md5:
             headers["Content-MD5"] = content_md5
@@ -1203,10 +1162,3 @@ class BoxAdapter(BaseIntegrationAdapter):
             raise
         except Exception as e:
             raise self._handle_error(f"Request error: {e}")
-
-    def __repr__(self) -> str:
-        return (
-            f"<BoxAdapter name={self.config.name} "
-            f"status={self._status.value} "
-            f"user={self._user_name or 'unknown'}>"
-        )

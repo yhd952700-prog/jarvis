@@ -40,8 +40,12 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from enum import Enum
 from pathlib import Path
-from typing import Any, BinaryIO, Dict, List, Optional, Set, Tuple
+from typing import Any, BinaryIO, Dict, List, Optional, Tuple
 
+from src.common.byte_format import ByteFormatError, format_byte_size
+from src.common.sqlite_store import SQLITE_MAGIC as _SQLITE_MAGIC  # noqa: F401 - 旧名保留
+from src.common.sqlite_store import is_sqlite_file as _is_sqlite_file
+from src.common.env_file import parse_env_line
 from src.kernels.audit.durability import vacuum_into
 
 logger = logging.getLogger(__name__)
@@ -51,7 +55,6 @@ logger = logging.getLogger(__name__)
 # Byte-accurate file helpers
 # =====================================================================
 
-_SQLITE_MAGIC = b"SQLite format 3\x00"
 _SQLITE_SIDECAR_SUFFIXES = ("-wal", "-shm", "-journal")
 
 
@@ -81,60 +84,33 @@ def derive_backup_key(
     ).derive(passphrase.encode("utf-8"))
 
 
-_ENCRYPTED_MAGIC = b"LHBAK1"
+# LHBAK1/LHBAK2：旧 AES-GCM 格式，只读解密兼容、永不新写。
+# 新备份一律 age（src/backup/age_crypto.py 唯一加密权威，2026-12-20）。
+_ENCRYPTED_MAGIC = b"LHBAK2"
+_LEGACY_ENCRYPTED_MAGIC = b"LHBAK1"
 _ENCRYPTED_NONCE_LEN = 12
 
 
 def encrypt_backup_bytes(plaintext: bytes, key: bytes) -> bytes:
-    """AES-256-GCM 加密一段备份字节流。
-
-    格式：``b"LHBAK1" + 12 字节随机 nonce + 密文（含 16 字节 GCM tag）``。
-    先压缩再加密（调用方负责顺序）；解密失败一律报 ``ValueError``，
-    不把 ``InvalidTag`` 的细节透给调用方之外的日志。
-    """
+    """age 加密一段备份字节流（key 为 32 字节种子，编码成 age 身份）。"""
     if len(key) != 32:
-        raise ValueError("backup encryption key must be 32 bytes (AES-256)")
-    from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+        raise ValueError("backup encryption key must be 32 bytes (age seed)")
+    from src.backup.age_crypto import encrypt_age_bytes, identity_from_seed
 
-    nonce = os.urandom(_ENCRYPTED_NONCE_LEN)
-    return _ENCRYPTED_MAGIC + nonce + AESGCM(key).encrypt(nonce, plaintext, None)
+    return encrypt_age_bytes(plaintext, identity_from_seed(key))
 
 
 #: 流式备份的写块大小（256KB）：归档写、base64、加密三处共用。
 _BACKUP_STREAM_CHUNK = 256 * 1024
 
 
-def encrypt_backup_stream(
-    src: "BinaryIO", key: bytes, dest: "BinaryIO"
-) -> int:
-    """流式加密：``LHBAK1 + nonce + 分块 AES-GCM 密文 + tag``。
-
-    与 :func:`encrypt_backup_bytes` 输出字节格式完全一致（增量
-    ``Cipher``/GCM 的密文 + 末尾 tag 等价于 ``AESGCM.encrypt`` 的
-    ``密文 || tag``），旧 ``decrypt_backup_bytes`` 可直接解密流式
-    写出的归档；区别是全程只留一个分块缓冲，40MB 归档不再整份同持。
-    返回写出的总字节数。
-    """
+def encrypt_backup_stream(src: "BinaryIO", key: bytes, dest: "BinaryIO") -> int:
+    """流式 age 加密（分块逐块 age 加密，见 age_crypto）。"""
     if len(key) != 32:
-        raise ValueError("backup encryption key must be 32 bytes (AES-256)")
-    from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
+        raise ValueError("backup encryption key must be 32 bytes (age seed)")
+    from src.backup.age_crypto import encrypt_age_stream, identity_from_seed
 
-    nonce = os.urandom(_ENCRYPTED_NONCE_LEN)
-    cipher = Cipher(algorithms.AES(key), modes.GCM(nonce))
-    encryptor = cipher.encryptor()
-    dest.write(_ENCRYPTED_MAGIC + nonce)
-    total = len(_ENCRYPTED_MAGIC) + _ENCRYPTED_NONCE_LEN
-    while True:
-        chunk = src.read(_BACKUP_STREAM_CHUNK)
-        if not chunk:
-            break
-        out = encryptor.update(chunk)
-        dest.write(out)
-        total += len(out)
-    encryptor.finalize()
-    dest.write(encryptor.tag)
-    total += len(encryptor.tag)
-    return total
+    return encrypt_age_stream(src, identity_from_seed(key), dest)
 
 
 @contextlib.contextmanager
@@ -151,32 +127,34 @@ def _archive_sink(plain: "BinaryIO", compress: bool, level: int):
 
 
 def decrypt_backup_bytes(blob: bytes, key: bytes) -> bytes:
-    """``encrypt_backup_bytes`` 的逆操作。"""
+    """解密备份字节流：age 新格式走 age_crypto；LHBAK1/LHBAK2 旧
+    AES-GCM 格式只读兼容（永不新写）。错钥/损坏一律 ValueError。"""
     if len(key) != 32:
-        raise ValueError("backup encryption key must be 32 bytes (AES-256)")
+        raise ValueError("backup encryption key must be 32 bytes (age seed)")
+    from src.backup.age_crypto import decrypt_age_bytes, identity_from_seed, is_age_blob
+
+    if is_age_blob(blob):
+        return decrypt_age_bytes(blob, identity_from_seed(key))
     if len(blob) < len(_ENCRYPTED_MAGIC) + _ENCRYPTED_NONCE_LEN + 16:
         raise ValueError("not an encrypted backup blob (too short or bad magic)")
-    if blob[: len(_ENCRYPTED_MAGIC)] != _ENCRYPTED_MAGIC:
+    magic = blob[: len(_ENCRYPTED_MAGIC)]
+    if magic == _ENCRYPTED_MAGIC:
+        aad = _ENCRYPTED_MAGIC
+    elif magic == _LEGACY_ENCRYPTED_MAGIC:
+        aad = None
+    else:
         raise ValueError("not an encrypted backup blob (bad magic)")
     from cryptography.exceptions import InvalidTag
     from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
     nonce = blob[len(_ENCRYPTED_MAGIC): len(_ENCRYPTED_MAGIC) + _ENCRYPTED_NONCE_LEN]
     try:
-        return AESGCM(key).decrypt(nonce, blob[len(_ENCRYPTED_MAGIC) + _ENCRYPTED_NONCE_LEN:], None)
+        return AESGCM(key).decrypt(
+            nonce, blob[len(_ENCRYPTED_MAGIC) + _ENCRYPTED_NONCE_LEN:], aad)
     except InvalidTag as exc:
         raise ValueError(
             "cannot decrypt backup: wrong key or corrupted archive"
         ) from exc
-
-
-def _is_sqlite_file(path: Path) -> bool:
-    """Detect SQLite by its on-disk header, not by extension."""
-    try:
-        with open(path, "rb") as fh:
-            return fh.read(16) == _SQLITE_MAGIC
-    except OSError:
-        return False
 
 
 def _is_sqlite_sidecar(path: Path) -> bool:
@@ -310,11 +288,6 @@ def _env_secret_purpose(name: str) -> bytes:
     return _jwt_dpapi_purpose()
 
 
-def _env_value_parts(body: str) -> Tuple[str, str]:
-    name, sep, value = body.partition("=")
-    return name.strip(), (value.strip().strip('"').strip("'") if sep else "")
-
-
 def _extract_env_secrets(raw: bytes) -> Tuple[bytes, Optional[Dict[str, Any]]]:
     """把 app.env 里的密钥密文还原成明文；返回 ``(内容, 标记)``。
 
@@ -332,8 +305,10 @@ def _extract_env_secrets(raw: bytes) -> Tuple[bytes, Optional[Dict[str, Any]]]:
     from src.security.encryption import is_machine_bound_payload, unwrap_machine_bound
 
     for index, line in enumerate(lines):
-        body = line.rstrip("\r\n")
-        name, value = _env_value_parts(body)
+        parsed = parse_env_line(line.rstrip("\r\n"))
+        if parsed is None:
+            continue
+        name, value = parsed
         if name not in names:
             continue
         if not is_machine_bound_payload(value):
@@ -425,8 +400,10 @@ def restore_machine_bound_material(
     lines = text.splitlines(keepends=True)
     rewrapped = False
     for index, line in enumerate(lines):
-        body = line.rstrip("\r\n")
-        name, value = _env_value_parts(body)
+        parsed = parse_env_line(line.rstrip("\r\n"))
+        if parsed is None:
+            continue
+        name, value = parsed
         if name not in wanted or is_machine_bound_payload(value):
             continue
         try:
@@ -552,13 +529,11 @@ class BackupMetadata:
 
     @property
     def size_human(self) -> str:
-        """Return human-readable size string."""
-        size = self.size_bytes
-        for unit in ("B", "KB", "MB", "GB", "TB"):
-            if size < 1024.0:
-                return f"{size:.2f} {unit}"
-            size /= 1024.0
-        return f"{size:.2f} PB"
+        """Return human-readable size string（唯一权威 byte_format/rich）。"""
+        try:
+            return format_byte_size(self.size_bytes, decimals=2)
+        except ByteFormatError:
+            return "未知"
 
     def to_dict(self) -> Dict[str, Any]:
         """Convert to a serialisable dictionary."""
@@ -645,13 +620,11 @@ class BackupStatistics:
 
     @property
     def total_size_human(self) -> str:
-        """Return human-readable total size."""
-        size = self.total_size_bytes
-        for unit in ("B", "KB", "MB", "GB", "TB"):
-            if size < 1024.0:
-                return f"{size:.2f} {unit}"
-            size /= 1024.0
-        return f"{size:.2f} PB"
+        """Return human-readable total size（唯一权威 byte_format/rich）。"""
+        try:
+            return format_byte_size(self.total_size_bytes, decimals=2)
+        except ByteFormatError:
+            return "未知"
 
     def to_dict(self) -> Dict[str, Any]:
         """Convert to a serialisable dictionary."""
@@ -688,7 +661,7 @@ class BackupManager:
         backups: Registry of all known backups (by ID).
         retention_policy: Policy for pruning old backups.
         compression_level: Gzip compression level (1-9).
-        encryption_enabled: ``True`` 时归档经 AES-256-GCM 加密后落盘
+        encryption_enabled: ``True`` 时归档经 age 加密后落盘
             （先 gzip 再加密）。必须同时提供 ``encryption_key``（32 字节），
             否则 ``create_backup`` 拒绝写入；只有 ``encryption_key`` 而未开启
             亦拒绝，避免"带了密钥却写了明文"的误解。密钥由调用方保管，
@@ -716,7 +689,7 @@ class BackupManager:
                 "or use scripts/ops/backup.py for passphrase-based archives."
             )
         if len(self.encryption_key) != 32:
-            raise ValueError("encryption_key must be 32 bytes (AES-256)")
+            raise ValueError("encryption_key must be 32 bytes (age seed)")
         return self.encryption_key
 
     def _decrypt_blob(self, raw: bytes, meta: "BackupMetadata") -> bytes:
@@ -803,7 +776,7 @@ class BackupManager:
         if sources is None:
             sources = list(self.source_paths.keys())
 
-        # 加密是真实落盘的 AES-256-GCM，不是只改元数据的 flag：缺密钥或
+        # 加密是真实落盘的 age，不是只改元数据的 flag：缺密钥或
         # 密钥长度不对时直接拒绝，绝不写出"标称已加密的明文"。
         encryption_key: Optional[bytes] = None
         if self.encryption_enabled:
@@ -827,6 +800,7 @@ class BackupManager:
             status=BackupStatus.IN_PROGRESS,
             description=description,
             parent_backup_id=parent_backup_id,
+            metadata={"encryption_format": "age"} if self.encryption_enabled else {},
         )
 
         backup_path = self.backup_dir / backup_id
@@ -1900,47 +1874,52 @@ class BackupManager:
 
         Returns:
             Number of backups deleted.
+
+        留存判定唯一权威在 TS 核心（双引擎第八十七批 A）：
+        completed/verified 过滤、按时间戳排序、条数/天数
+        双上限、保最新全量真移植
+        ``sidecar/src/backup-retention.ts``（IPC
+        ``backup.retention``，validator 判定形 after
+        Paperclip MIT @76e93e69
+        packages/shared/src/validators/*，上游未检出未
+        复制，enterprise/ee 未碰），Python 旧判定全删，
+        本方法只做适配：注册表/元数据/文件/删除留
+        Python 单真相，只传 typed facts——状态/类型/
+        策略枚举串、时间戳与上限数值事实、保全量布尔，
+        backup_id/路径/checksum/描述不进 IPC，判定回
+        原始序号本地回填 id 删除。核心不可用抛错
+        fail-closed：一份备份都不删。global_legacy
+        信封（进程全局判定）。
         """
+        from src.dual_engine import backup_retention as contract
+
         policy = self.retention_policy
+        backups = list(self.backups.values())
+        timestamps = contract.timestamp_facts(
+            [b.timestamp for b in backups])
+        verdict = contract.default_client().call(
+            "apply",
+            contract.GLOBAL_SPACE,
+            {
+                "entries": [
+                    {
+                        "status": contract.enum_fact(b.status),
+                        "backup_type": contract.enum_fact(b.backup_type),
+                        "timestamp": timestamp,
+                    }
+                    for b, timestamp in zip(backups, timestamps, strict=True)
+                ],
+                "policy_type": contract.enum_fact(policy.policy_type),
+                "max_backups": contract.numeric_fact(policy.max_backups),
+                "max_age_days": contract.numeric_fact(policy.max_age_days),
+                "always_keep_full": bool(policy.always_keep_full),
+                "now": contract.numeric_fact(time.time()),
+            },
+        )
         deleted = 0
-
-        # Get all completed backups sorted by timestamp (oldest first)
-        completed = [
-            b for b in self.backups.values()
-            if b.status in (BackupStatus.COMPLETED, BackupStatus.VERIFIED)
-        ]
-        completed.sort(key=lambda b: b.timestamp)
-
-        backups_to_remove: Set[str] = set()
-
-        # Count-based retention
-        if policy.policy_type in (RetentionPolicyType.COUNT_BASED,
-                                  RetentionPolicyType.BOTH):
-            if len(completed) > policy.max_backups:
-                excess = len(completed) - policy.max_backups
-                for b in completed[:excess]:
-                    backups_to_remove.add(b.backup_id)
-
-        # Time-based retention
-        if policy.policy_type in (RetentionPolicyType.TIME_BASED,
-                                  RetentionPolicyType.BOTH):
-            cutoff = time.time() - (policy.max_age_days * 86400)
-            for b in completed:
-                if b.timestamp < cutoff:
-                    backups_to_remove.add(b.backup_id)
-
-        # Always keep at least one full (non-incremental) archive if configured
-        if policy.always_keep_full:
-            full_backups = [b for b in completed if b.backup_type == BackupType.FULL]
-            if full_backups:
-                newest_full = max(full_backups, key=lambda b: b.timestamp)
-                backups_to_remove.discard(newest_full.backup_id)
-
-        # Actually delete
-        for backup_id in backups_to_remove:
-            self._delete_backup(backup_id)
+        for index in verdict["remove_indices"]:
+            self._delete_backup(backups[index].backup_id)
             deleted += 1
-
         return deleted
 
     def _delete_backup(self, backup_id: str) -> bool:

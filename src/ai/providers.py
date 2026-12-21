@@ -3,13 +3,15 @@
 This module provides configuration and instantiation of AI providers.
 Supports both MockProvider for development and real providers
 (OpenAI, Anthropic, Google, Ollama, Moonshot, DeepSeek) for production use.
-Also integrates with external frameworks: AutoGen, AG2, LangGraph.
+Also integrates with external frameworks: AutoGen, AG2.（LangGraph 集成面已于 B-15 删除）
 
 Usage:
    from ai.providers import get_provider
    provider = get_provider()  # Auto-detects from env config
 """
 
+from src.common.env_parse import env_int
+from functools import partial
 import hashlib
 import os
 import random
@@ -18,7 +20,6 @@ import json
 import logging
 import threading
 import time
-import warnings
 from typing import List, Optional, Dict, Any, Sequence
 
 from .net_guard import (
@@ -204,11 +205,12 @@ ENDPOINT_NOT_FOUND_MESSAGE = (
 TRUNCATED_RESPONSE_MESSAGE = "回复达到长度上限被截断，请发送「继续」或换用支持更长输出的模型。"
 #: 证书问题与"服务没启动"是两回事，方向不能给反。
 #:
-#: 信任来源按链路分叉：OpenAI/Anthropic/Google 走 httpx，默认上下文在 Windows
-#: 下加载系统「受信任的根证书颁发机构」（实测 cert_store_stats 有 35 张 CA，
-#: 且尊重 ``SSL_CERT_FILE``）；Ollama/Moonshot/DeepSeek 走 requests，只认内置
-#: certifi 列表。所以界面不能断言"一定读"或"一定不读"系统商店——两种说法都会
-#: 在另一半链路上骗人。文案只说"来源不同 + 可执行动作"，具体对照进日志/文档。
+#: 信任来源按链路分叉：各 provider 现全走 httpx（global29 B16 收
+#: Ollama/Moonshot/DeepSeek），默认上下文在 Windows 下加载系统
+#: 「受信任的根证书颁发机构」（实测 cert_store_stats 有 35 张 CA，
+#: 且尊重 ``SSL_CERT_FILE``）；SDK 链路的上下文构造仍可能不同。
+#: 界面不能断言"一定读"或"一定不读"系统商店——文案只说"来源
+#: 不同 + 可执行动作"，具体对照进日志/文档。
 _CERT_TRUST_LIST_NOTE = (
     "本产品不同链路的证书信任来源不同"
     "（有的读取系统证书商店，有的只用内置证书列表），"
@@ -539,7 +541,7 @@ class TurnCancelToken:
 class ProviderTimeoutError(TimeoutError):
     """在超时窗口内没有收到任何**有效内容**（心跳/keepalive 不算）。
 
-    ``requests``/``httpx`` 的读超时是"每次 read"的：上游持续发
+    ``httpx`` 的读超时是"每次 read"的：上游持续发
     ``: keepalive`` 时每次 read 都会成功，超时永远不会触发。这里改用
     "最后一次有效内容距今多久"判定。
 
@@ -655,7 +657,7 @@ def user_facing_failure(exc: BaseException, model: Optional[str] = None) -> str:
     if _is_certificate_failure(exc):
         return certificate_failure_message(exc, model)
     name = type(exc).__name__.lower()
-    # requests 的 ReadTimeout/ConnectTimeout 继承自 OSError，会被下面的
+    # ReadTimeout/ConnectTimeout 类名带 timeout，若不先判会被下面的
     # 连接分支误吞成「连不上」文案（R3 FI F4）：类名带 timeout 的一律
     # 先归超时，由后面的 timeout 分支给「加载慢/稍后重试」文案。
     is_connect = (
@@ -1071,18 +1073,17 @@ _RETRYABLE_KINDS = frozenset(
 
 
 def _requests_exception_error(label: str, exc: BaseException) -> "ProviderHTTPError":
-    """requests 异常 → 带 kind 的 ProviderHTTPError（R3 FI F1/F4）。
+    """httpx 传输异常 → 带 kind 的 ProviderHTTPError（R3 FI F1/F4）。
 
     旧实现把 ConnectionError 与 ReadTimeout 一律包成 unreachable：
     超时被判「不可重试」不回落、不计熔断，文案还误报「连不上」。
     这里按异常类型分开：Timeout 系（ConnectTimeout/ReadTimeout）→
-    ``timeout``；ConnectionError 及其余请求异常 → ``unreachable``。
-    注意 ConnectTimeout 同时继承 ConnectionError 与 Timeout，
-    必须先判 Timeout。
+    ``timeout``；其余传输异常 → ``unreachable``。函数名保留历史名
+    （调用方/测试已绑），global29 B16 起入参为 httpx 异常。
     """
-    import requests
+    import httpx
 
-    if isinstance(exc, requests.exceptions.Timeout):
+    if isinstance(exc, httpx.TimeoutException):
         return ProviderHTTPError(
             f"{label}请求超时，请稍后重试。",
             upstream_kind="timeout",
@@ -1456,8 +1457,6 @@ def _prompt_cache_key(messages: Any, kwargs: Dict[str, Any], base_url: Any) -> O
         )
     if not system_text:
         return None
-    import hashlib
-
     return "jarvis-" + hashlib.sha256(system_text.encode("utf-8")).hexdigest()[:32]
 
 
@@ -1473,11 +1472,11 @@ def _usage_counts(usage: Any) -> tuple[int, int]:
 def _iter_raw_lines(response):
     """按行读取流式响应；尽量 1 字节粒度，避免心跳被整块缓冲。
 
-    ``requests.iter_lines(chunk_size=512)`` 的 ``read(512)`` 会等满 512 字节
-    或连接关闭才返回——持续发 ``\\n`` 心跳时，6 秒内一个行都到不了，
-    "空闲检测"形同不存在。``chunk_size=1`` 让每个字节立刻可见。
-
-    测试里的 fake response 只提供无参 ``iter_lines``，退回默认值即可。
+    旧 ``requests.iter_lines(chunk_size=512)`` 的 ``read(512)`` 会等满
+    512 字节或连接关闭才返回——持续发心跳时空闲检测形同不存在；
+    ``chunk_size=1`` 让每个字节立刻可见。httpx 单出口的
+    ``iter_lines()`` 无 chunk_size 参数、按到达块逐行产出，走
+    TypeError 回退分支。测试 fake 同理。
     """
     try:
         return response.iter_lines(chunk_size=1)
@@ -1897,7 +1896,6 @@ class ProviderType:
 class Framework:
     AUTOgen = "autogen"
     AG2 = "ag2"
-    LANGGRAPH = "langgraph"
 
 # Provider capability metadata
 
@@ -1973,7 +1971,7 @@ class BaseProvider:
         self.name = name
         self.model = model
         # 拼进 ``Authorization`` 之前必须去首尾空白：带空格的 Key 会让
-        # requests 抛 ``Illegal header value b'Bearer   sk-...'``，请求根本
+        # HTTP 客户端抛非法 header 值错误，请求根本
         # 没发出去，用户却以为 Key 本身无效。
         self.api_key = str(
             api_key or os.environ.get("AI_PROVIDER_KEY", "[REDACTED]")
@@ -2217,6 +2215,25 @@ class BaseProvider:
         file descriptors in a long-running gateway.
         """
 
+    def _close_cached_client(self, *, reset=None) -> None:
+        """缓存 SDK client 关闭唯一判定（backend-five24）。
+
+        OpenAI/Anthropic/Google 三家此前逐字复制：锁内摘下 client
+        置 None（Google 另重置 base_url，reset 回调在锁内执行）、
+        锁外 close、异常只 warning 不抛、幂等。
+        """
+        with self._client_lock:
+            client, self._client = self._client, None
+            if reset is not None:
+                reset()
+        if client is not None:
+            try:
+                client.close()
+            except Exception as exc:  # noqa: BLE001 - closing must not raise
+                logging.getLogger(__name__).warning(
+                    "%s close failed: %s", type(self).__name__, exc
+                )
+
     def chat_stream(self, messages, **kwargs):
         """Stream chat tokens one at a time.
 
@@ -2322,8 +2339,12 @@ class BaseProvider:
 class MockProvider(BaseProvider):
     """Mock provider for development, testing, and local operations."""
 
-    def __init__(self, name: str, model: str, api_key: Optional[str] = None, **kwargs):
+    def __init__(self, name: str, model: str, api_key: Optional[str] = None,
+                 notice: Optional[str] = None, **kwargs):
         super().__init__(name, model, api_key, **kwargs)
+        # 调用方专属未配置引导（如工作台指向「连接模型」）；缺省用
+        # 通用文案。只回引导、绝不调用真实模型。
+        self._notice = notice
         self._capabilities = ProviderCapabilities(
             supports_streaming=False,
             supports_structured_output=False,
@@ -2350,6 +2371,8 @@ class MockProvider(BaseProvider):
           The text still says "请先配置模型密钥" and points at model
           management; it never invents an answer to the prompt.
         """
+        if self._notice:
+            return self._notice
         if demo_mode_enabled():
             return DEMO_MODEL_NOT_CONFIGURED_MESSAGE
         return MODEL_NOT_CONFIGURED_MESSAGE
@@ -2444,7 +2467,7 @@ def _attempt_failure_reason(exc: BaseException) -> Dict[str, str]:
         }
     name = type(exc).__name__.lower()
     if "timeout" in name:
-        # requests.ReadTimeout 等：类名先于连接判定（同 user_facing 口径）。
+        # ReadTimeout 等：类名先于连接判定（同 user_facing 口径）。
         return {"reason": _CHAIN_REASON_TEXT["timeout"], "kind": "timeout"}
     if isinstance(exc, (ConnectionError, OSError)) or any(
         token in name for token in _CONNECT_ERROR_NAMES
@@ -2471,11 +2494,7 @@ def provider_health_key(provider: Any) -> str:
     return f"prov:{name}:{model}@{base_url}"
 
 
-def _env_int(name: str, default: int, minimum: int = 1) -> int:
-    try:
-        return max(minimum, int(os.environ.get(name, "") or default))
-    except (TypeError, ValueError):
-        return default
+_env_int = partial(env_int, minimum=1, empty_clamps_default=True)
 
 
 class ProviderHealthRegistry:
@@ -2934,8 +2953,8 @@ def _guarded_transport_cls(module):
     在 ``trust_env=True`` 时会把请求交给系统/环境代理，代理在**自己的进程
     里**解析域名——线程钉住够不着，同名漂移与校验后翻转下连接会真实落到
     漂移地址（上一切片 P4/P5 的缺口机制）。因此 OpenAI provider 不再把
-    ``trust_env`` 交给 ``httpx.Client`` 去建代理挂载，与 requests 系 provider
-    一直显式 ``proxies=None`` 的既有行为对齐；SSL 上下文的 trust_env 语义
+    ``trust_env`` 交给 ``httpx.Client`` 去建代理挂载，与 Ollama/Moonshot/DeepSeek
+    单出口 ``trust_env=False`` 的既有行为对齐；SSL 上下文的 trust_env 语义
     保持不变。
     """
     import importlib
@@ -3078,8 +3097,8 @@ class OpenAIProvider(BaseProvider):
                 # 建连层（G-10）：传输层强制使用守卫校验过的解析结果——已钉住
                 # 直接采用，未钉住重新校验，拒绝即零连接；同时不再继承环境/
                 # 系统代理（代理在它自己的进程里解析域名，线程钉住够不着，
-                # DNS 漂移会穿透到代理的建连目标），与 requests 系 provider
-                # 显式 proxies=None 的既有行为对齐。SSL 上下文的 trust_env
+                # DNS 漂移会穿透到代理的建连目标），与 Ollama 等单出口
+                # trust_env=False 的既有行为对齐。SSL 上下文的 trust_env
                 # 语义不变；显式配置的 OPENAI_PROXY 仍然生效。
                 guarded_transport = _guarded_transport_cls(httpx)(
                     verify=self._verify,
@@ -3153,15 +3172,7 @@ class OpenAIProvider(BaseProvider):
 
     def close(self) -> None:
         """Close the cached OpenAI/httpx client (idempotent)."""
-        with self._client_lock:
-            client, self._client = self._client, None
-        if client is not None:
-            try:
-                client.close()
-            except Exception as exc:  # noqa: BLE001 - closing must not raise
-                logging.getLogger(__name__).warning(
-                    "OpenAIProvider close failed: %s", exc
-                )
+        self._close_cached_client()
 
     def _response_text(self, response: Any, label: str = "模型服务") -> str:
         """统一解析非流式响应，返回纯文本；空回复返回 ``""`` 由调用方判失败。
@@ -3526,15 +3537,7 @@ class AnthropicProvider(BaseProvider):
 
     def close(self) -> None:
         """Close the cached Anthropic SDK client (idempotent)."""
-        with self._client_lock:
-            client, self._client = self._client, None
-        if client is not None:
-            try:
-                client.close()
-            except Exception as exc:  # noqa: BLE001 - closing must not raise
-                logging.getLogger(__name__).warning(
-                    "AnthropicProvider close failed: %s", exc
-                )
+        self._close_cached_client()
 
     def _response_text(self, response: Any) -> str:
         """从 Anthropic ``content`` 中提取文本，跳过 thinking / tool_use。
@@ -3726,14 +3729,8 @@ class GoogleProvider(BaseProvider):
 
     def close(self) -> None:
         """Close the cached Gemini SDK client (idempotent)."""
-        with self._client_lock:
-            client, self._client = self._client, None
-            self._client_base_url = ""
-        if client is not None:
-            try:
-                client.close()
-            except Exception as exc:  # noqa: BLE001 - closing must not raise
-                logger.warning("GoogleProvider close failed: %s", exc)
+        self._close_cached_client(
+            reset=lambda: setattr(self, "_client_base_url", ""))
 
     def generate(self, prompt: str, **kwargs) -> str:
         """Generate response via Google Gemini API (``google-genai`` SDK)."""
@@ -3821,7 +3818,7 @@ class OllamaProvider(BaseProvider):
 
     def generate(self, prompt: str, **kwargs) -> str:
         """Generate response via Ollama local API."""
-        import requests
+        from src.common.http_client import http_request
 
         model = kwargs.get("model", self.model)
         base_url = kwargs.get("base_url") or self.base_url or os.environ.get(
@@ -3832,7 +3829,7 @@ class OllamaProvider(BaseProvider):
             context="Ollama 服务",
             allow_private_service=True,
             allow_loopback=True,
-            # 本函数走 requests 且显式 proxies={"http": None, "https": None}：
+            # 本函数走 httpx 单出口且 trust_env=False：
             # 直连，不走代理，DNS 层照常执行。
             proxied=False,
             # OllamaProvider 的默认 api_key 是 "[REDACTED]" 哨兵，不是真凭据：
@@ -3843,18 +3840,16 @@ class OllamaProvider(BaseProvider):
 
         try:
             # Bypass any HTTP(S) proxy for the (usually localhost) Ollama
-            # endpoint. requests inherits HTTP_PROXY/HTTPS_PROXY from the
-            # environment, which would route localhost traffic through an
-            # unintended proxy (e.g. Ollama's own app proxy) and fail with
-            # a 502 "upstream connect failed". Passing proxies=None forces a
-            # direct connection.
-            response = requests.post(
+            # endpoint: trust_env=False forces a direct connection instead
+            # of routing localhost through an unintended env proxy.
+            response = http_request(
+                "POST",
                 f"{base_url}/api/generate",
                 # S3-3：hard 档 + 思考模型时合并 think 字段，其余逐字不变。
                 json={"model": model, "prompt": prompt, "stream": False, **self._reasoning_wire(kwargs)},
                 timeout=self.first_token_timeout,
-                proxies={"http": None, "https": None},
-                allow_redirects=False,
+                trust_env=False,
+                follow_redirects=False,
             )
             if response.status_code != 200:
                 _raise_upstream_http(
@@ -3894,7 +3889,7 @@ class OllamaProvider(BaseProvider):
         ``/api/generate`` completion path. Bypasses any HTTP(S) proxy for the
         (usually localhost) endpoint, same as ``generate``.
         """
-        import requests
+        from src.common.http_client import http_request
 
         model = kwargs.get("model", self.model)
         base_url = kwargs.get("base_url") or self.base_url or os.environ.get(
@@ -3905,7 +3900,7 @@ class OllamaProvider(BaseProvider):
             context="Ollama 服务",
             allow_private_service=True,
             allow_loopback=True,
-            # 本函数走 requests 且显式 proxies={"http": None, "https": None}：
+            # 本函数走 httpx 单出口且 trust_env=False：
             # 直连，不走代理，DNS 层照常执行。
             proxied=False,
             # OllamaProvider 的默认 api_key 是 "[REDACTED]" 哨兵，不是真凭据：
@@ -3915,12 +3910,13 @@ class OllamaProvider(BaseProvider):
         )
 
         try:
-            response = requests.post(
+            response = http_request(
+                "POST",
                 f"{base_url}/api/chat",
                 json={"model": model, "messages": messages, "stream": False, **self._reasoning_wire(kwargs)},
                 timeout=self.first_token_timeout,
-                proxies={"http": None, "https": None},
-                allow_redirects=False,
+                trust_env=False,
+                follow_redirects=False,
             )
             if response.status_code != 200:
                 _raise_upstream_http(
@@ -3960,7 +3956,7 @@ class OllamaProvider(BaseProvider):
         only proof of a normal end: a stream that stops early raises
         :class:`ProviderStreamIncompleteError` instead of looking complete.
         """
-        import requests
+        from src.common.http_client import http_stream
 
         model = kwargs.get("model", self.model)
         base_url = kwargs.get("base_url") or self.base_url or os.environ.get(
@@ -3971,7 +3967,7 @@ class OllamaProvider(BaseProvider):
             context="Ollama 服务",
             allow_private_service=True,
             allow_loopback=True,
-            # 本函数走 requests 且显式 proxies={"http": None, "https": None}：
+            # 本函数走 httpx 单出口且 trust_env=False：
             # 直连，不走代理，DNS 层照常执行。
             proxied=False,
             # OllamaProvider 的默认 api_key 是 "[REDACTED]" 哨兵，不是真凭据：
@@ -3981,13 +3977,13 @@ class OllamaProvider(BaseProvider):
         )
 
         cancel_token = kwargs.get("cancel_token")
-        response = requests.post(
+        response = http_stream(
+            "POST",
             f"{base_url}/api/chat",
             json={"model": model, "messages": messages, "stream": True, **self._reasoning_wire(kwargs)},
             timeout=self.first_token_timeout,
-            proxies={"http": None, "https": None},
-            stream=True,
-            allow_redirects=False,
+            trust_env=False,
+            follow_redirects=False,
         )
         try:
             if response.status_code != 200:
@@ -4007,98 +4003,91 @@ class OllamaProvider(BaseProvider):
                 cancel_token,
             )
         finally:
-            # ``stream=True`` keeps the urllib3 connection checked out until the
-            # response is closed. Breaking out early on the ``done`` frame (or a
-            # consumer abandoning the generator) used to leave that socket open
-            # until GC -- the +200 handles/hour long-run defect. Closing here
-            # returns the connection deterministically on every path.
+            # 流式连接在 response 关闭前一直占用；提前 break/消费者放弃
+            # 生成器若不关，socket 会留到 GC（+200 handles/hour 旧缺陷）。
+            # 单出口包装的 close() 同关响应与客户端，每条路径确定性归还。
             try:
                 response.close()
             except Exception:  # noqa: BLE001 - closing must never mask a stream error
                 pass
 
 
-# Moonshot provider
-class MoonshotProvider(BaseProvider):
-    """Moonshot AI provider integration."""
+# OpenAI 兼容 chat/completions provider 唯一权威（backend-five22）：
+# Moonshot/DeepSeek 此前逐字复制 _post/_payload_text/generate/chat/
+# chat_stream，差异仅 label/env 名/默认 base/capabilities 数值，
+# 由子类类属性绑定；公开类名与 PROVIDER_KEY 全保留。
+class _OpenAIChatCompletionsMixin:
+    _LABEL = ""
+    _BASE_URL_ENV = ""
+    _DEFAULT_BASE_URL = ""
+    _CAPABILITIES: Dict[str, Any] = {}
 
-    PROVIDER_KEY = "moonshot"
-
-    def __init__(self, name: str, model: str, api_key: Optional[str] = None, **kwargs):
+    def __init__(self, name: str, model: str,
+                 api_key: Optional[str] = None, **kwargs):
         super().__init__(name, model, api_key, **kwargs)
-        self._capabilities = ProviderCapabilities(
-            supports_streaming=True,
-            supports_structured_output=False,
-            supports_function_calling=True,
-            supports_vision=False,
-            supports_embeddings=False,
-            max_context_tokens=32768,
-            max_output_tokens=4096,
-            rate_limit_rpm=60,
-            rate_limit_tpm=40000,
-        )
-
-    # ─── 统一解析（Moonshot 只走这一条路径） ─────────
+        self._capabilities = ProviderCapabilities(**self._CAPABILITIES)
 
     def _post(self, messages, *, stream: bool, **kwargs):
         """一次真实请求：``(model, response)``；非 200 已转成中性异常。"""
-        import requests
+        import httpx
+
+        from src.common.http_client import http_request, http_stream
 
         model = kwargs.get("model", self.model)
         base_url = kwargs.get("base_url") or self.base_url or os.environ.get(
-            "MOONSHOT_BASE_URL", "https://api.moonshot.ai/v1"
+            self._BASE_URL_ENV, self._DEFAULT_BASE_URL
         )
         api_key = self.api_key or os.environ.get("MOONSHOT_API_KEY", "[REDACTED]")
         headers = {"Authorization": f"Bearer {api_key}"} if api_key != "[REDACTED]" else {}
         assert_safe_runtime_target(
             base_url,
-            context="Moonshot 服务",
+            context=f"{self._LABEL} 服务",
             has_credential=api_key != "[REDACTED]",
-            # 下方 requests 显式 proxies={"http": None, "https": None}：直连。
+            # 下方 httpx 单出口 trust_env=False：直连。
             proxied=False,
         )
         try:
-            response = requests.post(
+            _send = http_stream if stream else http_request
+            response = _send(
+                "POST",
                 f"{base_url}/chat/completions",
-                # S3-3：hard 档合并深度参数（K3 reasoning_effort / K2.x
-                # thinking 开关），其余逐字不变。
+                # S3-3：hard 档合并深度参数，其余逐字不变。
                 json={"model": model, "messages": messages, "stream": stream, **self._reasoning_wire(kwargs)},
                 headers=headers,
                 timeout=self.first_token_timeout,
-                stream=stream,
-                proxies={"http": None, "https": None},
-                allow_redirects=False,
+                trust_env=False,
+                follow_redirects=False,
             )
-        except requests.exceptions.RequestException as exc:
-            logger.warning("Moonshot request failed: %s", type(exc).__name__)
-            raise _requests_exception_error("Moonshot ", exc) from exc
+        except httpx.HTTPError as exc:
+            logger.warning("%s request failed: %s", self._LABEL, type(exc).__name__)
+            raise _requests_exception_error(f"{self._LABEL} ", exc) from exc
         if response.status_code != 200:
             try:
-                _raise_upstream_http("Moonshot", response, had_success=self._ever_succeeded)
+                _raise_upstream_http(self._LABEL, response, had_success=self._ever_succeeded)
             finally:
                 response.close()
         return model, response
 
     def _payload_text(self, result: Any) -> str:
         if not isinstance(result, dict):
-            _raise_invalid_response("Moonshot")
+            _raise_invalid_response(self._LABEL)
         if result.get("error"):
             _raise_embedded_upstream_error(
-                "Moonshot", result.get("error"), status=200
+                self._LABEL, result.get("error"), status=200
             )
         return _extract_openai_payload_text(result)
 
     def generate(self, prompt: str, **kwargs) -> str:
-        """Generate response via Moonshot API."""
+        """Generate response via the chat/completions API."""
         return self.chat([{"role": "user", "content": prompt}], **kwargs)
 
     def chat(self, messages, **kwargs) -> str:
-        """Moonshot 的 messages 接口（非流式）。"""
+        """messages 接口（非流式）。"""
         model, response = self._post(messages, stream=False, **kwargs)
         try:
             result = response.json()
         except ValueError as exc:
-            _raise_invalid_response("Moonshot", exc)
+            _raise_invalid_response(self._LABEL, exc)
         finally:
             response.close()
         text = self._payload_text(result)
@@ -4118,7 +4107,7 @@ class MoonshotProvider(BaseProvider):
             yield from _iter_with_cancel(
                 _iter_sse_text(
                     _iter_raw_lines(response),
-                    label="Moonshot 服务",
+                    label=f"{self._LABEL} 服务",
                     idle_timeout=self.timeout,
                     first_token_timeout=self.first_token_timeout,
                     on_usage=lambda u: self._note_usage_obj(model, u),
@@ -4127,112 +4116,48 @@ class MoonshotProvider(BaseProvider):
             )
         finally:
             response.close()
+
+
+# Moonshot provider
+class MoonshotProvider(_OpenAIChatCompletionsMixin, BaseProvider):
+    """Moonshot AI provider integration."""
+
+    PROVIDER_KEY = "moonshot"
+    _LABEL = "Moonshot"
+    _BASE_URL_ENV = "MOONSHOT_BASE_URL"
+    _DEFAULT_BASE_URL = "https://api.moonshot.ai/v1"
+    _CAPABILITIES = {
+        "supports_streaming": True,
+        "supports_structured_output": False,
+        "supports_function_calling": True,
+        "supports_vision": False,
+        "supports_embeddings": False,
+        "max_context_tokens": 32768,
+        "max_output_tokens": 4096,
+        "rate_limit_rpm": 60,
+        "rate_limit_tpm": 40000,
+    }
 
 
 # DeepSeek provider
-class DeepSeekProvider(BaseProvider):
+class DeepSeekProvider(_OpenAIChatCompletionsMixin, BaseProvider):
     """DeepSeek API provider integration."""
 
     PROVIDER_KEY = "deepseek"
-
-    def __init__(self, name: str, model: str, api_key: Optional[str] = None, **kwargs):
-        super().__init__(name, model, api_key, **kwargs)
-        self._capabilities = ProviderCapabilities(
-            supports_streaming=True,
-            supports_structured_output=False,
-            supports_function_calling=True,
-            supports_vision=False,
-            supports_embeddings=False,
-            max_context_tokens=65536,
-            max_output_tokens=8192,
-            rate_limit_rpm=60,
-            rate_limit_tpm=40000,
-        )
-
-    def _post(self, messages, *, stream: bool, **kwargs):
-        """一次真实请求：``(model, response)``；非 200 已转成中性异常。"""
-        import requests
-
-        model = kwargs.get("model", self.model)
-        base_url = kwargs.get("base_url") or self.base_url or os.environ.get(
-            "DEEPSEEK_BASE_URL", "https://api.deepseek.com/v1"
-        )
-        api_key = self.api_key or os.environ.get("DEEPSEEK_API_KEY", "[REDACTED]")
-        headers = {"Authorization": f"Bearer {api_key}"} if api_key != "[REDACTED]" else {}
-
-        # 地址由用户填写：每次请求前复核一次，堵住保存后改 DNS 的绕过路径。
-        assert_safe_runtime_target(
-            base_url,
-            context="DeepSeek 服务",
-            has_credential=api_key != "[REDACTED]",
-            # 下方 requests 显式 proxies={"http": None, "https": None}：直连。
-            # 本沙箱解析到 198.18/15 时由第 1 层内置厂商身份放行（B 类）。
-            proxied=False,
-        )
-        try:
-            response = requests.post(
-                f"{base_url}/chat/completions",
-                # S3-3：hard 档合并 thinking 开关 + reasoning_effort，其余逐字不变。
-                json={"model": model, "messages": messages, "stream": stream, **self._reasoning_wire(kwargs)},
-                headers=headers,
-                timeout=self.first_token_timeout,
-                stream=stream,
-                proxies={"http": None, "https": None},
-                allow_redirects=False,
-            )
-        except requests.exceptions.RequestException as exc:
-            logger.warning("DeepSeek request failed: %s", type(exc).__name__)
-            raise _requests_exception_error("DeepSeek ", exc) from exc
-        if response.status_code != 200:
-            try:
-                _raise_upstream_http("DeepSeek", response, had_success=self._ever_succeeded)
-            finally:
-                response.close()
-        return model, response
-
-    def generate(self, prompt: str, **kwargs) -> str:
-        """Generate response via DeepSeek API."""
-        return self.chat([{"role": "user", "content": prompt}], **kwargs)
-
-    def chat(self, messages, **kwargs) -> str:
-        """DeepSeek 的 messages 接口（非流式）。"""
-        model, response = self._post(messages, stream=False, **kwargs)
-        try:
-            result = response.json()
-        except ValueError as exc:
-            _raise_invalid_response("DeepSeek", exc)
-        finally:
-            response.close()
-        if not isinstance(result, dict):
-            _raise_invalid_response("DeepSeek")
-        if result.get("error"):
-            _raise_embedded_upstream_error("DeepSeek", result.get("error"), status=200)
-        text = _extract_openai_payload_text(result)
-        _require_nonempty_text(self.name, text)
-        usage = result.get("usage") or {}
-        self._note_usage_obj(model, usage)
-        self._note_success()
-        return text
-
-    def chat_stream(self, messages, **kwargs):
-        """真实 SSE 流式；缺 ``[DONE]``/坏帧/连接中断按"不完整"处理。"""
-        cancel_token = kwargs.get("cancel_token")
-        model, response = self._post(messages, stream=True, **kwargs)
-        try:
-            if cancel_token is not None:
-                cancel_token.bind_closer(response.close)
-            yield from _iter_with_cancel(
-                _iter_sse_text(
-                    _iter_raw_lines(response),
-                    label="DeepSeek 服务",
-                    idle_timeout=self.timeout,
-                    first_token_timeout=self.first_token_timeout,
-                    on_usage=lambda u: self._note_usage_obj(model, u),
-                ),
-                cancel_token,
-            )
-        finally:
-            response.close()
+    _LABEL = "DeepSeek"
+    _BASE_URL_ENV = "DEEPSEEK_BASE_URL"
+    _DEFAULT_BASE_URL = "https://api.deepseek.com/v1"
+    _CAPABILITIES = {
+        "supports_streaming": True,
+        "supports_structured_output": False,
+        "supports_function_calling": True,
+        "supports_vision": False,
+        "supports_embeddings": False,
+        "max_context_tokens": 65536,
+        "max_output_tokens": 8192,
+        "rate_limit_rpm": 60,
+        "rate_limit_tpm": 40000,
+    }
 
 
 # AutoGen integrator
@@ -4284,29 +4209,6 @@ class AG2Integrator:
         )
 
 
-# LangGraph integrator
-class LangGraphIntegrator:
-    """Integration layer for LangGraph framework."""
-
-    def __init__(self, provider: BaseProvider):
-        self.provider = provider
-
-    def add_node(self, name: str, func) -> None:
-        """Add a LangGraph node using provider generation."""
-        def wrapped(**state):
-            return {"output": self.provider.generate(str(func(state)))}
-        # In real usage, this would be added to a StateGraph
-        return wrapped
-
-    def create_edge(self, source: str, target: str, condition: str = None) -> Dict[str, Any]:
-        """Create a LangGraph edge configuration."""
-        return {
-            "source": source,
-            "target": target,
-            "condition": condition or "always",
-        }
-
-
 #: 会被视为"非真实"的 provider 类型取值。
 #:
 #: 这不是一张"低质量 provider"名单，而是"接上去也不会产生真实模型调用"的名单。
@@ -4341,9 +4243,9 @@ def ai_provider_status() -> Dict[str, Any]:
     whether outcomes are real executions or explicitly-requested simulations.
     Never silently pretends a simulation is real.
     """
-    ptype = _provider_env("AI_PROVIDER_TYPE", "mock").lower()
-    source = "env"
-    # 模型配置中心优先：界面上的默认模型才是**实际**会被调用的 provider。
+    # B23 env 兜底真清：env 只作一次性迁移源，运行期只认注册表。
+    ptype = "mock"
+    source = "none"
     cfg = _registry_config()
     if cfg is not None:
         ptype = str(cfg.get("provider") or "").lower()
@@ -4386,7 +4288,6 @@ class ProviderFactory:
     _integrators: Dict[str, type] = {
         Framework.AUTOgen: AutoGenIntegrator,
         Framework.AG2: AG2Integrator,
-        Framework.LANGGRAPH: LangGraphIntegrator,
     }
 
     @classmethod
@@ -4414,7 +4315,7 @@ class ProviderFactory:
     def create_provider(cls, provider_type: str = None, **kwargs) -> BaseProvider:
         """Create a provider instance by type."""
         if provider_type is None:
-            provider_type = os.environ.get("AI_PROVIDER_TYPE", ProviderType.MOCK)
+            provider_type = ProviderType.MOCK
 
         provider_class = cls._providers.get(str(provider_type).strip().lower())
         if not provider_class:
@@ -4447,7 +4348,6 @@ class ProviderFactory:
 # Global provider instance
 _provider_instance: BaseProvider = None
 #: env 兜底实例的缓存键（模型配置指纹 + env 组成）。配置一变键就变，实例自动重建。
-_provider_cache_key: Optional[str] = None
 #: ``set_provider()`` 显式注入的实例：优先返回，且不被配置变更清掉。
 _provider_explicit: bool = False
 _provider_cache_lock = threading.RLock()
@@ -4476,18 +4376,6 @@ class AIProviderConfigError(RuntimeError):
     """
 
 
-def _resolve_provider_api_key(provider_type: str) -> str:
-    """按 ``AI_PROVIDER_KEY`` > provider 专用别名 > 默认值的顺序读密钥。"""
-    generic = _provider_env("AI_PROVIDER_KEY")
-    if generic:
-        return generic
-    for alias in PROVIDER_KEY_ALIASES.get(provider_type, ()):
-        value = _provider_env(alias)
-        if value:
-            return value
-    return "[REDACTED]"
-
-
 def _provider_env(key: str, default: str = "") -> str:
     """Resolve a provider env var: ``os.environ`` first, then ``.env`` file.
 
@@ -4511,180 +4399,64 @@ def _provider_env(key: str, default: str = "") -> str:
     return default
 
 
-def _model_config_fingerprint() -> str:
-    """模型配置中心的轻量指纹：默认模型 id + 行数 + 最新 ``updated_at``。
-
-    新增/删除/改 Key/设默认都会改变其中至少一项，用来判断 env 兜底实例
-    是否还能复用。存储异常时返回固定串（回退到"按 env 重建"，不阻塞调用）。
-    """
-    try:
-        from .model_config import get_model_config_store
-
-        store = get_model_config_store()
-        rows = store.list_models()
-        latest = max((str(r.get("updated_at") or "") for r in rows), default="")
-        return f"{store.default_id() or ''}|{len(rows)}|{latest}"
-    except Exception:  # noqa: BLE001 - 存储故障时降级为每次都重建
-        return "unavailable"
-
-
-def _provider_env_cache_key(
-    provider_type: str,
-    name: str,
-    model: str,
-    api_key: str,
-    timeout_raw: str,
-    first_token_raw: str,
-) -> str:
-    """env 兜底实例的缓存键：只留在内存里，不打印、不落盘。"""
-    try:
-        key_digest = hashlib.sha256(str(api_key or "").encode("utf-8")).hexdigest()[:16]
-    except Exception:  # noqa: BLE001 - 摘要失败只影响缓存命中率
-        key_digest = "?"
-    return "|".join(
-        [
-            _model_config_fingerprint(),
-            str(provider_type),
-            str(name),
-            str(model),
-            key_digest,
-            str(timeout_raw),
-            str(first_token_raw),
-        ]
-    )
-
-
 def invalidate_provider_cache() -> None:
-    """模型配置写入成功后调用：让 env 兜底实例失效。
+    """模型配置写入成功后调用：清掉非显式注入的缓存实例。
 
-    显式注入的实例（``set_provider``）保持不变；注册表非空时 ``get_provider``
-    本来就每次重建，这里主要清掉"启动时走了 env 分支"留下的旧实例。
+    显式注入的实例（``set_provider``）保持不变；注册表路径每次
+    即时构造，这里主要清掉未配置时缓存的 mock 实例。
     """
-    global _provider_instance, _provider_cache_key
+    global _provider_instance
     with _provider_cache_lock:
-        _provider_cache_key = None
         if not _provider_explicit:
             _provider_instance = None
 
 
+def _migrate_env_once() -> None:
+    """env 一次性迁移触发（B23）：旧 AI_PROVIDER_* 只经此路进注册表。
+
+    迁移标记保证只迁一次；用户删掉迁移记录后 env Key 不复活。
+    迁移被开关跳过/失败时如实无模型，绝不运行时直读 env 凭证。
+    """
+    try:
+        from .model_config import env_model_configured, migrate_env_config_to_store
+        if env_model_configured():
+            migrate_env_config_to_store()
+    except Exception as exc:  # noqa: BLE001 - 迁移失败不阻断调用
+        logger.warning("env model migration trigger failed (%s)",
+                       type(exc).__name__)
+
+
 @observe("provider.get_provider")
 def get_provider() -> BaseProvider:
-    """Get the global provider instance, auto-detecting from environment.
+    """全局 provider：显式注入 > 模型注册表 > 诚实 mock。
 
-    The provider type is determined by the ``AI_PROVIDER_TYPE`` environment
-    variable or the ``.env`` file (``os.environ`` wins). Set this to a valid
-    ProviderType (openai, anthropic, google, ollama, moonshot, deepseek) to
-    use a real provider, or MOCK for development.
-
-    Model-config centre first
-    -------------------------
-    界面上新增/切换的模型配置（``src.ai.model_config``）**优先**于 ``.env``：
-    存在已启用的默认模型时，每次调用都按当前配置即时构造实例，因此保存后
-    无需重启即可生效。注册表为空时行为与旧实现逐字节一致（.env + 进程单例）。
-
-    Example:
-        export AI_PROVIDER_TYPE=openai
-        export AI_PROVIDER_KEY=[REDACTED]
+    B23 env 兜底真清（2026-12-21）：``AI_PROVIDER_*`` 不再是运行期
+    凭证/选型来源，只作一次性迁移源——注册表为空且 env 已配置时
+    先迁入注册表再按注册表构造；迁移被跳过、记录已被用户删除或
+    env 未配置时返回 MockProvider（未配置提示，不编造、不拿 env
+    Key 顶上）。
     """
-    global _provider_instance, _provider_cache_key
-
-    # 显式注入的实例（测试与嵌入场景）永远优先，不会被注册表覆盖。
+    global _provider_instance
     if _provider_explicit and _provider_instance is not None:
         return _provider_instance
-
     cfg = _registry_config()
+    if cfg is None:
+        _migrate_env_once()
+        cfg = _registry_config()
     if cfg is not None:
         return provider_from_config(cfg)
-
-    # Get provider type from env var / .env, default to mock (safe, no
-    # fake-key network call; consistent with ProviderFactory.create_provider
-    # and detect_provider_type_from_env, which also default to MOCK).
-    provider_type = _provider_env("AI_PROVIDER_TYPE", ProviderType.MOCK).lower()
-
-    # 非法类型：显式告警 + 抛错，绝不静默降级成 mock（详见 AIProviderConfigError）。
-    if provider_type not in ProviderFactory._providers:
-        message = (
-            f"Invalid AI_PROVIDER_TYPE={provider_type!r}; "
-            f"supported: {', '.join(sorted(ProviderFactory._providers))}. "
-            "Refusing to silently downgrade to mock -- fix the environment variable "
-            "(or configure a model in the console model manager)."
-        )
-        warnings.warn(message, RuntimeWarning, stacklevel=2)
-        logger.error(message)
-        raise AIProviderConfigError(message)
-
-    # Required args for all providers: name and model
-    # Use sensible defaults; override with env vars if needed
-    name = _provider_env("AI_PROVIDER_NAME", "jarvis-assistant")
-    model = _provider_env("AI_PROVIDER_MODEL", "mock-model")
-    api_key = _resolve_provider_api_key(provider_type)
-
-    create_kwargs: Dict[str, Any] = {
-        "name": name,
-        "model": model,
-        "api_key": api_key,
-    }
-
-    # Opt-in timeout override. Slow upstreams (large hosted models behind a
-    # proxy, a busy local runner) need far more than the default; when
-    # the var is unset we keep the class default rather than guessing.
-    timeout_raw = _provider_env("AI_PROVIDER_TIMEOUT", "")
-    if timeout_raw:
-        try:
-            create_kwargs["timeout"] = float(timeout_raw)
-        except ValueError:
-            logger.warning(
-                "invalid AI_PROVIDER_TIMEOUT=%r; using default", timeout_raw
-            )
-
-    first_token_raw = _provider_env("AI_PROVIDER_FIRST_TOKEN_TIMEOUT", "")
-    if first_token_raw:
-        try:
-            create_kwargs["first_token_timeout"] = float(first_token_raw)
-        except ValueError:
-            logger.warning(
-                "invalid AI_PROVIDER_FIRST_TOKEN_TIMEOUT=%r; using default",
-                first_token_raw,
-            )
-
-    # env 兜底实例只在"配置指纹 + env 组成"完全没变时复用；任一模型配置
-    # 写入都会让指纹变化，从而自动重建（不再出现"第一次建实例就永久返回"）。
-    cache_key = _provider_env_cache_key(
-        provider_type, name, model, api_key, timeout_raw, first_token_raw
-    )
     with _provider_cache_lock:
-        if _provider_instance is not None and _provider_cache_key == cache_key:
-            return _provider_instance
-
-        instance = ProviderFactory.create_provider(provider_type, **create_kwargs)
-        if "timeout" in create_kwargs:
-            instance.timeout_source = "env"
-        _provider_instance = instance
-        _provider_cache_key = cache_key
-
-    # Provider info (no key material — not even a prefix: stdout/stderr commonly
-    # end up in CI logs and support bundles).
-    logger.info(
-        "Provider initialized: %s (name=%s, model=%s, key=%s)",
-        provider_type,
-        name,
-        model,
-        "configured" if api_key else "none",
-    )
-    # 默认就是 mock：没有注册表默认模型、也没有配真实 provider 时，聊天
-    # 不会编造回答，只会返回"未配置模型，请先配置模型密钥"（见
-    # MockProvider.generate）。只在新建实例时记一次（实例有缓存），让首启
-    # 排障能直接看到缺口，而不是对着一条"已初始化"的日志以为模型已接通。
-    # 演示模式下不告警：演示本来就是有意的。
-    if provider_type == ProviderType.MOCK and not demo_mode_enabled():
-        logger.warning(
-            "no real model configured (AI_PROVIDER_TYPE=mock, no model "
-            "registry entry); chat will return the model-not-configured "
-            "notice instead of a generated reply -- configure a model key "
-            "in model management"
-        )
-
-    return instance
+        if _provider_instance is None or _provider_explicit:
+            _provider_instance = ProviderFactory.create_provider(
+                ProviderType.MOCK, name="jarvis-assistant",
+                model="mock-model", api_key="[REDACTED]")
+            if not demo_mode_enabled():
+                logger.warning(
+                    "no real model configured (model registry empty); "
+                    "chat will return the model-not-configured notice "
+                    "instead of a generated reply -- configure a model "
+                    "key in model management")
+        return _provider_instance
 
 
 def provider_from_config(cfg: Dict[str, Any]) -> BaseProvider:
@@ -4723,33 +4495,27 @@ def resolve_provider(
     visible_to: Optional[Sequence[str]] = None,
     allow_unowned: bool = False,
     allow_owners: Optional[Sequence[str]] = None,
-    allow_env_fallback: bool = True,
 ) -> BaseProvider:
-    """按模型配置中心解析 provider；未配置或找不到时回退到 ``.env``。
+    """按模型注册表解析 provider（B23：无 env 兜底）。
 
-    每次调用都重新读取配置并构造实例 —— 这就是"保存后立即生效"的实现方式，
-    也刻意**不**复用进程级单例（单例会保留旧密钥/旧模型名）。
-
-    ``visible_to`` 是 Key 归属视角：给定后，指向他人 Key 的显式请求会抛出
-    ``ModelConfigError(403, KEY_OWNER_DENIED)``，绝不静默回退到 ``.env``。
-
-    ``allow_owners`` 在可见之上再加归属收窄（Key 不共用）：显式 ``model_id``
-    指向别人的 Key 时抛出 ``ACCOUNT_KEY_NOT_OWNED``。自动路由与显式选择
-    因此共用同一套归属口径。
-
-    ``allow_env_fallback=False``（成员账号）时，明明有其他模型却都不可见的情况下
-    返回 409，而不是拿机器级 ``.env`` Key 顶上 —— 成员只能用自己的 Key。
-    单账号老部署（``allow_env_fallback=True``）行为不变。
+    每次调用重新读取配置即时构造（保存后立即生效）。注册表为空
+    且 env 已配置时先一次性迁移再解析。``visible_to`` 给定后：
+    指向他人 Key 抛 403；成员（``allow_unowned=False``）无可见
+    模型抛 409，绝不拿机器级 env Key 顶上；根视角空注册表返回
+    诚实 mock（未配置提示）。
     """
     cfg = _registry_config(
-        model_id,
-        visible_to=visible_to,
-        allow_unowned=allow_unowned,
-        allow_owners=allow_owners,
-    )
+        model_id, visible_to=visible_to, allow_unowned=allow_unowned,
+        allow_owners=allow_owners)
+    if cfg is None and model_id is None:
+        _migrate_env_once()
+        cfg = _registry_config(
+            None, visible_to=visible_to, allow_unowned=allow_unowned,
+            allow_owners=allow_owners)
     if cfg is not None:
         return provider_from_config(cfg)
-    if visible_to is not None and (not allow_env_fallback or _has_enabled_models()):
+    if visible_to is not None and (not allow_unowned
+                                   or _has_enabled_models()):
         raise _no_visible_model_error()
     return get_provider()
 
@@ -4809,28 +4575,18 @@ def _registry_config(
 
 def set_provider(provider: BaseProvider) -> None:
     """Set the global provider instance explicitly."""
-    global _provider_instance, _provider_cache_key, _provider_explicit
+    global _provider_instance, _provider_explicit
     with _provider_cache_lock:
         _provider_instance = provider
-        _provider_cache_key = None
         _provider_explicit = True
 
 
 def reset_provider() -> None:
     """Reset the global provider instance."""
-    global _provider_instance, _provider_cache_key, _provider_explicit
+    global _provider_instance, _provider_explicit
     with _provider_cache_lock:
         _provider_instance = None
-        _provider_cache_key = None
         _provider_explicit = False
-
-# Provider type detection helper
-
-
-def detect_provider_type_from_env() -> str:
-    """Detect and return provider type from environment variables."""
-    provider_type = os.environ.get("AI_PROVIDER_TYPE", ProviderType.MOCK)
-    return provider_type
 
 # Structured output utility functions
 
@@ -4939,13 +4695,4 @@ def with_ag2(func):
         provider = get_provider()
         integrator = ProviderFactory.create_integrator(Framework.AG2, provider)
         return integrator.dispatch_task(kwargs.get("agent", "default"), str(kwargs.get("task", "")), **kwargs)
-    return wrapper
-
-
-def with_langgraph(func):
-    """Decorator to wrap functions for LangGraph integration."""
-    def wrapper(*args, **kwargs):
-        provider = get_provider()
-        integrator = ProviderFactory.create_integrator(Framework.LANGGRAPH, provider)
-        return integrator.add_node(kwargs.get("node_name", "default"), func)
     return wrapper

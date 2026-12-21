@@ -25,6 +25,9 @@ from abc import abstractmethod
 from dataclasses import dataclass
 from typing import Any, Dict, List, Optional, TextIO
 
+from src.common.chunking import chunked_batches
+from src.common.http_client import http_request
+
 from .base import PipelineContext, PipelineError, PipelineStage
 
 logger = logging.getLogger(__name__)
@@ -85,11 +88,6 @@ class BaseSink(PipelineStage[Records, Records]):
         self._stats = SinkStats()
         self._is_open = False
         self._buffer: Records = []
-
-    @property
-    def stats(self) -> SinkStats:
-        """Statistics from the most recent write operation."""
-        return self._stats
 
     def process(self, data: Records, context: PipelineContext) -> Records:
         """Write data to the sink and pass it through.
@@ -393,8 +391,7 @@ class DatabaseSink(BaseSink):
             return 0
 
         total_written = 0
-        for i in range(0, len(records), self.batch_size):
-            batch = records[i: i + self.batch_size]
+        for batch in chunked_batches(records, self.batch_size):
             try:
                 written = self._insert_batch(batch)
                 total_written += written
@@ -495,18 +492,9 @@ class APISink(BaseSink):
             raise PipelineError("APISink is not open", stage_name=self.name)
 
         try:
-            import requests
-        except ImportError as e:
-            raise PipelineError(
-                "requests library is required for APISink",
-                stage_name=self.name,
-                original_error=e,
-            ) from e
-
-        try:
             if self.batch_mode:
                 payload = records
-                response = requests.request(
+                response = http_request(
                     method=self.method,
                     url=self.url,
                     headers=self.headers,
@@ -518,14 +506,14 @@ class APISink(BaseSink):
             else:
                 written = 0
                 for record in records:
-                    response = requests.request(
+                    response = http_request(
                         method=self.method,
                         url=self.url,
                         headers=self.headers,
                         json=record,
                         timeout=self.timeout,
                     )
-                    if response.ok:
+                    if response.status_code < 400:
                         written += 1
                     else:
                         self._stats.records_failed += 1
@@ -664,33 +652,11 @@ class ConsoleSink(BaseSink):
         return len(records)
 
     def _print_table(self, records: Records) -> None:
-        """Print records as a simple table."""
+        """Print records as a simple table（单出口 text_table，rich 计宽）。"""
         assert self._stream is not None
-        if not records:
-            print("(empty)", file=self._stream)
-            return
+        from src.common.text_table import render_record_table
 
-        columns = list(records[0].keys())
-        col_widths = {col: len(col) for col in columns}
-
-        for record in records:
-            for col in columns:
-                val_len = len(str(record.get(col, "")))
-                if val_len > col_widths[col]:
-                    col_widths[col] = min(val_len, 50)  # Cap at 50 chars
-
-        # Header
-        header = " | ".join(col.ljust(col_widths[col]) for col in columns)
-        print(header, file=self._stream)
-        print("-" * len(header), file=self._stream)
-
-        # Rows
-        for record in records:
-            row = " | ".join(
-                str(record.get(col, ""))[: col_widths[col]].ljust(col_widths[col])
-                for col in columns
-            )
-            print(row, file=self._stream)
+        print(render_record_table(records), file=self._stream)
 
     def flush(self) -> None:
         """Flush the output stream."""

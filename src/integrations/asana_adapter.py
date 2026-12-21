@@ -8,9 +8,6 @@ due dates, and dependencies.
 
 from __future__ import annotations
 
-import hashlib
-import hmac
-import json
 import time
 from dataclasses import dataclass, field
 from enum import Enum
@@ -23,7 +20,7 @@ from .base_adapter import (
     IntegrationConfig,
     IntegrationError,
     IntegrationStatus,
-    RateLimitError,
+    HmacHexWebhookMixin,
 )
 
 
@@ -196,7 +193,7 @@ class AsanaTag:
     extra: Dict[str, Any] = field(default_factory=dict)
 
 
-class AsanaAdapter(BaseIntegrationAdapter):
+class AsanaAdapter(HmacHexWebhookMixin, BaseIntegrationAdapter):
     """
     Asana integration adapter for Jarvis AI OS.
 
@@ -210,6 +207,8 @@ class AsanaAdapter(BaseIntegrationAdapter):
     - Due dates and dependencies
     - Webhook verification
     """
+
+    _repr_extras = (('user', '_user_name'),)
 
     def __init__(self, config: IntegrationConfig):
         if config.auth_type == AuthType.NONE:
@@ -254,20 +253,8 @@ class AsanaAdapter(BaseIntegrationAdapter):
             self._status = ConnectionStatus.ERROR
             raise self._handle_error(f"Connection error: {e}")
 
-    def disconnect(self) -> bool:
-        self._status = ConnectionStatus.DISCONNECTED
-        self._user_gid = None
-        self._user_name = None
-        self._user_email = None
-        self._workspace_gid = None
-        self._cached_tasks = {}
-        self._cached_projects = {}
-        self._session = None
-        self._logger.info("Disconnected from Asana")
-        return True
-
-    def is_connected(self) -> bool:
-        return self._status == ConnectionStatus.CONNECTED
+    _disconnect_label = 'Asana'
+    _disconnect_resets = {"_user_gid": None, "_user_name": None, "_user_email": None, "_workspace_gid": None, "_cached_tasks": dict, "_cached_projects": dict, "_session": None}
 
     def get_status(self) -> IntegrationStatus:
         return self._build_status({
@@ -279,14 +266,9 @@ class AsanaAdapter(BaseIntegrationAdapter):
             "cached_projects": len(self._cached_projects),
         })
 
-    def test_connection(self) -> bool:
-        try:
-            if not self.is_connected():
-                return False
-            result = self._api_call("users/me")
-            return "data" in result and "gid" in result["data"]
-        except Exception:
-            return False
+    _probe_args = ('users/me',)
+    _probe_path = ('data',)
+    _probe_key = 'gid'
 
     # ------------------------------------------------------------------
     # Tasks
@@ -839,92 +821,48 @@ class AsanaAdapter(BaseIntegrationAdapter):
             for t in tags_data
         ]
 
-    def add_tag_to_task(self, task_gid: str, tag_gid: str) -> bool:
+    def _tag_task(self, action: str, task_gid: str, tag_gid: str) -> bool:
+        """add/remove_tag_to_task 唯一判定（backend-five23）。"""
         self._api_call(
-            f"tasks/{task_gid}/addTag",
+            f"tasks/{task_gid}/{action}",
             data={"data": {"tag": tag_gid}},
             http_method="POST",
         )
         return True
 
+    def add_tag_to_task(self, task_gid: str, tag_gid: str) -> bool:
+        return self._tag_task("addTag", task_gid, tag_gid)
+
     def remove_tag_from_task(self, task_gid: str, tag_gid: str) -> bool:
-        self._api_call(
-            f"tasks/{task_gid}/removeTag",
-            data={"data": {"tag": tag_gid}},
-            http_method="POST",
-        )
-        return True
+        return self._tag_task("removeTag", task_gid, tag_gid)
 
     # ------------------------------------------------------------------
     # Dependencies
     # ------------------------------------------------------------------
 
-    def add_dependency(self, task_gid: str,
-                       depends_on_gid: str) -> bool:
-        """
-        Make a task depend on another task.
-
-        Args:
-            task_gid: The task that depends on another.
-            depends_on_gid: The task that must be completed first.
-
-        Returns:
-            True if dependency was added.
-        """
+    def _set_dependency(self, action: str, task_gid: str,
+                        depends_on_gid: str) -> bool:
+        """add/remove_dependency 唯一判定（backend-five22）。"""
         self._api_call(
-            f"tasks/{task_gid}/addDependencies",
+            f"tasks/{task_gid}/{action}",
             data={"data": {"depends_on": [depends_on_gid]}},
             http_method="POST",
         )
         return True
+
+    def add_dependency(self, task_gid: str,
+                       depends_on_gid: str) -> bool:
+        """Make a task depend on another task. Returns True on success."""
+        return self._set_dependency("addDependencies", task_gid, depends_on_gid)
 
     def remove_dependency(self, task_gid: str,
                           depends_on_gid: str) -> bool:
-        """
-        Remove a task dependency.
-
-        Args:
-            task_gid: The task that depends on another.
-            depends_on_gid: The task dependency to remove.
-
-        Returns:
-            True if dependency was removed.
-        """
-        self._api_call(
-            f"tasks/{task_gid}/removeDependencies",
-            data={"data": {"depends_on": [depends_on_gid]}},
-            http_method="POST",
-        )
-        return True
+        """Remove a task dependency. Returns True on success."""
+        return self._set_dependency("removeDependencies", task_gid, depends_on_gid)
 
     # ------------------------------------------------------------------
     # Webhook verification
     # ------------------------------------------------------------------
-
-    def verify_webhook(self, request_body: str,
-                       x_hook_signature: str,
-                       client_secret: str) -> bool:
-        """
-        Verify an Asana webhook signature.
-
-        Args:
-            request_body: Raw request body.
-            x_hook_signature: X-Hook-Signature header value.
-            client_secret: Webhook client secret.
-
-        Returns:
-            True if the webhook is verified.
-        """
-        # Slack 硬化模式：畸形签名（None/bytes/非ASCII/空）返回 False 不抛异常。
-        if not isinstance(request_body, str) or not isinstance(x_hook_signature, str) or not x_hook_signature or not isinstance(client_secret, str) or not client_secret:
-            return False
-        expected = hmac.new(
-            client_secret.encode("utf-8"),
-            request_body.encode("utf-8"),
-            hashlib.sha256,
-        ).hexdigest()
-        return hmac.compare_digest(
-            x_hook_signature.encode("utf-8"), expected.encode("utf-8"))
 
     # ------------------------------------------------------------------
     # Internal API call helper
@@ -934,72 +872,6 @@ class AsanaAdapter(BaseIntegrationAdapter):
                   params: Optional[Dict[str, Any]] = None,
                   data: Optional[Dict[str, Any]] = None,
                   http_method: str = "GET") -> Dict[str, Any]:
-        self._check_rate_limit()
-        self._mark_request()
-
-        url = self._build_url(path)
-        if params:
-            from urllib.parse import urlencode
-            url = f"{url}?{urlencode(params)}"
-
-        headers = {
-            "Authorization": f"Bearer {self.config.access_token or self.config.api_key or ''}",
-            "Accept": "application/json",
-            "Content-Type": "application/json",
-        }
-
-        body = json.dumps(data) if data else None
-        self._log_request(http_method, url, headers, body)
-
-        try:
-            import urllib.request
-            import urllib.error
-
-            req = urllib.request.Request(
-                url,
-                data=body.encode("utf-8") if body else None,
-                headers=headers,
-                method=http_method,
-            )
-
-            with urllib.request.urlopen(
-                req, timeout=self.config.timeout
-            ) as response:
-                response_body = response.read().decode("utf-8")
-                self._log_response(
-                    http_method, url, response.status, response_body
-                )
-                return json.loads(response_body)
-
-        except urllib.error.HTTPError as e:
-            response_body = e.read().decode("utf-8", errors="replace")
-            self._log_response(http_method, url, e.code, response_body)
-            if e.code == 429:
-                self._rate_limit_hits += 1
-                raise RateLimitError(
-                    "Rate limited by Asana",
-                    retry_after=60,
-                    adapter_name=self.config.name,
-                )
-            if e.code in (401, 403):
-                raise self._handle_error(
-                    "Authentication failed: invalid Asana token",
-                    status_code=e.code,
-                    response_body=response_body,
-                )
-            raise self._handle_error(
-                f"HTTP error {e.code}: {e.reason}",
-                status_code=e.code,
-                response_body=response_body,
-            )
-        except (IntegrationError, RateLimitError):
-            raise
-        except Exception as e:
-            raise self._handle_error(f"Request error: {e}")
-
-    def __repr__(self) -> str:
-        return (
-            f"<AsanaAdapter name={self.config.name} "
-            f"status={self._status.value} "
-            f"user={self._user_name or 'unknown'}>"
-        )
+        return self._path_json_api_call(
+            path, params, data, http_method,
+            label="Asana", rate_limit_retry_after=60)

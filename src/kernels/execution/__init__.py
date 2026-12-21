@@ -13,11 +13,12 @@ Supports parallel execution, retries, checkpoints, and feedback loops.
 - Emit events for traceability
 """
 from __future__ import annotations
-from src.kernels._base import KernelLifecycle, KernelStateError
+from src.kernels._base import Kernel, KernelLifecycle
 
 from dataclasses import dataclass, field
 from datetime import datetime
 from src._time import utc_now
+from src.common.json_codec import json_safe_inputs as _json_safe_inputs
 from enum import Enum
 from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence, Set, Tuple
 import json
@@ -105,20 +106,6 @@ def _with_agent(data: Dict[str, Any], agent_id: Optional[str],
     if run_id:
         data["run_id"] = str(run_id)
     return data
-
-
-def _json_safe_inputs(value: Any) -> Dict[str, Any]:
-    """任务快照会写入 JSON，inputs 必须可序列化；异常值降级为字符串。
-
-    崩溃恢复要靠快照里的 inputs 原样重建任务（重启后拆解器可能给出不同
-    的任务名），因此这里不能把整个快照写成不可序列化而丢失。
-    """
-    if not isinstance(value, dict):
-        return {}
-    try:
-        return json.loads(json.dumps(value, ensure_ascii=False, default=str))
-    except (TypeError, ValueError):
-        return {str(k): str(v) for k, v in value.items()}
 
 
 def task_result_text(value: Any) -> Optional[str]:
@@ -389,7 +376,7 @@ def _record_dedupe_advisory(code: str, capability_id: str = "") -> Dict[str, Any
 class LedgerGateDecision:
     """账本闸门判定结果（执行内核与 L-Core 直路由共用）。
 
-    ``ActionExecutor``（经 ``ExecutionEngine``）和 ``LCore.handle_intent``（直接
+    ``ActionExecutor``（经 ``ExecutionEngine``，直接
     ``ToolRouter.execute``）都必须在**真正产生副作用之前**调用
     :func:`evaluate_ledger_gate`，避免两条路径的判定分叉：一条拒绝、另一条放行。
     """
@@ -1393,7 +1380,7 @@ class ActionExecutor:
                 # 硬副作用能力（外发/外部写/写持久记忆/启动外部可见服务/消耗额度）
                 # 重放无法撤销，必须在执行前拒绝；只读与可安全重入能力照常放行，
                 # 但留一条健康/就绪面可见的告警（不阻断）。
-                # 判定抽到 ``evaluate_ledger_gate``：``LCore.handle_intent`` 也走
+                # 判定抽到 ``evaluate_ledger_gate``：直路由也走
                 # 同一个函数，避免一条路径拒绝、另一条路径放行。
                 gate = evaluate_ledger_gate(
                     action.capability_id,
@@ -1751,7 +1738,7 @@ class ActionExecutor:
     ) -> None:
         """Write the side-effect outcome into the ledger (or keep it unknown).
 
-        结清规则本身抽到 :func:`settle_idempotency`，与 ``LCore.handle_intent``
+        结清规则本身抽到 :func:`settle_idempotency`，与直路由
         共用：只读/可重入路径不走账本，但一旦走了，两条路径的「成功落账 /
         明确失败释放 / 超时保留占坑」必须完全一致。
         """
@@ -2065,7 +2052,7 @@ class Verifier:
         return None
 
 
-class ExecutionEngine:
+class ExecutionEngine(Kernel):
     """Main execution engine orchestrating the full pipeline."""
     lifecycle: KernelLifecycle = KernelLifecycle.UNINITIALIZED
 
@@ -3234,22 +3221,6 @@ class ExecutionEngine:
         }
         ctx.checkpoints.append(checkpoint)
         return checkpoint
-
-    def initialize(self) -> None:
-        self.lifecycle = KernelLifecycle.READY
-
-    def shutdown(self) -> None:
-        self.lifecycle = KernelLifecycle.STOPPED
-
-    def pause(self) -> None:
-        if self.lifecycle not in (KernelLifecycle.READY, KernelLifecycle.UNINITIALIZED):
-            raise KernelStateError(f"cannot pause from {self.lifecycle}")
-        self.lifecycle = KernelLifecycle.PAUSED
-
-    def resume(self) -> None:
-        if self.lifecycle is not KernelLifecycle.PAUSED:
-            raise KernelStateError(f"cannot resume from {self.lifecycle}")
-        self.lifecycle = KernelLifecycle.READY
 
 
 # Convenience functions

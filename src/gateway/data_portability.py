@@ -25,7 +25,6 @@ import io
 import json
 import logging
 import os
-import re
 import uuid
 import zipfile
 from datetime import datetime, timezone
@@ -42,13 +41,17 @@ from .account_context import (
     require_write_account_principal,
 )
 from .display import UserReadableHTTPException
+from functools import partial
+from src.common.safe_name import safe_file_name
+from src._time import utc_now_iso as _now_iso
+from src.common.csv_guard import csv_safe_cell as _csv_cell
 
 logger = logging.getLogger(__name__)
 
 #: 网关启动时自带的种子员工：属于基础设施，不属于"我的数据"。
 _SEED_EMPLOYEE_NAME = "jarvis-default"
 
-accounts_router = APIRouter(prefix="/v1/accounts", tags=["accounts"])
+accounts_router = APIRouter(prefix="/v1/accounts", tags=["accounts"], deprecated=True)
 chat_router = APIRouter(prefix="/v1/chat", tags=["chat"])
 knowledge_router = APIRouter(prefix="/v1/knowledge", tags=["knowledge"])
 memory_router = APIRouter(prefix="/v1/memory", tags=["memory"])
@@ -56,19 +59,6 @@ memory_router = APIRouter(prefix="/v1/memory", tags=["memory"])
 #: 单文件与工作区产物的体积上限：个人导出宁可跳过并如实写进清单，也不失败。
 MAX_FILE_BYTES = 64 * 1024 * 1024
 MAX_FILES_BYTES = 64 * 1024 * 1024
-
-_SAFE_NAME = re.compile(r"[^0-9A-Za-z_\u4e00-\u9fff.-]+")
-_WINDOWS_RESERVED = {
-    "CON", "PRN", "AUX", "NUL",
-    *(f"COM{index}" for index in range(1, 10)),
-    *(f"LPT{index}" for index in range(1, 10)),
-}
-
-
-def _now_iso() -> str:
-    from src._time import utc_now
-
-    return utc_now().isoformat()
 
 
 def _iso_from_epoch(value: Any) -> str:
@@ -81,19 +71,7 @@ def _iso_from_epoch(value: Any) -> str:
     return datetime.fromtimestamp(stamp, timezone.utc).replace(tzinfo=None).isoformat()
 
 
-def _safe_name(value: Any, fallback: str = "item") -> str:
-    name = _SAFE_NAME.sub("-", str(value or "").strip()).strip(".-")
-    name = name[:120] or fallback
-    if name.split(".")[0].upper() in _WINDOWS_RESERVED:
-        name = f"_{name}"
-    return name
-
-
-def _csv_cell(value: Any) -> Any:
-    """防 CSV 公式注入：以 = + - @ 开头的文本在 Excel 里会被当公式执行。"""
-    if isinstance(value, str) and value[:1] in ("=", "+", "-", "@", "\t", "\r"):
-        return "'" + value
-    return value
+_safe_name = partial(safe_file_name, guard_windows_reserved=True)
 
 
 def _json_bytes(payload: Any) -> bytes:
@@ -157,6 +135,25 @@ def collect_conversations(context: AccountContext) -> Tuple[List[Dict[str, Any]]
     files: List[Dict[str, Any]] = []
     total = 0
     for session_id in sessions:
+        # Space 成员门（backend-five23）：会话注册表 space_id/归属
+        # 员工绑定甲 Space 且本人已被移出时，会话全文不进导出。
+        from .space_guard import (agent_space_member_ok,
+                                  entity_space_member_ok)
+
+        is_root = bool(context.is_root or context.standalone)
+        try:
+            registry = _conversation_store().get_chat_session(
+                session_id, owner_principal=context.principal)
+        except Exception:  # noqa: BLE001 - 注册表读不到按无绑定旧口径
+            registry = None
+        if registry and not (
+                entity_space_member_ok(
+                    context.principal, registry.get("space_id"),
+                    is_root=is_root)
+                and agent_space_member_ok(
+                    context.principal, registry.get("agent_id"),
+                    is_root=is_root)):
+            continue
         turns = _load_own_session(session_id, context.principal)
         if not turns:
             continue
@@ -178,8 +175,16 @@ def collect_conversations(context: AccountContext) -> Tuple[List[Dict[str, Any]]
 
 def collect_memories(principal: str) -> List[Dict[str, Any]]:
     from .account_memory import _query_entries
+    from .space_guard import entity_space_member_ok, principal_is_root
 
-    return _query_entries((principal,), "")
+    # Space 成员门（backend-five23）：被移出成员名下甲 Space 记忆
+    # 不进个人导出；root/legacy 口径不变。
+    is_root = principal_is_root(principal)
+    return [
+        entry for entry in _query_entries((principal,), "")
+        if entity_space_member_ok(principal, entry.get("space_id"),
+                                  is_root=is_root)
+    ]
 
 
 def _memory_markdown(principal: str, entries: List[Dict[str, Any]]) -> str:
@@ -334,6 +339,14 @@ def collect_bots(context: AccountContext) -> List[Dict[str, Any]]:
         owner = str(bot.get("owner_account_id") or bot.get("owner") or "")
         if owner and owner != context.principal:
             continue
+        # Space 成员门（backend-five23，space_guard 单权威）：
+        # 被移出成员名下甲 Space Bot 配置不进个人导出。
+        from .space_guard import agent_space_member_ok
+
+        if not agent_space_member_ok(
+                context.principal, bot.get("id"),
+                is_root=bool(context.is_root or context.standalone)):
+            continue
         cleaned.append({
             key: value for key, value in bot.items()
             if key not in ("avatar", "avatar_data", "last_message")
@@ -370,6 +383,15 @@ def collect_enterprise_knowledge(
             total = int(page.get("total") or 0)
             for row in rows:
                 if str(row.get("owner_account_id") or "") != context.principal:
+                    continue
+                # Space 成员门（backend-five23）：被移出成员名下甲
+                # Space 企业文档全文不进个人导出。
+                from .space_guard import entity_space_member_ok
+
+                if not entity_space_member_ok(
+                        context.principal, row.get("space_id"),
+                        is_root=bool(context.is_root
+                                     or context.standalone)):
                     continue
                 detail = enterprise_service.get_document(
                     viewer, str(row.get("id") or ""), include_text=True
@@ -494,6 +516,8 @@ def export_knowledge(
     context: AccountContext, service: Optional[Any] = None
 ) -> Tuple[List[Dict[str, Any]], Dict[str, Any]]:
     """把当前账号的文档还原成**文本**（chunk 拼接），可再次 ingest。"""
+    from .space_guard import entity_space_member_ok, principal_is_root
+
     if service is None:
         from src.knowledge.documents import get_knowledge_service
 
@@ -508,6 +532,12 @@ def export_knowledge(
         for row in rows:
             document_id = str(row.get("document_id") or "")
             if not document_id:
+                continue
+            # Space 成员门（backend-five23）：自有甲 Space 文档在
+            # 被移出后不进个人导出；§5 授权共享文档走显式授权口径。
+            if not entity_space_member_ok(
+                    context.principal, row.get("space_id"),
+                    is_root=bool(context.is_root or context.standalone)):
                 continue
             chunks = service.document_chunks(document_id, scope=scope).get("chunks") or []
             texts = [str(chunk.get("text") or "") for chunk in chunks]
@@ -572,6 +602,18 @@ def export_knowledge(
                     ):
                         continue
                     if (owner, bare_id) in seen:
+                        continue
+                    # Space 成员门（backend-five25）：授权共享不越
+                    # Space——space-bound 文档须授权方与被授权方
+                    # 导出时同为该 Space 成员（被移出任一方即不进
+                    # 包，撤销/过期沿 active_grants_for）；root
+                    # 被授权不限域、legacy 文档沿授权口径不变。
+                    if not (context.is_root or context.standalone) and not (
+                            entity_space_member_ok(
+                                context.principal, row.get("space_id"))
+                            and entity_space_member_ok(
+                                owner, row.get("space_id"),
+                                is_root=principal_is_root(owner))):
                         continue
                     chunks = service.document_chunks(
                         document_id, scope=owner_scope
@@ -796,7 +838,11 @@ def collect_workspace_files(context: AccountContext) -> Tuple[List[Dict[str, Any
     from .ai_management import AIStateManager
 
     root = workspace_root()
-    index = AIStateManager().artifact_owner_index()
+    manager = AIStateManager()
+    index = manager.artifact_owner_index()
+    # 产物 Space 门（backend-five24）：引用 goal 指派 space-bound
+    # 员工时被移出成员不带走；root 本人导出不限域。
+    goal_index = {} if context.is_root else manager.artifact_goal_index()
     entries: List[Dict[str, Any]] = []
     skipped: List[str] = []
     # 跳过原因与 skipped 同步记录（路径 + 原因），供清单如实说明；他人的
@@ -823,6 +869,12 @@ def collect_workspace_files(context: AccountContext) -> Tuple[List[Dict[str, Any
             # 的数据内容，E11 §5 第 8 条）。
             if context.principal not in owners:
                 continue
+            if not context.is_root:
+                from .space_guard import artifact_goals_space_member_ok
+
+                if not artifact_goals_space_member_ok(
+                        context.principal, goal_index.get(rel)):
+                    continue
             try:
                 stat = os.stat(absolute)
             except OSError:

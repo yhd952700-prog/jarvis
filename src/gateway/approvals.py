@@ -17,9 +17,11 @@ from typing import Any, Callable, Dict, List, Optional
 from fastapi import APIRouter, Body, Depends, Header, HTTPException, Query
 from pydantic import BaseModel, Field
 
+from src._time import epoch_local_text_or_none
 from src.workflow.engine import get_workflow_runtime
 from .idempotency import idempotent_response
 from src.workflow.store import (
+    APPROVAL_STATUSES,
     TERMINAL_APPROVAL_STATUSES,
     get_workflow_store,
     new_approval_id,
@@ -157,6 +159,13 @@ class DecisionRequest(BaseModel):
     comment: str = Field(default="", max_length=1000)
 
 
+class DisposeRequest(BaseModel):
+    """删除/失效请求：reason 进审计；space_id 给定时作 Space 断言门。"""
+
+    reason: str = Field(default="", max_length=1000)
+    space_id: Optional[str] = Field(default=None, max_length=200)
+
+
 class CardRequest(BaseModel):
     """危险动作确认卡的创建请求（模块级：FastAPI 要在模块全局解析到它）。"""
 
@@ -200,18 +209,104 @@ def _is_root(viewer: Any) -> bool:
     return bool(real is not None and real.is_root)
 
 
-def pending_approval_count(owners: Optional[List[str]]) -> int:
+def require_root_principal(viewer: Any, message: str) -> str:
+    """Owner-only 403 判定唯一权威（backend-five21）。
+
+    channels/mcp/plans/routines/teach/vault 此前各复制一份
+    ``_require_root``/``_require_owner``；文案由调用方绑定，
+    code/status/判定只此一处。返回 root principal。
+    """
+    if not _is_root(viewer):
+        raise HTTPException(
+            status_code=403,
+            detail={"code": "not_owner", "message": message},
+        )
+    return _principal(viewer)
+
+
+def approval_audit_event(
+    action: str,
+    *,
+    principal_id: str,
+    outcome: str,
+    details: Dict[str, Any],
+    correlation_id: str,
+) -> Dict[str, Any]:
+    """Write an approval-lifecycle audit event; return whether it landed.
+
+    Delegates to the engine's fail-closed ``_audit`` (Phase 1 item 2):
+    transient failures are retried with backoff, an ultimate failure is
+    escalated to the durable alert file + an ERROR log, and the result
+    is returned — never a warning-only swallow. Card creation is
+    fail-closed on this return value (audit first, card second); the
+    decision path is fail-closed inside ``apply_approval_decision``.
+    approvals_center 的同名委托此前逐字复制（其调用方不看返回值，
+    语义不变），backend-five21 收此唯一权威。
+    """
+    from src.workflow.engine import _audit as _workflow_audit
+
+    return _workflow_audit(
+        action,
+        principal_id=principal_id,
+        outcome=outcome,
+        details=details,
+        correlation_id=correlation_id,
+    )
+
+
+def approval_space_gate_visible(
+    approval: Dict[str, Any], viewer: Any = None,
+    owners: Optional[List[str]] = None,
+) -> bool:
+    """workflow 审批 Space 门（唯一判定，中心与本面共用）。
+
+    带 space_id 的单仅该 Space 成员可见/可决——owner/approver 命中
+    不放行跨 Space（Space 后加最终负测）；非 root 祖先账号也不得
+    借下属 membership 放行（第十三批：membership 判定只喂
+    ``space_guard.viewer_space_principals`` 单权威集合，owners 子树
+    只作账号归属过滤）。root 与内部调用（owners=None 且无 viewer）
+    全见；无 space 的 legacy 单沿既有 owner 口径，本门不放宽也
+    不收窄。membership 判定复用
+    ``src.ai.approval.approval_space_visible`` 唯一实现。
+    """
+    if _is_root(viewer):
+        return True
+    if owners is None:
+        owners = _owners_for(viewer)
+    if owners is None:
+        return True
+    space_id = str(approval.get("space_id") or "").strip()
+    if not space_id:
+        return True
+    from src.ai.approval import approval_space_visible
+    from .space_guard import viewer_space_principals
+
+    return approval_space_visible(
+        space_id, viewer_space_principals(viewer, owners))
+
+
+def filter_approvals_space_gate(
+    rows: List[Dict[str, Any]], viewer: Any = None,
+    owners: Optional[List[str]] = None,
+) -> List[Dict[str, Any]]:
+    return [row for row in rows
+            if approval_space_gate_visible(row, viewer, owners)]
+
+
+def pending_approval_count(
+    owners: Optional[List[str]], viewer: Any = None,
+) -> int:
     """待批计数（F1 角标真值）：与 ``GET /v1/approvals/summary`` 同一查询口径。
 
     唯一实现处：``get_workflow_store().list_approvals(status="pending",
-    owners=owners, limit=200)`` 的条数。summary 端点与 a2a 通知聚合面
-    都只准调用本函数，不许另写一份 SQL/查询口径。
+    owners=owners, limit=200)`` 经 Space 门过滤后的条数（计数不泄漏
+    跨 Space 单存在）。summary 端点、审批中心与 a2a 通知聚合面都只准
+    调用本函数，不许另写一份 SQL/查询口径。
     """
-    return len(
-        get_workflow_store().list_approvals(
-            status="pending", owners=owners, limit=200
-        )
+    rows = get_workflow_store().list_approvals(
+        status="pending", owners=owners, limit=200
     )
+    return len(filter_approvals_space_gate(rows, viewer, owners))
 
 
 def _stamp(item: Dict[str, Any]) -> Dict[str, Any]:
@@ -235,7 +330,7 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
         owners = _owners_for(viewer)
         if approval is None or (
             owners is not None and approval.get("owner_account_id") not in owners
-        ):
+        ) or not approval_space_gate_visible(approval, viewer, owners):
             raise HTTPException(
                 status_code=404,
                 detail={"code": "approval_not_found", "message": f"审批不存在：{approval_id}"},
@@ -245,6 +340,8 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
     def _can_decide(approval: Dict[str, Any], viewer: Any) -> bool:
         if _is_root(viewer):
             return True
+        if not approval_space_gate_visible(approval, viewer):
+            return False
         principal = _principal(viewer)
         if not principal:
             return False
@@ -282,8 +379,10 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
     @router.get("/summary")
     def approval_summary(viewer: Any = Depends(dependency)) -> Dict[str, Any]:
         owners = _owners_for(viewer)
-        pending_count = pending_approval_count(owners)
-        pending = _store().list_approvals(status="pending", owners=owners, limit=200)
+        pending_count = pending_approval_count(owners, viewer)
+        pending = filter_approvals_space_gate(
+            _store().list_approvals(status="pending", owners=owners, limit=200),
+            viewer, owners)
         now = time.time()
         overdue = 0
         soon = 0
@@ -296,7 +395,16 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
                 overdue += 1
             elif remaining <= 300:
                 soon += 1
-        return {"pending": pending_count, "overdue": overdue, "due_within_5m": soon}
+        # by_status 与 pending 同过 Space 门：跨 Space 卡计数也不泄漏。
+        by_status = {
+            status: len(filter_approvals_space_gate(
+                _store().list_approvals(
+                    status=status, owners=owners, limit=1000),
+                viewer, owners))
+            for status in APPROVAL_STATUSES
+        }
+        return {"pending": pending_count, "overdue": overdue,
+                "due_within_5m": soon, "by_status": by_status}
 
     @router.get("")
     def list_approvals(
@@ -312,13 +420,12 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
                 _runtime().expire_overdue()
             except Exception:  # noqa: BLE001 - 过期扫描失败不阻断查看
                 logger.exception("expire approvals before list failed")
-        approvals = _store().list_approvals(
-            status=status,
-            owners=_owners_for(viewer),
-            run_id=run_id,
-            limit=limit,
-            offset=offset,
-        )
+        owners = _owners_for(viewer)
+        approvals = filter_approvals_space_gate(
+            _store().list_approvals(
+                status=status, owners=owners, run_id=run_id,
+                limit=limit + offset, offset=0),
+            viewer, owners)[offset:offset + limit]
         return {"approvals": [_enrich(item) for item in approvals]}
 
     @router.get("/{approval_id}")
@@ -335,32 +442,7 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
 
     # ── 危险动作确认卡（任务 4）─────────────────────────────────
 
-    def _audit_event(
-        action: str,
-        *,
-        principal_id: str,
-        outcome: str,
-        details: Dict[str, Any],
-        correlation_id: str,
-    ) -> Dict[str, Any]:
-        """Write an approval-lifecycle audit event; return whether it landed.
-
-        Delegates to the engine's fail-closed ``_audit`` (Phase 1 item 2):
-        transient failures are retried with backoff, an ultimate failure is
-        escalated to the durable alert file + an ERROR log, and the result
-        is returned — never a warning-only swallow. Card creation is
-        fail-closed on this return value (audit first, card second); the
-        decision path is fail-closed inside ``apply_approval_decision``.
-        """
-        from src.workflow.engine import _audit as _workflow_audit
-
-        return _workflow_audit(
-            action,
-            principal_id=principal_id,
-            outcome=outcome,
-            details=details,
-            correlation_id=correlation_id,
-        )
+    _audit_event = approval_audit_event
 
     @router.post("/cards", status_code=201)
     def create_action_card(
@@ -500,15 +582,7 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
             )
         return trail
 
-    def _text_time(value: Any) -> Optional[str]:
-        if value in (None, ""):
-            return None
-        try:
-            from datetime import datetime
-
-            return datetime.fromtimestamp(float(value)).strftime("%Y-%m-%d %H:%M:%S")
-        except (TypeError, ValueError, OSError):
-            return None
+    _text_time = epoch_local_text_or_none
 
     # ── 通过 / 拒绝 ─────────────────────────────────────────
 
@@ -594,5 +668,139 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
             "approval": item,
             "audit_receipt": (result.get("audit") or {}).get("receipt"),
         }
+
+    # ── 删除 / 失效（第三批分片 C）────────────────────────────
+    # 唯一实现处：approvals_center 是决定聚合面，不复制处置逻辑。
+    # 处置权 = 卡 owner 本人或 root；approver 只能决定、不能销毁
+    # 待办（403）；他人/跨 Space 与不存在同形 404。审计先行
+    # fail-closed（同 card_created）：审计写不进去就不动状态。
+    # 已决定卡、run/plan 绑定卡由 store 门 409（见
+    # WorkflowStore._disposable_approval_row）。
+
+    def _dispose(
+        approval_id: str,
+        *,
+        action: str,
+        payload: Optional[DisposeRequest],
+        space_id: Optional[str],
+        viewer: Any,
+    ) -> Dict[str, Any]:
+        principal = _principal(viewer)
+        if not principal:
+            raise HTTPException(
+                status_code=403,
+                detail={"code": "approval_actor_required",
+                        "message": "删除/失效审批必须有明确操作者"},
+            )
+        approval = _require_approval(approval_id, viewer)
+        asserted_space = space_id
+        if asserted_space is None and payload is not None:
+            asserted_space = payload.space_id
+        if asserted_space is not None and str(
+                approval.get("space_id") or "") != str(asserted_space or ""):
+            raise HTTPException(
+                status_code=404,
+                detail={"code": "approval_not_found",
+                        "message": f"审批不存在：{approval_id}"},
+            )
+        if not _is_root(viewer) and principal != str(
+                approval.get("owner_account_id") or ""):
+            raise HTTPException(
+                status_code=403,
+                detail={"code": "not_approval_owner",
+                        "message": "只有审批归属人能删除或失效这张卡"},
+            )
+        # 预检门（与 store 事务内复核同口径）：已决定/run/plan 绑定
+        # 在写审计前就 409，不留孤儿审计事件；竞态窗口由 store
+        # pending 谓词原子裁决。
+        if approval["status"] != "pending":
+            raise HTTPException(
+                status_code=409,
+                detail={"code": "approval_already_decided",
+                        "message": f"该审批已是 {approval['status']}，"
+                        "不能删除或失效"},
+            )
+        if str(approval.get("run_id") or ""):
+            raise HTTPException(
+                status_code=409,
+                detail={"code": "approval_bound_to_run",
+                        "message": "该审批绑定工作流运行，不能单独删除"
+                                   "或失效；请取消运行"},
+            )
+        if str(approval.get("kind") or "") == "plan":
+            raise HTTPException(
+                status_code=409,
+                detail={"code": "approval_bound_to_plan",
+                        "message": "该审批绑定计划，不能单独删除或失效；"
+                                   "请处理计划本身"},
+            )
+        reason = ((payload.reason if payload else "") or "").strip()
+        audit = _audit_event(
+            f"workflow.approval.card_{action}",
+            principal_id=principal,
+            outcome="success",
+            details={
+                "approval_id": approval_id,
+                "kind": approval.get("kind", ""),
+                "ref_id": approval.get("ref_id", ""),
+                "space_id": approval.get("space_id", ""),
+                "owner_account_id": approval.get("owner_account_id", ""),
+                "reason": reason,
+            },
+            correlation_id=approval_id,
+        )
+        if not audit["ok"]:
+            raise HTTPException(
+                status_code=503,
+                detail={"code": "audit_unavailable",
+                        "message": "审批未处置：审计事件写失败"
+                                   f"（{audit['error']}），请稍后重试。"},
+            )
+        owners = _owners_for(viewer)
+        try:
+            if action == "deleted":
+                snapshot = _store().delete_approval(
+                    approval_id, actor=principal, owners=owners,
+                    space_id=asserted_space, reason=reason)
+                return {"deleted": True, "approval_id": approval_id,
+                        "kind": snapshot.get("kind", ""),
+                        "ref_id": snapshot.get("ref_id", ""),
+                        "audit_receipt": audit.get("receipt")}
+            updated = _store().invalidate_approval(
+                approval_id, actor=principal, owners=owners,
+                space_id=asserted_space, reason=reason)
+        except Exception as exc:  # noqa: BLE001 - store 门原样上抛
+            raise HTTPException(
+                status_code=int(getattr(exc, "status_code", 500) or 500),
+                detail={
+                    "code": str(getattr(exc, "code", "approval_failed")
+                                or "approval_failed"),
+                    "message": str(getattr(exc, "message", "") or exc),
+                },
+            )
+        return {"approval": _enrich(updated),
+                "audit_receipt": audit.get("receipt")}
+
+    @router.delete("/{approval_id}")
+    def delete_approval(
+        approval_id: str,
+        payload: Optional[DisposeRequest] = Body(default=None),
+        space_id: Optional[str] = Query(default=None),
+        viewer: Any = Depends(dependency),
+    ) -> Dict[str, Any]:
+        """真删除 pending 卡（审计先行；已决定/run/plan 绑定 409）。"""
+        return _dispose(approval_id, action="deleted", payload=payload,
+                        space_id=space_id, viewer=viewer)
+
+    @router.post("/{approval_id}/invalidate")
+    def invalidate_approval(
+        approval_id: str,
+        payload: Optional[DisposeRequest] = Body(default=None),
+        space_id: Optional[str] = Query(default=None),
+        viewer: Any = Depends(dependency),
+    ) -> Dict[str, Any]:
+        """失效 pending 卡 → 终态 invalidated（记录保留、决定 409）。"""
+        return _dispose(approval_id, action="invalidated", payload=payload,
+                        space_id=space_id, viewer=viewer)
 
     return router

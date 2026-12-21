@@ -24,16 +24,19 @@ DB 路径：env ``JARVIS_MODEL_HUB_DB`` 优先，否则经
 
 from __future__ import annotations
 
-import json
 import os
 import sqlite3
 import threading
 from contextlib import contextmanager
-from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, Iterator, List, Optional
 
-from src.common.data_paths import repo_root, resolve_store_path
+from src._time import utc_now_iso_aware as utc_now_iso
+from src.common.data_paths import hidden_repo_store_path
+from src.common.json_codec import dumps_json
+from src.common.json_codec import loads_or as _loads
+from src.common.close_context import CloseContextMixin
+from src.common.sqlite_store import SqliteCloseMixin
 
 DB_ENV_VAR = "JARVIS_MODEL_HUB_DB"
 DB_FILENAME = "model_hub.db"
@@ -41,15 +44,7 @@ DB_FILENAME = "model_hub.db"
 
 def default_db_path() -> str:
     """解析 Model Hub DB 路径：JARVIS_MODEL_HUB_DB > JARVIS_DATA_DIR > 仓库根。"""
-    return resolve_store_path(
-        DB_FILENAME,
-        repo_root() / f".jarvis_{DB_FILENAME}",
-        env_var=DB_ENV_VAR,
-    )
-
-
-def utc_now_iso() -> str:
-    return datetime.now(timezone.utc).isoformat()
+    return hidden_repo_store_path(DB_FILENAME, env_var=DB_ENV_VAR)
 
 
 _SCHEMA = """
@@ -94,7 +89,7 @@ CREATE TABLE IF NOT EXISTS models (
     pricing            TEXT,
     enabled            INTEGER NOT NULL DEFAULT 1,
     source             TEXT NOT NULL DEFAULT 'manual'
-                       CHECK (source IN ('discovered', 'manual', 'subscription')),
+                       CHECK (source IN ('discovered', 'manual', 'subscription', 'local_weights')),
     created_at         TEXT NOT NULL,
     updated_at         TEXT NOT NULL,
     UNIQUE (provider_id, upstream_model_id)
@@ -151,15 +146,6 @@ _BINDING_COLS = (
 )
 
 
-def _loads(value: Optional[str], default: Any) -> Any:
-    if value is None:
-        return default
-    try:
-        return json.loads(value)
-    except (TypeError, ValueError):
-        return default
-
-
 def _provider_row(row: sqlite3.Row) -> Dict[str, Any]:
     d = dict(row)
     d["is_mock"] = bool(d["is_mock"])
@@ -188,7 +174,7 @@ def _binding_row(row: sqlite3.Row) -> Dict[str, Any]:
     return d
 
 
-class ModelHubStore:
+class ModelHubStore(SqliteCloseMixin, CloseContextMixin):
     """SQLite 实体存取。线程安全（单连接 + 锁串行化）。"""
 
     def __init__(self, db_path: Optional[str] = None) -> None:
@@ -229,18 +215,31 @@ class ModelHubStore:
                 self._conn.execute(
                     "ALTER TABLE global_default "
                     "ADD COLUMN fallback_model_pk TEXT")
+            # 本地权重来源迁移（global29B）：旧库 models.source CHECK
+            # 不含 local_weights 时重建表保数据（备份先行、幂等）。
+            row = self._conn.execute(
+                "SELECT sql FROM sqlite_master WHERE type='table' "
+                "AND name='models'").fetchone()
+            if row and "local_weights" not in (row[0] or ""):
+                if self.db_path != ":memory:":
+                    import shutil
+                    backup = f"{self.db_path}.pre-local-weights.bak"
+                    if not os.path.exists(backup):
+                        self._conn.commit()
+                        shutil.copyfile(self.db_path, backup)
+                self._conn.execute("PRAGMA foreign_keys = OFF")
+                self._conn.execute(
+                    "ALTER TABLE models RENAME TO models_pre_local_weights")
+                self._conn.executescript(_SCHEMA)
+                cols = ", ".join(_MODEL_COLS)
+                self._conn.execute(
+                    f"INSERT INTO models ({cols}) "
+                    f"SELECT {cols} FROM models_pre_local_weights")
+                self._conn.execute("DROP TABLE models_pre_local_weights")
+                self._conn.execute("PRAGMA foreign_keys = ON")
             self._conn.commit()
 
     # ------------------------------------------------------------------ #
-    def close(self) -> None:
-        with self._lock:
-            self._conn.close()
-
-    def __enter__(self) -> "ModelHubStore":
-        return self
-
-    def __exit__(self, *exc: Any) -> None:
-        self.close()
 
     @contextmanager
     def transaction(self) -> Iterator[None]:
@@ -267,8 +266,8 @@ class ModelHubStore:
             row["provider_id"], row["display_name"], row["adapter_type"],
             row["protocol"], row.get("base_url"), row["auth_kind"],
             1 if row.get("is_mock") else 0, row.get("status", "not_connected"),
-            json.dumps(row["oauth_config"]) if row.get("oauth_config") is not None else None,
-            json.dumps(row["last_error"]) if row.get("last_error") is not None else None,
+            dumps_json(row["oauth_config"]) if row.get("oauth_config") is not None else None,
+            dumps_json(row["last_error"]) if row.get("last_error") is not None else None,
             row["created_at"], row["updated_at"],
         )
         self._execute(
@@ -278,46 +277,82 @@ class ModelHubStore:
         )
         return self.get_provider(row["provider_id"])  # type: ignore[return-value]
 
-    def get_provider(self, provider_id: str) -> Optional[Dict[str, Any]]:
+    def _get_row(self, table: str, column: str, value: str, row_fn):
+        """get_provider/account/model/binding 唯一判定（backend-five22）：
+        表名/列名只来自内部常量绑定。"""
         with self._lock:
             row = self._conn.execute(
-                "SELECT * FROM providers WHERE provider_id = ?", (provider_id,)
+                f"SELECT * FROM {table} WHERE {column} = ?", (value,)
             ).fetchone()
-        return _provider_row(row) if row else None
+        return row_fn(row) if row else None
 
-    def list_providers(self) -> List[Dict[str, Any]]:
+    def _list_rows(self, table, order, row_fn, where_col=None, where_value=None):
+        """list_* 唯一判定（backend-five23）：表名/列名/排序只来自
+        内部常量绑定；where_value 非 None 才过滤（空串也过滤，
+        与旧 list_accounts/models 口径一致）。"""
         with self._lock:
-            rows = self._conn.execute(
-                "SELECT * FROM providers ORDER BY created_at, provider_id"
-            ).fetchall()
-        return [_provider_row(r) for r in rows]
+            if where_col is None or where_value is None:
+                rows = self._conn.execute(
+                    f"SELECT * FROM {table} ORDER BY {order}").fetchall()
+            else:
+                rows = self._conn.execute(
+                    f"SELECT * FROM {table} WHERE {where_col} = ? "
+                    f"ORDER BY {order}", (where_value,)).fetchall()
+        return [row_fn(r) for r in rows]
 
-    def update_provider(self, provider_id: str, fields: Dict[str, Any]) -> Optional[Dict[str, Any]]:
-        allowed = {c for c in _PROVIDER_COLS if c not in ("provider_id", "created_at")}
+    def _delete_row(self, table, column, value) -> bool:
+        """delete_* 唯一判定（backend-five23）。"""
+        cur = self._execute(
+            f"DELETE FROM {table} WHERE {column} = ?", (value,))
+        return cur.rowcount > 0
+
+    def _update_row(self, table, pk_col, pk, fields, cols, exclude,
+                    json_fields, bool_fields, getter):
+        """update_* 唯一判定（backend-five23）：provider/account/
+        model 此前三份复制——白名单列外忽略、JSON 列 dumps（None
+        保留）、bool 列转 0/1、无可更新字段回当前行。"""
+        allowed = {c for c in cols if c not in exclude}
         sets, params = [], []
         for key, value in fields.items():
             if key not in allowed:
                 continue
-            if key in ("oauth_config", "last_error"):
-                value = json.dumps(value) if value is not None else None
-            elif key == "is_mock":
+            if key in json_fields:
+                value = dumps_json(value) if value is not None else None
+            elif key in bool_fields:
                 value = 1 if value else 0
             sets.append(f"{key} = ?")
             params.append(value)
         if not sets:
-            return self.get_provider(provider_id)
-        params.append(provider_id)
+            return getter(pk)
+        params.append(pk)
         self._execute(
-            f"UPDATE providers SET {', '.join(sets)} WHERE provider_id = ?",
-            tuple(params),
-        )
-        return self.get_provider(provider_id)
+            f"UPDATE {table} SET {', '.join(sets)} WHERE {pk_col} = ?",
+            tuple(params))
+        return getter(pk)
+
+    def _global_pk(self, column):
+        """get_global_default/fallback_pk 唯一判定（backend-five23）。"""
+        with self._lock:
+            row = self._conn.execute(
+                f"SELECT {column} FROM global_default WHERE id = 1"
+            ).fetchone()
+        return row[column] if row else None
+
+    def get_provider(self, provider_id: str) -> Optional[Dict[str, Any]]:
+        return self._get_row("providers", "provider_id", provider_id, _provider_row)
+
+    def list_providers(self) -> List[Dict[str, Any]]:
+        return self._list_rows(
+            "providers", "created_at, provider_id", _provider_row)
+
+    def update_provider(self, provider_id: str, fields: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+        return self._update_row(
+            "providers", "provider_id", provider_id, fields, _PROVIDER_COLS,
+            ("provider_id", "created_at"), ("oauth_config", "last_error"),
+            ("is_mock",), self.get_provider)
 
     def delete_provider(self, provider_id: str) -> bool:
-        cur = self._execute(
-            "DELETE FROM providers WHERE provider_id = ?", (provider_id,)
-        )
-        return cur.rowcount > 0
+        return self._delete_row("providers", "provider_id", provider_id)
 
     # ------------------------------------------------------------------ #
     # ProviderAccount
@@ -337,50 +372,21 @@ class ModelHubStore:
         return self.get_account(row["account_id"])  # type: ignore[return-value]
 
     def get_account(self, account_id: str) -> Optional[Dict[str, Any]]:
-        with self._lock:
-            row = self._conn.execute(
-                "SELECT * FROM provider_accounts WHERE account_id = ?", (account_id,)
-            ).fetchone()
-        return _account_row(row) if row else None
+        return self._get_row("provider_accounts", "account_id", account_id, _account_row)
 
     def list_accounts(self, provider_id: Optional[str] = None) -> List[Dict[str, Any]]:
-        with self._lock:
-            if provider_id is None:
-                rows = self._conn.execute(
-                    "SELECT * FROM provider_accounts ORDER BY created_at, account_id"
-                ).fetchall()
-            else:
-                rows = self._conn.execute(
-                    "SELECT * FROM provider_accounts WHERE provider_id = ? "
-                    "ORDER BY created_at, account_id",
-                    (provider_id,),
-                ).fetchall()
-        return [_account_row(r) for r in rows]
+        return self._list_rows(
+            "provider_accounts", "created_at, account_id", _account_row,
+            "provider_id", provider_id)
 
     def update_account(self, account_id: str, fields: Dict[str, Any]) -> Optional[Dict[str, Any]]:
-        allowed = {c for c in _ACCOUNT_COLS if c not in ("account_id", "provider_id", "created_at")}
-        sets, params = [], []
-        for key, value in fields.items():
-            if key not in allowed:
-                continue
-            if key == "credential_present":
-                value = 1 if value else 0
-            sets.append(f"{key} = ?")
-            params.append(value)
-        if not sets:
-            return self.get_account(account_id)
-        params.append(account_id)
-        self._execute(
-            f"UPDATE provider_accounts SET {', '.join(sets)} WHERE account_id = ?",
-            tuple(params),
-        )
-        return self.get_account(account_id)
+        return self._update_row(
+            "provider_accounts", "account_id", account_id, fields,
+            _ACCOUNT_COLS, ("account_id", "provider_id", "created_at"),
+            (), ("credential_present",), self.get_account)
 
     def delete_account(self, account_id: str) -> bool:
-        cur = self._execute(
-            "DELETE FROM provider_accounts WHERE account_id = ?", (account_id,)
-        )
-        return cur.rowcount > 0
+        return self._delete_row("provider_accounts", "account_id", account_id)
 
     # ------------------------------------------------------------------ #
     # Model
@@ -389,9 +395,9 @@ class ModelHubStore:
         values = (
             row["model_pk"], row["provider_id"], row.get("account_id"),
             row["upstream_model_id"], row["display_name"],
-            json.dumps(row.get("capabilities") or {}),
+            dumps_json(row.get("capabilities") or {}),
             row.get("capability_source", "unknown"), row.get("context_length"),
-            json.dumps(row["pricing"]) if row.get("pricing") is not None else None,
+            dumps_json(row["pricing"]) if row.get("pricing") is not None else None,
             1 if row.get("enabled", True) else 0, row.get("source", "manual"),
             row["created_at"], row["updated_at"],
         )
@@ -403,11 +409,7 @@ class ModelHubStore:
         return self.get_model(row["model_pk"])  # type: ignore[return-value]
 
     def get_model(self, model_pk: str) -> Optional[Dict[str, Any]]:
-        with self._lock:
-            row = self._conn.execute(
-                "SELECT * FROM models WHERE model_pk = ?", (model_pk,)
-            ).fetchone()
-        return _model_row(row) if row else None
+        return self._get_row("models", "model_pk", model_pk, _model_row)
 
     def get_model_by_ref(self, provider_id: str, upstream_model_id: str) -> Optional[Dict[str, Any]]:
         with self._lock:
@@ -418,43 +420,18 @@ class ModelHubStore:
         return _model_row(row) if row else None
 
     def list_models(self, provider_id: Optional[str] = None) -> List[Dict[str, Any]]:
-        with self._lock:
-            if provider_id is None:
-                rows = self._conn.execute(
-                    "SELECT * FROM models ORDER BY created_at, model_pk"
-                ).fetchall()
-            else:
-                rows = self._conn.execute(
-                    "SELECT * FROM models WHERE provider_id = ? "
-                    "ORDER BY created_at, model_pk",
-                    (provider_id,),
-                ).fetchall()
-        return [_model_row(r) for r in rows]
+        return self._list_rows(
+            "models", "created_at, model_pk", _model_row,
+            "provider_id", provider_id)
 
     def update_model(self, model_pk: str, fields: Dict[str, Any]) -> Optional[Dict[str, Any]]:
-        allowed = {c for c in _MODEL_COLS if c not in ("model_pk", "provider_id", "created_at")}
-        sets, params = [], []
-        for key, value in fields.items():
-            if key not in allowed:
-                continue
-            if key in ("capabilities", "pricing"):
-                value = json.dumps(value) if value is not None else None
-            elif key == "enabled":
-                value = 1 if value else 0
-            sets.append(f"{key} = ?")
-            params.append(value)
-        if not sets:
-            return self.get_model(model_pk)
-        params.append(model_pk)
-        self._execute(
-            f"UPDATE models SET {', '.join(sets)} WHERE model_pk = ?",
-            tuple(params),
-        )
-        return self.get_model(model_pk)
+        return self._update_row(
+            "models", "model_pk", model_pk, fields, _MODEL_COLS,
+            ("model_pk", "provider_id", "created_at"),
+            ("capabilities", "pricing"), ("enabled",), self.get_model)
 
     def delete_model(self, model_pk: str) -> bool:
-        cur = self._execute("DELETE FROM models WHERE model_pk = ?", (model_pk,))
-        return cur.rowcount > 0
+        return self._delete_row("models", "model_pk", model_pk)
 
     # ------------------------------------------------------------------ #
     # AgentModelBinding / GlobalDefault（不设 FK，删除后悬空待 resolve 报错）
@@ -472,45 +449,27 @@ class ModelHubStore:
                 row["agent_id"], row.get("mode", "inherit_global"),
                 row.get("default_model_pk"), row.get("fallback_model_pk"),
                 row.get("fallback_policy", "on_error"),
-                json.dumps(row.get("task_rules") or []),
+                dumps_json(row.get("task_rules") or []),
                 row["created_at"], row["updated_at"],
             ),
         )
         return self.get_binding(row["agent_id"])  # type: ignore[return-value]
 
     def get_binding(self, agent_id: str) -> Optional[Dict[str, Any]]:
-        with self._lock:
-            row = self._conn.execute(
-                "SELECT * FROM agent_model_bindings WHERE agent_id = ?", (agent_id,)
-            ).fetchone()
-        return _binding_row(row) if row else None
+        return self._get_row("agent_model_bindings", "agent_id", agent_id, _binding_row)
 
     def list_bindings(self) -> List[Dict[str, Any]]:
-        with self._lock:
-            rows = self._conn.execute(
-                "SELECT * FROM agent_model_bindings ORDER BY agent_id"
-            ).fetchall()
-        return [_binding_row(r) for r in rows]
+        return self._list_rows(
+            "agent_model_bindings", "agent_id", _binding_row)
 
     def delete_binding(self, agent_id: str) -> bool:
-        cur = self._execute(
-            "DELETE FROM agent_model_bindings WHERE agent_id = ?", (agent_id,)
-        )
-        return cur.rowcount > 0
+        return self._delete_row("agent_model_bindings", "agent_id", agent_id)
 
     def get_global_default_pk(self) -> Optional[str]:
-        with self._lock:
-            row = self._conn.execute(
-                "SELECT model_pk FROM global_default WHERE id = 1"
-            ).fetchone()
-        return row["model_pk"] if row else None
+        return self._global_pk("model_pk")
 
     def get_global_fallback_pk(self) -> Optional[str]:
-        with self._lock:
-            row = self._conn.execute(
-                "SELECT fallback_model_pk FROM global_default WHERE id = 1"
-            ).fetchone()
-        return row["fallback_model_pk"] if row else None
+        return self._global_pk("fallback_model_pk")
 
     def set_global_default_pk(self, model_pk: Optional[str],
                               fallback_model_pk: Any = ...) -> None:
@@ -550,7 +509,7 @@ class ModelHubStore:
         self._execute(
             "INSERT INTO audit_events (audit_event_id, ts, actor, agent_id, kind, detail) "
             "VALUES (?, ?, ?, ?, ?, ?)",
-            (audit_event_id, ts, actor, agent_id, kind, json.dumps(detail)),
+            (audit_event_id, ts, actor, agent_id, kind, dumps_json(detail)),
         )
         return {
             "audit_event_id": audit_event_id, "ts": ts, "actor": actor,

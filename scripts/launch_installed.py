@@ -56,8 +56,8 @@ from src.upgrade.startup_guard import (  # noqa: E402
 DATA_DIR_ENV = "JARVIS_DATA_DIR"
 DEFAULT_DATA_DIR = Path(os.environ.get("LOCALAPPDATA") or Path.home()) / "Jarvis" / "data"
 
-#: 安装包里的驾驶舱构建产物（网关单端口直接服务它）。
-CONSOLE_DIST = APP_ROOT / "console"
+#: 安装包里的 ui2 工作台（唯一前端权威，网关单端口根入口服务它）。
+UI2_DIR = APP_ROOT / "ui2-workbench"
 
 #: 应用级环境文件（JWT/会话密钥等）。位于数据目录，升级不覆盖。
 APP_ENV_FILE = "config/app.env"
@@ -584,10 +584,13 @@ def _configure_paths(data_dir: Path) -> None:
     """
     for key, value in data_path_env(data_dir).items():
         _pin_path(key, value)
-    # 网关单端口模式需要显式指向驾驶舱产物，否则会去找仓库里的
-    # console/。
-    if CONSOLE_DIST.is_dir():
-        os.environ.setdefault("JARVIS_CONSOLE_DIST", str(CONSOLE_DIST))
+    # 默认入口钉安装包内 ui2（console 十查·配置）：残留的外部
+    # JARVIS_UI2_DIR 不得把安装版指回开发仓库；旧 console 回滚面由
+    # 网关默认解析（<程序根>/console），残留旧包 env 直接清掉，
+    # 不再显式指旧包（显式 opt-in 覆盖口径同 _pin_path）。
+    _drop_path_env("JARVIS_CONSOLE_DIST")
+    if UI2_DIR.is_dir():
+        _pin_path("JARVIS_UI2_DIR", UI2_DIR)
 
 
 def _ensure_identity_registry(data_dir: Path) -> None:

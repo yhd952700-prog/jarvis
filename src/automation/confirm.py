@@ -6,13 +6,15 @@ AND expires_at > now`` 语句，并要求 ``rowcount == 1``；并发消费时只
 
 from __future__ import annotations
 
-import hashlib
 import os
 import secrets
 import sqlite3
 import threading
 import time
 from typing import Callable
+
+from src.common.hash_chain import sha256_text as _sha256
+from src.common.sqlite_store import SqliteCloseMixin
 
 from .contracts import (
     MAX_CONFIRMATION_TTL_SECONDS,
@@ -41,7 +43,7 @@ CREATE INDEX IF NOT EXISTS idx_automation_tickets_status
 _PREVIEW_LIMIT = 200
 
 
-class SqliteConfirmationBroker:
+class SqliteConfirmationBroker(SqliteCloseMixin):
     """确认票据的 SQLite 实现。
 
     ``ticket_id`` 存的是票据令牌的 sha256：原始令牌只返回给调用方，不落库，
@@ -66,10 +68,6 @@ class SqliteConfirmationBroker:
         self._conn.row_factory = sqlite3.Row
         with self._conn:
             self._conn.executescript(_QUEUE_SCHEMA)
-
-    def close(self) -> None:
-        with self._lock:
-            self._conn.close()
 
     # ---------------------------------------------------------------- 签发
     def issue(
@@ -206,7 +204,3 @@ class SqliteConfirmationBroker:
                 expires_at=float(row["expires_at"]),
             ),
         )
-
-
-def _sha256(value: str) -> str:
-    return hashlib.sha256(value.encode("utf-8")).hexdigest()

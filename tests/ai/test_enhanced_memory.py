@@ -1,14 +1,14 @@
-"""Tests for the enhanced memory system (semantic + episodic + working + meta)."""
+"""Tests for the enhanced memory system (episodic + working + meta).
+
+知识图谱面（实体/关系/时序事实）已迁 kernels/memory Graphiti 后端，
+见 tests/kernels/memory/test_temporal_graph.py；手写 SemanticMemoryNetwork
+已删除，本文件不再测第二图谱权威。
+"""
 from __future__ import annotations
 
 import pytest
 
 from src.ai.memory import (
-    SemanticMemoryNetwork,
-    SemanticEntity,
-    SemanticRelation,
-    EntityType,
-    RelationType,
     EpisodicMemory,
     Episode,
     EpisodeOutcome,
@@ -21,148 +21,6 @@ from src.ai.memory import (
     KnowledgeGap,
 )
 
-
-# =====================================================================
-# Semantic Memory Network Tests
-# =====================================================================
-
-class TestSemanticMemoryNetwork:
-    """Test the semantic network."""
-
-    def test_add_and_get_entity(self):
-        net = SemanticMemoryNetwork()
-        entity = net.add_entity("Python", EntityType.TECHNOLOGY,
-                                description="A programming language")
-
-        assert entity.name == "Python"
-        assert entity.entity_type == EntityType.TECHNOLOGY
-        assert entity.description == "A programming language"
-
-        retrieved = net.get_entity(entity.id)
-        assert retrieved is not None
-        assert retrieved.name == "Python"
-        assert retrieved.access_count == 1  # Access count incremented
-
-    def test_add_entity_duplicate_updates(self):
-        """Adding the same entity twice should update, not duplicate."""
-        net = SemanticMemoryNetwork()
-        e1 = net.add_entity("Test", EntityType.CONCEPT, description="First")
-        e2 = net.add_entity("Test", EntityType.CONCEPT, description="Second")
-
-        assert e1.id == e2.id
-        assert e2.description == "Second"
-        assert net.entity_count == 1
-
-    def test_search_exact_match(self):
-        net = SemanticMemoryNetwork()
-        net.add_entity("Python", EntityType.TECHNOLOGY)
-        net.add_entity("Java", EntityType.TECHNOLOGY)
-        net.add_entity("JavaScript", EntityType.TECHNOLOGY)
-
-        results = net.search("Python")
-        assert len(results) >= 1
-        assert results[0].name == "Python"
-
-    def test_search_prefix_match(self):
-        net = SemanticMemoryNetwork()
-        net.add_entity("Python", EntityType.TECHNOLOGY)
-        net.add_entity("PyTorch", EntityType.TECHNOLOGY)
-
-        results = net.search("Py")
-        assert len(results) >= 2
-
-    def test_search_by_type(self):
-        net = SemanticMemoryNetwork()
-        net.add_entity("Python", EntityType.TECHNOLOGY)
-        net.add_entity("Linus", EntityType.PERSON)
-        net.add_entity("React", EntityType.TECHNOLOGY)
-
-        tech = net.get_by_type(EntityType.TECHNOLOGY)
-        assert len(tech) == 2
-
-        people = net.get_by_type(EntityType.PERSON)
-        assert len(people) == 1
-
-    def test_add_relation(self):
-        net = SemanticMemoryNetwork()
-        python = net.add_entity("Python", EntityType.TECHNOLOGY)
-        web = net.add_entity("Web Development", EntityType.CATEGORY)
-
-        rel = net.add_relation(python.id, web.id, RelationType.USED_FOR,
-                               description="Python is used for web dev")
-
-        assert rel is not None
-        assert rel.relation_type == RelationType.USED_FOR
-        assert rel.source_id == python.id
-        assert rel.target_id == web.id
-
-    def test_get_neighbors(self):
-        net = SemanticMemoryNetwork()
-        python = net.add_entity("Python", EntityType.TECHNOLOGY)
-        web = net.add_entity("Web Dev", EntityType.CATEGORY)
-        data = net.add_entity("Data Science", EntityType.CATEGORY)
-
-        net.add_relation(python.id, web.id, RelationType.USED_FOR)
-        net.add_relation(python.id, data.id, RelationType.USED_FOR)
-
-        neighbors = net.get_neighbors(python.id)
-        assert len(neighbors) == 2
-
-    def test_spreading_activation(self):
-        net = SemanticMemoryNetwork()
-        a = net.add_entity("A", EntityType.CONCEPT)
-        b = net.add_entity("B", EntityType.CONCEPT)
-        c = net.add_entity("C", EntityType.CONCEPT)
-        d = net.add_entity("D", EntityType.CONCEPT)
-
-        net.add_relation(a.id, b.id, RelationType.RELATED_TO, weight=1.0)
-        net.add_relation(b.id, c.id, RelationType.RELATED_TO, weight=0.8)
-        net.add_relation(c.id, d.id, RelationType.RELATED_TO, weight=0.5)
-
-        # Start from A, spread 2 steps
-        activated = net.spreading_activation(["A"], steps=2, decay=0.7)
-
-        # A, B, C should all be activated; D might not reach threshold
-        activated_names = [e.name for e, _ in activated]
-        assert "A" in activated_names
-        assert "B" in activated_names
-        assert "C" in activated_names
-
-    def test_infer_transitive(self):
-        net = SemanticMemoryNetwork()
-        net.add_entity("Dog", EntityType.CATEGORY)
-        net.add_entity("Mammal", EntityType.CATEGORY)
-        net.add_entity("Animal", EntityType.CATEGORY)
-
-        dog = net.search("Dog")[0]
-        mammal = net.search("Mammal")[0]
-        animal = net.search("Animal")[0]
-
-        net.add_relation(dog.id, mammal.id, RelationType.IS_A)
-        net.add_relation(mammal.id, animal.id, RelationType.IS_A)
-
-        # Dog IS_A Mammal IS_A Animal → Dog IS_A Animal (transitive)
-        inferred = net.infer_transitive("Dog", RelationType.IS_A, max_depth=3)
-        inferred_names = [e.name for e in inferred]
-        assert "Mammal" in inferred_names
-        assert "Animal" in inferred_names
-
-    def test_stats(self):
-        net = SemanticMemoryNetwork()
-        net.add_entity("Python", EntityType.TECHNOLOGY)
-        net.add_entity("Java", EntityType.TECHNOLOGY)
-        net.add_entity("Linus", EntityType.PERSON)
-
-        stats = net.stats()
-        assert stats["entity_count"] == 3
-        assert stats["relation_count"] == 0
-        assert "technology" in stats["entity_types"]
-        assert stats["entity_types"]["technology"] == 2
-
-
-# =====================================================================
-# Episodic Memory Tests
-# =====================================================================
 
 class TestEpisodicMemory:
     """Test episodic memory."""

@@ -4,17 +4,25 @@ import sys
 
 import pytest
 
+from src.ai.host_command.local_executor import local_environment_executor
+from src.ai.host_command.models import HostCommandRequest
 from src.ai.world_interface import (
     WorldRequest,
     FilesystemAdapter,
-    ShellAdapter,
     WorldInterface,
 )
 
 
+def _run(command, shell=False, tmp_path=None):
+    return local_environment_executor(HostCommandRequest(
+        command=command, actor="human", use_shell=shell,
+        space_id="space-test", bot_key="bot-test",
+        cwd=str(tmp_path) if tmp_path else None))
+
+
 def _world(**kwargs):
     return WorldInterface(
-        adapters=[FilesystemAdapter(), ShellAdapter()],
+        adapters=[FilesystemAdapter()],
         **kwargs,
     )
 
@@ -39,14 +47,12 @@ class TestFilesystemAdapter:
         assert sorted(data) == ["a.txt", "b.txt"]
 
 
-class TestShellAdapter:
-    def test_run_echo(self):
-        sh = ShellAdapter()
+class TestLocalEnvironmentExecutor:
+    def test_run_echo(self, tmp_path):
         # 用 sys.executable 而非 `echo`：`echo` 在 Windows 上不是可执行文件，
         # 只在 shell 内建存在 —— argv 模式（shell=False）下会 FileNotFoundError。
         # 本适配器自 2026-09-13 起默认 argv 模式，故测试也须跨平台。
-        out = sh.execute(WorldRequest(adapter="shell", action="run",
-                                      params={"command": f'"{sys.executable}" -c "print(42)"'}))
+        out = _run(f'"{sys.executable}" -c "print(42)"', tmp_path=tmp_path)
         assert out["stdout"].strip() == "42"
         assert out["returncode"] == 0
 
@@ -57,22 +63,17 @@ class TestShellAdapter:
         argv 模式下整串只是 python 的普通实参，副作用不可能发生。
         """
         monkeypatch.chdir(tmp_path)
-        sh = ShellAdapter()
         marker = "pwned_from_injection.txt"
-        out = sh.execute(WorldRequest(
-            adapter="shell", action="run",
-            params={"command": f'"{sys.executable}" -c "print(42)"; touch {marker}'}))
+        out = _run(f'"{sys.executable}" -c "print(42)"; touch {marker}',
+                   tmp_path=tmp_path)
         assert out["returncode"] == 0
         # 正面证据：注入命令没有被 shell 解释执行
         assert not (tmp_path / marker).exists()
 
-    def test_shell_true_requires_explicit_opt_in(self):
-        """`shell=True` 这条危险路径必须显式开启，不能是默认行为。"""
-        sh = ShellAdapter()
-        # 不传 shell -> argv；传 shell=True -> 走 shell（此处只验证两者都能跑出结果）
-        out = sh.execute(WorldRequest(adapter="shell", action="run",
-                                      params={"command": f'"{sys.executable}" -c "print(43)"',
-                                              "shell": True}))
+    def test_shell_true_requires_explicit_opt_in(self, tmp_path):
+        """use_shell 这条危险路径必须显式开启；开启后仍走同一执行面。"""
+        out = _run(f'"{sys.executable}" -c "print(43)"', shell=True,
+                   tmp_path=tmp_path)
         assert out["stdout"].strip() == "43"
 
 

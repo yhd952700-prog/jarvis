@@ -32,20 +32,22 @@ upstream code was executed):
     tag sequences (U+1F3F4 ... U+E007F) and ZWJ/ZWNJ.
 
 Jarvis adaptations (modification record):
-  * Feature flag JARVIS_HERMES_TEXT_SANITIZE_ENABLED, default OFF.
-    Calling any function while the flag is off raises
-    HermesTextSanitizeDisabled unless the caller passes enabled=True
-    explicitly (tests / approved wiring). Wired (feature/f-wire) into
-    the bot-terminal subprocess output path
-    (src/ai/desktop_control/terminal.py _cap_output), still flag-gated
-    default OFF: flag off output is byte-identical, rollback = unset
-    the env var.
+  * Feature flag JARVIS_HERMES_TEXT_SANITIZE_ENABLED defaults ON
+    (core fusion 2026-12-19); explicit 0/false/no/off is the rollback.
+    Calling any function while explicitly disabled raises
+    HermesTextSanitizeDisabled unless the caller passes enabled=True.
+    Wired into the bot-terminal subprocess output path
+    (src/computer/terminal/local.py cap_output; old desktop_control
+    terminal deleted in backend-five3 shard A) and the desktop
+    gateway-failure evidence lines (src/desktop/gateway_failure.py,
+    replacing its weaker local ANSI regex -- one implementation).
   * No new dependencies (standard library only), no I/O.
 """
 
 from __future__ import annotations
 
-import os
+from src.common.env_parse import env_flag
+
 import re
 from typing import Any
 
@@ -57,9 +59,8 @@ class HermesTextSanitizeDisabled(RuntimeError):
 
 
 def text_sanitize_enabled() -> bool:
-    return (os.environ.get(ENABLED_ENV) or "").strip().lower() in {
-        "1", "true", "yes", "on",
-    }
+    """Default ON; explicit 0/false/no/off is the rollback."""
+    return env_flag(ENABLED_ENV)
 
 
 def _require_enabled(enabled: bool | None) -> None:
@@ -67,7 +68,7 @@ def _require_enabled(enabled: bool | None) -> None:
         enabled = text_sanitize_enabled()
     if not enabled:
         raise HermesTextSanitizeDisabled(
-            f"{ENABLED_ENV} is off (default); Hermes text sanitizing "
+            f"{ENABLED_ENV} is explicitly off; Hermes text sanitizing "
             "is not enabled"
         )
 

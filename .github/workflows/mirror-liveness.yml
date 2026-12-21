@@ -47,8 +47,11 @@ jobs:
         shell: bash
         run: |
           set -uo pipefail
-          python -u scripts/verify_image_mirrors.py --json > mirror-liveness.json
-          rc=$?
+          # The runner shell is bash -e: a bare probe call exiting 1/2 would
+          # kill the step before rc is captured, the JSON is printed, or the
+          # summary is written (run 50611568995). Capture via || instead.
+          rc=0
+          python -u scripts/verify_image_mirrors.py --json > mirror-liveness.json || rc=$?
           cat mirror-liveness.json || true
 
           echo "## Mirror liveness" >> "$GITHUB_STEP_SUMMARY"

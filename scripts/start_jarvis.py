@@ -76,6 +76,9 @@ GATEWAY_CWD = ROOT
 #: 能在**拉起进程之前**就给出可读的报错，而不是等健康探针超时。
 CONSOLE_DIST_ENV = "JARVIS_CONSOLE_DIST"
 DEFAULT_CONSOLE_DIST = ROOT / "console"
+#: UI/UX 2.0 工作台静态树：网关根入口默认服务它，单端口模式有它
+#: 在位即可启动；旧 console 只作回滚，不再是启动前置（退役步3）。
+UI2_WORKBENCH_DIR = ROOT / "ui2-workbench"
 
 #: 登录凭据 / 人类身份登记表：`scripts/register_human_identity.py` 的默认落点。
 #: 网关对 chat / dashboard / profile / knowledge 要求 Bearer 令牌，而内核在
@@ -1067,15 +1070,18 @@ def main() -> int:
 
     if single_port:
         dist = _console_dist()
-        if dist is None:
-            print("  [FAIL] 单端口模式需要控制台构建产物")
-            print(f"         未找到 {os.environ.get(CONSOLE_DIST_ENV) or DEFAULT_CONSOLE_DIST}/index.html")
-            print("         请先执行 node console-src/scripts/stage.mjs 构建控制台")
-            print("         或用 --vite 启动开发模式（需 Node.js）")
+        ui2_present = (UI2_WORKBENCH_DIR / "index.html").is_file()
+        if dist is None and not ui2_present:
+            print("  [FAIL] 单端口模式需要工作台静态产物")
+            print(f"         未找到 {UI2_WORKBENCH_DIR}/index.html")
+            print(
+                f"         也未找到回滚旧包 {os.environ.get(CONSOLE_DIST_ENV) or DEFAULT_CONSOLE_DIST}/index.html"
+            )
+            print("         请确认 ui2-workbench 随包齐全，或用 --vite 启动开发模式（需 Node.js）")
             _shutdown_all()
             return 1
         print("[2/2] 控制台由网关直接服务（单端口）")
-        print(f"      源: {dist}")
+        print(f"      源: {UI2_WORKBENCH_DIR if ui2_present else dist}")
         if not _wait_http_ok(
             probe_api_base + "/",
             STARTUP_TIMEOUT_S,

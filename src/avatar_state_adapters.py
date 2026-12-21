@@ -2,14 +2,15 @@
 
 本模块只做三件事，不另建状态机：
 1. avatar_id 校验与 bots.avatar_id 兼容迁移/回滚 SQL；
-2. 把现有真实事件（内核 EventBus、a2a PushHub 的 bot.status /
-   task.lifecycle / approval.changed）映射进工人1 的 AvatarStateEngine；
+2. 把现有真实事件（内核 EventBus 单订阅，含 a2a PushHub 以
+   push.* 进同一总线的 bot.status / task.lifecycle /
+   approval.changed，B22 单订阅）映射进工人1 的 AvatarStateEngine；
 3. D4 素材分发 / D5 埋点两个待 Hughes 定夺的配置开关（默认全关）。
 
 实查结论（2026-12-16，基线 75ae3c8e）——诚实标注，不假装接入：
 - 内核 publish_event 发出点只有三处文件：src/kernels/execution
   （goal_decomposed/plan_created/execution_*/task_*/action_*）、
-  src/ai/lcore（action_failed/action_replayed*）、src/workflow/engine
+  kernels.execution（action_failed/action_replayed*）、src/workflow/engine
   （workflow.run.*/workflow.approval.*）。这些事件的 data 里**没有**
   agent_id/bot_id（只有 goal_id/task_id/run_id 等），无法归属到具体
   员工：映射表已备好，但无归属事件一律丢弃并计数，绝不猜员工。
@@ -20,8 +21,8 @@
   workflow 审批决定/过期按 run inputs 归属发解除事件
   （mascot-producers），无归属时丢弃计数。
 W1+E 集成对齐（2026-12-16）后真实发出点：
-- 聊天 thinking/working/completed/error：JarvisAssistant.chat /
-  chat_stream / _generate_with_tools（agent_id = 本轮 bot_row.id，
+- 聊天 thinking/working/completed/error：JarvisAssistant 单管线
+  _run_turn（chat / chat_stream 双传输外壳，agent_id = 本轮 bot_row.id，
   无 Bot 会话为固定 jarvis）；
 - tool_running：ai.jarvis._execute_tool 真分发点 notify_tool_*
   单点发出（集成去重，归属 _avatar_agent_id()）；被治理闸/权限
@@ -34,7 +35,7 @@ W1+E 集成对齐（2026-12-16）后真实发出点：
 内核 EventBus 归属（mascot-producers）：goal/task/action 事件带
 agent_id/task_id/run_id（确证 avatar bot.id 或 agent_claimed
 真指派；合成占位不带）。仍未接入：无 pinned 的默认池 goal、
-lcore action_failed、MCP 旁路工具、模型纯文本提问、模型/设备
+execution action_failed、MCP 旁路工具、模型纯文本提问、模型/设备
 断连检测——均无归属丢弃计数或不检测，不冒充。
 """
 
@@ -217,7 +218,7 @@ SOURCE_STATUS: List[Dict[str, Any]] = [
         "无归属丢弃计数，不猜。",
     },
     {
-        "source": "kernels.execution / ai.lcore / workflow.engine (EventBus)",
+        "source": "kernels.execution / workflow.engine (EventBus)",
         "events": [
             "goal_decomposed", "plan_created", "execution_started",
             "execution_resumed", "execution_completed", "task_started",
@@ -237,7 +238,7 @@ SOURCE_STATUS: List[Dict[str, Any]] = [
         "working=plan_created、tool_running=action_started、"
         "queued=task_queued、completed/error=task/execution 终态、"
         "idle=execution_cancelled。无 pinned/无确证 bot 的 goal "
-        "仍无归属（默认管家池任务不冒充某员工）。lcore "
+        "仍无归属（默认管家池任务不冒充某员工）。execution "
         "action_failed 与 workflow 节点审批（inputs 无 from_bot/"
         "bot_id 时）仍无归属。",
     },
@@ -327,10 +328,10 @@ SOURCE_STATUS: List[Dict[str, Any]] = [
         "实例；仅提供 map_employee_status 纯映射，未接线。",
     },
     {
-        "source": "collaboration delegate (ai.collaboration MultiAgentTeam)",
+        "source": "team delegate (ai.team_service via TeamOrchestrator)",
         "events": ["collaboration.started", "collaboration.ended"],
         "status": "connected",
-        "note": "F4 接通：delegate 同步执行与 _run_delegated 异步执行"
+        "note": "F4 接通：team_service 派活经 TeamOrchestrator 异步执行"
         "真实开始/结束时对执行者与派活者发 Collaborating 活动"
         "（Working 活动类型，非第 14 状态）；审批待批的 delegate_subtask"
         "不发协作（还没真正派下去，不冒充）。",
@@ -847,42 +848,55 @@ def notify_tool_finished(agent_id: Any, tool_name: str = "",
                    task_id=task_id, payload=payload)
 
 
+def _notify_source_event(agent_id: Any, engine_type: str, source_event: str,
+                         *, task_id: Optional[str] = None,
+                         session_id: Optional[str] = None,
+                         payload: Optional[Mapping] = None) -> bool:
+    """source_event 通知唯一判定（backend-five25）：listening/agent/
+    connection 六路此前逐字复制 payload 组装（connection 两路允许
+    调用方 payload 覆盖 source_event，口径保留）。"""
+    merged = {"source_event": source_event}
+    if payload is not None:
+        merged.update(dict(payload))
+    return _notify(agent_id, engine_type, task_id=task_id,
+                   session_id=session_id, payload=merged)
+
+
 def notify_listening_started(agent_id: Any,
                              session_id: Optional[str] = None) -> bool:
-    return _notify(agent_id, "session.open", session_id=session_id,
-                   payload={"source_event": "voice.listening"})
+    return _notify_source_event(agent_id, "session.open", "voice.listening",
+                                session_id=session_id)
 
 
 def notify_listening_ended(agent_id: Any,
                            session_id: Optional[str] = None) -> bool:
-    return _notify(agent_id, "idle.timeout", session_id=session_id,
-                   payload={"source_event": "voice.off"})
+    return _notify_source_event(agent_id, "idle.timeout", "voice.off",
+                                session_id=session_id)
 
 
 def notify_agent_paused(agent_id: Any,
                         task_id: Optional[str] = None) -> bool:
-    return _notify(agent_id, "agent.paused", task_id=task_id,
-                   payload={"source_event": "agent.paused"})
+    return _notify_source_event(agent_id, "agent.paused", "agent.paused",
+                                task_id=task_id)
 
 
 def notify_agent_resumed(agent_id: Any,
                          task_id: Optional[str] = None) -> bool:
-    return _notify(agent_id, "agent.resumed", task_id=task_id,
-                   payload={"source_event": "agent.resumed"})
+    return _notify_source_event(agent_id, "agent.resumed", "agent.resumed",
+                                task_id=task_id)
 
 
 def notify_connection_lost(agent_id: Any,
                            payload: Optional[Mapping] = None) -> bool:
-    merged = {"source_event": "connection.lost"}
-    merged.update(dict(payload or {}))
-    return _notify(agent_id, "connection.lost", payload=merged)
+    return _notify_source_event(agent_id, "connection.lost", "connection.lost",
+                                payload=payload or {})
 
 
 def notify_connection_restored(agent_id: Any,
                                payload: Optional[Mapping] = None) -> bool:
-    merged = {"source_event": "connection.restored"}
-    merged.update(dict(payload or {}))
-    return _notify(agent_id, "connection.restored", payload=merged)
+    return _notify_source_event(
+        agent_id, "connection.restored", "connection.restored",
+        payload=payload or {})
 
 
 def notify_process_exit(agent_id: Any) -> bool:
@@ -913,6 +927,28 @@ def resolve_known_bot_id(bot_id: Any) -> str:
     if bot is None or bot.get("archived"):
         return ""
     return clean
+
+
+def resolve_bot_space_id(bot_id: Any) -> str:
+    """员工所属 Space（服务端盖章来源）：只认员工记录的 space_id。
+
+    workflow durable 身份由此盖章，客户端声称的 space 不作数；
+    员工不存在/已归档/未归属 Space/员工库不可用一律返回 ""
+    （无 Space 身份，如实不用 durable，不猜不伪造）。
+    """
+    clean = bot_id.strip() if isinstance(bot_id, str) else ""
+    if not clean or clean == "jarvis":
+        return ""
+    try:
+        from src.workbench.store import get_workbench_store
+
+        bot = get_workbench_store().get_bot_unscoped(clean)
+    except Exception:  # noqa: BLE001 - 员工库不可用不猜 Space
+        logger.warning("resolve_bot_space_id lookup failed", exc_info=True)
+        return ""
+    if bot is None or bot.get("archived"):
+        return ""
+    return str(bot.get("space_id") or "").strip()
 
 
 def notify_user_input_required(
@@ -986,17 +1022,27 @@ def notify_dependency_blocked(
     )
 
 
+def _notify_resolved_like(agent_id: Any, event: str, source_event: str,
+                          task_id: Optional[str] = None,
+                          run_id: Optional[str] = None,
+                          has_active_task: Optional[bool] = None) -> bool:
+    """解除类通知唯一判定（backend-five23）：dependency.resolved 与
+    collaboration.ended 此前逐字复制 payload 组装（has_active_task
+    只在 bool 时带）。"""
+    payload: Dict[str, Any] = {"source_event": source_event}
+    if isinstance(has_active_task, bool):
+        payload["has_active_task"] = has_active_task
+    return _notify(
+        agent_id, event, task_id=task_id, run_id=run_id, payload=payload)
+
+
 def notify_dependency_resolved(
     agent_id: Any, task_id: Optional[str] = None,
     run_id: Optional[str] = None, has_active_task: Optional[bool] = None,
 ) -> bool:
-    payload: Dict[str, Any] = {"source_event": "DEPENDENCY_RESOLVED"}
-    if isinstance(has_active_task, bool):
-        payload["has_active_task"] = has_active_task
-    return _notify(
-        agent_id, "dependency.resolved", task_id=task_id, run_id=run_id,
-        payload=payload,
-    )
+    return _notify_resolved_like(
+        agent_id, "dependency.resolved", "DEPENDENCY_RESOLVED",
+        task_id=task_id, run_id=run_id, has_active_task=has_active_task)
 
 
 def notify_task_queued(
@@ -1028,13 +1074,9 @@ def notify_collaboration_ended(
     agent_id: Any, task_id: Optional[str] = None,
     run_id: Optional[str] = None, has_active_task: Optional[bool] = None,
 ) -> bool:
-    payload: Dict[str, Any] = {"source_event": "collaboration.ended"}
-    if isinstance(has_active_task, bool):
-        payload["has_active_task"] = has_active_task
-    return _notify(
-        agent_id, "collaboration.ended", task_id=task_id, run_id=run_id,
-        payload=payload,
-    )
+    return _notify_resolved_like(
+        agent_id, "collaboration.ended", "collaboration.ended",
+        task_id=task_id, run_id=run_id, has_active_task=has_active_task)
 
 
 def apply_kernel_event(engine: AvatarStateEngine, event: Any) -> bool:
@@ -1042,14 +1084,30 @@ def apply_kernel_event(engine: AvatarStateEngine, event: Any) -> bool:
 
     event 可以是 kernels.event.Event（有 .type/.data）或 dict
     （{"type":..., "data":{...}}）。无映射或无员工归属时丢弃计数。
+
+    B22 单订阅：a2a PushHub 已是内核 EventBus 门面，推送以
+    ``push.<type>`` 进同一总线；本适配层只订内核一份，push.*
+    在此转 apply_push_event 映射，不再另订 PushHub 队列 +
+    消费线程（双订阅已删）。受众语义不变：进程内可信订阅者
+    （原队列 viewer=None 同口径，全量接收后按归属映射/丢弃）。
     """
-    _bump("received")
     if isinstance(event, Mapping):
         event_type = str(event.get("type") or "")
         data = event.get("data")
+        metadata = event.get("metadata")
     else:
         event_type = str(getattr(event, "type", "") or "")
         data = getattr(event, "data", None)
+        metadata = getattr(event, "metadata", None)
+    if event_type.startswith("push."):
+        push_type = ""
+        if isinstance(metadata, Mapping):
+            push_type = str(metadata.get("push_type") or "")
+        return apply_push_event(engine, {
+            "type": push_type or event_type[len("push."):],
+            "data": data if isinstance(data, Mapping) else {},
+        })
+    _bump("received")
     if event_type == "workflow.approval.decided":
         # 审批决定真生产者：approved -> granted（回工作中），
         # rejected -> rejected（回待命）；其它值不猜，丢弃计数。
@@ -1184,18 +1242,21 @@ def apply_push_event(engine: AvatarStateEngine, event: Any) -> bool:
 
 
 # ---------------------------------------------------------------------------
-# 接线：订阅内核 EventBus + a2a PushHub（幂等，只接一次）
+# 接线：只订阅内核 EventBus 一份（幂等，只接一次；B22 单订阅）
 # ---------------------------------------------------------------------------
+# a2a PushHub 是内核总线门面，bot.status/task.lifecycle/
+# approval.changed 以 push.* 进同一总线，由 apply_kernel_event
+# 转 apply_push_event。旧 attach_push_hub 队列订阅 + 消费线程
+# 已删，不留第二订阅。
 
 _attach_lock = threading.Lock()
-_attached = {"kernel": False, "push_hub": False}
-_push_stop = threading.Event()
+_attached = {"kernel": False}
 
 
 def attach_kernel_event_bus(
     engine: Optional[AvatarStateEngine] = None, bus: Any = None
 ) -> bool:
-    """订阅内核 EventBus 全部事件。本次新接返回 True，已接返回 False。"""
+    """订阅内核 EventBus 全部事件（含 push.*）。本次新接返回 True。"""
     with _attach_lock:
         if _attached["kernel"]:
             return False
@@ -1228,66 +1289,20 @@ def attach_kernel_event_bus(
     return True
 
 
-def attach_push_hub(engine: Optional[AvatarStateEngine] = None) -> bool:
-    """订阅 a2a PushHub 并起守护线程消费。本次新接返回 True。"""
-    with _attach_lock:
-        if _attached["push_hub"]:
-            return False
-        _attached["push_hub"] = True
-    queue_obj = None
-    try:
-        from src.gateway.a2a import _HUB
-
-        queue_obj = _HUB.subscribe()
-        _push_stop.clear()
-
-        def _consume() -> None:
-            while not _push_stop.is_set():
-                try:
-                    event = queue_obj.get(timeout=1.0)
-                except Exception:  # noqa: BLE001 - queue.Empty 等，继续等
-                    continue
-                try:
-                    apply_push_event(get_avatar_engine(), event)
-                except Exception:  # noqa: BLE001 - 单条坏事件不杀消费线程
-                    logger.warning("avatar push adapter failed",
-                                   exc_info=True)
-
-        thread = threading.Thread(
-            target=_consume, name="avatar-state-push-adapter", daemon=True
-        )
-        thread.start()
-    except Exception:
-        # 接线失败：退订已订队列 + 回滚标志，允许重试，不留悬空订阅。
-        _push_stop.set()
-        if queue_obj is not None:
-            try:
-                from src.gateway.a2a import _HUB
-
-                _HUB.unsubscribe(queue_obj)
-            except Exception:  # noqa: BLE001
-                logger.warning("avatar push hub unsubscribe failed",
-                               exc_info=True)
-        with _attach_lock:
-            _attached["push_hub"] = False
-        raise
-    logger.info("avatar_state adapter attached to a2a PushHub")
-    return True
-
-
 def ensure_adapters_attached() -> Dict[str, bool]:
-    """幂等接线两个真实事件源；任一失败记日志不抛（API 仍可读快照）。"""
+    """幂等接线内核单订阅；失败记日志不抛（API 仍可读快照）。
+
+    push_hub 键保留给既有调用方读形状：推送骑同一内核订阅，
+    其接线状态即 kernel 状态，不存在第二订阅可单独失败。
+    """
     result = {"kernel": False, "push_hub": False}
     try:
         result["kernel"] = attach_kernel_event_bus()
     except Exception:  # noqa: BLE001
         logger.warning("avatar kernel attach failed", exc_info=True)
-    try:
-        result["push_hub"] = attach_push_hub()
-    except Exception:  # noqa: BLE001
-        logger.warning("avatar push hub attach failed", exc_info=True)
+    result["push_hub"] = result["kernel"]
     result["kernel_attached"] = _attached["kernel"]
-    result["push_hub_attached"] = _attached["push_hub"]
+    result["push_hub_attached"] = _attached["kernel"]
     return result
 
 

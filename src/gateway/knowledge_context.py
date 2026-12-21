@@ -25,7 +25,8 @@
 1. ``status == "no_relevant"`` → 一个片段都不注入，``reason`` 原样透传；
 2. ``status == "ok"`` → **以知识库判定为准**（它的阈值有评测数据支撑），网关
    只在分数缺失/异常/与状态矛盾时兜底否决；
-3. 没有权威字段的旧实现 → 走网关自己的分数门槛（``_score_gate``），仅作兼容。
+3. 没有权威字段的旧实现 → 走网关自己的分数门槛，仅作兼容。
+   全部闸门判定唯一权威是双引擎 TS 核 ``knowledge-gate.ts``（dual79 A），本模块只抽 typed facts 并应用判定。
 
 三种弃答原因对用户的含义完全不同，文案不能混用：
 ``empty_corpus`` → "知识库为空"，``below_threshold`` → "未找到相关内容"，
@@ -39,7 +40,6 @@
 from __future__ import annotations
 
 import logging
-import math
 import os
 import threading
 import weakref
@@ -64,19 +64,13 @@ _CITATION_PREVIEW_CHARS = 200
 
 _DEFAULT_TOP_K = 4
 
-#: 网关侧兜底门槛：**只在检索侧没有权威判定时**使用（兼容旧实现）。
-#: 知识库侧 ``retrieval.status`` 存在时以它为准，见模块 docstring。
+#: 网关侧兜底门槛 env 名（只在检索侧没有权威判定时使用，兼容旧
+#: 实现）。门槛默认值、解析与全部闸门判定唯一权威是双引擎 TS 核
+#: ``sidecar/src/knowledge-gate.ts``（IPC ``knowledge.gate``，dual79 A）；
+#: 本模块只读 env 原始值、抽 typed facts、应用判定，旧 Python 判定
+#: 已删。核不可用 fail-closed：不注入、不编造判定。
 _MIN_SCORE_ENV = "JARVIS_CHAT_KNOWLEDGE_MIN_SCORE"
-_DEFAULT_MIN_SCORE = 0.25
-
-#: 最高分与亚军分的最小差距（同上，仅兼容旧实现）。
 _MIN_MARGIN_ENV = "JARVIS_CHAT_KNOWLEDGE_MIN_MARGIN"
-_DEFAULT_MIN_MARGIN = 0.02
-
-#: 知识库弃答契约（``src.knowledge.abstention`` 定稿字段）。
-_STATUS_OK = "ok"
-_STATUS_NO_RELEVANT = "no_relevant"
-_ABSTAIN_REASONS = frozenset({"empty_corpus", "below_threshold", "ambiguous"})
 
 #: 三种弃答原因对用户的含义完全不同，文案不可混用。
 _ABSTAIN_MESSAGES = {
@@ -85,26 +79,157 @@ _ABSTAIN_MESSAGES = {
     "ambiguous": "找到的内容不够确定",
 }
 
+_NEGATIVE_FLAGS = ("no_relevant", "no_relevant_content", "no_answer",
+                   "not_relevant")
+_HAS_KEYS = ("has_relevant", "has_relevance", "relevant")
 
-def _env_float(name: str, default: float) -> float:
-    raw = (os.environ.get(name) or "").strip()
-    if not raw:
-        return default
+
+def _codepoints(text: str) -> list:
+    return [ord(ch) for ch in text]
+
+
+def _text_fact(value: Any) -> dict[str, Any]:
+    """状态/原因字段的 typed fact：``str(value or "")`` 的码点序列。"""
+    return {"kind": "str", "codepoints": _codepoints(str(value or ""))}
+
+
+def _value_fact(value: Any) -> dict[str, Any]:
+    """分数 typed fact：kind 标签 + 数值/码点 + 真值，原文不进 IPC。"""
+    truthy = bool(value)
+    if value is None:
+        return {"kind": "none", "truthy": False}
+    if isinstance(value, bool):
+        return {"kind": "bool", "value": value, "truthy": truthy}
+    if isinstance(value, int):
+        return {"kind": "int", "value": str(value), "truthy": truthy}
+    if isinstance(value, float):
+        if value != value:
+            encoded: Any = {"special": "nan"}
+        elif value == float("inf"):
+            encoded = {"special": "inf"}
+        elif value == float("-inf"):
+            encoded = {"special": "-inf"}
+        elif value == 0.0 and str(value).startswith("-"):
+            encoded = {"special": "-0"}
+        else:
+            encoded = value
+        return {"kind": "float", "value": encoded, "truthy": truthy}
+    if isinstance(value, str):
+        return {"kind": "str", "codepoints": _codepoints(value),
+                "truthy": truthy}
+    return {"kind": "other", "truthy": truthy}
+
+
+def _decode_float(fact: Any) -> float:
+    if isinstance(fact, dict):
+        return {"nan": float("nan"), "inf": float("inf"),
+                "-inf": float("-inf"), "-0": -0.0}[str(fact.get("special"))]
+    return float(fact)
+
+
+def _decode_value(fact: Any, original: Any) -> Any:
+    """把 TS 回显的 top/runner-up fact 还原成原值形状（诊断用）。"""
+    if not isinstance(fact, dict):
+        return fact
+    kind = fact.get("kind")
+    if kind == "none":
+        return None
+    if kind == "bool":
+        return bool(fact.get("value"))
+    if kind == "int":
+        return int(str(fact.get("value")))
+    if kind == "float":
+        return _decode_float(fact.get("value"))
+    if kind == "str":
+        return "".join(chr(cp) for cp in fact.get("codepoints") or [])
+    return original
+
+
+def _env_fact(name: str) -> Any:
+    raw = os.environ.get(name)
+    return None if raw is None else _codepoints(raw)
+
+
+def _log_env_invalid(verdict: dict[str, Any]) -> None:
+    invalid = verdict.get("env_invalid") or []
+    for name, key, bad in (
+        (_MIN_SCORE_ENV, "min_score", invalid[0] if len(invalid) > 0 else False),
+        (_MIN_MARGIN_ENV, "min_margin",
+         invalid[1] if len(invalid) > 1 else False),
+    ):
+        if bad:
+            logger.warning(
+                "knowledge_context: invalid %s=%r, falling back to %s",
+                name,
+                (os.environ.get(name) or "").strip(),
+                _decode_float(verdict.get(key)),
+            )
+
+
+def _gate_call(method: str, params: dict[str, Any]) -> dict[str, Any]:
+    """调 TS 闸门核；分数溢出按旧契约抛 OverflowError，其余失败上抛
+    由调用方 fail-closed 降级，绝不回落本地判定。"""
+    from src.dual_engine.knowledge_gate import (
+        GLOBAL_SPACE,
+        KnowledgeGateRefusalError,
+        default_client,
+    )
+
     try:
-        return float(raw)
-    except ValueError:
-        logger.warning(
-            "knowledge_context: invalid %s=%r, falling back to %s", name, raw, default
-        )
-        return default
+        verdict = default_client().call(method, GLOBAL_SPACE, params)
+    except KnowledgeGateRefusalError as exc:
+        if exc.reason == "score_overflow":
+            raise OverflowError(str(exc)) from exc
+        raise
+    _log_env_invalid(verdict)
+    return verdict
 
 
-def _min_score() -> float:
-    return _env_float(_MIN_SCORE_ENV, _DEFAULT_MIN_SCORE)
+def _gate_config() -> dict[str, Any]:
+    return _gate_call("config", {
+        "min_score_env": _env_fact(_MIN_SCORE_ENV),
+        "min_margin_env": _env_fact(_MIN_MARGIN_ENV),
+    })
 
 
-def _min_margin() -> float:
-    return _env_float(_MIN_MARGIN_ENV, _DEFAULT_MIN_MARGIN)
+def _container_fact(container: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "negative_flags": [bool(container.get(key))
+                           for key in _NEGATIVE_FLAGS],
+        "has_false": [container.get(key) is False for key in _HAS_KEYS],
+        "status": _text_fact(container.get("status")),
+        "reason": _text_fact(container.get("reason")),
+    }
+
+
+def _gate_verdict(
+    result: dict[str, Any],
+    retrieval: dict[str, Any] | None,
+    hits: list[dict[str, Any]],
+) -> dict[str, Any]:
+    containers = [result]
+    if isinstance(retrieval, dict):
+        containers.append(retrieval)
+    retrieval_fact = None
+    if isinstance(retrieval, dict):
+        raw_reason = retrieval.get("reason")
+        retrieval_fact = {
+            "status": _text_fact(retrieval.get("status")),
+            "reason": (
+                {"kind": "none"} if raw_reason is None
+                else {"kind": "str",
+                      "codepoints": _codepoints(str(raw_reason))}
+            ),
+            "top_score": _value_fact(retrieval.get("top_score")),
+            "runner_up_score": _value_fact(retrieval.get("runner_up_score")),
+        }
+    return _gate_call("gate", {
+        "min_score_env": _env_fact(_MIN_SCORE_ENV),
+        "min_margin_env": _env_fact(_MIN_MARGIN_ENV),
+        "retrieval": retrieval_fact,
+        "containers": [_container_fact(c) for c in containers],
+        "hits": [_value_fact(hit.get("score")) for hit in hits],
+    })
 
 
 def _truncate(text: str, limit: int) -> str:
@@ -183,143 +308,9 @@ def _abstained(
     return result
 
 
-#: 旧实现的“无相关内容”表达（兼容用）。权威字段存在时不会走到这里。
-_NEGATIVE_FLAGS = ("no_relevant", "no_relevant_content", "no_answer", "not_relevant")
-_NEGATIVE_STATUS = frozenset(
-    {"no_relevant", "no_relevant_content", "no_match", "not_found", "not_relevant"}
-)
-
-
 def _retrieval_info(result: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     retrieval = result.get("retrieval")
     return retrieval if isinstance(retrieval, dict) else None
-
-
-def _authoritative_verdict(result: Dict[str, Any]) -> Optional[Dict[str, Any]]:
-    """读取知识库定稿契约；返回 ``None`` 表示没有权威字段（走旧逻辑）。
-
-    权威字段一旦存在就压过旧的并集匹配：``status="ok"`` 永远不算弃答，
-    即使某个遗留标记为真。``no_relevant`` 时 ``reason`` 只认三选一，
-    缺失/未知一律按 ``below_threshold`` 处理（不夸大成“知识库为空”）。
-    """
-    retrieval = _retrieval_info(result)
-    if retrieval is None:
-        return None
-    status = str(retrieval.get("status") or "").strip().lower()
-    if status not in (_STATUS_OK, _STATUS_NO_RELEVANT):
-        return None
-    raw_reason = retrieval.get("reason")
-    reason = str(raw_reason).strip().lower() if raw_reason is not None else None
-    if status == _STATUS_OK:
-        reason = None
-    elif reason not in _ABSTAIN_REASONS:
-        reason = "below_threshold"
-    thresholds = retrieval.get("thresholds")
-    return {
-        "status": status,
-        "reason": reason,
-        "top_score": retrieval.get("top_score"),
-        "runner_up_score": retrieval.get("runner_up_score"),
-        "thresholds": dict(thresholds) if isinstance(thresholds, dict) else {},
-    }
-
-
-def _retrieval_diagnostics(
-    verdict: Dict[str, Any], hits: List[Dict[str, Any]]
-) -> Dict[str, Any]:
-    """元信息里的“为什么这样决定”：原样带上知识库的分数与阈值。"""
-    return {
-        "gate": "knowledge",
-        "retrieval_status": verdict["status"],
-        "retrieval_reason": verdict["reason"],
-        "candidates": len(hits),
-        "top_score": verdict["top_score"],
-        "runner_up_score": verdict["runner_up_score"],
-        "thresholds": verdict["thresholds"],
-    }
-
-
-def _score_anomaly(hits: List[Dict[str, Any]]) -> bool:
-    """分数缺失/非数值/非有限/负数时返回 True（网关此时才保留否决权）。
-
-    知识库判 ``ok`` 时分数只用于展示与引用；只要数据可用，就不该用网关
-    自己的门槛二次否决——两套阈值尺度不同（RRF 融合分 vs 余弦分）。
-    """
-    if not hits:
-        return True
-    for hit in hits:
-        # 注意：这里的 True 是「检测到异常」，不是「成功」。仍然不把 return
-        # 放进 except 分支——门禁 jarvis-swallow-exception-return-success 无法
-        # 区分两者，而放宽规则等于给真正的「谎报成功」开口子。
-        value = None
-        try:
-            value = float(hit.get("score"))
-        except (TypeError, ValueError):
-            value = None
-        if value is None or not math.isfinite(value) or value < 0:
-            return True
-    return False
-
-
-def _legacy_says_no_relevant(result: Dict[str, Any]) -> bool:
-    """旧实现的“无相关内容”并集匹配；仅在缺少权威 ``status`` 时使用。
-
-    只接受显式信号：布尔标记、``has_relevant/has_relevance=False``、
-    ``status`` 命中否定集合、或 ``reason`` 文本包含否定语义。缺失字段不算否定，
-    否则任何实现变更都会被误读成“没找到”。
-    """
-    containers = [result]
-    retrieval = result.get("retrieval")
-    if isinstance(retrieval, dict):
-        containers.append(retrieval)
-    for container in containers:
-        if not isinstance(container, dict):
-            continue
-        if any(bool(container.get(key)) for key in _NEGATIVE_FLAGS):
-            return True
-        for key in ("has_relevant", "has_relevance", "relevant"):
-            if container.get(key) is False:
-                return True
-        status = str(container.get("status") or "").strip().lower()
-        if status in _NEGATIVE_STATUS:
-            return True
-        reason = str(container.get("reason") or "").strip().lower()
-        if any(
-            token in reason
-            for token in ("no_relevant", "no_related", "not_relevant", "no_match")
-        ):
-            return True
-    return False
-
-
-def _score_gate(hits: List[Dict[str, Any]]) -> tuple[bool, str, Dict[str, Any]]:
-    """网关侧的相关度保险。返回 ``(可注入, 决定, 诊断信息)``。"""
-    min_score = _min_score()
-    min_margin = _min_margin()
-    scored = []
-    for hit in hits:
-        try:
-            scored.append(float(hit.get("score") or 0.0))
-        except (TypeError, ValueError):
-            scored.append(0.0)
-    scored.sort(reverse=True)
-    top = scored[0] if scored else 0.0
-    runner_up = scored[1] if len(scored) > 1 else None
-    diagnostics = {
-        "candidates": len(scored),
-        "top_score": round(top, 6),
-        "runner_up_score": round(runner_up, 6) if runner_up is not None else None,
-        "min_score": min_score,
-        "min_margin": min_margin,
-    }
-    if not scored:
-        return False, "low_score", diagnostics
-    if top < min_score:
-        return False, "low_score", diagnostics
-    # 只有存在亚军时才谈“分差”；单一候选由 min_score 把关。
-    if runner_up is not None and (top - runner_up) < min_margin:
-        return False, "ambiguous", diagnostics
-    return True, "inject", diagnostics
 
 
 def _scope_for_principal(
@@ -331,7 +322,8 @@ def _scope_for_principal(
     部署的无归属历史），不聚合子账号资料。这样成员资料不会被混进主账号的
     回答，也让"检索不串"与删除边界同口径。``space_id`` 是聊天入口已
     服务端校验的 Space 上下文：给定（含 ``""``）时精确过滤，
-    global_legacy 不进 Space。无 principal 时 fail-closed 只看
+    global_legacy 不进 Space；省略时成员只看 global_legacy、
+    根/零账号不限域（owner 命中不绕成员门）。无 principal 时 fail-closed 只看
     global_legacy，绝不全局检索他人文档。
     """
     from src.knowledge.documents import KnowledgeScope
@@ -349,9 +341,12 @@ def _scope_for_principal(
     try:
         from src.kernels.identity import get_identity_manager
 
-        node = get_identity_manager().get_account(principal)
+        manager = get_identity_manager()
+        node = manager.get_account(principal)
+        standalone = node is None and not manager.account_nodes()
     except Exception:
         node = None
+        standalone = False
     if node is None:
         return KnowledgeScope(
             principal=principal,
@@ -359,7 +354,8 @@ def _scope_for_principal(
             include_unowned=True,
             owns_legacy=True,
             unowned_writes=True,
-            space_id=cleaned_space,
+            space_id=cleaned_space if (
+                cleaned_space is not None or standalone) else "",
         )
     if node.is_root:
         return KnowledgeScope(
@@ -374,7 +370,7 @@ def _scope_for_principal(
         owners=(principal,),
         include_unowned=False,
         owns_legacy=False,
-        space_id=cleaned_space,
+        space_id="" if cleaned_space is None else cleaned_space,
     )
 
 
@@ -420,8 +416,17 @@ def build_knowledge_context(
     try:
         # 相关度阈值归知识库侧（有评测数据支撑），网关不再混入自己的门槛。
         # 唯一例外：显式声明接受 0 分（zero-vector 测试 provider）时传 0.0，
-        # 这是知识库文档里约定的测试逃生门。
-        threshold = 0.0 if _min_score() <= 0.0 else None
+        # 这是知识库文档里约定的测试逃生门；零门槛判定由 TS 核给出。
+        # 核不可用 fail-closed：不检索、不注入、不编造判定。
+        threshold = 0.0 if _gate_config().get("zero_threshold") else None
+    except OverflowError:
+        raise
+    except Exception as exc:  # 闸门核不可用：静默降级，不注入
+        logger.warning(
+            "knowledge_context: gate core unavailable: %s", exc, exc_info=True)
+        return _not_used("unavailable", "知识库暂时不可用，本次没有参考它。")
+
+    try:
         result = service.search(
             query,
             top_k=_DEFAULT_TOP_K,
@@ -440,45 +445,65 @@ def build_knowledge_context(
     hits: List[Dict[str, Any]] = [
         hit for hit in (raw_hits or []) if isinstance(hit, dict)
     ]
-    verdict = _authoritative_verdict(result)
+    try:
+        verdict = _gate_verdict(result, retrieval, hits)
+    except OverflowError:
+        raise
+    except Exception as exc:  # 闸门核不可用：fail-closed 不注入
+        logger.warning(
+            "knowledge_context: gate core unavailable: %s", exc, exc_info=True)
+        return _not_used("unavailable", "知识库暂时不可用，本次没有参考它。")
 
-    if verdict is not None:
-        # ---- 权威判定：以知识库侧为准 ----
-        diagnostics = _retrieval_diagnostics(verdict, hits)
-        if verdict["status"] == _STATUS_NO_RELEVANT:
-            reason = verdict["reason"] or "below_threshold"
+    outcome = str(verdict.get("outcome") or "")
+    if verdict.get("gate") == "knowledge":
+        # ---- 权威判定：以知识库侧为准（TS 核归一） ----
+        thresholds = retrieval.get("thresholds") if retrieval else None
+        diagnostics = {
+            "gate": "knowledge",
+            "retrieval_status": verdict.get("verdict_status"),
+            "retrieval_reason": verdict.get("verdict_reason"),
+            "candidates": len(hits),
+            "top_score": _decode_value(
+                verdict.get("top_score"),
+                retrieval.get("top_score") if retrieval else None),
+            "runner_up_score": _decode_value(
+                verdict.get("runner_up_score"),
+                retrieval.get("runner_up_score") if retrieval else None),
+            "thresholds": dict(thresholds) if isinstance(thresholds, dict) else {},
+        }
+        if outcome == "authoritative_no_relevant":
+            reason = str(verdict.get("reason") or "below_threshold")
             logger.info(
                 "knowledge injection skipped: gate=knowledge reason=%s "
                 "top_score=%s runner_up=%s candidates=%d",
                 reason,
-                verdict["top_score"],
-                verdict["runner_up_score"],
+                diagnostics["top_score"],
+                diagnostics["runner_up_score"],
                 len(hits),
             )
             return _abstained(reason, _ABSTAIN_MESSAGES[reason], diagnostics)
-
-        # status=ok：不再用网关的 0.25 门槛二次否决（两套分数尺度不同）。
-        # 网关只在数据不可用时兜底。
-        if not hits:
+        # status=ok：不再用网关门槛二次否决（两套分数尺度不同），
+        # 网关只在数据不可用时兜底（inconsistent / score_anomaly）。
+        if outcome == "inconsistent":
             logger.warning(
                 "knowledge_context: retrieval status=ok but hits empty; skipping"
             )
             return _not_used(
                 "inconsistent", "检索结果标记为相关但没有任何片段", diagnostics
             )
-        if _score_anomaly(hits):
+        if outcome == "score_anomaly":
             logger.warning(
                 "knowledge_context: retrieval status=ok but scores unusable; skipping"
             )
             return _not_used(
                 "score_anomaly", "检索结果的相关度分数缺失或异常", diagnostics
             )
-        qualified = hits
+        qualified = [hits[i] for i in verdict.get("qualified_indices") or []]
         score_diagnostics = diagnostics
     else:
         # ---- 兼容旧实现：没有权威 status，才启用网关自己的门槛 ----
         candidate_diagnostics = {"candidates": len(hits), "gate": "gateway"}
-        if _legacy_says_no_relevant(result):
+        if outcome == "legacy_no_relevant":
             logger.info(
                 "knowledge injection skipped: gate=gateway legacy=no_relevant "
                 "candidates=%d",
@@ -486,34 +511,37 @@ def build_knowledge_context(
             )
             return _abstained("no_relevant", "未找到相关内容", candidate_diagnostics)
 
-        if not hits:
-            # 非空库里检索不到任何片段，同样是“未找到相关内容”，不是“库为空”。
-            logger.info(
-                "knowledge injection skipped: gate=gateway legacy=no_relevant "
-                "candidates=0"
-            )
-            return _abstained("no_relevant", "未找到相关内容", candidate_diagnostics)
-
-        injectable, decision, score_diagnostics = _score_gate(hits)
-        score_diagnostics["gate"] = "gateway"
-        if not injectable:
+        top = _decode_float(verdict.get("top_score"))
+        runner = verdict.get("runner_up_score")
+        score_diagnostics = {
+            "candidates": len(hits),
+            "top_score": round(top, 6),
+            "runner_up_score": (
+                round(_decode_float(runner), 6) if runner is not None else None
+            ),
+            "min_score": _decode_float(verdict.get("min_score")),
+            "min_margin": _decode_float(verdict.get("min_margin")),
+            "gate": "gateway",
+        }
+        if outcome in ("low_score", "ambiguous"):
+            decision = outcome
             min_score = score_diagnostics["min_score"]
-            top = score_diagnostics["top_score"]
+            top_rounded = score_diagnostics["top_score"]
             runner_up = score_diagnostics["runner_up_score"]
             if decision == "ambiguous":
                 human_reason = (
-                    f"未找到足够相关的内容（最高分 {top} 与次高 {runner_up} 分差 "
+                    f"未找到足够相关的内容（最高分 {top_rounded} 与次高 {runner_up} 分差 "
                     f"小于 {score_diagnostics['min_margin']}，候选无区分度）"
                 )
             else:
                 human_reason = (
-                    f"未找到足够相关的内容（最高分 {top} 低于门槛 {min_score}）"
+                    f"未找到足够相关的内容（最高分 {top_rounded} 低于门槛 {min_score}）"
                 )
             logger.info(
                 "knowledge injection skipped: gate=gateway decision=%s "
                 "top_score=%s runner_up=%s min_score=%s min_margin=%s candidates=%d",
                 decision,
-                top,
+                top_rounded,
                 runner_up,
                 min_score,
                 score_diagnostics["min_margin"],
@@ -521,23 +549,8 @@ def build_knowledge_context(
             )
             return _abstained(decision, human_reason, score_diagnostics)
 
-        # 通过保险后，再丢弃低于门槛的候选，绝不拿低分片段凑数。
-        min_score = score_diagnostics["min_score"]
-        qualified = []
-        for hit in hits:
-            try:
-                score = float(hit.get("score") or 0.0)
-            except (TypeError, ValueError):
-                score = 0.0
-            if score >= min_score:
-                qualified.append(hit)
-        if not qualified:
-            return _abstained(
-                "low_score",
-                f"未找到足够相关的内容（最高分 "
-                f"{score_diagnostics['top_score']} 低于门槛 {min_score}）",
-                score_diagnostics,
-            )
+        # 通过保险后只注入 TS 核判定的合格下标，绝不拿低分片段凑数。
+        qualified = [hits[i] for i in verdict.get("qualified_indices") or []]
 
     # 按 token 预算拼装：与裁剪/配额/账本共用 ``estimate_tokens``。固定外壳
     # 与片段分隔符也占预算，先预留出来，保证最终 context_tokens 不超上限。

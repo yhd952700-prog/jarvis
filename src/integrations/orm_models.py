@@ -21,6 +21,7 @@ from sqlalchemy.orm import (
 )
 from sqlalchemy import select, func, text, inspect
 from src._time import utc_now
+from src.common.ids import new_uuid as gen_uuid
 
 # Type variable for generic model operations
 M = TypeVar("M", bound="BaseModel")
@@ -248,11 +249,6 @@ def init_models(engine, models: List[Type] = None) -> SessionManager:
 # ==================== ORM Model Definitions ====================
 # Table models matching the alembic migration (001_init_all_tables.py)
 # All use UUID primary keys + BaseModel base class
-
-
-def gen_uuid() -> str:
-    """Generate a UUID string."""
-    return str(uuid.uuid4())
 
 
 # --- Security Models ---

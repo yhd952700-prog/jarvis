@@ -292,18 +292,8 @@ class HubSpotAdapter(BaseIntegrationAdapter):
             raise primary_error
         raise self._handle_error(f"Connection error: {primary_error}")
 
-    def disconnect(self) -> bool:
-        """Disconnect from HubSpot."""
-        self._status = ConnectionStatus.DISCONNECTED
-        self._hub_id = None
-        self._app_id = None
-        self._token_info = None
-        self._session = None
-        self._logger.info("Disconnected from HubSpot")
-        return True
-
-    def is_connected(self) -> bool:
-        return self._status == ConnectionStatus.CONNECTED
+    _disconnect_label = 'HubSpot'
+    _disconnect_resets = {"_hub_id": None, "_app_id": None, "_token_info": None, "_session": None}
 
     def get_status(self) -> IntegrationStatus:
         return self._build_status({
@@ -311,17 +301,9 @@ class HubSpotAdapter(BaseIntegrationAdapter):
             "app_id": self._app_id,
         })
 
-    def test_connection(self) -> bool:
-        try:
-            if not self.is_connected():
-                return False
-            result = self._api_call(
-                "GET", "crm/v3/objects/contacts",
-                params={"limit": 1},
-            )
-            return "results" in result
-        except Exception:
-            return False
+    _probe_args = ('GET', 'crm/v3/objects/contacts')
+    _probe_kwargs = {'params': {'limit': 1}}
+    _probe_key = 'results'
 
     # ------------------------------------------------------------------
     # Contacts
@@ -423,11 +405,7 @@ class HubSpotAdapter(BaseIntegrationAdapter):
 
     def delete_contact(self, contact_id: str) -> bool:
         """Archive (soft-delete) a contact. Returns True on success."""
-        try:
-            self._api_call("DELETE", f"crm/v3/objects/contacts/{contact_id}")
-            return True
-        except Exception:
-            return False
+        return self._delete_bool(f"crm/v3/objects/contacts/{contact_id}")
 
     def search_contacts(self, query: str,
                         properties: Optional[List[str]] = None,
@@ -535,11 +513,7 @@ class HubSpotAdapter(BaseIntegrationAdapter):
 
     def delete_company(self, company_id: str) -> bool:
         """Archive a company. Returns True on success."""
-        try:
-            self._api_call("DELETE", f"crm/v3/objects/companies/{company_id}")
-            return True
-        except Exception:
-            return False
+        return self._delete_bool(f"crm/v3/objects/companies/{company_id}")
 
     # ------------------------------------------------------------------
     # Deals
@@ -621,11 +595,7 @@ class HubSpotAdapter(BaseIntegrationAdapter):
 
     def delete_deal(self, deal_id: str) -> bool:
         """Archive a deal. Returns True on success."""
-        try:
-            self._api_call("DELETE", f"crm/v3/objects/deals/{deal_id}")
-            return True
-        except Exception:
-            return False
+        return self._delete_bool(f"crm/v3/objects/deals/{deal_id}")
 
     def move_deal_stage(self, deal_id: str,
                         new_stage: str) -> HubSpotDeal:
@@ -723,11 +693,7 @@ class HubSpotAdapter(BaseIntegrationAdapter):
 
     def delete_object(self, object_type: str, object_id: str) -> bool:
         """Archive a CRM object. Returns True on success."""
-        try:
-            self._api_call("DELETE", f"crm/v3/objects/{object_type}/{object_id}")
-            return True
-        except Exception:
-            return False
+        return self._delete_bool(f"crm/v3/objects/{object_type}/{object_id}")
 
     def search_objects(self, object_type: str,
                        filter_groups: List[Dict[str, Any]],
@@ -986,11 +952,7 @@ class HubSpotAdapter(BaseIntegrationAdapter):
 
     def delete_form(self, form_id: str) -> bool:
         """Delete a form. Returns True on success."""
-        try:
-            self._api_call("DELETE", f"marketing/v3/forms/{form_id}")
-            return True
-        except Exception:
-            return False
+        return self._delete_bool(f"marketing/v3/forms/{form_id}")
 
     def get_form_submissions(self, form_id: str,
                              limit: int = 20,
@@ -1194,29 +1156,6 @@ class HubSpotAdapter(BaseIntegrationAdapter):
     # ------------------------------------------------------------------
     # Internal API helper
     # ------------------------------------------------------------------
-
-    def _api_call(self, method: str, path: str,
-                  params: Optional[Dict[str, Any]] = None,
-                  json_body: Optional[Dict[str, Any]] = None,
-                  _retry_count: int = 0) -> Any:
-        """Make a HubSpot API call with retry on rate limits."""
-        try:
-            return self._make_request(method, path, params, json_body)
-        except RateLimitError as e:
-            if _retry_count < self.config.max_retries:
-                wait_time = min(e.retry_after, 60)
-                if wait_time <= 0:
-                    wait_time = 2 ** _retry_count
-                self._logger.info(
-                    "Rate limited, retrying in %.1fs (attempt %d/%d)",
-                    wait_time, _retry_count + 1, self.config.max_retries,
-                )
-                time.sleep(wait_time)
-                return self._api_call(
-                    method, path, params, json_body,
-                    _retry_count=_retry_count + 1,
-                )
-            raise
 
     def _make_request(self, method: str, path: str,
                       params: Optional[Dict[str, Any]],

@@ -1,7 +1,7 @@
 """F-wire: ported F modules wired into real call paths, flags default OFF.
 
 Each test drives the *real* production path (subprocess terminal runner,
-PlanParser, ModelHub service+store, skill install preview) twice: flag off
+ModelHub service+store, skill install preview) twice: flag off
 must be byte-identical to pre-wiring behaviour, flag on must show the
 ported module actually taking effect. No mocks of the wired modules.
 """
@@ -21,15 +21,25 @@ ALL_FLAGS = (
 
 @pytest.fixture(autouse=True)
 def _flags_off(monkeypatch):
+    # Hermes flags default ON since core fusion 2026-12-19: the "off"
+    # baseline is the explicit rollback value, not an unset env var.
     for name in ALL_FLAGS:
-        monkeypatch.delenv(name, raising=False)
+        if name.startswith("JARVIS_HERMES_"):
+            monkeypatch.setenv(name, "0")
+        else:
+            monkeypatch.delenv(name, raising=False)
 
 
 # --------------------------------------------------------------------------- #
 # 1. Hermes text_sanitize -> bot terminal subprocess output
 # --------------------------------------------------------------------------- #
 def _run_terminal():
-    from src.ai.desktop_control.terminal import _default_runner
+    import tempfile
+
+    from src.computer.terminal import LocalEnvironment
+
+    _default_runner = LocalEnvironment(
+        workspace=tempfile.mkdtemp(), space_id="space-test").execute
 
     script = (
         "import sys; sys.stdout.write("
@@ -58,45 +68,6 @@ def test_terminal_output_sanitized_when_flag_on(monkeypatch):
 
 
 # --------------------------------------------------------------------------- #
-# 2. OpenClaw balanced_json -> PlanParser LLM-output extraction
-# --------------------------------------------------------------------------- #
-_PLAN_TEXT = (
-    'Here is the plan: {"tasks": [{"id": "t1", "name": "Alpha", '
-    '"capability_id": "research", "description": "brace } in string"}]} '
-    "hope that helps } bye"
-)
-
-
-def test_plan_parser_greedy_regex_when_flag_off():
-    from src.ai.planner.parser import PlanParser
-
-    plan = PlanParser().parse(_PLAN_TEXT)
-    # Pre-wiring: greedy \{.*\} swallows trailing prose -> invalid JSON.
-    assert plan.parse_success is False
-
-
-def test_plan_parser_balanced_json_when_flag_on(monkeypatch):
-    monkeypatch.setenv("JARVIS_OPENCLAW_BALANCED_JSON_ENABLED", "1")
-    from src.ai.planner.parser import PlanParser
-
-    plan = PlanParser().parse(_PLAN_TEXT)
-    assert plan.parse_success is True
-    assert plan.task_count == 1
-    assert plan.tasks[0].id == "t1"
-    assert plan.tasks[0].description == "brace } in string"
-
-
-def test_plan_parser_code_fence_still_wins_when_flag_on(monkeypatch):
-    monkeypatch.setenv("JARVIS_OPENCLAW_BALANCED_JSON_ENABLED", "1")
-    from src.ai.planner.parser import PlanParser
-
-    text = '```json\n{"tasks": []}\n```\n{"tasks": [{"id": "x"}]}'
-    plan = PlanParser().parse(text)
-    assert plan.parse_success is True
-    assert plan.task_count == 0
-
-
-# --------------------------------------------------------------------------- #
 # 3. Paperclip account_handle -> Model Hub account public view / insert
 # --------------------------------------------------------------------------- #
 def _model_hub(tmp_path):
@@ -118,12 +89,18 @@ def _provider_with_account(svc):
     return provider, svc.list_accounts(provider["provider_id"])
 
 
-def test_account_public_has_no_handle_when_flag_off(tmp_path):
+def test_account_public_handle_default_on_and_rollback_off(tmp_path, monkeypatch):
     svc = _model_hub(tmp_path)
     try:
         _provider, accounts = _provider_with_account(svc)
         assert len(accounts) == 1
-        assert "account_handle" not in accounts[0]
+        # Core-fusion B: default on, handle exposed without env.
+        assert accounts[0]["account_handle"] == accounts[0]["account_id"]
+        # No credential material in the public view.
+        assert "credential_ref" not in accounts[0]
+        monkeypatch.setenv("JARVIS_PAPERCLIP_ACCOUNT_HANDLE_ENABLED", "0")
+        rolled = svc.list_accounts(_provider["provider_id"])
+        assert "account_handle" not in rolled[0]
     finally:
         svc.close()
 

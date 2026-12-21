@@ -1,6 +1,12 @@
 """把产物索引变成可回答人问题的只读报表。
 
-CLI（:mod:`src.artifacts.cli`）只做参数解析与排版，真正的计算都在这里：
+CLI（:mod:`src.artifacts.cli`）只做参数解析与排版；报表判定唯一
+权威是 TS 双引擎核心 ``sidecar/src/artifact-report.ts``（双引擎
+第二十六批 A 真移植，判定形态 Paperclip MIT validators），本模块
+只做事实提取与适配：索引/文件系统/journal 读取、身份编码（路径/
+目录/执行 id/哈希只送整数 id 与排序 rank，原文不进 IPC）与文案
+组装。Python 判定已删；核心不可用上抛 fail-closed，绝不编造
+占用数字或建议清单。计算面：
 
 * :func:`usage` —— 当前工作区占用（按目录、最大的 N 个文件）；
 * :func:`cleanup_suggestions` —— **只建议，绝不删除**。
@@ -24,6 +30,7 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 from .index import ArtifactIndex, ArtifactRecord, _normalize_workspace, _row_to_record
 
 __all__ = [
+    "ArtifactReportError",
     "FileState",
     "UsageEntry",
     "UsageSummary",
@@ -125,6 +132,10 @@ class CleanupSuggestion:
         }
 
 
+class ArtifactReportError(ValueError):
+    """产物报表契约非法（fail-closed）。"""
+
+
 _STATUS_LABELS = {
     "present_unchanged": "在 / 未改",
     "present_changed": "在 / 已改",
@@ -154,20 +165,71 @@ def _all_records(index: ArtifactIndex, workspace: Optional[str] = None) -> List[
     return [_row_to_record(row) for row in rows]
 
 
+def _call(method: str, params: Dict[str, Any]) -> Dict[str, Any]:
+    from src.dual_engine.artifact_report import (
+        GLOBAL_SPACE,
+        ArtifactReportRefusalError,
+        default_client,
+    )
+
+    try:
+        return default_client().call(method, GLOBAL_SPACE, params)
+    except ArtifactReportRefusalError as exc:
+        if exc.reason == "artifact_report_invalid":
+            raise ArtifactReportError(str(exc)) from exc
+        raise
+
+
+class _Encoder:
+    """事实提取（非判定）：字符串身份编码为整数 id + 字符串排序 rank。
+
+    路径/目录/执行 id/哈希原文不进 IPC；rank 保 Python 字符串排序
+    语义，TS 只按 rank 排序。
+    """
+
+    def __init__(self, values: Sequence[Optional[str]]) -> None:
+        self._ids: Dict[str, int] = {}
+        for value in values:
+            if value is not None and value not in self._ids:
+                self._ids[value] = len(self._ids)
+        self._ranks = {
+            value: rank for rank, value in enumerate(sorted(self._ids))
+        }
+
+    def id(self, value: Optional[str]) -> Optional[int]:
+        return None if value is None else self._ids[value]
+
+    def rank(self, value: Optional[str]) -> Optional[int]:
+        return None if value is None else self._ranks[value]
+
+
 def latest_per_path(records: Sequence[ArtifactRecord]) -> List[ArtifactRecord]:
-    """每个 ``(workspace, path)`` 只保留 ``version`` 最大的一行。"""
-    latest: Dict[Tuple[str, str], ArtifactRecord] = {}
-    for record in records:
-        key = (record.workspace, record.path)
-        current = latest.get(key)
-        if current is None or record.version > current.version:
-            latest[key] = record
-    return list(latest.values())
+    """每个 ``(workspace, path)`` 只保留 ``version`` 最大的一行。
+
+    判定唯一权威是 TS 核心 ``sidecar/src/artifact-report.ts``；
+    本函数只编码事实与适配结果，核心不可用上抛（fail-closed）。
+    """
+    ws = _Encoder([record.workspace for record in records])
+    paths = _Encoder([record.path for record in records])
+    result = _call(
+        "latest",
+        {
+            "records": [
+                {
+                    "ws": ws.id(record.workspace),
+                    "path": paths.id(record.path),
+                    "version": record.version,
+                }
+                for record in records
+            ]
+        },
+    )
+    return [records[int(index)] for index in result["indices"]]
 
 
-# --------------------------------------------------------------------------- #
+# ---------------------------------------------------------------------------
 # 状态 / 占用
-# --------------------------------------------------------------------------- #
+# ---------------------------------------------------------------------------
 def state_for(index: ArtifactIndex, record: ArtifactRecord) -> FileState:
     verification = index.verify(record.artifact_id)
     size: Optional[int] = None
@@ -197,91 +259,105 @@ def usage(
 
     ``total_files`` 只数磁盘上真实存在的文件（同一路径多版本算一个）；
     ``index_records`` 是索引里的观测行数，用来提醒「历史版本堆积」。
+    聚合判定唯一权威是 TS 核心；本函数只读索引/文件系统事实与适配。
     """
     ws = _normalize_workspace(workspace)
     records = _all_records(index, workspace=ws)
     latest = latest_per_path(records)
+    states = states_for_records(index, latest)
 
-    buckets: Dict[str, List[int]] = {}
-    kept: List[FileState] = []
-    missing = 0
-    for record in latest:
-        state = state_for(index, record)
-        if not state.exists:
-            missing += 1
-            continue
-        directory = os.path.dirname(record.path) or "(根目录)"
-        bucket = buckets.setdefault(directory, [0, 0])
-        bucket[0] += 1
-        bucket[1] += state.size or 0
-        kept.append(state)
-
-    entries = tuple(
-        sorted(
-            (UsageEntry(directory, files, size) for directory, (files, size) in buckets.items()),
-            key=lambda entry: (-entry.bytes, entry.directory),
-        )
+    directories = [
+        os.path.dirname(state.path) or "(根目录)" for state in states
+    ]
+    dir_enc = _Encoder(directories)
+    path_enc = _Encoder([state.path for state in states])
+    result = _call(
+        "usage",
+        {
+            "index_records": len(records),
+            "top": top,
+            "latest": [
+                {
+                    "index": position,
+                    "dir": dir_enc.id(directory),
+                    "dir_rank": dir_enc.rank(directory),
+                    "path_rank": path_enc.rank(state.path),
+                    "exists": state.exists,
+                    "size": state.size,
+                }
+                for position, (state, directory) in enumerate(
+                    zip(states, directories, strict=True)
+                )
+            ],
+        },
     )
-    largest = tuple(
-        sorted(kept, key=lambda state: (-(state.size or 0), state.path))[: max(top, 0)]
-    )
+    directory_names = {
+        dir_enc.id(name): name for name in set(directories)
+    }
     return UsageSummary(
         workspace=ws,
-        total_files=len(kept),
-        total_bytes=sum(state.size or 0 for state in kept),
-        index_records=len(records),
-        missing_records=missing,
-        directories=entries,
-        largest=largest,
+        total_files=int(result["total_files"]),
+        total_bytes=int(result["total_bytes"]),
+        index_records=int(result["index_records"]),
+        missing_records=int(result["missing_records"]),
+        directories=tuple(
+            UsageEntry(
+                directory_names[int(entry["dir"])],
+                int(entry["files"]),
+                int(entry["bytes"]),
+            )
+            for entry in result["directories"]
+        ),
+        largest=tuple(
+            states[int(position)]
+            for position in result["largest_indices"]
+        ),
     )
 
 
-# --------------------------------------------------------------------------- #
+# ---------------------------------------------------------------------------
 # 清理建议
-# --------------------------------------------------------------------------- #
-def _execution_outcome(journal: Any, execution_id: str) -> Dict[str, Any]:
-    """从 journal 判定一次执行的结果；无法判定时 ``known=False``。
+# ---------------------------------------------------------------------------
+def _execution_facts(journal: Any, execution_id: str) -> Dict[str, Any]:
+    """journal 事件事实提取；读不出时事件为空（核心判 unknown）。
 
     只认 journal 里明确的结论，不猜：没有 ``execution_completed`` /
-    ``execution_cancelled`` 事件就返回 ``known=False``。
+    ``execution_cancelled`` 事件核心回 unknown。失败任务名留本地
+    组装 evidence，不进 IPC。
     """
     try:
         events = journal.events(execution_id)
     except Exception:  # noqa: BLE001 - 报表不能因 journal 损坏而崩
-        return {"known": False, "outcome": None, "failed_tasks": []}
-
-    outcome: Optional[str] = None
+        return {"events": [], "failed_tasks": []}
+    facts: List[Dict[str, Any]] = []
     for event in events:
         payload = event.payload if isinstance(event.payload, dict) else {}
         if event.event_type == "execution_cancelled":
-            outcome = "cancelled"
+            kind = "cancelled"
         elif event.event_type == "execution_completed":
-            failed = payload.get("failed")
-            status = payload.get("status")
-            if isinstance(failed, int) and failed > 0:
-                outcome = "failed"
-            elif isinstance(status, str) and status not in ("completed", "success"):
-                outcome = "failed"
-            else:
-                outcome = "completed"
-
-    failed_tasks: List[str] = []
+            kind = "completed"
+        else:
+            kind = "other"
+        failed = payload.get("failed")
+        status = payload.get("status")
+        if status in ("completed", "success"):
+            status_kind = str(status)
+        elif isinstance(status, str):
+            status_kind = "other"
+        else:
+            status_kind = "none"
+        facts.append(
+            {
+                "kind": kind,
+                "failed_positive": isinstance(failed, int) and failed > 0,
+                "status_kind": status_kind,
+            }
+        )
     try:
         failed_tasks = sorted(journal.failed_task_names(execution_id))
     except Exception:  # noqa: BLE001
         failed_tasks = []
-
-    return {
-        "known": outcome is not None,
-        "outcome": outcome,
-        "failed_tasks": failed_tasks,
-    }
-
-
-def _fmt_paths(paths: Sequence[str], limit: int = 3) -> str:
-    if len(paths) <= limit:
-        return "、".join(paths)
-    return "、".join(paths[:limit]) + f" 等 {len(paths)} 个"
+    return {"events": facts, "failed_tasks": failed_tasks}
 
 
 def cleanup_suggestions(
@@ -299,47 +375,98 @@ def cleanup_suggestions(
     * ``version_pileup``：同一路径写入观测堆积，磁盘只有最新一份（裁索引，不释放磁盘）；
     * ``duplicate_content``：不同路径内容完全相同，是**唯一**能真正回收磁盘的一类；
     * ``stale_record``：记录指向的文件已不在盘上（裁索引，不释放磁盘）。
+
+    分类判定唯一权威是 TS 核心 ``sidecar/src/artifact-report.ts``；
+    本函数只读索引/文件系统/journal 事实、编码进 IPC 并组装文案，
+    核心不可用上抛（fail-closed），绝不编造建议清单。
     """
     ws = _normalize_workspace(workspace)
     records = _all_records(index, workspace=ws)
     latest = latest_per_path(records)
-    states = {state.record.artifact_id: state for state in states_for_records(index, latest)}
+    record_index = {
+        record.artifact_id: position
+        for position, record in enumerate(records)
+    }
+    states = states_for_records(index, latest)
 
-    suggestions: List[CleanupSuggestion] = []
+    path_enc = _Encoder([record.path for record in records])
+    exec_enc = _Encoder([record.execution_id for record in records])
+    hash_enc = _Encoder([record.content_sha256 for record in records])
 
-    # 1) 失败/取消的执行留下的产物。
+    executions: List[Dict[str, Any]] = []
+    failed_tasks_by_execution: Dict[str, List[str]] = {}
     if journal is not None:
-        by_execution: Dict[str, List[FileState]] = {}
-        for record in latest:
-            if not record.execution_id:
-                continue
-            state = states[record.artifact_id]
-            if state.exists:
-                by_execution.setdefault(record.execution_id, []).append(state)
+        seen: List[str] = []
+        for state in states:
+            execution_id = state.record.execution_id
+            if execution_id and state.exists and execution_id not in seen:
+                seen.append(execution_id)
+        for execution_id in seen:
+            facts = _execution_facts(journal, execution_id)
+            failed_tasks_by_execution[execution_id] = facts["failed_tasks"]
+            executions.append(
+                {
+                    "execution": exec_enc.id(execution_id),
+                    "events": facts["events"],
+                }
+            )
 
-        for execution_id, exec_states in sorted(by_execution.items()):
-            outcome = _execution_outcome(journal, execution_id)
-            if not outcome["known"] or outcome["outcome"] not in ("failed", "cancelled"):
-                continue
-            # 同一执行里同一路径只留最新一版。
-            dedup: Dict[str, FileState] = {}
-            for state in exec_states:
-                current = dedup.get(state.path)
-                if current is None or state.record.version >= current.record.version:
-                    dedup[state.path] = state
-            kept = sorted(dedup.values(), key=lambda state: state.path)
-            total = sum(state.size or 0 for state in kept)
-            label = "失败" if outcome["outcome"] == "failed" else "已取消"
-            failed = outcome["failed_tasks"]
-            reason = f"执行 {execution_id} 判定{label}"
-            if failed:
-                reason += f"（失败任务：{'、'.join(failed)}）"
+    result = _call(
+        "cleanup",
+        {
+            "min_versions": min_versions,
+            "journal": journal is not None,
+            "records": [
+                {
+                    "path": path_enc.id(record.path),
+                    "path_rank": path_enc.rank(record.path),
+                    "version": record.version,
+                    "execution": exec_enc.id(record.execution_id),
+                    "execution_rank": exec_enc.rank(record.execution_id),
+                    "hash": hash_enc.id(record.content_sha256),
+                    "hash_rank": hash_enc.rank(record.content_sha256),
+                }
+                for record in records
+            ],
+            "latest": [
+                {
+                    "index": record_index[state.record.artifact_id],
+                    "path": path_enc.id(state.path),
+                    "path_rank": path_enc.rank(state.path),
+                    "version": state.record.version,
+                    "execution": exec_enc.id(state.record.execution_id),
+                    "exists": state.exists,
+                    "size": state.size,
+                    "status": state.status,
+                }
+                for state in states
+            ],
+            "executions": executions,
+        },
+    )
+
+    state_by_record = {
+        record_index[state.record.artifact_id]: state for state in states
+    }
+    suggestions: List[CleanupSuggestion] = []
+    for item in result["suggestions"]:
+        kind = str(item["kind"])
+        indices = [int(position) for position in item["record_indices"]]
+        reclaimable = int(item["reclaimable_bytes"])
+        if kind == "failed_execution":
+            kept = [state_by_record[position] for position in indices]
+            outcome = str(item["outcome"])
+            label = "失败" if outcome == "failed" else "已取消"
+            execution_id = kept[0].record.execution_id
+            failed = failed_tasks_by_execution.get(
+                str(execution_id), []
+            )
             suggestions.append(
                 CleanupSuggestion(
-                    kind="failed_execution",
+                    kind=kind,
                     title=f"{label}执行留下的产物",
                     paths=tuple(state.path for state in kept),
-                    reclaimable_bytes=total,
+                    reclaimable_bytes=reclaimable,
                     action=(
                         "人工确认后删除这些文件（它们属于一次没有成功收尾的执行）；"
                         "删除前请确认没有别的产物依赖它们"
@@ -347,103 +474,72 @@ def cleanup_suggestions(
                     evidence={
                         "execution_id": execution_id,
                         "goal_id": kept[0].record.goal_id,
-                        "outcome": outcome["outcome"],
+                        "outcome": outcome,
                         "failed_tasks": failed,
-                        "files": len(kept),
+                        "files": int(item["files"]),
                     },
                 )
             )
-
-    # 2) 同一路径的历史版本堆积（索引行，不是磁盘文件）。
-    versions: Dict[str, List[ArtifactRecord]] = {}
-    for record in records:
-        versions.setdefault(record.path, []).append(record)
-    for path, rows in sorted(versions.items()):
-        if len(rows) < max(min_versions, 2):
-            continue
-        state = states.get(
-            max(rows, key=lambda item: item.version).artifact_id
-        )
-        suggestions.append(
-            CleanupSuggestion(
-                kind="version_pileup",
-                title="同一路径的历史版本堆积",
-                paths=(path,),
-                reclaimable_bytes=0,
-                action=(
-                    f"索引里有 {len(rows)} 条写入观测；磁盘只保留最新一份，"
-                    "裁剪旧观测不会释放磁盘空间（旧内容已被覆盖）"
-                ),
-                evidence={
-                    "versions": len(rows),
-                    "latest_version": max(row.version for row in rows),
-                    "latest_status": state.status if state else "unknown",
-                    "latest_size": state.size if state else None,
-                },
+        elif kind == "version_pileup":
+            path = records[indices[0]].path
+            versions = int(item["versions"])
+            suggestions.append(
+                CleanupSuggestion(
+                    kind=kind,
+                    title="同一路径的历史版本堆积",
+                    paths=(path,),
+                    reclaimable_bytes=reclaimable,
+                    action=(
+                        f"索引里有 {versions} 条写入观测；磁盘只保留最新一份，"
+                        "裁剪旧观测不会释放磁盘空间（旧内容已被覆盖）"
+                    ),
+                    evidence={
+                        "versions": versions,
+                        "latest_version": int(item["latest_version"]),
+                        "latest_status": item["latest_status"],
+                        "latest_size": item["latest_size"],
+                    },
+                )
             )
-        )
-
-    # 3) 不同路径内容完全相同 —— 唯一真正能回收磁盘的一类。
-    by_hash: Dict[str, List[FileState]] = {}
-    for record in latest:
-        state = states.get(record.artifact_id)
-        if state is None or not state.exists or not state.size:
-            continue
-        if state.status != "present_unchanged":
-            continue
-        sha = record.content_sha256
-        if not sha:
-            continue
-        by_hash.setdefault(sha, []).append(state)
-
-    for sha, group in sorted(by_hash.items()):
-        if len(group) < 2:
-            continue
-        group = sorted(group, key=lambda state: state.path)
-        keep = group[0]
-        others = group[1:]
-        reclaimable = sum(state.size or 0 for state in others)
-        suggestions.append(
-            CleanupSuggestion(
-                kind="duplicate_content",
-                title="不同路径内容完全相同",
-                paths=tuple(state.path for state in group),
-                reclaimable_bytes=reclaimable,
-                action=(
-                    f"确认这些文件用途相同后，保留 {keep.path}，"
-                    f"删除其余 {len(others)} 份可回收磁盘"
-                ),
-                evidence={
-                    "sha256": sha,
-                    "files": len(group),
-                    "size_each": keep.size,
-                    "keep": keep.path,
-                },
+        elif kind == "duplicate_content":
+            group = [state_by_record[position] for position in indices]
+            keep = state_by_record[int(item["keep_index"])]
+            suggestions.append(
+                CleanupSuggestion(
+                    kind=kind,
+                    title="不同路径内容完全相同",
+                    paths=tuple(state.path for state in group),
+                    reclaimable_bytes=reclaimable,
+                    action=(
+                        f"确认这些文件用途相同后，保留 {keep.path}，"
+                        f"删除其余 {len(group) - 1} 份可回收磁盘"
+                    ),
+                    evidence={
+                        "sha256": keep.record.content_sha256,
+                        "files": int(item["files"]),
+                        "size_each": item["size_each"],
+                        "keep": keep.path,
+                    },
+                )
             )
-        )
-
-    # 4) 索引记录指向的文件已不在盘上。
-    stale = sorted(
-        (state for state in states.values() if not state.exists),
-        key=lambda state: state.path,
-    )
-    if stale:
-        suggestions.append(
-            CleanupSuggestion(
-                kind="stale_record",
-                title="索引记录指向的文件已不存在",
-                paths=tuple(state.path for state in stale),
-                reclaimable_bytes=0,
-                action=(
-                    "这些文件已被外部删除；索引行可以裁剪，磁盘无可回收"
-                    "（裁剪前请确认不是被移动到别处）"
-                ),
-                evidence={
-                    "records": len(stale),
-                    "statuses": sorted({state.status for state in stale}),
-                },
+        elif kind == "stale_record":
+            stale = [state_by_record[position] for position in indices]
+            suggestions.append(
+                CleanupSuggestion(
+                    kind=kind,
+                    title="索引记录指向的文件已不存在",
+                    paths=tuple(state.path for state in stale),
+                    reclaimable_bytes=reclaimable,
+                    action=(
+                        "这些文件已被外部删除；索引行可以裁剪，磁盘无可回收"
+                        "（裁剪前请确认不是被移动到别处）"
+                    ),
+                    evidence={
+                        "records": int(item["records"]),
+                        "statuses": list(item["statuses"]),
+                    },
+                )
             )
-        )
-
-    suggestions.sort(key=lambda item: (-item.reclaimable_bytes, item.kind, item.paths[:1]))
+        else:  # 核心只回四类；未知类 fail-closed 不编造文案
+            raise ArtifactReportError(f"未知清理建议类：{kind}")
     return suggestions

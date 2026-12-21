@@ -7,7 +7,7 @@
   AgentRuntime / journal / 多进程文件锁 / 损坏隔离 / 中断收敛都绑在这份
   数据上，但"按状态查、按负责人查、分页、执行记录、人工接管"这些台账能力
   它给不了。
-* ``src/api/tasks_api.py`` 只是 LEGACY 内存 scaffold（未被网关挂载）。
+* 旧 ``src/api`` 任务内存 scaffold 已删（backend-five11），不再有第二任务面。
 
 本模块提供**独立、可查询的台账真源**（SQLite，WAL）：
 
@@ -42,6 +42,30 @@
     已取消 ← cancelled / stopped / skipped
 
 子步骤用执行内核的 ``TaskStatus`` 走同一张映射表。
+
+Task 五账定版（B-08，2026-12-19，工程内定）
+============================================
+任务实体 / 状态 / 查询的**唯一权威账 = 本台账**
+（``jarvis_tasks.db`` 的 ``tasks`` / ``task_steps`` / ``task_runs``）。
+理由：五账中只有它同时有 owner、space_id、assignee、子步骤、执行
+记录与统一七态，且 ``/v1/tasks`` 已是工作台查询权威，跨设备 / 总览 /
+例程等待任务等读面已迁到它。其余四账是执行域，不是第二套任务账：
+
+1. ``jarvis_goals.json`` —— goal 执行真源，经既有 ``sync_goal``
+   投影进台账（不新增双写）；
+2. ``src/ai/team_store.py``（``jarvis_team.db`` ``team_tasks``）——
+   固定角色队员派活的执行记录；
+3. ``src/team/store.py``（``team_tasks.db`` ``team_tasks`` /
+   ``team_subtasks`` / ``team_events``）——小队拆解执行记录；
+4. 任务墙 ``space_records(kind='space_task')``（company_space.db）——
+   Space 待办条目；legacy ``spaces.db`` ``space_tasks`` 只读、写 409。
+
+附加面：旧 ``src/api`` 任务 scaffold 已删（backend-five11）；``task_drafts`` 是任务前置草稿；
+``local_jobs`` / ``routines`` 是调度队列（B-09/B-10），
+不是任务账。**禁止新 task 表**：新任务实体一律进本台账，登记表
+:data:`TASK_LEDGER_AUTHORITY` 为机器可查的唯一登记，守卫测试扫描
+``src`` 的 task 类建表语句与登记对账。队员派活 / 小队任务迁入台账
+须等价替代 + 数据迁移另批，禁止靠新增双写硬塞。
 """
 
 from __future__ import annotations
@@ -55,19 +79,86 @@ import sqlite3
 import threading
 import time
 import uuid
-from contextlib import contextmanager
 from datetime import datetime, timezone
 from enum import Enum
-from typing import Any, Dict, Iterable, Iterator, List, Optional, Sequence, Tuple
+from typing import (
+    Any, Callable, Dict, Iterable, Iterator, List, Optional, Sequence, Tuple,
+)
 
-from src.common.data_paths import resolve_store_path
+from src.common.coded_error import CodedError
+from src.common.data_paths import workspace_store_path
+from src.common.iso_time import parse_iso_datetime
+from src.common.json_codec import loads_or as _json_loads
 from src.common.sqlite_no_mmap import apply_no_mmap
+from src.common.sqlite_store import SqliteTxMixin
+from src.common.task_priority import (
+    AGING_PROMOTION_SECONDS,
+    DEFAULT_PRIORITY,
+    PRIORITIES,
+    effective_priority,
+    normalize_priority,
+)
 
 logger = logging.getLogger(__name__)
 
 LEDGER_FILENAME = "jarvis_tasks.db"
 LEDGER_ENV_VAR = "JARVIS_TASK_LEDGER_DB"
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
+
+#: B-08 Task 五账唯一权威登记（机器可查；改账必须先改这里并过守卫测试）。
+#: role: authority=唯一权威账；execution=执行域（非任务账）；
+#: wall=Space 待办墙；legacy_readonly=旧写面已降只读；
+#: pre_task=任务前置；scheduling=调度队列（非任务账）。
+TASK_LEDGER_AUTHORITY: Dict[str, Dict[str, str]] = {
+    "task_ledger": {
+        "role": "authority",
+        "store": "jarvis_tasks.db: tasks/task_steps/task_runs",
+        "write": "sync_goal 投影 + /v1/tasks 子任务/批量/接管",
+        "read": "/v1/tasks（工作台查询权威）",
+    },
+    "goals_json": {
+        "role": "execution",
+        "store": "jarvis_goals.json + 归档 JSONL",
+        "write": "AIStateManager（goal 执行真源）",
+        "read": "/v1/goals*、owner 执行视图；经 sync_goal 投影进台账",
+    },
+    "ai_team_store": {
+        "role": "execution",
+        "store": "jarvis_team.db: team_tasks",
+        "write": "team_service 队员派活",
+        "read": "/v1/team/members/tasks",
+    },
+    "team_store": {
+        "role": "execution",
+        "store": "team_tasks.db: team_tasks/team_subtasks/team_events",
+        "write": "小队 dispatcher（/v1/team/tasks、草稿确认、会议跟进）",
+        "read": "/v1/team/tasks",
+    },
+    "space_task_wall": {
+        "role": "wall",
+        "store": "company_space.db: space_records(kind=space_task)",
+        "write": "spaces adapter（/v1/spaces/{id}/tasks）",
+        "read": "Space 详情任务墙",
+    },
+    "legacy_space_tasks": {
+        "role": "legacy_readonly",
+        "store": "spaces.db: space_tasks",
+        "write": "禁止（409 legacy_space_read_only）",
+        "read": "legacy Space 只读可见",
+    },
+    "task_drafts": {
+        "role": "pre_task",
+        "store": "task_drafts.db: task_drafts",
+        "write": "外部渠道草稿落库",
+        "read": "确认后转小队任务",
+    },
+    "task_queue": {
+        "role": "scheduling",
+        "store": "local_jobs/routines",
+        "write": "调度器（B-09/B-10）",
+        "read": "调度面",
+    },
+}
 
 
 class LedgerStatus(str, Enum):
@@ -145,17 +236,8 @@ def map_step_status(raw_state: Any, *, has_assignee: bool = True) -> LedgerStatu
     return mapped
 
 
-class LedgerError(Exception):
+class LedgerError(CodedError):
     """台账操作的稳定错误（API 层直接翻译成 HTTP）。"""
-
-    def __init__(self, status_code: int, code: str, message: str) -> None:
-        super().__init__(message)
-        self.status_code = status_code
-        self.code = code
-        self.message = message
-
-    def detail(self) -> Dict[str, str]:
-        return {"code": self.code, "message": self.message}
 
 
 # ── 时间与序列化 ─────────────────────────────────────────────
@@ -177,7 +259,7 @@ def _epoch(value: Any) -> Optional[float]:
     except ValueError:
         pass
     try:
-        parsed = datetime.fromisoformat(text.replace("Z", "+00:00"))
+        parsed = parse_iso_datetime(text)
     except ValueError:
         return None
     if parsed.tzinfo is None:
@@ -203,15 +285,6 @@ def _json_dumps(value: Any) -> str:
         return json.dumps(value, ensure_ascii=False, separators=(",", ":"))
     except (TypeError, ValueError, OverflowError):
         return "null"
-
-
-def _json_loads(text: Any, fallback: Any) -> Any:
-    if not text:
-        return fallback
-    try:
-        return json.loads(text)
-    except (TypeError, ValueError):
-        return fallback
 
 
 def _resolve_assignee(entry: Dict[str, Any]) -> Tuple[str, str, str]:
@@ -265,15 +338,7 @@ def _resolve_task_assignee(
 
 
 def default_ledger_path() -> str:
-    repo_root = os.path.dirname(
-        os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    )
-    return resolve_store_path(
-        LEDGER_FILENAME,
-        os.path.join(repo_root, f".{LEDGER_FILENAME}"),
-        env_var=LEDGER_ENV_VAR,
-        workspace=True,
-    )
+    return workspace_store_path(LEDGER_FILENAME, env_var=LEDGER_ENV_VAR)
 
 
 _SCHEMA = """
@@ -305,6 +370,7 @@ CREATE TABLE IF NOT EXISTS tasks (
     archived          INTEGER NOT NULL DEFAULT 0,
     human_hold        INTEGER NOT NULL DEFAULT 0,
     deferred          INTEGER NOT NULL DEFAULT 0,
+    priority          TEXT NOT NULL DEFAULT 'medium',
     source            TEXT NOT NULL DEFAULT 'goal',
     migration_id      TEXT,
     last_seen_at      REAL NOT NULL
@@ -379,7 +445,7 @@ CREATE INDEX IF NOT EXISTS idx_migration_hash ON migration_runs(source_sha256, s
 """
 
 
-class TaskLedger:
+class TaskLedger(SqliteTxMixin):
     """SQLite 任务台账。线程安全（单连接 + RLock + WAL）。"""
 
     def __init__(self, db_path: Optional[str] = None) -> None:
@@ -393,6 +459,7 @@ class TaskLedger:
         # realfix2-B：space_id 迁移证据（备份路径/本次回填行数）
         self.space_migration_backup = ""
         self.space_backfill_count = 0
+        self.priority_migration_backup = ""
         self._ensure_schema()
 
     # ── 连接 / 事务 ─────────────────────────────────────────
@@ -448,8 +515,38 @@ class TaskLedger:
                 )
             if "space_id" not in columns:
                 conn.execute("ALTER TABLE tasks ADD COLUMN space_id TEXT")
+            # v3：priority 列（重要先做调度）。老库加列前整库备份
+            # 一次（.pre-priority.bak，回滚=停服后覆盖原 DB）；
+            # 只加列 + 默认 medium，不删不改既有数据。已有列时
+            # 把非法值归一（别名 urgent/normal 转 canonical，
+            # 认不出落 medium），幂等。
+            if "priority" not in columns:
+                if "tasks" in _tables:
+                    backup_path = f"{self._db_path}.pre-priority.bak"
+                    if not os.path.exists(backup_path):
+                        dest = sqlite3.connect(backup_path)
+                        try:
+                            conn.backup(dest)
+                        finally:
+                            dest.close()
+                    self.priority_migration_backup = backup_path
+                conn.execute(
+                    "ALTER TABLE tasks ADD COLUMN priority "
+                    "TEXT NOT NULL DEFAULT 'medium'"
+                )
+            for _row in conn.execute(
+                    "SELECT task_id, priority FROM tasks").fetchall():
+                _norm = normalize_priority(_row[1]) or DEFAULT_PRIORITY
+                if _norm != _row[1]:
+                    conn.execute(
+                        "UPDATE tasks SET priority=? WHERE task_id=?",
+                        (_norm, _row[0]))
             conn.execute(
                 "CREATE INDEX IF NOT EXISTS idx_tasks_space ON tasks(space_id)"
+            )
+            conn.execute(
+                "CREATE INDEX IF NOT EXISTS idx_tasks_priority "
+                "ON tasks(status, priority, created_at)"
             )
             conn.execute(
                 "INSERT INTO schema_meta(key, value) VALUES('schema_version', ?) "
@@ -589,29 +686,6 @@ class TaskLedger:
                 self._conn = None
             rollback_file(self._db_path, backup_path)
             self._ensure_schema()
-
-    @contextmanager
-    def _tx(self) -> Iterator[sqlite3.Connection]:
-        with self._lock:
-            conn = self._connection()
-            try:
-                conn.execute("BEGIN IMMEDIATE")
-                yield conn
-                conn.commit()
-            except Exception:
-                try:
-                    conn.rollback()
-                except sqlite3.Error:  # pragma: no cover - 连接已坏时尽力而为
-                    pass
-                raise
-
-    def close(self) -> None:
-        with self._lock:
-            if self._conn is not None:
-                try:
-                    self._conn.close()
-                finally:
-                    self._conn = None
 
     # ── 写穿透自检 / 补偿 ───────────────────────────────────
 
@@ -794,6 +868,15 @@ class TaskLedger:
                 "completed_at": completed_at if proj_status.value in TERMINAL_STATUSES else None,
                 "updated_at": now,
                 "archived": 1 if entry.get("archived") else 0,
+                # 优先级：entry 显式带才更新；没带保留台账现值
+                # （人工 PATCH 定的不被投影冲掉），新行落 medium。
+                "priority": (
+                    normalize_priority(entry.get("priority"))
+                    or (str(previous["priority"])
+                        if previous is not None
+                        and "priority" in previous.keys()
+                        else DEFAULT_PRIORITY)
+                ),
                 "last_seen_at": now,
             }
             if previous is None:
@@ -802,8 +885,8 @@ class TaskLedger:
                     "status_source, assignee_type, assignee_id, assignee_name, "
                     "owner_account_id, space_id, project_id, artifacts_json, error, technical_detail, "
                     "created_at, started_at, completed_at, updated_at, attempt_count, "
-                    "archived, human_hold, source, migration_id, last_seen_at) "
-                    "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                    "archived, human_hold, priority, source, migration_id, last_seen_at) "
+                    "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                     (
                         goal_id, payload["goal_id"], payload["title"],
                         payload["description"], payload["status"],
@@ -816,7 +899,7 @@ class TaskLedger:
                         payload["started_at"], payload["completed_at"],
                         payload["updated_at"],
                         1 if proj_status is LedgerStatus.RUNNING else 0,
-                        payload["archived"], 0, "goal", None, payload["last_seen_at"],
+                        payload["archived"], 0, payload["priority"], "goal", None, payload["last_seen_at"],
                     ),
                 )
                 counts["tasks"] += 1
@@ -847,7 +930,7 @@ class TaskLedger:
                         "status_source=?, assignee_type=?, assignee_id=?, assignee_name=?, "
                         "owner_account_id=?, space_id=?, project_id=?, artifacts_json=?, error=?, "
                         "technical_detail=?, created_at=?, started_at=?, completed_at=?, "
-                        "updated_at=?, archived=?, attempt_count=?, last_seen_at=? "
+                        "updated_at=?, archived=?, attempt_count=?, priority=?, last_seen_at=? "
                         "WHERE task_id=?",
                         (
                             payload["goal_id"], payload["title"], payload["description"],
@@ -859,7 +942,7 @@ class TaskLedger:
                             payload["error"], payload["technical_detail"],
                             payload["created_at"], payload["started_at"],
                             payload["completed_at"], payload["updated_at"],
-                            payload["archived"], attempt, payload["last_seen_at"],
+                            payload["archived"], attempt, payload["priority"], payload["last_seen_at"],
                             goal_id,
                         ),
                     )
@@ -887,7 +970,7 @@ class TaskLedger:
             "title", "description", "status", "status_source", "assignee_type",
             "assignee_id", "assignee_name", "owner_account_id", "space_id",
             "artifacts_json",
-            "error", "technical_detail", "project_id", "archived", "started_at",
+            "error", "technical_detail", "project_id", "archived", "priority", "started_at",
             "completed_at",
         ):
             old = previous[column]
@@ -1140,7 +1223,8 @@ class TaskLedger:
             task["subtask_completed"] = counts["completed"]
         return tasks
 
-    def _task_row_to_dict(self, row: sqlite3.Row) -> Dict[str, Any]:
+    def _task_row_to_dict(self, row: sqlite3.Row,
+                          now: Optional[float] = None) -> Dict[str, Any]:
         keys = set(row.keys())
         return {
             "task_id": row["task_id"],
@@ -1170,6 +1254,12 @@ class TaskLedger:
             "archived": bool(row["archived"]),
             "human_hold": bool(row["human_hold"]),
             "deferred": bool(row["deferred"]) if "deferred" in keys else False,
+            "priority": (normalize_priority(row["priority"])
+                         if "priority" in keys else None) or DEFAULT_PRIORITY,
+            "effective_priority": effective_priority(
+                row["priority"] if "priority" in keys else None,
+                row["created_at"] if row["created_at"] else row["updated_at"],
+                now=now),
             "source": row["source"],
         }
 
@@ -1242,11 +1332,14 @@ class TaskLedger:
         owners: Optional[Sequence[str]] = None,
         assignee_ids: Optional[Sequence[str]] = None,
         space_id: Optional[str] = None,
+        visible_space_ids: Optional[Sequence[str]] = None,
         deferred: Optional[bool] = None,
+        priority: Optional[str] = None,
         limit: int = 20,
         offset: int = 0,
         sort_by: str = "created_at",
         sort_order: str = "desc",
+        now: Optional[float] = None,
     ) -> Dict[str, Any]:
         where: List[str] = []
         params: List[Any] = []
@@ -1269,6 +1362,18 @@ class TaskLedger:
             # realfix2-B 真列过滤（不再靠 assignee 推导）；NULL 无主行不进。
             where.append("space_id = ?")
             params.append(space_id)
+        if visible_space_ids is not None:
+            # backend-five10：非 root 列表只含本人 membership 的
+            # Space 任务 + 无 Space 行；owner 命中不绕 Space 门。
+            allowed = list(dict.fromkeys(
+                str(i) for i in visible_space_ids if str(i)))
+            if allowed:
+                where.append(
+                    "(space_id IS NULL OR space_id = '' OR space_id IN "
+                    f"({','.join('?' for _ in allowed)}))")
+                params.extend(allowed)
+            else:
+                where.append("(space_id IS NULL OR space_id = '')")
         if assignee_name:
             where.append("assignee_name = ?")
             params.append(assignee_name)
@@ -1278,6 +1383,13 @@ class TaskLedger:
         if deferred is not None:
             where.append("deferred = ?")
             params.append(1 if deferred else 0)
+        if priority is not None:
+            _prio = normalize_priority(priority)
+            if _prio is None:
+                raise LedgerError(400, "invalid_priority",
+                                  f"未知优先级：{priority}；可选 {', '.join(PRIORITIES)}")
+            where.append("priority = ?")
+            params.append(_prio)
         if owners is not None:
             owners = list(dict.fromkeys(owners))
             if not owners:
@@ -1287,6 +1399,7 @@ class TaskLedger:
         clause = f" WHERE {' AND '.join(where)}" if where else ""
         sort_column = sort_by if sort_by in {
             "created_at", "updated_at", "completed_at", "status", "title",
+            "priority",
         } else "created_at"
         direction = "ASC" if str(sort_order).lower() == "asc" else "DESC"
         # 旧数据没有 completed_at 时读侧退回 created_at，不伪造完成时间。
@@ -1294,19 +1407,39 @@ class TaskLedger:
             "COALESCE(completed_at, created_at)"
             if sort_column == "completed_at" else sort_column
         )
+        order_params: List[Any] = []
+        if sort_column == "priority":
+            # 调度序（task_priority 唯一口径的 SQL 式）：有效档
+            # = min(3, 基础档 + 等待//4h)，降序；同档 FIFO。
+            _now = time.time() if now is None else float(now)
+            order_expr = (
+                "MIN(3, (CASE priority WHEN 'critical' THEN 3 "
+                "WHEN 'high' THEN 2 WHEN 'low' THEN 0 ELSE 1 END) + "
+                "MAX(0, CAST((? - COALESCE(created_at, updated_at)) / "
+                f"{AGING_PROMOTION_SECONDS} AS INTEGER))) DESC, "
+                "COALESCE(created_at, updated_at) ASC, task_id ASC"
+            )
+            order_params = [_now]
         with self._lock:
             conn = self._connection()
             total = int(
                 conn.execute(f"SELECT COUNT(*) AS c FROM tasks{clause}", params)
                 .fetchone()["c"]
             )
-            rows = conn.execute(
-                f"SELECT * FROM tasks{clause} ORDER BY {order_expr} {direction}, "
-                f"task_id {direction} LIMIT ? OFFSET ?",
-                params + [int(limit), int(offset)],
-            ).fetchall()
+            if sort_column == "priority":
+                rows = conn.execute(
+                    f"SELECT * FROM tasks{clause} ORDER BY {order_expr} "
+                    "LIMIT ? OFFSET ?",
+                    params + order_params + [int(limit), int(offset)],
+                ).fetchall()
+            else:
+                rows = conn.execute(
+                    f"SELECT * FROM tasks{clause} ORDER BY {order_expr} {direction}, "
+                    f"task_id {direction} LIMIT ? OFFSET ?",
+                    params + [int(limit), int(offset)],
+                ).fetchall()
             items = self._attach_subtask_progress(
-                conn, [self._task_row_to_dict(row) for row in rows]
+                conn, [self._task_row_to_dict(row, now=now) for row in rows]
             )
         return {
             "total": total,
@@ -1337,6 +1470,36 @@ class TaskLedger:
             return None
         task["steps"] = self.list_steps(task_id)
         task["runs"] = self.list_runs(task_id, limit=run_limit)
+        # Peer-review verdicts (V4): projection of review_verdict
+        # events on this one ledger; no second review store.
+        task["reviews"] = [
+            {
+                "verdict": (run.get("detail") or {}).get("verdict"),
+                "reviewers": (run.get("detail") or {}).get("reviewers", []),
+                "pass_rate": (run.get("detail") or {}).get("pass_rate"),
+                "avg_score": (run.get("detail") or {}).get("avg_score"),
+                "status_from": run.get("status_from"),
+                "status_to": run.get("status_to"),
+                "at": run.get("at"),
+            }
+            for run in task["runs"]
+            if run.get("event") == "review_verdict"
+        ]
+        # Latest auto reviewer assignment (or honest unavailable)
+        # for the current attempt; same one-ledger projection.
+        task["review_assignment"] = next(
+            (
+                {
+                    "assigned": run.get("event") == "review_assigned",
+                    **(run.get("detail") or {}),
+                    "at": run.get("at"),
+                }
+                for run in task["runs"]
+                if run.get("event") in (
+                    "review_assigned", "review_assignment_unavailable")
+            ),
+            None,
+        )
         return task
 
     # ── 人工动作 ────────────────────────────────────────────
@@ -1446,6 +1609,512 @@ class TaskLedger:
                 status_to=None, actor_type="human", actor_id=principal,
                 reason=reason or None,
             )
+
+    # -- 独立审查强制门（任务市场分片B，Hughes 2026-12-19）--
+    # 唯一强制点在本账本：TS 判定核只判票面（author 由服务端真值
+    # 传入），自审/跨 Space 审查者在此拒绝且零副作用；API 预检与
+    # 落裁决共用 _check_review_independence 一处实现，不重复校验。
+
+    @staticmethod
+    def _normalize_reviewers(
+        reviewers: Optional[Sequence[str]],
+        detail: Optional[Dict[str, Any]],
+    ) -> List[str]:
+        raw: Sequence[Any] = reviewers or ()
+        if not raw and detail:
+            raw = detail.get("reviewers") or ()
+        seen: List[str] = []
+        for item in raw:
+            rid = str(item or "").strip()
+            if rid and rid not in seen:
+                seen.append(rid)
+        return seen
+
+    def _check_review_independence(
+        self, conn: sqlite3.Connection, row: sqlite3.Row,
+        reviewers: List[str],
+        member_check: Optional[Callable[[str, str], bool]],
+    ) -> None:
+        """审查独立性：审查者非空、不得是执行者/创建者/步执行者、
+        必须是任务 Space 成员。任一不合规 raise，事务回滚零副作用。"""
+        if not reviewers:
+            raise LedgerError(
+                400, "reviewers_required",
+                "审查必须给出审查者，匿名裁决不落账",
+            )
+        authors = {
+            str(row["assignee_id"] or "").strip(),
+            str(row["owner_account_id"] or "").strip(),
+        }
+        authors.update(
+            str(r[0] or "").strip()
+            for r in conn.execute(
+                "SELECT assignee_id FROM task_steps WHERE task_id=?",
+                (row["task_id"],),
+            )
+        )
+        authors.discard("")
+        clash = [r for r in reviewers if r in authors]
+        if clash:
+            raise LedgerError(
+                403, "self_review_forbidden",
+                f"执行者/创建者不得审查自己的任务：{', '.join(clash)}",
+            )
+        check = member_check
+        if check is None:
+            from src.company_space import is_space_member
+
+            check = is_space_member
+        space_id = str(row["space_id"] or "")
+        for reviewer in reviewers:
+            try:
+                member = bool(check(space_id, reviewer))
+            except Exception:  # noqa: BLE001 - 成员判定失败即拒绝
+                member = False
+            if not member:
+                raise LedgerError(
+                    403, "reviewer_not_in_space",
+                    f"审查者不是该 Space 成员：{reviewer}",
+                )
+
+    def _reviewing_row(
+        self, conn: sqlite3.Connection, task_id: str, space_id: str,
+    ) -> sqlite3.Row:
+        row = conn.execute(
+            "SELECT * FROM tasks WHERE task_id = ?", (task_id,)
+        ).fetchone()
+        # Neutral 404 for missing or cross-Space (no existence leak).
+        if row is None or str(row["space_id"] or "") != str(space_id or ""):
+            raise LedgerError(404, "task_not_found", f"任务不存在：{task_id}")
+        if str(row["status"]) != LedgerStatus.REVIEWING.value:
+            raise LedgerError(
+                409, "task_not_reviewing",
+                f"任务不在待审核状态：{row['status']}",
+            )
+        return row
+
+    def assert_review_independence(
+        self, task_id: str, *, space_id: str,
+        reviewers: Sequence[str],
+        member_check: Optional[Callable[[str, str], bool]] = None,
+    ) -> None:
+        """落裁决前预检（API 在调用 TS 判定核前用）：与
+        record_review_verdict 同一实现，拒绝时任务零变化。"""
+        normalized = self._normalize_reviewers(reviewers, None)
+        with self._tx() as conn:
+            row = self._reviewing_row(conn, task_id, space_id)
+            self._check_review_independence(
+                conn, row, normalized, member_check)
+
+    @staticmethod
+    def _escalate_to_approval(
+        task: Dict[str, Any], reviewers: List[str],
+        detail: Dict[str, Any],
+    ) -> Dict[str, Any]:
+        """escalate 汇入既有 workflow_approvals 审批面（唯一待决
+        账，kind='task_review'、ref_id=task_id）；同任务已有
+        pending 待办则复用，重复 escalate 不重复建单。"""
+        from src.workflow.store import get_workflow_store
+
+        store = get_workflow_store()
+        task_id = str(task.get("task_id") or "")
+        for existing in store.list_approvals(status="pending", limit=200):
+            if (existing.get("kind") in ("task_review", "review_escalation")
+                    and existing.get("ref_id") == task_id):
+                return existing
+        owner = str(task.get("owner_account_id") or "")
+        assignee = task.get("assignee") or {}
+        return store.create_approval(
+            run_id="", step_id="", node_id="",
+            def_id="task-review-escalation",
+            title=f"审查升级待裁决：{task.get('title') or task_id}",
+            operation="task_review_escalation",
+            reason=(
+                "独立审查分歧升级（escalate），任务保持待审核；"
+                f"审查者：{', '.join(reviewers)}"
+            ),
+            approvers=[owner] if owner else [],
+            submitted_by=reviewers[0] if reviewers else "",
+            owner_account_id=owner,
+            timeout_seconds=0,
+            kind="task_review",
+            proposer=reviewers[0] if reviewers else "",
+            impact="裁决前任务不完成、不打回，保持 human_hold",
+            consequence="批准/拒绝后由审查面按裁决续走 pass/fail",
+            targets=[task_id],
+            action_text="裁决审查升级（通过交付或打回重做）",
+            source="task_review",
+            ref_id=task_id,
+            space_id=str(task.get("space_id") or ""),
+            agent_id=str(assignee.get("id") or ""),
+        )
+
+    def record_review_verdict(
+        self, task_id: str, *, space_id: str, verdict: str,
+        reviewers: Optional[Sequence[str]] = None,
+        detail: Optional[Dict[str, Any]] = None,
+        member_check: Optional[Callable[[str, str], bool]] = None,
+        approval_sink: Optional[
+            Callable[[Dict[str, Any], List[str], Dict[str, Any]],
+                     Dict[str, Any]]] = None,
+    ) -> Dict[str, Any]:
+        """Peer-review gate (V4 review/debate, Hughes 2026-12-19).
+
+        The verdict itself is judged ONLY by the TS review core
+        (src/dual_engine/review_debate.py); this ledger is the
+        single truth that applies it AND the single independence
+        gate: reviewers must be named, must not be the assignee /
+        creator (owner_account_id) / any step assignee, and must
+        be members of the task Space -- self-review or cross-Space
+        reviewers are rejected with zero side effects. Only a
+        ``reviewing`` task in the caller's Space may be judged:
+        ``pass`` completes it, ``fail`` sends it back to
+        ``running`` for rework (attempt_count + 1), ``escalate``
+        keeps it ``reviewing`` under human_hold and files one
+        pending todo on the existing workflow_approvals surface
+        (kind='task_review', returned as ``review_approval``).
+        Cross-Space / non-reviewing / unknown verdict fail closed
+        with no state change. Every verdict lands as a
+        ``review_verdict`` task_runs event on this one ledger.
+        """
+        verdict_value = str(verdict or "").strip().lower()
+        if verdict_value not in ("pass", "fail", "escalate"):
+            raise LedgerError(
+                400, "invalid_review_verdict",
+                f"未知审查结论：{verdict_value}；可选 pass, fail, escalate",
+            )
+        normalized = self._normalize_reviewers(reviewers, detail)
+        now = time.time()
+        with self._tx() as conn:
+            row = self._reviewing_row(conn, task_id, space_id)
+            self._check_review_independence(
+                conn, row, normalized, member_check)
+            status_to = {
+                "pass": LedgerStatus.COMPLETED.value,
+                "fail": LedgerStatus.RUNNING.value,
+                "escalate": LedgerStatus.REVIEWING.value,
+            }[verdict_value]
+            conn.execute(
+                "UPDATE tasks SET status=?, human_hold=?, updated_at=?, "
+                "completed_at=?, attempt_count=attempt_count+?, "
+                "last_seen_at=? WHERE task_id=?",
+                (
+                    status_to,
+                    1 if verdict_value == "escalate" else int(row["human_hold"] or 0),
+                    now,
+                    now if status_to == LedgerStatus.COMPLETED.value else None,
+                    1 if verdict_value == "fail" else 0,
+                    now,
+                    task_id,
+                ),
+            )
+            event_detail = {
+                "verdict": verdict_value,
+                **(detail or {}),
+                "reviewers": normalized,
+            }
+            self._append_run(
+                conn, task_id=task_id, step_id=None, step_key=None,
+                event="review_verdict",
+                status_from=LedgerStatus.REVIEWING.value,
+                status_to=status_to, actor_type="review",
+                actor_id=",".join(normalized),
+                attempt=int(row["attempt_count"] or 0),
+                detail=event_detail,
+            )
+        task = self.get_task(task_id)
+        assert task is not None  # noqa: S101 - 刚更新的行不可能消失
+        if verdict_value == "escalate":
+            sink = approval_sink or self._escalate_to_approval
+            try:
+                task["review_approval"] = sink(task, normalized, event_detail)
+            except LedgerError:
+                raise
+            except Exception as exc:  # noqa: BLE001
+                # 裁决已落账且任务 human_hold 保持 reviewing；
+                # 审批待办建单失败如实报错，重复 escalate 会
+                # 复用/补建同一待办（去重见 _escalate_to_approval）。
+                raise LedgerError(
+                    503, "review_escalation_failed",
+                    f"审查升级待办创建失败，任务保持待审核：{exc}",
+                ) from exc
+        return task
+
+    # ── 任务市场：信誉投影 + 原子认领（2026-12-19）────────────
+    # 信誉只从本台账既有任务/审查事件投影，不建第二账本/第二存储；
+    # 认领是单条条件 UPDATE（Paperclip checkout 原子认领语义），
+    # 并发只有一个成功。认领只定负责人、不执行：执行仍走
+    # TeamOrchestrator + 审批既有通道，human_hold 任务拒绝认领。
+
+    def reputation_projection(
+        self, *, space_id: Optional[str] = None,
+        assignee_ids: Optional[Sequence[str]] = None,
+    ) -> Dict[str, Dict[str, Any]]:
+        """员工信誉投影：{assignee_id: 计数}，纯读本台账。
+
+        completed/failed = 该员工名下终态任务；review_pass/fail =
+        review_verdict 事件（归属任务当时的负责人）；current_load =
+        pending/running/reviewing 在手任务。判定口径（调用方经
+        rate_judgement.judge_rate）：successes=completed，
+        trials=completed+failed+review_fail——review_pass 会把任务
+        置 completed，计入 successes 即重复计数，故只作展示计数；
+        review_fail 是额外一次失败尝试，计入 trials。
+        space_id 给定时只投影该 Space 的任务（跨 Space 不串账）。
+        """
+        where = ["assignee_type IN ('employee','agent')", "assignee_id != ''"]
+        params: List[Any] = []
+        if space_id:
+            where.append("space_id = ?")
+            params.append(space_id)
+        if assignee_ids is not None:
+            ids = list(dict.fromkeys(str(i) for i in assignee_ids if str(i)))
+            if not ids:
+                return {}
+            where.append(f"assignee_id IN ({','.join('?' for _ in ids)})")
+            params.extend(ids)
+        clause = " AND ".join(where)
+        out: Dict[str, Dict[str, Any]] = {}
+
+        def _bucket(aid: str) -> Dict[str, Any]:
+            return out.setdefault(aid, {
+                "assignee_id": aid, "completed": 0, "failed": 0,
+                "review_pass": 0, "review_fail": 0, "current_load": 0,
+            })
+
+        with self._lock:
+            conn = self._connection()
+            for row in conn.execute(
+                "SELECT assignee_id, status, COUNT(*) AS c FROM tasks "
+                f"WHERE {clause} GROUP BY assignee_id, status", params,
+            ):
+                bucket = _bucket(str(row["assignee_id"]))
+                status = str(row["status"])
+                if status == LedgerStatus.COMPLETED.value:
+                    bucket["completed"] += int(row["c"])
+                elif status == LedgerStatus.FAILED.value:
+                    bucket["failed"] += int(row["c"])
+                elif status in (LedgerStatus.PENDING.value,
+                                LedgerStatus.RUNNING.value,
+                                LedgerStatus.REVIEWING.value):
+                    bucket["current_load"] += int(row["c"])
+            review_where = clause.replace("assignee_", "t.assignee_")
+            review_where = review_where.replace("space_id", "t.space_id")
+            for row in conn.execute(
+                "SELECT t.assignee_id AS aid, "
+                "json_extract(r.detail_json, '$.verdict') AS verdict, "
+                "COUNT(*) AS c FROM task_runs r "
+                "JOIN tasks t ON t.task_id = r.task_id "
+                f"WHERE r.event = 'review_verdict' AND {review_where} "
+                "GROUP BY t.assignee_id, verdict", params,
+            ):
+                bucket = _bucket(str(row["aid"]))
+                if str(row["verdict"]) == "pass":
+                    bucket["review_pass"] += int(row["c"])
+                elif str(row["verdict"]) == "fail":
+                    bucket["review_fail"] += int(row["c"])
+        for bucket in out.values():
+            bucket["successes"] = bucket["completed"]
+            bucket["trials"] = (bucket["completed"] + bucket["failed"]
+                                + bucket["review_fail"])
+        return out
+
+    def claim_task(
+        self, task_id: str, *, assignee_id: str, assignee_name: str = "",
+        claimant_space_id: str = "", actor: str = "", via: str = "claim",
+        detail: Optional[Dict[str, Any]] = None,
+    ) -> Dict[str, Any]:
+        """原子认领一件待分配任务（市场 claim / auto-assign 共用）。
+
+        只有 pending_assignment 且非 human_hold 的任务可认领；任务
+        Space 非空时认领者 Space 必须一致，否则中性 404（与不存在
+        同形，不泄露）；任务无 Space 时认领者 Space 成为任务 Space。
+        已被自己/他人认领或状态已变一律 409。条件 UPDATE 单条原子
+        执行，并发认领只有一个 rowcount=1。成功落 task_claimed
+        事件（同一台账），状态 pending_assignment → pending。
+        """
+        claimant_space = str(claimant_space_id or "").strip()
+        now = time.time()
+        with self._tx() as conn:
+            row = conn.execute(
+                "SELECT * FROM tasks WHERE task_id = ?", (task_id,)
+            ).fetchone()
+            task_space = str(row["space_id"] or "").strip() if row else ""
+            if row is None or (task_space and claimant_space != task_space):
+                raise LedgerError(404, "task_not_found",
+                                  f"任务不存在：{task_id}")
+            if int(row["human_hold"] or 0):
+                raise LedgerError(
+                    409, "task_human_hold",
+                    "任务在人工保持中，认领不能绕过审批/接管边界")
+            if str(row["status"]) != LedgerStatus.PENDING_ASSIGNMENT.value:
+                if str(row["assignee_id"] or "") == str(assignee_id):
+                    raise LedgerError(
+                        409, "task_already_claimed_by_self",
+                        "这件任务已经由该员工认领，不能重复认领")
+                raise LedgerError(
+                    409, "task_not_claimable",
+                    f"任务不在待分配状态：{row['status']}")
+            cur = conn.execute(
+                "UPDATE tasks SET status=?, assignee_type='employee', "
+                "assignee_id=?, assignee_name=?, space_id=?, "
+                "updated_at=?, last_seen_at=? WHERE task_id=? "
+                "AND status=? AND human_hold=0",
+                (LedgerStatus.PENDING.value, str(assignee_id),
+                 str(assignee_name or ""), task_space or claimant_space or None,
+                 now, now, task_id,
+                 LedgerStatus.PENDING_ASSIGNMENT.value),
+            )
+            if int(cur.rowcount or 0) != 1:
+                raise LedgerError(409, "task_claim_conflict",
+                                  "任务已被他人认领")
+            self._append_run(
+                conn, task_id=task_id, step_id=None, step_key=None,
+                event="task_claimed",
+                status_from=LedgerStatus.PENDING_ASSIGNMENT.value,
+                status_to=LedgerStatus.PENDING.value,
+                actor_type="human", actor_id=actor,
+                detail={"via": via, "assignee_id": str(assignee_id),
+                        **(detail or {})},
+            )
+        task = self.get_task(task_id)
+        assert task is not None  # noqa: S101 - 刚更新的行不可能消失
+        return task
+
+    def claim_next_task(
+        self, *, assignee_id: str, assignee_name: str = "",
+        claimant_space_id: str = "", actor: str = "",
+        via: str = "claim_next", now: Optional[float] = None,
+    ) -> Optional[Dict[str, Any]]:
+        """按调度序认领下一件待分配任务（重要先做真消费点）。
+
+        候选 = pending_assignment + 非 human_hold + 非 deferred，
+        Space 收敛同 claim_task（任务 Space 非空须与认领者一致，
+        无 Space 任务可认领）；排序 = 有效优先级（含 aging）
+        降序、同档 FIFO。逐个走 claim_task 原子条件 UPDATE，
+        被抢（409）顺延下一件；无候选返回 None，不造假。
+        """
+        claimant_space = str(claimant_space_id or "").strip()
+        page = self.list_tasks(
+            status=LedgerStatus.PENDING_ASSIGNMENT.value,
+            deferred=False, limit=200, offset=0,
+            sort_by="priority", now=now)
+        for item in page["items"]:
+            task_space = str(item.get("space_id") or "").strip()
+            if task_space and task_space != claimant_space:
+                continue
+            if item.get("human_hold"):
+                continue
+            try:
+                return self.claim_task(
+                    str(item["task_id"]), assignee_id=assignee_id,
+                    assignee_name=assignee_name,
+                    claimant_space_id=claimant_space, actor=actor,
+                    via=via,
+                    detail={"priority": item.get("priority"),
+                            "effective_priority":
+                                item.get("effective_priority")})
+            except LedgerError as exc:
+                if exc.status_code == 409:
+                    continue
+                raise
+        return None
+
+    def record_review_assignment(
+        self, task_id: str, *, space_id: str, assigned: bool,
+        detail: Optional[Dict[str, Any]] = None,
+    ) -> Dict[str, Any]:
+        """审查派活留痕（V3-V10 收口分片 B）：自动选审查 Bot 的结果
+        只落本账本一条 run 事件，不改任务状态——派到人仍 ``reviewing``
+        等审查结论；无可用审查者/登记拒绝同样如实留痕停 ``reviewing``，
+        绝不造假通过。跨 Space/非 reviewing fail-closed（中性 404/409）。
+        """
+        with self._tx() as conn:
+            row = conn.execute(
+                "SELECT * FROM tasks WHERE task_id = ?", (task_id,)
+            ).fetchone()
+            if row is None or str(row["space_id"] or "") != str(space_id or ""):
+                raise LedgerError(404, "task_not_found", f"任务不存在：{task_id}")
+            if str(row["status"]) != LedgerStatus.REVIEWING.value:
+                raise LedgerError(
+                    409, "task_not_reviewing",
+                    f"任务不在待审核状态：{row['status']}",
+                )
+            self._append_run(
+                conn, task_id=task_id, step_id=None, step_key=None,
+                event="review_assigned" if assigned
+                else "review_assignment_unavailable",
+                status_from=LedgerStatus.REVIEWING.value,
+                status_to=LedgerStatus.REVIEWING.value,
+                actor_type="review", actor_id="peer_review",
+                attempt=int(row["attempt_count"] or 0),
+                detail=dict(detail or {}),
+            )
+        task = self.get_task(task_id)
+        assert task is not None  # noqa: S101
+        return task
+
+    def apply_review_escalation_decision(
+        self, task_id: str, *, space_id: str, decision: str,
+        decided_by: str = "", approval_id: str = "", comment: str = "",
+    ) -> Dict[str, Any]:
+        """Hughes 对 review escalate 的裁决落账本（单一审批权威=
+        workflow_approvals，本方法只推进任务状态机）：``approved``
+        接受交付 -> completed；``rejected`` 打回重做 -> running
+        且 attempt_count + 1；两者都清 human_hold。只认仍在
+        ``reviewing`` + human_hold 的任务（escalate 的形态），
+        跨 Space 中性 404，其余形态 409 fail-closed 不改状态。
+        """
+        decision_value = str(decision or "").strip().lower()
+        if decision_value not in ("approved", "rejected"):
+            raise LedgerError(
+                400, "invalid_decision",
+                f"未知裁决：{decision_value}；可选 approved, rejected",
+            )
+        now = time.time()
+        with self._tx() as conn:
+            row = conn.execute(
+                "SELECT * FROM tasks WHERE task_id = ?", (task_id,)
+            ).fetchone()
+            if row is None or str(row["space_id"] or "") != str(space_id or ""):
+                raise LedgerError(404, "task_not_found", f"任务不存在：{task_id}")
+            if str(row["status"]) != LedgerStatus.REVIEWING.value or not int(
+                    row["human_hold"] or 0):
+                raise LedgerError(
+                    409, "task_not_escalated",
+                    "任务不在 escalate 待裁决状态（reviewing+human_hold）",
+                )
+            status_to = (
+                LedgerStatus.COMPLETED.value
+                if decision_value == "approved"
+                else LedgerStatus.RUNNING.value
+            )
+            conn.execute(
+                "UPDATE tasks SET status=?, human_hold=0, updated_at=?, "
+                "completed_at=?, attempt_count=attempt_count+?, "
+                "last_seen_at=? WHERE task_id=?",
+                (
+                    status_to, now,
+                    now if status_to == LedgerStatus.COMPLETED.value else None,
+                    1 if decision_value == "rejected" else 0,
+                    now, task_id,
+                ),
+            )
+            self._append_run(
+                conn, task_id=task_id, step_id=None, step_key=None,
+                event="review_escalation_decided",
+                status_from=LedgerStatus.REVIEWING.value,
+                status_to=status_to, actor_type="human",
+                actor_id=str(decided_by or ""),
+                attempt=int(row["attempt_count"] or 0),
+                detail={
+                    "decision": decision_value,
+                    "approval_id": str(approval_id or ""),
+                    "comment": str(comment or ""),
+                },
+            )
+        task = self.get_task(task_id)
+        assert task is not None  # noqa: S101
+        return task
 
     def clear_human_hold(self, task_id: str) -> None:
         with self._tx() as conn:
@@ -1633,8 +2302,8 @@ class TaskLedger:
                 "status_source, assignee_type, assignee_id, assignee_name, "
                 "owner_account_id, space_id, project_id, artifacts_json, error, technical_detail, "
                 "created_at, started_at, completed_at, updated_at, attempt_count, "
-                "archived, human_hold, source, migration_id, last_seen_at) "
-                "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                "archived, human_hold, priority, source, migration_id, last_seen_at) "
+                "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 (
                     goal_id, goal_id,
                     str(entry.get("natural_language") or "") or goal_id,
@@ -1650,6 +2319,7 @@ class TaskLedger:
                     entry.get("error"), entry.get("technical_detail"),
                     _epoch(entry.get("created_at")), started, completed, now,
                     0, 1 if entry.get("archived") else 0, 0,
+                    normalize_priority(entry.get("priority")) or DEFAULT_PRIORITY,
                     "migration", migration_id, now,
                 ),
             )
@@ -2138,6 +2808,47 @@ class TaskLedger:
         assert task is not None  # noqa: S101 - 刚更新的行不可能消失
         return task
 
+    def set_priority(
+        self, task_id: str, *, priority: Any, actor: str = ""
+    ) -> Dict[str, Any]:
+        """人工改优先级（PATCH / 批量 set_priority 单条实现）。
+
+        非法档位 400；不存在 404。不打 human_hold：改优先级
+        是调度输入不是人工接管，打了会让 claim 拒绝认领、
+        重要任务反而永远排不上。人工定的优先级不被 goal
+        投影冲掉（投影没带 priority 时保留现值）。
+        留 priority_changed 记录。
+        """
+        try:
+            value = normalize_priority(priority, strict=True)
+        except ValueError as exc:
+            raise LedgerError(400, "invalid_priority", str(exc)) from exc
+        now = time.time()
+        with self._tx() as conn:
+            row = conn.execute(
+                "SELECT * FROM tasks WHERE task_id = ?", (task_id,)
+            ).fetchone()
+            if row is None:
+                raise LedgerError(404, "task_not_found", f"任务不存在：{task_id}")
+            previous = normalize_priority(row["priority"]) or DEFAULT_PRIORITY
+            conn.execute(
+                "UPDATE tasks SET priority=?, updated_at=?, "
+                "last_seen_at=? WHERE task_id=?",
+                (value, now, now, task_id),
+            )
+            if previous != value:
+                self._append_run(
+                    conn, task_id=task_id, step_id=None, step_key=None,
+                    event="priority_changed",
+                    status_from=str(row["status"]),
+                    status_to=str(row["status"]), actor_type="human",
+                    actor_id=actor,
+                    detail={"from": previous, "to": value},
+                )
+        task = self.get_task(task_id)
+        assert task is not None  # noqa: S101
+        return task
+
     def delete_task(self, task_id: str) -> Optional[Dict[str, Any]]:
         """删一条台账任务（连同子步骤与执行记录）。
 
@@ -2212,11 +2923,172 @@ class TaskLedger:
             "consistent": not missing and not mismatched,
         }
 
+    # ── 多机离线队列（同步面） ────────────────────────────────
+    # 台账即唯一队列真相：pending / pending_assignment 就是离线
+    # 队列，SQLite 落盘断网关机不丢；跨机同步只把台账行经既有
+    # pycrdt CRDT 实体面搬运，不另建队列表/第二真相。
+
+    def offline_queue_counts(
+            self, owner: str,
+            visible_space_ids: Optional[Sequence[str]] = None,
+    ) -> Dict[str, int]:
+        """本 owner 离线队列计数（前端同步面真显示用）。
+
+        visible_space_ids 给定时与 list_tasks 同口径：只数本人
+        membership 的 Space 任务 + 无 Space 行，被移出成员的甲
+        Space 计数不泄漏（backend-five22）；None 不限域。"""
+        clause = ""
+        params: List[Any] = [str(owner or "")]
+        if visible_space_ids is not None:
+            allowed = list(dict.fromkeys(
+                str(i) for i in visible_space_ids if str(i)))
+            if allowed:
+                clause = (" AND (space_id IS NULL OR space_id = '' "
+                          f"OR space_id IN ({','.join('?' for _ in allowed)}))")
+                params.extend(allowed)
+            else:
+                clause = " AND (space_id IS NULL OR space_id = '')"
+        with self._lock:
+            rows = self._connection().execute(
+                "SELECT status, COUNT(*) AS c FROM tasks "
+                f"WHERE owner_account_id = ?{clause} GROUP BY status",
+                params,
+            ).fetchall()
+        by_status = {str(row["status"]): int(row["c"]) for row in rows}
+        queued = (
+            by_status.get(LedgerStatus.PENDING.value, 0)
+            + by_status.get(LedgerStatus.PENDING_ASSIGNMENT.value, 0)
+        )
+        return {
+            "pending": by_status.get(LedgerStatus.PENDING.value, 0),
+            "pending_assignment": by_status.get(
+                LedgerStatus.PENDING_ASSIGNMENT.value, 0),
+            "running": by_status.get(LedgerStatus.RUNNING.value, 0),
+            "queued_total": queued,
+        }
+
+    def import_sync_task(
+        self,
+        payload: Dict[str, Any],
+        *,
+        owner: str,
+        origin_node: str = "",
+        local_node: str = "",
+    ) -> Dict[str, Any]:
+        """把对端同步来的任务行落进台账（幂等 upsert）。
+
+        - owner 精确匹配才收（跨账号整条拒绝，fail-closed）；
+        - 异机 ``running`` 落地转 ``pending``：原机可能已关机，
+          本机续跑而不是永远卡在执行中；留 takeover 记录；
+        - 本机自己同步回来的 running 不动（同节点回环）；
+        - 终态/待执行原样保留，attempt/human_hold/deferred 不丢。
+        """
+        task_id = str(payload.get("task_id") or "").strip()
+        if not task_id:
+            raise ValueError("同步任务缺 task_id，已拒绝")
+        payload_owner = str(payload.get("owner_account_id") or "")
+        if payload_owner != str(owner or ""):
+            raise ValueError("同步任务归属与本机账号不一致，已拒绝")
+        status = str(payload.get("status") or "").strip().lower()
+        if status not in ALL_STATUSES:
+            status = LedgerStatus.PENDING.value
+        resumed = (
+            status == LedgerStatus.RUNNING.value
+            and bool(origin_node)
+            and str(origin_node) != str(local_node or "")
+        )
+        if resumed:
+            status = LedgerStatus.PENDING.value
+        assignee = payload.get("assignee") or {}
+        now = time.time()
+        updated_at = _epoch(payload.get("updated_at")) or now
+        with self._tx() as conn:
+            previous = conn.execute(
+                "SELECT status, owner_account_id, priority FROM tasks WHERE task_id = ?",
+                (task_id,),
+            ).fetchone()
+            if previous is not None and str(
+                previous["owner_account_id"] or ""
+            ) != str(owner or ""):
+                raise ValueError("本地同 id 任务归属不同，已拒绝覆盖")
+            values = (
+                str(payload.get("goal_id") or task_id),
+                str(payload.get("title") or ""),
+                str(payload.get("description") or ""),
+                status,
+                "sync_resume" if resumed else str(
+                    payload.get("status_source") or "sync"),
+                str(assignee.get("type") or "none"),
+                str(assignee.get("id") or ""),
+                str(assignee.get("name") or ""),
+                str(owner or ""),
+                payload.get("space_id") or None,
+                payload.get("project_id") or None,
+                _json_dumps(payload.get("artifacts") or []),
+                payload.get("error"),
+                payload.get("technical_detail"),
+                _epoch(payload.get("created_at")),
+                _epoch(payload.get("started_at")),
+                _epoch(payload.get("completed_at"))
+                if status in TERMINAL_STATUSES else None,
+                updated_at,
+                int(payload.get("attempt_count") or 0),
+                1 if payload.get("archived") else 0,
+                1 if payload.get("human_hold") else 0,
+                1 if payload.get("deferred") else 0,
+                normalize_priority(payload.get("priority"))
+                or (normalize_priority(previous["priority"])
+                    if previous is not None else None)
+                or DEFAULT_PRIORITY,
+                str(payload.get("source") or "sync"),
+                now,
+            )
+            if previous is None:
+                conn.execute(
+                    "INSERT INTO tasks(task_id, goal_id, title, description, "
+                    "status, status_source, assignee_type, assignee_id, "
+                    "assignee_name, owner_account_id, space_id, project_id, "
+                    "artifacts_json, error, technical_detail, created_at, "
+                    "started_at, completed_at, updated_at, attempt_count, "
+                    "archived, human_hold, deferred, priority, source, last_seen_at) "
+                    "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                    (task_id, *values),
+                )
+            else:
+                conn.execute(
+                    "UPDATE tasks SET goal_id=?, title=?, description=?, "
+                    "status=?, status_source=?, assignee_type=?, "
+                    "assignee_id=?, assignee_name=?, owner_account_id=?, "
+                    "space_id=?, project_id=?, artifacts_json=?, error=?, "
+                    "technical_detail=?, created_at=?, started_at=?, "
+                    "completed_at=?, updated_at=?, attempt_count=?, "
+                    "archived=?, human_hold=?, deferred=?, priority=?, source=?, "
+                    "last_seen_at=? WHERE task_id=?",
+                    (*values, task_id),
+                )
+            if resumed:
+                self._append_run(
+                    conn, task_id=task_id, step_id=None, step_key=None,
+                    event="takeover",
+                    status_from=LedgerStatus.RUNNING.value,
+                    status_to=LedgerStatus.PENDING.value,
+                    actor_type="system", actor_id="sync",
+                    reason="异机执行中任务同步落地，转待执行续跑",
+                    attempt=int(payload.get("attempt_count") or 0),
+                    detail={"origin_node": str(origin_node)},
+                )
+        task = self.get_task(task_id)
+        assert task is not None  # noqa: S101 - 刚写入的行不可能消失
+        return task
+
     def summary(self) -> Dict[str, Any]:
         with self._lock:
             conn = self._connection()
             status_rows = conn.execute(
                 "SELECT status, COUNT(*) AS c FROM tasks GROUP BY status"
+            ).fetchall()
+            priority_rows = conn.execute(
+                "SELECT priority, COUNT(*) AS c FROM tasks GROUP BY priority"
             ).fetchall()
             totals = conn.execute(
                 "SELECT (SELECT COUNT(*) FROM tasks) AS tasks, "
@@ -2238,6 +3110,8 @@ class TaskLedger:
                 "runs": int(totals["runs"]),
             },
             "by_status": {str(row["status"]): int(row["c"]) for row in status_rows},
+            "by_priority": {str(row["priority"]): int(row["c"])
+                            for row in priority_rows},
             "recent_migrations": [
                 {
                     "migration_id": row["migration_id"],

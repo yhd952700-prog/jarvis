@@ -42,7 +42,10 @@ _ENV_KEYS = (
 
 
 @pytest.fixture(autouse=True)
-def _clean_channel_env(monkeypatch):
+def _clean_channel_env(monkeypatch, tmp_path):
+    monkeypatch.setenv(
+        "JARVIS_INBOX_EXTERNAL_FILE", str(tmp_path / "inbox.json"))
+    monkeypatch.setattr(channels, "_openclaw_router", None)
     for key in _ENV_KEYS:
         monkeypatch.delenv(key, raising=False)
 
@@ -183,7 +186,7 @@ def test_normalize_telegram_message_owner_and_keyword(monkeypatch):
         "message": {
             "message_id": 7,
             "chat": {"id": 4242},
-            "from": {"username": "joseph"},
+            "from": {"id": 4242, "username": "joseph"},
             "text": "允许 appr-9",
         }
     }
@@ -194,7 +197,7 @@ def test_normalize_telegram_message_owner_and_keyword(monkeypatch):
     assert msg.approval_action == ("approve", "appr-9")
     assert msg.sender_label == "joseph"
 
-    update["message"]["chat"]["id"] = 9999  # 别人发来的
+    update["message"]["from"]["id"] = 9999  # 别人发来的（身份认 sender）
     msg = channels.normalize_telegram_update(update)
     assert msg is not None and msg.is_owner is False
     assert msg.approval_action == ("approve", "appr-9")  # 动作解析了，但投递层会拒
@@ -206,7 +209,7 @@ def test_normalize_telegram_callback_and_garbage(monkeypatch):
         "callback_query": {
             "id": "cb-1",
             "data": "reject:appr-3",
-            "from": {"first_name": "Joseph"},
+            "from": {"id": 4242, "first_name": "Joseph"},
             "message": {"chat": {"id": 4242}},
         }
     }

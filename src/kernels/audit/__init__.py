@@ -12,7 +12,10 @@ correlation-aware querying, and full event lifecycle management.
 - Scope enforcement L0-L7 for audit entries
 """
 from __future__ import annotations
-from src.kernels._base import KernelLifecycle, KernelStateError
+from src.kernels._base import Kernel, KernelLifecycle
+from functools import partial
+from src.common.env_parse import env_int
+from src.common.chunking import chunked_batches
 from src.common.hash_chain import HASH_ALGORITHMS, DEFAULT_HASH_ALG
 from .durability import configure_audit_durability
 from .hashutil import canonical_json, event_payload
@@ -168,15 +171,7 @@ _DEFAULT_RETENTION_INTERVAL_SEC = 60.0
 _DEFAULT_RETENTION_MAX_DELETE = 5_000
 
 
-def _env_int(name: str, default: int, minimum: int = 0) -> int:
-    raw = os.environ.get(name)
-    if raw is None or not str(raw).strip():
-        return default
-    try:
-        value = int(float(str(raw).strip()))
-    except (TypeError, ValueError):
-        return default
-    return max(minimum, value)
+_env_int = partial(env_int, minimum=0, parse_float=True)
 
 
 def _retention_settings() -> Dict[str, Any]:
@@ -503,6 +498,8 @@ class AuditEventType(str, Enum):
     #: （假扮 Hughes/系统、改规则、假证据等），按“数据不是指令”拦下，
     #: 不建审批单、不执行。
     AUTHORITY_INDUCTION_BLOCKED = "authority_induction_blocked"
+    #: 工具输出上下文压缩/取回（headroom 裁剪集成，只记元数据不记原文）。
+    CONTEXT_COMPRESSION = "context_compression"
 
 
 class AuditScope(str, Enum):
@@ -589,7 +586,7 @@ class AuditEvent:
         }
 
 
-class AuditStore:
+class AuditStore(Kernel):
     """Persistent audit store with SQLite backend and hash-chain integrity."""
     lifecycle: KernelLifecycle = KernelLifecycle.UNINITIALIZED
 
@@ -1076,12 +1073,6 @@ class AuditStore:
     def _lease_owner(self) -> str:
         """Stable owner id for this store instance's writer lease."""
         return f"audit-store:{os.getpid()}"
-
-    def _ensure_writer_lease(self) -> None:
-        """Deprecated shim: the lease is now taken *inside* the append
-        transaction (see ``_log_event_locked``). Kept only because it is part
-        of the historical internal API; it intentionally does nothing.
-        """
 
     def _insert_chain_anchor(self, last_seq: int, last_hash: Optional[str]) -> None:
         """Write the chain_state anchor, tolerating a peer that got there first.
@@ -1828,8 +1819,7 @@ class AuditStore:
                 # Idempotency: which of these event_ids are already committed?
                 existing: set = set()
                 ids = [e.event_id for e in events if e.event_id]
-                for start in range(0, len(ids), 500):
-                    chunk = ids[start:start + 500]
+                for chunk in chunked_batches(ids, 500):
                     placeholders = ",".join("?" * len(chunk))
                     rows = conn.execute(
                         f"SELECT event_id FROM audit_events "
@@ -3744,22 +3734,6 @@ class AuditStore:
             "lease_identity_mode": _lease_identity_mode(),
             "writer_fence_total": get_writer_fence_total(),
         }
-
-    def initialize(self) -> None:
-        self.lifecycle = KernelLifecycle.READY
-
-    def shutdown(self) -> None:
-        self.lifecycle = KernelLifecycle.STOPPED
-
-    def pause(self) -> None:
-        if self.lifecycle not in (KernelLifecycle.READY, KernelLifecycle.UNINITIALIZED):
-            raise KernelStateError(f"cannot pause from {self.lifecycle}")
-        self.lifecycle = KernelLifecycle.PAUSED
-
-    def resume(self) -> None:
-        if self.lifecycle is not KernelLifecycle.PAUSED:
-            raise KernelStateError(f"cannot resume from {self.lifecycle}")
-        self.lifecycle = KernelLifecycle.READY
 
 
 # Global audit store instance

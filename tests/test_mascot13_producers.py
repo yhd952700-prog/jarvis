@@ -25,6 +25,7 @@ from src.avatar_state_adapters import (
 )
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
+from _ui2_adapter import adapter_text as _adapter_text
 
 
 @pytest.fixture(autouse=True)
@@ -189,8 +190,7 @@ def test_missing_material_supplied_unblocks(tmp_path, monkeypatch):
 def test_ui2_frontend_13states_wiring():
     html = (ROOT / "ui2-workbench" / "index.html").read_text(
         encoding="utf-8")
-    adapter = (ROOT / "ui2-workbench" / "adapter.js").read_text(
-        encoding="utf-8")
+    adapter = _adapter_text()  # index 内嵌段（F-02）
     # 13 状态齐全 + waiting/blocked 动画类区分（左栏 av-anim / 舞台 mascot-anim）
     for state in ("idle", "listening", "thinking", "planning", "working",
                   "tool_running", "awaiting_approval", "waiting_for_input",
@@ -198,26 +198,39 @@ def test_ui2_frontend_13states_wiring():
         assert f"{state}:{{" in html, state
     assert ".av-anim-waiting_for_input" in html
     assert ".av-anim-blocked" in html
-    assert ".mascot-anim-waiting_for_input" in html
+    assert ".mascot-anim-waiting-input" in html
+    assert "mascot-anim-waiting_for_input" not in html
     assert ".mascot-anim-blocked" in html
-    # 徽标 helper + 四处使用（名单/舞台/右侧控制台/组织图）
-    assert "function stateBadgeHTML" in html
-    assert html.count("stateBadgeHTML(e)") >= 4
+    # 状态徽标唯一权威 cards-island StateBadge（第四批语义合并）：
+    # org-stage island 直接复用组件，名单/舞台/控制台走 roster
+    # island 同源快照；旧 HTML helper 与占位符挂载均已删。
+    cards = (ROOT / "frontend/src/workbench/cards-island.tsx").read_text(
+        encoding="utf-8")
+    org = (ROOT / "frontend/src/workbench/org-stage-island.tsx").read_text(
+        encoding="utf-8")
+    assert "export function StateBadge" in cards
+    assert "<StateBadge" in org
+    assert "stateBadgeHTML" not in html
     assert ".state-badge-waiting_for_input" in html
     assert ".state-badge-blocked" in html
-    # 左栏/手机名单：动画类 + 原因行（rosterHTML 双渲同源）
-    assert 'class="face av-anim-${st}"' in html
-    assert 'stateDetailText(e)?" · "+esc(stateDetailText(e))' in html
+    # 左栏/手机名单：动画类 + 原因行（React island 结构化快照同源；
+    # 原因文本经 React 文本节点渲染自动转义，不再拼 HTML 字符串）
+    islands = (ROOT / "frontend/src/workbench/islands.tsx").read_text(encoding="utf-8")
+    assert '"face av-anim-" + employee.status' in islands
+    assert 'stateDetailText(e)?" · "+stateDetailText(e)' in html
+    assert "{e.preview}" in islands
     # 只渲当前端（双 DOM 清理后）：同一 _rh 按端写入 phList/roster。
-    assert "_rh=rosterHTML()" in html
-    assert '$(_m?"#phList":"#roster").innerHTML=_rh' in html
+    assert "renderRosterIsland" in html
+    assert 'renderRosterIsland(_m?"phList":"roster")' in html
     # 聚合 blocked/waiting 任务原因不藏
     assert "e.blockedTasks" in html
     assert "有任务受阻" in html
     assert "e.waitingTasks" in html
     assert "有任务等待输入" in html
-    # 桌面+手机同源 SSE：单 connectAvatarSSE + 单 liveStartAvatarSSE
-    assert adapter.count("function connectAvatarSSE") == 1
+    # 桌面+手机同源 SSE：单 avatarStream + 单 liveStartAvatarSSE
+    # （fe25 删 connectAvatarSSE 转换包装，宿主直消费 avatarStream）
+    assert adapter.count("function avatarStream") == 1
+    assert "connectAvatarSSE" not in adapter
     assert html.count("function liveStartAvatarSSE") == 1
     assert "blockedTasks" in adapter
     assert "waitingTasks" in adapter

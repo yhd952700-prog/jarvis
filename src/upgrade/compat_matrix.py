@@ -84,14 +84,35 @@ MATRIX: tuple[CompatRow, ...] = (
 
 
 def validate_matrix(rows: tuple[CompatRow, ...] = MATRIX) -> None:
-    """All eight surfaces present, evidence non-empty. Fail-closed."""
-    present = {row.surface for row in rows}
-    missing = set(CompatSurface) - present
-    if missing:
-        raise ValueError(f"compat matrix missing surfaces: {sorted(m.value for m in missing)}")
-    for row in rows:
-        if not row.evidence.strip() or not row.note.strip():
-            raise ValueError(f"compat row {row.component!r} lacks note/evidence")
+    """All eight surfaces present, evidence non-empty. Fail-closed.
+
+    Judgement sole authority is the TS core
+    ``sidecar/src/compat-matrix.ts`` (IPC ``compat.matrix``,
+    global_legacy bucket, forty-eighth batch A); this adapter
+    passes typed facts only (surface value + note/evidence
+    empty booleans) and refills the exact message locally.
+    Core unavailable raises fail-closed, never a fabricated
+    valid matrix."""
+    from src.dual_engine import compat_matrix as contract
+
+    result = contract.default_client().call(
+        "validate", contract.GLOBAL_SPACE, {
+            "rows": [
+                {
+                    "surface": row.surface.value,
+                    "note_empty": not row.note.strip(),
+                    "evidence_empty": not row.evidence.strip(),
+                }
+                for row in rows
+            ],
+        })
+    if result.get("valid"):
+        return
+    if result.get("kind") == "missing":
+        missing = [str(m) for m in result.get("missing") or []]
+        raise ValueError(f"compat matrix missing surfaces: {missing}")
+    row = rows[int(result["index"])]
+    raise ValueError(f"compat row {row.component!r} lacks note/evidence")
 
 
 def render_markdown(rows: tuple[CompatRow, ...] = MATRIX) -> str:

@@ -37,15 +37,39 @@ def test_pyproject_version_matches():
         assert tomllib.load(handle)["project"]["version"] == APP_VERSION
 
 
-def test_frontend_package_versions_match():
-    assert json.loads(_read(REPO / "console-src" / "package.json"))["version"] == APP_VERSION
-    console_lock = json.loads(_read(REPO / "console-src" / "package-lock.json"))
-    assert console_lock["version"] == APP_VERSION
-    assert console_lock["packages"][""]["version"] == APP_VERSION
-    assert json.loads(_read(REPO / "frontend" / "package.json"))["version"] == APP_VERSION
-    lock = json.loads(_read(REPO / "frontend" / "package-lock.json"))
+def _check_frontend_package_versions(repo: Path = REPO) -> None:
+    """ui2 构建层 frontend/ 必查 fail-closed，旧 console-src present-only。
+
+    fe28 console 退役步6 前置：修前先读 console-src，步1/8 删除落定后
+    frontend 齐全也 FileNotFound 红。现 frontend package/lock 先查且
+    缺失照报；旧面整树缺席跳过，在位（含残缺：缺 package 或 lock）
+    照查照报，版本漂移不被 ui2 齐全掩盖。删除批随旧树移除旧面段。
+    """
+    frontend_pkg = repo / "frontend" / "package.json"
+    frontend_lock = repo / "frontend" / "package-lock.json"
+    assert frontend_pkg.is_file() and frontend_lock.is_file(), (
+        f"ui2 构建层版本面缺失（fail-closed）：{frontend_pkg} / {frontend_lock}"
+    )
+    assert json.loads(_read(frontend_pkg))["version"] == APP_VERSION
+    lock = json.loads(_read(frontend_lock))
     assert lock["version"] == APP_VERSION
     assert lock["packages"][""]["version"] == APP_VERSION
+    legacy = repo / "console-src"
+    if not legacy.is_dir():
+        return
+    legacy_pkg = legacy / "package.json"
+    legacy_lock_path = legacy / "package-lock.json"
+    assert legacy_pkg.is_file() and legacy_lock_path.is_file(), (
+        f"旧 console 面残缺：{legacy} 在位但缺 package.json/package-lock.json"
+    )
+    assert json.loads(_read(legacy_pkg))["version"] == APP_VERSION
+    console_lock = json.loads(_read(legacy_lock_path))
+    assert console_lock["version"] == APP_VERSION
+    assert console_lock["packages"][""]["version"] == APP_VERSION
+
+
+def test_frontend_package_versions_match():
+    _check_frontend_package_versions()
 
 
 def test_installer_default_version_matches():
@@ -81,10 +105,6 @@ def test_health_endpoints_report_app_version():
     assert '"version": APP_VERSION' in gateway
     assert '"version": "2.0.0"' not in gateway
 
-    api = _read(REPO / "src" / "api" / "health_api.py")
-    assert "from ..version import APP_VERSION" in api
-    assert '"version": APP_VERSION' in api
-    assert '"version": "2.0.0"' not in api
 
 
 def test_launcher_log_records_version():

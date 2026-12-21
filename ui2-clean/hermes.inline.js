@@ -1,0 +1,151 @@
+/* JarvisClean.hermes — Hermes Agent 前端成熟逻辑移植（2026-12-19）
+   来源：NousResearch/hermes-agent HEAD f475d8c，现行 apps/desktop +
+   apps/shared（web/ 为已弃用 Dashboard，不作标准、未取材）。
+   许可证：MIT License, Copyright (c) 2025 Nous Research（全文见
+   仓库 NOTICE.md「Hermes Agent」节）。TS 类型剥除、其余逻辑逐字
+   移植的函数：searchFold/fuzzyScore/fuzzyScoreMulti/fuzzyRank
+   (apps/shared/src/fuzzy.ts)、reconnectBackoffDelayMs/isStableOpen
+   (apps/shared/src/reconnect-backoff.ts)。
+   形态移植（React 组件不硬塞单文件）：IME Enter 守卫模式
+   (apps/desktop composer enter-stale-ime-flag 回归 #44135)。
+   Markdown 渲染已收敛到富文本懒加载 chunk（react-markdown +
+   remark-gfm + lowlight，frontend/src/workbench/
+   rich-text.tsx 唯一权威）；此处旧手写 mdHTML 子集渲染已删除，
+   只留列表预览纯文本 mdPlain。本文件为源，构建时逐字内联进 index.html（foundation
+   之后），build-candidate.py 校验内联副本防漂移。 */
+(function () {
+  "use strict";
+  if (!window.JarvisClean || !JarvisClean.register) return;
+
+  /* ---- fuzzy（apps/shared/src/fuzzy.ts） ---- */
+  var WORD_BOUNDARY = /[-_\/.\s]/;
+  function searchFold(value) {
+    return String(value).toLowerCase().replace(/[-_.]/g, " ");
+  }
+  function isBoundary(target, index) {
+    if (index === 0) return true;
+    var prev = target[index - 1];
+    if (WORD_BOUNDARY.test(prev)) return true;
+    var cur = target[index];
+    return prev === prev.toLowerCase() && cur !== cur.toLowerCase() && cur === cur.toUpperCase();
+  }
+  function fuzzyScore(target, query) {
+    if (!query) return { score: 0, positions: [] };
+    target = String(target);
+    var lowerTarget = searchFold(target);
+    var lowerQuery = searchFold(query);
+    var positions = [], score = 0, prevIndex = -1, searchFrom = 0;
+    for (var qi = 0; qi < lowerQuery.length; qi++) {
+      var idx = lowerTarget.indexOf(lowerQuery[qi], searchFrom);
+      if (idx < 0) return null;
+      positions.push(idx);
+      score += 1;
+      if (prevIndex >= 0 && idx === prevIndex + 1) score += 5;
+      else if (prevIndex >= 0) score -= Math.min(idx - prevIndex - 1, 3);
+      if (isBoundary(target, idx)) score += 3;
+      if (idx === 0) score += 5;
+      prevIndex = idx;
+      searchFrom = idx + 1;
+    }
+    if (positions.length && positions[0] === 0 &&
+        positions[positions.length - 1] === positions.length - 1) score += 8;
+    if (lowerTarget === lowerQuery) score += 20;
+    score -= lowerTarget.length * 0.01;
+    return { score: score, positions: positions };
+  }
+  function fuzzyScoreMulti(target, query) {
+    var tokens = String(query).trim().toLowerCase().split(/\s+/).filter(Boolean);
+    if (!tokens.length) return { score: 0, positions: [] };
+    var score = 0, seen = {}, positions = [];
+    for (var i = 0; i < tokens.length; i++) {
+      var match = fuzzyScore(target, tokens[i]);
+      if (!match) return null;
+      score += match.score;
+      match.positions.forEach(function (pos) {
+        if (!seen[pos]) { seen[pos] = 1; positions.push(pos); }
+      });
+    }
+    positions.sort(function (a, b) { return a - b; });
+    return { score: score, positions: positions };
+  }
+  function fuzzyRank(items, query, toText) {
+    var trimmed = String(query || "").trim();
+    if (!trimmed) return items.map(function (item) {
+      return { item: item, score: 0, positions: [] };
+    });
+    var ranked = [];
+    items.forEach(function (item, index) {
+      var match = fuzzyScoreMulti(toText(item), trimmed);
+      if (match) ranked.push({ item: item, score: match.score,
+        positions: match.positions, index: index });
+    });
+    ranked.sort(function (a, b) { return b.score - a.score || a.index - b.index; });
+    return ranked.map(function (r) {
+      return { item: r.item, score: r.score, positions: r.positions };
+    });
+  }
+
+  /* ---- reconnect backoff（apps/shared/src/reconnect-backoff.ts） ---- */
+  var DEFAULT_BASE_DELAY_MS = 300;
+  var RECONNECT_STABLE_OPEN_MS = 5000;
+  var DEFAULT_CAP_MS = 15000;
+  var MAX_EXPONENT = 32;
+  function isStableOpen(openedAt, now) {
+    if (now == null) now = Date.now();
+    return openedAt !== null && openedAt !== undefined &&
+      now - openedAt >= RECONNECT_STABLE_OPEN_MS;
+  }
+  function reconnectBackoffDelayMs(attempt, options) {
+    options = options || {};
+    var baseDelayMs = options.baseDelayMs != null ? options.baseDelayMs : DEFAULT_BASE_DELAY_MS;
+    var capMs = options.capMs != null ? options.capMs : DEFAULT_CAP_MS;
+    var exponent = Math.min(Math.max(0, Math.trunc(attempt)), MAX_EXPONENT);
+    var ceiling = Math.min(capMs, baseDelayMs * Math.pow(2, exponent));
+    return options.jitter === false ? ceiling : Math.random() * ceiling;
+  }
+
+  /* 列表预览纯文本：剥 markdown 标记（标题/粗斜/代码/链接/列表），
+     预览不露 ## ** 原始符号。 */
+  function mdPlain(text) {
+    return String(text == null ? "" : text)
+      .replace(/```[\s\S]*?```/g, " ")
+      .replace(/!\[([^\]]*)\]\([^)]*\)/g, "$1")
+      .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
+      .replace(/^#{1,6}\s+/gm, "")
+      .replace(/^\s*[-*+]\s+/gm, "")
+      .replace(/^\s*>\s?/gm, "")
+      .replace(/[*_`~]/g, "")
+      .replace(/\s+/g, " ")
+      .trim();
+  }
+
+  /* ---- IME Enter 守卫（composer #44135 形态移植） ----
+     组字中 Enter 只确认预编辑、绝不发送；compositionend 丢失时
+     composing 标志会卡死——keydown 的 isComposing 为真值源自愈，
+     blur 亦清标志（组字不跨失焦存活）。 */
+  function imeEnter(el, onEnter) {
+    if (!el || el.__jcImeEnter) return;
+    el.__jcImeEnter = true;
+    var composing = false;
+    JarvisClean.on(el, "compositionstart", function () { composing = true; });
+    JarvisClean.on(el, "compositionend", function () { composing = false; });
+    JarvisClean.on(el, "blur", function () { composing = false; });
+    JarvisClean.on(el, "keydown", function (e) {
+      if (composing && !e.isComposing) composing = false;
+      if (composing || e.isComposing || e.keyCode === 229) return;
+      if (e.key === "Enter" && !e.shiftKey) onEnter(e);
+    });
+  }
+
+  JarvisClean.register("hermes", {
+    searchFold: searchFold,
+    fuzzyScore: fuzzyScore,
+    fuzzyScoreMulti: fuzzyScoreMulti,
+    fuzzyRank: fuzzyRank,
+    reconnectBackoffDelayMs: reconnectBackoffDelayMs,
+    isStableOpen: isStableOpen,
+    RECONNECT_STABLE_OPEN_MS: RECONNECT_STABLE_OPEN_MS,
+    mdPlain: mdPlain,
+    imeEnter: imeEnter
+  });
+})();

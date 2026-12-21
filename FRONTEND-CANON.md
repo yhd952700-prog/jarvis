@@ -3,15 +3,51 @@
 > 依据：《JARVIS-前端两代对齐审计》（2026-11-18）裁决与第二季 V4 落地。
 > 任何前端任务派单必须写明目标树；写错树 = 返工。
 
-## 1. 正典
+## 0. 唯一权威与 console 退役登记（2026-12-19，覆盖 §1 旧正典口径）
 
-- **发布前端 = `console/`**：自第三季 A3 批（2026-11-22）起，dist 由
+- **唯一前端权威 = ui2**：作者源 `ui2-clean/index.html`（React islands
+  组件层源在 `frontend/src/workbench`，构建注入，禁手改 bundle），
+  `ui2-workbench/` 是其同步生成副本（`ui2-clean/sync-workbench.py`
+  复制 + md5 断言）。网关默认入口根路径与 `/ui2` 别名同源服务 ui2；
+  桌面端打开根路径。任何新功能、新页面、新资产只进 ui2，不进旧树。
+- **`console/`（69 跟踪文件）与 `console-src/`（106 跟踪文件）= 旧
+  驾驶舱回滚面，退役登记在案**：全引用面清单、逐项处置、删除十查
+  证据状态与串行顺序见 `docs/console-retirement-20261219.md`。删除
+  前只许修回滚可用性，不许加功能；§1–§3 的 dist 护栏在回滚面存续
+  期间继续有效，删除批同批退役护栏与签章。
+- **`/console` 旧前缀处置**：退役观察期保留——`/console/*` 恒服务
+  旧包（缺失诚实 404，不拿 ui2 外壳冒充），命中全路径计数
+  （分面/总计/内部外部/客户端版本/最后调用，唯一读法
+  `legacy_console_observation`）；回滚 env `JARVIS_DEFAULT_ENTRY`
+  已移除（patch-zero s1，残留只进观察不生效，回滚只剩 git
+  历史）。删除批前置门：deletion_gate ready（满 30 天观察窗 +
+  旧包在位 + 双归零，离线未知不算零）或 Hughes 裁定不等归零，
+  + 老包升级/安装真机或 CI 证据；步1 落定方案见退役登记
+  patch-zero 分片1 节（主树未提交删除不采纳）。删除批把
+  `/console/*` 改为诚实 404（或 308 到根路径，删除批裁定），
+  不留第二前端。
+- **Design Tokens 唯一权威 = ui2 `:root`（84 变量，2026-12-19 分片 B）**：
+  `design/tokens.json` 为其生成镜像（`scripts/generate_design_tokens.py`
+  `--check` 守漂移，禁手改）；旧 console `--jarvis-*` 值在
+  `console-src/src/styles/tokens.css` 与 `design/site/index.html`
+  冻结不变、非权威，随旧控制台退役串行删除。吉祥物动画类唯一式
+  `mascot-anim-waiting-input`（状态值 `waiting_for_input` 不变）。
+- 主树他线已在途删除 `console/` 全部 69 文件（未提交工作区改动）：
+  该删除归他线，本登记不重复执行；`console-src/` 与引用面清理按
+  登记文件串行顺序交治理线串行合并。
+
+## 1. 正典（旧驾驶舱回滚面，退役前有效）
+
+- **旧发布前端 = `console/`**：自第三季 A3 批（2026-11-22）起，dist 由
   **`console-src/`（可维护源码正典，Vite + React + TS）**按 wb 的 71 选择器
   DOM 契约（`docs/frontend-dom-contract.md`）重建产出，经
   `console-src/scripts/stage.mjs` 构建并组装（主题与 PWA 文件逐字复制）。
-  主标记 `wb-shell` 位于 Workbench 懒加载 chunk；主题叠加层
-  `console/theme/` 四文件（`jarvis-theme.css/js`、`jarvis-future-theme.css/js`）
-  + i18n 资产继续原样复用、仍可经叠加层修订。一切用户可见前端行为以
+  主标记 `wb-shell` 位于 Workbench 懒加载 chunk；主题叠加层唯一源在
+  `console-src/theme/`（F-04 源码化，2026-12-19：四文件
+  `jarvis-theme.css/js`、`jarvis-future-theme.css/js` + i18n 资产 +
+  `assets/`），`console/theme/` 是生成副本——改主题只改源，改完跑
+  `node console-src/scripts/sync-theme.mjs` 同步副本（`--check` 查漂移），
+  禁手改副本；stage.mjs 亦从源复制。一切用户可见前端行为以
   这棵树为准；**dist 只许由 `console-src/` 经 stage 管线构建，仍不许从
   apps 源码重建 dist**（禁令对象不变：os 世代源码）。
 - **`apps/console` = 非发布参考树（os 世代）**：已删除（2026-12-08，FULLMARKS P2 consoleos
@@ -60,6 +96,13 @@
    只刷新指纹/文件数/built_at），最后重跑第 1 项。
 
 ## 4. dist 变更账（护栏 4 留痕）
+
+### 2026-12-19 · governance F-04 · theme overlay 源码化 + MutationObserver 注册表
+
+- **来源**：治理分片 F-03~F-07（分支 `governance/f03f07-frontend-20261219`，基 `07e5ba16`）。theme 原只住 dist `console/theme/`，stage.mjs 从旧 dist 回拷，源码树删 dist 即不可重建。
+- **变更**：theme 六文件源码化进 `console-src/theme/` 为唯一真源，`console/theme/` 降为生成副本（`console-src/scripts/sync-theme.mjs` 同步/`--check`，stage.mjs 改从源复制）；5 处 `new MutationObserver` 收敛为 jarvis-theme.js 内共享注册表 `window.__jarvisObserve` 1 处构造（同 target+options 合并分发，运行时实例 5→4，watchChat 换列表退订旧观察）；theme CSS 去重复声明 3 条（#jt-hint 被覆盖三声明）、去可证明安全 `!important` 1 条（future hover opacity），其余 174 条因压 app bundle/同族 important 保留并登记。形态不变。
+- **签章**：dist theme 字节变更后 `scripts/resign_console.py` 重签（指纹见该分片 JOURNAL/报告）。
+- **时态**：隔离分支提交待协调员合并，不合并 integration、不发布。
 
 ### 2026-12-17 · fix13 dist指纹重签 · i18n字典行入账后补签章
 

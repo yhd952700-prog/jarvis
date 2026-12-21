@@ -2233,7 +2233,7 @@ class _FakeEtcdHttpResponse:
 
 
 class _RecordingEtcdGateway:
-    """假 ``requests.Session``：记录请求并按 etcd gateway 的真实 JSON 形状回放。"""
+    """假 httpx client：记录请求并按 etcd gateway 的真实 JSON 形状回放。"""
 
     def __init__(self, bodies=None, raise_error=None, status_code: int = 200) -> None:
         self.bodies = bodies or {}
@@ -2265,7 +2265,7 @@ class TestEtcdHttpAdapter:
 
     def _adapter(self, gateway: _RecordingEtcdGateway) -> _EtcdHttpAdapter:
         adapter = _EtcdHttpAdapter(_ETCD_BASE + "/", connect_timeout=0.5)
-        adapter._session = gateway
+        adapter._client = gateway
         return adapter
 
     def test_get_decodes_value_and_version(self):

@@ -244,12 +244,16 @@ class PersonalContextManager:
         try:
             from src.kernels.memory import MemoryScope, MemoryTier
 
+            # 画像是账号级（principal 隔离），kernel 副本显式落
+            # global_legacy 桶：不进任何 Space、带 Space 会话读不到，
+            # 登记后 30 天可认领（B-11）。画像权威仍是本模块 SQLite。
             self._memory().store(
                 key=f"profile:{principal_id}:{key}",
                 value=value,
                 tier=MemoryTier.PERSISTENT,
                 scope=MemoryScope.L1,
                 tags={"personal", "profile"},
+                space_id="",
             )
             return True
         except Exception as exc:  # noqa: BLE001 - 内核不可用不能拖垮画像写入
@@ -385,24 +389,9 @@ class PersonalContextManager:
         一次的路径。残余风险只剩「内核已删、SQLite 提交失败」（如磁盘满），跨
         两种存储无法真正两阶段提交。
         """
-        with self._lock:
-            cursor = self._conn.execute(
-                "DELETE FROM profile_facts WHERE principal_id = ? AND key = ?",
-                (principal_id, key),
-            )
-            if not cursor.rowcount:
-                # DELETE 已隐式开启事务，回滚掉以免留下空事务占用写锁。
-                self._conn.rollback()
-                return False
-            try:
-                self._delete_kernel_key(
-                    f"profile:{principal_id}:fact:{key}", requested_by=requested_by
-                )
-            except Exception:
-                self._conn.rollback()
-                raise
-            self._conn.commit()
-            return True
+        return self._delete_profile_entry(
+            "profile_facts", "fact", principal_id, key,
+            requested_by=requested_by)
 
     def delete_preference(
         self, principal_id: str, key: str, *, requested_by: Optional[str] = None
@@ -411,17 +400,28 @@ class PersonalContextManager:
 
         与 :meth:`delete_fact` 相同的两侧一致策略：两边都成功才提交。
         """
+        return self._delete_profile_entry(
+            "profile_preferences", "preference", principal_id, key,
+            requested_by=requested_by)
+
+    def _delete_profile_entry(
+        self, table: str, kind: str, principal_id: str, key: str,
+        *, requested_by: Optional[str] = None,
+    ) -> bool:
+        """delete_fact/preference 唯一判定（backend-five22）：表名/kind
+        只来自内部常量绑定；两侧一致策略见 delete_fact docstring。"""
         with self._lock:
             cursor = self._conn.execute(
-                "DELETE FROM profile_preferences WHERE principal_id = ? AND key = ?",
+                f"DELETE FROM {table} WHERE principal_id = ? AND key = ?",
                 (principal_id, key),
             )
             if not cursor.rowcount:
+                # DELETE 已隐式开启事务，回滚掉以免留下空事务占用写锁。
                 self._conn.rollback()
                 return False
             try:
                 self._delete_kernel_key(
-                    f"profile:{principal_id}:preference:{key}",
+                    f"profile:{principal_id}:{kind}:{key}",
                     requested_by=requested_by,
                 )
             except Exception:
@@ -430,6 +430,24 @@ class PersonalContextManager:
             self._conn.commit()
             return True
 
+    def _delete_kernel(
+        self, method: str, key: str, *, requested_by: Optional[str] = None
+    ) -> int:
+        """删穿内核唯一判定（backend-five25）：精确 key 与前缀两路此前
+        逐字复制策略异常口径——策略类异常原样上抛，让网关按类型映射
+        成 409（需人工审批）或 403（被拒绝），而不是被包成
+        ``RuntimeError`` 落进 500。``requested_by`` 只影响审计归因
+        （human / system），不参与策略判定。"""
+        from src.kernels._crosscutting import PolicyDeniedError
+
+        try:
+            with _request_attribution(requested_by):
+                return int(getattr(self._memory(), method)(key, space_id=""))
+        except PolicyDeniedError:
+            raise
+        except Exception as exc:  # noqa: BLE001
+            raise RuntimeError(f"内核记忆删除失败：{exc}") from exc
+
     def _delete_kernel_key(
         self, key: str, *, requested_by: Optional[str] = None
     ) -> int:
@@ -437,41 +455,20 @@ class PersonalContextManager:
 
         前缀删会把同前缀的兄弟 key 一起删掉（``...:fact:city`` 命中
         ``...:fact:city_code``），对用户是静默丢数据，所以单条删除走精确匹配。
-
-        ``requested_by`` 会绑定到内核动作上，使审计记下「谁发起的删除」；
-        策略判定本身不受影响（只加归因，不赋权）。
         """
-        from src.kernels._crosscutting import PolicyDeniedError
-
-        try:
-            with _request_attribution(requested_by):
-                return int(self._memory().delete_by_key(key))
-        except PolicyDeniedError:
-            raise
-        except Exception as exc:  # noqa: BLE001
-            raise RuntimeError(f"内核记忆删除失败：{exc}") from exc
+        return self._delete_kernel(
+            "delete_by_key", key, requested_by=requested_by)
 
     def _delete_kernel_prefix(
         self, prefix: str, *, requested_by: Optional[str] = None
     ) -> int:
         """删穿内核；失败抛错（调用方必须把删除失败如实告诉用户）。
 
-        与 :meth:`_delete_kernel_key` 同一口径：策略类异常原样上抛，让网关按类型
-        映射成 409（需人工审批）或 403（被拒绝），而不是被包成 ``RuntimeError``
-        落进 500。:meth:`clear` 已保证「内核成功才提交 SQLite」，因此这两类拒绝
+        :meth:`clear` 已保证「内核成功才提交 SQLite」，因此策略类拒绝
         到达用户时两侧数据都保持原样。
-
-        ``requested_by`` 只影响审计归因（human / system），不参与策略判定。
         """
-        from src.kernels._crosscutting import PolicyDeniedError
-
-        try:
-            with _request_attribution(requested_by):
-                return int(self._memory().delete_by_key_prefix(prefix))
-        except PolicyDeniedError:
-            raise
-        except Exception as exc:  # noqa: BLE001
-            raise RuntimeError(f"内核记忆删除失败：{exc}") from exc
+        return self._delete_kernel(
+            "delete_by_key_prefix", prefix, requested_by=requested_by)
 
     # ------------------------------------------------------------------ #
     # Pending facts（模型写入长期事实必须先待确认）

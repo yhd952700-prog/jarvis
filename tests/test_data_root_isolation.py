@@ -134,7 +134,6 @@ def test_stores_follow_the_data_root(monkeypatch, tmp_path):
     from src.gateway.auth import resolve_secret_store
     from src.kernels.audit.dual_signature import DualSignatureStore
     from src.security.secret_store import resolve_secret_store_dir
-    from src.workflow.checkpoint import CheckpointManager
     from src.integrations.orm_models import default_database_url
     from src.intel.store import IntelStore
     from src.kernels.audit import AuditStore
@@ -145,7 +144,6 @@ def test_stores_follow_the_data_root(monkeypatch, tmp_path):
     from src.security.audit_policy import get_audit_kernel
     from src.security.encryption import resolve_master_key_file
     from src.security.jwt_handler import RevocationStore
-    from src.tasks.broker import default_queue_db
     from src.tasks.journal import task_journal_path
     from src.tasks.reminder_notify import default_reminder_outbox
     from src.tasks.reminders import default_reminders_db
@@ -167,14 +165,13 @@ def test_stores_follow_the_data_root(monkeypatch, tmp_path):
     assert _under(get_crypto_audit_logger()._hwm_path, data)
     assert _under(resolve_master_key_file(), data)
     for path in (
-        default_queue_db(),
         task_journal_path(),
         default_reminders_db(),
         default_reminder_outbox(),
     ):
         assert _under(path, data), path
 
-    # 第四批：自动化票据 / 指标库 / 工作流检查点 / 双签证据 / 密钥库
+    # 第四批：自动化票据 / 指标库 / 双签证据 / 密钥库
     assert _under(_ticket_db_path(), data), _ticket_db_path()
     assert _under(
         ProviderMetricsRepository._resolve_sqlite_path(default_metrics_database_url()),
@@ -185,7 +182,6 @@ def test_stores_follow_the_data_root(monkeypatch, tmp_path):
         ProviderMetricsRepository._resolve_sqlite_path(MetricsApplication().database_url),
         data,
     )
-    assert _under(CheckpointManager._default_db_path(), data)
     assert _under(DualSignatureStore()._db_path, data)
     assert _under(resolve_secret_store_dir(), data)
 
@@ -279,7 +275,7 @@ def test_full_flow_leaves_the_code_root_untouched(client, auth_headers):
     )
 
     created = client.post(
-        "/v1/models",
+        "/api/v2/model-hub/catalog",
         json={
             "name": "isolation-mock",
             "provider": "mock",

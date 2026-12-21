@@ -49,6 +49,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+from ._platform import no_window_flags as _no_window_flags
 from ..common.instance_lock import (
     INSTANCE_DIR_ENV,
     InstanceLock,
@@ -250,17 +251,7 @@ SHUTDOWN_LOG_MARKER = "Application shutdown complete"
 SHUTDOWN_CANCEL_MARKER = "timeout graceful shutdown exceeded"
 
 
-def is_loopback_host(host: str) -> bool:
-    """绑定地址是否只覆盖本机回环。"""
-    value = (host or "").strip()
-    if value in ("127.0.0.1", "localhost", "::1", "[::1]"):
-        return True
-    try:
-        import ipaddress
-
-        return ipaddress.ip_address(value).is_loopback
-    except ValueError:
-        return False
+from ..common.loopback import is_loopback_host  # noqa: E402,F401  (唯一权威 common.loopback)
 
 
 #: 网关子进程的 stdout/stderr 抓取文件上限与保留份数（10 MiB × 2）。
@@ -297,10 +288,6 @@ def _rotate_capture_if_large(path: Path, max_bytes: int = GATEWAY_LOG_MAX_BYTES)
             path,
             exc,
         )
-
-
-def _no_window_flags() -> int:
-    return getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0
 
 
 def _instance_run_dir(root: Path) -> Path:
@@ -1064,15 +1051,9 @@ class GatewayService:
         # PYTHONSAFEPATH 会让 -m 不把工作目录放进 sys.path；网关子进程
         # 的启动环境由我们全权控制，直接去掉它，免得它在别处再咬一口。
         child_env.pop("PYTHONSAFEPATH", None)
-        # 安装版定版直达 2.0 工作台、无登录墙：数据目录 app.env 里若残留
-        # 旧回滚开关 JARVIS_DEFAULT_ENTRY=console，根路径会被切回旧
-        # console 登录页。桌面壳启动一律不带这个开关（回滚只留给非桌面
-        # 的网关直启）；同理把 ui2 目录钉到程序根，防陈旧环境变量指错。
-        if (child_env.pop("JARVIS_DEFAULT_ENTRY", "") or "").strip().lower() == "console":
-            logger.warning(
-                "evt=startup.default_entry_console_ignored "
-                "桌面启动忽略 JARVIS_DEFAULT_ENTRY=console，根入口保持 2.0 工作台"
-            )
+        # 安装版定版直达 2.0 工作台、无登录墙：回滚 env 已在网关侧
+        # 移除（残留值不生效、只进退役观察），桌面壳只需把 ui2
+        # 目录钉到程序根，防陈旧环境变量指错。
         ui2_dir = self._root / "ui2-workbench"
         if (ui2_dir / "index.html").is_file():
             child_env["JARVIS_UI2_DIR"] = str(ui2_dir)

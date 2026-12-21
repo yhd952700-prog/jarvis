@@ -604,7 +604,7 @@ def check_tool(
             request = svc.create_approval_request(
                 agent_id=agent_id,
                 title=f"工具 {tool_name} 待审批"
-                      f"（{category}.{action} / {operation}）",
+                f"（{category}.{action} / {operation}）",
                 category=category, action=action, operation_type=operation,
                 session_id=session_id,
                 detail=reason + (f"；目标：{summary}" if summary else ""),

@@ -14,6 +14,7 @@ from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any, Dict, List, Optional
 
+from src.common.multipart_form import MultipartField, encode_multipart_form
 from .base_adapter import (
     AuthType,
     BaseIntegrationAdapter,
@@ -201,6 +202,8 @@ class ClickUpAdapter(BaseIntegrationAdapter):
     - Custom fields
     """
 
+    _repr_extras = (('user', '_username'),)
+
     def __init__(self, config: IntegrationConfig):
         """
         Initialize the ClickUp adapter.
@@ -251,19 +254,8 @@ class ClickUpAdapter(BaseIntegrationAdapter):
             self._status = ConnectionStatus.ERROR
             raise self._handle_error(f"Connection error: {e}")
 
-    def disconnect(self) -> bool:
-        self._status = ConnectionStatus.DISCONNECTED
-        self._user_id = None
-        self._username = None
-        self._workspace_id = None
-        self._cached_tasks = {}
-        self._cached_lists = {}
-        self._session = None
-        self._logger.info("Disconnected from ClickUp")
-        return True
-
-    def is_connected(self) -> bool:
-        return self._status == ConnectionStatus.CONNECTED
+    _disconnect_label = 'ClickUp'
+    _disconnect_resets = {"_user_id": None, "_username": None, "_workspace_id": None, "_cached_tasks": dict, "_cached_lists": dict, "_session": None}
 
     def get_status(self) -> IntegrationStatus:
         return self._build_status({
@@ -274,14 +266,8 @@ class ClickUpAdapter(BaseIntegrationAdapter):
             "cached_lists": len(self._cached_lists),
         })
 
-    def test_connection(self) -> bool:
-        try:
-            if not self.is_connected():
-                return False
-            result = self._api_call("user")
-            return "user" in result
-        except Exception:
-            return False
+    _probe_args = ('user',)
+    _probe_key = 'user'
 
     # ------------------------------------------------------------------
     # Tasks (CRUD)
@@ -714,21 +700,14 @@ class ClickUpAdapter(BaseIntegrationAdapter):
         self._mark_request()
 
         url = self._build_url(f"task/{task_id}/attachment")
-        boundary = "----JarvisBoundary7MA4YWxkTrZu0gW"
-        body_lines = []
-        body_lines.append(f"--{boundary}")
-        body_lines.append(
-            f'Content-Disposition: form-data; name="attachment"; filename="{filename}"'
-        )
-        body_lines.append(f"Content-Type: {content_type}")
-        body_lines.append("")
-        body_bytes = "\r\n".join(body_lines).encode("utf-8")
-        body_bytes += file_data
-        body_bytes += f"\r\n--{boundary}--\r\n".encode("utf-8")
+        body_bytes, multipart_content_type = encode_multipart_form([
+            MultipartField("attachment", file_data, filename=filename,
+                           content_type=content_type),
+        ])
 
         headers = {
             "Authorization": self.config.api_key or self.config.access_token or "",
-            "Content-Type": f"multipart/form-data; boundary={boundary}",
+            "Content-Type": multipart_content_type,
         }
 
         self._log_request("POST", url, headers, f"<binary {len(file_data)} bytes>")
@@ -985,10 +964,3 @@ class ClickUpAdapter(BaseIntegrationAdapter):
             raise
         except Exception as e:
             raise self._handle_error(f"Request error: {e}")
-
-    def __repr__(self) -> str:
-        return (
-            f"<ClickUpAdapter name={self.config.name} "
-            f"status={self._status.value} "
-            f"user={self._username or 'unknown'}>"
-        )

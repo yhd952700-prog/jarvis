@@ -1,7 +1,7 @@
 """A4-A9 回归：CI 依赖/驱动/编码/导入/secret 面（2026-12-15 FIX2）。
 
 每条都对应 MAPPING.md 实测存在的缺陷；改回去（psycopg2、明文 URL、
-RBACManager 旧导入、只装 [tests]、semgrep 裸装、argv 传 key、exit 3
+旧权限引擎导入、只装 [tests]、semgrep 裸装、argv 传 key、exit 3
 转绿、cp1252 崩中文）这里就红。
 """
 from __future__ import annotations
@@ -124,7 +124,11 @@ def test_a5_cp1252_subprocess_prints_chinese():
 
 def test_a5_entries_wired():
     for rel in ("src/gateway/__main__.py", "src/desktop/__main__.py",
-                "src/cli/__init__.py", "scripts/acceptance/account_tree_e2e.py"):
+                "src/cli/__init__.py", "scripts/acceptance/account_tree_e2e.py",
+                # multiuser workflow 的两个 CI 入口（run 50775834186：
+                # 入口没接助手，cp1252 首个中文检查名即崩）
+                "scripts/acceptance/run_multiuser_acceptance.py",
+                "scripts/acceptance/readable_export_e2e.py"):
         assert "ensure_utf8_streams()" in _read(rel), rel
     # logging_config 旧调用点不变（re-export）
     from src.logging_config import ensure_utf8_streams as via_logging
@@ -132,16 +136,24 @@ def test_a5_entries_wired():
     assert via_logging is direct
 
 
-# ---- A6 RBACManager 真实导出 ----
+# ---- A6 旧权限引擎已删（B-05）----
 
 def test_a6_ci_imports_are_real_exports():
-    from src.security import RbacManager, VaultTransitCrypto  # noqa: F401
-    from src.security.audit_logger import CryptoAuditLogger  # noqa: F401
-    from src.security.rbac import RBACManager  # noqa: F401
+    import importlib
 
+    import pytest
+
+    from src.security import VaultTransitCrypto  # noqa: F401
+    from src.security.audit_logger import CryptoAuditLogger  # noqa: F401
+
+    for mod in ("src.security.rbac", "src.security.abac",
+                "src.security.authorization"):
+        with pytest.raises(ModuleNotFoundError):
+            importlib.import_module(mod)
     ci = _read(".github/workflows/ci.yml")
-    assert "from src.security import RBACManager" not in ci
-    assert "from src.security import RbacManager, VaultTransitCrypto" in ci
+    assert "security.rbac" not in ci
+    assert "security.abac" not in ci
+    assert "from src.security import VaultTransitCrypto" in ci
 
 
 # ---- A7 alembic [tests,migrations] ----

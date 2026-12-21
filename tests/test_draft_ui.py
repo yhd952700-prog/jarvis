@@ -13,8 +13,16 @@ import pathlib
 import subprocess
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
-ADAPTER = (ROOT / "ui2-workbench" / "adapter.js").read_text(encoding="utf-8")
+from _ui2_adapter import write_adapter as _write_adapter
+from _ui2_adapter import adapter_text as _adapter_text
+ADAPTER = _adapter_text()  # index 内嵌段（F-02 旧 fork 已删）
 INDEX = (ROOT / "ui2-workbench" / "index.html").read_text(encoding="utf-8")
+# 懒加载拆分后渲染标签在 secondary chunk（settings/skills/profile
+# island 编译产物），宿主钩子仍在 index：合并面等强断言，chunk
+# 本身零后端路径（单接缝不因拆分放宽）。
+SECONDARY = (ROOT / "ui2-workbench" / "assets" /
+             "secondary-islands.js").read_text(encoding="utf-8")
+SURFACE = INDEX + SECONDARY
 
 def _page_code(index):
     """清理版 adapter 内嵌同一文件：剥内嵌 adapter 段与注释后查页面代码。
@@ -44,23 +52,33 @@ def test_adapter_exports_draft_methods():
 
 
 def test_index_draft_ui_wired_single_seam():
-    for hook in ("draftSectionHTML", "liveLoadDrafts", "liveDecideDraft",
+    for hook in ("draftSnapshot", "liveLoadDrafts", "liveDecideDraft",
                  "liveDecideDraftApproval", "listSkillDraftApprovals",
                  "技能草稿待审", "待审草稿", "不可批", "草稿内容",
                  "校验通过", "风险命中",
                  # review 字段展示（队列与审批卡共用 draftMetaLine）
                  "draftReviewLine", "工作流运行复盘", "目标复盘",
                  "队员任务复盘", "reviewSourceKind", "reviewOutcome"):
-        assert hook in INDEX, hook
+        assert hook in SURFACE, hook
+    assert "/v1/" not in SECONDARY  # 懒 chunk 同守单接缝
     # 单接缝纪律：页面零后端路径（剥内嵌 adapter 段，SW 注册除外）
     _code = _page_code(INDEX)
     assert _code.count("/v1/") == _code.count(
         'serviceWorker.register("/v1/push/sw.js"') >= 1
     # 原型明示未连接，不摆假草稿
-    assert "原型模式未连接后端，连接后在这里审核员工自写的技能草稿" in INDEX
-    # blocked 禁用批准；批准后进技能列表（approved 网格卡）
-    assert "d.blocked||liveDrafts.busyId" in INDEX
-    assert "liveDrafts.approved" in INDEX and "自写技能" in INDEX
+    assert "原型模式未连接后端，连接后在这里审核员工自写的技能草稿" in SURFACE
+    # blocked 禁用批准（宿主快照 blocked/busy + island disabled 等强）；
+    # 批准后进技能列表（approved 网格卡）
+    assert "blocked:!!d.blocked" in INDEX
+    assert "busy:!!liveDrafts.busyId" in INDEX
+    _skills = (ROOT / "frontend/src/workbench/skills-island.tsx").read_text(
+        encoding="utf-8")
+    assert "disabled={it.blocked || it.busy}" in _skills
+    assert "draftSectionHTML" not in SURFACE
+    # 草稿加载/处置重渲钩子必须有定义（fe17 visual 实拍 pageerror 回归）
+    assert "function _draftRender()" in INDEX
+    assert INDEX.count("_draftRender()") >= 6
+    assert "liveDrafts.approved" in INDEX and "自写技能" in SURFACE
 
 
 def test_adapter_draft_contract_via_mock_fetch(tmp_path):
@@ -117,7 +135,7 @@ console.log(JSON.stringify({ calls, drafts, cards }));
         encoding="utf-8",
     )
     out = subprocess.run(
-        ["node", str(harness), str(ROOT / "ui2-workbench" / "adapter.js")],
+        ["node", str(harness), str(_write_adapter(tmp_path))],
         capture_output=True, text=True, timeout=60,
     )
     assert out.returncode == 0, out.stderr

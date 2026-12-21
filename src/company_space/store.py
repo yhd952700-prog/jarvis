@@ -6,7 +6,9 @@ raises IsolationError (anti ID-tampering). Additive only; does not touch V1
 tables or APIs.
 """
 from __future__ import annotations
+import json
 import os
+import re
 import sqlite3
 import threading
 import time
@@ -15,16 +17,15 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional
 
+from .roles import SPACE_ADMIN_ROLES, SPACE_ROLES
+
 
 class IsolationError(PermissionError):
     pass
 
 
-#: Space 成员角色（权威源 space_memberships.role）。同一 principal
-#: 在不同 Space 可持不同角色；角色只在该 Space 内有效，不跨 Space。
-SPACE_ROLES = ("owner", "admin", "member", "viewer")
-#: 可管理成员（增删）的角色。
-SPACE_ADMIN_ROLES = ("owner", "admin")
+# SPACE_ROLES / SPACE_ADMIN_ROLES 唯一真相在 .roles（B-04），
+# 此处 import 再导出，旧调用方 `from .store import SPACE_ROLES` 不变。
 
 
 @dataclass(frozen=True)
@@ -62,6 +63,53 @@ def _norm_company_name(name: str) -> str:
     return (name or "").strip().casefold()
 
 
+#: 办公室布局模板（只含设计，绝不含员工/任务/业务数据）。
+OFFICE_TEMPLATES = {
+    "default": {"theme_color": "#4f7cff", "scale": 1.0, "cutaway": True,
+                "style": "standard", "zones": {"meeting": True, "rest": True, "gallery": True}},
+    "compact": {"theme_color": "#2fbf71", "scale": 0.85, "cutaway": True,
+                "style": "compact", "zones": {"meeting": True, "rest": True, "gallery": False}},
+    "grand": {"theme_color": "#9b59d0", "scale": 1.2, "cutaway": True,
+              "style": "grand", "zones": {"meeting": True, "rest": True, "gallery": True}},
+}
+_OFFICE_LAYOUT_KEYS = {"theme_color", "scale", "cutaway", "style", "zones", "furniture", "view"}
+_OFFICE_FORBIDDEN = {"employee", "employees", "bot", "bots", "task", "tasks",
+                     "member", "members", "credential", "credentials", "memory", "chat"}
+
+
+def validate_office_layout(layout):
+    """布局只许设计字段；员工/任务/凭证等业务数据混入即拒绝。"""
+    if layout is None:
+        return {}
+    if not isinstance(layout, dict):
+        raise ValueError("office layout must be an object")
+
+    def walk(v):
+        if isinstance(v, dict):
+            for k, x in v.items():
+                if str(k).casefold() in _OFFICE_FORBIDDEN:
+                    raise ValueError(f"office layout must not contain {k}")
+                walk(x)
+        elif isinstance(v, list):
+            for x in v:
+                walk(x)
+    walk(layout)
+    unknown = set(layout) - _OFFICE_LAYOUT_KEYS
+    if unknown:
+        raise ValueError(f"unknown office layout keys: {sorted(unknown)}")
+    out = dict(layout)
+    tc = out.get("theme_color")
+    if tc is not None and not re.fullmatch(r"#[0-9a-fA-F]{6}", str(tc)):
+        raise ValueError("theme_color must be #rrggbb")
+    if "scale" in out:
+        out["scale"] = float(out["scale"])
+        if not 0.7 <= out["scale"] <= 1.4:
+            raise ValueError("office scale out of range 0.7-1.4")
+    if len(json.dumps(out)) > 16384:
+        raise ValueError("office layout too large")
+    return out
+
+
 #: Jarvis 本体固定 id（与 workbench JARVIS_ID 同值）：总负责人，
 #: 归属=全部空间，不是 Bot 行、不钉单一 Space。
 JARVIS_AGENT_ID = "jarvis"
@@ -97,6 +145,16 @@ CREATE TABLE IF NOT EXISTS space_memberships(
  PRIMARY KEY(space_id, principal_id));
 CREATE INDEX IF NOT EXISTS idx_membership_principal
  ON space_memberships(principal_id);
+CREATE TABLE IF NOT EXISTS company_offices(
+ office_id TEXT PRIMARY KEY,
+ company_id TEXT NOT NULL UNIQUE REFERENCES companies(company_id),
+ space_id TEXT NOT NULL UNIQUE REFERENCES company_spaces(space_id),
+ scene_id TEXT NOT NULL, template TEXT NOT NULL DEFAULT 'default',
+ layout TEXT NOT NULL DEFAULT '{}', status TEXT NOT NULL DEFAULT 'ready'
+   CHECK(status IN ('initializing','ready','failed')),
+ version INTEGER NOT NULL DEFAULT 1,
+ init_attempts INTEGER NOT NULL DEFAULT 1,
+ created_at REAL NOT NULL, updated_at REAL NOT NULL);
 CREATE TABLE IF NOT EXISTS legacy_space_map(
  legacy_space_id TEXT PRIMARY KEY,
  space_id TEXT NOT NULL REFERENCES company_spaces(space_id),
@@ -132,6 +190,11 @@ class CompanySpaceStore:
                 "SELECT s.space_id,c.owner,'owner',c.created_at "
                 "FROM companies c JOIN company_spaces s "
                 "ON s.company_id=c.company_id WHERE c.owner<>''")
+            # 存量公司办公室回填（幂等）：每公司一间独立 Office。
+            for r in self._conn.execute(
+                    "SELECT c.company_id,s.space_id,c.created_at FROM companies c "
+                    "JOIN company_spaces s ON s.company_id=c.company_id").fetchall():
+                self._insert_office(r["company_id"], r["space_id"], r["created_at"])
             self._conn.commit()
 
     def close(self):
@@ -149,6 +212,92 @@ class CompanySpaceStore:
             if r["company_id"] != exclude_id and _norm_company_name(r["name"]) == norm:
                 return r["company_id"]
         return None
+
+    def _insert_office(self, cid, sid, now, template="default"):
+        oid = "of-" + uuid.uuid4().hex[:16]
+        layout = dict(OFFICE_TEMPLATES.get(template, OFFICE_TEMPLATES["default"]))
+        cur = self._conn.execute(
+            "INSERT OR IGNORE INTO company_offices(office_id,company_id,space_id,scene_id,template,layout,status,version,init_attempts,created_at,updated_at) VALUES(?,?,?,?,?,?,?,1,1,?,?)",
+            (oid, cid, sid, "scene-" + sid, template,
+             json.dumps(layout), "ready", now, now))
+        return oid if cur.rowcount else None
+
+    def _office_row(self, company_id):
+        r = self._conn.execute(
+            "SELECT * FROM company_offices WHERE company_id=?",
+            (company_id,)).fetchone()
+        if not r:
+            return None
+        d = dict(r)
+        d["layout"] = json.loads(d.pop("layout") or "{}")
+        return d
+
+    def ensure_office(self, company_id, actor=""):
+        """幂等初始化/恢复：已有 Office 原样返回（attempts+1 审计），
+        缺失则补建；失败重试走同一入口，绝不重复建第二间。"""
+        with self._lock:
+            r = self._conn.execute(
+                "SELECT s.space_id FROM companies c JOIN company_spaces s "
+                "ON s.company_id=c.company_id WHERE c.company_id=?",
+                (company_id,)).fetchone()
+            if not r:
+                return None
+            sid, now = r["space_id"], time.time()
+            existing = self._office_row(company_id)
+            try:
+                if existing:
+                    self._conn.execute(
+                        "UPDATE company_offices SET init_attempts=init_attempts+1,"
+                        "status='ready',updated_at=? WHERE company_id=?",
+                        (now, company_id))
+                    self._audit(sid, actor, "office.ensure_replayed",
+                                existing["office_id"])
+                else:
+                    self._insert_office(company_id, sid, now)
+                    self._audit(sid, actor, "office.initialized", company_id)
+                self._conn.commit()
+            except Exception:
+                self._conn.rollback()
+                raise
+            return self._office_row(company_id)
+
+    def get_office(self, company_id):
+        return self._office_row(company_id)
+
+    def update_office_layout(self, company_id, layout, expected_version,
+                             actor="", template=None):
+        """布局保存 CAS：版本不符 raise IsolationError('office_version_conflict')。"""
+        layout = validate_office_layout(layout)
+        if template is not None and template not in OFFICE_TEMPLATES:
+            raise ValueError("unknown office template")
+        with self._lock:
+            cur_office = self._office_row(company_id)
+            if not cur_office:
+                return None
+            merged = {**cur_office["layout"], **layout}
+            now = time.time()
+            cur = self._conn.execute(
+                "UPDATE company_offices SET layout=?,template=COALESCE(?,template),"
+                "version=version+1,updated_at=? WHERE company_id=? AND version=?",
+                (json.dumps(merged), template, now, company_id,
+                 int(expected_version)))
+            if not cur.rowcount:
+                self._conn.rollback()
+                raise IsolationError("office_version_conflict")
+            self._audit(cur_office["space_id"], actor, "office.layout_updated",
+                        cur_office["office_id"])
+            self._conn.commit()
+            return self._office_row(company_id)
+
+    def copy_office_template(self, src_company_id, dst_company_id, actor=""):
+        """只复制设计模板/布局到目标公司；员工任务数据绝不随行。"""
+        src = self._office_row(src_company_id)
+        dst = self.ensure_office(dst_company_id, actor)
+        if not src or not dst:
+            return None
+        return self.update_office_layout(
+            dst_company_id, validate_office_layout(dict(src["layout"])),
+            dst["version"], actor, template=src["template"])
 
     def create_company(self, name: str, owner: str) -> Dict[str, Any]:
         """Create company + its sole Space atomically.
@@ -173,12 +322,17 @@ class CompanySpaceStore:
                     self._conn.execute(
                         "INSERT INTO space_memberships VALUES(?,?,?,?)",
                         (sid, owner, "owner", now))
+                oid = self._insert_office(cid, sid, now)
                 self._audit(sid, owner, "company.created", name)
+                self._audit(sid, owner, "office.initialized", oid or "")
                 self._conn.commit()
             except Exception:
                 self._conn.rollback()
                 raise
-        return {"company_id": cid, "space_id": sid, "name": name, "owner": owner, "created_at": now}
+        office = self._office_row(cid)
+        return {"company_id": cid, "space_id": sid, "name": name, "owner": owner,
+                "created_at": now, "office_id": office["office_id"] if office else None,
+                "office_status": office["status"] if office else "failed"}
 
     def list_companies(self, owner: str) -> List[Dict[str, Any]]:
         # membership 为唯一可见性权威（正式包门2）：companies.owner
@@ -330,11 +484,10 @@ class CompanySpaceStore:
         """服务端验 membership 构造 SpaceContext：Space 不存在、
         非成员（跨 Space）、角色不足一律 IsolationError 拒绝。
 
-        正式判定（2026-12-17 Casbin 切换）：放行/拒绝由 PyCasbin
-        RBAC-with-domains（domain=space_id，policy 由
-        space_memberships 派生、单一权威不双写）定版，旧直判只作
-        差异对比日志。JARVIS_CASBIN_ENFORCE=0 回滚旧直判（Casbin
-        退回影子双跑）。正式判定缺包/异常 fail-closed 拒绝，绝不
+        放行/拒绝由 PyCasbin RBAC-with-domains（domain=space_id，
+        policy 由 space_memberships 派生、单一权威不双写）与
+        membership 直判双判取交集定版（B-03 影子/env 回滚已删）。
+        判定缺包/异常 fail-closed 拒绝，绝不
         fail-open。SpaceContext 的 role/company 仍取 membership
         行；Casbin 放行但无 membership 行（派生关系下不应发生）
         同样 fail-closed 拒绝。root 等效 owner 例外在网关
@@ -346,13 +499,13 @@ class CompanySpaceStore:
         sp = self.get_space(space_id) if space_id else None
         m = (self.get_membership(space_id, principal_id)
              if sp and principal_id else None)
-        legacy_allow = bool(sp and m) and (
+        membership_allow = bool(sp and m) and (
             not required_roles or m["role"] in required_roles)
-        from .casbin_shadow import CasbinDecisionError, decide_space_access
+        from .casbin_decision import CasbinDecisionError, decide_space_access
         try:
             allow = decide_space_access(
                 self, space_id, principal_id, required_roles,
-                SPACE_ROLES, legacy_allow)
+                SPACE_ROLES, membership_allow)
         except CasbinDecisionError:
             raise IsolationError(
                 "space authorization unavailable") from None
@@ -576,6 +729,7 @@ class CompanySpaceStore:
             raise IsolationError("company still has bound bots; unbind/delete bots first")
         with self._lock:
             try:
+                self._conn.execute("DELETE FROM company_offices WHERE space_id=?", (sid,))
                 self._conn.execute("DELETE FROM space_records WHERE space_id=?", (sid,))
                 self._conn.execute("DELETE FROM legacy_space_map WHERE space_id=?", (sid,))
                 # 文件映射随 Space 删行; 磁盘 spaces/<sid>/ 文件区不删
@@ -759,6 +913,37 @@ def resolve_space_context(space_id, principal_id, required_roles=None):
         raise IsolationError("not a member of this space")
     return store.resolve_space_context(space_id, principal_id,
                                        required_roles)
+
+
+def is_space_member(space_id, principal_id) -> bool:
+    """同 Space 成员判定（唯一实现，任务市场独立审查门用）。
+
+    成员 = space_memberships 行（人类 principal）或员工归属该
+    Space（bot_bindings 与 workbench bots.space_id 双边一致口径，
+    与 assert_ownership_space_exists 同源）；jarvis 本体属全部
+    Space，但 Space 必须真实存在。无公司库/空 id/任何异常一律
+    False（fail-closed，不为校验副作用建库）。
+    """
+    space_id = str(space_id or "").strip()
+    principal_id = str(principal_id or "").strip()
+    if not space_id or not principal_id:
+        return False
+    try:
+        store = _store_if_exists()
+        if store is None or not store.get_space(space_id):
+            return False
+        if principal_id == JARVIS_AGENT_ID:
+            return True
+        if store.get_membership(space_id, principal_id):
+            return True
+        binding = store.bot_binding(principal_id)
+        bind_space = str((binding or {}).get("space_id") or "").strip()
+        exists, bot_space = _workbench_bot_space(principal_id)
+        if exists and bot_space and bind_space and bot_space != bind_space:
+            return False
+        return space_id in {s for s in (bind_space, bot_space) if s}
+    except Exception:
+        return False
 
 
 def bot_space_map_if_exists():

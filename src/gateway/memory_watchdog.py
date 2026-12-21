@@ -16,7 +16,9 @@
 重启动作每进程只做一次。瞬时峰值（单次采样超阈值）只 flush 不重启。
 
 可注入 ``rss_fn`` / ``on_flush`` / ``on_restart`` 做单元测试；生产
-默认读 ``/proc/self/status`` 的 VmRSS（Linux）。
+默认 RSS 走 psutil 唯一权威（common.system_metrics 单出口，跨平台；
+全球扩展第二十批分片B 删手写回退——旧面 Windows 无回退模块时
+ImportError 逃逸、macOS 峰值单位误乘）。
 """
 from __future__ import annotations
 
@@ -31,6 +33,10 @@ from pathlib import Path
 from typing import Callable
 
 from ..logging_config import log_event
+from ..common.env_parse import env_flag
+from ..common.env_parse import env_float as _env_float
+from ..common.env_parse import env_int as _env_mb
+from ..common.thread_stop import StoppableThreadMixin
 
 logger = logging.getLogger(__name__)
 
@@ -55,44 +61,19 @@ RESTART_CONFIRM_SAMPLES = 2
 def read_rss_bytes() -> int:
     """当前进程 RSS（字节）；读不到返回 0（不猜数字）。"""
     try:
-        with open("/proc/self/status", encoding="utf-8") as handle:
-            for line in handle:
-                if line.startswith("VmRSS:"):
-                    parts = line.split()
-                    return int(parts[1]) * 1024
-    except (OSError, ValueError, IndexError):
-        pass
-    try:
-        import resource
+        from ..common.system_metrics import process_rss_bytes
 
-        # 非 Linux 回落：ru_maxrss 是峰值不是现值，仅作近似。
-        return int(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss) * 1024
-    except (ValueError, OSError):
+        return process_rss_bytes()
+    except Exception:  # noqa: BLE001 - 读不到就不触发阈值动作
         return 0
 
 
-def _env_mb(name: str, default: int) -> int:
-    try:
-        return int((os.environ.get(name) or "").strip() or default)
-    except ValueError:
-        return default
-
-
-def _env_float(name: str, default: float) -> float:
-    try:
-        return float((os.environ.get(name) or "").strip() or default)
-    except ValueError:
-        return default
-
-
 def watchdog_enabled() -> bool:
-    """默认开；显式 0/false/no/off 才关。"""
-    return (os.environ.get(ENABLE_ENV) or "1").strip().lower() not in (
-        "0", "false", "no", "off",
-    )
+    """默认开；显式 0/false/no/off 才关（env_parse 唯一权威）。"""
+    return env_flag(ENABLE_ENV)
 
 
-class MemoryWatchdog:
+class MemoryWatchdog(StoppableThreadMixin):
     """内存看门狗：后台线程定期采样 RSS，按阈值 flush / restart。"""
 
     def __init__(
@@ -275,23 +256,12 @@ class MemoryWatchdog:
 
     def start(self) -> None:
         """起后台采样线程（daemon；失败不抛）。"""
-        if self._thread is not None and self._thread.is_alive():
+        if not self._start_probe(
+            name="memory-watchdog",
+            failure_message="memory watchdog iteration failed",
+            log=logger,
+        ):
             return
-
-        def _loop() -> None:
-            while not self._stop.is_set():
-                try:
-                    self.check_once()
-                except Exception:  # noqa: BLE001 - 看门狗永不杀网关
-                    logger.warning(
-                        "memory watchdog iteration failed", exc_info=True
-                    )
-                self._stop.wait(self.interval_s)
-
-        self._thread = threading.Thread(
-            target=_loop, name="memory-watchdog", daemon=True
-        )
-        self._thread.start()
         logger.info(
             "Memory watchdog started (warn >%.0fMB, flush >%.0fMB, "
             "restart >%.0fMB, interval %.0fs)",
@@ -300,13 +270,6 @@ class MemoryWatchdog:
             self.restart_bytes / 1024 / 1024,
             self.interval_s,
         )
-
-    def stop(self) -> None:
-        """停采样线程（关停半段调用；最多等一个间隔）。"""
-        self._stop.set()
-        thread = self._thread
-        if thread is not None and thread.is_alive():
-            thread.join(timeout=self.interval_s + 1)
 
     def status(self) -> dict:
         """当前状态（诊断用；不含任何敏感信息）。"""

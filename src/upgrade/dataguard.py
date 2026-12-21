@@ -18,18 +18,12 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Dict, Iterable, List
 
+from src.common.sqlite_store import SQLITE_MAGIC as _SQLITE_MAGIC  # noqa: F401 - 旧名保留
+from src.common.sqlite_store import is_sqlite_file
+
 from .models import DataGuardIssue, DataGuardReport
 
-_SQLITE_MAGIC = b"SQLite format 3\x00"
 _SQLITE_SIDECARS = ("-wal", "-shm", "-journal")
-
-
-def is_sqlite_file(path: Path) -> bool:
-    try:
-        with open(path, "rb") as handle:
-            return handle.read(16) == _SQLITE_MAGIC
-    except OSError:
-        return False
 
 
 def iter_files(paths: Iterable[Path]) -> Iterable[Path]:

@@ -144,13 +144,6 @@ class _StreamStepError:
 _STREAM_END = object()
 
 
-def _next_stream_item(iterator):
-    try:
-        return next(iterator)
-    except StopIteration:
-        return _STREAM_END
-
-
 def _accepts_kwarg(fn, name: str) -> bool:
     """``fn`` 是否接受关键字 ``name``（兼容测试里的简化替身）。"""
     try:
@@ -260,7 +253,6 @@ def provider_for_task(task_type: str, *, model_id=None, key_scope=None, light_fi
         visible_to=list(key_scope.visible_to),
         allow_unowned=key_scope.allow_unowned,
         allow_owners=list(key_scope.allow_owners),
-        allow_env_fallback=key_scope.is_root,
         light_first=light_first,
         **kw,
     )
@@ -342,16 +334,20 @@ def _close_provider(provider) -> None:
             pass
 
 
-def _begin_turn(assistant: JarvisAssistant) -> None:
-    fn = getattr(assistant, "begin_turn", None)
+def _call_turn_hook(assistant: JarvisAssistant, hook_name: str) -> None:
+    """turn hook 唯一判定（backend-five25）：begin/end 此前逐字复制
+    getattr+callable 守卫。"""
+    fn = getattr(assistant, hook_name, None)
     if callable(fn):
         fn()
+
+
+def _begin_turn(assistant: JarvisAssistant) -> None:
+    _call_turn_hook(assistant, "begin_turn")
 
 
 def _end_turn(assistant: JarvisAssistant) -> None:
-    fn = getattr(assistant, "end_turn", None)
-    if callable(fn):
-        fn()
+    _call_turn_hook(assistant, "end_turn")
 
 
 def _session_key(principal: Optional[str], session_id: str) -> str:
@@ -414,7 +410,8 @@ def _resolve_history_principal(principal: Optional[str], session_id: str) -> str
 
 
 def _register_chat_session(
-    session_id: Optional[str], principal: Optional[str]
+    session_id: Optional[str], principal: Optional[str],
+    space_id: Optional[str] = None,
 ) -> None:
     """登记 ChatSession 实体（UI/UX 2.0 补充决议，best-effort）。
 
@@ -432,8 +429,26 @@ def _register_chat_session(
             history_principal = _resolve_history_principal(
                 principal, session_id or "default"
             )
-            register(history_principal, principal or "")
-    except Exception:  # noqa: BLE001 - 登记失败不拖垮聊天主链
+            # Hermes lifecycle: create/register binds the request Space
+            # (write-once) and touches activity; cross-Space fails closed.
+            register(history_principal, principal or "",
+                     space_id=_clean_space_id(space_id), source="gateway")
+            from ..integrations.hermes.session_lifecycle import (
+                session_lifecycle_enabled,
+            )
+            if session_lifecycle_enabled():
+                touch = getattr(store, "touch_session_activity", None)
+                if callable(touch):
+                    try:
+                        touch(history_principal, description="chat",
+                              provenance="gateway",
+                              space_id=_clean_space_id(space_id))
+                    except Exception:  # noqa: BLE001 - ended/旧桩不拖垮登记
+                        pass
+    except Exception as exc:  # noqa: BLE001 - 登记失败不拖垮聊天主链
+        from ..ai.conversation_store import ChatSessionSpaceMismatch
+        if isinstance(exc, ChatSessionSpaceMismatch):
+            raise _neutral_not_found() from exc
         logger.warning(
             "chat session registration failed (session=%s principal=%s)",
             session_id,
@@ -473,18 +488,30 @@ def get_assistant(
     # 模型失败自动换下一个（A2a 第 10 项）：指定模型解析失败时，按
     # “指定 → 默认 → 其余已配模型”的顺序换下一个，每次失败都记日志；
     # 全部失败才把原始错误抛回，绝不编造一个能用的 provider。
-    # W3 Model Hub 运行时桥：工作台员工会话优先按员工绑定/全局默认
-    # 构造真实 provider（用户在连接模型页添加的供应商必须真的驱动
-    # 聊天）；未配置时回落旧配置链，绑定失效原样上抛不静默换模型。
+    # W3 Model Hub 运行时桥：工作台员工会话按显式 pk 模型/员工绑定/
+    # 全局默认构造真实 provider（用户在连接模型页添加的供应商必须
+    # 真的驱动聊天）；绑定失效原样上抛不静默换模型。
+    # B-13 去回落：Hub 未配置时诚实未配置（明示去「连接模型」），
+    # 绝不回落旧 ai_model_configs 链假装可用——旧链只服务非工作台
+    # legacy 会话。Bot 卡 model_id 是上游模型名、旧配置 id 同样不
+    # 再驱动工作台聊天；只有 pk:<model_pk> 是 Hub 显式引用。
     provider = None
-    # Bot 卡上的 model_id 是上游模型名（如 deepseek-flash），不是旧配置
-    # 中心 id；工作台会话必须先走 Model Hub 绑定，否则已连接的供应商
-    # 会被显式 model_id 绕过、聊天误报未配置。桥未配置时才回落旧链。
     _agent_id = _workbench_bot_id(session_id)
     if _agent_id:
         from ..model_hub.runtime import provider_for_agent
 
-        provider = provider_for_agent(_agent_id)
+        _pk = (model_id[3:] if model_id
+               and str(model_id).startswith("pk:") else None)
+        provider = (provider_for_agent(_agent_id, model_pk=_pk)
+                    if _pk else provider_for_agent(_agent_id))
+        if provider is None:
+            from ..ai.providers import MockProvider
+
+            provider = MockProvider(
+                "jarvis-assistant", "mock-model",
+                notice=("还没有连接模型，因此无法生成真实回答。"
+                        "请到「连接模型」添加供应商并选择模型，"
+                        "然后重新发送这条消息。"))
     try:
         if provider is None:
             provider = provider_for_task("chat", model_id=model_id, key_scope=key_scope, light_first=light_first, sensitivity=sensitivity, metadata=metadata, bot_card=bot_card)
@@ -853,9 +880,37 @@ def _route_decision(req: "ChatRequest", principal: str) -> tuple:
             active = bool(
                 get_account_settings(account).get("cost_routing_enabled", True)
             )
+            if active:
+                # 成本路由质量闭环（下一档 E）：轻档成功率可信跌破
+                # 质量线时自动停降级，质量优先于省钱。
+                from ..ai.routing_quality import light_allowed
+
+                active = light_allowed()
         except Exception:  # noqa: BLE001 - 设置读取失败按未开启（故障兜底，非默认口径；默认开见 a2a.get_account_settings）
             active = False
     return grade, active
+
+
+def _record_routing_outcome(assistant, grade: str, active: bool,
+                            success: bool) -> None:
+    """成本路由质量账：只记省档生效轮，升档按轻档失败计。"""
+    if grade != "light" or not active:
+        return
+    try:
+        from ..ai.routing_quality import record_outcome
+
+        escalated = bool(
+            getattr(assistant.provider, "last_fell_back_from", None) or []
+        )
+        pick = getattr(assistant, "auto_pick", None) or {}
+        record_outcome(
+            grade,
+            success=success,
+            escalated=escalated,
+            estimated_savings_usd=pick.get("estimated_savings_usd"),
+        )
+    except Exception:  # noqa: BLE001 - 质量账故障不拖垮聊天
+        logger.warning("routing quality record failed", exc_info=True)
 
 
 def _distill_fewshot_block(
@@ -936,35 +991,19 @@ def _bot_row_for_session(
 def _bot_model_for_session(
     session_id: Optional[str], principal: Optional[str] = None
 ) -> Optional[str]:
-    """工作台会话所属 Bot 的专用模型 id（B11）；无 Bot 会话 / 未设置时 None。
+    """工作台会话所属 Bot 的专用模型引用；无 Bot 会话 / 未设置时 None。
 
-    首选 workbench store 的 bots 表 ``model_id``（P0-5）；为空时回落
-    员工库（E24：员工模型端点写 EmployeeStore、双写未同步，只读
-    workbench 会让员工专用模型永不生效），回落时核 owner 归属。
+    B-13/B-17 调用方清零：只认 bots 表 ``model_id`` 的
+    ``pk:<model_pk>`` Hub 引用（画像模型选择写入，运行时桥显式
+    解析）；旧配置中心 id 与 EmployeeStore 回落（E24）不再驱动
+    工作台聊天——员工专用模型唯一权威是 Model Hub 绑定
+    （PUT /api/v2/agents/{id}/model-binding）。
     """
     bot = _bot_row_for_session(session_id, principal)
     if bot is not None:
         model_id = str(bot.get("model_id") or "").strip()
-        # W3: pk:<model_pk> 是 Model Hub 引用，不是旧配置中心 id；
-        # 运行时桥按绑定解析，这里不把它当显式 model_id 传下去。
-        if model_id and not model_id.startswith("pk:"):
+        if model_id.startswith("pk:") and model_id[3:].strip():
             return model_id
-    # E24: 员工模型端点（PUT /v1/employees/{name}/model）写的是
-    # EmployeeStore，与 workbench bots 表双写未同步——只读 workbench
-    # 时员工专用模型永远不生效。回落读员工库，但按 E11 口径核归属：
-    # owner 为空（旧数据）或与调用方一致才认，他人员工模型不取。
-    bot_id = _workbench_bot_id(session_id)
-    if not bot_id or not principal:
-        return None
-    try:
-        from ..ai.employee_store import EmployeeStore
-
-        model_id, owner = EmployeeStore().get_model_and_owner(bot_id)
-    except Exception:  # noqa: BLE001 - 查不到就回落默认，不拖垮聊天
-        logger.warning("chat: employee model lookup failed for %s", bot_id, exc_info=True)
-        return None
-    if model_id and (not owner or owner == principal):
-        return model_id
     return None
 
 
@@ -1016,7 +1055,12 @@ def _bot_prompt(
         try:
             from .account_memory import list_bot_entries
 
-            entries = list_bot_entries(owner, bot_id)
+            # B-11：Bot 会话只注入该 Bot 当前 Space 的记忆，
+            # 迁 Space 后旧 Space 条目不进新会话上下文。
+            entries = list_bot_entries(
+                owner, bot_id,
+                space_id=str(bot.get("space_id") or "") or None,
+            )
             for entry in entries[-5:]:
                 text = str(entry.get("text") or "").strip()
                 if text:
@@ -1075,7 +1119,8 @@ def _bot_prompt(
             assistant.system_prompt = original
 
 
-def _assistant_for(req: "ChatRequest", principal: str) -> JarvisAssistant:
+def _assistant_for(req: "ChatRequest", principal: str,
+                   space_id: Optional[str] = None) -> JarvisAssistant:
     """按账号 Key 作用域构造会话；越级/冒用在此转成稳定错误码。
 
     模型解析优先级（B11）：请求显式 ``model_id`` > 目标 Bot 的专用模型 >
@@ -1083,7 +1128,7 @@ def _assistant_for(req: "ChatRequest", principal: str) -> JarvisAssistant:
     普通会话没有归属 Bot，直接走全局默认。
     """
     # 发送路径登记 ChatSession 实体（chat/stream 共用此口）。
-    _register_chat_session(req.session_id, principal)
+    _register_chat_session(req.session_id, principal, space_id=space_id)
     scope = key_scope_for(principal=principal)
     effective_model_id = req.model_id or _bot_model_for_session(req.session_id, principal)
     effective_req = (
@@ -1096,7 +1141,9 @@ def _assistant_for(req: "ChatRequest", principal: str) -> JarvisAssistant:
     # 只在 picked 模型是该账号可见的已配模型时才生效，否则原样回落
     # （静态目录模型不在配置中心时不强行指定，避免解析失败）。
     auto_pick_info: Optional[Dict[str, Any]] = None
-    if not effective_model_id:
+    # B-13：auto_pick 选的是旧 catalog 模型，工作台会话已去旧链
+    # 回落，选型结果对工作台无效且会误报——工作台不跑 auto_pick。
+    if not effective_model_id and not _workbench_bot_id(req.session_id):
         try:
             from ..ai.auto_pick import auto_pick_enabled, pick_model
             from ..ai.model_router import catalog_from_store
@@ -1238,6 +1285,10 @@ def _record_chat_usage(
         or getattr(assistant.provider, "model_config_id", "")
         or ""
     )
+    # 用量归属 Space 随行落盘：工作台会话取 Bot 行 space_id；
+    # 无 Bot/Space 上下文如实 legacy，不事后反查、不编造。
+    bot_row = getattr(assistant, "bot_row", None) or _bot_row_for_session(
+        req.session_id, principal)
     recorded = record_usage(
         actor=principal,
         key_owner=owner,
@@ -1252,6 +1303,7 @@ def _record_chat_usage(
         key_id=key_id,
         tokens_cache_read=tokens_cache_read,
         tokens_cache_write=tokens_cache_write,
+        space_id=str((bot_row or {}).get("space_id") or ""),
     )
     if not recorded:
         logger.error(
@@ -1778,10 +1830,20 @@ def _clean_space_id(space_id) -> Optional[str]:
 
 def _assert_chat_space(principal: str, session_id, space_id) -> None:
     """fullaudit-F3：带 Space 上下文的聊天/会话操作，目标会话员工
-    不在该 Space（或 Space 不属于调用者）一律中性 404。无 space_id
-    沿用旧口径（账号归属仍是第一道门）。"""
+    不在该 Space（或 Space 不属于调用者）一律中性 404。
+
+    第八批 Space 负测扩面：不带 space_id 时同样复核——工作台会话
+    的 Space 由服务端按员工 binding 推导（不靠客户端自报），员工
+    已绑 Space 而调用者非该 Space 成员一律中性 404，拒绝发生在
+    去重/模型/落盘之前。未绑员工/jarvis 本体/普通会话沿用旧口径
+    （账号归属仍是第一道门）；principal 为空是进程内派活面
+    （agent_goal/team runner 已由编排 Space 门把关），不重复拦。
+    """
     space_id = _clean_space_id(space_id)
-    if not space_id:
+    bot_id = _workbench_bot_id(session_id)
+    if not space_id and not bot_id:
+        return
+    if not space_id and not principal:
         return
     from ..company_space import get_company_space_store
     from ..kernels.identity import get_identity_manager
@@ -1799,9 +1861,17 @@ def _assert_chat_space(principal: str, session_id, space_id) -> None:
     if principal not in owners:
         owners = [principal, *owners]
     store = get_company_space_store()
+    if not space_id:
+        # 无自报：按员工 binding 推导其 Space 并验调用者 membership；
+        # 未绑（global_legacy/jarvis 本体）沿用旧口径放行。
+        binding = store.bot_binding(bot_id) if bot_id else None
+        if not binding:
+            return
+        if not store.get_space(binding.get("space_id"), owners):
+            raise _neutral_not_found()
+        return
     if not store.get_space(space_id, owners):
         raise _neutral_not_found()
-    bot_id = _workbench_bot_id(session_id)
     if bot_id:
         binding = store.bot_binding(bot_id)
         if not binding or binding.get("space_id") != space_id:
@@ -1817,6 +1887,29 @@ def _assert_chat_space(principal: str, session_id, space_id) -> None:
         raise _neutral_not_found()
 
 
+def _assert_session_active(principal: str, session_id) -> None:
+    """Hermes lifecycle: an ended session refuses sends fail-closed,
+    before dedup/generation/billing. Flag off = rollback of this wiring.
+    Unknown sessions are active-by-default (registration creates them)."""
+    from ..integrations.hermes.session_lifecycle import (
+        session_lifecycle_enabled,
+    )
+    if not session_lifecycle_enabled():
+        return
+    store = get_conversation_store()
+    statuses = getattr(store, "session_lifecycle_statuses", None)
+    if not callable(statuses):
+        return
+    history_principal = _resolve_history_principal(
+        principal, session_id or "default")
+    if statuses([history_principal]).get(history_principal) == "ended":
+        raise HTTPException(
+            409,
+            detail={"code": "session_ended",
+                    "message": "这个会话已经结束，请新建会话继续"},
+        )
+
+
 @router.post("/chat", response_model=ChatResponse)
 def chat(
     req: ChatRequest,
@@ -1825,6 +1918,7 @@ def chat(
     space_id: Optional[str] = Query(default=None, max_length=128),
 ) -> ChatResponse:
     _assert_chat_space(principal, req.session_id, space_id)
+    _assert_session_active(principal, req.session_id)
     # 去重必须在任何生成/计费之前：连点两次或网络重发只执行一次。
     dedup_key, dedup_ttl = _dedup_token(principal, req, idempotency_key)
     dedup_entry, cached = _dedup_claim(dedup_key, dedup_ttl)
@@ -1845,7 +1939,8 @@ def chat(
         route_grade, _route_active = _route_decision(req, principal)
         # 主体只来自令牌；请求体里的 user_id（即使传了）一律不采信。
         try:
-            assistant = _assistant_for(req, principal)
+            assistant = _assistant_for(req, principal,
+                                       space_id=_clean_space_id(space_id))
             # S3-3：本轮分级随调用下传，provider 据此决定是否带深度参数。
             assistant.route_grade = route_grade
             # 先检索再生成：空库/不可用/检索失败都静默降级，元信息如实说明。
@@ -1926,6 +2021,10 @@ def chat(
                     tokens_cache_write=int(usage.get("tokens_cache_write") or 0) if not estimated else 0,
                 )
                 _mark_served_model_verified(assistant, principal)
+        _record_routing_outcome(
+            assistant, route_grade, _route_active,
+            result.get("status") == "completed",
+        )
         if result.get("status") == "denied":
             raise _denial_http_error(result)
         response = ChatResponse(
@@ -1985,6 +2084,16 @@ def chat(
     return response
 
 
+def _normalize_presave_session_id(value: Optional[str]) -> str:
+    """presave 两请求 session_id 判定唯一权威（backend-five18 分片 B）。
+
+    None -> "default"；ChatRequest 的 None 保留语义不同，刻意分离。
+    """
+    if value is None:
+        return "default"
+    return normalize_required_name(value, "会话 ID", max_chars=128)
+
+
 class ChatPresaveRequest(BaseModel):
     """发送时即时保存的请求体（Wave 3 P1(b)）。
 
@@ -2013,9 +2122,7 @@ class ChatPresaveRequest(BaseModel):
     @field_validator("session_id")
     @classmethod
     def _check_session_id(cls, value: Optional[str]) -> str:
-        if value is None:
-            return "default"
-        return normalize_required_name(value, "会话 ID", max_chars=128)
+        return _normalize_presave_session_id(value)
 
 
 class ChatPresaveRetractRequest(BaseModel):
@@ -2029,9 +2136,7 @@ class ChatPresaveRetractRequest(BaseModel):
     @field_validator("session_id")
     @classmethod
     def _check_session_id(cls, value: Optional[str]) -> str:
-        if value is None:
-            return "default"
-        return normalize_required_name(value, "会话 ID", max_chars=128)
+        return _normalize_presave_session_id(value)
 
 
 @router.post("/chat/presave")
@@ -2041,6 +2146,7 @@ def chat_presave(
     space_id: Optional[str] = Query(default=None, max_length=128),
 ) -> Dict[str, object]:
     _assert_chat_space(principal, req.session_id, space_id)
+    _assert_session_active(principal, req.session_id)
     """发送时即时保存 user turn（Wave 3 P1(b)，Hughes 2026-12-09 12:39
     第 2 条原文验收：“用户发送消息后立即保存”）。
 
@@ -2120,6 +2226,7 @@ def chat_stream(
     space_id: Optional[str] = Query(default=None, max_length=128),
 ) -> EventSourceResponse:
     _assert_chat_space(principal, req.session_id, space_id)
+    _assert_session_active(principal, req.session_id)
     """流式对话（Server-Sent Events）。
 
     每个事件一行 ``data: {json}``：
@@ -2152,7 +2259,8 @@ def chat_stream(
         validated_attachments = _validated_attachments(req, principal)
         # 第二季 V9：本轮路由分级（与非流式同口径，供记账落盘）。
         route_grade, _route_active = _route_decision(req, principal)
-        assistant = _assistant_for(req, principal)
+        assistant = _assistant_for(req, principal,
+                                   space_id=_clean_space_id(space_id))
         # S3-3：本轮分级随调用下传，provider 据此决定是否带深度参数。
         assistant.route_grade = route_grade
         # 授权闸门必须在 build_knowledge_context / 建流之前：
@@ -2215,20 +2323,11 @@ def chat_stream(
         _begin_turn(assistant)
         meter = UsageMeter()
         try:
-            # P0-2 乐观保存：收到流请求即先写 user turn（锁内、生成之前，
-            # 含 P1-8 附件）；写失败走既有的 storage_error 帧，不静默截断。
-            # turn_prepared=False（无 preflight 的替身）时轮次号尚未打开，
-            # 由生成器内的 backstop 在开轮后补写；没有预存方法的测试替身
-            # 保持旧行为（不预存）。Wave 3 P1(b)：已认领 presave 轮次时
-            # （``_presaved_turn`` 已置位）不再重复写 user 行。
-            if (
-                turn_prepared
-                and getattr(assistant, "_presaved_turn", None) is None
-                and hasattr(assistant, "_presave_user_turn")
-            ):
-                assistant._presave_user_turn(
-                    req.message, attachments=validated_attachments
-                )
+            # P0-2 乐观保存唯一权威在 jarvis 单管线 _run_turn（第七批分片A
+            # 收敛）：授权后、生成前写 user turn（含 P1-8 附件，已认领
+            # presave 轮次不重复写，拒绝轮不写）；写失败经生成器冒到下方
+            # _STORAGE_ERRORS 走 storage_error 帧。网关不再直调预存，
+            # 免双写面与兜底拒绝后预存标记串轮。
             with knowledge_prompt(assistant, knowledge), _fewshot_prompt(assistant, fewshot), _bot_prompt(assistant, getattr(assistant, "bot_row", None), req.message, principal):
                 # 建流前已开轮（turn_prepared）时不能再开一轮；生成器内部仍
                 # 会再授权一次，作为"等锁期间额度被用光"的兜底 —— 那次拒绝
@@ -2289,6 +2388,10 @@ def chat_stream(
                 str(getattr(assistant, "last_turn_status", "") or "completed")
                 if finished
                 else "interrupted"
+            )
+            _record_routing_outcome(
+                assistant, route_grade, _route_active,
+                turn_status == "completed",
             )
             correlation_id = str(
                 getattr(assistant, "last_turn_correlation_id", "") or ""
@@ -2503,6 +2606,48 @@ def _neutral_not_found() -> HTTPException:
     return deny(404, _accounts.CODE_SUBTREE_DENIED, _accounts.NEUTRAL_NOT_FOUND_MESSAGE)
 
 
+def _session_space_id(session_id: str, owner: Optional[str],
+                      *, backfill: bool = True) -> str:
+    """会话的服务端 Space 归属：chat_sessions.space_id 真列优先，
+    工作台会话回落员工 binding（不靠客户端自报）。"""
+    conv = get_conversation_store()
+    if backfill:
+        try:
+            conv.backfill_chat_session_space_ids()
+        except Exception:  # noqa: BLE001 - 回落 binding 判定
+            pass
+    try:
+        row = conv.get_chat_session(str(session_id or "default"), owner)
+    except Exception:  # noqa: BLE001
+        row = None
+    space_id = str((row or {}).get("space_id") or "").strip()
+    if space_id:
+        return space_id
+    bot_id = _workbench_bot_id(session_id)
+    if bot_id:
+        try:
+            from ..company_space import get_company_space_store
+            binding = get_company_space_store().bot_binding(bot_id)
+            return str((binding or {}).get("space_id") or "").strip()
+        except Exception:  # noqa: BLE001 - 判定故障按无归属走账号门
+            return ""
+    return ""
+
+
+def _session_space_denied(context: AccountContext, session_id: str,
+                          owner: Optional[str], *,
+                          backfill: bool = True) -> bool:
+    """chat 读面实体成员门（十五批）：space-bound 会话非 root
+    调用者须本人是该 Space 成员——owner 本人被移出、省略或自报
+    正确 space_id 都不绕门（space_guard.entity_space_member_ok
+    单权威）；root/无 Space 会话口径不变。"""
+    from .space_guard import entity_space_member_ok
+    return not entity_space_member_ok(
+        context.principal,
+        _session_space_id(session_id, owner, backfill=backfill),
+        is_root=context.is_root)
+
+
 def _empty_history_payload(
     session_id: str, principal: str, limit: Optional[int], offset: int
 ) -> Dict[str, object]:
@@ -2526,6 +2671,9 @@ def chat_stats(
     context: AccountContext = Depends(require_account_principal),
 ) -> Dict[str, object]:
     owner = _session_owner_for_read(context, session_id)
+    if owner is not None and _session_space_denied(
+            context, session_id, owner):
+        owner = None
     if owner is None:
         if context.standalone:
             # 单账号老部署没有"别人的会话"，保留旧语义（默认会话可空统计）。
@@ -2619,22 +2767,50 @@ def chat_sessions(
             pass
         in_space = {row["bare_session_id"]
                     for row in conv.list_chat_sessions(space_id=space_id)}
-        page, users = _list_sessions_in_scope(context, None, 0)
-        keep = [sid for sid in page["sessions"] if sid in in_space]
-        total = len(keep)
-        sliced = keep[offset: offset + limit] if limit else keep[offset:]
-        page = {"sessions": sliced, "total": total,
-                "has_more": offset + len(sliced) < total, "offset": offset}
     else:
-        page, users = _list_sessions_in_scope(context, limit, offset)
+        in_space = None
+        conv = get_conversation_store()
+        try:
+            conv.backfill_chat_session_space_ids()
+        except Exception:
+            pass
+    # 十五批：列表/标题/计数先过实体成员门再分页——被移出成员
+    # owner 本人的 space-bound 会话不进列表（省略 space_id 同样）。
+    page, users = _list_sessions_in_scope(context, None, 0)
+    keep = [sid for sid in page["sessions"]
+            if (in_space is None or sid in in_space)
+            and not _session_space_denied(
+                context, sid, users.get(sid), backfill=False)]
+    total = len(keep)
+    sliced = keep[offset: offset + limit] if limit else keep[offset:]
+    page = {"sessions": sliced, "total": total,
+            "has_more": offset + len(sliced) < total, "offset": offset}
+    users = {sid: users[sid] for sid in sliced if sid in users}
     sessions = page["sessions"]
     titles = {
         session_id: session_title(session_id, users.get(session_id))
         for session_id in sessions
     }
+    # Hermes lifecycle fields (additive; old clients ignore them).
+    lifecycle: Dict[str, str] = {}
+    try:
+        conv = get_conversation_store()
+        keys = {
+            session_id: _resolve_history_principal(
+                users.get(session_id), session_id)
+            for session_id in sessions
+        }
+        by_key = conv.session_lifecycle_statuses(list(keys.values()))
+        lifecycle = {
+            session_id: by_key.get(keys[session_id], "active")
+            for session_id in sessions
+        }
+    except Exception:  # noqa: BLE001 - 生命周期字段不拖垮列表
+        lifecycle = {}
     return {
         "sessions": sessions,
         "titles": titles,
+        "lifecycle": lifecycle,
         "count": len(sessions),
         "total": page["total"],
         "has_more": page["has_more"],
@@ -2649,6 +2825,9 @@ def read_history(
     principal: Optional[str] = None,
     limit: Optional[int] = None,
     offset: int = 0,
+    page_size: Optional[int] = None,
+    before: Optional[int] = None,
+    around_seq: Optional[int] = None,
 ) -> Dict[str, object]:
     """从持久化 store 读取某会话的历史（按主体+会话复合隔离）。
 
@@ -2666,6 +2845,32 @@ def read_history(
     # 历史路径登记 ChatSession 实体（老会话首次读历史即补实体；
     # 已归档会话登记不取消归档，见 store 口径）。
     _register_chat_session(session_id, principal)
+    if page_size is not None or before is not None or around_seq is not None:
+        # Rakazo message-pages core (upstream ThreadMessagePage);
+        # legacy history/total/has_more derive from the same page.
+        bot_id = (session_id[len("workbench-"):]
+                  if session_id.startswith("workbench-") else None)
+        page = get_conversation_store().load_message_page(
+            history_principal, session_id,
+            page_size=page_size or 50, before=before,
+            around_seq=around_seq, bot_id=bot_id)
+        return {
+            "session_id": session_id,
+            "title": session_title(session_id, principal),
+            "threadId": page["threadId"],
+            "messages": page["messages"],
+            "olderCursor": page["olderCursor"],
+            **({"coveredThroughSeq": page["coveredThroughSeq"]}
+               if "coveredThroughSeq" in page else {}),
+            "history": page["history"],
+            "count": len(page["history"]),
+            "total": page["total"],
+            "has_more": page["has_more"],
+            "limit": page_size,
+            "offset": offset,
+            "user_id": principal,
+            "profile_principal": profile_principal,
+        }
     page = get_conversation_store().load_page(
         history_principal, limit=limit, offset=offset
     )
@@ -2691,6 +2896,13 @@ def chat_history(
         description="本页消息数（从最近一条往前）；省略=全量（旧客户端兼容）",
     ),
     offset: int = Query(0, ge=0, description="从最近一条往前跳过多少条消息"),
+    page_size: Optional[int] = Query(
+        None, ge=1, le=200,
+        description="Rakazo message-pages 页大小；给了走上游游标分页"),
+    before: Optional[int] = Query(
+        None, ge=0, description="上游 olderCursor：只取 seq 更早的消息"),
+    around_seq: Optional[int] = Query(
+        None, ge=0, description="上游 around：以该 seq 为中心半窗"),
     space_id: Optional[str] = Query(default=None, max_length=128, description="realfix2-B：会话须属该 Space，否则中性 404"),
     context: AccountContext = Depends(require_account_principal),
 ) -> Dict[str, object]:
@@ -2702,6 +2914,11 @@ def chat_history(
     """
     owner = _session_owner_for_read(context, session_id)
     space_id = _clean_space_id(space_id)
+    # 十五批：实体成员门与自报无关——被移出成员 owner 本人省略
+    # 或自报正确 space_id 都与不存在同形（404/空历史）。
+    if owner is not None and _session_space_denied(
+            context, session_id, owner):
+        owner = None
     if space_id and owner is not None:
         conv = get_conversation_store()
         try:
@@ -2712,12 +2929,14 @@ def chat_history(
         if row is None or row.get("space_id") != space_id:
             raise _neutral_not_found()
     if owner is None:
-        if context.standalone or limit is not None:
+        if context.standalone or limit is not None or page_size is not None:
             return _empty_history_payload(
                 session_id, context.principal, limit, offset
             )
         raise _neutral_not_found()
-    return read_history(session_id, owner, limit=limit, offset=offset)
+    return read_history(session_id, owner, limit=limit, offset=offset,
+                        page_size=page_size, before=before,
+                        around_seq=around_seq)
 
 
 def _search_in_scope(
@@ -2798,6 +3017,7 @@ def search_sessions(
     根账号合并子树搜索；每条结果的 ``account`` 标出它属于哪个账号。
     """
     space_id = _clean_space_id(space_id)
+    allowed = None
     if space_id:
         # fullaudit-F3：搜索结果只留该 Space 会话（此前参数被忽略，
         # 乙公司对话 snippet 会泄入甲上下文）。
@@ -2811,14 +3031,42 @@ def search_sessions(
             pass
         allowed |= {row["bare_session_id"]
                     for row in conv.list_chat_sessions(space_id=space_id)}
-        result = _search_in_scope(context, q, 200, 0)
-        kept = [r for r in result.get("results") or []
-                if str(r.get("session_id")) in allowed]
-        result["results"] = kept[offset:offset + limit]
-        result["count"] = len(result["results"])
-        result["space_id"] = space_id
     else:
-        result = _search_in_scope(context, q, limit, offset)
+        conv = get_conversation_store()
+        try:
+            conv.backfill_chat_session_space_ids()
+        except Exception:
+            pass
+    # 十五批：snippet/total 先过实体成员门再分页——被移出成员
+    # owner 本人的 space-bound 会话不进结果与计数（省略同然）。
+    # 分页拉满命中集再过滤，total 只数门内结果。
+    kept: List[Dict[str, object]] = []
+    result: Dict[str, object] = {}
+    fetched = 0
+    while True:
+        page = _search_in_scope(context, q, 200, fetched)
+        if not result:
+            result = page
+        rows = page.get("results") or []
+        for r in rows:
+            sid = str(r.get("session_id") or "")
+            if allowed is not None and sid not in allowed:
+                continue
+            owner = str(r.get("account") or context.principal)
+            if _session_space_denied(context, sid, owner,
+                                     backfill=False):
+                continue
+            kept.append(r)
+        fetched += len(rows)
+        if not rows or fetched >= int(page.get("total") or 0):
+            break
+    result["results"] = kept[offset:offset + limit]
+    result["count"] = len(result["results"])
+    result["total"] = len(kept)
+    result["offset"] = offset
+    result["limit"] = limit
+    if space_id:
+        result["space_id"] = space_id
     result["query"] = q
     return result
 
@@ -2862,4 +3110,163 @@ def chat_rename_session(
         "session_id": session_id,
         "title": session_title(session_id, context.principal),
         "renamed": True,
+    }
+
+
+class EndSessionRequest(BaseModel):
+    reason: str = Field(
+        default="user_ended", max_length=128,
+        description="结束原因（Hermes end_reason，服务端清洗）")
+
+
+@router.post("/chat/sessions/{session_id}/end")
+def chat_end_session(
+    session_id: str,
+    body: Optional[EndSessionRequest] = None,
+    space_id: Optional[str] = Query(default=None, max_length=128),
+    context: AccountContext = Depends(require_account_principal),
+) -> Dict[str, object]:
+    """结束**自己的**会话（Hermes lifecycle 终态，幂等）。
+
+    唯一实现是 conversation_store.end_session；本路由只做归属
+    解析与中性 404。ended 后发送由 _assert_session_active 409
+    拒绝。未知/他人/跨 Space 会话按不存在处理，不创建空会话。
+    """
+    _assert_chat_space(context.principal, session_id, space_id)
+    store = get_conversation_store()
+    history_principal = _resolve_history_principal(
+        context.principal, session_id)
+    known = store.has_rows(history_principal) or (
+        store.get_chat_session(history_principal) is not None)
+    if not known:
+        raise _neutral_not_found()
+    _register_chat_session(session_id, context.principal,
+                           space_id=_clean_space_id(space_id))
+    from ..ai.conversation_store import (
+        ChatSessionSpaceMismatch,
+        ConversationStoreError,
+    )
+    try:
+        row = store.end_session(
+            history_principal,
+            (body.reason if body else "") or "user_ended",
+            space_id=_clean_space_id(space_id))
+    except (ChatSessionSpaceMismatch, ConversationStoreError) as exc:
+        raise _neutral_not_found() from exc
+    return {
+        "session_id": session_id,
+        "lifecycle": str(row.get("lifecycle_status") or "ended"),
+        "ended": True,
+        "end_reason": str(row.get("end_reason") or ""),
+        "ended_at": row.get("ended_at") or 0,
+    }
+
+
+# ─── fe10/buttons：会话压缩 / 撤回上一轮（七对象 A 类最小后端补齐）───
+# 此前无 compact/undo 路由（第九批登记）。压缩复用既有摘要权威
+# summarize_overflow（非破坏：历史行保留供查看/导出/搜索，只把
+# 最近 keep_messages 条之外的消息折进持久化摘要，下轮上下文经
+# get_summary 注入）；撤回删最后一轮行 + FTS + 摘要污染重建，
+# 并驱逐内存 assistant 实例使下轮按新历史重建。两者都只动
+# **自己的**会话：账号归属第一道门（复合键命中才算存在），
+# 带 space_id 时 _assert_chat_space 第二道门；别人的/不存在的/
+# 跨 Space 的一律中性 404 同形，不可探测。
+
+
+class CompactSessionRequest(BaseModel):
+    keep_messages: int = Field(
+        12, ge=2, le=240,
+        description="保留最近多少条不折叠（默认 12 条≈最近 6 轮，与上下文保留轮数对齐）",
+    )
+
+
+def _own_history_principal(principal: str, session_id: str) -> str:
+    """自己的会话才返回历史主体；无落盘行一律中性 404。"""
+    store = get_conversation_store()
+    for candidate in _history_principal_candidates(principal, session_id):
+        if store.has_rows(candidate):
+            return candidate
+    raise _neutral_not_found()
+
+
+def _evict_session_instance(session_id: str, principal: str) -> None:
+    """驱逐内存 assistant（撤回后下轮按新历史重建）；不动落盘历史。"""
+    key = _session_key(principal, session_id)
+    with _sessions_lock:
+        assistant = _sessions.pop(key, None)
+        _session_users.pop(key, None)
+        _session_last_used.pop(key, None)
+    if assistant is not None:
+        closer = getattr(assistant, "close", None)
+        if callable(closer):
+            try:
+                closer()
+            except Exception:  # noqa: BLE001 - 关闭失败不否决撤回
+                pass
+
+
+@router.post("/chat/sessions/{session_id}/compact")
+def chat_compact_session(
+    session_id: str,
+    body: Optional[CompactSessionRequest] = None,
+    space_id: Optional[str] = Query(default=None, max_length=128),
+    context: AccountContext = Depends(require_account_principal),
+) -> Dict[str, object]:
+    """压缩**自己的**会话上下文：更早消息折进持久化摘要。
+
+    历史行不删（查看/导出/搜索不变）；folded=0 表示已在保留窗口内、
+    无需压缩（如实返回，不冒充已压缩）。
+    """
+    _assert_chat_space(context.principal, session_id, space_id)
+    history_principal = _own_history_principal(context.principal, session_id)
+    keep = body.keep_messages if body is not None else 12
+    store = get_conversation_store()
+    try:
+        folded = store.summarize_overflow(history_principal, keep)
+    except Exception as exc:  # noqa: BLE001
+        mapped = _storage_http_error(exc)
+        if mapped is not None:
+            raise mapped from exc
+        raise
+    return {
+        "session_id": session_id,
+        "compacted": folded > 0,
+        "folded": folded,
+        "keep_messages": keep,
+        "total_messages": store.message_count(history_principal),
+        "summary_chars": len(store.get_summary(history_principal)),
+    }
+
+
+@router.post("/chat/sessions/{session_id}/undo-last")
+def chat_undo_last_turn(
+    session_id: str,
+    space_id: Optional[str] = Query(default=None, max_length=128),
+    context: AccountContext = Depends(require_account_principal),
+) -> Dict[str, object]:
+    """撤回**自己的**会话最后一轮问答（历史+上下文）。
+
+    工具副作用、审计与用量不在撤回范围；响应明示 scope。
+    """
+    _assert_chat_space(context.principal, session_id, space_id)
+    history_principal = _own_history_principal(context.principal, session_id)
+    store = get_conversation_store()
+    try:
+        result = store.delete_last_turn(history_principal)
+    except Exception as exc:  # noqa: BLE001
+        mapped = _storage_http_error(exc)
+        if mapped is not None:
+            raise mapped from exc
+        raise
+    if result is None:
+        raise _neutral_not_found()
+    _evict_session_instance(session_id, context.principal)
+    return {
+        "session_id": session_id,
+        "undone": True,
+        "turn": result["turn"],
+        "removed": result["removed"],
+        "remaining": result["remaining"],
+        "summary_reset": result["summary_reset"],
+        "scope": "conversation_history_only",
     }

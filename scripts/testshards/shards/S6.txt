@@ -2,14 +2,13 @@ tests/test_a3_ui_backend.py
 tests/test_account_usage_summary_perf.py
 tests/test_ada.py
 tests/test_adapters_wiring_status.py
-tests/test_agent_factory.py
+tests/test_agent_bindings.py
 tests/test_ai_employee.py
 tests/test_ai_layer_dod_delegation.py
 tests/test_ai_management_api.py
 tests/test_alert_rules_idempotent.py
 tests/test_all_industry_solutions.py
 tests/test_all_plugins.py
-tests/test_api_extended.py
 tests/test_api_readiness_honesty.py
 tests/test_approval_reasoning.py
 tests/test_approval_reversibility.py
@@ -22,6 +21,7 @@ tests/test_audit_thread_safety.py
 tests/test_automation_batch2.py
 tests/test_automation_groundwork.py
 tests/test_automation_observation.py
+tests/test_backend_five11_legacy_routes.py
 tests/test_backup_comprehensive.py
 tests/test_backup_machine_bound_migration.py
 tests/test_backup_manager_leakfix_fullmarks.py
@@ -69,7 +69,6 @@ tests/test_domain_templates.py
 tests/test_e2e_integration.py
 tests/test_economy.py
 tests/test_employee_entities.py
-tests/test_enoch.py
 tests/test_error_codes_comprehensive.py
 tests/test_evaluation_deep.py
 tests/test_evolution.py

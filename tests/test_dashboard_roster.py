@@ -48,20 +48,30 @@ from src.gateway.main import get_app
 # free) since commit 20415d5c; ``src.gateway.roster`` is now only the thin
 # ``@router.get`` wrapper. These tests assert against the DATA module, which is
 # where ``REGISTRY_PATH`` / ``load_registry`` / ``provider_status`` /
-# ``BAND_BY_PHASE`` actually live.
+# grouping tables live in the TS roster core (dual73 A).
 #
 # Why this matters beyond a tidy import: until this was fixed the module failed
 # to import at all, so pytest aborted collection for the WHOLE ``tests/`` tree
 # (3592 tests never ran). A green-looking narrow run is not evidence that a
 # collection error is harmless.
 from src.ai import roster_payload as roster_module
-from src.ai.roster_payload import (
-    BAND_BY_PHASE,
-    DOMAIN_BY_KERNEL,
-    DOMAIN_LABELS,
-    PROVIDER_KEY_ENVS,
-    load_registry,
-)
+from src.ai.roster_payload import load_registry
+
+
+def _roster_catalogue():
+    """Grouping/provider tables live ONLY in the TS roster core
+    (dual73 A); fetch them through its catalogue verdicts."""
+    from src.dual_engine.roster_payload import GLOBAL_SPACE, default_client
+
+    client = default_client()
+    registry = client.call(
+        "registry", GLOBAL_SPACE,
+        {"kernels": [], "layers": [], "error_stage": None,
+         "error_index": None})
+    catalogue = client.call(
+        "provider_catalogue", GLOBAL_SPACE, {"types": []})
+    return registry, catalogue
+
 
 #: 权威注册表的**独立**路径推导 —— 见模块 docstring 的"为什么自比自是缺陷"。
 #:
@@ -171,9 +181,10 @@ class TestPresentationGroupingIsTotal:
     """分组是呈现层唯一的"加工"，必须覆盖全部条目且不留 `other` 兜底。"""
 
     def test_every_kernel_has_a_known_domain(self, client):
+        domain_labels = _roster_catalogue()[0]["domain_labels"]
         for item in _get_roster(client)["kernels"]:
-            assert item["domain"] in DOMAIN_LABELS, item
-            assert item["domain_label"] == DOMAIN_LABELS[item["domain"]]
+            assert item["domain"] in domain_labels, item
+            assert item["domain_label"] == domain_labels[item["domain"]]
 
     def test_every_layer_has_a_known_band(self, client):
         for item in _get_roster(client)["layers"]:
@@ -181,10 +192,10 @@ class TestPresentationGroupingIsTotal:
 
     def test_grouping_tables_cover_all_fourteen_kernels(self):
         # 少写一个 kernel ⇒ 它会被静默塞进 "other" 域，界面上看起来"少了一位员工"。
-        assert len(DOMAIN_BY_KERNEL) == 14
+        assert len(_roster_catalogue()[0]["domain_by_kernel"]) == 14
 
     def test_band_table_covers_phase_9_through_21(self):
-        assert sorted(BAND_BY_PHASE) == list(range(9, 22))
+        assert sorted(int(k) for k in _roster_catalogue()[0]["band_by_phase"]) == list(range(9, 22))
 
 
 class TestProviderFace:
@@ -225,7 +236,7 @@ class TestProviderFace:
     def test_key_table_covers_every_registered_provider(self):
         from src.ai.providers import ProviderFactory
 
-        assert set(PROVIDER_KEY_ENVS) >= set(ProviderFactory._providers.keys())
+        assert set(_roster_catalogue()[1]["provider_key_envs"]) >= set(ProviderFactory._providers.keys())
 
 
 class TestDegradesHonestly:

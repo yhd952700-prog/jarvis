@@ -28,6 +28,8 @@ from .llm_support import (
     model_timeout_seconds,
     parse_json_payload,
 )
+from .runtime_scope import current_scope
+from .structured_output import PlanTaskSpec, validate_plan_payload
 
 logger = logging.getLogger("jarvis.ai.llm_decomposer")
 
@@ -107,6 +109,7 @@ class LLMTaskDecomposer:
         timeout_seconds: Optional[float] = None,
         max_tasks: int = MAX_TASKS,
         employee_provider: Optional[Callable[[], Sequence[Dict[str, Any]]]] = None,
+        space_id: str = "",
     ) -> None:
         self._inner = inner
         self._generator = generator or default_generate
@@ -116,6 +119,9 @@ class LLMTaskDecomposer:
         #: 可选的花名册提供者：返回 ``[{name, role, capabilities, agent_ids}]``。
         #: 管家自己挑人时只能从这份真实花名册里选，避免模型编造员工。
         self._employee_provider = employee_provider
+        #: 本拆解器服务的 Space（空 = 运行时从已绑定 scope 取，再空 =
+        #: global_legacy 桶）。计划 spec 自带不符的归属字段即拒绝。
+        self._space_id = str(space_id or "").strip()
         # Decomposition is deterministic per (goal id, text); caching it keeps a
         # retry on the *same* goal using the *same* task names, which is what
         # the gateway's single-task retry matches on. Bounded to avoid growth.
@@ -293,7 +299,14 @@ class LLMTaskDecomposer:
         )
         try:
             payload = parse_json_payload(raw)
-            specs = self._normalize_specs(payload)
+            # 结构化校验唯一真相：structured_output.PlanTaskSpec
+            # （pydantic 本体，运行期依赖；与 Pydantic AI output_type
+            # 路径共用同一模型，不双校验）。
+            specs = validate_plan_payload(
+                payload,
+                max_tasks=self._max_tasks,
+                expected_space_id=self._expected_space_id(),
+            )
             # Agent assignment happens in ``_materialize`` (the single place every
             # path materializes tasks from), so it is not repeated here.
             tasks = self._build_tasks(goal, specs, allowed)
@@ -401,53 +414,6 @@ class LLMTaskDecomposer:
             )
             + f"用户目标：{goal.natural_language}"
         )
-
-    def _normalize_specs(self, payload: Any) -> List[Dict[str, Any]]:
-        if isinstance(payload, dict):
-            for key in ("tasks", "subtasks", "plan", "steps"):
-                if isinstance(payload.get(key), list):
-                    payload = payload[key]
-                    break
-        if not isinstance(payload, list):
-            raise ValueError("模型输出不是任务数组")
-
-        specs: List[Dict[str, Any]] = []
-        for item in payload[: self._max_tasks]:
-            if not isinstance(item, dict):
-                raise ValueError("任务数组里包含非对象元素")
-            name = str(item.get("name") or item.get("title") or "").strip()
-            capability = str(
-                item.get("capability") or item.get("capability_id") or ""
-            ).strip()
-            description_text = str(item.get("description") or "").strip()
-            description = description_text or name
-            inputs = item.get("inputs") or {}
-            depends_on = item.get("depends_on", item.get("dependencies", []))
-            if not name or not capability:
-                raise ValueError("任务缺少 name 或 capability")
-            if not isinstance(inputs, dict):
-                raise ValueError(f"任务 {name} 的 inputs 不是对象")
-            if isinstance(depends_on, (str, int)):
-                depends_on = [depends_on]
-            if not isinstance(depends_on, list):
-                raise ValueError(f"任务 {name} 的 depends_on 不是数组")
-            specs.append(
-                {
-                    "name": name,
-                    "description": description,
-                    "description_from_model": bool(description_text),
-                    "capability": capability,
-                    "inputs": dict(inputs),
-                    "depends_on": list(depends_on),
-                    "assign_to": str(
-                        item.get("assign_to") or item.get("assignee") or ""
-                    ).strip(),
-                    "assign_reason": str(
-                        item.get("assign_reason") or item.get("reason") or ""
-                    ).strip(),
-                }
-            )
-        return specs
 
     # -- 员工指派 -------------------------------------------------------------
     def _employee_roster(self) -> List[Dict[str, Any]]:
@@ -571,23 +537,29 @@ class LLMTaskDecomposer:
             task.assignment_reason = "用户点名指派"
         return list(tasks)
 
+    def _expected_space_id(self) -> str:
+        if self._space_id:
+            return self._space_id
+        scope = current_scope()
+        return str(scope.space).strip() if scope is not None else ""
+
     def _build_tasks(
         self,
         goal: Goal,
-        specs: Sequence[Dict[str, Any]],
+        specs: Sequence[PlanTaskSpec],
         allowed: Set[str],
     ) -> List[Task]:
         tasks: List[Task] = []
         used_names: Set[str] = set()
         for spec in specs:
-            capability = str(spec["capability"])
+            capability = spec.capability
             if capability not in allowed:
                 # Unknown capability => reject the whole model plan and use the
                 # deterministic one. Accepting it would recreate the phantom-task
                 # defect this change exists to remove.
                 raise ValueError(f"模型提出了没有执行器的能力：{capability}")
             required = CAPABILITY_INPUT_CONTRACT.get(capability) or ()
-            inputs = dict(spec.get("inputs") or {})
+            inputs = dict(spec.inputs)
             if required and not any(inputs.get(key) for key in required):
                 if capability in PROSE_CAPABILITIES:
                     # 纯文本能力只需要"同一任务文本"：补 description / name
@@ -595,35 +567,34 @@ class LLMTaskDecomposer:
                     # 读取的字段上。补了什么必须留痕，事后可查。
                     source = (
                         "description"
-                        if spec.get("description_from_model")
+                        if spec.description_from_model
                         else "name"
                     )
                     text = (
-                        str(spec.get("description") or "").strip()
-                        or str(spec.get("name") or "").strip()
+                        spec.description.strip() or spec.name.strip()
                     )
                     inputs["instruction"] = text
                     logger.warning(
                         "evt=decompose.input_backfilled field=instruction "
                         "source=%s task=%s",
                         source,
-                        spec["name"],
+                        spec.name,
                     )
                 else:
                     # file_write 的 path/content 补出来就是编造产物，宁可拒绝
                     # 也不能替模型虚构一个文件名或正文。
                     raise ValueError(
-                        f"任务 {spec['name']} 缺少能力 {capability} 的必需输入"
+                        f"任务 {spec.name} 缺少能力 {capability} 的必需输入"
                     )
 
-            name = self._unique_name(str(spec["name"]), used_names)
+            name = self._unique_name(spec.name, used_names)
             used_names.add(name)
             tasks.append(
                 Task(
                     id=str(uuid.uuid4())[:8],
                     goal_id=goal.id,
                     name=name,
-                    description=str(spec.get("description") or name),
+                    description=spec.description or name,
                     capability_id=capability,
                     inputs=inputs,
                     scope=goal.scope,
@@ -636,8 +607,8 @@ class LLMTaskDecomposer:
         for task, spec in zip(tasks, specs):
             choice = self._choose_assignment(
                 str(task.capability_id),
-                str(spec.get("assign_to") or ""),
-                str(spec.get("assign_reason") or ""),
+                spec.assign_to,
+                spec.assign_reason,
                 roster,
             )
             if choice is None:
@@ -651,7 +622,7 @@ class LLMTaskDecomposer:
         # Resolve dependencies by exact name or by (0- or 1-based) index.
         by_name = {task.name: task for task in tasks}
         for index, (task, spec) in enumerate(zip(tasks, specs)):
-            for reference in spec.get("depends_on") or []:
+            for reference in spec.depends_on:
                 dependency: Optional[Task] = None
                 if isinstance(reference, int):
                     if 0 <= reference < len(tasks):

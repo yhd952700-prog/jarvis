@@ -35,7 +35,9 @@ Space 分区（company_space，一 Space 一文件区）
 硬约束
 ------
 * 写入口：上传（``POST /upload``，只写自己的账号空间）、新建文件夹
-  （``POST /mkdir``）、重命名（``PATCH /rename``）；删除不走直接删，
+  （``POST /mkdir``）、重命名（``PATCH /rename``）、原地保存
+  （``PUT /content``，只改既有文本文件，乐观并发防覆盖，Space 门与
+  上传/改名同一口径）；删除不走直接删，
   只走审批（``DELETE`` 建待办 → 批复 → ``POST /deletions/.../execute``
   移进回收站，可恢复）。改/删他人的文件一律不允许。
 * 跨账号/未授权空间一律 404 中性错误（不区分"越权"与"不存在"，避免成为
@@ -61,6 +63,7 @@ from fastapi import APIRouter, Depends, File, Form, Header, HTTPException, Query
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
+from ..company_space.roles import SPACE_ADMIN_ROLES
 from ..kernels.identity import _accounts
 from . import file_space
 from .account_context import AccountContext, deny, require_account_principal
@@ -981,9 +984,17 @@ def _search_knowledge_library(
 
 
 def _search_enterprise_library(
-    q: str, context: AccountContext, limit: int
+    q: str, context: AccountContext, limit: int,
+    space_id: Optional[str] = None,
 ) -> tuple[List[Dict[str, Any]], str, Optional[str]]:
-    """查企业知识库一路。返回 ``(条目, 状态, 备注)``（状态口径同上）。"""
+    """查企业知识库一路。返回 ``(条目, 状态, 备注)``（状态口径同上）。
+
+    Space 口径与知识库一路一致（effective_space_scope 单权威）：
+    带提示先验 membership 精确过滤，省略成员只看 global_legacy、
+    根不限域——合并搜索不作跨 Space 旁路。"""
+    from .space_guard import effective_space_scope
+
+    eff_space = effective_space_scope(context, space_id)
     try:
         from src.ai.knowledge import service as enterprise_service
         from src.ai.knowledge.service import Viewer
@@ -992,6 +1003,7 @@ def _search_enterprise_library(
             principal=context.principal,
             subtree=tuple(context.subtree or (context.principal,)),
             is_root=bool(context.is_root),
+            space_id=eff_space,
         )
         result = enterprise_service.search(viewer, q, top_k=limit)
     except Exception as exc:  # noqa: BLE001 - 一路查不到不拖垮别的库
@@ -1086,7 +1098,7 @@ def search_all_files(
     )
     entries.extend(kb_hits)
     ent_hits, ent_status, ent_note = _search_enterprise_library(
-        q.strip(), context, limit
+        q.strip(), context, limit, space_id
     )
     sources.append(
         {
@@ -1168,6 +1180,13 @@ def read_file(
             status_code=415,
             detail="不是 UTF-8 文本（二进制文件请在文件系统查看）",
         )
+    import hashlib
+
+    try:
+        _assert_route_writable(context, route)
+        writable = True
+    except HTTPException:
+        writable = False
     return {
         # 成员响应不下发本机绝对路径；根账号保留完整路径用于排障。
         "root": physical_root if context.is_root else "<账号空间>",
@@ -1177,6 +1196,10 @@ def read_file(
         "mtime": int(os.path.getmtime(abs_path)),
         "content": text,
         "encoding": "utf-8",
+        # 原地保存面（PUT /content）的乐观并发凭据与服务端可写裁定：
+        # 前端只透传，不自行猜权限（viewer/subtree 在此即 False）。
+        "sha256": hashlib.sha256(raw).hexdigest(),
+        "writable": writable,
         "scope": _scope_block(owner, mode, context, route),
     }
 
@@ -1220,6 +1243,135 @@ def download_file(
         media_type=media_type or "application/octet-stream",
         filename=os.path.basename(abs_path),
     )
+
+
+class SaveFileContentRequest(BaseModel):
+    path: str = Field(..., min_length=1, description="要原地保存的文件相对路径")
+    content: str = Field(..., description="新文本内容（UTF-8）")
+    base_sha256: str = Field(
+        ..., min_length=64, max_length=64,
+        description="读取时服务端下发的 sha256；与当前文件不符即 409 防覆盖")
+    account: Optional[str] = Field(
+        default=None, description="根账号可指定自己；成员只能省略或填自己"
+    )
+
+
+@router.put("/content")
+def save_file_content(
+    body: SaveFileContentRequest,
+    context: AccountContext = Depends(require_account_principal),
+) -> Dict[str, Any]:
+    """原地保存一个既有文本文件（Monaco 编辑保存面）。
+
+    * 只改既有文件，不新建（不存在 → 404）；Space 门与上传/改名同一
+      口径：共享成员可写、viewer 403、非成员/他人私有中性 404、
+      subtree 只读 403、写他人账号空间 403。权限服务端裁定，
+      与上传覆盖同档不另走审批（删除才走审批，见下节）。
+    * 乐观并发：``base_sha256`` 必须等于当前文件 sha256，否则 409
+      且文件原样不动 —— 别人（或员工）刚改过的内容不被静默覆盖。
+    * 可执行后缀 / 存储文件 / 工作区根内部名拒绝，符号链接
+      经 realpath 收敛（逃逸根 404、同区链接落目标本体）；
+      内容上限与读面一致（5MB），上传扫描同口径；临时文件原子
+      改名落盘，失败不留半截，保留原文件权限位。
+    """
+    import hashlib
+
+    route = _route(context, body.account, body.path, for_write=True)
+    _assert_route_writable(context, route)
+    rel = route.inner
+    if not rel:
+        raise HTTPException(status_code=400, detail="这个位置不能保存：路径为空")
+    basename = os.path.basename(rel)
+    if _STORAGE_ARTIFACT_RE.search(basename):
+        raise _neutral_not_found()
+    suffix = os.path.splitext(basename)[1].lower()
+    if suffix in _BLOCKED_UPLOAD_SUFFIXES:
+        raise HTTPException(
+            status_code=415,
+            detail=f"不接受 {suffix} 这类可执行文件在工作区原地保存",
+        )
+    if route.mode == "all" and "/" not in rel and _is_internal_root_name(basename):
+        raise HTTPException(
+            status_code=403, detail="系统内部文件不能在这里保存修改")
+    content = body.content.encode("utf-8")
+    if len(content) > _MAX_READ_BYTES:
+        raise HTTPException(
+            status_code=413,
+            detail="内容过大，拒绝保存：%d 字节（上限 %d）"
+            % (len(content), _MAX_READ_BYTES),
+        )
+    abs_path = _route_abs(context, route)
+    if os.path.islink(abs_path):
+        raise HTTPException(
+            status_code=400, detail="符号链接文件不能原地保存，请改它指向的原文件")
+    if not os.path.isfile(abs_path):
+        raise _neutral_not_found()
+    try:
+        with open(abs_path, "rb") as handle:
+            current = handle.read()
+    except OSError as exc:
+        logger.warning("保存前读取文件失败 path=%s: %s", abs_path, exc, exc_info=True)
+        raise HTTPException(
+            status_code=500,
+            detail={
+                "code": "fs_unavailable",
+                "message": "无法打开这个文件：可能已被移动、删除，或当前账号没有权限。",
+            },
+        )
+    current_sha256 = hashlib.sha256(current).hexdigest()
+    if current_sha256 != body.base_sha256.strip().lower():
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "code": "file_changed",
+                "message": "文件已被其他人或员工修改，保存会覆盖新内容；"
+                           "请重新打开预览后再改。",
+                "current_sha256": current_sha256,
+            },
+        )
+    from src.security.upload_scan import scan_bytes
+
+    _scan = scan_bytes(content, basename)
+    if not _scan.ok:
+        raise HTTPException(
+            status_code=422,
+            detail="upload scan failed: " + ",".join(_scan.findings))
+    mode_bits = os.stat(abs_path).st_mode & 0o777
+    tmp_path = abs_path + f".save-{os.getpid()}-{uuid.uuid4().hex}.tmp"
+    try:
+        with open(tmp_path, "wb") as sink:
+            sink.write(content)
+        os.chmod(tmp_path, mode_bits)
+        os.replace(tmp_path, abs_path)
+    except OSError as exc:
+        logger.warning("files: save failed %s: %s", abs_path, exc, exc_info=True)
+        raise HTTPException(
+            status_code=500,
+            detail={
+                "code": "fs_unavailable",
+                "message": "保存失败：文件可能已被移动、删除，或当前账号没有权限。",
+            },
+        )
+    finally:
+        if os.path.exists(tmp_path):
+            try:
+                os.unlink(tmp_path)
+            except OSError:  # pragma: no cover - 清理失败不影响业务结果
+                pass
+    logical_path = route.logical
+    logger.info(
+        "files: saved %s (%d bytes) by %s",
+        logical_path, len(content), context.principal)
+    return {
+        "path": logical_path,
+        "account": route.owner or None,
+        "saved": True,
+        "size": len(content),
+        "mtime": int(os.path.getmtime(abs_path)),
+        "sha256": hashlib.sha256(content).hexdigest(),
+        "writable": True,
+        "scope": _scope_block(route.owner, route.mode, context, route),
+    }
 
 
 @router.post("/upload", status_code=201)
@@ -1286,6 +1438,10 @@ async def upload_file(
         chunks.append(block)
     await file.close()
     content = b"".join(chunks)
+    from src.security.upload_scan import scan_bytes
+    _scan = scan_bytes(content, filename)
+    if not _scan.ok:
+        raise HTTPException(status_code=422, detail="upload scan failed: " + ",".join(_scan.findings))
     import hashlib
     content_sha256 = hashlib.sha256(content).hexdigest()
 
@@ -1448,7 +1604,9 @@ def rename_file(
 # 1. ``DELETE /v1/files`` 只建一条审批待办（``files.delete``），文件原地不动；
 # 2. 批复后 ``POST /v1/files/deletions/{approval_id}/execute`` 才动手，
 #    动手也是"移动"进回收站（``file_trash/<backup_id>/``），不是 unlink；
-# 3. ``POST /v1/files/trash/{backup_id}/restore`` 把备份原样移回去。
+# 3. ``POST /v1/files/trash/{backup_id}/restore`` 把备份原样移回去；
+# 4. ``POST /v1/files/trash/{backup_id}/purge`` / ``.../purge-all``
+#    彻底删除（不可逆，须显式 confirm，与恢复同授权门 + 审计）。
 #
 # 拒绝/未批复时执行一律 409；重复执行同一条审批只返回第一次的备份
 # （不删两次）。回收站条目按账号过滤：普通用户只见自己的，根账号见子树。
@@ -1484,7 +1642,7 @@ def request_delete_file(
         # Space owner 批（审批人不跨 Space 借账号树根）。
         space_owner = file_space.space_owner(route.space_id) \
             or context.principal
-        if route.role in ("owner", "admin"):
+        if route.role in SPACE_ADMIN_ROLES:
             approval_owner = context.principal
             approvers = None
             approver_note = "你是 Space 管理员，删共享区文件，自己批就行。"
@@ -1759,3 +1917,183 @@ def restore_deleted_file(
         "files: restored %s from trash %s by %s", logical_path, backup_id, context.principal
     )
     return {"restored": True, "path": logical_path, "backup_id": backup_id}
+
+
+# ─── 回收站彻底删除（不可逆，二次确认）──────────────────────
+#
+# ``POST /v1/files/trash/{backup_id}/purge`` 删单条，
+# ``POST /v1/files/trash/purge-all`` 清空调用者可删的全部条目。
+# 两者都必须显式 ``{"confirm": true}``（前端先二次确认再发），
+# 没确认一律 400 且什么都不删。授权与恢复同门：先过
+# ``_trash_visible``（他人/跨 Space 猜 id 一律中性 404，与不存在
+# 不可区分），Space 共享区 viewer 只读 403，旧公共区只根可删。
+# 清空只删调用者自己可删的集合：不可见条目不计数、不泄漏，
+# 可见但不可删（viewer 共享区）如实报 skipped。每次真删写审计。
+
+
+class TrashPurgeRequest(BaseModel):
+    confirm: bool = Field(
+        False, description="必须显式传 true 才彻底删除（不可逆）")
+
+
+def _audit_trash_purge(context: AccountContext, action: str,
+                       details: Dict[str, Any]) -> None:
+    """彻底删除审计；写失败只记日志，不把已完成的删除变成 500
+    （与 channels/org 审计同口径）。"""
+    try:
+        from src.kernels.audit import AuditEventType, AuditScope, log_event
+
+        log_event(
+            AuditEventType.STATE_CHANGE,
+            context.principal or "system",
+            AuditScope.L1,
+            "allow",
+            {"action": action, **details},
+        )
+    except Exception:  # noqa: BLE001 - 审计失败不能拖垮删除接口
+        logger.warning("files: trash purge audit failed: %s", action)
+
+
+def _trash_purge_gate(context: AccountContext,
+                      record: Dict[str, Any]) -> Optional[str]:
+    """可彻底删除返回 None；否则返回拒绝种类。
+
+    ``"neutral"`` = 中性 404（他人/跨 Space/公共区非根，与不存在
+    同形）；``"viewer"`` = 403（Space 共享区只读成员，条目本就
+    对其可见，明示只读不泄漏新信息）。"""
+    if not _trash_visible(context, record):
+        return "neutral"
+    space_id = str(record.get("space_id") or "")
+    if space_id:
+        role = file_space.context_space_role(context, space_id)
+        if role is None:
+            return "neutral"
+        if str(record.get("area") or "") == "shared" and role == "viewer":
+            return "viewer"
+        return None
+    if str(record.get("area") or "") == "public" and not context.is_root:
+        return "neutral"
+    return None
+
+
+def _purge_trash_entry(backup_id: str) -> None:
+    """物理删除一条回收站备份目录。backup_id 先过正则，目录必须
+    是回收站根的直接子项；目录本身是符号链接时只摘链接、绝不
+    跟随删目标。失败抛 OSError 由调用方转诚实 500。"""
+    if not _valid_backup_id(backup_id):
+        raise OSError("invalid backup id")
+    root = os.path.realpath(_trash_root())
+    backup_dir = os.path.join(_trash_root(), backup_id)
+    if os.path.islink(backup_dir):
+        os.unlink(backup_dir)
+        return
+    if os.path.dirname(os.path.realpath(backup_dir)) != root:
+        raise OSError("backup dir escapes trash root")
+    shutil.rmtree(backup_dir)
+
+
+def _require_purge_confirm(payload: TrashPurgeRequest) -> None:
+    if not payload.confirm:
+        raise HTTPException(
+            status_code=400,
+            detail={
+                "code": "trash_purge_confirm_required",
+                "message": "彻底删除不可恢复，请先确认（confirm: true）。",
+            },
+        )
+
+
+@router.post("/trash/{backup_id}/purge")
+def purge_deleted_file(
+    backup_id: str,
+    payload: TrashPurgeRequest,
+    context: AccountContext = Depends(require_account_principal),
+) -> Dict[str, Any]:
+    """彻底删除回收站里的一份备份（不可逆，须 confirm: true）。"""
+    record = _read_trash_record(backup_id)
+    if record is None:
+        raise HTTPException(
+            status_code=404,
+            detail={"code": "backup_not_found", "message": "回收站里没有这份备份。"},
+        )
+    gate = _trash_purge_gate(context, record)
+    if gate == "neutral":
+        raise _neutral_not_found()
+    if gate == "viewer":
+        raise HTTPException(
+            status_code=403, detail="只读成员不能彻底删除 Space 共享区的文件")
+    _require_purge_confirm(payload)
+    logical_path = str(record.get("path") or "")
+    try:
+        _purge_trash_entry(backup_id)
+    except OSError as exc:
+        logger.warning("files: trash purge failed %s: %s", backup_id, exc,
+                       exc_info=True)
+        raise HTTPException(
+            status_code=500,
+            detail={
+                "code": "fs_unavailable",
+                "message": "彻底删除失败：备份可能已被移动，或当前账号没有权限。",
+            },
+        )
+    _audit_trash_purge(context, "files.trash.purge", {
+        "backup_id": backup_id,
+        "path": logical_path,
+        "space_id": str(record.get("space_id") or ""),
+        "area": str(record.get("area") or ""),
+        "account": str(record.get("account") or ""),
+    })
+    logger.info(
+        "files: purged %s from trash %s by %s",
+        logical_path, backup_id, context.principal)
+    return {"purged": True, "path": logical_path, "backup_id": backup_id}
+
+
+@router.post("/trash/purge-all")
+def purge_all_deleted_files(
+    payload: TrashPurgeRequest,
+    context: AccountContext = Depends(require_account_principal),
+) -> Dict[str, Any]:
+    """清空回收站中调用者可删的全部条目（不可逆，须 confirm: true）。
+
+    只动自己可见且可删的集合；他人/跨 Space 条目不删、不计数。
+    可见但不可删（viewer 共享区）计入 skipped 如实返回。"""
+    _require_purge_confirm(payload)
+    root = _trash_root()
+    purged: List[str] = []
+    skipped = 0
+    failed: List[str] = []
+    if os.path.isdir(root):
+        for name in sorted(os.listdir(root)):
+            record = _read_trash_record(name)
+            if record is None:
+                continue
+            gate = _trash_purge_gate(context, record)
+            if gate == "neutral":
+                continue
+            if gate == "viewer":
+                skipped += 1
+                continue
+            try:
+                _purge_trash_entry(name)
+            except OSError as exc:
+                logger.warning("files: trash purge-all failed %s: %s",
+                               name, exc, exc_info=True)
+                failed.append(name)
+                continue
+            purged.append(name)
+    _audit_trash_purge(context, "files.trash.purge_all", {
+        "purged_count": len(purged),
+        "purged_backup_ids": purged,
+        "skipped_count": skipped,
+        "failed_count": len(failed),
+    })
+    logger.info(
+        "files: purged %d trash entries by %s (skipped %d, failed %d)",
+        len(purged), context.principal, skipped, len(failed))
+    return {
+        "purged": len(purged),
+        "backup_ids": purged,
+        "skipped": skipped,
+        "failed": failed,
+    }

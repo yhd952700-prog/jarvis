@@ -43,9 +43,10 @@ DISPATCHES ON it. An unknown / unsupported algorithm is rejected — never silen
 verified with a default. This keeps every token self-describing five years later.
 """
 from __future__ import annotations
+from src.common.base64_codec import b64_decode as _unb64  # noqa: F401
+from src.common.base64_codec import b64_encode as _b64  # noqa: F401
 
 import abc
-import base64
 import hashlib
 import json
 from dataclasses import dataclass, field
@@ -55,13 +56,6 @@ from typing import Any, Dict, Optional, Tuple
 # ---------------------------------------------------------------------------
 # Value types
 # ---------------------------------------------------------------------------
-
-def _b64(b: bytes) -> str:
-    return base64.b64encode(b).decode("ascii")
-
-
-def _unb64(s: str) -> bytes:
-    return base64.b64decode(s)
 
 
 def artifact_digest(data: bytes) -> str:

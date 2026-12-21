@@ -80,6 +80,7 @@ import time
 from typing import Iterator, Optional, Tuple
 
 from src.common.env_compat import platform_data_dir
+from src.common.env_parse import env_flag, env_positive_float
 from src.common.pid_probe import pid_is_alive
 
 logger = logging.getLogger(__name__)
@@ -184,52 +185,19 @@ _PRODUCT_FILE_PATTERNS: Tuple[re.Pattern[str], ...] = tuple(
 
 def min_age_seconds() -> float:
     """清扫保留期（秒）：环境变量非法时回落默认值并告警一次。"""
-    raw = (os.environ.get(MIN_AGE_ENV) or "").strip()
-    if not raw:
-        return DEFAULT_MIN_AGE_SECONDS
-    try:
-        value = float(raw)
-    except ValueError:
-        logger.warning(
-            "%s=%r 不是合法秒数，使用默认 %.0fs", MIN_AGE_ENV, raw,
-            DEFAULT_MIN_AGE_SECONDS,
-        )
-        return DEFAULT_MIN_AGE_SECONDS
-    if value <= 0:
-        logger.warning(
-            "%s=%r 必须为正数，使用默认 %.0fs", MIN_AGE_ENV, raw,
-            DEFAULT_MIN_AGE_SECONDS,
-        )
-        return DEFAULT_MIN_AGE_SECONDS
-    return value
+    return env_positive_float(
+        MIN_AGE_ENV, DEFAULT_MIN_AGE_SECONDS, logger=logger)
 
 
 def evidence_min_age_seconds() -> float:
     """取证沙箱保留期（秒）：非法值回落 30 天并告警一次。"""
-    raw = (os.environ.get(EVIDENCE_MIN_AGE_ENV) or "").strip()
-    if not raw:
-        return DEFAULT_EVIDENCE_MIN_AGE_SECONDS
-    try:
-        value = float(raw)
-    except ValueError:
-        logger.warning(
-            "%s=%r 不是合法秒数，使用默认 %.0fs", EVIDENCE_MIN_AGE_ENV, raw,
-            DEFAULT_EVIDENCE_MIN_AGE_SECONDS,
-        )
-        return DEFAULT_EVIDENCE_MIN_AGE_SECONDS
-    if value <= 0:
-        logger.warning(
-            "%s=%r 必须为正数，使用默认 %.0fs", EVIDENCE_MIN_AGE_ENV, raw,
-            DEFAULT_EVIDENCE_MIN_AGE_SECONDS,
-        )
-        return DEFAULT_EVIDENCE_MIN_AGE_SECONDS
-    return value
+    return env_positive_float(
+        EVIDENCE_MIN_AGE_ENV, DEFAULT_EVIDENCE_MIN_AGE_SECONDS, logger=logger)
 
 
 def evidence_sweep_enabled() -> bool:
     """默认开启；``JARVIS_EVIDENCE_SWEEP=0/off/false/no`` 可显式关闭。"""
-    raw = (os.environ.get(EVIDENCE_SWEEP_ENV) or "").strip().lower()
-    return raw not in {"0", "off", "false", "no"}
+    return env_flag(EVIDENCE_SWEEP_ENV)
 
 
 def _looks_like_product_evidence_sandbox(path: str) -> bool:

@@ -12,6 +12,8 @@ from __future__ import annotations
 
 from typing import Any, Dict, List
 
+from src.common.http_client import httpx_client
+
 DRIVE_BASE = "https://www.googleapis.com/drive/v3"
 READONLY_SCOPE = "https://www.googleapis.com/auth/drive.readonly"
 _FILE_FIELDS = "files(id,name,mimeType,size,modifiedTime,owners(displayName))"
@@ -22,13 +24,8 @@ class DriveNotConfiguredError(RuntimeError):
     """Google Drive 还没接通：连接中心无有效 google-drive 连接。"""
 
 
-def _client(transport: Any = None):
-    import httpx
-
-    kwargs: Dict[str, Any] = {"timeout": 20.0}
-    if transport is not None:
-        kwargs["transport"] = transport
-    return httpx.Client(**kwargs)
+# 唯一权威 src.common.http_client（backend-five14）。
+_client = httpx_client
 
 
 class DriveClient:

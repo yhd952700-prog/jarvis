@@ -29,11 +29,11 @@ from __future__ import annotations
 
 import json
 import os
-import threading
 from pathlib import Path
 from typing import Any
 
 from ...common.atomic_write import atomic_write_text, read_text_with_retry
+from ...common.singleton import ReloadableCache
 
 #: 环境变量：``off`` / ``0`` / ``false`` / ``no`` 表示关闭确认。
 ENV_VAR = "JARVIS_HOST_COMMAND_CONFIRM"
@@ -52,8 +52,8 @@ _OFF_VALUES = frozenset({"off", "0", "false", "no", "disabled"})
 #: 具名常量而非字面量 —— 见 .semgrep/jarvis.yml B2（except 分支不得返回成功）。
 _DEFAULT_CONFIRM_ENABLED = True
 
-_lock = threading.RLock()
-_cache: bool | None = None
+_cache: ReloadableCache[bool] = ReloadableCache()
+reload = _cache.reload
 
 
 def _settings_path() -> Path:
@@ -89,25 +89,12 @@ def stored_enabled() -> bool:
     return _DEFAULT_CONFIRM_ENABLED if value is None else bool(value)
 
 
-def reload() -> None:
-    global _cache
-    with _lock:
-        _cache = None
-
-
 def is_confirmation_enabled() -> bool:
     """危险命令当前是否需要一次确认（默认 ``True``）。"""
-    global _cache
     override = _env_override()
     if override is not None:
         return override
-    with _lock:
-        if _cache is not None:
-            return _cache
-    enabled = stored_enabled()
-    with _lock:
-        _cache = enabled
-    return enabled
+    return _cache.get(None, stored_enabled)
 
 
 def is_big_action_confirmation_enabled() -> bool:
@@ -143,9 +130,7 @@ def set_confirmation_enabled(enabled: bool, *, updated_by: str = "") -> dict[str
         payload["updated_by"] = updated_by
     path.parent.mkdir(parents=True, exist_ok=True)
     atomic_write_text(path, json.dumps(payload, ensure_ascii=False, indent=2))
-    global _cache
-    with _lock:
-        _cache = target
+    _cache.set(target)
     return describe()
 
 

@@ -17,6 +17,11 @@ docstring 宣称 ``memory -> redis -> disk``，但 ``put(tier=REDIS/DISK)`` **�
 现在三层都是真的：**disk 层零依赖可真机验证**，**redis 层 guarded import + 可注入 client**。
 未启用的层被写时**抛 :class:`CacheTierUnavailableError` 并说明如何启用**，不再假装成功。
 ``LRUCache`` / ``CacheEntry`` / ``CacheStats`` / ``BatchCache`` 保持不变。
+
+内存层 LRU 排序/淘汰唯一权威（2026-12-19 全球扩展第五批分片 B）：
+``cachetools.LRUCache``（MIT，锁 8.0.0）真替换手写 dict + order list
+（O(n) ``list.remove``/``pop(0)``）；per-entry TTL、stats 计数与
+Batch/MultiTier 契约仍是本模块产品语义，不建第二 LRU 实现。
 """
 
 import hashlib
@@ -25,6 +30,9 @@ import os
 import threading
 import time
 from typing import Any, Dict, List, Optional
+
+from cachetools import Cache as _CachetoolsCache
+from cachetools import LRUCache as _CachetoolsLRUCache
 
 from .cache_models import CacheEntry, CacheStats, CacheTier
 
@@ -38,12 +46,27 @@ class CacheTierUnavailableError(RuntimeError):
 
 
 class LRUCache:
-    """Least Recently Used cache implementation."""
+    """Least Recently Used cache implementation.
+
+    LRU ordering/eviction is delegated to ``cachetools.LRUCache`` — the
+    sole authority for which entry is evicted. This wrapper keeps only
+    the product contract cachetools does not provide: per-entry TTL
+    (``CacheEntry.expiry``), hit/miss/expired stats, thread safety
+    (cachetools caches are not thread-safe), and the historical
+    ``cache``/``order`` observation surface.
+
+    ``order`` invariant: keys ordered least- to most-recently-used.
+    cachetools tracks recency in a private OrderedDict while its data
+    dict keeps insertion order, so a hit/update re-inserts the entry
+    (delete + set, O(1) under the lock, size unchanged, no eviction)
+    to keep data order identical to LRU order.
+    """
 
     def __init__(self, max_size: int = 128):
         self.max_size = max_size
-        self.cache: Dict[str, CacheEntry] = {}
-        self.order: List[str] = []  # Ordered by access, most recent at end
+        # ValueError on negative max_size (fail-closed at construction;
+        # the hand-written version only failed later, inside put).
+        self._store: _CachetoolsLRUCache = _CachetoolsLRUCache(maxsize=max_size)
         # RLock, not Lock: ``BatchCache.put_batch`` holds this lock across the
         # loop and then calls ``put``, which re-acquires it. With a plain Lock
         # that nested acquisition deadlocked on *every* call (Phase 8 tests
@@ -51,20 +74,43 @@ class LRUCache:
         self._lock = threading.RLock()
         self.stats = CacheStats(max_size=max_size)
 
+    # -- observation surface (historical contract, read-only) -------------
+    @property
+    def cache(self) -> Dict[str, CacheEntry]:
+        """Snapshot of live entries; mutating it cannot corrupt the store."""
+        with self._lock:
+            return {key: self._peek(key) for key in self._store}
+
+    @property
+    def order(self) -> List[str]:
+        """Keys from least- to most-recently-used."""
+        with self._lock:
+            return list(self._store.keys())
+
+    def _peek(self, key: str) -> CacheEntry:
+        """Entry lookup without marking it recently used.
+
+        ``cachetools.Cache.__getitem__`` is the base-class lookup;
+        ``LRUCache.__getitem__`` would also touch recency, which
+        ``contains``/``BatchCache.get_batch`` must not do.
+        Caller must hold ``self._lock`` and have checked membership.
+        """
+        return _CachetoolsCache.__getitem__(self._store, key)
+
     def get(self, key: str) -> Optional[Any]:
         """Get a value from the cache."""
         with self._lock:
-            if key in self.cache:
-                entry = self.cache[key]
+            if key in self._store:
+                entry = self._peek(key)
                 if entry.is_expired():
-                    self._remove(key)
+                    del self._store[key]
                     self.stats.cache_misses += 1
                     self.stats.expired_count += 1
                     return None
 
-                # Update access order (move to end = most recent)
-                self.order.remove(key)
-                self.order.append(key)
+                # Mark most-recently-used (see class docstring invariant).
+                del self._store[key]
+                self._store[key] = entry
                 entry.touch()
 
                 self.stats.total_requests += 1
@@ -76,71 +122,59 @@ class LRUCache:
             return None
 
     def put(self, key: str, value: Any, ttl: Optional[int] = None) -> None:
-        """Put a value into the cache."""
-        with self._lock:
-            expiry = None
-            if ttl is not None:
-                expiry = time.time() + ttl
+        """Put a value into the cache.
 
+        Eviction of the least-recently-used entry when full is
+        cachetools' decision. ``max_size=0`` raises ``ValueError``
+        (cachetools: value too large) instead of the old ``IndexError``.
+        """
+        with self._lock:
+            now = time.time()
             entry = CacheEntry(
                 key=key,
                 value=value,
-                created_at=time.time(),
-                accessed_at=time.time(),
-                expiry=expiry,
+                created_at=now,
+                accessed_at=now,
+                expiry=(now + ttl) if ttl is not None else None,
                 ttl=ttl,
             )
-
-            if key in self.cache:
-                # Update existing: move to most-recent end exactly once.
-                # S3-5 fix: the old code appended here AND again in the
-                # unconditional tail below, so ``order`` accumulated a
-                # duplicate entry per update — the order list grew without
-                # bound and eviction could pop keys no longer cached.
-                self.order.remove(key)
-            elif len(self.cache) >= self.max_size:
-                # Evict LRU
-                lru_key = self.order.pop(0)
-                self._remove(lru_key)
-
-            self.cache[key] = entry
-            self.order.append(key)
-
-    def _remove(self, key: str) -> None:
-        """Remove an entry from the cache."""
-        if key in self.cache:
-            del self.cache[key]
-        if key in self.order:
-            self.order.remove(key)
+            if key in self._store:
+                # Re-insert so the updated key becomes most-recently-used
+                # exactly once (S3-5 duplicate-order regression cannot
+                # recur: there is no hand-maintained order list anymore).
+                del self._store[key]
+            self._store[key] = entry
 
     def delete(self, key: str) -> bool:
         """Delete a key from the cache."""
         with self._lock:
-            if key in self.cache:
-                self._remove(key)
+            if key in self._store:
+                del self._store[key]
                 return True
             return False
 
     def contains(self, key: str) -> bool:
         """Check if key exists and is not expired."""
         with self._lock:
-            if key in self.cache:
-                return not self.cache[key].is_expired()
+            if key in self._store:
+                return not self._peek(key).is_expired()
             return False
 
     def cleanup(self) -> int:
         """Remove expired entries. Returns count of removed entries."""
         with self._lock:
-            expired_keys = [k for k, v in self.cache.items() if v.is_expired()]
+            expired_keys = [
+                key for key in self._store if self._peek(key).is_expired()
+            ]
             for key in expired_keys:
-                self._remove(key)
+                del self._store[key]
                 self.stats.expired_count += 1
             return len(expired_keys)
 
     def get_stats(self) -> CacheStats:
         """Get cache statistics."""
         with self._lock:
-            self.stats.current_size = len(self.cache)
+            self.stats.current_size = len(self._store)
             return self.stats
 
 
@@ -632,10 +666,12 @@ class BatchCache:
         """Get multiple values at once."""
         results: Dict[str, Optional[Any]] = {}
         with self.cache._lock:
-            # First pass: check which keys exist and are not expired
+            # First pass: check which keys exist and are not expired.
+            # _peek, not get: a batch read must not reorder LRU recency.
             for key in keys:
-                if key in self.cache.cache and not self.cache.cache[key].is_expired():
-                    results[key] = self.cache.cache[key].value
+                if key in self.cache._store:
+                    entry = self.cache._peek(key)
+                    results[key] = None if entry.is_expired() else entry.value
                 else:
                     results[key] = None
 

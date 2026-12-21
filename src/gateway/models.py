@@ -1,4 +1,8 @@
-"""模型管理 HTTP 面：界面上增删改模型，保存即生效（无需重启）。
+"""Model Hub 账号域 catalog HTTP 面（B23 自旧 /v1/models 迁入）：
+界面上增删改模型，保存即生效（无需重启）。账号域可见性
+（owner/subtree）与 key_limits 语义与旧面逐字一致，调用方已迁
+/api/v2/model-hub/catalog*；ai_model_config 存储与旧凭证列保留
+（删除门），不冒充存储已清。
 
 设计约束
 --------
@@ -28,7 +32,7 @@ from pydantic import BaseModel, Field, field_validator
 
 from .display import model_display_name, model_display_status, provider_label
 from ..common.input_guard import normalize_required_name
-from .policy import optional_bearer_payload, require_bearer_payload
+from .policy import admin_claim_ok, optional_bearer_payload, require_bearer_payload
 from .account_context import (
     NEUTRAL_DENIED,
     deny,
@@ -46,12 +50,15 @@ from ..ai.model_config import (
 )
 from ..ai.net_guard import (
     classify_address,
+    is_local_ollama as _is_local_ollama,
+    local_ollama_urls,
     is_local_inference_target,
     is_loopback_target,
     is_trusted_host,
     normalize_host,
     request_uses_proxy,
 )
+
 from ..ai.providers import (
     ProviderFactory,
     invalidate_provider_cache,
@@ -67,52 +74,19 @@ from ..ai.vendor_presets import (  # noqa: F401 - re-export 供 HTTP 层与测�
     _PROVIDER_PRESETS,
 )
 
+_local_ollama_urls = local_ollama_urls  # 旧名保留（身份契约再导出）
+
 logger = logging.getLogger(__name__)
 
-router = APIRouter(prefix="/v1", tags=["models"])
+router = APIRouter(prefix="/api/v2/model-hub", tags=["model-hub"])  # B23: account-domain catalog surface in Model Hub; legacy /v1/models* deleted
 
 #: Same override the model registry uses, so the UI and the cost guard agree.
 PRICING_FILE_ENV = "JARVIS_MODEL_PRICING_FILE"
 _DEFAULT_PRICING_FILE = Path(__file__).resolve().parents[2] / "config" / "model_pricing.json"
 
-_ADMIN_ROLES = {"admin", "administrator", "owner"}
-_ADMIN_SCOPES = {"L0"}
-
 
 def _principal(payload) -> str:
     return str(getattr(payload, "sub", "") or "admin")
-
-
-def _claims(payload) -> Dict[str, Any]:
-    metadata = getattr(payload, "metadata", None) or {}
-    if not isinstance(metadata, dict):
-        metadata = {}
-    return {
-        "roles": {str(r).lower() for r in (getattr(payload, "roles", None) or [])},
-        "permissions": {
-            str(p).lower() for p in (getattr(payload, "permissions", None) or [])
-        },
-        "scope": str(metadata.get("scope") or ""),
-    }
-
-
-def require_model_admin(payload=Depends(require_bearer_payload)):
-    """写操作闸门：``admin`` 角色/权限，或 L0 人类主权范围。
-
-    为什么接受 L0：L0 是身份内核里的最高人类主权范围（本地唯一人类
-    ``jarvis`` 的种子记录就是 ``permissions=[]`` + ``scope=L0``）。只看
-    "admin 角色"会把本机唯一合法管理员挡在门外，而 L0 本身就是"可以管理
-    整个系统"的语义。
-    """
-    claims = _claims(payload)
-    if claims["roles"] & _ADMIN_ROLES or claims["permissions"] & _ADMIN_ROLES:
-        return payload
-    if claims["scope"] in _ADMIN_SCOPES:
-        return payload
-    raise HTTPException(
-        status_code=403,
-        detail="只有管理员可以修改模型配置。请换用管理员账号后再试。",
-    )
 
 
 class ModelPayload(BaseModel):
@@ -259,37 +233,6 @@ def _audit_key_target_change(
         logger.warning("model base_url change audit failed for %s", model_id, exc_info=True)
 
 
-def _local_ollama_urls() -> set:
-    """URLs that are unambiguously the local Ollama service."""
-    configured = (
-        os.environ.get("OLLAMA_BASE_URL")
-        or os.environ.get("OLLAMA_HOST")
-        or ""
-    ).strip()
-    if configured and not configured.startswith(("http://", "https://")):
-        configured = f"http://{configured}"
-    urls = {
-        "http://127.0.0.1:11434",
-        "http://localhost:11434",
-    }
-    if configured:
-        urls.add(configured)
-    return {_normalize_url(u) for u in urls}
-
-
-def _is_local_ollama(raw: Optional[str]) -> bool:
-    """是否是本机 Ollama（含它的 OpenAI 兼容入口 ``/v1``）。
-
-    Ollama 同时提供原生 ``/api/*`` 与 OpenAI 兼容的 ``/v1/*``。两种入口指向
-    同一台本机服务，因此都被视为"本地 Ollama"这一个已知安全目标；这不是把
-    任意私网地址放行。
-    """
-    value = _normalize_url(raw)
-    if value in _local_ollama_urls():
-        return True
-    return value.endswith("/v1") and value[: -len("/v1")] in _local_ollama_urls()
-
-
 def _validate_base_url(
     raw: Optional[str],
     *,
@@ -433,11 +376,10 @@ def _run_guarded(fn, *args, **kwargs):
 
 
 def require_model_manager(payload=Depends(require_bearer_payload)):
-    """写闸门：管理员，或持有 ``model:manage`` 的账号（只能维护自己的 Key）。"""
-    claims = _claims(payload)
-    if claims["roles"] & _ADMIN_ROLES or claims["permissions"] & _ADMIN_ROLES:
-        return payload
-    if claims["scope"] in _ADMIN_SCOPES:
+    """写闸门：管理员（policy.admin_claim_ok 单权威：admin 声称
+    还须活树 root，树外/stale 声称不放行；L0 本地人类 standalone
+    不变），或持有 ``model:manage`` 的账号（只能维护自己的 Key）。"""
+    if admin_claim_ok(payload):
         return payload
     ctx = _context(payload)
     # 仅真实账号节点享有账号作用域；合成节点（老工具令牌）不得因此提权。
@@ -509,7 +451,7 @@ def _audit_owner_change(actor: str, model_id: str, owner: str, previous: str) ->
         logger.warning("key ownership audit failed for model %s", model_id, exc_info=True)
 
 
-@router.get("/models")
+@router.get("/catalog")
 def list_models(payload=Depends(optional_bearer_payload)) -> Dict[str, Any]:
     store = _store()
     if payload is None:
@@ -536,7 +478,7 @@ def list_models(payload=Depends(optional_bearer_payload)) -> Dict[str, Any]:
     }
 
 
-@router.get("/models/providers")
+@router.get("/catalog/providers")
 def list_providers() -> Dict[str, Any]:
     from ..ai.model_config import PROVIDERS_WITHOUT_KEY
 
@@ -556,67 +498,7 @@ def list_providers() -> Dict[str, Any]:
     }
 
 
-@router.get("/models/presets")
-def list_provider_presets() -> Dict[str, Any]:
-    """提供方预设：只填默认 ``base_url`` 与模型名，**不预填任何密钥**。
-
-    刻意放在 ``/models/{model_id}`` 之前注册，否则会被动态路由吞掉。
-    """
-    from ..ai.model_config import PROVIDERS_WITHOUT_KEY
-
-    presets = [
-        {
-            "id": name,
-            "provider": name,
-            **preset,
-            "requires_api_key": name not in PROVIDERS_WITHOUT_KEY,
-            "api_key": None,
-        }
-        for name, preset in _PROVIDER_PRESETS.items()
-    ]
-    # "任意模型"的通用入口：走 OpenAI 兼容协议，端点与模型名都由用户决定。
-    # 它不是新的协议适配器，只是把 provider=openai + 自定义 base_url 这条路径
-    # 在界面上显式化；内置 6 家同样只是预设，保存后都是可编辑/可删除的记录。
-    presets.append(
-        {
-            "id": "openai_compatible",
-            "provider": "openai",
-            "label": "OpenAI 兼容（自定义端点）",
-            "base_url": None,
-            "model": "",
-            "requires_api_key": True,
-            "api_key": None,
-            "custom": True,
-        }
-    )
-    # 国内 OpenAI 兼容厂商：端点已填好，用户基本只需要填 Key；方舟还要填接入点 ID。
-    # S3-3 起含运行时注册的新厂商预设（register_custom_preset 落的 overlay）。
-    from ..ai.vendor_presets import all_compat_presets
-
-    for item in all_compat_presets():
-        presets.append(
-            {
-                "id": item["id"],
-                "provider": "openai",
-                "label": item["label"],
-                "base_url": item["base_url"],
-                "model": item["model"],
-                "requires_api_key": True,
-                "api_key": None,
-                "custom": True,
-                "hint": item["hint"],
-            }
-        )
-    return {
-        "presets": presets,
-        "note": (
-            "预设仅用于填写端点与模型名，不是白名单；保存后均可编辑或删除。"
-            "API Key 必须由用户自行输入。"
-        ),
-    }
-
-
-@router.get("/models/local")
+@router.get("/catalog/local")
 def local_model_status() -> Dict[str, Any]:
     """本地模型可用性（C-1613 降级态 local_model_missing 的显式呈现面）。
 
@@ -648,55 +530,9 @@ def local_model_status() -> Dict[str, Any]:
     }
 
 
-# ── v1.0 302：自动选模型 ──────────────────────────────────────────
-# 注册顺序刻意放在 ``/models/{model_id}`` 之前，否则会被动态路由吞掉
-# （与 /models/local 同款）。
+# B23：catalog 面同在 Model Hub（/api/v2/model-hub/catalog*，账号域可见性/key_limits 语义不变）；旧 /v1/models* 已删。
 
-class AutoPickRequest(BaseModel):
-    task_text: str = Field(min_length=1, max_length=2000)
-    context: str = Field(default="", max_length=2000)
-
-
-class AutoPickSettingsRequest(BaseModel):
-    enabled: bool
-
-
-@router.post("/models/auto-pick")
-def auto_pick(payload: AutoPickRequest,
-              _auth=Depends(require_bearer_payload)) -> Dict[str, Any]:
-    """按任务难度自动选模型，并估算相对默认/最强模型的节省。
-
-    只做「试算 + 选型」：不调用模型、不花钱；价格未知时节省为 null +
-    「未知价」，绝不报 0。开关状态不影响本端点（试算随时可用）。
-    """
-    from ..ai.auto_pick import pick_model
-
-    return pick_model(payload.task_text, context=payload.context or None)
-
-
-@router.get("/models/auto-pick/settings")
-def get_auto_pick_settings_endpoint(
-    _auth=Depends(require_bearer_payload),
-) -> Dict[str, Any]:
-    """自动选模型开关（聊天是否启用自动选模型；默认关）。"""
-    from ..ai.auto_pick import get_auto_pick_settings
-
-    return get_auto_pick_settings()
-
-
-@router.put("/models/auto-pick/settings")
-def put_auto_pick_settings_endpoint(
-    payload: AutoPickSettingsRequest,
-    _manager=Depends(require_model_manager),
-) -> Dict[str, Any]:
-    """开/关自动选模型（模型管理员）。开关开时聊天在用户未显式指定
-    模型时用自动选型；显式 model_id 永远优先。"""
-    from ..ai.auto_pick import set_auto_pick_settings
-
-    return set_auto_pick_settings(bool(payload.enabled))
-
-
-@router.get("/models/{model_id}")
+@router.get("/catalog/{model_id}")
 def get_model(model_id: str, payload=Depends(require_bearer_payload)) -> Dict[str, Any]:
     """详情必须登录：匿名可读会泄露 base_url / owner / api_key_masked。
 
@@ -719,7 +555,7 @@ def get_model(model_id: str, payload=Depends(require_bearer_payload)) -> Dict[st
     return _with_pricing(record)
 
 
-@router.post("/models")
+@router.post("/catalog")
 def create_model(
     payload: ModelPayload, manager=Depends(require_model_manager)
 ) -> Dict[str, Any]:
@@ -748,7 +584,7 @@ def create_model(
     return _with_pricing(created)
 
 
-@router.put("/models/{model_id}")
+@router.put("/catalog/{model_id}")
 def update_model(
     model_id: str,
     payload: ModelUpdatePayload,
@@ -836,7 +672,7 @@ def update_model(
     return _with_pricing(updated)
 
 
-@router.delete("/models/{model_id}")
+@router.delete("/catalog/{model_id}")
 def delete_model(model_id: str, manager=Depends(require_model_manager)) -> Dict[str, Any]:
     stored = _run_guarded(_store().get_public, model_id)
     _guard_visible(
@@ -847,7 +683,7 @@ def delete_model(model_id: str, manager=Depends(require_model_manager)) -> Dict[
     return deleted
 
 
-@router.post("/models/{model_id}/default")
+@router.post("/catalog/{model_id}/default")
 def set_default(model_id: str, manager=Depends(require_model_manager)) -> Dict[str, Any]:
     stored = _run_guarded(_store().get_public, model_id)
     scope = key_scope_for(principal=_principal(manager))
@@ -1362,7 +1198,7 @@ def _test_cfg(payload: TestPayload, scope=None) -> Dict[str, Any]:
     }
 
 
-@router.post("/models/test")
+@router.post("/catalog/test")
 def test_connection(
     payload: TestPayload, manager=Depends(require_model_manager)
 ) -> Dict[str, Any]:
@@ -1370,7 +1206,7 @@ def test_connection(
     return _probe(_test_cfg(payload, scope))
 
 
-@router.post("/models/{model_id}/test")
+@router.post("/catalog/{model_id}/test")
 def test_saved_model(
     model_id: str, manager=Depends(require_model_manager)
 ) -> Dict[str, Any]:
@@ -1403,7 +1239,7 @@ def test_saved_model(
     return result
 
 
-@router.post("/models/discover")
+@router.post("/catalog/discover")
 def discover_models(
     payload: DiscoverPayload, manager=Depends(require_model_manager)
 ) -> Dict[str, Any]:
@@ -1603,7 +1439,7 @@ def _resolve_onboard_target(payload: OnboardPayload) -> Dict[str, Any]:
     return {"provider": provider, "model": model, "base_url": base_url}
 
 
-@router.post("/models/onboard")
+@router.post("/catalog/onboard")
 def onboard_model(
     payload: OnboardPayload, manager=Depends(require_model_manager)
 ) -> Dict[str, Any]:
@@ -1700,7 +1536,7 @@ def _key_status_for(record: Dict[str, Any]) -> Dict[str, Any]:
     return key_status_payload(record)
 
 
-@router.get("/models/{model_id}/key-status")
+@router.get("/catalog/{model_id}/key-status")
 def get_key_status(
     model_id: str, payload=Depends(require_bearer_payload)
 ) -> Dict[str, Any]:
@@ -1713,7 +1549,7 @@ def get_key_status(
     return _key_status_for(record)
 
 
-@router.put("/models/{model_id}/limits")
+@router.put("/catalog/{model_id}/limits")
 def set_key_limits(
     model_id: str,
     payload: KeyLimitsPayload,
@@ -1739,7 +1575,7 @@ def set_key_limits(
     return {"limits": limits, "key_status": _key_status_for(stored)}
 
 
-@router.post("/models/{model_id}/revoke")
+@router.post("/catalog/{model_id}/revoke")
 def revoke_key(
     model_id: str, manager=Depends(require_model_manager)
 ) -> Dict[str, Any]:
@@ -1769,17 +1605,3 @@ def revoke_key(
         "limits": limits,
         "key_status": _key_status_for(refreshed),
     }
-
-
-@router.post("/models/presets/custom")
-def register_preset(
-    payload: CustomPresetPayload, manager=Depends(require_model_manager)
-) -> Dict[str, Any]:
-    """新厂商接入第一步：注册预设（校验与内置表同源，预设永不带 Key）。"""
-    from ..ai.vendor_presets import register_custom_preset
-
-    try:
-        preset = register_custom_preset(payload.model_dump())
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-    return {"preset": {**preset, "provider": "openai", "requires_api_key": True}}

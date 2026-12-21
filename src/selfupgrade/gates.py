@@ -1,4 +1,4 @@
-"""门禁编排：全量后端测试 + 前端 vitest/build + 导入检查。
+"""门禁编排：全量后端测试 + 前端 typecheck/build:islands + 导入检查。
 
 判定沿用三态：``0=PASS``、``1=有差异/FAIL``、``3=NOT VERIFIED``（工具缺失/超时）。
 任一 ``fail`` 立即停止（后续门禁不再跑），保证「不过就回退」的口径简单。
@@ -58,17 +58,19 @@ def build_gate_specs(repo: Path, include_frontend: bool = True) -> list[GateSpec
 
     if include_frontend:
         npm = resolve_npm()
-        # 现行前端源码真相：仓库根 console-src/（canonical dist 为 console/）。
-        frontend = repo / "console-src"
+        # 现行前端源码真相：frontend/ islands 组件/构建层（ui2 作者源
+        # ui2-clean/ 无 package 构建链；console 退役步5 自升门改指，
+        # 旧 console-src 不再是自升级前端门）。
+        frontend = repo / "frontend"
         if not (frontend / "package.json").is_file():
             # 源码树缺失是候选提交的真实缺陷，明确 FAIL 挡住升级；
             # 绝不静默跳过前端门禁，也绝不误报成「找不到 npm」。
-            specs.append(GateSpec("前端 vitest", ["<missing frontend>"], frontend, 1))
+            specs.append(GateSpec("前端类型检查", ["<missing frontend>"], frontend, 1))
         elif not npm:
-            specs.append(GateSpec("前端 vitest", ["<missing npm>"], frontend, 1))
+            specs.append(GateSpec("前端类型检查", ["<missing npm>"], frontend, 1))
         else:
-            specs.append(GateSpec("前端 vitest", [npm, "run", "test", "--", "--run"], frontend, 30 * 60))
-            specs.append(GateSpec("前端构建", [npm, "run", "build"], frontend, 30 * 60))
+            specs.append(GateSpec("前端类型检查", [npm, "run", "typecheck"], frontend, 30 * 60))
+            specs.append(GateSpec("前端构建", [npm, "run", "build:islands"], frontend, 30 * 60))
     return specs
 
 
@@ -77,13 +79,52 @@ def _tail(text: str, lines: int = 12) -> str:
     return "\n".join(parts[-lines:])
 
 
+GOLDEN_GATE_NAME = "黄金任务回归"
+
+
+def check_golden_regression_gate(status_provider=None) -> GateResult:
+    """黄金回归门（Hughes 2026-12-19）：判定唯一走 golden_gate 适配层。
+
+    基线已设且 blocked/无最近通过 -> fail（升级阻断）；
+    无基线 -> skip 如实登记未验，绝不编 pass，也不阻断既有升级；
+    最近通过 -> pass。状态不可读 fail-closed -> fail。
+    """
+    # 延迟导入：selfupgrade 在候选树/独立上下文运行，适配层缺失时
+    # 如实 skip 登记（未验），不假装通过、也不误杀升级。
+    try:
+        from ..evaluation.golden_gate import check_golden_gate
+    except ImportError as exc:
+        return GateResult(GOLDEN_GATE_NAME, ["golden-regression"], None,
+                          "skip", 0.0,
+                          f"黄金回归适配层不可用（{exc}）：未验 skip 登记")
+    decision = check_golden_gate("selfupgrade",
+                                 status_provider=status_provider)
+    if decision.state == "no_baseline":
+        return GateResult(GOLDEN_GATE_NAME, ["golden-regression"], None,
+                          "skip", 0.0,
+                          f"warning/skip：{decision.reason}")
+    if decision.allowed:
+        return GateResult(GOLDEN_GATE_NAME, ["golden-regression"], 0,
+                          "pass", 0.0, decision.reason)
+    return GateResult(GOLDEN_GATE_NAME, ["golden-regression"], 1,
+                      "fail", 0.0,
+                      f"黄金任务回归阻断自升级：{decision.reason}")
+
+
 def run_gates(
     repo: Path,
     *,
     include_frontend: bool = True,
     only: list[str] | None = None,
+    golden_status_provider=None,
 ) -> list[GateResult]:
     results: list[GateResult] = []
+    # 黄金门最先跑：blocked 立即 fail 并停止后续门禁（不过就回退）。
+    if not only or GOLDEN_GATE_NAME in only:
+        golden = check_golden_regression_gate(golden_status_provider)
+        results.append(golden)
+        if golden.status == "fail":
+            return results
     for spec in build_gate_specs(Path(repo), include_frontend=include_frontend):
         if only and spec.name not in only:
             continue
@@ -96,7 +137,7 @@ def run_gates(
                     "fail",
                     0.0,
                     f"前端源码缺失：{spec.cwd / 'package.json'} 不存在"
-                    "（console-src/ 应随候选提交一起检出），前端门禁明确失败",
+                    "（frontend/ 应随候选提交一起检出），前端门禁明确失败",
                 )
             )
             break

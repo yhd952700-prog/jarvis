@@ -27,6 +27,17 @@ Approval (no second approval state):
   workflow store configured, approval-required kinds are DENIED by the
   controller's default gate, exactly as in S3-2.
 
+Computer lease + per-Space desktop switch (backend-five batch 3):
+* Local desktop control is OFF by default and enabled per Space in
+  the single ComputerLease registry (src/computer/lease.py).
+  start_session requires space_id (+company_id, defaulting to the
+  space) and acquires a lease there; missing space, a Space that
+  has not opted in, an expired lease, or a cross-Space session all
+  fail closed.  Every execute re-asserts the lease.  Purchase /
+  login-fill / sudo / host-access kinds are always-ask (registered
+  in src.computer.guard) and go through the same approval centre;
+  they are never automated.
+
 Whitelist checkpoint (GOV B3 seam):
 * TOOL_CATEGORY = "电脑操控" (high-risk), TOOL_NAME = "control_desktop".
 * Every session start and every action re-checks the injectable
@@ -44,10 +55,12 @@ import uuid
 from contextlib import ExitStack
 from typing import Any, Callable, Dict, Optional
 
-from . import guard
+from src.common.singleton import LazySingleton
+from src.common.workflow_store_lazy import WorkflowStoreLazyMixin
+from src.computer import guard
+from src.computer.lease import LeaseError
 from .controller import DesktopController
 from .cross_process_lock import DesktopCrossProcessLock
-from .fake_backend import FakeBrowserBackend, FakeDesktopBackend
 from .models import BlockedError
 
 #: High-risk tool category label (GOV B3 whitelist category name).
@@ -65,6 +78,16 @@ def deny_all_whitelist(bot_key: str, tool_name: str) -> bool:
     return False
 
 
+class SpaceDesktopDisabledError(PermissionError):
+    """Local desktop control is off for this Space (default off), or
+    the session lease is expired / foreign.  ``reason`` is the
+    registry's machine-readable denial."""
+
+    def __init__(self, reason: str, message: str = ""):
+        self.reason = reason
+        super().__init__(message or reason)
+
+
 class WhitelistDeniedError(PermissionError):
     """Bot is not granted the 电脑操控 category in the whitelist."""
 
@@ -78,26 +101,18 @@ class SessionClosedError(RuntimeError):
 
 
 def _default_backends():
-    """Backend factory: real Windows backend on win32, fakes elsewhere.
+    """Default backends from the single Computer authority factory.
 
-    REAL-MACHINE PENDING: on Linux the fake backends exercise the full
-    control plane; the Windows backend is only constructed on win32.
+    win32: real Windows + real browser. Elsewhere fail-closed
+    (ComputerBackendUnavailable) -- fake is test-injection only via
+    backend_factory, never a production fallback.
     """
-    import sys
+    from src.computer.backends import default_desktop_backends
 
-    if sys.platform == "win32":
-        from .playwright_backend import PlaywrightBrowserBackend
-        from .windows_backend import WindowsDesktopBackend
-
-        # Real browser via Playwright (replace-audit B #11); lazy launch,
-        # so constructing the session still opens nothing. Previously this
-        # returned FakeBrowserBackend while importing the hand-rolled CDP
-        # client unused -- a fake silently standing in for a real browser.
-        return WindowsDesktopBackend(), PlaywrightBrowserBackend(headless=False)
-    return FakeDesktopBackend(), FakeBrowserBackend()
+    return default_desktop_backends()
 
 
-class DesktopSessionService:
+class DesktopSessionService(WorkflowStoreLazyMixin):
     def __init__(
         self,
         *,
@@ -106,12 +121,20 @@ class DesktopSessionService:
         backend_factory: Optional[Callable[[], Any]] = None,
         lock_root: Optional[Any] = None,
         approval_timeout_seconds: int = 1800,
+        computer_registry: Optional[Any] = None,
+        teach_record_hook_factory: Optional[
+            Callable[[str], Optional[Callable[[Dict[str, Any]], Any]]]] = None,
     ) -> None:
         self._whitelist_check: WhitelistCheck = whitelist_check or deny_all_whitelist
         self._workflow_store = workflow_store
         self._backend_factory = backend_factory or _default_backends
         self._lock_root = lock_root
         self._approval_timeout = int(approval_timeout_seconds)
+        self._computer_registry = computer_registry
+        # fe30/console Teach 钩子接线：factory(owner_account_id) ->
+        # record_hook 或 None。默认惰性走 TeachService 按 owner 查
+        # 进行中录制；注入点供测试/真机输入源替换，不造第二通道。
+        self._teach_hook_factory = teach_record_hook_factory
         self._sessions: Dict[str, Dict[str, Any]] = {}
         self._consumed_approvals: set = set()
         self._guard = threading.RLock()
@@ -132,40 +155,81 @@ class DesktopSessionService:
                 f"(tool {TOOL_NAME!r}); whitelist default is deny"
             )
 
-    # -- workflow store (lazy canonical singleton) ----------------------
-    def _store(self) -> Optional[Any]:
-        if self._workflow_store is not None:
-            return self._workflow_store
-        try:
-            from src.workflow.store import get_workflow_store
+    # -- computer lease registry (single authority) -------------------
+    def _registry(self):
+        if self._computer_registry is None:
+            from src.computer.lease import get_default_registry
 
-            self._workflow_store = get_workflow_store()
-        except Exception:
+            self._computer_registry = get_default_registry()
+        return self._computer_registry
+
+    def _assert_lease(self, sess: Dict[str, Any]) -> None:
+        try:
+            self._registry().assert_action_allowed(
+                sess["computer_id"], space_id=sess["space_id"],
+                bot_id=sess["bot_key"] or sess["actor"])
+        except LeaseError as exc:
+            raise SpaceDesktopDisabledError(exc.reason, str(exc)) from exc
+
+    def _teach_record_hook(self, owner_account_id: str):
+        """owner 归属会话的 Teach record_hook；无 owner 不喂（隐私 fail-closed）。"""
+        owner = str(owner_account_id or "").strip()
+        if not owner:
             return None
-        return self._workflow_store
+        if self._teach_hook_factory is not None:
+            return self._teach_hook_factory(owner)
+        try:
+            from src.tasks.teach import TeachService
+
+            return TeachService().record_hook_for_owner(owner)
+        except Exception:  # noqa: BLE001 - Teach 不可用不拖垮桌面会话
+            return None
 
     # -- lifecycle --------------------------------------------------------
     def start_session(self, *, bot_key: str = "", actor: str = "",
-                      owner_account_id: str = "") -> Dict[str, Any]:
+                      owner_account_id: str = "", space_id: str = "",
+                      company_id: str = "") -> Dict[str, Any]:
         self._check_whitelist(bot_key)
+        # Per-Space desktop switch + lease (default off, fail-closed).
+        space = str(space_id or "").strip()
+        bot = str(bot_key or actor or "").strip()
+        try:
+            lease = self._registry().acquire(
+                company_id=str(company_id or space), space_id=space,
+                bot_id=bot, backend_kind="local")
+        except LeaseError as exc:
+            raise SpaceDesktopDisabledError(exc.reason, str(exc)) from exc
         session_id = "dcs_" + uuid.uuid4().hex[:12]
         desktop, browser = self._backend_factory()
         cross = DesktopCrossProcessLock(self._lock_root) if self._lock_root is not None \
             else DesktopCrossProcessLock()
+        teach_hook = self._teach_record_hook(owner_account_id)
         controller = DesktopController(
-            desktop, browser, actor=actor or bot_key, cross_lock=cross
+            desktop, browser, actor=actor or bot_key, cross_lock=cross,
+            record_hook=teach_hook,
         )
         stack = ExitStack()
         # Serial + cross-process acquire for the WHOLE session: a second
         # session (any process) is refused with LockBusyError right here.
-        stack.enter_context(controller.acquire(session_id))
+        try:
+            stack.enter_context(controller.acquire(session_id))
+        except Exception:
+            try:
+                self._registry().release(
+                    lease.computer_id, space_id=space, bot_id=bot)
+            except Exception:  # noqa: BLE001 - lease expiry is the backstop
+                pass
+            raise
         with self._guard:
             self._sessions[session_id] = {
                 "session_id": session_id, "bot_key": str(bot_key or ""),
+                "space_id": space, "company_id": lease.company_id,
+                "computer_id": lease.computer_id,
                 "actor": str(actor or ""), "owner_account_id": str(owner_account_id or ""),
                 "status": "active", "created_at": time.time(),
                 "controller": controller, "stack": stack,
                 "pending_approval_id": "",
+                "teach_hook_wired": teach_hook is not None,
             }
         return self.session_status(session_id)
 
@@ -182,6 +246,9 @@ class DesktopSessionService:
             "session_id": sess["session_id"], "bot_key": sess["bot_key"],
             "actor": sess["actor"], "owner_account_id": sess["owner_account_id"],
             "status": sess["status"], "paused": bool(ctl.paused),
+            "space_id": sess.get("space_id", ""),
+            "company_id": sess.get("company_id", ""),
+            "computer_id": sess.get("computer_id", ""),
             "holder": ctl.holder, "created_at": sess["created_at"],
             "pending_approval_id": sess["pending_approval_id"] or None,
             "tool_category": TOOL_CATEGORY, "tool_name": TOOL_NAME,
@@ -191,6 +258,9 @@ class DesktopSessionService:
             "desktop_backend_real": ctl.desktop_backend_real,
             "browser_backend": ctl.browser_backend_name,
             "browser_backend_real": ctl.browser_backend_real,
+            # 诚实状态：钩子已接线 != 正在录制（无进行中 Teach
+            # 录制时事件如实丢弃）；真机输入钩子仍待真机。
+            "teach_hook_wired": bool(sess.get("teach_hook_wired")),
         }
 
     def screen_frame(self, session_id: str) -> Dict[str, Any]:
@@ -249,6 +319,12 @@ class DesktopSessionService:
             return self.session_status(session_id)
         sess["status"] = "closed"
         try:
+            self._registry().release(
+                sess["computer_id"], space_id=sess["space_id"],
+                bot_id=sess["bot_key"] or sess["actor"])
+        except Exception:  # noqa: BLE001 - expiry is the backstop
+            pass
+        try:
             sess["stack"].close()  # releases in-process + cross-process locks
         finally:
             sess["stack"] = ExitStack()
@@ -284,14 +360,19 @@ class DesktopSessionService:
         if sess["status"] == "closed":
             raise SessionClosedError(f"session closed: {session_id}")
         self._check_whitelist(sess["bot_key"])
+        self._assert_lease(sess)
         kind = str(kind or "")
         params = dict(params or {})
+        if guard.is_always_ask(kind):
+            # Purchase / login-fill / sudo / host access: always-ask
+            # semantics are registered, execution is never automated.
+            raise BlockedError("always_ask_not_automated", kind)
         fn = self._DISPATCH.get(kind)
         if fn is None:
             raise ValueError(f"unknown desktop action kind: {kind!r}")
         ctl: DesktopController = sess["controller"]
 
-        if kind in guard.APPROVAL_REQUIRED_KINDS:
+        if guard.requires_approval(kind, params):
             if not approval_id:
                 return self._request_approval(sess, kind, params)
             self._verify_approved(sess, approval_id, kind, params)
@@ -366,18 +447,16 @@ class DesktopSessionService:
 
 
 def _image_media_type(data: bytes) -> Optional[str]:
-    """Sniff real image bytes (PNG/JPEG/BMP/GIF/WebP); else None."""
-    if data.startswith(b"\x89PNG\r\n\x1a\n"):
-        return "image/png"
-    if data.startswith(b"\xff\xd8\xff"):
-        return "image/jpeg"
-    if data.startswith(b"BM"):
-        return "image/bmp"
-    if data.startswith((b"GIF87a", b"GIF89a")):
-        return "image/gif"
-    if len(data) >= 12 and data[:4] == b"RIFF" and data[8:12] == b"WEBP":
-        return "image/webp"
-    return None
+    """Real image bytes (PNG/JPEG/BMP/GIF/WebP) media type; else None.
+
+    Format identification is the Pillow sole authority
+    (src/common/image_format.py probe_image); forged/truncated
+    headers are rejected, never rendered as a fake frame.
+    """
+    from src.common.image_format import probe_image
+
+    probe = probe_image(data, allowed_formats={"PNG", "JPEG", "BMP", "GIF", "WEBP"})
+    return probe.media_type if probe is not None else None
 
 
 def _browser_state_result(controller: DesktopController) -> Any:
@@ -392,8 +471,22 @@ def _result_dict(result: Any) -> Dict[str, Any]:
             "verified": bool(result.verified), "detail": dict(result.detail or {})}
 
 
-_default_service: Optional[DesktopSessionService] = None
-_default_lock = threading.Lock()
+def _make_default_service() -> DesktopSessionService:
+    service = DesktopSessionService()
+    try:
+        from src.ai.governance_control import (
+            is_tool_allowed as _gov_is_tool_allowed,
+        )
+
+        service.set_whitelist_check(_gov_is_tool_allowed)
+    except Exception:  # noqa: BLE001 - stay fail-closed deny-all
+        pass
+    return service
+
+
+# 进程单例唯一权威 LazySingleton（backend-five18 分片 B）
+_default_singleton: LazySingleton[DesktopSessionService] = LazySingleton(
+    lambda: _make_default_service())
 
 
 def get_default_service() -> DesktopSessionService:
@@ -404,31 +497,16 @@ def get_default_service() -> DesktopSessionService:
     so the high-risk 电脑操控 category is granted per-Bot by the Owner
     only. If the governance module cannot be imported the service
     keeps its fail-closed deny-all default."""
-    global _default_service
-    if _default_service is None:
-        with _default_lock:
-            if _default_service is None:
-                service = DesktopSessionService()
-                try:
-                    from src.ai.governance_control import (
-                        is_tool_allowed as _gov_is_tool_allowed,
-                    )
-
-                    service.set_whitelist_check(_gov_is_tool_allowed)
-                except Exception:  # noqa: BLE001 - stay fail-closed deny-all
-                    pass
-                _default_service = service
-    return _default_service
+    return _default_singleton.get()
 
 
 def reset_default_service() -> None:
-    global _default_service
-    with _default_lock:
-        _default_service = None
+    _default_singleton.reset()
 
 
 __all__ = [
     "APPROVAL_KIND", "TOOL_CATEGORY", "TOOL_NAME", "DesktopSessionService",
-    "SessionClosedError", "SessionNotFoundError", "WhitelistDeniedError",
+    "SessionClosedError", "SessionNotFoundError",
+    "SpaceDesktopDisabledError", "WhitelistDeniedError",
     "deny_all_whitelist", "get_default_service", "reset_default_service",
 ]

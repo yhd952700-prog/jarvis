@@ -27,6 +27,37 @@ sandbox + the approve gate; a plugin cannot grant itself anything.
 Allowed permissions: ``read_own_files``, ``write_run_dir``,
 ``network``. Anything else fails install (fail-closed).
 
+Space binding (backend-five6): every record carries a real
+``space_id`` derived server-side at install (explicit claim verified
+against ``space_memberships`` via ``space_guard.require_space_context``
+with admin roles; omitted claim derives the caller's unique admin-role
+membership; root with no membership binds ``""`` global_legacy;
+anything else fails closed ``space_required``). A manifest may not
+self-report ``space_id``/``company_id`` and may not carry raw
+credentials -- only a ``vault_ref`` declaration (shape-validated by
+``src.ai.vault_runtime.parse_vault_refs``; no secret material is
+stored). Storage is namespaced per Space, the same
+plugin id may coexist in different Spaces, tool-name conflicts are
+judged within one Space only, and every verb re-verifies the record's
+Space (cross-Space is a neutral 404 with zero side effects; legacy
+mutations are root-only).
+
+Vault execution (backend-five7): a declared ``vault_ref`` is resolved
+at execute time through the existing credential approval chain
+(``src.ai.vault_runtime`` claim/finalize/complete, bound to entry +
+Space + employee) -- no second approval store. The execute caller
+names the employee via ``agent_id``; that employee's actual Space
+must equal the plugin's Space. Missing/mismatched identity, locked
+vault, cross-Space entry, or an in-flight claim all fail closed with
+zero execution and no approval burned; unapproved creates/reuses the
+bound credential approval and pauses (``awaiting_approval``). Plugin
+gates (registered/approved/tool/hash) run before any vault claim, so
+a plugin-side refusal never burns a vault approval. Plaintext goes
+only into the sandbox child environment as
+``JARVIS_VAULT_<INJECT_AS>`` -- never into params/``input.json``,
+the registry, approval detail, audit, logs, or the HTTP response
+(plugin output is scrubbed before return).
+
 Marketplace behaviour (listing / review / revenue share, roadmap
 #675) is explicitly out of scope here — it follows commercialisation
 (see ``docs/plugins/PLUGIN-SDK.md``). This module is the SDK + one
@@ -40,17 +71,19 @@ import os
 import re
 import shutil
 import threading
-from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 
 from src.ai.audit import emit as _audit_emit
 from .external_plugin_sandbox import run_external_entrypoint
+from .account_context import AccountContext, require_account_principal
 from .policy import require_admin_principal, require_human_principal
+from .space_guard import effective_space_scope, require_space_context
 from .skill_runtime import _sha256_file, data_root
+from src._time import utc_now_iso_z as _now_iso
 
 router = APIRouter(prefix="/v1/external-plugins", tags=["external-plugins"])
 
@@ -60,6 +93,16 @@ _TOOL_RE = re.compile(r"^[a-z][a-z0-9_]{0,63}$")
 
 _lock = threading.Lock()
 
+#: Manifest/params 里出现即拒的 raw 凭证键：凭证只许 vault_ref 引用。
+_CREDENTIAL_KEYS = frozenset({
+    "api_key", "apikey", "api-key", "secret", "client_secret", "token",
+    "access_token", "refresh_token", "password", "passwd", "credential",
+    "credentials", "private_key", "authorization",
+})
+#: Manifest 自报归属键：space 归属只由服务端推导，自报一律拒。
+_SELF_REPORTED_SPACE_KEYS = frozenset({"space_id", "spaceId", "company_id"})
+_SPACE_SEGMENT_RE = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_-]{0,127}$")
+
 
 def _plugins_root() -> Path:
     return Path(data_root()) / "external-plugins"
@@ -67,10 +110,6 @@ def _plugins_root() -> Path:
 
 def _registry_path() -> Path:
     return _plugins_root() / "registry.json"
-
-
-def _now_iso() -> str:
-    return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
 
 
 def _load_registry() -> Dict[str, Any]:
@@ -96,13 +135,6 @@ def _save_registry(data: Dict[str, Any]) -> None:
     os.replace(tmp, _registry_path())
 
 
-def _find(data: Dict[str, Any], plugin_id: str) -> Optional[Dict[str, Any]]:
-    for record in data.get("plugins", []):
-        if str(record.get("id") or "") == plugin_id:
-            return record
-    return None
-
-
 def _public(record: Dict[str, Any]) -> Dict[str, Any]:
     return {
         "plugin_id": record["id"],
@@ -119,6 +151,8 @@ def _public(record: Dict[str, Any]) -> Dict[str, Any]:
         "entrypoint_sha256": record.get("entrypoint_sha256", ""),
         "installed_at": record.get("installed_at", ""),
         "approved_at": record.get("approved_at", ""),
+        "space_id": str(record.get("space_id") or ""),
+        "vault_ref": record.get("vault_ref"),
     }
 
 
@@ -128,10 +162,132 @@ def _err(status: int, code: str, message: str) -> HTTPException:
     )
 
 
+def _record_space(record: Dict[str, Any]) -> str:
+    return str(record.get("space_id") or "")
+
+
+def _derive_install_space(context: AccountContext,
+                          claimed: Optional[str]) -> str:
+    """安装归属服务端推导（唯一权威 space_guard/company_space）。
+
+    显式 space_id：验本人 membership 且 admin 级角色（root 子树可见
+    等效 owner），非成员/假 Space 中性 404。省略：本人唯一 admin 级
+    membership 推导；root 无 membership 绑 global_legacy ""；其余
+    （无/多义）fail-closed 400 space_required，绝不猜、绝不默认全局。
+    """
+    from src.company_space import SPACE_ADMIN_ROLES, get_company_space_store
+
+    cleaned = str(claimed or "").strip()
+    if cleaned:
+        require_space_context(context, cleaned, SPACE_ADMIN_ROLES)
+        return cleaned
+    try:
+        memberships = get_company_space_store().list_memberships(
+            context.principal)
+    except Exception:
+        memberships = []
+    admin_spaces = [str(m["space_id"]) for m in memberships
+                    if m.get("role") in SPACE_ADMIN_ROLES]
+    if len(admin_spaces) == 1:
+        return admin_spaces[0]
+    if not admin_spaces and context.is_root:
+        return ""
+    raise _err(400, "space_required",
+               "无法推导插件的 Space 归属：请带 space_id 指明你有管理"
+               "角色的 Space。")
+
+
+def _guard_record(context: AccountContext, record: Dict[str, Any],
+                  *, mutate: bool) -> None:
+    """记录级 Space 复核：跨 Space 中性 404、角色不足 403、零副作用。
+
+    真 Space 记录验本人 membership（动词须 admin 级）；legacy ""
+    记录动词 root-only（成员不得动全局插件），读沿 global_legacy
+    口径。"""
+    from src.company_space import SPACE_ADMIN_ROLES
+
+    space_id = _record_space(record)
+    if space_id:
+        require_space_context(
+            context, space_id, SPACE_ADMIN_ROLES if mutate else None)
+    elif mutate and not context.is_root:
+        raise _err(404, "plugin_not_found", "没有找到外部插件。")
+
+
+def _find_guarded(data: Dict[str, Any], plugin_id: str,
+                  context: AccountContext, claimed: Optional[str],
+                  *, mutate: bool) -> Dict[str, Any]:
+    """按 id(+claimed space) 找记录并复核归属。
+
+    claimed 与记录不一致、跨 Space、无此插件同形中性 404（不泄漏
+    存在性）；同 id 多 Space 且未指明 fail-closed 400 space_required。
+    """
+    candidates = [r for r in data.get("plugins", [])
+                  if str(r.get("id") or "") == plugin_id]
+    if claimed is not None:
+        wanted = str(claimed).strip()
+        candidates = [r for r in candidates
+                      if _record_space(r) == wanted]
+    if not candidates:
+        raise _err(404, "plugin_not_found",
+                   f"没有找到外部插件「{plugin_id}」。")
+    if len(candidates) > 1:
+        raise _err(400, "space_required",
+                   "同 id 插件存在于多个 Space，请带 space_id 指明。")
+    record = candidates[0]
+    _guard_record(context, record, mutate=mutate)
+    return record
+
+
+def _reject_raw_credentials(value: Any, where: str) -> None:
+    """递归拒 raw 凭证键（params 只许普通参数；vault_ref 只许
+    manifest 声明、execute 时经批准链解析，params 内出现即拒）。"""
+    if isinstance(value, dict):
+        for key, item in value.items():
+            lowered = str(key).lower()
+            if lowered in _CREDENTIAL_KEYS:
+                raise _err(400, "credential_must_use_vault_ref",
+                           f"{where} 不得携带 raw 凭证键「{key}」："
+                           "凭证只许 vault_ref 引用。")
+            if lowered == "vault_ref":
+                raise _err(400, "credential_must_use_vault_ref",
+                           f"{where} 的 vault_ref 不得随调用传入："
+                           "只许 manifest 声明，execute 时经保险库"
+                           "批准通道解析注入子进程 env。")
+            _reject_raw_credentials(item, where)
+    elif isinstance(value, list):
+        for item in value:
+            _reject_raw_credentials(item, where)
+
+
 def _validate_manifest(raw: Any) -> Dict[str, Any]:
     """Strict manifest validation; anything unknown fails install."""
     if not isinstance(raw, dict):
         raise ValueError("manifest.json 必须是 JSON 对象。")
+    self_reported = _SELF_REPORTED_SPACE_KEYS & set(raw)
+    if self_reported:
+        raise ValueError(
+            "manifest 不得自报 Space 归属（"
+            + ", ".join(sorted(self_reported))
+            + "）：space_id 只由服务端按 membership 推导。")
+    raw_credentials = _CREDENTIAL_KEYS & {str(k).lower() for k in raw}
+    if raw_credentials:
+        raise ValueError(
+            "manifest 不得携带 raw 凭证（"
+            + ", ".join(sorted(raw_credentials))
+            + "）：凭证只许 vault_ref 引用。")
+    vault_ref = None
+    if "vault_ref" in raw:
+        from src.ai.vault_runtime import parse_vault_refs
+
+        refs = parse_vault_refs({"vault_ref": raw["vault_ref"]})
+        # inject_as 落子进程 env 名 JARVIS_VAULT_<大写>：大小写不敏感
+        # 重复会在 env 面碰撞（Windows env 更不分大小写），安装即拒。
+        lowered = [r["inject_as"].lower() for r in refs]
+        if len(set(lowered)) != len(lowered):
+            raise ValueError(
+                "vault_ref.inject_as 大小写不敏感重复：env 注入名会碰撞。")
+        vault_ref = refs[0] if isinstance(raw["vault_ref"], dict) else refs
     plugin_id = str(raw.get("id") or "")
     if not _ID_RE.match(plugin_id):
         raise ValueError(
@@ -193,6 +349,7 @@ def _validate_manifest(raw: Any) -> Dict[str, Any]:
         "tools": clean_tools,
         "permissions": list(permissions),
         "network": network,
+        "vault_ref": vault_ref,
     }
 
 
@@ -206,6 +363,10 @@ class InstallRequest(BaseModel):
     """Install from a local package directory (no URL download)."""
 
     source_dir: str = Field(..., min_length=1, description="本机插件包目录绝对路径")
+    space_id: Optional[str] = Field(
+        default=None, max_length=200,
+        description="目标 Space（服务端验 membership；省略时按唯一 "
+                    "admin 级 membership 推导，推导不出 fail-closed）")
 
 
 class ApproveRequest(BaseModel):
@@ -215,41 +376,61 @@ class ApproveRequest(BaseModel):
 
 
 class ExecuteRequest(BaseModel):
-    """Run one declared tool of a registered + approved plugin."""
+    """Run one declared tool of a registered + approved plugin.
+
+    ``agent_id`` names the employee the vault credential approval is
+    bound to; required iff the plugin declares ``vault_ref`` (the
+    employee's actual Space must equal the plugin's Space).
+    """
 
     tool: str = Field(..., min_length=1)
     params: Dict[str, Any] = Field(default_factory=dict)
+    agent_id: Optional[str] = Field(default=None, max_length=128)
 
 
 @router.get("")
 def list_external_plugins(
+    space_id: Optional[str] = Query(default=None, max_length=200),
     principal: str = Depends(require_human_principal),
+    context: AccountContext = Depends(require_account_principal),
 ) -> Dict[str, Any]:
-    """List installed external plugins with their real lifecycle state."""
+    """List installed external plugins in the caller's Space scope.
+
+    Scope 口径与全站一致（effective_space_scope）：带 space_id 验
+    membership 只看该 Space；省略 root 全见、成员只看 global_legacy。
+    """
+    scope = effective_space_scope(context, space_id)
     with _lock:
         data = _load_registry()
-    plugins = [_public(r) for r in data.get("plugins", [])]
+    plugins = [_public(r) for r in data.get("plugins", [])
+               if scope is None or _record_space(r) == scope]
     return {"total": len(plugins), "plugins": plugins}
 
 
 @router.get("/{plugin_id}")
 def get_external_plugin(
     plugin_id: str,
+    space_id: Optional[str] = Query(default=None, max_length=200),
     principal: str = Depends(require_human_principal),
+    context: AccountContext = Depends(require_account_principal),
 ) -> Dict[str, Any]:
     with _lock:
-        record = _find(_load_registry(), plugin_id)
-    if record is None:
-        raise _err(404, "plugin_not_found", f"没有找到外部插件「{plugin_id}」。")
-    return {"plugin": _public(record)}
+        record = _find_guarded(_load_registry(), plugin_id, context,
+                               space_id, mutate=False)
+        public = _public(record)
+    return {"plugin": public}
 
 
 @router.post("", status_code=201)
 def install_external_plugin(
     body: InstallRequest,
     principal: str = Depends(require_admin_principal),
+    context: AccountContext = Depends(require_account_principal),
 ) -> Dict[str, Any]:
-    """Install: validate + copy + hash. Imports nothing."""
+    """Install: validate + derive Space + copy + hash. Imports nothing.
+
+    Space 推导在拷贝前完成：推导/校验失败零副作用（不落目录不落记录）。
+    """
     source = Path(body.source_dir)
     if not source.is_absolute() or not source.is_dir():
         raise _err(400, "bad_source_dir", "source_dir 必须是本机已存在的插件包目录。")
@@ -269,12 +450,18 @@ def install_external_plugin(
         _check_no_symlinks(source)
     except ValueError as exc:
         raise _err(400, "manifest_invalid", str(exc)) from exc
+    space_id = _derive_install_space(context, body.space_id)
+    segment = space_id or "_global_legacy"
+    if not _SPACE_SEGMENT_RE.match(segment):
+        raise _err(400, "space_required", "Space 标识非法，拒绝安装。")
     with _lock:
         data = _load_registry()
-        if _find(data, manifest["id"]) is not None:
+        if any(str(r.get("id") or "") == manifest["id"]
+               and _record_space(r) == space_id
+               for r in data.get("plugins", [])):
             raise _err(409, "plugin_exists",
                        f"插件「{manifest['id']}」已安装，先卸载再重装。")
-        dest = _plugins_root() / manifest["id"]
+        dest = _plugins_root() / segment / manifest["id"]
         if dest.exists():
             raise _err(409, "plugin_exists",
                        f"插件目录「{manifest['id']}」已存在，先卸载再重装。")
@@ -282,6 +469,7 @@ def install_external_plugin(
         shutil.copytree(source, dest, symlinks=False)
         record = {
             **manifest,
+            "space_id": space_id,
             "status": "installed",
             "approved": False,
             "approved_network": False,
@@ -295,6 +483,7 @@ def install_external_plugin(
     _audit_emit(
         "v10.external_plugin.installed", module="src.gateway.external_plugins",
         actor=principal, plugin_id=record["id"], version=record["version"],
+        space_id=space_id,
     )
     return {"plugin": _public(record)}
 
@@ -302,14 +491,15 @@ def install_external_plugin(
 @router.post("/{plugin_id}/register")
 def register_external_plugin(
     plugin_id: str,
+    space_id: Optional[str] = Query(default=None, max_length=200),
     principal: str = Depends(require_admin_principal),
+    context: AccountContext = Depends(require_account_principal),
 ) -> Dict[str, Any]:
     """Register: re-verify hash + record tools. Still imports nothing."""
     with _lock:
         data = _load_registry()
-        record = _find(data, plugin_id)
-        if record is None:
-            raise _err(404, "plugin_not_found", f"没有找到外部插件「{plugin_id}」。")
+        record = _find_guarded(data, plugin_id, context, space_id,
+                               mutate=True)
         if record["status"] == "registered":
             return {"plugin": _public(record)}
         if record["status"] != "installed":
@@ -324,7 +514,9 @@ def register_external_plugin(
                        "入口脚本与安装时记录的哈希不一致，请重新安装。")
         wanted = {t["name"] for t in record.get("tools") or []}
         for other in data.get("plugins", []):
-            if other["id"] == plugin_id or other.get("status") != "registered":
+            if (other["id"] == plugin_id
+                    or other.get("status") != "registered"
+                    or _record_space(other) != _record_space(record)):
                 continue
             clash = wanted & {t["name"] for t in other.get("tools") or []}
             if clash:
@@ -339,14 +531,15 @@ def register_external_plugin(
 def approve_external_plugin(
     plugin_id: str,
     body: ApproveRequest,
+    space_id: Optional[str] = Query(default=None, max_length=200),
     principal: str = Depends(require_admin_principal),
+    context: AccountContext = Depends(require_account_principal),
 ) -> Dict[str, Any]:
     """Owner approval for first run. Network approval needs a declaration."""
     with _lock:
         data = _load_registry()
-        record = _find(data, plugin_id)
-        if record is None:
-            raise _err(404, "plugin_not_found", f"没有找到外部插件「{plugin_id}」。")
+        record = _find_guarded(data, plugin_id, context, space_id,
+                               mutate=True)
         if record["status"] != "registered":
             raise _err(409, "not_registered", "插件须先注册才能批准运行。")
         if body.network and not record.get("network"):
@@ -359,22 +552,118 @@ def approve_external_plugin(
     _audit_emit(
         "v10.external_plugin.approved", module="src.gateway.external_plugins",
         actor=principal, plugin_id=record["id"], network=bool(body.network),
+        space_id=_record_space(record),
     )
     return {"plugin": _public(record)}
+
+
+def _vault_error(error: Dict[str, Any]) -> HTTPException:
+    """vault_runtime 错误结果 -> HTTP（绝不含明文，口径同聊天/MCP 面）。
+
+    awaiting_approval（含未批建单）403 带 approval_request_id，
+    批准后重试同一 execute 即放行一次；在途 claim 重复提交 409
+    复用同单；其余拒绝（锁定/跨 Space/不存在）403 fail-closed。
+    """
+    code = str(error.get("code") or "")
+    status = str(error.get("status") or "")
+    if code == "vault_use_claimed" or error.get("claim_in_progress"):
+        http_status, out_code = 409, "vault_use_claimed"
+    elif status == "awaiting_approval":
+        http_status, out_code = 403, code or "vault_use_not_approved"
+    else:
+        http_status, out_code = 403, code or "vault_unavailable"
+    detail: Dict[str, Any] = {
+        "code": out_code,
+        "message": str(error.get("error") or "保险库取用被拒绝，插件未执行。"),
+        "status": status or "forbidden",
+    }
+    if error.get("approval_request_id"):
+        detail["approval_request_id"] = error["approval_request_id"]
+    if error.get("vault_entry_id"):
+        detail["vault_entry_id"] = error["vault_entry_id"]
+    return HTTPException(status_code=http_status, detail=detail)
+
+
+def _claim_plugin_vault(snapshot: Dict[str, Any], body: ExecuteRequest,
+                        plugin_id: str):
+    """插件门全过后才 claim vault 批准（未批不执行不烧批准）。
+
+    返回 (secret_env, secret_values, inject_names, claim_ids,
+    agent_id)；无 vault_ref 声明返回空集。任一拒绝抛 HTTPException
+    且零执行：缺员工身份/员工实际 Space 与插件 Space 不等在 claim
+    前 fail-closed（不建永远消费不了的审批单）；未批建/复用绑
+    条目+Space+员工的 credential 审批暂停；锁定/跨 Space 条目/
+    在途 claim 由既有链拒绝，claim 失败已 release 不烧单。
+    """
+    raw_ref = snapshot.get("vault_ref")
+    if not raw_ref:
+        return {}, [], [], [], ""
+    from src.ai.vault_runtime import (
+        inject_vault_refs_claimed, parse_vault_refs,
+        vault_runtime_enabled)
+    from src.gateway import vault as vault_mod
+
+    if not vault_runtime_enabled():
+        raise _err(403, "vault_runtime_disabled",
+                   "保险库运行时取用已关闭，声明 vault_ref 的插件"
+                   "拒绝执行（不透传引用、不降级无凭证运行）。")
+    try:
+        refs = parse_vault_refs({"vault_ref": raw_ref})
+    except ValueError as exc:
+        raise _err(403, "vault_ref_invalid",
+                   f"插件 vault_ref 声明非法，拒绝执行：{exc}") from exc
+    lowered = [r["inject_as"].lower() for r in refs]
+    if len(set(lowered)) != len(lowered):
+        raise _err(403, "vault_ref_invalid",
+                   "vault_ref.inject_as 大小写不敏感重复，env 注入名"
+                   "会碰撞，拒绝执行。")
+    agent_id = str(body.agent_id or "").strip()
+    if not agent_id:
+        raise _err(403, "vault_agent_required",
+                   "插件声明了 vault_ref：execute 须带 agent_id 指明"
+                   "批准绑定的员工，无身份拒绝执行、不建审批。")
+    plugin_space = _record_space(snapshot)
+    try:
+        actual_space = vault_mod.agent_space_id(agent_id)
+    except Exception as exc:  # noqa: BLE001 - 身份复核故障 fail-closed
+        raise _err(403, "vault_unavailable",
+                   "员工 Space 复核失败，拒绝执行。") from exc
+    if actual_space != plugin_space:
+        raise _err(403, "vault_space_moved",
+                   "员工实际 Space 与插件 Space 不一致，拒绝执行、"
+                   "不建审批、不消费既有批准。")
+    exec_args, secrets, error, claim_ids = inject_vault_refs_claimed(
+        {}, refs, agent_id=agent_id, space_id=plugin_space,
+        tool_name=f"external_plugin:{plugin_id}/{body.tool}")
+    if error is not None:
+        raise _vault_error(error)
+    secret_env = {
+        f"JARVIS_VAULT_{ref['inject_as'].upper()}":
+            str(exec_args[ref["inject_as"]])
+        for ref in refs
+    }
+    return (secret_env, list(secrets),
+            [ref["inject_as"] for ref in refs], list(claim_ids),
+            agent_id)
 
 
 @router.post("/{plugin_id}/execute")
 def execute_external_plugin(
     plugin_id: str,
     body: ExecuteRequest,
+    space_id: Optional[str] = Query(default=None, max_length=200),
     principal: str = Depends(require_admin_principal),
+    context: AccountContext = Depends(require_account_principal),
 ) -> Dict[str, Any]:
-    """Execute one declared tool, sandboxed. Unapproved/unregistered refuse."""
+    """Execute one declared tool, sandboxed. Unapproved/unregistered refuse.
+
+    Space 复核与凭证门都在执行前：跨 Space/角色不足/raw 凭证参数
+    一律拒绝且零执行。"""
+    _reject_raw_credentials(body.params, "execute params")
     with _lock:
         data = _load_registry()
-        record = _find(data, plugin_id)
-        if record is None:
-            raise _err(404, "plugin_not_found", f"没有找到外部插件「{plugin_id}」。")
+        record = _find_guarded(data, plugin_id, context, space_id,
+                               mutate=True)
         snapshot = dict(record)
     if snapshot["status"] != "registered":
         raise _err(409, "not_registered", "插件尚未注册，不能执行。")
@@ -395,23 +684,51 @@ def execute_external_plugin(
     allow_network = bool(snapshot.get("network")) and bool(
         snapshot.get("approved_network")
     )
+    # vault claim 在全部插件门之后：插件侧拒绝绝不烧 vault 批准；
+    # finalize（锁/迁 Space 复核 + at-most-once 消费）在 spawn 前，
+    # 失败 release 恢复批准、零执行；明文只进子进程 env。
+    (secret_env, secret_values, inject_names,
+     claim_ids, vault_agent) = _claim_plugin_vault(
+        snapshot, body, plugin_id)
+    if claim_ids:
+        from src.ai.vault_runtime import (
+            complete_vault_claims, finalize_vault_execution)
+
+        finalize_error = finalize_vault_execution(
+            claim_ids, agent_id=vault_agent,
+            space_id=_record_space(snapshot))
+        if finalize_error is not None:
+            raise _vault_error(finalize_error)
     try:
-        result = run_external_entrypoint(
-            plugin_id=plugin_id,
-            package_dir=snapshot["install_dir"],
-            script_rel=snapshot["entrypoint"],
-            params={"tool": body.tool, "params": body.params},
-            allow_network=allow_network,
-            requester=principal,
-        )
-    except ValueError as exc:
-        raise _err(409, "run_refused", str(exc)) from exc
+        try:
+            result = run_external_entrypoint(
+                plugin_id=plugin_id,
+                package_dir=snapshot["install_dir"],
+                script_rel=snapshot["entrypoint"],
+                params={"tool": body.tool, "params": body.params},
+                allow_network=allow_network,
+                requester=principal,
+                secret_env=secret_env,
+            )
+        except ValueError as exc:
+            raise _err(409, "run_refused", str(exc)) from exc
+    finally:
+        if claim_ids:
+            complete_vault_claims(claim_ids, agent_id=vault_agent)
+        secret_env.clear()
+    if secret_values:
+        from src.ai.vault_runtime import scrub_secrets
+
+        result = scrub_secrets(result, secret_values)
     _audit_emit(
         "v10.external_plugin.executed", module="src.gateway.external_plugins",
         actor=principal, plugin_id=plugin_id, tool=body.tool,
+        space_id=_record_space(snapshot),
         status=result["status"], outcome=(
             "success" if result["status"] == "ok" else "deny"
         ),
+        vault_agent_id=vault_agent or None,
+        vault_inject_as=inject_names or None,
     )
     if result["status"] == "sandbox_denied":
         raise _err(403, "sandbox_denied",
@@ -423,36 +740,48 @@ def execute_external_plugin(
                    + (result["summary"] or result["stderr"] or "")[-300:])
     return {
         "plugin_id": plugin_id,
+        "space_id": _record_space(snapshot),
         "tool": body.tool,
         "result": result["result"],
         "summary": result["summary"],
         "duration_ms": result["duration_ms"],
         "run_id": result["run_id"],
         "network_allowed": result["network_allowed"],
+        "vault_injected": inject_names,
     }
 
 
 @router.delete("/{plugin_id}")
 def uninstall_external_plugin(
     plugin_id: str,
+    space_id: Optional[str] = Query(default=None, max_length=200),
     principal: str = Depends(require_admin_principal),
+    context: AccountContext = Depends(require_account_principal),
 ) -> Dict[str, Any]:
-    """Uninstall: remove package dir + registry record."""
+    """Uninstall: remove package dir + registry record (this Space only)."""
     with _lock:
         data = _load_registry()
-        record = _find(data, plugin_id)
-        if record is None:
-            raise _err(404, "plugin_not_found", f"没有找到外部插件「{plugin_id}」。")
-        data["plugins"] = [r for r in data.get("plugins", []) if r["id"] != plugin_id]
+        record = _find_guarded(data, plugin_id, context, space_id,
+                               mutate=True)
+        record_space = _record_space(record)
+        data["plugins"] = [
+            r for r in data.get("plugins", [])
+            if not (r["id"] == plugin_id
+                    and _record_space(r) == record_space)]
         _save_registry(data)
         install_dir = Path(record["install_dir"])
-        if install_dir.exists() and install_dir.parent == _plugins_root():
+        root = _plugins_root().resolve()
+        try:
+            inside = install_dir.resolve().is_relative_to(root)
+        except (OSError, RuntimeError):
+            inside = False
+        if install_dir.exists() and inside and install_dir.resolve() != root:
             shutil.rmtree(install_dir, ignore_errors=True)
     _audit_emit(
         "v10.external_plugin.uninstalled", module="src.gateway.external_plugins",
-        actor=principal, plugin_id=plugin_id,
+        actor=principal, plugin_id=plugin_id, space_id=record_space,
     )
-    return {"uninstalled": plugin_id}
+    return {"uninstalled": plugin_id, "space_id": record_space}
 
 
 __all__ = ["router"]

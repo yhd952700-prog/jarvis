@@ -162,21 +162,13 @@ def main() -> int:
     print("=" * 96)
 
     def p3a():
-        from src.ai.agent_factory import AgentRuntimeService
-        AgentRuntimeService(agent=_agent()).start()
+        from src.ai.agent_bindings import AgentMemory
+        AgentMemory(principal="dod-a").store("dod_p3", {"x": 1})
 
     def p3b():
-        from src.ai.agent_factory import AgentMemory, AgentPolicy, AgentRuntimeService
-        from src.ai.collaboration import MessageBus
-        from src.ai.runtime_loop import RuntimeLoop
-        loop = RuntimeLoop(
-            runtime=AgentRuntimeService(agent=_agent("rt1")),
-            bus=MessageBus(),
-            policy=AgentPolicy(principal="rt1", capabilities=[], scope="L1"),
-            memory=AgentMemory(principal="rt1"),
-        )
-        if hasattr(loop, "step"):
-            loop.step()
+        from src.ai.runtime_scope import bind_space_scope, current_scope
+        with bind_space_scope("audit-space", agent_id="rt1"):
+            assert current_scope().space == "audit-space"
 
     def p5a():
         from src.ai.conversation_store import ConversationStore
@@ -200,11 +192,8 @@ def main() -> int:
         )
 
     def p10():
-        from src.ai.collaboration import AgentMessage, MessageBus, MessageKind
-        bus = MessageBus()
-        bus.register("a1")
-        bus.send(AgentMessage(id="m1", sender="a0", receiver="a1",
-                              kind=MessageKind.ASK, payload={"m": 1}))
+        from src.kernels.event import publish_event
+        publish_event("dod.p10", "verify_ai_layer_audit", {"m": 1})
 
     def p11a():
         from src.ai.perception import TextPerceiver
@@ -213,16 +202,6 @@ def main() -> int:
     def p11b():
         from src.ai.ada import ComputeEngine
         ComputeEngine().run_python("1+1")
-
-    def p12():
-        from src.ai.organization import Organization
-        org = Organization(name="org1")
-        org.create_goal("g1")
-        org.create_department("d1")
-
-    def p13():
-        from src.ai.enoch import create_mission
-        create_mission("demo mission")
 
     def p14():
         from src.ai.network_gateway import AgentNetworkGateway
@@ -275,17 +254,15 @@ def main() -> int:
         from src.ai.hardening import run_hardening_suite
         run_hardening_suite()
 
-    probe("P3", "agent_factory.AgentRuntimeService.start()", p3a)
-    probe("P3", "runtime_loop.RuntimeLoop(...).step()", p3b)
+    probe("P3", "agent_bindings.AgentMemory.store()", p3a)
+    probe("P3", "runtime_scope.bind_space_scope(...)", p3b)
     probe("P5", "conversation_store.append()", p5a)
     probe("P5", "personal_context.set_preference()", p5b)
     probe("P9", "lcore.LCore()", p9a)
     probe("P9", "tool_registry.register(Tool)", p9b)
-    probe("P10", "collaboration.MessageBus.send()", p10)
+    probe("P10", "kernels.event.publish_event()", p10)
     probe("P11", "perception.TextPerceiver.perceive()", p11a)
     probe("P11", "ada.ComputeEngine.run_python()", p11b)
-    probe("P12", "organization.Organization.create_goal/department()", p12)
-    probe("P13", "enoch.create_mission()", p13)
     probe("P14", "network_gateway.AgentNetworkGateway()", p14)
     probe("P15", "world_interface.execute(filesystem.read)", p15)
     probe("P16", "governance.SecurityChain.evaluate()", p16)

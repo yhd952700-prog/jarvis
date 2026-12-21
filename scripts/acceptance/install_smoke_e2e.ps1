@@ -918,7 +918,7 @@ if ($serviceUsable -and $script:Token) {
 
 if ($serviceUsable -and $script:Token -and $script:ModelKey) {
     $modelName = "install-smoke-deepseek-$stamp"
-    $create = Invoke-SmokeHttp -Method POST -Uri "$baseUrl/v1/models" -Token $script:Token -TimeoutSec 30 `
+    $create = Invoke-SmokeHttp -Method POST -Uri "$baseUrl/api/v2/model-hub/catalog" -Token $script:Token -TimeoutSec 30 `
         -Body @{
             name = $modelName
             provider = 'deepseek'
@@ -931,7 +931,7 @@ if ($serviceUsable -and $script:Token -and $script:ModelKey) {
             # 409（"新建的模型还没有测试通过，不能直接设为默认"）。界面保存
             # 新模型时同样不会带这个字段，脚本必须与界面同一条路径。
         }
-    $list = Invoke-SmokeHttp -Method GET -Uri "$baseUrl/v1/models" -Token $script:Token -TimeoutSec 20
+    $list = Invoke-SmokeHttp -Method GET -Uri "$baseUrl/api/v2/model-hub/catalog" -Token $script:Token -TimeoutSec 20
     $modelId = ''
     if ($create.Ok -and $create.Body) {
         try {

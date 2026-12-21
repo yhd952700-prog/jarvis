@@ -22,8 +22,8 @@
 
 * :class:`FileLedgerSource` —— 按扩展名分发：``.json`` / ``.csv``
   走结构化字段；``.xlsx`` 走 :class:`ExcelLedgerSource`。
-* :class:`ExcelLedgerSource` —— 贸易侧台账为 Excel：用**标准库**
-  zipfile + ElementTree 只读解析（与 ``src.ai.knowledge.text`` 的
+* :class:`ExcelLedgerSource` —— 贸易侧台账为 Excel：用 zipfile + ``src.common.xml_parse``（lxml 唯一 XML 权威）只读解析
+  （与 ``src.ai.knowledge.text`` 的
   XLSX 口径一致，本仓不引入 openpyxl 依赖）。在每个工作表前 10 行
   内找表头行（至少命中 2 个已知列名），按列名关键词映射字段；
   找不到可映射表头的工作表跳过并在快照 ``notes`` 里留痕。
@@ -73,11 +73,14 @@ from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Protocol
-from xml.etree import ElementTree
 from zoneinfo import ZoneInfo
 
 from src.common.engines import data_dir
+from src.common.env_parse import env_hour
+from src.tasks.reminder_time import register_daily_job, seed_daily_job
+from src.common.xml_parse import XmlParseError, parse_xml
 from src.tasks.briefing import BRIEFING_TIMEZONE
+from src.tasks.dated_archive import DatedArchive
 
 logger = logging.getLogger("jarvis.tasks.content_patrol")
 
@@ -340,7 +343,7 @@ def _read_csv_snapshot(path: Path) -> LedgerSnapshot:
     return snapshot_from_rows([dict(row) for row in reader], source=str(path))
 
 
-# ---- Excel（.xlsx）只读解析：标准库 zipfile + ElementTree ----
+# ---- Excel（.xlsx）只读解析：zipfile + xml_parse 单出口 ----
 
 _COLUMN_KEYWORDS: Dict[str, tuple] = {
     "item": ("编号", "序号", "item", "id"),
@@ -361,7 +364,7 @@ def _xml_local(tag: str) -> str:
 def _xlsx_shared_strings(archive: zipfile.ZipFile) -> List[str]:
     if "xl/sharedStrings.xml" not in archive.namelist():
         return []
-    root = ElementTree.fromstring(archive.read("xl/sharedStrings.xml"))
+    root = parse_xml(archive.read("xl/sharedStrings.xml"))
     values: List[str] = []
     for item in root:
         if _xml_local(item.tag) != "si":
@@ -417,7 +420,7 @@ def _xlsx_cell_value(cell: Any, shared: List[str]) -> Any:
 
 
 def _xlsx_rows(archive: zipfile.ZipFile, sheet_path: str, shared: List[str]) -> List[List[Any]]:
-    root = ElementTree.fromstring(archive.read(sheet_path))
+    root = parse_xml(archive.read(sheet_path))
     rows: List[List[Any]] = []
     for node in root.iter():
         if _xml_local(node.tag) != "row":
@@ -473,9 +476,13 @@ def _read_xlsx_snapshot(path: Path) -> LedgerSnapshot:
     entries: List[LedgerEntry] = []
     notes: List[str] = []
     with archive:
-        shared = _xlsx_shared_strings(archive)
-        for sheet_path in _xlsx_sheets(archive):
-            rows = _xlsx_rows(archive, sheet_path, shared)
+        try:
+            shared = _xlsx_shared_strings(archive)
+            sheet_paths = _xlsx_sheets(archive)
+            all_rows = [_xlsx_rows(archive, sp, shared) for sp in sheet_paths]
+        except XmlParseError as exc:
+            raise LedgerLoadError(f"台账 Excel 读不到：{exc}") from exc
+        for sheet_path, rows in zip(sheet_paths, all_rows):
             header_at: Optional[int] = None
             mapping: Optional[Dict[str, int]] = None
             for idx, row in enumerate(rows[:10]):
@@ -889,52 +896,14 @@ def default_archive_dir() -> Path:
     return data_dir() / "content_patrols"
 
 
-class ContentPatrolArchive:
+class ContentPatrolArchive(DatedArchive):
     """巡检报告按日存档 + 运行记录：``YYYY-MM-DD.md`` 与 ``runs.jsonl``。"""
 
     def __init__(self, root: Optional[Path] = None) -> None:
-        self.root = Path(root) if root is not None else default_archive_dir()
+        super().__init__(root, default_archive_dir)
 
-    def save_report(self, date_str: str, text: str) -> Path:
-        self.root.mkdir(parents=True, exist_ok=True)
-        path = self.root / f"{date_str}.md"
-        path.write_text(text, encoding="utf-8")
-        return path
-
-    def load_report(self, date_str: str) -> Optional[str]:
-        path = self.root / f"{date_str}.md"
-        if not path.exists():
-            return None
-        return path.read_text(encoding="utf-8")
-
-    def list_dates(self) -> List[str]:
-        if not self.root.exists():
-            return []
-        return sorted(
-            path.stem for path in self.root.glob("*.md") if path.is_file()
-        )
-
-    def record_run(self, record: Dict[str, Any]) -> Path:
-        self.root.mkdir(parents=True, exist_ok=True)
-        path = self.root / "runs.jsonl"
-        with path.open("a", encoding="utf-8") as handle:
-            handle.write(json.dumps(record, ensure_ascii=False) + "\n")
-        return path
-
-    def list_runs(self, limit: int = 50) -> List[Dict[str, Any]]:
-        path = self.root / "runs.jsonl"
-        if not path.exists():
-            return []
-        rows: List[Dict[str, Any]] = []
-        for line in path.read_text(encoding="utf-8").splitlines():
-            line = line.strip()
-            if not line:
-                continue
-            try:
-                rows.append(json.loads(line))
-            except json.JSONDecodeError:
-                continue
-        return rows[-limit:]
+    save_report = DatedArchive.save
+    load_report = DatedArchive.load
 
 
 # ==================== 巡检 + 投递 + 留痕 ====================
@@ -1029,32 +998,14 @@ def run_content_patrol(
 
 
 def patrol_hour() -> int:
-    raw = (os.environ.get(PATROL_HOUR_ENV) or "").strip()
-    if raw:
-        try:
-            value = int(raw)
-        except ValueError:
-            value = DEFAULT_PATROL_HOUR
-        if 0 <= value <= 23:
-            return value
-    return DEFAULT_PATROL_HOUR
+    return env_hour(PATROL_HOUR_ENV, DEFAULT_PATROL_HOUR)
 
 
 def next_content_patrol_run(now: Optional[datetime] = None) -> datetime:
     """下一个本地时间巡检整点（aware datetime；入队时排程器自转 UTC 存库）。"""
-    from src.tasks.reminder_time import local_timezone
+    from src.tasks.reminder_time import next_local_hour_run
 
-    tz = local_timezone()
-    current = now or datetime.now(timezone.utc)
-    if current.tzinfo is None:
-        current = current.replace(tzinfo=timezone.utc)
-    current = current.astimezone(tz)
-    target = current.replace(
-        hour=patrol_hour(), minute=0, second=0, microsecond=0
-    )
-    if target <= current:
-        target += timedelta(days=1)
-    return target
+    return next_local_hour_run(patrol_hour(), now)
 
 
 def content_patrol_job_key(run_at: datetime) -> str:
@@ -1091,24 +1042,13 @@ async def execute_content_patrol(scheduler: Any, **payload: Any) -> Dict[str, An
 
 
 def register_content_patrol_jobs(scheduler: Any) -> List[str]:
-    """注册内容巡检处理器；巡检只读 + 报告按日存档覆盖，聊天投递不可
-    重复，故不标 reentrant（崩溃后进死信留痕，不冒双份报告）。"""
-
-    async def handler(**payload: Any) -> Dict[str, Any]:
-        return await execute_content_patrol(scheduler, **payload)
-
-    scheduler.register(CONTENT_PATROL_JOB, handler)
-    return scheduler.registered_jobs()
+    """注册每日作业处理器（唯一判定 register_daily_job，backend-five23）；
+    只读+按日存档覆盖、聊天投递不可重复，故不标 reentrant。"""
+    return register_daily_job(scheduler, CONTENT_PATROL_JOB, execute_content_patrol)
 
 
 def seed_content_patrol_jobs(
     scheduler: Any, *, now: Optional[datetime] = None
 ) -> int:
-    """预约下一次内容巡检（不是立刻跑）；同一天重复调用幂等。"""
-    run_at = next_content_patrol_run(now or scheduler.now())
-    return scheduler.enqueue(
-        CONTENT_PATROL_JOB,
-        run_at=run_at,
-        job_key=content_patrol_job_key(run_at),
-        payload={},
-    )
+    """预约下一次每日作业（不是立刻跑）；同一天重复调用幂等。"""
+    return seed_daily_job(scheduler, CONTENT_PATROL_JOB, next_content_patrol_run, content_patrol_job_key, now)

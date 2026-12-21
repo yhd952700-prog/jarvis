@@ -94,69 +94,31 @@ class _BranchBuilder:
         self._from_node = from_node
         self._last_node: Optional[str] = None
 
-    def transform(self, transform: BaseTransform, name: Optional[str] = None) -> "_BranchBuilder":
-        """Add a transform stage to this branch.
-
-        Args:
-            transform: The transform stage.
-            name: Optional node name override.
-
-        Returns:
-            Self for chaining.
-        """
-        node_id = name or f"{self._branch_name}_{transform.name}"
+    def _add_stage(self, stage: PipelineStage,
+                   name: Optional[str] = None) -> "_BranchBuilder":
+        """分支 stage 添加唯一判定（backend-five23）：transform/
+        validate/aggregate/sink 此前四份逐字复制。"""
+        node_id = name or f"{self._branch_name}_{stage.name}"
         after = [self._last_node] if self._last_node else [self._from_node]
-        self._builder._pipeline.add_stage(transform, node_id=node_id, after=after)
+        self._builder._pipeline.add_stage(stage, node_id=node_id, after=after)
         self._last_node = node_id
         return self
+
+    def transform(self, transform: BaseTransform, name: Optional[str] = None) -> "_BranchBuilder":
+        """Add a transform stage to this branch."""
+        return self._add_stage(transform, name)
 
     def validate(self, validator: BaseValidator, name: Optional[str] = None) -> "_BranchBuilder":
-        """Add a validation stage to this branch.
-
-        Args:
-            validator: The validator stage.
-            name: Optional node name override.
-
-        Returns:
-            Self for chaining.
-        """
-        node_id = name or f"{self._branch_name}_{validator.name}"
-        after = [self._last_node] if self._last_node else [self._from_node]
-        self._builder._pipeline.add_stage(validator, node_id=node_id, after=after)
-        self._last_node = node_id
-        return self
+        """Add a validation stage to this branch."""
+        return self._add_stage(validator, name)
 
     def aggregate(self, aggregator: BaseAggregator, name: Optional[str] = None) -> "_BranchBuilder":
-        """Add an aggregation stage to this branch.
-
-        Args:
-            aggregator: The aggregator stage.
-            name: Optional node name override.
-
-        Returns:
-            Self for chaining.
-        """
-        node_id = name or f"{self._branch_name}_{aggregator.name}"
-        after = [self._last_node] if self._last_node else [self._from_node]
-        self._builder._pipeline.add_stage(aggregator, node_id=node_id, after=after)
-        self._last_node = node_id
-        return self
+        """Add an aggregation stage to this branch."""
+        return self._add_stage(aggregator, name)
 
     def sink(self, sink: BaseSink, name: Optional[str] = None) -> "_BranchBuilder":
-        """Add a sink stage to this branch.
-
-        Args:
-            sink: The sink stage.
-            name: Optional node name override.
-
-        Returns:
-            Self for chaining.
-        """
-        node_id = name or f"{self._branch_name}_{sink.name}"
-        after = [self._last_node] if self._last_node else [self._from_node]
-        self._builder._pipeline.add_stage(sink, node_id=node_id, after=after)
-        self._last_node = node_id
-        return self
+        """Add a sink stage to this branch."""
+        return self._add_stage(sink, name)
 
     def end(self, merge_into: Optional[str] = None) -> "PipelineBuilder":
         """End the branch and return to the main builder.
@@ -218,85 +180,36 @@ class PipelineBuilder:
         self._last_node = node_id
         return self
 
-    def transform(self, transform: BaseTransform, name: Optional[str] = None) -> "PipelineBuilder":
-        """Add a transform stage to the pipeline.
-
-        Args:
-            transform: The transform stage.
-            name: Optional node name override.
-
-        Returns:
-            Self for chaining.
-        """
-        node_id = name or f"transform_{transform.name}_{self._count_stages()}"
-        after = [self._last_node] if self._last_node else None
-        self._pipeline.add_stage(transform, node_id=node_id, after=after)
-        self._last_node = node_id
-        return self
-
-    def validate(self, validator: BaseValidator, name: Optional[str] = None) -> "PipelineBuilder":
-        """Add a validation stage to the pipeline.
-
-        Args:
-            validator: The validator stage.
-            name: Optional node name override.
-
-        Returns:
-            Self for chaining.
-        """
-        node_id = name or f"validate_{validator.name}_{self._count_stages()}"
-        after = [self._last_node] if self._last_node else None
-        self._pipeline.add_stage(validator, node_id=node_id, after=after)
-        self._last_node = node_id
-        return self
-
-    def aggregate(self, aggregator: BaseAggregator, name: Optional[str] = None) -> "PipelineBuilder":
-        """Add an aggregation stage to the pipeline.
-
-        Args:
-            aggregator: The aggregator stage.
-            name: Optional node name override.
-
-        Returns:
-            Self for chaining.
-        """
-        node_id = name or f"aggregate_{aggregator.name}_{self._count_stages()}"
-        after = [self._last_node] if self._last_node else None
-        self._pipeline.add_stage(aggregator, node_id=node_id, after=after)
-        self._last_node = node_id
-        return self
-
-    def sink(self, sink: BaseSink, name: Optional[str] = None) -> "PipelineBuilder":
-        """Add a sink stage to the pipeline.
-
-        Args:
-            sink: The sink stage.
-            name: Optional node name override.
-
-        Returns:
-            Self for chaining.
-        """
-        node_id = name or f"sink_{sink.name}_{self._count_stages()}"
-        after = [self._last_node] if self._last_node else None
-        self._pipeline.add_stage(sink, node_id=node_id, after=after)
-        self._last_node = node_id
-        return self
-
-    def stage(self, stage: PipelineStage, name: Optional[str] = None) -> "PipelineBuilder":
-        """Add a generic stage to the pipeline.
-
-        Args:
-            stage: Any pipeline stage.
-            name: Optional node name override.
-
-        Returns:
-            Self for chaining.
-        """
-        node_id = name or f"stage_{stage.name}_{self._count_stages()}"
+    def _add_stage(self, kind: str, stage: PipelineStage,
+                   name: Optional[str] = None) -> "PipelineBuilder":
+        """主线 stage 添加唯一判定（backend-five23）：transform/
+        validate/aggregate/sink/stage 此前五份逐字复制，仅 node_id
+        前缀不同，由 kind 绑定。"""
+        node_id = name or f"{kind}_{stage.name}_{self._count_stages()}"
         after = [self._last_node] if self._last_node else None
         self._pipeline.add_stage(stage, node_id=node_id, after=after)
         self._last_node = node_id
         return self
+
+    def transform(self, transform: BaseTransform, name: Optional[str] = None) -> "PipelineBuilder":
+        """Add a transform stage to the pipeline."""
+        return self._add_stage("transform", transform, name)
+
+    def validate(self, validator: BaseValidator, name: Optional[str] = None) -> "PipelineBuilder":
+        """Add a validation stage to the pipeline."""
+        return self._add_stage("validate", validator, name)
+
+    def aggregate(self, aggregator: BaseAggregator, name: Optional[str] = None) -> "PipelineBuilder":
+        """Add an aggregation stage to the pipeline."""
+        return self._add_stage("aggregate", aggregator, name)
+
+    def sink(self, sink: BaseSink, name: Optional[str] = None) -> "PipelineBuilder":
+        """Add a sink stage to the pipeline."""
+        return self._add_stage("sink", sink, name)
+
+    def stage(self, stage: PipelineStage, name: Optional[str] = None) -> "PipelineBuilder":
+        """Add a generic stage to the pipeline."""
+        return self._add_stage("stage", stage, name)
 
     # --- Branching ---
 
@@ -455,73 +368,37 @@ class PipelineBuilder:
 
     # --- Hooks ---
 
-    def on_start(self, callback: Callable[[PipelineContext], None]) -> "PipelineBuilder":
-        """Register an on_start hook.
-
-        Args:
-            callback: Hook callback.
-
-        Returns:
-            Self for chaining.
-        """
-        self._hooks.on_start(callback)
+    def _register_hook(self, hook_name: str, callback) -> "PipelineBuilder":
+        """on_* 注册唯一判定（backend-five25）：委托 hooks 同名方法+
+        return self，此前五路逐字复制。"""
+        getattr(self._hooks, hook_name)(callback)
         return self
+
+    def on_start(self, callback: Callable[[PipelineContext], None]) -> "PipelineBuilder":
+        """Register an on_start hook."""
+        return self._register_hook("on_start", callback)
 
     def on_stage_start(
         self, callback: Callable[[str, PipelineContext], None]
     ) -> "PipelineBuilder":
-        """Register an on_stage_start hook.
-
-        Args:
-            callback: Hook callback.
-
-        Returns:
-            Self for chaining.
-        """
-        self._hooks.on_stage_start(callback)
-        return self
+        """Register an on_stage_start hook."""
+        return self._register_hook("on_stage_start", callback)
 
     def on_stage_end(
         self, callback: Callable[[str, Any, PipelineContext], None]
     ) -> "PipelineBuilder":
-        """Register an on_stage_end hook.
-
-        Args:
-            callback: Hook callback.
-
-        Returns:
-            Self for chaining.
-        """
-        self._hooks.on_stage_end(callback)
-        return self
+        """Register an on_stage_end hook."""
+        return self._register_hook("on_stage_end", callback)
 
     def on_end(self, callback: Callable[[PipelineResult], None]) -> "PipelineBuilder":
-        """Register an on_end hook.
-
-        Args:
-            callback: Hook callback.
-
-        Returns:
-            Self for chaining.
-        """
-        self._hooks.on_end(callback)
-        return self
+        """Register an on_end hook."""
+        return self._register_hook("on_end", callback)
 
     def on_error(
         self, callback: Callable[[Exception, PipelineContext], None]
     ) -> "PipelineBuilder":
-        """Register an on_error hook.
-
-        Args:
-            callback: Hook callback.
-
-        Returns:
-            Self for chaining.
-        """
-        self._hooks.on_error(callback)
-        return self
-
-    # --- Build & run ---
+        """Register an on_error hook."""
+        return self._register_hook("on_error", callback)
 
     def build(self) -> Pipeline:
         """Build and return the pipeline.

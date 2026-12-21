@@ -1,0 +1,205 @@
+"""双引擎第二批 B：sidecar 入安装包清单 + 总 SBOM/NOTICES + Node 钉版。
+
+钉住四件事，任一漂移即红：
+* Node 钉版面统一为 24.24.0（满足 Rakazo ^24.24）：manifest /
+  sidecar package.json engines / .nvmrc / sidecar/.nvmrc /
+  toolchain PINNED；本机 v24.22.1 差距如实登记，不假称已升。
+* sidecar 入 payload 组装机制（stage_payload.copy_sidecar）与
+  17 项必备文件清单（diagnostics/PS1/NSI/stage 四处同步由
+  test_installer_required_files 钉住，这里钉内容在位）。
+* compliance/DUAL-ENGINE-SBOM.json（bundled）并入总 SBOM：
+  generate_sbom 派生 7 件、union 无重复（cpython 不重复追加），
+  verify 对缺失/重复 fatal；NOTICES 第 8 节双处在位。
+* copy_sidecar 真复制：源码入树、测试文件不入、Node 运行时
+  缺失时 Windows 口径 fail-closed、暂存版不符拒绝。
+"""
+
+from __future__ import annotations
+
+import importlib.util
+import json
+import sys
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parent.parent
+PIN = "24.24.0"
+_OFFICIAL_LICENSE_HEAD = (
+    "Node.js is licensed for use as follows:\n\n\"\"\"\n"
+    "Copyright Node.js contributors. All rights reserved.\n")
+
+
+def _load(name: str, rel: str):
+    spec = importlib.util.spec_from_file_location(name, ROOT / rel)
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+def _manifest() -> dict:
+    return json.loads(
+        (ROOT / "packaging/dual-engine-manifest.json").read_text(
+            encoding="utf-8"))
+
+
+def test_node_pin_surfaces_unified():
+    manifest = _manifest()
+    assert manifest["node"]["version"] == PIN
+    assert manifest["node"]["engines"] == ">=24.24.0 <25"
+    assert "24.22.1" in manifest["node"]["local_gap"]  # 本机差距如实登记
+    package = json.loads(
+        (ROOT / "sidecar/package.json").read_text(encoding="utf-8"))
+    assert package["engines"]["node"] == ">=24.24.0 <25"
+    assert not package.get("dependencies")
+    assert (ROOT / ".nvmrc").read_text(encoding="utf-8").strip() == PIN
+    assert (ROOT / "sidecar/.nvmrc").read_text(
+        encoding="utf-8").strip() == PIN
+    toolchain = _load("pack_toolchain", "packaging/toolchain.py")
+    assert toolchain.PINNED["node"] == PIN
+    assert PIN in (ROOT / "packaging/TOOLCHAIN.md").read_text(
+        encoding="utf-8")
+    # sidecar 版本/入口与 manifest、协议常量同口径（旧 0.1.0/dist 已订正）
+    assert manifest["sidecar"]["version"] == package["version"] == "1.0.0"
+    assert manifest["sidecar"]["entry"] == "sidecar/src/server.ts"
+    assert manifest["bundling"]["status"] == "bundled"
+    assert manifest["bundling"]["formal_package_built"] is False
+
+
+def test_root_sbom_contains_dual_engine_union_no_duplicates():
+    gen = _load("pack_generate_sbom", "scripts/generate_sbom.py")
+    dual = gen.dual_engine_components()
+    assert len(dual) == 116  # 108th A paperclip anomaly thresholds + 107th A paperclip scenario defaults + 106th A paperclip forecast presentation + 105th A paperclip usage report + 104th A paperclip economy billing + 103rd A paperclip skill manifest + 102nd A paperclip skill usage + 101st A paperclip aggregate result + hundredth A paperclip assignment select + ninety-ninth A openclaw utf16 slice + ninety-eighth A paperclip briefing speech + ninety-seventh A paperclip notify shorten + ninety-sixth A paperclip safe name + ninety-fifth A paperclip subtitle segments + ninety-fourth A paperclip selfmod evidence + ninety-third A paperclip console contract + ninety-second A paperclip separation audit + ninety-first A paperclip model discovery + ninetieth A paperclip golden regression + eighty-ninth A paperclip working memory + eighty-eighth A paperclip decision twin + eighty-seventh A paperclip backup retention + eighty-sixth A paperclip selfupgrade state + eighty-fifth A paperclip breach window + eighty-fourth A paperclip deletion proof + eighty-third A paperclip alert rule + eighty-second A paperclip golden gate + eighty-first A hermes delegation registry + eightieth A paperclip verification checklist + seventy-ninth A paperclip knowledge gate + seventy-eighth A rakazo layout ratios + seventy-seventh A paperclip benchmark judgement + seventy-sixth A paperclip health judgement + seventy-fifth A paperclip status render + seventy-fourth A paperclip local model + seventy-third A paperclip roster payload + seventy-second A paperclip verification verdict + seventy-first A paperclip routing quality + seventieth A paperclip model pick + sixty-ninth A paperclip reasoning params + sixty-eighth A paperclip connectivity status + sixty-seventh A paperclip rss status + sixty-sixth A paperclip ops fleet + sixty-fifth A paperclip ops guard + sixty-fourth A paperclip ops activity + sixty-third A paperclip ledger drilldown + sixty-second A paperclip usage grouping + sixty-first A paperclip dashboard analytics + sixtieth A paperclip evidence chain + fifty-ninth A paperclip search fusion + fifty-eighth A paperclip balance alerts + fifty-seventh A paperclip daily summary + fifty-sixth A paperclip ops overview + fifty-fifth A paperclip backend-d status + fifty-fourth A paperclip push ledger + fifty-third A paperclip goal notify + fifty-second A paperclip voice settings + fifty-first A paperclip twa status + fiftieth A paperclip plugin migration + forty-ninth A paperclip support ticket + forty-eighth A paperclip compat matrix + forty-seventh A paperclip release record + forty-sixth A paperclip update policy + forty-fifth A paperclip update channel + forty-fourth A paperclip avatar presentation + forty-third A paperclip retention planning + forty-second A paperclip retention policy + forty-first A paperclip resource steward + fortieth A paperclip automation gate + thirty-ninth A paperclip governance dispatch + thirty-eighth A paperclip key limit + thirty-seventh A paperclip planner contract + thirty-sixth A paperclip l10k benchmark + thirty-fifth A paperclip sizing estimate + thirty-fourth A paperclip cost anomaly + thirty-third A paperclip radar assessment + thirty-second A paperclip fleet status + thirty-first A paperclip evaluation report + thirtieth A paperclip ops token report + twenty-ninth A paperclip agreement metrics + twenty-eighth A paperclip evaluation metrics + twenty-seventh A paperclip rate judgement + twenty-sixth A paperclip artifact report + twenty-fifth A paperclip descriptive stats + twenty-fourth A paperclip series forecast + twenty-third A paperclip vendor preset + twenty-second A paperclip intel capability + twenty-first A paperclip probation gate + twentieth A paperclip intel proposal + nineteenth C jarvis-go-engine + nineteenth A paperclip version change + agno/crewai review debate split registration (v4-review, nineteenth merge form fix) + eighteenth A paperclip license assessment + seventeenth A paperclip knowledge abstention + sixteenth A hermes data retention + fifteenth A paperclip audit reconcile + fourteenth A paperclip bot patrol + thirteenth A rakazo reminder time + twelfth A rakazo natural schedule + eleventh A paperclip workflow definition + node + sidecar + 五家移植件 + rakazo idle/wake + rakazo routines schedule + paperclip budget policy + rakazo account email + rakazo member policy + rakazo message pages + hermes skill draft + openmausbot skill package plan
+    data = json.loads(
+        (ROOT / "docs/compliance/sbom-cyclonedx.json").read_text(
+            encoding="utf-8"))
+    names = [c["name"] for c in data["components"]]
+    assert len(names) == len(set(names)), "总 SBOM 组件名重复"
+    by_name = {c["name"]: c for c in data["components"]}
+    assert by_name["node"]["version"] == PIN
+    assert by_name["node"]["licenses"][0]["license"]["id"] == "MIT"
+    assert by_name["jarvis-node-sidecar"]["version"] == "1.0.0"
+    # cpython 只登记一次（native），dual-engine 不重复追加
+    assert names.count("cpython") == 1
+    assert by_name["cpython"]["version"] == _manifest()["python"]["version"]
+    for component in dual:
+        assert by_name[component["name"]]["version"] == component["version"]
+    assert gen.verify(ROOT / "docs/compliance/sbom-cyclonedx.json") == 0
+
+
+def test_sbom_verify_rejects_missing_or_duplicate_dual(tmp_path):
+    gen = _load("pack_generate_sbom2", "scripts/generate_sbom.py")
+    data = json.loads(
+        (ROOT / "docs/compliance/sbom-cyclonedx.json").read_text(
+            encoding="utf-8"))
+    missing = dict(data, components=[
+        c for c in data["components"] if c["name"] != "node"])
+    path = tmp_path / "missing.json"
+    path.write_text(json.dumps(missing), encoding="utf-8")
+    assert gen.verify(path) == 1
+    duplicate = dict(data, components=data["components"] + [
+        next(c for c in data["components"] if c["name"] == "node")])
+    path.write_text(json.dumps(duplicate), encoding="utf-8")
+    assert gen.verify(path) == 1
+    # append 幂等：对已并入的 SBOM 再追加字节不变
+    candidate = tmp_path / "sbom.json"
+    candidate.write_bytes(
+        (ROOT / "docs/compliance/sbom-cyclonedx.json").read_bytes())
+    gen.append_dual_engine_components(candidate)
+    assert candidate.read_bytes() == (
+        ROOT / "docs/compliance/sbom-cyclonedx.json").read_bytes()
+
+
+def test_notices_section8_both_surfaces():
+    for rel in ("packaging/third-party-notices.template.txt",
+                "docs/compliance/THIRD-PARTY-NOTICES.txt"):
+        text = (ROOT / rel).read_text(encoding="utf-8")
+        assert "## 8. 双引擎（Node sidecar）随包组件" in text, rel
+        assert "Node.js 24.24.0" in text, rel
+        assert "runtime-node/LICENSE" in text, rel
+    notices = _load("pack_notices", "packaging/third_party_notices.py")
+    assert notices.DUAL_ENGINE_MARKERS
+
+
+def test_copy_sidecar_stages_sources_and_registration(tmp_path):
+    stage = _load("pack_stage_payload", "packaging/stage_payload.py")
+    app = tmp_path / "app"
+    app.mkdir()
+    info = stage.copy_sidecar(app, require_node_runtime=False)
+    assert info["status"] == "bundled"
+    assert info["node_pinned"] == PIN
+    assert (app / "sidecar/src/server.ts").is_file()
+    assert (app / "sidecar/package.json").is_file()
+    assert (app / "sidecar/NOTICE.md").is_file()
+    assert not list((app / "sidecar").rglob("*.test.ts")), "测试文件不入包"
+    # Payload 完整性：暂存集恰为源非测试全集（全部 sidecar TS，
+    # 含 budget-policy.ts），新核心漏入包即红（第六批 C）。
+    def relset(root):
+        return {
+            path.relative_to(root).as_posix()
+            for path in root.rglob("*")
+            if path.is_file() and not path.name.endswith(".test.ts")
+        }
+
+    assert relset(app / "sidecar") == relset(ROOT / "sidecar")
+    assert "src/budget-policy.ts" in relset(app / "sidecar")
+    assert info["sidecar_files"] == len(relset(app / "sidecar"))
+    assert (app / "packaging/dual-engine-manifest.json").is_file()
+    registration = json.loads(
+        (app / "compliance/DUAL-ENGINE-SBOM.json").read_text(
+            encoding="utf-8"))
+    assert registration["status"] == "bundled"
+    assert "sidecar/src/server.ts" in stage._INSTALL_REQUIRED_PATHS
+    assert "runtime-node/node.exe" in stage._INSTALL_REQUIRED_PATHS
+    # Eighth C: LICENSE/manifest/SBOM join the installed required
+    # list (13 -> 16, four surfaces in sync; nineteenth C
+    # go-engine binary -> 17).
+    for rel in ("runtime-node/LICENSE",
+                "packaging/dual-engine-manifest.json",
+                "compliance/DUAL-ENGINE-SBOM.json"):
+        assert rel in stage._INSTALL_REQUIRED_PATHS, rel
+    assert len(stage._INSTALL_REQUIRED_PATHS) == 19  # B09 restic 随包三件 (16->19)
+
+
+def _fake_go_pe(path):
+    import struct
+
+    header = bytearray(512)
+    header[0:2] = b"MZ"
+    struct.pack_into("<I", header, 0x3C, 0x80)
+    header[0x80:0x84] = b"PE\0\0"
+    struct.pack_into("<H", header, 0x84, 0x8664)
+    struct.pack_into("<H", header, 0x98, 0x20B)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(bytes(header) + b"\0" * (600 * 1024))
+    return path
+
+
+def test_copy_sidecar_windows_runtime_fail_closed(tmp_path):
+    stage = _load("pack_stage_payload2", "packaging/stage_payload.py")
+    app = tmp_path / "app"
+    app.mkdir()
+    # 暂存目录为空：Windows payload 口径必须中止，不出无 Node 的包
+    with pytest.raises(SystemExit, match="Node"):
+        stage.copy_sidecar(
+            app, require_node_runtime=True,
+            node_runtime_dir=tmp_path / "empty",
+            go_engine_bin=_fake_go_pe(
+                tmp_path / "bin" / "jarvis-go-engine.exe"))
+    # 非 exe 的 `node` 只能靠 --version 字符串自证（脚本可冒充钉版
+    # v24.24.0）：正式包唯一认版门是官方 node.exe SHA256，一律拒绝。
+    staging = tmp_path / "node-runtime"
+    staging.mkdir()
+    (staging / "LICENSE").write_text(_OFFICIAL_LICENSE_HEAD, encoding="utf-8")
+    if sys.platform == "win32":
+        pytest.skip("Windows 上需真 node.exe 暂存，另行真机验证")
+    (staging / "node").write_text(
+        "#!/bin/sh\necho v24.24.0\n", encoding="utf-8")
+    (staging / "node").chmod(0o755)
+    with pytest.raises(SystemExit, match="node.exe"):
+        stage.copy_sidecar(
+            app, require_node_runtime=True, node_runtime_dir=staging,
+            go_engine_bin=_fake_go_pe(
+                tmp_path / "bin" / "jarvis-go-engine.exe"))
+    assert not (app / "runtime-node/node").exists()

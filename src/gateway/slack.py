@@ -32,12 +32,13 @@ from .connection_center import get_center
 from src.integrations.base_adapter import AuthType, IntegrationConfig
 from src.integrations.slack_adapter import SlackAdapter
 
-slack_webhook_router = APIRouter(prefix="/v1/slack", tags=["slack"])
+slack_webhook_router = APIRouter(prefix="/v1/slack", tags=["slack"], deprecated=True)
 
 
 def _verifier() -> SlackAdapter:
     """只做验签/解析的适配器：不需发消息、不联网、不启用真实调用。"""
-    creds = get_center().slack_credentials()
+    from src.integrations.connect_apps import slack_account_credentials
+    creds = slack_account_credentials(get_center())
     if not creds:
         raise HTTPException(
             status_code=409,

@@ -40,6 +40,7 @@ from typing import Any, Dict, List, Optional, Sequence, Set
 from fastapi import APIRouter, Body, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 
+from src.common.hash_chain import canonical_json_text as _canonical
 from ..common.input_guard import normalize_required_name, reject_unsafe_text
 from . import org
 from .account_context import deny
@@ -73,10 +74,6 @@ def _invalid(message: str) -> HTTPException:
 
 def _not_found() -> HTTPException:
     return deny(404, "ORG_TEMPLATE_NOT_FOUND", "资源不存在或无权访问")
-
-
-def _canonical(value: Any) -> str:
-    return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
 
 
 def _canonical_hash(value: Any) -> str:
@@ -1176,6 +1173,10 @@ def apply_template(
         removed_assignments = 0
 
         if plan["mode"] == "replace":
+            # 十八批：replace 会整删任职，含调用者无权 Space 的
+            # space-bound 任职时中性 404 零副作用（org 单权威）。
+            for _item in org._load_assignments(connection, account_id):
+                org._require_assignment_space(viewer, _item)
             removed_nodes = len(org._load_nodes(connection, account_id))
             removed_assignments = len(org._load_assignments(connection, account_id))
             connection.execute("DELETE FROM org_assignments WHERE account_id = ?", (account_id,))

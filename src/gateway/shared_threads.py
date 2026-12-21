@@ -87,6 +87,26 @@ def _not_found(thread_id: str) -> HTTPException:
     )
 
 
+def _participants_space_ok(principal: str, participants,
+                           is_root: bool) -> bool:
+    """参与者 Space 成员门（十八批）：参与者含 space-bound 员工
+    时非 root 调用者须本人是该 Space 成员——祖先借下属 owner、
+    被移出成员 owner 本人不绕门（space_guard 名字解析单权威）；
+    未绑/自由文本参与者沿 E11 账号口径。"""
+    from .space_guard import agent_name_space_member_ok, principal_is_root
+
+    root = bool(is_root or principal_is_root(principal))
+    return all(agent_name_space_member_ok(principal, name, is_root=root)
+               for name in (participants or []))
+
+
+def _require_thread_space(principal: str, thread: Dict[str, Any],
+                          is_root: bool) -> None:
+    if not _participants_space_ok(
+            principal, thread.get("participants"), is_root):
+        raise _not_found(str(thread.get("thread_id") or ""))
+
+
 def _bad_request(detail: str) -> HTTPException:
     return HTTPException(status_code=400, detail=detail)
 
@@ -108,6 +128,10 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
         E11：归属写死为令牌主体（owner=principal），不采信请求体里的
         任何归属字段（请求体本无 owner 字段）。
         """
+        _principals, _is_root = _visibility(principal)
+        if not _participants_space_ok(principal, payload.bot_names,
+                                      _is_root):
+            raise _not_found("shared")
         try:
             thread = _store().create_shared_thread(
                 payload.title, payload.bot_names, owner=principal
@@ -128,6 +152,8 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
         threads = _store().list_shared_threads(
             principals, include_unassigned=is_root
         )
+        threads = [t for t in threads if _participants_space_ok(
+            principal, t.get("participants"), is_root)]
         return {"total": len(threads), "threads": threads}
 
     @router.get("/shared/{thread_id}")
@@ -145,6 +171,7 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
             )
         except ConversationStoreError:
             raise _not_found(thread_id) from None
+        _require_thread_space(principal, thread, is_root)
         return {"thread": thread}
 
     @router.post("/{thread_id}/handoff")
@@ -159,6 +186,15 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
         E11：不存在与不可见同为 404（响应同形）。
         """
         principals, is_root = _visibility(principal)
+        try:
+            _existing = _store().get_shared_thread(
+                thread_id, principals, include_unassigned=is_root)
+        except ConversationStoreError:
+            raise _not_found(thread_id) from None
+        _require_thread_space(principal, _existing, is_root)
+        if not _participants_space_ok(principal, [payload.to_bot],
+                                      is_root):
+            raise _not_found(thread_id)
         try:
             thread = _store().handoff_shared_thread(
                 thread_id, payload.to_bot, principals,
@@ -199,6 +235,15 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
         E11：不存在与不可见同为 404（响应同形）。
         """
         principals, is_root = _visibility(principal)
+        try:
+            _existing = _store().get_shared_thread(
+                thread_id, principals, include_unassigned=is_root)
+        except ConversationStoreError:
+            raise _not_found(thread_id) from None
+        _require_thread_space(principal, _existing, is_root)
+        if not _participants_space_ok(principal, [payload.bot_name],
+                                      is_root):
+            raise _not_found(thread_id)
         try:
             message = _store().append_shared_message(
                 thread_id, payload.bot_name, payload.text, principals,

@@ -11,15 +11,17 @@ the ops-console gateway.
 from __future__ import annotations
 
 import asyncio
-import json
 import logging
 import os
 import time
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
 
 from src.common.engines import data_dir
+from src.common.env_parse import env_hour
+from src.tasks.reminder_time import register_daily_job, seed_daily_job
+from src.tasks.dated_archive import DatedArchive
 
 logger = logging.getLogger("jarvis.tasks.daily_summary")
 
@@ -30,56 +32,125 @@ HOUR_ENV = "JARVIS_DAILY_SUMMARY_HOUR"
 DEFAULT_HOUR = 21
 
 
+# ---------------------------------------------------------------------------
+# Daily summary judgement adapter (dual-engine fifty-seventh A): the
+# one-day aggregation judgement lives ONLY in the TS core
+# sidecar/src/daily-summary.ts; this module keeps the data sources,
+# archive/scheduler, owner-text rendering and bot names as single
+# truth and passes typed facts only (is-target-day booleans, numeric
+# value facts, identity-encoded bot codes with sort ranks, system
+# outcome/event-type strings) -- never a bot name, item id/title,
+# audit principal or credential. Core unavailable fails closed
+# (raises); no summary verdict is fabricated and no Python fallback
+# judgement runs.
+# ---------------------------------------------------------------------------
+
+def _daily_summary_facts(ops: Any, target: str, rows: Any, events: Any,
+                         blocked_events: Any) -> Any:
+    """Shape conversion: rows/events -> typed facts, no judgement.
+
+    Returns (params, bot_names); bot names identity-encode to
+    first-appearance codes plus name sort rank, mirroring the ops
+    token-report adapter. Non-string outcome/event-type send ""
+    and a non-string blocked label sends its string form (typed
+    surface registered in the TS core header).
+    """
+    bot_codes: Dict[str, int] = {}
+    bot_names: List[str] = []
+    row_facts = []
+    for row in rows:
+        actor = row.get("actor")
+        name = str(actor) if actor else ""
+        if name not in bot_codes:
+            bot_codes[name] = len(bot_names)
+            bot_names.append(name)
+        row_facts.append({
+            "is_target": ops._row_day(row) == target,
+            "total": ops._overview_fact(row.get("total_tokens")),
+            "tokens_in": ops._overview_fact(row.get("tokens_in")),
+            "tokens_out": ops._overview_fact(row.get("tokens_out")),
+            "actor_code": bot_codes[name],
+            "actor_truthy": bool(actor),
+        })
+    bot_rank = {name: i for i, name in enumerate(sorted(bot_names))}
+    for fact in row_facts:
+        fact["actor_rank"] = bot_rank[bot_names[fact["actor_code"]]]
+    event_facts = []
+    for event in events:
+        try:
+            event_day = datetime.fromtimestamp(
+                float(event.get("timestamp")), tz=timezone.utc
+            ).date().isoformat()
+            is_target = event_day == target
+        except Exception:  # noqa: BLE001 - unparseable ts: not target day
+            is_target = False
+        outcome = event.get("outcome")
+        event_type = event.get("event_type")
+        event_facts.append({
+            "is_target": is_target,
+            "outcome": outcome if isinstance(outcome, str) else "",
+            "event_type": event_type if isinstance(event_type, str) else "",
+        })
+    blocked_initial = [
+        label if isinstance(label, str) else str(label)
+        for label in list(blocked_events or [])
+    ]
+    params = {"rows": row_facts, "events": event_facts,
+              "blocked_initial": blocked_initial}
+    return params, bot_names
+
+
 def build_daily_summary(owner: str = "", *, day: Optional[str] = None,
                         usage_rows: Optional[List[Dict[str, Any]]] = None,
                         audit_events: Optional[List[Dict[str, Any]]] = None,
                         pending: Optional[Dict[str, List[Dict[str, Any]]]] = None,
                         blocked_events: Optional[List[Dict[str, Any]]] = None) -> Dict[str, Any]:
     """Build one day's summary payload + human text. All sources are
-    injectable; defaults read the audit chain and usage ledger."""
+    injectable; defaults read the audit chain and usage ledger.
+
+    Aggregation judgement is the TS daily-summary core's alone
+    (see adapter note above); this function shapes typed facts,
+    backfills bot names, reads pending through the ops inbox
+    core, and renders the owner text from the verdict.
+    """
     from src.ai import ops_console as ops
+    from src.dual_engine.daily_summary import GLOBAL_SPACE, default_client
 
     target = day or datetime.now(timezone.utc).date().isoformat()
     rows = usage_rows if usage_rows is not None else ops._default_usage_rows()
-    day_rows = [r for r in rows if ops._row_day(r) == target]
-    tokens = sum(int(r.get("total_tokens") or (
-        int(r.get("tokens_in") or 0) + int(r.get("tokens_out") or 0))) for r in day_rows)
-    bots_worked = sorted({str(r.get("actor") or "") for r in day_rows if r.get("actor")})
     events = audit_events if audit_events is not None else ops._default_audit_events()
-    done: List[str] = []
-    blocked: List[str] = list((blocked_events or []))
-    for event in events:
-        ts = event.get("timestamp")
-        try:
-            event_day = datetime.fromtimestamp(float(ts), tz=timezone.utc).date().isoformat()
-        except Exception:  # noqa: BLE001
-            continue
-        if event_day != target or event.get("event_type") == "state_change":
-            continue
-        label = str(event.get("event_type") or "")
-        if str(event.get("outcome") or "") in ("deny", "denied", "blocked", "failure"):
-            blocked.append(label)
-        elif label and label not in done:
-            done.append(label)
+    params, bot_names = _daily_summary_facts(
+        ops, target, rows, events, blocked_events)
+    verdict = default_client().call("build", GLOBAL_SPACE, params)
+    error = verdict.get("error")
+    if error:
+        raise {"ValueError": ValueError, "TypeError": TypeError,
+               "OverflowError": OverflowError}.get(error, ValueError)(
+                   f"daily summary numeric conversion failed: {error}")
+    bots_worked = [bot_names[code] for code in verdict["worked_bot_codes"]]
+    done = list(verdict["jobs_done"])
+    blocked = list(verdict["blocked_or_tripped"])
+    tokens = ops._overview_int_from_decimal(str(verdict["tokens_used"]))
     pend = pending if pending is not None else ops._default_pending()
     pending_items = ops.inbox_view(pending=pend)["items"]
     payload: Dict[str, Any] = {
         "date": target,
         "worked_bots": bots_worked,
         "jobs_done": done,
-        "outputs": len(day_rows),
+        "outputs": verdict["outputs"],
         "tokens_used": tokens,
-        "blocked_or_tripped": sorted(set(blocked)),
+        "blocked_or_tripped": blocked,
         "pending_approvals": pending_items,
         "pending_count": len(pending_items),
     }
     ops.assert_owner_clean(payload)
     # R1 G3: the owner-facing text is a human-language summary, never a
     # machine sentence with raw audit event codes. Payload fields keep
-    # the raw codes for machines; only ``text`` is humanised.
+    # the raw codes for machines; only ``text`` is humanised (human
+    # name selection is the TS core's verdict).
     lines = [f"{target} 每日小结", ""]
     if done:
-        lines.append("今天做了：" + "、".join(_human_event_names(done, limit=10)) + "。")
+        lines.append("今天做了：" + "、".join(verdict["done_human"]) + "。")
     else:
         lines.append("今天做了：今天没有记录到完成的工作。")
     lines.append(f"产出：{payload['outputs']} 件，来自 {len(bots_worked)} 个助手。")
@@ -87,7 +158,7 @@ def build_daily_summary(owner: str = "", *, day: Optional[str] = None,
     if blocked:
         lines.append(
             "被拦下或触发保护："
-            + "、".join(_human_event_names(sorted(set(blocked)), limit=10))
+            + "、".join(verdict["blocked_human"])
             + "。"
         )
     else:
@@ -100,50 +171,6 @@ def build_daily_summary(owner: str = "", *, day: Optional[str] = None,
     return payload
 
 
-#: 审计事件码 -> 人话（每日小结专用口径；未登记的码归「其他操作」，
-#: 绝不把内部码原样写给机主看）。
-EVENT_TYPE_LABELS = {
-    "access_allowed": "放行访问",
-    "access_check": "访问检查",
-    "access_denied": "拒绝访问",
-    "authority_confirm_disabled": "关闭权限确认",
-    "authority_confirm_restored": "恢复权限确认",
-    "authority_irreversible_allowed": "放行不可逆操作",
-    "authority_mode_changed": "权限模式变更",
-    "authority_protected_path_denied": "拦截受保护路径",
-    "authority_protected_path_touched": "触碰受保护路径",
-    "automation_action": "自动操作",
-    "automation_observation": "自动观察",
-    "conditional_access": "条件放行",
-    "deferred_access": "延后放行",
-    "goal_control": "目标管理",
-    "host_command_executed": "执行主机命令",
-    "human_sovereignty_override": "机主越级处置",
-    "kernel_implementation": "内核实现变更",
-    "kernel_status": "内核状态检查",
-    "login_throttled": "登录限流",
-    "permission_check": "权限核查",
-    "phase_gate": "阶段门禁",
-    "plugin_lifecycle": "插件启停",
-    "policy_eval": "策略评估",
-    "role_grant": "授予角色",
-    "role_revoke": "收回角色",
-    "state_change": "状态变更",
-}
-
-
-def _human_event_names(codes: List[str], *, limit: int = 10) -> List[str]:
-    """Map audit event codes to human labels, deduped, order-stable."""
-    names: List[str] = []
-    for code in codes:
-        name = EVENT_TYPE_LABELS.get(str(code), "其他操作")
-        if name not in names:
-            names.append(name)
-        if len(names) >= limit:
-            break
-    return names
-
-
 def default_archive_dir() -> Path:
     raw = (os.environ.get(ARCHIVE_DIR_ENV) or "").strip()
     if raw:
@@ -151,31 +178,11 @@ def default_archive_dir() -> Path:
     return data_dir() / "daily_summaries"
 
 
-class DailySummaryArchive:
+class DailySummaryArchive(DatedArchive):
+    """日报按日存档 + 运行记录：``YYYY-MM-DD.md`` 与 ``runs.jsonl``。"""
+
     def __init__(self, root: Optional[Path] = None) -> None:
-        self.root = Path(root) if root is not None else default_archive_dir()
-
-    def save(self, date_str: str, text: str) -> Path:
-        self.root.mkdir(parents=True, exist_ok=True)
-        path = self.root / f"{date_str}.md"
-        path.write_text(text, encoding="utf-8")
-        return path
-
-    def load(self, date_str: str) -> Optional[str]:
-        path = self.root / f"{date_str}.md"
-        return path.read_text(encoding="utf-8") if path.exists() else None
-
-    def list_dates(self) -> List[str]:
-        if not self.root.exists():
-            return []
-        return sorted(p.stem for p in self.root.glob("*.md") if p.is_file())
-
-    def record_run(self, record: Dict[str, Any]) -> Path:
-        self.root.mkdir(parents=True, exist_ok=True)
-        path = self.root / "runs.jsonl"
-        with path.open("a", encoding="utf-8") as handle:
-            handle.write(json.dumps(record, ensure_ascii=False) + "\n")
-        return path
+        super().__init__(root, default_archive_dir)
 
 
 def run_daily_summary(owner: str = "", *, archive: Optional[DailySummaryArchive] = None,
@@ -203,26 +210,13 @@ def run_daily_summary(owner: str = "", *, archive: Optional[DailySummaryArchive]
 
 
 def summary_hour() -> int:
-    raw = (os.environ.get(HOUR_ENV) or "").strip()
-    try:
-        value = int(raw)
-        return value if 0 <= value <= 23 else DEFAULT_HOUR
-    except (TypeError, ValueError):
-        return DEFAULT_HOUR
+    return env_hour(HOUR_ENV, DEFAULT_HOUR)
 
 
 def next_daily_summary_run(now: Optional[datetime] = None) -> datetime:
-    from src.tasks.reminder_time import local_timezone
+    from src.tasks.reminder_time import next_local_hour_run
 
-    tz = local_timezone()
-    current = now or datetime.now(timezone.utc)
-    if current.tzinfo is None:
-        current = current.replace(tzinfo=timezone.utc)
-    current = current.astimezone(tz)
-    target = current.replace(hour=summary_hour(), minute=0, second=0, microsecond=0)
-    if target <= current:
-        target += timedelta(days=1)
-    return target
+    return next_local_hour_run(summary_hour(), now)
 
 
 def daily_summary_job_key(run_at: datetime) -> str:
@@ -246,17 +240,18 @@ async def execute_daily_summary(scheduler: Any, **payload: Any) -> Dict[str, Any
 
 
 def register_daily_summary_jobs(scheduler: Any) -> List[str]:
-    async def handler(**payload: Any) -> Dict[str, Any]:
-        return await execute_daily_summary(scheduler, **payload)
-
-    scheduler.register(DAILY_SUMMARY_JOB, handler)
-    return scheduler.registered_jobs()
+    """注册每日作业处理器（唯一判定 register_daily_job，backend-five23）；
+    只读+按日存档覆盖、聊天投递不可重复，故不标 reentrant。"""
+    return register_daily_job(scheduler, DAILY_SUMMARY_JOB, execute_daily_summary)
 
 
-def seed_daily_summary_jobs(scheduler: Any, *, now: Optional[datetime] = None) -> int:
-    run_at = next_daily_summary_run(now or scheduler.now())
-    return scheduler.enqueue(DAILY_SUMMARY_JOB, run_at=run_at,
-                             job_key=daily_summary_job_key(run_at), payload={})
+def seed_daily_summary_jobs(
+    scheduler: Any, *, now: Optional[datetime] = None
+) -> int:
+    """预约下一次每日作业（不是立刻跑）；同一天重复调用幂等。"""
+    return seed_daily_job(
+        scheduler, DAILY_SUMMARY_JOB, next_daily_summary_run,
+        daily_summary_job_key, now)
 
 
 __all__ = [

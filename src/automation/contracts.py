@@ -3,7 +3,7 @@
 本模块只定义纯数据结构与协议，不包含任何真实键鼠注入、也不依赖第三方库。
 设计约束见 ``docs/automation-design.md``（本轮地基阶段的硬性要求）：
 
-* 后端按 ``BackendKind`` 区分；本轮只实现 ``fake``。
+* 后端按 ``BackendKind`` 区分；唯一实现在 src/computer/backends。
 * 每个动作是一个 :class:`ActionRequest`，其指纹只由动作语义决定（动作名 /
   目标 / 参数 / 焦点），**不含** principal、会话或步号 —— 这些由确认票据另行绑定。
 * 观察结果 :class:`Observation` 只保留可哈希摘要所需的最小字段，绝不携带
@@ -14,9 +14,10 @@
 """
 
 from __future__ import annotations
+from src.common.hash_chain import canonical_json_text
+from functools import partial
 
 import hashlib
-import json
 import time
 from dataclasses import dataclass, field
 from enum import Enum
@@ -53,9 +54,8 @@ __all__ = [
 
 
 class BackendKind(str, Enum):
-    """自动化后端类型。``FAKE`` 是确定性假后端；``NATIVE`` 是 0.4.6 接入的
-    Windows 真后端（只做「看」和「开」，见
-    ``src/automation/backends/native_windows.py``）；其余为下一轮预留。"""
+    """自动化后端类型。``FAKE`` 仅测试注入（生产工厂拒绝）；``NATIVE``
+    是唯一 Windows 真后端（src/computer/backends/windows.py）；其余预留。"""
 
     FAKE = "fake"
     NATIVE = "native"
@@ -119,16 +119,7 @@ class ActionCapability:
         }
 
 
-def canonical_json(value: Any) -> str:
-    """稳定序列化（键排序、紧凑分隔符），用于指纹与摘要。"""
-
-    return json.dumps(
-        value,
-        ensure_ascii=False,
-        sort_keys=True,
-        separators=(",", ":"),
-        default=str,
-    )
+canonical_json = partial(canonical_json_text, default=str)
 
 
 @dataclass(frozen=True)
@@ -319,16 +310,6 @@ class AutomationBackend(Protocol):
 
 
 @dataclass(frozen=True)
-class GuardDecision:
-    """守卫判决。``allowed`` 为 False 时 ``reason`` 与 ``message`` 必须可解释。"""
-
-    allowed: bool
-    reason: str = ""
-    message: str = ""
-    detail: Mapping[str, Any] = field(default_factory=dict)
-
-
-@dataclass(frozen=True)
 class ConfirmationTicket:
     """一次性确认票据（``ticket`` 为调用方持有的随机令牌）。"""
 
@@ -402,27 +383,15 @@ class ConfirmationBroker(Protocol):
         """一次性消费票据；必须原子地校验 pending / 绑定 / 过期。"""
 
 
-#: 阈值与上限的集中定义，守卫与会话共享，避免两处漂移。
-RATE_LIMIT_MAX_ACTIONS = 30
-RATE_LIMIT_WINDOW_SECONDS = 60.0
-CONSECUTIVE_FAILURE_LIMIT = 3
 MAX_CONFIRMATION_TTL_SECONDS = 30.0
 
-FORBIDDEN_TARGET_MARKERS: Tuple[str, ...] = (
-    # 凭据 / 密码
-    "password", "passwd", "密码", "credential", "凭据",
-    # 安全界面
-    "windows security", "security center", "安全中心", "安全设置",
-    "defender", "firewall", "防火墙", "杀毒",
-    # 终端 / shell
-    "terminal", "powershell", "cmd.exe", "command prompt", "命令提示符",
-    "终端", "shell", "bash",
-    # 系统设置 / 注册表
-    "system settings", "control panel", "设置", "控制面板", "regedit", "注册表",
-    # 任务管理器
-    "task manager", "任务管理器", "taskmgr",
-    # 卸载确认
-    "uninstall", "卸载", "add or remove programs", "程序和功能",
-    # 锁屏 / 安全注意序列
-    "lock screen", "锁屏", "win+l", "ctrl+alt+del", "ctrl+alt+delete",
+# GuardDecision and the guard thresholds/markers are defined once in
+# src.computer.guard (unified guard) and re-exported here so existing
+# automation imports keep one definition, not a copy.
+from ..computer.guard import (  # noqa: E402
+    CONSECUTIVE_FAILURE_LIMIT,
+    FORBIDDEN_TARGET_MARKERS,
+    RATE_LIMIT_MAX_ACTIONS,
+    RATE_LIMIT_WINDOW_SECONDS,
+    GuardDecision,
 )

@@ -142,6 +142,11 @@ def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
 
 
 def main(argv: Optional[List[str]] = None) -> int:
+    # Windows CI stdout 是 cp1252：不先切 UTF-8，首个中文检查名 print
+    # 就 UnicodeEncodeError 崩掉整轮验收（run 50775834186）。
+    from src.common.stdio import ensure_utf8_streams
+
+    ensure_utf8_streams()
     args = parse_args(argv)
     data_root = os.path.abspath(args.data_root)
     json_report = os.path.abspath(

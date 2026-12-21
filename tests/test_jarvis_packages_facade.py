@@ -25,7 +25,7 @@ os.environ.setdefault("JRX_SECRET_KEY", "test-secret-key")
 
 # 期望映射：package -> (src 模块, 代表符号) 用于 identity 校验。
 EXPECTED = {
-    "agent": ("src.ai.agent_factory", "AgentFactory"),
+    "agent": ("src.ai.agent_bindings", "AgentMemory"),
     "analysis": ("src.ai.ada", "ComputeEngine"),
     "capability": ("src.kernels.capability", "CapabilityRegistry"),
     "context": ("src.kernels.context", "ContextKernel"),
@@ -39,14 +39,14 @@ EXPECTED = {
     "memory": ("src.kernels.memory", "MemoryKernel"),
     "network": ("src.kernels.network", "NetworkBus"),
     "observability": ("src.observability", "ObservabilityStore"),
-    "orchestration": ("src.ai.lcore", "LCore"),
-    "organization": ("src.ai.organization", "Organization"),
+    "orchestration": ("src.ai.orchestration", "TeamOrchestrator"),
+    "organization": ("src.ai.orchestration", "TeamOrchestrator"),
     "perception": ("src.ai.perception", "WorldModel"),
     "planning": ("src.kernels.execution", "PlanBuilder"),
     "policy": ("src.kernels.policy", "PolicyEngine"),
-    "realtime": ("src.ai.collaboration", "MessageBus"),
+    "realtime": ("src.kernels.event", "EventBus"),
     "resource": ("src.kernels.resource", "ResourceQuotaManager"),
-    "runtime": ("src.ai.runtime_loop", "RuntimeLoop"),
+    "runtime": ("src.ai.agent_runtime", "AgentRuntime"),
     "sandbox": ("src.ai.ada", "ComputeEngine"),
     "security": ("src.kernels.security", "SecurityEngine"),
     "task": ("src.ai.employee", "Task"),

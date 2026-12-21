@@ -73,36 +73,26 @@ acknowledged:
   # 调用”的日志配置，等于给后来者留下两个错误答案，所以删掉而不是登记。
 
 
-  - module: src.pipelines.etl
-    classification: library-staged
-    reason: >-
-      ETL pipeline (4 classes, 11 methods) with no consumer. Staged ingestion
-      capability; not on any runtime path.
+  # 注：src.pipelines.etl 已于 2026-12-19 删除（后端融合八批分片A，十查：
+  # 动态反射/配置/插件/事件/路由/迁移/外部兼容/Worker/定时/构建全树
+  # git grep 零消费；src/pipelines/__init__ 未导出，唯一外部提及是
+  # examples/advanced/pipeline_orchestration.py 的失效导入
+  # ai.pipelines.etl（该模块不存在、符号未用），一并移除。活管道面是
+  # src/pipelines/{base,builder,sources,transforms,sinks,...}。
 
-
-
-  - module: src.plugins.plugin_manager
-    classification: library-staged
-    reason: >-
-      Plugin manager with container-sandbox integration notes. No consumer; the
-      live plugin authority is src/kernels/plugin.
+  # 注：src.plugins.plugin_manager 已于 2026-12-19 删除（后端融合七批分片D）：
+  # 无消费方的占位沙箱链（models.py gVisor/Kata 占位后端）随之删除。活插件面：
+  # src/kernels/plugin（权限域）、gateway/plugins /v1/plugins（内核 builtin）、
+  # gateway/external_plugins /v1/external-plugins（per-Space）、sandbox/backends/ 真后端。
 
   # --- tooling and non-runtime artifacts ------------------------------------
 
-  - module: src.infra.infra_charts
-    classification: infra-artifact
-    reason: >-
-      Emits Helm chart text; it is a generator of non-runtime artifacts, not
-      application code. The only textual match is inside the module itself.
-
-  - module: src.common.test_env_compat
-    classification: tooling
-    reason: >-
-      pytest test module deliberately placed under src/common/ (its docstring:
-      tests/ was outside the rename worker's shard, so the test lives here and
-      is run explicitly by path: pytest src/common/test_env_compat.py). It is
-      never imported; its only textual match is its own docstring. Verifies
-      new-name-preferred / legacy-name-fallback for common.env_compat.
+  # 注：src.infra.infra_charts 已于 2026-12-19 删除（八批分片A，十查全树
+  # 零消费）：纯 Helm/GitOps 文本字典，仓库无 charts/（check_docs_commands
+  # 明示 Helm 属外部部署模型、未包含），组件名（message-bus/model-registry）
+  # 为已删架构。src.common.test_env_compat 同批删除：9 测试中 7 个与
+  # tests/test_jarvis_legacy_env_compat.py 重复，独有 2 个 POSIX 目录回退
+  # 测试已并入该文件，覆盖不丢、不双写。
 
   # --- legacy ---------------------------------------------------------------
   # 2026-11-12 (jarvis-0.4.4 减法组)：src.adapters.observability.opentelemetry_adapter
@@ -139,19 +129,32 @@ acknowledged:
   # JARVIS_EMAIL_RULES_ENABLED 默认关。模块已被 src/tasks 引用，按本
   # 文件顶部契约从 acknowledged 移除；此处仅留历史说明。
 
-  # --- 2026-12-18 upgrade line B: release tooling library, test-consumed ---
-  - module: src.upgrade.compat_matrix
-    classification: library-staged
-    reason: >-
-      Compatibility-matrix renderer for the release eight-piece set
-      (upgrade line B, 2026-12-18). Consumed by
-      tests/test_upgrade_migration_compat_release.py via file load and by
-      release packaging; no runtime import path yet.
+  # --- 2026-12-19 backend-five9 shard A: last 3 registered orphans cleared --
+  # src.upgrade.compat_matrix + src.upgrade.release_record WIRED into the
+  # existing sole upgrade CLI (src/upgrade/cli.py): `python -m src.upgrade
+  # compat-matrix [--out PATH]` validates and emits the eight-piece compat
+  # snapshot; `python -m src.upgrade release-record --record RECORD.json
+  # [--previous-version X.Y.Z]` fail-closed validates semver / 12-item
+  # acceptance / eight pieces / tag consistency. No longer orphans.
+  # src.computer.terminal.detection.deny_projection DELETED: ten-check
+  # zero consumers; approvals.deny glob config does not exist and
+  # host_command command_glob is retired (program/subcommands/arg_patterns
+  # is the sole shape, src/ai/host_command/allowlist.py), so the registered
+  # clearance condition (a glob matcher landing) conflicts with the sole
+  # approval authority -- the config shape stands rejected. Hermes SBOM
+  # entry removed in the same change (22 detection modules remain).
+  # acknowledged is now empty: every src/ module has a consumer.
 
-  - module: src.upgrade.release_record
-    classification: library-staged
-    reason: >-
-      Release-record/acceptance gate for the release eight-piece set
-      (upgrade line B, 2026-12-18). Consumed by
-      tests/test_upgrade_migration_compat_release.py via file load and by
-      release packaging; no runtime import path yet.
+  # 注：src.gateway.validation / src.pipelines.parser /
+  # src.performance.benchmarks 已于 2026-12-19 删除（后端融合十批分片D，
+  # 十查全树零消费、符号零引用；此前靠扫描器短名碰撞糊过门禁，见
+  # docs/known-gaps.md §7 关闭注）。活面：请求校验=各网关路由 pydantic
+  # 模型，文档解析=知识库入库链，基准=src/evaluation/benchmark_runner。
+
+  # 注：src.integrations.openclaw.balanced_json 已于 2026-12-19 删除
+  # （后端融合十一批分片D，owner-line delete-or-rewire 裁定为删）：
+  # 唯一消费方 src/ai/planner/parser.py 已在三批删除，十查（动态
+  # 导入/反射/配置/插件/事件/路由/迁移/外部/Worker/构建）生产零
+  # 消费，仅自家测试+包内再导出+合规登记；SBOM 条目同批移除。
+  # 活面：LLM 输出 JSON 提取唯一权威
+  # src/ai/llm_support.parse_json_payload。

@@ -148,7 +148,7 @@ def main() -> int:
         artifact_hashes = file_hashes(artifacts)
         employee_file = a.data_dir / "workspace" / "jarvis_employees.json"
         # 顺带记录导出前主账号模型状态，用来区分"迁移坏了"和"本来就要重填"。
-        status_a, models_a = base.request("GET", a.base + "/v1/models", token=tokens_a["root"])
+        status_a, models_a = base.request("GET", a.base + "/api/v2/model-hub/catalog", token=tokens_a["root"])
         model_status_before = (models_a.get("models") or [{}])[0].get("api_key_status")
         data_bytes = sum(
             path.stat().st_size for path in a.data_dir.rglob("*") if path.is_file()
@@ -234,14 +234,14 @@ def main() -> int:
               f"{before_member['employees']} {before_member['goals']} -> "
               f"{after_member['employees']} {after_member['goals']}")
 
-        status, models = base.request("GET", b.base + "/v1/models", token=root)
+        status, models = base.request("GET", b.base + "/api/v2/model-hub/catalog", token=root)
         rows = models.get("models") or []
         check("恢复后主账号模型 Key 可直接使用",
               status == 200 and bool(rows)
               and rows[0].get("api_key_status") == model_status_before
               and rows[0].get("api_key_set") is True,
               f"导出前={model_status_before} 恢复后={rows[0].get('api_key_status')}")
-        status, member_models = base.request("GET", b.base + "/v1/models", token=member)
+        status, member_models = base.request("GET", b.base + "/api/v2/model-hub/catalog", token=member)
         check("恢复后成员模型 Key 也在",
               status == 200 and len(member_models.get("models") or []) == 1,
               f"{status} {member_models}")

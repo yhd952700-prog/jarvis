@@ -5,7 +5,8 @@
 保留边界 payment/purchase/contract/spending/credential 始终须批、
 审批人只能是 Hughes，auto_all（全部开放）与逐项 rules 都不能放宽。
 一键全部开放只授予当前可用能力（unconnected 不计入、不伪装），
-须确认范围后生效，可即时撤销/暂停，全部变更写审计并镜像 RBAC。
+须确认范围后生效，可即时撤销/暂停，全部变更写审计。
+本服务是权限唯一写面（B-05：旧 RBAC 镜像双写已归零删除）。
 """
 
 from __future__ import annotations
@@ -59,6 +60,8 @@ from src.common.reserved_boundary import (  # noqa: E402
     RESERVED_OPERATIONS,
     reserved_operation_in,
 )
+from src.common.require_agent import RequireAgentMixin  # noqa: E402
+from src.common.state_audit import emit_avatar_event_safe  # noqa: E402
 
 RISKY_OPERATIONS = {"delete", "deploy", "publish", "send_email", "send_message",
                     "exec_command", "install_software", "export", "upload"}
@@ -68,10 +71,19 @@ RISKY_OPERATIONS = {"delete", "deploy", "publish", "send_email", "send_message",
 SENSITIVE_OPERATIONS = {"publish", "send_email", "send_message",
                         "external_send", "send", "post"}
 
-# 设置·权限审批四档（定版文案，不改名）：档位本身后端持久化，
-# 执行语义映射到既有 approval_mode；敏感类与保留边界恒先问，
-# 故后三档对普通/高风险操作同为 auto_all，区别在档位记录与
-# 购买始终问的明示语义（保留边界本就恒 Hughes）。
+# 设置·权限审批四档（定版文案，不改名）：档位本身后端持久化。
+# B-06 后三档语义分开（evaluate 按档位真判定，不再同映射 auto_all）：
+# * ask_first 先询问：高风险操作先问（ask_risky），安全操作自动；
+# * run_all 全部运行：自动运行，仅不可逆的 delete/deploy 仍确认，
+#   逐项 ask 规则仍生效；
+# * purchase_always 购买始终问：仅购买/保留边界先问（delete 等
+#   高风险自动），逐项 ask 规则仍生效；
+# * never_ask 从不询问：仅保留边界先问，逐项 ask 规则被档位覆盖
+#   （deny 规则仍阻断，不被覆盖）。
+# 四档共同底线（fail-closed，不可放宽）：保留边界（付款/购买/合同/
+# 支出/API Key）与敏感第六类（对外发送/发布）恒先问，deny 恒阻断。
+# APPROVAL_TIER_MODES 只作存量 approval_mode 列的兼容映射（旧读面/
+# 无档位路径），有档位时 evaluate 以档位语义为准。
 APPROVAL_TIERS = ("ask_first", "run_all", "never_ask", "purchase_always")
 APPROVAL_TIER_LABELS = {"ask_first": "先询问", "run_all": "全部运行",
                         "never_ask": "从不询问",
@@ -79,6 +91,14 @@ APPROVAL_TIER_LABELS = {"ask_first": "先询问", "run_all": "全部运行",
 APPROVAL_TIER_MODES = {"ask_first": "ask_risky", "run_all": "auto_all",
                        "never_ask": "auto_all",
                        "purchase_always": "auto_all"}
+# run_all 仍确认的不可逆操作（删除/部署：批错无法撤回）。
+TIER_RUN_ALL_CONFIRM_OPERATIONS = {"delete", "deploy"}
+APPROVAL_TIER_SEMANTICS = {
+    "ask_first": "高风险操作先询问，安全操作自动；敏感类与保留边界恒问",
+    "run_all": "自动运行，仅删除/部署仍确认；敏感类与保留边界恒问",
+    "never_ask": "从不询问（逐项请示规则被覆盖）；敏感类与保留边界恒问",
+    "purchase_always": "仅购买始终问，其余自动；敏感类与保留边界恒问",
+}
 
 
 def union_operation(operation_type: Optional[str],
@@ -93,6 +113,7 @@ def union_operation(operation_type: Optional[str],
     if hit:
         return hit
     return normalize_operation(operation_type or action)
+
 
 APPROVAL_MODES = ("ask_all", "ask_risky", "auto_all")
 PERMISSION_MODES = ("inherit_global", "all_open", "readonly", "custom", "template")
@@ -180,10 +201,11 @@ def validate_rules(rules: Any) -> Dict[str, str]:
     return out
 
 
-class PermissionCenterService:
+class PermissionCenterService(RequireAgentMixin):
+    _agent_not_found_error = NotFoundError
+
     def __init__(self, store: Optional[PermissionCenterStore] = None,
                  availability: Optional[Dict[str, bool]] = None,
-                 rbac_manager: Any = None,
                  push_notifier: Optional[Callable[[Dict[str, Any]], None]] = None,
                  agent_exists: Optional[Callable[[str], bool]] = None,
                  ) -> None:
@@ -199,7 +221,6 @@ class PermissionCenterService:
             for cat, ok in availability.items():
                 if cat in self.availability:
                     self.availability[cat] = bool(ok)
-        self._rbac = rbac_manager
         self._push_notifier = push_notifier
 
     # -- helpers ------------------------------------------------------------
@@ -211,18 +232,6 @@ class PermissionCenterService:
         if self._agent_exists is not None:
             return bool(self._agent_exists(value))
         return default_agent_exists(value)
-
-    def _require_agent(self, agent_id: str) -> str:
-        """写入前校验员工存在，不存在抛 agent_not_found（404）。"""
-        from src.workbench.agent_registry import (
-            AgentNotFoundError,
-            require_agent,
-        )
-
-        try:
-            return require_agent(agent_id, self._agent_exists)
-        except AgentNotFoundError as exc:
-            raise NotFoundError(str(exc), code=exc.code) from exc
 
     def configuration_state(self, agent_id: str) -> Dict[str, bool]:
         """双轴各自是否已配置（Runtime 兼容语义判据，W1）。
@@ -260,17 +269,6 @@ class PermissionCenterService:
 
     def is_configured(self, agent_id: str) -> bool:
         return self.configuration_state(agent_id)["configured"]
-
-    @staticmethod
-    def _emit_avatar(agent_id: str, event_type: str,
-                     payload: Optional[Dict[str, Any]] = None) -> None:
-        """真实状态事件进 11 状态引擎（暂停/审批）；失败不阻断业务。"""
-        try:
-            from src.avatar_state_adapters import emit_runtime_event
-
-            emit_runtime_event(agent_id, event_type, payload=payload)
-        except Exception:  # noqa: BLE001 - 状态表演不拖垮权限业务
-            pass
 
     @staticmethod
     def _resolve_actor(actor: Optional[str]) -> str:
@@ -319,31 +317,6 @@ class PermissionCenterService:
                             and self.availability.get(cat, True) else "denied")
                       for act in acts}
                 for cat, acts in CATEGORIES.items()}
-
-    def _mirror_rbac(self, agent_id: str, grants: Dict[str, Dict[str, str]]) -> None:
-        """把逐项授权镜像到现有 RBAC（user 直接权限），供旧路径 check_access。"""
-        try:
-            from src.security.rbac import Permission, PermissionAction, ResourceType
-            mgr = self._rbac
-            if mgr is None:
-                from src.security.rbac import get_rbac_manager
-                mgr = get_rbac_manager()
-            mgr.revoke_permissions_from_user(agent_id)
-            perms = []
-            for cat, acts in grants.items():
-                if not self.availability.get(cat, True):
-                    continue
-                for act, state in acts.items():
-                    if state == "granted":
-                        perms.append(Permission(
-                            resource_type=ResourceType.TOOL,
-                            action=PermissionAction.EXECUTE,
-                            target=f"{cat}:{act}"))
-            if perms:
-                mgr.assign_permissions_to_user(agent_id, perms)
-        except Exception:
-            # RBAC 镜像失败不阻断权限中心本身，但记审计如实暴露
-            self._audit("system", agent_id, "rbac_mirror_failed", {})
 
     # -- profiles / policies CRUD --------------------------------------------
     def create_profile(self, name: str, grants: Any = None,
@@ -460,6 +433,8 @@ class PermissionCenterService:
             # approval_tier_set=False 供前端迁移旧本地偏好判据。
             "approval_tier": tier or "ask_first",
             "approval_tier_label": APPROVAL_TIER_LABELS[tier or "ask_first"],
+            "approval_tier_semantics": APPROVAL_TIER_SEMANTICS[
+                tier or "ask_first"],
             "approval_tier_set": tier is not None,
             "approval_rules": g.get("approval_rules", {}),
             "counts": self._count_granted(grants),
@@ -583,7 +558,6 @@ class PermissionCenterService:
         }
         self.store.upsert_agent_permission(row)
         resolved = self._resolve_grants(row)
-        self._mirror_rbac(agent_id, resolved)
         self._audit(actor, agent_id, "permission_set",
                     {"mode": mode, "profile_id": profile_id,
                      "counts": self._count_granted(resolved)})
@@ -633,7 +607,6 @@ class PermissionCenterService:
             "updated_at": utc_now_iso(),
         }
         self.store.upsert_agent_permission(row)
-        self._mirror_rbac(agent_id, empty_grants())
         self._audit(actor, agent_id, "permission_revoke_all", {})
         return self.get_agent_permission(agent_id)
 
@@ -652,7 +625,7 @@ class PermissionCenterService:
         self._audit(actor, agent_id,
                     "agent_paused" if paused else "agent_resumed", {})
         # 真实暂停/恢复源 -> 11 状态 paused（W1 接通）。
-        self._emit_avatar(
+        emit_avatar_event_safe(
             agent_id, "agent.paused" if paused else "agent.resumed",
             {"source": "permission_center.set_paused"})
         return self.get_agent_permission(agent_id)
@@ -786,10 +759,22 @@ class PermissionCenterService:
             approval_reason = f"审批策略禁止操作 {op}"
             reason = approval_reason
         elif op in SENSITIVE_OPERATIONS or action in SENSITIVE_OPERATIONS:
-            # 敏感第六类恒先问：档位 auto_all 与存量 rules auto
+            # 敏感第六类恒先问：任何档位与存量 rules auto
             # 都不得放行（写入侧已拒 auto，此处防存量绕过）。
             requires_approval = True
             approval_reason = "敏感类（对外发送/发布），始终须先批准"
+        elif approval.get("tier") == "never_ask":
+            # 从不询问：逐项 ask 规则被档位覆盖（deny 已在上方阻断，
+            # 保留/敏感已在上方恒问，本分支只剩普通/高风险操作）。
+            requires_approval = False
+            approval_reason = None
+        elif approval.get("tier") == "run_all" and (
+                op in TIER_RUN_ALL_CONFIRM_OPERATIONS
+                or action in TIER_RUN_ALL_CONFIRM_OPERATIONS):
+            # 全部运行：仅不可逆的 delete/deploy 仍确认，档位确认
+            # 优先于逐项 auto 规则（fail-closed）。
+            requires_approval = True
+            approval_reason = "审批档位「全部运行」：删除/部署仍须确认"
         elif rule == "ask":
             requires_approval = True
             approval_reason = f"审批策略要求请示操作 {op}"
@@ -834,11 +819,16 @@ class PermissionCenterService:
                      "allowed": allowed, "requires_approval": bool(requires_approval),
                      "capability_state": capability_state, "reserved": reserved})
         if create_request and allowed and requires_approval:
+            # PC B2 裁定（backend-five16 分片 C）：透传 resource。
+            # 静默丢弃会把资源绑单降格为通用单（批准可被通用
+            # 消费偷走）；space 不在此解析，由 create_approval_
+            # request 的 B1 单点回填（resolve_bot_space）决定，
+            # 消费面 resource+space 全等匹配不变。
             req = self.create_approval_request(
                 agent_id=agent_id, category=category, action=action,
                 operation_type=op, session_id=session_id,
                 title=title or f"{CATEGORY_LABELS[category]}.{action} 待审批",
-                detail=approval_reason or "",
+                detail=approval_reason or "", resource=resource,
                 actor=actor or f"bot:{agent_id}")
             result["approval_request"] = req
         return result
@@ -860,6 +850,28 @@ class PermissionCenterService:
         op = union_operation(operation_type, action)
         expires = (datetime.now(timezone.utc)
                    + timedelta(seconds=max(60, timeout_seconds))).isoformat()
+        # Space 写回填（backend-five6 分片 D）：调用方未指定 space_id
+        # （None）时按服务端 bot 绑定解析（resolve_bot_space 唯一
+        # 绑定真相），通用单不再恒 NULL-space 对成员不可见；显式
+        # "" 是 global_legacy 意图不改写；无绑定解析为 None 时保持
+        # 旧标记（resource 绑单 ""、通用单 None），不伪造归属。
+        # resource 绑单消费按 space 全等匹配：vault 等调用方显式
+        # 传 space 不受影响，未指定者回填为 bot 本 Space 与消费面
+        # effective_space 同源。
+        resolved_space = space_id
+        if resolved_space is None:
+            try:
+                from src.company_space import resolve_bot_space
+
+                resolved_space = resolve_bot_space(agent_id)
+            except Exception:  # noqa: BLE001 - 解析不可用不伪造归属
+                resolved_space = None
+        if resolved_space:
+            stored_space: Optional[str] = str(resolved_space)
+        elif resource:
+            stored_space = ""
+        else:
+            stored_space = None
         row = self.store.insert_request({
             "request_id": _uuid(), "agent_id": agent_id, "session_id": session_id,
             "category": category, "action": action, "operation_type": op,
@@ -867,7 +879,7 @@ class PermissionCenterService:
             "reserved": op in RESERVED_OPERATIONS,
             "created_at": utc_now_iso(), "expires_at": expires,
             "resource": resource or None,
-            "space_id": (space_id or "") if resource else None,
+            "space_id": stored_space,
             # P1 参数绑定：args 给定时指纹+脱敏目标摘要入单，
             # 消费须同参；未给 args 的存量路径（vault 资源绑单
             # 等）指纹为空，只被未绑参消费匹配。
@@ -880,6 +892,7 @@ class PermissionCenterService:
                     {"request_id": row["request_id"], "operation_type": op,
                      "reserved": row["reserved"],
                      "resource": row.get("resource"),
+                     "space_id": row.get("space_id"),
                      "args_fingerprint": row.get("args_fingerprint"),
                      "target_summary": row.get("target_summary")})
         if self._push_notifier is not None:
@@ -888,10 +901,10 @@ class PermissionCenterService:
             except Exception:
                 pass  # 推送 best-effort，不阻断审批创建（同 approval_push 口径）
         # 真实审批源 -> 11 状态 awaiting_approval（W1 接通）。
-        self._emit_avatar(agent_id, "approval.requested",
-                          {"source": "permission_center.approval_request",
-                           "request_id": row["request_id"],
-                           "operation_type": op})
+        emit_avatar_event_safe(agent_id, "approval.requested",
+                               {"source": "permission_center.approval_request",
+                                "request_id": row["request_id"],
+                                "operation_type": op})
         return self._request_view(row)
 
     @staticmethod
@@ -951,7 +964,7 @@ class PermissionCenterService:
                     {"request_id": request_id,
                      "operation_type": row["operation_type"],
                      "reserved": row["reserved"]})
-        self._emit_avatar(
+        emit_avatar_event_safe(
             row["agent_id"],
             "approval.granted" if approve else "approval.rejected",
             {"source": "permission_center.approval_decision",

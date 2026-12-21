@@ -26,7 +26,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 
 from .account_context import AccountContext, require_account_principal
-from .space_guard import effective_space_scope
+from .space_guard import effective_space_scope, require_owner_admin
 from src.integrations.connections import connection_status, connection_statuses
 from src.integrations.github_digest import github_digest
 from src.integrations.google_workspace import (
@@ -50,6 +50,30 @@ def _visible_accounts(context: AccountContext) -> list:
 
 def _draft_store() -> TaskDraftStore:
     return TaskDraftStore()
+
+
+def _require_send_approval(approval_id: Optional[str], operation: str) -> None:
+    """对外发送恒审批（CAP-02，与 Slack 同口径）：无单/未批 403 零发送。"""
+    from src.integrations.approval_gate import (
+        ApprovalRequiredError,
+        default_gate,
+    )
+
+    if not approval_id:
+        raise HTTPException(
+            status_code=403,
+            detail={
+                "code": "approval_required",
+                "message": "对外发送是写操作：须带一张已批准的审批单号（approval_id），没批就发不出去。",
+            },
+        )
+    try:
+        default_gate().require(operation, approval_id)
+    except ApprovalRequiredError as exc:
+        raise HTTPException(
+            status_code=403,
+            detail={"code": "approval_required", "message": str(exc)},
+        ) from exc
 
 
 def _not_configured(exc: Exception) -> HTTPException:
@@ -82,6 +106,7 @@ def get_connection(platform: str) -> Dict[str, Any]:
 class GmailSyncIn(BaseModel):
     max_results: int = Field(default=10, ge=1, le=50)
     rules: Optional[List[Dict[str, Any]]] = None
+    space_id: Optional[str] = Field(default=None, max_length=200)
 
 
 @router.post("/gmail/sync")
@@ -90,8 +115,9 @@ def sync_gmail(
     context: AccountContext = Depends(require_account_principal),
 ) -> Dict[str, Any]:
     """读未读邮件 → 按规则记待办草稿（只记草稿，不建任务、不回信、不动原邮件）。"""
+    eff_space = effective_space_scope(context, body.space_id)
     try:
-        client = GmailClient()
+        client = GmailClient(space_id=eff_space)
     except NotConfiguredError as exc:
         raise _not_configured(exc) from exc
     try:
@@ -128,6 +154,8 @@ class GmailSendIn(BaseModel):
     to: str = Field(..., min_length=1, max_length=200)
     subject: str = Field(..., min_length=1, max_length=200)
     body: str = Field(..., min_length=1, max_length=20000)
+    space_id: Optional[str] = Field(default=None, max_length=200)
+    approval_id: Optional[str] = Field(default=None, max_length=200)
 
 
 @router.post("/gmail/send")
@@ -135,11 +163,13 @@ def send_gmail(
     body: GmailSendIn,
     context: AccountContext = Depends(require_account_principal),
 ) -> Dict[str, Any]:
-    """发一封邮件（Gmail 官方 API；没配 Google 账号时 409）。"""
+    """发一封邮件（Gmail 官方 API；没配 409；对外发送恒审批 403）。"""
+    eff_space = effective_space_scope(context, body.space_id)
     try:
-        client = GmailClient()
+        client = GmailClient(space_id=eff_space)
     except NotConfiguredError as exc:
         raise _not_configured(exc) from exc
+    _require_send_approval(body.approval_id, "connections.gmail.send")
     try:
         return client.send_message(body.to, body.subject, body.body)
     except Exception as exc:  # noqa: BLE001
@@ -205,11 +235,13 @@ def dismiss_gmail_draft(
 def list_google_events(
     time_min: str = "",
     time_max: str = "",
+    space_id: Optional[str] = Query(default=None, max_length=200),
     context: AccountContext = Depends(require_account_principal),
 ) -> Dict[str, Any]:
     """读 Google 日历上的日程（没配 Google 账号时 409）。"""
+    eff_space = effective_space_scope(context, space_id)
     try:
-        client = GoogleCalendarClient()
+        client = GoogleCalendarClient(space_id=eff_space)
     except NotConfiguredError as exc:
         raise _not_configured(exc) from exc
     try:
@@ -225,6 +257,7 @@ class GoogleEventIn(BaseModel):
     end: str = Field(default="", max_length=100)
     location: str = Field(default="", max_length=200)
     description: str = Field(default="", max_length=2000)
+    space_id: Optional[str] = Field(default=None, max_length=200)
 
 
 @router.post("/calendar/google/events", status_code=201)
@@ -233,8 +266,9 @@ def create_google_event(
     context: AccountContext = Depends(require_account_principal),
 ) -> Dict[str, Any]:
     """在 Google 日历上新建日程（官方 API；没配账号时 409）。"""
+    eff_space = effective_space_scope(context, body.space_id)
     try:
-        client = GoogleCalendarClient()
+        client = GoogleCalendarClient(space_id=eff_space)
     except NotConfiguredError as exc:
         raise _not_configured(exc) from exc
     try:
@@ -251,6 +285,7 @@ class GoogleEventPatch(BaseModel):
     end: Optional[str] = Field(default=None, max_length=100)
     location: Optional[str] = Field(default=None, max_length=200)
     description: Optional[str] = Field(default=None, max_length=2000)
+    space_id: Optional[str] = Field(default=None, max_length=200)
 
 
 @router.patch("/calendar/google/events/{event_id}")
@@ -260,11 +295,13 @@ def update_google_event(
     context: AccountContext = Depends(require_account_principal),
 ) -> Dict[str, Any]:
     """改期/改 Google 日程（只传要改的字段；没配账号时 409）。"""
+    eff_space = effective_space_scope(context, body.space_id)
     try:
-        client = GoogleCalendarClient()
+        client = GoogleCalendarClient(space_id=eff_space)
     except NotConfiguredError as exc:
         raise _not_configured(exc) from exc
-    fields = {k: v for k, v in body.model_dump(exclude_unset=True).items() if v is not None}
+    fields = {k: v for k, v in body.model_dump(exclude_unset=True).items()
+              if v is not None and k != "space_id"}
     if not fields:
         raise HTTPException(status_code=400, detail="没给要改的字段")
     try:
@@ -276,11 +313,13 @@ def update_google_event(
 @router.delete("/calendar/google/events/{event_id}")
 def delete_google_event(
     event_id: str,
+    space_id: Optional[str] = Query(default=None, max_length=200),
     context: AccountContext = Depends(require_account_principal),
 ) -> Dict[str, Any]:
     """删 Google 日程（官方 API；没配账号时 409；没有这条时 404）。"""
+    eff_space = effective_space_scope(context, space_id)
     try:
-        client = GoogleCalendarClient()
+        client = GoogleCalendarClient(space_id=eff_space)
     except NotConfiguredError as exc:
         raise _not_configured(exc) from exc
     try:
@@ -295,6 +334,7 @@ def delete_google_event(
 class GoogleImportIn(BaseModel):
     time_min: str = Field(default="", max_length=100)
     time_max: str = Field(default="", max_length=100)
+    space_id: Optional[str] = Field(default=None, max_length=200)
 
 
 @router.post("/calendar/google/import")
@@ -305,8 +345,9 @@ def import_google_calendar(
     """把 Google 日历同步进本机日历（单向拉取、按 Google 事件 id 去重；本机改的不回写）。"""
     from src.calendar_ledger.calendar_store import CalendarStore
 
+    eff_space = effective_space_scope(context, body.space_id)
     try:
-        client = GoogleCalendarClient()
+        client = GoogleCalendarClient(space_id=eff_space)
     except NotConfiguredError as exc:
         raise _not_configured(exc) from exc
     try:
@@ -439,6 +480,7 @@ class WhatsAppSendIn(BaseModel):
     to: str = Field(..., min_length=1, max_length=100)
     text: str = Field(..., min_length=1, max_length=4000)
     within_24h_window: bool = Field(default=True)
+    approval_id: Optional[str] = Field(default=None, max_length=200)
 
 
 @router.post("/whatsapp/send")
@@ -449,8 +491,11 @@ def send_whatsapp(
     """给 WhatsApp 发消息（Twilio 官方 API）。
 
     24 小时窗口外且没配模板 SID 时返回 ``sent: false`` +
-    ``reason: template_required``（不假装发了）。
+    ``reason: template_required``（不假装发了）。env 全局通道、
+    无可绑 Space 的中心条目：仅 owner 本人可发，成员不得以
+    owner 身份发送（fail-closed）。
     """
+    require_owner_admin(context)
     from src.ai.channels import ChannelNotConfiguredError, is_configured
 
     if not is_configured("whatsapp"):
@@ -461,6 +506,7 @@ def send_whatsapp(
                 "message": "WhatsApp 还没接通：请先按设置 → 连接里的步骤配好 Twilio 账号信息。",
             },
         )
+    _require_send_approval(body.approval_id, "connections.whatsapp.send")
     try:
         result = send_whatsapp_message(
             body.to, body.text, within_24h_window=body.within_24h_window

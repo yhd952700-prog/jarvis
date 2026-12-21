@@ -233,6 +233,8 @@ class PagerDutyAdapter(BaseIntegrationAdapter):
     - Incident notes
     """
 
+    _repr_extras = (('user', '_user_name'),)
+
     def __init__(self, config: IntegrationConfig):
         if config.auth_type == AuthType.NONE:
             config.auth_type = AuthType.API_KEY
@@ -273,19 +275,8 @@ class PagerDutyAdapter(BaseIntegrationAdapter):
             self._status = ConnectionStatus.ERROR
             raise self._handle_error(f"Connection error: {e}")
 
-    def disconnect(self) -> bool:
-        self._status = ConnectionStatus.DISCONNECTED
-        self._user_id = None
-        self._user_name = None
-        self._user_email = None
-        self._cached_incidents = {}
-        self._cached_services = {}
-        self._session = None
-        self._logger.info("Disconnected from PagerDuty")
-        return True
-
-    def is_connected(self) -> bool:
-        return self._status == ConnectionStatus.CONNECTED
+    _disconnect_label = 'PagerDuty'
+    _disconnect_resets = {"_user_id": None, "_user_name": None, "_user_email": None, "_cached_incidents": dict, "_cached_services": dict, "_session": None}
 
     def get_status(self) -> IntegrationStatus:
         return self._build_status({
@@ -296,14 +287,8 @@ class PagerDutyAdapter(BaseIntegrationAdapter):
             "cached_services": len(self._cached_services),
         })
 
-    def test_connection(self) -> bool:
-        try:
-            if not self.is_connected():
-                return False
-            result = self._api_call("users/me")
-            return "user" in result
-        except Exception:
-            return False
+    _probe_args = ('users/me',)
+    _probe_key = 'user'
 
     # ------------------------------------------------------------------
     # Incidents
@@ -1162,10 +1147,3 @@ class PagerDutyAdapter(BaseIntegrationAdapter):
             raise
         except Exception as e:
             raise self._handle_error(f"Request error: {e}")
-
-    def __repr__(self) -> str:
-        return (
-            f"<PagerDutyAdapter name={self.config.name} "
-            f"status={self._status.value} "
-            f"user={self._user_name or 'unknown'}>"
-        )

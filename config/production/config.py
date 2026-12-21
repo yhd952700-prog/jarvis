@@ -60,9 +60,6 @@ class SecurityConfig:
     encryption_master_key: Optional[str] = None
     encryption_algorithm: str = "AES-256-GCM"
     
-    # RBAC
-    rbac_storage_path: str = "data/security/rbac.json"
-    
     # TLS/mTLS
     tls_enabled: bool = True
     tls_cert_path: str = "certs/server.crt"
@@ -104,7 +101,6 @@ class ObservabilityConfig:
 class PluginConfig:
     """Plugin system configuration."""
     plugins_dir: str = "src/plugins"
-    marketplace_enabled: bool = True
     auto_start_plugins: bool = True
     sandbox_enabled: bool = True
     sandbox_memory_limit_mb: int = 512

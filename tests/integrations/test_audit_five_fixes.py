@@ -115,7 +115,7 @@ def test_draft_chain_on_by_default_independent_of_hermes_flag(monkeypatch):
     from src.integrations.hermes.skill_draft import skill_draft_enabled
 
     assert chain_enabled() is True  # 草稿链常开
-    assert skill_draft_enabled() is False  # Hermes flag only gates preview
+    assert skill_draft_enabled() is True  # Hermes flag default ON (2026-12-19)
 
     class _Store:
         def list_records(self):
@@ -200,7 +200,7 @@ def test_email_policy_import_failure_degrades_unchecked(monkeypatch):
 
 
 def test_reset_refused_routes_requires_flag(monkeypatch):
-    monkeypatch.delenv(ADMIN_ENV, raising=False)
+    monkeypatch.setenv(ADMIN_ENV, "0")  # default ON since 2026-12-19
     with pytest.raises(OpenMausBotAdminScopeDisabled):
         reset_refused_routes()
 

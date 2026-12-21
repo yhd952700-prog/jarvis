@@ -1,0 +1,4608 @@
+"""四安装面一致性（第二十四批 C）：ISS 已闭的覆盖残留/卸载残留/目录护栏，
+NSI 与 zip PS1 面必须同口径，否则换安装面升级即残留混跑、卸载留自启。
+
+* 覆盖升级静态清根集：ISS [InstallDelete] = NSI 清根 = PS1 清根
+  （console/assets 旧哈希、ui2-workbench 旧件、config 旧配置、
+  双引擎三根）；只清双引擎三根时旧前端/config 残留与新版混跑。
+* 覆盖残留清理脚本 purge_upgrade_residue：ISS ssPostInstall 调用，PS1
+  （zip 复制面 + NSI -SkipCopy 收尾面）必须同样调用，清 pruned 旧件。
+* NSI 卸载：停服后关自启、移除自有测试证书、删 HKCU 升级环境值、
+  删 ISS 开始菜单组已知快捷方式（同 ISS [UninstallRun]/[Registry]），
+  否则卸载后自启指向已删 exe、环境值与组快捷方式成孤儿。
+* PS1 目录护栏：显式 -InstallDir/-DataDir 不得绕过 NSI/ISS 护栏
+  （盘根/系统树/数据目录树/目录根精确拒绝；数据与程序互为子目录拒绝）。
+"""
+from __future__ import annotations
+
+import re
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+ISS = (ROOT / "installer" / "jarvis.iss").read_text(encoding="utf-8")
+NSI = (ROOT / "installer" / "jarvis-setup.nsi").read_text(encoding="utf-8")
+PS1 = (ROOT / "Install-Jarvis.ps1").read_text(encoding="utf-8-sig")
+
+# ISS [InstallDelete] 静态清根集（{group} 为 ISS 独有开始菜单组，NSI/PS1
+# 无组概念，不在此集；其余程序目录内条目三面必须一致）。
+CLEAR_DIRS = [
+    "console\\assets",
+    "ui2-workbench",
+    "config\\production",
+    "config\\external_anchor",
+    "sidecar",
+    "go-engine",
+    "runtime-node",
+]
+CLEAR_FILES = [
+    "config\\production.yaml",
+    "config\\docker.env",
+    "config\\*.lock",
+]
+
+
+def test_iss_installdelete_baseline() -> None:
+    for rel in CLEAR_DIRS:
+        assert f'Type: filesandordirs; Name: "{{app}}\\{rel}"' in ISS, rel
+    for rel in CLEAR_FILES:
+        assert f'Type: files; Name: "{{app}}\\{rel}"' in ISS, rel
+
+
+def test_nsi_overlay_clears_same_set_before_extract() -> None:
+    extract = NSI.index('File /r "../dist/Jarvis-${VERSION}/*.*"')
+    stop = NSI.index('!insertmacro JarvisStopRunning', NSI.index('Section "Jarvis'))
+    for rel in CLEAR_DIRS:
+        needle = f'RMDir /r "$INSTDIR\\{rel}"'
+        assert needle in NSI, f"NSI 覆盖升级未清 {rel}"
+        assert stop < NSI.index(needle) < extract, f"NSI 清 {rel} 须在停服后、解压前"
+    for rel in CLEAR_FILES:
+        needle = f'Delete "$INSTDIR\\{rel}"'
+        assert needle in NSI, f"NSI 覆盖升级未删 {rel}"
+        assert stop < NSI.index(needle) < extract, f"NSI 删 {rel} 须在停服后、解压前"
+
+
+def test_ps1_overlay_clears_same_set_before_copy() -> None:
+    # 清根清单以字面数组登记（与 ISS/NSI 同集），复制循环前执行。
+    for rel in CLEAR_DIRS + CLEAR_FILES:
+        assert f'"{rel}"' in PS1, f"PS1 覆盖升级未清 {rel}"
+    clear = PS1.index("OVERLAY-CLEAR-BEGIN")
+    copy = PS1.index("Copy-Item -LiteralPath $item.FullName")
+    stop = PS1.index("-m src.desktop stop")
+    assert stop < clear < copy, "PS1 清根须在停服后、复制前"
+
+
+def test_ps1_runs_purge_upgrade_residue() -> None:
+    # ISS ssPostInstall 同脚本；PS1 两面（zip / NSI -SkipCopy）共用收尾段调用，
+    # 须在文件核对通过后、写 data-dir/启动前，失败显性警告不静默。
+    assert "purge_upgrade_residue.py" in ISS
+    assert "purge_upgrade_residue.py" in PS1, "PS1 未调用覆盖残留清理"
+    purge = PS1.index("purge_upgrade_residue.py")
+    assert PS1.index("文件核对通过") < purge < PS1.index("# 5. 写 data-dir.txt"), (
+        "purge 须在核对通过后、写 data-dir 前"
+    )
+    assert "覆盖残留清理未完全成功" in PS1
+
+
+def test_nsi_uninstall_disables_autostart_and_removes_owned_cert() -> None:
+    uninstall = NSI[NSI.index('Section "Uninstall"'):]
+    stop = uninstall.index("JarvisStopRunning")
+    autostart = uninstall.index("src.desktop autostart disable")
+    cert = uninstall.index("trust-jarvis-signing.ps1")
+    rmdir = uninstall.index('RMDir /r "$INSTDIR"')
+    assert stop < autostart < rmdir, "NSI 卸载须停服→关自启→删树（同 ISS 顺序）"
+    assert stop < cert < rmdir, "NSI 卸载须移除自有测试证书后才删树"
+    assert "-Action Remove -Yes" in uninstall
+
+
+def test_nsi_uninstall_removes_upgrade_env_and_group_shortcuts() -> None:
+    uninstall = NSI[NSI.index('Section "Uninstall"'):]
+    for name in (
+        "JARVIS_UPGRADE_BACKUP_ROOT",
+        "JARVIS_UPGRADE_PUBLIC_KEY",
+        "JARVIS_UPGRADE_MANIFEST_URL",
+    ):
+        assert f'DeleteRegValue HKCU "Environment" "{name}"' in uninstall, name
+    # ISS 开始菜单组已知快捷方式逐个删（不整组递归删用户自加件），
+    # 组目录空了才 RMDir。70C 起删除集抽 JarvisDeleteKnownLinks
+    # 宏、卸载段双 shell 上下文各执行一遍，断言宏体+双调用。
+    macro = NSI.split("!macro JarvisDeleteKnownLinks", 1)[1].split(
+        "!macroend", 1)[0]
+    for lnk in ("Jarvis.lnk", "使用说明.lnk", "卸载 Jarvis.lnk"):
+        assert f'Delete "$SMPROGRAMS\\Jarvis\\{lnk}"' in macro, lnk
+    assert 'RMDir "$SMPROGRAMS\\Jarvis"' in macro
+    assert uninstall.count("!insertmacro JarvisDeleteKnownLinks") == 2
+
+
+def test_ps1_install_dir_guard_parity() -> None:
+    # 与 NSI JarvisGuardInstDir 同集：数据目录树/系统树整树拒绝，
+    # 程序文件目录根/用户目录根精确拒绝，盘根与非盘符路径拒绝。
+    assert "function Assert-SafeInstallDir" in PS1
+    for token in (
+        '"D:\\JarvisData"',
+        "$env:SystemRoot",
+        "$env:ProgramFiles",
+        "$env:USERPROFILE",
+        "$env:LOCALAPPDATA",
+        "$env:APPDATA",
+        "$env:TEMP",
+    ):
+        assert token in PS1, f"PS1 护栏缺 {token}"
+    # 护栏在停服/清根/复制之前执行（拒绝时零改动）。
+    guard_call = PS1.index("Assert-SafeInstallDir $InstallDir")
+    assert guard_call < PS1.index("-m src.desktop stop")
+
+
+def test_ps1_data_and_install_dir_not_nested() -> None:
+    # ISS PrepareToInstall：数据目录在程序目录内拒绝；反向（程序装进
+    # 数据目录树）NSI 护栏拒绝。PS1 只查相等不够，互为子目录都拒绝。
+    assert "function Test-SameOrChildDir" in PS1
+    assert re.search(r"Test-SameOrChildDir \$DataDir \$InstallDir", PS1)
+    assert re.search(r"Test-SameOrChildDir \$InstallDir \$DataDir", PS1)
+
+
+# ---- 跨面第二份安装冲突（第二十五批 C）----
+# 注册表登记集四面同源：ISS 卸载键 {GUID}_is1 InstallLocation（HKCU/HKLM）
+# + LIUHAO GLOBAL\\Jarvis InstallDir（NSI 写 HKLM、zip PS1/ISS 写 HKCU）。
+# 任一面发现登记目录存在且与目标不同（或互为子目录）→ 写盘/停服前拒绝
+# 零改动；默认目录先沿用登记位置（同目录升级放行），显式异目录才冲突。
+
+ISS_GUID = "8F2B9C1E-4C0D-4A57-9D2E-6B1C3A5E7F90"
+
+
+def test_iss_conflict_reads_cross_face_registration() -> None:
+    assert "function CrossFaceInstallDir" in ISS
+    cross = ISS[ISS.index("function CrossFaceInstallDir"):]
+    cross = cross[: cross.index("\nend;")]
+    assert "Software\\LIUHAO GLOBAL\\Jarvis" in cross
+    assert "'InstallDir'" in cross
+    assert "HKLM" in cross
+    assert "HKCU" in cross
+    # 沙箱验收用异 AppIdGuid 隔离：跨面读/写只对产品 GUID 生效，
+    # 否则验收临时安装会被真实登记挡住、或污染真实登记。
+    assert "function IsProductAppId" in ISS
+    assert ISS_GUID in ISS
+    conflict = ISS[ISS.index("function ConflictingInstallDir"):]
+    conflict = conflict[: conflict.index("function PrepareToInstall")]
+    assert r"Software\LIUHAO GLOBAL\Jarvis" in conflict, "ISS 冲突检测未读 NSI/zip 登记"
+    # 目标与已有安装互为子目录同样冲突：判定是「存在且不同目录」，
+    # 嵌套目录天然在内（清根/卸载会连带另一份），同目录才放行。
+    assert "IsConflictingDir" in conflict
+    assert "not SameDir(Dir, Target)" in ISS
+
+
+def test_iss_previous_location_adopts_cross_face() -> None:
+    prev = ISS[ISS.index("function PreviousInstallLocation"):]
+    prev = prev[: prev.index("function CmdParamValue")]
+    assert "CrossFaceInstallDir" in prev, (
+        "ISS 默认目录未沿用 NSI/zip 登记位置：换面升级会默认装出第二份"
+    )
+
+
+def test_iss_registers_cross_face_and_uninstall_cleans_own() -> None:
+    post = ISS[ISS.index("procedure CurStepChanged"):]
+    assert "RegWriteStringValue(HKCU, 'Software\\LIUHAO GLOBAL\\Jarvis'" in post
+    assert "'InstallDir'" in post
+    uninstall = ISS[ISS.index("procedure CurUninstallStepChanged"):]
+    assert "RegDeleteValue(HKCU, 'Software\\LIUHAO GLOBAL\\Jarvis'" in uninstall
+    assert "RegDeleteValue(HKLM, 'Software\\LIUHAO GLOBAL\\Jarvis'" in uninstall
+
+
+def test_nsi_conflict_check_before_stop_and_extract() -> None:
+    assert "!macro JarvisRejectSecondCopy" in NSI
+    macro = NSI[NSI.index("!macro JarvisRejectSecondCopy"):]
+    macro = macro[: macro.index("!macroend")]
+    # 四登记源全读：ISS 卸载键双 hive + LIUHAO InstallDir 双 hive。
+    assert f"Uninstall\\{{{ISS_GUID}}}_is1" in macro
+    assert '"InstallLocation"' in macro
+    assert 'Software\\LIUHAO GLOBAL\\Jarvis' in macro
+    assert '"InstallDir"' in macro
+    assert "HKCU" in macro
+    assert "HKLM" in macro
+    section = NSI[NSI.index('Section "Jarvis'):]
+    check = section.index("JarvisRejectSecondCopy")
+    assert check < section.index("JarvisStopRunning"), "冲突拒绝须在停服前零改动"
+    assert check < section.index('File /r "../dist'), "冲突拒绝须在解压前零改动"
+    # 目录页改选异目录时也要拦（.onVerifyInstDir），不只静默 /D= 面。
+    verify = NSI[NSI.index("Function .onVerifyInstDir"):]
+    verify = verify[: verify.index("FunctionEnd")]
+    assert "JarvisRejectSecondCopy" in verify
+
+
+def test_nsi_oninit_adopts_cross_face_before_drive_fallback() -> None:
+    oninit = NSI[NSI.index("Function .onInit"):]
+    oninit = oninit[: oninit.index("FunctionEnd")]
+    # 无 D 盘回退不得绕过已有登记（旧版先 Return 装出第二份）。
+    assert oninit.index("InstallLocation") < oninit.index("GetDriveType")
+    assert f"Uninstall\\{{{ISS_GUID}}}_is1" in oninit
+    assert 'Software\\LIUHAO GLOBAL\\Jarvis' in oninit
+
+
+def test_nsi_writes_install_location_and_conditional_uninstall() -> None:
+    assert (
+        'WriteRegStr HKLM "Software\\Microsoft\\Windows\\CurrentVersion'
+        '\\Uninstall\\Jarvis" "InstallLocation" "$INSTDIR"'
+    ) in NSI
+    uninstall = NSI[NSI.index('Section "Uninstall"'):]
+    # 只删指向本目录的登记：登记指向别处（另一份/残留）时不删其入口。
+    assert 'DeleteRegValue HKCU "Software\\LIUHAO GLOBAL\\Jarvis" "InstallDir"' in uninstall
+
+
+def test_ps1_conflict_check_before_stop_clear_copy() -> None:
+    assert "function Get-RegisteredInstallDirs" in PS1
+    assert "function Assert-NoSecondCopy" in PS1
+    getter = PS1[PS1.index("function Get-RegisteredInstallDirs"):]
+    getter = getter[: getter.index("function Assert-NoSecondCopy")]
+    assert f"Uninstall\\{{{ISS_GUID}}}_is1" in getter
+    assert "InstallLocation" in getter
+    assert "Software\\LIUHAO GLOBAL\\Jarvis" in getter
+    assert "InstallDir" in getter
+    assert "HKCU:" in getter
+    assert "HKLM:" in getter
+    call = PS1.index("Assert-NoSecondCopy $InstallDir")
+    assert call < PS1.index("-m src.desktop stop"), "冲突拒绝须在停服前零改动"
+    assert call < PS1.index("OVERLAY-CLEAR-BEGIN")
+    assert call < PS1.index("Copy-Item -LiteralPath $item.FullName")
+
+
+def test_ps1_default_adopts_registered_and_registers_itself() -> None:
+    # 默认目录沿用登记位置（换面升级不装第二份）；装完写 HKCU 登记，
+    # 否则 zip 面对其它三面不可见、第二份检测永远漏它。
+    assert "Get-RegisteredInstallDirs" in PS1[PS1.index("# 1. 程序目录"):]
+    assert "New-ItemProperty" in PS1 or "Set-ItemProperty" in PS1
+    assert "HKCU:\\Software\\LIUHAO GLOBAL\\Jarvis" in PS1
+    register = max(PS1.rfind("New-ItemProperty"), PS1.rfind("Set-ItemProperty"))
+    assert PS1.index("文件核对通过") < register, "登记须在核对通过后写"
+
+
+def test_ps1_adopts_existing_data_dir_marker_same_dir() -> None:
+    # 同目录换面升级：未显式 -DataDir 时先沿用已有 data-dir.txt /
+    # ISS 登记 DataDir，不得用默认 D:\\JarvisData 覆盖自定义数据目录。
+    assert "data-dir.txt" in PS1[: PS1.index("Assert-SafeInstallDir $InstallDir")]
+    assert "function Get-RegisteredDataDir" in PS1
+    assert ".DataDir" in PS1
+
+
+def test_cross_face_uninstall_removes_other_face_entry_same_dir() -> None:
+    # 同目录换面升级后卸载：另一面的卸载登记指向已删目录即孤儿入口，
+    # 指向本目录时随卸载清掉，指向别处绝不动。
+    uninstall = ISS[ISS.index("procedure CurUninstallStepChanged"):]
+    assert "Uninstall\\Jarvis" in uninstall
+    assert "RegDeleteKeyIncludingSubkeys" in uninstall
+    nsi_uninstall = NSI[NSI.index('Section "Uninstall"'):]
+    assert f"Uninstall\\{{{ISS_GUID}}}_is1" in nsi_uninstall
+    assert "DeleteRegKey HKCU" in nsi_uninstall
+
+
+def test_staging_gate_type_only_escape_builtin_is_not_runtime(
+    tmp_path,
+) -> None:
+    # 暂存面（第二十五批 C 实测）：server.ts 以 import type 引
+    # node:net 的 Socket 类型（第二十四批 B 未认证 socket 驱逐），
+    # 类型导入运行时擦除、无逃逸面；组装门误拒致暂存探测全链中止。
+    # 值导入 node:net 仍须拒绝（真网络逃逸面不放行）。
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location(
+        "dual_engine_payload",
+        ROOT / "packaging" / "dual_engine_payload.py",
+    )
+    gate = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(gate)
+    sidecar = tmp_path / "sidecar"
+    (sidecar / "src").mkdir(parents=True)
+    (sidecar / "src" / "server.ts").write_text(
+        'import type { Socket } from "node:net";\n'
+        "export type S = Socket;\n",
+        encoding="utf-8",
+    )
+    assert gate.sidecar_import_problems(sidecar) == []
+    (sidecar / "src" / "server.ts").write_text(
+        'import net from "node:net";\n'
+        "export const s = net.createServer;\n",
+        encoding="utf-8",
+    )
+    problems = gate.sidecar_import_problems(sidecar)
+    assert any("node:net" in p for p in problems), problems
+    # 混合导入（值 + type）仍是运行时导入，拒绝。
+    (sidecar / "src" / "server.ts").write_text(
+        'import net, { type Socket } from "node:net";\n'
+        "export type S = Socket;\n",
+        encoding="utf-8",
+    )
+    problems = gate.sidecar_import_problems(sidecar)
+    assert any("node:net" in p for p in problems), problems
+
+
+# ---- 写盘前预检 / 升级环境下发 / 并发互斥（第二十六批 C）----
+# ISS PrepareToInstall 在写盘前做全套预检（冲突/备份根/MAX_PATH/保留名/
+# 可写/数据护栏/空间）后才停服，[Registry] 下发升级环境三值，
+# InitializeSetup 持产品互斥。NSI/PS1 此前缺位：zip 源不完整/空间不足/
+# 路径过长时先停服清根、复制中途才失败，旧版已被破坏；zip/NSI 装完
+# 无 JARVIS_UPGRADE_* 环境，自动升级未配置、备份根未下发（NSI 卸载
+# 却删这三值）；并发双装只有 ISS 互斥，NSI/PS1 可与 ISS/彼此竞态清根。
+
+def test_ps1_source_integrity_preflight_before_stop_clear_copy() -> None:
+    # 源必备文件+哈希在停服/清根/复制前核完：源缺件（解压不完整/杀毒
+    # 隔离）时零改动拒绝，绝不先毁掉正在运行的旧版再报缺文件。
+    preflight = PS1.index("源文件预检")
+    assert preflight < PS1.index("-m src.desktop stop")
+    assert preflight < PS1.index("OVERLAY-CLEAR-BEGIN")
+    block = PS1[preflight:PS1.index("-m src.desktop stop")]
+    assert "Test-RequiredFiles $SourceDir" in block
+    assert "Test-RequiredFileHashes $SourceDir" in block
+
+
+def test_ps1_preflight_space_length_writable_before_stop() -> None:
+    for token in (
+        "function Assert-FreeSpaceMB",
+        "function Assert-DirWritablePreflight",
+        "function Assert-DirNameUsable",
+        "function Assert-SafeDataDir",
+    ):
+        assert token in PS1, token
+    stop = PS1.index("-m src.desktop stop")
+    # 空间口径与 ISS NEEDED_MB/NEEDED_DATA_MB 同值。
+    assert "Assert-FreeSpaceMB $InstallDir 400" in PS1
+    assert "Assert-FreeSpaceMB $DataDir 100" in PS1
+    assert PS1.index("Assert-FreeSpaceMB $InstallDir 400") < stop
+    # 数据目录长度口径与 ISS DATA_REL_MAX/MAX_PATH_LIMIT 同值。
+    assert "$DataDir.Length + 1 + 30" in PS1
+    assert "259" in PS1
+    # 保留设备名与尾点/尾空格段（ISS DirNameIssue 同集）。
+    for name in ('"CON"', '"PRN"', '"AUX"', '"NUL"', '"COM1"', '"LPT9"'):
+        assert name in PS1, name
+    assert PS1.index("Assert-DirNameUsable $InstallDir") < stop
+    assert PS1.index("Assert-DirNameUsable $DataDir") < stop
+    assert PS1.index("Assert-SafeDataDir $DataDir") < stop
+    assert PS1.index("Assert-DirWritablePreflight $InstallDir") < stop
+    assert PS1.index("Assert-DirWritablePreflight $DataDir") < stop
+    # 数据目录不得落在 Program Files 树（ISS IsProtectedProgramDir）。
+    safe_data = PS1[PS1.index("function Assert-SafeDataDir"):]
+    safe_data = safe_data[:safe_data.index("\nfunction ", 10)]
+    assert "$env:ProgramFiles" in safe_data
+    assert "LOCALAPPDATA" in safe_data
+
+
+def test_ps1_upgrade_env_written_like_iss() -> None:
+    # 备份根始终下发（ISS [Registry] 同口径）：数据盘 JarvisBackups，
+    # 无可用非系统盘时 LOCALAPPDATA\Jarvis\backups；备份默认落系统盘
+    # 且有可用非系统盘时写盘前拒绝（ISS PrepareToInstall 同口径）。
+    assert "function Get-UpgradeBackupRoot" in PS1
+    assert "JarvisBackups" in PS1
+    assert PS1.index("Get-UpgradeBackupRoot $DataDir") < PS1.index(
+        "-m src.desktop stop"
+    )
+    for name in (
+        "JARVIS_UPGRADE_BACKUP_ROOT",
+        "JARVIS_UPGRADE_PUBLIC_KEY",
+        "JARVIS_UPGRADE_MANIFEST_URL",
+    ):
+        assert name in PS1, name
+    assert 'SetEnvironmentVariable' in PS1
+    assert '"User"' in PS1
+    # 公钥/清单地址只认打包盖章值，未盖章不写占位（ISS 无注入宏同口径）。
+    assert "__UPGRADE_PUBLIC_KEY__" in PS1
+    assert "__UPGRADE_MANIFEST_URL__" in PS1
+    assert PS1.index("文件核对通过") < PS1.rindex("JARVIS_UPGRADE_BACKUP_ROOT")
+
+
+def test_setup_mutex_cross_face() -> None:
+    # 同一产品互斥名三面共用（ISS SETUP_MUTEX_GLOBAL/LOCAL 同名），
+    # NSI 持锁调用 PS1 收尾时显式声明已持锁，不自撞。
+    mutex = "JarvisSetup-{8F2B9C1E-4C0D-4A57-9D2E-6B1C3A5E7F90}"
+    assert "JarvisSetup-{#AppIdGuid}" in ISS
+    assert ISS_GUID in ISS
+    assert mutex in NSI, "NSI 未持产品安装互斥"
+    assert mutex in PS1, "PS1 未持产品安装互斥"
+    assert "CreateMutex" in NSI
+    assert "System.Threading.Mutex" in PS1
+    assert "$SetupMutexHeld" in PS1
+    assert "-SetupMutexHeld" in NSI
+    # PS1 互斥在停服/清根/复制之前取得（并发第二份零改动拒绝）。
+    assert PS1.index("Enter-SetupMutex") < PS1.index("-m src.desktop stop")
+    # NSI 互斥在 .onInit 取得（目录页/解压之前；第二十八批 C 抽为
+    # 安装/卸载共用宏，CreateMutex 在宏体内）。
+    oninit = NSI[NSI.index("Function .onInit"):]
+    oninit = oninit[:oninit.index("FunctionEnd")]
+    assert "JarvisAcquireSetupMutex" in oninit
+    macro = NSI[NSI.index("!macro JarvisAcquireSetupMutex"):]
+    macro = macro[:macro.index("!macroend")]
+    assert "CreateMutex" in macro
+
+
+def test_nsi_preflight_space_length_dirname_before_stop_extract() -> None:
+    section = NSI[NSI.index('Section "Jarvis'):]
+    stop = section.index("JarvisStopRunning")
+    extract = section.index('File /r "../dist')
+    assert "DriveSpace" in section
+    assert section.index("DriveSpace") < stop < extract
+    assert "400" in section[:stop]
+    # 路径长：INSTDIR + 1 + 160（ISS MaxPayloadPathLen 默认）<= 259。
+    assert "JarvisCheckInstDirLength" in NSI
+    assert section.index("JarvisCheckInstDirLength") < stop
+    # 保留名/尾点尾空格段检查（ISS DirNameIssue 同集），目录页与
+    # Section 双设防（静默 /D= 不走目录页）。
+    assert "Function JarvisCheckDirName" in NSI
+    for name in ('"CON"', '"PRN"', '"AUX"', '"NUL"', '"COM1"', '"LPT9"'):
+        assert name in NSI, name
+    verify = NSI[NSI.index("Function .onVerifyInstDir"):]
+    verify = verify[:verify.index("FunctionEnd")]
+    assert "JarvisCheckDirName" in verify
+    assert section.index("JarvisCheckDirName") < stop
+
+
+def test_inject_upgrade_trust_stamping_validated() -> None:
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location(
+        "inject_installer_version",
+        ROOT / "packaging" / "inject_installer_version.py",
+    )
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    stamped = mod.inject_ps1(
+        PS1, rebuild_head="abc1234", packaging_head="def5678",
+        built_at="2026-12-20",
+        upgrade_public_key="QUJDZA==",
+        upgrade_manifest_url="https://example.invalid/manifest.json",
+    )
+    assert "QUJDZA==" in stamped
+    assert "https://example.invalid/manifest.json" in stamped
+    assert "__UPGRADE_PUBLIC_KEY__" not in stamped
+    # 未盖章（默认）不留占位、不写假值。
+    plain = mod.inject_ps1(
+        PS1, rebuild_head="abc1234", packaging_head="def5678",
+        built_at="2026-12-20",
+    )
+    assert "__UPGRADE_PUBLIC_KEY__" not in plain
+    assert "__UPGRADE_MANIFEST_URL__" not in plain
+    # 成对校验：只给一个、非 https、含空白/引号一律拒绝盖章。
+    for kwargs in (
+        {"upgrade_public_key": "QUJDZA=="},
+        {"upgrade_manifest_url": "https://example.invalid/m.json"},
+        {"upgrade_public_key": "QUJD ZA==",
+         "upgrade_manifest_url": "https://example.invalid/m.json"},
+        {"upgrade_public_key": "QUJDZA==",
+         "upgrade_manifest_url": "http://example.invalid/m.json"},
+    ):
+        try:
+            mod.inject_ps1(
+                PS1, rebuild_head="a", packaging_head="b",
+                built_at="2026-12-20", **kwargs,
+            )
+        except SystemExit:
+            pass
+        else:
+            raise AssertionError(f"应拒绝盖章：{kwargs}")
+
+
+# ---- NSI 数据目录预检 / 半装卸载入口 / 卸载痕迹（第二十七批 C）----
+# 第二十六批剩余明记：NSI 数据目录预检仍由 PS1 收尾面承担（解压后），
+# 数据盘空间 NSI 面未预检——数据目录不安全/数据盘满时 NSI 先停服清根
+# 解压、收尾 PS1 才拒绝，旧版已毁且半装。且 PS1 数据盘 100MB 检查在
+# -SkipCopy 守卫内，NSI 面连收尾都不查。另：NSI WriteUninstaller/登记
+# 在收尾 PS1 之后，收尾失败半装无卸载入口；NSI 卸载不清自有数据目录
+# 运行痕迹（ISS 清 run/instance.json 等），卸载后留能直接登录的残迹。
+
+def test_ps1_preflight_only_mode_and_data_space_always() -> None:
+    assert "[switch]$PreflightOnly" in PS1
+    # 数据盘空间全程查（SkipCopy/NSI 面不豁免），程序盘 400 仍只在
+    # 复制面查（NSI 面由 DriveSpace 预检）。
+    assert PS1.index("Assert-FreeSpaceMB $DataDir 100") < PS1.index(
+        "Assert-FreeSpaceMB $InstallDir 400"
+    )
+    guard = PS1.index("if (-not $SkipCopy) {", PS1.index("Assert-FreeSpaceMB"))
+    assert PS1.index("Assert-FreeSpaceMB $DataDir 100") < guard, (
+        "数据盘空间检查不得在 -SkipCopy 守卫内"
+    )
+    # PreflightOnly 在全部写盘前预检后、停服/清根/复制前退出零改动。
+    preflight_exit = PS1.index("if ($PreflightOnly)")
+    assert PS1.index("Assert-FreeSpaceMB $DataDir 100") < preflight_exit
+    assert preflight_exit < PS1.index("-m src.desktop stop")
+    assert preflight_exit < PS1.index("OVERLAY-CLEAR-BEGIN")
+
+
+def test_nsi_data_preflight_via_ps1_before_stop_clear_extract() -> None:
+    # NSI 不重实现数据目录解析（marker/注册表/默认三级与 PS1 单一
+    # 权威）：把收尾 PS1 + 版本真源临时抽到 $PLUGINSDIR，以
+    # -SkipCopy -PreflightOnly -InstallDir $INSTDIR 先跑全套预检，
+    # 失败在停服/清根/解压前中止零改动。
+    section = NSI[NSI.index('Section "Jarvis'):]
+    assert "-PreflightOnly" in section
+    assert "$PLUGINSDIR" in section
+    assert 'File "../dist/Jarvis-${VERSION}/Install-Jarvis.ps1"' in section
+    assert 'File "../dist/Jarvis-${VERSION}/src/version.py"' in section
+    preflight = section.index("-PreflightOnly")
+    assert preflight < section.index("JarvisStopRunning")
+    assert preflight < section.index('RMDir /r "$INSTDIR\\sidecar"')
+    assert preflight < section.index('File /r "../dist')
+    assert "-SetupMutexHeld" in section[: section.index("JarvisStopRunning")]
+
+
+def test_nsi_uninstaller_and_registration_before_finish_ps1() -> None:
+    # 收尾 PS1 失败时半装必须留卸载入口与跨面登记，否则用户只能手动
+    # 删树、其它安装面也检测不到这份半装副本。
+    section = NSI[NSI.index('Section "Jarvis'):]
+    finish = section.index('-SkipCopy -SetupMutexHeld')
+    assert section.index('WriteUninstaller "$INSTDIR\\Uninstall-Jarvis.exe"') < finish
+    assert section.index('"InstallDir" "$INSTDIR"') < finish
+    assert section.index('"UninstallString"') < finish
+
+
+def test_nsi_uninstall_cleans_owned_data_traces() -> None:
+    # 同 ISS CurUninstallStepChanged：只清本副本自有数据目录（注册表
+    # DataDir 且 InstallLocation 指向本目录，或程序目录 data-dir.txt
+    # marker）的运行痕迹，数据本体保留；痕迹在删程序树前清。
+    uninstall = NSI[NSI.index('Section "Uninstall"'):]
+    assert "JarvisCleanDataTraces" in NSI
+    for trace in (
+        "run\\instance.json",
+        "config\\current_url.txt",
+        ".jarvis-startup-probe-*",
+    ):
+        assert trace in NSI, trace
+    assert '"DataDir"' in NSI
+    assert "data-dir.txt" in uninstall or "data-dir.txt" in NSI
+    call = uninstall.index("JarvisCleanDataTraces")
+    assert call < uninstall.index('RMDir /r "$INSTDIR"')
+    # 停服后才清痕迹（进程在跑时会重写 instance.json）。
+    assert uninstall.index("JarvisStopRunning") < call
+
+
+# ---- 降级守卫 / 环境预检 / 卸载互斥（第二十八批 C）----
+# 升级管理器降级须显式 --allow-same-or-downgrade 并做数据形态兼容降级
+# （src/upgrade/compat.py），但四安装面覆盖安装不查版本：拿旧 Setup/zip
+# 覆盖新版会静默把程序降回去、数据形态留在新版，旧代码读新形态可能
+# 损坏或首启失败。NSI/zip 面无架构/OS 预检（ISS 有 x64compatible）：
+# 32 位/Win8 机器装完才发现 x64 runtime 与 Node 24 跑不起来。卸载器
+# 不持产品安装互斥：安装与卸载可同时竞态写/删同一棵树。
+
+def test_ps1_downgrade_guard_before_stop_and_in_preflight() -> None:
+    # 已装版本以程序目录 src/version.py APP_VERSION 为准（与
+    # src/upgrade/versioning.py 同一真源）；树残缺读不到时回退登记
+    # Version/DisplayVersion（须登记目录指向本目标才认）。已装更新
+    # 即在停服/清根/复制前拒绝零改动；同版修复与升级放行。
+    assert "function Assert-NotDowngrade" in PS1
+    assert "function Compare-AppVersion" in PS1
+    guard = PS1[PS1.index("function Assert-NotDowngrade"):]
+    guard = guard[: guard.index("\nfunction ", 10)]
+    assert "src\\version.py" in guard
+    assert "APP_VERSION" in guard
+    assert "DisplayVersion" in guard
+    assert '"Version"' in guard
+    assert "降级" in guard
+    call = PS1.index("Assert-NotDowngrade $InstallDir")
+    assert call < PS1.index("-m src.desktop stop")
+    assert call < PS1.index("OVERLAY-CLEAR-BEGIN")
+    # NSI 面经 -PreflightOnly 在解压前同享守卫：调用须在预检退出前。
+    assert call < PS1.index("if ($PreflightOnly)")
+
+
+def test_iss_downgrade_guard_in_prepare_to_install() -> None:
+    assert "function InstalledAppVersion" in ISS
+    assert "function CompareAppVersion" in ISS
+    helper = ISS[ISS.index("function InstalledAppVersion"):]
+    helper = helper[: helper.index("function PrepareToInstall")]
+    assert "src\\version.py" in helper
+    assert "APP_VERSION" in helper
+    prepare = ISS[ISS.index("function PrepareToInstall"):]
+    prepare = prepare[: prepare.index("procedure CurPageChanged")]
+    assert "InstalledAppVersion(Dir)" in prepare
+    assert "{#AppVersion}" in prepare
+    assert "降级" in prepare
+    # 拒绝须在停服 Exec 之前（零改动），静默安装同样走 PrepareToInstall。
+    assert prepare.index("InstalledAppVersion(Dir)") < prepare.index(
+        "-m src.desktop stop"
+    )
+
+
+def test_environment_guard_arch_and_os_floor() -> None:
+    # payload 为 win-x64（ARM64 靠 x64 模拟，同 ISS x64compatible）；
+    # Node 24 / Python 3.12 要求 Windows 10 / Server 2016（build
+    # 10240）起。PS1 单一权威（zip 直跑 + NSI -PreflightOnly 解压前），
+    # ISS 以 MinVersion + ArchitecturesAllowed 同口径。
+    assert "function Assert-SupportedEnvironment" in PS1
+    env = PS1[PS1.index("function Assert-SupportedEnvironment"):]
+    env = env[: env.index("\nfunction ", 10)]
+    assert "PROCESSOR_ARCHITEW6432" in env, "32 位 PowerShell 在 x64 上须认 WOW64"
+    assert "AMD64" in env
+    assert "ARM64" in env
+    assert "10240" in env
+    assert PS1.rindex("Assert-SupportedEnvironment") < PS1.index(
+        "if ($PreflightOnly)"
+    )
+    assert PS1.rindex("Assert-SupportedEnvironment") < PS1.index(
+        "-m src.desktop stop"
+    )
+    assert "MinVersion=10.0.10240" in ISS
+    assert "ArchitecturesAllowed=x64compatible" in ISS
+
+
+def test_uninstallers_hold_setup_mutex() -> None:
+    # 安装/升级与卸载共用同一产品互斥：卸载删树时另一安装不得并发
+    # 写同一棵树，反之亦然（第二十六批 C 只闭了安装侧）。
+    init_un = ISS[ISS.index("function InitializeUninstall"):]
+    init_un = init_un[: init_un.index("function DeleteStartupProbes")]
+    assert "AcquireSetupMutex" in init_un, "ISS 卸载器未持产品互斥"
+    # NSI 安装/卸载共用同一宏实现（单一实现，不复制两份逻辑）。
+    assert "!macro JarvisAcquireSetupMutex" in NSI
+    oninit = NSI[NSI.index("Function .onInit"):]
+    oninit = oninit[: oninit.index("FunctionEnd")]
+    assert "JarvisAcquireSetupMutex" in oninit
+    assert "Function un.onInit" in NSI, "NSI 卸载器无 un.onInit 持互斥"
+    uninit = NSI[NSI.index("Function un.onInit"):]
+    uninit = uninit[: uninit.index("FunctionEnd")]
+    assert "JarvisAcquireSetupMutex" in uninit
+
+
+# ---- DataDir 跨面登记 / 自启孤儿 / 登记残留（第二十九批 C）----
+# zip/NSI 面自定义数据目录此前只记在程序目录 data-dir.txt marker：
+# marker 缺失或中文路径在 NSI 面按 ANSI 读乱码时，换面升级沿用不到
+# 数据目录（默认目录冒充、用户以为数据丢了），卸载也清不到自有数据
+# 目录运行痕迹。ISS 面另有卸载键 DataDir（Unicode），zip/NSI 面没有
+# 等价登记。根修：LIUHAO GLOBAL\\Jarvis 登记集扩到 DataDir（PS1 收尾
+# 与 ISS ssPostInstall 写，PS1/NSI/ISS 读时须 InstallDir 指向本目标
+# 才认，防读到另一份副本的数据目录）。
+# 自启孤儿：卸载关自启只走 runtime python 的 autostart disable；
+# runtime 缺失/被杀毒隔离/禁用失败时 HKCU Run\\JarvisAIOS 仍指向已删
+# 程序树，每次登录报错。根修：产品入口跑完后兜底清扫，只删命令确实
+# 指向本安装目录的 Run 值（指向别处绝不动）。
+# 登记残留：卸载此前只删 InstallDir，Version/DataDir 留在 LIUHAO 键
+# 里成陈旧登记；指向本目录时随卸载一并删。
+
+def test_ps1_registers_and_reads_cross_face_data_dir() -> None:
+    # 写：收尾登记 InstallDir/Version 的同一处写 DataDir（核对通过后）。
+    register = PS1.index('Set-ItemProperty -Path "HKCU:\\Software\\LIUHAO GLOBAL\\Jarvis" -Name "InstallDir"')
+    assert PS1.index("文件核对通过") < register
+    block = PS1[register:register + 600]
+    assert '-Name "DataDir" -Value $DataDir' in block
+    # 读：Get-RegisteredDataDir 在 ISS 卸载键之外也认 LIUHAO 登记，
+    # 且 InstallDir 须指向本目标才认 DataDir。
+    getter = PS1[PS1.index("function Get-RegisteredDataDir"):]
+    getter = getter[:getter.index("\nfunction ", 10)]
+    assert "Software\\LIUHAO GLOBAL\\Jarvis" in getter
+    assert ".DataDir" in getter
+    assert "Test-SameDir" in getter
+
+
+def test_iss_registers_and_reads_cross_face_data_dir() -> None:
+    assert "function CrossFaceDataDir" in ISS
+    helper = ISS[ISS.index("function CrossFaceDataDir"):]
+    helper = helper[:helper.index("\nend;")]
+    assert "Software\\LIUHAO GLOBAL\\Jarvis" in helper
+    assert "'DataDir'" in helper
+    assert "'InstallDir'" in helper
+    assert "RemoveBackslashUnlessRoot" in helper, (
+        "读跨面 DataDir 须校验 InstallDir 指向本目标"
+    )
+    assert "IsProductAppId" in helper, "沙箱异 GUID 不读真实登记"
+    # 写：ssPostInstall 跨面登记同处写 DataDir。
+    post = ISS[ISS.index("procedure CurStepChanged"):]
+    assert "RegWriteStringValue(HKCU, 'Software\\LIUHAO GLOBAL\\Jarvis'" in post
+    assert "'DataDir', ResolvedDataDir" in post
+    # 读：升级沿用（InitializeSetup）与卸载归属（InitializeUninstall）
+    # 都在既有来源之后回落跨面登记。
+    init_setup = ISS[ISS.index("function InitializeSetup"):]
+    init_setup = init_setup[:init_setup.index("function GetDataDir")]
+    assert "CrossFaceDataDir(PrevInstallDir)" in init_setup
+    init_un = ISS[ISS.index("function InitializeUninstall"):]
+    init_un = init_un[:init_un.index("function DeleteStartupProbes")]
+    assert "CrossFaceDataDir(ExpandConstant('{app}'))" in init_un
+
+
+def test_nsi_uninstall_trace_clean_reads_cross_face_data_dir() -> None:
+    # NSI 卸载清痕迹：marker 之前先认 LIUHAO 登记 DataDir（Unicode
+    # 原生，中文数据路径不乱码），InstallDir 指向本目录才认。
+    clean = NSI[NSI.index("Function un.JarvisCleanDataTraces"):]
+    clean = clean[:clean.index("FunctionEnd")]
+    assert 'Software\\LIUHAO GLOBAL\\Jarvis' in clean
+    assert '"DataDir"' in clean
+    assert clean.index('"DataDir"') < clean.index('data-dir.txt'), (
+        "跨面登记 DataDir 须在 marker 回落之前读"
+    )
+
+
+def test_uninstall_autostart_orphan_sweep() -> None:
+    # NSI：autostart disable 尝试之后、删树之前兜底清扫 Run 值，
+    # 只删命令指向 $INSTDIR 的 JarvisAIOS。
+    assert "Function un.JarvisCleanAutostartOrphan" in NSI
+    sweep = NSI[NSI.index("Function un.JarvisCleanAutostartOrphan"):]
+    sweep = sweep[:sweep.index("FunctionEnd")]
+    assert r"Software\Microsoft\Windows\CurrentVersion\Run" in sweep
+    assert '"JarvisAIOS"' in sweep
+    assert 'DeleteRegValue HKCU' in sweep
+    assert "$INSTDIR" in sweep
+    uninstall = NSI[NSI.index('Section "Uninstall"'):]
+    call = uninstall.index("JarvisCleanAutostartOrphan")
+    assert uninstall.index("autostart disable") < call
+    assert call < uninstall.index('RMDir /r "$INSTDIR"')
+    # ISS：usPostUninstall 清扫（产品 UninstallRun 已跑完），静默
+    # 卸载同样清（清扫须在静默 Exit 之前），只删指向 {app} 的值。
+    cur = ISS[ISS.index("procedure CurUninstallStepChanged"):]
+    post = cur[cur.index("usPostUninstall"):]
+    assert "'JarvisAIOS'" in post
+    assert "CurrentVersion\\Run" in post
+    assert "RegDeleteValue(HKCU" in post
+    assert post.index("'JarvisAIOS'") < post.index("if UninstallSilent then")
+
+
+def test_uninstall_removes_version_and_data_dir_registration() -> None:
+    # ISS：InstallDir 指向本目录时，Version/DataDir 随 InstallDir
+    # 一并删（双 hive），不留陈旧登记。
+    uninstall = ISS[ISS.index("procedure CurUninstallStepChanged"):]
+    for value in ("'InstallDir'", "'Version'", "'DataDir'"):
+        assert "RegDeleteValue(HKCU, 'Software\\LIUHAO GLOBAL\\Jarvis'," in uninstall
+        assert value in uninstall, value
+    assert uninstall.count("RegDeleteValue(HKCU, 'Software\\LIUHAO GLOBAL\\Jarvis'") >= 3
+    assert uninstall.count("RegDeleteValue(HKLM, 'Software\\LIUHAO GLOBAL\\Jarvis'") >= 3
+    # NSI：HKCU 登记指向本目录时三值一并删（HKLM 整键删已覆盖）。
+    nsi_uninstall = NSI[NSI.index('Section "Uninstall"'):]
+    for value in ('"InstallDir"', '"Version"', '"DataDir"'):
+        assert (
+            f'DeleteRegValue HKCU "Software\\LIUHAO GLOBAL\\Jarvis" {value}'
+            in nsi_uninstall
+        ), value
+
+
+def test_ps1_start_menu_group_shortcuts_like_iss() -> None:
+    """Thirtieth C: ISS [Icons] builds the start-menu Jarvis group
+    (help / offline compliance / diagnostics / cert tools /
+    uninstall) and NSI uninstall deletes that exact set, but the
+    PS1 face (zip install + NSI finish) created only the desktop
+    and Programs top-level links -- offline entries missing on
+    those faces. PS1 must build the same group, guarding missing
+    targets (no signing/ in a zip source tree, uninstall link
+    only when an uninstaller actually exists)."""
+    group = [
+        "Jarvis.lnk", "使用说明.lnk", "许可证与合规材料（离线）.lnk",
+        "收集诊断信息（离线）.lnk", "测试证书工具（安装信任）.lnk",
+        "测试证书工具（移除信任）.lnk", "卸载 Jarvis.lnk",
+    ]
+    for name in group:
+        assert name in PS1, name
+        # NSI uninstall already deletes the same group set.
+        assert f'$SMPROGRAMS\\Jarvis\\{name}' in NSI, name
+    assert 'Join-Path ([Environment]::GetFolderPath("Programs")) "Jarvis"' in PS1
+    assert "START-HERE.txt" in PS1
+    assert "collect_diagnostics.bat" in PS1
+    assert "信任签名证书.cmd" in PS1
+    assert "移除测试证书.cmd" in PS1
+    assert "Uninstall-Jarvis.exe" in PS1
+    assert "unins000.exe" in PS1
+    # Missing targets never become broken links.
+    assert "if (-not (Test-Path -LiteralPath $entry.Target))" in PS1
+
+
+def test_ps1_clears_stale_start_menu_group_links_before_rebuild() -> None:
+    """Thirty-first C: ISS [InstallDelete] clears the whole
+    start-menu group before [Icons] rebuilds it, but the PS1
+    face only overwrote the links it creates -- a stale group
+    link whose target the new version no longer ships (e.g.
+    cert tools absent from a zip source tree, so PS1 skips
+    creating them) survived as a broken orphan. PS1 must delete
+    the known group link set (same set NSI uninstall deletes)
+    before rebuilding, without recursing into user files."""
+    group = [
+        "Jarvis.lnk", "使用说明.lnk", "许可证与合规材料（离线）.lnk",
+        "收集诊断信息（离线）.lnk", "测试证书工具（安装信任）.lnk",
+        "测试证书工具（移除信任）.lnk", "卸载 Jarvis.lnk",
+    ]
+    assert "$staleGroupLinks" in PS1
+    clear = PS1.index("$staleGroupLinks")
+    rebuild = PS1.index("foreach ($entry in $groupLinks)")
+    assert clear < rebuild
+    for name in group:
+        assert PS1.count(name) >= 2, name
+    assert "Remove-Item -LiteralPath $staleLink -Force" in PS1
+
+
+def test_iss_writes_install_info_like_ps1() -> None:
+    """Thirty-second C: the PS1 face (zip install + NSI finish)
+    writes install-info.json (version / install_dir / data_dir /
+    backup_root receipt), but the ISS face never wrote it -- an
+    ISS upgrade over a PS1 install left the old receipt standing
+    with stale version and directories, and a fresh ISS install
+    had no receipt at all. ISS must write the same shape in
+    ssPostInstall (JSON-escaped paths) and uninstall must delete
+    it like data-dir.txt."""
+    assert "install-info.json" in PS1
+    assert "install-info.json" in ISS
+    assert "JsonEscape" in ISS
+    for field in ('"version"', '"install_dir"', '"data_dir"',
+                  '"backup_root"'):
+        assert field in ISS, field
+    assert 'Type: files; Name: "{app}\\install-info.json"' in ISS
+
+
+def test_iss_uninstall_removes_ps1_top_level_shortcuts() -> None:
+    """Thirty-third C: the PS1 face creates top-level Desktop and
+    Programs Jarvis.lnk links, and NSI uninstall deletes both,
+    but ISS uninstall only removed its own [Icons] entries (the
+    Jarvis group, plus the desktop link only when the desktopicon
+    task created it). A PS1 install upgraded by ISS then
+    uninstalled left the top-level Programs link (and, with the
+    desktop task unchecked, the desktop link) as orphans pointing
+    at the deleted tree. ISS [UninstallDelete] must delete the
+    same top-level pair NSI deletes."""
+    assert 'Delete "$DESKTOP\\Jarvis.lnk"' in NSI
+    assert 'Delete "$SMPROGRAMS\\Jarvis.lnk"' in NSI
+    uninstall_delete = ISS.split("[UninstallDelete]", 1)[1].split(
+        "[UninstallRun]", 1)[0]
+    assert 'Type: files; Name: "{autodesktop}\\Jarvis.lnk"' in (
+        uninstall_delete)
+    assert 'Type: files; Name: "{userprograms}\\Jarvis.lnk"' in (
+        uninstall_delete)
+
+
+def test_iss_uninstall_removes_known_group_shortcuts() -> None:
+    """Thirty-fourth C: the PS1 face creates the known start-menu
+    group link set (Jarvis group, seven links) and NSI uninstall
+    deletes that exact set plus the empty group dir, but ISS
+    uninstall only removed group links its own [Icons] manifest
+    created. An ISS install with no start-menu group over a PS1
+    install (or a group name the manifest does not own) left the
+    known group links as orphans pointing at the deleted tree.
+    ISS [UninstallDelete] must delete the same known set NSI
+    deletes, then the group dir only if empty (user-added links
+    are preserved)."""
+    known = (
+        "Jarvis.lnk", "使用说明.lnk", "许可证与合规材料（离线）.lnk",
+        "收集诊断信息（离线）.lnk", "测试证书工具（安装信任）.lnk",
+        "测试证书工具（移除信任）.lnk", "卸载 Jarvis.lnk",
+    )
+    for name in known:
+        assert f'Delete "$SMPROGRAMS\\Jarvis\\{name}"' in NSI, name
+    uninstall_delete = ISS.split("[UninstallDelete]", 1)[1].split(
+        "[UninstallRun]", 1)[0]
+    for name in known:
+        assert (
+            f'Type: files; Name: "{{userprograms}}\\Jarvis\\{name}"'
+            in uninstall_delete
+        ), name
+    assert 'Type: dirifempty; Name: "{userprograms}\\Jarvis"' in (
+        uninstall_delete)
+
+
+
+def test_nsi_uninstall_cleans_legacy_default_traces() -> None:
+    """Thirty-fifth C: ISS uninstall cleans the legacy-default
+    traces (``%LOCALAPPDATA%\\Jarvis\\logs\\bootstrap.log`` +
+    ``desktop.json``) when the instance data dir IS the legacy
+    default ``%LOCALAPPDATA%\\Jarvis\\data``, but NSI
+    un.JarvisCleanDataTraces only deleted instance.json /
+    current_url.txt / probes inside the data dir. An NSI install
+    on the legacy default left bootstrap.log (stack traces/paths)
+    and desktop.json (last data dir) behind after uninstall.
+    NSI must delete the same pair under the same condition --
+    only when the resolved data dir is the legacy default, never
+    another copy's traces."""
+    assert "bootstrap.log" in ISS and "desktop.json" in ISS
+    clean = NSI.split("Function un.JarvisCleanDataTraces", 1)[1].split(
+        "FunctionEnd", 1)[0]
+    assert 'Delete "$LOCALAPPDATA\\Jarvis\\logs\\bootstrap.log"' in clean
+    assert 'Delete "$LOCALAPPDATA\\Jarvis\\desktop.json"' in clean
+    assert '"$LOCALAPPDATA\\Jarvis\\data"' in clean
+
+
+
+def test_ps1_writes_hklm_datadir_for_nsi_registration() -> None:
+    """Thirty-sixth C: NSI writes HKLM LIUHAO InstallDir/Version
+    before the PS1 finisher, and NSI uninstall reads HKLM
+    LIUHAO DataDir to clean this copy's data traces -- but nobody
+    ever wrote HKLM DataDir (PS1/ISS write HKCU only), so that
+    branch was dead and a cross-user uninstall (admin HKCU is a
+    different hive) left instance.json/current_url.txt/probes
+    behind. PS1 must write HKLM DataDir when the HKLM
+    registration already points at this install dir (never
+    hijack another copy's registration), failure warned not
+    blocking like the HKCU registration."""
+    assert 'WriteRegStr HKLM "Software\\LIUHAO GLOBAL\\Jarvis" "InstallDir"' in NSI
+    clean = NSI.split("Function un.JarvisCleanDataTraces", 1)[1].split(
+        "FunctionEnd", 1)[0]
+    assert 'ReadRegStr $JarvisDataDir HKLM "Software\\LIUHAO GLOBAL\\Jarvis" "DataDir"' in clean
+    assert 'Set-ItemProperty -Path "HKLM:\\Software\\LIUHAO GLOBAL\\Jarvis" -Name "DataDir" -Value $DataDir' in PS1
+    hklm = PS1.split('Set-ItemProperty -Path "HKLM:', 1)[0].rsplit("try {", 1)[1]
+    assert "InstallDir" in hklm and "$InstallDir" in hklm
+
+
+def test_iss_hklm_datadir_only_for_this_copy() -> None:
+    """Thirty-seventh C: ISS wrote HKLM uninstall-key DataDir
+    whenever an HKLM InstallLocation merely existed, without
+    checking it points at this {app} -- installing a second copy
+    hijacked the first copy's registered data dir (its upgrade /
+    uninstall then resolved to the wrong data). PS1 got the
+    same-dir guard in 36C; ISS must match. Mirror gap: when the
+    HKLM LIUHAO registration (NSI surface) points at this {app},
+    ISS must also refresh HKLM LIUHAO DataDir, else a later NSI
+    cross-user uninstall cleans stale traces."""
+    write = ISS.split("RegWriteStringValue(HKCU, UninstallKeyPath, 'DataDir'", 1)[1]
+    hklm_uninstall = write.split("IsProductAppId", 1)[0]
+    assert "SameDir(HklmDir" in hklm_uninstall
+    product = write.split("ProgramFallback", 1)[0]
+    marker = "RegWriteStringValue(HKLM, 'Software" + chr(92) + "LIUHAO"
+    assert marker in product
+    assert "SameDir(HklmDir" in product.split(marker, 1)[0]
+
+
+
+def test_iss_registered_datadir_only_for_this_copy() -> None:
+    """Thirty-eighth C: ISS RegisteredDataDir read HKCU/HKLM
+    uninstall-key DataDir with no InstallLocation same-dir check
+    -- another copy's registered data dir could be adopted on
+    upgrade or mistaken for this copy's on uninstall. PS1
+    Get-RegisteredDataDir has required InstallLocation to point
+    at the target since 29C; ISS must match, per hive."""
+    body = ISS.split("function RegisteredDataDir", 1)[1].split(
+        "\nend;", 1)[0]
+    assert "InstallLocation" in body
+    assert body.count("InstallLocation") >= 2  # HKCU and HKLM
+    assert "RemoveBackslashUnlessRoot" in body
+    # Callers pass the copy they mean: previous install dir on
+    # upgrade, {app} on uninstall.
+    assert "RegisteredDataDir(PrevInstallDir)" in ISS
+    assert "RegisteredDataDir(ExpandConstant('{app}'))" in ISS
+
+
+def test_nsi_hklm_liuhao_uninstall_only_for_this_copy() -> None:
+    """Thirty-ninth C: NSI uninstall deleted the whole HKLM
+    LIUHAO registration key when InstallDir was empty -- an
+    empty InstallDir beside a residual DataDir/Version (another
+    copy's partial registration) was wiped whole. ISS deletes
+    the three values only when InstallDir points at {app}, per
+    hive, and NSI HKCU already matches; NSI HKLM must match:
+    same-dir only, values not the whole key."""
+    uninstall = NSI[NSI.index('Section "Uninstall"'):]
+    hklm = uninstall.split(
+        'ReadRegStr $R0 HKLM "Software\\LIUHAO GLOBAL\\Jarvis" '
+        '"InstallDir"', 1)[1]
+    assert 'DeleteRegKey HKLM "Software\\LIUHAO GLOBAL\\Jarvis"' not in hklm
+    # Scope to the native LIUHAO block: the 77C legacy 32-bit-view
+    # cleanup after it legitimately empty-checks the separate
+    # Uninstall\\Jarvis key (40C shape), not this LIUHAO key.
+    assert '$R0 == ""' not in hklm.split("SetRegView 32", 1)[0]
+    for value in ("InstallDir", "Version", "DataDir"):
+        assert (
+            f'DeleteRegValue HKLM "Software\\LIUHAO GLOBAL\\Jarvis" '
+            f'"{value}"' in hklm
+        ), value
+
+
+def test_nsi_hklm_uninstall_key_only_for_this_copy() -> None:
+    """Fortieth C: NSI uninstall deleted the whole HKLM
+    Uninstall\\Jarvis key when InstallLocation was empty -- an
+    empty InstallLocation beside a residual UninstallString
+    pointing at another copy was wiped whole (39C fixed the
+    same shape for HKLM LIUHAO; ISS deletes this key only when
+    InstallLocation points at {app}). Old registrations without
+    InstallLocation are still cleaned when their
+    UninstallString points at this copy's uninstaller; empty
+    InstallLocation alone is not evidence of ownership."""
+    uninstall = NSI[NSI.index('Section "Uninstall"'):]
+    segment = uninstall.split(
+        'ReadRegStr $R0 HKLM "Software\\Microsoft\\Windows'
+        '\\CurrentVersion\\Uninstall\\Jarvis" '
+        '"InstallLocation"', 1)[1].split(
+        'ReadRegStr $R0 HKCU "Software\\Microsoft', 1)[0]
+    assert '${OrIf} $R0 == ""' not in segment
+    assert '"UninstallString"' in segment
+    assert "$INSTDIR\\Uninstall-Jarvis.exe" in segment
+    assert (
+        'DeleteRegKey HKLM "Software\\Microsoft\\Windows'
+        '\\CurrentVersion\\Uninstall\\Jarvis"' in segment
+    )
+
+
+def test_iss_hklm_uninstall_key_empty_location_uninstall_string() -> None:
+    """Forty-first C: ISS cross-surface cleanup deletes the HKLM
+    Uninstall\\Jarvis key only when InstallLocation points at
+    {app}; an old registration with empty/missing InstallLocation
+    whose UninstallString points at this copy's uninstaller was
+    left as an orphan entry after uninstall (40C fixed the NSI
+    side of this exact shape). Empty InstallLocation alone is
+    still not ownership evidence: delete only when the
+    UninstallString points at {app}\\Uninstall-Jarvis.exe."""
+    segment = ISS.split(
+        "CrossRegDir := '';\n"
+        "      if RegQueryStringValue(HKLM,\n"
+        "           'Software\\Microsoft\\Windows\\CurrentVersion"
+        "\\Uninstall\\Jarvis',", 1)[1].split(
+        "HadCompliance :=", 1)[0]
+    assert "'UninstallString'" in segment
+    assert "Uninstall-Jarvis.exe" in segment
+    assert "RegDeleteKeyIncludingSubkeys(HKLM," in segment
+
+
+def test_nsi_iss_uninstall_keys_empty_location_uninstall_string() -> None:
+    """Forty-second C: NSI uninstall cleans the ISS _is1 keys
+    (HKCU + HKLM) only when InstallLocation points at $INSTDIR;
+    an old registration with empty/missing InstallLocation whose
+    UninstallString points at this copy's ISS uninstaller
+    (unins000.exe) was left as an orphan entry after uninstall
+    (40C/41C fixed this exact shape for Uninstall\\Jarvis on both
+    surfaces). Empty InstallLocation alone is still not ownership
+    evidence: delete only when the UninstallString points at
+    $INSTDIR\\unins000.exe."""
+    uninstall = NSI[NSI.index('Section "Uninstall"'):]
+    segment = uninstall.split(
+        'ReadRegStr $R0 HKCU "Software\\Microsoft\\Windows'
+        '\\CurrentVersion\\Uninstall\\{8F2B9C1E', 1)[1].split(
+        'ReadRegStr $R0 HKLM "Software\\LIUHAO GLOBAL', 1)[0]
+    assert segment.count('"UninstallString"') == 2
+    assert segment.count("$INSTDIR\\unins000.exe") >= 2
+    assert segment.count("DeleteRegKey HKCU") == 2
+    assert segment.count("DeleteRegKey HKLM") == 2
+
+
+def test_second_copy_guard_covers_nsi_uninstall_key_all_faces() -> None:
+    """Forty-third C: the second-copy guard on all three faces
+    (NSI JarvisRejectSecondCopy, ISS ConflictingInstallDir, PS1
+    Get-RegisteredInstallDirs) checked the ISS _is1
+    InstallLocation (HKCU/HKLM) and LIUHAO InstallDir (HKLM/HKCU)
+    but never the NSIS face's own HKLM Uninstall\\Jarvis
+    InstallLocation. With the LIUHAO registration gone (partial
+    uninstall / manual cleanup) and Uninstall\\Jarvis still
+    pointing at an existing other copy, a second install was
+    allowed and overwrote that copy's uninstall entry, orphaning
+    it. All three guards must include that registration."""
+    nsi_guard = NSI.split("!macro JarvisRejectSecondCopy", 1)[1].split(
+        "!macroend", 1)[0]
+    assert (
+        'JarvisCheckRegistered HKLM "Software\\Microsoft\\Windows'
+        '\\CurrentVersion\\Uninstall\\Jarvis" "InstallLocation"'
+        in nsi_guard)
+    iss_guard = ISS.split(
+        "function ConflictingInstallDir", 1)[1].split(
+        "{ 降级守卫", 1)[0]
+    assert (
+        "'Software\\Microsoft\\Windows\\CurrentVersion"
+        "\\Uninstall\\Jarvis',\n         'InstallLocation'"
+        in iss_guard)
+    ps1_guard = PS1.split(
+        "function Get-RegisteredInstallDirs", 1)[1].split(
+        "function Get-RegisteredDataDir", 1)[0]
+    assert (
+        '@("HKLM:\\Software\\Microsoft\\Windows\\CurrentVersion'
+        '\\Uninstall\\Jarvis", "InstallLocation")'
+        in ps1_guard)
+
+
+def test_adopt_registered_dir_covers_nsi_uninstall_key() -> None:
+    """Forty-fourth C: the second-copy guard covers the NSIS
+    HKLM Uninstall\\Jarvis InstallLocation on all faces (43C), and
+    PS1's registered-dir list (guard + adoption) includes it, but
+    the NSI .onInit adoption (JarvisAdoptIfValid set) and the ISS
+    PreviousInstallLocation/CrossFaceInstallDir never read it.
+    With the LIUHAO and _is1 registrations gone and
+    Uninstall\\Jarvis still pointing at an existing copy, the
+    default target did not adopt that copy and the 43C guard then
+    rejected every other directory -- the upgrade was stuck.
+    Both adoption surfaces must include that registration."""
+    nsi_init = NSI.split("Function .onInit", 1)[1].split(
+        "FunctionEnd", 1)[0]
+    assert (
+        'JarvisAdoptIfValid HKLM "Software\\Microsoft\\Windows'
+        '\\CurrentVersion\\Uninstall\\Jarvis" "InstallLocation"'
+        in nsi_init)
+    iss_prev = ISS.split(
+        "function PreviousInstallLocation", 1)[1].split(
+        "{ 读命令行", 1)[0]
+    iss_cross = ISS.split(
+        "function CrossFaceInstallDir", 1)[1].split(
+        "{ 跨面登记的数据目录", 1)[0]
+    assert (
+        "'Software\\Microsoft\\Windows\\CurrentVersion"
+        "\\Uninstall\\Jarvis'" in iss_prev + iss_cross)
+
+
+def test_iss_uninstall_cleans_is1_both_hives_same_dir() -> None:
+    """Forty-fifth C: the NSI uninstall cleans the ISS _is1 key in
+    both hives when it points at this directory (42C empty-
+    InstallLocation UninstallString guard included), but the ISS
+    uninstall cross-face cleanup only cleared the LIUHAO dual-hive
+    registration and the NSI Uninstall\\Jarvis key, relying on
+    Inno to delete its own hive's _is1. With _is1 registered in
+    both hives pointing at this copy (per-user + all-users
+    installs of the same directory), uninstalling left the other
+    hive's entry orphaned at the deleted directory. The ISS
+    usPostUninstall cleanup must clear both _is1 hives under the
+    same same-dir / UninstallString guard, never a key pointing
+    elsewhere."""
+    post = ISS.split("if CurUninstallStep = usPostUninstall", 1)[1]
+    assert "CleanIs1UninstallKey(HKCU)" in post
+    assert "CleanIs1UninstallKey(HKLM)" in post
+    helper = ISS.split("procedure CleanIs1UninstallKey", 1)[1].split(
+        "procedure CurUninstallStepChanged", 1)[0]
+    assert "UninstallKeyPath" in helper
+    assert "unins000.exe" in helper
+    assert "RegDeleteKeyIncludingSubkeys" in helper
+    assert "SameDir" in helper
+
+
+def test_ps1_compare_app_version_strict_like_iss() -> None:
+    """Forty-sixth C: PS1 Compare-AppVersion parsed a numeric
+    prefix ('2.0.3rc1' -> 2.0.3, '2.0.2.4.5' -> first four
+    segments, leading space allowed), while ISS
+    CompareAppVersion is strict (trailing junk -> -2, never
+    blocks a repair reinstall). The same installed tree could
+    be refused as a downgrade by the zip/NSI face and allowed
+    by the ISS face. PS1 must full-match like ISS: 1-4 numeric
+    segments and nothing else."""
+    guard = PS1[PS1.index("function Compare-AppVersion"):]
+    guard = guard[: guard.index("function Assert-NotDowngrade")]
+    assert r"'^(\d+(?:\.\d+){0,3})\z'" in guard
+    assert r"^\s*(\d+" not in guard
+
+
+def test_version_compare_empty_trailing_dot_overflow_strict() -> None:
+    """Forty-seventh C: ISS CompareAppVersion parsed '' as
+    0.0.0.0 and '2.0.' as 2.0.0 (VersionSegmentAt treated a
+    missing segment as zero and consumed the trailing dot),
+    and a segment over 2^31 wrapped the 32-bit Integer
+    negative -- while PS1 Compare-AppVersion rejects ''/'2.0.'
+    (strict full match, 46C) but throws on a huge segment
+    ([int] conversion). The same installed tree could be
+    refused as a downgrade on one face, allowed on another, or
+    crash the zip face. All faces: empty / trailing dot /
+    over-range segment is unparseable (-2 / $null, never blocks
+    a repair reinstall), never a wrapped or thrown verdict."""
+    iss_guard = ISS[ISS.index("function VersionSegmentAt"):]
+    iss_guard = iss_guard[: iss_guard.index("function RegisteredVersionFor")]
+    assert "Length(Left) = 0" in iss_guard
+    assert "214748364" in iss_guard  # segment overflow cap
+    ps1_guard = PS1[PS1.index("function Compare-AppVersion"):]
+    ps1_guard = ps1_guard[: ps1_guard.index("function Assert-NotDowngrade")]
+    assert "2147483647" in ps1_guard
+    assert "[int]$_" not in ps1_guard
+
+
+
+def test_ps1_compare_app_version_trailing_newline_strict() -> None:
+    """Forty-eighth C: PS1 Compare-AppVersion anchored with $
+    which in .NET also matches before a trailing newline, so
+    '2.0\\n' parsed on the zip/NSI face (downgrade refused)
+    while ISS CompareAppVersion strictly returns -2 (allowed).
+    PS1 must anchor the true end of string (\\z) like ISS."""
+    guard = PS1[PS1.index("function Compare-AppVersion"):]
+    guard = guard[: guard.index("function Assert-NotDowngrade")]
+    assert r"'^(\d+(?:\.\d+){0,3})\z'" in guard
+
+
+def test_app_version_read_line_anchored_both_quotes() -> None:
+    """Forty-ninth C: ISS InstalledAppVersion used a bare
+    Pos('APP_VERSION') -- a comment/docstring mentioning
+    APP_VERSION before the assignment made the downgrade guard
+    read the wrong version, while PS1/Python versioning anchor
+    at line start. PS1/ISS also only accepted double quotes
+    while src/upgrade/versioning.py accepts single or double.
+    All installer faces must line-anchor and accept both."""
+    helper = ISS[ISS.index("function InstalledAppVersion"):]
+    helper = helper[: helper.index("function PrepareToInstall")]
+    assert "#10 + 'APP_VERSION'" in helper
+    assert "Pos('APP_VERSION', Raw)" not in helper
+    assert PS1.count('\'^APP_VERSION\\s*=\\s*["\'\']([^"\'\']+)["\'\']\'') == 2
+
+
+def test_app_version_readers_both_quotes_line_anchored_all_faces(tmp_path) -> None:
+    """Fiftieth C: 49C widened the runtime faces (PS1/ISS) to
+    line-anchored single-or-double quotes like versioning.py,
+    but the build/self-upgrade/acceptance readers stayed
+    double-quote-only -- inject_installer_version VERSION_RE,
+    build_windows_installer Resolve-Version,
+    src/selfupgrade/install.py installed_version,
+    install_lifecycle_e2e, release-pipeline -- and brand_guard
+    app_version / package-frozen were not even line-anchored
+    (a comment mentioning APP_VERSION = "x" first wins).
+    A single-quoted src/version.py (valid Python, accepted by
+    every runtime face) broke ISS/NSI version injection and
+    self-upgrade version verification. Every APP_VERSION
+    reader must line-anchor and accept both quotes."""
+    both = r"""^APP_VERSION\s*=\s*[\"']([^\"']+)[\"']"""
+    faces = [
+        "packaging/inject_installer_version.py",
+        "packaging/build_windows_installer.ps1",
+        "packaging/brand_guard.py",
+        "src/selfupgrade/install.py",
+        "scripts/acceptance/install_lifecycle_e2e.ps1",
+        "scripts/release/package-frozen.ps1",
+        "scripts/release/release-pipeline.ps1",
+    ]
+    for rel in faces:
+        text = (ROOT / rel).read_text(encoding="utf-8-sig").replace("\\", "").replace("''", "'")
+        assert both.replace("\\", "") in text, rel
+        assert 'APP_VERSIONs*=s*"' not in text, rel
+    # Functional: single-quoted assignment after a comment that
+    # mentions a double-quoted APP_VERSION must read the real one.
+    import importlib.util
+    import sys
+
+    fixture = '# APP_VERSION = "9.9.9" (old)\nAPP_VERSION = \'2.0.2\'\n'
+    (tmp_path / "src").mkdir()
+    (tmp_path / "src" / "version.py").write_text(fixture, encoding="utf-8")
+    spec = importlib.util.spec_from_file_location(
+        "inject_installer_version", ROOT / "packaging" / "inject_installer_version.py")
+    inject = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(inject)
+    assert inject.read_app_version(tmp_path) == "2.0.2"
+    sys.path.insert(0, str(ROOT))
+    try:
+        from src.selfupgrade.install import installed_version
+    finally:
+        sys.path.pop(0)
+    assert installed_version(tmp_path) == "2.0.2"
+
+
+def test_backup_root_priority_all_faces(tmp_path) -> None:
+    """Fifty-first C: ISS GetBackupRoot priority is explicit
+    /BACKUPS= > build-stamped -UpgradeBackupRoot macro >
+    derived <data-drive>\\JarvisBackups, and the stamped value
+    is written to HKCU JARVIS_UPGRADE_BACKUP_ROOT. The zip/NSI
+    PS1 face had neither an explicit parameter nor a stamped
+    placeholder: a cross-face upgrade over an ISS install with
+    a custom backup root silently re-derived the default and
+    overwrote the env value, orphaning existing backups.
+    PS1 must honour -BackupRoot > stamped
+    __UPGRADE_BACKUP_ROOT__ > derived, in preflight (NSI
+    -PreflightOnly shares it), and the staging injector must
+    stamp/validate the placeholder like the trust anchors."""
+    assert "{param:BACKUPS|}" in ISS
+    assert "#ifdef UpgradeBackupRoot" in ISS
+    assert "[string]$BackupRoot" in PS1
+    assert PS1.count("__UPGRADE_BACKUP_ROOT__") == 1
+    helper = PS1[PS1.index("function Get-UpgradeBackupRoot"):]
+    helper = helper[: helper.index("function Enter-SetupMutex")]
+    # Explicit parameter wins over the stamped build value,
+    # which wins over derivation; both are validated as an
+    # absolute drive path before any write (preflight).
+    assert helper.index("$script:BackupRootOverride") < helper.index(
+        "$script:StampedBackupRoot")
+    assert helper.index("$script:StampedBackupRoot") < helper.index(
+        "JarvisBackups")
+    assert r"'^[A-Za-z]:\\'" in helper
+    # Functional: the staging injector stamps a custom root
+    # into the PS1 copy and rejects a relative one.
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location(
+        "inject_installer_version",
+        ROOT / "packaging" / "inject_installer_version.py")
+    inject = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(inject)
+    stamped = inject.inject_ps1(
+        PS1, rebuild_head="aaaaaaa1", packaging_head="bbbbbbb2",
+        built_at="2031-01-02", upgrade_backup_root=r"E:\JarvisBackups")
+    assert r'"E:\JarvisBackups"' in stamped
+    assert "__UPGRADE_BACKUP_ROOT__" not in stamped
+    try:
+        inject.inject_ps1(
+            PS1, rebuild_head="aaaaaaa1", packaging_head="bbbbbbb2",
+            built_at="2031-01-02", upgrade_backup_root=r"relative\backups")
+    except SystemExit:
+        pass
+    else:
+        raise AssertionError("relative backup root must be rejected")
+
+
+def test_cert_trust_copy_consistent_across_surfaces() -> None:
+    """Certificate copy must match the 2026-12-15 policy on every
+    user-facing install surface: install never auto-imports trust;
+    only the standalone tool, after showing the SHA-256 fingerprint
+    and explicit confirmation, imports into the current-user store.
+    ISS welcome (both branches), NSI welcome and the zip PS1
+    completion message must all say so; no surface may promise
+    automatic import or that prompts stop after install."""
+    before = (ROOT / "installer/assets/BEFORE-INSTALL.txt").read_text(
+        encoding="utf-8")
+    stage = (ROOT / "packaging/stage_payload.py").read_text(encoding="utf-8")
+    build = (ROOT / "packaging/build_windows_installer.ps1").read_text(
+        encoding="utf-8-sig")
+    guide = (ROOT / "docs/END-USER-GUIDE.md").read_text(encoding="utf-8")
+    surfaces = {"ISS": ISS, "NSI": NSI, "PS1": PS1, "BEFORE": before,
+                "stage": stage, "build": build, "guide": guide}
+    for name, text in surfaces.items():
+        for bad in ("会自动把签名证书导入", "无需单独装证书",
+                    "升级不再弹此提示", "自签名与自动信任"):
+            assert bad not in text, f"{name} still promises {bad}"
+    # ISS welcome: both data-dir branches carry the policy sentence.
+    assert ISS.count("安装不会自动导入签名证书") >= 2
+    assert ISS.count("测试证书工具（安装信任）") >= 3  # welcome x2 + icon
+    # NSI welcome and zip PS1 completion: same guidance, not silence.
+    welcome = NSI[NSI.index("MUI_WELCOMEPAGE_TEXT"):]
+    welcome = welcome[:welcome.index("\n")]
+    assert "不会自动导入" in welcome, welcome
+    assert "指纹" in welcome, welcome
+    done = PS1[PS1.index('Write-Host "安装完成。"'):]
+    assert "不会自动导入" in done
+    assert "测试证书工具（安装信任）" in done
+    assert "指纹" in done
+    assert "确认" in done
+    # Guide must name the real signer, not the retired subject.
+    assert "CN=LIUHAO GLOBAL" in guide
+    assert "CN=贾维斯, O=Jarvis" not in guide
+
+
+def test_nsi_data_backups_cli_and_silent_nolaunch() -> None:
+    """Explicit data/backup dirs and silent launch must match ISS/zip.
+
+    ISS accepts /DATA= and /BACKUPS= (CmdParamValue) and its launch
+    entry is skipifsilent; zip PS1 accepts -DataDir/-BackupRoot and
+    -NoLaunch.  NSI previously parsed neither /DATA= nor /BACKUPS=
+    (silent NSI installs could not choose a data dir at all, and a
+    stamped backup root could not be overridden per install) and
+    always ran the finish PS1 without -NoLaunch, so /S silent
+    installs still popped the tray/wizard GUI.  NSI must parse both
+    options and forward them to BOTH the preflight and finish PS1
+    calls (preflight-only forwarding would validate one dir and
+    install into another), and silent mode must add -NoLaunch.
+    """
+    assert "CmdParamValue('/DATA')" in ISS
+    assert "{param:BACKUPS|}" in ISS
+    assert "[string]$DataDir" in PS1
+    assert "[string]$BackupRoot" in PS1
+    assert "skipifsilent" in ISS
+    # NSI parses both options from its command line.
+    assert '${GetOptions} $CMDLINE "/DATA="' in NSI
+    assert '${GetOptions} $CMDLINE "/BACKUPS="' in NSI
+    # Forwarded to preflight AND finish PS1 invocations alike: the
+    # arg-builder variables appear in both nsExec command lines.
+    calls = [line for line in NSI.splitlines()
+             if "nsExec::ExecToLog" in line and "Install-Jarvis.ps1" in line]
+    assert len(calls) == 2, calls
+    for line in calls:
+        assert "$JarvisDataArg" in line, line
+        assert "$JarvisBackupArg" in line, line
+    finish = [line for line in calls if "-PreflightOnly" not in line]
+    assert len(finish) == 1 and "$JarvisLaunchArg" in finish[0], finish
+    assert '-DataDir "$JarvisDataDirOpt"' in NSI
+    assert '-BackupRoot "$JarvisBackupRootOpt"' in NSI
+    # Silent install must not launch the GUI (ISS skipifsilent twin).
+    assert "${Silent}" in NSI
+    assert "-NoLaunch" in NSI
+
+
+def test_ps1_explicit_datadir_adopts_recorded_user_data() -> None:
+    """Explicit -DataDir//DATA= pointing at an empty/new dir must not
+    orphan recorded user data (ISS CmdData rule): when the explicit
+    dir has no user-data markers but the data dir recorded for THIS
+    install dir (data-dir.txt marker / registry DataDir) does, PS1
+    adopts the recorded dir.  Marker set must equal ISS
+    DataDirHasUserData exactly, or faces disagree on what counts as
+    user data worth protecting."""
+    markers = [
+        "config\\human_identities.json",
+        "config\\auth_secrets.json",
+        "workspace\\jarvis_employees.json",
+        "memory_store.db",
+        "conversation_store.db",
+        "audit_store.db",
+    ]
+    for marker in markers:
+        assert marker in ISS, marker
+        assert marker in PS1, marker
+    assert "function Test-DataDirHasUserData" in PS1
+    # Adoption only guards the explicit path; recorded lookup stays
+    # scoped to this install dir (marker file + Get-RegisteredDataDir).
+    explicit = PS1[PS1.index("if ($DataDir) {"):]
+    explicit = explicit[:explicit.index("\nif (-not $DataDir) {")]
+    assert "Test-DataDirHasUserData $DataDir" in explicit
+    assert "Get-RegisteredDataDir $InstallDir" in explicit
+    assert "data-dir.txt" in explicit
+
+
+def test_explicit_install_dir_wins_all_faces() -> None:
+    """Explicit install dir must win over adoption/fallback on all faces.
+
+    zip PS1: -InstallDir is only adopted-over when empty
+    (``if (-not $InstallDir)``), and Assert-NoSecondCopy then rejects
+    a different registered copy zero-change.  NSI: .onInit adoption
+    (JarvisAdoptIfValid, Return on hit) and the no-D-drive fallback
+    both assign $INSTDIR unconditionally, clobbering the native
+    silent ``/D=`` explicit dir -- a scripted ``/S /D=E:\\Jarvis``
+    silently installed into the registered/default dir instead, and
+    the second-copy guard never saw the requested dir.  ISS:
+    ResolvedAppDir put the previous registration ahead of /DIR=, so
+    welcome/ready/receipt text named the old dir while Inno's native
+    /DIR= (and the SideBySide data rule) targeted the explicit one.
+    Explicit must resolve first on every face; guards still reject
+    dangerous or second-copy dirs afterwards.
+    """
+    # PS1 reference face: adoption only fills an empty explicit value.
+    assert "[string]$InstallDir" in PS1
+    adopt = PS1.index("foreach ($registered in (Get-RegisteredInstallDirs))")
+    assert PS1.rindex("if (-not $InstallDir) {", 0, adopt) < adopt
+    assert "Assert-NoSecondCopy $InstallDir" in PS1
+    # ISS: /DIR= resolves ahead of the previous registration.
+    init = ISS[ISS.index("CmdDir := CmdParamValue('/DIR');"):]
+    init = init[:init.index("CmdData := CmdParamValue('/DATA');")]
+    assert init.index("if CmdDir <> '' then") < init.index(
+        "else if HasPrevInstall then"), init
+    assert "ResolvedAppDir := CmdDir" in init
+    # NSI: /D= (last argument, value may contain spaces) is parsed in
+    # .onInit and wins over adoption and the D-drive fallback.
+    oninit = NSI[NSI.index("Function .onInit"):]
+    oninit = oninit[:oninit.index("FunctionEnd")]
+    assert '"/D="' in oninit or '" /D="' in oninit, oninit
+    assert "StrCpy $INSTDIR $JarvisInstDirOpt" in oninit
+    explicit = oninit.index("StrCpy $INSTDIR $JarvisInstDirOpt")
+    assert explicit < oninit.index("JarvisAdoptIfValid"), oninit
+    assert explicit < oninit.index("GetDriveType"), oninit
+    # Guards still run on the explicit dir in the Section (silent /D=
+    # skips the directory page): dangerous-dir + second-copy checks.
+    section = NSI[NSI.index('Section "Jarvis'):]
+    assert "JarvisGuardInstDir" in section
+    assert "JarvisRejectSecondCopy" in section
+
+
+def test_desktop_and_launch_optout_all_faces() -> None:
+    """Desktop-shortcut / launch opt-out must exist on every face.
+
+    ISS offers both as checkedonce tasks (desktopicon / launchnow,
+    scriptable via /TASKS=!desktopicon,!launchnow): a user who
+    unchecked them, or a silent deployment that passes !desktopicon,
+    gets no desktop link and no GUI launch.  zip PS1 only had
+    -NoLaunch -- the desktop Jarvis.lnk was created unconditionally,
+    recreating a link the user had removed on every upgrade.  NSI
+    had neither switch: /S already suppresses launch (53C), but a
+    scripted GUI install could not suppress launch, and no NSI mode
+    could suppress the desktop link the finish PS1 creates.
+    Opt-out must also remove a stale owned desktop link (same known-
+    link set every uninstaller deletes), while the Programs top-level
+    and group links stay unconditional on all faces.
+    """
+    # ISS reference face: both tasks gate their entry points.
+    assert 'Name: "desktopicon"' in ISS
+    assert 'Name: "launchnow"' in ISS
+    assert "Tasks: desktopicon" in ISS
+    assert "Tasks: launchnow" in ISS
+    # zip PS1: explicit switch, desktop link conditional, stale owned
+    # desktop link removed on opt-out, Programs link unconditional.
+    assert "[switch]$NoDesktopShortcut" in PS1
+    assert "[switch]$NoLaunch" in PS1
+    assert "if (-not $NoLaunch)" in PS1
+    shortcuts = PS1[PS1.index("# 6. 快捷方式"):]
+    shortcuts = shortcuts[:shortcuts.index("# 开始菜单 Jarvis 组")]
+    assert "$NoDesktopShortcut" in shortcuts
+    assert 'GetFolderPath("Desktop")' in shortcuts
+    assert 'GetFolderPath("Programs")' in shortcuts
+    assert "Remove-Item" in shortcuts
+    # NSI: /NODESKTOP and /NOLAUNCH parsed in .onInit (exact flag:
+    # GetOptions value must be empty, so /NODESKTOPFOO does not
+    # match) and forwarded to the finish PS1 call; silent still
+    # implies -NoLaunch.
+    oninit = NSI[NSI.index("Function .onInit"):]
+    oninit = oninit[:oninit.index("FunctionEnd")]
+    assert '${GetOptions} $CMDLINE "/NODESKTOP"' in oninit
+    assert '${GetOptions} $CMDLINE "/NOLAUNCH"' in oninit
+    assert '" -NoDesktopShortcut"' in oninit
+    assert "${Silent}" in oninit
+    calls = [line for line in NSI.splitlines()
+             if "nsExec::ExecToLog" in line and "Install-Jarvis.ps1" in line]
+    finish = [line for line in calls if "-PreflightOnly" not in line]
+    assert len(finish) == 1, finish
+    assert "$JarvisDesktopArg" in finish[0], finish
+    assert "$JarvisLaunchArg" in finish[0], finish
+
+
+def test_start_menu_optout_all_faces() -> None:
+    """Start-menu opt-out must exist on every face.
+
+    ISS ships AllowNoIcons=yes, so /NOICONS (or the no-icons choice)
+    installs without the Start Menu group.  zip PS1 had no switch:
+    the Programs top-level Jarvis.lnk and the whole Jarvis group
+    were rebuilt unconditionally, recreating entries a user had
+    opted out of on every cross-face upgrade.  NSI had no switch
+    either -- its finish PS1 forced both, and the finish page even
+    asserted the Start Menu shortcut exists.  Opt-out must also
+    remove the stale owned top-level/group links (same known-link
+    set every uninstaller deletes) and drop the group folder only
+    when empty, while the desktop link stays governed solely by
+    the desktop opt-out (55C).
+    """
+    # ISS reference face: no-icons install is allowed.
+    assert "AllowNoIcons=yes" in ISS
+    # zip PS1: explicit switch; top-level link conditional with
+    # stale owned link removed on opt-out; group rebuild gated,
+    # stale known group links still cleared, empty group removed.
+    assert "[switch]$NoStartMenuShortcut" in PS1
+    shortcuts = PS1[PS1.index("# 6. 快捷方式"):]
+    assert "$NoStartMenuShortcut" in shortcuts
+    assert "$NoDesktopShortcut" in shortcuts
+    group = shortcuts[shortcuts.index("# 开始菜单 Jarvis 组"):]
+    assert "$NoStartMenuShortcut" in group
+    assert "Remove-Item" in group
+    # Cert-tool copy must not point at a Start Menu entry the
+    # opt-out just removed.
+    assert "signing" in shortcuts[shortcuts.index("证书："):]
+    # NSI: /NOSTARTMENU parsed in .onInit (exact flag, like
+    # /NODESKTOP) and forwarded to the finish PS1 call; finish
+    # page copy no longer asserts the Start Menu link exists.
+    oninit = NSI[NSI.index("Function .onInit"):]
+    oninit = oninit[:oninit.index("FunctionEnd")]
+    assert '${GetOptions} $CMDLINE "/NOSTARTMENU"' in oninit
+    assert '" -NoStartMenuShortcut"' in oninit
+    calls = [line for line in NSI.splitlines()
+             if "nsExec::ExecToLog" in line and "Install-Jarvis.ps1" in line]
+    finish = [line for line in calls if "-PreflightOnly" not in line]
+    assert len(finish) == 1, finish
+    assert "$JarvisStartMenuArg" in finish[0], finish
+    assert "开始菜单里有 Jarvis 快捷方式" not in NSI
+
+
+def test_unstamped_upgrade_clears_stale_trust_anchor_all_faces() -> None:
+    """Unstamped overwrite must not keep the old upgrade trust anchor.
+
+    ISS [Registry] writes JARVIS_UPGRADE_PUBLIC_KEY /
+    JARVIS_UPGRADE_MANIFEST_URL only when the build injected them,
+    and zip PS1 writes them only when the packaging stamps are a
+    complete pair.  Neither face deleted pre-existing values, so
+    overwriting a trust-stamped install with an unstamped (or
+    half-stamped) build left the old public key + manifest URL in
+    HKCU\\Environment: auto-upgrade stayed configured against the
+    previous channel, contradicting the documented
+    "no injection -> source_configured=false" intent.  The values
+    are installer-owned (ISS uninsdeletevalue / NSI uninstall
+    delete both), so an unstamped install must clear both, on
+    every face; NSI delegates environment delivery to its finish
+    PS1 call and must not grow a second registry writer.
+    """
+    # zip PS1: the not-both-stamped path deletes both User values
+    # (SetEnvironmentVariable with $null deletes + broadcasts,
+    # same channel as the write) and clears the process copies so
+    # the tray shell launched below cannot inherit the stale pair.
+    env_block = PS1[PS1.index("# 升级环境下发"):]
+    env_block = env_block[:env_block.index("# 5. 写 data-dir.txt")]
+    for name in ("JARVIS_UPGRADE_PUBLIC_KEY",
+                 "JARVIS_UPGRADE_MANIFEST_URL"):
+        assert f'SetEnvironmentVariable("{name}", $null, "User")' \
+            in env_block, name
+        assert f"Remove-Item Env:{name}" in env_block, name
+    # Deletion sits in the else of the both-stamped write, i.e.
+    # after the stamped write and before the success message.
+    assert env_block.index("$keyStamped -and $urlStamped") < \
+        env_block.index('SetEnvironmentVariable('
+                        '"JARVIS_UPGRADE_PUBLIC_KEY", $null')
+    # ISS: without the injection macros, ssPostInstall deletes
+    # both HKCU\\Environment values (ChangesEnvironment=yes
+    # broadcasts); with macros, [Registry] writes them as before.
+    assert "ChangesEnvironment=yes" in ISS
+    post = ISS[ISS.index("procedure CurStepChanged"):]
+    post = post[:post.index("\nend;", post.index("ssPostInstall"))]
+    assert "#ifndef UpgradePublicKey" in post
+    assert "#ifndef UpgradeManifestUrl" in post
+    for name in ("JARVIS_UPGRADE_PUBLIC_KEY",
+                 "JARVIS_UPGRADE_MANIFEST_URL"):
+        assert f"RegDeleteValue(HKCU, 'Environment', '{name}')" \
+            in post, name
+    # NSI: no direct Environment registry write/delete at install
+    # time (single authority = finish PS1); the finish call stays
+    # the one non-preflight PS1 invocation.  Uninstall deletion
+    # of all three values is unchanged (covered above).
+    install_part = NSI[:NSI.index('Section "Uninstall"')] \
+        if 'Section "Uninstall"' in NSI else NSI
+    assert 'WriteRegStr HKCU "Environment"' not in install_part
+    calls = [line for line in NSI.splitlines()
+             if "nsExec::ExecToLog" in line
+             and "Install-Jarvis.ps1" in line]
+    finish = [line for line in calls if "-PreflightOnly" not in line]
+    assert len(finish) == 1, finish
+
+
+def test_iss_optout_removes_stale_owned_links_like_ps1_nsi() -> None:
+    """ISS opt-out must remove stale owned links, like PS1/NSI.
+
+    55C/56C made zip PS1 -NoDesktopShortcut/-NoStartMenuShortcut
+    (and NSI /NODESKTOP//NOSTARTMENU via the finish PS1) delete
+    the stale known links on opt-out: only not creating new ones
+    leaves the previous install's links in place, so cancelling
+    the choice cancels nothing.  ISS was the reference face for
+    the switches themselves but never got the stale-link half:
+    unchecking desktopicon (or /TASKS=!desktopicon) left the old
+    {autodesktop}\\Jarvis.lnk, and /NOICONS left the PS1-created
+    top-level {userprograms}\\Jarvis.lnk (the group itself is
+    already cleared by [InstallDelete] {group}).  Same known-link
+    set every uninstaller deletes; the resolved {group} handling
+    stays untouched so /GROUP= acceptance installs keep their
+    isolation from the real user's group.
+    """
+    post = ISS[ISS.index("procedure CurStepChanged"):]
+    post = post[:post.index("\nend;", post.index("ssPostInstall"))]
+    # Desktop opt-out deletes the stale owned desktop link (same
+    # {autodesktop} constant the [Icons] entry creates it under).
+    assert "WizardIsTaskSelected('desktopicon')" in post
+    assert "DeleteFile(ExpandConstant('{autodesktop}\\Jarvis.lnk'))" \
+        in post
+    # No-icons deletes the stale PS1 top-level Programs link; the
+    # group is InstallDelete's job, not a second recursive delete.
+    assert "WizardNoIcons" in post
+    assert "DeleteFile(ExpandConstant('{userprograms}\\Jarvis.lnk'))" \
+        in post
+    assert "Type: filesandordirs; Name: \"{group}\"" in ISS
+    # PS1/NSI faces keep the 55C/56C behaviour this aligns ISS to:
+    # opt-out removes the stale desktop / top-level links, NSI
+    # forwards both switches to the one finish PS1 call.
+    shortcuts = PS1[PS1.index("# 6. 快捷方式"):]
+    assert "$NoDesktopShortcut" in shortcuts
+    assert "$NoStartMenuShortcut" in shortcuts
+    assert shortcuts.count("Remove-Item") >= 2
+    calls = [line for line in NSI.splitlines()
+             if "nsExec::ExecToLog" in line
+             and "Install-Jarvis.ps1" in line]
+    finish = [line for line in calls if "-PreflightOnly" not in line]
+    assert len(finish) == 1, finish
+    assert "$JarvisDesktopArg" in finish[0], finish
+    assert "$JarvisStartMenuArg" in finish[0], finish
+
+
+def test_known_link_set_includes_iss_appname_variants_all_faces() -> None:
+    """59C: ISS own link name is AppName, missing from known set.
+
+    ISS [Icons] creates desktop/group ``Jarvis · 贾维斯.lnk`` and
+    group ``卸载 Jarvis · 贾维斯.lnk``, but the known-link deletion
+    set shared by opt-out and uninstall on all three faces only
+    held the PS1 names ``Jarvis.lnk`` / ``卸载 Jarvis.lnk``.  So
+    ISS desktopicon opt-out left its own previous desktop link,
+    PS1 -NoDesktopShortcut/-NoStartMenuShortcut after an ISS
+    install left the AppName desktop/group links, and NSI (and
+    ISS [UninstallDelete] desktop) uninstall left AppName orphans
+    pointing at the deleted tree.  The known set must expand on
+    every face -- desktop two names, group two AppName names --
+    with opt-out and uninstall deleting the same set, the group
+    folder dropped only when empty, never recursively (user
+    files in the group survive).
+    """
+    desktop = ("Jarvis.lnk", "Jarvis · 贾维斯.lnk")
+    group_appname = ("Jarvis · 贾维斯.lnk", "卸载 Jarvis · 贾维斯.lnk")
+    # Source of the variants: ISS AppName and its [Icons] entries.
+    assert '#define AppName "Jarvis · 贾维斯"' in ISS
+    assert 'Name: "{autodesktop}\\{#AppName}"' in ISS
+    assert 'Name: "{group}\\{#AppName}"' in ISS
+    assert 'Name: "{group}\\卸载 {#AppName}"' in ISS
+    # ISS opt-out: desktopicon off deletes both desktop names
+    # (same {autodesktop} constant [Icons] creates under).
+    post = ISS[ISS.index("procedure CurStepChanged"):]
+    post = post[:post.index("\nend;", post.index("ssPostInstall"))]
+    assert "WizardIsTaskSelected('desktopicon')" in post
+    for name in desktop:
+        assert f"DeleteFile(ExpandConstant('{{autodesktop}}\\{name}'))" \
+            in post, name
+    # ISS uninstall: [UninstallDelete] same desktop pair plus the
+    # group AppName pair, group dir only if empty, no recursion.
+    uninstall_delete = ISS.split("[UninstallDelete]", 1)[1].split(
+        "[UninstallRun]", 1)[0]
+    for name in desktop:
+        assert f'Type: files; Name: "{{autodesktop}}\\{name}"' \
+            in uninstall_delete, name
+    for name in group_appname:
+        assert (f'Type: files; Name: '
+                f'"{{userprograms}}\\Jarvis\\{name}"') \
+            in uninstall_delete, name
+    assert 'Type: dirifempty; Name: "{userprograms}\\Jarvis"' \
+        in uninstall_delete
+    assert 'Type: filesandordirs; Name: "{userprograms}\\Jarvis"' \
+        not in uninstall_delete
+    # PS1 opt-out: -NoDesktopShortcut deletes both desktop names;
+    # the stale group set (cleared on -NoStartMenuShortcut and
+    # before rebuild) holds both group AppName names; the group
+    # folder is removed only when empty.
+    shortcuts = PS1[PS1.index("# 6. 快捷方式"):]
+    nodesktop = shortcuts[shortcuts.index("if ($NoDesktopShortcut)"):]
+    nodesktop = nodesktop[:nodesktop.index("$topLinks += $desktopLink")]
+    for name in desktop:
+        assert name in nodesktop, name
+    assert "Remove-Item" in nodesktop
+    stale = PS1[PS1.index("$staleGroupLinks"):]
+    stale = stale[:stale.index("foreach ($staleName in $staleGroupLinks)")]
+    for name in group_appname:
+        assert name in stale, name
+    assert "-not (Get-ChildItem -LiteralPath $groupDir -Force)" in PS1
+    # NSI uninstall: same desktop pair + group AppName pair, then
+    # RMDir (empty only), never RMDir /r on the group.  NSI
+    # opt-out delegates to the finish PS1 switches above.
+    # 70C: deletion set lives in the JarvisDeleteKnownLinks macro,
+    # run under both shell contexts from the uninstall section.
+    nsi_uninstall = NSI[NSI.index('Section "Uninstall"'):]
+    macro = NSI.split("!macro JarvisDeleteKnownLinks", 1)[1].split(
+        "!macroend", 1)[0]
+    for name in desktop:
+        assert f'Delete "$DESKTOP\\{name}"' in macro, name
+    for name in group_appname:
+        assert f'Delete "$SMPROGRAMS\\Jarvis\\{name}"' \
+            in macro, name
+    assert 'RMDir "$SMPROGRAMS\\Jarvis"' in macro
+    assert 'RMDir /r "$SMPROGRAMS\\Jarvis"' not in macro
+    assert nsi_uninstall.count(
+        "!insertmacro JarvisDeleteKnownLinks") == 2
+    calls = [line for line in NSI.splitlines()
+             if "nsExec::ExecToLog" in line
+             and "Install-Jarvis.ps1" in line]
+    finish = [line for line in calls if "-PreflightOnly" not in line]
+    assert len(finish) == 1, finish
+    assert "$JarvisDesktopArg" in finish[0], finish
+    assert "$JarvisStartMenuArg" in finish[0], finish
+
+
+def test_cross_face_uninstaller_exe_removed_on_uninstall_all_faces() -> None:
+    """Cross-face overlay must not leave the other face's uninstaller
+    exe orphaned in the program dir after uninstall.
+
+    NSI install writes Uninstall-Jarvis.exe; an ISS overlay into the
+    same dir then ISS uninstall deletes the NSI registry entry
+    (same-dir guard in CurUninstallStepChanged) but the exe itself
+    is in neither the ISS file manifest nor [UninstallDelete], so
+    it stayed behind pointing at a deleted tree (its own guard
+    then aborts: marker files gone).  NSI uninstall removes the
+    whole tree (RMDir /r), taking ISS unins000.exe/.dat with it;
+    the zip PS1 face creates no uninstaller of its own and its
+    documented uninstall is deleting the program dir whole.
+    """
+    uninstall_delete = ISS.split("[UninstallDelete]", 1)[1].split(
+        "[UninstallRun]", 1)[0]
+    assert 'Type: files; Name: "{app}\\Uninstall-Jarvis.exe"' \
+        in uninstall_delete
+    # NSI side: whole-tree delete covers the ISS uninstaller pair.
+    nsi_uninstall = NSI[NSI.index('Section "Uninstall"'):]
+    assert 'RMDir /r "$INSTDIR"' in nsi_uninstall
+    assert "unins000.exe" in nsi_uninstall
+    # Zip PS1 face: no uninstaller of its own to orphan (the
+    # group uninstall link is only built when a cross-face
+    # uninstaller already exists in the dir); manual whole-dir
+    # delete is the documented uninstall.
+    assert 'foreach ($uninstaller in @("Uninstall-Jarvis.exe", ' \
+        '"unins000.exe"))' in PS1
+    assert "直接删除程序目录" in PS1
+
+
+def test_install_location_note_refreshed_every_install_all_faces() -> None:
+    """安装位置说明.txt must describe the current install on every face.
+
+    ISS wrote it only on ProgramFallback/DataFallback: a fallback
+    install followed by a normal overlay (D: back) left the stale
+    note claiming the program/data live at the fallback locations,
+    and the zip PS1 / NSI (via PS1 finish) faces never wrote it at
+    all, so a cross-face overlay kept the ISS-era note verbatim
+    even after dirs changed.  install-info.json was made same-shape
+    in 32C; the human-readable note must refresh the same way.
+    Uninstall already covers it: ISS [UninstallDelete], NSI
+    RMDir /r whole tree, zip documented whole-dir delete.
+    """
+    post = ISS.split("procedure CurStepChanged", 1)[1].split(
+        "{ 卸载时删应用", 1)[0]
+    assert "安装位置说明.txt" in post
+    assert "if ProgramFallback or DataFallback then" not in post, (
+        "ISS 说明仍被回退门挡住，非回退覆盖留陈旧说明"
+    )
+    uninstall_delete = ISS.split("[UninstallDelete]", 1)[1].split(
+        "[UninstallRun]", 1)[0]
+    assert 'Type: files; Name: "{app}\\安装位置说明.txt"' \
+        in uninstall_delete
+    # PS1 (zip + NSI finish share it) writes the same-shape note
+    # with the current dirs, after the install-info receipt.
+    assert '"安装位置说明.txt"' in PS1, "PS1 面从不写安装位置说明"
+    note = PS1.index('"安装位置说明.txt"')
+    assert PS1.index('"install-info.json"') < note
+    note_block = PS1[max(0, note - 600):note + 200]
+    assert "$InstallDir" in note_block
+    assert "$DataDir" in note_block
+    # NSI inherits via its non-preflight PS1 finish call and its
+    # whole-tree uninstall delete.
+    calls = [line for line in NSI.splitlines()
+             if "nsExec::ExecToLog" in line
+             and "Install-Jarvis.ps1" in line]
+    finish = [line for line in calls if "-PreflightOnly" not in line]
+    assert len(finish) == 1, finish
+    nsi_uninstall = NSI[NSI.index('Section "Uninstall"'):]
+    assert 'RMDir /r "$INSTDIR"' in nsi_uninstall
+
+
+def test_data_dir_skeleton_created_all_faces() -> None:
+    """Data dir + config/workspace/data/logs skeleton on every face.
+
+    ISS [Dirs] creates the data dir itself, its four subdirs and the
+    backup root (all uninsneveruninstall: uninstall keeps data).
+    The zip PS1 (shared as the NSI finish step) created only the
+    backup root -- the data dir and subdirs were never created, so
+    data-dir.txt / install-info.json / the location note pointed at
+    a directory that does not exist until first launch, unlike an
+    ISS install.  Creation must sit after the -PreflightOnly exit
+    (preflight stays zero-mutation) and before data-dir.txt is
+    written claiming the location.
+    """
+    dirs = ISS.split("[Dirs]", 1)[1].split("[Registry]", 1)[0]
+    assert 'Name: "{code:GetDataDir}"; Flags: uninsneveruninstall' in dirs
+    for sub in ("config", "workspace", "data", "logs"):
+        assert (
+            f'Name: "{{code:GetDataDir}}\\{sub}"; '
+            "Flags: uninsneveruninstall"
+        ) in dirs, sub
+    assert 'Name: "{code:GetBackupRoot}"' in dirs
+    # PS1 creates the same skeleton (NSI inherits via finish PS1).
+    assert '"config", "workspace", "data", "logs"' in PS1, (
+        "PS1 面不建数据目录四子目录骨架"
+    )
+    skeleton = PS1.index('"config", "workspace", "data", "logs"')
+    block = PS1[skeleton:skeleton + 400]
+    assert "Join-Path $DataDir" in block
+    assert "New-Item -ItemType Directory" in block
+    # After the zero-mutation preflight exit, before data-dir.txt.
+    assert PS1.index("if ($PreflightOnly)") < skeleton
+    assert skeleton < PS1.index('"data-dir.txt"), $DataDir'), (
+        "数据骨架须在写 data-dir.txt 之前建好"
+    )
+    # NSI inherits via its non-preflight PS1 finish call.
+    calls = [line for line in NSI.splitlines()
+             if "nsExec::ExecToLog" in line
+             and "Install-Jarvis.ps1" in line]
+    finish = [line for line in calls if "-PreflightOnly" not in line]
+    assert len(finish) == 1, finish
+
+
+def test_cross_face_overlay_refreshes_stale_version_registration() -> None:
+    """Sixty-third C: cross-face overlay left HKLM version stale.
+
+    NSI writes HKLM LIUHAO Version and HKLM Uninstall\\Jarvis
+    DisplayName/DisplayVersion.  An ISS or zip overlay of the same
+    dir refreshed only HKCU LIUHAO Version (plus HKLM DataDir,
+    36C/37C), so Apps & Features kept showing the NSI-era version
+    and, when src/version.py is missing, the downgrade guard's
+    registry fallback reads the stale HKLM Uninstall\\Jarvis
+    DisplayVersion before the fresh HKCU LIUHAO Version -- a
+    downgrade to an intermediate version slips through.  The ISS
+    _is1 DisplayVersion in both hives is the same shape after a
+    zip overlay.  Every face must refresh every same-dir version
+    registration it does not own: PS1 (zip + NSI finish) and ISS
+    sync HKLM LIUHAO Version, HKLM Uninstall\\Jarvis
+    DisplayName/DisplayVersion and both _is1 DisplayVersion
+    values, each only when that registration already points at
+    this install dir (never hijack another copy, never create a
+    registration this face does not own).  NSI already writes its
+    HKLM pair fresh and inherits the _is1 refresh via the PS1
+    finisher.
+    """
+    bs = chr(92)
+    # NSI baseline: writes its HKLM version pair fresh.
+    assert (
+        f'WriteRegStr HKLM "Software{bs}LIUHAO GLOBAL{bs}Jarvis" '
+        '"Version"' in NSI
+    )
+    assert (
+        f'WriteRegStr HKLM "Software{bs}Microsoft{bs}Windows'
+        f'{bs}CurrentVersion{bs}Uninstall{bs}Jarvis" '
+        '"DisplayVersion"' in NSI
+    )
+    # PS1 syncs HKLM LIUHAO Version beside the 36C DataDir sync,
+    # under the same same-dir guard.
+    assert (
+        f'Set-ItemProperty -Path "HKLM:{bs}Software{bs}LIUHAO GLOBAL'
+        f'{bs}Jarvis" -Name "Version" -Value $Version' in PS1
+    ), "PS1 覆盖后 HKLM LIUHAO Version 陈旧"
+    hklm = PS1.split(f'Set-ItemProperty -Path "HKLM:{bs}Software{bs}LIUHAO', 1)[0]
+    assert "InstallDir" in hklm.rsplit("try {", 1)[1]
+    # PS1 syncs the NSI uninstall entry + both _is1 entries,
+    # same-dir guarded, DisplayName in the unified AppVerName
+    # format (81C).
+    assert (
+        f'Uninstall{bs}Jarvis" -Name "DisplayVersion" -Value $Version'
+        in PS1
+    ), "PS1 覆盖后 HKLM Uninstall Jarvis DisplayVersion 陈旧"
+    assert (
+        f'Uninstall{bs}Jarvis" -Name "DisplayName" '
+        '-Value "Jarvis · 贾维斯 $Version"' in PS1
+    ), "PS1 覆盖后 HKLM Uninstall Jarvis DisplayName 陈旧"
+    is1_sync = PS1.split("foreach ($is1Path in @(", 1)[1].split(
+        "# 升级环境下发", 1)[0]
+    assert f"HKCU:{bs}Software" in is1_sync
+    assert "_is1" in is1_sync
+    assert f"HKLM:{bs}Software" in is1_sync
+    assert "InstallLocation" in is1_sync
+    assert "$InstallDir" in is1_sync
+    assert '-Name "DisplayVersion" -Value $Version' in is1_sync, (
+        "PS1 须同步两蜂巢 _is1 DisplayVersion"
+    )
+    # ISS syncs the same set in ssPostInstall, product AppId only,
+    # each same-dir guarded.
+    post = ISS.split("procedure CurStepChanged", 1)[1].split(
+        "ProgramFallback", 1)[0]
+    assert (
+        f"RegWriteStringValue(HKLM, 'Software{bs}LIUHAO GLOBAL"
+        f"{bs}Jarvis',\n             'Version', '{{#AppVersion}}')"
+        in post
+    ), "ISS 覆盖后 HKLM LIUHAO Version 陈旧"
+    assert (
+        f"{bs}Uninstall{bs}Jarvis',\n          'DisplayVersion', "
+        "'{#AppVersion}')" in post
+    ), "ISS 覆盖后 HKLM Uninstall Jarvis DisplayVersion 陈旧"
+    assert "'DisplayName', 'Jarvis · 贾维斯 {#AppVersion}')" in post, (
+        "ISS 覆盖后 HKLM Uninstall Jarvis DisplayName 陈旧"
+    )
+    assert post.count("'DisplayVersion', '{#AppVersion}')") >= 3, (
+        "ISS 须同步 Uninstall Jarvis + 两蜂巢 _is1 DisplayVersion"
+    )
+    assert "IsProductAppId" in post
+    assert post.count("SameDir(HklmDir") >= 3
+    # NSI inherits the _is1 refresh via its PS1 finisher call.
+    calls = [line for line in NSI.splitlines()
+             if "nsExec::ExecToLog" in line
+             and "Install-Jarvis.ps1" in line]
+    finish = [line for line in calls if "-PreflightOnly" not in line]
+    assert len(finish) == 1, finish
+
+
+def test_nsi_uninstall_broadcasts_environment_change() -> None:
+    """Sixty-fourth C: NSI uninstall deleted env values silently.
+
+    The HKCU Environment upgrade values (backup root, trust-anchor
+    public key, manifest URL) are removed on uninstall by every
+    face, and every other face broadcasts WM_SETTINGCHANGE so
+    Explorer and already-running processes drop them from their
+    environment blocks: ISS via ChangesEnvironment=yes (setup and
+    uninstall), PS1 via SetEnvironmentVariable User target (which
+    broadcasts on write and on $null delete, 57C).  NSI uninstall
+    used bare DeleteRegValue with no broadcast, so after an NSI
+    uninstall the running session kept JARVIS_UPGRADE_* -- stale
+    backup root and a stale trust anchor -- in every process
+    spawned from Explorer until logoff, contradicting the
+    "uninstalled, trust anchor gone" contract.  NSI must send
+    WM_SETTINGCHANGE ("Environment") to HWND_BROADCAST after the
+    three deletes, with a timeout so a hung top-level window
+    cannot hang the uninstaller.
+    """
+    # Baselines: ISS broadcasts, PS1 writes/deletes via the
+    # broadcasting User-target API.
+    assert "ChangesEnvironment=yes" in ISS
+    assert ISS.count("uninsdeletevalue") >= 3
+    assert (
+        '[System.Environment]::SetEnvironmentVariable('
+        '"JARVIS_UPGRADE_PUBLIC_KEY", $null, "User")' in PS1
+    )
+    # NSI deletes the same three values in its Uninstall section.
+    uninstall = NSI.split('Section "Uninstall"', 1)[1]
+    for name in (
+        "JARVIS_UPGRADE_BACKUP_ROOT",
+        "JARVIS_UPGRADE_PUBLIC_KEY",
+        "JARVIS_UPGRADE_MANIFEST_URL",
+    ):
+        assert f'DeleteRegValue HKCU "Environment" "{name}"' in uninstall, name
+    # ...and broadcasts the change afterwards (red before 64C).
+    assert '!include "WinMessages.nsh"' in NSI, (
+        "NSI 卸载删环境值须广播 WM_SETTINGCHANGE（WinMessages 未引入）"
+    )
+    broadcast = (
+        'SendMessage ${HWND_BROADCAST} ${WM_SETTINGCHANGE} 0 '
+        '"STR:Environment" /TIMEOUT=5000'
+    )
+    assert broadcast in uninstall, (
+        "NSI 卸载删 JARVIS_UPGRADE_* 后未广播环境变更，"
+        "运行中会话仍留陈旧备份根/信任锚"
+    )
+    last_delete = uninstall.rindex(
+        'DeleteRegValue HKCU "Environment" "JARVIS_UPGRADE_MANIFEST_URL"'
+    )
+    assert uninstall.index(broadcast) > last_delete, (
+        "环境变更广播须在三个值删完之后"
+    )
+
+
+def test_iss_postinstall_hash_verify_and_nonzero_exit() -> None:
+    """ISS post-install verification must fail like NSI/zip (65C).
+
+    NSI aborts on a missing required file and the finish PS1 throws
+    on a SHA256 mismatch against install-manifest.json (zip face
+    throws the same way).  ISS CheckRequiredFiles only checked
+    existence and showed a MsgBox, then setup still exited 0 and
+    the postinstall launch could start the broken tree -- a silent
+    ISS deployment reported success on a corrupt/half-quarantined
+    install.  ISS must verify the same manifest (schema/algorithm/
+    per-required-file SHA256 via native GetSHA256OfFile), record
+    the failure, return a nonzero custom exit code, and not launch.
+    """
+    # Baselines: NSI aborts, PS1 throws on hash mismatch/manifest.
+    assert "Abort" in NSI
+    assert "安装后文件哈希不符" in PS1
+    assert "安装哈希清单缺失" in PS1
+    # ISS verifies the shipped manifest, not existence only.
+    check = ISS.split("procedure CheckRequiredFiles;", 1)[1]
+    check = check.split("\nprocedure CurStepChanged", 1)[0] \
+        if "\nprocedure CurStepChanged" in check else check[:6000]
+    assert "install-manifest.json" in check, (
+        "ISS 装后核对未读 install-manifest.json，只验存在查不出"
+        "损坏/错版/被旧文件顶替（NSI/zip 面已验哈希）"
+    )
+    assert "jarvis.install-manifest/1" in check
+    assert "GetSHA256OfFile" in check
+    # Failure is recorded and surfaced as a nonzero exit code, so
+    # silent deployments cannot report success on a broken tree.
+    assert "InstallVerifyFailed" in ISS
+    assert "function GetCustomSetupExitCode" in ISS, (
+        "ISS 核对失败未设自定义非零退出码，静默安装仍报成功"
+    )
+    # A failed verification must not launch the broken tree.
+    launch = [line for line in ISS.splitlines()
+              if "launchnow" in line and "Filename:" in line]
+    assert len(launch) == 1, launch
+    assert "Check: InstallVerifyPassed" in launch[0], (
+        "ISS 核对失败后仍会拉起损坏的程序树"
+    )
+
+
+def test_nsi_required_file_check_does_not_abort_when_present() -> None:
+    """NSI 装后核对存在时必须继续收尾，不得中止（第六十六批 C）。
+
+    此前 17 处核对写成 ``IfFileExists X +2 0`` 后跟 MessageBox +
+    Abort。NSIS 相对跳转 +2 是「跳过一条、落第二条」：文件存在时
+    跳过弹窗正好落到 Abort，文件缺失时弹窗后同样 Abort——NSI 面
+    解压后必中止，WriteUninstaller/跨面登记/收尾 PS1（哈希比对、
+    数据目录、快捷方式、启动）永不执行，与 ISS/zip 面「核对通过
+    继续收尾、缺失才显性失败」全不一致。文本解析测此前只查清单
+    齐全、从未验跳转落点。改 LogicLib 结构化判定，不再数跳转。
+    """
+    # 相对跳转式核对一律不许回来（落点靠数指令，插一条即错位）。
+    assert not re.search(r'IfFileExists\s+"\$INSTDIR\\[^"]+"\s+\+\d', NSI), (
+        "NSI 必备文件核对仍用相对跳转，存在时可能落到 Abort"
+    )
+    begin = NSI.index("; REQUIRED-FILES-CHECK-BEGIN")
+    end = NSI.index("; REQUIRED-FILES-CHECK-END", begin)
+    block = NSI[begin:end]
+    checks = re.findall(
+        r'\$\{IfNot\} \$\{FileExists\} "\$INSTDIR\\([^"]+)"', block
+    )
+    assert len(checks) == 19, f"NSI 必备文件结构化核对须 19 项，实测 {checks}"
+    # 每项缺失才弹窗+中止，且 EndIf 收尾（存在时整段跳过继续收尾）。
+    assert block.count("${EndIf}") == 19
+    assert block.count("Abort") == 19
+    # 哈希清单在位核对同口径，且在写卸载入口/收尾 PS1 之前。
+    manifest = '${IfNot} ${FileExists} "$INSTDIR\\install-manifest.json"'
+    assert manifest in NSI, "NSI install-manifest.json 核对未结构化"
+    assert NSI.index(manifest) < NSI.index('WriteUninstaller "$INSTDIR')
+    assert NSI.index(manifest) < NSI.index("-SkipCopy -SetupMutexHeld")
+
+
+def test_ps1_same_dir_rerun_skips_self_copy() -> None:
+    """同目录重跑修复不得把文件拷给自己（第六十七批 C）。
+
+    NSI 收尾失败的提示让用户在程序目录里手动双击 Install-Jarvis.bat
+    重试，zip 直接解压进程序目录再运行同理：此时来源目录就是程序
+    目录且没带 -SkipCopy。清根段已有同目录守卫跳过，但复制循环无
+    守卫，Copy-Item 把每项拷到自己身上会报「Cannot overwrite the
+    item with itself」，$ErrorActionPreference=Stop 下安装当场中止
+    （停服已执行、收尾永不完成）。ISS/NSI 同目录重跑修复都正常，
+    唯独 zip/NSI 收尾面坏。来源与程序同目录时须跳过复制（文件已
+    在位，装后必备+哈希核对照常），停服与收尾照常执行。
+    """
+    copy = PS1.index("Copy-Item -LiteralPath $item.FullName")
+    guard = PS1.rfind("Test-SameDir $SourceDir $InstallDir", 0, copy)
+    assert guard != -1, "PS1 复制循环前无来源=程序同目录守卫，重跑会自拷中止"
+    # 守卫须在停服之后（同目录修复仍先停服再收尾）、复制之前。
+    stop = PS1.index("-m src.desktop stop")
+    assert stop < guard < copy, "同目录守卫须在停服后、复制前"
+    # 跳过复制后装后核对仍在（同目录不等于免核对）。
+    assert PS1.index("正在核对安装文件") > copy
+    # 装后哈希不符的重拷同理：同目录时源文件即目标文件，重拷是
+    # 自拷报错，会盖掉本该显性抛出的哈希不符结论，须同守卫跳过。
+    assert (
+        "if ($mismatchedFiles.Count -gt 0 -and -not $SkipCopy"
+        " -and -not (Test-SameDir $SourceDir $InstallDir))" in PS1
+    ), "同目录哈希不符重拷未守卫，会自拷报错盖掉哈希结论"
+
+
+def test_uninstall_removes_bootstrap_log_rotation_family() -> None:
+    """Sixty-eighth C: the app-root bootstrap.log is written by
+    RotatingTextWriter(backupCount=2) (launch_installed fallback),
+    so rotation leaves bootstrap.log.1/.2, the write lock leaves
+    bootstrap.log.lock, and a kill mid-rotation leaves
+    bootstrap.log.rolltmp-*. ISS [UninstallDelete] deleted only
+    bootstrap.log itself, leaving stack-trace/path-bearing
+    rotation files (and a non-empty app dir) after uninstall.
+    NSI RMDir /r and the zip delete-the-folder guidance already
+    remove the whole tree. The legacy-default
+    %LOCALAPPDATA%\\Jarvis\\logs\\bootstrap.log family has the
+    same hole on both ISS and NSI uninstall, under the same
+    legacy-default ownership condition."""
+    uninstall_delete = ISS.split("[UninstallDelete]", 1)[1].split(
+        "[UninstallRun]", 1)[0]
+    for suffix in (".1", ".2", ".lock", ".rolltmp-*"):
+        assert (
+            f'Type: files; Name: "{{app}}\\bootstrap.log{suffix}"'
+            in uninstall_delete
+        ), suffix
+    # Legacy-default family: ISS code + NSI trace cleaner, same set.
+    assert "bootstrap.log.1" in ISS
+    assert "bootstrap.log.2" in ISS
+    assert "bootstrap.log.lock" in ISS
+    assert "bootstrap.log.rolltmp-*" in ISS
+    clean = NSI.split("Function un.JarvisCleanDataTraces", 1)[1].split(
+        "FunctionEnd", 1)[0]
+    for suffix in (".1", ".2", ".lock", ".rolltmp-*"):
+        assert (
+            f'Delete "$LOCALAPPDATA\\Jarvis\\logs\\bootstrap.log{suffix}"'
+            in clean
+        ), suffix
+
+
+def test_iss_allusers_install_no_hkcu_is1_datadir_stub() -> None:
+    """Sixty-ninth C: ISS ssPostInstall wrote DataDir into the HKCU
+    _is1 uninstall key unconditionally. In all-users mode
+    (PrivilegesRequiredOverridesAllowed=commandline, /ALLUSERS) Inno
+    registers the uninstall entry under HKLM, so the HKCU write
+    creates a stub key holding only DataDir: RegisteredDataDir
+    requires a same-dir InstallLocation in that hive (absent), and
+    uninstall CleanIs1UninstallKey requires InstallLocation or
+    UninstallString pointing at this copy (both absent), so the
+    stub is dead, unreadable registry residue no face ever cleans.
+    NSI/zip never create an _is1 key. The HKCU DataDir write must
+    be guarded to per-user install mode; the HKLM same-dir DataDir
+    write (37C) stays as the all-users record."""
+    post = ISS.split("if CurStep = ssPostInstall then", 1)[1].split(
+        "procedure TryDeleteOwnedFile", 1)[0]
+    hkcu_write = (
+        "RegWriteStringValue(HKCU, UninstallKeyPath, 'DataDir',\n"
+        "           ResolvedDataDir)"
+    )
+    assert hkcu_write in post
+    guard = post.index("if not IsAdminInstallMode then")
+    assert guard < post.index(hkcu_write), (
+        "HKCU _is1 DataDir write must be guarded by "
+        "not IsAdminInstallMode (all-users mode registers under HKLM)"
+    )
+    # HKLM same-dir DataDir record remains for all-users installs.
+    assert (
+        "RegWriteStringValue(HKLM, UninstallKeyPath, 'DataDir',\n"
+        "           ResolvedDataDir)" in post
+    )
+    # Legacy stubs from pre-fix all-users installs are cleaned on
+    # uninstall: a DataDir-only _is1 key (no InstallLocation, no
+    # UninstallString) is unreadable by every face, so deleting
+    # just that value cannot orphan another copy's entry.
+    clean = ISS.split("procedure CleanIs1UninstallKey", 1)[1].split(
+        "procedure CurUninstallStepChanged", 1)[0]
+    assert "RegDeleteValue(RootKey, UninstallKeyPath, 'DataDir')" in clean
+    # Other faces never fabricate an _is1 DataDir stub.
+    assert 'WriteRegStr HKCU "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\{8F2B9C1E' not in NSI
+    assert '_is1" -Name "DataDir"' not in PS1
+
+
+def test_known_link_deletion_covers_user_and_common_locations() -> None:
+    """Seventieth C: known-link deletion only covered one shell
+    location per face, but links live in two. ISS [Icons] uses
+    {group}/{autodesktop}, which resolve to the common Programs /
+    Public desktop in all-users mode and to the per-user folders
+    otherwise; PS1/NSI-finish links are always per-user. So an
+    all-users ISS install uninstalled by NSI (default current-user
+    shell context) left the common desktop/group links orphaned,
+    a per-user overlay over an all-users install (or the reverse)
+    left the other location's links on ISS uninstall, and PS1/ISS
+    opt-out after an all-users install left the common links in
+    place despite the opt-out. Known-link deletion must cover
+    both user and common locations on every face: same known
+    names, group folder only when empty, never recursive."""
+    desktop = ("Jarvis.lnk", "Jarvis · 贾维斯.lnk")
+    group = (
+        "Jarvis.lnk", "使用说明.lnk", "许可证与合规材料（离线）.lnk",
+        "收集诊断信息（离线）.lnk", "测试证书工具（安装信任）.lnk",
+        "测试证书工具（移除信任）.lnk", "卸载 Jarvis.lnk",
+        "Jarvis · 贾维斯.lnk", "卸载 Jarvis · 贾维斯.lnk",
+    )
+    # ISS uninstall: both desktops, common top link + common
+    # group known set, common group dir only if empty.
+    uninstall_delete = ISS.split("[UninstallDelete]", 1)[1].split(
+        "[UninstallRun]", 1)[0]
+    for const in ("{userdesktop}", "{commondesktop}"):
+        for name in desktop:
+            assert f'Type: files; Name: "{const}\\{name}"' \
+                in uninstall_delete, (const, name)
+    assert 'Type: files; Name: "{commonprograms}\\Jarvis.lnk"' \
+        in uninstall_delete
+    for name in group:
+        assert (f'Type: files; Name: '
+                f'"{{commonprograms}}\\Jarvis\\{name}"') \
+            in uninstall_delete, name
+    assert 'Type: dirifempty; Name: "{commonprograms}\\Jarvis"' \
+        in uninstall_delete
+    assert 'Type: filesandordirs; Name: "{commonprograms}\\Jarvis"' \
+        not in uninstall_delete
+    # ISS opt-out: desktopicon off deletes both desktops;
+    # /NOICONS deletes the common top link and common group set.
+    post = ISS[ISS.index("procedure CurStepChanged"):]
+    post = post[:post.index("\nend;", post.index("ssPostInstall"))]
+    for const in ("{userdesktop}", "{commondesktop}"):
+        for name in desktop:
+            assert f"DeleteFile(ExpandConstant('{const}\\{name}'))" \
+                in post, (const, name)
+    assert "DeleteFile(ExpandConstant('{commonprograms}\\Jarvis.lnk'))" \
+        in post
+    for name in group:
+        assert (f"DeleteFile(ExpandConstant("
+                f"'{{commonprograms}}\\Jarvis\\{name}'))") in post, name
+    # NSI uninstall: same deletion set under both shell contexts,
+    # context restored to current afterwards (data-trace cleanup
+    # and registry work assume the current-user context).
+    nsi_uninstall = NSI[NSI.index('Section "Uninstall"'):]
+    assert nsi_uninstall.count(
+        "!insertmacro JarvisDeleteKnownLinks") == 2
+    first = nsi_uninstall.index("!insertmacro JarvisDeleteKnownLinks")
+    all_ctx = nsi_uninstall.index("SetShellVarContext all")
+    second = nsi_uninstall.index(
+        "!insertmacro JarvisDeleteKnownLinks", first + 1)
+    current_ctx = nsi_uninstall.index("SetShellVarContext current")
+    assert first < all_ctx < second < current_ctx
+    # PS1 opt-out: desktop opt-out also clears the common desktop
+    # pair; start-menu opt-out also clears the common top link,
+    # common group known set and the empty common group folder.
+    # Common locations may need elevation: failures there must
+    # not abort the install (SilentlyContinue on those removals).
+    shortcuts = PS1[PS1.index("# 6. 快捷方式"):]
+    nodesktop = shortcuts[shortcuts.index("if ($NoDesktopShortcut)"):]
+    nodesktop = nodesktop[:nodesktop.index("$topLinks += $desktopLink")]
+    assert 'GetFolderPath("CommonDesktopDirectory")' in nodesktop
+    assert "SilentlyContinue" in nodesktop
+    assert 'GetFolderPath("CommonPrograms")' in shortcuts
+    common_group = shortcuts[
+        shortcuts.index('GetFolderPath("CommonPrograms")'):]
+    assert "$staleGroupLinks" in common_group
+    assert "SilentlyContinue" in common_group
+
+
+def test_uninstall_removes_auto_login_credential_family() -> None:
+    """Seventy-first C: the desktop shell's passwordless login
+    (src/desktop/auto_login.py) stores a DPAPI-encrypted password
+    at <DATA_DIR>/desktop/auto-login.bin plus the consent record
+    auto-login-consent.json; on startup bootstrap() logs in with
+    no password when consent is granted and the credential exists.
+    Uninstall's unconditional login-trace cleanup (instance.json,
+    current_url.txt, startup probes, desktop.json) never touched
+    this pair, so keeping the data directory (the default, and
+    the silent-uninstall default) and reinstalling silently
+    restored passwordless login -- contradicting the ISS prompt's
+    promise that reinstalling still requires logging in again.
+    Crash-mid-write .tmp siblings (auto-login.tmp holds the same
+    DPAPI ciphertext, auto-login-consent.tmp the consent) belong
+    to the same family. ISS/NSI must delete the family in the
+    owned data directory unconditionally (silent included, not
+    gated on the delete-data prompt); the zip face has no
+    uninstaller, so its manual-uninstall guidance must name the
+    same files. The rest of the data directory stays preserved.
+    """
+    auto_login = (ROOT / "src" / "desktop" / "auto_login.py").read_text(
+        encoding="utf-8")
+    assert 'CREDENTIAL_FILE = "auto-login.bin"' in auto_login
+    assert 'CONSENT_FILE = "auto-login-consent.json"' in auto_login
+    family = (
+        "auto-login.bin",
+        "auto-login.tmp",
+        "auto-login-consent.json",
+        "auto-login-consent.tmp",
+    )
+    # ISS: inside the owned-data trace block, before the
+    # usPostUninstall silent-exit / delete-data prompt, so silent
+    # uninstall and keep-data uninstall both clear it.
+    iss_uninstall = ISS[ISS.index("procedure CurUninstallStepChanged"):]
+    owned = iss_uninstall.index("if UninstallDataDirOwned")
+    post = iss_uninstall.index("if CurUninstallStep = usPostUninstall")
+    for name in family:
+        needle = f"TryDeleteOwnedFile(UninstallDataDir + '\\desktop\\{name}');"
+        assert needle in iss_uninstall, name
+        assert owned < iss_uninstall.index(needle) < post, name
+    # NSI: same family in the owned-data trace cleaner.
+    clean = NSI.split("Function un.JarvisCleanDataTraces", 1)[1].split(
+        "FunctionEnd", 1)[0]
+    for name in family:
+        assert f'Delete "$JarvisDataDir\\desktop\\{name}"' in clean, name
+    # Zip PS1: no uninstaller, manual guidance names the pair.
+    header = PS1[:PS1.index("[CmdletBinding()]")]
+    assert "desktop\\auto-login.bin" in header
+    assert "desktop\\auto-login-consent.json" in header
+    # Files only: never recursively delete the desktop subdir or
+    # the data directory itself on any face.
+    assert "DelTree(UninstallDataDir + '\\desktop'" not in ISS
+    assert 'RMDir /r "$JarvisDataDir\\desktop"' not in NSI
+
+
+def test_zip_manual_uninstall_guidance_matches_uninstaller_sequence() -> None:
+    """Seventy-second C: ISS [UninstallRun] and the NSI uninstall
+    section both stop the service, disable autostart and remove
+    the owned test certificate *before* deleting the program
+    tree, then delete the known shortcuts and the LIUHAO
+    registration. The zip face has no uninstaller, and its
+    manual guidance only said "delete the program directory"
+    plus the upgrade env values and the auto-login family
+    (71C). Following it literally leaves the HKCU Run
+    JarvisAIOS value pointing at the deleted pythonw.exe
+    (login error every sign-in), leaves the owned test
+    certificate trusted forever -- the removal tool and its
+    ownership record live inside the deleted tree, so it can
+    no longer be removed cleanly afterwards -- and leaves
+    orphan desktop/start-menu shortcuts plus a stale LIUHAO
+    registration pointing at the deleted tree. The guidance
+    must name the same sequence, with autostart-disable and
+    cert-remove explicitly before deleting the program tree.
+    """
+    # ISS/NSI baseline: both run autostart disable and cert
+    # remove before the tree goes away.
+    assert "src.desktop autostart disable" in ISS
+    assert "trust-jarvis-signing.ps1" in ISS
+    assert "-Action Remove -Yes" in ISS
+    uninstall = NSI[NSI.index('Section "Uninstall"'):]
+    assert uninstall.index("src.desktop autostart disable") < uninstall.index(
+        'RMDir /r "$INSTDIR"')
+    assert uninstall.index("trust-jarvis-signing.ps1") < uninstall.index(
+        'RMDir /r "$INSTDIR"')
+    # Zip PS1 manual guidance: same steps, tree deletion last.
+    header = PS1[:PS1.index("[CmdletBinding()]")]
+    for needle in (
+        "src.desktop autostart disable",
+        "JarvisAIOS",
+        "signing\\移除测试证书.cmd",
+        "桌面",
+        "开始菜单",
+        "HKCU\\Software\\LIUHAO GLOBAL\\Jarvis",
+    ):
+        assert needle in header, needle
+    delete_tree = header.index("再直接删除程序目录")
+    assert header.index("src.desktop autostart disable") < delete_tree
+    assert header.index("signing\\移除测试证书.cmd") < delete_tree
+
+
+def test_nsi_uninstall_entry_has_quiet_uninstall_string() -> None:
+    """Seventy-third C: the NSI Apps & Features entry cannot be
+    uninstalled silently by management tooling.  Inno writes
+    QuietUninstallString automatically for the ISS _is1 entry
+    (unins000.exe /SILENT), and the NSIS uninstaller itself
+    supports /S, but the NSI face hand-writes its HKLM
+    Uninstall\\Jarvis entry with UninstallString only -- winget /
+    Intune / scripts reading QuietUninstallString find no silent
+    command and fall back to the interactive uninstaller, so an
+    unattended uninstall hangs on the confirm page.  NSI must
+    register the quiet string beside UninstallString, and the
+    63C cross-face same-dir sync in PS1 (zip + NSI finish) and
+    ISS must backfill it on a pre-existing NSI entry (an ISS/zip
+    overlay of an old NSI install otherwise keeps the entry
+    without a quiet string forever), only when that entry
+    already points at this dir and the NSI uninstaller is still
+    present -- never create another face's entry, never point
+    at a missing exe.  The zip face owns no uninstaller and
+    creates no entry; its overlay path is the PS1 backfill.
+    """
+    bs = chr(92)
+    # NSI registers the quiet string with the rest of its entry,
+    # before the PS1 finisher (half-installed still removable).
+    quiet = (
+        f'WriteRegStr HKLM "Software{bs}Microsoft{bs}Windows'
+        f'{bs}CurrentVersion{bs}Uninstall{bs}Jarvis" '
+        f'"QuietUninstallString" '
+        f'\'"$INSTDIR{bs}Uninstall-Jarvis.exe" /S\''
+    )
+    assert quiet in NSI, "NSI 卸载登记缺 QuietUninstallString"
+    finish = NSI.index("-SkipCopy -SetupMutexHeld$JarvisDataArg")
+    assert NSI.index(quiet) < finish
+    # PS1 backfills it inside the same-dir NSI-entry sync,
+    # guarded on the uninstaller exe still being present.
+    sync = PS1.split("$nsiUninstall = Get-ItemProperty", 1)[1].split(
+        "foreach ($is1Path in @(", 1)[0]
+    assert "InstallLocation" in sync
+    assert "$InstallDir" in sync
+    assert '-Name "QuietUninstallString"' in sync, (
+        "PS1 覆盖旧 NSI 登记未回填 QuietUninstallString")
+    assert 'Uninstall-Jarvis.exe`" /S' in sync
+    assert "Test-Path" in sync
+    assert "Uninstall-Jarvis.exe" in sync
+    # ISS backfills it inside its same-dir NSI-entry sync,
+    # likewise guarded on the exe being present.
+    post = ISS.split("procedure CurStepChanged", 1)[1].split(
+        "ProgramFallback", 1)[0]
+    nsi_sync = post.split(
+        f"{bs}Uninstall{bs}Jarvis',", 1)[1].split(
+        "UninstallKeyPath", 1)[0]
+    assert "'QuietUninstallString'" in nsi_sync, (
+        "ISS 覆盖旧 NSI 登记未回填 QuietUninstallString")
+    assert f"{bs}Uninstall-Jarvis.exe\" /S" in nsi_sync
+    assert "FileExists" in nsi_sync
+    assert "Uninstall-Jarvis.exe" in nsi_sync
+
+
+def test_publisher_identity_consistent_all_faces() -> None:
+    """Seventy-fourth C: Apps & Features shows a different publisher
+    depending on which face installed last.  The NSI face registers
+    Publisher "LIUHAO GLOBAL" (matching the signing certificate
+    CN=LIUHAO GLOBAL and its CompanyName version resource), but the
+    ISS face defines AppPublisher "Jarvis", so Inno writes
+    Publisher/VersionInfoCompany/Copyright as plain "Jarvis" --
+    management tooling (winget/Intune) matching on publisher sees
+    two different vendors for the same product, and a zip/NSI
+    overlay of an old ISS install never repairs the _is1 entry
+    because the 63C cross-face sync refreshes only DisplayVersion.
+    ISS must define the same publisher, and the PS1 (zip + NSI
+    finish) and ISS same-dir syncs must backfill Publisher on
+    pre-existing same-dir entries of both faces -- never create
+    another face's entry.  The zip face owns no entry; its overlay
+    path is the PS1 backfill.
+    """
+    bs = chr(92)
+    # ISS defines the one publisher; [Setup] and the version
+    # resource both derive from it, so they cannot drift apart.
+    assert '#define AppPublisher "LIUHAO GLOBAL"' in ISS, (
+        "ISS AppPublisher 不是 LIUHAO GLOBAL，与 NSI/签名证书不一致")
+    assert "AppPublisher={#AppPublisher}" in ISS
+    assert "VersionInfoCompany={#AppPublisher}" in ISS
+    # NSI already registers the same publisher and company.
+    assert (
+        f'WriteRegStr HKLM "Software{bs}Microsoft{bs}Windows'
+        f'{bs}CurrentVersion{bs}Uninstall{bs}Jarvis" '
+        f'"Publisher" "LIUHAO GLOBAL"'
+    ) in NSI
+    assert 'VIAddVersionKey "CompanyName" "LIUHAO GLOBAL"' in NSI
+    # PS1 backfills Publisher inside the same-dir sync for both
+    # the NSI entry and the ISS _is1 entries.
+    sync = PS1.split("$nsiUninstall = Get-ItemProperty", 1)[1].split(
+        "# 升级环境下发", 1)[0]
+    assert sync.count('-Name "Publisher" -Value "LIUHAO GLOBAL"') == 2, (
+        "PS1 覆盖旧登记未回填 Publisher（NSI 项与 _is1 项）")
+    # ISS backfills Publisher in its same-dir sync: the NSI entry
+    # plus both _is1 hives (the hive Inno did not just write can
+    # still carry the old "Jarvis" publisher).
+    post = ISS.split("procedure CurStepChanged", 1)[1].split(
+        "ProgramFallback", 1)[0]
+    assert post.count("'Publisher', 'LIUHAO GLOBAL'") == 3, (
+        "ISS 覆盖旧登记未回填 Publisher（NSI 项与两蜂巢 _is1 项）")
+
+
+def test_uninstall_entry_size_and_date_all_faces() -> None:
+    """Seventy-fifth C: the NSI face hand-writes its uninstall entry
+    but never writes EstimatedSize/InstallDate, which Inno writes
+    automatically for the ISS _is1 entry -- Apps & Features and
+    winget/Intune inventory show size and install date for an ISS
+    install and blanks for the same product installed via NSI.
+    The 63C cross-face sync refreshes only version/name/publisher/
+    quiet-string, so a zip/ISS overlay of an NSI install (or a
+    PS1 overlay of an ISS install, whose size/date then go stale)
+    never repairs it.  NSI must register both fields itself, and
+    the PS1 and ISS same-dir syncs must backfill/refresh both on
+    pre-existing same-dir entries of both faces -- never create
+    another face's entry.  The zip face owns no entry; its overlay
+    path is the PS1 backfill.
+    """
+    bs = chr(92)
+    uninstall_key = (
+        f"Software{bs}Microsoft{bs}Windows{bs}CurrentVersion"
+        f"{bs}Uninstall{bs}Jarvis"
+    )
+    # NSI registers InstallDate (install day, yyyyMMdd) and
+    # EstimatedSize (DWORD, KB) on its own entry.
+    assert f'WriteRegStr HKLM "{uninstall_key}" "InstallDate"' in NSI, (
+        "NSI 卸载登记未写 InstallDate，应用和功能无安装日期")
+    assert (
+        f'WriteRegDWORD HKLM "{uninstall_key}" "EstimatedSize"'
+    ) in NSI, "NSI 卸载登记未写 EstimatedSize，应用和功能无大小"
+    assert "${GetTime}" in NSI, "NSI InstallDate 须取安装日，不写死"
+    assert "${GetSize}" in NSI, "NSI EstimatedSize 须实测目录大小"
+    # PS1 backfills both inside the same-dir sync for the NSI
+    # entry and the ISS _is1 entries.
+    sync = PS1.split("# 跨面卸载项版本同步", 1)[1].split(
+        "# 升级环境下发", 1)[0]
+    assert sync.count('-Name "InstallDate"') == 2, (
+        "PS1 覆盖旧登记未回填 InstallDate（NSI 项与 _is1 项）")
+    assert sync.count('-Name "EstimatedSize"') == 2, (
+        "PS1 覆盖旧登记未回填 EstimatedSize（NSI 项与 _is1 项）")
+    assert "Get-Date -Format" in sync
+    assert "yyyyMMdd" in sync
+    # ISS backfills both in its same-dir sync: the NSI entry plus
+    # both _is1 hives (the hive Inno did not just write keeps the
+    # stale date/size otherwise).  Size is copied from the entry
+    # Inno itself just wrote, not recomputed by walking the tree.
+    post = ISS.split("procedure CurStepChanged", 1)[1].split(
+        "ProgramFallback", 1)[0]
+    assert post.count("'InstallDate'") >= 3, (
+        "ISS 覆盖旧登记未回填 InstallDate（NSI 项与两蜂巢 _is1 项）")
+    assert post.count("'EstimatedSize'") >= 3, (
+        "ISS 覆盖旧登记未回填 EstimatedSize（NSI 项与两蜂巢 _is1 项）")
+    assert "RegQueryDWordValue" in post
+    assert "RegWriteDWordValue" in post
+
+
+def test_uninstall_entry_no_modify_no_repair_all_faces() -> None:
+    """Seventy-sixth C: no face ships a modify/repair entry point
+    (no ModifyPath anywhere), yet the NSI face hand-writes its
+    uninstall entry without NoModify/NoRepair -- Apps & Features /
+    Programs and Features then offer a Change/Modify button for
+    the NSI entry that has no modify program behind it (Windows
+    falls back to the uninstall string), while the same product
+    installed via ISS presents uninstall-only.  The 63C cross-face
+    sync never backfills the two DWORDs either, so a zip/ISS
+    overlay of an old NSI install keeps the dead button forever.
+    NSI must register NoModify=1/NoRepair=1 (DWORD) itself, and
+    the PS1 and ISS same-dir syncs must backfill both on
+    pre-existing same-dir entries of both faces -- never create
+    another face's entry.  The zip face owns no entry; its
+    overlay path is the PS1 backfill.
+    """
+    bs = chr(92)
+    uninstall_key = (
+        f"Software{bs}Microsoft{bs}Windows{bs}CurrentVersion"
+        f"{bs}Uninstall{bs}Jarvis"
+    )
+    # No modify entry point exists on any face to point at.
+    assert '"ModifyPath"' not in NSI
+    assert "'ModifyPath'" not in ISS
+    assert '"ModifyPath"' not in PS1
+    # NSI registers both DWORDs on its own entry.
+    for name in ("NoModify", "NoRepair"):
+        assert (
+            f'WriteRegDWORD HKLM "{uninstall_key}" "{name}" 1'
+        ) in NSI, f"NSI 卸载登记未写 {name}=1，应用和功能留死修改按钮"
+    # PS1 backfills both inside the same-dir sync for the NSI
+    # entry and the ISS _is1 entries.
+    sync = PS1.split("# 跨面卸载项版本同步", 1)[1].split(
+        "# 升级环境下发", 1)[0]
+    for name in ("NoModify", "NoRepair"):
+        assert sync.count(f'-Name "{name}" -Value 1') == 2, (
+            f"PS1 覆盖旧登记未回填 {name}=1（NSI 项与 _is1 项）")
+    # ISS backfills both in its same-dir sync: the NSI entry plus
+    # both _is1 hives.
+    post = ISS.split("procedure CurStepChanged", 1)[1].split(
+        "ProgramFallback", 1)[0]
+    for name in ("NoModify", "NoRepair"):
+        assert post.count(f"'{name}', 1)") >= 3, (
+            f"ISS 覆盖旧登记未回填 {name}=1（NSI 项与两蜂巢 _is1 项）")
+    assert "RegWriteDWordValue" in post
+
+
+def test_registry_view_64bit_all_faces() -> None:
+    """Seventy-seventh C: the product is x64-only, and two faces
+    register in the native 64-bit registry view -- ISS via
+    ArchitecturesInstallIn64BitMode, zip PS1 via the 64-bit
+    PowerShell Explorer launches.  The NSIS stub is 32-bit and
+    never called SetRegView, so every NSI HKLM read/write landed
+    in WOW6432Node: NSI could not see the ISS all-users _is1
+    entry or the zip HKLM registration (second-copy guard,
+    adopt, uninstall cleanup all blind), and ISS/zip could not
+    see the NSI entry or HKLM LIUHAO registration.  Worse, the
+    PS1 the NSI face launches is the 32-bit PowerShell (System32
+    redirection), so its HKLM writes also landed in WOW6432Node.
+    NSI must SetRegView 64 in both onInit paths, PS1 must
+    relaunch itself 64-bit on a 64-bit OS, and every face must
+    still read/clean the legacy 32-bit-view entries an old NSI
+    install left behind -- same-dir guarded, never another
+    copy's entry.
+    """
+    bs = chr(92)
+    # ISS face already registers native 64-bit.
+    assert "ArchitecturesInstallIn64BitMode=x64compatible" in ISS
+    # NSI: native view from the first registry access, both
+    # installer and uninstaller.
+    oninit = NSI.split("Function .onInit", 1)[1].split(
+        "Function .onVerifyInstDir", 1)[0]
+    assert "SetRegView 64" in oninit, (
+        "NSI .onInit 未切 64 位注册表视图，HKLM 登记落 WOW6432Node")
+    unoninit = NSI.split("Function un.onInit", 1)[1].split(
+        "Function .onInit", 1)[0]
+    assert "SetRegView 64" in unoninit, (
+        "NSI un.onInit 未切 64 位视图，卸载清不到原生登记")
+    # Legacy 32-bit-view entries stay visible to the NSI
+    # second-copy guard and adopt path, view restored after.
+    reject = NSI.split("!macro JarvisRejectSecondCopy", 1)[1].split(
+        "!macroend", 1)[0]
+    assert "SetRegView 32" in reject, "NSI 第二份守卫未查旧 32 位视图登记"
+    assert "SetRegView 64" in reject, "NSI 第二份守卫查旧登记后未恢复 64 位视图"
+    assert oninit.count("SetRegView 32") >= 1, (
+        "NSI 沿用登记未查旧 32 位视图，旧 NSI 装默认不沿用")
+    # Install and uninstall clean the legacy same-dir entries
+    # (duplicate stale Apps & Features entry otherwise) and
+    # restore the native view.
+    section = NSI.split('Section "Jarvis', 1)[1].split(
+        "SectionEnd", 1)[0]
+    legacy_install = section.split('"NoRepair" 1', 1)[1]
+    assert "SetRegView 32" in legacy_install, (
+        "NSI 安装未清旧 32 位视图同目录登记")
+    assert "DeleteRegKey HKLM" in legacy_install
+    assert legacy_install.index("SetRegView 32") < (
+        legacy_install.index("SetRegView 64")), (
+        "NSI 安装清旧登记后未恢复 64 位视图")
+    uninstall = NSI.split('Section "Uninstall"', 1)[1]
+    assert "SetRegView 32" in uninstall, (
+        "NSI 卸载未清旧 32 位视图同目录登记，留孤儿入口")
+    assert uninstall.index("SetRegView 32") < (
+        uninstall.index("SetRegView 64", uninstall.index("SetRegView 32"))), (
+        "NSI 卸载清旧登记后未恢复 64 位视图")
+    # PS1: 32-bit PowerShell on a 64-bit OS (the NSI launch path)
+    # relaunches itself via Sysnative before any registry work,
+    # forwarding bound parameters and the exit code.
+    assert "Is64BitOperatingSystem" in PS1
+    assert "Is64BitProcess" in PS1
+    assert f"Sysnative{bs}WindowsPowerShell" in PS1, (
+        "PS1 未经 Sysnative 重拉 64 位 PowerShell")
+    assert PS1.index("Sysnative") < PS1.index("$VersionPy"), (
+        "PS1 64 位重拉须在任何登记读写之前")
+    # PS1 still reads the legacy 32-bit view for the second-copy
+    # guard and cleans same-dir legacy entries in the sync.
+    registered = PS1.split("function Get-RegisteredInstallDirs", 1)[1].split(
+        "function Get-RegisteredDataDir", 1)[0]
+    assert "Registry32" in registered, (
+        "PS1 第二份守卫未查旧 32 位视图登记")
+    sync = PS1.split("# 跨面卸载项版本同步", 1)[1].split(
+        "# 升级环境下发", 1)[0]
+    assert "Registry32" in sync, (
+        "PS1 覆盖未清旧 32 位视图同目录登记")
+    assert "DeleteSubKeyTree" in sync
+    # ISS: legacy 32-bit view visible to adopt/conflict, and
+    # same-dir legacy entries cleaned on install and uninstall.
+    cross = ISS.split("function CrossFaceInstallDir", 1)[1].split(
+        "function CrossFaceDataDir", 1)[0]
+    assert "HKLM32" in cross, "ISS 沿用登记未查旧 32 位视图"
+    conflict = ISS.split("function ConflictingInstallDir", 1)[1].split(
+        "function VersionSegmentAt", 1)[0]
+    assert "HKLM32" in conflict, "ISS 第二份守卫未查旧 32 位视图登记"
+    post = ISS.split("procedure CurStepChanged", 1)[1].split(
+        "ProgramFallback", 1)[0]
+    assert "HKLM32" in post, "ISS 覆盖未清旧 32 位视图同目录登记"
+    unstep = ISS.split("procedure CurUninstallStepChanged", 1)[1]
+    assert "HKLM32" in unstep, "ISS 卸载未清旧 32 位视图同目录登记"
+
+
+def test_uninstall_entry_readme_all_faces() -> None:
+    """Seventy-eighth C: START-HERE.txt is a required file on
+    every face and the Start Menu usage link points at it, yet no
+    face wrote the standard Readme value on its uninstall entry
+    -- Apps & Features / Programs and Features details had no
+    usage-instructions entry point for the same product however
+    it was installed, and the 63C cross-face sync never backfilled
+    it either.  NSI must register Readme itself, and the PS1 and
+    ISS same-dir syncs must backfill it on pre-existing same-dir
+    entries of both faces (the ISS sync also covers its own
+    hive's _is1 entry, which Inno itself leaves without Readme)
+    -- only while START-HERE.txt is present, never pointing at a
+    missing file, never creating another face's entry.  The zip
+    face owns no entry; its overlay path is the PS1 backfill.
+    """
+    bs = chr(92)
+    uninstall_key = (
+        f"Software{bs}Microsoft{bs}Windows{bs}CurrentVersion"
+        f"{bs}Uninstall{bs}Jarvis"
+    )
+    # The readme target is a required file on every face, so the
+    # registered path cannot dangle on a complete install.
+    assert f"$INSTDIR{bs}START-HERE.txt" in NSI
+    assert "'START-HERE.txt'" in ISS
+    assert '"START-HERE.txt",' in PS1
+    # NSI registers Readme on its own entry.
+    assert (
+        f'WriteRegStr HKLM "{uninstall_key}" "Readme" '
+        f'"$INSTDIR{bs}START-HERE.txt"'
+    ) in NSI, "NSI 卸载登记未写 Readme，应用和功能详情无使用说明入口"
+    # PS1 backfills Readme inside the same-dir sync for the NSI
+    # entry and the ISS _is1 entries, guarded on the file.
+    sync = PS1.split("# 跨面卸载项版本同步", 1)[1].split(
+        "# 升级环境下发", 1)[0]
+    assert sync.count('-Name "Readme"') == 2, (
+        "PS1 覆盖旧登记未回填 Readme（NSI 项与 _is1 项）")
+    assert sync.count(
+        'Test-Path -LiteralPath (Join-Path $InstallDir '
+        '"START-HERE.txt")') == 2, (
+        "PS1 回填 Readme 未守卫 START-HERE.txt 在位")
+    # ISS backfills Readme in its same-dir sync: the NSI entry
+    # plus both _is1 hives, guarded on the file.
+    post = ISS.split("procedure CurStepChanged", 1)[1].split(
+        "ProgramFallback", 1)[0]
+    assert post.count("'Readme'") >= 3, (
+        "ISS 覆盖旧登记未回填 Readme（NSI 项与两蜂巢 _is1 项）")
+    assert post.count(
+        "FileExists(ExpandConstant('{app}" + bs + "START-HERE.txt'))"
+    ) >= 3, "ISS 回填 Readme 未守卫 START-HERE.txt 在位"
+
+
+def test_uninstall_entry_publisher_update_urls_all_faces() -> None:
+    """Seventy-ninth C: the public release page is the declared
+    sole download/install entry (README), yet no face wrote the
+    standard URLInfoAbout / URLUpdateInfo values on its uninstall
+    entry -- Apps & Features / Programs and Features details had
+    no publisher-site or update-info link for the same product
+    however it was installed, and the 63C cross-face sync never
+    backfilled them either.  ISS must declare AppPublisherURL /
+    AppUpdatesURL (Inno writes URLInfoAbout / URLUpdateInfo on
+    its own _is1 entry), NSI must register both values itself,
+    and the PS1 and ISS same-dir syncs must backfill both on
+    pre-existing same-dir entries of both faces -- never
+    creating another face's entry.  The zip face owns no entry;
+    its overlay path is the PS1 backfill.  One URL everywhere:
+    the release page README declares as the sole entry.
+    """
+    url = "https://yhd952700-prog.github.io/liuhao-release/"
+    bs = chr(92)
+    uninstall_key = (
+        f"Software{bs}Microsoft{bs}Windows{bs}CurrentVersion"
+        f"{bs}Uninstall{bs}Jarvis"
+    )
+    # ISS declares both URLs so Inno writes them natively.
+    assert f"AppPublisherURL={url}" in ISS, (
+        "ISS 未声明 AppPublisherURL，_is1 登记无发布者链接")
+    assert f"AppUpdatesURL={url}" in ISS, (
+        "ISS 未声明 AppUpdatesURL，_is1 登记无更新信息链接")
+    # NSI registers both values on its own entry.
+    for name in ("URLInfoAbout", "URLUpdateInfo"):
+        assert (
+            f'WriteRegStr HKLM "{uninstall_key}" "{name}" "{url}"'
+        ) in NSI, f"NSI 卸载登记未写 {name}，详情无发布者/更新链接"
+    # PS1 backfills both inside the same-dir sync for the NSI
+    # entry and the ISS _is1 entries, same URL.
+    sync = PS1.split("# 跨面卸载项版本同步", 1)[1].split(
+        "# 升级环境下发", 1)[0]
+    for name in ("URLInfoAbout", "URLUpdateInfo"):
+        assert sync.count(f'-Name "{name}"') == 2, (
+            f"PS1 覆盖旧登记未回填 {name}（NSI 项与 _is1 项）")
+    assert sync.count(f'-Value "{url}"') >= 4, (
+        "PS1 回填链接与发布页 URL 不一致")
+    # ISS backfills both in its same-dir sync: the NSI entry
+    # plus both _is1 hives (the hive Inno did not write this
+    # run would otherwise keep the missing/stale values).
+    post = ISS.split("procedure CurStepChanged", 1)[1].split(
+        "ProgramFallback", 1)[0]
+    for name in ("URLInfoAbout", "URLUpdateInfo"):
+        assert post.count(f"'{name}'") >= 3, (
+            f"ISS 覆盖旧登记未回填 {name}（NSI 项与两蜂巢 _is1 项）")
+    assert post.count(f"'{url}'") >= 6, (
+        "ISS 回填链接与发布页 URL 不一致")
+
+
+def test_uninstall_entry_help_link_all_faces() -> None:
+    """Eightieth C: the public release page is the declared sole
+    download/install entry (README) and 79C wired it as the
+    publisher/update links, yet no face wrote the standard
+    HelpLink value on its uninstall entry -- Apps & Features /
+    Programs and Features details had no support/help link for
+    the same product however it was installed, and the 63C
+    cross-face sync never backfilled it either.  ISS must declare
+    AppSupportURL (Inno writes HelpLink on its own _is1 entry),
+    NSI must register HelpLink itself, and the PS1 and ISS
+    same-dir syncs must backfill it on pre-existing same-dir
+    entries of both faces -- never creating another face's
+    entry.  The zip face owns no entry; its overlay path is the
+    PS1 backfill.  One URL everywhere: the release page README
+    declares as the sole entry.
+    """
+    url = "https://yhd952700-prog.github.io/liuhao-release/"
+    bs = chr(92)
+    uninstall_key = (
+        f"Software{bs}Microsoft{bs}Windows{bs}CurrentVersion"
+        f"{bs}Uninstall{bs}Jarvis"
+    )
+    # ISS declares the support URL so Inno writes HelpLink.
+    assert f"AppSupportURL={url}" in ISS, (
+        "ISS 未声明 AppSupportURL，_is1 登记无支持链接")
+    # NSI registers HelpLink on its own entry.
+    assert (
+        f'WriteRegStr HKLM "{uninstall_key}" "HelpLink" "{url}"'
+    ) in NSI, "NSI 卸载登记未写 HelpLink，详情无支持链接"
+    # PS1 backfills HelpLink inside the same-dir sync for the
+    # NSI entry and the ISS _is1 entries, same URL.
+    sync = PS1.split("# 跨面卸载项版本同步", 1)[1].split(
+        "# 升级环境下发", 1)[0]
+    assert sync.count('-Name "HelpLink"') == 2, (
+        "PS1 覆盖旧登记未回填 HelpLink（NSI 项与 _is1 项）")
+    assert sync.count(f'-Value "{url}"') >= 6, (
+        "PS1 回填支持链接与发布页 URL 不一致")
+    # ISS backfills HelpLink in its same-dir sync: the NSI entry
+    # plus both _is1 hives (the hive Inno did not write this
+    # run would otherwise keep the missing/stale value).
+    post = ISS.split("procedure CurStepChanged", 1)[1].split(
+        "ProgramFallback", 1)[0]
+    assert post.count("'HelpLink'") >= 3, (
+        "ISS 覆盖旧登记未回填 HelpLink（NSI 项与两蜂巢 _is1 项）")
+    assert post.count(f"'{url}'") >= 9, (
+        "ISS 回填支持链接与发布页 URL 不一致")
+
+
+def test_uninstall_entry_display_name_all_faces() -> None:
+    """Eighty-first C: the same product showed three different
+    names in Apps & Features depending on the installing face.
+    NSI registered DisplayName "Jarvis <version>" (no brand
+    suffix), ISS declared UninstallDisplayName={#AppName} so
+    Inno wrote "Jarvis · 贾维斯" with no version, and the PS1/ISS
+    same-dir syncs refreshed only the NSI entry's DisplayName in
+    NSI's format while never touching the _is1 DisplayName -- a
+    zip overlay left the ISS entry versionless and an ISS
+    overlay kept the NSI entry brandless, so users (and winget
+    listings) could not tell whether the two entries were the
+    same product at the same version.  All faces must register
+    one DisplayName, the AppVerName form "Jarvis · 贾维斯
+    <version>": ISS declares it as UninstallDisplayName, NSI
+    writes it itself, and the PS1 and ISS same-dir syncs
+    backfill it on pre-existing same-dir entries of both faces
+    -- never creating another face's entry.  The zip face owns
+    no entry; its overlay path is the PS1 backfill.
+    """
+    bs = chr(92)
+    uninstall_key = (
+        f"Software{bs}Microsoft{bs}Windows{bs}CurrentVersion"
+        f"{bs}Uninstall{bs}Jarvis"
+    )
+    # ISS declares the AppVerName form so Inno writes it on _is1.
+    assert "UninstallDisplayName={#AppName} {#AppVersion}" in ISS, (
+        "ISS 卸载显示名未带版本号，与 NSI 面不一致")
+    assert "UninstallDisplayName={#AppName}\n" not in ISS, (
+        "ISS 仍声明无版本号的卸载显示名")
+    # NSI registers the same DisplayName on its own entry.
+    assert (
+        f'WriteRegStr HKLM "{uninstall_key}" "DisplayName" '
+        '"Jarvis · 贾维斯 ${VERSION}"'
+    ) in NSI, "NSI 卸载登记显示名缺品牌后缀，与 ISS 面不一致"
+    # PS1 backfills DisplayName inside the same-dir sync for the
+    # NSI entry and the ISS _is1 entries, same format.
+    sync = PS1.split("# 跨面卸载项版本同步", 1)[1].split(
+        "# 升级环境下发", 1)[0]
+    assert sync.count('-Name "DisplayName"') == 2, (
+        "PS1 覆盖旧登记未回填 DisplayName（NSI 项与 _is1 项）")
+    assert sync.count('-Value "Jarvis · 贾维斯 $Version"') == 2, (
+        "PS1 回填显示名与三面统一格式不一致")
+    assert '-Value "Jarvis $Version"' not in sync, (
+        "PS1 仍回填无品牌后缀的旧显示名")
+    # ISS backfills DisplayName in its same-dir sync: the NSI
+    # entry plus both _is1 hives (the hive Inno did not write
+    # this run would otherwise keep the versionless name).
+    post = ISS.split("procedure CurStepChanged", 1)[1].split(
+        "ProgramFallback", 1)[0]
+    assert post.count(
+        "'DisplayName', 'Jarvis · 贾维斯 {#AppVersion}'") >= 3, (
+        "ISS 覆盖旧登记未回填 DisplayName（NSI 项与两蜂巢 _is1 项）")
+    assert "'DisplayName', 'Jarvis {#AppVersion}'" not in post, (
+        "ISS 仍回填无品牌后缀的旧显示名")
+
+
+def test_uninstall_entry_comments_all_faces() -> None:
+    """Eighty-second C: 79C/80C wired the publisher, update and
+    support links and 81C unified the display name, yet no face
+    wrote the standard Comments value on its uninstall entry --
+    Apps & Features / Programs and Features details showed no
+    product description for the same product however it was
+    installed, and the 63C cross-face sync never backfilled it
+    either.  ISS must declare AppComments (Inno writes Comments
+    on its own _is1 entry), NSI must register Comments itself,
+    and the PS1 and ISS same-dir syncs must backfill it on
+    pre-existing same-dir entries of both faces -- never
+    creating another face's entry.  The zip face owns no entry;
+    its overlay path is the PS1 backfill.  One description
+    everywhere: the product one-liner.
+    """
+    comments = "Jarvis · 贾维斯 AI 员工平台"
+    bs = chr(92)
+    uninstall_key = (
+        f"Software{bs}Microsoft{bs}Windows{bs}CurrentVersion"
+        f"{bs}Uninstall{bs}Jarvis"
+    )
+    # ISS declares the comments so Inno writes Comments.
+    assert f"AppComments={comments}" in ISS, (
+        "ISS 未声明 AppComments，_is1 登记无产品说明")
+    # NSI registers Comments on its own entry.
+    assert (
+        f'WriteRegStr HKLM "{uninstall_key}" "Comments" "{comments}"'
+    ) in NSI, "NSI 卸载登记未写 Comments，详情无产品说明"
+    # PS1 backfills Comments inside the same-dir sync for the
+    # NSI entry and the ISS _is1 entries, same text.
+    sync = PS1.split("# 跨面卸载项版本同步", 1)[1].split(
+        "# 升级环境下发", 1)[0]
+    assert sync.count('-Name "Comments"') == 2, (
+        "PS1 覆盖旧登记未回填 Comments（NSI 项与 _is1 项）")
+    assert sync.count(f'-Value "{comments}"') == 2, (
+        "PS1 回填产品说明与三面统一文案不一致")
+    # ISS backfills Comments in its same-dir sync: the NSI
+    # entry plus both _is1 hives (the hive Inno did not write
+    # this run would otherwise keep the missing value).
+    post = ISS.split("procedure CurStepChanged", 1)[1].split(
+        "ProgramFallback", 1)[0]
+    assert post.count(f"'Comments', '{comments}'") >= 3, (
+        "ISS 覆盖旧登记未回填 Comments（NSI 项与两蜂巢 _is1 项）")
+
+
+
+def test_uninstall_entry_contact_all_faces() -> None:
+    """Eighty-third C: 79C/80C wired the publisher, update and
+    support links, 81C unified the display name and 82C added
+    the product description, yet no face wrote the standard
+    Contact value on its uninstall entry -- Apps & Features /
+    Programs and Features details showed no contact for the
+    same product however it was installed, and the 63C
+    cross-face sync never backfilled it either.  ISS must
+    declare AppContact (Inno writes Contact on its own _is1
+    entry), NSI must register Contact itself, and the PS1 and
+    ISS same-dir syncs must backfill it on pre-existing
+    same-dir entries of both faces -- never creating another
+    face's entry.  The zip face owns no entry; its overlay
+    path is the PS1 backfill.  One contact everywhere: the
+    company mailbox and WhatsApp number.
+    """
+    contact = "info@liuhaoglobal.com · WhatsApp +852 9871 8421"
+    bs = chr(92)
+    uninstall_key = (
+        f"Software{bs}Microsoft{bs}Windows{bs}CurrentVersion"
+        f"{bs}Uninstall{bs}Jarvis"
+    )
+    # ISS declares the contact so Inno writes Contact.
+    assert f"AppContact={contact}" in ISS, (
+        "ISS 未声明 AppContact，_is1 登记无联系方式")
+    # NSI registers Contact on its own entry.
+    assert (
+        f'WriteRegStr HKLM "{uninstall_key}" "Contact" "{contact}"'
+    ) in NSI, "NSI 卸载登记未写 Contact，详情无联系方式"
+    # PS1 backfills Contact inside the same-dir sync for the
+    # NSI entry and the ISS _is1 entries, same text.
+    sync = PS1.split("# 跨面卸载项版本同步", 1)[1].split(
+        "# 升级环境下发", 1)[0]
+    assert sync.count('-Name "Contact"') == 2, (
+        "PS1 覆盖旧登记未回填 Contact（NSI 项与 _is1 项）")
+    assert sync.count(f'-Value "{contact}"') == 2, (
+        "PS1 回填联系方式与三面统一文案不一致")
+    # ISS backfills Contact in its same-dir sync: the NSI
+    # entry plus both _is1 hives (the hive Inno did not write
+    # this run would otherwise keep the missing value).
+    post = ISS.split("procedure CurStepChanged", 1)[1].split(
+        "ProgramFallback", 1)[0]
+    assert post.count(f"'Contact', '{contact}'") >= 3, (
+        "ISS 覆盖旧登记未回填 Contact（NSI 项与两蜂巢 _is1 项）")
+
+
+def test_uninstall_entry_help_telephone_all_faces() -> None:
+    """Eighty-fourth C: 83C added the Contact value (mailbox and
+    WhatsApp number), yet no face wrote the standard
+    HelpTelephone value on its uninstall entry -- Apps &
+    Features / Programs and Features support information showed
+    no support phone for the same product however it was
+    installed, and the 63C cross-face sync never backfilled it
+    either.  ISS must declare AppSupportPhone (Inno writes
+    HelpTelephone on its own _is1 entry), NSI must register
+    HelpTelephone itself, and the PS1 and ISS same-dir syncs
+    must backfill it on pre-existing same-dir entries of both
+    faces -- never creating another face's entry.  The zip face
+    owns no entry; its overlay path is the PS1 backfill.  One
+    support phone everywhere: the company WhatsApp number,
+    labelled as WhatsApp rather than a voice line.
+    """
+    phone = "WhatsApp +852 9871 8421"
+    bs = chr(92)
+    uninstall_key = (
+        f"Software{bs}Microsoft{bs}Windows{bs}CurrentVersion"
+        f"{bs}Uninstall{bs}Jarvis"
+    )
+    # ISS declares the support phone so Inno writes HelpTelephone.
+    assert f"AppSupportPhone={phone}" in ISS, (
+        "ISS 未声明 AppSupportPhone，_is1 登记无支持电话")
+    # NSI registers HelpTelephone on its own entry.
+    assert (
+        f'WriteRegStr HKLM "{uninstall_key}" "HelpTelephone" "{phone}"'
+    ) in NSI, "NSI 卸载登记未写 HelpTelephone，支持信息无支持电话"
+    # PS1 backfills HelpTelephone inside the same-dir sync for
+    # the NSI entry and the ISS _is1 entries, same number.
+    sync = PS1.split("# 跨面卸载项版本同步", 1)[1].split(
+        "# 升级环境下发", 1)[0]
+    assert sync.count('-Name "HelpTelephone"') == 2, (
+        "PS1 覆盖旧登记未回填 HelpTelephone（NSI 项与 _is1 项）")
+    assert sync.count(f'-Value "{phone}"') == 2, (
+        "PS1 回填支持电话与三面统一号码不一致")
+    # ISS backfills HelpTelephone in its same-dir sync: the NSI
+    # entry plus both _is1 hives (the hive Inno did not write
+    # this run would otherwise keep the missing value).
+    post = ISS.split("procedure CurStepChanged", 1)[1].split(
+        "ProgramFallback", 1)[0]
+    assert post.count(f"'HelpTelephone', '{phone}'") >= 3, (
+        "ISS 覆盖旧登记未回填 HelpTelephone（NSI 项与两蜂巢 _is1 项）")
+
+
+def test_uninstall_entry_display_icon_backfill_all_faces() -> None:
+    """Eighty-fifth C: DisplayIcon is the one uninstall-entry
+    value both installer faces write on their own entry (ISS
+    via UninstallDisplayIcon, NSI via WriteRegStr) that the
+    63C cross-face same-dir sync never backfilled -- overlaying
+    the same directory from another face refreshed every other
+    value on the pre-existing NSI entry and on the _is1 hive
+    Inno did not write this run, but left their icon missing
+    or stale, so Apps & Features showed the default blank
+    icon for the same product.  The PS1 and ISS same-dir
+    syncs must backfill DisplayIcon on pre-existing same-dir
+    entries of both faces, only when the icon file is present
+    (never point at a missing file, same guard as Readme),
+    and never create another face's entry.  The zip face owns
+    no entry; its overlay path is the PS1 backfill.
+    """
+    bs = chr(92)
+    uninstall_key = (
+        f"Software{bs}Microsoft{bs}Windows{bs}CurrentVersion"
+        f"{bs}Uninstall{bs}Jarvis"
+    )
+    # ISS declares the icon so Inno writes DisplayIcon on its
+    # own _is1 entry; NSI registers it on its own entry.
+    assert f"UninstallDisplayIcon={{app}}{bs}assets{bs}jarvis.ico" in ISS, (
+        "ISS 未声明 UninstallDisplayIcon，_is1 登记无图标")
+    assert (
+        f'WriteRegStr HKLM "{uninstall_key}" "DisplayIcon" '
+        f'"$INSTDIR{bs}assets{bs}jarvis.ico"'
+    ) in NSI, "NSI 卸载登记未写 DisplayIcon，列表无图标"
+    # PS1 backfills DisplayIcon inside the same-dir sync for
+    # the NSI entry and the ISS _is1 entries, icon present only.
+    sync = PS1.split("# 跨面卸载项版本同步", 1)[1].split(
+        "# 升级环境下发", 1)[0]
+    assert sync.count('-Name "DisplayIcon"') == 2, (
+        "PS1 覆盖旧登记未回填 DisplayIcon（NSI 项与 _is1 项）")
+    assert sync.count(
+        f'(Join-Path $InstallDir "assets{bs}jarvis.ico")') >= 2, (
+        "PS1 回填图标未指向随包 assets/jarvis.ico")
+    # ISS backfills DisplayIcon in its same-dir sync: the NSI
+    # entry plus both _is1 hives (the hive Inno did not write
+    # this run would otherwise keep the missing/stale icon).
+    post = ISS.split("procedure CurStepChanged", 1)[1].split(
+        "ProgramFallback", 1)[0]
+    assert post.count("'DisplayIcon',") >= 3, (
+        "ISS 覆盖旧登记未回填 DisplayIcon（NSI 项与两蜂巢 _is1 项）")
+    assert post.count(
+        f"ExpandConstant('{{app}}{bs}assets{bs}jarvis.ico')") >= 3, (
+        "ISS 回填图标未指向随包 assets/jarvis.ico")
+
+
+def test_uninstall_entry_version_major_minor_all_faces() -> None:
+    """Eighty-sixth C: the uninstall entries on all three faces
+    carry only the DisplayVersion string; none writes the
+    numeric VersionMajor/VersionMinor DWORDs that Windows
+    Installer entries carry and inventory tooling (winget /
+    Intune / SCCM ARP detection) reads for version checks, so
+    the same product is invisible to numeric version detection
+    however it was installed.  Worse, the 63C cross-face
+    same-dir sync refreshes DisplayVersion on overlay, so once
+    any face writes the numeric pair an overlay from another
+    face would leave it stale (DisplayVersion 2.1 beside
+    VersionMinor 0).  NSI must register the pair derived from
+    ${VERSION} on its own entry before the finishing PS1
+    (27C half-install completeness), and the PS1 and ISS
+    same-dir syncs must backfill it on pre-existing same-dir
+    entries of both faces, derived from the version source of
+    truth (never hard-coded, never bogus on an unparseable
+    version), and never create another face's entry.  The zip
+    face owns no entry; its overlay path is the PS1 backfill.
+    """
+    bs = chr(92)
+    uninstall_key = (
+        f"Software{bs}Microsoft{bs}Windows{bs}CurrentVersion"
+        f"{bs}Uninstall{bs}Jarvis"
+    )
+    # NSI derives major/minor from ${VERSION} (the injected
+    # version.py truth) and registers both DWORDs on its own
+    # entry; hard-coded numbers would go stale on a bump.
+    assert '${WordFind} "${VERSION}" "." "+1"' in NSI, (
+        "NSI 未从 ${VERSION} 派生主版本号")
+    assert '${WordFind} "${VERSION}" "." "+2"' in NSI, (
+        "NSI 未从 ${VERSION} 派生次版本号")
+    assert f'WriteRegDWORD HKLM "{uninstall_key}" "VersionMajor"' in NSI, (
+        "NSI 卸载登记未写 VersionMajor，数字版号检测读不到")
+    assert f'WriteRegDWORD HKLM "{uninstall_key}" "VersionMinor"' in NSI, (
+        "NSI 卸载登记未写 VersionMinor，数字版号检测读不到")
+    # PS1 backfills the pair inside the same-dir sync for the
+    # NSI entry and the ISS _is1 entries, parsed overflow-safe
+    # from $Version (47C: a huge segment must not throw).
+    sync = PS1.split("# 跨面卸载项版本同步", 1)[1].split(
+        "# 升级环境下发", 1)[0]
+    assert "[int]::TryParse" in sync, (
+        "PS1 派生主/次版本号未用 TryParse 防段溢出抛错")
+    assert sync.count('-Name "VersionMajor"') == 2, (
+        "PS1 覆盖旧登记未回填 VersionMajor（NSI 项与 _is1 项）")
+    assert sync.count('-Name "VersionMinor"') == 2, (
+        "PS1 覆盖旧登记未回填 VersionMinor（NSI 项与 _is1 项）")
+    # ISS derives the pair from {#AppVersion} through the
+    # existing overflow-guarded segment parser and backfills
+    # it in its same-dir sync: the NSI entry plus both _is1
+    # hives (the hive Inno did not write this run would
+    # otherwise keep the missing/stale numeric version; the
+    # hive Inno did write is same-dir and gets it here too,
+    # so no reliance on Inno writing it itself).
+    assert "function AppVersionMajorMinor" in ISS, (
+        "ISS 未从 {#AppVersion} 派生主/次版本号")
+    post = ISS.split("procedure CurStepChanged", 1)[1].split(
+        "ProgramFallback", 1)[0]
+    assert post.count("'VersionMajor',") >= 3, (
+        "ISS 覆盖旧登记未回填 VersionMajor（NSI 项与两蜂巢 _is1 项）")
+    assert post.count("'VersionMinor',") >= 3, (
+        "ISS 覆盖旧登记未回填 VersionMinor（NSI 项与两蜂巢 _is1 项）")
+
+
+def test_uninstall_entry_language_all_faces() -> None:
+    """Eighty-seventh C: the product UI is Chinese on every
+    face (ISS defaults to chinesesimplified with no language
+    dialog, english is only an installer-messages fallback;
+    NSI ships SimpChinese only; the zip PS1 is Chinese), yet
+    no face explicitly writes the standard Language DWORD
+    (zh-CN, 2052) on its uninstall entry and the 63C
+    cross-face same-dir sync never backfills it -- the NSI
+    hand-written entry certainly lacks it, so inventory
+    tooling reading ARP language cannot tell the product
+    locale however it was installed, and overlaying from
+    another face leaves the pre-existing entry missing or
+    stale.  NSI must register Language 2052 on its own entry
+    before the finishing PS1 (27C half-install completeness),
+    and the PS1 and ISS same-dir syncs must backfill it on
+    pre-existing same-dir entries of both faces (the ISS sync
+    also covers its own hive's _is1 entry, so no reliance on
+    Inno writing it itself), never creating another face's
+    entry.  The zip face owns no entry; its overlay path is
+    the PS1 backfill.  One product language everywhere:
+    zh-CN, not the ISS english messages fallback.
+    """
+    bs = chr(92)
+    uninstall_key = (
+        f"Software{bs}Microsoft{bs}Windows{bs}CurrentVersion"
+        f"{bs}Uninstall{bs}Jarvis"
+    )
+    # The product language is zh-CN on every face.
+    assert 'Name: "chinesesimplified"' in ISS
+    assert "ShowLanguageDialog=no" in ISS
+    assert '!insertmacro MUI_LANGUAGE "SimpChinese"' in NSI
+    # NSI registers Language on its own entry.
+    assert (
+        f'WriteRegDWORD HKLM "{uninstall_key}" "Language" 2052'
+    ) in NSI, "NSI 卸载登记未写 Language，清单语言检测读不到"
+    # PS1 backfills Language inside the same-dir sync for the
+    # NSI entry and the ISS _is1 entries, same LCID.
+    sync = PS1.split("# 跨面卸载项版本同步", 1)[1].split(
+        "# 升级环境下发", 1)[0]
+    assert sync.count('-Name "Language"') == 2, (
+        "PS1 覆盖旧登记未回填 Language（NSI 项与 _is1 项）")
+    assert sync.count('-Name "Language" -Value 2052') == 2, (
+        "PS1 回填语言与产品 zh-CN 2052 不一致")
+    # ISS backfills Language in its same-dir sync: the NSI
+    # entry plus both _is1 hives (the hive Inno did not write
+    # this run would otherwise keep the missing/stale value).
+    post = ISS.split("procedure CurStepChanged", 1)[1].split(
+        "ProgramFallback", 1)[0]
+    assert post.count("'Language', 2052") >= 3, (
+        "ISS 覆盖旧登记未回填 Language（NSI 项与两蜂巢 _is1 项）")
+    assert "'Language', 1033" not in post, (
+        "ISS 把安装器英文文案回退误登记为产品语言")
+
+
+def test_uninstall_entry_install_source_all_faces() -> None:
+    """Eighty-eighth C: no face writes the standard ARP
+    InstallSource value, so inventory/support tooling cannot
+    tell where the installed copy was installed from however
+    it was installed, and overlaying from another face leaves
+    a pre-existing entry missing or stale.  NSI must register
+    InstallSource=$EXEDIR on its own entry before the
+    finishing PS1 (27C half-install completeness); the ISS
+    same-dir sync must backfill ExpandConstant('{src}') on
+    the NSI entry and both _is1 hives; the zip PS1 backfills
+    $PSScriptRoot (the extracted source tree it runs from)
+    on both entries.  The PS1 must not backfill under
+    -SkipCopy: that is the NSI finishing run, which executes
+    from $INSTDIR, so $PSScriptRoot there is the install dir
+    itself and would clobber the true $EXEDIR source NSI just
+    wrote.  Same-dir guard as above, never create another
+    face's entry; the zip face owns no entry.
+    """
+    bs = chr(92)
+    uninstall_key = (
+        f"Software{bs}Microsoft{bs}Windows{bs}CurrentVersion"
+        f"{bs}Uninstall{bs}Jarvis"
+    )
+    # NSI registers its own source dir on its own entry.
+    assert (
+        f'WriteRegStr HKLM "{uninstall_key}" "InstallSource" "$EXEDIR"'
+    ) in NSI, "NSI 卸载登记未写 InstallSource，安装来源读不到"
+    # PS1 backfills the zip source tree on both entries, but
+    # never under -SkipCopy (NSI finishing run from $INSTDIR).
+    sync = PS1.split("# 跨面卸载项版本同步", 1)[1].split(
+        "# 升级环境下发", 1)[0]
+    assert sync.count('-Name "InstallSource"') == 2, (
+        "PS1 覆盖旧登记未回填 InstallSource（NSI 项与 _is1 项）")
+    assert sync.count('-Name "InstallSource" -Value $PSScriptRoot') == 2, (
+        "PS1 回填 InstallSource 不是 zip 源目录 $PSScriptRoot")
+    assert sync.count("-not $SkipCopy") >= 2, (
+        "PS1 -SkipCopy 收尾面会以安装目录冒充 InstallSource")
+    # ISS backfills its setup source dir in the same-dir sync:
+    # the NSI entry plus both _is1 hives.
+    post = ISS.split("procedure CurStepChanged", 1)[1].split(
+        "ProgramFallback", 1)[0]
+    assert post.count("'InstallSource',") >= 3, (
+        "ISS 覆盖旧登记未回填 InstallSource（NSI 项与两蜂巢 _is1 项）")
+    assert post.count("ExpandConstant('{src}')") >= 3, (
+        "ISS 回填 InstallSource 不是安装器源目录 {src}")
+
+
+def test_installer_own_identity_consistent_all_faces() -> None:
+    """Eighty-ninth C: the uninstall-entry identity was unified
+    face by face (publisher 74C, display name 81C), but the
+    installer binaries themselves still disagree. The ISS setup
+    exe carries ProductName "Jarvis · 贾维斯", FileDescription
+    "Jarvis · 贾维斯 安装程序" and LegalCopyright "Copyright (C)
+    2026 LIUHAO GLOBAL" plus an OriginalFilename, while the NSI
+    setup exe carries ProductName "Jarvis", FileDescription
+    "Jarvis <version> 安装器", LegalCopyright "LIUHAO GLOBAL"
+    and no OriginalFilename/InternalName at all; neither exe
+    declares InternalName. Explorer properties, SmartScreen and
+    inventory tooling therefore see two different products
+    depending on which face the user downloaded, and a renamed
+    NSI setup cannot be traced back to its original file name.
+    The NSI window titles and the zip PS1 banner likewise say
+    plain "Jarvis <version> 安装器" instead of the one product
+    name. All three faces must present the same installer
+    identity; OriginalFilename stays each exe's own output name
+    (the two faces ship differently named files on purpose).
+    """
+    # ISS version resource is the canonical identity; it only
+    # lacks InternalName.
+    assert "VersionInfoProductName={#AppName}" in ISS
+    assert "VersionInfoDescription={#AppName} 安装程序" in ISS
+    assert "VersionInfoCopyright=Copyright (C) 2026 {#AppPublisher}" in ISS
+    assert (
+        "VersionInfoOriginalFileName=Jarvis-Setup-{#AppVersion}.exe" in ISS
+    )
+    assert "VersionInfoInternalName=Jarvis-Setup" in ISS, (
+        "ISS 安装器版本资源缺 InternalName")
+    # NSI version resource must carry the same identity, with
+    # OriginalFilename matching its own OutFile name.
+    assert 'VIAddVersionKey "ProductName" "Jarvis · 贾维斯"' in NSI, (
+        "NSI 安装器 ProductName 与 ISS 不一致")
+    assert (
+        'VIAddVersionKey "FileDescription" "Jarvis · 贾维斯 安装程序"'
+        in NSI
+    ), "NSI 安装器 FileDescription 与 ISS 不一致"
+    assert (
+        'VIAddVersionKey "LegalCopyright" '
+        '"Copyright (C) 2026 LIUHAO GLOBAL"' in NSI
+    ), "NSI 安装器 LegalCopyright 与 ISS 不一致"
+    assert (
+        'VIAddVersionKey "OriginalFilename" '
+        '"Jarvis-${VERSION}-Setup.exe"' in NSI
+    ), "NSI 安装器缺 OriginalFilename，改名后溯源不到原文件名"
+    assert 'VIAddVersionKey "InternalName" "Jarvis-Setup"' in NSI, (
+        "NSI 安装器版本资源缺 InternalName")
+    assert 'OutFile "../dist/Jarvis-${VERSION}-Setup.exe"' in NSI
+    # Window titles / banner present the same product name.
+    assert 'Name "Jarvis · 贾维斯 ${VERSION}"' in NSI, (
+        "NSI 安装器窗口标题不是统一产品名")
+    assert (
+        '!define MUI_WELCOMEPAGE_TITLE "安装 Jarvis · 贾维斯 ${VERSION}"'
+        in NSI
+    ), "NSI 欢迎页标题不是统一产品名"
+    assert (
+        '!define MUI_FINISHPAGE_TITLE "Jarvis · 贾维斯 ${VERSION} 已安装"'
+        in NSI
+    ), "NSI 完成页标题不是统一产品名"
+    assert '"Jarvis · 贾维斯 $Version 安装程序"' in PS1, (
+        "zip PS1 横幅不是统一产品名/安装程序口径")
+
+
+def test_shortcut_metadata_consistent_all_faces() -> None:
+    """Ninetieth C: the same start-menu/desktop shortcuts carry
+    different metadata depending on the install face. The zip PS1
+    (which the NSI face also runs with -SkipCopy to finish) sets
+    target, arguments, working directory, Jarvis icon and a
+    Description tooltip on every group/top-level link. The ISS
+    [Icons] entries lag: 使用说明 has no WorkingDir/IconFilename/
+    Comment, 许可证与合规材料（离线） and both 测试证书工具
+    entries have no IconFilename (generic icons in the start
+    menu), 卸载 has no WorkingDir/Comment and the desktop link
+    has no Comment, so ISS-installed shortcuts show generic
+    icons, empty tooltips and a default working directory where
+    the other faces show the branded, described link. Every ISS
+    [Icons] entry must carry WorkingDir, IconFilename and Comment
+    like the PS1-created links; NSI must keep delegating shortcut
+    creation to that same PS1 finisher (no own CreateShortCut
+    with divergent metadata).
+    """
+    icons = ISS[ISS.index("\n[Icons]\n"):ISS.index("\n[Run]\n")]
+    entries = [ln for ln in icons.splitlines()
+               if ln.startswith('Name: "')]
+    assert len(entries) == 9, entries
+    for entry in entries:
+        assert 'WorkingDir: "' in entry, entry
+        assert 'IconFilename: "{app}\\assets\\jarvis.ico"' in entry, entry
+        assert 'Comment: "' in entry, entry
+    # Tooltip text matches the PS1 Description for the same links.
+    for text in ("启动贾维斯（关窗后驻留托盘，服务继续运行）",
+                 "首次使用说明", "卸载贾维斯"):
+        assert f'Comment: "{text}"' in icons, text
+        assert f'Desc = "{text}"' in PS1 or \
+            f'Description = "{text}"' in PS1, text
+    # PS1 reference face sets all three on every link it creates.
+    assert "$sc.WorkingDirectory = $InstallDir" in PS1
+    assert "$sc.IconLocation = $icon; $sc.Description" in PS1
+    assert "$sc.WorkingDirectory = $entry.Work" in PS1
+    assert "$sc.IconLocation = $entry.Icon" in PS1
+    assert "$sc.Description = $entry.Desc" in PS1
+    # NSI face delegates to the same PS1 finisher, no own links.
+    assert "CreateShortCut" not in NSI
+    assert "-SkipCopy -SetupMutexHeld" in NSI
+
+
+def test_start_menu_top_level_link_all_faces() -> None:
+    """Ninety-first C: the zip PS1 face creates a top-level
+    Programs\\Jarvis.lnk next to the Jarvis group (and the NSI
+    face inherits it by running that same PS1 finisher), but the
+    ISS face only ever created the group links plus desktop --
+    the same product installed through ISS has no top-level
+    start-menu entry where the other two faces do. ISS already
+    knows this link everywhere else: [UninstallDelete] deletes
+    it from both user and common Programs, and the /NOICONS
+    opt-out sweep deletes it too; only creation is missing.
+    The ISS [Icons] entry must create {autoprograms}\\Jarvis
+    with the same target/metadata as the PS1 top link, guarded
+    so /NOICONS still creates nothing and a /GROUP=<other>
+    acceptance install stays isolated from the real top-level
+    link (the group-name guard the [Icons] group entries get
+    for free from {group}).
+    """
+    icons = ISS[ISS.index("\n[Icons]\n"):ISS.index("\n[Run]\n")]
+    top = [ln for ln in icons.splitlines()
+           if ln.startswith('Name: "{autoprograms}\\Jarvis"')]
+    assert len(top) == 1, top
+    entry = top[0]
+    assert 'Filename: "{app}\\runtime\\pythonw.exe"' in entry, entry
+    assert 'Parameters: """{app}\\scripts\\jarvis_desktop.py"" app"' in entry
+    assert 'WorkingDir: "{app}"' in entry, entry
+    assert 'IconFilename: "{app}\\assets\\jarvis.ico"' in entry, entry
+    assert 'Comment: "启动贾维斯（关窗后驻留托盘，服务继续运行）"' in entry
+    assert "Check: StartMenuTopLinkWanted" in entry, entry
+    # Guard: opt-out creates nothing; non-default group (acceptance
+    # isolation) must not touch the real top-level link.
+    assert "function StartMenuTopLinkWanted: Boolean;" in ISS
+    guard = ISS[ISS.index("function StartMenuTopLinkWanted"):]
+    guard = guard[:guard.index("\nend;")]
+    assert "not WizardNoIcons" in guard, guard
+    assert "WizardGroupValue = 'Jarvis'" in guard, guard
+    # PS1 reference face creates the same top-level link (NSI face
+    # delegates to that finisher, asserted in the 90C test).
+    assert '$programsLink = Join-Path ' in PS1
+    assert '"Programs")) "Jarvis.lnk"' in PS1
+    assert "$topLinks += $programsLink" in PS1
+    # Deletion side already covers it on every face.
+    assert 'Name: "{userprograms}\\Jarvis.lnk"' in ISS
+    assert 'Name: "{commonprograms}\\Jarvis.lnk"' in ISS
+    assert 'Delete "$SMPROGRAMS\\Jarvis.lnk"' in NSI
+
+
+def test_cert_tool_guidance_start_menu_optout_all_faces() -> None:
+    """Ninety-second C: cert-tool guidance must survive the
+    start-menu opt-out on every face. The NSI welcome text
+    already names the fallback (run signing\\信任签名证书.cmd
+    under /NOSTARTMENU) and the zip PS1 completion message
+    branches on -NoStartMenuShortcut the same way, but the ISS
+    welcome (both data-dir branches) unconditionally told the
+    user to run the start-menu 测试证书工具（安装信任） link --
+    a /NOICONS install (AllowNoIcons, 56C) creates no group
+    links, so the first screen pointed at a shortcut that will
+    not exist, and BEFORE-INSTALL.txt said the same. The ISS
+    welcome must branch on WizardNoIcons, and the pre-install
+    note must name the /NOICONS fallback, matching NSI/PS1.
+    """
+    # Premise: ISS opt-out exists and the group link is the
+    # normal-path entry the guidance refers to.
+    assert "AllowNoIcons=yes" in ISS
+    assert 'Name: "{group}\\测试证书工具（安装信任）"' in ISS
+    # ISS welcome branches on the opt-out, both welcome variants
+    # consume the branched hint (no unconditional start-menu
+    # sentence left in either branch).
+    welcome = ISS[ISS.index("procedure InitializeWizard"):]
+    welcome = welcome[:welcome.index("WizardForm.WelcomeLabel2.Caption")]
+    assert "if WizardNoIcons then" in welcome, welcome
+    assert (
+        "如需本机信任，装完后主动运行安装目录 signing 下的"
+        "「信任签名证书.cmd」" in welcome
+    ), "ISS /NOICONS 首屏未指 signing 下的证书工具"
+    assert (
+        "如需本机信任，装完后主动运行开始菜单"
+        "「测试证书工具（安装信任）」" in welcome
+    ), "ISS 正常首屏证书工具指引丢失"
+    assert welcome.count("+ CertTrustHint +") == 2, welcome
+    # NSI reference face: welcome names the /NOSTARTMENU fallback.
+    nsi_welcome = NSI[NSI.index("MUI_WELCOMEPAGE_TEXT"):]
+    nsi_welcome = nsi_welcome[:nsi_welcome.index("\n")]
+    assert "/NOSTARTMENU" in nsi_welcome, nsi_welcome
+    assert "signing 下的「信任签名证书.cmd」" in nsi_welcome
+    # PS1 reference face: completion message branches on the
+    # opt-out switch between the two entry points.
+    done = PS1[PS1.index('Write-Host "安装完成。"'):]
+    assert "if ($NoStartMenuShortcut)" in done
+    assert "运行安装目录 signing 下的「信任签名证书.cmd」" in done
+    assert "运行开始菜单「测试证书工具（安装信任）」" in done
+    # Pre-install note shown by the ISS wizard names the same
+    # /NOICONS fallback instead of only the start-menu link.
+    before = (ROOT / "installer/assets/BEFORE-INSTALL.txt").read_text(
+        encoding="utf-8")
+    assert "/NOICONS" in before, "BEFORE-INSTALL 未给 /NOICONS 证书工具回退入口"
+    assert "signing 下的" in before
+    assert "「信任签名证书.cmd」" in before
+
+
+def test_desktop_link_single_name_cross_face_overlay() -> None:
+    """Ninety-third C: a normal (non-opt-out) cross-face overlay
+    leaves two desktop icons for the same target.  The ISS face
+    creates {autodesktop}\\Jarvis · 贾维斯.lnk (AppName) while
+    the zip PS1 face (and NSI via its finisher) creates
+    Desktop\\Jarvis.lnk; each face only deletes the other name
+    on the opt-out path (59C/70C), so ISS-then-zip or
+    zip-then-ISS with the desktop shortcut enabled ends with
+    both links side by side.  The start-menu group already
+    dedupes this way (PS1 clears the stale known set incl. the
+    AppName variants before rebuild, ISS [InstallDelete] clears
+    the whole group) and the top-level link shares one name;
+    the desktop must do the same: whichever face installs with
+    the desktop link enabled removes the other face's name from
+    both the user and common desktop, keeping exactly one.
+    """
+    # Premise: the two faces create different desktop names.
+    assert 'Name: "{autodesktop}\\{#AppName}"' in ISS
+    assert '#define AppName "Jarvis · 贾维斯"' in ISS
+    assert '"Desktop")) "Jarvis.lnk"' in PS1
+    # ISS normal path: desktopicon selected deletes the PS1 name
+    # from both desktop locations (the opt-out branch already
+    # deletes both names; the selected branch must delete the
+    # foreign name only, never its own AppName link).
+    post = ISS[ISS.index("procedure CurStepChanged"):]
+    post = post[:post.index("\nend;", post.index("ssPostInstall"))]
+    assert "if WizardIsTaskSelected('desktopicon') then" in post, (
+        "ISS 桌面链正常路径未清 PS1 名 Jarvis.lnk，换面覆盖留双图标")
+    selected = post[post.index(
+        "if WizardIsTaskSelected('desktopicon') then"):]
+    selected = selected[:selected.index("if WizardNoIcons then")]
+    assert ("DeleteFile(ExpandConstant('{userdesktop}\\Jarvis.lnk'))"
+            in selected), selected
+    assert ("DeleteFile(ExpandConstant('{commondesktop}\\Jarvis.lnk'))"
+            in selected), selected
+    assert "Jarvis · 贾维斯.lnk" not in selected, selected
+    # PS1 normal path: desktop link enabled deletes the ISS
+    # AppName link from both desktop locations before creating
+    # its own Jarvis.lnk (common location may need admin;
+    # failure must not block the install, same as opt-out).
+    shortcuts = PS1[PS1.index("# 6. 快捷方式"):]
+    normal = shortcuts[shortcuts.index("} else {",
+                                       shortcuts.index(
+                                           "if ($NoDesktopShortcut)")):]
+    normal = normal[:normal.index("foreach ($link in $topLinks)")]
+    assert "Jarvis · 贾维斯.lnk" in normal, (
+        "PS1 桌面链正常路径未清 ISS AppName 名，换面覆盖留双图标")
+    assert "CommonDesktopDirectory" in normal, normal
+    assert "Remove-Item" in normal, normal
+    assert "SilentlyContinue" in normal, normal
+    assert "$topLinks += $desktopLink" in normal, normal
+    # NSI face delegates shortcut creation to the same PS1
+    # finisher, so it inherits the dedupe (no own link code).
+    assert "CreateShortCut" not in NSI
+    assert "-SkipCopy -SetupMutexHeld" in NSI
+
+
+def test_start_menu_single_location_cross_face_overlay() -> None:
+    """Ninety-fourth C: a normal cross-face overlay leaves the
+    start-menu set in both shell locations.  The ISS face creates
+    the top-level link and Jarvis group under {autoprograms}/
+    {group} -- common Programs in all-users mode, per-user
+    otherwise -- while the zip PS1 face (NSI via its finisher)
+    always creates the per-user set.  Each face only deletes the
+    other location's set on the opt-out path (70C), so an
+    all-users ISS install overlaid by zip/NSI (or a per-user set
+    overlaid by all-users ISS) ends with duplicate top-level
+    links and a merged group holding both name variants, the
+    stale half pointing at the same tree with old metadata.
+    The desktop already dedupes this way (93C); the start menu
+    must do the same: whichever face installs with the start
+    menu enabled removes the known set from the location it did
+    not just create into, keeping exactly one set.  The ISS
+    all-users /NOICONS path also never deleted the per-user
+    group set ([InstallDelete] {group} resolves to the common
+    group there), so opt-out must clear both locations.
+    /GROUP= acceptance installs stay isolated (group-name
+    guard, same as the top-level link creation guard)."""
+    group = (
+        "Jarvis.lnk", "使用说明.lnk", "许可证与合规材料（离线）.lnk",
+        "收集诊断信息（离线）.lnk", "测试证书工具（安装信任）.lnk",
+        "测试证书工具（移除信任）.lnk", "卸载 Jarvis.lnk",
+        "Jarvis · 贾维斯.lnk", "卸载 Jarvis · 贾维斯.lnk",
+    )
+    # Premise: ISS creates mode-dependent, PS1 always per-user.
+    assert 'Name: "{autoprograms}\\Jarvis"' in ISS
+    assert 'Name: "{group}\\{#AppName}"' in ISS
+    assert 'GetFolderPath("Programs")) "Jarvis"' in PS1
+    # ISS normal path: start menu enabled deletes the known set
+    # from the other location (per-user set in all-users mode,
+    # common set otherwise), group-name guarded so /GROUP=
+    # acceptance installs never touch the real Jarvis group.
+    post = ISS[ISS.index("procedure CurStepChanged"):]
+    post = post[:post.index("\nend;", post.index("ssPostInstall"))]
+    assert ("if (not WizardNoIcons) and "
+            "(WizardGroupValue = 'Jarvis') then") in post, (
+        "ISS 开始菜单正常路径未清另一位置已知集，换面覆盖留双套")
+    normal = post[post.index(
+        "if (not WizardNoIcons) and (WizardGroupValue = 'Jarvis') then"):]
+    assert "IsAdminInstallMode" in normal, normal
+    for const in ("{userprograms}", "{commonprograms}"):
+        assert (f"DeleteFile(ExpandConstant('{const}\\Jarvis.lnk'))"
+                in normal), const
+        for name in group:
+            assert (f"DeleteFile(ExpandConstant("
+                    f"'{const}\\Jarvis\\{name}'))") in normal, (
+                const, name)
+        assert (f"RemoveDir(ExpandConstant('{const}\\Jarvis'))"
+                in normal), const
+    # ISS opt-out: /NOICONS clears both locations, including
+    # the per-user group set the all-users {group} clear misses.
+    optout = post[post.index("if WizardNoIcons then"):]
+    optout = optout[:optout.index(
+        "if (not WizardNoIcons) and (WizardGroupValue = 'Jarvis') then")]
+    for name in group:
+        assert (f"DeleteFile(ExpandConstant("
+                f"'{{userprograms}}\\Jarvis\\{name}'))") in optout, name
+    assert "RemoveDir(ExpandConstant('{userprograms}\\Jarvis'))" \
+        in optout
+    # PS1 normal path: the common set is foreign in both modes
+    # (enabled builds the per-user set, opt-out builds none),
+    # so the common cleanup must not be gated on opt-out.
+    shortcuts = PS1[PS1.index("# 6. 快捷方式"):]
+    assert "if ($NoStartMenuShortcut) {\n  $commonProgramsDir" \
+        not in shortcuts, (
+            "PS1 公共开始菜单清理仍只在 opt-out 时执行，"
+            "正常换面覆盖留双套")
+    common = shortcuts[shortcuts.index(
+        'GetFolderPath("CommonPrograms")'):]
+    assert "$commonTopLink" in common, common
+    assert "$staleGroupLinks" in common, common
+    assert "SilentlyContinue" in common, common
+    # NSI face delegates shortcut creation to the same PS1
+    # finisher, so it inherits the dedupe (no own link code).
+    assert "CreateShortCut" not in NSI
+    assert "-SkipCopy -SetupMutexHeld" in NSI
+    # NSI compile premise (94C): ${WordFind} needs its own
+    # include; packaging/build_release.py runs bare makensis
+    # with no injection, so a missing include breaks the NSI
+    # face build outright (86C added the use, not the include).
+    assert "${WordFind}" in NSI
+    assert '!include "WordFunc.nsh"' in NSI, (
+        "NSI 用 ${WordFind} 却未 include WordFunc.nsh，"
+        "裸 makensis 编不过")
+
+
+def test_uninstall_data_delete_offer_all_faces() -> None:
+    """Ninety-fifth C: uninstall data-deletion offer parity.
+    BEFORE-INSTALL promises every face asks once whether to
+    also delete the data directory (default No, two explicit
+    confirmations, silent keeps data).  Only the ISS face
+    kept that promise: the NSI uninstaller silently kept the
+    data with no offer at all, so an NSI user who wanted a
+    clean removal (account DB, JWT/model keys, Key ciphertext)
+    had no supported path short of hunting the directory by
+    hand, and the zip manual-uninstall guidance never
+    mentioned the optional data deletion either.  The NSI
+    face must offer the same double-confirm deletion of the
+    owned data directory it already resolves for trace
+    cleanup, guarded so a tampered marker can never aim the
+    recursive delete at the install tree, a system root, or
+    a parent of either; silent uninstall keeps data."""
+    # Premise: ISS offers, default No, silent keeps.
+    assert "是否同时删除下面这些数据目录" in ISS
+    assert "MB_YESNO or MB_DEFBUTTON2" in ISS
+    assert "if UninstallSilent then" in ISS
+    before = (ROOT / "installer/assets/BEFORE-INSTALL.txt").read_text(
+        encoding="utf-8-sig")
+    assert "是否同时删除数据" in before
+    assert "连续两次确认" in before
+    # NSI: dedicated offer function with silent + ownership
+    # guards before any prompt or recursive delete.
+    assert "Function un.JarvisOfferDeleteData" in NSI, (
+        "NSI 卸载无删数据询问，与 ISS/BEFORE-INSTALL 承诺不一致")
+    offer = NSI[NSI.index("Function un.JarvisOfferDeleteData"):]
+    offer = offer[:offer.index("FunctionEnd")]
+    assert "${If} ${Silent}" in offer, "NSI 静默卸载必须保留数据、不询问"
+    assert offer.index("${If} ${Silent}") < offer.index("MessageBox")
+    # Guards: non-empty, longer than a drive root, exists,
+    # never the install tree or a system/user root, never a
+    # parent of the install tree (tampered marker defence).
+    for guard in (
+        '$JarvisDataDir == ""',
+        "$R0 <= 3",
+        '${FileExists} "$JarvisDataDir\\*.*"',
+        "$JarvisDataDir == $INSTDIR",
+        "$JarvisDataDir == $WINDIR",
+        "$JarvisDataDir == $PROFILE",
+        "$JarvisDataDir == $LOCALAPPDATA",
+    ):
+        assert guard in offer, guard
+        assert offer.index(guard) < offer.index("MessageBox"), guard
+    # Two confirmations, both defaulting to No, sensitive
+    # contents named like the ISS prompt; the recursive
+    # delete happens only after the second Yes.
+    assert offer.count("MB_YESNO|MB_ICONEXCLAMATION|MB_DEFBUTTON2") == 1
+    assert offer.count("MB_YESNO|MB_ICONSTOP|MB_DEFBUTTON2") == 1
+    assert "是否同时删除数据目录" in offer
+    assert "二次确认" in offer
+    assert "JWT 签名密钥" in offer
+    assert "模型 Key 密文" in offer
+    assert offer.count('RMDir /r "$JarvisDataDir"') == 1
+    assert (offer.index("二次确认")
+            < offer.index('RMDir /r "$JarvisDataDir"'))
+    # Wired into the uninstall section after the program tree
+    # is gone, reusing the owned data dir resolved by the
+    # trace cleanup (marker/registry read before tree delete).
+    uninst = NSI[NSI.index('Section "Uninstall"'):]
+    assert "Call un.JarvisCleanDataTraces" in uninst
+    assert "Call un.JarvisOfferDeleteData" in uninst, (
+        "NSI 卸载段未调用删数据询问")
+    assert (uninst.index('RMDir /r "$INSTDIR"')
+            < uninst.index("Call un.JarvisOfferDeleteData"))
+    # Zip face: manual guidance gains the same optional,
+    # double-confirmed data deletion as its final step.
+    assert "是否同时删除数据目录" in PS1, (
+        "zip 手动卸载指引未提可选删数据")
+    assert "连续两次确认" in PS1
+    assert "默认保留" in PS1
+
+
+def test_uninstall_stop_failure_aborts_all_faces() -> None:
+    """Ninety-sixth C: uninstall stop-failure parity.
+
+    Install/upgrade on every face aborts before writing when
+    the running Jarvis cannot be stopped cleanly, and the NSI
+    uninstaller does the same before deleting anything
+    (JarvisStopRunning Abort).  The ISS uninstaller was the
+    lone exception: CurUninstallStepChanged only warned and
+    kept deleting into locked files, and a silent uninstall
+    skipped even that check ([UninstallRun] stop ignores its
+    exit code), so it could report success over a locked,
+    still-loginable residue.  The ISS face must fail closed
+    in InitializeUninstall (after the setup mutex, before
+    any deletion; missing runtime skips like NSI; silent
+    aborts without a dialog), the warn-and-continue block
+    must go, and the zip manual-uninstall guidance must
+    state the same gate."""
+    # Premise: NSI uninstall aborts on stop failure, before
+    # the tree delete; install faces already abort too.
+    macro = NSI.split("!macro JarvisStopRunning", 1)[1].split(
+        "!macroend", 1)[0]
+    assert "Abort" in macro
+    uninst = NSI[NSI.index('Section "Uninstall"'):]
+    assert uninst.index("JarvisStopRunning") < uninst.index(
+        'RMDir /r "$INSTDIR"')
+    assert "未能停干净" in PS1 and "throw" in PS1
+    # ISS: fail-closed stop check in InitializeUninstall,
+    # after acquiring the mutex and before returning True.
+    init_un = ISS[ISS.index("function InitializeUninstall"):]
+    init_un = init_un[:init_un.index("function DeleteStartupProbes")]
+    assert "-m src.desktop stop" in init_un, (
+        "ISS 卸载初始化未做停服校验，停不干净仍继续删树")
+    assert init_un.index("AcquireSetupMutex") < init_un.index(
+        "-m src.desktop stop"), "停服校验须在持互斥之后"
+    # Missing runtime skips (partial install), like NSI.
+    assert "FileExists(ExpandConstant('{app}\\runtime\\python.exe'))" \
+        in init_un
+    # Exec failure or nonzero stop code aborts the uninstall
+    # (Result := False) with nothing deleted; silent shows
+    # no dialog but still aborts.
+    stop_block = init_un[init_un.index("-m src.desktop stop"):]
+    assert "StopCode <> 0" in stop_block
+    assert "Result := False" in stop_block, (
+        "ISS 停不干净须中止卸载（同 NSI Abort），不得警告继续")
+    assert "未删除任何文件" in stop_block
+    assert "if not UninstallSilent then" in stop_block
+    # The old warn-and-continue path is gone, silent or not.
+    assert "卸载会继续，但部分文件可能删不掉" not in ISS, (
+        "ISS 卸载仍有警告继续删树的旧路径")
+    # Zip face: manual guidance states the same gate before
+    # the autostart/cert/tree-delete steps.
+    assert "停不干净" in PS1.split("[CmdletBinding()]")[0], (
+        "zip 手动卸载指引未写停不干净不得删树")
+    header = PS1.split("[CmdletBinding()]")[0]
+    assert header.index("停不干净") < header.index("移除测试证书.cmd")
+
+
+def test_uninstall_data_delete_failure_surfaced_all_faces() -> None:
+    """Ninety-seventh C: data-delete failure must not claim success.
+
+    After the double confirmation, every face deletes a data
+    directory that may hold the JWT signing key, model master
+    key and API-key ciphertext.  The NSI face printed
+    "deleted" unconditionally after RMDir /r, the ISS face
+    ignored DelTree's result, and the zip manual guidance
+    never told the user to verify -- a locked residue could
+    survive while the user believed the secrets were gone.
+    Each face must re-check that the directory is actually
+    gone and warn explicitly when it remains."""
+    # NSI: existence re-check after RMDir, before the success
+    # line; residue warns and sets a nonzero error level.
+    offer = NSI[NSI.index("Function un.JarvisOfferDeleteData"):]
+    offer = offer[:offer.index("FunctionEnd")]
+    rmdir = offer.index('RMDir /r "$JarvisDataDir"')
+    after = offer[rmdir:]
+    assert 'IfFileExists "$JarvisDataDir\\*.*"' in after or \
+        '${FileExists} "$JarvisDataDir\\*.*"' in after, (
+        "NSI 删数据目录后未复核残留，无条件报已删")
+    assert after.index("数据目录未能完全删除") < after.index(
+        "已按两次确认删除数据目录"), (
+        "NSI 残留警告须在成功文案之前分流")
+    assert "SetErrorLevel 1" in after, (
+        "NSI 数据目录残留须非零退出，不得报卸载成功")
+    # ISS: DelTree result re-checked per candidate; any
+    # remaining directory is named in a warning, not silence.
+    post = ISS[ISS.index("CurUninstallStep = usPostUninstall"):]
+    assert "DelTree(Dir, True, True, True);" in post
+    del_block = post[post.index("DelTree(Dir, True, True, True);"):]
+    assert "DirExists(Dir)" in del_block, (
+        "ISS 删数据目录后未复核残留")
+    assert "数据目录未能完全删除" in del_block, (
+        "ISS 数据目录残留未显性告知")
+    # Zip face: manual guidance tells the user to verify the
+    # directory is gone and not assume secrets are cleared.
+    header = PS1.split("[CmdletBinding()]")[0]
+    assert "确认数据目录已完全删除" in header, (
+        "zip 手动卸载指引未写删后复核")
+    assert header.index("连续两次确认") < header.index(
+        "确认数据目录已完全删除")
+
+
+def test_uninstall_program_tree_delete_failure_surfaced_all_faces() -> None:
+    """Ninety-eighth C: program-tree delete failure must not
+    claim success.  The ISS face registers owned files it
+    could not delete (UninstallResidue) and names them in
+    usPostUninstall.  The NSI face ran RMDir /r "$INSTDIR"
+    with no re-check at all -- after the shortcuts and
+    registry entries were already deleted -- so a locked
+    residue (runtime, signing tools, data-dir.txt) became
+    an orphan with no entry point while the uninstaller
+    reported success and exit 0.  The zip manual guidance
+    likewise never told the user to verify the program
+    directory is actually gone.  Each face must surface a
+    remaining program tree explicitly."""
+    # Premise: ISS surfaces owned-file residue by name.
+    assert "UninstallResidue" in ISS
+    assert "以下文件这次没能删掉" in ISS
+    # NSI: existence re-check after the tree RMDir, before
+    # the data-delete offer; residue warns (interactive
+    # dialog, silent log only) and sets a nonzero error
+    # level so silent uninstall cannot report success.
+    uninst = NSI[NSI.index('Section "Uninstall"'):]
+    rmdir = uninst.index('RMDir /r "$INSTDIR"')
+    after = uninst[rmdir:]
+    assert 'IfFileExists "$INSTDIR\\*.*"' in after or \
+        '${FileExists} "$INSTDIR\\*.*"' in after, (
+        "NSI 删程序目录后未复核残留，无条件报卸载成功")
+    assert "程序目录未能完全删除" in after, (
+        "NSI 程序目录残留未显性告知")
+    assert after.index("程序目录未能完全删除") < after.index(
+        "Call un.JarvisOfferDeleteData"), (
+        "NSI 程序目录残留警告须在删数据询问之前")
+    assert "SetErrorLevel 1" in after, (
+        "NSI 程序目录残留须非零退出，不得报卸载成功")
+    assert "${IfNot} ${Silent}" in after or \
+        "${If} ${Silent}" in after, (
+        "NSI 静默卸载残留警告不得弹框、只记日志与退出码")
+    # Zip face: manual guidance tells the user to verify the
+    # program directory is gone right after deleting it,
+    # before the shortcut/registry cleanup step.
+    header = PS1.split("[CmdletBinding()]")[0]
+    assert "确认程序目录已完全删除" in header, (
+        "zip 手动卸载指引未写程序目录删后复核")
+    assert header.index("再直接删除程序目录") < header.index(
+        "确认程序目录已完全删除") < header.index(
+        "删除桌面与开始菜单")
+
+
+def test_uninstall_cert_remove_failure_aborts_all_faces() -> None:
+    """Ninety-ninth C: owned-cert removal failure must abort.
+
+    Every face removes the owned test certificate before
+    deleting the program tree (72C), because the removal
+    tool lives inside that tree.  But no face checked the
+    result: the ISS [UninstallRun] entry ignores its exit
+    code, the NSI section only DetailPrinted a warning and
+    kept deleting, and the zip manual guidance never told
+    the user to confirm.  A failed removal therefore left
+    the self-signed certificate trusted on the machine,
+    deleted the only clean removal tool, and still
+    reported uninstall success.  Like the stop failure
+    (96C), cert-removal failure must abort before anything
+    is deleted (missing tool/cert in a partial tree skips;
+    silent aborts without a dialog), and the zip guidance
+    must state the same gate.
+    """
+    # ISS: fail-closed cert check in InitializeUninstall,
+    # after the stop check, before any deletion.
+    init_un = ISS[ISS.index("function InitializeUninstall"):]
+    init_un = init_un[:init_un.index("function DeleteStartupProbes")]
+    assert "trust-jarvis-signing.ps1" in init_un, (
+        "ISS 卸载初始化未校验移除证书结果，失败仍继续删树")
+    assert init_un.index("-m src.desktop stop") < init_un.index(
+        "trust-jarvis-signing.ps1"), "证书校验须在停服校验之后"
+    assert "-Action Remove -Yes" in init_un
+    # Partial tree (tool or .cer missing) skips, like NSI.
+    assert "FileExists(ExpandConstant(" \
+        "'{app}\\signing\\trust-jarvis-signing.ps1'))" in init_un
+    assert "FileExists(ExpandConstant(" \
+        "'{app}\\signing\\Jarvis-CodeSigning.cer'))" in init_un
+    cert_block = init_un[init_un.index("trust-jarvis-signing.ps1"):]
+    assert "CertCode <> 0" in cert_block
+    assert "Result := False" in cert_block, (
+        "ISS 移除证书失败须中止卸载，不得警告继续")
+    assert "证书可能仍被本机信任" in cert_block
+    assert "未删除任何文件" in cert_block
+    assert "if not UninstallSilent then" in cert_block
+    # NSI: cert failure aborts before the tree delete; the
+    # old warn-and-continue wording is gone; silent logs
+    # only.  Partial tree (missing .cer) skips.
+    uninst = NSI[NSI.index('Section "Uninstall"'):]
+    cert = uninst.index("trust-jarvis-signing.ps1")
+    cert_seg = uninst[cert:uninst.index(
+        "Call un.JarvisCleanAutostartOrphan")]
+    assert "Jarvis-CodeSigning.cer" in cert_seg, (
+        "NSI 证书移除须以工具与 .cer 同在为前提，半删树跳过")
+    assert cert_seg.index("Jarvis-CodeSigning.cer") < cert_seg.index(
+        "-Action Remove -Yes")
+    assert "卸载已中止：移除自有测试证书失败" in cert_seg, (
+        "NSI 移除证书失败未中止卸载")
+    assert "Abort" in cert_seg
+    assert "证书可能仍被本机信任" in cert_seg
+    assert "未删除任何文件" in cert_seg
+    assert "${IfNot} ${Silent}" in cert_seg, (
+        "NSI 静默卸载证书失败不得弹框、只记日志并中止")
+    assert "移除自有测试证书失败（trust-jarvis-signing.ps1 返回 $0），卸载继续" not in cert_seg, (
+        "NSI 移除证书失败仍有警告继续删树的旧路径")
+    assert cert < uninst.index('RMDir /r "$INSTDIR"')
+    # Zip face: manual guidance states the same gate --
+    # confirm removal succeeded before deleting the tree.
+    header = PS1.split("[CmdletBinding()]")[0]
+    assert "确认测试证书已移除" in header, (
+        "zip 手动卸载指引未写确认证书已移除")
+    assert "移除失败时不要删除" in header
+    assert header.index("移除测试证书.cmd") < header.index(
+        "移除失败时不要删除") < header.index(
+        "再直接删除程序目录")
+
+
+def test_uninstall_auto_login_delete_failure_surfaced_all_faces() -> None:
+    """Hundredth C: auto-login credential deletion failure must
+    surface on every face.
+
+    The passwordless-login family (71C) is deleted
+    unconditionally so keeping the data directory and
+    reinstalling cannot silently restore passwordless login.
+    But no face checked the result: the ISS bare DeleteFile
+    calls ignore their return value and never register in
+    UninstallResidue (unlike the compliance files in the same
+    procedure, which go through TryDeleteOwnedFile), the NSI
+    trace cleaner Deletes without rechecking, and the zip
+    manual guidance step 5 has no confirm-deleted gate
+    (steps 2/3/6 gained theirs in 99C/98C/97C).  A locked
+    credential (desktop shell / antivirus holding it)
+    therefore survived a "successful" uninstall, and
+    reinstalling on the kept data silently restored
+    passwordless login -- contradicting the ISS prompt's
+    promise that reinstalling still requires logging in.
+    Like the data/program-tree deletion failures (97C/98C),
+    every face must delete-then-verify and surface any
+    residue explicitly (silent uninstall logs / nonzero
+    exit only, no dialog).
+    """
+    family = (
+        "auto-login.bin",
+        "auto-login.tmp",
+        "auto-login-consent.json",
+        "auto-login-consent.tmp",
+    )
+    # ISS: each family member goes through TryDeleteOwnedFile
+    # so a locked file lands in the UninstallResidue list
+    # surfaced at usPostUninstall; no bare DeleteFile remains.
+    iss_uninstall = ISS[ISS.index("procedure CurUninstallStepChanged"):]
+    owned = iss_uninstall.index("if UninstallDataDirOwned")
+    post = iss_uninstall.index("if CurUninstallStep = usPostUninstall")
+    for name in family:
+        needle = (
+            f"TryDeleteOwnedFile(UninstallDataDir + "
+            f"'\\desktop\\{name}');"
+        )
+        assert needle in iss_uninstall, (
+            f"ISS 免密凭据 {name} 未走残留登记删除，失败静默")
+        assert owned < iss_uninstall.index(needle) < post, name
+        bare = f"DeleteFile(UninstallDataDir + '\\desktop\\{name}');"
+        assert bare not in iss_uninstall, (
+            f"ISS 免密凭据 {name} 仍有裸 DeleteFile 静默路径")
+    # NSI: after the four Deletes, recheck existence and
+    # surface residue with warning + nonzero exit; silent
+    # uninstall logs only.
+    clean = NSI.split("Function un.JarvisCleanDataTraces", 1)[1].split(
+        "FunctionEnd", 1)[0]
+    last_delete = clean.index(
+        'Delete "$JarvisDataDir\\desktop\\auto-login-consent.tmp"')
+    recheck = clean[last_delete:]
+    for name in family:
+        assert (
+            f'${{FileExists}} "$JarvisDataDir\\desktop\\{name}"'
+            in recheck
+        ), f"NSI 免密凭据 {name} 删后未复核"
+    assert "免密登录凭据未能完全删除" in recheck, (
+        "NSI 免密凭据残留未显性警告")
+    assert "静默恢复免密登录" in recheck
+    assert "${IfNot} ${Silent}" in recheck, (
+        "NSI 静默卸载免密凭据残留不得弹框、只记日志")
+    assert "SetErrorLevel 1" in recheck, (
+        "NSI 免密凭据残留须非零退出，不得报卸载成功")
+    # Zip face: manual guidance step 5 states the same
+    # confirm-deleted gate before the data-directory step.
+    header = PS1.split("[CmdletBinding()]")[0]
+    assert "确认这一族已完全删除" in header, (
+        "zip 手动卸载指引第5步未写确认免密凭据族已删除")
+    assert "静默恢复免密登录" in header
+    assert header.index("auto-login.bin") < header.index(
+        "确认这一族已完全删除") < header.index(
+        "是否同时删除数据目录")
+
+
+def test_uninstall_runtime_trace_delete_failure_surfaced_all_faces() -> None:
+    """101st C: runtime-trace deletion failure must surface on
+    every face.
+
+    The login traces (run/instance.json with pid/address,
+    config/current_url.txt, .jarvis-startup-probe-*, plus the
+    legacy-default logs/bootstrap.log family and desktop.json)
+    are deleted unconditionally so a kept data directory does
+    not retain "how the last login worked / where the data
+    is".  But no face checked the result: ISS bare DeleteFile
+    calls ignore their return value and never register in
+    UninstallResidue (unlike the auto-login family fixed in
+    100C in the same procedure), the NSI trace cleaner
+    Deletes without rechecking, and the zip manual guidance
+    never even mentions these traces, so a zip uninstall
+    following it literally keeps them all.  A locked trace
+    (desktop shell / antivirus holding it) therefore
+    survived a "successful" uninstall.  Like the auto-login
+    family (100C), every face must delete-then-verify and
+    surface any residue explicitly (silent uninstall logs /
+    nonzero exit only, no dialog).
+    """
+    # ISS: instance/current_url/desktop.json go through
+    # TryDeleteOwnedFile; the probe and bootstrap helpers
+    # route their per-file deletes the same way so locked
+    # files land in the UninstallResidue list surfaced at
+    # usPostUninstall.  No bare DeleteFile remains for them.
+    iss_uninstall = ISS[ISS.index("procedure CurUninstallStepChanged"):]
+    for rel in ("run\\instance.json", "config\\current_url.txt"):
+        needle = f"TryDeleteOwnedFile(UninstallDataDir + '\\{rel}');"
+        assert needle in iss_uninstall, (
+            f"ISS 运行痕迹 {rel} 未走残留登记删除，失败静默")
+        bare = f"DeleteFile(UninstallDataDir + '\\{rel}');"
+        assert bare not in iss_uninstall, (
+            f"ISS 运行痕迹 {rel} 仍有裸 DeleteFile 静默路径")
+    desktop = (
+        "TryDeleteOwnedFile(ExpandConstant("
+        "'{localappdata}\\Jarvis\\desktop.json'));"
+    )
+    assert desktop in iss_uninstall, (
+        "ISS desktop.json 未走残留登记删除，失败静默")
+    assert "DeleteFile(ExpandConstant('{localappdata}" not in ISS, (
+        "ISS desktop.json 仍有裸 DeleteFile 静默路径")
+    probes = ISS.split("function DeleteStartupProbes", 1)[1].split(
+        "end;", 1)[0]
+    assert "TryDeleteOwnedFile(Dir + '\\' + FindRec.Name)" in probes, (
+        "ISS 启动探针删失败未登记残留，失败静默")
+    bootstrap = ISS.split(
+        "procedure DeleteBootstrapLogFamily", 1)[1].split(
+        "\nend;", 1)[0]
+    for suffix in ("", ".1", ".2", ".lock"):
+        needle = (
+            f"TryDeleteOwnedFile(LogsDir + "
+            f"'\\bootstrap.log{suffix}');"
+        )
+        assert needle in bootstrap, (
+            f"ISS bootstrap.log{suffix} 未走残留登记删除，失败静默")
+    assert (
+        "TryDeleteOwnedFile(LogsDir + '\\' + FindRec.Name)"
+        in bootstrap
+    ), "ISS bootstrap.log.rolltmp-* 删失败未登记残留，失败静默"
+    assert "DeleteFile(LogsDir" not in bootstrap, (
+        "ISS bootstrap.log 族仍有裸 DeleteFile 静默路径")
+    # NSI: after the trace Deletes, recheck existence and
+    # surface residue with warning + nonzero exit; silent
+    # uninstall logs only.  Legacy-default traces get the
+    # same recheck inside their guarded block.
+    clean = NSI.split("Function un.JarvisCleanDataTraces", 1)[1].split(
+        "FunctionEnd", 1)[0]
+    probe_delete = clean.index(
+        'Delete "$JarvisDataDir\\.jarvis-startup-probe-*"')
+    recheck = clean[probe_delete:]
+    for rel in (
+        "run\\instance.json",
+        "config\\current_url.txt",
+        ".jarvis-startup-probe-*",
+    ):
+        assert f'${{FileExists}} "$JarvisDataDir\\{rel}"' in recheck, (
+            f"NSI 运行痕迹 {rel} 删后未复核")
+    assert "运行痕迹未能完全删除" in recheck, (
+        "NSI 运行痕迹残留未显性警告")
+    assert "${IfNot} ${Silent}" in recheck, (
+        "NSI 静默卸载运行痕迹残留不得弹框、只记日志")
+    assert "SetErrorLevel 1" in recheck, (
+        "NSI 运行痕迹残留须非零退出，不得报卸载成功")
+    legacy_delete = clean.index(
+        'Delete "$LOCALAPPDATA\\Jarvis\\desktop.json"')
+    legacy_recheck = clean[legacy_delete:]
+    for rel in (
+        "logs\\bootstrap.log",
+        "logs\\bootstrap.log.1",
+        "logs\\bootstrap.log.2",
+        "logs\\bootstrap.log.lock",
+        "logs\\bootstrap.log.rolltmp-*",
+        "desktop.json",
+    ):
+        assert (
+            f'${{FileExists}} "$LOCALAPPDATA\\Jarvis\\{rel}"'
+            in legacy_recheck
+        ), f"NSI 旧默认运行痕迹 {rel} 删后未复核"
+    # Zip face: manual guidance names the same traces in
+    # step 5 (before the data-directory decision) with a
+    # confirm-deleted gate.
+    header = PS1.split("[CmdletBinding()]")[0]
+    for needle in (
+        "run\\instance.json",
+        "config\\current_url.txt",
+        ".jarvis-startup-probe-*",
+        "bootstrap.log",
+        "desktop.json",
+    ):
+        assert needle in header, (
+            f"zip 手动卸载指引未点名运行痕迹 {needle}")
+    assert "确认运行痕迹已完全删除" in header, (
+        "zip 手动卸载指引未写确认运行痕迹已删除")
+    assert header.index("auto-login.bin") < header.index(
+        "确认运行痕迹已完全删除") < header.index(
+        "是否同时删除数据目录")
+
+
+def test_uninstall_known_link_delete_failure_surfaced_all_faces() -> None:
+    """102nd C: known-shortcut deletion failure must surface on
+    every face.
+
+    The known-link set (desktop two names + start-menu top
+    level + Jarvis group, user and common locations) is
+    deleted on uninstall so no dead shortcut keeps pointing
+    at the removed program tree.  But no face checked the
+    result: ISS deletes only via [UninstallDelete]/[Icons]
+    manifest (its own comment admits a per-user uninstall
+    hitting the common location only logs), usPostUninstall
+    never rechecks, so residue never reaches
+    UninstallResidue; the NSI macro bare-Deletes without
+    rechecking; and the zip manual guidance step 4 is the
+    only one of the six steps without a confirm-deleted
+    gate (steps 2/3/5/6 got theirs in 99/98/100+101/97C).
+    A locked or permission-denied shortcut therefore
+    survived a "successful" uninstall as a dead entry.
+    Like the auto-login (100C) and runtime-trace (101C)
+    families, every face must delete-then-verify and
+    surface any residue explicitly (silent uninstall logs /
+    nonzero exit only, no dialog).
+    """
+    group_names = (
+        "Jarvis.lnk",
+        "使用说明.lnk",
+        "许可证与合规材料（离线）.lnk",
+        "收集诊断信息（离线）.lnk",
+        "测试证书工具（安装信任）.lnk",
+        "测试证书工具（移除信任）.lnk",
+        "卸载 Jarvis.lnk",
+        "Jarvis · 贾维斯.lnk",
+        "卸载 Jarvis · 贾维斯.lnk",
+    )
+    # ISS: usPostUninstall rechecks the whole known-link set
+    # (both locations) through TryDeleteOwnedFile before the
+    # residue report, so a locked/denied link is retried and
+    # lands in UninstallResidue instead of surviving silently.
+    post = ISS[ISS.index("if CurUninstallStep = usPostUninstall then"):]
+    residue_report = post.index("if UninstallResidue <> '' then")
+    recheck = post[:residue_report]
+    for const in ("{userdesktop}", "{commondesktop}"):
+        for name in ("Jarvis.lnk", "Jarvis · 贾维斯.lnk"):
+            needle = (
+                f"TryDeleteOwnedFile(ExpandConstant("
+                f"'{const}\\{name}'));"
+            )
+            assert needle in recheck, (
+                f"ISS 已知链 {const}\\{name} 卸载后未复核，失败静默")
+    for const in ("{userprograms}", "{commonprograms}"):
+        needle = (
+            f"TryDeleteOwnedFile(ExpandConstant("
+            f"'{const}\\Jarvis.lnk'));"
+        )
+        assert needle in recheck, (
+            f"ISS 已知链 {const}\\Jarvis.lnk 卸载后未复核，失败静默")
+        for name in group_names:
+            needle = (
+                f"TryDeleteOwnedFile(ExpandConstant("
+                f"'{const}\\Jarvis\\{name}'));"
+            )
+            assert needle in recheck, (
+                f"ISS 已知链 {const}\\Jarvis\\{name} 卸载后未复核，失败静默")
+    # NSI: the known-links macro rechecks every deleted link
+    # and surfaces residue with warning + nonzero exit;
+    # silent uninstall logs only.  The macro runs in both
+    # shell contexts, so both locations are covered.
+    macro = NSI.split("!macro JarvisDeleteKnownLinks", 1)[1].split(
+        "!macroend", 1)[0]
+    last_delete = macro.rindex('RMDir "$SMPROGRAMS\\Jarvis"')
+    nsi_recheck = macro[last_delete:]
+    for name in ("Jarvis.lnk", "Jarvis · 贾维斯.lnk"):
+        assert f'${{FileExists}} "$DESKTOP\\{name}"' in nsi_recheck, (
+            f"NSI 已知链 $DESKTOP\\{name} 删后未复核")
+    assert '${FileExists} "$SMPROGRAMS\\Jarvis.lnk"' in nsi_recheck, (
+        "NSI 已知链 $SMPROGRAMS\\Jarvis.lnk 删后未复核")
+    for name in group_names:
+        assert (
+            f'${{FileExists}} "$SMPROGRAMS\\Jarvis\\{name}"'
+            in nsi_recheck
+        ), f"NSI 已知链 $SMPROGRAMS\\Jarvis\\{name} 删后未复核"
+    assert "快捷方式未能完全删除" in nsi_recheck, (
+        "NSI 已知链残留未显性警告")
+    assert "${IfNot} ${Silent}" in nsi_recheck, (
+        "NSI 静默卸载已知链残留不得弹框、只记日志")
+    assert "SetErrorLevel 1" in nsi_recheck, (
+        "NSI 已知链残留须非零退出，不得报卸载成功")
+    # Zip face: manual guidance step 4 names both desktop
+    # names and both locations, with a confirm-deleted gate
+    # before the auto-login step 5.
+    header = PS1.split("[CmdletBinding()]")[0]
+    for needle in (
+        "Jarvis · 贾维斯.lnk",
+        "公共桌面",
+        "公共开始菜单",
+        "确认快捷方式已完全删除",
+    ):
+        assert needle in header, (
+            f"zip 手动卸载指引第 4 步未写 {needle}")
+    assert header.index(
+        "确认快捷方式已完全删除") < header.index("auto-login.bin")
+
+
+def test_purge_upgrade_residue_failure_surfaced_all_faces() -> None:
+    """103rd C: overlay-residue purge failure must surface on
+    every face.
+
+    purge_upgrade_residue deletes pruned old files plus the
+    excluded old config (config/production.yaml, docker.env)
+    that an overlay upgrade would otherwise keep running
+    beside the new tree.  The zip PS1 warns explicitly on a
+    nonzero exit and on a missing script/python (the NSI
+    face inherits that warning through its -SkipCopy PS1
+    finishing step), and the install continues.  The ISS
+    face instead ran the purge as a bare [Run] entry:
+    Inno ignores the exit code there, so a locked residue
+    file or a half-deleted old config survived a
+    "successful" upgrade with no warning at all (the PS1
+    comment itself records ISS ignoring the exit code).
+    Like the PS1, ISS must run the purge after the
+    required-file verification, check both the Exec result
+    and the exit code (missing script/python included),
+    warn explicitly (silent install logs only), and still
+    not block the install.
+    """
+    # PS1 (zip + NSI -SkipCopy finishing): purge after the
+    # hash verification, nonzero/missing both warn, install
+    # continues.
+    purge = PS1.index("purge_upgrade_residue.py")
+    assert PS1.index("文件核对通过") < purge
+    ps1_purge = PS1[purge:PS1.index("# 登记本副本位置到 HKCU")]
+    assert "$LASTEXITCODE -ne 0" in ps1_purge
+    assert ps1_purge.count("覆盖残留清理未完全成功") >= 2, (
+        "PS1 purge 非零与缺脚本两路都须显性警告")
+    # NSI: no own purge; the -SkipCopy PS1 finishing step is
+    # the single authority and its output reaches the log.
+    assert "purge_upgrade_residue.py" not in NSI
+    assert "-SkipCopy -SetupMutexHeld" in NSI
+    # ISS: no bare [Run] purge entry (exit code ignored
+    # there); ssPostInstall Execs it after CheckRequiredFiles
+    # only when verification passed (same order as PS1,
+    # which throws before purging a damaged tree).
+    run_section = ISS.split("\n[Run]\n", 1)[1].split("\n[UninstallDelete]\n", 1)[0]
+    assert "purge_upgrade_residue.py" not in run_section, (
+        "ISS purge 仍在 [Run] 裸跑，退出码被忽略、失败静默")
+    post = ISS[ISS.index("procedure CurStepChanged"):]
+    post = post[:post.index("procedure CurUninstallStepChanged")]
+    assert post.index("CheckRequiredFiles;") < post.index(
+        "purge_upgrade_residue.py"), (
+        "ISS purge 须在装后核对之后（同 PS1 顺序）")
+    iss_purge = post[post.index("CheckRequiredFiles;"):]
+    iss_purge = iss_purge[:iss_purge.index("跨面登记")]
+    assert "if not InstallVerifyFailed then" in iss_purge, (
+        "ISS 核对失败的损坏树不得再跑 purge（同 PS1 先 throw）")
+    assert "FileExists(ExpandConstant(" in iss_purge
+    assert "scripts\\purge_upgrade_residue.py" in iss_purge
+    assert "runtime\\python.exe" in iss_purge
+    assert "ewWaitUntilTerminated" in iss_purge
+    assert "PurgeCode <> 0" in iss_purge, (
+        "ISS purge 退出码未校验，失败静默")
+    assert "覆盖残留清理未完全成功" in iss_purge, (
+        "ISS purge 失败未显性警告（同 PS1 文案口径）")
+    assert "Log(" in iss_purge, "ISS purge 失败须写日志（静默安装可查）"
+    assert "if not WizardSilent then" in iss_purge, (
+        "ISS 静默安装 purge 警告不得弹框、只记日志")
+    assert "InstallVerifyFailed := True" not in iss_purge, (
+        "ISS purge 失败不阻断安装（同 PS1 警告继续），不得置核对失败")
+
+
+def test_core_registration_write_failure_surfaced_all_faces() -> None:
+    """104th C: core cross-face registration write failure must
+    surface on every face.
+
+    The LIUHAO GLOBAL\\Jarvis InstallDir/Version/DataDir values
+    are what the other faces read for second-copy detection,
+    the downgrade-guard fallback and cross-user uninstall
+    trace cleanup.  The zip PS1 warns explicitly when those
+    writes fail and continues (HKCU block and same-dir HKLM
+    block; the NSI face inherits the HKCU warning through its
+    -SkipCopy PS1 finishing step).  The ISS face instead
+    discarded every RegWriteStringValue result in
+    ssPostInstall, and the NSI face never checked the error
+    flag after its HKLM InstallDir/Version writes: a registry
+    ACL/policy refusal left the copy invisible to the other
+    installers (or a stale Version/DataDir in place) behind a
+    "successful" install.  Like the PS1, both faces must check
+    the core writes, warn explicitly (ISS silent install logs
+    only), and still not block the install.
+    """
+    # PS1 (zip + NSI -SkipCopy finishing): HKCU core block and
+    # same-dir HKLM block both warn and continue.
+    assert "警告：写入安装登记失败" in PS1
+    assert "警告：写入 HKLM 数据目录登记失败" in PS1
+    # ISS: ssPostInstall checks the core RegWrite results
+    # (uninstall-key DataDir both hives, HKCU LIUHAO triple,
+    # same-dir HKLM LIUHAO pair) into one failure flag, then
+    # warns once: Log always, MsgBox only when not silent,
+    # and never flips InstallVerifyFailed (warn-and-continue,
+    # same as PS1).
+    post = ISS[ISS.index("procedure CurStepChanged"):]
+    post = post[:post.index("procedure CurUninstallStepChanged")]
+    assert post.count("RegWriteFailed := True") >= 7, (
+        "ISS 核心登记写（卸载键 DataDir 双蜂巢 + HKCU 三值 + "
+        "HKLM 同目录两值）须逐个查 RegWrite 返回值")
+    assert "if RegWriteFailed then" in post, (
+        "ISS 核心登记写失败未汇总告知")
+    warn = post[post.index("if RegWriteFailed then"):]
+    warn = warn[:warn.index("安装位置说明.txt")]
+    assert "警告：写入安装登记失败" in warn, (
+        "ISS 登记写失败未显性警告（同 PS1 文案口径）")
+    assert "Log(" in warn, "ISS 登记写失败须写日志（静默安装可查）"
+    assert "if not WizardSilent then" in warn, (
+        "ISS 静默安装登记警告不得弹框、只记日志")
+    assert "InstallVerifyFailed := True" not in warn, (
+        "ISS 登记写失败不阻断安装（同 PS1 警告继续）")
+    # NSI: error flag cleared before the HKLM core writes and
+    # checked right after them, warning to the log and
+    # continuing into the finishing PS1 (no Abort).
+    core = NSI.index(
+        'WriteRegStr HKLM "Software\\LIUHAO GLOBAL\\Jarvis" '
+        '"InstallDir"')
+    before = NSI[max(0, core - 600):core]
+    assert "ClearErrors" in before, (
+        "NSI 核心登记写前须 ClearErrors，免旧错误标志误报")
+    after = NSI[core:NSI.index("DisplayName", core)]
+    assert "IfErrors" in after, (
+        "NSI HKLM InstallDir/Version 写后未查错误标志，失败静默")
+    assert "警告：写入安装登记失败" in after, (
+        "NSI 登记写失败未显性警告（同 PS1 文案口径）")
+    assert "Abort" not in after, (
+        "NSI 登记写失败不阻断安装（同 PS1 警告继续）")
+
+
+def test_uninstall_entry_write_failure_surfaced_all_faces() -> None:
+    """105th C: uninstall-entry write failure must surface on
+    every face (104C leftover).
+
+    104C covered the core LIUHAO registration writes.  The
+    uninstall-entry family stayed silent on two faces: the
+    ISS cross-face backfill (63C: NSI HKLM Uninstall\\Jarvis
+    plus both _is1 hives, ~58 RegWrite calls incl.
+    DisplayVersion, which the downgrade-guard fallback reads)
+    discarded every result, and the NSI face never checked
+    the error flag across its own HKLM Uninstall\\Jarvis
+    entry writes (DisplayName..NoRepair, incl.
+    UninstallString/QuietUninstallString/InstallLocation).
+    A registry ACL/policy refusal left Apps & Features
+    showing the old version, the downgrade guard reading a
+    stale DisplayVersion, or no uninstall entry at all,
+    behind a "successful" install.  The zip PS1 already
+    warns explicitly from its catch block and continues
+    (the NSI face inherits that for the backfill through
+    its -SkipCopy finishing step, but not for its own
+    entry writes, which happen before the PS1 runs).
+    Like the PS1, ISS must track every backfill write into
+    one flag and warn once (silent install logs only), NSI
+    must check the error flag across its entry writes and
+    warn to the log, and neither may block the install.
+    """
+    # PS1 (zip + NSI -SkipCopy finishing): backfill block
+    # warns explicitly on failure and continues.
+    assert "警告：同步跨面卸载项版本登记失败" in PS1
+    # ISS: every backfill RegWrite in the 63C block (NSI
+    # entry + both _is1 hives) is tracked, none discarded;
+    # the flag is reset before the block and warned once
+    # after it: Log always, MsgBox only when not silent,
+    # never flips InstallVerifyFailed.
+    post = ISS[ISS.index("procedure CurStepChanged"):]
+    post = post[:post.index("procedure CurUninstallStepChanged")]
+    backfill = post[post.index("跨面卸载项版本同步（第六十三批 C"):]
+    backfill = backfill[:backfill.index("旧 32 位视图登记清理")]
+    writes = backfill.count("RegWriteStringValue(") + backfill.count(
+        "RegWriteDWordValue(")
+    assert writes >= 50, "ISS 跨面回填写集异常缩小，测针失效"
+    assert backfill.count("TrackBackfillRegWrite(") == writes, (
+        "ISS 跨面卸载项回填仍有 RegWrite 返回值被丢弃，失败静默")
+    assert "BackfillRegWriteFailed := False" in post, (
+        "ISS 回填失败标志须在回填前复位")
+    assert post.index("BackfillRegWriteFailed := False") < post.index(
+        "跨面卸载项版本同步（第六十三批 C")
+    assert "if BackfillRegWriteFailed then" in post, (
+        "ISS 回填写失败未汇总告知")
+    warn = post[post.index("if BackfillRegWriteFailed then"):]
+    warn = warn[:warn.index("安装位置说明.txt")]
+    assert "警告：同步跨面卸载项版本登记失败" in warn, (
+        "ISS 回填写失败未显性警告（同 PS1 文案口径）")
+    assert "Log(" in warn, "ISS 回填写失败须写日志（静默安装可查）"
+    assert "if not WizardSilent then" in warn, (
+        "ISS 静默安装回填警告不得弹框、只记日志")
+    assert "InstallVerifyFailed := True" not in warn, (
+        "ISS 回填写失败不阻断安装（同 PS1 警告继续）")
+    # NSI: error flag cleared before its own uninstall-entry
+    # writes, checked across them (helpers that may set the
+    # flag -- WordFind/GetTime/GetSize -- must not mask or
+    # fake a write failure), warned once to the log before
+    # the finishing PS1, no Abort.
+    entry = NSI.index(
+        'WriteRegStr HKLM "Software\\Microsoft\\Windows\\'
+        'CurrentVersion\\Uninstall\\Jarvis" "DisplayName"')
+    before = NSI[max(0, entry - 900):entry]
+    assert "ClearErrors" in before, (
+        "NSI 卸载入口写前须 ClearErrors，免旧错误标志误报")
+    region = NSI[entry:NSI.index("-SkipCopy -SetupMutexHeld", entry)]
+    assert region.count("IfErrors") >= 2, (
+        "NSI 卸载入口写后未分段查错误标志，失败静默")
+    assert "警告：写入卸载入口登记失败" in region, (
+        "NSI 卸载入口写失败未显性警告")
+    assert "Abort" not in region, (
+        "NSI 卸载入口写失败不阻断安装（同 PS1 警告继续）")
+
+
+def test_legacy_32bit_cleanup_delete_failure_surfaced_all_faces() -> None:
+    """106th C: install-time legacy 32-bit-view cleanup delete
+    failure must surface on every face (105C leftover).
+
+    77C made install clean the same-dir legacy WOW6432Node
+    entries (old NSI uninstall key + HKLM LIUHAO values) so
+    Apps & Features does not keep a duplicate stale entry.
+    The zip PS1 runs that cleanup inside its sync try/catch
+    and warns explicitly.  ISS discarded every delete result
+    and NSI never checked the error flag, so a registry
+    ACL/policy refusal left the duplicate old entry (stale
+    version, second uninstaller) behind a "successful"
+    install.  Only the two sentinel deletions are tracked --
+    the uninstall key (its InstallLocation was just read)
+    and the LIUHAO InstallDir value (just read) -- because
+    Version/DataDir may legitimately be absent and deleting
+    an absent value reports failure; an ACL refusal on the
+    key necessarily fails the sentinel first.  Like the PS1,
+    ISS/NSI must warn once and never block the install.
+    """
+    # PS1 (zip + NSI -SkipCopy finishing): legacy cleanup is
+    # inside the sync try block; the catch warns explicitly
+    # and names the duplicate-entry consequence.
+    assert "DeleteSubKeyTree" in PS1
+    assert "警告：同步跨面卸载项版本登记失败" in PS1
+    assert "重复入口" in PS1, (
+        "PS1 旧登记清理失败警告未点明重复入口后果")
+    # ISS: both sentinel deletions tracked, Version/DataDir
+    # untracked (absent-value false positives), flag reset
+    # before the block, warned once after it: Log always,
+    # MsgBox only when not silent, never InstallVerifyFailed.
+    post = ISS[ISS.index("procedure CurStepChanged"):]
+    post = post[:post.index("procedure CurUninstallStepChanged")]
+    legacy = post[post.index("旧 32 位视图登记清理"):]
+    legacy = legacy[:legacy.index("核心登记写失败汇总警告")]
+    assert legacy.count("TrackLegacyRegDelete(") == 2, (
+        "ISS 旧 32 位登记清理哨兵删除未逐个跟踪，失败静默")
+    assert "TrackLegacyRegDelete(RegDeleteKeyIncludingSubkeys(HKLM32" in legacy, (
+        "ISS 旧卸载键删除失败未跟踪")
+    assert "TrackLegacyRegDelete(RegDeleteValue(HKLM32" in legacy, (
+        "ISS 旧 LIUHAO InstallDir 删除失败未跟踪")
+    assert "LegacyRegDeleteFailed := False" in post, (
+        "ISS 旧登记删除失败标志须在清理前复位")
+    assert post.index("LegacyRegDeleteFailed := False") < post.index(
+        "旧 32 位视图登记清理")
+    assert "if LegacyRegDeleteFailed then" in post, (
+        "ISS 旧登记删除失败未汇总告知")
+    warn = post[post.index("if LegacyRegDeleteFailed then"):]
+    warn = warn[:warn.index("安装位置说明.txt")]
+    assert "警告：清理旧版卸载入口登记失败" in warn, (
+        "ISS 旧登记删除失败未显性警告")
+    assert "Log(" in warn, "ISS 旧登记删除失败须写日志（静默安装可查）"
+    assert "if not WizardSilent then" in warn, (
+        "ISS 静默安装旧登记警告不得弹框、只记日志")
+    assert "InstallVerifyFailed := True" not in warn, (
+        "ISS 旧登记删除失败不阻断安装（同 PS1 警告继续）")
+    # NSI: error flag cleared before each sentinel deletion
+    # (ReadRegStr on a missing value sets it), checked after
+    # each, cleared again after the untracked Version/DataDir
+    # deletions so an absent value cannot pollute downstream,
+    # warned once to the log before the finishing PS1.
+    start = NSI.index("旧 32 位视图登记清理（第七十七批 C）")
+    region = NSI[start:NSI.index("-SkipCopy -SetupMutexHeld", start)]
+    assert "Var JarvisLegacyRegDeleteFailed" in NSI, (
+        "NSI 未声明旧登记删除失败标志")
+    assert region.count("ClearErrors") >= 3, (
+        "NSI 旧登记删除前后未清错误标志，缺值/旧标志会误报或污染下游")
+    assert region.count("IfErrors") >= 2, (
+        "NSI 旧登记哨兵删除后未查错误标志，失败静默")
+    assert region.count("StrCpy $JarvisLegacyRegDeleteFailed 1") == 2, (
+        "NSI 旧登记两哨兵删除须各置失败标志")
+    assert "警告：清理旧版卸载入口登记失败" in region, (
+        "NSI 旧登记删除失败未显性警告")
+    assert "Abort" not in region, (
+        "NSI 旧登记删除失败不阻断安装（同 PS1 警告继续）")
+
+
+def test_uninstall_registry_delete_failure_surfaced_all_faces() -> None:
+    """107th C: uninstall-time registry delete failure must surface
+    on every face (106C leftover).
+
+    106C surfaced install-time legacy 32-bit cleanup.  The mirror
+    gap: uninstall deletes the cross-face registrations (native
+    HKCU/HKLM LIUHAO values, HKLM Uninstall\\Jarvis, both _is1
+    hives, the WOW6432Node legacy view) and the autostart Run
+    value, discarding every result -- a registry ACL/policy
+    refusal left an orphan Apps & Features entry (and a Run value
+    erroring at every logon) behind a "successful" uninstall;
+    ISS even logged the autostart value as cleaned unconditionally.
+    Only sentinel deletions are tracked (the key/value just read
+    as pointing at this copy): Version/DataDir may legitimately
+    be absent and deleting an absent value reports failure.
+    ISS collects names into UninstallRegResidue and reports once
+    in usPostUninstall (Log always, MsgBox only when not silent,
+    never blocks); NSI sets JarvisUninstallRegDeleteFailed per
+    sentinel and warns once with SetErrorLevel 1 before the
+    data-delete offer; the zip PS1 has no uninstaller, so its
+    manual-uninstall guidance must demand the same confirm-after
+    check for the registry step it already lists.
+    """
+    # PS1 manual guidance: registry step gets confirm-after wording.
+    guide = PS1[:PS1.index("[CmdletBinding()]")]
+    assert "确认登记已完全删除" in guide, (
+        "PS1 手动卸载指引登记删除步缺删后确认，残留孤儿入口无提示")
+    assert "孤儿入口" in guide, (
+        "PS1 手动卸载指引未点明登记残留的孤儿入口后果")
+    # ISS: helper + residue var, reset in InitializeUninstall,
+    # every sentinel tracked, reported once in usPostUninstall.
+    assert "UninstallRegResidue: String;" in ISS, (
+        "ISS 未声明卸载登记残留清单")
+    assert "function TrackUninstallRegDelete(" in ISS, (
+        "ISS 未定义卸载登记删除跟踪函数")
+    init = ISS[ISS.index("function InitializeUninstall"):]
+    init = init[:init.index("procedure CurUninstallStepChanged")]
+    assert "UninstallRegResidue := '';" in init, (
+        "ISS 卸载登记残留清单须在 InitializeUninstall 复位")
+    un = ISS[ISS.index("procedure CleanIs1UninstallKey"):]
+    # 3 CleanIs1 (_is1 key x2 branches + DataDir-only value)
+    # + 7 usUninstall cross-face (HKCU/HKLM/HKLM32 LIUHAO
+    # InstallDir, HKLM + HKLM32 Uninstall\\Jarvis x2 branches)
+    # + 1 autostart Run value = 11 sentinel sites.
+    assert un.count("TrackUninstallRegDelete(") == 11, (
+        "ISS 卸载登记哨兵删除未逐个跟踪，失败静默")
+    assert "TrackUninstallRegDelete(RegDeleteValue(HKLM32" in un, (
+        "ISS 卸载旧 32 位 LIUHAO InstallDir 删除失败未跟踪")
+    assert un.count(
+        "TrackUninstallRegDelete(RegDeleteKeyIncludingSubkeys(HKLM32"
+    ) == 2, "ISS 卸载旧 32 位卸载键两分支删除失败未跟踪"
+    assert un.count(
+        "TrackUninstallRegDelete(RegDeleteKeyIncludingSubkeys(HKLM,"
+    ) == 2, "ISS 卸载原生 HKLM 卸载键两分支删除失败未跟踪"
+    assert "TrackUninstallRegDelete(RegDeleteValue(HKCU," in un, (
+        "ISS 卸载 HKCU 登记/自启值删除失败未跟踪")
+    report = un[un.index("if UninstallRegResidue <> '' then"):]
+    assert "警告：以下注册表登记未能删除" in report, (
+        "ISS 卸载登记删除失败未汇总告知")
+    assert "Log(" in report, "ISS 卸载登记残留须写日志（静默卸载可查）"
+    assert "if not UninstallSilent then" in report, (
+        "ISS 静默卸载登记残留不得弹框、只记日志")
+    assert "孤儿入口" in report, (
+        "ISS 卸载登记残留未点明孤儿入口后果")
+    # NSI: flag var, reset in the Uninstall section before the
+    # autostart sweep, every sentinel ClearErrors+IfErrors,
+    # warned once with SetErrorLevel 1 before the data offer.
+    assert "Var JarvisUninstallRegDeleteFailed" in NSI, (
+        "NSI 未声明卸载登记删除失败标志")
+    sec = NSI[NSI.index('Section "Uninstall"'):]
+    assert "StrCpy $JarvisUninstallRegDeleteFailed 0" in sec, (
+        "NSI 卸载登记删除失败标志须在卸载段复位")
+    assert sec.index(
+        "StrCpy $JarvisUninstallRegDeleteFailed 0") < sec.index(
+        "Call un.JarvisCleanAutostartOrphan"), (
+        "NSI 标志复位须在自启清扫前，免漏记自启删除失败")
+    # 2 autostart + 1 HKCU LIUHAO + 2 HKLM Uninstall\\Jarvis
+    # + 2 HKCU _is1 + 2 HKLM _is1 + 1 HKLM LIUHAO
+    # + 2 legacy-32 Uninstall\\Jarvis + 1 legacy-32 LIUHAO = 13.
+    auto = NSI[NSI.index("Function un.JarvisCleanAutostartOrphan"):]
+    auto = auto[:auto.index("FunctionEnd")]
+    assert auto.count("StrCpy $JarvisUninstallRegDeleteFailed 1") == 2, (
+        "NSI 自启值两分支删除失败未置标志")
+    assert sec.count("StrCpy $JarvisUninstallRegDeleteFailed 1") == 11, (
+        "NSI 卸载登记哨兵删除未逐个置失败标志，失败静默")
+    assert sec.count("ClearErrors") >= 11, (
+        "NSI 卸载登记哨兵删除前未清错误标志，缺值/旧标志会误报")
+    warn = sec[max(0, sec.index("警告：以下注册表登记未能删除") - 200):]
+    warn = warn[:warn.index("Call un.JarvisOfferDeleteData")]
+    assert "DetailPrint" in warn, "NSI 卸载登记残留须记日志"
+    assert "${IfNot} ${Silent}" in warn, (
+        "NSI 静默卸载登记残留不得弹框、只记日志")
+    assert "SetErrorLevel 1" in warn, (
+        "NSI 卸载登记残留须非零退出，同程序树/快捷方式残留口径")
+    assert "孤儿入口" in warn, (
+        "NSI 卸载登记残留未点明孤儿入口后果")
+
+
+def test_stale_trust_anchor_delete_failure_surfaced_all_faces() -> None:
+    """108th C: stale trust-anchor delete failure must surface.
+
+    57C made an unstamped/half-stamped overwrite clear the old
+    JARVIS_UPGRADE_PUBLIC_KEY / JARVIS_UPGRADE_MANIFEST_URL pair,
+    but no face checked that the clear worked: ISS discarded both
+    RegDeleteValue results, and zip PS1 only had the generic
+    upgrade-environment catch (which claims auto-upgrade may be
+    unconfigured -- the opposite of the real residue).  A registry
+    ACL/policy refusal left the old public key + manifest URL
+    effective behind a "successful" install, auto-upgrade still
+    pointing at the previous channel.  Only values that exist are
+    tracked (deleting an absent value reports failure and would
+    false-alarm on a first install).  ISS tracks both deletes and
+    warns once in ssPostInstall (Log always, MsgBox only when not
+    silent, never blocks); PS1 reads the User values back after
+    deleting and warns by name, and its catch names the stale
+    anchor possibility; NSI delegates environment delivery to the
+    finish PS1 (57C single authority) and must not grow a second
+    Environment deleter at install time.
+    """
+    # ISS: flag declared, reset before the deletes in
+    # ssPostInstall, both deletes existence-guarded and tracked,
+    # warned once alongside the other ssPostInstall summaries.
+    assert "TrustAnchorDeleteFailed: Boolean;" in ISS, (
+        "ISS 未声明旧信任锚清除失败标志")
+    post = ISS[ISS.index("procedure CurStepChanged"):]
+    post = post[:post.index("\nend;", post.index("ssPostInstall"))]
+    assert "TrustAnchorDeleteFailed := False;" in post, (
+        "ISS 旧信任锚清除失败标志须在 ssPostInstall 复位")
+    assert post.index("TrustAnchorDeleteFailed := False;") < post.index(
+        "#ifndef UpgradePublicKey"), (
+        "ISS 标志复位须在删值前，免漏记清除失败")
+    for name in ("JARVIS_UPGRADE_PUBLIC_KEY",
+                 "JARVIS_UPGRADE_MANIFEST_URL"):
+        assert f"RegValueExists(HKCU, 'Environment', '{name}')" in post, (
+            f"ISS 删 {name} 前未查存在，缺值返 False 会误报")
+        assert f"RegDeleteValue(HKCU, 'Environment', '{name}')" in post, name
+    assert post.count("TrustAnchorDeleteFailed := True;") == 2, (
+        "ISS 旧信任锚两值删除失败未逐个置标志，失败静默")
+    warn = post[post.index("if TrustAnchorDeleteFailed then"):]
+    assert "警告：清除旧升级信任锚失败" in warn, (
+        "ISS 旧信任锚清除失败未汇总告知")
+    assert "Log(" in warn, "ISS 旧信任锚残留须写日志（静默安装可查）"
+    assert "if not WizardSilent then" in warn, (
+        "ISS 静默安装旧信任锚残留不得弹框、只记日志")
+    assert "旧渠道" in warn, (
+        "ISS 旧信任锚残留未点明自动升级仍指向旧渠道后果")
+    # zip PS1: after deleting, read both User values back and warn
+    # by name if either survived; the generic catch must also name
+    # the stale-anchor possibility (a throw mid-pair leaves a
+    # mismatched half pair effective).
+    env_block = PS1[PS1.index("# 升级环境下发"):]
+    env_block = env_block[:env_block.index("# 数据目录骨架")]
+    assert "GetEnvironmentVariable" in env_block, (
+        "PS1 删旧信任锚后未回读复核，清除失败静默")
+    assert env_block.index(
+        'SetEnvironmentVariable("JARVIS_UPGRADE_MANIFEST_URL", $null') < \
+        env_block.index("GetEnvironmentVariable"), (
+        "PS1 回读复核须在两值删除之后")
+    assert "警告：清除旧升级信任锚失败" in env_block, (
+        "PS1 旧信任锚清除失败未显性警告")
+    assert "旧渠道" in env_block, (
+        "PS1 旧信任锚残留未点明自动升级仍指向旧渠道后果")
+    catch = env_block[env_block.index("} catch {"):]
+    assert "旧升级信任锚可能仍生效" in catch, (
+        "PS1 升级环境 catch 未点明旧信任锚可能仍生效")
+    # NSI: install-time environment delivery stays delegated to
+    # the finish PS1 (which now surfaces the failure); no second
+    # Environment deleter/writer at install time.
+    install_part = NSI[:NSI.index('Section "Uninstall"')]
+    assert 'DeleteRegValue HKCU "Environment"' not in install_part, (
+        "NSI 安装期不得另删 Environment 值，双权威")
+    assert 'WriteRegStr HKCU "Environment"' not in install_part
+    assert "清除失败由收尾 PS1" in install_part, (
+        "NSI 未登记旧信任锚清除失败经收尾 PS1 告知口径")
+    calls = [line for line in NSI.splitlines()
+             if "nsExec::ExecToLog" in line
+             and "Install-Jarvis.ps1" in line]
+    finish = [line for line in calls if "-PreflightOnly" not in line]
+    assert len(finish) == 1, finish

@@ -41,6 +41,8 @@ import tempfile
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
+from src.common.iso_time import parse_iso_or_none as _parse_iso
+from src._time import utc_now_iso_z as _now_iso
 
 SCHEMA_VERSION = 1
 LOG_TAIL_LINES = 50
@@ -57,21 +59,8 @@ DEATH_KINDS = (
 PROCESS_KINDS = ("gateway", "runner", "worker", "scheduler", "watchdog", "other")
 
 
-def _now_iso() -> str:
-    return datetime.now(UTC).isoformat().replace("+00:00", "Z")
-
-
 def _compact_ts(when: datetime | None = None) -> str:
     return (when or datetime.now(UTC)).strftime("%Y%m%dT%H%M%SZ")
-
-
-def _parse_iso(value: str | None) -> datetime | None:
-    if not value:
-        return None
-    try:
-        return datetime.fromisoformat(value.replace("Z", "+00:00"))
-    except ValueError:
-        return None
 
 
 def _signal_name(number: int | None) -> str | None:

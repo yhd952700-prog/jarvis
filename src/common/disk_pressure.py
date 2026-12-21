@@ -39,6 +39,10 @@ from pathlib import Path
 from typing import Callable
 
 from ..logging_config import log_event
+from .env_parse import env_flag
+from .env_parse import env_float as _env_float
+from .env_parse import env_int as _env_int
+from .thread_stop import StoppableThreadMixin
 
 logger = logging.getLogger(__name__)
 
@@ -110,25 +114,9 @@ def is_disk_full_error(exc: BaseException | None) -> bool:
     return any(s in text for s in _DISK_FULL_SUBSTRINGS)
 
 
-def _env_float(name: str, default: float) -> float:
-    try:
-        return float((os.environ.get(name) or "").strip() or default)
-    except ValueError:
-        return default
-
-
-def _env_int(name: str, default: int) -> int:
-    try:
-        return int((os.environ.get(name) or "").strip() or default)
-    except ValueError:
-        return default
-
-
 def pressure_enabled() -> bool:
-    """默认开；显式 0/false/no/off 才关。"""
-    return (os.environ.get(ENABLE_ENV) or "1").strip().lower() not in (
-        "0", "false", "no", "off",
-    )
+    """默认开；显式 0/false/no/off 才关（env_parse 唯一权威）。"""
+    return env_flag(ENABLE_ENV)
 
 
 def _default_probe_dir() -> Path:
@@ -175,7 +163,7 @@ def probe_write(probe_dir: str | Path, *, min_free_bytes: int = 0) -> None:
             pass
 
 
-class DiskPressureMonitor:
+class DiskPressureMonitor(StoppableThreadMixin):
     """磁盘压力监视器：后台线程定期写探针，按确认次数翻转降级态。"""
 
     def __init__(
@@ -368,23 +356,12 @@ class DiskPressureMonitor:
 
     def start(self) -> None:
         """起后台探针线程（daemon；失败不抛）。"""
-        if self._thread is not None and self._thread.is_alive():
+        if not self._start_probe(
+            name="disk-pressure-probe",
+            failure_message="disk pressure probe iteration failed",
+            log=logger,
+        ):
             return
-
-        def _loop() -> None:
-            while not self._stop.is_set():
-                try:
-                    self.check_once()
-                except Exception:  # noqa: BLE001 - 探针永不杀网关
-                    logger.warning(
-                        "disk pressure probe iteration failed", exc_info=True
-                    )
-                self._stop.wait(self.interval_s)
-
-        self._thread = threading.Thread(
-            target=_loop, name="disk-pressure-probe", daemon=True
-        )
-        self._thread.start()
         logger.info(
             "Disk pressure monitor started (probe_dir=%s, min_free_mb=%.1f, "
             "interval %.0fs, confirm %d failures / %d successes)",
@@ -394,13 +371,6 @@ class DiskPressureMonitor:
             self.confirm_failures,
             self.confirm_successes,
         )
-
-    def stop(self) -> None:
-        """停探针线程（关停半段调用；最多等一个间隔）。"""
-        self._stop.set()
-        thread = self._thread
-        if thread is not None and thread.is_alive():
-            thread.join(timeout=self.interval_s + 1)
 
     def status(self) -> dict:
         """当前状态（诊断/健康接口用；不含任何敏感信息）。"""

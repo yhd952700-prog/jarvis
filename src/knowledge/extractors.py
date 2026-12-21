@@ -1,4 +1,10 @@
-"""File import for the knowledge base: PDF / DOCX / HTML / plain text.
+"""File import for the knowledge base: the single document-extraction exit.
+
+Formats: PDF / DOCX / XLSX / PPTX / ODT·ODS·ODP / CSV / HTML / plain text /
+EML / MSG (mail attachments recurse through this same exit) / images (OCR).
+Every knowledge surface (``src/api/routes/knowledge``, ingest jobs, the
+enterprise KB in ``src/ai/knowledge/text``) extracts through
+:func:`extract_document` -- there is no second parser to drift.
 
 Why this module exists
 ======================
@@ -9,11 +15,18 @@ content hash and retrieval already understand.
 
 Hard rules (stated, not hidden)
 ===============================
-* **A scanned / image-only PDF is an error, never an empty success.** If no page
-  yields a text layer the caller gets ``ScannedPdfError`` with
-  ``该 PDF 无文本层，需要 OCR，暂不支持``. Returning ``""`` would silently land
-  an empty document in the index and make every later search miss look like a
-  relevance problem.
+* **A scanned / image-only PDF is never an empty success.** Since be-add2
+  shard B (2026-12-20) it first goes through the render+OCR path
+  (``src/common/pdf_render`` pypdfium2 page images -> RapidOCR, capped
+  pages, ``ocr_needs_review`` metadata). When OCR/render is unavailable
+  the caller still gets ``ScannedPdfError`` with the exact contract
+  wording ``该 PDF 无文本层，需要 OCR，暂不支持``. Returning ``""`` would
+  silently land an empty document in the index and make every later
+  search miss look like a relevance problem.
+* **PDF division of authority**: text layer = pypdf (this module);
+  page-image rendering = pypdfium2 (``src/common/pdf_render``,
+  BSD-3-Clause/Apache-2.0). pdfium's own text API is deliberately not
+  exposed, so there is no second text authority to drift.
 * **Encrypted / corrupt files get their own error**, not a generic 500.
 * **Page numbers survive into chunk metadata** (``page``), so a search hit can
   say "来自第 N 页" instead of quoting an anonymous paragraph.
@@ -37,9 +50,36 @@ Library choices (licenses verified from installed package metadata)
   exactly what the structure-aware chunker needs for ``heading_path``.
   ``docx2txt`` loses that hierarchy; ``mammoth`` converts to HTML and pulls
   extra dependencies for no benefit here.
-* **HTML uses the standard library** (``html.parser``) -- no new dependency and
-  therefore no new license surface. It is lenient with malformed markup, and
-  heading / paragraph / table structure is all this importer needs.
+* **HTML delegates to the single authority** ``src/common/web_extract``
+  (Trafilatura 2.4.0, Apache-2.0, article-body markdown + author/date
+  metadata; honest labelled fallback to the ``src/common/html_text``
+  lxml full-text surface for short/non-article pages)
+  (lxml.html, BSD-3-Clause; global-expansion batch 27 shard A replaced the
+  hand-written stdlib callback state machine that lost heading levels
+  on implied end tags, let svg/body ``<title>`` hijack the document title,
+  and glued option/dt/dd text together).
+* **Text decoding** (HTML / plain text) delegates to the single authority
+  ``src/common/text_decode`` (charset-normalizer, MIT; global-expansion
+  batch 10 shard B replaced the hand-written utf-8-sig->gb18030 fallback
+  that silently mojibake-decoded Big5/Shift_JIS uploads).
+* ``openpyxl`` 3.1.5 -- **MIT** (transitive ``et-xmlfile`` MIT). XLSX read-only
+  streaming replaces the enterprise KB's hand-written zip/XML sheet parser
+  (global-gaps shard A, 2026-12-19): typed cells (numbers/dates/booleans),
+  shared strings and inline strings are the library's job, not ours.
+* ``python-pptx`` 1.0.2 -- **MIT** (lxml/Pillow already in tree). Slide text,
+  tables and speaker notes; slide numbers survive like PDF page numbers.
+* ``odfpy`` 1.4.1 -- **Apache-2.0 elected** from its Apache-2.0/GPL/LGPL
+  multi-license (unmodified use; transitive ``defusedxml`` PSFL, so ODF XML
+  is parsed with entity expansion refused). ODT/ODS/ODP share one path.
+* **EML uses the standard library** (``email``, PSF-2.0) -- headers, MIME
+  bodies and attachments; attachment text recurses through this module with
+  depth/count/size caps, never a second extractor.
+* ``olefile`` 0.47 -- **BSD-2-Clause**. MSG is an OLE/CFB container; the
+  mainstream ``extract-msg`` is GPL-3.0 (restricted here), so the mature
+  container reader is olefile and only the thin, documented MAPI property
+  streams (subject/body/sender/attachments) are read on top of it.
+* Apache Tika (Java) stays trigger-only per the engines audit: no JVM for a
+  document long tail that Python libraries cover.
 """
 
 from __future__ import annotations
@@ -52,24 +92,34 @@ import time
 import zipfile
 import zlib
 from dataclasses import dataclass, field
-from html.parser import HTMLParser
 from pathlib import Path
 from queue import Empty as _QueueEmpty
 from typing import Any, Callable, Dict, Iterator, List, Optional, Tuple, Union
+
+from src.common.html_text import HtmlTextError, extract_html_text
+from src.common.web_extract import WebExtractError, extract_web_article
+from src.common.text_decode import TextDecodeError, decode_text_bytes
 
 _TEXT_SUFFIXES = frozenset({".txt", ".md"})
 _PDF_SUFFIXES = frozenset({".pdf"})
 _DOCX_SUFFIXES = frozenset({".docx"})
 _HTML_SUFFIXES = frozenset({".html", ".htm"})
+_XLSX_SUFFIXES = frozenset({".xlsx"})
+_PPTX_SUFFIXES = frozenset({".pptx"})
+_ODF_SUFFIXES = frozenset({".odt", ".ods", ".odp"})
+_CSV_SUFFIXES = frozenset({".csv"})
+_EMAIL_SUFFIXES = frozenset({".eml", ".msg"})
 #: 图片后缀：走 RapidOCR 识字后入库（0.4.6 F 组，6-3）。识别结果永远带
 #: ``ocr_needs_review`` 元数据，前端与检索结果里标明\"识别结果请核对\"。
-#: 扫描版 PDF 仍走原来的 422（该 PDF 无文本层，需要 OCR，暂不支持）——
-#: 整页 PDF 的 OCR 是下一步，不在本轮把 PDF 拆图去认。
+#: 扫描版 PDF 自 be-add2 分片 B 起走 pypdfium2 渲染页图 + RapidOCR
+#: （页数上限见 ExtractionLimits.max_pdf_ocr_pages）；OCR/渲染引擎
+#: 不在位时保持原 422 精确文案，绝不空成功。
 _IMAGE_SUFFIXES = frozenset({".png", ".jpg", ".jpeg", ".webp", ".bmp"})
 
 SUPPORTED_SUFFIXES = (
     _TEXT_SUFFIXES | _PDF_SUFFIXES | _DOCX_SUFFIXES | _HTML_SUFFIXES
-    | _IMAGE_SUFFIXES
+    | _XLSX_SUFFIXES | _PPTX_SUFFIXES | _ODF_SUFFIXES | _CSV_SUFFIXES
+    | _EMAIL_SUFFIXES | _IMAGE_SUFFIXES
 )
 
 #: Exact wording required by the product contract for a scanned PDF.
@@ -97,11 +147,26 @@ class ExtractionLimits:
     #: 等待回传就强杀进程并抛 ``PdfPageTimeout``；窗口内返回但耗时超预算同样
     #: 判定超时（兼容慢页刚好卡在边界的场景）。
     pdf_page_timeout_seconds: float = 10.0
+    #: 扫描 PDF 渲染+OCR 页数上限：逐页渲染识别成本高，超限明确报错
+    #: 请拆分，不静默只认前几页冒充全本。
+    max_pdf_ocr_pages: int = 30
     max_extracted_chars: int = 2_000_000
     #: Garbled-text gate. A handful of replacement glyphs in a short note is
     #: noise; 20+ glyphs at a 15% ratio means the text layer is unusable.
     min_garbled_chars: int = 20
     max_garbled_ratio: float = 0.15
+    #: Spreadsheet caps (carried over from the enterprise KB's hand-written
+    #: XLSX parser): beyond them extraction truncates with a visible note
+    #: line instead of silently indexing a partial table as complete.
+    max_spreadsheet_rows: int = 5000
+    max_spreadsheet_cols: int = 100
+    #: Slide cap, same order as the PDF page cap.
+    max_slides: int = 300
+    #: Mail attachment recursion caps: a forwarded .eml inside a .eml is
+    #: real, an unbounded nesting/attachment fan-out is a zip bomb in a suit.
+    max_email_attachments: int = 20
+    max_email_depth: int = 2
+    max_attachment_total_bytes: int = 20 * 1024 * 1024
 
 
 DEFAULT_LIMITS = ExtractionLimits()
@@ -368,12 +433,25 @@ def extract_document(
         return _extract_docx(source, caps, allow_low_quality)
     if suffix in _HTML_SUFFIXES:
         return _extract_html(source, caps, allow_low_quality)
+    if suffix in _XLSX_SUFFIXES:
+        return _extract_xlsx(source, caps, allow_low_quality)
+    if suffix in _PPTX_SUFFIXES:
+        return _extract_pptx(source, caps, allow_low_quality)
+    if suffix in _ODF_SUFFIXES:
+        return _extract_odf(source, suffix, caps, allow_low_quality)
+    if suffix in _CSV_SUFFIXES:
+        return _extract_csv(source, caps, allow_low_quality)
+    if suffix in _EMAIL_SUFFIXES:
+        return _extract_email(source, suffix, caps, allow_low_quality, depth=0)
     if suffix in _IMAGE_SUFFIXES:
         return _extract_image_ocr(source, caps)
 
     raise UnsupportedFileType(
         f"不支持的文件类型：{suffix or '未知后缀'}；"
-        "支持 .txt / .md / .pdf / .docx / .html / .htm / .png / .jpg / .jpeg / .webp / .bmp"
+        "支持 .txt / .md / .pdf / .docx / .xlsx / .pptx / .odt / .ods / .odp"
+        " / .csv / .eml / .msg / .html / .htm"
+        " / .png / .jpg / .jpeg / .webp / .bmp"
+        "（旧版 .doc / .xls / .ppt 请先另存为新版格式）"
     )
 
 
@@ -426,11 +504,11 @@ def _extract_plain_text(
     allow_low_quality: bool,
 ) -> ExtractedDocument:
     try:
-        text = _read_source_bytes(source).decode("utf-8-sig")
-    except UnicodeDecodeError as exc:
+        text = decode_text_bytes(_read_source_bytes(source))
+    except TextDecodeError as exc:
         raise EmptyDocument(
-            f"文件不是 UTF-8 编码：{exc}；请另存为 UTF-8 后重新上传"
-        )
+            f"文件编码无法识别：{exc}；请另存为 UTF-8 后重新上传"
+        ) from exc
     if not text.strip():
         raise EmptyDocument("文件未包含任何正文文本")
     _check_chars(text, limits)
@@ -669,8 +747,12 @@ def _extract_pdf(
 
     text = "\n\n".join(page_text for _, page_text in pages).strip()
     if not text:
-        # This is the line that keeps "success with an empty string" impossible.
-        raise ScannedPdfError(SCANNED_PDF_MESSAGE)
+        # Scanned PDF: render pages (pypdfium2) + OCR when both engines
+        # are present; otherwise the exact contract error below keeps
+        # "success with an empty string" impossible.
+        return _extract_scanned_pdf_ocr(
+            source, limits, page_count,
+            on_page=on_page, cancel_event=cancel_event)
     _check_chars(text, limits)
     quality = _quality_or_raise(text, limits, allow_low_quality)
 
@@ -686,6 +768,75 @@ def _extract_pdf(
             "parser": "pypdf",
         },
         quality=quality,
+    )
+
+
+def _extract_scanned_pdf_ocr(
+    source: ExtractionSource,
+    limits: ExtractionLimits,
+    page_count: int,
+    *,
+    on_page: Optional[Callable[[int, int], None]] = None,
+    cancel_event: Optional[threading.Event] = None,
+) -> ExtractedDocument:
+    """扫描 PDF：pypdfium2 渲染页图 -> RapidOCR 识字入库。
+
+    引擎任一不在位、页数超 OCR 上限、或一页都没认出字时，抛
+    ScannedPdfError（不在位时用合同精确文案）；识别结果永远带
+    ocr_needs_review 元数据，页码逐页保留。
+    """
+    from src.common.engines import EngineUnavailableError
+    from src.common.pdf_render import (
+        PdfRenderError,
+        PdfRenderUnavailableError,
+        render_pdf_page,
+    )
+    from src.ocr import ocr_available, ocr_image_bytes
+
+    if page_count > limits.max_pdf_ocr_pages:
+        raise ScannedPdfError(
+            f"该 PDF 无文本层且共 {page_count} 页，扫描 OCR 单次最多 "
+            f"{limits.max_pdf_ocr_pages} 页，请拆分后再上传")
+    if not ocr_available():
+        raise ScannedPdfError(SCANNED_PDF_MESSAGE)
+    data = _read_source_bytes(source)
+    ocr_pages: List[Tuple[int, str]] = []
+    for index in range(page_count):
+        if cancel_event is not None and cancel_event.is_set():
+            raise ExtractionCancelled(len(ocr_pages), page_count)
+        try:
+            rendered = render_pdf_page(data, index, scale=2.0)
+        except PdfRenderUnavailableError:
+            raise ScannedPdfError(SCANNED_PDF_MESSAGE) from None
+        except PdfRenderError as exc:
+            raise CorruptedDocument(str(exc)) from exc
+        try:
+            result = ocr_image_bytes(rendered.png, "page.png")
+        except EngineUnavailableError:
+            raise ScannedPdfError(SCANNED_PDF_MESSAGE) from None
+        except ValueError as exc:
+            raise CorruptedDocument(str(exc)) from exc
+        ocr_pages.append((index + 1, result.text))
+        if on_page is not None:
+            on_page(index + 1, page_count)
+    text = "\n\n".join(page_text for _, page_text in ocr_pages).strip()
+    if not text:
+        raise ScannedPdfError(SCANNED_PDF_MESSAGE)
+    _check_chars(text, limits)
+    return ExtractedDocument(
+        text=text,
+        file_type="pdf",
+        pages=ocr_pages,
+        page_count=page_count,
+        metadata={
+            "page_count": page_count,
+            "pages_with_text": sum(
+                1 for _, page_text in ocr_pages if page_text.strip()),
+            "parser": "pypdfium2-render+rapidocr",
+            "ocr_engine": "rapidocr",
+            "ocr_needs_review": True,
+            "ocr_note": "识别结果请核对",
+        },
     )
 
 
@@ -794,16 +945,23 @@ def _heading_level(style_name: str) -> Optional[int]:
     return None
 
 
-def _zip_is_safe(source: ExtractionSource, limits: ExtractionLimits) -> None:
-    """Refuse a zip bomb before python-docx expands it into memory."""
+def _zip_is_safe(
+    source: ExtractionSource, limits: ExtractionLimits, label: str = "DOCX"
+) -> None:
+    """Refuse a zip bomb before a parser expands it into memory.
+
+    Shared by every zip-container format (DOCX/XLSX/PPTX/ODF): the declared
+    uncompressed sizes in the central directory are summed *before* any
+    member is inflated, so a bomb is refused on metadata alone.
+    """
     try:
         with zipfile.ZipFile(_parser_source(source)) as archive:
             total = sum(info.file_size for info in archive.infolist())
     except zipfile.BadZipFile as exc:
-        raise CorruptedDocument(f"DOCX 文件损坏（不是有效的 zip 包）：{exc}")
+        raise CorruptedDocument(f"{label} 文件损坏（不是有效的 zip 包）：{exc}")
     if total > limits.max_uncompressed_bytes:
         raise FileTooLarge(
-            f"DOCX 解压后体积过大：{total // (1024 * 1024)}MB，上限 "
+            f"{label} 解压后体积过大：{total // (1024 * 1024)}MB，上限 "
             f"{limits.max_uncompressed_bytes // (1024 * 1024)}MB"
         )
 
@@ -887,167 +1045,734 @@ def _extract_docx(
 # HTML
 # ---------------------------------------------------------------------------
 
-_HTML_SKIP_TAGS = frozenset({"script", "style", "noscript", "template"})
-_HTML_BLOCK_TAGS = frozenset(
-    {
-        "p", "div", "section", "article", "header", "footer", "main",
-        "aside", "ul", "ol", "blockquote", "pre", "figure", "hr",
-    }
-)
-_HTML_HEADING_TAGS = frozenset({f"h{level}" for level in range(1, 7)})
-
-
-class _HtmlTextParser(HTMLParser):
-    """Lenient HTML -> structure-preserving text.
-
-    Headings become markdown ``#`` lines so the existing chunker builds the
-    same ``heading_path`` it does for Markdown. Script/style bodies are dropped.
-    """
-
-    def __init__(self) -> None:
-        super().__init__(convert_charrefs=True)
-        self.blocks: List[str] = []
-        self.title: Optional[str] = None
-        self._buffer: List[str] = []
-        self._skip_depth = 0
-        self._in_title = False
-        self._heading_level = 0
-        self._row_cells: List[str] = []
-        self._cell_buffer: List[str] = []
-        self._in_cell = False
-
-    # -- buffer helpers ----------------------------------------------------
-    def _take(self) -> str:
-        text = " ".join("".join(self._buffer).split())
-        self._buffer = []
-        return text
-
-    def _flush(self, prefix: str = "") -> None:
-        text = self._take()
-        if text:
-            self.blocks.append(f"{prefix}{text}")
-
-    def _finish_cell(self) -> None:
-        if not self._in_cell:
-            return
-        text = " ".join("".join(self._cell_buffer).split())
-        self._cell_buffer = []
-        self._in_cell = False
-        self._row_cells.append(text)
-
-    def _flush_row(self) -> None:
-        self._finish_cell()
-        if self._row_cells:
-            cells = [cell for cell in self._row_cells if cell]
-            if cells:
-                self.blocks.append("| " + " | ".join(cells) + " |")
-        self._row_cells = []
-
-    # -- parser callbacks --------------------------------------------------
-    def handle_starttag(self, tag: str, attrs) -> None:
-        tag = tag.lower()
-        if tag in _HTML_SKIP_TAGS:
-            self._skip_depth += 1
-            return
-        if self._skip_depth:
-            return
-        if tag == "title":
-            self._in_title = True
-            self._flush()
-            return
-        if tag in _HTML_HEADING_TAGS:
-            self._flush()
-            self._heading_level = int(tag[1])
-            return
-        if tag == "tr":
-            self._flush()
-            self._flush_row()
-            return
-        if tag in {"td", "th"}:
-            self._finish_cell()
-            self._in_cell = True
-            return
-        if tag == "br":
-            self._buffer.append("\n")
-            return
-        if tag == "li":
-            self._flush()
-            self._buffer.append("- ")
-            return
-        if tag in _HTML_BLOCK_TAGS:
-            self._flush()
-
-    def handle_endtag(self, tag: str) -> None:
-        tag = tag.lower()
-        if tag in _HTML_SKIP_TAGS:
-            self._skip_depth = max(0, self._skip_depth - 1)
-            return
-        if self._skip_depth:
-            return
-        if tag == "title":
-            self._in_title = False
-            self.title = self._take() or None
-            return
-        if tag in _HTML_HEADING_TAGS:
-            prefix = "#" * (self._heading_level or int(tag[1])) + " "
-            self._flush(prefix)
-            self._heading_level = 0
-            return
-        if tag in {"td", "th"}:
-            self._finish_cell()
-            return
-        if tag == "tr":
-            self._flush_row()
-            return
-        if tag in _HTML_BLOCK_TAGS:
-            self._flush()
-
-    def handle_data(self, data: str) -> None:
-        if self._skip_depth:
-            return
-        if self._in_title:
-            self._buffer.append(data)
-        elif self._in_cell:
-            self._cell_buffer.append(data)
-        else:
-            self._buffer.append(data)
-
-    def result(self) -> str:
-        self._flush()
-        self._flush_row()
-        return "\n\n".join(self.blocks).strip()
-
-
 def _extract_html(
     source: ExtractionSource, limits: ExtractionLimits, allow_low_quality: bool = False
 ) -> ExtractedDocument:
     raw_bytes = _read_source_bytes(source)
     try:
-        raw = raw_bytes.decode("utf-8-sig")
-    except UnicodeDecodeError:
-        try:
-            raw = raw_bytes.decode("gb18030")
-        except UnicodeDecodeError as exc:
-            raise EmptyDocument(
-                f"HTML 文件编码无法识别（既不是 UTF-8 也不是 GB18030）：{exc}"
-            )
+        raw = decode_text_bytes(raw_bytes)
+    except TextDecodeError as exc:
+        raise EmptyDocument(
+            f"HTML 文件编码无法识别（既不是 UTF-8 也不是 GB18030）：{exc}"
+        ) from exc
 
-    parser = _HtmlTextParser()
+    # 网页正文提取单出口（Trafilatura，后端新增分片 C）：文章页去
+    # 导航/广告噪声并带作者/日期元数据；短文档/提取失败诚实回落
+    # lxml 全文面，metadata 标注 extraction_method 与回落原因。
     try:
-        parser.feed(raw)
-        parser.close()
-    except Exception as exc:  # HTMLParser is lenient; this is a safety net
-        raise CorruptedDocument(f"HTML 文件解析失败：{exc}")
+        extracted = extract_web_article(raw)
+    except (WebExtractError, HtmlTextError) as exc:
+        raise CorruptedDocument(f"HTML 文件解析失败：{exc}") from exc
 
-    body = parser.result()
+    body = extracted.text
     if not body:
         raise EmptyDocument("HTML 文件未提取到任何正文文本")
     _check_chars(body, limits)
     quality = _quality_or_raise(body, limits, allow_low_quality)
+    metadata: Dict[str, Any] = {
+        "parser": (
+            "trafilatura" if extracted.method == "trafilatura"
+            else "lxml-html"
+        ),
+        "extraction_method": extracted.method,
+    }
+    if extracted.fallback_reason:
+        metadata["fallback_reason"] = extracted.fallback_reason
+    if extracted.author:
+        metadata["author"] = extracted.author
+    if extracted.date:
+        metadata["date"] = extracted.date
     return ExtractedDocument(
         text=body,
         file_type="html",
-        title=parser.title,
-        metadata={"parser": "stdlib-html.parser"},
+        title=extracted.title,
+        metadata=metadata,
         quality=quality,
     )
+
+
+# ---------------------------------------------------------------------------
+# XLSX (openpyxl) / PPTX (python-pptx) / ODF (odfpy) / CSV
+# ---------------------------------------------------------------------------
+
+
+def _cell_text(value: Any) -> str:
+    """One spreadsheet/table cell as indexable text (typed values, not XML)."""
+    if value is None:
+        return ""
+    if isinstance(value, bool):
+        return "TRUE" if value else "FALSE"
+    if isinstance(value, float) and value.is_integer():
+        return str(int(value))
+    if hasattr(value, "isoformat"):  # date / datetime / time
+        return value.isoformat()
+    return str(value).strip()
+
+
+def _extract_xlsx(
+    source: ExtractionSource, limits: ExtractionLimits, allow_low_quality: bool = False
+) -> ExtractedDocument:
+    _zip_is_safe(source, limits, "XLSX")
+    try:
+        from openpyxl import load_workbook
+    except ImportError as exc:  # pragma: no cover - declaration is mandatory
+        raise CorruptedDocument(
+            f"XLSX 解析器未安装（openpyxl）：{exc}；请执行 pip install openpyxl"
+        ) from exc
+    try:
+        workbook = load_workbook(
+            _parser_source(source), read_only=True, data_only=True
+        )
+    except Exception as exc:
+        raise CorruptedDocument(
+            f"XLSX 文件损坏或格式不合法，无法解析：{exc}；"
+            "旧版 .xls 请先另存为 .xlsx"
+        ) from exc
+
+    lines: List[str] = []
+    total_rows = 0
+    truncated = False
+    try:
+        sheet_names = list(workbook.sheetnames)
+        for sheet_name in sheet_names:
+            sheet = workbook[sheet_name]
+            lines.append(f"# 工作表：{sheet_name}")
+            for row in sheet.iter_rows(values_only=True):
+                cells = [_cell_text(v) for v in row[: limits.max_spreadsheet_cols]]
+                while cells and not cells[-1]:
+                    cells.pop()
+                if not any(cells):
+                    continue
+                total_rows += 1
+                if total_rows > limits.max_spreadsheet_rows:
+                    truncated = True
+                    break
+                lines.append(" | ".join(cells))
+            if truncated:
+                lines.append("…（行数超过上限，后续行未索引）")
+                break
+    except ExtractionError:
+        raise
+    except Exception as exc:
+        raise CorruptedDocument(f"XLSX 工作表解析失败：{exc}") from exc
+    finally:
+        workbook.close()
+
+    body = "\n".join(lines).strip()
+    # A workbook whose sheets hold no cell text is empty, not a heading-only
+    # document that would pollute the index.
+    if total_rows == 0:
+        raise EmptyDocument("表格中没有可索引的文本内容")
+    _check_chars(body, limits)
+    quality = _quality_or_raise(body, limits, allow_low_quality)
+    return ExtractedDocument(
+        text=body,
+        file_type="xlsx",
+        title=sheet_names[0] if sheet_names else None,
+        metadata={
+            "parser": "openpyxl",
+            "sheets": len(sheet_names),
+            "rows": total_rows,
+            "truncated": truncated,
+        },
+        quality=quality,
+    )
+
+
+def _pptx_shape_text(shape: Any, blocks: List[str]) -> None:
+    """Collect text-frame paragraphs and table rows, recursing into groups."""
+    if getattr(shape, "shape_type", None) is not None and hasattr(shape, "shapes"):
+        try:
+            for child in shape.shapes:
+                _pptx_shape_text(child, blocks)
+            return
+        except Exception:
+            pass
+    if getattr(shape, "has_table", False):
+        for row in shape.table.rows:
+            cells = [" ".join(cell.text.split()) for cell in row.cells]
+            if any(cells):
+                blocks.append("| " + " | ".join(cells) + " |")
+        return
+    if getattr(shape, "has_text_frame", False):
+        for paragraph in shape.text_frame.paragraphs:
+            text = "".join(run.text for run in paragraph.runs).strip()
+            if text:
+                blocks.append(text)
+
+
+def _extract_pptx(
+    source: ExtractionSource, limits: ExtractionLimits, allow_low_quality: bool = False
+) -> ExtractedDocument:
+    _zip_is_safe(source, limits, "PPTX")
+    try:
+        from pptx import Presentation
+    except ImportError as exc:  # pragma: no cover - declaration is mandatory
+        raise CorruptedDocument(
+            f"PPTX 解析器未安装（python-pptx）：{exc}；"
+            "请执行 pip install python-pptx"
+        ) from exc
+    try:
+        presentation = Presentation(_parser_source(source))
+        slides = list(presentation.slides)
+    except Exception as exc:
+        raise CorruptedDocument(
+            f"PPTX 文件损坏或格式不合法，无法解析：{exc}；"
+            "旧版 .ppt 请先另存为 .pptx"
+        ) from exc
+    if not slides:
+        raise EmptyDocument("PPTX 没有任何幻灯片")
+    if len(slides) > limits.max_slides:
+        raise TooManyPages(
+            f"PPTX 页数超过上限：{len(slides)} 页，最多 {limits.max_slides} 页；"
+            "请拆分后再上传"
+        )
+
+    pages: List[Tuple[int, str]] = []
+    title: Optional[str] = None
+    for index, slide in enumerate(slides, start=1):
+        blocks: List[str] = []
+        for shape in slide.shapes:
+            _pptx_shape_text(shape, blocks)
+        if title is None:
+            slide_title = getattr(slide.shapes, "title", None)
+            if slide_title is not None and slide_title.has_text_frame:
+                title = slide_title.text.strip() or None
+        if slide.has_notes_slide:
+            notes = slide.notes_slide.notes_text_frame.text.strip()
+            if notes:
+                blocks.append(f"讲者备注：{notes}")
+        pages.append((index, "\n".join(blocks)))
+
+    body = "\n\n".join(
+        f"# 第 {index} 页\n{text}" if text.strip() else f"# 第 {index} 页"
+        for index, text in pages
+    ).strip()
+    if not any(text.strip() for _, text in pages):
+        raise EmptyDocument("PPTX 文件未提取到任何正文文本")
+    _check_chars(body, limits)
+    quality = _quality_or_raise(body, limits, allow_low_quality)
+    return ExtractedDocument(
+        text=body,
+        file_type="pptx",
+        pages=pages,
+        title=title,
+        page_count=len(slides),
+        metadata={"parser": "python-pptx", "slides": len(slides)},
+        quality=quality,
+    )
+
+
+def _odf_local(element: Any) -> str:
+    qname = getattr(element, "qname", (None, ""))
+    return qname[1] or ""
+
+
+def _odf_attr(element: Any, local_name: str) -> Optional[str]:
+    """odfpy attributes is a dict keyed by (namespace-uri, local) tuples."""
+    attrs = getattr(element, "attributes", None) or {}
+    for attr_name, attr_value in attrs.items():
+        if isinstance(attr_name, tuple) and attr_name[1] == local_name:
+            return str(attr_value)
+    return None
+
+
+def _odf_table_lines(table: Any, limits: ExtractionLimits) -> List[str]:
+    lines: List[str] = []
+    rows = 0
+    for row in table.childNodes:
+        if _odf_local(row) != "table-row":
+            continue
+        cells: List[str] = []
+        for cell in row.childNodes:
+            if _odf_local(cell) not in {"table-cell", "covered-table-cell"}:
+                continue
+            text = " ".join(str(cell).split())
+            repeat = 1
+            repeated = _odf_attr(cell, "number-columns-repeated")
+            if repeated is not None:
+                try:
+                    repeat = max(1, min(int(repeated), 10))
+                except (TypeError, ValueError):
+                    repeat = 1
+            cells.extend([text] * repeat)
+            if len(cells) >= limits.max_spreadsheet_cols:
+                break
+        cells = cells[: limits.max_spreadsheet_cols]
+        while cells and not cells[-1]:
+            cells.pop()
+        if not any(cells):
+            continue
+        rows += 1
+        if rows > limits.max_spreadsheet_rows:
+            lines.append("…（行数超过上限，后续行未索引）")
+            break
+        lines.append(" | ".join(cells))
+    return lines
+
+
+def _odf_walk(element: Any, blocks: List[str], limits: ExtractionLimits) -> None:
+    for child in element.childNodes:
+        local = _odf_local(child)
+        if local == "h":
+            text = " ".join(str(child).split())
+            if text:
+                level = 1
+                outline = _odf_attr(child, "outline-level")
+                if outline is not None:
+                    try:
+                        level = max(1, min(int(outline), 6))
+                    except (TypeError, ValueError):
+                        level = 1
+                blocks.append(f"{'#' * level} {text}")
+        elif local == "p":
+            text = " ".join(str(child).split())
+            if text:
+                blocks.append(text)
+        elif local == "list":
+            for item in child.childNodes:
+                if _odf_local(item) == "list-item":
+                    text = " ".join(str(item).split())
+                    if text:
+                        blocks.append(f"- {text}")
+        elif local == "table":
+            name = _odf_attr(child, "name") or ""
+            if name:
+                blocks.append(f"# 工作表：{name}")
+            table_lines = _odf_table_lines(child, limits)
+            if table_lines:
+                blocks.append("\n".join(table_lines))
+        elif local == "page":  # ODP slide
+            page_blocks: List[str] = []
+            _odf_walk(child, page_blocks, limits)
+            blocks.extend(page_blocks)
+        elif getattr(child, "childNodes", None):
+            _odf_walk(child, blocks, limits)
+
+
+def _extract_odf(
+    source: ExtractionSource,
+    suffix: str,
+    limits: ExtractionLimits,
+    allow_low_quality: bool = False,
+) -> ExtractedDocument:
+    label = suffix.lstrip(".").upper()
+    _zip_is_safe(source, limits, label)
+    try:
+        from odf.opendocument import load as odf_load
+    except ImportError as exc:  # pragma: no cover - declaration is mandatory
+        raise CorruptedDocument(
+            f"ODF 解析器未安装（odfpy）：{exc}；请执行 pip install odfpy"
+        ) from exc
+    try:
+        document = odf_load(_parser_source(source))
+    except Exception as exc:
+        raise CorruptedDocument(
+            f"{label} 文件损坏或格式不合法，无法解析：{exc}"
+        ) from exc
+
+    blocks: List[str] = []
+    # body holds office:text / office:spreadsheet / office:presentation
+    # depending on flavour; the walker recurses through the wrapper.
+    _odf_walk(document.body, blocks, limits)
+    body = "\n\n".join(blocks).strip()
+    if not body:
+        raise EmptyDocument(f"{label} 文件未提取到任何正文文本")
+    _check_chars(body, limits)
+    quality = _quality_or_raise(body, limits, allow_low_quality)
+    title = next(
+        (b.lstrip("# ").strip() for b in blocks if b.startswith("# ")), None
+    )
+    return ExtractedDocument(
+        text=body,
+        file_type=suffix.lstrip("."),
+        title=title,
+        metadata={"parser": "odfpy"},
+        quality=quality,
+    )
+
+
+def _extract_csv(
+    source: ExtractionSource, limits: ExtractionLimits, allow_low_quality: bool = False
+) -> ExtractedDocument:
+    try:
+        text = decode_text_bytes(_read_source_bytes(source))
+    except TextDecodeError as exc:
+        raise EmptyDocument(
+            f"CSV 编码无法识别：{exc}；请另存为 UTF-8 后重新上传"
+        ) from exc
+    if not text.strip():
+        raise EmptyDocument("文件未包含任何正文文本")
+    _check_chars(text, limits)
+    quality = _quality_or_raise(text, limits, allow_low_quality)
+    return ExtractedDocument(
+        text=text, file_type="csv", metadata={"parser": "text-decode"},
+        quality=quality,
+    )
+
+
+# ---------------------------------------------------------------------------
+# Mail (.eml stdlib email / .msg olefile) with attachment recursion
+# ---------------------------------------------------------------------------
+
+
+def _attachment_sections(
+    attachments: List[Tuple[str, bytes]],
+    limits: ExtractionLimits,
+    allow_low_quality: bool,
+    depth: int,
+) -> Tuple[List[str], List[Dict[str, Any]]]:
+    """Extract attachment text through this same exit, with hard caps.
+
+    A failed/unsupported/over-cap attachment is a visible note line plus a
+    metadata record -- never silently dropped, never fatal to the mail body
+    that did parse (fail-closed about *claiming* it was indexed).
+    """
+    sections: List[str] = []
+    records: List[Dict[str, Any]] = []
+    total_bytes = 0
+    for index, (name, data) in enumerate(attachments):
+        record: Dict[str, Any] = {"name": name, "bytes": len(data)}
+        records.append(record)
+        if index >= limits.max_email_attachments:
+            record["status"] = "skipped_attachment_cap"
+            sections.append(
+                f"# 附件：{name}\n（附件数超过上限 "
+                f"{limits.max_email_attachments}，未索引）"
+            )
+            continue
+        total_bytes += len(data)
+        if total_bytes > limits.max_attachment_total_bytes:
+            record["status"] = "skipped_total_size_cap"
+            sections.append(f"# 附件：{name}\n（附件总量超过上限，未索引）")
+            continue
+        suffix = _suffix_of(name)
+        if not data:
+            record["status"] = "listed_empty_or_oversized"
+            sections.append(
+                f"# 附件：{name}\n（附件为空或超过总量上限，未索引正文）"
+            )
+            continue
+        if suffix in _IMAGE_SUFFIXES:
+            record["status"] = "listed_image_no_ocr"
+            sections.append(
+                f"# 附件：{name}\n（图片附件 {len(data)} 字节，未做 OCR，未索引正文）"
+            )
+            continue
+        if suffix not in SUPPORTED_SUFFIXES:
+            record["status"] = "listed_unsupported"
+            sections.append(
+                f"# 附件：{name}\n（不支持的附件类型 {suffix or '未知后缀'}，"
+                f"{len(data)} 字节，未索引正文）"
+            )
+            continue
+        if suffix in _EMAIL_SUFFIXES and depth >= limits.max_email_depth:
+            record["status"] = "skipped_depth_cap"
+            sections.append(
+                f"# 附件：{name}\n（嵌套邮件深度超过上限 "
+                f"{limits.max_email_depth}，未索引）"
+            )
+            continue
+        try:
+            if suffix in _EMAIL_SUFFIXES:
+                extracted = _extract_email(
+                    data, suffix, limits, allow_low_quality, depth=depth + 1
+                )
+            else:
+                extracted = extract_document(
+                    data, name, limits=limits,
+                    allow_low_quality=allow_low_quality,
+                )
+        except ExtractionError as exc:
+            record["status"] = "extraction_failed"
+            record["error"] = str(exc)
+            sections.append(f"# 附件：{name}\n（附件解析失败，未索引：{exc}）")
+            continue
+        except Exception as exc:  # noqa: BLE001 - visible note, not a 500
+            record["status"] = "extraction_failed"
+            record["error"] = f"{type(exc).__name__}: {exc}"
+            sections.append(f"# 附件：{name}\n（附件解析失败，未索引：{exc}）")
+            continue
+        record["status"] = "extracted"
+        record["file_type"] = extracted.file_type
+        sections.append(f"# 附件：{name}\n{extracted.text}")
+    return sections, records
+
+
+def _mail_document(
+    *,
+    file_type: str,
+    parser: str,
+    headers: List[Tuple[str, str]],
+    body_text: str,
+    attachments: List[Tuple[str, bytes]],
+    limits: ExtractionLimits,
+    allow_low_quality: bool,
+    depth: int,
+) -> ExtractedDocument:
+    subject = next((v for k, v in headers if k == "主题"), None)
+    blocks: List[str] = []
+    header_lines = [f"{key}：{value}" for key, value in headers if value]
+    if header_lines:
+        blocks.append("\n".join(header_lines))
+    if body_text.strip():
+        blocks.append(body_text.strip())
+    sections, records = _attachment_sections(
+        attachments, limits, allow_low_quality, depth
+    )
+    blocks.extend(sections)
+    body = "\n\n".join(blocks).strip()
+    if not body:
+        raise EmptyDocument("邮件未提取到任何正文文本")
+    _check_chars(body, limits)
+    quality = _quality_or_raise(body, limits, allow_low_quality)
+    return ExtractedDocument(
+        text=body,
+        file_type=file_type,
+        title=subject,
+        metadata={
+            "parser": parser,
+            "attachments": records,
+            "attachment_count": len(records),
+        },
+        quality=quality,
+    )
+
+
+def _html_to_text(raw: str) -> str:
+    # 邮件 HTML 正文先经 nh3 单出口清洗（html_sanitize，be-add2
+    # 分片 A：script/style/iframe 子树、事件属性、javascript: URI
+    # 先剥），再收敛到 html_text 单出口提取文本。清洗/提取失败
+    # 返回空（邮件面既有契约：无正文走 EmptyDocument），不回落
+    # 未清洗原文。
+    from src.common.html_sanitize import (
+        HtmlSanitizeError,
+        clean_html_document,
+    )
+
+    try:
+        return extract_html_text(clean_html_document(raw)).text
+    except (HtmlTextError, HtmlSanitizeError):
+        return ""
+
+
+def _extract_eml(
+    source: ExtractionSource,
+    limits: ExtractionLimits,
+    allow_low_quality: bool,
+    depth: int,
+) -> ExtractedDocument:
+    import email
+    from email import policy
+
+    raw = _read_source_bytes(source)
+    try:
+        message = email.message_from_bytes(raw, policy=policy.default)
+    except Exception as exc:
+        raise CorruptedDocument(f"EML 文件损坏或格式不合法，无法解析：{exc}") from exc
+
+    def header(name: str) -> str:
+        value = message.get(name)
+        return " ".join(str(value).split()) if value is not None else ""
+
+    headers = [
+        ("主题", header("Subject")),
+        ("发件人", header("From")),
+        ("收件人", header("To")),
+        ("抄送", header("Cc")),
+        ("日期", header("Date")),
+    ]
+    body_text = ""
+    body_part = message.get_body(preferencelist=("plain", "html"))
+    if body_part is not None:
+        try:
+            content = body_part.get_content()
+        except Exception:
+            content = ""
+        if isinstance(content, str):
+            body_text = (
+                _html_to_text(content)
+                if body_part.get_content_type() == "text/html"
+                else content
+            )
+    if not any(value for _, value in headers) and not body_text.strip():
+        raise CorruptedDocument("EML 文件缺少邮件头与正文，无法解析")
+
+    attachments: List[Tuple[str, bytes]] = []
+    for part in message.iter_attachments():
+        name = part.get_filename() or "attachment"
+        if part.get_content_type() == "message/rfc822":
+            nested = part.get_content()
+            data = nested.as_bytes() if hasattr(nested, "as_bytes") else b""
+            if not name.lower().endswith(".eml"):
+                name = f"{name}.eml"
+            attachments.append((name, data))
+            continue
+        try:
+            data = part.get_payload(decode=True) or b""
+        except Exception:
+            data = b""
+        attachments.append((name, data))
+
+    return _mail_document(
+        file_type="eml",
+        parser="stdlib-email",
+        headers=headers,
+        body_text=body_text,
+        attachments=attachments,
+        limits=limits,
+        allow_low_quality=allow_low_quality,
+        depth=depth,
+    )
+
+
+#: MAPI property ids read from a .msg container (MS-OXMSG): subject, plain
+#: body, sender name/address, display to/cc, submit time, HTML body.
+_MSG_TEXT_PROPS = {
+    "0037": "主题",
+    "0C1A": "发件人",
+    "0C1F": "发件人邮箱",
+    "0E04": "收件人",
+    "0E03": "抄送",
+}
+
+
+def _msg_stream_text(data: bytes, type_code: str) -> str:
+    if type_code == "001F":  # PT_UNICODE, NUL-terminated
+        text = data.decode("utf-16-le", errors="replace")
+        return text.split("\x00", 1)[0].strip()
+    # PT_STRING8: codepage is message-defined; the shared decode authority
+    # (charset-normalizer) beats guessing cp1252 for Chinese Outlook mail.
+    try:
+        return decode_text_bytes(data).strip("\x00").strip()
+    except TextDecodeError:
+        return data.decode("cp1252", errors="replace").strip("\x00").strip()
+
+
+def _extract_msg(
+    source: ExtractionSource,
+    limits: ExtractionLimits,
+    allow_low_quality: bool,
+    depth: int,
+) -> ExtractedDocument:
+    try:
+        import olefile
+    except ImportError as exc:  # pragma: no cover - declaration is mandatory
+        raise CorruptedDocument(
+            f"MSG 解析器未安装（olefile）：{exc}；请执行 pip install olefile"
+        ) from exc
+    data = _read_source_bytes(source)
+    if not olefile.isOleFile(io.BytesIO(data)):
+        raise CorruptedDocument("MSG 文件损坏（不是有效的 Outlook OLE 容器）")
+    try:
+        ole = olefile.OleFileIO(io.BytesIO(data))
+    except Exception as exc:
+        raise CorruptedDocument(f"MSG 文件损坏或格式不合法，无法解析：{exc}") from exc
+
+    try:
+        stream_paths = [tuple(p) for p in ole.listdir(streams=True, storages=True)]
+
+        def read_stream(path: Tuple[str, ...], cap: int) -> Optional[bytes]:
+            if not ole.exists(list(path)):
+                return None
+            if ole.get_size(list(path)) > cap:
+                raise FileTooLarge(
+                    f"MSG 内嵌流 {'/'.join(path)} 过大，已拒绝解析"
+                )
+            return ole.openstream(list(path)).read()
+
+        headers: Dict[str, str] = {}
+        body_text = ""
+        html_body = ""
+        for path in stream_paths:
+            if len(path) != 1:
+                continue
+            match = re.fullmatch(
+                r"__substg1\.0_([0-9A-Fa-f]{4})([0-9A-Fa-f]{4})", path[0]
+            )
+            if not match:
+                continue
+            prop_id, type_code = match.group(1).upper(), match.group(2).upper()
+            if prop_id in _MSG_TEXT_PROPS and type_code in {"001F", "001E"}:
+                raw = read_stream(path, 1024 * 1024) or b""
+                value = _msg_stream_text(raw, type_code)
+                if value:
+                    headers[_MSG_TEXT_PROPS[prop_id]] = value
+            elif prop_id == "1000" and type_code in {"001F", "001E"}:
+                raw = read_stream(path, limits.max_extracted_chars * 4) or b""
+                body_text = _msg_stream_text(raw, type_code)
+            elif prop_id == "1013" and type_code == "0102":
+                raw = read_stream(path, limits.max_extracted_chars * 4) or b""
+                try:
+                    html_body = decode_text_bytes(raw)
+                except TextDecodeError:
+                    html_body = raw.decode("utf-8", errors="replace")
+        if not body_text.strip() and html_body.strip():
+            body_text = _html_to_text(html_body)
+        if not headers and not body_text.strip():
+            raise CorruptedDocument("MSG 文件缺少主题/发件人与正文，无法解析")
+
+        attachments: List[Tuple[str, bytes]] = []
+        attach_storages = sorted(
+            {p[0] for p in stream_paths
+             if len(p) > 1 and p[0].startswith("__attach_version1.0_")}
+        )
+        for storage in attach_storages:
+            name = ""
+            payload: Optional[bytes] = None
+            for path in stream_paths:
+                if len(path) != 2 or path[0] != storage:
+                    continue
+                match = re.fullmatch(
+                    r"__substg1\.0_([0-9A-Fa-f]{4})([0-9A-Fa-f]{4})", path[1]
+                )
+                if not match:
+                    continue
+                prop_id, type_code = match.group(1).upper(), match.group(2).upper()
+                if prop_id in {"3704", "3707"} and type_code in {"001F", "001E"}:
+                    raw = read_stream(path, 64 * 1024) or b""
+                    name = _msg_stream_text(raw, type_code) or name
+                elif prop_id == "3701" and type_code == "0102":
+                    # Over-cap attachment payloads are listed, not inflated:
+                    # read at most cap+1 via the size check in read_stream is
+                    # fatal, so gate on declared size here instead.
+                    if ole.get_size(list(path)) > limits.max_attachment_total_bytes:
+                        payload = b""
+                        name = name or "attachment"
+                        attachments.append((name, payload))
+                        payload = None
+                        break
+                    payload = ole.openstream(list(path)).read()
+            else:
+                if payload is not None:
+                    attachments.append((name or "attachment", payload))
+    finally:
+        ole.close()
+
+    ordered_headers = [
+        (key, headers.get(key, ""))
+        for key in ("主题", "发件人", "发件人邮箱", "收件人", "抄送")
+    ]
+    return _mail_document(
+        file_type="msg",
+        parser="olefile",
+        headers=ordered_headers,
+        body_text=body_text,
+        attachments=attachments,
+        limits=limits,
+        allow_low_quality=allow_low_quality,
+        depth=depth,
+    )
+
+
+def _extract_email(
+    source: ExtractionSource,
+    suffix: str,
+    limits: ExtractionLimits,
+    allow_low_quality: bool = False,
+    *,
+    depth: int = 0,
+) -> ExtractedDocument:
+    if suffix == ".eml":
+        return _extract_eml(source, limits, allow_low_quality, depth)
+    return _extract_msg(source, limits, allow_low_quality, depth)

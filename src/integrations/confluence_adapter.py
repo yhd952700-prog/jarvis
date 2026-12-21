@@ -13,6 +13,7 @@ from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any, Dict, List, Optional
 
+from src.common.multipart_form import MultipartField, encode_multipart_form
 from .base_adapter import (
     AuthType,
     BaseIntegrationAdapter,
@@ -211,6 +212,8 @@ class ConfluenceAdapter(BaseIntegrationAdapter):
     - Users and groups
     """
 
+    _repr_extras = (('user', '_user_display_name'),)
+
     def __init__(self, config: IntegrationConfig):
         if config.auth_type == AuthType.NONE:
             config.auth_type = AuthType.BASIC_AUTH
@@ -250,19 +253,8 @@ class ConfluenceAdapter(BaseIntegrationAdapter):
             self._status = ConnectionStatus.ERROR
             raise self._handle_error(f"Connection error: {e}")
 
-    def disconnect(self) -> bool:
-        self._status = ConnectionStatus.DISCONNECTED
-        self._user_account_id = None
-        self._user_email = None
-        self._user_display_name = None
-        self._cached_pages = {}
-        self._cached_spaces = {}
-        self._session = None
-        self._logger.info("Disconnected from Confluence")
-        return True
-
-    def is_connected(self) -> bool:
-        return self._status == ConnectionStatus.CONNECTED
+    _disconnect_label = 'Confluence'
+    _disconnect_resets = {"_user_account_id": None, "_user_email": None, "_user_display_name": None, "_cached_pages": dict, "_cached_spaces": dict, "_session": None}
 
     def get_status(self) -> IntegrationStatus:
         return self._build_status({
@@ -273,14 +265,8 @@ class ConfluenceAdapter(BaseIntegrationAdapter):
             "cached_spaces": len(self._cached_spaces),
         })
 
-    def test_connection(self) -> bool:
-        try:
-            if not self.is_connected():
-                return False
-            result = self._api_call("user/current")
-            return "accountId" in result
-        except Exception:
-            return False
+    _probe_args = ('user/current',)
+    _probe_key = 'accountId'
 
     # ------------------------------------------------------------------
     # Pages
@@ -633,20 +619,10 @@ class ConfluenceAdapter(BaseIntegrationAdapter):
         self._mark_request()
 
         url = self._build_url(f"content/{container_id}/child/attachment")
-        boundary = "----JarvisConfluenceBoundary7MA4YWxkTrZu0gW"
-
-        # Build multipart body
-        parts = []
-        parts.append(f"--{boundary}")
-        parts.append(
-            f'Content-Disposition: form-data; name="file"; filename="{filename}"'
-        )
-        parts.append(f"Content-Type: {content_type}")
-        parts.append("")
-
-        body = "\r\n".join(parts).encode("utf-8")
-        body += file_data
-        body += f"\r\n--{boundary}--\r\n".encode("utf-8")
+        body, multipart_content_type = encode_multipart_form([
+            MultipartField("file", file_data, filename=filename,
+                           content_type=content_type),
+        ])
 
         import base64
         username = self.config.username or ""
@@ -657,7 +633,7 @@ class ConfluenceAdapter(BaseIntegrationAdapter):
         headers = {
             "Authorization": f"Basic {encoded}",
             "X-Atlassian-Token": "no-check",
-            "Content-Type": f"multipart/form-data; boundary={boundary}",
+            "Content-Type": multipart_content_type,
         }
         if comment:
             headers["X-Comment"] = comment
@@ -1049,10 +1025,3 @@ class ConfluenceAdapter(BaseIntegrationAdapter):
             raise
         except Exception as e:
             raise self._handle_error(f"Request error: {e}")
-
-    def __repr__(self) -> str:
-        return (
-            f"<ConfluenceAdapter name={self.config.name} "
-            f"status={self._status.value} "
-            f"user={self._user_display_name or 'unknown'}>"
-        )

@@ -19,6 +19,7 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
+from _ui2_adapter import write_adapter as _write_adapter
 
 
 # ── webhook 验签异常输入 ─────────────────────────────────────────────
@@ -171,7 +172,7 @@ def _node(script: str) -> str:
     return proc.stdout
 
 
-def test_api_param_loopback_only():
+def test_api_param_loopback_only(tmp_path):
     script = r"""
 const fs=require('fs'),vm=require('vm');
 const src=fs.readFileSync(process.argv[1],'utf8');
@@ -184,9 +185,15 @@ const cases={
  'http://0.0.0.0:9999':'','http://localhost.evil.com':'',
  'http://user:pass@127.0.0.1:9999':'','/api':'/api'};
 let bad=0;
+// fe26: apiBase is no longer exported (zero host consumers); the
+// loopback normalization is observed end-to-end on the actual
+// fetch URL connect() issues, which is strictly stronger.
+(async()=>{
 for(const [input,want] of Object.entries(cases)){
+ let fetched=null;
  const s={console,URL,URLSearchParams,setTimeout,clearTimeout,
-  AbortController,fetch:()=>Promise.reject(new Error('no'))};
+  AbortController,fetch:(u)=>{fetched=String(u);
+   return Promise.reject(new Error('no'))}};
  s.window=s;s.self=s;
  s.location={search:'?live=1&api='+encodeURIComponent(input),
   origin:'http://127.0.0.1:8000',href:'http://127.0.0.1:8000/'};
@@ -199,13 +206,17 @@ for(const [input,want] of Object.entries(cases)){
   removeItem(){}};
  s.sessionStorage=s.localStorage;
  vm.createContext(s);vm.runInContext(src,s);
- const got=s.JarvisAdapter.apiBase;
- if(got!==want){console.log('MISMATCH',input,got,want);bad++}
+ if('apiBase' in s.JarvisAdapter){console.log('EXPORTED',input);bad++}
+ try{await s.JarvisAdapter.connect()}catch(e){}
+ const got=fetched;
+ const wantUrl=want+'/v1/auth/local-session';
+ if(got!==wantUrl){console.log('MISMATCH',input,got,wantUrl);bad++}
 }
 process.exit(bad?1:0);
+})();
 """
     proc = subprocess.run(
-        ["node", "-e", script, str(ROOT / "ui2-workbench" / "adapter.js")],
+        ["node", "-e", script, str(_write_adapter(tmp_path))],
         capture_output=True, text=True, timeout=60)
     assert proc.returncode == 0, proc.stdout + proc.stderr
 

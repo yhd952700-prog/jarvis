@@ -37,8 +37,8 @@ from .base import (
     ExecutionStatus,
     ResourceLimits,
     SandboxBackendBase,
-    SandboxBackendStatus,
     SandboxBackendType,
+    validate_backend_execute,
 )
 
 #: 安装名 —— 注意必须是 `pydantic-monty`，裸 `monty` 是另一个不相干的项目。
@@ -107,11 +107,6 @@ class MontyBackend(SandboxBackendBase):
     def is_available(self) -> bool:
         return self._unavailable_reason is None
 
-    def get_status(self) -> SandboxBackendStatus:
-        if self._unavailable_reason is None:
-            return SandboxBackendStatus.HEALTHY
-        return SandboxBackendStatus.UNAVAILABLE
-
     def get_backend_info(self) -> Dict[str, Any]:
         info: Dict[str, Any] = {
             "backend": SandboxBackendType.MONTY.value,
@@ -125,26 +120,7 @@ class MontyBackend(SandboxBackendBase):
 
     # -- execution --------------------------------------------------------
 
-    def _unavailable_result(self, execution_id: str) -> ExecutionResult:
-        return ExecutionResult(
-            execution_id=execution_id,
-            success=False,
-            exit_code=None,
-            error=self._unavailable_reason or "monty is unavailable",
-            status=ExecutionStatus.BACKEND_UNAVAILABLE,
-            backend_info=self.get_backend_info(),
-        )
-
-    @staticmethod
-    def _extract_source(command: List[str]) -> Optional[str]:
-        """从 argv 里取出 Python 源码。
-
-        接受的形状：`[<python>, "-c", <code>]`（对齐 subprocess 后端的习惯写法）。
-        其它形状明确不支持 —— 不猜、不"尽力解析"，猜错就等于执行了别的东西。
-        """
-        if len(command) >= 3 and command[1] == "-c":
-            return command[2]
-        return None
+    _unavailable_default = "monty is unavailable"
 
     def execute(
         self,
@@ -156,7 +132,12 @@ class MontyBackend(SandboxBackendBase):
         timeout: Optional[int] = None,
         input_data: Optional[str] = None,
         volumes: Optional[Dict[str, str]] = None,
+        space_id: Optional[str] = None,
     ) -> ExecutionResult:
+        rejection, environment, volumes = validate_backend_execute(
+            execution_id, "monty", environment, volumes, space_id)
+        if rejection is not None:
+            return rejection
         if self._unavailable_reason is not None:
             return self._unavailable_result(execution_id)
 

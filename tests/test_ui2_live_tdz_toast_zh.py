@@ -13,7 +13,8 @@ ROOT = Path(__file__).resolve().parents[1]
 ENTRY = (ROOT / "ui2-workbench" / "index.html").read_bytes()
 CLEAN = (ROOT / "ui2-clean" / "index.html").read_bytes()
 SRC = ENTRY.decode("utf-8")
-ADAPTER = (ROOT / "ui2-workbench" / "adapter.js").read_text(encoding="utf-8")
+from _ui2_adapter import adapter_text as _adapter_text
+ADAPTER = _adapter_text()  # index 内嵌段（F-02 旧 fork 已删）
 
 
 def test_entry_is_clean_baseline_bytes():

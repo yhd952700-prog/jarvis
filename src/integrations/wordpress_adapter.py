@@ -14,6 +14,11 @@ from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any, Dict, List, Optional, Tuple
 
+from src.common.multipart_form import (
+    MultipartField,
+    content_disposition_header,
+    encode_multipart_form,
+)
 from .base_adapter import (
     AuthType,
     BaseIntegrationAdapter,
@@ -261,18 +266,8 @@ class WordPressAdapter(BaseIntegrationAdapter):
             self._status = ConnectionStatus.ERROR
             raise self._handle_error(f"Connection error: {e}")
 
-    def disconnect(self) -> bool:
-        """Disconnect from WordPress."""
-        self._status = ConnectionStatus.DISCONNECTED
-        self._site_title = None
-        self._site_url = None
-        self._current_user_id = None
-        self._session = None
-        self._logger.info("Disconnected from WordPress")
-        return True
-
-    def is_connected(self) -> bool:
-        return self._status == ConnectionStatus.CONNECTED
+    _disconnect_label = 'WordPress'
+    _disconnect_resets = {"_site_title": None, "_site_url": None, "_current_user_id": None, "_session": None}
 
     def get_status(self) -> IntegrationStatus:
         return self._build_status({
@@ -281,14 +276,8 @@ class WordPressAdapter(BaseIntegrationAdapter):
             "current_user_id": self._current_user_id,
         })
 
-    def test_connection(self) -> bool:
-        try:
-            if not self.is_connected():
-                return False
-            result = self._api_call("GET", "wp/v2/users/me")
-            return "id" in result
-        except Exception:
-            return False
+    _probe_args = ('GET', 'wp/v2/users/me')
+    _probe_key = 'id'
 
     # ------------------------------------------------------------------
     # Posts
@@ -411,15 +400,10 @@ class WordPressAdapter(BaseIntegrationAdapter):
         Returns:
             True on success.
         """
-        try:
-            params = {"force": "true"} if force else {}
-            self._api_call(
-                "DELETE", f"wp/v2/posts/{post_id}",
-                params=params if params else None,
-            )
-            return True
-        except Exception:
-            return False
+        return self._call_bool(
+            "DELETE", f"wp/v2/posts/{post_id}",
+            params={"force": "true"} if force else None,
+        )
 
     # ------------------------------------------------------------------
     # Pages
@@ -503,15 +487,10 @@ class WordPressAdapter(BaseIntegrationAdapter):
 
     def delete_page(self, page_id: int, force: bool = False) -> bool:
         """Delete a page. Returns True on success."""
-        try:
-            params = {"force": "true"} if force else {}
-            self._api_call(
-                "DELETE", f"wp/v2/pages/{page_id}",
-                params=params if params else None,
-            )
-            return True
-        except Exception:
-            return False
+        return self._call_bool(
+            "DELETE", f"wp/v2/pages/{page_id}",
+            params={"force": "true"} if force else None,
+        )
 
     # ------------------------------------------------------------------
     # Media upload
@@ -583,55 +562,18 @@ class WordPressAdapter(BaseIntegrationAdapter):
         if post_id:
             url += f"?post={post_id}"
 
-        # Build multipart form data
-        boundary = f"----JarvisBoundary{int(time.time())}"
-        body_parts: List[bytes] = []
-
-        # File part
-        body_parts.append(f"--{boundary}\r\n".encode("utf-8"))
-        body_parts.append(
-            f'Content-Disposition: form-data; name="file"; '
-            f'filename="{filename}"\r\n'.encode("utf-8")
-        )
-        body_parts.append(b"Content-Type: application/octet-stream\r\n\r\n")
-        body_parts.append(file_content)
-        body_parts.append(b"\r\n")
-
-        # Title part
-        final_title = title or filename
-        body_parts.append(f"--{boundary}\r\n".encode("utf-8"))
-        body_parts.append(
-            b'Content-Disposition: form-data; name="title"\r\n\r\n'
-        )
-        body_parts.append(final_title.encode("utf-8"))
-        body_parts.append(b"\r\n")
-
+        fields = [
+            MultipartField("file", file_content, filename=filename,
+                           content_type="application/octet-stream"),
+            MultipartField("title", title or filename),
+        ]
         if caption:
-            body_parts.append(f"--{boundary}\r\n".encode("utf-8"))
-            body_parts.append(
-                b'Content-Disposition: form-data; name="caption"\r\n\r\n'
-            )
-            body_parts.append(caption.encode("utf-8"))
-            body_parts.append(b"\r\n")
-
+            fields.append(MultipartField("caption", caption))
         if description:
-            body_parts.append(f"--{boundary}\r\n".encode("utf-8"))
-            body_parts.append(
-                b'Content-Disposition: form-data; name="description"\r\n\r\n'
-            )
-            body_parts.append(description.encode("utf-8"))
-            body_parts.append(b"\r\n")
-
+            fields.append(MultipartField("description", description))
         if alt_text:
-            body_parts.append(f"--{boundary}\r\n".encode("utf-8"))
-            body_parts.append(
-                b'Content-Disposition: form-data; name="alt_text"\r\n\r\n'
-            )
-            body_parts.append(alt_text.encode("utf-8"))
-            body_parts.append(b"\r\n")
-
-        body_parts.append(f"--{boundary}--\r\n".encode("utf-8"))
-        body = b"".join(body_parts)
+            fields.append(MultipartField("alt_text", alt_text))
+        body, multipart_content_type = encode_multipart_form(fields)
 
         self._check_rate_limit()
         self._mark_request()
@@ -639,8 +581,8 @@ class WordPressAdapter(BaseIntegrationAdapter):
         token = self._get_auth_token()
         headers = {
             "Authorization": token,
-            "Content-Type": f"multipart/form-data; boundary={boundary}",
-            "Content-Disposition": f'form-data; filename="{filename}"',
+            "Content-Type": multipart_content_type,
+            "Content-Disposition": content_disposition_header(filename),
             "Accept": "application/json",
         }
 
@@ -673,14 +615,7 @@ class WordPressAdapter(BaseIntegrationAdapter):
 
     def delete_media(self, media_id: int, force: bool = True) -> bool:
         """Delete a media item. Returns True on success."""
-        try:
-            self._api_call(
-                "DELETE", f"wp/v2/media/{media_id}",
-                params={"force": "true"},
-            )
-            return True
-        except Exception:
-            return False
+        return self._delete_bool(f"wp/v2/media/{media_id}")
 
     # ------------------------------------------------------------------
     # Categories
@@ -740,14 +675,7 @@ class WordPressAdapter(BaseIntegrationAdapter):
 
     def delete_category(self, category_id: int, force: bool = True) -> bool:
         """Delete a category. Returns True on success."""
-        try:
-            self._api_call(
-                "DELETE", f"wp/v2/categories/{category_id}",
-                params={"force": "true"},
-            )
-            return True
-        except Exception:
-            return False
+        return self._delete_bool(f"wp/v2/categories/{category_id}")
 
     # ------------------------------------------------------------------
     # Tags
@@ -802,14 +730,7 @@ class WordPressAdapter(BaseIntegrationAdapter):
 
     def delete_tag(self, tag_id: int, force: bool = True) -> bool:
         """Delete a tag. Returns True on success."""
-        try:
-            self._api_call(
-                "DELETE", f"wp/v2/tags/{tag_id}",
-                params={"force": "true"},
-            )
-            return True
-        except Exception:
-            return False
+        return self._delete_bool(f"wp/v2/tags/{tag_id}")
 
     # ------------------------------------------------------------------
     # Comments
@@ -886,15 +807,10 @@ class WordPressAdapter(BaseIntegrationAdapter):
 
     def delete_comment(self, comment_id: int, force: bool = False) -> bool:
         """Delete a comment. Returns True on success."""
-        try:
-            params = {"force": "true"} if force else {}
-            self._api_call(
-                "DELETE", f"wp/v2/comments/{comment_id}",
-                params=params if params else None,
-            )
-            return True
-        except Exception:
-            return False
+        return self._call_bool(
+            "DELETE", f"wp/v2/comments/{comment_id}",
+            params={"force": "true"} if force else None,
+        )
 
     # ------------------------------------------------------------------
     # Users
@@ -971,14 +887,7 @@ class WordPressAdapter(BaseIntegrationAdapter):
 
     def delete_user(self, user_id: int, reassign: int = 0) -> bool:
         """Delete a user. Returns True on success."""
-        try:
-            self._api_call(
-                "DELETE", f"wp/v2/users/{user_id}",
-                params={"force": "true", "reassign": reassign},
-            )
-            return True
-        except Exception:
-            return False
+        return self._delete_bool(f"wp/v2/users/{user_id}")
 
     # ------------------------------------------------------------------
     # Parsing helpers
@@ -1211,21 +1120,8 @@ class WordPressAdapter(BaseIntegrationAdapter):
                   json_body: Optional[Dict[str, Any]] = None,
                   _retry_count: int = 0) -> Any:
         """Make a WordPress API call with retry."""
-        try:
-            data, _ = self._api_call_with_headers(method, path, params, json_body)
-            return data
-        except RateLimitError as e:
-            if _retry_count < self.config.max_retries:
-                wait_time = min(e.retry_after, 60)
-                if wait_time <= 0:
-                    wait_time = 2 ** _retry_count
-                self._logger.info(
-                    "Rate limited, retrying in %.1fs (attempt %d/%d)",
-                    wait_time, _retry_count + 1, self.config.max_retries,
-                )
-                time.sleep(wait_time)
-                return self._api_call(
-                    method, path, params, json_body,
-                    _retry_count=_retry_count + 1,
-                )
-            raise
+        data, _ = self._call_with_rate_limit_retry(
+            lambda: self._api_call_with_headers(method, path, params, json_body),
+            _retry_count,
+        )
+        return data

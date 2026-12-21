@@ -16,15 +16,10 @@ src.kernels.audit.
 """
 
 from src.common.hash_chain import HASH_ALGORITHMS as _CHAIN_HASH_ALGORITHMS
-from src.common.atomic_write import (
-    atomic_write_text,
-    exclusive_file_lock,
-    read_text_with_retry,
-)
+from src.security.hwm_counter import HwmSaveMixin
 from src.security.persistence_health import (
     ALERTING_STATES,
-    PersistenceHealth,
-    resolve_persistence_health,
+    PersistenceHealthMixin,
     unaccounted_loss,
 )
 import collections
@@ -38,10 +33,6 @@ from enum import Enum
 from typing import Optional, Dict, Any, List, ClassVar
 
 logger = logging.getLogger(__name__)
-
-#: HWM 文件是单调计数器：多实例并发保存时必须串行 + 取最大值，否则后写者
-#: 会把计数写小（甚至用固定 ``.tmp`` 写出半截 JSON）。
-_HWM_WRITE_LOCK = threading.Lock()
 
 
 class CryptoOperation(Enum):
@@ -116,28 +107,12 @@ class CryptoAuditEvent:
         return fn(raw.encode())
 
 
-def redact_secrets(details: Dict[str, Any]) -> Dict[str, Any]:
-    """
-    Redact sensitive values from a details dictionary.
-
-    Any key containing 'secret', 'key', 'token', 'password', or 'passphrase'
-    (case-insensitive) has its value replaced with '[REDACTED]'.
-    String values longer than 512 characters are truncated to 128 + '...[truncated]'
-    (142 chars total).
-    """
-    safe_details: Dict[str, Any] = {}
-    if details:
-        for k, v in details.items():
-            if any(s in k.lower() for s in ("secret", "key", "token", "password", "passphrase")):
-                safe_details[k] = "[REDACTED]"
-            elif isinstance(v, str) and len(v) > 512:
-                safe_details[k] = v[:128] + "...[truncated]"
-            else:
-                safe_details[k] = v
-    return safe_details
+# redact_secrets 唯一权威在 src.common.redaction（通用 dict 脱敏）；
+# 此处再导出保既有导入面（tests / 调用方不变），不留第二份实现。
+from src.common.redaction import redact_secrets  # noqa: E402,F401
 
 
-class CryptoAuditLogger:
+class CryptoAuditLogger(HwmSaveMixin, PersistenceHealthMixin):
     """
     Tamper-evident logger for cryptographic operations.
 
@@ -152,6 +127,8 @@ class CryptoAuditLogger:
           process restart, so do not treat this logger as audit-grade evidence.
         - Also logs to standard logging for real-time monitoring
     """
+
+    _persistence_buffer_attr = "_events"
 
     def __init__(self, component_name: str = "crypto", hwm_path: Optional[str] = None):
         self._component = component_name
@@ -254,6 +231,28 @@ class CryptoAuditLogger:
 
         return event
 
+    def _log_crypto(
+        self,
+        operation: CryptoOperation,
+        algorithm: str,
+        key_name: Optional[str] = None,
+        key_id: Optional[str] = None,
+        success: bool = True,
+        details: Optional[Dict[str, Any]] = None,
+        **kwargs: Any,
+    ) -> CryptoAuditEvent:
+        """crypto 操作留痕唯一判定（backend-five24）。"""
+        details = details or {}
+        details.setdefault("algorithm", algorithm)
+        return self.log(
+            operation,
+            key_name=key_name,
+            key_id=key_id,
+            success=success,
+            details=details,
+            component=kwargs.get("component"),
+        )
+
     def log_encryption(
         self,
         algorithm: str,
@@ -264,16 +263,9 @@ class CryptoAuditLogger:
         **kwargs: Any,
     ) -> CryptoAuditEvent:
         """Log an encryption operation."""
-        details = details or {}
-        details.setdefault("algorithm", algorithm)
-        return self.log(
-            CryptoOperation.ENCRYPT,
-            key_name=key_name,
-            key_id=key_id,
-            success=success,
-            details=details,
-            component=kwargs.get("component"),
-        )
+        return self._log_crypto(
+            CryptoOperation.ENCRYPT, algorithm, key_name=key_name,
+            key_id=key_id, success=success, details=details, **kwargs)
 
     def log_decryption(
         self,
@@ -285,16 +277,9 @@ class CryptoAuditLogger:
         **kwargs: Any,
     ) -> CryptoAuditEvent:
         """Log a decryption operation."""
-        details = details or {}
-        details.setdefault("algorithm", algorithm)
-        return self.log(
-            CryptoOperation.DECRYPT,
-            key_name=key_name,
-            key_id=key_id,
-            success=success,
-            details=details,
-            component=kwargs.get("component"),
-        )
+        return self._log_crypto(
+            CryptoOperation.DECRYPT, algorithm, key_name=key_name,
+            key_id=key_id, success=success, details=details, **kwargs)
 
     def log_signing(
         self,
@@ -306,16 +291,9 @@ class CryptoAuditLogger:
         **kwargs: Any,
     ) -> CryptoAuditEvent:
         """Log a signing operation."""
-        details = details or {}
-        details.setdefault("algorithm", algorithm)
-        return self.log(
-            CryptoOperation.SIGN,
-            key_name=key_name,
-            key_id=key_id,
-            success=success,
-            details=details,
-            component=kwargs.get("component"),
-        )
+        return self._log_crypto(
+            CryptoOperation.SIGN, algorithm, key_name=key_name,
+            key_id=key_id, success=success, details=details, **kwargs)
 
     def log_key_generation(
         self,
@@ -327,16 +305,9 @@ class CryptoAuditLogger:
         **kwargs: Any,
     ) -> CryptoAuditEvent:
         """Log a key generation operation."""
-        details = details or {}
-        details.setdefault("algorithm", algorithm)
-        return self.log(
-            CryptoOperation.KEY_GENERATE,
-            key_name=key_name,
-            key_id=key_id,
-            success=success,
-            details=details,
-            component=kwargs.get("component"),
-        )
+        return self._log_crypto(
+            CryptoOperation.KEY_GENERATE, algorithm, key_name=key_name,
+            key_id=key_id, success=success, details=details, **kwargs)
 
     def get_events(self, limit: Optional[int] = None) -> List[CryptoAuditEvent]:
         """Get recent audit events (newest first)."""
@@ -377,64 +348,6 @@ class CryptoAuditLogger:
     # ------------------------------------------------------------------
     # D19: high-water-mark (HWM) telemetry
     # ------------------------------------------------------------------
-    def _load_hwm(self) -> int:
-        """Load the monotonic ``entries_ever_written`` counter from disk.
-
-        Fail-open: ANY error (missing file, unreadable, malformed, wrong type)
-        returns 0. The HWM file holds ONLY a counter and must NEVER influence a
-        trust decision, so it is safe to ignore bad content.
-        """
-        if not self._hwm_path:
-            return 0
-        try:
-            data = json.loads(read_text_with_retry(self._hwm_path))
-            if isinstance(data, dict):
-                val = data.get("entries_ever_written")
-                if isinstance(val, int) and val >= 0:
-                    return val
-            logger.warning(
-                "HWM file %s has unexpected content; starting counter at 0",
-                self._hwm_path,
-            )
-            return 0
-        except FileNotFoundError:
-            return 0
-        except Exception as exc:  # noqa: BLE001 - fail-open on any HWM error
-            logger.warning("Failed to load HWM file %s: %s", self._hwm_path, exc)
-            return 0
-
-    def _save_hwm(self) -> None:
-        """Persist the ``entries_ever_written`` counter (telemetry only).
-
-        Called under ``self._lock``. Fail-open: ANY error is logged and swallowed
-        so a bad/locked file can NEVER break crypto logging. The file holds ONLY
-        a counter and is NOT audit evidence.
-        """
-        if not self._hwm_path:
-            return
-        with self._lock:
-            with _HWM_WRITE_LOCK:
-                try:
-                    with exclusive_file_lock(
-                        f"{self._hwm_path}.lock", description="审计 HWM"
-                    ):
-                        # 单调合并：另一个进程可能已经写到更高计数，绝不能写小。
-                        value = max(
-                            self._entries_ever_written, self._load_hwm()
-                        )
-                        atomic_write_text(
-                            self._hwm_path,
-                            json.dumps({"entries_ever_written": value}),
-                        )
-                        try:
-                            os.chmod(self._hwm_path, 0o600)
-                        except OSError:
-                            pass
-                        self._entries_ever_written = value
-                except Exception as exc:  # noqa: BLE001 - fail-open (telemetry)
-                    logger.warning(
-                        "Failed to save HWM file %s: %s", self._hwm_path, exc
-                    )
 
     @property
     def dropped_count(self) -> int:
@@ -449,26 +362,6 @@ class CryptoAuditLogger:
     # ------------------------------------------------------------------
     # D19-A+: persistence-health accounting (telemetry, NOT evidence)
     # ------------------------------------------------------------------
-    def persistence_health(self) -> PersistenceHealth:
-        """D19-A+: reconcile HWM / evictions / buffer into one verdict.
-
-        This is the half of A+ that was never wired up: the counters existed
-        (``high_water_mark`` / ``dropped_count`` / buffer length) but nothing
-        ever reconciled them, so "evidence was DESTROYED" and "evidence was
-        evicted as expected" were indistinguishable at runtime. See
-        :mod:`src.security.persistence_health` for what each state does and
-        does not mean.
-
-        Telemetry only -- never a trust, policy or authorization input.
-        """
-        with self._lock:
-            return resolve_persistence_health(
-                self._entries_ever_written,
-                self._dropped_count,
-                len(self._events),
-                high_water_mark_at_epoch_start=self._hwm_at_epoch_start,
-            )
-
     def stats(self) -> Dict[str, Any]:
         """Telemetry snapshot (NOT audit evidence) including persistence health."""
         health = self.persistence_health()

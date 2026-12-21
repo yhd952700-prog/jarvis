@@ -28,13 +28,14 @@
 
 from __future__ import annotations
 
-import json
 import logging
 import threading
-import time
 from pathlib import Path
 from typing import Any, Callable, Dict, Optional
 from urllib.parse import quote
+
+from .notify_text import shorten_text as _shorten
+from .push_ledger import notify_once as _notify_once
 
 logger = logging.getLogger("jarvis.approval_push")
 
@@ -54,13 +55,6 @@ def _ledger_path() -> Path:
     from .webpush import push_dir
 
     return push_dir() / "approval_push_ledger.json"
-
-
-def _shorten(text: Any, limit: int) -> str:
-    value = " ".join(str(text or "").split())
-    if len(value) <= limit:
-        return value
-    return value[: limit - 1].rstrip() + "…"
 
 
 def approval_deep_link(approval_id: str) -> str:
@@ -133,32 +127,21 @@ def ai_approval_payload(request: Any) -> Dict[str, str]:
 
 
 def _load_ledger() -> Dict[str, Any]:
-    try:
-        loaded = json.loads(_ledger_path().read_text(encoding="utf-8"))
-        if isinstance(loaded, dict):
-            loaded.setdefault("entries", {})
-            return loaded
-    except Exception:  # noqa: BLE001 - 台账不存在/损坏按空账处理，不炸推送
-        pass
-    return {"entries": {}}
+    from .push_ledger import load_push_ledger
+
+    return load_push_ledger(_ledger_path())
 
 
 def _save_ledger(ledger: Dict[str, Any]) -> None:
-    path = _ledger_path()
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(".tmp")
-    tmp.write_text(json.dumps(ledger, ensure_ascii=False, indent=1), encoding="utf-8")
-    tmp.replace(path)
+    from .push_ledger import save_push_ledger
+
+    save_push_ledger(_ledger_path(), ledger)
 
 
 def push_ledger() -> Dict[str, Any]:
     """读推送台账（测试/诊断面）：每条待批一行尝试记录。"""
     with _LOCK:
         return _load_ledger()
-
-
-def _key(kind: str, approval_id: str) -> str:
-    return f"{kind}:{approval_id}"
 
 
 # --------------------------------------------------------------------------- #
@@ -177,76 +160,18 @@ def _notify(
     account: Optional[str],
     sender: Optional[Sender],
 ) -> Dict[str, Any]:
-    """一条待批的一次推送尝试：去重 → 发送 → 记账。永不抛异常。"""
-    if not approval_id:
-        return {"status": "skipped_no_id", "sent": 0, "failed": 0}
-    key = _key(kind, approval_id)
-    with _LOCK:
-        if key in _ATTEMPTED:
-            return {"status": "duplicate_skipped", "sent": 0, "failed": 0}
-        ledger = _load_ledger()
-        if key in ledger["entries"]:
-            _ATTEMPTED.add(key)
-            return {"status": "duplicate_skipped", "sent": 0, "failed": 0}
-        _ATTEMPTED.add(key)
-    result: Dict[str, Any]
-    try:
-        if not str(account or "").strip():
-            # P1 N3 fail-closed：无归属账号不广播全部订阅，只记台账。
-            logger.warning("待批推送无归属账号，不广播（%s）", approval_id)
-            raw = {"sent": 0, "failed": 0, "reason": "no_account"}
-        else:
-            send = sender
-            if send is None:
-                from . import webpush
+    """一条待批的一次推送尝试：去重 → 发送 → 记账。永不抛异常。
 
-                send = webpush.send_push
-            raw = send(
-                {"title": payload["title"], "body": payload["body"],
-                 "url": payload["url"], "tag": payload["tag"]},
-                account=str(account).strip(),
-            ) or {}
-        sent = int(raw.get("sent") or 0)
-        failed = int(raw.get("failed") or 0)
-        reason = str(raw.get("reason") or "")
-        if reason == "disabled":
-            status = "skipped_disabled"
-        elif reason == "no_account":
-            status = "skipped_no_account"
-        elif reason == "no_subscriptions":
-            status = "skipped_no_subscriptions"
-        elif sent > 0:
-            status = "sent"
-        else:
-            status = "failed"
-        result = {"status": status, "sent": sent, "failed": failed, "reason": reason}
-    except Exception as exc:  # noqa: BLE001 - 推送失败绝不影响审批本身
-        logger.warning(
-            "待批推送失败（%s）：%s", approval_id, type(exc).__name__
-        )
-        result = {
-            "status": "failed",
-            "sent": 0,
-            "failed": 0,
-            "reason": f"error:{type(exc).__name__}",
-        }
-    entry = {
-        "kind": kind,
-        "approval_id": approval_id,
-        "title": payload.get("title", ""),
-        "url": payload.get("url", ""),
-        "account": account or "",
-        "at": int(time.time()),
-        **result,
-    }
-    try:
-        with _LOCK:
-            ledger = _load_ledger()
-            ledger["entries"][key] = entry
-            _save_ledger(ledger)
-    except Exception:  # noqa: BLE001 - 记账失败只记日志，进程内去重仍生效
-        logger.warning("待批推送台账写入失败（%s）", approval_id)
-    return result
+    实现唯一权威 ``push_ledger.notify_once``（backend-five18 分片 B）。
+    """
+    return _notify_once(
+        lock=_LOCK, attempted=_ATTEMPTED,
+        load_ledger=lambda: _load_ledger(),
+        save_ledger=lambda ledger: _save_ledger(ledger),
+        kind=kind, item_id=approval_id, id_field="approval_id",
+        payload=payload, account=account, sender=sender,
+        log_label="待批推送", include_url=True,
+    )
 
 
 def notify_workflow_approval_pending(

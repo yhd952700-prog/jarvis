@@ -21,6 +21,7 @@ import secrets
 from pathlib import Path
 from typing import MutableMapping, Optional
 
+from ..common.env_file import parse_env_line
 from .encryption import (
     MachineBoundKeyError,
     is_machine_bound_payload,
@@ -51,11 +52,6 @@ _CROSS_MACHINE_TEXT = (
 )
 
 
-def _env_value_parts(body: str) -> tuple[str, str]:
-    name, sep, value = body.partition("=")
-    return name.strip(), (value.strip().strip('"').strip("'") if sep else "")
-
-
 def _migrate_plain_line(path: Path, name: str, plain: str) -> bool:
     """把明文行原子替换成 ``JARVIS-DPAPI-1:`` 形态；失败绝不覆盖原文件。"""
     if os.name != "nt":
@@ -68,8 +64,8 @@ def _migrate_plain_line(path: Path, name: str, plain: str) -> bool:
     lines = original.splitlines(keepends=True)
     target = None
     for index, line in enumerate(lines):
-        line_name, value = _env_value_parts(line.rstrip("\r\n"))
-        if line_name == name and value == plain:
+        parsed = parse_env_line(line.rstrip("\r\n"))
+        if parsed is not None and parsed[0] == name and parsed[1] == plain:
             target = index
             break
     if target is None:
@@ -130,9 +126,9 @@ def ensure_secret_key(
 
     value = ""
     for line in text.splitlines():
-        name, parsed = _env_value_parts(line)
-        if name == SECRET_KEY_ENV:
-            value = parsed
+        parsed = parse_env_line(line)
+        if parsed is not None and parsed[0] == SECRET_KEY_ENV:
+            value = parsed[1]
             break
     if not value:
         return env.get(SECRET_KEY_ENV)

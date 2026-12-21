@@ -43,6 +43,9 @@ def _clean_channel_env(monkeypatch, tmp_path):
     monkeypatch.setenv(
         "JARVIS_CHANNELS_WHITELIST_FILE", str(tmp_path / "whitelist.json")
     )
+    monkeypatch.setenv(
+        "JARVIS_INBOX_EXTERNAL_FILE", str(tmp_path / "inbox.json"))
+    monkeypatch.setattr(channels, "_openclaw_router", None)
 
 
 @pytest.fixture()
@@ -255,11 +258,11 @@ def test_normalize_uses_whitelist_not_just_env(monkeypatch, wl):
     update = {
         "message": {
             "message_id": 3, "chat": {"id": 777},
-            "from": {"username": "teammate"}, "text": "你好",
+            "from": {"id": 777, "username": "teammate"}, "text": "你好",
         }
     }
     msg = channels.normalize_telegram_update(update)
     assert msg is not None and msg.is_owner is True
-    update["message"]["chat"]["id"] = 555
+    update["message"]["from"]["id"] = 555  # 身份认 sender 不认 chat
     msg = channels.normalize_telegram_update(update)
     assert msg is not None and msg.is_owner is False

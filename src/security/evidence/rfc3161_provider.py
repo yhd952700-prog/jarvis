@@ -43,47 +43,26 @@ from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 
+from src.common.asn1_der import (
+    DerError,
+    encode_integer,
+    encode_null,
+    encode_octet_string,
+    encode_oid,
+    encode_sequence,
+    extract_gen_time,
+    extract_token_from_response,
+    parse_timestamp_request,
+)
+
 from .errors import TimestampVerificationError
 from .interfaces import TimestampProvider, TimestampToken, TrustAnchor, artifact_digest
 from . import rfc3161_cms as _cms
 
 
-# SHA-256 AlgorithmIdentifier (OID 2.16.840.1.101.3.4.2.1, NULL parameters).
-_SHA256_OID_DER = b"\x06\x09\x60\x86\x48\x01\x65\x03\x04\x02\x01"
-_SHA256_OID_LEN = len(_SHA256_OID_DER) + 2  # + SEQUENCE tag/len (15 bytes)
-
-
-def _der_len(n: int) -> bytes:
-    if n < 0x80:
-        return bytes([n])
-    # RFC 3161 requests here are tiny; only support short form.
-    raise TimestampVerificationError(f"DER length {n} exceeds short form")
-
-
-def _der_seq(content: bytes) -> bytes:
-    return b"\x30" + _der_len(len(content)) + content
-
-
-def _der_octet_string(data: bytes) -> bytes:
-    return b"\x04" + _der_len(len(data)) + data
-
-
-def _der_algid_sha256() -> bytes:
-    # AlgorithmIdentifier ::= SEQUENCE { OID, NULL }
-    return _der_seq(_SHA256_OID_DER + b"\x05\x00")
-
-
-def _der_int1() -> bytes:
-    return b"\x02\x01\x01"  # INTEGER 1
-
-
-def _extract_octet_string(der: bytes, at: int) -> bytes:
-    """Minimal DER OCTET STRING reader (short form only)."""
-    if der[at] != 0x04:
-        raise TimestampVerificationError("expected OCTET STRING tag")
-    length = der[at + 1]
-    start = at + 2
-    return der[start:start + length]
+# DER 编解码唯一权威：src.common.asn1_der（pyasn1，全球扩展第二十六批
+# 分片 A）。旧短形手写 DER 与按字节搜 0x18 找 genTime 已删。
+_SHA256_OID = "2.16.840.1.101.3.4.2.1"
 
 
 def _pem_cert_to_der(pem: str) -> bytes:
@@ -235,65 +214,44 @@ class Rfc3161TimestampProvider(TimestampProvider):
         round-trips via :meth:`_extract_message_imprint_digest`.
         """
         digest = self.message_imprint(artifact_bytes)
-        message_imprint = _der_seq(_der_algid_sha256() + _der_octet_string(digest))
-        return _der_seq(_der_int1() + message_imprint)
+        algid = encode_sequence(encode_oid(_SHA256_OID), encode_null())
+        message_imprint = encode_sequence(
+            algid, encode_octet_string(digest))
+        return encode_sequence(encode_integer(1), message_imprint)
 
     def _extract_message_imprint_digest(self, req_der: bytes) -> bytes:
-        """Decode the hashedMessage OCTET STRING inside a request built by
-        :meth:`build_timestamp_request` (minimal, short-form DER).
+        """Decode the hashedMessage OCTET STRING inside a TimeStampReq.
 
-        Navigation is by explicit tag+len (not by ``bytes.index`` for the inner
-        OCTET STRING, because the SHA-256 OID 2.16.840.1.101.3.4.2.1 itself
-        contains ``\\x04`` bytes that would otherwise be mis-matched). SEQUENCEs
-        are *descended into* (skip tag+len only); the INTEGER version, OID and
-        NULL are *skipped* entirely.
+        经 DER 单出口按 RFC 3161 schema 解析（规范 DER 门）；旧短形
+        手写导航对长形/畸形裸 IndexError 或误读，现 fail-closed。
         """
         try:
-            at = 2                       # skip outer TimeStampReq SEQUENCE tag+len
-            # INTEGER 1 (version) — skip it entirely.
-            if req_der[at] != 0x02:
-                raise TimestampVerificationError("expected INTEGER version")
-            at += 2 + req_der[at + 1]
-            # MessageImprint SEQUENCE — descend into it.
-            if req_der[at] != 0x30:
-                raise TimestampVerificationError("expected MessageImprint SEQUENCE")
-            at += 2
-            # AlgorithmIdentifier SEQUENCE — descend into it.
-            if req_der[at] != 0x30:
-                raise TimestampVerificationError("expected AlgorithmIdentifier SEQUENCE")
-            at += 2
-            # OID — skip it entirely.
-            if req_der[at] != 0x06:
-                raise TimestampVerificationError("expected OID")
-            at += 2 + req_der[at + 1]
-            # NULL parameters (0x05 0x00) — skip it entirely.
-            if req_der[at] != 0x05:
-                raise TimestampVerificationError("expected NULL parameters")
-            at += 2
-            # hashedMessage OCTET STRING — this is the messageImprint.
-            return _extract_octet_string(req_der, at)
-        except (ValueError, IndexError) as exc:
-            raise TimestampVerificationError(f"cannot decode TimeStampReq: {exc}") from exc
+            parsed = parse_timestamp_request(req_der)
+        except DerError as exc:
+            raise TimestampVerificationError(
+                f"cannot decode TimeStampReq: {exc}") from exc
+        if parsed.hash_algorithm_oid != _SHA256_OID:
+            raise TimestampVerificationError(
+                "messageImprint hashAlgorithm is not SHA-256")
+        return parsed.hashed_message
 
     def parse_response(self, der_bytes: bytes) -> dict:
-        """Best-effort extractor of ``genTime`` from a TimeStampResp DER.
+        """Extractor of ``genTime`` from a TimeStampResp DER.
 
-        A real TimeStampToken is a CMS/PKCS#7 ``SignedData``; full trust
-        validation is implemented in :mod:`rfc3161_cms`. Here we locate the first
-        ``GeneralizedTime`` (tag 0x18) or ``UTCTime`` (tag 0x17) and return it, so
-        the response-parsing path is wired and testable against a fixture. Any
-        malformed input raises :class:`TimestampVerificationError` (fail-closed).
+        经 DER 单出口按 RFC 3161/5652 schema 取 TSTInfo genTime；
+        旧面按字节搜 0x18/0x17 会把证书/签名区字节当 genTime 返回，
+        现结构门 fail-closed：非 token/Resp 一律
+        :class:`TimestampVerificationError`。
         """
-        for tag in (0x18, 0x17):
-            idx = der_bytes.find(bytes([tag]))
-            if idx >= 0:
-                try:
-                    length = der_bytes[idx + 1]
-                    value = der_bytes[idx + 2:idx + 2 + length].decode("ascii")
-                    return {"genTime": value, "time_tag": "GeneralizedTime" if tag == 0x18 else "UTCTime"}
-                except (IndexError, UnicodeDecodeError) as exc:
-                    raise TimestampVerificationError(f"malformed time in response: {exc}") from exc
-        raise TimestampVerificationError("no genTime found in TimeStampResp")
+        token = extract_token_from_response(der_bytes)
+        gen_time = extract_gen_time(token) if token is not None else None
+        if gen_time is None:
+            raise TimestampVerificationError(
+                "no genTime found in TimeStampResp")
+        return {
+            "genTime": gen_time.strftime("%Y%m%d%H%M%SZ"),
+            "time_tag": "GeneralizedTime",
+        }
 
 
 def _self_signed_cert(key: rsa.RSAPrivateKey) -> x509.Certificate:

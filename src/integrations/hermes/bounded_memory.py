@@ -11,48 +11,57 @@ Upstream NOTICE  : none present at repository root at the pinned commit.
 
 What was ported (behaviour, re-implemented for Jarvis; no upstream code
 copied verbatim and no upstream code executed):
-  * two bounded curated stores (agent notes / user profile) with the
+  * bounded curated stores (agent notes / user profile) with the
     upstream default character caps (2200 / 1375);
   * entries serialised with the section-sign delimiter, multiline allowed;
   * add / patch / remove addressed by a short unique substring;
   * a frozen snapshot taken at session start: mid-session writes never
     mutate the snapshot a running session already sees;
-  * writes staged for approval, with the matched entry pinned at staging
-    time so approval applies to exactly what the approver reviewed;
   * a lightweight scan rejecting instruction-injection / exfiltration
     shaped content before it can enter curated memory.
 
-Jarvis adaptations (modification record):
-  * Hermes profile files (MEMORY.md / USER.md under HERMES_HOME) become
-    Jarvis Memory Scopes (global / user / project / agent); agent scope
-    requires employee_id, project scope requires project_id. Names are
-    never relationship keys; only immutable IDs are carried.
-  * No file I/O and no second runtime: this is an in-memory store with
-    render()/parse() serialisation helpers. Persistence, if ever enabled,
-    belongs to the existing Jarvis memory kernel, not a parallel system.
-  * Feature flag JARVIS_HERMES_MEMORY_ENABLED, default OFF. Constructing
-    a store while the flag is off raises HermesMemoryDisabled unless the
-    caller passes enabled=True explicitly (tests / approved wiring).
-    The content scan (scan_memory_content) is wired (feature/f-soak)
-    into the account-memory write/patch responses
-    (src/gateway/account_memory.py) as advisory hermes_memory_finding,
-    still flag-gated default OFF: flag off responses are byte-identical,
-    rollback = unset the env var, and a port error fails open (field
-    absent). The bounded store itself remains unwired (no second
-    memory truth).
+Jarvis adaptations (modification record, core fusion 2026-12-19):
+  * B-11 unique authority: the earlier in-memory ``BoundedMemoryStore``
+    was a second memory truth (no Space, no persistence) and has been
+    DELETED. This module is now the kernel's bounded curated layer:
+    pure bounds/scan/serialisation logic whose only persistence is the
+    memory kernel (``kernel.store`` / ``kernel.recall`` under a
+    ``hermes:curated:`` key, PERSISTENT tier). No file I/O, no parallel
+    store, no double write -- account memory keeps its own boundary and
+    only receives the advisory scan below.
+  * Space isolation is fail-closed: every curated operation requires a
+    non-empty ``space_id``; ``global`` means shared inside that Space,
+    never cross-company, and the global_legacy bucket is never read or
+    written by this layer. Agent/user scope requires ``employee_id``,
+    project scope requires ``project_id`` (immutable IDs, never names).
+  * Feature flag JARVIS_HERMES_MEMORY_ENABLED defaults ON; explicit
+    0/false/no/off is the rollback (curated writes refuse, the
+    account-memory advisory field disappears). The content scan is
+    wired into the account-memory write/patch responses
+    (src/gateway/account_memory.py) as advisory
+    ``hermes_memory_finding``: it never blocks, edits, or quarantines
+    the write, and a port error fails open (field absent). Chat recall
+    injection (src/ai/jarvis.py) renders through
+    :func:`bound_curated_texts`, so injection-shaped legacy entries are
+    dropped from context (data itself is never deleted) and the block
+    is char-bounded.
   * Over-limit writes are rejected with usage figures; nothing is
     silently pruned (Jarvis contract: prune only after approval).
+    Approval staging lives in the existing Jarvis approval flow; this
+    layer applies a write only when its caller (already authorised)
+    invokes it, under the kernel lock so patch/remove read-modify-write
+    is atomic against concurrent curated writes.
 """
 
 from __future__ import annotations
 
-import os
+from src.common.env_parse import env_flag
+
+import contextlib
 import re
-import threading
-import uuid
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from enum import Enum
-from typing import Optional
+from typing import Iterable, Optional
 
 ENABLED_ENV = "JARVIS_HERMES_MEMORY_ENABLED"
 
@@ -60,6 +69,7 @@ ENTRY_DELIMITER = "\n§\n"
 
 # Upstream defaults: agent notes 2200 chars, user profile 1375 chars.
 DEFAULT_CHAR_LIMITS = {"agent": 2200, "global": 2200, "project": 2200, "user": 1375}
+
 
 _THREAT_PATTERNS = (
     re.compile(r"ignore\s+(all\s+)?(previous|prior|above)\s+instructions", re.I),
@@ -70,7 +80,7 @@ _THREAT_PATTERNS = (
 
 
 class HermesMemoryDisabled(RuntimeError):
-    """Raised when the Hermes bounded-memory port is used while its flag is off."""
+    """Raised when the Hermes bounded-memory layer is explicitly disabled."""
 
 
 class MemoryScope(str, Enum):
@@ -81,207 +91,222 @@ class MemoryScope(str, Enum):
 
 
 def memory_enabled() -> bool:
-    return (os.environ.get(ENABLED_ENV) or "").strip().lower() in {"1", "true", "yes", "on"}
+    """Default ON; explicit 0/false/no/off is the rollback."""
+    return env_flag(ENABLED_ENV)
+
+
+def _require_enabled() -> None:
+    if not memory_enabled():
+        raise HermesMemoryDisabled(
+            f"{ENABLED_ENV} is explicitly off; Hermes bounded memory is disabled"
+        )
 
 
 def scan_memory_content(content: str) -> Optional[str]:
-    """Return a rejection reason for injection-shaped content, else None."""
+    """Return a rejection reason for injection-shaped content, else None.
+
+    The reason never echoes the content (credential-leak guard).
+    """
     for pattern in _THREAT_PATTERNS:
         if pattern.search(content):
             return "content matches an instruction-injection / exfiltration pattern"
     return None
 
 
+def parse_curated(text: str) -> list:
+    """Split serialised curated memory back into entries (upstream delimiter)."""
+    if not text or not text.strip():
+        return []
+    return [part.strip() for part in text.split(ENTRY_DELIMITER) if part.strip()]
+
+
+def bound_curated_texts(texts: Iterable[str], *, limit: int = 2200) -> str:
+    """Render texts as one bounded curated block for context injection.
+
+    Injection-shaped entries are dropped from the rendering (the stored
+    data is untouched), duplicates collapse, and whole entries are
+    admitted only while the rendered block stays within ``limit``
+    chars -- never a partial entry, never silent data loss.
+    """
+    admitted: list = []
+    used = 0
+    for text in texts:
+        entry = str(text or "").strip()
+        if not entry or entry in admitted:
+            continue
+        if scan_memory_content(entry):
+            continue
+        extra = len(entry) + (len(ENTRY_DELIMITER) if admitted else 0)
+        if used + extra > limit:
+            continue
+        admitted.append(entry)
+        used += extra
+    return ENTRY_DELIMITER.join(admitted)
+
+
 @dataclass(frozen=True)
-class MemoryEntry:
-    memory_id: str
+class CuratedSnapshot:
+    """Immutable curated view for one Space/scope (frozen-snapshot rule)."""
+
+    space_id: str
     scope: MemoryScope
-    content: str
-    employee_id: Optional[str] = None
-    project_id: Optional[str] = None
-    source_session_id: Optional[str] = None
-    source_request_id: Optional[str] = None
-
-
-@dataclass(frozen=True)
-class PendingWrite:
-    pending_id: str
-    action: str  # add | patch | remove
-    scope: MemoryScope
-    content: Optional[str]
-    old_text: Optional[str]
-    matched_entry: Optional[str]  # pinned at staging time
-    employee_id: Optional[str] = None
-    project_id: Optional[str] = None
-    source_session_id: Optional[str] = None
-    source_request_id: Optional[str] = None
-
-
-@dataclass(frozen=True)
-class FrozenSnapshot:
-    """Immutable view captured at session start (upstream frozen-snapshot rule)."""
-
     entries: tuple
 
-    def render(self, scope: MemoryScope) -> str:
-        return ENTRY_DELIMITER.join(e.content for e in self.entries if e.scope is scope)
-
-
-@dataclass
-class BoundedMemoryStore:
-    """One bounded curated store across Jarvis scopes. Thread-safe."""
-
-    char_limits: dict = field(default_factory=lambda: dict(DEFAULT_CHAR_LIMITS))
-    enabled: Optional[bool] = None
-
-    def __post_init__(self) -> None:
-        if self.enabled is None:
-            self.enabled = memory_enabled()
-        if not self.enabled:
-            raise HermesMemoryDisabled(
-                f"{ENABLED_ENV} is off (default); Hermes bounded memory is not enabled"
-            )
-        self._entries: list = []
-        self._pending: dict = {}
-        self._lock = threading.Lock()
-
-    # -- identity / scope guards -------------------------------------------
-    @staticmethod
-    def _check_scope_ids(scope: MemoryScope, employee_id, project_id) -> None:
-        if scope is MemoryScope.AGENT and not employee_id:
-            raise ValueError("agent scope requires employee_id")
-        if scope is MemoryScope.PROJECT and not project_id:
-            raise ValueError("project scope requires project_id")
-
-    def _visible(self, scope, employee_id, project_id):
-        self._check_scope_ids(scope, employee_id, project_id)
-        out = []
-        for e in self._entries:
-            if e.scope is not scope:
-                continue
-            if scope is MemoryScope.AGENT and e.employee_id != employee_id:
-                continue
-            if scope is MemoryScope.PROJECT and e.project_id != project_id:
-                continue
-            out.append(e)
-        return out
-
-    def usage(self, scope: MemoryScope, employee_id=None, project_id=None) -> dict:
-        entries = self._visible(scope, employee_id, project_id)
-        used = len(ENTRY_DELIMITER.join(e.content for e in entries)) if entries else 0
-        return {"used": used, "limit": self.char_limits[scope.value], "entries": len(entries)}
-
-    def entries(self, scope: MemoryScope, employee_id=None, project_id=None) -> list:
-        with self._lock:
-            return list(self._visible(scope, employee_id, project_id))
-
-    def snapshot(self) -> FrozenSnapshot:
-        with self._lock:
-            return FrozenSnapshot(entries=tuple(self._entries))
-
-    def render(self, scope: MemoryScope, employee_id=None, project_id=None) -> str:
-        return ENTRY_DELIMITER.join(
-            e.content for e in self.entries(scope, employee_id, project_id)
+    def render(self) -> str:
+        return bound_curated_texts(
+            self.entries,
+            limit=DEFAULT_CHAR_LIMITS[self.scope.value],
         )
 
-    @staticmethod
-    def parse(text: str) -> list:
-        """Split serialised curated memory back into entries (upstream delimiter)."""
-        if not text.strip():
-            return []
-        return [part.strip() for part in text.split(ENTRY_DELIMITER) if part.strip()]
 
-    # -- staging (approval gate) -------------------------------------------
-    def _resolve_unique(self, scope, old_text, employee_id, project_id) -> MemoryEntry:
-        matches = [e for e in self._visible(scope, employee_id, project_id) if old_text in e.content]
-        if not matches:
-            raise ValueError(f"no entry in scope {scope.value} matches old_text")
-        if len(matches) > 1:
-            raise ValueError("old_text matches multiple entries; use a longer unique substring")
-        return matches[0]
+# -- kernel-backed curated layer ------------------------------------------
+def _check_space_scope(space_id, scope, employee_id, project_id) -> str:
+    space = str(space_id or "").strip()
+    if not space:
+        raise ValueError(
+            "space_id is required for curated memory (fail-closed: "
+            "the global_legacy bucket is never used here)"
+        )
+    if scope in (MemoryScope.AGENT, MemoryScope.USER) and not employee_id:
+        raise ValueError(f"{scope.value} scope requires employee_id")
+    if scope is MemoryScope.PROJECT and not project_id:
+        raise ValueError("project scope requires project_id")
+    return space
 
-    def stage(self, action, scope, content=None, old_text=None,
-              employee_id=None, project_id=None,
-              source_session_id=None, source_request_id=None) -> PendingWrite:
-        """Stage a write for approval. Nothing becomes active here."""
-        if action not in {"add", "patch", "remove"}:
-            raise ValueError(f"unknown action {action!r}")
-        self._check_scope_ids(scope, employee_id, project_id)
-        if action in {"add", "patch"}:
-            if not content or not content.strip():
-                raise ValueError(f"content is required for {action!r}")
-            reason = scan_memory_content(content)
-            if reason:
-                raise ValueError(f"rejected: {reason}")
-        with self._lock:
-            matched = None
-            if action in {"patch", "remove"}:
-                if not old_text:
-                    raise ValueError(f"old_text is required for {action!r}")
-                matched = self._resolve_unique(scope, old_text, employee_id, project_id).content
-            if action == "add":
-                visible = self._visible(scope, employee_id, project_id)
-                if any(e.content == content.strip() for e in visible):
-                    raise ValueError("duplicate entry")
-                projected = self.usage(scope, employee_id, project_id)["used"]
-                projected += len(content.strip()) + (len(ENTRY_DELIMITER) if visible else 0)
-                limit = self.char_limits[scope.value]
-                if projected > limit:
-                    raise ValueError(
-                        f"over limit: {projected}/{limit} chars; "
-                        "prune existing entries (with approval) instead of silent truncation"
-                    )
-            pending = PendingWrite(
-                pending_id=uuid.uuid4().hex, action=action, scope=scope,
-                content=content.strip() if content else None, old_text=old_text,
-                matched_entry=matched, employee_id=employee_id, project_id=project_id,
-                source_session_id=source_session_id, source_request_id=source_request_id,
-            )
-            self._pending[pending.pending_id] = pending
-            return pending
 
-    def approve(self, pending_id: str) -> Optional[MemoryEntry]:
-        """Apply a staged write. Refuses if the pinned entry changed meanwhile."""
-        with self._lock:
-            pending = self._pending.pop(pending_id, None)
-            if pending is None:
-                raise ValueError("unknown or already-resolved pending_id")
-            if pending.action == "add":
-                entry = MemoryEntry(
-                    memory_id=uuid.uuid4().hex, scope=pending.scope,
-                    content=pending.content, employee_id=pending.employee_id,
-                    project_id=pending.project_id,
-                    source_session_id=pending.source_session_id,
-                    source_request_id=pending.source_request_id,
-                )
-                self._entries.append(entry)
-                return entry
-            current = self._resolve_unique(
-                pending.scope, pending.old_text, pending.employee_id, pending.project_id
-            )
-            if current.content != pending.matched_entry:
-                raise ValueError("matched entry changed since staging; re-stage for approval")
-            idx = self._entries.index(current)
-            if pending.action == "remove":
-                del self._entries[idx]
-                return None
-            patched = MemoryEntry(
-                memory_id=current.memory_id, scope=current.scope,
-                content=current.content.replace(pending.old_text, pending.content, 1),
-                employee_id=current.employee_id, project_id=current.project_id,
-                source_session_id=pending.source_session_id,
-                source_request_id=pending.source_request_id,
-            )
-            if len(patched.content) > self.char_limits[pending.scope.value]:
-                raise ValueError("patched entry would exceed the scope char limit")
-            self._entries[idx] = patched
-            return patched
+def curated_key(scope: MemoryScope, employee_id=None, project_id=None) -> str:
+    owner = employee_id or project_id or "-"
+    return f"hermes:curated:{scope.value}:{owner}"
 
-    def reject(self, pending_id: str) -> None:
-        with self._lock:
-            if self._pending.pop(pending_id, None) is None:
-                raise ValueError("unknown or already-resolved pending_id")
 
-    def pending(self) -> list:
-        with self._lock:
-            return list(self._pending.values())
+def _kernel_lock(kernel):
+    lock = getattr(kernel, "_lock", None)
+    return lock if lock is not None else contextlib.nullcontext()
+
+
+def _read_entries(kernel, space, scope, employee_id, project_id) -> list:
+    entry = kernel.recall(
+        curated_key(scope, employee_id, project_id), space_id=space
+    )
+    if entry is None:
+        return []
+    value = getattr(entry, "value", "")
+    return parse_curated(value if isinstance(value, str) else "")
+
+
+def _write_entries(kernel, space, scope, employee_id, project_id, entries) -> None:
+    from src.kernels.memory import MemoryTier
+
+    kernel.store(
+        curated_key(scope, employee_id, project_id),
+        ENTRY_DELIMITER.join(entries),
+        tier=MemoryTier.PERSISTENT,
+        tags={"hermes_curated"},
+        space_id=space,
+    )
+
+
+def _limit(scope, char_limits) -> int:
+    limits = char_limits or DEFAULT_CHAR_LIMITS
+    return int(limits[scope.value])
+
+
+def _check_bound(entries, scope, char_limits) -> None:
+    used = len(ENTRY_DELIMITER.join(entries)) if entries else 0
+    limit = _limit(scope, char_limits)
+    if used > limit:
+        raise ValueError(
+            f"over limit: {used}/{limit} chars; "
+            "prune existing entries (with approval) instead of silent truncation"
+        )
+
+
+def curated_entries(kernel, *, space_id, scope, employee_id=None,
+                    project_id=None) -> tuple:
+    space = _check_space_scope(space_id, scope, employee_id, project_id)
+    with _kernel_lock(kernel):
+        return tuple(_read_entries(kernel, space, scope, employee_id, project_id))
+
+
+def curated_snapshot(kernel, *, space_id, scope, employee_id=None,
+                     project_id=None) -> CuratedSnapshot:
+    space = _check_space_scope(space_id, scope, employee_id, project_id)
+    return CuratedSnapshot(
+        space_id=space,
+        scope=scope,
+        entries=curated_entries(
+            kernel, space_id=space, scope=scope,
+            employee_id=employee_id, project_id=project_id,
+        ),
+    )
+
+
+def curated_render(kernel, *, space_id, scope, employee_id=None,
+                   project_id=None) -> str:
+    """Bounded, scan-filtered rendering (legacy injection never renders)."""
+    return curated_snapshot(
+        kernel, space_id=space_id, scope=scope,
+        employee_id=employee_id, project_id=project_id,
+    ).render()
+
+
+def curated_add(kernel, *, space_id, scope, content, employee_id=None,
+                project_id=None, char_limits=None) -> tuple:
+    _require_enabled()
+    space = _check_space_scope(space_id, scope, employee_id, project_id)
+    entry = str(content or "").strip()
+    if not entry:
+        raise ValueError("content is required for curated add")
+    reason = scan_memory_content(entry)
+    if reason:
+        raise ValueError(f"rejected: {reason}")
+    with _kernel_lock(kernel):
+        entries = _read_entries(kernel, space, scope, employee_id, project_id)
+        if entry in entries:
+            raise ValueError("duplicate entry")
+        entries.append(entry)
+        _check_bound(entries, scope, char_limits)
+        _write_entries(kernel, space, scope, employee_id, project_id, entries)
+        return tuple(entries)
+
+
+def _resolve_unique(entries, scope, old_text) -> int:
+    matches = [i for i, e in enumerate(entries) if old_text in e]
+    if not matches:
+        raise ValueError(f"no entry in scope {scope.value} matches old_text")
+    if len(matches) > 1:
+        raise ValueError(
+            "old_text matches multiple entries; use a longer unique substring"
+        )
+    return matches[0]
+
+
+def curated_patch(kernel, *, space_id, scope, old_text, content,
+                  employee_id=None, project_id=None, char_limits=None) -> tuple:
+    _require_enabled()
+    space = _check_space_scope(space_id, scope, employee_id, project_id)
+    replacement = str(content or "").strip()
+    if not replacement:
+        raise ValueError("content is required for curated patch")
+    reason = scan_memory_content(replacement)
+    if reason:
+        raise ValueError(f"rejected: {reason}")
+    with _kernel_lock(kernel):
+        entries = _read_entries(kernel, space, scope, employee_id, project_id)
+        idx = _resolve_unique(entries, scope, old_text)
+        entries[idx] = entries[idx].replace(old_text, replacement, 1)
+        _check_bound(entries, scope, char_limits)
+        _write_entries(kernel, space, scope, employee_id, project_id, entries)
+        return tuple(entries)
+
+
+def curated_remove(kernel, *, space_id, scope, old_text, employee_id=None,
+                   project_id=None) -> tuple:
+    _require_enabled()
+    space = _check_space_scope(space_id, scope, employee_id, project_id)
+    with _kernel_lock(kernel):
+        entries = _read_entries(kernel, space, scope, employee_id, project_id)
+        idx = _resolve_unique(entries, scope, old_text)
+        del entries[idx]
+        _write_entries(kernel, space, scope, employee_id, project_id, entries)
+        return tuple(entries)

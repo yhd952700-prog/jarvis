@@ -34,9 +34,9 @@ def test_live_load_model_hub_refreshes_banner():
     # 加载后已有全局默认模型即清掉未连接横幅，横幅不得陈旧。
     body = INDEX.split("function mhSyncLive(){", 1)[1].split(
         "function mhDiscoverSaved", 1)[0]
-    assert "getGlobalDefault" in body  # 真读后端全局默认，非本地猜测
+    assert "loadModelHub(curSpaceId())" in body  # 单通道真读后端全局默认+备用，非本地猜测
     assert "liveBannerText" in body
-    assert "globalDefault" in body and "globalDefault.model" in body
+    assert "d.globalDefault" in body and "gd.model" in body
     assert "尚未连接模型" in body  # 与启动横幅文案一致才清
     assert 'liveBanner("","",false)' in body  # 清横幅而非改写假状态
 

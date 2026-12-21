@@ -14,6 +14,16 @@
 聊天接入：开关关时聊天原样走老路；开关开且用户没显式指定模型时，
 ``chat.py`` 用这里的 pick——但只在 picked 模型是该账号可见的已配模型时
 才生效，否则原样回落（见 ``chat._assistant_for``）。
+
+双引擎唯一权威（第七十批 A）：选型判定（pinned→hard、light 选最便宜
+已定价/全未定价选首个、hard 用默认不降级、默认参照回落最贵已定价、
+节省估算与未知价永不报 0、空候选判定）只在 TS 核心
+``sidecar/src/model-pick.ts``（IPC ``model.pick``），本模块的 Python
+判定已删除、只剩适配：用户文本、难度分级（``grade_turn`` 关键词）、
+token 估算、候选发现、模型配置中心与 model id/name 留 Python 单一
+真相，只送难度枚举 / token 数 / 价格转换事实进 IPC，用户文本、
+model id/name、路径、密钥不进。核心不可用 fail-closed 抛错，
+不编造选型结论（聊天调用方的既有回落不在本模块）。
 """
 
 from __future__ import annotations
@@ -27,7 +37,8 @@ from typing import Any, Dict, List, Optional
 
 from src.ai.context_budget import estimate_tokens
 from src.ai.cost_routing import grade_turn
-from src.common.data_paths import resolve_store_path
+from src.common.data_paths import workspace_store_path
+from src.models.registry import registry_price_per_1k as _registry_price
 
 logger = logging.getLogger(__name__)
 
@@ -40,14 +51,7 @@ ASSUMED_OUTPUT_TOKENS = 256
 
 
 def default_settings_path() -> str:
-    repo_root = os.path.dirname(
-        os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    )
-    return resolve_store_path(
-        _FILENAME,
-        os.path.join(repo_root, f".{_FILENAME}"),
-        workspace=True,
-    )
+    return workspace_store_path(_FILENAME)
 
 
 def get_auto_pick_settings(path: Optional[str] = None) -> Dict[str, Any]:
@@ -95,25 +99,6 @@ def auto_pick_enabled(path: Optional[str] = None) -> bool:
 
 
 # ─── 候选发现 ────────────────────────────────────────────────
-
-
-def _registry_price(model_name: Optional[str]) -> Optional[float]:
-    """模型注册表里的每 1K token 估算价（与用量账本同一个价格源）。
-
-    未定价/注册表不可用返回 None——调用方必须按「价格未知」处理，
-    绝不拿 0 元当便宜（与 ``model_router._registry_price`` 同口径）。
-    """
-    if not model_name:
-        return None
-    try:
-        from src.models.registry import get_model_registry
-
-        metadata = get_model_registry().get_model(str(model_name))
-        if metadata is None:
-            return None
-        return float(metadata.estimated_cost_per_1k)
-    except Exception:  # noqa: BLE001 - 注册表故障按未定价处理
-        return None
 
 
 def _discover_candidates() -> List[Dict[str, Any]]:
@@ -196,10 +181,78 @@ def _discover_default(candidates: List[Dict[str, Any]]) -> Optional[Dict[str, An
             }
     except Exception:  # noqa: BLE001 - 配置中心故障时退回最贵一档
         logger.warning("auto_pick: default model lookup failed", exc_info=True)
-    priced = [c for c in candidates if c.get("price_per_1k_tokens") is not None]
-    if priced:
-        return dict(max(priced, key=lambda c: float(c["price_per_1k_tokens"])))
-    return dict(candidates[0]) if candidates else None
+    # 回落判定（最贵已定价 / 首个 / 无）是 TS 核心的；这里只送
+    # 价格事实、按返回下标取回候选本体（id/name 不进 IPC）。
+    verdict = _pick_call(
+        "reference",
+        {"candidates": [_price_fact(c) for c in candidates]},
+    )
+    _pick_raise(verdict)
+    index = verdict.get("reference_index")
+    return dict(candidates[index]) if index is not None else None
+
+
+# ─── 双引擎适配（形状转换 only，判定在 TS 核心） ─────────────
+
+
+def _price_fact(candidate: Any) -> dict[str, Any]:
+    """候选价格 → typed fact：present / float() 转换结果。
+
+    非 dict 候选编码为 get_error，由 TS 在与旧 priced 列表推导
+    相同的扫描点判定；model id/name 永不进 fact。
+    """
+    try:
+        price = candidate.get("price_per_1k_tokens")
+    except AttributeError:
+        return {"present": True, "error": "AttributeError",
+                "kind": "finite", "value": None, "get_error": True}
+    if price is None:
+        return {"present": False, "error": None,
+                "kind": "finite", "value": None, "get_error": False}
+    try:
+        value = float(price)
+    except Exception as exc:  # noqa: BLE001 - error name is the fact
+        return {"present": True, "error": type(exc).__name__,
+                "kind": "finite", "value": None, "get_error": False}
+    if value != value:
+        kind, num = "nan", None
+    elif value in (float("inf"), float("-inf")):
+        kind, num = ("inf" if value > 0 else "-inf"), None
+    else:
+        kind, num = "finite", value
+    return {"present": True, "error": None,
+            "kind": kind, "value": num, "get_error": False}
+
+
+def _pick_call(method: str, facts: dict[str, Any]) -> dict[str, Any]:
+    from src.dual_engine.model_pick import GLOBAL_SPACE, default_client
+
+    return default_client().call(method, GLOBAL_SPACE, facts)
+
+
+def _pick_raise(verdict: dict[str, Any]) -> None:
+    error = verdict.get("error")
+    if error:
+        raise {"ValueError": ValueError, "TypeError": TypeError,
+               "OverflowError": OverflowError,
+               "AttributeError": AttributeError}.get(
+                   error, ValueError)(
+                       f"model pick conversion failed: {error}")
+
+
+def _savings_value(fact: dict[str, Any] | None) -> float | None:
+    if fact is None:
+        return None
+    kind = fact.get("kind")
+    if kind == "nan":
+        return float("nan")
+    if kind == "inf":
+        return float("inf")
+    if kind == "-inf":
+        return float("-inf")
+    if fact.get("neg_zero"):
+        return -0.0
+    return float(fact.get("value") or 0.0)
 
 
 # ─── 主入口 ──────────────────────────────────────────────────
@@ -225,15 +278,20 @@ def pick_model(
     combined = text + ("\n" + str(context) if context else "")
     estimated_tokens = estimate_tokens(combined) + ASSUMED_OUTPUT_TOKENS
     difficulty = grade_turn(message=text, context_tokens=estimate_tokens(combined))
-    if difficulty == "pinned":  # grade_turn 显式模型分支；这里从不显式指定
-        difficulty = "hard"
 
     pool = list(candidates) if candidates is not None else _discover_candidates()
     if not pool:
+        verdict = _pick_call("pick", {
+            "difficulty": difficulty,
+            "estimated_tokens": estimated_tokens,
+            "candidates": [],
+            "reference": None,
+        })
+        _pick_raise(verdict)
         return {
             "model_id": None,
             "model_name": None,
-            "difficulty": difficulty,
+            "difficulty": verdict["difficulty"],
             "reason": "没有可用的模型（模型配置中心为空，静态目录也读不到），无法自动选模型。",
             "estimated_savings_usd": None,
             "estimated_tokens": estimated_tokens,
@@ -246,57 +304,56 @@ def pick_model(
         if default_model is not None
         else _discover_default(pool)
     )
+    verdict = _pick_call("pick", {
+        "difficulty": difficulty,
+        "estimated_tokens": estimated_tokens,
+        "candidates": [_price_fact(c) for c in pool],
+        "reference": _price_fact(reference) if reference is not None else None,
+    })
+    if verdict.get("error_stage") != "savings":
+        _pick_raise(verdict)
     if reference is None:
-        reference = dict(pool[0])
-
-    if difficulty == "light":
-        priced = [
-            c for c in pool if c.get("price_per_1k_tokens") is not None
-        ]
-        if priced:
-            picked = dict(min(priced, key=lambda c: float(c["price_per_1k_tokens"])))
-            reason = (
-                "任务较轻（light：短问候/翻译改写/摘要类），"
-                f"选用最便宜的可用模型 {picked['model_name']}。"
-            )
-        else:
-            picked = dict(pool[0])
-            reason = (
-                "任务较轻（light），但全部候选模型都未定价，"
-                f"无法按价格挑便宜的，先用第一个可用模型 {picked['model_name']}。"
-            )
+        reference = dict(pool[verdict["reference_index"]])
+    picked = (
+        reference if verdict["picked_is_reference"]
+        else pool[verdict["picked_index"]]
+    )
+    reason_kind = verdict["reason_kind"]
+    if reason_kind == "light_cheapest":
+        reason = (
+            "任务较轻（light：短问候/翻译改写/摘要类），"
+            f"选用最便宜的可用模型 {picked['model_name']}。"
+        )
+    elif reason_kind == "light_unpriced":
+        reason = (
+            "任务较轻（light），但全部候选模型都未定价，"
+            f"无法按价格挑便宜的，先用第一个可用模型 {picked['model_name']}。"
+        )
     else:
-        picked = dict(reference)
         reason = (
             "任务较重（hard），用默认/最强模型 "
             f"{picked['model_name']}，不降级。"
         )
-
-    ref_price = reference.get("price_per_1k_tokens")
-    picked_price = picked.get("price_per_1k_tokens")
-    if ref_price is None or picked_price is None:
-        missing = (
-            "默认模型" if ref_price is None else "选中模型"
-        )
-        savings = None
-        price_known = False
-        note = f"未知价：{missing}暂无价格，节省算不出来（不是 0 元，也不是免费）。"
+    # Savings-stage conversion errors raise after the
+    # reason renders, matching the old evaluation order.
+    _pick_raise(verdict)
+    note_kind = verdict["note_kind"]
+    if note_kind == "missing_reference":
+        note = "未知价：默认模型暂无价格，节省算不出来（不是 0 元，也不是免费）。"
+    elif note_kind == "missing_picked":
+        note = "未知价：选中模型暂无价格，节省算不出来（不是 0 元，也不是免费）。"
     else:
-        savings = round(
-            (float(ref_price) - float(picked_price)) * estimated_tokens / 1000.0, 6
-        )
-        price_known = True
         note = ""
     return {
         "model_id": picked.get("model_id"),
         "model_name": picked.get("model_name"),
-        "difficulty": difficulty,
+        "difficulty": verdict["difficulty"],
         "reason": reason,
-        "estimated_savings_usd": savings,
+        "estimated_savings_usd": _savings_value(verdict.get("savings")),
         "estimated_tokens": estimated_tokens,
         "reference_model_id": reference.get("model_id"),
         "reference_model_name": reference.get("model_name"),
-        "price_known": price_known,
+        "price_known": verdict["price_known"],
         "note": note,
     }
 

@@ -92,21 +92,21 @@ def _payload(**overrides):
 
 class TestAccessControl:
     def test_read_requires_auth(self, client):
-        assert client.get("/v1/models").status_code == 401
+        assert client.get("/api/v2/model-hub/catalog").status_code == 401
 
     def test_reader_can_list_but_not_write(self, client, reader_headers):
-        assert client.get("/v1/models", headers=reader_headers).status_code == 200
-        response = client.post("/v1/models", json=_payload(), headers=reader_headers)
+        assert client.get("/api/v2/model-hub/catalog", headers=reader_headers).status_code == 200
+        response = client.post("/api/v2/model-hub/catalog", json=_payload(), headers=reader_headers)
         assert response.status_code == 403
         # 定稿契约：权限拒绝一律中性文案，不泄露角色/层级信息。
         assert response.json()["detail"] == "无权执行该操作"
 
     def test_admin_role_can_create(self, client, admin_headers):
-        response = client.post("/v1/models", json=_payload(), headers=admin_headers)
+        response = client.post("/api/v2/model-hub/catalog", json=_payload(), headers=admin_headers)
         assert response.status_code == 200, response.text
 
     def test_l0_scope_also_counts_as_admin(self, client, l0_headers):
-        response = client.post("/v1/models", json=_payload(), headers=l0_headers)
+        response = client.post("/api/v2/model-hub/catalog", json=_payload(), headers=l0_headers)
         assert response.status_code == 200, response.text
 
     def test_anonymous_cannot_read_model_detail(self, client, admin_headers):
@@ -116,15 +116,15 @@ class TestAccessControl:
         还能跨归属读别人的模型；登录后的可见性规则保持不变。
         """
         created = client.post(
-            "/v1/models", json=_payload(api_key="sk-anon-123456"), headers=admin_headers
+            "/api/v2/model-hub/catalog", json=_payload(api_key="sk-anon-123456"), headers=admin_headers
         ).json()
 
-        anonymous = client.get(f"/v1/models/{created['id']}")
+        anonymous = client.get(f"/api/v2/model-hub/catalog/{created['id']}")
         assert anonymous.status_code == 401, anonymous.text
         assert "sk-anon" not in anonymous.text
         assert "owner" not in anonymous.text
 
-        authed = client.get(f"/v1/models/{created['id']}", headers=admin_headers)
+        authed = client.get(f"/api/v2/model-hub/catalog/{created['id']}", headers=admin_headers)
         assert authed.status_code == 200, authed.text
         body = authed.json()
         assert body["owner_principal"] == created["owner_principal"]
@@ -137,11 +137,11 @@ class TestCrudAndMasking:
 
     def test_list_never_returns_the_key(self, client, admin_headers):
         created = client.post(
-            "/v1/models", json=_payload(api_key=self.secret), headers=admin_headers
+            "/api/v2/model-hub/catalog", json=_payload(api_key=self.secret), headers=admin_headers
         ).json()
         assert created["api_key_masked"] == "sk-c…mnop"
         assert created["api_key_set"] is True
-        body = client.get("/v1/models", headers=admin_headers).text
+        body = client.get("/api/v2/model-hub/catalog", headers=admin_headers).text
         assert self.secret not in body
         assert "enc:v1:" not in body
         assert json.loads(body)["default_id"] == created["id"]
@@ -151,7 +151,7 @@ class TestCrudAndMasking:
     ):
         """provider=openai 只是协议适配器；base_url 指向 DeepSeek 时厂商是 DeepSeek。"""
         created = client.post(
-            "/v1/models",
+            "/api/v2/model-hub/catalog",
             json=_payload(
                 name="deepseek",
                 provider="openai",
@@ -167,7 +167,7 @@ class TestCrudAndMasking:
         assert created["provider_display_name"] == "DeepSeek"
         assert created["display_status"].startswith("DeepSeek")
 
-        listed = client.get("/v1/models", headers=admin_headers).json()["models"][0]
+        listed = client.get("/api/v2/model-hub/catalog", headers=admin_headers).json()["models"][0]
         assert listed["vendor"] == "deepseek"
 
         # 路由行为不变：仍然按 provider=openai 构造 OpenAI 兼容适配器，端点不变。
@@ -183,7 +183,7 @@ class TestCrudAndMasking:
         from src.ai.model_config import get_model_config_store
 
         created = client.post(
-            "/v1/models", json=_payload(api_key=self.secret), headers=admin_headers
+            "/api/v2/model-hub/catalog", json=_payload(api_key=self.secret), headers=admin_headers
         ).json()
         store = get_model_config_store()
         row = store._connect().execute(
@@ -194,10 +194,10 @@ class TestCrudAndMasking:
 
     def test_update_without_key_keeps_the_existing_one(self, client, admin_headers):
         created = client.post(
-            "/v1/models", json=_payload(api_key=self.secret), headers=admin_headers
+            "/api/v2/model-hub/catalog", json=_payload(api_key=self.secret), headers=admin_headers
         ).json()
         updated = client.put(
-            f"/v1/models/{created['id']}",
+            f"/api/v2/model-hub/catalog/{created['id']}",
             json={"model": "changed-model"},
             headers=admin_headers,
         ).json()
@@ -206,47 +206,47 @@ class TestCrudAndMasking:
         assert self.secret not in json.dumps(updated)
 
     def test_duplicate_name_returns_409(self, client, admin_headers):
-        client.post("/v1/models", json=_payload(), headers=admin_headers)
-        response = client.post("/v1/models", json=_payload(), headers=admin_headers)
+        client.post("/api/v2/model-hub/catalog", json=_payload(), headers=admin_headers)
+        response = client.post("/api/v2/model-hub/catalog", json=_payload(), headers=admin_headers)
         assert response.status_code == 409
 
     def test_unknown_model_returns_404(self, client, admin_headers):
         assert (
-            client.put("/v1/models/not-there", json={"model": "x"}, headers=admin_headers).status_code
+            client.put("/api/v2/model-hub/catalog/not-there", json={"model": "x"}, headers=admin_headers).status_code
             == 404
         )
 
     def test_set_default_and_delete_promotes_remaining(self, client, admin_headers):
         first = client.post(
-            "/v1/models", json=_payload(name="first"), headers=admin_headers
+            "/api/v2/model-hub/catalog", json=_payload(name="first"), headers=admin_headers
         ).json()
         second = client.post(
-            "/v1/models", json=_payload(name="second"), headers=admin_headers
+            "/api/v2/model-hub/catalog", json=_payload(name="second"), headers=admin_headers
         ).json()
         # 未测试通过的模型不允许设为默认：后端必须拒绝并给中文提示。
         refused = client.post(
-            f"/v1/models/{second['id']}/default", headers=admin_headers
+            f"/api/v2/model-hub/catalog/{second['id']}/default", headers=admin_headers
         )
         assert refused.status_code == 409
         assert "测试连接" in refused.json()["detail"]
         # 「测试连接」通过后落库 verified，才允许设为默认。
-        probe = client.post(f"/v1/models/{second['id']}/test", headers=admin_headers)
+        probe = client.post(f"/api/v2/model-hub/catalog/{second['id']}/test", headers=admin_headers)
         assert probe.status_code == 200, probe.text
         assert probe.json()["ok"] is True, probe.text
         assert client.post(
-            f"/v1/models/{second['id']}/default", headers=admin_headers
+            f"/api/v2/model-hub/catalog/{second['id']}/default", headers=admin_headers
         ).json()["is_default"] is True
-        deleted = client.delete(f"/v1/models/{second['id']}", headers=admin_headers).json()
+        deleted = client.delete(f"/api/v2/model-hub/catalog/{second['id']}", headers=admin_headers).json()
         assert deleted["default_id"] == first["id"]
-        assert client.get("/v1/models", headers=admin_headers).json()["default_id"] == first["id"]
+        assert client.get("/api/v2/model-hub/catalog", headers=admin_headers).json()["default_id"] == first["id"]
 
     def test_delete_unknown_is_404(self, client, admin_headers):
-        assert client.delete("/v1/models/nope", headers=admin_headers).status_code == 404
+        assert client.delete("/api/v2/model-hub/catalog/nope", headers=admin_headers).status_code == 404
 
     def test_arbitrary_openai_compatible_model_is_accepted(self, client, admin_headers):
         """任意 OpenAI 兼容模型：模型名不做白名单，端点由用户填写。"""
         created = client.post(
-            "/v1/models",
+            "/api/v2/model-hub/catalog",
             json=_payload(
                 name="my-private-model",
                 provider="openai",
@@ -268,7 +268,7 @@ class TestCrudAndMasking:
         from src.ai.model_config import get_model_config_store
 
         created = client.post(
-            "/v1/models",
+            "/api/v2/model-hub/catalog",
             json=_payload(
                 name="masked-api",
                 provider="openai",
@@ -282,7 +282,7 @@ class TestCrudAndMasking:
         assert masked and masked != "sk-real-secret-123456"
 
         updated = client.put(
-            f"/v1/models/{created['id']}",
+            f"/api/v2/model-hub/catalog/{created['id']}",
             json={"api_key": masked, "name": "masked-api-renamed"},
             headers=admin_headers,
         )
@@ -304,7 +304,7 @@ class TestCrudAndMasking:
             ("localai", "http://localhost:8080/v1"),
         ):
             created = client.post(
-                "/v1/models",
+                "/api/v2/model-hub/catalog",
                 json=_payload(
                     name=f"loopback-{name}",
                     provider="openai",
@@ -321,7 +321,7 @@ class TestCrudAndMasking:
 
 class TestPresets:
     def test_presets_include_custom_openai_compatible_entry(self, client, reader_headers):
-        response = client.get("/v1/models/presets", headers=reader_headers)
+        response = client.get("/api/v2/model-hub/presets", headers=reader_headers)
         assert response.status_code == 200, response.text
         presets = {p["id"]: p for p in response.json()["presets"]}
         assert "openai_compatible" in presets
@@ -341,7 +341,7 @@ class TestPresets:
         方舟的模型名是推理接入点 ID（``ep-…``），预设里留空但必须带提示，
         不能让用户以为是模型显示名。MiniMax 路径形态尚未实测，宁可不给。
         """
-        response = client.get("/v1/models/presets", headers=reader_headers)
+        response = client.get("/api/v2/model-hub/presets", headers=reader_headers)
         assert response.status_code == 200, response.text
         presets = {p["id"]: p for p in response.json()["presets"]}
 
@@ -388,7 +388,7 @@ def test_probe_hint_for_endpoint_not_found_is_vendor_aware():
 class TestConnectionProbe:
     def test_mock_provider_probe_succeeds(self, client, admin_headers):
         result = client.post(
-            "/v1/models/test",
+            "/api/v2/model-hub/catalog/test",
             json={"provider": "mock", "model": "mock-model", "timeout": 5},
             headers=admin_headers,
         ).json()
@@ -397,7 +397,7 @@ class TestConnectionProbe:
     def test_key_with_surrounding_spaces_is_trimmed_before_probe(self, client, admin_headers):
         """带首尾空格的 Key 不能再让请求"坏在请求头"上：测试连接前统一 strip。"""
         result = client.post(
-            "/v1/models/test",
+            "/api/v2/model-hub/catalog/test",
             json={
                 "provider": "mock",
                 "model": "mock-model",
@@ -411,7 +411,7 @@ class TestConnectionProbe:
 
     def test_key_with_interior_newline_is_refused_with_chinese_hint(self, client, admin_headers):
         result = client.post(
-            "/v1/models/test",
+            "/api/v2/model-hub/catalog/test",
             json={
                 "provider": "mock",
                 "model": "mock-model",
@@ -425,7 +425,7 @@ class TestConnectionProbe:
 
     def test_overlong_key_is_refused(self, client, admin_headers):
         result = client.post(
-            "/v1/models/test",
+            "/api/v2/model-hub/catalog/test",
             json={
                 "provider": "mock",
                 "model": "mock-model",
@@ -440,7 +440,7 @@ class TestConnectionProbe:
     def test_loopback_base_url_passes_the_policy_gate(self, client, admin_headers):
         """回环地址不再按 SSRF 拒绝：探测如实返回"连不上"，而不是 400。"""
         result = client.post(
-            "/v1/models/test",
+            "/api/v2/model-hub/catalog/test",
             json={
                 "provider": "ollama",
                 "model": "qwen2.5:3b",
@@ -455,7 +455,7 @@ class TestConnectionProbe:
 
     def test_non_http_scheme_is_rejected(self, client, admin_headers):
         result = client.post(
-            "/v1/models/test",
+            "/api/v2/model-hub/catalog/test",
             json={
                 "provider": "ollama",
                 "model": "qwen2.5:3b",
@@ -470,21 +470,21 @@ class TestConnectionProbe:
     def test_saved_model_probe_uses_stored_key_but_never_returns_it(self, client, admin_headers):
         secret = "sk-probe-saved-1234567890"
         created = client.post(
-            "/v1/models", json=_payload(api_key=secret), headers=admin_headers
+            "/api/v2/model-hub/catalog", json=_payload(api_key=secret), headers=admin_headers
         ).json()
         result = client.post(
-            f"/v1/models/{created['id']}/test", headers=admin_headers
+            f"/api/v2/model-hub/catalog/{created['id']}/test", headers=admin_headers
         ).json()
         assert result["ok"] is True
         assert secret not in json.dumps(result)
 
     def test_disabled_model_probe_is_404(self, client, admin_headers):
-        created = client.post("/v1/models", json=_payload(), headers=admin_headers).json()
+        created = client.post("/api/v2/model-hub/catalog", json=_payload(), headers=admin_headers).json()
         client.put(
-            f"/v1/models/{created['id']}", json={"enabled": False}, headers=admin_headers
+            f"/api/v2/model-hub/catalog/{created['id']}", json={"enabled": False}, headers=admin_headers
         )
         assert client.post(
-            f"/v1/models/{created['id']}/test", headers=admin_headers
+            f"/api/v2/model-hub/catalog/{created['id']}/test", headers=admin_headers
         ).status_code == 404
 
     @pytest.mark.parametrize(
@@ -564,7 +564,7 @@ class TestConnectionProbe:
         monkeypatch.setenv("OLLAMA_BASE_URL", "http://10.0.0.5:11434")
 
         probed = client.post(
-            "/v1/models/test",
+            "/api/v2/model-hub/catalog/test",
             json={
                 "provider": provider,
                 "model": "some-model",
@@ -579,7 +579,7 @@ class TestConnectionProbe:
 
         # 保存路径同样收紧，不是只挡"测试连接"。
         saved = client.post(
-            "/v1/models",
+            "/api/v2/model-hub/catalog",
             json=_payload(
                 name=f"private-{provider}",
                 provider=provider,
@@ -846,7 +846,7 @@ class TestModelDiscovery:
             ),
         )
         response = client.post(
-            "/v1/models/discover",
+            "/api/v2/model-hub/catalog/discover",
             json={
                 "provider": "openai",
                 "base_url": "http://127.0.0.1:1234/v1",
@@ -868,7 +868,7 @@ class TestModelDiscovery:
             _FakeUpstreamResponse(200, {"models": [{"name": "qwen2.5:3b"}, {"name": "llava:7b"}]}),
         )
         response = client.post(
-            "/v1/models/discover",
+            "/api/v2/model-hub/catalog/discover",
             json={"provider": "ollama", "base_url": "http://127.0.0.1:11434"},
             headers=admin_headers,
         )
@@ -885,7 +885,7 @@ class TestModelDiscovery:
             ),
         )
         body = client.post(
-            "/v1/models/discover",
+            "/api/v2/model-hub/catalog/discover",
             json={
                 "provider": "anthropic",
                 "base_url": "https://api.anthropic.com/v1",
@@ -913,7 +913,7 @@ class TestModelDiscovery:
             ),
         )
         response = client.post(
-            "/v1/models/discover",
+            "/api/v2/model-hub/catalog/discover",
             json={"provider": "google", "api_key": "gm-key-123456"},
             headers=admin_headers,
         )
@@ -928,7 +928,7 @@ class TestModelDiscovery:
             ),
         )
         body = client.post(
-            "/v1/models/discover",
+            "/api/v2/model-hub/catalog/discover",
             json={
                 "provider": "openai",
                 "base_url": "http://127.0.0.1:1234/v1",
@@ -945,7 +945,7 @@ class TestModelDiscovery:
     def test_unsupported_listing_endpoint_still_allows_manual(self, client, admin_headers, monkeypatch):
         self._patch_upstream(monkeypatch, _FakeUpstreamResponse(404, {"error": "not found"}))
         body = client.post(
-            "/v1/models/discover",
+            "/api/v2/model-hub/catalog/discover",
             json={
                 "provider": "openai",
                 "base_url": "http://127.0.0.1:1234/v1",
@@ -964,7 +964,7 @@ class TestModelDiscovery:
             _FakeUpstreamResponse(302, {"error": "moved"}, text="Found"),
         )
         body = client.post(
-            "/v1/models/discover",
+            "/api/v2/model-hub/catalog/discover",
             json={
                 "provider": "openai",
                 "base_url": "http://127.0.0.1:1234/v1",
@@ -986,7 +986,7 @@ class TestModelDiscovery:
 
         monkeypatch.setattr(discovery.requests, "get", _boom)
         body = client.post(
-            "/v1/models/discover",
+            "/api/v2/model-hub/catalog/discover",
             json={
                 "provider": "openai",
                 "base_url": "http://127.0.0.1:1234/v1",
@@ -1009,7 +1009,7 @@ class TestModelDiscovery:
 
         monkeypatch.setattr(discovery.requests, "get", _fake_get)
         response = client.post(
-            "/v1/models/discover",
+            "/api/v2/model-hub/catalog/discover",
             json={
                 "provider": "openai",
                 "base_url": "http://10.0.0.5:11434/v1",
@@ -1022,7 +1022,7 @@ class TestModelDiscovery:
 
     def test_requires_write_permission(self, client, reader_headers):
         response = client.post(
-            "/v1/models/discover",
+            "/api/v2/model-hub/catalog/discover",
             json={"provider": "openai", "base_url": "http://127.0.0.1:1234/v1"},
             headers=reader_headers,
         )

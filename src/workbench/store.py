@@ -17,16 +17,17 @@
 
 from __future__ import annotations
 
-import json
 import logging
 import sqlite3
 import threading
 import uuid
-from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence
 
 from src.common.data_paths import resolve_store_path
+from src._time import utc_now_iso_aware as _now_iso
+from src.common.json_codec import dumps_json, loads_json
+from src.common.singleton import LazySingleton
 
 _log = logging.getLogger(__name__)
 
@@ -322,21 +323,17 @@ def _tools_json(value: Any) -> Optional[str]:
         if not value.strip():
             return None
         try:
-            parsed = json.loads(value)
+            parsed = loads_json(value)
         except (ValueError, TypeError):
             return None
         return (
-            json.dumps([str(item) for item in parsed], ensure_ascii=False)
+            dumps_json([str(item) for item in parsed])
             if isinstance(parsed, list)
             else None
         )
     if isinstance(value, list):
-        return json.dumps([str(item) for item in value], ensure_ascii=False)
+        return dumps_json([str(item) for item in value])
     return None
-
-
-def _now_iso() -> str:
-    return datetime.now(timezone.utc).isoformat()
 
 
 def _default_db_path() -> str:
@@ -350,7 +347,7 @@ def _default_db_path() -> str:
 def _bot_row(row: sqlite3.Row) -> Dict[str, Any]:
     data = dict(row)
     try:
-        routines = json.loads(data.get("routines") or "[]")
+        routines = loads_json(data.get("routines") or "[]")
     except (ValueError, TypeError):
         routines = []
     data["routines"] = routines if isinstance(routines, list) else []
@@ -362,7 +359,7 @@ def _bot_row(row: sqlite3.Row) -> Dict[str, Any]:
     parsed_probation = None
     if isinstance(raw_probation, str) and raw_probation.strip():
         try:
-            parsed_probation = json.loads(raw_probation)
+            parsed_probation = loads_json(raw_probation)
         except (ValueError, TypeError):
             parsed_probation = None
     elif isinstance(raw_probation, dict):
@@ -384,7 +381,7 @@ def _bot_row(row: sqlite3.Row) -> Dict[str, Any]:
     parsed_tools = None
     if isinstance(raw_tools, str) and raw_tools.strip():
         try:
-            candidate = json.loads(raw_tools)
+            candidate = loads_json(raw_tools)
         except (ValueError, TypeError):
             candidate = None
         if isinstance(candidate, list):
@@ -415,7 +412,7 @@ def _bot_row(row: sqlite3.Row) -> Dict[str, Any]:
     parsed_cfg = None
     if isinstance(raw_cfg, str) and raw_cfg.strip() not in ("", "{}"):
         try:
-            candidate = json.loads(raw_cfg)
+            candidate = loads_json(raw_cfg)
         except (ValueError, TypeError):
             candidate = None
         if isinstance(candidate, dict):
@@ -442,26 +439,17 @@ def _bot_row(row: sqlite3.Row) -> Dict[str, Any]:
     return data
 
 
-def _safe_avatar_id(value: Any) -> str:
-    """同步/迁移来的 avatar_id：合法保留，非法按未绑定（不拖垮同步）。"""
-
-    try:
-        return validate_avatar_id(value)
-    except ValueError:
-        return ""
-
-
 #: 头像图片上限：2MB。头像是小图，超过这个多半是误传了原图/照片。
 MAX_AVATAR_BYTES = 2 * 1024 * 1024
 
-#: 允许的头像格式：扩展名 → （文件头魔数，媒体类型）。
-#: 只认文件头，不认客户端报的 Content-Type / 文件名后缀——后缀能随便改，
-#: 魔数改不了。
+#: 允许的头像格式：扩展名 → 媒体类型。格式识别走 Pillow 唯一权威
+#: （src/common/image_format.py），不认客户端报的 Content-Type /
+#: 文件名后缀——后缀能随便改，伪造文件头也过不了真解析。
 AVATAR_FORMATS = {
-    "png": (b"\x89PNG\r\n\x1a\n", "image/png"),
-    "jpg": (b"\xff\xd8\xff", "image/jpeg"),
-    "gif": (None, "image/gif"),  # GIF87a / GIF89a 两个版本，单独判
-    "webp": (None, "image/webp"),  # RIFF....WEBP，单独判
+    "png": "image/png",
+    "jpg": "image/jpeg",
+    "gif": "image/gif",
+    "webp": "image/webp",
 }
 
 
@@ -469,28 +457,25 @@ def validate_avatar_bytes(data: bytes) -> str:
     """校验头像图片字节，返回扩展名（png/jpg/gif/webp）。
 
     不合规抛 ValueError（人话原因，网关原样返回 422）：
-    空文件、超过 2MB、魔数对不上已知的四种图片格式。
-    不依赖 Pillow——网关的依赖里没有它，魔数校验已够拦住错传的文件。
+    空文件、超过 2MB、不是四种格式之一的真图片（伪造/截断头拒绝）。
     """
     if not data:
         raise ValueError("这张图片是空的：请重新选一张图片。")
     if len(data) > MAX_AVATAR_BYTES:
         raise ValueError("图片太大了：头像最多 2MB，请换张小一点的图片。")
-    if data[:8] == b"\x89PNG\r\n\x1a\n":
-        return "png"
-    if data[:3] == b"\xff\xd8\xff":
-        return "jpg"
-    if data[:6] in (b"GIF87a", b"GIF89a"):
-        return "gif"
-    if len(data) >= 12 and data[:4] == b"RIFF" and data[8:12] == b"WEBP":
-        return "webp"
+    from src.common.image_format import probe_image
+
+    probe = probe_image(
+        data, allowed_formats={"PNG", "JPEG", "GIF", "WEBP"}, verify=True
+    )
+    if probe is not None and probe.extension in AVATAR_FORMATS:
+        return probe.extension
     raise ValueError("这张图片打不开：头像只支持 PNG、JPG、GIF、WebP 四种格式。")
 
 
 def avatar_media_type(extension: str) -> str:
     """头像扩展名 → 媒体类型（GET 头像时回给浏览器）。"""
-    fmt = AVATAR_FORMATS.get(extension)
-    return fmt[1] if fmt else "application/octet-stream"
+    return AVATAR_FORMATS.get(extension, "application/octet-stream")
 
 
 def _safe_avatar_stem(bot_id: str) -> str:
@@ -856,10 +841,10 @@ class WorkbenchStore:
                     1 if fields.get("pinned") else 0,
                     1 if fields.get("hidden") else 0,
                     str(fields.get("group_id") or ""),
-                    json.dumps(list(fields.get("routines") or []), ensure_ascii=False),
+                    dumps_json(list(fields.get("routines") or [])),
                     int(fields.get("order_index") or 0),
                     "",
-                    json.dumps(probation_record, ensure_ascii=False),
+                    dumps_json(probation_record),
                     avatar_id,
                     parent_agent_id,
                     department,
@@ -868,7 +853,7 @@ class WorkbenchStore:
                     provider_id,
                     str(fields.get("company_id") or "").strip(),
                     str(fields.get("space_id") or "").strip(),
-                    json.dumps(advanced_config, ensure_ascii=False),
+                    dumps_json(advanced_config),
                     str(fields.get("created_at") or now),
                     str(fields.get("updated_at") or now),
                 ),
@@ -894,7 +879,7 @@ class WorkbenchStore:
                 " WHERE id = ? AND owner IN (%s)"
                 % ",".join("?" * len(principals)),
                 [
-                    json.dumps(dict(record or {}), ensure_ascii=False),
+                    dumps_json(dict(record or {})),
                     _now_iso(),
                     bot_id,
                     *principals,
@@ -981,7 +966,7 @@ class WorkbenchStore:
         if "routines" in patch and patch["routines"] is not None:
             sets.append("routines = ?")
             values.append(
-                json.dumps(list(patch["routines"]), ensure_ascii=False)
+                dumps_json(list(patch["routines"]))
             )
         # P0-6 工具权限：显式 null = 清回不限制（NULL），显式 [] = 一个
         # 工具都不许；与 routines 不同，这里 None 也有含义，不能跳过。
@@ -990,8 +975,8 @@ class WorkbenchStore:
             values.append(
                 None
                 if patch["tools"] is None
-                else json.dumps(
-                    [str(item) for item in patch["tools"]], ensure_ascii=False
+                else dumps_json(
+                    [str(item) for item in patch["tools"]]
                 )
             )
         if "order_index" in patch and patch["order_index"] is not None:
@@ -1023,7 +1008,7 @@ class WorkbenchStore:
             except AdvancedConfigError as exc:
                 raise RegistryFieldError(exc.code, str(exc)) from exc
             sets.append("advanced_config = ?")
-            values.append(json.dumps(cfg, ensure_ascii=False))
+            values.append(dumps_json(cfg))
             sets.append("memory_scope = ?")
             values.append(derive_memory_scope(cfg["model_memory"]["memory"]))
             sets.append("provider_id = ?")
@@ -1245,16 +1230,26 @@ class WorkbenchStore:
             row = conn.execute("SELECT * FROM bots WHERE id = ?", (bot_id,)).fetchone()
         return _bot_row(row)
 
-    def reorder_bots(self, principals: Sequence[str], ordered_ids: List[str]) -> None:
+    def _reorder(
+        self, table: str, principals: Sequence[str], ordered_ids: List[str]
+    ) -> None:
+        """owner 域内排序写唯一判定（backend-five24）。
+
+        reorder_bots/reorder_groups 此前逐字复制；table 只许内部
+        字面量，他 owner 行不被改动。
+        """
         with self._lock, self._connect() as conn:
-            for index, bot_id in enumerate(ordered_ids):
+            for index, row_id in enumerate(ordered_ids):
                 conn.execute(
-                    "UPDATE bots SET order_index = ?, updated_at = ?"
+                    f"UPDATE {table} SET order_index = ?, updated_at = ?"
                     " WHERE id = ? AND owner IN (%s)"
                     % ",".join("?" * len(principals)),
-                    [index, _now_iso(), bot_id, *principals],
+                    [index, _now_iso(), row_id, *principals],
                 )
             conn.commit()
+
+    def reorder_bots(self, principals: Sequence[str], ordered_ids: List[str]) -> None:
+        self._reorder("bots", principals, ordered_ids)
 
     # -- 分组 --------------------------------------------------------
 
@@ -1278,6 +1273,25 @@ class WorkbenchStore:
                 [group_id, *principals],
             ).fetchone()
         return _group_row(row) if row is not None else None
+
+    def get_group_unscoped(self, group_id: str) -> Optional[Dict[str, Any]]:
+        """同步写闸专用：按 id 读分组（含 owner），不做可见性判断
+        ——调用方只用 owner/Space 做零副作用判定，不回显给用户。"""
+        with self._lock, self._connect() as conn:
+            row = conn.execute(
+                "SELECT * FROM bot_groups WHERE id = ?", (group_id,)
+            ).fetchone()
+        return _group_row(row) if row is not None else None
+
+    def group_member_refs(self, group_id: str) -> List[Dict[str, Any]]:
+        """组内员工引用（id + 行 space_id，含归档、不分 owner）：
+        分组 Space 成员门（space_guard）推导分组所属 Space 用。"""
+        with self._lock, self._connect() as conn:
+            rows = conn.execute(
+                "SELECT id, space_id FROM bots WHERE group_id = ?",
+                (group_id,),
+            ).fetchall()
+        return [dict(row) for row in rows]
 
     def create_group(self, owner: str, name: str) -> Dict[str, Any]:
         now = _now_iso()
@@ -1393,7 +1407,7 @@ class WorkbenchStore:
                     1 if row.get("pinned") else 0,
                     1 if row.get("hidden") else 0,
                     str(row.get("group_id") or ""),
-                    json.dumps(list(row.get("routines") or []), ensure_ascii=False),
+                    dumps_json(list(row.get("routines") or [])),
                     int(row.get("order_index") or 0),
                     "",
                     # Registry 字段随整行同步：avatar 非法按未选（宽容，
@@ -1406,9 +1420,9 @@ class WorkbenchStore:
                     _registry_text(row.get("provider_id")),
                     _registry_text(row.get("company_id")),
                     _registry_text(row.get("space_id")),
-                    json.dumps(row.get("advanced_config")
+                    dumps_json(row.get("advanced_config")
                                if isinstance(row.get("advanced_config"), dict)
-                               else {}, ensure_ascii=False),
+                               else {}),
                     1 if row.get("archived") else 0,
                     str(row.get("archived_at") or ""),
                     str(row.get("created_at") or now),
@@ -1469,15 +1483,7 @@ class WorkbenchStore:
     def reorder_groups(
         self, principals: Sequence[str], ordered_ids: List[str]
     ) -> None:
-        with self._lock, self._connect() as conn:
-            for index, group_id in enumerate(ordered_ids):
-                conn.execute(
-                    "UPDATE bot_groups SET order_index = ?, updated_at = ?"
-                    " WHERE id = ? AND owner IN (%s)"
-                    % ",".join("?" * len(principals)),
-                    [index, _now_iso(), group_id, *principals],
-                )
-            conn.commit()
+        self._reorder("bot_groups", principals, ordered_ids)
 
     # -- 群聊 --------------------------------------------------------
 
@@ -1633,7 +1639,7 @@ class WorkbenchStore:
         if row is None:
             return []
         try:
-            routines = json.loads(row["routines"] or "[]")
+            routines = loads_json(row["routines"] or "[]")
         except (ValueError, TypeError):
             return []
         return [str(r) for r in routines if isinstance(r, str) and str(r).strip()]
@@ -1646,7 +1652,7 @@ class WorkbenchStore:
                 " VALUES (?, ?, ?)"
                 " ON CONFLICT(owner) DO UPDATE SET routines = excluded.routines,"
                 " updated_at = excluded.updated_at",
-                (owner, json.dumps(cleaned, ensure_ascii=False), _now_iso()),
+                (owner, dumps_json(cleaned), _now_iso()),
             )
             conn.commit()
         return cleaned
@@ -1801,8 +1807,8 @@ class WorkbenchStore:
                         1 if merged.get("pinned") else 0,
                         1 if merged.get("hidden") else 0,
                         str(merged.get("group_id") or ""),
-                        json.dumps(
-                            list(merged.get("routines") or []), ensure_ascii=False
+                        dumps_json(
+                            list(merged.get("routines") or [])
                         ),
                         int(merged.get("order_index") or 0),
                         str(merged.get("avatar_url") or ""),
@@ -1874,20 +1880,14 @@ class WorkbenchStore:
         return counts
 
 
-_store: Optional[WorkbenchStore] = None
-_store_lock = threading.Lock()
+_store_singleton: LazySingleton[WorkbenchStore] = LazySingleton(
+    lambda: WorkbenchStore())
 
 
 def get_workbench_store() -> WorkbenchStore:
-    global _store
-    with _store_lock:
-        if _store is None:
-            _store = WorkbenchStore()
-        return _store
+    return _store_singleton.get()
 
 
 def _reset_workbench_store() -> None:
     """测试用：丢弃进程内单例，下次按当前环境变量重建。"""
-    global _store
-    with _store_lock:
-        _store = None
+    _store_singleton.reset()

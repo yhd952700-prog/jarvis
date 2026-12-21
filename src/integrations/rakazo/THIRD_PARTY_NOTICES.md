@@ -105,3 +105,164 @@ section 4(d) so it travels with any future redistribution.
   frontend is not modified by this wiring.
 - No new upstream code, dependencies, or vendored components;
   LICENSE.txt / NOTICE.txt unchanged verbatim copies.
+
+## Core fusion (2026-12-19)
+- layout_ratios.py: flag JARVIS_RAKAZO_LAYOUT_ENABLED default ON
+  (explicit off/garbage disables) after safety review: read-only
+  pure arithmetic behind account auth, bounded inputs, no state.
+  Frontend does not consume it yet (F-line governance in flight),
+  so default ON makes the backend contract live, not a UI change.
+
+## Core fusion batch 2 (2026-12-19)
+- message_pages.py: code-level rewrite of
+  apps/api/src/threads/thread-message-pages.ts @ 1cf4ae3
+  (loadMessagePage cursor/around, ThreadMessagePage format),
+  wired into GET /v1/chat/history + frontend loadHistory.
+- computer_status.py: code-level rewrite of
+  apps/api/src/computers/computer-status.ts @ 1cf4ae3
+  (toComputerStatus), wired into
+  GET /v1/desktop-control/bots/{id}/computer + frontend panel.
+- layout_ratios frontend now consumes GET layout-config.
+- No new dependencies; LICENSE.txt / NOTICE.txt unchanged.
+
+## Backend-five batch 3 (2026-12-19)
+- src/computer/lease.py: model borrowed from
+  packages/adapters/src/computers/{computer-execution-lease,
+  computer-lifecycle,computer-recovery,computer-idle,computer-wake,
+  computer-replacement,bot-computer-switch}.ts @ 1cf4ae3,
+  re-implemented in Python (no upstream code copied); modified files
+  are marked in the module docstring (Apache-2.0 section 4(b)).
+  Jarvis Space isolation + per-Space desktop default-off layered on
+  top; SQLite registry; no cloud/cua enablement. (Superseded in
+  part by the dual-engine sidecar below: transition decisions
+  moved to the TS engine, Python copy deleted.)
+  LICENSE.txt / NOTICE.txt unchanged verbatim copies.
+
+## Backend-five batch 3 shard E: dual-engine Node sidecar (2026-12-19)
+- sidecar/src/{computer-lifecycle,computer-recovery,computer-lease,
+  computer-idle,screen-lease}.ts (converged into the single top-level
+  sidecar, shard E 2026-12-19; formerly src/computer/sidecar/src/rakazo/): source
+  port of packages/adapters/src/computers/{computer-lifecycle,
+  computer-recovery,computer-execution-lease,computer-idle,
+  computer-wake,computer-replacement}.ts,
+  packages/core/src/computers/computer-state.ts and
+  packages/core/src/node/screen-lease.ts @ 1cf4ae3, running in a
+  zero-dependency Node >=24 sidecar (Apache-2.0; modified files marked
+  in their headers, section 4(b)). Decision cores verbatim;
+  Prisma/provider orchestration injected or persisted by the Python
+  ComputerLeaseRegistry (single state truth, sidecar stateless).
+  LICENSE.txt / NOTICE.txt unchanged verbatim copies.
+
+## Backend five-fusion batch 4: sidecar convergence (2026-12-19)
+- The shard-E stdio sidecar above was converged into the single
+  dual-engine sidecar: Rakazo cores now at sidecar/src/computer-lease.ts,
+  computer-recovery.ts, computer-idle.ts (HMAC loopback IPC,
+  src.dual_engine.supervisor); src/computer/sidecar and
+  sidecar_client.py deleted with their duplicate copies.
+
+## Dual-engine sixth batch A: account email core (2026-12-19)
+- sidecar/src/account-email.ts: true TS port of
+  packages/core/src/account/email-typo.ts +
+  organization-domains.ts + signup-policy.ts
+  MESSAGING_EMAIL_SUFFIX @ 1cf4ae3349e602973d8212eb30edb941a26698b3
+  (Apache-2.0; packages/core/package.json declares Apache-2.0,
+  root LICENSE/NOTICE; no enterprise/ee paths in
+  packages/core/src/account). IPC account.email with Space
+  envelope guard; member-email/allowed-domain check aggregation
+  moved from Python email_policy.py into this core.
+- email_typo.py + organization_domains.py + email_policy.py:
+  Python judgement deleted, now flag/adapter/honest-unknown shape
+  over src/dual_engine/account_email.py; core unavailable reports
+  checked=False/matches=None, never a fabricated verdict.
+  Advisory only, never blocks company/member flows.
+- LICENSE.txt / NOTICE.txt unchanged verbatim copies.
+
+## Dual-engine seventh batch A: member policy core (2026-12-19)
+- sidecar/src/member-policy.ts: form port of
+  packages/core/src/account/organizations.ts
+  canManageOrganizationMembers/canDeleteOrganization
+  @ 1cf4ae3349e602973d8212eb30edb941a26698b3 (Apache-2.0;
+  packages/core/package.json declares Apache-2.0, root
+  LICENSE/NOTICE; no enterprise/ee paths in
+  packages/core/src/account). IPC member.policy with Space
+  envelope guard; JARVIS P1 member-management rules moved from
+  Python member_policy.py into this core.
+- member_policy.py: Python judgement deleted, now adapter over
+  src/dual_engine/member_policy.py; core unavailable fails
+  closed 503, never a fabricated allow.
+- LICENSE.txt / NOTICE.txt unchanged verbatim copies.
+
+## Dual-engine eighth batch A: message pages core (2026-12-19)
+- sidecar/src/message-pages.ts: port of
+  apps/api/src/threads/thread-message-pages.ts loadMessagePage
+  @ 1cf4ae3349e602973d8212eb30edb941a26698b3 (Apache-2.0;
+  apps/api/package.json declares Apache-2.0, root
+  LICENSE/NOTICE; no enterprise/ee paths in
+  apps/api/src/threads). IPC message.pages with Space envelope
+  guard (unbound principal-isolated history caller travels under
+  global_legacy, payload cross-space claim refused); row content
+  never crosses IPC (skeleton judged, Python fills text blocks).
+- message_pages.py: Python judgement deleted, now adapter over
+  src/dual_engine/message_pages.py; core unavailable fails
+  closed, never a fabricated empty page.
+- LICENSE.txt / NOTICE.txt unchanged verbatim copies.
+
+## Dual-engine twelfth batch A: natural schedule core (2026-12-19)
+- sidecar/src/natural-schedule.ts: schedule judgement form after
+  packages/core/src/routines/schedule.ts
+  @ 1cf4ae3349e602973d8212eb30edb941a26698b3 (Apache-2.0;
+  packages/core/package.json declares Apache-2.0, root
+  LICENSE/NOTICE; no enterprise/ee paths in
+  packages/core/src/routines). IPC routines.natural with Space
+  envelope guard (create passes validated space_id, update passes
+  the routine's current space_id, unbound staged/service calls
+  travel under global_legacy, payload cross-space claim refused);
+  preset cron construction reuses routines-schedule.ts
+  cronFromPreset, bilingual grammar/descriptions/hints preserved.
+- src/tasks/natural_schedule.py: Python judgement deleted
+  (including the _fields_cron bypass), now adapter over
+  src/dual_engine/natural_schedule.py; unrecognised text keeps
+  ValueError 422, core unavailable fails closed 503, never a
+  fabricated cron.
+- LICENSE.txt / NOTICE.txt unchanged verbatim copies.
+
+## Dual-engine thirteenth batch A: reminder time core (2026-12-19)
+- sidecar/src/reminder-time.ts: schedule judgement form after
+  packages/core/src/routines/schedule.ts
+  @ 1cf4ae3349e602973d8212eb30edb941a26698b3 (Apache-2.0; root
+  package.json declares Apache-2.0, root LICENSE/NOTICE; no
+  enterprise/ee paths). IPC reminders.parse with Space envelope
+  guard (create passes validated space_id, update passes the
+  reminder's current space_id, unbound calls travel under
+  global_legacy, payload cross-space claim refused); wall-clock
+  conversion reuses routines-schedule.ts
+  wallTime/instantOfWallTime (DST gap resolves to gap end,
+  registered deviation from Python ZoneInfo fold=0), Chinese
+  grammar/clarification questions preserved verbatim.
+- src/tasks/reminder_time.py: Python judgement deleted, now
+  adapter over src/dual_engine/reminder_time.py
+  (local_timezone environment resolution stays as shape/seam);
+  ambiguous text keeps NeedsClarification 422, core unavailable
+  fails closed 503, never a fabricated run time.
+- LICENSE.txt / NOTICE.txt unchanged verbatim copies.
+
+## Dual-engine seventy-eighth batch A: layout ratios core (2026-12-20)
+- sidecar/src/layout-ratios.ts: three-zone layout judgement,
+  design/contract port after apps/web/src/pages/Shell.tsx,
+  shell/chat/chat-column.tsx, pages/shell/resizable-side-panel.tsx
+  @ 1cf4ae3349e602973d8212eb30edb941a26698b3 (Apache-2.0; root
+  LICENSE/NOTICE; upstream source not checked out or copied; no
+  enterprise/ee paths). IPC layout.ratios with Space envelope
+  guard (unbound process-global judgement travels under
+  global_legacy, payload cross-space claim refused); flag
+  wordlist, roster clamp, mobile/desktop resolution and contract
+  constants judged in the core (80000-case differential parity vs
+  deleted Python, 0 mismatches).
+- src/integrations/rakazo/layout_ratios.py: Python judgement
+  deleted, now adapter over src/dual_engine/layout_ratios.py
+  (env reading, HTTP surface and rendering stay Python; only
+  flag code points, decimal-string int width facts and
+  truthiness booleans cross IPC); RakazoLayoutDisabled/ValueError
+  contracts preserved, core unavailable fails closed, never a
+  fabricated layout.
+- LICENSE.txt / NOTICE.txt unchanged verbatim copies.

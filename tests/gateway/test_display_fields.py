@@ -58,7 +58,7 @@ def test_model_list_has_human_readable_fields(client):
     """模型清单：服务商与启停状态必须是一句话，而不是裸枚举。"""
     handle, headers = client
     created = handle.post(
-        "/v1/models",
+        "/api/v2/model-hub/catalog",
         headers=headers,
         json={
             "name": "本地小模型",
@@ -70,7 +70,7 @@ def test_model_list_has_human_readable_fields(client):
     )
     assert created.status_code == 200, created.text
 
-    body = handle.get("/v1/models", headers=headers).json()
+    body = handle.get("/api/v2/model-hub/catalog", headers=headers).json()
     assert body["count"] >= 1
     item = body["models"][0]
 
@@ -86,7 +86,7 @@ def test_model_list_has_human_readable_fields(client):
     assert item["status_label"] == "已启用"
     assert "provider=" not in item["display_status"]
 
-    providers = handle.get("/v1/models/providers", headers=headers).json()["providers"]
+    providers = handle.get("/api/v2/model-hub/catalog/providers", headers=headers).json()["providers"]
     ollama = next(p for p in providers if p["type"] == "ollama")
     assert ollama["display_name"] == "本地 Ollama"
     assert ollama["display_status"] in ("无需 API Key", "需要 API Key")

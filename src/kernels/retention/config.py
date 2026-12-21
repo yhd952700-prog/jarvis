@@ -13,6 +13,7 @@ module only parses that switch and exposes a structured :class:`RetentionConfig`
 
 from __future__ import annotations
 
+import logging
 import os
 from dataclasses import dataclass
 from enum import Enum
@@ -40,9 +41,6 @@ class RetentionMode(str, Enum):
 
 
 # Human-readable help surfaced when the spec is malformed.
-_MODE_NAMES = {m.value for m in RetentionMode}
-
-
 @dataclass(frozen=True)
 class RetentionConfig:
     """Structured retention configuration (policy-neutral, switch-driven)."""
@@ -69,20 +67,7 @@ class RetentionConfig:
         }
 
 
-def _parse_days(value: str) -> int:
-    try:
-        days = int(value.strip())
-    except ValueError as exc:
-        raise ValueError(
-            f"{RETENTION_POLICY_ENV}: DELETE_AFTER_DAYS requires an integer "
-            f"horizon, e.g. 'DELETE_AFTER_DAYS:365' (got {value!r})"
-        ) from exc
-    if days <= 0:
-        raise ValueError(
-            f"{RETENTION_POLICY_ENV}: DELETE_AFTER_DAYS horizon must be positive "
-            f"(got {days})"
-        )
-    return days
+logger = logging.getLogger(__name__)
 
 
 def parse_policy_spec(spec: Optional[str]) -> RetentionConfig:
@@ -94,33 +79,49 @@ def parse_policy_spec(spec: Optional[str]) -> RetentionConfig:
       * ``"ARCHIVE_ONLY"``        -> ARCHIVE_ONLY (copies to cold storage)
       * ``"DELETE_AFTER_DAYS:365"`` -> DELETE_AFTER_DAYS, horizon 365 (derivatives only)
 
+    Judgement sole authority (dual-engine forty-third batch A):
+    the parse lives ONLY in the TypeScript core
+    ``sidecar/src/retention-planning.ts`` (IPC
+    ``retention.planning``); the Python judgement that used to
+    live here was deleted and this module is now the adapter
+    over ``src/dual_engine/retention_planning.py``. Only the
+    operator config spec string crosses IPC -- never a record
+    id, hold id, timestamp, path or record content. Core
+    unavailable fails closed as the NO_DELETE safe default
+    (note ``core_unavailable``): no delete horizon is ever
+    fabricated, and a malformed spec still raises ValueError
+    whenever the core is reachable.
+
     Raises:
         ValueError: on an unknown mode or a malformed DELETE_AFTER_DAYS spec.
     """
-    text = (spec or "").strip()
-    if not text:
-        return RetentionConfig(mode=RetentionMode.NO_DELETE)
-    if ":" in text:
-        head, _, tail = text.partition(":")
-        head = head.strip().upper()
-        if head != RetentionMode.DELETE_AFTER_DAYS.value:
-            raise ValueError(
-                f"{RETENTION_POLICY_ENV}: unknown mode {head!r} "
-                f"(known: {sorted(_MODE_NAMES)})"
-            )
-        days = _parse_days(tail)
+    from src.dual_engine.retention_planning import (
+        GLOBAL_SPACE,
+        RetentionPlanningRefusalError,
+        default_client,
+    )
+
+    try:
+        verdict = default_client().call(
+            "parse_spec", GLOBAL_SPACE, {"spec": spec})
+    except RetentionPlanningRefusalError as exc:
+        if exc.reason == "retention_planning_invalid_spec":
+            raise ValueError(str(exc)) from exc
+        raise
+    except Exception:
+        logger.warning(
+            "retention config: TS core unavailable; failing "
+            "closed as NO_DELETE safe default", exc_info=True)
         return RetentionConfig(
-            mode=RetentionMode.DELETE_AFTER_DAYS, delete_after_days=days,
-            note="DELETE_AFTER_DAYS applies to DERIVATIVE copies only; "
-                 "IMMUTABLE_ORIGINAL is never deleted.",
+            mode=RetentionMode.NO_DELETE,
+            note="core_unavailable: retention planning judgement "
+                 "unavailable, failing closed as NO_DELETE",
         )
-    upper = text.upper()
-    if upper not in _MODE_NAMES:
-        raise ValueError(
-            f"{RETENTION_POLICY_ENV}: unknown mode {text!r} "
-            f"(known: {sorted(_MODE_NAMES)})"
-        )
-    return RetentionConfig(mode=RetentionMode(upper))
+    return RetentionConfig(
+        mode=RetentionMode(str(verdict["mode"])),
+        delete_after_days=verdict["delete_after_days"],
+        note=str(verdict["note"]),
+    )
 
 
 def load_retention_config() -> RetentionConfig:

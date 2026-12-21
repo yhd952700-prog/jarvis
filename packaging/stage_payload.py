@@ -9,13 +9,15 @@
         config/                ← 配置模板（已剔除任何凭据与密钥）
         console/               ← 驾驶舱构建产物（前端 build 输出）
         ui2-workbench/         ← JARVIS 2.0 工作台（网关同源挂 /ui2）
+        sidecar/               ← 双引擎 Node sidecar（零 npm 依赖，入口 src/server.ts）
+        runtime-node/          ← 钉版 Node 24.24.0 运行时（node.exe + 官方 LICENSE）
         scripts/               ← 启动器 / 首次运行向导 / 身份注册
         runtime/               ← 离线 Python 运行时（含全部第三方依赖）
         capability-registry.yaml
         Jarvis.bat             ← 快捷方式目标
         START-HERE.txt         ← 首次使用说明（中文）
         assets/jarvis.ico      ← 安装器/快捷方式图标（由前端图标自动转换）
-        install-manifest.json  ← 12 项必备文件 SHA256（随包安装，装后自检凭它比对）
+        install-manifest.json  ← 16 项必备文件 SHA256（随包安装，装后自检凭它比对）
       manifest.json            ← 本次构建的内容清单（不随安装复制）
 
 设计约束
@@ -31,6 +33,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import re
@@ -57,6 +60,23 @@ CANONICAL_CONSOLE_DIST = REPO_ROOT / "console"
 UI2_WORKBENCH_DIR = REPO_ROOT / "ui2-workbench"
 APP_ICON_ICO = REPO_ROOT / "packaging" / "assets" / "jarvis-app.ico"
 LICENSES_DIR = REPO_ROOT / "packaging" / "licenses"
+#: 双引擎 sidecar 源目录 + 钉版清单 + SBOM 登记（随包复制，见 copy_sidecar）。
+SIDECAR_DIR = REPO_ROOT / "sidecar"
+DUAL_ENGINE_MANIFEST = REPO_ROOT / "packaging" / "dual-engine-manifest.json"
+DUAL_ENGINE_SBOM_REGISTRATION = (
+    REPO_ROOT / "compliance" / "DUAL-ENGINE-SBOM.json"
+)
+#: 构建时暂存的官方 Node 发行目录（node.exe + LICENSE，不入库）；
+#: 可用环境变量 JARVIS_NODE_RUNTIME_DIR 覆盖。CI 用 setup-node 钉版暂存。
+NODE_RUNTIME_STAGING_DIR = REPO_ROOT / "packaging" / "node-runtime"
+#: 增量去重引擎 restic 钉版清单 + 构建暂存（官方归档，不入库）；
+#: 可用环境变量 JARVIS_RESTIC_ARCHIVE 覆盖归档路径，下载暂存见
+#: packaging/fetch_restic.py（同清单 sha256 校验）。
+RESTIC_MANIFEST = REPO_ROOT / "packaging" / "restic-manifest.json"
+RESTIC_STAGING_DIR = REPO_ROOT / "packaging" / "restic-runtime"
+RESTIC_LICENSE_TEXT = (
+    REPO_ROOT / "packaging" / "licenses" / "restic-BSD-2-Clause.txt"
+)
 
 #: 上游 wheel **未随包**许可证文本的发行包：构建时把上游 LICENSE 原文补进
 #: ``*.dist-info/licenses/``。key 为 METADATA ``Name`` 的小写形式，
@@ -119,9 +139,12 @@ def _load_packaging_build_info():
 
 
 from src.upgrade.console_contract import (  # noqa: E402
+    CONTRACT_RELPATH,
+    FRONTEND_CONTRACT_RELPATH,
     build_stamp,
     console_files_under,
     read_backend_contract_from_source,
+    ui2_files_under,
 )
 
 #: 随程序走的源码目录。
@@ -129,7 +152,7 @@ SOURCE_DIRS: Tuple[str, ...] = ("src",)
 
 #: 安装器装后自检的必备文件（与 src/desktop/diagnostics.py 的
 #: _INSTALL_REQUIRED_ENTRIES 逐项一致；改动须同步四处，见
-#: tests/test_installer_required_files.py）。打包时对这 12 项逐项算 SHA256
+#: tests/test_installer_required_files.py）。打包时对这 16 项逐项算 SHA256
 #: 写进随包的 install-manifest.json（app 根，随安装复制）。
 _INSTALL_REQUIRED_PATHS: tuple[str, ...] = (
     "src/__init__.py",
@@ -140,10 +163,22 @@ _INSTALL_REQUIRED_PATHS: tuple[str, ...] = (
     "runtime/python.exe",
     "runtime/pythonw.exe",
     "scripts/jarvis_desktop.py",
-    "console/index.html",
     "ui2-workbench/index.html",
-    "ui2-workbench/adapter.js",
     "START-HERE.txt",
+    # 双引擎随包必备：sidecar 入口 + 钉版 Node 运行时 + LICENSE/
+    # 钉版清单/SBOM 登记（第八批 C，装后四处同步，manifest
+    # payload 六项齐全）。
+    "sidecar/src/server.ts",
+    "go-engine/bin/jarvis-go-engine.exe",
+    "runtime-node/node.exe",
+    "runtime-node/LICENSE",
+    "packaging/dual-engine-manifest.json",
+    "compliance/DUAL-ENGINE-SBOM.json",
+    # 增量去重引擎随包必备（B09）：钉版 restic 单 exe + BSD-2 全文 +
+    # 钉版清单，缺一即增量备份静默不启用，装后自检必须拦住。
+    "runtime-restic/restic.exe",
+    "runtime-restic/LICENSE",
+    "packaging/restic-manifest.json",
 )
 
 #: ``config/`` 里绝不进包的东西：凭据、身份登记表、私钥、容器环境变量。
@@ -266,7 +301,6 @@ EXPLICIT_DISTS: Tuple[str, ...] = (
     "pypdf",             # .pdf 知识导入
     "sqlalchemy",        # 记忆/知识库 ORM（方法体内延迟导入）
     "greenlet",          # SQLAlchemy 的协程运行时
-    "taskiq",            # src/tasks/broker.py 任务代理（方法体内延迟导入）
     "pywin32",           # 系统托盘 win32api/win32gui（importlib 延迟导入）
 )
 
@@ -810,7 +844,6 @@ import google.genai  # noqa: F401  # Gemini provider（方法体内延迟导入�
 import docx  # noqa: F401       # python-docx：.docx 知识导入
 import pypdf  # noqa: F401      # .pdf 知识导入
 import sqlalchemy  # noqa: F401  # 记忆/知识库 ORM
-import taskiq  # noqa: F401     # src/tasks/broker.py 任务代理
 import uvicorn  # noqa: F401
 import uvicorn.main  # noqa: F401
 import uvicorn.protocols.http.auto  # noqa: F401
@@ -911,12 +944,12 @@ _IGNORE_SOURCES = (
 def copy_ui2_workbench(app_dir: Path) -> int:
     """把 JARVIS 2.0 工作台整树复制进安装树（/ui2 挂载前提）。
 
-    缺 index.html/adapter.js 即显性失败：少了任一，装完打开 /ui2 不是
+    缺 index.html 即显性失败（adapter 内嵌于 index）：少了它，装完打开 /ui2 不是
     404 就是白屏，绝不静默出一个没有 2.0 工作台的包。单文件构建脚本
     本身不随包（交付单文件由构建脚本另行生成，见
     ``build_windows_installer.ps1``）。
     """
-    for rel in ("index.html", "adapter.js", "sw.js",
+    for rel in ("index.html", "sw.js",
                 "manifest.webmanifest", "icons/icon-192.png",
                 "rig/rig-engine.js", "rig/assets/rig-00/base.png", "rig/assets/rig-01/base.png", "rig/assets/rig-02/base.png", "rig/assets/rig-03/base.png", "rig/assets/rig-04/base.png", "rig/assets/rig-05/base.png", "rig/assets/rig-06/base.png", "rig/assets/rig-07/base.png", "rig/assets/rig-08/base.png", "rig/assets/rig-09/base.png", "rig/assets/rig-10/base.png", "rig/assets/rig-11/base.png", "rig/assets/rig-12/base.png", "rig/assets/rig-13/base.png", "rig/assets/rig-14/base.png"):
         if not (UI2_WORKBENCH_DIR / rel).is_file():
@@ -927,6 +960,653 @@ def copy_ui2_workbench(app_dir: Path) -> int:
         UI2_WORKBENCH_DIR, app_dir / "ui2-workbench",
         extra_ignore=("build-single-file.py", "single-file.html"),
     )
+
+def copy_restic(
+    app_dir: Path,
+    *,
+    require: bool = True,
+    archive_path: Path | None = None,
+    manifest_path: Path | None = None,
+) -> Dict[str, Any]:
+    """把钉版 restic 官方归档校验后解进安装树（B09 二进制随包）。
+
+    真相源是 ``packaging/restic-manifest.json``：版本 0.20.0、
+    BSD-2-Clause、官方归档 sha256 钉版。归档由
+    ``JARVIS_RESTIC_ARCHIVE`` 或 ``packaging/restic-runtime/`` 提供
+    （下载暂存见 fetch_restic.py），本体不入库。Windows payload
+    （``require=True``）缺失或 sha256 不符即中止出包，绝不静默出
+    一个增量备份不启用的包；探测树 ``require=False`` 如实登记
+    skipped-missing、不复制冒充。解出单 exe 落
+    ``runtime-restic/restic.exe``，BSD-2 全文落
+    ``runtime-restic/LICENSE``，钉版清单随包于
+    ``packaging/restic-manifest.json``。
+    """
+    import zipfile
+
+    manifest_file = Path(manifest_path) if manifest_path else RESTIC_MANIFEST
+    try:
+        manifest = json.loads(manifest_file.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise SystemExit(
+            f"packaging/restic-manifest.json 无法解析：{exc}，拒绝出包。"
+        ) from exc
+    archive = (manifest.get("archives") or {}).get("windows_amd64") or {}
+    if manifest.get("version") != "0.20.0" or \
+            manifest.get("license") != "BSD-2-Clause" or \
+            not archive.get("sha256") or not archive.get("member"):
+        raise SystemExit("restic 钉版清单漂移（版本/许可证/哈希），拒绝出包。")
+    if archive_path is None:
+        env = os.environ.get("JARVIS_RESTIC_ARCHIVE", "").strip()
+        archive_path = Path(env) if env else (
+            RESTIC_STAGING_DIR / str(archive.get("file") or ""))
+    archive_path = Path(archive_path)
+    if not archive_path.is_file():
+        if require:
+            raise SystemExit(
+                f"restic 官方归档缺失：{archive_path} 不存在，拒绝出包"
+                "（先跑 python packaging/fetch_restic.py 下载暂存，"
+                "或设 JARVIS_RESTIC_ARCHIVE 指向已校验归档）。")
+        return {"restic_version": manifest["version"],
+                "restic_runtime": "skipped-missing"}
+    digest = hashlib.sha256(archive_path.read_bytes()).hexdigest()
+    if digest != archive["sha256"]:
+        raise SystemExit(
+            f"restic 归档 sha256 不符：实得 {digest}，清单钉版 "
+            f"{archive['sha256']}，拒绝出包。")
+    try:
+        with zipfile.ZipFile(archive_path) as zf:
+            payload = zf.read(archive["member"])
+    except (OSError, KeyError, zipfile.BadZipFile) as exc:
+        raise SystemExit(
+            f"restic 归档内找不到 {archive['member']}：{exc}，拒绝出包。"
+        ) from exc
+    if not RESTIC_LICENSE_TEXT.is_file():
+        raise SystemExit(
+            f"restic 许可证全文缺失：{RESTIC_LICENSE_TEXT}，拒绝出包。")
+    dest_dir = app_dir / "runtime-restic"
+    if dest_dir.is_symlink():
+        raise SystemExit("payload runtime-restic 是符号链接，拒绝出包。")
+    if dest_dir.exists():
+        shutil.rmtree(dest_dir)
+    dest_dir.mkdir(parents=True)
+    (dest_dir / "restic.exe").write_bytes(payload)
+    shutil.copyfile(RESTIC_LICENSE_TEXT, dest_dir / "LICENSE")
+    manifest_dest = app_dir / "packaging" / "restic-manifest.json"
+    manifest_dest.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(manifest_file, manifest_dest)
+    return {"restic_version": manifest["version"],
+            "restic_runtime": "bundled",
+            "restic_sha256": digest}
+
+
+def copy_sidecar(
+    app_dir: Path,
+    *,
+    require_node_runtime: bool = True,
+    node_runtime_dir: Path | None = None,
+    go_engine_bin: Path | None = None,
+) -> Dict[str, Any]:
+    """把双引擎 sidecar + 钉版 Node 运行时复制进安装树（入包登记）。
+
+    真相源是 ``packaging/dual-engine-manifest.json``（钉版清单）+
+    ``compliance/DUAL-ENGINE-SBOM.json``（bundled 登记）：构建时先用
+    ``src.dual_engine.manifest`` 校验清单，再与 ``sidecar/package.json``
+    的 version/engines/零依赖逐项对账，任一漂移即中止出包——绝不静默
+    出一个 sidecar 缺失、Node 版本不对或带未登记 npm 依赖的包。
+
+    Node 运行时本体不入库：构建时由 ``JARVIS_NODE_RUNTIME_DIR`` 或
+    ``packaging/node-runtime/`` 提供官方发行目录（node.exe + LICENSE）。
+    Windows payload（``require_node_runtime=True``）缺失即中止；认版
+    唯一门是 manifest ``official_sha256`` 对暂存 ``node.exe`` 的哈希
+    （非 exe 的 ``node`` 靠 ``--version`` 字符串可冒充，一律拒绝），
+    LICENSE 须过官方全文哈希门（CRLF 归一化等价）。Linux 探测树传
+    ``require_node_runtime=False``：复制 sidecar 源码；暂存运行时只
+    认哈希验证过的 ``node.exe``，非 exe 暂存一律跳过不复制进
+    ``runtime-node/``（探测树不冒充 Windows 运行时面），如实登记。
+    复制后逐文件核对 payload sidecar 集 == 源非测试集，缺一即中止
+    （新 TS 核心漏入包无静默通道）。
+    """
+    from src.dual_engine.manifest import (  # noqa: PLC0415
+        assert_valid_manifest,
+        compatibility_warnings,
+    )
+
+    # 严格 JSON 与组装后单一校验共用同一实现（第十三批 C：
+    # 重复键/NaN 常量拒绝，不另复制判定）。
+    packaging_dir = str(Path(__file__).resolve().parent)
+    if packaging_dir not in sys.path:
+        sys.path.insert(0, packaging_dir)
+    from dual_engine_payload import (  # noqa: PLC0415
+        MAX_SIDECAR_FILE_BYTES,
+        payload_case_variant_problems,
+        payload_registration_dir_problems,
+        sidecar_import_problems,
+        sidecar_shape_problems,
+        sidecar_static_problems,
+        sidecar_windows_path_problems,
+        strict_json_loads,
+        validate_sbom_registration,
+    )
+
+    # Source registration files must be real files (sixteenth
+    # C): a symlinked/hardlinked manifest or SBOM registration
+    # staged through a mutable target outside the repo, and
+    # byte identity against that same target proved nothing.
+    for source in (DUAL_ENGINE_MANIFEST,
+                   DUAL_ENGINE_SBOM_REGISTRATION):
+        if source.is_symlink() or (
+                source.is_file() and source.stat().st_nlink > 1):
+            raise SystemExit(
+                f"双引擎源登记件 {source} 是符号链接/硬链接，"
+                "拒绝出包（源登记面必须是仓库实文件）。")
+    if SIDECAR_DIR.is_symlink():
+        raise SystemExit(
+            f"sidecar 源目录 {SIDECAR_DIR} 是符号链接，拒绝出包"
+            "（随包源必须是仓库实目录）。")
+    manifest = assert_valid_manifest(DUAL_ENGINE_MANIFEST)
+    warnings = compatibility_warnings(manifest)
+    if warnings:
+        raise SystemExit(
+            "双引擎清单兼容警告未清零，拒绝出包：" + "; ".join(warnings))
+    if manifest.get("bundling", {}).get("status") != "bundled":
+        raise SystemExit("双引擎清单 bundling.status 不是 bundled，拒绝出包。")
+    # 畸形登记 fail-closed（第十一批 C）：SBOM/package.json 非
+    # 对象或不可解析此前裸抛 AttributeError/JSONDecodeError，
+    # 出包中止但无登记口径；一律 SystemExit 明示拒绝。
+    try:
+        registration = strict_json_loads(
+            DUAL_ENGINE_SBOM_REGISTRATION.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise SystemExit(
+            f"compliance/DUAL-ENGINE-SBOM.json 无法解析：{exc}，"
+            "拒绝出包。") from exc
+    if not isinstance(registration, dict) or \
+            registration.get("status") != "bundled":
+        raise SystemExit(
+            "compliance/DUAL-ENGINE-SBOM.json status 不是 bundled，拒绝出包。")
+    # SBOM registration gate on every staging path (sixteenth
+    # C): the probe tree (no runtime copied) never reaches the
+    # post-assembly gate, so a garbage/drifted registration
+    # staged successfully behind a bundled status. Same single
+    # implementation as the assembled gate.
+    sbom_problems = validate_sbom_registration(
+        registration, manifest, REPO_ROOT)
+    if sbom_problems:
+        raise SystemExit(
+            "compliance/DUAL-ENGINE-SBOM.json 登记校验未通过，"
+            "拒绝出包：" + "; ".join(sbom_problems))
+
+    try:
+        package = strict_json_loads(
+            (SIDECAR_DIR / "package.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise SystemExit(
+            f"sidecar/package.json 无法解析：{exc}，拒绝出包。") from exc
+    if not isinstance(package, dict):
+        raise SystemExit(
+            "sidecar/package.json 必须是 JSON 对象，拒绝出包。")
+    # 键集精确（第十二批 C，与组装后单一校验同口径）：
+    # preinstall 等额外 scripts、bin/exports 等未知键此前
+    # stage 与组装门全放行，零依赖启动面只有 start 一项。
+    if set(package) != {"description", "engines", "name",
+                        "private", "scripts", "type", "version"}:
+        raise SystemExit(
+            "sidecar package.json 键集应恰为登记集，实为 "
+            f"{sorted(str(key) for key in package)}，拒绝出包。")
+    # 包身份单名（第八批 C）：package.json name 此前与 manifest/
+    # SBOM/NOTICES 的 jarvis-node-sidecar 双名并存且无人核对；
+    # private/type/scripts.start 是 supervisor 启动形态，漂移即
+    # 随包 sidecar 起不来或被误发布，逐项钉死。
+    if package.get("name") != manifest["sidecar"]["name"]:
+        raise SystemExit(
+            f"sidecar 包名漂移：package.json {package.get('name')!r} != "
+            f"manifest {manifest['sidecar']['name']!r}，拒绝出包。")
+    if not isinstance(package.get("description"), str) or \
+            not package.get("description").strip():
+        raise SystemExit(
+            "sidecar package.json description 必须是非空字符串，拒绝出包。")
+    if package.get("private") is not True:
+        raise SystemExit("sidecar package.json private 必须为 true，拒绝出包。")
+    if package.get("type") != "module":
+        raise SystemExit("sidecar package.json type 必须为 module，拒绝出包。")
+    scripts = package.get("scripts")
+    if not isinstance(scripts, dict) or set(scripts) != {"start"} or \
+            scripts.get("start") != "node src/server.ts":
+        raise SystemExit(
+            "sidecar scripts 应恰为 start='node src/server.ts' 一项，"
+            "拒绝出包。")
+    if package.get("version") != manifest["sidecar"]["version"]:
+        raise SystemExit(
+            f"sidecar 版本漂移：package.json {package.get('version')} != "
+            f"manifest {manifest['sidecar']['version']}，拒绝出包。")
+    for dep_field in ("dependencies", "devDependencies",
+                      "peerDependencies", "optionalDependencies",
+                      "bundledDependencies"):
+        deps = package.get(dep_field)
+        if deps:
+            # 非对象依赖字段不裸抛（第十二批 C：sorted(int)
+            # 此前 TypeError 崩出包，无登记口径）。
+            names = sorted(deps) if isinstance(deps, dict) \
+                else [repr(deps)]
+            raise SystemExit(
+                f"sidecar 出现 npm {dep_field}，未逐件登记 SBOM 前"
+                f"拒绝出包：{names}")
+    engines_obj = package.get("engines")
+    if not isinstance(engines_obj, dict) or \
+            set(engines_obj) != {"node"}:
+        raise SystemExit(
+            "sidecar engines 应恰为 node 一项，拒绝出包。")
+    engines = str(engines_obj.get("node") or "")
+    if engines != manifest["node"]["engines"]:
+        # 子串判定（"24.24" in engines）会放行 "<24.24" 这类反向
+        # 范围；engines 与 manifest 精确相等才算同一钉版面。
+        raise SystemExit(
+            f"sidecar engines.node {engines!r} != manifest "
+            f"{manifest['node']['engines']!r}，拒绝出包。")
+    entry = SIDECAR_DIR / "src" / "server.ts"
+    if not entry.is_file() or manifest["sidecar"]["entry"] != "sidecar/src/server.ts":
+        raise SystemExit(f"sidecar 入口缺失或清单入口漂移：{entry}，拒绝出包。")
+
+    # 源文件形态白名单（第七批 C）：完整性等集门只核 payload ==
+    # 源集，杂散文件（密钥/二进制/日志）进了源目录就会原样随包。
+    # sidecar 随包面只有 TS 源码 + package/tsconfig JSON + NOTICE
+    # + .nvmrc；其余形态与符号链接一律中止，新增形态须先登记。
+    offenders = []
+    source_relpaths = []
+    for path in SIDECAR_DIR.rglob("*"):
+        rel = path.relative_to(SIDECAR_DIR)
+        if "node_modules" in rel.parts or path.name.endswith(".test.ts"):
+            continue
+        source_relpaths.append(rel.as_posix())
+        if path.is_symlink():
+            offenders.append(f"{rel.as_posix()} (symlink)")
+        elif path.is_dir():
+            # Empty source directories staged into the probe tree
+            # (fourteenth C); the assembled gate flags them only
+            # when a runtime is present.
+            if not any(path.iterdir()):
+                offenders.append(f"{rel.as_posix()} (empty directory)")
+        elif not path.is_file():
+            # FIFO/socket source entries crashed copytree with a
+            # bare Error (fourteenth C), no registered refusal.
+            offenders.append(f"{rel.as_posix()} (non-regular file)")
+        elif path.stat().st_nlink > 1:
+            # Hardlinked source aliases a mutable inode outside
+            # the repo (sixteenth C, same class as the staged
+            # runtime/target hardlink refusals).
+            offenders.append(f"{rel.as_posix()} (hardlink)")
+        elif path.stat().st_size > MAX_SIDECAR_FILE_BYTES:
+            offenders.append(
+                f"{rel.as_posix()} (over size ceiling)")
+        elif rel.name != ".nvmrc" and \
+                path.suffix not in (".ts", ".json", ".md"):
+            offenders.append(rel.as_posix())
+        elif path.suffix in (".ts", ".md"):
+            try:
+                text = path.read_text(encoding="utf-8")
+            except (OSError, ValueError):
+                offenders.append(f"{rel.as_posix()} (invalid UTF-8)")
+            else:
+                if path.suffix == ".ts" and not text.strip():
+                    offenders.append(f"{rel.as_posix()} (empty TS file)")
+    # Windows path legality + static registration files, same
+    # single implementation as the post-assembly gate
+    # (fourteenth C): CON.ts / case collisions / NODE_MODULES
+    # variants and missing/drifted tsconfig/NOTICE previously
+    # staged successfully into the probe tree.
+    offenders.extend(sidecar_windows_path_problems(source_relpaths))
+    # Exact shape + static import graph (fifteenth C): extra
+    # JSON/MD/root TS and bare/escaping/missing imports staged
+    # successfully into the probe tree before.
+    offenders.extend(sidecar_shape_problems(
+        (rel, (SIDECAR_DIR / rel).is_dir()
+         and not (SIDECAR_DIR / rel).is_symlink())
+        for rel in source_relpaths))
+    offenders.extend(sidecar_import_problems(SIDECAR_DIR))
+    offenders.extend(sidecar_static_problems(SIDECAR_DIR))
+    if offenders:
+        raise SystemExit(
+            f"sidecar 源含非随包形态文件 {sorted(offenders)}，"
+            "拒绝出包（白名单 .ts/.json/.md/.nvmrc）。")
+    # .nvmrc 钉版面（第十三批 C，与组装后单一校验同口径）：
+    # 探测树不跑组装门，源 .nvmrc 漂移此前暂存成功。
+    nvmrc = SIDECAR_DIR / ".nvmrc"
+    if not nvmrc.is_file() or nvmrc.read_text(
+            encoding="utf-8", errors="replace").strip() != \
+            manifest["node"]["version"]:
+        raise SystemExit(
+            "sidecar/.nvmrc 钉版面与 manifest node.version 不一致，"
+            "拒绝出包。")
+    # 复用树目录符号链接（第十三批 C）：packaging/compliance 是
+    # 链接时 manifest/SBOM 此前写穿到 app 树外且暂存报成功；
+    # sidecar/runtime-node 是链接时 rmtree 裸抛 OSError。一律
+    # 登记口径拒绝，不写穿、不裸崩。
+    if app_dir.is_symlink():
+        # Payload root symlink (sixteenth C): the thirteenth
+        # batch refused symlinked dual-engine subdirectories,
+        # but a symlinked app root itself wrote the whole
+        # payload through to outside the intended tree and
+        # reported success.
+        raise SystemExit(
+            f"payload 根 {app_dir} 是符号链接，拒绝出包"
+            "（随包面必须是实目录，不指向树外可变目标）。")
+    if app_dir.exists() and not app_dir.is_dir():
+        raise SystemExit(
+            f"payload 根 {app_dir} 不是目录，拒绝出包。")
+    for rel in ("sidecar", "runtime-node", "packaging", "compliance",
+                "go-engine", "go-engine/bin"):
+        if (app_dir / rel).is_symlink():
+            raise SystemExit(
+                f"payload 目录 {rel} 是符号链接，拒绝出包"
+                "（随包面必须是实目录，不指向树外可变目标）。")
+        if (app_dir / rel).exists() and not (app_dir / rel).is_dir():
+            # Reused-tree shape drift crashed rmtree/mkdir with a
+            # bare OSError (fourteenth C), no registered refusal.
+            raise SystemExit(
+                f"payload 路径 {rel} 已存在但不是目录，拒绝出包。")
+    # Target-file symlinks (fourteenth C): the thirteenth batch
+    # refused symlinked ancestor directories, but a symlinked
+    # manifest/SBOM target file still wrote through to outside
+    # the app tree and reported success. A directory squatting
+    # on the target path crashed copy2 bare.
+    for rel in ("packaging/dual-engine-manifest.json",
+                "compliance/DUAL-ENGINE-SBOM.json"):
+        target = app_dir / rel
+        if target.is_symlink() or \
+                (target.is_file() and target.stat().st_nlink > 1) or \
+                (target.exists() and not target.is_file()):
+            raise SystemExit(
+                f"payload 文件 {rel} 是符号链接/硬链接或非普通文件，"
+                "拒绝出包（不写穿 app 树外）。")
+    # Case-variant squatters (fifteenth C): a Sidecar/ or
+    # packaging/DUAL-ENGINE-MANIFEST.json in the reused tree
+    # coexists on Linux and collides on NTFS extraction.
+    case_variants = payload_case_variant_problems(app_dir)
+    if case_variants:
+        raise SystemExit(
+            "payload 含双引擎随包面大小写变体件，拒绝出包："
+            + "; ".join(case_variants))
+    # Registration-directory exact set (seventeenth C, same
+    # single implementation as the assembled gate): unknown
+    # packaging/compliance files in a reused tree rode the
+    # payload silently; refuse before copying, never delete
+    # an unknown file to make the tree fit.
+    registration_dir_problems = \
+        payload_registration_dir_problems(app_dir, REPO_ROOT)
+    if registration_dir_problems:
+        raise SystemExit(
+            "payload 双引擎登记目录含未登记件，拒绝出包："
+            + "; ".join(registration_dir_problems))
+    # 清旧 runtime-node（第七批 C）：复用 payload 树时旧 node.exe/
+    # 多余文件此前残留——探测树跳过非 exe 暂存时旧运行时仍冒充
+    # Windows 面，正式树多余文件随包。本次暂存从空目录重建。
+    stale_runtime = app_dir / "runtime-node"
+    if stale_runtime.exists():
+        shutil.rmtree(stale_runtime)
+    # 清旧 sidecar（第八批 C，与 runtime-node 对称）：复用 payload
+    # 树时旧 TS 核心残留此前靠完整性等集门中止（fail-closed 但
+    # 暂存不可重入）；本次暂存从空目录重建，等集门仍复核结果。
+    stale_sidecar = app_dir / "sidecar"
+    if stale_sidecar.exists():
+        shutil.rmtree(stale_sidecar)
+    # 清旧 go-engine（第十九批 C，与 runtime-node 对称）：复用树
+    # 旧二进制/多余件不残留冒充本次暂存。
+    stale_go = app_dir / "go-engine"
+    if stale_go.exists():
+        shutil.rmtree(stale_go)
+    sidecar_count = _copy_tree(
+        SIDECAR_DIR, app_dir / "sidecar",
+        extra_ignore=("*.test.ts", "node_modules"),
+    )
+    # Payload 完整性门：payload sidecar 集必须恰为源非测试集
+    # （*.test.ts / node_modules 除外）。新 TS 核心（如
+    # budget-policy.ts）漏入包、或测试文件误入包，都在此中止，
+    # 不靠 CI 清单逐个点名（点名必漏新文件）。
+    def _sidecar_relset(root: Path) -> set:
+        return {
+            path.relative_to(root).as_posix()
+            for path in root.rglob("*")
+            if path.is_file()
+            and not path.name.endswith(".test.ts")
+            and "node_modules" not in path.relative_to(root).parts
+        }
+
+    expected_files = _sidecar_relset(SIDECAR_DIR)
+    staged_files = _sidecar_relset(app_dir / "sidecar")
+    if staged_files != expected_files:
+        raise SystemExit(
+            "sidecar payload 与源非测试集不一致，拒绝出包："
+            f"缺失 {sorted(expected_files - staged_files)}，"
+            f"多余 {sorted(staged_files - expected_files)}。")
+    leaked_tests = [
+        path.relative_to(app_dir / "sidecar").as_posix()
+        for path in (app_dir / "sidecar").rglob("*.test.ts")
+    ]
+    if leaked_tests:
+        raise SystemExit(
+            f"sidecar 测试文件误入 payload {sorted(leaked_tests)}，拒绝出包。")
+    for source, rel in (
+        (DUAL_ENGINE_MANIFEST, "packaging/dual-engine-manifest.json"),
+        (DUAL_ENGINE_SBOM_REGISTRATION, "compliance/DUAL-ENGINE-SBOM.json"),
+    ):
+        target = app_dir / rel
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(source, target)
+        if target.read_bytes() != source.read_bytes():
+            raise SystemExit(
+                f"随包 {rel} 与源文件字节不一致，拒绝出包。")
+
+    info: Dict[str, Any] = {
+        "status": "bundled",
+        "sidecar_files": sidecar_count,
+        "sidecar_version": manifest["sidecar"]["version"],
+        "node_pinned": manifest["node"]["version"],
+        "node_runtime": "skipped-windows-only",
+        "go_engine": "skipped-windows-only",
+        "formal_package_built": False,
+    }
+    # Go engine binary staging (nineteenth C): file.sha256 sole
+    # authority, fail-closed with no Python fallback -- yet no
+    # staging surface carried the Windows binary, so installs
+    # failed closed on every hash. Source is JARVIS_GO_ENGINE_BIN
+    # or go-engine/bin/jarvis-go-engine.exe (CI builds win-amd64
+    # from go-engine/go.mod); the PE32+ win-amd64 form gate is
+    # the single dual_engine_payload implementation. Windows
+    # payload missing/non-PE aborts; probe tree records the skip
+    # and never copies a non-PE stand-in.
+    from dual_engine_payload import go_engine_pe_problems  # noqa: PLC0415
+
+    go_source = (
+        Path(go_engine_bin).expanduser()
+        if go_engine_bin is not None
+        else Path(os.environ.get("JARVIS_GO_ENGINE_BIN")
+                  or REPO_ROOT / "go-engine" / "bin"
+                  / "jarvis-go-engine.exe"))
+    if go_source.is_symlink() or (
+            go_source.is_file()
+            and go_source.stat().st_nlink > 1):
+        raise SystemExit(
+            f"go-engine 暂存二进制 {go_source} 是符号链接/硬链接，"
+            "拒绝出包（暂存面必须是构建实文件）。")
+    if not go_source.is_file():
+        if require_node_runtime:
+            raise SystemExit(
+                f"go-engine 二进制未暂存：{go_source} 不存在"
+                "（CI 按 go-engine/go.mod 编译 win-amd64，或设 "
+                "JARVIS_GO_ENGINE_BIN 指向它），拒绝出无 Go 引擎的包"
+                "（file.sha256 fail-closed 无回落）。")
+    else:
+        go_problems = go_engine_pe_problems(go_source)
+        if go_problems:
+            if require_node_runtime:
+                raise SystemExit(
+                    "go-engine 暂存二进制形态不合格，拒绝出包："
+                    + "; ".join(go_problems))
+            info["go_engine"] = "skipped-non-pe-staging"
+        else:
+            go_target = (app_dir / "go-engine" / "bin"
+                         / "jarvis-go-engine.exe")
+            go_target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(go_source, go_target)
+            if go_target.read_bytes() != go_source.read_bytes():
+                raise SystemExit(
+                    "随包 go-engine/bin/jarvis-go-engine.exe "
+                    "与暂存二进制字节不一致，拒绝出包。")
+            info["go_engine"] = "bundled-pe-verified"
+    staging = (
+        Path(node_runtime_dir).expanduser()
+        if node_runtime_dir is not None
+        else Path(os.environ.get("JARVIS_NODE_RUNTIME_DIR")
+                  or NODE_RUNTIME_STAGING_DIR)
+    )
+    executable = next(
+        (staging / name for name in ("node.exe", "node")
+         if (staging / name).is_file()),
+        None,
+    )
+    license_file = staging / "LICENSE"
+    # Staged runtime files must be real files (fifteenth C): a
+    # symlinked/hardlinked node.exe or LICENSE aliases a mutable
+    # target outside the staging directory between hash and copy.
+    for staged in (executable, license_file):
+        if staged is not None and staged.is_file() and (
+                staged.is_symlink()
+                or staged.stat().st_nlink > 1):
+            raise SystemExit(
+                f"钉版 Node 暂存件 {staged} 是符号链接/硬链接，"
+                "拒绝出包（暂存面必须是官方发行实文件）。")
+    if executable is None or not license_file.is_file():
+        # 部分暂存（第八批 C）：暂存目录里已有 node.exe/node/LICENSE
+        # 任一件却不齐，是操作错误而非「未暂存」——探测树此前静默
+        # skipped-windows-only 掩盖它。完全未暂存（目录不存在/三件
+        # 皆无）才允许探测树跳过；部分暂存两模式都中止。
+        # Presence is lexists, not is_file (sixteenth C): a
+        # broken-symlink/directory/FIFO node.exe or LICENSE, or
+        # a staging path that is a plain file, previously read
+        # as "not staged" and the probe tree skipped silently.
+        present = [name for name in ("node.exe", "node", "LICENSE")
+                   if os.path.lexists(staging / name)]
+        if staging.exists() and not staging.is_dir():
+            present = present or [f"{staging}（暂存路径不是目录）"]
+        if present:
+            raise SystemExit(
+                f"钉版 Node 暂存不完整：{staging} 下只有 {present}，"
+                "须 node.exe + LICENSE 齐全（官方 win-x64 发行目录），"
+                "拒绝以部分暂存出包/探测。")
+        if require_node_runtime:
+            raise SystemExit(
+                f"钉版 Node {manifest['node']['version']} 运行时未暂存："
+                f"{staging} 下须有 node.exe + LICENSE（官方 win-x64 发行目录，"
+                "或设 JARVIS_NODE_RUNTIME_DIR 指向它），拒绝出无 Node 的包。")
+        return info
+    if require_node_runtime and executable.name != "node.exe":
+        # Windows payload 的唯一认版门是官方 SHA256（下）：非 exe 的
+        # `node` 只能靠 --version 字符串自证，任何脚本都能冒充钉版，
+        # 不许入正式包。Linux 探测树（require=False）仍可复制源码+
+        # 本机 node 作探测，如实登记，不冒充 Windows 运行时。
+        raise SystemExit(
+            f"暂存运行时是 {executable.name} 而非官方 win-x64 node.exe："
+            "正式包只认 manifest official_sha256 哈希门，"
+            "拒绝以 --version 字符串冒充钉版出包。")
+    if executable.name != "node.exe":
+        # 探测树（require=False）同样不复制非 exe 暂存：脚本靠
+        # --version 字符串自证钉版即可进 runtime-node/，探测树
+        # 会冒充 Windows 运行时面。只认哈希验证过的 node.exe；
+        # 非 exe 如实登记跳过，sidecar 源码已复制。
+        info["node_runtime"] = "skipped-non-exe-staging"
+        return info
+    # 官方 SHA256 先行（fail-closed）：暂存 node.exe 必须与清单
+    # node.official_sha256 登记的官方 win-x64/node.exe 哈希一致，
+    # 跨平台暂存（Linux 上备 win exe）同样可验，不再有"未校验"档。
+    if executable.name == "node.exe":
+        expected = (manifest["node"].get("official_sha256") or {}).get(
+            "win-x64/node.exe")
+        digest = hashlib.sha256()
+        with executable.open("rb") as fh:
+            for chunk in iter(lambda: fh.read(1024 * 1024), b""):
+                digest.update(chunk)
+        if not expected or digest.hexdigest() != expected:
+            raise SystemExit(
+                f"暂存 node.exe SHA256 {digest.hexdigest()} != 官方登记 "
+                f"{expected}（{manifest['node'].get('shasums_url')}），"
+                "拒绝出包：运行时来源不可信或版本不对。")
+        info["node_runtime_sha256"] = "official-verified"
+    # 能在本机跑就必须恰为钉版；跨平台暂存（如 Linux 上备 win exe）
+    # 已由上面的官方哈希校验认版，执行校验如实记录为未跑。
+    runnable = (executable.suffix == ".exe") == (sys.platform == "win32")
+    if runnable:
+        proc = subprocess.run(
+            [str(executable), "--version"],
+            capture_output=True, text=True, timeout=30)
+        found = (proc.stdout or "").strip()
+        if found != f"v{manifest['node']['version']}":
+            raise SystemExit(
+                f"暂存 Node 版本 {found!r} != 钉版 "
+                f"v{manifest['node']['version']}，拒绝出包。")
+        info["node_runtime"] = "bundled-version-verified"
+    else:
+        info["node_runtime"] = "bundled-sha256-verified"
+    # LICENSE 内容门：随包 runtime-node/LICENSE 声称为官方全文，
+    # 任意文件不得冒充。形态（许可头 + contributors 版权行）与
+    # 全文哈希双门（第十一批 C：形态只看头 4KB，截断/改尾的假
+    # 全文此前随包）；哈希与组装后单一校验共用同一实现，
+    # CRLF 归一化等价（win zip 字节形态未验）。
+    license_bytes = license_file.read_bytes()
+    license_head = license_bytes[:4096].decode(
+        "utf-8", errors="replace")
+    if ("Node.js is licensed for use as follows:" not in license_head
+            or "Copyright Node.js contributors" not in license_head):
+        raise SystemExit(
+            f"暂存 LICENSE {license_file} 不是官方 Node.js LICENSE "
+            "形态（缺许可头/contributors 版权行），拒绝出包。")
+    packaging_dir = str(Path(__file__).resolve().parent)
+    if packaging_dir not in sys.path:
+        sys.path.insert(0, packaging_dir)
+    from dual_engine_payload import license_sha256_normalized  # noqa: PLC0415
+
+    license_actual = license_sha256_normalized(license_bytes)
+    if license_actual != manifest["node"].get("license_sha256"):
+        raise SystemExit(
+            f"暂存 LICENSE SHA256（CRLF 归一化）{license_actual} != "
+            f"官方登记 {manifest['node'].get('license_sha256')}，"
+            "拒绝出包：许可证全文来源不可信或被截断/改文。")
+    runtime_dir = app_dir / "runtime-node"
+    runtime_dir.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(executable, runtime_dir / executable.name)
+    shutil.copy2(license_file, runtime_dir / "LICENSE")
+    # 复制后复核（第八批 C）：payload 本体哈希须仍为官方登记值，
+    # 复制损坏/顶替不在此放行（windows CI payload 核查同门）。
+    copied_hash = hashlib.sha256()
+    with (runtime_dir / executable.name).open("rb") as fh:
+        for chunk in iter(lambda: fh.read(1024 * 1024), b""):
+            copied_hash.update(chunk)
+    copied_digest = copied_hash.hexdigest()
+    if copied_digest != expected:
+        raise SystemExit(
+            f"payload node.exe SHA256 {copied_digest} != 官方登记 "
+            f"{expected}，拒绝出包。")
+    info["node_runtime_files"] = 2
+    # 组装后单一校验复核（第十批 C）：copy_sidecar 此前只核集名
+    # 与 node.exe 哈希，sidecar 复制字节损坏、SBOM 登记与 manifest
+    # 漂移要等 smoke/verify 才爆（手动 stage 后直编安装器则无门）。
+    # 运行时已入包时以 dual_engine_payload 同一门复核整面；
+    # 探测树跳过运行时（上方已 return）不适用本门。
+    packaging_dir = str(Path(__file__).resolve().parent)
+    if packaging_dir not in sys.path:
+        sys.path.insert(0, packaging_dir)
+    from dual_engine_payload import check_dual_engine_payload  # noqa: PLC0415
+
+    problems = check_dual_engine_payload(
+        app_dir, source_root=REPO_ROOT,
+        source_manifest=DUAL_ENGINE_MANIFEST,
+        source_sbom=DUAL_ENGINE_SBOM_REGISTRATION,
+        source_sidecar=SIDECAR_DIR)
+    if problems:
+        raise SystemExit(
+            "双引擎随包面组装后复核未通过，拒绝出包："
+            + "; ".join(problems))
+    return info
+
 
 def _reset_out(out_dir: Path) -> None:
     resolved = out_dir.resolve()
@@ -1524,7 +2204,7 @@ def _validate_runtime(app_dir: Path) -> None:
         "uvicorn, uvicorn.main, uvicorn.protocols.http.auto, "
         "dotenv, aiosqlite, src.gateway.main, src.desktop.app, "
         "openai, httpx2, httpcore2, truststore, jiter, httpx, httpcore, "
-        "anthropic, google.genai, docx, pypdf, sqlalchemy, taskiq; "
+        "anthropic, google.genai, docx, pypdf, sqlalchemy; "
         "tkinter.Tcl().eval('info patchlevel'); "
         "print(sys.version.split()[0])"
     )
@@ -1680,15 +2360,23 @@ def build(out_dir: Path, version: str, prune: bool = True,
         shutil.copy2(source, app_dir / name)
         print(f"      {name} -> 1 个文件")
 
-    print("[3/5] 复制驾驶舱构建产物与脚本")
-    if not (console_src / "index.html").is_file():
+    print("[3/5] 复制工作台与脚本（ui2 必查、旧 console present-only）")
+    # console 十查·测试/打包（patch3 分片1）：ui2 是唯一前端权威且
+    # copy_ui2_workbench 硬门在下；旧 console 只作回滚面 present-only
+    # 入包——默认来源缺席（删树批状态）不得挡 ui2-only 打包，显式
+    # --console-dist 指坏目录仍 fail-closed（操作者意图明确）。
+    console_present = (console_src / "index.html").is_file()
+    if not console_present and console_dist:
         raise SystemExit(
             f"驾驶舱构建产物缺失：{console_src}/index.html\n"
-            "默认来源是仓库根 console/ 正典 dist；如需换源请用 --console-dist 指定。"
+            "显式 --console-dist 指向的目录无 index.html，拒绝出包。"
         )
-    console_count = _copy_tree(console_src, app_dir / "console")
-    print(f"      console  -> {console_count} 个文件（来源 {console_src}）")
-    if console_src == CANONICAL_CONSOLE_DIST:
+    if console_present:
+        console_count = _copy_tree(console_src, app_dir / "console")
+        print(f"      console  -> {console_count} 个文件（来源 {console_src}）")
+    else:
+        print("      console  -> 缺席跳过（ui2-only 包，旧回滚面已退役）")
+    if console_present and console_src == CANONICAL_CONSOLE_DIST:
         # 正典口径：给 payload 副本写 canonical-dist 来源记录，打包端据此
         # 对仓库正典树逐字节验锚。跟踪树本身不写任何文件。
         packaging_dir = str(Path(__file__).resolve().parent)
@@ -1705,30 +2393,43 @@ def build(out_dir: Path, version: str, prune: bool = True,
             "      console 来源记录 -> canonical-dist，"
             f"正典指纹 {meta['source_sha256'][:12]}…"
         )
+    ui2_count = copy_ui2_workbench(app_dir)
+    print(f"      ui2-workbench -> {ui2_count} 个文件（/ui2 同源挂载）")
     backend_contract = read_backend_contract_from_source(
         (app_dir / "src" / "gateway" / "contract.py").read_text(encoding="utf-8")
     )
-    console_files = console_files_under(
-        {
+
+    def _tree_files(tree: str) -> dict:
+        return {
             path.relative_to(app_dir).as_posix(): path.read_bytes()
-            for path in (app_dir / "console").rglob("*")
+            for path in (app_dir / tree).rglob("*")
             if path.is_file()
         }
-    )
+
     console_stamp = build_stamp(
-        console_files, backend_contract=backend_contract, version=version
+        console_files_under(_tree_files("console")),
+        backend_contract=backend_contract, version=version,
+        ui2_files=ui2_files_under(_tree_files("ui2-workbench")),
     )
-    (app_dir / "console" / "console-contract.json").write_text(
-        json.dumps(console_stamp, ensure_ascii=False, indent=2) + "\n",
-        encoding="utf-8",
-    )
+    stamp_text = json.dumps(console_stamp, ensure_ascii=False, indent=2) + "\n"
+    (app_dir / FRONTEND_CONTRACT_RELPATH).write_text(stamp_text, encoding="utf-8")
+    if console_present:
+        # 过渡镜像：旧校验器只认 console/console-contract.json，
+        # 两处逐字节一致；ui2-only 包无旧面，不写镜像（校验器
+        # ui2-only 形态已实证可验，test_upgrade_console_contract）。
+        (app_dir / CONTRACT_RELPATH).write_text(stamp_text, encoding="utf-8")
     print(
-        f"      console 契约签章 -> api_contract={console_stamp['api_contract']}，"
-        f"{console_stamp['console_files']} 个文件，"
-        f"指纹 {console_stamp['console_fingerprint'][:12]}…"
+        f"      前端契约签章 -> api_contract={console_stamp['api_contract']}，"
+        f"console {console_stamp.get('console_files', 0)} 个文件，"
+        f"ui2 {console_stamp.get('ui2_files', 0)} 个文件"
     )
-    ui2_count = copy_ui2_workbench(app_dir)
-    print(f"      ui2-workbench -> {ui2_count} 个文件（/ui2 同源挂载）")
+    restic_info = copy_restic(app_dir)
+    print(f"      restic   -> {restic_info['restic_version']} "
+          f"（{restic_info['restic_runtime']}，runtime-restic/restic.exe）")
+    sidecar_info = copy_sidecar(app_dir)
+    print(f"      sidecar  -> {sidecar_info['sidecar_files']} 个文件"
+          f"（v{sidecar_info['sidecar_version']}）+ runtime-node "
+          f"Node {sidecar_info['node_pinned']}（{sidecar_info['node_runtime']}）")
     # 构建身份随包注入：安装树无 .git，关于页/健康端点/启动日志靠它核版。
     build_info_stamp = build_info_mod.stamp(
         REPO_ROOT,
@@ -1769,7 +2470,7 @@ def build(out_dir: Path, version: str, prune: bool = True,
     sbom_bytes = _write_installed_sbom(app_dir)
     license_count = _copy_product_license(app_dir)
     icon_ok = _write_ico(APP_ICON_ICO, app_dir / "assets" / "jarvis.ico")
-    # 随包哈希清单：对 12 项必备文件逐项算 SHA256 写进安装树根（随包安装，
+    # 随包哈希清单：对 16 项必备文件逐项算 SHA256 写进安装树根（随包安装，
     # 装后自检与运行期诊断凭它比对；任一缺失即打包失败，不出坏包）。
     try:
         install_manifest = write_install_manifest(
@@ -1830,7 +2531,14 @@ def build(out_dir: Path, version: str, prune: bool = True,
     entry_files = {
         rel: (app_dir / rel).is_file()
         for rel in ("Jarvis.bat", "START-HERE.txt", "assets/jarvis.ico",
-                    "ui2-workbench/index.html", "ui2-workbench/adapter.js",
+                    "ui2-workbench/index.html",
+                    # 双引擎五件全入清单（第九批 C）：此前只登记
+                    # 入口 + node.exe，LICENSE/manifest/SBOM 缺失
+                    # 时 dist 清单 entry_files 仍全 true。
+                    "sidecar/src/server.ts", "runtime-node/node.exe",
+                    "runtime-node/LICENSE",
+                    "packaging/dual-engine-manifest.json",
+                    "compliance/DUAL-ENGINE-SBOM.json",
                     BUILD_INFO_NAME)
     }
 
@@ -1858,6 +2566,7 @@ def build(out_dir: Path, version: str, prune: bool = True,
         "contains_secrets": False,
         "desktop_entry": "scripts/jarvis_desktop.py",
         "ui2_workbench_files": ui2_count,
+        "dual_engine": sidecar_info,
         "desktop_runtime": "runtime/pythonw.exe",
         "dev_path_hits": dev_hits,
         "prune": {

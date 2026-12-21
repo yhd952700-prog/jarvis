@@ -23,8 +23,11 @@
   read/write 上限天花板；跨 Space 无授权即拒；员工须属该 Space）；
   L3 员工工具（tool grant：Read/Write 访问级 × 四种策略
   allow / ask_each_time / read_only / deny）。
-  ask_each_time 经既有 permission_center 建 Hughes 审批单；
-  注入 permission_service 时再叠加其 evaluate（RBAC/ABAC/保留边界）。
+  ask_each_time 与审批轴要求批准时经既有 permission_center
+  建/复用 Hughes 审批单，批准后同参重试消费一次性批准放行；
+  注入 permission_service 时叠加其 evaluate（权限轴/审批档位/
+  敏感恒问/保留边界），require_permission_center 的执行面
+  （Activepieces piece）未注入即拒绝，不许绕过授权直执行。
 * 健康检查与异常中心：本地凭据探活（存在/过期/撤销指纹，不冒充
   上游网络探活；可注入真实 probe），失败转 degraded/expired/invalid
   并开异常单，恢复自动关单；异常中心聚合待处理账号+未关异常单。
@@ -46,6 +49,7 @@ import uuid
 from typing import Any, Callable, Dict, List, Optional
 
 from .connection_center import PROVIDERS, ConnectionCenter, OAuthStateError
+from src.common.sqlite_store import SqlitePathConnectMixin
 
 #: 九种连接状态（顺序即 UI 三区归类参考）
 ACCOUNT_STATUSES = (
@@ -81,6 +85,9 @@ UPSTREAM_VERIFIABLE_SERVICES = (
 )
 ATTENTION_STATUSES = ("degraded", "expired", "invalid",
                       "pending_authorization")
+#: 无凭据本地运行时连接（Activepieces piece 等本机子进程面）：
+#: connected 只由运行时探活（版本锁/可执行）置位，不存假凭据。
+LOCAL_RUNTIME_AUTH = "local_runtime"
 ACCESS_LEVELS = ("read", "write")
 SPACE_MAX_ACCESS = ("none", "read", "write")
 #: 工具级四种策略
@@ -250,7 +257,7 @@ def _default_agent_in_space(agent_id: str, space_id: str) -> bool:
         return False
 
 
-class ConnectAppsService:
+class ConnectAppsService(SqlitePathConnectMixin):
     """多账号连接 + 三级权限 + 健康/异常。复用 ConnectionCenter 的
     DB 路径、vault 与审计表；旧单账号 API 完全不动。"""
 
@@ -276,10 +283,6 @@ class ConnectAppsService:
                     " ADD COLUMN pre_disabled_status TEXT")
 
     # -- 基础 ---------------------------------------------------------
-    def _conn(self) -> sqlite3.Connection:
-        conn = sqlite3.connect(self.path, timeout=5.0)
-        conn.row_factory = sqlite3.Row
-        return conn
 
     @property
     def vault(self) -> Any:
@@ -464,6 +467,214 @@ class ConnectAppsService:
             counts[item["status"]] = counts.get(item["status"], 0) + 1
         return counts
 
+    # -- B14 旧单条目迁移 -------------------------------------------
+    def migrate_legacy_entries(self, *, actor: str = "migration"
+                               ) -> Dict[str, Any]:
+        """旧 connections 单条目 -> connection_accounts 多账号。
+
+        等价迁移：凭证材料从旧 ref 复制到账号 ref 并读回校验、
+        归属 space/company 原样、visible_bots -> tool grant '*'
+        (allow/write，旧可见=可用语义)、status 原样映射
+        (connected/saved_unverified；invalid/not_connected 不迁
+        不冒充)。幂等：同 service+space 的 legacy 账号已存在即
+        跳过。旧条目保留（ui2 旧面未迁前只读投影，不删数据）；
+        撤销指纹命中的凭证拒绝迁移并如实计数。
+        """
+        migrated = skipped = blocked = 0
+        details: List[Dict[str, Any]] = []
+        with self._conn() as c:
+            try:
+                rows = c.execute(
+                    "SELECT * FROM connections ORDER BY service_id"
+                ).fetchall()
+            except Exception:
+                return {"migrated": 0, "skipped": 0, "blocked": 0,
+                        "details": []}
+        for row in rows:
+            service_id = str(row["service_id"])
+            status = str(row["status"] or "")
+            if status not in ("connected", "saved_unverified"):
+                skipped += 1
+                continue
+            label = f"legacy-{service_id}"
+            existing = [a for a in self.list_accounts(
+                service_id=service_id)
+                if a["label"] == label
+                and (a["space_id"] or None) == (row["space_id"] or None)
+                and a["status"] != "revoked"]
+            if existing:
+                skipped += 1
+                continue
+            legacy_ref = row["credential_ref"]
+            material = self.vault.get(legacy_ref) if legacy_ref else None
+            if not material:
+                blocked += 1
+                details.append({"service_id": service_id,
+                                "reason": "credential_missing"})
+                continue
+            fingerprint = credential_fingerprint(
+                service_id, _material_from_stored(material))
+            if self._is_revoked_fingerprint(fingerprint):
+                blocked += 1
+                details.append({"service_id": service_id,
+                                "reason": "revoked_fingerprint"})
+                continue
+            account = self.create_account(
+                service_id, label=label,
+                owner_principal=str(row["agent_id"] or ""),
+                space_id=row["space_id"], company_id=row["company_id"],
+                auth_method=str(row["auth_method"] or ""), actor=actor)
+            ref = f"connctr/{service_id}/{account['account_id']}"
+            self.vault.set(ref, material)
+            if self.vault.get(ref) != material:
+                blocked += 1
+                details.append({"service_id": service_id,
+                                "reason": "vault_verify_failed"})
+                continue
+            try:
+                self.vault.set_ownership(ref, None)
+            except (AttributeError, TypeError):
+                pass
+            with self._conn() as c:
+                self._set_status(
+                    c, account["account_id"], status,
+                    credential_ref=ref,
+                    credential_fingerprint=fingerprint,
+                    scopes=row["scopes"] or "[]",
+                    connected_at=row["connected_at"],
+                    health_detail="" if status == "connected"
+                    else "saved_unverified_upstream_not_verified")
+                self._audit(c, account["account_id"],
+                            "legacy_entry_migrated", actor,
+                            f"service={service_id} from=connections")
+            try:
+                bots = json.loads(row["visible_bots"] or "[]")
+            except (TypeError, ValueError):
+                bots = []
+            for bot in bots:
+                if str(bot).strip():
+                    self.set_tool_grant(
+                        account["account_id"], agent_id=str(bot),
+                        tool_id="*", access="write", policy="allow",
+                        actor=actor)
+            migrated += 1
+            details.append({"service_id": service_id,
+                            "account_id": account["account_id"]})
+        return {"migrated": migrated, "skipped": skipped,
+                "blocked": blocked, "details": details}
+
+    def _account_for_service(self, service_id: str,
+                             space_id: Optional[str] = None
+                             ) -> Optional[Dict[str, Any]]:
+        """服务级账号解析（执行面）：connected 优先；给定 space 时
+        只认本 Space 绑定或显式 space grant，跨 Space 不可见；
+        space_id=None 为 owner 不限域（旧 owner 路径语义）。"""
+        candidates = [a for a in self.list_accounts(
+            service_id=service_id) if a["status"] == "connected"]
+        if space_id is not None:
+            scoped = []
+            for a in candidates:
+                if a["space_id"] == space_id:
+                    scoped.append(a)
+                elif self._space_grant(a["account_id"], space_id):
+                    scoped.append(a)
+            candidates = scoped
+        return candidates[0] if candidates else None
+
+    def credential_material_for_service(
+            self, service_id: str,
+            space_id: Optional[str] = None) -> Optional[str]:
+        account = self._account_for_service(service_id, space_id)
+        if account is None or not account["credential_ref"]:
+            return None
+        return self.vault.get(account["credential_ref"])
+
+    def valid_access_token_for_service(
+            self, service_id: str, *,
+            space_id: Optional[str] = None, actor: str = "owner",
+            token_exchange: Optional[Callable] = None) -> str:
+        """账号面有效 token（旧 owner_access_token 等价）：过期用
+        refresh_token 换新并写回账号 ref；失败置账号 invalid 并
+        抛错，绝不静默返回过期 token。"""
+        from src.integrations.connection_center import TokenRefreshError
+        account = self._account_for_service(service_id, space_id)
+        if account is None:
+            raise TokenRefreshError(
+                f"连接 {service_id} 未处于已连接状态，无有效 token")
+        ref = account["credential_ref"]
+        raw = self.vault.get(ref) if ref else None
+        if not raw:
+            raise TokenRefreshError(
+                f"连接 {service_id} 凭据缺失，无法取 token")
+        try:
+            token = json.loads(raw)
+        except (TypeError, ValueError):
+            token = {"access_token": raw}
+        if not isinstance(token, dict):
+            raise TokenRefreshError(
+                f"连接 {service_id} 凭据损坏，无法取 token")
+        access = str(token.get("access_token") or token.get("api_key")
+                     or token.get("bot_token") or "")
+        expires_at = token.get("expires_at")
+        try:
+            expires_f = float(expires_at) if expires_at is not None else None
+        except (TypeError, ValueError):
+            expires_f = None
+        meta = PROVIDERS.get(service_id, {})
+        if access and expires_f is not None \
+                and expires_f > time.time() + 60:
+            return access
+        refresh = str(token.get("refresh_token") or "")
+        if access and expires_f is None and not refresh \
+                and meta.get("token_non_expiring"):
+            return access
+        if access and expires_f is None and not refresh \
+                and not meta.get("token_url"):
+            return access
+        if not refresh:
+            self._mark_account_invalid(account, actor, "no_refresh_token")
+            raise TokenRefreshError(
+                f"连接 {service_id} access token 已过期且无 "
+                "refresh_token，请重新授权")
+        import os as _os
+        payload = {"grant_type": "refresh_token",
+                   "refresh_token": refresh,
+                   "client_id": _os.environ.get(
+                       meta.get("client_id_env", ""), ""),
+                   "client_secret": _os.environ.get(
+                       meta.get("client_secret_env", ""), "")}
+        try:
+            new_token = token_exchange(payload) if token_exchange \
+                else self.center._default_token_exchange(
+                    meta["token_url"], payload)
+        except Exception as exc:
+            self._mark_account_invalid(account, actor, "exchange_error")
+            raise TokenRefreshError(
+                f"连接 {service_id} refresh 换新失败：{exc}") from exc
+        if not isinstance(new_token, dict) \
+                or not new_token.get("access_token"):
+            self._mark_account_invalid(
+                account, actor, "exchange_no_access_token")
+            raise TokenRefreshError(
+                f"连接 {service_id} refresh 换新失败：响应无 access_token")
+        merged = dict(new_token)
+        merged.setdefault("refresh_token", refresh)
+        if merged.get("expires_in") is not None:
+            try:
+                merged["expires_at"] = time.time() + float(
+                    merged["expires_in"])
+            except (TypeError, ValueError):
+                pass
+        self.vault.set(ref, json.dumps(merged))
+        return str(merged["access_token"])
+
+    def _mark_account_invalid(self, account, actor, detail):
+        with self._conn() as c:
+            self._set_status(c, account["account_id"], "invalid",
+                             health_detail=detail)
+            self._audit(c, account["account_id"], "refresh_failed",
+                        actor, detail)
+
     # -- 连接：API Key / OAuth ----------------------------------------
     def _store_credential(self, account: Dict[str, Any], stored: str,
                           material: str, scopes: List[str],
@@ -481,13 +692,13 @@ class ConnectAppsService:
                 "该凭证已被撤销，旧凭证不可重新连接；请在服务商处"
                 "生成新凭证后再连。")
         ref = f"connctr/{account['service_id']}/{account['account_id']}"
-        ownership = ({"space_id": account["space_id"],
-                      "company_id": account["company_id"]}
-                     if account["space_id"] else None)
+        # B14 单权威：归属只在 connection_accounts DB 行，vault
+        # 只存凭证材料，不再双写 ownership sidecar；清除存量第二份。
+        self.vault.set(ref, stored)
         try:
-            self.vault.set(ref, stored, ownership=ownership)
-        except TypeError:
-            self.vault.set(ref, stored)
+            self.vault.set_ownership(ref, None)
+        except (AttributeError, TypeError):
+            pass
         now = time.time()
         status = "connected" if verified else "saved_unverified"
         with self._conn() as c:
@@ -535,6 +746,40 @@ class ConnectAppsService:
         return self._store_credential(
             account, stored, api_key, use_scopes, actor,
             verified=verdict is True)
+
+    def connect_local_runtime(self, account_id: str, *,
+                              probe: Callable[[], bool],
+                              actor: str = "") -> Dict[str, Any]:
+        """无凭据本地运行时连接：probe 真验运行时（装包/版本锁）
+        成功才 connected；失败如实 degraded 并开异常单。绝不为了
+        凑 connected 存假 API Key 进 vault。撤销/停用账号不可借
+        此路复活（须新建账号）。"""
+        account = self._require(account_id)
+        if account["status"] in ("revoked", "disabled",
+                                 "pending_authorization"):
+            raise ValueError(
+                f"状态 {account['status']} 不可连接本地运行时")
+        if account["credential_ref"]:
+            raise ValueError("已有凭据的账号不走本地运行时连接")
+        ok = bool(probe())
+        now = time.time()
+        with self._conn() as c:
+            self._set_status(
+                c, account_id, "connected" if ok else "degraded",
+                auth_method=LOCAL_RUNTIME_AUTH,
+                connected_at=now if ok else None,
+                last_health_at=now,
+                health_detail="" if ok else "local_runtime_probe_failed")
+            self._audit(c, account_id,
+                        "connected" if ok else "health_failed", actor,
+                        f"service={account['service_id']} "
+                        f"auth={LOCAL_RUNTIME_AUTH}")
+        if ok:
+            self._resolve_incidents(account_id)
+        else:
+            self._open_incident(account_id, "local_runtime_probe_failed",
+                                account["service_id"])
+        return self._require(account_id)
 
     def begin_oauth(self, account_id: str, *, redirect_uri: str,
                     scopes: Optional[List[str]] = None,
@@ -786,12 +1031,24 @@ class ConnectAppsService:
                   principal: Optional[str] = None,
                   is_root: bool = False,
                   create_approval: bool = False,
-                  actor: str = "runtime") -> Dict[str, Any]:
+                  actor: str = "runtime",
+                  operation_type: Optional[str] = None,
+                  approval_args: Optional[Dict[str, Any]] = None,
+                  require_permission_center: bool = False,
+                  ) -> Dict[str, Any]:
         """三级权限裁定（fail-closed）。只回裁定，永不回凭证。
 
         L1 用户 -> L2 Space（天花板+员工归属）-> L3 员工工具
-        （Read/Write × 四策略）；注入 permission_service 时叠加
-        既有 RBAC/ABAC/审批轴。ask_each_time 未批前 allowed=False。
+        （Read/Write × 四策略）-> permission_center 员工工具
+        授权面（权限轴 + 审批档位 + 敏感恒问，唯一审批权威）。
+        ask_each_time / 审批轴要求批准时：先消费一条已批准、
+        绑同一 resource+Space+参数指纹的一次性批准放行重试，
+        无批准则（create_approval 时）建/复用待批单并拒绝，
+        未批前 allowed=False、零执行。operation_type 由调用面
+        按动作语义声明（如对外发送 external_send 敏感恒问），
+        缺省 connected_app_{operation}。require_permission_center
+        时未注入 permission_service 一律拒绝——不许绕过员工
+        工具授权面直执行（如 Activepieces piece 执行面）。
         """
         if operation not in ACCESS_LEVELS:
             raise ValueError(f"operation 只能 {'|'.join(ACCESS_LEVELS)}")
@@ -862,59 +1119,138 @@ class ConnectAppsService:
                 tool_grant["access"] != "write"
                 or tool_grant["policy"] == "read_only"):
             return deny("tool", "工具授权为只读，不可写")
-        # 既有权限中心叠加（RBAC/ABAC/审批轴/保留边界）
+        # 员工工具授权面（permission_center：权限轴 + 审批档位
+        # + 敏感恒问）。要求接入而未注入 = 绕过授权面，拒绝。
+        if require_permission_center \
+                and self._permission_service is None:
+            return deny("permission_center",
+                        "未接员工工具授权面（permission_center），"
+                        "拒绝绕过授权直执行")
+        pc_action = ("call_tool" if operation == "write"
+                     else "use_authorized_account")
+        pc_operation = operation_type or f"connected_app_{operation}"
+        approval_reason = None
         if self._permission_service is not None:
             ev = self._permission_service.evaluate(
-                agent_id, "external_mcp",
-                "call_tool" if operation == "write"
-                else "use_authorized_account",
-                operation_type=f"connected_app_{operation}",
+                agent_id, "external_mcp", pc_action,
+                operation_type=pc_operation,
                 resource=f"{account['service_id']}/{tool_id}",
                 actor=actor)
             decision["permission_center"] = {
                 k: ev.get(k) for k in
                 ("allowed", "requires_approval", "capability_state",
-                 "reason", "reserved_boundary")}
+                 "reason", "reserved_boundary", "sensitive_boundary",
+                 "approval_tier", "approval_reason")}
             if not ev.get("allowed"):
                 return deny("permission_center",
                             ev.get("reason") or "权限中心拒绝")
             if ev.get("requires_approval"):
-                decision.update(requires_approval=True, approver="hughes",
-                                level="approval",
-                                reason=ev.get("approval_reason"))
+                approval_reason = ev.get("approval_reason") \
+                    or "审批策略要求请示"
+        if tool_grant["policy"] == "ask_each_time" \
+                and approval_reason is None:
+            approval_reason = "工具策略为每次询问，须 Hughes 审批"
+        if approval_reason is not None:
+            consumed = self._consume_approval(
+                decision, pc_action, pc_operation, approval_args,
+                actor)
+            if consumed is None:
+                decision.update(requires_approval=True,
+                                approver="hughes", level="approval",
+                                reason=approval_reason)
                 return self._maybe_create_approval(
-                    decision, account, create_approval, actor)
-        if tool_grant["policy"] == "ask_each_time":
-            decision.update(requires_approval=True, approver="hughes",
-                            level="approval",
-                            reason="工具策略为每次询问，须 Hughes 审批")
-            return self._maybe_create_approval(
-                decision, account, create_approval, actor)
+                    decision, account, create_approval, actor,
+                    pc_action, pc_operation, approval_args)
+            decision["approval_request"] = {
+                k: consumed.get(k)
+                for k in ("request_id", "status", "approver")}
+            decision["approval_consumed"] = True
         decision.update(allowed=True, level="tool", reason=None)
         with self._conn() as c:
             c.execute("UPDATE connection_accounts SET last_used_at=?"
                       " WHERE account_id=?", (time.time(), account_id))
             self._audit(c, account_id, "tool_authorize_allowed", actor,
                         json.dumps({"agent": agent_id, "tool": tool_id,
-                                    "op": operation},
+                                    "op": operation,
+                                    "operation_type": pc_operation,
+                                    "approval_consumed": bool(
+                                        decision.get(
+                                            "approval_consumed"))},
                                    ensure_ascii=False)[:400])
         return decision
 
+    def _approval_resource(self, decision) -> str:
+        return (f"connect-app:{decision['account_id']}:"
+                f"{decision['tool_id']}")
+
+    def _consume_approval(self, decision, action, operation_type,
+                          approval_args, actor):
+        """消费已批准的一次性批准（绑 resource+Space+参数指纹）。
+
+        无 permission_service / 无消费面 / 无匹配批准一律 None，
+        调用方据此建单拒绝；批准只能放行同参重试一次。"""
+        pc = self._permission_service
+        consume = getattr(pc, "consume_approved_request", None)
+        if pc is None or consume is None:
+            return None
+        return consume(
+            decision["agent_id"], "external_mcp", action,
+            operation_type, resource=self._approval_resource(decision),
+            space_id=decision.get("space_id") or "",
+            args=approval_args, actor=actor)
+
+    def _pending_approval(self, decision, action, operation_type,
+                          approval_args):
+        """复用同类待批单（同参重试不刷重复审批卡）。"""
+        pc = self._permission_service
+        list_reqs = getattr(pc, "list_approval_requests", None)
+        if pc is None or list_reqs is None:
+            return None
+        fingerprint = None
+        if approval_args is not None:
+            from src.permission_center.store import args_fingerprint
+            fingerprint = args_fingerprint(approval_args)
+        try:
+            rows = list_reqs(agent_id=decision["agent_id"],
+                             status="pending")
+        except Exception:  # noqa: BLE001 - 查不到按无处理，建单兜底
+            return None
+        for req in rows:
+            if req.get("category") != "external_mcp" \
+                    or req.get("action") != action \
+                    or req.get("operation_type") != operation_type \
+                    or req.get("resource") \
+                    != self._approval_resource(decision) \
+                    or (req.get("space_id") or "") \
+                    != (decision.get("space_id") or "") \
+                    or (req.get("args_fingerprint") or None) \
+                    != fingerprint \
+                    or req.get("consumed_at"):
+                continue
+            return req
+        return None
+
     def _maybe_create_approval(self, decision, account,
-                               create_approval, actor):
+                               create_approval, actor, action,
+                               operation_type, approval_args):
         if create_approval and self._permission_service is not None:
-            req = self._permission_service.create_approval_request(
-                agent_id=decision["agent_id"],
-                title=(f"连接应用 {account['display_name']}"
-                       f"（{account['label']}）工具"
-                       f" {decision['tool_id']} {decision['operation']}"
-                       " 待审批"),
-                category="external_mcp", action="call_tool",
-                operation_type=f"connected_app_{decision['operation']}",
-                detail=decision.get("reason") or "", actor=actor,
-                resource=(f"connect-app:{decision['account_id']}:"
-                          f"{decision['tool_id']}"),
-                space_id=decision.get("space_id"))
+            req = self._pending_approval(
+                decision, action, operation_type, approval_args)
+            if req is None:
+                req = self._permission_service.create_approval_request(
+                    agent_id=decision["agent_id"],
+                    title=(f"连接应用 {account['display_name']}"
+                           f"（{account['label']}）工具"
+                           f" {decision['tool_id']} "
+                           f"{decision['operation']} 待审批"),
+                    category="external_mcp", action=action,
+                    operation_type=operation_type,
+                    detail=decision.get("reason") or "", actor=actor,
+                    resource=self._approval_resource(decision),
+                    # 显式 "" = 无 Space 绑定，不让审批面按 bot
+                    # 归属回填出与消费面不一致的 Space。
+                    space_id=decision.get("space_id") or "",
+                    args=approval_args)
             decision["approval_request"] = {
                 k: req.get(k) for k in ("request_id", "status", "approver")}
         with self._conn() as c:
@@ -922,7 +1258,8 @@ class ConnectAppsService:
                         "tool_authorize_approval_required", actor,
                         json.dumps({"agent": decision["agent_id"],
                                     "tool": decision["tool_id"],
-                                    "op": decision["operation"]},
+                                    "op": decision["operation"],
+                                    "operation_type": operation_type},
                                    ensure_ascii=False)[:400])
         return decision
 
@@ -943,11 +1280,8 @@ class ConnectAppsService:
             raise ToolNotAuthorizedError(decision)
         account = self._require(account_id)
         ref = account["credential_ref"]
-        eff_space = account["space_id"] or ""
-        try:
-            raw = self.vault.get(ref, space_id=eff_space) if ref else None
-        except TypeError:
-            raw = self.vault.get(ref) if ref else None
+        # B14 单权威：三级授权已按 DB 行归属裁定，vault 只存材料。
+        raw = self.vault.get(ref) if ref else None
         if not raw:
             self._open_incident(account_id, "credential_missing",
                                 "vault 中无凭据")
@@ -1034,13 +1368,14 @@ class ConnectAppsService:
                 "upstream_checked": False, "local_ok": None,
                 "detail": f"status_{account['status']}_not_checked"}}
         ref = account["credential_ref"]
-        eff_space = account["space_id"] or ""
-        try:
-            raw = self.vault.get(ref, space_id=eff_space) if ref else None
-        except TypeError:
-            raw = self.vault.get(ref) if ref else None
+        # B14 单权威：三级授权已按 DB 行归属裁定，vault 只存材料。
+        raw = self.vault.get(ref) if ref else None
         local_ok, detail, kind = True, "local_credential_ok", ""
-        if not raw:
+        if not raw and account["auth_method"] == LOCAL_RUNTIME_AUTH:
+            # 无凭据本地运行时：本地面无凭据可查，健康只看注入的
+            # 运行时 probe（无 probe 时如实标未探活、不降级）。
+            detail = "local_runtime_no_credential"
+        elif not raw:
             local_ok, detail, kind = False, "credential_missing", "credential_missing"
         else:
             fingerprint = credential_fingerprint(
@@ -1088,7 +1423,9 @@ class ConnectAppsService:
             self._resolve_incidents(account_id)
         elif ok:
             # 本地 ok：状态原样保留，只记本地检查时间与口径。
-            detail = "local_credential_ok_upstream_not_checked"
+            detail = ("local_runtime_probe_not_run"
+                      if account["auth_method"] == LOCAL_RUNTIME_AUTH
+                      else "local_credential_ok_upstream_not_checked")
             with self._conn() as c:
                 self._set_status(c, account_id, account["status"],
                                  last_health_at=now, health_detail=detail)
@@ -1182,3 +1519,45 @@ class ConnectAppsService:
                 "status_counts": counts,
                 "needs_attention": len(attention),
                 "open_incident_count": len(open_incidents)}
+
+
+def service_from_center(center: Any) -> ConnectAppsService:
+    """执行面入口：旧条目先等价迁入账号，再走账号面取用。"""
+    svc = ConnectAppsService(center)
+    try:
+        svc.migrate_legacy_entries(actor="execution-migration")
+    except Exception:  # noqa: BLE001 - 迁移失败账号面如实无连接
+        pass
+    return svc
+
+
+def account_token(center: Any, service_id: str,
+                  space_id: Optional[str] = None) -> str:
+    return service_from_center(center).valid_access_token_for_service(
+        service_id, space_id=space_id)
+
+
+def account_connected(center: Any, service_id: str,
+                      space_id: Optional[str] = None) -> bool:
+    svc = service_from_center(center)
+    return svc._account_for_service(service_id, space_id) is not None
+
+
+def slack_account_credentials(
+        center: Any, space_id: Optional[str] = None
+) -> Optional[Dict[str, str]]:
+    svc = service_from_center(center)
+    raw = svc.credential_material_for_service("slack", space_id)
+    if not raw:
+        return None
+    try:
+        stored = json.loads(raw)
+    except (TypeError, ValueError):
+        return None
+    if not isinstance(stored, dict):
+        return None
+    token = str(stored.get("access_token") or stored.get("bot_token") or "")
+    secret = str(stored.get("signing_secret") or "")
+    if not token or not secret:
+        return None
+    return {"bot_token": token, "signing_secret": secret}

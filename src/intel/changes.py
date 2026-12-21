@@ -1,9 +1,17 @@
-"""版本变更检测：有变化才记一条，无变化不报。
+"""版本变更检测适配层：判定唯一权威在 TS 核心，本模块只做形状转换。
 
 比较基线必须是**最近一次可比快照**（排除抓取失败、没有版本也没有提交的行）。
 这样一次断网不会把「v1.0.0」误判成「变成 None」，也不会产生假变更。
 
 变更记录必须写清「从哪版到哪版、什么时候发现」；首次抓取不算变更。
+
+判定（首次抓取/抓取失败不可比较/旧快照 tag 兼容/发布失败只比 commit/
+changed 理由文案）已真移植到 ``sidecar/src/version-change.ts``（Paperclip
+MIT validator 判定形式，目录级许可核见 sidecar/NOTICE.md），Python 判定
+已删除（7488 例差分对拍旧判定 0 不一致）。本模块保留 dataclass 形状与
+既有函数签名，经 ``src/dual_engine/version_change.py`` 调 TS 核心；
+GitHub 抓取、快照/变更落盘与报告组装仍是 Python 单一真相。核心不可用时
+fail-closed 抛错：绝不编造变更结论、绝不本地猜快照比较。
 """
 
 from __future__ import annotations
@@ -63,68 +71,54 @@ class ChangeDecision:
         )
 
 
+def _client(client: Any) -> Any:
+    if client is not None:
+        return client
+    from src.dual_engine.version_change import default_client
+
+    return default_client()
+
+
+def _space(space_id: Any) -> str:
+    from src.dual_engine.version_change import envelope_space_id
+
+    return envelope_space_id(space_id)
+
+
 def detect_change(
     previous: dict[str, Any] | None,
     current_version: str | None,
     current_commit: str | None,
     *,
     current_available: bool,
+    client: Any = None,
+    space_id: Any = None,
 ) -> ChangeDecision:
-    """比较最近一次快照与本次抓取结果。
+    """比较最近一次快照与本次抓取结果（判定在 TS 核心）。
 
     * ``previous is None`` → 首次抓取，不是变更；
     * 本次抓取失败或没有版本/提交 → 不可比较，不产生变更；
     * 版本或提交任一不同 → 有变化，必须记一条。
     """
-    previous_version = str(previous.get("version")) if previous and previous.get("version") else None
-    previous_commit = (
-        str(previous.get("commit_sha")) if previous and previous.get("commit_sha") else None
+    result = _client(client).call(
+        "detect",
+        _space(space_id),
+        {
+            "previous": previous,
+            "current_version": current_version,
+            "current_commit": current_commit,
+            "current_available": current_available,
+        },
     )
-    previous_tag = previous.get("tag") if previous else None
-    if not previous_tag and previous_version and previous_version != previous_commit:
-        # 兼容旧快照：没有单独存 tag 时，version 与 commit 不同即可视为 tag。
-        previous_tag = previous_version
-
-    if previous is None:
-        return ChangeDecision(
-            changed=False,
-            first_capture=True,
-            previous_version=None,
-            current_version=current_version,
-            previous_commit=None,
-            current_commit=current_commit,
-            reason="first_capture",
-        )
-
-    if not current_available or (current_version is None and current_commit is None):
-        return ChangeDecision(
-            changed=False,
-            first_capture=False,
-            previous_version=previous_version,
-            current_version=current_version,
-            previous_commit=previous_commit,
-            current_commit=current_commit,
-            reason="current_unavailable",
-        )
-
-    # 发布接口失败时 current_version 会是 None（不再拿 commit 冒充 tag）。
-    # 此时只比 commit，避免把「v1.0.0 → aaa111」误判成版本变更。
-    tag_changed = bool(current_version) and previous_tag != current_version
-    commit_changed = current_commit is not None and previous_commit != current_commit
-    changed = tag_changed or commit_changed
-    previous_display = previous_tag or previous_version or previous_commit
-    current_display = current_version or current_commit
-    reason = (
-        f"{previous_display} -> {current_display}" if changed else "version_unchanged"
-    )
+    payload = result["decision"]
     return ChangeDecision(
-        changed=changed,
-        first_capture=False,
-        previous_version=previous_version,
-        current_version=current_version,
-        previous_commit=previous_commit,
-        current_commit=current_commit,
-        reason=reason,
+        changed=bool(payload["changed"]),
+        first_capture=bool(payload["first_capture"]),
+        previous_version=payload["previous_version"],
+        current_version=payload["current_version"],
+        previous_commit=payload["previous_commit"],
+        current_commit=payload["current_commit"],
+        reason=str(payload["reason"]),
     )
 
 

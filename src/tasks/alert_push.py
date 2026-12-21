@@ -22,12 +22,13 @@ Web Push / PushHub 通道在 S3-2 已齐（``src.tasks.webpush``），待批事�
 
 from __future__ import annotations
 
-import json
 import logging
 import threading
-import time
 from pathlib import Path
 from typing import Any, Callable, Dict, Optional
+
+from .notify_text import shorten_text as _shorten
+from .push_ledger import notify_once as _notify_once
 
 logger = logging.getLogger("jarvis.alert_push")
 
@@ -48,13 +49,6 @@ def _ledger_path() -> Path:
     from .webpush import push_dir
 
     return push_dir() / "alert_push_ledger.json"
-
-
-def _shorten(text: Any, limit: int) -> str:
-    value = " ".join(str(text or "").split())
-    if len(value) <= limit:
-        return value
-    return value[: limit - 1].rstrip() + "…"
 
 
 # --------------------------------------------------------------------------- #
@@ -115,22 +109,15 @@ def patrol_payload(title: str, body: str) -> Dict[str, str]:
 
 
 def _load_ledger() -> Dict[str, Any]:
-    try:
-        loaded = json.loads(_ledger_path().read_text(encoding="utf-8"))
-        if isinstance(loaded, dict):
-            loaded.setdefault("entries", {})
-            return loaded
-    except Exception:  # noqa: BLE001 - 台账不存在/损坏按空账处理
-        pass
-    return {"entries": {}}
+    from .push_ledger import load_push_ledger
+
+    return load_push_ledger(_ledger_path())
 
 
 def _save_ledger(ledger: Dict[str, Any]) -> None:
-    path = _ledger_path()
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(".tmp")
-    tmp.write_text(json.dumps(ledger, ensure_ascii=False, indent=1), encoding="utf-8")
-    tmp.replace(path)
+    from .push_ledger import save_push_ledger
+
+    save_push_ledger(_ledger_path(), ledger)
 
 
 def alert_ledger() -> Dict[str, Any]:
@@ -139,15 +126,33 @@ def alert_ledger() -> Dict[str, Any]:
         return _load_ledger()
 
 
-def _key(kind: str, event_id: str) -> str:
-    return f"{kind}:{event_id}"
-
-
 # --------------------------------------------------------------------------- #
 # 发送（best-effort，永不抛给调用方）
 # --------------------------------------------------------------------------- #
 
 Sender = Callable[..., Dict[str, Any]]
+
+
+def resolve_machine_owner_account() -> Optional[str]:
+    """系统事件的机主账号唯一解析（G1 P0 根修）。
+
+    巡检/雷达/熔断是机主面系统事件，调用方未传归属账号时从身份
+    账号树解析：恰好一个 active 根账号才返回它；无根、多根或
+    解析异常一律 None（调用方 fail-closed 不广播，P1 N3 不变）。
+    绝不退化成全部订阅账号，绝不猜。
+    """
+    try:
+        from src.kernels.identity import get_identity_manager
+
+        roots = [
+            str(node.principal).strip()
+            for node in get_identity_manager().account_nodes().values()
+            if node.is_root and node.is_active and str(node.principal).strip()
+        ]
+    except Exception:  # noqa: BLE001 - 解析失败 fail-closed
+        logger.warning("机主账号解析失败，事件推送不广播", exc_info=True)
+        return None
+    return roots[0] if len(roots) == 1 else None
 
 
 def notify_event(
@@ -160,74 +165,35 @@ def notify_event(
 ) -> Dict[str, Any]:
     """一个事件的一次推送尝试：去重 → 发送 → 记账。永不抛异常。
 
-    只推 account 归属账号的订阅；account 为空 fail-closed 不广播
-    （P1 N3），台账记 skipped_no_account。
+    只推 account 归属账号的订阅；account 未传时解析唯一机主根
+    账号（系统事件通报机主，G1 P0）；解析不到仍 fail-closed
+    不广播（P1 N3），台账记 skipped_no_account。实现唯一权威
+    ``push_ledger.notify_once``（backend-five18 分片 B）。
     """
-    if not event_id:
-        return {"status": "skipped_no_id", "sent": 0, "failed": 0}
-    key = _key(kind, event_id)
-    with _LOCK:
-        if key in _ATTEMPTED:
-            return {"status": "duplicate_skipped", "sent": 0, "failed": 0}
-        ledger = _load_ledger()
-        if key in ledger["entries"]:
-            _ATTEMPTED.add(key)
-            return {"status": "duplicate_skipped", "sent": 0, "failed": 0}
-        _ATTEMPTED.add(key)
-    result: Dict[str, Any]
-    try:
-        if not str(account or "").strip():
-            logger.warning("事件推送无归属账号，不广播（%s/%s）", kind, event_id)
-            raw = {"sent": 0, "failed": 0, "reason": "no_account"}
-        else:
-            send = sender
-            if send is None:
-                from . import webpush
+    account = str(account or "").strip() or resolve_machine_owner_account()
+    return _notify_once(
+        lock=_LOCK, attempted=_ATTEMPTED,
+        load_ledger=lambda: _load_ledger(),
+        save_ledger=lambda ledger: _save_ledger(ledger),
+        kind=kind, item_id=event_id, id_field="event_id",
+        payload=payload, account=account, sender=sender,
+        log_label="事件推送",
+    )
 
-                send = webpush.send_push
-            raw = send(
-                {"title": payload["title"], "body": payload["body"],
-                 "url": payload["url"], "tag": payload["tag"]},
-                account=str(account).strip(),
-            ) or {}
-        sent = int(raw.get("sent") or 0)
-        failed = int(raw.get("failed") or 0)
-        reason = str(raw.get("reason") or "")
-        if reason == "disabled":
-            status = "skipped_disabled"
-        elif reason == "no_account":
-            status = "skipped_no_account"
-        elif reason == "no_subscriptions":
-            status = "skipped_no_subscriptions"
-        elif sent > 0:
-            status = "sent"
-        else:
-            status = "failed"
-        result = {"status": status, "sent": sent, "failed": failed, "reason": reason}
-    except Exception as exc:  # noqa: BLE001 - 推送失败绝不拖垮信源
-        logger.warning("事件推送失败（%s/%s）：%s", kind, event_id, type(exc).__name__)
-        result = {
-            "status": "failed",
-            "sent": 0,
-            "failed": 0,
-            "reason": f"error:{type(exc).__name__}",
-        }
-    entry = {
-        "kind": kind,
-        "event_id": event_id,
-        "title": payload.get("title", ""),
-        "account": account or "",
-        "at": int(time.time()),
-        **result,
-    }
+
+def _emit_guarded(kind: str, event_id: str, payload: Dict[str, str],
+                  account: Optional[str], sender: Optional[Sender],
+                  log_label: str) -> Dict[str, Any]:
+    """emit_* 信源入口唯一判定（backend-five22）：永不抛异常，
+    钩子层异常兜底 failed/hook_error。"""
     try:
-        with _LOCK:
-            ledger = _load_ledger()
-            ledger["entries"][key] = entry
-            _save_ledger(ledger)
-    except Exception:  # noqa: BLE001 - 记账失败只记日志，进程内去重仍生效
-        logger.warning("事件推送台账写入失败（%s/%s）", kind, event_id)
-    return result
+        return notify_event(
+            kind=kind, event_id=event_id, payload=payload,
+            account=account, sender=sender,
+        )
+    except Exception:  # noqa: BLE001 - 钩子层兜底
+        logger.exception(log_label)
+        return {"status": "failed", "sent": 0, "failed": 0, "reason": "hook_error"}
 
 
 def emit_bot_anomaly(
@@ -239,17 +205,9 @@ def emit_bot_anomaly(
     sender: Optional[Sender] = None,
 ) -> Dict[str, Any]:
     """Bot 异常信源入口（泵 stuck 上报 / 巡检调用）。永不抛异常。"""
-    try:
-        return notify_event(
-            kind=KIND_BOT_ANOMALY,
-            event_id=event_id,
-            payload=bot_anomaly_payload(bot_id, summary),
-            account=account,
-            sender=sender,
-        )
-    except Exception:  # noqa: BLE001 - 钩子层兜底
-        logger.exception("Bot 异常推送钩子异常")
-        return {"status": "failed", "sent": 0, "failed": 0, "reason": "hook_error"}
+    return _emit_guarded(
+        KIND_BOT_ANOMALY, event_id, bot_anomaly_payload(bot_id, summary),
+        account, sender, "Bot 异常推送钩子异常")
 
 
 def emit_patrol_event(
@@ -261,17 +219,9 @@ def emit_patrol_event(
     sender: Optional[Sender] = None,
 ) -> Dict[str, Any]:
     """巡检动作信源入口（自动拉起 / 拉起上限升级）。永不抛异常。"""
-    try:
-        return notify_event(
-            kind=KIND_PATROL,
-            event_id=event_id,
-            payload=patrol_payload(title, body),
-            account=account,
-            sender=sender,
-        )
-    except Exception:  # noqa: BLE001
-        logger.exception("巡检推送钩子异常")
-        return {"status": "failed", "sent": 0, "failed": 0, "reason": "hook_error"}
+    return _emit_guarded(
+        KIND_PATROL, event_id, patrol_payload(title, body),
+        account, sender, "巡检推送钩子异常")
 
 
 # --------------------------------------------------------------------------- #

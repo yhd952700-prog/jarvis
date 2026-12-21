@@ -20,10 +20,13 @@ import io
 import json
 import logging
 import os
-import xml.etree.ElementTree as ET
 from abc import abstractmethod
 from dataclasses import dataclass
 from typing import Any, Dict, Iterator, List, Optional
+
+from src.common.dot_path import MISSING, resolve_dot_path
+from src.common.http_client import http_request
+from src.common.xml_parse import XmlParseError, parse_xml
 
 from .base import PipelineContext, PipelineError, PipelineStage
 
@@ -69,11 +72,6 @@ class BaseSource(PipelineStage[None, List[Dict[str, Any]]]):
         self._closed = True  # Start closed; open() sets to False
         self._opened = False  # Whether open() has been called at least once
         self._buffer: List[Dict[str, Any]] = []
-
-    @property
-    def stats(self) -> SourceStats:
-        """Statistics from the most recent read operation."""
-        return self._stats
 
     def process(self, data: Any, context: PipelineContext) -> List[Dict[str, Any]]:
         """Read all data from the source.
@@ -303,14 +301,11 @@ class FileSource(BaseSource):
     def _extract_json_data(self, data: Any) -> List[Any]:
         """Extract records from JSON data based on json_path."""
         if self.json_path:
-            # Simple JSONPath-like selector: e.g., "data.items"
-            keys = self.json_path.split(".")
-            current = data
-            for key in keys:
-                if isinstance(current, dict) and key in current:
-                    current = current[key]
-                else:
-                    return []
+            # 点号路径选择器（如 "data.items"）：遍历唯一权威
+            # src.common.dot_path（jsonpointer），dict-only 契约不变。
+            current = resolve_dot_path(data, self.json_path)
+            if current is MISSING:
+                return []
             return current if isinstance(current, list) else [current]
 
         if isinstance(data, list):
@@ -340,8 +335,8 @@ class FileSource(BaseSource):
         self._stats.bytes_read = len(content.encode(self.encoding))
 
         try:
-            root = ET.fromstring(content)
-        except ET.ParseError as e:
+            root = parse_xml(content)
+        except XmlParseError as e:
             raise PipelineError(
                 f"Invalid XML in {self.file_path}: {e}",
                 stage_name=self.name,
@@ -354,7 +349,7 @@ class FileSource(BaseSource):
             self._stats.records_read += 1
             yield record
 
-    def _xml_element_to_dict(self, element: ET.Element) -> Dict[str, Any]:
+    def _xml_element_to_dict(self, element: Any) -> Dict[str, Any]:
         """Convert an XML element to a dictionary."""
         result: Dict[str, Any] = {}
         result.update(element.attrib)
@@ -625,15 +620,6 @@ class APISource(BaseSource):
 
     def _fetch_page(self) -> None:
         """Fetch the next page of results from the API."""
-        try:
-            import requests
-        except ImportError as e:
-            raise PipelineError(
-                "requests library is required for APISource",
-                stage_name=self.name,
-                original_error=e,
-            ) from e
-
         request_params = dict(self.params)
 
         if self.pagination:
@@ -644,7 +630,7 @@ class APISource(BaseSource):
             request_params[per_page_param] = per_page
 
         try:
-            response = requests.request(
+            response = http_request(
                 method=self.method,
                 url=self.url,
                 headers=self.headers,
@@ -670,13 +656,9 @@ class APISource(BaseSource):
     def _extract_records(self, data: Any) -> List[Dict[str, Any]]:
         """Extract records from API response data."""
         if self.data_key:
-            keys = self.data_key.split(".")
-            current = data
-            for key in keys:
-                if isinstance(current, dict) and key in current:
-                    current = current[key]
-                else:
-                    return []
+            current = resolve_dot_path(data, self.data_key)
+            if current is MISSING:
+                return []
             data = current
 
         if isinstance(data, list):

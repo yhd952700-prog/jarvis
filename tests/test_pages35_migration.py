@@ -13,9 +13,21 @@ import re
 import subprocess
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
-ADAPTER = (ROOT / "ui2-workbench" / "adapter.js").read_text(encoding="utf-8")
+from _ui2_adapter import write_adapter as _write_adapter
+from _ui2_adapter import adapter_text as _adapter_text
+ADAPTER = _adapter_text()  # index 内嵌段（F-02 旧 fork 已删）
 INDEX = (ROOT / "ui2-workbench" / "index.html").read_text(encoding="utf-8")
-REGISTRY = (ROOT / "console-src" / "src" / "pages" / "registry.ts").read_text(encoding="utf-8")
+# 懒加载拆分后渲染标签在 secondary chunk（settings/skills/profile
+# island 编译产物），宿主钩子仍在 index：合并面等强断言，chunk
+# 本身零后端路径（单接缝不因拆分放宽）。
+SECONDARY = (ROOT / "ui2-workbench" / "assets" /
+             "secondary-islands.js").read_text(encoding="utf-8")
+SURFACE = INDEX + SECONDARY
+# console 退役步6（第三十一批）：旧 registry present-only——整面
+# 缺席不在收集期 FileNotFound 全红（ui2 用例照跑），在位残缺照报。
+_REGISTRY_PATH = ROOT / "console-src" / "src" / "pages" / "registry.ts"
+LEGACY_PRESENT = (ROOT / "console-src").is_dir()
+REGISTRY = _REGISTRY_PATH.read_text(encoding="utf-8") if LEGACY_PRESENT else ""
 
 
 def _page_code():
@@ -58,9 +70,9 @@ def _p35_snippet(include_f):
         line for line in INDEX.splitlines()
         if line.startswith("function curCompany")))
     parts.append(_segment("function curSpaceId", "function p35eForm"))
-    parts.append(_segment("function p35eForm", "function p35eCardHTML"))
+    parts.append(_segment("function p35eForm", "function p35fSecret"))
     if include_f:
-        parts.append(_segment("function p35fSecret", "function p35fCardHTML"))
+        parts.append(_segment("function p35fSecret", "\n</script>"))
     return "\n".join(parts)
 
 NEW_EXPORTS = [
@@ -79,6 +91,8 @@ NEW_EXPORTS = [
 
 
 def test_registry_32_routes_and_36_page_files_after_zero_account_retire():
+    if not LEGACY_PRESENT:
+        import pytest; pytest.skip("旧 console 面已退役缺席，registry 旧面核对 present-only 跳过")
     ids = re.findall(r'\{id:"([^"]+)"', REGISTRY)
     assert len(ids) == 32, ids  # 三零账号页 2026-12-17 Hughes 批准退役
     pages = sorted((ROOT / "console-src" / "src" / "pages").glob("*.tsx"))
@@ -92,7 +106,7 @@ def test_adapter_exports_pages35_wiring():
 
 
 def test_index_small_card_uses_adapter_only_no_backend_paths():
-    assert "p35CardHTML" in INDEX and "p35Load" in INDEX
+    assert "p35Snapshot" in INDEX and "p35Load" in INDEX
     for label in ("例行程序", "提醒", "收件箱与通知", "治理状态", "验证交付清单"):
         assert label in INDEX, label
     # 单接缝纪律：页面不写后端路径
@@ -142,7 +156,7 @@ console.log(JSON.stringify({ calls, validation }));
         encoding="utf-8",
     )
     out = subprocess.run(
-        ["node", str(harness), str(ROOT / "ui2-workbench" / "adapter.js")],
+        ["node", str(harness), str(_write_adapter(tmp_path))],
         capture_output=True, text=True, timeout=60,
     )
     assert out.returncode == 0, out.stderr
@@ -175,7 +189,7 @@ console.log(JSON.stringify({ calls, validation }));
 
 # ===== pages35b：能力/记忆/知识/文件/关于/系统状态（6 页） =====
 NEW_EXPORTS_B = [
-    "listSkills", "skillLibraryCatalog", "skillLibraryCategories",
+    "listSkills", "skillLibraryCategories",
     "skillLibraryUsage", "listSkillBindings", "skillBindings",
     "setSkillEnabled", "bindSkill", "unbindSkill", "skillAudit", "listPlugins",
     "listMemoryEntries", "searchMemory", "memoryLayers", "listMemoryDecisions",
@@ -191,14 +205,14 @@ NEW_EXPORTS_B = [
 
 
 def test_adapter_exports_pages35b_wiring():
-    assert len(NEW_EXPORTS_B) == 33
+    assert len(NEW_EXPORTS_B) == 32
     for name in NEW_EXPORTS_B:
         assert f"function {name}(" in ADAPTER, name
         assert f"{name}: {name}" in ADAPTER, name
 
 
 def test_index_pages35b_card_uses_adapter_only_no_backend_paths():
-    assert "p35bCardHTML" in INDEX and "p35bLoad" in INDEX
+    assert "p35Snapshot" in INDEX and "p35bLoad" in INDEX
     for label in ("能力中心", "记忆", "知识中心", "文件", "关于与隐私", "系统状态"):
         assert label in INDEX, label
     for path in ("/v1/skills", "/v1/memory", "/v1/knowledge", "/v1/files",
@@ -223,7 +237,7 @@ globalThis.fetch = async (url, opts={}) => {
 eval(fs.readFileSync(process.argv[2], "utf8"));
 const A = globalThis.JarvisAdapter;
 await A.listSkills({ q: "a b", category: "office" });
-await A.skillLibraryCatalog();
+await A.skillLibrary();
 await A.listSkillBindings("Mia");
 await A.setSkillEnabled("s 1", true, { confirm: true, acknowledge_risk: "high" });
 await A.setSkillEnabled("s1", false);
@@ -259,7 +273,7 @@ console.log(JSON.stringify({ calls, validation, validation2 }));
         encoding="utf-8",
     )
     out = subprocess.run(
-        ["node", str(harness), str(ROOT / "ui2-workbench" / "adapter.js")],
+        ["node", str(harness), str(_write_adapter(tmp_path))],
         capture_output=True, text=True, timeout=60,
     )
     assert out.returncode == 0, out.stderr
@@ -313,12 +327,12 @@ NEW_EXPORTS_C = [
     "opsLock", "opsUnlock", "opsControl", "employeeBudget",
     "setEmployeeBudget",
     "hostAllowlist", "hostAllowlistVersions", "addHostAllowlist",
-    "replaceHostAllowlist", "deleteHostAllowlist", "rollbackHostAllowlist",
-    "backupStatus", "backupList", "backupRunNow", "backupRestoreLatest",
+    "deleteHostAllowlist", "rollbackHostAllowlist",
+    "backupStatus", "backupRunNow", "backupRestoreLatest",
     "backupExportBundle",
     "listSharedThreads", "getSharedThread", "createSharedThread",
     "sendSharedThreadMessage", "handoffSharedThread",
-    "submitFeedback", "createSupportTicket", "listSupportTickets",
+    "submitFeedback", "listSupportTickets",
     "getSupportTicket", "setSupportTicketStatus", "closeSupportTicket",
     "myDataExport", "myUsagePolicy", "exportChat", "deleteMyDataPreview",
     "deleteMyDataConfirm",
@@ -333,18 +347,21 @@ NEW_EXPORTS_C = [
 
 
 def test_adapter_exports_pages35c_wiring():
-    assert len(NEW_EXPORTS_C) == 68
+    assert len(NEW_EXPORTS_C) == 65
     for name in NEW_EXPORTS_C:
         assert f"function {name}(" in ADAPTER, name
         assert f"{name}: {name}" in ADAPTER, name
+    # fe25：整表替换白名单危险重复整删（add/delete/rollback 单通道）
+    assert "replaceHostAllowlist" not in ADAPTER
 
 
 def test_index_pages35c_card_uses_adapter_only_no_backend_paths():
-    assert "p35cCardHTML" in INDEX and "p35cLoad" in INDEX
+    assert "p35Snapshot" in INDEX and "p35cLoad" in INDEX
     for label in ("连接中心", "操作台", "主机命令白名单", "备份与恢复",
                   "共享话题", "反馈与支持", "我的数据", "运行概况",
                   "总览", "自改审查"):
-        assert label in INDEX, label
+        assert label in SURFACE, label
+    assert "/v1/" not in SECONDARY  # 懒 chunk 同守单接缝
     # 单接缝纪律：页面零后端路径
     assert PAGE.count("/v1/") == 1 and 'navigator.serviceWorker.register("/v1/push/sw.js"' in PAGE
 
@@ -385,10 +402,9 @@ await A.employeeBudget("Mia");
 await A.setEmployeeBudget("Mia", { monthly_cap: 10 });
 await A.hostAllowlist(); await A.hostAllowlistVersions();
 await A.addHostAllowlist({ capability_id: "git-status", program: "git", confirm: true });
-await A.replaceHostAllowlist({ entries: [], confirm: true });
 await A.deleteHostAllowlist("git-status", { confirm: true });
 await A.rollbackHostAllowlist("v1.json", true);
-await A.backupStatus(); await A.backupList();
+await A.backupStatus(); await A.opsBackupList();
 await A.backupRunNow(); await A.backupRestoreLatest();
 await A.backupExportBundle("passphrase123", "all");
 await A.listSharedThreads(); await A.getSharedThread("t 1");
@@ -396,7 +412,6 @@ await A.createSharedThread("话题", ["Mia", "Nadia"]);
 await A.sendSharedThreadMessage("t1", "Mia", "你好");
 await A.handoffSharedThread("t1", "Nadia");
 await A.submitFeedback("主题", "内容");
-await A.createSupportTicket({ subject: "s" });
 await A.listSupportTickets(); await A.getSupportTicket("tk1");
 await A.setSupportTicketStatus("tk1", "closed");
 await A.closeSupportTicket("tk1");
@@ -423,7 +438,7 @@ console.log(JSON.stringify({ calls, v1, v2, v3 }));
         encoding="utf-8",
     )
     out = subprocess.run(
-        ["node", str(harness), str(ROOT / "ui2-workbench" / "adapter.js")],
+        ["node", str(harness), str(_write_adapter(tmp_path))],
         capture_output=True, text=True, timeout=60,
     )
     assert out.returncode == 0, out.stderr
@@ -453,7 +468,6 @@ console.log(JSON.stringify({ calls, v1, v2, v3 }));
         ("GET", "/v1/owner/host-command/allowlist"),
         ("GET", "/v1/owner/host-command/allowlist/versions"),
         ("POST", "/v1/owner/host-command/allowlist"),
-        ("PUT", "/v1/owner/host-command/allowlist"),
         ("DELETE", "/v1/owner/host-command/allowlist/git-status?confirm=true"),
         ("POST", "/v1/owner/host-command/allowlist/rollback"),
         ("GET", "/v1/a2a/backup/status"), ("GET", "/v1/a2a/backup/list"),
@@ -464,7 +478,7 @@ console.log(JSON.stringify({ calls, v1, v2, v3 }));
         ("POST", "/v1/threads/shared"),
         ("POST", "/v1/threads/t1/message"),
         ("POST", "/v1/threads/t1/handoff"),
-        ("POST", "/v1/support/feedback"), ("POST", "/v1/support/tickets"),
+        ("POST", "/v1/support/feedback"),
         ("GET", "/v1/support/tickets"), ("GET", "/v1/support/tickets/tk1"),
         ("PATCH", "/v1/support/tickets/tk1/status"),
         ("POST", "/v1/support/tickets/tk1/close"),
@@ -502,23 +516,28 @@ NEW_EXPORTS_D = [
     "createVaultEntry", "getVaultEntry", "updateVaultEntry",
     "deleteVaultEntry",
     "accountSettings", "updateAccountSettings", "saveTimezone",
-    "searchBots", "searchSessions", "globalSearch", "healthBar",
+    "globalSearch", "healthBar",
     "desktopDownloadLink",
 ]
 
 
 def test_adapter_exports_pages35d_wiring():
-    assert len(NEW_EXPORTS_D) == 19
+    assert len(NEW_EXPORTS_D) == 17
     for name in NEW_EXPORTS_D:
         assert f"function {name}(" in ADAPTER, name
         assert f"{name}: {name}" in ADAPTER, name
+    # fe25：searchBots/searchSessions 只供 globalSearch 内部聚合，
+    # 函数保留、导出键删（宿主零直调）
+    for internal in ("searchBots", "searchSessions"):
+        assert f"function {internal}(" in ADAPTER, internal
+        assert f"{internal}: {internal}" not in ADAPTER, internal
 
 
 def test_index_pages35d_card_uses_adapter_only_no_backend_paths():
-    assert "p35dCardHTML" in INDEX and "p35dLoad" in INDEX
+    assert "p35Snapshot" in INDEX and "p35dLoad" in INDEX
     for label in ("保险库（后端凭据库）", "时区与账号设置", "全局搜索",
                   "主机健康", "桌面版下载", "设置聚合"):
-        assert label in INDEX, label
+        assert label in SURFACE, label
     # 单接缝纪律：页面零后端路径；完整凭据不在小卡取回
     assert PAGE.count("/v1/") == 1 and 'navigator.serviceWorker.register("/v1/push/sw.js"' in PAGE
     # 完整凭据不在 p35 小卡取回：页面唯一 getVaultEntry 调用是保险库
@@ -535,7 +554,8 @@ def test_zero_account_pages_retired_frontend_and_dedicated_backend():
     # 三页文件与 registry 入口已删；专属端点已删；共用身份底座保留。
     for label in ("Members", "MembersPermissions", "MyAccountSecurity"):
         assert not (ROOT / "console-src" / "src" / "pages" / f"{label}.tsx").exists(), label
-        assert f'id:"{label}"' not in REGISTRY, label
+        if LEGACY_PRESENT:
+            assert f'id:"{label}"' not in REGISTRY, label
     doc = (ROOT / "docs" / "jarvis-2.0-pages35-migration.md").read_text(encoding="utf-8")
     assert "零账号3页退役" in doc
     assert "专属后端已删" in doc and "共用身份底座保留" in doc
@@ -577,8 +597,6 @@ await A.deleteVaultEntry("e1");
 await A.accountSettings();
 await A.updateAccountSettings({ language: "zh" });
 await A.saveTimezone("America/Tijuana");
-await A.searchBots("Mia x");
-await A.searchSessions("你好 世界", 10);
 const gs = await A.globalSearch("Mia", 10);
 const hb = await A.healthBar();
 const dl = A.desktopDownloadLink();
@@ -591,7 +609,7 @@ console.log(JSON.stringify({ calls, gs, hb, dl, v1, v2, v3 }));
         encoding="utf-8",
     )
     out = subprocess.run(
-        ["node", str(harness), str(ROOT / "ui2-workbench" / "adapter.js")],
+        ["node", str(harness), str(_write_adapter(tmp_path))],
         capture_output=True, text=True, timeout=60,
     )
     assert out.returncode == 0, out.stderr
@@ -610,8 +628,9 @@ console.log(JSON.stringify({ calls, gs, hb, dl, v1, v2, v3 }));
         ("DELETE", "/v1/vault/entries/e1"),
         ("GET", "/v1/a2a/settings"),
         ("PUT", "/v1/a2a/settings"),
-        ("GET", "/v1/workbench/bots?q=Mia%20x"),
-        ("GET", "/v1/sessions/search?q=%E4%BD%A0%E5%A5%BD%20%E4%B8%96%E7%95%8C&limit=10"),
+        # fe25: searchBots/searchSessions 内部化，经 globalSearch("Mia")
+        ("GET", "/v1/workbench/bots?q=Mia"),
+        ("GET", "/v1/sessions/search?q=Mia&limit=10"),
         ("GET", "/v1/system/health"),
     ]
     for item in expected:
@@ -656,19 +675,20 @@ P35E_WRITE_OPS = [
 
 
 def test_index_pages35e_operable_card_wiring():
-    assert "p35eCardHTML" in INDEX and "${p35eCardHTML()}" in INDEX
+    assert "p35eCardHTML" not in SURFACE and "p35OpsSnapshot" in INDEX
+    assert "p35OpsAction" in INDEX and "可操作 · 提醒" in SURFACE
     for name in P35E_WRITE_OPS:
         assert name in INDEX, name  # 页面真触发，不再只接 adapter
     for label in ("可操作", "新建提醒", "手动跑", "全部确认", "提交反馈",
                   "立即备份", "恢复最近备份", "同步时区", "紧急停止",
                   "锁定保险库", "撤销连接", "原型模式未连接后端"):
-        assert label in INDEX, label
+        assert label in SURFACE, label
     # 单接缝：index 零后端路径
     assert PAGE.count("/v1/") == 1 and 'navigator.serviceWorker.register("/v1/push/sw.js"' in PAGE
     # 危险动作二次确认文案在位（删除/撤销/恢复/急停）
     for msg in ("删除例行", "删除提醒", "撤销连接", "再次确认：真的恢复最近备份",
                 "再次确认：真的紧急停止", "风险档位"):
-        assert msg in INDEX, msg
+        assert msg in SURFACE, msg
 
 
 def test_pages35e_actions_behavior_via_node_harness(tmp_path):
@@ -783,19 +803,19 @@ P35F_OPS = [
 
 
 def test_index_pages35f_operable2_card_wiring():
-    assert "p35fCardHTML" in INDEX and "${p35fCardHTML()}" in INDEX
+    assert "p35fCardHTML" not in SURFACE and "可操作二 · 例行新建" in SURFACE
     for name in P35F_OPS:
         assert name in INDEX, name  # 页面真触发
     for label in ("可操作二", "新建例行", "逐条打勾", "交接", "导入技能",
                   "主机命令白名单", "锁定操作台", "自改批准链", "下载ZIP",
                   "删除我的数据", "解锁保险库", "生成强密码", "连Notion",
                   "全局搜索", "常驻轮询", "自动同步到后端"):
-        assert label in INDEX, label
+        assert label in SURFACE, label
     assert PAGE.count("/v1/") == 1 and 'navigator.serviceWorker.register("/v1/push/sw.js"' in PAGE  # 单接缝
     # 危险动作确认文案 + 凭据不留存口径
     for msg in ("再次确认：真的合入", "再次确认：真的回滚",
                 "打字「删除我的数据」", "只发后端", "不显示假成功"):
-        assert msg in INDEX, msg
+        assert msg in SURFACE, msg
     # adapter:下载面/导入/白名单删除查询参数契约
     for frag in ("downloadMyDataZip", "downloadOpsLedger", "importSkill",
                  "?confirm=", "content-disposition"):
@@ -815,17 +835,14 @@ globalThis.renderSettings = () => {};
 // 确认框已全换页内 inlineConfirm（原生 confirm 退役），桩同队列语义
 globalThis.inlineConfirm = async () => confirmQueue.length ? confirmQueue.shift() : false;
 globalThis.state = { companies: [], curCompanyId: "" };
-// p35fSecret 现走 querySelector 单框（设置只渲当前端）；clearSecrets 走
-// querySelectorAll("[data-p35f-secret]")，同一元素对象保证真清空
-const secretEl = { value: "s3cret-value" };
+// 密钥现走 island bridge payload 瞬态传入 p35OpsAction，动作后即清
+let mobileSideUnused = false;
 let mobileSide = false;
 globalThis.document = {
   body: { classList: { contains: (c) => c === "mobile" && mobileSide } },
-  querySelector: (sel) => sel.includes("vaultEntryPw") ? secretEl
-    : (sel === ".app" || sel === "#phone")
+  querySelector: (sel) => (sel === ".app" || sel === "#phone")
       ? { querySelector: () => null } : null,
-  querySelectorAll: (sel) => sel.includes("data-p35f-secret")
-    ? [secretEl] : [] };
+  querySelectorAll: () => [] };
 // 搜索历史存储助手非本测对象（global-search 未在此实跑），桩之
 globalThis.lsLoadJSON = () => null;
 globalThis.lsSaveJSON = () => true;
@@ -884,8 +901,10 @@ confirmQueue = [true]; await p35fAct("selfmod-test", 0);
 out.selfmodCalls = calls.filter(c => ["confirmTest", "runOnCopy"].includes(c[0]));
 out.selfmodTextHasToken = p35eState.text.includes("tok-test");
 // 保险库新增:密码只进 adapter 调用,不进 forms
-p35eState.forms.vaultLabel = "邮箱"; p35eState.forms.vaultUser = "u1";
-await p35fDo("vault-entry-add");
+await window.p35OpsAction({ act: "fdo", kind: "vault-entry-add",
+  forms: { vaultLabel: "邮箱", vaultUser: "u1" },
+  secrets: { vaultEntryPw: "s3cret-value" }, file: null });
+out.transientCleared = Object.keys(p35fTransient.secrets).length === 0;
 out.vaultCalls = calls.filter(c => c[0] === "createVaultEntry");
 out.formsHasSecret = JSON.stringify(p35eState.forms).includes("s3cret-value");
 // 验证打勾:确认后真调用
@@ -921,6 +940,7 @@ console.log(JSON.stringify(out));
                                         {"username": "u1", "password": "s3cret-value"},
                                         {"spaceId": "", "companyId": ""}]
     assert out["formsHasSecret"] is False
+    assert out["transientCleared"] is True
     assert out["checkCalls"] == [["checkItem", "run-1", "i1", "工作台人工确认"]]
     assert out["ownDesktop"] == {"spaceId": "", "companyId": ""}
     assert out["ownMobile"] == {"spaceId": "", "companyId": ""}

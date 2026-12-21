@@ -575,77 +575,39 @@ class MfaProvider(ABC):
 class TotpMfaProvider(MfaProvider):
     """TOTP (Time-based One-Time Password) MFA provider.
 
-    Uses the pyotp library if available, otherwise implements a basic
-    TOTP calculation based on RFC 6238.
+    pyotp is the sole TOTP authority via ``src.common.totp_core``
+    (global-expansion batch 19 shard A); no handwritten HMAC fallback.
+    Invalid digits/period fail closed at construction.
     """
 
     def __init__(self, digits: int = 6, period: int = 30) -> None:
+        from src.common.totp_core import valid_params
+
+        if not valid_params(digits, period):
+            raise ValueError("invalid TOTP digits/period")
         self._digits = digits
         self._period = period
 
     def generate_secret(self) -> str:
         """Generate a random base32-encoded TOTP secret."""
-        # Generate 20 random bytes and encode as base32
-        import base64 as b64
+        from src.common.totp_core import generate_secret
 
-        random_bytes = secrets.token_bytes(20)
-        # Use base32 encoding
-        return b64.b32encode(random_bytes).decode("ascii").rstrip("=")
+        return generate_secret()
 
     def verify_code(self, secret: str, code: str) -> bool:
-        """Verify a TOTP code.
+        """Verify a TOTP code (current and adjacent steps, drift tolerance)."""
+        from src.common.totp_core import verify_code_at
 
-        Implements RFC 6238 TOTP using HMAC-SHA1.
-        Accepts codes from the current and adjacent time steps (drift tolerance).
-        """
-        if not isinstance(secret, str) or not secret or not isinstance(code, str) or not code:
-            return False
-        try:
-            import pyotp  # type: ignore
-
-            totp = pyotp.TOTP(secret, digits=self._digits, interval=self._period)
-            return totp.verify(code, valid_window=1)
-        except ImportError:
-            return self._verify_manual(secret, code)
-
-    def _verify_manual(self, secret: str, code: str) -> bool:
-        """Manual TOTP verification fallback."""
-        if not isinstance(secret, str) or not secret or not isinstance(code, str) or not code:
-            return False
-        import base64 as b64
-        import struct
-
-        # Pad secret to base32 block size
-        padding = 8 - (len(secret) % 8)
-        if padding != 8:
-            secret += "=" * padding
-
-        try:
-            key = b64.b32decode(secret.upper())
-        except Exception:
-            return False
-
-        now = int(time.time())
-        for offset in (-1, 0, 1):
-            counter = (now // self._period) + offset
-            counter_bytes = struct.pack(">Q", counter)
-            h = hmac.new(key, counter_bytes, hashlib.sha1).digest()
-            offset_byte = h[-1] & 0x0F
-            binary = struct.unpack(">I", h[offset_byte: offset_byte + 4])[0] & 0x7FFFFFFF
-            generated = str(binary % (10**self._digits)).zfill(self._digits)
-            if hmac.compare_digest(
-                    generated.encode("utf-8"), code.encode("utf-8")):
-                return True
-        return False
+        return verify_code_at(
+            secret, code, window=1, digits=self._digits, period=self._period
+        ) is not None
 
     def get_provisioning_uri(self, secret: str, user_id: str, issuer: str) -> str:
         """Get an otpauth:// URI for QR code generation."""
-        from urllib.parse import quote
+        from src.common.totp_core import provisioning_uri
 
-        return (
-            f"otpauth://totp/{quote(issuer)}:{quote(user_id)}"
-            f"?secret={secret}&issuer={quote(issuer)}"
-            f"&algorithm=SHA1&digits={self._digits}&period={self._period}"
+        return provisioning_uri(
+            secret, user_id, issuer, digits=self._digits, period=self._period
         )
 
 

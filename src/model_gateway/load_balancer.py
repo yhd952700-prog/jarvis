@@ -20,6 +20,8 @@ from enum import Enum
 from typing import Any, Callable, Dict, List, Optional
 from uuid import uuid4
 
+from src.common.circuit_breaking import BreakerCore, BreakerShellMixin
+
 
 class LoadBalancingStrategy(str, Enum):
     """Load balancing strategies."""
@@ -216,89 +218,68 @@ class CircuitBreakerConfig:
     half_open_limit: int = 3
 
 
-class EndpointCircuitBreaker:
-    """Circuit breaker for a model endpoint.
+class EndpointCircuitBreaker(BreakerShellMixin):
+    """端点熔断壳（trigger 分片A）：判定唯一权威 pybreaker。
 
-    Implements the circuit breaker pattern to prevent cascading failures.
+    经 src.common.circuit_breaking BreakerCore 单出口；保留
+    allow_request/record_success/record_failure/get_state 契约，
+    half_open_limit 为半开准入簿记（成功阈值判定归 pybreaker）。
+    语义迁移：closed 成功清零连续失败（旧递减 1）。
     """
+
+    _breaker_state_enum = CircuitBreakerState
+
+    def _breaker_open_threshold(self) -> int:
+        return self.config.failure_threshold
+
+    def _on_breaker_reset(self) -> None:
+        self.half_open_requests = 0
 
     def __init__(
         self,
         endpoint_id: str,
         config: Optional[CircuitBreakerConfig] = None,
     ) -> None:
-        """Initialize the circuit breaker.
-
-        Args:
-            endpoint_id: Endpoint identifier
-            config: Circuit breaker configuration
-        """
         self.endpoint_id = endpoint_id
         self.config = config or CircuitBreakerConfig()
-        self.state = CircuitBreakerState.CLOSED
-        self.failure_count = 0
-        self.success_count = 0
         self.last_failure_time = 0.0
         self.last_success_time = 0.0
         self.half_open_requests = 0
+        self._core = BreakerCore(
+            fail_max=self.config.failure_threshold,
+            reset_timeout=self.config.reset_timeout_seconds,
+            success_threshold=self.config.success_threshold,
+            name=f"endpoint:{endpoint_id}",
+        )
 
     def allow_request(self) -> bool:
-        """Check if a request is allowed through.
-
-        Returns:
-            True if request is allowed, False if circuit is open
-        """
         if not self.config.enabled:
             return True
-
-        if self.state == CircuitBreakerState.CLOSED:
+        state = self.state
+        if state == CircuitBreakerState.CLOSED:
             return True
-
-        if self.state == CircuitBreakerState.OPEN:
-            elapsed = time.time() - self.last_failure_time
-            if elapsed >= self.config.reset_timeout_seconds:
-                self.state = CircuitBreakerState.HALF_OPEN
-                self.success_count = 0
-                self.half_open_requests = 0
-                return True
+        if state == CircuitBreakerState.OPEN:
             return False
-
-        # HALF_OPEN
         if self.half_open_requests < self.config.half_open_limit:
             self.half_open_requests += 1
             return True
         return False
 
     def record_success(self) -> None:
-        """Record a successful request."""
         self.last_success_time = time.time()
-
-        if self.state == CircuitBreakerState.HALF_OPEN:
-            self.success_count += 1
-            if self.success_count >= self.config.success_threshold:
-                self.state = CircuitBreakerState.CLOSED
-                self.failure_count = 0
-                self.half_open_requests = 0
-        elif self.state == CircuitBreakerState.CLOSED:
-            self.failure_count = max(0, self.failure_count - 1)
+        was_half_open = self.state == CircuitBreakerState.HALF_OPEN
+        self._core.record_success()
+        if was_half_open and self.state == CircuitBreakerState.CLOSED:
+            self.half_open_requests = 0
 
     def record_failure(self) -> None:
-        """Record a failed request."""
-        self.failure_count += 1
         self.last_failure_time = time.time()
-
-        if self.state == CircuitBreakerState.HALF_OPEN:
-            self.state = CircuitBreakerState.OPEN
+        was_half_open = self.state == CircuitBreakerState.HALF_OPEN
+        self._core.record_failure()
+        if was_half_open:
             self.half_open_requests = 0
-        elif self.failure_count >= self.config.failure_threshold:
-            self.state = CircuitBreakerState.OPEN
 
     def get_state(self) -> Dict[str, Any]:
-        """Get circuit breaker state information.
-
-        Returns:
-            State dictionary
-        """
         return {
             "endpoint_id": self.endpoint_id,
             "state": self.state.value,

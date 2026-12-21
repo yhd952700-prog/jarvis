@@ -1,0 +1,747 @@
+"""Typed IPC contract for the JARVIS dual-engine Node sidecar.
+
+This module is the Python half of the single IPC contract; the TypeScript
+half lives in ``sidecar/src/protocol.ts`` and must mirror the constants,
+schemas and error codes defined here.  The contract is deliberately small
+and strict:
+
+* every request/response is a JSON envelope with no unknown fields;
+* method parameters and results are validated against JSON schemas on
+  both sides (unknown fields are rejected, never ignored);
+* requests are HMAC-SHA256 signed with a per-process random token and
+  carry a timestamp plus nonce inside a bounded acceptance window, so a
+  captured request cannot be replayed;
+* responses are signed too, so the supervisor can tell the real sidecar
+  from any other local process that happens to answer on the port;
+* the sidecar is stateless with respect to business truth: it writes no
+  files and keeps no ledger.  Python remains the single authority.
+
+Upstream provenance (dual-engine security registration, 2026-12-19):
+the five upstreams have no equivalent of this transport-auth seam --
+OpenMausBot's Permission Broker (Apache-2.0,
+``server/agent-tool-policy.ts`` + ``server/drivers/permission-command.ts``)
+and OpenClaw's tool policy (MIT, ``src/agents/cli-runner/tool-policy.ts``)
+govern *tool* permission decisions inside one process, not signed IPC
+between two runtimes.  What is adapted from them is the broker form:
+deny-by-default method allowlist (``METHOD_SCHEMAS`` is the allowlist;
+unknown methods and unknown fields are refused, never passed through).
+No upstream code is copied here, so no NOTICE obligation arises from
+this module; OpenMausBot ``enterprise/`` was not consulted.  The HMAC /
+nonce / loopback fence is the JARVIS-specific seam, guarded by the
+negative tests in ``tests/test_dual_engine_sidecar.py``.  ``space_id``
+is a reserved envelope field for the later Space layer: it is signed
+like the rest of the envelope but MUST NOT be trusted for any
+authorization decision until that layer lands and its negative tests
+pass.
+"""
+
+from __future__ import annotations
+from src.common.hash_chain import canonical_bytes
+from functools import partial
+
+import hashlib
+import hmac
+import ipaddress
+import json
+import re
+import secrets
+import time
+import uuid
+from dataclasses import dataclass
+from enum import StrEnum
+from typing import Any
+
+from jsonschema import Draft202012Validator, validators
+from jsonschema.exceptions import UnknownType
+
+PROTOCOL_VERSION = 1
+SIDECAR_VERSION = "1.0.0"
+MIN_NODE_MAJOR = 24
+#: 开发/现装运行时容忍下限（OpenClaw >=24.16<25 取严于 Paperclip）；
+#: 随包 Node 钉版更高（24.24.0，Rakazo ^24.24），见
+#: packaging/dual-engine-manifest.json。本机 v24.22.1 低于钉版但
+#: 高于此下限，sidecar 可跑、差距如实登记，不假称已升钉版。
+MIN_NODE_VERSION = (24, 16, 0)
+MAX_NODE_VERSION_EXCLUSIVE = (25, 0, 0)
+PINNED_NODE_VERSION = (24, 24, 0)
+RPC_PATH = "/rpc"
+MAX_BODY_BYTES = 1024 * 1024
+TIMESTAMP_WINDOW_MS = 30_000
+SIGNATURE_HEADER = "x-jarvis-signature"
+SIGNATURE_PREFIX = "v1="
+
+
+class ErrorCode(StrEnum):
+    CONTRACT_INVALID = "CONTRACT_INVALID"
+    CONTRACT_VERSION_MISMATCH = "CONTRACT_VERSION_MISMATCH"
+    METHOD_UNKNOWN = "METHOD_UNKNOWN"
+    AUTH_SIGNATURE_INVALID = "AUTH_SIGNATURE_INVALID"
+    AUTH_TIMESTAMP_SKEW = "AUTH_TIMESTAMP_SKEW"
+    AUTH_REPLAY = "AUTH_REPLAY"
+    AUTH_TOKEN_MISSING = "AUTH_TOKEN_MISSING"
+    NETWORK_NON_LOOPBACK = "NETWORK_NON_LOOPBACK"
+    REQUEST_TOO_LARGE = "REQUEST_TOO_LARGE"
+    REQUEST_TIMEOUT = "REQUEST_TIMEOUT"
+    REQUEST_CANCELLED = "REQUEST_CANCELLED"
+    SIDECAR_UNAVAILABLE = "SIDECAR_UNAVAILABLE"
+    SIDECAR_STARTUP_FAILED = "SIDECAR_STARTUP_FAILED"
+    NODE_VERSION_UNSUPPORTED = "NODE_VERSION_UNSUPPORTED"
+    INTERNAL = "INTERNAL"
+
+
+class SidecarError(Exception):
+    """Typed error crossing (or describing) the sidecar boundary."""
+
+    def __init__(
+        self,
+        code: ErrorCode | str,
+        message: str,
+        *,
+        retryable: bool = False,
+        status: int | None = None,
+    ) -> None:
+        super().__init__(message)
+        self.code = ErrorCode(code)
+        self.message = message
+        self.retryable = retryable
+        self.status = status
+
+    def __repr__(self) -> str:  # never includes secrets by construction
+        return (
+            f"SidecarError(code={self.code.value!r}, "
+            f"message={self.message!r}, retryable={self.retryable!r}, "
+            f"status={self.status!r})"
+        )
+
+
+# --------------------------------------------------------------------------
+# JSON schemas (mirrored in sidecar/src/protocol.ts)
+# --------------------------------------------------------------------------
+
+_EMPTY_PARAMS: dict[str, Any] = {
+    "type": "object",
+    "properties": {},
+    "additionalProperties": False,
+}
+
+
+def _op_method(space_min_length: int) -> dict[str, Any]:
+    """Op-dispatch methods share one params/result shape (mirror of
+    sidecar/src/protocol.ts opMethod)."""
+    return {
+        "params": {
+            "type": "object",
+            "required": ["space_id", "op", "payload"],
+            "properties": {
+                "space_id": {
+                    "type": "string",
+                    "minLength": space_min_length,
+                    "maxLength": 128,
+                },
+                "op": {"type": "string", "minLength": 1, "maxLength": 64},
+                "payload": {"type": "object"},
+            },
+            "additionalProperties": False,
+        },
+        "result": {
+            "type": "object",
+            "required": ["outcome"],
+            "properties": {"outcome": {"type": "object"}},
+            "additionalProperties": False,
+        },
+    }
+
+
+METHOD_SCHEMAS: dict[str, dict[str, Any]] = {
+    "handshake": {
+        "params": _EMPTY_PARAMS,
+        "result": {
+            "type": "object",
+            "required": [
+                "protocol",
+                "sidecar_version",
+                "node_version",
+                "pid",
+                "methods",
+                "stateless",
+                "uptime_ms",
+            ],
+            "properties": {
+                "protocol": {"const": PROTOCOL_VERSION},
+                "sidecar_version": {
+                    "type": "string",
+                    "pattern": r"^\d+\.\d+\.\d+$",
+                },
+                "node_version": {
+                    "type": "string",
+                    "pattern": r"^v\d+\.\d+\.\d+$",
+                },
+                "pid": {"type": "integer", "minimum": 1},
+                "methods": {
+                    "type": "array",
+                    "items": {"type": "string", "minLength": 1},
+                    "minItems": 1,
+                },
+                "stateless": {"const": True},
+                "uptime_ms": {"type": "integer", "minimum": 0},
+            },
+            "additionalProperties": False,
+        },
+    },
+    "health": {
+        "params": _EMPTY_PARAMS,
+        "result": {
+            "type": "object",
+            "required": ["status", "uptime_ms", "in_flight", "rss_bytes"],
+            "properties": {
+                "status": {"enum": ["ok"]},
+                "uptime_ms": {"type": "integer", "minimum": 0},
+                "in_flight": {"type": "integer", "minimum": 0},
+                "rss_bytes": {"type": "integer", "minimum": 0},
+            },
+            "additionalProperties": False,
+        },
+    },
+    "probe.echo": {
+        "params": {
+            "type": "object",
+            "required": ["message"],
+            "properties": {
+                "message": {"type": "string", "maxLength": 4096},
+                "delay_ms": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 10_000,
+                },
+            },
+            "additionalProperties": False,
+        },
+        "result": {
+            "type": "object",
+            "required": ["message", "delay_ms"],
+            "properties": {
+                "message": {"type": "string", "maxLength": 4096},
+                "delay_ms": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 10_000,
+                },
+            },
+            "additionalProperties": False,
+        },
+    },
+    "computer.recovery": _op_method(1),
+    "computer.idle": _op_method(1),
+    "security.sandbox_validate": _op_method(1),
+    "security.tool_policy": _op_method(1),
+    "computer.lease": _op_method(1),
+    "approval.validate": _op_method(1),
+    "routines.schedule": _op_method(1),
+    "routines.natural": _op_method(1),
+    "budget.policy": _op_method(1),
+    "account.email": _op_method(1),
+    "member.policy": _op_method(1),
+    "message.pages": _op_method(1),
+    "skill.draft": _op_method(1),
+    "skill.package": _op_method(1),
+    "workflow.definition": _op_method(1),
+    "reminders.parse": _op_method(1),
+    "bot.patrol": _op_method(1),
+    "audit.reconcile": _op_method(1),
+    "data.retention": _op_method(1),
+    "knowledge.abstention": _op_method(1),
+    "review.debate": _op_method(1),
+    "license.assessment": _op_method(1),
+    "version.change": _op_method(1),
+    "intel.proposal": _op_method(1),
+    "probation.gate": _op_method(1),
+    "intel.capability": _op_method(1),
+    "vendor.preset": _op_method(1),
+    "forecast.series": _op_method(1),
+    "stats.descriptive": _op_method(1),
+    "artifacts.report": _op_method(1),
+    "rate.judgement": _op_method(1),
+    "evaluation.metrics": _op_method(1),
+    "evaluation.agreement": _op_method(1),
+    "ops.token_report": _op_method(1),
+    "evaluation.report": _op_method(1),
+    "fleet.status": _op_method(1),
+    "radar.assessment": _op_method(1),
+    "cost.anomaly": _op_method(1),
+    "sizing.estimate": _op_method(1),
+    "l10k.benchmark": _op_method(1),
+    "planner.contract": _op_method(1),
+    "key.limit": _op_method(1),
+    "governance.dispatch": _op_method(1),
+    "automation.gate": _op_method(1),
+    "resource.steward": _op_method(1),
+    "retention.policy": _op_method(1),
+    "retention.planning": _op_method(1),
+    "avatar.presentation": _op_method(1),
+    "update.channel": _op_method(1),
+    "update.policy": _op_method(1),
+    "release.record": _op_method(1),
+    "compat.matrix": _op_method(1),
+    "support.ticket": _op_method(1),
+    "plugin.migration": _op_method(1),
+    "twa.status": _op_method(1),
+    "voice.settings": _op_method(1),
+    "goal.notify": _op_method(1),
+    "push.ledger": _op_method(1),
+    "ops.backend_d": _op_method(1),
+    "ops.overview": _op_method(1),
+    "ops.daily_summary": _op_method(1),
+    "ops.balance_alerts": _op_method(1),
+    "search.fusion": _op_method(1),
+    "evidence.chain": _op_method(1),
+    "dashboard.analytics": _op_method(1),
+    "usage.grouping": _op_method(1),
+    "ops.drilldown": _op_method(1),
+    "ops.activity": _op_method(1),
+    "ops.guard": _op_method(1),
+    "ops.fleet": _op_method(1),
+    "rss.status": _op_method(1),
+    "connectivity.status": _op_method(1),
+    "reasoning.params": _op_method(1),
+    "model.pick": _op_method(1),
+    "routing.quality": _op_method(1),
+    "verification.verdict": _op_method(1),
+    "roster.payload": _op_method(1),
+    "local.model": _op_method(1),
+    "status.render": _op_method(1),
+    "health.judgement": _op_method(1),
+    "benchmark.judgement": _op_method(1),
+    "layout.ratios": _op_method(1),
+    "knowledge.gate": _op_method(1),
+    "verification.checklist": _op_method(1),
+    "delegation.registry": _op_method(1),
+    "golden.gate": _op_method(1),
+    "alert.rule": _op_method(1),
+    "deletion.proof": _op_method(1),
+    "breach.window": _op_method(1),
+    "selfupgrade.state": _op_method(1),
+    "backup.retention": _op_method(1),
+    "decision.twin": _op_method(1),
+    "working.memory": _op_method(1),
+    "golden.regression": _op_method(1),
+    "model.discovery": _op_method(1),
+    "upgrade.separation": _op_method(1),
+    "upgrade.console_contract": _op_method(1),
+    "selfmod.evidence": _op_method(1),
+    "voice.subtitle_segments": _op_method(1),
+    "export.safe_name": _op_method(1),
+    "notify.shorten": _op_method(1),
+    "briefing.speech": _op_method(1),
+    "utf16.slice": _op_method(1),
+    "assignment.select": _op_method(1),
+    "orchestration.aggregate": _op_method(1),
+    "skill.usage": _op_method(1),
+    "skill.manifest": _op_method(1),
+    "economy.billing": _op_method(1),
+    "usage.report": _op_method(1),
+    "forecast.presentation": _op_method(1),
+    "metrics.scenario_defaults": _op_method(1),
+    "metrics.anomaly_thresholds": _op_method(1),
+    # Runtime contract only (agent.step unwired, fail-closed in
+    # sidecar dispatchRuntime; Python mirror guard in
+    # src/dual_engine/runtime.py validate_runtime_job).
+    "runtime.agent": _op_method(1),
+    "computer.lifecycle": _op_method(0),
+    "approval.face": _op_method(0),
+    "system.idle_sweep": {
+        # System op: no Space of its own; see sidecar/src/protocol.ts.
+        "params": {
+            "type": "object",
+            "required": ["payload"],
+            "properties": {"payload": {"type": "object"}},
+            "additionalProperties": False,
+        },
+        "result": {
+            "type": "object",
+            "required": ["outcome"],
+            "properties": {"outcome": {"type": "object"}},
+            "additionalProperties": False,
+        },
+    },
+    "system.lease_pure": {
+        "params": {
+            "type": "object",
+            "required": ["op", "payload"],
+            "properties": {
+                "op": {"type": "string", "minLength": 1, "maxLength": 64},
+                "payload": {"type": "object"},
+            },
+            "additionalProperties": False,
+        },
+        "result": {
+            "type": "object",
+            "required": ["outcome"],
+            "properties": {"outcome": {"type": "object"}},
+            "additionalProperties": False,
+        },
+    },
+    # Stateless job execution absorbed from the governance B-15 job
+    # contract (takeover shard D): immutable envelope, capability
+    # allowlist (js.syntax_check), no state written. space_id optional
+    # passthrough; a claimed Space must be carried in the signed
+    # envelope and match it (enforced in server dispatch).
+    "job.execute": {
+        "params": {
+            "type": "object",
+            "required": ["bot_id", "task_id", "session_id",
+                         "idempotency_key", "capability", "deadline_ms"],
+            "properties": {
+                "bot_id": {"type": "string", "minLength": 1, "maxLength": 128},
+                "task_id": {"type": "string", "minLength": 1, "maxLength": 128},
+                "session_id": {"type": "string", "minLength": 1, "maxLength": 128},
+                "idempotency_key": {"type": "string", "minLength": 1, "maxLength": 128},
+                "capability": {"type": "string", "minLength": 1, "maxLength": 64},
+                "deadline_ms": {"type": "number", "minimum": 0},
+                "space_id": {"type": "string", "minLength": 1, "maxLength": 128},
+                "payload": {"type": "object"},
+            },
+            "additionalProperties": False,
+        },
+        "result": {
+            "type": "object",
+            "required": ["task_id", "idempotency_key", "capability",
+                         "output", "elapsed_ms", "state_written"],
+            "properties": {
+                "task_id": {"type": "string", "minLength": 1},
+                "idempotency_key": {"type": "string", "minLength": 1},
+                "capability": {"type": "string", "minLength": 1},
+                "output": {"type": "object"},
+                "elapsed_ms": {"type": "integer", "minimum": 0},
+                "state_written": {"const": False},
+            },
+            "additionalProperties": False,
+        },
+    },
+    "shutdown": {
+        "params": _EMPTY_PARAMS,
+        "result": {
+            "type": "object",
+            "required": ["status"],
+            "properties": {"status": {"enum": ["shutting_down"]}},
+            "additionalProperties": False,
+        },
+    },
+}
+
+# State-write methods do not exist in this contract (B-15 anti
+# double-write): task/session/approval truth lives only in Python.
+# Mirrored in sidecar/src/protocol.ts (parity test locks the set).
+FORBIDDEN_STATE_WRITE_METHODS: frozenset[str] = frozenset({
+    "state.write", "task.create", "task.update", "task.delete",
+    "session.create", "session.update", "session.delete",
+    "approval.decide", "approval.create",
+})
+
+REQUEST_ENVELOPE_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "required": ["protocol", "id", "method", "params", "timestamp_ms", "nonce"],
+    "properties": {
+        "protocol": {"const": PROTOCOL_VERSION},
+        "id": {"type": "string", "minLength": 1, "maxLength": 128},
+        "method": {"type": "string", "minLength": 1, "maxLength": 128},
+        "params": {"type": "object"},
+        "timestamp_ms": {"type": "integer", "minimum": 0},
+        "nonce": {"type": "string", "minLength": 16, "maxLength": 128},
+        # Space layer: signed. Space-scoped op methods (incl.
+        # budget.policy) require envelope == params.space_id; a payload
+        # claiming a Space (approval.face/computer.lifecycle spaceId)
+        # must claim that same Space and carry it in the envelope;
+        # system.* refuse an envelope Space; spaceless methods accept
+        # it as the reserved field, never trusted for authorization.
+        "space_id": {"type": "string", "minLength": 1, "maxLength": 128},
+    },
+    "additionalProperties": False,
+}
+
+_ERROR_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "required": ["code", "message", "retryable"],
+    "properties": {
+        "code": {"type": "string", "pattern": r"^[A-Z][A-Z_]*$"},
+        "message": {"type": "string", "maxLength": 512},
+        "retryable": {"type": "boolean"},
+    },
+    "additionalProperties": False,
+}
+
+
+# jsonschema is the sole validator for this IPC contract (2026-12-19
+# global expansion batch 7 shard B, replacing the hand-written JSON
+# Schema subset recursion that lived here; MIT, already in the lock as
+# jsonschema==4.26.0).  One strictness pin is kept from the hand-written
+# contract: a float is never an integer (JSON Schema proper accepts
+# 1.0), so timestamp_ms/pid/uptime_ms cannot be smuggled as floats.
+# bool is already excluded from integer/number by jsonschema itself.
+_CONTRACT_VALIDATOR = validators.extend(
+    Draft202012Validator,
+    type_checker=Draft202012Validator.TYPE_CHECKER.redefine(
+        "integer",
+        lambda _checker, value: isinstance(value, int)
+        and not isinstance(value, bool),
+    ),
+)
+
+
+def validate(schema: dict[str, Any], value: Any, path: str = "$") -> None:
+    """Validate ``value`` against a JSON schema (jsonschema authority).
+
+    Raises :class:`SidecarError` with ``CONTRACT_INVALID`` on the first
+    violation, located as ``$.field[index].field``.  Unknown object
+    fields are rejected whenever the schema sets
+    ``additionalProperties: false``.  Error reasons never echo the
+    offending value (only schema-side expectations and field names),
+    so a rejected envelope cannot leak its payload into logs.
+    """
+    try:
+        errors = list(_CONTRACT_VALIDATOR(schema).iter_errors(value))
+    except UnknownType:
+        # A schema naming a bogus type fails closed, never leaks the
+        # library exception to the caller.
+        raise SidecarError(
+            ErrorCode.CONTRACT_INVALID, f"{path}: unknown schema type"
+        ) from None
+    if not errors:
+        return
+    error = min(
+        errors,
+        key=lambda e: (len(e.absolute_path), str(list(e.absolute_path))),
+    )
+    location = path
+    for part in error.absolute_path:
+        location += f"[{part}]" if isinstance(part, int) else f".{part}"
+    if error.validator in ("required", "additionalProperties"):
+        # These messages name fields only, never values.
+        reason = error.message
+    elif error.validator == "type":
+        reason = f"must be of type {error.validator_value!r}"
+    elif error.validator == "const":
+        reason = f"must equal {error.validator_value!r}"
+    elif error.validator == "enum":
+        reason = f"must be one of {error.validator_value!r}"
+    else:
+        reason = f"violates {error.validator!r} constraint"
+    raise SidecarError(ErrorCode.CONTRACT_INVALID, f"{location}: {reason}")
+
+
+def method_schema(method: str) -> dict[str, Any]:
+    if method in FORBIDDEN_STATE_WRITE_METHODS:
+        # Explicit anti-double-write refusal, same wording as the
+        # sidecar server (B-15): never a silent unknown-method shrug.
+        raise SidecarError(
+            ErrorCode.METHOD_UNKNOWN,
+            f"state-write method {method!r} is not in the dual-engine "
+            "contract: task/session/approval truth lives only in "
+            "the Python main engine (anti double-write)",
+        )
+    try:
+        return METHOD_SCHEMAS[method]
+    except KeyError:
+        raise SidecarError(
+            ErrorCode.METHOD_UNKNOWN, f"unknown method {method!r}"
+        ) from None
+
+
+# --------------------------------------------------------------------------
+# Signing
+# --------------------------------------------------------------------------
+
+
+canonical_json = partial(canonical_bytes, ensure_ascii=False)
+
+
+def _hmac_hex(token: str, message: bytes) -> str:
+    return hmac.new(token.encode("utf-8"), message, hashlib.sha256).hexdigest()
+
+
+def sign_request(token: str, body: bytes, timestamp_ms: int, nonce: str) -> str:
+    digest = hashlib.sha256(body).hexdigest()
+    message = f"POST\n{RPC_PATH}\n{timestamp_ms}\n{nonce}\n{digest}".encode()
+    return SIGNATURE_PREFIX + _hmac_hex(token, message)
+
+
+def sign_response(token: str, request_id: str, body: bytes) -> str:
+    digest = hashlib.sha256(body).hexdigest()
+    message = f"RESPONSE\n{request_id}\n{digest}".encode()
+    return SIGNATURE_PREFIX + _hmac_hex(token, message)
+
+
+def verify_response_signature(
+    token: str, request_id: str, body: bytes, header_value: str | None
+) -> bool:
+    if not header_value:
+        return False
+    expected = sign_response(token, request_id, body)
+    return hmac.compare_digest(expected, header_value.strip())
+
+
+@dataclass(frozen=True)
+class SignedRequest:
+    request_id: str
+    body: bytes
+    headers: dict[str, str]
+
+
+def build_request(
+    method: str,
+    params: dict[str, Any] | None,
+    token: str,
+    *,
+    request_id: str | None = None,
+    timestamp_ms: int | None = None,
+    nonce: str | None = None,
+    space_id: str | None = None,
+) -> SignedRequest:
+    """Build and sign one RPC request, validating params first."""
+    schema = method_schema(method)
+    params = {} if params is None else params
+    validate(schema["params"], params, "$.params")
+    request_id = request_id or uuid.uuid4().hex
+    timestamp_ms = (
+        int(time.time() * 1000) if timestamp_ms is None else timestamp_ms
+    )
+    nonce = nonce or secrets.token_hex(16)
+    envelope = {
+        "protocol": PROTOCOL_VERSION,
+        "id": request_id,
+        "method": method,
+        "params": params,
+        "timestamp_ms": timestamp_ms,
+        "nonce": nonce,
+    }
+    if space_id is not None:
+        envelope["space_id"] = space_id
+    validate(REQUEST_ENVELOPE_SCHEMA, envelope)
+    body = canonical_json(envelope)
+    if len(body) > MAX_BODY_BYTES:
+        raise SidecarError(
+            ErrorCode.REQUEST_TOO_LARGE, "request body exceeds limit"
+        )
+    headers = {
+        "Content-Type": "application/json",
+        "Content-Length": str(len(body)),
+        SIGNATURE_HEADER: sign_request(token, body, timestamp_ms, nonce),
+    }
+    return SignedRequest(request_id=request_id, body=body, headers=headers)
+
+
+def parse_response(
+    body: bytes,
+    *,
+    expected_id: str,
+    token: str,
+    signature_header: str | None,
+    status: int,
+    method: str,
+) -> dict[str, Any]:
+    """Verify signature + envelope, return the validated result object."""
+    if not verify_response_signature(token, expected_id, body, signature_header):
+        raise SidecarError(
+            ErrorCode.AUTH_SIGNATURE_INVALID,
+            "sidecar response signature verification failed",
+            status=status,
+        )
+    try:
+        envelope = json.loads(body.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError):
+        raise SidecarError(
+            ErrorCode.CONTRACT_INVALID, "sidecar response is not valid JSON",
+            status=status,
+        ) from None
+    if not isinstance(envelope, dict):
+        raise SidecarError(
+            ErrorCode.CONTRACT_INVALID, "sidecar response is not an object",
+            status=status,
+        )
+    keys = set(envelope)
+    if keys not in (
+        {"protocol", "id", "ok", "result"},
+        {"protocol", "id", "ok", "error"},
+    ):
+        raise SidecarError(
+            ErrorCode.CONTRACT_INVALID,
+            "sidecar response envelope has unknown or missing fields",
+            status=status,
+        )
+    if envelope["protocol"] != PROTOCOL_VERSION:
+        raise SidecarError(
+            ErrorCode.CONTRACT_VERSION_MISMATCH,
+            "sidecar protocol version mismatch",
+            status=status,
+        )
+    if envelope["id"] != expected_id:
+        raise SidecarError(
+            ErrorCode.CONTRACT_INVALID, "sidecar response id mismatch",
+            status=status,
+        )
+    if envelope["ok"] is True and "result" in envelope:
+        result = envelope["result"]
+        validate(method_schema(method)["result"], result, "$.result")
+        return result
+    if envelope["ok"] is False and "error" in envelope:
+        validate(_ERROR_SCHEMA, envelope["error"], "$.error")
+        error = envelope["error"]
+        try:
+            code = ErrorCode(error["code"])
+        except ValueError:
+            code = ErrorCode.INTERNAL
+        # The message is sidecar-supplied text from the one
+        # process that knows the token: never propagate it with
+        # the token embedded into callers/logs/last_error (the
+        # validate() no-echo rule, applied to error text).
+        message = str(error["message"])
+        if token:
+            message = message.replace(token, "[redacted]")
+        raise SidecarError(
+            code,
+            message,
+            retryable=bool(error["retryable"]),
+            status=status,
+        )
+    raise SidecarError(
+        ErrorCode.CONTRACT_INVALID, "sidecar response ok/result mismatch",
+        status=status,
+    )
+
+
+# --------------------------------------------------------------------------
+# Environment fences
+# --------------------------------------------------------------------------
+
+
+def is_loopback_host(host: str) -> bool:
+    """True only for literal loopback IPs (no DNS names, by design)."""
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return False
+
+
+_NODE_VERSION_RE = re.compile(r"^v(\d+)\.(\d+)\.(\d+)$")
+
+
+def parse_node_version(text: str) -> tuple[int, int, int]:
+    match = _NODE_VERSION_RE.match(text.strip())
+    if not match:
+        # No echo of the untrusted text: on the spawn path it is a
+        # ready-line field from the child that knows the token.
+        raise SidecarError(
+            ErrorCode.NODE_VERSION_UNSUPPORTED,
+            "cannot parse Node version from sidecar/runtime output",
+        )
+    return (int(match.group(1)), int(match.group(2)), int(match.group(3)))
+
+
+def require_supported_node(text: str) -> tuple[int, int, int]:
+    version = parse_node_version(text)
+    if not (MIN_NODE_VERSION <= version < MAX_NODE_VERSION_EXCLUSIVE):
+        raise SidecarError(
+            ErrorCode.NODE_VERSION_UNSUPPORTED,
+            "Node >=24.16.0,<25 required (bundled pin 24.24.0), found v"
+            f"{version[0]}.{version[1]}.{version[2]}",
+        )
+    return version

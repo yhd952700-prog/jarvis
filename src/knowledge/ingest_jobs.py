@@ -40,7 +40,6 @@ import threading
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Dict, Optional, Union
 
@@ -53,6 +52,7 @@ from .documents import (
 )
 from .extractors import ExtractionCancelled, ExtractionError, LowQualityText
 from .extractors import extract_document
+from src._time import utc_now_iso_aware_seconds as _now
 
 logger = logging.getLogger("jarvis.knowledge.ingest_jobs")
 
@@ -86,10 +86,6 @@ class IngestQueueFull(RuntimeError):
         )
         self.pending = pending
         self.limit = limit
-
-
-def _now() -> str:
-    return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
 def _cleanup_source(source: Any) -> None:

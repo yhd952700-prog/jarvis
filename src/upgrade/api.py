@@ -2,9 +2,9 @@
 
 The router is intentionally standalone: the gateway can mount it with
 ``app.include_router(upgrade_api.router)`` without this module importing (or
-changing) ``src.gateway``. Authentication still uses the single bearer-token
-validation in ``src.gateway.policy``; only the "administrator" decision lives
-here, because upgrade requires an explicit human-sovereignty/admin claim.
+changing) ``src.gateway``. Authentication and the "administrator" decision both use the single
+authority in ``src.gateway.policy`` (``admin_claim_ok``: claim plus
+live-tree root, backend-five25); this module keeps no claim table.
 
 Long-running operations (``apply``/``rollback``) are **synchronous** by
 design: the HTTP response returns only after the manager finished, with
@@ -42,13 +42,6 @@ SOURCE_NOT_CONFIGURED = (
 SYNC_WARNING = (
     "同步执行，可能耗时数分钟；请前端延长请求超时，并通过 GET /v1/upgrade/status 查看进度。"
 )
-
-_ADMIN_ROLES = frozenset({"admin", "administrator", "owner"})
-# L0 is the highest human sovereignty scope. L7 is explicitly the LOWEST
-# privilege scope (see ``src/gateway/auth.py``), and authorisation derivation
-# fails closed to L7 -- accepting it here would hand the most restricted
-# account the most destructive surface (apply/rollback the running system).
-_ADMIN_SCOPES = frozenset({"L0"})
 
 
 class ApplyRequest(BaseModel):
@@ -97,18 +90,13 @@ def _bearer_payload(
 
 
 def _is_admin_payload(payload: Any) -> bool:
-    """L0 sovereignty or an explicit admin role = full upgrade diagnostics."""
-    metadata = getattr(payload, "metadata", None)
-    metadata = metadata if isinstance(metadata, dict) else {}
-    scope = str(metadata.get("scope") or "")
-    claims = {
-        str(item).lower()
-        for item in (
-            (getattr(payload, "roles", None) or [])
-            + (getattr(payload, "permissions", None) or [])
-        )
-    }
-    return scope in _ADMIN_SCOPES or bool(claims & _ADMIN_ROLES)
+    """Admin claim via the single authority (lazy import, see
+    ``_bearer_payload``): L0/admin claim plus live-tree root —
+    tree-outside legacy or stale claims get member diagnostics
+    only and cannot apply/rollback (backend-five25)."""
+    from ..gateway.policy import admin_claim_ok
+
+    return admin_claim_ok(payload)
 
 
 def require_upgrade_viewer(payload=Depends(_bearer_payload)) -> tuple[str, bool]:

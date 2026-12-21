@@ -10,7 +10,6 @@
 from __future__ import annotations
 
 import re
-import sqlite3
 import uuid
 from dataclasses import dataclass
 from datetime import date, datetime, timezone
@@ -19,6 +18,7 @@ from typing import Collection, Dict, List, Optional
 
 from src.common.data_paths import resolve_store_path
 from src.common.engines import data_dir
+from src.common.sqlite_store import SqlitePathConnectMixin, ensure_column
 
 #: 默认分类关键词（用户以后可在设置里改；先给一套能用的默认值）。
 CATEGORY_KEYWORDS: Dict[str, tuple] = {
@@ -121,18 +121,13 @@ def _store_path() -> Path:
     )
 
 
-class LedgerStore:
+class LedgerStore(SqlitePathConnectMixin):
     """记账本机存储：一个 SQLite 文件，无云端。"""
 
     def __init__(self, path: Optional[Path] = None) -> None:
         self.path = Path(path) if path else _store_path()
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self._init()
-
-    def _connect(self) -> sqlite3.Connection:
-        conn = sqlite3.connect(str(self.path))
-        conn.row_factory = sqlite3.Row
-        return conn
 
     def _init(self) -> None:
         with self._connect() as conn:
@@ -146,9 +141,8 @@ class LedgerStore:
                     account_id TEXT NOT NULL DEFAULT '',
                     created_at TEXT NOT NULL)"""
             )
-            cols = [r[1] for r in conn.execute("PRAGMA table_info(expenses)")]
-            if "account_id" not in cols:
-                conn.execute("ALTER TABLE expenses ADD COLUMN account_id TEXT NOT NULL DEFAULT ''")
+            ensure_column(conn, "expenses", "account_id",
+                          "TEXT NOT NULL DEFAULT ''")
 
     def add(self, expense: Expense) -> Expense:
         if expense.amount_cents <= 0:

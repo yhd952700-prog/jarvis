@@ -11,20 +11,12 @@ from __future__ import annotations
 
 import argparse
 import json
-import os
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from enum import Enum
 from typing import Any, Dict, List, Optional
 
-
-def _demo_seed_enabled() -> bool:
-    """Demo seed data is opt-in only (env JARVIS_DEMO_SEED=1).
-
-    Without it cost records start empty; sample costs must never be
-    mixed into production-facing state by default.
-    """
-    return os.environ.get("JARVIS_DEMO_SEED") == "1"
+from src.common.env_parse import demo_seed_enabled as _demo_seed_enabled
 
 
 class CostCategory(str, Enum):
@@ -172,39 +164,24 @@ class CostManager:
             "daily": {k: v for k, v in sorted(daily.items(), reverse=True)},
         }
 
-    def get_weekly_cost(self, weeks: int = 4) -> Dict[str, Any]:
-        """Get weekly cost for the last N weeks.
-
-        Args:
-            weeks: Number of weeks to include.
-
-        Returns:
-            Dict with weekly cost data.
-        """
-        breakdown = self.get_breakdown(period="weekly")
-        items = list(breakdown["breakdown"].items())[-weeks:]
+    def _period_cost(self, period: str, count_key: str,
+                     count: int) -> Dict[str, Any]:
+        """weekly/monthly cost 唯一判定（backend-five22）。"""
+        breakdown = self.get_breakdown(period=period)
+        items = list(breakdown["breakdown"].items())[-count:]
         return {
-            "weeks": len(items),
-            "weekly": dict(items),
+            count_key: len(items),
+            period: dict(items),
             "total": round(sum(v for _, v in items), 2),
         }
+
+    def get_weekly_cost(self, weeks: int = 4) -> Dict[str, Any]:
+        """Get weekly cost for the last N weeks."""
+        return self._period_cost("weekly", "weeks", weeks)
 
     def get_monthly_cost(self, months: int = 6) -> Dict[str, Any]:
-        """Get monthly cost for the last N months.
-
-        Args:
-            months: Number of months to include.
-
-        Returns:
-            Dict with monthly cost data.
-        """
-        breakdown = self.get_breakdown(period="monthly")
-        items = list(breakdown["breakdown"].items())[-months:]
-        return {
-            "months": len(items),
-            "monthly": dict(items),
-            "total": round(sum(v for _, v in items), 2),
-        }
+        """Get monthly cost for the last N months."""
+        return self._period_cost("monthly", "months", months)
 
     def list_budgets(self) -> Dict[str, Any]:
         """List all budget configurations.
@@ -313,41 +290,32 @@ class CostManager:
         return {"alerts": alerts, "total": len(alerts)}
 
     def get_forecast(self, days: int = 30) -> Dict[str, Any]:
-        """Forecast future costs based on historical data.
+        """Forecast future costs via the single forecast authority.
 
-        Args:
-            days: Number of days to forecast.
-
-        Returns:
-            Dict with forecast data.
+        Delegates to ``src.common.forecast.forecast_series`` (TS
+        dual-engine least squares on date-ordered daily totals); the fabricated
+        ``0.9+0.2*(i%5)/5`` variation was deleted (V5-V10 advance B).
         """
-        # Simple linear forecast based on average daily cost
+        from src.common.forecast import forecast_series
+
         daily_costs: Dict[str, float] = {}
         for r in self._cost_records:
             daily_costs[r["date"]] = daily_costs.get(r["date"], 0) + r["amount"]
-        if not daily_costs:
-            return {
-                "forecast_days": days,
-                "avg_daily": 0,
-                "total_forecast": 0,
-                "daily_forecast": {},
-                "method": "historical_average_with_variation",
-            }
-
-        avg_daily = sum(daily_costs.values()) / len(daily_costs)
+        values = [daily_costs[k] for k in sorted(daily_costs)]
+        result = forecast_series(values, steps=days)
         now = datetime.utcnow()
-        forecast: Dict[str, float] = {}
-        for i in range(1, days + 1):
-            day = (now + timedelta(days=i)).strftime("%Y-%m-%d")
-            # Add some variation
-            forecast[day] = round(avg_daily * (0.9 + 0.2 * (i % 5) / 5), 2)
-
+        forecast = {
+            (now + timedelta(days=i + 1)).strftime("%Y-%m-%d"): round(v, 2)
+            for i, v in enumerate(result.projected)
+        } if values else {}
         return {
             "forecast_days": days,
-            "avg_daily": round(avg_daily, 2),
+            "avg_daily": round(result.historical_avg, 2),
             "total_forecast": round(sum(forecast.values()), 2),
             "daily_forecast": forecast,
-            "method": "historical_average_with_variation",
+            "trend": result.trend,
+            "confidence": result.confidence,
+            "method": "least_squares",
         }
 
 

@@ -1,9 +1,13 @@
 """API package for provider and runtime metrics.
 
-Only ``src.api.routes`` is mounted by the running gateway (``src.gateway.main``
-includes ``src.api.routes.knowledge``). The top-level ``admin_api`` /
-``agents_api`` / ``tasks_api`` / ``memory_api`` / ``plugins_api`` / ``cost_api``
-modules are LEGACY: they belong to the ``src/api/app.py`` host, are not reachable
-from the gateway, and are kept only for ``tests/test_api_extended.py``. Do not
-wire them into the gateway; use the ``src.gateway`` routers instead.
+Only ``src.api.routes`` (knowledge, mounted by ``src.gateway.main``)
+and ``src.api.avatar_state_api`` (mounted by the gateway) are live
+routers here.  The former top-level legacy scaffolds (``admin_api`` /
+``agents_api`` / ``cost_api`` / ``health_api`` / ``knowledge_api`` /
+``memory_api`` / ``tasks_api``) were unmounted in-memory shells with
+no frontend/openapi surface and were deleted backend-five11; each
+responsibility's sole authority is the corresponding ``src.gateway``
+router (tasks: ``src.gateway.tasks_api`` + ``task_ledger``).
+(``plugins_api`` legacy scaffold deleted backend-five6: the only
+plugin surfaces are ``src.gateway.plugins`` / ``external_plugins``.)
 """

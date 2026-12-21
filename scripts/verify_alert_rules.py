@@ -200,9 +200,10 @@ def _load_yaml(path: pathlib.Path) -> Optional[object]:
 def _declared_metrics() -> Dict[str, str]:
     """Map collector variable -> Prometheus metric name.
 
-    Only files that import ``prometheus_client`` are considered, so the
-    unrelated ``Counter``/``Gauge``/``Histogram`` classes in
-    ``src/reliability/metrics.py`` cannot be mistaken for collectors.
+    Only files that import ``prometheus_client`` are considered; the
+    ``Counter``/``Gauge``/``Histogram`` shells in
+    ``src/reliability/metrics.py`` construct collectors with non-literal
+    names, so they are not mistaken for declared collectors here.
     """
     out: Dict[str, str] = {}
     for path in _iter_python(SRC_DIR):

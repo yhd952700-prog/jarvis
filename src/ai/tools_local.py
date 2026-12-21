@@ -30,8 +30,9 @@ import hashlib
 import os
 import re
 import sys
-import time
 from typing import Any, Dict, List, Optional, Tuple
+
+from src._time import local_now_iso_ms as _now_iso
 
 from .tool_registry import Tool, ToolRegistry
 from .workspace import sanitize_workspace_path, workspace_root, WorkspaceViolation
@@ -119,6 +120,9 @@ def python_compute(**inputs: Any) -> Dict[str, Any]:
         "local-python-compute",
         [sys.executable, "-c", code],
         timeout=timeout,
+        # Real Space binding from the caller; absent = REJECTED
+        # (missing_space_id), never a fabricated local label.
+        space_id=inputs.get("space_id"),
     )
 
     if not res.success:
@@ -475,12 +479,6 @@ def llm_synthesis(**inputs: Any) -> Dict[str, Any]:
             if citations else {}
         ),
     }
-
-
-def _now_iso() -> str:
-    return time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime()) + (
-        f".{int(time.time() * 1000) % 1000:03d}"
-    )
 
 
 def _verify_written_artifact(path: str, content: str) -> Dict[str, Any]:
@@ -888,7 +886,7 @@ def register_default_local_tools(
                 "timeout. Provides capability isolation only — not resource isolation."
             ),
             capability="python_compute",
-            schema={"code": "str", "expression": "str", "goal": "str", "timeout": "int"},
+            schema={"code": "str", "expression": "str", "goal": "str", "timeout": "int", "space_id": "str"},
             fn=python_compute,
             risk="LOW",
             sandbox_policy="restricted_python",
@@ -1022,3 +1020,14 @@ def register_default_local_tools(
         registry.validate("local_llm_synthesis")
         registry.approve("local_llm_synthesis")
         registry.activate("local_llm_synthesis")
+
+
+def build_local_tool_registry(root: Optional[str] = None) -> ToolRegistry:
+    """Fresh registry with the real local tools ACTIVE (ex-LCore assembly).
+
+    Gateway capability catalogs and AgentRuntime wiring build through
+    here; there is no second LCore assembly face.
+    """
+    registry = ToolRegistry()
+    register_default_local_tools(registry, root=root)
+    return registry

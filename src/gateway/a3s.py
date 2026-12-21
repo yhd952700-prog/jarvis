@@ -59,14 +59,13 @@ from pydantic import BaseModel, Field
 from ..common.input_guard import normalize_required_text
 from .account_context import (
     AccountContext,
-    deny,
     require_account_principal,
-    require_write_account_principal,
 )
+from src._time import utc_now_iso_aware as _now_iso
 
 logger = logging.getLogger(__name__)
 
-router = APIRouter(prefix="/v1/a3s", tags=["a3s"])
+router = APIRouter(prefix="/v1/a3s", tags=["a3s"], deprecated=True)
 
 _STATE_ENV = "JARVIS_A3S_STATE_FILE"
 _state_lock = threading.Lock()
@@ -137,18 +136,10 @@ def _principal(context=Depends(require_account_principal)):
     return context
 
 
-def _now_iso() -> str:
-    return datetime.now(timezone.utc).isoformat()
-
-
 def _state_path() -> str:
-    from ..common.data_paths import resolve_store_path
+    from ..common.data_paths import data_store_path
 
-    return resolve_store_path(
-        "a3s_state.json",
-        os.path.join("data", "a3s_state.json"),
-        env_var=_STATE_ENV,
-    )
+    return data_store_path("a3s_state.json", env_var=_STATE_ENV)
 
 
 def _default_state() -> Dict[str, Any]:
@@ -162,29 +153,17 @@ def _default_state() -> Dict[str, Any]:
 
 def load_state() -> Dict[str, Any]:
     """读状态文件；不存在/损坏时返回默认空状态（不编数据）。"""
-    from ..common.atomic_write import read_text_with_retry
+    from ..common.atomic_write import load_json_state
 
-    try:
-        raw = json.loads(read_text_with_retry(_state_path()))
-    except (OSError, ValueError):
-        return _default_state()
-    if not isinstance(raw, dict):
-        return _default_state()
-    merged = _default_state()
-    merged.update(raw)
-    return merged
+    return load_json_state(_state_path(), _default_state)
 
 
 def save_state(state: Dict[str, Any]) -> None:
-    from ..common.atomic_write import atomic_write_text, exclusive_file_lock
+    from ..common.atomic_write import save_json_state
 
-    path = _state_path()
-    with _state_lock:
-        with exclusive_file_lock(f"{path}.lock", description="A3s 状态"):
-            atomic_write_text(
-                path,
-                json.dumps(state, ensure_ascii=False, indent=2, sort_keys=True),
-            )
+    save_json_state(
+        _state_path(), state, lock=_state_lock, description="A3s 状态"
+    )
 
 
 def _scrub_for_export(payload: Any) -> Any:
@@ -277,7 +256,8 @@ def add_custom_endpoint(owner: str, name: str, base_url: str, model: str,
         raise ValueError("自定义地址目前只支持 OpenAI 兼容协议")
     endpoint_id = str(uuid.uuid4())
     store = _model_store()
-    encrypted = store._encrypt_secret(endpoint_id, raw_key)
+    # B23：待确认 Key 材料只进 vault，状态文件只留引用。
+    credential_ref = store._store_credential(endpoint_id, raw_key)
     record = {
         "id": endpoint_id,
         "owner": str(owner),
@@ -286,7 +266,7 @@ def add_custom_endpoint(owner: str, name: str, base_url: str, model: str,
         "host": (urlparse(url).hostname or "").lower(),
         "model": clean_model,
         "provider": proto,
-        "api_key_enc": encrypted,
+        "credential_ref": credential_ref,
         "api_key_masked": _mask_key(raw_key),
         "status": "pending",
         "model_config_id": None,
@@ -336,7 +316,11 @@ def confirm_custom_endpoint(owner: str, endpoint_id: str) -> Dict[str, Any]:
         return {**_public_endpoint(record), "message": "这个地址已经确认生效了，不用再点一次。"}
     store = _model_store()
     try:
-        plain = store._decrypt_secret(str(record["id"]), str(record.get("api_key_enc") or ""))
+        if record.get("credential_ref"):
+            plain = store._vault_store().get(str(record["credential_ref"]))
+        else:  # 旧待确认记录的密文字段（迁移前形态，只读兼容）
+            plain = store._decrypt_secret(
+                str(record["id"]), str(record.get("api_key_enc") or ""))
     except ModelConfigError as exc:
         return {"ok": False, "id": str(endpoint_id), "status": "pending",
                 "message": f"确认没成：存着的 Key 解不开了（{exc}）。请删掉这条，重新添加一次。"}
@@ -364,6 +348,11 @@ def confirm_custom_endpoint(owner: str, endpoint_id: str) -> Dict[str, Any]:
     record["model_config_id"] = str(created.get("id") or "")
     record["confirmed_at"] = _now_iso()
     record.pop("api_key_enc", None)
+    if record.pop("credential_ref", None):
+        try:
+            store._vault_store().delete(store._ref_for(str(record["id"])))
+        except Exception:  # noqa: BLE001 - 已确认生效，清理失败只告警
+            pass
     save_state(state)
     return {
         **_public_endpoint(record),
@@ -1199,7 +1188,12 @@ def collect_tasks_export(owner: str) -> List[Dict[str, Any]]:
     """本人的任务（台账真实数据），只要 JSON 结构，不含 Key。"""
     from .task_ledger import TaskLedger
 
-    page = TaskLedger().list_tasks(owners=[str(owner)], limit=500)
+    from .space_guard import viewer_visible_space_ids_for_principal
+
+    page = TaskLedger().list_tasks(
+        owners=[str(owner)], limit=500,
+        visible_space_ids=viewer_visible_space_ids_for_principal(
+            str(owner)))
     items = page.get("items", []) if isinstance(page, dict) else []
     return _scrub_for_export(items)
 
@@ -1211,7 +1205,12 @@ def collect_file_list(owner: str) -> List[Dict[str, Any]]:
     from .data_portability import _looks_like_credential
 
     root = workspace_root()
-    index = AIStateManager().artifact_owner_index()
+    manager = AIStateManager()
+    index = manager.artifact_owner_index()
+    from .space_guard import principal_is_root
+
+    is_root = principal_is_root(str(owner))
+    goal_index = {} if is_root else manager.artifact_goal_index()
     out: List[Dict[str, Any]] = []
     for dirpath, dirnames, filenames in os.walk(root):
         dirnames[:] = [n for n in dirnames if n not in (".git", "__pycache__", "node_modules")]
@@ -1222,6 +1221,12 @@ def collect_file_list(owner: str) -> List[Dict[str, Any]]:
                 continue
             if str(owner) not in set(index.get(rel, set())):
                 continue
+            if not is_root:
+                from .space_guard import artifact_goals_space_member_ok
+
+                if not artifact_goals_space_member_ok(
+                        str(owner), goal_index.get(rel)):
+                    continue
             try:
                 size = os.stat(absolute).st_size
             except OSError:
@@ -1349,64 +1354,11 @@ class CustomEndpointBody(BaseModel):
     api_key: str = Field(..., min_length=1, max_length=512)
 
 
-@router.post("/models/custom")
-def http_add_custom_endpoint(body: CustomEndpointBody,
-                             context: AccountContext = Depends(_principal)) -> Dict[str, Any]:
-    """新增自定义第三方模型地址（待确认；Hughes 点确认才生效）。"""
-    try:
-        return add_custom_endpoint(context.principal, body.name, body.base_url,
-                                   body.model, body.api_key)
-    except ValueError as exc:
-        raise deny(400, "A3S_CUSTOM_ENDPOINT_INVALID", str(exc)) from exc
-
-
-@router.get("/models/custom")
-def http_list_custom_endpoints(context: AccountContext = Depends(_principal)) -> Dict[str, Any]:
-    return {"endpoints": list_custom_endpoints(context.principal),
-            "note": "待确认的地址还没生效，不会用来聊天；Key 只显示掩码，永不显示全。"}
-
-
-@router.post("/models/custom/{endpoint_id}/confirm")
-def http_confirm_custom_endpoint(endpoint_id: str,
-                                 context: AccountContext = Depends(_principal)) -> Dict[str, Any]:
-    try:
-        return confirm_custom_endpoint(context.principal, endpoint_id)
-    except LookupError as exc:
-        raise deny(404, "A3S_CUSTOM_ENDPOINT_NOT_FOUND", str(exc)) from exc
-
-
-@router.delete("/models/custom/{endpoint_id}")
-def http_delete_custom_endpoint(endpoint_id: str,
-                                context: AccountContext = Depends(_principal)) -> Dict[str, Any]:
-    try:
-        return delete_custom_endpoint(context.principal, endpoint_id)
-    except LookupError as exc:
-        raise deny(404, "A3S_CUSTOM_ENDPOINT_NOT_FOUND", str(exc)) from exc
-
-
-@router.get("/models/custom/backup-view")
-def http_custom_endpoints_backup_view(context: AccountContext = Depends(_principal)) -> Dict[str, Any]:
-    """备份/迁移导出时的自定义端点视图：整条剔除，只留条数与说明。"""
-    return custom_endpoints_backup_view(context.principal)
-
-
 class GroupGuardBody(BaseModel):
     channel: str = Field("group", description="group（群聊）或 dm（1:1）")
     kind: str = Field("text", description="消息类型：text / approval / secret / draft / sensitive")
     text: str = Field("", max_length=20000)
     sender: str = Field("", max_length=128)
-
-
-@router.get("/group/guard/policy")
-def http_group_guard_policy() -> Dict[str, Any]:
-    return group_guard_policy()
-
-
-@router.post("/group/guard")
-def http_group_guard(body: GroupGuardBody,
-                     context: AccountContext = Depends(_principal)) -> Dict[str, Any]:
-    """群聊发送闸：发进群之前先过这里；被拦的返回人话原因，不静默丢。"""
-    return check_group_message(body.channel, body.kind, body.text, sender=body.sender or context.principal)
 
 
 class CorrectionBody(BaseModel):
@@ -1418,51 +1370,6 @@ class CorrectionUpdateBody(BaseModel):
     corrected_text: str = Field(..., min_length=1, max_length=8000)
 
 
-@router.post("/memory/corrections")
-def http_record_correction(body: CorrectionBody,
-                           context: AccountContext = Depends(_principal)) -> Dict[str, Any]:
-    """记一次纠正：Hughes 说“你刚才说错了，应该是 X”。"""
-    try:
-        return record_correction(context.principal, body.old_text, body.corrected_text)
-    except ValueError as exc:
-        raise deny(400, "A3S_CORRECTION_INVALID", str(exc)) from exc
-
-
-@router.get("/memory/corrections")
-def http_list_corrections(context: AccountContext = Depends(_principal)) -> Dict[str, Any]:
-    corrections = list_corrections(context.principal)
-    return {"corrections": corrections, "count": len(corrections)}
-
-
-@router.get("/memory/recall")
-def http_recall_with_corrections(q: str = "", limit: int = 5,
-                                 context: AccountContext = Depends(_principal)) -> Dict[str, Any]:
-    """召回：纠正过的条目优先，旧说法不出现。"""
-    return {"query": q, "entries": recall_with_corrections(context.principal, q, limit)}
-
-
-@router.patch("/memory/corrections/{entry_id}")
-def http_update_correction(entry_id: str, body: CorrectionUpdateBody,
-                           context: AccountContext = Depends(_principal)) -> Dict[str, Any]:
-    try:
-        return update_correction(context.principal, entry_id, body.corrected_text)
-    except LookupError as exc:
-        raise deny(404, "A3S_CORRECTION_NOT_FOUND", str(exc)) from exc
-    except ValueError as exc:
-        raise deny(400, "A3S_CORRECTION_INVALID", str(exc)) from exc
-
-
-@router.delete("/memory/corrections/{entry_id}")
-def http_delete_correction(entry_id: str,
-                           context: AccountContext = Depends(_principal)) -> Dict[str, Any]:
-    try:
-        return delete_correction(context.principal, entry_id)
-    except LookupError as exc:
-        raise deny(404, "A3S_CORRECTION_NOT_FOUND", str(exc)) from exc
-    except ValueError as exc:
-        raise deny(400, "A3S_CORRECTION_INVALID", str(exc)) from exc
-
-
 class RememberNoteBody(BaseModel):
     text: str = Field(..., min_length=1, max_length=8000)
     chat_name: str = Field("", max_length=128)
@@ -1470,36 +1377,8 @@ class RememberNoteBody(BaseModel):
     is_group: bool = Field(False)
 
 
-@router.post("/memory/remember")
-def http_remember_note(body: RememberNoteBody,
-                       context: AccountContext = Depends(_principal)) -> Dict[str, Any]:
-    """聊天里点“记一句”：把这句话写进记忆主线（来源带上哪次聊天、谁说的）。"""
-    try:
-        return remember_chat_note(
-            context.principal,
-            body.text,
-            chat_name=body.chat_name,
-            speaker=body.speaker,
-            is_group=bool(body.is_group),
-        )
-    except ValueError as exc:
-        raise deny(400, "A3S_REMEMBER_INVALID", str(exc)) from exc
-
-
 class AutoRollbackBody(BaseModel):
     dry_run: bool = Field(False, description="只演练，不真回滚")
-
-
-@router.post("/upgrade/auto-rollback")
-def http_auto_rollback(body: AutoRollbackBody,
-                       context: AccountContext = Depends(require_write_account_principal)) -> Dict[str, Any]:
-    """跑一次启动自检：没过就自动回滚到上一个好的版本，并留记录。"""
-    return evaluate_startup_and_rollback(dry_run=bool(body.dry_run))
-
-
-@router.get("/upgrade/auto-rollback/status")
-def http_auto_rollback_status() -> Dict[str, Any]:
-    return auto_rollback_status()
 
 
 @router.get("/upgrade/rollback-records")
@@ -1512,25 +1391,6 @@ class OwnerCapBody(BaseModel):
     cap_usd: Optional[float] = Field(None, description="每月总上限（美元）；null=取消")
 
 
-@router.post("/usage/owner-cap")
-def http_set_owner_cap(body: OwnerCapBody,
-                       context: AccountContext = Depends(_principal)) -> Dict[str, Any]:
-    """设主账号自己每月的总花费上限（只主账号能设；子账号不设上限）。"""
-    try:
-        return set_owner_monthly_cap(body.cap_usd, owner=context.principal,
-                                     is_root=bool(context.is_root))
-    except PermissionError as exc:
-        raise deny(403, "A3S_OWNER_CAP_ROOT_ONLY", str(exc)) from exc
-    except ValueError as exc:
-        raise deny(400, "A3S_OWNER_CAP_INVALID", str(exc)) from exc
-
-
-@router.get("/usage/owner-cap")
-def http_check_owner_cap(context: AccountContext = Depends(_principal)) -> Dict[str, Any]:
-    """查主账号本月总花费与上限：到了就停并通知。"""
-    return check_owner_monthly_cap(context.principal)
-
-
 @router.get("/usage/cap-policy")
 def http_cap_policy() -> Dict[str, Any]:
     """用量封顶的书面规矩：主账号有总上限，子账号什么都不封。"""
@@ -1541,72 +1401,10 @@ class VoiceCommandBody(BaseModel):
     text: str = Field(..., min_length=1, max_length=2000)
 
 
-@router.post("/voice/command")
-def http_voice_command(body: VoiceCommandBody,
-                       context: AccountContext = Depends(_principal)) -> Dict[str, Any]:
-    """语音入口：先分危险级；危险的进“等你确认”，语音里不直接执行。"""
-    return submit_voice_command(body.text, owner=context.principal)
-
-
-@router.get("/voice/pending")
-def http_voice_pending(context: AccountContext = Depends(_principal)) -> Dict[str, Any]:
-    items = list_voice_pending(context.principal)
-    return {"pending": items, "count": len(items)}
-
-
-@router.post("/voice/pending/{confirmation_id}/confirm")
-def http_voice_confirm(confirmation_id: str,
-                       context: AccountContext = Depends(_principal)) -> Dict[str, Any]:
-    try:
-        return confirm_voice_command(context.principal, confirmation_id)
-    except LookupError as exc:
-        raise deny(404, "A3S_VOICE_PENDING_NOT_FOUND", str(exc)) from exc
-
-
-@router.post("/voice/pending/{confirmation_id}/cancel")
-def http_voice_cancel(confirmation_id: str,
-                      context: AccountContext = Depends(_principal)) -> Dict[str, Any]:
-    try:
-        return cancel_voice_command(context.principal, confirmation_id)
-    except LookupError as exc:
-        raise deny(404, "A3S_VOICE_PENDING_NOT_FOUND", str(exc)) from exc
-
-
-@router.get("/voice/voiceprint-status")
-def http_voiceprint_status() -> Dict[str, Any]:
-    """声纹那条为什么没落地（诚实说明，不硬凑）。"""
-    return VOICEPRINT_STATUS
-
-
 class ExportByTypeBody(BaseModel):
     types: List[str] = Field(default_factory=list,
                              description="空=四种都要；可选 chat / tasks / memory / files")
     format: str = Field("json", description="json（结构）为主；文本已含在各 section 的 text 里")
-
-
-@router.post("/export/by-type")
-def http_export_by_type(body: ExportByTypeBody,
-                        context: AccountContext = Depends(_principal)) -> Dict[str, Any]:
-    """按类型导出：聊天 / 任务 / 记忆 / 文件清单，一份清单，Key 一律剔除。"""
-    return export_by_type(context.principal, body.types or [])
-
-
-@router.get("/export/tasks")
-def http_export_tasks(context: AccountContext = Depends(_principal)) -> Dict[str, Any]:
-    """只导出任务（JSON），给设置里的一键导出用。"""
-    tasks = collect_tasks_export(context.principal)
-    return {"format": "jarvis.tasks.export.v1", "tasks": tasks,
-            "count": len(tasks), "text": _tasks_text(tasks),
-            "keys_included": False}
-
-
-@router.get("/export/file-list")
-def http_export_file_list(context: AccountContext = Depends(_principal)) -> Dict[str, Any]:
-    """只导出文件清单（路径＋大小，不要内容），给设置里的一键导出用。"""
-    listing = collect_file_list(context.principal)
-    return {"format": "jarvis.file-list.export.v1", "files": listing,
-            "count": len(listing), "text": _file_list_text(listing),
-            "keys_included": False}
 
 
 __all__ = [

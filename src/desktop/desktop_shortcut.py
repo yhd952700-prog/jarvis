@@ -38,6 +38,7 @@ import tempfile
 from pathlib import Path
 from typing import Any, Callable
 
+from ._platform import no_window_flags as _no_window_flags
 from . import REPO_ROOT
 
 logger = logging.getLogger(__name__)
@@ -62,10 +63,6 @@ _POWERSHELL_TIMEOUT = 15.0
 def _is_windows() -> bool:
     """当前平台是不是 Windows（可 monkeypatch，供 Linux 下测 Windows 分支）。"""
     return os.name == "nt"
-
-
-def _no_window_flags() -> int:
-    return getattr(subprocess, "CREATE_NO_WINDOW", 0) if _is_windows() else 0
 
 
 def supported() -> bool:

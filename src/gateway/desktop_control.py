@@ -39,6 +39,10 @@ from sse_starlette.sse import EventSourceResponse
 class SessionStartRequest(BaseModel):
     bot_key: str = Field(default="", max_length=200)
     actor: str = Field(default="", max_length=200)
+    # Local desktop control is default-off per Space: the caller must
+    # name the Space (and company) whose switch was explicitly opened.
+    space_id: str = Field(default="", max_length=200)
+    company_id: str = Field(default="", max_length=200)
 
 
 class ActionRequest(BaseModel):
@@ -60,6 +64,8 @@ class TerminalCommandRequest(BaseModel):
     approval_id: str = Field(default="", max_length=100)
     # 服务层钳制到 [1,30]s；这里只挡荒谬值，钳制结果回显给调用方
     timeout_seconds: Optional[float] = Field(default=None, ge=0.1, le=86400)
+    # 只记变量名（vault env 条目引用）；值执行瞬间注入，绝不经 HTTP 回显
+    secret_names: list = Field(default_factory=list, max_length=8)
 
 
 def _http(status: int, code: str, message: str) -> HTTPException:
@@ -87,14 +93,13 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None,
     def _term():
         nonlocal _terminal
         if _terminal is None:
-            from src.ai.desktop_control.terminal import (
-                get_default_terminal_service)
+            from src.computer.terminal import get_default_terminal_service
 
             _terminal = get_default_terminal_service()
         return _terminal
 
     def _map_terminal_error(exc: Exception) -> HTTPException:
-        from src.ai.desktop_control.terminal import (
+        from src.computer.terminal import (
             TerminalBlockedError, TerminalDisabledError,
             TerminalSessionNotFoundError)
 
@@ -121,12 +126,15 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None,
         from src.ai.desktop_control.models import (
             BlockedError, DesktopPausedError, LockBusyError)
         from src.ai.desktop_control.service import (
-            SessionClosedError, SessionNotFoundError, WhitelistDeniedError)
+            SessionClosedError, SessionNotFoundError,
+            SpaceDesktopDisabledError, WhitelistDeniedError)
 
         if isinstance(exc, SessionNotFoundError):
             return _http(404, "session_not_found", str(exc))
         if isinstance(exc, WhitelistDeniedError):
             return _http(403, "whitelist_denied", str(exc))
+        if isinstance(exc, SpaceDesktopDisabledError):
+            return _http(403, exc.reason, str(exc))
         if isinstance(exc, LockBusyError):
             return _http(409, "desktop_lock_busy", str(exc))
         if isinstance(exc, (DesktopPausedError, SessionClosedError)):
@@ -153,7 +161,9 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None,
         try:
             sess = _svc().start_session(bot_key=payload.bot_key,
                                         actor=payload.actor or owner,
-                                        owner_account_id=owner)
+                                        owner_account_id=owner,
+                                        space_id=payload.space_id,
+                                        company_id=payload.company_id)
         except Exception as exc:  # noqa: BLE001
             raise _map_error(exc)
         return {"session": sess}
@@ -244,17 +254,55 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None,
 
     @router.get("/bots/{bot_key}/computer")
     def bot_computer(bot_key: str, viewer: Any = Depends(dependency)) -> Dict[str, Any]:
-        """per-bot 电脑汇总：桌面会话 + 真浏览器状态 + 终端诚实态。"""
-        _require_owner(viewer)
+        """per-bot 电脑汇总：Rakazo ComputerStatus + 会话/浏览器/终端真态。
+
+        status 是上游格式（integrations.rakazo.computer_status）：
+        无活跃桌面会话且浏览器未启动时 state=stopped、
+        screenAvailable=False，不编造画面；busyBotName 只在真有
+        活跃会话持有电脑时给出；takeoverRequested 只呈现真等待
+        审批态（pending_approval_id），不代答审批。
+        """
+        owner = _require_owner(viewer)
         sessions = [s for s in _svc().list_sessions()
                     if s.get("bot_key") == bot_key or s.get("actor") == bot_key]
+        browser = _browser_state(bot_key)
+        terminal = _term().state(bot_key)
+        active = [s for s in sessions if s.get("status") != "closed"]
+        waiting = [s for s in active if s.get("pending_approval_id")]
+        from src.integrations.rakazo.computer_status import (
+            to_computer_status)
+        if active:
+            sess = active[0]
+            computer = {
+                "id": sess.get("session_id"), "kind": "local",
+                "state": "suspended" if sess.get("paused") else "running",
+                "scope": "bot",
+                "controlHolder": "user" if sess.get("holder") else "bot",
+                "controlBotId": bot_key, "homeRevision": None,
+                "terminalAvailable": bool(terminal.get("connected")),
+            }
+            work = {"busyBotName": bot_key if not sess.get("paused")
+                    else None,
+                    "takeoverRequested": bool(waiting),
+                    "takeoverUserId": owner if waiting else None}
+        elif browser.get("started"):
+            computer = {"kind": "browser", "state": "running",
+                        "scope": "bot", "controlHolder": "bot",
+                        "controlBotId": bot_key, "homeRevision": None,
+                        "terminalAvailable": bool(terminal.get("connected"))}
+            work = {"busyBotName": bot_key, "takeoverRequested": False}
+        else:
+            computer = None
+            work = {"busyBotName": None, "takeoverRequested": False}
         return {
             "bot_key": bot_key,
+            "status": to_computer_status(bot_key, computer, work=work,
+                                         viewer_id=owner),
             "desktop_sessions": sessions,
-            "browser": _browser_state(bot_key),
+            "browser": browser,
             # per-bot 终端真面：flag 默认关时 connected=False 明示未接通；
-            # 启用后 connected=True 且每命令仍须逐条审批（见 terminal.py）。
-            "terminal": _term().state(bot_key),
+            # 启用后 connected=True 且每命令仍须逐条审批（见 computer/terminal）。
+            "terminal": terminal,
         }
 
     @router.get("/bots/{bot_key}/browser")
@@ -368,7 +416,7 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None,
             _sse_frames(fetch, interval_ms, max_frames), sep="\n",
             headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})
 
-    # -- per-bot 终端：flag 默认关 + 每命令逐条审批（terminal.py）--------
+    # -- per-bot 终端：flag 默认关 + 每命令逐条审批（computer/terminal）--
     @router.get("/bots/{bot_key}/terminal")
     def bot_terminal_state(bot_key: str, viewer: Any = Depends(dependency)) -> Dict[str, Any]:
         _require_owner(viewer)
@@ -402,7 +450,8 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None,
             return _term().run_command(
                 bot_key=bot_key, session_id=session_id, command=payload.command,
                 approval_id=payload.approval_id,
-                timeout_seconds=payload.timeout_seconds)
+                timeout_seconds=payload.timeout_seconds,
+                secret_names=[str(n)[:64] for n in payload.secret_names])
         except Exception as exc:  # noqa: BLE001
             raise _map_terminal_error(exc)
 

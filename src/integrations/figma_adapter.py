@@ -171,6 +171,8 @@ class FigmaAdapter(BaseIntegrationAdapter):
     - Webhook management and verification
     """
 
+    _repr_extras = (('user', '_handle'),)
+
     def __init__(self, config: IntegrationConfig):
         """
         Initialize the Figma adapter.
@@ -224,31 +226,8 @@ class FigmaAdapter(BaseIntegrationAdapter):
             self._status = ConnectionStatus.ERROR
             raise self._handle_error(f"Connection error: {e}")
 
-    def disconnect(self) -> bool:
-        """
-        Disconnect from Figma (clear session state).
-
-        Returns:
-            Always returns True.
-        """
-        self._status = ConnectionStatus.DISCONNECTED
-        self._user_id = None
-        self._handle = None
-        self._team_id = None
-        self._cached_files = {}
-        self._webhook_endpoints = []
-        self._session = None
-        self._logger.info("Disconnected from Figma")
-        return True
-
-    def is_connected(self) -> bool:
-        """
-        Check if connected to Figma API.
-
-        Returns:
-            True if status is CONNECTED.
-        """
-        return self._status == ConnectionStatus.CONNECTED
+    _disconnect_label = 'Figma'
+    _disconnect_resets = {"_user_id": None, "_handle": None, "_team_id": None, "_cached_files": dict, "_webhook_endpoints": list, "_session": None}
 
     def get_status(self) -> IntegrationStatus:
         """
@@ -265,20 +244,8 @@ class FigmaAdapter(BaseIntegrationAdapter):
             "webhooks": len(self._webhook_endpoints),
         })
 
-    def test_connection(self) -> bool:
-        """
-        Test the Figma API connection.
-
-        Returns:
-            True if connection is working.
-        """
-        try:
-            if not self.is_connected():
-                return False
-            result = self._api_call("me")
-            return "id" in result
-        except Exception:
-            return False
+    _probe_args = ('me',)
+    _probe_key = 'id'
 
     # ------------------------------------------------------------------
     # File data
@@ -573,53 +540,28 @@ class FigmaAdapter(BaseIntegrationAdapter):
         )
         return result.get("files", [])
 
+    def _get_team_library(self, kind: str, team_id: str,
+                          page_size: int, cursor: Optional[str]
+                          ) -> Dict[str, Any]:
+        """get_team_components/styles 唯一判定（backend-five22）。"""
+        params: Dict[str, Any] = {"page_size": page_size}
+        if cursor:
+            params["cursor"] = cursor
+        return self._api_call(f"teams/{team_id}/{kind}", params=params)
+
     def get_team_components(self, team_id: str,
                             page_size: int = 30,
                             cursor: Optional[str] = None
                             ) -> Dict[str, Any]:
-        """
-        Get all published components in a team library.
-
-        Args:
-            team_id: Team ID.
-            page_size: Number of items per page.
-            cursor: Pagination cursor.
-
-        Returns:
-            Dictionary with components and pagination info.
-        """
-        params: Dict[str, Any] = {"page_size": page_size}
-        if cursor:
-            params["cursor"] = cursor
-
-        result = self._api_call(
-            f"teams/{team_id}/components", params=params
-        )
-        return result
+        """Get all published components in a team library."""
+        return self._get_team_library("components", team_id, page_size, cursor)
 
     def get_team_styles(self, team_id: str,
                         page_size: int = 30,
                         cursor: Optional[str] = None
                         ) -> Dict[str, Any]:
-        """
-        Get all published styles in a team library.
-
-        Args:
-            team_id: Team ID.
-            page_size: Number of items per page.
-            cursor: Pagination cursor.
-
-        Returns:
-            Dictionary with styles and pagination info.
-        """
-        params: Dict[str, Any] = {"page_size": page_size}
-        if cursor:
-            params["cursor"] = cursor
-
-        result = self._api_call(
-            f"teams/{team_id}/styles", params=params
-        )
-        return result
+        """Get all published styles in a team library."""
+        return self._get_team_library("styles", team_id, page_size, cursor)
 
     # ------------------------------------------------------------------
     # Components and styles
@@ -881,10 +823,3 @@ class FigmaAdapter(BaseIntegrationAdapter):
             raise
         except Exception as e:
             raise self._handle_error(f"Request error: {e}")
-
-    def __repr__(self) -> str:
-        return (
-            f"<FigmaAdapter name={self.config.name} "
-            f"status={self._status.value} "
-            f"user={self._handle or 'unknown'}>"
-        )

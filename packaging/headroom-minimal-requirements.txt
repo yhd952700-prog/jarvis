@@ -1,0 +1,31 @@
+# headroom 上下文压缩最小依赖清单（裁剪式集成，2026-12-20）
+#
+# headroom-ai 0.46.0 的 METADATA 基础 Requires-Dist 共 12 项，其中
+# litellm（连带 boto3/openai/huggingface-hub/tokenizers，全量解析
+# 69 包）/ ast-grep-cli / hf-xet 三项 compress 管线实测不需要
+# （headroom-poc-20261220 真跑：--no-deps 本体 + 下列 9 项，
+# import 与压缩全通，24 包/110M venv，strace 零外连）。
+# 因此 headroom-ai 本体绝不写进 pyproject dependencies / extra
+# （声明即拉 litellm 全家桶，与 model_hub 职责冲突），改走本清单：
+#
+#   pip install --no-deps headroom-ai==0.46.0
+#   pip install -r packaging/headroom-minimal-requirements.txt
+#
+# 或一键：python scripts/install_context_compression.py
+# pyproject 的 context-compression extra 只声明下列 9 项（与本清单
+# 同步），本体由安装脚本 --no-deps 锁版装入。升级 headroom 版本
+# 必须重跑裁剪审（docs/compliance/headroom-trim-audit-20261220.md：
+# import 图/依赖面/零外连负测）再改本清单与
+# src/ai/context_compression.HEADROOM_VERSION。
+#
+# 版本约束抄 headroom-ai 0.46.0 METADATA 实查；括号内为 POC 真装版。
+headroom-ai==0.46.0
+opentelemetry-api>=1.45.2,<1.46
+tiktoken>=0.5.0
+pydantic>=2.0.0
+click>=8.5.0
+rich>=13.0.0
+pyyaml>=6.0
+tomlkit>=0.15.2,<1.0
+truststore>=0.10.0
+filelock>=4.2.1

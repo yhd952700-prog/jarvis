@@ -65,8 +65,10 @@ from .abstention import (
     AbstentionConfig,
     assess_confidence,
 )
+from ..common.cosine import cosine_similarity as _cosine_authority
 from ..common.data_paths import resolve_store_path
 from ..common.input_guard import ensure_json_serializable
+from ..common.sqlite_store import SqliteCloseMixin
 from ..common.sqlite_no_mmap import apply_no_mmap
 
 logger = logging.getLogger("jarvis.knowledge.vector_store")
@@ -113,15 +115,16 @@ def cosine_similarity(left: List[float], right: List[float]) -> float:
     截断后的点积仍然"看起来正常"，会把错配向量混进检索结果。调用方通过
     ``dimension_mismatch_count`` / 状态接口暴露该情况，要求重建索引。
     """
-    if len(left) != len(right):
-        _record_dimension_mismatch(len(left), len(right))
+    try:
+        dims = (len(left), len(right))
+    except TypeError:
         return 0.0
-    dot = sum(a * b for a, b in zip(left, right))
-    norm_left = sum(a * a for a in left) ** 0.5
-    norm_right = sum(b * b for b in right) ** 0.5
-    if norm_left <= 0 or norm_right <= 0:
+    if dims[0] != dims[1]:
+        _record_dimension_mismatch(dims[0], dims[1])
         return 0.0
-    return dot / (norm_left * norm_right)
+    # 唯一权威 src.common.cosine（numpy，第十八批分片 B 删手写循环）：
+    # 损坏/非有限元素 fail-closed 0.0，绝不返回 NaN 污染排序。
+    return _cosine_authority(left, right)
 
 
 _DIM_MISMATCH_LOCK = threading.Lock()
@@ -160,20 +163,26 @@ def _chunk_index_of(chunk_id: str, metadata: Dict[str, Any]) -> int:
 
 
 def reciprocal_rank_fusion(
-    ranked_lists: Iterable[Iterable[str]], rrf_k: int = 60
+    ranked_lists: Iterable[Iterable[str]], rrf_k: int = 60,
+    *, space_id: Optional[str] = None,
 ) -> List[Tuple[str, float]]:
-    """Fuse ranked id lists; ``1/(k + rank)`` makes small score scales moot."""
-    scores: Dict[str, float] = {}
-    for ranked in ranked_lists:
-        for rank, doc_id in enumerate(ranked, start=1):
-            scores[doc_id] = scores.get(doc_id, 0.0) + 1.0 / (rrf_k + rank)
-    return sorted(scores.items(), key=lambda item: (-item[1], item[0]))
+    """Plain RRF adapter; judgement sole authority is the
+    dual-engine TS core ``sidecar/src/search-fusion.ts``
+    (IPC ``search.fusion``, fifty-ninth A). Chunk ids stay
+    Python single truth (identity-encoded codes + sort
+    ranks cross IPC); core unavailable fails closed."""
+    from src.dual_engine.search_fusion import judge_fusion
+
+    return judge_fusion(
+        "plain", list(ranked_lists), rrf_k, space_id=space_id)
 
 
 def weighted_reciprocal_rank_fusion(
     vector_ranked: Iterable[str],
     lexical_ranked: Iterable[Tuple[str, float]],
     rrf_k: int = 60,
+    *,
+    space_id: Optional[str] = None,
 ) -> List[Tuple[str, float]]:
     """RRF with the lexical list scaled by its normalized BM25 strength.
 
@@ -183,12 +192,12 @@ def weighted_reciprocal_rank_fusion(
     therefore outrank several weak sibling hits, which plain RRF cannot express
     because it only sees positions.
     """
-    scores: Dict[str, float] = {}
-    for rank, chunk_id in enumerate(vector_ranked, start=1):
-        scores[chunk_id] = scores.get(chunk_id, 0.0) + 1.0 / (rrf_k + rank)
-    for rank, (chunk_id, weight) in enumerate(lexical_ranked, start=1):
-        scores[chunk_id] = scores.get(chunk_id, 0.0) + weight / (rrf_k + rank)
-    return sorted(scores.items(), key=lambda item: (-item[1], item[0]))
+    from ..common.backend_suggest_a import (
+        weighted_reciprocal_rank_fusion as _authority,
+    )
+
+    return _authority(vector_ranked, lexical_ranked, rrf_k=rrf_k,
+                      space_id=space_id)
 
 
 def _metadata_owner(metadata: Optional[Dict[str, Any]]) -> str:
@@ -349,6 +358,7 @@ class VectorStore:
             config=config,
             empty_corpus=empty_corpus,
             zero_score_allowed=threshold is not None and threshold <= 0.0,
+            space_id=space_id or None,
         )
         gated = abstain and not assessment["confident"]
         if gated:
@@ -686,7 +696,7 @@ def _hash_owner_matches_document(owner: str, document_id: str) -> bool:
     return owner == document_id or owner.endswith(f"--{document_id}")
 
 
-class PersistentVectorStore(VectorStore):
+class PersistentVectorStore(SqliteCloseMixin, VectorStore):
     """SQLite-backed vector store: same interface, survives restarts.
 
     The in-memory dict stays the read path (search is O(n) cosine either way);
@@ -1355,11 +1365,13 @@ class PersistentVectorStore(VectorStore):
                 empty_corpus=empty_corpus,
                 zero_score_allowed=threshold is not None and threshold <= 0.0,
                 lexical_rare_match=lexical_rare,
+                space_id=space_id or None,
             )
 
             if lexical_ids:
                 fused = weighted_reciprocal_rank_fusion(
-                    vector_ids, lexical, rrf_k=rrf_k
+                    vector_ids, lexical, rrf_k=rrf_k,
+                    space_id=space_id,
                 )
                 # Equal fused scores are decided inside the fusion by chunk-id
                 # string order. On a measured tie (both 1/61 ≈ 0.016393) the
@@ -1422,113 +1434,57 @@ class PersistentVectorStore(VectorStore):
             }
         return results, info
 
-    def close(self) -> None:
-        with self._lock:
-            self._conn.close()
-
 
 _STORE: Optional[VectorStore] = None
 _STORE_LOCK = threading.Lock()
 
-#: Which vector backend to use (``JARVIS_VECTOR_BACKEND``):
-#: ``auto`` (default) / ``local`` / ``sqlite`` / ``qdrant``.
+#: 向量后端定版（治理 B-12，2026-12-19）：唯一后端 = 本地 SQLite
+#: （``PersistentVectorStore``）。理由：默认耐久、无外部服务依赖、
+#: FTS5 BM25 混合检索与账号备份/恢复已整合；Qdrant 后端从未在
+#: 真实 Qdrant 服务上验证（仅 fake REST 测试）、需另行部署服务，
+#: 且 auto-adopt 会让语料落点随环境漂移。Qdrant 写面已删；
+#: 存量 Qdrant collection 数据不删——显式
+#: ``JARVIS_VECTOR_BACKEND=qdrant`` 时 fail-closed 明示退役，
+#: 绝不静默改用空的本地库冒充语料还在。
 VECTOR_BACKEND_ENV = "JARVIS_VECTOR_BACKEND"
-
-#: Cached Qdrant probe result (``{"at": float, "reachable": bool}``) so the
-#: status endpoint does not open a TCP connection on every call. The cache is
-#: keyed by address: pointing the probe at a different host/port re-probes.
-_PROBE_CACHE: Dict[str, Any] = {"at": 0.0, "reachable": False, "address": None}
-_PROBE_CACHE_TTL_SECONDS = 60.0
-
-
-def probe_qdrant_cached() -> bool:
-    """Cached ``qdrant_store.probe_qdrant`` (60 s TTL; never raises)."""
-    import time
-
-    from .qdrant_store import qdrant_base_url
-
-    address = qdrant_base_url()
-    now = time.monotonic()
-    if (
-        now - float(_PROBE_CACHE.get("at") or 0.0) < _PROBE_CACHE_TTL_SECONDS
-        and _PROBE_CACHE.get("address") == address
-    ):
-        return bool(_PROBE_CACHE.get("reachable"))
-    try:
-        from .qdrant_store import probe_qdrant
-
-        reachable = probe_qdrant()
-    except Exception:  # noqa: BLE001 - probe failure is a "no" answer
-        reachable = False
-    _PROBE_CACHE["at"] = now
-    _PROBE_CACHE["reachable"] = reachable
-    _PROBE_CACHE["address"] = address
-    return reachable
 
 
 def select_vector_backend() -> str:
-    """``"qdrant"`` / ``"local_sqlite"`` / ``"auto"`` from env + reachability.
+    """恒 ``"local_sqlite"``（B-12 定版）；显式 qdrant fail-closed。
 
-    * ``JARVIS_VECTOR_BACKEND=qdrant`` -- Qdrant is mandatory: unreachable
-      raises instead of silently falling back to SQLite.
-    * ``local`` / ``sqlite`` -- always the SQLite store.
-    * ``auto`` (default) -- decided by :func:`get_vector_store`: Qdrant only
-      when it is reachable **and** the local SQLite corpus is empty. An
-      existing local corpus is never stranded silently: once documents live in
-      SQLite, ``auto`` stays on SQLite until the operator explicitly selects
-      ``qdrant`` (and migrates).
+    ``local`` / ``sqlite`` / ``auto`` / 未设置 → 本地 SQLite；
+    未知值告警后按本地处理（旧 auto 语义的落点本就是本地优先）；
+    ``qdrant`` → RuntimeError 明示后端已退役与数据保留口径。
     """
     choice = (os.environ.get(VECTOR_BACKEND_ENV) or "auto").strip().lower()
-    if choice in {"local", "sqlite"}:
-        return "local_sqlite"
     if choice == "qdrant":
-        if not probe_qdrant_cached():
-            from .qdrant_store import qdrant_base_url
-
-            raise RuntimeError(
-                "JARVIS_VECTOR_BACKEND=qdrant，但 Qdrant 服务不可达 "
-                f"({qdrant_base_url()})：请启动 Qdrant，或改回 "
-                "JARVIS_VECTOR_BACKEND=local"
-            )
-        return "qdrant"
-    if choice != "auto":
+        raise RuntimeError(
+            "JARVIS_VECTOR_BACKEND=qdrant：Qdrant 向量后端已退役"
+            "（治理 B-12 定版唯一后端为本地 SQLite）。存量 Qdrant "
+            "collection 数据未删除；请先把企业文档重镜像进本地库"
+            "（enterprise_kb 为权威、向量为派生副本），再改回 "
+            "JARVIS_VECTOR_BACKEND=local 或取消该变量重启。")
+    if choice not in {"auto", "local", "sqlite"}:
         logger.warning(
-            "unknown %s=%r; treating as auto", VECTOR_BACKEND_ENV, choice
+            "unknown %s=%r; using local_sqlite", VECTOR_BACKEND_ENV, choice
         )
-    return "auto"
+    return "local_sqlite"
 
 
 def get_vector_store(db_path: Optional[str] = None) -> VectorStore:
     """Process-level singleton; raises (fail-closed) if the store cannot open.
 
-    Backend selection (see :func:`select_vector_backend`): Qdrant when it is
-    explicitly selected and reachable; the SQLite-backed
-    :class:`PersistentVectorStore` otherwise -- except on a fresh start
-    (``auto`` + empty local corpus + reachable Qdrant), where the empty local
-    store is set aside and Qdrant is adopted. The local store is the durable
-    default: it survives restarts without any external service.
+    唯一后端本地 SQLite（B-12 定版，见 select_vector_backend）：
+    重启不丢语料、不依赖外部服务。
     """
     global _STORE
     if _STORE is not None:
         return _STORE
     with _STORE_LOCK:
         if _STORE is None:
-            backend = select_vector_backend()
-            if backend == "qdrant":
-                from .qdrant_store import QdrantVectorStore
-
-                try:
-                    _STORE = QdrantVectorStore()
-                except Exception as exc:
-                    logger.error("knowledge vector store (Qdrant) unavailable: %s", exc)
-                    raise
-                logger.info(
-                    "knowledge vector store: Qdrant (%s)",
-                    _STORE.base_url,  # type: ignore[attr-defined]
-                )
-                return _STORE
+            select_vector_backend()  # qdrant 显式配置在此 fail-closed
             try:
-                local = PersistentVectorStore(db_path)
+                _STORE = PersistentVectorStore(db_path)
             except (sqlite3.Error, OSError) as exc:
                 logger.error(
                     "knowledge vector store unavailable at %s: %s",
@@ -1536,26 +1492,6 @@ def get_vector_store(db_path: Optional[str] = None) -> VectorStore:
                     exc,
                 )
                 raise
-            if backend == "auto" and local.count() == 0 and probe_qdrant_cached():
-                # Fresh start with a live Qdrant: adopt it instead of leaving
-                # the (still empty) SQLite file as the corpus home.
-                try:
-                    local.close()
-                except Exception:  # noqa: BLE001 - close failure is not fatal
-                    pass
-                from .qdrant_store import QdrantVectorStore
-
-                try:
-                    _STORE = QdrantVectorStore()
-                except Exception as exc:
-                    logger.error("knowledge vector store (Qdrant) unavailable: %s", exc)
-                    raise
-                logger.info(
-                    "knowledge vector store: Qdrant (%s, auto-adopted on empty local corpus)",
-                    _STORE.base_url,  # type: ignore[attr-defined]
-                )
-                return _STORE
-            _STORE = local
             logger.info(
                 "knowledge vector store: local SQLite (%s)", _STORE.db_path
             )

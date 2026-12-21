@@ -4,8 +4,8 @@
 * utf16_slice -> Telegram/WhatsApp 外发截断（4096/1600 UTF-16 单位）；
 * channel_envelope -> deliver_inbound 入站去重（webhook 重投幂等）。
 
-两 flag 默认关：关时行为与接线前一致（原文直发、重复投递照常进
-sink）；开时才截断/去重；移植出错 fail-open。不联网：外发器
+两 flag 默认开（2026-12-19 核心融合）：显式 0 回滚到接线前行为
+（原文直发、重复投递照常进 sink）；移植出错 fail-open。不联网：外发器
 _post 与 httpx 均打桩，sink/decider 注入假实现。
 """
 
@@ -21,9 +21,12 @@ _CHANNEL_ENV = "JARVIS_OPENCLAW_CHANNEL_ENABLED"
 
 
 @pytest.fixture(autouse=True)
-def _clean(monkeypatch):
-    monkeypatch.delenv(_UTF16_ENV, raising=False)
-    monkeypatch.delenv(_CHANNEL_ENV, raising=False)
+def _clean(monkeypatch, tmp_path):
+    monkeypatch.setenv(
+        "JARVIS_INBOX_EXTERNAL_FILE", str(tmp_path / "inbox.json"))
+    # 默认开；本文件 flag_off 用例靠显式 0 回滚，flag_on 用例再设 1。
+    monkeypatch.setenv(_UTF16_ENV, "0")
+    monkeypatch.setenv(_CHANNEL_ENV, "0")
     monkeypatch.setattr(channels, "_openclaw_router", None)
     monkeypatch.setattr(
         channels, "_channel_envelope_session_id", lambda: "jarvis-test-default"
@@ -194,13 +197,17 @@ def test_dedupe_flag_on_same_message_id_other_chat_not_duplicate(monkeypatch):
     assert seen == ["111", "222"]
 
 
-def test_dedupe_flag_on_no_message_id_never_dropped(monkeypatch):
+def test_dedupe_flag_on_no_message_id_window_dropped(monkeypatch):
+    # fusion2: no-id messages dedupe by content fingerprint inside
+    # the retry window (legit repeats after the window deliver;
+    # covered in test_openclaw_risk_fusion2.py).
     monkeypatch.setenv(_CHANNEL_ENV, "1")
     seen = []
     sink = lambda m: seen.append(m.text) or "ok"  # noqa: E731
     channels.deliver_inbound(_msg(message_id=""), chat_sink=sink)
-    channels.deliver_inbound(_msg(message_id=""), chat_sink=sink)
-    assert seen == ["hi", "hi"]
+    result = channels.deliver_inbound(_msg(message_id=""), chat_sink=sink)
+    assert seen == ["hi"]
+    assert result["kind"] == "duplicate_dropped"
 
 
 def test_dedupe_flag_on_approval_callback_decided_once(monkeypatch):

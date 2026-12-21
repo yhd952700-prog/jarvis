@@ -1,0 +1,158 @@
+"""成本异常判定适配面（双引擎第三十四批 A 真移植）。
+
+分档判定唯一权威是 TS 核心 ``sidecar/src/cost-anomaly.ts``
+（IPC ``cost.anomaly``；统计判定在 TS 内委托 descriptive-stats
+唯一权威，不造第二 mean/median/z 公式）。本模块只做事实提取
+（按员工按日聚合已知价花费、未知价计数）与报告拼装，旧 Python
+分档公式已删。bot 身份与日期串不进 IPC，只送整数 index、日
+花费序列与已知/未知行数。核心不可用上抛 fail-closed：探针如实
+分档 error，``scan_and_pause`` 一个也不暂停，绝不本地编造判定。
+
+口径（判定在 TS，文案在此登记）：未知价（``cost=None``）绝不作
+0——未知价行单独计数，窗口内有未知价整档 ``degraded``，全部
+未知价 ``not_configured``；样本不足（已知价日序列 < ``MIN_DAYS``）
+标 ``insufficient_data``；异常 = 最近一日 z-score 异常且高于中位
+（突增非突降）；自动暂停只经 ops 既有单账本 ``control_bot(pause)``
+执行并审计，本模块不另造暂停状态。
+"""
+from __future__ import annotations
+
+import logging
+from typing import Any, Callable, Dict, List, Optional
+
+logger = logging.getLogger("jarvis.ai.cost_anomaly")
+
+SCHEMA = "jarvis.cost-anomaly/v1"
+MIN_DAYS = 5
+Z_THRESHOLD = 2.0
+
+
+def _day(row: Dict[str, Any]) -> str:
+    return str(row.get("created_at") or "")[:10]
+
+
+def scan_cost_anomaly(
+    rows: List[Dict[str, Any]],
+    *,
+    min_days: int = MIN_DAYS,
+    threshold: float = Z_THRESHOLD,
+) -> Dict[str, Any]:
+    """按员工日花费序列判突增；只读判定，不执行暂停。"""
+    per_bot: Dict[str, Dict[str, float]] = {}
+    unknown_rows = 0
+    known_rows = 0
+    for row in rows:
+        bot = str(row.get("actor") or "")
+        day = _day(row)
+        if not bot or not day:
+            continue
+        cost = row.get("cost")
+        if cost is None:
+            unknown_rows += 1
+            continue
+        known_rows += 1
+        per_bot.setdefault(bot, {})[day] = (
+            per_bot.setdefault(bot, {}).get(day, 0.0) + float(cost)
+        )
+    ordered = sorted(per_bot)
+    series_by_bot = {
+        bot: [per_bot[bot][d] for d in sorted(per_bot[bot])]
+        for bot in ordered
+    }
+    from src.dual_engine.cost_anomaly import GLOBAL_SPACE, default_client
+
+    verdict = default_client().call(
+        "scan",
+        GLOBAL_SPACE,
+        {
+            "space_id": GLOBAL_SPACE,
+            "cost_anomaly_space_id": GLOBAL_SPACE,
+            "min_days": int(min_days),
+            "threshold": float(threshold),
+            "known_rows": known_rows,
+            "unknown_rows": unknown_rows,
+            "bots": [
+                {"index": index, "series": series_by_bot[bot]}
+                for index, bot in enumerate(ordered)
+            ],
+        },
+    )
+    judged = {int(item["index"]): item for item in verdict["bots"]}
+    bots: List[Dict[str, Any]] = []
+    anomalies: List[Dict[str, Any]] = []
+    for index, bot in enumerate(ordered):
+        days = sorted(per_bot[bot])
+        series = series_by_bot[bot]
+        item = judged[index]
+        entry: Dict[str, Any] = {
+            "bot_id": bot,
+            "days": len(days),
+            "last_day": days[-1] if days else "",
+            "last_day_cost": round(series[-1], 6) if series else None,
+        }
+        if "median_daily_cost" in item:
+            entry["median_daily_cost"] = round(
+                float(item["median_daily_cost"]), 6)
+            entry["mean_daily_cost"] = round(
+                float(item["mean_daily_cost"]), 6)
+        entry["tier"] = item["tier"]
+        bots.append(entry)
+        if item["tier"] == "anomaly":
+            anomalies.append({
+                "bot_id": bot,
+                "day": days[-1],
+                "cost": round(series[-1], 6),
+                "median_daily_cost": entry["median_daily_cost"],
+                "days": len(days),
+            })
+    return {
+        "schema": SCHEMA,
+        "tier": verdict["tier"],
+        "bots": bots,
+        "anomalies": anomalies,
+        "counts": {
+            "bots": len(bots),
+            "anomalies": len(anomalies),
+            "known_price_rows": known_rows,
+            "unknown_price_rows": unknown_rows,
+        },
+        "unknown_price_rows": unknown_rows,
+        "judgement": (
+            "z-score outlier on per-bot daily known-price cost "
+            "(descriptive-stats core); unknown price never counted as 0"
+        ),
+    }
+
+
+def scan_and_pause(
+    rows: List[Dict[str, Any]],
+    *,
+    actor: str = "owner",
+    store: Any = None,
+    control_fn: Optional[Callable[..., Dict[str, Any]]] = None,
+    **scan_kwargs: Any,
+) -> Dict[str, Any]:
+    """判定 + 对突增员工经 ops 单账本自动暂停（审计在 control 内）。"""
+    report = scan_cost_anomaly(rows, **scan_kwargs)
+    if control_fn is None:
+        from src.ai.ops_console import control_bot as control_fn  # type: ignore
+    actions = []
+    for anomaly in report["anomalies"]:
+        result = control_fn(
+            anomaly["bot_id"], "pause", actor=actor, store=store)
+        actions.append({
+            "bot_id": anomaly["bot_id"],
+            "action": "pause",
+            "paused": bool(result.get("paused")),
+            "delegated_to": result.get("delegated_to", ""),
+            "reason": (
+                f"cost spike {anomaly['cost']} on {anomaly['day']} "
+                f"(median {anomaly['median_daily_cost']})"
+            ),
+        })
+    report["actions"] = actions
+    return report
+
+
+__all__ = ["MIN_DAYS", "SCHEMA", "Z_THRESHOLD", "scan_and_pause",
+           "scan_cost_anomaly"]

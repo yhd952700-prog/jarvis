@@ -36,6 +36,7 @@ from typing import Any
 from urllib.parse import urlsplit
 
 from ..common.redaction import mask_user_path, redact_text
+from ..common.sqlite_store import SQLITE_MAGIC as _SQLITE_MAGIC
 from ..logging_config import resolve_data_dir
 from . import LOG_DIR, REPO_ROOT
 from .diagnostics import _read_providers, probe_directory_writable
@@ -48,6 +49,7 @@ CONFIG_ENV = "JARVIS_DESKTOP_CONFIG"
 DATA_DIR_ENV = "JARVIS_DATA_DIR"
 LOG_DIR_ENV = "JARVIS_LOG_DIR"
 CONSOLE_DIST_ENV = "JARVIS_CONSOLE_DIST"
+UI2_DIR_ENV = "JARVIS_UI2_DIR"
 
 REPAIR_LOG_NAME = "repair.log"
 REPAIR_LOG_MAX_BYTES = 5 * 1024 * 1024
@@ -56,7 +58,6 @@ REPAIR_LOG_BACKUPS = 2
 #: 一条修复动作在日志里的统一字段顺序（人读日志时不用满屏找）。
 _LOG_LOCK = threading.Lock()
 
-_SQLITE_MAGIC = b"SQLite format 3\x00"
 _SQLITE_SIDECARS = ("-wal", "-shm", "-journal")
 _MAX_DB_WALK = 2000
 _MAX_DB_BYTES = 512 * 1024 * 1024
@@ -895,7 +896,7 @@ def recover_database(
         return _result(
             "recover_database.revert", ok=restored_count == len(moved), changed=restored_count > 0,
             summary=f"已把 {restored_count}/{len(moved)} 个原件移回原位"
-                    + ("，网关已重启。" if restarted_ok else "。"),
+            + ("，网关已重启。" if restarted_ok else "。"),
             evidence=[_evidence("移回文件数", restored_count)],
             log_dir=log_dir,
         )
@@ -911,14 +912,27 @@ def recover_database(
 # ---------------------------------------------------------------------- #
 # 6. 静态资源缺失 → 重新展开前端资源
 # ---------------------------------------------------------------------- #
-def console_dir_default() -> Path:
-    """与网关 ``console_static`` 一致的驾驶舱产物目录。"""
-    configured = (os.environ.get(CONSOLE_DIST_ENV) or "").strip()
+def _env_dir_default(env_var: str, fallback: Path) -> Path:
+    """env 目录覆盖唯一判定（backend-five23）：console/ui2 两处
+    此前逐字复制 strip+expanduser+回落仓库目录。"""
+    configured = (os.environ.get(env_var) or "").strip()
     if configured:
         return Path(configured).expanduser()
-    # canonical dist 即仓库根 ``console/``（安装布局同名）；不存在也如实
-    # 返回该路径，由 asset_state 报 index 缺失，绝不指已删除的旧树。
-    return REPO_ROOT / "console"
+    return fallback
+
+
+def console_dir_default() -> Path:
+    """与网关 ``console_static`` 一致的旧驾驶舱产物目录（回滚面）。
+
+    canonical dist 即仓库根 ``console/``（安装布局同名）；不存在也如实
+    返回该路径，由 asset_state 按在位才查标注，绝不指已删除的旧树。
+    """
+    return _env_dir_default(CONSOLE_DIST_ENV, REPO_ROOT / "console")
+
+
+def ui2_dir_default() -> Path:
+    """ui2 工作台目录：与桌面服务/诊断 ``JARVIS_UI2_DIR`` 同一契约。"""
+    return _env_dir_default(UI2_DIR_ENV, REPO_ROOT / "ui2-workbench")
 
 
 def _asset_references(dist: Path) -> list[str]:
@@ -936,11 +950,11 @@ def _asset_references(dist: Path) -> list[str]:
     return found
 
 
-def _source_candidates(target: Path) -> list[Path]:
-    """可以"重新展开"的来源目录：安装包 payload 优先，其次仓库里的构建产物。"""
+def _source_candidates(target: Path, name: str = "console") -> list[Path]:
+    """可以"重新展开"的来源目录：安装包 payload 优先，其次仓库产物。"""
     roots = [
-        REPO_ROOT / "dist" / "payload" / "app" / "console",
-        REPO_ROOT / "console",
+        REPO_ROOT / "dist" / "payload" / "app" / name,
+        REPO_ROOT / name,
     ]
     sources: list[Path] = []
     for candidate in roots:
@@ -948,29 +962,67 @@ def _source_candidates(target: Path) -> list[Path]:
             resolved = candidate.resolve()
         except OSError:
             continue
-        if resolved == target or not (candidate / "index.html").is_file():
+        if resolved == target.resolve() or not (candidate / "index.html").is_file():
             continue
         if resolved not in [item.resolve() for item in sources]:
             sources.append(candidate)
     return sources
 
 
-def asset_state(console_dir: str | Path | None = None) -> dict[str, Any]:
-    """当前驾驶舱静态资源状态（只读，供界面展示与修复前后对比）。"""
-    dist = Path(console_dir) if console_dir else console_dir_default()
+def _surface_state(dist: Path, prefix: str) -> dict[str, Any]:
+    """单前端面状态：index 引用逐个核在位，missing 带面名前缀。"""
     index_present = (dist / "index.html").is_file()
     if index_present:
         references = _asset_references(dist)
-        missing = [item for item in references if not (dist / item).is_file()]
+        missing_rel = [item for item in references if not (dist / item).is_file()]
     else:
         references = []
-        missing = ["index.html"]
+        missing_rel = ["index.html"]
     return {
         "dist": mask_user_path(str(dist)),
+        "present": dist.is_dir(),
         "index_present": index_present,
         "references": len(references),
-        "missing": missing,
-        "sources": [mask_user_path(str(item)) for item in _source_candidates(dist)],
+        "missing": [f"{prefix}/{item}" for item in missing_rel],
+        "missing_rel": missing_rel,
+    }
+
+
+def asset_state(
+    console_dir: str | Path | None = None,
+    ui2_dir: str | Path | None = None,
+) -> dict[str, Any]:
+    """当前前端静态资源状态（只读，供界面展示与修复前后对比）。
+
+    ui2 为必查主面（唯一前端权威，console 退役步3）：ui2 缺失即
+    报缺，旧包在位不顶替。旧 console 为回滚面，整树缺席（步1
+    删除落定态）只标注 present=False 不报缺失、更不由修复复活；
+    在位但残缺仍报（回滚面不放松）。显式传入 ``console_dir``
+    视为调用方钉住该面，照查。
+    """
+    ui2_dist = Path(ui2_dir) if ui2_dir else ui2_dir_default()
+    legacy_dist = Path(console_dir) if console_dir else console_dir_default()
+    ui2 = _surface_state(ui2_dist, "ui2-workbench")
+    legacy_present = console_dir is not None or legacy_dist.is_dir()
+    legacy = _surface_state(legacy_dist, "console")
+    if not legacy_present:
+        legacy = {**legacy, "missing": [], "missing_rel": []}
+    return {
+        # 顶层字段为 ui2 主面（旧读者兼容）；两面明细在 ui2/legacy。
+        "dist": ui2["dist"],
+        "index_present": ui2["index_present"],
+        "references": ui2["references"] + legacy["references"],
+        "missing": [*ui2["missing"], *legacy["missing"]],
+        "sources": [
+            mask_user_path(str(item))
+            for item in _source_candidates(ui2_dist, "ui2-workbench")
+        ],
+        "ui2": {k: v for k, v in ui2.items() if k != "missing_rel"},
+        "legacy_console": {
+            **{k: v for k, v in legacy.items() if k != "missing_rel"},
+            "present": legacy_present,
+            "configured": bool((os.environ.get(CONSOLE_DIST_ENV) or "").strip()),
+        },
     }
 
 
@@ -991,67 +1043,33 @@ def _best_source(missing: list[str], sources: list[Path]) -> Path | None:
     return best[1] if best else None
 
 
-def repair_static_assets(
-    *,
-    console_dir: str | Path | None = None,
-    sources: list[str | Path] | None = None,
-    service: Any = None,
+def _repair_surface(
+    dist: Path,
+    prefix: str,
+    sources: list[Path],
     log_dir: str | Path | None = None,
-) -> dict[str, Any]:
-    """从安装包 payload（或仓库构建产物）补齐缺失的前端文件。
+) -> tuple[list[Path], list[str], Path | None, str | None]:
+    """补齐单面缺失文件（只新增不覆盖）。
 
-    只**新增**不覆盖：已存在的文件一个字节都不动，因此这个动作天然可回退
-    （回退就是删掉本次新增的文件）。``sources`` 可显式指定来源目录（演练/测试
-    用临时副本，不必碰真实产物目录）。
+    返回 (新建绝对路径, 带前缀新建相对路径, 所用来源, 失败原因)。
+    失败原因 ``no_source`` / ``no_matching_source``，与旧单面语义一致。
     """
-    action = "repair_static_assets"
-    dist = Path(console_dir) if console_dir else console_dir_default()
-    _log(action, "start", log_dir=log_dir, dist=str(dist))
-    state = asset_state(dist)
-    if not state["missing"]:
-        return _result(
-            action, ok=True, changed=False,
-            summary=f"静态资源齐全（{state['references']} 个引用都在），无需改动。",
-            evidence=[_evidence("目录", state["dist"]), _evidence("引用数", state["references"])],
-            log_dir=log_dir,
-        )
-
-    sources = (
-        _source_candidates(dist)
-        if sources is None
-        else [Path(item) for item in sources]
-    )
+    state = _surface_state(dist, prefix)
+    missing_rel = list(state["missing_rel"])
+    if not missing_rel:
+        return [], [], None, None
     if not sources:
-        _log(action, "no_source", log_dir=log_dir, missing=len(state["missing"]))
-        return _result(
-            action, ok=False, changed=False, mode="reinstall",
-            summary=(
-                f"缺少 {len(state['missing'])} 个前端文件，且本机没有可展开的副本（安装包 payload 不在）。"
-                "请用同一个安装包重新安装（修复安装），不要只复制可执行文件。"
-            ),
-            evidence=[_evidence("目录", state["dist"]), _evidence("缺失", state["missing"][:10])],
-            log_dir=log_dir,
-        )
-
+        return [], [], None, "no_source"
     if state["index_present"]:
-        source = _best_source(list(state["missing"]), sources)
+        source = _best_source(missing_rel, sources)
         if source is None:
-            _log(action, "no_matching_source", log_dir=log_dir, missing=len(state["missing"]))
-            return _result(
-                action, ok=False, changed=False, mode="reinstall",
-                summary=(
-                    f"缺少 {len(state['missing'])} 个前端文件，本机找到的副本都不是同一版构建"
-                    "（文件名对不上），无法安全补齐；请用同一个安装包重新安装。"
-                ),
-                evidence=[_evidence("目录", state["dist"]), _evidence("缺失", state["missing"][:10])],
-                log_dir=log_dir,
-            )
+            return [], [], None, "no_matching_source"
     else:
         source = sources[0]
-
+    created_paths: list[Path] = []
     created: list[str] = []
-    # index.html 在：按引用逐个补；index.html 缺失：整目录展开（来源可能与原构建不同）。
-    wanted = list(state["missing"]) if state["index_present"] else _walk_files(source)
+    # index.html 在：按引用逐个补；index.html 缺失：整目录展开。
+    wanted = missing_rel if state["index_present"] else _walk_files(source)
     for relative in wanted:
         origin = source / relative
         destination = dist / relative
@@ -1060,33 +1078,121 @@ def repair_static_assets(
                 continue
             destination.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(origin, destination)
-            created.append(relative)
+            created_paths.append(destination)
+            created.append(f"{prefix}/{relative}")
         except OSError as exc:
-            _log(action, "copy_failed", log_dir=log_dir, file=relative, error=_err(exc))
+            _log("repair_static_assets", "copy_failed", log_dir=log_dir, file=relative, error=_err(exc))
+    return created_paths, created, source, None
 
-    after = asset_state(dist)
+
+def repair_static_assets(
+    *,
+    console_dir: str | Path | None = None,
+    ui2_dir: str | Path | None = None,
+    sources: list[str | Path] | None = None,
+    ui2_sources: list[str | Path] | None = None,
+    service: Any = None,
+    log_dir: str | Path | None = None,
+) -> dict[str, Any]:
+    """从安装包 payload（或仓库产物）补齐缺失的前端文件。
+
+    ui2 必查必补；旧 console 在位（或显式钉住）才查才补，整树
+    缺席不复活（console 退役步1/3）。只**新增**不覆盖：已存在
+    的文件一个字节都不动，因此天然可回退（回退即删本次新增）。
+    ``sources`` / ``ui2_sources`` 可显式指定来源目录（演练/测试
+    用临时副本，不必碰真实产物目录）。
+    """
+    action = "repair_static_assets"
+    ui2_dist = Path(ui2_dir) if ui2_dir else ui2_dir_default()
+    legacy_dist = Path(console_dir) if console_dir else console_dir_default()
+    legacy_present = console_dir is not None or legacy_dist.is_dir()
+    _log(action, "start", log_dir=log_dir, dist=str(ui2_dist))
+    state = asset_state(legacy_dist if legacy_present else None, ui2_dist)
+    if not state["missing"]:
+        return _result(
+            action, ok=True, changed=False,
+            summary=f"静态资源齐全（{state['references']} 个引用都在），无需改动。",
+            evidence=[_evidence("目录", state["dist"]), _evidence("引用数", state["references"])],
+            log_dir=log_dir,
+        )
+
+    surfaces: list[tuple[Path, str, list[Path]]] = [
+        (
+            ui2_dist,
+            "ui2-workbench",
+            _source_candidates(ui2_dist, "ui2-workbench")
+            if ui2_sources is None
+            else [Path(item) for item in ui2_sources],
+        )
+    ]
+    if legacy_present:
+        surfaces.append(
+            (
+                legacy_dist,
+                "console",
+                _source_candidates(legacy_dist, "console")
+                if sources is None
+                else [Path(item) for item in sources],
+            )
+        )
+
+    created_paths: list[Path] = []
+    created: list[str] = []
+    used_sources: list[str] = []
+    failures: list[str] = []
+    for dist, prefix, surface_sources in surfaces:
+        paths, names, source, failure = _repair_surface(
+            dist, prefix, surface_sources, log_dir
+        )
+        created_paths.extend(paths)
+        created.extend(names)
+        if source is not None:
+            used_sources.append(mask_user_path(str(source)))
+        if failure:
+            failures.append(failure)
+
+    after = asset_state(legacy_dist if legacy_present else None, ui2_dist)
+    if failures and not created:
+        _log(action, failures[0], log_dir=log_dir, missing=len(state["missing"]))
+        if "no_matching_source" in failures:
+            summary = (
+                f"缺少 {len(state['missing'])} 个前端文件，本机找到的副本都不是同一版构建"
+                "（文件名对不上），无法安全补齐；请用同一个安装包重新安装。"
+            )
+        else:
+            summary = (
+                f"缺少 {len(state['missing'])} 个前端文件，且本机没有可展开的副本（安装包 payload 不在）。"
+                "请用同一个安装包重新安装（修复安装），不要只复制可执行文件。"
+            )
+        return _result(
+            action, ok=False, changed=False, mode="reinstall",
+            summary=summary,
+            evidence=[_evidence("目录", state["dist"]), _evidence("缺失", state["missing"][:10])],
+            log_dir=log_dir,
+        )
+
     http_status: Any = None
     if service is not None and service.base_url:
         http_status = http_json(f"{service.base_url}/", timeout=3.0).get("status")
     evidence = [
         _evidence("目录", after["dist"]),
-        _evidence("来源", mask_user_path(str(source))),
+        _evidence("来源", "、".join(used_sources) or "无"),
         _evidence("补齐文件", created[:20] or "无"),
         _evidence("修复后缺失", after["missing"][:10] or "无"),
         _evidence("HTTP /", http_status),
     ]
     ok = not after["missing"]
     summary = (
-        f"已从 {mask_user_path(str(source))} 补齐 {len(created)} 个文件，修复后静态资源齐全。"
+        f"已补齐 {len(created)} 个文件，修复后静态资源齐全。"
         if ok else
         f"补齐了 {len(created)} 个文件，但仍缺 {len(after['missing'])} 个：{'、'.join(after['missing'][:5])}；请重新安装。"
     )
 
     def _revert() -> dict[str, Any]:
         removed = 0
-        for relative in created:
+        for path in created_paths:
             with contextlib.suppress(OSError):
-                (dist / relative).unlink()
+                path.unlink()
                 removed += 1
         _log("repair_static_assets", "reverted", log_dir=log_dir, removed=removed)
         return _result(
@@ -1124,6 +1230,7 @@ def collect_status(
     *,
     data_dir: str | Path | None = None,
     console_dir: str | Path | None = None,
+    ui2_dir: str | Path | None = None,
 ) -> dict[str, Any]:
     """六类问题当前的实测状态（只读，不做任何改动）。"""
     root = Path(data_dir or resolve_data_dir())
@@ -1133,7 +1240,7 @@ def collect_status(
     endpoints = configured_endpoints()
     databases = list(_sqlite_candidates(root)) if root.is_dir() else []
     corrupt = [path.name for path in databases if quick_check(path) == "failed"]
-    assets = asset_state(console_dir)
+    assets = asset_state(console_dir, ui2_dir)
     return {
         "port": {"port": port, "free": port_is_free(port) if port else None},
         "data_dir": {

@@ -135,36 +135,6 @@ def test_tool_default_fail_closed(monkeypatch):
     assert found["results"] == []
 
 
-def test_retriever_legacy_default_fail_closed():
-    from src.knowledge.retriever import Retriever
-
-    store = VectorStore()
-    store.insert(
-        "doc-a#0",
-        [1.0, 0.0],
-        {
-            "text": "甲公司机密",
-            "owner_account_id": "alice",
-            "space_id": "sp-a",
-            "document_id": "doc-a",
-        },
-    )
-    store.insert(
-        "doc-legacy#0",
-        [1.0, 0.0],
-        {"text": "历史文档", "document_id": "doc-legacy"},
-    )
-    class _Pipeline:
-        def embed(self, text):
-            return [1.0, 0.0]
-
-    retriever = Retriever(store, embedding_pipeline=_Pipeline())
-    hits = retriever.retrieve("机密")
-    assert hits["sources"] == ["doc-legacy#0"]
-    hits = retriever.retrieve("机密", owners=("alice",), space_id="sp-a")
-    assert hits["sources"] == ["doc-a#0"]
-
-
 # ---------------------------------------------------------------------------
 # 企业知识库 + 长期记忆
 # ---------------------------------------------------------------------------
@@ -324,8 +294,8 @@ def test_authority_registry_single_authoritative():
         authoritative
     )
     legacy = {store["id"] for store in stores_by_role("legacy_readonly")}
-    assert "memory_system_legacy" in legacy
-    assert "knowledge_api_scaffold" in legacy
+    assert "memory_system_legacy" not in legacy  # 2026-12-19 退役删除
+    assert "knowledge_api_scaffold" not in legacy  # 2026-12-19 backend-five11 删除
     # 向量索引是派生副本，不是第二权威
     vector = next(s for s in KNOWLEDGE_STORES if s["id"] == "vector_index")
     assert vector["role"] == "derived_replica"

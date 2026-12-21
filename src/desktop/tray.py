@@ -26,7 +26,6 @@ import contextlib
 import hashlib
 import importlib
 import os
-import struct
 import sys
 import tempfile
 import threading
@@ -305,51 +304,55 @@ def _small_icon_size() -> int:
         return 0
 
 
-def _icon_image(size: int, rgb: tuple[int, int, int]) -> bytes:
-    """单个尺寸的 32bpp DIB（BITMAPINFOHEADER + XOR 位图 + AND 掩码）。"""
-    pixels = bytearray()
-    for y in range(size - 1, -1, -1):  # ICO 的 XOR 位图自下而上
-        for x in range(size):
-            dx = x - (size - 1) / 2
-            dy = y - (size - 1) / 2
-            inside = dx * dx + dy * dy <= (size * 0.44) ** 2
-            alpha = 255 if inside else 0
-            pixels += bytes((rgb[2], rgb[1], rgb[0], alpha))
-    # 1bpp AND 掩码：每行按 4 字节对齐（48/64/256 下不能直接用 4*size）。
-    mask_row = ((size + 31) // 32) * 4
-    mask = b"\x00" * (mask_row * size)
-    bitmap_header = struct.pack(
-        "<IiiHHIIiiII",
-        40, size, size * 2, 1, 32, 0, len(pixels) + len(mask), 0, 0, 0, 0,
-    )
-    return bitmap_header + bytes(pixels) + mask
-
-
 def write_state_icon(
     path: Path,
     rgb: tuple[int, int, int],
     sizes: tuple[int, ...] = _ICON_SIZES,
 ) -> Path:
-    """手写一个 32bpp 圆点 ICO（绿=运行中 / 红=有错误 / 灰=已停止）。
+    """写一个多尺寸圆点 ICO（绿=运行中 / 红=有错误 / 灰=已停止）。
 
-    为什么不用 Pillow / 图片资源：托盘只依赖 pywin32，仓库不引入新依赖，也不
-    想把二进制图标塞进仓库。ICO 是公开格式，这里按规范拼 ICONDIR + 多尺寸
-    32bpp DIB，Windows 的 ``LoadImage`` 可直接读取（含 alpha 通道，圆外透明）。
-    多尺寸是必须的：只有 16×16 时，150%/200% 缩放会被系统放大成模糊色块。
+    ICO 编码唯一权威是 Pillow（MIT-CMU，运行期直接声明 Pillow>=13.0.0、
+    锁 pillow==13.0.0）：2026-12-19 全球扩展第十批分片 A 真替换此前手写
+    的 ICONDIR + 32bpp DIB + AND 掩码逐像素拼装（旧注释「不用 Pillow /
+    不引入新依赖」的理由已过期——Pillow 早已随包且 media 面顶层 import）。
+    圆点在最大档上绘制、其余档由 Pillow 缩放生成；多尺寸是必须的：
+    只有 16×16 时，150%/200% 缩放会被系统放大成模糊色块。
+
+    非法尺寸/颜色 fail-closed 抛 ValueError 且不落半成品文件；调用方
+    （``_ensure_icon``）已捕获一切异常退回系统图标，托盘不因此拖垮。
     """
-    images = [(size, _icon_image(size, rgb)) for size in sizes]
-    offset = 6 + 16 * len(images)
-    directory = struct.pack("<HHH", 0, 1, len(images))
-    entries = bytearray()
-    body = bytearray()
-    for size, image in images:
-        dimension = 0 if size >= 256 else size  # ICO 用 0 表示 256
-        entries += struct.pack(
-            "<BBBBHHII", dimension, dimension, 0, 0, 1, 32, len(image), offset
+    if (
+        not isinstance(rgb, (tuple, list))
+        or len(rgb) != 3
+        or any(
+            isinstance(channel, bool)
+            or not isinstance(channel, int)
+            or not 0 <= channel <= 255
+            for channel in rgb
         )
-        offset += len(image)
-        body += image
-    path.write_bytes(directory + bytes(entries) + bytes(body))
+    ):
+        raise ValueError(f"rgb 必须是三个 0-255 整数: {rgb!r}")
+    if not sizes or any(
+        isinstance(size, bool)
+        or not isinstance(size, int)
+        or not 1 <= size <= 256
+        for size in sizes
+    ):
+        raise ValueError(f"sizes 必须是 1-256 的整数元组: {sizes!r}")
+    unique_sizes = tuple(sorted(set(sizes)))
+
+    from PIL import Image, ImageDraw
+
+    largest = unique_sizes[-1]
+    image = Image.new("RGBA", (largest, largest), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(image)
+    # 半径 0.44*size 与旧手写版一致：圆外留透明边，不贴满图标框。
+    margin = largest / 2 - largest * 0.44
+    draw.ellipse(
+        (margin, margin, largest - margin - 1, largest - margin - 1),
+        fill=(rgb[0], rgb[1], rgb[2], 255),
+    )
+    image.save(path, format="ICO", sizes=[(size, size) for size in unique_sizes])
     return path
 
 

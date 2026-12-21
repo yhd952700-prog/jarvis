@@ -287,10 +287,66 @@ def _tail(path: Path, lines: int = 25) -> str:
     return "\n".join(content[-lines:])
 
 
+def _dual_engine_check(payload: Path) -> Tuple[str, str]:
+    """双引擎随包面冒烟门（第九批 C）：此前冒烟核心门完全不看
+    sidecar / 钉版 Node——payload 缺件、node.exe 被顶替、manifest
+    改哈希配对都能冒烟 PASS，装完才在预算/租约等 fail-closed
+    路径上爆。组装后完整性走 packaging/dual_engine_payload 单一
+    校验；Windows 上再真跑 node.exe --version 恰为钉版，跨平台
+    冒烟以官方哈希认版并如实登记未执行。"""
+    packaging_dir = Path(__file__).resolve().parent
+    if str(packaging_dir) not in sys.path:
+        sys.path.insert(0, str(packaging_dir))
+    from dual_engine_payload import check_dual_engine_payload
+
+    problems = check_dual_engine_payload(payload)
+    if problems:
+        return "FAIL", "; ".join(problems)
+    manifest = json.loads(
+        (payload / "packaging" / "dual-engine-manifest.json")
+        .read_text(encoding="utf-8"))
+    pin = manifest["node"]["version"]
+    if sys.platform != "win32":
+        return "PASS", (f"official sha256 + go-engine PE verified; "
+                        f"node/go not executed on {sys.platform}")
+    # Go engine hello (nineteenth C): PE form alone cannot prove
+    # the staged binary speaks the protocol; run engine.hello
+    # with the Space envelope and require protocol 1 + the
+    # file.sha256 method before the payload can smoke PASS.
+    go_proc = subprocess.run(
+        [str(payload / "go-engine" / "bin" / "jarvis-go-engine.exe")],
+        input=json.dumps({
+            "id": 1, "method": "engine.hello",
+            "space_id": "system", "params": {}}) + "\n",
+        capture_output=True, text=True, timeout=30)
+    try:
+        hello = json.loads(
+            (go_proc.stdout or "").strip().splitlines()[0])
+        result = hello.get("result") or {}
+    except (ValueError, IndexError, AttributeError):
+        return "FAIL", f"go-engine hello unparseable: {go_proc.stdout!r}"
+    if result.get("protocol") != 1 or \
+            "file.sha256" not in (result.get("methods") or []):
+        return "FAIL", f"go-engine hello mismatch: {result!r}"
+    proc = subprocess.run(
+        [str(payload / "runtime-node" / "node.exe"), "--version"],
+        capture_output=True, text=True, timeout=30)
+    found = (proc.stdout or "").strip()
+    if found != f"v{pin}":
+        return "FAIL", f"bundled node --version {found!r} != pinned v{pin}"
+    return "PASS", (f"official sha256 + node --version v{pin} + "
+                    "go-engine hello verified")
+
+
 def smoke(payload: Path) -> Tuple[Dict[str, Any], int]:
     report: Dict[str, Any] = {"payload": str(payload), "steps": {}}
     if not (payload / "runtime" / "python.exe").is_file():
         report["steps"]["runtime_present"] = False
+        return report, 1
+    dual_status, dual_detail = _dual_engine_check(payload)
+    report["steps"]["dual_engine_payload"] = dual_status
+    report["steps"]["dual_engine_detail"] = dual_detail
+    if dual_status != "PASS":
         return report, 1
 
     data_dir = Path(tempfile.mkdtemp(prefix="jarvis-smoke-"))
@@ -316,18 +372,21 @@ def smoke(payload: Path) -> Tuple[Dict[str, Any], int]:
         # 根入口定版为 ui2 工作台：只验 200/< 会让旧 console 静默冒充
         # 2.0 产品面（安装版体验落差形态），须认 ui2 外壳标记。
         status, body = _http(base + "/", timeout=10)
-        # 2.0.2 入口=清理版基线：认 JarvisClean 地基标记，旧 index
-        # （仅 adapter.js 外链）冒充即 FAIL。
-        console_ok = status == 200 and b"JarvisClean" in body and b"adapter.js" in body
+        # 2.0.2 入口=清理版基线：认 JarvisClean 地基标记 + adapter
+        # 内嵌段标记（F-02 外置 adapter 已删），旧 index 冒充即 FAIL。
+        console_ok = (status == 200 and b"JarvisClean" in body
+                      and b"window.JarvisAdapter" in body
+                      and "adapter.js 内嵌".encode() in body)
         report["steps"]["console_index"] = "PASS" if console_ok else f"FAIL(http {status})"
 
         # ui2 工作台是 2.0 产品面：文件在位不等于路由挂载，须真请求 /ui2/
         # 及外壳/Living 素材，缺任一即装完白屏或吉祥物缺失，核心门拦截。
         status, body = _http(base + "/ui2/", timeout=10)
-        ui2_ok = status == 200 and b"JarvisClean" in body and b"adapter.js" in body
+        ui2_ok = (status == 200 and b"JarvisClean" in body
+                  and b"window.JarvisAdapter" in body
+                  and "adapter.js 内嵌".encode() in body)
         report["steps"]["ui2_index"] = "PASS" if ui2_ok else f"FAIL(http {status})"
         for step, path in (
-            ("ui2_adapter", "/ui2/adapter.js"),
             ("ui2_sw", "/ui2/sw.js"),
             ("ui2_rig_engine", "/ui2/rig/rig-engine.js"),
             ("ui2_rig_asset", "/ui2/rig/assets/rig-00/base.png"),
@@ -437,7 +496,8 @@ def smoke(payload: Path) -> Tuple[Dict[str, Any], int]:
         time.sleep(1.0)
 
         core = [report["steps"].get(k) for k in
-                ("health", "console_index", "ui2_index", "ui2_adapter",
+                ("dual_engine_payload",
+                 "health", "console_index", "ui2_index",
                  "ui2_sw", "ui2_rig_engine", "ui2_rig_asset",
                  "ui2_rig_asset_14",
                  "local_proof_pipe", "local_proof_dacl",

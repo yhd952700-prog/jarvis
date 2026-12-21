@@ -641,6 +641,15 @@ def _scheduler_readiness(
                 "user_message": "排程器运行正常，提醒与定时任务会按时触发。",
             }
         )
+        # 定时触发实况（APScheduler 单出口，只唤醒不存任务真相）：
+        # 读托管排程器的 timing_status，取不到不编数据、不降级。
+        scheduler = getattr(host, "scheduler", None)
+        timing = getattr(scheduler, "timing_status", None)
+        if callable(timing):
+            try:
+                check["timing_trigger"] = timing()
+            except Exception:  # noqa: BLE001 - 健康面只读，失败不掩盖存活
+                pass
         return check, ""
 
     if host is not None:
@@ -883,13 +892,21 @@ def _readiness_payload_sync(
             "user_message": f"无法读取启动期 ACL 自检结果：{e}",
         }
 
-    # Check Rate Limiter
+    # Check Rate Limiter (limits 计数权威) + Circuit Breakers (pybreaker)
     try:
-        get_rate_limiter()
-        checks["rate_limiter"] = {"status": "healthy"}
+        checks["rate_limiter"] = {
+            "status": "healthy", **get_rate_limiter().snapshot()}
     except Exception as e:
         errors.append(f"Rate Limiter: {str(e)}")
         checks["rate_limiter"] = {"status": "unhealthy", "error": str(e)}
+    try:
+        from ..common.circuit_breaking import breaker_snapshot
+
+        snap = breaker_snapshot()
+        checks["circuit_breakers"] = {
+            "status": "degraded" if snap["open"] else "healthy", **snap}
+    except Exception as e:  # noqa: BLE001 健康面不因快照失败中断
+        checks["circuit_breakers"] = {"status": "unhealthy", "error": str(e)}
 
     # FULLMARKS Phase 2 磁盘压力优雅降级：只读监视器的内存态，不在这里
     # 再做写探针（探针线程已在后台定期跑；就绪检查本身写盘等于在压力
@@ -1498,6 +1515,38 @@ def _readiness_payload_sync(
     if idempotency_error:
         errors.append(idempotency_error)
 
+    # 双引擎 sidecar（预算/租约/例行判定的唯一权威）：此前不在就绪面，
+    # sidecar 崩溃/急停/预算耗尽时判定 fail-closed 抛错而健康面仍报
+    # ok。分类唯一权威在 dual_engine.sidecar_health_check（告警级，
+    # 不阻断就绪、不拉网关出轮换）；只读内存态，绝不在探针里拉起
+    # sidecar。
+    try:
+        from ..dual_engine.computer import sidecar_health_check
+
+        checks["dual_engine_sidecar"] = sidecar_health_check()
+    except Exception as e:  # noqa: BLE001 - 健康面不能因读取 sidecar 态中断
+        checks["dual_engine_sidecar"] = {
+            "status": "degraded",
+            "blocks_readiness": False,
+            "display_status": "双引擎状态未知",
+            "user_message": f"无法读取双引擎状态：{e}",
+        }
+
+    # Rust 引擎（orjson 序列化 + pydantic-core 解析双底座，
+    # 2026-12-19 Hughes 引擎令/触发候选分片 C）：只读内存态报
+    # 底座与版本，告警级不阻断就绪。
+    try:
+        from ..common.json_codec import engine_info
+
+        checks["rust_json_engine"] = engine_info()
+    except Exception as e:  # noqa: BLE001 - 健康面不能因读取引擎态中断
+        checks["rust_json_engine"] = {
+            "status": "degraded",
+            "blocks_readiness": False,
+            "display_status": "Rust 引擎状态未知",
+            "user_message": f"无法读取 Rust 引擎状态：{e}",
+        }
+
     # 逐项补"人话"字段；status 等机器字段原样保留（诊断页/旧调用方不受影响）。
     for name, check in checks.items():
         decorate_health_check(name, check)
@@ -1857,9 +1906,7 @@ def _metrics_payload_sync(trace_id: str, loop_watchdog: Any = None) -> Dict[str,
                 "expired_count": int(by_status.get("expired", 0)),
             },
             "account_tree": _account_tree_metrics(),
-            "rate_limiter": {
-                "active_buckets": len(limiter._buckets) if hasattr(limiter, "_buckets") else 0,
-            },
+            "rate_limiter": limiter.snapshot(),
         },
     }
     # 身份校验降级的可观测口径（④）：两个进程内计数，重启归零。

@@ -206,6 +206,20 @@ def _sessions_payload(context, principals) -> Dict[str, Any]:
         # 误当成旧键（旧键无主体段），同一条会话在列表里出现第二次。
         for sid in list_sessions(principal=principal, known_principals=principals):
             owners.setdefault(sid, principal)
+    if context is not None and not context.is_root:
+        # 十六批实体成员门：space-bound 会话非 root 调用者须本人是
+        # 成员——owner 本人被移出不绕门（与 chat 读面同口径，
+        # space_guard.entity_space_member_ok 单权威）；无 Space
+        # 会话沿账号口径不变。
+        from .chat import _session_space_id
+        from .space_guard import entity_space_member_ok
+
+        owners = {
+            sid: owner for sid, owner in owners.items()
+            if entity_space_member_ok(
+                context.principal,
+                _session_space_id(sid, owner, backfill=False))
+        }
     ids = sorted(owners)
     detail = _session_details(ids, owners)
     for item in detail:
@@ -362,8 +376,8 @@ def dashboard_activity(
 # 不是缺失数据。审计不可用时返回 available:false + error，前端必须显示
 # "数据不可用"而不是画一条假曲线。
 
-#: 时序与分布都排除的噪声事件类型（kernel 内部 state_change 占比 >99%）。
-_ANALYTICS_NOISE = frozenset({"state_change"})
+#: 噪声事件类型排除判定在 TS 核心（dashboard-analytics.ts）：
+#: kernel 内部 state_change 占比 >99%，时序只计 noise、分布排除。
 
 #: 单次查询的事件上限来自内核（``audit_query`` 会把任何 limit 截到
 #: ``_QUERY_EVENTS_MAX_ROWS`` = 10000）。这里曾经写死 200_000，于是：
@@ -382,7 +396,12 @@ def event_timeseries(
     """按天统计真实审计事件（total / allowed / denied，账号作用域内）。"""
     from ..kernels.audit import _QUERY_EVENTS_MAX_ROWS, audit_count, audit_query
 
-    days = max(1, min(90, int(days)))
+    # 窗口 clamp 判定唯一权威在 TS 核心（dashboard-analytics.ts，
+    # IPC dashboard.analytics）；核心不可用 fail-closed 上抛，
+    # 绝不本地猜窗口。日期轴构造与审计查询仍是 Python 单一真相。
+    from ..dual_engine.dashboard_analytics import judge_clamp_days
+
+    days = judge_clamp_days(days)
     # 以本地"今天"为最后一天，向前取 days 个**日历日**。
     #
     # 不能用 ``now - (days-1)*86400`` 再加 86400 秒推日期：一天不总是 86400 秒。
@@ -414,32 +433,21 @@ def event_timeseries(
             "days": [],
         }
 
+    # 分桶聚合判定（noise/total/allowed/denied）在 TS 核心；
+    # 本地只把事件形状转成 typed facts：桶下标（轴外 -1）、
+    # 系统 event_type 串、outcome 串。审计载荷与主体 id 不进 IPC。
     # 预置全部日期：没有事件的日子显示 0 而不是从轴上消失（那会歪曲趋势）。
-    buckets: Dict[str, Dict[str, Any]] = {}
-    for day in axis:
-        key = day.isoformat()
-        buckets[key] = {
-            "date": key,
-            "total": 0,
-            "allowed": 0,
-            "denied": 0,
-            "noise": 0,
-        }
-
+    axis_keys = [day.isoformat() for day in axis]
+    bucket_index = {key: index for index, key in enumerate(axis_keys)}
+    event_facts = []
     for event in events:
         key = _day_key(float(event.get("timestamp") or 0))
-        bucket = buckets.get(key)
-        if bucket is None:
-            continue
-        if event.get("event_type") in _ANALYTICS_NOISE:
-            bucket["noise"] += 1
-            continue
-        bucket["total"] += 1
-        outcome = str(event.get("outcome") or "")
-        if outcome in ("allow", "allowed"):
-            bucket["allowed"] += 1
-        elif outcome in ("deny", "denied"):
-            bucket["denied"] += 1
+        event_type = event.get("event_type")
+        event_facts.append({
+            "bucket": bucket_index.get(key, -1),
+            "event_type": event_type if isinstance(event_type, str) else None,
+            "outcome": str(event.get("outcome") or ""),
+        })
 
     sampled = len(events)
     # 真实条数用 COUNT(*) 取，而不是拿"返回条数"当总数：查询被内核截断在
@@ -456,12 +464,18 @@ def event_timeseries(
         logger.warning("event_timeseries count failed: %s", exc, exc_info=True)
         actual = sampled
 
+    from ..dual_engine.dashboard_analytics import judge_timeseries
+
+    verdict = judge_timeseries(len(axis_keys), event_facts, sampled, actual)
     return {
         "available": True,
-        "days": [buckets[key] for key in sorted(buckets)],
-        "sampled_events": sampled,
-        "actual_events": actual,
-        "truncated": sampled < actual,
+        "days": [
+            {"date": key, **counts}
+            for key, counts in zip(axis_keys, verdict["buckets"])
+        ],
+        "sampled_events": verdict["sampled_events"],
+        "actual_events": verdict["actual_events"],
+        "truncated": verdict["truncated"],
     }
 
 
@@ -483,24 +497,21 @@ def event_breakdown(principals: Optional[List[str]] = None) -> Dict[str, Any]:
             "items": [],
         }
 
-    items: List[Dict[str, Any]] = []
-    excluded = 0
-    for key, count in (stats.get("breakdown") or {}).items():
-        event_type, _, outcome = str(key).partition(":")
-        if event_type in _ANALYTICS_NOISE:
-            excluded += int(count or 0)
-            continue
-        items.append(
-            {"type": event_type, "outcome": outcome, "count": int(count or 0)}
-        )
-    items.sort(key=lambda item: item["count"], reverse=True)
+    # 分布判定（键拆分/噪声排除/int(count or 0)/稳定降序）在
+    # TS 核心；本地只送系统键串与数值事实。核心不可用
+    # fail-closed 上抛，绝不本地猜分布。
+    from ..dual_engine.dashboard_analytics import judge_breakdown
 
+    verdict = judge_breakdown(
+        list((stats.get("breakdown") or {}).items()),
+        stats.get("total_events"),
+    )
     return {
         "available": True,
-        "items": items,
+        "items": verdict["items"],
         # 如实说明有多少噪声被排除，而不是让总数对不上却不说原因。
-        "excluded_noise_events": excluded,
-        "total_events": int(stats.get("total_events") or 0),
+        "excluded_noise_events": verdict["excluded_noise_events"],
+        "total_events": verdict["total_events"],
     }
 
 

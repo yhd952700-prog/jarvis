@@ -35,6 +35,13 @@ class PasswordIn(BaseModel):
     password: str = Field(..., min_length=1, max_length=200)
 
 
+class SetPasswordIn(BaseModel):
+    password: str = Field(..., min_length=1, max_length=200)
+    # Required only when a password already exists (change flow);
+    # first-time set omits it. Never logged or echoed.
+    current_password: Optional[str] = Field(default=None, max_length=200)
+
+
 def build_router(viewer_dependency: Optional[Callable[..., Any]] = None,
                  store: Optional[ops.OpsStateStore] = None) -> APIRouter:
     from .approvals import _is_root, _no_viewer
@@ -168,25 +175,58 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None,
         return ops.lock_status(store=_get_store())
 
     @router.post("/lock/set-password")
-    def post_set_password(body: PasswordIn, viewer: Any = Depends(dependency)) -> Dict[str, Any]:
+    def post_set_password(body: SetPasswordIn, viewer: Any = Depends(dependency)) -> Dict[str, Any]:
         _guard(viewer)
         try:
-            return ops.set_lock_password(body.password, actor=_actor(viewer), store=_get_store())
+            return ops.set_lock_password(
+                body.password, current_password=body.current_password,
+                actor=_actor(viewer), store=_get_store())
+        except PermissionError as exc:
+            raise HTTPException(status_code=403, detail={
+                "code": "ops_lock_bad_current",
+                "message": "当前操作台锁密码不正确，改密码前先填对当前密码"}) from exc
         except ValueError as exc:
-            raise HTTPException(status_code=400, detail=str(exc)) from exc
+            raise HTTPException(status_code=400, detail={
+                "code": "ops_lock_weak",
+                "message": "锁密码至少 6 位，建议用更长的口令"}) from exc
+
+    @router.post("/lock/clear-password")
+    def post_clear_password(body: PasswordIn, viewer: Any = Depends(dependency)) -> Dict[str, Any]:
+        # Not allow_locked: a locked console must be unlocked first,
+        # clearing can never bypass the lock.
+        _guard(viewer)
+        try:
+            return ops.clear_lock_password(
+                body.password, actor=_actor(viewer), store=_get_store())
+        except PermissionError as exc:
+            raise HTTPException(status_code=403, detail={
+                "code": "ops_lock_bad_current",
+                "message": "当前操作台锁密码不正确，解除前先填对当前密码"}) from exc
 
     @router.post("/lock")
     def post_lock(viewer: Any = Depends(dependency)) -> Dict[str, Any]:
         _guard(viewer)
-        return ops.lock_console(actor=_actor(viewer), store=_get_store())
+        try:
+            return ops.lock_console(actor=_actor(viewer), store=_get_store())
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail={
+                "code": "ops_lock_no_password",
+                "message": "尚未设锁密码，先设锁密码再锁定（防锁死）"}) from exc
 
     @router.post("/unlock")
     def post_unlock(body: PasswordIn, viewer: Any = Depends(dependency)) -> Dict[str, Any]:
         _guard(viewer, allow_locked=True)
         try:
             return ops.unlock_console(body.password, actor=_actor(viewer), store=_get_store())
+        except ops.OpsLockRateLimited as exc:
+            raise HTTPException(status_code=429, detail={
+                "code": "ops_lock_rate_limited",
+                "message": "解锁失败次数太多，请约 %d 秒后再试"
+                           % exc.retry_after_seconds}) from exc
         except PermissionError as exc:
-            raise HTTPException(status_code=403, detail=str(exc)) from exc
+            raise HTTPException(status_code=403, detail={
+                "code": "ops_lock_bad_password",
+                "message": "操作台锁密码不正确"}) from exc
 
     @router.get("/daily-summary")
     def get_daily(day: Optional[str] = Query(default=None),
@@ -214,6 +254,67 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None,
     def get_ranking(viewer: Any = Depends(dependency)) -> Dict[str, Any]:
         _guard(viewer)
         return ops.bot_ranking()
+
+    # Backend-D five-item status: the settings ops surface reads this
+    # single channel (document/voice/retention/cost/chaos), honest tiers.
+    @router.get("/backend-d-status")
+    def get_backend_d_status(viewer: Any = Depends(dependency)) -> Dict[str, Any]:
+        _guard(viewer)
+        return ops.backend_d_status(store=_get_store())
+
+    # Chaos drill: isolated temp-dir stand-ins only, never real data.
+    @router.post("/chaos-drill")
+    def post_chaos_drill(viewer: Any = Depends(dependency)) -> Dict[str, Any]:
+        _guard(viewer)
+        return ops.run_and_record_chaos_drill(
+            store=_get_store(), actor=_actor(viewer))
+
+    # Cost anomaly: per-bot daily known-price spike judgement
+    # (descriptive-stats core); unknown price never counted as 0.
+    # Scan is read-only; scan-and-pause pauses spiking bots through
+    # the ops single ledger (audited in control_bot).
+    @router.get("/cost-anomaly")
+    def get_cost_anomaly(viewer: Any = Depends(dependency)) -> Dict[str, Any]:
+        _guard(viewer)
+        from src.ai.cost_anomaly import scan_cost_anomaly
+
+        return scan_cost_anomaly(ops._default_usage_rows())
+
+    @router.post("/cost-anomaly/scan-and-pause")
+    def post_cost_anomaly_pause(
+            viewer: Any = Depends(dependency)) -> Dict[str, Any]:
+        _guard(viewer)
+        from src.ai.cost_anomaly import scan_and_pause
+
+        return scan_and_pause(
+            ops._default_usage_rows(),
+            actor=_actor(viewer), store=_get_store())
+
+    # Deletion proof verification: recompute digest + audit-ledger
+    # lookup + Space/principal binding; owner-only, fail-closed.
+    @router.post("/deletion-proof/verify")
+    def post_deletion_proof_verify(
+            body: Dict[str, Any],
+            viewer: Any = Depends(dependency)) -> Dict[str, Any]:
+        _guard(viewer)
+        from src.reliability.deletion_proof import verify_deletion_proof
+
+        proof = body.get("proof") if isinstance(body, dict) else None
+        if not isinstance(proof, dict):
+            raise HTTPException(status_code=400, detail={
+                "code": "proof_required",
+                "message": "A deletion proof object is required"})
+        return verify_deletion_proof(
+            proof,
+            expected_space_id=body.get("expected_space_id"),
+            expected_principal=body.get("expected_principal"))
+
+    @router.get("/chaos-drill/last")
+    def get_chaos_drill_last(viewer: Any = Depends(dependency)) -> Dict[str, Any]:
+        _guard(viewer)
+        report = _get_store().last_chaos_drill()
+        return {"report": report,
+                "count": _get_store().chaos_drill_count()}
 
     return router
 

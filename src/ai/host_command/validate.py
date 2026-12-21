@@ -36,12 +36,12 @@
 """
 
 from __future__ import annotations
+from .capability import _tokenize
 
 import base64
 import binascii
 import os
 import re
-import shlex
 from dataclasses import dataclass, field
 from typing import List, Optional
 
@@ -163,13 +163,6 @@ def _under_roots(path: str, roots: List[str]) -> bool:
         if lowered == root_norm or lowered.startswith(root_norm + "\\"):
             return True
     return False
-
-
-def _tokenize(command: str) -> Optional[List[str]]:
-    try:
-        return shlex.split(command, posix=False)
-    except ValueError:
-        return None
 
 
 def validate_command(

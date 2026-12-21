@@ -1,9 +1,10 @@
 """Five-upstream line B wiring tests.
 
-Paperclip ``budget_policy`` -> ``a2a.bot_cap_status`` (read-only soft
-reminder, never hard interception) and OpenMausBot ``admin_scope`` ->
-desktop tray approvals-queue polling (403 latch). Both flags default
-OFF; flag-off behaviour must be byte-for-byte the legacy shape/path.
+Paperclip ``budget_policy`` read-only view on ``a2a.bot_cap_status``
+was deleted in core-fusion B (soft evaluation + true alert/approval
+live in config_consumption; see test_paperclip_budget_core.py).
+OpenMausBot ``admin_scope`` -> desktop tray approvals-queue polling
+(403 latch), flag default OFF.
 """
 
 from __future__ import annotations
@@ -44,55 +45,36 @@ def capped_bot(monkeypatch):
 
 
 # ------------------------------------------------------------------ #
-# Paperclip budget_policy -> bot_cap_status
+# Paperclip budget_policy: read-only view deleted (core-fusion B);
+# soft evaluation lives in config_consumption.check_budget_alert.
+# bot_cap_status only reports the user-set monthly cap判定.
 # ------------------------------------------------------------------ #
-def test_budget_flag_off_shape_unchanged(capped_bot):
+def test_budget_no_readonly_view_cap_judgement_unchanged(capped_bot):
     capped_bot.delenv(BUDGET_ENV, raising=False)
     capped_bot.setattr(a2a, "bot_usage_summary", lambda *a, **k: _summary(9.0))
     status = a2a.bot_cap_status("bot-1")
     assert "budget_policy" not in status
     assert status["warning"] is True
     assert status["capped"] is False
+    assert not hasattr(a2a, "_paperclip_budget_view")
 
 
-def test_budget_flag_on_soft_warning_view(capped_bot):
-    capped_bot.setenv(BUDGET_ENV, "1")
-    capped_bot.setattr(a2a, "bot_usage_summary", lambda *a, **k: _summary(9.0))
-    status = a2a.bot_cap_status("bot-1")
-    view = status["budget_policy"]
-    assert view["read_only"] is True
-    assert view["hard_stop_enabled"] is False
-    assert view["scope_type"] == "agent"
-    assert view["scope_id"] == "bot-1"
-    assert view["amount_cents"] == 1000
-    assert view["observed_cents"] == 900
-    assert view["remaining_cents"] == 100
-    assert view["utilization_percent"] == 90.0
-    assert view["status"] == "warning"
-    assert view["recommended_action"] == "notify"
-    # Existing判定不变
-    assert status["warning"] is True and status["capped"] is False
-
-
-def test_budget_over_limit_still_soft_never_hard_stop(capped_bot):
+def test_budget_over_cap_still_no_readonly_view(capped_bot):
     capped_bot.setenv(BUDGET_ENV, "1")
     capped_bot.setattr(a2a, "bot_usage_summary", lambda *a, **k: _summary(25.0))
     status = a2a.bot_cap_status("bot-1")
-    view = status["budget_policy"]
-    # Hughes: 预算只软提醒，评估层绝不产出 hard_stop
-    assert view["status"] == "warning"
-    assert view["threshold_type"] == "soft"
-    assert view["recommended_action"] == "notify"
-    assert view["remaining_cents"] == -1500
+    assert "budget_policy" not in status
+    assert status["capped"] is True
 
 
-def test_budget_unknown_cost_not_evaluated(capped_bot):
+def test_budget_unknown_cost_not_capped(capped_bot):
     capped_bot.setenv(BUDGET_ENV, "1")
     capped_bot.setattr(
         a2a, "bot_usage_summary", lambda *a, **k: _summary(None, ["mystery"])
     )
     status = a2a.bot_cap_status("bot-1")
     assert "budget_policy" not in status  # 不拿 0 充数
+    assert status["capped"] is False
 
 
 def test_budget_no_cap_no_view(monkeypatch):
@@ -131,7 +113,7 @@ def _reset_latch(monkeypatch):
 
 
 def test_admin_flag_off_asks_every_poll(monkeypatch):
-    monkeypatch.delenv(ADMIN_ENV, raising=False)
+    monkeypatch.setenv(ADMIN_ENV, "0")  # default ON since 2026-12-19
     calls: list[str] = []
     monkeypatch.setattr(tray_state, "_request_json", _fake_api(calls, 403))
     for _ in range(3):

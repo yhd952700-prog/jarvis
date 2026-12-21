@@ -7,6 +7,8 @@ question like "今天有什么值得关注的 AI 开源项目" could only ever g
 "未接入实时联网检索" answer. That is honest, but it is not useful. This module
 adds a **read-only** retrieval path built on public, key-free endpoints:
 
+* ddgs (MIT metasearch library) — general web results aggregated from
+  public search engines (Bing/Brave/DuckDuckGo/…), no API key, no server;
 * Hacker News (Algolia) — real stories with real timestamps and links;
 * GitHub Search — real repositories with real URLs, stars and update dates;
 * arXiv — real preprints with real submission dates.
@@ -39,13 +41,17 @@ from concurrent.futures import (
     TimeoutError as FutureTimeout,
     as_completed,
 )
-from dataclasses import asdict, dataclass, field
+from dataclasses import dataclass, field
+
+from src.common.as_dict import AsDictMixin
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Sequence
 
 from . import audit as _audit
 from ..common.atomic_write import atomic_write_text, read_text_with_retry
+from src.common.iso_time import parse_iso_datetime
+from src.common.xml_parse import XmlParseError, parse_xml
 
 logger = logging.getLogger("jarvis.ai.web_research")
 
@@ -59,12 +65,13 @@ _DEFAULT_SETTINGS_PATH = Path(__file__).resolve().parents[2] / "data" / "privacy
 
 #: 每个提供者对外连接的域名 —— 开启前要如实告诉用户"词会发到哪三个站点"。
 PROVIDER_HOSTS: Dict[str, str] = {
+    "ddgs": "html.duckduckgo.com、www.bing.com、search.brave.com",
     "hackernews": "hn.algolia.com",
     "github": "api.github.com",
     "arxiv": "export.arxiv.org",
 }
 
-DEFAULT_PROVIDERS = ("hackernews", "github", "arxiv")
+DEFAULT_PROVIDERS = ("ddgs", "hackernews", "github", "arxiv")
 DEFAULT_TIMEOUT_SECONDS = 8.0
 MAX_SOURCES = 12
 _USER_AGENT = "JarvisAIOS/1.0 (read-only research)"
@@ -110,7 +117,7 @@ _TIME_SENSITIVE = (
 
 
 @dataclass(frozen=True)
-class SourceItem:
+class SourceItem(AsDictMixin):
     """One real, citable web source."""
 
     title: str
@@ -118,9 +125,6 @@ class SourceItem:
     site: str
     published_at: str = ""
     snippet: str = ""
-
-    def as_dict(self) -> Dict[str, Any]:
-        return asdict(self)
 
 
 @dataclass
@@ -346,7 +350,7 @@ def _iso(value: Any) -> str:
     if not raw:
         return ""
     try:
-        parsed = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+        parsed = parse_iso_datetime(raw)
     except ValueError:
         return ""
     return parsed.astimezone(timezone.utc).astimezone().isoformat(timespec="seconds")
@@ -359,10 +363,6 @@ def _safe_error(exc: BaseException) -> str:
     requirement is that the query is recorded *once* as a query, never smuggled
     into an exception string.
     """
-    # 延迟导入：``xml.etree`` 在冷进程里是几百毫秒的磁盘导入，而它只服务
-    # 一次 arXiv 解析。网关启动时不该为联网检索付这笔钱。
-    import xml.etree.ElementTree as ET
-
     if isinstance(exc, urllib.error.HTTPError):
         return f"HTTP {exc.code}"
     if isinstance(exc, (TimeoutError, socket.timeout, FutureTimeout)):
@@ -370,7 +370,7 @@ def _safe_error(exc: BaseException) -> str:
     if isinstance(exc, urllib.error.URLError):
         reason = exc.reason
         return f"network: {reason}" if isinstance(reason, str) else "network unreachable"
-    if isinstance(exc, (json.JSONDecodeError, ET.ParseError)):
+    if isinstance(exc, (json.JSONDecodeError, XmlParseError)):
         return "invalid response"
     return type(exc).__name__
 
@@ -513,8 +513,6 @@ _ARXIV_NS = {"atom": "http://www.w3.org/2005/Atom"}
 
 
 def _arxiv(phrase: str, limit: int, timeout: float, since_days: Optional[int]) -> List[SourceItem]:
-    import xml.etree.ElementTree as ET
-
     if not phrase:
         return []
     params = {
@@ -527,7 +525,7 @@ def _arxiv(phrase: str, limit: int, timeout: float, since_days: Optional[int]) -
     # 明文 HTTP 会让检索词在链路上可被中间人看到；arXiv 的 API 支持 HTTPS。
     url = "https://export.arxiv.org/api/query?" + urllib.parse.urlencode(params)
     body = http_get(url, timeout)
-    root = ET.fromstring(body)
+    root = parse_xml(body)
     results: List[SourceItem] = []
     for entry in root.findall("atom:entry", _ARXIV_NS):
         title = _clean(entry.findtext("atom:title", default="", namespaces=_ARXIV_NS), 160)
@@ -546,7 +544,47 @@ def _arxiv(phrase: str, limit: int, timeout: float, since_days: Optional[int]) -
     return results
 
 
+def _ddgs(phrase: str, limit: int, timeout: float, since_days: Optional[int]) -> List[SourceItem]:
+    """General web search via ddgs (MIT metasearch library, no key/server).
+
+    SearXNG/Firecrawl were rejected for this seat: both AGPL-3.0
+    self-hosted servers, wrong licence and form for a single-machine
+    package. ddgs aggregates public engines in-process; engine-side
+    rate limits/challenges surface as provider errors and are isolated
+    by ``search`` like every other provider — never fabricated results.
+    """
+    if not phrase:
+        return []
+    from ddgs import DDGS
+
+    timelimit = None
+    if since_days:
+        timelimit = "w" if since_days <= 7 else "m"
+    # 引擎钉死三家并逐主机登记出站（egress_registry），不走 auto
+    # 全引擎池——披露与登记必须与实际出站一致。
+    rows = DDGS(timeout=max(2, int(timeout))).text(
+        phrase, max_results=limit, timelimit=timelimit,
+        backend="duckduckgo,bing,brave",
+    )
+    results: List[SourceItem] = []
+    for row in rows or []:
+        if not isinstance(row, dict):
+            continue
+        title = _clean(row.get("title"), 200)
+        link = str(row.get("href") or row.get("url") or "").strip()
+        if not title or not link.startswith(("http://", "https://")):
+            continue
+        results.append(SourceItem(
+            title=title,
+            url=link,
+            site=_site_of(link),
+            snippet=_clean(row.get("body") or row.get("snippet"), 240),
+        ))
+    return results
+
+
 PROVIDERS: Dict[str, Provider] = {
+    "ddgs": _ddgs,
     "hackernews": _hackernews,
     "github": _github,
     "arxiv": _arxiv,
@@ -728,8 +766,7 @@ def answer_with_verification(
     这是 researcher 角色的执行链路检查点，不是提示词文案：它跑一次
     :func:`search`，只把**真实返回的来源**写进回答——每条结论都带
     来源 URL；检索不到任何来源时结论就是“查不到”，依据写“没找到依据”，
-    绝不编造来源和数字。调用方（``MultiAgentTeam.research``）直接用
-    这份回答，不再让模型凭空补结论。
+    绝不编造来源和数字。调用方直接用这份回答，不再让模型凭空补结论。
     """
     report = search(query, limit=limit, timeout=timeout, providers=providers)
     sources = [

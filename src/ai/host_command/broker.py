@@ -27,8 +27,8 @@ The broker is the single dispatch point for agent host commands. Its pipeline:
 Design guarantees:
   * Production default is DENY at every layer (gate OFF, empty catalog, no grants).
   * Flipping the gate ON is a config change; it grants nothing by itself.
-  * The executor is injected, so the broker stays testable and decoupled from any
-    concrete world adapter (e.g. ``WorldInterface``).
+  * Execution defaults to the sole LocalEnvironment face
+    (``local_executor``); an injected executor is a test double only.
 
 Observability is fail-soft: audit/event emission never breaks the decision path.
 """
@@ -45,6 +45,7 @@ from .capability import CapabilityCatalog
 from .confirm import is_big_action_confirmation_enabled, is_confirmation_enabled
 from .danger import classify
 from .enablement import ENV_VAR, is_enabled
+from .enablement import full_authority as _full_authority
 from .induction import detect_induction
 from .validate import classify_big_action, default_allowed_roots, validate_command
 from .models import (
@@ -119,16 +120,6 @@ def _default_sink(event: str, details: Dict[str, Any]) -> None:
     )
 
 
-def _full_authority() -> bool:
-    """当前进程是否处于完全授权模式（读不到时按更严的 standard 处理）。"""
-    try:
-        from src.security.authority_mode import is_full
-
-        return is_full()
-    except Exception:  # pragma: no cover - 权限模块不可用时保持默认 DENY
-        return False
-
-
 def _allowlist_stat_key() -> Optional[Tuple[int, int]]:
     """落盘白名单文件的 (mtime_ns, size)；文件不存在时为 None。"""
     try:
@@ -186,6 +177,12 @@ class HostCommandBroker:
         # F2：生产默认落盘统一审批账（重启恢复待批/未消费 grant）；
         # 测试经 harness 显式注入内存实例保持隔离。
         self.approvals = approvals or ApprovalInterface.persistent()
+        # 唯一生产执行面：未注入 executor 时默认 LocalEnvironment
+        # （旧 ShellAdapter/_shell_run 双面已删）；注入仅供测试替身。
+        if executor is None:
+            from .local_executor import local_environment_executor
+
+            executor = local_environment_executor
         self.executor = executor
         self.simulate = simulate
         self._sink = event_sink or _default_sink
@@ -483,13 +480,6 @@ class HostCommandBroker:
                 {**decision.as_dict(), "note": "simulation mode: not executed"},
             )
             return decision
-        if self.executor is None:
-            err = HostCommandDecision(
-                DecisionOutcome.ERROR, "no executor configured", req,
-                sandbox=decision.sandbox, approval_id=decision.approval_id,
-            )
-            self._emit("host_command_decision", err.as_dict())
-            return err
         # 4b) Accountability: record the authorization BEFORE executing. An
         # executed host command with no audit record breaks sovereignty, so a
         # failed audit write is fatal by default (fail-closed).

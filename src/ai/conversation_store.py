@@ -16,7 +16,6 @@ from __future__ import annotations
 import json
 import logging
 import os
-import re
 import shutil
 import sqlite3
 import threading
@@ -27,10 +26,26 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 from ..common.atomic_write import describe_storage_failure, is_database_busy
 from ..common.data_paths import resolve_store_path
 from ..common.env_compat import platform_data_dir
+from ..common.fulltext_search import (
+    FullTextUnavailable,
+    ScopedFullTextIndex,
+    fingerprint_of,
+)
+from ..common.search_tokens import expand_run as _expand_token_run
+from ..common.search_tokens import segment_text as _segment_text
+from ..common.search_tokens import token_runs as _token_runs
 from ..common.sqlite_no_mmap import apply_no_mmap
 from .observability import observe
 from .audit import audited
 from .context_budget import SUMMARY_MAX_CHARS, deterministic_summary
+from ..integrations.hermes.session_lifecycle import (
+    auto_title_allowed,
+    clean_activity_label,
+    clean_end_reason,
+    next_title_in_lineage,
+    validate_auto_title_source,
+    validate_title_source,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -42,6 +57,15 @@ class ConversationStoreError(RuntimeError):
     "历史没保存"翻译成 503 中文提示，而不是把英文 ``sqlite3.OperationalError``
     直接抛给用户。
     """
+
+
+class ChatSessionSpaceMismatch(ConversationStoreError):
+    """Session already bound to another Space; cross-Space lifecycle
+    operations fail closed (gateway maps this to a neutral 404)."""
+
+
+class ChatSessionEnded(ConversationStoreError):
+    """Lifecycle operation on an ended session (terminal state)."""
 
 
 # 默认落在项目根目录，而不是写死某一台机器的绝对路径：保留"数据不入库内"
@@ -133,10 +157,8 @@ DEFAULT_DB_PATH = _default_db_path()
 #   "搜索变慢"，而不是静默返回空结果。
 # * 索引表用 ``content=''`` + ``contentless_delete=1``：只存倒排表不存原文，
 #   50k 行实测索引 22MB（存原文的版本是 36MB+），且支持按 rowid 删除。
-_CJK_CHAR_RE = re.compile(r"[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]")
-_FTS_TOKEN_RE = re.compile(
-    r"[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]+|[A-Za-z0-9_]+"
-)
+# 分词唯一权威：src/common/search_tokens.py（regex Unicode 脚本判定，
+# 全球扩展第二十三批分片 A 删手写 _CJK_CHAR_RE/_FTS_TOKEN_RE）。
 
 #: 建索引按块推进：单次请求/单次后台循环最多处理这么多行，
 #: 让首次搜索能明确汇报进度而不是"卡住不动"。
@@ -149,18 +171,8 @@ SHORT_QUERY_NOTICE = "单字查询用不了索引，改为逐行扫描，会明�
 
 
 def _fts_index_text(text: str) -> str:
-    """把原文转成 FTS5 索引文本（CJK 双字 + 拉丁词，小写化）。"""
-    parts: List[str] = []
-    for match in _FTS_TOKEN_RE.finditer(text or ""):
-        run = match.group(0)
-        if _CJK_CHAR_RE.match(run):
-            if len(run) == 1:
-                parts.append(run)
-            else:
-                parts.append(" ".join(run[i:i + 2] for i in range(len(run) - 1)))
-        else:
-            parts.append(run.lower())
-    return " ".join(parts)
+    """把原文转成 FTS5 索引文本（无空格脚本双字 + 其余原词，小写化）。"""
+    return _segment_text(text or "")
 
 
 def _fts_query(text: str) -> Optional[str]:
@@ -168,15 +180,11 @@ def _fts_query(text: str) -> Optional[str]:
     terms: List[str] = []
     for token in (text or "").split():
         pieces: List[str] = []
-        for match in _FTS_TOKEN_RE.finditer(token):
-            run = match.group(0)
-            if _CJK_CHAR_RE.match(run):
-                if len(run) == 1:
-                    # bigram 索引里没有单字 token，硬查只会得到空结果。
-                    return None
-                pieces.extend(run[i:i + 2] for i in range(len(run) - 1))
-            else:
-                pieces.append(run.lower())
+        for run in _token_runs(token):
+            if run.bigram and len(run.text) == 1:
+                # bigram 索引里没有单字 token，硬查只会得到空结果。
+                return None
+            pieces.extend(_expand_token_run(run))
         if pieces:
             terms.append('"' + " ".join(pieces) + '"')
     return " AND ".join(terms) if terms else None
@@ -184,7 +192,7 @@ def _fts_query(text: str) -> Optional[str]:
 
 def _query_terms(text: str) -> List[str]:
     """摘要用的查询词（保留中文、英文、数字，忽略其它标点）。"""
-    return [m.group(0) for m in _FTS_TOKEN_RE.finditer(text or "")]
+    return [run.text for run in _token_runs(text or "")]
 
 
 def _snippet(content: str, query: str, width: int = 60) -> str:
@@ -260,12 +268,19 @@ def agent_id_from_session_key(
     return "jarvis"
 
 
+_CHAT_SESSION_COLS = (
+    "session_id, agent_id, owner_principal, title, archived, space_id,"
+    " created_at, updated_at, title_source, lifecycle_status, end_reason,"
+    " ended_at, activity_label, activity_at, parent_session_id, source"
+)
+
+
 def _chat_session_dict(row: Sequence[Any]) -> Dict[str, Any]:
     session_id, agent_id, owner, title, archived = row[:5]
-    if len(row) > 7:  # 新 SELECT: archived, space_id, created, updated
-        space_id, created, updated = row[5], row[6], row[7]
-    else:
-        created, updated, space_id = row[5], row[6], None
+    space_id, created, updated = row[5], row[6], row[7]
+    extra = list(row[8:16]) + [None] * max(0, 16 - len(row))
+    (title_source, lifecycle, end_reason, ended_at, activity_label,
+     activity_at, parent_session_id, source) = extra[:8]
     return {
         "session_id": str(session_id),
         "bare_session_id": _bare_session_from_key(
@@ -278,6 +293,16 @@ def _chat_session_dict(row: Sequence[Any]) -> Dict[str, Any]:
         "space_id": space_id,
         "created_at": float(created or 0),
         "updated_at": float(updated or 0),
+        # Hermes lifecycle model (core fusion batch3 D): title provenance,
+        # terminal ended state, bounded activity label, lineage parent.
+        "title_source": str(title_source or "") or None,
+        "lifecycle_status": str(lifecycle or "active"),
+        "end_reason": str(end_reason or ""),
+        "ended_at": float(ended_at or 0),
+        "activity_label": str(activity_label or ""),
+        "activity_at": float(activity_at or 0),
+        "parent_session_id": str(parent_session_id or ""),
+        "source": str(source or ""),
     }
 
 
@@ -426,8 +451,8 @@ class ConversationStore:
                 cursor = self._conn.execute(
                     "INSERT OR IGNORE INTO chat_sessions "
                     "(session_id, agent_id, owner_principal, title,"
-                    " archived, created_at, updated_at) "
-                    "VALUES (?, ?, ?, ?, 0, ?, ?)",
+                    " archived, created_at, updated_at, title_source) "
+                    "VALUES (?, ?, ?, ?, 0, ?, ?, ?)",
                     (
                         key,
                         agent_id_from_session_key(key, owner_text),
@@ -435,6 +460,8 @@ class ConversationStore:
                         str(title or ""),
                         float(created or 0),
                         float(updated or 0),
+                        # Legacy titles table held manual renames only.
+                        "user" if str(title or "").strip() else "",
                     ),
                 )
                 inserted += cursor.rowcount
@@ -489,6 +516,9 @@ class ConversationStore:
         agent_id: Optional[str] = None,
         title: Optional[str] = None,
         space_id: Optional[str] = None,
+        source: str = "",
+        parent_session_id: str = "",
+        title_source: str = "",
     ) -> str:
         """登记/刷新一行 chat_sessions（调用方持锁、负责 commit）。
 
@@ -512,11 +542,24 @@ class ConversationStore:
                 resolved_space = resolve_bot_space(resolved_agent)
             except Exception:
                 resolved_space = None
+        # Space binding is write-once: an explicit Space that differs
+        # from the bound Space is a cross-Space operation, fail closed.
+        # (Bot-derived space only fills a NULL binding, never rebinds.)
+        explicit_space = str(space_id or "").strip() or None
+        existing = self._conn.execute(
+            "SELECT space_id FROM chat_sessions WHERE session_id = ?",
+            (key,),
+        ).fetchone()
+        if (existing is not None and existing[0] and explicit_space
+                and str(existing[0]) != explicit_space):
+            raise ChatSessionSpaceMismatch(
+                "chat session is bound to another Space")
         now = time.time()
         self._conn.execute(
             "INSERT INTO chat_sessions "
             "(session_id, agent_id, owner_principal, title, archived,"
-            " space_id, created_at, updated_at) VALUES (?, ?, ?, ?, 0, ?, ?, ?) "
+            " space_id, created_at, updated_at, title_source, source,"
+            " parent_session_id) VALUES (?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?) "
             "ON CONFLICT(session_id) DO UPDATE SET "
             "agent_id = CASE WHEN excluded.agent_id != 'jarvis'"
             " THEN excluded.agent_id ELSE chat_sessions.agent_id END, "
@@ -526,11 +569,19 @@ class ConversationStore:
             " ELSE chat_sessions.owner_principal END, "
             "title = CASE WHEN ? IS NOT NULL THEN excluded.title"
             " ELSE chat_sessions.title END, "
-            "space_id = CASE WHEN excluded.space_id IS NOT NULL"
+            "title_source = CASE WHEN ? IS NOT NULL AND excluded.title_source != ''"
+            " THEN excluded.title_source ELSE chat_sessions.title_source END, "
+            "space_id = CASE WHEN chat_sessions.space_id IS NULL"
             " THEN excluded.space_id ELSE chat_sessions.space_id END, "
+            "source = CASE WHEN chat_sessions.source = ''"
+            " THEN excluded.source ELSE chat_sessions.source END, "
+            "parent_session_id = CASE WHEN chat_sessions.parent_session_id = ''"
+            " THEN excluded.parent_session_id"
+            " ELSE chat_sessions.parent_session_id END, "
             "updated_at = excluded.updated_at",
             (key, resolved_agent, owner, str(title or ""),
-             resolved_space, now, now, title),
+             resolved_space, now, now, title_source, str(source or ""),
+             str(parent_session_id or ""), title, title),
         )
         return key
 
@@ -541,6 +592,8 @@ class ConversationStore:
         agent_id: Optional[str] = None,
         title: Optional[str] = None,
         space_id: Optional[str] = None,
+        source: str = "",
+        parent_session_id: str = "",
     ) -> Dict[str, Any]:
         """登记一个 ChatSession（发送/历史路径调用，幂等）。
 
@@ -551,7 +604,9 @@ class ConversationStore:
         with self._lock:
             try:
                 key = self._upsert_chat_session_conn(
-                    session_id, owner_principal, agent_id, title, space_id
+                    session_id, owner_principal, agent_id, title, space_id,
+                    source=source, parent_session_id=parent_session_id,
+                    title_source="user" if title else "",
                 )
                 self._conn.commit()
             except (sqlite3.Error, OSError) as exc:
@@ -561,6 +616,114 @@ class ConversationStore:
         row = self.get_chat_session(key)
         assert row is not None
         return row
+
+    def create_session(
+        self,
+        session_id: str,
+        source: str,
+        *,
+        owner_principal: str = "",
+        agent_id: Optional[str] = None,
+        space_id: Optional[str] = None,
+        parent_session_id: str = "",
+        display_name: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        """Hermes create_session: idempotent registration with lifecycle
+        defaults (active, source, lineage parent, display title as a
+        user title). Re-creating never resets title/archived/lifecycle;
+        a different explicit Space fails closed."""
+        return self.register_chat_session(
+            session_id, owner_principal, agent_id=agent_id,
+            title=display_name, space_id=space_id, source=source,
+            parent_session_id=parent_session_id,
+        )
+
+    def _lifecycle_row(
+        self, session_id: str, space_id: Optional[str] = None
+    ) -> Dict[str, Any]:
+        row = self.get_chat_session(session_id)
+        if row is None:
+            raise ConversationStoreError("chat session not found")
+        explicit = str(space_id or "").strip() or None
+        if explicit and row.get("space_id") != explicit:
+            raise ChatSessionSpaceMismatch(
+                "chat session is bound to another Space")
+        return row
+
+    def touch_session_activity(
+        self, session_id: str, ts: Optional[float] = None, *,
+        description: Optional[str] = None, provenance: Optional[str] = None,
+        space_id: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        """Hermes touch_session_activity: bounded label + timestamp.
+        Ended sessions are terminal: late activity fails closed."""
+        row = self._lifecycle_row(session_id, space_id)
+        if row["lifecycle_status"] == "ended":
+            raise ChatSessionEnded("chat session has ended")
+        label = clean_activity_label(description or provenance or "")
+        when = float(ts or time.time())
+        with self._lock:
+            self._conn.execute(
+                "UPDATE chat_sessions SET activity_label = ?,"
+                " activity_at = ? WHERE session_id = ?",
+                (label, when, row["session_id"]),
+            )
+            self._conn.commit()
+        return self.get_chat_session(row["session_id"])
+
+    def clear_session_activity_labels(
+        self, session_id: str, space_id: Optional[str] = None
+    ) -> Dict[str, Any]:
+        row = self._lifecycle_row(session_id, space_id)
+        with self._lock:
+            self._conn.execute(
+                "UPDATE chat_sessions SET activity_label = ''"
+                " WHERE session_id = ?",
+                (row["session_id"],),
+            )
+            self._conn.commit()
+        return self.get_chat_session(row["session_id"])
+
+    def end_session(
+        self, session_id: str, end_reason: str,
+        space_id: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        """Hermes end_session: terminal, idempotent (first end wins)."""
+        row = self._lifecycle_row(session_id, space_id)
+        if row["lifecycle_status"] == "ended":
+            return row
+        with self._lock:
+            self._conn.execute(
+                "UPDATE chat_sessions SET lifecycle_status = 'ended',"
+                " end_reason = ?, ended_at = ?, updated_at = ?"
+                " WHERE session_id = ? AND lifecycle_status != 'ended'",
+                (clean_end_reason(end_reason), time.time(), time.time(),
+                 row["session_id"]),
+            )
+            self._conn.commit()
+        return self.get_chat_session(row["session_id"])
+
+    def session_lifecycle_statuses(
+        self, session_ids: Sequence[str]
+    ) -> Dict[str, str]:
+        ids = [str(s) for s in (session_ids or []) if s]
+        if not ids:
+            return {}
+        marks = ",".join("?" for _ in ids)
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT session_id, lifecycle_status FROM chat_sessions"
+                f" WHERE session_id IN ({marks})",
+                ids,
+            ).fetchall()
+        return {str(r[0]): str(r[1] or "active") for r in rows}
+
+    def get_next_title_in_lineage(self, base_title: str) -> str:
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT title FROM chat_sessions WHERE title != ''"
+            ).fetchall()
+        return next_title_in_lineage(base_title, [r[0] for r in rows])
 
     def get_chat_session(
         self, session_id: str, owner_principal: Optional[str] = None
@@ -577,8 +740,7 @@ class ConversationStore:
         with self._lock:
             for candidate in dict.fromkeys(candidates):
                 row = self._conn.execute(
-                    "SELECT session_id, agent_id, owner_principal, title,"
-                    " archived, space_id, created_at, updated_at FROM chat_sessions"
+                    f"SELECT {_CHAT_SESSION_COLS} FROM chat_sessions"
                     " WHERE session_id = ?",
                     (candidate,),
                 ).fetchone()
@@ -586,8 +748,7 @@ class ConversationStore:
                     return _chat_session_dict(row)
             if not owner_principal and not raw.startswith("jarvis-"):
                 rows = self._conn.execute(
-                    "SELECT session_id, agent_id, owner_principal, title,"
-                    " archived, space_id, created_at, updated_at FROM chat_sessions"
+                    f"SELECT {_CHAT_SESSION_COLS} FROM chat_sessions"
                 ).fetchall()
                 suffix = f"-{raw}"
                 hits = [r for r in rows if str(r[0]).endswith(suffix)]
@@ -619,8 +780,7 @@ class ConversationStore:
         where = f" WHERE {' AND '.join(clauses)}" if clauses else ""
         with self._lock:
             rows = self._conn.execute(
-                "SELECT session_id, agent_id, owner_principal, title,"
-                " archived, space_id, created_at, updated_at FROM chat_sessions"
+                f"SELECT {_CHAT_SESSION_COLS} FROM chat_sessions"
                 + where
                 + " ORDER BY updated_at DESC, session_id ASC",
                 params,
@@ -654,17 +814,35 @@ class ConversationStore:
                 ) from exc
         return self.get_chat_session(existing["session_id"])
 
-    def delete_chat_sessions_for_owner(self, owner_principal: str) -> int:
-        """删某 owner 的全部 ChatSession 实体行，返回删除行数。
+    def delete_chat_sessions_for_owner(
+        self, owner_principal: str, *, visible_space_ids=None
+    ) -> int:
+        """删某 owner 的 ChatSession 实体行，返回删除行数。
 
         账号擦除用：消息已逐会话清掉后，标题-only/归档空会话的
         实体（带标题，属个人数据）不能残留。只删实体行本身，
-        消息/标题走各自既有清理路径。
+        消息/标题走各自既有清理路径。``visible_space_ids`` 给定时
+        （backend-five24）Space 绑定行只删清单内 Space 的——被移出
+        成员擦除不连带销毁甲 Space 会话实体；None 不限域
+        （root/legacy/内部调用口径不变）。
         """
+        clause = "owner_principal = ?"
+        params = [str(owner_principal or "")]
+        if visible_space_ids is not None:
+            visible = [str(s) for s in visible_space_ids if s]
+            if visible:
+                marks = ",".join("?" for _ in visible)
+                clause += (
+                    " AND (space_id IS NULL OR space_id = ''"
+                    f" OR space_id IN ({marks}))"
+                )
+                params.extend(visible)
+            else:
+                clause += " AND (space_id IS NULL OR space_id = '')"
         with self._lock:
             cursor = self._conn.execute(
-                "DELETE FROM chat_sessions WHERE owner_principal = ?",
-                (str(owner_principal or ""),),
+                f"DELETE FROM chat_sessions WHERE {clause}",
+                params,
             )
             self._conn.commit()
             return int(cursor.rowcount or 0)
@@ -766,7 +944,15 @@ class ConversationStore:
                     archived INTEGER NOT NULL DEFAULT 0,
                     space_id TEXT,
                     created_at REAL NOT NULL DEFAULT (strftime('%s', 'now')),
-                    updated_at REAL NOT NULL DEFAULT (strftime('%s', 'now'))
+                    updated_at REAL NOT NULL DEFAULT (strftime('%s', 'now')),
+                    title_source TEXT NOT NULL DEFAULT '',
+                    lifecycle_status TEXT NOT NULL DEFAULT 'active',
+                    end_reason TEXT NOT NULL DEFAULT '',
+                    ended_at REAL NOT NULL DEFAULT 0,
+                    activity_label TEXT NOT NULL DEFAULT '',
+                    activity_at REAL NOT NULL DEFAULT 0,
+                    parent_session_id TEXT NOT NULL DEFAULT '',
+                    source TEXT NOT NULL DEFAULT ''
                 );
                 CREATE INDEX IF NOT EXISTS idx_chat_sessions_owner
                     ON chat_sessions(owner_principal, updated_at DESC);
@@ -863,6 +1049,22 @@ class ConversationStore:
                 self._conn.execute(
                     "ALTER TABLE chat_sessions ADD COLUMN space_id TEXT"
                 )
+            # Hermes lifecycle columns (core fusion batch3 D): add-only,
+            # old rows default active with no title provenance.
+            for _col, _ddl in (
+                ("title_source", "TEXT NOT NULL DEFAULT ''"),
+                ("lifecycle_status", "TEXT NOT NULL DEFAULT 'active'"),
+                ("end_reason", "TEXT NOT NULL DEFAULT ''"),
+                ("ended_at", "REAL NOT NULL DEFAULT 0"),
+                ("activity_label", "TEXT NOT NULL DEFAULT ''"),
+                ("activity_at", "REAL NOT NULL DEFAULT 0"),
+                ("parent_session_id", "TEXT NOT NULL DEFAULT ''"),
+                ("source", "TEXT NOT NULL DEFAULT ''"),
+            ):
+                if _col not in _cs_cols2:
+                    self._conn.execute(
+                        f"ALTER TABLE chat_sessions ADD COLUMN {_col} {_ddl}"
+                    )
             self._conn.execute(
                 "CREATE INDEX IF NOT EXISTS idx_chat_sessions_space "
                 "ON chat_sessions(space_id, updated_at DESC)"
@@ -1489,13 +1691,27 @@ class ConversationStore:
         max_summary_chars = SUMMARY_MAX_CHARS * 3
         with self._lock:
             try:
-                max_row = self._conn.execute(
-                    "SELECT MAX(seq) FROM conversation_turns WHERE principal_id = ?",
+                # fe10/buttons: keep 是「条数」不是 seq 差。seq 是全库
+                # 自增、跨会话交错，旧写法 cutoff=max_seq-keep 在并发
+                # 会话下会把远多于 keep 之外的消息折进摘要（手动压缩
+                # keep=12 时尤其明显）。按本主体条数定 cutoff seq。
+                count_row = self._conn.execute(
+                    "SELECT COUNT(*) FROM conversation_turns "
+                    "WHERE principal_id = ?",
                     (principal_id,),
                 ).fetchone()
-                max_seq = int(max_row[0]) if max_row and max_row[0] is not None else 0
-                if max_seq <= keep:
+                total = int(count_row[0]) if count_row else 0
+                if total <= keep:
                     return 0
+                cutoff_row = self._conn.execute(
+                    "SELECT seq FROM conversation_turns "
+                    "WHERE principal_id = ? ORDER BY seq ASC "
+                    "LIMIT 1 OFFSET ?",
+                    (principal_id, total - keep - 1),
+                ).fetchone()
+                if not cutoff_row:
+                    return 0
+                cutoff = int(cutoff_row[0])
                 state = self._conn.execute(
                     "SELECT summary, last_seq FROM conversation_summaries "
                     "WHERE principal_id = ?",
@@ -1503,7 +1719,6 @@ class ConversationStore:
                 ).fetchone()
                 previous = str(state[0]) if state else ""
                 last_seq = int(state[1]) if state else 0
-                cutoff = max_seq - keep
                 rows = self._conn.execute(
                     "SELECT seq, role, content FROM conversation_turns "
                     "WHERE principal_id = ? AND seq > ? AND seq <= ? "
@@ -1553,6 +1768,96 @@ class ConversationStore:
                 (principal_id,),
             ).fetchone()
         return int(row[0]) if row and row[0] is not None else 0
+
+    def message_count(self, principal_id: str) -> int:
+        """该主体已落盘消息条数（压缩/撤回响应计数用）。"""
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT COUNT(*) FROM conversation_turns "
+                "WHERE principal_id = ?",
+                (principal_id,),
+            ).fetchone()
+        return int(row[0]) if row else 0
+
+    def delete_last_turn(
+        self, principal_id: str
+    ) -> Optional[Dict[str, Any]]:
+        """撤回最后一轮（fe10/buttons undo-last 的存储权威）。
+
+        删除该主体 ``MAX(turn)`` 的全部行（user+assistant，含中断
+        partial），FTS 索引同事务清理；若持久化摘要已折入被删行
+        （``last_seq`` 覆盖被删 seq），摘要整行作废后按 240 条窗口
+        重建，避免撤回内容经摘要回流上下文。只动对话历史/上下文：
+        工具副作用、审计、用量不在撤回范围（路由层明示）。
+        无消息返回 None；存储失败抛 ConversationStoreError。
+        """
+        with self._lock:
+            try:
+                row = self._conn.execute(
+                    "SELECT MAX(turn) FROM conversation_turns "
+                    "WHERE principal_id = ?",
+                    (principal_id,),
+                ).fetchone()
+                if not row or row[0] is None:
+                    return None
+                turn = int(row[0])
+                seqs = [
+                    int(r[0])
+                    for r in self._conn.execute(
+                        "SELECT seq FROM conversation_turns "
+                        "WHERE principal_id = ? AND turn = ?",
+                        (principal_id, turn),
+                    ).fetchall()
+                ]
+                if not seqs:
+                    return None
+                if self._fts_available:
+                    self._conn.execute(
+                        "DELETE FROM conversation_fts WHERE rowid IN "
+                        "(SELECT seq FROM conversation_turns "
+                        "WHERE principal_id = ? AND turn = ?)",
+                        (principal_id, turn),
+                    )
+                self._conn.execute(
+                    "DELETE FROM conversation_turns "
+                    "WHERE principal_id = ? AND turn = ?",
+                    (principal_id, turn),
+                )
+                summary_reset = False
+                state = self._conn.execute(
+                    "SELECT last_seq FROM conversation_summaries "
+                    "WHERE principal_id = ?",
+                    (principal_id,),
+                ).fetchone()
+                if state and int(state[0] or 0) >= min(seqs):
+                    self._conn.execute(
+                        "DELETE FROM conversation_summaries "
+                        "WHERE principal_id = ?",
+                        (principal_id,),
+                    )
+                    summary_reset = True
+                self._conn.commit()
+            except (sqlite3.Error, OSError) as exc:
+                try:
+                    self._conn.rollback()
+                except sqlite3.Error:
+                    pass
+                raise ConversationStoreError(
+                    "撤回上一轮失败"
+                    + describe_storage_failure(
+                        exc, self._db_path
+                    ).removeprefix("无法写入")
+                ) from exc
+            if summary_reset:
+                # 摘要已作废：按自动压缩窗口重建（被删行不在库中，
+                # 不会再被折入）。失败只降级为无摘要，不否决撤回。
+                self.summarize_overflow(principal_id, 240)
+            return {
+                "turn": turn,
+                "removed": len(seqs),
+                "remaining": self.message_count(principal_id),
+                "summary_reset": summary_reset,
+            }
 
     def clear(self, principal_id: str) -> None:
         """清空该主体的对话历史（对应 ``reset`` 语义）。"""
@@ -1668,26 +1973,19 @@ class ConversationStore:
         }
 
     def set_session_title(self, principal_id: str, title: str) -> None:
-        """给一个会话记一个人工标题（重命名）。
+        """人工重命名（Hermes set_session_title, title_source='user')。
 
-        标题只覆盖展示名，不动任何历史行；没改过名的会话读到空串，
-        调用方按首条消息派生默认标题（旧行为，不编标题）。
+        chat_sessions.title 是标题唯一权威；旧
+        conversation_session_titles 表只作 legacy 导入源（init 回填），
+        不再双写。没改过名的会话读到空串，调用方派生默认标题。
         """
         title = str(title or "").strip()
         if not title:
             raise ConversationStoreError("会话标题不能为空")
         with self._lock:
             try:
-                self._conn.execute(
-                    "INSERT INTO conversation_session_titles "
-                    "(principal_id, title, updated_at) VALUES (?, ?, strftime('%s', 'now')) "
-                    "ON CONFLICT(principal_id) DO UPDATE SET "
-                    "title = excluded.title, updated_at = excluded.updated_at",
-                    (principal_id, title),
-                )
-                # 标题同步进 ChatSession 实体（不存在则登记一行）。
                 self._upsert_chat_session_conn(
-                    principal_id, "", title=title
+                    principal_id, "", title=title, title_source="user"
                 )
                 self._conn.commit()
             except (sqlite3.Error, OSError) as exc:
@@ -1695,17 +1993,54 @@ class ConversationStore:
                     self._write_failure_message(exc)
                 ) from exc
 
-    def get_session_title(self, principal_id: str) -> str:
-        """读人工标题；没改过名返回空串（调用方再派生默认标题）。"""
+    def set_auto_title(
+        self, principal_id: str, title: str, *, source: str
+    ) -> str:
+        """Hermes set_auto_title: derived/llm only, never overwrites a
+        user title. Returns the effective title."""
+        validate_auto_title_source(source)
+        title = str(title or "").strip()
+        if not title:
+            raise ConversationStoreError("会话标题不能为空")
+        row = self.get_chat_session(principal_id)
+        current = row["title"] if row else ""
+        current_source = row["title_source"] if row else None
+        if not auto_title_allowed(current, current_source):
+            return current
         with self._lock:
-            row = self._conn.execute(
-                "SELECT title FROM conversation_session_titles WHERE principal_id = ?",
-                (principal_id,),
-            ).fetchone()
-        return str(row[0]) if row and row[0] else ""
+            self._upsert_chat_session_conn(
+                principal_id, "", title=title, title_source=source)
+            self._conn.commit()
+        return title
+
+    def get_session_title(self, principal_id: str) -> str:
+        """读标题（唯一权威 chat_sessions）；无标题返回空串。"""
+        row = self.get_chat_session(principal_id)
+        return row["title"] if row else ""
+
+    def get_session_title_source(
+        self, principal_id: str
+    ) -> Optional[str]:
+        row = self.get_chat_session(principal_id)
+        if row is None or not row["title"]:
+            return None
+        return row["title_source"]
+
+    def set_session_title_source(
+        self, principal_id: str, source: str
+    ) -> None:
+        validate_title_source(source)
+        row = self._lifecycle_row(principal_id)
+        with self._lock:
+            self._conn.execute(
+                "UPDATE chat_sessions SET title_source = ?"
+                " WHERE session_id = ?",
+                (source, row["session_id"]),
+            )
+            self._conn.commit()
 
     def clear_session_title(self, principal_id: str) -> None:
-        """删掉人工标题（会话删除时调用，标题不残留）。"""
+        """删掉标题（会话删除时调用，标题不残留；legacy 行一并清）。"""
         with self._lock:
             try:
                 self._conn.execute(
@@ -1713,13 +2048,77 @@ class ConversationStore:
                     (principal_id,),
                 )
                 self._conn.execute(
-                    "UPDATE chat_sessions SET title = ''"
+                    "UPDATE chat_sessions SET title = '', title_source = ''"
                     " WHERE session_id = ?",
                     (principal_id,),
                 )
                 self._conn.commit()
             except (sqlite3.Error, OSError):
                 pass
+
+    def load_message_page(
+        self, principal_id: str, thread_id: str, page_size: int = 50,
+        before: Optional[int] = None, around_seq: Optional[int] = None,
+        bot_id: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        """Rakazo message-pages core over this session's rows.
+
+        SQL pre-limits (page_size+1 probe / around half-window plus
+        one older marker row); cursor semantics live in the single
+        transplanted core (integrations.rakazo.message_pages).
+        principal_id equality is the isolation boundary -- a cursor
+        from another session can only page this session's own rows.
+        """
+        from src.integrations.rakazo.message_pages import (
+            MAX_PAGE_SIZE, load_message_page as _core_page)
+        size = max(1, min(int(page_size), MAX_PAGE_SIZE))
+        cols = "seq, turn, role, content, created_at, status, attachments"
+        with self._lock:
+            total = int(self._conn.execute(
+                "SELECT COUNT(*) FROM conversation_turns "
+                "WHERE principal_id = ?", (principal_id,)).fetchone()[0])
+            if around_seq is not None:
+                half = size // 2
+                lo = max(0, int(around_seq) - half)
+                hi = int(around_seq) + half
+                rows = self._conn.execute(
+                    f"SELECT {cols} FROM conversation_turns "
+                    "WHERE principal_id = ? AND seq BETWEEN ? AND ? "
+                    "ORDER BY seq ASC LIMIT ?",
+                    (principal_id, lo, hi, size)).fetchall()
+                older = self._conn.execute(
+                    f"SELECT {cols} FROM conversation_turns "
+                    "WHERE principal_id = ? AND seq < ? "
+                    "ORDER BY seq DESC LIMIT 1",
+                    (principal_id, rows[0][0] if rows else lo)).fetchall()
+                fetched = list(older) + list(rows)
+            elif before is not None:
+                fetched = self._conn.execute(
+                    f"SELECT {cols} FROM conversation_turns "
+                    "WHERE principal_id = ? AND seq < ? "
+                    "ORDER BY seq DESC LIMIT ?",
+                    (principal_id, int(before), size + 1)).fetchall()
+            else:
+                fetched = self._conn.execute(
+                    f"SELECT {cols} FROM conversation_turns "
+                    "WHERE principal_id = ? ORDER BY seq DESC LIMIT ?",
+                    (principal_id, size + 1)).fetchall()
+        dict_rows = [{
+            "seq": int(seq), "turn": int(turn), "role": str(role),
+            "content": str(content), "created_at": float(created or 0),
+            "status": str(status or "completed"),
+            "attachments": _parse_attachments(attachments),
+        } for seq, turn, role, content, created, status, attachments
+            in fetched]
+        page = _core_page(dict_rows, thread_id=thread_id, page_size=size,
+                          before=before, around_seq=around_seq,
+                          bot_id=bot_id)
+        by_seq = {r["seq"]: r for r in dict_rows}
+        page["history"] = [by_seq[m["seq"]] for m in page["messages"]
+                           if m["seq"] in by_seq]
+        page["total"] = total
+        page["has_more"] = page["olderCursor"] is not None
+        return page
 
     def load_page(
         self, principal_id: str, limit: Optional[int] = None, offset: int = 0
@@ -1863,6 +2262,118 @@ class ConversationStore:
                     pass
                 logger.warning("conversation owner backfill failed: %s", exc)
 
+    def _tantivy_search(
+        self, principal: str, text: str, limit: int, offset: int
+    ) -> Optional[Dict[str, Any]]:
+        """tantivy 会话检索（按 owner 物理隔离）；不可用返回 None 降级。
+
+        SQLite 唯一账本：索引派生可重建。指纹（行数/最大 seq/
+        总长）与账本不一致时——只有新增行走增量追加（水位
+        seq 之后），删除/改写走整 owner 重建，不留幽灵命中。
+        候选回 SQLite 按 owner 精确等值再过滤，排序保持既有
+        seq 降序契约。
+        """
+        assert self._conn is not None
+        from pathlib import Path as _Path
+
+        root = _Path(self._db_path).expanduser().resolve().parent \
+            / "tantivy_conversations"
+        index = ScopedFullTextIndex(root, principal)
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT COUNT(*) AS n, COALESCE(MAX(seq), 0) AS max_seq,"
+                " COALESCE(SUM(LENGTH(content)), 0) AS total_len"
+                " FROM conversation_turns WHERE owner_principal = ?",
+                (principal,),
+            ).fetchone()
+            count, max_seq, total_len = int(row[0]), int(row[1]), int(row[2])
+            fingerprint = fingerprint_of(
+                [principal, count, max_seq, total_len])
+            try:
+                if index.fingerprint != fingerprint:
+                    meta = index.meta
+                    watermark = int(meta.get("watermark_seq") or 0)
+                    known = int(meta.get("documents") or 0)
+                    incremental = False
+                    if watermark and 0 < known < count \
+                            and watermark < max_seq:
+                        new_rows = self._conn.execute(
+                            "SELECT seq, content FROM conversation_turns"
+                            " WHERE owner_principal = ? AND seq > ?"
+                            " ORDER BY seq ASC",
+                            (principal, watermark),
+                        ).fetchall()
+                        if known + len(new_rows) == count:
+                            index.add_documents(
+                                [
+                                    {"doc_id": str(int(r[0])),
+                                     "group_id": str(int(r[0])),
+                                     "title": "", "body": r[1]}
+                                    for r in new_rows
+                                ],
+                                fingerprint,
+                                meta_extra={"watermark_seq": max_seq,
+                                            "documents": count},
+                            )
+                            incremental = True
+                    if not incremental:
+                        rows = self._conn.execute(
+                            "SELECT seq, content FROM conversation_turns"
+                            " WHERE owner_principal = ? ORDER BY seq ASC",
+                            (principal,),
+                        ).fetchall()
+                        index.rebuild(
+                            (
+                                {"doc_id": str(int(r[0])),
+                                 "group_id": str(int(r[0])),
+                                 "title": "", "body": r[1]}
+                                for r in rows
+                            ),
+                            fingerprint,
+                            meta_extra={"watermark_seq": max_seq},
+                        )
+                hits, total = index.search(text, limit=offset + limit)
+            except FullTextUnavailable as exc:
+                logger.warning(
+                    "conversation tantivy unavailable, FTS5 fallback: %s", exc)
+                return None
+            seqs = [int(doc_id) for doc_id, _score in hits]
+            rows = []
+            if seqs:
+                placeholders = ", ".join("?" for _ in seqs)
+                rows = self._conn.execute(
+                    "SELECT seq, principal_id, turn, role, content, created_at"
+                    " FROM conversation_turns"
+                    f" WHERE seq IN ({placeholders})"
+                    " AND owner_principal = ? ORDER BY seq DESC",
+                    [*seqs, principal],
+                ).fetchall()
+            page = rows[offset:offset + limit]
+            results = [
+                {
+                    "session_id": _session_id_from_key(principal_id, principal),
+                    "turn": int(turn),
+                    "role": str(role),
+                    "snippet": _snippet(content, text),
+                    "created_at": float(created_at or 0),
+                }
+                for _seq, principal_id, turn, role, content, created_at in page
+            ]
+            return {
+                "results": results,
+                "count": len(results),
+                "total": int(total),
+                "has_more": offset + len(results) < int(total),
+                "limit": limit,
+                "offset": offset,
+                "mode": "tantivy-bigram",
+                "degraded": False,
+                "ready": True,
+                "indexed": count,
+                "index_total": count,
+                "notice": "",
+            }
+
     def search(
         self,
         principal: Optional[str],
@@ -1871,7 +2382,7 @@ class ConversationStore:
         offset: int = 0,
         known_principals: Sequence[str] = (),
     ) -> Dict[str, Any]:
-        """在当前账号的会话里全文搜索消息（FTS5 优先，必要时降级并明说）。"""
+        """在当前账号的会话里全文搜索消息（tantivy 优先，降级 FTS5/扫描并明说）。"""
         text = (query or "").strip()
         limit_i = max(1, min(200, int(limit or 20)))
         offset_i = max(0, int(offset or 0))
@@ -1903,6 +2414,11 @@ class ConversationStore:
             owner_clause = "1 = 1"
             owner_params = []
 
+        if principal and match is not None:
+            tantivy_result = self._tantivy_search(
+                principal, text, limit_i, offset_i)
+            if tantivy_result is not None:
+                return tantivy_result
         use_fts = self._fts_available and match is not None and status["indexed"] > 0
         if use_fts:
             mode = "fts5-bigram"

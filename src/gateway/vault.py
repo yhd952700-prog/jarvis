@@ -34,7 +34,11 @@ from pydantic import BaseModel, Field
 
 from .idempotency import idempotent_response
 
-from .approvals import _is_root, _no_viewer, _principal
+from .approvals import (
+    _no_viewer,
+    require_root_principal,
+)
+from src._time import utc_now_iso_z_seconds as _now_iso
 
 logger = logging.getLogger(__name__)
 
@@ -83,12 +87,6 @@ FIELD_SPECS: Dict[str, List[Dict[str, Any]]] = {
 # 卡号掩码时保留的末位位数；密码掩码不透露长度。
 _MASKED_PASSWORD = "••••••••"
 _CARD_LAST4 = 4
-
-
-def _now_iso() -> str:
-    return datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace(
-        "+00:00", "Z"
-    )
 
 
 def _get_store():
@@ -294,6 +292,38 @@ def _list_entries(store, corrupt_ids: Optional[List[str]] = None) -> List[Dict[s
         key=lambda e: (str(e.get("created_at", "")), str(e.get("id", ""))),
         reverse=True)
     return entries
+
+
+def find_env_entry_ids(names: List[str],
+                       space_id: Optional[str] = None) -> Dict[str, str]:
+    """secret_name -> env 型条目 id 的引用解析（不回明文、不消费审批）。
+
+    终端 secret_provider 的引用面：变量名引用 fields.name 相同的 env
+    条目。跨 Space 条目明确 vault_entry_other_space（不冒充不存在）；
+    同 Space 重名 vault_env_name_ambiguous；无条目
+    vault_entry_not_found；锁定 vault_locked。一律 PermissionError(code)。
+    批准校验仍由 claim 链（preflight/claim_entry_use）负责，本函数
+    只做名字到条目的定位。
+    """
+    store = _get_store()
+    if vault_locked():
+        raise PermissionError("vault_locked")
+    entries = [e for e in _list_entries(store) if e.get("type") == "env"]
+    resolved: Dict[str, str] = {}
+    for name in names or []:
+        wanted = str(name or "").strip()
+        matches = [e for e in entries
+                   if str((e.get("fields") or {}).get("name") or "") == wanted]
+        visible = [e for e in matches if _visible_to_space(e, space_id)]
+        if len(visible) > 1:
+            raise PermissionError("vault_env_name_ambiguous")
+        if visible:
+            resolved[wanted] = str(visible[0]["id"])
+        elif matches:
+            raise PermissionError("vault_entry_other_space")
+        else:
+            raise PermissionError("vault_entry_not_found")
+    return resolved
 
 
 def _validate_fields(entry_type: str, fields: Dict[str, Any], *, partial: bool) -> Dict[str, str]:
@@ -786,12 +816,7 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
     router = APIRouter(prefix="/v1/vault", tags=["vault"])
 
     def _require_owner(viewer: Any) -> str:
-        if not _is_root(viewer):
-            raise HTTPException(
-                status_code=403,
-                detail={"code": "not_owner", "message": "只有 Owner 能管理凭据库"},
-            )
-        return _principal(viewer)
+        return require_root_principal(viewer, "只有 Owner 能管理凭据库")
 
     def _store_or_503():
         from src.security.secret_store import SecretBackendUnavailable
@@ -819,8 +844,13 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
         _require_owner(viewer)
         store = _store_or_503()
         locked = _locked(store)
+        # OS 钥匙串状态（keyring 单出口）：只报可用性/后端名/降级
+        # 原因，绝不摊 KEK 明文或条目名；前端保险库行单通道消费。
+        from src.common.os_keyring import os_keyring_status
+
         return {"locked": locked,
-                "total": None if locked else len(_list_entries(store))}
+                "total": None if locked else len(_list_entries(store)),
+                "os_keyring": os_keyring_status()}
 
     @router.post("/lock")
     def vault_lock(viewer: Any = Depends(dependency)) -> Dict[str, Any]:

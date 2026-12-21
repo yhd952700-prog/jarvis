@@ -34,7 +34,6 @@ D16. 推送真实发送点接线（总览/小队真实状态＋任务生命周�
 
 from __future__ import annotations
 
-import json
 import logging
 import os
 import re
@@ -45,12 +44,30 @@ from concurrent.futures import ThreadPoolExecutor, TimeoutError as FuturesTimeou
 from datetime import datetime, timezone
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
-from .account_context import deny, require_account_principal, require_write_account_principal
+from .account_context import require_account_principal, require_write_account_principal
+from src.common.iso_time import parse_iso_datetime
+from src._time import utc_now_iso_aware as _now_iso
 
 logger = logging.getLogger(__name__)
+
+
+def _visible_space_ids_for(owner: str, context: Any = None):
+    """任务腿 Space 可见清单（backend-five20，space_guard 单权威）。
+
+    搜索/迁移导出/总览计数只按 owners 查台账时，被移出成员 owner
+    本人仍见 space-bound 任务标题/描述/计数；传 viewer_visible_
+    space_ids 后只剩本人 membership 的 Space + legacy 行。无
+    context 的内部调用按 owner 本人判定（root 不限域）。"""
+    from .space_guard import (viewer_visible_space_ids,
+                              viewer_visible_space_ids_for_principal)
+
+    if context is not None:
+        return viewer_visible_space_ids(context)
+    return viewer_visible_space_ids_for_principal(str(owner))
+
 
 # ---------------------------------------------------------------------------
 # 常量
@@ -114,13 +131,9 @@ _state_lock = threading.Lock()
 # ---------------------------------------------------------------------------
 
 def _state_path() -> str:
-    from ..common.data_paths import resolve_store_path
+    from ..common.data_paths import data_store_path
 
-    return resolve_store_path(
-        "a2b_state.json",
-        os.path.join("data", "a2b_state.json"),
-        env_var=_STATE_ENV,
-    )
+    return data_store_path("a2b_state.json", env_var=_STATE_ENV)
 
 
 def _default_state() -> Dict[str, Any]:
@@ -142,41 +155,29 @@ def _default_state() -> Dict[str, Any]:
 
 def load_state() -> Dict[str, Any]:
     """读状态文件；不存在/损坏时返回默认空状态（不编数据）。"""
-    from ..common.atomic_write import read_text_with_retry
+    from ..common.atomic_write import load_json_state
 
-    try:
-        raw = json.loads(read_text_with_retry(_state_path()))
-    except (OSError, ValueError):
-        return _default_state()
-    if not isinstance(raw, dict):
-        return _default_state()
-    merged = _default_state()
-    merged.update(raw)
-    return merged
+    return load_json_state(_state_path(), _default_state)
 
 
 def save_state(state: Dict[str, Any]) -> None:
-    from ..common.atomic_write import atomic_write_text, exclusive_file_lock
+    from ..common.atomic_write import save_json_state
 
-    path = _state_path()
-    with _state_lock:
-        with exclusive_file_lock(f"{path}.lock", description="A2b 状态"):
-            atomic_write_text(
-                path,
-                json.dumps(state, ensure_ascii=False, indent=2, sort_keys=True),
-            )
+    save_json_state(
+        _state_path(), state, lock=_state_lock, description="A2b 状态"
+    )
 
 
-def _now_iso() -> str:
-    return datetime.now(timezone.utc).isoformat()
+def _emit(event_type: str, data: Dict[str, Any], *,
+          owner: str = "") -> Optional[Dict[str, Any]]:
+    """往 A2a 的推送总线发一个事件；没接好就记日志、不让调用方失败。
 
-
-def _emit(event_type: str, data: Dict[str, Any]) -> Optional[Dict[str, Any]]:
-    """往 A2a 的推送总线发一个事件；没接好就记日志、不让调用方失败。"""
+    owner/bot/space 受众标记随事件打标（backend-five21），
+    PushHub 按订阅者可见 Space 过滤，不再全集广播。"""
     try:
         from .a2a import publish_push
 
-        return publish_push(event_type, data=data)
+        return publish_push(event_type, data=data, owner=owner)
     except Exception:  # noqa: BLE001 - 推送失败不影响业务动作
         logger.warning("a2b push %s failed", event_type, exc_info=True)
         return None
@@ -207,6 +208,16 @@ def record_turn(
     parts = [str(p).strip() for p in (responsible or []) if str(p).strip()]
     state = load_state()
     sessions = state.setdefault("participants", {})
+    existing = sessions.get(session)
+    if existing is not None and owner:
+        # 续记门（backend-five21）：他人会话不许续记/污染参与者
+        # 记录，root 除外；中性报错不泄漏会话存在性细节。
+        record_owner = str(existing.get("owner") or "")
+        if record_owner and record_owner != str(owner):
+            from .space_guard import principal_is_root
+
+            if not principal_is_root(str(owner)):
+                raise ValueError("这个会话还没记过多人对话，谁参与了什么还没记下来。")
     record = sessions.setdefault(session, {
         "session_id": session, "owner": str(owner or ""),
         "participants": {}, "updated_at": _now_iso(),
@@ -227,14 +238,30 @@ def record_turn(
             "responsible": list(person.get("responsible", []))}
 
 
-def session_participants(session_id: str) -> Dict[str, Any]:
-    """某会话的参与者记录：每人说了几句、负责哪部分；没记过就是空列表。"""
+def session_participants(session_id: str, viewer: Any = None) -> Dict[str, Any]:
+    """某会话的参与者记录：每人说了几句、负责哪部分；没记过就是空列表。
+
+    viewer 给定时（HTTP 面）只认记录 owner 本人/root，祖先非成员
+    猜 session id 只得中性空形；参与者名是 space-bound 员工时
+    再过 space_guard 名字门，被移出成员 owner 本人也不见其发言。
+    viewer=None 为进程内调用，口径不变。"""
     record = load_state().get("participants", {}).get(str(session_id or ""))
+    empty = {"session_id": str(session_id or ""), "participants": [],
+             "message": "这个会话还没记过多人对话，谁参与了什么还没记下来。"}
     if not record:
-        return {"session_id": str(session_id or ""), "participants": [],
-                "message": "这个会话还没记过多人对话，谁参与了什么还没记下来。"}
+        return empty
+    if viewer is not None and not getattr(viewer, "is_root", False):
+        record_owner = str(record.get("owner") or "")
+        if record_owner != str(getattr(viewer, "principal", "") or ""):
+            return empty
     people = []
     for name, person in (record.get("participants") or {}).items():
+        if viewer is not None and not getattr(viewer, "is_root", False):
+            from .space_guard import agent_name_space_member_ok
+
+            if not agent_name_space_member_ok(
+                    str(getattr(viewer, "principal", "") or ""), name):
+                continue
         people.append({
             "name": name,
             "said_count": len(person.get("said", [])),
@@ -268,7 +295,10 @@ def detect_stalled_tasks(
     moment = float(now if now is not None else time.time())
     threshold = float(stale_hours) * 3600.0
     try:
-        page = ledger.list_tasks(owners=[owner] if owner else None, limit=500)
+        page = ledger.list_tasks(
+            owners=[owner] if owner else None, limit=500,
+            visible_space_ids=(_visible_space_ids_for(owner)
+                               if owner else None))
     except Exception as exc:  # noqa: BLE001 - 台账读不到时返回空，不编搁置清单
         logger.warning("a2b stalled detection could not read ledger: %s", exc)
         return []
@@ -286,7 +316,7 @@ def detect_stalled_tasks(
         updated_epoch: Optional[float] = None
         if updated_raw:
             try:
-                updated_epoch = datetime.fromisoformat(str(updated_raw).replace("Z", "+00:00")).timestamp()
+                updated_epoch = parse_iso_datetime(str(updated_raw)).timestamp()
             except ValueError:
                 updated_epoch = None
         if status == "failed":
@@ -466,11 +496,35 @@ def delegate_subtask(
     return record
 
 
-def delegation_status(approval_id: str) -> Dict[str, Any]:
-    """查一条 Bot 分派的审批结论；不存在返回老实的 not_found。"""
+def delegation_status(approval_id: str, viewer=None) -> Dict[str, Any]:
+    """查一条 Bot 分派的审批结论；不存在返回老实的 not_found。
+
+    viewer 给定时（HTTP 面）按审批 owner 子树 + Space/员工成员门
+    过滤（backend-five22，space_guard 单权威）：祖先非成员/他人
+    猜 approval_id 只得中性 not_found；内部无 viewer 调用不变。"""
     from .decision_approval import decision_status
 
     approval = decision_status(approval_id)
+    if approval is not None and viewer is not None \
+            and not getattr(viewer, "is_root", False):
+        from .space_guard import (agent_space_member_ok,
+                                  entity_space_member_ok)
+
+        principal = str(getattr(viewer, "principal", "") or "")
+        subtree = {str(p) for p in (getattr(viewer, "subtree", ()) or ())}
+        owner = str(approval.get("owner_account_id") or "")
+        record = next(
+            (r for r in load_state().get("delegations") or []
+             if str(r.get("approval_id") or "") == str(approval_id)),
+            {})
+        if owner not in subtree \
+                or not entity_space_member_ok(
+                    principal, approval.get("space_id")) \
+                or not agent_space_member_ok(
+                    principal, record.get("from_bot") or "") \
+                or not agent_space_member_ok(
+                    principal, record.get("to_bot") or ""):
+            approval = None
     if approval is None:
         return {"approval_id": str(approval_id), "status": "not_found",
                 "message": "没有这条分派审批。"}
@@ -542,13 +596,34 @@ def request_human_decision(
     return record
 
 
-def human_wait_status(task_id: str) -> Dict[str, Any]:
+def human_wait_status(task_id: str, viewer: Any = None) -> Dict[str, Any]:
     """查某任务等人的状态：审批结论同步回来——批了就是“已批复，可继续”，
-    拒绝/过期都老实说；没问过人就是“没在等”。"""
+    拒绝/过期都老实说；没问过人就是“没在等”。
+
+    viewer 给定时（HTTP 面）只认等待人本人/root，任务绑 Space
+    时再过 space_guard 实体门——祖先非成员/被移出成员猜 task
+    id 只得中性 not_waiting，问题/上下文不泄漏。viewer=None
+    为进程内调用，口径不变。"""
     record = load_state().get("human_waits", {}).get(str(task_id))
+    empty = {"task_id": str(task_id), "status": "not_waiting",
+             "message": "这个任务没在等人拍板。"}
     if not record:
-        return {"task_id": str(task_id), "status": "not_waiting",
-                "message": "这个任务没在等人拍板。"}
+        return empty
+    if viewer is not None and not getattr(viewer, "is_root", False):
+        person = str(record.get("person") or "")
+        principal = str(getattr(viewer, "principal", "") or "")
+        if person and person != principal:
+            return empty
+        try:
+            from .space_guard import entity_space_member_ok
+            from .task_ledger import TaskLedger
+
+            task = TaskLedger().get_task(str(task_id)) or {}
+            if not entity_space_member_ok(principal,
+                                          task.get("space_id")):
+                return empty
+        except Exception:  # noqa: BLE001 - fail-closed
+            return empty
     from .decision_approval import decision_status
 
     approval = decision_status(str(record.get("approval_id") or ""))
@@ -568,10 +643,20 @@ def human_wait_status(task_id: str) -> Dict[str, Any]:
 def list_human_waits(owner: str = "") -> List[Dict[str, Any]]:
     """所有在等人的任务（只列本账号的；没在等的就是空列表）。"""
     waits = load_state().get("human_waits", {})
-    items = [human_wait_status(task_id) for task_id in sorted(waits)]
+    viewer = None
     if owner:
-        items = [w for w in items if not w.get("person") or w.get("person") == owner
-                 or str(w.get("person") or "") == ""]
+        from types import SimpleNamespace
+
+        from .space_guard import principal_is_root
+
+        viewer = SimpleNamespace(principal=str(owner),
+                                 is_root=principal_is_root(str(owner)))
+    items = [human_wait_status(task_id, viewer=viewer)
+             for task_id in sorted(waits)]
+    if owner:
+        items = [w for w in items
+                 if w.get("status") != "not_waiting"
+                 and (not w.get("person") or w.get("person") == owner)]
     return items
 
 
@@ -605,7 +690,7 @@ def run_reliable_operation(
 ) -> Dict[str, Any]:
     """带重试/超时/人话失败提示的操作执行器。
 
-    落点：本机命令（``automation._run_shell_command`` 的 ShellAdapter 执行）
+    落点：本机命令（``automation._run_shell_command`` 的 LocalEnvironment 执行）
     与电脑操作（``automation_action`` 的 backend.execute，含打开浏览器）。
     只在“没跑成”时重试：抛异常或超时才重试；命令本身跑完了、返回了
     非零退出码，那是“跑完了但没成”，不重试（重试会把副作用跑两遍）。
@@ -644,8 +729,15 @@ def run_reliable_operation(
             "hint": f"试了 {attempts_made} 次都没成；先检查网络和目标在不在，再重试一次。"}
 
 
-def list_operation_log(kind: str = "", limit: int = 50) -> List[Dict[str, Any]]:
-    """操作记录（最近的在前）；没操作过就是空列表。"""
+def list_operation_log(kind: str = "", limit: int = 50,
+                       viewer: Any = None) -> List[Dict[str, Any]]:
+    """操作记录（最近的在前）；没操作过就是空列表。
+
+    记录无 owner 字段（系统操作流水，标签/详情可能带任务内容）：
+    viewer 给定时（HTTP 面）只给 root，成员得空列表，不再全集
+    返回（backend-five21）；viewer=None 为进程内调用。"""
+    if viewer is not None and not getattr(viewer, "is_root", False):
+        return []
     log = load_state().get("op_log", [])
     if kind:
         log = [e for e in log if str(e.get("kind") or "") == kind]
@@ -726,7 +818,7 @@ def verify_approval_before_action(
 # A7. 只报结果规矩落到通知逻辑
 # ---------------------------------------------------------------------------
 
-def audit_result_only_notices() -> Dict[str, Any]:
+def audit_result_only_notices(viewer: Any = None) -> Dict[str, Any]:
     """查通知收件箱：是不是只推三类结果（做完了/卡住了/要他拍板）。
 
     ``a2a.push_notice`` 本身只接受这三类、别的直接拒绝，所以正常应
@@ -737,6 +829,12 @@ def audit_result_only_notices() -> Dict[str, Any]:
 
     allowed = set(NOTICE_KINDS)
     items = _a2a_load().get("notifications", [])
+    if viewer is not None and not getattr(viewer, "is_root", False):
+        # 审计面同样按 owner 过滤（backend-five21）：成员只审自己
+        # 的通知，他人违规标题/计数不泄漏；root/进程内全集。
+        principal = str(getattr(viewer, "principal", "") or "")
+        items = [n for n in items
+                 if str(n.get("owner") or "") == principal]
     violations = [n for n in items if str(n.get("kind") or "") not in allowed]
     by_kind: Dict[str, int] = {}
     for notice in items:
@@ -896,7 +994,9 @@ def universal_search(
     try:
         from .task_ledger import TaskLedger
 
-        page = TaskLedger().list_tasks(owners=[str(owner)], limit=200)
+        page = TaskLedger().list_tasks(
+            owners=[str(owner)], limit=200,
+            visible_space_ids=_visible_space_ids_for(owner, context))
         items = page.get("items", []) if isinstance(page, dict) else []
         tokens = [t for t in re.split(r"\W+", q.lower()) if len(t) > 1]
         found_tasks = 0
@@ -1012,7 +1112,9 @@ def build_migration_export(owner: str, *, context: Any = None) -> Dict[str, Any]
     try:
         from .task_ledger import TaskLedger
 
-        page = TaskLedger().list_tasks(owners=[str(owner)], limit=500)
+        page = TaskLedger().list_tasks(
+            owners=[str(owner)], limit=500,
+            visible_space_ids=_visible_space_ids_for(owner, context))
         payload["tasks"] = page.get("items", []) if isinstance(page, dict) else []
     except Exception as exc:  # noqa: BLE001
         payload["notes"].append(f"任务没导出来（{exc}），这一路是空的。")
@@ -1353,7 +1455,9 @@ def collect_overview(owner: str) -> Dict[str, Any]:
     try:
         from .task_ledger import TaskLedger
 
-        page = TaskLedger().list_tasks(owners=[str(owner)], limit=500)
+        page = TaskLedger().list_tasks(
+            owners=[str(owner)], limit=500,
+            visible_space_ids=_visible_space_ids_for(owner))
         items = page.get("items", []) if isinstance(page, dict) else []
         by_status: Dict[str, int] = {}
         done_today = 0
@@ -1367,7 +1471,7 @@ def collect_overview(owner: str) -> Dict[str, Any]:
             completed = task.get("completed_at") or ""
             if completed:
                 try:
-                    if datetime.fromisoformat(str(completed).replace("Z", "+00:00")).date() == today:
+                    if parse_iso_datetime(str(completed)).date() == today:
                         done_today += 1
                 except ValueError:
                     pass
@@ -1416,7 +1520,9 @@ def publish_overview_snapshot(owner: str) -> Dict[str, Any]:
     from .a2a import push_overview
 
     data = collect_overview(owner)
-    return push_overview({**data, "source": "snapshot"}, snapshot=True)
+    return push_overview({**data, "source": "snapshot"}, snapshot=True,
+                         owner=str(owner),
+                         space_ids=_visible_space_ids_for(owner) or [])
 
 
 def publish_team_snapshot(owner: str) -> Dict[str, Any]:
@@ -1424,7 +1530,9 @@ def publish_team_snapshot(owner: str) -> Dict[str, Any]:
     from .a2a import push_team
 
     data = collect_team(owner)
-    return push_team({**data, "source": "snapshot"}, snapshot=True)
+    return push_team({**data, "source": "snapshot"}, snapshot=True,
+                     owner=str(owner),
+                     space_ids=_visible_space_ids_for(owner) or [])
 
 
 def publish_push_refresh(owner: str) -> Dict[str, Any]:
@@ -1455,7 +1563,8 @@ def set_bot_status(bot_id: str, status: str, *, progress: Optional[int] = None,
     state.setdefault("bot_status", {})[str(bot_id)] = record
     save_state(state)
     _emit("bot.status", {"bot_id": str(bot_id), "status": clean,
-                         "progress": pct, "label": BOT_STATUS_LABELS[clean]})
+                         "progress": pct, "label": BOT_STATUS_LABELS[clean]},
+          owner=str(owner or ""))
     return record
 
 
@@ -1510,7 +1619,7 @@ def emit_reminder_event(kind: str, text: str) -> Optional[Dict[str, Any]]:
 # HTTP 路由（/v1/a2b；挂载见 src/gateway/main.py）
 # ---------------------------------------------------------------------------
 
-router = APIRouter(prefix="/v1/a2b", tags=["a2b"])
+router = APIRouter(prefix="/v1/a2b", tags=["a2b"], deprecated=True)
 
 
 def _principal(context=Depends(require_account_principal)):
@@ -1535,10 +1644,6 @@ class TakeoverBody(BaseModel):
 
 class MissingMaterialBody(BaseModel):
     missing: str = ""
-    bot_id: str = ""
-
-
-class MaterialSuppliedBody(BaseModel):
     bot_id: str = ""
 
 
@@ -1605,55 +1710,6 @@ class BotStatusBody(BaseModel):
     progress: Optional[int] = None
 
 
-@router.post("/participants/record")
-def post_record_turn(body: RecordTurnBody, context=Depends(_principal)) -> Dict[str, Any]:
-    try:
-        return record_turn(body.session_id, body.speaker, body.text,
-                           responsible=body.responsible, owner=context.principal)
-    except ValueError as exc:
-        raise HTTPException(status_code=422, detail=str(exc))
-
-
-@router.get("/participants/{session_id}")
-def get_participants(session_id: str, context=Depends(_principal)) -> Dict[str, Any]:
-    return session_participants(session_id)
-
-
-@router.get("/tasks/stalled")
-def get_stalled(stale_hours: float = Query(STALLED_DEFAULT_HOURS, ge=1, le=720),
-                context=Depends(_principal)) -> Dict[str, Any]:
-    from .task_ledger import TaskLedger
-
-    found = detect_stalled_tasks(TaskLedger(), stale_hours=stale_hours, owner=context.principal)
-    return {"stalled": found, "count": len(found),
-            "message": ("没有搁置的任务。" if not found else
-                        f"有 {len(found)} 个任务搁置了（长时间没进展或失败没人处理）。")}
-
-
-@router.post("/tasks/{task_id}/takeover")
-def post_takeover(task_id: str, body: TakeoverBody,
-                  context=Depends(_principal)) -> Dict[str, Any]:
-    if not str(body.bot_id or "").strip():
-        raise HTTPException(status_code=422, detail="请先写是哪个 Bot 接过来")
-    return takeover_stalled(task_id, body.bot_id, owner=context.principal)
-
-
-@router.post("/tasks/{task_id}/missing-material")
-def post_missing_material(task_id: str, body: MissingMaterialBody,
-                          context=Depends(_principal)) -> Dict[str, Any]:
-    try:
-        return report_missing_material(task_id, body.missing, owner=context.principal, bot_id=body.bot_id)
-    except ValueError as exc:
-        raise HTTPException(status_code=422, detail=str(exc))
-
-
-@router.post("/tasks/{task_id}/material-supplied")
-def post_material_supplied(task_id: str, body: MaterialSuppliedBody,
-                           context=Depends(_principal)) -> Dict[str, Any]:
-    return resolve_missing_material(task_id, owner=context.principal,
-                                    bot_id=body.bot_id)
-
-
 @router.post("/delegate")
 def post_delegate(body: DelegateBody, context=Depends(_write_principal)) -> Dict[str, Any]:
     from ..ai.takeover_gate import DispatchBlockedError
@@ -1665,196 +1721,5 @@ def post_delegate(body: DelegateBody, context=Depends(_write_principal)) -> Dict
                                 owner=context.principal)
     except DispatchBlockedError as exc:
         raise HTTPException(status_code=423, detail=exc.block)
-    except ValueError as exc:
-        raise HTTPException(status_code=422, detail=str(exc))
-
-
-@router.get("/delegations/{approval_id}")
-def get_delegation(approval_id: str, context=Depends(_principal)) -> Dict[str, Any]:
-    return delegation_status(approval_id)
-
-
-@router.post("/human-decision")
-def post_human_decision(body: HumanDecisionBody,
-                        context=Depends(_principal)) -> Dict[str, Any]:
-    try:
-        return request_human_decision(task_id=body.task_id, question=body.question,
-                                      context_text=body.context,
-                                      submitted_by=context.principal,
-                                      owner=context.principal, person=body.person,
-                                      bot_id=body.bot_id)
-    except ValueError as exc:
-        raise HTTPException(status_code=422, detail=str(exc))
-
-
-@router.get("/human-waits")
-def get_human_waits(context=Depends(_principal)) -> Dict[str, Any]:
-    return {"waits": list_human_waits(context.principal)}
-
-
-@router.get("/human-waits/{task_id}")
-def get_human_wait(task_id: str, context=Depends(_principal)) -> Dict[str, Any]:
-    return human_wait_status(task_id)
-
-
-@router.get("/ops/log")
-def get_op_log(kind: str = Query(""), limit: int = Query(50, ge=1, le=200),
-               context=Depends(_principal)) -> Dict[str, Any]:
-    return {"operations": list_operation_log(kind, limit),
-            "note": "每步操作都记了：什么时候、哪一步、成没成、为什么。"}
-
-
-@router.post("/approvals/verify")
-def post_verify_approval(body: VerifyApprovalBody,
-                         context=Depends(_principal)) -> Dict[str, Any]:
-    if not str(body.approval_id or "").strip() or not str(body.operation or "").strip():
-        raise HTTPException(status_code=422, detail="审批 id 和操作名都要填")
-    return verify_approval_before_action(body.approval_id, body.operation,
-                                         actor=context.principal)
-
-
-@router.get("/notices/audit")
-def get_notices_audit(context=Depends(_principal)) -> Dict[str, Any]:
-    return audit_result_only_notices()
-
-
-@router.get("/clarify/threshold")
-def get_threshold(context=Depends(_principal)) -> Dict[str, Any]:
-    return {"threshold": get_clarify_threshold()}
-
-
-@router.post("/clarify/threshold")
-def post_threshold(body: ThresholdBody, context=Depends(_write_principal)) -> Dict[str, Any]:
-    try:
-        return set_clarify_threshold(body.threshold)
-    except ValueError as exc:
-        raise HTTPException(status_code=422, detail=str(exc))
-
-
-@router.post("/clarify/check")
-def post_clarify_check(body: ClarifyBody, context=Depends(_principal)) -> Dict[str, Any]:
-    return should_clarify(body.text, confidence=body.confidence)
-
-
-@router.get("/search")
-def get_universal_search(q: str = Query(""), context=Depends(_principal)) -> Dict[str, Any]:
-    return universal_search(context.principal, q, context=context)
-
-
-@router.post("/migration/export")
-def post_migration_export(context=Depends(_principal)) -> Dict[str, Any]:
-    return build_migration_export(context.principal, context=context)
-
-
-@router.post("/migration/import")
-def post_migration_import(body: MigrationImportBody,
-                          context=Depends(_principal)) -> Dict[str, Any]:
-    try:
-        return import_migration(body.payload, context.principal)
-    except ValueError as exc:
-        raise HTTPException(status_code=422, detail=str(exc))
-
-
-@router.get("/migration/format")
-def get_migration_format() -> Dict[str, Any]:
-    return {"format": MIGRATION_FORMAT, "version": MIGRATION_VERSION,
-            "keys_included": False,
-            "note": "模型 Key 绝不随包走：导入后去设置 → 模型与 Key 里重新填一次 Key。"
-                    "格式说明见 docs/a2b-migration-format.md。",
-            "sections": ["chats（聊天轮次）", "bots（小队成员）", "tasks（任务台账，只导出）",
-                         "memories（主线记忆）", "settings（账号设置，不含 Key）"]}
-
-
-@router.post("/files/classify")
-def post_classify(body: ClassifyBody, context=Depends(_principal)) -> Dict[str, Any]:
-    return classify_file(body.name, body.path)
-
-
-@router.post("/files/group")
-def post_file_group(body: FileGroupBody, context=Depends(_principal)) -> Dict[str, Any]:
-    try:
-        return set_file_group(body.path, body.group, owner=context.principal)
-    except ValueError as exc:
-        raise HTTPException(status_code=422, detail=str(exc))
-
-
-@router.get("/files/group")
-def get_file_group_endpoint(name: str = Query(""), path: str = Query(""),
-                            context=Depends(_principal)) -> Dict[str, Any]:
-    return get_file_group(name, path, owner=context.principal)
-
-
-@router.post("/reminders/rest/ensure")
-def post_rest_ensure(context=Depends(_principal)) -> Dict[str, Any]:
-    return ensure_rest_reminders(context.principal, created_by=context.principal)
-
-
-@router.post("/reminders/rest/enabled")
-def post_rest_enabled(body: RestEnabledBody, context=Depends(_write_principal)) -> Dict[str, Any]:
-    return set_rest_reminders_enabled(context.principal, body.enabled)
-
-
-@router.get("/reminders/rest")
-def get_rest(context=Depends(_principal)) -> Dict[str, Any]:
-    state = load_state()
-    return {"enabled": bool(state.get("rest_reminders_enabled", True)),
-            "message": "到点提醒休息：午饭 12:00、熬夜 23:00，轻声提醒，默认开。"}
-
-
-@router.post("/devices/register")
-def post_device_register(body: DeviceBody, context=Depends(_principal)) -> Dict[str, Any]:
-    try:
-        return register_device(context.principal, body.device_id, active=body.active)
-    except ValueError as exc:
-        raise HTTPException(status_code=422, detail=str(exc))
-
-
-@router.post("/devices/route")
-def post_device_route(body: RouteBody, context=Depends(_principal)) -> Dict[str, Any]:
-    return route_notification(context.principal, body.title, body.body)
-
-
-@router.post("/digest/evening/ensure")
-def post_evening_ensure(context=Depends(_principal)) -> Dict[str, Any]:
-    return ensure_evening_digest(context.principal, created_by=context.principal)
-
-
-@router.get("/digest/evening")
-def get_evening_digest(context=Depends(_principal)) -> Dict[str, Any]:
-    return evening_digest_text(context.principal)
-
-
-@router.post("/push/refresh")
-def post_push_refresh(context=Depends(_principal)) -> Dict[str, Any]:
-    return publish_push_refresh(context.principal)
-
-
-@router.get("/push/events")
-def get_push_events() -> Dict[str, Any]:
-    return {"events": A2B_PUSH_EVENTS,
-            "note": "本批新增的推送事件（A2a 合同的扩展）：只推真实状态变化，"
-                    "没接好的事件不发；总览/小队快照仍走 /v1/a2a/ws/status。"}
-
-
-@router.post("/bots/{bot_id}/status")
-def post_bot_status(bot_id: str, body: BotStatusBody,
-                    context=Depends(_write_principal)) -> Dict[str, Any]:
-    # R6 Fix-A (R6-2, C-0292): Bot status may only be set by an account that
-    # can see the Bot (owner or ancestor in the tree) or by root.
-    target = str(body.bot_id or bot_id or "").strip()
-    if target and not context.is_root:
-        try:
-            from src.workbench.store import get_workbench_store
-
-            owner = get_workbench_store().get_bot_owner(target)
-        except Exception:  # noqa: BLE001 - store unavailable -> fail closed
-            raise deny(403, "ACCOUNT_SCOPE_DENIED", "无权操作该 Bot")
-        if owner is not None:
-            visible = list(context.subtree or ()) or [context.principal]
-            if owner not in visible:
-                raise deny(403, "ACCOUNT_SCOPE_DENIED", "无权操作他人的 Bot")
-    try:
-        return set_bot_status(body.bot_id or bot_id, body.status,
-                              progress=body.progress, owner=context.principal)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc))

@@ -12,6 +12,14 @@ upstream code copied verbatim, no upstream code executed) from:
 - Trademark: the Hermes name is used only for source attribution, not
   as a Jarvis brand. No Nous Research OAuth client credentials are used
   (see the fork notice in the upstream LICENSE).
+- Sub-licenses (not assumed repo-wide): the root MIT license above
+  covers only the paths registered in SBOM-hermes.json. Upstream
+  carries separate licenses elsewhere (desktop fonts under OFL --
+  JetBrainsMono/MonaSans/NotoSansThai/Oswald OFL.txt,
+  apps/desktop/src/plugins/hermes-bots/LICENSE, and per-item LICENSE
+  files across optional-skills/); none of that content is included
+  here, and skill/font content must be license-checked per item
+  before any future port -- root MIT does not make it usable.
 
 ## MIT License
 
@@ -77,7 +85,8 @@ reuse Nous Research's registered client credentials.
 ## Wiring (feature/f-wire)
 
 - text_sanitize.py wired into bot-terminal subprocess output
-  (src/ai/desktop_control/terminal.py), flag still default OFF, rollback
+  (src/computer/terminal/local.py since backend-five3 shard A; the old
+  src/ai/desktop_control/terminal.py was deleted), flag still default OFF, rollback
   = unset JARVIS_HERMES_TEXT_SANITIZE_ENABLED.
 - skill_draft.py risk scan wired into the skill install preview
   (src/gateway/skill_packages.py) as advisory findings, flag
@@ -117,3 +126,124 @@ reuse Nous Research's registered client credentials.
   through to the draft-chain validation above. This path is not
   gated by JARVIS_HERMES_SKILL_DRAFT_ENABLED either.
 - License/NOTICE unchanged; no new dependencies.
+
+## Core fusion (2026-12-19; supersedes flag/wiring wording above)
+
+- All three Hermes flags default ON; explicit `0/false/no/off` is the
+  per-module rollback. Historical sections above record earlier states.
+- bounded_memory.py: the in-memory `BoundedMemoryStore` (a second
+  memory truth without Space isolation) was deleted. The module is now
+  the memory kernel's bounded curated layer: persistence only through
+  the kernel (`hermes:curated:` keys), `space_id` required
+  fail-closed, advisory scan in account-memory responses, bounded
+  rendering in chat recall injection.
+- text_sanitize.py: default on in the bot terminal and in desktop
+  gateway-failure evidence lines (the weaker local ANSI regex there
+  was deleted; one implementation).
+- skill_draft.py: install-preview risk scan default on (advisory);
+  drafts remain `pending_approval`, findings block approval.
+- arg_coercion.py (new): behaviour adapted from upstream
+  `tools/arg_coercion.py` at the same pinned commit; schema-guided
+  tool-argument repair, applied before the permission/approval gate
+  in chat dispatch and idempotently in the tool registry.
+- License/NOTICE unchanged (MIT, Copyright (c) 2025 Nous Research);
+  no new dependencies, no upstream code copied verbatim or executed.
+
+- src/model_gateway/provider_normalization.py (backend-five shard C,
+  2026-12-19): scoped-registry mechanics adapted from upstream
+  agent/provider_registry.py at the pinned commit; scope re-bound to
+  JARVIS Space isolation, plus JARVIS canonical provider-id table,
+  credential-ref redaction, and explicit pricing (unpriced never 0).
+  Always on, no feature flag, no new dependencies. Registered in
+  SBOM-hermes.json.
+
+- src/ai/runtime_scope.py + src/ai/runtime_self_protection.py
+  (backend-five batch2 shard A, 2026-12-19): runtime scope core
+  adapted from upstream hermes_scope.py (tenant -> JARVIS Space,
+  profile-home/secret/terminal state dropped) and approval-floor
+  self-protection adapted from agent/runtime_self_protection.py
+  (hosted-sandbox hook removed), same pinned commit. Always on, no
+  feature flag, no new dependencies. Registered in SBOM-hermes.json.
+
+- src/ai/delegation_registry.py (backend-five batch3 shard C,
+  2026-12-19): delegation registration sole surface adapted from
+  upstream agent/subagents/registry.py (active/recent bounded registry,
+  spawn pause, ancestor depth cap 8) at the same pinned commit;
+  JARVIS Space ownership + cross-Space fail-closed + chain cycle/depth
+  layer new. Always on, no feature flag, no new dependencies.
+  Registered in SBOM-hermes.json.
+- src/computer/terminal/ (backend-five batch3 shard A, 2026-12-19):
+  Terminal sole authority. approval/detection 23 modules direct-ported
+  (MIT header per file; import paths rewritten; hermes-home spellings
+  also cover the JARVIS home; SHELL_RC_FILES inlined; strip_ansi bound
+  to the already-ported text_sanitize). terminal_backends local face
+  adapted (local/environment/foreground/output/streams, lifecycle,
+  terminal_scope/teardown_scope, workspace_paths, local_env_policy,
+  env_passthrough, local_secret_handoff, environment_session_env,
+  process_registry ownership/termination/env_scope/env_log,
+  credential_files, config, path_utils direct-ported). Not ported or
+  enabled: cloud terminal (daytona/modal/vercel), docker/ssh remote
+  backends, sudo password injection/askpass, cua-driver,
+  self_repo_guard, sudo_stdin, PTY/winpty process registry body.
+  Space-bound actions fail closed; sensitive commands always ask
+  under all four permission_center approval tiers; credentials only
+  via vault short-lived injection, never persisted or logged.
+  Registered in SBOM-hermes.json (9 terminal components).
+
+## Dual-engine ninth batch A: skill draft core (2026-12-19)
+- sidecar/src/skill-draft.ts: port of tools/skill_manager_tool.py
+  @ f475d8c5e7f7a21dfeaa53317d5c4215e6bcc785 (MIT; repository
+  root LICENSE is MIT and covers tools/, no enterprise/ee paths,
+  no upstream root NOTICE at the pinned commit). IPC skill.draft
+  with Space envelope guard (unbound principal-scoped callers
+  travel under global_legacy, payload cross-space claim
+  refused); YAML syntax parsing stays Python PyYAML shape
+  extraction, validation/risk-scan/state judgement in TS.
+- skill_draft.py: Python judgement deleted, now adapter over
+  src/dual_engine/skill_draft.py; core unavailable fails closed
+  503, never a fabricated clean scan/valid document/approval;
+  draft-chain fail-open validation deleted.
+- LICENSE.txt unchanged verbatim copy.
+
+## Dual-engine sixteenth batch A: data retention core (2026-12-19)
+- sidecar/src/data-retention.ts: bounded-memory retention judgement
+  form after tools/memory_tool.py and tools/memory_tool_store.py
+  @ f475d8c5e7f7a21dfeaa53317d5c4215e6bcc785 (MIT; repository
+  root LICENSE is MIT and covers tools/, no enterprise/ee paths,
+  no upstream root NOTICE at the pinned commit). IPC
+  data.retention with Space envelope guard (global daily cleanup
+  travels under global_legacy, payload space_id/
+  retention_space_id cross-space claim refused); JARVIS retention
+  judgement (settings validation, four cutoffs, brief expiry
+  classification) preserved verbatim (320-case differential
+  parity vs deleted Python, 0 mismatches).
+- src/data_retention.py: Python judgement deleted, now adapter
+  over src/dual_engine/data_retention.py; env/path shape
+  extraction, SQLite deletes, file deletes and the daily
+  schedule stay Python; core unavailable fails closed (daily job
+  raises and retries, nothing deleted), never a fabricated
+  verdict.
+- LICENSE.txt unchanged verbatim copy.
+## Core fusion batch3 shard D (2026-12-19): session lifecycle
+
+- session_lifecycle.py (new): behaviour adapted from upstream
+  `agent/runtime_session_lifecycle.py`, `agent/runtime_session_store.py`
+  and `agent/session_persistence.py` at the same pinned commit (MIT).
+  The upstream worker-RPC facade and AIAgent flush mixin were not
+  transplanted (single-process Jarvis; no second session truth); the
+  lifecycle model is implemented on `chat_sessions` in
+  `src/ai/conversation_store.py`, wired in `src/gateway/chat.py` with
+  Space write-once binding and ended-session send refusal.
+- Flag JARVIS_HERMES_SESSION_LIFECYCLE_ENABLED defaults ON; explicit
+  0/false/no/off rolls back the gateway lifecycle wiring only.
+- License/NOTICE unchanged (MIT, Copyright (c) 2025 Nous Research);
+  no new dependencies, no upstream code copied verbatim or executed.
+## Dual-engine eighty-first batch A: delegation registry core (2026-12-20)
+- sidecar/src/delegation-registry.ts: registry model after
+  agent/subagents/registry.py + agent/delegation_registry.py
+  @ f475d8c5e7f7a21dfeaa53317d5c4215e6bcc785 (MIT; root LICENSE MIT,
+  no enterprise/ee paths, no upstream root NOTICE). IPC
+  delegation.registry with Space envelope guard (global_legacy bucket,
+  payload space_id/delegation_registry_space_id cross-space claim
+  refused); JARVIS delegation admission rules preserved verbatim
+  (80000-case differential parity vs deleted Python, 0 mismatches).

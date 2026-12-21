@@ -1,11 +1,8 @@
 """U1 — test harness and executor adapters for host-command.
 
-Helpers for tests and for wiring a concrete world adapter (e.g. ``WorldInterface``)
-into the broker without coupling the broker to any specific executor.
-
-The broker takes a ``CommandExecutor`` (request -> result dict). ``WorldInterface``
-is the natural production executor; :func:`world_interface_executor` adapts it.
-Tests use :class:`FakeExecutor` and :func:`build_test_broker` to stay hermetic.
+Helpers for tests. The broker's production executor is the sole
+LocalEnvironment face (``local_executor``); tests use
+:class:`FakeExecutor` and :func:`build_test_broker` to stay hermetic.
 """
 
 from __future__ import annotations
@@ -60,33 +57,3 @@ def build_test_broker(
         fail_closed_audit=fail_closed_audit,
     )
     return broker
-
-
-def world_interface_executor(wi: "object") -> CommandExecutor:
-    """Adapt a ``WorldInterface`` instance into a ``CommandExecutor``.
-
-    Converts a :class:`~src.ai.host_command.models.HostCommandRequest` to a
-    ``WorldRequest`` and forwards it through ``WorldInterface.execute``. The
-    broker's pipeline (gate + policy + approval) runs *before* this executor is
-    ever called, so ``WorldInterface`` only sees already-authorized requests.
-    """
-    from ..world_interface import WorldRequest
-
-    def _exec(req: HostCommandRequest) -> Dict[str, Any]:
-        world_req = WorldRequest(
-            adapter=req.adapter,
-            action="run" if req.adapter == "shell" else (req.metadata.get("action", "read")),
-            params={
-                "command": req.command,
-                "shell": req.use_shell,
-                "path": req.cwd or req.metadata.get("path"),
-            },
-            metadata=req.metadata,
-        )
-        result = wi.execute(world_req)
-        # ActionResult -> plain dict for uniform broker handling.
-        if hasattr(result, "to_dict"):
-            return result.to_dict()
-        return {"output": result, "success": True}
-
-    return _exec

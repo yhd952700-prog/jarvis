@@ -18,6 +18,14 @@
 4. **失败回滚**：覆盖安装时先把旧目录改名成 ``.backup-*``；新目录就位失败就
    把旧目录改回来。任何异常都不会留下"半装好"的技能。
 
+双引擎唯一权威（2026-12-19 第十批）：条目路径规范化、后缀白名单、
+Windows 保留名、条目/单文件/总量上限、重复冲突与单文件/上传分类判定
+只在 TS 核心 ``sidecar/src/skill-package-plan.ts``（OpenMausBot
+electron/skill-folder-plan.mjs 真移植，Apache-2.0）；本模块只做
+zip/目录读取、链接检查、解压与流式计数执行（上限由 TS 计划返回），
+判定不再在 Python 复刻。核心不可用 fail-closed 拒装
+（SkillPackageCoreError 503），绝不回落本地判定、绝不伪造放行。
+
 诚实边界
 --------
 * 这里做的是**安装期**的文件校验；脚本**运行期**的隔离在 ``skill_runtime``，
@@ -32,54 +40,15 @@ from __future__ import annotations
 import hashlib
 import io
 import os
-import re
 import shutil
 import tempfile
 import uuid
 import zipfile
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
+from src.common.file_hash import sha256_file as _sha256_file
+
 from .skill_runtime import packages_dir
-
-# ---------------------------------------------------------------------- #
-# 上限
-# ---------------------------------------------------------------------- #
-MAX_ENTRIES = 2000
-MAX_FILE_BYTES = 8 * 1024 * 1024
-MAX_TOTAL_BYTES = 32 * 1024 * 1024
-MAX_PATH_CHARS = 240
-MAX_DEPTH = 10
-
-#: 允许落盘的文件类型。文本、脚本、常见数据/图片；其余一律拒绝。
-_ALLOWED_SUFFIX = frozenset(
-    {
-        # 文档 / 清单
-        ".md", ".txt", ".json", ".yaml", ".yml", ".toml", ".ini", ".cfg",
-        ".csv", ".tsv", ".xml", ".html", ".htm", ".css", ".sql",
-        # 脚本（由 runtime.entrypoints 决定是否可跑）
-        ".py", ".js", ".mjs", ".cjs", ".ts", ".tsx", ".jsx", ".ps1",
-        # 资源
-        ".png", ".jpg", ".jpeg", ".gif", ".svg", ".webp", ".ico", ".pdf",
-    }
-)
-
-#: 这些即使白名单漏了也永不落盘。
-_BLOCKED_SUFFIX = frozenset(
-    {
-        ".exe", ".dll", ".sys", ".com", ".scr", ".msi", ".msp", ".cpl",
-        ".bat", ".cmd", ".lnk", ".vbs", ".vbe", ".wsf", ".wsh", ".hta",
-        ".jar", ".class", ".pif", ".reg", ".ps2", ".ps2xml", ".msc",
-    }
-)
-
-_WINDOWS_RESERVED = frozenset(
-    {"con", "prn", "aux", "nul"}
-    | {f"com{i}" for i in range(1, 10)}
-    | {f"lpt{i}" for i in range(1, 10)}
-)
-
-_CONTROL_RE = re.compile(r"[\x00-\x1f\x7f]")
-_DRIVE_RE = re.compile(r"^[A-Za-z]:")
 
 #: 包内被认作"清单"的文件（相对路径，大小写不敏感）。
 _MANIFEST_NAMES = ("SKILL.md", "skill.json")
@@ -89,51 +58,60 @@ class SkillInstallError(ValueError):
     """安装失败。消息面向用户，必须能直接展示，并指明是哪个条目。"""
 
 
+class SkillPackageCoreError(SkillInstallError):
+    """Skill-package TS core unavailable; fail closed, refuse install.
+
+    ``status`` mirrors the skill-draft adapter shape so gateway
+    surfaces can report 503 honestly instead of a fabricated plan.
+    """
+
+    status = 503
+    code = "skill_package_unavailable"
+
+
 def _fail(message: str) -> None:
     raise SkillInstallError(message)
 
 
-def _normalize_relpath(raw: str) -> str:
-    """把压缩包里的条目名收敛成安全的包内相对路径（``/`` 分隔）。"""
-    if not isinstance(raw, str) or not raw.strip():
-        _fail("压缩包里有空文件名条目，拒绝安装。")
-    if _CONTROL_RE.search(raw):
-        _fail(f"条目「{raw}」的文件名包含控制字符，拒绝安装。")
-    path = raw.replace("\\", "/")
-    if path.startswith("/"):
-        _fail(f"条目「{raw}」是绝对路径，拒绝安装。")
-    if _DRIVE_RE.match(path):
-        _fail(f"条目「{raw}」带盘符，拒绝安装。")
-    if path.endswith("/"):
-        path = path.rstrip("/")
-    if not path:
-        _fail(f"条目「{raw}」规范化后为空，拒绝安装。")
-    parts = path.split("/")
-    if len(parts) > MAX_DEPTH:
-        _fail(f"条目「{raw}」目录层级超过 {MAX_DEPTH} 层，拒绝安装。")
-    if len(path) > MAX_PATH_CHARS:
-        _fail(f"条目「{raw}」路径超过 {MAX_PATH_CHARS} 字符，拒绝安装。")
-    for part in parts:
-        if part in ("", ".", ".."):
-            _fail(f"条目「{raw}」包含 . / .. / 空路径段，拒绝安装。")
-        stem = part.rsplit(".", 1)[0].strip().lower()
-        if part.rstrip(" .") != part:
-            _fail(f"条目「{raw}」的文件名以空格或点结尾，拒绝安装。")
-        if stem in _WINDOWS_RESERVED:
-            _fail(f"条目「{raw}」使用了 Windows 保留名，拒绝安装。")
-    return "/".join(parts)
+def _core_client():
+    from src.dual_engine.skill_package import default_client
+
+    return default_client()
 
 
-def _check_suffix(relpath: str) -> None:
-    suffix = os.path.splitext(relpath)[1].lower()
-    if suffix in _BLOCKED_SUFFIX:
-        _fail(f"条目「{relpath}」是 {suffix} 可执行文件，技能包不允许携带，拒绝安装。")
-    if suffix not in _ALLOWED_SUFFIX:
-        allowed = "、".join(sorted(_ALLOWED_SUFFIX))
-        _fail(
-            f"条目「{relpath}」的类型「{suffix or '无扩展名'}」不在允许清单内"
-            f"（允许：{allowed}），拒绝安装。"
-        )
+def _call(method: str, params: dict, space_id=None):
+    from src.dual_engine.skill_package import (
+        SkillPackageRefusalError,
+        envelope_space_id,
+    )
+
+    envelope = envelope_space_id(space_id)
+    payload = dict(params)
+    if space_id:
+        payload["space_id"] = envelope
+    try:
+        return _core_client().call(method, envelope, payload)
+    except SkillPackageRefusalError as exc:
+        # Preserve the pre-port user-facing SkillInstallError contract.
+        raise SkillInstallError(str(exc)) from exc
+    except Exception as exc:  # transport boundary: fail closed
+        raise SkillPackageCoreError(
+            f"技能包安装判定核心不可用，拒绝安装：{exc}") from exc
+
+
+def package_limits(space_id=None) -> Dict[str, int]:
+    """Install limits from the TS core (sole authority); fail closed."""
+    result = _call("package_limits", {}, space_id)
+    return dict(result["limits"])
+
+
+def _plan_entries(source: str, entries: List[Dict[str, Any]], space_id=None):
+    result = _call(
+        "plan_package_entries",
+        {"source": source, "entries": entries},
+        space_id,
+    )
+    return result["entries"], dict(result["limits"])
 
 
 def _is_link_or_reparse(path: str) -> bool:
@@ -155,14 +133,6 @@ def _inside(root: str, target: str) -> bool:
 
 def _sha256_bytes(blob: bytes) -> str:
     return hashlib.sha256(blob).hexdigest()
-
-
-def _sha256_file(path: str) -> str:
-    digest = hashlib.sha256()
-    with open(path, "rb") as handle:
-        for chunk in iter(lambda: handle.read(1024 * 256), b""):
-            digest.update(chunk)
-    return digest.hexdigest()
 
 
 def _walk_files(root: str) -> List[str]:
@@ -343,29 +313,24 @@ def _detect_content_root(root: str) -> Tuple[str, str, str]:
 # ---------------------------------------------------------------------- #
 # 三种来源：单文件 / 目录 / zip
 # ---------------------------------------------------------------------- #
-def _stage_single_file(filename: str, data: bytes) -> StagedPackage:
-    suffix = os.path.splitext(filename)[1].lower()
-    if suffix not in (".md", ".json"):
-        _fail(f"单文件安装只接受 .md 或 .json（收到「{filename}」）。")
-    if len(data) > MAX_FILE_BYTES:
-        _fail(
-            f"文件「{filename}」超过单文件上限 {MAX_FILE_BYTES // (1024 * 1024)} MB，拒绝安装。"
-        )
+def _stage_single_file(filename: str, data: bytes, space_id=None) -> StagedPackage:
+    plan = _call(
+        "plan_single_file",
+        {"filename": filename, "size": len(data)},
+        space_id,
+    )
     staging = _new_staging()
     try:
         # 单文件包保留原文件名：技能名可能来自文件名，不能强行改成 SKILL.md。
-        normalized = filename.replace("\\", "/")
-        hint = os.path.dirname(normalized).strip("/")
-        main = _normalize_relpath(os.path.basename(normalized))
-        _check_suffix(main)
+        main = plan["main"]
         with open(os.path.join(staging, main), "wb") as handle:
             handle.write(data)
         staged = StagedPackage(
             staging,
             filename or main,
-            "agent-skill" if suffix == ".md" else "jarvis-json",
+            plan["format"],
             main,
-            hint=hint,
+            hint=plan["hint"],
         )
         staged.finalize()
         return staged
@@ -374,21 +339,22 @@ def _stage_single_file(filename: str, data: bytes) -> StagedPackage:
         raise
 
 
-def stage_upload(filename: str, data: bytes) -> StagedPackage:
-    """按扩展名分派：``.zip`` 走安全解包，``.md`` / ``.json`` 走单文件。"""
-    suffix = os.path.splitext(filename or "")[1].lower()
-    if suffix == ".zip":
-        return _stage_zip(filename, data)
-    if suffix in (".md", ".json"):
-        return _stage_single_file(filename, data)
-    _fail(
-        f"不支持「{filename or '未命名文件'}」：技能安装接受 .zip（技能包）、"
-        ".md（Agent Skills）、.json（技能清单）或一个目录。"
-    )
-    raise AssertionError  # pragma: no cover
+def stage_upload(filename: str, data: bytes, space_id=None) -> StagedPackage:
+    """按扩展名分派：``.zip`` 走安全解包，``.md`` / ``.json`` 走单文件。
+
+    分类判定在 TS 核心（classify_upload）；核心不可用 fail-closed。
+    """
+    kind = _call(
+        "classify_upload",
+        {"filename": filename or "", "mode": "upload"},
+        space_id,
+    )["kind"]
+    if kind == "zip":
+        return _stage_zip(filename, data, space_id)
+    return _stage_single_file(filename, data, space_id)
 
 
-def _stage_zip(filename: str, data: bytes) -> StagedPackage:
+def _stage_zip(filename: str, data: bytes, space_id=None) -> StagedPackage:
     try:
         archive = zipfile.ZipFile(io.BytesIO(data))
     except zipfile.BadZipFile as exc:
@@ -396,27 +362,31 @@ def _stage_zip(filename: str, data: bytes) -> StagedPackage:
 
     staging = _new_staging()
     total = 0
-    count = 0
     try:
         infos = archive.infolist()
-        if len(infos) > MAX_ENTRIES:
-            _fail(
-                f"压缩包有 {len(infos)} 个条目，超过上限 {MAX_ENTRIES}，"
-                "疑似解压炸弹，已中止并清理半成品。"
-            )
+        # Entry skeleton only (raw name/kind/declared size): the TS
+        # core judges the whole package before anything is written.
+        skeleton = []
         for info in infos:
-            # 符号链接（Unix 模式下 mode 的高 16 位是 0o120000）
             if (info.external_attr >> 16) & 0o170000 == 0o120000:
-                _fail(f"条目「{info.filename}」是符号链接，拒绝整包安装。")
-            if info.flag_bits & 0x1:
-                _fail(f"条目「{info.filename}」是加密条目，拒绝整包安装。")
+                kind = "link"
+            elif info.flag_bits & 0x1:
+                kind = "encrypted"
+            elif info.is_dir():
+                kind = "dir"
+            else:
+                kind = "file"
+            skeleton.append(
+                {"raw": info.filename, "kind": kind, "size": info.file_size}
+            )
+        planned, limits = _plan_entries("zip", skeleton, space_id)
+        rel_by_raw = {}
+        for entry in planned:
+            rel_by_raw.setdefault(entry["raw"], []).append(entry["rel"])
+        for info in infos:
             if info.is_dir():
                 continue
-            rel = _normalize_relpath(info.filename)
-            _check_suffix(rel)
-            count += 1
-            if count > MAX_ENTRIES:
-                _fail(f"压缩包条目数超过上限 {MAX_ENTRIES}，已中止并清理半成品。")
+            rel = rel_by_raw[info.filename].pop(0)
             target = os.path.join(staging, *rel.split("/"))
             if not _inside(staging, target):
                 _fail(f"条目「{info.filename}」解压后落到了技能目录之外，拒绝整包安装。")
@@ -430,14 +400,16 @@ def _stage_zip(filename: str, data: bytes) -> StagedPackage:
                             break
                         written += len(chunk)
                         total += len(chunk)
-                        if written > MAX_FILE_BYTES:
+                        # Streaming enforcement of the TS plan limits:
+                        # a lying zip header is caught on actual bytes.
+                        if written > limits["max_file_bytes"]:
                             _fail(
                                 f"条目「{info.filename}」解压后超过单文件上限 "
-                                f"{MAX_FILE_BYTES // (1024 * 1024)} MB，已中止并清理半成品。"
+                                f"{limits['max_file_bytes'] // (1024 * 1024)} MB，已中止并清理半成品。"
                             )
-                        if total > MAX_TOTAL_BYTES:
+                        if total > limits["max_total_bytes"]:
                             _fail(
-                                f"压缩包解压后总量超过 {MAX_TOTAL_BYTES // (1024 * 1024)} MB，"
+                                f"压缩包解压后总量超过 {limits['max_total_bytes'] // (1024 * 1024)} MB，"
                                 "已中止并清理半成品。"
                             )
                         sink.write(chunk)
@@ -466,7 +438,7 @@ def _stage_zip(filename: str, data: bytes) -> StagedPackage:
         archive.close()
 
 
-def stage_directory(source: str) -> StagedPackage:
+def stage_directory(source: str, space_id=None) -> StagedPackage:
     """从一个本机目录暂存技能包；链接、越界、超限一律拒绝。"""
     source = os.path.abspath(source)
     if not os.path.isdir(source):
@@ -474,9 +446,10 @@ def stage_directory(source: str) -> StagedPackage:
     if _is_link_or_reparse(source):
         _fail(f"目录「{source}」是链接，请选择真实目录。")
     staging = _new_staging()
-    total = 0
-    count = 0
     try:
+        # Filesystem shape extraction only: hidden entries skipped,
+        # links refused on sight; entry judgement is the TS plan.
+        found: List[Tuple[str, str, int]] = []
         for current, dirs, names in os.walk(source, followlinks=False):
             for name in list(dirs):
                 full = os.path.join(current, name)
@@ -491,28 +464,21 @@ def stage_directory(source: str) -> StagedPackage:
                 if _is_link_or_reparse(full):
                     _fail(f"文件「{full}」是符号链接，拒绝安装。")
                 rel = os.path.relpath(full, source).replace("\\", "/")
-                rel = _normalize_relpath(rel)
-                _check_suffix(rel)
-                count += 1
-                if count > MAX_ENTRIES:
-                    _fail(f"目录文件数超过上限 {MAX_ENTRIES}，已中止并清理半成品。")
-                size = os.path.getsize(full)
-                if size > MAX_FILE_BYTES:
-                    _fail(
-                        f"文件「{rel}」超过单文件上限 "
-                        f"{MAX_FILE_BYTES // (1024 * 1024)} MB，已中止并清理半成品。"
-                    )
-                total += size
-                if total > MAX_TOTAL_BYTES:
-                    _fail(
-                        f"目录总量超过 {MAX_TOTAL_BYTES // (1024 * 1024)} MB，"
-                        "已中止并清理半成品。"
-                    )
-                target = os.path.join(staging, *rel.split("/"))
-                if not _inside(staging, target):
-                    _fail(f"文件「{rel}」落到了技能目录之外，拒绝安装。")
-                os.makedirs(os.path.dirname(target), exist_ok=True)
-                shutil.copy2(full, target)
+                found.append((rel, full, os.path.getsize(full)))
+        planned, _limits = _plan_entries(
+            "directory",
+            [
+                {"raw": rel, "kind": "file", "size": size}
+                for rel, _full, size in found
+            ],
+            space_id,
+        )
+        for (rel, full, _size), entry in zip(found, planned):
+            target = os.path.join(staging, *entry["rel"].split("/"))
+            if not _inside(staging, target):
+                _fail(f"文件「{rel}」落到了技能目录之外，拒绝安装。")
+            os.makedirs(os.path.dirname(target), exist_ok=True)
+            shutil.copy2(full, target)
         root, main_file, fmt = _detect_content_root(staging)
         hint = ""
         if root != staging:
@@ -528,21 +494,20 @@ def stage_directory(source: str) -> StagedPackage:
         raise
 
 
-def stage_path(path: str) -> StagedPackage:
+def stage_path(path: str, space_id=None) -> StagedPackage:
     """本机路径安装：目录按目录走，``.zip`` / ``.md`` / ``.json`` 按文件读。"""
     path = os.path.abspath(os.path.expanduser(path))
     if os.path.isdir(path):
-        return stage_directory(path)
+        return stage_directory(path, space_id)
     if not os.path.isfile(path):
         _fail(f"路径「{path}」既不是文件也不是目录。")
-    suffix = os.path.splitext(path)[1].lower()
-    if suffix == ".zip":
-        with open(path, "rb") as handle:
-            return stage_upload(os.path.basename(path), handle.read())
-    if suffix in (".md", ".json"):
-        with open(path, "rb") as handle:
-            return stage_upload(os.path.basename(path), handle.read())
-    _fail(f"不支持的文件类型「{suffix or '无扩展名'}」，请选择目录、.zip、.md 或 .json。")
+    _call(
+        "classify_upload",
+        {"filename": os.path.basename(path), "mode": "path"},
+        space_id,
+    )
+    with open(path, "rb") as handle:
+        return stage_upload(os.path.basename(path), handle.read(), space_id)
 
 
 # ---------------------------------------------------------------------- #
@@ -562,18 +527,23 @@ def installed_dir(skill_id: str) -> Optional[str]:
     return target if os.path.isdir(target) else None
 
 
-def export_zip(skill_id: str, archive_name: Optional[str] = None) -> Tuple[bytes, str]:
-    """把一个已安装技能打包成 zip，返回 ``(bytes, filename)``。"""
+def read_installed_files(skill_id: str, space_id=None) -> Dict[str, bytes]:
+    """读已安装技能的全部文件（分享导出用）。
+
+    条目判定仍经 TS 核心 export 计划；打包/签名/清单归
+    ``skill_share`` 唯一权威——无签名 zip 导出已删除，不留第二条路。
+    """
     root = installed_dir(skill_id)
     if not root:
         _fail(f"技能「{skill_id}」没有已安装的包目录，无法导出。")
     files = _walk_files(root)
-    if len(files) > MAX_ENTRIES:
-        _fail(f"技能包文件数超过 {MAX_ENTRIES}，拒绝导出。")
-    buffer = io.BytesIO()
-    with zipfile.ZipFile(buffer, "w", compression=zipfile.ZIP_DEFLATED) as archive:
-        for rel in files:
-            full = os.path.join(root, rel)
-            archive.write(full, arcname=f"{skill_id}/{rel}")
-    name = archive_name or f"{skill_id}.zip"
-    return buffer.getvalue(), name
+    _plan_entries(
+        "export",
+        [{"raw": rel, "kind": "file", "size": 0} for rel in files],
+        space_id,
+    )
+    out: Dict[str, bytes] = {}
+    for rel in files:
+        with open(os.path.join(root, rel), "rb") as handle:
+            out[rel] = handle.read()
+    return out

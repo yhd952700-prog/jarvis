@@ -19,7 +19,9 @@ import subprocess
 import pytest
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
-ADAPTER = (ROOT / "ui2-workbench" / "adapter.js").read_text(encoding="utf-8")
+from _ui2_adapter import write_adapter as _write_adapter
+from _ui2_adapter import adapter_text as _adapter_text
+ADAPTER = _adapter_text()  # index 内嵌段（F-02 旧 fork 已删）
 INDEX = (ROOT / "ui2-workbench" / "index.html").read_text(encoding="utf-8")
 
 def _page_code(index):
@@ -72,12 +74,12 @@ def _seed_real_spaces(tmp_path, monkeypatch):
 
 def test_index_ownership_ui_wired_single_seam():
     for hook in (
-            "ownNorm", "ownLabel", "ownBadgeHTML", "ownPickHTML",
+            "ownNorm", "ownLabel", "ownSpaceId", "jcOwnPickHost",
             "ownFromPick", "curSpaceId",
             "所有空间都能用",  # Hughes 2026-12-17 批准内部术语换人话，scope 值不变
             "vault-f-space", "vault-import-space", "p35f-vault-space",
             "p35f-conn-space", "setAppOwnership", "app-own-",
-            "liveSetProviderOwnership", "-oauthSpace", "-mhSpace",
+            "liveSetProviderOwnership",
             "订阅归属空间", "改归属", "保存归属",
             "data-ownership-scope"):
         assert hook in INDEX, hook
@@ -147,7 +149,7 @@ globalThis.fetch = async (url, opts = {}) => {
 eval(fs.readFileSync(process.argv[2], "utf8"));
 const A = globalThis.JarvisAdapter;
 const out = {};
-const providers = await A.listProviders("space-a");
+const providers = (await A.loadModelHub("space-a")).providers;
 out.providerOwnership = providers[0].ownership;
 out.legacyOwnership = providers[1].ownership;
 await A.createProvider({ adapterType: "openai", displayName: "A",
@@ -182,7 +184,7 @@ out.calls = calls.filter(c => !c[1].includes("local-session"));
 console.log(JSON.stringify(out));
 """.replace("CANARY", CANARY), encoding="utf-8")
     r = subprocess.run(
-        ["node", str(harness), str(ROOT / "ui2-workbench" / "adapter.js")],
+        ["node", str(harness), str(_write_adapter(tmp_path))],
         capture_output=True, text=True, timeout=60)
     assert r.returncode == 0, r.stderr
     out = json.loads(r.stdout.strip().splitlines()[-1])
@@ -252,10 +254,12 @@ def test_connection_center_internal_reads_scoped_by_ownership(tmp_path):
     assert CANARY in (center.credential_for_bot("notion", "bot-x") or "")
     with pytest.raises(Exception):
         center.credential_for_bot("notion", "bot-x", space_id="space-b")
-    # sidecar 归属被改到他空间（不一致）：省略 space_id 也不再不限域
+    # B14 单权威：归属只在 DB 行，vault 不双写 sidecar；存量
+    # sidecar 被改到他空间不再否决 DB 已授权取用，跨 Space
+    # 仍由 DB 归属门拒绝（见下）。
+    assert vault.get_ownership("connctr/notion")["scope"] == "global_legacy"
     vault.set_ownership("connctr/notion", {"space_id": "space-b"})
-    with pytest.raises(Exception):
-        center.owner_access_token("notion")
+    assert center.owner_access_token("notion") == CANARY
     # 给定他 Space 直接不可见
     with pytest.raises(Exception):
         center.owner_access_token("notion", space_id="space-b")

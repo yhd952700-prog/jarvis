@@ -115,7 +115,7 @@ def _mk(store, name="烟测例程", schedule="* * * * *", **kwargs):
     ("每月 1 号 9 点", "0 9 1 * *"),
     ("每小时", "0 * * * *"),
     ("每 15 分钟", "*/15 * * * *"),
-    ("每分钟", "* * * * *"),
+    ("每分钟", "*/1 * * * *"),  # TS preset 规范形（Rakazo Interval 1）
     ("every day at 9am", "0 9 * * *"),
     ("every weekday at 8:30", "30 8 * * 1-5"),
     ("every Monday at 9am", "0 9 * * 1"),

@@ -1,5 +1,4 @@
 Jarvis · 贾维斯 —— 第三方软件许可声明（THIRD-PARTY-NOTICES）
-================================================================
 
 本文件随安装包分发，用于列明本产品随包使用的第三方软件、其许可证
 类型与许可证文本所在位置。
@@ -18,12 +17,12 @@ VersionInfo 后填写，不随包清单自动变化；第 7 节五家上游移�
 
 ## 1. 汇总
 
-- Python 第三方包：72 个（现算自本包 runtime/Lib/site-packages）。
+- Python 第三方包：73 个（现算自本包 runtime/Lib/site-packages）。
 - 运行时/内嵌组件：26 项（CPython、OpenSSL、libffi、SQLite、
   Tcl/Tk、Tix、MSVC、expat、zlib、libmpdec、Unicode、bzip2、liblzma、adodbapi、
   iconv、libxml2、libxslt 等）。本节按随包文件/DLL 逐项列示；审计脚本按逻辑
   组件归并计数，两者条目一一对应。
-- 前端 bundle 依赖：3 个（react 19.2.8、react-dom 19.2.8、scheduler 0.27.0，均 MIT）。
+- 前端 bundle 依赖：32 个（react 19.2.8、react-dom 19.2.8、scheduler 0.27.0、workbox-core/expiration/precaching/routing/strategies 7.4.1、monaco-editor 0.58.0、@xterm/xterm 6.0.0、@xterm/addon-fit 0.11.0、@xyflow/react 12.12.1、@tanstack/react-virtual 3.15.4、@tanstack/virtual-core 3.22.2、anser 2.4.0、react-markdown 10.1.0、remark-gfm 4.0.1、lowlight 3.3.0、hast-util-to-jsx-runtime 2.3.7、highlight.js 11.11.2、@tanstack/react-table 8.21.3、@fullcalendar/core/daygrid/list/react 6.1.15；文件预览懒加载 chunk 依赖 pdfjs-dist 6.5.438 Apache-2.0、read-excel-file 9.3.30 / papaparse 5.7.2 及传递依赖 fflate/saxen/unzipper-esm/worker-f 均 MIT，进入 ui2-workbench/assets/file-preview.js 按需加载；除 highlight.js 为 BSD-3-Clause 外均 MIT；Workbox 进入 ui2-workbench/sw.js，Monaco/xterm/React Flow/日志查看器/富文本为 ui2-workbench/assets/ 懒加载 chunk，打开对应面才加载，不进首屏）。
 - 限制性许可证筛查：顶层（Python 发行包）0 个；嵌入层（runtime/ 与 licenses/ 覆盖的二进制/子包）2 个 LGPL-2.1（adodbapi、iconv）。二者均已附 LGPL-2.1 全文，并给出源码与可重链接方案（见第 3.1 节）；构建脚本在顶层检出 AGPL/GPL/LGPL/SSPL/Elastic-2.0/BSL/OpenRAIL/CC-BY-NC 时直接中止。
 - 许可证文本随包情况：MIT/BSD/Apache 等包的全文在
   runtime/Lib/site-packages/*.dist-info/licenses/ 内；运行时二进制、静态链接
@@ -31,7 +30,7 @@ VersionInfo 后填写，不随包清单自动变化；第 7 节五家上游移�
   LGPL 组件（adodbapi / iconv）与前端 React 的全文在本目录 licenses/ 下。
 - 不在允许清单但属宽松许可：email-validator 为 Unlicense（非 copyleft）。
 - 上游移植模块：五家（Hermes / Paperclip / OpenClaw / Rakazo /
-  OpenMausBot）共 14 个模块，MIT / Apache-2.0，零新增依赖，
+  OpenMausBot）共 43 个模块，MIT / Apache-2.0，零新增依赖，
   见第 7 节；许可证与 NOTICE 全文在 src/integrations/<家>/ 下。
 
 ## 2. Python 第三方包清单
@@ -89,27 +88,26 @@ VersionInfo 后填写，不随包清单自动变化；第 7 节五家上游移�
 | 49 | pypdf | 7.0.1 | BSD-3-Clause | `pypdf-7.0.1.dist-info/licenses/LICENSE` | https://github.com/py-pdf/pypdf | 已验证 |
 | 50 | python-docx | 1.2.0 | MIT | `python_docx-1.2.0.dist-info/licenses/LICENSE` | https://github.com/python-openxml/python-docx | 已验证 |
 | 51 | python-dotenv | 1.2.4 | BSD-3-Clause | `python_dotenv-1.2.4.dist-info/licenses/LICENSE` | https://github.com/theskumar/python-dotenv | 已验证 |
-| 52 | python-multipart | 0.0.33 | Apache-2.0 | `python_multipart-0.0.33.dist-info/licenses/LICENSE.txt` | https://github.com/Kludex/python-multipart | 已验证 |
-| 53 | pywin32 | 312 | BSD-3-Clause（随包文本）；见第 5 节说明 | `pywin32-312.dist-info/licenses/adodbapi/license.txt`<br>`pywin32-312.dist-info/licenses/com/License.txt`<br>`pywin32-312.dist-info/licenses/com/win32comext/mapi/src/MAPIStubLibrary/LICENSE` 等 8 个 | https://github.com/mhammond/pywin32 | 已验证 |
-| 54 | PyYAML | 6.0.3 | MIT | `pyyaml-6.0.3.dist-info/licenses/LICENSE` | https://github.com/yaml/pyyaml | 已验证 |
-| 55 | requests | 2.34.2 | Apache-2.0 | `requests-2.34.2.dist-info/licenses/LICENSE`<br>`requests-2.34.2.dist-info/licenses/NOTICE` | https://github.com/psf/requests | 已验证 |
-| 56 | RestrictedPython | 9.0 | ZPL-2.1 | `restrictedpython-9.0.dist-info/licenses/LICENSE.txt` | https://github.com/zopefoundation/RestrictedPython | 已验证 |
-| 57 | rich | 15.0.0 | MIT | `rich-15.0.0.dist-info/licenses/LICENSE` | https://github.com/Textualize/rich | 已验证 |
-| 58 | sniffio | 1.3.1 | MIT OR Apache-2.0 | `sniffio-1.3.1.dist-info/LICENSE`<br>`sniffio-1.3.1.dist-info/LICENSE.APACHE2`<br>`sniffio-1.3.1.dist-info/LICENSE.MIT` | https://github.com/python-trio/sniffio | 已验证 |
-| 59 | SQLAlchemy | 2.1.8 | MIT | `sqlalchemy-2.1.8.dist-info/licenses/AUTHORS`<br>`sqlalchemy-2.1.8.dist-info/licenses/LICENSE` | https://www.sqlalchemy.org | 已验证 |
-| 60 | starlette | 1.10.0 | BSD-3-Clause | `starlette-1.10.0.dist-info/licenses/LICENSE.md` | https://github.com/Kludex/starlette | 已验证 |
-| 61 | taskiq | 0.13.0 | MIT | `taskiq-0.13.0.dist-info/licenses/LICENSE` | https://taskiq-python.github.io/ | 已验证 |
-| 62 | taskiq-dependencies | 1.5.7 | 见随包文本 | `taskiq_dependencies-1.5.7.dist-info/LICENSE` | （元数据未提供） | 已验证 |
-| 63 | tenacity | 9.1.4 | Apache 2.0 | `tenacity-9.1.4.dist-info/licenses/LICENSE` | https://github.com/jd/tenacity | 已验证 |
-| 64 | truststore | 0.10.5 | MIT | `truststore-0.10.5.dist-info/licenses/LICENSE` | https://github.com/sethmlarson/truststore | 已验证 |
-| 65 | typing-inspection | 0.4.5 | MIT | `typing_inspection-0.4.5.dist-info/licenses/LICENSE` | https://github.com/pydantic/typing-inspection | 已验证 |
-| 66 | typing_extensions | 4.16.0 | PSF-2.0 | `typing_extensions-4.16.0.dist-info/licenses/LICENSE` | https://github.com/python/typing_extensions | 已验证 |
-| 67 | urllib3 | 2.8.0 | MIT | `urllib3-2.8.0.dist-info/licenses/LICENSE.txt` | https://urllib3.readthedocs.io | 已验证 |
-| 68 | uvicorn | 0.54.0 | BSD-3-Clause | `uvicorn-0.54.0.dist-info/licenses/LICENSE.md` | https://uvicorn.dev/ | 已验证 |
-| 69 | watchfiles | 1.3.0 | MIT | `watchfiles-1.3.0.dist-info/licenses/LICENSE` | https://github.com/samuelcolvin/watchfiles | 已验证 |
-| 70 | websockets | 17.4 | BSD-3-Clause | `websockets-17.4.dist-info/licenses/LICENSE` | https://github.com/python-websockets/websockets | 已验证 |
-| 71 | yarl | 1.25.1 | Apache-2.0 | `yarl-1.25.1.dist-info/licenses/LICENSE`<br>`yarl-1.25.1.dist-info/licenses/NOTICE` | https://matrix.to/#/#aio-libs:matrix.org | 已验证 |
-| 72 | zstandard | 0.25.0 | BSD-3-Clause | `zstandard-0.25.0.dist-info/licenses/LICENSE` | https://github.com/indygreg/python-zstandard | 已验证 |
+| 52 | python-frontmatter | 1.3.0 | MIT | `python_frontmatter-1.3.0.dist-info/licenses/LICENSE` | https://github.com/eyeseast/python-frontmatter | 已验证 |
+| 53 | python-multipart | 0.0.33 | Apache-2.0 | `python_multipart-0.0.33.dist-info/licenses/LICENSE.txt` | https://github.com/Kludex/python-multipart | 已验证 |
+| 54 | pywin32 | 312 | BSD-3-Clause（随包文本）；见第 5 节说明 | `pywin32-312.dist-info/licenses/adodbapi/license.txt`<br>`pywin32-312.dist-info/licenses/com/License.txt`<br>`pywin32-312.dist-info/licenses/com/win32comext/mapi/src/MAPIStubLibrary/LICENSE` 等 8 个 | https://github.com/mhammond/pywin32 | 已验证 |
+| 55 | PyYAML | 6.0.3 | MIT | `pyyaml-6.0.3.dist-info/licenses/LICENSE` | https://github.com/yaml/pyyaml | 已验证 |
+| 56 | requests | 2.34.2 | Apache-2.0 | `requests-2.34.2.dist-info/licenses/LICENSE`<br>`requests-2.34.2.dist-info/licenses/NOTICE` | https://github.com/psf/requests | 已验证 |
+| 57 | RestrictedPython | 9.0 | ZPL-2.1 | `restrictedpython-9.0.dist-info/licenses/LICENSE.txt` | https://github.com/zopefoundation/RestrictedPython | 已验证 |
+| 58 | rich | 15.0.0 | MIT | `rich-15.0.0.dist-info/licenses/LICENSE` | https://github.com/Textualize/rich | 已验证 |
+| 59 | sniffio | 1.3.1 | MIT OR Apache-2.0 | `sniffio-1.3.1.dist-info/LICENSE`<br>`sniffio-1.3.1.dist-info/LICENSE.APACHE2`<br>`sniffio-1.3.1.dist-info/LICENSE.MIT` | https://github.com/python-trio/sniffio | 已验证 |
+| 60 | SQLAlchemy | 2.1.8 | MIT | `sqlalchemy-2.1.8.dist-info/licenses/AUTHORS`<br>`sqlalchemy-2.1.8.dist-info/licenses/LICENSE` | https://www.sqlalchemy.org | 已验证 |
+| 61 | starlette | 1.10.0 | BSD-3-Clause | `starlette-1.10.0.dist-info/licenses/LICENSE.md` | https://github.com/Kludex/starlette | 已验证 |
+| 62 | tenacity | 9.1.4 | Apache 2.0 | `tenacity-9.1.4.dist-info/licenses/LICENSE` | https://github.com/jd/tenacity | 已验证 |
+| 63 | truststore | 0.10.5 | MIT | `truststore-0.10.5.dist-info/licenses/LICENSE` | https://github.com/sethmlarson/truststore | 已验证 |
+| 64 | typing-inspection | 0.4.5 | MIT | `typing_inspection-0.4.5.dist-info/licenses/LICENSE` | https://github.com/pydantic/typing-inspection | 已验证 |
+| 65 | typing_extensions | 4.16.0 | PSF-2.0 | `typing_extensions-4.16.0.dist-info/licenses/LICENSE` | https://github.com/python/typing_extensions | 已验证 |
+| 66 | urllib3 | 2.8.0 | MIT | `urllib3-2.8.0.dist-info/licenses/LICENSE.txt` | https://urllib3.readthedocs.io | 已验证 |
+| 67 | uvicorn | 0.54.0 | BSD-3-Clause | `uvicorn-0.54.0.dist-info/licenses/LICENSE.md` | https://uvicorn.dev/ | 已验证 |
+| 68 | watchfiles | 1.3.0 | MIT | `watchfiles-1.3.0.dist-info/licenses/LICENSE` | https://github.com/samuelcolvin/watchfiles | 已验证 |
+| 69 | websockets | 17.4 | BSD-3-Clause | `websockets-17.4.dist-info/licenses/LICENSE` | https://github.com/python-websockets/websockets | 已验证 |
+| 70 | yarl | 1.25.1 | Apache-2.0 | `yarl-1.25.1.dist-info/licenses/LICENSE`<br>`yarl-1.25.1.dist-info/licenses/NOTICE` | https://matrix.to/#/#aio-libs:matrix.org | 已验证 |
+| 71 | zstandard | 0.25.0 | BSD-3-Clause | `zstandard-0.25.0.dist-info/licenses/LICENSE` | https://github.com/indygreg/python-zstandard | 已验证 |
 
 > `许可证文本随包位置` 相对于安装目录 runtime/Lib/site-packages/。
 > 正式发布时不要删除这些 *.dist-info/licenses/ 目录。
@@ -219,8 +217,37 @@ VersionInfo 后填写，不随包清单自动变化；第 7 节五家上游移�
 | 1 | react | 19.2.8 | MIT（Copyright (c) Meta Platforms, Inc. and affiliates.） | licenses/React-MIT.txt | https://github.com/facebook/react |
 | 2 | react-dom | 19.2.8 | MIT（同上） | licenses/React-MIT.txt | https://github.com/facebook/react |
 | 3 | scheduler | 0.27.0 | MIT（同上，React 传递依赖） | licenses/React-MIT.txt | https://github.com/facebook/react/tree/main/packages/scheduler |
+| 4 | workbox-core | 7.4.1 | MIT（Copyright 2018 Google LLC） | licenses/Workbox-MIT.txt | https://github.com/GoogleChrome/workbox |
+| 5 | workbox-expiration | 7.4.1 | MIT（同上） | licenses/Workbox-MIT.txt | https://github.com/GoogleChrome/workbox |
+| 6 | workbox-precaching | 7.4.1 | MIT（同上） | licenses/Workbox-MIT.txt | https://github.com/GoogleChrome/workbox |
+| 7 | workbox-routing | 7.4.1 | MIT（同上） | licenses/Workbox-MIT.txt | https://github.com/GoogleChrome/workbox |
+| 8 | workbox-strategies | 7.4.1 | MIT（同上） | licenses/Workbox-MIT.txt | https://github.com/GoogleChrome/workbox |
+| 26 | pdfjs-dist | 6.5.438 | Apache-2.0（PDF 预览渲染（懒加载 chunk file-preview.js + worker 资产）） | licenses/Pdfjs-Apache-2.0.txt | https://github.com/mozilla/pdf.js |
+| 27 | read-excel-file | 9.3.30 | MIT（.xlsx 表格预览解析（懒加载 chunk）） | licenses/ReadExcelFile-MIT.txt | https://gitlab.com/catamphetamine/read-excel-file |
+| 28 | papaparse | 5.7.2 | MIT（.csv 表格预览解析（懒加载 chunk）） | licenses/PapaParse-MIT.txt | https://github.com/mholt/PapaParse |
+| 29 | fflate | 0.8.4 | MIT（read-excel-file 传递依赖（解压）） | licenses/Fflate-MIT.txt | https://github.com/101arrowz/fflate |
+| 30 | saxen | 12.1.0 | MIT（read-excel-file 传递依赖（XML 解析）） | licenses/Saxen-MIT.txt | https://github.com/NiklasPor/saxen |
+| 31 | unzipper-esm | 0.13.3 | MIT（read-excel-file 传递依赖（解压）） | licenses/UnzipperEsm-MIT.txt | https://github.com/ZJONSSON/node-unzipper |
+| 32 | worker-f | 0.1.26 | MIT（read-excel-file 传递依赖） | licenses/WorkerF-MIT.txt | https://gitlab.com/catamphetamine/worker-f |
+| 9 | monaco-editor | 0.58.0 | MIT（Copyright (c) 2016 - present Microsoft Corporation） | licenses/Monaco-MIT.txt | https://github.com/microsoft/monaco-editor |
+| 10 | @xterm/xterm | 6.0.0 | MIT（Copyright (c) 2017-2019 The xterm.js authors 等） | licenses/Xterm-MIT.txt | https://github.com/xtermjs/xterm.js |
+| 11 | @xterm/addon-fit | 0.11.0 | MIT（同上） | licenses/Xterm-MIT.txt | https://github.com/xtermjs/xterm.js/tree/master/addons/addon-fit |
+| 12 | @xyflow/react | 12.12.1 | MIT（xyflow） | licenses/ReactFlow-MIT.txt | https://github.com/xyflow/xyflow |
+| 13 | @tanstack/react-virtual | 3.15.4 | MIT（Copyright (c) 2021-present Tanner Linsley） | licenses/TanStackVirtual-MIT.txt | https://github.com/TanStack/virtual |
+| 14 | @tanstack/virtual-core | 3.22.2 | MIT（同上） | licenses/TanStackVirtual-MIT.txt | https://github.com/TanStack/virtual |
+| 15 | anser | 2.4.0 | MIT（Copyright (c) 2012-26 Ionică Bizău） | licenses/Anser-MIT.txt | https://github.com/IonicaBizau/anser |
+| 16 | react-markdown | 10.1.0 | MIT | licenses/ReactMarkdown-MIT.txt | https://github.com/remarkjs/react-markdown |
+| 17 | remark-gfm | 4.0.1 | MIT | licenses/RemarkGfm-MIT.txt | https://github.com/remarkjs/remark-gfm |
+| 18 | lowlight | 3.3.0 | MIT | licenses/Lowlight-MIT.txt | https://github.com/wooorm/lowlight |
+| 19 | hast-util-to-jsx-runtime | 2.3.7 | MIT | licenses/HastUtilToJsxRuntime-MIT.txt | https://github.com/syntax-tree/hast-util-to-jsx-runtime |
+| 20 | highlight.js | 11.11.2 | BSD-3-Clause | licenses/HighlightJs-BSD-3-Clause.txt | https://github.com/highlightjs/highlight.js |
+| 21 | @tanstack/react-table | 8.21.3 | MIT | licenses/TanStackTable-MIT.txt | https://github.com/TanStack/table |
+| 22 | @fullcalendar/core | 6.1.15 | MIT | licenses/FullCalendar-MIT.txt | https://github.com/fullcalendar/fullcalendar |
+| 23 | @fullcalendar/daygrid | 6.1.15 | MIT | licenses/FullCalendar-MIT.txt | https://github.com/fullcalendar/fullcalendar |
+| 24 | @fullcalendar/list | 6.1.15 | MIT | licenses/FullCalendar-MIT.txt | https://github.com/fullcalendar/fullcalendar |
+| 25 | @fullcalendar/react | 6.1.15 | MIT | licenses/FullCalendar-MIT.txt | https://github.com/fullcalendar/fullcalendar |
 
-devDependencies（vite、vitest、typescript 等）不进入浏览器产物，不在本清单。
+devDependencies（vite、vitest、typescript 等）不进入浏览器产物，不在本清单；Workbox 虽声明为 devDependencies，其代码进入 ui2-workbench/sw.js 产物，故列入上表。
 console/ 内的图标与 CSS 为自有资源，未检出第三方字体或 @font-face。
 
 ## 5. 特别说明与口径
@@ -272,6 +299,13 @@ console/ 内的图标与 CSS 为自有资源，未检出第三方字体或 @font
 - licenses/Tcl-Tk-license.terms     Tcl/Tk License
 - licenses/Microsoft-VC-Runtime.txt MSVC 可再发行组件声明
 - licenses/React-MIT.txt            React / ReactDOM / Scheduler MIT
+- licenses/Workbox-MIT.txt          Workbox MIT（Copyright 2018 Google LLC）
+- licenses/Monaco-MIT.txt           Monaco Editor MIT（Microsoft）
+- licenses/ReactMarkdown-MIT.txt    react-markdown MIT
+- licenses/RemarkGfm-MIT.txt        remark-gfm MIT
+- licenses/Lowlight-MIT.txt         lowlight MIT
+- licenses/HastUtilToJsxRuntime-MIT.txt hast-util-to-jsx-runtime MIT
+- licenses/HighlightJs-BSD-3-Clause.txt highlight.js BSD-3-Clause
 - licenses/pywin32-BSD-3-Clause.txt pywin32 随包 BSD-3-Clause 文本
 - licenses/expat-MIT.txt            libexpat（pyexpat.pyd）MIT
 - licenses/zlib-License.txt         zlib（CPython 与 lxml 内置）Zlib
@@ -288,11 +322,11 @@ console/ 内的图标与 CSS 为自有资源，未检出第三方字体或 @font
 ## 7. 上游移植模块（F 线五家：Hermes / Paperclip / OpenClaw / Rakazo / OpenMausBot）
 
 本产品源码内含五家开源上游的行为/设计移植与代码级重写模块（TypeScript
-→ Python 或行为重实现；无上游代码逐字复制、无上游代码被执行、零新增
-依赖）。本节为模板手工章节（与第 3 节运行时组件同口径，不随包清单自动
+→ Python 或行为重实现；Hermes Python 件含直移植并保留 MIT 声明；
+零新增依赖）。本节为模板手工章节（与第 3 节运行时组件同口径，不随包清单自动
 变化），随构建生成一并输出；每家的完整登记（上游路径、修改记录、商标
 说明）在对应包的 THIRD_PARTY_NOTICES.md 与 SBOM-<家>.json，根级
-CycloneDX SBOM（docs/compliance/sbom-cyclonedx.json）含 14 个移植模块
+CycloneDX SBOM（docs/compliance/sbom-cyclonedx.json）含 45 个移植模块
 组件（由 scripts/generate_sbom.py 读取五家 SBOM 登记生成）。五家名称
 仅用于来源署名，不作本产品品牌，与各上游无隶属或背书关系。
 
@@ -306,15 +340,36 @@ CycloneDX SBOM（docs/compliance/sbom-cyclonedx.json）含 14 个移植模块
   的 Google Cloud OAuth Client ID，本产品未使用）。
 - 移植模块：bounded_memory.py（上游 tools/memory_tool.py、
   tools/memory_tool_store.py）、skill_draft.py（上游
-  tools/skill_manager_tool.py）、text_sanitize.py（上游 utils/text.py）。
-- 接线状态：text_sanitize 已接 bot 终端子进程输出
-  （JARVIS_HERMES_TEXT_SANITIZE_ENABLED，默认关，fail-open）；
-  bounded_memory 仅内容扫描以 advisory 形式接账号记忆写/改响应
-  （JARVIS_HERMES_MEMORY_ENABLED，默认关），存储本体未接线；
-  skill_draft 风险扫描接技能安装预览
-  （JARVIS_HERMES_SKILL_DRAFT_ENABLED，默认关，advisory），另其
-  格式解析+扫描用于技能草稿链校验（JARVIS_SKILL_DRAFT_CHAIN_ENABLED
-  默认开）与 POST /learn/drafts 前置解析；草稿创建/审批辅助函数未接线。
+  tools/skill_manager_tool.py）、text_sanitize.py（上游 utils/text.py）、
+  arg_coercion.py（上游 tools/arg_coercion.py）、
+  provider_normalization.py（src/model_gateway/，上游
+  agent/provider_registry.py；后端五家分片 C，Provider 归一唯一权威）、
+  runtime_scope.py（src/ai/，上游 hermes_scope.py；后端五家二批分片 A，
+  Space 作用域绑定唯一权威）、runtime_self_protection.py（src/ai/，上游
+  agent/runtime_self_protection.py；审批地板，删自身运行时永不可批准）、
+  delegation_registry.py（src/ai/，上游 agent/subagents/registry.py；
+  后端五家三批分片 C，委派登记唯一面，跨 Space/环/超深 fail-closed）。
+  computer/terminal/（src/computer/terminal/，上游 terminal_backends
+  本地面 + approval/detection 23 件直移植；后端五家三批分片 A，Terminal
+  唯一权威，云/docker/ssh/sudo 注入/cua-driver 不启用；件名
+  detection/patterns.py、risk.py、local.py、service.py、env_policy.py、
+  workspace.py、process_registry.py、credential_files.py、
+  path_utils.py）。
+  session_lifecycle.py（上游 agent/runtime_session_lifecycle.py、
+  agent/runtime_session_store.py、agent/session_persistence.py；
+  核心融合三批分片 D，Hermes 会话生命周期模型落 chat_sessions
+  唯一权威，Space 写一次绑定、已结束会话拒发）。
+- 接线状态（核心融合 2026-12-19，三 flag 默认开、显式 0/false/no/off
+  回滚）：text_sanitize 接 bot 终端子进程输出与桌面网关失败证据行
+  （fail-open）；bounded_memory 为记忆 kernel 的有界精选层（Space
+  隔离、唯一持久化），内容扫描以 advisory 形式接账号记忆写/改响应，
+  聊天召回注入有界渲染；skill_draft 风险扫描接技能安装预览
+  （advisory），格式解析+扫描用于技能草稿链校验
+  （JARVIS_SKILL_DRAFT_CHAIN_ENABLED 默认开）与 POST /learn/drafts
+  前置解析；arg_coercion 在权限/审批闸之前修复工具参数类型，
+  注册表执行前幂等复核；provider_normalization 默认生效于
+  providers/registry、provider_adapter 与 cost_optimizer（未知
+  provider id 与未定价 fail-closed，凭证引用不透明脱敏）。
 - 完整登记：src/integrations/hermes/THIRD_PARTY_NOTICES.md、
   src/integrations/hermes/SBOM-hermes.json。
 
@@ -331,9 +386,9 @@ CycloneDX SBOM（docs/compliance/sbom-cyclonedx.json）含 14 个移植模块
   （上游 packages/shared/src/account-handle.ts）。
 - 接线状态：account_handle 已接 Model Hub 账号处理（advisory 公开
   handle + 插入守卫，JARVIS_PAPERCLIP_ACCOUNT_HANDLE_ENABLED，
-  默认关，fail-open）；budget_policy 未接线
-  （JARVIS_PAPERCLIP_BUDGET_ENABLED，默认关；只读计量，hard_stop
-  只报告不强制）。
+  默认开，fail-open）；budget_policy 为软预算唯一评估引擎
+  （JARVIS_PAPERCLIP_BUDGET_ENABLED，默认开；真软提醒 + 超限真建
+  审批待办，hard_stop 恒不强制、无硬性预算上限、不拦截工作）。
 - 完整登记：src/integrations/paperclip/THIRD_PARTY_NOTICES.md、
   src/integrations/paperclip/SBOM-paperclip.json。
 
@@ -347,14 +402,18 @@ CycloneDX SBOM（docs/compliance/sbom-cyclonedx.json）含 14 个移植模块
   第三方代码，本产品未包含其中任何代码；若将来再分发并入上游
   代码，须逐项复核并保留该文件。
 - 移植模块：channel_envelope.py（多渠道收发抽象/会话路由设计
-  移植）、balanced_json.py（上游
-  packages/normalization-core/src/balanced-json.ts）、
-  utf16_slice.py（上游 packages/normalization-core/src/utf16-slice.ts）。
-- 接线状态：balanced_json 已接 planner LLM 输出解析
-  （JARVIS_OPENCLAW_BALANCED_JSON_ENABLED，默认关，fail-open 回
-  正则路径）；channel_envelope（JARVIS_OPENCLAW_CHANNEL_ENABLED，
-  默认关）与 utf16_slice（JARVIS_OPENCLAW_UTF16_SLICE_ENABLED，
-  默认关）未接线，无真实渠道连接。
+  移植）、utf16_slice.py（上游
+  packages/normalization-core/src/utf16-slice.ts）、
+  src/computer/sandbox_policy.py（上游 src/agents/sandbox/
+  bind-spec/mount-plan/validate-sandbox-security/sanitize-env-vars
+  纯算法 Python 重写，沙箱唯一校验层，默认生效）。
+- 接线状态：channel_envelope（JARVIS_OPENCLAW_CHANNEL_ENABLED）
+  已接渠道入站去重、utf16_slice
+  （JARVIS_OPENCLAW_UTF16_SLICE_ENABLED）已接渠道出站截断，
+  两 flag 默认开、显式 0/false/no/off 回滚，无真实渠道连接。
+  balanced_json 已于 2026-12-19 后端融合十一批分片D 删除（唯一
+  消费方 planner/parser 此前已删，生产 JSON 提取唯一权威为
+  src/ai/llm_support.parse_json_payload）。
 - 完整登记：src/integrations/openclaw/THIRD_PARTY_NOTICES.md、
   src/integrations/openclaw/SBOM-openclaw.json。
 
@@ -371,8 +430,17 @@ CycloneDX SBOM（docs/compliance/sbom-cyclonedx.json）含 14 个移植模块
 - 移植模块：layout_ratios.py（三区布局比例设计移植）、
   email_typo.py（上游 packages/core/src/account/email-typo.ts）、
   organization_domains.py（上游
-  packages/core/src/account/organization-domains.ts）。
-- 接线状态：email_typo 与 organization_domains 已接公司成员邮箱/
+  packages/core/src/account/organization-domains.ts）、
+  message_pages.py（聊天历史分页）、computer_status.py（Bot 电脑
+  状态）、src/computer/lease.py（ComputerLease 唯一登记 SQLite
+  状态真相，本机桌面逐 Space 默认关）、sidecar/（唯一双引擎
+  Node sidecar：Rakazo lease/recovery/idle-wake TS 真移植运行，
+  转移唯一权威；Python 转移表已删，sidecar 不可用 fail-closed；
+  唯一监督器 src/dual_engine/supervisor.py，HMAC loopback IPC；
+  第二 stdio sidecar 已删并收敛；computer.lifecycle/approval.face 与 computer.lease/approval.validate/system.* 同进程，lifecycle/screen-lease/approval-dispatch 并集）。
+- 接线状态：message_pages 已接 GET /v1/chat/history 分页，
+  computer_status 已接 GET /v1/desktop-control/bots/{id}/computer
+  状态（默认生效）；email_typo 与 organization_domains 已接公司成员邮箱/
   允许域名校验端点（经 src/company_space/email_policy.py，
   JARVIS_RAKAZO_EMAIL_TYPO_ENABLED /
   JARVIS_RAKAZO_ORGANIZATION_DOMAINS_ENABLED 默认开、显式可关，
@@ -399,8 +467,17 @@ CycloneDX SBOM（docs/compliance/sbom-cyclonedx.json）含 14 个移植模块
   修改文件已在模块 docstring 标明修改（Apache-2.0 第 4(b) 条）。
 - 移植模块：creation_draft.py（一句话创建草稿设计移植）、
   adaptive_poll.py（上游 src/lib/adaptive-poll.ts）、
-  admin_scope.py（上游 src/lib/admin-scope.ts）。
-- 接线状态：creation_draft 已接工作台 Bot 创建草稿/确认/丢弃
+  admin_scope.py（上游 src/lib/admin-scope.ts）、activity.py（Bot
+  活动注入）、Event Bus 流核心（src/kernels/event/__init__.py +
+  src/gateway/events.py，上游 server/host/event-stream-cursor.ts、
+  server/sse-fanout.ts、server/harness/bus.ts、
+  server/routes/event-feed.ts；后端五家分片 B，默认生效）、
+  sidecar/src/approval/（唯一双引擎 Node sidecar 审批面：
+  computer-asks/safety-floor TS 真移植运行，permission-command
+  唯一副本 sidecar/src/security/，approval-dispatch 路由并集；enterprise/ 与 license-* 未读未移植）。
+- 接线状态：activity 已接工作台 Bot 活动注入，Event Bus 流核心
+  已接 /v1/events/stream SSE 与前端 eventStream 消费（默认生效，
+  Space 绑定 fail-closed）；creation_draft 已接工作台 Bot 创建草稿/确认/丢弃
   端点（JARVIS_OPENMAUSBOT_CREATION_DRAFT_ENABLED，默认开）；
   adaptive_poll 已接预览服务空闲 watchdog
   （JARVIS_OPENMAUSBOT_ADAPTIVE_POLL_ENABLED，默认开，显式关
@@ -408,3 +485,1811 @@ CycloneDX SBOM（docs/compliance/sbom-cyclonedx.json）含 14 个移植模块
   （JARVIS_OPENMAUSBOT_ADMIN_SCOPE_ENABLED，默认关）。
 - 完整登记：src/integrations/openmausbot/THIRD_PARTY_NOTICES.md、
   src/integrations/openmausbot/SBOM-openmausbot.json。
+
+## 8. 双引擎（Node sidecar）随包组件
+
+JARVIS 双引擎随安装包分发 Node sidecar（无状态执行运行时，Python
+为唯一账本/审批权威）。登记真相源：compliance/DUAL-ENGINE-SBOM.json
+（status: bundled）+ packaging/dual-engine-manifest.json（钉版清单）；
+总 SBOM 组件由 scripts/generate_sbom.py dual_engine_components 同源
+生成（docs/compliance/sbom-cyclonedx.json），union 不重复登记
+（CPython 已由 native 组件登记）。
+
+- Node.js 24.24.0（钉版，满足 Rakazo ^24.24 / OpenClaw >=24.16<25 /
+  Paperclip >=24.11）— MIT License。随包路径 runtime-node/node.exe，
+  官方 LICENSE 全文随包于 runtime-node/LICENSE（含其捆绑依赖
+  OpenSSL/V8/ICU 等各自许可，以该 LICENSE 全文为准）。来源：
+  https://nodejs.org/dist/v24.24.0/ 。官方 SHA256（SHASUMS256.txt
+  实核）：win-x64/node.exe
+  48d1892809ac34d21aed7b21b3fbf6d6a4273b34a6637215e02f2d8fcefcb38e；
+  登记于 packaging/dual-engine-manifest.json node.official_sha256 与
+  compliance/DUAL-ENGINE-SBOM.json。构建时 stage_payload 校验暂存
+  node.exe 哈希与官方登记一致且 --version 恰为 24.24.0（可执行时），
+  缺失/不符中止出包；运行期 supervisor 捆绑 node 恰钉版 fail-closed，
+  不回落系统 Node。本机开发机
+  实测 v24.22.1，钉版 24.24.0 已另行实装于开发机 tools 目录供测试真跑，系统版差距登记于 manifest node.local_gap。
+- jarvis-node-sidecar 1.0.0 — JARVIS 自有组件，零 npm 第三方依赖；
+  随包路径 sidecar/（入口 sidecar/src/server.ts），归属声明见
+  sidecar/NOTICE.md。
+- jarvis-go-engine 1.0.0 — JARVIS 自有 Go 引擎（go-engine/，
+  仅 Go 标准库，BSD-3-Clause 静态链入）；随包路径
+  go-engine/bin/jarvis-go-engine.exe（CI 按 go-engine/go.mod
+  编译 win-amd64，stage PE 形态门 + Windows engine.hello 冒烟）。
+- Rakazo dual-engine computer recovery — Apache License 2.0，commit
+  1cf4ae3349e602973d8212eb30edb941a26698b3，适配于
+  sidecar/src/computer-recovery.ts（上游
+  packages/adapters/src/computers/）；许可证/NOTICE 文本：
+  src/integrations/rakazo/LICENSE.txt、
+  src/integrations/rakazo/NOTICE.txt（Grok Bot 导入适配的 NOTICE
+  链连带保留）。
+- OpenMausBot dual-engine permission command — Apache License 2.0，
+  commit a6a2b8b4fdf373ea6032f90d59f5c62b00feaa11，适配于
+  sidecar/src/security/permission-command.ts 与
+  src/dual_engine/gate.py；enterprise/ 与 license-* 商业授权代码
+  未读、未用、未包含。许可证文本：
+  src/integrations/openmausbot/LICENSE.txt。
+- OpenClaw dual-engine bind spec / tool policy — MIT License，commit
+  66c4daa2e1182e05f4b58a4629e603a9e7b3ce5b，适配于
+  sidecar/src/security/bind-spec.ts、
+  sidecar/src/security/sanitize-env-vars.ts 与
+  src/dual_engine/gate.py。许可证文本：
+  src/integrations/openclaw/LICENSE.txt。
+- Hermes Agent dual-engine command hardline / detection — MIT
+  License，commit f475d8c5e7f7a21dfeaa53317d5c4215e6bcc785，适配于
+  sidecar/src/security/command-hardline.ts 与
+  src/dual_engine/gate.py。许可证文本：
+  src/integrations/hermes/LICENSE.txt。
+- OpenMausBot dual-engine skill package plan — Apache License 2.0，
+  commit a6a2b8b4fdf373ea6032f90d59f5c62b00feaa11，移植于
+  sidecar/src/skill-package-plan.ts（上游
+  electron/skill-folder-plan.mjs，目录级根 LICENSE Apache-2.0、
+  LICENSING.md 明示 enterprise/ 之外 Apache-2.0，enterprise/
+  未读未用）；技能包安装计划判定（路径规范化/后缀白名单/
+  Windows 保留名/条目与字节上限/重复冲突）自 Python
+  skill_install.py 移入本核（Python 适配
+  src/dual_engine/skill_package.py），Python 判定已删、核心
+  不可用 fail-closed 503 不伪造计划。许可证/NOTICE 文本：
+  src/integrations/openmausbot/LICENSE.txt、
+  src/integrations/openmausbot/NOTICE.txt。
+- Paperclip dual-engine workflow definition — MIT License，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，校验器形态移植于
+  sidecar/src/workflow-definition.ts（上游
+  packages/shared/src/validators/*，根 LICENSE MIT，无
+  enterprise/ee 路径）；工作流定义规范化/图校验判定自 Python
+  definition.py 移入本核（Python 适配
+  src/dual_engine/workflow_definition.py），Python 判定已删、核心
+  不可用 fail-closed 503 不伪造定义。许可证文本：
+  src/integrations/paperclip/LICENSE.txt。
+- Rakazo dual-engine natural schedule — Apache License 2.0，commit
+  1cf4ae3349e602973d8212eb30edb941a26698b3，判定形态移植于
+  sidecar/src/natural-schedule.ts（上游
+  packages/core/src/routines/schedule.ts，目录级
+  packages/core/package.json license=Apache-2.0、根
+  LICENSE/NOTICE，无 enterprise/ee 路径）；自然语言时间判定
+  （中英型别/时段词/周几列表/每月/周末/每小时 X 分）自 Python
+  natural_schedule.py 移入本核（Python 适配
+  src/dual_engine/natural_schedule.py，preset cron 构造复用
+  routines-schedule.ts cronFromPreset），Python 判定含
+  _fields_cron 绕过已删、核心不可用 fail-closed 503 不伪造
+  cron。许可证/NOTICE 文本：
+  src/integrations/rakazo/LICENSE.txt、
+  src/integrations/rakazo/NOTICE.txt。
+- Rakazo dual-engine reminder time — Apache License 2.0，commit
+  1cf4ae3349e602973d8212eb30edb941a26698b3，判定形态移植于
+  sidecar/src/reminder-time.ts（上游
+  packages/core/src/routines/schedule.ts，目录级根 package.json
+  license=Apache-2.0、根 LICENSE/NOTICE，无 enterprise/ee
+  路径）；提醒自然语言时间判定（相对延迟/每天/每周/绝对日期/
+  时段词/中文数字/提前量/反问文案）自 Python reminder_time.py
+  移入本核（Python 适配 src/dual_engine/reminder_time.py，墙钟
+  换算复用 routines-schedule.ts wallTime/instantOfWallTime，
+  DST gap 落 gap 末端为登记偏差），Python 判定已删、核心不可用
+  fail-closed 503 不伪造时间。许可证/NOTICE 文本：
+  src/integrations/rakazo/LICENSE.txt、
+  src/integrations/rakazo/NOTICE.txt。
+- Paperclip dual-engine bot patrol — MIT License，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，判定形态移植于
+  sidecar/src/bot-patrol.ts（上游
+  packages/db/src/schema/heartbeat_run_watchdog_decisions.ts 与
+  doc/TASK-WATCHDOG.md，目录级 packages/db、packages/shared
+  package.json license=MIT、根 LICENSE MIT，无上游根 NOTICE，
+  无 enterprise/ee 路径）；Bot 停摆判定（protected/terminal/
+  ok/stalled+进度快照指纹）与拉起护栏判定（窗口上限/试用期
+  从严/升级通报窗口/指数退避）自 Python bot_patrol.py 移入
+  本核（Python 适配 src/dual_engine/bot_patrol.py，落盘状态/
+  泵/审计/通报留 Python；快照指纹逐字复刻 Python json+sha256
+  口径保落盘兼容），Python 判定已删、核心不可用 fail-closed
+  不拉起不伪造判定。许可证文本：
+  src/integrations/paperclip/LICENSE.txt。
+- Paperclip dual-engine audit reconcile — MIT License，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，判定形态移植于
+  sidecar/src/audit-reconcile.ts（上游
+  packages/shared/src/validators/approval.ts 与
+  packages/db/src/schema/approvals.ts，目录级 packages/shared、
+  packages/db package.json license=MIT、根 LICENSE MIT，无上游根
+  NOTICE，无 enterprise/ee 路径）；审批-审计对账缺口分类判定
+  （missing/duplicate/mismatch/orphan decided、missing
+  expired/requested/card_created、链完整性/覆盖缺口、严重度/
+  文案/totals/counts）自 Python audit_reconciliation.py 移入
+  本核（Python 适配 src/dual_engine/audit_reconcile.py，store
+  查询/事件匹配/链校验执行/报告落盘留 Python；全局夜间对账走
+  global_legacy 桶），Python 判定已删、核心不可用 fail-closed
+  夜间作业抛错重试不伪造零缺口报告。许可证文本：
+  src/integrations/paperclip/LICENSE.txt。
+- Hermes dual-engine data retention — MIT License，commit
+  f475d8c5e7f7a21dfeaa53317d5c4215e6bcc785，判定形态移植于
+  sidecar/src/data-retention.ts（上游 tools/memory_tool.py 与
+  tools/memory_tool_store.py，目录级根 LICENSE MIT 覆盖
+  tools/，无上游根 NOTICE，无 enterprise/ee 路径）；保留判定
+  （环境配置校验与报错文案、四类 cutoff、简报文件/runs 过期
+  分类）自 Python data_retention.py 移入本核（Python 适配
+  src/dual_engine/data_retention.py，环境/路径形状提取、SQLite
+  删除、文件删除与每日排程留 Python；全局每日清理走
+  global_legacy 桶），Python 判定已删、核心不可用 fail-closed
+  每日作业抛错重试一条不删不伪造判定。许可证文本：
+  src/integrations/hermes/LICENSE.txt。
+- Paperclip dual-engine knowledge abstention — MIT License，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，判定形态移植于
+  sidecar/src/knowledge-abstention.ts（上游
+  packages/shared/src/validators/*，目录级 packages/shared
+  package.json license=MIT、根 LICENSE MIT，无上游根 NOTICE，
+  无 enterprise/ee 路径）；知识相关性弃答判定（校准档案/声明
+  完整性/env 阈值解析/地板/文档间隙/强匹配/词法救援/退化
+  向量/原因与校准元数据）自 Python knowledge/abstention.py
+  移入本核（Python 适配 src/dual_engine/knowledge_abstention.py，
+  env 形状提取/嵌入/检索/命中组装留 Python，chunk 内容不进
+  IPC；绑定 Space 或 global_legacy 桶），Python 判定已删、
+  核心不可用 fail-closed 检索抛错不伪造判定。许可证文本：
+  src/integrations/paperclip/LICENSE.txt。
+- Paperclip dual-engine license assessment — MIT License，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，判定形态移植于
+  sidecar/src/license-assessment.ts（上游
+  packages/shared/src/validators/*，目录级 packages/shared
+  package.json license=MIT、根 LICENSE MIT，无上游根 NOTICE，
+  无 enterprise/ee 路径）；许可证判定（限制性优先检测/证据短语/
+  原文 SHA-256/runtime 黑名单/非 OSI 拒绝/copyleft 注明义务/
+  unknown 拒绝/理由文案）自 Python intel/licenses.py 移入本核
+  （Python 适配 src/dual_engine/license_assessment.py，GitHub
+  抓取/候选建议组装/落盘留 Python，公开 LICENSE 原文进 IPC、
+  用户内容不进；global_legacy 桶），Python 判定已删、核心不可用
+  fail-closed 扫描抛错不伪造 allowed。许可证文本：
+  src/integrations/paperclip/LICENSE.txt。
+- Paperclip dual-engine version change — MIT License，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，判定形态移植于
+  sidecar/src/version-change.ts（上游
+  packages/shared/src/validators/*，目录级 packages/shared
+  package.json license=MIT、根 LICENSE MIT，无上游根 NOTICE，
+  无 enterprise/ee 路径）；版本变更判定（首次抓取非变更/抓取
+  失败不制造变更/发布失败只比 commit/旧快照 tag 兼容/理由
+  文案）自 Python intel/changes.py 移入本核
+  （Python 适配 src/dual_engine/version_change.py，GitHub
+  抓取/快照变更落盘/报告组装留 Python，版本/tag/commit 公开
+  元数据进 IPC、用户内容不进；global_legacy 桶），Python 判定
+  已删、核心不可用 fail-closed 扫描抛错不伪造变更结论。
+  许可证文本：src/integrations/paperclip/LICENSE.txt。
+- Paperclip dual-engine intel proposal — MIT License，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，判定形态移植于
+  sidecar/src/intel-proposal.ts（上游
+  packages/shared/src/validators/*，目录级 packages/shared
+  package.json license=MIT、根 LICENSE MIT，无上游根 NOTICE，
+  无 enterprise/ee 路径）；集成建议判定（许可证不可采用必
+  adoptable=False/仅借鉴设计、缺失假实现→采用、半成品→改造、
+  无缺口→仅借鉴、effort/risk/summary 文案）自 Python
+  intel/proposals.py 移入本核
+  （Python 适配 src/dual_engine/intel_proposal.py，GitHub
+  抓取/缺口分析/建议落盘/报告组装留 Python，候选名/repo/
+  许可证结论/缺口状态公开元数据进 IPC、用户内容不进；
+  global_legacy 桶），Python 判定已删、核心不可用 fail-closed
+  扫描抛错不伪造建议。许可证文本：
+  src/integrations/paperclip/LICENSE.txt。
+- Paperclip dual-engine probation gate — MIT License，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，判定形态移植于
+  sidecar/src/probation-gate.ts（上游
+  packages/shared/src/validators/approval.ts 与
+  packages/db/src/schema/approvals.ts，目录级 packages/shared 与
+  packages/db package.json license=MIT、根 LICENSE MIT，无上游根
+  NOTICE，无 enterprise/ee 路径）；Bot 试用期/逐级放权判定
+  （三态级别、达标连续件数、高危种类、allow/needs_approval/deny
+  判定与原因、计数放权转移、手动打回清零、存量按 promoted、
+  history 截断）自 Python ai/probation.py 移入本核
+  （Python 适配 src/dual_engine/probation_gate.py，Bot 记录/审批
+  流提交决策/pending 记账/history/审计/落盘留 Python，状态/计数/
+  动作 kind-risk 枚举/pending 状态进 IPC、bot key/summary/审批
+  人/原因不进；global_legacy 桶），Python 判定已删、核心不可用
+  fail-closed 不放行不提交不计数。许可证文本：
+  src/integrations/paperclip/LICENSE.txt。
+- Paperclip dual-engine intel capability — MIT License，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，判定形态移植于
+  sidecar/src/intel-capability.ts（上游
+  packages/shared/src/validators/*，目录级 packages/shared
+  package.json license=MIT、根 LICENSE MIT，无上游根 NOTICE，
+  无 enterprise/ee 路径）；能力缺口判定（能力地图四态解析、
+  候选主题相关性匹配与泛化词围栏、全量缺口记录与 note 文案）
+  自 Python intel/capabilities.py 移入本核（Python 适配
+  src/dual_engine/intel_capability.py，能力地图文件读取/GitHub
+  抓取/缺口落盘/报告组装留 Python，候选名称/描述/topics/repo
+  与仓内能力地图文本进 IPC、用户内容与凭证不进；global_legacy
+  桶），Python 判定已删、核心不可用 fail-closed 扫描抛错不编造
+  缺口记录。许可证文本：src/integrations/paperclip/LICENSE.txt。
+- Paperclip dual-engine vendor preset — MIT License，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，判定形态移植于
+  sidecar/src/vendor-preset.ts（上游
+  packages/shared/src/validators/*，目录级 packages/shared
+  package.json license=MIT、根 LICENSE MIT，无上游根 NOTICE，
+  无 enterprise/ee 路径）；厂商预设判定（预设永不带 api_key
+  只判键名存在性、https base_url 与内置本地 Ollama 例外、
+  支持 provider 名、两表 id 不重复、兼容预设键集、model 名
+  与方舟例外、运行时注册计划与拒绝文案）自 Python
+  ai/vendor_presets.py 移入本核（Python 适配
+  src/dual_engine/vendor_preset.py，预设表/overlay 文件读写/
+  网关端点留 Python，预设 id/label/base_url/model 公开元数据
+  进 IPC、api_key 值永不进；global_legacy 桶），Python 判定
+  已删、核心不可用 fail-closed 校验上抛、注册拒绝不落盘不
+  编造问题清单。许可证文本：src/integrations/paperclip/LICENSE.txt。
+- Paperclip dual-engine series forecast — MIT License，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，判定形态移植于
+  sidecar/src/series-forecast.ts（上游
+  packages/shared/src/validators/*，目录级 packages/shared
+  package.json license=MIT、根 LICENSE MIT，无上游根 NOTICE，
+  无 enterprise/ee 路径）；时间序列预测判定（样本/步数校验
+  与拒绝文案、最小二乘拟合、非负投影、斜率相对均值 1%
+  趋势分类、R²×样本量置信、空/单样本零置信契约）自
+  Python common/forecast.py 移入本核（Python 适配
+  src/dual_engine/series_forecast.py，序列来源留 Python，
+  仅数值样本与步数进 IPC、字符串样本内容不进；
+  global_legacy 桶），Python 判定含 numpy 最小二乘已删、
+  核心不可用 fail-closed 预测上抛不编造投影。许可证文本：
+  src/integrations/paperclip/LICENSE.txt。
+- Paperclip dual-engine descriptive stats — MIT License，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，判定形态移植于
+  sidecar/src/descriptive-stats.ts（上游
+  packages/shared/src/validators/*，目录级 packages/shared
+  package.json license=MIT、根 LICENSE MIT，无上游根 NOTICE，
+  无 enterprise/ee 路径）；描述统计判定（样本/阈值校验与拒绝
+  文案、summary count/mean/median/样本 std/min/max/sum、
+  (mean, 样本 std)、z-score 异常下标、空集/单点零契约、
+  最大绝对值缩放与结果溢出拒绝）自 Python
+  common/descriptive_stats.py 移入本核（Python 适配
+  src/dual_engine/descriptive_stats.py，样本来源留 Python，
+  仅数值样本与阈值进 IPC、字符串样本内容不进；
+  global_legacy 桶），Python 判定含 numpy mean/median/std
+  已删、核心不可用 fail-closed 统计上抛不编造 summary。
+  许可证文本：src/integrations/paperclip/LICENSE.txt。
+- Paperclip dual-engine artifact report — MIT License，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，判定形态移植于
+  sidecar/src/artifact-report.ts（上游
+  packages/shared/src/validators/*，目录级 packages/shared
+  package.json license=MIT、根 LICENSE MIT，无上游根 NOTICE，
+  无 enterprise/ee 路径）；产物报表判定（每 workspace+path
+  最新写入观测、工作区占用聚合、清理建议四类分类——失败/取消
+  执行残留、版本堆积、重复内容、失效记录——执行结果分类与
+  可回收优先终排）自 Python artifacts/report.py 移入本核
+  （Python 适配 src/dual_engine/artifact_report.py，索引/
+  文件系统校验/journal 读取/文案组装留 Python，仅编码事实
+  ——整数 id 与排序 rank、版本、大小、存在性与状态枚举——
+  进 IPC，路径/哈希值/执行 id/文件内容不进；global_legacy
+  桶），Python 判定已删、核心不可用 fail-closed 报表上抛
+  不编造占用或建议，建议永不删除任何文件。
+  许可证文本：src/integrations/paperclip/LICENSE.txt。
+- Paperclip dual-engine rate judgement — MIT License，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，判定形态移植于
+  sidecar/src/rate-judgement.ts（上游
+  packages/shared/src/validators/*，目录级 packages/shared
+  package.json license=MIT、根 LICENSE MIT，无上游根 NOTICE，
+  无 enterprise/ee 路径）；成功率判定（计数/基线校验与拒绝
+  文案、Beta 后验均值、95% 可信区间、确定性网格
+  P(率>基线)、improved/regressed/inconclusive/insufficient
+  四态）自 Python common/rate_judgement.py 移入本核
+  （Python 适配 src/dual_engine/rate_judgement.py，计数来源
+  ——进化基准/技能批准计数/团队任务投影/路由质量账本——留
+  Python，仅两计数与基线数值进 IPC，用户内容/凭证不进；
+  global_legacy 桶），Python 判定含 numpy 网格积分已删、
+  核心不可用 fail-closed 判定上抛不编造 verdict。
+  许可证文本：src/integrations/paperclip/LICENSE.txt。
+- Paperclip dual-engine evaluation metrics — MIT License，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，判定形态移植于
+  sidecar/src/evaluation-metrics.ts（上游
+  packages/shared/src/validators/*，目录级 packages/shared
+  package.json license=MIT、根 LICENSE MIT，无上游根 NOTICE，
+  无 enterprise/ee 路径）；数值评估指标判定（pass@k、accuracy、
+  precision/recall/F1 四平均、AUC-ROC、recall@k、precision@k、
+  MRR、NDCG@k 及零契约）自 Python evaluation/metrics.py 移入
+  本核（Python 适配 src/dual_engine/evaluation_metrics.py，评估数据
+  留 Python，标签/条目身份编码为整数码，仅码/计数/分数/平均
+  枚举进 IPC，标签文本/用户内容/凭证不进，文本指标留 Python；
+  global_legacy 桶），Python 判定已删、核心不可用 fail-closed
+  指标上抛不编造分数（6235 例差分对拍 0 不一致）。
+  许可证文本：src/integrations/paperclip/LICENSE.txt。
+- Paperclip dual-engine agreement metrics — MIT License，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，判定形态移植于
+  sidecar/src/agreement-metrics.ts（上游
+  packages/shared/src/validators/*，目录级 packages/shared
+  package.json license=MIT、根 LICENSE MIT，无上游根 NOTICE，
+  无 enterprise/ee 路径）；标注一致性判定（Cohen's kappa、
+  Fleiss' kappa、Krippendorff's alpha 区间形式、majority-vote
+  共识及零契约）自 Python evaluation/human_eval.py 移入
+  本核（Python 适配 src/dual_engine/agreement_metrics.py，标注数据
+  留 Python，标签按首次出现序身份编码为整数码，仅码/数值评分
+  进 IPC，标签文本/用户内容/凭证不进，mean aggregation 留
+  descriptive-stats 核；global_legacy 桶），Python 判定已删、
+  核心不可用 fail-closed 一致性上抛不编造分数（4700 例差分
+  对拍 0 不一致）。
+  许可证文本：src/integrations/paperclip/LICENSE.txt。
+- Paperclip dual-engine ops token report — MIT License，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，判定形态移植于
+  sidecar/src/ops-token-report.ts（上游
+  packages/shared/src/validators/*，目录级 packages/shared
+  package.json license=MIT、根 LICENSE MIT，无上游根 NOTICE，
+  无 enterprise/ee 路径）；ops token 报表判定（per-Bot unit-cost
+  桶、weekly 聚合与浪费点、fleet ranking/降级建议）自 Python
+  ai/ops_console.py 移入本核（Python 适配
+  src/dual_engine/ops_token_report.py，用量行留 Python，Bot/model
+  名身份编码为整数码、日期串为字典序 rank，仅码/rank/数值事实
+  进 IPC，名称/用户内容/凭证不进；global_legacy 桶），Python
+  判定已删、核心不可用 fail-closed 上抛不编造报表（1800 例差分
+  对拍 0 不一致）。
+  许可证文本：src/integrations/paperclip/LICENSE.txt。
+- Paperclip dual-engine eval report — MIT License，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，判定形态移植于
+  sidecar/src/evaluation-report.ts（上游
+  packages/shared/src/validators/*，目录级 packages/shared
+  package.json license=MIT、根 LICENSE MIT，无上游根 NOTICE，
+  无 enterprise/ee 路径）；evaluation report 判定（窗口过滤、
+  outcome/feedback-type 分布、success/avg-score/replan/
+  escalation/human-checkpoint 三率、top 失败、by_goal 汇总、
+  healthy）自 Python ai/eval_report.py 移入本核（Python 适配
+  src/dual_engine/eval_report.py，评估历史留 Python，feedback
+  文本与 goal id 身份编码为整数码、时间戳为 epoch 事实，仅码/
+  epoch/分数/标志进 IPC，feedback 文本/goal id/用户内容/凭证
+  不进；global_legacy 桶），Python 判定已删、核心不可用
+  fail-closed 上抛不编造报表（1500 例差分对拍 0 不一致）。
+  许可证文本：src/integrations/paperclip/LICENSE.txt。
+- Paperclip dual-engine fleet status — MIT License，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，判定形态移植于
+  sidecar/src/fleet-status.ts（上游
+  packages/shared/src/validators/*，目录级 packages/shared
+  package.json license=MIT、根 LICENSE MIT，无上游根 NOTICE，
+  无 enterprise/ee 路径）；fleet status 聚合判定（bots 按
+  probation 状态、routines 按标志、circuits 熔断计数、headline
+  running/active/queued/cooling 四数）自 Python
+  ai/fleet_status.py 移入本核（Python 适配
+  src/dual_engine/fleet_status.py，各来源存储留 Python，
+  bot/routine/circuit 身份不进 IPC，仅 probation/ledger 状态
+  整数码、标志与 typed 计数进 IPC，名称/id/用户内容/凭证不进；
+  降级节以 null 过界、headline 计零；global_legacy 桶），Python
+  判定已删、核心不可用 fail-closed 上抛不编造视图（2000 例差分
+  对拍 0 不一致）。
+  许可证文本：src/integrations/paperclip/LICENSE.txt。
+- Paperclip dual-engine radar assessment — MIT License，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，判定形态移植于
+  sidecar/src/radar-assessment.ts（上游
+  packages/shared/src/validators/*，目录级 packages/shared
+  package.json license=MIT、根 LICENSE MIT，无上游根 NOTICE，
+  无 enterprise/ee 路径）；机会/风险雷达 verdict 判定（序列
+  有利/不利/留意、日程重叠对、文件消失/变化/事件、goal
+  overdue/stalled 转换）自 Python ai/opportunity_radar.py 移入
+  本核（Python 适配 src/dual_engine/radar_assessment.py，信号
+  账本/指纹/forecast 与 z-score 核心/发现构造/方案文案留
+  Python，信号 label/Space id/goal id/文件路径不进 IPC，仅整数
+  编码、区间下标+epoch 事实、标志与置信数进 IPC，名称/id/用户
+  内容/凭证不进；信号自身 Space 信封、global_legacy 桶），
+  Python 判定已删、核心不可用 fail-closed 上抛记 error 发现不
+  编造 verdict（3100 例差分对拍 0 不一致）。
+  许可证文本：src/integrations/paperclip/LICENSE.txt。
+- Paperclip dual-engine cost anomaly — MIT License，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，判定形态移植于
+  sidecar/src/cost-anomaly.ts（上游
+  packages/shared/src/validators/*，目录级 packages/shared
+  package.json license=MIT、根 LICENSE MIT，无上游根 NOTICE，
+  无 enterprise/ee 路径）；成本异常分档判定（per-bot
+  anomaly/normal/insufficient_data、整体
+  not_configured/degraded/ready；统计在 TS 内委托
+  descriptive-stats 唯一权威，不造第二公式）自 Python
+  ai/cost_anomaly.py 移入本核（Python 适配
+  src/dual_engine/cost_anomaly.py，用量行聚合/报告拼装/ops
+  单账本暂停留 Python，bot 身份与日期串不进 IPC，仅整数 bot
+  index、日花费序列与已知/未知行数进 IPC，名称/id/用户内容/
+  凭证不进；global_legacy 桶），Python 判定已删、核心不可用
+  fail-closed 上抛（探针 error 分档、scan_and_pause 一个不
+  暂停）不编造 verdict（2000 例差分对拍 0 不一致）。
+  许可证文本：src/integrations/paperclip/LICENSE.txt。
+- Paperclip dual-engine sizing estimate — MIT License，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，判定形态移植于
+  sidecar/src/sizing-estimate.ts（上游
+  packages/shared/src/validators/*，目录级 packages/shared
+  package.json license=MIT、根 LICENSE MIT，无上游根 NOTICE，
+  无 enterprise/ee 路径）；容量投影判定（总事件/存储字节含
+  2 倍 SQLite 开销/持续 eps/可用上限/单写瓶颈 verdict）自
+  Python benchmarks/sizing.py 移入本核（Python 适配
+  src/dual_engine/sizing_estimate.py，基准测量与 CLI 面留
+  Python，仅数值事实进 IPC，名称/id/用户内容/凭证不进；
+  global_legacy 桶），Python 判定已删、核心不可用
+  fail-closed 上抛不编造投影（2001 例差分对拍 0 不一致）。
+  许可证文本：src/integrations/paperclip/LICENSE.txt。
+- Paperclip dual-engine l10k benchmark — MIT License，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，判定形态移植于
+  sidecar/src/l10k-benchmark.ts（上游
+  packages/shared/src/validators/*，目录级 packages/shared
+  package.json license=MIT、根 LICENSE MIT，无上游根 NOTICE，
+  无 enterprise/ee 路径）；L10K 判定（register 校验/record
+  anti-cheat 裁定序/VHL 比率/baseline 聚合 main 与 held-out
+  隔离）自 Python ai/l10k.py 移入本核（Python 适配
+  src/dual_engine/l10k_benchmark.py，注册表状态/id 分配/审计
+  账本留 Python，仅 level 编码/旗标/数值事实进 IPC，任务名/
+  id/用户内容/凭证不进；global_legacy 桶），Python 判定已删、
+  核心不可用 fail-closed 上抛不编造 verdict（2000 例差分
+  对拍 0 不一致）。
+  许可证文本：src/integrations/paperclip/LICENSE.txt。
+- Paperclip dual-engine planner contract — MIT License，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，判定形态移植于
+  sidecar/src/planner-contract.ts（上游
+  packages/shared/src/validators/*，目录级 packages/shared
+  package.json license=MIT、根 LICENSE MIT，无上游根 NOTICE，
+  无 enterprise/ee 路径）；计划契约判定（capability 存在层/
+  必需输入层/默认输入需求表/fail-open 内省 verdict）自 Python
+  ai/planner_contract.py 移入本核（Python 适配
+  src/dual_engine/planner_contract.py，分解/注册表内省/错误面留
+  Python，仅 capability id/必需输入键名/输入 presence 旗进 IPC，
+  任务名/goal id/输入值/用户内容/凭证不进；global_legacy 桶），
+  Python 判定已删、核心不可用 fail-closed 上抛不编造通过
+  verdict（2000 例差分对拍 0 不一致）。
+  许可证文本：src/integrations/paperclip/LICENSE.txt。
+- Paperclip dual-engine key limit — MIT License，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，判定形态移植于
+  sidecar/src/key-limit.ts（上游
+  packages/shared/src/validators/*，目录级 packages/shared
+  package.json license=MIT、根 LICENSE MIT，无上游根 NOTICE，
+  无 enterprise/ee 路径）；Key 限额判定（吊销/模型范围/周期
+  花费上限，两段式花费读取保吊销先于账本顺序）自 Python
+  ai/key_limits.py 移入本核（Python 适配
+  src/dual_engine/key_limit.py，限额存储/花费账本读取/
+  limit_exceeded 状态落盘+审计/detail 文案留 Python，仅状态
+  枚举/允许模型 id/请求模型 id/cap/cost 数字/周期天数进 IPC，
+  config_id/Key 材料/用户内容不进；global_legacy 桶），
+  Python 判定已删、核心不可用 fail-closed（有限额行 Key 以
+  KEY_LIMIT_EVALUATION_UNAVAILABLE 拦截）不编造放行
+  verdict（2000 例差分对拍 0 不一致）。
+  许可证文本：src/integrations/paperclip/LICENSE.txt。
+- Paperclip dual-engine governance dispatch — MIT License，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，判定形态移植于
+  sidecar/src/governance-dispatch.ts（上游
+  packages/shared/src/validators/*，目录级 packages/shared
+  package.json license=MIT、根 LICENSE MIT，无上游根 NOTICE，
+  无 enterprise/ee 路径）；治理派发判定（数据分级渠道/云回落、
+  工具高危类别）自 Python ai/governance_control.py 移入本核
+  （Python 适配 src/dual_engine/governance_dispatch.py，持久
+  治理状态/审计链/凭据清洗留 Python，仅 level 字符串与工具名
+  进 IPC，用户内容/凭证/Bot key 不进；global_legacy 桶），
+  Python 判定已删、核心不可用 fail-closed（classify/工具类别
+  抛 503 GovernanceError、白名单默认拒绝）不编造 verdict
+  （2000 例差分对拍 0 不一致）。
+  许可证文本：src/integrations/paperclip/LICENSE.txt。
+- Paperclip dual-engine automation gate — MIT License，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，判定形态移植于
+  sidecar/src/automation-gate.ts（上游
+  packages/shared/src/validators/*，目录级 packages/shared
+  package.json license=MIT、根 LICENSE MIT，无上游根 NOTICE，
+  无 enterprise/ee 路径）；自动化四闸判定（装配/后端/主体/Space
+  + 观察启用/人类主体）自 Python automation/gate.py +
+  automation/observe.py 移入本核（Python 适配
+  src/dual_engine/automation_gate.py，配置/env 读取、身份解析、
+  Space 成员与逐 Space 桌面开关留 Python 且保旧短路顺序，仅
+  env 配置值/后端名/主体存在与 kind/Space 存在与 member+desktop
+  布尔进 IPC，principal 名/space_id 不进；global_legacy 桶），
+  Python 判定已删、核心不可用 fail-closed（allowed=false、
+  reason=core_unavailable）不编造开闸 verdict
+  （2000 例差分对拍 0 不一致）。
+  许可证文本：src/integrations/paperclip/LICENSE.txt。
+- Paperclip dual-engine resource steward — MIT License，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，判定形态移植于
+  sidecar/src/resource-steward.ts（上游
+  packages/shared/src/validators/*，目录级 packages/shared
+  package.json license=MIT、根 LICENSE MIT，无上游根 NOTICE，
+  无 enterprise/ee 路径）；资源管家判定（压力等级阈值/机主活跃
+  窗/迟滞状态机/权重归一/run-slow-defer 节流映射）自 Python
+  ai/resource_steward.py 移入本核（Python 适配
+  src/dual_engine/resource_steward.py，psutil 采样、活动时间戳、
+  采样缓存与迟滞状态存储留 Python，仅 cpu/mem 百分比/活跃信号
+  年龄/迟滞状态/权重 kind+值进 IPC，路径/时间戳不进；
+  global_legacy 桶），Python 判定已删、采样失败仍保守 normal
+  不编数、核心不可用 fail-closed（level=strained、
+  throttle=defer、reason=core_unavailable）不编造宽松 verdict
+  （2000 例差分对拍 0 不一致）。
+  许可证文本：src/integrations/paperclip/LICENSE.txt。
+- Paperclip dual-engine retention policy — MIT License，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，判定形态移植于
+  sidecar/src/retention-policy.ts（上游
+  packages/shared/src/validators/*，目录级 packages/shared
+  package.json license=MIT、根 LICENSE MIT，无上游根 NOTICE，
+  无 enterprise/ee 路径）；保留策略判定（三策略分派/法律保全
+  优先/原版永不删/衍生件 horizon 清除）自 Python
+  kernels/retention/policy.py 移入本核（Python 适配
+  src/dual_engine/retention_policy.py，记录/保全登记、归档目标、
+  指标与 manager 硬守卫留 Python，仅 policy kind/under-hold/
+  state/mode/record class/age_days/delete horizon 进 IPC，
+  record id/hold id/时间戳/路径不进；global_legacy 桶），
+  Python 判定已删、核心不可用 fail-closed（keep、
+  reason=core_unavailable）不编造归档/删除 verdict
+  （2000 例差分对拍 0 不一致）。
+  许可证文本：src/integrations/paperclip/LICENSE.txt。
+- Paperclip dual-engine retention planning — MIT License，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，判定形态移植于
+  sidecar/src/retention-planning.ts（上游
+  packages/shared/src/validators/*，目录级 packages/shared
+  package.json license=MIT、根 LICENSE MIT，无上游根 NOTICE，
+  无 enterprise/ee 路径）；保留规划判定（JARVIS_RETENTION_POLICY
+  spec 解析/容量估算与 headroom/阈值警告）自 Python
+  kernels/retention/config.py + capacity.py 移入本核（Python 适配
+  src/dual_engine/retention_planning.py，环境读取、记录登记、
+  CapacityReport 状态与警告累积留 Python，仅运营配置 spec 串/
+  record count/avg bytes/limit/headroom/warn ratio 进 IPC，
+  record id/hold id/时间戳/路径/记录内容不进；global_legacy 桶），
+  Python 判定已删、核心不可用 fail-closed（parse 回 NO_DELETE
+  安全默认、estimate 抛错、check_thresholds 警告
+  core_unavailable）不编造删除 horizon/容量数字
+  （1272 例差分对拍 0 不一致）。
+  许可证文本：src/integrations/paperclip/LICENSE.txt。
+- Paperclip dual-engine avatar presentation — MIT License，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，判定形态移植于
+  sidecar/src/avatar-presentation.ts（上游
+  packages/shared/src/validators/*，目录级 packages/shared
+  package.json license=MIT、根 LICENSE MIT，无上游根 NOTICE，
+  无 enterprise/ee 路径）；吉祥物表现判定（14 吉祥物×13 状态
+  徽标/动画/reduced-motion 映射、协作活动徽标、每状态详情键，
+  批量一调用）自 Python avatar_state/presentation.py 移入本核
+  （Python 适配 src/dual_engine/avatar_presentation.py，avatar
+  身份、状态引擎、STATE_LABELS_ZH 标签权威与详情值留 Python，
+  仅 mascot index/state 枚举/collaborating 布尔进 IPC，
+  avatar_id/bot id/等待提示/受阻原因/等待对象不进；
+  global_legacy 桶），Python 判定已删、核心不可用
+  fail-closed（调用抛错）不编造表现
+  （4680 例差分对拍 0 不一致）。
+  许可证文本：src/integrations/paperclip/LICENSE.txt。
+- Paperclip dual-engine update channel — MIT License，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，判定形态移植于
+  sidecar/src/update-channel.ts（上游
+  packages/shared/src/validators/*，目录级 packages/shared
+  package.json license=MIT、根 LICENSE MIT，无上游根 NOTICE，
+  无 enterprise/ee 路径）；更新通道判定（stable/testing
+  归一、旧清单 channel 推断、PEP 440 预发布判定、逐通道
+  发布资格批量判定）自 Python upgrade/channels.py 移入本核
+  （Python 适配 src/dual_engine/update_channel.py，发布清单、
+  签名校验、下载与安装留 Python，仅通道值/版本串/显式
+  channel 原值进 IPC，清单 URL/签名/路径/凭证不进；
+  global_legacy 桶），Python 判定已删、核心不可用
+  fail-closed（调用抛错）不编造通道判定
+  （4679 例差分对拍 0 不一致）。
+  许可证文本：src/integrations/paperclip/LICENSE.txt。
+- Paperclip dual-engine update policy — MIT License，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，判定形态移植于
+  sidecar/src/update-policy.ts（上游
+  packages/shared/src/validators/*，目录级 packages/shared
+  package.json license=MIT、根 LICENSE MIT，无上游根 NOTICE，
+  无 enterprise/ee 路径）；自动更新策略判定（off/notify/auto
+  归一、allow-unsigned 真值表、三阶段 decide）自 Python
+  upgrade/autoupdate.py 移入本核
+  （Python 适配 src/dual_engine/update_policy.py，发布清单、
+  签名校验、下载与安装留 Python，仅 policy/allow-unsigned
+  原值、check 状态枚举与两布尔进 IPC，版本串/清单 URL/
+  签名/路径/凭证不进；
+  global_legacy 桶），Python 判定已删、核心不可用
+  fail-closed（调用抛错）不编造策略判定
+  （1066 例差分对拍 0 不一致）。
+  许可证文本：src/integrations/paperclip/LICENSE.txt。
+- Paperclip dual-engine release record — MIT License，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，判定形态移植于
+  sidecar/src/release-record.ts（上游
+  packages/shared/src/validators/*，目录级 packages/shared
+  package.json license=MIT、根 LICENSE MIT，无上游根 NOTICE，
+  无 enterprise/ee 路径）；发布记录判定（版本步进分类、
+  commit/sha256 形态、必填字段、changes、验收12/八件套
+  完整性）自 Python upgrade/release_record.py 移入本核
+  （Python 适配 src/dual_engine/release_record.py，记录、
+  验收文案、packaging 严格 semver 解析与 CLI 留 Python，
+  仅版本串+三元组、commit/sha256 串、字段空布尔、changes
+  计数与验收布尔阵列进 IPC，记录字段值/changes 文案/
+  路径/凭证不进；
+  global_legacy 桶），Python 判定已删、核心不可用
+  fail-closed（调用抛错）不编造有效记录
+  （16903 例差分对拍 0 不一致）。
+  许可证文本：src/integrations/paperclip/LICENSE.txt。
+- Agno dual-engine review debate — Apache License 2.0，commit
+  913d32f069ad1f7762e12e010662a1cb4a6b2aa8，判定形态移植于
+  sidecar/src/review-debate.ts（上游
+  libs/agno/agno/eval/agent_as_judge.py 判官投票 schema/聚合 +
+  libs/agno/agno/scorer/_fence.py fence_untrusted，无
+  enterprise/ee 路径）；辩论共识协议按 MassGen 公开投票协议
+  （仅协议、无代码移植），critique 契约见下一条 CrewAI 登记。
+  Python task_ledger 为单一真相（reviewing 门 +
+  review_verdict 事件），ids/scores 进 IPC、交付内容不进；
+  核心不可用 fail-closed 503、任务停 reviewing 不伪造通过。
+  许可证文本：sidecar/NOTICE.md。
+- CrewAI dual-engine review debate — MIT License，commit
+  bb07bbc1418718aea632550b16b7ec3194f1f46e，判定形态移植于
+  sidecar/src/review-debate.ts（上游
+  lib/crewai/src/crewai/tasks/llm_guardrail.py +
+  lib/crewai/src/crewai/utilities/guardrail.py critique 契约，
+  无 enterprise/ee 路径）；判官 schema/聚合见上一条 Agno
+  登记。许可证文本：sidecar/NOTICE.md。
+- Paperclip dual-engine governance form — MIT License，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，审计事件形态适配于
+  src/dual_engine/gate.py（DB store 未移植，避免第二真相）。
+  许可证文本：src/integrations/paperclip/LICENSE.txt。
+- Paperclip dual-engine budget policy — MIT License，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，移植于
+  sidecar/src/budget-policy.ts（上游 packages/shared/src/types/budget.ts、
+  validators/budget.ts、constants.ts 预算枚举与
+  server/src/services/budgets.ts 纯判定）；DB/准入/预留编排未移植
+  （Python 持久化/审批为单一真相），Python 预算判定已删、
+  fail-closed 无回落。许可证文本：
+  src/integrations/paperclip/LICENSE.txt。
+- Rakazo dual-engine routines schedule — Apache License 2.0，commit
+  1cf4ae3349e602973d8212eb30edb941a26698b3，移植于
+  sidecar/src/routines-schedule.ts（上游
+  packages/core/src/routines/schedule.ts、routine-dispatch.ts 与
+  primitives/time.ts 墙钟原语）；croner 日历匹配未移植（sidecar
+  零第三方依赖，Python croniter 保留日历匹配）。许可证/NOTICE
+  文本：src/integrations/rakazo/LICENSE.txt、
+  src/integrations/rakazo/NOTICE.txt。
+- Rakazo dual-engine account email — Apache License 2.0，commit
+  1cf4ae3349e602973d8212eb30edb941a26698b3，移植于
+  sidecar/src/account-email.ts（上游
+  packages/core/src/account/email-typo.ts、organization-domains.ts
+  与 signup-policy.ts MESSAGING_EMAIL_SUFFIX 常量）；成员邮箱/
+  允许域名校验聚合自 Python email_policy.py 移入本核，建议性
+  校验不阻断，Python 邮箱/域名判定已删、核心不可用如实报
+  checked=False/matches=None。许可证/NOTICE
+  文本：src/integrations/rakazo/LICENSE.txt、
+  src/integrations/rakazo/NOTICE.txt。
+- Rakazo dual-engine member policy — Apache License 2.0，commit
+  1cf4ae3349e602973d8212eb30edb941a26698b3，移植于
+  sidecar/src/member-policy.ts（上游
+  packages/core/src/account/organizations.ts
+  canManageOrganizationMembers/canDeleteOrganization 形态）；
+  Space 成员管理授权判定（owner/admin 管理、授 owner/改删
+  owner/删公司仅 owner、role: 保留名拒）自 Python
+  member_policy.py 移入本核，Python 判定已删、核心不可用
+  fail-closed 503 不伪造放行。许可证/NOTICE
+  文本：src/integrations/rakazo/LICENSE.txt、
+  src/integrations/rakazo/NOTICE.txt。
+- Rakazo dual-engine message pages — Apache License 2.0，commit
+  1cf4ae3349e602973d8212eb30edb941a26698b3，移植于
+  sidecar/src/message-pages.ts（上游
+  apps/api/src/threads/thread-message-pages.ts loadMessagePage，
+  目录级 apps/api/package.json Apache-2.0）；聊天历史分页判定
+  （before 独占游标+探针/around 半窗/olderCursor/role 映射）自
+  Python message_pages.py 移入本核，行内容不进 IPC，Python
+  判定已删、核心不可用 fail-closed 不伪造空页。许可证/NOTICE
+  文本：src/integrations/rakazo/LICENSE.txt、
+  src/integrations/rakazo/NOTICE.txt。
+- Hermes dual-engine skill draft — MIT License，commit
+  f475d8c5e7f7a21dfeaa53317d5c4215e6bcc785，移植于
+  sidecar/src/skill-draft.ts（上游
+  tools/skill_manager_tool.py，目录级根 LICENSE MIT 覆盖
+  tools/，无 enterprise/ee）；技能草稿校验判定
+  （frontmatter 规则/七类风险扫描/批准拒绝状态）自 Python
+  skill_draft.py 移入本核，YAML 语法解析留 Python PyYAML
+  形状提取，Python 判定已删、核心不可用 fail-closed 503
+  不伪造干净扫描/通过/批准。许可证文本：
+  src/integrations/hermes/LICENSE.txt。
+- Paperclip dual-engine compat matrix — MIT License，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，判定形态移植于
+  sidecar/src/compat-matrix.ts（上游
+  packages/shared/src/validators/*，目录级 packages/shared
+  package.json license=MIT、根 LICENSE MIT，无上游根 NOTICE，
+  无 enterprise/ee 路径）；兼容矩阵判定（八面齐全、
+  note/evidence 非空、缺面 sorted、首缺行）自 Python
+  upgrade/compat_matrix.py 移入本核
+  （Python 适配 src/dual_engine/compat_matrix.py，MATRIX
+  静态表与 markdown 组装留 Python，仅 surface 枚举值与
+  note/evidence 空布尔进 IPC，component/note/evidence
+  文本/路径/凭证不进；
+  global_legacy 桶），Python 判定已删、核心不可用
+  fail-closed（调用抛错）不编造有效矩阵
+  （6147 例差分对拍 0 不一致）。
+  许可证文本：src/integrations/paperclip/LICENSE.txt。
+- Paperclip dual-engine support ticket — MIT License，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，判定形态移植于
+  sidecar/src/support-ticket.ts（上游
+  packages/shared/src/validators/*，目录级 packages/shared
+  package.json license=MIT、根 LICENSE MIT，无上游根 NOTICE，
+  无 enterprise/ee 路径）；工单判定（create 校验/截断上限/
+  默认 category/初始状态、list 状态校验/过滤/排序、
+  open/in_progress/closed 转移表）自 Python
+  support/tickets.py 移入本核
+  （Python 适配 src/dual_engine/support_ticket.py，JSON
+  存储/票 id/时间/history 组装留 Python，仅空布尔/状态
+  枚举值/created_at 排序 rank 进 IPC，subject/body/
+  category/reporter 文本/票 id/路径/凭证不进；
+  global_legacy 桶），Python 判定已删、核心不可用
+  fail-closed（调用抛错）不编造工单结论
+  （3121 例差分对拍 0 不一致）。
+  许可证文本：src/integrations/paperclip/LICENSE.txt。
+- Paperclip dual-engine plugin migration — MIT License，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，判定形态移植于
+  sidecar/src/plugin-migration.ts（上游
+  packages/shared/src/validators/*，目录级 packages/shared
+  package.json license=MIT、根 LICENSE MIT，无上游根 NOTICE，
+  无 enterprise/ee 路径）；旧插件可迁性判定（阻塞顺序：
+  声明联网凭据门、第三方硬依赖、子进程、固定位置写、
+  跨调用累积数据；可迁 notes 选择）自 Python
+  gateway/plugin_migration.py 移入本核
+  （Python 适配 src/dual_engine/plugin_migration.py，AST
+  分析/盘点/转换留 Python，仅存在性布尔进 IPC，插件名/
+  导入/调用/属性名/源码/路径/凭证不进，reason 文案本地
+  回填；global_legacy 桶），Python 判定已删、核心不可用
+  fail-closed（调用抛错）不编造可迁结论
+  （4896 例差分对拍 0 不一致）。
+  许可证文本：src/integrations/paperclip/LICENSE.txt。
+- Paperclip dual-engine twa status — MIT License，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，判定形态移植于
+  sidecar/src/twa-status.ts（上游
+  packages/shared/src/validators/*，目录级 packages/shared
+  package.json license=MIT、根 LICENSE MIT，无上游根 NOTICE，
+  无 enterprise/ee 路径）；安卓 TWA / PWA 就绪判定（manifest
+  display 与必备图标匹配、host/指纹占位裁定、next_steps
+  选择序、ready_to_build）自 Python
+  twa/status.py 移入本核
+  （Python 适配 src/dual_engine/twa_status.py，文件读取/
+  JSON 解析/人话文案留 Python，仅存在性/标记布尔与图标
+  sizes/purpose 进 IPC，host 值/指纹值/包名/路径/密钥材料
+  不进，missing/step 文案本地回填；global_legacy 桶），
+  Python 判定已删、核心不可用
+  fail-closed（调用抛错）不编造就绪结论
+  （1527 例差分对拍 0 不一致）。
+  许可证文本：src/integrations/paperclip/LICENSE.txt。
+- Paperclip dual-engine voice settings — MIT License，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，判定形态移植于
+  sidecar/src/voice-settings.ts（上游
+  packages/shared/src/validators/*，目录级 packages/shared
+  package.json license=MIT、根 LICENSE MIT，无上游根 NOTICE，
+  无 enterprise/ee 路径）；语音调参判定（静音四档成员、
+  插话/冷却区间、存档值清洗、环境变量覆盖裁定）自 Python
+  voice/settings.py 移入本核
+  （Python 适配 src/dual_engine/voice_settings.py，文件存取/
+  JSON 解析/人话文案留 Python，仅 typed facts 与环境变量
+  原值进 IPC，路径/音频/转写/凭证不进，错误文案本地
+  回填；global_legacy 桶），Python 判定已删、核心不可用
+  fail-closed（调用抛错）不编造调参结论
+  （24161 例差分对拍 0 不一致）。
+  许可证文本：src/integrations/paperclip/LICENSE.txt。
+- Paperclip dual-engine goal notify — MIT License，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，判定形态移植于
+  sidecar/src/goal-notify.ts（上游
+  packages/shared/src/validators/*，目录级 packages/shared
+  package.json license=MIT、根 LICENSE MIT，无上游根 NOTICE，
+  无 enterprise/ee 路径）；目标终态通知判定（失败子任务计数、
+  真实产物计数、state 归一、五分支选择）自 Python
+  tasks/goal_notify.py 移入本核
+  （Python 适配 src/dual_engine/goal_notify.py，goal 原文/
+  产物路径/文案/投递留 Python，仅 typed facts 进 IPC，
+  goal_id/goal 原文/产物路径/凭证不进，文案本地
+  回填；global_legacy 桶），Python 判定已删、核心不可用
+  fail-closed（调用抛错）不编造通知结论
+  （303072 例差分对拍 0 不一致）。
+  许可证文本：src/integrations/paperclip/LICENSE.txt。
+- Paperclip dual-engine push ledger — MIT License，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，判定形态移植于
+  sidecar/src/push-ledger.ts（上游
+  packages/shared/src/validators/*，目录级 packages/shared
+  package.json license=MIT、根 LICENSE MIT，无上游根 NOTICE，
+  无 enterprise/ee 路径）；推送去重与结果分类判定（一次门、
+  账号空白不广播、sender 结果状态分类、台账形状归一）自
+  Python tasks/push_ledger.py 移入本核
+  （Python 适配 src/dual_engine/push_ledger.py，kind/item_id/
+  文案/url/tag/账号/发送/台账 IO 留 Python，仅 typed facts
+  进 IPC，item_id/标题/正文/url/tag/账号/凭证不进；
+  global_legacy 桶），Python 判定已删、核心不可用
+  fail-closed（不发送、不烧去重名额）不编造推送结论
+  （20863 例差分对拍 0 不一致）。
+  许可证文本：src/integrations/paperclip/LICENSE.txt。
+- Paperclip dual-engine backend-d status — MIT License，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，判定形态移植于
+  sidecar/src/backend-d-status.ts（上游
+  packages/shared/src/validators/*，目录级 packages/shared
+  package.json license=MIT、根 LICENSE MIT，无上游根 NOTICE，
+  无 enterprise/ee 路径）；后端 D 五项状态分档判定（文档生成/
+  语音/留存删除/成本异常/故障演练的 tier、计数、detail 分支与
+  聚合计数，探针失败 error 档 count 为空）自
+  Python ai/ops_console.py 移入本核
+  （Python 适配 src/dual_engine/backend_d_status.py，探针/标签/
+  来源/detail 文案留 Python，仅 typed facts 进 IPC，bot 名/
+  路径/凭证不进；global_legacy 桶），Python 判定已删、核心
+  不可用 fail-closed（调用抛错）不编造状态结论
+  （91769 例差分对拍 0 不一致）。
+  许可证文本：src/integrations/paperclip/LICENSE.txt。
+- Paperclip dual-engine ops overview — MIT License，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，判定形态移植于
+  sidecar/src/ops-overview.ts（上游
+  packages/shared/src/validators/*，目录级 packages/shared
+  package.json license=MIT、根 LICENSE MIT，无上游根 NOTICE，
+  无 enterprise/ee 路径）；运维概览判定（layer-0 四数：运行中
+  Bot、今日产出、今日 token、待审批，含 Python int(value or 0)
+  怪癖、total 与 in+out 分支、审计事件产出计数与空事件回落、
+  workflow+gate 待审批合计；聚合收件箱桶内去重后 gate/probation
+  跨桶去重）自 Python ai/ops_console.py 移入本核
+  （Python 适配 src/dual_engine/ops_overview.py，数据源与条目
+  id/标题/bot id 留 Python，仅 typed facts 进 IPC，条目 id/
+  标题/bot id/凭证不进；global_legacy 桶），Python 判定已删、
+  核心不可用 fail-closed（调用抛错）不编造概览结论
+  （80000 例差分对拍 0 不一致）。
+  许可证文本：src/integrations/paperclip/LICENSE.txt。
+- Paperclip dual-engine daily summary — MIT License，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，判定形态移植于
+  sidecar/src/daily-summary.ts（上游
+  packages/shared/src/validators/*，目录级 packages/shared
+  package.json license=MIT、根 LICENSE MIT，无上游根 NOTICE，
+  无 enterprise/ee 路径）；每日小结判定（目标日产出与 token
+  总量含 int(total or (in+out)) 怪癖、worked bot 选择、
+  done/blocked 审计事件分类与调用方 blocked 标签合并排序
+  去重、人话事件名经机主标签表去重上限十）自 Python
+  tasks/daily_summary.py 移入本核
+  （Python 适配 src/dual_engine/daily_summary.py，数据源与
+  存档/调度/机主文案渲染/bot 名留 Python，仅 typed facts
+  进 IPC，bot 名/条目 id/标题/审计主体/凭证不进；
+  global_legacy 桶），Python 判定已删、
+  核心不可用 fail-closed（调用抛错）不编造小结结论
+  （80000 例差分对拍 0 不一致）。
+  许可证文本：src/integrations/paperclip/LICENSE.txt。
+- Paperclip dual-engine balance alerts — MIT License，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，判定形态移植于
+  sidecar/src/balance-alerts.ts（上游
+  packages/shared/src/validators/*，目录级 packages/shared
+  package.json license=MIT、根 LICENSE MIT，无上游根 NOTICE，
+  无 enterprise/ee 路径）；余额/配额低水位告警判定（usage 行
+  按 provider 聚合、转换错误整表清空、provider 并集排序、
+  used_ratio round(cost/cap, 4) 半偶舍入与 cap/cost 门、告警
+  阈值、pricing_status、alerting 计数；auto_recharge 只标志
+  不执行）自 Python ai/ops_console.py 移入本核
+  （Python 适配 src/dual_engine/balance_alerts.py，ops 状态
+  账本/usage 行/provider 名留 Python，仅 typed facts
+  进 IPC，provider 名/凭证不进；
+  global_legacy 桶），Python 判定已删、
+  核心不可用 fail-closed（调用抛错）不编造告警结论
+  （80000 例差分对拍 0 不一致）。
+  许可证文本：src/integrations/paperclip/LICENSE.txt。
+- Paperclip dual-engine search fusion — MIT License，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，判定形态移植于
+  sidecar/src/search-fusion.ts（上游
+  packages/shared/src/validators/*，目录级 packages/shared
+  package.json license=MIT、根 LICENSE MIT，无上游根 NOTICE，
+  无 enterprise/ee 路径）；混合检索 RRF 融合判定（vector
+  1/(k+rank)、lexical weight/(k+rank) 与 weight∈(0,1]、
+  rrf_k 校验、重复累加、(-score,id) 排序；plain 多表 RRF
+  无 k 校验）自 Python common/backend_suggest_a.py +
+  knowledge/vector_store.py 移入本核
+  （Python 适配 src/dual_engine/search_fusion.py，chunk id/
+  文档文本留 Python，仅 typed facts 进 IPC，chunk id/文档
+  文本/凭证不进；调用方 Space 或 global_legacy 桶），
+  Python 判定已删、核心不可用 fail-closed（调用抛错）
+  不编造融合排序（80000 例差分对拍 0 不一致）。
+  许可证文本：src/integrations/paperclip/LICENSE.txt。
+- Paperclip dual-engine evidence chain — MIT License，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，判定形态移植于
+  sidecar/src/evidence-chain.ts（上游
+  packages/shared/src/validators/*，目录级 packages/shared
+  package.json license=MIT、根 LICENSE MIT，无上游根 NOTICE，
+  无 enterprise/ee 路径）；证据链判定（来源信任分档、守卫：
+  无有效证据绝不 supported、数值须在有效摘录逐字出现、
+  同 topic 数值互异 conflict 并排、run 状态与计数）自
+  Python ai/evidence_chain.py 移入本核
+  （Python 适配 src/dual_engine/evidence_chain.py，claim/
+  摘录/数值/topic/URL/id 留 Python，仅 typed facts 进 IPC，
+  claim/摘录文本/凭证不进；调用方 Space 或 global_legacy
+  桶），Python 判定已删、核心不可用 fail-closed（调用抛错）
+  不编造证据结论（80000 例差分对拍 0 不一致）。
+  许可证文本：src/integrations/paperclip/LICENSE.txt。
+- Paperclip dual-engine dashboard analytics — MIT License，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，判定形态移植于
+  sidecar/src/dashboard-analytics.ts（上游
+  packages/shared/src/validators/*，目录级 packages/shared
+  package.json license=MIT、根 LICENSE MIT，无上游根 NOTICE，
+  无 enterprise/ee 路径）；驾驶舱图表聚合判定（窗口 clamp
+  1..90 天、按天分桶 total/allowed/denied、state_change 只计
+  noise、截断标记、分布键拆分/噪声排除/int(count or 0)/
+  稳定降序）自 Python gateway/dashboard.py 移入本核
+  （Python 适配 src/dual_engine/dashboard_analytics.py，
+  审计行/日期/主体留 Python，仅 typed facts 进 IPC，
+  审计载荷/主体 id/凭证不进；global_legacy 桶），
+  Python 判定已删、核心不可用 fail-closed（调用抛错）
+  不编造图表聚合（80000 例差分对拍 0 不一致）。
+  许可证文本：src/integrations/paperclip/LICENSE.txt。
+- Paperclip dual-engine usage grouping — MIT License，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，判定形态移植于
+  sidecar/src/usage-grouping.ts（上游
+  packages/shared/src/validators/*，目录级 packages/shared
+  package.json license=MIT、根 LICENSE MIT，无上游根 NOTICE，
+  无 enterprise/ee 路径）；用量分组判定（任务键派生五分类
+  优先级、费用汇总未定价模型收集/round6 半偶、按任务/员工
+  分组、主模型并列字典序、费用降序未定价沉底、workbench
+  会话归员工、按模型分组/调用计数）自 Python
+  gateway/usage_summary.py + common/metrics_registry.py 移入
+  本核（Python 适配 src/dual_engine/usage_grouping.py，
+  用量行留 Python，仅 typed facts 进 IPC，任务/bot/模型
+  身份与会话/关联 id/凭证不进；显式 Space 或 global_legacy
+  桶），Python 判定已删、核心不可用 fail-closed（调用抛错）
+  不编造用量分组（80000 例差分对拍 0 不一致）。
+  许可证文本：src/integrations/paperclip/LICENSE.txt。
+- Paperclip dual-engine ledger drilldown — MIT License，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，判定形态移植于
+  sidecar/src/ledger-drilldown.ts（上游
+  packages/shared/src/validators/*，目录级 packages/shared
+  package.json license=MIT、根 LICENSE MIT，无上游根 NOTICE，
+  无 enterprise/ee 路径）；账本下钻判定（bot/task/model/key
+  筛选顺序、created_at 字符串窗口、total_tokens 回退
+  int(total or (int(in or 0)+int(out or 0)))、保留行上限
+  max(1,int(limit)) 仅保留一行后才求值、保留总和）自 Python
+  ai/ops_console.py drilldown 移入本核（Python 适配
+  src/dual_engine/ledger_drilldown.py，用量行留 Python，
+  仅 typed facts 进 IPC，actor 名与 session/correlation/key
+  id、模型名、时间戳、凭证不进；global_legacy 桶），
+  Python 判定已删、核心不可用 fail-closed（调用抛错）
+  不编造下钻结果（80000 例差分对拍 0 不一致）。
+  许可证文本：src/integrations/paperclip/LICENSE.txt。
+- Paperclip dual-engine ops activity — MIT License，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，判定形态移植于
+  sidecar/src/ops-activity.ts（上游
+  packages/shared/src/validators/*，目录级 packages/shared
+  package.json license=MIT、根 LICENSE MIT，无上游根 NOTICE，
+  无 enterprise/ee 路径）；运维活动判定（observe 的
+  principal/actor/空回退匹配、state_change 排除、扫完全部
+  事件后截 20 条；replay 的 float(timestamp or 0) 稳定排序、
+  排序后 correlation 筛选、step 保留排序位置）自 Python
+  ai/ops_console.py observe_bot/replay_task 移入本核（Python
+  适配 src/dual_engine/ops_activity.py，审计事件/泵状态/
+  ops store 留 Python，仅 typed facts 进 IPC，bot id 与
+  principal/correlation id、时间戳、outcome、凭证不进；
+  global_legacy 桶），Python 判定已删、核心不可用
+  fail-closed（调用抛错）不编造活动视图（80000 例差分
+  对拍 0 不一致）。
+  许可证文本：src/integrations/paperclip/LICENSE.txt。
+- Paperclip dual-engine ops guard — MIT License，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，判定形态移植于
+  sidecar/src/ops-guard.ts（上游
+  packages/shared/src/validators/*，目录级 packages/shared
+  package.json license=MIT、根 LICENSE MIT，无上游根 NOTICE，
+  无 enterprise/ee 路径）；运维守卫判定（owner-clean
+  DFS 前序首个禁用键、键先于值、仅 dict/list 遍历；
+  export-format csv 否则 json；batch-merge
+  max(1,int(max_batch)) 钳制、达上限 flush、空 flush
+  无操作、一 prompt 一结果）自 Python
+  ai/ops_console.py assert_owner_clean/export_drilldown/
+  BatchMerger 移入本核（Python 适配
+  src/dual_engine/ops_guard.py，payload/drilldown 行/
+  prompt 队列/caller 留 Python，仅 typed facts 进 IPC，
+  payload 键值、prompt、result、凭证不进；
+  global_legacy 桶），Python 判定已删、核心不可用
+  fail-closed（调用抛错）不编造干净判定/导出/批次决定
+  （80000 例差分对拍 0 不一致）。
+  许可证文本：src/integrations/paperclip/LICENSE.txt。
+- Paperclip dual-engine ops fleet — MIT License，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，判定形态移植于
+  sidecar/src/ops-fleet.ts（上游
+  packages/shared/src/validators/*，目录级 packages/shared
+  package.json license=MIT、根 LICENSE MIT，无上游根 NOTICE，
+  无 enterprise/ee 路径）；运维舰队判定（bot_id 回退
+  name 再回退空、显示名回退 bot_id、pump state 回退
+  paused/idle、probation state 回退 promoted、probation
+  查询失败即 promoted/无 level/pending 0、行数）自 Python
+  ai/ops_console.py fleet_view 移入本核（Python 适配
+  src/dual_engine/ops_fleet.py，bot 记录/pump 状态/
+  ops store/probation 查询留 Python，仅 typed facts 进 IPC，
+  bot id、bot 名、pump state 原文、probation
+  level/pending 值、current item id、凭证不进；
+  global_legacy 桶），Python 判定已删、核心不可用
+  fail-closed（调用抛错）不编造舰队视图
+  （80000 例差分对拍 0 不一致）。
+  许可证文本：src/integrations/paperclip/LICENSE.txt。
+- Paperclip dual-engine rss status — MIT License，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，判定形态移植于
+  sidecar/src/rss-status.ts（上游
+  packages/shared/src/validators/*，目录级 packages/shared
+  package.json license=MIT、根 LICENSE MIT，无上游根 NOTICE，
+  无 enterprise/ee 路径）；RSS 视图判定（条目 Space 过滤、
+  float(published_at or 0)/float(fetched_at or 0) 降序稳定
+  排序、limit 切片；订阅/启用/失败计数、首载条目计数、
+  最新条目选取与标题门、published-or-fetched latest_at）
+  自 Python ai/rss_monitor.py list_entries/status 移入本核
+  （Python 适配 src/dual_engine/rss_status.py，订阅/条目
+  账本留 Python，仅 typed facts 进 IPC，条目标题、url、
+  guid、订阅名、Space id、凭证不进；调用方真实 Space
+  信封），Python 判定已删、核心不可用
+  fail-closed（调用抛错）不编造 RSS 视图
+  （80000 例差分对拍 0 不一致）。
+  许可证文本：src/integrations/paperclip/LICENSE.txt。
+- Paperclip dual-engine connectivity status — MIT License，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，判定形态移植于
+  sidecar/src/connectivity-status.ts（上游
+  packages/shared/src/validators/*，目录级 packages/shared
+  package.json license=MIT、根 LICENSE MIT，无上游根 NOTICE，
+  无 enterprise/ee 路径）；连通性判定（探针结果 online/
+  method/detail/int(elapsed_ms) 延迟、缓存新鲜度
+  not-force/has-last/age<max_age、探针目标 env host 回退与
+  int(env port or default) ValueError 回退默认端口）
+  自 Python ai/connectivity.py 移入本核
+  （Python 适配 src/dual_engine/connectivity_status.py，
+  探针/TCP 套接字、计时、缓存状态、env 值、异常文本留
+  Python，仅 typed facts 进 IPC，host 名、port 文本、
+  异常文本、凭证不进；global_legacy 信封），Python
+  判定已删、核心不可用 fail-closed（调用抛错，默认 TCP
+  路径核心故障不冒充离线）不编造在线/离线结论
+  （80000 例差分对拍 0 不一致）。
+  许可证文本：src/integrations/paperclip/LICENSE.txt。
+- Paperclip dual-engine reasoning params — MIT License，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，判定形态移植于
+  sidecar/src/reasoning-params.ts（上游
+  packages/shared/src/validators/*，目录级 packages/shared
+  package.json license=MIT、根 LICENSE MIT，无上游根 NOTICE，
+  无 enterprise/ee 路径）；推理深度参数判定（hard 档门、
+  六厂商模型族支持与参数映射、账本标签）
+  自 Python ai/reasoning_params.py 移入本核
+  （Python 适配 src/dual_engine/reasoning_params.py，
+  provider 类、请求体构造、用量记账留 Python，
+  仅 typed facts 进 IPC，用户文本、主体名、凭证不进；
+  global_legacy 信封），Python
+  判定已删、核心不可用 fail-closed（调用抛错）
+  不编造参数/标签结论
+  （80000 例差分对拍 0 不一致）。
+  许可证文本：src/integrations/paperclip/LICENSE.txt。
+- Paperclip dual-engine model pick — MIT License，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，判定形态移植于
+  sidecar/src/model-pick.ts（上游
+  packages/shared/src/validators/*，目录级 packages/shared
+  package.json license=MIT、根 LICENSE MIT，无上游根 NOTICE，
+  无 enterprise/ee 路径）；自动选模型判定（pinned→hard、
+  light 选最便宜已定价/全未定价选首个、hard 用默认不降级、
+  默认参照回落最贵已定价、节省估算与未知价永不报 0、
+  空候选判定）
+  自 Python ai/auto_pick.py 移入本核
+  （Python 适配 src/dual_engine/model_pick.py，
+  用户文本、难度分级、token 估算、候选发现、模型配置中心、
+  model id/name 留 Python，
+  仅 typed facts 进 IPC，用户文本、model id/name、路径、凭证不进；
+  global_legacy 信封），Python
+  判定已删、核心不可用 fail-closed（调用抛错）
+  不编造选型结论
+  （80000 例差分对拍 0 不一致）。
+  许可证文本：src/integrations/paperclip/LICENSE.txt。
+- Paperclip dual-engine routing quality — MIT License，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，判定形态移植于
+  sidecar/src/routing-quality.ts（上游
+  packages/shared/src/validators/*，目录级 packages/shared
+  package.json license=MIT、根 LICENSE MIT，无上游根 NOTICE，
+  无 enterprise/ee 路径）；路由质量判定（light/hard 分桶、
+  trials/successes/escalated 计数且升档不算成功、节省估算累积
+  与未知价永不报 0、0.8 质量线只有可信 regressed 才停降级）
+  自 Python ai/routing_quality.py 移入本核
+  （Python 适配 src/dual_engine/routing_quality.py，
+  质量账本文件、锁、时间戳与未触碰账本键留 Python，
+  仅 typed facts 进 IPC，用户内容、model id/name、路径、凭证不进；
+  global_legacy 信封），Python
+  判定已删、核心不可用 fail-closed（record/status 抛错）
+  不编造质量结论
+  （80000 例差分对拍 0 不一致）。
+  许可证文本：src/integrations/paperclip/LICENSE.txt。
+- Paperclip dual-engine verification verdict — MIT License，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，判定形态移植于
+  sidecar/src/verification-verdict.ts（上游
+  packages/shared/src/validators/*，目录级 packages/shared
+  package.json license=MIT、根 LICENSE MIT，无上游根 NOTICE，
+  无 enterprise/ee 路径）；S78 验证裁决判定（成功旗标提取
+  优先级 success 键真值、否则 failed 键取反、否则含糊；
+  无 criteria 时 verified/failed/unknown 映射；有 criteria
+  且明确失败先于匹配短路；匹配分数 >=1.0 verified、
+  >=0.7 partial、否则 failed；匹配数
+  int(round(score*criteria_count)) 半偶舍入）
+  自 Python ai/verification.py 移入本核
+  （Python 适配 src/dual_engine/verification_verdict.py，
+  result/criteria/output 内容、执行内核匹配、不一致明细行、
+  理由文案与 S79 经验存储留 Python，
+  仅 typed facts 进 IPC，result 内容、criteria 键值、
+  owner 名、路径、凭证不进；
+  global_legacy 信封），Python
+  判定已删、核心不可用 fail-closed（verify 抛错）
+  不编造裁决结论
+  （80000 例差分对拍 0 不一致）。
+  许可证文本：src/integrations/paperclip/LICENSE.txt。
+- Paperclip dual-engine roster payload — MIT License，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，判定形态移植于
+  sidecar/src/roster-payload.ts（上游
+  packages/shared/src/validators/*，目录级 packages/shared
+  package.json license=MIT、根 LICENSE MIT，无上游根 NOTICE，
+  无 enterprise/ee 路径）；名册聚合判定（注册表 kernel 到
+  domain、layer phase 到 band 分组与 Python phase 解析；
+  provider required-env 目录、configured/is_mock/active
+  判定与计数；totals）
+  自 Python ai/roster_payload.py 移入本核
+  （Python 适配 src/dual_engine/roster_payload.py，
+  注册表文件/YAML、员工存储、provider 注册表与环境在位读、
+  provider 实例与渲染留 Python，
+  仅 typed facts 进 IPC，员工名/id、密钥值、模型名、
+  路径、凭证不进；
+  global_legacy 信封），Python
+  判定已删、核心不可用 fail-closed（load/provider/build 抛错）
+  不编造名册结论
+  （80000 例差分对拍 0 不一致）。
+  许可证文本：src/integrations/paperclip/LICENSE.txt。
+- Paperclip dual-engine local model — MIT License，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，判定形态移植于
+  sidecar/src/local-model.ts（上游
+  packages/shared/src/validators/*，目录级 packages/shared
+  package.json license=MIT、根 LICENSE MIT，无上游根 NOTICE，
+  无 enterprise/ee 路径）；本地模型后端可用性判定（stub
+  test-double 恒可用；llama_cpp 引擎未装/模型缺失/可用分档；
+  ollama 探针状态到 tier 映射；status 总分档与 ready；
+  默认后端挑选；generate 路由空 prompt/显式/未知/无后端）
+  自 Python ai/local_model.py 移入本核
+  （Python 适配 src/dual_engine/local_model.py，
+  包/模型文件探针、ollama 探针、模型路径/名、prompt、
+  探针文案与执行留 Python，
+  仅 typed facts 进 IPC，模型路径、模型名、prompt 内容、
+  凭证不进；
+  global_legacy 信封），Python
+  判定已删、核心不可用 fail-closed（available/status/generate 抛错）
+  不编造可用性结论
+  （80000 例差分对拍 0 不一致）。
+  许可证文本：src/integrations/paperclip/LICENSE.txt。
+- Paperclip dual-engine status render — MIT License，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，判定形态移植于
+  sidecar/src/status-render.ts（上游
+  packages/shared/src/validators/*，目录级 packages/shared
+  package.json license=MIT、根 LICENSE MIT，无上游根 NOTICE，
+  无 enterprise/ee 路径）；CLI 状态人读渲染判定（uptime
+  分解与天/时/分/秒分档、负值 floor-divmod 怪癖与
+  int(inf/nan) 错误类；各段 known/unknown 模式与网关
+  alive 不对称；备份时间来源/加密标签；unknown_fields
+  在位）自 Python cli/status_commands.py 移入本核
+  （Python 适配 src/dual_engine/status_render.py，
+  状态 payload、渲染文本、路径、pid、备份 id、诊断文本
+  与时间/字节格式化留 Python，
+  仅 typed facts 进 IPC，路径、id、用户文本、
+  凭证不进；
+  global_legacy 信封），Python
+  判定已删、核心不可用 fail-closed（render 抛错）
+  不编造渲染结论
+  （80000 例差分对拍 0 不一致）。
+- Paperclip dual-engine health judgement — MIT License，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，判定形态移植于
+  sidecar/src/health-judgement.ts（上游
+  packages/shared/src/validators/*，目录级 packages/shared
+  package.json license=MIT、根 LICENSE MIT，无上游根 NOTICE，
+  无 enterprise/ee 路径）；CLI 健康判定（总状态优先级
+  unhealthy>degraded>unknown>healthy、计数、就绪与未就绪
+  下标、存活、探针分档与磁盘 0.90 边界、历史 hours 过滤
+  与 limit 切片）自 Python cli/health_commands.py 移入本核
+  （Python 适配 src/dual_engine/health_judgement.py，
+  组件注册、探针执行、消息、时间戳与渲染留 Python，
+  仅 typed facts 进 IPC，组件名、消息、路径、用户文本、
+  凭证不进；
+  global_legacy 信封），Python
+  判定已删、核心不可用 fail-closed（健康调用抛错）
+  不编造健康结论
+  （80000 例差分对拍 0 不一致）。
+- Paperclip dual-engine benchmark judgement — MIT License，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，判定形态移植于
+  sidecar/src/benchmark-judgement.ts（上游
+  packages/shared/src/validators/*，目录级 packages/shared
+  package.json license=MIT、根 LICENSE MIT，无上游根 NOTICE，
+  无 enterprise/ee 路径）；CLI 基准判定（list 类型/状态过滤、
+  started_at 降序稳定序与分页切片、compare 缺失序/空集错误/
+  best/fastest/winner、report 类型过滤与 avg/by_type 聚合、
+  baseline 在位）自 Python cli/benchmark_commands.py 移入本核
+  （Python 适配 src/dual_engine/benchmark_judgement.py，
+  运行注册表、baseline 变更、时间戳与渲染留 Python，
+  仅 typed facts 进 IPC，run id、名称、metrics、描述、
+  用户文本、凭证不进；
+  global_legacy 信封），Python
+  判定已删、核心不可用 fail-closed（基准调用抛错）
+  不编造基准结论
+  （80000 例差分对拍 0 不一致）。
+- Rakazo dual-engine layout ratios — Apache License 2.0，commit
+  1cf4ae3349e602973d8212eb30edb941a26698b3，设计/契约移植于
+  sidecar/src/layout-ratios.ts（上游
+  apps/web/src/pages/Shell.tsx、shell/chat/chat-column.tsx、
+  pages/shell/resizable-side-panel.tsx，上游源码未检出未复制，
+  根 LICENSE/NOTICE Apache-2.0，无 enterprise/ee 路径）；
+  三区布局判定（功能开关词表、左栏宽夹取、移动/桌面解析：
+  面板先 overlay、左栏后折叠、聊天不低于地板、契约常量）自
+  Python integrations/rakazo/layout_ratios.py 移入本核
+  （Python 适配 src/dual_engine/layout_ratios.py，
+  env 读取、HTTP 面与渲染留 Python，
+  仅 typed facts 进 IPC，员工/会话状态、用户文本、
+  凭证不进；
+  global_legacy 信封），Python
+  判定已删、核心不可用 fail-closed（布局调用抛错）
+  不编造布局结论
+  （80000 例差分对拍 0 不一致）。
+  许可证/NOTICE 文本：src/integrations/rakazo/LICENSE.txt、
+  src/integrations/rakazo/NOTICE.txt。
++ Paperclip dual-engine knowledge gate — MIT，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，validator 判定形态移植于
+  sidecar/src/knowledge-gate.ts（上游
+  packages/shared/src/validators/*，上游源码未检出未复制，
+  根 LICENSE MIT，无 enterprise/ee 路径）；
+  网关知识注入闸门判定（权威 verdict 归一、旧实现 union 信号、
+  分数异常否决、网关分数门与合格过滤、env 门槛解析与零门槛逃生）自
+  Python gateway/knowledge_context.py 移入本核
+  （Python 适配 src/dual_engine/knowledge_gate.py，
+  服务检索、Space 范围、env 读取、文本拼装、引用来源、
+  日志与渲染留 Python，
+  仅 typed facts 进 IPC，查询、片段正文、文档 ID、
+  用户文本、凭证不进；
+  global_legacy 信封），Python
+  判定已删、核心不可用 fail-closed（不注入）
+  不编造注入判定
+  （80000 例差分对拍 0 不一致）。
+  许可证文本：src/integrations/paperclip/LICENSE.txt。
++ Paperclip dual-engine verification checklist — MIT，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，validator 判定形态移植于
+  sidecar/src/verification-checklist.ts（上游
+  packages/shared/src/validators/*，上游源码未检出未复制，
+  根 LICENSE MIT，无 enterprise/ee 路径）；
+  交付验证清单判定（7 项证据派生、人工打勾只补 pending
+  不覆盖证据、汇总计数、打勾裁决）自
+  Python gateway/verification.py 移入本核
+  （Python 适配 src/dual_engine/verification_checklist.py，
+  工作流/审计存储、链校验执行、条目标签/来源、证据文案、
+  打勾人/评论渲染与时间戳留 Python，
+  仅 typed facts 进 IPC，run_id、步骤名、证据文案、
+  打勾人、评论、用户文本、凭证不进；
+  global_legacy 信封），Python
+  判定已删、核心不可用 fail-closed（清单调用抛错）
+  不编造清单判定
+  （80000 例差分对拍 0 不一致）。
+  许可证文本：src/integrations/paperclip/LICENSE.txt。
++ Hermes dual-engine delegation registry — MIT，commit
+  f475d8c5e7f7a21dfeaa53317d5c4215e6bcc785，registry 模型移植于
+  sidecar/src/delegation-registry.ts（上游
+  agent/subagents/registry.py + agent/delegation_registry.py，
+  上游源码未检出未复制，根 LICENSE MIT，无 enterprise/ee 路径）；
+  委派准入判定（缺归属、父子 Space 不一致、声明 Space 不一致
+  父先于子、Space 推导声明→父→子→未绑桶、环、深度帽、
+  暂停最后）自 Python ai/delegation_registry.py 移入本核
+  （Python 适配 src/dual_engine/delegation_registry.py，
+  active/recent 表、锁、链 contextvar、id、goal/task 文本、
+  时间戳与错误文案渲染留 Python，
+  仅 typed facts 进 IPC，agent id、Space id、goal、
+  task id、凭证不进；global_legacy 信封），Python
+  判定已删、核心不可用 fail-closed（register 抛
+  DelegationRejected）不编造准入判定
+  （80000 例差分对拍 0 不一致）。
+  许可证文本：src/integrations/hermes/LICENSE.txt。
++ Paperclip dual-engine golden gate — MIT，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，validator 判定形移植于
+  sidecar/src/golden-gate.ts（上游
+  packages/shared/src/validators/*，
+  上游源码未检出未复制，packages/shared package.json
+  license=MIT，根 LICENSE MIT，无 enterprise/ee 路径）；
+  黄金回归门禁归一化判定（bool 判定、空/未知形状
+  fail-closed、无基线登记未验放行、blocked 先于
+  allowed=False、最近运行 blocked 先于 passed、基线推导、
+  基线已设无通过 fail-closed、passed/allowed 兜底、
+  unknown 最后）自 Python evaluation/golden_gate.py 移入本核
+  （Python 适配 src/dual_engine/golden_gate.py，
+  黄金账本、状态提供方、形状抽取、detail/reason 文案与
+  context 留 Python，
+  仅 typed facts 进 IPC，detail 自由文本、分数、时间戳、
+  考题名、凭证不进；global_legacy 信封），Python
+  判定已删、核心不可用 fail-closed（门禁 unknown/blocked）
+  不编造 passed/no_baseline 判定
+  （80000 例差分对拍 0 不一致）。
+  许可证文本：src/integrations/paperclip/LICENSE.txt。
++ Paperclip dual-engine alert rule — MIT，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，validator 判定形移植于
+  sidecar/src/alert-rule.ts（上游
+  packages/shared/src/validators/*，
+  上游源码未检出未复制，packages/shared package.json
+  license=MIT，根 LICENSE MIT，无 enterprise/ee 路径）；
+  指标告警规则判定（阈值算子真值表、未知算子不触发、
+  enabled 门、批量转移：缺指标跳过不恢复、新触发派发入
+  历史、持续触发只刷新、恢复/禁用/未知算子自动恢复）
+  自 Python observability/alerts/models.py 移入本核
+  （Python 适配 src/dual_engine/alert_rule.py，
+  规则注册表、告警构造文案、store 与通知派发留 Python，
+  仅 typed facts 进 IPC，规则 id/名称/指标名/文案/tags/
+  receiver/凭证不进；global_legacy 信封），Python
+  判定已删、核心不可用 fail-closed（不编造告警、
+  不编造恢复、firing 状态不动）
+  （80000 例差分对拍 0 不一致）。
+  许可证文本：src/integrations/paperclip/LICENSE.txt。
++ Paperclip dual-engine deletion proof — MIT，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，validator 判定形移植于
+  sidecar/src/deletion-proof.ts（上游
+  packages/shared/src/validators/*，
+  上游源码未检出未复制，packages/shared package.json
+  license=MIT，根 LICENSE MIT，无 enterprise/ee 路径）；
+  删除回执判定（残留分档：残留图缺失或任一类未测为
+  unknown、任一实测类为正为 present、否则 zero，
+  不可恢复宣称只许 residual_zero；验证原因按固定序
+  汇总：schema、摘要、Space 绑定、主体绑定、审计
+  事件在位/回查/摘要/proof-id/hash；状态计数：
+  回执过滤、分档计数、最近分档）
+  自 Python reliability/deletion_proof.py 移入本核
+  （Python 适配 src/dual_engine/deletion_proof.py，
+  回执构造、规范化摘要、审计账本写/查与返回形状留
+  Python，仅 typed facts 进 IPC，proof id/摘要/审计
+  事件 id/hash/Space id/主体/actor/source 文本/计数/
+  保留说明不进；global_legacy 信封），Python
+  判定已删、核心不可用 fail-closed（不签发回执、
+  验证 not-ok、状态上抛）
+  （80000 例差分对拍 0 不一致）。
+  许可证文本：src/integrations/paperclip/LICENSE.txt。
++ Paperclip dual-engine breach window — MIT，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，validator 判定形移植于
+  sidecar/src/breach-window.ts（上游
+  packages/shared/src/validators/*，
+  上游源码未检出未复制，packages/shared package.json
+  license=MIT，根 LICENSE MIT，无 enterprise/ee 路径）；
+  breach 通知判定（期限推导：未设期限 0.0 哨兵含
+  False/-0.0 按 detected_at + 法规窗口计算，GDPR
+  72 小时 / HIPAA 60 天，显式期限原样保留；窗口
+  成员：未知 breach 在窗外、已知 breach 仅当
+  now < notification_deadline 严格小于才在窗内）
+  自 Python compliance/breach.py 移入本核
+  （Python 适配 src/dual_engine/breach_window.py，
+  breach 记录与 manager 表留 Python，仅 typed facts
+  进 IPC，breach id/描述/数据与 PHI 类别/主体数/
+  官员文本不进；global_legacy 信封），Python
+  判定已删、核心不可用 fail-closed（记录构造与
+  窗口查询上抛）
+  （80000 例差分对拍 0 不一致）。
+  许可证文本：src/integrations/paperclip/LICENSE.txt。
++ Paperclip dual-engine selfupgrade state — MIT，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，validator 判定形移植于
+  sidecar/src/selfupgrade-state.ts（上游
+  packages/shared/src/validators/*，
+  上游源码未检出未复制，packages/shared package.json
+  license=MIT，根 LICENSE MIT，无 enterprise/ee 路径）；
+  自升级状态机判定（十二合法状态/六瞬态、崩溃恢复
+  瞬态计一次失败、失败计数+1 达上限 LOCKED 否则
+  FAILED 且 journal 事件随判定、成功 DONE 清零、
+  解锁须理由回 IDLE 清零、enter 未知状态拒绝）
+  自 Python selfupgrade/state.py 移入本核
+  （Python 适配 src/dual_engine/selfupgrade_state.py，
+  快照落盘/历史/journal/known-good 留 Python，仅
+  typed facts 进 IPC，attempt_id/last_error/detail/
+  reason 文本/历史/路径不进；global_legacy 信封），
+  Python 判定已删、核心不可用 fail-closed（状态
+  转移与崩溃恢复上抛）
+  （80000 例差分对拍 0 不一致）。
+  许可证文本：src/integrations/paperclip/LICENSE.txt。
++ Paperclip dual-engine backup retention — MIT，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，validator 判定形移植于
+  sidecar/src/backup-retention.ts（上游
+  packages/shared/src/validators/*，
+  上游源码未检出未复制，packages/shared package.json
+  license=MIT，根 LICENSE MIT，无 enterprise/ee 路径）；
+  备份留存判定（只判 completed/verified、按时间戳
+  CPython timsort 排序含 nan、条数上限删最旧超出份、
+  天数上限删严格过期份、both 取并集、未知策略不删、
+  always_keep_full 保最新全量）
+  自 Python backup/backup_manager.py 移入本核
+  （Python 适配 src/dual_engine/backup_retention.py，
+  备份注册表/元数据/文件/删除留 Python，仅
+  typed facts 进 IPC，backup_id/路径/checksum/
+  描述/父 id 不进；global_legacy 信封），
+  Python 判定已删、核心不可用 fail-closed（清理
+  上抛、一份不删）
+  （80000 例差分对拍 0 不一致）。
+  许可证文本：src/integrations/paperclip/LICENSE.txt。
++ Paperclip dual-engine decision twin — MIT，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，validator 判定形移植于
+  sidecar/src/decision-twin.ts（上游
+  packages/shared/src/validators/*，
+  上游源码未检出未复制，packages/shared package.json
+  license=MIT，根 LICENSE MIT，无 enterprise/ee 路径）；
+  决策孪生条目判定（add 同意门 consent is True→类别
+  合法集→非空→500字上限顺序、delete 按 id 匹配删与
+  删空清键、clear 计数、summary 三类计数未知类只入
+  total、不可哈希存储类拒绝）
+  自 Python ai/decision_twin.py 移入本核
+  （Python 适配 src/dual_engine/decision_twin.py，
+  记忆账本行留 Python，仅 typed facts 进 IPC，
+  条目文本/id/关系内容不进；真实 Space 或
+  global_legacy 信封），
+  Python 判定已删、核心不可用 fail-closed（记录/
+  删除/汇总上抛、不编造）
+  （80000 例差分对拍 0 不一致）。
+  许可证文本：src/integrations/paperclip/LICENSE.txt。
++ Paperclip dual-engine working memory — MIT，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，validator 判定形移植于
+  sidecar/src/working-memory.ts（上游
+  packages/shared/src/validators/*，
+  上游源码未检出未复制，packages/shared package.json
+  license=MIT，根 LICENSE MIT，无 enterprise/ee 路径）；
+  工作记忆判定（优先级权重/初始激活/衰减率三表、
+  容量淘汰序、衰减与 critical 保底、active 过滤
+  排序与 limit 切片、激活增减封顶、promote 只升
+  不降、maintenance 选择、stats 分布与取整）
+  自 Python ai/memory/working_memory.py 移入本核
+  （Python 适配 src/dual_engine/working_memory.py，
+  条目留 Python，仅 typed facts 进 IPC，
+  内容/id/标签/类型名/来源不进；global_legacy
+  信封），
+  Python 判定已删、核心不可用 fail-closed（判定
+  操作上抛、不添加不淘汰不编造）
+  （80000 例差分对拍 0 不一致）。
+  许可证文本：src/integrations/paperclip/LICENSE.txt。
++ Paperclip dual-engine golden regression — MIT，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，validator 判定形移植于
+  sidecar/src/golden-regression.ts（上游
+  packages/shared/src/validators/*，
+  上游源码未检出未复制，packages/shared package.json
+  license=MIT，根 LICENSE MIT，无 enterprise/ee 路径）；
+  黄金回归判定（考题集校验顺序、status 基线类型与
+  blocked/reasons 重算、run 缺输出/评分失败/无效分/
+  加权分/must-pass/回落容差/no-baseline/blocked/
+  eligible、生成失败、设基线资格、provider 缺失/
+  mock/空答拒绝）
+  自 Python evaluation/golden_regression.py 移入本核
+  （Python 适配 src/dual_engine/golden_regression.py，
+  考题集/输出/评分器/账本留 Python，仅 typed facts
+  进 IPC，prompt/reference/regex/输出/模型名/账本
+  原文不进；global_legacy 信封），
+  Python 判定已删、核心不可用 fail-closed（构造/
+  status/run/设基线上抛、不编分不编通过不编基线）
+  （80000 例差分对拍 0 不一致）。
+  许可证文本：src/integrations/paperclip/LICENSE.txt。
++ Paperclip dual-engine model discovery — MIT，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，validator 判定形移植于
+  sidecar/src/model-discovery.ts（上游
+  packages/shared/src/validators/*，
+  上游源码未检出未复制，packages/shared package.json
+  license=MIT，根 LICENSE MIT，无 enterprise/ee 路径）；
+  模型列表发现判定（请求目标路径选择、鉴权头名选择、
+  超时钳制、失败 reason/detail 选择含拒绝 B 类特例、
+  HTTP 状态分类、响应形状与条目解析 google methods
+  过滤/models/ 前缀/ollama name|model/通用 id、去重
+  保序、空列表 ollama local_model_missing 分流）
+  自 Python ai/model_discovery.py 移入本核
+  （Python 适配 src/dual_engine/model_discovery.py，
+  base_url/Key/HTTP/目标校验/归一/分类器/文案留
+  Python，仅 typed facts 进 IPC，base_url/模型名/
+  Key/响应原文不进；global_legacy 信封），
+  Python 判定已删、核心不可用 fail-closed（不发
+  请求、返回 manual 手填失败、不编模型列表）
+  （80000 例差分对拍 0 不一致）。
+  许可证文本：src/integrations/paperclip/LICENSE.txt。
+  许可证文本：src/integrations/paperclip/LICENSE.txt。
++ Paperclip dual-engine separation audit — MIT，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，validator 判定形移植于
+  sidecar/src/separation-audit.ts（上游
+  packages/shared/src/validators/*，
+  上游源码未检出未复制，packages/shared package.json
+  license=MIT，根 LICENSE MIT，无 enterprise/ee 路径）；
+  程序/数据分离判定（数据目录与程序目录相同/包含程序
+  目录不合格、数据在程序目录内仅 protected 覆盖才便携
+  合格、数据在外 separated、状态/备份在程序目录内同须
+  protected 覆盖、layout 只由数据项定、ok 须全项过）
+  自 Python upgrade/separation.py 移入本核
+  （Python 适配 src/dual_engine/separation_audit.py，
+  路径解析/相对路径/protected glob 事实与文案留
+  Python，仅 typed facts 进 IPC，路径/相对路径/
+  protected 模式不进；global_legacy 信封），
+  Python 判定已删、核心不可用 fail-closed（ok=False/
+  layout=invalid，升级 apply 门拒绝，不编造 separated）
+  （80000 例差分对拍 0 不一致）。
+  许可证文本：src/integrations/paperclip/LICENSE.txt。
++ Paperclip dual-engine console contract — MIT，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，validator 判定形移植于
+  sidecar/src/console-contract.ts（上游
+  packages/shared/src/validators/*，
+  上游源码未检出未复制，packages/shared package.json
+  license=MIT，根 LICENSE MIT，无 enterprise/ee 路径）；
+  前后端契约签章判定（build_stamp 双面 present-only、
+  verify 判定序、health 运行契约、installed 适用性、
+  条目选择）自 Python upgrade/console_contract.py 移入本核
+  （Python 适配 src/dual_engine/console_contract.py，
+  文件/ZIP IO、指纹、ast 提取、签章解析与文案留
+  Python，仅 typed facts 进 IPC，路径/指纹/契约版本/
+  发布版本/签章原文不进；global_legacy 信封），
+  Python 判定已删、核心不可用 fail-closed
+  （FrontendContractError，升级/自检拒绝，不编造一致）
+  （80000 例差分对拍 0 不一致）。
+  许可证文本：src/integrations/paperclip/LICENSE.txt。
++ Paperclip dual-engine selfmod evidence — MIT，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，validator 判定形移植于
+  sidecar/src/selfmod-evidence.ts（上游
+  packages/shared/src/validators/*，
+  上游源码未检出未复制，packages/shared package.json
+  license=MIT，根 LICENSE MIT，无 enterprise/ee 路径）；
+  自进化证据件校验判定（必填字段、schema/result/stage 枚举、
+  edits、G0–G14 十五门顺序与 status/reason、test exit_code、
+  test/promote 审批、rollback_command、diff/content 哈希，
+  问题顺序与 checked_fields 逐字保留，畸形 approvals 崩溃点
+  以回码复现）自 Python selfmod/evidence.py 移入本核
+  （Python 适配 src/dual_engine/selfmod_evidence.py，
+  哈希计算、build/write/read 与文案留
+  Python，仅 typed facts 进 IPC，diff 原文/proposal_id/
+  approver/reason/路径/时间戳不进；global_legacy 信封），
+  Python 判定已删、核心不可用 fail-closed
+  （RuntimeError，G10/finalize 拒绝，不编造通过）
+  （80000 例差分对拍 0 不一致）。
+  许可证文本：src/integrations/paperclip/LICENSE.txt。
++ Paperclip dual-engine subtitle segments — MIT，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，validator 判定形移植于
+  sidecar/src/subtitle-segments.ts（上游
+  packages/shared/src/validators/*，
+  上游源码未检出未复制，packages/shared package.json
+  license=MIT，根 LICENSE MIT，无 enterprise/ee 路径）；
+  字幕段清洗判定（空文本段先跳过不验时间、字段转换错误序、
+  0 <= start < end、(start, end) 稳定排序含 Python 元组/NaN 序、
+  说话人标签号、毫秒 round 半偶含 NaN/inf 失败形）
+  自 Python voice/subtitles.py 移入本核
+  （Python 适配 src/dual_engine/subtitle_segments.py，
+  段提取、字幕文本、pysubs2 序列化与文案留
+  Python，仅 typed facts 进 IPC，字幕文本不进；
+  global_legacy 信封），
+  Python 判定已删、核心不可用 fail-closed
+  （RuntimeError，字幕导出拒绝，不编造字幕）
+  （80000 例差分对拍 0 不一致）。
+  许可证文本：src/integrations/paperclip/LICENSE.txt。
++ Paperclip dual-engine safe name — MIT，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，validator 判定形移植于
+  sidecar/src/safe-name.ts（上游
+  packages/shared/src/validators/*，
+  上游源码未检出未复制，packages/shared package.json
+  license=MIT，根 LICENSE MIT，无 enterprise/ee 路径）；
+  导出文件名安全化判定（首尾 Python 空白剥离、非允许字符
+  run 折叠单连字符、首尾 .- 剥离、120 码点截断、空回
+  fallback、Windows 保留名首段 guard）
+  自 Python common/safe_name.py 移入本核
+  （Python 适配 src/dual_engine/safe_name.py，
+  文件名本身、fallback 与导出打包留
+  Python，仅 typed facts 进 IPC，文件名与 fallback 不进；
+  global_legacy 信封），
+  Python 判定已删、核心不可用 fail-closed
+  （RuntimeError，导出拒绝，不编造文件名）
+  （80000 例差分对拍 0 不一致）。
+  许可证文本：src/integrations/paperclip/LICENSE.txt。
++ Paperclip dual-engine notify shorten — MIT，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，validator 判定形移植于
+  sidecar/src/notify-shorten.ts（上游
+  packages/shared/src/validators/*，
+  上游源码未检出未复制，packages/shared package.json
+  license=MIT，根 LICENSE MIT，无 enterprise/ee 路径）；
+  通知文案截断判定（Python 空白 split 折叠单空格、
+  len<=limit 直回、value[:limit-1].rstrip() 加省略号、
+  负/零 limit 切片怪癖、float/str limit 旧 TypeError 序）
+  自 Python tasks/notify_text.py 移入本核
+  （Python 适配 src/dual_engine/notify_shorten.py，
+  通知原文与推送投递留
+  Python，仅 typed facts 进 IPC，原文不进；
+  global_legacy 信封），
+  Python 判定已删、核心不可用 fail-closed
+  （RuntimeError，通知拒绝，不编造文案）
+  （80000 例差分对拍 0 不一致）。
+  许可证文本：src/integrations/paperclip/LICENSE.txt。
++ Paperclip dual-engine briefing speech — MIT，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，validator 判定形移植于
+  sidecar/src/briefing-speech.ts（上游
+  packages/shared/src/validators/*，
+  上游源码未检出未复制，packages/shared package.json
+  license=MIT，根 LICENSE MIT，无 enterprise/ee 路径）；
+  简报朗读清洗/切段判定（MD 链接只留文案、URL 删除、
+  行首列表标记删除、MD 标记删除、空白折叠 strip、
+  句末标点切句、max_chars 硬切/装箱、
+  float/str max 旧 TypeError 序，max<1 旧无限循环守卫）
+  自 Python tasks/briefing_speech.py 移入本核
+  （Python 适配 src/dual_engine/briefing_speech.py，
+  简报原文、TTS 合成与播报状态留
+  Python，仅 typed facts 进 IPC，原文不进；
+  global_legacy 信封），
+  Python 判定已删、核心不可用 fail-closed
+  （RuntimeError，不编造播报文本）
+  （80000 例差分对拍 0 不一致）。
+  许可证文本：src/integrations/paperclip/LICENSE.txt。
++ Paperclip dual-engine skill usage — MIT，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，validator 判定形移植于
+  sidecar/src/skill-usage.ts（上游
+  packages/shared/src/validators/*，
+  上游源码未检出未复制，packages/shared package.json
+  license=MIT，根 LICENSE MIT，无 enterprise/ee 路径）；
+  技能用量聚合判定（审计行 start/finish/approval_requested
+  计数、ok/failed、last_run_at/last_status 条件更新、
+  未知事件建桶、空 skill/坏 JSON 行跳过、非 dict 行旧
+  AttributeError 序、排序与总计）
+  自 Python gateway/skill_library.py usage_stats 移入本核
+  （Python 适配 src/dual_engine/skill_usage.py，
+  审计文件、skill_id/skill_name/status 留
+  Python，仅 typed facts 进 IPC，id 与文本不进；
+  global_legacy 信封），
+  Python 判定已删、核心不可用 fail-closed
+  （RuntimeError，不编造用量聚合）
+  （80000 例差分对拍 0 不一致）。
+  许可证文本：src/integrations/paperclip/LICENSE.txt。
++ Paperclip dual-engine skill manifest — MIT，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，validator 判定形移植于
+  sidecar/src/skill-manifest.ts（上游
+  packages/shared/src/validators/*，
+  上游源码未检出未复制，packages/shared package.json
+  license=MIT，根 LICENSE MIT，无 enterprise/ee 路径）；
+  技能权限清单判定（canonical 词表核对、
+  files/accounts/network access 别名映射、路径/host
+  拒绝序、去重排序、高风险 requires_approval 子集、
+  存量 declared legacy 回落、装前 approval 门）
+  自 Python gateway/skill_manifest.py 移入本核
+  （Python 适配 src/dual_engine/skill_manifest.py，
+  声明文档、paths/host/provider 留
+  Python，仅 typed facts 进 IPC，原文不进；
+  jsonschema 结构校验留成熟库；
+  global_legacy 信封），
+  Python 判定已删、核心不可用 fail-closed
+  （RuntimeError，不编造清单、不回落 legacy）
+  （80000 例差分对拍 0 不一致）。
+  许可证文本：src/integrations/paperclip/LICENSE.txt。
++ Paperclip dual-engine economy billing — MIT，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，validator 判定形移植于
+  sidecar/src/economy-billing.ts（上游
+  packages/shared/src/validators/*，
+  上游源码未检出未复制，packages/shared package.json
+  license=MIT，根 LICENSE MIT，无 enterprise/ee 路径）；
+  经济判定（BudgetEngine 两阶段预留与冻结、
+  BillingEngine 定价含缓存比率前缀表、dict/float 双价形、
+  未知价 None 不记 0、usage_report 半偶取整与合计、
+  EconomyEngine 执行流）
+  自 Python ai/economy.py 移入本核
+  （Python 适配 src/dual_engine/economy_billing.py，
+  预留表、用量聚合、价格表与模型名留
+  Python，仅 typed facts 进 IPC，模型名不进；
+  global_legacy 信封），
+  Python 判定已删、核心不可用 fail-closed
+  （RuntimeError，不编造费用、不记 0 元）
+  （80000 例差分对拍 0 不一致）。
+  许可证文本：src/integrations/paperclip/LICENSE.txt。
++ Paperclip dual-engine usage report — MIT，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，validator 判定形移植于
+  sidecar/src/usage-report.ts（上游
+  packages/shared/src/validators/*，
+  上游源码未检出未复制，packages/shared package.json
+  license=MIT，根 LICENSE MIT，无 enterprise/ee 路径）；
+  用量报表组装判定（上一窗口过滤、日/月分桶与排序、
+  聚合、compare 差额、日均、30 天预测取整含 Python
+  Neumaier 求和、allocation 占比、saving tips 条件）
+  自 Python gateway/usage_summary.py get_report 移入本核
+  （Python 适配 src/dual_engine/usage_report.py，
+  用量行留 Python，仅 typed facts 进 IPC，
+  bot/model/日期不进；rollup/分组/预测组合既有
+  usage-grouping/series-forecast 权威不复制；
+  global_legacy 信封），
+  Python 判定已删、核心不可用 fail-closed
+  （不编造报表）
+  （80000 例差分对拍 0 不一致）。
+  许可证文本：src/integrations/paperclip/LICENSE.txt。
++ Paperclip dual-engine forecast presentation — MIT，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，validator 判定形移植于
+  sidecar/src/forecast-presentation.ts（上游
+  packages/shared/src/validators/*，
+  上游源码未检出未复制，packages/shared package.json
+  license=MIT，根 LICENSE MIT，无 enterprise/ee 路径）；
+  预测呈现判定（样本不足诚实标注、核心不可用
+  unavailable、残差σ预测区间、半偶取整）
+  自 Python common/metrics_registry.py
+  forecast_presentation 移入本核
+  （Python 适配 src/dual_engine/forecast_presentation.py，
+  序列行留 Python，仅 typed facts 进 IPC，
+  标签不进；最小二乘预测组合既有
+  series-forecast 权威不复制；
+  global_legacy 信封），
+  Python 判定已删、核心不可用 fail-closed
+  （不编造呈现）
+  （80000 例差分对拍 0 不一致）。
+  许可证文本：src/integrations/paperclip/LICENSE.txt。
++ Paperclip dual-engine scenario defaults — MIT，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，validator 判定形移植于
+  sidecar/src/scenario-defaults.ts（上游
+  packages/shared/src/validators/*，
+  上游源码未检出未复制，packages/shared package.json
+  license=MIT，根 LICENSE MIT，无 enterprise/ee 路径）；
+  方案默认值判定（已知费用/已完成任务单价、周期
+  p50/p90 交期与σ、终态失败率、日费用变异系数、
+  无依据字段诚实 None、半偶取整）
+  自 Python common/metrics_registry.py
+  scenario_defaults 移入本核
+  （Python 适配 src/dual_engine/scenario_defaults.py，
+  台账行留 Python，仅 typed aggregate facts 进 IPC，
+  假设文案本地回填；
+  global_legacy 信封），
+  Python 判定已删、核心不可用 fail-closed
+  （不编造默认值）
+  （80000 例差分对拍 0 不一致）。
+  许可证文本：src/integrations/paperclip/LICENSE.txt。
++ OpenClaw dual-engine utf16 slice — MIT，commit
+  66c4daa2e1182e05f4b58a4629e603a9e7b3ce5b，判定移植于
+  sidecar/src/utf16-slice.ts（上游
+  packages/normalization-core/src/utf16-slice.ts，
+  上游源码未检出未复制，根 LICENSE MIT，
+  无 enterprise/ee 路径）；
+  UTF-16 安全切片/截断判定（尾随高代理避让、
+  负索引单位计数、代理对不劈开、floor 限额、
+  超限判定、marker 预留与 rstrip，
+  旧怪类型错误序）
+  自 Python integrations/openclaw/utf16_slice.py 移入本核
+  （Python 适配 src/dual_engine/utf16_slice.py，
+  原文与 UTF-16 编解码留
+  Python，仅 typed facts 进 IPC，原文不进；
+  global_legacy 信封），
+  Python 判定已删、核心不可用 fail-closed
+  （RuntimeError，不编造截断结果；
+  渠道调用方既有 fail-open 回原文不变）
+  （80000 例差分对拍 0 不一致）。
+  许可证文本：src/integrations/openclaw/LICENSE.txt。
++ Paperclip dual-engine assignment select — MIT，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，validator 判定形移植于
+  sidecar/src/assignment-select.ts（上游
+  packages/shared/src/validators/*，
+  上游源码未检出未复制，packages/shared package.json
+  license=MIT，根 LICENSE MIT，无 enterprise/ee 路径）；
+  成员派活选择判定（hidden 池过滤、预绑定保留/
+  预绑定不在池拒绝不改派、required_skill 直配、
+  task_type 岗位关键词直配、唯一命中直派、
+  Lead chooser 阶段、信誉-负载打分与 order/id 平局序、
+  本轮负载累计、失败换人判定、理由码、旧怪类型错误序）
+  自 Python ai/orchestration.py 移入本核
+  （Python 适配 src/dual_engine/assignment_select.py，
+  任务/成员记录、Lead chooser 回调与 metadata 写回留
+  Python，仅 typed facts 进 IPC，bot id 不进；
+  global_legacy 信封），
+  Python 判定已删、核心不可用 fail-closed
+  （RuntimeError，不编造派活）
+  （80000 例差分对拍 0 不一致）。
+  许可证文本：src/integrations/paperclip/LICENSE.txt。
++ Paperclip dual-engine aggregate result — MIT，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，validator 判定形移植于
+  sidecar/src/aggregate-result.ts（上游
+  packages/shared/src/validators/*，
+  上游源码未检出未复制，packages/shared package.json
+  license=MIT，根 LICENSE MIT，无 enterprise/ee 路径）；
+  编排聚合判定（逐项 completed/cancelled→skipped/failed、
+  计数、总状态 completed/failed/partial、by_label 用量与
+  总用量 int() 转换、旧怪类型错误序）
+  自 Python ai/orchestration.py aggregate 移入本核
+  （Python 适配 src/dual_engine/aggregate_result.py，
+  任务记录、目标文本、output/error/model/by_label 留
+  Python，仅 typed facts 进 IPC，id 与文本不进；
+  global_legacy 信封），
+  Python 判定已删、核心不可用 fail-closed
+  （RuntimeError，不编造聚合结论）
+  （80000 例差分对拍 0 不一致）。
+  许可证文本：src/integrations/paperclip/LICENSE.txt。
+  Python 判定已删、核心不可用 fail-closed
+  （RuntimeError，不编造截断结果；
+  渠道调用方既有 fail-open 回原文不变）
+  （80000 例差分对拍 0 不一致）。
+  许可证文本：src/integrations/openclaw/LICENSE.txt。
+
++ Paperclip dual-engine anomaly thresholds — MIT，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，validator 判定形移植于
+  sidecar/src/anomaly-thresholds.ts（上游
+  packages/shared/src/validators/*，
+  上游源码未检出未复制，packages/shared package.json
+  license=MIT，根 LICENSE MIT，无 enterprise/ee 路径）；
+  异常阈值判定（日花费≥7日才判、阈值 max(p90,2×p50)
+  严格超阈标记、周期超 p90 计数、负载 open≥max(5,2×中位)
+  不取整、样本不足诚实标注、半偶取整）
+  自 Python common/metrics_registry.py
+  _anomalies 移入本核
+  （Python 适配 src/dual_engine/anomaly_thresholds.py，
+  台账行留 Python，仅 typed numeric facts 与 numpy
+  百分位 outcome facts 进 IPC，日期与员工 id 本地按
+  索引回填；
+  global_legacy 信封），
+  Python 判定已删、核心不可用 fail-closed
+  （不编造异常结论）
+  （80000 例差分对拍 0 不一致）。
+  许可证文本：src/integrations/paperclip/LICENSE.txt。
+
+## 9. 备份增量引擎随包组件
+
+- restic 0.20.0 — BSD-2-Clause（Copyright (c) 2014, Alexander
+  Neumann）。增量去重备份引擎，官方单 exe 随安装包分发于
+  runtime-restic/restic.exe，许可证全文随包于
+  runtime-restic/LICENSE（源文本 packaging/licenses/
+  restic-BSD-2-Clause.txt）。钉版清单
+  packaging/restic-manifest.json：官方归档
+  restic_0.20.0_windows_amd64.zip sha256
+  bba9061c3dce081701ab353ec8cb73a78be73b71a538aad560f2d1067602b7fe
+  （官方 SHA256SUMS 实核）；构建时 stage_payload.copy_restic
+  校验归档哈希后才解出 exe，缺失/不符中止出包。来源：
+  https://github.com/restic/restic/releases/download/v0.20.0/ 。
+  JARVIS 管备份清单与保留语义，restic 只做增量去重存储。

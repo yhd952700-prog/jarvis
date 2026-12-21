@@ -1,11 +1,10 @@
-"""Workflow automation engine for Phase 3.
+"""Workflow 执行循环。
 
-Exports the core components: WorkflowEngine, EventBus, StateMachine,
-WorkflowTask, WorkflowRun, WorkflowInstance, and template functions.
+唯一权威：``engine.WorkflowRuntime``（Python 主引擎，状态单一真相）；
+旧 Phase 3 占位 ``WorkflowEngine``（workflow.py/models/templates/
+state_machine，零生产引用、只被自身测试引用）与 LangGraph shadow
+循环已于 B-15 删除，不再有第二引擎名。
 """
 
-from .workflow import WorkflowEngine  # noqa: F401
-from .event_bus import EventBus  # noqa: F401
-from .state_machine import StateMachine  # noqa: F401
-from .models import WorkflowTask, WorkflowRun, WorkflowInstance  # noqa: F401
-from .templates import get_workflow, SALES_ONBOARDING_WORKFLOW, PROJECT_KICKOFF_WORKFLOW, ERROR_HANDLING_WORKFLOW  # noqa: F401
+from .engine import WorkflowRuntime, get_workflow_runtime  # noqa: F401
+from src.kernels.event import EventBus  # noqa: F401  # single authority (B-16)

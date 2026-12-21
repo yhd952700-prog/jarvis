@@ -29,8 +29,10 @@ import sqlite3
 import threading
 from typing import Any, Dict, List, Optional
 
-from src.common.data_paths import resolve_store_path
+from src.common.data_paths import data_store_path
 from src.common.sqlite_no_mmap import apply_no_mmap
+from src._time import utc_now_iso as _now_iso
+from src.common.singleton import LazySingleton
 
 logger = logging.getLogger(__name__)
 
@@ -44,6 +46,10 @@ _KEY_STATUSES = {STATUS_ACTIVE, STATUS_LIMIT_EXCEEDED, STATUS_REVOKED}
 CODE_REVOKED = "KEY_REVOKED"
 CODE_OUT_OF_SCOPE = "KEY_MODEL_OUT_OF_SCOPE"
 CODE_LIMIT_EXCEEDED = "KEY_SPEND_LIMIT_EXCEEDED"
+#: 双引擎第三十八批 A：有限额行但 TS 判定核心不可用时的 fail-closed
+#: 拦截码。两调用方（model_config/model_router）异常即放行，故核心
+#: 不可用必须以拦截 dict 返回，不能抛错被吞成放行。
+CODE_EVALUATION_UNAVAILABLE = "KEY_LIMIT_EVALUATION_UNAVAILABLE"
 
 DEFAULT_PERIOD_DAYS = 30
 
@@ -59,12 +65,6 @@ CREATE TABLE IF NOT EXISTS key_limits (
     updated_by     TEXT NOT NULL DEFAULT ''
 )
 """
-
-
-def _now_iso() -> str:
-    from src._time import utc_now
-
-    return utc_now().isoformat()
 
 
 def _audit(action: str, actor: str, config_id: str, outcome: str, **fields: Any) -> None:
@@ -99,11 +99,7 @@ class KeyLimitStore:
     def __init__(self, db_path: Optional[str] = None) -> None:
         self._db_path = str(
             db_path
-            or resolve_store_path(
-                "key_limits.sqlite3",
-                os.path.join("data", "key_limits.sqlite3"),
-                env_var=ENV_DB,
-            )
+            or data_store_path("key_limits.sqlite3", env_var=ENV_DB)
         )
         self._lock = threading.RLock()
         self._conn: Optional[sqlite3.Connection] = None
@@ -294,22 +290,16 @@ class KeyLimitStore:
         return self.get(cid) or {}
 
 
-_store: Optional[KeyLimitStore] = None
-_store_lock = threading.Lock()
+_store_singleton: LazySingleton[KeyLimitStore] = LazySingleton(
+    lambda: KeyLimitStore())
 
 
 def get_key_limit_store() -> KeyLimitStore:
-    global _store
-    with _store_lock:
-        if _store is None:
-            _store = KeyLimitStore()
-        return _store
+    return _store_singleton.get()
 
 
 def reset_key_limit_store() -> None:
-    global _store
-    with _store_lock:
-        _store = None
+    _store_singleton.reset()
 
 
 # --------------------------------------------------------------------------- #
@@ -342,10 +332,17 @@ def evaluate_key(
     """校验这把 Key 此刻能否用于 ``model_name``。
 
     返回 ``None`` = 放行；返回 dict = 拦截，含稳定 ``code`` 与可直接展示的
-    中文 ``detail``。没有限额行 = 无限制（存量行为不变）。
+    中文 ``detail``。没有限额行 = 无限制（存量行为不变，不调判定核心）。
 
-    达上限的副作用：状态落 ``limit_exceeded`` + 审计（停用是持久状态，
-    不是每次现算——管理者在状态面能看到"为什么停了"）。
+    判定唯一权威 = TS 核心 ``sidecar/src/key-limit.ts``（双引擎第三十八批
+    A，IPC ``key.limit``）：吊销 / 模型超范围 / 周期花费达上限的规则已
+    全删 Python 旧公式，本函数只做适配——读限额行、按核心 need_spend
+    两段式读账本花费、渲染 detail 文案、达上限时落 ``limit_exceeded``
+    状态 + 审计（停用是持久状态，不是每次现算）。进 IPC 的只有状态枚举、
+    允许模型 id、请求模型 id、cap/cost 数字与周期天数，config_id 与
+    Key 材料不进。核心不可用且有限额行时 fail-closed 返回
+    ``KEY_LIMIT_EVALUATION_UNAVAILABLE`` 拦截（两调用方异常即放行，
+    抛错会被吞成放行，故必须返回拦截 dict）。
     """
     cid = str(config_id or "").strip()
     if not cid:
@@ -354,43 +351,90 @@ def evaluate_key(
     limits = limit_store.get(cid)
     if limits is None:
         return None
-    status = limits["status"]
-    if status == STATUS_REVOKED:
+    model = str(model_name or "").strip()
+    facts: dict[str, Any] = {
+        "status": limits["status"],
+        "allowed_models": limits["allowed_models"],
+        "model": model,
+        "spend_cap": limits["spend_cap"],
+        "period_days": limits["period_days"],
+    }
+    from src.dual_engine import key_limit as contract
+
+    try:
+        verdict = contract.default_client().call(
+            "evaluate", contract.GLOBAL_SPACE, facts)
+        if (verdict or {}).get("status") == "need_spend":
+            # 两段式保旧顺序：吊销/超范围已在核心先判，账本只在此读；
+            # 未定价 cost=None 如实进 IPC，核心不拦截、不按 0 读。
+            spend = key_spend(cid, days=limits["period_days"])
+            cost = spend.get("cost")
+            facts["cost"] = float(cost) if cost is not None else None
+            verdict = contract.default_client().call(
+                "evaluate", contract.GLOBAL_SPACE, facts)
+    except Exception:  # noqa: BLE001 - 核心不可用 fail-closed 拦截
+        logger.warning(
+            "key limit core unavailable for config %s; blocking",
+            cid,
+            exc_info=True,
+        )
+        return {
+            "code": CODE_EVALUATION_UNAVAILABLE,
+            "detail": (
+                "这把 Key 设有限额，但限额判定核心此刻不可用，已按"
+                "安全口径暂时停用该 Key；核心恢复后自动恢复判定，"
+                "无需改限额。"
+            ),
+        }
+    status = (verdict or {}).get("status")
+    if status == "allow":
+        return None
+    code = str((verdict or {}).get("code") or "")
+    if status == "block" and code == CODE_REVOKED:
         return {
             "code": CODE_REVOKED,
             "detail": "这把 Key 已被吊销，不能再用于任何调用。",
         }
-    allowed = limits["allowed_models"]
-    model = str(model_name or "").strip()
-    if allowed and model and model not in allowed:
+    if status == "block" and code == CODE_OUT_OF_SCOPE:
         return {
             "code": CODE_OUT_OF_SCOPE,
             "detail": f"这把 Key 的可用模型范围不包含「{model}」，已跳过该 Key。",
         }
-    cap = limits["spend_cap"]
-    if cap is not None:
-        spend = key_spend(cid, days=limits["period_days"])
-        cost = spend.get("cost")
-        if cost is not None and float(cost) >= float(cap):
-            if status != STATUS_LIMIT_EXCEEDED:
-                limit_store.set_status(
-                    cid,
-                    STATUS_LIMIT_EXCEEDED,
-                    reason=(
-                        f"近 {limits['period_days']} 天花费 {float(cost):.4f}"
-                        f" 已达到上限 {float(cap):.4f}"
-                    ),
-                    actor="key-limit-guard",
-                )
-            return {
-                "code": CODE_LIMIT_EXCEEDED,
-                "detail": (
-                    f"这把 Key 近 {limits['period_days']} 天的花费已达到"
-                    f"上限 {float(cap):.4f}，已停用；提高上限或等待周期滚动后"
-                    "由管理者恢复，不会自动充值。"
+    if status == "block" and code == CODE_LIMIT_EXCEEDED:
+        cost = float(verdict["cost"])
+        cap = float(verdict["spend_cap"])
+        period_days = int(verdict["period_days"])
+        if verdict.get("transition"):
+            limit_store.set_status(
+                cid,
+                STATUS_LIMIT_EXCEEDED,
+                reason=(
+                    f"近 {period_days} 天花费 {cost:.4f}"
+                    f" 已达到上限 {cap:.4f}"
                 ),
-            }
-    return None
+                actor="key-limit-guard",
+            )
+        return {
+            "code": CODE_LIMIT_EXCEEDED,
+            "detail": (
+                f"这把 Key 近 {period_days} 天的花费已达到"
+                f"上限 {cap:.4f}，已停用；提高上限或等待周期滚动后"
+                "由管理者恢复，不会自动充值。"
+            ),
+        }
+    # 核心返回了无法识别的裁定：fail-closed，不编造放行。
+    logger.warning(
+        "key limit core returned unrecognised verdict for config %s: %r",
+        cid,
+        verdict,
+    )
+    return {
+        "code": CODE_EVALUATION_UNAVAILABLE,
+        "detail": (
+            "这把 Key 设有限额，但限额判定核心返回了无法识别的结果，"
+            "已按安全口径暂时停用该 Key。"
+        ),
+    }
 
 
 # --------------------------------------------------------------------------- #
@@ -457,6 +501,7 @@ def key_status_payload(
 
 
 __all__ = [
+    "CODE_EVALUATION_UNAVAILABLE",
     "CODE_LIMIT_EXCEEDED",
     "CODE_OUT_OF_SCOPE",
     "CODE_REVOKED",

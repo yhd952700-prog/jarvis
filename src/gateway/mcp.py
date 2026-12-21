@@ -24,26 +24,13 @@ from typing import Any, Callable, Dict, Optional
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
-from .approvals import _is_root, _principal
+from .approvals import require_root_principal
+from src.kernels.audit.state_change import make_state_auditor
 
 logger = logging.getLogger(__name__)
 
 
-def _audit(action: str, *, principal_id: str, outcome: str,
-           details: Dict[str, Any], correlation_id: str) -> None:
-    try:
-        from src.kernels.audit import AuditEventType, AuditScope, log_event
-
-        log_event(
-            AuditEventType.STATE_CHANGE,
-            principal_id or "system",
-            AuditScope.L1,
-            outcome,
-            {"action": action, **details},
-            correlation_id=correlation_id,
-        )
-    except Exception:  # noqa: BLE001 - 审计写不进去不能拖垮 MCP 调用
-        logger.warning("mcp audit failed: %s", action)
+_audit = make_state_auditor(logger, "mcp")
 
 
 def _package_version(name: str) -> Optional[str]:
@@ -103,12 +90,7 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
     router = APIRouter(prefix="/v1/mcp", tags=["mcp"])
 
     def _require_root(viewer: Any) -> str:
-        if not _is_root(viewer):
-            raise HTTPException(
-                status_code=403,
-                detail={"code": "not_owner", "message": "只有 Owner 能调 MCP 内部工具"},
-            )
-        return _principal(viewer)
+        return require_root_principal(viewer, "只有 Owner 能调 MCP 内部工具")
 
     def _vault_pause(payload: Dict[str, Any],
                      write_approval_id: str = "") -> HTTPException:
@@ -341,6 +323,45 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
             out.append(entry)
         return {"servers": out, "count": len(out), "owner": owner}
 
+    # 预置服务目录（常用服务 6 卡，分片C）：目录真源在
+    # src/mcp_client/presets.py，前端只消费本通道；添加落既有
+    # store 注册面（默认停用），启停/发现走下方既有端点。
+    @router.get("/presets")
+    def mcp_presets_list(viewer: Any = Depends(dependency)) -> Dict[str, Any]:
+        _require_root(viewer)
+        from src.mcp_client import presets
+
+        try:
+            items = presets.list_presets()
+        except Exception as exc:  # noqa: BLE001 - 人话报错
+            raise _cfg_error(exc) from exc
+        return {"presets": items, "count": len(items)}
+
+    @router.post("/presets/{preset_id}/install")
+    def mcp_preset_install(preset_id: str,
+                           viewer: Any = Depends(dependency)) -> Dict[str, Any]:
+        owner = _require_root(viewer)
+        from src.mcp_client import presets
+
+        if presets.get_preset(preset_id) is None:
+            raise HTTPException(status_code=404, detail={
+                "code": "no_such_preset",
+                "message": f"没有叫「{preset_id}」的预置服务，无法添加。"})
+        store = _store()
+        try:
+            entry = presets.install_preset(preset_id)
+        except Exception as exc:  # noqa: BLE001 - 重名等给人话 409
+            raise HTTPException(status_code=409, detail={
+                "code": "preset_install_conflict",
+                "message": str(exc)}) from exc
+        _audit("mcp.preset.install", principal_id=owner, outcome="success",
+               details={"preset": preset_id, "server": entry["name"],
+                        "enabled": entry["enabled"]}, correlation_id="")
+        _invalidate()
+        item = next((x for x in presets.list_presets()
+                     if x["id"] == preset_id), None)
+        return {"preset": item, "server": store.redact_server(entry)}
+
     @router.post("/servers")
     def mcp_server_create(payload: MCPServerUpsert, viewer: Any = Depends(dependency)) -> Dict[str, Any]:
         owner = _require_root(viewer)
@@ -408,33 +429,28 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
                details={"server": name}, correlation_id="")
         return {"deleted": name}
 
-    @router.post("/servers/{name}/enable")
-    def mcp_server_enable(name: str, viewer: Any = Depends(dependency)) -> Dict[str, Any]:
+    def _set_server_enabled(name: str, viewer: Any, enabled: bool) -> Dict[str, Any]:
+        """MCP server 启停唯一判定（backend-five24）。"""
         owner = _require_root(viewer)
         store = _store()
         try:
-            entry = store.set_enabled(name, True)
+            entry = store.set_enabled(name, enabled)
         except Exception as exc:  # noqa: BLE001
             raise HTTPException(status_code=404, detail={
                 "code": "no_such_server", "message": str(exc)}) from exc
-        _audit("mcp.server.enable", principal_id=owner, outcome="success",
+        _audit("mcp.server.enable" if enabled else "mcp.server.disable",
+               principal_id=owner, outcome="success",
                details={"server": name}, correlation_id="")
         _invalidate()
         return {"server": store.redact_server(entry)}
 
+    @router.post("/servers/{name}/enable")
+    def mcp_server_enable(name: str, viewer: Any = Depends(dependency)) -> Dict[str, Any]:
+        return _set_server_enabled(name, viewer, True)
+
     @router.post("/servers/{name}/disable")
     def mcp_server_disable(name: str, viewer: Any = Depends(dependency)) -> Dict[str, Any]:
-        owner = _require_root(viewer)
-        store = _store()
-        try:
-            entry = store.set_enabled(name, False)
-        except Exception as exc:  # noqa: BLE001
-            raise HTTPException(status_code=404, detail={
-                "code": "no_such_server", "message": str(exc)}) from exc
-        _audit("mcp.server.disable", principal_id=owner, outcome="success",
-               details={"server": name}, correlation_id="")
-        _invalidate()
-        return {"server": store.redact_server(entry)}
+        return _set_server_enabled(name, viewer, False)
 
     @router.post("/servers/{name}/discover")
     async def mcp_server_discover(name: str, viewer: Any = Depends(dependency)) -> Dict[str, Any]:
@@ -497,8 +513,13 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
             raise HTTPException(status_code=409, detail={
                 "code": "server_disabled",
                 "message": f"MCP server「{name}」处于停用状态，不能调用。"})
-        # 未知员工先 422 unknown_bot（既有契约），再查授权绑定 403。
-        _avatar_bot(payload.bot_id)
+        # 校验顺序调和（stopbleed vs mascot_producers2 两契约并存）：
+        # server 绑了 Space 时分配门先行——未分配（含未知员工）先
+        # 403 mcp_not_allocated，不向未授权者泄露员工是否存在；
+        # 未绑 Space 时未知员工先 422 unknown_bot，再查分配 403。
+        _bound_space = str(cfg.get("space_id") or "").strip()
+        if not _bound_space:
+            _avatar_bot(payload.bot_id)
         # 授权绑定（优先7）：带员工身份的调用必须在 visible_bots 名单
         # 且 Space 相符（实际 Space 以员工注册表为准，不信自报）；
         # 无员工身份 = 机主手动调用（root-only 端点），不受绑定限制。
@@ -515,8 +536,11 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
                 raise HTTPException(status_code=403, detail={
                     "code": "mcp_not_allocated",
                     "message": f"员工 {_claimed} 未被授权使用 MCP server"
-                               f"「{name}」（不在 visible_bots 名单或 "
-                               "Space 不符），拒绝调用。"})
+                    f"「{name}」（不在 visible_bots 名单或 "
+                    "Space 不符），拒绝调用。"})
+        if _bound_space:
+            # 分配门已过（或机主手动）：再查员工存在，未知仍 422。
+            _avatar_bot(payload.bot_id)
         tool_name = (payload.tool or "").strip()
         discovered = (store.load_discovered().get(name) or {}).get("tools", [])
         known = {t.get("name"): t for t in discovered}
@@ -524,7 +548,7 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
             raise HTTPException(status_code=422, detail={
                 "code": "unknown_external_tool",
                 "message": f"工具「{tool_name}」不在 server「{name}」的发现清单里，"
-                           "先 discover 再调用。"})
+                "先 discover 再调用。"})
         from src.mcp_client.bridge import classify_tool
 
         bot_id = _avatar_bot(payload.bot_id)
@@ -718,8 +742,8 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
                     "code": "write_tool_approval_expired" if expired
                     else "write_tool_not_approved",
                     "message": f"审批单当前状态是 {status['status']}"
-                               f"{'（已过决策期限）' if expired else ''}，"
-                               "未获批准前不会执行。",
+                    f"{'（已过决策期限）' if expired else ''}，"
+                    "未获批准前不会执行。",
                     "approval_id": payload.approval_id,
                     "write_status": status["status"]})
             if status["executed"]:
@@ -801,7 +825,7 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
                 raise HTTPException(status_code=403, detail={
                     "code": "mcp_revoked",
                     "message": f"MCP server「{name}」已停用/删除或该员工"
-                               "分配已撤销，写调用拒绝执行，审批单未消费。"})
+                    "分配已撤销，写调用拒绝执行，审批单未消费。"})
             _tool_started(exec_bot, tool_name)
             try:
                 # MCPVaultError 在工具调用前抛出（adapter 连接后、
@@ -850,13 +874,7 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
         except Exception as exc:  # noqa: BLE001 - fail-closed 人话
             raise HTTPException(status_code=403, detail={
                 "code": "mcp_secret_unavailable", "message": str(exc)}) from exc
-        adapter = MCPAdapter()
-        adapter.servers[name] = MCPServerConfig(
-            name=name, command=cfg.get("command", "") or "",
-            args=list(cfg.get("args") or []), env=cfg.get("env"), enabled=True,
-            transport=cfg.get("transport", "stdio") or "stdio", url=cfg.get("url"),
-            headers=cfg.get("headers"), auth=cfg.get("auth"),
-            timeout=float(cfg.get("timeout", 30.0)))
+        adapter = MCPAdapter({name: MCPServerConfig.from_store_cfg(cfg)})
         from src.adapters.mcp.mcp_adapter import MCPVaultError
 
         _tool_started(bot_id, tool_name)

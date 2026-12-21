@@ -23,10 +23,13 @@ from typing import Any, Dict, List, Optional
 
 from packaging.version import InvalidVersion, Version
 
+from src.common.url_parse import UrlParseError, parse_absolute_url
+
 from .channels import DEFAULT_CHANNEL, eligible_releases, infer_channel
 from .errors import ManifestError, PackageValidationError
 from .filemanifest import normalize_entries
 from .models import ReleaseInfo
+from src.ai.net_guard import coerce_ip_address as _coerce_address
 
 _HEX64 = re.compile(r"^[0-9a-f]{64}$")
 _MANIFEST_SCHEMA = "jarvis.release-manifest/1"
@@ -56,12 +59,6 @@ class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
         )
 
 
-def _coerce_address(address):
-    if isinstance(address, ipaddress.IPv6Address) and address.ipv4_mapped:
-        return address.ipv4_mapped
-    return address
-
-
 def validate_remote_url(
     url: str, *, context: str = "更新源", resolve: bool = True
 ) -> str:
@@ -71,17 +68,24 @@ def validate_remote_url(
     ``169.254.169.254``）。失败即 ``ManifestError``，调用方按“无法检查更新”
     处理，而不是把它当成“已是最新”。
     """
-    parsed = urllib.parse.urlparse(url)
-    if parsed.scheme != "https":
-        raise ManifestError(f"{context}必须使用 https，收到：{parsed.scheme or '(空)'}")
-    if not parsed.hostname:
-        raise ManifestError(f"{context} URL 缺少主机名")
-    if parsed.username or parsed.password:
-        raise ManifestError(f"{context} URL 不能包含用户名或密码")
+    # URL 校验解析唯一权威 src/common/url_parse（yarl 单出口，
+    # 第二十批分片 A）。策略与文案不变，坏端口/空格主机/非规范
+    # IP 形式在此 fail-closed，不靠 DNS 解析偶然拦截。
     try:
-        port = parsed.port or 443
-    except ValueError as exc:
-        raise ManifestError(f"{context} URL 端口无效：{exc}") from exc
+        parsed = parse_absolute_url(url, allowed_schemes=("https",))
+    except UrlParseError as exc:
+        if exc.reason == "scheme_not_allowed":
+            raise ManifestError(
+                f"{context}必须使用 https，收到：{exc.scheme or '(空)'}"
+            ) from None
+        if exc.reason == "missing_host":
+            raise ManifestError(f"{context} URL 缺少主机名") from None
+        if exc.reason == "bad_port":
+            raise ManifestError(f"{context} URL 端口无效：{exc}") from exc
+        raise ManifestError(f"{context} URL 不合法：{exc}") from exc
+    if parsed.has_userinfo:
+        raise ManifestError(f"{context} URL 不能包含用户名或密码")
+    port = parsed.port or 443
 
     def _reject(address, source: str) -> None:
         normalized = _coerce_address(address)
@@ -90,10 +94,10 @@ def validate_remote_url(
                 f"{context}指向私网/回环/链路本地地址，拒绝访问（{source}）。"
             )
 
-    host = parsed.hostname
+    host = parsed.host_ascii
     literal = None
     try:
-        literal = ipaddress.ip_address(host.strip("[]"))
+        literal = ipaddress.ip_address(host)
     except ValueError:
         literal = None
     if literal is not None:

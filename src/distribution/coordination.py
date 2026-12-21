@@ -47,7 +47,6 @@ import json
 import os
 import random
 import sqlite3
-import sys
 import tempfile
 import threading
 import time
@@ -55,6 +54,10 @@ import uuid
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
+
+import portalocker
+
+from src.common.http_client import httpx_client
 
 from src.kernels.execution.fence import (
     ExecutorFenceDenied,
@@ -119,7 +122,7 @@ __all__ = [
 ]
 
 
-#: 选择协调后端的环境变量（形状对齐 ``bus_backends.get_bus_backend(mode=...)``）。
+#: 选择协调后端的环境变量。
 BACKEND_ENV = "JARVIS_DISTRIBUTED_LEASE_BACKEND"
 SUPPORTED_BACKENDS = ("file", "redis", "etcd")
 DEFAULT_BACKEND = "file"
@@ -245,6 +248,41 @@ def process_holder_id() -> str:
 # =============================================================================
 # 抽象契约
 # =============================================================================
+
+
+class _InjectedClientCloseMixin:
+    """注入客户端 close 唯一权威（backend-five18 分片 B）。
+
+    RedisLease / EtcdLease 此前各写一份逐字相同的 close：摘下
+    客户端、清 connected、仅关自建客户端（注入的归调用方所有，
+    绝不代关）、close 异常不抛。
+    """
+
+    _client: Any = None
+    _injected_client: bool = False
+    _connected: bool = False
+
+    def _require_client(self, backend_label: str) -> Any:
+        """已连接客户端判定唯一权威（backend-five24）。
+
+        Redis _client_or_raise / etcd _kv 此前逐字复制，差异仅
+        后端名文案（调用方绑定）。
+        """
+        if self._client is None:
+            raise CoordinationUnavailableError(
+                f"{backend_label} coordination backend is not connected; "
+                "call connect() first"
+            )
+        return self._client
+
+    def close(self) -> None:
+        client, self._client = self._client, None
+        self._connected = False
+        if client is not None and not self._injected_client:
+            try:
+                client.close()
+            except Exception:  # noqa: BLE001
+                pass
 
 
 class DistributedLease(ABC):
@@ -399,7 +437,7 @@ def _fail_closed(exc: BaseException, what: str) -> CoordinationUnavailableError:
 
 
 class _OsMutex:
-    """受 OS 级排他锁保护的互斥区（win32 ``msvcrt`` / POSIX ``fcntl``）。
+    """受 OS 级排他锁保护的互斥区（portalocker 唯一 OS 文件锁原语权威）。
 
     拿不到锁抛 :class:`_LockContended`（**可重试**）；``os.open`` 本身的故障抛
     :class:`CoordinationUnavailableError`（**故障，不可重试**）——两者必须分开，
@@ -425,45 +463,23 @@ class _OsMutex:
                 except OSError as exc:
                     raise _fail_closed(exc, "cannot size the lock file") from exc
                 try:
-                    self._lock_fd(fd)
-                except OSError as exc:
+                    portalocker.lock(
+                        fd, portalocker.LOCK_EX | portalocker.LOCK_NB
+                    )
+                except (portalocker.LockException, OSError) as exc:
                     raise _LockContended(str(exc)) from exc
                 try:
                     yield
                 finally:
                     try:
-                        self._unlock_fd(fd)
-                    except OSError as exc:
+                        portalocker.unlock(fd)
+                    except (portalocker.LockException, OSError) as exc:
                         raise _fail_closed(exc, "cannot release the OS lock") from exc
             finally:
                 try:
                     os.close(fd)
                 except OSError:
                     pass
-
-    @staticmethod
-    def _lock_fd(fd: int) -> None:
-        if sys.platform == "win32":
-            import msvcrt
-
-            os.lseek(fd, 0, os.SEEK_SET)
-            msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
-        else:
-            import fcntl
-
-            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-
-    @staticmethod
-    def _unlock_fd(fd: int) -> None:
-        if sys.platform == "win32":
-            import msvcrt
-
-            os.lseek(fd, 0, os.SEEK_SET)
-            msvcrt.locking(fd, msvcrt.LK_UNLCK, 1)
-        else:
-            import fcntl
-
-            fcntl.flock(fd, fcntl.LOCK_UN)
 
 
 class _SqliteStore:
@@ -926,7 +942,7 @@ class FileLockLease(DistributedLease):
 # =============================================================================
 
 
-class RedisLease(DistributedLease):
+class RedisLease(_InjectedClientCloseMixin, DistributedLease):
     """基于 Redis 的跨节点租约。
 
     * 持有标记：``SET <lease> "<owner>|<token>|<era>" PX <ttl_ms>``。过期**由
@@ -1086,22 +1102,9 @@ if r then return 1 else return 0 end
             raise CoordinationUnavailableError("Redis coordination backend ping failed")
         self._connected = True
 
-    def close(self) -> None:
-        client, self._client = self._client, None
-        self._connected = False
-        if client is not None and not self._injected_client:
-            try:
-                client.close()
-            except Exception:  # noqa: BLE001
-                pass
-
     @property
     def _client_or_raise(self) -> Any:
-        if self._client is None:
-            raise CoordinationUnavailableError(
-                "Redis coordination backend is not connected; call connect() first"
-            )
-        return self._client
+        return self._require_client("Redis")
 
     def _run(self, script: str, keys: List[str], args: List[Any]):
         client = self._client_or_raise
@@ -1123,7 +1126,7 @@ if r then return 1 else return 0 end
 
     @staticmethod
     def _check_owner(owner: str) -> None:
-        # 编程/配置错误 → ValueError（响亮；且与 bus_backends.get_bus_backend 一致）。
+        # 编程/配置错误 → ValueError（响亮）。
         if not owner:
             raise ValueError("owner must be a non-empty string")
         if "|" in owner:
@@ -1321,15 +1324,13 @@ class _EtcdHttpAdapter:
     """
 
     def __init__(self, base_url: str, connect_timeout: float = 2.0) -> None:
-        try:
-            import requests  # 运行期依赖，已声明在 pyproject 的 dependencies
-        except ImportError as exc:  # pragma: no cover - 声明面已保证装得上
-            raise CoordinationUnavailableError(
-                "etcd coordination backend needs the requests library"
-            ) from exc
         self._base_url = base_url.rstrip("/") + "/v3"
         self._connect_timeout = max(0.1, float(connect_timeout))
-        self._session = requests.Session()
+        # httpx 单出口长连接池（旧 requests.Session 等价：跟随重定向、
+        # 连接复用）；httpx 已声明在 pyproject dependencies。
+        self._client = httpx_client(
+            timeout=self._connect_timeout, follow_redirects=True
+        )
         self._leases: Dict[int, Any] = {}
 
     # -- 编码 / 请求 helpers ------------------------------------------------
@@ -1358,7 +1359,7 @@ class _EtcdHttpAdapter:
 
     def _post(self, path: str, payload: Dict[str, Any]) -> Dict[str, Any]:
         try:
-            resp = self._session.post(
+            resp = self._client.post(
                 self._base_url + path, json=payload, timeout=self._connect_timeout
             )
             status = resp.status_code
@@ -1467,12 +1468,12 @@ class _EtcdHttpAdapter:
                 pass  # 关停时的 best-effort：租约本来就会在 TTL 后自行过期
         self._leases.clear()
         try:
-            self._session.close()
+            self._client.close()
         except Exception:  # noqa: BLE001
             pass
 
 
-class EtcdLease(DistributedLease):
+class EtcdLease(_InjectedClientCloseMixin, DistributedLease):
     """基于 etcd 的跨节点租约（与 RedisLease 并列的第三个真实后端）。
 
     * 持有标记：``<prefix><name>`` 的值 ``"<owner>|<token>|<era>|<caps_json>"``，
@@ -1487,7 +1488,7 @@ class EtcdLease(DistributedLease):
 
     .. note::
        etcd 走的是 ``etcd3`` 之外的路径：:class:`_EtcdHttpAdapter` 直接用
-       ``requests`` 调 etcd v3 的 HTTP/JSON gateway，因此**不引入 protobuf /
+       httpx 单出口调 etcd v3 的 HTTP/JSON gateway，因此**不引入 protobuf /
        grpcio**，也就不存在 ``etcd3`` 那份旧 protoc 存根与 protobuf>=4 的冲突。
        ``get_distributed_lease(backend="etcd")`` 在 etcd 不可达时抛
        :class:`CoordinationUnavailableError`（而不是崩溃）。etcd 逻辑**已用内存
@@ -1545,22 +1546,9 @@ class EtcdLease(DistributedLease):
             )
         self._connected = True
 
-    def close(self) -> None:
-        client, self._client = self._client, None
-        self._connected = False
-        if client is not None and not self._injected_client:
-            try:
-                client.close()
-            except Exception:  # noqa: BLE001
-                pass
-
     @property
     def _kv(self):
-        if self._client is None:
-            raise CoordinationUnavailableError(
-                "etcd coordination backend is not connected; call connect() first"
-            )
-        return self._client
+        return self._require_client("etcd")
 
     def _run(self, fn, what: str):
         try:

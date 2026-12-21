@@ -15,11 +15,14 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import os
 import urllib.error
 import urllib.request
 from datetime import UTC, datetime
 from typing import Any
+
+from src.common.byte_format import ByteFormatError, format_byte_size
 
 
 def fetch_status_from_gateway(base_url: str, token: str | None = None) -> dict[str, Any]:
@@ -38,21 +41,66 @@ def fetch_status_from_gateway(base_url: str, token: str | None = None) -> dict[s
         raise RuntimeError(f"无法连接网关 {url}：{exc.reason}") from exc
 
 
-def _fmt_uptime(seconds: Any) -> str:
+#: Section status values that may cross IPC as enum buckets;
+#: anything else is bucketed "other" here (fact extraction
+#: only -- the known/unknown classification is the TS core's).
+_KNOWN_STATUSES = ("alive", "stopped", "ok", "degraded", "unknown")
+
+_SECTION_KEYS = (
+    ("gateway", "gateway"),
+    ("runners", "runners"),
+    ("queue", "queue"),
+    ("last_successful_backup", "backup"),
+    ("disk", "disk"),
+    ("rate_limit", "rate"),
+    ("last_death_report", "death"),
+)
+
+
+def _uptime_fact(seconds: Any) -> dict[str, Any]:
+    """float() conversion outcome fact; decomposition is TS."""
     try:
         total = float(seconds or 0)
     except (TypeError, ValueError):
+        return {"state": "error", "value": None, "special": None}
+    if math.isnan(total):
+        return {"state": "value", "value": None, "special": "nan"}
+    if math.isinf(total):
+        return {
+            "state": "value",
+            "value": None,
+            "special": "inf" if total > 0 else "-inf",
+        }
+    return {"state": "value", "value": total, "special": None}
+
+
+def _fmt_uptime_verdict(verdict: dict[str, Any]) -> str:
+    """Render one TS uptime verdict; no decomposition here."""
+    if verdict.get("state") != "ok":
         return "未知"
-    days, rem = divmod(int(total), 86400)
-    hours, rem = divmod(rem, 3600)
-    minutes, secs = divmod(rem, 60)
-    if days:
-        return f"{days}天 {hours}小时 {minutes}分"
-    if hours:
-        return f"{hours}小时 {minutes}分 {secs}秒"
-    if minutes:
-        return f"{minutes}分 {secs}秒"
-    return f"{secs}秒"
+    tier = verdict.get("tier")
+    if tier == "days":
+        return (
+            f"{verdict['days']}天 {verdict['hours']}小时 "
+            f"{verdict['minutes']}分"
+        )
+    if tier == "hours":
+        return (
+            f"{verdict['hours']}小时 {verdict['minutes']}分 "
+            f"{verdict['secs']}秒"
+        )
+    if tier == "minutes":
+        return f"{verdict['minutes']}分 {verdict['secs']}秒"
+    return f"{verdict['secs']}秒"
+
+
+def _raise_uptime_error(verdict: dict[str, Any]) -> None:
+    """Re-raise the int(inf/nan) failure the old code raised."""
+    kind = verdict.get("error_kind")
+    if kind == "overflow":
+        raise OverflowError("cannot convert float infinity to integer")
+    if kind == "value":
+        raise ValueError("cannot convert float NaN to integer")
 
 
 def _fmt_time(epoch: Any) -> str:
@@ -65,15 +113,11 @@ def _fmt_time(epoch: Any) -> str:
 
 
 def _fmt_bytes(num: Any) -> str:
+    # 字节大小唯一权威 src.common.byte_format（rich）；坏值回既有「未知」
     try:
-        value = float(num)
-    except (TypeError, ValueError):
+        return format_byte_size(num, decimals=1, binary_units=True)
+    except ByteFormatError:
         return "未知"
-    for unit in ("B", "KiB", "MiB", "GiB", "TiB"):
-        if abs(value) < 1024.0 or unit == "TiB":
-            return f"{value:.1f} {unit}"
-        value /= 1024.0
-    return f"{value:.1f} TiB"
 
 
 def _unknown_line(section: dict[str, Any]) -> str:
@@ -81,26 +125,80 @@ def _unknown_line(section: dict[str, Any]) -> str:
 
 
 def render_status_text(payload: dict[str, Any]) -> str:
-    """把 /v1/status 的 payload 渲染成人读版（字段与接口一一对应）。"""
+    """把 /v1/status 的 payload 渲染成人读版（字段与接口一一对应）。
+
+    分类判定（uptime 分解分档、各段 known/unknown 模式、备份
+    时间来源/加密标签、unknown_fields 在位）唯一权威是 TS 核
+    ``sidecar/src/status-render.ts``（IPC ``status.render``）；
+    本函数只抽 typed facts（状态枚举桶、float() 转换结果、
+    在位布尔）与渲染文本，路径/pid/备份 id/诊断文本不进
+    IPC。核不可用 fail-closed 抛错，绝不编造渲染判定。
+    """
+    from src.dual_engine.status_render import GLOBAL_SPACE, default_client
+
+    uptime_fact = _uptime_fact(payload.get("uptime_seconds"))
+    sections: dict[str, Any] = {}
+    facts: dict[str, Any] = {"uptime": uptime_fact}
+    extraction_errors: list[tuple[str, Exception]] = []
+    for payload_key, fact_key in _SECTION_KEYS:
+        try:
+            section = payload.get(payload_key) or {}
+            status = section.get("status")
+        except Exception as exc:  # 旧渲染同位置抛错，顺序见下
+            extraction_errors.append((fact_key, exc))
+            section = {}
+            status = None
+        sections[fact_key] = section
+        facts[f"{fact_key}_status"] = (
+            status if status in _KNOWN_STATUSES else "other"
+        )
+    gateway = sections["gateway"]
+    facts["gateway_uptime"] = _uptime_fact(gateway.get("uptime_seconds"))
+    backup = sections["backup"]
+    facts["backup_timestamp_text_present"] = bool(
+        backup.get("timestamp_text"))
+    facts["backup_encrypted"] = bool(backup.get("encrypted"))
+    unknown_fields = payload.get("unknown_fields") or []
+    try:
+        facts["unknown_fields_present"] = bool(unknown_fields)
+    except Exception as exc:
+        extraction_errors.append(("unknown_fields", exc))
+        facts["unknown_fields_present"] = False
+
+    verdict = default_client().call("render", GLOBAL_SPACE, facts)
+    # 旧渲染顺序：顶层 uptime 的 int(inf/nan) 先于各段访问抛错；
+    # 网关 uptime 只在网关 known 时求值，先于其余段访问抛错。
+    _raise_uptime_error(verdict["uptime"])
+    errors = dict(extraction_errors)
+
+    def _section_error(key: str) -> None:
+        # 段访问错误在该段渲染点抛，与旧渲染交错顺序一致
+        # （如 runners 的 len(jobs) 先于 queue 段访问错误）。
+        if key in errors:
+            raise errors[key]
+
+    _section_error("gateway")
+    _raise_uptime_error(verdict["gateway_uptime"])
+
     lines = [
         f"Jarvis 运行状态（{payload.get('service', 'jarvis-gateway')}）",
         f"版本：{payload.get('version', '未知')}",
-        f"运行时间：{_fmt_uptime(payload.get('uptime_seconds'))}",
+        f"运行时间：{_fmt_uptime_verdict(verdict['uptime'])}",
         f"采集时间：{_fmt_time(payload.get('timestamp'))}",
         "",
     ]
 
-    gateway = payload.get("gateway") or {}
-    if gateway.get("status") == "alive":
+    if verdict["gateway_mode"] == "known":
         lines.append(
             f"网关：运行中（pid {gateway.get('pid', '未知')}，"
-            f"已运行 {_fmt_uptime(gateway.get('uptime_seconds'))}）"
+            f"已运行 {_fmt_uptime_verdict(verdict['gateway_uptime'])}）"
         )
     else:
         lines.append(f"网关：{_unknown_line(gateway)}")
 
-    runners = payload.get("runners") or {}
-    if runners.get("status") == "unknown":
+    _section_error("runners")
+    runners = sections["runners"]
+    if verdict["runners_mode"] == "unknown":
         lines.append(f"执行器：{_unknown_line(runners)}")
     else:
         jobs = runners.get("registered_jobs") or []
@@ -110,40 +208,52 @@ def render_status_text(payload: dict[str, Any]) -> str:
             f"死信 {runners.get('dead_letters', '未知')} 条）"
         )
 
-    queue = payload.get("queue") or {}
-    if queue.get("status") == "unknown":
+    _section_error("queue")
+    queue = sections["queue"]
+    if verdict["queue_mode"] == "unknown":
         lines.append(f"队列：{_unknown_line(queue)}")
     else:
         lines.append(f"队列深度：{queue.get('depth', '未知')}（排队中）")
 
-    backup = payload.get("last_successful_backup") or {}
-    if backup.get("status") == "unknown":
+    _section_error("backup")
+    if verdict["backup_mode"] == "unknown":
         lines.append(f"最近成功备份：{_unknown_line(backup)}")
     else:
+        backup_time = (
+            backup.get("timestamp_text")
+            if verdict["backup_time_source"] == "text"
+            else _fmt_time(backup.get("timestamp"))
+        )
         lines.append(
-            f"最近成功备份：{backup.get('timestamp_text') or _fmt_time(backup.get('timestamp'))}"
-            f"（{backup.get('backup_id', '未知')}，{_fmt_bytes(backup.get('size_bytes'))}，"
-            f"{'已加密' if backup.get('encrypted') else '未加密'}）"
+            f"最近成功备份：{backup_time}"
+            f"（{backup.get('backup_id', '未知')}，"
+            f"{_fmt_bytes(backup.get('size_bytes'))}，"
+            f"{'已加密' if verdict['encrypted_label'] else '未加密'}）"
         )
 
-    disk = payload.get("disk") or {}
-    if disk.get("status") == "unknown":
+    _section_error("disk")
+    disk = sections["disk"]
+    if verdict["disk_mode"] == "unknown":
         lines.append(f"磁盘：{_unknown_line(disk)}")
     else:
         lines.append(
-            f"磁盘（{disk.get('path', '未知')}）：{disk.get('used_percent', '未知')}% 已用，"
-            f"剩余 {_fmt_bytes(disk.get('free_bytes'))} / 共 {_fmt_bytes(disk.get('total_bytes'))}"
+            f"磁盘（{disk.get('path', '未知')}）："
+            f"{disk.get('used_percent', '未知')}% 已用，"
+            f"剩余 {_fmt_bytes(disk.get('free_bytes'))} / "
+            f"共 {_fmt_bytes(disk.get('total_bytes'))}"
             f"（{disk.get('status', '未知')}）"
         )
 
-    rate = payload.get("rate_limit") or {}
-    if rate.get("status") == "unknown":
+    _section_error("rate")
+    rate = sections["rate"]
+    if verdict["rate_mode"] == "unknown":
         lines.append(f"限流：{_unknown_line(rate)}")
     else:
         lines.append(f"限流：活动桶 {rate.get('active_buckets', '未知')} 个")
 
-    death = payload.get("last_death_report") or {}
-    if death.get("status") == "unknown":
+    _section_error("death")
+    death = sections["death"]
+    if verdict["death_mode"] == "unknown":
         lines.append(f"最近死亡报告：{_unknown_line(death)}")
     else:
         diagnosis = death.get("diagnosis") or {}
@@ -154,8 +264,8 @@ def render_status_text(payload: dict[str, Any]) -> str:
             f"诊断：{diagnosis.get('cause', '未知')}）"
         )
 
-    unknown_fields = payload.get("unknown_fields") or []
-    if unknown_fields:
+    _section_error("unknown_fields")
+    if verdict["unknown_fields_present"]:
         lines.append("")
         lines.append(f"未取到数据源的字段：{', '.join(unknown_fields)}")
     return "\n".join(lines)

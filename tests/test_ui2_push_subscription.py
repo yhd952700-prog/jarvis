@@ -17,8 +17,16 @@ import pathlib
 import subprocess
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
-ADAPTER = (ROOT / "ui2-workbench" / "adapter.js").read_text(encoding="utf-8")
+from _ui2_adapter import write_adapter as _write_adapter
+from _ui2_adapter import adapter_text as _adapter_text
+ADAPTER = _adapter_text()  # index 内嵌段（F-02 旧 fork 已删）
 INDEX = (ROOT / "ui2-workbench" / "index.html").read_text(encoding="utf-8")
+# 懒加载拆分后渲染标签在 secondary chunk（settings/skills/profile
+# island 编译产物），宿主钩子仍在 index：合并面等强断言，chunk
+# 本身零后端路径（单接缝不因拆分放宽）。
+SECONDARY = (ROOT / "ui2-workbench" / "assets" /
+             "secondary-islands.js").read_text(encoding="utf-8")
+SURFACE = INDEX + SECONDARY
 
 def _page_code(index):
     """清理版 adapter 内嵌同一文件：剥内嵌 adapter 段与注释后查页面代码。
@@ -39,7 +47,7 @@ SW = (ROOT / "ui2-workbench" / "sw.js").read_text(encoding="utf-8")
 
 
 def test_adapter_exports_push_methods():
-    for name in ("pushStatus", "pushVapidKey", "setPushEnabled",
+    for name in ("pushStatus", "pushVapidKey", "pushSetEnabled",
                  "registerPushSubscription", "unregisterPushSubscription",
                  "sendPushTest"):
         assert f"function {name}(" in ADAPTER, name
@@ -51,13 +59,16 @@ def test_adapter_exports_push_methods():
 
 
 def test_index_push_ui_wired_single_seam():
-    for hook in ("pushRowHTML", "pushSubscribe", "pushUnsubscribe",
+    # push 卡槽位随 settings island 迁 secondary chunk（编译后带空格）
+    assert '"data-jc-card": "push"' in SECONDARY
+    assert "/v1/" not in SECONDARY  # 懒 chunk 同守单接缝
+    for hook in ("pushSubscribe", "pushUnsubscribe",
                  "pushDisableAll", "pushSendTest", "pushLoad",
                  "Notification.requestPermission",
                  "reg.pushManager.subscribe",
                  "userVisibleOnly:true",
                  "applicationServerKey:keyBytes",
-                 "pushVapidKey", "setPushEnabled(true)",
+                 "pushVapidKey", "pushSetEnabled(true)",
                  "registerPushSubscription", "unregisterPushSubscription",
                  "已被浏览器拒绝", "已订阅", "未接通 · 总开关关",
                  "未接通 · 本机未订阅", "未接通 · 浏览器不支持",
@@ -77,10 +88,22 @@ def test_index_push_ui_wired_single_seam():
 
 
 def test_sw_push_handlers_present():
+    # sw.js is the Workbox build artifact (frontend/src/sw.ts); push
+    # handler source of truth is frontend/src/sw-push.ts. The bundle
+    # is minified, so only string-literal hooks are checked there.
+    src = (ROOT / "frontend" / "src" / "sw-push.ts").read_text(
+        encoding="utf-8")
     for hook in ('addEventListener("push"',
                  'addEventListener("notificationclick"',
                  'addEventListener("pushsubscriptionchange"',
                  "showNotification", "pushTargetUrl",
+                 "/ui2/icons/icon-192.png", "jarvis-push-navigate",
+                 "jarvis-push-resubscribed"):
+        assert hook in src, hook
+    for hook in ('addEventListener("push"',
+                 'addEventListener("notificationclick"',
+                 'addEventListener("pushsubscriptionchange"',
+                 "showNotification",
                  "/ui2/icons/icon-192.png", "jarvis-push-navigate",
                  "jarvis-push-resubscribed"):
         assert hook in SW, hook
@@ -132,7 +155,7 @@ const A = globalThis.JarvisAdapter;
 const st0 = await A.pushStatus();
 let vapid409 = "";
 try { await A.pushVapidKey(); } catch (e) { vapid409 = e.status + ":" + e.message; }
-const en = await A.setPushEnabled(true);
+const en = await A.pushSetEnabled(true);
 const vk = await A.pushVapidKey();
 const reg = await A.registerPushSubscription({
   endpoint: "https://push.example.com/sub/abc",
@@ -152,7 +175,7 @@ console.log(JSON.stringify({ calls, st0, vapid409, en, vk, reg,
         encoding="utf-8",
     )
     out = subprocess.run(
-        ["node", str(harness), str(ROOT / "ui2-workbench" / "adapter.js")],
+        ["node", str(harness), str(_write_adapter(tmp_path))],
         capture_output=True, text=True, timeout=60,
     )
     assert out.returncode == 0, out.stderr
@@ -192,8 +215,11 @@ const handlers = {};
 const shown = [], opened = [], focused = [], navigated = [], posted = [];
 let windowClients = [];
 globalThis.self = globalThis;
-globalThis.location = { origin: "http://127.0.0.1:8765" };
+globalThis.location = { origin: "http://127.0.0.1:8765",
+  href: "http://127.0.0.1:8765/ui2/sw.js" };
+globalThis.skipWaiting = async () => {};
 globalThis.registration = {
+  scope: "http://127.0.0.1:8765/ui2/",
   showNotification: async (title, opts) => { shown.push([title, opts]); },
   pushManager: { subscribe: async (opts) => ({ endpoint: "https://push.example.com/new" }) },
 };

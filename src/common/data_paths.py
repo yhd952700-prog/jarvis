@@ -43,6 +43,16 @@ def repo_root() -> Path:
     return Path(__file__).resolve().parents[2]
 
 
+def data_dir_or_default() -> Path:
+    """Data root, falling back to relative ``data`` (backend-five16).
+
+    Sole authority for the gateway a2a/status ``_data_dir`` copies:
+    ``data_root()`` when configured, else ``Path("data")``.
+    """
+    root = data_root()
+    return Path(root) if root else Path("data")
+
+
 def legacy_plugins_dir() -> Path:
     """仓库根下顶层遗留 ``plugins/`` 目录的唯一解析入口（宪章决定 ③ 收敛）。
 
@@ -117,6 +127,62 @@ def resolve_store_path(
         return str(data_root / filename)
 
     return str(Path(legacy_default).expanduser().resolve())
+
+
+def workspace_store_path(
+    filename: str, *, env_var: Optional[str] = None
+) -> str:
+    """工作区类存储默认路径唯一权威（backend-five14 分片 C）。
+
+    此前 13 个模块各手算 ``repo_root``（dirname 三连）再拼
+    ``resolve_store_path(filename, <root>/.<filename>, workspace=True)``。
+    本出口收敛该形状：显式 env > JARVIS_WORKSPACE_ROOT >
+    JARVIS_DATA_DIR > 仓库根隐藏文件，口径与逐处手写版逐字一致。
+    """
+    return resolve_store_path(
+        filename,
+        repo_root() / f".{filename}",
+        env_var=env_var,
+        workspace=True,
+    )
+
+
+def data_store_path(
+    filename: str,
+    *,
+    env_var: Optional[str] = None,
+    workspace: bool = False,
+) -> str:
+    """``data/<filename>`` 历史默认形状唯一权威（backend-five15）。
+
+    此前 16 处各写 ``resolve_store_path(filename,
+    os.path.join("data", filename), env_var=..., workspace=...)``。
+    优先级与逐处手写版逐字一致（显式 env > 工作区根（workspace
+    时）> 数据根 > 相对 ``data/`` 默认）。
+    """
+    return resolve_store_path(
+        filename,
+        os.path.join("data", filename),
+        env_var=env_var,
+        workspace=workspace,
+    )
+
+
+def hidden_repo_store_path(
+    filename: str, *, env_var: Optional[str] = None
+) -> str:
+    """仓库根隐藏文件默认形状唯一权威（backend-five15）。
+
+    历史默认 ``<repo_root>/.jarvis_<filename>``（model_hub 等）；
+    与 :func:`workspace_store_path` 的 ``.<filename>`` + workspace
+    口径不同，不可混用。permission_center 同形属审批核销面，
+    本批不碰、保留其手写版。
+    """
+    return resolve_store_path(
+        filename,
+        repo_root() / f".jarvis_{filename}",
+        env_var=env_var,
+    )
 
 
 def legacy_store_filename(filename: str) -> str:

@@ -248,17 +248,8 @@ class JiraAdapter(BaseIntegrationAdapter):
             self._status = ConnectionStatus.ERROR
             raise self._handle_error(f"Connection error: {e}")
 
-    def disconnect(self) -> bool:
-        """Disconnect from Jira."""
-        self._status = ConnectionStatus.DISCONNECTED
-        self._current_user = None
-        self._server_info = None
-        self._session = None
-        self._logger.info("Disconnected from Jira")
-        return True
-
-    def is_connected(self) -> bool:
-        return self._status == ConnectionStatus.CONNECTED
+    _disconnect_label = 'Jira'
+    _disconnect_resets = {"_current_user": None, "_server_info": None, "_session": None}
 
     def get_status(self) -> IntegrationStatus:
         return self._build_status({
@@ -268,14 +259,8 @@ class JiraAdapter(BaseIntegrationAdapter):
             "base_url": self.config.base_url,
         })
 
-    def test_connection(self) -> bool:
-        try:
-            if not self.is_connected():
-                return False
-            result = self._api_call("GET", "rest/api/3/myself")
-            return "accountId" in result
-        except Exception:
-            return False
+    _probe_args = ('GET', 'rest/api/3/myself')
+    _probe_key = 'accountId'
 
     # ------------------------------------------------------------------
     # Issue management
@@ -408,14 +393,10 @@ class JiraAdapter(BaseIntegrationAdapter):
         if not fields:
             return False
 
-        try:
-            self._api_call(
-                "PUT", f"rest/api/3/issue/{issue_key}",
-                json_body={"fields": fields},
-            )
-            return True
-        except Exception:
-            return False
+        return self._call_bool(
+            "PUT", f"rest/api/3/issue/{issue_key}",
+            json_body={"fields": fields},
+        )
 
     def transition_issue(self, issue_key: str,
                          transition_name: str,
@@ -463,34 +444,22 @@ class JiraAdapter(BaseIntegrationAdapter):
         if fields:
             payload["fields"] = fields
 
-        try:
-            self._api_call(
-                "POST",
-                f"rest/api/3/issue/{issue_key}/transitions",
-                json_body=payload,
-            )
-            return True
-        except Exception:
-            return False
+        return self._call_bool(
+            "POST",
+            f"rest/api/3/issue/{issue_key}/transitions",
+            json_body=payload,
+        )
 
     def delete_issue(self, issue_key: str) -> bool:
         """Delete an issue. Returns True on success."""
-        try:
-            self._api_call("DELETE", f"rest/api/3/issue/{issue_key}")
-            return True
-        except Exception:
-            return False
+        return self._delete_bool(f"rest/api/3/issue/{issue_key}")
 
     def assign_issue(self, issue_key: str, account_id: str) -> bool:
         """Assign an issue to a user. Use None for unassigned."""
-        try:
-            self._api_call(
-                "PUT", f"rest/api/3/issue/{issue_key}/assignee",
-                json_body={"accountId": account_id},
-            )
-            return True
-        except Exception:
-            return False
+        return self._call_bool(
+            "PUT", f"rest/api/3/issue/{issue_key}/assignee",
+            json_body={"accountId": account_id},
+        )
 
     # ------------------------------------------------------------------
     # JQL Search
@@ -752,14 +721,10 @@ class JiraAdapter(BaseIntegrationAdapter):
         if goal:
             payload["goal"] = goal
 
-        try:
-            self._api_call(
-                "POST", f"rest/agile/1.0/sprint/{sprint_id}",
-                json_body=payload,
-            )
-            return True
-        except Exception:
-            return False
+        return self._call_bool(
+            "POST", f"rest/agile/1.0/sprint/{sprint_id}",
+            json_body=payload,
+        )
 
     def complete_sprint(self, sprint_id: int,
                         end_date: Optional[str] = None) -> bool:
@@ -768,14 +733,10 @@ class JiraAdapter(BaseIntegrationAdapter):
         if end_date:
             payload["endDate"] = end_date
 
-        try:
-            self._api_call(
-                "POST", f"rest/agile/1.0/sprint/{sprint_id}",
-                json_body=payload,
-            )
-            return True
-        except Exception:
-            return False
+        return self._call_bool(
+            "POST", f"rest/agile/1.0/sprint/{sprint_id}",
+            json_body=payload,
+        )
 
     # ------------------------------------------------------------------
     # Comments
@@ -821,26 +782,15 @@ class JiraAdapter(BaseIntegrationAdapter):
     def update_comment(self, issue_key: str, comment_id: str,
                        body: str) -> bool:
         """Update an existing comment."""
-        try:
-            self._api_call(
-                "PUT",
-                f"rest/api/3/issue/{issue_key}/comment/{comment_id}",
-                json_body={"body": self._text_to_adf(body)},
-            )
-            return True
-        except Exception:
-            return False
+        return self._call_bool(
+            "PUT",
+            f"rest/api/3/issue/{issue_key}/comment/{comment_id}",
+            json_body={"body": self._text_to_adf(body)},
+        )
 
     def delete_comment(self, issue_key: str, comment_id: str) -> bool:
         """Delete a comment."""
-        try:
-            self._api_call(
-                "DELETE",
-                f"rest/api/3/issue/{issue_key}/comment/{comment_id}",
-            )
-            return True
-        except Exception:
-            return False
+        return self._delete_bool(f"rest/api/3/issue/{issue_key}/comment/{comment_id}")
 
     # ------------------------------------------------------------------
     # Attachments
@@ -1058,29 +1008,6 @@ class JiraAdapter(BaseIntegrationAdapter):
     # ------------------------------------------------------------------
     # Internal API helper
     # ------------------------------------------------------------------
-
-    def _api_call(self, method: str, path: str,
-                  params: Optional[Dict[str, Any]] = None,
-                  json_body: Optional[Dict[str, Any]] = None,
-                  _retry_count: int = 0) -> Any:
-        """Make a Jira API call with retry on rate limits."""
-        try:
-            return self._make_request(method, path, params, json_body)
-        except RateLimitError as e:
-            if _retry_count < self.config.max_retries:
-                wait_time = min(e.retry_after, 60)
-                if wait_time <= 0:
-                    wait_time = 2 ** _retry_count
-                self._logger.info(
-                    "Rate limited, retrying in %.1fs (attempt %d/%d)",
-                    wait_time, _retry_count + 1, self.config.max_retries,
-                )
-                time.sleep(wait_time)
-                return self._api_call(
-                    method, path, params, json_body,
-                    _retry_count=_retry_count + 1,
-                )
-            raise
 
     def _make_request(self, method: str, path: str,
                       params: Optional[Dict[str, Any]],

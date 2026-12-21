@@ -12,7 +12,9 @@ Design guarantees
   (``cryptography.hazmat``). The data-encryption key (DEK) is wrapped under a
   key-encryption key (KEK) derived from ``JARVIS_SECRET_MASTER_PASSPHRASE``
   (Argon2id, PBKDF2 fallback) or, when no passphrase is given, a generated KEK
-  that is written to disk exactly once. All on-disk artefacts are ``chmod 0600``
+  kept in the OS keyring via ``src.common.os_keyring`` (keyring; honest
+  ``master.key`` file fallback when no usable OS backend, legacy file
+  stores keep unlocking). All on-disk artefacts are ``chmod 0600``
   and survive reload; rotation/re-key is recoverable.
 * ``require_secret_backend()`` is the fail-closed gate. With no usable backend
   configured it raises ``SecretBackendUnavailable`` -- it NEVER falls back to an
@@ -35,7 +37,7 @@ import threading
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-from src.common.atomic_write import atomic_write_bytes, exclusive_file_lock
+from src.common.atomic_write import atomic_write_bytes, exclusive_file_lock, fsync_directory
 from src.common.data_paths import resolve_store_path
 from src.common.env_compat import (
     get_env,
@@ -89,7 +91,7 @@ _STORE_DIR_ENV = "JARVIS_SECRET_STORE_DIR"
 def _platform_default_store_dir() -> Path:
     """所有覆盖变量都未配置时的默认密钥库目录。
 
-    与 ``src.security.rbac`` 保持同一口径：Windows 为
+    Windows 为
     ``%LOCALAPPDATA%\\Jarvis\\data\\secrets``，其它平台为
     ``$XDG_DATA_HOME/jarvis/secrets``。不回落到 ``~/.jarvis``。
 
@@ -226,23 +228,9 @@ def _copy_store_dir_and_verify(source: Path, target: Path) -> None:
         if _tree_digest(source) != expected:
             raise OSError(f"旧密钥库在迁移期间被修改，放弃本次迁移：{source}")
         os.replace(staging, target)
-        _fsync_store_directory(target.parent)
+        fsync_directory(target.parent)
     finally:
         shutil.rmtree(staging, ignore_errors=True)
-
-
-def _fsync_store_directory(directory: Path) -> None:
-    """让目录 rename 本身尽量落盘（POSIX 有效；Windows 打不开目录，忽略）。"""
-    try:
-        fd = os.open(str(directory), os.O_RDONLY)
-    except OSError:
-        return
-    try:
-        os.fsync(fd)
-    except OSError:
-        pass
-    finally:
-        os.close(fd)
 
 
 # --------------------------------------------------------------------------- #
@@ -617,14 +605,34 @@ class LocalEncryptedSecretStore(SecretStore):
                 self._wrap_and_persist_master(kek, kek_kind, salt)
 
     def _resolve_kek(self):
-        """Return (KEK, kek_kind, salt)."""
+        """Return (KEK, kek_kind, salt).
+
+        生成型 KEK（无口令/无显式密钥文件，model_hub 默认面）优先
+        进 OS 钥匙串（单出口 src/common/os_keyring，keyring 真装入）：
+        已有钥匙串条目直接复用；新生成先写钥匙串并读回校验，成功
+        不落盘（kek_kind="os-keyring"）；后端不可用诚实回落
+        master.key 文件（kek_kind="generated"）。已有 master.key
+        的旧库照旧读文件，不静默迁移。显式 key_file 永远走文件。
+        """
         if self._passphrase:
             salt = secrets.token_bytes(16)
             return _derive_kek(self._passphrase, salt, self._kdf), "passphrase", salt
-        # Generated KEK stored once.
-        gen_path = self._generated_kek_path()
-        if self._key_file:
-            gen_path = self._key_file
+        if not self._key_file:
+            from src.common.os_keyring import load_kek, store_kek
+
+            existing = load_kek(self._storage_dir)
+            if existing is not None:
+                return existing, "os-keyring", b""
+            if not os.path.exists(self._generated_kek_path()):
+                kek = secrets.token_bytes(32)
+                if store_kek(self._storage_dir, kek):
+                    return kek, "os-keyring", b""
+                # 钥匙串不可用：诚实回落文件（状态面标注降级）。
+                atomic_write_bytes(self._generated_kek_path(), kek)
+                _secure_chmod(self._generated_kek_path())
+                return kek, "generated", b""
+        # Generated KEK stored once (legacy file / explicit key file).
+        gen_path = self._key_file or self._generated_kek_path()
         if os.path.exists(gen_path):
             kek = _read_generated_kek(gen_path)
         else:
@@ -666,13 +674,33 @@ class LocalEncryptedSecretStore(SecretStore):
                     "JARVIS_SECRET_MASTER_PASSPHRASE is required to unlock it"
                 )
             kek = _derive_kek(self._passphrase, salt, payload.get("kdf", self._kdf))
+        elif payload.get("kek_kind") == "os-keyring" and not self._key_file:
+            from src.common.os_keyring import load_kek
+
+            kek = load_kek(self._storage_dir)
+            if kek is None:
+                raise SecretBackendUnavailable(
+                    "master KEK is in the OS keyring but no usable "
+                    "keyring entry was found for this data directory; "
+                    "cannot unlock store (fail-closed, no fallback "
+                    "key invented)"
+                )
         else:
             gen_path = self._key_file or self._generated_kek_path()
             if not os.path.exists(gen_path):
-                raise SecretBackendUnavailable(
-                    f"generated KEK file missing at {gen_path}; cannot unlock store"
-                )
-            kek = _read_generated_kek(gen_path)
+                # 文件丢失但钥匙串有条目（手工迁移）时以钥匙串为准；
+                # 两处皆无才 fail-closed。
+                kek = None
+                if not self._key_file:
+                    from src.common.os_keyring import load_kek
+
+                    kek = load_kek(self._storage_dir)
+                if kek is None:
+                    raise SecretBackendUnavailable(
+                        f"generated KEK file missing at {gen_path}; cannot unlock store"
+                    )
+            else:
+                kek = _read_generated_kek(gen_path)
         try:
             return AESGCM(kek).decrypt(nonce, wrapped, b"dek")
         except Exception as exc:  # invalid tag => wrong passphrase / corrupt KEK

@@ -27,12 +27,23 @@ import pytest
 from src.kernels.execution._journal import _SCHEMA as JOURNAL_SCHEMA
 from src.kernels.execution._journal import ExecutionJournal
 from src.tasks import _queue_paths
-from src.tasks.broker import default_queue_db
 from src.tasks.journal import task_journal_path
 from src.tasks.reminder_notify import default_reminder_outbox
 from src.tasks.reminders import ReminderStore, default_reminders_db
-from src.tasks.sqlite_broker import _SCHEMA as TASK_QUEUE_SCHEMA
-from src.tasks.sqlite_broker import SqliteTaskBroker
+# B-09: taskiq broker 已删；tasks.db 仅作 _queue_paths 迁移机制的
+# 历史落点样本，schema/解析在测试内自备，不再是产品存储。
+TASK_QUEUE_SCHEMA = """
+CREATE TABLE IF NOT EXISTS task_queue (
+    task_id TEXT PRIMARY KEY, task_name TEXT NOT NULL,
+    queue TEXT NOT NULL DEFAULT 'default', payload BLOB NOT NULL,
+    status TEXT NOT NULL DEFAULT 'pending', created_at TEXT NOT NULL,
+    claimed_at TEXT);
+"""
+
+
+def default_queue_db() -> str:
+    return _queue_paths.resolve_queue_file(
+        "tasks.db", env_var="JARVIS_TASK_DB")
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
@@ -129,7 +140,7 @@ def _make_legacy_journal(path: Path) -> None:
         conn.close()
 
 
-def test_only_legacy_tasks_db_is_migrated_and_still_executable(queue_env):
+def test_only_legacy_tasks_db_is_migrated_intact(queue_env):
     home, data = queue_env
     legacy = _legacy_dir(home) / "tasks.db"
     _make_legacy_tasks_db(legacy)
@@ -140,15 +151,15 @@ def test_only_legacy_tasks_db_is_migrated_and_still_executable(queue_env):
     assert legacy.is_file(), "旧文件必须保留（迁移是复制不是搬走）"
     assert not list(resolved.parent.glob("*.migrating"))
 
-    broker = SqliteTaskBroker(str(resolved))
+    conn = sqlite3.connect(str(resolved))
     try:
-        assert broker.pending_count() == 1
-        assert broker.running_count() == 1
-        claimed = broker._claim_next()
-        assert claimed is not None
-        assert claimed[1] == b"pending-payload"
+        rows = conn.execute(
+            "SELECT status, payload FROM task_queue ORDER BY task_id"
+        ).fetchall()
+        assert rows == [("pending", b"pending-payload"),
+                        ("running", b"running-payload")]
     finally:
-        broker._conn.close()
+        conn.close()
 
 
 def test_only_legacy_reminders_db_is_migrated_and_readable(queue_env):
@@ -268,6 +279,9 @@ def test_explicit_variable_wins_and_skips_migration(queue_env, tmp_path):
 _CONCURRENT_CHILD = """
 import json, logging, os, sys, time
 from pathlib import Path
+from src.tasks import _queue_paths
+def default_queue_db():
+    return _queue_paths.resolve_queue_file("tasks.db", env_var="JARVIS_TASK_DB")
 go, out = Path(sys.argv[1]), Path(sys.argv[2])
 messages = []
 class _Handler(logging.Handler):
@@ -281,7 +295,6 @@ while not go.exists():
     if time.time() > deadline:
         raise SystemExit(3)
     time.sleep(0.005)
-from src.tasks.broker import default_queue_db
 path = default_queue_db()
 out.write_text(json.dumps({
     "pid": os.getpid(),
@@ -530,7 +543,7 @@ def test_cli_and_notifier_entrypoints_resolve_in_a_child_process(tmp_path):
     data = tmp_path / "data"
     script = (
         "import argparse, json\n"
-        "from src.tasks.broker import default_queue_db\n"
+        "from src.tasks._queue_paths import resolve_queue_file\n"
         "from src.tasks.journal import task_journal_path\n"
         "from src.tasks.reminders import default_reminders_db\n"
         "from src.tasks.reminder_notify import default_reminder_outbox\n"
@@ -538,7 +551,7 @@ def test_cli_and_notifier_entrypoints_resolve_in_a_child_process(tmp_path):
         "from src.tasks.local_scheduler import default_scheduler_db\n"
         "ns = argparse.Namespace()\n"
         "print(json.dumps({\n"
-        "    'queue': default_queue_db(),\n"
+        "    'queue': resolve_queue_file('tasks.db', env_var='JARVIS_TASK_DB'),\n"
         "    'journal': task_journal_path(),\n"
         "    'reminders': default_reminders_db(),\n"
         "    'outbox': default_reminder_outbox(),\n"

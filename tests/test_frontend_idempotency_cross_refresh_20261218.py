@@ -16,7 +16,9 @@ import pathlib
 import subprocess
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
-ADAPTER = (ROOT / "ui2-workbench" / "adapter.js").read_text(encoding="utf-8")
+from _ui2_adapter import write_adapter as _write_adapter
+from _ui2_adapter import adapter_text as _adapter_text
+ADAPTER = _adapter_text()  # index 内嵌段（F-02 旧 fork 已删）
 INDEX = (ROOT / "ui2-workbench" / "index.html").read_text(encoding="utf-8")
 
 
@@ -29,15 +31,20 @@ def test_cross_refresh_static_contract():
                  "IDEM_TTL_MS",
                  "IDEM_PERSIST_MAX"):
         assert hook in ADAPTER, hook
-    # 单接缝纪律：页面不感知幂等持久化
-    assert "jarvis-idem-pending" not in INDEX
+    # 单接缝纪律：页面不感知幂等持久化（adapter 内嵌同一文件，
+    # 剥内嵌段后查页面代码，等强口径与其它单接缝测试一致）
+    start = INDEX.index("/* adapter.js 内嵌")
+    seg_start = INDEX.rindex("<script>", 0, start)
+    seg_end = INDEX.index("</script>", start) + len("</script>")
+    page_code = INDEX[:seg_start] + INDEX[seg_end:]
+    assert "jarvis-idem-pending" not in page_code
 
 
 def test_cross_refresh_via_mock(tmp_path):
     harness = tmp_path / "harness.mjs"
     harness.write_text(HARNESS, encoding="utf-8")
     proc = subprocess.run(
-        ["node", str(harness), str(ROOT / "ui2-workbench" / "adapter.js")],
+        ["node", str(harness), str(_write_adapter(tmp_path))],
         capture_output=True, text=True, timeout=60,
     )
     assert proc.returncode == 0, proc.stderr

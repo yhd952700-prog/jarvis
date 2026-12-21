@@ -224,18 +224,8 @@ class SalesforceAdapter(BaseIntegrationAdapter):
             self._status = ConnectionStatus.ERROR
             raise self._handle_error(f"Connection error: {e}")
 
-    def disconnect(self) -> bool:
-        """Disconnect from Salesforce."""
-        self._status = ConnectionStatus.DISCONNECTED
-        self._user_id = None
-        self._username = None
-        self._org_id = None
-        self._session = None
-        self._logger.info("Disconnected from Salesforce")
-        return True
-
-    def is_connected(self) -> bool:
-        return self._status == ConnectionStatus.CONNECTED
+    _disconnect_label = 'Salesforce'
+    _disconnect_resets = {"_user_id": None, "_username": None, "_org_id": None, "_session": None}
 
     def get_status(self) -> IntegrationStatus:
         return self._build_status({
@@ -245,14 +235,8 @@ class SalesforceAdapter(BaseIntegrationAdapter):
             "org_id": self._org_id,
         })
 
-    def test_connection(self) -> bool:
-        try:
-            if not self.is_connected():
-                return False
-            result = self._api_call("GET", "limits")
-            return "ConcurrentAsyncGetReportInstances" in result
-        except Exception:
-            return False
+    _probe_args = ('GET', 'limits')
+    _probe_key = 'ConcurrentAsyncGetReportInstances'
 
     # ------------------------------------------------------------------
     # Object CRUD
@@ -315,22 +299,14 @@ class SalesforceAdapter(BaseIntegrationAdapter):
         Returns:
             True on success.
         """
-        try:
-            self._api_call(
-                "PATCH", f"sobjects/{object_type}/{record_id}",
-                json_body=fields,
-            )
-            return True
-        except Exception:
-            return False
+        return self._call_bool(
+            "PATCH", f"sobjects/{object_type}/{record_id}",
+            json_body=fields,
+        )
 
     def delete_record(self, object_type: str, record_id: str) -> bool:
         """Delete a record. Returns True on success."""
-        try:
-            self._api_call("DELETE", f"sobjects/{object_type}/{record_id}")
-            return True
-        except Exception:
-            return False
+        return self._delete_bool(f"sobjects/{object_type}/{record_id}")
 
     def upsert_record(self, object_type: str,
                       external_id_field: str,
@@ -546,15 +522,11 @@ class SalesforceAdapter(BaseIntegrationAdapter):
         body_lines = [json.dumps(r) for r in records]
         body = "\n".join(body_lines)
 
-        try:
-            self._api_call(
-                "PUT", f"jobs/ingest/{job_id}/batches",
-                raw_body=body,
-                content_type="application/json",
-            )
-            return True
-        except Exception:
-            return False
+        return self._call_bool(
+            "PUT", f"jobs/ingest/{job_id}/batches",
+            raw_body=body,
+            content_type="application/json",
+        )
 
     def close_bulk_job(self, job_id: str,
                        state: str = "UploadComplete") -> BulkJob:
@@ -847,26 +819,13 @@ class SalesforceAdapter(BaseIntegrationAdapter):
                   full_path: Optional[str] = None,
                   _retry_count: int = 0) -> Any:
         """Make a Salesforce API call with retry."""
-        try:
-            return self._make_request(
+        return self._call_with_rate_limit_retry(
+            lambda: self._make_request(
                 method, path, params, json_body, raw_body,
                 content_type, full_path,
-            )
-        except RateLimitError as e:
-            if _retry_count < self.config.max_retries:
-                wait_time = min(e.retry_after, 60)
-                if wait_time <= 0:
-                    wait_time = 2 ** _retry_count
-                self._logger.info(
-                    "Rate limited, retrying in %.1fs (attempt %d/%d)",
-                    wait_time, _retry_count + 1, self.config.max_retries,
-                )
-                time.sleep(wait_time)
-                return self._api_call(
-                    method, path, params, json_body, raw_body,
-                    content_type, full_path, _retry_count + 1,
-                )
-            raise
+            ),
+            _retry_count,
+        )
 
     def _make_request(self, method: str, path: str,
                       params: Optional[Dict[str, Any]],

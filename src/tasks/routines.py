@@ -43,19 +43,23 @@ from __future__ import annotations
 
 import hashlib
 import hmac
-import json
 import logging
 import os
 import secrets
 import sqlite3
 import threading
 import time
-import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional, Sequence
 from zoneinfo import ZoneInfo
 
+from src.common.ids import prefixed_id as _new_id
 from ..common.sqlite_no_mmap import apply_no_mmap
+from src.common.coded_error import CodedError
+from src.common.iso_time import parse_iso_datetime
+from src.common.sqlite_store import SqliteCloseMixin
+from src.common.json_codec import dumps_json as _dumps
+from src.common.json_codec import loads_or as _loads
 
 logger = logging.getLogger(__name__)
 
@@ -110,11 +114,6 @@ def validate_window(value: Any) -> str:
     return f"{hour:02d}:{minute:02d}"
 
 
-def _window_minutes(value: str) -> int:
-    hour, minute = value.split(":")
-    return int(hour) * 60 + int(minute)
-
-
 #: v1.0 301：费用上限结算周期（与员工预算 ``src/ai/budget.py::PERIODS`` 同口径）。
 COST_PERIODS = ("day", "week", "month")
 COST_PERIOD_LABELS = {"day": "每天", "week": "每周", "month": "每月"}
@@ -148,41 +147,34 @@ def validate_cost_period(value: Any) -> str:
 def in_execution_window(routine: Dict[str, Any], moment: float) -> bool:
     """到点时刻（UTC 秒）是否落在例程的执行窗口内（例程自身时区）。
 
-    起止相同 = 全天；起始晚于结束 = 跨夜窗口。窗口字段缺失/非法时
-    按默认窗口计，不让一条坏数据把例程永久拦停。
+    判定唯一权威是双引擎 TS 核心（routines-schedule
+    execution_window，见 src/dual_engine/routines.py）：起止相同 =
+    全天；起始晚于结束 = 跨夜窗口；窗口/时区坏数据按在窗口内计并
+    回 reason，本适配器打 warning 让坏数据可见。TS 核心不可用时
+    fail-closed 返回 False（本次记 skipped，不回落 Python 判定）。
     """
-    # nosemgrep: jarvis-swallow-exception-return-success
-    try:
-        tz = resolve_timezone(str(routine.get("timezone") or "Asia/Shanghai"))
-    except RoutineError:
-        # 结辩：执行窗口只是多道门之一（全局暂停/条件/auto_run 批准/
-        # 费用上限仍在下游），坏时区数据按默认窗口计是 docstring 明示
-        # 的可用性选择——不让一条坏数据把例程永久拦停；不是谎报成功，
-        # 且打 warning 让坏数据可见。
-        logger.warning(
-            "routine %s has unresolvable timezone %r; treating as in-window",
-            routine.get("routine_id"), routine.get("timezone"))
-        return True
+    from src.dual_engine.routines import default_client, routine_space_id
+
     start = str(routine.get("window_start") or DEFAULT_WINDOW_START)
     end = str(routine.get("window_end") or DEFAULT_WINDOW_END)
-    # nosemgrep: jarvis-swallow-exception-return-success
     try:
-        start_m = _window_minutes(validate_window(start))
-        end_m = _window_minutes(validate_window(end))
-    except RoutineError:
-        # 结辩：同上，坏窗口字段按默认窗口计 + warning 可见，
-        # 下游批准/费用门不受影响；不是谎报成功。
+        verdict = default_client().execution_window(
+            routine_space_id(routine), window_start=start, window_end=end,
+            timezone_name=str(routine.get("timezone") or "Asia/Shanghai"),
+            moment_ms=int(round(float(moment) * 1000)))
+    except Exception as exc:  # noqa: BLE001 - fail closed, no local copy
         logger.warning(
-            "routine %s has invalid window %r-%r; treating as in-window",
-            routine.get("routine_id"), start, end)
-        return True
-    if start_m == end_m:
-        return True
-    local = datetime.fromtimestamp(moment, tz=tz)
-    now_m = local.hour * 60 + local.minute
-    if start_m < end_m:
-        return start_m <= now_m < end_m
-    return now_m >= start_m or now_m < end_m
+            "routine %s execution-window core unavailable (%s); "
+            "treating as out-of-window (fail closed)",
+            routine.get("routine_id"), exc)
+        return False
+    if verdict.get("reason") in ("invalid_timezone", "invalid_window"):
+        logger.warning(
+            "routine %s has %s (window %r-%r, timezone %r); "
+            "treating as in-window",
+            routine.get("routine_id"), verdict.get("reason"), start, end,
+            routine.get("timezone"))
+    return bool(verdict.get("in_window"))
 
 
 #: 例程定时触发心跳（能力阶段）：最近一次触发作业的落点，供
@@ -212,118 +204,63 @@ def record_routine_fire_heartbeat(routine_id: str, status: str,
 PLAN_ROLES = ("captain", "researcher", "organizer", "reminder", "coder")
 
 
-class RoutineError(RuntimeError):
+class RoutineError(CodedError, RuntimeError):
     """带给用户的例程错误（status_code / code / message 三件套）。"""
-
-    def __init__(self, status_code: int, code: str, message: str) -> None:
-        super().__init__(message)
-        self.status_code = status_code
-        self.code = code
-        self.message = message
 
 
 # ── cron（5 段）──
-# 2026-11 完善第二轮 D-R4 起引入 croniter（MIT）计算下一次到点：
-# 差分探针实测手搓实现三处真分歧——`5/15` 这类单值带步长语义错
-# （只在 :05 触发，标准语义是 :05/:20/:35/:50）、闰日表达式在下一次
-# 到点超过 366 天扫描上限时被误拒、稀疏表达式 next_after 分钟级扫描
-# 约 0.76s（croniter 约 0.5ms）。表达式合法性校验与报错口径仍走自家
-# 解析器（422 + 中文文案不变），croniter 只做被校验过的表达式的
-# 到点计算；不可能的日期（2 月 30 日）由 CroniterBadDateError 映射回
-# 同一个 bad_cron 报错。
+# croniter（MIT）是 cron 表达式校验 / 匹配 / 到点计算的唯一权威。
+# 2026-11 完善第二轮 D-R4 先引入 croniter 算到点（手搓实现三处真
+# 分歧：`5/15` 单值带步长语义错、闰日表达式超 366 天扫描上限被误
+# 拒、稀疏表达式分钟扫描约 0.76s）；2026-12-19 全球扩展第十九批
+# 分片 B 再删手写字段解析器与 matches 逻辑——双权威探针实测分歧：
+# 手写面接受 `/5`、`+5`、`1_0`、Unicode 数字（int() 宽容）等
+# croniter 拒绝式，例程能创建、matches 能命中，但 next_after 恒
+# 抛 422，成永远算不出到点的死例程。校验与匹配全归 croniter 后
+# 两面恒一致；croniter 原生回绕范围（fri-sun、10-1）随之接受。
+# 产品契约不变，只保留形状门：恰好 5 段、字段字符集、字母串只认
+# 月/周三字母名（croniter 的 L/#/?/W 扩展方言与 @daily、6 段式
+# 不进产品契约）；非法一律 RoutineError(422, bad_cron)，不可能的
+# 日期（2 月 30 日）由 next_after 映射回同一个 bad_cron。
 
-_MONTH_NAMES = {
-    "jan": 1, "feb": 2, "mar": 3, "apr": 4, "may": 5, "jun": 6,
-    "jul": 7, "aug": 8, "sep": 9, "oct": 10, "nov": 11, "dec": 12,
-}
-_DOW_NAMES = {
-    "sun": 0, "mon": 1, "tue": 2, "wed": 3, "thu": 4, "fri": 5, "sat": 6,
-}
-
-
-def _parse_cron_field(raw: str, *, minimum: int, maximum: int, names: Optional[Dict[str, int]] = None) -> frozenset:
-    values: set = set()
-    for part in raw.split(","):
-        part = part.strip().lower()
-        if not part:
-            raise RoutineError(422, "bad_cron", f"cron 表达式里有空段：{raw!r}")
-        step = 1
-        if "/" in part:
-            base, step_raw = part.split("/", 1)
-            try:
-                step = int(step_raw)
-            except ValueError:
-                raise RoutineError(422, "bad_cron", f"cron 步长不是数字：{part!r}") from None
-            if step < 1:
-                raise RoutineError(422, "bad_cron", f"cron 步长必须 >= 1：{part!r}")
-            part = base
-        if part in ("*", ""):
-            lo, hi = minimum, maximum
-        elif "-" in part:
-            start_raw, end_raw = part.split("-", 1)
-            lo = _cron_number(start_raw, minimum, maximum, names)
-            hi = _cron_number(end_raw, minimum, maximum, names)
-            if lo > hi:
-                raise RoutineError(422, "bad_cron", f"cron 范围写反了：{part!r}")
-        else:
-            lo = _cron_number(part, minimum, maximum, names)
-            # 单值带步长的标准语义是「从该值到字段上限、按步长取」
-            # （`5/15` = 5,20,35,50），不是只取该值本身——手搓初版
-            # 在这里取错了，D-R4 差分探针实测后修正。
-            hi = maximum if step > 1 else lo
-        values.update(range(lo, hi + 1, step))
-    return frozenset(values)
-
-
-def _cron_number(raw: str, minimum: int, maximum: int, names: Optional[Dict[str, int]]) -> int:
-    if names and raw in names:
-        return names[raw]
-    try:
-        value = int(raw)
-    except ValueError:
-        raise RoutineError(422, "bad_cron", f"cron 里的数看不懂：{raw!r}") from None
-    if value < minimum or value > maximum:
-        raise RoutineError(422, "bad_cron", f"cron 里的数超出范围（{minimum}-{maximum}）：{raw!r}")
-    return value
+_CRON_FIELD_CHARS = frozenset(
+    "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ*,/-"
+)
+_CRON_NAMES = frozenset({
+    "jan", "feb", "mar", "apr", "may", "jun",
+    "jul", "aug", "sep", "oct", "nov", "dec",
+    "sun", "mon", "tue", "wed", "thu", "fri", "sat",
+})
 
 
 class CronSchedule:
     """5 段 cron：分 时 日 月 周。周日 0 和 7 都算周日。"""
 
     def __init__(self, expr: str) -> None:
-        fields = expr.strip().split()
+        fields = expr.strip().split() if isinstance(expr, str) else []
         if len(fields) != 5:
             raise RoutineError(422, "bad_cron", "cron 表达式必须是 5 段：分 时 日 月 周（例如 0 8 * * *）")
+        for field in fields:
+            if any(char not in _CRON_FIELD_CHARS for char in field):
+                raise RoutineError(422, "bad_cron", f"cron 表达式里有看不懂的字符：{field!r}")
+            letters = ""
+            for char in field + " ":
+                if char.isalpha():
+                    letters += char.lower()
+                    continue
+                if letters and letters not in _CRON_NAMES:
+                    raise RoutineError(422, "bad_cron", f"cron 里的名称看不懂：{letters!r}")
+                letters = ""
         self.expr = " ".join(fields)
-        self.minute = _parse_cron_field(fields[0], minimum=0, maximum=59)
-        self.hour = _parse_cron_field(fields[1], minimum=0, maximum=23)
-        self.dom = _parse_cron_field(fields[2], minimum=1, maximum=31)
-        self.month = _parse_cron_field(fields[3], minimum=1, maximum=12, names=_MONTH_NAMES)
-        dow = _parse_cron_field(fields[4], minimum=0, maximum=7, names=_DOW_NAMES)
-        self.dow = frozenset(0 if value == 7 else value for value in dow)
-        self.dom_star = fields[2] == "*"
-        self.dow_star = fields[4] == "*"
+        from croniter import croniter as _croniter
+
+        if not _croniter.is_valid(self.expr):
+            raise RoutineError(422, "bad_cron", f"cron 表达式不合法：{self.expr!r}")
 
     def matches(self, moment: datetime) -> bool:
-        if moment.minute not in self.minute:
-            return False
-        if moment.hour not in self.hour:
-            return False
-        if moment.month not in self.month:
-            return False
-        dom_match = moment.day in self.dom
-        # cron 的老规矩：日与周都写了时任一满足即触发；只写一个时只看那个。
-        dow_value = (moment.weekday() + 1) % 7
-        dow_match = dow_value in self.dow
-        if self.dom_star and self.dow_star:
-            day_match = True
-        elif self.dom_star:
-            day_match = dow_match
-        elif self.dow_star:
-            day_match = dom_match
-        else:
-            day_match = dom_match or dow_match
-        return day_match
+        from croniter import croniter as _croniter
+
+        return bool(_croniter.match(self.expr, moment))
 
     def next_after(self, after: datetime, tz: ZoneInfo) -> datetime:
         """after 之后下一个到点时刻（UTC 返回）。
@@ -504,30 +441,13 @@ CREATE TABLE IF NOT EXISTS routine_missed_digests (
 """
 
 
-def _dumps(value: Any) -> str:
-    return json.dumps(value, ensure_ascii=False)
-
-
-def _loads(text: Any, fallback: Any) -> Any:
-    if text is None or text == "":
-        return fallback
-    try:
-        return json.loads(text)
-    except (TypeError, ValueError):
-        return fallback
-
-
-def _new_id(prefix: str) -> str:
-    return f"{prefix}_{uuid.uuid4().hex[:12]}"
-
-
 def default_routines_db() -> str:
     from src.tasks._queue_paths import resolve_queue_file
 
     return resolve_queue_file("routines.db", env_var=ROUTINE_ENV_VAR)
 
 
-class RoutineStore:
+class RoutineStore(SqliteCloseMixin):
     def __init__(self, db_path: Optional[str] = None) -> None:
         self._db_path = str(db_path or default_routines_db())
         directory = os.path.dirname(os.path.abspath(self._db_path))
@@ -592,14 +512,6 @@ class RoutineStore:
                     "ALTER TABLE routines ADD COLUMN space_id TEXT"
                 )
             self._conn.commit()
-
-    def close(self) -> None:
-        with self._lock:
-            if self._conn is not None:
-                try:
-                    self._conn.close()
-                finally:
-                    self._conn = None
 
     # ── 例程 ──
 
@@ -1102,8 +1014,8 @@ def notify_chat(text: str) -> bool:
         return False
 
 
-def _audit(action: str, *, principal_id: str, outcome: str,
-           details: Dict[str, Any], correlation_id: str) -> None:
+def audit_routine_event(action: str, *, principal_id: str, outcome: str,
+                        details: Dict[str, Any], correlation_id: str) -> None:
     try:
         from src.kernels.audit import AuditEventType, AuditScope, log_event
 
@@ -1117,6 +1029,10 @@ def _audit(action: str, *, principal_id: str, outcome: str,
         )
     except Exception:  # noqa: BLE001 - 审计写不进去不能拖垮例程
         logger.warning("routine audit failed: %s", action)
+
+
+# 历史名别名：与 audit_routine_event 同一函数对象（backend-five14）。
+_audit = audit_routine_event
 
 
 def validate_plan_steps(raw: Any) -> List[Dict[str, Any]]:
@@ -1218,26 +1134,30 @@ def _cron_interval_seconds(routine: Dict[str, Any]) -> Optional[float]:
 
 
 def decide_missed_run(routine: Dict[str, Any], now: float) -> str:
-    """定时任务错过规则（第 8 项）：
+    """定时任务错过规则（第 8 项）：判定唯一权威是双引擎 TS 核心
+    （routines-schedule missed_run）——``"due"`` 没错过正常跑；
+    ``"catch_up_once"`` 只错过一次（≤1.5 个周期）补做一次；
+    ``"skip"`` 过期/连续错过多次跳过，绝不攒一堆补做。周期长度
+    仍由 croniter 日历匹配算出作快照输入（日历匹配分工不变）。
+    TS 核心不可用时 fail-closed 返回 ``"skip"``（记 skipped，
+    不回落 Python 判定）。"""
+    from src.dual_engine.routines import default_client, routine_space_id
 
-    * ``"due"``：没错过，到点正常跑；
-    * ``"catch_up_once"``：只错过一次（错过时长没超过 1.5 个周期），
-      补做一次，运行记录里注明“补做”；
-    * ``"skip"``：过期了（已过下一次到点）或连续错过多次，跳过并记一条，
-      绝不悄悄攒一堆补做。
-    """
     next_run = routine.get("next_run_at")
-    if next_run is None:
-        return "due"
-    missed = float(now) - float(next_run)
-    if missed <= 0:
-        return "due"
-    interval = _cron_interval_seconds(routine)
-    if interval is None or interval <= 0:
-        return "catch_up_once"
-    if missed <= interval * 1.5:
-        return "catch_up_once"
-    return "skip"
+    interval = _cron_interval_seconds(routine) if next_run is not None else None
+    try:
+        return default_client().missed_run(
+            routine_space_id(routine),
+            next_run_ms=(None if next_run is None
+                         else int(round(float(next_run) * 1000))),
+            now_ms=int(round(float(now) * 1000)),
+            interval_ms=(None if interval is None
+                         else int(round(interval * 1000))))
+    except Exception as exc:  # noqa: BLE001 - fail closed, no local copy
+        logger.warning(
+            "routine %s missed-run core unavailable (%s); "
+            "skipping (fail closed)", routine.get("routine_id"), exc)
+        return "skip"
 
 
 def _routine_cost_price_per_1k() -> Optional[float]:
@@ -1465,6 +1385,43 @@ def send_missed_routines_digest(
     return {"status": "digested", "count": count, "occurrence": occurrence}
 
 
+def _ensure_digest_routine(
+    store: Optional["RoutineStore"],
+    *,
+    owner_account_id: str,
+    created_by: str,
+    name: str,
+    schedule: str,
+    timezone_name: str,
+    action_kind: str,
+) -> Dict[str, Any]:
+    """digest 例程 ensure 唯一实现（backend-five21 早/晚两份收一）。
+
+    走现有例程机制，不新造定时系统；已存在就直接返回那条，不重复建。
+    默认开；设置里关就是把这条例程停用（``enabled=0``）。
+    """
+    store = store or get_routine_store()
+    for routine in store.list_routines(owners=[str(owner_account_id)], limit=500):
+        if (
+            str(routine.get("action_kind") or "") == action_kind
+            and routine.get("trigger_type") == TRIGGER_SCHEDULE
+        ):
+            return routine
+    return store.create_routine(
+        name=name,
+        owner_account_id=str(owner_account_id),
+        created_by=str(created_by),
+        trigger_type=TRIGGER_SCHEDULE,
+        schedule=schedule,
+        timezone_name=timezone_name,
+        action_kind=action_kind,
+        action_text="",
+        plan_title="",
+        plan_goal="",
+        plan_steps=[],
+    )
+
+
 def ensure_morning_digest_routine(
     store: Optional["RoutineStore"] = None,
     *,
@@ -1476,25 +1433,14 @@ def ensure_morning_digest_routine(
     走现有例程机制，不新造定时系统；已存在就直接返回那条，不重复建。
     默认开；设置里关就是把这条例程停用（``enabled=0``）。
     """
-    store = store or get_routine_store()
-    for routine in store.list_routines(owners=[str(owner_account_id)], limit=500):
-        if (
-            str(routine.get("action_kind") or "") == ACTION_DAILY_DIGEST
-            and routine.get("trigger_type") == TRIGGER_SCHEDULE
-        ):
-            return routine
-    return store.create_routine(
+    return _ensure_digest_routine(
+        store,
+        owner_account_id=owner_account_id,
+        created_by=created_by,
         name=DIGEST_ROUTINE_NAME,
-        owner_account_id=str(owner_account_id),
-        created_by=str(created_by),
-        trigger_type=TRIGGER_SCHEDULE,
         schedule=DIGEST_ROUTINE_SCHEDULE,
         timezone_name=DIGEST_ROUTINE_TIMEZONE,
         action_kind=ACTION_DAILY_DIGEST,
-        action_text="",
-        plan_title="",
-        plan_goal="",
-        plan_steps=[],
     )
 
 
@@ -1523,7 +1469,13 @@ def build_evening_digest_text(store: "RoutineStore", owner_account_id: str) -> s
     try:
         from src.gateway.task_ledger import TaskLedger
 
-        page = TaskLedger().list_tasks(owners=[str(owner_account_id)], limit=500)
+        from src.gateway.space_guard import (
+            viewer_visible_space_ids_for_principal)
+
+        page = TaskLedger().list_tasks(
+            owners=[str(owner_account_id)], limit=500,
+            visible_space_ids=viewer_visible_space_ids_for_principal(
+                str(owner_account_id)))
         items = page.get("items", []) if isinstance(page, dict) else []
         today = datetime.now(timezone.utc).date()
         for task in items:
@@ -1532,7 +1484,7 @@ def build_evening_digest_text(store: "RoutineStore", owner_account_id: str) -> s
             completed = task.get("completed_at") or ""
             if completed:
                 try:
-                    if datetime.fromisoformat(str(completed).replace("Z", "+00:00")).date() == today:
+                    if parse_iso_datetime(str(completed)).date() == today:
                         done_today += 1
                 except ValueError:
                     pass
@@ -1576,25 +1528,14 @@ def ensure_evening_digest_routine(
     走现有例程机制，不新造定时系统；已存在就直接返回那条，不重复建。
     默认开；设置里关就是把这条例程停用（``enabled=0``）。
     """
-    store = store or get_routine_store()
-    for routine in store.list_routines(owners=[str(owner_account_id)], limit=500):
-        if (
-            str(routine.get("action_kind") or "") == ACTION_EVENING_DIGEST
-            and routine.get("trigger_type") == TRIGGER_SCHEDULE
-        ):
-            return routine
-    return store.create_routine(
+    return _ensure_digest_routine(
+        store,
+        owner_account_id=owner_account_id,
+        created_by=created_by,
         name=EVENING_DIGEST_ROUTINE_NAME,
-        owner_account_id=str(owner_account_id),
-        created_by=str(created_by),
-        trigger_type=TRIGGER_SCHEDULE,
         schedule=EVENING_DIGEST_ROUTINE_SCHEDULE,
         timezone_name=EVENING_DIGEST_ROUTINE_TIMEZONE,
         action_kind=ACTION_EVENING_DIGEST,
-        action_text="",
-        plan_title="",
-        plan_goal="",
-        plan_steps=[],
     )
 
 
@@ -1676,15 +1617,23 @@ def e6_of(routine):
 
 
 def condition_allows(routine, moment):
-    cond = str(e6_of(routine).get("condition") or "")
-    if not cond:
-        return True
+    """Weekday/weekend condition: TS core is the single authority
+    (routines-schedule condition_allows); unavailable = fail-closed
+    False (recorded skipped, no Python fallback decision)."""
+    from src.dual_engine.routines import default_client, routine_space_id
+
     try:
-        tz = resolve_timezone(str(routine.get("timezone") or "Asia/Shanghai"))
-    except Exception:
-        tz = timezone.utc
-    wd = datetime.fromtimestamp(moment, tz=tz).weekday()  # Mon=0
-    return (wd < 5) if cond == "weekday" else (wd >= 5)
+        return default_client().condition_allows(
+            routine_space_id(routine),
+            condition=str(e6_of(routine).get("condition") or ""),
+            timezone_name=str(routine.get("timezone") or "Asia/Shanghai"),
+            moment_ms=int(round(float(moment) * 1000)))
+    except Exception as exc:  # noqa: BLE001 - fail closed, no local copy
+        logger.warning(
+            "routine %s condition core unavailable (%s); "
+            "treating as not allowed (fail closed)",
+            routine.get("routine_id"), exc)
+        return False
 
 
 class RoutineRunner:
@@ -1809,9 +1758,54 @@ class RoutineRunner:
         return record
 
     def _advance_next_run(self, routine: Dict[str, Any], moment: float) -> None:
-        """把下一次到点推到未来。停机久了不补跑：直接跳到下一次。"""
+        """把下一次到点推到未来。停机久了不补跑：直接跳到下一次。
+
+        不均匀间隔（``*/45`` 分钟、``0 */15`` 小时、``0 0 */30`` 天）
+        按上次到点相位推进，判定唯一权威是双引擎 TS 核心
+        （Rakazo schedule，见 src/dual_engine/routines.py）；均匀/
+        日历型仍走 croniter 日历匹配。TS 核心不可用时 fail-closed：
+        不推进、不回落 croniter 算错相位，下一轮 tick 重试。
+        """
+        schedule = str(routine["schedule"] or "")
+        # 结构预筛：只有间隔步长形状才可能是不均匀间隔，其余直接
+        # 日历匹配免 spawn；是否不均匀仍由 TS 核心判定。
+        fields = schedule.split()
+        interval_shaped = len(fields) == 5 and (
+            (fields[0].startswith("*/") and fields[1:] == ["*", "*", "*", "*"])
+            or (fields[0] == "0" and fields[1].startswith("*/")
+                and fields[2:] == ["*", "*", "*"])
+            or (fields[0] == "0" and fields[1] == "0"
+                and fields[2].startswith("*/") and fields[3:] == ["*", "*"])
+        )
+        if interval_shaped:
+            from src.dual_engine.computer import SidecarUnavailableError
+            from src.dual_engine.routines import (
+                default_client,
+                routine_space_id,
+            )
+
+            anchor = routine.get("next_run_at")
+            anchor_s = float(anchor) if anchor is not None else moment
+            try:
+                next_ms = default_client().next_uneven_run_ms(
+                    routine_space_id(routine),
+                    schedule,
+                    int(round(anchor_s * 1000)),
+                    int(round(moment * 1000)),
+                    str(routine["timezone"] or "Asia/Shanghai"),
+                    routine_space_id_value=routine_space_id(routine),
+                )
+            except SidecarUnavailableError:
+                logger.warning(
+                    "routine next_run advance refused (schedule core "
+                    "unavailable, fail-closed): %s", routine["routine_id"])
+                return
+            if next_ms is not None:
+                self.store.update_routine(
+                    str(routine["routine_id"]), next_run_at=next_ms / 1000.0)
+                return
         try:
-            cron = CronSchedule(str(routine["schedule"]))
+            cron = CronSchedule(schedule)
             tz = resolve_timezone(str(routine["timezone"] or "Asia/Shanghai"))
             nxt = cron.next_after(
                 datetime.fromtimestamp(moment, tz=timezone.utc), tz

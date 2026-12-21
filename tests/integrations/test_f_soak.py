@@ -15,7 +15,6 @@ import pytest
 
 ALL_FLAGS = (
     "JARVIS_HERMES_TEXT_SANITIZE_ENABLED",
-    "JARVIS_OPENCLAW_BALANCED_JSON_ENABLED",
     "JARVIS_PAPERCLIP_ACCOUNT_HANDLE_ENABLED",
     "JARVIS_HERMES_SKILL_DRAFT_ENABLED",
     "JARVIS_HERMES_MEMORY_ENABLED",
@@ -24,8 +23,13 @@ ALL_FLAGS = (
 
 @pytest.fixture(autouse=True)
 def _flags_off(monkeypatch):
+    # Hermes flags default ON since core fusion 2026-12-19: the "off"
+    # baseline is the explicit rollback value, not an unset env var.
     for name in ALL_FLAGS:
-        monkeypatch.delenv(name, raising=False)
+        if name.startswith("JARVIS_HERMES_"):
+            monkeypatch.setenv(name, "0")
+        else:
+            monkeypatch.delenv(name, raising=False)
 
 
 def _boom(*args, **kwargs):
@@ -37,7 +41,7 @@ def _boom(*args, **kwargs):
 # --------------------------------------------------------------------------- #
 def test_terminal_strips_tag_bidi_and_osc8_when_flag_on(monkeypatch):
     monkeypatch.setenv("JARVIS_HERMES_TEXT_SANITIZE_ENABLED", "1")
-    from src.ai.desktop_control.terminal import _cap_output
+    from src.computer.terminal.local import cap_output as _cap_output
 
     payload = (
         "hi\U000e0041\U000e0042\u202eevil\u2066x"
@@ -50,15 +54,18 @@ def test_terminal_strips_tag_bidi_and_osc8_when_flag_on(monkeypatch):
 
 
 def test_terminal_tag_bidi_untouched_when_flag_off():
-    from src.ai.desktop_control.terminal import _cap_output
+    from src.computer.terminal.local import cap_output as _cap_output
 
     payload = "hi\U000e0041\u202eevil"
     assert _cap_output(payload.encode("utf-8"))["text"] == payload
 
 
-def test_terminal_real_subprocess_stderr_and_exit_code(monkeypatch):
+def test_terminal_real_subprocess_stderr_and_exit_code(monkeypatch, tmp_path):
     monkeypatch.setenv("JARVIS_HERMES_TEXT_SANITIZE_ENABLED", "1")
-    from src.ai.desktop_control.terminal import _default_runner
+    from src.computer.terminal import LocalEnvironment
+
+    _default_runner = LocalEnvironment(
+        workspace=tmp_path, space_id="space-test").execute
 
     script = (
         "import sys; sys.stderr.write('\\x1b[31merr\\x07\\n');"
@@ -72,7 +79,8 @@ def test_terminal_real_subprocess_stderr_and_exit_code(monkeypatch):
 
 def test_terminal_invalid_utf8_and_oversize_when_flag_on(monkeypatch):
     monkeypatch.setenv("JARVIS_HERMES_TEXT_SANITIZE_ENABLED", "1")
-    from src.ai.desktop_control.terminal import MAX_OUTPUT_BYTES, _cap_output
+    from src.computer.terminal import MAX_OUTPUT_BYTES
+    from src.computer.terminal.local import cap_output as _cap_output
 
     result = _cap_output(b"\xff\xfe ok \x1b[31mred")
     assert result["text"].endswith(" ok red")
@@ -87,14 +95,14 @@ def test_terminal_survives_sanitizer_exception(monkeypatch):
     import src.integrations.hermes.text_sanitize as port
 
     monkeypatch.setattr(port, "sanitize_display_text", _boom)
-    from src.ai.desktop_control.terminal import _cap_output
+    from src.computer.terminal.local import cap_output as _cap_output
 
     # Fail open to pre-wire text; the terminal path does not crash.
     assert _cap_output(b"\x1b[31mred")["text"] == "\x1b[31mred"
 
 
 def test_terminal_survives_broken_port_import_flag_off_and_on(monkeypatch):
-    from src.ai.desktop_control.terminal import _cap_output
+    from src.computer.terminal.local import cap_output as _cap_output
 
     monkeypatch.setitem(
         sys.modules, "src.integrations.hermes.text_sanitize", None
@@ -102,69 +110,6 @@ def test_terminal_survives_broken_port_import_flag_off_and_on(monkeypatch):
     assert _cap_output(b"hello")["text"] == "hello"  # flag off: zero impact
     monkeypatch.setenv("JARVIS_HERMES_TEXT_SANITIZE_ENABLED", "1")
     assert _cap_output(b"hello")["text"] == "hello"  # flag on: fail open
-
-
-# --------------------------------------------------------------------------- #
-# 2. OpenClaw balanced_json -> PlanParser: prose braces + faults
-# --------------------------------------------------------------------------- #
-_PLAN = (
-    '{"tasks": [{"id": "t1", "name": "Alpha",'
-    ' "capability_id": "research"}]}'
-)
-
-
-@pytest.mark.parametrize(
-    "text",
-    [
-        'example {placeholder} real ' + _PLAN,
-        'she said "use {curly}" then ' + _PLAN,
-        "{not json} " + _PLAN + " trailing }",
-    ],
-)
-def test_plan_parser_skips_prose_braces_when_flag_on(monkeypatch, text):
-    monkeypatch.setenv("JARVIS_OPENCLAW_BALANCED_JSON_ENABLED", "1")
-    from src.ai.planner.parser import PlanParser
-
-    plan = PlanParser().parse(text)
-    assert plan.parse_success is True
-    assert plan.task_count == 1
-    assert plan.tasks[0].id == "t1"
-
-
-def test_plan_parser_first_valid_object_still_wins(monkeypatch):
-    monkeypatch.setenv("JARVIS_OPENCLAW_BALANCED_JSON_ENABLED", "1")
-    from src.ai.planner.parser import PlanParser
-
-    plan = PlanParser().parse('{"tasks": []} ' + _PLAN)
-    assert plan.parse_success is True
-    assert plan.task_count == 0
-
-
-def test_plan_parser_unbalanced_still_fails_honestly(monkeypatch):
-    monkeypatch.setenv("JARVIS_OPENCLAW_BALANCED_JSON_ENABLED", "1")
-    from src.ai.planner.parser import PlanParser
-
-    plan = PlanParser().parse('{"tasks": [{"id": "t1"')
-    assert plan.parse_success is False
-    assert plan.parse_errors
-
-
-def test_plan_parser_survives_port_exception_and_broken_import(monkeypatch):
-    monkeypatch.setenv("JARVIS_OPENCLAW_BALANCED_JSON_ENABLED", "1")
-    import src.integrations.openclaw.balanced_json as port
-
-    monkeypatch.setattr(port, "extract_balanced_json_fragments", _boom)
-    from src.ai.planner.parser import PlanParser
-
-    # Falls back to the pre-wire greedy regex, which parses a clean plan.
-    assert PlanParser().parse(_PLAN).parse_success is True
-
-    monkeypatch.setitem(
-        sys.modules, "src.integrations.openclaw.balanced_json", None
-    )
-    assert PlanParser().parse(_PLAN).parse_success is True
-    monkeypatch.delenv("JARVIS_OPENCLAW_BALANCED_JSON_ENABLED")
-    assert PlanParser().parse(_PLAN).parse_success is True
 
 
 # --------------------------------------------------------------------------- #
@@ -193,7 +138,9 @@ def test_account_handle_toggle_rollback_same_db(tmp_path, monkeypatch):
     try:
         provider = _provider(svc)
         pid = provider["provider_id"]
-        assert "account_handle" not in svc.list_accounts(pid)[0]
+        # Core-fusion B: default on without env.
+        assert svc.list_accounts(pid)[0]["account_handle"] == \
+            svc.list_accounts(pid)[0]["account_id"]
         monkeypatch.setenv("JARVIS_PAPERCLIP_ACCOUNT_HANDLE_ENABLED", "1")
         on = svc.list_accounts(pid)[0]
         assert on["account_handle"] == on["account_id"]
@@ -201,7 +148,7 @@ def test_account_handle_toggle_rollback_same_db(tmp_path, monkeypatch):
         assert svc.get_provider(pid)["accounts"][0]["account_handle"] == (
             on["account_id"]
         )
-        monkeypatch.delenv("JARVIS_PAPERCLIP_ACCOUNT_HANDLE_ENABLED")
+        monkeypatch.setenv("JARVIS_PAPERCLIP_ACCOUNT_HANDLE_ENABLED", "0")
         off = svc.list_accounts(pid)[0]
         assert "account_handle" not in off
         assert off["account_id"] == on["account_id"]  # data unchanged
@@ -400,17 +347,17 @@ def test_memory_write_survives_scan_exception_and_broken_import(
 # --------------------------------------------------------------------------- #
 # 6. Flag value semantics: only explicit true values enable (rollback)
 # --------------------------------------------------------------------------- #
-@pytest.mark.parametrize("value", ["0", "false", "no", "off", "", "garbage"])
-def test_flag_non_true_values_stay_off(monkeypatch, value):
-    from src.ai.desktop_control.terminal import _cap_output
+@pytest.mark.parametrize("value", ["0", "false", "no", "off"])
+def test_flag_explicit_off_values_roll_back(monkeypatch, value):
+    from src.computer.terminal.local import cap_output as _cap_output
 
     monkeypatch.setenv("JARVIS_HERMES_TEXT_SANITIZE_ENABLED", value)
     assert _cap_output(b"\x1b[31mred")["text"] == "\x1b[31mred"
 
 
-@pytest.mark.parametrize("value", ["1", "true", "TRUE", " yes ", "on"])
-def test_flag_true_values_enable(monkeypatch, value):
-    from src.ai.desktop_control.terminal import _cap_output
+@pytest.mark.parametrize("value", ["1", "true", "TRUE", " yes ", "on", "", "garbage"])
+def test_flag_default_and_true_values_enable(monkeypatch, value):
+    from src.computer.terminal.local import cap_output as _cap_output
 
     monkeypatch.setenv("JARVIS_HERMES_TEXT_SANITIZE_ENABLED", value)
     assert _cap_output(b"\x1b[31mred")["text"] == "red"

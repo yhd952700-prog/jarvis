@@ -15,7 +15,11 @@ import re
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from ...kernels.audit import audit_query
-from ...kernels.memory import MemoryScope, filter_memory
+from ...kernels.memory import (
+    MemoryScope,
+    current_memory_space_id,
+    filter_memory,
+)
 from ..observability import observe
 from ..personal_context import get_personal_context
 from ..tool_registry import Tool
@@ -138,6 +142,8 @@ def make_tools(
             if is_root_account(account):
                 accounts = set(subtree) or accounts
             # 成员传 subtree 一律按 self 处理：越权不能由模型一句话打开。
+        # B-11：只搜当前 Space 上下文内的 kernel 记忆；无上下文
+        # 只看 global_legacy 桶，跨 Space 条目一律不进结果。
         entries = filter_memory(MemoryScope.L1)
         q_text = str(q)
         q = q_text.lower()
@@ -160,7 +166,8 @@ def make_tools(
             from src.gateway.account_memory import recall_entries_for_owners
 
             for entry in recall_entries_for_owners(
-                sorted(accounts), q_text, limit=5, min_score=2
+                sorted(accounts), q_text, limit=5, min_score=2,
+                space_id=current_memory_space_id(),
             ):
                 items.append(
                     {
@@ -775,17 +782,24 @@ def make_tools(
         account = _account()
         try:
             verb = str(action or "").strip().lower()
+            from src.gateway.space_guard import principal_is_root
+
+            _is_root = principal_is_root(account)
             if verb in ("", "status"):
-                status = _cb.cloud_backup_status()
+                status = _cb.cloud_backup_status(
+                    actor=account, is_root=_is_root)
                 status["snapshots"] = [
-                    _cb._public_meta(meta) for meta in _cb.list_snapshots()
+                    _cb._public_meta(meta) for meta in _cb.list_snapshots(
+                        actor=account, is_root=_is_root)
                 ]
                 return _serialize({"status": "ok", **status})
             if verb == "list":
                 return _serialize({
                     "status": "ok",
                     "snapshots": [
-                        _cb._public_meta(meta) for meta in _cb.list_snapshots()
+                        _cb._public_meta(meta)
+                        for meta in _cb.list_snapshots(
+                            actor=account, is_root=_is_root)
                     ],
                     "retention": _cb.effective_retention(),
                 })
@@ -843,7 +857,8 @@ def make_tools(
                     })
                 target = str(snapshot_id or "").strip()
                 if target in ("", "latest", "最新"):
-                    metas = _cb.list_snapshots()
+                    metas = _cb.list_snapshots(
+                        actor=account, is_root=_is_root)
                     if not metas:
                         return _serialize({
                             "status": "failed", "error": "本机还没有任何云备份快照。"
@@ -1053,6 +1068,17 @@ def make_tools(
             state_path = str(
                 data_dir() / "orchestration" / f"{graph.goal.id}.json"
             )
+            member_spaces = {
+                str(m.get("space_id") or "").strip() for m in members
+            } - {""}
+            if len(member_spaces) > 1:
+                return _serialize({
+                    "status": "failed",
+                    "error": (
+                        "这个群里混了不同 Space 的成员，跨 Space 派活默认禁止。"
+                        "先把成员调整到同一个 Space，再让我派活。"
+                    ),
+                })
             orch = TeamOrchestrator(
                 graph,
                 members,
@@ -1060,6 +1086,7 @@ def make_tools(
                 cap_status=_cap_status,
                 notify=_notify,
                 state_path=state_path,
+                space_id=next(iter(member_spaces), ""),
             )
             if confirm is not True:
                 plan = orch.plan(graph.goal.id)
@@ -2486,11 +2513,11 @@ def tools_for_role(
 ) -> List[Tool]:
     """某队员角色能调的聊天工具子集（7-3 Step 3）。
 
-    队员的工具是贾维斯工具集的子集（``collaboration.ROLE_TOOL_ALLOWLIST``），
+    队员的工具是贾维斯工具集的子集（``team_service.ROLE_TOOL_ALLOWLIST``），
     角色表里没有的 capability 调不到；``make_tools()`` 里没有的工具不会
     凭空出现（不编能力）。未知角色返回空列表。注册闸同样生效。
     """
-    from ..collaboration import ROLE_TOOL_ALLOWLIST
+    from ..team_service import ROLE_TOOL_ALLOWLIST
 
     allowed = ROLE_TOOL_ALLOWLIST.get((role or "").strip().lower())
     if allowed is None:
