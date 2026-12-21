@@ -2288,3 +2288,48 @@ def test_uninstall_removes_auto_login_credential_family() -> None:
     # the data directory itself on any face.
     assert "DelTree(UninstallDataDir + '\\desktop'" not in ISS
     assert 'RMDir /r "$JarvisDataDir\\desktop"' not in NSI
+
+
+def test_zip_manual_uninstall_guidance_matches_uninstaller_sequence() -> None:
+    """Seventy-second C: ISS [UninstallRun] and the NSI uninstall
+    section both stop the service, disable autostart and remove
+    the owned test certificate *before* deleting the program
+    tree, then delete the known shortcuts and the LIUHAO
+    registration. The zip face has no uninstaller, and its
+    manual guidance only said "delete the program directory"
+    plus the upgrade env values and the auto-login family
+    (71C). Following it literally leaves the HKCU Run
+    JarvisAIOS value pointing at the deleted pythonw.exe
+    (login error every sign-in), leaves the owned test
+    certificate trusted forever -- the removal tool and its
+    ownership record live inside the deleted tree, so it can
+    no longer be removed cleanly afterwards -- and leaves
+    orphan desktop/start-menu shortcuts plus a stale LIUHAO
+    registration pointing at the deleted tree. The guidance
+    must name the same sequence, with autostart-disable and
+    cert-remove explicitly before deleting the program tree.
+    """
+    # ISS/NSI baseline: both run autostart disable and cert
+    # remove before the tree goes away.
+    assert "src.desktop autostart disable" in ISS
+    assert "trust-jarvis-signing.ps1" in ISS
+    assert "-Action Remove -Yes" in ISS
+    uninstall = NSI[NSI.index('Section "Uninstall"'):]
+    assert uninstall.index("src.desktop autostart disable") < uninstall.index(
+        'RMDir /r "$INSTDIR"')
+    assert uninstall.index("trust-jarvis-signing.ps1") < uninstall.index(
+        'RMDir /r "$INSTDIR"')
+    # Zip PS1 manual guidance: same steps, tree deletion last.
+    header = PS1[:PS1.index("[CmdletBinding()]")]
+    for needle in (
+        "src.desktop autostart disable",
+        "JarvisAIOS",
+        "signing\\移除测试证书.cmd",
+        "桌面",
+        "开始菜单",
+        "HKCU\\Software\\LIUHAO GLOBAL\\Jarvis",
+    ):
+        assert needle in header, needle
+    delete_tree = header.index("再直接删除程序目录")
+    assert header.index("src.desktop autostart disable") < delete_tree
+    assert header.index("signing\\移除测试证书.cmd") < delete_tree
