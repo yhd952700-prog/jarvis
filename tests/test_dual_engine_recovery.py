@@ -10693,3 +10693,77 @@ def test_interrupted_registration_to_start_leaves_no_standing_entry():
         if proc.poll() is None:
             proc.kill()
         reaper.stop()
+
+
+def test_delivery_crash_fence_health_handshake_call():
+    """Regression (114B): 78B fenced a crash landing in the
+    delivery segment of start()/restart()/ensure_running(),
+    but the control/decision surfaces never learned it.
+    health()/handshake() fence estop/plain-stop/cancel after
+    the bounded call returns and then deliver ok, and call()
+    fences superseded then cancel and delivers the verdict --
+    a crash landing in that return segment (after call()'s
+    own superseded fence inside the bounded thread already
+    passed) was handed a healthy verdict / decision over a
+    corpse while the monitor was still in backoff, exactly
+    what the 78B fences refuse one surface over. Delivery
+    must recheck the live child last and fail closed
+    retryable; the monitor's bounded recovery still owns
+    the crash."""
+    # health(): crash in the return segment after the
+    # bounded call (and its internal superseded fence)
+    # already passed.
+    sup = SidecarSupervisor(FAST)
+    sup.start()
+    real_bounded = sup._run_bounded
+    armed = [True]
+
+    def bounded_then_crash(*args, **kwargs):
+        result = real_bounded(*args, **kwargs)
+        if armed[0]:
+            armed[0] = False
+            sup.kill_child_for_test()
+        return result
+
+    sup._run_bounded = bounded_then_crash  # type: ignore[method-assign]
+    try:
+        with pytest.raises(SidecarError) as health_exc:
+            sup.health()
+        assert "superseded" in health_exc.value.message
+        sup._run_bounded = real_bounded  # type: ignore[method-assign]
+        sup.ensure_running(allow_start=False, wait_s=15.0)
+        assert sup.health()["status"] == "ok"
+
+        # handshake(): same return segment, same fence.
+        armed[0] = True
+        sup._run_bounded = bounded_then_crash  # type: ignore[method-assign]
+        with pytest.raises(SidecarError) as handshake_exc:
+            sup.handshake()
+        assert "superseded" in handshake_exc.value.message
+        sup._run_bounded = real_bounded  # type: ignore[method-assign]
+        sup.ensure_running(allow_start=False, wait_s=15.0)
+        assert sup.health()["status"] == "ok"
+
+        # call(): crash after the superseded fence passed,
+        # in the cancel/delivery segment.
+        real_superseded = sup._raise_if_call_superseded
+        armed[0] = True
+
+        def superseded_then_crash(child):
+            real_superseded(child)
+            if armed[0]:
+                armed[0] = False
+                sup.kill_child_for_test()
+
+        sup._raise_if_call_superseded = (  # type: ignore[method-assign]
+            superseded_then_crash)
+        with pytest.raises(SidecarError) as call_exc:
+            sup.call("probe.echo", {"message": "x"})
+        assert "superseded" in call_exc.value.message
+        sup._raise_if_call_superseded = (  # type: ignore[method-assign]
+            real_superseded)
+        sup.ensure_running(allow_start=False, wait_s=15.0)
+        assert sup.call(
+            "probe.echo", {"message": "y"})["message"] == "y"
+    finally:
+        sup.stop()
