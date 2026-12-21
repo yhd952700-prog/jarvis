@@ -969,6 +969,11 @@ Section "Jarvis 程序文件" SecMain
   ; 裸 Start-Process 抛错使收尾非零、本面中止报整装失败，而程
   ; 序已全部装好；启动失败只警告点名手动入口，NSI 不另拉起免双
   ; 权威。
+  ; 组链清旧/空组目录删除失败由收尾 PS1 删后复核收集残留汇总
+  ; 警告继续（第一百一十六批 C，同 ISS [InstallDelete] {group}
+  ; 整组清原生失败显性）：此前裸 Remove-Item 抛错使收尾非零、
+  ; 本面中止报整装失败，而程序文件/登记已完成；清旧失败只警
+  ; 告点名残留，NSI 不另删链免双权威。
   nsExec::ExecToLog 'powershell -NoProfile -ExecutionPolicy Bypass -File "$INSTDIR\Install-Jarvis.ps1" -SkipCopy -SetupMutexHeld$JarvisDataArg$JarvisBackupArg$JarvisDesktopArg$JarvisStartMenuArg$JarvisLaunchArg'
   Pop $0
   ${If} $0 != 0

@@ -5021,3 +5021,75 @@ def test_post_install_launch_failure_surfaced_all_faces() -> None:
         'Bypass -File "$INSTDIR\\Install-Jarvis.ps1"')
     assert "第一百一十五批 C" in NSI[max(0, finish - 2000):finish]
     assert "$JarvisLaunchArg" in NSI[finish:finish + 300]
+
+
+def test_group_link_preclear_delete_failure_surfaced_all_faces() -> None:
+    """组链清旧/空组目录删除失败三面告知（第一百一十六批 C）。
+
+    PS1 建组前清已知组链集与 opt-out 空组目录删此前为裸
+    Remove-Item -Force：ErrorActionPreference=Stop 下已有组链
+    被锁/只读、空组目录被占用时抛错中止整装——zip 面非零退
+    出、NSI 面收尾非零报「安装收尾失败」，而程序文件/登记/
+    marker 已全部完成、重试同锁必再败，且中止在建链失败收集
+    与残留汇总警告之前。其余删链处均已 SilentlyContinue+删后
+    复核收集残留警告继续（第一百零九/一百一十四批 C），唯用户
+    组位置两处漏网。两处须同口径：删不掉收集残留汇总警告继
+    续不阻断；将重建的组链不入残留集（Save 失败由建链收集
+    告知，重建成功不误报）；空组目录确已删才报已移除。ISS
+    [InstallDelete] {group} 整组清为 Inno 原生、失败显性不静
+    默；NSI 经收尾 PS1 同口径、不另删链免双权威。
+    """
+    assert "第一百一十六批 C" in PS1, "PS1 组链清旧处未登记三面告知口径"
+    # Pre-clear loop over the known group-link set: silenced delete,
+    # post-delete recheck, residue collection for links that will
+    # not be recreated (opt-out / target gone / AppName variants).
+    preclear = PS1.index("foreach ($staleName in $staleGroupLinks)")
+    # Top-level recreate loop only; the willRecreate probe inside
+    # the pre-clear loop is indented and must not bound the window.
+    recreate = PS1.index("\nforeach ($entry in $groupLinks) {")
+    assert preclear < recreate, "PS1 组链清旧须在组链重建之前"
+    window = PS1[preclear:recreate]
+    assert ("Remove-Item -LiteralPath $staleLink -Force "
+            "-ErrorAction SilentlyContinue") in window, (
+        "PS1 组链清旧裸 Remove-Item，锁定时中止整装")
+    assert "if (Test-Path -LiteralPath $staleLink)" in window, (
+        "PS1 组链清旧未删后复核，删失败静默")
+    assert "$staleLinkResidue += $staleLink" in window, (
+        "PS1 组链清旧失败未收集残留汇总警告")
+    assert "$willRecreate" in window, (
+        "PS1 组链清旧未区分将重建链，重建成功会误报残留")
+    # Opt-out empty group dir: silenced delete, residue on failure,
+    # success message only after the dir is really gone.
+    optout = PS1.index(
+        "if ($NoStartMenuShortcut -and (Test-Path -LiteralPath $groupDir)")
+    common = PS1.index("$commonProgramsDir =")
+    assert optout < common, "PS1 opt-out 空组目录删须在公共集删之前"
+    window = PS1[optout:common]
+    assert ("Remove-Item -LiteralPath $groupDir -Force "
+            "-ErrorAction SilentlyContinue") in window, (
+        "PS1 opt-out 空组目录裸 Remove-Item，被占用时中止整装")
+    assert "$staleLinkResidue += $groupDir" in window, (
+        "PS1 opt-out 空组目录删失败未收集残留汇总警告")
+    removed = window.index("已按 -NoStartMenuShortcut 移除空的开始菜单组")
+    assert "else" in window[:removed], (
+        "PS1 空组目录未删净也报已移除，告知不实")
+    # No bare delete of either path may remain anywhere in PS1.
+    assert "Remove-Item -LiteralPath $staleLink -Force\n" not in PS1
+    assert "Remove-Item -LiteralPath $groupDir -Force\n" not in PS1
+    # Residue summary warning sits before the completion banner.
+    warn = PS1.index("警告：旧快捷方式未能删除")
+    assert optout < warn < PS1.index('Write-Host "安装完成。"'), (
+        "PS1 残留汇总警告须在报安装完成之前")
+    # ISS: [InstallDelete] {group} whole-group clear, contract
+    # stated at that entry.
+    assert "第一百一十六批 C" in ISS, "ISS {group} 清组处未登记三面告知口径"
+    group_clear = ISS.index('Type: filesandordirs; Name: "{group}"')
+    assert "第一百一十六批 C" in ISS[max(0, group_clear - 1200):group_clear]
+    # NSI: group-link clearing delegated to the finish PS1,
+    # contract stated at that call; no second deleter.
+    assert "第一百一十六批 C" in NSI, "NSI 收尾处未登记三面告知口径"
+    finish = NSI.index(
+        'nsExec::ExecToLog \'powershell -NoProfile -ExecutionPolicy '
+        'Bypass -File "$INSTDIR\\Install-Jarvis.ps1"')
+    assert "第一百一十六批 C" in NSI[max(0, finish - 2000):finish]
+    assert "$JarvisStartMenuArg" in NSI[finish:finish + 300]
