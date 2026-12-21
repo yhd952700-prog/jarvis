@@ -1,4 +1,4 @@
-"""第三季 S3-3：推理深度参数 plumbing（纯函数，可单测穷举）。
+"""第三季 S3-3：推理深度参数 plumbing（双引擎六十九批 A 真移植）。
 
 规格依据：定版第二节补核结论 3 + 第七节「推理深度开关小项」——只给本身
 支持 effort/thinking 参数的厂商做参数 plumbing，映射 V9 的 hard 档；
@@ -13,19 +13,33 @@
   模型硬塞参数会被上游 400（如 OpenAI 非推理模型收到 ``reasoning_effort``、
   Gemini 2.0 收到 ``thinkingConfig``）。模型不在支持清单内 → 返回空 dict，
   请求体逐字不变。
-* 预算/档位值写死在本模块常量里，逐个注明官方来源；改值必须先改这里并
-  在核实表里更新依据，不许在调用点散落字面量。
+* 预算/档位值写死在 TS 核心常量里，逐个注明官方来源；改值必须先改核心并
+  在核实表里更新依据，不许在调用点散落字面量。本模块保留的同名常量仅供
+  既有调用方（如 Anthropic max_tokens 下限）读取，判定本身不在此。
+
+Dual-engine split (sixty-ninth A): the reasoning-depth *judgement*
+(hard-grade gate, per-provider model-family support, parameter
+mapping, ledger label) lives ONLY in the TS core
+``sidecar/src/reasoning-params.ts`` (IPC ``reasoning.params``,
+global_legacy envelope, fail-closed). This module is the adapter:
+provider classes, request-body construction and usage accounting
+stay Python single truth; only typed facts -- the str(value or "")
+forms of provider / model / grade (public vendor catalogue
+metadata) -- cross IPC, never user content, a principal name or a
+credential. Core unavailable raises -- no params/label verdict is
+fabricated locally.
 """
 
 from __future__ import annotations
 
-import re
-from typing import Any, Dict
+from typing import Any
 
 #: 触发深度参数的唯一档位（V9 ``grade_turn`` 的 hard）。
 HARD_GRADE = "hard"
 
 # --- 各厂商 hard 档映射值（来源：各厂商官方文档，核实于 2026-11-22） ---
+# 判定与映射的唯一权威是 TS 核心 sidecar/src/reasoning-params.ts；
+# 以下同名常量保留供既有调用方读取（如 max_tokens 下限），与核心同值。
 
 #: OpenAI：Chat Completions 的 ``reasoning_effort``，官方 Reasoning 指南
 #: 取值 low/medium/high（新模型另有 minimal/none/xhigh）；hard 映射 high。
@@ -53,100 +67,44 @@ MOONSHOT_K3_HARD_EFFORT = "high"
 #: "high"，其余用 True。
 OLLAMA_GPT_OSS_HARD_LEVEL = "high"
 
-_OPENAI_REASONING_RE = re.compile(r"^(gpt-5|o[0-9])")
-_ANTHROPIC_THINKING_PREFIXES = ("claude-3-7", "claude-sonnet-4", "claude-opus-4")
-#: Opus 4.6 起手动 budget 模式被官方弃用（改 adaptive），不接手动参数。
-_ANTHROPIC_MANUAL_EXCLUDED_PREFIXES = ("claude-opus-4-6", "claude-opus-4-7", "claude-opus-4-8")
-_OLLAMA_THINKING_MARKERS = (
-    "qwen3", "deepseek-r1", "deepseek-v3", "magistral", "cogito",
-    "phi4-reasoning",
-)
+
+# ---------------------------------------------------------------------------
+# Reasoning params judgement adapter (dual-engine sixty-ninth A): shape
+# conversion only below -- str(value or "") per field. Every decision
+# over those facts is the TS core's; the Python judgement was deleted.
+# ---------------------------------------------------------------------------
+
+def _rp_facts(provider: Any, model: Any, route_grade: Any) -> dict[str, Any]:
+    return {
+        "provider": str(provider or ""),
+        "model": str(model or ""),
+        "grade": str(route_grade or ""),
+    }
 
 
-def _model(model: Any) -> str:
-    return str(model or "").strip().lower()
+def _rp_call(method: str, facts: dict[str, Any]) -> dict[str, Any]:
+    from src.dual_engine.reasoning_params import GLOBAL_SPACE, default_client
+
+    return default_client().call(method, GLOBAL_SPACE, facts)
 
 
-def reasoning_params(provider: str, model: Any, route_grade: Any) -> Dict[str, Any]:
+def reasoning_params(provider: str, model: Any, route_grade: Any) -> dict[str, Any]:
     """返回应合并进该厂商请求体的深度参数；不适用时返回空 dict。
 
     ``provider`` 是小写厂商键（openai/anthropic/google/deepseek/moonshot/
     ollama）；未知厂商、非 hard 档、模型不支持时一律空 dict（零行为变化）。
     Google 返回 ``{"thinking_config": {...}}`` 中间形态，由 GoogleProvider
-    翻译成 SDK 的 ``types.ThinkingConfig``。
+    翻译成 SDK 的 ``types.ThinkingConfig``。判定在 TS 核心，核心不可用
+    fail-closed 抛错，不本地编造。
     """
-    if str(route_grade or "") != HARD_GRADE:
-        return {}
-    m = _model(model)
-    key = str(provider or "").strip().lower()
-
-    if key == "openai":
-        # 仅推理模型族（gpt-5 系 / o 系）；gpt-4 等非推理模型官方不支持。
-        if _OPENAI_REASONING_RE.match(m):
-            return {"reasoning_effort": OPENAI_HARD_EFFORT}
-        return {}
-
-    if key == "anthropic":
-        # 手动扩展思考：Claude 3.7 / Sonnet 4 / Opus 4（4.6+ 弃用手动模式）。
-        if m.startswith(_ANTHROPIC_MANUAL_EXCLUDED_PREFIXES):
-            return {}
-        if m.startswith(_ANTHROPIC_THINKING_PREFIXES):
-            return {
-                "thinking": {
-                    "type": "enabled",
-                    "budget_tokens": ANTHROPIC_HARD_BUDGET_TOKENS,
-                }
-            }
-        return {}
-
-    if key == "google":
-        if m.startswith("gemini-2.5"):
-            return {"thinking_config": {"thinking_budget": GOOGLE_25_HARD_THINKING_BUDGET}}
-        if m.startswith("gemini-3"):
-            return {"thinking_config": {"thinking_level": GOOGLE_3_HARD_THINKING_LEVEL}}
-        return {}
-
-    if key == "deepseek":
-        # 当前官方模型（deepseek-chat/reasoner 及 V4 系）均支持思考模式。
-        if m.startswith("deepseek"):
-            return {
-                "thinking": {"type": "enabled"},
-                "reasoning_effort": DEEPSEEK_HARD_EFFORT,
-            }
-        return {}
-
-    if key == "moonshot":
-        # K3：顶层 reasoning_effort；K2.x：只有 thinking 开关（无档位/预算）；
-        # moonshot-v1 系不支持任何思考参数。
-        if "kimi-k3" in m:
-            return {"reasoning_effort": MOONSHOT_K3_HARD_EFFORT}
-        if "kimi" in m:
-            return {"thinking": {"type": "enabled"}}
-        return {}
-
-    if key == "ollama":
-        if "gpt-oss" in m:
-            return {"think": OLLAMA_GPT_OSS_HARD_LEVEL}
-        if any(marker in m for marker in _OLLAMA_THINKING_MARKERS):
-            return {"think": True}
-        return {}
-
-    return {}
+    verdict = _rp_call("params", _rp_facts(provider, model, route_grade))
+    return dict(verdict["params"])
 
 
 def reasoning_label(provider: str, model: Any, route_grade: Any) -> str:
     """账本用的紧凑标签，如 ``openai:reasoning_effort=high``；未带参数时 ""。"""
-    params = reasoning_params(provider, model, route_grade)
-    if not params:
-        return ""
-    parts = []
-    for name, value in params.items():
-        if isinstance(value, dict):
-            inner = ",".join(f"{k}={v}" for k, v in sorted(value.items()))
-            parts.append(f"{name}={{{inner}}}")
-        else:
-            parts.append(f"{name}={value}")
-    return f"{str(provider or '').strip().lower()}:" + ";".join(parts)
+    verdict = _rp_call("label", _rp_facts(provider, model, route_grade))
+    return str(verdict["label"])
 
 
 __all__ = [

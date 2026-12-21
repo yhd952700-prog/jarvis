@@ -1186,6 +1186,21 @@
       "sbom_component_name": "paperclip/dual-engine-connectivity-status",
       "type": "upstream_core_port",
       "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/ai/reasoning_params.py Python judgement deleted (reasoning-depth parameter judgement (exact hard-grade gate; per-provider model-family support and parameter mapping for OpenAI/Anthropic/Google/DeepSeek/Moonshot/Ollama; compact ledger label)); module is now an adapter over src/dual_engine/reasoning_params.py (provider classes, request-body construction and usage accounting stay Python single truth; only typed facts -- str(value or \"\") forms of provider/model/grade, public vendor catalogue metadata -- cross IPC, never user content, a principal name or credential), sidecar unavailable fails closed (call raises), never a fabricated params/label verdict",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-reasoning-params",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares MIT, covered by repository root LICENSE (MIT); no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form after packages/shared/src/validators/*; JARVIS reasoning-params rules moved verbatim (80000-case differential parity vs deleted Python, 0 mismatches).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/reasoning-params.ts (IPC reasoning.params; Python adapter src/dual_engine/reasoning_params.py + src/ai/reasoning_params.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-reasoning-params",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
     }
   ],
   "date": "2026-12-19",
