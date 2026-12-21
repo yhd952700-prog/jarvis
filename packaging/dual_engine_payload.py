@@ -1419,7 +1419,10 @@ def payload_registration_dir_problems(
     app_root = Path(app_root)
     surfaces = (
         ("packaging", {"dual-engine-manifest.json",
-                       "dual-engine-manifest.prev.json"}),
+                       "dual-engine-manifest.prev.json",
+                       # restic 钉版清单随包必备（stage_payload
+                       # REQUIRED_PAYLOAD_FILES），同为登记件。
+                       "restic-manifest.json"}),
         ("compliance", {"DUAL-ENGINE-SBOM.json"}),
     )
     for rel_dir, allowed in surfaces:
