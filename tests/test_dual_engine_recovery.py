@@ -6939,3 +6939,112 @@ def test_plain_stop_landed_before_first_start_not_lazy_resurrected():
         assert "sidecar_stopped" in exc.value.message
     finally:
         sup.stop()
+
+
+def test_emergency_latch_refuses_queued_lifecycle_promptly():
+    """Regression (72B): the lifecycle queue polls cancel, the
+    global emergency stop (55B) and the plain-stop intent
+    (61B) while start()/restart() wait behind a holder -- but
+    not the local emergency latch. A latch landing while an
+    entry queued (its kill queued behind the same holder)
+    was ignored until the holder finished, only then
+    refusing at the post-acquire fence; and a start()
+    entered after the latch queued behind the kill instead
+    of refusing at entry like call/ensure, so a manual
+    restart winning the lock race could hand it ok over the
+    recovered child. The latch is the later action for an
+    entry queued before it, and start() is never the
+    recovery from a standing latch: refuse promptly with
+    the emergency reason, never spawn. A restart() entered
+    after the latch stays the manual recovery."""
+    import threading
+
+    config = SidecarConfig(
+        startup_timeout_s=10.0, shutdown_grace_s=2.0,
+        request_timeout_s=5.0, max_restarts=5,
+        restart_window_s=30.0, backoff_base_s=0.1,
+        backoff_max_s=1.0, health_probe_interval_s=60.0)
+    sup = SidecarSupervisor(config)
+
+    def run_async(fn):
+        box = {}
+
+        def caller():
+            try:
+                box["result"] = fn()
+            except BaseException as exc:  # noqa: BLE001
+                box["error"] = exc
+
+        worker = threading.Thread(target=caller)
+        worker.start()
+        return worker, box
+
+    try:
+        sup.start()
+        assert sup.health()["status"] == "ok"
+
+        # Queued before the latch: holder keeps the lock, the
+        # entry queues, emergency stop latches (its kill
+        # queues behind the holder too); the queued entry
+        # must refuse while the lock is still held.
+        for fn in (sup.start, sup.restart):
+            sup._lifecycle_lock.acquire()
+            worker, box = run_async(fn)
+            stopper = None
+            try:
+                time.sleep(0.5)  # queued behind the holder
+                started = time.monotonic()
+                stopper, _stop_box = run_async(
+                    sup.emergency_stop)
+                worker.join(timeout=5.0)
+                assert not worker.is_alive(), (
+                    "queued lifecycle entry ignored the "
+                    "emergency latch")
+                assert time.monotonic() - started < 4.0
+            finally:
+                sup._lifecycle_lock.release()
+                worker.join(timeout=10.0)
+                if stopper is not None:
+                    stopper.join(timeout=10.0)
+            assert isinstance(box.get("error"), SidecarError), box
+            assert "sidecar_emergency_stopped" in (
+                box["error"].message)
+            assert sup.state is SupervisorState.STOPPED
+            assert sup.emergency_stopped is True
+            # Restart entered after the latch is the manual
+            # recovery and still recovers.
+            assert sup.restart()["status"] == "ok"
+            assert sup.health()["status"] == "ok"
+
+        # Start entered after the latch: refuse at entry,
+        # never queue behind the kill.
+        sup._lifecycle_lock.acquire()
+        stopper, _stop_box = run_async(sup.emergency_stop)
+        worker = None
+        try:
+            assert wait_until(lambda: sup.emergency_stopped), (
+                "latch never landed")
+            started = time.monotonic()
+            worker, box = run_async(sup.start)
+            worker.join(timeout=5.0)
+            assert not worker.is_alive(), (
+                "start entered after the latch queued "
+                "instead of refusing at entry")
+            assert time.monotonic() - started < 4.0
+        finally:
+            sup._lifecycle_lock.release()
+            if worker is not None:
+                worker.join(timeout=10.0)
+            stopper.join(timeout=10.0)
+        assert isinstance(box.get("error"), SidecarError), box
+        assert "sidecar_emergency_stopped" in (
+            box["error"].message)
+        assert sup.state is SupervisorState.STOPPED
+        assert sup.restart()["status"] == "ok"
+        assert sup.health()["status"] == "ok"
+        # A fresh emergency stop still latches and stops.
+        assert sup.emergency_stop() is True
+        assert sup.state is SupervisorState.STOPPED
+        assert sup.emergency_stopped is True
+    finally:
+        sup.stop()
