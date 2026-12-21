@@ -62,6 +62,20 @@ def setup_metrics(
     )
 
 
+def instrument_fastapi_app(app, **kwargs):
+    """给 FastAPI app 真埋 HTTP 追踪（见 tracing.instrument_fastapi_app）"""
+    from .tracing import instrument_fastapi_app as _instrument
+
+    return _instrument(app, **kwargs)
+
+
+def instrument_fastapi_app_from_env(app):
+    """env 门版 HTTP 接线（gateway 启动用；门关零出网零开销）"""
+    from .tracing import instrument_fastapi_app_from_env as _instrument
+
+    return _instrument(app)
+
+
 def get_tracer(name: str):
     """获取 Tracer 实例"""
     from .tracing import get_tracer as _get_tracer

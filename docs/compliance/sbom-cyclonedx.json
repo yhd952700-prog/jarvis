@@ -4517,7 +4517,14 @@
       "name": "opentelemetry-api",
       "purl": "pkg:pypi/opentelemetry-api@1.45.2",
       "type": "library",
-      "version": "1.45.2"
+      "version": "1.45.2",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ]
     },
     {
       "bom-ref": "requirements-L592",
@@ -4532,7 +4539,14 @@
       "name": "opentelemetry-exporter-http-transport",
       "purl": "pkg:pypi/opentelemetry-exporter-http-transport@0.66b2",
       "type": "library",
-      "version": "0.66b2"
+      "version": "0.66b2",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ]
     },
     {
       "bom-ref": "requirements-L596",
@@ -4547,7 +4561,14 @@
       "name": "opentelemetry-exporter-otlp",
       "purl": "pkg:pypi/opentelemetry-exporter-otlp@1.45.2",
       "type": "library",
-      "version": "1.45.2"
+      "version": "1.45.2",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ]
     },
     {
       "bom-ref": "requirements-L600",
@@ -4562,7 +4583,14 @@
       "name": "opentelemetry-exporter-otlp-common",
       "purl": "pkg:pypi/opentelemetry-exporter-otlp-common@0.66b2",
       "type": "library",
-      "version": "0.66b2"
+      "version": "0.66b2",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ]
     },
     {
       "bom-ref": "requirements-L605",
@@ -4577,7 +4605,14 @@
       "name": "opentelemetry-exporter-otlp-proto-common",
       "purl": "pkg:pypi/opentelemetry-exporter-otlp-proto-common@1.45.2",
       "type": "library",
-      "version": "1.45.2"
+      "version": "1.45.2",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ]
     },
     {
       "bom-ref": "requirements-L610",
@@ -4592,7 +4627,14 @@
       "name": "opentelemetry-exporter-otlp-proto-grpc",
       "purl": "pkg:pypi/opentelemetry-exporter-otlp-proto-grpc@1.45.2",
       "type": "library",
-      "version": "1.45.2"
+      "version": "1.45.2",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ]
     },
     {
       "bom-ref": "requirements-L614",
@@ -4607,7 +4649,14 @@
       "name": "opentelemetry-exporter-otlp-proto-http",
       "purl": "pkg:pypi/opentelemetry-exporter-otlp-proto-http@1.45.2",
       "type": "library",
-      "version": "1.45.2"
+      "version": "1.45.2",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ]
     },
     {
       "bom-ref": "requirements-L618",
@@ -4622,7 +4671,14 @@
       "name": "opentelemetry-instrumentation",
       "purl": "pkg:pypi/opentelemetry-instrumentation@0.66b2",
       "type": "library",
-      "version": "0.66b2"
+      "version": "0.66b2",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ]
     },
     {
       "bom-ref": "requirements-L623",
@@ -4637,7 +4693,14 @@
       "name": "opentelemetry-instrumentation-asgi",
       "purl": "pkg:pypi/opentelemetry-instrumentation-asgi@0.66b2",
       "type": "library",
-      "version": "0.66b2"
+      "version": "0.66b2",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ]
     },
     {
       "bom-ref": "requirements-L627",
@@ -4652,7 +4715,14 @@
       "name": "opentelemetry-instrumentation-fastapi",
       "purl": "pkg:pypi/opentelemetry-instrumentation-fastapi@0.66b2",
       "type": "library",
-      "version": "0.66b2"
+      "version": "0.66b2",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ]
     },
     {
       "bom-ref": "requirements-L631",
@@ -4667,7 +4737,14 @@
       "name": "opentelemetry-proto",
       "purl": "pkg:pypi/opentelemetry-proto@1.45.2",
       "type": "library",
-      "version": "1.45.2"
+      "version": "1.45.2",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ]
     },
     {
       "bom-ref": "requirements-L637",
@@ -4682,7 +4759,14 @@
       "name": "opentelemetry-sdk",
       "purl": "pkg:pypi/opentelemetry-sdk@1.45.2",
       "type": "library",
-      "version": "1.45.2"
+      "version": "1.45.2",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ]
     },
     {
       "bom-ref": "requirements-L644",
@@ -4697,7 +4781,14 @@
       "name": "opentelemetry-semantic-conventions",
       "purl": "pkg:pypi/opentelemetry-semantic-conventions@0.66b2",
       "type": "library",
-      "version": "0.66b2"
+      "version": "0.66b2",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ]
     },
     {
       "bom-ref": "requirements-L651",
@@ -4712,7 +4803,14 @@
       "name": "opentelemetry-util-http",
       "purl": "pkg:pypi/opentelemetry-util-http@0.66b2",
       "type": "library",
-      "version": "0.66b2"
+      "version": "0.66b2",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ]
     },
     {
       "bom-ref": "requirements-L656",
