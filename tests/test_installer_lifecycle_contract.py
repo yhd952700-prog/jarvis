@@ -181,6 +181,17 @@ def test_iss_code_comments_have_no_braces_or_section_tags(iss: str) -> None:
     assert offenders == []
 
 
+def test_iss_load_string_from_file_uses_ansistring(iss: str) -> None:
+    # LoadStringFromFile 的 var 参数是 AnsiString：传 String 变量
+    # 即 Inno 编译 Type mismatch（run 50867918936 line 1886 实证，
+    # Manifest 同类在后）。读入后 UTF8Decode 转 String 再用。
+    ansi_vars = set(re.findall(r"^\s*(\w+):\s*AnsiString;", iss, re.M))
+    targets = re.findall(
+        r"LoadStringFromFile\((?:[^()]|\([^()]*\))*?,\s*(\w+)\)", iss)
+    assert targets, "LoadStringFromFile 调用点消失，契约失效"
+    assert all(target in ansi_vars for target in targets), targets
+
+
 def test_workflow_fetches_pinned_restic_before_build(workflow: str) -> None:
     # restic 归档不入库、stage_payload copy_restic require=True
     # 缺失即中止出包：workflow 必须在构建前自动下载+sha256 校验

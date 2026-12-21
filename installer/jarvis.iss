@@ -1879,24 +1879,26 @@ end;
 
 function InstalledAppVersion(const Target: String): String;
 var
-  Raw, Rest, Quote: String;
+  Raw: AnsiString;
+  Text, Rest, Quote: String;
   P, Q: Integer;
 begin
   Result := '';
   if LoadStringFromFile(Target + '\src\version.py', Raw) then
   begin
+    Text := UTF8Decode(Raw);
     { 行锚（第四十九批 C，同 PS1/Python versioning
       ^APP_VERSION）：此前裸 Pos 命中注释/docstring 里先提及
       的 APP_VERSION 即误读已装版本，降级守卫误判；单双引号
       同收（versioning 口径）。 }
-    P := Pos(Chr(10) + 'APP_VERSION', Raw);
+    P := Pos(Chr(10) + 'APP_VERSION', Text);
     if P > 0 then
       Inc(P)
-    else if Copy(Raw, 1, 11) = 'APP_VERSION' then
+    else if Copy(Text, 1, 11) = 'APP_VERSION' then
       P := 1;
     if P > 0 then
     begin
-      Rest := Copy(Raw, P + 11, Length(Raw));
+      Rest := Copy(Text, P + 11, Length(Text));
       P := 1;
       while (P <= Length(Rest)) and
             ((Rest[P] = ' ') or (Rest[P] = #9)) do
@@ -2251,6 +2253,7 @@ var
   RequiredFiles: TArrayOfString;
   Problems: String;
   Manifest: String;
+  ManifestRaw: AnsiString;
   ManifestOk: Boolean;
   RelSlash: String;
   RelPath: String;
@@ -2285,7 +2288,9 @@ begin
   Problems := '';
   Manifest := '';
   ManifestOk := LoadStringFromFile(
-    ExpandConstant('{app}') + '\install-manifest.json', Manifest);
+    ExpandConstant('{app}') + '\install-manifest.json', ManifestRaw);
+  if ManifestOk then
+    Manifest := UTF8Decode(ManifestRaw);
   if not ManifestOk then
   begin
     Log('安装哈希清单缺失：install-manifest.json 不在安装目录');
