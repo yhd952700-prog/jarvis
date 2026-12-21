@@ -960,6 +960,14 @@ try {
     # 三面同一支持电话（明示 WhatsApp，不冒充语音电话）。
     # 同目录守卫同上，绝不新建别面入口。
     Set-ItemProperty -Path "HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis" -Name "HelpTelephone" -Value "WhatsApp +852 9871 8421"
+    # 卸载图标回填（第八十五批 C，同 NSI 面新登记与 ISS 面
+    # UninstallDisplayIcon 声明）：DisplayIcon 是两面自有登记都
+    # 写、63C 同步却从不回填的唯一字段，换面覆盖后旧登记图标
+    # 缺失/陈旧、应用和功能显默认空白图标。随包图标在位才写、
+    # 绝不指向缺失文件；同目录守卫同上，绝不新建别面入口。
+    if (Test-Path -LiteralPath (Join-Path $InstallDir "assets\jarvis.ico")) {
+      Set-ItemProperty -Path "HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis" -Name "DisplayIcon" -Value (Join-Path $InstallDir "assets\jarvis.ico")
+    }
   }
   foreach ($is1Path in @(
       "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\{8F2B9C1E-4C0D-4A57-9D2E-6B1C3A5E7F90}_is1",
@@ -1001,6 +1009,11 @@ try {
       # 支持电话回填（第八十四批 C）：_is1 登记同理补
       # HelpTelephone 支持电话。
       Set-ItemProperty -Path $is1Path -Name "HelpTelephone" -Value "WhatsApp +852 9871 8421"
+      # 卸载图标回填（第八十五批 C）：_is1 登记同理补
+      # DisplayIcon 指向随包图标，在位才写。
+      if (Test-Path -LiteralPath (Join-Path $InstallDir "assets\jarvis.ico")) {
+        Set-ItemProperty -Path $is1Path -Name "DisplayIcon" -Value (Join-Path $InstallDir "assets\jarvis.ico")
+      }
     }
   }
   # 旧 32 位视图登记清理（第七十七批 C）：旧 NSI 装的卸载项与

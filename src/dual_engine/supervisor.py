@@ -2778,7 +2778,14 @@ class SidecarSupervisor:
         waits (a child that spawns a setsid grandchild and then
         exits on its own during startup was never installed, so
         kill-entry capture came after reparenting and the orphan
-        survived a clean-reported kill). Starttime pins identity
+        survived a clean-reported kill). The walk also roots at
+        every identity-verified captured descendant (85B): a
+        captured setsid grandchild that spawns its own setsid
+        descendant after the child dies (crash-to-sweep window,
+        shutdown SIGTERM window, survivor-reap interval) is
+        invisible from the dead child's pid alone, so the sweep
+        killed the grandchild and reported clean beside the
+        live great-grandchild. Starttime pins identity
         against pid reuse before any individual signal. Each
         scan also prunes captured entries it proves dead, so
         short-lived descendants do not accumulate forever.
@@ -2803,8 +2810,22 @@ class SidecarSupervisor:
             children.setdefault(ppid, []).append(
                 (int(entry), starttime, state))
         found: set[tuple[int, int]] = set()
+        # Roots: the child plus every captured descendant this
+        # same scan proves is still the same live process
+        # (85B). A captured grandchild's own descendants stay
+        # discoverable through it after the child dies and
+        # reparents it; a gone/zombie/reused captured pid is
+        # never walked (its tree is not ours to sweep).
         frontier = [proc.pid]
         seen = {proc.pid}
+        for pid, starttime in cls._descendant_snapshot(proc):
+            if pid in seen:
+                continue
+            parsed = scanned.get(pid)
+            if parsed is not None and parsed[3] == starttime \
+                    and parsed[0] not in ("Z", "X", "x"):
+                frontier.append(pid)
+                seen.add(pid)
         while frontier:
             parent = frontier.pop()
             for pid, starttime, state in children.get(parent, []):
@@ -2944,6 +2965,17 @@ class SidecarSupervisor:
 
     @classmethod
     def _process_group_alive(cls, proc: subprocess.Popen) -> bool:
+        if proc.poll() is not None \
+                and cls._descendant_snapshot(proc):
+            # Refresh the tree from the captured roots before
+            # any clean verdict on a dead child (85B): a
+            # captured grandchild may have spawned a setsid
+            # descendant since the last capture, and verdicts
+            # with no following signal (status orphaned,
+            # is_fully_stopped, cleanup all-dead landing,
+            # stop early-return) otherwise reported clean
+            # beside it once the grandchild itself died.
+            cls._capture_descendants(proc)
         return (cls._group_alive(proc)
                 or cls._descendants_alive(proc))
 

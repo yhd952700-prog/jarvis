@@ -2978,3 +2978,53 @@ def test_uninstall_entry_help_telephone_all_faces() -> None:
         "ProgramFallback", 1)[0]
     assert post.count(f"'HelpTelephone', '{phone}'") >= 3, (
         "ISS 覆盖旧登记未回填 HelpTelephone（NSI 项与两蜂巢 _is1 项）")
+
+
+def test_uninstall_entry_display_icon_backfill_all_faces() -> None:
+    """Eighty-fifth C: DisplayIcon is the one uninstall-entry
+    value both installer faces write on their own entry (ISS
+    via UninstallDisplayIcon, NSI via WriteRegStr) that the
+    63C cross-face same-dir sync never backfilled -- overlaying
+    the same directory from another face refreshed every other
+    value on the pre-existing NSI entry and on the _is1 hive
+    Inno did not write this run, but left their icon missing
+    or stale, so Apps & Features showed the default blank
+    icon for the same product.  The PS1 and ISS same-dir
+    syncs must backfill DisplayIcon on pre-existing same-dir
+    entries of both faces, only when the icon file is present
+    (never point at a missing file, same guard as Readme),
+    and never create another face's entry.  The zip face owns
+    no entry; its overlay path is the PS1 backfill.
+    """
+    bs = chr(92)
+    uninstall_key = (
+        f"Software{bs}Microsoft{bs}Windows{bs}CurrentVersion"
+        f"{bs}Uninstall{bs}Jarvis"
+    )
+    # ISS declares the icon so Inno writes DisplayIcon on its
+    # own _is1 entry; NSI registers it on its own entry.
+    assert f"UninstallDisplayIcon={{app}}{bs}assets{bs}jarvis.ico" in ISS, (
+        "ISS 未声明 UninstallDisplayIcon，_is1 登记无图标")
+    assert (
+        f'WriteRegStr HKLM "{uninstall_key}" "DisplayIcon" '
+        f'"$INSTDIR{bs}assets{bs}jarvis.ico"'
+    ) in NSI, "NSI 卸载登记未写 DisplayIcon，列表无图标"
+    # PS1 backfills DisplayIcon inside the same-dir sync for
+    # the NSI entry and the ISS _is1 entries, icon present only.
+    sync = PS1.split("# 跨面卸载项版本同步", 1)[1].split(
+        "# 升级环境下发", 1)[0]
+    assert sync.count('-Name "DisplayIcon"') == 2, (
+        "PS1 覆盖旧登记未回填 DisplayIcon（NSI 项与 _is1 项）")
+    assert sync.count(
+        f'(Join-Path $InstallDir "assets{bs}jarvis.ico")') >= 2, (
+        "PS1 回填图标未指向随包 assets/jarvis.ico")
+    # ISS backfills DisplayIcon in its same-dir sync: the NSI
+    # entry plus both _is1 hives (the hive Inno did not write
+    # this run would otherwise keep the missing/stale icon).
+    post = ISS.split("procedure CurStepChanged", 1)[1].split(
+        "ProgramFallback", 1)[0]
+    assert post.count("'DisplayIcon',") >= 3, (
+        "ISS 覆盖旧登记未回填 DisplayIcon（NSI 项与两蜂巢 _is1 项）")
+    assert post.count(
+        f"ExpandConstant('{{app}}{bs}assets{bs}jarvis.ico')") >= 3, (
+        "ISS 回填图标未指向随包 assets/jarvis.ico")

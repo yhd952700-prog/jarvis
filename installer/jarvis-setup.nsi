@@ -663,6 +663,11 @@ Section "Jarvis 程序文件" SecMain
   ; 无人值守卸载挂在确认页。旧登记由 PS1/ISS 换面覆盖同目录
   ; 同步回填（63C 同段），zip 面无卸载器不新建入口。
   WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis" "QuietUninstallString" '"$INSTDIR\Uninstall-Jarvis.exe" /S'
+  ; 卸载图标登记（第八十五批 C）：本面与 ISS 面自有登记都写
+  ; DisplayIcon，但 63C 跨面同步此前从不回填，换面覆盖同目录
+  ; 后旧登记图标缺失/陈旧、应用和功能显默认空白图标；旧登记
+  ; 由 PS1/ISS 换面覆盖同目录同步回填（图标在位才写），zip
+  ; 面无卸载器不新建入口。
   WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis" "DisplayIcon" "$INSTDIR\assets\jarvis.ico"
   ; 使用说明登记（第七十八批 C）：START-HERE.txt 是三面必需文件、
   ; 开始菜单「使用说明」链也指向它，但三面卸载登记此前都不写
