@@ -418,7 +418,14 @@ class SidecarSupervisor:
         # after the child dies both pumps stay blocked in
         # readline holding the dead child while the orphan
         # itself stands in no registry -- the pumps are the
-        # only surface that still knows something lives.
+        # only surface that still knows something lives. The
+        # descendant-capture threads stand here as well
+        # (96B): spawn/shutdown abandon theirs after a 2s
+        # join and verify discarded the handle outright, so
+        # a capture loop blocked in its scan (or leaked
+        # beside an unkillable verify survivor, rescanning
+        # forever) held the dead child's proc in no registry
+        # while fully-stopped reported clean over it.
         self._aux_threads: list[threading.Thread] = []
         # Shared verify+spawn deadline for the in-flight start
         # (None outside it; monitor respawn gets a fresh spawn
@@ -765,7 +772,9 @@ class SidecarSupervisor:
             # _aux_threads on the same terms, as do the
             # stdout/stderr pumps (95B) -- a pump blocked on a
             # pipe an uncaptured descendant holds is the only
-            # surface that knows the orphan lives.
+            # surface that knows the orphan lives -- and the
+            # descendant-capture threads (96B), abandoned
+            # after their bounded join still holding the proc.
             abandoned_alive = any(
                 thread.is_alive() or thread.ident is None
                 for _child, thread in self._abandoned_calls) or any(
@@ -3232,9 +3241,8 @@ class SidecarSupervisor:
         with cls._descendant_lock:
             return tuple(getattr(proc, "_descendants", ()))
 
-    @classmethod
     def _start_descendant_capture(
-            cls, proc: subprocess.Popen, *,
+            self, proc: subprocess.Popen, *,
             until_stopped: bool = False,
     ) -> tuple[threading.Event, threading.Thread] | None:
         """Capture descendants throughout a bounded wait on
@@ -3253,6 +3261,7 @@ class SidecarSupervisor:
         if os.name != "posix":
             return None
         stop = threading.Event()
+        cls = type(self)
 
         def _loop() -> None:
             while not stop.is_set():
@@ -3262,12 +3271,16 @@ class SidecarSupervisor:
                     return
                 stop.wait(0.05)
 
-        thread = threading.Thread(
-            target=_loop,
-            name="dual-engine-descendant-capture",
-            daemon=True,
-        )
-        thread.start()
+        # Registered in the aux ledger (96B, 94/95B twin):
+        # callers abandon this thread after a bounded join
+        # (spawn/shutdown) or at verify exit, and an
+        # unregistered loop blocked in its scan held the
+        # dead child's proc while is_fully_stopped reported
+        # clean. Self-removing on finish; a start failure
+        # removes the registration and propagates exactly
+        # as the untracked start did.
+        thread = self._start_aux_thread(
+            "dual-engine-descendant-capture", _loop)
         return stop, thread
 
     @staticmethod
@@ -3578,14 +3591,28 @@ class SidecarSupervisor:
         # cleanly with a valid version line otherwise passed
         # verify and left the grandchild orphaned (the post-exit
         # sweep below can only reap what capture recorded while
-        # the ppid chain existed). The capture loop stops itself
-        # when the runtime dies; every exit path here kills or
-        # outlives it first.
+        # the ppid chain existed). The handle is kept and the
+        # loop stopped on every exit path (96B): discarding it
+        # leaked the 50ms scan loop forever beside an
+        # unkillable verify survivor, one more per failed
+        # verify, in no registry -- the survivor's tree is
+        # the cleanup/monitor periodic capture's from here
+        # (86B), and a loop outliving its bounded join stands
+        # in the aux ledger, honest.
         try:
-            self._start_descendant_capture(proc)
+            capture = self._start_descendant_capture(proc)
         except Exception:
             self._contain_verify_proc(proc)
             raise
+        try:
+            return self._verify_node_captured(
+                proc, executable, source, verify_timeout)
+        finally:
+            self._stop_descendant_capture(capture)
+
+    def _verify_node_captured(
+            self, proc: subprocess.Popen, executable: str,
+            source: str, verify_timeout: float) -> None:
         cap = 8192
         chunks: list[bytes] = []
         overflow: list[bool] = []
