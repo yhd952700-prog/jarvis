@@ -124,7 +124,11 @@ def test_a5_cp1252_subprocess_prints_chinese():
 
 def test_a5_entries_wired():
     for rel in ("src/gateway/__main__.py", "src/desktop/__main__.py",
-                "src/cli/__init__.py", "scripts/acceptance/account_tree_e2e.py"):
+                "src/cli/__init__.py", "scripts/acceptance/account_tree_e2e.py",
+                # multiuser workflow 的两个 CI 入口（run 50775834186：
+                # 入口没接助手，cp1252 首个中文检查名即崩）
+                "scripts/acceptance/run_multiuser_acceptance.py",
+                "scripts/acceptance/readable_export_e2e.py"):
         assert "ensure_utf8_streams()" in _read(rel), rel
     # logging_config 旧调用点不变（re-export）
     from src.logging_config import ensure_utf8_streams as via_logging

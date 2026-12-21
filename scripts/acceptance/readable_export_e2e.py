@@ -103,6 +103,10 @@ def username_fragments() -> List[str]:
 
 
 def main(argv: Optional[List[str]] = None) -> int:
+    # 同 run_multiuser_acceptance：cp1252 stdout 下中文 print 会崩。
+    from src.common.stdio import ensure_utf8_streams
+
+    ensure_utf8_streams()
     parser = argparse.ArgumentParser(description="人可读导出 E2E")
     parser.add_argument("--port-base", type=int, default=27080)
     parser.add_argument("--keep", action="store_true")
