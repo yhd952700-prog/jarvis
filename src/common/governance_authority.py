@@ -24,8 +24,8 @@ AUTHORITY_REGISTRY = {
             "code": "src/ai/model_config.py（基线 235 处引用，2026-12-19 实测）",
             "write": "旧 /v1/models 等 legacy 面暂留（196 API 门不批量删）",
             "read": "非工作台 legacy 聊天/路由/备份仍读",
-            "retain_reason": "旧凭证列删除走删除门（凭证保护）；console /v1/models 调用方已迁 Hub，剩 presets+auto-pick 登记阻塞（无 Hub 等价）",
-            "clear_plan": "196 逐条登记已完（API196-REGISTRY）；工作台回落已删、console 调用方已迁（presets/auto-pick 阻塞登记）；加速门：静态零引用十查+api_usage 计数审计+全量回归+Hughes 一次批准清单后删写面；凭证列另走删除门+备份",
+            "retain_reason": "旧凭证列删除走删除门（凭证保护）；console /v1/models 调用方已迁 Hub；presets/auto-pick/custom-preset Hub 等价面已建、旧 5 路由已删（B13 分片2 2026-12-21）；剩旧 catalog CRUD/key-limits/onboard 无 Hub 等价（账号域可见性/key_limits）",
+            "clear_plan": "196 逐条登记已完（API196-REGISTRY）；工作台回落已删、console 调用方已迁、presets/auto-pick 已迁删；加速门：静态零引用十查+api_usage 计数审计+全量回归+Hughes 一次批准清单后删写面；凭证列另走删除门+备份",
         },
         "env_model": {
             "role": "legacy_readonly",

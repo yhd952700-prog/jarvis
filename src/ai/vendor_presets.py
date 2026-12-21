@@ -37,7 +37,7 @@ api_key 值永不进 IPC——事实提取只送键名，判定只看存在性�
 
 from __future__ import annotations
 
-from typing import Dict, List, Optional
+from typing import Any, Dict, List, Optional
 
 #: Built-in provider presets. Only defaults for base_url/model -- never keys.
 #: The console fills the form from these; a preset is not a credential source.
@@ -310,6 +310,57 @@ def load_custom_presets() -> List[Dict[str, Optional[str]]]:
 def all_compat_presets() -> List[Dict[str, Optional[str]]]:
     """内置兼容预设 + 运行时预设（运行时同 id 不覆盖内置，注册时已拒绝）。"""
     return [dict(item) for item in _OPENAI_COMPATIBLE_PRESETS] + load_custom_presets()
+
+
+def provider_presets_payload() -> Dict[str, Any]:
+    """厂商预设只读面唯一构建（B23：Model Hub 等价面，旧
+    ``GET /v1/models/presets`` 已删）。只填默认 ``base_url`` 与模型名，
+    **不预填任何密钥**；含运行时注册的兼容预设 overlay。"""
+    from .model_config import PROVIDERS_WITHOUT_KEY
+
+    presets: List[Dict[str, Any]] = [
+        {
+            "id": name,
+            "provider": name,
+            **preset,
+            "requires_api_key": name not in PROVIDERS_WITHOUT_KEY,
+            "api_key": None,
+        }
+        for name, preset in _PROVIDER_PRESETS.items()
+    ]
+    presets.append(
+        {
+            "id": "openai_compatible",
+            "provider": "openai",
+            "label": "OpenAI 兼容（自定义端点）",
+            "base_url": None,
+            "model": "",
+            "requires_api_key": True,
+            "api_key": None,
+            "custom": True,
+        }
+    )
+    for item in all_compat_presets():
+        presets.append(
+            {
+                "id": item["id"],
+                "provider": "openai",
+                "label": item["label"],
+                "base_url": item["base_url"],
+                "model": item["model"],
+                "requires_api_key": True,
+                "api_key": None,
+                "custom": True,
+                "hint": item["hint"],
+            }
+        )
+    return {
+        "presets": presets,
+        "note": (
+            "预设仅用于填写端点与模型名，不是白名单；保存后均可编辑或删除。"
+            "API Key 必须由用户自行输入。"
+        ),
+    }
 
 
 def register_custom_preset(item: Dict[str, Optional[str]]) -> Dict[str, Optional[str]]:

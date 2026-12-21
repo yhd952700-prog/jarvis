@@ -5,8 +5,8 @@
   可见）、成本算不出时不强制；网关 create/PATCH/GET spend；per-bot
   PUT /{name}/budget 端点行为不变。
 * 302：auto-pick light→便宜 / hard→默认最强、价格未知时节省为 null +
-  「未知价」（永不报 0）、开关读写；网关 POST /v1/models/auto-pick 与
-  GET/PUT /v1/models/auto-pick/settings。
+  「未知价」（永不报 0）、开关读写；网关 POST /api/v2/model-hub/auto-pick 与
+  GET/PUT /api/v2/model-hub/auto-pick/settings。
 """
 
 from __future__ import annotations
@@ -357,7 +357,7 @@ def models_client(tmp_path, monkeypatch):
         auto_pick, "_discover_default",
         lambda candidates: dict(STRONG),
     )
-    from src.gateway.models import router as models_router
+    from src.gateway.model_hub_api import router as models_router
 
     app = FastAPI()
     app.include_router(models_router)
@@ -368,7 +368,7 @@ def models_client(tmp_path, monkeypatch):
 def test_models_auto_pick_endpoints(models_client):
     c = models_client
     headers = _auth_headers()
-    picked = c.post("/v1/models/auto-pick", json={"task_text": "帮我把这句话翻译成英文"},
+    picked = c.post("/api/v2/model-hub/auto-pick", json={"task_text": "帮我把这句话翻译成英文"},
                     headers=headers)
     assert picked.status_code == 200, picked.text
     body = picked.json()
@@ -376,24 +376,24 @@ def test_models_auto_pick_endpoints(models_client):
     assert body["model_id"] == "cheap-1"
     assert body["estimated_savings_usd"] is not None and body["estimated_savings_usd"] > 0
 
-    hard = c.post("/v1/models/auto-pick",
+    hard = c.post("/api/v2/model-hub/auto-pick",
                   json={"task_text": "请写一份详细的市场分析报告，包含竞争格局与三年规划"},
                   headers=headers)
     assert hard.status_code == 200, hard.text
     assert hard.json()["difficulty"] == "hard"
     assert hard.json()["model_id"] == "strong-1"
 
-    settings = c.get("/v1/models/auto-pick/settings", headers=headers)
+    settings = c.get("/api/v2/model-hub/auto-pick/settings", headers=headers)
     assert settings.status_code == 200, settings.text
     assert settings.json() == {"enabled": False}
-    updated = c.put("/v1/models/auto-pick/settings", json={"enabled": True},
+    updated = c.put("/api/v2/model-hub/auto-pick/settings", json={"enabled": True},
                     headers=headers)
     assert updated.status_code == 200, updated.text
     assert updated.json() == {"enabled": True}
-    assert c.get("/v1/models/auto-pick/settings", headers=headers).json() == {"enabled": True}
+    assert c.get("/api/v2/model-hub/auto-pick/settings", headers=headers).json() == {"enabled": True}
 
 
 def test_models_auto_pick_requires_auth(models_client):
     c = models_client
-    assert c.post("/v1/models/auto-pick", json={"task_text": "hi"}).status_code in (401, 403)
-    assert c.get("/v1/models/auto-pick/settings").status_code in (401, 403)
+    assert c.post("/api/v2/model-hub/auto-pick", json={"task_text": "hi"}).status_code in (401, 403)
+    assert c.get("/api/v2/model-hub/auto-pick/settings").status_code in (401, 403)
