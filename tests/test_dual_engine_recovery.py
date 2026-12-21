@@ -8472,3 +8472,41 @@ def test_dead_root_in_group_grandchild_tree_never_orphaned(tmp_path):
         for pid in (gc_pid, ggc_pid):
             if pid is not None and _pid_alive(pid):
                 os.kill(pid, signal.SIGKILL)
+
+
+
+def test_finished_bounded_calls_do_not_retain_dead_child():
+    # 89B: a finished bounded-call entry was only pruned by the
+    # next call in the same slot, so health/handshake/shutdown
+    # entries retained the (dead) child -- its token and its
+    # stdout/stderr pipe fds -- indefinitely after stop(), and
+    # concurrent control calls accumulated finished entries
+    # until some later same-slot call happened to prune them.
+    # The entry must remove itself when its thread finishes;
+    # the circuit breaker still holds while a thread is hung.
+    import threading
+
+    config = SidecarConfig(
+        startup_timeout_s=10.0, shutdown_grace_s=2.0,
+        request_timeout_s=5.0, health_probe_interval_s=30.0,
+    )
+    sup = SidecarSupervisor(config)
+    sup.start()
+    try:
+        callers = [
+            threading.Thread(target=sup.health) for _ in range(8)]
+        for caller in callers:
+            caller.start()
+        for caller in callers:
+            caller.join(timeout=10.0)
+        assert sup.handshake()["pid"] == sup.pid
+        sup.restart()
+        assert sup.health()["status"] == "ok"
+    finally:
+        sup.stop()
+    assert sup.is_fully_stopped()
+    retained = {
+        slot: entries
+        for slot, entries in sup._bounded_calls.items() if entries}
+    assert retained == {}, (
+        f"finished bounded calls retained dead child: {retained}")
