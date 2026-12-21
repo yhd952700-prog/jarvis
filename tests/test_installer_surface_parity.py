@@ -2489,3 +2489,50 @@ def test_uninstall_entry_size_and_date_all_faces() -> None:
         "ISS 覆盖旧登记未回填 EstimatedSize（NSI 项与两蜂巢 _is1 项）")
     assert "RegQueryDWordValue" in post
     assert "RegWriteDWordValue" in post
+
+
+def test_uninstall_entry_no_modify_no_repair_all_faces() -> None:
+    """Seventy-sixth C: no face ships a modify/repair entry point
+    (no ModifyPath anywhere), yet the NSI face hand-writes its
+    uninstall entry without NoModify/NoRepair -- Apps & Features /
+    Programs and Features then offer a Change/Modify button for
+    the NSI entry that has no modify program behind it (Windows
+    falls back to the uninstall string), while the same product
+    installed via ISS presents uninstall-only.  The 63C cross-face
+    sync never backfills the two DWORDs either, so a zip/ISS
+    overlay of an old NSI install keeps the dead button forever.
+    NSI must register NoModify=1/NoRepair=1 (DWORD) itself, and
+    the PS1 and ISS same-dir syncs must backfill both on
+    pre-existing same-dir entries of both faces -- never create
+    another face's entry.  The zip face owns no entry; its
+    overlay path is the PS1 backfill.
+    """
+    bs = chr(92)
+    uninstall_key = (
+        f"Software{bs}Microsoft{bs}Windows{bs}CurrentVersion"
+        f"{bs}Uninstall{bs}Jarvis"
+    )
+    # No modify entry point exists on any face to point at.
+    assert '"ModifyPath"' not in NSI
+    assert "'ModifyPath'" not in ISS
+    assert '"ModifyPath"' not in PS1
+    # NSI registers both DWORDs on its own entry.
+    for name in ("NoModify", "NoRepair"):
+        assert (
+            f'WriteRegDWORD HKLM "{uninstall_key}" "{name}" 1'
+        ) in NSI, f"NSI 卸载登记未写 {name}=1，应用和功能留死修改按钮"
+    # PS1 backfills both inside the same-dir sync for the NSI
+    # entry and the ISS _is1 entries.
+    sync = PS1.split("# 跨面卸载项版本同步", 1)[1].split(
+        "# 升级环境下发", 1)[0]
+    for name in ("NoModify", "NoRepair"):
+        assert sync.count(f'-Name "{name}" -Value 1') == 2, (
+            f"PS1 覆盖旧登记未回填 {name}=1（NSI 项与 _is1 项）")
+    # ISS backfills both in its same-dir sync: the NSI entry plus
+    # both _is1 hives.
+    post = ISS.split("procedure CurStepChanged", 1)[1].split(
+        "ProgramFallback", 1)[0]
+    for name in ("NoModify", "NoRepair"):
+        assert post.count(f"'{name}', 1)") >= 3, (
+            f"ISS 覆盖旧登记未回填 {name}=1（NSI 项与两蜂巢 _is1 项）")
+    assert "RegWriteDWordValue" in post

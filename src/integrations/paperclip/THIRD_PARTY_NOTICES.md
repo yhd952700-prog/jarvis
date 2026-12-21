@@ -1147,3 +1147,13 @@ SOFTWARE.
   space_id/status_render_space_id cross-space claim
   refused); JARVIS status render rules preserved verbatim
   (80000-case differential parity vs deleted Python, 0 mismatches).
+## Dual-engine seventy-sixth batch A: health judgement core (2026-12-20)
+- sidecar/src/health-judgement.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE). IPC health.judgement with
+  Space envelope guard (global_legacy bucket, payload
+  space_id/health_judgement_space_id cross-space claim
+  refused); JARVIS health judgement rules preserved verbatim
+  (80000-case differential parity vs deleted Python, 0 mismatches).

@@ -2391,6 +2391,17 @@ begin
           RegWriteDWordValue(HKLM,
             'Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis',
             'EstimatedSize', EstimatedSizeKb);
+        { 无修改/修复入口回填（第七十六批 C，同 NSI 面新登记与
+          PS1 同段）：三面都没有 ModifyPath 修改程序，旧 NSI 登记
+          不写 NoModify/NoRepair，应用和功能留一个无处可去的
+          「修改」按钮（回退到 UninstallString 可能拉起卸载器）；
+          同目录守卫同上。 }
+        RegWriteDWordValue(HKLM,
+          'Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis',
+          'NoModify', 1);
+        RegWriteDWordValue(HKLM,
+          'Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis',
+          'NoRepair', 1);
         { 静默卸载登记回填（第七十三批 C，同 NSI 面新登记与 PS1
           同段）：旧 NSI 登记只有 UninstallString，本面 _is1 入口
           的 QuietUninstallString 由 Inno 自动写、NSI 入口却没有，
@@ -2417,6 +2428,10 @@ begin
         RegWriteStringValue(HKCU, UninstallKeyPath, 'InstallDate', InstallDateStr);
         if HasEstimatedSize then
           RegWriteDWordValue(HKCU, UninstallKeyPath, 'EstimatedSize', EstimatedSizeKb);
+        { 无修改/修复入口回填（第七十六批 C）：未被 Inno 本次
+          写入的蜂巢 _is1 同理不留死「修改」按钮。 }
+        RegWriteDWordValue(HKCU, UninstallKeyPath, 'NoModify', 1);
+        RegWriteDWordValue(HKCU, UninstallKeyPath, 'NoRepair', 1);
       end;
       HklmDir := '';
       if RegQueryStringValue(HKLM, UninstallKeyPath,
@@ -2428,6 +2443,10 @@ begin
         RegWriteStringValue(HKLM, UninstallKeyPath, 'InstallDate', InstallDateStr);
         if HasEstimatedSize then
           RegWriteDWordValue(HKLM, UninstallKeyPath, 'EstimatedSize', EstimatedSizeKb);
+        { 无修改/修复入口回填（第七十六批 C）：未被 Inno 本次
+          写入的蜂巢 _is1 同理不留死「修改」按钮。 }
+        RegWriteDWordValue(HKLM, UninstallKeyPath, 'NoModify', 1);
+        RegWriteDWordValue(HKLM, UninstallKeyPath, 'NoRepair', 1);
       end;
     end;
     { 静默安装时用户看不到向导页；最终位置与选择原因必须落盘可查。

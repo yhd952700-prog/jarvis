@@ -119,6 +119,7 @@ import { dispatchVerificationVerdict } from "./verification-verdict.ts";
 import { dispatchRosterPayload } from "./roster-payload.ts";
 import { dispatchLocalModel } from "./local-model.ts";
 import { dispatchStatusRender } from "./status-render.ts";
+import { dispatchHealthJudgement } from "./health-judgement.ts";
 import { dispatchRuntime } from "./runtime/runtime-contract.ts";
 
 interface BootConfig {
@@ -471,7 +472,8 @@ async function dispatch(
     case "verification.verdict":
     case "roster.payload":
     case "local.model":
-    case "status.render": {
+    case "status.render":
+    case "health.judgement": {
       // Space layer (final): signed envelope space must match params space.
       if (!envelopeSpaceId || envelopeSpaceId !== params.space_id) {
         throw new RpcError("CONTRACT_INVALID", "space mismatch", 403);
@@ -917,6 +919,12 @@ async function dispatch(
                                               })
                                           : method === "status.render"
                                             ? dispatchStatusRender({
+                                                space_id: params.space_id as string,
+                                                method: params.op as string,
+                                                params: params.payload as Record<string, unknown>,
+                                              })
+                                          : method === "health.judgement"
+                                            ? dispatchHealthJudgement({
                                                 space_id: params.space_id as string,
                                                 method: params.op as string,
                                                 params: params.payload as Record<string, unknown>,

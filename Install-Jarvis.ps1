@@ -861,6 +861,12 @@ try {
     Set-ItemProperty -Path "HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis" -Name "Publisher" -Value "LIUHAO GLOBAL"
     Set-ItemProperty -Path "HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis" -Name "InstallDate" -Value $installDate
     Set-ItemProperty -Path "HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis" -Name "EstimatedSize" -Value $estimatedSizeKb
+    # 无修改/修复入口回填（第七十六批 C，同 NSI 面新登记）：三面
+    # 都没有 ModifyPath 修改程序，旧 NSI 登记不写 NoModify/
+    # NoRepair，应用和功能留一个无处可去的「修改」按钮（回退到
+    # UninstallString 可能拉起卸载器）；同目录守卫同上。
+    Set-ItemProperty -Path "HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis" -Name "NoModify" -Value 1
+    Set-ItemProperty -Path "HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis" -Name "NoRepair" -Value 1
     # 静默卸载登记回填（第七十三批 C，同 NSI 面新登记与 ISS 面
     # Inno 自动写的 QuietUninstallString）：旧 NSI 登记只有
     # UninstallString，换面覆盖只刷版本/名称的话 winget/Intune
@@ -882,6 +888,10 @@ try {
       Set-ItemProperty -Path $is1Path -Name "Publisher" -Value "LIUHAO GLOBAL"
       Set-ItemProperty -Path $is1Path -Name "InstallDate" -Value $installDate
       Set-ItemProperty -Path $is1Path -Name "EstimatedSize" -Value $estimatedSizeKb
+      # 无修改/修复入口回填（第七十六批 C）：_is1 登记同理不留
+      # 死「修改」按钮；同目录守卫同上。
+      Set-ItemProperty -Path $is1Path -Name "NoModify" -Value 1
+      Set-ItemProperty -Path $is1Path -Name "NoRepair" -Value 1
     }
   }
 } catch {
