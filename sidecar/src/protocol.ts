@@ -315,6 +315,7 @@ export const METHOD_SCHEMAS: Record<
   "inbox.triage": opMethod(1),
   "ledger.judgement": opMethod(1),
   "documents.limits": opMethod(1),
+  "mcp.presets": opMethod(1),
   // Runtime contract only (agent.step unwired, fail-closed in
   // dispatchRuntime); schema defined once in runtime-contract.ts.
   "runtime.agent": RUNTIME_METHOD_SCHEMA,
