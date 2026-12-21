@@ -854,6 +854,18 @@ $info = [ordered]@{
 }
 ($info | ConvertTo-Json) | Out-File -LiteralPath (Join-Path $InstallDir "install-info.json") -Encoding utf8
 Write-Host "已写入安装信息：data-dir.txt、install-info.json"
+# 安装位置说明与 ISS 面同形恒刷新（第六十一批 C）：此前只有 ISS 回退装
+# 才写此说明，zip/NSI 面从不写——回退装无说明可查，ISS 装后换面覆盖
+# 又留陈旧说明指错目录。每次安装按当前目录重写（UTF-8 带 BOM，同
+# data-dir.txt）；卸载 ISS [UninstallDelete]/NSI 整树删/zip 删整目录。
+$locationNote = @(
+  "本次安装的程序目录：",
+  $InstallDir,
+  "数据目录：$DataDir",
+  "数据目录已按上面的位置写入。",
+  "数据目录还记录在程序目录下的 data-dir.txt。"
+) -join "`r`n"
+[System.IO.File]::WriteAllText((Join-Path $InstallDir "安装位置说明.txt"), $locationNote + "`r`n", (New-Object System.Text.UTF8Encoding($true)))
 
 # 6. 快捷方式：目标 runtime\pythonw.exe "scripts\jarvis_desktop.py" app（托盘壳，关窗驻留托盘）
 Write-Host "正在创建快捷方式…"

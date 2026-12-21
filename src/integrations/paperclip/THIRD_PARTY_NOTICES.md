@@ -987,3 +987,22 @@ SOFTWARE.
   or a credential; core unavailable fails closed (call
   raises, no fabricated evidence verdict).
 - LICENSE.txt unchanged verbatim copy.
+## Dual-engine sixty-first batch A: dashboard analytics core (2026-12-20)
+- sidecar/src/dashboard-analytics.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE). IPC dashboard.analytics with
+  Space envelope guard (global_legacy bucket,
+  payload space_id/dashboard_analytics_space_id cross-space claim
+  refused); JARVIS dashboard-analytics rules preserved verbatim
+  (80000-case differential parity vs deleted Python, 0 mismatches).
+- src/gateway/dashboard.py: Python judgement deleted, now an
+  adapter over src/dual_engine/dashboard_analytics.py; audit
+  rows, dates and principals stay Python; only typed facts
+  (bucket index per event, system event_type/outcome strings,
+  breakdown key strings and numeric value facts) cross IPC,
+  never an audit payload, principal id or credential; core
+  unavailable fails closed (call raises, no fabricated chart
+  aggregation).
+- LICENSE.txt unchanged verbatim copy.

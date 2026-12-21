@@ -1722,7 +1722,7 @@ International License and credited to NVIDIA where Settings lists it.
 ## Paperclip
 移植包：`src/integrations/paperclip/`
 
-#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `d21f29356b280b80b4821841cc03e2a3`, 55241 bytes, verbatim)
+#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `a38841fc5d3c20871488bf82d3800c31`, 56335 bytes, verbatim)
 
 ````markdown
 # Third-party notices — Paperclip ports
@@ -2714,9 +2714,28 @@ SOFTWARE.
   or a credential; core unavailable fails closed (call
   raises, no fabricated evidence verdict).
 - LICENSE.txt unchanged verbatim copy.
+## Dual-engine sixty-first batch A: dashboard analytics core (2026-12-20)
+- sidecar/src/dashboard-analytics.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE). IPC dashboard.analytics with
+  Space envelope guard (global_legacy bucket,
+  payload space_id/dashboard_analytics_space_id cross-space claim
+  refused); JARVIS dashboard-analytics rules preserved verbatim
+  (80000-case differential parity vs deleted Python, 0 mismatches).
+- src/gateway/dashboard.py: Python judgement deleted, now an
+  adapter over src/dual_engine/dashboard_analytics.py; audit
+  rows, dates and principals stay Python; only typed facts
+  (bucket index per event, system event_type/outcome strings,
+  breakdown key strings and numeric value facts) cross IPC,
+  never an audit payload, principal id or credential; core
+  unavailable fails closed (call raises, no fabricated chart
+  aggregation).
+- LICENSE.txt unchanged verbatim copy.
 ````
 
-#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `162f9d52f8069c249207ae480e1ce252`, 96754 bytes, verbatim)
+#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `7f69205a4cc95eaf5033e9adc5593af6`, 98875 bytes, verbatim)
 
 ````json
 {
@@ -3863,6 +3882,29 @@ SOFTWARE.
         "src/ai/evidence_chain.py"
       ],
       "wiring_status": "wired default on: evidence chain"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated chart aggregation)",
+      "jarvis_path": "src/dual_engine/dashboard_analytics.py",
+      "jarvis_paths": [
+        "src/dual_engine/dashboard_analytics.py",
+        "sidecar/src/dashboard-analytics.ts",
+        "src/gateway/dashboard.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine sixty-first batch A (2026-12-20): dashboard analytics judgement (analytics window clamp 1..90 days after int() conversion, per-day audit-event buckets total/allowed/denied with state_change counted only as noise, sampled<actual truncation flag; event breakdown partition of type:outcome keys, noise exclusion, int(count or 0) conversion quirks, stable count-descending order, total_events int(or 0)) true-ported to TypeScript sole authority sidecar/src/dashboard-analytics.ts (IPC dashboard.analytics, Space envelope guard with global_legacy bucket, fail-closed no fallback); Python src/gateway/dashboard.py judgement deleted, adapter only over src/dual_engine/dashboard_analytics.py (audit rows, dates and principals stay Python single truth; only typed facts -- bucket index per event, system event_type/outcome strings, breakdown key strings and numeric value facts -- cross IPC, never an audit payload, principal id or credential). Validator judgement form after packages/shared/src/validators/*; JARVIS criteria preserved verbatim (80000-case differential parity vs deleted Python, 0 mismatches).",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/dashboard-analytics.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/gateway/dashboard.py"
+      ],
+      "wiring_status": "wired default on: dashboard analytics"
     }
   ],
   "note": "Per-module SBOM registration (source of truth for the ported-upstream components). Merged into the root CycloneDX SBOM docs/compliance/sbom-cyclonedx.json by scripts/generate_sbom.py (ported-components step reads this file); do not hand-edit the generated root inventory.",

@@ -898,7 +898,8 @@ class SidecarSupervisor:
 
     def _acquire_lifecycle_queued(
             self, cancel_event: threading.Event | None, *,
-            latch_on_global_estop: bool) -> None:
+            latch_on_global_estop: bool,
+            stop_generation_at_entry: int) -> None:
         """Acquire the lifecycle lock, polling while queued.
 
         The call-slot queue polls cancel and the global stop
@@ -914,7 +915,18 @@ class SidecarSupervisor:
         queued emergency_stop performs the kill; start leaves
         a running child in place (51B entry semantics: clear
         the stop and it serves again). Cancel first, as at
-        the post-acquire checks in both callers."""
+        the post-acquire checks in both callers.
+
+        Plain stop twin (61B): this queue polled the global
+        stop (55B) but not the plain-stop intent (58B), so a
+        start()/restart() queued behind a long holder ignored
+        a plain stop until the holder finished, only then
+        refusing at the post-acquire fence -- while queued
+        calls already refuse promptly (60B). Poll the stop
+        generation captured at the caller's entry too (estop
+        first, so its true reason and restart's latch win)
+        and refuse with the marker; the queued stop then
+        stops what stands."""
         while not self._lifecycle_lock.acquire(timeout=0.05):
             if cancel_event is not None and cancel_event.is_set():
                 raise SidecarCancelled()
@@ -931,6 +943,17 @@ class SidecarSupervisor:
                     ErrorCode.SIDECAR_UNAVAILABLE,
                     "sidecar_emergency_stopped: global emergency "
                     "stop active; 先解除急停，再重启双引擎",
+                    retryable=True,
+                )
+            with self._lock:
+                stop_requested = (
+                    self._stop_generation
+                    != stop_generation_at_entry)
+            if stop_requested:
+                raise _SpawnAbortedByStop(
+                    ErrorCode.SIDECAR_UNAVAILABLE,
+                    "sidecar_stopped: stop requested while "
+                    "queued; manual restart required",
                     retryable=True,
                 )
 
@@ -967,7 +990,8 @@ class SidecarSupervisor:
         # keeps the delivery-fence semantics (child stays up,
         # only delivery is abandoned).
         self._acquire_lifecycle_queued(
-            cancel_event, latch_on_global_estop=False)
+            cancel_event, latch_on_global_estop=False,
+            stop_generation_at_entry=stop_generation_at_entry)
         previous = getattr(
             self._spawn_stop_local, "generation", None)
         self._spawn_stop_local.generation = (
@@ -1786,6 +1810,12 @@ class SidecarSupervisor:
             raise SidecarCancelled()
         with self._lock:
             child = self._child
+            # Plain stop fence (61B): capture at entry, as
+            # decision calls do (60B); a stop landing while
+            # this control wait is in flight abandons it
+            # promptly instead of holding the caller for
+            # request_timeout + grace behind a wedged client.
+            stop_generation_at_entry = self._stop_generation
         if child is None:
             result = self.call(
                 "health", {},
@@ -1802,7 +1832,15 @@ class SidecarSupervisor:
                     _control=True),
                 self._config.request_timeout_s + 0.5,
                 "health", cancel_event=cancel_event,
-                estop_abandon=True)
+                estop_abandon=True,
+                stop_generation=stop_generation_at_entry)
+        # Delivery fence (61B): a plain stop landing during
+        # the bounded call's return segment (its kill still
+        # queued, child still RUNNING) must not deliver a
+        # healthy verdict past the stop; estop already ran
+        # inside the wait, plain stop before cancel as at
+        # the decision-call delivery fence.
+        self._raise_if_call_stop(stop_generation_at_entry)
         if cancel_event is not None and cancel_event.is_set():
             # Delivery fence (43B): cancel threaded into the
             # bounded call, but a cancel landing during its
@@ -1826,6 +1864,12 @@ class SidecarSupervisor:
             raise SidecarCancelled()
         with self._lock:
             child = self._child
+            # Plain stop fence (61B): capture at entry, as
+            # decision calls do (60B); a stop landing while
+            # this control wait is in flight abandons it
+            # promptly instead of holding the caller for
+            # request_timeout + grace behind a wedged client.
+            stop_generation_at_entry = self._stop_generation
         if child is None:
             result = self.call(
                 "handshake", {},
@@ -1842,7 +1886,10 @@ class SidecarSupervisor:
                     _control=True),
                 self._config.request_timeout_s + 0.5,
                 "handshake", cancel_event=cancel_event,
-                estop_abandon=True)
+                estop_abandon=True,
+                stop_generation=stop_generation_at_entry)
+        # Delivery fence (61B): health twin above.
+        self._raise_if_call_stop(stop_generation_at_entry)
         if cancel_event is not None and cancel_event.is_set():
             # Delivery fence (43B): cancel threaded into the
             # bounded call, but a cancel landing during its
@@ -1938,7 +1985,8 @@ class SidecarSupervisor:
         with self._lock:
             latch_generation_at_entry = self._emergency_generation
         self._acquire_lifecycle_queued(
-            cancel_event, latch_on_global_estop=True)
+            cancel_event, latch_on_global_estop=True,
+            stop_generation_at_entry=stop_generation_at_entry)
         previous = getattr(
             self._spawn_stop_local, "generation", None)
         self._spawn_stop_local.generation = (
@@ -2950,7 +2998,8 @@ class SidecarSupervisor:
                      fn: Callable[[], Any], timeout_s: float,
                      label: str,
                      cancel_event: threading.Event | None = None,
-                     estop_abandon: bool = False) -> Any:
+                     estop_abandon: bool = False,
+                     stop_generation: int | None = None) -> Any:
         """Run ``fn`` with a hard deadline the caller can abandon.
 
         Python cannot kill a hung thread, so the bound is: the
@@ -3005,11 +3054,17 @@ class SidecarSupervisor:
         # under an emergency stop (56B, decision-call twin),
         # estop before cancel; the watchdog health probe does
         # not opt in -- its failure counting/kill semantics
-        # under a stop are unchanged.
+        # under a stop are unchanged. Plain stop twin (61B):
+        # the same caller-facing waits abandon promptly when
+        # the stop generation captured at health/handshake
+        # entry moves (60B decision-call twin), estop first;
+        # the probe passes no generation and is unchanged.
         deadline = time.monotonic() + timeout_s
         while thread.is_alive():
             if estop_abandon:
                 self._raise_if_emergency_inflight()
+            if stop_generation is not None:
+                self._raise_if_call_stop(stop_generation)
             if cancel_event is not None and cancel_event.is_set():
                 raise SidecarCancelled()
             remaining = deadline - time.monotonic()
