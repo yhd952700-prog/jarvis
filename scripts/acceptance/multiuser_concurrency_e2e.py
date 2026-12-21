@@ -542,7 +542,7 @@ def phase_models(ctx: Context) -> None:
             status, payload = call(
                 client,
                 "POST",
-                ctx.base + "/v1/models",
+                ctx.base + "/api/v2/model-hub/catalog",
                 token=root_token,
                 body={
                     "name": f"mock-{principal}",
@@ -561,7 +561,7 @@ def phase_models(ctx: Context) -> None:
                 ctx.rate_probe["control_remaining"] = extra["x-rate-limit-remaining"]
 
         status, payload = call(
-            client, "GET", ctx.base + "/v1/models", token=ctx.tokens[ctx.principals[1]]
+            client, "GET", ctx.base + "/api/v2/model-hub/catalog", token=ctx.tokens[ctx.principals[1]]
         )
     finally:
         client.close()

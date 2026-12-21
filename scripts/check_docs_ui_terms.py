@@ -127,7 +127,7 @@ BANNED_TERMS = {
         "allow_line_contains": ["已失效", "旧文档", "旧版", "未挂载"],
     },
     "/v1/providers/models": {
-        "reason": "实际路由是 /v1/models/providers",
+        "reason": "实际路由是 /api/v2/model-hub/catalog/providers",
         "allow_line_contains": ["已失效", "旧文档", "旧版"],
     },
     '"status": "healthy"': {"reason": '实际返回 status: "ok"'},
@@ -139,8 +139,8 @@ BANNED_TERMS = {
 REQUIRED_ROUTES = {
     "/v1/health",
     "/v1/ready",
-    "/v1/models",
-    "/v1/models/providers",
+    "/api/v2/model-hub/catalog",
+    "/api/v2/model-hub/catalog/providers",
     "/v1/employees",
     "/v1/employees/{employee_id}",
     "/v1/goals",

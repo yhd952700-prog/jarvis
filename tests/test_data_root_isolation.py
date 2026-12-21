@@ -275,7 +275,7 @@ def test_full_flow_leaves_the_code_root_untouched(client, auth_headers):
     )
 
     created = client.post(
-        "/v1/models",
+        "/api/v2/model-hub/catalog",
         json={
             "name": "isolation-mock",
             "provider": "mock",

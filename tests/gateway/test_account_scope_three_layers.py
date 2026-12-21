@@ -426,7 +426,7 @@ def _create_model(
     }
     if owner is not None:
         body["owner_principal"] = owner
-    response = client.post("/v1/models", json=body, headers=headers)
+    response = client.post("/api/v2/model-hub/catalog", json=body, headers=headers)
     assert response.status_code == 200, response.text
     return response.json()
 
@@ -441,10 +441,10 @@ def test_model_key_scope_and_borrowing(tree, client):
     child2_model = _create_model(client, tree.child2, name="key-child2")
 
     # 列表：每层只见自己的模型；根也不见成员的。
-    child1_ids = {m["id"] for m in client.get("/v1/models", headers=tree.child1).json()["models"]}
-    child2_ids = {m["id"] for m in client.get("/v1/models", headers=tree.child2).json()["models"]}
-    root_ids = {m["id"] for m in client.get("/v1/models", headers=tree.root).json()["models"]}
-    grand_ids = {m["id"] for m in client.get("/v1/models", headers=tree.grand1).json()["models"]}
+    child1_ids = {m["id"] for m in client.get("/api/v2/model-hub/catalog", headers=tree.child1).json()["models"]}
+    child2_ids = {m["id"] for m in client.get("/api/v2/model-hub/catalog", headers=tree.child2).json()["models"]}
+    root_ids = {m["id"] for m in client.get("/api/v2/model-hub/catalog", headers=tree.root).json()["models"]}
+    grand_ids = {m["id"] for m in client.get("/api/v2/model-hub/catalog", headers=tree.grand1).json()["models"]}
 
     assert child1_ids == {child1_model["id"]}
     assert child2_ids == {child2_model["id"]}
@@ -453,8 +453,8 @@ def test_model_key_scope_and_borrowing(tree, client):
     assert grand_ids == set()
 
     # 成员不能用别人的 Key：兄弟的模型既不可读也不可改（中性 404）。
-    foreign = client.get(f"/v1/models/{child2_model['id']}", headers=tree.child1)
-    missing = client.get("/v1/models/no-such-model", headers=tree.child1)
+    foreign = client.get(f"/api/v2/model-hub/catalog/{child2_model['id']}", headers=tree.child1)
+    missing = client.get("/api/v2/model-hub/catalog/no-such-model", headers=tree.child1)
     assert foreign.status_code == 404, foreign.text
     assert missing.status_code == 404, missing.text
     assert foreign.json() == missing.json(), (foreign.json(), missing.json())
@@ -463,7 +463,7 @@ def test_model_key_scope_and_borrowing(tree, client):
 
     # 成员不能把模型挂到别人名下。
     assign = client.post(
-        "/v1/models",
+        "/api/v2/model-hub/catalog",
         json={"name": "key-steal", "provider": "mock", "model": "m", "owner_principal": "child2"},
         headers=tree.child1,
     )
@@ -471,7 +471,7 @@ def test_model_key_scope_and_borrowing(tree, client):
     assert _error_code(assign) == "ACCOUNT_KEY_NOT_OWNED"
 
     # 根读成员模型：恒中性 404（没有共享可开）。
-    before = client.get(f"/v1/models/{child1_model['id']}", headers=tree.root)
+    before = client.get(f"/api/v2/model-hub/catalog/{child1_model['id']}", headers=tree.root)
     assert before.status_code == 404, before.text
 
     # 共享开关端点已删除：任何账号调用都是 404。
@@ -479,7 +479,7 @@ def test_model_key_scope_and_borrowing(tree, client):
         "/v1/accounts/child1/key-sharing", json={"allow": True}, headers=tree.child1
     )
     assert shared.status_code == 404, shared.text
-    after = client.get(f"/v1/models/{child1_model['id']}", headers=tree.root)
+    after = client.get(f"/api/v2/model-hub/catalog/{child1_model['id']}", headers=tree.root)
     assert after.status_code == 404, after.text
 
 
@@ -556,7 +556,7 @@ def test_member_can_maintain_own_key_and_cannot_touch_siblings(tree, client):
 
     # 自己的 Key：可以改（成员在控制台里换 Key / 调超时走的就是这条路径）。
     updated = client.put(
-        f"/v1/models/{own['id']}",
+        f"/api/v2/model-hub/catalog/{own['id']}",
         json={"timeout": 45.0},
         headers=tree.child1,
     )
@@ -566,25 +566,25 @@ def test_member_can_maintain_own_key_and_cannot_touch_siblings(tree, client):
 
     # 兄弟的 Key：读 / 改 / 删都必须是中性 404，不能因为持有 model:manage 就可见。
     sibling = _create_model(client, tree.child2, name="sibling-key")
-    missing = client.get("/v1/models/no-such-model", headers=tree.child1)
+    missing = client.get("/api/v2/model-hub/catalog/no-such-model", headers=tree.child1)
     _assert_neutral_404(
-        client.get(f"/v1/models/{sibling['id']}", headers=tree.child1),
+        client.get(f"/api/v2/model-hub/catalog/{sibling['id']}", headers=tree.child1),
         missing=missing,
     )
     _assert_neutral_404(
         client.put(
-            f"/v1/models/{sibling['id']}",
+            f"/api/v2/model-hub/catalog/{sibling['id']}",
             json={"timeout": 60.0},
             headers=tree.child1,
         )
     )
     _assert_neutral_404(
-        client.delete(f"/v1/models/{sibling['id']}", headers=tree.child1)
+        client.delete(f"/api/v2/model-hub/catalog/{sibling['id']}", headers=tree.child1)
     )
 
     # 归属仍然只能写自己：不能把新模型挂到兄弟名下。
     steal = client.post(
-        "/v1/models",
+        "/api/v2/model-hub/catalog",
         json={
             "name": "key-steal-2",
             "provider": "mock",
@@ -598,12 +598,12 @@ def test_member_can_maintain_own_key_and_cannot_touch_siblings(tree, client):
 
     # 中性 404 不等于删成功：兄弟的 Key 必须还在。
     assert (
-        client.get(f"/v1/models/{sibling['id']}", headers=tree.child2).status_code == 200
+        client.get(f"/api/v2/model-hub/catalog/{sibling['id']}", headers=tree.child2).status_code == 200
     )
 
     # 自己的 Key 仍然可以删。
     assert (
-        client.delete(f"/v1/models/{own['id']}", headers=tree.child1).status_code == 200
+        client.delete(f"/api/v2/model-hub/catalog/{own['id']}", headers=tree.child1).status_code == 200
     )
 
 

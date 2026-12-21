@@ -144,7 +144,7 @@ def gateway_client(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
 def test_gateway_rejects_loopback_ssrf(gateway_client, url: str) -> None:
     client, headers = gateway_client
     response = client.post(
-        "/v1/models",
+        "/api/v2/model-hub/catalog",
         headers=headers,
         json={
             "name": f"ssrf-{hashlib.md5(url.encode()).hexdigest()[:8]}",
@@ -165,14 +165,14 @@ def test_gateway_keeps_ollama_and_local_inference_working(gateway_client) -> Non
         {"name": "lmstudio", "provider": "openai", "model": "local", "base_url": "http://127.0.0.1:1234/v1", "api_key": "sk-local"},
     ]
     for payload in cases:
-        response = client.post("/v1/models", headers=headers, json=payload)
+        response = client.post("/api/v2/model-hub/catalog", headers=headers, json=payload)
         assert response.status_code == 200, (payload, response.text)
 
 
 def test_gateway_http_with_key_rejected_but_https_allowed(gateway_client) -> None:
     client, headers = gateway_client
     insecure = client.post(
-        "/v1/models",
+        "/api/v2/model-hub/catalog",
         headers=headers,
         json={
             "name": "http-key",
@@ -186,7 +186,7 @@ def test_gateway_http_with_key_rejected_but_https_allowed(gateway_client) -> Non
     assert "https" in insecure.text
 
     secure = client.post(
-        "/v1/models",
+        "/api/v2/model-hub/catalog",
         headers=headers,
         json={
             "name": "https-key",

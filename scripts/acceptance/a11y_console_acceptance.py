@@ -339,7 +339,7 @@ class MockBackend:
             return 200, {"projects": [], "count": 0}
         if path == "/v1/policy/approvals/pending":
             return 200, {"pending": [], "count": 0}
-        if path == "/v1/models":
+        if path == "/api/v2/model-hub/catalog":
             return 200, {"models": [], "default_id": None}
         if path == "/api/v2/model-hub/presets":
             return 200, {"presets": []}

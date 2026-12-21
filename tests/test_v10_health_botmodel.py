@@ -66,7 +66,7 @@ def reader_headers():
 
 def _create_mock_model(client, admin_headers, name="g4-mock"):
     response = client.post(
-        "/v1/models",
+        "/api/v2/model-hub/catalog",
         json={"name": name, "provider": "mock", "model": "mock-model", "timeout": 10},
         headers=admin_headers,
     )
@@ -88,7 +88,7 @@ def _create_employee(client, admin_headers, name="g4-bot"):
 
 
 def test_system_health_requires_auth(client):
-    """未登录 -> 401（与 /v1/models/local 同口径：控制台面）。"""
+    """未登录 -> 401（与 /api/v2/model-hub/catalog/local 同口径：控制台面）。"""
     assert client.get("/v1/system/health").status_code == 401
 
 

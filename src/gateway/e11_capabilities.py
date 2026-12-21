@@ -300,33 +300,26 @@ def egress_with_custom(
 # 4. 第三方告知 / 服务商侧吊销 / Key 被吊销发现 / 渠道连接中心
 # --------------------------------------------------------------------------- #
 
-#: 渠道类连接（WhatsApp/Telegram/X）：连接中心条目与撤销路径。
+#: B28：渠道/吊销契约唯一权威是 integrations.connection_center.PROVIDERS；
+#: 此处只派生视图，禁第二份字面登记（守卫 test_patch2_b23_b28）。
+from src.integrations.connection_center import PROVIDERS as _CONNECTOR_CONTRACT
+
 CHANNEL_SERVICES: Dict[str, Dict[str, Any]] = {
-    "whatsapp": {
-        "display_name": "WhatsApp（Twilio Business）",
-        "auth_method": "api_key",
-        "revoke_path": "连接中心撤销删本地凭据；Twilio 侧请在 Twilio 控制台吊销 Auth Token",
-        "provider_revoke_supported": False,
-    },
-    "telegram": {
-        "display_name": "Telegram Bot",
-        "auth_method": "bot_token",
-        "revoke_path": "连接中心撤销删本地凭据并停用渠道；Bot Token 请在 @BotFather 吊销",
-        "provider_revoke_supported": False,
-    },
-    "x": {
-        "display_name": "X（Twitter）",
-        "auth_method": "oauth_authorization_code",
-        "revoke_path": "连接中心撤销删本地凭据；X 侧请在 X 设置的已授权应用中撤销",
-        "provider_revoke_supported": False,
-    },
+    service_id: {
+        "display_name": meta["display_name"],
+        "auth_method": meta["auth_method"],
+        "revoke_path": meta["revoke_path"],
+        "provider_revoke_supported": meta["provider_revoke_supported"],
+    }
+    for service_id, meta in _CONNECTOR_CONTRACT.items()
+    if meta.get("channel")
 }
 
-#: 有官方吊销端点的 OAuth 服务商（尝试服务商侧吊销，失败如实返回）。
+#: 有官方吊销端点的 OAuth 服务商（派生自契约 revoke_url）。
 PROVIDER_REVOKE_URLS: Dict[str, str] = {
-    "google-drive": "https://oauth2.googleapis.com/revoke",
-    "gmail": "https://oauth2.googleapis.com/revoke",
-    "github": "https://api.github.com/applications/{client_id}/grant",
+    service_id: meta["revoke_url"]
+    for service_id, meta in _CONNECTOR_CONTRACT.items()
+    if meta.get("revoke_url")
 }
 
 

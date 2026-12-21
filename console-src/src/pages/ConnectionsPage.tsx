@@ -34,6 +34,7 @@ type Conn = {
   status: string;
   source?: string;
   auth_method?: string;
+  oauth_available?: boolean;
   scopes?: string[];
   default_scopes?: string[];
   visible_bots?: string[];
@@ -56,7 +57,7 @@ const STATUS_LABEL: Record<string, string> = {
   invalid: "已失效",
 };
 
-const OAUTH_SERVICES = new Set(["github", "google-drive", "gmail"]);
+// B28: OAuth 可用性由后端契约派生（payload oauth_available），前端不硬编码服务集。
 
 export default function ConnectionsPage() {
   const { state, reload } = useLoad<ListPayload>(() =>
@@ -310,7 +311,7 @@ export default function ConnectionsPage() {
                   <span className="a3-tag">{agentLabel(c.ownership, agents)}</span>
                 )}
               </button>
-              {OAUTH_SERVICES.has(c.service_id) && c.status !== "connected" && (
+              {c.oauth_available && c.status !== "connected" && (
                 <>
                   <ScopesPicker
                     label={`${c.display_name || c.service_id} 授权范围`}

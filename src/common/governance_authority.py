@@ -22,10 +22,10 @@ AUTHORITY_REGISTRY = {
         "ai_model_config": {
             "role": "legacy_readonly",
             "code": "src/ai/model_config.py（基线 235 处引用，2026-12-19 实测）",
-            "write": "旧 /v1/models 等 legacy 面暂留（196 API 门不批量删）",
+            "write": "账号域 catalog 写面已迁 Model Hub /api/v2/model-hub/catalog*（B23 续清 2026-12-21，旧 /v1/models* 路由真删、调用方全迁）；存储仍 ai_model_config",
             "read": "非工作台 legacy 聊天/路由/备份仍读",
-            "retain_reason": "旧凭证列删除走删除门（凭证保护）；console /v1/models 调用方已迁 Hub；presets/auto-pick/custom-preset Hub 等价面已建、旧 5 路由已删（B13 分片2 2026-12-21）；剩旧 catalog CRUD/key-limits/onboard 无 Hub 等价（账号域可见性/key_limits）",
-            "clear_plan": "196 逐条登记已完（API196-REGISTRY）；工作台回落已删、console 调用方已迁、presets/auto-pick 已迁删；加速门：静态零引用十查+api_usage 计数审计+全量回归+Hughes 一次批准清单后删写面；凭证列另走删除门+备份",
+            "retain_reason": "旧凭证列删除走删除门（凭证保护）；console /v1/models 调用方已迁 Hub；presets/auto-pick/custom-preset 与 catalog CRUD/test/discover/onboard/limits/revoke/key-status/local/providers Hub 等价面已建、旧 /v1/models* 路由全删（B13 分片2+B23 续清 2026-12-21，账号域可见性/key_limits 语义保留）",
+            "clear_plan": "196 逐条登记已完（API196-REGISTRY）；工作台回落已删、console/测试/验收调用方已迁 catalog、旧路由已删、api_usage B-13 登记已撤；剩余=ai_model_config 存储与旧凭证列删除门+备份、env 兜底退役、旧 console dist（B19 树）",
         },
         "env_model": {
             "role": "legacy_readonly",

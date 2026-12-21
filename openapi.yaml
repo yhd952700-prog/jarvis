@@ -41546,9 +41546,9 @@ paths:
       summary: Metrics Endpoint
       tags:
       - health
-  /v1/models:
+  /api/v2/model-hub/catalog:
     get:
-      operationId: list_models_v1_models_get
+      operationId: list_models_api_v2_model_hub_catalog_get
       parameters:
       - in: header
         name: x-jarvis-token
@@ -41593,7 +41593,7 @@ paths:
       tags:
       - models
     post:
-      operationId: create_model_v1_models_post
+      operationId: create_model_api_v2_model_hub_catalog_post
       parameters:
       - in: header
         name: x-jarvis-token
@@ -41643,7 +41643,7 @@ paths:
       summary: Create Model
       tags:
       - models
-  /v1/models/discover:
+  /api/v2/model-hub/catalog/discover:
     post:
       description: '用当前端点与 Key 拉一次上游模型列表，让用户点选而不是手打模型名。
 
@@ -41653,7 +41653,7 @@ paths:
         真实密钥（回传的掩码不算新值）。失败不阻断流程，响应里 ``manual=True``
 
         表示"仍可直接手填模型名"。'
-      operationId: discover_models_v1_models_discover_post
+      operationId: discover_models_api_v2_model_hub_catalog_discover_post
       parameters:
       - in: header
         name: x-jarvis-token
@@ -41703,7 +41703,7 @@ paths:
       summary: Discover Models
       tags:
       - models
-  /v1/models/local:
+  /api/v2/model-hub/catalog/local:
     get:
       description: '本地模型可用性（C-1613 降级态 local_model_missing 的显式呈现面）。
 
@@ -41718,7 +41718,7 @@ paths:
 
 
         刻意放在 ``/models/{model_id}`` 之前注册，否则会被动态路由吞掉。'
-      operationId: local_model_status_v1_models_local_get
+      operationId: local_model_status_api_v2_model_hub_catalog_local_get
       parameters:
       - in: header
         name: x-jarvis-token
@@ -41762,10 +41762,10 @@ paths:
       summary: Local Model Status
       tags:
       - models
-  /v1/models/onboard:
+  /api/v2/model-hub/catalog/onboard:
     post:
       description: 一处填 Key：验活通过才落盘；失败只回人话原因，Key 不落盘、不进日志。
-      operationId: onboard_model_v1_models_onboard_post
+      operationId: onboard_model_api_v2_model_hub_catalog_onboard_post
       parameters:
       - in: header
         name: x-jarvis-token
@@ -41815,9 +41815,9 @@ paths:
       summary: Onboard Model
       tags:
       - models
-  /v1/models/providers:
+  /api/v2/model-hub/catalog/providers:
     get:
-      operationId: list_providers_v1_models_providers_get
+      operationId: list_providers_api_v2_model_hub_catalog_providers_get
       parameters:
       - in: header
         name: x-jarvis-token
@@ -41861,9 +41861,9 @@ paths:
       summary: List Providers
       tags:
       - models
-  /v1/models/test:
+  /api/v2/model-hub/catalog/test:
     post:
-      operationId: test_connection_v1_models_test_post
+      operationId: test_connection_api_v2_model_hub_catalog_test_post
       parameters:
       - in: header
         name: x-jarvis-token
@@ -41913,9 +41913,9 @@ paths:
       summary: Test Connection
       tags:
       - models
-  /v1/models/{model_id}:
+  /api/v2/model-hub/catalog/{model_id}:
     delete:
-      operationId: delete_model_v1_models__model_id__delete
+      operationId: delete_model_api_v2_model_hub_catalog__model_id__delete
       parameters:
       - in: path
         name: model_id
@@ -41972,7 +41972,7 @@ paths:
         已登录路径的可见性规则与列表一致（``_guard_visible`` 按归属判定），
 
         所以这里只是把"匿名"从可读集合里去掉，登录后的行为不变。'
-      operationId: get_model_v1_models__model_id__get
+      operationId: get_model_api_v2_model_hub_catalog__model_id__get
       parameters:
       - in: path
         name: model_id
@@ -42023,7 +42023,7 @@ paths:
       tags:
       - models
     put:
-      operationId: update_model_v1_models__model_id__put
+      operationId: update_model_api_v2_model_hub_catalog__model_id__put
       parameters:
       - in: path
         name: model_id
@@ -42079,9 +42079,9 @@ paths:
       summary: Update Model
       tags:
       - models
-  /v1/models/{model_id}/default:
+  /api/v2/model-hub/catalog/{model_id}/default:
     post:
-      operationId: set_default_v1_models__model_id__default_post
+      operationId: set_default_api_v2_model_hub_catalog__model_id__default_post
       parameters:
       - in: path
         name: model_id
@@ -42131,10 +42131,10 @@ paths:
       summary: Set Default
       tags:
       - models
-  /v1/models/{model_id}/key-status:
+  /api/v2/model-hub/catalog/{model_id}/key-status:
     get:
       description: Key 状态面：只有状态，没有任何 Key 片段（连脱敏串都不返回）。
-      operationId: get_key_status_v1_models__model_id__key_status_get
+      operationId: get_key_status_api_v2_model_hub_catalog__model_id__key_status_get
       parameters:
       - in: path
         name: model_id
@@ -42184,9 +42184,9 @@ paths:
       summary: Get Key Status
       tags:
       - models
-  /v1/models/{model_id}/limits:
+  /api/v2/model-hub/catalog/{model_id}/limits:
     put:
-      operationId: set_key_limits_v1_models__model_id__limits_put
+      operationId: set_key_limits_api_v2_model_hub_catalog__model_id__limits_put
       parameters:
       - in: path
         name: model_id
@@ -42242,7 +42242,7 @@ paths:
       summary: Set Key Limits
       tags:
       - models
-  /v1/models/{model_id}/revoke:
+  /api/v2/model-hub/catalog/{model_id}/revoke:
     post:
       description: '单独吊销一把 Key：状态落 revoked + 配置禁用，双保险都挡路由。
 
@@ -42252,7 +42252,7 @@ paths:
         Key 密文仍在库里但永不再被解析使用。恢复只能由管理者显式
 
         改状态并重新启用，不自动恢复。'
-      operationId: revoke_key_v1_models__model_id__revoke_post
+      operationId: revoke_key_api_v2_model_hub_catalog__model_id__revoke_post
       parameters:
       - in: path
         name: model_id
@@ -42302,9 +42302,9 @@ paths:
       summary: Revoke Key
       tags:
       - models
-  /v1/models/{model_id}/test:
+  /api/v2/model-hub/catalog/{model_id}/test:
     post:
-      operationId: test_saved_model_v1_models__model_id__test_post
+      operationId: test_saved_model_api_v2_model_hub_catalog__model_id__test_post
       parameters:
       - in: path
         name: model_id

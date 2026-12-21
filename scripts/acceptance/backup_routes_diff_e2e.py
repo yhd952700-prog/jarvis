@@ -790,14 +790,14 @@ def main() -> int:
             ("界面导入", ui_machine, ui_root),
             ("CLI 恢复", cli_machine, cli_root),
         ):
-            status, models = base.request("GET", instance.base + "/v1/models", token=token)
+            status, models = base.request("GET", instance.base + "/api/v2/model-hub/catalog", token=token)
             check(
                 f"{label} 模型 Key 开箱可用",
                 status == 200 and bool(models.get("models")),
                 f"{status} {str(models)[:200]}",
             )
             member_status, member_models = base.request(
-                "GET", instance.base + "/v1/models", token=(
+                "GET", instance.base + "/api/v2/model-hub/catalog", token=(
                     ui_member if label == "界面导入" else cli_member
                 ),
             )

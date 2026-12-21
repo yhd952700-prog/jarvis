@@ -109,14 +109,14 @@ def do_operations(report: Report, inst: Instance, tokens: Dict[str, str]) -> Dic
     employees: Dict[str, str] = {}
     for principal, token in tokens.items():
         status, body = request(
-            "POST", inst.base + "/v1/models",
+            "POST", inst.base + "/api/v2/model-hub/catalog",
             {"name": f"审计模型-{principal}", "provider": "mock", "model": "mock-1"},
             token=token,
         )
         model_id = str(body.get("id") or "")
         report.check(item, f"{principal} 改设置·创建模型", status, 200)
         status, _ = request(
-            "PUT", f"{inst.base}/v1/models/{model_id}",
+            "PUT", f"{inst.base}/api/v2/model-hub/catalog/{model_id}",
             {"model": "mock-2"}, token=token,
         )
         report.check(item, f"{principal} 改设置·更新模型", status, 200)

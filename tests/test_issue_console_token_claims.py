@@ -2,7 +2,7 @@
 
 背景（真实缺陷，非假设）：脚本头部一直打印 ``scope=identity.scope``，但旧实现
 只传 ``subject``，于是签出的令牌 ``roles=[] / permissions=[] / metadata={}``。
-后果是"提示一套、读取一套"：``/v1/auth/me`` 读不到 scope，``/v1/models`` 的
+后果是"提示一套、读取一套"：``/v1/auth/me`` 读不到 scope，``/api/v2/model-hub/catalog`` 的
 管理员闸门（admin 权限或 L0 主权）也读不到，本地唯一人类 ``jarvis``
 （``permissions=[]`` + ``scope=L0``）用它做写操作会被 403。
 

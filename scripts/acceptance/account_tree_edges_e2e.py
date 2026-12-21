@@ -236,7 +236,7 @@ def deletion_policy(report: Report, inst: Instance) -> None:
 def switch_isolation(report: Report, inst: Instance, root: str, member: str) -> None:
     item = "换账号不串数据"
     status, body = request(
-        "POST", inst.base + "/v1/models",
+        "POST", inst.base + "/api/v2/model-hub/catalog",
         {"name": "root-switch-model", "provider": "mock", "model": "mock-1",
          "owner_principal": "root1"},
         token=root,
@@ -279,7 +279,7 @@ def switch_isolation(report: Report, inst: Instance, root: str, member: str) -> 
     child_names = sorted(e.get("name") for e in child_employees.get("employees") or [])
     report.check(item, "切到子账号：员工无上一个账号", "root-switch-writer" in child_names, False, str(child_names))
 
-    child_models = request("GET", inst.base + "/v1/models", token=member)[1]
+    child_models = request("GET", inst.base + "/api/v2/model-hub/catalog", token=member)[1]
     child_model_ids = [m.get("id") for m in child_models.get("models") or []]
     report.check(item, "切到子账号：模型配置无上一个账号", root_model in child_model_ids, False, str(child_model_ids))
 
@@ -288,7 +288,7 @@ def switch_isolation(report: Report, inst: Instance, root: str, member: str) -> 
 
     # 子账号自己建一条会话/记忆/员工后，列表里只有自己的东西。
     member_model = request(
-        "POST", inst.base + "/v1/models",
+        "POST", inst.base + "/api/v2/model-hub/catalog",
         {"name": "member-switch-model", "provider": "mock", "model": "mock-1",
          "owner_principal": "member1"},
         token=member,

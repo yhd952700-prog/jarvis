@@ -98,7 +98,7 @@ def _deep_body(depth: int = 1200) -> bytes:
         "/v1/goals/assign",
         "/v1/employees",
         "/v1/projects",
-        "/v1/models",
+        "/api/v2/model-hub/catalog",
         "/v1/accounts/register",
         "/v1/memory/entries",
         "/v1/knowledge/documents",
@@ -286,7 +286,7 @@ def test_poisoned_index_row_is_skipped_not_breaking_search(tmp_path):
 # ── M5：body 预检先于身份校验（缺必填给 422，不是 401/503） ───────
 
 def test_missing_body_field_beats_auth(client):
-    response = client.post("/v1/models", json={})
+    response = client.post("/api/v2/model-hub/catalog", json={})
     assert response.status_code == 422, response.text
     assert "缺少必填字段" in response.text
 
