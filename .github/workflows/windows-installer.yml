@@ -131,6 +131,11 @@ jobs:
         run: |
           powershell -ExecutionPolicy Bypass -File packaging\prepare_release_venv.ps1 -EnvDir "$env:RUNNER_TEMP\jarvis-release-venv"
 
+      - name: Fetch pinned restic archive (sha256 verified)
+        shell: pwsh
+        run: |
+          python packaging\fetch_restic.py --platform windows_amd64
+
       - name: Build installer (payload + smoke + Inno Setup)
         shell: pwsh
         run: |
