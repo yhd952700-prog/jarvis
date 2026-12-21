@@ -7193,3 +7193,76 @@ def test_plain_stop_queued_in_failed_refuses_start_entered_after_it():
         release_restart.set()
         release_stop.set()
         sup.stop()
+
+
+def test_health_handshake_delivery_estop_fence(monkeypatch):
+    """Regression (74B): health()/handshake() abandon their
+    bounded wait promptly under an emergency stop (56B/61B)
+    and fence plain stop then cancel at delivery (61B/43B),
+    but the delivery segment itself never re-checked the
+    emergency latch or the global stop. A latch landing as
+    the bounded call returned (its kill still queued behind
+    a lifecycle holder, child still RUNNING) was still
+    handed a healthy verdict, and a global stop landing in
+    the same segment likewise -- while call()'s superseded
+    fence, ensure_running's delivery fence and restart()'s
+    final fence all re-check the estop before delivering.
+    The control-plane delivery fence must refuse with the
+    emergency reason (global first, then latch, then plain
+    stop, then cancel, as everywhere)."""
+    from src.dual_engine.supervisor import _Child
+
+    global_active = [False]
+    sup = SidecarSupervisor(
+        SidecarConfig(request_timeout_s=2.0),
+        global_estop_check=lambda: global_active[0])
+
+    class StubProc:
+        pid = 999996
+
+        def poll(self):
+            return None
+
+    child = _Child(proc=StubProc(), token="<redacted>")  # type: ignore[arg-type]
+    sup._child = child
+    sup._state = SupervisorState.RUNNING
+
+    def bounded_then_latch(*args, **kwargs):
+        # Latch lands as the bounded call returns; its kill
+        # still queues, so the child stands RUNNING.
+        sup._latch_emergency_stop()
+        return {"status": "ok"}
+
+    monkeypatch.setattr(sup, "_run_bounded", bounded_then_latch)
+    with pytest.raises(SidecarError) as health_exc:
+        sup.health()
+    assert "sidecar_emergency_stopped" in health_exc.value.message
+    with sup._lock:
+        sup._emergency_stopped = False
+    with pytest.raises(SidecarError) as handshake_exc:
+        sup.handshake()
+    assert "sidecar_emergency_stopped" in (
+        handshake_exc.value.message)
+    with sup._lock:
+        sup._emergency_stopped = False
+
+    def bounded_then_global(*args, **kwargs):
+        # Global stop lands in the same return segment; it
+        # neither latches nor kills here, so clearing it
+        # serves again (call/ensure twin).
+        global_active[0] = True
+        return {"status": "ok"}
+
+    monkeypatch.setattr(sup, "_run_bounded", bounded_then_global)
+    with pytest.raises(SidecarError) as global_exc:
+        sup.health()
+    assert "global emergency stop" in global_exc.value.message
+    global_active[0] = False
+    assert sup.emergency_stopped is False
+
+    def bounded_clean(*args, **kwargs):
+        return {"status": "ok"}
+
+    monkeypatch.setattr(sup, "_run_bounded", bounded_clean)
+    assert sup.health() == {"status": "ok"}
+    assert sup.handshake() == {"status": "ok"}

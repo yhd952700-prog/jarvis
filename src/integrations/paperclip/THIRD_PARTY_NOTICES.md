@@ -1127,3 +1127,13 @@ SOFTWARE.
   space_id/roster_payload_space_id cross-space claim
   refused); JARVIS roster payload rules preserved verbatim
   (80000-case differential parity vs deleted Python, 0 mismatches).
+## Dual-engine seventy-fourth batch A: local model core (2026-12-20)
+- sidecar/src/local-model.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE). IPC local.model with
+  Space envelope guard (global_legacy bucket, payload
+  space_id/local_model_space_id cross-space claim
+  refused); JARVIS local model rules preserved verbatim
+  (80000-case differential parity vs deleted Python, 0 mismatches).

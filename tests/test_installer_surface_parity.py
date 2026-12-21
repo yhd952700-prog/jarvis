@@ -2390,3 +2390,49 @@ def test_nsi_uninstall_entry_has_quiet_uninstall_string() -> None:
     assert f"{bs}Uninstall-Jarvis.exe\" /S" in nsi_sync
     assert "FileExists" in nsi_sync
     assert "Uninstall-Jarvis.exe" in nsi_sync
+
+
+def test_publisher_identity_consistent_all_faces() -> None:
+    """Seventy-fourth C: Apps & Features shows a different publisher
+    depending on which face installed last.  The NSI face registers
+    Publisher "LIUHAO GLOBAL" (matching the signing certificate
+    CN=LIUHAO GLOBAL and its CompanyName version resource), but the
+    ISS face defines AppPublisher "Jarvis", so Inno writes
+    Publisher/VersionInfoCompany/Copyright as plain "Jarvis" --
+    management tooling (winget/Intune) matching on publisher sees
+    two different vendors for the same product, and a zip/NSI
+    overlay of an old ISS install never repairs the _is1 entry
+    because the 63C cross-face sync refreshes only DisplayVersion.
+    ISS must define the same publisher, and the PS1 (zip + NSI
+    finish) and ISS same-dir syncs must backfill Publisher on
+    pre-existing same-dir entries of both faces -- never create
+    another face's entry.  The zip face owns no entry; its overlay
+    path is the PS1 backfill.
+    """
+    bs = chr(92)
+    # ISS defines the one publisher; [Setup] and the version
+    # resource both derive from it, so they cannot drift apart.
+    assert '#define AppPublisher "LIUHAO GLOBAL"' in ISS, (
+        "ISS AppPublisher 不是 LIUHAO GLOBAL，与 NSI/签名证书不一致")
+    assert "AppPublisher={#AppPublisher}" in ISS
+    assert "VersionInfoCompany={#AppPublisher}" in ISS
+    # NSI already registers the same publisher and company.
+    assert (
+        f'WriteRegStr HKLM "Software{bs}Microsoft{bs}Windows'
+        f'{bs}CurrentVersion{bs}Uninstall{bs}Jarvis" '
+        f'"Publisher" "LIUHAO GLOBAL"'
+    ) in NSI
+    assert 'VIAddVersionKey "CompanyName" "LIUHAO GLOBAL"' in NSI
+    # PS1 backfills Publisher inside the same-dir sync for both
+    # the NSI entry and the ISS _is1 entries.
+    sync = PS1.split("$nsiUninstall = Get-ItemProperty", 1)[1].split(
+        "# 升级环境下发", 1)[0]
+    assert sync.count('-Name "Publisher" -Value "LIUHAO GLOBAL"') == 2, (
+        "PS1 覆盖旧登记未回填 Publisher（NSI 项与 _is1 项）")
+    # ISS backfills Publisher in its same-dir sync: the NSI entry
+    # plus both _is1 hives (the hive Inno did not just write can
+    # still carry the old "Jarvis" publisher).
+    post = ISS.split("procedure CurStepChanged", 1)[1].split(
+        "ProgramFallback", 1)[0]
+    assert post.count("'Publisher', 'LIUHAO GLOBAL'") == 3, (
+        "ISS 覆盖旧登记未回填 Publisher（NSI 项与两蜂巢 _is1 项）")

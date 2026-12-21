@@ -56,7 +56,11 @@
 #endif
 
 #define AppName "Jarvis · 贾维斯"
-#define AppPublisher "Jarvis"
+; 发布者唯一口径（第七十四批 C）：与 NSI 登记 Publisher/CompanyName
+; 及签名证书 CN=LIUHAO GLOBAL 一致。此前本面写 "Jarvis"，应用和
+; 功能/winget/Intune 按发布者匹配会把同一产品看成两个厂商；
+; 旧 _is1 登记的陈旧 Publisher 由 PS1/ISS 同目录同步回填。
+#define AppPublisher "LIUHAO GLOBAL"
 ; GUID 只在这里维护一份：AppId 与卸载键路径都从它派生，避免两处写死后不同步
 ; （不同步会让升级读不到 DataDir，进而丢数据目录）。
 ; 沙箱验证会用 /DAppIdGuid=<另一个 GUID> 编译，避免测试安装写进真实产品的
@@ -2354,6 +2358,12 @@ begin
         RegWriteStringValue(HKLM,
           'Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis',
           'DisplayName', 'Jarvis {#AppVersion}');
+        { 发布者回填（第七十四批 C，同 AppPublisher 与 NSI 登记）：
+          三面发布者统一 LIUHAO GLOBAL（同签名证书 CN），旧登记
+          陈旧 Publisher 换面覆盖时一并刷正；同目录守卫同上。 }
+        RegWriteStringValue(HKLM,
+          'Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis',
+          'Publisher', 'LIUHAO GLOBAL');
         { 静默卸载登记回填（第七十三批 C，同 NSI 面新登记与 PS1
           同段）：旧 NSI 登记只有 UninstallString，本面 _is1 入口
           的 QuietUninstallString 由 Inno 自动写、NSI 入口却没有，
@@ -2370,12 +2380,20 @@ begin
       if RegQueryStringValue(HKCU, UninstallKeyPath,
            'InstallLocation', HklmDir)
          and SameDir(HklmDir, ExpandConstant('{app}')) then
+      begin
         RegWriteStringValue(HKCU, UninstallKeyPath, 'DisplayVersion', '{#AppVersion}');
+        { 发布者回填（第七十四批 C）：未被 Inno 本次写入的蜂巢
+          可能仍留旧 "Jarvis" Publisher，同目录一并刷正。 }
+        RegWriteStringValue(HKCU, UninstallKeyPath, 'Publisher', 'LIUHAO GLOBAL');
+      end;
       HklmDir := '';
       if RegQueryStringValue(HKLM, UninstallKeyPath,
            'InstallLocation', HklmDir)
          and SameDir(HklmDir, ExpandConstant('{app}')) then
+      begin
         RegWriteStringValue(HKLM, UninstallKeyPath, 'DisplayVersion', '{#AppVersion}');
+        RegWriteStringValue(HKLM, UninstallKeyPath, 'Publisher', 'LIUHAO GLOBAL');
+      end;
     end;
     { 静默安装时用户看不到向导页；最终位置与选择原因必须落盘可查。
       说明每次安装恒刷新（第六十一批 C，同 PS1 面与 install-info.json
