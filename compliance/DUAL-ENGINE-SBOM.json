@@ -1291,6 +1291,21 @@
       "sbom_component_name": "paperclip/dual-engine-status-render",
       "type": "upstream_core_port",
       "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/cli/health_commands.py Python judgement deleted (CLI health judgement (overall status priority unhealthy>degraded>unknown>healthy, per-status counts, readiness and unready indices, liveness from process status, process/disk probe tiering with disk 0.90 usage boundary, history hours filtering and limit slicing with Python slice semantics)); module is now an adapter over src/dual_engine/health_judgement.py (component registry, probe execution, messages, timestamps and rendering stay Python single truth; only typed facts -- status enum strings, probe success booleans, measured disk used fraction, history time deltas and limit -- cross IPC, never a component name, a message, a path, user text or credential), sidecar unavailable fails closed (health calls raise), never a fabricated health verdict",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-health-judgement",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares MIT, covered by repository root LICENSE (MIT); no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form after packages/shared/src/validators/*; JARVIS health judgement rules moved verbatim (80000-case differential parity vs deleted Python, 0 mismatches).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/health-judgement.ts (IPC health.judgement; Python adapter src/dual_engine/health_judgement.py + src/cli/health_commands.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-health-judgement",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
     }
   ],
   "date": "2026-12-19",

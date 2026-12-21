@@ -2093,3 +2093,23 @@ def _status_render_ts_core(monkeypatch):
     client = contract.oneshot_client()
     monkeypatch.setattr(contract, "default_client", lambda: client)
     yield
+
+
+@pytest.fixture(autouse=True)
+def _health_judgement_ts_core(monkeypatch):
+    """Health judgement sole authority is the TS core
+    (dual76 A): inject the explicit one-shot test transport so
+    health tests judge through
+    sidecar/src/health-judgement.ts, never a Python copy.
+    Scoped to this core only; other cores keep their own
+    injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.health_judgement as contract
+
+    client = contract.oneshot_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield

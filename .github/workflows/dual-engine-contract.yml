@@ -49,6 +49,7 @@ on:
       - "src/ai/roster_payload.py"
       - "src/ai/local_model.py"
       - "src/cli/status_commands.py"
+      - "src/cli/health_commands.py"
       - "src/ai/evidence_chain.py"
       - "src/gateway/dashboard.py"
       - "src/gateway/usage_summary.py"
@@ -209,6 +210,7 @@ on:
       - "src/ai/roster_payload.py"
       - "src/ai/local_model.py"
       - "src/cli/status_commands.py"
+      - "src/cli/health_commands.py"
       - "src/ai/evidence_chain.py"
       - "src/gateway/dashboard.py"
       - "src/gateway/usage_summary.py"
@@ -472,6 +474,7 @@ jobs:
             tests/test_dual_engine_roster_payload.py \
             tests/test_dual_engine_local_model.py \
             tests/test_dual_engine_status_render.py \
+            tests/test_dual_engine_health_judgement.py \
             tests/test_dual_engine_protocol_jsonschema_equivalence.py \
             tests/test_dual_engine_recovery.py \
             tests/test_dual_engine_routines_schedule.py \

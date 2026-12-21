@@ -1489,6 +1489,29 @@
         "src/cli/status_commands.py"
       ],
       "wiring_status": "wired default on: status render"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, health calls raise, no fabricated health verdict)",
+      "jarvis_path": "src/dual_engine/health_judgement.py",
+      "jarvis_paths": [
+        "src/dual_engine/health_judgement.py",
+        "sidecar/src/health-judgement.ts",
+        "src/cli/health_commands.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine seventy-sixth batch A (2026-12-20): CLI health judgement (overall status priority unhealthy>degraded>unknown>healthy, per-status counts, readiness and unready indices, liveness from process status, process/disk probe tiering with disk 0.90 usage boundary, history hours filtering and limit slicing with Python slice semantics) true-ported to TypeScript sole authority sidecar/src/health-judgement.ts (IPC health.judgement, global_legacy Space envelope guard, fail-closed no fallback); Python src/cli/health_commands.py judgement deleted, adapter only over src/dual_engine/health_judgement.py (component registry, probe execution, messages, timestamps and rendering stay Python single truth; only typed facts -- status enum strings, probe success booleans, measured disk used fraction, history time deltas and limit -- cross IPC, never a component name, a message, a path, user text or credential). Validator judgement form after packages/shared/src/validators/*; JARVIS criteria preserved verbatim (80000-case differential parity vs deleted Python, 0 mismatches).",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/health-judgement.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/cli/health_commands.py"
+      ],
+      "wiring_status": "wired default on: health judgement"
     }
   ],
   "note": "Per-module SBOM registration (source of truth for the ported-upstream components). Merged into the root CycloneDX SBOM docs/compliance/sbom-cyclonedx.json by scripts/generate_sbom.py (ported-components step reads this file); do not hand-edit the generated root inventory.",
