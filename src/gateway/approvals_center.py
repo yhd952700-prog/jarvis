@@ -34,10 +34,20 @@
   root 仅 space 绑单且 membership 命中可见，NULL-space 通用单
   对非 root 默认不可见——owners 含默认账号不放行跨账号泄漏。
   通用单写入 Space 回填已落地（backend-five6 分片 D：写面按 bot
-  绑定解析，成员聚合扩至已回填通用单；无绑定 legacy 仍默认不可见）、
-  ``_sovereignty`` grants（短 TTL 能力凭据，内存态重启丢 =
-  fail-closed 须重批，故意不持久化）与常驻规则文件 /
-  ``host_command_approvals``（规则与主机命令凭据，非待决账）。
+  绑定解析，成员聚合扩至已回填通用单；无绑定 legacy 仍默认不可见）。
+  B21 余账续清（2026-12-21 分片 A）：主机命令单已真并入唯一账
+  ``workflow_approvals``（kind='host_command'，与 workflow 同库；
+  旧 ``host_command_approvals`` 表迁入后 DROP 不双写；决定仍只走
+  ApprovalInterface 指纹/一次性消费/禁自批入口，引擎与 store
+  拒直批 409，本面不聚合不双计）。其余登记转 C 候选（承重证据，
+  不冒充清零）：pc ``approval_requests``+``approval_claims``
+  （聊天卡认领租约状态机，claim+consume 同库 BEGIN IMMEDIATE
+  原子、参数指纹/resource/Space 绑定，拆账破 at-most-once）、
+  pc ``agent_approvals``（逐员工审批策略绑定配置，PK agent_id
+  upsert，非审批实例）、``_sovereignty`` grants（内存短 TTL
+  能力凭据，重启丢 = fail-closed 须重批，故意不持久化，落账
+  即变 fail-open）、常驻规则文件 ``approvals_center_rules.json``
+  （allow-always 站立规则，非审批实例，入账会冒充待决单）。
 * **常驻允许规则（allow-always）不复用主机命令白名单**：
   ``host_command_allowlist`` 是 program/subcommands/arg_patterns
   的命令白名单（Owner 专属、文件型、管“能跑什么”），与审批的

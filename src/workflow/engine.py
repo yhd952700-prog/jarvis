@@ -1705,6 +1705,18 @@ class WorkflowRuntime:
                     "闸门审批（apr_*）请走 /v1/gate-approvals 决定，"
                     "本面不直批（试用期计数不绕过）",
                 )
+            if str(current.get("kind") or "") == "host_command":
+                # B21 remainder: host-command rows live in the same
+                # ledger but only ApprovalInterface may decide them
+                # (request fingerprint + one-shot consume + no
+                # self-approval). Direct engine decision would mint
+                # a grant the broker never fingerprint-matches.
+                raise StoreError(
+                    409,
+                    "host_approval_not_decidable_here",
+                    "主机命令审批请走主机命令批准入口决定，"
+                    "本面不直批（指纹/一次性消费不绕过）",
+                )
             run_id = str(current["run_id"] or "")
             node_id = str(current["node_id"] or "")
             step_id = str(current["step_id"] or "")

@@ -2,8 +2,9 @@
 
 本模块只做三件事，不另建状态机：
 1. avatar_id 校验与 bots.avatar_id 兼容迁移/回滚 SQL；
-2. 把现有真实事件（内核 EventBus、a2a PushHub 的 bot.status /
-   task.lifecycle / approval.changed）映射进工人1 的 AvatarStateEngine；
+2. 把现有真实事件（内核 EventBus 单订阅，含 a2a PushHub 以
+   push.* 进同一总线的 bot.status / task.lifecycle /
+   approval.changed，B22 单订阅）映射进工人1 的 AvatarStateEngine；
 3. D4 素材分发 / D5 埋点两个待 Hughes 定夺的配置开关（默认全关）。
 
 实查结论（2026-12-16，基线 75ae3c8e）——诚实标注，不假装接入：
@@ -1083,14 +1084,30 @@ def apply_kernel_event(engine: AvatarStateEngine, event: Any) -> bool:
 
     event 可以是 kernels.event.Event（有 .type/.data）或 dict
     （{"type":..., "data":{...}}）。无映射或无员工归属时丢弃计数。
+
+    B22 单订阅：a2a PushHub 已是内核 EventBus 门面，推送以
+    ``push.<type>`` 进同一总线；本适配层只订内核一份，push.*
+    在此转 apply_push_event 映射，不再另订 PushHub 队列 +
+    消费线程（双订阅已删）。受众语义不变：进程内可信订阅者
+    （原队列 viewer=None 同口径，全量接收后按归属映射/丢弃）。
     """
-    _bump("received")
     if isinstance(event, Mapping):
         event_type = str(event.get("type") or "")
         data = event.get("data")
+        metadata = event.get("metadata")
     else:
         event_type = str(getattr(event, "type", "") or "")
         data = getattr(event, "data", None)
+        metadata = getattr(event, "metadata", None)
+    if event_type.startswith("push."):
+        push_type = ""
+        if isinstance(metadata, Mapping):
+            push_type = str(metadata.get("push_type") or "")
+        return apply_push_event(engine, {
+            "type": push_type or event_type[len("push."):],
+            "data": data if isinstance(data, Mapping) else {},
+        })
+    _bump("received")
     if event_type == "workflow.approval.decided":
         # 审批决定真生产者：approved -> granted（回工作中），
         # rejected -> rejected（回待命）；其它值不猜，丢弃计数。
@@ -1225,18 +1242,21 @@ def apply_push_event(engine: AvatarStateEngine, event: Any) -> bool:
 
 
 # ---------------------------------------------------------------------------
-# 接线：订阅内核 EventBus + a2a PushHub（幂等，只接一次）
+# 接线：只订阅内核 EventBus 一份（幂等，只接一次；B22 单订阅）
 # ---------------------------------------------------------------------------
+# a2a PushHub 是内核总线门面，bot.status/task.lifecycle/
+# approval.changed 以 push.* 进同一总线，由 apply_kernel_event
+# 转 apply_push_event。旧 attach_push_hub 队列订阅 + 消费线程
+# 已删，不留第二订阅。
 
 _attach_lock = threading.Lock()
-_attached = {"kernel": False, "push_hub": False}
-_push_stop = threading.Event()
+_attached = {"kernel": False}
 
 
 def attach_kernel_event_bus(
     engine: Optional[AvatarStateEngine] = None, bus: Any = None
 ) -> bool:
-    """订阅内核 EventBus 全部事件。本次新接返回 True，已接返回 False。"""
+    """订阅内核 EventBus 全部事件（含 push.*）。本次新接返回 True。"""
     with _attach_lock:
         if _attached["kernel"]:
             return False
@@ -1269,66 +1289,20 @@ def attach_kernel_event_bus(
     return True
 
 
-def attach_push_hub(engine: Optional[AvatarStateEngine] = None) -> bool:
-    """订阅 a2a PushHub 并起守护线程消费。本次新接返回 True。"""
-    with _attach_lock:
-        if _attached["push_hub"]:
-            return False
-        _attached["push_hub"] = True
-    queue_obj = None
-    try:
-        from src.gateway.a2a import _HUB
-
-        queue_obj = _HUB.subscribe()
-        _push_stop.clear()
-
-        def _consume() -> None:
-            while not _push_stop.is_set():
-                try:
-                    event = queue_obj.get(timeout=1.0)
-                except Exception:  # noqa: BLE001 - queue.Empty 等，继续等
-                    continue
-                try:
-                    apply_push_event(get_avatar_engine(), event)
-                except Exception:  # noqa: BLE001 - 单条坏事件不杀消费线程
-                    logger.warning("avatar push adapter failed",
-                                   exc_info=True)
-
-        thread = threading.Thread(
-            target=_consume, name="avatar-state-push-adapter", daemon=True
-        )
-        thread.start()
-    except Exception:
-        # 接线失败：退订已订队列 + 回滚标志，允许重试，不留悬空订阅。
-        _push_stop.set()
-        if queue_obj is not None:
-            try:
-                from src.gateway.a2a import _HUB
-
-                _HUB.unsubscribe(queue_obj)
-            except Exception:  # noqa: BLE001
-                logger.warning("avatar push hub unsubscribe failed",
-                               exc_info=True)
-        with _attach_lock:
-            _attached["push_hub"] = False
-        raise
-    logger.info("avatar_state adapter attached to a2a PushHub")
-    return True
-
-
 def ensure_adapters_attached() -> Dict[str, bool]:
-    """幂等接线两个真实事件源；任一失败记日志不抛（API 仍可读快照）。"""
+    """幂等接线内核单订阅；失败记日志不抛（API 仍可读快照）。
+
+    push_hub 键保留给既有调用方读形状：推送骑同一内核订阅，
+    其接线状态即 kernel 状态，不存在第二订阅可单独失败。
+    """
     result = {"kernel": False, "push_hub": False}
     try:
         result["kernel"] = attach_kernel_event_bus()
     except Exception:  # noqa: BLE001
         logger.warning("avatar kernel attach failed", exc_info=True)
-    try:
-        result["push_hub"] = attach_push_hub()
-    except Exception:  # noqa: BLE001
-        logger.warning("avatar push hub attach failed", exc_info=True)
+    result["push_hub"] = result["kernel"]
     result["kernel_attached"] = _attached["kernel"]
-    result["push_hub_attached"] = _attached["push_hub"]
+    result["push_hub_attached"] = _attached["kernel"]
     return result
 
 
