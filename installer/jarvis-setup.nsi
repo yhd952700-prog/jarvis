@@ -35,6 +35,7 @@
 !include "MUI2.nsh"
 !include "LogicLib.nsh"
 !include "FileFunc.nsh"
+!include "WinMessages.nsh"
 
 Name "Jarvis ${VERSION}"
 OutFile "../dist/Jarvis-${VERSION}-Setup.exe"
@@ -799,6 +800,13 @@ Section "Uninstall"
   DeleteRegValue HKCU "Environment" "JARVIS_UPGRADE_BACKUP_ROOT"
   DeleteRegValue HKCU "Environment" "JARVIS_UPGRADE_PUBLIC_KEY"
   DeleteRegValue HKCU "Environment" "JARVIS_UPGRADE_MANIFEST_URL"
+  ; 删值后广播环境变更（第六十四批 C，同 ISS ChangesEnvironment=yes
+  ; 卸载广播与 PS1 SetEnvironmentVariable User 目标写入/删除广播）：
+  ; 此前裸 DeleteRegValue 不广播，Explorer 与已运行进程的环境块里
+  ; JARVIS_UPGRADE_*（陈旧备份根/信任锚公钥/清单地址）留到注销才
+  ; 清，卸载后从 Explorer 拉起的进程仍继承旧信任锚。/TIMEOUT 防
+  ; 某个顶层窗口挂死拖住卸载器。
+  SendMessage ${HWND_BROADCAST} ${WM_SETTINGCHANGE} 0 "STR:Environment" /TIMEOUT=5000
   ; 登记只删指向本目录的（第二十五批 C）：登记指向别处说明那是另一份
   ; 副本/残留的入口，删掉会让它变孤儿。HKCU InstallDir 是 zip/ISS 面
   ; 登记，指向本目录时随卸载清掉，不留指向已删目录的残留登记。
