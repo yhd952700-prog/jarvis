@@ -964,6 +964,11 @@ Section "Jarvis 程序文件" SecMain
   ; 失败显性）：此前 Save() 抛错使收尾非零、本面中止报
   ; 整装失败，而程序文件/登记已完成；入口缺失只警告点名，
   ; NSI 不另建链免双权威。
+  ; 装后自动启动失败由收尾 PS1 try 包裹警告继续（第一百一十五批 C，同 ISS
+  ; [Run] postinstall nowait 不以启动成败判安装）：此前
+  ; 裸 Start-Process 抛错使收尾非零、本面中止报整装失败，而程
+  ; 序已全部装好；启动失败只警告点名手动入口，NSI 不另拉起免双
+  ; 权威。
   nsExec::ExecToLog 'powershell -NoProfile -ExecutionPolicy Bypass -File "$INSTDIR\Install-Jarvis.ps1" -SkipCopy -SetupMutexHeld$JarvisDataArg$JarvisBackupArg$JarvisDesktopArg$JarvisStartMenuArg$JarvisLaunchArg'
   Pop $0
   ${If} $0 != 0
