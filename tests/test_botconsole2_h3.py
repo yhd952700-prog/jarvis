@@ -20,22 +20,32 @@ import pathlib
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 INDEX = (ROOT / "ui2-workbench" / "index.html").read_text(encoding="utf-8")
+# 六组渲染迁 profile island（懒加载 secondary chunk 编译产物）：
+# 源码断言行/组结构，运行时 chunk 断言标题真在位，宿主只留桥。
+PROFILE = (ROOT / "frontend/src/workbench/profile-island.tsx").read_text(
+    encoding="utf-8")
+SECONDARY = (ROOT / "ui2-workbench" / "assets" /
+             "secondary-islands.js").read_text(encoding="utf-8")
 
 
 def test_drawer_renders_six_groups_from_advanced_config():
-    assert "function advGroupsHTML(e,row)" in INDEX
-    assert "advCfgOf(e)" in INDEX
-    assert "advGroupsHTML(e,row)" in INDEX
+    # advGroupsHTML 退役，六组由 profile island Group 组件渲染，
+    # 数据仍经 advCfgOf 归一 advanced_config 真值。
+    assert "function advCfgOf(e: ProfileData)" in PROFILE
+    assert "const c = advCfgOf(data);" in PROFILE
+    assert "advGroupsHTML" not in INDEX + SECONDARY
     for n, title in (
         (1, "1 身份组织"),
         (2, "2 模型与记忆"),
-        (3, "3 Skills 与应用"),
+        (3, "3 技能与应用"),
         (4, "4 安全与审批"),
         (5, "5 协作与通知"),
         (6, "6 预算与限制"),
     ):
-        assert title in INDEX, title
-    assert 'data-adv-group="' in INDEX
+        assert f'<Group n={{{n}}} title="{title}">' in PROFILE, title
+        assert title in SECONDARY, title  # 运行时 chunk 真在位
+    assert 'data-adv-group={n}' in PROFILE
+    assert "data-adv-group" in SECONDARY
 
 
 def test_drawer_source_honesty():
@@ -45,53 +55,53 @@ def test_drawer_source_honesty():
 
 
 def test_drawer_group_rows_complete():
-    # 抽屉现行行（row 锚定，防同名文案在别处冒充抽屉行在位）
+    # 抽屉现行行（Row k= 锚定，防同名文案在别处冒充抽屉行在位）
     for label in (
-        'row("职责"', 'row("协作角色"', 'row("归属空间"', 'row("记忆开关"',
-        'row("Skills"', 'row("连接应用"', 'row("插件 / 扩展"',
-        'row("工具",esc(catTxt))',
-        'row("权限"', 'row("审批"', 'row("保留边界"',
-        'row("协作范围"', 'row("通知"', 'row("月预算"',
-        'row("月额度软上限"', 'row("模型资源说明"', "软提醒不中断",
+        '<Row k="职责"', '<Row k="协作角色"', '<Row k="归属空间"',
+        '<Row k="记忆开关"', '<Row k="Skills"', '<Row k="连接应用"',
+        '<Row k="插件 / 扩展"', '<Row k="工具" v={catTxt} />',
+        '<Row k="权限"', '<Row k="审批"', '<Row k="保留边界"',
+        '<Row k="协作范围"', '<Row k="通知"', '<Row k="月预算"',
+        '<Row k="月额度软上限"', '<Row k="模型资源说明"', "软提醒不中断",
     ):
-        assert label in INDEX, label
-    # 编辑表单/详情页保留的原名与协作边界
+        assert label in PROFILE, label
+    # 编辑表单现行中文标签（英文原名退役，字段 id 保留）与协作边界
     for label in (
-        "Permission Profile", "Approval Policy", "月 Token 软上限",
-        "配置生效", "协作范围（只同空间，禁跨空间）",
+        "权限（它能做什么）", 'id="fPermProfile"',
+        "审批（做之前要不要等你批准）", 'id="fApproval"',
+        "月 Token 软上限", "配置生效", "协作范围（只同空间，禁跨空间）",
     ):
-        assert label in INDEX, label
-    # 旧裁定前文案不得回退
+        assert label in PROFILE, label
+    # 旧裁定前文案不得回退（宿主+源码+运行时 chunk 全查）
     for stale in (
-        "归属公司", "3 Skills 与工具", "工具类别(配置意图)",
-        "只同 Space,禁跨公司",
+        "归属公司", "3 Skills 与工具", "3 Skills 与应用",
+        "工具类别(配置意图)", "只同 Space,禁跨公司",
     ):
-        assert stale not in INDEX, stale
+        assert stale not in INDEX + PROFILE + SECONDARY, stale
 
 
 def test_drawer_edit_path_unchanged():
-    # 清理版等强重定向：旧抽屉 data-bc="edit"→openEdit(drawerEmp.id)
-    # 已退役；现行员工资料页（window.openEdit 只读资料页）的「编辑」
-    # 仍走既有 openEditForm→saveEdit 保存路径，不另造保存。资料页
-    # 本体只读：编辑按钮是唯一进表单入口，id 经 esc2 转义后传入。
-    profile = INDEX.split(
-        "/* 员工资料页:只读资料+编辑按钮,危险操作折叠底部 */", 1)[1]
-    profile = profile.split("</script>", 1)[0]
-    assert "window.openEdit=function(id){" in profile
-    assert ("'<button class=\"btn-p\" onclick=\"openEditForm(\\''"
-            "+esc2(e.id)+'\\')\">编辑</button>'") in profile
-    # 既有编辑表单/保存路径原样在位（未被资料页替代或旁路）
-    assert "function openEditForm(id){const e=emp(id);if(!e)return;editing=id;" in INDEX
-    assert '"保存修改","saveEdit()"' in INDEX
-    # 入口仍同走资料页再进编辑：桌面顶栏「员工资料」DOM 按钮 +
-    # 手机 phDetailBtn 均经 openDrawer(e)→openEdit(e.id)（B 组契约
-    # 重锁），详情区修改资料直达 openEdit
+    # 资料页迁 profile island：宿主 openEdit/openDrawer 只开只读
+    # view，编辑按钮在 island 内切 edit 模式，保存经桥 onSave 回
+    # 宿主 saveProfile（不另造保存路径）。
+    assert 'window.openEdit=function(id){openProfile(id,"view")};' in INDEX
+    assert 'window.openDrawer=function(e){if(e)openProfile(e.id,"view")};' in INDEX
+    assert 'function openEditForm(id){openProfile(id,"edit")}' in INDEX
+    assert "mountProfileIsland(modal,{" in INDEX
+    assert "onSave:form=>saveProfile(emp(id)||e,form)," in INDEX
+    # island 内：view 编辑按钮唯一进表单入口，保存走 bridge.onSave
+    assert '<button type="button" className="btn-p" onClick={onEdit}>编辑</button>' in PROFILE
+    assert "const updated = await bridge.onSave(buildForm(data, f));" in PROFILE
+    assert '"保存修改"' in PROFILE
+    # 入口仍同走资料页：桌面顶栏「员工资料」DOM 按钮 + 手机
+    # mobile-island chip 经桥 onProfile，均真开 openDrawer。
     assert 'b.textContent="员工资料"' in INDEX
     assert "b.onclick=()=>openDrawer(e)" in INDEX
-    assert ('$("#phDetailBtn").onclick=()=>{if(e)openDrawer(e);'
+    assert ('onProfile:()=>{const e=emp(sel);if(e)openDrawer(e);'
             'else toast("先创建第一位员工")}') in INDEX
-    assert "window.openDrawer=function(e){if(e)window.openEdit(e.id)}" in INDEX
-    assert '<button onclick="openEdit(\'${e.id}\')">修改资料</button>' in INDEX
+    mobile = (ROOT / "frontend/src/workbench/mobile-island.tsx").read_text(
+        encoding="utf-8")
+    assert 'onClick={() => bridge.onProfile()}>员工资料</button>' in mobile
     # 旧抽屉编辑标记不得回潮成第二编辑入口
     assert 'data-bc="edit"' not in INDEX
     assert "openEdit(drawerEmp.id)" not in INDEX

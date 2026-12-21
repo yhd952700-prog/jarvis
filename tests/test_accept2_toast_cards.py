@@ -54,7 +54,14 @@ def test_clickable_cards_press_and_focus():
     assert ".comp .screen:focus-visible{outline:2px solid var(--focus-ring)" in SRC
     assert "button:focus-visible" in SRC and "[tabindex]:focus-visible" in SRC
     # comp screen 键盘可达（Enter/空格 toggle 展开），非假可点
-    assert 'class="screen" tabindex="0" role="button" aria-label="展开或收起电脑区"' in SRC
+    # 电脑区 screen 迁 computer island（JSX 形态等强断言）
+    from pathlib import Path as _P
+    _comp = (_P(__file__).resolve().parents[1] /
+             "frontend/src/workbench/computer-island.tsx").read_text(
+                 encoding="utf-8")
+    assert ('<div className="screen" tabIndex={0} role="button" '
+            'aria-label="展开或收起电脑区"') in _comp
+    assert 'ev.key === "Enter" || ev.key === " "' in _comp
     assert "button:disabled{cursor:not-allowed}" in SRC
 
 

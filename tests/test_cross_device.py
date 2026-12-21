@@ -384,7 +384,11 @@ def test_pairing_management_ui_wired(desktop):
     # 经同源 /ui2/assets/ 真服务取回与 index 合并断言。
     chunk = desktop.get("/ui2/assets/host-settings.js")
     assert chunk.status_code == 200
-    r_text = r.text + chunk.text
+    # 配对渲染随 settings island 迁 secondary chunk，数据仍在
+    # host-settings：两 chunk 都经真服务取回合并断言。
+    secondary = desktop.get("/ui2/assets/secondary-islands.js")
+    assert secondary.status_code == 200
+    r_text = r.text + chunk.text + secondary.text
     for hook in ('"设备"', "暂无已配对设备",
                  '"生成配对码"', "opsSnapshot",
                  "A.createPairingCode()", "配对码已生成，只显示这一次",
