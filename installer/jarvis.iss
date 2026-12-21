@@ -307,20 +307,24 @@ Root: HKCU; Subkey: "Environment"; ValueType: string; ValueName: "JARVIS_UPGRADE
 ; 首启向导已由 jarvis_desktop.py 在拉起网关前完成（没有账号不会硬启动）。
 ; Jarvis.bat 只保留为 --console 排障入口，不作为快捷方式目标。
 ; 三处入口统一引用安装目录里的 jarvis.ico。
+; 快捷方式元数据三面一致（第九十批 C）：每条 [Icons] 链都带
+; WorkingDir/IconFilename/Comment，同 zip PS1 建链（NSI 面走
+; PS1 -SkipCopy 收尾同集）；此前使用说明/许可证/证书工具链
+; 缺图标显通用图标、桌面/卸载链无提示文字，与另两面不一致。
 Name: "{group}\{#AppName}"; Filename: "{app}\runtime\pythonw.exe"; Parameters: """{app}\scripts\jarvis_desktop.py"" app"; WorkingDir: "{app}"; IconFilename: "{app}\assets\jarvis.ico"; Comment: "启动贾维斯（关窗后驻留托盘，服务继续运行）"
-Name: "{group}\使用说明"; Filename: "{app}\START-HERE.txt"
+Name: "{group}\使用说明"; Filename: "{app}\START-HERE.txt"; WorkingDir: "{app}"; IconFilename: "{app}\assets\jarvis.ico"; Comment: "首次使用说明"
 ; 离线合规入口：不联网也能看许可证全文与声明。打开程序根目录——licenses\、
 ; THIRD-PARTY-NOTICES.txt、sbom-cyclonedx.json 与 LICENSE 都在这一层。
-Name: "{group}\许可证与合规材料（离线）"; Filename: "{sys}\explorer.exe"; Parameters: """{app}"""; Comment: "断网查看 licenses\（19 项全文）、THIRD-PARTY-NOTICES.txt、sbom-cyclonedx.json 与 LICENSE"
+Name: "{group}\许可证与合规材料（离线）"; Filename: "{sys}\explorer.exe"; Parameters: """{app}"""; WorkingDir: "{app}"; IconFilename: "{app}\assets\jarvis.ico"; Comment: "断网查看 licenses\（19 项全文）、THIRD-PARTY-NOTICES.txt、sbom-cyclonedx.json 与 LICENSE"
 ; 离线诊断入口：不启动网关也能出包，服务起不来时用户可直接双击。
 Name: "{group}\收集诊断信息（离线）"; Filename: "{app}\scripts\collect_diagnostics.bat"; WorkingDir: "{app}"; IconFilename: "{app}\assets\jarvis.ico"; Comment: "服务未启动也能采集脱敏诊断包到桌面"
 ; 手机访问：0.1.2 不提供 8090 配对中继（/__relay/pair 无失败限速，6 位码在
 ; 10 分钟有效期内可被穷举），因此不再安装任何手机访问快捷方式。手机端本版
 ; 只走桌面壳里的「允许手机访问」开关（直连 0.0.0.0，登录自带 5 次/300 秒锁定）。
-Name: "{group}\测试证书工具（安装信任）"; Filename: "{app}\signing\信任签名证书.cmd"; WorkingDir: "{app}\signing"; Comment: "内部验证版自签名证书：查看指纹并确认后导入当前用户存储"
-Name: "{group}\测试证书工具（移除信任）"; Filename: "{app}\signing\移除测试证书.cmd"; WorkingDir: "{app}\signing"; Comment: "只移除测试证书工具自己装入的证书，不动此前已存在的同一证书"
-Name: "{group}\卸载 {#AppName}"; Filename: "{uninstallexe}"; IconFilename: "{app}\assets\jarvis.ico"
-Name: "{autodesktop}\{#AppName}"; Filename: "{app}\runtime\pythonw.exe"; Parameters: """{app}\scripts\jarvis_desktop.py"" app"; WorkingDir: "{app}"; IconFilename: "{app}\assets\jarvis.ico"; Tasks: desktopicon
+Name: "{group}\测试证书工具（安装信任）"; Filename: "{app}\signing\信任签名证书.cmd"; WorkingDir: "{app}\signing"; IconFilename: "{app}\assets\jarvis.ico"; Comment: "内部验证版自签名证书：查看指纹并确认后导入当前用户存储"
+Name: "{group}\测试证书工具（移除信任）"; Filename: "{app}\signing\移除测试证书.cmd"; WorkingDir: "{app}\signing"; IconFilename: "{app}\assets\jarvis.ico"; Comment: "只移除测试证书工具自己装入的证书，不动此前已存在的同一证书"
+Name: "{group}\卸载 {#AppName}"; Filename: "{uninstallexe}"; WorkingDir: "{app}"; IconFilename: "{app}\assets\jarvis.ico"; Comment: "卸载贾维斯"
+Name: "{autodesktop}\{#AppName}"; Filename: "{app}\runtime\pythonw.exe"; Parameters: """{app}\scripts\jarvis_desktop.py"" app"; WorkingDir: "{app}"; IconFilename: "{app}\assets\jarvis.ico"; Comment: "启动贾维斯（关窗后驻留托盘，服务继续运行）"; Tasks: desktopicon
 
 [Run]
 ; 证书政策（2026-12-15）：安装不导入任何信任存储、不静默写 Trusted Root。
