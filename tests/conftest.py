@@ -2033,3 +2033,23 @@ def _verification_verdict_ts_core(monkeypatch):
     client = contract.oneshot_client()
     monkeypatch.setattr(contract, "default_client", lambda: client)
     yield
+
+
+@pytest.fixture(autouse=True)
+def _roster_payload_ts_core(monkeypatch):
+    """Roster payload judgement sole authority is the TS core
+    (dual73 A): inject the explicit one-shot test transport so
+    roster tests judge through
+    sidecar/src/roster-payload.ts, never a Python copy.
+    Scoped to this core only; other cores keep their own
+    injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.roster_payload as contract
+
+    client = contract.oneshot_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield

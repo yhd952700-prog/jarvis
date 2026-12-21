@@ -1246,6 +1246,21 @@
       "sbom_component_name": "paperclip/dual-engine-verification-verdict",
       "type": "upstream_core_port",
       "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/ai/roster_payload.py Python judgement deleted (dashboard roster aggregation judgement (capability-registry kernel to display domain and layer phase to display band grouping with Python phase-number parsing incl. Unicode digit quirks; provider required-env catalogue, configured/is-mock/active-mock judgement and registered/configured counts; roster totals)); module is now an adapter over src/dual_engine/roster_payload.py (registry file/YAML, employee store, provider registry and env presence reads, provider instance and all rendering stay Python single truth; only typed facts -- public kernel/provider-type strings, registry phase text, env presence booleans, honesty-mode typed fact and counts -- cross IPC, never an employee name/id, a key value, a model name, a path or credential), sidecar unavailable fails closed (load_registry/provider_status/build raise), never a fabricated roster verdict",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-roster-payload",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares MIT, covered by repository root LICENSE (MIT); no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form after packages/shared/src/validators/*; JARVIS roster payload rules moved verbatim (80000-case differential parity vs deleted Python, 0 mismatches).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/roster-payload.ts (IPC roster.payload; Python adapter src/dual_engine/roster_payload.py + src/ai/roster_payload.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-roster-payload",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
     }
   ],
   "date": "2026-12-19",

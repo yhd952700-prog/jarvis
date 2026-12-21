@@ -1722,7 +1722,7 @@ International License and credited to NVIDIA where Settings lists it.
 ## Paperclip
 移植包：`src/integrations/paperclip/`
 
-#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `ebb36ebb1dcd53315ae876fa3da309b4`, 62850 bytes, verbatim)
+#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `2a6d2a7372e8b218236713df68a5f716`, 63443 bytes, verbatim)
 
 ````markdown
 # Third-party notices — Paperclip ports
@@ -2844,9 +2844,19 @@ SOFTWARE.
   space_id/verification_verdict_space_id cross-space claim
   refused); JARVIS verification verdict rules preserved verbatim
   (80000-case differential parity vs deleted Python, 0 mismatches).
+## Dual-engine seventy-third batch A: roster payload core (2026-12-20)
+- sidecar/src/roster-payload.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE). IPC roster.payload with
+  Space envelope guard (global_legacy bucket, payload
+  space_id/roster_payload_space_id cross-space claim
+  refused); JARVIS roster payload rules preserved verbatim
+  (80000-case differential parity vs deleted Python, 0 mismatches).
 ````
 
-#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `483b08771262219332ccb627343b02c5`, 121967 bytes, verbatim)
+#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `6393f040fa3fb774169cce55c7e472ba`, 124125 bytes, verbatim)
 
 ````json
 {
@@ -4271,6 +4281,29 @@ SOFTWARE.
         "src/ai/verification.py"
       ],
       "wiring_status": "wired default on: verification verdict"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, load_registry/provider_status/build raise, no fabricated roster verdict)",
+      "jarvis_path": "src/dual_engine/roster_payload.py",
+      "jarvis_paths": [
+        "src/dual_engine/roster_payload.py",
+        "sidecar/src/roster-payload.ts",
+        "src/ai/roster_payload.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine seventy-third batch A (2026-12-20): dashboard roster aggregation judgement (capability-registry kernel to display domain and layer phase to display band grouping with Python phase-number parsing incl. Unicode digit quirks; provider required-env catalogue, configured/is-mock/active-mock judgement and registered/configured counts; roster totals) true-ported to TypeScript sole authority sidecar/src/roster-payload.ts (IPC roster.payload, global_legacy Space envelope guard, fail-closed no fallback); Python src/ai/roster_payload.py judgement deleted, adapter only over src/dual_engine/roster_payload.py (registry file/YAML, employee store, provider registry and env presence reads, provider instance and all rendering stay Python single truth; only typed facts -- public kernel/provider-type strings, registry phase text, env presence booleans, honesty-mode typed fact and counts -- cross IPC, never an employee name/id, a key value, a model name, a path or credential). Validator judgement form after packages/shared/src/validators/*; JARVIS criteria preserved verbatim (80000-case differential parity vs deleted Python, 0 mismatches).",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/roster-payload.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/ai/roster_payload.py"
+      ],
+      "wiring_status": "wired default on: roster payload"
     }
   ],
   "note": "Per-module SBOM registration (source of truth for the ported-upstream components). Merged into the root CycloneDX SBOM docs/compliance/sbom-cyclonedx.json by scripts/generate_sbom.py (ported-components step reads this file); do not hand-edit the generated root inventory.",

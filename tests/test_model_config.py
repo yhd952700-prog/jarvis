@@ -401,10 +401,17 @@ class TestKeyEnvAliases:
         assert providers._resolve_provider_api_key("openai") == "[REDACTED]"
 
     def test_aliases_match_the_console_roster(self):
-        from src.ai.roster_payload import PROVIDER_KEY_ENVS
+        from src.dual_engine.roster_payload import (
+            GLOBAL_SPACE,
+            default_client,
+        )
+
+        provider_key_envs = default_client().call(
+            "provider_catalogue", GLOBAL_SPACE, {"types": []}
+        )["provider_key_envs"]
 
         for name in ("openai", "anthropic", "google", "moonshot", "deepseek"):
-            assert providers.PROVIDER_KEY_ALIASES[name] == PROVIDER_KEY_ENVS[name], (
+            assert providers.PROVIDER_KEY_ALIASES[name] == provider_key_envs[name], (
                 f"{name}: 后端读取的变量名必须与名册提示一致"
             )
 
