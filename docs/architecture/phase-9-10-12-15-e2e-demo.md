@@ -18,18 +18,16 @@ Organization (Phase 12)    建组织：预算 5000、两个部门、一条政策
              └─ World.observe 读回校验一致
 ```
 
-运行：
+运行：演示模块 `src/ai/e2e_demo.py` 与其测试 `tests/test_e2e_integration.py`
+已在后续清理中删除（2026-12-21 实查仓库内均不存在），本文只作历史
+集成缝记录保留，不再有可运行入口；不要按旧命令尝试运行。
 
-```bash
-.venv/Scripts/python.exe -m src.ai.e2e_demo
-```
-
-## 交付物
+## 交付物（历史，已删除）
 
 | 文件 | 作用 |
 |------|------|
-| `src/ai/e2e_demo.py` | `run_e2e_demo(output_dir=None, provider=None)` 场景函数 + `main()` 可运行入口 |
-| `tests/test_e2e_integration.py` | 2 用例：四层组合正确性 + 每次运行输出目录隔离 |
+| `src/ai/e2e_demo.py`（已删除） | `run_e2e_demo(output_dir=None, provider=None)` 场景函数 + `main()` 可运行入口 |
+| `tests/test_e2e_integration.py`（已删除） | 2 用例：四层组合正确性 + 每次运行输出目录隔离 |
 
 ## 暴露的集成缝（本轮诚实标注，非隐藏重写）
 
