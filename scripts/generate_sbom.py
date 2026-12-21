@@ -373,6 +373,13 @@ FRONTEND_COMPONENTS = (
      "cold start only; timeline/stagger/spring choreography)",
      "https://github.com/juliangarnier/anime",
      None),
+    ("three", "0.187.0", "MIT",
+     "pkg:npm/three@0.187.0",
+     "Frontend lazy 3D Living office chunk dependency "
+     "(ui2-workbench/assets/living-3d.js, dynamic import on "
+     "opening the 3D office secondary view only)",
+     "https://github.com/mrdoob/three.js",
+     None),
     ("@tsparticles/slim", "4.6.0", "MIT",
      "pkg:npm/%40tsparticles/slim@4.6.0",
      "Frontend lazy boot-animation chunk dependency "

@@ -8042,6 +8042,104 @@ window.JarvisLivingSpace={
  refresh:refreshSpace,
  perf:window.JarvisPerf||null
 };
+/* ===== 3D Living 办公室二级视图（Hughes 2026-12-21 批准室内版+
+   每空间全新办公室隔离/名字牌/颜色主题/按人数大小/总览点进）=====
+   懒加载 assets/living-3d.js（Three.js MIT+rogue 场景 MIT），只在
+   用户打开时加载；每空间独立挂载、切换先 dispose 全新办公室，
+   演员只来自该空间 companySnapshot 真实状态；关闭回 2D Living。 */
+(function(){
+ var PALETTE=["#4f7cff","#ff7a59","#2fbf71","#9b59d0","#f5a623","#00a8a8","#e84a7f","#5b8c5a"];
+ function themeOf(id){var h=0;for(var i=0;i<String(id).length;i++)h=(h*31+String(id).charCodeAt(i))>>>0;return PALETTE[h%PALETTE.length]}
+ function snapOf(c){
+  var s=companySnapshot(c),actors=[];
+  s.zones.forEach(function(z){z.actors.forEach(function(a){actors.push(a)})});
+  return{spaceId:c.id,spaceName:c.name,live:s.live,themeColor:themeOf(c.id),actors:actors};
+ }
+ var overlay=null,handle=null,curSpaceId=null,poll=null,mod=null;
+ function base(){var b=location.pathname.replace(/\/index\.html$/,"/");return b.slice(-1)==="/"?b:b+"/"}
+ function ensureOverlay(){
+  if(overlay)return overlay;
+  overlay=document.createElement("div");overlay.id="jcLiving3D";
+  overlay.setAttribute("role","dialog");overlay.setAttribute("aria-label","3D 办公室");
+  overlay.style.cssText="position:fixed;inset:0;z-index:9000;background:#0b1020;color:#fff;font-family:system-ui;display:none;flex-direction:column";
+  overlay.innerHTML='<div style="display:flex;gap:8px;align-items:center;padding:10px 12px;flex-wrap:wrap">'
+   +'<b id="jcL3Title">3D 办公室总览</b><span id="jcL3Status" role="status" style="opacity:.85;font-size:13px"></span>'
+   +'<span style="flex:1"></span>'
+   +'<button type="button" id="jcL3Back" style="display:none">返回总览</button>'
+   +'<button type="button" id="jcL3Cut" style="display:none">看整栋楼</button>'
+   +'<button type="button" id="jcL3Close">关闭 · 回 2D</button></div>'
+   +'<div id="jcL3Body" style="flex:1;position:relative;overflow:auto"></div>';
+  document.body.appendChild(overlay);
+  overlay.querySelector("#jcL3Close").onclick=close3D;
+  overlay.querySelector("#jcL3Back").onclick=showOverview;
+  overlay.querySelector("#jcL3Cut").onclick=function(){
+   if(handle){var cut=handle.toggleCutaway();this.textContent=cut?"看整栋楼":"看室内剖面"}};
+  return overlay;
+ }
+ function setStatus(t){var el=overlay&&overlay.querySelector("#jcL3Status");if(el)el.textContent=t}
+ function teardown(){
+  if(poll){clearInterval(poll);poll=null}
+  if(handle){try{handle.dispose()}catch(e){}handle=null}
+  curSpaceId=null;
+ }
+ function showOverview(){
+  teardown();ensureOverlay();overlay.style.display="flex";
+  overlay.querySelector("#jcL3Title").textContent="3D 办公室总览";
+  overlay.querySelector("#jcL3Back").style.display="none";
+  overlay.querySelector("#jcL3Cut").style.display="none";
+  var body=overlay.querySelector("#jcL3Body");
+  if(!companies.length){body.innerHTML='<p style="padding:20px">还没有空间。先创建一个空间，这里会出现它的专属办公室。</p>';setStatus("");return}
+  setStatus("共 "+companies.length+" 间办公室，点一间进去");
+  body.innerHTML='<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:14px;padding:16px">'
+   +companies.map(function(c){
+     var n=membersOf(c).length,size=n<=4?"小办公室":n<=10?"中办公室":"大办公室";
+     return '<button type="button" data-space="'+c.id+'" style="text-align:left;border:0;border-radius:16px;padding:18px;cursor:pointer;color:#fff;background:linear-gradient(135deg,'+themeOf(c.id)+',#1b2340)">'
+      +'<div style="font-size:20px;font-weight:700">'+c.name+'</div>'
+      +'<div style="opacity:.9;margin-top:6px">'+size+' · 员工 '+n+' 人</div>'
+      +'<div style="opacity:.75;margin-top:2px;font-size:13px">点击进入这间办公室</div></button>'}).join("")
+   +"</div>";
+  body.querySelectorAll("[data-space]").forEach(function(b){
+   b.onclick=function(){enterSpace(b.getAttribute("data-space"))}});
+ }
+ function enterSpace(id){
+  var c=companies.find(function(x){return x.id===id});if(!c)return;
+  teardown();ensureOverlay();overlay.style.display="flex";
+  overlay.querySelector("#jcL3Title").textContent=c.name+" · 3D 办公室";
+  overlay.querySelector("#jcL3Back").style.display="";
+  var cutBtn=overlay.querySelector("#jcL3Cut");cutBtn.style.display="";cutBtn.textContent="看整栋楼";
+  var body=overlay.querySelector("#jcL3Body");body.innerHTML="";body.style.overflow="hidden";
+  setStatus("正在打开 "+c.name+" 的办公室…");
+  curSpaceId=id;
+  var load=mod?Promise.resolve(mod):import(base()+"assets/living-3d.js").then(function(m){mod=m;return m});
+  load.then(function(m){
+   if(curSpaceId!==id)return;
+   return m.mountLiving3D({container:body,assetBase:base()+"assets/living3d/",
+    snapshot:snapOf(c),
+    onStatus:setStatus,
+    onSelect:function(a){setStatus(a.name+" · "+a.state+(a.bubble?" · "+a.bubble:""))}});
+  }).then(function(h){
+   if(curSpaceId!==id){if(h)h.dispose();return}
+   handle=h;
+   poll=setInterval(function(){
+    var cc=companies.find(function(x){return x.id===curSpaceId});
+    if(cc&&handle)handle.update(snapOf(cc));
+   },1500);
+  }).catch(function(e){setStatus("3D 办公室打开失败，已保留 2D 视图："+(e&&e.message||e))});
+ }
+ function close3D(){teardown();if(overlay)overlay.style.display="none"}
+ window.jcOpenLiving3D=showOverview;
+ /* 入口按钮：空间页可见时显示，不改三区定版形态 */
+ var btn=document.createElement("button");btn.type="button";btn.id="jcLiving3DBtn";
+ btn.textContent="3D 办公室总览";
+ btn.style.cssText="position:fixed;right:16px;bottom:16px;z-index:8000;display:none;border:0;border-radius:999px;padding:10px 16px;background:#4f7cff;color:#fff;font-weight:600;cursor:pointer;box-shadow:0 4px 16px rgba(0,0,0,.3)";
+ btn.onclick=showOverview;document.body.appendChild(btn);
+ setInterval(function(){
+  var vs=document.getElementById("view-space"),ps=document.getElementById("ph-space");
+  var on=(vs&&vs.classList.contains("on"))||(ps&&ps.classList.contains("on"));
+  btn.style.display=on?"":"none";
+ },600);
+})();
+
 /* 模块6 Living live 接线:快照对齐+SSE增量,断线按 OpenClaw 退避
    策略重连(800ms×1.7 上限15s+1.2抖动带,快照到达即重置退避;
    不可恢复鉴权/配置错误暂停,不无限锤后端),重连带 since_seq

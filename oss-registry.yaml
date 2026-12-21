@@ -3490,6 +3490,13 @@ non_python_components:
     shipped: true
     source: https://github.com/tsparticles/tsparticles
     evidence: 前端懒 chunk 依赖（开机动画粒子唯一引擎，2026-12-20 Hughes 批准第四版装入）；frontend/package.json 实测 4.6.0；全文 docs/compliance/licenses/TsParticles-MIT.txt。
+  - name: three
+    version: 0.187.0
+    license: MIT
+    category: frontend
+    shipped: true
+    source: https://github.com/mrdoob/three.js
+    evidence: 前端懒 chunk 依赖（3D Living 办公室二级视图唯一渲染引擎+官方 addons，2026-12-21 Hughes 批准室内版装入）；frontend/package.json 实测 0.187.0；全文 docs/compliance/licenses/ThreeJs-MIT.txt。场景资产 rogue-dev-studio/virtual-3d-agents-office（MIT，上游 kantor-rpg MIT、PolyHaven CC0）登记 ui2-clean/assets/living3d/LICENSE+NOTICE-kantor-rpg.txt。Kenney CC0 官网下载 403 未取到不打包不明镜像；Colyseus 评估不采用（第二同步权威）。
   # ---------------- be-add2 分片 C（2026-12-20） ----------------
   - name: tantivy
     import_name: tantivy

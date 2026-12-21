@@ -37,6 +37,7 @@
     "react-markdown": "10.1.0",
     "read-excel-file": "^9.3.30",
     "remark-gfm": "4.0.1",
+    "three": "^0.187.0",
     "uplot": "1.6.32",
     "uqr": "^0.1.3"
   },
@@ -45,6 +46,7 @@
     "@types/papaparse": "^5.5.3",
     "@types/react": "^18.3.12",
     "@types/react-dom": "^18.3.1",
+    "@types/three": "^0.187.0",
     "@vitejs/plugin-react": "^4.3.3",
     "esbuild": "0.21.5",
     "typescript": "^5.6.3",
@@ -63,7 +65,7 @@
   "private": true,
   "scripts": {
     "build:file-preview": "vite build --config vite.file-preview.config.ts",
-    "build:islands": "vite build --config vite.islands.config.ts && node scripts/inject-islands.mjs && vite build --config vite.xterm.config.ts && vite build --config vite.org-flow.config.ts && vite build --config vite.logviewer.config.ts && vite build --config vite.richtext.config.ts && vite build --config vite.assist.config.ts && vite build --config vite.en-dict.config.ts && vite build --config vite.pinyin.config.ts && vite build --config vite.secondary.config.ts && vite build --config vite.calendar.config.ts && vite build --config vite.boot.config.ts",
+    "build:islands": "vite build --config vite.islands.config.ts && node scripts/inject-islands.mjs && vite build --config vite.xterm.config.ts && vite build --config vite.org-flow.config.ts && vite build --config vite.logviewer.config.ts && vite build --config vite.richtext.config.ts && vite build --config vite.assist.config.ts && vite build --config vite.en-dict.config.ts && vite build --config vite.pinyin.config.ts && vite build --config vite.secondary.config.ts && vite build --config vite.calendar.config.ts && vite build --config vite.boot.config.ts && vite build --config vite.living3d.config.ts",
     "build:assist": "vite build --config vite.assist.config.ts",
     "build:logviewer": "vite build --config vite.logviewer.config.ts",
     "build:monaco": "node scripts/clean-monaco-assets.mjs && vite build --config vite.monaco.config.ts && node scripts/minify-monaco-assets.mjs",
@@ -78,7 +80,8 @@
     "build:pinyin": "vite build --config vite.pinyin.config.ts",
     "build:secondary": "vite build --config vite.secondary.config.ts",
     "build:calendar": "vite build --config vite.calendar.config.ts",
-    "build:boot": "vite build --config vite.boot.config.ts"
+    "build:boot": "vite build --config vite.boot.config.ts",
+    "build:living3d": "vite build --config vite.living3d.config.ts"
   },
   "type": "module",
   "version": "2.0.2"

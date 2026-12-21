@@ -1,0 +1,265 @@
+// 3D Living Workspace secondary view (Hughes approved interior
+// direction 2026-12-21). Mature OSS only: Three.js 0.187.0 (MIT)
+// + official addons OrbitControls/GLTFLoader/RoomEnvironment/Sky;
+// scene core ported from rogue-dev-studio/virtual-3d-agents-office
+// (MIT, upstream kantor-rpg MIT, PolyHaven CC0) two-floor shell +
+// furniture GLB + world.json layout, assets in assets/living3d/.
+// Office = Space: actors are the current Space members from the
+// host snapshot (real backend state via avatar SSE -> lsApplyState
+// -> companySnapshot); this chunk never invents state, movement
+// happens only when a real state change maps to another zone and
+// carries its purpose label. Mascots are the host 14定版 avatar
+// srcs (2.5D billboards, originals unchanged). Lazy-loaded only
+// when the user opens the 3D view; closing disposes everything
+// and returns to the 2D Living stage (never a runtime dependency).
+// Colyseus evaluated and NOT adopted: single-user local workbench
+// already has one event authority (avatar SSE + live-updates);
+// a Colyseus room server would be a second sync authority.
+// Trigger to revisit: multi-user shared presence.
+import * as THREE from "three";
+import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
+import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
+import { Sky } from "three/addons/objects/Sky.js";
+
+export interface Living3DActor {
+  id: string; name: string; state: string; avatarSrc: string;
+  bubble?: string; collaborating?: boolean;
+}
+export interface Living3DSnapshot {
+  spaceId: string; spaceName: string; live: boolean;
+  themeColor: string; actors: Living3DActor[];
+}
+export interface Living3DOptions {
+  container: HTMLElement;
+  assetBase: string; // e.g. "assets/living3d/"
+  snapshot: Living3DSnapshot;
+  onSelect?: (actor: Living3DActor) => void;
+  onStatus?: (text: string) => void;
+}
+export interface Living3DHandle {
+  update(snap: Living3DSnapshot): void;
+  toggleCutaway(): boolean;
+  dispose(): void;
+}
+
+// Real state -> zone (purpose). No state change, no movement.
+const ZONE: Record<string, { slot: string; purpose: string }> = {
+  working: { slot: "desk", purpose: "工位工作" },
+  tool_running: { slot: "desk", purpose: "工具运行" },
+  thinking: { slot: "read", purpose: "思考规划" },
+  planning: { slot: "read", purpose: "思考规划" },
+  listening: { slot: "chat", purpose: "聆听" },
+  awaiting_approval: { slot: "meet", purpose: "等你批准" },
+  waiting_for_input: { slot: "meet", purpose: "等你输入" },
+  blocked: { slot: "meet", purpose: "阻塞待处理" },
+  error: { slot: "meet", purpose: "出错待处理" },
+  completed: { slot: "gallery", purpose: "成果区" },
+  idle: { slot: "rest", purpose: "休息待命" },
+  paused: { slot: "rest", purpose: "已暂停" },
+  offline: { slot: "rest", purpose: "离线" },
+};
+
+interface Slot { pos: [number, number]; activity: string; room: string; floor: string }
+interface Fixture { type: string; pos: [number, number]; rot?: number; floor: string }
+
+export async function mountLiving3D(opts: Living3DOptions): Promise<Living3DHandle> {
+  const { container, assetBase } = opts;
+  const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches
+    || document.body.classList.contains("reduce-motion");
+  const renderer = new THREE.WebGLRenderer({ antialias: true });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  renderer.shadowMap.enabled = true;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 0.8;
+  container.appendChild(renderer.domElement);
+  const scene = new THREE.Scene();
+  // Per-space fresh office: whole scene lives in one root group so
+  // office size scales by headcount and dispose drops everything;
+  // switching Space remounts a brand-new office (isolation).
+  const root = new THREE.Group(); scene.add(root);
+  const headcount = opts.snapshot.actors.length;
+  const officeScale = headcount <= 4 ? 0.85 : headcount <= 10 ? 1 : 1.2;
+  root.scale.setScalar(officeScale);
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+  const sky = new Sky(); sky.scale.setScalar(400);
+  (sky.material as THREE.ShaderMaterial).uniforms.sunPosition.value.set(40, 60, 30);
+  scene.add(sky);
+  const portrait = container.clientWidth < container.clientHeight;
+  const cam = new THREE.PerspectiveCamera(portrait ? 68 : 50, 1, 0.1, 500);
+  cam.position.set(16, portrait ? 52 : 30, portrait ? 34 : 17);
+  const ctl = new OrbitControls(cam, renderer.domElement);
+  ctl.target.set(16, 0, -12); ctl.maxPolarAngle = 1.45;
+  ctl.minDistance = 6; ctl.maxDistance = 110; ctl.enableDamping = true;
+  const sun = new THREE.DirectionalLight(0xffffff, 2);
+  sun.position.set(20, 30, 10); sun.castShadow = true; scene.add(sun);
+  scene.add(new THREE.HemisphereLight(0xffffff, 0x8a7a5f, 0.5));
+  const resize = () => {
+    const w = container.clientWidth || 1, h = container.clientHeight || 1;
+    renderer.setSize(w, h); cam.aspect = w / h; cam.updateProjectionMatrix();
+  };
+  resize();
+  const ro = new ResizeObserver(resize); ro.observe(container);
+
+  const loader = new GLTFLoader();
+  const world = await (await fetch(assetBase + "world/world.json")).json();
+  const cutaway: [THREE.Object3D, boolean][] = [];
+  let cut = true;
+  for (const f of ["building-L1", "building-L2"]) {
+    const g = await loader.loadAsync(assetBase + "building/" + f + ".glb");
+    root.add(g.scene);
+    g.scene.traverse((o) => {
+      const mesh = o as THREE.Mesh;
+      if (!mesh.isMesh) return;
+      const k = (o.userData.kantor_kind as string) || "";
+      if (f === "building-L2" || ["roof", "fascia", "lintel", "opening", "window", "window_frame", "door_leaf"].includes(k)) {
+        cutaway.push([o, false]); o.visible = false;
+      } else if (k === "wall") { cutaway.push([o, true]); o.scale.y = 0.3; }
+    });
+  }
+  const cache = new Map<string, THREE.Object3D | null>();
+  const floor2: THREE.Object3D[] = [];
+  let placed = 0;
+  // Parallel furniture-type loads (mobile first-open latency).
+  const types = [...new Set((world.fixtures as Fixture[]).map((f) => f.type))];
+  await Promise.all(types.map(async (t) => {
+    try { cache.set(t, (await loader.loadAsync(assetBase + "furniture/" + t + ".glb")).scene); }
+    catch { cache.set(t, null); }
+  }));
+  for (const fx of world.fixtures as Fixture[]) {
+    const tpl = cache.get(fx.type); if (!tpl) continue;
+    const o = tpl.clone(true);
+    o.position.set(fx.pos[0], fx.floor === "L2" ? 4 : 0, -fx.pos[1]);
+    o.rotation.y = THREE.MathUtils.degToRad(fx.rot || 0);
+    o.visible = fx.floor !== "L2";
+    if (fx.floor === "L2") floor2.push(o);
+    root.add(o); placed++;
+  }
+  // Space theme colour + nameplate (名字牌) at the office front.
+  const theme = new THREE.Color(opts.snapshot.themeColor || "#4f7cff");
+  (scene.children.find((c) => (c as THREE.HemisphereLight).isHemisphereLight) as THREE.HemisphereLight)
+    .color.copy(theme).lerp(new THREE.Color(0xffffff), 0.75);
+  const plate = document.createElement("canvas"); plate.width = 1024; plate.height = 192;
+  const px = plate.getContext("2d")!;
+  px.fillStyle = opts.snapshot.themeColor || "#4f7cff";
+  px.beginPath(); px.roundRect(6, 6, 1012, 180, 36); px.fill();
+  px.fillStyle = "#ffffff"; px.textAlign = "center"; px.textBaseline = "middle";
+  px.font = "bold 84px system-ui, sans-serif";
+  px.fillText(opts.snapshot.spaceName, 512, 100, 960);
+  const plateTex = new THREE.CanvasTexture(plate);
+  plateTex.colorSpace = THREE.SRGBColorSpace;
+  const plateSprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: plateTex, transparent: true }));
+  plateSprite.scale.set(9, 1.69, 1); plateSprite.position.set(16, 5.2, 1.5);
+  plateSprite.renderOrder = 11; root.add(plateSprite);
+  const slots = (world.activitySlots as Slot[]).filter((s) => s.floor === "L1");
+  const bySlot = (kind: string) => {
+    if (kind === "meet") return slots.filter((s) => s.room === "L1-MEET");
+    if (kind === "gallery") return slots.filter((s) => s.room === "L1-GALLERY");
+    return slots.filter((s) => s.activity === kind);
+  };
+  const zoneSlots: Record<string, Slot[]> = {};
+  for (const k of ["desk", "read", "chat", "meet", "gallery", "rest"]) {
+    zoneSlots[k] = bySlot(k).length ? bySlot(k) : bySlot("desk");
+  }
+
+  interface Agent { actor: Living3DActor; sprite: THREE.Sprite; target: THREE.Vector3 | null; zone: string }
+  const agents = new Map<string, Agent>();
+  const texLoader = new THREE.TextureLoader();
+  const slotPos = (zone: string, idx: number) => {
+    const list = zoneSlots[zone] || zoneSlots.desk;
+    const s = list[idx % list.length];
+    return new THREE.Vector3(s.pos[0], 1.25, -s.pos[1]);
+  };
+  const applySnapshot = (snap: Living3DSnapshot, first: boolean) => {
+    const seen = new Set<string>();
+    snap.actors.forEach((actor, i) => {
+      seen.add(actor.id);
+      const zone = actor.collaborating ? "meet" : (ZONE[actor.state]?.slot || "rest");
+      const purpose = actor.collaborating ? "协作中" : (ZONE[actor.state]?.purpose || actor.state);
+      let a = agents.get(actor.id);
+      if (!a) {
+        const tex = texLoader.load(actor.avatarSrc);
+        tex.colorSpace = THREE.SRGBColorSpace;
+        const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true }));
+        sprite.scale.set(1.5, 1.5, 1); sprite.renderOrder = 10;
+        sprite.position.copy(slotPos(zone, i));
+        sprite.userData.actorId = actor.id;
+        root.add(sprite);
+        a = { actor, sprite, target: null, zone };
+        agents.set(actor.id, a);
+      }
+      const moved = a.zone !== zone;
+      a.actor = actor; a.zone = zone;
+      if (moved && !first) {
+        a.target = slotPos(zone, i);
+        if (reduced) { a.sprite.position.copy(a.target); a.target = null; }
+        opts.onStatus?.(actor.name + " " + actor.state + " → " + purpose);
+      }
+      (a.sprite.material as THREE.SpriteMaterial).opacity =
+        actor.state === "offline" ? 0.45 : 1;
+    });
+    for (const [id, a] of agents) {
+      if (!seen.has(id)) { root.remove(a.sprite); agents.delete(id); }
+    }
+    opts.onStatus?.((snap.live ? "后端真实事件" : "演示状态（本机）")
+      + " · " + snap.spaceName + " · 员工 " + snap.actors.length
+      + " · 家具 " + placed + " 件");
+  };
+  applySnapshot(opts.snapshot, true);
+
+  const ray = new THREE.Raycaster(), mouse = new THREE.Vector2();
+  const onClick = (e: MouseEvent) => {
+    const r = renderer.domElement.getBoundingClientRect();
+    mouse.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
+    ray.setFromCamera(mouse, cam);
+    const hit = ray.intersectObjects([...agents.values()].map((a) => a.sprite))[0];
+    if (hit) {
+      const a = agents.get(hit.object.userData.actorId as string);
+      if (a) opts.onSelect?.(a.actor);
+    }
+  };
+  renderer.domElement.addEventListener("click", onClick);
+  let disposed = false;
+  renderer.setAnimationLoop(() => {
+    if (disposed) return;
+    ctl.update();
+    for (const a of agents.values()) {
+      if (a.target) {
+        a.sprite.position.lerp(a.target, 0.03);
+        if (a.sprite.position.distanceTo(a.target) < 0.05) a.target = null;
+      }
+    }
+    renderer.render(scene, cam);
+  });
+  return {
+    update: (snap) => applySnapshot(snap, false),
+    toggleCutaway: () => {
+      cut = !cut;
+      for (const [o, wasWall] of cutaway) {
+        o.visible = true; o.scale.y = cut && wasWall ? 0.3 : 1;
+        if (cut && !wasWall) o.visible = false;
+      }
+      for (const o of floor2) o.visible = !cut;
+      cam.position.set(16, cut ? (portrait ? 52 : 30) : 26, cut ? (portrait ? 34 : 17) : 34);
+      ctl.target.set(16, cut ? 0 : 2, -12);
+      return cut;
+    },
+    dispose: () => {
+      disposed = true;
+      renderer.setAnimationLoop(null);
+      ro.disconnect();
+      renderer.domElement.removeEventListener("click", onClick);
+      ctl.dispose();
+      scene.traverse((o) => {
+        const mesh = o as THREE.Mesh;
+        if (mesh.geometry) mesh.geometry.dispose();
+        const m = (mesh as THREE.Sprite).material as THREE.Material | undefined;
+        if (m) { (m as THREE.SpriteMaterial).map?.dispose(); m.dispose(); }
+      });
+      pmrem.dispose();
+      renderer.dispose();
+      renderer.domElement.remove();
+    },
+  };
+}

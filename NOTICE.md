@@ -407,3 +407,13 @@ open-source line B shard A, 2026-12-20). Used unmodified as an
 installed package with zero runtime dependencies; license text ships
 with the package and is inventoried in
 compliance/LICENSE-INVENTORY.md and docs/compliance/sbom-cyclonedx.json.
+
+Three.js (MIT License, Copyright (c) 2010-2026 three.js authors):
+`three` 0.187.0 (npm dependency of `frontend/`) builds the lazy
+3D Living office chunk `ui2-clean/assets/living-3d.js` (synced to
+`ui2-workbench/assets/`), dynamic-imported same-origin only when
+the user opens the 3D office secondary view. Scene assets under
+`assets/living3d/` are ported from
+rogue-dev-studio/virtual-3d-agents-office (MIT; upstream
+kantor-rpg MIT, PolyHaven CC0), licences in that directory.
+Full text: `docs/compliance/licenses/ThreeJs-MIT.txt`.
