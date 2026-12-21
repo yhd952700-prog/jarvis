@@ -694,6 +694,13 @@ Section "Jarvis 程序文件" SecMain
   ; 换面覆盖同目录同步回填（63C 同段），zip 面无卸载器不
   ; 新建入口，三面同一联系方式（公司邮箱 + WhatsApp）。
   WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis" "Contact" "info@liuhaoglobal.com · WhatsApp +852 9871 8421"
+  ; 支持电话登记（第八十四批 C，同 ISS 面 AppSupportPhone
+  ; 声明）：83C 补 Contact 后，三面卸载登记仍都不写
+  ; HelpTelephone，应用和功能支持信息里支持电话一栏空白。
+  ; 旧登记由 PS1/ISS 换面覆盖同目录同步回填（63C 同段），
+  ; zip 面无卸载器不新建入口，三面同一支持电话（明示
+  ; WhatsApp，不冒充语音电话）。
+  WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis" "HelpTelephone" "WhatsApp +852 9871 8421"
   WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis" "InstallLocation" "$INSTDIR"
   ; 大小/日期登记（第七十五批 C，同 ISS 面 Inno 自动写的
   ; EstimatedSize/InstallDate）：手写登记此前两值皆无，应用和

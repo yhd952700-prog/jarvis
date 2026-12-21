@@ -2932,3 +2932,49 @@ def test_uninstall_entry_contact_all_faces() -> None:
         "ProgramFallback", 1)[0]
     assert post.count(f"'Contact', '{contact}'") >= 3, (
         "ISS 覆盖旧登记未回填 Contact（NSI 项与两蜂巢 _is1 项）")
+
+
+def test_uninstall_entry_help_telephone_all_faces() -> None:
+    """Eighty-fourth C: 83C added the Contact value (mailbox and
+    WhatsApp number), yet no face wrote the standard
+    HelpTelephone value on its uninstall entry -- Apps &
+    Features / Programs and Features support information showed
+    no support phone for the same product however it was
+    installed, and the 63C cross-face sync never backfilled it
+    either.  ISS must declare AppSupportPhone (Inno writes
+    HelpTelephone on its own _is1 entry), NSI must register
+    HelpTelephone itself, and the PS1 and ISS same-dir syncs
+    must backfill it on pre-existing same-dir entries of both
+    faces -- never creating another face's entry.  The zip face
+    owns no entry; its overlay path is the PS1 backfill.  One
+    support phone everywhere: the company WhatsApp number,
+    labelled as WhatsApp rather than a voice line.
+    """
+    phone = "WhatsApp +852 9871 8421"
+    bs = chr(92)
+    uninstall_key = (
+        f"Software{bs}Microsoft{bs}Windows{bs}CurrentVersion"
+        f"{bs}Uninstall{bs}Jarvis"
+    )
+    # ISS declares the support phone so Inno writes HelpTelephone.
+    assert f"AppSupportPhone={phone}" in ISS, (
+        "ISS 未声明 AppSupportPhone，_is1 登记无支持电话")
+    # NSI registers HelpTelephone on its own entry.
+    assert (
+        f'WriteRegStr HKLM "{uninstall_key}" "HelpTelephone" "{phone}"'
+    ) in NSI, "NSI 卸载登记未写 HelpTelephone，支持信息无支持电话"
+    # PS1 backfills HelpTelephone inside the same-dir sync for
+    # the NSI entry and the ISS _is1 entries, same number.
+    sync = PS1.split("# 跨面卸载项版本同步", 1)[1].split(
+        "# 升级环境下发", 1)[0]
+    assert sync.count('-Name "HelpTelephone"') == 2, (
+        "PS1 覆盖旧登记未回填 HelpTelephone（NSI 项与 _is1 项）")
+    assert sync.count(f'-Value "{phone}"') == 2, (
+        "PS1 回填支持电话与三面统一号码不一致")
+    # ISS backfills HelpTelephone in its same-dir sync: the NSI
+    # entry plus both _is1 hives (the hive Inno did not write
+    # this run would otherwise keep the missing value).
+    post = ISS.split("procedure CurStepChanged", 1)[1].split(
+        "ProgramFallback", 1)[0]
+    assert post.count(f"'HelpTelephone', '{phone}'") >= 3, (
+        "ISS 覆盖旧登记未回填 HelpTelephone（NSI 项与两蜂巢 _is1 项）")
