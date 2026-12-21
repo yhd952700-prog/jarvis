@@ -1688,54 +1688,46 @@ jobs:
           echo "AUDIT_DB_PATH=$RUNNER_TEMP/jarvis-audit/audit.db" >> "$GITHUB_ENV"
           mkdir -p "$RUNNER_TEMP/jarvis-audit"
 
-      - name: Seed ephemeral demo credential + human identity
-        # Zero-account entry means the audit no longer logs in through a
-        # form; this seed + the login curl below still verify the identity
-        # registry / auth API fail-closed chain against the REAL gateway.
-        # Seeds are written to $RUNNER_TEMP (never committed) using the
-        # public demo secret; the seed script self-verifies a real login.
+      # Single-user product (legacy batch1+2): register/login routes are
+      # deleted, loopback local-session is the load-bearing entry. No
+      # demo credential is seeded; the gateway must provision the local
+      # owner itself, refuse unauthenticated callers, and keep the
+      # deleted login surface deleted (CI run 50856932287 demo login).
+      - name: Start gateway (loopback only — serves built SPA + auth API)
         env:
-          # With the fail-closed registry (HC-11 / U6) an unauthenticated row is
-          # refused, so without this key the seeded CEO would be silently
-          # dropped and the real login below would 401. It is a throwaway CI
-          # value: nothing outside this job is protected by it.
+          # Fail-closed registry (HC-11 / U6): without this key rows are
+          # refused at load. Throwaway CI value, protects nothing else.
           JARVIS_HUMAN_IDENTITIES_INTEGRITY_KEY: ci-ephemeral-integrity-key
           JARVIS_HUMAN_IDENTITIES_FILE: ${{ runner.temp }}/jarvis/human_identities.json
           JARVIS_AUTH_SECRETS_FILE: ${{ runner.temp }}/jarvis/ci_auth_secrets.json
         run: |
           mkdir -p "${{ runner.temp }}/jarvis"
-          python scripts/register_human_identity.py \
-            --principal ceo \
-            --display-name "CEO" \
-            --password "Boss-Console-Demo-2026" \
-            --file "${{ runner.temp }}/jarvis/human_identities.json" \
-            --secrets-file "${{ runner.temp }}/jarvis/ci_auth_secrets.json"
-
-      - name: Start gateway (loopback only — serves built SPA + auth API)
-        env:
-          JARVIS_HUMAN_IDENTITIES_INTEGRITY_KEY: ci-ephemeral-integrity-key
-          JARVIS_HUMAN_IDENTITIES_FILE: ${{ runner.temp }}/jarvis/human_identities.json
-          JARVIS_AUTH_SECRETS_FILE: ${{ runner.temp }}/jarvis/ci_auth_secrets.json
-        run: |
           python -m uvicorn src.gateway.main:app --host 127.0.0.1 --port 8099 --log-level warning &
           echo $! > /tmp/gw.pid
           for i in $(seq 1 90); do
             if curl -fsS http://127.0.0.1:8099/v1/health >/dev/null 2>&1; then break; fi
             sleep 1
           done
-          if ! curl -fsS -X POST http://127.0.0.1:8099/v1/auth/login \
+          fail() { echo "::error ::$1"; kill "$(cat /tmp/gw.pid)" 2>/dev/null || true; exit 1; }
+          # Unauthenticated business surface still refuses.
+          code=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8099/v1/workbench/bots)
+          [ "$code" = "401" ] || fail "unauthenticated bots expected 401, got $code"
+          # Deleted login surface stays deleted.
+          code=$(curl -s -o /dev/null -w '%{http_code}' -X POST http://127.0.0.1:8099/v1/auth/login \
                 -H "Content-Type: application/json" \
-                -d '{"principal":"ceo","secret":"Boss-Console-Demo-2026","client":"web"}' >/dev/null 2>&1; then
-            echo "::error ::gateway did not come up / demo login failed"
-            kill "$(cat /tmp/gw.pid)" 2>/dev/null || true
-            exit 1
-          fi
+                -d '{"principal":"ceo","secret":"whatever","client":"web"}')
+          [ "$code" = "404" ] || fail "deleted login expected 404, got $code"
+          # Loopback local-session provisions the owner and issues a token.
+          body=$(curl -fsS -X POST http://127.0.0.1:8099/v1/auth/local-session \
+                -H "Content-Type: application/json" \
+                -H "Origin: http://127.0.0.1:8099" \
+                -d '{"client":"web"}') || fail "local-session failed"
+          echo "$body" | grep -Eq '"auth_method": ?"local"' || fail "local-session auth_method not local: $body"
+          echo "$body" | grep -q '"access_token"' || fail "local-session issued no token"
 
       - name: Run readability audit (fails on WCAG-AA violation)
         env:
           JARVIS_AUDIT_BASE: http://127.0.0.1:8099/
-          JARVIS_AUDIT_PRINCIPAL: ceo
-          JARVIS_AUDIT_SECRET: Boss-Console-Demo-2026
           JARVIS_AUDIT_CDP_PORT: "9344"
           JARVIS_AUDIT_BROWSER: ${{ steps.chromium.outputs.path }}
           JARVIS_AUDIT_OUT: /tmp/audit-out
