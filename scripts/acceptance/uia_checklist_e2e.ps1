@@ -61,8 +61,29 @@ if (-not $window) {
         (New-Object System.Windows.Automation.PropertyCondition(
             [System.Windows.Automation.AutomationElement]::ControlTypeProperty,
             [System.Windows.Automation.ControlType]::Document)))
+    Start-Sleep -Milliseconds 1500
     $edit = $window.FindFirst(
         [System.Windows.Automation.TreeScope]::Descendants, $editCond)
+    if (-not $edit) {
+        # Newer Notepad exposes the editor outside the control view's
+        # Edit/Document types; fall back to any descendant carrying a
+        # writable ValuePattern, and record the types actually seen.
+        $all = $window.FindAll(
+            [System.Windows.Automation.TreeScope]::Descendants,
+            [System.Windows.Automation.Condition]::TrueCondition)
+        $seen = @{}
+        foreach ($el in $all) {
+            $seen[$el.Current.ControlType.ProgrammaticName] = $true
+            $candidateVp = $null
+            if ($el.TryGetCurrentPattern(
+                    [System.Windows.Automation.ValuePattern]::Pattern,
+                    [ref]$candidateVp) -and -not $candidateVp.Current.IsReadOnly) {
+                $edit = $el
+                break
+            }
+        }
+        $notes += "descendant types: $($seen.Keys -join ',')"
+    }
     if (-not $edit) {
         Record "editable_descendant" $false "no Edit/Document descendant in window tree"
         Record "chinese_text_roundtrip" $false "no editable element"

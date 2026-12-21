@@ -51,7 +51,12 @@ test("symlink inside an allowed root cannot smuggle a blocked target", () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "jarvis-vuln2-"));
   try {
     const link = path.join(dir, "link");
-    fs.symlinkSync("/etc", link);
+    // Windows: /etc is not a blocked path there; junction to the
+    // system dir is the equivalent smuggle target.
+    const target = process.platform === "win32"
+      ? (process.env.SystemRoot ?? "C:\\Windows")
+      : "/etc";
+    fs.symlinkSync(target, link, "junction");
     assert.equal(
       refusal({ binds: [`${link}:/data`], allowedSourceRoots: [dir], homeDir: HOME }),
       "bind_blocked",

@@ -168,6 +168,21 @@ function getBlockedReasonForSourcePath(
 
 function getBlockedHostPaths(homeDir?: string): string[] {
   const blocked = new Set(BLOCKED_HOST_PATHS.map(normalizeSandboxHostPath));
+  // JARVIS Windows-first addition: system dirs are the /etc analogue.
+  // Derived from the live environment so a non-C: system drive is
+  // covered, plus the conventional C: locations as a floor.
+  for (const candidate of [
+    process.env.SystemRoot,
+    process.env.ProgramFiles,
+    process.env["ProgramFiles(x86)"],
+    process.env.ProgramData,
+    "C:/Windows",
+    "C:/Program Files",
+    "C:/Program Files (x86)",
+    "C:/ProgramData",
+  ]) {
+    if (candidate) blocked.add(normalizeSandboxHostPath(candidate));
+  }
   for (const home of getBlockedHomeRoots(homeDir)) {
     for (const suffix of BLOCKED_HOME_SUBPATHS) {
       blocked.add(normalizeSandboxHostPath(path.posix.join(home, suffix)));
