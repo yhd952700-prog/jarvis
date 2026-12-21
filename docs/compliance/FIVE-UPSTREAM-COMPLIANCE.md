@@ -1756,7 +1756,7 @@ International License and credited to NVIDIA where Settings lists it.
 ## Paperclip
 移植包：`src/integrations/paperclip/`
 
-#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `814c7a8075cd71dfd8f594494f672ad1`, 88645 bytes, verbatim)
+#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `ec2ddef7ebe8d86d982b9afc041491b4`, 90292 bytes, verbatim)
 
 ````markdown
 # Third-party notices — Paperclip ports
@@ -3328,9 +3328,38 @@ SOFTWARE.
   （RuntimeError，G10/finalize 拒绝，不编造通过）
   （80000 例差分对拍 0 不一致）。
   许可证文本：src/integrations/paperclip/LICENSE.txt。
+## Dual-engine ninety-fifth batch A: subtitle segments core (2026-12-21)
+- sidecar/src/subtitle-segments.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE). IPC voice.subtitle_segments with
+  global_legacy envelope guard (payload
+  space_id/subtitle_segments_space_id cross-space claim
+  refused); JARVIS subtitle-segments criteria preserved
+  verbatim (80000-case differential parity vs deleted Python, 0
+  mismatches).
++ Paperclip dual-engine subtitle segments — MIT，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，validator 判定形移植于
+  sidecar/src/subtitle-segments.ts（上游
+  packages/shared/src/validators/*，
+  上游源码未检出未复制，packages/shared package.json
+  license=MIT，根 LICENSE MIT，无 enterprise/ee 路径）；
+  字幕段清洗判定（空文本段先跳过不验时间、字段转换错误序、
+  0 <= start < end、(start, end) 稳定排序含 Python 元组/NaN 序、
+  说话人标签号、毫秒 round 半偶含 NaN/inf 失败形）
+  自 Python voice/subtitles.py 移入本核
+  （Python 适配 src/dual_engine/subtitle_segments.py，
+  段提取、字幕文本、pysubs2 序列化与文案留
+  Python，仅 typed facts 进 IPC，字幕文本不进；
+  global_legacy 信封），
+  Python 判定已删、核心不可用 fail-closed
+  （RuntimeError，字幕导出拒绝，不编造字幕）
+  （80000 例差分对拍 0 不一致）。
+  许可证文本：src/integrations/paperclip/LICENSE.txt。
 ````
 
-#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `6586db126e937000806d4005efbfe140`, 164449 bytes, verbatim)
+#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `3b6111de72a0fa7adcb4a3c5039c1143`, 166428 bytes, verbatim)
 
 ````json
 {
@@ -5215,6 +5244,29 @@ SOFTWARE.
         "src/selfmod/evidence.py"
       ],
       "wiring_status": "wired default on: self-evolution evidence validation judgement"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed with RuntimeError)",
+      "jarvis_path": "src/dual_engine/subtitle_segments.py",
+      "jarvis_paths": [
+        "src/dual_engine/subtitle_segments.py",
+        "sidecar/src/subtitle-segments.ts",
+        "src/voice/subtitles.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine ninety-fifth batch A (2026-12-21): subtitle segment cleaning judgement (empty-text skip before time validation, field conversion error order, 0 <= start < end validity, stable (start, end) sort with Python tuple/NaN order, speaker label number, millisecond round-half-even with NaN/infinity failure shapes) true-ported to TypeScript sole authority sidecar/src/subtitle-segments.ts (IPC voice.subtitle_segments, global_legacy envelope guard, fail-closed no fallback); Python src/voice/subtitles.py judgement deleted, adapter only over src/dual_engine/subtitle_segments.py (segment extraction, subtitle text, pysubs2 serialization and message texts stay Python single truth; only typed facts -- text presence, time values with nan/inf kinds, conversion-error markers, speaker integer -- cross IPC, never subtitle text). Validator judgement form after packages/shared/src/validators/*; JARVIS criteria preserved verbatim (80000-case differential parity vs deleted Python, 0 mismatches).",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/subtitle-segments.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/voice/subtitles.py"
+      ],
+      "wiring_status": "wired default on: subtitle segment cleaning judgement"
     }
   ],
   "note": "Per-module SBOM registration (source of truth for the ported-upstream components). Merged into the root CycloneDX SBOM docs/compliance/sbom-cyclonedx.json by scripts/generate_sbom.py (ported-components step reads this file); do not hand-edit the generated root inventory.",

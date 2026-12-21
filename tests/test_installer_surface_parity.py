@@ -3545,3 +3545,78 @@ def test_start_menu_single_location_cross_face_overlay() -> None:
     assert '!include "WordFunc.nsh"' in NSI, (
         "NSI 用 ${WordFind} 却未 include WordFunc.nsh，"
         "裸 makensis 编不过")
+
+
+def test_uninstall_data_delete_offer_all_faces() -> None:
+    """Ninety-fifth C: uninstall data-deletion offer parity.
+    BEFORE-INSTALL promises every face asks once whether to
+    also delete the data directory (default No, two explicit
+    confirmations, silent keeps data).  Only the ISS face
+    kept that promise: the NSI uninstaller silently kept the
+    data with no offer at all, so an NSI user who wanted a
+    clean removal (account DB, JWT/model keys, Key ciphertext)
+    had no supported path short of hunting the directory by
+    hand, and the zip manual-uninstall guidance never
+    mentioned the optional data deletion either.  The NSI
+    face must offer the same double-confirm deletion of the
+    owned data directory it already resolves for trace
+    cleanup, guarded so a tampered marker can never aim the
+    recursive delete at the install tree, a system root, or
+    a parent of either; silent uninstall keeps data."""
+    # Premise: ISS offers, default No, silent keeps.
+    assert "是否同时删除下面这些数据目录" in ISS
+    assert "MB_YESNO or MB_DEFBUTTON2" in ISS
+    assert "if UninstallSilent then" in ISS
+    before = (ROOT / "installer/assets/BEFORE-INSTALL.txt").read_text(
+        encoding="utf-8-sig")
+    assert "是否同时删除数据" in before
+    assert "连续两次确认" in before
+    # NSI: dedicated offer function with silent + ownership
+    # guards before any prompt or recursive delete.
+    assert "Function un.JarvisOfferDeleteData" in NSI, (
+        "NSI 卸载无删数据询问，与 ISS/BEFORE-INSTALL 承诺不一致")
+    offer = NSI[NSI.index("Function un.JarvisOfferDeleteData"):]
+    offer = offer[:offer.index("FunctionEnd")]
+    assert "${If} ${Silent}" in offer, "NSI 静默卸载必须保留数据、不询问"
+    assert offer.index("${If} ${Silent}") < offer.index("MessageBox")
+    # Guards: non-empty, longer than a drive root, exists,
+    # never the install tree or a system/user root, never a
+    # parent of the install tree (tampered marker defence).
+    for guard in (
+        '$JarvisDataDir == ""',
+        "$R0 <= 3",
+        '${FileExists} "$JarvisDataDir\\*.*"',
+        "$JarvisDataDir == $INSTDIR",
+        "$JarvisDataDir == $WINDIR",
+        "$JarvisDataDir == $PROFILE",
+        "$JarvisDataDir == $LOCALAPPDATA",
+    ):
+        assert guard in offer, guard
+        assert offer.index(guard) < offer.index("MessageBox"), guard
+    # Two confirmations, both defaulting to No, sensitive
+    # contents named like the ISS prompt; the recursive
+    # delete happens only after the second Yes.
+    assert offer.count("MB_YESNO|MB_ICONEXCLAMATION|MB_DEFBUTTON2") == 1
+    assert offer.count("MB_YESNO|MB_ICONSTOP|MB_DEFBUTTON2") == 1
+    assert "是否同时删除数据目录" in offer
+    assert "二次确认" in offer
+    assert "JWT 签名密钥" in offer
+    assert "模型 Key 密文" in offer
+    assert offer.count('RMDir /r "$JarvisDataDir"') == 1
+    assert (offer.index("二次确认")
+            < offer.index('RMDir /r "$JarvisDataDir"'))
+    # Wired into the uninstall section after the program tree
+    # is gone, reusing the owned data dir resolved by the
+    # trace cleanup (marker/registry read before tree delete).
+    uninst = NSI[NSI.index('Section "Uninstall"'):]
+    assert "Call un.JarvisCleanDataTraces" in uninst
+    assert "Call un.JarvisOfferDeleteData" in uninst, (
+        "NSI 卸载段未调用删数据询问")
+    assert (uninst.index('RMDir /r "$INSTDIR"')
+            < uninst.index("Call un.JarvisOfferDeleteData"))
+    # Zip face: manual guidance gains the same optional,
+    # double-confirmed data deletion as its final step.
+    assert "是否同时删除数据目录" in PS1, (
+        "zip 手动卸载指引未提可选删数据")
+    assert "连续两次确认" in PS1
+    assert "默认保留" in PS1

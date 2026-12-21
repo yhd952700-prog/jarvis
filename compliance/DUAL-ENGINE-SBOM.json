@@ -1579,6 +1579,21 @@
       "sbom_component_name": "paperclip/dual-engine-selfmod-evidence",
       "type": "upstream_core_port",
       "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/voice/subtitles.py Python judgement deleted (subtitle segment cleaning: empty-text skip before time validation, field conversion error order, 0 <= start < end validity, stable (start, end) sort with Python tuple/NaN order, speaker label number, millisecond round-half-even with NaN/infinity failure shapes); module is now an adapter over src/dual_engine/subtitle_segments.py (segment extraction, subtitle text, pysubs2 serialization and message texts stay Python single truth; only typed facts -- text presence, time values with nan/inf kinds, conversion-error markers, speaker integer -- cross IPC, never subtitle text; codes map back locally), sidecar unavailable fails closed with RuntimeError (subtitle export refuses, no fabricated output)",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-subtitle-segments",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form after packages/shared/src/validators/*; JARVIS subtitle-segments criteria moved verbatim (80000-case differential parity vs deleted Python, 0 mismatches).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/subtitle-segments.ts (IPC voice.subtitle_segments; Python adapter src/dual_engine/subtitle_segments.py + src/voice/subtitles.py shapes)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-subtitle-segments",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
     }
   ],
   "date": "2026-12-19",

@@ -1,9 +1,18 @@
-"""字幕段序列化唯一权威：pysubs2（MIT）出 SRT/VTT。
+"""字幕段序列化：清洗判定唯一权威在 TS 核心，序列化归 pysubs2。
 
 实时字幕段的共同货币是 :class:`src.voice.stt.TranscriptSegment`
-（真实段界，来自 faster-whisper）；本模块只做格式序列化，
-不估时间、不均分、不补段。说话人编号已知时以 ``[说话人N]``
-前缀进字幕文本，未知时不写——绝不猜说话人。
+（真实段界，来自 faster-whisper）；本模块只做段提取与格式
+序列化，不估时间、不均分、不补段。说话人编号已知时以
+``[说话人N]`` 前缀进字幕文本，未知时不写——绝不猜说话人。
+
+清洗判定（空文本段先跳过不验时间、字段转换错误序、
+0 <= start < end、(start, end) 稳定排序、说话人标签号、
+毫秒 round 半偶含 NaN/inf 失败形）已真移植到
+``sidecar/src/subtitle-segments.ts``（双引擎 95A），本模块只
+提取 typed facts（文本在位布尔、时间数值与 nan/inf 种类、
+转换错误标记、speaker 整数；字幕文本不进 IPC）并按回码
+本地回填旧文案/旧异常。核心不可用抛 RuntimeError
+fail-closed，绝不本地猜清洗结果、不编造字幕。
 
 pysubs2 缺失时抛 ``EngineUnavailableError``（503 人话），
 不回退手写 SRT 拼接——回退即第二权威。
@@ -11,7 +20,9 @@ pysubs2 缺失时抛 ``EngineUnavailableError``（503 人话），
 
 from __future__ import annotations
 
-from typing import Iterable, List
+import math
+from collections.abc import Iterable
+from typing import Any
 
 from src.common.engines import EngineUnavailableError
 from src.voice.stt import TranscriptSegment
@@ -31,41 +42,107 @@ def _require_pysubs2():
     return pysubs2
 
 
-def _clean_segments(segments: Iterable[TranscriptSegment]) -> List[TranscriptSegment]:
-    cleaned: List[TranscriptSegment] = []
-    for seg in segments or []:
-        text = str(getattr(seg, "text", "") or "").strip()
-        if not text:
-            continue
-        start = float(getattr(seg, "start", 0.0) or 0.0)
-        end = float(getattr(seg, "end", 0.0) or 0.0)
-        if start < 0 or end <= start:
-            raise ValueError(
-                f"字幕段时间不合法（start={start}, end={end}），"
-                "必须 0 <= start < end。"
-            )
+def _time_fact(value: float) -> dict[str, Any]:
+    if math.isnan(value):
+        return {"kind": "nan"}
+    if math.isinf(value):
+        return {"kind": "pos_inf" if value > 0 else "neg_inf"}
+    return {"kind": "finite", "value": value}
+
+
+def _clean_rows(segments: Iterable[TranscriptSegment]) -> list[dict[str, Any]]:
+    """提取 typed facts 交 TS 核心判定，回清洗后行（本地回填）。"""
+    facts: list[dict[str, Any]] = []
+    local: list[dict[str, Any]] = []
+    for index, seg in enumerate(segments or []):
+        fact: dict[str, Any] = {"index": index}
+        entry: dict[str, Any] = {"errors": {}}
+        try:
+            text = str(getattr(seg, "text", "") or "").strip()
+        except Exception as exc:  # noqa: BLE001 - 回码后本地复现旧异常
+            fact["text_error"] = True
+            entry["errors"]["text"] = exc
+            text = ""
+        fact["text_present"] = bool(text)
+        entry["text"] = text
+        for field in ("start", "end"):
+            try:
+                value = float(getattr(seg, field, 0.0) or 0.0)
+            except Exception as exc:  # noqa: BLE001
+                fact[f"{field}_error"] = True
+                entry["errors"][field] = exc
+                value = 0.0
+            entry[field] = value
+            tf = _time_fact(value)
+            fact[f"{field}_kind"] = tf["kind"]
+            if "value" in tf:
+                fact[field] = tf["value"]
         speaker = getattr(seg, "speaker", None)
-        cleaned.append(
-            TranscriptSegment(
-                start=start, end=end, text=text,
-                speaker=int(speaker) if speaker is not None else None,
-            )
+        if speaker is None:
+            fact["speaker_present"] = False
+        else:
+            fact["speaker_present"] = True
+            try:
+                fact["speaker"] = int(speaker)
+            except Exception as exc:  # noqa: BLE001
+                fact["speaker_error"] = True
+                entry["errors"]["speaker"] = exc
+        facts.append(fact)
+        local.append(entry)
+
+    from src.dual_engine import subtitle_segments as _core
+
+    try:
+        verdict = _core.default_client().call(
+            "clean",
+            _core.envelope_space_id(None),
+            {"segments": facts},
         )
-    cleaned.sort(key=lambda s: (s.start, s.end))
-    return cleaned
+    except Exception as exc:  # noqa: BLE001 - 核心不可用 fail-closed
+        raise RuntimeError(
+            f"subtitle segments core unavailable: {exc}") from exc
+    if not isinstance(verdict, dict):
+        raise RuntimeError("subtitle segments core unavailable: bad verdict")
+    code = verdict.get("code")
+    if code is not None:
+        entry = local[int(verdict.get("index") or 0)]
+        if code == "field_error":
+            raise entry["errors"][str(verdict.get("field"))]
+        if code == "invalid_time":
+            raise ValueError(
+                f"字幕段时间不合法（start={entry['start']}, "
+                f"end={entry['end']}），必须 0 <= start < end。"
+            )
+        if code == "ms_nan":
+            raise ValueError("cannot convert float NaN to integer")
+        if code == "ms_overflow":
+            raise OverflowError(
+                "cannot convert float infinity to integer")
+        raise RuntimeError(
+            f"subtitle segments core unavailable: unknown code {code}")
+    rows = []
+    for row in verdict.get("rows") or []:
+        entry = local[int(row["index"])]
+        rows.append({
+            "text": entry["text"],
+            "start_ms": int(row["start_ms"]),
+            "end_ms": int(row["end_ms"]),
+            "speaker_label": row.get("speaker_label"),
+        })
+    return rows
 
 
 def _to_ssa(segments: Iterable[TranscriptSegment]):
     pysubs2 = _require_pysubs2()
     subs = pysubs2.SSAFile()
-    for seg in _clean_segments(segments):
-        text = seg.text
-        if seg.speaker is not None:
-            text = f"[说话人{seg.speaker + 1}] {text}"
+    for row in _clean_rows(segments):
+        text = row["text"]
+        if row["speaker_label"] is not None:
+            text = f"[说话人{row['speaker_label']}] {text}"
         subs.append(
             pysubs2.SSAEvent(
-                start=int(round(seg.start * 1000)),
-                end=int(round(seg.end * 1000)),
+                start=row["start_ms"],
+                end=row["end_ms"],
                 text=text,
             )
         )

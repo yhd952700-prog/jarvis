@@ -26,7 +26,7 @@ import sys
 import threading
 import time
 from collections import deque
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from enum import StrEnum
 from pathlib import Path
@@ -266,6 +266,13 @@ class _Child:
     # startup failure quotes only its own child's output, never a
     # previous child's residual lines from the shared deque.
     diagnostic_seq: int = 0
+    # Stdout/stderr pump threads (95B): registered in the aux
+    # ledger like the handshake/verify threads, with the handles
+    # kept here so stop/spawn-containment can join them boundedly
+    # before landing clean -- a pump blocked on a pipe an
+    # uncaptured descendant still holds is the only surface that
+    # knows something lives.
+    pump_threads: tuple[threading.Thread, ...] = ()
 
 
 class SidecarSupervisor:
@@ -405,7 +412,13 @@ class SidecarSupervisor:
         # reset/forget could drop the supervisor over it.
         # Self-removing on finish (89B); a thread registered
         # but not yet started counts as standing, as in the
-        # _run_bounded cap check.
+        # _run_bounded cap check. The stdout/stderr pump
+        # threads stand here too (95B): a setsid descendant
+        # capture missed inherits the pipe write ends, so
+        # after the child dies both pumps stay blocked in
+        # readline holding the dead child while the orphan
+        # itself stands in no registry -- the pumps are the
+        # only surface that still knows something lives.
         self._aux_threads: list[threading.Thread] = []
         # Shared verify+spawn deadline for the in-flight start
         # (None outside it; monitor respawn gets a fresh spawn
@@ -749,7 +762,10 @@ class SidecarSupervisor:
             # but not yet started (ident None) is standing, as
             # in the _run_bounded cap check; the abandoned
             # spawn-handshake / verify-reader threads stand in
-            # _aux_threads on the same terms.
+            # _aux_threads on the same terms, as do the
+            # stdout/stderr pumps (95B) -- a pump blocked on a
+            # pipe an uncaptured descendant holds is the only
+            # surface that knows the orphan lives.
             abandoned_alive = any(
                 thread.is_alive() or thread.ident is None
                 for _child, thread in self._abandoned_calls) or any(
@@ -1738,6 +1754,7 @@ class SidecarSupervisor:
                 self._maybe_start_cleanup_monitor(
                     generation, preserve_failed=False)
             else:
+                self._join_pump_threads((child,))
                 self._set_state(SupervisorState.STOPPED)
             raise SidecarError(
                 ErrorCode.SIDECAR_UNAVAILABLE,
@@ -1762,6 +1779,7 @@ class SidecarSupervisor:
                 self._maybe_start_cleanup_monitor(
                     generation, preserve_failed=False)
             else:
+                self._join_pump_threads((child,))
                 self.cold_start_ms = None
                 self._node_version = None
                 with self._lock:
@@ -1811,6 +1829,8 @@ class SidecarSupervisor:
             # honest FAILED instead.
             self._monitor = None
             killed = self._kill_child(child)
+            if killed:
+                self._join_pump_threads((child,))
             with self._lock:
                 self._last_error = (
                     f"sidecar monitor failed to start: {exc}"
@@ -2012,6 +2032,15 @@ class SidecarSupervisor:
                     "stop; manual restart required")[:300]
             self._set_state(SupervisorState.FAILED)
             return
+        # Pumps join boundedly before any clean landing (95B):
+        # a dead child's pipes EOF at once, but a pump still
+        # blocked after the bound is reading a pipe an
+        # uncaptured descendant holds -- landing STOPPED over
+        # it reported fully-stopped clean beside the live
+        # orphan. Still-alive pumps take the honest FAILED
+        # landing below with the child retained.
+        pumps_ok = self._join_pump_threads(
+            (child, spawning, *survivors))
         with self._lock:
             # Survivors standing now, group-aware (81B): the
             # snapshot above can miss one the monitor appended
@@ -2023,7 +2052,8 @@ class SidecarSupervisor:
             retained = [
                 c for c in self._survivors
                 if self._process_group_alive(c.proc)]
-        if not (shutdown_ok and spawning_ok and survivors_ok) \
+        if not (shutdown_ok and spawning_ok and survivors_ok
+                and pumps_ok) \
                 or retained:
             # A child survived SIGKILL (unkillable/D-state): honest
             # FAILED with the manual-restart surface, survivor kept
@@ -2050,7 +2080,16 @@ class SidecarSupervisor:
                     c for c in self._survivors
                     if c is not survivor
                     and self._process_group_alive(c.proc)]
+                # Pump-only failure (95B): every process sweep
+                # read clean, so "did not die" would be the
+                # wrong cause -- the pipes are still held.
                 self._last_error = (
+                    f"sidecar child pid={survivor.proc.pid} pipes "
+                    "still held after stop (pump threads alive); "
+                    "manual restart required"
+                    if not pumps_ok and shutdown_ok and spawning_ok
+                    and survivors_ok and not retained
+                    else
                     f"sidecar child pid={survivor.proc.pid} did not "
                     "die after kill; manual restart required")[:300]
             self._set_state(SupervisorState.FAILED)
@@ -3441,6 +3480,49 @@ class SidecarSupervisor:
             raise
         return thread
 
+    @staticmethod
+    def _pump_threads_alive(
+            children: Iterable[_Child | None]) -> bool:
+        """Any pump of these children still standing (95B):
+        alive, or registered but not yet started (94B terms)."""
+        seen: set[int] = set()
+        for child in children:
+            if child is None or id(child) in seen:
+                continue
+            seen.add(id(child))
+            if any(thread.is_alive() or thread.ident is None
+                   for thread in child.pump_threads):
+                return True
+        return False
+
+    def _join_pump_threads(
+            self, children: Iterable[_Child | None],
+            timeout_s: float = 1.0) -> bool:
+        """Bounded join of the children's pumps (95B); True
+        when every pump finished. A dead child's pipes EOF
+        and its pumps exit at once, so the normal stop /
+        containment landing pays nothing; a pump still alive
+        at the bound is blocked on a pipe some descendant
+        still holds and the caller must not land clean over
+        it. Never joins the current thread or an unstarted
+        one (join before start raises)."""
+        children = list(children)
+        deadline = time.monotonic() + timeout_s
+        seen: set[int] = set()
+        for child in children:
+            if child is None or id(child) in seen:
+                continue
+            seen.add(id(child))
+            for thread in child.pump_threads:
+                if thread is threading.current_thread() \
+                        or thread.ident is None:
+                    continue
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    break
+                thread.join(timeout=remaining)
+        return not self._pump_threads_alive(children)
+
     def _verify_node(self) -> None:
         # A failed re-verify must not leave the previous child's
         # version standing in status as if it were current.
@@ -3690,18 +3772,20 @@ class SidecarSupervisor:
             # start failure after Popen used to leak the live
             # child outside supervision, invisible in status
             # (pid=None, orphaned=[]) with _spawning_child stale.
-            threading.Thread(
-                target=self._pump_stdout,
-                args=(child, ready_queue),
-                name="dual-engine-sidecar-stdout",
-                daemon=True,
-            ).start()
-            threading.Thread(
-                target=self._pump_stderr,
-                args=(child,),
-                name="dual-engine-sidecar-stderr",
-                daemon=True,
-            ).start()
+            # Pumps register in the aux ledger (95B, 94B twin):
+            # untracked, a pump blocked on a pipe an uncaptured
+            # setsid descendant holds read fully-stopped clean
+            # over the live orphan. Handles land on the child
+            # as each pump starts so containment/stop can join
+            # them boundedly before landing clean.
+            child.pump_threads = (self._start_aux_thread(
+                "dual-engine-sidecar-stdout",
+                lambda: self._pump_stdout(child, ready_queue)),)
+            child.pump_threads = (
+                *child.pump_threads,
+                self._start_aux_thread(
+                    "dual-engine-sidecar-stderr",
+                    lambda: self._pump_stderr(child)))
             assert proc.stdin is not None
             # Token travels only over this pipe: not argv, not env, not disk.
             proc.stdin.write(
@@ -3821,7 +3905,14 @@ class SidecarSupervisor:
                 )
             return child
         except BaseException:
-            if not self._kill_child(child):
+            if self._kill_child(child):
+                # Pumps EOF-exit once the pipes close (95B):
+                # join boundedly so the FAILED landing that
+                # follows does not race a still-exiting pump
+                # in is_fully_stopped. A pump outliving the
+                # bound stands in the aux ledger, honest.
+                self._join_pump_threads((child,))
+            else:
                 # Spawn failed and the child survived the kill:
                 # keep it reported (installed when no live child
                 # stands, else a tracked survivor) so no later
@@ -4411,6 +4502,16 @@ class SidecarSupervisor:
                         self._reap_blocked_survivor(child)
                         continue
                     # Every survivor is gone.
+                    if cleanup and self._pump_threads_alive(
+                            (child, *survivors)):
+                        # Pumps still blocked on a held pipe
+                        # (95B): the process sweep is clean but
+                        # something still holds the child's
+                        # pipes -- keep owning the cleanup
+                        # landing until EOF, never land STOPPED
+                        # over the live pipe holder.
+                        self._stop_event.wait(0.05)
+                        continue
                     if cleanup:
                         with self._lock:
                             if generation != self._generation:
