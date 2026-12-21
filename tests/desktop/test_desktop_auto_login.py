@@ -282,12 +282,11 @@ def test_session_bootstrap_js_carries_session() -> None:
 
 
 def test_auth_hook_covers_login_and_logout() -> None:
+    # login/self-register 路由已删（批2），不再断言钩子覆盖它们；
+    # 登出钩子（signed_out + logout）保留。
     script = native_window.auth_hook_js()
-    assert "remember_login" in script
     assert "signed_out" in script
-    assert "/v1/auth/login" in script
     assert "/v1/auth/logout" in script
-    assert "/v1/accounts/self-register" in script
 
 
 def test_clear_session_js_removes_keys() -> None:

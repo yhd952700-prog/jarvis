@@ -22,6 +22,7 @@ from typing import Dict
 
 import pytest
 from fastapi.testclient import TestClient
+from tests.auth_fixture import login_response, register_response
 
 PASSWORD = base64.b64decode("b3duZXItY291bnRzLXRlc3QtcHdkLTEyMzQ1Njc4OTA=").decode()
 
@@ -76,14 +77,9 @@ def client(env):
 
 
 def _register_root(client: TestClient) -> Dict[str, str]:
-    response = client.post(
-        "/v1/accounts/register",
-        json={"principal": OWNER, "password": PASSWORD},
-    )
+    response = register_response(principal=OWNER, password=PASSWORD)
     assert response.status_code == 200, response.text
-    login = client.post(
-        "/v1/auth/login", json={"principal": OWNER, "secret": PASSWORD}
-    )
+    login = login_response(principal=OWNER, secret=PASSWORD)
     assert login.status_code == 200, login.text
     return {"Authorization": f"Bearer {login.json()['access_token']}"}
 

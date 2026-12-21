@@ -3070,17 +3070,6 @@ def get_app() -> FastAPI:
         )
 
     # ==================== Middleware =============
-    # 恢复码重置后一并关双重验证的窄钩子（任务 4(a)）：必须最先注册 = 最内层。
-    # 后注册的中间件在外层，GZip 在外层会把响应体压成 gzip，钩子就读不到原始
-    # JSON；最内层时下游直接就是路由，拿到的是恢复接口原样返回的 JSONResponse
-    # 字节。只认 POST /v1/accounts/recovery/reset + 200，其他请求零影响。
-    # 实现与"为什么不用其他路子"见 src/gateway/totp.py 的
-    # RecoveryTotpHookMiddleware；recovery_reset 本体在禁区 accounts.py 里，
-    # 钩子不碰它。
-    from .totp import install_recovery_totp_hook
-
-    install_recovery_totp_hook(app)
-
     # Rate limiting —— 覆盖配置里列出的高成本/写入面（默认 chat + goals）。
     # 必须比 CORS **先注册**：后注册的中间件在外层，这样 429 也会经过 CORS
     # 拿到跨域响应头，控制台才能读懂"限流了"而不是只看到 CORS 报错。
@@ -3711,13 +3700,11 @@ def get_app() -> FastAPI:
     _startup_mark("路由：workspace name 完成")
 
     # Knowledge base: canonical /v1/knowledge (unified with the rest of the
-    # gateway) plus a deprecated /knowledge alias for existing clients.
-    from src.api.routes.knowledge import (
-        legacy_router as knowledge_legacy_router,
-        router as knowledge_router,
-    )
+    # gateway). The deprecated /knowledge alias was removed 2026-12-21
+    # (legacy cleanup batch 1, Hughes ruling).
+    from src.api.routes.knowledge import router as knowledge_router
+
     app.include_router(knowledge_router, dependencies=[Depends(_require_human)])
-    app.include_router(knowledge_legacy_router, dependencies=[Depends(_require_human)])
 
     # 企业知识库：路由自带走令牌鉴权（require_viewer），这里不再套 _require_human。
     from .knowledge_enterprise import router as knowledge_enterprise_router
@@ -4112,13 +4099,6 @@ def get_app() -> FastAPI:
 
     app.include_router(a2b_router, dependencies=[Depends(_require_human)])
     _startup_mark("路由：a2b（第二批后端能力）完成")
-
-    # C-pet 桌宠设置（/v1/pet）：总开关 / 漫游 / 主动说话 / 动效，控制台
-    # 设置页与桌面桌宠窗口读同一份。端点内部都要人类登录（_require_human）。
-    from .pet import router as pet_router
-
-    app.include_router(pet_router, dependencies=[Depends(_require_human)])
-    _startup_mark("路由：pet（桌宠设置）完成")
 
     # A3s 补齐七件后端能力（/v1/a3s）：自定义第三方模型地址、群聊不漏秘密、
     # 说错能纠正、升级坏了自动回滚、主账号总上限、语音危险命令须屏幕确认、

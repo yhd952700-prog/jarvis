@@ -19,6 +19,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from src.workbench.store import WorkbenchStore, _reset_workbench_store
+from tests.auth_fixture import login_response, register_response
 
 PASSWORD = "shape-test-password"
 ALICE = ["alice"]
@@ -148,18 +149,13 @@ def _bearer(token: str) -> dict[str, str]:
 
 
 def _login(client: TestClient, principal: str) -> dict[str, str]:
-    response = client.post(
-        "/v1/auth/login", json={"principal": principal, "secret": PASSWORD}
-    )
+    response = login_response(principal=principal, secret=PASSWORD)
     assert response.status_code == 200, response.text
     return _bearer(response.json()["access_token"])
 
 
 def _register_root(client: TestClient, principal: str = "boss") -> dict[str, str]:
-    response = client.post(
-        "/v1/accounts/register",
-        json={"principal": principal, "password": PASSWORD},
-    )
+    response = register_response(principal=principal, password=PASSWORD)
     assert response.status_code == 200, response.text
     return _login(client, principal)
 

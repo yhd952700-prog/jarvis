@@ -15,6 +15,7 @@ import logging
 
 import pytest
 from fastapi.testclient import TestClient
+from tests.auth_fixture import login_response
 
 PASSPHRASE = "backup-passphrase-123"
 PASSWORD = "initpass123"
@@ -161,9 +162,7 @@ def test_export_rejects_non_loopback_then_allows_with_switch(env, monkeypatch, c
     monkeypatch.setattr(manager, "record_event", capture)
 
     with TestClient(get_app(), client=("203.0.113.9", 5555)) as client:
-        login = client.post(
-            "/v1/auth/login", json={"principal": "root1", "secret": PASSWORD}
-        )
+        login = login_response(principal="root1", secret=PASSWORD)
         assert login.status_code == 200, login.text
         headers = {"Authorization": f"Bearer {login.json()['access_token']}"}
 

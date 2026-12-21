@@ -18,6 +18,7 @@ from src.workbench.advanced_config import (
     validate_advanced_config,
 )
 from src.workbench.store import RegistryFieldError, WorkbenchStore, _reset_workbench_store
+from tests.auth_fixture import login_response, register_response
 
 PASSWORD = "g2-advanced-config-password-1"
 ALICE = ["alice"]
@@ -168,11 +169,9 @@ def client(env):
 
 
 def _headers(client):
-    r = client.post("/v1/accounts/register",
-                    json={"principal": "boss", "password": PASSWORD})
+    r = register_response(principal="boss", password=PASSWORD)
     assert r.status_code == 200, r.text
-    r = client.post("/v1/auth/login",
-                    json={"principal": "boss", "secret": PASSWORD})
+    r = login_response(principal="boss", secret=PASSWORD)
     assert r.status_code == 200, r.text
     return {"Authorization": f"Bearer {r.json()['access_token']}"}
 

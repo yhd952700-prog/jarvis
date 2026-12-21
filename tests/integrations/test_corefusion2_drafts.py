@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import pytest
 from fastapi.testclient import TestClient
+from tests.auth_fixture import activate_response, create_member_response, login_response, register_response
 
 PASSWORD = "corefusion2-drafts-pass-1"
 SKILL_MD = """---
@@ -67,11 +68,9 @@ def client(tmp_path, monkeypatch):
 
 
 def _auth(client, principal="boss"):
-    r = client.post("/v1/accounts/register",
-                    json={"principal": principal, "password": PASSWORD})
+    r = register_response(principal=principal, password=PASSWORD)
     assert r.status_code == 200, r.text
-    r = client.post("/v1/auth/login",
-                    json={"principal": principal, "secret": PASSWORD})
+    r = login_response(principal=principal, secret=PASSWORD)
     assert r.status_code == 200, r.text
     return {"Authorization": f"Bearer {r.json()['access_token']}"}
 
@@ -204,16 +203,11 @@ def test_other_owner_404_and_patch_space_rejected(client):
     h = _auth(client)
     d = _draft(client, h)
     url = f"/v1/workbench/bots/creation-drafts/{d['draft_id']}"
-    created = client.post("/v1/accounts",
-                          json={"principal": "peer", "role": "manager"},
-                          headers=h)
+    created = create_member_response(principal="peer", role="manager")
     assert created.status_code == 200, created.text
-    act = client.post("/v1/accounts/activate", json={
-        "principal": "peer", "code": created.json()["activation_code"],
-        "password": PASSWORD})
+    act = activate_response(principal="peer", code=created.json()["activation_code"], password=PASSWORD)
     assert act.status_code == 200, act.text
-    r = client.post("/v1/auth/login",
-                    json={"principal": "peer", "secret": PASSWORD})
+    r = login_response(principal="peer", secret=PASSWORD)
     assert r.status_code == 200, r.text
     hp = {"Authorization": f"Bearer {r.json()['access_token']}"}
     assert client.patch(url, json={"skills": [_skill()]},

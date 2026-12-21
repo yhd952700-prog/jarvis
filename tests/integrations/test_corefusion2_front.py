@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import pytest
 from fastapi.testclient import TestClient
+from tests.auth_fixture import login_response, register_response
 
 PASSWORD = "corefusion2-test-pass-1"
 
@@ -43,11 +44,9 @@ def client(tmp_path, monkeypatch):
 
 
 def _auth(client, principal="boss"):
-    r = client.post("/v1/accounts/register",
-                    json={"principal": principal, "password": PASSWORD})
+    r = register_response(principal=principal, password=PASSWORD)
     assert r.status_code == 200, r.text
-    r = client.post("/v1/auth/login",
-                    json={"principal": principal, "secret": PASSWORD})
+    r = login_response(principal=principal, secret=PASSWORD)
     assert r.status_code == 200, r.text
     return {"Authorization": f"Bearer {r.json()['access_token']}"}
 

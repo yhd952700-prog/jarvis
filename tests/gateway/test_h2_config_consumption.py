@@ -6,6 +6,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from src.workbench.store import _reset_workbench_store
+from tests.auth_fixture import login_response, register_response
 
 OWNER = "boss"
 PASSWORD = "h2-config-consumption-1"
@@ -240,11 +241,9 @@ def client(env):
 
 
 def _headers(client):
-    r = client.post("/v1/accounts/register",
-                    json={"principal": OWNER, "password": PASSWORD})
+    r = register_response(principal=OWNER, password=PASSWORD)
     assert r.status_code == 200, r.text
-    r = client.post("/v1/auth/login",
-                    json={"principal": OWNER, "secret": PASSWORD})
+    r = login_response(principal=OWNER, secret=PASSWORD)
     assert r.status_code == 200, r.text
     return {"Authorization": f"Bearer {r.json()['access_token']}"}
 

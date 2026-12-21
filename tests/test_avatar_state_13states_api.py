@@ -18,6 +18,7 @@ from src.avatar_state_adapters import (
     reset_avatar_engine,
 )
 from src.workbench.store import _reset_workbench_store
+from tests.auth_fixture import login_response, register_response
 
 PASSWORD = "Avatar-State-Test-Password-123!"
 
@@ -50,15 +51,9 @@ def client(tmp_path, monkeypatch):
 
 
 def _headers_and_bot(client):
-    registered = client.post(
-        "/v1/accounts/register",
-        json={"principal": "boss", "password": PASSWORD},
-    )
+    registered = register_response(principal="boss", password=PASSWORD)
     assert registered.status_code == 200, registered.text
-    login = client.post(
-        "/v1/auth/login",
-        json={"principal": "boss", "secret": PASSWORD},
-    )
+    login = login_response(principal="boss", secret=PASSWORD)
     assert login.status_code == 200, login.text
     headers = {"Authorization": f"Bearer {login.json()['access_token']}"}
     created = client.post(

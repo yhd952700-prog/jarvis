@@ -11,6 +11,7 @@ import pytest
 from fastapi.testclient import TestClient
 from src.company_space import _reset_company_space_store
 from src.workbench.store import _reset_workbench_store
+from tests.auth_fixture import activate_response, create_member_response, login_response, register_response
 
 PASSWORD = "fullaudit-f3-test-123"
 CANARY = "CANARY-SECRET-F3-" + "x" * 24
@@ -53,14 +54,13 @@ def gw(tmp_path, monkeypatch):
 
 
 def _login(c, principal):
-    r = c.post("/v1/auth/login", json={"principal": principal, "secret": PASSWORD})
+    r = login_response(principal=principal, secret=PASSWORD)
     assert r.status_code == 200, r.text
     return {"Authorization": f"Bearer {r.json()['access_token']}"}
 
 
 def _setup(c):
-    r = c.post("/v1/accounts/register",
-               json={"principal": "boss", "password": PASSWORD})
+    r = register_response(principal="boss", password=PASSWORD)
     assert r.status_code == 200, r.text
     h = _login(c, "boss")
     def company(name):
@@ -75,12 +75,9 @@ def _setup(c):
         assert r.status_code == 201, r.text
         return r.json()["bot"]
     bot_a, bot_b = bot("员工甲", a), bot("员工乙", b)
-    r = c.post("/v1/accounts", json={"principal": "mallory", "role": "viewer"},
-               headers=h)
+    r = create_member_response(principal="mallory", role="viewer")
     assert r.status_code in (200, 201), r.text
-    r = c.post("/v1/accounts/activate",
-               json={"principal": "mallory", "code": r.json()["activation_code"],
-                     "password": PASSWORD})
+    r = activate_response(principal="mallory", code=r.json()["activation_code"], password=PASSWORD)
     assert r.status_code == 200, r.text
     return h, _login(c, "mallory"), a, b, bot_a, bot_b
 

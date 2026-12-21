@@ -99,10 +99,8 @@ def _deep_body(depth: int = 1200) -> bytes:
         "/v1/employees",
         "/v1/projects",
         "/api/v2/model-hub/catalog",
-        "/v1/accounts/register",
         "/v1/memory/entries",
         "/v1/knowledge/documents",
-        "/knowledge/documents",
     ],
 )
 def test_deep_nested_json_is_422_not_500(client, path):
@@ -294,14 +292,23 @@ def test_missing_body_field_beats_auth(client):
 # ── M6：429 带 Retry-After ───────────────────────────────────
 
 def test_login_throttle_returns_retry_after(client):
-    payload = {"principal": "boss", "secret": "wrong-secret"}
-    for _ in range(5):
-        client.post("/v1/auth/login", json=payload)
-    sixth = client.post("/v1/auth/login", json=payload)
-    assert sixth.status_code == 429, sixth.text
-    assert sixth.headers.get("Retry-After")
-    assert sixth.headers.get("X-RateLimit-Limit") == "5"
-    assert "登录失败次数过多" in sixth.text
+    # 登录 HTTP 路由已删（批2）；节流在 authenticate() 内部（锁屏方案 A），
+    # 429 + Retry-After 契约改测内部入口。
+    from src.gateway.auth import AuthError, authenticate, reset_throttle
+
+    reset_throttle()
+    try:
+        for _ in range(5):
+            with pytest.raises(AuthError):
+                authenticate("boss", "wrong-secret")
+        with pytest.raises(AuthError) as excinfo:
+            authenticate("boss", "wrong-secret")
+        assert excinfo.value.status_code == 429
+        assert excinfo.value.headers.get("Retry-After")
+        assert excinfo.value.headers.get("X-RateLimit-Limit") == "5"
+        assert "登录失败次数过多" in str(excinfo.value.detail)
+    finally:
+        reset_throttle()
 
 
 # ── M4：memory / goal 幂等 ────────────────────────────────────

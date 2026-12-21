@@ -20,6 +20,7 @@ from src.company_space import _reset_company_space_store
 PASSWORD = "cross-device-revoke-test-password"
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 from _ui2_adapter import adapter_text as _adapter_text, write_adapter as _write_adapter
+from tests.auth_fixture import login_response, register_response
 
 
 @pytest.fixture
@@ -63,11 +64,9 @@ def mobile(app):
 
 
 def _auth(client, principal="boss"):
-    r = client.post("/v1/accounts/register",
-                    json={"principal": principal, "password": PASSWORD})
+    r = register_response(principal=principal, password=PASSWORD)
     assert r.status_code in (200, 409), r.text
-    r = client.post("/v1/auth/login",
-                    json={"principal": principal, "secret": PASSWORD})
+    r = login_response(principal=principal, secret=PASSWORD)
     assert r.status_code == 200, r.text
     return {"Authorization": f"Bearer {r.json()['access_token']}"}
 

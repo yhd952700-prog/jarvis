@@ -1,5 +1,8 @@
 # 账号层级体系规格（ACCOUNT HIERARCHY SPEC）
 
+> **2026-12-21 遗留清理批2（Hughes 单用户裁定）**：注册/登录/邀请/多用户管理 17 条 HTTP 路由已删除（register/self-register/activate/activation-code/recovery reset+rotate/auth login+config/owner members/member-email check）；主人身份内核、local-session、锁屏、备份/导出保留。本文多用户面内容为历史规格，不再是现行接口。
+
+
 > 状态：**规格已部分落地，以代码为准**。成员、权限矩阵、角色模板、Key 共享均已有接口与控制台页面（`/v1/accounts*`、`apps/console/console/src/pages/`）；本文标注为“要求/目标”的条目仍未全部实现，**不再把它当作纯规格文档**。
 > 适用对象：贾维斯 JARVIS AI OS 的主账号 / 子账号 / 孙账号体系。
 > 本文所有"现状"均指本仓当前代码（路径 + 行号可核对）；"要求"是目标行为，未落地部分以代码为准。

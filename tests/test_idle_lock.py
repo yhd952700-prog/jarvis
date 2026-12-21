@@ -19,6 +19,7 @@ from fastapi.testclient import TestClient
 
 from src.gateway import auth, idle_lock
 from src.gateway.main import get_app
+from tests.auth_fixture import login_response
 
 PASSWORD = "Idle-Lock-Test-1"
 WRONG_PASSWORD = "Idle-Lock-Wrong-1"
@@ -73,10 +74,7 @@ def _register_human(principal: str, password: str = PASSWORD):
 
 
 def _login(client, principal: str, password: str = PASSWORD):
-    resp = client.post(
-        "/v1/auth/login",
-        json={"principal": principal, "secret": password, "client": "web"},
-    )
+    resp = login_response(principal=principal, secret=password, client="web")
     assert resp.status_code == 200, resp.text
     return resp.json()["access_token"]
 

@@ -21,6 +21,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from src.gateway.main import get_app
+from tests.auth_fixture import activate_response, create_member_response, login_response, register_response
 
 _ABS_PATH = re.compile(r"(?<![A-Za-z])[A-Za-z]:[\\/]")
 
@@ -50,7 +51,7 @@ def _bearer(token: str) -> dict:
 
 
 def _login(client: TestClient, principal: str, secret: str) -> dict:
-    response = client.post("/v1/auth/login", json={"principal": principal, "secret": secret})
+    response = login_response(principal=principal, secret=secret)
     assert response.status_code == 200, response.text
     return _bearer(response.json()["access_token"])
 
@@ -82,23 +83,13 @@ def _assert_readable_denial(response) -> None:
 
 
 def _root_and_member(client: TestClient) -> tuple[dict, dict]:
-    registered = client.post(
-        "/v1/accounts/register",
-        json={"principal": "root1", "password": "rootpass123"},
-    )
+    registered = register_response(principal="root1", password="rootpass123")
     assert registered.status_code == 200, registered.text
     root = _login(client, "root1", "rootpass123")
 
-    created = client.post("/v1/accounts", json={"principal": "member1"}, headers=root)
+    created = create_member_response(principal="member1")
     assert created.status_code == 200, created.text
-    activated = client.post(
-        "/v1/accounts/activate",
-        json={
-            "principal": "member1",
-            "code": created.json()["activation_code"],
-            "password": "memberpass123",
-        },
-    )
+    activated = activate_response(principal="member1", code=created.json()["activation_code"], password="memberpass123")
     assert activated.status_code == 200, activated.text
     member = _login(client, "member1", "memberpass123")
     return root, member

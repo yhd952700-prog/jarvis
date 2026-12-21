@@ -31,6 +31,7 @@ from src.workbench.store import (
     WorkbenchStore,
     _reset_workbench_store,
 )
+from tests.auth_fixture import login_response, register_response
 
 PASSWORD = "Ui2-supplement-test-123"
 ALICE = ["alice"]
@@ -216,14 +217,9 @@ def client(env):
 
 
 def _register_root(client: TestClient) -> dict:
-    response = client.post(
-        "/v1/accounts/register",
-        json={"principal": "boss", "password": PASSWORD},
-    )
+    response = register_response(principal="boss", password=PASSWORD)
     assert response.status_code == 200, response.text
-    login = client.post(
-        "/v1/auth/login", json={"principal": "boss", "secret": PASSWORD}
-    )
+    login = login_response(principal="boss", secret=PASSWORD)
     assert login.status_code == 200, login.text
     return {"Authorization": f"Bearer {login.json()['access_token']}"}
 

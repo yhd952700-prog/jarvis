@@ -15,6 +15,7 @@ from src.company_space.email_policy import (
     validate_allowed_domains,
 )
 from src.workbench.store import _reset_workbench_store
+from tests.auth_fixture import login_response, register_response
 
 PASSWORD = "rakazo-wire-test-pass-1"
 TYPO_ENV = "JARVIS_RAKAZO_EMAIL_TYPO_ENABLED"
@@ -121,11 +122,9 @@ def client(tmp_path, monkeypatch):
 
 
 def _auth_company(client):
-    r = client.post("/v1/accounts/register",
-                    json={"principal": "boss", "password": PASSWORD})
+    r = register_response(principal="boss", password=PASSWORD)
     assert r.status_code == 200, r.text
-    r = client.post("/v1/auth/login",
-                    json={"principal": "boss", "secret": PASSWORD})
+    r = login_response(principal="boss", secret=PASSWORD)
     assert r.status_code == 200, r.text
     h = {"Authorization": f"Bearer {r.json()['access_token']}"}
     r = client.post("/v1/companies", json={"name": "公司A"}, headers=h)
@@ -145,23 +144,12 @@ def test_endpoints_real_path_typo_and_domains(client):
     assert body["invalid_domains"] == ["*.bad.com"]
     assert body["valid"] is False
 
+    # member-email/check 路由已于批2删除：404（邮箱策略服务层单测仍在上方）。
     r = client.post(f"/v1/companies/{cid}/member-email/check",
                     json={"email": "ada@gmial.com",
                           "allowed_domains": ["example.com"]},
                     headers=h)
-    assert r.status_code == 200, r.text
-    body = r.json()
-    assert body["suggestion"] == "ada@gmail.com"
-    assert body["matches_allowed_domains"] is False
-
-    r = client.post(f"/v1/companies/{cid}/member-email/check",
-                    json={"email": "ada@example.com",
-                          "allowed_domains": ["example.com"]},
-                    headers=h)
-    assert r.status_code == 200, r.text
-    assert r.json()["suggestion"] is None
-    assert r.json()["matches_allowed_domains"] is True
-
+    assert r.status_code == 404, r.text
 
 def test_endpoints_unknown_company_404(client):
     h, _cid = _auth_company(client)
@@ -179,13 +167,12 @@ def test_endpoints_flags_off_still_200(client, monkeypatch):
     h, cid = _auth_company(client)
     monkeypatch.setenv(TYPO_ENV, "0")
     monkeypatch.setenv(DOMAINS_ENV, "0")
+    # member-email/check 已删：开关状态不影响 404。
     r = client.post(f"/v1/companies/{cid}/member-email/check",
                     json={"email": "ada@gmial.com",
                           "allowed_domains": ["example.com"]},
                     headers=h)
-    assert r.status_code == 200, r.text
-    assert r.json()["suggestion"] is None
-    assert r.json()["matches_allowed_domains"] is None
+    assert r.status_code == 404, r.text
     r = client.post(f"/v1/companies/{cid}/allowed-domains/validate",
                     json={"domains": ["example.com"]}, headers=h)
     assert r.status_code == 200, r.text

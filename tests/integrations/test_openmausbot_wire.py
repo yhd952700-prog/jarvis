@@ -17,6 +17,7 @@ import time
 
 import pytest
 from fastapi.testclient import TestClient
+from tests.auth_fixture import activate_response, create_member_response, login_response, register_response
 
 PASSWORD = "openmaus-wire-test-pass"
 DRAFT_ENV = "JARVIS_OPENMAUSBOT_CREATION_DRAFT_ENABLED"
@@ -62,18 +63,13 @@ def client(env):
 
 
 def _login(client: TestClient, principal: str) -> dict[str, str]:
-    response = client.post(
-        "/v1/auth/login", json={"principal": principal, "secret": PASSWORD}
-    )
+    response = login_response(principal=principal, secret=PASSWORD)
     assert response.status_code == 200, response.text
     return {"Authorization": f"Bearer {response.json()['access_token']}"}
 
 
 def _register_root(client: TestClient, principal: str = "boss") -> dict[str, str]:
-    response = client.post(
-        "/v1/accounts/register",
-        json={"principal": principal, "password": PASSWORD},
-    )
+    response = register_response(principal=principal, password=PASSWORD)
     assert response.status_code == 200, response.text
     return _login(client, principal)
 
@@ -81,20 +77,9 @@ def _register_root(client: TestClient, principal: str = "boss") -> dict[str, str
 def _create_child(client, headers, principal):
     # manager 角色有写权限：这样验的是草稿 owner 隔离（404），
     # 不是只读 viewer 的写门（403，与 POST /bots 同口径）。
-    created = client.post(
-        "/v1/accounts",
-        json={"principal": principal, "role": "manager"},
-        headers=headers,
-    )
+    created = create_member_response(principal=principal, role="manager")
     assert created.status_code == 200, created.text
-    activated = client.post(
-        "/v1/accounts/activate",
-        json={
-            "principal": principal,
-            "code": created.json()["activation_code"],
-            "password": PASSWORD,
-        },
-    )
+    activated = activate_response(principal=principal, code=created.json()["activation_code"], password=PASSWORD)
     assert activated.status_code == 200, activated.text
     return _login(client, principal)
 

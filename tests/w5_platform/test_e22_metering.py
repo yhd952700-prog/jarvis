@@ -20,22 +20,14 @@ def client(tmp_path, monkeypatch):
     return TestClient(app)
 
 
-def test_mock_default_off_and_labeled(client, monkeypatch):
+def test_mock_usage_endpoint_removed(client):
+    # mock 用量写入端点已于 2026-12-21 遗留清理批1删除。
     resp = client.post(
         "/v1/cost/metering/mock-usage",
         json={"bot_id": "bot-mock", "tokens_in": 100, "tokens_out": 50},
     )
-    assert resp.status_code == 403  # 默认关，不许悄悄写 mock
-    monkeypatch.setenv(metering.MOCK_ENV, "1")
-    resp = client.post(
-        "/v1/cost/metering/mock-usage",
-        json={"bot_id": "bot-mock", "tokens_in": 100, "tokens_out": 50},
-    )
-    assert resp.status_code == 201
-    body = resp.json()
-    assert body["mock"] is True and body["model"].startswith("mock:")
+    assert resp.status_code == 404
     status = client.get("/v1/cost/metering/status").json()
-    assert status["mock_metering_enabled"] is True
     assert "待 Hughes 输入" in status["providers"]["claude"]
 
 

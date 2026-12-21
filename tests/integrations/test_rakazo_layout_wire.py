@@ -9,6 +9,7 @@ from fastapi.testclient import TestClient
 
 from src.company_space import _reset_company_space_store
 from src.workbench.store import _reset_workbench_store
+from tests.auth_fixture import login_response, register_response
 
 PASSWORD = "rakazo-layout-wire-test-password"
 ENV = "JARVIS_RAKAZO_LAYOUT_ENABLED"
@@ -41,11 +42,9 @@ def client(tmp_path, monkeypatch):
 
 
 def _auth(client):
-    r = client.post("/v1/accounts/register",
-                    json={"principal": "boss", "password": PASSWORD})
+    r = register_response(principal="boss", password=PASSWORD)
     assert r.status_code == 200, r.text
-    r = client.post("/v1/auth/login",
-                    json={"principal": "boss", "secret": PASSWORD})
+    r = login_response(principal="boss", secret=PASSWORD)
     assert r.status_code == 200, r.text
     return {"Authorization": f"Bearer {r.json()['access_token']}"}
 

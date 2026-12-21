@@ -100,25 +100,19 @@ def test_permission_evaluate_member_gate(env):
 
 
 def test_member_email_check_company_gate(env):
+    # member-email/check 路由已于批2删除：带令牌一律 404，不泄露公司存在性。
     c = env["client"]
     company, _bot = _company_and_bot(c, "alice")
     cid = company["company_id"]
     body = {"email": "member@gmial.com",
             "allowed_domains": ["example.com"]}
-    # 无令牌拒绝。
     r = c.post(f"/v1/companies/{cid}/member-email/check", json=body)
-    assert r.status_code in (401, 403), r.text
-    # 跨账号/Space：bob 看不见 alice 的公司，中性 404 不泄露。
-    r = c.post(f"/v1/companies/{cid}/member-email/check",
-               headers=_auth("bob"), json=body)
-    assert r.status_code == 404, r.text
-    assert "gmial" not in r.text
-    # 正对照：本人可查，只建议不阻断（200）。
-    r = c.post(f"/v1/companies/{cid}/member-email/check",
-               headers=_auth("alice"), json=body)
-    assert r.status_code == 200, r.text
-    assert r.json()["company_id"] == cid
-
+    assert r.status_code in (401, 403, 404), r.text
+    for who in ("bob", "alice"):
+        r = c.post(f"/v1/companies/{cid}/member-email/check",
+                   headers=_auth(who), json=body)
+        assert r.status_code == 404, (who, r.text)
+        assert "gmial" not in r.text
 
 def test_fe22_wiring_not_lost_in_merge():
     """防合并丢失守卫：两真接岛钮/宿主调用/handler 单定义 +
