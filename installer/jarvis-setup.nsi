@@ -84,6 +84,7 @@ VIAddVersionKey "InternalName" "Jarvis-Setup"
 ; 卸载侧共用下面两个宏拦截；卸载侧另加标志文件校验（见 Uninstall 段）。
 ; 不改变双安装器分工与证书方案，只加护栏。
 Var JarvisGuardDir
+Var JarvisUninstallRegFailed
 
 !macro JarvisRejectDirExact DIR MSG
   ${If} $JarvisGuardDir == "${DIR}"
@@ -684,8 +685,20 @@ Section "Jarvis 程序文件" SecMain
   ; 功能里两个名字；统一为 AppVerName 式「Jarvis · 贾维斯
   ; 版本号」。旧登记由 PS1/ISS 换面覆盖同目录同步回填（63C
   ; 同段），zip 面无卸载器不新建入口。
+  ; 卸载入口写失败显性化（第一百零五批 C，104C 遗留，同 zip PS1
+  ; catch 警告继续口径）：本面 HKLM 卸载入口写（DisplayName..
+  ; NoRepair，含 UninstallString/InstallLocation 与降级守卫
+  ; fallback 所读 DisplayVersion）此前从不查错误标志，注册表
+  ; ACL/策略拒绝时应用和功能显旧版/无卸载入口而安装报成功。
+  ; 分段清/查错误标志汇总（WordFind/GetTime/GetSize 可能置标志，
+  ; 不得掩盖或误报写失败），警告进日志不阻断。
+  StrCpy $JarvisUninstallRegFailed 0
+  ClearErrors
   WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis" "DisplayName" "Jarvis · 贾维斯 ${VERSION}"
   WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis" "DisplayVersion" "${VERSION}"
+  IfErrors 0 +2
+    StrCpy $JarvisUninstallRegFailed 1
+  ClearErrors
   ; 数字版号登记（第八十六批 C）：三面卸载登记此前只有文字
   ; DisplayVersion，都不写 Windows Installer 登记标配的数字
   ; VersionMajor/VersionMinor，winget/Intune/SCCM 按数字版号
@@ -696,6 +709,7 @@ Section "Jarvis 程序文件" SecMain
   ; 陈旧），zip 面无卸载器不新建入口。
   ${WordFind} "${VERSION}" "." "+1" $R2
   ${WordFind} "${VERSION}" "." "+2" $R3
+  ClearErrors
   WriteRegDWORD HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis" "VersionMajor" $R2
   WriteRegDWORD HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis" "VersionMinor" $R3
   ; 产品语言登记（第八十七批 C）：产品界面中文（本面仅
@@ -766,6 +780,9 @@ Section "Jarvis 程序文件" SecMain
   ; WhatsApp，不冒充语音电话）。
   WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis" "HelpTelephone" "WhatsApp +852 9871 8421"
   WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis" "InstallLocation" "$INSTDIR"
+  IfErrors 0 +2
+    StrCpy $JarvisUninstallRegFailed 1
+  ClearErrors
   ; 大小/日期登记（第七十五批 C，同 ISS 面 Inno 自动写的
   ; EstimatedSize/InstallDate）：手写登记此前两值皆无，应用和
   ; 功能/winget/Intune 清单里 ISS 装的有大小与安装日期、NSI 装
@@ -781,8 +798,13 @@ Section "Jarvis 程序文件" SecMain
   ${If} $R2 < 10
     StrCpy $R2 "0$R2"
   ${EndIf}
+  ClearErrors
   WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis" "InstallDate" "$R4$R3$R2"
+  IfErrors 0 +2
+    StrCpy $JarvisUninstallRegFailed 1
+  ClearErrors
   ${GetSize} "$INSTDIR" "/S=0K" $R2 $R3 $R4
+  ClearErrors
   WriteRegDWORD HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis" "EstimatedSize" $R2
   ; 无修改/修复入口登记（第七十六批 C）：三面都没有 ModifyPath
   ; 修改程序，本面手写登记此前不写 NoModify/NoRepair，应用和
@@ -793,6 +815,12 @@ Section "Jarvis 程序文件" SecMain
   ; 器不新建入口。
   WriteRegDWORD HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis" "NoModify" 1
   WriteRegDWORD HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis" "NoRepair" 1
+  IfErrors 0 +2
+    StrCpy $JarvisUninstallRegFailed 1
+  ClearErrors
+  ${If} $JarvisUninstallRegFailed == 1
+    DetailPrint "警告：写入卸载入口登记失败，安装继续；应用和功能可能仍显示旧版本或没有卸载入口。"
+  ${EndIf}
   ; 旧 32 位视图登记清理（第七十七批 C）：旧 NSI 装的卸载项与
   ; HKLM LIUHAO 登记在 WOW6432Node，本次原生登记写完后同目录
   ; 的旧项不清，应用和功能留两个入口、旧项版本陈旧。只删指向

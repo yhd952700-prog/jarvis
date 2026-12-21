@@ -4270,3 +4270,81 @@ def test_core_registration_write_failure_surfaced_all_faces() -> None:
         "NSI 登记写失败未显性警告（同 PS1 文案口径）")
     assert "Abort" not in after, (
         "NSI 登记写失败不阻断安装（同 PS1 警告继续）")
+
+
+def test_uninstall_entry_write_failure_surfaced_all_faces() -> None:
+    """105th C: uninstall-entry write failure must surface on
+    every face (104C leftover).
+
+    104C covered the core LIUHAO registration writes.  The
+    uninstall-entry family stayed silent on two faces: the
+    ISS cross-face backfill (63C: NSI HKLM Uninstall\\Jarvis
+    plus both _is1 hives, ~58 RegWrite calls incl.
+    DisplayVersion, which the downgrade-guard fallback reads)
+    discarded every result, and the NSI face never checked
+    the error flag across its own HKLM Uninstall\\Jarvis
+    entry writes (DisplayName..NoRepair, incl.
+    UninstallString/QuietUninstallString/InstallLocation).
+    A registry ACL/policy refusal left Apps & Features
+    showing the old version, the downgrade guard reading a
+    stale DisplayVersion, or no uninstall entry at all,
+    behind a "successful" install.  The zip PS1 already
+    warns explicitly from its catch block and continues
+    (the NSI face inherits that for the backfill through
+    its -SkipCopy finishing step, but not for its own
+    entry writes, which happen before the PS1 runs).
+    Like the PS1, ISS must track every backfill write into
+    one flag and warn once (silent install logs only), NSI
+    must check the error flag across its entry writes and
+    warn to the log, and neither may block the install.
+    """
+    # PS1 (zip + NSI -SkipCopy finishing): backfill block
+    # warns explicitly on failure and continues.
+    assert "警告：同步跨面卸载项版本登记失败" in PS1
+    # ISS: every backfill RegWrite in the 63C block (NSI
+    # entry + both _is1 hives) is tracked, none discarded;
+    # the flag is reset before the block and warned once
+    # after it: Log always, MsgBox only when not silent,
+    # never flips InstallVerifyFailed.
+    post = ISS[ISS.index("procedure CurStepChanged"):]
+    post = post[:post.index("procedure CurUninstallStepChanged")]
+    backfill = post[post.index("跨面卸载项版本同步（第六十三批 C"):]
+    backfill = backfill[:backfill.index("旧 32 位视图登记清理")]
+    writes = backfill.count("RegWriteStringValue(") + backfill.count(
+        "RegWriteDWordValue(")
+    assert writes >= 50, "ISS 跨面回填写集异常缩小，测针失效"
+    assert backfill.count("TrackBackfillRegWrite(") == writes, (
+        "ISS 跨面卸载项回填仍有 RegWrite 返回值被丢弃，失败静默")
+    assert "BackfillRegWriteFailed := False" in post, (
+        "ISS 回填失败标志须在回填前复位")
+    assert post.index("BackfillRegWriteFailed := False") < post.index(
+        "跨面卸载项版本同步（第六十三批 C")
+    assert "if BackfillRegWriteFailed then" in post, (
+        "ISS 回填写失败未汇总告知")
+    warn = post[post.index("if BackfillRegWriteFailed then"):]
+    warn = warn[:warn.index("安装位置说明.txt")]
+    assert "警告：同步跨面卸载项版本登记失败" in warn, (
+        "ISS 回填写失败未显性警告（同 PS1 文案口径）")
+    assert "Log(" in warn, "ISS 回填写失败须写日志（静默安装可查）"
+    assert "if not WizardSilent then" in warn, (
+        "ISS 静默安装回填警告不得弹框、只记日志")
+    assert "InstallVerifyFailed := True" not in warn, (
+        "ISS 回填写失败不阻断安装（同 PS1 警告继续）")
+    # NSI: error flag cleared before its own uninstall-entry
+    # writes, checked across them (helpers that may set the
+    # flag -- WordFind/GetTime/GetSize -- must not mask or
+    # fake a write failure), warned once to the log before
+    # the finishing PS1, no Abort.
+    entry = NSI.index(
+        'WriteRegStr HKLM "Software\\Microsoft\\Windows\\'
+        'CurrentVersion\\Uninstall\\Jarvis" "DisplayName"')
+    before = NSI[max(0, entry - 900):entry]
+    assert "ClearErrors" in before, (
+        "NSI 卸载入口写前须 ClearErrors，免旧错误标志误报")
+    region = NSI[entry:NSI.index("-SkipCopy -SetupMutexHeld", entry)]
+    assert region.count("IfErrors") >= 2, (
+        "NSI 卸载入口写后未分段查错误标志，失败静默")
+    assert "警告：写入卸载入口登记失败" in region, (
+        "NSI 卸载入口写失败未显性警告")
+    assert "Abort" not in region, (
+        "NSI 卸载入口写失败不阻断安装（同 PS1 警告继续）")
