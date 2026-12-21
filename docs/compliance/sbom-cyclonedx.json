@@ -190,33 +190,6 @@
       ]
     },
     {
-      "type": "library",
-      "bom-ref": "pkg:npm/%40tsparticles/slim@4.6.0",
-      "name": "@tsparticles/slim",
-      "version": "4.6.0",
-      "description": "Frontend lazy boot-animation chunk dependency (ui2-workbench/assets/boot-animation.js, dynamic import on cold start only; particle field)",
-      "purl": "pkg:npm/%40tsparticles/slim@4.6.0",
-      "licenses": [
-        {
-          "license": {
-            "id": "MIT"
-          }
-        }
-      ],
-      "externalReferences": [
-        {
-          "type": "vcs",
-          "url": "https://github.com/tsparticles/tsparticles"
-        }
-      ],
-      "properties": [
-        {
-          "name": "liuhao:category",
-          "value": "frontend"
-        }
-      ]
-    },
-    {
       "bom-ref": "requirements-L3",
       "description": "requirements line 3: a2a-sdk==1.4.0",
       "externalReferences": [
@@ -364,33 +337,6 @@
       "purl": "pkg:pypi/aiosqlite@0.22.1",
       "type": "library",
       "version": "0.22.1"
-    },
-    {
-      "type": "library",
-      "bom-ref": "pkg:npm/animejs@4.5.0",
-      "name": "animejs",
-      "version": "4.5.0",
-      "description": "Frontend lazy boot-animation chunk dependency (ui2-workbench/assets/boot-animation.js, dynamic import on cold start only; timeline/stagger/spring choreography)",
-      "purl": "pkg:npm/animejs@4.5.0",
-      "licenses": [
-        {
-          "license": {
-            "id": "MIT"
-          }
-        }
-      ],
-      "externalReferences": [
-        {
-          "type": "vcs",
-          "url": "https://github.com/juliangarnier/anime"
-        }
-      ],
-      "properties": [
-        {
-          "name": "liuhao:category",
-          "value": "frontend"
-        }
-      ]
     },
     {
       "bom-ref": "requirements-L35",
@@ -15134,6 +15080,33 @@
       "purl": "pkg:pypi/tenacity@9.1.4",
       "type": "library",
       "version": "9.1.4"
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/three@0.187.0",
+      "name": "three",
+      "version": "0.187.0",
+      "description": "Frontend lazy 3D Living office chunk dependency (ui2-workbench/assets/living-3d.js, dynamic import on opening the 3D office secondary view only)",
+      "purl": "pkg:npm/three@0.187.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/mrdoob/three.js"
+        }
+      ],
+      "properties": [
+        {
+          "name": "liuhao:category",
+          "value": "frontend"
+        }
+      ]
     },
     {
       "bom-ref": "requirements-L1124",
