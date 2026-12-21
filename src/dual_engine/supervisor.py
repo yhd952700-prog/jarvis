@@ -619,6 +619,12 @@ class SidecarSupervisor:
             raise ValueError(
                 f"wait_s must be a finite number in "
                 f"[0, {_MAX_DURATION_S:g}]")
+        with self._lock:
+            # Plain stop fence (62B): capture at entry, as
+            # decision calls (60B) and control waits (61B)
+            # do; a stop landing while this recovery wait is
+            # in flight is the later action and wins.
+            stop_generation_at_entry = self._stop_generation
         deadline = time.monotonic() + wait_s
         while True:
             if cancel_event is not None and cancel_event.is_set():
@@ -651,6 +657,16 @@ class SidecarSupervisor:
                     "stop active; 先解除急停，再重启双引擎",
                     retryable=True,
                 )
+            # Plain stop twin (62B): this wait polled cancel,
+            # the latch and the global stop, but not the
+            # plain-stop intent (58B) -- a caller waiting out
+            # STARTING/RESTARTING/STOPPING (or a dead-child /
+            # survivor-recovery wait) held for its whole
+            # wait_s behind a queued stop and then reported
+            # a generic recovery timeout, while queued calls
+            # and lifecycle entries already refuse promptly
+            # (60B/61B). Estop above keeps precedence.
+            self._raise_if_ensure_stop(stop_generation_at_entry)
             if state is SupervisorState.RUNNING:
                 with self._lock:
                     child = self._child
@@ -674,6 +690,16 @@ class SidecarSupervisor:
                                 is SupervisorState.RUNNING
                                 and self._child is child
                                 and child.proc.poll() is None):
+                            # Delivery fence (62B): a plain
+                            # stop landing during the delivery
+                            # segment (its kill still queued,
+                            # child still RUNNING) must not be
+                            # handed a successful ensure, only
+                            # for the following call to refuse
+                            # (61B health twin); estop ran
+                            # first, plain stop before cancel.
+                            self._raise_if_ensure_stop(
+                                stop_generation_at_entry)
                             if cancel_event is not None \
                                     and cancel_event.is_set():
                                 # Delivery fence (44B): cancel
@@ -877,6 +903,25 @@ class SidecarSupervisor:
                 ErrorCode.SIDECAR_UNAVAILABLE,
                 "sidecar_stopped: stop requested while call "
                 "in flight; manual restart required",
+                retryable=True,
+            )
+
+    def _raise_if_ensure_stop(
+            self, captured_generation: int) -> None:
+        """Prompt plain-stop fence for ensure_running (62B),
+        the recovery-wait twin of _raise_if_call_stop (60B):
+        the generation captured at ensure entry is the
+        later-action fence, so a stop entered before this
+        ensure never refuses it and restart()'s internal
+        stop (which does not bump the generation) never
+        refuses a wait entered after that restart."""
+        with self._lock:
+            requested = self._stop_generation != captured_generation
+        if requested:
+            raise SidecarError(
+                ErrorCode.SIDECAR_UNAVAILABLE,
+                "sidecar_stopped: stop requested while "
+                "waiting for recovery; manual restart required",
                 retryable=True,
             )
 
