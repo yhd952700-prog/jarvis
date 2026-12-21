@@ -1147,7 +1147,41 @@ In order to be iterable, non-array objects must have a [Symbol.iterator]() metho
 
 /*__JARVIS_ISLANDS_END__*/
 </script>
-</head><body><a class="jc-skip" href="#view-chat">跳到主要内容</a>
+</head><body>
+<script>
+/* Boot animation host loader (Hughes approved v4 2026-12-20): cold
+   start only (sessionStorage), mode on/off/simple from settings
+   (jarvis-boot-mode), reduced-motion -> simple. Creates overlay
+   immediately, lazy-imports assets/boot-animation.js (anime.js +
+   tsParticles slim) after DOMContentLoaded when AVATARS is parsed.
+   Async, never blocks init; any failure removes overlay. */
+(function(){
+ try{
+  var mode=localStorage.getItem("jarvis-boot-mode")||"on";
+  if(mode==="off")return;
+  if(sessionStorage.getItem("jarvis-boot-played"))return;
+  sessionStorage.setItem("jarvis-boot-played","1");
+  var ov=document.createElement("div");
+  ov.id="jarvis-boot";ov.setAttribute("aria-hidden","false");
+  var st=document.createElement("style");st.textContent="#jarvis-boot{position:fixed;inset:0;z-index:9999;background:#0b1020;color:#fff;font-family:system-ui;transition:opacity .22s}#jarvis-boot.jb-done{opacity:0;pointer-events:none}.jb-particles{position:absolute;inset:0}.jb-stage{position:absolute;inset:0;display:grid;place-items:center}.jb-logo{font-size:clamp(36px,8vw,56px);letter-spacing:.35em;font-weight:700;text-align:center}.jb-logo span{display:inline-block;opacity:0}.jb-family{position:relative;margin:20px auto 4px}.jb-family img{position:absolute;border-radius:14px;opacity:0;box-shadow:0 10px 30px rgba(0,0,0,.5)}.jb-sub{opacity:.85;text-align:center;min-height:1.4em;margin-top:14px}.jb-skip{position:absolute;right:16px;bottom:16px;background:rgba(255,255,255,.13);color:#fff;border:1px solid rgba(255,255,255,.4);border-radius:999px;padding:8px 16px;cursor:pointer;z-index:2}";document.head.appendChild(st);
+  document.body.appendChild(ov);
+  var kill=function(){try{ov.remove()}catch(e){}};
+  setTimeout(kill,6000);
+  var start=function(){
+   try{
+    var mascots=(typeof AVATARS!=="undefined"?AVATARS:[]).map(function(a){return a.src});
+    var base=location.pathname.replace(/\/index\.html$/,"/");
+    if(base.slice(-1)!=="/")base+="/";
+    import(base+"assets/boot-animation.js").then(function(m){
+     m.mountBootAnimation({mascots:mascots,mode:mode,overlay:ov});
+    }).catch(kill);
+   }catch(e){kill()}
+  };
+  if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",start,{once:true});
+  else start();
+ }catch(e){}
+})();
+</script><a class="jc-skip" href="#view-chat">跳到主要内容</a>
 <div id="liveBanner" role="status"></div>
 <div class="app">
   <aside class="side" id="side" aria-label="员工列表">
@@ -10071,6 +10105,7 @@ function settingsSnapshot(){
    pointChat:localStorage.getItem("jarvis-point-chat")==="1",
    pointCombo:localStorage.getItem("jarvis-point-combo")||"alt-space",
    pointVoice:localStorage.getItem("jarvis-point-voice")==="1",
+   bootMode:localStorage.getItem("jarvis-boot-mode")||"on",
    theme:localStorage.getItem("jarvis-theme")==="dark"?"dark":"light",
    lang:localStorage.getItem("jarvis-lang")==="en"?"en":"zh-CN"},
   modelDefaultDesc:(function(){

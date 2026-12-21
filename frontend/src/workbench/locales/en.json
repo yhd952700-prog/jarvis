@@ -4609,5 +4609,8 @@
  "📋 规划中": "📋 Planning",
  "🔧 工具运行": "🔧 Tool running",
  "🙋 等你输入": "🙋 Waiting for your input",
- "🤝 协作中": "🤝 Collaborating"
+ "🤝 协作中": "🤝 Collaborating",
+ "开机动画": "Boot animation",
+ "冷启动时播放，热重开不重复；简化为静态短显": "Plays on cold start, not on hot reopen; Simple shows a brief static screen",
+ "简化": "Simple"
 }

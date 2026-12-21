@@ -15489,6 +15489,20 @@ function iP({ snap: e, bridge: t }) {
         }
       ) }),
       /* @__PURE__ */ i.jsx(U, { t: "界面动画", d: "减少界面动画", children: r("jarvis-reduce-motion", n.motion) }),
+      /* @__PURE__ */ i.jsx(U, { t: "开机动画", d: "冷启动时播放，热重开不重复；简化为静态短显", children: /* @__PURE__ */ i.jsxs(
+        te,
+        {
+          className: "set-sel",
+          "aria-label": "开机动画",
+          value: n.bootMode || "on",
+          onValueChange: (o) => t.onPref("jarvis-boot-mode", o),
+          children: [
+            /* @__PURE__ */ i.jsx("option", { value: "on", children: "开启" }),
+            /* @__PURE__ */ i.jsx("option", { value: "simple", children: "简化" }),
+            /* @__PURE__ */ i.jsx("option", { value: "off", children: "关闭" })
+          ]
+        }
+      ) }),
       /* @__PURE__ */ i.jsx(U, { t: "吉祥物全动态", d: n.perfTier === "static" ? "减少动画已生效（系统或手动），全动态不覆盖" : n.perfFull ? "已强制全动态，低配也不降帧率/阴影" : n.perfTier === "low" ? "自动分级：当前低配，只降帧率/阴影，不改形象与状态" : "自动分级：当前全动态；开启可强制全动态", children: r("jarvis-perf-full", n.perfFull) })
     ] }),
     /* @__PURE__ */ i.jsxs("div", { className: "card", children: [

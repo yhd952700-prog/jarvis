@@ -366,6 +366,20 @@ FRONTEND_COMPONENTS = (
      "pkg:npm/@tanstack/react-table@8.21.3",
      _FRONTEND_ISLANDS_DESC, "https://github.com/TanStack/table",
      None),
+    ("animejs", "4.5.0", "MIT",
+     "pkg:npm/animejs@4.5.0",
+     "Frontend lazy boot-animation chunk dependency "
+     "(ui2-workbench/assets/boot-animation.js, dynamic import on "
+     "cold start only; timeline/stagger/spring choreography)",
+     "https://github.com/juliangarnier/anime",
+     None),
+    ("@tsparticles/slim", "4.6.0", "MIT",
+     "pkg:npm/%40tsparticles/slim@4.6.0",
+     "Frontend lazy boot-animation chunk dependency "
+     "(ui2-workbench/assets/boot-animation.js, dynamic import on "
+     "cold start only; particle field)",
+     "https://github.com/tsparticles/tsparticles",
+     None),
 )
 
 

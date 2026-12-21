@@ -35,7 +35,7 @@ export interface SettingsSnapshot {
     datefmt: string; tz: string; motion: boolean; enterSend: boolean;
     perfFull: boolean; perfTier: string;
     pointChat: boolean; pointCombo: string; pointVoice: boolean;
-    theme?: string; lang?: string;
+    theme?: string; lang?: string; bootMode?: string;
   };
   apprDesc: string;
   ops: {
@@ -1538,6 +1538,12 @@ function General({ snap, bridge }: { snap: SettingsSnapshot; bridge: SettingsBri
           </FormSelect>
         </Line>
         <Line t="界面动画" d="减少界面动画">{toggle("jarvis-reduce-motion", p.motion)}</Line>
+        <Line t="开机动画" d="冷启动时播放，热重开不重复；简化为静态短显">
+          <FormSelect className="set-sel" aria-label="开机动画" value={p.bootMode || "on"}
+            onValueChange={(v) => bridge.onPref("jarvis-boot-mode", v)}>
+            <option value="on">开启</option><option value="simple">简化</option><option value="off">关闭</option>
+          </FormSelect>
+        </Line>
         <Line t="吉祥物全动态" d={p.perfTier === "static"
           ? "减少动画已生效（系统或手动），全动态不覆盖"
           : p.perfFull ? "已强制全动态，低配也不降帧率/阴影"

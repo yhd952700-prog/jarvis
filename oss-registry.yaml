@@ -3476,6 +3476,20 @@ non_python_components:
     shipped: true
     source: https://github.com/zh-lx/pinyin-pro
     evidence: 前端懒 chunk 依赖（中文员工名全拼/首字母搜索唯一拼音转换，2026-12-20 fe-additions 第二批装入）；frontend/package.json+package-lock.json 实测 3.29.5；全文 docs/compliance/licenses/PinyinPro-MIT.txt。
+  - name: animejs
+    version: 4.5.0
+    license: MIT
+    category: frontend
+    shipped: true
+    source: https://github.com/juliangarnier/anime
+    evidence: 前端懒 chunk 依赖（开机动画唯一编排引擎 timeline/stagger/spring，2026-12-20 Hughes 批准第四版装入）；frontend/package.json 实测 4.5.0；全文 docs/compliance/licenses/AnimeJs-MIT.txt。编排移植 Codrops ImageStackGrid（MIT）stack-to-grid，GSAP 换 anime.js。
+  - name: "@tsparticles/slim"
+    version: 4.6.0
+    license: MIT
+    category: frontend
+    shipped: true
+    source: https://github.com/tsparticles/tsparticles
+    evidence: 前端懒 chunk 依赖（开机动画粒子唯一引擎，2026-12-20 Hughes 批准第四版装入）；frontend/package.json 实测 4.6.0；全文 docs/compliance/licenses/TsParticles-MIT.txt。
   # ---------------- be-add2 分片 C（2026-12-20） ----------------
   - name: tantivy
     import_name: tantivy
