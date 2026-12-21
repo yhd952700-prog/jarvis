@@ -1549,6 +1549,21 @@
       "sbom_component_name": "paperclip/dual-engine-separation-audit",
       "type": "upstream_core_port",
       "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/upgrade/console_contract.py Python judgement deleted (frontend/backend contract stamp judgement: build_stamp signs each present surface and refuses when both empty, verify order index/mirror/stamp/schema/declared-vs-backend/console surface/declared-absent/ui2 surface/unsigned ui2/version-last, health running contract, installed applicability, entry selection); module is now an adapter over src/dual_engine/console_contract.py (file/zip IO, SHA256 fingerprints, ast backend-contract extraction, stamp parsing and message texts stay Python single truth; only typed facts -- presence/equality/match booleans and entry-kind enums -- cross IPC, never a path, fingerprint, contract version, release version or stamp text; verdict returns codes mapped back locally), sidecar unavailable fails closed with FrontendContractError (upgrade/self-check refuse, no fabricated matching verdict)",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-console-contract",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form after packages/shared/src/validators/*; JARVIS console-contract criteria moved verbatim (80000-case differential parity vs deleted Python, 0 mismatches).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/console-contract.ts (IPC upgrade.console_contract; Python adapter src/dual_engine/console_contract.py + src/upgrade/console_contract.py shapes)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-console-contract",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
     }
   ],
   "date": "2026-12-19",

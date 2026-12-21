@@ -1756,7 +1756,7 @@ International License and credited to NVIDIA where Settings lists it.
 ## Paperclip
 移植包：`src/integrations/paperclip/`
 
-#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `696f3927719e77d29f8909aab9db6c0c`, 85270 bytes, verbatim)
+#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `538f13bf602d87892d456f8aeb6aac19`, 86895 bytes, verbatim)
 
 ````markdown
 # Third-party notices — Paperclip ports
@@ -3270,9 +3270,37 @@ SOFTWARE.
   layout=invalid，升级 apply 门拒绝，不编造 separated）
   （80000 例差分对拍 0 不一致）。
   许可证文本：src/integrations/paperclip/LICENSE.txt。
+## Dual-engine ninety-third batch A: console contract core (2026-12-21)
+- sidecar/src/console-contract.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE). IPC upgrade.console_contract with
+  global_legacy envelope guard (payload
+  space_id/console_contract_space_id cross-space claim
+  refused); JARVIS console-contract criteria preserved
+  verbatim (80000-case differential parity vs deleted Python, 0
+  mismatches).
++ Paperclip dual-engine console contract — MIT，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，validator 判定形移植于
+  sidecar/src/console-contract.ts（上游
+  packages/shared/src/validators/*，
+  上游源码未检出未复制，packages/shared package.json
+  license=MIT，根 LICENSE MIT，无 enterprise/ee 路径）；
+  前后端契约签章判定（build_stamp 双面 present-only、
+  verify 判定序、health 运行契约、installed 适用性、
+  条目选择）自 Python upgrade/console_contract.py 移入本核
+  （Python 适配 src/dual_engine/console_contract.py，
+  文件/ZIP IO、指纹、ast 提取、签章解析与文案留
+  Python，仅 typed facts 进 IPC，路径/指纹/契约版本/
+  发布版本/签章原文不进；global_legacy 信封），
+  Python 判定已删、核心不可用 fail-closed
+  （FrontendContractError，升级/自检拒绝，不编造一致）
+  （80000 例差分对拍 0 不一致）。
+  许可证文本：src/integrations/paperclip/LICENSE.txt。
 ````
 
-#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `5c74c25328a537af8200c3e848d4fb87`, 160287 bytes, verbatim)
+#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `2ec6a251831e7b0c75be102ccd652e60`, 162385 bytes, verbatim)
 
 ````json
 {
@@ -5111,6 +5139,29 @@ SOFTWARE.
         "src/upgrade/separation.py"
       ],
       "wiring_status": "wired default on: program/data separation audit"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed with FrontendContractError)",
+      "jarvis_path": "src/dual_engine/console_contract.py",
+      "jarvis_paths": [
+        "src/dual_engine/console_contract.py",
+        "sidecar/src/console-contract.ts",
+        "src/upgrade/console_contract.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine ninety-third batch A (2026-12-21): frontend/backend contract stamp judgement: build_stamp signs each present surface and refuses when both empty, verify order index/mirror/stamp/schema/declared-vs-backend/console surface/declared-absent/ui2 surface/unsigned ui2/version-last, health running contract, installed applicability and entry selection true-ported to TypeScript sole authority sidecar/src/console-contract.ts (IPC upgrade.console_contract, global_legacy envelope guard, fail-closed no fallback); Python src/upgrade/console_contract.py judgement deleted, adapter only over src/dual_engine/console_contract.py (file/zip IO, SHA256 fingerprints, ast backend-contract extraction, stamp parsing and message texts stay Python single truth; only typed facts -- presence/equality/match booleans and entry-kind enums -- cross IPC, never a path, fingerprint, contract version, release version or stamp text). Validator judgement form after packages/shared/src/validators/*; JARVIS criteria preserved verbatim (80000-case differential parity vs deleted Python, 0 mismatches).",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/console-contract.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/upgrade/console_contract.py"
+      ],
+      "wiring_status": "wired default on: frontend/backend contract stamp judgement"
     }
   ],
   "note": "Per-module SBOM registration (source of truth for the ported-upstream components). Merged into the root CycloneDX SBOM docs/compliance/sbom-cyclonedx.json by scripts/generate_sbom.py (ported-components step reads this file); do not hand-edit the generated root inventory.",

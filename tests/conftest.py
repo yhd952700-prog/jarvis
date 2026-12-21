@@ -2435,3 +2435,22 @@ def _separation_audit_ts_core(monkeypatch):
     client = contract.oneshot_client()
     monkeypatch.setattr(contract, "default_client", lambda: client)
     yield
+
+@pytest.fixture(autouse=True)
+def _console_contract_ts_core(monkeypatch):
+    """Console contract sole authority is the TS core
+    (dual93 A): inject the explicit one-shot test transport so
+    console contract tests judge through
+    sidecar/src/console-contract.ts, never a Python copy.
+    Scoped to this core only; other cores keep their own
+    injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.console_contract as contract
+
+    client = contract.oneshot_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield

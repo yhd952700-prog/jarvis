@@ -1509,3 +1509,31 @@ SOFTWARE.
   layout=invalid，升级 apply 门拒绝，不编造 separated）
   （80000 例差分对拍 0 不一致）。
   许可证文本：src/integrations/paperclip/LICENSE.txt。
+## Dual-engine ninety-third batch A: console contract core (2026-12-21)
+- sidecar/src/console-contract.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE). IPC upgrade.console_contract with
+  global_legacy envelope guard (payload
+  space_id/console_contract_space_id cross-space claim
+  refused); JARVIS console-contract criteria preserved
+  verbatim (80000-case differential parity vs deleted Python, 0
+  mismatches).
++ Paperclip dual-engine console contract — MIT，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，validator 判定形移植于
+  sidecar/src/console-contract.ts（上游
+  packages/shared/src/validators/*，
+  上游源码未检出未复制，packages/shared package.json
+  license=MIT，根 LICENSE MIT，无 enterprise/ee 路径）；
+  前后端契约签章判定（build_stamp 双面 present-only、
+  verify 判定序、health 运行契约、installed 适用性、
+  条目选择）自 Python upgrade/console_contract.py 移入本核
+  （Python 适配 src/dual_engine/console_contract.py，
+  文件/ZIP IO、指纹、ast 提取、签章解析与文案留
+  Python，仅 typed facts 进 IPC，路径/指纹/契约版本/
+  发布版本/签章原文不进；global_legacy 信封），
+  Python 判定已删、核心不可用 fail-closed
+  （FrontendContractError，升级/自检拒绝，不编造一致）
+  （80000 例差分对拍 0 不一致）。
+  许可证文本：src/integrations/paperclip/LICENSE.txt。
