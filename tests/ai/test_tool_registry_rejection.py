@@ -173,5 +173,6 @@ def test_real_python_compute_success_path_unaffected():
     from src.ai.tools_local import build_local_tool_registry
 
     registry = build_local_tool_registry()
-    res = ToolRouter(registry).execute("python_compute", {"expression": "2+3"})
+    res = ToolRouter(registry).execute("python_compute", {"expression": "2+3"},
+                                       space_id="space-tool-registry-test")
     assert res.success is True, res
