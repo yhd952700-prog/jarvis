@@ -3169,7 +3169,9 @@ def get_app() -> FastAPI:
             # 不暴露 X-Trace-ID，跨域的浏览器 JS 就读不到它（CORS 默认只放开
             # 简单响应头），于是"拿 trace_id 去查日志"这条唯一的排障路径在
             # 跨域部署下直接断掉。跨域也要把它交出去。
-            expose_headers=["X-Trace-ID"],
+            # Idempotency-Replayed 同理（P1-5）：不暴露则跨域前端
+            # 无法区分新建/回放（头本身各写端点已下发）。
+            expose_headers=["X-Trace-ID", "Idempotency-Replayed"],
         )
     else:
         logger.warning(
