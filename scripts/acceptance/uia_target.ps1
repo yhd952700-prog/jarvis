@@ -9,6 +9,7 @@ $form.Width = 640
 $form.Height = 360
 $box = New-Object System.Windows.Forms.TextBox
 $box.Name = "JarvisUiaEdit"
+$box.AccessibleName = "JarvisUiaEdit"
 $box.Multiline = $true
 $box.Dock = [System.Windows.Forms.DockStyle]::Fill
 $form.Controls.Add($box)

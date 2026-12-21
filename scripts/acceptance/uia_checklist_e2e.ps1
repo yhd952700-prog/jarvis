@@ -63,9 +63,19 @@ if (-not $window) {
         (New-Object System.Windows.Automation.PropertyCondition(
             [System.Windows.Automation.AutomationElement]::ControlTypeProperty,
             [System.Windows.Automation.ControlType]::Document)))
-    Start-Sleep -Milliseconds 1500
-    $edit = $window.FindFirst(
-        [System.Windows.Automation.TreeScope]::Descendants, $editCond)
+    # Retry: the editor can lag the top-level window in the UIA tree.
+    for ($i = 0; $i -lt 25 -and -not $edit; $i++) {
+        Start-Sleep -Milliseconds 400
+        $nameCond = New-Object System.Windows.Automation.PropertyCondition(
+            [System.Windows.Automation.AutomationElement]::NameProperty,
+            "JarvisUiaEdit")
+        $edit = $root.FindFirst(
+            [System.Windows.Automation.TreeScope]::Descendants, $nameCond)
+    }
+    if (-not $edit) {
+        $edit = $window.FindFirst(
+            [System.Windows.Automation.TreeScope]::Descendants, $editCond)
+    }
     if (-not $edit) {
         # Newer Notepad exposes the editor outside the control view's
         # Edit/Document types; fall back to any descendant carrying a

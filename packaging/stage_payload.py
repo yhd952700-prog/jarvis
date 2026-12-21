@@ -95,7 +95,7 @@ DIST_INFO_LICENSE_SOURCES: Dict[str, Tuple[str, str]] = {
     ),
     # rouge-score 0.1.2 wheel 不带许可证文本（METADATA 声明 Apache-2.0，
     # 2026-12-21 windows runner 实测 payload 组装因此中止）。
-    "rouge-score": (
+    "rouge_score": (
         "rouge-score-Apache-2.0.txt",
         "https://github.com/google-research/google-research/blob/master/LICENSE",
     ),
