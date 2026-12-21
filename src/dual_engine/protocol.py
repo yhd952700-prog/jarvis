@@ -296,6 +296,7 @@ METHOD_SCHEMAS: dict[str, dict[str, Any]] = {
     "evidence.chain": _op_method(1),
     "dashboard.analytics": _op_method(1),
     "usage.grouping": _op_method(1),
+    "ops.drilldown": _op_method(1),
     # Runtime contract only (agent.step unwired, fail-closed in
     # sidecar dispatchRuntime; Python mirror guard in
     # src/dual_engine/runtime.py validate_runtime_job).

@@ -1096,6 +1096,21 @@
       "sbom_component_name": "paperclip/dual-engine-usage-grouping",
       "type": "upstream_core_port",
       "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/ai/ops_console.py Python judgement deleted (ledger drilldown judgement (bot/task/model/key filter precedence, created-at string window, total-tokens fallback int(total or (int(in or 0)+int(out or 0))), kept-row limit max(1,int(limit)) evaluated only after a kept row, kept total)); module is now an adapter over src/dual_engine/ledger_drilldown.py (usage rows stay Python single truth; only typed facts -- identity-encoded actor/session/correlation/model/key codes, created-at lexicographic rank and int-conversion outcome facts for token fields and limit -- cross IPC, never an actor name, session/correlation/key id, model name, timestamp or credential), sidecar unavailable fails closed (call raises), never a fabricated drilldown",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-ledger-drilldown",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares MIT, covered by repository root LICENSE (MIT); no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form after packages/shared/src/validators/*; JARVIS ledger-drilldown rules moved verbatim (80000-case differential parity vs deleted Python, 0 mismatches).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/ledger-drilldown.ts (IPC ops.drilldown; Python adapter src/dual_engine/ledger_drilldown.py + src/ai/ops_console.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-ledger-drilldown",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
     }
   ],
   "date": "2026-12-19",

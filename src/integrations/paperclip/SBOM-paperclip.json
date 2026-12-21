@@ -1190,6 +1190,29 @@
         "src/common/metrics_registry.py"
       ],
       "wiring_status": "wired default on: usage grouping"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated drilldown)",
+      "jarvis_path": "src/dual_engine/ledger_drilldown.py",
+      "jarvis_paths": [
+        "src/dual_engine/ledger_drilldown.py",
+        "sidecar/src/ledger-drilldown.ts",
+        "src/ai/ops_console.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine sixty-third batch A (2026-12-20): ledger drilldown judgement (bot/task/model/key filter precedence, created-at string window, total-tokens fallback int(total or (int(in or 0)+int(out or 0))), kept-row limit max(1,int(limit)) evaluated only after a kept row, kept total) true-ported to TypeScript sole authority sidecar/src/ledger-drilldown.ts (IPC ops.drilldown, Space envelope guard with global_legacy bucket, fail-closed no fallback); Python src/ai/ops_console.py drilldown judgement deleted, adapter only over src/dual_engine/ledger_drilldown.py (usage rows stay Python single truth; only typed facts -- identity-encoded actor/session/correlation/model/key codes, created-at lexicographic rank and int-conversion outcome facts for token fields and limit -- cross IPC, never an actor name, session/correlation/key id, model name, timestamp or credential). Validator judgement form after packages/shared/src/validators/*; JARVIS criteria preserved verbatim (80000-case differential parity vs deleted Python, 0 mismatches). CSV/JSON export rendering stays Python over the verdict.",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/ledger-drilldown.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/ai/ops_console.py"
+      ],
+      "wiring_status": "wired default on: ledger drilldown"
     }
   ],
   "note": "Per-module SBOM registration (source of truth for the ported-upstream components). Merged into the root CycloneDX SBOM docs/compliance/sbom-cyclonedx.json by scripts/generate_sbom.py (ported-components step reads this file); do not hand-edit the generated root inventory.",

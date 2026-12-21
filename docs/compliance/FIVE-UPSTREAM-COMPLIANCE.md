@@ -1722,7 +1722,7 @@ International License and credited to NVIDIA where Settings lists it.
 ## Paperclip
 移植包：`src/integrations/paperclip/`
 
-#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `c8d9b81f1ce64d4b02881dcbc9ac537e`, 56956 bytes, verbatim)
+#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `6093f7a31c75bba04e158ff98f7b0b95`, 57554 bytes, verbatim)
 
 ````markdown
 # Third-party notices — Paperclip ports
@@ -2744,9 +2744,19 @@ SOFTWARE.
   space_id/usage_grouping_space_id cross-space claim
   refused); JARVIS usage-grouping rules preserved verbatim
   (80000-case differential parity vs deleted Python, 0 mismatches).
+## Dual-engine sixty-third batch A: ledger drilldown core (2026-12-20)
+- sidecar/src/ledger-drilldown.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE). IPC ops.drilldown with
+  Space envelope guard (global_legacy bucket, payload
+  space_id/ledger_drilldown_space_id cross-space claim
+  refused); JARVIS ledger-drilldown rules preserved verbatim
+  (80000-case differential parity vs deleted Python, 0 mismatches).
 ````
 
-#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `72277e16d4ff1b98732ef4ec0f832036`, 101157 bytes, verbatim)
+#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `3924dd53f2d53ebc8c3b9cb070b8fa61`, 103228 bytes, verbatim)
 
 ````json
 {
@@ -3941,6 +3951,29 @@ SOFTWARE.
         "src/common/metrics_registry.py"
       ],
       "wiring_status": "wired default on: usage grouping"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated drilldown)",
+      "jarvis_path": "src/dual_engine/ledger_drilldown.py",
+      "jarvis_paths": [
+        "src/dual_engine/ledger_drilldown.py",
+        "sidecar/src/ledger-drilldown.ts",
+        "src/ai/ops_console.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine sixty-third batch A (2026-12-20): ledger drilldown judgement (bot/task/model/key filter precedence, created-at string window, total-tokens fallback int(total or (int(in or 0)+int(out or 0))), kept-row limit max(1,int(limit)) evaluated only after a kept row, kept total) true-ported to TypeScript sole authority sidecar/src/ledger-drilldown.ts (IPC ops.drilldown, Space envelope guard with global_legacy bucket, fail-closed no fallback); Python src/ai/ops_console.py drilldown judgement deleted, adapter only over src/dual_engine/ledger_drilldown.py (usage rows stay Python single truth; only typed facts -- identity-encoded actor/session/correlation/model/key codes, created-at lexicographic rank and int-conversion outcome facts for token fields and limit -- cross IPC, never an actor name, session/correlation/key id, model name, timestamp or credential). Validator judgement form after packages/shared/src/validators/*; JARVIS criteria preserved verbatim (80000-case differential parity vs deleted Python, 0 mismatches). CSV/JSON export rendering stays Python over the verdict.",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/ledger-drilldown.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/ai/ops_console.py"
+      ],
+      "wiring_status": "wired default on: ledger drilldown"
     }
   ],
   "note": "Per-module SBOM registration (source of truth for the ported-upstream components). Merged into the root CycloneDX SBOM docs/compliance/sbom-cyclonedx.json by scripts/generate_sbom.py (ported-components step reads this file); do not hand-edit the generated root inventory.",

@@ -818,7 +818,7 @@ def balance_alerts(*, store: Optional[OpsStateStore] = None,
 
     for name in configured_names:
         code_of(name)
-    row_facts: List[Dict[str, Any]] = []
+    row_facts: list[dict[str, Any]] = []
     spend_facts: List[Dict[str, Any]] = []
     local_spend: Dict[int, Any] = {}
     if spends is None:
@@ -908,37 +908,129 @@ _DRILL_FIELDS = ("actor", "model", "key_id", "session_id", "correlation_id",
                  "total_tokens", "cost", "pricing_status")
 
 
+def _drill_int_fact(value: Any) -> dict[str, Any]:
+    """Shape conversion: int(value) outcome fact, no judgement.
+
+    Which outcome applies (truthy total vs in/out fallback,
+    limit after a kept row) is judged only in the TS core.
+    """
+    truthy = bool(value)
+    try:
+        converted = int(value)
+    except Exception as exc:  # noqa: BLE001 - error name is the fact
+        return {"truthy": truthy, "value": None,
+                "error": type(exc).__name__}
+    return {"truthy": truthy,
+            "value": _overview_decimal_of_int(converted),
+            "error": None}
+
+
 def drilldown(*, usage_rows: Optional[List[Dict[str, Any]]] = None,
               bot: Optional[str] = None, task: Optional[str] = None,
               model: Optional[str] = None, key_id: Optional[str] = None,
               since: Optional[str] = None, until: Optional[str] = None,
               limit: int = 200) -> Dict[str, Any]:
+    # Drilldown judgement sole authority is the TS core
+    # sidecar/src/ledger-drilldown.ts (dual63 A): this adapter
+    # only identity-encodes actor/session/correlation/model/
+    # key strings to codes, created-at strings to ranks and
+    # token/limit values to int-conversion outcome facts, so
+    # no name, id, timestamp or credential crosses IPC. Core
+    # unavailable fails closed (raises); no Python fallback
+    # judgement runs and no drilldown is fabricated.
+    from collections.abc import Mapping
+    from src.dual_engine.ledger_drilldown import (
+        GLOBAL_SPACE, default_client)
+
     rows = usage_rows if usage_rows is not None else _default_usage_rows()
-    out: List[Dict[str, Any]] = []
-    for row in rows:
-        if bot and str(row.get("actor") or "") != bot:
+    row_list = list(rows)
+    spaces: dict[str, dict[str, int]] = {
+        name: {} for name in ("actor", "task", "model", "key")}
+
+    def code_of(space: str, text: str) -> int:
+        codes = spaces[space]
+        if text not in codes:
+            codes[text] = len(codes)
+        return codes[text]
+
+    def filter_fact(value: Any, space: str) -> dict[str, Any]:
+        if isinstance(value, str):
+            return {"truthy": bool(value), "kind": "str",
+                    "code": code_of(space, value)}
+        return {"truthy": bool(value), "kind": "other", "code": None}
+
+    bot_fact = filter_fact(bot, "actor")
+    task_fact = filter_fact(task, "task")
+    model_fact = filter_fact(model, "model")
+    key_fact = filter_fact(key_id, "key")
+    created_texts = {
+        str(row.get("created_at") or "")
+        for row in row_list if isinstance(row, Mapping)}
+    for bound in (since, until):
+        if isinstance(bound, str):
+            created_texts.add(bound)
+    created_rank = {text: index for index, text in
+                    enumerate(sorted(created_texts))}
+
+    def bound_fact(value: Any) -> dict[str, Any]:
+        if isinstance(value, str):
+            return {"truthy": bool(value), "kind": "str",
+                    "code": created_rank[value]}
+        return {"truthy": bool(value), "kind": "other", "code": None}
+
+    row_facts: list[dict[str, Any]] = []
+    for row in row_list:
+        if not isinstance(row, Mapping):
+            row_facts.append({"bad": type(row).__name__})
             continue
-        if task and task not in (str(row.get("session_id") or ""), str(row.get("correlation_id") or "")):
-            continue
-        if model and str(row.get("model") or "") != model:
-            continue
-        if key_id and str(row.get("key_id") or "") != key_id:
-            continue
-        created = str(row.get("created_at") or "")
-        if since and created < since:
-            continue
-        if until and created > until:
-            continue
+        row_facts.append({
+            "bad": None,
+            "actor_code": code_of(
+                "actor", str(row.get("actor") or "")),
+            "session_code": code_of(
+                "task", str(row.get("session_id") or "")),
+            "correlation_code": code_of(
+                "task", str(row.get("correlation_id") or "")),
+            "model_code": code_of(
+                "model", str(row.get("model") or "")),
+            "key_code": code_of(
+                "key", str(row.get("key_id") or "")),
+            "created_rank": created_rank[
+                str(row.get("created_at") or "")],
+            "total": _drill_int_fact(row.get("total_tokens")),
+            "tokens_in": _drill_int_fact(row.get("tokens_in")),
+            "tokens_out": _drill_int_fact(row.get("tokens_out")),
+        })
+    verdict = default_client().call("judge", GLOBAL_SPACE, {
+        "rows": row_facts,
+        "bot": bot_fact,
+        "task": task_fact,
+        "model": model_fact,
+        "key_id": key_fact,
+        "since": bound_fact(since),
+        "until": bound_fact(until),
+        "limit": _drill_int_fact(limit),
+    })
+    error = verdict.get("error")
+    if error:
+        raise {"ValueError": ValueError, "TypeError": TypeError,
+               "OverflowError": OverflowError,
+               "AttributeError": AttributeError}.get(
+                   error, ValueError)(
+                       f"ledger drilldown conversion failed: {error}")
+    out: list[dict[str, Any]] = []
+    for kept in verdict["items"]:
+        row = row_list[kept["index"]]
         item = {field: row.get(field) for field in _DRILL_FIELDS}
-        item["total_tokens"] = int(row.get("total_tokens") or (
-            int(row.get("tokens_in") or 0) + int(row.get("tokens_out") or 0)))
+        item["total_tokens"] = _overview_int_from_decimal(
+            kept["total_tokens"])
         out.append(item)
-        if len(out) >= max(1, int(limit)):
-            break
-    total_tokens = sum(item["total_tokens"] for item in out)
-    return {"items": out, "count": len(out), "total_tokens": total_tokens,
+    return {"items": out, "count": verdict["count"],
+            "total_tokens": _overview_int_from_decimal(
+                verdict["total_tokens"]),
             "filters": {"bot": bot, "task": task, "model": model,
-                        "key_id": key_id, "since": since, "until": until}}
+                        "key_id": key_id, "since": since,
+                        "until": until}}
 
 
 def export_drilldown(fmt: str, **kwargs: Any) -> Dict[str, Any]:

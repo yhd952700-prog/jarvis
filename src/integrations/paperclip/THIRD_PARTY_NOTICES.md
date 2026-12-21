@@ -1017,3 +1017,13 @@ SOFTWARE.
   space_id/usage_grouping_space_id cross-space claim
   refused); JARVIS usage-grouping rules preserved verbatim
   (80000-case differential parity vs deleted Python, 0 mismatches).
+## Dual-engine sixty-third batch A: ledger drilldown core (2026-12-20)
+- sidecar/src/ledger-drilldown.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE). IPC ops.drilldown with
+  Space envelope guard (global_legacy bucket, payload
+  space_id/ledger_drilldown_space_id cross-space claim
+  refused); JARVIS ledger-drilldown rules preserved verbatim
+  (80000-case differential parity vs deleted Python, 0 mismatches).

@@ -1841,3 +1841,22 @@ def _usage_grouping_ts_core(monkeypatch):
     client = contract.oneshot_client()
     monkeypatch.setattr(contract, "default_client", lambda: client)
     yield
+
+@pytest.fixture(autouse=True)
+def _ledger_drilldown_ts_core(monkeypatch):
+    """Ledger drilldown judgement sole authority is the TS core
+    (dual63 A): inject the explicit one-shot test transport so
+    ops drilldown tests judge through
+    sidecar/src/ledger-drilldown.ts, never a Python copy.
+    Scoped to this core only; other cores keep their own
+    injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.ledger_drilldown as contract
+
+    client = contract.oneshot_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield

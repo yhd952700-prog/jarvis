@@ -106,6 +106,7 @@ import { dispatchSearchFusion } from "./search-fusion.ts";
 import { dispatchEvidenceChain } from "./evidence-chain.ts";
 import { dispatchDashboardAnalytics } from "./dashboard-analytics.ts";
 import { dispatchUsageGrouping } from "./usage-grouping.ts";
+import { dispatchLedgerDrilldown } from "./ledger-drilldown.ts";
 import { dispatchRuntime } from "./runtime/runtime-contract.ts";
 
 interface BootConfig {
@@ -445,7 +446,8 @@ async function dispatch(
     case "search.fusion":
     case "evidence.chain":
     case "dashboard.analytics":
-    case "usage.grouping": {
+    case "usage.grouping":
+    case "ops.drilldown": {
       // Space layer (final): signed envelope space must match params space.
       if (!envelopeSpaceId || envelopeSpaceId !== params.space_id) {
         throw new RpcError("CONTRACT_INVALID", "space mismatch", 403);
@@ -813,6 +815,12 @@ async function dispatch(
                                               })
                                           : method === "usage.grouping"
                                             ? dispatchUsageGrouping({
+                                                space_id: params.space_id as string,
+                                                method: params.op as string,
+                                                params: params.payload as Record<string, unknown>,
+                                              })
+                                          : method === "ops.drilldown"
+                                            ? dispatchLedgerDrilldown({
                                                 space_id: params.space_id as string,
                                                 method: params.op as string,
                                                 params: params.payload as Record<string, unknown>,

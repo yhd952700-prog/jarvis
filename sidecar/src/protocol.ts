@@ -258,6 +258,7 @@ export const METHOD_SCHEMAS: Record<
   "evidence.chain": opMethod(1),
   "dashboard.analytics": opMethod(1),
   "usage.grouping": opMethod(1),
+  "ops.drilldown": opMethod(1),
   // Runtime contract only (agent.step unwired, fail-closed in
   // dispatchRuntime); schema defined once in runtime-contract.ts.
   "runtime.agent": RUNTIME_METHOD_SCHEMA,
