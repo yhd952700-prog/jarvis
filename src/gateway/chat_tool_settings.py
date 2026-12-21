@@ -595,7 +595,6 @@ WEB_SEARCH_TOOL_ID = "jarvis.web.search"
 _WRITE_LOCK = threading.RLock()
 
 
-
 def settings_path() -> str:
     """开关文件的绝对路径（与 SkillStore 同一套解析规则）。"""
     return workspace_store_path(SETTINGS_FILENAME)

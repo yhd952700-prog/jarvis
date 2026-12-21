@@ -200,7 +200,6 @@ def advance(
     return {"task": result}
 
 
-
 # ── 员工任务市场（2026-12-19）：认领 / 自动派工 / 信誉 ──────────
 # 市场 = task_ledger 单账本里 pending_assignment 的任务；信誉只从
 # 台账既有 completed/failed/review_verdict 投影（judge_rate Beta

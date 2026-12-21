@@ -97,7 +97,7 @@ def expand_run(run: TokenRun) -> List[str]:
     lowered = run.text.lower()
     if not run.bigram or len(lowered) == 1:
         return [lowered]
-    return [lowered[i : i + 2] for i in range(len(lowered) - 1)]
+    return [lowered[i: i + 2] for i in range(len(lowered) - 1)]
 
 
 def segment_tokens(text: Optional[str]) -> List[str]:

@@ -641,7 +641,6 @@ class ComplianceRegistry(ListenerRegistryMixin):
         """Add a listener for compliance events."""
         self._listeners.append(callback)
 
-
     def get_activity_log(self, limit: int = 50) -> list[dict[str, Any]]:
         """Get recent activity log entries."""
         return self._activity_log[-limit:]

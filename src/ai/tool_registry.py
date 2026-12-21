@@ -80,6 +80,8 @@ def tool_timeout_seconds() -> float:
 
 
 _sha256_text = partial(sha256_text, errors="replace")
+
+
 def _param_digest(value: Any) -> Any:
     """参数摘要：标量记值，字符串/容器只记长度与 sha256（不写明文）。"""
     if isinstance(value, str):

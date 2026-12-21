@@ -44,7 +44,6 @@ _TITLE_RE = re.compile(r"<title[^>]*>(.*?)</title>", re.IGNORECASE | re.DOTALL)
 _MAX_CHECK_BYTES = 4 * 1024 * 1024
 
 
-
 def _idle_seconds() -> float:
     raw = (os.environ.get(_IDLE_ENV) or "").strip()
     try:

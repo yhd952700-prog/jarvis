@@ -59,7 +59,6 @@ class SkillConflict(ValueError):
     """与既有记录冲突（例如同名技能已存在）。"""
 
 
-
 def normalize_name(value: Any) -> str:
     """收敛技能名：去首尾空白、合并连续空白，并校验长度。"""
     name = _WS_RE.sub(" ", str(value or "")).strip()

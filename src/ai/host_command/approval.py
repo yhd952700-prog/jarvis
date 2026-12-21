@@ -429,7 +429,7 @@ class ApprovalInterface:
                         " decided_by=?, decided_at=?, updated_at=?"
                         + (", consumed_at=?" if to_status == "consumed" else "")
                         + f" WHERE approval_id=? AND kind=?"
-                          f" AND status IN ({placeholders})"
+                        f" AND status IN ({placeholders})"
                         + (" AND (expires_at IS NULL OR expires_at>?)"
                            if to_status in ("granted", "consumed") else ""),
                         (

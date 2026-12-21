@@ -1435,7 +1435,6 @@ class PersistentVectorStore(SqliteCloseMixin, VectorStore):
         return results, info
 
 
-
 _STORE: Optional[VectorStore] = None
 _STORE_LOCK = threading.Lock()
 

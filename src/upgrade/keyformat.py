@@ -266,6 +266,7 @@ def _target_is_legacy(target_version) -> bool:
     本处只绑定最低版本常量 KEY_FORMAT_MIN_BUILD。"""
     return _target_is_legacy_for(target_version, KEY_FORMAT_MIN_BUILD)
 
+
 def key_format_needs_downgrade(
     report: Dict[str, Any], target_version: Optional[str]
 ) -> bool:

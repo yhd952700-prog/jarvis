@@ -20,7 +20,6 @@ import json
 import logging
 import threading
 import time
-import warnings
 from typing import List, Optional, Dict, Any, Sequence
 
 from .net_guard import (
@@ -1458,8 +1457,6 @@ def _prompt_cache_key(messages: Any, kwargs: Dict[str, Any], base_url: Any) -> O
         )
     if not system_text:
         return None
-    import hashlib
-
     return "jarvis-" + hashlib.sha256(system_text.encode("utf-8")).hexdigest()[:32]
 
 
@@ -2498,6 +2495,8 @@ def provider_health_key(provider: Any) -> str:
 
 
 _env_int = partial(env_int, minimum=1, empty_clamps_default=True)
+
+
 class ProviderHealthRegistry:
     """进程级熔断注册表（防抖动）：连续可重试失败达阈值 → 冷却跳过。
 
@@ -3957,7 +3956,7 @@ class OllamaProvider(BaseProvider):
         only proof of a normal end: a stream that stops early raises
         :class:`ProviderStreamIncompleteError` instead of looking complete.
         """
-        from src.common.http_client import http_request
+        from src.common.http_client import http_stream
 
         model = kwargs.get("model", self.model)
         base_url = kwargs.get("base_url") or self.base_url or os.environ.get(
@@ -4027,7 +4026,6 @@ class _OpenAIChatCompletionsMixin:
                  api_key: Optional[str] = None, **kwargs):
         super().__init__(name, model, api_key, **kwargs)
         self._capabilities = ProviderCapabilities(**self._CAPABILITIES)
-
 
     def _post(self, messages, *, stream: bool, **kwargs):
         """一次真实请求：``(model, response)``；非 200 已转成中性异常。"""
@@ -4461,7 +4459,6 @@ def get_provider() -> BaseProvider:
         return _provider_instance
 
 
-
 def provider_from_config(cfg: Dict[str, Any]) -> BaseProvider:
     """按模型配置中心的一条记录即时构造 provider（不缓存、不依赖单例）。
 
@@ -4521,7 +4518,6 @@ def resolve_provider(
                                    or _has_enabled_models()):
         raise _no_visible_model_error()
     return get_provider()
-
 
 
 def _has_enabled_models() -> bool:

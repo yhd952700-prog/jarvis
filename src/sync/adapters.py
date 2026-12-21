@@ -168,8 +168,8 @@ class SyncAdapter:
         from ..gateway.space_guard import agent_space_member_ok
 
         return (agent_space_member_ok(
-                    self.owner, bot_id, is_root=self._is_root())
-                and self._space_ok(row_space_id))
+            self.owner, bot_id, is_root=self._is_root())
+            and self._space_ok(row_space_id))
 
     def _group_ok(self, group_id) -> bool:
         from ..gateway.space_guard import bot_group_space_member_ok

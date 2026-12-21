@@ -91,7 +91,6 @@ class DefinitionError(CodedError):
         super().__init__(status_code, code, message)
 
 
-
 # ── 定义规范化（TS 唯一权威适配）──────────────────────────────
 
 

@@ -22,6 +22,7 @@ from src.computer.terminal.detection.git_options import _GIT_PUSH_ARGS
 from src.computer.terminal.detection.patterns import _CMDPOS, _RE_FLAGS, _SCAN_INCOMPLETE_DESCRIPTION, _lower_preserving_flags
 from src.computer.terminal.detection.wrappers import hardline_detection_variants
 
+
 def _legacy_git_anchored_push() -> str:
     """Build the anchored git-push matcher when cached v0.23.6 git_options lacks _GIT_ANCHORED_PUSH."""
     parens = r'\([^()\n]*\)'

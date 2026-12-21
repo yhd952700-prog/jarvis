@@ -856,10 +856,9 @@ class AsanaAdapter(HmacHexWebhookMixin, BaseIntegrationAdapter):
         return self._set_dependency("addDependencies", task_gid, depends_on_gid)
 
     def remove_dependency(self, task_gid: str,
-                       depends_on_gid: str) -> bool:
+                          depends_on_gid: str) -> bool:
         """Remove a task dependency. Returns True on success."""
         return self._set_dependency("removeDependencies", task_gid, depends_on_gid)
-
 
     # ------------------------------------------------------------------
     # Webhook verification
@@ -876,4 +875,3 @@ class AsanaAdapter(HmacHexWebhookMixin, BaseIntegrationAdapter):
         return self._path_json_api_call(
             path, params, data, http_method,
             label="Asana", rate_limit_retry_after=60)
-

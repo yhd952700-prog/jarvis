@@ -481,7 +481,6 @@ def llm_synthesis(**inputs: Any) -> Dict[str, Any]:
     }
 
 
-
 def _verify_written_artifact(path: str, content: str) -> Dict[str, Any]:
     """写入后回读核对：存在、大小、SHA256 一律以磁盘元数据为准。
 

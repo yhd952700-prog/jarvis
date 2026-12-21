@@ -21,6 +21,8 @@ from urllib.parse import urlparse
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel, Field
 
+from src.integrations.connection_center import PROVIDERS as _CONNECTOR_CONTRACT
+
 from ..kernels.identity import get_identity_manager
 from .account_context import (
     AccountContext,
@@ -302,8 +304,6 @@ def egress_with_custom(
 
 #: B28：渠道/吊销契约唯一权威是 integrations.connection_center.PROVIDERS；
 #: 此处只派生视图，禁第二份字面登记（守卫 test_patch2_b23_b28）。
-from src.integrations.connection_center import PROVIDERS as _CONNECTOR_CONTRACT
-
 CHANNEL_SERVICES: Dict[str, Dict[str, Any]] = {
     service_id: {
         "display_name": meta["display_name"],

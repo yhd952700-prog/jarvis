@@ -129,7 +129,6 @@ class LedgerStore(SqlitePathConnectMixin):
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self._init()
 
-
     def _init(self) -> None:
         with self._connect() as conn:
             conn.execute(

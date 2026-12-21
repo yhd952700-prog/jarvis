@@ -71,7 +71,7 @@ ADAPTER_DEFAULTS = {
     "openai": ("openai_chat", "https://api.openai.com/v1"),
     "anthropic": ("anthropic_messages", "https://api.anthropic.com"),
     "google": ("gemini_generate",
-                      "https://generativelanguage.googleapis.com"),
+               "https://generativelanguage.googleapis.com"),
     "openrouter": ("openai_chat", "https://openrouter.ai/api/v1"),
     # DeepSeek 官方 API 为 OpenAI 兼容（Hughes 批准进常用列表；无官方订阅授权，只走 API Key）
     "deepseek": ("openai_chat", "https://api.deepseek.com"),
@@ -145,7 +145,6 @@ class BindingInvalidError(ModelHubError):
     """绑定指向已删除/停用/禁用模型，或无可用模型配置。绝不静默换模型。"""
 
     code = "binding_invalid"
-
 
 
 def _require(value: Any, field: str) -> Any:
@@ -1288,7 +1287,6 @@ class ModelHubService(RequireAgentMixin):
             )
         return chosen
 
-
     def resolve_cheap_light(self, agent_id: str, message: str = "",
                             space_id: Optional[str] = None) -> Dict[str, Any]:
         """简单活便宜路由（model_hub 内唯一选型）：grade=light 且有
@@ -1306,11 +1304,12 @@ class ModelHubService(RequireAgentMixin):
                 return base
         except Exception:  # noqa: BLE001
             pass
+
         def price(model: Dict[str, Any]) -> Optional[float]:
             pricing = model.get("pricing") or {}
             vals = [pricing.get(k) for k in ("input_per_1m", "output_per_1m",
-                                              "input_per_1k", "output_per_1k",
-                                              "per_1k", "cost_per_1k")]
+                                             "input_per_1k", "output_per_1k",
+                                             "per_1k", "cost_per_1k")]
             nums = [float(v) for v in vals if isinstance(v, (int, float))]
             return sum(nums) if nums else None
         models = [m for m in self.list_models(space_id=space_id)

@@ -666,6 +666,7 @@ class Evaluator(Kernel):
                 "pending_replans": sum(1 for r in self._replan_requests if r.status == "pending"),
             }
 
+
 # Global evaluator instance
 _global_evaluator: Optional[Evaluator] = None
 _global_lock = threading.Lock()

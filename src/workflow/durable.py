@@ -308,7 +308,6 @@ def recovery_status(
             pass
 
 
-
 # ── Engine 分段 runner ───────────────────────────────────────
 #
 # 一个进程一个 DBOS 实例：gateway 内多个 workflow 线程并发跑分段，
@@ -330,7 +329,6 @@ def segment_workflow_id(space_id: str, run_id: str, segment: int) -> str:
     if int(segment) < 0:
         raise DurableSpaceError(f"segment 不能为负：{segment!r}")
     return f"{workflow_id_for(space_id, run_id)}:seg{int(segment)}"
-
 
 
 class _SegmentContext:

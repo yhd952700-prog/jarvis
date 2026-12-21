@@ -550,6 +550,8 @@ def method_schema(method: str) -> dict[str, Any]:
 
 
 canonical_json = partial(canonical_bytes, ensure_ascii=False)
+
+
 def _hmac_hex(token: str, message: bytes) -> str:
     return hmac.new(token.encode("utf-8"), message, hashlib.sha256).hexdigest()
 

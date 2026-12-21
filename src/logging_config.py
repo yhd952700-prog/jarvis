@@ -749,6 +749,8 @@ _BACKUP_LOG = re.compile(r".+\.log\.\d+$")
 
 
 _env_int = partial(env_int, minimum=0)
+
+
 def retention_settings_path() -> Path:
     """界面保存的保留偏好文件（安装版落在用户数据目录）。"""
     raw = (os.environ.get(RETENTION_SETTINGS_ENV) or "").strip()

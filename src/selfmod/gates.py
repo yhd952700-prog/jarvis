@@ -160,7 +160,6 @@ def is_repo_workspace(root: Path) -> bool:
     return (Path(root) / _COPY_MODE_MARKER).is_file()
 
 
-
 def _norm(path: str) -> str:
     return path.replace("\\", "/").strip().lstrip("./")
 

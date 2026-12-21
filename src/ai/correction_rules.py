@@ -121,6 +121,8 @@ def _audit(action: str, principal: str, outcome: str, details: Dict[str, Any]) -
     state_change_audit(action, principal, outcome, details,
                        fallback_principal="owner",
                        log_label="correction rule audit failed", logger=logger)
+
+
 def _normalise_rule(raw: Any) -> Optional[Dict[str, Any]]:
     """把磁盘上的一条原始记录归一成恒定形状；损坏条目返回 None（跳过）。"""
     if not isinstance(raw, dict):

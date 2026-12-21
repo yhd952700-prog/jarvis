@@ -463,6 +463,7 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
         owners = _owners_for(viewer)
         routines = [r for r in _store().list_routines(owners=owners, limit=500)
                     if _routine_space_ok(viewer, r)]
+
         def _failure_visible(failure: Dict[str, Any]) -> bool:
             routine = _store().get_routine(
                 str(failure.get("routine_id") or ""))

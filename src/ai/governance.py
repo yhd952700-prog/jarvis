@@ -428,5 +428,3 @@ def get_threat_detector() -> ThreatDetector:
 def get_security_chain() -> SecurityChain:
     """Convenience factory for a SecurityChain bound to the global kernels."""
     return SecurityChain()
-
-

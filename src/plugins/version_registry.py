@@ -10,6 +10,7 @@ import time
 from dataclasses import dataclass, field
 from packaging.version import Version, InvalidVersion
 
+
 @dataclass
 class VersionEntry:
     name: str
@@ -17,6 +18,7 @@ class VersionEntry:
     content_sha256: str
     created_at: float = field(default_factory=time.time)
     score: float | None = None
+
 
 class VersionRegistry:
     def __init__(self):

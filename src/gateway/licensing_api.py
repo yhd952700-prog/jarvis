@@ -25,5 +25,3 @@ def get_license_status() -> Dict[str, Any]:
 @router.post("/v1/license/verify")
 def post_license_verify(payload: Dict[str, Any] = Body(...)) -> Dict[str, Any]:
     return verify_license_payload(payload)
-
-

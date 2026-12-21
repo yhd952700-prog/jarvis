@@ -69,6 +69,8 @@ def _fail(message: str) -> None:
 
 
 _canonical = partial(canonical_bytes, ensure_ascii=False)
+
+
 def signer_fingerprint(public_key: Ed25519PublicKey) -> str:
     raw = public_key.public_bytes(Encoding.Raw, PublicFormat.Raw)
     return hashlib.sha256(raw).hexdigest()

@@ -290,7 +290,6 @@ def _rotate_capture_if_large(path: Path, max_bytes: int = GATEWAY_LOG_MAX_BYTES)
         )
 
 
-
 def _instance_run_dir(root: Path) -> Path:
     """实例锁目录（与 ``src/common/instance_lock.py`` 的布局保持一致）。"""
     override = (os.environ.get(INSTANCE_DIR_ENV) or "").strip()

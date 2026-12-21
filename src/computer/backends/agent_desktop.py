@@ -116,8 +116,8 @@ class AgentDesktopBackend:
         except (ValueError, TypeError):
             payload = {}
         if returncode != 0:
-            code = str(payload.get("code") or payload.get("error") or
-                       f"exit_{returncode}")
+            code = str(payload.get("code") or payload.get("error")
+                       or f"exit_{returncode}")
             raise AutomationError(code, f"agent-desktop 失败：{code}")
         return payload if isinstance(payload, dict) else {"result": payload}
 

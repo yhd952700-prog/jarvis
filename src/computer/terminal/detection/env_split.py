@@ -123,6 +123,7 @@ def _split_env_string_unresolved(payload: str) -> list[str] | None:
     if args is None:
         return None
     first = _executable_field(args)
+
     def _expand(found: re.Match) -> str:
         if found.group(1) == "Q":
             return ""

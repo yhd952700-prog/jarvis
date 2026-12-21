@@ -170,13 +170,13 @@ def _filter_space_events(events, bot_ids, space_id=None):
             if bot_id in bot_ids]
 
 
-
 def _spend_gate_view() -> Dict[str, Any]:
     try:
         from ..ai.budget import spend_gate_summary
         return spend_gate_summary()
     except Exception as exc:  # noqa: BLE001 - 如实报不可用，不冒充无提醒
         return {"employees": [], "tasks": [], "unavailable": str(exc)}
+
 
 def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIRouter:
     from .approvals import _is_root, _owners_for, _principal
@@ -381,6 +381,7 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
             "tasks_truncated": truncated,
             **result,
         }
+
     @router.get("/spend-gate")
     def get_spend_gate(viewer: Any = Depends(dependency)) -> Dict[str, Any]:
         """花费硬闸总览：接近提醒/到线暂停清单 + 建议默认上限。"""

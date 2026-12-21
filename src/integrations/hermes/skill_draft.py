@@ -102,8 +102,6 @@ class SkillDraftCoreError(RuntimeError):
         self.message = message
 
 
-
-
 def skill_draft_enabled() -> bool:
     """Default ON; explicit 0/false/no/off is the rollback."""
     return env_flag(ENABLED_ENV)

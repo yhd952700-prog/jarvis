@@ -85,7 +85,6 @@ def _unknown(reason: str) -> dict[str, Any]:
     return {"status": "unknown", "reason": reason}
 
 
-
 def _collect_gateway() -> dict[str, Any]:
     """本进程存活态：能回这个请求本身即 alive；uptime 用进程启动时刻算。"""
     return {

@@ -76,7 +76,6 @@ def _not_found() -> HTTPException:
     return deny(404, "ORG_TEMPLATE_NOT_FOUND", "资源不存在或无权访问")
 
 
-
 def _canonical_hash(value: Any) -> str:
     return "sha256:" + hashlib.sha256(_canonical(value).encode("utf-8")).hexdigest()
 

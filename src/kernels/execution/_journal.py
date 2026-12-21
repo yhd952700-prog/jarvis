@@ -133,7 +133,6 @@ class JournalEvent:
     payload: Dict[str, Any]
 
 
-
 def make_idempotency_key(execution_id: str, task_name: str) -> str:
     """Build the cross-process-stable key for one task's side effect.
 

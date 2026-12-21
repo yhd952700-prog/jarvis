@@ -89,7 +89,6 @@ _MASKED_PASSWORD = "••••••••"
 _CARD_LAST4 = 4
 
 
-
 def _get_store():
     """本地加密 SecretStore（测试时 monkeypatch 本函数注入隔离 store）。"""
     from src.security.secret_store import get_secret_store

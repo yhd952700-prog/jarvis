@@ -42,10 +42,11 @@ class SkillBindingConflict(ValueError):
     """绑定请求本身不合法（例如员工不存在）。"""
 
 
-
 def _clean_name(value: Any, label: str, limit: int) -> str:
     return clean_required_name(value, label=label, limit=limit,
                                error=SkillBindingConflict)
+
+
 def _row_matches_employee(
     row: Dict[str, Any], employee: str, employee_id: str = ""
 ) -> bool:

@@ -668,6 +668,7 @@ class TrustManager(Kernel):
                 "by_trust_level": by_level,
             }
 
+
 def scope_order(scope: TrustScope) -> int:
     """Get numeric order for scope comparison."""
     return {s: i for i, s in enumerate(TrustScope)}[scope]

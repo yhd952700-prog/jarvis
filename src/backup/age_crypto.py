@@ -184,4 +184,3 @@ def identity_from_seed(seed: bytes) -> str:
     polymod = chk ^ 1
     checksum = [(polymod >> 5 * (5 - i)) & 31 for i in range(6)]
     return (hrp + "1" + "".join(_BECH32_CHARSET[d] for d in data + checksum)).upper()
-

@@ -294,7 +294,6 @@ class AvatarStateStore(SqliteCloseMixin):
         }
 
 
-
 def attach_persistence(
     engine: AvatarStateEngine, db_path: str, **kwargs: Any
 ) -> AvatarStateStore:

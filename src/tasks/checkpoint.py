@@ -87,7 +87,6 @@ def _fsync_dir(path: Path) -> None:
         os.close(fd)
 
 
-
 class CheckpointedBatch:
     """顺序批处理 + 每 N 项检查点，`kill -9` 后可精确续跑。
 

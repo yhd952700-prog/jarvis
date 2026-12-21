@@ -54,9 +54,10 @@ REQUIRED_FIELDS: Sequence[str] = (
 GATE_IDS: Sequence[str] = tuple(f"G{i}" for i in range(15))
 
 
-
 _sha256_text = partial(sha256_text, errors="replace")
 _canonical = partial(canonical_bytes, ensure_ascii=False)
+
+
 def content_digest(doc: Dict[str, Any]) -> str:
     """对除 ``content_sha256`` 之外的全部字段取哈希（字段增删/改动都会暴露）。"""
     payload = {k: v for k, v in doc.items() if k != "content_sha256"}

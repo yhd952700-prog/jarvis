@@ -1367,7 +1367,6 @@ def confirm_bot_creation_draft(
         {}, 201, lambda: _confirm_draft_once(context, draft_id, request))
 
 
-
 def _rollback_staged(context: AccountContext, bot_id: str,
                      routine_ids: List[str], skill_ids: List[str],
                      request: Optional[Request],
@@ -1536,7 +1535,7 @@ def _confirm_draft_once(context: AccountContext, draft_id: str,
                 )
 
                 from .routines import (
-                    _cancel_routine_fire, _sync_routine_fire,
+                    _sync_routine_fire,
                     _validated_space_id,
                 )
 
@@ -1650,7 +1649,7 @@ def _confirm_draft_once(context: AccountContext, draft_id: str,
                 status_code=500,
                 detail={"code": code,
                         "message": f"草稿{apply_stage}应用失败，已回滚"
-                                   "创建，可重试确认。"}) from exc
+                        "创建，可重试确认。"}) from exc
         created.update(result)
         if staged_routines:
             created["staged_routines"] = applied_routines

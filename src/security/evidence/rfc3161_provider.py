@@ -253,6 +253,7 @@ class Rfc3161TimestampProvider(TimestampProvider):
             "time_tag": "GeneralizedTime",
         }
 
+
 def _self_signed_cert(key: rsa.RSAPrivateKey) -> x509.Certificate:
     """Generate an ephemeral self-signed cert (offline anchor / signing cert)."""
     from cryptography.x509.oid import NameOID

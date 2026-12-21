@@ -273,6 +273,7 @@ class ObservationGate:
                 principal_kind=principal_kind,
             )
 
+
 class ObservationService:
     """把观察器、节流与审计串起来。"""
 

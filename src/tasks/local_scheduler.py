@@ -156,6 +156,7 @@ class JobCancelledError(asyncio.CancelledError):
     前者绝不 _release 回 pending、绝不写终态（DB 已是 cancelled）。
     """
 
+
 PENDING = "pending"
 RUNNING = "running"
 RETRY_WAIT = "retry_wait"
@@ -497,7 +498,7 @@ class LocalScheduler(SqliteCloseMixin, DeadLetterHooksMixin):
         # 定时唤醒间隔 fail-closed：非法值旧手写循环会忙转/永不唤醒，
         # APScheduler IntervalTrigger 亦拒绝——构造期即抛，不带病启动。
         if not (tick_seconds == tick_seconds) or tick_seconds in (
-            float("inf"), float("-inf")) or tick_seconds <= 0:
+                float("inf"), float("-inf")) or tick_seconds <= 0:
             raise ValueError(
                 f"tick_seconds must be finite and > 0, got {tick_seconds!r}")
         self.tick_seconds = float(tick_seconds)
@@ -2278,4 +2279,3 @@ class LocalScheduler(SqliteCloseMixin, DeadLetterHooksMixin):
             "shed_deferred": int(self._shed_deferred),
             "shedding": 1 if self._shedding else 0,
         }
-

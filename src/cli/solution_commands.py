@@ -19,8 +19,6 @@ from typing import Any, Dict, List, Optional
 from src.common.env_parse import demo_seed_enabled as _demo_seed_enabled
 
 
-
-
 def _uptime_seconds(deployed_at: Optional[str]) -> Optional[float]:
     """Real uptime: seconds between deployment time and now.
 

@@ -133,6 +133,7 @@ GOLDEN_CASES: Tuple[GoldenCase, ...] = (
         weight=2.0, must_pass=True),
 )
 
+
 def _call(method: str, params: dict[str, Any]) -> dict[str, Any]:
     """One TS-core dispatch; core refusals that mirror a deleted
     Python TypeError/AttributeError surface as that type again."""
@@ -459,7 +460,7 @@ class GoldenRegression:
         verdict = _call("provider", {
             "present": provider is not None,
             "mock_in_type_name": provider is not None
-                and "mock" in type(provider).__name__.lower(),
+            and "mock" in type(provider).__name__.lower(),
         })
         if not verdict.get("ok"):
             raise GoldenModelUnavailable(

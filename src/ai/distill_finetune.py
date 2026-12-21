@@ -340,7 +340,6 @@ class FineTuneJobStore(SqliteCloseMixin):
         self._db_path = str(db_path or default_finetune_db())
         self._lock, self._conn = open_sqlite_schema(self._db_path, _SCHEMA)
 
-
     def record(self, job: Dict[str, Any]) -> Dict[str, Any]:
         with self._lock:
             self._conn.execute(

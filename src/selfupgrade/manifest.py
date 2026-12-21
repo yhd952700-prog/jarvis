@@ -31,7 +31,6 @@ VERSION_LINE = re.compile(r'(?m)^(\s*#define\s+AppVersion\s+)"[^"]*"')
 MAX_DIFF_LINES = 20
 
 
-
 def sha256_bytes(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
@@ -40,7 +39,6 @@ def sha256_file(path: Path) -> str:
     from ..common.file_hash import sha256_file as _go_sha256_file
 
     return _go_sha256_file(path)
-
 
 
 def read_json(path: Path) -> dict[str, Any]:

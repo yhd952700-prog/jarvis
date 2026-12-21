@@ -705,6 +705,7 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
         except LedgerError as exc:
             raise _http_from_ledger(exc) from exc
         return {"task": task}
+
     @router.post("/{task_id}/material-supplied")
     def material_supplied_task(
         task_id: str,

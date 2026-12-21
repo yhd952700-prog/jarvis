@@ -153,7 +153,6 @@ def approval_space_visible(
         return False
 
 
-
 def _default_persist_path() -> str:
     from src.workflow.store import default_workflow_path
 

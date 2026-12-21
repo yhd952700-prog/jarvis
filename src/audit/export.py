@@ -6,11 +6,13 @@ held events are never purged. Credentials never exported: secret-like
 keys are redacted by key name.
 """
 from __future__ import annotations
-import json, time
+import json
+import time
 from datetime import datetime, timezone
 from dateutil.relativedelta import relativedelta
 
 _SECRET_KEYS = ("password", "secret", "token", "api_key", "credential", "private_key")
+
 
 def _redact(obj):
     if isinstance(obj, dict):
@@ -20,6 +22,7 @@ def _redact(obj):
         return [_redact(v) for v in obj]
     return obj
 
+
 def export_jsonl(events, legal_hold_ids=()) -> str:
     hold = set(legal_hold_ids)
     lines = []
@@ -28,6 +31,7 @@ def export_jsonl(events, legal_hold_ids=()) -> str:
         d["legal_hold"] = d.get("event_id") in hold
         lines.append(json.dumps(d, ensure_ascii=False, sort_keys=True))
     return "\n".join(lines) + ("\n" if lines else "")
+
 
 def retention_due(event_ts: float, retention_days: int, legal_hold: bool = False,
                   now: float | None = None) -> bool:

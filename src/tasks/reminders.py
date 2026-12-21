@@ -223,6 +223,8 @@ def _iso(value: Any) -> str:
 
 
 _truthy = partial(truthy_in, values=frozenset({"1", "true", "yes", "on", "enabled"}))
+
+
 def _hhmm(minutes: int) -> str:
     return f"{int(minutes) // 60:02d}:{int(minutes) % 60:02d}"
 
@@ -1029,7 +1031,6 @@ class ReminderStore(SqliteCloseMixin):
                 item["channels"] = []
             items.append(item)
         return items
-
 
 
 class ReminderService:

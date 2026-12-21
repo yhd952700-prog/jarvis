@@ -120,6 +120,8 @@ class ActionCapability:
 
 
 canonical_json = partial(canonical_json_text, default=str)
+
+
 @dataclass(frozen=True)
 class ActionRequest:
     """一个待执行的自动化动作。

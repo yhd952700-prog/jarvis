@@ -17,14 +17,6 @@ import shlex
 import tempfile
 import unicodedata
 
-# JARVIS adaptation: upstream agent.file_safety.SHELL_RC_FILES inlined
-# (shell startup files whose write is a sensitive target).
-SHELL_RC_FILES = (
-    ".bashrc", ".bash_profile", ".bash_login", ".profile",
-    ".zshrc", ".zprofile", ".zshenv", ".zlogin",
-    ".kshrc", ".cshrc", ".tcshrc", ".fishrc",
-    ".config/fish/config.fish",
-)
 from src.common.brace_expand import BraceExpandError, expand_brace_word
 from src.computer.terminal.detection import parser_budget as _parser_budget
 from src.computer.terminal.detection.parser_budget import _scan_backtick_end, _scan_dollar_paren_end, _scan_shell
@@ -40,7 +32,9 @@ from src.computer.terminal.detection.pipe_launchers import (
     _PIPE_WRAPPERS_RE,
 )
 from src.computer.terminal.detection.grep_spans import _grep_safe_detection_variant
-from src.computer.terminal.detection.grep_spans import _quoted_grep_pattern_spans as _quoted_grep_pattern_spans  # re-exported
+from src.computer.terminal.detection.grep_spans import (
+    _quoted_grep_pattern_spans as _quoted_grep_pattern_spans_impl,
+)
 from src.computer.terminal.detection.hermes_store import _HERMES_HOME_BARE, _HERMES_STORE_FILE, _HERMES_STORE_PATH, _HERMES_STORE_ROOT
 from src.computer.terminal.detection.home_fold import _rewrite_resolved_hermes_home, _rewrite_resolved_user_home
 from src.computer.terminal.detection.windows_hardline import whatif_preview_is_real, windows_hardline_patterns, windows_whatif_strict_patterns
@@ -50,6 +44,17 @@ from src.computer.terminal.detection.quoted_newlines import _mask_quoted_newline
 from src.computer.terminal.detection.variation_selectors import _EMOJI_RANGE, _HIDDEN_VARIATION_SELECTOR_RE
 from src.computer.terminal.detection.wmic import WmicShadowDeleteMatcher
 from src.computer.terminal.detection.remote_power import SshRemotePowerMatcher
+
+# JARVIS adaptation: upstream agent.file_safety.SHELL_RC_FILES inlined
+# (shell startup files whose write is a sensitive target).
+SHELL_RC_FILES = (
+    ".bashrc", ".bash_profile", ".bash_login", ".profile",
+    ".zshrc", ".zprofile", ".zshenv", ".zlogin",
+    ".kshrc", ".cshrc", ".tcshrc", ".fishrc",
+    ".config/fish/config.fish",
+)
+
+_quoted_grep_pattern_spans = _quoted_grep_pattern_spans_impl  # re-exported
 
 
 # Sensitive write targets, matched via ~ / $HOME / $HERMES_HOME spellings. The resolved absolute
@@ -307,6 +312,8 @@ _PIPE_BARE_SINK_RE = re.compile(rf"\|\s*(?:[/\w]*/)?(?:{_SHELL_NAMES_RE})(?:\s|$
 _WMIC_SHADOW_DELETE_DESCRIPTION = "delete volume shadow copies (wmic)"
 _DOWNLOAD_THEN_RUN_DESCRIPTION = "execute a just-downloaded file"
 _SSH_REMOTE_POWER_DESCRIPTION = "shut down or reboot a remote host (ssh)"
+
+
 class _PipeRemoteToShellMatcher:
     """Linear stand-in for the pipe-to-shell regex: find the first curl/wget, then try a sink only at
     each later `|` / `>(` (a leading `.*` rescanned the tail from every fetch word: quadratic).
@@ -946,6 +953,7 @@ _CONTENT_RULE_DESCRIPTIONS = frozenset({
 # Keep this list to actions that destroy state the agent did not create and cannot recreate.
 SMART_MANUAL_ONLY_DESCRIPTIONS = frozenset({OSASCRIPT_RISKY_DESCRIPTION, OSASCRIPT_OPAQUE_DESCRIPTION})
 
+
 # ---- Detection ----------------------------------------------------------------------------
 def _normalize_command_for_detection(command: str) -> str:
     """Normalize a command before pattern matching so ANSI escapes, null bytes, Unicode fullwidth
@@ -953,6 +961,7 @@ def _normalize_command_for_detection(command: str) -> str:
     # JARVIS adaptation: upstream utils.text.strip_ansi is the already-
     # ported Hermes text_sanitize (force-enabled for detection).
     from src.integrations.hermes.text_sanitize import strip_ansi as _strip_ansi
+
     def strip_ansi(text):
         return _strip_ansi(text, enabled=True)
     # Decode $'...' first: the escape strip below would turn $'\x72\x6d' into $'x72x6d', and the
@@ -1455,7 +1464,7 @@ def _iter_shell_command_starts(command: str):
     def scan(start: int, end: int) -> None:
         skip = -1
         for kind, i, j, quote in _scan_shell(command, start, end, subst="uq", stop_unterminated=True,
-                                            comments=True):
+                                             comments=True):
             if kind == "subst":
                 # Record a nested $(...)/backtick command start and scan its body.
                 inner = i + (1 if command[i] == "`" else 2)
