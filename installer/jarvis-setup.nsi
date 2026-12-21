@@ -374,6 +374,16 @@ FunctionEnd
     MessageBox MB_ICONSTOP "另一个安装/升级/卸载正在进行，请稍候。$\r$\n未改动任何文件。"
     Abort
   ${EndIf}
+  ; 互斥创建全失败 fail-closed（第一百二十批 C，同 zip PS1
+  ; Enter-SetupMutex throw 中止零改动与 ISS AcquireSetupMutex
+  ; 创建失败返回 False）：此前 Global/Local 两次 CreateMutexW
+  ; 皆返 0 时只查 183 重复、零句柄静默继续，无并发保护装/卸
+  ; 与另一安装/卸载竞态清根/删树/写登记仍报成功。此时尚未
+  ; 改动任何文件，中止并点名告知。
+  ${If} $0 == 0
+    MessageBox MB_ICONSTOP "无法取得安装互斥对象，安装/卸载已停止。$\r$\n未改动任何文件；请稍候重试。"
+    Abort
+  ${EndIf}
 !macroend
 
 Function un.onInit

@@ -522,6 +522,9 @@ const
 
 var
   SetupMutexHandle: THandle;
+  { 互斥取得失败专属文案（第一百二十批 C）：重复实例与创建
+    失败是两回事，调用方按此文案告知，不混用重复文案。 }
+  SetupMutexErrorMsg: String;
   PrevInstallDir: String;
   HasPrevInstall: Boolean;
   ResolvedAppDir: String;
@@ -633,14 +636,22 @@ begin
   end;
   if SetupMutexHandle = 0 then
   begin
-    { 连 Local\ 都建不出来属于极罕见环境问题；不因此阻断安装，但留下日志。 }
-    Log('SetupMutex: 互斥对象创建失败，跳过并发保护。');
+    { 互斥创建全失败 fail-closed（第一百二十批 C，同 zip PS1
+      Enter-SetupMutex throw 中止零改动与 NSI 零句柄 Abort）：
+      此前连 Local\ 都建不出来只记日志、无并发保护继续装/卸，
+      与另一安装/卸载竞态清根/删树/写登记仍报成功。此时尚未
+      改动任何文件，中止并点名告知（静默只记日志由调用方定）。 }
+    SetupMutexErrorMsg := '无法取得安装互斥对象，安装/卸载已停止。' +
+      '未改动任何文件；请稍候重试。';
+    Log('SetupMutex: 互斥对象创建失败，本实例退出。');
+    Result := False;
     Exit;
   end;
   if LastErr = ERROR_ALREADY_EXISTS then
   begin
     CloseHandle(SetupMutexHandle);
     SetupMutexHandle := 0;
+    SetupMutexErrorMsg := DUPLICATE_SETUP_MSG;
     Result := False;
     Log('SetupMutex: 另一个安装/升级正在进行，本实例退出。');
   end
@@ -1120,7 +1131,7 @@ begin
     { 交互安装时明确告知；静默安装（/SILENT、/VERYSILENT）下不再弹框，
       直接以「已存在另一个安装」退出，避免自动化/无人值守场景被对话框挂住。 }
     if not WizardSilent then
-      MsgBox(DUPLICATE_SETUP_MSG, mbError, MB_OK);
+      MsgBox(SetupMutexErrorMsg, mbError, MB_OK);
     Result := False;
     Exit;
   end;
@@ -3326,7 +3337,7 @@ begin
   if not AcquireSetupMutex then
   begin
     if not UninstallSilent then
-      MsgBox(DUPLICATE_SETUP_MSG, mbError, MB_OK);
+      MsgBox(SetupMutexErrorMsg, mbError, MB_OK);
     Result := False;
     Exit;
   end;
