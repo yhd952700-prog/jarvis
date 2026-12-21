@@ -1057,3 +1057,13 @@ SOFTWARE.
   space_id/ops_fleet_space_id cross-space claim
   refused); JARVIS ops-fleet rules preserved verbatim
   (80000-case differential parity vs deleted Python, 0 mismatches).
+## Dual-engine sixty-seventh batch A: rss status core (2026-12-20)
+- sidecar/src/rss-status.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE). IPC rss.status with
+  Space envelope guard (caller's real Space, payload
+  space_id/rss_status_space_id cross-space claim
+  refused); JARVIS rss-status rules preserved verbatim
+  (80000-case differential parity vs deleted Python, 0 mismatches).

@@ -1722,7 +1722,7 @@ International License and credited to NVIDIA where Settings lists it.
 ## Paperclip
 移植包：`src/integrations/paperclip/`
 
-#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `652996fd5025daaae5e60ce60178eea5`, 59268 bytes, verbatim)
+#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `da84a56a05db79c5bd476206464c6f2a`, 59840 bytes, verbatim)
 
 ````markdown
 # Third-party notices — Paperclip ports
@@ -2784,9 +2784,19 @@ SOFTWARE.
   space_id/ops_fleet_space_id cross-space claim
   refused); JARVIS ops-fleet rules preserved verbatim
   (80000-case differential parity vs deleted Python, 0 mismatches).
+## Dual-engine sixty-seventh batch A: rss status core (2026-12-20)
+- sidecar/src/rss-status.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE). IPC rss.status with
+  Space envelope guard (caller's real Space, payload
+  space_id/rss_status_space_id cross-space claim
+  refused); JARVIS rss-status rules preserved verbatim
+  (80000-case differential parity vs deleted Python, 0 mismatches).
 ````
 
-#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `ab9d304a5500607a5e4b34a21497537c`, 109320 bytes, verbatim)
+#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `e1b2790e51e92c38b4cc429ed78a9604`, 111388 bytes, verbatim)
 
 ````json
 {
@@ -4073,6 +4083,29 @@ SOFTWARE.
         "src/ai/ops_console.py"
       ],
       "wiring_status": "wired default on: ops fleet"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated RSS view)",
+      "jarvis_path": "src/dual_engine/rss_status.py",
+      "jarvis_paths": [
+        "src/dual_engine/rss_status.py",
+        "sidecar/src/rss-status.ts",
+        "src/ai/rss_monitor.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine sixty-seventh batch A (2026-12-20): RSS view judgement (entries Space filter, descending stable sort by float(published_at or 0)/float(fetched_at or 0), rows[:max(int(limit),0)] if limit else []; status Space-filtered subscription/enabled/failing counts, first-load entry count, latest pick with title gate and published-or-fetched latest_at) true-ported to TypeScript sole authority sidecar/src/rss-status.ts (IPC rss.status, Space envelope guard under the caller's real Space, fail-closed no fallback); Python src/ai/rss_monitor.py list_entries/status judgement deleted, adapter only over src/dual_engine/rss_status.py (the subscription/entry ledger stays Python single truth; only typed facts -- identity-encoded Space/last_status codes, enabled/has-title/published-truthiness booleans, float-conversion outcome facts, int(limit) conversion outcome -- cross IPC, never an entry title, url, guid, subscription name, Space id or credential). Validator judgement form after packages/shared/src/validators/*; JARVIS criteria preserved verbatim (80000-case differential parity vs deleted Python, 0 mismatches).",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/rss-status.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/ai/rss_monitor.py"
+      ],
+      "wiring_status": "wired default on: rss status"
     }
   ],
   "note": "Per-module SBOM registration (source of truth for the ported-upstream components). Merged into the root CycloneDX SBOM docs/compliance/sbom-cyclonedx.json by scripts/generate_sbom.py (ported-components step reads this file); do not hand-edit the generated root inventory.",

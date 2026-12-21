@@ -1156,6 +1156,21 @@
       "sbom_component_name": "paperclip/dual-engine-ops-fleet",
       "type": "upstream_core_port",
       "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/ai/rss_monitor.py Python judgement deleted (RSS view judgement (entries Space filter, descending stable sort by float(published_at or 0)/float(fetched_at or 0), rows[:max(int(limit),0)] if limit else []; status Space-filtered subscription/enabled/failing counts, first-load entry count, latest pick with title gate and published-or-fetched latest_at)); module is now an adapter over src/dual_engine/rss_status.py (the subscription/entry ledger stays Python single truth; only typed facts -- identity-encoded Space/last_status codes, enabled/has-title/published-truthiness booleans, float-conversion outcome facts, int(limit) conversion outcome -- cross IPC, never an entry title, url, guid, subscription name, Space id or credential), sidecar unavailable fails closed (call raises), never a fabricated RSS view",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-rss-status",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares MIT, covered by repository root LICENSE (MIT); no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form after packages/shared/src/validators/*; JARVIS rss-status rules moved verbatim (80000-case differential parity vs deleted Python, 0 mismatches).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/rss-status.ts (IPC rss.status; Python adapter src/dual_engine/rss_status.py + src/ai/rss_monitor.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-rss-status",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
     }
   ],
   "date": "2026-12-19",

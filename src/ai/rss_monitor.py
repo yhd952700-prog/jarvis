@@ -251,16 +251,116 @@ def delete_subscription(sub_id: str, *, space_id: str,
     return {"id": sub["id"], "deleted": True}
 
 
+# ---------------------------------------------------------------------------
+# RSS view judgement adapter (dual-engine sixty-seventh A): the
+# entries/status judgement lives ONLY in the TS core
+# sidecar/src/rss-status.ts; this module keeps the ledger as
+# single truth and identity-encodes Space / last_status strings
+# to integer codes, so only codes, booleans and conversion
+# outcome facts cross IPC -- never a title, url, guid,
+# subscription name, Space id or credential. Core unavailable
+# fails closed (raises); no view is fabricated and no Python
+# fallback judgement runs.
+# ---------------------------------------------------------------------------
+
+def _rss_code_of(codes: dict[str, int], value: Any) -> int:
+    """Shape conversion: identity code for strings, else -1.
+
+    A non-string can never equal the string Space or a failure
+    status, so -1 preserves the old equality outcome.
+    """
+    if not isinstance(value, str):
+        return -1
+    if value not in codes:
+        codes[value] = len(codes)
+    return codes[value]
+
+
+def _rss_stamp_fact(value: Any, nan_codes: dict[int, int],
+                    keepalive: list[float]) -> dict[str, Any]:
+    """Shape conversion: float(value or 0) outcome fact.
+
+    A NaN outcome also identity-encodes the converted object:
+    the old tuple sort compares first elements with an
+    identity-implies-equality shortcut, so two rows sharing
+    one NaN object fall through to the second element while
+    distinct NaN objects are incomparable. ``keepalive``
+    holds the converted floats so ids cannot be reused
+    mid-encoding.
+    """
+    if not value:
+        return {"kind": "finite", "value": 0.0, "error": None,
+                "nan_code": None}
+    try:
+        converted = float(value)
+    except Exception as exc:  # noqa: BLE001 - error name is the fact
+        return {"kind": "finite", "value": None,
+                "error": type(exc).__name__, "nan_code": None}
+    if converted != converted:
+        keepalive.append(converted)
+        if id(converted) not in nan_codes:
+            nan_codes[id(converted)] = len(nan_codes)
+        return {"kind": "nan", "value": None, "error": None,
+                "nan_code": nan_codes[id(converted)]}
+    if converted in (float("inf"), float("-inf")):
+        kind = "inf" if converted > 0 else "-inf"
+        number = None
+    else:
+        kind, number = "finite", converted
+    return {"kind": kind, "value": number, "error": None,
+            "nan_code": None}
+
+
+def _rss_entry_facts(entries: Any, codes: dict[str, int]) -> list[dict[str, Any]]:
+    nan_codes: dict[int, int] = {}
+    keepalive: list[float] = []
+    return [{
+        "space_code": _rss_code_of(codes, entry.get("space_id")),
+        "published": _rss_stamp_fact(entry.get("published_at"),
+                                     nan_codes, keepalive),
+        "fetched": _rss_stamp_fact(entry.get("fetched_at"),
+                                   nan_codes, keepalive),
+        "has_title": "title" in entry,
+        "published_truthy": bool(entry.get("published_at")),
+    } for entry in entries]
+
+
+def _rss_raise(verdict: dict[str, Any]) -> None:
+    error = verdict.get("error")
+    if error == "KeyError":
+        raise KeyError("title")
+    if error:
+        raise {"ValueError": ValueError, "TypeError": TypeError,
+               "OverflowError": OverflowError,
+               "AttributeError": AttributeError}.get(
+                   error, ValueError)(
+                       f"rss view conversion failed: {error}")
+
+
 def list_entries(*, space_id: str, limit: int = 50,
                  path: Optional[Path] = None) -> List[Dict[str, Any]]:
     space = _require_space(space_id)
     state = _load(path)
-    rows = [dict(e) for e in state["entries"]
-            if e.get("space_id") == space]
-    rows.sort(key=lambda e: (float(e.get("published_at") or 0),
-                             float(e.get("fetched_at") or 0)),
-              reverse=True)
-    return rows[:max(int(limit), 0)] if limit else []
+    entries = state["entries"]
+    codes: Dict[str, int] = {}
+    space_code = _rss_code_of(codes, space)
+    facts = _rss_entry_facts(entries, codes)
+    if limit:
+        try:
+            limit_fact: dict[str, Any] = {
+                "truthy": True, "value": str(int(limit)), "error": None}
+        except Exception as exc:  # noqa: BLE001 - error name is the fact
+            limit_fact = {"truthy": True, "value": None,
+                          "error": type(exc).__name__}
+    else:
+        limit_fact = {"truthy": False, "value": None, "error": None}
+    from src.dual_engine.rss_status import default_client
+
+    verdict = default_client().call("entries", space, {
+        "space_code": space_code, "entries": facts, "limit": limit_fact,
+    })
+    _rss_raise(verdict)
+    return [dict(entries[index]) for index in verdict["kept"]]
 
 
 def status(*, space_id: str,
@@ -268,21 +368,42 @@ def status(*, space_id: str,
     """计数+最近条目标题（前端单通道消费；必带 space_id 隔离）。"""
     space = _require_space(space_id)
     state = _load(path)
-    subs = [s for s in state["subscriptions"]
-            if s.get("space_id") == space]
-    entries = list_entries(space_id=space, limit=1, path=path)
-    total_entries = sum(1 for e in state["entries"]
-                        if e.get("space_id") == space)
-    failing = sum(1 for s in subs
-                  if s.get("last_status") in FAILURE_STATUSES)
+    codes: Dict[str, int] = {}
+    space_code = _rss_code_of(codes, space)
+    failure_codes = [_rss_code_of(codes, name) for name in FAILURE_STATUSES]
+    subs = [{
+        "space_code": _rss_code_of(codes, sub.get("space_id")),
+        "enabled": bool(sub.get("enabled")),
+        "status_code": _rss_code_of(codes, sub.get("last_status")),
+    } for sub in state["subscriptions"]]
+    # The old judgement reloaded the ledger for the latest pick
+    # (list_entries limit=1) while counts came from the first
+    # load; keep both reads, in the same order.
+    latest_entries = _load(path)["entries"]
+    entry_facts = _rss_entry_facts(latest_entries, codes)
+    first_codes = [_rss_code_of(codes, entry.get("space_id"))
+                   for entry in state["entries"]]
+    from src.dual_engine.rss_status import default_client
+
+    verdict = default_client().call("status", space, {
+        "space_code": space_code,
+        "failure_codes": failure_codes,
+        "subs": subs,
+        "entries": entry_facts,
+        "first_entry_space_codes": first_codes,
+    })
+    _rss_raise(verdict)
+    latest_index = verdict["latest_index"]
+    latest = (latest_entries[latest_index]
+              if latest_index is not None else None)
     return {
-        "subscriptions": len(subs),
-        "enabled": sum(1 for s in subs if s.get("enabled")),
-        "entries": total_entries,
-        "failing": failing,
-        "latest_title": entries[0]["title"] if entries else None,
-        "latest_at": (entries[0].get("published_at")
-                      or entries[0].get("fetched_at")) if entries else None,
+        "subscriptions": verdict["subscriptions"],
+        "enabled": verdict["enabled"],
+        "entries": verdict["entries"],
+        "failing": verdict["failing"],
+        "latest_title": latest["title"] if latest is not None else None,
+        "latest_at": (latest.get(verdict["latest_at_from"])
+                      if latest is not None else None),
     }
 
 

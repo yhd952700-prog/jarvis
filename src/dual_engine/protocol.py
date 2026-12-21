@@ -300,6 +300,7 @@ METHOD_SCHEMAS: dict[str, dict[str, Any]] = {
     "ops.activity": _op_method(1),
     "ops.guard": _op_method(1),
     "ops.fleet": _op_method(1),
+    "rss.status": _op_method(1),
     # Runtime contract only (agent.step unwired, fail-closed in
     # sidecar dispatchRuntime; Python mirror guard in
     # src/dual_engine/runtime.py validate_runtime_job).
