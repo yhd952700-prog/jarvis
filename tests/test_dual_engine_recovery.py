@@ -9483,3 +9483,109 @@ def test_interrupted_restart_stop_lands_failed_never_spawns_beside(
         if _pid_alive(old_pid):
             os.kill(old_pid, signal.SIGKILL)
         sup.stop()
+
+
+@pytest.mark.skipif(os.name != "posix", reason="setsid descendants are POSIX")
+def test_interrupted_verify_contains_runtime_never_spawns_beside(
+        tmp_path, monkeypatch):
+    # 102B: 101B landed an interrupted stop honestly, and an
+    # interrupted spawn already contains its child, but the
+    # node-verify wait had no interruption landing at all: a
+    # Ctrl-C (any BaseException) during the --version wait
+    # propagated straight out, leaving the verify runtime
+    # alive in no registry (pid=None, orphaned=[]) while
+    # _start_locked landed FAILED -- and manual restart then
+    # verified again and spawned the real child RUNNING
+    # beside the live verify orphan. The interrupted verify
+    # must contain its runtime (registering any survivor for
+    # the cleanup reaper) before re-raising, exactly as the
+    # estop/stop abort twin already does.
+    node = shutil.which("node")
+    assert node is not None
+    verify_pid_file = tmp_path / "verify.pid"
+    flag = tmp_path / "failed-once"
+    fake = tmp_path / "fakenode"
+    fake.write_text(
+        "#!/bin/sh\n"
+        'if [ "$1" = "--version" ]; then\n'
+        f"  if [ ! -f {flag} ]; then\n"
+        f"    echo $$ > {verify_pid_file}\n"
+        f"    touch {flag}\n"
+        "    exec sleep 60\n"
+        "  fi\n"
+        "  echo v24.24.0\n"
+        "  exit 0\n"
+        "fi\n"
+        f'exec {node} "$@"\n',
+        encoding="utf-8")
+    fake.chmod(0o755)
+    sup = SidecarSupervisor(SidecarConfig(
+        node_executable=str(fake), startup_timeout_s=10.0,
+        shutdown_grace_s=2.0, request_timeout_s=5.0,
+        health_probe_interval_s=0.2,
+        health_probe_timeout_s=2.0))
+    real_raise_if_spawn_stop = (
+        SidecarSupervisor._raise_if_spawn_stop)
+    interrupted = []
+
+    def interrupted_raise_if_spawn_stop(self):
+        # The verify wait polls this fence every 10ms; land
+        # the interruption there, once the verify runtime is
+        # really up and sleeping.
+        if not interrupted and verify_pid_file.exists() and (
+                verify_pid_file.read_text(
+                    encoding="utf-8").strip().isdigit()):
+            interrupted.append(True)
+            raise KeyboardInterrupt()
+        return real_raise_if_spawn_stop(self)
+
+    monkeypatch.setattr(
+        SidecarSupervisor, "_raise_if_spawn_stop",
+        interrupted_raise_if_spawn_stop)
+    verify_pid = None
+    try:
+        with pytest.raises(KeyboardInterrupt):
+            sup.start()
+        verify_pid = int(
+            verify_pid_file.read_text(encoding="utf-8"))
+        # The verify runtime must not outlive the interruption
+        # invisibly: contained dead, or registered as the
+        # survivor the cleanup reaper/manual restart owns.
+        assert wait_until(
+            lambda: not _pid_alive(verify_pid)
+            or sup.status()["orphaned_pids"]
+            or sup.pid == verify_pid,
+            timeout_s=5.0), sup.status()
+        status = sup.status()
+        assert status["state"] == "failed", status
+        assert status["needs_manual_restart"] is True, status
+        # Manual restart is the recovery, and it must never
+        # spawn beside a still-live verify orphan.
+        try:
+            result = sup.restart()
+        except SidecarError:
+            # Refusal beside a registered survivor is honest;
+            # a transient refusal with the orphan already
+            # contained dead retries the manual recovery. The
+            # invariant under test is only that no RUNNING
+            # child ever stands beside the live orphan.
+            assert sup.pid is None or not _pid_alive(
+                verify_pid), sup.status()
+            if _pid_alive(verify_pid):
+                os.kill(verify_pid, signal.SIGKILL)
+                assert wait_until(
+                    lambda: not _pid_alive(verify_pid),
+                    timeout_s=5.0)
+            result = sup.restart()
+        assert result["status"] == "ok"
+        assert not _pid_alive(verify_pid), (
+            "restart spawned beside the interrupted verify's "
+            f"live runtime: {sup.status()}")
+        assert sup.health()["status"] == "ok"
+        assert sup.pid not in (None, verify_pid), sup.status()
+        sup.stop()
+        assert wait_until(sup.is_fully_stopped, timeout_s=5.0)
+    finally:
+        if verify_pid is not None and _pid_alive(verify_pid):
+            os.kill(verify_pid, signal.SIGKILL)
+        sup.stop()
