@@ -10400,3 +10400,131 @@ def test_interrupted_stop_handoff_still_kills_child():
 
     for mode in ("stop", "emergency"):
         run_mode(mode)
+
+
+def test_interrupted_lifecycle_acquire_grant_releases_level():
+    # 112B: 110B moved start()/restart()'s post-acquire setup
+    # inside the releasing try/finally, and 103B/111B transfer
+    # an interrupted queued stop/emergency kill to a deferred
+    # owner -- but every lifecycle entry still records
+    # ownership in a flag assigned only after acquire()
+    # returns. A Ctrl-C delivered after the lock is granted
+    # and before that flag lands (the grant/interrupt race)
+    # leaks the RLock level forever: the finally sees
+    # not-acquired and releases nothing, so another thread's
+    # stop/emergency kill queues indefinitely (start/restart
+    # face), and the deferred owner itself blocks behind the
+    # leaked level while the child runs on past the landed
+    # intent/latch (stop/emergency face). The entry must
+    # release a level granted since its entry snapshot when
+    # the flag never landed, never an outer level this same
+    # thread already held, interruption re-raised untouched.
+    import threading
+
+    class GrantThenInterruptLock:
+        """Real RLock, except the armed acquire grants the
+        level and then raises, modelling a Ctrl-C delivered
+        in the grant-to-flag segment."""
+
+        def __init__(self) -> None:
+            self._inner = threading.RLock()
+            self.armed = False
+
+        def acquire(self, timeout=-1):
+            if timeout == -1:
+                granted = self._inner.acquire()
+            else:
+                granted = self._inner.acquire(timeout=timeout)
+            if granted and self.armed:
+                self.armed = False
+                raise KeyboardInterrupt()
+            return granted
+
+        def release(self):
+            self._inner.release()
+
+        def __enter__(self):
+            self.acquire()
+            return self
+
+        def __exit__(self, *exc):
+            self.release()
+
+    def run_mode(mode: str) -> None:
+        sup = SidecarSupervisor(SidecarConfig(
+            startup_timeout_s=10.0, shutdown_grace_s=2.0,
+            request_timeout_s=5.0, backoff_base_s=0.1,
+            backoff_max_s=1.0, health_probe_interval_s=0.2,
+            health_probe_timeout_s=2.0))
+        lock = GrantThenInterruptLock()
+        sup._lifecycle_lock = lock  # type: ignore[assignment]
+        stopper = None
+        old_pid = None
+        try:
+            if mode != "start":
+                sup.start()
+                assert sup.health()["status"] == "ok"
+                old_pid = sup.pid
+                assert old_pid is not None
+            lock.armed = True
+            action = {
+                "start": sup.start,
+                "restart": sup.restart,
+                "stop": sup.stop,
+                "emergency": sup.emergency_stop,
+            }[mode]
+            with pytest.raises(KeyboardInterrupt):
+                action()
+            if mode in ("stop", "emergency"):
+                if mode == "emergency":
+                    assert sup.emergency_stopped is True
+                # The deferred owner performs the kill: it
+                # must not block behind a leaked level while
+                # the child runs past the intent/latch.
+                assert wait_until(
+                    lambda: not _pid_alive(old_pid)
+                    and sup.state is SupervisorState.STOPPED,
+                    timeout_s=10.0), (mode, sup.status())
+                assert sup.status()["pid"] is None, (
+                    mode, sup.status())
+            else:
+                # Another thread's stop must still land: a
+                # leaked level queues it forever.
+                stopper = threading.Thread(
+                    target=sup.stop, daemon=True)
+                stopper.start()
+                stopper.join(timeout=10.0)
+                assert not stopper.is_alive(), (
+                    mode, sup.status())
+                assert wait_until(
+                    sup.is_fully_stopped, timeout_s=5.0), (
+                    mode, sup.status())
+            assert wait_until(sup.is_fully_stopped, timeout_s=5.0), (
+                mode, sup.status())
+            # Manual restart is the recovery either way.
+            assert sup.restart()["status"] == "ok", (
+                mode, sup.status())
+            assert sup.health()["status"] == "ok"
+            if old_pid is not None:
+                assert sup.pid not in (None, old_pid), sup.status()
+            assert sup.emergency_stopped is False
+            sup.stop()
+            assert wait_until(sup.is_fully_stopped, timeout_s=5.0)
+        finally:
+            if stopper is not None and stopper.is_alive():
+                # Red-run cleanup: drop the leaked level this
+                # thread owns so the queued stop can land.
+                with __import__("contextlib").suppress(Exception):
+                    sup._lifecycle_lock.release()
+                stopper.join(timeout=10.0)
+            if mode in ("stop", "emergency") and old_pid is not None \
+                    and _pid_alive(old_pid):
+                # Red-run cleanup: unblock the deferred owner.
+                with __import__("contextlib").suppress(Exception):
+                    sup._lifecycle_lock.release()
+                wait_until(
+                    lambda: not _pid_alive(old_pid), timeout_s=10.0)
+            sup.stop()
+
+    for mode in ("start", "restart", "stop", "emergency"):
+        run_mode(mode)
