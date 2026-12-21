@@ -2077,6 +2077,7 @@ class SidecarSupervisor:
         cancel_event: threading.Event | None = None,
         space_id: str | None = None,
         _control: bool = False,
+        _expected_child: _Child | None = None,
     ) -> dict[str, Any]:
         if method == "shutdown":
             # Lifecycle is stop()/restart()/emergency_stop() only.
@@ -2124,6 +2125,19 @@ class SidecarSupervisor:
                 ErrorCode.SIDECAR_UNAVAILABLE,
                 "sidecar_stopped: stop requested; "
                 "manual restart required",
+                retryable=True,
+            )
+        if _expected_child is not None and child is not _expected_child:
+            # The bounded control slot was counted against the
+            # captured child (91B); serving a respawned child
+            # under that slot let a flood straddling a respawn
+            # exceed the new child's cap (93B). Fail closed
+            # retryable; the caller re-enters against the
+            # current child and its own slot.
+            raise SidecarError(
+                ErrorCode.SIDECAR_UNAVAILABLE,
+                f"sidecar call superseded while in flight "
+                f"(state={state.value}); retry",
                 retryable=True,
             )
         if child is None or child.client is None or state is not (
@@ -2479,6 +2493,13 @@ class SidecarSupervisor:
             raise SidecarCancelled()
         with self._lock:
             child = self._child
+            state = self._state
+            emergency = self._emergency_stopped
+            stop_intent_pending = (
+                self._queued_stop_unfulfilled_locked()
+                or (self._child_stop_generation is not None
+                    and self._child_stop_generation
+                    != self._stop_generation))
             # Plain stop fence (61B): capture at entry, as
             # decision calls do (60B); a stop landing while
             # this control wait is in flight abandons it
@@ -2486,23 +2507,44 @@ class SidecarSupervisor:
             # request_timeout + grace behind a wedged client.
             stop_generation_at_entry = self._stop_generation
         if child is None:
-            result = self.call(
+            # No bounded slot exists without a child to count
+            # it against (93B): delegating to call(_control)
+            # here served unbounded on a respawn landing
+            # between capture and delegation, bypassing the
+            # 91B cap with the whole waiting flood. Fail fast
+            # with the same fences call() itself applies, in
+            # the same order -- global estop, latch, plain
+            # stop, then the honest not-running verdict.
+            self._raise_if_global_estop()
+            if emergency:
+                raise SidecarError(
+                    ErrorCode.SIDECAR_UNAVAILABLE,
+                    "sidecar_emergency_stopped: restart required",
+                    retryable=True,
+                )
+            if stop_intent_pending:
+                raise _CallAbortedByStop(
+                    ErrorCode.SIDECAR_UNAVAILABLE,
+                    "sidecar_stopped: stop requested; "
+                    "manual restart required",
+                    retryable=True,
+                )
+            raise SidecarError(
+                ErrorCode.SIDECAR_UNAVAILABLE,
+                f"sidecar is not running (state={state.value})",
+                retryable=True,
+            )
+        result = self._run_bounded(
+            "health", child,
+            lambda: self.call(
                 "health", {},
                 timeout_s=self._config.request_timeout_s,
                 cancel_event=cancel_event,
-                _control=True)
-        else:
-            result = self._run_bounded(
-                "health", child,
-                lambda: self.call(
-                    "health", {},
-                    timeout_s=self._config.request_timeout_s,
-                    cancel_event=cancel_event,
-                    _control=True),
-                self._config.request_timeout_s + 0.5,
-                "health", cancel_event=cancel_event,
-                estop_abandon=True,
-                stop_generation=stop_generation_at_entry)
+                _control=True, _expected_child=child),
+            self._config.request_timeout_s + 0.5,
+            "health", cancel_event=cancel_event,
+            estop_abandon=True,
+            stop_generation=stop_generation_at_entry)
         # Delivery fence (61B plain, 74B estop): a stop
         # landing during the bounded call's return segment
         # (its kill still queued, child still RUNNING) must
@@ -2538,6 +2580,13 @@ class SidecarSupervisor:
             raise SidecarCancelled()
         with self._lock:
             child = self._child
+            state = self._state
+            emergency = self._emergency_stopped
+            stop_intent_pending = (
+                self._queued_stop_unfulfilled_locked()
+                or (self._child_stop_generation is not None
+                    and self._child_stop_generation
+                    != self._stop_generation))
             # Plain stop fence (61B): capture at entry, as
             # decision calls do (60B); a stop landing while
             # this control wait is in flight abandons it
@@ -2545,23 +2594,44 @@ class SidecarSupervisor:
             # request_timeout + grace behind a wedged client.
             stop_generation_at_entry = self._stop_generation
         if child is None:
-            result = self.call(
+            # No bounded slot exists without a child to count
+            # it against (93B): delegating to call(_control)
+            # here served unbounded on a respawn landing
+            # between capture and delegation, bypassing the
+            # 91B cap with the whole waiting flood. Fail fast
+            # with the same fences call() itself applies, in
+            # the same order -- global estop, latch, plain
+            # stop, then the honest not-running verdict.
+            self._raise_if_global_estop()
+            if emergency:
+                raise SidecarError(
+                    ErrorCode.SIDECAR_UNAVAILABLE,
+                    "sidecar_emergency_stopped: restart required",
+                    retryable=True,
+                )
+            if stop_intent_pending:
+                raise _CallAbortedByStop(
+                    ErrorCode.SIDECAR_UNAVAILABLE,
+                    "sidecar_stopped: stop requested; "
+                    "manual restart required",
+                    retryable=True,
+                )
+            raise SidecarError(
+                ErrorCode.SIDECAR_UNAVAILABLE,
+                f"sidecar is not running (state={state.value})",
+                retryable=True,
+            )
+        result = self._run_bounded(
+            "handshake", child,
+            lambda: self.call(
                 "handshake", {},
                 timeout_s=self._config.request_timeout_s,
                 cancel_event=cancel_event,
-                _control=True)
-        else:
-            result = self._run_bounded(
-                "handshake", child,
-                lambda: self.call(
-                    "handshake", {},
-                    timeout_s=self._config.request_timeout_s,
-                    cancel_event=cancel_event,
-                    _control=True),
-                self._config.request_timeout_s + 0.5,
-                "handshake", cancel_event=cancel_event,
-                estop_abandon=True,
-                stop_generation=stop_generation_at_entry)
+                _control=True, _expected_child=child),
+            self._config.request_timeout_s + 0.5,
+            "handshake", cancel_event=cancel_event,
+            estop_abandon=True,
+            stop_generation=stop_generation_at_entry)
         # Delivery fence (61B plain, 74B estop): health
         # twin above.
         self._raise_if_emergency_inflight()

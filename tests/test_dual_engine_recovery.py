@@ -8721,3 +8721,88 @@ def test_abandoned_decision_cap_reserved_against_concurrent_wave():
         sup._child.client = real_client
         sup.stop()
     assert wait_until(sup.is_fully_stopped, timeout_s=5.0)
+
+
+def test_control_entry_without_child_cannot_bypass_concurrency_cap():
+    # 93B: 91B capped concurrent health/handshake per child/slot,
+    # but only on the path where a child was already installed at
+    # entry. A caller entering while no child was installed (the
+    # RESTARTING window) delegated straight to call(_control=True)
+    # with no _run_bounded slot at all; if the respawn landed
+    # between that capture and the delegation, the whole waiting
+    # flood served on the new child unbounded -- one hung caller
+    # thread + connection each, eating the control headroom the
+    # 91B cap exists to protect. Entry without a child must fail
+    # fast retryable (the same not-running verdict call() itself
+    # gives in that state), never delegate unbounded.
+    import threading
+
+    config = SidecarConfig(
+        startup_timeout_s=10.0, shutdown_grace_s=2.0,
+        request_timeout_s=2.0, health_probe_interval_s=60.0,
+    )
+    sup = SidecarSupervisor(config)
+    sup.start()
+    release = threading.Event()
+    real_child = sup._child
+    real_client = real_child.client
+    invocations = []
+
+    class HungClient:
+        def call(self, method, params=None, timeout_s=None,
+                 cancel_event=None, space_id=None):
+            invocations.append(method)
+            release.wait(timeout=30)
+            return {"status": "ok", "pid": sup.pid}
+
+    real_child.client = HungClient()  # type: ignore[assignment]
+    real_call = sup.call
+
+    entered_without_child = threading.Barrier(24)
+
+    def call_after_respawn_lands(*args, **kwargs):
+        # Every caller captured no child at entry (the restart
+        # window); the respawn then installs before any of them
+        # delegates to call().
+        entered_without_child.wait(timeout=10)
+        sup._child = real_child
+        return real_call(*args, **kwargs)
+
+    try:
+        for surface in (sup.health, sup.handshake):
+            invocations.clear()
+            outcomes = []
+            sup._child = None
+            sup.call = call_after_respawn_lands  # type: ignore[method-assign]
+
+            def one(surface=surface, outcomes=outcomes):
+                try:
+                    surface()
+                    outcomes.append("ok")
+                except SidecarError:
+                    outcomes.append("error")
+
+            callers = [
+                threading.Thread(target=one) for _ in range(24)]
+            for caller in callers:
+                caller.start()
+            time.sleep(1.0)
+            assert len(invocations) <= 8, (
+                f"control flood entering without a child bypassed "
+                f"the concurrency cap: {len(invocations)} client "
+                f"invocations for 24 callers")
+            assert len(outcomes) >= 16, (
+                f"excess control callers did not fail fast: "
+                f"{len(outcomes)} of 24 finished inside 1s")
+            release.set()
+            for caller in callers:
+                caller.join(timeout=10.0)
+            release.clear()
+            sup.call = real_call  # type: ignore[method-assign]
+    finally:
+        release.set()
+        sup.call = real_call  # type: ignore[method-assign]
+        sup._child = real_child
+        real_child.client = real_client
+        sup.stop()
+    assert sup.is_fully_stopped()
