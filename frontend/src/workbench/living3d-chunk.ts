@@ -434,10 +434,15 @@ export async function mountLiving3D(opts: Living3DOptions): Promise<Living3DHand
       renderer.domElement.removeEventListener("click", onClick);
       ctl.dispose();
       scene.traverse((o) => {
-        const mesh = o as THREE.Mesh;
-        if (mesh.geometry) mesh.geometry.dispose();
-        const m = (mesh as THREE.Sprite).material as THREE.Material | undefined;
-        if (m) { (m as THREE.SpriteMaterial).map?.dispose(); m.dispose(); }
+        if (o instanceof THREE.Mesh) o.geometry.dispose();
+        const m = (o as THREE.Mesh | THREE.Sprite).material as
+          | THREE.Material
+          | THREE.Material[]
+          | undefined;
+        for (const mat of Array.isArray(m) ? m : m ? [m] : []) {
+          if (mat instanceof THREE.SpriteMaterial) mat.map?.dispose();
+          mat.dispose();
+        }
       });
       pmrem.dispose();
       renderer.dispose();

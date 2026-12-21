@@ -152,6 +152,8 @@ import { dispatchUsageReport } from "./usage-report.ts";
 import { dispatchForecastPresentation } from "./forecast-presentation.ts";
 import { dispatchScenarioDefaults } from "./scenario-defaults.ts";
 import { dispatchAnomalyThresholds } from "./anomaly-thresholds.ts";
+import { dispatchTaskDimensions } from "./task-dimensions.ts";
+import { dispatchUsageSpend } from "./usage-spend.ts";
 import { dispatchRuntime } from "./runtime/runtime-contract.ts";
 
 interface BootConfig {
@@ -537,7 +539,9 @@ async function dispatch(
     case "usage.report":
     case "forecast.presentation":
     case "metrics.scenario_defaults":
-    case "metrics.anomaly_thresholds": {
+    case "metrics.anomaly_thresholds":
+    case "metrics.task_dimensions":
+    case "metrics.usage_spend": {
       // Space layer (final): signed envelope space must match params space.
       if (!envelopeSpaceId || envelopeSpaceId !== params.space_id) {
         throw new RpcError("CONTRACT_INVALID", "space mismatch", 403);
@@ -1181,6 +1185,18 @@ async function dispatch(
                                               })
                                           : method === "metrics.anomaly_thresholds"
                                             ? dispatchAnomalyThresholds({
+                                                space_id: params.space_id as string,
+                                                method: params.op as string,
+                                                params: params.payload as Record<string, unknown>,
+                                              })
+                                          : method === "metrics.task_dimensions"
+                                            ? dispatchTaskDimensions({
+                                                space_id: params.space_id as string,
+                                                method: params.op as string,
+                                                params: params.payload as Record<string, unknown>,
+                                              })
+                                          : method === "metrics.usage_spend"
+                                            ? dispatchUsageSpend({
                                                 space_id: params.space_id as string,
                                                 method: params.op as string,
                                                 params: params.payload as Record<string, unknown>,

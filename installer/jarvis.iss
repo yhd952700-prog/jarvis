@@ -552,6 +552,13 @@ var
     而安装报成功。只跟踪删前存在的值（首装缺值删返 False 会
     误报）；ssPostInstall 汇总警告一次不阻断。 }
   TrustAnchorDeleteFailed: Boolean;
+  { 安装时旧快捷方式删除失败（第一百零九批 C，同 zip PS1 删后
+    复核收集残留警告口径）：58C/70C/94C opt-out 与 93C/94C
+    单名/单位置去重删的已知链此前 DeleteFile 返回值全丢弃，
+    链被锁或公共位置无权限时用户明确取消的快捷方式（或重复
+    旧链）仍残留而安装报成功。只跟踪删前存在的链（首装缺链
+    删返 False 会误报）；ssPostInstall 汇总警告一次不阻断。 }
+  StaleLinkDeleteFailed: Boolean;
 
 { 卸载键名。AppId 含花括号，而 Pascal 里花括号是注释，所以用 Chr 拼出来。
   花括号必须**左右成对**（123 与 125）：Inno 用 AppId 原样加 "_is1" 做键名。
@@ -2393,6 +2400,15 @@ begin
     LegacyRegDeleteFailed := True;
 end;
 
+{ 旧快捷方式删除跟踪（第一百零九批 C）：只删删前存在的链，
+  删后仍在即记失败汇总警告，不中断其余清理，同 PS1 残留
+  收集警告继续口径。 }
+procedure TrackStaleLinkDelete(const Path: String);
+begin
+  if FileExists(Path) and (not DeleteFile(Path)) then
+    StaleLinkDeleteFailed := True;
+end;
+
 procedure CurStepChanged(CurStep: TSetupStep);
 var
   Marker: TArrayOfString;
@@ -2421,6 +2437,7 @@ begin
       显性化（第一百零八批 C）：只跟踪删前存在的值，汇总警告
       见 ssPostInstall 末段。 }
     TrustAnchorDeleteFailed := False;
+    StaleLinkDeleteFailed := False;
 #ifndef UpgradePublicKey
     if RegValueExists(HKCU, 'Environment', 'JARVIS_UPGRADE_PUBLIC_KEY') and
        (not RegDeleteValue(HKCU, 'Environment', 'JARVIS_UPGRADE_PUBLIC_KEY')) then
@@ -2447,17 +2464,17 @@ begin
       desktopicon 后上次 ISS 自己建的桌面链原样留着。 }
     if not WizardIsTaskSelected('desktopicon') then
     begin
-      DeleteFile(ExpandConstant('{autodesktop}\Jarvis.lnk'));
-      DeleteFile(ExpandConstant('{autodesktop}\Jarvis · 贾维斯.lnk'));
+      TrackStaleLinkDelete(ExpandConstant('{autodesktop}\Jarvis.lnk'));
+      TrackStaleLinkDelete(ExpandConstant('{autodesktop}\Jarvis · 贾维斯.lnk'));
       { 双位置同删（第七十批 C，同 [UninstallDelete]）：上次全机
         装的链在公共桌面、PS1/单用户装的在用户桌面，只删
         {autodesktop} 随本次模式解析的那一处，另一处 opt-out
         后原样留着。无权限删公共位置时 DeleteFile 只返回
         False，不阻断安装。 }
-      DeleteFile(ExpandConstant('{userdesktop}\Jarvis.lnk'));
-      DeleteFile(ExpandConstant('{userdesktop}\Jarvis · 贾维斯.lnk'));
-      DeleteFile(ExpandConstant('{commondesktop}\Jarvis.lnk'));
-      DeleteFile(ExpandConstant('{commondesktop}\Jarvis · 贾维斯.lnk'));
+      TrackStaleLinkDelete(ExpandConstant('{userdesktop}\Jarvis.lnk'));
+      TrackStaleLinkDelete(ExpandConstant('{userdesktop}\Jarvis · 贾维斯.lnk'));
+      TrackStaleLinkDelete(ExpandConstant('{commondesktop}\Jarvis.lnk'));
+      TrackStaleLinkDelete(ExpandConstant('{commondesktop}\Jarvis · 贾维斯.lnk'));
     end;
     { 桌面链单名去重（第九十三批 C）：本面建 AppName 名桌面链、
       zip/NSI 面建 Jarvis.lnk，两名此前只在 opt-out 时互删，
@@ -2468,26 +2485,26 @@ begin
       PS1 面启用时对称删本面名（NSI 经收尾 PS1 同口径）。 }
     if WizardIsTaskSelected('desktopicon') then
     begin
-      DeleteFile(ExpandConstant('{userdesktop}\Jarvis.lnk'));
-      DeleteFile(ExpandConstant('{commondesktop}\Jarvis.lnk'));
+      TrackStaleLinkDelete(ExpandConstant('{userdesktop}\Jarvis.lnk'));
+      TrackStaleLinkDelete(ExpandConstant('{commondesktop}\Jarvis.lnk'));
     end;
     if WizardNoIcons then
     begin
-      DeleteFile(ExpandConstant('{userprograms}\Jarvis.lnk'));
+      TrackStaleLinkDelete(ExpandConstant('{userprograms}\Jarvis.lnk'));
       { 公共开始菜单同集删（第七十批 C）：全机装的组链在
         {commonprograms}，本次单用户 /NOICONS 时 {group} 解析
         到用户组、InstallDelete 清不到公共组，已知链名逐个删、
         组目录空才删（RemoveDir 非空自动失败），不递归。 }
-      DeleteFile(ExpandConstant('{commonprograms}\Jarvis.lnk'));
-      DeleteFile(ExpandConstant('{commonprograms}\Jarvis\Jarvis.lnk'));
-      DeleteFile(ExpandConstant('{commonprograms}\Jarvis\使用说明.lnk'));
-      DeleteFile(ExpandConstant('{commonprograms}\Jarvis\许可证与合规材料（离线）.lnk'));
-      DeleteFile(ExpandConstant('{commonprograms}\Jarvis\收集诊断信息（离线）.lnk'));
-      DeleteFile(ExpandConstant('{commonprograms}\Jarvis\测试证书工具（安装信任）.lnk'));
-      DeleteFile(ExpandConstant('{commonprograms}\Jarvis\测试证书工具（移除信任）.lnk'));
-      DeleteFile(ExpandConstant('{commonprograms}\Jarvis\卸载 Jarvis.lnk'));
-      DeleteFile(ExpandConstant('{commonprograms}\Jarvis\Jarvis · 贾维斯.lnk'));
-      DeleteFile(ExpandConstant('{commonprograms}\Jarvis\卸载 Jarvis · 贾维斯.lnk'));
+      TrackStaleLinkDelete(ExpandConstant('{commonprograms}\Jarvis.lnk'));
+      TrackStaleLinkDelete(ExpandConstant('{commonprograms}\Jarvis\Jarvis.lnk'));
+      TrackStaleLinkDelete(ExpandConstant('{commonprograms}\Jarvis\使用说明.lnk'));
+      TrackStaleLinkDelete(ExpandConstant('{commonprograms}\Jarvis\许可证与合规材料（离线）.lnk'));
+      TrackStaleLinkDelete(ExpandConstant('{commonprograms}\Jarvis\收集诊断信息（离线）.lnk'));
+      TrackStaleLinkDelete(ExpandConstant('{commonprograms}\Jarvis\测试证书工具（安装信任）.lnk'));
+      TrackStaleLinkDelete(ExpandConstant('{commonprograms}\Jarvis\测试证书工具（移除信任）.lnk'));
+      TrackStaleLinkDelete(ExpandConstant('{commonprograms}\Jarvis\卸载 Jarvis.lnk'));
+      TrackStaleLinkDelete(ExpandConstant('{commonprograms}\Jarvis\Jarvis · 贾维斯.lnk'));
+      TrackStaleLinkDelete(ExpandConstant('{commonprograms}\Jarvis\卸载 Jarvis · 贾维斯.lnk'));
       RemoveDir(ExpandConstant('{commonprograms}\Jarvis'));
       { 用户组同集删（第九十四批 C）：全机 /NOICONS 时
         [InstallDelete] {group} 解析到公共组，用户组已知集
@@ -2496,16 +2513,16 @@ begin
         保 /GROUP= 验收隔离，不碰真实 Jarvis 组。 }
       if WizardGroupValue = 'Jarvis' then
       begin
-        DeleteFile(ExpandConstant('{userprograms}\Jarvis.lnk'));
-        DeleteFile(ExpandConstant('{userprograms}\Jarvis\Jarvis.lnk'));
-        DeleteFile(ExpandConstant('{userprograms}\Jarvis\使用说明.lnk'));
-        DeleteFile(ExpandConstant('{userprograms}\Jarvis\许可证与合规材料（离线）.lnk'));
-        DeleteFile(ExpandConstant('{userprograms}\Jarvis\收集诊断信息（离线）.lnk'));
-        DeleteFile(ExpandConstant('{userprograms}\Jarvis\测试证书工具（安装信任）.lnk'));
-        DeleteFile(ExpandConstant('{userprograms}\Jarvis\测试证书工具（移除信任）.lnk'));
-        DeleteFile(ExpandConstant('{userprograms}\Jarvis\卸载 Jarvis.lnk'));
-        DeleteFile(ExpandConstant('{userprograms}\Jarvis\Jarvis · 贾维斯.lnk'));
-        DeleteFile(ExpandConstant('{userprograms}\Jarvis\卸载 Jarvis · 贾维斯.lnk'));
+        TrackStaleLinkDelete(ExpandConstant('{userprograms}\Jarvis.lnk'));
+        TrackStaleLinkDelete(ExpandConstant('{userprograms}\Jarvis\Jarvis.lnk'));
+        TrackStaleLinkDelete(ExpandConstant('{userprograms}\Jarvis\使用说明.lnk'));
+        TrackStaleLinkDelete(ExpandConstant('{userprograms}\Jarvis\许可证与合规材料（离线）.lnk'));
+        TrackStaleLinkDelete(ExpandConstant('{userprograms}\Jarvis\收集诊断信息（离线）.lnk'));
+        TrackStaleLinkDelete(ExpandConstant('{userprograms}\Jarvis\测试证书工具（安装信任）.lnk'));
+        TrackStaleLinkDelete(ExpandConstant('{userprograms}\Jarvis\测试证书工具（移除信任）.lnk'));
+        TrackStaleLinkDelete(ExpandConstant('{userprograms}\Jarvis\卸载 Jarvis.lnk'));
+        TrackStaleLinkDelete(ExpandConstant('{userprograms}\Jarvis\Jarvis · 贾维斯.lnk'));
+        TrackStaleLinkDelete(ExpandConstant('{userprograms}\Jarvis\卸载 Jarvis · 贾维斯.lnk'));
         RemoveDir(ExpandConstant('{userprograms}\Jarvis'));
       end;
     end;
@@ -2522,30 +2539,30 @@ begin
     begin
       if IsAdminInstallMode then
       begin
-        DeleteFile(ExpandConstant('{userprograms}\Jarvis.lnk'));
-        DeleteFile(ExpandConstant('{userprograms}\Jarvis\Jarvis.lnk'));
-        DeleteFile(ExpandConstant('{userprograms}\Jarvis\使用说明.lnk'));
-        DeleteFile(ExpandConstant('{userprograms}\Jarvis\许可证与合规材料（离线）.lnk'));
-        DeleteFile(ExpandConstant('{userprograms}\Jarvis\收集诊断信息（离线）.lnk'));
-        DeleteFile(ExpandConstant('{userprograms}\Jarvis\测试证书工具（安装信任）.lnk'));
-        DeleteFile(ExpandConstant('{userprograms}\Jarvis\测试证书工具（移除信任）.lnk'));
-        DeleteFile(ExpandConstant('{userprograms}\Jarvis\卸载 Jarvis.lnk'));
-        DeleteFile(ExpandConstant('{userprograms}\Jarvis\Jarvis · 贾维斯.lnk'));
-        DeleteFile(ExpandConstant('{userprograms}\Jarvis\卸载 Jarvis · 贾维斯.lnk'));
+        TrackStaleLinkDelete(ExpandConstant('{userprograms}\Jarvis.lnk'));
+        TrackStaleLinkDelete(ExpandConstant('{userprograms}\Jarvis\Jarvis.lnk'));
+        TrackStaleLinkDelete(ExpandConstant('{userprograms}\Jarvis\使用说明.lnk'));
+        TrackStaleLinkDelete(ExpandConstant('{userprograms}\Jarvis\许可证与合规材料（离线）.lnk'));
+        TrackStaleLinkDelete(ExpandConstant('{userprograms}\Jarvis\收集诊断信息（离线）.lnk'));
+        TrackStaleLinkDelete(ExpandConstant('{userprograms}\Jarvis\测试证书工具（安装信任）.lnk'));
+        TrackStaleLinkDelete(ExpandConstant('{userprograms}\Jarvis\测试证书工具（移除信任）.lnk'));
+        TrackStaleLinkDelete(ExpandConstant('{userprograms}\Jarvis\卸载 Jarvis.lnk'));
+        TrackStaleLinkDelete(ExpandConstant('{userprograms}\Jarvis\Jarvis · 贾维斯.lnk'));
+        TrackStaleLinkDelete(ExpandConstant('{userprograms}\Jarvis\卸载 Jarvis · 贾维斯.lnk'));
         RemoveDir(ExpandConstant('{userprograms}\Jarvis'));
       end
       else
       begin
-        DeleteFile(ExpandConstant('{commonprograms}\Jarvis.lnk'));
-        DeleteFile(ExpandConstant('{commonprograms}\Jarvis\Jarvis.lnk'));
-        DeleteFile(ExpandConstant('{commonprograms}\Jarvis\使用说明.lnk'));
-        DeleteFile(ExpandConstant('{commonprograms}\Jarvis\许可证与合规材料（离线）.lnk'));
-        DeleteFile(ExpandConstant('{commonprograms}\Jarvis\收集诊断信息（离线）.lnk'));
-        DeleteFile(ExpandConstant('{commonprograms}\Jarvis\测试证书工具（安装信任）.lnk'));
-        DeleteFile(ExpandConstant('{commonprograms}\Jarvis\测试证书工具（移除信任）.lnk'));
-        DeleteFile(ExpandConstant('{commonprograms}\Jarvis\卸载 Jarvis.lnk'));
-        DeleteFile(ExpandConstant('{commonprograms}\Jarvis\Jarvis · 贾维斯.lnk'));
-        DeleteFile(ExpandConstant('{commonprograms}\Jarvis\卸载 Jarvis · 贾维斯.lnk'));
+        TrackStaleLinkDelete(ExpandConstant('{commonprograms}\Jarvis.lnk'));
+        TrackStaleLinkDelete(ExpandConstant('{commonprograms}\Jarvis\Jarvis.lnk'));
+        TrackStaleLinkDelete(ExpandConstant('{commonprograms}\Jarvis\使用说明.lnk'));
+        TrackStaleLinkDelete(ExpandConstant('{commonprograms}\Jarvis\许可证与合规材料（离线）.lnk'));
+        TrackStaleLinkDelete(ExpandConstant('{commonprograms}\Jarvis\收集诊断信息（离线）.lnk'));
+        TrackStaleLinkDelete(ExpandConstant('{commonprograms}\Jarvis\测试证书工具（安装信任）.lnk'));
+        TrackStaleLinkDelete(ExpandConstant('{commonprograms}\Jarvis\测试证书工具（移除信任）.lnk'));
+        TrackStaleLinkDelete(ExpandConstant('{commonprograms}\Jarvis\卸载 Jarvis.lnk'));
+        TrackStaleLinkDelete(ExpandConstant('{commonprograms}\Jarvis\Jarvis · 贾维斯.lnk'));
+        TrackStaleLinkDelete(ExpandConstant('{commonprograms}\Jarvis\卸载 Jarvis · 贾维斯.lnk'));
         RemoveDir(ExpandConstant('{commonprograms}\Jarvis'));
       end;
     end;
@@ -3057,6 +3074,18 @@ begin
           'HKCU\Environment 下的 JARVIS_UPGRADE_PUBLIC_KEY / ' +
           'JARVIS_UPGRADE_MANIFEST_URL。', mbError, MB_OK);
     end;
+    { 旧快捷方式删除失败汇总警告（第一百零九批 C）：同 PS1 警告
+      继续不阻断，静默安装只记日志不弹框。 }
+    if StaleLinkDeleteFailed then
+    begin
+      Log('警告：旧快捷方式未能删除，安装继续；已取消或去重的' +
+        '快捷方式仍残留，可能指向旧位置。');
+      if not WizardSilent then
+        MsgBox('警告：旧快捷方式未能删除，安装继续；已取消或' +
+          '去重的快捷方式仍残留（文件被锁或公共位置无权限），' +
+          '请手动删除桌面/开始菜单里的 Jarvis 快捷方式。',
+          mbError, MB_OK);
+    end;
     { 静默安装时用户看不到向导页；最终位置与选择原因必须落盘可查。
       说明每次安装恒刷新（第六十一批 C，同 PS1 面与 install-info.json
       32C 口径）：此前只在回退时写，回退装后 D 盘恢复再正常覆盖，
@@ -3538,6 +3567,25 @@ begin
              '的 JarvisAIOS 自启值') then
         Log('卸载：已清理指向本安装目录的自启残留 JarvisAIOS。');
     end;
+    { 升级环境值删后复核（第一百一十批 C，108C 遗留）：三值此前
+      只靠 [Registry] uninsdeletevalue 删除、无复核，未盖章构建
+      更不带信任锚两条目，跨面残留从不看；注册表 ACL/策略拒绝
+      时旧备份根/旧信任锚仍生效、新进程继续继承、重装可能静默
+      指向旧渠道而卸载报成功。残留汇总前逐个复核：仍在的重试
+      删除，删不掉登记 UninstallRegResidue 点名告知（静默写
+      日志）；只查存在的值，缺值不误报。沙箱异 GUID 不碰真实值。 }
+    if IsProductAppId then
+    begin
+      if RegValueExists(HKCU, 'Environment', 'JARVIS_UPGRADE_BACKUP_ROOT') then
+        TrackUninstallRegDelete(RegDeleteValue(HKCU, 'Environment', 'JARVIS_UPGRADE_BACKUP_ROOT'),
+          'HKCU\Environment 的 JARVIS_UPGRADE_BACKUP_ROOT 值');
+      if RegValueExists(HKCU, 'Environment', 'JARVIS_UPGRADE_PUBLIC_KEY') then
+        TrackUninstallRegDelete(RegDeleteValue(HKCU, 'Environment', 'JARVIS_UPGRADE_PUBLIC_KEY'),
+          'HKCU\Environment 的 JARVIS_UPGRADE_PUBLIC_KEY 值');
+      if RegValueExists(HKCU, 'Environment', 'JARVIS_UPGRADE_MANIFEST_URL') then
+        TrackUninstallRegDelete(RegDeleteValue(HKCU, 'Environment', 'JARVIS_UPGRADE_MANIFEST_URL'),
+          'HKCU\Environment 的 JARVIS_UPGRADE_MANIFEST_URL 值');
+    end;
     { 已知快捷方式删后复核（第一百零二批 C，同第一百/一百零一批 C
       删后显性化）：已知链此前只靠 [UninstallDelete]/[Icons] 清单
       删除，被锁/无权限（单用户卸载删公共位置）时 Inno 只记日志、
@@ -3587,14 +3635,16 @@ begin
     if UninstallRegResidue <> '' then
     begin
       Log('卸载：警告：以下注册表登记未能删除，应用和功能可能仍' +
-          '显示指向已删目录的孤儿入口：' + #13#10 +
+          '显示指向已删目录的孤儿入口，升级环境残留的旧备份根/' +
+          '旧信任锚仍生效：' + #13#10 +
           UninstallRegResidue);
       if not UninstallSilent then
         MsgBox('警告：以下注册表登记未能删除：' + #13#10 + #13#10 +
                UninstallRegResidue + #13#10 + #13#10 +
                '应用和功能可能仍显示指向已删目录的孤儿入口，自启' +
-               '残留可能每次登录报错；切勿以为已清除，请手动删除' +
-               '以上登记。', mbError, MB_OK);
+               '残留可能每次登录报错，升级环境残留的旧备份根/旧' +
+               '信任锚仍生效、新进程仍会继承；切勿以为已清除，' +
+               '请手动删除以上登记。', mbError, MB_OK);
     end;
     { 静默卸载（/SILENT、/VERYSILENT）无法交互：按安全默认保留数据。 }
     if UninstallSilent then

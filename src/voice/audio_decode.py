@@ -14,7 +14,8 @@
 
 唯一权威改走 PyAV（BSD-3-Clause；底层 FFmpeg libavcodec 解码 +
 libswresample 下混/重采样，抗混叠）。PyAV 此前已在 voice extra
-声明并钉 ``av>=14,<15``（faster-whisper 1.2.1 的解码路），但
+声明并钉 ``av>=18.1,<19``（AudioResampler options 须 av>=18.1，
+faster-whisper 1.2.1 的 metadata_errors 须 av<19，见 pyproject），但
 src 零直 import；本片起它随 sherpa-onnx 同理升运行期依赖
 （唤醒/声纹是随包正式功能，解码权威必须随包，见 pyproject 注释），
 voice extra 不再重复声明。
@@ -41,7 +42,7 @@ MAX_DECODED_SAMPLES = TARGET_SAMPLE_RATE * 20 * 60
 
 _HINT = (
     "音频解码组件 PyAV 没装好：重装 Jarvis 随包依赖即可"
-    "（pip install \"av>=14,<15\"），装好后重新发这段录音。"
+    "（pip install \"av>=18.1,<19\"），装好后重新发这段录音。"
 )
 
 

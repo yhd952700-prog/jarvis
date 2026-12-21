@@ -46,6 +46,11 @@
 #         登记残留汇总）：仍有残留说明注册表权限被拒、应用和
 #         功能可能留指向已删目录的孤儿入口，切勿以为已清除，
 #         请手动删除以上登记；
+#         删完请确认升级环境值已完全删除（第一百一十批 C，同
+#         ISS/NSI 卸载环境值复核）：仍有残留说明旧备份根与
+#         旧信任锚仍生效、新进程仍会继承、重装可能静默指向
+#         旧渠道，切勿以为已清除，请手动删除 HKCU\Environment
+#         下 JARVIS_UPGRADE_* 三值；
 #      5) 数据目录里的 desktop\auto-login.bin（DPAPI 加密的本机
 #         免密登录口令）与 desktop\auto-login-consent.json（免密
 #         同意记录，及同名 .tmp 残件）也请一并删除，否则保留数据
@@ -1256,6 +1261,12 @@ $locationNote = @(
 
 # 6. 快捷方式：目标 runtime\pythonw.exe "scripts\jarvis_desktop.py" app（托盘壳，关窗驻留托盘）
 Write-Host "正在创建快捷方式…"
+# 旧快捷方式残留收集（第一百零九批 C，同 ISS 跟踪删链汇总
+# 警告）：opt-out/去重/公共位置删链此前 SilentlyContinue 只
+# 报成功不报残留，链被锁或公共位置无权限时用户明确取消的
+# 快捷方式仍残留而安装报成功。删后复核仍在即收集，报完成
+# 前按路径警告继续不阻断。
+$staleLinkResidue = @()
 $shell = New-Object -ComObject WScript.Shell
 $target = Join-Path $InstallDir "runtime\pythonw.exe"
 $args = "`"$InstallDir\scripts\jarvis_desktop.py`" app"
@@ -1267,8 +1278,12 @@ if ($NoStartMenuShortcut) {
   # opt-out 同步删旧顶层链（已知链名同各面卸载删除集）：只不建
   # 新链会让上次装的开始菜单链继续留着，取消选择等于没取消。
   if (Test-Path -LiteralPath $programsLink) {
-    Remove-Item -LiteralPath $programsLink -Force
-    Write-Host "已按 -NoStartMenuShortcut 移除开始菜单快捷方式：$programsLink"
+    Remove-Item -LiteralPath $programsLink -Force -ErrorAction SilentlyContinue
+    if (Test-Path -LiteralPath $programsLink) {
+      $staleLinkResidue += $programsLink
+    } else {
+      Write-Host "已按 -NoStartMenuShortcut 移除开始菜单快捷方式：$programsLink"
+    }
   }
 } else {
   $topLinks += $programsLink
@@ -1286,7 +1301,9 @@ if ($NoDesktopShortcut) {
       $staleDesktopLink = Join-Path $staleDesktopDir $staleDesktopName
       if (Test-Path -LiteralPath $staleDesktopLink) {
         Remove-Item -LiteralPath $staleDesktopLink -Force -ErrorAction SilentlyContinue
-        if (-not (Test-Path -LiteralPath $staleDesktopLink)) {
+        if (Test-Path -LiteralPath $staleDesktopLink) {
+          $staleLinkResidue += $staleDesktopLink
+        } else {
           Write-Host "已按 -NoDesktopShortcut 移除桌面快捷方式：$staleDesktopLink"
         }
       }
@@ -1304,6 +1321,9 @@ if ($NoDesktopShortcut) {
     $staleAppNameLink = Join-Path $staleDesktopDir "Jarvis · 贾维斯.lnk"
     if (Test-Path -LiteralPath $staleAppNameLink) {
       Remove-Item -LiteralPath $staleAppNameLink -Force -ErrorAction SilentlyContinue
+      if (Test-Path -LiteralPath $staleAppNameLink) {
+        $staleLinkResidue += $staleAppNameLink
+      }
     }
   }
   $topLinks += $desktopLink
@@ -1386,12 +1406,18 @@ $commonProgramsDir = [Environment]::GetFolderPath("CommonPrograms")
 $commonTopLink = Join-Path $commonProgramsDir "Jarvis.lnk"
 if (Test-Path -LiteralPath $commonTopLink) {
   Remove-Item -LiteralPath $commonTopLink -Force -ErrorAction SilentlyContinue
+  if (Test-Path -LiteralPath $commonTopLink) {
+    $staleLinkResidue += $commonTopLink
+  }
 }
 $commonGroupDir = Join-Path $commonProgramsDir "Jarvis"
 foreach ($staleName in $staleGroupLinks) {
   $staleCommonLink = Join-Path $commonGroupDir $staleName
   if (Test-Path -LiteralPath $staleCommonLink) {
     Remove-Item -LiteralPath $staleCommonLink -Force -ErrorAction SilentlyContinue
+    if (Test-Path -LiteralPath $staleCommonLink) {
+      $staleLinkResidue += $staleCommonLink
+    }
   }
 }
 if ((Test-Path -LiteralPath $commonGroupDir) -and
@@ -1399,6 +1425,9 @@ if ((Test-Path -LiteralPath $commonGroupDir) -and
   Remove-Item -LiteralPath $commonGroupDir -Force -ErrorAction SilentlyContinue
 }
 
+if ($staleLinkResidue) {
+  Write-Host "警告：旧快捷方式未能删除（$($staleLinkResidue -join '、') 仍残留），安装继续；已取消或去重的快捷方式仍残留（文件被锁或公共位置无权限），请手动删除以上快捷方式。" -ForegroundColor Yellow
+}
 Write-Host ""
 Write-Host "安装完成。" -ForegroundColor Green
 Write-Host "程序：$InstallDir"

@@ -275,7 +275,7 @@ def _transcribe_faster_whisper_segments(
                 raise RuntimeError(
                     "录音解码失败：本机 PyAV 版本与 faster-whisper 不兼容，"
                     "且这段录音不是 wav（只有 wav 能绕开 PyAV 解码）。请把"
-                    " PyAV 降到 14.x，或先把录音转成 wav 再发。"
+                    " PyAV 换到 18.1.x，或先把录音转成 wav 再发。"
                 ) from exc
             collected, lang = _transcribe_wav_array(model, tmp_path, language)
             return SegmentedTranscribeResult(

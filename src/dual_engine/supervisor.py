@@ -1441,16 +1441,31 @@ class SidecarSupervisor:
         # spawns; a cancel landing during the spawn itself
         # keeps the delivery-fence semantics (child stays up,
         # only delivery is abandoned).
-        self._acquire_lifecycle_queued(
-            cancel_event, latch_on_global_estop=False,
-            stop_generation_at_entry=stop_generation_at_entry,
-            emergency_generation_at_entry=(
-                emergency_generation_at_entry))
         previous = getattr(
             self._spawn_stop_local, "generation", None)
-        self._spawn_stop_local.generation = (
-            stop_generation_at_entry)
+        lifecycle_acquired = False
         try:
+            self._acquire_lifecycle_queued(
+                cancel_event, latch_on_global_estop=False,
+                stop_generation_at_entry=stop_generation_at_entry,
+                emergency_generation_at_entry=(
+                    emergency_generation_at_entry))
+            # Lock in hand from here (110B): the thread-local
+            # setup below ran before the try/finally that
+            # releases the lock, so a Ctrl-C landing there
+            # leaked this RLock level forever -- this thread
+            # could still operate re-entrantly, but every
+            # other thread's stop / emergency-stop kill
+            # queued behind the leaked level indefinitely,
+            # the child running on under the latch. Acquire
+            # inside the releasing try, exactly as 105B did
+            # for the call slot; the flag keeps a queued
+            # refusal (cancel/estop/stop, nothing acquired)
+            # from releasing an outer level this same thread
+            # may already hold.
+            lifecycle_acquired = True
+            self._spawn_stop_local.generation = (
+                stop_generation_at_entry)
             if cancel_event is not None and cancel_event.is_set():
                 raise SidecarCancelled()
             if self._spawn_stop_requested():
@@ -1542,7 +1557,8 @@ class SidecarSupervisor:
                 )
         finally:
             self._spawn_stop_local.generation = previous
-            self._lifecycle_lock.release()
+            if lifecycle_acquired:
+                self._lifecycle_lock.release()
 
     def _start_locked(self) -> None:
         with self._lock:
@@ -1629,8 +1645,17 @@ class SidecarSupervisor:
             # must not keep reporting the previous child's value
             # beside FAILED/no child.
             self.cold_start_ms = None
-        self._set_state(SupervisorState.STARTING)
         try:
+            # Inside the landing (109B): STARTING was set --
+            # and the state observer notified, user code
+            # that can block -- before this try began, so a
+            # Ctrl-C in that notify rested in STARTING with
+            # no child, no monitor and
+            # needs_manual_restart=False forever (ensure
+            # only timed out, plain start refuses STARTING).
+            # The BaseException landing below owns it
+            # exactly as an interrupted verify/spawn.
+            self._set_state(SupervisorState.STARTING)
             # One startup deadline for verify + spawn: verifying
             # first with its own up-to-startup_timeout budget let
             # a single start take ~2x the configured bound.
@@ -3079,16 +3104,25 @@ class SidecarSupervisor:
         self._refuse_restart_under_global_estop()
         with self._lock:
             latch_generation_at_entry = self._emergency_generation
-        self._acquire_lifecycle_queued(
-            cancel_event, latch_on_global_estop=True,
-            stop_generation_at_entry=stop_generation_at_entry,
-            emergency_generation_at_entry=(
-                latch_generation_at_entry))
         previous = getattr(
             self._spawn_stop_local, "generation", None)
-        self._spawn_stop_local.generation = (
-            stop_generation_at_entry)
+        lifecycle_acquired = False
         try:
+            self._acquire_lifecycle_queued(
+                cancel_event, latch_on_global_estop=True,
+                stop_generation_at_entry=stop_generation_at_entry,
+                emergency_generation_at_entry=(
+                    latch_generation_at_entry))
+            # Lock in hand from here (110B start twin): the
+            # thread-local setup below ran before the
+            # releasing try/finally, so an interruption
+            # there leaked this RLock level and every other
+            # thread's stop / emergency-stop kill queued
+            # behind it forever. The flag keeps a queued
+            # refusal from releasing an outer level.
+            lifecycle_acquired = True
+            self._spawn_stop_local.generation = (
+                stop_generation_at_entry)
             if cancel_event is not None and cancel_event.is_set():
                 raise SidecarCancelled()
             # Queued twin (53B): a global stop landing while
@@ -3249,7 +3283,8 @@ class SidecarSupervisor:
             return result
         finally:
             self._spawn_stop_local.generation = previous
-            self._lifecycle_lock.release()
+            if lifecycle_acquired:
+                self._lifecycle_lock.release()
 
     def kill_child_for_test(self) -> None:
         """Hard-kill the child without latching stop (crash drill);
@@ -3629,11 +3664,16 @@ class SidecarSupervisor:
             # recovery forever after our grandchild died.
             # Captured descendants are judged separately.
             return False
+        probe_failed = False
         try:
             os.killpg(proc.pid, 0)
         except ProcessLookupError:
             return False
         except (PermissionError, OSError):
+            # Existence unprovable either way: fail-closed alive
+            # (a survivor verdict, never a success claim).
+            probe_failed = True
+        if probe_failed:
             return True
         # killpg(0) also succeeds for a zombie-only group. When
         # the gateway is PID 1 (container) or a subreaper, an
@@ -3644,9 +3684,13 @@ class SidecarSupervisor:
         # members are all zombies (Z/X) is dead; any doubt (no
         # /proc, no member found, unparsable) stays alive —
         # fail-closed, the wait loop re-checks.
+        entries: list[str] | None
         try:
             entries = os.listdir("/proc")
         except OSError:
+            entries = None
+        if entries is None:
+            # No /proc to prove zombie-only: fail-closed alive.
             return True
         found_member = False
         for entry in entries:
@@ -5128,7 +5172,8 @@ class SidecarSupervisor:
                 "dual-engine sidecar wedged (health probe x%s), "
                 "killing pid=%s for bounded restart",
                 failures, child.proc.pid)
-            if not self._kill_child(child):
+            killed = self._kill_child(child)
+            if not killed:
                 # Survivor: respawning beside it would orphan it
                 # while status reported the new child running ok.
                 # Honest FAILED (same truth as the stop path); the
@@ -5144,7 +5189,9 @@ class SidecarSupervisor:
                     self._recovery_blocked_by_survivor = True
                 self._set_state(SupervisorState.FAILED)
                 return False
-            return True
+            # Wedged child really killed: True per docstring, so the
+            # monitor enters the one bounded crash-recovery path.
+            return killed
         with self._lock:
             if generation == self._generation and self._child is child:
                 if self._health_probe_failures:

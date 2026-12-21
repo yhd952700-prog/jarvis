@@ -10181,3 +10181,134 @@ def test_interrupted_containment_registers_survivor_before_kill(
 
     for mode in ("verify", "spawn"):
         run_mode(mode)
+
+
+def test_interrupted_starting_notify_lands_failed_never_wedges():
+    # 109B: 102B/104B landed interruptions in the verify /
+    # spawn / install segments, but _start_locked set
+    # STARTING (and notified the state observer -- user
+    # code that can block) before its try began. A Ctrl-C
+    # in that notify propagated with no landing at all:
+    # the supervisor rested in STARTING with no child, no
+    # monitor and needs_manual_restart=False forever --
+    # ensure_running only timed out, plain start refused
+    # STARTING, and nothing owned recovery. The STARTING
+    # set belongs inside the same landing as every later
+    # segment: honest FAILED, interruption re-raised,
+    # manual restart recovers. Restart face twin: its
+    # stop-first already killed the old child and cleared
+    # the latch, so the wedge stood beside no child at all.
+    def run_mode(mode: str) -> None:
+        armed: list[bool] = []
+
+        def observer(state: SupervisorState) -> None:
+            if armed and state is SupervisorState.STARTING:
+                armed.clear()
+                raise KeyboardInterrupt()
+
+        sup = SidecarSupervisor(
+            SidecarConfig(
+                startup_timeout_s=10.0, shutdown_grace_s=2.0,
+                request_timeout_s=5.0, backoff_base_s=0.1,
+                backoff_max_s=1.0, health_probe_interval_s=0.2,
+                health_probe_timeout_s=2.0),
+            on_state_change=observer)
+        try:
+            if mode == "restart":
+                sup.start()
+                assert sup.health()["status"] == "ok"
+            armed.append(True)
+            action = sup.restart if mode == "restart" else sup.start
+            with pytest.raises(KeyboardInterrupt):
+                action()
+            status = sup.status()
+            assert status["state"] == "failed", (mode, status)
+            assert status["pid"] is None, (mode, status)
+            assert status["needs_manual_restart"] is True, (
+                mode, status)
+            assert sup.restart()["status"] == "ok", (
+                mode, sup.status())
+            assert sup.health()["status"] == "ok"
+            sup.stop()
+            assert wait_until(sup.is_fully_stopped, timeout_s=5.0)
+        finally:
+            sup.stop()
+
+    for mode in ("start", "restart"):
+        run_mode(mode)
+
+
+def test_interrupted_post_acquire_setup_releases_lifecycle_lock():
+    # 110B: 105B released the call slot when the post-acquire
+    # recheck segment was interrupted, but start()/restart()
+    # acquired the lifecycle lock and only then set up the
+    # spawn-stop thread-local before their try/finally began.
+    # A Ctrl-C landing in that setup segment leaked the lock
+    # forever: it is an RLock, so the interrupting thread
+    # itself could still stop/restart, but every other
+    # thread's stop / emergency-stop kill queued behind the
+    # leaked level indefinitely -- the latch landed, callers
+    # refused, and the child kept running under it. The
+    # acquire belongs inside the same try/finally that
+    # releases it, interruption re-raised untouched.
+    import threading
+
+    class _InterruptedLocal:
+        lazy_first_start = False
+
+        def __init__(self) -> None:
+            self._generation = None
+            self.armed = False
+
+        @property
+        def generation(self):
+            return self._generation
+
+        @generation.setter
+        def generation(self, value) -> None:
+            if self.armed:
+                self.armed = False
+                raise KeyboardInterrupt()
+            self._generation = value
+
+    def run_mode(mode: str) -> None:
+        sup = SidecarSupervisor(
+            SidecarConfig(
+                startup_timeout_s=10.0, shutdown_grace_s=2.0,
+                request_timeout_s=5.0, backoff_base_s=0.1,
+                backoff_max_s=1.0, health_probe_interval_s=0.2,
+                health_probe_timeout_s=2.0))
+        local = _InterruptedLocal()
+        sup._spawn_stop_local = local  # type: ignore[assignment]
+        stopper = None
+        try:
+            if mode == "restart":
+                sup.start()
+                assert sup.health()["status"] == "ok"
+            local.armed = True
+            action = sup.restart if mode == "restart" else sup.start
+            with pytest.raises(KeyboardInterrupt):
+                action()
+            # Another thread's stop must still land: a leaked
+            # lifecycle level queues it forever.
+            stopper = threading.Thread(target=sup.stop, daemon=True)
+            stopper.start()
+            stopper.join(timeout=10.0)
+            assert not stopper.is_alive(), (mode, sup.status())
+            assert wait_until(sup.is_fully_stopped, timeout_s=5.0), (
+                mode, sup.status())
+            assert sup.restart()["status"] == "ok", (
+                mode, sup.status())
+            assert sup.health()["status"] == "ok"
+            sup.stop()
+            assert wait_until(sup.is_fully_stopped, timeout_s=5.0)
+        finally:
+            if stopper is not None and stopper.is_alive():
+                # Red-run cleanup: drop the leaked level this
+                # thread owns so the queued stop can land.
+                sup._lifecycle_lock.release()
+                stopper.join(timeout=10.0)
+            sup.stop()
+
+    for mode in ("start", "restart"):
+        run_mode(mode)
