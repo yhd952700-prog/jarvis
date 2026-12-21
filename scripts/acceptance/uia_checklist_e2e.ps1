@@ -64,13 +64,18 @@ if (-not $window) {
             [System.Windows.Automation.AutomationElement]::ControlTypeProperty,
             [System.Windows.Automation.ControlType]::Document)))
     # Retry: the editor can lag the top-level window in the UIA tree.
+    try { $window.SetFocus() } catch { $notes += "SetFocus failed" }
     for ($i = 0; $i -lt 25 -and -not $edit; $i++) {
         Start-Sleep -Milliseconds 400
-        $nameCond = New-Object System.Windows.Automation.PropertyCondition(
-            [System.Windows.Automation.AutomationElement]::NameProperty,
-            "JarvisUiaEdit")
-        $edit = $root.FindFirst(
-            [System.Windows.Automation.TreeScope]::Descendants, $nameCond)
+        foreach ($prop in @(
+                [System.Windows.Automation.AutomationElement]::NameProperty,
+                [System.Windows.Automation.AutomationElement]::AutomationIdProperty)) {
+            $nameCond = New-Object System.Windows.Automation.PropertyCondition(
+                $prop, "JarvisUiaEdit")
+            $edit = $root.FindFirst(
+                [System.Windows.Automation.TreeScope]::Descendants, $nameCond)
+            if ($edit) { break }
+        }
     }
     if (-not $edit) {
         $edit = $window.FindFirst(
@@ -96,6 +101,11 @@ if (-not $window) {
         }
         $notes += "descendant types: $($seen.Keys -join ',')"
         Write-Host "descendant types: $($seen.Keys -join ',')"
+        foreach ($el in $all) {
+            Write-Host ("  descendant: type={0} name='{1}' id='{2}' class='{3}'" -f
+                $el.Current.ControlType.ProgrammaticName, $el.Current.Name,
+                $el.Current.AutomationId, $el.Current.ClassName)
+        }
     }
     if (-not $edit) {
         # Raw view: control view can hide the editor entirely.

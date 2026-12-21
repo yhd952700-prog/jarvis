@@ -24,7 +24,7 @@
 | asgiref | 3.13.0 | BSD License | low |
 | attrs | 26.1.0 | MIT | low |
 | authlib | 1.9.5 | BSD-3-Clause | low |
-| av | 14.4.0 | BSD-3-Clause | low |
+| av | 14.2.0 | BSD-3-Clause | low |
 | backoff | 2.2.1 | MIT License | low |
 | bcrypt | 5.0.0 | Apache Software License | low |
 | beartype | 0.23.1 | MIT License | low |
