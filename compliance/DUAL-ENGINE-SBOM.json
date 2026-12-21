@@ -1789,6 +1789,21 @@
       "sbom_component_name": "paperclip/dual-engine-anomaly-thresholds",
       "type": "upstream_core_port",
       "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/common/metrics_registry.py _completion/_cycle_stats/task_dimension_aggregate Python judgement deleted (task completion/cycle/dimension aggregation (terminal-basis completion rate with null rate when no terminal tasks, completed-cycle sample/exclusions with p50/p90 from the numpy percentile authority and mean hours, status distribution, per-assignee/per-Space groups in sorted order, half-even rounding)); functions are now adapters over src/dual_engine/task_dimensions.py (ledger rows stay Python; only typed facts -- status category codes, opaque status/assignee/Space indices with sort ranks, cycle hours, percentile outcome facts -- cross IPC; strings refill locally by index), sidecar unavailable fails closed (no fabricated metrics verdict)",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-task-dimensions",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form after packages/shared/src/validators/*; JARVIS task-dimensions criteria moved verbatim (80000-case differential parity vs deleted Python, 0 mismatches).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/task-dimensions.ts (IPC metrics.task_dimensions; Python adapter src/dual_engine/task_dimensions.py + src/common/metrics_registry.py functions)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-task-dimensions",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
     }
   ],
   "date": "2026-12-19",
